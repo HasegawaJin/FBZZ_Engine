@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-08
 #include <Editor/Inspector/Widgets/PropertyControls.hpp>
+#include "ControlPointInspectorCommon.hpp"
 #include <Editor/Tools/AdditionalControlPointEditing.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
@@ -28,6 +29,7 @@
 
 namespace fbzz::editor {
 namespace {
+using namespace control_point_inspector;
 
 struct PanelState {
     std::uint64_t sceneGeneration = 0; ///< 表示中のシーン世代。
@@ -37,28 +39,11 @@ struct PanelState {
     std::array<math::Vector3, 2> linkEndpointPositions{}; ///< ナビリンクの始点と終点の位置。
 };
 
-OpArgs OwnerArgs(const scene::GameObject& owner, const char* kind)
-{
-    OpArgs args;
-    args.Set("node", owner.instanceId);
-    args.Set("kind", std::string(kind));
-    return args;
-}
-
 bool Invoke(EditorContext& ctx, PanelState& state, const char* opId, const OpArgs& args)
 {
     const auto result = InvokeOperator(ctx, opId, args);
     state.message = result.ok ? std::string{} : result.message;
     return true;
-}
-
-bool Button(EditorContext& ctx, PanelState& state, const char* label,
-    const char* opId, const OpArgs& args)
-{
-    ImGui::BeginDisabled(!CanInvokeOperator(ctx, opId, args));
-    const bool pressed = ImGui::Button(label);
-    ImGui::EndDisabled();
-    return pressed && Invoke(ctx, state, opId, args);
 }
 
 const char* AuthoringUnavailableReason(const EditorContext& ctx)
@@ -102,12 +87,6 @@ const char* RuntimeModeLabel(scene::ControlPointRuntimeMode mode)
     }
     return LOCT("Invalid runtime mode");
 }
-
-struct IdScope {
-    explicit IdScope(const char* value) { ImGui::PushID(value); }
-    explicit IdScope(int value) { ImGui::PushID(value); }
-    ~IdScope() { ImGui::PopID(); }
-};
 
 bool ChooseTarget(EditorContext& ctx, PanelState& state, const OpArgs& ownerArgs,
     const scene::ObjectReference& reference, std::uint32_t id, const char* label)
@@ -234,38 +213,6 @@ bool DrawSourceControls(EditorContext& ctx, scene::GameObject& owner,
         }
     }
     return false;
-}
-
-/// @brief 参照行の操作ボタン (参照を外す・行を消す・上へ・下へ) を並べる。Line と Patrol の行で共通。
-/// @param[in,out] ctx エディターコンテキスト。
-/// @param[in,out] state パネルの状態。
-/// @param[in,out] args 行の Operator 引数 (owner と id を設定済み)。上下では toIndex を書き足す。
-/// @param[in] index 行の番号。
-/// @param[in] rowCount 行の数。
-/// @param[in] alreadyHandled すでに操作が行われたか。行われていれば何も押せない。
-/// @return 操作が行われたら true。
-bool DrawRowActions(EditorContext& ctx, PanelState& state, OpArgs& args, std::size_t index, std::size_t rowCount,
-    bool alreadyHandled)
-{
-    bool handled = alreadyHandled;
-    if (!handled && ImGui::SmallButton(LOC("Clear Reference"))) {
-        handled = Invoke(ctx, state, "control_points.unbind", args);
-    }
-    ImGui::SameLine();
-    if (!handled && ImGui::SmallButton(LOC("Delete Row"))) {
-        handled = Invoke(ctx, state, "control_points.remove", args);
-    }
-    ImGui::SameLine();
-    if (!handled && index > 0 && ImGui::SmallButton(LOC("Up"))) {
-        args.Set("toIndex", static_cast<int>(index - 1));
-        handled = Invoke(ctx, state, "control_points.reorder", args);
-    }
-    ImGui::SameLine();
-    if (!handled && index + 1 < rowCount && ImGui::SmallButton(LOC("Down"))) {
-        args.Set("toIndex", static_cast<int>(index + 1));
-        handled = Invoke(ctx, state, "control_points.reorder", args);
-    }
-    return handled;
 }
 
 bool DrawLineRows(EditorContext& ctx, scene::GameObject& owner,

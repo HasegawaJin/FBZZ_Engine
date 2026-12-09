@@ -36,6 +36,7 @@
 #include <cmath>
 #include <limits>
 #include <utility>
+#include <initializer_list>
 
 namespace fbzz::editor {
 void RegisterViewportViewOperators(OperatorRegistry& registry);
@@ -60,6 +61,59 @@ EditorOperator MakeToggleBase(const char* id, const char* label, const char* des
     enabledParam.required = false;
     op.params = { enabledParam };
     return op;
+}
+
+/// @brief mode 文字列 1 つを受け取る Render 操作の共通部分。
+EditorOperator MakeModeBase(const char* id, const char* label, const char* desc,
+                            std::vector<std::string> values, const char* defaultValue)
+{
+    EditorOperator op;
+    op.id       = id;
+    op.label    = label;
+    op.category = "Render";
+    op.desc     = desc;
+    op.kind     = OpKind::Action;
+    OpParam mode;
+    mode.name         = "mode";
+    mode.type         = OpParamType::String;
+    mode.enumValues   = std::move(values);
+    mode.defaultValue = std::string(defaultValue);
+    op.params = { mode };
+    return op;
+}
+
+/// @brief Play 中か (Play 中の設定変更は一時的で、実行時の RenderSettings へ書く)。
+/// @brief 文字列と列挙値の対応表から値を引く (表に無ければ fallback)。
+template <typename Enum>
+Enum LookupMode(std::initializer_list<std::pair<std::string_view, Enum>> table, const std::string& name, Enum fallback)
+{
+    for (const auto& [key, value] : table) {
+        if (key == name) {
+            return value;
+        }
+    }
+    return fallback;
+}
+
+bool IsPlaying(const OpContext& context)
+{
+    return context.ctx.playMode && !context.ctx.playMode->IsInEditor();
+}
+
+/// @brief 操作が書く RenderSettings (Play 中は実行時のもの、編集中は ProjectSettings 側)。
+renderer::RenderSettings* ResolveRenderSettings(OpContext& context)
+{
+    return IsPlaying(context) ? core::Application::Get().GetActiveRenderSettings()
+                              : &context.ctx.projectSettings.render;
+}
+
+/// @brief 空間デバッグの状態表示と描画数を target 側だけ初期化する。
+void ResetSpatialStatus(SpatialDebugVisualization& state, SpatialDebugTarget target, bool capture)
+{
+    const bool render = target == SpatialDebugTarget::RENDER;
+    (render ? state.renderStatus : state.physicsStatus) = capture ? "Waiting for current snapshot" : "OFF";
+    (render ? state.renderTraversalStatusAvailable : state.physicsTraversalStatusAvailable) = false;
+    (render ? state.renderDrawCommands : state.physicsDrawCommands) = 0;
 }
 
 OpResult ApplyToggle(bool& value, const OpArgs& args)
@@ -103,9 +157,7 @@ EditorOperator MakeShadowToggle()
 {
     EditorOperator op = MakeToggleBase("render.shadow_enabled", "Shadows",
         "Enables or disables shadow maps. Quality settings for an assigned asset are edited in the Inspector.");
-    const auto playing = [](const OpContext& context) {
-        return context.ctx.playMode && !context.ctx.playMode->IsInEditor();
-    };
+    const auto playing = IsPlaying;
     op.poll = [playing](const OpContext& context, const OpArgs&) {
         if (playing(context)) {
             return core::Application::Get().GetActiveRenderSettings() != nullptr;
@@ -430,32 +482,22 @@ void RegisterRenderOperators(OperatorRegistry& registry)
             auto& state = context.ctx.spatialDebugVisualization;
             auto& destination = target == "render" ? state.render : state.physics;
             auto settings = destination;
-            if (args.Has("enabled")) {
-                settings.enabled = args.GetBool("enabled");
+            const std::pair<const char*, bool*> flags[] = {
+                {"enabled", &settings.enabled}, {"hierarchy", &settings.hierarchy},
+                {"proxy_bounds", &settings.proxyBounds}, {"candidate_pairs", &settings.candidatePairs},
+                {"selected_only", &settings.selectedOnly}, {"depth_test", &settings.depthTest}};
+            for (const auto& [name, field] : flags) {
+                if (args.Has(name)) {
+                    *field = args.GetBool(name);
+                }
             }
-            if (args.Has("hierarchy")) {
-                settings.hierarchy = args.GetBool("hierarchy");
-            }
-            if (args.Has("proxy_bounds")) {
-                settings.proxyBounds = args.GetBool("proxy_bounds");
-            }
-            if (args.Has("candidate_pairs")) {
-                settings.candidatePairs = args.GetBool("candidate_pairs");
-            }
-            if (args.Has("selected_only")) {
-                settings.selectedOnly = args.GetBool("selected_only");
-            }
-            if (args.Has("depth_test")) {
-                settings.depthTest = args.GetBool("depth_test");
-            }
-            if (args.Has("min_depth")) {
-                settings.minDepth = args.GetInt("min_depth");
-            }
-            if (args.Has("max_depth")) {
-                settings.maxDepth = args.GetInt("max_depth");
-            }
-            if (args.Has("max_draw_commands")) {
-                settings.maxDrawCommands = args.GetInt("max_draw_commands");
+            const std::pair<const char*, int*> numbers[] = {
+                {"min_depth", &settings.minDepth}, {"max_depth", &settings.maxDepth},
+                {"max_draw_commands", &settings.maxDrawCommands}};
+            for (const auto& [name, field] : numbers) {
+                if (args.Has(name)) {
+                    *field = args.GetInt(name);
+                }
             }
             if (settings.minDepth < 0 || settings.maxDepth > 64 || settings.minDepth > settings.maxDepth
                 || settings.maxDrawCommands < 1 || settings.maxDrawCommands > 4096) {
@@ -466,18 +508,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
             }
             destination = settings;
             state.target = target == "render" ? SpatialDebugTarget::RENDER : SpatialDebugTarget::PHYSICS;
-            auto& status = target == "render" ? state.renderStatus : state.physicsStatus;
-            status = settings.AnyCapture() ? "Waiting for current snapshot" : "OFF";
-            if (target == "render") {
-                state.renderTraversalStatusAvailable = false;
-            } else {
-                state.physicsTraversalStatusAvailable = false;
-            }
-            if (target == "render") {
-                state.renderDrawCommands = 0;
-            } else {
-                state.physicsDrawCommands = 0;
-            }
+            ResetSpatialStatus(state, state.target, settings.AnyCapture());
             OpResult result;
             result.message = target + " spatial visualization " + (settings.AnyCapture() ? "ON" : "OFF");
             return result;
@@ -500,15 +531,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
                 settings.hierarchy = true;
             }
             auto result = ApplyToggle(settings.enabled, args);
-            auto& status = target == SpatialDebugTarget::RENDER ? state.renderStatus : state.physicsStatus;
-            status = settings.AnyCapture() ? "Waiting for current snapshot" : "OFF";
-            if (target == SpatialDebugTarget::RENDER) {
-                state.renderDrawCommands = 0;
-                state.renderTraversalStatusAvailable = false;
-            } else {
-                state.physicsDrawCommands = 0;
-                state.physicsTraversalStatusAvailable = false;
-            }
+            ResetSpatialStatus(state, target, settings.AnyCapture());
             return result;
         };
         op.checked = [target](const OpContext& context, const OpArgs&) {
@@ -519,18 +542,9 @@ void RegisterRenderOperators(OperatorRegistry& registry)
     }
 
     {
-        EditorOperator op;
-        op.id="render.instance_mode";
-        op.label="Instance Drawing";
-        op.category="Render";
-        op.kind=OpKind::Action;
-        op.desc="Compares shared placements drawn normally, as CPU-culled instances, and as GPU-culled indirect draws. Temporary setting during Play.";
-        OpParam mode;
-        mode.name="mode";
-        mode.type=OpParamType::String;
-        mode.enumValues={"individual","cpu_instanced","gpu"};
-        mode.defaultValue=std::string("cpu_instanced");
-        op.params={mode};
+        EditorOperator op = MakeModeBase("render.instance_mode", "Instance Drawing",
+            "Compares shared placements drawn normally, as CPU-culled instances, and as GPU-culled indirect draws. Temporary setting during Play.",
+            {"individual", "cpu_instanced", "gpu"}, "cpu_instanced");
         op.exec=[](OpContext& context,const OpArgs& args)->OpResult {
             const auto mode=args.GetString("mode","cpu_instanced");
             if (mode!="individual" && mode!="cpu_instanced" && mode!="gpu") {
@@ -539,8 +553,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
             if (mode=="gpu" && !core::Application::Get().GetRenderer().SupportsIndirectDraw()) {
                 return OpResult::Err("UNSUPPORTED_INSTANCE_MODE","This backend does not support indirect drawing.");
             }
-            const bool playing=context.ctx.playMode && !context.ctx.playMode->IsInEditor();
-            auto* settings=playing ? core::Application::Get().GetActiveRenderSettings() : &context.ctx.projectSettings.render;
+            auto* settings=ResolveRenderSettings(context);
             if (!settings) {
                 return OpResult::Err("NO_RUNTIME_SETTINGS","No render settings are available.");
             }
@@ -554,18 +567,9 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         registry.Register(std::move(op));
     }
     {
-        EditorOperator op;
-        op.id = "render.geometry_mode";
-        op.label = "Geometry Draw Mode";
-        op.category = "Render";
-        op.desc = "Compares CPU: normal drawing, Indirect: GPU drawing of terrain, water and large numbers of static instances, Mesh: meshlet drawing of dense static meshes and shadows. Changes during Play are temporary.";
-        op.kind = OpKind::Action;
-        OpParam mode;
-        mode.name = "mode";
-        mode.type = OpParamType::String;
-        mode.enumValues = {"cpu", "indirect", "mesh"};
-        mode.defaultValue = std::string("cpu");
-        op.params = {mode};
+        EditorOperator op = MakeModeBase("render.geometry_mode", "Geometry Draw Mode",
+            "Compares CPU: normal drawing, Indirect: GPU drawing of terrain, water and large numbers of static instances, Mesh: meshlet drawing of dense static meshes and shadows. Changes during Play are temporary.",
+            {"cpu", "indirect", "mesh"}, "cpu");
         op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
             const auto mode = args.GetString("mode", "cpu");
             if (mode != "cpu" && mode != "indirect" && mode != "mesh") {
@@ -578,9 +582,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
             if (mode == "mesh" && !device.SupportsMeshShaders()) {
                 return OpResult::Err("UNSUPPORTED_GEOMETRY_MODE", "This GPU/backend does not support Mesh Shaders.");
             }
-            const bool playing = context.ctx.playMode && !context.ctx.playMode->IsInEditor();
-            auto* settings = playing ? core::Application::Get().GetActiveRenderSettings()
-                : &context.ctx.projectSettings.render;
+            auto* settings = ResolveRenderSettings(context);
             if (!settings) {
                 return OpResult::Err("NO_RUNTIME_SETTINGS", "No render settings are available.");
             }
@@ -593,27 +595,16 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         registry.Register(std::move(op));
     }
     {
-        EditorOperator op;
-        op.id = "render.raster_geometry_mode";
-        op.label = "Raster Geometry Mode";
-        op.category = "Render";
-        op.desc = "Compares List and Strip for grass, terrain and water. Indexed Fiber switches only grass to a vertex-sharing List.";
-        op.kind = OpKind::Action;
-        OpParam mode;
-        mode.name = "mode";
-        mode.type = OpParamType::String;
-        mode.enumValues = {"list", "strip", "indexed_fiber"};
-        mode.defaultValue = std::string("list");
-        op.params = {mode};
+        EditorOperator op = MakeModeBase("render.raster_geometry_mode", "Raster Geometry Mode",
+            "Compares List and Strip for grass, terrain and water. Indexed Fiber switches only grass to a vertex-sharing List.",
+            {"list", "strip", "indexed_fiber"}, "list");
         op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
             using renderer::RasterGeometryMode;
             const auto mode = args.GetString("mode", "list");
             if (mode != "list" && mode != "strip" && mode != "indexed_fiber") {
                 return OpResult::Err("BAD_RASTER_GEOMETRY_MODE", "mode must be list / strip / indexed_fiber.");
             }
-            const bool playing = context.ctx.playMode && !context.ctx.playMode->IsInEditor();
-            auto* settings = playing ? core::Application::Get().GetActiveRenderSettings()
-                : &context.ctx.projectSettings.render;
+            auto* settings = ResolveRenderSettings(context);
             if (!settings) {
                 return OpResult::Err("NO_RUNTIME_SETTINGS", "No render settings are available.");
             }
@@ -626,30 +617,22 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         registry.Register(std::move(op));
     }
     {
-        EditorOperator op;
-        op.id = "render.local_light_mode";
-        op.label = "Local Light Mode";
-        op.category = "Render";
-        op.desc = "Compares standard clustered lighting, evaluating all lights, and importance sampling from the same viewpoint. Changes during Play are temporary.";
-        op.kind = OpKind::Action;
-        OpParam mode;
-        mode.name = "mode";
-        mode.type = OpParamType::String;
-        mode.enumValues = {"sampled", "clustered", "all"};
-        mode.defaultValue = std::string("sampled");
+        EditorOperator op = MakeModeBase("render.local_light_mode", "Local Light Mode",
+            "Compares standard clustered lighting, evaluating all lights, and importance sampling from the same viewpoint. Changes during Play are temporary.",
+            {"sampled", "clustered", "all"}, "sampled");
         OpParam samples;
         samples.name = "samples";
         samples.type = OpParamType::Int;
         samples.defaultValue = 8;
         samples.required = false;
-        op.params = {mode, samples};
+        op.params.push_back(samples);
         op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
             const std::string mode = args.GetString("mode", "sampled");
             if (mode != "sampled" && mode != "clustered" && mode != "all") {
                 return OpResult::Err("BAD_LIGHT_MODE", "mode must be sampled / clustered / all.");
             }
-            const bool playing = context.ctx.playMode && !context.ctx.playMode->IsInEditor();
-            auto* settings = playing ? core::Application::Get().GetActiveRenderSettings() : &context.ctx.projectSettings.render;
+            const bool playing = IsPlaying(context);
+            auto* settings = ResolveRenderSettings(context);
             if (!settings) {
                 return OpResult::Err("NO_RUNTIME_SETTINGS", "No render settings are available.");
             }
@@ -863,25 +846,11 @@ void RegisterRenderOperators(OperatorRegistry& registry)
 
         // exec と checked は同じ文字列と enum の対応を使う。
         const auto toViewMode = [](const std::string& mode) {
-            if (mode == "unlit") {
-                return renderer::ViewMode::Unlit;
-            }
-            if (mode == "wireframe_lit") {
-                return renderer::ViewMode::WireframeLit;
-            }
-            if (mode == "wireframe_unlit") {
-                return renderer::ViewMode::WireframeUnlit;
-            }
-            if (mode == "ray_hit_distance") {
-                return renderer::ViewMode::RayHitDistance;
-            }
-            if (mode == "ray_geometric_normal") {
-                return renderer::ViewMode::RayGeometricNormal;
-            }
-            if (mode == "ray_instance_id") {
-                return renderer::ViewMode::RayInstanceId;
-            }
-            return renderer::ViewMode::Lit;
+            using renderer::ViewMode;
+            return LookupMode<ViewMode>({{"unlit", ViewMode::Unlit}, {"wireframe_lit", ViewMode::WireframeLit},
+                {"wireframe_unlit", ViewMode::WireframeUnlit}, {"ray_hit_distance", ViewMode::RayHitDistance},
+                {"ray_geometric_normal", ViewMode::RayGeometricNormal}, {"ray_instance_id", ViewMode::RayInstanceId}},
+                mode, ViewMode::Lit);
         };
 
         op.poll = [toViewMode](const OpContext&, const OpArgs& args) {
@@ -926,19 +895,10 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         op.params = { modeParam };
 
         const auto toDrawMode = [](const std::string& mode) {
-            if (mode == "transparent") {
-                return scene::NavMeshDrawMode::Transparent;
-            }
-            if (mode == "areas") {
-                return scene::NavMeshDrawMode::Areas;
-            }
-            if (mode == "portals") {
-                return scene::NavMeshDrawMode::Portals;
-            }
-            if (mode == "voxels") {
-                return scene::NavMeshDrawMode::Voxels;
-            }
-            return scene::NavMeshDrawMode::Solid;
+            using scene::NavMeshDrawMode;
+            return LookupMode<NavMeshDrawMode>({{"transparent", NavMeshDrawMode::Transparent},
+                {"areas", NavMeshDrawMode::Areas}, {"portals", NavMeshDrawMode::Portals},
+                {"voxels", NavMeshDrawMode::Voxels}}, mode, NavMeshDrawMode::Solid);
         };
         op.exec = [toDrawMode](OpContext& c, const OpArgs& args) -> OpResult {
             c.ctx.projectSettings.debugView.navMeshDrawMode = toDrawMode(args.GetString("mode"));

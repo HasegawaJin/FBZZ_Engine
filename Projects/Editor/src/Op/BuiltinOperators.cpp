@@ -29,12 +29,25 @@
 
 #include <imgui.h>
 
+#include <memory>
 #include <string>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
 namespace fbzz::editor {
+
+namespace {
+
+/// @brief Undo コマンドだけを持つ結果 (適用はレジストリが行う)。
+OpResult CommandResult(std::unique_ptr<ICommand> command)
+{
+    OpResult result;
+    result.command = std::move(command);
+    return result;
+}
+
+} // namespace
 
 void EditorApp::RegisterBuiltinOperators()
 {
@@ -139,21 +152,13 @@ void EditorApp::RegisterBuiltinOperators()
     add("edit.delete_selected", "Delete Selected", "Edit",
         "Deletes the selected GameObjects.",
         OpKind::Mutation,
-        [](OpContext& c, const OpArgs&) {
-            OpResult result;
-            result.command = MakeDeleteSelectedCommand(c.ctx);
-            return result;
-        },
+        [](OpContext& c, const OpArgs&) { return CommandResult(MakeDeleteSelectedCommand(c.ctx)); },
         canEditSelection);
 
     add("edit.duplicate", "Duplicate", "Edit",
         "Duplicates the selected GameObjects.",
         OpKind::Mutation,
-        [](OpContext& c, const OpArgs&) {
-            OpResult result;
-            result.command = MakeDuplicateSelectedCommand(c.ctx);
-            return result;
-        },
+        [](OpContext& c, const OpArgs&) { return CommandResult(MakeDuplicateSelectedCommand(c.ctx)); },
         canEditSelection);
 
     add("edit.copy", "Copy", "Edit",
@@ -168,11 +173,7 @@ void EditorApp::RegisterBuiltinOperators()
     add("edit.paste", "Paste", "Edit",
         "Pastes the GameObjects from the clipboard.",
         OpKind::Mutation,
-        [](OpContext& c, const OpArgs&) {
-            OpResult result;
-            result.command = MakePasteClipboardCommand(c.ctx);
-            return result;
-        },
+        [](OpContext& c, const OpArgs&) { return CommandResult(MakePasteClipboardCommand(c.ctx)); },
         [canEditScene](const OpContext& c, const OpArgs& a) {
             return canEditScene(c, a) && HasGameObjectClipboard();
         });
@@ -180,11 +181,7 @@ void EditorApp::RegisterBuiltinOperators()
     add("edit.paste_as_child", "Paste As Child", "Edit",
         "Pastes the GameObjects from the clipboard as children of the single selected node.",
         OpKind::Mutation,
-        [](OpContext& c, const OpArgs&) {
-            OpResult result;
-            result.command = MakePasteClipboardCommand(c.ctx, c.ctx.PrimarySelected());
-            return result;
-        },
+        [](OpContext& c, const OpArgs&) { return CommandResult(MakePasteClipboardCommand(c.ctx, c.ctx.PrimarySelected())); },
         [canEditScene](const OpContext& c, const OpArgs& a) {
             return canEditScene(c, a) && c.ctx.selectedEntities.size() == 1
                 && c.ctx.GetSelectedGO() && HasGameObjectClipboard();

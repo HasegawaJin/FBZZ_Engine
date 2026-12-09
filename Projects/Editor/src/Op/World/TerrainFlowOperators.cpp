@@ -272,6 +272,27 @@ bool PlanNetworkWaterfall(std::size_t lip, std::vector<TerrainNetworkRiver>& riv
     return true;
 }
 
+/// @brief 生成したルートオブジェクトが作成時のまま (有効・名前・タグ・レイヤー・Prefab・姿勢) か。
+bool GeneratedRootUnchanged(const scene::GameObject& owner, const std::string& name, const math::Vector3& position)
+{
+    return owner.activeSelf() && owner.name == name && owner.tag == "Untagged" && owner.layer == 0
+        && owner.prefabAssetPath.empty() && owner.transform.position == position
+        && owner.transform.rotation == math::Quaternion::Identity() && owner.transform.scale == math::Vector3::ONE;
+}
+
+/// @brief owner が Expected 以外の部品を持つか。
+template <typename Expected>
+bool HasOtherComponent(scene::GameObject& owner)
+{
+    bool other = false;
+    scene::ForEachRegisteredComponent([&]<typename T, typename Registration>() {
+        if constexpr (!std::is_same_v<T, Expected>) {
+            other |= owner.GetComponent<T>() != nullptr;
+        }
+    });
+    return other;
+}
+
 bool ApplyTerrainNetworkBatch(TerrainNetworkEditBatch& batch, bool apply, std::string& reason)
 {
     auto& ctx = *batch.context;
@@ -315,26 +336,13 @@ bool ApplyTerrainNetworkBatch(TerrainNetworkEditBatch& batch, bool apply, std::s
             reason = RIVER_EDITED;
             return false;
         }
-        const bool propertiesChanged = !owner->activeSelf() || owner->name != river.name
-            || owner->tag != "Untagged" || owner->layer != 0 || !owner->prefabAssetPath.empty();
-        if (propertiesChanged) {
+        if (!GeneratedRootUnchanged(*owner, river.name, river.origin)
+            || world->GetComponentLifetime<scene::WaterComponent>(owner->GetID()) != river.lifetime) {
             reason = RIVER_EDITED;
             return false;
         }
-        const bool transformChanged = owner->transform.position != river.origin
-            || owner->transform.rotation != math::Quaternion::Identity() || owner->transform.scale != math::Vector3::ONE;
-        if (transformChanged || world->GetComponentLifetime<scene::WaterComponent>(owner->GetID()) != river.lifetime) {
-            reason = RIVER_EDITED;
-            return false;
-        }
-        bool extraComponent = false;
-        scene::ForEachRegisteredComponent([&]<typename T, typename Registration>() {
-            if constexpr (!std::is_same_v<T, scene::WaterComponent>) {
-                extraComponent |= owner->GetComponent<T>() != nullptr;
-            }
-        });
         auto authored = *water;
-        if (extraComponent || scene::SerializeReflected(authored) != scene::SerializeReflected(river.water)) {
+        if (HasOtherComponent<scene::WaterComponent>(*owner) || scene::SerializeReflected(authored) != scene::SerializeReflected(river.water)) {
             reason = "A generated river's components were edited.";
             return false;
         }
@@ -356,24 +364,12 @@ bool ApplyTerrainNetworkBatch(TerrainNetworkEditBatch& batch, bool apply, std::s
             reason = WATERFALL_EDITED;
             return false;
         }
-        const bool propertiesChanged = !owner->activeSelf() || owner->name != visual.name
-            || owner->tag != "Untagged" || owner->layer != 0 || !owner->prefabAssetPath.empty();
-        if (propertiesChanged) {
+        if (!GeneratedRootUnchanged(*owner, visual.name, visual.position)
+            || world->GetComponentLifetime<scene::WaterfallComponent>(owner->GetID()) != visual.lifetime) {
             reason = WATERFALL_EDITED;
             return false;
         }
-        const bool transformChanged = owner->transform.position != visual.position
-            || owner->transform.rotation != math::Quaternion::Identity() || owner->transform.scale != math::Vector3::ONE;
-        if (transformChanged || world->GetComponentLifetime<scene::WaterfallComponent>(owner->GetID()) != visual.lifetime) {
-            reason = WATERFALL_EDITED;
-            return false;
-        }
-        bool extraComponent = false;
-        scene::ForEachRegisteredComponent([&]<typename T, typename Registration>() {
-            if constexpr (!std::is_same_v<T, scene::WaterfallComponent>) {
-                extraComponent |= owner->GetComponent<T>() != nullptr;
-            }
-        });
+        bool extraComponent = HasOtherComponent<scene::WaterfallComponent>(*owner);
         for (int child = 0; child < owner->GetChildCount(); ++child) {
             auto* object = owner->GetChild(child);
             extraComponent |= object && !object->GetComponent<scene::WaterfallPart>();

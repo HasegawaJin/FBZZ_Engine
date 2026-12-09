@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-08
 #include <Editor/Inspector/Widgets/PropertyControls.hpp>
+#include "ControlPointInspectorCommon.hpp"
 #include <Editor/Tools/ControlPointEditing.hpp>
 #include <Editor/Tools/AdditionalControlPointEditing.hpp>
 #include <Editor/Tools/TargetPointReferenceEditing.hpp>
@@ -26,12 +27,7 @@
 
 namespace fbzz::editor {
 namespace {
-struct IdScope {
-    explicit IdScope(const char* id) { ImGui::PushID(id); }
-    explicit IdScope(int id) { ImGui::PushID(id); }
-    ~IdScope() { ImGui::PopID(); }
-};
-
+using namespace control_point_inspector;
 struct PanelState {
     uint64_t scene = 0; ///< 表示中のシーン世代。
     std::string owner, message, target; ///< 対象の所有者、メッセージ、対象。
@@ -47,14 +43,6 @@ struct PanelState {
     physics::ClothSettings motionBaseline; ///< 動作設定の編集前の値。
     physics::ClothSettings motionDraft; ///< 動作設定の編集中の値。
 };
-
-OpArgs OwnerArgs(const scene::GameObject& object, const char* kind)
-{
-    OpArgs result;
-    result.Set("node", object.instanceId);
-    result.Set("kind", std::string(kind));
-    return result;
-}
 
 bool Invoke(EditorContext& ctx, PanelState& state, const char* id, const OpArgs& args)
 {
@@ -90,14 +78,6 @@ bool Invoke(EditorContext& ctx, PanelState& state, const char* id, const OpArgs&
         }
     }
     return true;
-}
-
-bool Button(EditorContext& ctx, PanelState& state, const char* label, const char* id, const OpArgs& args)
-{
-    ImGui::BeginDisabled(!CanInvokeOperator(ctx, id, args));
-    const bool pressed = ImGui::Button(label);
-    ImGui::EndDisabled();
-    return pressed && Invoke(ctx, state, id, args);
 }
 
 bool DrawMarkerConnections(EditorContext& ctx, scene::GameObject& object, PanelState& state)
@@ -227,23 +207,7 @@ bool DrawPointOwner(EditorContext& ctx, scene::GameObject& object, Component& co
         bool handled = ChooseTarget(ctx, state, args, row.target, row.id);
         auto action = args;
         action.Set("id", static_cast<int>(row.id));
-        if (!handled && ImGui::SmallButton(LOC("Clear Reference"))) {
-            handled = Invoke(ctx, state, "control_points.unbind", action);
-        }
-        ImGui::SameLine();
-        if (!handled && ImGui::SmallButton(LOC("Delete Row"))) {
-            handled = Invoke(ctx, state, "control_points.remove", action);
-        }
-        ImGui::SameLine();
-        if (!handled && index > 0 && ImGui::SmallButton(LOC("Up"))) {
-            action.Set("toIndex", static_cast<int>(index - 1));
-            handled = Invoke(ctx, state, "control_points.reorder", action);
-        }
-        ImGui::SameLine();
-        if (!handled && index + 1 < component.pointBindings.size() && ImGui::SmallButton(LOC("Down"))) {
-            action.Set("toIndex", static_cast<int>(index + 1));
-            handled = Invoke(ctx, state, "control_points.reorder", action);
-        }
+        handled = DrawRowActions(ctx, state, action, index, component.pointBindings.size(), handled);
         if constexpr (std::is_same_v<Component, scene::WaterComponent>) {
             if (!handled) {
                 float width = row.width, depth = row.depth, speed = row.flowSpeed;

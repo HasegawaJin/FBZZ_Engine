@@ -101,13 +101,7 @@ void InspectorPanel::DrawMaterialAssetInspector(EditorContext& ctx, const std::s
     }
     auto& mat = materialEdit->Draft();
     auto& undo = inspectorState.materialUndo;
-    const auto initialPublication = asset::ReadMaterialAuthoring(materialHandle);
-    if (undo.target != materialHandle || (undo.expected && undo.expected != initialPublication)) {
-        undo.active = false;
-        undo.changed = false;
-        undo.target = materialHandle;
-    }
-    undo.expected = initialPublication;
+    material_edit_detail::BeginUndoTracking(undo, materialHandle);
     const bool canRecordUndo =
         ctx.undoStack != nullptr && ctx.undoStack->IsRecordingEnabled();
     asset::MaterialAssetAuthoring materialBeforeDraw;
@@ -143,20 +137,9 @@ void InspectorPanel::DrawMaterialAssetInspector(EditorContext& ctx, const std::s
                 mc.material.reset();
             }
         }
-        for (auto [terrain] : ctx.activeScene->View<scene::TerrainComponent>()) {
-            for (const auto& lm : terrain.layerMaterials)
-                if (NormalizeAssetPath(lm) == relPath) {
-                    terrain.RequestSplatRebuild();
-                    terrain.RequestMaterialRebuild();
-                    break;
-                }
-        }
-        for (auto [water] : ctx.activeScene->View<scene::WaterComponent>()) {
-            if (NormalizeAssetPath(water.materialPath) == relPath) {
-                water.texDirty = true;
-                water.foamDirty = true;
-            }
-        }
+    }
+    if (materialDirty) {
+        material_edit_detail::RequestDependentRebuild(ctx, relPath);
     }
 
     // dirty になったら Registry に登録 (deselect 時 or Save All で一括保存できるようにする)
@@ -177,7 +160,6 @@ void InspectorPanel::DrawMaterialAssetInspector(EditorContext& ctx, const std::s
         undo.changed = false;
     }
     undo.expected = asset::ReadMaterialAuthoring(materialHandle);
-    const ImGuiID activeAfter = ImGui::GetActiveID();
     auto pushMaterialCommand = [&](const asset::MaterialAssetAuthoring& before,
                                    const asset::MaterialAssetAuthoring& after) {
         if (!ctx.undoStack) {
@@ -214,21 +196,8 @@ void InspectorPanel::DrawMaterialAssetInspector(EditorContext& ctx, const std::s
                         component.material.reset();
                     }
                 }
-                for (auto [terrain] : context->activeScene->View<scene::TerrainComponent>()) {
-                    for (const auto& lm : terrain.layerMaterials)
-                        if (NormalizeAssetPath(lm) == capturedDisplay) {
-                            terrain.RequestSplatRebuild();
-                            terrain.RequestMaterialRebuild();
-                            break;
-                        }
-                }
-                for (auto [water] : context->activeScene->View<scene::WaterComponent>()) {
-                    if (NormalizeAssetPath(water.materialPath) == capturedDisplay) {
-                        water.texDirty = true;
-                        water.foamDirty = true;
-                    }
-                }
             }
+            material_edit_detail::RequestDependentRebuild(*context, capturedDisplay);
             context->BumpMaterialPreviewRevision(capturedDisplay);
             context->requests.Post(request::RefreshAssetBrowser{});
         };
@@ -242,25 +211,8 @@ void InspectorPanel::DrawMaterialAssetInspector(EditorContext& ctx, const std::s
         persistMaterial(after);
         context->requests.Post(request::RefreshAssetBrowser{});
     };
-    if (!canRecordUndo || materialConflict) {
-        undo.active = false;
-        undo.changed = false;
-    } else if (!undo.active && activeAfter != 0 && activeAfter != activeBefore) {
-        undo.activeId = activeAfter;
-        undo.before = materialBeforeDraw;
-        undo.active = true;
-        undo.changed = materialDirty;
-    } else if (undo.active && activeAfter == undo.activeId) {
-        undo.changed |= materialDirty;
-    } else if (undo.active && activeAfter != undo.activeId) {
-        if (undo.changed) {
-            pushMaterialCommand(undo.before, mat);
-        }
-        undo.active = false;
-        undo.changed = false;
-    } else if (!undo.active && materialDirty && activeAfter == 0) {
-        pushMaterialCommand(materialBeforeDraw, mat);
-    }
+    material_edit_detail::TrackUndo(undo, activeBefore, canRecordUndo, materialConflict, materialDirty,
+        materialBeforeDraw, mat, pushMaterialCommand);
 
     // Save ボタンは廃止 (Unity ライク: 編集を確定した瞬間に自動保存し、Undo/Redo で
     // 巻き戻せる)。ウィジェットがアクティブな間 (ドラッグ中など) だけ "Modified" を

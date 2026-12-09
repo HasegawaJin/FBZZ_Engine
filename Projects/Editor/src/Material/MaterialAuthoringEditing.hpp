@@ -3,11 +3,17 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-13
 #pragma once
+#include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/EditorContext.hpp>
+#include <Editor/Panels/Inspector/AssetInspectorState.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
+#include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
+#include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Core/Logger/Logger.hpp>
+#include <imgui.h>
+#include <imgui_internal.h>
 #include <optional>
 #include <string>
 #include <utility>
@@ -194,5 +200,76 @@ private:
         }
     }
     return result;
+}
+/// @brief マテリアルの内容が変わったので、それを使うテレインと水面へ再構築を依頼する。
+/// @param[in,out] ctx 編集中のシーンを持つコンテキスト。
+/// @param[in] materialPath 正規化済みのマテリアルのパス。
+inline void RequestDependentRebuild(EditorContext& ctx, const std::string& materialPath)
+{
+    if (!ctx.activeScene) {
+        return;
+    }
+    for (auto [terrain] : ctx.activeScene->View<scene::TerrainComponent>()) {
+        for (const auto& layerMaterial : terrain.layerMaterials) {
+            if (NormalizeAssetPath(layerMaterial) == materialPath) {
+                terrain.RequestSplatRebuild();
+                terrain.RequestMaterialRebuild();
+                break;
+            }
+        }
+    }
+    for (auto [water] : ctx.activeScene->View<scene::WaterComponent>()) {
+        if (NormalizeAssetPath(water.materialPath) == materialPath) {
+            water.texDirty = true;
+            water.foamDirty = true;
+        }
+    }
+}
+
+/// @brief 追跡対象が変わった (または外部で更新された) なら Undo の追跡を捨て、今の公開スナップショットを控える。
+inline void BeginUndoTracking(MaterialUndoTracker& undo, asset::AssetHandle<asset::MaterialAsset> handle)
+{
+    const auto initialPublication = asset::ReadMaterialAuthoring(handle);
+    if (undo.target != handle || (undo.expected && undo.expected != initialPublication)) {
+        undo.active = false;
+        undo.changed = false;
+        undo.target = handle;
+    }
+    undo.expected = initialPublication;
+}
+
+/// @brief ウィジェットを掴んでから離すまでを 1 操作として、離した時点で Undo コマンドを積む。
+/// @param[in,out] undo 追跡状態。
+/// @param[in] activeBefore 描画前にアクティブだったウィジェット ID。
+/// @param[in] canRecord Undo を記録できるか。
+/// @param[in] conflict 外部更新と衝突したか。
+/// @param[in] dirty この描画で値が変わったか。
+/// @param[in] beforeDraw 描画前の内容。
+/// @param[in] current 描画後の内容。
+/// @param[in] push 前後の内容から Undo コマンドを積む関数。
+template <typename PushCommand>
+void TrackUndo(MaterialUndoTracker& undo, ImGuiID activeBefore, bool canRecord, bool conflict, bool dirty,
+    const asset::MaterialAssetAuthoring& beforeDraw, const asset::MaterialAssetAuthoring& current, PushCommand&& push)
+{
+    const ImGuiID activeAfter = ImGui::GetActiveID();
+    if (!canRecord || conflict) {
+        undo.active = false;
+        undo.changed = false;
+    } else if (!undo.active && activeAfter != 0 && activeAfter != activeBefore) {
+        undo.activeId = activeAfter;
+        undo.before = beforeDraw;
+        undo.active = true;
+        undo.changed = dirty;
+    } else if (undo.active && activeAfter == undo.activeId) {
+        undo.changed |= dirty;
+    } else if (undo.active && activeAfter != undo.activeId) {
+        if (undo.changed) {
+            push(undo.before, current);
+        }
+        undo.active = false;
+        undo.changed = false;
+    } else if (!undo.active && dirty && activeAfter == 0) {
+        push(beforeDraw, current);
+    }
 }
 } // namespace fbzz::editor::material_edit_detail

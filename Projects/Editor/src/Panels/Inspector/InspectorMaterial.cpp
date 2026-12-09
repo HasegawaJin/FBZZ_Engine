@@ -49,22 +49,8 @@ void DrawMaterialSlotBody(const material_edit_detail::SlotTarget& target, Editor
                 return;
             }
             auto& mat = materialEdit->Draft();
-            struct MaterialUndoTracker {
-                ImGuiID activeId = 0;
-                asset::AssetHandle<asset::MaterialAsset> target;
-                asset::MaterialAsset::AuthoringSnapshotPtr expected;
-                asset::MaterialAssetAuthoring before;
-                bool active = false;
-                bool changed = false;
-            };
             static MaterialUndoTracker undo;
-            const auto initialPublication = asset::ReadMaterialAuthoring(materialHandle);
-            if (undo.target != materialHandle || (undo.expected && undo.expected != initialPublication)) {
-                undo.active = false;
-                undo.changed = false;
-                undo.target = materialHandle;
-            }
-            undo.expected = initialPublication;
+            material_edit_detail::BeginUndoTracking(undo, materialHandle);
             const bool canRecordUndo = CanRecordEditorUndo(ctx);
             asset::MaterialAssetAuthoring materialBeforeDraw;
             if (canRecordUndo) {
@@ -89,23 +75,7 @@ void DrawMaterialSlotBody(const material_edit_detail::SlotTarget& target, Editor
                 }
                 // AssetBrowser のサムネイルを値変更のたびに追従させる (保存待ちにしない)。
                 ctx.BumpMaterialPreviewRevision(NormalizeAssetPath(materialPath));
-                if (ctx.activeScene) {
-                    const std::string changedPath = NormalizeAssetPath(materialPath);
-                    for (auto [terrain] : ctx.activeScene->View<scene::TerrainComponent>()) {
-                        for (const auto& lm : terrain.layerMaterials)
-                            if (NormalizeAssetPath(lm) == changedPath) {
-                                terrain.RequestSplatRebuild();
-                                terrain.RequestMaterialRebuild();
-                                break;
-                            }
-                    }
-                    for (auto [water] : ctx.activeScene->View<scene::WaterComponent>()) {
-                        if (NormalizeAssetPath(water.materialPath) == changedPath) {
-                            water.texDirty = true;
-                            water.foamDirty = true;
-                        }
-                    }
-                }
+                material_edit_detail::RequestDependentRebuild(ctx, NormalizeAssetPath(materialPath));
                 RegisterMaterialDirty(materialPath, materialHandle, ctx);
             }
 
@@ -115,7 +85,6 @@ void DrawMaterialSlotBody(const material_edit_detail::SlotTarget& target, Editor
                 undo.changed = false;
             }
             undo.expected = asset::ReadMaterialAuthoring(materialHandle);
-            const ImGuiID activeAfter = ImGui::GetActiveID();
             auto pushMaterialCommand = [&](const asset::MaterialAssetAuthoring& before,
                                            const asset::MaterialAssetAuthoring& after) {
                 if (!ctx.undoStack) {
@@ -149,25 +118,8 @@ void DrawMaterialSlotBody(const material_edit_detail::SlotTarget& target, Editor
                     [apply, after]() { apply(after); },
                     [apply, before]() { apply(before); }));
             };
-            if (!canRecordUndo || authoringConflict) {
-                undo.active = false;
-                undo.changed = false;
-            } else if (!undo.active && activeAfter != 0 && activeAfter != activeBefore) {
-                undo.activeId = activeAfter;
-                undo.before = materialBeforeDraw;
-                undo.active = true;
-                undo.changed = materialDirty;
-            } else if (undo.active && activeAfter == undo.activeId) {
-                undo.changed |= materialDirty;
-            } else if (undo.active && activeAfter != undo.activeId) {
-                if (undo.changed) {
-                    pushMaterialCommand(undo.before, mat);
-                }
-                undo.active = false;
-                undo.changed = false;
-            } else if (!undo.active && materialDirty && activeAfter == 0) {
-                pushMaterialCommand(materialBeforeDraw, mat);
-            }
+            material_edit_detail::TrackUndo(undo, activeBefore, canRecordUndo, authoringConflict, materialDirty,
+                materialBeforeDraw, mat, pushMaterialCommand);
 
             ImGui::Separator();
             const bool canSave = !materialPath.empty() && !authoringConflict;

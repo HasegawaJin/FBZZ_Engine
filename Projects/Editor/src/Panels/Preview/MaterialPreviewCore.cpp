@@ -762,6 +762,16 @@ renderer::ResourceHandle<renderer::TextureTag> DefaultTextureForSlot(const Share
     return {};
 }
 
+/// @brief 定数バッファが無ければ作り、使える状態かを返す。
+bool EnsureConstantBuffer(renderer::ResourceManager& resources,
+                          renderer::ResourceHandle<renderer::ConstantBufferTag>& handle, std::size_t sizeBytes)
+{
+    if (!handle.IsValid()) {
+        handle = resources.Buffers().CreateConstant(sizeBytes);
+    }
+    return handle.IsValid();
+}
+
 bool EnsureShared(renderer::ResourceManager& resources, bool needFallbackShader)
 {
     auto& owner = Owner(resources);
@@ -786,23 +796,15 @@ bool EnsureShared(renderer::ResourceManager& resources, bool needFallbackShader)
             renderer::BlendMode::OPAQUE_BLEND,
             renderer::DepthMode::DEPTH_ON });
     }
-    if (!owner.shared.frameCB.IsValid()) {
-        owner.shared.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
-    }
-    if (!owner.shared.objectCB.IsValid()) {
-        owner.shared.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
-    }
-    if (!owner.shared.lightCB.IsValid()) {
-        owner.shared.lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
-    }
+    EnsureConstantBuffer(resources, owner.shared.frameCB, sizeof(renderer::PerFrameCB));
+    EnsureConstantBuffer(resources, owner.shared.objectCB, sizeof(renderer::PerObjectCB));
+    EnsureConstantBuffer(resources, owner.shared.lightCB, sizeof(renderer::LightConstantsCB));
     if (!owner.shared.advancedCB.IsValid()) {
         owner.shared.advancedCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
         const renderer::AdvancedGraphicsCB isolated{};
         resources.Update(owner.shared.advancedCB, &isolated, sizeof(isolated));
     }
-    if (!owner.shared.shadowCB.IsValid()) {
-        owner.shared.shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
-    }
+    EnsureConstantBuffer(resources, owner.shared.shadowCB, sizeof(renderer::ShadowConstantsCB));
     if (needFallbackShader && !owner.shared.fallbackMaterialCB.IsValid()) {
         owner.shared.fallbackMaterialCB = resources.Buffers().CreateConstant(sizeof(FallbackMaterialCB));
     }
@@ -1232,9 +1234,7 @@ bool EnsureUiResources(renderer::ResourceManager& resources)
             renderer::BlendMode::ALPHA_BLEND,
             renderer::DepthMode::DEPTH_OFF });
     }
-    if (!owner.shared.uiCB.IsValid()) {
-        owner.shared.uiCB = resources.Buffers().CreateConstant(sizeof(UIConstantsCB));
-    }
+    EnsureConstantBuffer(resources, owner.shared.uiCB, sizeof(UIConstantsCB));
     if (!owner.shared.uiVertexBuffer.IsValid()) {
         const float lo = kUiMargin;
         const float hi = kUiCanvasSize - kUiMargin;
@@ -1371,10 +1371,7 @@ bool RenderParticle(renderer::IRenderer& renderer,
     if (!EnsureShared(resources, false) || !EnsureParticleGeometry(resources)) {
         return false;
     }
-    if (!owner.shared.particleCB.IsValid()) {
-        owner.shared.particleCB = resources.Buffers().CreateConstant(sizeof(renderer::ParticleRenderCB));
-    }
-    if (!owner.shared.particleCB.IsValid()) {
+    if (!EnsureConstantBuffer(resources, owner.shared.particleCB, sizeof(renderer::ParticleRenderCB))) {
         return false;
     }
 
@@ -1529,10 +1526,7 @@ bool RenderTrail(renderer::IRenderer& renderer,
     if (!EnsureShared(resources, false) || !EnsureTrailGeometry(resources)) {
         return false;
     }
-    if (!owner.shared.trailCB.IsValid()) {
-        owner.shared.trailCB = resources.Buffers().CreateConstant(sizeof(renderer::TrailCB));
-    }
-    if (!owner.shared.trailCB.IsValid()) {
+    if (!EnsureConstantBuffer(resources, owner.shared.trailCB, sizeof(renderer::TrailCB))) {
         return false;
     }
 
@@ -1612,10 +1606,7 @@ bool RenderDecal(renderer::IRenderer& renderer,
     if (!EnsureShared(resources, true) || !EnsureSceneRT(resources)) {
         return false;
     }
-    if (!owner.shared.decalCB.IsValid()) {
-        owner.shared.decalCB = resources.Buffers().CreateConstant(sizeof(renderer::DecalCB));
-    }
-    if (!owner.shared.decalCB.IsValid()) {
+    if (!EnsureConstantBuffer(resources, owner.shared.decalCB, sizeof(renderer::DecalCB))) {
         return false;
     }
 
@@ -1699,10 +1690,7 @@ bool RenderPostProcess(renderer::IRenderer& renderer,
     if (!EnsureShared(resources, true) || !EnsureSceneRT(resources)) {
         return false;
     }
-    if (!owner.shared.postProcCB.IsValid()) {
-        owner.shared.postProcCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
-    }
-    if (!owner.shared.postProcCB.IsValid()) {
+    if (!EnsureConstantBuffer(resources, owner.shared.postProcCB, sizeof(renderer::PostProcCB))) {
         return false;
     }
 
@@ -1780,12 +1768,8 @@ bool EnsureFiberShared(renderer::ResourceManager& resources)
         owner.fiber = FiberPreviewShared{};
         owner.fiber.lifetime = lifetime;
     }
-    if (!owner.fiber.materialCB.IsValid()) {
-        owner.fiber.materialCB = resources.Buffers().CreateConstant(sizeof(asset::FiberMaterialSettings));
-    }
-    if (!owner.fiber.frameCB.IsValid()) {
-        owner.fiber.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::FiberFrameCB));
-    }
+    EnsureConstantBuffer(resources, owner.fiber.materialCB, sizeof(asset::FiberMaterialSettings));
+    EnsureConstantBuffer(resources, owner.fiber.frameCB, sizeof(renderer::FiberFrameCB));
     if (!owner.fiber.contactCB.IsValid()) {
         owner.fiber.contactCB = resources.Buffers().CreateConstant(sizeof(renderer::FiberContactCB));
         const renderer::FiberContactCB none{};
@@ -2546,10 +2530,7 @@ bool BuildGpuData(GpuData& gpu,
         std::memcpy(gpu.paramData.data() + descriptor.textureMaskOffset, &mask, sizeof(mask));
     }
 
-    if (!gpu.materialCB.IsValid()) {
-        gpu.materialCB = resources.Buffers().CreateConstant(descriptor.cbufferSize);
-    }
-    if (!gpu.materialCB.IsValid()) {
+    if (!EnsureConstantBuffer(resources, gpu.materialCB, descriptor.cbufferSize)) {
         return false;
     }
     resources.Update(gpu.materialCB, gpu.paramData.data(), gpu.paramData.size());
@@ -2637,10 +2618,7 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
     // b1: Flavor ごとに別の ObjectCB を差す
     renderer::ResourceHandle<renderer::ConstantBufferTag> objectCBForDraw = owner.shared.objectCB;
     if (desc.flavor == Flavor::Terrain && !channelReady) {
-        if (!owner.shared.terrainCB.IsValid()) {
-            owner.shared.terrainCB = resources.Buffers().CreateConstant(sizeof(renderer::TerrainObjectCB));
-        }
-        if (!owner.shared.terrainCB.IsValid()) {
+        if (!EnsureConstantBuffer(resources, owner.shared.terrainCB, sizeof(renderer::TerrainObjectCB))) {
             return false;
         }
         renderer::TerrainObjectCB terrainData{};
@@ -2650,10 +2628,7 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
         resources.Update(owner.shared.terrainCB, &terrainData, sizeof(terrainData));
         objectCBForDraw = owner.shared.terrainCB;
     } else if (desc.flavor == Flavor::Water && !channelReady) {
-        if (!owner.shared.waterCB.IsValid()) {
-            owner.shared.waterCB = resources.Buffers().CreateConstant(sizeof(renderer::WaterCB));
-        }
-        if (!owner.shared.waterCB.IsValid()) {
+        if (!EnsureConstantBuffer(resources, owner.shared.waterCB, sizeof(renderer::WaterCB))) {
             return false;
         }
         const renderer::WaterCB waterData = BuildWaterCB(desc.material.get(), frameData.viewProjection, desc.time,
@@ -2665,10 +2640,7 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
     }
 
     if (desc.flavor == Flavor::Skinned) {
-        if (!owner.shared.skinningCB.IsValid()) {
-            owner.shared.skinningCB = resources.Buffers().CreateConstant(sizeof(SkinningCB));
-        }
-        if (!owner.shared.skinningCB.IsValid()) {
+        if (!EnsureConstantBuffer(resources, owner.shared.skinningCB, sizeof(SkinningCB))) {
             return false;
         }
         SkinningCB skinningData{};
@@ -2681,10 +2653,7 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
     // b2: 材質 / チャンネル / 単色フォールバック
     renderer::ResourceHandle<renderer::ConstantBufferTag> materialCBForDraw;
     if (channelReady) {
-        if (!owner.shared.channelCB.IsValid()) {
-            owner.shared.channelCB = resources.Buffers().CreateConstant(sizeof(ChannelCB));
-        }
-        if (!owner.shared.channelCB.IsValid()) {
+        if (!EnsureConstantBuffer(resources, owner.shared.channelCB, sizeof(ChannelCB))) {
             return false;
         }
         const ChannelCB channelData = BuildChannelCB(desc.material.get(), desc.gpu, desc.channel, desc.showParallax);

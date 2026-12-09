@@ -263,33 +263,15 @@ StateFields ReadStateFields(const OpArgs& args)
 
 void ApplyStateFields(const StateFields& fields, scene::AnimationState& state)
 {
-    if (fields.sourcePath) {
-        state.sourcePath = *fields.sourcePath;
-    }
-    if (fields.clipName) {
-        state.clipName = *fields.clipName;
-    }
-    if (fields.clipIndex) {
-        state.clipIndex = *fields.clipIndex;
-    }
-    if (fields.speed) {
-        state.speed = *fields.speed;
-    }
-    if (fields.loop) {
-        state.loop = *fields.loop;
-    }
-    if (fields.ikWeight) {
-        state.ikWeight = *fields.ikWeight;
-    }
-    if (fields.blendParameter) {
-        state.blendTree1D.paramName = *fields.blendParameter;
-    }
-    if (fields.blendParameterX) {
-        state.blendTree2D.paramX = *fields.blendParameterX;
-    }
-    if (fields.blendParameterY) {
-        state.blendTree2D.paramY = *fields.blendParameterY;
-    }
+    AssignIf(fields.sourcePath, state.sourcePath);
+    AssignIf(fields.clipName, state.clipName);
+    AssignIf(fields.clipIndex, state.clipIndex);
+    AssignIf(fields.speed, state.speed);
+    AssignIf(fields.loop, state.loop);
+    AssignIf(fields.ikWeight, state.ikWeight);
+    AssignIf(fields.blendParameter, state.blendTree1D.paramName);
+    AssignIf(fields.blendParameterX, state.blendTree2D.paramX);
+    AssignIf(fields.blendParameterY, state.blendTree2D.paramY);
 }
 
 /// @brief state 引数を読み、グラフ内の添字を返す。
@@ -476,30 +458,14 @@ MotionFields ReadMotionFields(const OpArgs& args)
 
 void ApplyMotionFields(const MotionFields& fields, scene::BlendTreeMotion& motion)
 {
-    if (fields.sourcePath) {
-        motion.sourcePath = *fields.sourcePath;
-    }
-    if (fields.clipName) {
-        motion.clipName = *fields.clipName;
-    }
-    if (fields.clipIndex) {
-        motion.clipIndex = *fields.clipIndex;
-    }
-    if (fields.threshold) {
-        motion.threshold = *fields.threshold;
-    }
-    if (fields.posX) {
-        motion.posX = *fields.posX;
-    }
-    if (fields.posY) {
-        motion.posY = *fields.posY;
-    }
-    if (fields.speed) {
-        motion.speed = *fields.speed;
-    }
-    if (fields.ikWeight) {
-        motion.ikWeight = *fields.ikWeight;
-    }
+    AssignIf(fields.sourcePath, motion.sourcePath);
+    AssignIf(fields.clipName, motion.clipName);
+    AssignIf(fields.clipIndex, motion.clipIndex);
+    AssignIf(fields.threshold, motion.threshold);
+    AssignIf(fields.posX, motion.posX);
+    AssignIf(fields.posY, motion.posY);
+    AssignIf(fields.speed, motion.speed);
+    AssignIf(fields.ikWeight, motion.ikWeight);
 }
 
 /// @brief Motion 編集の対象 (BlendTree のステートと、必要なら Motion の添字)。

@@ -25,6 +25,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -110,6 +111,22 @@ template<typename T, typename Equal>
 bool SameRows(const std::vector<T>& lhs, const std::vector<T>& rhs, Equal equal)
 {
     return lhs.size() == rhs.size() && std::equal(lhs.begin(), lhs.end(), rhs.begin(), equal);
+}
+
+/// @brief 行ごとの比較関数から、配列同士の比較関数を作る。
+template<typename Equal>
+auto RowsSame(Equal equal)
+{
+    return [equal](const auto& lhs, const auto& rhs) { return SameRows(lhs, rhs, equal); };
+}
+
+/// @brief before と after が異なるときだけ、書き込み先 field へ value を書く。
+template<typename Field, typename Value, typename Same = std::equal_to<>>
+void AssignChanged(Field& field, const Value& before, const Value& after, const Value& value, Same same = {})
+{
+    if (!same(before, after)) {
+        field = value;
+    }
 }
 
 bool AuthoringState::operator==(const AuthoringState& other) const
@@ -296,98 +313,46 @@ void Write(scene::GameObject& owner, Domain domain, const AuthoringState& before
     const AuthoringState& value = apply ? after : before;
     if (domain == Domain::PATROL) {
         auto& patrol = *owner.GetComponent<scene::NavMeshPatrolComponent>();
-        if (before.source != after.source) {
-            patrol.pointSourceMode = value.source;
-        }
-        if (before.runtime != after.runtime) {
-            patrol.pointRuntimeMode = value.runtime;
-        }
-        if (!SameRows(before.positions, after.positions, SameVector)) {
-            patrol.waypoints = value.positions;
-        }
-        if (!SameRows(before.waitTimes, after.waitTimes, SameFloat)) {
-            patrol.waypointWaitTimes = value.waitTimes;
-        }
-        if (!SameRows(before.speeds, after.speeds, SameFloat)) {
-            patrol.waypointSpeeds = value.speeds;
-        }
-        if (!SameRows(before.patrolBindings, after.patrolBindings, [](const auto& lhs, const auto& rhs) {
+        AssignChanged(patrol.pointSourceMode, before.source, after.source, value.source);
+        AssignChanged(patrol.pointRuntimeMode, before.runtime, after.runtime, value.runtime);
+        AssignChanged(patrol.waypoints, before.positions, after.positions, value.positions, RowsSame(SameVector));
+        AssignChanged(patrol.waypointWaitTimes, before.waitTimes, after.waitTimes, value.waitTimes, RowsSame(SameFloat));
+        AssignChanged(patrol.waypointSpeeds, before.speeds, after.speeds, value.speeds, RowsSame(SameFloat));
+        AssignChanged(patrol.waypointBindings, before.patrolBindings, after.patrolBindings, value.patrolBindings, RowsSame([](const auto& lhs, const auto& rhs) {
                 return lhs.id == rhs.id && SameReference(lhs.target, rhs.target)
                     && SameFloat(lhs.waitTime, rhs.waitTime) && SameFloat(lhs.speed, rhs.speed);
-            })) {
-            patrol.waypointBindings = value.patrolBindings;
-        }
-        if (!SameRows(before.patrolBake, after.patrolBake, [](const auto& lhs, const auto& rhs) {
+            }));
+        AssignChanged(patrol.bakedWaypoints, before.patrolBake, after.patrolBake, value.patrolBake, RowsSame([](const auto& lhs, const auto& rhs) {
                 return lhs.id == rhs.id && SameVector(lhs.worldPosition, rhs.worldPosition)
                     && SameFloat(lhs.waitTime, rhs.waitTime) && SameFloat(lhs.speed, rhs.speed);
-            })) {
-            patrol.bakedWaypoints = value.patrolBake;
-        }
-        if (before.patrolBakeSignature != after.patrolBakeSignature) {
-            patrol.bakedInputSignature = value.patrolBakeSignature;
-        }
-        if (before.patrolBakeSource != after.patrolBakeSource) {
-            patrol.bakedSourceMode = value.patrolBakeSource;
-        }
-        if (before.patrolBakeVersion != after.patrolBakeVersion) {
-            patrol.bakedAdapterVersion = value.patrolBakeVersion;
-        }
-        if (before.patrolBakeValid != after.patrolBakeValid) {
-            patrol.bakeValid = value.patrolBakeValid;
-        }
+            }));
+        AssignChanged(patrol.bakedInputSignature, before.patrolBakeSignature, after.patrolBakeSignature, value.patrolBakeSignature);
+        AssignChanged(patrol.bakedSourceMode, before.patrolBakeSource, after.patrolBakeSource, value.patrolBakeSource);
+        AssignChanged(patrol.bakedAdapterVersion, before.patrolBakeVersion, after.patrolBakeVersion, value.patrolBakeVersion);
+        AssignChanged(patrol.bakeValid, before.patrolBakeValid, after.patrolBakeValid, value.patrolBakeValid);
     } else if (domain == Domain::LINE) {
         auto& line = *owner.GetComponent<scene::LineRendererComponent>();
-        if (before.source != after.source) {
-            line.pointSourceMode = value.source;
-        }
-        if (before.runtime != after.runtime) {
-            line.pointRuntimeMode = value.runtime;
-        }
-        if (!SameRows(before.positions, after.positions, SameVector)) {
-            line.points = value.positions;
-        }
-        if (!SameRows(before.lineBindings, after.lineBindings, [](const auto& lhs, const auto& rhs) {
+        AssignChanged(line.pointSourceMode, before.source, after.source, value.source);
+        AssignChanged(line.pointRuntimeMode, before.runtime, after.runtime, value.runtime);
+        AssignChanged(line.points, before.positions, after.positions, value.positions, RowsSame(SameVector));
+        AssignChanged(line.pointBindings, before.lineBindings, after.lineBindings, value.lineBindings, RowsSame([](const auto& lhs, const auto& rhs) {
                 return lhs.id == rhs.id && SameReference(lhs.target, rhs.target);
-            })) {
-            line.pointBindings = value.lineBindings;
-        }
-        if (!SameRows(before.lineBake, after.lineBake, [](const auto& lhs, const auto& rhs) {
+            }));
+        AssignChanged(line.bakedPoints, before.lineBake, after.lineBake, value.lineBake, RowsSame([](const auto& lhs, const auto& rhs) {
                 return lhs.id == rhs.id && SameVector(lhs.position, rhs.position);
-            })) {
-            line.bakedPoints = value.lineBake;
-        }
-        if (before.lineBakeSpace != after.lineBakeSpace) {
-            line.bakedSpace = value.lineBakeSpace;
-        }
-        if (before.lineBakeSignature != after.lineBakeSignature) {
-            line.bakedInputSignature = value.lineBakeSignature;
-        }
-        if (before.lineBakeSource != after.lineBakeSource) {
-            line.bakedSourceMode = value.lineBakeSource;
-        }
-        if (before.lineBakeVersion != after.lineBakeVersion) {
-            line.bakedAdapterVersion = value.lineBakeVersion;
-        }
-        if (before.lineBakeValid != after.lineBakeValid) {
-            line.bakeValid = value.lineBakeValid;
-        }
+            }));
+        AssignChanged(line.bakedSpace, before.lineBakeSpace, after.lineBakeSpace, value.lineBakeSpace);
+        AssignChanged(line.bakedInputSignature, before.lineBakeSignature, after.lineBakeSignature, value.lineBakeSignature);
+        AssignChanged(line.bakedSourceMode, before.lineBakeSource, after.lineBakeSource, value.lineBakeSource);
+        AssignChanged(line.bakedAdapterVersion, before.lineBakeVersion, after.lineBakeVersion, value.lineBakeVersion);
+        AssignChanged(line.bakeValid, before.lineBakeValid, after.lineBakeValid, value.lineBakeValid);
     } else {
         auto& link = *owner.GetComponent<scene::NavMeshOffMeshLinkComponent>();
-        if (before.source != after.source) {
-            link.pointSourceMode = value.source;
-        }
-        if (!SameVector(before.linkStart, after.linkStart)) {
-            link.startPoint = value.linkStart;
-        }
-        if (!SameVector(before.linkEnd, after.linkEnd)) {
-            link.endPoint = value.linkEnd;
-        }
-        if (!SameReference(before.linkStartTarget, after.linkStartTarget)) {
-            link.startTarget = value.linkStartTarget;
-        }
-        if (!SameReference(before.linkEndTarget, after.linkEndTarget)) {
-            link.endTarget = value.linkEndTarget;
-        }
+        AssignChanged(link.pointSourceMode, before.source, after.source, value.source);
+        AssignChanged(link.startPoint, before.linkStart, after.linkStart, value.linkStart, SameVector);
+        AssignChanged(link.endPoint, before.linkEnd, after.linkEnd, value.linkEnd, SameVector);
+        AssignChanged(link.startTarget, before.linkStartTarget, after.linkStartTarget, value.linkStartTarget, SameReference);
+        AssignChanged(link.endTarget, before.linkEndTarget, after.linkEndTarget, value.linkEndTarget, SameReference);
     }
 }
 

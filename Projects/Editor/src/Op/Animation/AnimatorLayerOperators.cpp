@@ -185,32 +185,18 @@ OpResult ExecSetLayer(OpContext& context, const OpArgs& args)
             if (layer == nullptr) {
                 return;
             }
-            if (fields.weight) {
-                layer->weight = *fields.weight;
-            }
-            if (fields.enabled) {
-                layer->enabled = *fields.enabled;
-            }
-            if (fields.mode) {
-                layer->mode = *fields.mode;
-            }
+            AssignIf(fields.weight, layer->weight);
+            AssignIf(fields.enabled, layer->enabled);
+            AssignIf(fields.mode, layer->mode);
             if (fields.maskPath) {
                 layer->mask.path = *fields.maskPath;
                 // 次フレームの AnimatorSystem に読み直させる。
                 layer->mask.Invalidate();
             }
-            if (fields.defaultStateName) {
-                layer->defaultStateName = *fields.defaultStateName;
-            }
-            if (fields.additiveSourcePath) {
-                layer->additiveReference.sourcePath = *fields.additiveSourcePath;
-            }
-            if (fields.additiveClipName) {
-                layer->additiveReference.clipName = *fields.additiveClipName;
-            }
-            if (fields.additiveTime) {
-                layer->additiveReference.time = *fields.additiveTime;
-            }
+            AssignIf(fields.defaultStateName, layer->defaultStateName);
+            AssignIf(fields.additiveSourcePath, layer->additiveReference.sourcePath);
+            AssignIf(fields.additiveClipName, layer->additiveReference.clipName);
+            AssignIf(fields.additiveTime, layer->additiveReference.time);
             if (!fields.newName.empty()) {
                 layer->name = fields.newName;
             }

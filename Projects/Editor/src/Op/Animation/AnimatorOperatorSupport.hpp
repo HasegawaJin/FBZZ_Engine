@@ -99,6 +99,15 @@ struct GraphView {
 [[nodiscard]] std::optional<bool>        ArgBool(const OpArgs& args, const char* name);
 /// @}
 
+/// @brief 指定されたキー (値がある) だけを書き換える。部分更新の Fields から対象へ写すときに使う。
+template <typename T, typename U>
+void AssignIf(const std::optional<T>& value, U& target)
+{
+    if (value) {
+        target = *value;
+    }
+}
+
 /// @brief Data 引数が数値ならその値を返す。
 /// @param[in] data 読む Data 引数。
 /// @param[out] out 読んだ数値。
