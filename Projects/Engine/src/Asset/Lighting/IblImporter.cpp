@@ -18,25 +18,25 @@ std::unique_ptr<IblAsset> IblImporter::Import(
     renderer::ResourceManager* resources)
 {
     if (!resources) {
-        FBZZ_LOG_WARN("IblImporter: ResourceManager が null です [%s]", absPath.c_str());
+        FBZZ_LOG_WARN("IblImporter: ResourceManager is null [%s]", absPath.c_str());
         return nullptr;
     }
 
     BinaryReader reader;
     if (!reader.Open(absPath)) {
-        FBZZ_LOG_ERROR("IblImporter: ファイルを開けません [%s]", absPath.c_str());
+        FBZZ_LOG_ERROR("IblImporter: cannot open the file [%s]", absPath.c_str());
         return nullptr;
     }
 
     FzIblHeader header{};
     if (!reader.ReadBytes(&header, sizeof(header))) {
-        FBZZ_LOG_ERROR("IblImporter: ヘッダー読み込み失敗 [%s]", absPath.c_str());
+        FBZZ_LOG_ERROR("IblImporter: failed to read the header [%s]", absPath.c_str());
         return nullptr;
     }
 
     // マジック検証
     if (std::strncmp(header.magic, "FZIBL", 5) != 0) {
-        FBZZ_LOG_ERROR("IblImporter: 不正なマジック番号 [%s]", absPath.c_str());
+        FBZZ_LOG_ERROR("IblImporter: invalid magic number [%s]", absPath.c_str());
         return nullptr;
     }
 
@@ -72,7 +72,7 @@ std::unique_ptr<IblAsset> IblImporter::Import(
     asset->brdfLut = load(3, brdfPath);
 
     if (!asset->IsValid()) {
-        FBZZ_LOG_WARN("IblImporter: 一部の DDS ロードに失敗しました [%s]", absPath.c_str());
+        FBZZ_LOG_WARN("IblImporter: some DDS loads failed [%s]", absPath.c_str());
     }
 
     return asset;

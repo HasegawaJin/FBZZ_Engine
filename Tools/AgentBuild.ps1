@@ -401,10 +401,10 @@ function Write-Summary([int] $exitCode, [string] $extra = '') {
         }
     }
     if ($script:EditorLocked) {
-        Write-Line 'HINT LNK1168: 起動中の FBZZEditor / テスト exe が出力を掴んでいる。check (コンパイルのみ) を使うか、ユーザーに終了を依頼する'
+        Write-Line 'HINT LNK1168: a running FBZZEditor / test exe holds the output file. Use check (compile only) or ask the user to close it'
     }
     if ($script:TreeContended) {
-        Write-Line 'HINT CONTENDED: 別のビルドと出力を奪い合った可能性が高い。コードを直さない。ユーザーに実行中のビルドを確かめてもらい、終わってから同じコマンドを 1 回だけ再実行する'
+        Write-Line 'HINT CONTENDED: another build probably contended for the same output. Do not change the code. Ask the user to check the running build, and rerun the same command once after it finishes'
     }
     $status = if ($exitCode -eq 0 -and $script:Errors.Count -eq 0) { 'ok' } else { 'failed' }
     Write-Line "RESULT $status errors=$($script:Errors.Count) warnings=$($script:Warnings.Count) preset=$PresetKey $extra log=$(ConvertTo-RepoPath $LogPath)"
@@ -474,7 +474,7 @@ function Write-SkippedUnit([string] $path, [string] $reason) {
 # @brief 指定ファイルを所有プロジェクトに対応付け、コンパイルまたは静的解析を実行する。
 function Invoke-Check {
     if ($Items.Count -eq 0) {
-        Write-Line "RESULT env-error $Verb にはファイルが必要です"
+        Write-Line "RESULT env-error $Verb requires files"
         exit 2
     }
     if (-not (Test-Path -LiteralPath (Join-Path $BinaryDirectory 'CMakeCache.txt'))) {
@@ -559,7 +559,7 @@ function Invoke-Check {
         if ($code -ne 0) { $exitCode = 1 }
         foreach ($unit in $byProject[$project]) {
             if (-not $script:CompiledNames.Contains([System.IO.Path]::GetFileName($unit))) {
-                Add-Diagnostic 'ERROR' "$(ConvertTo-RepoPath $unit) NOT-COMPILED MSBuild がこの TU を選ばなかった (unity build / 除外設定 / パス不一致)"
+                Add-Diagnostic 'ERROR' "$(ConvertTo-RepoPath $unit) NOT-COMPILED MSBuild did not select this TU (unity build / exclusion settings / path mismatch)"
                 $exitCode = 1
             }
         }
@@ -574,7 +574,7 @@ function Invoke-Check {
 # @brief Items のターゲットを cmake --build でビルドする (リンクまで行う)。
 function Invoke-Build {
     if ($Items.Count -eq 0) {
-        Write-Line 'RESULT env-error build にはターゲットが必要です (例: FBZZEditorLauncher)'
+        Write-Line 'RESULT env-error build requires a target (for example FBZZEditorLauncher)'
         exit 2
     }
     if (-not (Test-Path -LiteralPath (Join-Path $BinaryDirectory 'CMakeCache.txt'))) {
@@ -830,7 +830,7 @@ if ($running.Count -gt 0) {
         if ($commandLine.Length -gt 160) { $commandLine = $commandLine.Substring(0, 160) + '...' }
         Write-Line "BUSY pid=$($process.ProcessId) $($process.Name) $commandLine"
     }
-    Write-Line 'HINT BUSY: 別のビルドが走っている (人のタスク / GameHub + SDK / 別のエージェント)。止めない・消さない。終わるのを待つか、ユーザーに確かめる'
+    Write-Line 'HINT BUSY: another build is running (a human task / GameHub + SDK / another agent). Do not stop or kill it. Wait for it to finish or ask the user'
     Write-Line "RESULT busy running=$($running.Count) preset=$PresetKey log=$(ConvertTo-RepoPath $LogPath)"
     exit 2
 }

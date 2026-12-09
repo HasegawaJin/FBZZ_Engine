@@ -60,16 +60,16 @@ std::string EnsureParticleMaterial(const std::string& projectRoot,
     };
 
     if (texturePath.empty()) {
-        return fail("テクスチャが指定されていません");
+        return fail("No texture is specified");
     }
     if (!IsTextureAssetPath(texturePath)) {
-        return fail("テクスチャではありません (.png/.tga/.dds/.jpg)");
+        return fail("Not a texture (.png/.tga/.dds/.jpg)");
     }
 
     const std::string assetTexture = NormalizeAssetPath(texturePath);
     const std::string textureDisk = ToProjectAssetDiskPath(projectRoot, assetTexture);
     if (!util::file_io::Exists(textureDisk)) {
-        return fail("テクスチャが見つかりません");
+        return fail("Texture not found");
     }
 
     // 命名規則はエンジン側 (ParticleMaterialSettings) が正本。ここで組み立て直すと、
@@ -77,7 +77,7 @@ std::string EnsureParticleMaterial(const std::string& projectRoot,
     const std::string assetMaterial =
         asset::ParticleMaterialPathForTexture(assetTexture, blend);
     if (assetMaterial.empty()) {
-        return fail("素材名を作れませんでした");
+        return fail("Could not build a material name");
     }
     const std::string materialDisk = ToProjectAssetDiskPath(projectRoot, assetMaterial);
 
@@ -88,7 +88,7 @@ std::string EnsureParticleMaterial(const std::string& projectRoot,
 
     if (!util::dir_util::EnsureDirectory(
             ToProjectAssetDiskPath(projectRoot, kParticleMaterialDir))) {
-        return fail("Assets/Materials/Particles を作成できません");
+        return fail("Cannot create Assets/Materials/Particles");
     }
 
     // テクスチャ参照は guid で書く。パスで書くと、素材を別フォルダーへ移した瞬間に
@@ -105,12 +105,12 @@ std::string EnsureParticleMaterial(const std::string& projectRoot,
     std::string body;
     body += "# FBZZ Engine\n";
     body += "# " + materialName + "\n";
-    body += "# Particle 用に自動生成されたマテリアル。\n";
-    body += "# WHY: 素材 1 枚につき 1 マテリアルを置くことで、複数の Emitter から\n";
-    body += "#      同じ素材設定を共有できる。\n";
-    body += "# shader を空にしてあるのは «組み込み Particle.hlsl で描く» の意味。\n";
-    body += "# 手続きシェーダーを使うときだけ shader を書く (要 render_path = \"particle\")。\n";
-    body += "# 素材: " + assetTexture + "\n";
+    body += "# Material auto-generated for Particle.\n";
+    body += "# WHY: Placing one material per texture lets multiple Emitters\n";
+    body += "#      share the same material settings.\n";
+    body += "# An empty shader means 'draw with the built-in Particle.hlsl'.\n";
+    body += "# Write shader only when using a procedural shader (requires render_path = \"particle\").\n";
+    body += "# Texture: " + assetTexture + "\n";
     body += "version = 1\n";
     body += "shader = \"\"\n";
     body += "blend_mode = \"" + std::string(BlendModeName(blend)) + "\"\n";
@@ -125,7 +125,7 @@ std::string EnsureParticleMaterial(const std::string& projectRoot,
     body += "albedo = [1.0, 1.0, 1.0, 1.0]\n";
 
     if (!util::file_io::WriteText(materialDisk, body)) {
-        return fail("マテリアルを書き出せません");
+        return fail("Cannot write the material");
     }
 
     // 生成直後に .meta を確定させる。索引に載る前に他所から guid 参照されると
@@ -171,7 +171,7 @@ bool ParticleMaterialField(const char* label, std::string& materialPath,
         // 変換できないテクスチャを materialPath に残すと 1x1 白で描かれ、
         // 「貼ったのに何も出ない」に戻ってしまう。入れる前に捨てる。
         materialPath.clear();
-        Toast::Error("Material を作れませんでした: " + error);
+        Toast::Error("Could not create the Material: " + error);
         return true;
     }
     materialPath = material;

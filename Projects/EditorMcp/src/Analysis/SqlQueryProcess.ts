@@ -11,7 +11,7 @@ import { SQL_FUNCTIONS, SQL_LIMITS, SQL_TABLES, type SqlCell, type SqlProcessReq
 /// @see https://www.sqlite.org/lang_comment.html SQLite comment syntax
 export function ValidateReadSql(sql: string): void {
     if (!sql.trim() || Buffer.byteLength(sql) > SQL_LIMITS.queryBytes || sql.includes('\0')) {
-        throw new Error('SQL_INVALID: SQL は空でない16 KiB以内の文字列です');
+        throw new Error('SQL_INVALID: SQL must be a non-empty string of at most 16 KiB.');
     }
 
     // コメントと引用符内を読み飛ばし、文を区切るセミコロンをトークンとして区別する。
@@ -30,7 +30,7 @@ export function ValidateReadSql(sql: string): void {
         if (sql.startsWith('/*', offset)) {
             const commentEnd = sql.indexOf('*/', offset + 2);
             if (commentEnd < 0) {
-                throw new Error('SQL_INVALID: コメントが閉じられていません');
+                throw new Error('SQL_INVALID: A comment is not closed.');
             }
             offset = commentEnd + 2;
             continue;
@@ -51,7 +51,7 @@ export function ValidateReadSql(sql: string): void {
                 break;
             }
             if (!closed) {
-                throw new Error('SQL_INVALID: 引用符が閉じられていません');
+                throw new Error('SQL_INVALID: A quotation mark is not closed.');
             }
             tokens.push('QUOTED');
             continue;
@@ -73,11 +73,11 @@ export function ValidateReadSql(sql: string): void {
 
     // 先頭は SELECT または WITH とし、セミコロンがあれば最後のトークンに限る。
     if (tokens[0] !== 'SELECT' && tokens[0] !== 'WITH') {
-        throw new Error('SQL_READ_ONLY: SELECT/CTE のみ実行できます');
+        throw new Error('SQL_READ_ONLY: Only SELECT/CTE can be executed.');
     }
     const separator = tokens.indexOf(';');
     if (separator >= 0 && separator !== tokens.length - 1) {
-        throw new Error('SQL_MULTIPLE_STATEMENTS: 一度に一文だけ実行できます');
+        throw new Error('SQL_MULTIPLE_STATEMENTS: Only one statement can be executed at a time.');
     }
 }
 
@@ -112,7 +112,7 @@ export function ExecuteSql(request: SqlProcessRequest): SqlProcessResult {
         const statement = database.prepare(request.sql);
         statement.setReadBigInts(true);
         const columns = statement.columns().map(column => column.name);
-        if (new Set(columns).size !== columns.length) throw new Error('SQL_DUPLICATE_COLUMNS: 列名が重複しています。AS で別名を指定してください');
+        if (new Set(columns).size !== columns.length) throw new Error('SQL_DUPLICATE_COLUMNS: Column names are duplicated. Specify aliases with AS.');
         const rows: Record<string, SqlCell>[] = [];
         const reasons: string[] = [];
         let bytes = Buffer.byteLength(JSON.stringify(columns)) + 256;
@@ -150,7 +150,7 @@ async function Main(): Promise<void> {
     let input = '';
     for await (const chunk of process.stdin) {
         input += String(chunk);
-        if (Buffer.byteLength(input) > SQL_LIMITS.inputBytes) throw new Error('SQL_INPUT_LIMIT: 索引が転送予算を超えました');
+        if (Buffer.byteLength(input) > SQL_LIMITS.inputBytes) throw new Error('SQL_INPUT_LIMIT: The index exceeded the transfer budget.');
     }
     try {
         const result = ExecuteSql(JSON.parse(input) as SqlProcessRequest);

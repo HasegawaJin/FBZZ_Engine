@@ -2,7 +2,7 @@
     "name": "fbzz-editor-mcp",
     "version": "0.1.0",
     "private": true,
-    "description": "Codex や Claude Code を Windows Named Pipe 経由で FBZZ Editor へ接続する stdio MCP サーバ。",
+    "description": "Connects Codex and Claude Code to FBZZ Editor via a Windows Named Pipe (stdio MCP server).",
     "type": "module",
     "main": "dist/server.js",
     "bin": {

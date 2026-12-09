@@ -210,7 +210,7 @@ VfxAssetSummary BuildVfxSummary(const std::string& diskPath)
     scene::Scene scene;
     std::vector<scene::EntityID> roots;
     if (!PrefabSerializer::Instantiate(scene, diskPath, roots) || roots.empty()) {
-        summary.error = "この .vfx を展開できません (スクリプトのビルド適用中かもしれません)";
+        summary.error = "Cannot expand this .vfx (a script build may be being applied)";
         return summary;
     }
 
@@ -322,7 +322,7 @@ void DrawVfxAssetInspector(EditorContext& ctx, const std::string& diskPath)
     const VfxAssetSummary& summary = GetVfxAssetSummary(diskPath);
     if (!summary.valid) {
         ImGui::Separator();
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "%s", summary.error.c_str());
+        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "%s", LOCT(summary.error.c_str()));
         return;
     }
 

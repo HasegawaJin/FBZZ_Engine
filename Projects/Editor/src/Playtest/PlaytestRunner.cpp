@@ -55,7 +55,7 @@ std::optional<JsonValue> ReadJsonFile(const std::filesystem::path& path, std::st
 {
     std::ifstream stream(path, std::ios::binary);
     if (!stream) {
-        error = "開けない: " + path.generic_string();
+        error = "Cannot open: " + path.generic_string();
         return std::nullopt;
     }
     const std::string text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
@@ -71,18 +71,18 @@ std::optional<JsonValue> ReadJsonFile(const std::filesystem::path& path, std::st
 bool ResolveCaptured(const JsonValue& source, const JsonValue& captures, JsonValue& result, std::string& error, size_t depth = 0)
 {
     if (depth > 64) {
-        error = "応答参照の深さが上限を超えています";
+        error = "The response reference depth exceeds the limit";
         return false;
     }
     if (source.IsObject()) {
         if (const JsonValue* reference = source.Find("$ref")) {
             if (source.AsObject().size() != 1 || !reference->IsString() || reference->AsString().empty()) {
-                error = "$ref は空でない参照パス一個だけのオブジェクトです";
+                error = "$ref must be an object holding exactly one non-empty reference path";
                 return false;
             }
             const JsonValue* captured = ResolveJsonPath(captures, reference->AsString());
             if (!captured) {
-                error = "未取得の応答参照: " + reference->AsString();
+                error = "Response reference not captured yet: " + reference->AsString();
                 return false;
             }
             result = *captured;
@@ -126,16 +126,16 @@ bool ValidateCapture(const JsonValue& step, std::string& error)
         return true;
     }
     if (!capture->IsObject() || capture->AsObject().size() > 64) {
-        error = "capture は最大 64 個の保存名と応答パスのオブジェクトです";
+        error = "capture must be an object of up to 64 save names and response paths";
         return false;
     }
     for (const auto& [key, path] : capture->AsObject())
         if (!CaptureKey(key) || !path.IsString()) {
-            error = "capture の保存名または応答パスが不正です";
+            error = "capture has an invalid save name or response path";
             return false;
         }
     if (!StringOf(step, "expectError").empty()) {
-        error = "失敗応答は capture できません";
+        error = "A failed response cannot be captured";
         return false;
     }
     return true;
@@ -148,26 +148,26 @@ bool PlaytestRunner::Start(const JsonValue& scenario, const std::filesystem::pat
                            PlaytestOptions options, std::string& error)
 {
     if (IsRunning()) {
-        error = "別の Playtest が実行中です";
+        error = "Another Playtest is running";
         return false;
     }
     if (!scenario.IsObject()) {
-        error = "シナリオはオブジェクトである必要があります";
+        error = "The scenario must be an object";
         return false;
     }
     if (const auto* force = scenario.Find("forceViewportRendering"); force && !force->IsBool()) {
-        error = "forceViewportRendering は bool が必要です";
+        error = "forceViewportRendering must be a bool";
         return false;
     }
     const JsonValue* steps = scenario.Find("steps");
     if (steps == nullptr || !steps->IsArray() || steps->AsArray().empty()) {
-        error = "steps (空でない配列) が必要です";
+        error = "steps (a non-empty array) is required";
         return false;
     }
     for (size_t index = 0; index < steps->AsArray().size(); ++index) {
         const JsonValue& step = steps->AsArray()[index];
         if (!step.IsObject() || StringOf(step, "do").empty()) {
-            error = "steps[" + std::to_string(index) + "] に do がありません";
+            error = "steps[" + std::to_string(index) + "] has no do";
             return false;
         }
     }
@@ -201,7 +201,7 @@ void PlaytestRunner::Cancel(const std::string& reason)
     if (!IsRunning()) {
         return;
     }
-    m_failure = reason.empty() ? std::string("キャンセルされました") : reason;
+    m_failure = reason.empty() ? std::string("Canceled") : reason;
     Finish(PlaytestState::FAILED, nullptr);
 }
 
@@ -240,7 +240,7 @@ bool PlaytestRunner::CallBus(const PlaytestHooks& hooks, const char* kind, const
     std::optional<JsonValue> response = ai::ParseJson(responseLine, &parseError);
     if (!response.has_value()) {
         errorCode = "BAD_RESPONSE";
-        errorMessage = "バスの応答を解読できません: " + parseError;
+        errorMessage = "Cannot parse the bus response: " + parseError;
         return false;
     }
     const JsonValue* ok = response->Find("ok");
@@ -265,24 +265,24 @@ bool PlaytestRunner::CaptureResult(const JsonValue& step, const JsonValue& resul
         return true;
     }
     if (!capture->IsObject()) {
-        error = "capture は保存名と応答パスのオブジェクトです";
+        error = "capture must be an object of save names and response paths";
         return false;
     }
     JsonValue next = m_captures;
     for (const auto& [key, path] : capture->AsObject()) {
         if (!CaptureKey(key) || !path.IsString()) {
-            error = "capture の保存名または応答パスが不正です";
+            error = "capture has an invalid save name or response path";
             return false;
         }
         const JsonValue* value = ResolveJsonPath(result, path.AsString());
         if (!value) {
-            error = "capture の応答パスがありません: " + path.AsString();
+            error = "capture response path not found: " + path.AsString();
             return false;
         }
         next.Set(key, *value);
     }
     if (next.AsObject().size() > 64 || ai::SerializeJson(next).size() > 1024U * 1024U) {
-        error = "capture の件数または保持量が上限を超えています";
+        error = "capture count or retained size exceeds the limit";
         return false;
     }
     m_captures = std::move(next);
@@ -343,7 +343,7 @@ void PlaytestRunner::Tick(const PlaytestHooks& hooks)
             std::string code;
             std::string message;
             if (!CallBus(hooks, "command", payload, result, code, message)) {
-                m_failure = "シーンを開けません (" + code + "): " + message;
+                m_failure = "Cannot open the scene (" + code + "): " + message;
                 Finish(PlaytestState::FAILED, &hooks);
                 return;
             }
@@ -393,7 +393,7 @@ PlaytestRunner::StepResult PlaytestRunner::RunStep(const JsonValue& step, const 
         payload.Set("t", JsonValue("play.control"));
         payload.Set("action", JsonValue(playAction));
         if (!CallBus(hooks, "command", payload, result, code, message)) {
-            return Fail(std::string("play.control ") + playAction + " 失敗 (" + code + "): " + message);
+            return Fail(std::string("play.control ") + playAction + " failed (" + code + "): " + message);
         }
         m_waitFrames = settleFrames;
         RecordStep(true, {});
@@ -417,7 +417,7 @@ PlaytestRunner::StepResult PlaytestRunner::RunStep(const JsonValue& step, const 
     if (action == "frames") {
         const double count = NumberOf(step, "count", 1.0);
         if (count < 0.0 || count > 1000000.0) {
-            return Fail("frames.count が範囲外です");
+            return Fail("frames.count is out of range");
         }
         m_waitFrames = static_cast<uint64_t>(count);
         RecordStep(true, {});
@@ -427,7 +427,7 @@ PlaytestRunner::StepResult PlaytestRunner::RunStep(const JsonValue& step, const 
     if (action == "waitSeconds") {
         const double seconds = NumberOf(step, "seconds", -1.0);
         if (!std::isfinite(seconds) || seconds < 0.0 || seconds > 3600.0) {
-            return Fail("waitSeconds.seconds が範囲外です");
+            return Fail("waitSeconds.seconds is out of range");
         }
         const auto now = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count());
@@ -458,20 +458,20 @@ PlaytestRunner::StepResult PlaytestRunner::RunStep(const JsonValue& step, const 
         if (action == "input") {
             const JsonValue* inject = step.Find("inject");
             if (inject == nullptr || !inject->IsObject()) {
-                return Fail("input には inject オブジェクトが必要です");
+                return Fail("input requires an inject object");
             }
             payload = *inject;
             payload.Set("t", JsonValue("input.inject"));
         } else {
             const JsonValue* request = step.Find("request");
             if (request == nullptr || !request->IsObject() || StringOf(*request, "t").empty()) {
-                return Fail("bus には t を持つ request が必要です");
+                return Fail("bus requires a request with t");
             }
             payload = *request;
         }
         const std::string kind = StringOf(step, "kind", "command");
         if (kind != "command" && kind != "query") {
-            return Fail("kind は command か query です");
+            return Fail("kind must be command or query");
         }
         if (!ValidateCapture(step, message)) {
             return Fail(message);
@@ -480,19 +480,19 @@ PlaytestRunner::StepResult PlaytestRunner::RunStep(const JsonValue& step, const 
         const std::string expectError = StringOf(step, "expectError");
         if (!expectError.empty()) {
             if (ok) {
-                return Fail(StringOf(payload, "t") + " は " + expectError + " で失敗するはずが成功した");
+                return Fail(StringOf(payload, "t") + " succeeded but was expected to fail with " + expectError);
             }
             if (code != expectError) {
-                return Fail(StringOf(payload, "t") + " の失敗コードが " + code + " (期待 " + expectError + ")");
+                return Fail(StringOf(payload, "t") + " failed with code " + code + " (expected " + expectError + ")");
             }
             RecordStep(true, "expected " + code);
             return StepResult::DONE;
         }
         if (!ok) {
-            return Fail(StringOf(payload, "t") + " 失敗 (" + code + "): " + message);
+            return Fail(StringOf(payload, "t") + " failed (" + code + "): " + message);
         }
         if (!CaptureResult(step, result, message)) {
-            return Fail("操作は成功しましたが応答保存に失敗しました: " + message, &result);
+            return Fail("The operation succeeded but saving the response failed: " + message, &result);
         }
         // query と保存対象 command の応答を報告へ残し、次手順に渡した値を追跡できるようにする。
         RecordStep(true, {}, kind == "query" || step.Find("capture") ? &result : nullptr);
@@ -515,14 +515,14 @@ PlaytestRunner::StepResult PlaytestRunner::RunStep(const JsonValue& step, const 
         return RunCompareImage(step, hooks, false);
     }
 
-    return Fail("未知の手順: " + action);
+    return Fail("Unknown step: " + action);
 }
 
 PlaytestRunner::StepResult PlaytestRunner::RunQueryCondition(const JsonValue& step, const PlaytestHooks& hooks, bool waiting)
 {
     const JsonValue* query = step.Find("query");
     if (query == nullptr || !query->IsObject() || StringOf(*query, "t").empty()) {
-        return Fail("query (t を持つオブジェクト) が必要です");
+        return Fail("query (an object with t) is required");
     }
     const std::string kind = StringOf(step, "kind", "query");
     const std::string path = StringOf(step, "path");
@@ -550,12 +550,12 @@ PlaytestRunner::StepResult PlaytestRunner::RunQueryCondition(const JsonValue& st
         if (code == "PLAYTEST_REFERENCE") {
             return Fail(message);
         }
-        detail = StringOf(*query, "t") + " 失敗 (" + code + "): " + message;
+        detail = StringOf(*query, "t") + " failed (" + code + "): " + message;
     }
 
     if (satisfied) {
         if (!CaptureResult(step, result, message)) {
-            return Fail("条件は成立しましたが応答保存に失敗しました: " + message, &result);
+            return Fail("The condition held but saving the response failed: " + message, &result);
         }
         RecordStep(true, waiting ? "satisfied after " + std::to_string(m_stepFrame) + " frames" : std::string{});
         return StepResult::DONE;
@@ -566,7 +566,7 @@ PlaytestRunner::StepResult PlaytestRunner::RunQueryCondition(const JsonValue& st
 
     const uint64_t timeout = static_cast<uint64_t>(NumberOf(step, "timeoutFrames", static_cast<double>(kDefaultWaitTimeoutFrames)));
     if (++m_stepFrame > timeout) {
-        return Fail("waitUntil が " + std::to_string(timeout) + " フレームで成立しない: " + StringOf(*query, "t") + " " + path + ": " + detail);
+        return Fail("waitUntil did not hold within " + std::to_string(timeout) + " frames: " + StringOf(*query, "t") + " " + path + ": " + detail);
     }
     return StepResult::WAIT;
 }
@@ -576,16 +576,16 @@ PlaytestRunner::StepResult PlaytestRunner::RunReplay(const JsonValue& step, cons
     if (m_stepPhase == 0) {
         const std::string file = StringOf(step, "file");
         if (file.empty()) {
-            return Fail("replay には file が必要です");
+            return Fail("replay requires file");
         }
         std::string error;
         std::optional<JsonValue> recording = ReadJsonFile(m_scenarioDirectory / file, error);
         if (!recording.has_value()) {
-            return Fail("入力列を読めません: " + error);
+            return Fail("Cannot read the input sequence: " + error);
         }
         const JsonValue* events = recording->Find("events");
         if (events == nullptr || !events->IsArray()) {
-            return Fail("入力列に events がありません: " + file);
+            return Fail("The input sequence has no events: " + file);
         }
         m_replayEvents = *events;
         m_replayCursor = 0;
@@ -608,7 +608,7 @@ PlaytestRunner::StepResult PlaytestRunner::RunReplay(const JsonValue& step, cons
             std::string code;
             std::string message;
             if (!CallBus(hooks, "command", payload, result, code, message)) {
-                return Fail("replay の注入に失敗 (frame " + std::to_string(static_cast<long long>(frame)) + ", " + code + "): " + message);
+                return Fail("replay injection failed (frame " + std::to_string(static_cast<long long>(frame)) + ", " + code + "): " + message);
             }
         }
         ++m_replayCursor;
@@ -633,11 +633,11 @@ PlaytestRunner::StepResult PlaytestRunner::RunCompareImage(const JsonValue& step
 {
     const std::string name = StringOf(step, captureOnly ? "name" : "baseline");
     if (!IsSafeImageName(name)) {
-        return Fail(std::string(captureOnly ? "name" : "baseline") + " は英数字 / _ / - / / のみ: " + name);
+        return Fail(std::string(captureOnly ? "name" : "baseline") + " may contain only alphanumerics, _, - and /: " + name);
     }
     const std::string view = StringOf(step, "view", "game");
     if (view != "game" && view != "scene" && view != "fluidBaked") {
-        return Fail("view は game、scene、fluidBaked のいずれかです");
+        return Fail("view must be game, scene or fluidBaked");
     }
 
     JsonValue image = JsonValue::MakeObject();
@@ -655,11 +655,11 @@ PlaytestRunner::StepResult PlaytestRunner::RunCompareImage(const JsonValue& step
     if (m_stepPhase == 0) {
         if (view == "fluidBaked") {
             if (!hooks.prepareFluidPlayback) {
-                return Fail("Fluid 再生画面の撮影に対応していません");
+                return Fail("Capturing the Fluid playback view is not supported");
             }
             std::string error;
             if (!hooks.prepareFluidPlayback(step, error)) {
-                return Fail(error.empty() ? "Fluid 再生画面を用意できません" : error);
+                return Fail(error.empty() ? "Cannot prepare the Fluid playback view" : error);
             }
         } else if (hooks.keepViewportsRendering) {
             hooks.keepViewportsRendering();
@@ -674,18 +674,18 @@ PlaytestRunner::StepResult PlaytestRunner::RunCompareImage(const JsonValue& step
 
     std::vector<uint8_t> png;
     if (!hooks.capture || !hooks.capture(view, png) || png.empty()) {
-        return Fail(view + " ビューを撮影できません");
+        return Fail("Cannot capture the " + view + " view");
     }
     RgbaImage actual;
     if (!DecodePng(png, actual)) {
-        return Fail("撮影した PNG を解読できません");
+        return Fail("Cannot decode the captured PNG");
     }
 
     const std::filesystem::path actualPath = m_outputDirectory / (name + ".actual.png");
     const std::filesystem::path diffPath = m_outputDirectory / (name + ".diff.png");
     const std::filesystem::path baselinePath = m_goldenDirectory / (name + ".png");
     if (!WriteBinaryFile(actualPath, png)) {
-        return Fail("実画像を書けません: " + actualPath.generic_string());
+        return Fail("Cannot write the actual image: " + actualPath.generic_string());
     }
     image.Set("actual", JsonValue(actualPath.generic_string()));
     image.Set("width", JsonValue(static_cast<double>(actual.width)));
@@ -695,7 +695,7 @@ PlaytestRunner::StepResult PlaytestRunner::RunCompareImage(const JsonValue& step
         const double minimum = NumberOf(step, "minForegroundPixels", -1.0);
         if (!std::isfinite(minimum) || minimum < 0.0 || std::floor(minimum) != minimum
             || minimum > static_cast<double>(actual.width) * actual.height) {
-            return Fail("minForegroundPixels は画像内の非負整数で指定してください");
+            return Fail("minForegroundPixels must be a non-negative integer within the image");
         }
         // 背景だけの撮影を検出する。左上は比較プレビューの背景領域として使う。
         const auto* background = actual.pixels.data();
@@ -710,7 +710,7 @@ PlaytestRunner::StepResult PlaytestRunner::RunCompareImage(const JsonValue& step
         if (foregroundPixels < static_cast<std::size_t>(minimum)) {
             image.Set("status", JsonValue("empty-playback"));
             m_images.Push(std::move(image));
-            return Fail("Fluid 再生画面が背景のみです: " + std::to_string(foregroundPixels)
+            return Fail("The Fluid playback view shows only the background: " + std::to_string(foregroundPixels)
                 + " / " + std::to_string(static_cast<std::size_t>(minimum)) + " pixels");
         }
     }
@@ -725,7 +725,7 @@ PlaytestRunner::StepResult PlaytestRunner::RunCompareImage(const JsonValue& step
     image.Set("baseline", JsonValue(baselinePath.generic_string()));
     if (m_options.updateBaselines) {
         if (!WriteBinaryFile(baselinePath, png)) {
-            return Fail("基準画像を書けません: " + baselinePath.generic_string());
+            return Fail("Cannot write the baseline image: " + baselinePath.generic_string());
         }
         image.Set("status", JsonValue("updated"));
         m_images.Push(std::move(image));
@@ -738,7 +738,7 @@ PlaytestRunner::StepResult PlaytestRunner::RunCompareImage(const JsonValue& step
     if (!ReadBinaryFile(baselinePath, baselineBytes) || !DecodePng(baselineBytes, baseline)) {
         image.Set("status", JsonValue("missing-baseline"));
         m_images.Push(std::move(image));
-        return Fail("基準画像がありません: " + baselinePath.generic_string() + " (updateBaselines で作り、目で確かめてからコミットする)");
+        return Fail("The baseline image is missing: " + baselinePath.generic_string() + " (create it with updateBaselines, check it by eye, then commit it)");
     }
 
     ImageDiffSettings settings;
@@ -747,7 +747,7 @@ PlaytestRunner::StepResult PlaytestRunner::RunCompareImage(const JsonValue& step
     if (!diff.comparable) {
         image.Set("status", JsonValue("size-mismatch"));
         m_images.Push(std::move(image));
-        return Fail("寸法が基準画像と違う: " + std::to_string(actual.width) + "x" + std::to_string(actual.height)
+        return Fail("The size differs from the baseline image: " + std::to_string(actual.width) + "x" + std::to_string(actual.height)
             + " vs " + std::to_string(baseline.width) + "x" + std::to_string(baseline.height));
     }
 
@@ -768,7 +768,7 @@ PlaytestRunner::StepResult PlaytestRunner::RunCompareImage(const JsonValue& step
     const std::string summary = "meanDiff=" + std::to_string(diff.meanDiff) + " (max " + std::to_string(maxMeanDiff)
         + "), badPixelRatio=" + std::to_string(diff.badPixelRatio) + " (max " + std::to_string(maxBadPixelRatio) + ")";
     if (!pass) {
-        return Fail("絵が基準画像と違う: " + name + " " + summary);
+        return Fail("The picture differs from the baseline image: " + name + " " + summary);
     }
     RecordStep(true, summary);
     return StepResult::DONE;

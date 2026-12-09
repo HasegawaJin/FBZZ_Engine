@@ -49,11 +49,11 @@ bool ResolveExistingLayer(const OpContext& context, const OpArgs& args, Animator
     }
     layerName = args.GetString("layer");
     if (layerName.empty()) {
-        error = OpResult::Err("BAD_ARG", "対象 layer 名が必要です");
+        error = OpResult::Err("BAD_ARG", "The target layer name is required.");
         return false;
     }
     if (target.animator->FindLayer(layerName) == nullptr) {
-        error = OpResult::Err("LAYER_NOT_FOUND", "レイヤーが見つかりません: " + layerName);
+        error = OpResult::Err("LAYER_NOT_FOUND", "Layer not found: " + layerName);
         return false;
     }
     return true;
@@ -61,7 +61,7 @@ bool ResolveExistingLayer(const OpContext& context, const OpArgs& args, Animator
 
 OpParam LayerParam()
 {
-    return MakeParam("layer", OpParamType::String, "対象のレイヤー名 (必須)");
+    return MakeParam("layer", OpParamType::String, "Target layer name (required)");
 }
 
 OpResult ExecAddLayer(OpContext& context, const OpArgs& args)
@@ -73,10 +73,10 @@ OpResult ExecAddLayer(OpContext& context, const OpArgs& args)
     }
     const std::string name = args.GetString("name");
     if (name.empty()) {
-        return OpResult::Err("BAD_ARG", "レイヤー name が必要です");
+        return OpResult::Err("BAD_ARG", "Layer name is required.");
     }
     if (target.animator->FindLayer(name) != nullptr) {
-        return OpResult::Err("DUPLICATE_LAYER", "同名のレイヤーが既に存在します: " + name);
+        return OpResult::Err("DUPLICATE_LAYER", "A layer with the same name already exists: " + name);
     }
 
     scene::AnimationLayer prototype;
@@ -86,7 +86,7 @@ OpResult ExecAddLayer(OpContext& context, const OpArgs& args)
     }
     if (const auto mode = ArgString(args, "mode")) {
         if (!ParseLayerMode(*mode, prototype.mode)) {
-            return OpResult::Err("BAD_ARG", "mode は override/additive のいずれかです");
+            return OpResult::Err("BAD_ARG", "mode must be one of override/additive.");
         }
     }
     if (const auto enabled = ArgBool(args, "enabled")) {
@@ -155,16 +155,16 @@ OpResult ExecSetLayer(OpContext& context, const OpArgs& args)
     if (const auto requested = ArgString(args, "name")) {
         fields.newName = *requested;
         if (fields.newName.empty()) {
-            return OpResult::Err("BAD_ARG", "name は空にできません");
+            return OpResult::Err("BAD_ARG", "name cannot be empty.");
         }
         if (fields.newName != layerName && target.animator->FindLayer(fields.newName) != nullptr) {
-            return OpResult::Err("DUPLICATE_LAYER", "同名のレイヤーが既に存在します: " + fields.newName);
+            return OpResult::Err("DUPLICATE_LAYER", "A layer with the same name already exists: " + fields.newName);
         }
     }
     if (const auto requested = ArgString(args, "mode")) {
         scene::AnimationLayerMode mode{};
         if (!ParseLayerMode(*requested, mode)) {
-            return OpResult::Err("BAD_ARG", "mode は override/additive のいずれかです");
+            return OpResult::Err("BAD_ARG", "mode must be one of override/additive.");
         }
         fields.mode = mode;
     }
@@ -228,7 +228,7 @@ OpResult ExecPlaySlot(OpContext& context, const OpArgs& args)
     const std::string sourcePath = args.GetString("sourcePath");
     const std::string clipName   = args.GetString("clipName");
     if (sourcePath.empty() && clipName.empty()) {
-        return OpResult::Err("BAD_ARG", "sourcePath または clipName が必要です");
+        return OpResult::Err("BAD_ARG", "sourcePath or clipName is required.");
     }
     const float fadeIn    = ArgFloat(args, "fadeIn").value_or(0.15f);
     const float fadeOut   = ArgFloat(args, "fadeOut").value_or(0.15f);
@@ -261,70 +261,70 @@ void RegisterAnimatorLayerOperators(OperatorRegistry& registry)
 {
     {
         EditorOperator op = MakeDeferredMutation("animation.add_layer", "Add Animator Layer",
-            "Animator にレイヤーを足す。", "Add Animator Layer");
+            "Adds a layer to an Animator.", "Add Animator Layer");
         op.params = {
             NodeParam(),
-            MakeParam("name", OpParamType::String, "レイヤー名 (必須)"),
-            MakeParam("weight", OpParamType::Float, "重み。0 〜 1 に収める"),
+            MakeParam("name", OpParamType::String, "Layer name (required)"),
+            MakeParam("weight", OpParamType::Float, "Weight. Clamped to 0 - 1"),
             MakeParam("mode", OpParamType::String, "override / additive"),
-            MakeParam("enabled", OpParamType::Bool, "有効か"),
-            MakeParam("maskPath", OpParamType::String, "Avatar Mask (.mask) のパス"),
-            MakeParam("additiveSourcePath", OpParamType::String, "additive の基準 clip の取り込み元"),
-            MakeParam("additiveClipName", OpParamType::String, "additive の基準 clip 名"),
-            MakeParam("additiveTime", OpParamType::Float, "additive の基準時刻"),
+            MakeParam("enabled", OpParamType::Bool, "Whether enabled"),
+            MakeParam("maskPath", OpParamType::String, "Path of the Avatar Mask (.mask)"),
+            MakeParam("additiveSourcePath", OpParamType::String, "Import source of the additive reference clip"),
+            MakeParam("additiveClipName", OpParamType::String, "Name of the additive reference clip"),
+            MakeParam("additiveTime", OpParamType::Float, "Reference time of the additive"),
         };
         op.exec = ExecAddLayer;
         registry.Register(std::move(op));
     }
     {
         EditorOperator op = MakeDeferredMutation("animation.remove_layer", "Remove Animator Layer",
-            "Animator からレイヤーを消す。", "Remove Animator Layer");
+            "Removes a layer from an Animator.", "Remove Animator Layer");
         op.params = { NodeParam(), LayerParam() };
         op.exec = ExecRemoveLayer;
         registry.Register(std::move(op));
     }
     {
         EditorOperator op = MakeDeferredMutation("animation.set_layer", "Set Animator Layer",
-            "レイヤーの設定を部分更新する。name で改名できる。", "Set Animator Layer");
+            "Partially updates a layer's settings. It can be renamed with name.", "Set Animator Layer");
         op.params = {
             NodeParam(),
             LayerParam(),
-            MakeParam("name", OpParamType::String, "新しいレイヤー名"),
-            MakeParam("weight", OpParamType::Float, "重み。0 〜 1 に収める"),
+            MakeParam("name", OpParamType::String, "New layer name"),
+            MakeParam("weight", OpParamType::Float, "Weight. Clamped to 0 - 1"),
             MakeParam("mode", OpParamType::String, "override / additive"),
-            MakeParam("enabled", OpParamType::Bool, "有効か"),
-            MakeParam("maskPath", OpParamType::String, "Avatar Mask (.mask) のパス"),
-            MakeParam("defaultStateName", OpParamType::String, "レイヤーの既定ステート名"),
-            MakeParam("additiveSourcePath", OpParamType::String, "additive の基準 clip の取り込み元"),
-            MakeParam("additiveClipName", OpParamType::String, "additive の基準 clip 名"),
-            MakeParam("additiveTime", OpParamType::Float, "additive の基準時刻"),
+            MakeParam("enabled", OpParamType::Bool, "Whether enabled"),
+            MakeParam("maskPath", OpParamType::String, "Path of the Avatar Mask (.mask)"),
+            MakeParam("defaultStateName", OpParamType::String, "Default state name of the layer"),
+            MakeParam("additiveSourcePath", OpParamType::String, "Import source of the additive reference clip"),
+            MakeParam("additiveClipName", OpParamType::String, "Name of the additive reference clip"),
+            MakeParam("additiveTime", OpParamType::Float, "Reference time of the additive"),
         };
         op.exec = ExecSetLayer;
         registry.Register(std::move(op));
     }
     {
         EditorOperator op = MakeDeferredMutation("animation.play_slot", "Play Animator Slot",
-            "レイヤーの Slot で clip を 1 回再生する。sourcePath か clipName のどちらかが要る。", "Play Animator Slot");
+            "Plays a clip once in the layer's Slot. Either sourcePath or clipName is required.", "Play Animator Slot");
         op.params = {
             NodeParam(),
             LayerParam(),
-            MakeParam("sourcePath", OpParamType::String, "clip の取り込み元アセットのパス"),
-            MakeParam("clipName", OpParamType::String, "clip 名"),
-            MakeParam("fadeIn", OpParamType::Float, "フェードイン秒。既定 0.15"),
-            MakeParam("fadeOut", OpParamType::Float, "フェードアウト秒。既定 0.15"),
-            MakeParam("speed", OpParamType::Float, "再生速度。既定 1"),
-            MakeParam("loop", OpParamType::Bool, "ループするか。既定 false"),
+            MakeParam("sourcePath", OpParamType::String, "Path of the source asset the clip is imported from"),
+            MakeParam("clipName", OpParamType::String, "Clip name"),
+            MakeParam("fadeIn", OpParamType::Float, "Fade-in seconds. Default 0.15"),
+            MakeParam("fadeOut", OpParamType::Float, "Fade-out seconds. Default 0.15"),
+            MakeParam("speed", OpParamType::Float, "Playback speed. Default 1"),
+            MakeParam("loop", OpParamType::Bool, "Whether to loop. Default false"),
         };
         op.exec = ExecPlaySlot;
         registry.Register(std::move(op));
     }
     {
         EditorOperator op = MakeDeferredMutation("animation.stop_slot", "Stop Animator Slot",
-            "レイヤーの Slot の再生を止める。", "Stop Animator Slot");
+            "Stops playback in the layer's Slot.", "Stop Animator Slot");
         op.params = {
             NodeParam(),
             LayerParam(),
-            MakeParam("fadeOut", OpParamType::Float, "フェードアウト秒。省略するとスロットの設定を使う"),
+            MakeParam("fadeOut", OpParamType::Float, "Fade-out seconds. If omitted, the slot's setting is used"),
         };
         op.exec = ExecStopSlot;
         registry.Register(std::move(op));

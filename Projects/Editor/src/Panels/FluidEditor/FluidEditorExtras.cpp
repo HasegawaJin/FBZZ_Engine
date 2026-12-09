@@ -1588,7 +1588,7 @@ FluidSaveAsResult DrawFluidSaveAsModal(EditorContext& ctx, FluidDocument& docume
     ImGui::SetNextItemWidth(-120.0f);
     widgets::InputString("Folder##fe_saveas_folder", saveAs.directory, 512);
     if (!saveAs.error.empty()) {
-        ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, "%s", saveAs.error.c_str());
+        ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, "%s", LOCT(saveAs.error.c_str()));
     }
 
     FluidSaveAsResult result;
@@ -1670,7 +1670,7 @@ std::string DrawFluidTemplateGallery(EditorContext& ctx, const std::string& defa
     widgets::InputString("Name", gallery.name, 128);
     widgets::InputString("Folder", gallery.directory, 512);
     if (!gallery.error.empty()) {
-        ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, "%s", gallery.error.c_str());
+        ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, "%s", LOCT(gallery.error.c_str()));
     }
 
     if (ImGui::Button("Create", { 120.0f, 0.0f })) {
@@ -1759,9 +1759,9 @@ void DrawFluidBakedTab(EditorContext& ctx, State& state)
     if (!baked.loaded) {
         if (!baked.message.empty()) {
             if (baked.messageIsError) {
-                ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, "%s", baked.message.c_str());
+                ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, "%s", LOCT(baked.message.c_str()));
             } else {
-                ImGui::TextWrapped("%s", baked.message.c_str());
+                ImGui::TextWrapped("%s", LOCT(baked.message.c_str()));
             }
         }
         if (ImGui::Button("Reload", { 120.0f, 0.0f })) {
@@ -1924,7 +1924,7 @@ bool PrepareFluidPlaybackCapture(EditorContext& ctx, const std::string& fluidPat
                                  bool volume, float frame, float motionStrength, std::string& error)
 {
     if (ctx.renderer == nullptr || ctx.resources == nullptr) {
-        error = "Fluid 再生画面用の renderer がありません";
+        error = "There is no renderer for the Fluid playback view";
         return false;
     }
     FluidPlaybackCaptureState& capture = FluidExtras(ctx).capture;
@@ -1941,7 +1941,7 @@ bool PrepareFluidPlaybackCapture(EditorContext& ctx, const std::string& fluidPat
         }
     }
     if (capture.entries.size() >= 8) {
-        error = "Fluid 再生画面の撮影対象が多すぎます (最大 8 種類)";
+        error = "Too many capture targets for the Fluid playback view (up to 8 kinds)";
         return false;
     }
     auto entry = std::make_unique<FluidPlaybackCaptureEntry>();
@@ -1952,7 +1952,7 @@ bool PrepareFluidPlaybackCapture(EditorContext& ctx, const std::string& fluidPat
 
     FluidBakedState baked;
     if (!asset::LoadFluidRecipe(fluidPath, baked.recipe)) {
-        error = ".fluid を読めません: " + fluidPath;
+        error = "Cannot read the .fluid: " + fluidPath;
         return false;
     }
     baked.shading = fluid::EffectiveShading(baked.recipe);
@@ -1971,7 +1971,7 @@ bool PrepareFluidPlaybackCapture(EditorContext& ctx, const std::string& fluidPat
         strength = motionStrength;
     }
     if (grid.columns < 1 || grid.rows < 1 || grid.frameCount < 1) {
-        error = "Fluid 再生画面のコマ割りが不正です";
+        error = "The frame layout of the Fluid playback view is invalid";
         return false;
     }
 
@@ -1983,17 +1983,17 @@ bool PrepareFluidPlaybackCapture(EditorContext& ctx, const std::string& fluidPat
     if (!FluidExtrasLoadFirst(FluidExtrasOutputCandidates(base, volume, false), color, colorPath)
         || !color.Valid() || color.width % static_cast<std::uint32_t>(grid.columns) != 0
         || color.height % static_cast<std::uint32_t>(grid.rows) != 0) {
-        error = "Fluid の焼き上がり Atlas が無いか、コマ割りが一致しません";
+        error = "The baked Fluid Atlas is missing or its frame layout does not match";
         return false;
     }
     const bool hasMotion = FluidExtrasLoadFirst(FluidExtrasOutputCandidates(base, volume, true), motion, motionPath)
         && motion.width == color.width && motion.height == color.height;
     if (baked.recipe.output.motionVectors && !hasMotion) {
-        error = "Fluid の Motion Vector Atlas が無いか、サイズが一致しません";
+        error = "The Fluid Motion Vector Atlas is missing or its size does not match";
         return false;
     }
     if (hasMotion && strength <= 0.0f) {
-        error = "Motion Vector の強さが不明です。motionStrength を指定してください";
+        error = "The Motion Vector strength is unknown. Specify motionStrength";
         return false;
     }
     entry->colorPath = colorPath;

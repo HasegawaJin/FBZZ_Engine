@@ -60,8 +60,8 @@ renderer::RendererBackend SelectRendererBackend(renderer::RendererBackend fallba
             return renderer::RendererBackend::DX12;
         }
         if (wcsstr(commandLine, L"--renderer=dx11")) {
-            FBZZ_LOG_WARN("Application: --renderer=dx11 は v1.0 でサポートを終了しました。"
-                          "DirectX 12 で起動します (Docs/design/dx11-removal.md)");
+            FBZZ_LOG_WARN("Application: --renderer=dx11 is no longer supported as of v1.0. "
+                          "Starting with DirectX 12 (Docs/design/dx11-removal.md).");
             return renderer::RendererBackend::DX12;
         }
     }
@@ -120,7 +120,7 @@ bool Application::Init() {
 bool Application::Init(const Window::Config& windowConfig,
                        renderer::RendererBackend preferredBackend) {
     profiler::frame_timeline::InitializeFromEnvironment();
-    FBZZ_LOG_INFO("Application::Init: 開始 (preferred=%s)", renderer::ToString(preferredBackend));
+    FBZZ_LOG_INFO("Application::Init: begin (preferred=%s)", renderer::ToString(preferredBackend));
     timeBeginPeriod(1);
     renderer::SetShaderPathResolver(&util::ResolveEngineAssetPath);
 
@@ -136,7 +136,7 @@ bool Application::Init(const Window::Config& windowConfig,
     // Window / Renderer より先に初期化し、以後のサブシステムから参照できる状態にする。
     constexpr std::size_t FRAME_ALLOCATOR_CAPACITY = 8u * 1024u * 1024u;
     if (!m_memorySystem.Initialize(FRAME_ALLOCATOR_CAPACITY)) {
-        FBZZ_LOG_ERROR("Application::Init: MemorySystem 初期化失敗");
+        FBZZ_LOG_ERROR("Application::Init: MemorySystem initialization failed");
         return false;
     }
 
@@ -146,16 +146,16 @@ bool Application::Init(const Window::Config& windowConfig,
     // 同じ backend 値を後段の CreateRenderer にも渡し、選択規則を二重評価しない。
     // preferredBackend (プロジェクト設定) を既定に、コマンドラインがあれば上書きする。
     const renderer::RendererBackend backend = SelectRendererBackend(preferredBackend);
-    FBZZ_LOG_INFO("Application::Init: 描画バックエンド = %s", renderer::ToString(backend));
+    FBZZ_LOG_INFO("Application::Init: render backend = %s", renderer::ToString(backend));
     Window::Config windowConfigTagged = windowConfig;
     windowConfigTagged.title += BackendTitleTag(backend);
 
     m_window = std::make_unique<Window>();
     if (!m_window->Initialize(windowConfigTagged)) {
-        FBZZ_LOG_ERROR("Application::Init: ウィンドウ生成に失敗しました");
+        FBZZ_LOG_ERROR("Application::Init: failed to create the window");
         return false;
     }
-    FBZZ_LOG_INFO("Application::Init: ウィンドウ生成 OK (%ux%u)",
+    FBZZ_LOG_INFO("Application::Init: window created (%ux%u)",
                   m_window->GetWidth(), m_window->GetHeight());
 
     input::Input::Init();
@@ -166,16 +166,16 @@ bool Application::Init(const Window::Config& windowConfig,
 
     // バックエンド具象の選択と生成は RendererFactory に集約してある。
     // 合成ルートである Application は RendererBackend を指定するだけで具象を直接知らない。
-    FBZZ_LOG_INFO("Application::Init: レンダラー生成を開始します");
+    FBZZ_LOG_INFO("Application::Init: creating the renderer");
     auto rendererBundle = renderer::CreateRenderer(
         backend,
         m_window->GetHandle(), m_window->GetWidth(), m_window->GetHeight());
     if (!rendererBundle.renderer || !rendererBundle.imguiRenderer) {
-        FBZZ_LOG_ERROR("Application::Init: レンダラー生成に失敗しました (backend=%s) — 起動を中止します",
+        FBZZ_LOG_ERROR("Application::Init: failed to create the renderer (backend=%s) - aborting startup",
                        renderer::ToString(backend));
         return false;
     }
-    FBZZ_LOG_INFO("Application::Init: レンダラー生成 OK");
+    FBZZ_LOG_INFO("Application::Init: renderer created");
 
     rendererBundle = renderer::EnableRenderThread(std::move(rendererBundle));
 
@@ -203,11 +203,11 @@ bool Application::Init(const Window::Config& windowConfig,
     m_audioDevice = std::make_unique<audio::XAudio2Device>();
     m_audioManager = std::make_unique<audio::AudioManager>(*m_audioDevice);
     if (!m_audioManager->Init()) {
-        FBZZ_LOG_WARN("Application::Init: Audio初期化失敗 — サイレントモードで継続します");
+        FBZZ_LOG_WARN("Application::Init: audio initialization failed - continuing in silent mode");
         m_audioManager.reset();
         m_audioDevice.reset();
     } else {
-        FBZZ_LOG_INFO("Application::Init: Audio初期化 OK");
+        FBZZ_LOG_INFO("Application::Init: audio initialized");
     }
 
     m_sceneManager = std::make_unique<scene::SceneManager>();

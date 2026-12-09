@@ -35,7 +35,7 @@ void SynthAsset::Reflect(scene::IReflector& r)
     r.FloatRange("startFrequency", spec.startFrequency, 20.0f, 18000.0f);
     r.FloatRange("minFrequency",   spec.minFrequency,    0.0f, 18000.0f);
     r.FloatRange("slide",          spec.slide,         -32.0f, 32.0f);
-    r.Tooltip("1 秒あたりのオクターブ変化。負で下降。");
+    r.Tooltip("Octave change per second. Negative values descend.");
     r.FloatRange("vibratoDepth",   spec.vibratoDepth,    0.0f, 1.0f);
     r.FloatRange("vibratoRate",    spec.vibratoRate,     0.0f, 100.0f);
 

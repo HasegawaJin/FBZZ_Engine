@@ -1040,10 +1040,10 @@ void ProjectSettingsPanel::DrawGraphics(EditorContext& ctx, ProjectSettings& set
                     modeLabel(plan.requestedMode), plan.IsValid() ? modeLabel(plan.effectiveMode) : LOCT("Not renderable"),
                     view->width, view->height);
                 if (plan.fallbackReason != renderer::RenderPlanReason::NONE) {
-                    ImGui::TextWrapped("%s", renderer::DescribeRenderPlanReason(plan.fallbackReason));
+                    ImGui::TextWrapped("%s", LOCT(renderer::DescribeRenderPlanReason(plan.fallbackReason)));
                 }
                 if (!plan.IsValid()) {
-                    ImGui::TextWrapped("%s", renderer::DescribeRenderPlanReason(plan.failureReason));
+                    ImGui::TextWrapped("%s", LOCT(renderer::DescribeRenderPlanReason(plan.failureReason)));
                 }
             }
         }
@@ -1062,9 +1062,9 @@ void ProjectSettingsPanel::DrawGraphics(EditorContext& ctx, ProjectSettings& set
                 for (const renderer::InertSetting& issue : inert) {
                     ImGui::TextColored(warn, "%s", issue.label);
                     ImGui::Indent();
-                    ImGui::TextDisabled("%s", issue.reason);
+                    ImGui::TextDisabled("%s", LOCT(issue.reason));
                     if (issue.remedy) {
-                        ImGui::TextDisabled("-> %s", issue.remedy);
+                        ImGui::TextDisabled("-> %s", LOCT(issue.remedy));
                     }
                     ImGui::Unindent();
                 }

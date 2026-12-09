@@ -465,7 +465,7 @@ TEST_F(ManagedCompletionTest, MixedEnabledSelectionUsesOneUndoAndPreservesIndivi
     Context().managedBuildBusy = true;
     const auto busy = editor::ReadManagedInspectorEnabled(Context(), targets);
     EXPECT_FALSE(busy.editable);
-    EXPECT_NE(busy.diagnostic.find("ビルド中"), std::string::npos);
+    EXPECT_NE(busy.diagnostic.find("being built"), std::string::npos);
     Context().managedBuildBusy = false;
     EXPECT_FALSE(editor::ApplyManagedInspectorEnabled(Context(), {targets.front(), targets.front()}, true).ok);
     EXPECT_FALSE(scripts[0]->enabled);
@@ -510,7 +510,7 @@ TEST_F(ManagedCompletionTest, EnabledBatchRejectsFaultedTargetsAndConflictedUndo
 
     const auto state = editor::ReadManagedInspectorEnabled(Context(), targets);
     EXPECT_FALSE(state.editable);
-    EXPECT_NE(state.diagnostic.find("停止原因"), std::string::npos);
+    EXPECT_NE(state.diagnostic.find("cause of the stop"), std::string::npos);
     EXPECT_FALSE(editor::ApplyManagedInspectorEnabled(Context(), targets, true).ok);
     EXPECT_FALSE(first.script->enabled);
     EXPECT_FALSE(second.script->enabled);

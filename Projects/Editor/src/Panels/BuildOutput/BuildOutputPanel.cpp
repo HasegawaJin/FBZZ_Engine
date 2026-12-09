@@ -271,7 +271,7 @@ void BuildOutputPanel::DrawManagedBuildStatus(EditorContext& ctx)
                         compileMilliseconds, validationMilliseconds,
                         applyMilliseconds);
     if (!request.message.empty()) {
-        ImGui::TextWrapped("%s", request.message.c_str());
+        ImGui::TextWrapped("%s", LOCT(request.message.c_str()));
     }
     if (m_managedDiagnosticRequestId != request.managedRequestId) {
         m_managedDiagnosticRequestId = request.managedRequestId;

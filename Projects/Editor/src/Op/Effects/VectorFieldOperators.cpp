@@ -25,7 +25,7 @@ void RegisterVectorFieldOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Assets";
         op.kind = bake ? OpKind::Action : OpKind::Query;
-        op.desc = "Assets内の速度場PNG/FGAを読む。bakeはCurl/Vortex/Tornado/Sphere/TurbulenceからPNGとmetaを保存する。既存速度場を焼き直すにはoverwrite=true。";
+        op.desc = "Reads a velocity-field PNG/FGA inside Assets. bake saves a PNG and meta from Curl/Vortex/Tornado/Sphere/Turbulence. Re-baking an existing velocity field requires overwrite=true.";
         OpParam path;
         path.name = "path";
         op.params.push_back(path);
@@ -65,7 +65,7 @@ void RegisterVectorFieldOperators(OperatorRegistry& registry)
                 requested = asset::AssetDatabase::PathFromGuid(asset::AssetDatabase::GuidFromRef(requested));
             }
             if (ctx.projectRoot.empty() || requested.empty()) {
-                return OpResult::Err("BAD_PATH", "Assets内の速度場を指定してください。");
+                return OpResult::Err("BAD_PATH", "Specify a velocity field inside Assets.");
             }
             const auto root = util::path_util::FromUtf8(ctx.projectRoot);
             auto file = util::path_util::FromUtf8(requested);
@@ -77,14 +77,14 @@ void RegisterVectorFieldOperators(OperatorRegistry& registry)
             file = std::filesystem::weakly_canonical(file, error);
             const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(root), error);
             const auto relative = file.lexically_relative(assets);
-            constexpr char INVALID_ASSET_PATH[] = "Assets内のPNG/FGAを指定してください。";
+            constexpr char INVALID_ASSET_PATH[] = "Specify a PNG/FGA inside Assets.";
             if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
                 return OpResult::Err("BAD_PATH", INVALID_ASSET_PATH);
             }
 
             const auto extension = file.extension();
             if (bake && extension != ".png") {
-                return OpResult::Err("BAD_PATH", "出力先は.pngです。");
+                return OpResult::Err("BAD_PATH", "The output must be a .png.");
             }
             if (!bake && extension != ".png" && asset::ClassifyAssetExtension(util::path_util::ToUtf8(extension)) != asset::AssetKind::VelocityField) {
                 return OpResult::Err("BAD_PATH", INVALID_ASSET_PATH);
@@ -97,7 +97,7 @@ void RegisterVectorFieldOperators(OperatorRegistry& registry)
                 const int seed = args.GetInt("seed", 1);
                 const float strength = args.GetFloat("strength", 1);
                 const auto extents = args.GetVec3("extents", {5, 5, 5});
-                constexpr char INVALID_BAKE_SETTINGS[] = "解像度8..64、seed1..100000、extents0.01..1000、strength-100..100です。";
+                constexpr char INVALID_BAKE_SETTINGS[] = "Resolution 8..64, seed 1..100000, extents 0.01..1000, strength -100..100.";
                 if (resolution < 8 || resolution > 64 || seed < 1 || seed > 100000) {
                     return OpResult::Err("BAD_ARG", INVALID_BAKE_SETTINGS);
                 }
@@ -112,10 +112,10 @@ void RegisterVectorFieldOperators(OperatorRegistry& registry)
                 }
 
                 if (util::file_io::Exists(file) && (!args.GetBool("overwrite") || !asset::IsVectorFieldPng(path))) {
-                    return OpResult::Err("EXISTS", "既存の速度場だけoverwrite=trueで焼き直せます。");
+                    return OpResult::Err("EXISTS", "Only an existing velocity field can be re-baked, with overwrite=true.");
                 }
                 if (!util::file_io::Exists(file) && util::file_io::Exists(asset::MetaSidecarPath(path))) {
-                    return OpResult::Err("EXISTS", "出力先にmetaが残っています。");
+                    return OpResult::Err("EXISTS", "A meta file remains at the output location.");
                 }
                 const auto recipe = args.GetString("recipe");
                 fluid::VectorFieldRecipe selected = fluid::VectorFieldRecipe::Curl;
@@ -126,13 +126,13 @@ void RegisterVectorFieldOperators(OperatorRegistry& registry)
                 }
                 fluid::BakeVectorField(selected, static_cast<std::uint32_t>(resolution), extents, static_cast<std::uint32_t>(seed), strength, field);
                 if (!util::dir_util::EnsureDirectory(file.parent_path()) || !asset::SaveVectorField(path, field)) {
-                    return OpResult::Err("SAVE_FAILED", "速度場を保存できません。");
+                    return OpResult::Err("SAVE_FAILED", "Cannot save the velocity field.");
                 }
                 asset::AssetManager::Unload<fluid::VectorFieldAsset>(path);
                 asset::AssetManager::BumpAssetGeneration();
                 ctx.requests.Post(request::RefreshAssetBrowser{});
             } else if (!(asset::ClassifyAssetExtension(util::path_util::ToUtf8(file.extension())) == asset::AssetKind::VelocityField ? asset::ImportFgaFile(path, field) : asset::LoadVectorFieldFile(path, field))) {
-                return OpResult::Err("READ_FAILED", "速度場を読み取れません。");
+                return OpResult::Err("READ_FAILED", "Cannot read the velocity field.");
             }
             const auto guid = bake ? asset::AssetDatabase::GuidFromPath(path) : asset::AssetDatabase::TryGetGuidFromPath(path);
             OpData data = OpData::MakeObject();

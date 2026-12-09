@@ -67,16 +67,16 @@ const char* AuthoringUnavailableReason(const EditorContext& ctx)
         return LOCT("There is no Scene to edit.");
     }
     if (ctx.playMode && !ctx.playMode->IsInEditor()) {
-        return "PlayまたはPause中は制御点を編集できません。Playを終了してください。";
+        return "Control points cannot be edited during Play or Pause. Stop Play first.";
     }
     if (ctx.playMode && ctx.playMode->HasPendingRestore()) {
         return LOCT("The Play Scene is being restored. You can edit after it finishes.");
     }
     if (ctx.managedBuildBusy) {
-        return "Managed buildの実行中は制御点を編集できません。";
+        return "Control points cannot be edited while a managed build is running.";
     }
     if (!ctx.undoStack || !ctx.undoStack->IsRecordingEnabled()) {
-        return "Undo記録が利用できないため、制御点を編集できません。";
+        return "Control points cannot be edited because undo recording is unavailable.";
     }
     return nullptr;
 }
@@ -170,7 +170,7 @@ bool DrawSourceControls(EditorContext& ctx, scene::GameObject& owner,
     const bool objectSource = scene::ControlPointTraitsOf(component).targetObjects;
     auto sourceArgs = ownerArgs;
     sourceArgs.Set("source", std::string(objectSource ? "INLINE" : "POINT_OBJECTS"));
-    if (Button(ctx, state, objectSource ? LOC("Revert to Numeric") : "TargetPointへ変換",
+    if (Button(ctx, state, objectSource ? LOC("Revert to Numeric") : LOC("Convert to TargetPoint"),
         "control_points.convert", sourceArgs)) {
         return true;
     }
@@ -209,7 +209,7 @@ bool DrawSourceControls(EditorContext& ctx, scene::GameObject& owner,
     }
 
     if (!objectSource) {
-        ImGui::TextWrapped("数値点を使用中です。TargetPointへ変換すると、現在の位置から点GameObjectを作成し、順序付き参照へ接続します。Gizmo編集は変換後に開始できます。");
+        ImGui::TextWrapped(LOCT("Numeric points are in use. Converting to TargetPoint creates point GameObjects from the current positions and connects them as ordered references. Gizmo editing can start after the conversion."));
     } else {
         ImGui::TextWrapped(LOCT("Select a reference and press \"Select Point\" to select it in the Hierarchy. Start point editing to move it with the Viewport Gizmo."));
     }
@@ -375,9 +375,9 @@ bool DrawAdditionalControlPointInspector(EditorContext& ctx, scene::GameObject& 
         state.ownerGuid = object.instanceId;
     }
     scene::FlushWorldTransforms(*ctx.activeScene);
-    ImGui::SeparatorText("制御点");
+    ImGui::SeparatorText(LOC("Control Points"));
     if (!state.message.empty()) {
-        ImGui::TextWrapped("%s", state.message.c_str());
+        ImGui::TextWrapped("%s", LOCT(state.message.c_str()));
     }
     const char* unavailableReason = AuthoringUnavailableReason(ctx);
     if (unavailableReason) {
@@ -408,7 +408,7 @@ bool DrawAdditionalControlPointInspector(EditorContext& ctx, scene::GameObject& 
         }
     }
     if (!handled && patrol) {
-        ImGui::SeparatorText("NavMesh巡回経路");
+        ImGui::SeparatorText(LOC("NavMesh Patrol Route"));
         const auto snapshot = scene::ResolveNavMeshPatrolPoints(*ctx.activeScene,
             object.GetID(), *patrol, scene::ControlPointReadContext::AUTHORING);
         if (snapshot.bakeStale) {

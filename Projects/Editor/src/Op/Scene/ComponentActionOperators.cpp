@@ -56,7 +56,7 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Physics";
         op.kind = OpKind::Action;
-        op.desc = "MeshCollider/ConvexHullColliderのCPU形状をRendererまたはモデルから再構築する。失敗時は既存形状を保持する。";
+        op.desc = "Rebuilds the CPU shape of a MeshCollider/ConvexHullCollider from the Renderer or model. Keeps the existing shape on failure.";
         op.params.push_back(Node());
         OpParam p;
         p.name = "component";
@@ -69,11 +69,11 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
         op.exec = [](OpContext& context, const OpArgs& args) {
             auto* go = Resolve(context, args);
             if (!go) {
-                return OpResult::Err("NO_NODE", "GameObjectが見つかりません。");
+                return OpResult::Err("NO_NODE", "The GameObject was not found.");
             }
             const auto run = [&](auto* collider) -> OpResult {
                 if (!collider) {
-                    return OpResult::Err("NOT_PRESENT", "Colliderがありません。");
+                    return OpResult::Err("NOT_PRESENT", "There is no Collider.");
                 }
                 auto path = collider->meshPath;
                 auto index = collider->meshIndex;
@@ -86,7 +86,7 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
                     built = BuildConvexHullCollider(*collider, mesh);
                 }
                 if (!built) {
-                    return OpResult::Err("NO_MESH_DATA", "CPUメッシュがありません。変換結果とmeshIndexを確認してください。");
+                    return OpResult::Err("NO_MESH_DATA", "There is no CPU mesh. Check the conversion result and meshIndex.");
                 }
                 collider->meshPath = path;
                 collider->meshIndex = index;
@@ -114,16 +114,16 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
         op.category = "Lighting";
         op.kind = bake ? OpKind::Action : OpKind::Query;
         op.params.push_back(Node());
-        op.desc = "LightProbeVolumeのベイク要求と進捗。bakeは要求を積み、inspectのqueued/baking/readyで描画後の状態を確認する。";
+        op.desc = "Bake requests and progress of the LightProbeVolume. bake queues a request, and the state after rendering can be checked with queued/baking/ready in inspect.";
         op.exec = [bake](OpContext& context, const OpArgs& args) {
             auto* go = Resolve(context, args);
             auto* probes = go ? go->GetComponent<scene::LightProbeVolumeComponent>() : nullptr;
             if (!probes) {
-                return OpResult::Err("NOT_PRESENT", "LightProbeVolumeがありません。");
+                return OpResult::Err("NOT_PRESENT", "There is no LightProbeVolume.");
             }
             if (bake) {
                 if (!context.ctx.renderer) {
-                    return OpResult::Err("NO_RENDERER", "描画デバイスがありません。");
+                    return OpResult::Err("NO_RENDERER", "There is no rendering device.");
                 }
                 probes->bakeRequested = true;
             }
@@ -144,7 +144,7 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Animation";
         op.kind = OpKind::Mutation;
-        op.desc = "現在のAnimatorからControllerをAssets内に生成して接続する。既存ファイルは上書きしない。Undoは接続を戻す。";
+        op.desc = "Generates a Controller in Assets from the current Animator and connects it. Does not overwrite existing files. Undo reverts the connection.";
         op.params.push_back(Node());
         OpParam path;
         path.name = "path";
@@ -155,10 +155,10 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
             auto* go = Resolve(context, args);
             auto* animator = go ? go->GetComponent<scene::AnimatorComponent>() : nullptr;
             if (!animator) {
-                return OpResult::Err("NOT_PRESENT", "Animatorがありません。");
+                return OpResult::Err("NOT_PRESENT", "There is no Animator.");
             }
             if (ctx.projectRoot.empty()) {
-                return OpResult::Err("NO_PROJECT", "プロジェクトがありません。");
+                return OpResult::Err("NO_PROJECT", "There is no project.");
             }
             const auto root = util::path_util::FromUtf8(ctx.projectRoot);
             auto file = util::path_util::FromUtf8(args.GetString("path"));
@@ -171,15 +171,15 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
             const auto relative = file.lexically_relative(assets);
             if (error || asset::ClassifyAssetExtension(util::path_util::ToUtf8(file.extension())) != asset::AssetKind::AnimatorController || relative.empty() || relative.is_absolute() || *relative.begin() == ".."
                 || util::file_io::Exists(file) || util::file_io::Exists(asset::MetaSidecarPath(file.string()))) {
-                return OpResult::Err("BAD_PATH", "Assets内の未使用.animcontrollerを指定してください。");
+                return OpResult::Err("BAD_PATH", "Specify an unused .animcontroller inside Assets.");
             }
             if (!util::dir_util::EnsureDirectory(file.parent_path())) {
-                return OpResult::Err("SAVE_FAILED", "フォルダを作成できません。");
+                return OpResult::Err("SAVE_FAILED", "Cannot create the folder.");
             }
             const auto output = util::path_util::ToUtf8(file);
             const auto controller = scene::MakeAnimatorControllerAsset(*animator);
             if (!asset::SaveAnimatorControllerAsset(output, controller)) {
-                return OpResult::Err("SAVE_FAILED", "Controllerを保存できません。");
+                return OpResult::Err("SAVE_FAILED", "Cannot save the Controller.");
             }
             const std::string previous = animator->controllerPath, next = "guid:" + asset::AssetDatabase::GuidFromPath(output), id = go->instanceId, project = ctx.projectRoot;
             const auto apply = [&ctx, id, project](const std::string& expected, const std::string& value, std::string& reason) {

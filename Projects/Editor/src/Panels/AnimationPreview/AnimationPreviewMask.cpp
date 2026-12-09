@@ -200,7 +200,7 @@ void RegisterAnimationMaskPreviewOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Animation Preview";
         op.kind = action == "inspect" ? OpKind::Query : OpKind::Action;
-        op.desc = "Avatar Mask専用プレビューのモデル・マスク・骨選択・カメラを指定する。角度はラジアン。";
+        op.desc = "Specifies the model, mask, bone selection and camera of the Avatar Mask preview. Angles are in radians.";
         if (action == "open") {
             op.params = {
                 {"mask", OpParamType::String, "Avatar Mask asset path", true, {}},

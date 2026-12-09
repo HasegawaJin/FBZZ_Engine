@@ -101,9 +101,9 @@ const char* RuleLabel(MaskRuleState state)
     case MaskRuleState::Mixed:
         return "~";
     case MaskRuleState::Inherit:
-        return "－";
+        return "-";
     }
-    return "－";
+    return "-";
 }
 const char* RuleName(MaskRuleState state)
 {
@@ -501,7 +501,7 @@ void AvatarMaskEditor::DrawHierarchy()
         ImGui::SameLine();
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Danger), "× Exclude");
         ImGui::SameLine();
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::TextMuted), "－ Inherit");
+        ImGui::TextColored(EditorTheme::Color(ThemeColor::TextMuted), "- Inherit");
         ImGui::SameLine();
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "~ Mixed");
         ImGui::SameLine();

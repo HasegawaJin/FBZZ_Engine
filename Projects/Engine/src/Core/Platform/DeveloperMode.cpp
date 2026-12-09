@@ -73,7 +73,7 @@ void DeveloperMode::InitFromCommandLine()
     auto& state = developer_mode_detail::CurrentDeveloperModeState();
     state.forcedByLaunch = detail::HasDeveloperLaunchFlag(GetCommandLineW()) || DeveloperEnvironmentFlag();
     if (state.forcedByLaunch)
-        FBZZ_LOG_INFO("DeveloperMode: 起動引数か環境変数で有効にしました");
+        FBZZ_LOG_INFO("DeveloperMode: enabled by a startup argument or an environment variable");
 }
 
 bool DeveloperMode::IsEnabled()

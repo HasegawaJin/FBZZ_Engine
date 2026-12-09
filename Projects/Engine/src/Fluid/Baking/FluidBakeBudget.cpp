@@ -75,23 +75,23 @@ bool ValidateFluidBakeBudget(const FluidBakeBudget& budget,
 {
     outError.clear();
     if (budget.atlasPixels > kMaxAtlasPixels) {
-        outError = "Atlas の総画素数が 16M を超えます。Frame Size またはコマ数を減らしてください";
+        outError = "The atlas exceeds 16M pixels in total. Reduce the Frame Size or the frame count.";
         return false;
     }
     MEMORYSTATUSEX memory{};
     memory.dwLength = sizeof(memory);
     if (GlobalMemoryStatusEx(&memory)
         && budget.cpuBytes > static_cast<std::uint64_t>(memory.ullAvailPhys) * 3ull / 4ull) {
-        outError = "Bake の推定 RAM " + MiB(budget.cpuBytes)
-            + " が空き容量 " + MiB(memory.ullAvailPhys) + " に対して大きすぎます";
+        outError = "The estimated RAM for the bake (" + MiB(budget.cpuBytes)
+            + ") is too large for the available memory (" + MiB(memory.ullAvailPhys) + ").";
         return false;
     }
     std::error_code error;
     const auto space = std::filesystem::space(outputDirectory, error);
     // 旧出力と仮出力を同時に保持するため、新しい出力の 2 倍を予約する。
     if (!error && budget.diskBytes * 2ull > space.available) {
-        outError = "Bake の推定ディスク使用量 " + MiB(budget.diskBytes * 2ull)
-            + " に対して空き容量 " + MiB(space.available) + " が不足しています";
+        outError = "The estimated disk usage for the bake (" + MiB(budget.diskBytes * 2ull)
+            + ") exceeds the free space (" + MiB(space.available) + ").";
         return false;
     }
     return true;

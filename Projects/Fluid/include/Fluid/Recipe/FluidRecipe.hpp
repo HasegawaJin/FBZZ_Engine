@@ -78,13 +78,13 @@ constexpr bool IsLiquidKind(FluidKind kind) noexcept { return GetFluidKindTraits
 constexpr bool IsGasKind(FluidKind kind) noexcept { return !GetFluidKindTraits(kind).particleBased; }
 
 static_assert(static_cast<int>(FluidKind::Gas) == 0 && static_cast<int>(FluidKind::Liquid) == 1,
-    "FluidKind の列挙値は .fluid の保存値と一致させる");
+    "The FluidKind enumerator values must match the values stored in .fluid.");
 static_assert(MakeFluidKindNames().names[0][0] == 'g' && MakeFluidKindNames().names[0][1] == 'a'
     && MakeFluidKindNames().names[0][2] == 's' && MakeFluidKindNames().names[0][3] == '\0',
-    ".fluid の kind の保存名 gas は変えない");
+    "Do not change the stored kind name 'gas' in .fluid.");
 static_assert(MakeFluidKindNames().names[1][0] == 'l' && MakeFluidKindNames().names[1][1] == 'i'
     && MakeFluidKindNames().names[1][5] == 'd' && MakeFluidKindNames().names[1][6] == '\0',
-    ".fluid の kind の保存名 liquid は変えない");
+    "Do not change the stored kind name 'liquid' in .fluid.");
 static_assert(IsGasKind(FluidKind::Gas) && !IsLiquidKind(FluidKind::Gas));
 static_assert(IsLiquidKind(FluidKind::Liquid) && !IsGasKind(FluidKind::Liquid));
 

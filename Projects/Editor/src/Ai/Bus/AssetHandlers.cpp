@@ -50,7 +50,7 @@ OpResult DoAssetList(editor::EditorContext& ctx, const JsonValue& payload)
 {
     namespace fs = std::filesystem;
     if (ctx.projectRoot.empty()) {
-        return OpResult::Err("NO_PROJECT", "projectRoot が未設定です");
+        return OpResult::Err("NO_PROJECT", "projectRoot is not set.");
     }
 
     std::error_code ec;
@@ -63,17 +63,17 @@ OpResult DoAssetList(editor::EditorContext& ctx, const JsonValue& payload)
     const fs::path canonicalBase = fs::weakly_canonical(base, ec);
     const fs::path canonicalRoot = fs::weakly_canonical(fs::path(ctx.projectRoot), ec);
     if (ec) {
-        return OpResult::Err("BAD_PATH", "パス解決に失敗しました");
+        return OpResult::Err("BAD_PATH", "Failed to resolve the path.");
     }
 
     // projectRoot の外 (`..` を含む) は列挙させない。
     const std::string baseStr = canonicalBase.generic_string();
     const std::string rootStr = canonicalRoot.generic_string();
     if (baseStr.rfind(rootStr, 0) != 0) {
-        return OpResult::Err("BAD_PATH", "projectRoot の外は列挙できません");
+        return OpResult::Err("BAD_PATH", "Cannot enumerate outside projectRoot.");
     }
     if (!fs::is_directory(canonicalBase, ec)) {
-        return OpResult::Err("NOT_A_DIR", "ディレクトリではありません: " + dir);
+        return OpResult::Err("NOT_A_DIR", "Not a directory: " + dir);
     }
 
     JsonValue entries = JsonValue::MakeArray();
@@ -149,11 +149,11 @@ OpResult DoAssetInspect(editor::EditorContext& ctx, const JsonValue& payload)
     fs::path path;
     std::string relative;
     if (!ResolveProjectFile(ctx, StringField(payload, "path"), path, relative)) {
-        return OpResult::Err("BAD_PATH", "projectRoot 配下のアセットを指定してください");
+        return OpResult::Err("BAD_PATH", "Specify an asset under projectRoot.");
     }
     std::error_code ec;
     if (!fs::is_regular_file(path, ec)) {
-        return OpResult::Err("ASSET_NOT_FOUND", "アセットが見つかりません: " + relative);
+        return OpResult::Err("ASSET_NOT_FOUND", "Asset not found: " + relative);
     }
 
     JsonValue result = JsonValue::MakeObject();
@@ -205,7 +205,7 @@ OpResult DoAssetFindUnused(editor::EditorContext& ctx, const JsonValue& payload)
 {
     namespace fs = std::filesystem;
     if (ctx.projectRoot.empty()) {
-        return OpResult::Err("NO_PROJECT", "projectRoot が未設定です");
+        return OpResult::Err("NO_PROJECT", "projectRoot is not set.");
     }
     const JsonValue* limitValue = payload.Find("limit");
     const int limit = std::clamp(limitValue != nullptr && limitValue->IsNumber() ? limitValue->AsInt() : 100, 1, 500);
@@ -265,7 +265,7 @@ OpResult DoAssetThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
     fs::path path;
     std::string relative;
     if (!ResolveProjectFile(ctx, StringField(payload, "path"), path, relative)) {
-        return OpResult::Err("BAD_PATH", "projectRoot 配下の画像を指定してください");
+        return OpResult::Err("BAD_PATH", "Specify an image under projectRoot.");
     }
     const std::string extension = util::StringUtils::ToLowerCopy(path.extension().string());
     const char* mime = extension == ".png" ? "image/png"
@@ -273,11 +273,11 @@ OpResult DoAssetThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
     std::error_code ec;
     const auto size = fs::file_size(path, ec);
     if (mime == nullptr || ec || size == 0 || size > 16u * 1024u * 1024u) {
-        return OpResult::Err("NO_DIRECT_THUMBNAIL", "PNG/JPEG の直接サムネイルだけを取得できます");
+        return OpResult::Err("NO_DIRECT_THUMBNAIL", "Only direct thumbnails of PNG/JPEG can be retrieved.");
     }
     std::ifstream stream(path, std::ios::binary);
     if (!stream) {
-        return OpResult::Err("ASSET_READ_FAILED", "画像を読み取れません: " + relative);
+        return OpResult::Err("ASSET_READ_FAILED", "Cannot read the image: " + relative);
     }
     std::vector<uint8_t> bytes(
         (std::istreambuf_iterator<char>(stream)),
@@ -370,11 +370,11 @@ OpResult DoSpriteList(editor::EditorContext& ctx, const JsonValue& payload)
     result.Set("count", JsonValue(static_cast<int>(settings.sprites.size())));
     result.Set("sprites", std::move(sprites));
     result.Set("hint", JsonValue(std::string(
-        "reference をそのまま UIImage.texturePath / SpriteRenderer.spritePath / "
-        ".mat の albedo (メッシュ描画の .mat のみ — Particle / UI / Decal は切り抜きが効きません) / "
-        ".fluid の texture 発生源へ入れてください (component_set)。"
-        "どのコマがどの絵かは sprite_thumbnail で確認できます。"
-        "名前は sprite_rename で付け直せます (ID は変わらないので既存の参照は切れません)。")));
+        "Put the reference as is into UIImage.texturePath / SpriteRenderer.spritePath / "
+        "the albedo of a .mat (only .mat for mesh rendering; cut-out does not work for Particle / UI / Decal) / "
+        "or the texture source of a .fluid (component_set). "
+        "Use sprite_thumbnail to check which frame is which picture. "
+        "Use sprite_rename to rename a sprite (the ID does not change, so existing references stay valid).")));
     return OkJson(std::move(result));
 }
 
@@ -392,12 +392,12 @@ OpResult DoSpriteThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
 
     const std::string token = StringField(payload, "sprite");
     if (token.empty()) {
-        return OpResult::Err("BAD_ARG", "sprite (ID または名前) が必要です");
+        return OpResult::Err("BAD_ARG", "sprite (ID or name) is required.");
     }
     const asset::SpriteRect* sprite = asset::FindSprite(settings, token);
     if (sprite == nullptr)
         return OpResult::Err("SPRITE_NOT_FOUND",
-            "この ID / 名前の Sprite がありません: " + token + " (sprite_list で確認してください)");
+            "No Sprite with this ID / name: " + token + " (check with sprite_list)");
 
     int sourceWidth = 0;
     int sourceHeight = 0;
@@ -408,7 +408,7 @@ OpResult DoSpriteThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
         if (pixels) {
             stbi_image_free(pixels);
         }
-        return OpResult::Err("DECODE_FAILED", "画像をデコードできません: " + relative);
+        return OpResult::Err("DECODE_FAILED", "Cannot decode the image: " + relative);
     }
 
     // 幅 / 高さ 0 は「画像全体」を意味する (Single Sprite の表現)。
@@ -420,7 +420,7 @@ OpResult DoSpriteThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
         ? std::min(static_cast<int>(sprite->height), sourceHeight - rectY) : sourceHeight - rectY;
     if (rectW <= 0 || rectH <= 0) {
         stbi_image_free(pixels);
-        return OpResult::Err("EMPTY_RECT", "Sprite の矩形が空です");
+        return OpResult::Err("EMPTY_RECT", "The Sprite rectangle is empty.");
     }
 
     // 転送量を抑えるため長辺 256 までへ間引く。コマの識別に等倍は要らない。
@@ -446,7 +446,7 @@ OpResult DoSpriteThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
         if (png) {
             mz_free(png);
         }
-        return OpResult::Err("ENCODE_FAILED", "PNG へ変換できません");
+        return OpResult::Err("ENCODE_FAILED", "Cannot convert to PNG.");
     }
     const std::vector<uint8_t> bytes(static_cast<uint8_t*>(png),
                                      static_cast<uint8_t*>(png) + pngSize);

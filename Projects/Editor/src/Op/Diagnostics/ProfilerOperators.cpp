@@ -759,7 +759,7 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
             op.label = op.id;
             op.category = "Profiler";
             op.kind = control ? OpKind::Action : OpKind::Query;
-            op.desc = "保持フレームと画面の選択状態。history_controlはfreeze/resume/capture/select/clear。selectにはcaptureSessionId/applicationFrameSerialの組を指定する。";
+            op.desc = "Retained frames and the selection state on screen. history_control is freeze/resume/capture/select/clear. For select, specify a captureSessionId/applicationFrameSerial pair.";
             if (control) {
                 OpParam action;
                 action.name = "action";
@@ -779,13 +779,13 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
                             bool valid = true;
                             const auto* selected = RequestedFrame(history, args, valid);
                             if (!valid || !selected) {
-                                return OpResult::Err("FRAME_NOT_FOUND", "保持されたフレームのsession/serialを指定してください。");
+                                return OpResult::Err("FRAME_NOT_FOUND", "Specify the session/serial of a retained frame.");
                             }
                             for (const auto& frame : history.frames) if (frame.get() == selected) history.selected = frame;
                             history.frozen = true;
                         } else if (action == "capture") {
                             if (history.frames.empty()) {
-                                return OpResult::Err("NO_FRAMES", "確定フレームがありません。");
+                                return OpResult::Err("NO_FRAMES", "There is no finalized frame.");
                             }
                             history.selected = history.frames.back();
                             history.frozen = true;

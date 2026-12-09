@@ -44,7 +44,7 @@ void RegisterDirty(EditorContext& ctx, const FiberPaintEdit& edit, const std::sh
 bool ValidateEdits(EditorContext& ctx, const FiberPaintTransaction& transaction, bool applied, std::string& reason)
 {
     if (!transaction.owner || ctx.activeScene != transaction.owner || transaction.discardEpoch != AssetDirtyRegistry::DiscardEpoch()) {
-        reason = "草ペイントの編集シーンまたは未保存データが変わりました。";
+        reason = "The grass paint edit scene or unsaved data changed.";
         return false;
     }
     for (const auto& edit : transaction.edits) {
@@ -54,7 +54,7 @@ bool ValidateEdits(EditorContext& ctx, const FiberPaintTransaction& transaction,
         const auto& expected = applied ? edit.after : edit.before;
         const auto* mesh = go ? go->GetComponent<scene::MeshRenderer>() : nullptr;
         // Undo/Redo 時に同じ対象とメッシュが使われ、ペイントが別の編集で上書きされていないか確認する。
-        constexpr char STROKE_CHANGED[] = "草の対象・形状・ペイントが変更されています。ストロークを適用できません。";
+        constexpr char STROKE_CHANGED[] = "The grass target, shape or paint has changed. The stroke cannot be applied.";
         if (!fiber || fiber->m_paintPath != edit.path || !current || !expected || !mesh || !mesh->mesh) {
             reason = STROKE_CHANGED;
             return false;
@@ -93,7 +93,7 @@ private:
     bool Apply(bool after, std::string& reason)
     {
         if (after == m_applied) {
-            reason = "草ペイントの履歴状態が一致しません。";
+            reason = "The grass paint history state does not match.";
             return false;
         }
         if (!ValidateEdits(*m_context,m_transaction,m_applied,reason)) {
@@ -188,12 +188,12 @@ bool PrepareFiberPaintEdits(EditorContext& ctx, const std::vector<renderer::Fibe
 {
     SynchronizeFiberPaintDrafts();
     if (!ctx.activeScene || strokes.empty() || strokes.size() > 4096 || (visibleOnly && !ctx.editorCamera)) {
-        reason = "シーン・ブラシ・カメラの状態を確認してください。";
+        reason = "Check the state of the scene, brush and camera.";
         return false;
     }
     auto targets = FiberPaintTargets(ctx,allRegistered);
     if (targets.empty()) {
-        reason = "草を追加した静的 Mesh を選択してください。";
+        reason = "Select a static Mesh to which grass has been added.";
         return false;
     }
     std::vector<FiberPaintEdit> result;
@@ -203,7 +203,7 @@ bool PrepareFiberPaintEdits(EditorContext& ctx, const std::vector<renderer::Fibe
         const auto* mesh = go->GetComponent<scene::MeshRenderer>();
         const auto* source = Resolve(fiber->m_paintPath);
         if (!source || fiber->m_paintPath.empty() || !paths.insert(fiber->m_paintPath).second) {
-            reason = "個体別のペイントが必要です。草を追加し直すか、共有ペイントの対象を一つ選択してください。";
+            reason = "Per-instance paint is required. Add the grass again, or select a single shared-paint target.";
             return false;
         }
         FiberPaintEdit edit;
@@ -234,7 +234,7 @@ bool PrepareFiberPaintEdits(EditorContext& ctx, const std::vector<renderer::Fibe
             stroke.maxSlope = std::min(stroke.maxSlope,fiber->m_maxSlope);
             uint32_t count = 0;
             if (!renderer::PaintFiberSurface(*mesh->mesh,go->transform.GetWorldMatrix(),stroke,edit.after->data,count,visible)) {
-                reason = "ブラシ値・Mesh の形状またはペイントの上限が不正です。変更は適用されていません。";
+                reason = "The brush values, Mesh shape or paint limit are invalid. No change was applied.";
                 return false;
             }
             changed = changed || count > 0;

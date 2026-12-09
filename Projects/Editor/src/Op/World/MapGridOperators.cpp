@@ -22,7 +22,7 @@ void MapEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Map";
         op.kind = name == "inspect" ? OpKind::Query : OpKind::Action;
-        op.desc = "地形グリッドの直接操作。cellはcreate/remove/select/focus。removeは割当のみ外す。fillは空セルへ新規地形を作る。configureで範囲外になる使用中セルは拒否する。地形ファイルはAssets/Terrain/Gridへ保存する。";
+        op.desc = "Direct operations on the terrain grid. cell is create/remove/select/focus. remove only unassigns. fill creates new terrain in empty cells. configure rejects changes that would put used cells out of range. Terrain files are saved under Assets/Terrain/Grid.";
         OpParam node;
         node.name = "node";
         node.type = OpParamType::NodeId;
@@ -53,7 +53,7 @@ void MapEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
             const auto requested = args.GetString("node");
             auto* go = requested.empty() ? nullptr : scene.FindByGuid(requested);
             if (!requested.empty() && !go) {
-                return OpResult::Err("NO_NODE", "グリッドが見つかりません。");
+                return OpResult::Err("NO_NODE", "Grid not found.");
             }
             if (!go && name != "create") {
                 const auto nodes = scene.GetEntities<scene::TerrainGridComponent>();
@@ -63,11 +63,11 @@ void MapEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
             }
             if (name == "create") {
                 if (!requested.empty()) {
-                    return OpResult::Err("BAD_ARG", "createに既存nodeは指定しません。");
+                    return OpResult::Err("BAD_ARG", "Do not specify an existing node for create.");
                 }
                 go = scene.TryCreateGameObject("TerrainGrid");
                 if (!go) {
-                    return OpResult::Err("CAPACITY", "オブジェクトを作成できません。");
+                    return OpResult::Err("CAPACITY", "Cannot create the object.");
                 }
                 go->AddComponent<scene::TerrainGridComponent>();
                 if (ctx.markSceneDirty) {
@@ -76,11 +76,11 @@ void MapEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
             }
             auto* grid = go ? go->GetComponent<scene::TerrainGridComponent>() : nullptr;
             if (!grid) {
-                return OpResult::Err("NO_GRID", "TerrainGridを指定してください。");
+                return OpResult::Err("NO_GRID", "Specify a TerrainGrid.");
             }
             const auto gridId = go->GetID();
             if (grid->cellCountX < 1 || grid->cellCountX > 16 || grid->cellCountZ < 1 || grid->cellCountZ > 16) {
-                return OpResult::Err("BAD_GRID", "グリッドの寸法は1..16です。");
+                return OpResult::Err("BAD_GRID", "Grid dimensions must be 1..16.");
             }
             int created = 0;
             if (name == "configure") {
@@ -122,7 +122,7 @@ void MapEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                         const auto cell = grid->GetCell(x, z);
                         if (x >= next.cellCountX || z >= next.cellCountZ) {
                             if (scene.IsValid(cell)) {
-                                return OpResult::Err("OCCUPIED_CELL", "範囲外になるセルを先に外してください。");
+                                return OpResult::Err("OCCUPIED_CELL", "Remove the cells that would fall out of range first.");
                             }
                         } else {
                             next.SetCell(x, z, cell);
@@ -138,15 +138,15 @@ void MapEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                 const int x = args.GetInt("x", -1), z = args.GetInt("z", -1);
                 const auto action = args.GetString("action");
                 if (name == "cell" && (x < 0 || x >= grid->cellCountX || z < 0 || z >= grid->cellCountZ)) {
-                    return OpResult::Err("BAD_ARG", "セル座標が範囲外です。");
+                    return OpResult::Err("BAD_ARG", "Cell coordinates are out of range.");
                 }
                 if (name == "fill" || action == "create") {
                     if (ctx.projectRoot.empty()) {
-                        return OpResult::Err("NO_PROJECT", "地形アセットの保存先が必要です。");
+                        return OpResult::Err("NO_PROJECT", "A save location for the terrain asset is required.");
                     }
                     int needed = name == "cell" ? 1 : 0;
                     if (name == "cell" && scene.IsValid(grid->GetCell(x, z))) {
-                        return OpResult::Err("OCCUPIED_CELL", "セルには地形があります。");
+                        return OpResult::Err("OCCUPIED_CELL", "The cell already has terrain.");
                     }
                     if (name == "fill") {
                         for (int cz = 0; cz < grid->cellCountZ; ++cz) {
@@ -158,7 +158,7 @@ void MapEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                         }
                     }
                     if (!scene.CanCreateGameObjects(static_cast<std::size_t>(needed))) {
-                        return OpResult::Err("CAPACITY", "空セルを埋める容量がありません。");
+                        return OpResult::Err("CAPACITY", "No capacity to fill the empty cells.");
                     }
                     const int width = grid->cellCountX, height = grid->cellCountZ;
                     for (int cz = 0; cz < height; ++cz) {
@@ -169,7 +169,7 @@ void MapEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                             grid = scene.GetComponent<scene::TerrainGridComponent>(gridId);
                             if (!scene.IsValid(grid->GetCell(cx, cz))) {
                                 if (!scene.IsValid(CreateGridTerrain(ctx, gridId, cx, cz))) {
-                                    return OpResult::Err("CREATE_FAILED", "地形を作成できません。");
+                                    return OpResult::Err("CREATE_FAILED", "Cannot create the terrain.");
                                 }
                                 ++created;
                             }
@@ -183,7 +183,7 @@ void MapEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                     const auto cell = grid->GetCell(x, z);
                     auto* target = scene.GetGameObject(cell);
                     if (!target) {
-                        return OpResult::Err("EMPTY_CELL", "セルは空です。");
+                        return OpResult::Err("EMPTY_CELL", "The cell is empty.");
                     }
                     m_gridSelectedX = x;
                     m_gridSelectedZ = z;

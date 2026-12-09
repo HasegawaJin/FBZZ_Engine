@@ -118,7 +118,7 @@ function Verify(inFile, inputs) {
     let unknown = 0;
     for (const file of files) {
         const expected = map[file];
-        if (expected === undefined) { unknown++; console.log(`UNKNOWN ${file} (snapshot に無い)`); continue; }
+        if (expected === undefined) { unknown++; console.log(`UNKNOWN ${file} (not in the snapshot)`); continue; }
         const absolute = path.join(REPO_ROOT, file);
         if (!existsSync(absolute)) { changed++; console.log(`MISSING ${file}`); continue; }
         if (CodeHash(readFileSync(absolute, 'utf8')) !== expected) { changed++; console.log(`CHANGED ${file}`); }

@@ -63,7 +63,7 @@ bool ReadFluidJobId(const JsonValue& payload, std::uint32_t& outId, OpResult& er
     const JsonValue* value = payload.Find("job");
     if (value == nullptr || !value->IsNumber() || value->AsNumber() < 1.0
         || value->AsNumber() > 4294967295.0 || std::floor(value->AsNumber()) != value->AsNumber()) {
-        err = OpResult::Err("BAD_ARG", "job (1 以上の整数) が必要です");
+        err = OpResult::Err("BAD_ARG", "job (an integer of 1 or more) is required.");
         return false;
     }
     outId = static_cast<std::uint32_t>(value->AsNumber());
@@ -213,42 +213,42 @@ OpResult DoFluidSchema()
     result.Set("presetLabels", std::move(presetLabels));
     result.Set("bakeModes", std::move(bakeModes));
     result.Set("hint", JsonValue(std::string(
-        "流体は部品の組み合わせで作ります: source (発生源。気体は密度・温度・燃料を注ぎ、液体は粒子を撃ち出す。最大 16)、"
-        "force (流れにかかる力。最大 8)、collider (障害物。流体が入り込めない形。最大 8) の 3 つのリスト。"
-        "部品は fluid_add_operator で足し (type に形 / 力の種類のラベル)、fluid_remove_operator / fluid_move_operator で消す・並べ替えます。"
-        "種類ごとに効く項目は operators.<source|force|collider>.fields.<種類> です (他の項目も保存はされますが、その種類では効きません)。"
-        "fields の source / force / collider は既定の種類 (sphere / wind / sphere) で採った目録で、visible もその種類のものです。"
-        "部品の motion.key は {time, offset} の配列 (最大 8、time の昇順) で、部品の中心を時間で動かします "
-        "(motion.inherit_velocity で動きの速さを流れに足す)。"
-        "collider の shape は sphere (size.x = 半径) / box (size = 各軸の半分。回転なし) / plane (center を通り direction を法線とする面。"
-        "法線の反対側がすべて固体で、壁や斜めの床になる) / capsule (center を通り direction を軸とする線分に肉を付けた形。"
-        "size.x = 半径、size.y = 芯の半分の長さで両端は半球。腕・脚・棒・パイプ) / cylinder (同じ size で両端が平らな柱)。"
-        "動く collider (motion.key) は流体を押しのけます。"
-        "friction は液体が表面を滑るときの減速、start_time / duration で居る時間を区切れます。"
-        "床は collider ではなく今までどおり gas.floor / liquid.floor で別に持ちます。"
-        "source の shape \"texture\" は画像の形に湧きます (文字・ロゴ・魔法陣): direction を法線とする板に texture "
-        "(projectRoot 相対の画像パス。例 \"Assets/Textures/Logo.png\") を貼り、白く不透明なところほど強く注ぎます (輝度 × α)。"
-        "size.x / size.y が板の半幅 / 半高さ、size.z が厚みの半分。画像が見つからなくても書き込みは通り、応答の warnings に載ります。"
-        "source の shape \"capsule\" は direction を軸とする線分に肉を付けた形 (size.x = 半径、size.y = 芯の半分の長さ。両端は半球。"
-        "腕・脚・棒から湧く煙)、\"cylinder\" は両端が平らな柱 (煙突・通気口から柱状に立ち上る煙。cone は広がり、ring は輪になる)。"
-        "fluid_set の fields は fluid_get の recipe と同じ形です (部分指定可・省いたキーは既存値のまま)。"
-        "入れ子は {\"gas\":{\"buoyancy\":2}} でも \"gas.buoyancy\" でも書けます。"
-        "オブジェクト配列は配列ごと渡すと要素数がその長さになり (上限を超えた分は切り詰めて clamped で返す)、"
-        "1 要素だけなら \"source.0.density\"。"
-        "enum は添字の数値かラベル文字列 (大文字小文字は問わない。例 \"source.0.shape\": \"cone\" / \"force.0.type\": \"vortex\" / "
-        "\"collider.0.shape\": \"plane\")、"
-        "焼き方は \"bake.mode\": \"2d\" | \"3d\"。"
-        "発生源ごとに色を変えるには render.use_albedo_ramp=true にし、render.albedo_ramp (4 点固定の "
-        "{color: リニア RGB, position: 0〜1 の昇順} の配列) に色を並べて、各 source の color_key (0〜1) でどの色かを選びます "
-        "(例 \"source.1.color_key\": 1)。気体は色が煙に乗って運ばれ、複数の発生源の煙が混ざると色も混ざります。"
-        "液体は粒子ごとに撃ち出した発生源の色を持ちます (水と血を 1 枚に焼き分けられる)。"
-        "use_albedo_ramp が false なら color_key は効かず、smoke_color / liquid_color の 1 色です。"
-        "3d でもループ (output.loop) と歪み (render.shading=\"distortion\") を焼け、全プリセットが 3d で焼けます。"
-        "bake.solver は \"auto\" (既定。GPU で解き、使えなければ CPU へ落ちる) / \"gpu\" (落とさず失敗させる。"
-        "同じ .fluid から必ず同じ絵が欲しいとき) / \"cpu\" (常に CPU・96³ まで) の 3 つです。"
-        "どれで解いたかは fluid_job_status の solverUsed に出ます。"
-        "焼きとプレビューは同じ経路で解くので、fluid_preview の frame と fluid_bake のコマは同じ絵です。"
-        "絵が変わったかどうかは fingerprint (16 桁) の一致で判定できます。")));
+        "A fluid is built from parts: three lists, source (emitters; gas pours density, temperature and fuel, liquid shoots particles; at most 16), "
+        "force (forces acting on the flow; at most 8) and collider (obstacles, shapes the fluid cannot enter; at most 8). "
+        "Add parts with fluid_add_operator (type is the label of the shape / force kind), and remove or reorder them with fluid_remove_operator / fluid_move_operator. "
+        "The fields that take effect for each kind are operators.<source|force|collider>.fields.<kind> (other fields are also saved, but have no effect for that kind). "
+        "source / force / collider in fields are catalogs taken with the default kinds (sphere / wind / sphere), and visible also refers to those kinds. "
+        "motion.key of a part is an array of {time, offset} (at most 8, ascending by time) that moves the center of the part over time "
+        "(motion.inherit_velocity adds the speed of the motion to the flow). "
+        "The shape of a collider is sphere (size.x = radius) / box (size = half of each axis; no rotation) / plane (a surface through center whose normal is direction; "
+        "everything on the opposite side of the normal is solid, which makes walls and sloped floors) / capsule (a line segment through center along direction, thickened; "
+        "size.x = radius, size.y = half the length of the core, with hemispherical ends; arms, legs, sticks, pipes) / cylinder (a column with flat ends, same size). "
+        "A moving collider (motion.key) pushes the fluid aside. "
+        "friction is the slowdown when a liquid slides along the surface, and start_time / duration limit the time it exists. "
+        "The floor is not a collider; as before it is held separately by gas.floor / liquid.floor. "
+        "The source shape \"texture\" emits in the shape of an image (text, logos, magic circles): it puts a texture on a plate whose normal is direction "
+        "(an image path relative to projectRoot, e.g. \"Assets/Textures/Logo.png\") and pours more strongly where the image is white and opaque (luminance x alpha). "
+        "size.x / size.y are the half width / half height of the plate, and size.z is half the thickness. If the image is not found the write still succeeds and it is listed in warnings of the response."
+        "The source shape \"capsule\" is a line segment along direction, thickened (size.x = radius, size.y = half the length of the core; hemispherical ends. "
+        "smoke from arms, legs and sticks), and \"cylinder\" is a column with flat ends (smoke rising in a column from a chimney or vent; cone spreads out and ring forms a ring). "
+        "fields of fluid_set has the same shape as recipe of fluid_get (partial specification is allowed; omitted keys keep their existing values). "
+        "Nesting can be written either as {\"gas\":{\"buoyancy\":2}} or as \"gas.buoyancy\". "
+        "If you pass an object array as a whole, the element count becomes its length (anything over the limit is truncated and reported in clamped), "
+        "and for a single element use \"source.0.density\". "
+        "An enum is either the numeric index or the label string (case-insensitive; e.g. \"source.0.shape\": \"cone\" / \"force.0.type\": \"vortex\" / "
+        "\"collider.0.shape\": \"plane\"), "
+        "and the bake mode is \"bake.mode\": \"2d\" | \"3d\". "
+        "To change the color per emitter, set render.use_albedo_ramp=true, line up colors in render.albedo_ramp (a fixed 4-point array of "
+        "{color: linear RGB, position: ascending 0 to 1}), and choose which color each source uses with its color_key (0 to 1) "
+        "(e.g. \"source.1.color_key\": 1). For gas the color is carried by the smoke, and when smoke from several emitters mixes, the colors mix too. "
+        "Liquid keeps the color of the emitter that shot each particle (water and blood can be baked separately into one sheet). "
+        "If use_albedo_ramp is false, color_key has no effect and the single color smoke_color / liquid_color is used. "
+        "Even in 3d, loops (output.loop) and distortion (render.shading=\"distortion\") can be baked, and all presets can be baked in 3d. "
+        "bake.solver is one of three: \"auto\" (default; solves on the GPU and falls back to the CPU if unavailable) / \"gpu\" (fails instead of falling back; "
+        "when you always want the same picture from the same .fluid) / \"cpu\" (always CPU, up to 96^3). "
+        "Which one solved it appears in solverUsed of fluid_job_status. "
+        "Bake and preview solve through the same path, so frame of fluid_preview and the frames of fluid_bake are the same picture. "
+        "Whether the picture changed can be judged by whether the fingerprint (16 digits) matches.")));
     return OkJson(std::move(result));
 }
 
@@ -282,8 +282,8 @@ OpResult DoFluidJobStatus(editor::EditorContext& ctx, const JsonValue& payload)
     // サービスが無ければジョブも存在し得ない。区別すると AI が «待てば出る» と誤読する。
     const editor::FluidJobStatus* status = ctx.fluidBake != nullptr ? ctx.fluidBake->Find(id) : nullptr;
     if (status == nullptr)
-        return OpResult::Err("FLUID_JOB_NOT_FOUND", "ジョブが見つかりません: " + std::to_string(id)
-                            + " (終わったジョブは直近 32 件だけ残ります)");
+        return OpResult::Err("FLUID_JOB_NOT_FOUND", "Job not found: " + std::to_string(id)
+                            + " (only the last 32 finished jobs are kept)");
 
     JsonValue outputs = JsonValue::MakeArray();
     for (const std::string& output : status->outputs) {

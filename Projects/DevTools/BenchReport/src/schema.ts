@@ -54,7 +54,7 @@ function Fail(source: string, message: string): never {
 }
 
 function Expect<T>(source: string, value: unknown, check: (v: unknown) => boolean, what: string): T {
-    if (!check(value)) Fail(source, `${what} が不正`);
+    if (!check(value)) Fail(source, `${what} is invalid`);
     return value as T;
 }
 
@@ -76,11 +76,11 @@ export function ParseRun(text: string, source: string): BenchRun {
     try {
         data = JSON.parse(text);
     } catch (error) {
-        Fail(source, `JSON として読めない (${(error as Error).message})`);
+        Fail(source, `Cannot be parsed as JSON (${(error as Error).message})`);
     }
-    const root = Expect<Record<string, unknown>>(source, data, isObject, 'ルート');
+    const root = Expect<Record<string, unknown>>(source, data, isObject, 'root');
     if (root.schema !== 'fbzz-bench/1' && root.schema !== 'fbzz-bench/2') {
-        Fail(source, `未対応の schema: ${String(root.schema)}`);
+        Fail(source, `Unsupported schema: ${String(root.schema)}`);
     }
 
     const env = Expect<Record<string, unknown>>(source, root.environment, isObject, 'environment');
@@ -109,14 +109,14 @@ export function ParseRun(text: string, source: string): BenchRun {
         results: results.map((item, index) => {
             const r = Expect<Record<string, unknown>>(source, item, isObject, `results[${index}]`);
             const kind = r.kind === 'scene' || r.kind === 'micro' || r.kind === 'water'
-                ? r.kind : Fail(source, `results[${index}].kind が不正`);
+                ? r.kind : Fail(source, `results[${index}].kind is invalid`);
             const samples = Expect<unknown[]>(source, r.samples, Array.isArray, `results[${index}].samples`);
-            if (samples.length === 0 || !samples.every(isNumber)) Fail(source, `results[${index}].samples が空か数値でない`);
+            if (samples.length === 0 || !samples.every(isNumber)) Fail(source, `results[${index}].samples is empty or not numeric`);
             const regenerationSamples = r.regenerationSamples === undefined || r.regenerationSamples === null
                 ? r.regenerationSamples : Expect<unknown[]>(source, r.regenerationSamples, Array.isArray,
                     `results[${index}].regenerationSamples`);
             if (Array.isArray(regenerationSamples) && !regenerationSamples.every(isNumber))
-                Fail(source, `results[${index}].regenerationSamples が数値でない`);
+                Fail(source, `results[${index}].regenerationSamples is not numeric`);
             const result: BenchResult = {
                 kind,
                 name: Expect<string>(source, r.name, isString, `results[${index}].name`),

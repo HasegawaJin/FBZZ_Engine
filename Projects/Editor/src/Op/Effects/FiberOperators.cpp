@@ -65,7 +65,7 @@ public:
     bool ValidateHistory(std::string& reason) const override
     {
         if (m_context->activeScene != m_owner) {
-            reason = "草を追加したシーンが変わりました。";
+            reason = "The scene to which grass was added has changed.";
             return false;
         }
         for (const auto& entry : m_entries) {
@@ -74,7 +74,7 @@ public:
             const auto* expected = m_applied ? &entry.after : (entry.before ? &*entry.before : nullptr);
             if (!go || (expected ? (!fiber || !SameRegistration(*fiber,*expected)
                 || m_owner->GetComponentLifetime<scene::FiberComponent>(go->GetID()) != entry.lifetime) : fiber != nullptr)) {
-                reason = "草の対象または Component が変更されています。";
+                reason = "The grass target or Component has changed.";
                 return false;
             }
         }
@@ -122,7 +122,7 @@ void RegisterFiberOperators(OperatorRegistry& registry)
     add.id = "fiber.add";
     add.label = "Add Grass to Selected Meshes";
     add.category = "Fiber";
-    add.desc = "選択した Mesh と子 Mesh に草を追加する。個体別ペイントとチャンク配置を作成する。";
+    add.desc = "Adds grass to the selected Mesh and its child Meshes. Creates per-instance paint and chunk placement.";
     add.kind = OpKind::Mutation;
     add.undoLabel = "Add Grass";
     add.params = {Parameter("preset",OpParamType::Int,1),Parameter("painted",OpParamType::Bool,false)};
@@ -130,7 +130,7 @@ void RegisterFiberOperators(OperatorRegistry& registry)
     add.exec = [](OpContext& c,const OpArgs& args) {
         const int preset = args.GetInt("preset",1);
         if (preset < 0 || preset > 2) {
-            return OpResult::Err("BAD_PRESET","preset は 0=短い芝、1=草原、2=背の高い草です。");
+            return OpResult::Err("BAD_PRESET","preset is 0 = short lawn, 1 = meadow, 2 = tall grass.");
         }
         std::vector<Registration> entries;
         for (auto* go : FiberPaintTargets(c.ctx,false,false)) {
@@ -159,7 +159,7 @@ void RegisterFiberOperators(OperatorRegistry& registry)
                 fiber.m_chunkSize = std::clamp(4.0f/worldScale,0.025f,128.0f);
             }
             if (!renderer::CreateFiberPaintData(*mesh->mesh,cellSize,args.GetBool("painted") ? 0.0f : 1.0f,paint.data)) {
-                return OpResult::Err("INVALID_MESH","CPU 三角形、形状またはペイントの解像度上限を確認してください。");
+                return OpResult::Err("INVALID_MESH","Check the CPU triangle, shape or paint resolution limits.");
             }
             if (!entry.before) {
                 uint32_t seed = 2166136261u;
@@ -191,11 +191,11 @@ void RegisterFiberOperators(OperatorRegistry& registry)
             const auto relative = "Assets/Fiber/"+asset::AssetDatabase::GenerateGuid()+".fiberpaint";
             const auto disk = util::path_util::ToUtf8(util::path_util::FromUtf8(c.ctx.projectRoot)/relative);
             if (!asset::SaveFiberPaintAssetToFile(disk,paint)) {
-                return OpResult::Err("WRITE_FAILED","草のペイントを保存できませんでした。");
+                return OpResult::Err("WRITE_FAILED","Could not save the grass paint.");
             }
             const auto guid = asset::AssetDatabase::GuidFromPath(disk);
             if (guid.empty()) {
-                return OpResult::Err("META_FAILED","草は保存済みですが .meta を作成できませんでした: "+disk);
+                return OpResult::Err("META_FAILED","The grass was saved, but the .meta could not be created: "+disk);
             }
             fiber.m_paintPath = "guid:"+guid+"|"+relative;
             entries.push_back(std::move(entry));
@@ -223,7 +223,7 @@ void RegisterFiberOperators(OperatorRegistry& registry)
     mode.id = "fiber.paint_mode";
     mode.label = "Paint Grass";
     mode.category = "Fiber";
-    mode.desc = "Scene View の草ブラシを切り替える。Shift=消去、[ ]=サイズ、Esc=中断。";
+    mode.desc = "Toggles the grass brush in the Scene View. Shift = erase, [ ] = size, Esc = cancel.";
     mode.poll = [](const OpContext& c, const OpArgs&) { return Editable(c.ctx) && !c.ctx.mapEditingMode && (c.ctx.fiberPainting || !FiberPaintTargets(c.ctx, false).empty()); };
     mode.checked = [](const OpContext& c, const OpArgs&) { return c.ctx.fiberPainting; };
     mode.exec = [](OpContext& c, const OpArgs&) { c.ctx.fiberPainting = !c.ctx.fiberPainting; c.ctx.clothPinPainting = false; return OpResult::Ok(); };
@@ -233,7 +233,7 @@ void RegisterFiberOperators(OperatorRegistry& registry)
     commit.id = "fiber.commit_stroke";
     commit.label = "Commit Grass Stroke";
     commit.category = "Fiber";
-    commit.desc = "プレビュー済みの草ストロークを一括で確定する。";
+    commit.desc = "Commits the previewed grass strokes at once.";
     commit.kind = OpKind::Mutation;
     commit.undoLabel = "Paint Grass";
     commit.poll = [](const OpContext& c, const OpArgs&) { return Editable(c.ctx) && c.ctx.fiberPaintPending; };
@@ -244,7 +244,7 @@ void RegisterFiberOperators(OperatorRegistry& registry)
     fill.id = "fiber.fill";
     fill.label = "Fill Grass Surface";
     fill.category = "Fiber";
-    fill.desc = "草の全面密度を変更する。高さペイントを保持し、複数 Mesh を一括 Undo にする。";
+    fill.desc = "Changes the overall grass density. Keeps the height paint and groups multiple Meshes into one Undo.";
     fill.kind = OpKind::Mutation;
     fill.undoLabel = "Paint Grass";
     fill.params = {Parameter("density",OpParamType::Float,1.0f),Parameter("all",OpParamType::Bool,false)};
@@ -252,14 +252,14 @@ void RegisterFiberOperators(OperatorRegistry& registry)
     fill.exec = [](OpContext& c,const OpArgs& args) {
         const float density = args.GetFloat("density",1);
         if (!std::isfinite(density) || density < 0 || density > 1) {
-            return OpResult::Err("BAD_DENSITY","density は 0〜1 です。");
+            return OpResult::Err("BAD_DENSITY","density must be 0-1.");
         }
         FiberPaintTransaction transaction{c.ctx.activeScene,AssetDirtyRegistry::DiscardEpoch(),{}};
         for (auto* go : FiberPaintTargets(c.ctx,args.GetBool("all"))) {
             const auto* fiber = go->GetComponent<scene::FiberComponent>();
             const auto* source = asset::AssetManager::Get(asset::AssetManager::Load<asset::FiberPaintAsset>(fiber->m_paintPath));
             if (!source) {
-                return OpResult::Err("NO_PAINT","個体別のペイントを作成してください。");
+                return OpResult::Err("NO_PAINT","Create per-instance paint.");
             }
             FiberPaintEdit edit{go->instanceId,fiber->m_paintPath,c.ctx.activeScene->GetComponentLifetime<scene::FiberComponent>(go->GetID()),
                 std::make_shared<asset::FiberPaintAsset>(*source),std::make_shared<asset::FiberPaintAsset>(*source)};
@@ -288,7 +288,7 @@ void RegisterFiberOperators(OperatorRegistry& registry)
     stroke.id = "fiber.stroke";
     stroke.label = "Apply Grass Stroke";
     stroke.category = "Fiber";
-    stroke.desc = "ワールド座標の線分ブラシを適用する。密度・高さ・なじませる操作を一括 Undo にする。";
+    stroke.desc = "Applies a line-segment brush in world coordinates. Density, height and smoothing operations are grouped into one Undo.";
     stroke.kind = OpKind::Mutation;
     stroke.undoLabel = "Paint Grass";
     stroke.params = {Parameter("from",OpParamType::Vec3,math::Vector3{}),Parameter("to",OpParamType::Vec3,math::Vector3{}),

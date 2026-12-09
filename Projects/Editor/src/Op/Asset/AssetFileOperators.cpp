@@ -456,7 +456,7 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Assets";
         op.kind = OpKind::Action;
-        op.desc = "プロジェクトのAssets/ShadersへHLSLテンプレートを生成する。既存ファイルは上書きしない。";
+        op.desc = "Generates an HLSL template in the project's Assets/Shaders. Existing files are not overwritten.";
         OpParam name;
         name.name = "name";
         op.params.push_back(name);
@@ -468,7 +468,7 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
         op.exec = [](OpContext& context, const OpArgs& args) {
             const auto name = args.GetString("name"), kind = args.GetString("kind");
             if (!ScriptCodeGen::IsValidCSharpName(name) || name.size() > 128) {
-                return OpResult::Err("BAD_ARG", "nameはASCIIの識別子です。");
+                return OpResult::Err("BAD_ARG", "name must be an ASCII identifier.");
             }
             auto type = ScriptCodeGen::HlslKind::SurfaceVSPS;
             if (kind == "particle") {
@@ -485,18 +485,18 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
             const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(root), error);
             const auto relative = destination.lexically_relative(assets);
             if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
-                return OpResult::Err("BAD_PATH", "Assets/Shadersを確認してください。");
+                return OpResult::Err("BAD_PATH", "Check Assets/Shaders.");
             }
             const auto subdirectory = kind == "surface" || kind == "particle" ? "Material/Custom" : "PostProcess/Custom";
             const auto candidate = std::filesystem::weakly_canonical(destination / subdirectory / (name + (kind == "compute" ? ".cs.hlsl" : ".hlsl")), error);
             const auto outputRelative = candidate.lexically_relative(assets);
             if (error || outputRelative.empty() || outputRelative.is_absolute() || *outputRelative.begin() == ".."
                 || util::file_io::Exists(asset::MetaSidecarPath(candidate.string()))) {
-                return OpResult::Err("BAD_PATH", "出力先と既存metaを確認してください。");
+                return OpResult::Err("BAD_PATH", "Check the destination and the existing meta.");
             }
             const auto path = ScriptCodeGen::CreateHlsl(name, directory, type);
             if (path.empty()) {
-                return OpResult::Err("CREATE_FAILED", "HLSLを作成できません。既存ファイルと書込先を確認してください。");
+                return OpResult::Err("CREATE_FAILED", "Could not create the HLSL. Check the existing files and the write destination.");
             }
             static_cast<void>(asset::AssetDatabase::GuidFromPath(path));
             context.ctx.requests.Post(request::RefreshAssetBrowser{});
@@ -511,7 +511,7 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Assets";
         op.kind = OpKind::Action;
-        op.desc = "Assets配下のファイル操作。既存出力は上書きしない。move/renameはGUIDを保ち、duplicateは新GUID、trashはmetaと一緒に.fbzz/Trashへ退避する。未保存アセットは先に保存が必要。";
+        op.desc = "File operations under Assets. Existing outputs are not overwritten. move/rename keep the GUID, duplicate assigns a new GUID, and trash moves the file with its meta to .fbzz/Trash. Unsaved assets must be saved first.";
         OpParam path;
         path.name = "path";
         path.type = OpParamType::String;
@@ -528,7 +528,7 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
             preset.name = "preset";
             preset.type = OpParamType::String;
             preset.required = false;
-            preset.desc = "asset.creation_catalogのプリセット名/型名";
+            preset.desc = "Preset name or type name from asset.creation_catalog";
             op.params.push_back(std::move(preset));
         }
         if (name == "move" || name == "duplicate" || name == "extract") {
@@ -536,28 +536,28 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
             destination.name = "destination";
             destination.type = OpParamType::String;
             destination.required = name != "duplicate";
-            destination.desc = "Assets起点の完全な出力パス。親フォルダは必要。";
+            destination.desc = "Full output path relative to Assets. The parent folder must exist.";
             op.params.push_back(std::move(destination));
         }
         if (name == "rename") {
             OpParam value;
             value.name = "name";
             value.type = OpParamType::String;
-            value.desc = "拡張子を除く新しい名前";
+            value.desc = "New name without the extension";
             op.params.push_back(std::move(value));
         }
         op.poll = [](const OpContext& context, const OpArgs&) { return !context.ctx.projectRoot.empty() && (!context.ctx.playMode || context.ctx.playMode->IsInEditor()); };
         op.exec = [name](OpContext& context, const OpArgs& args) {
             auto& ctx = context.ctx;
             if (ctx.modelImportBusy && ctx.modelImportBusy()) {
-                return OpResult::Err("MODEL_IMPORT_BUSY", "モデル変換の完了後に操作してください。");
+                return OpResult::Err("MODEL_IMPORT_BUSY", "Operate after the model conversion has finished.");
             }
             const std::string source = ResolvePath(ctx, args.GetString("path"), name == "create", name == "extract");
             if (source.empty()) {
-                return OpResult::Err("BAD_PATH", "Assets内の有効なパスを指定してください。extractの原本はLibrary/Baked内です。");
+                return OpResult::Err("BAD_PATH", "Specify a valid path inside Assets. The source of extract is inside Library/Baked.");
             }
             if (name != "create" && HasDirtyAssets(source)) {
-                return OpResult::Err("UNSAVED_ASSET", "未保存アセットを先に保存してください。");
+                return OpResult::Err("UNSAVED_ASSET", "Save the unsaved asset first.");
             }
             std::string destination;
             if (name == "create") {
@@ -565,17 +565,17 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
                 const std::string extension = util::StringUtils::ToLower(util::path_util::GetExtension(source));
                 for (const auto& entry : KINDS) {
                     if (kind == entry.name && extension != entry.extension && kind != "folder") {
-                        return OpResult::Err("BAD_PATH", "kindと拡張子が一致しません。");
+                        return OpResult::Err("BAD_PATH", "kind does not match the extension.");
                     }
                 }
                 if (!CreateEditorAsset(kind, source, args.GetString("preset"))) {
-                    return OpResult::Err("CREATE_FAILED", "アセットを作成できません。presetと型名を確認してください。");
+                    return OpResult::Err("CREATE_FAILED", "Could not create the asset. Check the preset and the type name.");
                 }
                 destination = source;
             } else if (name == "trash") {
                 std::string trash;
                 if (TrashAssets({source}, ctx, &trash) != 1) {
-                    return OpResult::Err("TRASH_FAILED", "ごみ箱へ退避できません。");
+                    return OpResult::Err("TRASH_FAILED", "Could not move the asset to the trash.");
                 }
                 OpData data = OpData::MakeObject();
                 data.Set("source", OpData(source));
@@ -587,7 +587,7 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
                 if (name == "rename") {
                     const std::string stem = args.GetString("name");
                     if (stem.empty() || stem == "." || stem == ".." || stem.find_first_of("/\\:*?\"<>|") != std::string::npos) {
-                        return OpResult::Err("BAD_ARG", "名前が不正です。");
+                        return OpResult::Err("BAD_ARG", "The name is invalid.");
                     }
                     const auto original = util::path_util::FromUtf8(source);
                     requested = util::path_util::ToUtf8(original.parent_path() / util::path_util::FromUtf8(stem + (directory ? "" : util::path_util::ToUtf8(original.extension()))));
@@ -596,17 +596,17 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
                 }
                 destination = ResolvePath(ctx, requested, true);
                 if (destination.empty() || (directory && util::path_util::IsChildPathText(destination, source))) {
-                    return OpResult::Err("BAD_PATH", "出力先が不正、存在済み、または元フォルダ内です。");
+                    return OpResult::Err("BAD_PATH", "The destination is invalid, already exists, or is inside the source folder.");
                 }
                 if (name == "move" || name == "rename") {
                     if (!directory && util::path_util::FromUtf8(source).extension() != util::path_util::FromUtf8(destination).extension()) {
-                        return OpResult::Err("BAD_PATH", "移動でアセット形式は変更できません。");
+                        return OpResult::Err("BAD_PATH", "A move cannot change the asset format.");
                     }
                     if (!MoveAssetWithSidecar(source, destination)) {
-                        return OpResult::Err("MOVE_FAILED", "本体とmetaを移動できません。");
+                        return OpResult::Err("MOVE_FAILED", "Could not move the file and its meta.");
                     }
                 } else if (!CopyAssetPath(source, destination, directory)) {
-                    return OpResult::Err("COPY_FAILED", "アセットを複写できません。");
+                    return OpResult::Err("COPY_FAILED", "Could not duplicate the asset.");
                 }
             }
             if (!asset::IsModelSourcePath(destination)) {

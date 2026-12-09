@@ -185,20 +185,20 @@ public:
     bool ValidateHistory(std::string& reason) const override
     {
         if (m_context.activeScene != m_scene || m_scene->GetRenderSceneGeneration() != m_generation) {
-            reason = "草を設定したシーンが変わりました。";
+            reason = "The scene in which the grass was set has changed.";
             return false;
         }
         auto* object = m_scene->FindByGuid(m_node);
         if (!object || !object->GetComponent<scene::TerrainComponent>()
             || m_scene->GetComponentLifetime<scene::TerrainComponent>(object->GetID()) != m_terrainLifetime) {
-            reason = "対象の地形が削除または置換されました。";
+            reason = "The target terrain was deleted or replaced.";
             return false;
         }
         const auto* fiber = object->GetComponent<scene::FiberComponent>();
         const auto* expected = m_applied ? &m_after : m_before ? &*m_before : nullptr;
         if (expected ? (!fiber || m_scene->GetComponentLifetime<scene::FiberComponent>(object->GetID()) != m_fiberLifetime
                 || TerrainGrassValues(*fiber) != TerrainGrassValues(*expected)) : fiber != nullptr) {
-            reason = "地形の草が別の操作で変更されています。";
+            reason = "The terrain grass was changed by another operation.";
             return false;
         }
         return true;
@@ -257,17 +257,17 @@ void RegisterTerrainGrassOperators(OperatorRegistry& registry)
     op.id = "terrain.grass.setup";
     op.label = "Set Up Terrain Grass";
     op.category = "Terrain";
-    op.desc = "指定レイヤーの重みに沿う草を地形へ追加または再設定する。Undo で復元できる。";
+    op.desc = "Adds or resets grass on the terrain following the weights of the specified layer. Can be restored with Undo.";
     op.kind = OpKind::Mutation;
     op.undoLabel = "Set Up Terrain Grass";
     op.params = {
-        TerrainGrassParameter("node", OpParamType::NodeId, std::string{}, "対象の地形。省略時は選択中の対象。"),
-        TerrainGrassParameter("material", OpParamType::String, std::string("Assets/Terrain/Alpine/GrassCards.mat"), "Fiber 用の材質。"),
-        TerrainGrassParameter("terrainLayer", OpParamType::Int, 0, "草を生やす編集済みレイヤーの番号。"),
-        TerrainGrassParameter("density", OpParamType::Float, 4.0f, "地形ローカル面積 1 m2 あたりの候補本数。0.001〜8、一ビューの距離窓の候補上限は50万。"),
-        TerrainGrassParameter("bladeWidth", OpParamType::Float, 0.5f, "草束または葉の幅 [local m]。0.001〜0.5。"),
-        TerrainGrassParameter("lodFar", OpParamType::Float, 80.0f, "草の表示距離 [world m]。1〜2000。"),
-        TerrainGrassParameter("seed", OpParamType::Int, 1, "分布の種。0〜65535。")
+        TerrainGrassParameter("node", OpParamType::NodeId, std::string{}, "Target terrain. Defaults to the selected one."),
+        TerrainGrassParameter("material", OpParamType::String, std::string("Assets/Terrain/Alpine/GrassCards.mat"), "Material for Fiber."),
+        TerrainGrassParameter("terrainLayer", OpParamType::Int, 0, "Index of the edited layer on which grass grows."),
+        TerrainGrassParameter("density", OpParamType::Float, 4.0f, "Candidate count per 1 m2 of terrain-local area. 0.001-8; the candidate limit of the distance window of one view is 500,000."),
+        TerrainGrassParameter("bladeWidth", OpParamType::Float, 0.5f, "Width of a grass tuft or blade [local m]. 0.001-0.5."),
+        TerrainGrassParameter("lodFar", OpParamType::Float, 80.0f, "Display distance of the grass [world m]. 1-2000."),
+        TerrainGrassParameter("seed", OpParamType::Int, 1, "Distribution seed. 0-65535.")
     };
     op.poll = [](const OpContext& context, const OpArgs& args) {
         auto* object = TerrainGrassTarget(context.ctx, args);
@@ -278,7 +278,7 @@ void RegisterTerrainGrassOperators(OperatorRegistry& registry)
         auto* object = TerrainGrassTarget(context.ctx, args);
         const auto* terrain = object ? object->GetComponent<scene::TerrainComponent>() : nullptr;
         if (!terrain) {
-            return OpResult::Err("NOT_TERRAIN", "対象の地形が見つかりません。");
+            return OpResult::Err("NOT_TERRAIN", "Target terrain not found.");
         }
         const int layer = args.GetInt("terrainLayer", 0);
         const float density = args.GetFloat("density", 4.0f);
@@ -286,7 +286,7 @@ void RegisterTerrainGrassOperators(OperatorRegistry& registry)
         const float farDistance = args.GetFloat("lodFar", 80.0f);
         const int seed = args.GetInt("seed", 1);
         // 配置元の地形レイヤー、草の寸法と密度、表示窓の順に確認する。
-        constexpr char INVALID_SETTINGS[] = "レイヤー・密度・幅・表示距離・種の範囲を確認してください。";
+        constexpr char INVALID_SETTINGS[] = "Check the ranges of layer, density, width, display distance and seed.";
         if (layer < 0 || layer >= terrain->LayerCount()) {
             return OpResult::Err("BAD_ARG", INVALID_SETTINGS);
         }
@@ -305,13 +305,13 @@ void RegisterTerrainGrassOperators(OperatorRegistry& registry)
         int windowPatches = 0;
         bool patchBudget = false;
         if (!TerrainGrassCandidateBudget(*terrain, object->transform, density, farDistance, candidates, windowPatches, patchBudget)) {
-            return OpResult::Err("BAD_TERRAIN", "地形の高さ配列・寸法・姿勢が不正です。");
+            return OpResult::Err("BAD_TERRAIN", "The terrain height array, dimensions or pose are invalid.");
         }
         if (!patchBudget) {
-            return OpResult::Err("BUDGET_EXCEEDED", "一パッチの草の候補本数が32768を超えます。格子間隔または密度を下げてください。");
+            return OpResult::Err("BUDGET_EXCEEDED", "The grass candidate count of one patch exceeds 32768. Reduce the grid spacing or the density.");
         }
         if (candidates > TERRAIN_GRASS_MAX_WINDOW_CANDIDATES) {
-            return OpResult::Err("BUDGET_EXCEEDED", "一ビューの距離窓で草の候補本数が50万を超えます。表示距離または密度を下げてください。候補上限見積もり: " + std::to_string(candidates));
+            return OpResult::Err("BUDGET_EXCEEDED", "The grass candidate count in the distance window of one view exceeds 500,000. Reduce the display distance or the density. Estimated candidate count: " + std::to_string(candidates));
         }
         const auto material = args.GetString("material", "Assets/Terrain/Alpine/GrassCards.mat");
         auto disk = ToProjectAssetDiskPath(context.ctx.projectRoot, material);
@@ -321,11 +321,11 @@ void RegisterTerrainGrassOperators(OperatorRegistry& registry)
         }
         asset::MaterialAssetAuthoring materialValues;
         if (disk.empty() || !asset::LoadMaterialAssetFromFile(disk, materialValues)) {
-            return OpResult::Err("NO_MATERIAL", "草の材質を読み込めません: " + material);
+            return OpResult::Err("NO_MATERIAL", "Cannot load the grass material: " + material);
         }
         const auto guid = asset::AssetDatabase::GuidFromPath(disk);
         if (guid.empty()) {
-            return OpResult::Err("NO_GUID", "草の材質の GUID を取得できません。");
+            return OpResult::Err("NO_GUID", "Cannot get the GUID of the grass material.");
         }
         std::optional<scene::FiberComponent> before;
         if (const auto* fiber = object->GetComponent<scene::FiberComponent>()) {
@@ -359,7 +359,7 @@ void RegisterTerrainGrassOperators(OperatorRegistry& registry)
             result.data = OpData::MakeObject();
             result.data.Set("candidateWindowUpperBound", static_cast<int>(candidates));
             result.data.Set("windowPatchUpperBound", windowPatches);
-            result.message = "草の設定は変わりませんでした。";
+            result.message = "The grass settings did not change.";
             return result;
         }
         if (auto* fiber = object->GetComponent<scene::FiberComponent>()) {
@@ -372,7 +372,7 @@ void RegisterTerrainGrassOperators(OperatorRegistry& registry)
         result.data.Set("candidateWindowUpperBound", static_cast<int>(candidates));
         result.data.Set("windowPatchUpperBound", windowPatches);
         result.command = std::make_unique<TerrainGrassCommand>(context.ctx, *object, std::move(before), std::move(after));
-        result.message = "指定レイヤーに草を設定しました。地形のペイントで生える範囲を編集できます。";
+        result.message = "Grass was set on the specified layer. The area where it grows can be edited with terrain paint.";
         if (context.ctx.markSceneDirty) {
             context.ctx.markSceneDirty();
         }

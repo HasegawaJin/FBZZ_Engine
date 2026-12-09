@@ -73,7 +73,7 @@ bool CurveAssetMenuItems(const char* label, renderer::ParticleCurve* curve,
         }
 
         if (asset::SaveParticleCurveAsset(path, out))
-            FBZZ_LOG_INFO("Curve: 保存しました %s", path.c_str());
+            FBZZ_LOG_INFO("Curve: saved %s", path.c_str());
     }
 
     if (ImGui::BeginMenu("Load")) {

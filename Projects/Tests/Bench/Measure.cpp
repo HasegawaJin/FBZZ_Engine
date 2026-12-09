@@ -313,7 +313,7 @@ int RunMeasure(const MeasureOptions& options)
     SetConsoleOutputCP(CP_UTF8);
 
     if (options.steps <= 0 || options.warmupSteps <= 0 || options.repeats <= 0 || options.ops <= 0) {
-        std::fprintf(stderr, "--steps / --warmup / --repeats / --ops は 1 以上の整数で指定してください。\n");
+        std::fprintf(stderr, "--steps / --warmup / --repeats / --ops must be integers of 1 or more.\n");
         return 1;
     }
 
@@ -379,7 +379,7 @@ int RunMeasure(const MeasureOptions& options)
 
     std::vector<WaterControlPointMeasureResult> waterResults;
     if (!RunWaterControlPointMeasures((std::min)(options.warmupSteps, 2), options.repeats, waterResults)) {
-        std::fprintf(stderr, "Water TargetPoint workset の数値 snapshot を生成できませんでした。\n");
+        std::fprintf(stderr, "Failed to generate the numeric snapshot of the Water TargetPoint workset.\n");
         return 1;
     }
     for (WaterControlPointMeasureResult& water : waterResults) {
@@ -393,7 +393,7 @@ int RunMeasure(const MeasureOptions& options)
     }
 
     if (!options.jsonPath.empty() && !WriteJson(options, startedAt, results)) {
-        std::fprintf(stderr, "JSON を書けません: %s\n", options.jsonPath.c_str());
+        std::fprintf(stderr, "Cannot write the JSON: %s\n", options.jsonPath.c_str());
         return 1;
     }
     return 0;

@@ -1124,7 +1124,7 @@ void FluidEditorPanel::DrawStatusRow(EditorContext& ctx)
     if (!state.status.empty()) {
         divider();
         ImGui::PushStyleColor(ImGuiCol_Text, state.statusIsError ? kErrorColor : kOkColor);
-        ImGui::TextWrapped("%s", state.status.c_str());
+        ImGui::TextWrapped("%s", LOCT(state.status.c_str()));
         ImGui::PopStyleColor();
     }
 }

@@ -35,7 +35,7 @@ bool EditBoneEntry(const OpArgs& args, const std::string& action, asset::AvatarM
 {
     const std::string bone = args.GetString("bone");
     if (bone.empty()) {
-        error = OpResult::Err("BAD_ARG", "bone が必要です");
+        error = OpResult::Err("BAD_ARG", "bone is required.");
         return false;
     }
 
@@ -44,7 +44,7 @@ bool EditBoneEntry(const OpArgs& args, const std::string& action, asset::AvatarM
 
     if (action == "removeBone") {
         if (it == mask.entries.end()) {
-            error = OpResult::Err("BONE_NOT_FOUND", "エントリが見つかりません: " + bone);
+            error = OpResult::Err("BONE_NOT_FOUND", "Entry not found: " + bone);
             return false;
         }
         mask.entries.erase(it);
@@ -86,22 +86,22 @@ OpResult ExecWriteMask(OpContext& context, const OpArgs& args)
 
     const std::string action = args.GetString("action");
     if (action.empty()) {
-        return OpResult::Err("BAD_ARG", std::string("action が必要です: ") + AVATAR_MASK_ACTIONS);
+        return OpResult::Err("BAD_ARG", std::string("action is required: ") + AVATAR_MASK_ACTIONS);
     }
 
     const bool exists = util::file_io::Exists(absPath);
     if (action == "create") {
         if (exists && !ArgBool(args, "overwrite").value_or(false)) {
-            return OpResult::Err("ALREADY_EXISTS", "既に存在します (overwrite=true で上書き): " + absPath);
+            return OpResult::Err("ALREADY_EXISTS", "Already exists (overwrite with overwrite=true): " + absPath);
         }
     } else if (!exists) {
-        return OpResult::Err("NOT_FOUND", "マスクが見つかりません: " + absPath);
+        return OpResult::Err("NOT_FOUND", "Mask not found: " + absPath);
     }
 
     asset::AvatarMaskAsset mask;
     if (exists && action != "create") {
         if (!asset::LoadAvatarMaskAsset(absPath, mask)) {
-            return OpResult::Err("LOAD_FAILED", "マスクを読み込めません: " + absPath);
+            return OpResult::Err("LOAD_FAILED", "Cannot load the mask: " + absPath);
         }
     }
 
@@ -120,7 +120,7 @@ OpResult ExecWriteMask(OpContext& context, const OpArgs& args)
     } else if (action == "setDefaultInclude") {
         const auto defaultInclude = ArgBool(args, "defaultInclude");
         if (!defaultInclude) {
-            return OpResult::Err("BAD_ARG", "defaultInclude (真偽) が必要です");
+            return OpResult::Err("BAD_ARG", "defaultInclude (boolean) is required.");
         }
         mask.defaultInclude = *defaultInclude;
     } else if (action == "clear") {
@@ -130,7 +130,7 @@ OpResult ExecWriteMask(OpContext& context, const OpArgs& args)
             return error;
         }
     } else {
-        return OpResult::Err("BAD_ARG", std::string("未知の action: ") + action + " (" + AVATAR_MASK_ACTIONS + ")");
+        return OpResult::Err("BAD_ARG", std::string("Unknown action: ") + action + " (" + AVATAR_MASK_ACTIONS + ")");
     }
 
     // バスの dryRun。ここまでの検証は実行と同じで、ファイルへは書かない。応答はバスの契約 (DryRunPreview("avatarMask." + action)) と同じ。
@@ -140,7 +140,7 @@ OpResult ExecWriteMask(OpContext& context, const OpArgs& args)
 
     util::dir_util::EnsureDirectory(util::path_util::GetDirectory(absPath));
     if (!asset::SaveAvatarMaskAsset(absPath, mask)) {
-        return OpResult::Err("SAVE_FAILED", "マスクを保存できません: " + absPath);
+        return OpResult::Err("SAVE_FAILED", "Cannot save the mask: " + absPath);
     }
     ctx.requests.Post(request::RefreshAssetBrowser{});
     return OpResult::Data(AvatarMaskData(mask, path));
@@ -154,20 +154,20 @@ void RegisterAvatarMaskWriteOperator(OperatorRegistry& registry)
     op.id       = "avatar_mask.write";
     op.label    = "Write Avatar Mask";
     op.category = "Animation";
-    op.desc     = "Avatar Mask (.mask) を作成・編集して保存する。action は create / setBone / removeBone / clear / setDefaultInclude。";
-    op.caution  = "ファイルへ直接書く。Undo ではファイルは戻らない。create は overwrite=true で既存を上書きする。";
+    op.desc     = "Creates, edits and saves an Avatar Mask (.mask). action is create / setBone / removeBone / clear / setDefaultInclude.";
+    op.caution  = "Writes directly to the file. Undo does not restore the file. create overwrites an existing file with overwrite=true.";
     op.kind     = OpKind::Action;
     op.params   = {
-        MakeParam("path", OpParamType::String, "Assets 相対か絶対の .mask パス (必須)"),
-        MakeParam("action", OpParamType::String, "create / setBone / removeBone / clear / setDefaultInclude (必須)"),
-        MakeParam("overwrite", OpParamType::Bool, "create で既存ファイルを上書きするか"),
-        MakeParam("name", OpParamType::String, "create するマスクの名前"),
-        MakeParam("defaultInclude", OpParamType::Bool, "エントリに無いボーンを含めるか"),
-        MakeParam("skeletonSourcePath", OpParamType::String, "create するマスクの Skeleton 取り込み元"),
-        MakeParam("bone", OpParamType::String, "setBone / removeBone の対象ボーンのパス"),
-        MakeParam("weight", OpParamType::Float, "setBone の重み。0 〜 1 に収める"),
-        MakeParam("includeChildren", OpParamType::Bool, "setBone で子孫ボーンも含めるか"),
-        MakeParam("blendDepth", OpParamType::Int, "setBone のブレンド深さ。0 未満は 0"),
+        MakeParam("path", OpParamType::String, "Assets-relative or absolute .mask path (required)"),
+        MakeParam("action", OpParamType::String, "create / setBone / removeBone / clear / setDefaultInclude (required)"),
+        MakeParam("overwrite", OpParamType::Bool, "Whether create overwrites an existing file"),
+        MakeParam("name", OpParamType::String, "Name of the mask to create"),
+        MakeParam("defaultInclude", OpParamType::Bool, "Whether to include bones that have no entry"),
+        MakeParam("skeletonSourcePath", OpParamType::String, "Skeleton import source of the mask to create"),
+        MakeParam("bone", OpParamType::String, "Path of the target bone for setBone / removeBone"),
+        MakeParam("weight", OpParamType::Float, "Weight for setBone. Clamped to 0 - 1"),
+        MakeParam("includeChildren", OpParamType::Bool, "Whether setBone also includes descendant bones"),
+        MakeParam("blendDepth", OpParamType::Int, "Blend depth for setBone. Values below 0 become 0"),
         DryRunParam(),
     };
     op.exec = ExecWriteMask;

@@ -303,19 +303,19 @@ bool ValidateCreateObjectRequest(const EditorContext& ctx, const CreateObjectReq
 {
     if (ctx.activeScene == nullptr) {
         outCode = "NO_SCENE";
-        outMessage = "アクティブシーンがありません";
+        outMessage = "There is no active scene";
         return false;
     }
     if (!request.parentGuid.empty() && ctx.activeScene->FindByGuid(request.parentGuid) == nullptr) {
         outCode = "NODE_NOT_FOUND";
-        outMessage = "parent が見つかりません: " + request.parentGuid;
+        outMessage = "parent not found: " + request.parentGuid;
         return false;
     }
     switch (request.source) {
     case CreateObjectSource::Preset:
         if (FindObjectPreset(request.key) == nullptr) {
             outCode = "UNKNOWN_PRESET";
-            outMessage = "未知のプリセットです: " + request.key + " (preset_catalog で一覧を確認してください)";
+            outMessage = "Unknown preset: " + request.key + " (see preset_catalog for the list)";
             return false;
         }
         break;
@@ -323,12 +323,12 @@ bool ValidateCreateObjectRequest(const EditorContext& ctx, const CreateObjectReq
         const std::string ext = util::StringUtils::ToLower(util::path_util::GetExtension(request.key));
         if (!IsInstantiableAssetExtension(ext)) {
             outCode = "BAD_ARG";
-            outMessage = "Prefab は .prefab / .vfx を指定してください: " + request.key;
+            outMessage = "A Prefab must be a .prefab / .vfx: " + request.key;
             return false;
         }
         if (ResolveCreationPrefabPath(ctx, request.key).empty()) {
             outCode = "PREFAB_NOT_FOUND";
-            outMessage = "Prefab が見つかりません: " + request.key;
+            outMessage = "Prefab not found: " + request.key;
             return false;
         }
         break;
@@ -337,7 +337,7 @@ bool ValidateCreateObjectRequest(const EditorContext& ctx, const CreateObjectReq
         const std::vector<std::string> types = scene::ScriptFactory::RegisteredTypeNames();
         if (std::find(types.begin(), types.end(), request.key) == types.end()) {
             outCode = "UNKNOWN_SCRIPT";
-            outMessage = "登録されていないスクリプト型です: " + request.key + " (スクリプト DLL はビルド済みですか)";
+            outMessage = "Unregistered script type: " + request.key + " (is the script DLL built?)";
             return false;
         }
         break;
@@ -349,7 +349,7 @@ bool ValidateCreateObjectRequest(const EditorContext& ctx, const CreateObjectReq
         const std::size_t required = preset ? RequiredPresetEntities(ctx, *preset, parent) : 1;
         if (!ctx.activeScene->CanCreateGameObjects(required)) {
             outCode = "SCENE_CAPACITY";
-            outMessage = "シーンの GameObject 上限を超えるため作成できません";
+            outMessage = "Cannot create: the scene's GameObject limit would be exceeded";
             return false;
         }
     }

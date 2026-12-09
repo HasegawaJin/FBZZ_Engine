@@ -175,14 +175,14 @@ public:
     {
         if (m_context.activeScene != m_scene || m_scene->GetRenderSceneGeneration() != m_sceneGeneration
             || AssetDirtyRegistry::DiscardEpoch() != m_discardEpoch) {
-            reason = "配置したシーンまたは未保存データの世代が変わりました。";
+            reason = "The generation of the scene or unsaved data where the placement was made has changed.";
             return false;
         }
         for (const auto& change : m_changes) {
             const auto* currentAsset = ResolvePlacement(change.diskPath);
             const auto& expectedAsset = m_applied || !change.beforeAsset ? change.afterAsset : change.beforeAsset;
             if (!currentAsset || !expectedAsset || !asset::MeshInstancesAssetsEqual(*currentAsset, *expectedAsset)) {
-                reason = "配置アセットの内容が変更されています。";
+                reason = "The contents of the placement asset have changed.";
                 return false;
             }
             auto* node = m_scene->FindByGuid(change.node);
@@ -196,7 +196,7 @@ public:
                     ? (!component || !SameComponent(*component, *expected, snapshot)
                         || m_scene->GetComponentLifetime<scene::InstancedMeshComponent>(node->GetID()) != *change.lifetime)
                     : component != nullptr)) {
-                reason = "配置先の Component または配置アセットが変更されています。";
+                reason = "The placement target Component or the placement asset has changed.";
                 return false;
             }
         }
@@ -213,7 +213,7 @@ private:
             if (after) {
                 if (!util::file_io::Exists(util::path_util::FromUtf8(change.diskPath))
                     || (!change.beforeAsset && change.after.Snapshot() != change.afterSnapshot)) {
-                    reason = "生成した配置アセットが削除または変更されています。";
+                    reason = "The generated placement asset was deleted or changed.";
                     return false;
                 }
                 if (!change.newName.empty()) {
@@ -229,13 +229,13 @@ private:
                     }
                 });
                 if (edited) {
-                    reason = "自動生成した配置先が編集されているため削除できません。";
+                    reason = "Cannot delete because the automatically generated placement target has been edited.";
                     return false;
                 }
             }
         }
         if (createCount && !m_scene->CanCreateGameObjects(createCount)) {
-            reason = "配置先の GameObject 上限を超えます。";
+            reason = "The GameObject limit of the placement target would be exceeded.";
             return false;
         }
         for (const auto& change : m_changes) {
@@ -371,30 +371,30 @@ std::optional<OpResult> StageSet(EditorContext& ctx, const asset::InstanceSetAss
         change.diskPath = asset::AssetManager::ResolveAssetPath(previous->m_instanceSetRef.path);
         const auto* current = ResolvePlacement(change.diskPath);
         if (!current) {
-            return OpResult::Err("LOAD_FAILED", "現在の配置を読み込めません。");
+            return OpResult::Err("LOAD_FAILED", "Cannot load the current placement.");
         }
         change.beforeAsset = std::make_shared<asset::MeshInstancesAsset>(*current);
         staged = *current;
         reference = previous->m_instanceSetRef.path;
     }
     if (!staged.instances.Replace(definition.Parts(), definition.LodHeights(), placements)) {
-        return OpResult::Err("INVALID_TEMPLATE", "配置またはテンプレートの mesh・材質・LOD が不正です。");
+        return OpResult::Err("INVALID_TEMPLATE", "The mesh, material or LOD of the placement or template is invalid.");
     }
     staged.terrainPaintRef = source;
     if (!reuse) {
         const auto relative = folder + asset::AssetDatabase::GenerateGuid() + ".meshinstances";
         change.diskPath = util::path_util::ToUtf8(util::path_util::FromUtf8(ctx.projectRoot) / relative);
         if (!asset::SaveMeshInstancesAsset(change.diskPath, staged)) {
-            return OpResult::Err("WRITE_FAILED", "生成した配置を保存できませんでした: " + change.diskPath);
+            return OpResult::Err("WRITE_FAILED", "Could not save the generated placement: " + change.diskPath);
         }
         const auto guid = asset::AssetDatabase::GuidFromPath(change.diskPath);
         if (guid.empty()) {
-            return OpResult::Err("META_FAILED", "配置の .meta を作成できませんでした: " + change.diskPath);
+            return OpResult::Err("META_FAILED", "Could not create the .meta of the placement: " + change.diskPath);
         }
         reference = "guid:" + guid + "|" + relative;
         const auto* loaded = ResolvePlacement(change.diskPath);
         if (!loaded) {
-            return OpResult::Err("LOAD_FAILED", "生成した配置を読み込めませんでした: " + change.diskPath);
+            return OpResult::Err("LOAD_FAILED", "Could not load the generated placement: " + change.diskPath);
         }
         staged = *loaded;
     }
@@ -408,7 +408,7 @@ std::optional<OpResult> StageSet(EditorContext& ctx, const asset::InstanceSetAss
     change.after.ResetOverrides();
     change.afterSnapshot = change.afterAsset->instances.Snapshot();
     if (!change.afterSnapshot) {
-        return OpResult::Err("LOAD_FAILED", "生成した配置を読み込めませんでした: " + change.diskPath);
+        return OpResult::Err("LOAD_FAILED", "Could not load the generated placement: " + change.diskPath);
     }
     return std::nullopt;
 }
@@ -418,7 +418,7 @@ OpResult PublishStroke(EditorContext& ctx, std::vector<ScatterChange> changes, s
     OpResult result;
     if (changes.empty()) {
         result.noChange = true;
-        result.message = "ブラシ範囲の配置は変わりませんでした。";
+        result.message = "The placement in the brush range did not change.";
         return result;
     }
     const std::string reference = changes.front().after.m_instanceSetRef.path;
@@ -432,8 +432,8 @@ OpResult PublishStroke(EditorContext& ctx, std::vector<ScatterChange> changes, s
     result.data = OpData::MakeObject();
     result.data.Set("count", OpData(static_cast<uint32_t>(count)));
     result.data.Set("assetPath", OpData(reference));
-    result.message = std::to_string(changed) + (erase ? " 個を消去しました。" : " 個を配置しました。")
-        + "シーンを保存してください。";
+    result.message = std::to_string(changed) + (erase ? " item(s) erased. " : " item(s) placed. ")
+        + "Save the scene.";
     return result;
 }
 
@@ -444,34 +444,34 @@ OpResult Scatter(OpContext& context, const OpArgs& args)
     auto* targetNode = ctx.activeScene->FindByGuid(args.GetString("target"));
     auto* terrain = terrainNode ? terrainNode->GetComponent<scene::TerrainComponent>() : nullptr;
     if (!terrain || !terrain->enabled || !targetNode) {
-        return OpResult::Err("NO_TARGET", "有効な Terrain と配置先 GameObject を指定してください。");
+        return OpResult::Err("NO_TARGET", "Specify a valid Terrain and a placement target GameObject.");
     }
     const auto* previous = targetNode->GetComponent<scene::InstancedMeshComponent>();
     const auto* stroke = args.GetData("stroke");
     std::vector<math::Vector3> points;
     if (stroke && !ReadBrushPoints(*stroke, points)) {
-        return OpResult::Err("BAD_ARG", "stroke は 1〜512 個の XYZ 座標で指定してください。");
+        return OpResult::Err("BAD_ARG", "stroke must be 1-512 XYZ coordinates.");
     }
     const bool erase = args.GetBool("erase");
     if (erase && !stroke) {
-        return OpResult::Err("BAD_ARG", "消去には stroke が必要です。");
+        return OpResult::Err("BAD_ARG", "stroke is required for erasing.");
     }
     const auto previousReference = previous ? previous->m_instanceSetRef.path : std::string{};
     if (erase && previousReference.empty()) {
         OpResult result;
         result.noChange = true;
-        result.message = "消去する配置がありません。";
+        result.message = "There is no placement to erase.";
         return result;
     }
     const std::string reference = args.GetString("source");
     const std::string source = (reference.empty() || (stroke && !previousReference.empty())) ? previousReference : reference;
     auto* definition = source.empty() ? nullptr : ResolveSet(source);
     if (!definition || !definition->Snapshot()) {
-        return OpResult::Err("NO_TEMPLATE", "有効な .terrainpaint / .meshinstances または旧配置素材を指定してください。");
+        return OpResult::Err("NO_TEMPLATE", "Specify a valid .terrainpaint / .meshinstances or a legacy placement asset.");
     }
     TerrainScatterSettings settings;
     if (!ReadSettings(args, settings)) {
-        return OpResult::Err("BAD_ARG", "seed または maxInstances が範囲外です。");
+        return OpResult::Err("BAD_ARG", "seed or maxInstances is out of range.");
     }
     TerrainMapRaster densityMap;
     const auto densityPath = args.GetString("densityMap");
@@ -482,7 +482,7 @@ OpResult Scatter(OpContext& context, const OpArgs& args)
     if (stroke && !previousReference.empty()) {
         const auto snapshot = previous->Snapshot();
         if (!snapshot) {
-            return OpResult::Err("INVALID_TEMPLATE", "現在の配置を読み込めません。");
+            return OpResult::Err("INVALID_TEMPLATE", "Cannot load the current placement.");
         }
         for (const auto& placement : snapshot->placements)
             if (placement.active) {
@@ -535,28 +535,28 @@ struct PaintPlan {
 OpResult PlanPaint(EditorContext& ctx, const OpArgs& args, PaintPlan& plan)
 {
     if (!ctx.activeScene) {
-        return OpResult::Err("NO_TARGET", "シーンがありません。");
+        return OpResult::Err("NO_TARGET", "There is no scene.");
     }
     auto& scene = *ctx.activeScene;
     auto* terrainNode = scene.FindByGuid(args.GetString("terrain"));
     const auto* terrain = terrainNode ? terrainNode->GetComponent<scene::TerrainComponent>() : nullptr;
     if (!terrain || !terrain->enabled) {
-        return OpResult::Err("NO_TARGET", "有効な Terrain を指定してください。");
+        return OpResult::Err("NO_TARGET", "Specify a valid Terrain.");
     }
     const auto* sources = args.GetData("sources");
     const auto* stroke = args.GetData("stroke");
     std::vector<math::Vector3> points;
     if (!sources || !sources->IsArray() || sources->AsArray().empty()
         || sources->AsArray().size() > TERRAIN_SCATTER_PALETTE_LIMIT || !stroke || !ReadBrushPoints(*stroke, points)) {
-        return OpResult::Err("BAD_ARG", "素材とストロークを指定してください。");
+        return OpResult::Err("BAD_ARG", "Specify the assets and the stroke.");
     }
     TerrainScatterSettings settings;
     if (!ReadSettings(args, settings)) {
-        return OpResult::Err("BAD_ARG", "seed または maxInstances が範囲外です。");
+        return OpResult::Err("BAD_ARG", "seed or maxInstances is out of range.");
     }
     const auto* weights = args.GetData("weights");
     if (weights && (!weights->IsArray() || weights->AsArray().size() != sources->AsArray().size())) {
-        return OpResult::Err("BAD_ARG", "weights は素材と同じ件数で指定してください。");
+        return OpResult::Err("BAD_ARG", "weights must have the same count as the assets.");
     }
     plan.erase = args.GetBool("erase");
     const TerrainScatterBrush brush{points, args.GetFloat("brushRadius", 5.0f), plan.erase, args.GetBool("polygon"), args.GetFloat("feather", 0)};
@@ -569,11 +569,11 @@ OpResult PlanPaint(EditorContext& ctx, const OpArgs& args, PaintPlan& plan)
             if (value.IsInt()) {
                 weight = static_cast<float>(value.AsInt64());
             } else if (!value.TryGetFloat(weight)) {
-                return OpResult::Err("BAD_ARG", "配合比は数値で指定してください。");
+                return OpResult::Err("BAD_ARG", "The mix ratios must be numbers.");
             }
         }
         if (!std::isfinite(weight) || weight < 0.0f || weight > 100.0f) {
-            return OpResult::Err("BAD_ARG", "配合比は 0〜100 で指定してください。");
+            return OpResult::Err("BAD_ARG", "The mix ratios must be in the range 0-100.");
         }
         const auto reference = sources->AsArray()[index].AsString();
         const auto guid = asset::AssetDatabase::GuidFromRef(reference);
@@ -581,7 +581,7 @@ OpResult PlanPaint(EditorContext& ctx, const OpArgs& args, PaintPlan& plan)
         const auto* definition = sourcePath.empty() ? nullptr : ResolveSet(reference);
         if (!definition || !definition->Snapshot()
             || util::path_util::IsChildPathText(sourcePath, ctx.projectRoot + "/Assets/Terrain/Scatter/Painted")) {
-            return OpResult::Err("NO_TEMPLATE", "有効な Terrain Paint 素材を選んでください。");
+            return OpResult::Err("NO_TEMPLATE", "Select a valid Terrain Paint asset.");
         }
         if (std::any_of(palette.begin(), palette.end(), [&](const PaintSet& set) { return set.guid == guid; })) {
             continue;
@@ -607,11 +607,11 @@ OpResult PlanPaint(EditorContext& ctx, const OpArgs& args, PaintPlan& plan)
             const auto* placement = current ? ResolvePlacement(current->m_instanceSetRef.path) : nullptr;
             if (!snapshot || !placement || asset::AssetDatabase::GuidFromRef(placement->terrainPaintRef) != guid
                 || (!plan.erase && !IsPaintOwnerTransform(*set.owner))) {
-                return OpResult::Err("PLACEMENT_CHANGED", "配置先が編集されています。配置先の参照と Transform を確認してください。");
+                return OpResult::Err("PLACEMENT_CHANGED", "The placement target has been edited. Check the placement target reference and its Transform.");
             }
             set.definition = ResolveSet(current->m_instanceSetRef.path);
             if (!set.definition) {
-                return OpResult::Err("NO_TEMPLATE", "現在の配置定義を読み込めません。");
+                return OpResult::Err("NO_TEMPLATE", "Cannot load the current placement definition.");
             }
             for (const auto& item : snapshot->placements)
                 if (item.active) {
@@ -767,7 +767,7 @@ OpResult PlanPaint(EditorContext& ctx, const OpArgs& args, PaintPlan& plan)
         }
         const int excludedLayer = args.GetInt("excludedLayer", -1);
         if (excludedLayer < -1 || excludedLayer >= terrain->LayerCount()) {
-            return OpResult::Err("BAD_ARG", "除外する地形レイヤーが範囲外です。");
+            return OpResult::Err("BAD_ARG", "The terrain layer to exclude is out of range.");
         }
         std::vector<int> excludedLayers;
         if (excludedLayer >= 0) {
@@ -783,11 +783,11 @@ OpResult PlanPaint(EditorContext& ctx, const OpArgs& args, PaintPlan& plan)
         }
         if(const auto* materials=args.GetData("excludedMaterials")) {
             if(!materials->IsArray()||materials->AsArray().size()>256) {
-                return OpResult::Err("BAD_ARG","除外する地表素材を確認してください。");
+                return OpResult::Err("BAD_ARG","Check the surface assets to exclude.");
             }
             for(const auto& ref:materials->AsArray()) {
                 if(!ref.IsString()||ref.AsString().empty()) {
-                    return OpResult::Err("BAD_ARG","除外する地表素材が不正です。");
+                    return OpResult::Err("BAD_ARG","The surface assets to exclude are invalid.");
                 }
                 const auto guid=asset::AssetDatabase::GuidFromRef(ref.AsString());
                 const auto path=asset::AssetManager::ResolveAssetPath(ref.AsString());
@@ -935,7 +935,7 @@ OpResult PlanPaint(EditorContext& ctx, const OpArgs& args, PaintPlan& plan)
                     return OpResult::Err("INVALID_SCATTER", reason);
                 }
                 if (set.placements.size() + sourceCandidates.size() - before > settings.maxInstances) {
-                    return OpResult::Err("INVALID_SCATTER", "配置数が上限を超えます。上限を増やしてください。");
+                    return OpResult::Err("INVALID_SCATTER", "The placement count exceeds the limit. Increase the limit.");
                 }
                 std::unordered_set<uint32_t> usedIds;
                 for (const auto& item : set.placements) {
@@ -1027,7 +1027,7 @@ OpResult CommitTerrainInstanceEdits(EditorContext& context, std::vector<TerrainI
 {
     using namespace terrain_scatter_operators;
     if (!context.activeScene) {
-        return OpResult::Err("NO_TARGET", "シーンがありません。");
+        return OpResult::Err("NO_TARGET", "There is no scene.");
     }
     std::vector<ScatterChange> changes;
     size_t count = 0;
@@ -1035,11 +1035,11 @@ OpResult CommitTerrainInstanceEdits(EditorContext& context, std::vector<TerrainI
         auto* owner = context.activeScene->FindByGuid(edit.owner);
         const auto* previous = owner ? owner->GetComponent<scene::InstancedMeshComponent>() : nullptr;
         if ((!previous && edit.newName.empty()) || (owner && !edit.newName.empty())) {
-            return OpResult::Err("PLACEMENT_CHANGED", "配置先が変更されています。");
+            return OpResult::Err("PLACEMENT_CHANGED", "The placement target has changed.");
         }
         const auto* definition = ResolveSet(edit.definition);
         if (!definition) {
-            return OpResult::Err("NO_TEMPLATE", "配置素材を解決できません。");
+            return OpResult::Err("NO_TEMPLATE", "Cannot resolve the placement asset.");
         }
         ScatterChange change;
         change.node = edit.owner;
@@ -1054,7 +1054,7 @@ OpResult CommitTerrainInstanceEdits(EditorContext& context, std::vector<TerrainI
     }
     auto result = PublishStroke(context, std::move(changes), count, affected, false);
     if (result.ok && !result.noChange) {
-        result.message = std::to_string(affected) + " 個の配置を編集しました。保存で確定します。";
+        result.message = std::to_string(affected) + " placement(s) edited. Saving confirms them.";
     }
     return result;
 }
@@ -1111,36 +1111,36 @@ void RegisterTerrainScatterOperators(OperatorRegistry& registry)
     op.id = "terrain.scatter";
     op.label = "Scatter Trees and Rocks";
     op.category = "Terrain";
-    op.desc = "地形から木や岩を配置し、独立した配置アセットへ確定する。stroke 指定時は範囲を追加または消去する。";
-    op.caution = "stroke 省略時は配置先を全置換する。Undo で戻せる。生成アセットは Undo 後も残る。";
+    op.desc = "Places trees and rocks from the terrain and commits them to an independent placement asset. When stroke is specified, adds or erases within the area.";
+    op.caution = "If stroke is omitted, the placement target is fully replaced. Can be undone with Undo. The generated asset remains after Undo.";
     op.kind = OpKind::Mutation;
     op.undoLabel = "Scatter Terrain Instances";
     op.params = {
-        Parameter("terrain", OpParamType::NodeId, std::string{}, "配置する Terrain の instanceId。"),
-        Parameter("target", OpParamType::NodeId, std::string{}, "配置先の instanceId。空の GameObject にも追加可能。"),
-        Parameter("source", OpParamType::String, std::string{}, "InstanceSetAsset の参照。空なら配置先の現在のアセット。"),
-        Parameter("spacing", OpParamType::Float, 6.0f, "地形軸に沿った候補格子の幅 [world m]。0.25〜10000。"),
-        Parameter("density", OpParamType::Float, 1.0f, "候補採用率 [0,1]。指定層の重みも乗算。"),
-        Parameter("seed", OpParamType::Int, 1, "0 以上の再現可能な配置 seed。"),
-        Parameter("minHeight", OpParamType::Float, -100000.0f, "最低標高 [world m]。"),
-        Parameter("maxHeight", OpParamType::Float, 100000.0f, "最高標高 [world m]。"),
-        Parameter("minSlope", OpParamType::Float, 0.0f, "最小傾斜 [度]。"),
-        Parameter("maxSlope", OpParamType::Float, 40.0f, "最大傾斜 [度]。0〜90。"),
-        Parameter("layer", OpParamType::Int, -1, "地形の保存レイヤー番号。-1 は全レイヤー。"),
-        Parameter("layerThreshold", OpParamType::Float, 0.25f, "指定層の最小重み [0,1]。"),
-        Parameter("minScale", OpParamType::Float, 0.8f, "モデルに掛ける最小 world scale。0.01〜100。"),
-        Parameter("maxScale", OpParamType::Float, 1.2f, "モデルに掛ける最大 world scale。0.01〜100。"),
-        Parameter("minYaw", OpParamType::Float, 0.0f, "最小回転 [度]。-360〜360。"),
-        Parameter("maxYaw", OpParamType::Float, 360.0f, "最大回転 [度]。-360〜360。"),
-        Parameter("alignToNormal", OpParamType::Bool, false, "true は地形の world 法線へモデルの上方向を揃える。"),
-        Parameter("alignDownslope", OpParamType::Bool, false, "モデルの +Y を地表法線、+Z を下り方向へ揃える。平地では通常の yaw を使う。"),
-        Parameter("downslopeJitter", OpParamType::Float, 0.0f, "下り方向を基準にした左右の回転幅 [度]。0〜180。"),
-        Parameter("embedDepth", OpParamType::Float, 0.0f, "地表法線の逆向きに埋め込む距離 [world m]。0〜100。"),
-        Parameter("stroke", OpParamType::Data, std::monostate{}, "省略時は全置換。指定時は world XYZ の円の中心列 (1〜512 点)。"),
-        Parameter("brushRadius", OpParamType::Float, 5.0f, "stroke の各円の半径 [world m]。0.25〜1024。"),
-        Parameter("erase", OpParamType::Bool, false, "true は stroke の円内の既存配置を消去する。"),
-        Parameter("maxInstances", OpParamType::Int, 100000, "配置上限。1〜1000000。超過時は全体を拒否。"),
-        Parameter("maxPlacementsPerCell", OpParamType::Int, 0, "全地形散布の128mセルあたりの配置上限。0で制限なし。")};
+        Parameter("terrain", OpParamType::NodeId, std::string{}, "instanceId of the Terrain to place on."),
+        Parameter("target", OpParamType::NodeId, std::string{}, "instanceId of the placement target. An empty GameObject can also be added."),
+        Parameter("source", OpParamType::String, std::string{}, "Reference to an InstanceSetAsset. If empty, the current asset of the placement target."),
+        Parameter("spacing", OpParamType::Float, 6.0f, "Width of the candidate grid along the terrain axes [world m]. 0.25-10000."),
+        Parameter("density", OpParamType::Float, 1.0f, "Candidate acceptance rate [0,1]. The weight of the specified layer is also multiplied."),
+        Parameter("seed", OpParamType::Int, 1, "Reproducible placement seed, 0 or greater."),
+        Parameter("minHeight", OpParamType::Float, -100000.0f, "Minimum elevation [world m]."),
+        Parameter("maxHeight", OpParamType::Float, 100000.0f, "Maximum elevation [world m]."),
+        Parameter("minSlope", OpParamType::Float, 0.0f, "Minimum slope [degrees]."),
+        Parameter("maxSlope", OpParamType::Float, 40.0f, "Maximum slope [degrees]. 0-90."),
+        Parameter("layer", OpParamType::Int, -1, "Saved layer index of the terrain. -1 means all layers."),
+        Parameter("layerThreshold", OpParamType::Float, 0.25f, "Minimum weight of the specified layer [0,1]."),
+        Parameter("minScale", OpParamType::Float, 0.8f, "Minimum world scale applied to the model. 0.01-100."),
+        Parameter("maxScale", OpParamType::Float, 1.2f, "Maximum world scale applied to the model. 0.01-100."),
+        Parameter("minYaw", OpParamType::Float, 0.0f, "Minimum rotation [degrees]. -360-360."),
+        Parameter("maxYaw", OpParamType::Float, 360.0f, "Maximum rotation [degrees]. -360-360."),
+        Parameter("alignToNormal", OpParamType::Bool, false, "If true, aligns the model's up direction to the terrain world normal."),
+        Parameter("alignDownslope", OpParamType::Bool, false, "Aligns the model's +Y to the surface normal and +Z to the downhill direction. On flat ground the normal yaw is used."),
+        Parameter("downslopeJitter", OpParamType::Float, 0.0f, "Left/right rotation range around the downhill direction [degrees]. 0-180."),
+        Parameter("embedDepth", OpParamType::Float, 0.0f, "Distance to embed against the surface normal [world m]. 0-100."),
+        Parameter("stroke", OpParamType::Data, std::monostate{}, "If omitted, the placement is fully replaced. If specified, a list of circle centers in world XYZ (1-512 points)."),
+        Parameter("brushRadius", OpParamType::Float, 5.0f, "Radius of each stroke circle [world m]. 0.25-1024."),
+        Parameter("erase", OpParamType::Bool, false, "If true, erases existing placements inside the stroke circles."),
+        Parameter("maxInstances", OpParamType::Int, 100000, "Placement limit. 1-1000000. If exceeded, the whole operation is rejected."),
+        Parameter("maxPlacementsPerCell", OpParamType::Int, 0, "Placement limit per 128 m cell for whole-terrain scattering. 0 means no limit.")};
     op.params[0].required = true;
     op.params[1].required = true;
     op.poll = [](const OpContext& context, const OpArgs&) {
@@ -1151,26 +1151,26 @@ void RegisterTerrainScatterOperators(OperatorRegistry& registry)
     auto paint = op;
     paint.id = "terrain.paint_instances";
     paint.label = "Paint Terrain Instances";
-    paint.desc = "選択した配置素材の規則でメッシュ草・木・石を塗り、1 回の Undo に記録する。";
-    paint.caution = "生成アセットは Undo 後も残る。";
+    paint.desc = "Paints mesh grass, trees and rocks with the rules of the selected placement assets, recorded as one Undo.";
+    paint.caution = "The generated asset remains after Undo.";
     paint.params.erase(paint.params.begin() + 1, paint.params.begin() + 3);
-    auto sources = Parameter("sources", OpParamType::Data, std::monostate{}, "Instance Set の GUID 参照の配列 (1〜16)。");
+    auto sources = Parameter("sources", OpParamType::Data, std::monostate{}, "Array of GUID references to Instance Sets (1-16).");
     sources.required = true;
     paint.params.push_back(sources);
-    paint.params.push_back(Parameter("weights", OpParamType::Data, std::monostate{}, "素材順の相対配合比 (0〜100)。省略すると等配合。"));
-    paint.params.push_back(Parameter("avoidWater", OpParamType::Bool, true, "水面下の候補を除外する。"));
-    paint.params.push_back(Parameter("avoidPaths", OpParamType::Bool, true, "Path / Road / Trail の材質名を持つ保存層を避ける。"));
-    paint.params.push_back(Parameter("excludedLayer", OpParamType::Int, -1, "追加の除外レイヤー番号。-1 は指定なし。"));
-    paint.params.push_back(Parameter("polygon", OpParamType::Bool, false, "stroke を閉じた多角形として塗る。"));
-    paint.params.push_back(Parameter("feather", OpParamType::Float, 0.0f, "半径に対する境界の密度減衰幅 [0,1]。"));
-    paint.params.push_back(Parameter("excludedMaterials", OpParamType::Data, std::monostate{}, "除外する地表材質の GUID 参照配列。"));
-    paint.params.push_back(Parameter("minimumDistance", OpParamType::Float, 0.0f, "既存と新規の配置の最小間隔 [world m]。"));
+    paint.params.push_back(Parameter("weights", OpParamType::Data, std::monostate{}, "Relative mix ratios in asset order (0-100). If omitted, an equal mix."));
+    paint.params.push_back(Parameter("avoidWater", OpParamType::Bool, true, "Excludes candidates under the water surface."));
+    paint.params.push_back(Parameter("avoidPaths", OpParamType::Bool, true, "Avoids saved layers whose material name contains Path / Road / Trail."));
+    paint.params.push_back(Parameter("excludedLayer", OpParamType::Int, -1, "Additional layer index to exclude. -1 means none."));
+    paint.params.push_back(Parameter("polygon", OpParamType::Bool, false, "Paints the stroke as a closed polygon."));
+    paint.params.push_back(Parameter("feather", OpParamType::Float, 0.0f, "Width of the density falloff at the boundary relative to the radius [0,1]."));
+    paint.params.push_back(Parameter("excludedMaterials", OpParamType::Data, std::monostate{}, "Array of GUID references of the surface materials to exclude."));
+    paint.params.push_back(Parameter("minimumDistance", OpParamType::Float, 0.0f, "Minimum spacing between existing and new placements [world m]."));
     for (auto& parameter : paint.params) {
         if (parameter.name != "stroke") {
             continue;
         }
         parameter.required = true;
-        parameter.desc = "world XYZ の円の中心列 (1〜512 点)。";
+        parameter.desc = "List of circle centers in world XYZ (1-512 points).";
     }
     paint.exec = PaintPalette;
     op.params.push_back(Parameter("densityMap", OpParamType::String, std::string{},
@@ -1180,7 +1180,7 @@ void RegisterTerrainScatterOperators(OperatorRegistry& registry)
     palette.id = "terrain.select_paint_palette";
     palette.label = "Paint on Terrain";
     palette.category = "Terrain";
-    palette.desc = "Asset Browser の選択を Terrain Paint の配置パレットに渡す。";
+    palette.desc = "Passes the Asset Browser selection to the Terrain Paint placement palette.";
     palette.kind = OpKind::Action;
     palette.params = {std::move(sources)};
     palette.poll = [canScatter = op.poll](const OpContext& context, const OpArgs& args) {
@@ -1189,13 +1189,13 @@ void RegisterTerrainScatterOperators(OperatorRegistry& registry)
     palette.exec = [](OpContext& context, const OpArgs& args) {
         const auto* values = args.GetData("sources");
         if (!values || !values->IsArray() || values->AsArray().empty() || values->AsArray().size() > TERRAIN_SCATTER_PALETTE_LIMIT) {
-            return OpResult::Err("BAD_ARG", "配置素材を 1〜16 件選んでください。");
+            return OpResult::Err("BAD_ARG", "Select 1-16 placement assets.");
         }
         std::vector<std::string> references;
         for (const auto& value : values->AsArray()) {
             const auto reference = value.AsString();
             if (asset::AssetDatabase::GuidFromRef(reference).empty()) {
-                return OpResult::Err("NO_TEMPLATE", "配置素材の GUID 参照を指定してください。");
+                return OpResult::Err("NO_TEMPLATE", "Specify the GUID references of the placement assets.");
             }
             references.push_back(reference);
         }

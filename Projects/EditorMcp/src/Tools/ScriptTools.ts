@@ -10,10 +10,10 @@ import { TextResult, Safely } from './ToolSupport.js';
 
 export function RegisterScriptQueryTools(server: McpServer, bus: EditorBus): void {
     server.registerTool('script_inspect', {
-        description: 'node_get_components の scriptId で設定・観測の軽量 summary を取得します。大きな値は deferred path を返します。'
-            + '応答の savedScriptId は保存・再読込でも保持される ID で、入力の scriptId は現在の個体 handle です。'
-            + 'path と start/count を指定すると選択 subtree の不変 snapshot を作成し、observationId でページを再利用します。'
-            + '文字列の start/count は UTF-8 byte 境界、返された nextStart を使用してください。close:true で保持資源を解放します。',
+        description: 'Gets a lightweight summary of settings and observations by the scriptId from node_get_components. Large values return a deferred path.'
+            + 'savedScriptId in the response is an ID kept across save and reload, and scriptId in the input is the handle of the current instance.'
+            + 'If you specify path and start/count, an immutable snapshot of the selected subtree is created and pages are reused via observationId.'
+            + 'start/count of a string are on UTF-8 byte boundaries; use the returned nextStart. close:true releases the held resources.',
         inputSchema: {
             id: NodeIdSchema, scriptId: z.string().min(1).max(128), path: z.string().optional(),
             start: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(), count: z.number().int().min(1).max(2147483647).optional(),
@@ -27,11 +27,11 @@ export function RegisterScriptQueryTools(server: McpServer, bus: EditorBus): voi
     }))));
 
     server.registerTool('script_api_catalog', {
-        description: '公開済み C# SDK の型・メソッド・property・引数・既定値・nullability・契約コメントを返します。'
-            + 'Script の保存 field catalog は script_catalog。API の読取はメソッドの実行権限を与えません。',
+        description: 'Returns the types, methods, properties, arguments, default values, nullability and contract comments of the published C# SDK.'
+            + 'The saved field catalog of a Script is script_catalog. Reading the API does not grant permission to execute methods.',
         inputSchema: {
-            type: z.string().min(1).max(256).optional().describe('SDK 型名または完全名。省略で全公開型'),
-            member: z.string().min(1).max(128).optional().describe('指定 member の全 overload を返す'),
+            type: z.string().min(1).max(256).optional().describe('SDK type name or full name. All public types if omitted'),
+            member: z.string().min(1).max(128).optional().describe('Return all overloads of the specified member'),
         },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ type, member }) => Safely(async () => TextResult(await bus.Query({
@@ -39,7 +39,7 @@ export function RegisterScriptQueryTools(server: McpServer, bus: EditorBus): voi
     }))));
 
     server.registerTool('script_catalog', {
-        description: '登録 Script のフィールド型・保存対象・依存 Component を取得します。観測 getter は実行しません。現在値は script_inspect で取得します。',
+        description: 'Gets the field types, saved targets and dependent Components of a registered Script. Observation getters are not executed. Get current values with script_inspect.',
         inputSchema: { type: z.string().min(1).max(128).optional() },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ type }) => Safely(async () => TextResult(await bus.Query({ t: 'script.catalog', ...(type === undefined ? {} : { type }) }))));

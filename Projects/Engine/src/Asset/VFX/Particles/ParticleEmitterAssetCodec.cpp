@@ -401,8 +401,8 @@ void DeserializeParticleEmitterSettings(const toml::table& table,
 {
     // 旧形式は読まない。旧キーを持つ表は移行ツールが書き換えるまで既定値で読まれるので、気づけるよう知らせる。
     if (ParticleEmitterDocumentNeedsMigration(table)) {
-        FBZZ_LOG_ERROR("ParticleEmitter: 旧形式の設定です。旧キーは読まれません。"
-                       "Editor の asset.migrate.apply でプロジェクトを移行してください");
+        FBZZ_LOG_ERROR("ParticleEmitter: legacy-format settings. Legacy keys are not read. "
+                       "Migrate the project with asset.migrate.apply in the Editor.");
     }
     VisitEmitterFields(outEmitter, [&table](const char* key, auto& value) {
         using Value = std::remove_cvref_t<decltype(value)>;

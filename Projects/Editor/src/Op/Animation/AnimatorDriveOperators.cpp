@@ -80,17 +80,17 @@ OpResult ExecControl(OpContext& context, const OpArgs& args)
     const bool hasTime  = args.Has("time");
     const bool hasFrame = args.Has("frame");
     if (action != "play" && action != "pause" && action != "stop" && action != "seek") {
-        return OpResult::Err("BAD_ARG", "未知の animation action: " + action);
+        return OpResult::Err("BAD_ARG", "Unknown animation action: " + action);
     }
     if (action == "seek" && !hasTime && !hasFrame) {
-        return OpResult::Err("BAD_ARG", "seek には time または frame が必要です");
+        return OpResult::Err("BAD_ARG", "seek requires time or frame.");
     }
     if (!stateName.empty()) {
         const auto iterator = std::find_if(animator.states.begin(), animator.states.end(), [&](const scene::AnimationState& state) {
             return state.name == stateName;
         });
         if (iterator == animator.states.end()) {
-            return OpResult::Err("STATE_NOT_FOUND", "Animator state が見つかりません: " + stateName);
+            return OpResult::Err("STATE_NOT_FOUND", "Animator state not found: " + stateName);
         }
     }
 
@@ -104,12 +104,12 @@ OpResult ExecControl(OpContext& context, const OpArgs& args)
     if (action == "seek" && hasFrame) {
         const asset::AnimationClip* clip = FindStateClip(animator, stateName.empty() ? animator.currentStateName : stateName);
         if (clip == nullptr || clip->frameRate <= 0.0f) {
-            return OpResult::Err("CLIP_NOT_READY", "frame seek にはロード済み clip が必要です");
+            return OpResult::Err("CLIP_NOT_READY", "frame seek requires a loaded clip.");
         }
         seekSeconds = args.GetFloat("frame") / clip->frameRate;
     }
     if (action == "seek" && seekSeconds < 0.0f) {
-        return OpResult::Err("BAD_ARG", "seek には time または frame が必要です");
+        return OpResult::Err("BAD_ARG", "seek requires time or frame.");
     }
 
     if (!stateName.empty()) {
@@ -139,7 +139,7 @@ OpResult ExecSetParameter(OpContext& context, const OpArgs& args)
 
     const std::string name = args.GetString("name");
     if (name.empty()) {
-        return OpResult::Err("BAD_ARG", "パラメーター name が必要です");
+        return OpResult::Err("BAD_ARG", "Parameter name is required.");
     }
     scene::AnimatorParameter* param = nullptr;
     for (auto& candidate : animator.parameters)
@@ -148,7 +148,7 @@ OpResult ExecSetParameter(OpContext& context, const OpArgs& args)
             break;
         }
     if (param == nullptr) {
-        return OpResult::Err("PARAM_NOT_FOUND", "Animator パラメーターが見つかりません: " + name);
+        return OpResult::Err("PARAM_NOT_FOUND", "Animator parameter not found: " + name);
     }
 
     const OpData* value = args.GetData("value");
@@ -159,18 +159,18 @@ OpResult ExecSetParameter(OpContext& context, const OpArgs& args)
     case scene::ParamType::Float:
     case scene::ParamType::Int:
         if (value == nullptr || !ReadDataNumber(*value, number)) {
-            return OpResult::Err("BAD_ARG", "数値 value が必要です (" + std::string(AnimatorParamTypeName(param->type)) + ")");
+            return OpResult::Err("BAD_ARG", "A numeric value is required (" + std::string(AnimatorParamTypeName(param->type)) + ")");
         }
         break;
     case scene::ParamType::Bool:
         if (value == nullptr || !value->IsBool()) {
-            return OpResult::Err("BAD_ARG", "真偽 value が必要です (bool)");
+            return OpResult::Err("BAD_ARG", "A boolean value is required (bool).");
         }
         break;
     case scene::ParamType::Trigger:
         // 省略 = 発火 (true)。明示指定は bool のみ許可する (false でリセット可能)。
         if (value != nullptr && !value->IsBool()) {
-            return OpResult::Err("BAD_ARG", "trigger の value は真偽のみ指定できます");
+            return OpResult::Err("BAD_ARG", "value for a trigger can only be a boolean.");
         }
         break;
     }
@@ -212,15 +212,15 @@ void RegisterAnimatorDriveOperators(OperatorRegistry& registry)
         op.id       = "animation.control";
         op.label    = "Control Animator";
         op.category = "Animation";
-        op.desc     = "Animator の再生 / 一時停止 / 停止 / シークを行い、操作後の再生状態を返す。state を指定するとそのステートへ切り替える。";
-        op.caution  = "再生位置とステートを直接書き換える。Undo には載らない。";
+        op.desc     = "Plays, pauses, stops or seeks an Animator and returns the playback state after the operation. If state is given, switches to that state.";
+        op.caution  = "Directly overwrites the playback position and state. Not recorded in Undo.";
         op.kind     = OpKind::Action;
         op.params   = {
             NodeParam(),
-            MakeParam("action", OpParamType::String, "play / pause / stop / seek (必須)"),
-            MakeParam("state", OpParamType::String, "切り替えるステート名。省略すると今のステートのまま"),
-            MakeParam("time", OpParamType::Float, "seek の秒数"),
-            MakeParam("frame", OpParamType::Float, "seek のフレーム番号。time より優先して換算する"),
+            MakeParam("action", OpParamType::String, "play / pause / stop / seek (required)"),
+            MakeParam("state", OpParamType::String, "Name of the state to switch to. If omitted, the current state is kept"),
+            MakeParam("time", OpParamType::Float, "Seconds for seek"),
+            MakeParam("frame", OpParamType::Float, "Frame number for seek. Takes precedence over time"),
             DryRunParam(),
         };
         op.exec = ExecControl;
@@ -231,13 +231,13 @@ void RegisterAnimatorDriveOperators(OperatorRegistry& registry)
         op.id       = "animation.set_parameter";
         op.label    = "Set Animator Parameter";
         op.category = "Animation";
-        op.desc     = "Animator パラメーターの現在値を名前で設定する。次フレームの AnimatorSystem が遷移や BlendTree へ反映する。";
-        op.caution  = "ランタイムの値を直接書き換える。Undo には載らない。";
+        op.desc     = "Sets the current value of an Animator parameter by name. AnimatorSystem applies it to transitions and BlendTrees on the next frame.";
+        op.caution  = "Directly overwrites the runtime value. Not recorded in Undo.";
         op.kind     = OpKind::Action;
         op.params   = {
             NodeParam(),
-            MakeParam("name", OpParamType::String, "パラメーター名 (必須)"),
-            MakeParam("value", OpParamType::Data, "宣言型に合う値。trigger だけは省略すると発火"),
+            MakeParam("name", OpParamType::String, "Parameter name (required)"),
+            MakeParam("value", OpParamType::Data, "Value matching the declared type. Only for a trigger, omitting it fires it"),
             DryRunParam(),
         };
         op.exec = ExecSetParameter;

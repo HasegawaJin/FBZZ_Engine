@@ -57,7 +57,7 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Assets";
         op.kind = name == "scan_sequence" ? OpKind::Query : OpKind::Action;
-        op.desc = "Flipbook Inspectorと同じ画像処理で、連番の照会・アトラス結合・手続き画像生成を行う。material省略時は画像のみ生成し、指定時は設定も保存する。材質の接続は共通Undoへ記録する。";
+        op.desc = "Queries image sequences, merges them into an atlas and generates procedural images, using the same image processing as the Flipbook Inspector. If material is omitted only the image is generated; if given, the settings are saved too. Material connections are recorded in the common Undo.";
         if (name == "scan_sequence") {
             OpParam p;
             p.name = "firstFrame";
@@ -79,16 +79,16 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
                 const auto first = Path(ctx, args.GetString("firstFrame"), "");
                 std::string error;
                 if (first.empty()) {
-                    return OpResult::Err("BAD_PATH", "Assets内の連番画像を指定してください。");
+                    return OpResult::Err("BAD_PATH", "Specify an image sequence inside Assets.");
                 }
                 const auto frames = CollectFlipbookSequenceFrames(first, error);
                 if (!error.empty() || frames.size() > 1024) {
-                    return OpResult::Err("SEQUENCE_NOT_FOUND", error.empty() ? "連番は1024枚までです。" : error);
+                    return OpResult::Err("SEQUENCE_NOT_FOUND", error.empty() ? "A sequence can have at most 1024 images." : error);
                 }
                 OpData data = OpData::MakeObject(), list = OpData::MakeArray();
                 for (const auto& frame : frames) {
                     if (Path(ctx, frame, "").empty()) {
-                        return OpResult::Err("BAD_PATH", "連番にAssets外の画像があります。");
+                        return OpResult::Err("BAD_PATH", "The sequence contains images outside Assets.");
                     }
                     list.Push(OpData(frame));
                 }
@@ -106,7 +106,7 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
             std::string before;
             if (!requestedMaterial.empty() && (materialPath.empty() || AssetDirtyRegistry::IsDirty(materialPath)
                 || !asset::LoadMaterialAssetFromFile(materialPath, material) || !util::file_io::ReadText(materialPath, before))) {
-                return OpResult::Err("MATERIAL_NOT_READY", "Assets内の保存済み材質を指定してください。");
+                return OpResult::Err("MATERIAL_NOT_READY", "Specify a saved material inside Assets.");
             }
             std::string output;
             int columns = 0, rows = 0, frameCount = 0;
@@ -135,7 +135,7 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
                     }
                 }
                 if (settings.framePaths.size() < 2 || settings.outputPath.empty()) {
-                    return OpResult::Err("BAD_ARG", "frames/outputが必要です。");
+                    return OpResult::Err("BAD_ARG", "frames/output is required.");
                 }
                 const auto result = asset::BakeFlipbookAtlas(settings);
                 if (!result.success) {
@@ -192,7 +192,7 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
                     }
                 }
                 if (directory.empty()) {
-                    return OpResult::Err("BAD_PATH", "outputDirectoryはAssets内です。");
+                    return OpResult::Err("BAD_PATH", "outputDirectory must be inside Assets.");
                 }
                 const auto result = asset::GenerateProceduralFlipbook(directory, settings);
                 if (!result.success) {
@@ -223,14 +223,14 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
             }
             const auto guid = asset::AssetDatabase::GuidFromPath(output);
             if (guid.empty()) {
-                return OpResult::Err("META_FAILED", "画像は生成済みですが .meta を登録できません: " + output);
+                return OpResult::Err("META_FAILED", "The image was generated, but its .meta could not be registered: " + output);
             }
             const auto resolvedPath = asset::AssetDatabase::PathFromGuid(guid);
             std::error_code referenceError;
             // 重複した GUID の索引は先に登録された画像を指すため、材質の保存前に実体を照合する。
             if (resolvedPath.empty() || !std::filesystem::equivalent(util::path_util::FromUtf8(output),
                     util::path_util::FromUtf8(resolvedPath), referenceError)) {
-                return OpResult::Err("META_FAILED", "画像は生成済みですが GUID が生成先に解決しません: " + output);
+                return OpResult::Err("META_FAILED", "The image was generated, but its GUID does not resolve to the output location: " + output);
             }
 
             OpResult result = OpResult::Ok();
@@ -247,12 +247,12 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
                 if (!asset::SaveMaterialAssetToFile(materialPath, material)) {
                     result.ok = false;
                     result.errorCode = "MATERIAL_SAVE_FAILED";
-                    result.message = "画像は生成済みですが材質を保存できません。";
+                    result.message = "The image was generated, but the material could not be saved.";
                     return result;
                 }
                 std::string after;
                 if (!util::file_io::ReadText(materialPath, after)) {
-                    return OpResult::Err("READ_FAILED", "保存した材質を検証できません。");
+                    return OpResult::Err("READ_FAILED", "Cannot verify the saved material.");
                 }
                 const std::string project = ctx.projectRoot;
                 const auto apply = [&ctx, project, materialPath](const std::string& expected, const std::string& text, std::string& reason) {

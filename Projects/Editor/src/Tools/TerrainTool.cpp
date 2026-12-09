@@ -281,7 +281,7 @@ void TerrainTool::Update(
     if (mouseHeld && m_state.isHovering && m_state.hitTerrain && grassReady) {
         FBZZ_PROFILE_SCOPE("TerrainTool::ApplyDab");
         auto* terrainComp = m_state.hitTerrain->GetComponent<scene::TerrainComponent>();
-        assert(terrainComp && "ヒット判定したのに TerrainComponent がない — RaycastTerrainHeightfield のバグ");
+        assert(terrainComp && "A hit was detected but there is no TerrainComponent: bug in RaycastTerrainHeightfield");
         int grassLayer = -1;
         if (grassPaint) {
             grassLayer = TerrainGrassSection::ResolvePaintLayer(

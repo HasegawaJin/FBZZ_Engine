@@ -197,19 +197,19 @@ public sealed class ManagedBridgeSourceGenerator : IIncrementalGenerator
 
     private static string GenerateSelectors(List<SelectorService> services)
     {
-        StringBuilder output = Header("ManagedServiceSelectors.g.cs", "ManagedServiceSelectors.inl から投影した selector 列挙・読み取り判定・サービス番号の引き当て。", false);
+        StringBuilder output = Header("ManagedServiceSelectors.g.cs", "Selector enumerations, read-only checks, and service number lookup projected from ManagedServiceSelectors.inl.", false);
         output.AppendLine("using System;\nusing System.Runtime.CompilerServices;\n");
         foreach (SelectorService service in services)
         {
-            output.Append("/// @brief ").Append(service.Operation).AppendLine(" の selector。値は C++ と交わす素の番号で、READ は状態を変えない問い合わせ。");
+            output.Append("/// @brief ").Append(service.Operation).AppendLine(" selectors. The values are the raw numbers exchanged with C++, and READ marks a query that does not change state.");
             output.Append("internal enum ").Append(service.EnumName).AppendLine("Selector : uint\n{");
             foreach (SelectorRow row in service.Rows)
                 output.Append("    ").Append(row.Name).Append(" = ").Append(row.Number.ToString(CultureInfo.InvariantCulture)).AppendLine(",");
             output.AppendLine("}\n");
         }
         output.AppendLine("internal static class ManagedServiceSelectors\n{");
-        output.AppendLine("    /// @brief selector 列挙の値から、サービス番号・素の selector 番号・読み取りかを引く。");
-        output.AppendLine("    /// @note 読み取りかどうかは宣言表が決める。呼び出し側が別に true / false を渡さない。");
+        output.AppendLine("    /// @brief Looks up the service number, the raw selector number, and whether it is a read from a selector enumeration value.");
+        output.AppendLine("    /// @note The declaration table decides whether it is a read. Callers do not pass a separate true / false.");
         output.AppendLine("    internal static void Describe<TSelector>(TSelector selector, out uint service, out uint number, out bool read) where TSelector : unmanaged, Enum");
         output.AppendLine("    {");
         output.AppendLine("        number = Unsafe.As<TSelector, uint>(ref selector);");
@@ -234,10 +234,10 @@ public sealed class ManagedBridgeSourceGenerator : IIncrementalGenerator
 
     private static string GenerateComponentKinds(List<(string Kind, string NativeType, string CsType)> rows)
     {
-        StringBuilder output = Header("NativeComponentKinds.g.cs", "ManagedNativeComponentKinds.inl から投影した facade 型表・C++ 型名表・Create switch。", false);
+        StringBuilder output = Header("NativeComponentKinds.g.cs", "Facade type table, C++ type name table, and Create switch projected from ManagedNativeComponentKinds.inl.", false);
         output.AppendLine("using System;\n");
         output.AppendLine("internal static partial class NativeComponentFactory\n{");
-        output.AppendLine("    /// @note kind をそのまま添字にする。7 (旧 aggregate UI の予約番号) は null。");
+        output.AppendLine("    /// @note The kind is used directly as the index. 7 (the reserved number of the old aggregate UI) is null.");
         output.AppendLine("    static readonly Type?[] s_types = CreateTypeTable();");
         output.AppendLine("    static readonly string?[] s_nativeNames = CreateNativeNameTable();");
         output.AppendLine("    static Type?[] CreateTypeTable()\n    {");
@@ -251,9 +251,9 @@ public sealed class ManagedBridgeSourceGenerator : IIncrementalGenerator
         foreach (var row in rows)
             output.Append("        table[(int)NativeComponentKind.").Append(row.Kind).Append("] = ").Append(Quote(row.NativeType)).AppendLine(";");
         output.AppendLine("        return table;\n    }");
-        output.AppendLine("    /// @brief kind に対応する C++ の Component 型名を返す。TRANSFORM・UI・範囲外は null。");
+        output.AppendLine("    /// @brief Returns the C++ Component type name for the kind. TRANSFORM, UI, and out-of-range kinds return null.");
         output.AppendLine("    internal static string? NativeName(uint kind) => kind < s_nativeNames.Length ? s_nativeNames[kind] : null;");
-        output.AppendLine("    /// @brief TRANSFORM と UI を除く kind の facade を保存済み token から復元する。未対応は null。");
+        output.AppendLine("    /// @brief Restores the facade of a kind other than TRANSFORM and UI from the saved token. Unsupported kinds return null.");
         output.AppendLine("    static Component? CreateNative(uint kind, GameObject owner, ulong token) => kind switch\n    {");
         foreach (var row in rows)
             output.Append("        (uint)NativeComponentKind.").Append(row.Kind).Append(" => new ").Append(row.CsType).AppendLine("(owner, token),");
@@ -305,7 +305,7 @@ public sealed class ManagedBridgeSourceGenerator : IIncrementalGenerator
     private static string Generate(Contract contract, string target)
     {
         bool host = target == "Host";
-        StringBuilder output = Header("ManagedBridgeContract.g.cs", "共通定義から投影した数値 ID と ABI 配置。", host);
+        StringBuilder output = Header("ManagedBridgeContract.g.cs", "Numeric IDs and ABI layout projected from the shared definitions.", host);
         foreach (EnumDefinition definition in contract.Enums.Where(value => value.Target == (host ? "HOST" : "SDK")))
         {
             output.Append(definition.Visibility).Append(" enum ").Append(definition.CsName).Append(" : ").Append(definition.Underlying).AppendLine("\n{");
@@ -408,7 +408,7 @@ public sealed class ManagedBridgeSourceGenerator : IIncrementalGenerator
 
     private static string GenerateCalls(Contract contract)
     {
-        StringBuilder output = Header("ManagedBridgeCalls.g.cs", "共通定義の単純 API を一回の dispatch に変換する。", true);
+        StringBuilder output = Header("ManagedBridgeCalls.g.cs", "Converts the simple APIs of the shared definitions into a single dispatch.", true);
         output.AppendLine("public static unsafe partial class EntryPoint\n{\n    sealed partial class NativeBridge\n    {");
         foreach (CallDefinition call in contract.Calls)
         {

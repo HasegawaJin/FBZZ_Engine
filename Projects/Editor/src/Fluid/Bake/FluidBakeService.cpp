@@ -72,7 +72,7 @@ bool SavePngRgba8(const std::filesystem::path& path, std::uint32_t width, std::u
     image.slicePitch = image.rowPitch * height;
     image.pixels = pixels.data();
     if (FAILED(DirectX::SaveToWICFile(image, DirectX::WIC_FLAGS_NONE, GUID_ContainerFormatPng, path.c_str()))) {
-        outError = "PNG を書き出せません: " + util::path_util::ToUtf8(path);
+        outError = "Cannot write the PNG: " + util::path_util::ToUtf8(path);
         return false;
     }
     return true;
@@ -101,18 +101,18 @@ bool PrepareFluidBakeStage(const std::filesystem::path& finalDirectory,
     std::error_code error;
     std::filesystem::create_directories(finalDirectory, error);
     if (error) {
-        outError = "出力先を作れません: " + error.message();
+        outError = "Cannot create the output destination: " + error.message();
         return false;
     }
     std::filesystem::create_directories(stageParent, error);
     if (error) {
-        outError = "仮出力先を作れません: " + error.message();
+        outError = "Cannot create the temporary output destination: " + error.message();
         return false;
     }
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     outStage = stageParent / (".fluid-bake-stage-" + std::to_string(id) + "-" + std::to_string(stamp));
     if (!std::filesystem::create_directories(outStage, error) || error) {
-        outError = "仮出力先を作れません: " + error.message();
+        outError = "Cannot create the temporary output destination: " + error.message();
         return false;
     }
     static constexpr std::array<const char*, 19> suffixes{
@@ -135,7 +135,7 @@ bool PrepareFluidBakeStage(const std::filesystem::path& finalDirectory,
         std::filesystem::copy_file(source, outStage / source.filename(),
                                    std::filesystem::copy_options::overwrite_existing, error);
         if (error) {
-            outError = "既存のアセット設定を仮出力へ写せません: " + error.message();
+            outError = "Cannot copy the existing asset settings to the temporary output: " + error.message();
             return false;
         }
     }
@@ -149,7 +149,7 @@ bool PrepareFluidBakeStage(const std::filesystem::path& finalDirectory,
             std::filesystem::copy_file(source, outStage / source.filename(),
                                        std::filesystem::copy_options::overwrite_existing, error);
             if (error) {
-                outError = "既存の VFX 設定を仮出力へ写せません: " + error.message();
+                outError = "Cannot copy the existing VFX settings to the temporary output: " + error.message();
                 return false;
             }
         }
@@ -194,7 +194,7 @@ bool PublishFluidBakeStage(const std::filesystem::path& stage,
         entries.push_back({ it->path(), target, stage / "backup" / name });
     }
     if (error) {
-        outError = "仮出力を列挙できません: " + error.message();
+        outError = "Cannot enumerate the temporary output: " + error.message();
         return false;
     }
     const auto priority = [](const Entry& entry) {
@@ -222,7 +222,7 @@ bool PublishFluidBakeStage(const std::filesystem::path& stage,
             break;
         }
         if (exists && !std::filesystem::is_regular_file(entry.target, error)) {
-            outError = "Bake 出力先がファイルではありません: "
+            outError = "The Bake output destination is not a file: "
                 + util::path_util::ToUtf8(entry.target);
             return false;
         }
@@ -231,12 +231,12 @@ bool PublishFluidBakeStage(const std::filesystem::path& stage,
         }
     }
     if (error) {
-        outError = "Bake 出力先を確認できません: " + error.message();
+        outError = "Cannot inspect the Bake output destination: " + error.message();
         return false;
     }
     std::filesystem::create_directories(stage / "backup", error);
     if (error) {
-        outError = "復旧用フォルダを作れません: " + error.message();
+        outError = "Cannot create the recovery folder: " + error.message();
         return false;
     }
     for (Entry& entry : entries) {
@@ -261,7 +261,7 @@ bool PublishFluidBakeStage(const std::filesystem::path& stage,
     if (!error) {
         return true;
     }
-    outError = "Bake 出力を確定できません: " + error.message();
+    outError = "Cannot commit the Bake output: " + error.message();
     for (auto it = entries.rbegin(); it != entries.rend(); ++it) {
         std::error_code rollback;
         if (it->published) {
@@ -272,11 +272,11 @@ bool PublishFluidBakeStage(const std::filesystem::path& stage,
         }
         if (rollback) {
             outRollbackIncomplete = true;
-            outError += " / 復旧失敗: " + rollback.message();
+            outError += " / recovery failed: " + rollback.message();
         }
     }
     if (outRollbackIncomplete) {
-        outError += " / 復旧用ファイル: " + util::path_util::ToUtf8(stage / "backup");
+        outError += " / recovery file: " + util::path_util::ToUtf8(stage / "backup");
     }
     outPaths.clear();
     return false;
@@ -422,14 +422,14 @@ PreviewOutcome RunFlatPreview(const fluid::FluidRecipe& source, const FluidPrevi
 // 気に入った 1 枚の seed をそのまま .fluid へ書けば、同じ絵が何度でも焼ける。
         for (int i = 0; i < variants; ++i) {
             if (cancel.load(std::memory_order_relaxed)) {
-                return { false, "キャンセルしました" };
+                return { false, "Canceled" };
             }
             fluid::FluidRecipe variant = recipe;
             variant.seed = recipe.seed + static_cast<std::uint32_t>(i);
             asset::FluidFrameImage image;
             std::atomic<float> inner{ 0.0f };
             if (!asset::RenderFluidBakeFrame(variant, frame, tile, image, &inner, &cancel)) {
-                return { false, "プレビューを描けませんでした" };
+                return { false, "Failed to render the preview" };
             }
             blit(image, i);
             progress.store(0.95f * static_cast<float>(i + 1) / static_cast<float>(variants),
@@ -445,8 +445,8 @@ PreviewOutcome RunFlatPreview(const fluid::FluidRecipe& source, const FluidPrevi
         }
         std::vector<asset::FluidFrameImage> images;
         if (!asset::RenderFluidBakeFrames(recipe, wanted, tile, images, &progress, &cancel))
-            return { false, cancel.load(std::memory_order_relaxed) ? "キャンセルしました"
-                                                                   : "プレビューを描けませんでした" };
+            return { false, cancel.load(std::memory_order_relaxed) ? "Canceled"
+                                                                   : "Failed to render the preview" };
         for (std::size_t i = 0; i < images.size(); ++i) {
             blit(images[i], static_cast<int>(i));
         }
@@ -464,9 +464,9 @@ PreviewOutcome RunFlatPreview(const fluid::FluidRecipe& source, const FluidPrevi
     outcome.frame = frame;
     outcome.seed = recipe.seed;
     outcome.message = request.contactSheet
-        ? (seedSheet ? "seed を振った試しを " + std::to_string(variants) + " 枚並べました"
-                     : "全 " + std::to_string(plan.frameCount) + " コマを並べました")
-        : "コマ " + std::to_string(frame) + " を書きました";
+        ? (seedSheet ? "Arranged " + std::to_string(variants) + " seed variants"
+                     : "Arranged all " + std::to_string(plan.frameCount) + " frames")
+        : "Frame " + std::to_string(frame) + " written";
     return outcome;
 }
 
@@ -579,7 +579,7 @@ struct FluidBakeService::Impl {
         }
         job->status.kind = kind;
         job->status.state = FluidJobState::Queued;
-        job->status.message = "待機中";
+        job->status.message = "Waiting";
         active.push_back(std::move(job));
         return *active.back();
     }
@@ -685,11 +685,11 @@ struct FluidBakeService::Impl {
                                        false)) {
             if (asset::AssetDatabase::EnsureGuidMetaUnindexed(
                     util::path_util::ToUtf8(stagedMaterial)).empty()) {
-                job.status.message += "\n.mat の GUID を仮出力へ保存できません";
+                job.status.message += "\nCannot save the .mat GUID to the temporary output";
                 return false;
             }
             job.status.materialPath = sibling;
-            job.status.message += created ? "\n.mat を作りました: " : "\n.mat を更新しました: ";
+            job.status.message += created ? "\n.mat created: " : "\n.mat updated: ";
             job.status.message += NormalizeAssetPath(sibling);
         } else {
             job.status.message += "\n" + error;
@@ -704,13 +704,13 @@ struct FluidBakeService::Impl {
                                       NormalizeAssetPath(job.status.materialPath), lifetime)) {
                 if (asset::AssetDatabase::EnsureGuidMetaUnindexed(
                         util::path_util::ToUtf8(stagedVfx)).empty()) {
-                    job.status.message += "\n.vfx の GUID を仮出力へ保存できません";
+                    job.status.message += "\nCannot save the .vfx GUID to the temporary output";
                     return false;
                 }
                 job.status.vfxPath = util::path_util::ToUtf8(vfx);
-                job.status.message += "\n.vfx を書きました: " + NormalizeAssetPath(job.status.vfxPath);
+                job.status.message += "\n.vfx written: " + NormalizeAssetPath(job.status.vfxPath);
             } else {
-                job.status.message += "\n.vfx を書き出せません: " + job.bakeRequest.vfxPath;
+                job.status.message += "\nCannot write the .vfx: " + job.bakeRequest.vfxPath;
                 return false;
             }
         }
@@ -774,7 +774,7 @@ struct FluidBakeService::Impl {
         ctx.requests.Post(request::RefreshAssetBrowser{});
         if (!job.effectLayers.empty()) {
             if (job.status.materialPath.empty()) {
-                Fail(job, "テンプレートの素材を保存できません: " + job.status.message);
+                Fail(job, "Cannot save the template material: " + job.status.message);
                 return;
             }
             job.effectMaterials.push_back(job.status.materialPath);
@@ -797,7 +797,7 @@ struct FluidBakeService::Impl {
             }
             job.status.vfxPath = job.effectVfxPath;
             job.status.outputs.push_back(job.effectVfxPath);
-            job.status.message = "演出テンプレートを作成しました: " + NormalizeAssetPath(job.effectVfxPath);
+            job.status.message = "Created the effect template: " + NormalizeAssetPath(job.effectVfxPath);
             ctx.requests.Post(request::RefreshAssetBrowser{});
         }
         job.status.state = FluidJobState::Done;
@@ -871,7 +871,7 @@ struct FluidBakeService::Impl {
         bakerResources = ctx.resources;
         if (job.status.kind == FluidJobKind::Preview) {
             job.status.state = FluidJobState::Running;
-            job.status.message = "プレビューを解いています";
+            job.status.message = "Solving the preview";
             volumeJob = &job;
             return;
         }
@@ -888,7 +888,7 @@ struct FluidBakeService::Impl {
         // Begin で baker の前の Atlas は捨てられる。
         bakerResultJob = 0;
         job.status.state = FluidJobState::Running;
-        job.status.message = "焼いています";
+        job.status.message = "Baking";
         volumeJob = &job;
     }
 
@@ -934,7 +934,7 @@ struct FluidBakeService::Impl {
             ? job.status.elapsedSeconds * (1.0f - job.status.progress) / job.status.progress : -1.0f;
         if (baker.State() == asset::VolumeFlipbookBakeState::Encoding) {
             job.status.state = FluidJobState::Encoding;
-            job.status.message = "書き出しています (BC7 圧縮)";
+            job.status.message = "Writing (BC7 compression)";
         }
         if (!baker.IsBusy()) {
             FinishVolumeBake(job, ctx);
@@ -968,18 +968,18 @@ struct FluidBakeService::Impl {
                 job.status.fingerprint = asset::BakeFingerprintOf(pixels);
                 job.status.solverUsed = baker.PreviewUsesGpu() ? "gpu" : "cpu";
                 job.status.fallbackReason = baker.PreviewNoteIsFailure() ? std::string{} : baker.PreviewNote();
-                job.status.message = "コマ " + std::to_string(job.previewRequest.frame) + " を書きました";
+                job.status.message = "Frame " + std::to_string(job.previewRequest.frame) + " written";
                 Retire(job, {});
                 return;
             }
             if (++job.readbackMisses > kVolumePreviewReadbackRetries) {
                 const std::string& reason = baker.Result().message;
-                Fail(job, reason.empty() ? std::string("プレビューを読み戻せません") : reason);
+                Fail(job, reason.empty() ? std::string("Cannot read the preview back") : reason);
                 return;
             }
         }
         if (elapsed > kVolumePreviewTimeoutSeconds) {
-            Fail(job, "プレビューが時間内に解けませんでした");
+            Fail(job, "The preview could not be solved in time");
             return;
         }
         asset::VolumePreviewOptions options;
@@ -1005,8 +1005,8 @@ struct FluidBakeService::Impl {
             }
             const std::filesystem::path base = job.stageDirectory / job.outputStem;
             const std::string basePath = util::path_util::ToUtf8(base);
-            job.status.message = job.effectLayers.empty() ? "焼いています"
-                : "素材 " + std::to_string(job.effectIndex + 1) + "/" + std::to_string(job.effectLayers.size())
+            job.status.message = job.effectLayers.empty() ? "Baking"
+                : "Material " + std::to_string(job.effectIndex + 1) + "/" + std::to_string(job.effectLayers.size())
                   + ": " + job.effectLayers[job.effectIndex].name;
             job.flatBake = std::async(std::launch::async, [recipe, basePath, progress, timing, cancel]() {
                 return asset::BakeFluid(recipe, basePath, progress.get(), timing.get(), cancel.get());
@@ -1015,7 +1015,7 @@ struct FluidBakeService::Impl {
         }
         const FluidPreviewRequest request = job.previewRequest;
         const std::filesystem::path png = util::path_util::FromUtf8(job.status.previewPngPath);
-        job.status.message = "プレビューを解いています";
+        job.status.message = "Solving the preview";
         job.flatPreview = std::async(std::launch::async, [recipe, request, png, progress, cancel]() {
             return RunFlatPreview(recipe, request, png, *progress, *cancel);
         });
@@ -1034,17 +1034,17 @@ struct FluidBakeService::Impl {
             }
         }
         if (abs.empty() || !util::file_io::Exists(abs)) {
-            outError = { "FLUID_NOT_FOUND", ".fluid が見つかりません: " + path };
+            outError = { "FLUID_NOT_FOUND", ".fluid not found: " + path };
             return false;
         }
         std::string loadError;
         if (!asset::LoadFluidRecipe(abs, outRecipe, &loadError)) {
-            outError = { "FLUID_READ_FAILED", ".fluid を読み込めません: " + abs
+            outError = { "FLUID_READ_FAILED", "Cannot load the .fluid: " + abs
                              + (loadError.empty() ? std::string{} : " (" + loadError + ")") };
             return false;
         }
         if (KeyBusy(PathKey(abs))) {
-            outError = { "FLUID_BUSY", "この .fluid は焼いている / 焼く予定です: " + abs };
+            outError = { "FLUID_BUSY", "This .fluid is being baked or is queued to bake: " + abs };
             return false;
         }
         outAbs = util::path_util::NormalizePathSeparators(abs);
@@ -1072,13 +1072,13 @@ std::uint32_t FluidBakeService::EnqueueBake(const EditorContext& ctx, const Flui
     }
     const bool volume = recipe.bake.mode == fluid::FluidBakeMode::Volume3D;
     if (volume && (ctx.renderer == nullptr || ctx.resources == nullptr)) {
-        outError = { "NO_RENDERER", "3D の焼きにはレンダラーが要ります" };
+        outError = { "NO_RENDERER", "3D baking requires a renderer" };
         return 0;
     }
     // 3D は Baker がパスから .fluid を読み直すので、メモリ上の seed 差し替えは効かない。
     // 黙って «指定と違う seed» で焼くより、できないと言う。
     if (volume && request.seed != 0) {
-        outError = { "BAD_ARG", "3D の焼きは seed の差し替えに対応していません (.fluid の seed を変えてください)" };
+        outError = { "BAD_ARG", "3D baking does not support seed overrides (change the seed in the .fluid)" };
         return 0;
     }
     auto job = std::make_unique<Impl::Job>();
@@ -1091,7 +1091,7 @@ std::uint32_t FluidBakeService::EnqueueBake(const EditorContext& ctx, const Flui
     }
     if (request.draft) {
         if (ctx.projectRoot.empty()) {
-            outError = { "BAD_PATH", "仮 Bake にはプロジェクトが要ります" };
+            outError = { "BAD_PATH", "A temporary Bake requires a project" };
             return 0;
         }
         ApplyFluidDraftQuality(job->recipe);
@@ -1104,7 +1104,7 @@ std::uint32_t FluidBakeService::EnqueueBake(const EditorContext& ctx, const Flui
         std::error_code directoryError;
         std::filesystem::create_directories(draft.parent_path(), directoryError);
         if (directoryError || !asset::SaveFluidRecipe(draftPath, job->recipe)) {
-            outError = { "WRITE_FAILED", "仮 Bake のレシピを書けません: " + draftPath };
+            outError = { "WRITE_FAILED", "Cannot write the temporary Bake recipe: " + draftPath };
             return 0;
         }
         job->fluidAbs = draftPath;
@@ -1135,14 +1135,14 @@ std::uint32_t FluidBakeService::EnqueueEffectTemplate(const EditorContext& ctx, 
 {
     auto layers = MakeFluidEffectLayers(preset);
     if (layers.empty() || ctx.projectRoot.empty() || directory.empty()) {
-        outError = { "BAD_ARG", "テンプレートと作成先を指定してください" };
+        outError = { "BAD_ARG", "Specify a template and a destination" };
         return 0;
     }
     std::error_code error;
     const auto assets = std::filesystem::weakly_canonical(
         asset::ProjectAssetsDirPath(util::path_util::FromUtf8(ctx.projectRoot)), error);
     if (error) {
-        outError = { "BAD_PATH", "Assets の場所を解決できません" };
+        outError = { "BAD_PATH", "Cannot resolve the Assets location" };
         return 0;
     }
     auto folder = util::path_util::FromUtf8(directory);
@@ -1152,15 +1152,15 @@ std::uint32_t FluidBakeService::EnqueueEffectTemplate(const EditorContext& ctx, 
     folder = std::filesystem::weakly_canonical(folder, error);
     if (error || !util::path_util::IsChildPathText(util::path_util::ToUtf8(folder),
                                                    util::path_util::ToUtf8(assets))) {
-        outError = { "BAD_PATH", "作成先はプロジェクトの Assets 内にしてください" };
+        outError = { "BAD_PATH", "The destination must be inside the project's Assets" };
         return 0;
     }
     if (std::filesystem::exists(folder, error) || error) {
-        outError = { "ALREADY_EXISTS", "既存フォルダは変更しません。新しいフォルダ名を指定してください" };
+        outError = { "ALREADY_EXISTS", "Existing folders are not modified. Specify a new folder name" };
         return 0;
     }
     if (!std::filesystem::create_directories(folder, error) || error) {
-        outError = { "WRITE_FAILED", "作成先フォルダを作れません" };
+        outError = { "WRITE_FAILED", "Cannot create the destination folder" };
         return 0;
     }
     auto job = std::make_unique<Impl::Job>();
@@ -1172,7 +1172,7 @@ std::uint32_t FluidBakeService::EnqueueEffectTemplate(const EditorContext& ctx, 
         const auto file = folder / util::path_util::FromUtf8(layer.name + ".fluid");
         const std::string path = util::path_util::ToUtf8(file);
         if (!asset::SaveFluidRecipe(path, layer.recipe)) {
-            outError = { "WRITE_FAILED", "素材レシピを書けません: " + path + " (作成済みの素材は残します)" };
+            outError = { "WRITE_FAILED", "Cannot write the material recipe: " + path + " (materials already created are kept)" };
             return 0;
         }
         (void)asset::AssetDatabase::GuidFromPath(path);
@@ -1198,16 +1198,16 @@ std::uint32_t FluidBakeService::EnqueuePreview(const EditorContext& ctx, const F
     }
     const bool volume = recipe.bake.mode == fluid::FluidBakeMode::Volume3D;
     if (volume && (ctx.renderer == nullptr || ctx.resources == nullptr)) {
-        outError = { "NO_RENDERER", "3D のプレビューにはレンダラーが要ります" };
+        outError = { "NO_RENDERER", "3D preview requires a renderer" };
         return 0;
     }
     if (volume && (request.contactSheet || request.variants > 1)) {
         outError = { "BAD_ARG",
-                     "3D (bake.mode = 3d) のプレビューはコンタクトシートと variants に対応していません" };
+                     "3D (bake.mode = 3d) preview does not support contact sheets or variants" };
         return 0;
     }
     if (volume && request.seed != 0) {
-        outError = { "BAD_ARG", "3D のプレビューは seed の差し替えに対応していません (.fluid の seed を変えてください)" };
+        outError = { "BAD_ARG", "3D preview does not support seed overrides (change the seed in the .fluid)" };
         return 0;
     }
     auto job = std::make_unique<Impl::Job>();
@@ -1246,7 +1246,7 @@ std::uint32_t FluidBakeService::EnqueueVolumeBake(const EditorContext& ctx,
                                                   FluidJobError& outError)
 {
     if (ctx.renderer == nullptr || ctx.resources == nullptr) {
-        outError = { "NO_RENDERER", "3D の焼きにはレンダラーが要ります" };
+        outError = { "NO_RENDERER", "3D baking requires a renderer" };
         return 0;
     }
     auto job = std::make_unique<Impl::Job>();
@@ -1273,7 +1273,7 @@ bool FluidBakeService::Cancel(std::uint32_t id)
             impl.baker.Cancel();
             if (encoding) {
                 job.status.state = FluidJobState::Encoding;
-                job.status.message = "書き出しの中断を待っています";
+                job.status.message = "Waiting for the export to stop";
                 return true;
             }
             RemoveFluidBakeStage(std::move(job.stageDirectory));
@@ -1286,7 +1286,7 @@ bool FluidBakeService::Cancel(std::uint32_t id)
         }
     }
     job.status.state = FluidJobState::Cancelled;
-    job.status.message = "キャンセルしました";
+    job.status.message = "Canceled";
     impl.Retire(job, {});
     return true;
 }

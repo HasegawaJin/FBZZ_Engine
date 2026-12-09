@@ -33,18 +33,18 @@ using animator_op::AnimatorParamValueData;
 scene::AnimatorComponent* FindAnimator(editor::EditorContext& ctx, const JsonValue& payload, OpResult& error)
 {
     if (ctx.activeScene == nullptr) {
-        error = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        error = OpResult::Err("NO_SCENE", "No active scene.");
         return nullptr;
     }
     const std::string id = StringField(payload, "id");
     GameObject* go = ctx.activeScene->FindByGuid(id);
     if (go == nullptr) {
-        error = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
+        error = OpResult::Err("NODE_NOT_FOUND", "NodeId not found: " + id);
         return nullptr;
     }
     scene::AnimatorComponent* animator = go->GetComponent<scene::AnimatorComponent>();
     if (animator == nullptr) {
-        error = OpResult::Err("NOT_PRESENT", "AnimatorComponent が装着されていません");
+        error = OpResult::Err("NOT_PRESENT", "AnimatorComponent is not attached.");
     }
     return animator;
 }
@@ -79,7 +79,7 @@ OpResult DoAnimationPose(editor::EditorContext& ctx, const JsonValue& payload)
         }
     }
     if (renderer == nullptr || renderer->model == nullptr || renderer->model->skeleton == nullptr) {
-        return OpResult::Err("SKELETON_NOT_READY", "SkinnedMeshRenderer の Skeleton がまだロードされていません");
+        return OpResult::Err("SKELETON_NOT_READY", "The Skeleton of SkinnedMeshRenderer is not loaded yet.");
     }
     const asset::Skeleton& skeleton = *renderer->model->skeleton;
     const JsonValue* limitValue = payload.Find("limit");
@@ -182,7 +182,7 @@ OpResult DoAvatarMaskGet(editor::EditorContext& ctx, const JsonValue& payload)
     }
     asset::AvatarMaskAsset mask;
     if (!asset::LoadAvatarMaskAsset(absPath, mask)) {
-        return OpResult::Err("NOT_FOUND", "マスクを読み込めません: " + absPath);
+        return OpResult::Err("NOT_FOUND", "Cannot load the mask: " + absPath);
     }
     return OpResult::Data(animator_op::AvatarMaskData(mask, path));
 }
@@ -202,7 +202,7 @@ OpResult DoAnimationGraph(editor::EditorContext& ctx, const JsonValue& payload)
     if (!layerName.empty()) {
         targetLayer = animator->FindLayer(layerName);
         if (targetLayer == nullptr) {
-            return OpResult::Err("LAYER_NOT_FOUND", "レイヤーが見つかりません: " + layerName);
+            return OpResult::Err("LAYER_NOT_FOUND", "Layer not found: " + layerName);
         }
     }
 
@@ -301,7 +301,7 @@ OpResult DoAnimationBlendTree(editor::EditorContext& ctx, const JsonValue& paylo
 
     const std::string stateName = StringField(payload, "state");
     if (stateName.empty()) {
-        return OpResult::Err("BAD_ARG", "state 名が必要です");
+        return OpResult::Err("BAD_ARG", "state name is required.");
     }
 
     const scene::AnimationState* state = nullptr;
@@ -311,10 +311,10 @@ OpResult DoAnimationBlendTree(editor::EditorContext& ctx, const JsonValue& paylo
             break;
         }
     if (state == nullptr) {
-        return OpResult::Err("STATE_NOT_FOUND", "Animator state が見つかりません: " + stateName);
+        return OpResult::Err("STATE_NOT_FOUND", "Animator state not found: " + stateName);
     }
     if (state->mode == scene::AnimationStateMode::Clip) {
-        return OpResult::Err("NOT_BLEND_TREE", "このステートは BlendTree ではありません (mode=clip): " + stateName);
+        return OpResult::Err("NOT_BLEND_TREE", "This state is not a BlendTree (mode=clip): " + stateName);
     }
 
     // 直近フレームの clipName→weight を引けるようにする (Motion への逆引き用)。
@@ -387,12 +387,12 @@ bool ReadAnimationArguments(const editor::EditorContext& ctx, const EditorOperat
 {
     // バスは対象を必ず明示させる。Operator の「省略すると選択中」をバスから暗黙に使わせない。
     if (ctx.activeScene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        err = OpResult::Err("NO_SCENE", "No active scene.");
         return false;
     }
     const std::string id = StringField(payload, "id");
     if (ctx.activeScene->FindByGuid(id) == nullptr) {
-        err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
+        err = OpResult::Err("NODE_NOT_FOUND", "NodeId not found: " + id);
         return false;
     }
     args.Set("node", id);

@@ -798,7 +798,7 @@ void DrawScriptCard(scene::GameObject* go, EditorContext& ctx, int index)
                 }
                 if (requirementTarget) {
                     ImGui::TextColored({1.0f, 0.72f, 0.25f, 1}, LOCT("Where to check required settings"));
-                    ImGui::TextWrapped("%s", requirementFocus.message.c_str());
+                    ImGui::TextWrapped("%s", LOCT(requirementFocus.message.c_str()));
                     if (ImGui::SmallButton(LOC("Re-validate after fixing"))) {
                         OpArgs args;
                         args.Set("showPanel", true);

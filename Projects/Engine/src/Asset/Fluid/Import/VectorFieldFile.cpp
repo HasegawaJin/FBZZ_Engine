@@ -228,7 +228,7 @@ bool ImportFgaFile(const std::string& absPath, fluid::VectorFieldAsset& outField
         }
     }
     if (values.size() < 9) {
-        FBZZ_LOG_ERROR("VectorField: .fga のヘッダーが読めません: %s", absPath.c_str());
+        FBZZ_LOG_ERROR("VectorField: cannot read the .fga header: %s", absPath.c_str());
         return false;
     }
 
@@ -239,7 +239,7 @@ bool ImportFgaFile(const std::string& absPath, fluid::VectorFieldAsset& outField
     if (field.sizeX == 0 || field.sizeY == 0 || field.sizeZ == 0
         || field.sizeX > kMaxResolution || field.sizeY > kMaxResolution
         || field.sizeZ > kMaxResolution) {
-        FBZZ_LOG_ERROR("VectorField: .fga の解像度が範囲外 (%ux%ux%u): %s",
+        FBZZ_LOG_ERROR("VectorField: .fga resolution is out of range (%ux%ux%u): %s",
                        field.sizeX, field.sizeY, field.sizeZ, absPath.c_str());
         return false;
     }
@@ -250,7 +250,7 @@ bool ImportFgaFile(const std::string& absPath, fluid::VectorFieldAsset& outField
 
     const size_t count = static_cast<size_t>(field.sizeX) * field.sizeY * field.sizeZ;
     if (values.size() < 9 + count * 3) {
-        FBZZ_LOG_ERROR("VectorField: .fga のベクトル数が足りません (%zu / %zu): %s",
+        FBZZ_LOG_ERROR("VectorField: .fga has too few vectors (%zu / %zu): %s",
                        (values.size() - 9) / 3, count, absPath.c_str());
         return false;
     }

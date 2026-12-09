@@ -56,7 +56,7 @@ bool LoadFrame(const std::filesystem::path& path, DirectX::ScratchImage& rgba,
         hr = DirectX::LoadFromWICFile(widePath.c_str(), DirectX::WIC_FLAGS_NONE, nullptr, loaded);
     }
     if (FAILED(hr) || loaded.GetImageCount() == 0) {
-        outError = "画像を読み込めません: " + path.string();
+        outError = "Cannot load image: " + path.string();
         return false;
     }
 
@@ -64,7 +64,7 @@ bool LoadFrame(const std::filesystem::path& path, DirectX::ScratchImage& rgba,
     hr = DirectX::Convert(*source, DXGI_FORMAT_R8G8B8A8_UNORM,
                           DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT, rgba);
     if (FAILED(hr)) {
-        outError = "RGBA8へ変換できません: " + path.string();
+        outError = "Cannot convert to RGBA8: " + path.string();
         return false;
     }
     return true;
@@ -75,23 +75,23 @@ bool LoadFrame(const std::filesystem::path& path, DirectX::ScratchImage& rgba,
 FlipbookAtlasBakeResult BakeFlipbookAtlas(const FlipbookAtlasBakeSettings& settings)
 {
     if (settings.framePaths.empty()) {
-        return Fail("入力フレームがありません");
+        return Fail("There are no input frames.");
     }
     if (settings.outputPath.empty()) {
-        return Fail("Atlasの出力先がありません");
+        return Fail("The atlas output path is missing.");
     }
 
     const std::filesystem::path outputPath(settings.outputPath);
     if (!HasExtension(outputPath, L".png")) {
-        return Fail("Atlasの出力形式はPNGにしてください: " + settings.outputPath);
+        return Fail("The atlas output format must be PNG: " + settings.outputPath);
     }
 
     std::error_code fileError;
     if (std::filesystem::exists(outputPath, fileError) && !settings.overwrite) {
-        return Fail("出力先が既に存在します: " + settings.outputPath);
+        return Fail("The output path already exists: " + settings.outputPath);
     }
     if (fileError) {
-        return Fail("出力先を確認できません: " + fileError.message());
+        return Fail("Cannot check the output path: " + fileError.message());
     }
 
     const int frameCount = static_cast<int>((std::min)(
@@ -107,14 +107,14 @@ FlipbookAtlasBakeResult BakeFlipbookAtlas(const FlipbookAtlasBakeSettings& setti
     }
     const DirectX::Image* firstImage = firstFrame.GetImage(0, 0, 0);
     if (firstImage == nullptr || firstImage->width == 0 || firstImage->height == 0) {
-        return Fail("先頭フレームの寸法が無効です");
+        return Fail("The first frame has invalid dimensions.");
     }
     const std::size_t frameWidth = firstImage->width;
     const std::size_t frameHeight = firstImage->height;
 
     if (frameWidth > kMaximumAtlasDimension / static_cast<std::uint32_t>(columns)
         || frameHeight > kMaximumAtlasDimension / static_cast<std::uint32_t>(rows)) {
-        return Fail("Atlasが最大寸法16384pxを超えます: "
+        return Fail("The atlas exceeds the maximum size of 16384 px: "
                     + std::to_string(frameWidth * static_cast<std::size_t>(columns))
                     + "x" + std::to_string(frameHeight * static_cast<std::size_t>(rows)));
     }
@@ -125,7 +125,7 @@ FlipbookAtlasBakeResult BakeFlipbookAtlas(const FlipbookAtlasBakeSettings& setti
     HRESULT hr = atlas.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM,
                                     atlasWidth, atlasHeight, 1, 1);
     if (FAILED(hr)) {
-        return Fail("Atlasの出力バッファを確保できません");
+        return Fail("Cannot allocate the atlas output buffer.");
     }
 
     const DirectX::Image* atlasImage = atlas.GetImage(0, 0, 0);
@@ -142,7 +142,7 @@ FlipbookAtlasBakeResult BakeFlipbookAtlas(const FlipbookAtlasBakeSettings& setti
         }
         if (source == nullptr || source->width != frameWidth
             || source->height != frameHeight) {
-            return Fail("フレーム寸法が先頭と一致しません: "
+            return Fail("Frame dimensions differ from the first frame: "
                         + settings.framePaths[static_cast<std::size_t>(frameIndex)]);
         }
 
@@ -169,7 +169,7 @@ FlipbookAtlasBakeResult BakeFlipbookAtlas(const FlipbookAtlasBakeSettings& setti
     if (settings.generateTextureMeta
         && !detail::SaveTextureMeta(outputPath, TextureType::Color, colorDefaults.compression,
                                     colorDefaults.alphaMode, false, saveError)) {
-        return Fail("Atlasは生成しましたが.metaを書き出せません: " + saveError);
+        return Fail("The atlas was generated but its .meta cannot be written: " + saveError);
     }
 
     FlipbookAtlasBakeResult result;
@@ -182,7 +182,7 @@ FlipbookAtlasBakeResult BakeFlipbookAtlas(const FlipbookAtlasBakeSettings& setti
     result.frameHeight = static_cast<std::uint32_t>(frameHeight);
     result.atlasWidth = static_cast<std::uint32_t>(atlasWidth);
     result.atlasHeight = static_cast<std::uint32_t>(atlasHeight);
-    result.message = "Atlas生成: " + std::to_string(frameCount) + " frames / "
+    result.message = "Atlas generated: " + std::to_string(frameCount) + " frames / "
         + std::to_string(columns) + "x" + std::to_string(rows) + " / "
         + std::to_string(atlasWidth) + "x" + std::to_string(atlasHeight);
     return result;

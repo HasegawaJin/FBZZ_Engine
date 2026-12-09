@@ -128,7 +128,7 @@ inline constexpr std::array<AssetKindEntry, 48> ASSET_KIND_TABLE{{
 }};
 
 static_assert(ASSET_KIND_TABLE.size() + 1 == static_cast<std::size_t>(AssetKind::COUNT),
-              "AssetKind と ASSET_KIND_TABLE の行数が合っていない (Unknown 以外の種別は表に 1 行ずつ要る)");
+              "AssetKind and ASSET_KIND_TABLE row counts do not match (every kind except Unknown needs exactly one row)");
 
 namespace detail {
 

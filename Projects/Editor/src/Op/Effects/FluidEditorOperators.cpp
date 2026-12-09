@@ -120,7 +120,7 @@ void FluidEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Fluid Editor";
         op.kind = name == "inspect" ? OpKind::Query : OpKind::Action;
-        op.desc = "Fluid Editorの未保存文書を直接扱う。configureはinspect.recipeと同形のTOMLキーで部分指定し、配列は置換する。全体Undoに対応。open/reload/closeで未保存変更を破棄するにはdiscard=true。controlは再生・時刻・表示・カメラ。";
+        op.desc = "Directly handles the unsaved document of the Fluid Editor. configure partially specifies TOML keys in the same form as inspect.recipe, and arrays are replaced. Supports whole-document Undo. Discarding unsaved changes with open/reload/close requires discard=true. control handles playback, time, display and camera.";
         if (name == "open" || name == "save_as") {
             OpParam p;
             p.name = "path";
@@ -170,7 +170,7 @@ void FluidEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
             auto& document = state.document;
             if (name == "open" || name == "reload" || name == "close") {
                 if (document.IsDirty() && !args.GetBool("discard")) {
-                    return OpResult::Err("UNSAVED_ASSET", "先に保存するかdiscard=trueを指定してください。");
+                    return OpResult::Err("UNSAVED_ASSET", "Save first, or specify discard=true.");
                 }
                 if (name == "close") {
                     if (document.IsOpen()) {
@@ -183,7 +183,7 @@ void FluidEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                 } else {
                     const auto path = ResolveFluid(ctx, name == "open" ? args.GetString("path") : document.Path());
                     if (path.empty()) {
-                        return OpResult::Err("BAD_PATH", "Assets配下の.fluidを指定してください。");
+                        return OpResult::Err("BAD_PATH", "Specify a .fluid under Assets.");
                     }
                     fluid::FluidRecipe staged;
                     std::string error;
@@ -202,10 +202,10 @@ void FluidEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                 }
             } else if (name != "inspect") {
                 if (!document.IsOpen()) {
-                    return OpResult::Err("NO_DOCUMENT", "fluid.editor.openで文書を開いてください。");
+                    return OpResult::Err("NO_DOCUMENT", "Open a document with fluid.editor.open.");
                 }
                 if (document.InInteractiveEdit()) {
-                    return OpResult::Err("INTERACTIVE_EDIT", "画面での操作の完了を待ってください。");
+                    return OpResult::Err("INTERACTIVE_EDIT", "Wait for the operation on the screen to finish.");
                 }
                 if (name == "configure") {
                     const auto* patch = args.GetData("settings");
@@ -214,7 +214,7 @@ void FluidEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                     if (!patch || !patch->IsObject() || !settingsdocument::Patch(asset::SerializeFluidRecipe(document.Recipe(), true), *patch, text)
                         || text.size() > 1048576 || !asset::LoadFluidRecipeFromToml(text, next)
                         || !settingsdocument::Preserves(asset::SerializeFluidRecipe(next, true), *patch)) {
-                        return OpResult::Err("BAD_ARG", "設定の型・配列・フィールド名を確認してください。");
+                        return OpResult::Err("BAD_ARG", "Check the setting types, arrays and field names.");
                     }
                     document.Edit(ctx, "Edit Fluid Recipe", [&next](fluid::FluidRecipe& recipe) { recipe = next; });
                     SyncDirtyRegistry(ctx);
@@ -222,11 +222,11 @@ void FluidEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                 } else if (name == "save_as") {
                     const auto path = ResolveFluid(ctx, args.GetString("path"), true);
                     if (path.empty()) {
-                        return OpResult::Err("BAD_PATH", "Assets内の未使用.fluidを指定してください。");
+                        return OpResult::Err("BAD_PATH", "Specify an unused .fluid inside Assets.");
                     }
                     const auto file = util::path_util::FromUtf8(path);
                     if (!util::dir_util::EnsureDirectory(file.parent_path()) || !util::file_io::WriteTextAtomic(path, asset::SerializeFluidRecipe(document.Recipe()))) {
-                        return OpResult::Err("SAVE_FAILED", "コピーを保存できません。");
+                        return OpResult::Err("SAVE_FAILED", "Cannot save the copy.");
                     }
                     static_cast<void>(asset::AssetDatabase::GuidFromPath(path));
                     fluideditor::FluidSaveAsResult saved;
@@ -238,7 +238,7 @@ void FluidEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                     document.KeepLocal();
                 } else if (name == "save") {
                     if (document.HasExternalConflict()) {
-                        return OpResult::Err("EXTERNAL_CONFLICT", "reloadまたはkeep_localで競合を解決してください。");
+                        return OpResult::Err("EXTERNAL_CONFLICT", "Resolve the conflict with reload or keep_local.");
                     }
                     if (ResolveFluid(ctx, document.Path()).empty() || !WriteDocumentToDisk(ctx)) {
                         return OpResult::Err("SAVE_FAILED", state.status);
@@ -341,10 +341,10 @@ void FluidEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                     FluidSelection selection{SelectionKind(args.GetString("kind")), args.GetInt("index", -1)};
                     const auto action = args.GetString("action");
                     if (selection.IsPart() && (selection.index < 0 || selection.index >= CountFluidParts(document.Recipe(), selection.kind))) {
-                        return OpResult::Err("BAD_ARG", "部品indexが範囲外です。");
+                        return OpResult::Err("BAD_ARG", "The operator index is out of range.");
                     }
                     if (!selection.IsPart() && action != "select") {
-                        return OpResult::Err("BAD_ARG", "部品を指定してください。");
+                        return OpResult::Err("BAD_ARG", "Specify an operator.");
                     }
                     document.selection = selection;
                     if (action == "hide" || action == "show") {
@@ -354,20 +354,20 @@ void FluidEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                         document.ToggleSolo(selection.kind, selection.index);
                         ++state.visibilityGeneration;
                     } else if (action == "remove" && !fluideditor::RemoveSelectedPart(ctx, state)) {
-                        return OpResult::Err("EDIT_FAILED", "部品を削除できません。");
+                        return OpResult::Err("EDIT_FAILED", "Cannot delete the operator.");
                     } else if (action == "insert_motion_key" && !fluideditor::InsertMotionKeyAtPlayhead(ctx, state)) {
-                        return OpResult::Err("EDIT_FAILED", "キーを追加できません。");
+                        return OpResult::Err("EDIT_FAILED", "Cannot add the key.");
                     }
                     SyncDirtyRegistry(ctx);
                 } else if (name == "bake") {
                     if (!ctx.fluidBake || !ctx.renderer || !ctx.resources) {
-                        return OpResult::Err("NO_RENDERER", "描画デバイスが必要です。");
+                        return OpResult::Err("NO_RENDERER", "A render device is required.");
                     }
                     if (ctx.fluidBake->IsBusy(document.Path())) {
-                        return OpResult::Err("FLUID_BUSY", "ベイク中です。");
+                        return OpResult::Err("FLUID_BUSY", "A bake is in progress.");
                     }
                     if (document.HasExternalConflict()) {
-                        return OpResult::Err("EXTERNAL_CONFLICT", "reloadまたはkeep_localで競合を解決してください。");
+                        return OpResult::Err("EXTERNAL_CONFLICT", "Resolve the conflict with reload or keep_local.");
                     }
                     if (!args.GetBool("draft") && document.IsDirty() && !WriteDocumentToDisk(ctx)) {
                         return OpResult::Err("SAVE_FAILED", state.status);

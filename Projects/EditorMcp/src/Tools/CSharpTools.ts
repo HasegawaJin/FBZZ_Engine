@@ -25,23 +25,23 @@ export function RegisterCSharpTools(server: McpServer, bus: EditorBus, permissio
     const session = new CSharpSession(bus, permission);
     const readAnnotations = { readOnlyHint: true, openWorldHint: false };
     server.registerTool('csharp_analyze', {
-        description: 'Roslynで現在プロジェクトのAssets/Scripts全体を診断します。SDK参照と明示DLLを使うsource snapshot解析で、csproj評価・Analyzer・Generator・managed buildは実行しません。',
+        description: 'Diagnoses the whole Assets/Scripts of the current project with Roslyn. It is source snapshot analysis using SDK references and explicit DLLs, and does not run csproj evaluation, Analyzers, Generators or the managed build.',
         inputSchema: { referencePaths: ReferencePaths, limit: Limit }, annotations: readAnnotations,
     }, options => Safely(async () => Result(await session.Analyze('diagnostics', options))));
     server.registerTool('csharp_symbols', {
-        description: 'C#宣言の型・シンボル・ソース位置と保存対象の可能性をRoslynで取得します。文字列一致で参照を推測しません。',
+        description: 'Gets the types, symbols and source locations of C# declarations, and whether they may be saved, with Roslyn. References are not guessed by string matching.',
         inputSchema: { referencePaths: ReferencePaths, filter: z.string().max(256).optional(), limit: Limit }, annotations: readAnnotations,
     }, options => Safely(async () => Result(await session.Analyze('symbols', options))));
     server.registerTool('csharp_find_references', {
-        description: '指定した識別子と同じC#シンボルの宣言・参照をソースsnapshot内で検索します。文字列による呼出しやScene保存参照は対象外です。',
+        description: 'Searches the source snapshot for declarations and references of the C# symbol identical to the specified identifier. Calls by string and Scene-saved references are excluded.',
         inputSchema: { ...Position, referencePaths: ReferencePaths, limit: Limit }, annotations: readAnnotations,
     }, options => Safely(async () => Result(await session.Analyze('references', options))));
     server.registerTool('csharp_rename_preview', {
-        description: '同じC#シンボルだけを改名する差分と5分有効なplanIdを返します。保存field・Script/DataAsset型・公開契約・解決不能なコードは適用不可とし、改名後の診断と他の識別子のbindingを検査します。ファイルは変更しません。',
+        description: 'Returns a diff that renames only the same C# symbol, and a planId valid for 5 minutes. Saved fields, Script / DataAsset types, public contracts and unresolvable code are not applicable, and diagnostics after renaming and the binding of other identifiers are checked. Does not modify files.',
         inputSchema: { ...Position, referencePaths: ReferencePaths, newName: z.string().min(1).max(256) }, annotations: readAnnotations,
     }, options => Safely(async () => Result(await session.Preview(options))));
     if (permission !== 'read') server.registerTool('csharp_rename_apply', {
-        description: 'このMCPセッションのrename planを全source/API/DLLのhash再検査後に適用します。dry-runは書込なし。複数ファイルのatomic保証はなく、失敗時は復旧と競合を明示します。managed buildは別途必要です。',
+        description: 'Applies the rename plan of this MCP session after re-checking the hashes of all sources / APIs / DLLs. A dry-run does not write. There is no atomic guarantee across multiple files, and on failure the recovery and conflicts are stated explicitly. A managed build is separately required.',
         inputSchema: { planId: z.string().uuid() },
         annotations: { readOnlyHint: false, destructiveHint: permission === 'write', openWorldHint: false, idempotentHint: false },
     }, ({ planId }) => Safely(async () => Result(await session.Apply(planId))));

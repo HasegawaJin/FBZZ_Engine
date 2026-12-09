@@ -234,8 +234,8 @@ bool DropLookKeys(toml::table& table)
     if (found.empty()) {
         return false;
     }
-    FBZZ_LOG_WARN("ParticleEmitter 移行: これらの見た目設定は .mat の [particle] へ移っており、値は移せません。"
-                  "materialPath の .mat 側で設定し直してください: %s",
+    FBZZ_LOG_WARN("ParticleEmitter migration: these appearance settings moved to [particle] in the .mat and their values cannot be carried over. "
+                  "Set them again on the .mat at materialPath: %s",
                   found.c_str());
     return true;
 }

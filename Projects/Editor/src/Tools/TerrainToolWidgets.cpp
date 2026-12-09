@@ -14,6 +14,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
@@ -92,7 +93,7 @@ void TerrainToolStatus(const std::string& status)
     }
     const bool ok = status.starts_with("OK");
     ImGui::PushStyleColor(ImGuiCol_Text, ok ? ImVec4(0.4f, 1.0f, 0.4f, 1.0f) : ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
-    ImGui::TextWrapped("%s", status.c_str());
+    ImGui::TextWrapped("%s", LOCT(status.c_str()));
     ImGui::PopStyleColor();
 }
 

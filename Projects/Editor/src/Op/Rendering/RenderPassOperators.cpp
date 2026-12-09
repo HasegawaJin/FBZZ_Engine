@@ -86,7 +86,7 @@ void RenderPassViewerPanel::OnRegisterOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Render Pass";
         op.kind = name == "inspect" ? OpKind::Query : OpKind::Action;
-        op.desc = "描画パスと資源を画面なしで調べる。configureでenabled/view/pass/occurrence/output/viewSettings/gallery/galleryViewを部分指定し、次の描画後にinspect/captureする。captureは生成画像をLibrary/Capturesへ保存する。";
+        op.desc = "Inspects render passes and resources without a screen. With configure, partially specify enabled/view/pass/occurrence/output/viewSettings/gallery/galleryView, then inspect/capture after the next render. capture saves the generated image to Library/Captures.";
         if (name == "configure") {
             OpParam settings;
             settings.name = "settings";
@@ -112,7 +112,7 @@ void RenderPassViewerPanel::OnRegisterOperators(OperatorRegistry& registry)
             if (name == "configure") {
                 const OpData* patch = args.GetData("settings");
                 if (!patch || !patch->IsObject()) {
-                    return OpResult::Err("BAD_ARG", "settingsはオブジェクトです。");
+                    return OpResult::Err("BAD_ARG", "settings must be an object.");
                 }
                 auto request = m_capture.request;
                 auto galleryView = m_capture.galleryView;
@@ -135,7 +135,7 @@ void RenderPassViewerPanel::OnRegisterOperators(OperatorRegistry& registry)
                         }
                         if (key == "view") {
                             if (value.AsString() != "scene" && value.AsString() != "game") {
-                                return OpResult::Err("BAD_ARG", "viewはscene/gameです。");
+                                return OpResult::Err("BAD_ARG", "view must be scene/game.");
                             }
                             game = value.AsString() == "game";
                         } else if (key == "pass") {
@@ -161,7 +161,7 @@ void RenderPassViewerPanel::OnRegisterOperators(OperatorRegistry& registry)
                     }
                 }
                 if (request.passName.empty()) {
-                    return OpResult::Err("BAD_ARG", "passが空です。");
+                    return OpResult::Err("BAD_ARG", "pass is empty.");
                 }
                 m_apiCapture = enabled;
                 m_apiGallery = gallery;
@@ -173,11 +173,11 @@ void RenderPassViewerPanel::OnRegisterOperators(OperatorRegistry& registry)
             if (name == "capture") {
                 auto& ctx = context.ctx;
                 if (!ctx.renderer || !ctx.resources || ctx.projectRoot.empty()) {
-                    return OpResult::Err("NO_RENDERER", "描画デバイスまたはプロジェクトがありません。");
+                    return OpResult::Err("NO_RENDERER", "No render device or project is available.");
                 }
                 const auto* frameArg = args.GetData("minFrame");
                 if (frameArg && (!frameArg->IsInt() || frameArg->AsInt64() < 0)) {
-                    return OpResult::Err("BAD_ARG", "minFrame は非負の整数です。");
+                    return OpResult::Err("BAD_ARG", "minFrame must be a non-negative integer.");
                 }
                 const auto minFrame = frameArg ? static_cast<std::uint64_t>(frameArg->AsInt64()) : 0;
                 const auto& source = ctx.viewportCaptureFrames[m_gameView ? 1 : 0];
@@ -204,21 +204,21 @@ void RenderPassViewerPanel::OnRegisterOperators(OperatorRegistry& registry)
                         }
                 }
                 if (!available || !CanReadCaptureFrame(ctx, source, source.target, minFrame)) {
-                    return OpResult::Err("CAPTURE_NOT_READY", "CAPTURE_NOT_READY: 指定フレーム以降のビュー・パス・表示設定の描画を待ってください。");
+                    return OpResult::Err("CAPTURE_NOT_READY", "CAPTURE_NOT_READY: Wait for the view, pass and display settings to be rendered at or after the specified frame.");
                 }
                 const std::string filename = args.GetString("name", "RenderPass.png");
                 if (filename.empty() || filename.size() > 128 || filename.find_first_of("/\\:*?\"<>|") != std::string::npos
                     || util::path_util::FromUtf8(filename).extension() != ".png") {
-                    return OpResult::Err("BAD_ARG", "nameはPNGファイル名です。");
+                    return OpResult::Err("BAD_ARG", "name must be a PNG file name.");
                 }
                 std::vector<uint8_t> png;
                 uint32_t width = 0, height = 0;
                 if (!ctx.renderer->CaptureRenderTargetToPng(target, *ctx.resources, png, width, height) || png.empty()) {
-                    return OpResult::Err("CAPTURE_FAILED", "画像を読み戻せません。");
+                    return OpResult::Err("CAPTURE_FAILED", "Cannot read back the image.");
                 }
                 const auto directory = util::path_util::FromUtf8(ctx.projectRoot) / "Library/Captures";
                 if (!util::dir_util::EnsureDirectory(directory) || !util::file_io::WriteBinaryAtomic(directory / util::path_util::FromUtf8(filename), png.data(), png.size())) {
-                    return OpResult::Err("CAPTURE_WRITE_FAILED", "PNGを保存できません。");
+                    return OpResult::Err("CAPTURE_WRITE_FAILED", "Cannot save the PNG.");
                 }
                 OpData data = OpData::MakeObject();
                 data.Set("path", OpData(util::path_util::ToUtf8(directory / util::path_util::FromUtf8(filename))));

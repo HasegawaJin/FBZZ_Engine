@@ -299,27 +299,27 @@ export function RegisterReliabilityTools(server: McpServer, bus: EditorBus, perm
     const session = new ReliabilitySession(bus, permission);
     const read = { readOnlyHint: true, openWorldHint: false };
     const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
-    server.registerTool('editor_observe_structured', { description: '現在状態・選択・native公開コンポーネント・参照検証・build・ログを同一Editor呼出しで取得。旧Editorはmulti-call未検証として返します。',
+    server.registerTool('editor_observe_structured', { description: 'Retrieves the current state, selection, native public components, reference verification, build and logs in a single Editor call. An old Editor is returned as multi-call unverified.',
         inputSchema: { ids: z.array(z.string().uuid()).max(128).optional(), afterSequence: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(), managedRequestId: z.string().regex(/^managed:[1-9][0-9]{0,19}$/).optional(), packageRequestId: z.string().regex(/^package:[1-9][0-9]{0,19}$/).optional() }, annotations: read },
     options => Safe(() => session.Observe(options)));
-    server.registerTool('editor_resource_status', { description: 'opt-in所有と実行pinを読み取ります。capability秘密値は含みません。', inputSchema: {}, annotations: read }, () => Safe(() => session.Resources()));
-    server.registerTool('editor_exclusive_job_status', { description: '同名表示でもopaque IDで区別する、このMCPセッションの排他job状態。', inputSchema: { jobId: z.string().uuid() }, annotations: read }, ({ jobId }) => Safe(async () => session.Job(jobId)));
+    server.registerTool('editor_resource_status', { description: 'Reads opt-in ownership and execution pins. Does not include capability secrets.', inputSchema: {}, annotations: read }, () => Safe(() => session.Resources()));
+    server.registerTool('editor_exclusive_job_status', { description: 'Exclusive job state of this MCP session, distinguished by opaque ID even when the display names are the same.', inputSchema: { jobId: z.string().uuid() }, annotations: read }, ({ jobId }) => Safe(async () => session.Job(jobId)));
     if (permission === 'read') return;
-    server.registerTool('editor_resource_claim', { description: 'Sceneまたはnodeの協調所有。既定trialは所有しません。write権限かつmode=enforcedで明示opt-inします。旧ツールは維持。',
+    server.registerTool('editor_resource_claim', { description: 'Cooperative ownership of a Scene or node. The default trial does not take ownership. Opt in explicitly with write permission and mode=enforced. Old tools are kept.',
         inputSchema: { ids: z.array(z.string().uuid()).max(128).default([]), ttlMs: z.number().int().min(1000).max(300000).default(60000), mode: z.enum(['trial', 'enforced']).default('trial') }, annotations: write },
     ({ ids, ttlMs, mode }) => Safe(() => session.Claim(ids, ttlMs, mode)));
-    server.registerTool('editor_resource_renew', { description: '自分のcapability付きleaseだけを更新します。', inputSchema: { token: TokenSchema, ttlMs: z.number().int().min(1000).max(300000).default(60000) }, annotations: write },
+    server.registerTool('editor_resource_renew', { description: 'Renews only your own lease with its capability.', inputSchema: { token: TokenSchema, ttlMs: z.number().int().min(1000).max(300000).default(60000) }, annotations: write },
     ({ token, ttlMs }) => Safe(() => session.Renew(token, ttlMs)));
-    server.registerTool('editor_resource_release', { description: '自分のcapability付きleaseだけを解放します。', inputSchema: { token: TokenSchema }, annotations: write }, ({ token }) => Safe(() => session.Release(token)));
-    server.registerTool('editor_plan_checked', { description: 'nativeメモリ内field編集をdry-runし、変更前/予定値の差分と60秒のsingle-use planを作ります。ファイル/managed設定は既存専用APIを使用。',
+    server.registerTool('editor_resource_release', { description: 'Releases only your own lease with its capability.', inputSchema: { token: TokenSchema }, annotations: write }, ({ token }) => Safe(() => session.Release(token)));
+    server.registerTool('editor_plan_checked', { description: 'Dry-runs a field edit in native memory and creates a diff of before / planned values and a 60-second single-use plan. Use the existing dedicated APIs for file / managed settings.',
         inputSchema: { label: z.string().min(1).max(128), cmds: z.array(EditorCommandSchema).min(1).max(128) }, annotations: write }, ({ label, cmds }) => Safe(() => session.Plan(cmds, label)));
-    server.registerTool('editor_apply_checked', { description: '自分のenforced leaseとsingle-use planで実行。nativeが変更直前のScene/履歴を比較しfield値を読み返します。atomic保証はありません。',
+    server.registerTool('editor_apply_checked', { description: 'Executes with your own enforced lease and a single-use plan. Native compares the Scene / history just before the change and reads the field value back. There is no atomic guarantee.',
         inputSchema: { planId: z.string().uuid(), token: TokenSchema }, annotations: write }, ({ planId, token }) => Safe(() => session.Apply(planId, token)));
-    server.registerTool('editor_rollback_checked', { description: '自分の変更だけを、nativeの履歴/Scene一致条件付きでUndo。後続作者の変更があれば拒否。保存済ファイルは戻しません。',
+    server.registerTool('editor_rollback_checked', { description: 'Undoes only your own changes, conditional on native history / Scene match. Refuses if a later author made changes. Saved files are not reverted.',
         inputSchema: { receipt: z.string().uuid(), token: TokenSchema }, annotations: write }, ({ receipt, token }) => Safe(() => session.Rollback(receipt, token)));
-    server.registerTool('editor_verify_checked', { description: '保存/現在Scene再読込/参照/今回ログ/画像取得を個別に成功・失敗・未検証で返します。再読込はsave=trueが必須。画像のframe由来が無い場合は描画未検証。',
+    server.registerTool('editor_verify_checked', { description: 'Returns save / current Scene reload / references / this run\'s logs / image capture individually as success, failure or unverified. Reload requires save=true. If an image has no frame origin, rendering is unverified.',
         inputSchema: { receipt: z.string().uuid(), token: TokenSchema, save: z.boolean().default(false), reload: z.boolean().default(false), render: z.boolean().default(true), rollbackOnFailure: z.boolean().default(true) }, annotations: write },
     ({ receipt, token, ...options }) => Safe(() => session.Verify(receipt, token, options)));
-    server.registerTool('editor_build_managed_exclusive', { description: '既存managed build.runを協調排他で起動し、要求IDのterminalまで実行pinを保持。nativeビルドは既存CPU枠/AgentBuild調整を使用。',
+    server.registerTool('editor_build_managed_exclusive', { description: 'Starts the existing managed build.run with cooperative exclusion and keeps the execution pin until the requested ID is terminal. Native builds use the existing CPU slot / AgentBuild coordination.',
         inputSchema: { name: z.string().min(1).max(128).default('managed-build') }, annotations: write }, ({ name }) => Safe(() => session.StartJob(name, { t: 'build.run', target: 'managed' })));
 }

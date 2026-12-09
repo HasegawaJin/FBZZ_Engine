@@ -18,7 +18,7 @@ function InstallDraft2020ToolSchemas(server: McpServer): void {
     const original = handlers?.get('tools/list');
     if (!handlers || !original) {
         // SDK の内部構造が変わった場合も既定形式の一覧を利用できる。
-        console.error('[FBZZ Editor MCP] warn: tools/list ハンドラを包めず、JSON Schema は draft-07 のままです');
+        console.error('[FBZZ Editor MCP] warn: could not wrap the tools/list handler; the JSON Schema stays draft-07.');
         return;
     }
     handlers.set('tools/list', async (request, extra) => ToDraft2020ToolsResult(await original(request, extra)));
@@ -30,26 +30,26 @@ export function CreateEditorMcpServer(bus: EditorBus, permission: PermissionMode
         version: '0.1.0',
     }, {
         instructions: [
-            'FBZZ Editor をローカル Command Bus 経由で操作します。',
-            `現在の権限モードは ${permission} です。`,
-            '作業の最初に editor_op_query に id="authoring.context" を渡し、接続先プロジェクト・シーン・SDK を確認します。editor_get_state で Play 状態と未保存の変更を確認します。',
-            'editor_op_list で操作の種類・必須引数・ダイアログの要否を調べ、照会操作は editor_op_query で呼び出します。',
-            'Prefab を含む一括移動・改名は asset.move_batch.preview で本体と .meta の新旧パス・GUID を確認します。',
-            'GUID の参照先・影響する参照元と参照切れは asset_dependencies_scan と asset_dependencies_status で調べます。',
-            'コンポーネントの型とフィールドは editor_catalog、対象の ID と状態は scene_find と node_get_components で確認します。',
-            'VFX の操作は editor_op_list で検索し、流体の設定項目は fluid_schema で確認します。',
-            'シーンの状態は scene_validate、見た目は editor_perceive、Playtest の一覧と結果は scenario_list と scenario_status で確認します。',
-            'Scene View の Collider などのオーバーレイ表示は editor_op_query の viewport.overlays.inspect で確認します。',
-            'viewport_capture と viewport_capture_semantic の provenance で、描画元のシーン・カメラ・パス・フレームを確認します。',
+            'Operates FBZZ Editor through the local Command Bus.',
+            `The current permission mode is ${permission}.`,
+            'At the start of work, pass id="authoring.context" to editor_op_query to check the connected project, scene and SDK. Check the Play state and unsaved changes with editor_get_state.',
+            'Use editor_op_list to look up operation kinds, required arguments and whether a dialog is needed, and call query operations with editor_op_query.',
+            'For bulk moves and renames including Prefabs, check the old and new paths and GUIDs of the body and .meta with asset.move_batch.preview.',
+            'Use asset_dependencies_scan and asset_dependencies_status to investigate the referents of a GUID, the affected referrers and broken references.',
+            'Check component types and fields with editor_catalog, and target IDs and states with scene_find and node_get_components.',
+            'Search for VFX operations with editor_op_list, and check fluid settings with fluid_schema.',
+            'Check the scene state with scene_validate, the appearance with editor_perceive, and the list and results of Playtests with scenario_list and scenario_status.',
+            'Check overlays such as Colliders in the Scene View with viewport.overlays.inspect of editor_op_query.',
+            'Use the provenance of viewport_capture and viewport_capture_semantic to check the source scene, camera, pass and frame of the rendering.',
             ...(permission === 'read' ? [] : [
-                '変更操作は editor_op_invoke の dryRun=true で引数と実行条件を確認します。ファイルを直接指定してシーンを開くには scene_open、保存には scene_save を使います。',
-                'オーバーレイ表示は editor_op_invoke の viewport.overlays.configure で指定した項目だけ設定します。Collider は args.colliders に true / false を渡します。',
+                'For modifying operations, check the arguments and preconditions with dryRun=true of editor_op_invoke. To open a scene by specifying a file directly use scene_open, and to save use scene_save.',
+                'Set overlay display only for the items specified in viewport.overlays.configure of editor_op_invoke. Pass true / false to args.colliders for Colliders.',
             ]),
             ...(permission === 'write' ? [
-                '確認済みの一括移動・改名は asset.move_batch.apply に直近の preview が返した receipt を渡して実行します。',
-                'C# の変更は build_run に target="managed" を渡し、build_get_status で同じ要求 ID が適用済みになったことを確認します。',
-                'ファイルに保存された Playtest は scenario_run で開始し、scenario_status で今回の合否を確認します。',
-                '新規の流体エフェクトは fluid_create_effect で作り、fluid_preview と fluid_job_status で見た目を確認してから fluid_bake を実行します。',
+                'Execute a confirmed bulk move or rename by passing the receipt returned by the latest preview to asset.move_batch.apply.',
+                'For C# changes, pass target="managed" to build_run and confirm with build_get_status that the same request ID has been applied.',
+                'Start a Playtest saved in a file with scenario_run, and check the pass/fail of this run with scenario_status.',
+                'Create a new fluid effect with fluid_create_effect, check the appearance with fluid_preview and fluid_job_status, and then run fluid_bake.',
             ] : []),
         ].join('\n'),
     });

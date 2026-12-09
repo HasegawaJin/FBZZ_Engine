@@ -187,13 +187,13 @@ FlipbookMotionAnalysis AnalyzeFlipbookMotion(std::span<const float> rgba, std::u
     const int rows = (std::max)(settings.rows, 1);
     const int frameCount = columns * rows;
     if (frameCount < 2) {
-        return FailAnalysis("コマが 1 枚しかないため動きを解析できません (Columns × Rows を 2 以上に)");
+        return FailAnalysis("Motion cannot be analyzed because there is only one frame (set Columns x Rows to 2 or more).");
     }
     if (rgba.size() < static_cast<std::size_t>(width) * height * 4) {
-        return FailAnalysis("画素数が寸法と一致しません");
+        return FailAnalysis("Pixel count does not match the dimensions.");
     }
     if (width % static_cast<std::uint32_t>(columns) != 0 || height % static_cast<std::uint32_t>(rows) != 0) {
-        return FailAnalysis("アトラスの寸法が Columns / Rows で割り切れません ("
+        return FailAnalysis("Atlas dimensions are not divisible by Columns / Rows ("
                             + std::to_string(width) + "x" + std::to_string(height) + ")");
     }
 
@@ -307,11 +307,11 @@ FlipbookMotionVectorResult GenerateFlipbookMotionVectors(
     std::snprintf(strengthText, sizeof(strengthText), "%.4f", analysis.recommendedStrength);
     // 探索半径に張り付いている = 実際の動きが探索範囲を超えている可能性が高い。
     // 使う側が半径を上げる判断をできるよう、要約に必ず出す。
-    result.message = "生成しました: " + std::to_string(analysis.frameCount) + " コマ / 最大移動量 "
-        + std::to_string(static_cast<int>(analysis.maxObservedFlow)) + "px (探索半径 "
+    result.message = "Generated: " + std::to_string(analysis.frameCount) + " frames / max motion "
+        + std::to_string(static_cast<int>(analysis.maxObservedFlow)) + "px (search radius "
         + std::to_string(analysis.searchRadius) + "px) / Motion Strength " + strengthText;
     if (analysis.maxObservedFlow >= static_cast<float>(analysis.searchRadius)) {
-        result.message += " — 探索半径を上げると精度が上がる可能性があります";
+        result.message += " - increasing the search radius may improve accuracy";
     }
     return result;
 }

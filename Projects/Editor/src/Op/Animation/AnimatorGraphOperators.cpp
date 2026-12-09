@@ -47,7 +47,7 @@ bool ResolveGraphEdit(const OpContext& context, const OpArgs& args, GraphEdit& e
     // レイヤー指定 (省略で Base Layer)。上半身レイヤー等に独自の遷移グラフを組めるよう、編集がどのグラフに対するものかを選べるようにする。
     edit.layerName = args.GetString("layer");
     if (!FindGraph(*edit.target.animator, edit.layerName, edit.graph)) {
-        error = OpResult::Err("LAYER_NOT_FOUND", "レイヤーが見つかりません: " + edit.layerName);
+        error = OpResult::Err("LAYER_NOT_FOUND", "Layer not found: " + edit.layerName);
         return false;
     }
     return true;
@@ -58,7 +58,7 @@ EditorOperator MakeGraphOperator(const char* id, const char* label, const char* 
                                  std::vector<OpParam> params, GraphBuilder build)
 {
     EditorOperator op = MakeDeferredMutation(id, label, desc, undoLabel);
-    op.params = { NodeParam(), MakeParam("layer", OpParamType::String, "編集するレイヤー名。省略すると Base Layer") };
+    op.params = { NodeParam(), MakeParam("layer", OpParamType::String, "Name of the layer to edit. Defaults to Base Layer") };
     op.params.insert(op.params.end(), std::make_move_iterator(params.begin()), std::make_move_iterator(params.end()));
     op.exec = [build](OpContext& context, const OpArgs& args) -> OpResult {
         GraphEdit edit;
@@ -151,13 +151,13 @@ OpResult BuildAddParameter(const OpContext& context, const OpArgs& args, GraphEd
 {
     const std::string name = args.GetString("name");
     if (name.empty()) {
-        return OpResult::Err("BAD_ARG", "パラメーター name が必要です");
+        return OpResult::Err("BAD_ARG", "Parameter name is required.");
     }
     const scene::AnimatorComponent& animator = *edit.target.animator;
     const bool duplicate = std::any_of(animator.parameters.begin(), animator.parameters.end(),
         [&](const scene::AnimatorParameter& p) { return p.name == name; });
     if (duplicate) {
-        return OpResult::Err("DUPLICATE_PARAM", "同名のパラメーターが既に存在します: " + name);
+        return OpResult::Err("DUPLICATE_PARAM", "A parameter with the same name already exists: " + name);
     }
 
     scene::AnimatorParameter prototype;
@@ -174,7 +174,7 @@ OpResult BuildAddParameter(const OpContext& context, const OpArgs& args, GraphEd
         } else if (typeName == "trigger") {
             prototype.type = scene::ParamType::Trigger;
         } else {
-            return OpResult::Err("BAD_ARG", "type は float/int/bool/trigger のいずれかです");
+            return OpResult::Err("BAD_ARG", "type must be one of float/int/bool/trigger.");
         }
     }
     if (const OpData* value = args.GetData("value"); value != nullptr) {
@@ -182,20 +182,20 @@ OpResult BuildAddParameter(const OpContext& context, const OpArgs& args, GraphEd
         switch (prototype.type) {
         case scene::ParamType::Float:
             if (!ReadDataNumber(*value, number)) {
-                return OpResult::Err("BAD_ARG", "float の value は数値です");
+                return OpResult::Err("BAD_ARG", "value for float must be a number.");
             }
             prototype.floatValue = static_cast<float>(number);
             break;
         case scene::ParamType::Int:
             if (!ReadDataNumber(*value, number)) {
-                return OpResult::Err("BAD_ARG", "int の value は数値です");
+                return OpResult::Err("BAD_ARG", "value for int must be a number.");
             }
             prototype.intValue = value->IsInt() ? value->AsInt() : static_cast<int>(number);
             break;
         case scene::ParamType::Bool:
         case scene::ParamType::Trigger:
             if (!value->IsBool()) {
-                return OpResult::Err("BAD_ARG", "bool/trigger の value は真偽です");
+                return OpResult::Err("BAD_ARG", "value for bool/trigger must be a boolean.");
             }
             prototype.boolValue = value->AsBool();
             break;
@@ -210,13 +210,13 @@ OpResult BuildRemoveParameter(const OpContext& context, const OpArgs& args, Grap
 {
     const std::string name = args.GetString("name");
     if (name.empty()) {
-        return OpResult::Err("BAD_ARG", "パラメーター name が必要です");
+        return OpResult::Err("BAD_ARG", "Parameter name is required.");
     }
     const scene::AnimatorComponent& animator = *edit.target.animator;
     const bool exists = std::any_of(animator.parameters.begin(), animator.parameters.end(),
         [&](const scene::AnimatorParameter& p) { return p.name == name; });
     if (!exists) {
-        return OpResult::Err("PARAM_NOT_FOUND", "パラメーターが見つかりません: " + name);
+        return OpResult::Err("PARAM_NOT_FOUND", "Parameter not found: " + name);
     }
     // このパラメーターを参照する遷移条件は残す。無効参照は発火しないだけで壊れず、Undo で丸ごと戻せるため cascade 削除しない。
     return DeferredResult(MakeAnimatorEditCommand(context, edit.target.instanceId,
@@ -300,12 +300,12 @@ bool ResolveStateArgument(const OpArgs& args, const GraphEdit& edit, std::string
 {
     stateName = args.GetString("state");
     if (stateName.empty()) {
-        error = OpResult::Err("BAD_ARG", "対象 state 名が必要です");
+        error = OpResult::Err("BAD_ARG", "The target state name is required.");
         return false;
     }
     stateIndex = FindStateIndex(*edit.graph.states, stateName);
     if (stateIndex < 0) {
-        error = OpResult::Err("STATE_NOT_FOUND", "ステートが見つかりません: " + stateName);
+        error = OpResult::Err("STATE_NOT_FOUND", "State not found: " + stateName);
         return false;
     }
     return true;
@@ -348,17 +348,17 @@ OpResult BuildAddState(const OpContext& context, const OpArgs& args, GraphEdit& 
 {
     const std::string name = args.GetString("name");
     if (name.empty()) {
-        return OpResult::Err("BAD_ARG", "ステート name が必要です");
+        return OpResult::Err("BAD_ARG", "State name is required.");
     }
     if (FindStateIndex(*edit.graph.states, name) >= 0) {
-        return OpResult::Err("DUPLICATE_STATE", "同名のステートが既に存在します: " + name);
+        return OpResult::Err("DUPLICATE_STATE", "A state with the same name already exists: " + name);
     }
 
     scene::AnimationState prototype;
     prototype.name = name;
     if (const std::optional<std::string> mode = ArgString(args, "mode")) {
         if (!ParseAnimationStateMode(*mode, prototype.mode)) {
-            return OpResult::Err("BAD_ARG", "mode は clip/blendTree1D/blendTree2D のいずれかです");
+            return OpResult::Err("BAD_ARG", "mode must be one of clip/blendTree1D/blendTree2D.");
         }
     }
     ApplyStateFields(ReadStateFields(args), prototype);
@@ -390,11 +390,11 @@ OpResult BuildSetState(const OpContext& context, const OpArgs& args, GraphEdit& 
     if (const std::optional<std::string> requested = ArgString(args, "name")) {
         newName = *requested;
         if (newName.empty()) {
-            return OpResult::Err("BAD_ARG", "name は空にできません");
+            return OpResult::Err("BAD_ARG", "name cannot be empty.");
         }
         const int existing = FindStateIndex(*edit.graph.states, newName);
         if (existing >= 0 && existing != stateIndex) {
-            return OpResult::Err("DUPLICATE_STATE", "同名のステートが既に存在します: " + newName);
+            return OpResult::Err("DUPLICATE_STATE", "A state with the same name already exists: " + newName);
         }
     }
     // mode / 2Dtype は build 時にパース検証する。
@@ -402,7 +402,7 @@ OpResult BuildSetState(const OpContext& context, const OpArgs& args, GraphEdit& 
     if (const std::optional<std::string> requested = ArgString(args, "mode")) {
         scene::AnimationStateMode parsed = scene::AnimationStateMode::Clip;
         if (!ParseAnimationStateMode(*requested, parsed)) {
-            return OpResult::Err("BAD_ARG", "mode は clip/blendTree1D/blendTree2D のいずれかです");
+            return OpResult::Err("BAD_ARG", "mode must be one of clip/blendTree1D/blendTree2D.");
         }
         mode = parsed;
     }
@@ -410,7 +410,7 @@ OpResult BuildSetState(const OpContext& context, const OpArgs& args, GraphEdit& 
     if (const std::optional<std::string> requested = ArgString(args, "blend2DType")) {
         scene::BlendTree2DType parsed = scene::BlendTree2DType::SimpleDirectional;
         if (!ParseBlendTree2DType(*requested, parsed)) {
-            return OpResult::Err("BAD_ARG", "blend2DType は simpleDirectional/freeformCartesian のいずれかです");
+            return OpResult::Err("BAD_ARG", "blend2DType must be one of simpleDirectional/freeformCartesian.");
         }
         blend2DType = parsed;
     }
@@ -521,7 +521,7 @@ bool ResolveMotionTarget(const OpArgs& args, const GraphEdit& edit, bool needsMo
     const scene::AnimationState& state = (*edit.graph.states)[static_cast<size_t>(stateIndex)];
     target.is2D = state.mode == scene::AnimationStateMode::BlendTree2D;
     if (state.mode != scene::AnimationStateMode::BlendTree1D && !target.is2D) {
-        error = OpResult::Err("NOT_BLEND_TREE", "このステートは BlendTree ではありません: " + target.stateName);
+        error = OpResult::Err("NOT_BLEND_TREE", "This state is not a BlendTree: " + target.stateName);
         return false;
     }
     if (!needsMotionIndex) {
@@ -529,12 +529,12 @@ bool ResolveMotionTarget(const OpArgs& args, const GraphEdit& edit, bool needsMo
     }
     const std::vector<scene::BlendTreeMotion>& motions = target.is2D ? state.blendTree2D.motions : state.blendTree1D.motions;
     if (!args.Has("motionIndex")) {
-        error = OpResult::Err("BAD_ARG", "motionIndex が必要です");
+        error = OpResult::Err("BAD_ARG", "motionIndex is required.");
         return false;
     }
     target.motionIndex = args.GetInt("motionIndex");
     if (target.motionIndex < 0 || target.motionIndex >= static_cast<int>(motions.size())) {
-        error = OpResult::Err("MOTION_NOT_FOUND", "motionIndex が範囲外です");
+        error = OpResult::Err("MOTION_NOT_FOUND", "motionIndex is out of range.");
         return false;
     }
     return true;
@@ -625,7 +625,7 @@ bool ResolveTransitionSource(const OpArgs& args, const GraphEdit& edit, Transiti
     source.isAnyState = from.empty() || from == "AnyState";
     source.fromName   = source.isAnyState ? std::string{} : from;
     if (!source.isAnyState && FindStateIndex(*edit.graph.states, source.fromName) < 0) {
-        error = OpResult::Err("STATE_NOT_FOUND", "from ステートが見つかりません: " + source.fromName);
+        error = OpResult::Err("STATE_NOT_FOUND", "from state not found: " + source.fromName);
         return false;
     }
     return true;
@@ -649,13 +649,13 @@ std::vector<scene::AnimationTransition>* FindTransitions(const GraphView& graph,
 bool ResolveTransitionIndex(const OpArgs& args, const GraphEdit& edit, const TransitionSource& source, int& transitionIndex, OpResult& error)
 {
     if (!args.Has("transitionIndex")) {
-        error = OpResult::Err("BAD_ARG", "transitionIndex が必要です");
+        error = OpResult::Err("BAD_ARG", "transitionIndex is required.");
         return false;
     }
     transitionIndex = args.GetInt("transitionIndex");
     const std::vector<scene::AnimationTransition>* transitions = FindTransitions(edit.graph, source);
     if (transitionIndex < 0 || transitions == nullptr || transitionIndex >= static_cast<int>(transitions->size())) {
-        error = OpResult::Err("TRANSITION_NOT_FOUND", "transitionIndex が範囲外です");
+        error = OpResult::Err("TRANSITION_NOT_FOUND", "transitionIndex is out of range.");
         return false;
     }
     return true;
@@ -692,14 +692,14 @@ OpResult BuildAddTransition(const OpContext& context, const OpArgs& args, GraphE
     }
     const std::string toName = args.GetString("to");
     if (toName.empty()) {
-        return OpResult::Err("BAD_ARG", "to ステート名が必要です");
+        return OpResult::Err("BAD_ARG", "The to state name is required.");
     }
     if (FindStateIndex(*edit.graph.states, toName) < 0) {
-        return OpResult::Err("STATE_NOT_FOUND", "to ステートが見つかりません: " + toName);
+        return OpResult::Err("STATE_NOT_FOUND", "to state not found: " + toName);
     }
     for (const auto& existing : *FindTransitions(edit.graph, source))
         if (existing.toStateName == toName) {
-            return OpResult::Err("DUPLICATE_TRANSITION", "同じ遷移先が既に存在します: " + toName);
+            return OpResult::Err("DUPLICATE_TRANSITION", "A transition to the same target already exists: " + toName);
         }
 
     // 任意の初期設定。指定されたキーだけを上書きする。
@@ -743,7 +743,7 @@ OpResult BuildSetCondition(const OpContext& context, const OpArgs& args, GraphEd
     }
     const std::string action = args.GetString("action");
     if (action != "add" && action != "update" && action != "remove" && action != "clear") {
-        return OpResult::Err("BAD_ARG", "action は add/update/remove/clear のいずれかです");
+        return OpResult::Err("BAD_ARG", "action must be one of add/update/remove/clear.");
     }
 
     // add / update は条件の中身を build 時に検証する。
@@ -751,17 +751,17 @@ OpResult BuildSetCondition(const OpContext& context, const OpArgs& args, GraphEd
     if (action == "add" || action == "update") {
         const std::string paramName = args.GetString("parameter");
         if (paramName.empty()) {
-            return OpResult::Err("BAD_ARG", "parameter 名が必要です");
+            return OpResult::Err("BAD_ARG", "The parameter name is required.");
         }
         const auto& parameters = edit.target.animator->parameters;
         const bool paramExists = std::any_of(parameters.begin(), parameters.end(),
             [&](const scene::AnimatorParameter& p) { return p.name == paramName; });
         if (!paramExists) {
-            return OpResult::Err("PARAM_NOT_FOUND", "パラメーターが見つかりません: " + paramName);
+            return OpResult::Err("PARAM_NOT_FOUND", "Parameter not found: " + paramName);
         }
         scene::ConditionOp op = scene::ConditionOp::Greater;
         if (!ParseConditionOp(args.GetString("op"), op)) {
-            return OpResult::Err("BAD_ARG", "op は greater/less/equal/notEqual/true/false のいずれかです");
+            return OpResult::Err("BAD_ARG", "op must be one of greater/less/equal/notEqual/true/false.");
         }
         prototype.paramName = paramName;
         prototype.op = op;
@@ -774,12 +774,12 @@ OpResult BuildSetCondition(const OpContext& context, const OpArgs& args, GraphEd
     int conditionIndex = -1;
     if (action == "update" || action == "remove") {
         if (!args.Has("conditionIndex")) {
-            return OpResult::Err("BAD_ARG", "conditionIndex が必要です");
+            return OpResult::Err("BAD_ARG", "conditionIndex is required.");
         }
         conditionIndex = args.GetInt("conditionIndex");
         const auto& conditions = (*FindTransitions(edit.graph, source))[static_cast<size_t>(transitionIndex)].conditions;
         if (conditionIndex < 0 || conditionIndex >= static_cast<int>(conditions.size())) {
-            return OpResult::Err("CONDITION_NOT_FOUND", "conditionIndex が範囲外です");
+            return OpResult::Err("CONDITION_NOT_FOUND", "conditionIndex is out of range.");
         }
     }
 
@@ -813,16 +813,16 @@ OpResult BuildSetCondition(const OpContext& context, const OpArgs& args, GraphEd
 std::vector<OpParam> StateFieldParams()
 {
     return {
-        MakeParam("sourcePath", OpParamType::String, "clip の取り込み元アセットのパス"),
-        MakeParam("clipName", OpParamType::String, "clip 名"),
-        MakeParam("clipIndex", OpParamType::Int, "clip の添字"),
-        MakeParam("speed", OpParamType::Float, "再生速度"),
-        MakeParam("loop", OpParamType::Bool, "ループするか"),
-        MakeParam("ikWeight", OpParamType::Float, "IK の重み"),
-        MakeParam("blendParameter", OpParamType::String, "BlendTree1D を駆動するパラメーター名"),
-        MakeParam("blendParameterX", OpParamType::String, "BlendTree2D の X 軸パラメーター名"),
-        MakeParam("blendParameterY", OpParamType::String, "BlendTree2D の Y 軸パラメーター名"),
-        MakeParam("setAsDefault", OpParamType::Bool, "既定ステートにするか"),
+        MakeParam("sourcePath", OpParamType::String, "Path of the source asset the clip is imported from"),
+        MakeParam("clipName", OpParamType::String, "Clip name"),
+        MakeParam("clipIndex", OpParamType::Int, "Clip index"),
+        MakeParam("speed", OpParamType::Float, "Playback speed"),
+        MakeParam("loop", OpParamType::Bool, "Whether to loop"),
+        MakeParam("ikWeight", OpParamType::Float, "IK weight"),
+        MakeParam("blendParameter", OpParamType::String, "Name of the parameter that drives the BlendTree1D"),
+        MakeParam("blendParameterX", OpParamType::String, "Name of the X-axis parameter of the BlendTree2D"),
+        MakeParam("blendParameterY", OpParamType::String, "Name of the Y-axis parameter of the BlendTree2D"),
+        MakeParam("setAsDefault", OpParamType::Bool, "Whether to make it the default state"),
     };
 }
 
@@ -830,14 +830,14 @@ std::vector<OpParam> StateFieldParams()
 std::vector<OpParam> MotionFieldParams()
 {
     return {
-        MakeParam("sourcePath", OpParamType::String, "clip の取り込み元アセットのパス"),
-        MakeParam("clipName", OpParamType::String, "clip 名"),
-        MakeParam("clipIndex", OpParamType::Int, "clip の添字"),
-        MakeParam("threshold", OpParamType::Float, "BlendTree1D の閾値"),
-        MakeParam("posX", OpParamType::Float, "BlendTree2D の X 座標"),
-        MakeParam("posY", OpParamType::Float, "BlendTree2D の Y 座標"),
-        MakeParam("speed", OpParamType::Float, "再生速度"),
-        MakeParam("ikWeight", OpParamType::Float, "IK の重み"),
+        MakeParam("sourcePath", OpParamType::String, "Path of the source asset the clip is imported from"),
+        MakeParam("clipName", OpParamType::String, "Clip name"),
+        MakeParam("clipIndex", OpParamType::Int, "Clip index"),
+        MakeParam("threshold", OpParamType::Float, "Threshold of the BlendTree1D"),
+        MakeParam("posX", OpParamType::Float, "X position in the BlendTree2D"),
+        MakeParam("posY", OpParamType::Float, "Y position in the BlendTree2D"),
+        MakeParam("speed", OpParamType::Float, "Playback speed"),
+        MakeParam("ikWeight", OpParamType::Float, "IK weight"),
     };
 }
 
@@ -853,86 +853,86 @@ std::vector<OpParam> Concat(std::vector<OpParam> head, std::vector<OpParam> tail
 void RegisterAnimatorGraphOperators(OperatorRegistry& registry)
 {
     registry.Register(MakeGraphOperator("animation.add_parameter", "Add Animator Parameter",
-        "Animator にパラメーターを足す。type 省略で float。",
+        "Adds a parameter to an Animator. type defaults to float.",
         "Add Animator Parameter",
-        { MakeParam("name", OpParamType::String, "パラメーター名 (必須)"),
+        { MakeParam("name", OpParamType::String, "Parameter name (required)"),
           MakeParam("type", OpParamType::String, "float / int / bool / trigger"),
-          MakeParam("value", OpParamType::Data, "初期値。型に合わせて数値か真偽") },
+          MakeParam("value", OpParamType::Data, "Initial value. A number or a boolean, matching the type") },
         BuildAddParameter));
     registry.Register(MakeGraphOperator("animation.remove_parameter", "Remove Animator Parameter",
-        "Animator からパラメーターを消す。参照する遷移条件は残す。",
+        "Removes a parameter from an Animator. Transition conditions that reference it are kept.",
         "Remove Animator Parameter",
-        { MakeParam("name", OpParamType::String, "パラメーター名 (必須)") },
+        { MakeParam("name", OpParamType::String, "Parameter name (required)") },
         BuildRemoveParameter));
 
     registry.Register(MakeGraphOperator("animation.add_state", "Add Animator State",
-        "ステートを足す。最初のステートか setAsDefault 指定なら既定ステートにする。",
+        "Adds a state. It becomes the default state if it is the first state or setAsDefault is set.",
         "Add Animator State",
-        Concat({ MakeParam("name", OpParamType::String, "ステート名 (必須)"),
+        Concat({ MakeParam("name", OpParamType::String, "State name (required)"),
                  MakeParam("mode", OpParamType::String, "clip / blendTree1D / blendTree2D") },
                StateFieldParams()),
         BuildAddState));
     registry.Register(MakeGraphOperator("animation.remove_state", "Remove Animator State",
-        "ステートを消し、それを指す遷移も取り除く。",
+        "Removes a state and the transitions that point to it.",
         "Remove Animator State",
-        { MakeParam("state", OpParamType::String, "対象ステート名 (必須)") },
+        { MakeParam("state", OpParamType::String, "Target state name (required)") },
         BuildRemoveState));
     registry.Register(MakeGraphOperator("animation.set_state", "Set Animator State",
-        "ステートの設定を部分更新する。name で改名すると遷移参照も追従する。",
+        "Partially updates a state's settings. Renaming with name also updates transition references.",
         "Set Animator State",
-        Concat({ MakeParam("state", OpParamType::String, "対象ステート名 (必須)"),
-                 MakeParam("name", OpParamType::String, "新しいステート名"),
+        Concat({ MakeParam("state", OpParamType::String, "Target state name (required)"),
+                 MakeParam("name", OpParamType::String, "New state name"),
                  MakeParam("mode", OpParamType::String, "clip / blendTree1D / blendTree2D"),
                  MakeParam("blend2DType", OpParamType::String, "simpleDirectional / freeformCartesian") },
                StateFieldParams()),
         BuildSetState));
 
     registry.Register(MakeGraphOperator("animation.add_motion", "Add BlendTree Motion",
-        "BlendTree のステートへ Motion を足す。",
+        "Adds a Motion to a BlendTree state.",
         "Add BlendTree Motion",
-        Concat({ MakeParam("state", OpParamType::String, "BlendTree のステート名 (必須)") }, MotionFieldParams()),
+        Concat({ MakeParam("state", OpParamType::String, "BlendTree state name (required)") }, MotionFieldParams()),
         BuildAddMotion));
     registry.Register(MakeGraphOperator("animation.set_motion", "Set BlendTree Motion",
-        "BlendTree の Motion を部分更新する。",
+        "Partially updates a Motion of a BlendTree.",
         "Set BlendTree Motion",
-        Concat({ MakeParam("state", OpParamType::String, "BlendTree のステート名 (必須)"),
-                 MakeParam("motionIndex", OpParamType::Int, "Motion の添字 (必須)") },
+        Concat({ MakeParam("state", OpParamType::String, "BlendTree state name (required)"),
+                 MakeParam("motionIndex", OpParamType::Int, "Motion index (required)") },
                MotionFieldParams()),
         BuildSetMotion));
     registry.Register(MakeGraphOperator("animation.remove_motion", "Remove BlendTree Motion",
-        "BlendTree の Motion を消す。",
+        "Removes a Motion from a BlendTree.",
         "Remove BlendTree Motion",
-        { MakeParam("state", OpParamType::String, "BlendTree のステート名 (必須)"),
-          MakeParam("motionIndex", OpParamType::Int, "Motion の添字 (必須)") },
+        { MakeParam("state", OpParamType::String, "BlendTree state name (required)"),
+          MakeParam("motionIndex", OpParamType::Int, "Motion index (required)") },
         BuildRemoveMotion));
 
     registry.Register(MakeGraphOperator("animation.add_transition", "Add Animator Transition",
-        "遷移を足す。from 省略で Any State 遷移。",
+        "Adds a transition. Omitting from makes it an Any State transition.",
         "Add Animator Transition",
-        { MakeParam("from", OpParamType::String, "遷移元ステート名。省略か AnyState で Any State"),
-          MakeParam("to", OpParamType::String, "遷移先ステート名 (必須)"),
-          MakeParam("hasExitTime", OpParamType::Bool, "終了時刻で遷移するか"),
-          MakeParam("exitTime", OpParamType::Float, "終了時刻 (正規化)"),
-          MakeParam("fixedDuration", OpParamType::Bool, "遷移時間を秒で扱うか"),
-          MakeParam("transitionDuration", OpParamType::Float, "遷移時間"),
-          MakeParam("interruptActiveBlend", OpParamType::Bool, "ブレンド中の割り込みを許すか") },
+        { MakeParam("from", OpParamType::String, "Source state name. Omit it or use AnyState for Any State"),
+          MakeParam("to", OpParamType::String, "Destination state name (required)"),
+          MakeParam("hasExitTime", OpParamType::Bool, "Whether to transition at the exit time"),
+          MakeParam("exitTime", OpParamType::Float, "Exit time (normalized)"),
+          MakeParam("fixedDuration", OpParamType::Bool, "Whether the transition duration is in seconds"),
+          MakeParam("transitionDuration", OpParamType::Float, "Transition duration"),
+          MakeParam("interruptActiveBlend", OpParamType::Bool, "Whether to allow interruption during blending") },
         BuildAddTransition));
     registry.Register(MakeGraphOperator("animation.remove_transition", "Remove Animator Transition",
-        "遷移を消す。",
+        "Removes a transition.",
         "Remove Animator Transition",
-        { MakeParam("from", OpParamType::String, "遷移元ステート名。省略か AnyState で Any State"),
-          MakeParam("transitionIndex", OpParamType::Int, "遷移の添字 (必須)") },
+        { MakeParam("from", OpParamType::String, "Source state name. Omit it or use AnyState for Any State"),
+          MakeParam("transitionIndex", OpParamType::Int, "Transition index (required)") },
         BuildRemoveTransition));
     registry.Register(MakeGraphOperator("animation.set_condition", "Edit Animator Condition",
-        "遷移の条件を add / update / remove / clear する。",
+        "Adds, updates, removes or clears transition conditions (add / update / remove / clear).",
         "Edit Animator Condition",
-        { MakeParam("from", OpParamType::String, "遷移元ステート名。省略か AnyState で Any State"),
-          MakeParam("transitionIndex", OpParamType::Int, "遷移の添字 (必須)"),
-          MakeParam("action", OpParamType::String, "add / update / remove / clear (必須)"),
-          MakeParam("parameter", OpParamType::String, "add / update で条件が見るパラメーター名"),
+        { MakeParam("from", OpParamType::String, "Source state name. Omit it or use AnyState for Any State"),
+          MakeParam("transitionIndex", OpParamType::Int, "Transition index (required)"),
+          MakeParam("action", OpParamType::String, "add / update / remove / clear (required)"),
+          MakeParam("parameter", OpParamType::String, "Name of the parameter the condition checks, for add / update"),
           MakeParam("op", OpParamType::String, "greater / less / equal / notEqual / true / false"),
-          MakeParam("threshold", OpParamType::Float, "閾値。true / false では使わない"),
-          MakeParam("conditionIndex", OpParamType::Int, "update / remove の対象の添字") },
+          MakeParam("threshold", OpParamType::Float, "Threshold. Not used with true / false"),
+          MakeParam("conditionIndex", OpParamType::Int, "Index of the target for update / remove") },
         BuildSetCondition));
 }
 

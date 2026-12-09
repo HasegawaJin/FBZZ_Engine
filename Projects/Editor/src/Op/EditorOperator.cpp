@@ -128,7 +128,7 @@ bool ReadOpArg(const OpParam& param, const OpData& value, OpArgs& out, std::stri
         return true;
     case OpParamType::Bool:
         if (!value.IsBool()) {
-            error = param.name + " は bool です";
+            error = param.name + " must be a bool";
             return false;
         }
         out.Set(param.name, value.AsBool());
@@ -136,7 +136,7 @@ bool ReadOpArg(const OpParam& param, const OpData& value, OpArgs& out, std::stri
     case OpParamType::Int: {
         int number = 0;
         if (!value.TryGetInt32(number)) {
-            error = param.name + " は int 範囲の整数です";
+            error = param.name + " must be an integer within the int range";
             return false;
         }
         out.Set(param.name, number);
@@ -151,7 +151,7 @@ bool ReadOpArg(const OpParam& param, const OpData& value, OpArgs& out, std::stri
             number = value.AsDouble();
         }
         if (!std::isfinite(number) || std::abs(number) > std::numeric_limits<float>::max()) {
-            error = param.name + " は float 範囲の有限数です";
+            error = param.name + " must be a finite number within the float range";
             return false;
         }
         out.Set(param.name, static_cast<float>(number));
@@ -160,14 +160,14 @@ bool ReadOpArg(const OpParam& param, const OpData& value, OpArgs& out, std::stri
     case OpParamType::String:
     case OpParamType::NodeId:
         if (!value.IsString()) {
-            error = param.name + " は文字列です";
+            error = param.name + " must be a string";
             return false;
         }
         out.Set(param.name, value.AsString());
         return true;
     case OpParamType::Vec3:
         if (!value.IsVec3()) {
-            error = param.name + " は [x,y,z] または {x,y,z} です";
+            error = param.name + " must be [x,y,z] or {x,y,z}";
             return false;
         }
         out.Set(param.name, value.AsVec3());
@@ -182,13 +182,13 @@ OpResult ValidateArgs(const EditorOperator& op, const OpArgs& args, bool checkRe
         if (!args.Has(param.name)) {
             if (param.required && checkRequired) {
                 return OpResult::Err("BAD_ARG",
-                                     "必須の引数がありません: " + param.name);
+                                     "Missing required argument: " + param.name);
             }
             continue;
         }
 
         if (param.type == OpParamType::Data && !args.GetData(param.name)) {
-            return OpResult::Err("BAD_ARG", param.name + " は構造化データです");
+            return OpResult::Err("BAD_ARG", param.name + " must be structured data");
         }
 
         if (!param.enumValues.empty()) {
@@ -204,7 +204,7 @@ OpResult ValidateArgs(const EditorOperator& op, const OpArgs& args, bool checkRe
                     allowed += candidate;
                 }
                 return OpResult::Err("BAD_ARG",
-                                     param.name + " は " + allowed + " のいずれかです: " + value);
+                                     param.name + " must be one of " + allowed + ": " + value);
             }
         }
 
@@ -213,8 +213,8 @@ OpResult ValidateArgs(const EditorOperator& op, const OpArgs& args, bool checkRe
             const float value = args.GetFloat(param.name);
             if (value < param.minValue || value > param.maxValue) {
                 return OpResult::Err("BAD_ARG",
-                                     param.name + " は " + std::to_string(param.minValue) + " 〜 "
-                                     + std::to_string(param.maxValue) + " の範囲です");
+                                     param.name + " must be in the range " + std::to_string(param.minValue) + " to "
+                                     + std::to_string(param.maxValue));
             }
         }
     }
@@ -227,12 +227,12 @@ OpResult ValidateArgs(const EditorOperator& op, const OpArgs& args, bool checkRe
 void OperatorRegistry::Register(EditorOperator op)
 {
     if (op.id.empty()) {
-        FBZZ_LOG_WARN("OperatorRegistry: id が空の操作は登録できません (label=%s)",
+        FBZZ_LOG_WARN("OperatorRegistry: cannot register an operator with an empty id (label=%s)",
                       op.label.c_str());
         return;
     }
     if (!op.exec) {
-        FBZZ_LOG_WARN("OperatorRegistry: exec が無い操作は登録できません (id=%s)",
+        FBZZ_LOG_WARN("OperatorRegistry: cannot register an operator without exec (id=%s)",
                       op.id.c_str());
         return;
     }
@@ -241,7 +241,7 @@ void OperatorRegistry::Register(EditorOperator op)
     auto it = std::find_if(m_operators.begin(), m_operators.end(),
                            [&op](const EditorOperator& e) { return e.id == op.id; });
     if (it != m_operators.end()) {
-        FBZZ_LOG_WARN("OperatorRegistry: id が重複しています。後の登録で置き換えます (id=%s)",
+        FBZZ_LOG_WARN("OperatorRegistry: duplicate id. Replacing it with the later registration (id=%s)",
                       op.id.c_str());
         *it = std::move(op);
         return;
@@ -291,7 +291,7 @@ OpResult OperatorRegistry::Run(const EditorOperator& op, OpContext& context, con
     // 可否の判定は、UI と実行で同じ poll を使い、変更を始める前に行う。
     if (op.poll && !op.poll(context, args)) {
         return OpResult::Err("NOT_AVAILABLE",
-                             "現在この操作は実行できません: " + op.id);
+                             "This operator cannot run now: " + op.id);
     }
 
     return op.exec(context, args);
@@ -302,7 +302,7 @@ OpResult OperatorRegistry::Invoke(std::string_view id, OpContext& context, const
     const EditorOperator* op = Find(id);
     if (op == nullptr) {
         return OpResult::Err("UNKNOWN_OPERATOR",
-                             "未登録の操作です: " + std::string(id));
+                             "Unregistered operator: " + std::string(id));
     }
 
     OpResult result = Run(*op, context, args);
@@ -322,8 +322,8 @@ OpResult OperatorRegistry::Invoke(std::string_view id, OpContext& context, const
     // 記録が有効な間、Edit の変更と一時的な Play の変更はどちらも履歴を要する。noChange を明示した結果はコマンドを持たない。
     if (result.ok && !result.noChange
         && op->kind == OpKind::Mutation && context.undo.IsRecordingEnabled()) {
-        FBZZ_LOG_WARN("OperatorRegistry: Mutation が Undo コマンドを返しませんでした (id=%s)。"
-                      "OpResult::command に載せてください",
+        FBZZ_LOG_WARN("OperatorRegistry: Mutation did not return an Undo command (id=%s). "
+                      "Set it in OpResult::command",
                       op->id.c_str());
     }
 
@@ -335,11 +335,11 @@ OpResult OperatorRegistry::Build(std::string_view id, OpContext& context, const 
     const EditorOperator* op = Find(id);
     if (op == nullptr) {
         return OpResult::Err("UNKNOWN_OPERATOR",
-                             "未登録の操作です: " + std::string(id));
+                             "Unregistered operator: " + std::string(id));
     }
     // exec が適用済みの編集を返す操作をここで呼ぶと、dryRun や transaction の取り消しが実際の編集になってしまう。呼ぶ前に断る。
     if (!op->deferredApply) {
-        return OpResult::Err("UNSUPPORTED", "この操作は適用前の command を返せません: " + op->id);
+        return OpResult::Err("UNSUPPORTED", "This operator cannot return a command before applying: " + op->id);
     }
     return Run(*op, context, args);
 }
@@ -358,7 +358,7 @@ bool CanInvokeOperator(EditorContext& ctx, std::string_view id, const OpArgs& ar
 OpResult InvokeOperator(EditorContext& ctx, std::string_view id, const OpArgs& args)
 {
     if (ctx.operators == nullptr || ctx.undoStack == nullptr) {
-        return OpResult::Err("NO_REGISTRY", "Operator レジストリが未初期化です");
+        return OpResult::Err("NO_REGISTRY", "The operator registry is not initialized");
     }
     OpContext context{ ctx, *ctx.undoStack };
     return ctx.operators->Invoke(id, context, args);

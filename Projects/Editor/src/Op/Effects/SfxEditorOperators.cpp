@@ -16,9 +16,9 @@ void SfxEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
         op.category = "SFX";
         op.kind = configure ? OpKind::Action : OpKind::Query;
         op.dialog = OpDialog::NONE;
-        op.desc = "SFX EditorのUI編集時の自動試聴を照会・変更し、個人設定へ保存する。";
+        op.desc = "Queries and changes the automatic audition during UI edits in the SFX Editor, and saves it to personal settings.";
         if (configure) {
-            op.params.push_back({"autoPreview", OpParamType::Bool, "UI編集時の自動試聴", false, {}});
+            op.params.push_back({"autoPreview", OpParamType::Bool, "Automatic audition during UI edits", false, {}});
         }
         op.exec = [this, configure](OpContext& context, const OpArgs& args) {
             if (configure && args.Has("autoPreview")) {

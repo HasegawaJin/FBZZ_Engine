@@ -86,10 +86,10 @@ std::string Describe(const T& value)
                                   float tolerance)
 {
     return ::testing::AssertionFailure()
-           << "\n  実測 " << actualExpr << "\n    = " << actualText
-           << "\n  期待 " << expectedExpr << "\n    = " << expectedText
-           << "\n  最大のずれ: " << diff.name << " で " << diff.worst
-           << " (許容 " << toleranceExpr << " = " << tolerance << ")";
+           << "\n  actual " << actualExpr << "\n    = " << actualText
+           << "\n  expected " << expectedExpr << "\n    = " << expectedText
+           << "\n  max deviation: " << diff.name << " at " << diff.worst
+           << " (tolerance " << toleranceExpr << " = " << tolerance << ")";
 }
 
 } // namespace
@@ -169,7 +169,7 @@ std::string Describe(const T& value)
     const float angleDeg = 2.0f * std::acos(clamped) * 57.2957795f;
     return Failed(actualExpr, expectedExpr, toleranceExpr,
                   Describe(actual), Describe(expected), diff, tolerance)
-           << "\n  回転角の差: " << angleDeg << " 度";
+           << "\n  rotation angle difference: " << angleDeg << " deg";
 }
 
 ::testing::AssertionResult CompareMatrix3(const char* actualExpr,
@@ -214,7 +214,7 @@ std::string Describe(const T& value)
 
     return ::testing::AssertionFailure()
            << "\n  " << actualExpr << " = " << Describe(actual)
-           << "\n  長さ = " << length << " (期待 1.0, 許容 " << toleranceExpr << " = "
+           << "\n  length = " << length << " (expected 1.0, tolerance " << toleranceExpr << " = "
            << tolerance << ")";
 }
 

@@ -89,7 +89,7 @@ void ReflectList(scene::IReflector& reflector, const char* name, std::vector<T>&
 void ReflectGas(FluidGasSettings& gas, scene::IReflector& reflector)
 {
     reflector.IntRange("resolution", gas.resolution, 0, 512);
-    reflector.Tooltip("2D ベイクの格子の 1 辺。0 は Auto (コマの解像度に合わせる。上限 256)");
+    reflector.Tooltip("Side length of the 2D bake grid. 0 means Auto (matches the frame resolution, capped at 256).");
     reflector.FloatRange("buoyancy", gas.buoyancy, -10.0f, 20.0f);
     reflector.FloatRange("weight", gas.weight, 0.0f, 10.0f);
     reflector.FloatRange("vorticity", gas.vorticity, 0.0f, 4.0f);
@@ -122,19 +122,19 @@ void ReflectLiquid(FluidLiquidSettings& liquid, scene::IReflector& reflector)
     reflector.FloatRange("floor_height", liquid.floorHeight, -1.5f, 1.0f);
     reflector.FloatRange("floor_friction", liquid.floorFriction, 0.0f, 2.0f);
     reflector.FloatRange("particle_lifetime", liquid.particleLifetime, 0.0f, 30.0f);
-    reflector.Tooltip("0 は無限");
+    reflector.Tooltip("0 means infinite.");
 }
 
 void ReflectMotion(FluidMotion& motion, scene::IReflector& reflector)
 {
     reflector.BeginObject("motion");
     reflector.Field("inherit_velocity", motion.inheritVelocity);
-    reflector.Tooltip("動く速さを流速 (気体) / 撃ち出す速度 (液体) に足す");
+    reflector.Tooltip("Adds the movement speed to the flow velocity (gas) or the launch velocity (liquid).");
     ReflectList(reflector, "key", motion.keys, static_cast<std::size_t>(kMaxFluidMotionKeys), [&reflector](FluidMotionKey& key) {
         reflector.FloatRange("time", key.time, 0.0f, 60.0f);
-        reflector.Tooltip("キーの間は直線でつなぐ。先頭より前・末尾より後は端のキーで止まる");
+        reflector.Tooltip("Keys are connected by straight lines. Before the first key and after the last key, the end key's value holds.");
         reflector.Field("offset", key.offset);
-        reflector.Tooltip("center からのずれ (正規化単位)");
+        reflector.Tooltip("Offset from center (normalized units).");
     });
     reflector.EndObject();
 }
@@ -144,7 +144,7 @@ void ReflectAmount(FluidAmount& amount, const char* scaleTooltip, scene::IReflec
     reflector.BeginObject("amount");
     ReflectList(reflector, "key", amount.keys, static_cast<std::size_t>(kMaxFluidAmountKeys), [&](FluidAmountKey& key) {
         reflector.FloatRange("time", key.time, 0.0f, 60.0f);
-        reflector.Tooltip("キーの間は直線でつなぐ。先頭より前・末尾より後は端のキーで止まる");
+        reflector.Tooltip("Keys are connected by straight lines. Before the first key and after the last key, the end key's value holds.");
         reflector.FloatRange("scale", key.scale, 0.0f, 8.0f);
         reflector.Tooltip(scaleTooltip);
     });
@@ -156,53 +156,53 @@ void ReflectSource(FluidSource& source, bool isLiquid, scene::IReflector& reflec
     reflector.Field("enabled", source.enabled);
     reflector.Field("name", source.name);
     ReflectEnum(reflector, "shape", source.shape, labels::SOURCE_SHAPE);
-    reflector.Tooltip("sphere: size.x = 半径 / box: size = 各軸の半分 / cone: 頂点が center、size.x = 底の半径、"
-              "size.y = 長さ / ring: size.x = 輪の半径、size.y = 管の太さ / texture: 画像の濃さ (輝度 × α) の形に湧く板 / "
-              "capsule: size.x = 半径、size.y = 芯の半分の長さ (両端は半球) / cylinder: size.x = 半径、size.y = 半分の高さ");
+    reflector.Tooltip("sphere: size.x = radius / box: size = half extent per axis / cone: apex at center, size.x = base radius, "
+              "size.y = length / ring: size.x = ring radius, size.y = tube thickness / texture: a plate that emits in the shape of the image density (luminance x alpha) / "
+              "capsule: size.x = radius, size.y = half length of the core (hemispherical ends) / cylinder: size.x = radius, size.y = half height");
     reflector.Field("center", source.center);
-    reflector.Tooltip("領域を各軸 [-1,1] に正規化した座標");
+    reflector.Tooltip("Coordinates normalized to [-1,1] on each axis of the domain.");
     reflector.Field("size", source.size);
     const bool isTextured = source.shape == FluidSourceShape::Texture;
     const bool isSegmentShape =
         source.shape == FluidSourceShape::Capsule || source.shape == FluidSourceShape::Cylinder;
     if (isTextured) {
-        reflector.Tooltip("size.x / size.y = 板の半幅 / 半高さ、size.z = 板の厚みの半分");
+        reflector.Tooltip("size.x / size.y = half width / half height of the plate, size.z = half thickness of the plate");
     } else if (isSegmentShape) {
-        reflector.Tooltip("size.x = 半径、size.y = 軸方向の長さの半分 (size.z は見ない)");
+        reflector.Tooltip("size.x = radius, size.y = half length along the axis (size.z is ignored)");
     }
     const bool hasDirection = source.shape == FluidSourceShape::Cone || source.shape == FluidSourceShape::Ring
         || isTextured || isSegmentShape;
     reflector.FieldIf("direction", source.direction, hasDirection,
-              "cone の開く向き / ring・texture の法線 / capsule・cylinder の軸 (長さは問わない)。"
-              "texture は (0,0,1) で画像が正面を向く");
+              "Opening direction of a cone / normal of ring and texture / axis of capsule and cylinder (length is ignored). "
+              "For texture, (0,0,1) makes the image face the front.");
     reflector.BeginField("texture", "texture");
     reflector.SetFieldVisible(isTextured);
     reflector.SetFileExtensions(".sprite,.png,.tga,.jpg,.jpeg");
     reflector.Field("texture", source.texture);
-    if (isTextured) reflector.Tooltip("256×256 に縮めて使う。縦横比は size.x / size.y が持つ。"
-                            "Sprite ならそのコマだけを切り抜く");
+    if (isTextured) reflector.Tooltip("Downscaled to 256x256 for use. The aspect ratio is carried by size.x / size.y. "
+                            "For a Sprite, only that frame is cropped out.");
     reflector.EndField();
-    FloatRangeIf(reflector, "density", source.density, 0.0f, 100.0f, !isLiquid, "1 秒あたりに足す量");
+    FloatRangeIf(reflector, "density", source.density, 0.0f, 100.0f, !isLiquid, "Amount added per second.");
     FloatRangeIf(reflector, "temperature", source.temperature, 0.0f, 100.0f, !isLiquid);
     FloatRangeIf(reflector, "fuel", source.fuel, 0.0f, 100.0f, !isLiquid);
-    FloatRangeIf(reflector, "noise", source.noise, 0.0f, 1.0f, !isLiquid, "注入量をノイズで揺らす");
+    FloatRangeIf(reflector, "noise", source.noise, 0.0f, 1.0f, !isLiquid, "Perturbs the injected amount with noise.");
     reflector.Field("velocity", source.velocity);
-    reflector.Tooltip(isLiquid ? "撃ち出す速度 [領域単位/秒]" : "発生源の中の流速。0 なら流速には触らない");
+    reflector.Tooltip(isLiquid ? "Launch velocity [domain units/s]." : "Flow velocity inside the source. 0 leaves the flow velocity untouched.");
     reflector.FloatRange("start_time", source.startTime, 0.0f, 60.0f);
     reflector.FloatRange("duration", source.duration, 0.0f, 60.0f);
-    reflector.Tooltip(isLiquid ? "0 なら start_time に一斉に出す" : "0 は最後まで出し続ける");
+    reflector.Tooltip(isLiquid ? "0 emits everything at once at start_time." : "0 keeps emitting until the end.");
     reflector.FloatRange("color_key", source.colorKey, 0.0f, 1.0f);
-    reflector.Tooltip(isLiquid ? "render.albedo_ramp のどの色で描くか (粒子ごとに持つ)。use_albedo_ramp が false なら効かない"
-                     : "render.albedo_ramp のどの色で描くか (煙に乗って運ばれ、混ざると色も混ざる)。"
-                       "use_albedo_ramp が false なら効かない");
-    FloatRangeIf(reflector, "spread", source.spread, 0.0f, 1.0f, isLiquid, "撃ち出す速度の大きさに対するばらつき");
-    IntRangeIf(reflector, "count", source.count, 1, 20000, isLiquid, "撃ち出す総数");
+    reflector.Tooltip(isLiquid ? "Which color of render.albedo_ramp to draw with (stored per particle). Has no effect if use_albedo_ramp is false."
+                     : "Which color of render.albedo_ramp to draw with (carried along by the smoke; colors mix when the smoke mixes). "
+                       "Has no effect if use_albedo_ramp is false.");
+    FloatRangeIf(reflector, "spread", source.spread, 0.0f, 1.0f, isLiquid, "Variation of the launch speed magnitude.");
+    IntRangeIf(reflector, "count", source.count, 1, 20000, isLiquid, "Total number of particles launched.");
     ReflectMotion(source.motion, reflector);
     ReflectAmount(source.amount,
-                  isLiquid ? "density / temperature / fuel に掛かる倍率。キーが無ければ 1 "
-                           "(液体はこの 3 つを使わないので効かない — 撒く量は count と duration が決める)"
-                         : "density / temperature / fuel に掛かる倍率。キーが無ければ 1。"
-                           "位置と撃ち出す速度には掛からない (動きは motion が持つ)",
+                  isLiquid ? "Multiplier applied to density / temperature / fuel. 1 if there are no keys. "
+                           "(Liquids do not use these three, so it has no effect; the amount emitted is decided by count and duration.)"
+                         : "Multiplier applied to density / temperature / fuel. 1 if there are no keys. "
+                           "It does not affect position or launch velocity (movement is handled by motion).",
                   reflector);
 }
 
@@ -212,24 +212,24 @@ void ReflectForce(FluidForce& force, scene::IReflector& reflector)
     reflector.Field("name", force.name);
     ReflectEnum(reflector, "type", force.type, labels::FORCE_TYPE);
     reflector.Field("center", force.center);
-    reflector.Tooltip("領域を各軸 [-1,1] に正規化した座標");
+    reflector.Tooltip("Coordinates normalized to [-1,1] on each axis of the domain.");
     const bool hasDirection = force.type == FluidForceType::Wind || force.type == FluidForceType::Vortex;
-    reflector.FieldIf("direction", force.direction, hasDirection, "wind: 向き / vortex: 回転軸 (2D では常に画面の奥行き軸)");
+    reflector.FieldIf("direction", force.direction, hasDirection, "wind: direction / vortex: rotation axis (always the screen depth axis in 2D)");
     // 負を許すのは 2D の vortex の回り方を逆にする手段がこれしか無いため (軸は奥行きに固定)。
     reflector.FloatRange("strength", force.strength, -50.0f, 50.0f);
-    reflector.Tooltip("加速度 [領域単位/秒²]。負で逆向き。drag は減衰係数 [1/秒] (0 以上)");
+    reflector.Tooltip("Acceleration [domain units/s^2]. Negative reverses the direction. For drag, the damping coefficient [1/s] (0 or more).");
     reflector.FloatRange("radius", force.radius, 0.0f, 4.0f);
-    reflector.Tooltip("影響半径。0 は領域全体に一様");
+    reflector.Tooltip("Influence radius. 0 applies uniformly to the whole domain.");
     FloatRangeIf(reflector, "falloff_power", force.falloffPower, 0.1f, 8.0f, force.radius > 0.0f,
-                 "influence = (1 - 距離/radius)^falloff_power");
+                 "influence = (1 - distance/radius)^falloff_power");
     const bool isNoise = force.type == FluidForceType::Noise;
-    FloatRangeIf(reflector, "noise_frequency", force.noiseFrequency, 0.1f, 32.0f, isNoise, "領域幅あたりの山の数");
-    FloatRangeIf(reflector, "noise_speed", force.noiseSpeed, 0.0f, 10.0f, isNoise, "ノイズが流れる速さ");
+    FloatRangeIf(reflector, "noise_frequency", force.noiseFrequency, 0.1f, 32.0f, isNoise, "Number of peaks per domain width.");
+    FloatRangeIf(reflector, "noise_speed", force.noiseSpeed, 0.0f, 10.0f, isNoise, "Speed at which the noise scrolls.");
     reflector.FloatRange("start_time", force.startTime, 0.0f, 60.0f);
     reflector.FloatRange("duration", force.duration, 0.0f, 60.0f);
-    reflector.Tooltip("0 はずっと効く");
+    reflector.Tooltip("0 stays in effect forever.");
     ReflectMotion(force.motion, reflector);
-    ReflectAmount(force.amount, "strength に掛かる倍率。キーが無ければ 1", reflector);
+    ReflectAmount(force.amount, "Multiplier applied to strength. 1 if there are no keys.", reflector);
 }
 
 void ReflectCollider(FluidCollider& collider, bool isLiquid, scene::IReflector& reflector)
@@ -237,23 +237,23 @@ void ReflectCollider(FluidCollider& collider, bool isLiquid, scene::IReflector& 
     reflector.Field("enabled", collider.enabled);
     reflector.Field("name", collider.name);
     ReflectEnum(reflector, "shape", collider.shape, labels::COLLIDER_SHAPE);
-    reflector.Tooltip("sphere: size.x = 半径 / box: size = 各軸の半分 (回転なし) / "
-              "plane: center を通り direction を法線とする面。裏側がすべて固体 / "
-              "capsule: size.x = 半径、size.y = 芯の半分の長さ (両端は半球) / cylinder: size.x = 半径、size.y = 半分の高さ");
+    reflector.Tooltip("sphere: size.x = radius / box: size = half extent per axis (no rotation) / "
+              "plane: a plane through center with direction as its normal; everything behind it is solid / "
+              "capsule: size.x = radius, size.y = half length of the core (hemispherical ends) / cylinder: size.x = radius, size.y = half height");
     reflector.Field("center", collider.center);
-    reflector.Tooltip("領域を各軸 [-1,1] に正規化した座標");
+    reflector.Tooltip("Coordinates normalized to [-1,1] on each axis of the domain.");
     const bool isPlane = collider.shape == FluidColliderShape::Plane;
     const bool isSegmentShape =
         collider.shape == FluidColliderShape::Capsule || collider.shape == FluidColliderShape::Cylinder;
     reflector.FieldIf("size", collider.size, !isPlane,
-              isSegmentShape ? "size.x = 半径、size.y = 軸方向の長さの半分 (size.z は見ない)"
-                      : "sphere: size.x = 半径 / box: 各軸の半分");
+              isSegmentShape ? "size.x = radius, size.y = half length along the axis (size.z is ignored)"
+                      : "sphere: size.x = radius / box: half extent per axis");
     reflector.FieldIf("direction", collider.direction, isPlane || isSegmentShape,
-              isSegmentShape ? "軸の向き。長さは問わない (0 なら上向き)" : "面の法線。こちら側が流体 (長さは問わない)");
-    FloatRangeIf(reflector, "friction", collider.friction, 0.0f, 2.0f, isLiquid, "表面に沿った速度を落とす強さ");
+              isSegmentShape ? "Axis direction. Length is ignored (0 means up)." : "Plane normal. The fluid is on this side (length is ignored).");
+    FloatRangeIf(reflector, "friction", collider.friction, 0.0f, 2.0f, isLiquid, "How strongly velocity along the surface is reduced.");
     reflector.FloatRange("start_time", collider.startTime, 0.0f, 60.0f);
     reflector.FloatRange("duration", collider.duration, 0.0f, 60.0f);
-    reflector.Tooltip("0 はずっと居る");
+    reflector.Tooltip("0 stays forever.");
     ReflectMotion(collider.motion, reflector);
 }
 
@@ -272,7 +272,7 @@ void ReflectRamp(const char* name, FluidColorRamp& ramp, bool isVisible, const c
         reflector.BeginObjectElement(index);
         // ColorField にしないのは、カラーピッカーが 1 を超える値 (HDR の芯) を丸めてしまうため。
         reflector.Field("color", stop.color);
-        reflector.Tooltip("リニア (HDR 可)");
+        reflector.Tooltip("Linear (HDR allowed)");
         reflector.FloatRange("position", stop.position, 0.0f, 1.0f);
         reflector.Tooltip(positionTooltip);
         reflector.EndObjectElement();
@@ -293,23 +293,23 @@ void ReflectRender(FluidRenderSettings& renderSettings, bool isLiquid, scene::IR
     reflector.FloatRange("fire_kelvin", renderSettings.fireKelvin, 500.0f, 6000.0f);
     reflector.FloatRange("fire_intensity", renderSettings.fireIntensity, 0.0f, 10.0f);
     reflector.Field("use_emission_ramp", renderSettings.useEmissionRamp);
-    reflector.Tooltip("温度 (0〜1) → 発光の色を emission_ramp で決める。false なら fire は黒体、glow は smoke_color");
+    reflector.Tooltip("Temperature (0-1) -> emission color decided by emission_ramp. If false, fire uses blackbody and glow uses smoke_color.");
     ReflectRamp("emission_ramp", renderSettings.emissionRamp, renderSettings.useEmissionRamp,
-                "温度 (0〜1) のどこに置くか。昇順に並べる", reflector);
+                "Where it sits in temperature (0-1). Keep in ascending order.", reflector);
     reflector.Field("use_albedo_ramp", renderSettings.useAlbedoRamp);
-    reflector.Tooltip("発生源の color_key (0〜1) → 煙 / 液の地の色を albedo_ramp で決める。"
-              "false なら smoke_color (glow では発光色) / liquid_color の 1 色");
+    reflector.Tooltip("The source's color_key (0-1) -> base color of smoke / liquid decided by albedo_ramp. "
+              "If false, a single color: smoke_color (emission color for glow) / liquid_color.");
     ReflectRamp("albedo_ramp", renderSettings.albedoRamp, renderSettings.useAlbedoRamp,
-                "color_key (0〜1) のどこに置くか。昇順に並べる", reflector);
+                "Where it sits in color_key (0-1). Keep in ascending order.", reflector);
     reflector.ColorField("liquid_color", renderSettings.liquidColor);
     reflector.FloatRange("liquid_radius_scale", renderSettings.liquidRadiusScale, 0.5f, 6.0f);
     reflector.FloatRange("liquid_threshold", renderSettings.liquidThreshold, 0.05f, 2.0f);
     reflector.FloatRange("specular", renderSettings.specular, 0.0f, 2.0f);
-    FloatRangeIf(reflector, "liquid_softness", renderSettings.liquidSoftness, 0.005f, 0.5f, isLiquid, "3D の液面: 縁の柔らかさ (密度の幅)");
+    FloatRangeIf(reflector, "liquid_softness", renderSettings.liquidSoftness, 0.005f, 0.5f, isLiquid, "3D liquid surface: edge softness (density width).");
     FloatRangeIf(reflector, "liquid_extinction", renderSettings.liquidExtinction, 0.0f, 200.0f, isLiquid,
-                 "3D の液面: 濃さ。大きいほど不透明 (血)、小さいほど透ける (水)");
-    FloatRangeIf(reflector, "liquid_gloss", renderSettings.liquidGloss, 1.0f, 512.0f, isLiquid, "3D の液面: 鏡面反射の鋭さ");
-    FloatRangeIf(reflector, "liquid_fresnel", renderSettings.liquidFresnel, 0.0f, 0.2f, isLiquid, "3D の液面: 正面から見た反射率 (水 0.02)");
+                 "3D liquid surface: thickness. Larger is more opaque (blood), smaller is more transparent (water).");
+    FloatRangeIf(reflector, "liquid_gloss", renderSettings.liquidGloss, 1.0f, 512.0f, isLiquid, "3D liquid surface: sharpness of specular reflection.");
+    FloatRangeIf(reflector, "liquid_fresnel", renderSettings.liquidFresnel, 0.0f, 0.2f, isLiquid, "3D liquid surface: reflectance viewed head-on (water 0.02).");
 }
 
 void ReflectOutput(FluidOutputSettings& output, scene::IReflector& reflector)
@@ -332,15 +332,15 @@ void ReflectOutput(FluidOutputSettings& output, scene::IReflector& reflector)
 void ReflectBake(FluidBakeSettings& bake, scene::IReflector& reflector)
 {
     ReflectEnum(reflector, "mode", bake.mode, labels::BAKE_MODE);
-    reflector.Tooltip("2d は .fluid の Bake (2D ソルバー)、3d は Volume Flipbook Baker (3D で解いてレイマーチ)");
+    reflector.Tooltip("2d uses the .fluid Bake (2D solver); 3d uses the Volume Flipbook Baker (solved in 3D and ray-marched).");
     reflector.IntRange("volume_resolution", bake.volumeResolution, 16, 160);
-    reflector.Tooltip("3D の格子の 1 辺。GPU は 160、CPU は 96 まで");
+    reflector.Tooltip("Side length of the 3D grid. Up to 160 on GPU, 96 on CPU.");
     reflector.IntRange("ray_steps", bake.raySteps, 32, 512);
-    reflector.Tooltip("視線 1 本の標本数。volume_resolution の 2 倍が目安 (据え置きだと格子を上げても絵が変わらない)");
+    reflector.Tooltip("Samples per view ray. About twice volume_resolution is a good guide (leaving it fixed means raising the grid does not change the image).");
     reflector.IntRange("shadow_steps", bake.shadowSteps, 4, 64);
-    reflector.Tooltip("影の行進の標本数。増やすと影の縞が減るが、焼き時間は ray_steps との積で増える");
+    reflector.Tooltip("Samples for the shadow march. Raising it reduces shadow banding, but bake time grows with the product with ray_steps.");
     ReflectEnum(reflector, "solver", bake.solver, labels::BAKE_SOLVER);
-    reflector.Tooltip("3D で解くソルバー。液体の gpu は GPU の粒子ソルバー (新しく検証中。液体のプリセットは cpu)");
+    reflector.Tooltip("Solver used in 3D. For liquids, gpu is the GPU particle solver (newly under validation; liquid presets use cpu).");
     reflector.FloatRange("density_scale", bake.densityScale, 0.01f, 20.0f);
     reflector.IntRange("scattering_octaves", bake.scatteringOctaves, 1, 8);
     reflector.FloatRange("sky_occlusion", bake.skyOcclusion, 0.0f, 1.0f);

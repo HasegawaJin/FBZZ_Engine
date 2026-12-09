@@ -105,16 +105,16 @@ public:
 
     const char* WhatToLookFor() const override
     {
-        return "小さい灰点が入力、青点が包みの頂点、細線が面の稜線、黄矢印が探索方向、\n"
-               "その先の赤点が SupportPoint が返した頂点。\n"
-               "・«包みの外に出た入力点» が 0 のままであること。1 個でも出たら Quickhull の欠陥\n"
-               "・内側にある入力点が青くならないこと (無駄な頂点を抱えていない)\n"
-               "・方向を回したとき、赤点が «その向きで一番遠い頂点» から動かないこと。\n"
-               "  途中で内側の点へ飛ぶと GJK が誤った距離を出す\n"
-               "・同一平面 / 一直線 / 同一点 を選んでも落ちず、頂点数が 0 にならないこと。\n"
-               "  退化した点群は実データ (板ポリのメッシュ、潰れたスケール) で普通に来る\n"
-               "・点数を頂点上限 (64) より増やしても、上限で頭打ちになるだけで形が壊れないこと\n"
-               "回転させると奥行きが読める。止めて方向を回すとサポート点だけを追える。";
+        return "Small gray points are the input, blue points are the hull vertices, thin lines are face edges, yellow arrows are the search direction,\n"
+               "and the red point at its tip is the vertex returned by SupportPoint.\n"
+               "- The number of input points outside the hull stays 0. Even one means a Quickhull defect\n"
+               "- Interior input points do not turn blue (no wasted vertices are kept)\n"
+               "- When the direction is rotated, the red point stays on the vertex farthest in that direction.\n"
+               "  If it jumps to an interior point midway, GJK produces a wrong distance\n"
+               "- Choosing coplanar / collinear / identical points does not crash, and the vertex count never becomes 0.\n"
+               "  Degenerate point sets are common in real data (flat-quad meshes, collapsed scales)\n"
+               "- Raising the point count beyond the vertex cap (64) only saturates at the cap and does not break the shape\n"
+               "Rotating reveals depth. Stop and rotate the direction to follow only the support point.";
     }
 
     void Reset() override
@@ -140,10 +140,10 @@ public:
     void DetectAnomalies(AnomalyLog& log) override
     {
         log.ReportIf(!m_points.empty() && m_worldVerts.empty(), Severity::Error,
-                     "入力 %zu 点に対して包みの頂点が 0", m_points.size());
+                     "The hull has 0 vertices for %zu input points", m_points.size());
 
         for (const math::Vector3& vertex : m_worldVerts)
-            if (!log.CheckFinite("包みの頂点", vertex, 1.0e4f)) {
+            if (!log.CheckFinite("Hull vertices", vertex, 1.0e4f)) {
                 return;
             }
 
@@ -152,11 +152,11 @@ public:
             const std::array<uint32_t, 3>& face = m_faces[i];
             if (face[0] >= m_worldVerts.size() || face[1] >= m_worldVerts.size()
                 || face[2] >= m_worldVerts.size()) {
-                log.Report(Severity::Error, "面 %zu が範囲外の頂点を指している", i);
+                log.Report(Severity::Error, "Face %zu refers to an out-of-range vertex", i);
                 continue;
             }
             log.ReportIf(face[0] == face[1] || face[1] == face[2] || face[2] == face[0],
-                         Severity::Error, "面 %zu が同じ頂点を 2 度使っている (法線が作れない)", i);
+                         Severity::Error, "Face %zu uses the same vertex twice (no normal can be built)", i);
         }
 
         // 頂点上限を超えた点は BuildHull が入力ごと捨てる。捨てた点が包みの外に残るのは
@@ -164,13 +164,13 @@ public:
         const Severity coverage = Truncated() ? Severity::Warning : Severity::Error;
 
         log.ReportIf(m_outsideCount > 0, coverage,
-                     "包みの外に出た入力点が %d 個 (最大 %.4f m)%s", m_outsideCount, m_worstOutside,
-                     Truncated() ? " ── 頂点上限で捨てた点なら正常" : "");
+                     "%d input points are outside the hull (max %.4f m)%s", m_outsideCount, m_worstOutside,
+                     Truncated() ? " -- normal if the points were discarded by the vertex cap" : "");
 
         // サポート関数の定義そのもの。どの入力点にも負けてはいけない。
         const math::Vector3 direction = Direction();
         const math::Vector3 support   = SupportPoint();
-        if (!log.CheckFinite("サポート点", support, 1.0e4f)) {
+        if (!log.CheckFinite("Support point", support, 1.0e4f)) {
             return;
         }
 
@@ -179,7 +179,7 @@ public:
         for (const math::Vector3& p : m_rotatedPoints)
             rival = (std::max)(rival, math::Vector3::Dot(p, direction));
         log.ReportIf(rival > best + 1.0e-3f, coverage,
-                     "サポート点より %.4f m 遠い入力点がある", rival - best);
+                     "An input point is %.4f m farther than the support point", rival - best);
     }
 
     void DrawControls() override
@@ -187,46 +187,46 @@ public:
         bool dirty = false;
 
         int shape = static_cast<int>(m_shape);
-        if (ImGui::Combo("点群", &shape,
-                         "箱の中の乱数\0球面\0立方体の角 + 内側\0同一平面\0一直線\0同一点\0")) {
+        if (ImGui::Combo("Point set", &shape,
+                         "Random in a box\0Sphere surface\0Cube corners + interior\0Coplanar\0Collinear\0Identical points\0")) {
             m_shape = static_cast<CloudShape>(shape);
             dirty   = true;
         }
-        dirty |= ImGui::SliderInt("点数", &m_count, 1, 200);
-        dirty |= ImGui::SliderInt("乱数の種", &m_seed, 0, 64);
+        dirty |= ImGui::SliderInt("Point count", &m_count, 1, 200);
+        dirty |= ImGui::SliderInt("Random seed", &m_seed, 0, 64);
         if (dirty) {
             Rebuild();
         }
 
         ImGui::Separator();
-        ImGui::Checkbox("回す", &m_spin);
-        if (!m_spin && ImGui::SliderFloat("角度", &m_angle, 0.0f, 6.283f, "%.2f rad")) {
+        ImGui::Checkbox("Rotate", &m_spin);
+        if (!m_spin && ImGui::SliderFloat("Angle", &m_angle, 0.0f, 6.283f, "%.2f rad")) {
             Transform();
         }
-        ImGui::Checkbox("入力点を表示", &m_showInput);
-        ImGui::SliderFloat("探索方向", &m_dirAngle, 0.0f, 6.283f, "%.2f rad");
+        ImGui::Checkbox("Show input points", &m_showInput);
+        ImGui::SliderFloat("Search direction", &m_dirAngle, 0.0f, 6.283f, "%.2f rad");
 
         ImGui::Separator();
-        ImGui::Text("入力 %zu 点 → 包みの頂点 %zu / 面 %zu",
+        ImGui::Text("%zu input points -> %zu hull vertices / %zu faces",
                     m_points.size(), m_worldVerts.size(), m_faces.size());
         if (static_cast<int>(m_worldVerts.size()) >= physics::ConvexHullCollider::MAX_HULL_VERTS)
             ImGui::TextColored({ 1.0f, 0.72f, 0.36f, 1.0f },
-                               "頂点上限 %d に達している (これ以上は取りこぼす)",
+                               "The vertex cap of %d has been reached (further points are dropped)",
                                physics::ConvexHullCollider::MAX_HULL_VERTS);
 
         if (m_outsideCount > 0)
             ImGui::TextColored({ 1.0f, 0.36f, 0.41f, 1.0f },
-                               "包みの外に出た入力点 %d 個 (最大 %.4f m)",
+                               "%d input points outside the hull (max %.4f m)",
                                m_outsideCount, m_worstOutside);
         else
-            ImGui::TextColored({ 0.48f, 0.90f, 0.55f, 1.0f }, "すべての入力点が包みの内側");
+            ImGui::TextColored({ 0.48f, 0.90f, 0.55f, 1.0f }, "All input points are inside the hull");
 
         if (m_faces.empty())
             ImGui::TextColored({ 0.74f, 0.77f, 0.81f, 1.0f },
-                               "面が 0 (退化した点群。GJK はサポート点だけで解く)");
+                               "0 faces (degenerate point set; GJK solves with the support point only)");
 
         const math::Vector3 support = SupportPoint();
-        ImGui::Text("サポート点 (%+.3f, %+.3f, %+.3f)", support.x, support.y, support.z);
+        ImGui::Text("Support point (%+.3f, %+.3f, %+.3f)", support.x, support.y, support.z);
     }
 
     void Draw(Viewport2D& view) override

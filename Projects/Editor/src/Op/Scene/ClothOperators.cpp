@@ -27,8 +27,8 @@ void RegisterClothOperators(OperatorRegistry& registry)
     op.id = "cloth.export_mesh";
     op.label = "Export Selected Mesh as Cloth";
     op.category = "Cloth";
-    op.desc = "選択した静的またはスキンメッシュを Cloth に保存する。スキンはボーン名・逆バインド・4 ウェイトも転送する。";
-    op.caution = "simulationAsset を指定すると、その低解像度布へ選択メッシュを結合する。両者は同じモデル空間に置く。submesh はローカルスロット番号。";
+    op.desc = "Saves the selected static or skinned mesh as a Cloth. For skins, bone names, inverse binds and 4 weights are also transferred.";
+    op.caution = "When simulationAsset is specified, the selected mesh is bound to that low-resolution cloth. Both must be in the same model space. submesh is a local slot index.";
     op.kind = OpKind::Action;
     OpParam submesh;
     submesh.name = "submesh";
@@ -68,16 +68,16 @@ void RegisterClothOperators(OperatorRegistry& registry)
             const int slot = args.GetInt("submesh", 0);
             const auto* mesh = slot >= 0 ? skin->SubmeshMesh(static_cast<size_t>(slot)) : nullptr;
             if (!mesh || !skin->model || !skin->model->skeleton) {
-                return OpResult::Err("NO_MESH", "有効なスキンメッシュの submesh を指定してください。");
+                return OpResult::Err("NO_MESH", "Specify a submesh of a valid skinned mesh.");
             }
             created = asset::CreateSkinnedClothAsset(*mesh, *skin->model->skeleton, {}, cloth);
         } else if (meshRenderer && meshRenderer->mesh) {
             created = asset::CreateClothAsset(*meshRenderer->mesh, {}, cloth);
         } else {
-            return OpResult::Err("NO_MESH", "メッシュを選択してください。");
+            return OpResult::Err("NO_MESH", "Select a mesh.");
         }
         if (!created) {
-            return OpResult::Err("INVALID_MESH", "形状・ボーン名・バインド行列・ウェイトを確認してください。モーフは転送しません。");
+            return OpResult::Err("INVALID_MESH", "Check the shape, bone names, bind matrices and weights. Morphs are not transferred.");
         }
         const auto simulationPath = args.GetString("simulationAsset");
         if (!simulationPath.empty()) {
@@ -86,13 +86,13 @@ void RegisterClothOperators(OperatorRegistry& registry)
                 ? asset::AssetDatabase::PathFromGuid(asset::AssetDatabase::GuidFromRef(simulationPath)) : simulationPath;
             const auto path = util::path_util::FromUtf8(context.ctx.projectRoot) / util::path_util::FromUtf8(reference);
             if (reference.empty() || !asset::LoadClothAssetFromFile(util::path_util::ToUtf8(path),simulation)) {
-                return OpResult::Err("INVALID_SIMULATION", "低解像度の .cloth を読み込めませんでした。");
+                return OpResult::Err("INVALID_SIMULATION", "Could not load the low-resolution .cloth.");
             }
             renderer::Mesh renderMesh;
             renderMesh.cpuVertices = cloth.vertices;
             renderMesh.cpuIndices = cloth.indices;
             if (!asset::BindClothRenderMesh(simulation,renderMesh,args.GetFloat("maxBindDistance",0.1f),bound)) {
-                return OpResult::Err("BIND_FAILED", "モデル空間・結合距離・形状を確認してください。探索上限は描画頂点数 × 物理三角形数で 2000 万です。");
+                return OpResult::Err("BIND_FAILED", "Check the model space, binding distance and shape. The search limit is 20 million (render vertex count x physics triangle count).");
             }
             cloth = std::move(bound);
         }
@@ -100,11 +100,11 @@ void RegisterClothOperators(OperatorRegistry& registry)
             / (asset::AssetDatabase::GenerateGuid() + ".cloth");
         const std::string filename = util::path_util::ToUtf8(path);
         if (!asset::SaveClothAssetToFile(filename, cloth)) {
-            return OpResult::Err("WRITE_FAILED", "布アセットを保存できませんでした。");
+            return OpResult::Err("WRITE_FAILED", "Could not save the cloth asset.");
         }
         const std::string guid = asset::AssetDatabase::GuidFromPath(filename);
         if (guid.empty()) {
-            return OpResult::Err("META_FAILED", "布は保存済みですが .meta を作成できませんでした: " + filename);
+            return OpResult::Err("META_FAILED", "The cloth was saved but the .meta could not be created: " + filename);
         }
         context.ctx.requests.Post(request::RefreshAssetBrowser{});
         context.ctx.requests.Post(request::RevealAsset{ filename, true });
@@ -118,7 +118,7 @@ void RegisterClothOperators(OperatorRegistry& registry)
     toggle.id = "cloth.paint_mode";
     toggle.label = "Paint Cloth Pins";
     toggle.category = "Cloth";
-    toggle.desc = "選択した布の固定点ブラシを切り替える。Shift で解除、奥の頂点も対象。";
+    toggle.desc = "Toggles the pin brush of the selected cloth. Shift releases pins, and vertices behind are also affected.";
     toggle.kind = OpKind::Action;
     toggle.poll = [](const OpContext& c, const OpArgs&) {
         auto* go = c.ctx.GetSelectedGO();
@@ -136,7 +136,7 @@ void RegisterClothOperators(OperatorRegistry& registry)
     paint.id = "cloth.paint_pins";
     paint.label = "Apply Cloth Pin Stroke";
     paint.category = "Cloth";
-    paint.desc = "空白区切りの物理質点番号を固定・解除する。1 ストロークを 1 件の Undo にする。";
+    paint.desc = "Pins or unpins the space-separated physics particle indices. One stroke is one Undo entry.";
     paint.kind = OpKind::Mutation;
     paint.undoLabel = "Paint Cloth Pins";
     OpParam node;
@@ -159,12 +159,12 @@ void RegisterClothOperators(OperatorRegistry& registry)
         auto* go = args.GetString("node").empty() ? c.ctx.GetSelectedGO() : c.ctx.activeScene->FindByGuid(args.GetString("node"));
         auto* cloth = go ? go->GetComponent<scene::ClothComponent>() : nullptr;
         if (!cloth || !cloth->enabled || !cloth->runtime.initialized || cloth->runtime.failed) {
-            return OpResult::Err("NOT_READY", "描画の初期化が完了した有効な布を選択してください。");
+            return OpResult::Err("NOT_READY", "Select a valid cloth whose rendering initialization has completed.");
         }
         if (cloth->runtime.appliedAsset != cloth->clothAssetPath
             || (cloth->clothAssetPath.empty() && (cloth->runtime.shape[2] != static_cast<float>(cloth->segments)
                 || (!cloth->overridePins && cloth->runtime.shape[4] != static_cast<float>((cloth->pinTop ? 1 : 0) | (cloth->pinLeft ? 2 : 0)))))) {
-            return OpResult::Err("NOT_READY", "形状変更後の再初期化を待ってください。");
+            return OpResult::Err("NOT_READY", "Wait for reinitialization after the shape change.");
         }
         const size_t count = cloth->runtime.restLocal.size();
         std::vector<bool> selected(count, false), fixed(count, false);
@@ -175,7 +175,7 @@ void RegisterClothOperators(OperatorRegistry& registry)
             int id = -1;
             const auto parsed = std::from_chars(token.data(), token.data() + token.size(), id);
             if (parsed.ec != std::errc{} || parsed.ptr != token.data() + token.size() || id < 0 || static_cast<size_t>(id) >= count) {
-                return OpResult::Err("BAD_PARTICLE", "質点番号が不正です。変更は適用されていません。");
+                return OpResult::Err("BAD_PARTICLE", "A particle index is invalid. No changes were applied.");
             }
             selected[id] = true;
             any = true;
@@ -185,14 +185,14 @@ void RegisterClothOperators(OperatorRegistry& registry)
         if (beforeOverride) {
             for (int id : before) {
                 if (id < 0 || static_cast<size_t>(id) >= count) {
-                    return OpResult::Err("BAD_PINS", "既存の固定点番号を修正してください。");
+                    return OpResult::Err("BAD_PINS", "Fix the existing pin indices.");
                 }
                 fixed[id] = true;
             }
         } else {
             for (uint32_t id : cloth->runtime.pins) {
                 if (id >= count) {
-                    return OpResult::Err("BAD_PINS", "布の再初期化を待ってください。");
+                    return OpResult::Err("BAD_PINS", "Wait for the cloth to reinitialize.");
                 }
                 fixed[id] = true;
             }
@@ -235,7 +235,7 @@ void RegisterClothOperators(OperatorRegistry& registry)
     distancePaint.id = "cloth.paint_max_distance";
     distancePaint.label = "Apply Cloth Max Distance Stroke";
     distancePaint.category = "Cloth";
-    distancePaint.desc = "質点ごとの最大移動距離 [m] を設定する。inherit=true で上書きを解除する。固定点・明示 attachment が優先。";
+    distancePaint.desc = "Sets the maximum travel distance [m] per particle. inherit=true clears the override. Pins and explicit attachments take priority.";
     distancePaint.kind = OpKind::Mutation;
     distancePaint.undoLabel = "Paint Cloth Max Distance";
     OpParam distance;
@@ -258,18 +258,18 @@ void RegisterClothOperators(OperatorRegistry& registry)
         if (!cloth || !cloth->enabled || !cloth->runtime.initialized || cloth->runtime.failed
             || cloth->runtime.appliedAsset != cloth->clothAssetPath
             || (cloth->clothAssetPath.empty() && cloth->runtime.shape[2] != static_cast<float>(cloth->segments))) {
-            return OpResult::Err("NOT_READY", "形状の初期化が完了した布を選択してください。");
+            return OpResult::Err("NOT_READY", "Select a cloth whose shape initialization has completed.");
         }
         const float value = args.GetFloat("distance",0.1f);
         if (!std::isfinite(value) || value < 0 || value > 100.0f) {
-            return OpResult::Err("BAD_DISTANCE", "距離は 0～100 m の有限値にしてください。");
+            return OpResult::Err("BAD_DISTANCE", "The distance must be a finite value between 0 and 100 m.");
         }
         const size_t count = cloth->runtime.restLocal.size();
         std::map<int,float> values;
         for (const auto& entry : cloth->maxDistances) {
             if (entry.particle < 0 || static_cast<size_t>(entry.particle) >= count || !std::isfinite(entry.distance)
                 || entry.distance < 0 || !values.emplace(entry.particle,entry.distance).second) {
-                return OpResult::Err("BAD_DISTANCES", "既存の質点番号・距離・重複を修正してください。");
+                return OpResult::Err("BAD_DISTANCES", "Fix the existing particle indices, distances and duplicates.");
             }
         }
         const auto original = values;
@@ -279,7 +279,7 @@ void RegisterClothOperators(OperatorRegistry& registry)
             int id = -1;
             const auto parsed = std::from_chars(token.data(),token.data()+token.size(),id);
             if (parsed.ec != std::errc{} || parsed.ptr != token.data()+token.size() || id < 0 || static_cast<size_t>(id) >= count) {
-                return OpResult::Err("BAD_PARTICLE", "質点番号が不正です。変更は適用されていません。");
+                return OpResult::Err("BAD_PARTICLE", "A particle index is invalid. No changes were applied.");
             }
             if (args.GetBool("inherit",false)) {
                 values.erase(id);
@@ -325,7 +325,7 @@ void RegisterClothOperators(OperatorRegistry& registry)
     motion.id = "cloth.set_motion";
     motion.label = "Adjust Cloth Motion";
     motion.category = "Cloth";
-    motion.desc = "曲がりやすさ・伸びやすさ・揺れの収まり・ワールド風速を一件のUndoで適用する。";
+    motion.desc = "Applies bending, stretching, damping and world wind speed as a single Undo entry.";
     motion.kind = OpKind::Mutation;
     motion.undoLabel = "Adjust Cloth Motion";
     motion.params = {node};
@@ -346,7 +346,7 @@ void RegisterClothOperators(OperatorRegistry& registry)
         auto* object = c.ctx.ResolveEditable(args.GetString("node").empty() ? c.ctx.GetSelectedGO() : c.ctx.activeScene->FindByGuid(args.GetString("node")));
         auto* cloth = object ? object->GetComponent<scene::ClothComponent>() : nullptr;
         if (!cloth) {
-            return OpResult::Err("NO_CLOTH", "編集できる布を選択してください。");
+            return OpResult::Err("NO_CLOTH", "Select a cloth that can be edited.");
         }
         const auto before = cloth->settings;
         auto after = before;
@@ -365,7 +365,7 @@ void RegisterClothOperators(OperatorRegistry& registry)
             after.windVelocity = args.GetVec3("windVelocity");
         }
         // 今回指定された布の係数と風速だけを検査する。
-        constexpr char INVALID_MOTION[] = "曲げ・伸び・減衰は0以上、風は有限の値で指定してください。";
+        constexpr char INVALID_MOTION[] = "Bending, stretching and damping must be 0 or more, and wind must be a finite value.";
         const auto nonnegative = [](float value) {
             return std::isfinite(value) && value >= 0.0f;
         };
@@ -397,12 +397,12 @@ void RegisterClothOperators(OperatorRegistry& registry)
                                const physics::ClothSettings& values, std::string& reason) {
             if (context->activeScene != owner || owner->GetRenderSceneGeneration() != generation
                 || owner->GetComponentLifetime<scene::ClothComponent>(entity) != lifetime) {
-                reason = "編集対象の布またはSceneが変わっています。";
+                reason = "The cloth or Scene being edited has changed.";
                 return false;
             }
             auto* target = owner->GetComponent<scene::ClothComponent>(entity);
             if (!target) {
-                reason = "編集対象の布が見つかりません。";
+                reason = "The cloth being edited was not found.";
                 return false;
             }
             if (bend) {

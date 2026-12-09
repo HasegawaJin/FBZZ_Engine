@@ -46,13 +46,13 @@ OpResult SaveMaterialAsset(OpContext& context, const OpArgs& args)
 {
     const std::string assetPath = args.GetString("path");
     if (assetPath.empty()) {
-        return OpResult::Err("NO_PATH", "保存する .mat のパスが指定されていません");
+        return OpResult::Err("NO_PATH", "The path of the .mat to save is not specified");
     }
 
     // 保存するのは Inspector が編集を確定した後の値。同じパスのハンドルは読み込みキャッシュで共有される。
     const auto handle = asset::AssetManager::Load<asset::MaterialAsset>(assetPath);
     if (!material_edit_detail::SaveAssetSnapshot(ToProjectAssetDiskPath(context.ctx.projectRoot, assetPath), handle)) {
-        return OpResult::Err("SAVE_FAILED", "マテリアルを保存できません: " + assetPath);
+        return OpResult::Err("SAVE_FAILED", "Could not save the material: " + assetPath);
     }
     context.ctx.requests.Post(request::RefreshAssetBrowser{});
     return OpResult::Ok();
@@ -64,7 +64,7 @@ OpResult SaveSelectionAsPrefab(OpContext& context, const OpArgs&)
     EditorContext& editor = context.ctx;
     scene::GameObject* primary = editor.GetSelectedGO();
     if (editor.activeScene == nullptr || editor.selectedEntities.empty() || primary == nullptr) {
-        return OpResult::Err("NO_SELECTION", "保存するオブジェクトが選択されていません");
+        return OpResult::Err("NO_SELECTION", "No object is selected to save");
     }
 
     // 保存先: <projectRoot>/Assets/Prefabs/<name>.prefab (重複時は連番付き)。
@@ -82,7 +82,7 @@ OpResult SaveSelectionAsPrefab(OpContext& context, const OpArgs&)
     // そのため保存と同時にインスタンスとして接続する。
     std::vector<scene::EntityID> connectedRoots;
     if (!PrefabSerializer::SaveSelectionAndConnect(*editor.activeScene, editor.selectedEntities, savePath, connectedRoots)) {
-        return OpResult::Err("SAVE_FAILED", "プレハブを保存できません: " + savePath);
+        return OpResult::Err("SAVE_FAILED", "Could not save the prefab: " + savePath);
     }
     editor.requests.Post(request::RefreshAssetBrowser{});
     if (editor.markSceneDirty) {
@@ -103,12 +103,12 @@ void RegisterAssetSaveOperators(OperatorRegistry& registry)
     saveMaterial.id = "material.asset.save";
     saveMaterial.label = "Save Material Asset";
     saveMaterial.category = "Asset";
-    saveMaterial.desc = "読み込み済みの .mat の現在値を、Assets 起点のパスが指すファイルへ保存する。";
+    saveMaterial.desc = "Saves the current values of the loaded .mat to the file at the given path relative to Assets.";
     saveMaterial.kind = OpKind::Action;
     OpParam path;
     path.name = "path";
     path.type = OpParamType::String;
-    path.desc = "保存する .mat の Assets 起点のパス";
+    path.desc = "Path of the .mat to save, relative to Assets";
     path.required = true;
     saveMaterial.params = {path};
     saveMaterial.exec = SaveMaterialAsset;
@@ -118,8 +118,8 @@ void RegisterAssetSaveOperators(OperatorRegistry& registry)
     savePrefab.id = "prefab.save_selection";
     savePrefab.label = "Save Selection as Prefab";
     savePrefab.category = "Prefab";
-    savePrefab.desc = "選択中のオブジェクトを Assets/Prefabs へ .prefab として保存し、元のオブジェクトをそのインスタンスとして接続する。";
-    savePrefab.caution = "保存先に同名があれば連番を付ける。ファイルの作成は Undo では消えない。";
+    savePrefab.desc = "Saves the selected object as a .prefab in Assets/Prefabs and connects the original object as its instance.";
+    savePrefab.caution = "If the destination already has the same name, a serial number is appended. Creating the file is not removed by Undo.";
     savePrefab.kind = OpKind::Action;
     savePrefab.poll = [](const OpContext& context, const OpArgs&) {
         return context.ctx.activeScene != nullptr && !context.ctx.selectedEntities.empty();

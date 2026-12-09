@@ -128,7 +128,7 @@ OpResult SearchEditorCatalog(const JsonValue& payload)
     const JsonValue* limitValue = payload.Find("limit");
     const int limit = std::clamp(limitValue != nullptr && limitValue->IsNumber() ? limitValue->AsInt() : 25, 1, 100);
     if (query.empty() && category.empty()) {
-        return OpResult::Err("BAD_ARG", "query / category のいずれかが必要です");
+        return OpResult::Err("BAD_ARG", "Either query or category is required.");
     }
 
     JsonValue catalog = BuildEditorCatalog();
@@ -203,11 +203,11 @@ JsonValue ShaderVarsToJson(const renderer::ShaderDescriptor& descriptor)
 OpResult DoShaderInspect(editor::EditorContext& ctx, const JsonValue& payload)
 {
     if (ctx.resources == nullptr) {
-        return OpResult::Err("NO_RENDERER", "ResourceManager がありません");
+        return OpResult::Err("NO_RENDERER", "ResourceManager is not available.");
     }
     const std::string path = StringField(payload, "path");
     if (path.empty()) {
-        return OpResult::Err("BAD_ARG", "path が必要です");
+        return OpResult::Err("BAD_ARG", "path is required.");
     }
 
     // `guid:` 参照も含めて AssetManager に解決させる (.mat の shader フィールドは guid 形式)。
@@ -215,7 +215,7 @@ OpResult DoShaderInspect(editor::EditorContext& ctx, const JsonValue& payload)
     const auto handle = ctx.resources->Shaders().Load(resolved.empty() ? path : resolved);
     const renderer::IShader* shader = handle.IsValid() ? ctx.resources->Get(handle) : nullptr;
     if (shader == nullptr) {
-        return OpResult::Err("SHADER_NOT_FOUND", "シェーダーを読み込めません: " + path);
+        return OpResult::Err("SHADER_NOT_FOUND", "Cannot load the shader: " + path);
     }
 
     const renderer::ShaderDescriptor& descriptor = shader->GetDescriptor();
@@ -238,10 +238,10 @@ OpResult DoShaderInspect(editor::EditorContext& ctx, const JsonValue& payload)
     }
     result.Set("textures", std::move(textures));
     result.Set("hint", JsonValue(std::string(
-        "writable=true の変数へ components 個の値を渡してください。配列要素順・行優先でパディング不要です。"
-        "構造体メンバーは name の完全名を使います。整数は整数値、bool は 0/1 を指定してください。"
-        "Script は SetValues、float4x4 は SetMatrix を使えます。未対応型は unsupportedReason を確認してください。"
-        "未使用変数はコンパイル時に消えるため、HLSL に書いてあってもここに出ないことがあります。")));
+        "Pass components values to a variable with writable=true. Array elements are in order, matrices are row-major, and no padding is needed. "
+        "For struct members use the full name in name. Give integers as integer values and bool as 0/1. "
+        "Script can use SetValues and float4x4 can use SetMatrix. For unsupported types, check unsupportedReason. "
+        "Unused variables are removed at compile time, so they may not appear here even if they are written in the HLSL.")));
     return OkJson(std::move(result));
 }
 
@@ -277,7 +277,7 @@ OpResult DoShaderCompileDiagnostics()
 OpResult DoEditorState(const editor::EditorContext& ctx)
 {
     if (ctx.playMode == nullptr) {
-        return OpResult::Err("NO_PLAY_MODE", "PlayModeController が未設定です");
+        return OpResult::Err("NO_PLAY_MODE", "PlayModeController is not set.");
     }
     JsonValue result = JsonValue::MakeObject();
     result.Set("playState", JsonValue(PlayStateName(*ctx.playMode)));
@@ -306,7 +306,7 @@ OpResult DoEditorState(const editor::EditorContext& ctx)
 OpResult DoUndoHistory(const editor::EditorContext& ctx, const JsonValue& payload)
 {
     if (ctx.undoStack == nullptr) {
-        return OpResult::Err("NO_UNDOSTACK", "UndoStack が未設定です");
+        return OpResult::Err("NO_UNDOSTACK", "UndoStack is not set.");
     }
     const JsonValue* limitValue = payload.Find("limit");
     const int limit = std::clamp(
@@ -347,7 +347,7 @@ int LogLevelRank(core::LogLevel level)
 OpResult DoConsoleLogs(const editor::EditorContext& ctx, const JsonValue& payload)
 {
     if (ctx.consoleSink == nullptr) {
-        return OpResult::Err("NO_CONSOLE", "ConsoleSink が未設定です");
+        return OpResult::Err("NO_CONSOLE", "ConsoleSink is not set.");
     }
     const std::string requestedLevel = StringField(payload, "minLevel");
     int minimumRank = 0;
@@ -625,7 +625,7 @@ JsonValue ManagedRequestJson(const editor::ManagedBuildRequest& request, bool in
 OpResult DoBuildStatus(editor::EditorContext& ctx, const JsonValue& payload)
 {
     if (ctx.buildConsole == nullptr) {
-        return OpResult::Err("NO_BUILD_CONSOLE", "BuildConsole が未設定です");
+        return OpResult::Err("NO_BUILD_CONSOLE", "BuildConsole is not set.");
     }
     const editor::BuildConsole& console = *ctx.buildConsole;
 
@@ -710,12 +710,12 @@ OpResult DoBuildStatus(editor::EditorContext& ctx, const JsonValue& payload)
     const JsonValue* requested = payload.Find("managedRequestId");
     if (requested) {
         if (!requested->IsString() || requested->AsString().empty()) {
-            return OpResult::Err("BAD_ARG", "managedRequestId は空でない要求 ID を指定してください");
+            return OpResult::Err("BAD_ARG", "managedRequestId must be a non-empty request ID.");
         }
         const editor::ManagedBuildRequest* request = ctx.managedScripts ?
             ctx.managedScripts->Builds().Find(requested->AsString()) : nullptr;
         if (!request) {
-            return OpResult::Err("MANAGED_REQUEST_NOT_FOUND", "要求 ID は現在のプロジェクトの履歴にありません");
+            return OpResult::Err("MANAGED_REQUEST_NOT_FOUND", "The request ID is not in the history of the current project.");
         }
         managed.Set("request", ManagedRequestJson(*request));
     }
@@ -798,7 +798,7 @@ OpResult DoBuildRun(editor::EditorContext& ctx, const JsonValue& payload, bool d
         result.Set("managedRequestId", JsonValue(request->managedRequestId));
         result.Set("sourceFingerprint", JsonValue(ManagedFingerprintText(request->sourceFingerprint)));
         result.Set("state", JsonValue(editor::ManagedBuildHistory::StateName(request->state)));
-        result.Set("poll", JsonValue("build_get_status(managedRequestId) の managed.request が terminal=true になるまで確認してください"));
+        result.Set("poll", JsonValue("Keep checking until managed.request of build_get_status(managedRequestId) reaches terminal=true."));
         return OkJson(std::move(result));
     }
     return OpResult::Err("BAD_ARG", "target must be managed or package.");
@@ -809,10 +809,10 @@ OpResult DoUndoRedo(editor::EditorContext& ctx, const std::string& type, bool dr
     // Operator へ移送済み。2 つ目の実装を残すと「実行できるか」の判定が AI 側だけ別式になるため、応答の形 (applied/description) は互換のまま維持する。
     /// @see Docs/design/editor-operator-model.md
     if (ctx.undoStack == nullptr) {
-        return OpResult::Err("NO_UNDOSTACK", "UndoStack が未設定です");
+        return OpResult::Err("NO_UNDOSTACK", "UndoStack is not set.");
     }
     if (ctx.operators == nullptr) {
-        return OpResult::Err("NO_REGISTRY", "Operator レジストリが未初期化です");
+        return OpResult::Err("NO_REGISTRY", "The Operator registry is not initialized.");
     }
 
     const bool isUndo = (type == "editor.undo");

@@ -64,7 +64,7 @@ OpParam NodeParameter()
     OpParam param;
     param.name = "node";
     param.type = OpParamType::NodeId;
-    param.desc = "対象地形。省略時は選択中";
+    param.desc = "Target terrain. Defaults to the selected one.";
     param.required = false;
     param.defaultValue = std::string{};
     return param;
@@ -78,17 +78,17 @@ std::unique_ptr<ICommand> MakeTerrainAssetPathCommand(EditorContext& context, st
     const auto apply = [editorContext, nodeId = std::move(nodeId)](const std::string& expected,
         const std::string& value, std::string& reason) {
         if (editorContext->activeScene == nullptr) {
-            reason = "編集対象のシーンがありません";
+            reason = "There is no scene to edit.";
             return false;
         }
         scene::GameObject* owner = editorContext->activeScene->FindByGuid(nodeId);
         auto* terrain = owner ? owner->GetComponent<scene::TerrainComponent>() : nullptr;
         if (terrain == nullptr) {
-            reason = "対象地形がありません";
+            reason = "There is no target terrain.";
             return false;
         }
         if (terrain->terrainAssetPath != expected) {
-            reason = "対象地形のアセットパスが変更されています";
+            reason = "The asset path of the target terrain has changed.";
             return false;
         }
         terrain->terrainAssetPath = value;
@@ -119,16 +119,16 @@ OpResult CreateTerrainAsset(OpContext& context, const OpArgs& args)
     auto* owner = ResolveTerrainOwner(context, args.GetString("node"));
     auto* terrain = owner ? owner->GetComponent<scene::TerrainComponent>() : nullptr;
     if (terrain == nullptr) {
-        return OpResult::Err("NO_TERRAIN", "対象に TerrainComponent がありません");
+        return OpResult::Err("NO_TERRAIN", "The target has no TerrainComponent.");
     }
     if (!terrain->terrainAssetPath.empty()) {
-        return OpResult::Err("ALREADY_LINKED", "すでにアセットへリンクされています: " + terrain->terrainAssetPath);
+        return OpResult::Err("ALREADY_LINKED", "Already linked to an asset: " + terrain->terrainAssetPath);
     }
 
     // 保存に失敗したときは何も変えない。先にファイルを書いてから、成功した場合だけパスを結ぶ。
     const std::string assetPath = UniqueTerrainAssetPath(context.ctx, owner->name);
     if (!scene::TerrainAssetSerializer::Save(*terrain, TerrainAssetDiskPath(context.ctx, assetPath))) {
-        return OpResult::Err("SAVE_FAILED", "地形アセットを保存できません: " + assetPath);
+        return OpResult::Err("SAVE_FAILED", "Cannot save the terrain asset: " + assetPath);
     }
 
     terrain->terrainAssetPath = assetPath;
@@ -150,13 +150,13 @@ OpResult SaveTerrainAsset(OpContext& context, const OpArgs& args)
 {
     auto* terrain = ResolveTerrain(context, args);
     if (terrain == nullptr) {
-        return OpResult::Err("NO_TERRAIN", "対象に TerrainComponent がありません");
+        return OpResult::Err("NO_TERRAIN", "The target has no TerrainComponent.");
     }
     if (terrain->terrainAssetPath.empty()) {
-        return OpResult::Err("NOT_LINKED", "地形アセットへリンクされていません");
+        return OpResult::Err("NOT_LINKED", "Not linked to a terrain asset.");
     }
     if (!scene::TerrainAssetSerializer::Save(*terrain, TerrainAssetDiskPath(context.ctx, terrain->terrainAssetPath))) {
-        return OpResult::Err("SAVE_FAILED", "地形アセットを保存できません: " + terrain->terrainAssetPath);
+        return OpResult::Err("SAVE_FAILED", "Cannot save the terrain asset: " + terrain->terrainAssetPath);
     }
     context.ctx.requests.Post(request::RefreshAssetBrowser{});
     return OpResult::Ok();
@@ -168,10 +168,10 @@ OpResult LoadTerrainAsset(OpContext& context, const OpArgs& args)
     auto* owner = ResolveTerrainOwner(context, args.GetString("node"));
     auto* terrain = owner ? owner->GetComponent<scene::TerrainComponent>() : nullptr;
     if (terrain == nullptr) {
-        return OpResult::Err("NO_TERRAIN", "対象に TerrainComponent がありません");
+        return OpResult::Err("NO_TERRAIN", "The target has no TerrainComponent.");
     }
     if (terrain->terrainAssetPath.empty()) {
-        return OpResult::Err("NOT_LINKED", "地形アセットへリンクされていません");
+        return OpResult::Err("NOT_LINKED", "Not linked to a terrain asset.");
     }
 
     // 読み込み前の値を Undo 用に控える。enabled と terrainAssetPath は読み込みの対象外。
@@ -179,7 +179,7 @@ OpResult LoadTerrainAsset(OpContext& context, const OpArgs& args)
     const bool enabled = terrain->enabled;
     const std::string assetPath = terrain->terrainAssetPath;
     if (!scene::TerrainAssetSerializer::Load(TerrainAssetDiskPath(context.ctx, assetPath), *terrain)) {
-        return OpResult::Err("LOAD_FAILED", "地形アセットを読み込めません: " + assetPath);
+        return OpResult::Err("LOAD_FAILED", "Cannot load the terrain asset: " + assetPath);
     }
     terrain->enabled = enabled;
     terrain->terrainAssetPath = assetPath;
@@ -220,7 +220,7 @@ std::string TerrainAssetDiskPath(const EditorContext& ctx, const std::string& as
 void RegisterTerrainAssetOperators(OperatorRegistry& registry)
 {
     EditorOperator create = TerrainAssetOperator("terrain.asset.create", "Create Terrain Asset", OpKind::Mutation);
-    create.desc = "新しい .terrain を作って現在の地形を保存し、地形をそのアセットへリンクする。";
+    create.desc = "Creates a new .terrain, saves the current terrain to it, and links the terrain to that asset.";
     create.poll = [](const OpContext& context, const OpArgs& args) {
         const auto* terrain = ResolveTerrain(context, args);
         return terrain != nullptr && terrain->terrainAssetPath.empty();
@@ -229,7 +229,7 @@ void RegisterTerrainAssetOperators(OperatorRegistry& registry)
     registry.Register(std::move(create));
 
     EditorOperator save = TerrainAssetOperator("terrain.asset.save", "Save Terrain Asset", OpKind::Action);
-    save.desc = "リンク先の .terrain へ現在の地形を上書き保存する。";
+    save.desc = "Overwrites the linked .terrain with the current terrain.";
     save.poll = [](const OpContext& context, const OpArgs& args) {
         const auto* terrain = ResolveTerrain(context, args);
         return terrain != nullptr && !terrain->terrainAssetPath.empty();
@@ -238,8 +238,8 @@ void RegisterTerrainAssetOperators(OperatorRegistry& registry)
     registry.Register(std::move(save));
 
     EditorOperator load = TerrainAssetOperator("terrain.asset.load", "Load Terrain Asset", OpKind::Mutation);
-    load.desc = "リンク先の .terrain を読み込んで地形を置き換える。";
-    load.caution = "現在の地形の編集内容は置き換わる。Undo で戻せる。";
+    load.desc = "Loads the linked .terrain and replaces the terrain.";
+    load.caution = "The current terrain edits will be replaced. Can be undone with Undo.";
     load.poll = [](const OpContext& context, const OpArgs& args) {
         const auto* terrain = ResolveTerrain(context, args);
         return terrain != nullptr && !terrain->terrainAssetPath.empty();

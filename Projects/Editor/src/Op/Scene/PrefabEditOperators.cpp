@@ -74,11 +74,11 @@ std::string FirstSelectionRootGuid(scene::Scene& scene, const std::vector<std::s
 void RegisterPrefabCreate(OperatorRegistry& registry)
 {
     EditorOperator op = scene_edit::MakeMutationOperator("prefab.create", "Create Prefab", "Prefab",
-        "選択 (または ids) から .prefab を作り、元のオブジェクトをそのインスタンスとして接続する。Hierarchy の保存と同じ SaveSelectionAndConnect を通す。",
+        "Creates a .prefab from the selection (or ids) and connects the original objects as its instances. Goes through the same SaveSelectionAndConnect as saving from the Hierarchy.",
         "Create Prefab");
     op.params = {
-        Param("path", OpParamType::String, "保存先 .prefab / .vfx のパス (projectRoot 相対。まだ存在しなくてよい)", true),
-        Param("ids", OpParamType::Data, "Prefab 化する GameObject の instanceId 配列。省略すると現在の選択", false),
+        Param("path", OpParamType::String, "Destination .prefab / .vfx path (relative to projectRoot; need not exist yet)", true),
+        Param("ids", OpParamType::Data, "Array of instanceIds of the GameObjects to make a Prefab. Defaults to the current selection when omitted", false),
     };
 
     op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
@@ -88,7 +88,7 @@ void RegisterPrefabCreate(OperatorRegistry& registry)
             return NoScene();
         }
         if (ctx.projectRoot.empty()) {
-            return OpResult::Err("NO_PROJECT", "projectRoot が未設定です");
+            return OpResult::Err("NO_PROJECT", "projectRoot is not set");
         }
 
         // 対象ノード: ids があればそれを、無ければ現在の選択を使う。
@@ -105,20 +105,20 @@ void RegisterPrefabCreate(OperatorRegistry& registry)
                 }
         }
         if (selectionGuids.empty()) {
-            return OpResult::Err("NO_SELECTION", "prefab 化する対象がありません (ids か選択を指定してください)");
+            return OpResult::Err("NO_SELECTION", "There is nothing to make into a prefab (specify ids or a selection)");
         }
 
         // 保存先 .prefab パスを projectRoot 配下へ正規化する (まだ存在しなくてよい)。
         const std::string requestedPath = args.GetString("path");
         if (requestedPath.empty()) {
-            return OpResult::Err("BAD_PATH", "保存先 path (.prefab) を指定してください");
+            return OpResult::Err("BAD_PATH", "Specify the destination path (.prefab)");
         }
         std::filesystem::path prefabPath;
         if (!ResolvePrefabPathUnderProject(ctx, requestedPath, prefabPath)) {
-            return OpResult::Err("BAD_PATH", "Prefab は projectRoot 配下を指定してください");
+            return OpResult::Err("BAD_PATH", "Specify a Prefab under projectRoot");
         }
         if (!IsInstantiableAssetExtension(util::StringUtils::ToLowerCopy(prefabPath.extension().string()))) {
-            return OpResult::Err("BAD_PATH", "保存先は .prefab / .vfx 拡張子にしてください");
+            return OpResult::Err("BAD_PATH", "The destination must have a .prefab / .vfx extension");
         }
 
         const std::string diskPath = prefabPath.generic_string();
@@ -177,7 +177,7 @@ GameObject* ResolvePrefabInstance(const OpContext& c, const OpArgs& args, std::s
         return nullptr;
     }
     if (c.ctx.projectRoot.empty()) {
-        failure = OpResult::Err("NO_PROJECT", "projectRoot が未設定です");
+        failure = OpResult::Err("NO_PROJECT", "projectRoot is not set");
         return nullptr;
     }
     id = args.GetString("node");
@@ -187,7 +187,7 @@ GameObject* ResolvePrefabInstance(const OpContext& c, const OpArgs& args, std::s
         return nullptr;
     }
     if (go->prefabAssetPath.empty()) {
-        failure = OpResult::Err("NOT_PREFAB_INSTANCE", "prefab インスタンスではありません: " + id);
+        failure = OpResult::Err("NOT_PREFAB_INSTANCE", "Not a prefab instance: " + id);
         return nullptr;
     }
     return go;
@@ -196,10 +196,10 @@ GameObject* ResolvePrefabInstance(const OpContext& c, const OpArgs& args, std::s
 void RegisterPrefabApply(OperatorRegistry& registry)
 {
     EditorOperator op = scene_edit::MakeMutationOperator("prefab.apply", "Apply Prefab", "Prefab",
-        "Prefab インスタンスの現在状態を元の .prefab へ書き戻し、同じ Prefab の他インスタンスへ伝播する。",
+        "Writes the current state of a Prefab instance back to the original .prefab and propagates it to other instances of the same Prefab.",
         "Apply Prefab");
-    op.caution = "元の .prefab ファイルを書き換える。Undo はアセットとシーンのスナップショットを書き戻す。";
-    op.params = { Param("node", OpParamType::NodeId, "Prefab インスタンスのルート", true) };
+    op.caution = "Rewrites the original .prefab file. Undo writes back the asset and scene snapshots.";
+    op.params = { Param("node", OpParamType::NodeId, "Root of the Prefab instance", true) };
 
     op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
         std::string id;
@@ -260,9 +260,9 @@ void RegisterPrefabApply(OperatorRegistry& registry)
 void RegisterPrefabRevert(OperatorRegistry& registry)
 {
     EditorOperator op = scene_edit::MakeMutationOperator("prefab.revert", "Revert Prefab", "Prefab",
-        "Prefab インスタンスを元の .prefab の定義へ戻す。ローカルの変更は失われる。", "Revert Prefab");
-    op.caution = "インスタンスのローカル変更を捨てる。Undo はシーンのスナップショットを書き戻す。";
-    op.params = { Param("node", OpParamType::NodeId, "Prefab インスタンスのルート", true) };
+        "Resets a Prefab instance to the definition of the original .prefab. Local changes are lost.", "Revert Prefab");
+    op.caution = "Discards local changes of the instance. Undo writes back the scene snapshot.";
+    op.params = { Param("node", OpParamType::NodeId, "Root of the Prefab instance", true) };
 
     op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
         std::string id;
@@ -311,11 +311,11 @@ void RegisterPrefabRevert(OperatorRegistry& registry)
 void RegisterPrefabInstantiateAsset(OperatorRegistry& registry)
 {
     EditorOperator op = scene_edit::MakeMutationOperator("prefab.instantiate_asset", "Instantiate Prefab As Saved", "Prefab",
-        ".prefab / .vfx をシーンへ実体化する。ルートの名前・ローカル配置・選択は変えず、parent を指定したときだけ親を付ける。",
+        "Instantiates a .prefab / .vfx into the scene. Does not change the root name, local placement or selection, and sets a parent only when parent is specified.",
         "Instantiate Prefab");
     op.params = {
-        Param("path", OpParamType::String, ".prefab / .vfx のパス (projectRoot 相対)", true),
-        Param("parent", OpParamType::String, "親の instanceId。省略するとルート", false),
+        Param("path", OpParamType::String, "Path of the .prefab / .vfx (relative to projectRoot)", true),
+        Param("parent", OpParamType::String, "instanceId of the parent. Defaults to the root when omitted", false),
     };
 
     op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
@@ -325,21 +325,21 @@ void RegisterPrefabInstantiateAsset(OperatorRegistry& registry)
             return NoScene();
         }
         if (ctx.projectRoot.empty()) {
-            return OpResult::Err("NO_PROJECT", "projectRoot が未設定です");
+            return OpResult::Err("NO_PROJECT", "projectRoot is not set");
         }
         const std::string requestedPath = args.GetString("path");
         const std::string parentId = args.GetString("parent");
         std::filesystem::path prefabPath;
         if (!ResolvePrefabPathUnderProject(ctx, requestedPath, prefabPath)) {
-            return OpResult::Err("BAD_PATH", "Prefab は projectRoot 配下を指定してください");
+            return OpResult::Err("BAD_PATH", "Specify a Prefab under projectRoot");
         }
         std::error_code ec;
         if (!IsInstantiableAssetExtension(util::StringUtils::ToLowerCopy(prefabPath.extension().string()))
             || !std::filesystem::is_regular_file(prefabPath, ec)) {
-            return OpResult::Err("PREFAB_NOT_FOUND", "Prefab が見つかりません: " + requestedPath);
+            return OpResult::Err("PREFAB_NOT_FOUND", "Prefab not found: " + requestedPath);
         }
         if (!parentId.empty() && scene->FindByGuid(parentId) == nullptr) {
-            return OpResult::Err("NODE_NOT_FOUND", "parent が見つかりません: " + parentId);
+            return OpResult::Err("NODE_NOT_FOUND", "parent was not found: " + parentId);
         }
 
         // 先頭ルートの instanceId は適用前に決める。応答の id を適用前に返せ、Redo も同じ ID を名乗る。

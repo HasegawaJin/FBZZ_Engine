@@ -101,7 +101,7 @@ OpResult FindSceneNodes(scene::Scene& activeScene, const JsonValue& payload)
     const JsonValue* propertiesValue = payload.Find("properties");
     if (name.empty() && tag.empty() && component.empty() && activeValue == nullptr
         && componentsValue == nullptr && propertiesValue == nullptr) {
-        return OpResult::Err("BAD_ARG", "検索条件が必要です");
+        return OpResult::Err("BAD_ARG", "A search condition is required.");
     }
 
     std::vector<std::string> requiredComponents;
@@ -118,14 +118,14 @@ OpResult FindSceneNodes(scene::Scene& activeScene, const JsonValue& payload)
     }
     for (const std::string& required : requiredComponents) {
         if (!component_reflection::IsPublicName(required)) {
-            return OpResult::Err("UNKNOWN_COMPONENT", "未知のコンポーネント: " + required);
+            return OpResult::Err("UNKNOWN_COMPONENT", "Unknown component: " + required);
         }
     }
     if (propertiesValue != nullptr && propertiesValue->IsArray()) {
         for (const JsonValue& filter : propertiesValue->AsArray()) {
             const std::string filterComponent = StringField(filter, "comp");
             if (!component_reflection::IsPublicName(filterComponent)) {
-                return OpResult::Err("UNKNOWN_COMPONENT", "未知のコンポーネント: " + filterComponent);
+                return OpResult::Err("UNKNOWN_COMPONENT", "Unknown component: " + filterComponent);
             }
         }
     }
@@ -133,11 +133,11 @@ OpResult FindSceneNodes(scene::Scene& activeScene, const JsonValue& payload)
     const JsonValue* limitValue = payload.Find("limit");
     int limit = 100;
     if (limitValue && (!limitValue->TryGetInt32(limit) || limit < 1 || limit > 500)) {
-        return OpResult::Err("BAD_ARG", "limit は 1..500 の page 件数です");
+        return OpResult::Err("BAD_ARG", "limit is a page size of 1..500.");
     }
     int64_t offset = 0;
     if (const JsonValue* start = payload.Find("offset"); start && (!start->TryGetInt64(offset) || offset < 0)) {
-        return OpResult::Err("BAD_ARG", "offset は 0 以上の整数です");
+        return OpResult::Err("BAD_ARG", "offset must be an integer of 0 or more.");
     }
     const std::string nameNeedle = util::StringUtils::ToLowerCopy(name);
     JsonValue matches = JsonValue::MakeArray();
@@ -298,21 +298,21 @@ JsonValue PhysicsHitToJson(scene::Scene& activeScene, const physics::RaycastHit&
 OpResult DoPhysicsRaycast(editor::EditorContext& ctx, const JsonValue& payload)
 {
     if (ctx.runtime == nullptr || ctx.activeScene == nullptr) {
-        return OpResult::Err("NO_PHYSICS", "Physics World または Scene が未設定です");
+        return OpResult::Err("NO_PHYSICS", "Physics World or Scene is not set.");
     }
     math::Vector3 origin;
     math::Vector3 direction;
     if (!ReadVec3(payload, "origin", origin) || !ReadVec3(payload, "direction", direction)) {
-        return OpResult::Err("BAD_ARG", "origin / direction が必要です");
+        return OpResult::Err("BAD_ARG", "origin / direction are required.");
     }
     if (direction.LengthSq() <= 0.00000001f) {
-        return OpResult::Err("BAD_ARG", "direction はゼロベクトルにできません");
+        return OpResult::Err("BAD_ARG", "direction cannot be a zero vector.");
     }
     const JsonValue* distanceValue = payload.Find("maxDistance");
     const float maxDistance = distanceValue != nullptr && distanceValue->IsNumber()
         ? static_cast<float>(distanceValue->AsNumber()) : 0.0f;
     if (maxDistance <= 0.0f) {
-        return OpResult::Err("BAD_ARG", "maxDistance は正数で指定してください");
+        return OpResult::Err("BAD_ARG", "maxDistance must be a positive number.");
     }
 
     physics::RaycastHit hit{};
@@ -332,17 +332,17 @@ OpResult DoPhysicsRaycast(editor::EditorContext& ctx, const JsonValue& payload)
 OpResult DoPhysicsOverlapSphere(editor::EditorContext& ctx, const JsonValue& payload)
 {
     if (ctx.runtime == nullptr || ctx.activeScene == nullptr) {
-        return OpResult::Err("NO_PHYSICS", "Physics World または Scene が未設定です");
+        return OpResult::Err("NO_PHYSICS", "Physics World or Scene is not set.");
     }
     math::Vector3 center;
     if (!ReadVec3(payload, "center", center)) {
-        return OpResult::Err("BAD_ARG", "center が必要です");
+        return OpResult::Err("BAD_ARG", "center is required.");
     }
     const JsonValue* radiusValue = payload.Find("radius");
     const float radius = radiusValue != nullptr && radiusValue->IsNumber()
         ? static_cast<float>(radiusValue->AsNumber()) : 0.0f;
     if (radius <= 0.0f) {
-        return OpResult::Err("BAD_ARG", "radius は正数で指定してください");
+        return OpResult::Err("BAD_ARG", "radius must be a positive number.");
     }
 
     JsonValue matches = JsonValue::MakeArray();
@@ -390,7 +390,7 @@ JsonValue CollisionEventToJson(scene::Scene& activeScene, const physics::Collisi
 OpResult DoPhysicsEvents(editor::EditorContext& ctx)
 {
     if (ctx.runtime == nullptr || ctx.activeScene == nullptr) {
-        return OpResult::Err("NO_PHYSICS", "Physics World または Scene が未設定です");
+        return OpResult::Err("NO_PHYSICS", "Physics World or Scene is not set.");
     }
     const physics::World& world = ctx.runtime->GetPhysicsWorld();
     JsonValue enter = JsonValue::MakeArray();
@@ -416,17 +416,17 @@ OpResult DoMaterialInspect(editor::EditorContext& ctx, const JsonValue& payload)
 {
     scene::Scene* sourceScene = ctx.activeScene;
     if (!sourceScene) {
-        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "No active scene.");
     }
     const uint64_t sourceGeneration = sourceScene->GetRenderSceneGeneration();
     const std::string id = StringField(payload, "id");
     GameObject* go = sourceScene->FindByGuid(id);
     if (!go) {
-        return OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
+        return OpResult::Err("NODE_NOT_FOUND", "NodeId not found: " + id);
     }
     auto* material = go->GetComponent<scene::MaterialComponent>();
     if (!material) {
-        return OpResult::Err("NOT_PRESENT", "MaterialComponent が装着されていません");
+        return OpResult::Err("NOT_PRESENT", "MaterialComponent is not attached.");
     }
     const auto sourceAuthoring = material->ReadAuthoring();
     (void)material->SyncMaterialAsset();
@@ -490,7 +490,7 @@ OpResult DoSceneValidate(editor::EditorContext& ctx)
 {
     namespace fs = std::filesystem;
     if (ctx.activeScene == nullptr) {
-        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "No active scene.");
     }
     JsonValue issues = JsonValue::MakeArray();
     std::unordered_map<std::string, std::vector<GameObject*>> names;
@@ -500,17 +500,17 @@ OpResult DoSceneValidate(editor::EditorContext& ctx)
     for (GameObject& go : ctx.activeScene->GameObjects()) {
         names[util::StringUtils::ToLowerCopy(go.name)].push_back(&go);
         if (go.instanceId.empty() || !guids.insert(go.instanceId).second) {
-            AddValidationIssue(issues, "error", "DUPLICATE_OR_EMPTY_ID", go, "NodeId が空または重複しています");
+            AddValidationIssue(issues, "error", "DUPLICATE_OR_EMPTY_ID", go, "NodeId is empty or duplicated.");
             ++errors;
         }
         if (!math::IsFinite(go.transform.position) || !math::IsFinite(go.transform.rotation)
             || !math::IsFinite(go.transform.scale) || !math::IsFinite(go.transform.worldPosition)) {
-            AddValidationIssue(issues, "error", "NON_FINITE_TRANSFORM", go, "Transform に NaN または Infinity があります");
+            AddValidationIssue(issues, "error", "NON_FINITE_TRANSFORM", go, "Transform contains NaN or Infinity.");
             ++errors;
         }
         if (std::abs(go.transform.scale.x) < 0.000001f || std::abs(go.transform.scale.y) < 0.000001f
             || std::abs(go.transform.scale.z) < 0.000001f) {
-            AddValidationIssue(issues, "warning", "ZERO_SCALE", go, "Transform scale に 0 があります");
+            AddValidationIssue(issues, "warning", "ZERO_SCALE", go, "Transform scale contains 0.");
             ++warnings;
         }
         if (!go.prefabAssetPath.empty()) {
@@ -519,7 +519,7 @@ OpResult DoSceneValidate(editor::EditorContext& ctx)
             const std::string resolvedPrefab = scene::ResolvePrefabAssetPath(go.prefabAssetPath, ctx.projectRoot);
             if (resolvedPrefab.empty() || !ResolveProjectFile(ctx, resolvedPrefab, prefabPath, relative)
                 || !fs::is_regular_file(prefabPath)) {
-                AddValidationIssue(issues, "error", "BROKEN_PREFAB", go, "Prefab 参照が見つかりません: " + go.prefabAssetPath);
+                AddValidationIssue(issues, "error", "BROKEN_PREFAB", go, "Prefab reference not found: " + go.prefabAssetPath);
                 ++errors;
             }
         }
@@ -527,7 +527,7 @@ OpResult DoSceneValidate(editor::EditorContext& ctx)
             const auto materialPath = asset::AssetManager::ResolveAssetPath(material->GetMaterialPath());
             std::error_code ec;
             if (materialPath.empty() || !fs::is_regular_file(util::path_util::FromUtf8(materialPath), ec)) {
-                AddValidationIssue(issues, "error", "BROKEN_MATERIAL", go, "Material 参照が見つかりません: " + material->GetMaterialPath());
+                AddValidationIssue(issues, "error", "BROKEN_MATERIAL", go, "Material reference not found: " + material->GetMaterialPath());
                 ++errors;
             }
         }
@@ -535,7 +535,7 @@ OpResult DoSceneValidate(editor::EditorContext& ctx)
             fs::path controllerPath;
             std::string relative;
             if (!ResolveProjectFile(ctx, animator->controllerPath, controllerPath, relative) || !fs::is_regular_file(controllerPath)) {
-                AddValidationIssue(issues, "error", "BROKEN_ANIMATOR_CONTROLLER", go, "Animator Controller が見つかりません: " + animator->controllerPath);
+                AddValidationIssue(issues, "error", "BROKEN_ANIMATOR_CONTROLLER", go, "Animator Controller not found: " + animator->controllerPath);
                 ++errors;
             }
         }
@@ -545,7 +545,7 @@ OpResult DoSceneValidate(editor::EditorContext& ctx)
             continue;
         }
         for (const GameObject* go : objects) {
-            AddValidationIssue(issues, "warning", "DUPLICATE_NAME", *go, "同じ階層名が複数あります: " + go->name);
+            AddValidationIssue(issues, "warning", "DUPLICATE_NAME", *go, "There are multiple identical hierarchy names: " + go->name);
             ++warnings;
         }
     }
@@ -570,12 +570,12 @@ OpResult DoSceneList(editor::EditorContext& ctx)
 {
     namespace fs = std::filesystem;
     if (ctx.projectRoot.empty()) {
-        return OpResult::Err("NO_PROJECT", "projectRoot が未設定です");
+        return OpResult::Err("NO_PROJECT", "projectRoot is not set.");
     }
     std::error_code ec;
     const fs::path root = fs::weakly_canonical(fs::path(ctx.projectRoot), ec);
     if (ec) {
-        return OpResult::Err("BAD_PATH", "projectRoot の解決に失敗しました");
+        return OpResult::Err("BAD_PATH", "Failed to resolve projectRoot.");
     }
 
     const fs::path currentPath = ctx.currentScenePath.empty()
@@ -660,9 +660,9 @@ OpResult DoPresetCatalog(const JsonValue& payload)
 OpResult DoSceneTreeQuery(editor::EditorContext& ctx, const JsonValue& payload)
 {
     scene::Scene* activeScene = ctx.activeScene;
-    OpResult outcome = OpResult::Err("UNKNOWN", "未対応の要求です");
+    OpResult outcome = OpResult::Err("UNKNOWN", "Unsupported request.");
     if (activeScene == nullptr) {
-        outcome = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        outcome = OpResult::Err("NO_SCENE", "No active scene.");
     } else {
         // includeGenerated: 実行時に作られた GO (VFX ノード実体、Water splash) をツリーへ含めるか。既定は含めない。
         // 生成物は編集しても保存されないため、混ぜると context を無駄に消費するだけの編集を誘発する。
@@ -723,11 +723,11 @@ OpResult DoSceneTreeQuery(editor::EditorContext& ctx, const JsonValue& payload)
 OpResult DoNodeComponentsQuery(editor::EditorContext& ctx, const JsonValue& payload)
 {
     scene::Scene* activeScene = ctx.activeScene;
-    OpResult outcome = OpResult::Err("UNKNOWN", "未対応の要求です");
+    OpResult outcome = OpResult::Err("UNKNOWN", "Unsupported request.");
     const std::string nodeId = StringField(payload, "id");
     GameObject* go = (activeScene != nullptr) ? activeScene->FindByGuid(nodeId) : nullptr;
     if (go == nullptr) {
-        outcome = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + nodeId);
+        outcome = OpResult::Err("NODE_NOT_FOUND", "NodeId not found: " + nodeId);
     } else {
         JsonValue result = JsonValue::MakeObject();
         result.Set("id", JsonValue(nodeId));
@@ -800,11 +800,11 @@ bool ReadTransformArguments(const editor::EditorContext& ctx, const EditorOperat
         return true;
     }
     if (ctx.activeScene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        err = OpResult::Err("NO_SCENE", "No active scene.");
     } else if (const std::string id = StringField(payload, "id"); ctx.activeScene->FindByGuid(id) == nullptr) {
-        err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
+        err = OpResult::Err("NODE_NOT_FOUND", "NodeId not found: " + id);
     } else {
-        err = OpResult::Err("BAD_ARG", "pos/rot/scale は長さ3の数値配列です");
+        err = OpResult::Err("BAD_ARG", "pos/rot/scale must be numeric arrays of length 3.");
     }
     return false;
 }
@@ -861,7 +861,7 @@ bool ReadPrefabInstantiateArguments(const editor::EditorContext&, const EditorOp
 bool ReadCreateCommon(const editor::EditorContext& ctx, const JsonValue& payload, OpArgs& args, OpResult& err)
 {
     if (ctx.activeScene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        err = OpResult::Err("NO_SCENE", "No active scene.");
         return false;
     }
     CopyString(payload, "parent", args, "parent");
@@ -895,7 +895,7 @@ bool ReadSceneFileArguments(const editor::EditorContext&, const EditorOperator&,
 }
 
 constexpr OperatorBinding NODE_PROPERTY_BINDINGS[] = {
-    {"node.rename",    "node.rename",     RENAME_ARGUMENTS,     &RegisterNodeRenameOperator,     "名前が変わりません: ", "name"},
+    {"node.rename",    "node.rename",     RENAME_ARGUMENTS,     &RegisterNodeRenameOperator,     "The name does not change: ", "name"},
     {"node.setActive", "node.set_active", SET_ACTIVE_ARGUMENTS, &RegisterNodePropertyOperators},
     {"node.setTag",    "node.set_tag",    SET_TAG_ARGUMENTS,    &RegisterNodePropertyOperators},
     {"node.setLayer",  "node.set_layer",  SET_LAYER_ARGUMENTS,  &RegisterNodePropertyOperators},
@@ -939,13 +939,13 @@ void RegisterSceneHandlers(BusHandlerTable& table)
     table.AddQuery("scene.tree", [](BusCall& call) { return DoSceneTreeQuery(call.ctx, call.payload); });
     table.AddQuery("scene.find", [](BusCall& call) {
         if (call.ctx.activeScene == nullptr) {
-            return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+            return OpResult::Err("NO_SCENE", "No active scene.");
         }
         return FindSceneNodes(*call.ctx.activeScene, call.payload);
     });
     table.AddQuery("scene.snapshot", [](BusCall& call) {
         if (call.ctx.activeScene == nullptr) {
-            return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+            return OpResult::Err("NO_SCENE", "No active scene.");
         }
         return OkJson(BuildSceneSnapshot(*call.ctx.activeScene));
     });

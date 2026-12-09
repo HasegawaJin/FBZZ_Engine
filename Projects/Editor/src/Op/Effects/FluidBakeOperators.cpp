@@ -28,7 +28,7 @@ constexpr const char* JOB_POLL_TOOL = "fluid_job_status";
 
 OpResult FluidServiceUnavailable()
 {
-    return OpResult::Err("SERVICE_UNAVAILABLE", "流体の焼きサービスがありません (エディター本体でのみ使えます)");
+    return OpResult::Err("SERVICE_UNAVAILABLE", "The fluid bake service is unavailable (it can only be used in the editor itself).");
 }
 
 /// @brief seed は 0〜4294967295 に収める。数値でなければ 0 (指定なし)。
@@ -76,7 +76,7 @@ bool PrepareFluidJob(const OpContext& context, const OpArgs& args, std::filesyst
     }
     std::error_code ec;
     if (!std::filesystem::is_regular_file(file, ec)) {
-        err = OpResult::Err("FLUID_NOT_FOUND", ".fluid が見つかりません: " + relative);
+        err = OpResult::Err("FLUID_NOT_FOUND", ".fluid not found: " + relative);
         return false;
     }
     return true;
@@ -173,7 +173,7 @@ OpResult CancelFluidJob(OpContext& context, const OpArgs& args)
     const OpData* job = args.GetData("job");
     if (job == nullptr || !FluidNumber(*job, number) || number < 1.0 || number > 4294967295.0
         || std::floor(number) != number) {
-        return OpResult::Err("BAD_ARG", "job (1 以上の整数) が必要です");
+        return OpResult::Err("BAD_ARG", "job (an integer of 1 or more) is required.");
     }
     if (context.ctx.fluidBake == nullptr) {
         return FluidServiceUnavailable();
@@ -195,7 +195,7 @@ OpResult CreateFluidEffect(OpContext& context, const OpArgs& args)
     EditorContext& ctx = context.ctx;
     const std::string name = args.GetString("name");
     if (!IsFluidEffectName(name)) {
-        return OpResult::Err("BAD_ARG", "name はファイル名 1 つ分 (64 文字以内・区切り文字と先頭の . は不可) で指定してください");
+        return OpResult::Err("BAD_ARG", "name must be a single file name (up to 64 characters; no separators or leading '.').");
     }
     std::string dir = args.GetString("dir");
     while (!dir.empty() && (dir.back() == '/' || dir.back() == '\\')) {
@@ -213,7 +213,7 @@ OpResult CreateFluidEffect(OpContext& context, const OpArgs& args)
     }
     std::error_code ec;
     if (fs::exists(file, ec)) {
-        return OpResult::Err("FLUID_EXISTS", "既にあります: " + relative);
+        return OpResult::Err("FLUID_EXISTS", "Already exists: " + relative);
     }
 
     std::string presetName = args.GetString("preset");
@@ -222,7 +222,7 @@ OpResult CreateFluidEffect(OpContext& context, const OpArgs& args)
     }
     asset::FluidPreset preset = asset::FluidPreset::Smoke;
     if (!FindFluidPreset(presetName, preset)) {
-        return OpResult::Err("UNKNOWN_PRESET", "未知のプリセットです: " + presetName + " (" + FluidPresetIdList() + ")");
+        return OpResult::Err("UNKNOWN_PRESET", "Unknown preset: " + presetName + " (" + FluidPresetIdList() + ")");
     }
     fluid::FluidRecipe recipe = asset::MakeFluidPreset(preset);
     std::vector<std::string> changed;
@@ -230,7 +230,7 @@ OpResult CreateFluidEffect(OpContext& context, const OpArgs& args)
     std::vector<std::string> warnings;
     if (const OpData* fields = args.GetData("fields")) {
         if (!fields->IsObject()) {
-            return OpResult::Err("BAD_ARG", "fields はオブジェクトで指定してください");
+            return OpResult::Err("BAD_ARG", "fields must be an object.");
         }
         if (!ApplyFluidFields(recipe, *fields, changed, err, &clamped)) {
             return err;
@@ -275,7 +275,7 @@ OpResult CreateFluidEffect(OpContext& context, const OpArgs& args)
     }
     const std::string label = HistoryLabel(context, "Create Fluid Effect");
     if (!context.undo.Execute(MakeFluidReplaceCommand(ctx, label, file, recipe, relative))) {
-        return OpResult::Err("FLUID_WRITE_FAILED", ".fluid を書き込めません: " + relative);
+        return OpResult::Err("FLUID_WRITE_FAILED", "Cannot write the .fluid: " + relative);
     }
     if (!bake) {
         return OpResult::Data(std::move(result));
@@ -320,26 +320,26 @@ EditorOperator MakeJobOperator(const char* id, const char* label, const char* de
 
 void RegisterFluidBakeOperators(OperatorRegistry& registry)
 {
-    const OpParam path = MakeParam("path", OpParamType::String, "projectRoot 相対の .fluid のパス");
-    const OpParam seed = MakeParam("seed", OpParamType::Data, "焼きの seed (0 は指定なし)");
+    const OpParam path = MakeParam("path", OpParamType::String, "projectRoot-relative path of the .fluid");
+    const OpParam seed = MakeParam("seed", OpParamType::Data, "Bake seed (0 means unspecified)");
     registry.Register(MakeJobOperator(
-        "fluid.bake.preview", "Preview Fluid", ".fluid の 1 コマ (または variants 枚の比較シート) を描くジョブを受け付け、job を返す。",
-        { path, MakeParam("frame", OpParamType::Data, "コマ番号 (0〜1023)"), MakeParam("time", OpParamType::Data, "秒 (最寄りのコマへ吸着)"),
-          MakeParam("size", OpParamType::Data, "一辺の画素数 (32〜2048)"), MakeParam("contactSheet", OpParamType::Bool, "比較シートにする"),
-          MakeParam("variants", OpParamType::Data, "seed を変えた枚数 (1〜16)"), seed,
-          MakeParam("dryRun", OpParamType::Bool, "実行せず検証だけして、予定を返す (AI バスの dryRun)") },
+        "fluid.bake.preview", "Preview Fluid", "Accepts a job that renders one frame of a .fluid (or a comparison sheet of variants images) and returns a job.",
+        { path, MakeParam("frame", OpParamType::Data, "Frame number (0-1023)"), MakeParam("time", OpParamType::Data, "Seconds (snapped to the nearest frame)"),
+          MakeParam("size", OpParamType::Data, "Pixels per side (32-2048)"), MakeParam("contactSheet", OpParamType::Bool, "Make a comparison sheet"),
+          MakeParam("variants", OpParamType::Data, "Number of images with varied seeds (1-16)"), seed,
+          MakeParam("dryRun", OpParamType::Bool, "Only validates without executing, and returns what would be done (AI bus dryRun)") },
         PreviewFluid));
     registry.Register(MakeJobOperator(
-        "fluid.bake.start", "Bake Fluid", ".fluid を焼くジョブを受け付け、job を返す。完了は fluid_job_status で追う。",
-        { path, seed, MakeParam("dryRun", OpParamType::Bool, "実行せず検証だけして、予定を返す (AI バスの dryRun)") }, BakeFluid));
+        "fluid.bake.start", "Bake Fluid", "Accepts a job that bakes a .fluid and returns a job. Track completion with fluid_job_status.",
+        { path, seed, MakeParam("dryRun", OpParamType::Bool, "Only validates without executing, and returns what would be done (AI bus dryRun)") }, BakeFluid));
     registry.Register(MakeJobOperator(
-        "fluid.bake.cancel", "Cancel Fluid Job", "焼き・プレビューのジョブの取消を要求する。",
-        { MakeParam("job", OpParamType::Data, "ジョブ id (1 以上の整数)"), MakeParam("dryRun", OpParamType::Bool, "実行せず検証だけして、予定を返す (AI バスの dryRun)") }, CancelFluidJob));
+        "fluid.bake.cancel", "Cancel Fluid Job", "Requests cancellation of a bake or preview job.",
+        { MakeParam("job", OpParamType::Data, "Job id (an integer of 1 or more)"), MakeParam("dryRun", OpParamType::Bool, "Only validates without executing, and returns what would be done (AI bus dryRun)") }, CancelFluidJob));
     registry.Register(MakeJobOperator(
-        "fluid.asset.create_effect", "Create Fluid Effect", "プリセットから .fluid を作り、焼いて .vfx まで作るジョブを受け付ける。",
-        { MakeParam("name", OpParamType::String, "ファイル名 1 つ分"), MakeParam("dir", OpParamType::String, "出力先フォルダ (既定 Assets/VFX/Fluid)"),
-          MakeParam("preset", OpParamType::String, "プリセットの識別子 (既定 Smoke)"), MakeParam("fields", OpParamType::Data, "部分指定する項目"),
-          MakeParam("bake", OpParamType::Bool, "焼くか (既定 true)"), MakeParam("dryRun", OpParamType::Bool, "実行せず検証だけして、予定を返す (AI バスの dryRun)") },
+        "fluid.asset.create_effect", "Create Fluid Effect", "Accepts a job that creates a .fluid from a preset, bakes it and creates a .vfx.",
+        { MakeParam("name", OpParamType::String, "A single file name"), MakeParam("dir", OpParamType::String, "Output folder (default Assets/VFX/Fluid)"),
+          MakeParam("preset", OpParamType::String, "Preset identifier (default Smoke)"), MakeParam("fields", OpParamType::Data, "Items to specify partially"),
+          MakeParam("bake", OpParamType::Bool, "Whether to bake (default true)"), MakeParam("dryRun", OpParamType::Bool, "Only validates without executing, and returns what would be done (AI bus dryRun)") },
         CreateFluidEffect));
 }
 

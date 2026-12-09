@@ -11,7 +11,7 @@ namespace fbzz::editor::ai::bus {
 void BusHandlerTable::Add(BusHandlerEntry entry)
 {
     // 同じ型の二重登録は «後から登録した方が黙って勝つ» 事故になるので開発中に止める。
-    assert(Find(entry.type) == nullptr && "Command Bus の型が二重登録されています");
+    assert(Find(entry.type) == nullptr && "A Command Bus type is registered twice.");
     m_entries.push_back(std::move(entry));
 }
 

@@ -16,7 +16,7 @@ void RegisterIntegrationOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "AI Setup";
         op.kind = name == "inspect" || name == "registration_command" ? OpKind::Query : OpKind::Action;
-        op.desc = "AI Settingsと同じセットアップ処理。inspectは診断、registration_commandは登録文字列、register_desktopは既存の他エントリを保持してクライアント設定を書き、launch_desktopはクライアントを起動する。";
+        op.desc = "The same setup process as AI Settings. inspect returns diagnostics, registration_command returns the registration string, register_desktop writes the client settings while keeping other existing entries, and launch_desktop launches the client.";
         if (name == "registration_command" || name == "register_desktop") {
             OpParam p;
             p.name = "permission";
@@ -27,7 +27,7 @@ void RegisterIntegrationOperators(OperatorRegistry& registry)
             auto status = ai::AiSetupService::Inspect(context.ctx.engineRoot);
             if (name == "registration_command" || name == "register_desktop") {
                 if (!status.mcpDistFound || status.mcpStdioPath.empty()) {
-                    return OpResult::Err("MCP_NOT_FOUND", "MCPの配布ファイルが見つかりません。");
+                    return OpResult::Err("MCP_NOT_FOUND", "The MCP distribution files were not found.");
                 }
                 if (name == "register_desktop") {
                     std::string error;
@@ -67,7 +67,7 @@ void RegisterIntegrationOperators(OperatorRegistry& registry)
     codexConfig.label = "Codex MCP Configuration";
     codexConfig.category = "AI Setup";
     codexConfig.kind = OpKind::Query;
-    codexConfig.desc = "現在の Editor に接続する Codex 用の TOML を生成する。権限を省略した場合は read。";
+    codexConfig.desc = "Generates the TOML for Codex that connects to the current Editor. The permission defaults to read when omitted.";
 
     OpParam permission;
     permission.name = "permission";
@@ -78,7 +78,7 @@ void RegisterIntegrationOperators(OperatorRegistry& registry)
     codexConfig.exec = [](OpContext& context, const OpArgs& args) {
         const auto status = ai::AiSetupService::Inspect(context.ctx.engineRoot);
         if (!status.mcpDistFound) {
-            return OpResult::Err("MCP_NOT_FOUND", "MCP の配布ファイルが見つかりません。");
+            return OpResult::Err("MCP_NOT_FOUND", "The MCP distribution files were not found.");
         }
 
         OpData data = OpData::MakeObject();

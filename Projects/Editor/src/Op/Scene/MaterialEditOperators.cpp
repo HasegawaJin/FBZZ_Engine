@@ -57,10 +57,10 @@ bool ResolveMaterialFile(const EditorContext& ctx, const std::string& requested,
 void RegisterMaterialAssign(OperatorRegistry& registry)
 {
     EditorOperator op = scene_edit::MakeMutationOperator("material.assign", "Assign Material", "Material",
-        "GameObject のスロット 0 へ .mat を割り当てる。MaterialComponent が無ければ追加する。", "Assign Material");
+        "Assigns a .mat to slot 0 of a GameObject. Adds a MaterialComponent if there is none.", "Assign Material");
     op.params = {
-        Param("node", OpParamType::NodeId, "対象の GameObject", true),
-        Param("path", OpParamType::String, "割り当てる .mat のパス (projectRoot 相対)", true),
+        Param("node", OpParamType::NodeId, "Target GameObject", true),
+        Param("path", OpParamType::String, "Path of the .mat to assign (relative to projectRoot)", true),
     };
 
     op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
@@ -76,7 +76,7 @@ void RegisterMaterialAssign(OperatorRegistry& registry)
         std::filesystem::path materialFile;
         std::string materialPath;
         if (!ResolveMaterialFile(c.ctx, args.GetString("path"), materialFile, materialPath)) {
-            return OpResult::Err("MATERIAL_NOT_FOUND", "projectRoot 配下の .mat を指定してください");
+            return OpResult::Err("MATERIAL_NOT_FOUND", "Specify a .mat under projectRoot");
         }
 
         scene::MaterialComponent* existing = go->GetComponent<scene::MaterialComponent>();
@@ -134,12 +134,12 @@ bool ReadNumber(const OpData& value, double& out)
 void RegisterMaterialSetOverride(OperatorRegistry& registry)
 {
     EditorOperator op = scene_edit::MakeMutationOperator("material.set_override", "Set Material Parameter Override", "Material",
-        "GameObject のマテリアルのシェーダーパラメーターを上書きする。Shader 反射で名前・型・要素数・値の範囲を検証する。",
+        "Overrides a shader parameter of the GameObject's material. The name, type, element count and value range are validated through Shader reflection.",
         "Override Material Parameter");
     op.params = {
-        Param("node", OpParamType::NodeId, "対象の GameObject", true),
-        Param("parameter", OpParamType::String, "Shader の変数名 (shader.inspect で確認する)", true),
-        Param("value", OpParamType::Data, "1〜16384 要素の数値配列 (必須。無いと BAD_ARG)", false),
+        Param("node", OpParamType::NodeId, "Target GameObject", true),
+        Param("parameter", OpParamType::String, "Shader variable name (check with shader.inspect)", true),
+        Param("value", OpParamType::Data, "Numeric array of 1 to 16384 elements (required; BAD_ARG if missing)", false),
     };
 
     op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
@@ -157,17 +157,17 @@ void RegisterMaterialSetOverride(OperatorRegistry& registry)
         }
         auto* material = go->GetComponent<scene::MaterialComponent>();
         if (material == nullptr) {
-            return OpResult::Err("NOT_PRESENT", "MaterialComponent が装着されていません");
+            return OpResult::Err("NOT_PRESENT", "MaterialComponent is not attached");
         }
         if (parameter.empty() || value == nullptr || !value->IsArray() || value->AsArray().empty()
             || value->AsArray().size() > MAX_OVERRIDE_ELEMENTS) {
-            return OpResult::Err("BAD_ARG", "parameter と1〜16384要素の value が必要です");
+            return OpResult::Err("BAD_ARG", "parameter and a value of 1 to 16384 elements are required");
         }
         std::vector<double> newValue;
         for (const OpData& element : value->AsArray()) {
             double number = 0.0;
             if (!ReadNumber(element, number)) {
-                return OpResult::Err("BAD_ARG", "value は数値配列です");
+                return OpResult::Err("BAD_ARG", "value must be a numeric array");
             }
             newValue.push_back(number);
         }
@@ -177,7 +177,7 @@ void RegisterMaterialSetOverride(OperatorRegistry& registry)
         const auto sourceAuthoring = material->ReadAuthoring();
         auto* resources = ctx.resources;
         if (!resources) {
-            return OpResult::Err("REFLECTION_UNAVAILABLE", "Material と Shader の読み込みが必要です");
+            return OpResult::Err("REFLECTION_UNAVAILABLE", "Material and Shader must be loaded");
         }
         const uint64_t resourceInstance = resources->GetInstanceId();
         const renderer::ResourceEpoch resourceEpoch = resources->Lifetime().CurrentEpoch();
@@ -197,7 +197,7 @@ void RegisterMaterialSetOverride(OperatorRegistry& registry)
             return OpResult::Err("CONFLICT", "Material authoring owner changed while resolving its asset");
         }
         if (!resolved) {
-            return OpResult::Err("REFLECTION_UNAVAILABLE", "Material と Shader の読み込みが必要です");
+            return OpResult::Err("REFLECTION_UNAVAILABLE", "Material and Shader must be loaded");
         }
         const auto assetHandle = material->GetMaterialAsset();
         const auto assetSnapshot = asset::ReadMaterialAuthoring(assetHandle);
@@ -232,7 +232,7 @@ void RegisterMaterialSetOverride(OperatorRegistry& registry)
         }
         const auto* variable = descriptor ? descriptor->FindVar(parameter) : nullptr;
         if (!variable || !asset::ValidateMaterialValues(*variable, newValue)) {
-            return OpResult::Err("MATERIAL_TYPE_MISMATCH", "shader.inspect の writable/type/components と値の範囲を確認してください");
+            return OpResult::Err("MATERIAL_TYPE_MISMATCH", "Check writable/type/components and the value range in shader.inspect");
         }
         const bool integer = variable->varType != renderer::ShaderVarType::Float;
         if (!hasCurrentShaderSource()) {
@@ -300,12 +300,12 @@ void RegisterMaterialSetOverride(OperatorRegistry& registry)
 void RegisterMaterialSetShader(OperatorRegistry& registry)
 {
     EditorOperator op = scene_edit::MakeMutationOperator("material.asset.set_shader", "Set Material Asset Shader", "Material",
-        ".mat アセットのシェーダーを差し替えてディスクへ保存する。読み込み済みのハンドルは保ったまま実体を再読み込みする。",
+        "Replaces the shader of a .mat asset and saves it to disk. Reloads the contents while keeping already loaded handles.",
         "Set Material Shader");
-    op.caution = ".mat ファイルを書き換える。Undo は元の内容を書き戻す。";
+    op.caution = "Rewrites the .mat file. Undo writes the original contents back.";
     op.params = {
-        Param("path", OpParamType::String, "対象 .mat のパス (projectRoot 相対)", true),
-        Param("shaderPath", OpParamType::String, "差し替える .hlsl のパス (projectRoot 相対)", true),
+        Param("path", OpParamType::String, "Path of the target .mat (relative to projectRoot)", true),
+        Param("shaderPath", OpParamType::String, "Path of the .hlsl to swap in (relative to projectRoot)", true),
     };
 
     op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
@@ -319,15 +319,15 @@ void RegisterMaterialSetShader(OperatorRegistry& registry)
         fs::path shaderFile;
         std::string shaderPath;
         if (!ResolveMaterialFile(ctx, args.GetString("path"), materialFile, materialPath)) {
-            return OpResult::Err("MATERIAL_NOT_FOUND", "projectRoot 配下の .mat を指定してください");
+            return OpResult::Err("MATERIAL_NOT_FOUND", "Specify a .mat under projectRoot");
         }
         if (!ResolveProjectFile(ctx, args.GetString("shaderPath"), shaderFile, shaderPath)
             || util::StringUtils::ToLowerCopy(shaderFile.extension().string()) != ".hlsl" || !fs::is_regular_file(shaderFile)) {
-            return OpResult::Err("SHADER_NOT_FOUND", "projectRoot 配下の .hlsl を指定してください");
+            return OpResult::Err("SHADER_NOT_FOUND", "Specify an .hlsl under projectRoot");
         }
         asset::MaterialAssetAuthoring oldAsset;
         if (!asset::LoadMaterialAssetFromFile(materialFile.generic_string(), oldAsset)) {
-            return OpResult::Err("MATERIAL_READ_FAILED", "MaterialAsset を読み取れません: " + materialPath);
+            return OpResult::Err("MATERIAL_READ_FAILED", "Cannot read the MaterialAsset: " + materialPath);
         }
         asset::MaterialAssetAuthoring newAsset = oldAsset;
         newAsset.shaderPath = shaderPath;

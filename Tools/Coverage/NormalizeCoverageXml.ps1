@@ -27,7 +27,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if (-not (Test-Path -LiteralPath $CoberturaPath)) {
-    throw "Cobertura XML が見つかりません: $CoberturaPath"
+    throw "Cobertura XML not found: $CoberturaPath"
 }
 if (-not $RepositoryRoot) {
     $RepositoryRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -96,4 +96,4 @@ $source.InnerText = ($RepositoryRoot -replace '\\', '/')
 
 $report.Save((Resolve-Path -LiteralPath $CoberturaPath).Path)
 
-Write-Host "[Coverage] パスを正規化: リポジトリ内 $rewritten 件 / リポジトリ外 $outside 件 ($CoberturaPath)"
+Write-Host "[Coverage] Normalized paths: $rewritten inside the repository / $outside outside the repository ($CoberturaPath)"

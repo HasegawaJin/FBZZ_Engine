@@ -448,7 +448,7 @@ bool CrashHandler::Install(const std::filesystem::path& root, std::string_view a
     const std::filesystem::path saved   = root / L"Saved";
     const std::filesystem::path crashes = saved / L"Crashes";
     if (crashes.native().size() + 64 >= kCrashPathChars) {
-        FBZZ_LOG_WARN("CrashHandler: パスが長すぎるため無効にしました: %s", StringUtils::PathToUtf8(crashes).c_str());
+        FBZZ_LOG_WARN("CrashHandler: disabled because the path is too long: %s", StringUtils::PathToUtf8(crashes).c_str());
         return false;
     }
     wcsncpy_s(state.savedDir, saved.c_str(), _TRUNCATE);
@@ -570,10 +570,10 @@ bool CrashHandler::ParseTrigger(std::string_view name, CrashTrigger& out)
 bool CrashHandler::Trigger(CrashTrigger kind)
 {
     if (!DeveloperMode::IsEnabled() || !IsInstalled()) {
-        FBZZ_LOG_WARN("CrashHandler: 開発者モードでないか未 Install のため、わざと落とすのを拒否しました");
+        FBZZ_LOG_WARN("CrashHandler: refused the deliberate crash because developer mode is off or the handler is not installed");
         return false;
     }
-    FBZZ_LOG_WARN("CrashHandler: わざと落とします (%s)", TriggerNames()[static_cast<size_t>(kind)].c_str());
+    FBZZ_LOG_WARN("CrashHandler: crashing deliberately (%s)", TriggerNames()[static_cast<size_t>(kind)].c_str());
 
     switch (kind) {
     case CrashTrigger::AccessViolation: {
@@ -611,17 +611,17 @@ size_t CrashHandler::NotifyUnreported(const std::filesystem::path& root, std::st
     const CrashRecord& latest = records.front();
     const std::string app = std::string(appName);
     const std::string dir = StringUtils::PathToUtf8(latest.directory);
-    FBZZ_LOG_WARN("CrashHandler: 前回 %s が異常終了しました (%zu 件)。最新: %s (%s)",
+    FBZZ_LOG_WARN("CrashHandler: the previous run of %s ended abnormally (%zu records). Latest: %s (%s)",
                   app.c_str(), records.size(), latest.summary.c_str(), dir.c_str());
     if (!interactive) {
         return records.size();
     }
 
-    std::string message = "前回の実行で " + app + " が異常終了しました。\n\n" + latest.summary + "\n\n記録の場所:\n" + dir;
+    std::string message = "The previous run of " + app + " ended abnormally.\n\n" + latest.summary + "\n\nRecorded at:\n" + dir;
     if (records.size() > 1) {
-        message += "\n(ほかに " + std::to_string(records.size() - 1) + " 件)";
+        message += "\n(and " + std::to_string(records.size() - 1) + " more)";
     }
-    message += "\n\nフォルダを開きますか？";
+    message += "\n\nOpen the folder?";
 
     const int answer = MessageBoxW(nullptr, StringUtils::ToWide(message).c_str(), StringUtils::ToWide(app).c_str(),
                                    MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND);

@@ -162,11 +162,11 @@ void ReviewNavigation(const OpData& page, int64_t offset, const char* nextKey = 
 OpResult Capture(OpContext& c, const OpData& selection) {
     auto* play = c.ctx.playMode;
     if (!play || !play->CanEditTemporaryScene(c.ctx.activeScene) || !play->AdoptionBirths() || !play->ParkedEditScene()) {
-        return OpResult::Err("NOT_IN_PLAY", "元の Edit を保持した Play 中だけ設定を捕捉できます");
+        return OpResult::Err("NOT_IN_PLAY", "Settings can only be captured during Play that retains the original Edit");
     }
     const OpData* targets = selection.Find("targets");
     if (!targets || !targets->IsArray() || targets->AsArray().empty()) {
-        return OpResult::Err("BAD_TARGET", "targets に保存 Script ID と Setting paths を指定してください");
+        return OpResult::Err("BAD_TARGET", "Specify saved Script IDs and Setting paths in targets");
     }
     auto draft = std::make_shared<PlaySettingsAdoptionDraft>();
     draft->births = play->AdoptionBirths();
@@ -181,13 +181,13 @@ OpResult Capture(OpContext& c, const OpData& selection) {
         auto* source = Find(*c.ctx.activeScene, guid, saved);
         const OpData* paths = specified.Find("paths");
         if (!source || !paths || !paths->IsArray()) {
-            return OpResult::Err("BAD_TARGET", "Setting paths がありません");
+            return OpResult::Err("BAD_TARGET", "No Setting paths");
         }
         OpData request = OpData::MakeObject();
         request.Set("paths", *paths);
         std::string input;
         if (!WriteOpDataJson(request, input)) {
-            return OpResult::Err("BAD_PATH", "Setting paths が不正です");
+            return OpResult::Err("BAD_PATH", "Setting paths are invalid");
         }
         PlaySettingsAdoptionTarget target;
         target.ownerGuid = guid;
@@ -215,7 +215,7 @@ OpResult Capture(OpContext& c, const OpData& selection) {
             pageRequest.Set("count", 64);
             pageRequest.Set("packetBytes", 16384);
             if (!WriteOpDataJson(pageRequest, input)) {
-                return OpResult::Err("BAD_CAPTURE_PAGE", "参照 page 指定が不正です");
+                return OpResult::Err("BAD_CAPTURE_PAGE", "The reference page specifier is invalid");
             }
             OpData page;
             if (!Host(scene::ManagedBridgeOp::MANAGE_SETTINGS_ADOPTION, 0, 0, retained.captureId, input, &page)) {
@@ -223,13 +223,13 @@ OpResult Capture(OpContext& c, const OpData& selection) {
             }
             const auto* items = page.Find("items");
             if (!items || !items->IsArray() || items->AsArray().empty()) {
-                return OpResult::Err("BAD_CAPTURE_PAGE", "参照 page が進みませんでした");
+                return OpResult::Err("BAD_CAPTURE_PAGE", "The reference page did not advance");
             }
             OpData references = OpData::MakeObject();
             for (const auto& item : items->AsArray()) {
                 const auto* identity = item.Find("identity");
                 if (!identity) {
-                    return OpResult::Err("BAD_CAPTURE_PAGE", "参照 identity がありません");
+                    return OpResult::Err("BAD_CAPTURE_PAGE", "No reference identity");
                 }
                 references.Set(Text(item, "path"), *identity);
             }
@@ -244,7 +244,7 @@ OpResult Capture(OpContext& c, const OpData& selection) {
                 const std::string path = Text(item, "path");
                 const auto* mapping = mappings.Find(path);
                 if (!mapping) {
-                    draft->diagnostic = "失効・未接続の参照を採用できません: " + path;
+                    draft->diagnostic = "Cannot adopt a stale or unconnected reference: " + path;
                     draft->referenceProofReady = false;
                     break;
                 }
@@ -261,7 +261,7 @@ OpResult Capture(OpContext& c, const OpData& selection) {
             append.Set("items", std::move(proofs));
             append.Set("final", start + items->AsArray().size() == total);
             if (!WriteOpDataJson(append, input)) {
-                return OpResult::Err("BAD_CAPTURE_PAGE", "参照 proof を変換できません");
+                return OpResult::Err("BAD_CAPTURE_PAGE", "Could not convert the reference proof");
             }
             if (!Host(scene::ManagedBridgeOp::MANAGE_SETTINGS_ADOPTION, 0, 0, retained.captureId, input)) {
                 return OpResult::Err("CAPTURE_FAILED", ManagedScriptRuntime::Instance().LastDiagnostic());
@@ -270,7 +270,7 @@ OpResult Capture(OpContext& c, const OpData& selection) {
         }
     }
     if (!play->AddAdoptionDraft(draft)) {
-        return OpResult::Err("ADOPTION_RESOURCE_FULL", "不要な採用候補を破棄して保持容量を空けてください");
+        return OpResult::Err("ADOPTION_RESOURCE_FULL", "Discard unneeded adoption candidates to free the retained capacity");
     }
     OpData result = Describe(*draft);
     result.Set("readyForAdoption", draft->diagnostic.empty());
@@ -283,7 +283,7 @@ OpResult Prepare(OpContext& c, PlaySettingsAdoptionDraft& draft) {
         return result;
     }
     if (!c.ctx.activeScene || c.ctx.activeScene->GetRenderSceneGeneration() != draft.editLifetime || !c.ctx.playMode || !c.ctx.playMode->IsInEditor()) {
-        return OpResult::Err("NOT_ORIGINAL_EDIT", "Stop で元の Edit を復帰してから採用を準備してください");
+        return OpResult::Err("NOT_ORIGINAL_EDIT", "Restore the original Edit with Stop before preparing the adoption");
     }
     if (!draft.referenceProofReady) {
         return OpResult::Err("ADOPTION_REFERENCE_EXPIRED", draft.diagnostic);
@@ -329,7 +329,7 @@ OpResult Prepare(OpContext& c, PlaySettingsAdoptionDraft& draft) {
     request.Set("targets", std::move(targets));
     std::string input;
     if (!WriteOpDataJson(request, input)) {
-        return OpResult::Err("BAD_ADOPTION", "採用対象を変換できません");
+        return OpResult::Err("BAD_ADOPTION", "Could not convert the adoption target");
     }
     const auto generation = ManagedScriptRuntime::Instance().GetAppliedGeneration();
     uint64_t token = 0;
@@ -371,41 +371,41 @@ void RegisterPlaySettingsAdoptionOperators(OperatorRegistry& registry) {
     capture.label = "Capture Play Settings";
     capture.category = "Script";
     capture.kind = OpKind::Action;
-    capture.params = {{"settings", OpParamType::Data, "exact targets と選択 Setting paths", true}};
-    capture.exec = [](OpContext& c, const OpArgs& args) { const auto* data = args.GetData("settings"); return data ? Capture(c, *data) : OpResult::Err("BAD_TARGET", "settings がありません"); };
+    capture.params = {{"settings", OpParamType::Data, "exact targets and selected Setting paths", true}};
+    capture.exec = [](OpContext& c, const OpArgs& args) { const auto* data = args.GetData("settings"); return data ? Capture(c, *data) : OpResult::Err("BAD_TARGET", "settings is missing"); };
     registry.Register(std::move(capture));
     EditorOperator review;
     review.id = "script.play_changes.review";
     review.label = "Review Captured Play Settings";
     review.category = "Script";
     review.kind = OpKind::Query;
-    review.params = {{"adoptionId", OpParamType::String, "保持した候補 ID", true}, {"options", OpParamType::Data, "targetIndex と bounded page 指定", false}};
+    review.params = {{"adoptionId", OpParamType::String, "Retained candidate ID", true}, {"options", OpParamType::Data, "targetIndex and bounded page specifier", false}};
     review.exec = [](OpContext& c, const OpArgs& args) {
         uint64_t id = 0;
         if (!Number(args.GetString("adoptionId"), id) || !c.ctx.playMode) {
-            return OpResult::Err("BAD_ADOPTION", "保持した採用候補 ID が不正です");
+            return OpResult::Err("BAD_ADOPTION", "The retained adoption candidate ID is invalid");
         }
         auto draft = c.ctx.playMode->FindAdoptionDraft(id);
         if (!draft) {
-            return OpResult::Err("EXPIRED_ADOPTION", "採用候補は破棄されています");
+            return OpResult::Err("EXPIRED_ADOPTION", "The adoption candidate has been discarded");
         }
         const auto* options = args.GetData("options");
         if (!options || draft->consumed) {
             return OpResult::Data(Describe(*draft));
         }
         if (!options->IsObject()) {
-            return OpResult::Err("BAD_REVIEW", "options は page 指定の object です");
+            return OpResult::Err("BAD_REVIEW", "options must be an object with a page specifier");
         }
         const std::string action = Text(*options, "action");
         if (!action.empty() && action != "read" && action != "paths" && action != "summary" && action != "references") {
-            return OpResult::Err("BAD_REVIEW", "Query は保持した値と参照を読むだけです");
+            return OpResult::Err("BAD_REVIEW", "Query only reads the retained values and references");
         }
         int index = 0;
         if (const auto* number = options->Find("targetIndex"); number && !number->TryGetInt32(index)) {
-            return OpResult::Err("BAD_REVIEW", "targetIndex が不正です");
+            return OpResult::Err("BAD_REVIEW", "targetIndex is invalid");
         }
         if (index < 0 || static_cast<size_t>(index) >= draft->targets.size()) {
-            return OpResult::Err("BAD_REVIEW", "targetIndex が範囲外です");
+            return OpResult::Err("BAD_REVIEW", "targetIndex is out of range");
         }
         OpData request = OpData::MakeObject();
         for (const auto& [key, value] : options->AsObject()) {
@@ -415,7 +415,7 @@ void RegisterPlaySettingsAdoptionOperators(OperatorRegistry& registry) {
         }
         std::string input;
         if (!WriteOpDataJson(request, input)) {
-            return OpResult::Err("BAD_REVIEW", "Review 指定を変換できません");
+            return OpResult::Err("BAD_REVIEW", "Could not convert the Review specifier");
         }
         OpData output;
         if (!Host(scene::ManagedBridgeOp::MANAGE_SETTINGS_ADOPTION, 0, 0, draft->targets[index].captureId, input, &output)) {
@@ -429,17 +429,17 @@ void RegisterPlaySettingsAdoptionOperators(OperatorRegistry& registry) {
     prepare.label = "Prepare Captured Play Settings";
     prepare.category = "Script";
     prepare.kind = OpKind::Action;
-    prepare.params = {{"adoptionId", OpParamType::String, "保持した候補 ID", true}};
-    prepare.exec = [](OpContext& c, const OpArgs& args) { uint64_t id = 0; if (!Number(args.GetString("adoptionId"), id) || !c.ctx.playMode){ return OpResult::Err("BAD_ADOPTION", "候補 ID が不正です");
-} auto draft = c.ctx.playMode->FindAdoptionDraft(id); return draft ? Prepare(c, *draft) : OpResult::Err("EXPIRED_ADOPTION", "候補が破棄されています"); };
+    prepare.params = {{"adoptionId", OpParamType::String, "Retained candidate ID", true}};
+    prepare.exec = [](OpContext& c, const OpArgs& args) { uint64_t id = 0; if (!Number(args.GetString("adoptionId"), id) || !c.ctx.playMode){ return OpResult::Err("BAD_ADOPTION", "The candidate ID is invalid");
+} auto draft = c.ctx.playMode->FindAdoptionDraft(id); return draft ? Prepare(c, *draft) : OpResult::Err("EXPIRED_ADOPTION", "The candidate has been discarded"); };
     registry.Register(std::move(prepare));
     EditorOperator discard;
     discard.id = "script.play_changes.discard";
     discard.label = "Discard Captured Play Settings";
     discard.category = "Script";
     discard.kind = OpKind::Action;
-    discard.params = {{"adoptionId", OpParamType::String, "保持した候補 ID", true}};
-    discard.exec = [](OpContext& c, const OpArgs& args) { uint64_t id = 0; if (!Number(args.GetString("adoptionId"), id) || !c.ctx.playMode){ return OpResult::Err("BAD_ADOPTION", "候補 ID が不正です");
+    discard.params = {{"adoptionId", OpParamType::String, "Retained candidate ID", true}};
+    discard.exec = [](OpContext& c, const OpArgs& args) { uint64_t id = 0; if (!Number(args.GetString("adoptionId"), id) || !c.ctx.playMode){ return OpResult::Err("BAD_ADOPTION", "The candidate ID is invalid");
 } c.ctx.playMode->DiscardAdoptionDraft(id); return OpResult::Ok(); };
     registry.Register(std::move(discard));
 }

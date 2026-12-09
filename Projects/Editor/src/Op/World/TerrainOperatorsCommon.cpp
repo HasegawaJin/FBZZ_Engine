@@ -112,7 +112,7 @@ EditorOperator TerrainMutation(const char* id, const char* label)
     op.category = "Terrain";
     op.kind = OpKind::Mutation;
     op.undoLabel = label;
-    op.params = {TerrainParameter("node", OpParamType::NodeId, "対象地形。省略時は選択中", std::string{})};
+    op.params = {TerrainParameter("node", OpParamType::NodeId, "Target terrain. Defaults to the selected one.", std::string{})};
     op.poll = [](const OpContext& context, const OpArgs& args) {
         if (context.ctx.playMode && context.ctx.playMode->GetState() != PlayState::Editor) {
             return false;

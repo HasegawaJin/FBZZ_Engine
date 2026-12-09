@@ -35,7 +35,7 @@ OpResult SetSceneCamera(OpContext& context, const OpArgs& args)
 {
     EditorContext& ctx = context.ctx;
     if (ctx.editorCamera == nullptr) {
-        return OpResult::Err("NO_CAMERA", "Scene View カメラが未設定です");
+        return OpResult::Err("NO_CAMERA", "The Scene View camera is not set");
     }
     const bool hasPosition = args.Has("position");
     const math::Vector3 position = args.GetVec3("position");
@@ -45,13 +45,13 @@ OpResult SetSceneCamera(OpContext& context, const OpArgs& args)
     if (!targetId.empty()) {
         scene::GameObject* target = ctx.activeScene != nullptr ? ctx.activeScene->FindByGuid(targetId) : nullptr;
         if (target == nullptr) {
-            return OpResult::Err("NODE_NOT_FOUND", "targetId が見つかりません: " + targetId);
+            return OpResult::Err("NODE_NOT_FOUND", "targetId not found: " + targetId);
         }
         lookAt = target->transform.worldPosition;
         hasLookAt = true;
     }
     if (!hasPosition && !hasLookAt) {
-        return OpResult::Err("BAD_ARG", "position / lookAt / targetId のいずれかが必要です");
+        return OpResult::Err("BAD_ARG", "One of position / lookAt / targetId is required");
     }
     OpResult result;
     if (args.GetBool("dryRun")) {
@@ -81,7 +81,7 @@ void RegisterSceneCameraOperators(OperatorRegistry& registry)
     op.id = "viewport.set_camera";
     op.label = "Set Scene View Camera";
     op.category = "Viewport";
-    op.desc = "Scene View カメラを position へ動かし、lookAt か targetId (GameObject) の位置を向かせる。いずれか 1 つは必要。";
+    op.desc = "Moves the Scene View camera to position and points it at lookAt or at the position of targetId (a GameObject). One of them is required.";
     op.kind = OpKind::Action;
     op.dialog = OpDialog::NONE;
 
@@ -94,10 +94,10 @@ void RegisterSceneCameraOperators(OperatorRegistry& registry)
         return param;
     };
     op.params = {
-        optional("position", OpParamType::Vec3, "カメラのワールド座標 [x,y,z]"),
-        optional("lookAt", OpParamType::Vec3, "向く先のワールド座標 [x,y,z]"),
-        optional("targetId", OpParamType::String, "向く先の GameObject の instanceId。lookAt より優先する"),
-        optional("dryRun", OpParamType::Bool, "カメラを動かさず検証だけ返す (AI バスの dryRun)"),
+        optional("position", OpParamType::Vec3, "Camera world position [x,y,z]"),
+        optional("lookAt", OpParamType::Vec3, "World position to look at [x,y,z]"),
+        optional("targetId", OpParamType::String, "instanceId of the GameObject to look at. Takes priority over lookAt"),
+        optional("dryRun", OpParamType::Bool, "Returns only validation without moving the camera (AI bus dryRun)"),
     };
     op.exec = SetSceneCamera;
     registry.Register(std::move(op));

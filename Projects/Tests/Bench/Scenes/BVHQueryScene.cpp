@@ -62,11 +62,11 @@ public:
 
     const char* WhatToLookFor() const override
     {
-        return "灰色の枠が BVH ノードの境界、黄色が問い合わせ箱、赤が返ってきた三角形。\n"
-               "・問い合わせ箱に «触れている» 三角形がすべて赤いこと (取りこぼしがない)\n"
-               "・箱から明らかに離れた三角形が赤くないこと\n"
-               "・葉の境界どうしが大きく重なっていないこと (重なるほど枝刈りが効かない)\n"
-               "「葉だけ表示」を切って深さを上げると、分割の偏りが見える。";
+        return "Gray frames are BVH node bounds, yellow is the query box, and red marks the triangles that were returned.\n"
+               "- Every triangle that touches the query box is red (nothing is missed)\n"
+               "- Triangles clearly away from the box are not red\n"
+               "- Leaf bounds do not overlap much (the more they overlap, the less pruning helps)\n"
+               "Turn off 'Leaves only' and raise the depth to see how uneven the splits are.";
     }
 
     void Reset() override
@@ -85,30 +85,30 @@ public:
     void DrawControls() override
     {
         bool dirty = false;
-        dirty |= ImGui::SliderInt("列", &m_columns, 1, 24);
-        dirty |= ImGui::SliderInt("行", &m_rows, 1, 24);
-        dirty |= ImGui::SliderInt("葉あたりの三角形数", &m_maxLeafTris, 1, 16);
+        dirty |= ImGui::SliderInt("Columns", &m_columns, 1, 24);
+        dirty |= ImGui::SliderInt("Rows", &m_rows, 1, 24);
+        dirty |= ImGui::SliderInt("Triangles per leaf", &m_maxLeafTris, 1, 16);
         if (dirty) {
             Rebuild();
         }
 
         ImGui::Separator();
         float center[2]{m_queryCenter.x, m_queryCenter.z};
-        if (ImGui::SliderFloat2("問い合わせ中心", center, -4.0f, 28.0f, "%.2f")) {
+        if (ImGui::SliderFloat2("Query center", center, -4.0f, 28.0f, "%.2f")) {
             m_queryCenter = {center[0], 0.0f, center[1]};
             RunQuery();
         }
-        if (ImGui::SliderFloat("問い合わせ半径", &m_queryHalf, 0.1f, 8.0f, "%.2f")) {
+        if (ImGui::SliderFloat("Query radius", &m_queryHalf, 0.1f, 8.0f, "%.2f")) {
             RunQuery();
         }
 
         ImGui::Separator();
-        ImGui::Checkbox("葉だけ表示", &m_leafOnly);
+        ImGui::Checkbox("Leaves only", &m_leafOnly);
 
-        ImGui::Text("三角形 %zu 枚 / ノード %zu 個", m_tree.triangles.size(), m_tree.nodes.size());
-        ImGui::Text("ヒット %zu 枚 (総当たり %zu 枚)", m_hits.size(), m_bruteForce.size());
+        ImGui::Text("%zu triangles / %zu nodes", m_tree.triangles.size(), m_tree.nodes.size());
+        ImGui::Text("Hits %zu (brute force %zu)", m_hits.size(), m_bruteForce.size());
         if (m_hits != m_bruteForce) {
-            ImGui::TextColored({1.0f, 0.36f, 0.41f, 1.0f}, "総当たりと一致していない");
+            ImGui::TextColored({1.0f, 0.36f, 0.41f, 1.0f}, "Does not match brute force");
         }
     }
 
@@ -117,10 +117,10 @@ public:
         // 枝刈りが結果を変えていないこと。BVH の契約はこれ 1 つに尽きる。
         for (const uint32_t index : m_bruteForce)
             log.ReportIf(!m_hits.contains(index), Severity::Error,
-                         "三角形 %u を取りこぼした (総当たりでは当たる)", index);
+                         "Missed triangle %u (brute force hits it)", index);
         for (const uint32_t index : m_hits)
             log.ReportIf(!m_bruteForce.contains(index), Severity::Error,
-                         "三角形 %u を誤って返した (総当たりでは当たらない)", index);
+                         "Wrongly returned triangle %u (brute force does not hit it)", index);
 
         // 木の不変条件。子が親からはみ出すと、親で枝を切った瞬間に取りこぼす。
         // 結果が合っている «今の» 問い合わせ位置では見えないので、木そのものを見る。
@@ -130,11 +130,11 @@ public:
 
             if (node.IsLeaf()) {
                 log.ReportIf(static_cast<int>(node.triIndices.size()) > m_maxLeafTris,
-                             Severity::Warning, "葉 %d が三角形を %zu 枚持っている (上限 %d)",
+                             Severity::Warning, "Leaf %d holds %zu triangles (limit %d)",
                              i, node.triIndices.size(), m_maxLeafTris);
                 for (const uint32_t index : node.triIndices)
                     log.ReportIf(!Contains(node.aabb, TriangleBounds(m_tree.triangles[index])),
-                                 Severity::Error, "葉 %d の境界が三角形 %u を包んでいない",
+                                 Severity::Error, "The bounds of leaf %d do not enclose triangle %u",
                                  i, index);
                 continue;
             }
@@ -142,11 +142,11 @@ public:
             const int children[2]{node.left, node.right};
             for (const int child : children) {
                 if (child < 0 || child >= nodeCount) {
-                    log.Report(Severity::Error, "ノード %d の子 %d が範囲外", i, child);
+                    log.Report(Severity::Error, "Node %d has child %d out of range", i, child);
                     continue;
                 }
                 log.ReportIf(!Contains(node.aabb, m_tree.nodes[static_cast<size_t>(child)].aabb),
-                             Severity::Error, "ノード %d の境界が子 %d を包んでいない", i, child);
+                             Severity::Error, "The bounds of node %d do not enclose child %d", i, child);
             }
         }
     }

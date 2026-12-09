@@ -834,11 +834,11 @@ OpResult CarveTerrainRiver(OpContext& context, const OpArgs& args, bool preview)
     auto* water = river ? river->GetComponent<scene::WaterComponent>() : nullptr;
     const auto* terrain = ground ? ground->GetComponent<scene::TerrainComponent>() : nullptr;
     if (!terrain || !terrain->enabled || !ground->activeInHierarchy() || (!preview && context.ctx.IsLocked(ground->GetID()))) {
-        return OpResult::Err("NO_TERRAIN", "対象の Terrain を指定してください。");
+        return OpResult::Err("NO_TERRAIN", "Specify the target Terrain.");
     }
     if (!water || !water->enabled || !river->activeInHierarchy() || water->farOceanEnabled
         || !IsRiverSurface(water->surfaceShape)) {
-        return OpResult::Err("NO_RIVER", "有効な Spline River を指定してください。");
+        return OpResult::Err("NO_RIVER", "Specify a valid Spline River.");
     }
     scene::FlushWorldTransforms(*context.ctx.activeScene);
     scene::WaterControlPointSnapshot controls;
@@ -846,7 +846,7 @@ OpResult CarveTerrainRiver(OpContext& context, const OpArgs& args, bool preview)
     std::vector<RiverSection> outline;
     if (!BuildAuthoredWater(*river, *water, controls, mesh)
         || !MakeRiverSections(mesh, std::numeric_limits<float>::max(), false, outline)) {
-        return OpResult::Err("INVALID_RIVER", "川の制御点から水面を作れません。");
+        return OpResult::Err("INVALID_RIVER", "Cannot create a water surface from the river control points.");
     }
     std::vector<TerrainRiverCarveSection> sections;
     sections.reserve(outline.size());
@@ -854,7 +854,7 @@ OpResult CarveTerrainRiver(OpContext& context, const OpArgs& args, bool preview)
         const auto center = section.Center();
         scene::WaterSplineSample sample;
         if (!scene::TrySampleWaterSpline(mesh, center.x, center.y, sample)) {
-            return OpResult::Err("INVALID_RIVER", "川の中心から高さと水深を取得できません。");
+            return OpResult::Err("INVALID_RIVER", "Cannot get the height and water depth from the river center.");
         }
         sections.push_back({center, sample.baseHeight, static_cast<float>(0.5 * DistanceXZ(section.left, section.right)), sample.depth});
     }
@@ -865,7 +865,7 @@ OpResult CarveTerrainRiver(OpContext& context, const OpArgs& args, bool preview)
         args.GetInt("bankLayer", defaults.bankLayer), args.GetInt("protectedLayer", defaults.protectedLayer)};
     TerrainRiverCarvePlan plan;
     if (!PlanTerrainRiverCarve(*terrain, ground->transform, sections, settings, plan)) {
-        return OpResult::Err("BAD_RIVER_CARVE", "変換、掘削範囲、地形の高さ範囲、材質レイヤーを確認してください。");
+        return OpResult::Err("BAD_RIVER_CARVE", "Check the transform, the carve range, the terrain height range and the material layers.");
     }
 
     auto data = OpData::MakeObject();
@@ -879,7 +879,7 @@ OpResult CarveTerrainRiver(OpContext& context, const OpArgs& args, bool preview)
         return OpResult::Data(std::move(data));
     }
     if (plan.deepestCut > settings.maxCut) {
-        auto result = OpResult::Err("RIVER_CUT_LIMIT", "掘削が最大切り下げ量を超えています。");
+        auto result = OpResult::Err("RIVER_CUT_LIMIT", "The carving exceeds the maximum cut depth.");
         result.data = std::move(data);
         return result;
     }
@@ -902,32 +902,32 @@ void RegisterTerrainDrainageOperator(OperatorRegistry& registry)
     drainage.id = "terrain.drainage.inspect";
     drainage.label = "Inspect Terrain Drainage";
     drainage.category = "Terrain";
-    drainage.desc = "地形の集水面積、流下先、窪地の流出口を計算する。";
+    drainage.desc = "Computes the catchment area, downstream direction and basin outlets of the terrain.";
     drainage.kind = OpKind::Query;
     drainage.params = {
-        TerrainParameter("node", OpParamType::NodeId, "対象の地形。省略時は選択中", std::string{}),
-        TerrainParameter("seed", OpParamType::Vec3, "解析の中心となるワールドXZ"),
-        TerrainParameter("maxEdges", OpParamType::Int, "返却する流路の最大数", 512)};
-    AddRuleRange(drainage, "width", "解析のX幅[m]", 120.0f, 0.1f, 100000.0f);
-    AddRuleRange(drainage, "depth", "解析のZ幅[m]", 120.0f, 0.1f, 100000.0f);
-    AddRuleRange(drainage, "spacing", "格子間隔[m]", 2.0f, 0.1f, 100000.0f);
-    AddRuleRange(drainage, "minArea", "表示する最小集水面積[m²]", 16.0f, 0.0f, 1.0e12f);
+        TerrainParameter("node", OpParamType::NodeId, "Target terrain. Defaults to the selected one", std::string{}),
+        TerrainParameter("seed", OpParamType::Vec3, "World XZ at the center of the analysis"),
+        TerrainParameter("maxEdges", OpParamType::Int, "Maximum number of flow paths to return", 512)};
+    AddRuleRange(drainage, "width", "X width of the analysis [m]", 120.0f, 0.1f, 100000.0f);
+    AddRuleRange(drainage, "depth", "Z width of the analysis [m]", 120.0f, 0.1f, 100000.0f);
+    AddRuleRange(drainage, "spacing", "Grid spacing [m]", 2.0f, 0.1f, 100000.0f);
+    AddRuleRange(drainage, "minArea", "Minimum catchment area to display [m2]", 16.0f, 0.0f, 1.0e12f);
     drainage.params.push_back(TerrainParameter("terrainTiles", OpParamType::Data,
-        "複数の Terrain を解析する場合の GUID 配列。最大16", OpData{}));
+        "Array of GUIDs when analyzing multiple Terrains. Up to 16", OpData{}));
     drainage.exec = [](OpContext& context, const OpArgs& args) {
         auto* world = context.ctx.activeScene;
         if (!world) {
-            return OpResult::Err("NO_TERRAIN", "有効な Terrain を指定してください。");
+            return OpResult::Err("NO_TERRAIN", "Specify a valid Terrain.");
         }
         const auto* owner = ResolveTerrainNode(context, args.GetString("node"));
         std::vector<TerrainAnalysisSurface> surfaces;
         if (!ResolveTerrainAnalysisSurfaces(*world, owner, args.GetData("terrainTiles"), surfaces)) {
-            return OpResult::Err("NO_TERRAIN", "有効な Terrain を指定してください。");
+            return OpResult::Err("NO_TERRAIN", "Specify a valid Terrain.");
         }
         const int maxEdges = args.GetInt("maxEdges", 512);
         const float minArea = args.GetFloat("minArea", 16.0f);
         if (maxEdges < 0 || maxEdges > 2048 || !std::isfinite(minArea) || minArea < 0) {
-            return OpResult::Err("BAD_ARG", "maxEdges は0〜2048、minArea は有限の非負値です。");
+            return OpResult::Err("BAD_ARG", "maxEdges must be 0-2048 and minArea must be a finite non-negative value.");
         }
         scene::FlushWorldTransforms(*world);
         TerrainShoreSettings settings;

@@ -101,7 +101,7 @@ OpResult DoTerrainInspect(editor::EditorContext& ctx, const JsonValue& payload)
 {
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "No active scene.");
     }
     const std::string filterId = StringField(payload, "id");
 
@@ -148,7 +148,7 @@ OpResult DoTerrainInspect(editor::EditorContext& ctx, const JsonValue& payload)
     }
 
     if (!filterId.empty() && terrains.AsArray().empty()) {
-        return OpResult::Err("NOT_PRESENT", "TerrainComponent を持つノードが見つかりません: " + filterId);
+        return OpResult::Err("NOT_PRESENT", "No node with a TerrainComponent was found: " + filterId);
     }
 
     JsonValue result = JsonValue::MakeObject();
@@ -163,14 +163,14 @@ OpResult DoTerrainSample(editor::EditorContext& ctx, const JsonValue& payload)
 {
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "No active scene.");
     }
     const JsonValue* points = payload.Find("points");
     if (points == nullptr || !points->IsArray() || points->AsArray().empty()) {
-        return OpResult::Err("BAD_ARG", "points ([[x,y,z], ...]) が必要です");
+        return OpResult::Err("BAD_ARG", "points ([[x,y,z], ...]) is required.");
     }
     if (points->AsArray().size() > 256) {
-        return OpResult::Err("BAD_ARG", "points は 256 点までです");
+        return OpResult::Err("BAD_ARG", "points accepts at most 256 points.");
     }
     const std::string restrictTo = StringField(payload, "id");
 
@@ -317,7 +317,7 @@ OpResult DoNavMeshState(editor::EditorContext& ctx, const JsonValue& payload)
 {
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "No active scene.");
     }
     const std::string filterId = StringField(payload, "id");
 
@@ -420,7 +420,7 @@ OpResult DoNavMeshPath(editor::EditorContext& ctx, const JsonValue& payload)
 {
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "No active scene.");
     }
 
     math::Vector3 from;
@@ -438,7 +438,7 @@ OpResult DoNavMeshPath(editor::EditorContext& ctx, const JsonValue& payload)
     if (!fromNodeId.empty()) {
         GameObject* fromGo = activeScene->FindByGuid(fromNodeId);
         if (fromGo == nullptr) {
-            return OpResult::Err("NODE_NOT_FOUND", "fromId が見つかりません: " + fromNodeId);
+            return OpResult::Err("NODE_NOT_FOUND", "fromId not found: " + fromNodeId);
         }
         from = fromGo->transform.worldPosition;
         // Agent があればその agentTypeId / areaMask を既定として引き継ぐ。
@@ -451,17 +451,17 @@ OpResult DoNavMeshPath(editor::EditorContext& ctx, const JsonValue& payload)
             }
         }
     } else if (!ReadVec3(payload, "from", from)) {
-        return OpResult::Err("BAD_ARG", "from ([x,y,z]) または fromId が必要です");
+        return OpResult::Err("BAD_ARG", "from ([x,y,z]) or fromId is required.");
     }
     const std::string toNodeId = StringField(payload, "toId");
     if (!toNodeId.empty()) {
         GameObject* toGo = activeScene->FindByGuid(toNodeId);
         if (toGo == nullptr) {
-            return OpResult::Err("NODE_NOT_FOUND", "toId が見つかりません: " + toNodeId);
+            return OpResult::Err("NODE_NOT_FOUND", "toId not found: " + toNodeId);
         }
         to = toGo->transform.worldPosition;
     } else if (!ReadVec3(payload, "to", to)) {
-        return OpResult::Err("BAD_ARG", "to ([x,y,z]) または toId が必要です");
+        return OpResult::Err("BAD_ARG", "to ([x,y,z]) or toId is required.");
     }
 
     GameObject* surfaceGo = nullptr;
@@ -469,10 +469,10 @@ OpResult DoNavMeshPath(editor::EditorContext& ctx, const JsonValue& payload)
         ResolveNavMeshSurface(*activeScene, StringField(payload, "surfaceId"), agentTypeId, &surfaceGo);
     if (surface == nullptr) {
         return OpResult::Err("NO_NAVMESH",
-            "agentTypeId=" + std::to_string(agentTypeId) + " に対応するベイク済み NavMesh Surface がありません");
+            "agentTypeId=" + std::to_string(agentTypeId) + " has no baked NavMesh Surface.");
     }
     if (!surface->navMesh.IsValid()) {
-        return OpResult::Err("NAVMESH_NOT_BAKED", "NavMesh が未ベイクです。navmesh_bake を実行してください");
+        return OpResult::Err("NAVMESH_NOT_BAKED", "The NavMesh is not baked. Run navmesh_bake.");
     }
 
     const scene::NavMesh& navMesh = surface->navMesh;
@@ -528,14 +528,14 @@ OpResult DoNavMeshSample(editor::EditorContext& ctx, const JsonValue& payload)
 {
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "No active scene.");
     }
     const JsonValue* points = payload.Find("points");
     if (points == nullptr || !points->IsArray() || points->AsArray().empty()) {
-        return OpResult::Err("BAD_ARG", "points ([[x,y,z], ...]) が必要です");
+        return OpResult::Err("BAD_ARG", "points ([[x,y,z], ...]) is required.");
     }
     if (points->AsArray().size() > 256) {
-        return OpResult::Err("BAD_ARG", "points は 256 点までです");
+        return OpResult::Err("BAD_ARG", "points accepts at most 256 points.");
     }
 
     int agentTypeId = 0;
@@ -546,7 +546,7 @@ OpResult DoNavMeshSample(editor::EditorContext& ctx, const JsonValue& payload)
     scene::NavMeshSurfaceComponent* surface =
         ResolveNavMeshSurface(*activeScene, StringField(payload, "surfaceId"), agentTypeId, &surfaceGo);
     if (surface == nullptr || !surface->navMesh.IsValid()) {
-        return OpResult::Err("NO_NAVMESH", "ベイク済み NavMesh Surface がありません");
+        return OpResult::Err("NO_NAVMESH", "There is no baked NavMesh Surface.");
     }
 
     JsonValue samples = JsonValue::MakeArray();
@@ -597,7 +597,7 @@ OpResult DoEnvironmentInspect(editor::EditorContext& ctx)
 {
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "No active scene.");
     }
 
     // 対象は ComponentCategory::Environment 登録型すべて。名前表を書くと新規コンポーネントが AI から見えなくなる。
@@ -670,7 +670,7 @@ OpResult DoAudioInspect(editor::EditorContext& ctx, const JsonValue& payload)
 {
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "No active scene.");
     }
     const std::string filterId = StringField(payload, "id");
 
@@ -748,7 +748,7 @@ OpResult DoAudioInspect(editor::EditorContext& ctx, const JsonValue& payload)
     result.Set("activeVoices", JsonValue(activeVoices));
     // 3D 減衰は Listener が無いと成立しない。「音が聞こえない」の最頻出原因なので明示する。
     if (listeners.AsArray().empty()) {
-        result.Set("warning", JsonValue("AudioListener がシーンにありません (3D 音の距離減衰が効きません)"));
+        result.Set("warning", JsonValue("There is no AudioListener in the scene (distance attenuation of 3D sound has no effect)."));
     }
     return OkJson(std::move(result));
 }
@@ -781,7 +781,7 @@ OpResult DoUIInspect(editor::EditorContext& ctx, const JsonValue& payload)
 {
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "No active scene.");
     }
     const std::string filterId = StringField(payload, "id");
 
@@ -863,7 +863,7 @@ bool ReadTerrainHoleArguments([[maybe_unused]] const editor::EditorContext& ctx,
     CopyFloat(payload, "radius", args, "radius");
     if (const JsonValue* erase = payload.Find("erase"); erase != nullptr) {
         if (!erase->IsBool()) {
-            err = OpResult::Err("BAD_ARG", "erase は true / false で指定してください");
+            err = OpResult::Err("BAD_ARG", "erase must be true / false.");
             return false;
         }
         args.Set("erase", erase->AsBool());
@@ -885,7 +885,7 @@ bool ReadNavMeshBakeArguments(const editor::EditorContext& ctx, [[maybe_unused]]
                               const JsonValue& payload, OpArgs& args, OpResult& err)
 {
     if (ctx.activeScene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        err = OpResult::Err("NO_SCENE", "No active scene.");
         return false;
     }
     CopyString(payload, "id", args, "surface");

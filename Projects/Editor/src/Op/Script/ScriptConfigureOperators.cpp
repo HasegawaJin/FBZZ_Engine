@@ -49,12 +49,12 @@ bool Fail(std::string& diagnostic, std::string text)
 bool Keys(const OpData& object, std::initializer_list<std::string_view> allowed, std::string& diagnostic)
 {
     if (!object.IsObject()) {
-        return Fail(diagnostic, "オブジェクト形式で指定してください");
+        return Fail(diagnostic, "Specify it as an object");
     }
     for (const auto& [key, value] : object.AsObject()) {
         (void)value;
         if (std::find(allowed.begin(), allowed.end(), key) == allowed.end()) {
-            return Fail(diagnostic, "不明な指定です: " + key);
+            return Fail(diagnostic, "Unknown specifier: " + key);
         }
     }
     return true;
@@ -77,13 +77,13 @@ bool Walk(scene::Scene& scene, const std::vector<GameObject*>& roots,
         stack.pop_back();
         if (!object || !object->IsValid() || object->GetScene() != &scene || !seen.insert(object).second
             || seen.size() > scene::Scene::MAX_ENTITIES) {
-            return Fail(diagnostic, "階層に欠損、重複または循環があります");
+            return Fail(diagnostic, "The hierarchy has a missing, duplicate or cyclic entry");
         }
         output.push_back(object);
         for (int i = object->GetChildCount(); i > 0; --i) {
             GameObject* child = object->GetChild(i - 1);
             if (!child || child->GetParent() != object) {
-                return Fail(diagnostic, "親子リンクが一致しません: " + object->name);
+                return Fail(diagnostic, "Parent-child links do not match: " + object->name);
             }
             stack.push_back(child);
         }
@@ -101,7 +101,7 @@ bool SceneObjects(scene::Scene& scene, std::vector<GameObject*>& output, std::st
         (void)object;
         ++count;
     }
-    return count == output.size() || Fail(diagnostic, "ルートから辿れないオブジェクトがあります");
+    return count == output.size() || Fail(diagnostic, "Some objects are not reachable from the root");
 }
 
 bool Active(GameObject& object)
@@ -138,7 +138,7 @@ bool Unique(std::vector<GameObject*> matches, std::vector<GameObject*>& output, 
         return true;
     }
     if (matches.empty()) {
-        return Fail(diagnostic, "対象が見つかりません");
+        return Fail(diagnostic, "Target not found");
     }
     OpData candidates = OpData::MakeArray();
     for (GameObject* match : matches) {
@@ -146,9 +146,9 @@ bool Unique(std::vector<GameObject*> matches, std::vector<GameObject*>& output, 
     }
     std::string json;
     if (!WriteOpDataJson(candidates, json)) {
-        return Fail(diagnostic, "候補を表示できません");
+        return Fail(diagnostic, "Could not display the candidates");
     }
-    return Fail(diagnostic, "同名の対象があります。root または path で範囲を絞ってください: " + json);
+    return Fail(diagnostic, "Multiple targets share the name. Narrow the range with root or path: " + json);
 }
 
 bool PathSegments(const OpData& value, std::vector<std::string>& parts, std::string& diagnostic)
@@ -156,7 +156,7 @@ bool PathSegments(const OpData& value, std::vector<std::string>& parts, std::str
     if (value.IsArray()) {
         for (const OpData& part : value.AsArray()) {
             if (!part.IsString() || part.AsString().empty()) {
-                return Fail(diagnostic, "path の各要素は空でない名前です");
+                return Fail(diagnostic, "Each element of path must be a non-empty name");
             }
             parts.push_back(part.AsString());
         }
@@ -169,22 +169,22 @@ bool PathSegments(const OpData& value, std::vector<std::string>& parts, std::str
                 end = path.size();
             }
             if (end == begin) {
-                return Fail(diagnostic, "空の階層名があります");
+                return Fail(diagnostic, "There is an empty hierarchy name");
             }
             parts.push_back(path.substr(begin, end - begin));
             begin = end + 1;
         }
     } else {
-        return Fail(diagnostic, "path は文字列または名前の配列です");
+        return Fail(diagnostic, "path must be a string or an array of names");
     }
-    return !parts.empty() || Fail(diagnostic, "path が空です");
+    return !parts.empty() || Fail(diagnostic, "path is empty");
 }
 
 bool Resolve(scene::Scene& scene, const OpData& selector, GameObject* owner,
     std::vector<GameObject*>& output, std::string& diagnostic, unsigned nesting)
 {
     if (nesting > 32) {
-        return Fail(diagnostic, "selector の入れ子が深すぎます");
+        return Fail(diagnostic, "selector is nested too deeply");
     }
     if (selector.IsArray()) {
         for (const OpData& element : selector.AsArray())
@@ -198,7 +198,7 @@ bool Resolve(scene::Scene& scene, const OpData& selector, GameObject* owner,
         normalized = OpData::MakeObject();
         if (selector.AsString() == "$owner") {
             if (!owner) {
-                return Fail(diagnostic, "$owner は設定フィールド内で使用してください");
+                return Fail(diagnostic, "Use $owner inside a settings field");
             }
             output.push_back(owner);
             return true;
@@ -211,12 +211,12 @@ bool Resolve(scene::Scene& scene, const OpData& selector, GameObject* owner,
     for (std::string_view key : {"name", "scope", "tag", "id"}) {
         const OpData* value = normalized.Find(key);
         if (value && !value->IsString()) {
-            return Fail(diagnostic, std::string(key) + " は文字列です");
+            return Fail(diagnostic, std::string(key) + " must be a string");
         }
     }
     const OpData* includeInactive = normalized.Find("includeInactive");
     if (includeInactive && !includeInactive->IsBool()) {
-        return Fail(diagnostic, "includeInactive は bool です");
+        return Fail(diagnostic, "includeInactive must be a bool");
     }
     const bool include = !includeInactive || includeInactive->AsBool();
     const OpData* rootSpec = normalized.Find("root");
@@ -227,13 +227,13 @@ bool Resolve(scene::Scene& scene, const OpData& selector, GameObject* owner,
             return false;
         }
         if (roots.size() != 1) {
-            return Fail(diagnostic, "root は一件だけ指定してください");
+            return Fail(diagnostic, "Specify only one root");
         }
         root = roots.front();
     }
     if (const OpData* id = normalized.Find("id")) {
         if (normalized.AsObject().size() != 1) {
-            return Fail(diagnostic, "id と他の条件は併用できません");
+            return Fail(diagnostic, "id cannot be combined with other conditions");
         }
         std::vector<GameObject*> candidates;
         if (!SceneObjects(scene, candidates, diagnostic)) {
@@ -245,13 +245,13 @@ bool Resolve(scene::Scene& scene, const OpData& selector, GameObject* owner,
                 matches.push_back(object);
             }
         if (matches.size() > 1) {
-            return Fail(diagnostic, "同じ id を持つ対象が複数あります: " + id->AsString());
+            return Fail(diagnostic, "Multiple targets have the same id: " + id->AsString());
         }
         return Unique(std::move(matches), output, diagnostic);
     }
     if (const OpData* path = normalized.Find("path")) {
         if (normalized.Find("name") || normalized.Find("tag") || normalized.Find("scope")) {
-            return Fail(diagnostic, "path と name/tag/scope は併用できません");
+            return Fail(diagnostic, "path cannot be combined with name/tag/scope");
         }
         std::vector<std::string> parts;
         if (!PathSegments(*path, parts, diagnostic)) {
@@ -287,14 +287,14 @@ bool Resolve(scene::Scene& scene, const OpData& selector, GameObject* owner,
     std::vector<GameObject*> candidates;
     if (scope == "scene") {
         if (root) {
-            return Fail(diagnostic, "scene scope に root は指定できません");
+            return Fail(diagnostic, "root cannot be specified with scene scope");
         }
         if (!SceneObjects(scene, candidates, diagnostic)) {
             return false;
         }
     } else {
         if (!root) {
-            return Fail(diagnostic, "children/descendants/self には root が必要です");
+            return Fail(diagnostic, "children/descendants/self require root");
         }
         if (scope == "self") {
             candidates.push_back(root);
@@ -311,14 +311,14 @@ bool Resolve(scene::Scene& scene, const OpData& selector, GameObject* owner,
                 return false;
             }
         } else {
-            return Fail(diagnostic, "scope は scene/self/children/descendants です");
+            return Fail(diagnostic, "scope must be scene/self/children/descendants");
         }
     }
     std::vector<GameObject*> matches;
     const OpData* name = normalized.Find("name");
     const OpData* tag = normalized.Find("tag");
     if (!name && !tag && !normalized.Find("scope")) {
-        return Fail(diagnostic, "name/path/tag/scope を指定してください");
+        return Fail(diagnostic, "Specify name/path/tag/scope");
     }
     for (GameObject* object : candidates)
         if ((!name || name->AsString() == object->name) && (!tag || tag->AsString() == object->tag) && (include || Active(*object))) {
@@ -440,7 +440,7 @@ bool ReferenceValue(scene::Scene& scene, GameObject& owner, const OpData& reques
     }
     if (!array && request.IsObject() && request.Find("$go")) {
         if (!Keys(request, {"$go"}, diagnostic) || !request.Find("$go")->IsString()) {
-            return Fail(diagnostic, "$go は保存 GUID の文字列です");
+            return Fail(diagnostic, "$go must be a string of a saved GUID");
         }
         value = request;
         return true;
@@ -459,7 +459,7 @@ bool ReferenceValue(scene::Scene& scene, GameObject& owner, const OpData& reques
     // 明示的な保存 GUID は欠損参照の維持にだけ使う。通常の記述では名前を解決する。
     if (!array && request.IsObject() && request.Find("guid")) {
         if (!Keys(request, {"guid"}, diagnostic) || !request.Find("guid")->IsString()) {
-            return Fail(diagnostic, "guid は文字列です");
+            return Fail(diagnostic, "guid must be a string");
         }
         value = request.Find("guid")->AsString().empty() ? OpData{} : *request.Find("guid");
         return true;
@@ -469,7 +469,7 @@ bool ReferenceValue(scene::Scene& scene, GameObject& owner, const OpData& reques
         return false;
     }
     if (!array && objects.size() != 1) {
-        return Fail(diagnostic, "単一 GameObject 参照には一件だけ指定してください");
+        return Fail(diagnostic, "Specify exactly one entry for a single GameObject reference");
     }
     value = array ? OpData::MakeArray() : OpData(objects.front()->instanceId);
     if (array) {
@@ -483,7 +483,7 @@ bool ReferenceValue(scene::Scene& scene, GameObject& owner, const OpData& reques
 bool ArrayEdit(const OpData& request, const OpData& before, OpData& after, std::string& diagnostic)
 {
     if (!before.IsArray() || !Keys(request, {"edit", "values", "indices"}, diagnostic)) {
-        return Fail(diagnostic, "配列編集の指定が不正です");
+        return Fail(diagnostic, "The array edit specification is invalid");
     }
     const std::string edit = Text(request, "edit");
     const OpData* values = request.Find("values");
@@ -491,7 +491,7 @@ bool ArrayEdit(const OpData& request, const OpData& before, OpData& after, std::
     after = OpData::MakeArray();
     if (edit == "replace" || edit == "append") {
         if (!values || !values->IsArray() || indices) {
-            return Fail(diagnostic, "replace/append は values 配列を指定してください");
+            return Fail(diagnostic, "replace/append require a values array");
         }
         if (edit == "append") {
             for (const OpData& item : before.AsArray()) {
@@ -504,21 +504,21 @@ bool ArrayEdit(const OpData& request, const OpData& before, OpData& after, std::
         return true;
     }
     if ((edit != "remove" && edit != "reorder") || !indices || !indices->IsArray() || values) {
-        return Fail(diagnostic, "remove/reorder は indices 配列を指定してください");
+        return Fail(diagnostic, "remove/reorder require an indices array");
     }
     std::set<int> seen;
     for (const OpData& item : indices->AsArray()) {
         int index = 0;
         if (!item.TryGetInt32(index) || index < 0 || static_cast<std::size_t>(index) >= before.AsArray().size()
             || !seen.insert(index).second) {
-            return Fail(diagnostic, "indices に範囲外または重複があります");
+            return Fail(diagnostic, "indices contains an out-of-range or duplicate entry");
         }
         if (edit == "reorder") {
             after.Push(before.AsArray()[static_cast<std::size_t>(index)]);
         }
     }
     if (edit == "reorder" && seen.size() != before.AsArray().size()) {
-        return Fail(diagnostic, "reorder は全要素を一回ずつ指定してください");
+        return Fail(diagnostic, "reorder must specify every element exactly once");
     }
     if (edit == "remove") for (std::size_t i = 0; i < before.AsArray().size(); ++i)
         if (!seen.contains(static_cast<int>(i))) {
@@ -541,12 +541,12 @@ bool VectorValue(OpData& value, std::string& diagnostic)
     for (int i = 0; i < 3; ++i) {
         const OpData* coordinate = value.Find(keys[i]);
         if (!coordinate || (!coordinate->IsInt() && !coordinate->IsFloat())) {
-            return Fail(diagnostic, "Vector3 は x/y/z の数値または三要素配列です");
+            return Fail(diagnostic, "Vector3 must be x/y/z numbers or a three-element array");
         }
         if (coordinate->IsInt()) {
             *coordinates[i] = static_cast<float>(coordinate->AsInt64());
         } else if (!coordinate->TryGetFloat(*coordinates[i])) {
-            return Fail(diagnostic, "Vector3 の値は有限の float 範囲である必要があります");
+            return Fail(diagnostic, "Vector3 values must be within the finite float range");
         }
     }
     value = OpData(vector);
@@ -557,12 +557,12 @@ bool NormalizeFields(scene::Scene& scene, GameObject& owner, ManagedScriptAdapte
     const OpData& fields, OpData& settings, std::string& diagnostic)
 {
     if (!fields.IsObject()) {
-        return Fail(diagnostic, "fields はフィールド名と値のオブジェクトです");
+        return Fail(diagnostic, "fields must be an object of field names and values");
     }
     for (const auto& [key, request] : fields.AsObject()) {
         const auto at = std::find_if(script.Fields().begin(), script.Fields().end(), [&](const auto& field) { return field.name == key; });
         if (at == script.Fields().end() || !(at->flags & scene::kManagedFieldSetting)) {
-            return Fail(diagnostic, "設定可能なフィールドがありません: " + key);
+            return Fail(diagnostic, "No settable field: " + key);
         }
         OpData value = request;
         const bool object = at->kind == scene::ManagedValueKind::GAME_OBJECT;
@@ -613,7 +613,7 @@ bool AppendArrayReferenceMoves(const OpData& fields, const OpData& snapshot, OpD
 {
     const OpData* references = snapshot.Find("references"), *settings = snapshot.Find("settings");
     if (!references || !settings) {
-        return Fail(diagnostic, "参照 snapshot がありません");
+        return Fail(diagnostic, "No reference snapshot");
     }
     for (const auto& [key, request] : fields.AsObject()) {
         const std::string edit = Text(request, "edit");
@@ -805,7 +805,7 @@ OpData Describe(const Plan& plan, bool replay = false)
             data.Set("review", std::move(review));
         }
     } else {
-        data.Set("reviewError", "詳細は script.configure.review で wireBytes を指定して取得してください");
+        data.Set("reviewError", "Get the details with script.configure.review by specifying wireBytes");
     }
     std::string packet;
     if (!WriteOpDataJson(data, packet) || packet.size() > wireBytes) {
@@ -818,7 +818,7 @@ OpData Describe(const Plan& plan, bool replay = false)
         data.Set("totalTargets", static_cast<int64_t>(plan.targets.size()));
         data.Set("detailsDeferred", true);
         data.Set("reviewOperation", "script.configure.review");
-        data.Set("reviewError", "最初の page を含めた metadata が応答予算を超えました。詳細 query の wireBytes を増やしてください");
+        data.Set("reviewError", "The metadata including the first page exceeded the response budget. Increase wireBytes of the detail query");
     }
     return data;
 }
@@ -838,24 +838,24 @@ OpResult Review(OpContext& context, const std::string& token, const OpData& opti
             break;
         }
     if (!plan) {
-        return OpResult::Err("EXPIRED_REVIEW", "preview または Undo の保持値は解放済みです。新しい preview を作成してください");
+        return OpResult::Err("EXPIRED_REVIEW", "The values retained for the preview or Undo have been released. Create a new preview");
     }
     if (!SameScene(context.ctx, *plan)) {
-        return OpResult::Err("STALE_REVIEW", "Scene または managed 世代が変わりました");
+        return OpResult::Err("STALE_REVIEW", "The Scene or managed generation has changed");
     }
     if (!options.IsObject()) {
-        return OpResult::Err("BAD_REVIEW", "options は対象・変更・値の page 指定です");
+        return OpResult::Err("BAD_REVIEW", "options must be a page specifier for targets, changes or values");
     }
     std::string input, output;
     if (!WriteOpDataJson(options, input)) {
-        return OpResult::Err("BAD_REVIEW", "Review 指定を JSON へ変換できません");
+        return OpResult::Err("BAD_REVIEW", "Could not convert the Review specifier to JSON");
     }
     if (!SettingsOperation(scene::ManagedBridgeOp::GET_PREPARED_REVIEW, plan->generation, plan->hostToken, input, &output)) {
         return OpResult::Err("REVIEW_FAILED", ManagedScriptRuntime::Instance().LastDiagnostic());
     }
     OpData result;
     if (!ReadManagedSettingsJson(output, result)) {
-        return OpResult::Err("BAD_REVIEW", "Review page の応答が不正です");
+        return OpResult::Err("BAD_REVIEW", "The Review page response is invalid");
     }
     return OpResult::Data(std::move(result));
 }
@@ -870,10 +870,10 @@ bool LoadPreparedPlan(Plan& plan, std::string& diagnostic)
         OpData page;
         if (!SettingsOperation(scene::ManagedBridgeOp::GET_PREPARED_REVIEW, plan.generation, plan.hostToken, options, &pageJson)
             || !ReadManagedSettingsJson(pageJson, page)) {
-            return Fail(diagnostic, "C# 候補 metadata の取得: " + ManagedScriptRuntime::Instance().LastDiagnostic());
+            return Fail(diagnostic, "Getting C# candidate metadata: " + ManagedScriptRuntime::Instance().LastDiagnostic());
         }
         // ページのメタデータが計画と一致するまで、個別の対象を更新しない。
-        constexpr char INVALID_PAGE[] = "候補 metadata page の範囲または shape が一致しません";
+        constexpr char INVALID_PAGE[] = "The range or shape of the candidate metadata page does not match";
         const OpData* rows = page.Find("targets");
         const OpData* totalValue = page.Find("totalTargets");
         const OpData* offsetValue = page.Find("targetOffset");
@@ -900,7 +900,7 @@ bool LoadPreparedPlan(Plan& plan, std::string& diagnostic)
         for (int rowIndex = 0; rowIndex < returned; ++rowIndex) {
             Target& target = plan.targets[offset + static_cast<std::size_t>(rowIndex)];
             const OpData& row = rows->AsArray()[static_cast<std::size_t>(rowIndex)];
-            constexpr char TARGET_MISMATCH[] = "候補 metadata が exact target と一致しません";
+            constexpr char TARGET_MISMATCH[] = "The candidate metadata does not match the exact target";
             const OpData* indexValue = row.Find("targetIndex");
             const OpData* changesValue = row.Find("changedPathCount");
             int index = -1;
@@ -925,7 +925,7 @@ bool LoadPreparedPlan(Plan& plan, std::string& diagnostic)
             target.afterRevision = Text(row, "afterRevision");
             if (beforeRevision.empty() || target.afterRevision.empty()
                 || (!target.beforeRevision.empty() && target.beforeRevision != beforeRevision)) {
-                return Fail(diagnostic, "候補 revision が元の exact target と一致しません");
+                return Fail(diagnostic, "The candidate revision does not match the original exact target");
             }
             target.beforeRevision = beforeRevision;
             target.changedPathCount = static_cast<std::size_t>(changedCount);
@@ -953,65 +953,65 @@ OpResult Preview(OpContext& c, const OpData& request, Plans& plans)
     // 対象は objects と targets のどちらか一方で指定する。設定にはクラス名とフィールドの辞書が必要。
     const bool hasSingleTargetSelector = (objects != nullptr) != (exactTargets != nullptr);
     if (!hasSingleTargetSelector || !script || !script->IsString() || !fields || !fields->IsObject()) {
-        return OpResult::Err("BAD_PLAN", "objects、script クラス名、fields を指定してください");
+        return OpResult::Err("BAD_PLAN", "Specify objects, the script class name and fields");
     }
     if (exactTargets && (!exactTargets->IsArray() || exactTargets->AsArray().empty())) {
-        return OpResult::Err("BAD_PLAN", "targets は保存 Script ID を指定した対象の非空配列です");
+        return OpResult::Err("BAD_PLAN", "targets must be a non-empty array of targets that specify saved Script IDs");
     }
     const bool temporary = c.ctx.playMode && !c.ctx.playMode->IsInEditor();
     const std::string domain = Text(request, "domain", temporary ? "play" : "edit");
     if ((request.Find("domain") && !request.Find("domain")->IsString()) || domain != (temporary ? "play" : "edit")) {
-        return OpResult::Err("SETTINGS_DOMAIN_CHANGED", "設定要求の Edit/Play domain が現在の対象と一致しません");
+        return OpResult::Err("SETTINGS_DOMAIN_CHANGED", "The Edit/Play domain of the settings request does not match the current target");
     }
     if (const OpData* patches = request.Find("patches"); patches && !patches->IsArray()) {
-        return OpResult::Err("BAD_PLAN", "patches は RFC 6901 path/action/value の配列です");
+        return OpResult::Err("BAD_PLAN", "patches must be an array of RFC 6901 path/action/value");
     }
     if (const OpData* action = request.Find("action"); action && (!action->IsString() || action->AsString().empty())) {
-        return OpResult::Err("BAD_PLAN", "action は現在の catalog の安定 action ID です");
+        return OpResult::Err("BAD_PLAN", "action must be a stable action ID of the current catalog");
     }
     std::vector<std::string> rebindReferences;
     if (const OpData* paths = request.Find("rebindReferences")) {
         if (!paths->IsArray()) {
-            return OpResult::Err("BAD_PLAN", "rebindReferences は RFC 6901 path の配列です");
+            return OpResult::Err("BAD_PLAN", "rebindReferences must be an array of RFC 6901 paths");
         }
         for (const OpData& path : paths->AsArray()) {
             if (!path.IsString()) {
-                return OpResult::Err("BAD_PLAN", "rebindReferences の各要素は RFC 6901 path の文字列です");
+                return OpResult::Err("BAD_PLAN", "Each element of rebindReferences must be an RFC 6901 path string");
             }
             rebindReferences.push_back(path.AsString());
         }
     }
     const std::string mode = Text(request, "mode", "configure");
     if (temporary && (mode == "add" || request.Find("action"))) {
-        return OpResult::Err("PLAY_MUTATION_UNSUPPORTED", "Play では既存 managed Script の設定だけを一時編集できます");
+        return OpResult::Err("PLAY_MUTATION_UNSUPPORTED", "In Play, only the settings of existing managed Scripts can be edited temporarily");
     }
     if (exactTargets && (mode != "configure" || request.Find("scriptId") || request.Find("scriptIndex") || request.Find("editSession"))) {
-        return OpResult::Err("BAD_PLAN", "targets は configure の exact savedScriptId 個体だけを指定します");
+        return OpResult::Err("BAD_PLAN", "targets may only specify instances with an exact savedScriptId for configure");
     }
     const OpData* explicitMoves = request.Find("referenceMoves");
     if (explicitMoves && !explicitMoves->IsArray()) {
-        return OpResult::Err("BAD_PLAN", "referenceMoves は fromPath/toPath を持つ配列です");
+        return OpResult::Err("BAD_PLAN", "referenceMoves must be an array with fromPath/toPath");
     }
     if (mode != "configure" && mode != "add") {
-        return OpResult::Err("BAD_PLAN", "mode は configure/add です");
+        return OpResult::Err("BAD_PLAN", "mode must be configure/add");
     }
     if (request.Find("mode") && !request.Find("mode")->IsString()) {
-        return OpResult::Err("BAD_PLAN", "mode は文字列です");
+        return OpResult::Err("BAD_PLAN", "mode must be a string");
     }
     if (request.Find("scriptId") && !request.Find("scriptId")->IsString()) {
-        return OpResult::Err("BAD_PLAN", "scriptId は文字列です");
+        return OpResult::Err("BAD_PLAN", "scriptId must be a string");
     }
     int scriptIndex = 0;
     if (const OpData* requestedIndex = request.Find("scriptIndex"); requestedIndex
         && (!requestedIndex->TryGetInt32(scriptIndex) || scriptIndex < 0)) {
-        return OpResult::Err("BAD_PLAN", "scriptIndex は int 範囲の非負整数です");
+        return OpResult::Err("BAD_PLAN", "scriptIndex must be a non-negative integer within the int range");
     }
     if ((mode == "add" && (request.Find("scriptId") || request.Find("scriptIndex"))) || (request.Find("scriptId") && request.Find("scriptIndex"))) {
-        return OpResult::Err("BAD_PLAN", "Script インスタンス指定を併用できません");
+        return OpResult::Err("BAD_PLAN", "Script instance specifiers cannot be combined");
     }
     std::string type;
     if (!scene::ScriptFactory::ResolveTypeName(script->AsString(), type)) {
-        return OpResult::Err("UNKNOWN_SCRIPT", "クラス名が未登録または曖昧です。script.catalog の完全名を使ってください: " + script->AsString());
+        return OpResult::Err("UNKNOWN_SCRIPT", "The class name is unregistered or ambiguous. Use the full name from script.catalog: " + script->AsString());
     }
     auto plan = std::make_shared<Plan>();
     plan->scene = c.ctx.activeScene;
@@ -1031,11 +1031,11 @@ OpResult Preview(OpContext& c, const OpData& request, Plans& plans)
             }
             const OpData* guid = specified.Find("ownerGuid"), *saved = specified.Find("savedScriptId");
             if (!guid || !guid->IsString() || !saved || !saved->IsString() || !scene::ScriptFactory::IsValidSavedScriptId(saved->AsString())) {
-                return OpResult::Err("BAD_TARGET", "targets の ownerGuid/savedScriptId を明示してください");
+                return OpResult::Err("BAD_TARGET", "Specify ownerGuid/savedScriptId in targets");
             }
             GameObject* owner = plan->scene->FindByGuid(guid->AsString());
             if (!owner) {
-                return OpResult::Err("BAD_TARGET", "設定対象が削除されています: " + guid->AsString());
+                return OpResult::Err("BAD_TARGET", "The settings target has been deleted: " + guid->AsString());
             }
             owners.push_back(owner);
             targetRequests.push_back(&specified);
@@ -1047,7 +1047,7 @@ OpResult Preview(OpContext& c, const OpData& request, Plans& plans)
         targetRequests.assign(owners.size(), &request);
     }
     if (owners.empty()) {
-        return OpResult::Err("BAD_TARGET", "設定先が空です");
+        return OpResult::Err("BAD_TARGET", "The settings destination is empty");
     }
     std::unordered_set<GameObject*> seen;
     std::unordered_set<uint64_t> seenInstances;
@@ -1061,10 +1061,10 @@ OpResult Preview(OpContext& c, const OpData& request, Plans& plans)
             selectedFields = fields;
         }
         if (!selectedFields->IsObject()) {
-            return OpResult::Err("BAD_FIELD", "対象ごとの fields は object です");
+            return OpResult::Err("BAD_FIELD", "fields of each target must be an object");
         }
         if (!exactTargets && !seen.insert(owner).second) {
-            return OpResult::Err("BAD_TARGET", "設定先が重複しています: " + owner->name);
+            return OpResult::Err("BAD_TARGET", "Duplicate settings destination: " + owner->name);
         }
         Target target;
         struct PendingEditGuard {
@@ -1093,24 +1093,24 @@ OpResult Preview(OpContext& c, const OpData& request, Plans& plans)
             if (exactTargets) {
                 for (auto* match : matches) if (match->savedScriptId == Text(selected, "savedScriptId")) existing = match;
                 if (!existing || !existing->script || (selected.Find("scriptId") && Text(selected, "scriptId") != Handle(*existing))) {
-                    return OpResult::Err("BAD_INSTANCE", "保存 ID の Script 個体が削除・再作成されています: " + owner->name);
+                    return OpResult::Err("BAD_INSTANCE", "The Script instance with the saved ID was deleted or recreated: " + owner->name);
                 }
             } else if (const OpData* exact = request.Find("scriptId")) {
                 existing = Entry(*owner, exact->AsString());
                 if (!existing || !existing->script || type != existing->script->GetTypeName()) {
-                    return OpResult::Err("BAD_INSTANCE", "指定された Script 個体がありません: " + owner->name);
+                    return OpResult::Err("BAD_INSTANCE", "The specified Script instance does not exist: " + owner->name);
                 }
             } else if (const OpData* index = request.Find("scriptIndex")) {
                 if (!component || static_cast<std::size_t>(scriptIndex) >= component->scripts.size()) {
-                    return OpResult::Err("BAD_INSTANCE", "scriptIndex が範囲外です");
+                    return OpResult::Err("BAD_INSTANCE", "scriptIndex is out of range");
                 }
                 existing = &component->scripts[static_cast<std::size_t>(scriptIndex)];
                 if (!existing->script || type != existing->script->GetTypeName()) {
-                    return OpResult::Err("BAD_INSTANCE", "scriptIndex のクラスが一致しません");
+                    return OpResult::Err("BAD_INSTANCE", "The class at scriptIndex does not match");
                 }
             } else {
                 if (matches.size() > 1) {
-                    return OpResult::Err("AMBIGUOUS_SCRIPT", "同じクラスが複数あります。scriptIndex を指定してください: " + owner->name);
+                    return OpResult::Err("AMBIGUOUS_SCRIPT", "There are multiple instances of the same class. Specify scriptIndex: " + owner->name);
                 }
                 if (!matches.empty()) {
                     existing = matches.front();
@@ -1128,20 +1128,20 @@ OpResult Preview(OpContext& c, const OpData& request, Plans& plans)
         }
         OpData settings, snapshot;
         if (!adapter || adapter->Generation() != plan->generation || !adapter->RefreshOwnerBinding()) {
-            return OpResult::Err("UNAVAILABLE_SCRIPT", "設定を読み出せません: " + owner->name);
+            return OpResult::Err("UNAVAILABLE_SCRIPT", "Could not read the settings: " + owner->name);
         }
         if (!seenInstances.insert(adapter->InstanceId()).second) {
-            return OpResult::Err("BAD_TARGET", "同じ Script 個体を複数回指定できません: " + owner->name);
+            return OpResult::Err("BAD_TARGET", "The same Script instance cannot be specified more than once: " + owner->name);
         }
         const bool leafOnly = !target.add && selectedFields->AsObject().empty();
         if (leafOnly) {
             if (const OpData* session = selected.Find("editSession")) {
                 if (!session->IsString()) {
-                    return OpResult::Err("BAD_PLAN", "editSession は opaque decimal string です");
+                    return OpResult::Err("BAD_PLAN", "editSession must be an opaque decimal string");
                 }
                 const auto parsed = std::from_chars(session->AsString().data(), session->AsString().data() + session->AsString().size(), target.editSession);
                 if (parsed.ec != std::errc{} || parsed.ptr != session->AsString().data() + session->AsString().size() || !target.editSession) {
-                    return OpResult::Err("BAD_PLAN", "editSession が不正です");
+                    return OpResult::Err("BAD_PLAN", "editSession is invalid");
                 }
                 target.beforeRevision = Text(selected, "expectedRevision");
             } else if (exactTargets && !Text(selected, "expectedRevision").empty()) {
@@ -1152,12 +1152,12 @@ OpResult Preview(OpContext& c, const OpData& request, Plans& plans)
             settings = OpData::MakeObject();
         } else {
             if (!ReadSettings(*adapter, settings, target.before, &snapshot)) {
-                return OpResult::Err("UNAVAILABLE_SCRIPT", "設定を読み出せません: " + owner->name);
+                return OpResult::Err("UNAVAILABLE_SCRIPT", "Could not read the settings: " + owner->name);
             }
             target.beforeRevision = Text(snapshot, "revision");
         }
         if (selected.Find("expectedRevision") && Text(selected, "expectedRevision") != target.beforeRevision) {
-            return OpResult::Err("STALE_PLAN", "設定または参照実体が編集中に変わりました。入力を取り直してください");
+            return OpResult::Err("STALE_PLAN", "The settings or the reference entity changed during editing. Retake the input");
         }
         target.instanceId = adapter->InstanceId();
         target.savedScriptId = adapter->SavedScriptId();
@@ -1196,11 +1196,11 @@ OpResult Preview(OpContext& c, const OpData& request, Plans& plans)
         }
         if (exactTargets) if (const OpData* selectedRebind = selected.Find("rebindReferences")) {
             if (!selectedRebind->IsArray()) {
-                return OpResult::Err("BAD_PLAN", "対象ごとの rebindReferences は path 配列です");
+                return OpResult::Err("BAD_PLAN", "rebindReferences of each target must be a path array");
             }
             for (const OpData& path : selectedRebind->AsArray()) {
                 if (!path.IsString()) {
-                    return OpResult::Err("BAD_PLAN", "参照 path は文字列です");
+                    return OpResult::Err("BAD_PLAN", "A reference path must be a string");
                 }
                 paths.Push(path);
             }
@@ -1209,7 +1209,7 @@ OpResult Preview(OpContext& c, const OpData& request, Plans& plans)
         const OpData* selectedMoves = exactTargets ? selected.Find("referenceMoves") : nullptr;
         OpData moves = selectedMoves ? *selectedMoves : explicitMoves ? *explicitMoves : OpData::MakeArray();
         if (!moves.IsArray()) {
-            return OpResult::Err("BAD_PLAN", "対象ごとの referenceMoves は配列です");
+            return OpResult::Err("BAD_PLAN", "referenceMoves of each target must be an array");
         }
         if (!selectedFields->AsObject().empty() && !AppendArrayReferenceMoves(*selectedFields, snapshot, moves, diagnostic)) {
             return OpResult::Err("BAD_FIELD", diagnostic);
@@ -1225,15 +1225,15 @@ OpResult Preview(OpContext& c, const OpData& request, Plans& plans)
     std::string transactionJson;
     OpData prepared;
     if (!WriteOpDataJson(transaction, transactionJson)) {
-        return OpResult::Err("INVALID_SETTINGS", "候補設定を JSON へ変換できません");
+        return OpResult::Err("INVALID_SETTINGS", "Could not convert the candidate settings to JSON");
     }
     const uint64_t session = plan->targets.front().editSession;
     if (session && !StageSettingsInput(plan->generation, session, transactionJson)) {
-        return OpResult::Err("INVALID_SETTINGS", "C# 設定の分割受信: " + ManagedScriptRuntime::Instance().LastDiagnostic());
+        return OpResult::Err("INVALID_SETTINGS", "Receiving C# settings in chunks: " + ManagedScriptRuntime::Instance().LastDiagnostic());
     }
     if (!SettingsOperation(session ? scene::ManagedBridgeOp::PREPARE_SETTINGS_EDIT : scene::ManagedBridgeOp::PREPARE_SETTINGS,
         plan->generation, session, session ? std::string_view{} : std::string_view(transactionJson), nullptr, &plan->hostToken, &preparingAdapters)) {
-        return OpResult::Err("INVALID_SETTINGS", "C# 設定候補の検証: " + ManagedScriptRuntime::Instance().LastDiagnostic());
+        return OpResult::Err("INVALID_SETTINGS", "Validating C# settings candidate: " + ManagedScriptRuntime::Instance().LastDiagnostic());
     }
     for (Target& target : plan->targets) if (target.editSession) {
         if (!SettingsOperation(scene::ManagedBridgeOp::CLOSE_SETTINGS_EDIT, plan->generation, target.editSession,
@@ -1258,11 +1258,11 @@ bool ValidateTargets(EditorContext& ctx, Plan& plan, bool after, std::string& di
     if (plan.isAdoption && !plan.applied) {
         auto draft = plan.adoption.lock();
         if (!draft || draft->consumed) {
-            return Fail(diagnostic, "保持した Play 採用候補は破棄または採用済みです");
+            return Fail(diagnostic, "The retained Play adoption candidate has been discarded or adopted");
         }
     }
     if (!SameScene(ctx, plan)) {
-        return Fail(diagnostic, "シーンまたはコード世代が変わりました");
+        return Fail(diagnostic, "The scene or code generation has changed");
     }
     std::string options = std::string("{\"mode\":\"validate\",\"side\":\"") + (after ? "after" : "before")
         + "\",\"deltaOnly\":" + (deltaOnly ? "true" : "false") + ",\"wireBytes\":8192}";
@@ -1270,16 +1270,16 @@ bool ValidateTargets(EditorContext& ctx, Plan& plan, bool after, std::string& di
     OpData validation;
     if (!SettingsOperation(scene::ManagedBridgeOp::GET_PREPARED_REVIEW, plan.generation, plan.hostToken, options, &validationJson)
         || !ReadManagedSettingsJson(validationJson, validation)) {
-        return Fail(diagnostic, "C# 設定 preflight: " + ManagedScriptRuntime::Instance().LastDiagnostic());
+        return Fail(diagnostic, "C# settings preflight: " + ManagedScriptRuntime::Instance().LastDiagnostic());
     }
     const OpData* current = validation.Find("current");
     if (!current || !current->IsBool() || !current->AsBool()) {
-        return Fail(diagnostic, Text(validation, "diagnostic", "Script の設定または参照実体が変わりました"));
+        return Fail(diagnostic, Text(validation, "diagnostic", "The Script settings or the reference entity changed"));
     }
     for (auto& target : plan.targets) {
         GameObject* owner = plan.scene->GetGameObject(target.id);
         if (!owner) {
-            return Fail(diagnostic, "設定先が削除または作り直されました");
+            return Fail(diagnostic, "The settings destination was deleted or recreated");
         }
         if (target.add && !after) {
             continue;
@@ -1287,10 +1287,10 @@ bool ValidateTargets(EditorContext& ctx, Plan& plan, bool after, std::string& di
         scene::ScriptEntry* entry = Entry(*owner, target.handle);
         ManagedScriptAdapter* script = entry ? ManagedScriptRuntime::Instance().FindAdapter(entry->script.get()) : nullptr;
         if (!script || script->Generation() != plan.generation) {
-            return Fail(diagnostic, "Script 個体または設定が変わりました: " + owner->name);
+            return Fail(diagnostic, "The Script instance or its settings changed: " + owner->name);
         }
         if (script->enabled != target.enabled) {
-            return Fail(diagnostic, "Script の有効状態が変わりました: " + owner->name);
+            return Fail(diagnostic, "The enabled state of the Script changed: " + owner->name);
         }
     }
     return true;
@@ -1302,19 +1302,19 @@ bool Publish(EditorContext& ctx, Plan& plan, std::string& diagnostic)
     for (auto& target : plan.targets) {
         GameObject* owner = plan.scene->GetGameObject(target.id);
         if (!owner) {
-            return Fail(diagnostic, "設定先がありません");
+            return Fail(diagnostic, "No settings destination");
         }
         if (target.add && !target.candidate) {
             target.candidate = scene::ScriptFactory::Create(plan.type, target.savedScriptId);
             ManagedScriptAdapter* candidate = ManagedScriptRuntime::Instance().FindAdapter(target.candidate.get());
             if (!candidate) {
-                return Fail(diagnostic, "Script を作成できません");
+                return Fail(diagnostic, "Could not create the Script");
             }
             candidate->SetContext(plan.scene, owner);
             OpData settings, snapshot;
             std::string json;
             if (!ReadSettings(*candidate, settings, json, &snapshot)) {
-                return Fail(diagnostic, "再追加した設定を取得できません");
+                return Fail(diagnostic, "Could not get the re-added settings");
             }
             OpData replacement = OpData::MakeObject();
             replacement.Set("previousId", std::to_string(target.instanceId));
@@ -1332,7 +1332,7 @@ bool Publish(EditorContext& ctx, Plan& plan, std::string& diagnostic)
         }
     }
     if (!SettingsOperation(scene::ManagedBridgeOp::COMMIT_SETTINGS, plan.generation, plan.hostToken, remapJson)) {
-        return Fail(diagnostic, "C# 設定確定: " + ManagedScriptRuntime::Instance().LastDiagnostic());
+        return Fail(diagnostic, "Committing C# settings: " + ManagedScriptRuntime::Instance().LastDiagnostic());
     }
     for (auto& target : plan.targets) if (target.add) {
         GameObject* owner = plan.scene->GetGameObject(target.id);
@@ -1374,7 +1374,7 @@ bool UndoPlan(EditorContext& ctx, Plan& plan, std::string& diagnostic)
         return false;
     }
     if (!SettingsOperation(scene::ManagedBridgeOp::RESTORE_SETTINGS, plan.generation, plan.hostToken)) {
-        return Fail(diagnostic, "C# 設定 Undo: " + ManagedScriptRuntime::Instance().LastDiagnostic());
+        return Fail(diagnostic, "C# settings Undo: " + ManagedScriptRuntime::Instance().LastDiagnostic());
     }
     std::vector<std::unique_ptr<scene::Script>> destroyed;
     for (auto& target : plan.targets) {
@@ -1430,14 +1430,14 @@ OpResult Apply(OpContext& c, const std::string& token, Plans& plans)
     }
     const auto found = std::find_if(plans.prepared.begin(), plans.prepared.end(), [&](const auto& plan) { return plan->token == token; });
     if (found == plans.prepared.end()) {
-        return OpResult::Err("EXPIRED_PLAN", "preview を再実行してください。計画が期限切れまたは別セッションです");
+        return OpResult::Err("EXPIRED_PLAN", "Run preview again. The plan has expired or belongs to another session");
     }
     std::shared_ptr<Plan> plan = *found;
     std::string diagnostic;
     std::string fingerprint;
     if (!ValidateTargets(c.ctx, *plan, false, diagnostic) || !Fingerprint(*plan->scene, fingerprint, diagnostic) || fingerprint != plan->fingerprint) {
         plans.prepared.erase(found);
-        return OpResult::Err("STALE_PLAN", "preview を再実行してください: " + (diagnostic.empty() ? "対象選択または階層が変わりました" : diagnostic));
+        return OpResult::Err("STALE_PLAN", "Run preview again: " + (diagnostic.empty() ? "The target selection or the hierarchy changed" : diagnostic));
     }
     if (!Publish(c.ctx, *plan, diagnostic)) {
         for (auto& target : plan->targets) {
@@ -1483,7 +1483,7 @@ OpResult Apply(OpContext& c, const std::string& token, Plans& plans)
     }
     result.command = std::make_unique<CheckedLambdaCommand>("Configure Script " + scene::ScriptFactory::DisplayName(plan->type), [ctx, plan](std::string& diagnostic) {
             if (!plan->undone) {
-                return Fail(diagnostic, "この設定 transaction は取り消されていません");
+                return Fail(diagnostic, "This settings transaction has not been undone");
             }
             if (!ValidateTargets(*ctx, *plan, false, diagnostic, true)) {
                 return false;
@@ -1522,8 +1522,8 @@ void RegisterScriptConfigureOperators(OperatorRegistry& registry)
     imported.label = "Review Prepared Play Adoption";
     imported.category = "Script";
     imported.kind = OpKind::Action;
-    imported.desc = "保持した Play 値から準備した候補を、共通の review/apply/checked Undo へ登録する";
-    imported.params = {{"settings", OpParamType::Data, "preparedToken、adoptionId、exact targets", true}};
+    imported.desc = "Registers the candidate prepared from the retained Play values with the common review/apply/checked Undo";
+    imported.params = {{"settings", OpParamType::Data, "preparedToken, adoptionId, exact targets", true}};
     imported.poll = [](const OpContext& c, const OpArgs&) { return Editable(c) && (!c.ctx.playMode || c.ctx.playMode->IsInEditor()); };
     imported.exec = [plans](OpContext& c, const OpArgs& args) {
         const OpData* input = args.GetData("settings");
@@ -1538,14 +1538,14 @@ void RegisterScriptConfigureOperators(OperatorRegistry& registry)
             return value && parsed.ec == std::errc{} && parsed.ptr == text.data() + text.size();
         };
         if (!number("preparedToken", token) || !number("adoptionId", draftId) || !c.ctx.playMode) {
-            return OpResult::Err("BAD_PLAN", "保持した採用候補と準備 token を指定してください");
+            return OpResult::Err("BAD_PLAN", "Specify the retained adoption candidate and the prepared token");
         }
         auto draft = c.ctx.playMode->FindAdoptionDraft(draftId);
         if (!draft || draft->consumed) {
-            return OpResult::Err("EXPIRED_ADOPTION", "採用候補は破棄または採用済みです");
+            return OpResult::Err("EXPIRED_ADOPTION", "The adoption candidate has been discarded or adopted");
         }
         if (draft->preparedHostToken != token || draft->preparedGeneration != ManagedScriptRuntime::Instance().GetAppliedGeneration()) {
-            return OpResult::Err("BAD_PLAN", "この token は保持した採用候補から準備されていません");
+            return OpResult::Err("BAD_PLAN", "This token was not prepared from the retained adoption candidate");
         }
         auto plan = std::make_shared<Plan>();
         plan->scene = c.ctx.activeScene;
@@ -1557,7 +1557,7 @@ void RegisterScriptConfigureOperators(OperatorRegistry& registry)
         draft->preparedHostToken = 0;
         const OpData* targets = input->Find("targets");
         if (!targets || !targets->IsArray() || targets->AsArray().empty()) {
-            return OpResult::Err("BAD_TARGET", "exact targets がありません");
+            return OpResult::Err("BAD_TARGET", "No exact targets");
         }
         for (const OpData& specified : targets->AsArray()) {
             GameObject* owner = plan->scene->FindByGuid(Text(specified, "ownerGuid"));
@@ -1572,7 +1572,7 @@ void RegisterScriptConfigureOperators(OperatorRegistry& registry)
             }
             auto* adapter = selected ? ManagedScriptRuntime::Instance().FindAdapter(selected->script.get()) : nullptr;
             if (!adapter || adapter->ReferenceBirth() != Text(specified, "scriptBirth") || adapter->Generation() != plan->generation) {
-                return OpResult::Err("ADOPTION_BIRTH_CHANGED", "元の Script 個体が削除・再追加されました");
+                return OpResult::Err("ADOPTION_BIRTH_CHANGED", "The original Script instance was deleted or re-added");
             }
             Target target;
             target.id = owner->GetID();
@@ -1605,10 +1605,10 @@ void RegisterScriptConfigureOperators(OperatorRegistry& registry)
     preview.id = "script.configure.preview";
     preview.label = "Preview Script Settings";
     preview.category = "Script";
-    preview.desc = "名前で Script 設定を一括検証。未接続の必須参照は編集可能で、実行前に別途検証する。objects/script/fields、参照には root/path/tag/scope を指定。同じ GUID を明示的に選び直す場合は rebindReferences に RFC 6901 path を指定。シーンは変更しない";
+    preview.desc = "Validates Script settings by name in bulk. Unconnected required references are editable and are validated separately before running. Specify objects/script/fields, and root/path/tag/scope for references. To explicitly reselect the same GUID, specify an RFC 6901 path in rebindReferences. Does not change the scene";
     // 候補の C# constructor が実行されるため read 権限の Query にはしない。
     preview.kind = OpKind::Action;
-    preview.params = {{"settings", OpParamType::Data, "objects、script クラス名、fields を含む設定", true}};
+    preview.params = {{"settings", OpParamType::Data, "Settings containing objects, the script class name and fields", true}};
     preview.poll = [](const OpContext& c, const OpArgs&) { return Editable(c); };
     preview.exec = [plans](OpContext& c, const OpArgs& args) {
         if (c.ctx.playMode && !c.ctx.playMode->IsInEditor()) {
@@ -1621,17 +1621,17 @@ void RegisterScriptConfigureOperators(OperatorRegistry& registry)
             });
         }
         const OpData* settings = args.GetData("settings");
-        return settings ? Preview(c, *settings, *plans) : OpResult::Err("BAD_PLAN", "settings がありません");
+        return settings ? Preview(c, *settings, *plans) : OpResult::Err("BAD_PLAN", "settings is missing");
     };
     registry.Register(std::move(preview));
     EditorOperator review;
     review.id = "script.configure.review";
     review.label = "Read Script Settings Review";
     review.category = "Script";
-    review.desc = "候補の不変な対象・変更・before/after 値を page 取得する。mode=targets/changes/value、offset/count/wireBytes を指定。完全値と Undo は変更しない";
+    review.desc = "Gets the immutable targets, changes and before/after values of a candidate by page. Specify mode=targets/changes/value and offset/count/wireBytes. Does not change full values or Undo";
     review.kind = OpKind::Query;
-    review.params = {{"plan", OpParamType::String, "保持中の preview または Undo の plan", true},
-        {"options", OpParamType::Data, "mode、対象/変更 index、side/path/start/count、応答全体の wireBytes", false}};
+    review.params = {{"plan", OpParamType::String, "Retained preview or Undo plan", true},
+        {"options", OpParamType::Data, "mode, target/change index, side/path/start/count, and wireBytes of the whole response", false}};
     review.poll = [](const OpContext& c, const OpArgs&) { return c.ctx.activeScene && !c.ctx.managedBuildBusy; };
     review.exec = [plans](OpContext& c, const OpArgs& args) {
         const OpData* options = args.GetData("options");
@@ -1642,10 +1642,10 @@ void RegisterScriptConfigureOperators(OperatorRegistry& registry)
     apply.id = "script.configure.apply";
     apply.label = "Apply Script Settings";
     apply.category = "Script";
-    apply.desc = "preview の plan を一回だけ適用し、一括 Undo を記録する。再送は適用済み結果を返す";
+    apply.desc = "Applies the plan of preview exactly once and records a batch Undo. A resend returns the applied result";
     apply.kind = OpKind::Mutation;
     apply.undoLabel = "Configure Script";
-    apply.params = {{"plan", OpParamType::String, "preview が返した plan", true}};
+    apply.params = {{"plan", OpParamType::String, "plan returned by preview", true}};
     apply.poll = [](const OpContext& c, const OpArgs&) { return Editable(c); };
     apply.exec = [plans](OpContext& c, const OpArgs& args) { return Apply(c, args.GetString("plan"), *plans); };
     registry.Register(std::move(apply));
@@ -1653,9 +1653,9 @@ void RegisterScriptConfigureOperators(OperatorRegistry& registry)
     discard.id = "script.configure.discard";
     discard.label = "Discard Script Settings Preview";
     discard.category = "Script";
-    discard.desc = "未確定の preview を破棄して設定容量を解放する。plan=* は未確定 preview 全件。適用済み Undo は履歴の消去で解放する";
+    discard.desc = "Discards an unconfirmed preview and frees the settings capacity. plan=* means all unconfirmed previews. An applied Undo is released by clearing the history";
     discard.kind = OpKind::Action;
-    discard.params = {{"plan", OpParamType::String, "preview token、または *", true}};
+    discard.params = {{"plan", OpParamType::String, "preview token, or *", true}};
     discard.exec = [plans](OpContext&, const OpArgs& args) {
         const std::string token = args.GetString("plan");
         if (token == "*") {
@@ -1665,7 +1665,7 @@ void RegisterScriptConfigureOperators(OperatorRegistry& registry)
             if (found != plans->prepared.end()) {
                 plans->prepared.erase(found);
             } else if (std::any_of(plans->receipts.begin(), plans->receipts.end(), [&token](const Receipt& receipt) { return receipt.token == token; })) {
-                return OpResult::Err("APPLIED_RECEIPT", "適用済み transaction は再適用されません。保持済み Undo 容量は履歴の消去で解放してください");
+                return OpResult::Err("APPLIED_RECEIPT", "An applied transaction is not applied again. Release the retained Undo capacity by clearing the history");
             }
         }
         return OpResult::Ok();

@@ -10,10 +10,10 @@ import { TextResult, Safely } from './ToolSupport.js';
 
 export function RegisterPhysicsQueryTools(server: McpServer, bus: EditorBus): void {
     server.registerTool('physics_raycast', {
-        description: '物理 World へ Raycast または SphereCast を行い、ヒット位置・法線・距離・NodeId を数値で返します。',
+        description: 'Performs a Raycast or SphereCast against the physics World and returns the hit position, normal, distance and NodeId as numbers.',
         inputSchema: {
             origin: Vec3Schema,
-            direction: Vec3Schema.describe('正規化前でも可。ゼロベクトルは不可'),
+            direction: Vec3Schema.describe('May be unnormalized. A zero vector is not allowed'),
             maxDistance: z.number().finite().positive().max(100000),
             sphereRadius: z.number().finite().positive().max(10000).optional(),
         },
@@ -24,7 +24,7 @@ export function RegisterPhysicsQueryTools(server: McpServer, bus: EditorBus): vo
     }))));
 
     server.registerTool('physics_overlap_sphere', {
-        description: '指定球と重なる Collider を検索し、対応する NodeId 一覧を返します。',
+        description: 'Searches for Colliders overlapping the specified sphere and returns the list of corresponding NodeIds.',
         inputSchema: { center: Vec3Schema, radius: z.number().finite().positive().max(10000) },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ center, radius }) => Safely(async () => TextResult(await bus.Query({
@@ -32,7 +32,7 @@ export function RegisterPhysicsQueryTools(server: McpServer, bus: EditorBus): vo
     }))));
 
     server.registerTool('physics_get_events', {
-        description: '直近物理フレームのCollision/Trigger enter・stay・exitをNodeId付きで取得します。',
+        description: 'Gets Collision/Trigger enter, stay and exit of the latest physics frame with NodeIds.',
         inputSchema: {},
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, () => Safely(async () => TextResult(await bus.Query({ t: 'physics.events' }))));

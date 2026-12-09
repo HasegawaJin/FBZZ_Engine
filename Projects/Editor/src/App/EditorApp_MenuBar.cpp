@@ -428,7 +428,7 @@ void EditorApp::BuildMenuBar(EditorContext& ctx)
         ImGui::TextDisabled("%s", LOC(pixReady && pixReady->AsBool()
             ? "PIX: GPU capture ready" : "PIX: next launch with --pix-capture"));
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("%s", pixStatus.message.c_str());
+            ImGui::SetTooltip("%s", LOCT(pixStatus.message.c_str()));
         }
         ImGui::Separator();
         // Developer
@@ -821,7 +821,7 @@ bool EditorApp::MenuItemOpArgs(const char* operatorId, const OpArgs& args,
 {
     const EditorOperator* op = m_operators.Find(operatorId);
     if (op == nullptr) {
-        FBZZ_LOG_WARN("MenuItemOp: 未登録の operator です (id=%s)", operatorId);
+        FBZZ_LOG_WARN("MenuItemOp: unregistered operator (id=%s)", operatorId);
         return false;
     }
 
@@ -868,7 +868,7 @@ void EditorApp::RegisterDefaultHotkeys()
                        Scope scope) {
         const EditorOperator* op = m_operators.Find(operatorId);
         if (op == nullptr) {
-            FBZZ_LOG_WARN("RegisterDefaultHotkeys: 未登録の operator です (id=%s)", operatorId);
+            FBZZ_LOG_WARN("RegisterDefaultHotkeys: unregistered operator (id=%s)", operatorId);
             return;
         }
 

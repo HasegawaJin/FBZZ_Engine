@@ -48,22 +48,22 @@ function Resolve-LlvmTool {
 
 if (-not (Test-Path -LiteralPath (Join-Path $BuildDir 'CMakeCache.txt'))) {
     throw @"
-カバレッジ用のビルドツリーがありません: $BuildDir
-VS Code のタスク "Coverage: Build (clang-cl)" を先に実行してください。
-clang-cl が無い場合は Visual Studio インストーラーで «C++ Clang compiler for Windows» を追加します。
+Coverage build tree not found: $BuildDir
+Run the VS Code task "Coverage: Build (clang-cl)" first.
+If clang-cl is missing, add "C++ Clang compiler for Windows" in the Visual Studio Installer.
 "@
 }
 
 $llvmProfdata = Resolve-LlvmTool -Name 'llvm-profdata'
 $llvmCov      = Resolve-LlvmTool -Name 'llvm-cov'
 if (-not $llvmProfdata -or -not $llvmCov) {
-    throw 'llvm-profdata / llvm-cov が見つかりません。Visual Studio インストーラーで «C++ Clang compiler for Windows» を追加してください。'
+    throw 'llvm-profdata / llvm-cov not found. Add "C++ Clang compiler for Windows" in the Visual Studio Installer.'
 }
 
 # --- 計測対象の収集 ---------------------------------------------------------
 $testDir = Join-Path $BuildDir 'Binaries/Debug/Tests'
 if (-not (Test-Path -LiteralPath $testDir)) {
-    throw "テスト成果物が見つかりません: $testDir (先に coverage preset をビルドしてください)"
+    throw "Test artifacts not found: $testDir (build the coverage preset first)"
 }
 
 # WHY 名前で拾うか: スイートを 1 つ足すたびにこのスクリプトへ 1 行足す運用は必ず書き漏れる。
@@ -71,7 +71,7 @@ if (-not (Test-Path -LiteralPath $testDir)) {
 #     OS 状態を触る Manual スイートは ...Manual.exe なのでこのパターンから自然に外れる。
 $testExecutables = @(Get-ChildItem -LiteralPath $testDir -Filter 'FBZZTests*Auto.exe' | Sort-Object Name)
 if ($testExecutables.Count -eq 0) {
-    throw "実行できるテスト exe がありません: $testDir\FBZZTests*Auto.exe"
+    throw "No runnable test exe found: $testDir\FBZZTests*Auto.exe"
 }
 
 # 計装したコードを «含んでいる» バイナリだけを llvm-cov へ渡す。テスト exe 自身は
@@ -81,7 +81,7 @@ $instrumented = @()
 foreach ($name in $instrumentedNames) {
     $path = Join-Path $testDir $name
     if (-not (Test-Path -LiteralPath $path)) {
-        throw "計装バイナリが見つかりません: $path"
+        throw "Instrumented binary not found: $path"
     }
     $instrumented += $path
 }
@@ -103,7 +103,7 @@ $env:LLVM_PROFILE_FILE = Join-Path (Resolve-Path -LiteralPath $rawDir).Path 'fbz
 #     スイート単位なら 4 プロセスで済み、結果は同じ。
 $failed = @()
 foreach ($executable in $testExecutables) {
-    Write-Host "[Coverage] 実行: $($executable.Name)" -ForegroundColor Cyan
+    Write-Host "[Coverage] Running: $($executable.Name)" -ForegroundColor Cyan
     Push-Location $testDir
     try {
         & $executable.FullName
@@ -117,10 +117,10 @@ foreach ($executable in $testExecutables) {
 $profdata = Join-Path $OutputDir 'coverage.profdata'
 $rawFiles = @(Get-ChildItem -LiteralPath $rawDir -Filter '*.profraw')
 if ($rawFiles.Count -eq 0) {
-    throw ".profraw が 1 つも出ていません。計装されていないビルドを実行した可能性があります (FBZZ_COVERAGE=ON で configure したか確認)。"
+    throw "No .profraw files were produced. A non-instrumented build may have been run (check that you configured with FBZZ_COVERAGE=ON)."
 }
 & $llvmProfdata merge -sparse -o $profdata @($rawFiles.FullName)
-if ($LASTEXITCODE -ne 0) { throw "llvm-profdata merge が失敗しました (exit $LASTEXITCODE)" }
+if ($LASTEXITCODE -ne 0) { throw "llvm-profdata merge failed (exit $LASTEXITCODE)" }
 
 # --- レポート ---------------------------------------------------------------
 # 分母は OpenCppCoverage 側の --sources と同じ 4 つに揃える。ここを揃えないと
@@ -150,26 +150,26 @@ $summary = Join-Path $OutputDir 'summary.md'
     -show-branches=count -show-mcdc -show-line-counts-or-regions `
     -show-instantiation-summary `
     @sourceFilters
-if ($LASTEXITCODE -ne 0) { throw "llvm-cov show が失敗しました (exit $LASTEXITCODE)" }
+if ($LASTEXITCODE -ne 0) { throw "llvm-cov show failed (exit $LASTEXITCODE)" }
 
 # lcov は Coverage Gutters と ReportGenerator の入力。BRDA レコードに分岐が入る。
 & $llvmCov export @objectArguments "-instr-profile=$profdata" -format=lcov @sourceFilters |
     Set-Content -LiteralPath $lcov -Encoding utf8
-if ($LASTEXITCODE -ne 0) { throw "llvm-cov export (lcov) が失敗しました (exit $LASTEXITCODE)" }
+if ($LASTEXITCODE -ne 0) { throw "llvm-cov export (lcov) failed (exit $LASTEXITCODE)" }
 
 # JSON は要約用。totals に line / branch / region / mcdc がそのまま入っている。
 & $llvmCov export @objectArguments "-instr-profile=$profdata" -format=text -summary-only @sourceFilters |
     Set-Content -LiteralPath $json -Encoding utf8
-if ($LASTEXITCODE -ne 0) { throw "llvm-cov export (json) が失敗しました (exit $LASTEXITCODE)" }
+if ($LASTEXITCODE -ne 0) { throw "llvm-cov export (json) failed (exit $LASTEXITCODE)" }
 
 & (Join-Path $PSScriptRoot 'CoverageReportLLVM.ps1') -JsonPath $json -OutputPath $summary
 
 Write-Host ''
-Write-Host "HTML レポート (分岐・MC/DC 付き): $(Join-Path $htmlDir 'index.html')"
-Write-Host "lcov (Coverage Gutters 用)      : $lcov"
+Write-Host "HTML report (with branches and MC/DC): $(Join-Path $htmlDir 'index.html')"
+Write-Host "lcov (for Coverage Gutters)     : $lcov"
 
 if ($failed.Count -gt 0) {
     Write-Host ''
-    Write-Warning "失敗したスイート: $($failed -join ', ') (カバレッジは «失敗も含めた実行» の結果です)"
+    Write-Warning "Failed suites: $($failed -join ', ') (the coverage is the result of a run that includes the failures)"
     exit 1
 }

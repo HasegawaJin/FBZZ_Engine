@@ -208,16 +208,16 @@ OpResult Edit(OpContext& context,const OpArgs& args)
     auto* ground=scene.FindByGuid(args.GetString("terrain"));
     const auto* terrain=ground?ground->GetComponent<scene::TerrainComponent>():nullptr;
     if (!terrain||!terrain->enabled) {
-        return OpResult::Err("NO_TARGET","有効な地形を選んでください。");
+        return OpResult::Err("NO_TARGET","Select a valid terrain.");
     }
     if (action!="reground"&&action!="thin"&&action!="scale"&&action!="transform"&&action!="replace") {
-        return OpResult::Err("BAD_ARG","編集方法が不正です。");
+        return OpResult::Err("BAD_ARG","The edit method is invalid.");
     }
     // 間引きで残す割合と拡縮に使う倍率を検査する。
     const float keep = args.GetFloat("keep", 0.7f);
     const float scale = args.GetFloat("scaleFactor", 1);
     const float height = args.GetFloat("heightFactor", 1);
-    constexpr char INVALID_FACTORS[] = "密度と大きさの範囲を確認してください。";
+    constexpr char INVALID_FACTORS[] = "Check the ranges of density and size.";
     if (!std::isfinite(keep) || keep < 0.0f || keep > 1.0f) {
         return OpResult::Err("BAD_ARG", INVALID_FACTORS);
     }
@@ -229,42 +229,42 @@ OpResult Edit(OpContext& context,const OpArgs& args)
     }
 
     if(individual&&args.GetInt("instanceId")<1) {
-        return OpResult::Err("BAD_ARG","有効な個体IDを指定してください。");
+        return OpResult::Err("BAD_ARG","Specify a valid instance ID.");
     }
     if(const auto* sources=args.GetData("sources")){
         if(!sources->IsArray()||sources->AsArray().size()>TERRAIN_SCATTER_PALETTE_LIMIT) {
-            return OpResult::Err("BAD_ARG","素材の選択が不正です。");
+            return OpResult::Err("BAD_ARG","The material selection is invalid.");
         }
-        for(const auto& ref:sources->AsArray())if(!ref.IsString()||!asset::ResolveMeshInstanceDefinition(ref.AsString()))return OpResult::Err("NO_TEMPLATE","選択素材を解決できません。");
+        for(const auto& ref:sources->AsArray())if(!ref.IsString()||!asset::ResolveMeshInstanceDefinition(ref.AsString()))return OpResult::Err("NO_TEMPLATE","Cannot resolve the selected assets.");
     }
     if (action=="transform"&&!individual) {
-        return OpResult::Err("BAD_ARG","変換する個体を選んでください。");
+        return OpResult::Err("BAD_ARG","Select the instances to transform.");
     }
     std::vector<math::Vector3> centers;
     if (const auto* stroke=args.GetData("stroke")) {
         if (!stroke->IsArray()||stroke->AsArray().empty()||stroke->AsArray().size()>TERRAIN_SCATTER_STROKE_LIMIT) {
-            return OpResult::Err("BAD_ARG","範囲を確認してください。");
+            return OpResult::Err("BAD_ARG","Check the range.");
         }
         for(const auto& p:stroke->AsArray()) {
             if (!p.IsVec3()&&!p.IsArray()) {
-                return OpResult::Err("BAD_ARG","範囲の座標が不正です。");
+                return OpResult::Err("BAD_ARG","The range coordinates are invalid.");
             }
             if(p.IsVec3()) {
                 centers.push_back(p.AsVec3());
-            } else { if(p.AsArray().size()!=3)return OpResult::Err("BAD_ARG","XYZを指定してください。");
+            } else { if(p.AsArray().size()!=3)return OpResult::Err("BAD_ARG","Specify XYZ.");
                 math::Vector3 v; float* values[]{&v.x,&v.y,&v.z}; for(size_t i=0;i<3;++i) {
                     const auto& n=p.AsArray()[i];
                     if(n.IsInt()) {
                         *values[i]=static_cast<float>(n.AsInt64());
                     } else if(!n.TryGetFloat(*values[i])) {
-                        return OpResult::Err("BAD_ARG","範囲の座標が不正です。");
+                        return OpResult::Err("BAD_ARG","The range coordinates are invalid.");
                     }
                 } centers.push_back(v); }
         }
     }
     // 再接地と範囲選択に使う高さ格子と、ローカル座標への逆変換を検査する。
     scene::FlushWorldTransforms(scene);
-    constexpr char INVALID_TERRAIN[] = "地形の形状または変換が無効です。";
+    constexpr char INVALID_TERRAIN[] = "The terrain shape or transform is invalid.";
     if (terrain->columns < 2 || terrain->rows < 2 || terrain->heightData.size() != terrain->VertexCount()) {
         return OpResult::Err("INVALID_TERRAIN", INVALID_TERRAIN);
     }
@@ -274,12 +274,12 @@ OpResult Edit(OpContext& context,const OpArgs& args)
 
     TerrainScatterBrush brush{centers,args.GetFloat("brushRadius",5),false,args.GetBool("polygon"),args.GetFloat("feather",0)};
     if (!centers.empty()&&!ValidateTerrainRegion(ground->transform,brush)) {
-        return OpResult::Err("BAD_ARG","交差しない範囲を指定してください。");
+        return OpResult::Err("BAD_ARG","Specify a range that does not intersect.");
     }
     const auto replacement=args.GetString("replacement");
     const auto* replacementDefinition=action=="replace"?asset::ResolveMeshInstanceDefinition(replacement):nullptr;
     if (action=="replace"&&!replacementDefinition) {
-        return OpResult::Err("NO_TEMPLATE","置換先の素材を選んでください。");
+        return OpResult::Err("NO_TEMPLATE","Select the asset to replace with.");
     }
     auto replacementReference=replacement;
     if (replacementDefinition) {
@@ -288,7 +288,7 @@ OpResult Edit(OpContext& context,const OpArgs& args)
             guid = asset::AssetDatabase::GuidFromPath(asset::AssetManager::ResolveAssetPath(replacement));
         }
         if(guid.empty()) {
-            return OpResult::Err("META_FAILED","置換先の素材を登録できません。");
+            return OpResult::Err("META_FAILED","Cannot register the replacement asset.");
         }
         replacementReference = "guid:" + guid;
     }
@@ -301,30 +301,30 @@ OpResult Edit(OpContext& context,const OpArgs& args)
         const auto* component=owner?owner->GetComponent<scene::InstancedMeshComponent>():nullptr;
         const auto snapshot=component?component->Snapshot():nullptr;
         if(!snapshot) {
-            return OpResult::Err("NO_TARGET","選択した配置がありません。");
+            return OpResult::Err("NO_TARGET","There is no selected placement.");
         }
         if(!ValidScale(owner->transform.worldScale)) {
-            return OpResult::Err("INVALID_TRANSFORM","配置先の変換が無効です。");
+            return OpResult::Err("INVALID_TRANSFORM","The transform of the placement target is invalid.");
         }
         const auto found = std::find_if(snapshot->placements.begin(), snapshot->placements.end(), [&](const auto& p) { return p.active && p.id == static_cast<uint32_t>(args.GetInt("instanceId")); });
         if(found==snapshot->placements.end()) {
-            return OpResult::Err("NO_TARGET","選択した個体がありません。");
+            return OpResult::Err("NO_TARGET","There is no selected instance.");
         }
         if(!ValidScale(found->scale)) {
-            return OpResult::Err("INVALID_TRANSFORM","個体の大きさが無効です。");
+            return OpResult::Err("INVALID_TRANSFORM","The instance size is invalid.");
         }
         if(!args.GetString("expectedRevision").empty()&&args.GetString("expectedRevision")!=std::to_string(snapshot->revision)) {
-            return OpResult::Err("PLACEMENT_CHANGED","配置が変更されました。選び直してください。");
+            return OpResult::Err("PLACEMENT_CHANGED","The placement has changed. Select again.");
         }
         const auto primaryWorld=owner->transform.GetWorldMatrix()*math::Matrix4::TRS(found->position,math::Quaternion::FromEuler(found->eulerRadians),found->scale);
         primaryRoot={primaryWorld.m[0][3],primaryWorld.m[1][3],primaryWorld.m[2][3]};
         primaryDefinition=asset::ResolveMeshInstanceDefinition(component->m_instanceSetRef.path);
         if(!primaryDefinition) {
-            return OpResult::Err("NO_TEMPLATE","選択した個体の素材を解決できません。");
+            return OpResult::Err("NO_TEMPLATE","Cannot resolve the asset of the selected instance.");
         }
         auto next=*found;
         if(action=="transform"&&(!Vector(args.GetData("position"),next.position)||!Vector(args.GetData("rotation"),next.eulerRadians)||!Vector(args.GetData("scale"),next.scale))) {
-            return OpResult::Err("BAD_ARG","有限のXYZ変換を指定してください。");
+            return OpResult::Err("BAD_ARG","Specify a finite XYZ transform.");
         }
         if(action=="scale") {
             next.scale.x*=scale;
@@ -332,7 +332,7 @@ OpResult Edit(OpContext& context,const OpArgs& args)
             next.scale.z*=scale;
         }
         if(!ValidScale(next.scale)) {
-            return OpResult::Err("INVALID_TRANSFORM","有限で0以外の大きさを指定してください。");
+            return OpResult::Err("INVALID_TRANSFORM","Specify a finite, non-zero size.");
         }
         if(action=="transform"||action=="scale") {
             delta=owner->transform.GetWorldMatrix()*math::Matrix4::TRS(next.position,math::Quaternion::FromEuler(next.eulerRadians),next.scale)*math::Matrix4::Inverse(primaryWorld);
@@ -388,7 +388,7 @@ OpResult Edit(OpContext& context,const OpArgs& args)
         }
         const auto ownerScale = owner->transform.worldScale;
         if (!ValidScale(ownerScale)) {
-            return OpResult::Err("INVALID_TRANSFORM","配置先の変換が無効です。");
+            return OpResult::Err("INVALID_TRANSFORM","The transform of the placement target is invalid.");
         }
         const auto path=asset::AssetManager::ResolveAssetPath(component->m_instanceSetRef.path);
         const auto* stored=asset::ClassifyAssetPath(path) == asset::AssetKind::MeshInstances ? asset::AssetManager::Get(asset::AssetManager::Load<asset::MeshInstancesAsset>(path)):nullptr;
@@ -397,7 +397,7 @@ OpResult Edit(OpContext& context,const OpArgs& args)
             continue;
         }
         if(individual&&!companion&&!args.GetString("expectedRevision").empty()&&args.GetString("expectedRevision")!=std::to_string(snapshot->revision)) {
-            return OpResult::Err("PLACEMENT_CHANGED","選択した配置が変更されました。選び直してください。");
+            return OpResult::Err("PLACEMENT_CHANGED","The selected placement has changed. Select again.");
         }
         const auto world=owner->transform.GetWorldMatrix(),inverse=math::Matrix4::Inverse(world);
         const auto groundInverse=math::Matrix4::Inverse(ground->transform.GetWorldMatrix());
@@ -474,7 +474,7 @@ OpResult Edit(OpContext& context,const OpArgs& args)
                 }
                 auto item=p;
                 if(!DecomposeTerrainPlacement(world*math::Matrix4::TRS(p.position,math::Quaternion::FromEuler(p.eulerRadians),p.scale),item)) {
-                    return OpResult::Err("INVALID_TRANSFORM","置換する配置に歪んだ変換があります。");
+                    return OpResult::Err("INVALID_TRANSFORM","The placement to replace has a skewed transform.");
                 }
                 if(!companion){
                     if (!replacementIds.insert(item.id).second) {
@@ -491,7 +491,7 @@ OpResult Edit(OpContext& context,const OpArgs& args)
             }
             if(individual&&(action=="transform"||action=="scale")){
                 if(!DecomposeTerrainPlacement(inverse*delta*world*math::Matrix4::TRS(p.position,math::Quaternion::FromEuler(p.eulerRadians),p.scale),p)) {
-                    return OpResult::Err("INVALID_TRANSFORM","歪みのない変換を指定してください。");
+                    return OpResult::Err("INVALID_TRANSFORM","Specify a transform without skew.");
                 }
             }else if(action=="scale") {
                 p.scale.x*=scale;
@@ -538,7 +538,7 @@ OpResult Edit(OpContext& context,const OpArgs& args)
         }
     }
     if(individual&&!found) {
-        return OpResult::Err("NO_TARGET","選択した個体がありません。");
+        return OpResult::Err("NO_TARGET","There is no selected instance.");
     }
     if(!replaced.placements.empty()) {
         edits.push_back(std::move(replaced));

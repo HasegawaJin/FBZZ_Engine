@@ -170,14 +170,14 @@ bool EditorApp::StartAiCommandBus()
     auto server = std::make_unique<ai::NamedPipeServer>();
     if (!server->Start(util::StringUtils::ToWide(ai::DEFAULT_EDITOR_COMMAND_BUS_PIPE))) {
         m_ctx.aiCommandBusRunning = false;
-        FBZZ_LOG_ERROR("AI Command Bus を開始できませんでした");
+        FBZZ_LOG_ERROR("Failed to start the AI Command Bus");
         return false;
     }
 
     m_aiDispatcher = std::move(dispatcher);
     m_aiPipeServer = std::move(server);
     m_ctx.aiCommandBusRunning = true;
-    FBZZ_LOG_INFO("AI Command Bus を開始しました");
+    FBZZ_LOG_INFO("Started the AI Command Bus");
     return true;
 }
 
@@ -1594,7 +1594,7 @@ void EditorApp::TickPlaytest()
         };
         std::ifstream stream(m_batch.scenarioPath, std::ios::binary);
         if (!stream) {
-            failToStart("シナリオを開けません: " + m_batch.scenarioPath.generic_string());
+            failToStart("Cannot open the scenario: " + m_batch.scenarioPath.generic_string());
             return;
         }
         const std::string text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
@@ -1611,7 +1611,7 @@ void EditorApp::TickPlaytest()
             failToStart(error);
             return;
         }
-        FBZZ_LOG_INFO("[Playtest] 開始: %s", m_batch.scenarioPath.generic_string().c_str());
+        FBZZ_LOG_INFO("[Playtest] Started: %s", m_batch.scenarioPath.generic_string().c_str());
     }
 
     if (!m_playtest.IsRunning()) {
@@ -1631,7 +1631,7 @@ void EditorApp::TickPlaytest()
         const ai::JsonValue* frameValue = step.Find("frame");
         if (fluidValue == nullptr || !fluidValue->IsString() || modeValue == nullptr || !modeValue->IsString()
             || frameValue == nullptr || !frameValue->IsNumber()) {
-            error = "fluidBaked には fluidPath、bakeMode、frame が必要です";
+            error = "fluidBaked requires fluidPath, bakeMode and frame";
             return false;
         }
         const std::string fluidPath = fluidValue->AsString();
@@ -1642,7 +1642,7 @@ void EditorApp::TickPlaytest()
             ? strengthValue->AsNumber() : -1.0;
         if ((mode != "2d" && mode != "3d") || !std::isfinite(frame) || frame < 0.0
             || !std::isfinite(strength) || strength > 1.0) {
-            error = "fluidBaked の bakeMode、frame、motionStrength が不正です";
+            error = "fluidBaked has an invalid bakeMode, frame or motionStrength";
             return false;
         }
         const fs::path assetsRoot = util::path_util::MakeAbsolute(
@@ -1653,7 +1653,7 @@ void EditorApp::TickPlaytest()
         if (relativePath.is_absolute() || asset::ClassifyAssetExtension(util::path_util::ToUtf8(relativePath.extension())) != asset::AssetKind::Fluid
             || !util::path_util::IsChildPathText(util::path_util::ToUtf8(diskPath),
                                                    util::path_util::ToUtf8(assetsRoot))) {
-            error = "fluidPath はプロジェクトの Assets 配下の .fluid を指定してください";
+            error = "fluidPath must be a .fluid under the project's Assets";
             return false;
         }
         return fluideditor::PrepareFluidPlaybackCapture(m_ctx, util::path_util::ToUtf8(diskPath),
@@ -1681,7 +1681,7 @@ void EditorApp::TickPlaytest()
         if (!m_batch.reportPath.empty() && fs::weakly_canonical(m_batch.reportPath, ec) != fs::weakly_canonical(m_playtest.ReportPath(), ec)) {
             fs::copy_file(m_playtest.ReportPath(), m_batch.reportPath, fs::copy_options::overwrite_existing, ec);
         }
-        FBZZ_LOG_INFO("[Playtest] %s: %s", passed ? "合格" : "不合格", m_playtest.ReportPath().generic_string().c_str());
+        FBZZ_LOG_INFO("[Playtest] %s: %s", passed ? "passed" : "failed", m_playtest.ReportPath().generic_string().c_str());
         core::Application::Get().Quit();
     }
 }
@@ -1932,7 +1932,7 @@ void EditorApp::OnShutdown()
     m_profilerHistory->Reset();
     ResetProfilerWidgets(*m_profilerView);
     // 窓を閉じて中断されたシナリオも «不合格» のレポートを残し、ロックステップを解く。
-    m_playtest.Cancel("エディターが終了した");
+    m_playtest.Cancel("The editor exited");
     m_playtestDispatcher.reset();
     fluideditor::ShutdownFluidPlaybackCapture(m_ctx);
     // FreeLibrary より前に全スクリプトの OnDestroy と destructor を DLL コードが

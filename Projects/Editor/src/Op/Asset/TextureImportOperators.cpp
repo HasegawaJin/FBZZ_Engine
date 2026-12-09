@@ -370,7 +370,7 @@ void SpriteEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Sprite Editor";
         op.kind = action == "inspect" ? OpKind::Query : OpKind::Action;
-        op.desc = "Sprite Editorの作業コピーと選択・ズーム・パン。controlでapply/revert/frame_allを行う。";
+        op.desc = "Working copy, selection, zoom and pan of the Sprite Editor. control performs apply/revert/frame_all.";
         if (action == "open") {
             op.params = {{"path", OpParamType::String, "Texture source path", true, {}}};
         } else if (action == "configure") {
@@ -480,7 +480,7 @@ void RegisterTextureImportOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Texture Import";
         op.kind = name == "inspect" ? OpKind::Query : name == "import" ? OpKind::Action : OpKind::Mutation;
-        op.desc = "テクスチャの全設定を取得/部分変更/初期化/再読込する。type変更は型の既定設定へ切り替え、spritesは全置換する。設定編集はUndo対応。";
+        op.desc = "Gets, partially changes, resets or reloads all texture settings. Changing type switches to the defaults of that type, and sprites is replaced entirely. Setting edits support Undo.";
         OpParam path;
         path.name = "path";
         path.type = OpParamType::String;
@@ -495,17 +495,17 @@ void RegisterTextureImportOperators(OperatorRegistry& registry)
             OpParam sprite;
             sprite.name = "sprite";
             sprite.type = OpParamType::String;
-            sprite.desc = "SpriteのIDまたは一意な名前";
+            sprite.desc = "ID or unique name of the Sprite";
             op.params.push_back(sprite);
         }
         op.exec = [name](OpContext& context, const OpArgs& args) {
             EditorContext& ctx = context.ctx;
             std::string path;
             if (!Resolve(ctx, args.GetString("path"), path)) {
-                return OpResult::Err("BAD_PATH", "Assets配下のテクスチャ原本を指定してください。");
+                return OpResult::Err("BAD_PATH", "Specify a texture source under Assets.");
             }
             if (name != "inspect" && (AssetDirtyRegistry::IsDirty(path) || AssetDirtyRegistry::IsDirty(asset::MetaSidecarPath(path)))) {
-                return OpResult::Err("UNSAVED_ASSET", "編集中のテクスチャを先に保存してください。");
+                return OpResult::Err("UNSAVED_ASSET", "Save the texture being edited first.");
             }
             const auto before = LoadSettings(path);
             auto after = before;
@@ -518,7 +518,7 @@ void RegisterTextureImportOperators(OperatorRegistry& registry)
                 } else if (name == "trim") {
                     const auto* sprite = asset::FindSprite(before, args.GetString("sprite"));
                     if (!sprite) {
-                        return OpResult::Err("SPRITE_NOT_FOUND", "Spriteが見つかりません。");
+                        return OpResult::Err("SPRITE_NOT_FOUND", "Sprite not found.");
                     }
                     const auto index = static_cast<std::size_t>(sprite - before.sprites.data());
                     std::string error;
@@ -529,18 +529,18 @@ void RegisterTextureImportOperators(OperatorRegistry& registry)
                     const OpData* patch = args.GetData("settings");
                     if (!patch || !Patch(*patch, after) || !IsTextureTypeAllowed(category, after.type)
                         || !IsCompressionAllowed(category, after.type, after.compression)) {
-                        return OpResult::Err("BAD_ARG", "未知の設定キー、型不一致または範囲外です。");
+                        return OpResult::Err("BAD_ARG", "Unknown setting key, type mismatch or out of range.");
                     }
                     auto sanitized = after;
                     if (SanitizeTextureSettings(category, sanitized)) {
-                        return OpResult::Err("BAD_ARG", "テクスチャ型に無効な設定が含まれています。");
+                        return OpResult::Err("BAD_ARG", "The settings contain an item invalid for the texture type.");
                     }
                 }
                 if (after == before) {
                     result.noChange = true;
                 } else {
                     if (!SaveSettings(path, after)) {
-                        return OpResult::Err("SAVE_FAILED", "テクスチャ設定を保存できません。");
+                        return OpResult::Err("SAVE_FAILED", "Could not save the texture settings.");
                     }
                     after = LoadSettings(path);
                     const std::string project = ctx.projectRoot;
@@ -563,11 +563,11 @@ void RegisterTextureImportOperators(OperatorRegistry& registry)
                 asset::InvalidateTextureImportSettings(path);
                 asset::AssetManager::Unload<asset::TextureAsset>(path);
                 if (!ctx.resources) {
-                    return OpResult::Err("NO_RESOURCES", "描画リソースがありません。");
+                    return OpResult::Err("NO_RESOURCES", "Rendering resources are not available.");
                 }
                 const auto texture = ctx.resources->Textures().Reload(path);
                 if (!texture.IsValid()) {
-                    return OpResult::Err("IMPORT_FAILED", "テクスチャを再読込できません。");
+                    return OpResult::Err("IMPORT_FAILED", "Could not reload the texture.");
                 }
             }
             OpData data = OpData::MakeObject();

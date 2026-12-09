@@ -9,6 +9,7 @@
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Tools/ControlPointEditing.hpp>
 #include <Editor/Tools/TargetPointReferenceEditing.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Engine/Scene/Components/Camera/CameraRigComponents.hpp>
 #include <Engine/Scene/Components/Physics/ClothComponent.hpp>
@@ -42,6 +43,9 @@ protected:
     void SetUp() override
     {
         EditorFixture::SetUp();
+        // 表示文言は英語の原文で照合する。既定の表示言語は日本語なので、このテストの間だけ英語にする。
+        m_previousLanguage = editor::loc::GetLanguage();
+        editor::loc::SetLanguage(editor::loc::Language::English);
         (void)AttachScene();
         Context().operators = &m_registry;
         Context().undoStack = &m_undo;
@@ -67,6 +71,7 @@ protected:
     void TearDown() override
     {
         m_play.Cancel();
+        editor::loc::SetLanguage(m_previousLanguage);
         Context().playMode = nullptr;
         Context().operators = nullptr;
         Context().undoStack = nullptr;
@@ -139,6 +144,7 @@ protected:
     editor::UndoStack m_undo;
     editor::PlayModeController m_play;
     ImGuiContext* m_previousContext = nullptr;
+    editor::loc::Language m_previousLanguage = editor::loc::Language::Japanese; ///< SetUp 前の表示言語。TearDown で戻す。
     ImGuiContext* m_imgui = nullptr;
 };
 
@@ -150,7 +156,7 @@ TEST_F(ControlPointInspectorTest, OrdinaryGameObjectDoesNotShowAnEmptyPointPanel
     const std::string text = Draw(object, nullptr, nullptr, &handled);
 
     EXPECT_FALSE(handled);
-    EXPECT_EQ(text.find("制御点"), std::string::npos) << text;
+    EXPECT_EQ(text.find("Control Points"), std::string::npos) << text;
     EXPECT_EQ(m_undo.GetHistorySize(), 0u);
 }
 
@@ -164,9 +170,9 @@ TEST_F(ControlPointInspectorTest, WaterRectangleExplainsSplineWorkflowAndOnlyPoi
     bool handled = false;
     const std::string rectangleText = Draw(owner, nullptr, nullptr, &handled);
     EXPECT_FALSE(handled);
-    ExpectContains(rectangleText, "Rectangleの水面");
-    ExpectContains(rectangleText, "Spline LakeまたはSpline River");
-    EXPECT_EQ(rectangleText.find("点を編集"), std::string::npos) << rectangleText;
+    ExpectContains(rectangleText, "The shape of a Rectangle water surface");
+    ExpectContains(rectangleText, "Spline Lake or Spline River");
+    EXPECT_EQ(rectangleText.find("Edit Points"), std::string::npos) << rectangleText;
 
     water.surfaceShape = scene::WaterSurfaceShape::SPLINE_RIVER;
     water.splinePoints = {
@@ -174,9 +180,9 @@ TEST_F(ControlPointInspectorTest, WaterRectangleExplainsSplineWorkflowAndOnlyPoi
         {2, {2.0f, 0.0f, 0.0f}, 2.0f, 3.0f, 0.0f},
     };
     scene::FlushWorldTransforms(*AttachedScene());
-    const std::string inlineText = Draw(owner, "water", "点を編集", &handled);
+    const std::string inlineText = Draw(owner, "water", "Edit Points", &handled);
     EXPECT_FALSE(handled);
-    ExpectContains(inlineText, "数値点");
+    ExpectContains(inlineText, "Numeric point");
     EXPECT_TRUE(Context().controlPointOwnerGuid.empty());
 
     auto& first = MakeMarker("River Point A", {-2.0f, 0.0f, 0.0f});
@@ -187,7 +193,7 @@ TEST_F(ControlPointInspectorTest, WaterRectangleExplainsSplineWorkflowAndOnlyPoi
     scene::FlushWorldTransforms(*AttachedScene());
     const auto beforeBindings = water.pointBindings;
     const std::size_t beforeHistory = m_undo.GetHistorySize();
-    const std::string objectText = Draw(owner, "water", "点を編集", &handled);
+    const std::string objectText = Draw(owner, "water", "Edit Points", &handled);
     EXPECT_TRUE(handled);
     ExpectContains(objectText, "TargetPoint");
     EXPECT_EQ(Context().controlPointOwnerGuid, owner.instanceId);
@@ -209,18 +215,18 @@ TEST_F(ControlPointInspectorTest, TargetPointShowsAndConfirmsItsConnectedConsume
     bool handled = false;
     const std::string before = Draw(marker, nullptr, nullptr, &handled);
     EXPECT_FALSE(handled);
-    ExpectContains(before, "接続先を確認");
-    ExpectContains(before, "参照して初めて接続されます");
+    ExpectContains(before, "Check Connections");
+    ExpectContains(before, "references it");
 
     const std::size_t history = m_undo.GetHistorySize();
-    const std::string clicked = Draw(marker, "MarkerConnections", "接続先を確認", &handled);
+    const std::string clicked = Draw(marker, "MarkerConnections", "Check Connections", &handled);
     EXPECT_TRUE(handled);
     const std::string confirmed = Draw(marker, nullptr, nullptr, &handled);
-    ExpectContains(confirmed, "参照を持つオブジェクト");
+    ExpectContains(confirmed, "Objects referencing this point");
     ExpectContains(confirmed, "Camera Rig");
     EXPECT_EQ(AttachedScene()->GameObjectCount(), originalObjectCount);
     EXPECT_EQ(m_undo.GetHistorySize(), history);
-    ExpectContains(clicked, "接続先を確認");
+    ExpectContains(clicked, "Check Connections");
 }
 
 /// @brief Cloth shows the fixed target creation and connection path.
@@ -233,19 +239,20 @@ TEST_F(ControlPointInspectorTest, ClothShowsTheFixedTargetCreationAndConnectionP
     const std::string before = Draw(owner, nullptr, nullptr, &handled);
 
     EXPECT_FALSE(handled);
-    ExpectContains(before, "Cloth 固定先");
-    ExpectContains(before, "Cloth 揺れ方");
-    ExpectContains(before, "曲がりやすさ");
-    ExpectContains(before, "揺れ方を適用");
-    ExpectContains(before, "固定点を画面で編集");
-    ExpectContains(before, "TargetPointを作成して固定");
-    ExpectContains(before, "既存のTargetPoint、Bone、通常のGameObject");
-    ExpectContains(before, "すべての物理質点を子オブジェクトにする必要はありません");
+    ExpectContains(before, "Cloth Pin Targets");
+    ExpectContains(before, "Cloth Motion");
+    // 左の列は幅に合わせてラベルを省略表示 ("...") するので、先頭部分で照合する。
+    ExpectContains(before, "Bend Compli");
+    ExpectContains(before, "Apply Motion");
+    ExpectContains(before, "Edit Pins On Screen");
+    ExpectContains(before, "Create TargetPoint and Pin");
+    ExpectContains(before, "An existing TargetPoint, Bone or ordinary GameObject");
+    ExpectContains(before, "physics particle of the cloth needs to be a child object");
     EXPECT_TRUE(cloth.attachments.empty());
     EXPECT_EQ(AttachedScene()->GameObjectCount(), 1u);
     EXPECT_EQ(m_undo.GetHistorySize(), 0u);
 
-    const std::string clicked = Draw(owner, "cloth", "TargetPointを作成して固定", &handled);
+    const std::string clicked = Draw(owner, "cloth", "Create TargetPoint and Pin", &handled);
     ASSERT_TRUE(handled) << clicked;
     ASSERT_EQ(owner.GetChildCount(), 1);
     ASSERT_EQ(AttachedScene()->GameObjectCount(), 2u);
@@ -279,18 +286,18 @@ TEST_F(ControlPointInspectorTest, ClothMotionDraftAppliesOnceAndUndoResynchroniz
     cloth.settings.windVelocity = {0.0f, 0.0f, 5.0f};
     bool handled = false;
     Draw(owner);
-    Draw(owner, "clothMotion", "標準値を下書きに戻す", &handled);
+    Draw(owner, "clothMotion", "Reset Draft to Defaults", &handled);
     EXPECT_FALSE(handled);
     EXPECT_FLOAT_EQ(cloth.settings.bendCompliance, 0.02f);
     EXPECT_FLOAT_EQ(cloth.settings.damping, 7.0f);
     EXPECT_EQ(m_undo.GetHistorySize(), 0u);
-    Draw(owner, "clothMotion", "揺れ方を適用", &handled);
+    Draw(owner, "clothMotion", "Apply Motion", &handled);
     EXPECT_TRUE(handled);
     EXPECT_FLOAT_EQ(cloth.settings.bendCompliance, physics::ClothSettings{}.bendCompliance);
     EXPECT_FLOAT_EQ(cloth.settings.damping, physics::ClothSettings{}.damping);
     EXPECT_EQ(m_undo.GetHistorySize(), 1u);
     ASSERT_TRUE(m_undo.Undo()) << m_undo.LastDiagnostic();
-    Draw(owner, "clothMotion", "揺れ方を適用", &handled);
+    Draw(owner, "clothMotion", "Apply Motion", &handled);
     EXPECT_FALSE(handled);
     EXPECT_FLOAT_EQ(cloth.settings.bendCompliance, 0.02f);
     EXPECT_FLOAT_EQ(cloth.settings.damping, 7.0f);
@@ -317,18 +324,18 @@ TEST_F(ControlPointInspectorTest, ReferenceAndAdditionalConsumersRenderTheirAuth
 
     EXPECT_FALSE(handled);
     for (const char* section : {
-        "Camera追従先", "Transform制約の目標", "Beam始点", "Beam終点", "VFX始点", "VFX終点",
-        "追跡対象", "IK目標", "IK Pole", "MotionWarp目標", "LOD距離判定の中心",
-        "Line Renderer", "NavMesh巡回経路", "NavMesh Off-Mesh Link"}) ExpectContains(text, section);
+        "Camera Follow Target", "Transform Constraint Target", "Beam Start", "Beam End", "VFX Start", "VFX End",
+        "Chase Target", "IK Target", "IK Pole", "MotionWarp Target", "LOD Distance Center",
+        "Line Renderer", "NavMesh Patrol Route", "NavMesh Off-Mesh Link"}) ExpectContains(text, section);
 
     auto& anchorOwner = AttachedScene()->CreateGameObject("Anchors");
     anchorOwner.AddComponent<scene::LightComponent>();
     anchorOwner.AddComponent<scene::FlowField>();
     const std::string anchorText = Draw(anchorOwner, nullptr, nullptr, &handled);
     EXPECT_FALSE(handled);
-    ExpectContains(anchorText, "Lightの配置基準");
-    ExpectContains(anchorText, "FlowFieldの配置基準");
-    ExpectContains(anchorText, "TransformConstraintのTarget");
+    ExpectContains(anchorText, "Light Placement Reference");
+    ExpectContains(anchorText, "FlowField Placement Reference");
+    ExpectContains(anchorText, "Target of a TransformConstraint");
     EXPECT_EQ(m_undo.GetHistorySize(), 0u);
 }
 
@@ -351,7 +358,7 @@ TEST_F(ControlPointInspectorTest, PlayDisablesPointEditingAndLeavesTheImGuiFrame
     ASSERT_TRUE(m_play.IsPlaying()) << m_play.Diagnostic();
     Context().playMode = &m_play;
     bool handled = true;
-    const std::string text = Draw(owner, "water", "点を編集", &handled);
+    const std::string text = Draw(owner, "water", "Edit Points", &handled);
 
     EXPECT_FALSE(handled);
     ExpectContains(text, "Play");

@@ -32,7 +32,7 @@ OpParam ImmediateParam()
     OpParam param;
     param.name         = "immediate";
     param.type         = OpParamType::Bool;
-    param.desc         = "true なら path を渡さなくてもダイアログを開かず直接実行する (AI バス用)";
+    param.desc         = "When true, runs directly without opening a dialog even if path is not given (for the AI bus)";
     param.required     = false;
     param.defaultValue = false;
     return param;
@@ -44,7 +44,7 @@ OpParam DryRunParam()
     OpParam param;
     param.name         = "dryRun";
     param.type         = OpParamType::Bool;
-    param.desc         = "true なら検証だけを行い、シーンもファイルも変えず予告を返す (AI バス用)";
+    param.desc         = "When true, only validates and returns a preview without changing the scene or files (for the AI bus)";
     param.required     = false;
     param.defaultValue = false;
     return param;
@@ -55,7 +55,7 @@ OpParam DiscardUnsavedParam()
     OpParam param;
     param.name         = "discardUnsaved";
     param.type         = OpParamType::Bool;
-    param.desc         = "未保存の変更を捨てて開く。path を渡す経路でだけ使う";
+    param.desc         = "Discards unsaved changes and opens. Used only on the path-given route";
     param.required     = false;
     param.defaultValue = false;
     return param;
@@ -77,36 +77,36 @@ OpResult OpenSceneImmediate(OpContext& c, const OpArgs& args)
 {
     EditorContext& ctx = c.ctx;
     if (!ctx.openScenePathImmediate) {
-        return OpResult::Err("NO_HOST", "シーンを開く機能が未接続です");
+        return OpResult::Err("NO_HOST", "The scene open feature is not connected");
     }
     if (ctx.InPrefabEditMode()) {
-        return OpResult::Err("PREFAB_EDIT_MODE", "Prefab 編集モード中はシーンを切り替えられません");
+        return OpResult::Err("PREFAB_EDIT_MODE", "Cannot switch scenes while in Prefab edit mode");
     }
     if (ctx.playMode != nullptr && !ctx.playMode->IsInEditor()) {
-        return OpResult::Err("INVALID_PLAY_STATE", "Play 中はシーンを切り替えられません。先に play_control stop を実行してください");
+        return OpResult::Err("INVALID_PLAY_STATE", "Cannot switch scenes during Play. Run play_control stop first");
     }
 
     const std::string requested = args.GetString("path");
     if (requested.empty()) {
-        return OpResult::Err("BAD_ARG", "path が必要です");
+        return OpResult::Err("BAD_ARG", "path is required");
     }
     std::filesystem::path absolute;
     std::string relative;
     if (!ResolveProjectFile(ctx, requested, absolute, relative)) {
-        return OpResult::Err("BAD_PATH", "path は projectRoot 配下で指定してください: " + requested);
+        return OpResult::Err("BAD_PATH", "Specify path under projectRoot: " + requested);
     }
     if (asset::ClassifyAssetExtension(util::path_util::ToUtf8(absolute.extension())) != asset::AssetKind::Scene) {
-        return OpResult::Err("BAD_PATH", ".scene を指定してください: " + relative);
+        return OpResult::Err("BAD_PATH", "Specify a .scene: " + relative);
     }
     std::error_code ec;
     if (!std::filesystem::is_regular_file(absolute, ec)) {
-        return OpResult::Err("SCENE_NOT_FOUND", "シーンが見つかりません: " + relative);
+        return OpResult::Err("SCENE_NOT_FOUND", "Scene not found: " + relative);
     }
 
     const bool discardUnsaved = args.GetBool("discardUnsaved");
     if (ctx.sceneDirty && !discardUnsaved) {
         return OpResult::Err("SCENE_DIRTY",
-            "未保存の変更があります。scene_save で保存するか discardUnsaved=true を指定してください");
+            "There are unsaved changes. Save with scene_save or specify discardUnsaved=true");
     }
 
     if (args.GetBool("dryRun")) {
@@ -119,7 +119,7 @@ OpResult OpenSceneImmediate(OpContext& c, const OpArgs& args)
     }
 
     if (!ctx.openScenePathImmediate(absolute.generic_string())) {
-        return OpResult::Err("OPEN_FAILED", "シーンの読み込みに失敗しました: " + relative);
+        return OpResult::Err("OPEN_FAILED", "Failed to load the scene: " + relative);
     }
 
     OpResult result;
@@ -136,14 +136,14 @@ OpResult SaveSceneImmediate(OpContext& c, const OpArgs& args)
 {
     EditorContext& ctx = c.ctx;
     if (!ctx.saveScenePathImmediate) {
-        return OpResult::Err("NO_HOST", "シーン保存機能が未接続です");
+        return OpResult::Err("NO_HOST", "The scene save feature is not connected");
     }
     if (ctx.InPrefabEditMode()) {
-        return OpResult::Err("PREFAB_EDIT_MODE", "Prefab 編集モード中はシーンを保存できません");
+        return OpResult::Err("PREFAB_EDIT_MODE", "Cannot save the scene while in Prefab edit mode");
     }
     // Play 中に保存すると、走っているシーン (遷移後は別ファイルの中身) を currentScenePath へ書き込んでしまう。
     if (ctx.playMode != nullptr && !ctx.playMode->IsInEditor()) {
-        return OpResult::Err("INVALID_PLAY_STATE", "Play 中はシーンを保存できません。先に play_control stop を実行してください");
+        return OpResult::Err("INVALID_PLAY_STATE", "Cannot save the scene during Play. Run play_control stop first");
     }
 
     const std::string requested = args.GetString("path");
@@ -152,15 +152,15 @@ OpResult SaveSceneImmediate(OpContext& c, const OpArgs& args)
     if (!requested.empty()) {
         std::filesystem::path resolved;
         if (!ResolveProjectFile(ctx, requested, resolved, relative)) {
-            return OpResult::Err("BAD_PATH", "path は projectRoot 配下で指定してください: " + requested);
+            return OpResult::Err("BAD_PATH", "Specify path under projectRoot: " + requested);
         }
         if (asset::ClassifyAssetExtension(util::path_util::ToUtf8(resolved.extension())) != asset::AssetKind::Scene) {
-            return OpResult::Err("BAD_PATH", ".scene を指定してください: " + relative);
+            return OpResult::Err("BAD_PATH", "Specify a .scene: " + relative);
         }
         absolute = resolved.generic_string();
     } else if (ctx.currentScenePath.empty()) {
         // 名前の決定は設計判断なので機械的に埋めない。AI に明示させる。
-        return OpResult::Err("NO_SCENE_PATH", "現在のシーンは未保存です。path を指定してください");
+        return OpResult::Err("NO_SCENE_PATH", "The current scene has never been saved. Specify path");
     }
 
     if (args.GetBool("dryRun")) {
@@ -172,7 +172,7 @@ OpResult SaveSceneImmediate(OpContext& c, const OpArgs& args)
     }
 
     if (!ctx.saveScenePathImmediate(absolute)) {
-        return OpResult::Err("SAVE_FAILED", "シーンの保存に失敗しました");
+        return OpResult::Err("SAVE_FAILED", "Failed to save the scene");
     }
 
     OpResult result;
@@ -189,13 +189,13 @@ EditorOperator MakeSceneOpenOperator(std::function<void()> openDialog)
     op.id       = "scene.open";
     op.label    = "Open Scene...";
     op.category = "File";
-    op.desc     = "シーンを開く。path を省略するとファイルダイアログから開き (未保存の変更があれば確認する)、"
-                  "path を渡すとダイアログなしで開く (未保存の変更は discardUnsaved=true を明示しない限り拒否する)。";
-    op.caution  = "開き直すと Undo 履歴は破棄される。";
+    op.desc     = "Opens a scene. When path is omitted, opens from a file dialog (asking for confirmation if there are unsaved changes),"
+                  "and when path is given, opens without a dialog (unsaved changes are rejected unless discardUnsaved=true is explicit).";
+    op.caution  = "Reopening discards the Undo history.";
     op.kind     = OpKind::Action;
     op.dialog   = OpDialog::REQUIRED;
     op.params   = {
-        PathParam("開く .scene のパス (projectRoot 相対)。省略するとダイアログから選ぶ"),
+        PathParam("Path of the .scene to open (relative to projectRoot). Chosen from a dialog when omitted"),
         DiscardUnsavedParam(),
         ImmediateParam(),
         DryRunParam(),
@@ -210,7 +210,7 @@ EditorOperator MakeSceneOpenOperator(std::function<void()> openDialog)
             return OpenSceneImmediate(c, args);
         }
         if (!openDialog) {
-            return OpResult::Err("NO_HOST", "ダイアログからシーンを開く機能が未接続です");
+            return OpResult::Err("NO_HOST", "The feature to open a scene from a dialog is not connected");
         }
         openDialog();
         return OpResult::Ok();
@@ -224,12 +224,12 @@ EditorOperator MakeSceneSaveOperator(std::function<OpResult()> saveInteractive)
     op.id       = "scene.save";
     op.label    = "Save";
     op.category = "File";
-    op.desc     = "現在のシーンと未保存のアセットを保存する (Prefab 編集中は編集中の Prefab を保存する)。"
-                  "path を渡すとダイアログとアセット一括保存なしで、そのパスへシーンを書く (別名保存。省略した直接実行は現在の保存先へ上書き)。";
+    op.desc     = "Saves the current scene and unsaved assets (saves the Prefab being edited during Prefab editing)."
+                  "When path is given, writes the scene to that path without a dialog or bulk asset save (save as; a direct run without path overwrites the current destination).";
     op.kind     = OpKind::Action;
     op.dialog   = OpDialog::POSSIBLE;
     op.params   = {
-        PathParam("保存先 .scene のパス (projectRoot 相対)。省略すると現在の保存先"),
+        PathParam("Destination .scene path (relative to projectRoot). Defaults to the current destination when omitted"),
         ImmediateParam(),
         DryRunParam(),
     };
@@ -242,7 +242,7 @@ EditorOperator MakeSceneSaveOperator(std::function<OpResult()> saveInteractive)
             return SaveSceneImmediate(c, args);
         }
         if (!saveInteractive) {
-            return OpResult::Err("NO_HOST", "シーン保存機能が未接続です");
+            return OpResult::Err("NO_HOST", "The scene save feature is not connected");
         }
         return saveInteractive();
     };

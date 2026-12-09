@@ -308,7 +308,7 @@ bool SaveRgbaPng(const std::vector<std::uint8_t>& pixels, int width, int height,
     HRESULT hr = image.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, static_cast<std::size_t>(width),
                                     static_cast<std::size_t>(height), 1, 1);
     if (FAILED(hr)) {
-        outError = "PNG の出力バッファを確保できません";
+        outError = "Cannot allocate the PNG output buffer.";
         return false;
     }
     const DirectX::Image* destination = image.GetImage(0, 0, 0);
@@ -320,7 +320,7 @@ bool SaveRgbaPng(const std::vector<std::uint8_t>& pixels, int width, int height,
     hr = DirectX::SaveToWICFile(*destination, DirectX::WIC_FLAGS_NONE,
                                 DirectX::GetWICCodec(DirectX::WIC_CODEC_PNG), path.wstring().c_str());
     if (FAILED(hr)) {
-        outError = "PNG を書き出せません: " + util::path_util::ToUtf8(path);
+        outError = "Cannot write the PNG: " + util::path_util::ToUtf8(path);
         return false;
     }
     return true;
@@ -347,7 +347,7 @@ bool SaveAtlasMeta(const std::filesystem::path& path, TextureType type, TextureC
     TexDescSerializer serializer;
     const std::string metaPath = MetaSidecarPath(texture.sourcePath);
     if (!serializer.Save(texture, metaPath)) {
-        outError = ".meta を書き出せません: " + metaPath;
+        outError = "Cannot write the .meta: " + metaPath;
         return false;
     }
     return true;
@@ -843,7 +843,7 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
     };
     report(0.0f);
     if (basePath.empty()) {
-        return Fail("出力先がありません");
+        return Fail("There is no output destination.");
     }
     fluid::FluidRecipe recipe = source;
     fluid::FluidOutputSettings& output = recipe.output;
@@ -853,7 +853,7 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
     const int size   = output.frameSize;
     const int frames = plan.frameCount;
     if (size * output.columns > kMaxAtlasDimension || size * output.rows > kMaxAtlasDimension) {
-        return Fail("アトラスが最大寸法 16384px を超えます (Frame Size × Columns / Rows を下げてください)");
+        return Fail("The atlas exceeds the maximum size of 16384px (reduce Frame Size x Columns / Rows).");
     }
     std::string budgetError;
     if (!ValidateFluidBakeBudget(EstimateFluidBakeBudget(recipe),
@@ -864,7 +864,7 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
     // 無効な発生源しか無いと、何も湧かないまま空のコマを焼き切ってしまう。
     if (std::none_of(recipe.sources.begin(), recipe.sources.end(),
                      [](const fluid::FluidSource& source) { return source.enabled; })) {
-        return Fail("有効な発生源 (Source) がありません");
+        return Fail("There is no valid Source.");
     }
 
     const fluid::FluidShading shading = gas ? EffectiveGasShading(recipe.render.shading) : fluid::FluidShading::Liquid;
@@ -881,10 +881,10 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
     std::vector<FluidFrameImage> images;
     if (!RenderFluidBakeFrames(recipe, wanted, size, images, progress, cancel, timing)
         || images.size() != wanted.size()) {
-        return Fail(cancelled() ? "キャンセルしました" : "コマを解けませんでした");
+        return Fail(cancelled() ? "Canceled." : "Failed to solve the frame.");
     }
     if (cancelled()) {
-        return Fail("キャンセルしました");
+        return Fail("Canceled.");
     }
     if (timing != nullptr) {
         timing->stage.store(2, std::memory_order_relaxed);
@@ -979,12 +979,12 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
         std::filesystem::create_directories(parent, directoryError);
     }
     if (directoryError) {
-        return Fail("出力フォルダーを作れません: " + directoryError.message());
+        return Fail("Cannot create the output folder: " + directoryError.message());
     }
 
     std::string error;
     if (cancelled()) {
-        return Fail("キャンセルしました");
+        return Fail("Canceled.");
     }
     if (!SaveRgbaPng(albedo, atlasWidth, atlasHeight, albedoPath, error)) {
         return Fail(error);
@@ -996,7 +996,7 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
     }
     if (writeMotion) {
         if (cancelled()) {
-            return Fail("キャンセルしました");
+            return Fail("Canceled.");
         }
         if (!SaveRgbaPng(motion, atlasWidth, atlasHeight, motionPath, error)) {
             return Fail(error);
@@ -1014,7 +1014,7 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
                                                                            : FlipbookMipContent::StraightSrgb;
     const auto tile = static_cast<std::uint32_t>(size);
     if (cancelled()) {
-        return Fail("キャンセルしました");
+        return Fail("Canceled.");
     }
     if (!detail::SaveFlipbookDds(albedoDds, static_cast<std::uint32_t>(atlasWidth), static_cast<std::uint32_t>(atlasHeight),
                                   albedo, tile, tile, albedoContent, detail::FlipbookDdsCompression::BC7, error, cancel)
@@ -1022,7 +1022,7 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
         return Fail(error);
     }
     if (cancelled()) {
-        return Fail("キャンセルしました");
+        return Fail("Canceled.");
     }
     if (writeMotion
         && (!detail::SaveFlipbookDds(motionDds, static_cast<std::uint32_t>(atlasWidth),
@@ -1043,7 +1043,7 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
         std::vector<float> sumX(cells, 0.0f), sumY(cells, 0.0f), sumZ(cells, 0.0f);
         for (int frame = 0; frame < frames; ++frame) {
             if (cancelled()) {
-                return Fail("キャンセルしました");
+                return Fail("Canceled.");
             }
             fluid::AdvanceFluidFrame(volume, plan);
             for (std::size_t i = 0; i < cells; ++i) {
@@ -1073,7 +1073,7 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
         field.maxMagnitude = (std::max)(maxMagnitude, 1.0e-4f);
         const std::string fieldPath = basePath + "_Velocity.png";
         if (!SaveVectorField(fieldPath, field)) {
-            return Fail("速度場 PNG を書き出せません: " + fieldPath);
+            return Fail("Cannot write the velocity field PNG: " + fieldPath);
         }
         result.vectorFieldPath = fieldPath;
     }
@@ -1086,7 +1086,7 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
     }
     result.fingerprint = fingerprint.Finish();
     if (cancelled()) {
-        return Fail("キャンセルしました");
+        return Fail("Canceled.");
     }
     result.success = true;
     result.albedoPath = util::path_util::ToUtf8(albedoDds);
@@ -1122,19 +1122,19 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
     char summary[320];
     if (gas) {
         std::snprintf(summary, sizeof(summary),
-                      "焼きました: %d コマ (%dx%d) / %dx%d px / 格子 %d / 超解像 x%d / %.2f 秒ぶん / 所要 %.1f 秒",
+                      "Baked: %d frames (%dx%d) / %dx%d px / grid %d / super-resolution x%d / %.2f s of simulation / took %.1f s",
                       frames, output.columns, output.rows, atlasWidth, atlasHeight, gridResolution,
                       supersampling, output.duration, seconds);
     }
     else {
         std::snprintf(summary, sizeof(summary),
-                      "焼きました: %d コマ (%dx%d) / %dx%d px / 超解像 x%d / %.2f 秒ぶん / 所要 %.1f 秒",
+                      "Baked: %d frames (%dx%d) / %dx%d px / super-resolution x%d / %.2f s of simulation / took %.1f s",
                       frames, output.columns, output.rows, atlasWidth, atlasHeight, supersampling,
                       output.duration, seconds);
     }
     result.message = summary;
     if (writeMotion) {
-        std::snprintf(summary, sizeof(summary), "\nMotion Vector: 強さ %.4f (.mat の Motion Strength にこの値を使います)",
+        std::snprintf(summary, sizeof(summary), "\nMotion Vector: strength %.4f (use this value for Motion Strength in the .mat)",
                       motionStrength);
         result.message += summary;
     }

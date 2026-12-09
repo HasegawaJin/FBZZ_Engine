@@ -28,7 +28,7 @@ public:
         SkipWhitespace();
         // 末尾に余分なトークンがあれば不正な JSON とみなす。
         if (m_pos != m_text.size()) {
-            return Fail("末尾に余分な文字があります");
+            return Fail("Extra characters at the end.");
         }
         return true;
     }
@@ -64,7 +64,7 @@ private:
     bool ParseValue(JsonValue& out)
     {
         if (AtEnd()) {
-            return Fail("値がありません");
+            return Fail("No value.");
         }
         switch (Peek()) {
         case '{':
@@ -102,7 +102,7 @@ private:
         for (;;) {
             SkipWhitespace();
             if (AtEnd() || Peek() != '"') {
-                return Fail("オブジェクトキーが必要です");
+                return Fail("An object key is required.");
             }
             std::string key;
             if (!ParseString(key)) {
@@ -110,7 +110,7 @@ private:
             }
             SkipWhitespace();
             if (AtEnd() || Peek() != ':') {
-                return Fail("':' が必要です");
+                return Fail("':' is required.");
             }
             ++m_pos;
             SkipWhitespace();
@@ -121,7 +121,7 @@ private:
             out.Set(std::move(key), std::move(value));
             SkipWhitespace();
             if (AtEnd()) {
-                return Fail("オブジェクトが閉じていません");
+                return Fail("The object is not closed.");
             }
             if (Peek() == ',') {
                 ++m_pos;
@@ -131,7 +131,7 @@ private:
                 ++m_pos;
                 return true;
             }
-            return Fail("',' か '}' が必要です");
+            return Fail("',' or '}' is required.");
         }
     }
 
@@ -154,7 +154,7 @@ private:
             out.Push(std::move(value));
             SkipWhitespace();
             if (AtEnd()) {
-                return Fail("配列が閉じていません");
+                return Fail("The array is not closed.");
             }
             if (Peek() == ',') {
                 ++m_pos;
@@ -164,7 +164,7 @@ private:
                 ++m_pos;
                 return true;
             }
-            return Fail("',' か ']' が必要です");
+            return Fail("',' or ']' is required.");
         }
     }
 
@@ -180,7 +180,7 @@ private:
             }
             if (c == '\\') {
                 if (AtEnd()) {
-                    return Fail("エスケープが途中で終わっています");
+                    return Fail("The escape sequence ends prematurely.");
                 }
                 const char esc = m_text[m_pos++];
                 switch (esc) {
@@ -214,13 +214,13 @@ private:
                     }
                     break;
                 default:
-                    return Fail("不正なエスケープです");
+                    return Fail("Invalid escape sequence.");
                 }
             } else {
                 out.push_back(c);
             }
         }
-        return Fail("文字列が閉じていません");
+        return Fail("The string is not closed.");
     }
 
     /// @brief \uXXXX と surrogate pair を UTF-8 に変換して追記する。
@@ -233,7 +233,7 @@ private:
         // 上位サロゲートなら続く \uXXXX と結合する。
         if (code >= 0xD800 && code <= 0xDBFF) {
             if (m_pos + 1 >= m_text.size() || m_text[m_pos] != '\\' || m_text[m_pos + 1] != 'u') {
-                return Fail("サロゲートペアが不完全です");
+                return Fail("Incomplete surrogate pair.");
             }
             m_pos += 2;
             std::uint32_t low = 0;
@@ -241,7 +241,7 @@ private:
                 return false;
             }
             if (low < 0xDC00 || low > 0xDFFF) {
-                return Fail("下位サロゲートが不正です");
+                return Fail("Invalid low surrogate.");
             }
             code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
         }
@@ -252,7 +252,7 @@ private:
     bool ReadHex4(std::uint32_t& out)
     {
         if (m_pos + 4 > m_text.size()) {
-            return Fail("\\u の桁が足りません");
+            return Fail("Not enough digits in \\u.");
         }
         std::uint32_t value = 0;
         for (int i = 0; i < 4; ++i) {
@@ -265,7 +265,7 @@ private:
             } else if (c >= 'A' && c <= 'F') {
                 value |= static_cast<std::uint32_t>(c - 'A' + 10);
             } else {
-                return Fail("16進数ではありません");
+                return Fail("Not a hexadecimal number.");
             }
         }
         out = value;
@@ -303,7 +303,7 @@ private:
             out = JsonValue(false);
             return true;
         }
-        return Fail("true / false ではありません");
+        return Fail("Not true / false.");
     }
 
     bool ParseNull(JsonValue& out)
@@ -313,7 +313,7 @@ private:
             out = JsonValue(nullptr);
             return true;
         }
-        return Fail("null ではありません");
+        return Fail("Not null.");
     }
 
     bool ParseNumber(JsonValue& out)
@@ -323,7 +323,7 @@ private:
             ++m_pos;
         }
         if (AtEnd()) {
-            return Fail("数値ではありません");
+            return Fail("Not a number.");
         }
         if (Peek() == '0') {
             ++m_pos;
@@ -332,7 +332,7 @@ private:
                 ++m_pos;
             }
         } else {
-            return Fail("数値ではありません");
+            return Fail("Not a number.");
         }
         bool hasFractionOrExponent = false;
         if (!AtEnd() && Peek() == '.') {
@@ -343,7 +343,7 @@ private:
                 ++m_pos;
             }
             if (m_pos == digits) {
-                return Fail("小数点の後に数字が必要です");
+                return Fail("A digit is required after the decimal point.");
             }
         }
         if (!AtEnd() && (Peek() == 'e' || Peek() == 'E')) {
@@ -357,11 +357,11 @@ private:
                 ++m_pos;
             }
             if (m_pos == digits) {
-                return Fail("指数の後に数字が必要です");
+                return Fail("A digit is required after the exponent.");
             }
         }
         if (m_pos == start) {
-            return Fail("数値ではありません");
+            return Fail("Not a number.");
         }
         const char* first = m_text.data() + start;
         const char* last  = m_text.data() + m_pos;
@@ -369,7 +369,7 @@ private:
             std::int64_t integer = 0;
             const auto result = std::from_chars(first, last, integer);
             if (result.ec != std::errc{} || result.ptr != last) {
-                return Fail("整数が int64 範囲外です");
+                return Fail("The integer is outside the int64 range.");
             }
             out = JsonValue(integer);
             return true;
@@ -377,7 +377,7 @@ private:
         double value = 0.0;
         const auto result = std::from_chars(first, last, value);
         if (result.ec != std::errc{} || result.ptr != last) {
-            return Fail("数値の解析に失敗しました");
+            return Fail("Failed to parse the number.");
         }
         out = JsonValue(value);
         return true;

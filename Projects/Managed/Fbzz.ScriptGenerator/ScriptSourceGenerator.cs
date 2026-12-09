@@ -54,7 +54,7 @@ public sealed class ScriptSourceGenerator : IIncrementalGenerator
         }
         StringBuilder output = new();
         output.AppendLine("/// @file    ScriptSources.g.cs");
-        output.AppendLine("/// @brief   コンパイル済み Script と宣言元の対応。");
+        output.AppendLine("/// @brief   Mapping between compiled Scripts and their declaring sources.");
         output.AppendLine("/// @author  Hasegawa Jin");
         output.AppendLine("/// @date    2026-10-04");
         foreach (INamedTypeSymbol type in unique.OrderBy(static value => ClrTypeName(value), StringComparer.Ordinal))

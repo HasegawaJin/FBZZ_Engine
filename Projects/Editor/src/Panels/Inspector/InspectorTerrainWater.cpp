@@ -128,7 +128,7 @@ void DrawNatureRules(scene::GameObject& owner, EditorContext& context, TerrainWa
     if (state.inspected) {
         const auto& result = state.lastResult;
         if (!result.ok) {
-            ImGui::TextWrapped("%s", result.message.c_str());
+            ImGui::TextWrapped("%s", LOCT(result.message.c_str()));
         } else {
             const int count = result.data.Find("issueCount")->AsInt();
             ImGui::Text("Last check: %d issue(s), %d sample(s)", count, result.data.Find("sampleCount")->AsInt());

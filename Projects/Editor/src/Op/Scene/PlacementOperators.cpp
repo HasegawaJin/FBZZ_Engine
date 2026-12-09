@@ -161,41 +161,41 @@ OpResult PreparePlacement(OpContext& context, const OpArgs& args, PlacementPlan&
     const auto* nodes = args.GetData("nodes");
     if (nodes == nullptr || !nodes->IsArray() || nodes->AsArray().empty()
         || nodes->AsArray().size() > MAX_PLACEMENT_TARGETS) {
-        return OpResult::Err("BAD_ARG", "nodes は 1..128 個の一意な NodeId 配列です");
+        return OpResult::Err("BAD_ARG", "nodes must be an array of 1..128 unique NodeIds");
     }
     plan.scene = context.ctx.activeScene;
     plan.generation = plan.scene->GetRenderSceneGeneration();
     std::vector<scene::GameObject*> objects;
     for (const auto& node : nodes->AsArray()) {
         if (!node.IsString() || node.AsString().empty()) {
-            return OpResult::Err("BAD_ARG", "nodes の各要素は空でない NodeId です");
+            return OpResult::Err("BAD_ARG", "Each element of nodes must be a non-empty NodeId");
         }
         auto* object = plan.scene->FindByGuid(node.AsString());
         if (object == nullptr || object->IsRuntimeGenerated()) {
-            return OpResult::Err("NO_NODE", "編集可能な対象がありません: " + node.AsString());
+            return OpResult::Err("NO_NODE", "No editable target: " + node.AsString());
         }
         if (std::find(objects.begin(), objects.end(), object) != objects.end()) {
-            return OpResult::Err("BAD_ARG", "nodes に重複があります");
+            return OpResult::Err("BAD_ARG", "nodes contains duplicates");
         }
         objects.push_back(object);
     }
     for (auto* object : objects)
         for (auto* parent = object->GetParent(); parent != nullptr; parent = parent->GetParent())
             if (std::find(objects.begin(), objects.end(), parent) != objects.end()) {
-                return OpResult::Err("OVERLAPPING_HIERARCHY", "親と子孫を同時に配置できません");
+                return OpResult::Err("OVERLAPPING_HIERARCHY", "A parent and its descendants cannot be placed at the same time");
             }
 
     const std::string operation = args.GetString("operation");
     const std::string axisName = args.GetString("axis", "x");
     const int axis = axisName == "x" ? 0 : axisName == "y" ? 1 : 2;
     if (operation == "align" && !args.Has("value")) {
-        return OpResult::Err("BAD_ARG", "align はワールド座標 value が必要です");
+        return OpResult::Err("BAD_ARG", "align requires a world-space value");
     }
     if (operation == "ground" && !args.Has("planeHeight")) {
-        return OpResult::Err("BAD_ARG", "ground はワールド水平面 planeHeight が必要です");
+        return OpResult::Err("BAD_ARG", "ground requires a world horizontal plane planeHeight");
     }
     if (operation == "distribute" && objects.size() < 3) {
-        return OpResult::Err("BAD_ARG", "distribute は 3 個以上の対象が必要です");
+        return OpResult::Err("BAD_ARG", "distribute requires 3 or more targets");
     }
     const float value = args.GetFloat("value");
     const float planeHeight = args.GetFloat("planeHeight");
@@ -206,16 +206,16 @@ OpResult PreparePlacement(OpContext& context, const OpArgs& args, PlacementPlan&
         edit.guid = object->instanceId;
         edit.entity = object->GetID();
         if (!ReadWorld(*object, edit.before)) {
-            return OpResult::Err("INVALID_TRANSFORM", "Transform が非有限または不正です: " + edit.guid);
+            return OpResult::Err("INVALID_TRANSFORM", "Transform is non-finite or invalid: " + edit.guid);
         }
         if (auto* parent = object->GetParent()) {
             edit.parent = parent->GetID();
             if (!ReadWorld(*parent, edit.parentWorld)) {
-                return OpResult::Err("INVALID_TRANSFORM", "親 Transform が不正です: " + edit.guid);
+                return OpResult::Err("INVALID_TRANSFORM", "Parent Transform is invalid: " + edit.guid);
             }
             const auto scale = edit.parentWorld.worldScale;
             if (std::abs(scale.x) <= 0.000001f || std::abs(scale.y) <= 0.000001f || std::abs(scale.z) <= 0.000001f) {
-                return OpResult::Err("SINGULAR_PARENT", "親のゼロスケールを逆算できません: " + edit.guid);
+                return OpResult::Err("SINGULAR_PARENT", "Cannot invert the parent's zero scale: " + edit.guid);
             }
         }
         edit.afterWorld = edit.before.worldPosition;
@@ -224,7 +224,7 @@ OpResult PreparePlacement(OpContext& context, const OpArgs& args, PlacementPlan&
         } else if (operation == "ground") {
             float bottom = edit.before.worldPosition.y;
             if (anchor == "meshBottom" && !MeshBottom(*object, edit.before, bottom)) {
-                return OpResult::Err("NO_STATIC_MESH", "meshBottom は対象自身の静的 CPU メッシュが必要です。原点なら anchor=origin を明示してください: " + edit.guid);
+                return OpResult::Err("NO_STATIC_MESH", "meshBottom requires the target's own static CPU mesh. To use the origin, specify anchor=origin explicitly: " + edit.guid);
             }
             edit.afterWorld.y += planeHeight + offset - bottom;
         }
@@ -253,7 +253,7 @@ OpResult PreparePlacement(OpContext& context, const OpArgs& args, PlacementPlan&
         after.scale = edit.before.scale;
         edit.afterLocal = after.position;
         if (!math::IsFinite(edit.afterWorld) || !math::IsFinite(edit.afterLocal)) {
-            return OpResult::Err("INVALID_TRANSFORM", "配置結果が非有限です");
+            return OpResult::Err("INVALID_TRANSFORM", "The placement result is non-finite");
         }
         const bool willChange = !Same(edit.before.position, edit.afterLocal);
         if (willChange) {
@@ -288,7 +288,7 @@ OpResult PreparePlacement(OpContext& context, const OpArgs& args, PlacementPlan&
     expected.Set("offset", offset);
     expected.Set("targets", std::move(guard));
     if (!WriteOpDataJson(expected, plan.expected)) {
-        return OpResult::Err("INVALID_TRANSFORM", "配置計画を表現できません");
+        return OpResult::Err("INVALID_TRANSFORM", "Cannot represent the placement plan");
     }
     plan.data.Set("schemaVersion", 1);
     plan.data.Set("sceneGeneration", std::to_string(plan.generation));
@@ -307,7 +307,7 @@ OpResult PreparePlacement(OpContext& context, const OpArgs& args, PlacementPlan&
 bool ApplyPlacement(EditorContext& context, const PlacementPlan& plan, bool forward, std::string& reason)
 {
     // 古いシーンの配置計画や、Edit に戻る途中の操作を適用しない。
-    constexpr char SCENE_CHANGED[] = "配置対象の Scene または Edit 状態が変わりました";
+    constexpr char SCENE_CHANGED[] = "The Scene or Edit state of the placement target has changed";
     if (context.activeScene != plan.scene || context.activeScene == nullptr
         || context.activeScene->GetRenderSceneGeneration() != plan.generation) {
         reason = SCENE_CHANGED;
@@ -329,19 +329,19 @@ bool ApplyPlacement(EditorContext& context, const PlacementPlan& plan, bool forw
         if (object == nullptr || object->instanceId != edit.guid || !ReadWorld(*object, world)
             || !Same(world.position, forward ? edit.before.position : edit.afterLocal)
             || !Same(world.rotation, edit.before.rotation) || !Same(world.scale, edit.before.scale)) {
-            reason = "配置対象の寿命または Transform が変わりました: " + edit.guid;
+            reason = "The lifetime or Transform of the placement target has changed: " + edit.guid;
             return false;
         }
         auto* parent = object->GetParent();
         if ((parent != nullptr ? parent->GetID() : scene::EntityID{}) != edit.parent) {
-            reason = "配置対象の親が変わりました: " + edit.guid;
+            reason = "The parent of the placement target has changed: " + edit.guid;
             return false;
         }
         if (parent != nullptr) {
             scene::Transform parentWorld;
             if (!ReadWorld(*parent, parentWorld) || !Same(parentWorld.worldPosition, edit.parentWorld.worldPosition)
                 || !Same(parentWorld.worldRotation, edit.parentWorld.worldRotation) || !Same(parentWorld.worldScale, edit.parentWorld.worldScale)) {
-                reason = "配置対象の親姿勢が変わりました: " + edit.guid;
+                reason = "The parent pose of the placement target has changed: " + edit.guid;
                 return false;
             }
         }
@@ -365,40 +365,40 @@ std::vector<OpParam> PlacementParams()
     OpParam operation;
     operation.name = "operation";
     operation.type = OpParamType::String;
-    operation.desc = "align=指定座標へ原点整列、distribute=原点の両端を保った等間隔、ground=明示した水平面への配置";
+    operation.desc = "align = align origins to the given coordinate, distribute = even spacing keeping both end origins, ground = place on an explicit horizontal plane";
     operation.enumValues = {"align", "distribute", "ground"};
     OpParam nodes;
     nodes.name = "nodes";
     nodes.type = OpParamType::Data;
-    nodes.desc = "1..128 個の一意な NodeId 配列。親子同時指定は不可";
+    nodes.desc = "Array of 1..128 unique NodeIds. A parent and its descendants cannot both be specified";
     OpParam axis;
     axis.name = "axis";
     axis.type = OpParamType::String;
-    axis.desc = "align/distribute のワールド軸";
+    axis.desc = "World axis for align/distribute";
     axis.required = false;
     axis.defaultValue = std::string("x");
     axis.enumValues = {"x", "y", "z"};
     OpParam value;
     value.name = "value";
     value.type = OpParamType::Float;
-    value.desc = "align のワールド座標 (m)";
+    value.desc = "World coordinate for align (m)";
     value.required = false;
     OpParam height;
     height.name = "planeHeight";
     height.type = OpParamType::Float;
-    height.desc = "ground が使う明示した水平面のワールド Y (m)。Terrain/Collider の問い合わせは行わない";
+    height.desc = "World Y (m) of the explicit horizontal plane used by ground. Terrain/Collider queries are not performed";
     height.required = false;
     OpParam anchor;
     anchor.name = "anchor";
     anchor.type = OpParamType::String;
-    anchor.desc = "ground の基準。meshBottom は対象自身の静的 CPU メッシュ底面、origin は原点";
+    anchor.desc = "Reference for ground. meshBottom is the bottom of the target's own static CPU mesh, origin is the origin";
     anchor.required = false;
     anchor.defaultValue = std::string("meshBottom");
     anchor.enumValues = {"meshBottom", "origin"};
     OpParam offset;
     offset.name = "offset";
     offset.type = OpParamType::Float;
-    offset.desc = "ground の水平面からの垂直オフセット (m)";
+    offset.desc = "Vertical offset from the ground horizontal plane (m)";
     offset.required = false;
     offset.defaultValue = 0.0f;
     return {operation, nodes, axis, value, height, anchor, offset};
@@ -443,7 +443,7 @@ void RegisterPlacementOperators(OperatorRegistry& registry)
     context.id = "authoring.context";
     context.label = "Inspect Authoring Context";
     context.category = "GameObject";
-    context.desc = "現在の project/Scene 寿命と起動 Editor に整合する Script API 配置を返す。Scene 世代は内容 revision ではない";
+    context.desc = "Returns the Script API placement consistent with the current project/Scene lifetime and the running Editor. The Scene generation is not a content revision";
     context.kind = OpKind::Query;
     context.exec = [](OpContext& c, const OpArgs&) { return AuthoringContext(c); };
     registry.Register(std::move(context));
@@ -452,7 +452,7 @@ void RegisterPlacementOperators(OperatorRegistry& registry)
         op.id = apply ? "authoring.placement.apply" : "authoring.placement.preview";
         op.label = apply ? "Apply Placement" : "Preview Placement";
         op.category = "GameObject";
-        op.desc = "明示対象のワールド配置を計画・適用する。水平面への接地、原点整列、原点等間隔に対応する";
+        op.desc = "Plans and applies world placement of the explicit targets. Supports grounding on a horizontal plane, origin alignment and even origin spacing";
         op.kind = apply ? OpKind::Mutation : OpKind::Query;
         op.undoLabel = apply ? "Authoring Placement" : "";
         op.params = PlacementParams();
@@ -460,7 +460,7 @@ void RegisterPlacementOperators(OperatorRegistry& registry)
             OpParam expected;
             expected.name = "expected";
             expected.type = OpParamType::String;
-            expected.desc = "preview が返した expected。その後の Scene・対象・引数変更は競合として拒否する";
+            expected.desc = "The expected value returned by preview. Later changes to the Scene, targets or arguments are rejected as conflicts";
             op.params.push_back(std::move(expected));
         }
         op.poll = [apply](const OpContext& c, const OpArgs&) { return Editable(c) && (!apply || c.undo.IsRecordingEnabled()); };
@@ -470,7 +470,7 @@ void RegisterPlacementOperators(OperatorRegistry& registry)
                 return result;
             }
             if (apply && args.GetString("expected") != plan->expected) {
-                return OpResult::Err("PLACEMENT_CONFLICT", "配置計画が変わりました。preview を取得し直してください");
+                return OpResult::Err("PLACEMENT_CONFLICT", "The placement plan has changed. Fetch the preview again");
             }
             OpResult result = OpResult::Data(plan->data);
             result.data.Set("applied", apply);

@@ -26,11 +26,11 @@ OpResult SetSelection(OpContext& context, const OpArgs& args)
     EditorContext& ctx = context.ctx;
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "There is no active scene");
     }
     const OpData* ids = args.GetData("ids");
     if (ids == nullptr || !ids->IsArray()) {
-        return OpResult::Err("BAD_ARG", "ids 配列が必要です");
+        return OpResult::Err("BAD_ARG", "The ids array is required");
     }
     std::vector<scene::EntityID> resolved;
     int missing = 0;
@@ -66,19 +66,19 @@ void RegisterSelectionOperators(OperatorRegistry& registry)
     op.id = "selection.set";
     op.label = "Set Selection";
     op.category = "Selection";
-    op.desc = "GameObject の選択を ids (instanceId の配列) で置き換える。先頭がプライマリ選択になる。";
+    op.desc = "Replaces the GameObject selection with ids (an array of instanceIds). The first becomes the primary selection.";
     op.kind = OpKind::Action;
     op.dialog = OpDialog::NONE;
 
     OpParam ids;
     ids.name = "ids";
     ids.type = OpParamType::Data;
-    ids.desc = "選択する GameObject の instanceId の配列";
+    ids.desc = "Array of instanceIds of the GameObjects to select";
     ids.required = false;
     OpParam dryRun;
     dryRun.name = "dryRun";
     dryRun.type = OpParamType::Bool;
-    dryRun.desc = "選択を変えず、解決できる数と見つからない数だけ返す (AI バスの dryRun)";
+    dryRun.desc = "Returns only the number resolved and the number not found, without changing the selection (AI bus dryRun)";
     dryRun.required = false;
     op.params = { ids, dryRun };
     op.exec = SetSelection;

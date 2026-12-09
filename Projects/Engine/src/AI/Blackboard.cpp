@@ -39,7 +39,7 @@ const std::vector<BlackboardDef>& ReservedBlackboardDefs()
         return defs;
     }();
 
-    static_assert(bb::ReservedCount == 9, "bb:: の添字と ReservedBlackboardDefs を同期させること");
+    static_assert(bb::ReservedCount == 9, "Keep the bb:: indices in sync with ReservedBlackboardDefs.");
     return kDefs;
 }
 

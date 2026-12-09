@@ -1451,7 +1451,7 @@ struct ImGuiReflector : scene::IReflector {
         const bool rowHovered = hoverRecorded ? m_hoverRowHovered : ImGui::IsItemHovered();
         m_hoverRowKey.clear();
         if (text && text[0] && rowHovered) {
-            ImGui::SetTooltip("%s", text);
+            ImGui::SetTooltip("%s", loc::Text(text));
         }
     }
 

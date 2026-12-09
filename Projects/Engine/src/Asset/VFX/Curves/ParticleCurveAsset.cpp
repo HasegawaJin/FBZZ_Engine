@@ -29,7 +29,7 @@ bool SaveParticleCurveAsset(const std::string& absPath, const ParticleCurveAsset
 
     std::ofstream out(absPath, std::ios::trunc);
     if (!out) {
-        FBZZ_LOG_ERROR("ParticleCurveAsset: 書き出せません: %s", absPath.c_str());
+        FBZZ_LOG_ERROR("ParticleCurveAsset: cannot write: %s", absPath.c_str());
         return false;
     }
     out << root;
@@ -47,7 +47,7 @@ bool LoadParticleCurveAssetFile(const std::string& absPath, ParticleCurveAsset& 
 
     toml::parse_result parsed = toml::parse(buffer.str());
     if (!parsed) {
-        FBZZ_LOG_ERROR("ParticleCurveAsset: TOML が壊れています: %s (%s)",
+        FBZZ_LOG_ERROR("ParticleCurveAsset: broken TOML: %s (%s)",
                        absPath.c_str(), std::string(parsed.error().description()).c_str());
         return false;
     }
@@ -65,7 +65,7 @@ bool LoadParticleCurveAssetFile(const std::string& absPath, ParticleCurveAsset& 
     if (!asset.hasCurve && !asset.hasGradient) {
         // 中身が無いファイルを «読めた» にすると、貼っても何も起きない曲線が
         //       静かに配られる。読めなかったものとして扱う。
-        FBZZ_LOG_ERROR("ParticleCurveAsset: curve も gradient もありません: %s", absPath.c_str());
+        FBZZ_LOG_ERROR("ParticleCurveAsset: neither curve nor gradient exists: %s", absPath.c_str());
         return false;
     }
     outAsset = asset;

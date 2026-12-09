@@ -16,35 +16,35 @@ std::optional<BusRequest> ParseBusRequest(const JsonValue& root, std::string* er
     };
 
     if (!root.IsObject()) {
-        return fail("要求がオブジェクトではありません");
+        return fail("The request is not an object.");
     }
 
     const JsonValue* protocol = root.Find("protocol");
     if (protocol == nullptr || !protocol->IsString() || protocol->AsString() != kEditorProtocol) {
-        return fail("protocol が一致しません");
+        return fail("The protocol does not match.");
     }
 
     const JsonValue* id = root.Find("id");
     if (id == nullptr || !id->IsString() || id->AsString().empty()) {
-        return fail("id が必要です");
+        return fail("id is required.");
     }
 
     const JsonValue* kind = root.Find("kind");
     if (kind == nullptr || !kind->IsString()) {
-        return fail("kind が必要です");
+        return fail("kind is required.");
     }
     const std::string kindValue = kind->AsString();
     if (kindValue != "query" && kindValue != "command") {
-        return fail("kind は query か command です");
+        return fail("kind must be query or command.");
     }
 
     const JsonValue* payload = root.Find("payload");
     if (payload == nullptr || !payload->IsObject()) {
-        return fail("payload が必要です");
+        return fail("payload is required.");
     }
     const JsonValue* payloadType = payload->Find("t");
     if (payloadType == nullptr || !payloadType->IsString()) {
-        return fail("payload.t が必要です");
+        return fail("payload.t is required.");
     }
 
     BusRequest request;

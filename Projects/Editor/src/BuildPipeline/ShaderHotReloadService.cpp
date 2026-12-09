@@ -294,7 +294,7 @@ void ShaderHotReloadService::TickCompile(EditorContext& ctx)
         renderer::ClearShaderCompileDiagnostics();
         if (!m_compiler.Start(config)) {
             renderer::ReportShaderCompileDiagnostic(
-                "HLSL batch", {}, {}, "compile_shaders.ps1 の起動に失敗しました", true);
+                "HLSL batch", {}, {}, "Failed to launch compile_shaders.ps1.", true);
             SetHotReloadState(ctx, EditorContext::HotReloadState::Failed, "HLSL: failed to start compile");
             return;
         }

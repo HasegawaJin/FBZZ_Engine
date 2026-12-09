@@ -963,7 +963,7 @@ void AssetBrowserPanel::DrawTerrainPaintAction(EditorContext& ctx)
             : paths.size() > 1 ? "Equal mix   |   One brush" : "Ctrl+click to mix assets");
     }
     if (!m_terrainPaintStatus.empty()) {
-        ImGui::TextWrapped("%s", m_terrainPaintStatus.c_str());
+        ImGui::TextWrapped("%s", LOCT(m_terrainPaintStatus.c_str()));
     }
 }
 

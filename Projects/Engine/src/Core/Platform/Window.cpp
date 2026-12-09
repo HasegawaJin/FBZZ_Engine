@@ -93,17 +93,17 @@ namespace
             GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext());
         switch (awareness) {
         case DPI_AWARENESS_PER_MONITOR_AWARE:
-            FBZZ_LOG_INFO("Window: DPI 認識 = Per-Monitor (system DPI=%u)", GetDpiForSystem());
+            FBZZ_LOG_INFO("Window: DPI awareness = Per-Monitor (system DPI=%u)", GetDpiForSystem());
             break;
         case DPI_AWARENESS_SYSTEM_AWARE:
-            FBZZ_LOG_WARN("Window: DPI 認識 = System のみ。別 DPI のモニターへ移動すると滲みます");
+            FBZZ_LOG_WARN("Window: DPI awareness = System only. The window blurs when moved to a monitor with a different DPI");
             break;
         case DPI_AWARENESS_UNAWARE:
-            FBZZ_LOG_ERROR("Window: DPI 非対応で起動しました — OS がウィンドウ全体を拡大するため "
-                           "UI と文字が滲みます。マニフェスト (CMake/FBZZApp.manifest) の埋め込みを確認してください");
+            FBZZ_LOG_ERROR("Window: started without DPI awareness - the OS scales the whole window, "
+                           "so the UI and text look blurry. Check that the manifest (CMake/FBZZApp.manifest) is embedded");
             break;
         default:
-            FBZZ_LOG_WARN("Window: DPI 認識を判定できませんでした (awareness=%d)",
+            FBZZ_LOG_WARN("Window: could not determine the DPI awareness (awareness=%d)",
                           static_cast<int>(awareness));
             break;
         }

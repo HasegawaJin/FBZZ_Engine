@@ -20,23 +20,23 @@ function Import-VisualStudioEnvironment {
     $env:PROCESSOR_ARCHITECTURE = Resolve-VisualStudioOperatingSystemArchitecture $actualArchitecture
     $vsWhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
     if (-not (Test-Path -LiteralPath $vsWhere)) {
-        throw "vswhere.exe が見つかりません: $vsWhere`nVisual Studio と C++ ワークロードをインストールしてください。"
+        throw "vswhere.exe not found: $vsWhere`nInstall Visual Studio with the C++ workload."
     }
     # @note Visual Studio discovery and developer-environment setup remain in this single boundary.
     $installPath = & $vsWhere -latest -prerelease -products * `
         -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
         -property installationPath | Select-Object -Last 1
     if ([string]::IsNullOrWhiteSpace($installPath)) {
-        throw 'C++ ワークロードを持つ Visual Studio が見つかりません。'
+        throw 'Visual Studio with the C++ workload not found.'
     }
     $vcvars = Join-Path $installPath 'VC/Auxiliary/Build/vcvars64.bat'
     if (-not (Test-Path -LiteralPath $vcvars)) {
-        throw "vcvars64.bat が見つかりません: $vcvars"
+        throw "vcvars64.bat not found: $vcvars"
     }
     # @note Captured variables belong to the current PowerShell process and its future children only.
     $captured = & cmd.exe /d /c "call `"$vcvars`" >nul 2>&1 && set"
     if ($LASTEXITCODE -ne 0) {
-        throw "vcvars64.bat の実行に失敗しました: $vcvars"
+        throw "Failed to run vcvars64.bat: $vcvars"
     }
     foreach ($line in $captured) {
         $separator = $line.IndexOf('=')

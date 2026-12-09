@@ -554,7 +554,7 @@ bool ApplyPlan(const std::shared_ptr<PointPlan>& plan, bool apply, std::string& 
 {
     auto& ctx = *plan->context;
     if (!IsControlPointAuthoringAllowed(ctx) || ctx.activeScene->GetRenderSceneGeneration() != plan->sceneGeneration) {
-        reason = "制御点のSceneまたは編集状態が変わりました";
+        reason = "The control point Scene or edit state has changed";
         return false;
     }
     auto& scene = *ctx.activeScene;
@@ -565,11 +565,11 @@ bool ApplyPlan(const std::shared_ptr<PointPlan>& plan, bool apply, std::string& 
     if ((!plan->ownerGuid.empty() && (!owner || owner->instanceId != plan->ownerGuid || ctx.IsLocked(owner->GetID())))
         || lifetime != plan->componentLifetime
         || (!plan->markerOnly && Capture(*owner, plan->waterKind) != (apply ? plan->before : plan->after))) {
-        reason = "所有者、Component寿命、接続設定が変更されています";
+        reason = "The owner, Component lifetime or connection settings have changed";
         return false;
     }
     if (!std::all_of(plan->dependencies.begin(), plan->dependencies.end(), [&scene](const auto& stamp) { return PoseMatches(scene, stamp); })) {
-        reason = "参照先または親の姿勢が変更されています";
+        reason = "The pose of the referent or parent has changed";
         return false;
     }
     for (size_t index = 0; index < plan->moved.size(); ++index) {
@@ -578,18 +578,18 @@ bool ApplyPlan(const std::shared_ptr<PointPlan>& plan, bool apply, std::string& 
             expected.pose.position = plan->movedPositions[index];
         }
         if (!PoseMatches(scene, expected) || ctx.IsLocked(expected.entity)) {
-            reason = "高さを変える点が変更されています";
+            reason = "The point whose height is being changed has been modified";
             return false;
         }
     }
     if (!plan->created.empty()) {
         if (owner && IsInsidePrefabInstance(owner)) {
-            reason = "Prefab instanceの構造編集はasset編集またはunpack後に実行してください";
+            reason = "Run Prefab instance structure edits after asset editing or unpack";
             return false;
         }
         if (apply) {
             if (!scene.CanCreateGameObjects(plan->created.size())) {
-                reason = "点を作成するEntity容量が不足しています";
+                reason = "Not enough Entity capacity to create the point";
                 return false;
             }
             std::unordered_set<std::string> occupied;
@@ -599,7 +599,7 @@ bool ApplyPlan(const std::shared_ptr<PointPlan>& plan, bool apply, std::string& 
             }
             for (const auto& object : plan->created) {
                 if (!occupied.insert(object.guid).second) {
-                    reason = "作成するGUIDが既に使われています";
+                    reason = "The GUID to create is already in use";
                     return false;
                 }
             }
@@ -610,14 +610,14 @@ bool ApplyPlan(const std::shared_ptr<PointPlan>& plan, bool apply, std::string& 
             }
             for (const auto& created : plan->created) {
                 if (!ValidCreated(scene, created) || ctx.IsLocked(created.stamp.entity)) {
-                    reason = "作成した点が編集されています";
+                    reason = "The created point has been edited";
                     return false;
                 }
                 const auto* object = scene.GetGameObject(created.stamp.entity);
                 for (int index = 0; index < object->GetChildCount(); ++index) {
                     const auto* child = object->GetChild(index);
                     if (!child || !createdGuids.contains(child->instanceId)) {
-                        reason = "作成した点の下に別のオブジェクトがあります";
+                        reason = "There is another object under the created point";
                         return false;
                     }
                 }
@@ -627,7 +627,7 @@ bool ApplyPlan(const std::shared_ptr<PointPlan>& plan, bool apply, std::string& 
                 probeOwner = scene.GetGameObject(plan->created.front().stamp.entity);
             }
             if (HasOtherReferences(scene, *probeOwner, plan->waterKind, plan->created)) {
-                reason = "作成した点が別のconsumerから共有されています";
+                reason = "The created point is shared by another consumer";
                 return false;
             }
         }
@@ -639,7 +639,7 @@ bool ApplyPlan(const std::shared_ptr<PointPlan>& plan, bool apply, std::string& 
             auto* created = scene.TryCreateGameObject(object.name);
             if (!created) {
                 scene.DestroyGameObjects(made);
-                reason = "点の作成に失敗しました";
+                reason = "Failed to create the point";
                 return false;
             }
             made.push_back(created->GetID());
@@ -654,7 +654,7 @@ bool ApplyPlan(const std::shared_ptr<PointPlan>& plan, bool apply, std::string& 
                     : prepared != preparedObjects.end() ? prepared->second : scene.FindByGuid(object.parent);
                 if (!parent || !created->SetParent(parent)) {
                     scene.DestroyGameObjects(made);
-                    reason = "点の親設定に失敗しました";
+                    reason = "Failed to set the parent of the point";
                     return false;
                 }
             }
@@ -686,7 +686,7 @@ bool ApplyPlan(const std::shared_ptr<PointPlan>& plan, bool apply, std::string& 
         if (!valid) {
             Write(*owner, plan->waterKind, plan->before, plan->after, false);
             scene.DestroyGameObjects(made);
-            reason = "変換前後の数値点が一致しません";
+            reason = "The numeric points before and after conversion do not match";
             return false;
         }
     }
@@ -754,7 +754,7 @@ OpResult Convert(OpContext& context, const OpArgs& args)
 {
     auto plan = MakePlan(context.ctx, args);
     if (!plan) {
-        return OpResult::Err("NO_OWNER", "WaterまたはSplineの所有者が必要です");
+        return OpResult::Err("NO_OWNER", "A Water or Spline owner is required");
     }
     const bool desiredObjects = args.GetString("source") == "POINT_OBJECTS";
     const auto desired = scene::ControlPointSourceTraits::ModeFor(desiredObjects);
@@ -767,7 +767,7 @@ OpResult Convert(OpContext& context, const OpArgs& args)
     auto& scene = *context.ctx.activeScene;
     auto* owner = scene.GetGameObject(plan->ownerId);
     if (!FiniteChain(owner)) {
-        return OpResult::Err("INVALID_TRANSFORM", "所有者のTransformが不正です");
+        return OpResult::Err("INVALID_TRANSFORM", "The owner Transform is invalid");
     }
     scene::FlushWorldTransforms(scene);
     AddDependencies(*plan);
@@ -780,7 +780,7 @@ OpResult Convert(OpContext& context, const OpArgs& args)
         }
         auto resolved = scene::ResolveWaterControlPointAuthoring(scene, plan->ownerId, candidate, scene::ControlPointRuntimeMode::LIVE);
         if (!resolved.valid) {
-            return OpResult::Err("INVALID_POINTS", "Waterの全点を有効な数値点へ解決できません");
+            return OpResult::Err("INVALID_POINTS", "Cannot resolve all Water points to valid numeric points");
         }
         waterPoints = std::move(resolved.points);
         plan->after.lakeHeight = candidate.lakePlaneHeight;
@@ -788,7 +788,7 @@ OpResult Convert(OpContext& context, const OpArgs& args)
         auto candidate = *owner->GetComponent<scene::SplineComponent>();
         auto resolved = scene::ResolveSplinePointAuthoring(scene, plan->ownerId, candidate, scene::ControlPointRuntimeMode::LIVE);
         if (!resolved.valid) {
-            return OpResult::Err("INVALID_POINTS", "Splineの全点を有効な数値点へ解決できません");
+            return OpResult::Err("INVALID_POINTS", "Cannot resolve all Spline points to valid numeric points");
         }
         splinePoints = std::move(resolved.points);
     }
@@ -804,7 +804,7 @@ OpResult Convert(OpContext& context, const OpArgs& args)
         plan->after.splineBindings.clear();
     } else {
         if (IsInsidePrefabInstance(owner)) {
-            return OpResult::Err("PREFAB_STRUCTURE", "Prefab asset編集またはunpack後に点を展開してください");
+            return OpResult::Err("PREFAB_STRUCTURE", "Expand the points after Prefab asset editing or unpack");
         }
         const std::string parent = AddContainer(*plan).guid;
         plan->after.waterBindings.clear();
@@ -843,27 +843,27 @@ OpResult Add(OpContext& context, const OpArgs& args)
 {
     auto plan = MakePlan(context.ctx, args);
     if (!plan || !plan->before.SourceTraits().targetObjects) {
-        return OpResult::Err("POINT_OBJECTS_REQUIRED", "TargetPointを位置ソースにする所有者が必要です");
+        return OpResult::Err("POINT_OBJECTS_REQUIRED", "An owner that uses a TargetPoint as its position source is required");
     }
     auto* owner = context.ctx.activeScene->GetGameObject(plan->ownerId);
     if (IsInsidePrefabInstance(owner)) {
-        return OpResult::Err("PREFAB_STRUCTURE", "Prefab asset編集またはunpack後に点を追加してください");
+        return OpResult::Err("PREFAB_STRUCTURE", "Add the point after Prefab asset editing or unpack");
     }
     if (!FiniteChain(owner)) {
-        return OpResult::Err("INVALID_TRANSFORM", "所有者のTransformが不正です");
+        return OpResult::Err("INVALID_TRANSFORM", "The owner Transform is invalid");
     }
     math::Vector3 position = args.GetVec3("localPosition");
     if (!math::IsFinite(position)) {
-        return OpResult::Err("BAD_POSITION", "位置は有限なowner-local座標です");
+        return OpResult::Err("BAD_POSITION", "The position must be a finite owner-local coordinate");
     }
     const size_t count = plan->waterKind ? plan->after.waterBindings.size() : plan->after.splineBindings.size();
     const size_t limit = plan->waterKind ? scene::WATER_SPLINE_MAX_CONTROL_POINTS : scene::MAX_CONTROL_POINT_BINDINGS;
     if (count >= limit) {
-        return OpResult::Err("LIMIT", "制御点の上限を越えています");
+        return OpResult::Err("LIMIT", "The control point limit was exceeded");
     }
     if (plan->waterKind && IsLakeSurface(owner->GetComponent<scene::WaterComponent>()->surfaceShape)) {
         if (std::abs(position.y - plan->after.lakeHeight) > 1.0e-4f) {
-            return OpResult::Err("LAKE_PLANE", "湖の点はSurface Heightと同じlocal Yを指定してください");
+            return OpResult::Err("LAKE_PLANE", "Specify the same local Y as Surface Height for lake points");
         }
     }
     const uint32_t id = plan->waterKind ? NextId(plan->after.waterBindings) : NextId(plan->after.splineBindings);
@@ -888,7 +888,7 @@ OpResult Add(OpContext& context, const OpArgs& args)
     if (plan->waterKind) {
         const float width = args.GetFloat("width", 6.0f), depth = args.GetFloat("depth", 1.0f), flow = args.GetFloat("flowSpeed", 0.0f);
         if (!std::isfinite(width) || !std::isfinite(depth) || !std::isfinite(flow) || width <= 0.0f || depth < 0.0f) {
-            return OpResult::Err("BAD_ATTRIBUTES", "幅は正、水深は非負、流速は有限値です");
+            return OpResult::Err("BAD_ATTRIBUTES", "Width must be positive, depth non-negative and flow speed finite");
         }
         plan->after.waterBindings.push_back({id, target, width, depth, flow});
     } else {
@@ -904,14 +904,14 @@ OpResult EditRow(OpContext& context, const OpArgs& args, const std::string& acti
 {
     auto plan = MakePlan(context.ctx, args);
     if (!plan || !plan->before.SourceTraits().targetObjects) {
-        return OpResult::Err("POINT_OBJECTS_REQUIRED", "TargetPointを位置ソースにする所有者が必要です");
+        return OpResult::Err("POINT_OBJECTS_REQUIRED", "An owner that uses a TargetPoint as its position source is required");
     }
     const uint32_t id = static_cast<uint32_t>(args.GetInt("id"));
     scene::ObjectReference target;
     if (action == "bind") {
         auto* object = context.ctx.activeScene->FindByGuid(args.GetString("target"));
         if (!object || !object->GetComponent<scene::TargetPointComponent>() || !object->activeInHierarchy() || !FiniteChain(object)) {
-            return OpResult::Err("NO_TARGET", "同じSceneの有効なTargetPointが必要です");
+            return OpResult::Err("NO_TARGET", "A valid TargetPoint in the same Scene is required");
         }
         target.guid = object->instanceId;
     }
@@ -939,7 +939,7 @@ OpResult EditRow(OpContext& context, const OpArgs& args, const std::string& acti
         return true;
     };
     if (!(plan->waterKind ? edit(plan->after.waterBindings) : edit(plan->after.splineBindings))) {
-        return OpResult::Err("BAD_ROW", "binding IDまたは移動先indexが不正です");
+        return OpResult::Err("BAD_ROW", "The binding ID or destination index is invalid");
     }
     return Commit(plan, "Edit Control Point Binding");
 }
@@ -948,12 +948,12 @@ OpResult Attributes(OpContext& context, const OpArgs& args)
 {
     auto plan = MakePlan(context.ctx, args);
     if (!plan || !plan->waterKind || !plan->before.SourceTraits().targetObjects) {
-        return OpResult::Err("WATER_REQUIRED", "TargetPointを使うWaterが必要です");
+        return OpResult::Err("WATER_REQUIRED", "A Water that uses a TargetPoint is required");
     }
     const uint32_t id = static_cast<uint32_t>(args.GetInt("id"));
     const auto row = std::find_if(plan->after.waterBindings.begin(), plan->after.waterBindings.end(), [id](const auto& value) { return value.id == id; });
     if (row == plan->after.waterBindings.end()) {
-        return OpResult::Err("BAD_ROW", "binding IDが見つかりません");
+        return OpResult::Err("BAD_ROW", "The binding ID was not found");
     }
     if (args.Has("width")) {
         row->width = args.GetFloat("width");
@@ -966,7 +966,7 @@ OpResult Attributes(OpContext& context, const OpArgs& args)
     }
     const bool river = IsRiverSurface(context.ctx.activeScene->GetGameObject(plan->ownerId)->GetComponent<scene::WaterComponent>()->surfaceShape);
     if (!std::isfinite(row->width) || !std::isfinite(row->depth) || !std::isfinite(row->flowSpeed) || (river && (row->width <= 0.0f || row->depth < 0.0f))) {
-        return OpResult::Err("BAD_ATTRIBUTES", "幅は正、水深は非負、流速は有限値です");
+        return OpResult::Err("BAD_ATTRIBUTES", "Width must be positive, depth non-negative and flow speed finite");
     }
     return Commit(plan, "Set Water Point Attributes");
 }
@@ -975,11 +975,11 @@ OpResult Bake(OpContext& context, const OpArgs& args)
 {
     auto plan = MakePlan(context.ctx, args);
     if (!plan) {
-        return OpResult::Err("NO_OWNER", "WaterまたはSplineの所有者が必要です");
+        return OpResult::Err("NO_OWNER", "A Water or Spline owner is required");
     }
     auto& scene = *context.ctx.activeScene;
     if (!FiniteChain(scene.GetGameObject(plan->ownerId))) {
-        return OpResult::Err("INVALID_TRANSFORM", "所有者のTransformが不正です");
+        return OpResult::Err("INVALID_TRANSFORM", "The owner Transform is invalid");
     }
     scene::FlushWorldTransforms(scene);
     AddDependencies(*plan);
@@ -987,7 +987,7 @@ OpResult Bake(OpContext& context, const OpArgs& args)
     if (plan->waterKind) {
         auto result = scene::ResolveWaterControlPointAuthoring(scene, plan->ownerId, *owner->GetComponent<scene::WaterComponent>(), scene::ControlPointRuntimeMode::BAKED_STATIC);
         if (!result.valid) {
-            return OpResult::Err("INVALID_POINTS", "現在の点をベイクできません");
+            return OpResult::Err("INVALID_POINTS", "Cannot bake the current points");
         }
         plan->after.bakedLakeHeight = plan->before.SourceTraits().inlineNumeric
             && IsLakeSurface(plan->before.waterShape) && !result.points.empty()
@@ -998,7 +998,7 @@ OpResult Bake(OpContext& context, const OpArgs& args)
     } else {
         auto result = scene::ResolveSplinePointAuthoring(scene, plan->ownerId, *owner->GetComponent<scene::SplineComponent>(), scene::ControlPointRuntimeMode::BAKED_STATIC);
         if (!result.valid) {
-            return OpResult::Err("INVALID_POINTS", "現在の点をベイクできません");
+            return OpResult::Err("INVALID_POINTS", "Cannot bake the current points");
         }
         plan->after.splineBake = std::move(result.points);
         plan->after.bakeSignature = result.inputSignature;
@@ -1015,27 +1015,27 @@ OpResult LakeHeight(OpContext& context, const OpArgs& args)
 {
     auto plan = MakePlan(context.ctx, args);
     if (!plan || !plan->waterKind || !plan->before.SourceTraits().targetObjects) {
-        return OpResult::Err("LAKE_REQUIRED", "TargetPointを使う湖が必要です");
+        return OpResult::Err("LAKE_REQUIRED", "A lake that uses a TargetPoint is required");
     }
     auto& scene = *context.ctx.activeScene;
     auto* owner = scene.GetGameObject(plan->ownerId);
     auto* water = owner->GetComponent<scene::WaterComponent>();
     const float height = args.GetFloat("height");
     if (!IsLakeSurface(water->surfaceShape) || !std::isfinite(height)) {
-        return OpResult::Err("LAKE_REQUIRED", "湖と有限なowner-local高さが必要です");
+        return OpResult::Err("LAKE_REQUIRED", "A lake and a finite owner-local height are required");
     }
     if (!FiniteChain(owner)) {
-        return OpResult::Err("INVALID_TRANSFORM", "所有者のTransformが不正です");
+        return OpResult::Err("INVALID_TRANSFORM", "The owner Transform is invalid");
     }
     scene::FlushWorldTransforms(scene);
     std::vector<NewObject> targets;
     for (const auto& row : plan->before.waterBindings) {
         auto* point = scene.FindByGuid(row.target.guid);
         if (!point || !point->GetComponent<scene::TargetPointComponent>() || !point->IsDescendantOf(*owner) || context.ctx.IsLocked(point->GetID()) || !FiniteChain(point)) {
-            return OpResult::Err("EXTERNAL_TARGET", "高さ変更には所有者配下の解決済み点だけを使えます");
+            return OpResult::Err("EXTERNAL_TARGET", "Only resolved points under the owner can be used for height changes");
         }
         if (std::any_of(targets.begin(), targets.end(), [point](const auto& target) { return target.guid == point->instanceId; })) {
-            return OpResult::Err("DUPLICATE_TARGET", "湖の同じ点を複数の行へ接続できません");
+            return OpResult::Err("DUPLICATE_TARGET", "The same lake point cannot be connected to multiple rows");
         }
         NewObject probe;
         probe.guid = point->instanceId;
@@ -1043,13 +1043,13 @@ OpResult LakeHeight(OpContext& context, const OpArgs& args)
         targets.push_back(std::move(probe));
     }
     if (HasOtherReferences(scene, *owner, true, targets)) {
-        return OpResult::Err("SHARED_TARGET", "共有点の一括高さ変更はできません");
+        return OpResult::Err("SHARED_TARGET", "Cannot change the height of shared points in bulk");
     }
     for (const auto& target : targets) {
         auto* point = scene.GetGameObject(target.stamp.entity);
         for (auto* parent = point->GetParent(); parent && parent != owner; parent = parent->GetParent())
             if (std::any_of(targets.begin(), targets.end(), [parent](const auto& row) { return row.guid == parent->instanceId; })) {
-                return OpResult::Err("ANCESTOR_TARGET", "接続点同士が親子になっている湖の高さは一括変更できません");
+                return OpResult::Err("ANCESTOR_TARGET", "Cannot change the height of a lake in bulk when connected points are parent and child");
             }
     }
     auto references = plan->before.waterBindings;
@@ -1061,7 +1061,7 @@ OpResult LakeHeight(OpContext& context, const OpArgs& args)
     scene::ControlPointResolveStatus status;
     uint64_t signature = 0;
     if (!scene::ResolveControlPointBindings(scene, owner->GetID(), bindings, true, resolved, status, signature)) {
-        return OpResult::Err("INVALID_TRANSFORM", "湖の全点をowner-local位置へ解決できません");
+        return OpResult::Err("INVALID_TRANSFORM", "Cannot resolve all lake points to owner-local positions");
     }
     for (size_t index = 0; index < targets.size(); ++index) {
         const auto& target = targets[index];
@@ -1070,14 +1070,14 @@ OpResult LakeHeight(OpContext& context, const OpArgs& args)
         CaptureChain(scene, parent, plan->dependencies);
         const auto scale = parent->transform.worldScale;
         if (!math::IsFinite(scale) || std::abs(scale.x) <= 1.0e-6f || std::abs(scale.y) <= 1.0e-6f || std::abs(scale.z) <= 1.0e-6f) {
-            return OpResult::Err("INVALID_TRANSFORM", "点の親scaleが逆変換できません");
+            return OpResult::Err("INVALID_TRANSFORM", "The parent scale of the point cannot be inverted");
         }
         const auto worldDelta = owner->transform.worldRotation * math::Vector3{0.0f,
             (height - resolved[index].ownerLocalPosition.y) * owner->transform.worldScale.y, 0.0f};
         const auto delta = parent->transform.worldRotation.Inverse() * worldDelta;
         const math::Vector3 position = point->transform.position + math::Vector3{delta.x / scale.x, delta.y / scale.y, delta.z / scale.z};
         if (!math::IsFinite(position)) {
-            return OpResult::Err("INVALID_TRANSFORM", "高さを有限なlocal位置へ戻せません");
+            return OpResult::Err("INVALID_TRANSFORM", "Cannot convert the height back to a finite local position");
         }
         if (position != point->transform.position) {
             plan->moved.push_back(target.stamp);
@@ -1094,21 +1094,21 @@ OpResult FitLakeShore(OpContext& context, const OpArgs& args)
     auto plan = MakePlan(context.ctx, args);
     if (!plan || !plan->waterKind || !plan->before.SourceTraits().inlineNumeric
         || plan->before.runtime != scene::ControlPointRuntimeMode::LIVE) {
-        return OpResult::Err("LAKE_REQUIRED", "編集可能な Inline / Live の Water が必要です。");
+        return OpResult::Err("LAKE_REQUIRED", "An editable Inline / Live Water is required.");
     }
     auto& world = *context.ctx.activeScene;
     auto* owner = world.GetGameObject(plan->ownerId);
     auto& water = *owner->GetComponent<scene::WaterComponent>();
     if (!water.enabled || water.farOceanEnabled || (IsSplineSurface(water.surfaceShape)
         && !IsLakeSurface(water.surfaceShape))) {
-        return OpResult::Err("LAKE_REQUIRED", "有限の矩形水域または Spline Lake を指定してください。");
+        return OpResult::Err("LAKE_REQUIRED", "Specify a finite rectangular water body or a Spline Lake.");
     }
     std::vector<TerrainAnalysisSurface> surfaces;
     if (!ResolveTerrainAnalysisSurfaces(world, world.FindByGuid(args.GetString("terrain")), args.GetData("terrainTiles"), surfaces)) {
-        return OpResult::Err("NO_TERRAIN", "池を含む有効な Terrain を指定してください。");
+        return OpResult::Err("NO_TERRAIN", "Specify a valid Terrain that contains the pond.");
     }
     if (!FiniteChain(owner)) {
-        return OpResult::Err("INVALID_TRANSFORM", "池の姿勢を確認してください。");
+        return OpResult::Err("INVALID_TRANSFORM", "Check the pose of the pond.");
     }
 
     scene::FlushWorldTransforms(world);
@@ -1117,7 +1117,7 @@ OpResult FitLakeShore(OpContext& context, const OpArgs& args)
     if (!math::IsFinite(pose.worldPosition) || !math::IsFinite(pose.worldScale)
         || std::abs(pose.worldScale.x) <= 1.0e-6f || std::abs(pose.worldScale.y) <= 1.0e-6f || std::abs(pose.worldScale.z) <= 1.0e-6f
         || std::abs(up.x) > 0.00001f || std::abs(up.z) > 0.00001f) {
-        return OpResult::Err("INVALID_TRANSFORM", "池のワールド変換は直立かつ可逆である必要があります。");
+        return OpResult::Err("INVALID_TRANSFORM", "The pond world transform must be upright and invertible.");
     }
 
     TerrainShoreSettings settings;
@@ -1140,7 +1140,7 @@ OpResult FitLakeShore(OpContext& context, const OpArgs& args)
         const auto& seed = drainage.nodes[drainage.seed];
         const float freeboard = args.GetFloat("freeboard", 0.1f);
         if (!std::isfinite(freeboard) || freeboard <= 0.0f || seed.waterHeight - seed.ground.y <= freeboard) {
-            return OpResult::Err("NO_CLOSED_BASIN", "流出口より低い閉じた水面を作れる窪地を指定してください。");
+            return OpResult::Err("NO_CLOSED_BASIN", "Specify a depression that can form a closed water surface lower than the outlet.");
         }
         settings.seed.y = seed.waterHeight - freeboard;
         spill = drainage.nodes[drainage.spill].ground;
@@ -1166,7 +1166,7 @@ OpResult FitLakeShore(OpContext& context, const OpArgs& args)
             toLocal(point), 0.0f, water.buoyancyDepth, 0.0f});
     }
     if (shore.islands.size() > scene::WATER_LAKE_MAX_ISLANDS) {
-        return OpResult::Err("SHORE_TOO_COMPLEX", "中島の数が上限を超えています。");
+        return OpResult::Err("SHORE_TOO_COMPLEX", "The number of islands exceeds the limit.");
     }
     for (std::size_t ring = 0; ring < shore.islands.size(); ++ring)
         for (const auto& point : shore.islands[ring]) {
@@ -1175,7 +1175,7 @@ OpResult FitLakeShore(OpContext& context, const OpArgs& args)
     scene::WaterSplineSnapshot snapshot;
     if (!scene::BuildWaterSplineSnapshot(plan->after.waterShape, plan->after.waterPoints, 1, pose,
             snapshot, water.buoyancyDepth, water.splineMeshCellSize, plan->after.lakeIslandPoints)) {
-        return OpResult::Err("INVALID_SHORE", "輪郭を水面にできません。格子間隔と簡略化許容値を調整してください。");
+        return OpResult::Err("INVALID_SHORE", "The outline cannot be made into a water surface. Adjust the grid spacing and simplification tolerance.");
     }
     CaptureChain(world, owner, plan->dependencies);
     auto result = Commit(plan, "Fit Lake Shore to Terrain");
@@ -1196,21 +1196,21 @@ OpResult FitRiverDrainage(OpContext& context, const OpArgs& args)
     auto plan = MakePlan(context.ctx, args);
     if (!plan || !plan->waterKind || !plan->before.SourceTraits().inlineNumeric
         || plan->before.runtime != scene::ControlPointRuntimeMode::LIVE) {
-        return OpResult::Err("RIVER_REQUIRED", "編集可能な Inline / Live Water が必要です。");
+        return OpResult::Err("RIVER_REQUIRED", "An editable Inline / Live Water is required.");
     }
     auto& world = *context.ctx.activeScene;
     auto* owner = world.GetGameObject(plan->ownerId);
     auto& water = *owner->GetComponent<scene::WaterComponent>();
     if (!water.enabled || water.farOceanEnabled || (IsSplineSurface(water.surfaceShape)
         && !IsRiverSurface(water.surfaceShape))) {
-        return OpResult::Err("RIVER_REQUIRED", "有効な矩形水域または Spline River を指定してください。");
+        return OpResult::Err("RIVER_REQUIRED", "Specify a valid rectangular water body or a Spline River.");
     }
     std::vector<TerrainAnalysisSurface> surfaces;
     if (!ResolveTerrainAnalysisSurfaces(world, world.FindByGuid(args.GetString("terrain")), args.GetData("terrainTiles"), surfaces)) {
-        return OpResult::Err("NO_TERRAIN", "流路を解析する Terrain を指定してください。");
+        return OpResult::Err("NO_TERRAIN", "Specify the Terrain to analyze the flow path.");
     }
     if (!FiniteChain(owner)) {
-        return OpResult::Err("INVALID_TRANSFORM", "川の姿勢を確認してください。");
+        return OpResult::Err("INVALID_TRANSFORM", "Check the pose of the river.");
     }
     scene::FlushWorldTransforms(world);
     const auto& pose = owner->transform;
@@ -1219,7 +1219,7 @@ OpResult FitRiverDrainage(OpContext& context, const OpArgs& args)
     if (!math::IsFinite(pose.worldPosition) || !math::IsFinite(pose.worldScale) || horizontalScale < 0.0001f
         || std::abs(pose.worldScale.y) < 0.0001f || std::abs(horizontalScale - std::abs(pose.worldScale.z)) > horizontalScale * 1.0e-5f
         || std::abs(up.x) > 0.00001f || std::abs(up.z) > 0.00001f) {
-        return OpResult::Err("INVALID_TRANSFORM", "川は直立かつ水平等倍のワールド変換が必要です。");
+        return OpResult::Err("INVALID_TRANSFORM", "The river requires an upright, horizontal, unit-scale world transform.");
     }
     TerrainShoreSettings settings;
     settings.seed = args.GetVec3("seed", pose.worldPosition);
@@ -1228,7 +1228,7 @@ OpResult FitRiverDrainage(OpContext& context, const OpArgs& args)
     settings.spacing = args.GetFloat("spacing", settings.spacing);
     const float minArea = args.GetFloat("minArea", 16.0f);
     if (!std::isfinite(minArea) || minArea < 0.0f) {
-        return OpResult::Err("INVALID_AREA", "最小集水面積は有限の非負値が必要です。");
+        return OpResult::Err("INVALID_AREA", "The minimum catchment area must be a finite non-negative value.");
     }
     TerrainDrainage drainage;
     std::string diagnostic;
@@ -1247,11 +1247,11 @@ OpResult FitRiverDrainage(OpContext& context, const OpArgs& args)
         }
         auto& points = plan->after.waterPoints;
         if (points.size() == scene::WATER_SPLINE_MAX_CONTROL_POINTS) {
-            return OpResult::Err("RIVER_TOO_COMPLEX", "流路が長すぎます。格子間隔を広げてください。");
+            return OpResult::Err("RIVER_TOO_COMPLEX", "The flow path is too long. Increase the grid spacing.");
         }
         const auto size = DrainageRiverSize(node, drainage.step);
         if (size.y > water.buoyancyDepth) {
-            return OpResult::Err("RIVER_TOO_DEEP", "必要な水深が Water の上限を超えています。");
+            return OpResult::Err("RIVER_TOO_DEEP", "The required depth exceeds the Water limit.");
         }
         const auto local = inverse * (math::Vector3{node.ground.x, node.riverHeight,
             node.ground.z} - pose.worldPosition);
@@ -1262,7 +1262,7 @@ OpResult FitRiverDrainage(OpContext& context, const OpArgs& args)
     scene::WaterSplineSnapshot snapshot;
     if (!scene::BuildWaterSplineSnapshot(plan->after.waterShape, plan->after.waterPoints, 1, pose,
             snapshot, water.buoyancyDepth, water.splineMeshCellSize)) {
-        return OpResult::Err("INVALID_RIVER", "流路の幅や曲がりを有効な川メッシュに変換できません。");
+        return OpResult::Err("INVALID_RIVER", "Cannot convert the width and bends of the flow path into a valid river mesh.");
     }
     CaptureChain(world, owner, plan->dependencies);
     auto result = Commit(plan, "Fit River to Terrain Drainage");
@@ -1325,7 +1325,7 @@ bool ApplyClothBinding(const std::shared_ptr<ClothBindingPlan>& plan, bool apply
 {
     auto& ctx = *plan->context;
     if (!IsControlPointAuthoringAllowed(ctx) || ctx.activeScene->GetRenderSceneGeneration() != plan->sceneGeneration) {
-        reason = "布のSceneまたは編集状態が変わりました";
+        reason = "The cloth Scene or edit state has changed";
         return false;
     }
     auto* owner = ctx.activeScene->GetGameObject(plan->owner);
@@ -1334,29 +1334,29 @@ bool ApplyClothBinding(const std::shared_ptr<ClothBindingPlan>& plan, bool apply
         || ctx.activeScene->GetComponentLifetime<scene::ClothComponent>(plan->owner) != plan->lifetime
         || !SameAttachments(CaptureAttachments(*cloth), apply ? plan->before : plan->after)
         || (plan->checkTopology && CurrentClothTopology(*cloth) != plan->topology)) {
-        reason = "布のComponent寿命、接続、topologyが変更されています";
+        reason = "The cloth Component lifetime, connections or topology have changed";
         return false;
     }
     auto& scene = *ctx.activeScene;
     if (!plan->created.empty()) {
         if (IsInsidePrefabInstance(owner) || owner->IsRuntimeGenerated() || !FiniteChain(owner)) {
-            reason = "布の親子構造またはTransformを変更しています";
+            reason = "The cloth hierarchy or Transform is being changed";
             return false;
         }
         for (auto* ancestor = owner; ancestor; ancestor = ancestor->GetParent()) {
             if (ancestor->IsRuntimeGenerated() || ctx.IsLocked(ancestor->GetID())) {
-                reason = "固定先を置く親が生成専用またはロックされています";
+                reason = "The parent for the anchor is generated-only or locked";
                 return false;
             }
         }
         if (apply) {
             if (!scene.CanCreateGameObjects(plan->created.size())) {
-                reason = "固定先を作成する容量がありません";
+                reason = "There is no capacity to create the anchor";
                 return false;
             }
             for (const auto& created : plan->created)
                 if (scene.FindByGuid(created.guid)) {
-                    reason = "固定先のGUIDが既に使われています";
+                    reason = "The anchor GUID is already in use";
                     return false;
                 }
         } else {
@@ -1364,12 +1364,12 @@ bool ApplyClothBinding(const std::shared_ptr<ClothBindingPlan>& plan, bool apply
                 auto* point = scene.GetGameObject(created.stamp.entity);
                 if (!ValidCreated(scene, created) || ctx.IsLocked(created.stamp.entity)
                     || !point || point->GetParent() != owner || point->GetChildCount() != 0) {
-                    reason = "作成した固定先が編集されています";
+                    reason = "The created anchor has been edited";
                     return false;
                 }
             }
             if (HasOtherReferences(scene, *owner, false, plan->created, plan->editedBinding)) {
-                reason = "作成した固定先が別の接続から共有されています";
+                reason = "The created anchor is shared by another connection";
                 return false;
             }
         }
@@ -1378,7 +1378,7 @@ bool ApplyClothBinding(const std::shared_ptr<ClothBindingPlan>& plan, bool apply
         auto& created = plan->created.front();
         auto* point = scene.TryCreateGameObject(created.name);
         if (!point) {
-            reason = "固定先を作成する容量がありません";
+            reason = "There is no capacity to create the anchor";
             return false;
         }
         const auto pointId = point->GetID();
@@ -1389,7 +1389,7 @@ bool ApplyClothBinding(const std::shared_ptr<ClothBindingPlan>& plan, bool apply
             || scene.GetComponentLifetime<scene::ClothComponent>(plan->owner) != plan->lifetime
             || !SameAttachments(CaptureAttachments(*cloth), plan->before) || !point->SetParent(owner)) {
             scene.DestroyGameObject(pointId);
-            reason = "生成中にClothの所有者または親子構造が変更されました";
+            reason = "The Cloth owner or hierarchy changed during creation";
             return false;
         }
         point->transform.position = created.position;
@@ -1400,7 +1400,7 @@ bool ApplyClothBinding(const std::shared_ptr<ClothBindingPlan>& plan, bool apply
         if (!cloth || owner->instanceId != plan->ownerGuid
             || scene.GetComponentLifetime<scene::ClothComponent>(plan->owner) != plan->lifetime) {
             scene.DestroyGameObject(pointId);
-            reason = "生成中にClothの寿命が変更されました";
+            reason = "The Cloth lifetime changed during creation";
             return false;
         }
     }
@@ -1444,7 +1444,7 @@ OpResult PrepareClothBinding(ClothBindingPlan& plan, const scene::ClothComponent
 {
     const int particle = args.GetInt("particle", -1);
     if (args.Has("id") && args.GetInt("id") < 0) {
-        return OpResult::Err("BAD_ROW", "binding IDは非負の整数です");
+        return OpResult::Err("BAD_ROW", "The binding ID must be a non-negative integer");
     }
     const uint32_t id = args.GetInt("id") > 0 ? static_cast<uint32_t>(args.GetInt("id")) : 0;
     auto row = std::find_if(plan.after.begin(), plan.after.end(), [id, particle](const auto& value) {
@@ -1453,7 +1453,7 @@ OpResult PrepareClothBinding(ClothBindingPlan& plan, const scene::ClothComponent
     plan.editedBinding = row != plan.after.end() ? row->bindingId : 0;
     if (!bind) {
         if (row == plan.after.end()) {
-            return OpResult::Err("BAD_ROW", "解除するbinding IDまたはparticleが見つかりません");
+            return OpResult::Err("BAD_ROW", "The binding ID or particle to release was not found");
         }
         plan.after.erase(row);
     } else {
@@ -1461,31 +1461,31 @@ OpResult PrepareClothBinding(ClothBindingPlan& plan, const scene::ClothComponent
         if (!cloth.clothAssetPath.empty()) {
             source = asset::AssetManager::Get(asset::AssetManager::Load<asset::ClothAsset>(cloth.clothAssetPath));
             if (!source) {
-                return OpResult::Err("NO_CLOTH_ASSET", "Cloth Assetを読み込めません");
+                return OpResult::Err("NO_CLOTH_ASSET", "Cannot load the Cloth Asset");
             }
         }
         uint32_t count = 0;
         if (!args.Has("particle") || cloth.segments < 2 || !scene::ResolveClothTopologyForParticle(source,
             static_cast<uint32_t>(cloth.segments), particle, plan.topology, count)) {
-            return OpResult::Err("BAD_PARTICLE", "現在のCloth topologyにあるparticleを指定してください");
+            return OpResult::Err("BAD_PARTICLE", "Specify a particle in the current Cloth topology");
         }
         plan.checkTopology = true;
         if (std::any_of(plan.after.begin(), plan.after.end(), [&row, &plan, particle](const auto& value) {
             return value.particle == particle && (row == plan.after.end() || &value != &*row);
         })) {
-            return OpResult::Err("DUPLICATE_PARTICLE", "同じ物理質点を複数の固定先へ接続できません");
+            return OpResult::Err("DUPLICATE_PARTICLE", "The same physics particle cannot be connected to multiple anchors");
         }
         const auto offset = args.GetVec3("localPosition");
         const float radius = args.GetFloat("maxDistance", row != plan.after.end() ? row->maxDistance : 0.0f);
         if (!math::IsFinite(offset) || !std::isfinite(radius) || radius < 0.0f) {
-            return OpResult::Err("BAD_ATTRIBUTES", "offsetはtarget-local、maxDistanceは非負のworld mです");
+            return OpResult::Err("BAD_ATTRIBUTES", "offset is target-local and maxDistance is a non-negative world distance in meters");
         }
         if (row == plan.after.end()) {
             if (id != 0) {
-                return OpResult::Err("BAD_ROW", "明示したbinding IDが見つかりません");
+                return OpResult::Err("BAD_ROW", "The specified binding ID was not found");
             }
             if (plan.after.size() >= scene::MAX_CONTROL_POINT_BINDINGS) {
-                return OpResult::Err("LIMIT", "接続数の上限を越えています");
+                return OpResult::Err("LIMIT", "The connection count limit was exceeded");
             }
             scene::ClothAttachment attachment;
             attachment.particle = particle;
@@ -1540,14 +1540,14 @@ OpResult EditClothBinding(OpContext& context, const OpArgs& args, bool bind)
     auto* owner = ResolveOwner(ctx, args);
     auto* cloth = owner ? owner->GetComponent<scene::ClothComponent>() : nullptr;
     if (!cloth || ctx.IsLocked(owner->GetID())) {
-        return OpResult::Err("NO_CLOTH", "Cloth所有者が必要です");
+        return OpResult::Err("NO_CLOTH", "A Cloth owner is required");
     }
     auto plan = MakeClothBindingPlan(ctx, *owner);
     std::string targetGuid;
     if (bind) {
         auto* target = ctx.activeScene->FindByGuid(args.GetString("target"));
         if (!target || !target->activeInHierarchy() || !FiniteChain(target)) {
-            return OpResult::Err("NO_TARGET", "同じSceneの有効なGameObjectが必要です");
+            return OpResult::Err("NO_TARGET", "A valid GameObject in the same Scene is required");
         }
         targetGuid = target->instanceId;
     }
@@ -1561,17 +1561,17 @@ OpResult CreateClothAnchor(OpContext& context, const OpArgs& args)
     auto* owner = ResolveOwner(ctx, args);
     auto* cloth = owner ? owner->GetComponent<scene::ClothComponent>() : nullptr;
     if (!cloth || owner->IsRuntimeGenerated() || !owner->activeInHierarchy() || ctx.IsLocked(owner->GetID())) {
-        return OpResult::Err("NO_CLOTH", "編集できる有効なCloth所有者が必要です");
+        return OpResult::Err("NO_CLOTH", "An editable, valid Cloth owner is required");
     }
     if (IsInsidePrefabInstance(owner)) {
-        return OpResult::Err("PREFAB_STRUCTURE", "Prefab asset編集またはunpack後に固定先を作成してください");
+        return OpResult::Err("PREFAB_STRUCTURE", "Create the anchor after Prefab asset editing or unpack");
     }
     if (!FiniteChain(owner)) {
-        return OpResult::Err("INVALID_TRANSFORM", "Clothの親Transformが不正です");
+        return OpResult::Err("INVALID_TRANSFORM", "The parent Transform of the Cloth is invalid");
     }
     const auto markerPosition = args.GetVec3("markerPosition");
     if (!math::IsFinite(markerPosition)) {
-        return OpResult::Err("BAD_POSITION", "固定先の位置は有限なowner-local座標です");
+        return OpResult::Err("BAD_POSITION", "The anchor position must be a finite owner-local coordinate");
     }
     auto plan = MakeClothBindingPlan(ctx, *owner);
     NewObject marker;
@@ -1584,7 +1584,7 @@ OpResult CreateClothAnchor(OpContext& context, const OpArgs& args)
     }
     marker.name = args.GetString("name", "ClothAnchor_" + std::to_string(plan->editedBinding));
     if (marker.name.empty()) {
-        return OpResult::Err("BAD_NAME", "固定先の名前が必要です");
+        return OpResult::Err("BAD_NAME", "An anchor name is required");
     }
     plan->created.push_back(std::move(marker));
     return CommitClothBinding(plan);
@@ -1602,10 +1602,10 @@ OpParam Param(std::string name, OpParamType type, std::string desc, bool require
 
 std::vector<OpParam> OwnerParams()
 {
-    auto kind = Param("kind", OpParamType::String, "利用側のComponent", false);
+    auto kind = Param("kind", OpParamType::String, "Consumer Component", false);
     kind.enumValues = {"water", "spline", "cloth", "patrol", "line", "nav_link"};
     kind.defaultValue = std::string("water");
-    return {Param("node", OpParamType::NodeId, "所有者のGUID。省略すると選択中", false), kind};
+    return {Param("node", OpParamType::NodeId, "Owner GUID. Defaults to the selection when omitted", false), kind};
 }
 
 void RegisterMutation(OperatorRegistry& registry, const std::string& id, const std::string& label,
@@ -1635,44 +1635,44 @@ void RegisterMutation(OperatorRegistry& registry, const std::string& id, const s
 void RegisterControlPointOperators(OperatorRegistry& registry)
 {
     auto params = OwnerParams();
-    auto source = Param("source", OpParamType::String, "新しい位置ソース");
+    auto source = Param("source", OpParamType::String, "New position source");
     source.enumValues = {"INLINE", "POINT_OBJECTS"};
     params.push_back(source);
     RegisterMutation(registry, "control_points.convert", "Convert Control Points", std::move(params), Convert);
     params = OwnerParams();
     params[1].enumValues = {"cloth"};
     params[1].defaultValue = std::string("cloth");
-    params.push_back(Param("particle", OpParamType::Int, "固定するClothの現在の物理質点番号"));
-    params.push_back(Param("markerPosition", OpParamType::Vec3, "新規TargetPointのCloth owner-local位置", false));
-    params.push_back(Param("localPosition", OpParamType::Vec3, "target-local拘束offset。省略すると原点", false));
-    params.push_back(Param("maxDistance", OpParamType::Float, "非負のworld拘束半径[m]", false));
-    params.push_back(Param("id", OpParamType::Int, "明示rebindするbinding ID。省略するとparticleの既存行または新しい行", false));
-    params.push_back(Param("name", OpParamType::String, "新規固定先の表示名", false));
+    params.push_back(Param("particle", OpParamType::Int, "Current physics particle index of the Cloth to pin"));
+    params.push_back(Param("markerPosition", OpParamType::Vec3, "Cloth owner-local position of the new TargetPoint", false));
+    params.push_back(Param("localPosition", OpParamType::Vec3, "Target-local constraint offset. Defaults to the origin when omitted", false));
+    params.push_back(Param("maxDistance", OpParamType::Float, "Non-negative world constraint radius [m]", false));
+    params.push_back(Param("id", OpParamType::Int, "Binding ID to rebind explicitly. When omitted, the existing row of the particle or a new row is used", false));
+    params.push_back(Param("name", OpParamType::String, "Display name of the new anchor", false));
     RegisterMutation(registry, "control_points.create_cloth_anchor", "Create And Bind Cloth Anchor", std::move(params), CreateClothAnchor);
     params = OwnerParams();
-    params.push_back(Param("localPosition", OpParamType::Vec3, "所有者のlocal座標。worldPositionと排他", false));
-    params.push_back(Param("worldPosition", OpParamType::Vec3, "world点列用の絶対位置。localPositionと排他", false));
-    params.push_back(Param("id", OpParamType::Int, "NavLinkの固定端点ID: 1=起点、2=終点", false));
+    params.push_back(Param("localPosition", OpParamType::Vec3, "Owner local coordinate. Mutually exclusive with worldPosition", false));
+    params.push_back(Param("worldPosition", OpParamType::Vec3, "Absolute position for world point lists. Mutually exclusive with localPosition", false));
+    params.push_back(Param("id", OpParamType::Int, "Fixed NavLink endpoint ID: 1=start, 2=end", false));
     for (const auto* field : {"width", "depth", "flowSpeed"}) {
-        params.push_back(Param(field, OpParamType::Float, "Waterの点属性", false));
+        params.push_back(Param(field, OpParamType::Float, "Water point attribute", false));
     }
     RegisterMutation(registry, "control_points.add", "Add Control Point", std::move(params), Add);
     for (const auto* action : {"remove", "reorder", "unbind", "bind"}) {
         const bool clothCapable = std::string(action) == "bind" || std::string(action) == "unbind";
         params = OwnerParams();
-        params.push_back(Param("id", OpParamType::Int, "安定したbinding ID", !clothCapable));
+        params.push_back(Param("id", OpParamType::Int, "Stable binding ID", !clothCapable));
         if (clothCapable) {
-            params.push_back(Param("particle", OpParamType::Int, "Clothの現在の物理質点番号。bind時必須", false));
+            params.push_back(Param("particle", OpParamType::Int, "Current physics particle index of the Cloth. Required for bind", false));
         }
         if (std::string(action) == "reorder") {
-            params.push_back(Param("toIndex", OpParamType::Int, "移動先の0始まりindex"));
+            params.push_back(Param("toIndex", OpParamType::Int, "Zero-based destination index"));
         }
         if (std::string(action) == "bind") {
-            params.push_back(Param("target", OpParamType::NodeId, "同じSceneのTargetPoint GUID"));
+            params.push_back(Param("target", OpParamType::NodeId, "TargetPoint GUID in the same Scene"));
         }
         if (std::string(action) == "bind") {
-            params.push_back(Param("localPosition", OpParamType::Vec3, "Cloth target-local offset。省略すると原点", false));
-            params.push_back(Param("maxDistance", OpParamType::Float, "Clothのworld拘束半径[m]", false));
+            params.push_back(Param("localPosition", OpParamType::Vec3, "Cloth target-local offset. Defaults to the origin when omitted", false));
+            params.push_back(Param("maxDistance", OpParamType::Float, "Cloth world constraint radius [m]", false));
         }
         RegisterMutation(registry, "control_points." + std::string(action), "Edit Control Point Binding", std::move(params),
             [action = std::string(action)](OpContext& context, const OpArgs& args) {
@@ -1683,15 +1683,15 @@ void RegisterControlPointOperators(OperatorRegistry& registry)
             });
     }
     params = OwnerParams();
-    params.push_back(Param("id", OpParamType::Int, "安定したbinding ID"));
+    params.push_back(Param("id", OpParamType::Int, "Stable binding ID"));
     for (const auto* field : {"width", "depth", "flowSpeed"}) {
-        params.push_back(Param(field, OpParamType::Float, "変更するWater属性", false));
+        params.push_back(Param(field, OpParamType::Float, "Water attribute to change", false));
     }
     RegisterMutation(registry, "control_points.set_water_attributes", "Set Water Point Attributes", std::move(params), Attributes);
     params = OwnerParams();
-    params.push_back(Param("id", OpParamType::Int, "巡回行の安定ID"));
-    params.push_back(Param("waitTime", OpParamType::Float, "到達後の待機秒数", false));
-    params.push_back(Param("speed", OpParamType::Float, "world速度[m/s]。0はAgent既定値", false));
+    params.push_back(Param("id", OpParamType::Int, "Stable ID of the patrol row"));
+    params.push_back(Param("waitTime", OpParamType::Float, "Wait time in seconds after arrival", false));
+    params.push_back(Param("speed", OpParamType::Float, "World speed [m/s]. 0 means the Agent default", false));
     RegisterMutation(registry, "control_points.set_patrol_attributes", "Set Patrol Point Attributes", std::move(params),
         [](OpContext& context, const OpArgs& args) {
             OpArgs values = args;
@@ -1701,17 +1701,17 @@ void RegisterControlPointOperators(OperatorRegistry& registry)
             return InvokeAdditionalControlPointOperation(context, "control_points.set_patrol_attributes", values);
         });
     params = OwnerParams();
-    params.push_back(Param("height", OpParamType::Float, "所有者のlocal平面高さ"));
+    params.push_back(Param("height", OpParamType::Float, "Owner local plane height"));
     RegisterMutation(registry, "control_points.set_lake_height", "Set Lake Surface Height", std::move(params), LakeHeight);
     params = OwnerParams();
     params[1].enumValues = {"water"};
-    params.push_back(Param("terrain", OpParamType::NodeId, "解析する Terrain の GUID", false));
-    params.push_back(Param("terrainTiles", OpParamType::Data, "複数の Terrain を解析する場合の GUID 配列。最大16", false));
-    params.push_back(Param("seed", OpParamType::Vec3, "水没域内のワールドXZ。省略時は水域の原点", false));
-    params.push_back(Param("width", OpParamType::Float, "ワールドXの検索幅[m]。既定120", false));
-    params.push_back(Param("depth", OpParamType::Float, "ワールドZの検索幅[m]。既定120", false));
-    params.push_back(Param("spacing", OpParamType::Float, "地表照会の格子間隔[m]。既定2", false));
-    params.push_back(Param("tolerance", OpParamType::Float, "輪郭の簡略化許容値[m]。既定0.5", false));
+    params.push_back(Param("terrain", OpParamType::NodeId, "GUID of the Terrain to analyze", false));
+    params.push_back(Param("terrainTiles", OpParamType::Data, "GUID array when analyzing multiple Terrains. Up to 16", false));
+    params.push_back(Param("seed", OpParamType::Vec3, "World XZ inside the submerged area. Defaults to the water body origin when omitted", false));
+    params.push_back(Param("width", OpParamType::Float, "Search width in world X [m]. Default 120", false));
+    params.push_back(Param("depth", OpParamType::Float, "Search width in world Z [m]. Default 120", false));
+    params.push_back(Param("spacing", OpParamType::Float, "Grid spacing for ground queries [m]. Default 2", false));
+    params.push_back(Param("tolerance", OpParamType::Float, "Outline simplification tolerance [m]. Default 0.5", false));
     auto drainageParams = OwnerParams();
     drainageParams[1].enumValues = {"water"};
     for (const auto& param : params)
@@ -1719,48 +1719,48 @@ void RegisterControlPointOperators(OperatorRegistry& registry)
             || param.name == "depth" || param.name == "spacing") {
             drainageParams.push_back(param);
         }
-    drainageParams.push_back(Param("minArea", OpParamType::Float, "採用する最小集水面積[m²]。既定16", false));
+    drainageParams.push_back(Param("minArea", OpParamType::Float, "Minimum catchment area to adopt [m²]. Default 16", false));
     RegisterMutation(registry, "control_points.fit_river_drainage", "Fit River to Terrain Drainage",
         std::move(drainageParams), FitRiverDrainage);
-    params.push_back(Param("useSpillLevel", OpParamType::Bool, "窪地の流出口から水位を決める", false));
-    params.push_back(Param("freeboard", OpParamType::Float, "流出口から下げる水位[m]。既定0.1", false));
+    params.push_back(Param("useSpillLevel", OpParamType::Bool, "Determine the water level from the outlet of the depression", false));
+    params.push_back(Param("freeboard", OpParamType::Float, "Water level drop from the outlet [m]. Default 0.1", false));
     RegisterMutation(registry, "control_points.fit_lake_shore", "Fit Lake Shore to Terrain", std::move(params), FitLakeShore);
     RegisterMutation(registry, "control_points.bake", "Bake Control Points", OwnerParams(), Bake);
     RegisterMutation(registry, "control_points.set_runtime", "Set Control Point Runtime Mode", [&] {
         auto values = OwnerParams();
-        auto mode = Param("mode", OpParamType::String, "点の実行時追従");
+        auto mode = Param("mode", OpParamType::String, "Runtime following of the point");
         mode.enumValues = {"LIVE", "BAKED_STATIC"};
         values.push_back(mode);
         return values;
     }(), [](OpContext& context, const OpArgs& args) {
         auto plan = MakePlan(context.ctx, args);
         if (!plan) {
-            return OpResult::Err("NO_OWNER", "WaterまたはSplineの所有者が必要です");
+            return OpResult::Err("NO_OWNER", "A Water or Spline owner is required");
         }
         if (args.GetString("mode") == "BAKED_STATIC" && !plan->before.bakeValid) {
-            return OpResult::Err("MISSING_BAKE", "先に現在の点をBakeしてください");
+            return OpResult::Err("MISSING_BAKE", "Bake the current points first");
         }
         plan->after.runtime = args.GetString("mode") == "LIVE" ? scene::ControlPointRuntimeMode::LIVE : scene::ControlPointRuntimeMode::BAKED_STATIC;
         return Commit(plan, "Set Control Point Runtime Mode");
     });
-    params = {Param("parent", OpParamType::NodeId, "親GUID。省略するとSceneのroot", false),
-              Param("localPosition", OpParamType::Vec3, "親のlocal座標", false), Param("name", OpParamType::String, "点の表示名", false)};
+    params = {Param("parent", OpParamType::NodeId, "Parent GUID. Defaults to the Scene root when omitted", false),
+              Param("localPosition", OpParamType::Vec3, "Local coordinate of the parent", false), Param("name", OpParamType::String, "Display name of the point", false)};
     RegisterMutation(registry, "target_point.create", "Create Target Point", std::move(params), [](OpContext& context, const OpArgs& args) {
         auto& ctx = context.ctx;
         const std::string parentGuid = args.GetString("parent");
         auto* parent = parentGuid.empty() ? nullptr : ctx.activeScene->FindByGuid(parentGuid);
         if ((!parentGuid.empty() && !parent) || (parent && ctx.IsLocked(parent->GetID()))) {
-            return OpResult::Err("NO_PARENT", "親が欠損またはロックされています");
+            return OpResult::Err("NO_PARENT", "The parent is missing or locked");
         }
         if (IsInsidePrefabInstance(parent)) {
-            return OpResult::Err("PREFAB_STRUCTURE", "Prefab asset編集またはunpack後に作成してください");
+            return OpResult::Err("PREFAB_STRUCTURE", "Create it after Prefab asset editing or unpack");
         }
         if (parent && !FiniteChain(parent)) {
-            return OpResult::Err("INVALID_TRANSFORM", "親のTransformが不正です");
+            return OpResult::Err("INVALID_TRANSFORM", "The parent Transform is invalid");
         }
         const auto position = args.GetVec3("localPosition");
         if (!math::IsFinite(position)) {
-            return OpResult::Err("BAD_POSITION", "位置は有限なlocal座標です");
+            return OpResult::Err("BAD_POSITION", "The position must be a finite local coordinate");
         }
         auto plan = std::make_shared<PointPlan>();
         plan->context = &ctx;
@@ -1779,16 +1779,16 @@ void RegisterControlPointOperators(OperatorRegistry& registry)
     edit.id = "control_points.edit";
     edit.label = "Edit Control Points";
     edit.category = "Control Points";
-    edit.desc = "所有者の点編集を開始または終了する";
+    edit.desc = "Starts or ends point editing for the owner";
     edit.kind = OpKind::Action;
-    edit.params = {Param("owner", OpParamType::NodeId, "所有者GUID。空なら点編集を終了", false)};
+    edit.params = {Param("owner", OpParamType::NodeId, "Owner GUID. Ends point editing when empty", false)};
     edit.poll = [](const OpContext& context, const OpArgs&) { return IsControlPointAuthoringAllowed(context.ctx); };
     edit.exec = [](OpContext& context, const OpArgs& args) {
         const std::string guid = args.GetString("owner");
         auto* owner = guid.empty() ? nullptr : context.ctx.activeScene->FindByGuid(guid);
         if (!guid.empty()) {
             // 開始時だけ、点を公開するコンポーネントがあり所有者を編集できるか確認する。
-            constexpr char MISSING_OWNER[] = "点列または端点を持つ所有者が必要です";
+            constexpr char MISSING_OWNER[] = "An owner with a point list or endpoints is required";
             if (!owner) {
                 return OpResult::Err("NO_OWNER", MISSING_OWNER);
             }
@@ -1818,14 +1818,14 @@ void RegisterControlPointOperators(OperatorRegistry& registry)
     select.id = "control_points.select";
     select.label = "Select Point Target";
     select.category = "Control Points";
-    select.desc = "接続先をHierarchyで選択する。Clothは通常GameObjectも選択可能";
+    select.desc = "Selects the connection target in the Hierarchy. For Cloth, a regular GameObject can also be selected";
     select.kind = OpKind::Action;
-    select.params = {Param("target", OpParamType::NodeId, "選択する点または固定先GUID")};
+    select.params = {Param("target", OpParamType::NodeId, "GUID of the point or anchor to select")};
     select.poll = [](const OpContext& context, const OpArgs&) { return IsControlPointAuthoringAllowed(context.ctx); };
     select.exec = [](OpContext& context, const OpArgs& args) {
         auto* target = context.ctx.activeScene->FindByGuid(args.GetString("target"));
         if (!target) {
-            return OpResult::Err("NO_TARGET", "選択する接続先が見つかりません");
+            return OpResult::Err("NO_TARGET", "The connection target to select was not found");
         }
         SelectEntity(context.ctx, target->GetID());
         return OpResult::Ok();

@@ -45,7 +45,7 @@ namespace scene_edit {
 /// @brief アクティブシーンが無いときの失敗。
 inline OpResult NoScene()
 {
-    return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+    return OpResult::Err("NO_SCENE", "There is no active scene");
 }
 
 /// @brief 対象の GameObject が無いときの失敗。
@@ -53,7 +53,7 @@ inline OpResult NoScene()
 /// @return NODE_NOT_FOUND の失敗結果。
 inline OpResult NodeNotFound(const std::string& nodeId)
 {
-    return OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + nodeId);
+    return OpResult::Err("NODE_NOT_FOUND", "NodeId not found: " + nodeId);
 }
 
 /// @brief シーンが変わったことを通知する関数。command の適用・取り消しのたびに呼ぶ。

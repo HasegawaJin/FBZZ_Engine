@@ -56,16 +56,16 @@ void RegisterEffectOperators(OperatorRegistry& registry)
     op.id        = "effects.control";
     op.label     = "Control Effect";
     op.category  = "Effects";
-    op.desc      = "シーン上の ParticleEmitter または VFXComponent を制御する。"
-                   "Particle は play / pause / restart / stop / clear / burst、"
-                   "VFX は play / pause / resume / restart / stop / trigger に対応する。";
-    op.caution   = "再生状態とランタイム粒子を変更するが、シーン編集の Undo 履歴には載らない。";
+    op.desc      = "Controls a ParticleEmitter or VFXComponent in the scene."
+                   "Particle supports play / pause / restart / stop / clear / burst,"
+                   "and VFX supports play / pause / resume / restart / stop / trigger.";
+    op.caution   = "Changes the playback state and runtime particles, but is not recorded in the scene-edit Undo history.";
     op.kind      = OpKind::Action;
 
     OpParam nodeParam;
     nodeParam.name = "node";
     nodeParam.type = OpParamType::NodeId;
-    nodeParam.desc = "対象の Effect Component を持つ GameObject。省略時は選択中のもの";
+    nodeParam.desc = "GameObject that has the target Effect Component. Defaults to the selected one";
     nodeParam.required = false;
 
     OpParam actionParam;
@@ -76,14 +76,14 @@ void RegisterEffectOperators(OperatorRegistry& registry)
     OpParam countParam;
     countParam.name = "count";
     countParam.type = OpParamType::Int;
-    countParam.desc = "Particle の burst 数 (既定 10、1〜100000)";
+    countParam.desc = "Burst count for Particle (default 10, 1-100000)";
     countParam.required = false;
     countParam.defaultValue = 10;
 
     OpParam nameParam;
     nameParam.name = "name";
     nameParam.type = OpParamType::String;
-    nameParam.desc = "VFX の Trigger 名 (VFXElement::trigger と一致させる)";
+    nameParam.desc = "Trigger name for VFX (must match VFXElement::trigger)";
     nameParam.required = false;
 
     op.params = { nodeParam, actionParam, countParam, nameParam };
@@ -108,7 +108,7 @@ void RegisterEffectOperators(OperatorRegistry& registry)
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
         scene::GameObject* go = ResolveEffectNode(context, args.GetString("node"));
         if (go == nullptr) {
-            return OpResult::Err("NO_NODE", "対象の GameObject が見つかりません");
+            return OpResult::Err("NO_NODE", "The target GameObject was not found.");
         }
 
         const std::string action = args.GetString("action");
@@ -128,7 +128,7 @@ void RegisterEffectOperators(OperatorRegistry& registry)
             } else {
                 const int count = args.GetInt("count", 10);
                 if (count < 1 || count > 100000) {
-                    return OpResult::Err("BAD_ARG", "count は 1〜100000 です");
+                    return OpResult::Err("BAD_ARG", "count must be 1-100000.");
                 }
                 particle->Burst(count);
             }
@@ -148,7 +148,7 @@ void RegisterEffectOperators(OperatorRegistry& registry)
             } else {
                 const std::string name = args.GetString("name");
                 if (name.empty()) {
-                    return OpResult::Err("BAD_ARG", "trigger には name が必要です");
+                    return OpResult::Err("BAD_ARG", "trigger requires name.");
                 }
                 vfx->Trigger(name);
             }
@@ -160,9 +160,9 @@ void RegisterEffectOperators(OperatorRegistry& registry)
         }
         if (go->GetComponent<scene::ParticleEmitter>() != nullptr
             || go->GetComponent<scene::VFXComponent>() != nullptr) {
-            return OpResult::Err("BAD_ARG", "対象コンポーネントに対応しない action です");
+            return OpResult::Err("BAD_ARG", "This action is not supported by the target component.");
         }
-        return OpResult::Err("NOT_PRESENT", "ParticleEmitter または VFXComponent がありません");
+        return OpResult::Err("NOT_PRESENT", "There is no ParticleEmitter or VFXComponent.");
     };
 
     registry.Register(std::move(op));

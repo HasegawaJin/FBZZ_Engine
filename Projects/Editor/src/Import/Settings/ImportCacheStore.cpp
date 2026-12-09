@@ -97,16 +97,16 @@ std::string EnsureImportCacheLoaded()
 bool WriteImportCacheFile(const std::string& projectRoot)
 {
     std::ostringstream out;
-    out << "# 自動生成 — import が成功するたびに書き直す。手で編集しても読み戻さない。\n"
-           "# アセット GUID -> 前回 import 時の fingerprint。生成物の実体は\n"
-           "# Library/Baked/<guid>/ にあり、content / settings が現在と食い違ったら焼き直す。\n"
+    out << "# Auto-generated: rewritten every time an import succeeds. Manual edits are not read back.\n"
+           "# Asset GUID -> fingerprint from the previous import. The generated output lives in\n"
+           "# Library/Baked/<guid>/ and is re-baked when content / settings no longer match the current ones.\n"
            "#\n"
-           "# content = 原本の «中身» のハッシュ。size / mtime は «中身を読まずに\n"
-           "#           変わっていないと言い切る» ための目印で、判定の材料ではない。\n"
-           "#           どちらかが動いていたら中身を読み直し、content で最終判断する。\n"
+           "# content = hash of the source's contents. size / mtime are hints for saying\n"
+           "#           'it has not changed' without reading the contents; they are not part of the decision.\n"
+           "#           If either one moved, the contents are re-read and content makes the final call.\n"
            "#\n"
-           "# WHY .meta ではなくここか: size / mtime は人・マシン・clone ごとに違う。\n"
-           "#     git 追跡下の .meta へ書くと、同じプロジェクトを触る全員の手元が常に差分になる。\n\n";
+           "# WHY here and not in .meta: size / mtime differ per person, machine and clone.\n"
+           "#     Writing them to the git-tracked .meta would leave everyone working on the same project with a permanent diff.\n\n";
     out << "count = " << s_importCacheEntries.size() << "\n\n[hashes]\n";
     // guid も hash も hex に限定済みなので、リテラル文字列でエスケープが要らない。
     for (const auto& [guid, entry] : s_importCacheEntries) {

@@ -11,49 +11,49 @@ import { TextResult, Safely, CreateCommandContext } from './ToolSupport.js';
 
 export function RegisterBehaviorTreeQueryTools(server: McpServer, bus: EditorBus): void {
     server.registerTool('bt_inspect_tree', {
-        description: '.behaviortree の木構造・Blackboard・検証結果を返します。'
-            + 'ノードは parentId と order で並べて返るため、配列の順序がそのまま優先順位です。'
-            + 'order は Selector で「やりたいことの優先順位」そのものなので、'
-            + '木の形だけから推測せずここを読んでください。',
-        inputSchema: { path: z.string().min(1).describe('projectRoot 相対の .behaviortree') },
+        description: 'Returns the tree structure, Blackboard and validation result of a .behaviortree. '
+            + 'Nodes are returned ordered by parentId and order, so the array order is the priority as is. '
+            + 'In a Selector, order is itself the \'priority of what to do\', so '
+            + 'read it here instead of guessing from the shape of the tree alone.',
+        inputSchema: { path: z.string().min(1).describe('.behaviortree relative to projectRoot') },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ path }) => Safely(async () => TextResult(await bus.Query({ t: 'bt.tree', path }))));
 
     server.registerTool('bt_lint', {
-        description: '.behaviortree の「保存はできるが意図どおり動かない」構成を返します。'
-            + 'valid=false は保存が拒否される致命的な不整合 (ルートが 0/2 個・循環・子数超過)。'
-            + '各 issue には severity と直し方が fix (呼ぶべきツールと引数) と '
-            + 'autoFixable (bt_repair で直せるか) として付きます。'
-            + 'caution がある項目は、その修正で失われるものを確認してから実行してください。'
-            + '最重要は no-lower-priority-abort で、Selector の高優先枝を守る条件に'
-            + 'lowerPriority 中断が無い状態です (巡回中に敵を見つけても着くまで反応しない AI になります)。'
-            + 'compileWarnings は保存も Validate も通るが実行時に効かないもの'
-            + '(解決できなかった Blackboard キー等) で、静的検査だけでは見えない層です。',
+        description: 'Returns configurations of a .behaviortree that \'can be saved but do not work as intended\'. '
+            + 'valid=false is a fatal inconsistency that makes saving fail (0 or 2 roots, a cycle, too many children). '
+            + 'Each issue comes with severity, and how to fix it as fix (the tool to call and its arguments) and '
+            + 'autoFixable (whether bt_repair can fix it). '
+            + 'For items with caution, check what the fix would lose before executing it. '
+            + 'The most important is no-lower-priority-abort, the state where the condition guarding a high-priority branch of a Selector '
+            + 'has no lowerPriority abort (the AI would not react to an enemy spotted during a patrol until it arrives). '
+            + 'compileWarnings are things that pass both saving and Validate but have no effect at runtime '
+            + '(such as Blackboard keys that could not be resolved), a layer that static checks alone cannot see.',
         inputSchema: { path: z.string().min(1) },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ path }) => Safely(async () => TextResult(await bus.Query({ t: 'bt.lint', path }))));
 
     server.registerTool('bt_guide', {
-        description: 'Behavior Tree を組む前に読むオーサリング規約と、'
-            + '代表的な骨格 (Guard / Chaser / Turret)、全ノード種別の子数上限と'
-            + 'abortMode を付けられるかの一覧を返します。'
-            + '木を作る前に必ず読んでください。とくに abortMode=lowerPriority を'
-            + '付けないと「巡回中に敵を見つけても着くまで反応しない」AI になります。',
+        description: 'Returns the authoring conventions to read before building a Behavior Tree, '
+            + 'representative skeletons (Guard / Chaser / Turret), the child count limit of every node type, and '
+            + 'a list of whether abortMode can be attached. '
+            + 'Be sure to read it before building a tree. In particular, without abortMode=lowerPriority '
+            + 'the AI does not react to an enemy spotted during a patrol until it arrives.',
         inputSchema: {},
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, () => Safely(async () => TextResult(await bus.Query({ t: 'bt.guide' }))));
 
     server.registerTool('bt_schema', {
-        description: 'ノード種別ごとに「そのランタイムが実際に読むフィールド」を返します。'
-            + 'bt_node_set_field の対で、field 名・型・受理する enum 値・範囲・'
-            + 'そのフィールドを読む種別 (appliesTo) が載ります。'
-            + 'WHY 要るか: 実在するがその種別では読まれないフィールド (Wait へ range、'
-            + 'HasTarget へ duration) は以前は受理され保存まで通り、'
-            + '「設定したのに行動が変わらない」としか見えませんでした。'
-            + '木を組む前にこれを読めば、試行錯誤ではなく参照でフィールドが決まります。',
+        description: 'Returns, per node type, the fields that runtime actually reads. '
+            + 'It is the counterpart of bt_node_set_field, and lists field names, types, accepted enum values, ranges and '
+            + 'the types that read the field (appliesTo). '
+            + 'WHY it is needed: fields that exist but are not read by that type (range on Wait, '
+            + 'duration on HasTarget) used to be accepted and saved, '
+            + 'and only looked like \'I set it but the behavior does not change\'. '
+            + 'If you read this before building the tree, fields are decided by reference rather than by trial and error.',
         inputSchema: {
             nodeType: z.string().min(1).max(64).optional()
-                .describe('指定するとその種別だけに絞る。省略で全 26 種別'),
+                .describe('If specified, narrows to that type only. All 26 types if omitted'),
         },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ nodeType }) => Safely(async () => TextResult(await bus.Query({
@@ -61,12 +61,12 @@ export function RegisterBehaviorTreeQueryTools(server: McpServer, bus: EditorBus
     }))));
 
     server.registerTool('bt_node_get_field', {
-        description: 'ノードのフィールドの現在値を返します。bt_node_set_field の対になる読み出しで、'
-            + 'value は set 側と同じ表現なので読んで一部だけ変えて書き戻せます。'
-            + 'field 省略時はその種別が実際に読むフィールドだけを全部返します。'
-            + 'WHY 要るか: 書く手段はあるのに読む手段が無く、duration や keyName に'
-            + '今何が入っているかを API 越しに確かめられませんでした '
-            + '(bt_inspect_tree は要約なので全フィールドを返しません)。',
+        description: 'Returns the current value of a node field. The read counterpart of bt_node_set_field, and '
+            + 'value has the same representation as the set side, so you can read it, change only part of it, and write it back. '
+            + 'If field is omitted, returns all the fields that type actually reads. '
+            + 'WHY it is needed: there was a way to write but no way to read, so what is currently in '
+            + 'duration or keyName could not be checked through the API '
+            + '(bt_inspect_tree is a summary and does not return all fields).',
         inputSchema: {
             path: z.string().min(1), nodeId: z.number().int().min(1),
             field: z.string().min(1).max(64).optional(),
@@ -77,17 +77,17 @@ export function RegisterBehaviorTreeQueryTools(server: McpServer, bus: EditorBus
     }))));
 
     server.registerTool('bt_runtime_state', {
-        description: 'Play 中のエージェントについて、各ノードの最終 status (DFS pre-order = 優先度順) と'
-            + 'Blackboard の実値・最終書き込み時刻を返します。'
-            + 'WHY 木だけでは足りないか: BT が意図どおり動かない原因は「条件が偽のまま」'
-            + '「割り込めていない」「そもそも到達していない」の 3 通りあり、'
-            + '木を読んでも bt_lint を掛けても区別できません。viewport_capture で敵の動きを見ても、'
-            + 'なぜその行動を選んだかは映りません。written=false のキーは一度も書かれていないので、'
-            + '条件が偽なのは木ではなく知覚側 (PerceptionSystem / スクリプト) の問題です。'
-            + 'path / id 省略時は実行中の BT を 1 体選び、候補は常に agents で返します。',
+        description: 'For an agent during Play, returns the last status of each node (DFS pre-order = priority order) and '
+            + 'the actual values and last write times of the Blackboard. '
+            + 'WHY the tree alone is not enough: a BT that does not work as intended has three possible causes, \'the condition stays false\', '
+            + '\'it cannot interrupt\' and \'it is not reached at all\', and '
+            + 'neither reading the tree nor running bt_lint can tell them apart. Even watching the enemy move with viewport_capture, '
+            + 'why it chose that action does not show. A key with written=false has never been written, so '
+            + 'a false condition is a problem on the perception side (PerceptionSystem / script), not in the tree. '
+            + 'If path / id is omitted, it selects one running BT, and always returns the candidates in agents.',
         inputSchema: {
-            path: z.string().min(1).optional().describe('この .behaviortree を使うエージェントに絞る'),
-            id: z.string().min(1).optional().describe('GameObject の instanceId で 1 体を指定する'),
+            path: z.string().min(1).optional().describe('Narrow to agents that use this .behaviortree'),
+            id: z.string().min(1).optional().describe('Specify one agent by the instanceId of its GameObject'),
         },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ path, id }) => Safely(async () => TextResult(await bus.Query({
@@ -96,10 +96,10 @@ export function RegisterBehaviorTreeQueryTools(server: McpServer, bus: EditorBus
     }))));
 
     server.registerTool('bt_diff', {
-        description: '2 つの .behaviortree の構造差分を返します。ノードの追加・削除・'
-            + 'フィールド変更に加え、parentId と order の変化 (= 木の意味そのものの変化) と'
-            + 'Blackboard キーの増減を出します。editorX / editorY は挙動に無関係なので含めません。'
-            + '元の木を残したまま別案を作って比較する使い方に使います。',
+        description: 'Returns the structural diff of two .behaviortree files. In addition to node additions, removals and '
+            + 'field changes, it reports changes of parentId and order (= changes in the meaning of the tree itself) and '
+            + 'additions and removals of Blackboard keys. editorX / editorY are unrelated to behavior and are not included. '
+            + 'Use it to make and compare an alternative while keeping the original tree.',
         inputSchema: { base: z.string().min(1), target: z.string().min(1) },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ base, target }) => Safely(async () => TextResult(await bus.Query({
@@ -107,9 +107,9 @@ export function RegisterBehaviorTreeQueryTools(server: McpServer, bus: EditorBus
     }))));
 
     server.registerTool('bt_template_catalog', {
-        description: '取り込める Behavior Tree の骨格 (Assets/AI/Templates) を列挙します。'
-            + 'bt_guide の recipes は文章なのでそのまま実体にはなりません。'
-            + '動く木が既にあるなら、ゼロから積むより bt_template_apply で取り込んで直すほうが確実です。',
+        description: 'Lists the Behavior Tree skeletons that can be imported (Assets/AI/Templates). '
+            + 'The recipes of bt_guide are prose, so they do not become real trees as they are. '
+            + 'If a working tree already exists, importing and fixing it with bt_template_apply is more reliable than stacking from scratch.',
         inputSchema: {},
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, () => Safely(async () => TextResult(await bus.Query({ t: 'bt.templateCatalog' }))));
@@ -121,13 +121,13 @@ export function RegisterBehaviorTreeCommandTools(server: McpServer, bus: EditorB
 
     // Behavior Tree の編集操作を登録する。
     server.registerTool('bt_node_add', {
-        description: 'Behavior Tree へノードを追加します。parentId 省略はルート作成で、'
-            + '既にルートがあると拒否されます (木にルートは 1 つだけ)。'
-            + '子数上限・循環はここで拒否されるため、保存時まで気付かない失敗になりません。',
+        description: 'Adds a node to a Behavior Tree. Omitting parentId creates the root, and '
+            + 'it is rejected if a root already exists (a tree has only one root). '
+            + 'The child count limit and cycles are rejected here, so it does not become a failure you notice only at save time.',
         inputSchema: {
             path: z.string().min(1),
             nodeType: z.string().min(1).max(64)
-                .describe('bt_guide の nodeTypes に載っている種別名 (Sequence / Selector / MoveTo …)'),
+                .describe('A type name listed in nodeTypes of bt_guide (Sequence / Selector / MoveTo ...)'),
             parentId: z.number().int().min(1).optional(),
             name: z.string().min(1).max(128).optional(),
         }, annotations: writeAnnotations,
@@ -138,18 +138,18 @@ export function RegisterBehaviorTreeCommandTools(server: McpServer, bus: EditorB
     }));
 
     server.registerTool('bt_node_remove', {
-        description: 'ノードとその子孫をまとめて削除します。'
-            + 'WHY 子孫ごとか: 親だけ消すと枝が浮き、残された枝が何のためのものか判らなくなります。',
+        description: 'Deletes a node and all its descendants together. '
+            + 'WHY with descendants: if only the parent is deleted, the branches are left floating and it becomes unclear what the remaining branches are for.',
         inputSchema: { path: z.string().min(1), nodeId: z.number().int().min(1) },
         annotations: writeAnnotations,
     }, ({ path, nodeId }) => run({ t: 'bt.node.remove', path, nodeId }));
 
     server.registerTool('bt_node_duplicate', {
-        description: 'ノードを部分木ごと複製します。Editor の Duplicate Subtree と同じ規則で動くため、'
-            + 'AI が作った木を人が触っても形が変わりません。'
-            + 'parentId 省略で元と同じ親の末尾へ兄弟として並びます (ルートは複製できません)。'
-            + '応答の detail に新しい id の対応表 (idMap) が載るので、'
-            + '複製直後に中身を編集するために bt_inspect_tree を読み直す必要がありません。',
+        description: 'Duplicates a node together with its subtree. It works by the same rules as Duplicate Subtree in the Editor, so '
+            + 'the shape does not change even if a person touches a tree the AI made. '
+            + 'Omitting parentId places it as a sibling at the end of the original\'s parent (the root cannot be duplicated). '
+            + 'detail of the response carries a mapping table of new ids (idMap), so '
+            + 'there is no need to reread bt_inspect_tree to edit the contents right after duplicating.',
         inputSchema: {
             path: z.string().min(1), nodeId: z.number().int().min(1),
             parentId: z.number().int().min(1).optional(),
@@ -160,17 +160,17 @@ export function RegisterBehaviorTreeCommandTools(server: McpServer, bus: EditorB
     }));
 
     server.registerTool('bt_node_set_parent', {
-        description: 'ノードの親を張り替えます。循環・子数上限・葉への子付けは拒否されます。',
+        description: 'Reparents a node. Cycles, exceeding the child count limit and attaching a child to a leaf are rejected.',
         inputSchema: {
             path: z.string().min(1), nodeId: z.number().int().min(1),
-            parentId: z.number().int().min(0).describe('0 で親なし (ルート)'),
+            parentId: z.number().int().min(0).describe('0 means no parent (root)'),
         }, annotations: writeAnnotations,
     }, ({ path, nodeId, parentId }) => run({ t: 'bt.node.setParent', path, nodeId, parentId }));
 
     server.registerTool('bt_node_set_order', {
-        description: '同じ親の中での評価順 (優先度) を変えます。小さいほど先に評価されます。'
-            + 'Selector ではこれが「やりたいことの優先順位」そのもので、'
-            + '並べ替えを怠ると巡回が先に成功して戦闘へ入らない、という形で静かに壊れます。',
+        description: 'Changes the evaluation order (priority) within the same parent. Smaller values are evaluated first. '
+            + 'In a Selector this is itself the \'priority of what to do\', and '
+            + 'neglecting to reorder breaks it silently, in the form of patrol succeeding first and combat never starting.',
         inputSchema: {
             path: z.string().min(1), nodeId: z.number().int().min(1),
             order: z.number().int().min(0).max(4096),
@@ -178,21 +178,21 @@ export function RegisterBehaviorTreeCommandTools(server: McpServer, bus: EditorB
     }, ({ path, nodeId, order }) => run({ t: 'bt.node.setOrder', path, nodeId, order }));
 
     server.registerTool('bt_node_set_field', {
-        description: 'ノードのフィールドを 1 つ変更します。'
-            + 'abortMode は純粋条件ノードにしか設定できず、それ以外へ渡すと理由付きで拒否されます。'
-            + 'keyName / moveTargetKey は Blackboard に実在するキーだけを受け付けます '
-            + '(存在しない名前は保存も通り、実行時に黙って無視されるため)。',
+        description: 'Changes one field of a node. '
+            + 'abortMode can be set only on pure condition nodes, and passing it to any other is rejected with a reason. '
+            + 'keyName / moveTargetKey accept only keys that exist in the Blackboard '
+            + '(because a nonexistent name passes saving and is silently ignored at runtime).',
         inputSchema: {
             path: z.string().min(1), nodeId: z.number().int().min(1),
             field: z.string().min(1).max(64)
-                .describe('bt_schema の fields に載っている名前。そのノード種別が読まないフィールドは '
-                    + 'BT_FIELD_NOT_APPLICABLE で拒否される'),
+                .describe('A name listed in fields of bt_schema. A field that the node type does not read is '
+                    + 'rejected with BT_FIELD_NOT_APPLICABLE'),
             value: JsonValueSchema,
         }, annotations: writeAnnotations,
     }, ({ path, nodeId, field, value }) => run({ t: 'bt.node.setField', path, nodeId, field, value }));
 
     server.registerTool('bt_blackboard_add', {
-        description: 'Blackboard キーを追加します。ノードがキーを参照する前にこれで作ってください。',
+        description: 'Adds a Blackboard key. Create the key with this before a node references it.',
         inputSchema: {
             path: z.string().min(1), name: z.string().min(1).max(64),
             type: z.enum(['bool', 'int', 'float', 'vector3', 'entity', 'string']).optional(),
@@ -202,26 +202,26 @@ export function RegisterBehaviorTreeCommandTools(server: McpServer, bus: EditorB
     }));
 
     server.registerTool('bt_blackboard_remove', {
-        description: 'Blackboard キーを削除します。予約キー (reserved=true) は拒否されます。',
+        description: 'Deletes a Blackboard key. Reserved keys (reserved=true) are rejected.',
         inputSchema: { path: z.string().min(1), name: z.string().min(1).max(64) },
         annotations: writeAnnotations,
     }, ({ path, name }) => run({ t: 'bt.blackboard.remove', path, name }));
 
     server.registerTool('bt_auto_layout', {
-        description: '木の深さを列にして並べ直します。ノードを追加した後に呼ぶと、'
-            + '人が開いたときに構造が読める配置になります。',
+        description: 'Rearranges the tree into columns by depth. If you call it after adding nodes, '
+            + 'the layout lets a person read the structure when opening it.',
         inputSchema: { path: z.string().min(1) },
         annotations: writeAnnotations,
     }, ({ path }) => run({ t: 'bt.autoLayout', path }));
 
     server.registerTool('bt_repair', {
-        description: 'bt_lint が autoFixable=true と言った不備を機械的に直します。'
-            + '直し方が一意に決まるものだけを扱い、「何をする木か」のような設計判断には触れません。'
-            + '対象は no-lower-priority-abort (abortMode を lowerPriority へ) / '
-            + 'zero-cooldown・zero-duration-wait (duration を 1.0 秒へ) / '
-            + 'zero-weights (重みを等確率へ) / unresolved-key (綴りの近い既存キーへ張り替え)。'
-            + '応答の detail に直した項目と、直せずに残った issue が載ります。'
-            + 'フラグは全て省略で有効。個別に false を渡したときだけその修復を止めます。',
+        description: 'Mechanically fixes the defects that bt_lint reported as autoFixable=true. '
+            + 'It handles only those whose fix is uniquely determined and does not touch design decisions such as \'what the tree does\'. '
+            + 'Targets are no-lower-priority-abort (abortMode to lowerPriority) / '
+            + 'zero-cooldown / zero-duration-wait (duration to 1.0 s) / '
+            + 'zero-weights (weights to equal probability) / unresolved-key (switch to the existing key with the closest spelling). '
+            + 'detail of the response lists the fixed items and the issues that remained unfixed. '
+            + 'All flags are enabled when omitted. Only passing false individually stops that repair.',
         inputSchema: {
             path: z.string().min(1),
             fixAborts: z.boolean().optional(), fixDurations: z.boolean().optional(),
@@ -236,14 +236,14 @@ export function RegisterBehaviorTreeCommandTools(server: McpServer, bus: EditorB
     }));
 
     server.registerTool('bt_template_apply', {
-        description: 'bt_template_catalog で見つけた骨格を .behaviortree として書き出します。'
-            + 'path は存在しなくてよく、既存ファイルを指した場合は上書きして Undo で戻せます。'
-            + 'ゼロから bt_node_add を積むより確実で、abortMode や Blackboard キーまで'
-            + '欠落なく持ち込めます。取り込み後は bt_lint → bt_node_set_field で用途に合わせて調整します。',
+        description: 'Writes out a skeleton found with bt_template_catalog as a .behaviortree. '
+            + 'path need not exist, and if it points to an existing file it is overwritten and can be restored with Undo. '
+            + 'More reliable than stacking bt_node_add from scratch, and it brings over abortMode and Blackboard keys '
+            + 'without omission. After importing, adjust it for your purpose with bt_lint then bt_node_set_field.',
         inputSchema: {
             template: z.string().min(1).max(260)
-                .describe('bt_template_catalog の name か、projectRoot 相対の .behaviortree パス'),
-            path: z.string().min(1).describe('書き出し先の .behaviortree'),
+                .describe('A name from bt_template_catalog, or a .behaviortree path relative to projectRoot'),
+            path: z.string().min(1).describe('Destination .behaviortree'),
             name: z.string().min(1).max(128).optional(),
             description: z.string().max(512).optional(),
         }, annotations: writeAnnotations,

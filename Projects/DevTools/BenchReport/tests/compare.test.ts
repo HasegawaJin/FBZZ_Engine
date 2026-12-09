@@ -95,7 +95,7 @@ test('描画結果は項目名と題名をエスケープする', () => {
     assert.ok(html.includes('−20.0%'));
 
     const markdown = RenderMarkdown(comparison, META);
-    assert.ok(markdown.includes('| A<b>&c | Simulate | 10.00 us/step | 8.00 us/step | **−20.0%** | 改善 |'));
+    assert.ok(markdown.includes('| A<b>&c | Simulate | 10.00 us/step | 8.00 us/step | **−20.0%** | Improved |'));
 
     const listing = RenderListing([['2026-09-18-test', MakeSummary(comparison, META)]]);
     assert.ok(listing.includes('[テスト <比較> & 検証](2026-09-18-test/report.md)'));
@@ -150,6 +150,6 @@ test('ParseRun は fbzz-bench/1 と /2 を比較へ渡し、v2 の optional fiel
 
 /// @brief ParseRun は未対応の schema を拒む。
 test('ParseRun は未対応の schema を拒む', () => {
-    assert.throws(() => ParseRun('{"schema":"fbzz-bench/0"}', 'x.json'), /未対応の schema/);
-    assert.throws(() => ParseRun('not json', 'y.json'), /JSON として読めない/);
+    assert.throws(() => ParseRun('{"schema":"fbzz-bench/0"}', 'x.json'), /Unsupported schema/);
+    assert.throws(() => ParseRun('not json', 'y.json'), /Cannot be parsed as JSON/);
 });

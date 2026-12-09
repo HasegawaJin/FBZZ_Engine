@@ -55,24 +55,24 @@ struct EnabledTarget {
 std::string EnabledContextReason(const EditorContext& context)
 {
     if (!context.activeScene) {
-        return "Scene が開かれていません。";
+        return "No Scene is open.";
     }
     if (context.managedBuildBusy) {
-        return "C# スクリプトをビルド中です。完了後に切り替えられます。";
+        return "C# scripts are being built. You can switch after it finishes.";
     }
     if (!scene::ManagedScriptRuntime::Instance().IsDispatchIdle()) {
-        return "C# の処理中です。処理が終わるまでお待ちください。";
+        return "C# is processing. Wait until it finishes.";
     }
     if (!context.undoStack || !context.undoStack->IsRecordingEnabled()) {
-        return "履歴を更新できないため、切り替えできません。";
+        return "Cannot switch because the history cannot be updated.";
     }
     if (context.playMode) {
         if (context.playMode->HasPendingRestore()) {
-            return "Play の停止処理中です。";
+            return "Play is stopping.";
         }
         if (!context.playMode->IsInEditor() &&
             (!context.playMode->CanEditTemporaryScene(context.activeScene) || context.undoStack != context.playMode->TemporaryUndo())) {
-            return "Play 中の編集先が利用できません。";
+            return "The edit target during Play is not available.";
         }
     }
     return {};
@@ -84,13 +84,13 @@ bool ReadEnabledTargets(const EditorContext& context, const OpArgs& args,
     std::vector<OpArgs> addresses;
     if (const OpData* batch = args.GetData("targets")) {
         if (args.Has("node") || args.Has("scriptId") || !batch->IsArray() || batch->AsArray().empty()) {
-            reason = "対象は単体または空でない一覧のいずれかを指定してください。";
+            reason = "Specify either a single target or a non-empty list.";
             return false;
         }
         for (const OpData& item : batch->AsArray()) {
             const OpData* node = item.Find("node"), *script = item.Find("scriptId");
             if (!node || !node->IsString() || !script || !script->IsString()) {
-                reason = "対象の所有者と Script 個体を指定してください。";
+                reason = "Specify the owner and the Script instance of the target.";
                 return false;
             }
             OpArgs address;
@@ -105,12 +105,12 @@ bool ReadEnabledTargets(const EditorContext& context, const OpArgs& args,
     for (const auto& address : addresses) {
         auto* adapter = Resolve(context, address, false);
         if (!adapter) {
-            reason = "対象の C# Script が削除または再生成されました。";
+            reason = "The target C# Script was deleted or regenerated.";
             return false;
         }
         const std::string identity = address.GetString("node") + '/' + address.GetString("scriptId");
         if (!unique.insert(identity).second) {
-            reason = "同じ Script 個体が重複しています。";
+            reason = "The same Script instance is duplicated.";
             return false;
         }
         targets.push_back({address, adapter->Generation(), adapter->InstanceId(), adapter->enabled});
@@ -126,10 +126,10 @@ std::string EnabledTargetReason(const EditorContext& context, const std::vector<
     for (const auto& target : targets) {
         auto* adapter = Resolve(context, target.address);
         if (!adapter) {
-            return "対象の C# Script が削除または再生成されました。";
+            return "The target C# Script was deleted or regenerated.";
         }
         if (enabled && (adapter->IsRuntimeFaulted() || adapter->RequirementsBlocked())) {
-            return "停止原因を修復し、「再検証して再開」から再開してください。";
+            return "Fix the cause of the stop, then resume with 'Revalidate and Resume'.";
         }
     }
     return {};
@@ -142,7 +142,7 @@ bool ApplyEnabled(EditorContext& context, const std::vector<EnabledTarget>& targ
     const bool currentTemporary = context.playMode && !context.playMode->IsInEditor();
     if (!context.activeScene || context.activeScene->GetRenderSceneGeneration() != lifetime ||
         temporary != currentTemporary) {
-        reason = "有効状態の編集先 Scene または履歴が変わりました。";
+        reason = "The Scene or history of the enabled-state edit target changed.";
         return false;
     }
     reason = EnabledContextReason(context);
@@ -153,16 +153,16 @@ bool ApplyEnabled(EditorContext& context, const std::vector<EnabledTarget>& targ
     for (const auto& target : targets) {
         auto* adapter = Resolve(context, target.address);
         if (!adapter || adapter->Generation() != target.generation || adapter->InstanceId() != target.instance) {
-            reason = "有効状態の編集先 C# Script 個体が変わりました。";
+            reason = "The C# Script instance of the enabled-state edit target changed.";
             return false;
         }
         const bool value = undo ? target.before : enabled;
         if (value && (adapter->IsRuntimeFaulted() || adapter->RequirementsBlocked())) {
-            reason = "停止原因を修復し、再検証してから再開してください。";
+            reason = "Fix the cause of the stop, revalidate, then resume.";
             return false;
         }
         if (adapter->enabled != (undo ? enabled : target.before)) {
-            reason = "C# Script の有効状態が別の操作で変わりました。";
+            reason = "The enabled state of the C# Script was changed by another operation.";
             return false;
         }
         adapters.push_back(adapter);
@@ -185,19 +185,19 @@ bool ApplyEnabled(EditorContext& context, const std::vector<EnabledTarget>& targ
 
 void RegisterScriptResumeOperators(OperatorRegistry& registry)
 {
-    const std::vector<OpParam> target = {{"node", OpParamType::NodeId, "所有者の GUID"},
-        {"scriptId", OpParamType::String, "対象 Script の inspection ID"}};
+    const std::vector<OpParam> target = {{"node", OpParamType::NodeId, "GUID of the owner"},
+        {"scriptId", OpParamType::String, "Inspection ID of the target Script"}};
     EditorOperator status;
     status.id = "script.status";
-    status.label = "C# Script の実行状態";
+    status.label = "C# Script run state";
     status.category = "Inspector";
-    status.desc = "停止状態・最初のエラー理由・enabled 状態を取得する。";
+    status.desc = "Gets the stopped state, the first error reason and the enabled state.";
     status.kind = OpKind::Query;
     status.params = target;
     status.poll = [](const OpContext& c, const OpArgs& args) { return Resolve(c.ctx, args) != nullptr; };
     status.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
         auto* adapter = Resolve(c.ctx, args);
-        return adapter ? OpResult::Data(Status(*adapter, args.GetString("scriptId"))) : OpResult::Err("STALE_TARGET", "対象の C# Script が見つかりません。");
+        return adapter ? OpResult::Data(Status(*adapter, args.GetString("scriptId"))) : OpResult::Err("STALE_TARGET", "The target C# Script was not found.");
     };
     registry.Register(std::move(status));
 
@@ -205,10 +205,10 @@ void RegisterScriptResumeOperators(OperatorRegistry& registry)
     for (auto& parameter : enabledTargets) {
         parameter.required = false;
     }
-    enabledTargets.push_back({"targets", OpParamType::Data, "所有者と Script 個体の一覧", false});
+    enabledTargets.push_back({"targets", OpParamType::Data, "List of owners and Script instances", false});
     EditorOperator enabledStatus;
     enabledStatus.id = "script.enabled_status";
-    enabledStatus.label = "C# Script の有効状態と切り替え可否";
+    enabledStatus.label = "C# Script enabled state and whether it can be switched";
     enabledStatus.category = "Inspector";
     enabledStatus.kind = OpKind::Query;
     enabledStatus.params = enabledTargets;
@@ -232,13 +232,13 @@ void RegisterScriptResumeOperators(OperatorRegistry& registry)
 
     EditorOperator enabled;
     enabled.id = "script.set_enabled";
-    enabled.label = "C# Script の有効状態を変更";
+    enabled.label = "Change the enabled state of a C# Script";
     enabled.category = "Inspector";
-    enabled.desc = "共通の有効・無効チェックを変更し、Edit または Play の履歴へ記録する。";
+    enabled.desc = "Changes the common enable/disable check and records it in the Edit or Play history.";
     enabled.kind = OpKind::Mutation;
     enabled.undoLabel = "Change Script Enabled";
     enabled.params = enabledTargets;
-    enabled.params.push_back({"enabled", OpParamType::Bool, "Script の有効状態"});
+    enabled.params.push_back({"enabled", OpParamType::Bool, "Enabled state of the Script"});
     enabled.poll = [](const OpContext& context, const OpArgs& args) {
         std::vector<EnabledTarget> targets;
         std::string reason;
@@ -280,13 +280,13 @@ void RegisterScriptResumeOperators(OperatorRegistry& registry)
 
     EditorOperator resume;
     resume.id = "script.resume";
-    resume.label = "C# Script を再開";
+    resume.label = "Resume C# Script";
     resume.category = "Inspector";
-    resume.desc = "必須設定を再検証して停止を解除し、成功済みの Awake・Start を保って次 Tick から再試行する。";
-    resume.caution = "解除した jobs は復元せず、有効な個体の Connect で購読を再構築する。再開後に同じ原因が残れば再停止する。";
+    resume.desc = "Revalidates the required settings, clears the stop, and retries from the next Tick while keeping the Awake and Start that already succeeded.";
+    resume.caution = "Cleared jobs are not restored; subscriptions are rebuilt by Connect of the enabled instances. If the same cause remains after resuming, it stops again.";
     resume.kind = OpKind::Action;
     resume.params = target;
-    resume.params.push_back({"enabled", OpParamType::Bool, "再開後の enabled 状態", false, true});
+    resume.params.push_back({"enabled", OpParamType::Bool, "Enabled state after resuming", false, true});
     resume.poll = [](const OpContext& c, const OpArgs& args) {
         auto* adapter = Resolve(c.ctx, args);
         return adapter && (adapter->IsRuntimeFaulted() || adapter->RequirementsBlocked());
@@ -294,7 +294,7 @@ void RegisterScriptResumeOperators(OperatorRegistry& registry)
     resume.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
         auto* adapter = Resolve(c.ctx, args);
         if (!adapter) {
-            return OpResult::Err("STALE_TARGET", "対象の C# Script が見つかりません。");
+            return OpResult::Err("STALE_TARGET", "The target C# Script was not found.");
         }
         auto& runtime = scene::ManagedScriptRuntime::Instance();
         if (!runtime.Resume(*adapter, args.GetBool("enabled", true))) {

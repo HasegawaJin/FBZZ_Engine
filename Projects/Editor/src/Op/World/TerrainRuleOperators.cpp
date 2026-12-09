@@ -96,13 +96,13 @@ OpResult ValidateRiverRules(OpContext& context, const OpArgs& args)
 {
     auto* world = context.ctx.activeScene;
     if (!world || (context.ctx.playMode && !context.ctx.playMode->IsInEditor())) {
-        return OpResult::Err("NOT_EDITABLE", "Edit Scene で川を選択してください。");
+        return OpResult::Err("NOT_EDITABLE", "Select the river in the Edit Scene.");
     }
     auto* owner = ResolveTerrainNode(context, args.GetString("node"));
     auto* water = owner ? owner->GetComponent<scene::WaterComponent>() : nullptr;
     if (!water || !owner->activeInHierarchy() || !water->enabled
         || !IsRiverSurface(water->surfaceShape)) {
-        return OpResult::Err("NO_RIVER", "有効な Spline River を指定してください。");
+        return OpResult::Err("NO_RIVER", "Specify a valid Spline River.");
     }
 
     const float spacing = args.GetFloat("sampleSpacing", DEFAULT_RIVER_SAMPLE_SPACING);
@@ -118,14 +118,14 @@ OpResult ValidateRiverRules(OpContext& context, const OpArgs& args)
     for (const float value : {spacing, maxUphillRise, maxBuriedDepth, maxBedGap, maxOutletDifference,
             maxDownhillGrade, maxWidthChangeRate, maxDepthChangeRate, minBankRise, bankProbeOffset})
         if (!std::isfinite(value)) {
-            return OpResult::Err("BAD_ARG", "検査しきい値は有限値で指定してください。");
+            return OpResult::Err("BAD_ARG", "Specify finite values for the inspection thresholds.");
         }
 
     scene::FlushWorldTransforms(*world);
     scene::WaterControlPointSnapshot points;
     scene::WaterSplineSnapshot mesh;
     if (!BuildAuthoredWater(*owner, *water, points, mesh)) {
-        return OpResult::Err("INVALID_RIVER", "川の制御点・変換・水面形状を確認してください。");
+        return OpResult::Err("INVALID_RIVER", "Check the river control points, transform and water surface shape.");
     }
     const bool forward = std::any_of(points.points.begin(), points.points.end(),
         [](const auto& point) { return point.flowSpeed > 0.0f; });
@@ -134,7 +134,7 @@ OpResult ValidateRiverRules(OpContext& context, const OpArgs& args)
     const bool mixed = forward && reverse;
     std::vector<RiverSection> sections;
     if (!MakeRiverSections(mesh, spacing, reverse && !mixed, sections)) {
-        return OpResult::Err("SAMPLE_BUDGET", "標本が上限を超えました。sampleSpacing を広げるか、川を分けてください。");
+        return OpResult::Err("SAMPLE_BUDGET", "The samples exceeded the limit. Increase sampleSpacing or split the river.");
     }
 
     const auto terrainId = args.GetString("terrain");
@@ -148,11 +148,11 @@ OpResult ValidateRiverRules(OpContext& context, const OpArgs& args)
         }
     }
     if (!terrainId.empty() && grounds.empty()) {
-        return OpResult::Err("NO_TERRAIN", "指定した有効な Terrain が見つかりません。");
+        return OpResult::Err("NO_TERRAIN", "The specified valid Terrain was not found.");
     }
     const auto groundSamplesPerSection = minBankRise > 0.0f ? 3u : 1u;
     if (grounds.size() > MAX_RIVER_TERRAIN_QUERIES / (sections.size() * groundSamplesPerSection)) {
-        return OpResult::Err("SAMPLE_BUDGET", "地形照会上限を超えました。terrain を指定するか、sampleSpacing を広げてください。");
+        return OpResult::Err("SAMPLE_BUDGET", "The terrain query limit was exceeded. Specify terrain or increase sampleSpacing.");
     }
 
     const auto sampleTerrain = [&](const math::Vector2& xz) {
@@ -177,7 +177,7 @@ OpResult ValidateRiverRules(OpContext& context, const OpArgs& args)
         const auto xz = section.Center();
         scene::WaterSplineSample sample;
         if (!scene::TrySampleWaterSpline(mesh, xz.x, xz.y, sample)) {
-            return OpResult::Err("INVALID_RIVER", "川の中心線で水面を取得できません。");
+            return OpResult::Err("INVALID_RIVER", "Cannot get the water surface along the river centerline.");
         }
         const math::Vector3 position{xz.x, sample.baseHeight, xz.y};
         if (mixed && i == 0) {
@@ -253,7 +253,7 @@ OpResult ValidateRiverRules(OpContext& context, const OpArgs& args)
         auto* target = outlet ? outlet->GetComponent<scene::WaterComponent>() : nullptr;
         if (!target || !outlet->activeInHierarchy() || !target->enabled
             || IsRiverSurface(target->surfaceShape)) {
-            return OpResult::Err("INVALID_OUTLET", "有効な湖・矩形水域・Horizon 海を流出先に指定してください。");
+            return OpResult::Err("INVALID_OUTLET", "Specify a valid lake, rectangular water body or Horizon sea as the outlet.");
         }
 
         bool inside = false;
@@ -262,7 +262,7 @@ OpResult ValidateRiverRules(OpContext& context, const OpArgs& args)
             scene::WaterControlPointSnapshot outletPoints;
             scene::WaterSplineSnapshot outletMesh;
             if (!BuildAuthoredWater(*outlet, *target, outletPoints, outletMesh)) {
-                return OpResult::Err("INVALID_OUTLET", "流出先の湖の形状を確認してください。");
+                return OpResult::Err("INVALID_OUTLET", "Check the shape of the outlet lake.");
             }
             scene::WaterSplineSample sample;
             inside = scene::TrySampleWaterSpline(outletMesh, downstream.x, downstream.z, sample);
@@ -278,7 +278,7 @@ OpResult ValidateRiverRules(OpContext& context, const OpArgs& args)
             flat.enableGerstnerWaves = false;
             flat.waveCount = 0;
             if (!scene::IsWaterSurfaceSupported(flat, outlet->transform)) {
-                return OpResult::Err("INVALID_OUTLET", "流出先の寸法と変換を確認してください。");
+                return OpResult::Err("INVALID_OUTLET", "Check the dimensions and transform of the outlet.");
             }
             inside = scene::WaterSurfaceContainsXZ(flat, outlet->transform, downstream.x, downstream.z, 0.0f);
         }
@@ -304,21 +304,21 @@ OpResult ValidateTerrainRelief(OpContext& context, const OpArgs& args)
 {
     auto* world = context.ctx.activeScene;
     if (!world || (context.ctx.playMode && !context.ctx.playMode->IsInEditor())) {
-        return OpResult::Err("NOT_EDITABLE", "Edit Scene で地形を選択してください。");
+        return OpResult::Err("NOT_EDITABLE", "Select the terrain in the Edit Scene.");
     }
     const auto* owner = ResolveTerrainNode(context, args.GetString("node"));
     const auto* terrain = owner ? world->GetComponent<scene::TerrainComponent>(owner->GetID()) : nullptr;
     if (!terrain || !owner->activeInHierarchy() || !terrain->enabled) {
-        return OpResult::Err("NO_TERRAIN", "有効な Terrain を指定してください。");
+        return OpResult::Err("NO_TERRAIN", "Specify a valid Terrain.");
     }
 
     const float maxSlope = args.GetFloat("maxSlopeDegrees", DEFAULT_MAX_TERRAIN_SLOPE);
     const float minRelief = args.GetFloat("minIsolatedRelief", DEFAULT_MIN_ISOLATED_RELIEF);
     if (!std::isfinite(maxSlope) || !std::isfinite(minRelief)) {
-        return OpResult::Err("BAD_ARG", "検査しきい値は有限値で指定してください。");
+        return OpResult::Err("BAD_ARG", "Specify finite values for the inspection thresholds.");
     }
     // 起伏を測る前に、格子の頂点と穴の配列が寸法と一致することを確認する。
-    constexpr char INVALID_HEIGHT_FIELD[] = "地形の寸法または高さ場が不正です。";
+    constexpr char INVALID_HEIGHT_FIELD[] = "The terrain dimensions or height field are invalid.";
     if (!IsValidTerrainDimension(terrain->columns) || !IsValidTerrainDimension(terrain->rows)
         || terrain->heightData.size() != terrain->VertexCount()) {
         return OpResult::Err("INVALID_TERRAIN", INVALID_HEIGHT_FIELD);
@@ -336,7 +336,7 @@ OpResult ValidateTerrainRelief(OpContext& context, const OpArgs& args)
     float maxHeight = minHeight;
     for (const float height : terrain->heightData) {
         if (!std::isfinite(height)) {
-            return OpResult::Err("INVALID_TERRAIN", "高さ場に非有限値があります。");
+            return OpResult::Err("INVALID_TERRAIN", "The height field contains non-finite values.");
         }
         minHeight = (std::min)(minHeight, height);
         maxHeight = (std::max)(maxHeight, height);
@@ -348,7 +348,7 @@ OpResult ValidateTerrainRelief(OpContext& context, const OpArgs& args)
     math::Vector3 normal;
     if (!scene::TryTerrainNormalToWorld(pose, math::Vector3::UP, normal)
         || std::abs(up.x) > 0.00001f || std::abs(up.z) > 0.00001f) {
-        return OpResult::Err("INVALID_TRANSFORM", "直立した地形の有効なワールド変換が必要です。");
+        return OpResult::Err("INVALID_TRANSFORM", "A valid world transform of an upright terrain is required.");
     }
     const float cell = terrain->cellSize;
     for (const float x : {0.0f, (terrain->columns - 1) * cell}) {
@@ -356,7 +356,7 @@ OpResult ValidateTerrainRelief(OpContext& context, const OpArgs& args)
             for (const float y : {minHeight * terrain->maxHeight, maxHeight * terrain->maxHeight}) {
                 const auto corner = ToTerrainWorld(pose, {x, y, z});
                 if (!std::isfinite(corner.x) || !std::isfinite(corner.y) || !std::isfinite(corner.z)) {
-                    return OpResult::Err("INVALID_TRANSFORM", "地形のワールド範囲が非有限です。");
+                    return OpResult::Err("INVALID_TRANSFORM", "The world bounds of the terrain are non-finite.");
                 }
             }
         }
@@ -486,11 +486,11 @@ void RegisterRiverRuleOperator(OperatorRegistry& registry)
     op.label = "Validate River Nature Rules";
     op.category = "Terrain";
     op.kind = OpKind::Query;
-    op.desc = "Spline River の流向・落差・川幅と水深の変化・川床・岸・指定した流出先を検査する。";
+    op.desc = "Inspects the Spline River flow direction, drop, changes of width and depth, riverbed, banks and the specified outlet.";
     op.params = {
-        TerrainParameter("node", OpParamType::NodeId, "対象の川。省略時は選択中", std::string{}),
-        TerrainParameter("terrain", OpParamType::NodeId, "指定地形に限定。省略時は有効な全地形", std::string{}),
-        TerrainParameter("outlet", OpParamType::NodeId, "下流端の湖・矩形水域・Horizon 海。省略時は開放端", std::string{}),
+        TerrainParameter("node", OpParamType::NodeId, "Target river. Defaults to the selected one.", std::string{}),
+        TerrainParameter("terrain", OpParamType::NodeId, "Limit to the specified terrain. If omitted, all valid terrains", std::string{}),
+        TerrainParameter("outlet", OpParamType::NodeId, "Lake, rectangular water body or Horizon sea at the downstream end. If omitted, an open end", std::string{}),
     };
     AddRuleRange(op, "sampleSpacing", "Sample spacing [m]", DEFAULT_RIVER_SAMPLE_SPACING, 0.1f, 100.0f);
     AddRuleRange(op, "maxUphillRise", "Max uphill rise [m]", DEFAULT_MAX_UPHILL_RISE, 0.0f, 1000.0f);
@@ -513,8 +513,8 @@ void RegisterTerrainReliefOperator(OperatorRegistry& registry)
     op.label = "Validate Terrain Relief";
     op.category = "Terrain";
     op.kind = OpKind::Query;
-    op.desc = "Terrain 高さ場の急斜面と孤立した突起・くぼみを検査する。";
-    op.params = {TerrainParameter("node", OpParamType::NodeId, "対象の地形。省略時は選択中", std::string{})};
+    op.desc = "Inspects steep slopes and isolated bumps and dips of the Terrain height field.";
+    op.params = {TerrainParameter("node", OpParamType::NodeId, "Target terrain. Defaults to the selected one", std::string{})};
     AddRuleRange(op, "maxSlopeDegrees", "Max slope [deg, 0 = off]", DEFAULT_MAX_TERRAIN_SLOPE, 0.0f, 89.9f);
     AddRuleRange(op, "minIsolatedRelief", "Min isolated relief [m, 0 = off]", DEFAULT_MIN_ISOLATED_RELIEF, 0.0f, 1000.0f);
     op.exec = ValidateTerrainRelief;

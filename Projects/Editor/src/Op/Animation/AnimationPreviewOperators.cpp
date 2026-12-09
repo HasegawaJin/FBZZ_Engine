@@ -124,19 +124,19 @@ void CompleteAnimationPreviewRequests(EditorContext& ctx)
         }
         const auto readback = [&]() -> OpResult {
             if (ctx.projectRoot != job.project) {
-                return OpResult::Err("PROJECT_CHANGED", "要求後にプロジェクトが変わりました。");
+                return OpResult::Err("PROJECT_CHANGED", "The project changed after the request.");
             }
             if (!ctx.renderer || !ctx.resources) {
-                return OpResult::Err("NO_RENDERER", "描画デバイスがありません。");
+                return OpResult::Err("NO_RENDERER", "No render device is available.");
             }
             std::vector<uint8_t> png;
             uint32_t width = 0, height = 0;
             if (!ctx.renderer->CaptureRenderTargetToPng(job.target, *ctx.resources, png, width, height) || png.empty()) {
-                return OpResult::Err("CAPTURE_FAILED", "画像を読み戻せません。");
+                return OpResult::Err("CAPTURE_FAILED", "Cannot read the image back.");
             }
             const auto directory = util::path_util::FromUtf8(job.project) / "Library/Captures";
             if (!util::dir_util::EnsureDirectory(directory) || !util::file_io::WriteBinaryAtomic(directory / util::path_util::FromUtf8(job.filename), png.data(), png.size())) {
-                return OpResult::Err("CAPTURE_WRITE_FAILED", "PNGを保存できません。");
+                return OpResult::Err("CAPTURE_WRITE_FAILED", "Cannot save the PNG.");
             }
             OpData data = job.result;
             data.Set("path", OpData(util::path_util::ToUtf8(directory / util::path_util::FromUtf8(job.filename))));
@@ -159,16 +159,16 @@ void ProcessAnimationPreviewRequests(EditorContext& ctx)
             continue;
         }
         if (ctx.projectRoot != job.project) {
-            FinishJob(job, OpResult::Err("PROJECT_CHANGED", "要求後にプロジェクトが変わりました。"));
+            FinishJob(job, OpResult::Err("PROJECT_CHANGED", "The project changed after the request."));
             continue;
         }
         if (pv.state.target.mode == PreviewTarget::Mode::None) {
-            FinishJob(job, OpResult::Err("NO_PREVIEW_TARGET", "プレビュー対象がありません。"));
+            FinishJob(job, OpResult::Err("NO_PREVIEW_TARGET", "There is no preview target."));
             continue;
         }
         pv.state.lastRenderFrame = -1;
         if (!RenderPreviewFrame(ctx, 1.0f)) {
-            FinishJob(job, OpResult::Err("PREVIEW_RENDER_FAILED", "プレビューを描画できません。"));
+            FinishJob(job, OpResult::Err("PREVIEW_RENDER_FAILED", "Cannot render the preview."));
             continue;
         }
         job.result = State(pv);
@@ -192,7 +192,7 @@ void RegisterAnimationPreviewOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Animation Preview";
         op.kind = name == "inspect" || name == "analyze" || name == "status" ? OpKind::Query : OpKind::Action;
-        op.desc = "独立Animation Previewを画面なしで操作する。openはpath/clip/modelと任意のtoPath/toClipで遷移を指定する。表示設定はworkspace.settings.configureのanimation_preview。captureは次の描画フレームをLibrary/Capturesへ保存するjobを返し、statusで完了を確認する。";
+        op.desc = "Operates the standalone Animation Preview without a screen. open specifies a transition with path/clip/model and optional toPath/toClip. Display settings are animation_preview in workspace.settings.configure. capture returns a job that saves the next rendered frame to Library/Captures; check completion with status.";
         if (name == "open") {
             for (const char* field : {"path", "clip", "model", "toPath", "toClip"}) {
                 OpParam value;
@@ -259,39 +259,39 @@ void RegisterAnimationPreviewOperators(OperatorRegistry& registry)
                         return OpResult::Data(job.result);
                     }
                 }
-                return OpResult::Err("PREVIEW_JOB_NOT_FOUND", "そのキャプチャジョブはありません。");
+                return OpResult::Err("PREVIEW_JOB_NOT_FOUND", "No such capture job.");
             }
             if (name == "open") {
                 const std::string path = PreviewPath(ctx, args.GetString("path"));
                 PreviewTarget target;
                 if (path.empty() || !ResolvePathTarget(pv, path, target)) {
-                    return OpResult::Err("BAD_PATH", "プレビュー可能なモデルまたは.animを指定してください。");
+                    return OpResult::Err("BAD_PATH", "Specify a previewable model or an .anim.");
                 }
                 if (args.Has("model")) {
                     const std::string model = PreviewPath(ctx, args.GetString("model"));
                     if (model.empty() || !LoadsAsPreviewableGeometry(model)) {
-                        return OpResult::Err("BAD_MODEL", "ジオメトリを読み取れません。");
+                        return OpResult::Err("BAD_MODEL", "Cannot read the geometry.");
                     }
                     target.modelPath = model;
                 }
                 if (!SelectClip(target, args.GetString("clip"))) {
-                    return OpResult::Err("UNKNOWN_CLIP", "そのクリップはモデルにありません。");
+                    return OpResult::Err("UNKNOWN_CLIP", "The model has no such clip.");
                 }
                 const auto* model = target.modelPath.empty() ? nullptr : asset::AssetManager::LoadAndGet<asset::Model>(target.modelPath);
                 const auto* clip = ResolveClip(model, target.clipName, target.animAssetPath);
                 if (!target.animAssetPath.empty() && !clip) {
-                    return OpResult::Err("BAD_CLIP", ".animを読み取れません。");
+                    return OpResult::Err("BAD_CLIP", "Cannot read the .anim.");
                 }
                 float duration = ClipDurationSeconds(clip, 1.0f);
                 if (args.Has("toPath")) {
                     PreviewTarget to;
                     const std::string toPath = PreviewPath(ctx, args.GetString("toPath"));
                     if (toPath.empty() || !ResolvePathTarget(pv, toPath, to) || !SelectClip(to, args.GetString("toClip"))) {
-                        return OpResult::Err("BAD_CLIP", "遷移先を読み取れません。");
+                        return OpResult::Err("BAD_CLIP", "Cannot read the transition target.");
                     }
                     const auto* toModel = to.modelPath.empty() ? nullptr : asset::AssetManager::LoadAndGet<asset::Model>(to.modelPath);
                     if (!ResolveClip(toModel, to.clipName, to.animAssetPath)) {
-                        return OpResult::Err("BAD_CLIP", "遷移先クリップを読み取れません。");
+                        return OpResult::Err("BAD_CLIP", "Cannot read the transition target clip.");
                     }
                     target.mode = PreviewTarget::Mode::Transition;
                     target.toClipName = to.clipName;
@@ -307,21 +307,21 @@ void RegisterAnimationPreviewOperators(OperatorRegistry& registry)
                 pv.state.jointPositions.clear();
                 pv.state.selectedBoneNode = -1;
             } else if (name != "inspect" && pv.state.target.mode == PreviewTarget::Mode::None) {
-                return OpResult::Err("NO_PREVIEW_TARGET", "プレビュー対象がありません。");
+                return OpResult::Err("NO_PREVIEW_TARGET", "There is no preview target.");
             }
             if (name == "control") {
                 const std::string action = args.GetString("action");
                 if (args.Has("time") && args.GetFloat("time") > pv.state.timelineLength) {
-                    return OpResult::Err("BAD_ARG", "timeがクリップ終端を超えています。");
+                    return OpResult::Err("BAD_ARG", "time exceeds the end of the clip.");
                 }
                 const int bone = args.GetInt("bone", pv.state.selectedBoneNode);
                 const asset::Model* model = nullptr;
                 static_cast<void>(CurrentClip(pv, model));
                 if (args.Has("bone") && (bone < -1 || !model || !model->skeleton || bone >= static_cast<int>(model->skeleton->nodes.size()))) {
-                    return OpResult::Err("BAD_ARG", "boneが範囲外です。");
+                    return OpResult::Err("BAD_ARG", "bone is out of range.");
                 }
                 if (action == "focus_bone" && (bone < 0 || bone >= static_cast<int>(pv.state.jointPositions.size()))) {
-                    return OpResult::Err("PREVIEW_NOT_READY", "ボーン位置を取得するため先にcaptureしてください。");
+                    return OpResult::Err("PREVIEW_NOT_READY", "Run capture first to obtain bone positions.");
                 }
                 if (args.Has("time")) {
                     pv.state.time = args.GetFloat("time");
@@ -371,7 +371,7 @@ void RegisterAnimationPreviewOperators(OperatorRegistry& registry)
                 const asset::Model* model = nullptr;
                 const auto* clip = CurrentClip(pv, model);
                 if (!model || !model->skeleton || !clip) {
-                    return OpResult::Err("NO_SKELETAL_CLIP", "スケルトンとクリップが必要です。");
+                    return OpResult::Err("NO_SKELETAL_CLIP", "A skeleton and a clip are required.");
                 }
                 AnimationTrackTable tracks;
                 tracks.Update(*model->skeleton, clip, 0);
@@ -393,15 +393,15 @@ void RegisterAnimationPreviewOperators(OperatorRegistry& registry)
                 return OpResult::Data(std::move(data));
             } else if (name == "capture") {
                 if (!ctx.renderer || !ctx.resources || ctx.projectRoot.empty()) {
-                    return OpResult::Err("NO_RENDERER", "描画デバイスがありません。");
+                    return OpResult::Err("NO_RENDERER", "No render device is available.");
                 }
                 const std::string filename = args.GetString("name", "AnimationPreview.png");
                 if (filename.empty() || filename.size() > 128 || filename.find_first_of("/\\:*?\"<>|") != std::string::npos || util::path_util::FromUtf8(filename).extension() != ".png") {
-                    return OpResult::Err("BAD_ARG", "nameはPNGファイル名です。");
+                    return OpResult::Err("BAD_ARG", "name must be a PNG file name.");
                 }
                 for (const auto& pending : jobs->jobs) {
                     if (!pending.finished) {
-                        return OpResult::Err("PREVIEW_CAPTURE_BUSY", "前のキャプチャが実行待ちです。");
+                        return OpResult::Err("PREVIEW_CAPTURE_BUSY", "The previous capture is still pending.");
                     }
                 }
                 if (jobs->jobs.size() >= 32) {

@@ -106,15 +106,15 @@ bool DrawMarkerConnections(EditorContext& ctx, scene::GameObject& object, PanelS
     ImGui::SeparatorText(LOC("Target Point"));
     ImGui::TextWrapped(LOCT("Select a point in the Scene View and drag the move gizmo. Release to confirm; press Esc to cancel."));
     ImGui::TextWrapped(LOCT("Target points that use orientation can also be edited with the rotate and scale tools. Water width and depth are changed in the control point section of the consumer."));
-    ImGui::TextWrapped("親子関係は配置の基準です。利用側のInspectorでこの点を参照して初めて接続されます。");
+    ImGui::TextWrapped(LOCT("Parenting only sets the placement reference. The point is connected only once a consumer's Inspector references it."));
     OpArgs query;
     query.Set("target", object.instanceId);
-    if (Button(ctx, state, state.connectionsChecked ? LOC("Recheck Connections") : "接続先を確認",
+    if (Button(ctx, state, state.connectionsChecked ? LOC("Recheck Connections") : LOC("Check Connections"),
         "target_point.inspect_connections", query)) {
         return true;
     }
     if (state.connectionsChecked) {
-        ImGui::TextDisabled("確認時点の参照を持つオブジェクト: %zu", state.referencingOwners.size());
+        ImGui::TextDisabled(LOCT("Objects referencing this point at check time: %zu"), state.referencingOwners.size());
         if (state.referencingOwners.empty()) {
             ImGui::TextWrapped(LOCT("No connections found. Select a consumer and specify this TargetPoint in its control point or target field."));
         }
@@ -181,11 +181,11 @@ bool DrawPointOwner(EditorContext& ctx, scene::GameObject& object, Component& co
     const bool objects = source.traits.targetObjects;
     const size_t pointCount = source.pointCount;
     ImGui::SeparatorText(std::is_same_v<Component, scene::WaterComponent> ? LOC("Water Shape Points") : LOC("Spline Control Points"));
-    ImGui::TextDisabled(LOCT("Position source: %s / %zu points"), objects ? "TargetPoint" : "数値点", pointCount);
+    ImGui::TextDisabled(LOCT("Position source: %s / %zu points"), objects ? "TargetPoint" : LOCT("Numeric point"), pointCount);
     OpArgs edit;
     edit.Set("owner", ctx.controlPointOwnerGuid == object.instanceId ? std::string{} : object.instanceId);
     ImGui::BeginDisabled(!objects && ctx.controlPointOwnerGuid != object.instanceId);
-    const bool editingChanged = Button(ctx, state, ctx.controlPointOwnerGuid == object.instanceId ? LOC("End Point Editing") : "点を編集", "control_points.edit", edit);
+    const bool editingChanged = Button(ctx, state, ctx.controlPointOwnerGuid == object.instanceId ? LOC("End Point Editing") : LOC("Edit Points"), "control_points.edit", edit);
     ImGui::EndDisabled();
     if (editingChanged) {
         return true;
@@ -193,7 +193,7 @@ bool DrawPointOwner(EditorContext& ctx, scene::GameObject& object, Component& co
     ImGui::SameLine();
     auto convert = args;
     convert.Set("source", std::string(objects ? "INLINE" : "POINT_OBJECTS"));
-    if (Button(ctx, state, objects ? LOC("Revert to Numeric Points") : "TargetPointへ変換", "control_points.convert", convert)) {
+    if (Button(ctx, state, objects ? LOC("Revert to Numeric Points") : LOC("Convert to TargetPoint"), "control_points.convert", convert)) {
         return true;
     }
     if (!objects) {
@@ -298,13 +298,13 @@ bool DrawClothMotion(EditorContext& ctx, scene::GameObject& object, const scene:
         state.motionInitialized = true;
         state.motionLifetime = lifetime;
     }
-    ImGui::SeparatorText("Cloth 揺れ方");
+    ImGui::SeparatorText(LOC("Cloth Motion"));
     ImGui::TextWrapped(LOCT("Bending and stretching get softer toward the right, and sway settles faster toward the right. Check it with Play after applying."));
-    property::SliderFloat("曲がりやすさ", &state.motionDraft.bendCompliance, 0.0f, 0.1f, "%.5f", ImGuiSliderFlags_Logarithmic);
+    property::SliderFloat(LOC("Bend Compliance"), &state.motionDraft.bendCompliance, 0.0f, 0.1f, "%.5f", ImGuiSliderFlags_Logarithmic);
     property::SliderFloat(LOC("Stretchability"), &state.motionDraft.stretchCompliance, 0.0f, 0.001f, "%.8f", ImGuiSliderFlags_Logarithmic);
     property::SliderFloat(LOC("Sway damping"), &state.motionDraft.damping, 0.0f, 20.0f, "%.2f");
     property::InputFloat3(LOC("Wind (world m/s)"), &state.motionDraft.windVelocity.x);
-    if (ImGui::SmallButton("標準値を下書きに戻す")) {
+    if (ImGui::SmallButton(LOC("Reset Draft to Defaults"))) {
         state.motionDraft = physics::ClothSettings{};
     }
     OpArgs motion;
@@ -314,7 +314,7 @@ bool DrawClothMotion(EditorContext& ctx, scene::GameObject& object, const scene:
     motion.Set("damping", state.motionDraft.damping);
     motion.Set("windVelocity", state.motionDraft.windVelocity);
     ImGui::BeginDisabled(SameClothMotion(state.motionDraft, cloth.settings));
-    const bool handled = Button(ctx, state, "揺れ方を適用", "cloth.set_motion", motion);
+    const bool handled = Button(ctx, state, LOC("Apply Motion"), "cloth.set_motion", motion);
     ImGui::EndDisabled();
     if (handled && state.message.empty()) {
         state.motionBaseline = state.motionDraft = cloth.settings;
@@ -325,13 +325,13 @@ bool DrawClothMotion(EditorContext& ctx, scene::GameObject& object, const scene:
 bool DrawClothAnchors(EditorContext& ctx, scene::GameObject& object, scene::ClothComponent& cloth, PanelState& state)
 {
     IdScope scope("cloth");
-    ImGui::SeparatorText("Cloth 固定先");
+    ImGui::SeparatorText(LOC("Cloth Pin Targets"));
     ImGui::TextWrapped(LOCT("To pick points on screen, choose \"Edit Pins on Screen\" then \"Place Pin Target\", and click points on the cloth. You can move the pin target with the gizmo."));
-    if (Button(ctx, state, ctx.clothPinPainting ? LOC("End On-Screen Pin Editing") : "固定点を画面で編集", "cloth.paint_mode", {})) {
+    if (Button(ctx, state, ctx.clothPinPainting ? LOC("End On-Screen Pin Editing") : LOC("Edit Pins On Screen"), "cloth.paint_mode", {})) {
         return true;
     }
     ImGui::TextWrapped(LOCT("Specify the particle to pin and use \"Create TargetPoint and Pin\" to create and connect a point. Select a pin target to move it with the gizmo."));
-    ImGui::TextWrapped("既存のTargetPoint、Bone、通常のGameObjectも固定先として選べます。布のすべての物理質点を子オブジェクトにする必要はありません。");
+    ImGui::TextWrapped(LOCT("An existing TargetPoint, Bone or ordinary GameObject can also be chosen as a pin target. Not every physics particle of the cloth needs to be a child object."));
     ImGui::TextDisabled(LOCT("Connections: %zu"), cloth.attachments.size());
     for (const auto& row : cloth.attachments) {
         IdScope rowId(row.bindingId ? static_cast<int>(row.bindingId) : row.particle);
@@ -402,7 +402,7 @@ bool DrawClothAnchors(EditorContext& ctx, scene::GameObject& object, scene::Clot
     if (state.attachmentId != 0) {
         create.Set("id", static_cast<int>(state.attachmentId));
     }
-    return Button(ctx, state, "TargetPointを作成して固定", "control_points.create_cloth_anchor", create);
+    return Button(ctx, state, LOC("Create TargetPoint and Pin"), "control_points.create_cloth_anchor", create);
 }
 } // namespace
 
@@ -420,7 +420,7 @@ bool DrawControlPointInspector(EditorContext& ctx, scene::GameObject& object)
     }
     if (object.GetComponent<scene::TargetPointComponent>()) {
         if (!state.message.empty()) {
-            ImGui::TextWrapped("%s", state.message.c_str());
+            ImGui::TextWrapped("%s", LOCT(state.message.c_str()));
         }
         if (DrawMarkerConnections(ctx, object, state)) {
             return true;
@@ -439,12 +439,12 @@ bool DrawControlPointInspector(EditorContext& ctx, scene::GameObject& object)
     if (!water && !spline && !cloth) {
         return false;
     }
-    ImGui::SeparatorText("制御点");
+    ImGui::SeparatorText(LOC("Control Points"));
     if (!state.message.empty()) {
-        ImGui::TextWrapped("%s", state.message.c_str());
+        ImGui::TextWrapped("%s", LOCT(state.message.c_str()));
     }
     if (water && !splineWater) {
-        ImGui::TextWrapped("Rectangleの水面は範囲設定で形を決めます。輪郭や流路を点で編集する場合は、WaterのSurface Shape → ShapeをSpline LakeまたはSpline Riverへ変更してください。");
+        ImGui::TextWrapped(LOCT("The shape of a Rectangle water surface is set by its bounds settings. To edit the outline or channel with points, change Water > Surface Shape > Shape to Spline Lake or Spline River."));
     }
     if (!IsControlPointAuthoringAllowed(ctx)) {
         ImGui::TextWrapped(LOCT("Creating, connecting and moving control points is done in edit mode. Wait until Play, restoration and the script build have finished."));

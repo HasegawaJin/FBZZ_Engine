@@ -1381,7 +1381,7 @@ void SceneHierarchyPanel::OnRegisterOperators(OperatorRegistry& registry)
     inspect.label = "Inspect Hierarchy View";
     inspect.category = "Hierarchy";
     inspect.kind = OpKind::Query;
-    inspect.desc = "Hierarchyの検索とマップオブジェクト絞り込みを返す。";
+    inspect.desc = "Returns the Hierarchy search and the map object filter.";
     inspect.exec = [this](OpContext& context, const OpArgs&) {
         auto data = OpData::MakeObject();
         data.Set("search", std::string(m_searchFilter));
@@ -1395,7 +1395,7 @@ void SceneHierarchyPanel::OnRegisterOperators(OperatorRegistry& registry)
     configure.label = "Configure Hierarchy View";
     configure.category = "Hierarchy";
     configure.kind = OpKind::Action;
-    configure.desc = "検索・絞り込みを変更する。node/openを指定すると次のツリー描画時に枝を開閉する。";
+    configure.desc = "Changes the search and filter. Specifying node/open expands or collapses the branch on the next tree draw.";
     configure.params = {
         {"search", OpParamType::String, "Search string", false, {}},
         {"mapOnly", OpParamType::Bool, "Map objects only", false, {}},

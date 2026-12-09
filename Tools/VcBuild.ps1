@@ -54,9 +54,9 @@ if ($Verb -eq 'configure' -and $PresetKey -eq 'vs2026') {
     $PresetKey = 'development'
 }
 if (-not $PresetLayout.ContainsKey($PresetKey)) {
-    Write-Host "[VcBuild] 未知の configure preset: $ConfigurePreset" -ForegroundColor Red
-    Write-Host "[VcBuild] 既知の preset: $($PresetLayout.Keys -join ', ')"
-    Write-Host "[VcBuild] CMakePresets.json へ追加した preset は Tools/VcBuild.ps1 の対応表にも登録してください。"
+    Write-Host "[VcBuild] Unknown configure preset: $ConfigurePreset" -ForegroundColor Red
+    Write-Host "[VcBuild] Known presets: $($PresetLayout.Keys -join ', ')"
+    Write-Host "[VcBuild] Register any preset added to CMakePresets.json in the mapping table of Tools/VcBuild.ps1 as well."
     exit 1
 }
 $CMakeConfigurePreset = $PresetLayout[$PresetKey].Configure
@@ -64,7 +64,7 @@ $BinaryDirectory = Join-Path $RepositoryRoot $PresetLayout[$PresetKey].BinaryDir
 $Configuration = $PresetLayout[$PresetKey].Configuration
 
 if ($Verb -eq 'build' -and [string]::IsNullOrWhiteSpace($BuildPreset)) {
-    Write-Host "[VcBuild] build には buildPreset が必要です。" -ForegroundColor Red
+    Write-Host "[VcBuild] build requires a buildPreset." -ForegroundColor Red
     exit 1
 }
 
@@ -96,7 +96,7 @@ if ($Verb -ne 'run') {
     catch [System.Threading.AbandonedMutexException] { $ownsMutex = $true }
     if (-not $ownsMutex) {
         $buildMutex.Dispose()
-        Write-Host '[VcBuild] 別のビルドが実行中です。完了後に同じタスクを再実行してください。' -ForegroundColor Yellow
+        Write-Host '[VcBuild] Another build is running. Rerun the same task after it finishes.' -ForegroundColor Yellow
         exit 2
     }
 }
@@ -110,7 +110,7 @@ switch ($Verb) {
     'build' {
         # @note 再構成は ZERO_CHECK が自動で行う。明示の configure が要るのは未 configure のときだけ。
         if (-not (Test-Path -LiteralPath (Join-Path $BinaryDirectory 'CMakeCache.txt'))) {
-            Write-Host "[VcBuild] 未 configure のため初回 configure を実行します: $CMakeConfigurePreset" -ForegroundColor Cyan
+            Write-Host "[VcBuild] Not configured yet, so running the first configure: $CMakeConfigurePreset" -ForegroundColor Cyan
             & cmake --preset $CMakeConfigurePreset
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         }
@@ -157,14 +157,14 @@ switch ($Verb) {
     'run' {
         # @note テスト exe の置き場 (構成ごと) はここだけが知る。tasks.json にパスを書かない。
         if ([string]::IsNullOrWhiteSpace($BuildPreset)) {
-            Write-Host "[VcBuild] run には exe 名が必要です。" -ForegroundColor Red
+            Write-Host "[VcBuild] run requires an exe name." -ForegroundColor Red
             exit 1
         }
 
         $executable = Join-Path $BinaryDirectory "Binaries/$Configuration/Tests/$BuildPreset.exe"
         if (-not (Test-Path -LiteralPath $executable)) {
-            Write-Host "[VcBuild] 実行ファイルが見つかりません: $executable" -ForegroundColor Red
-            Write-Host "[VcBuild] 先に対応するビルドタスクを実行してください。"
+            Write-Host "[VcBuild] Executable not found: $executable" -ForegroundColor Red
+            Write-Host "[VcBuild] Run the corresponding build task first."
             exit 1
         }
 

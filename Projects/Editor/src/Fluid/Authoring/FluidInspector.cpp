@@ -112,7 +112,7 @@ void DrawStatus()
     if (s_state.statusIsError) {
         ImGui::PushStyleColor(ImGuiCol_Text, kErrorColor);
     }
-    ImGui::TextWrapped("%s", s_state.status.c_str());
+    ImGui::TextWrapped("%s", LOCT(s_state.status.c_str()));
     if (s_state.statusIsError) {
         ImGui::PopStyleColor();
     }

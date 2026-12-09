@@ -82,13 +82,13 @@ constexpr bool IsSpriteTexture(TextureType type) noexcept { return GetTextureTyp
 static_assert(static_cast<int>(TextureType::Color) == 0 && static_cast<int>(TextureType::Normal) == 1
     && static_cast<int>(TextureType::Data) == 2 && static_cast<int>(TextureType::HDR) == 3
     && static_cast<int>(TextureType::UI) == 4 && static_cast<int>(TextureType::Sprite) == 5,
-    "TextureType の列挙値は .tex の保存と一致させる");
+    "TextureType enumerator values must match what .tex files store");
 static_assert(std::string_view(TEXTURE_TYPE_TRAITS[0].serializedName) == "color"
     && std::string_view(TEXTURE_TYPE_TRAITS[1].serializedName) == "normal"
     && std::string_view(TEXTURE_TYPE_TRAITS[2].serializedName) == "data"
     && std::string_view(TEXTURE_TYPE_TRAITS[3].serializedName) == "hdr"
     && std::string_view(TEXTURE_TYPE_TRAITS[4].serializedName) == "ui"
-    && std::string_view(TEXTURE_TYPE_TRAITS[5].serializedName) == "sprite", ".tex の type の保存名は変えない");
+    && std::string_view(TEXTURE_TYPE_TRAITS[5].serializedName) == "sprite", "Do not change the serialized type names of .tex");
 static_assert(std::string_view(TEXTURE_TYPE_TRAITS[0].displayName) == "Color" && std::string_view(TEXTURE_TYPE_TRAITS[3].displayName) == "HDR"
     && std::string_view(TEXTURE_TYPE_TRAITS[4].displayName) == "UI" && std::string_view(TEXTURE_TYPE_TRAITS[5].displayName) == "Sprite");
 static_assert(IsSpriteTexture(TextureType::Sprite) && !IsSpriteTexture(TextureType::UI) && !IsSpriteTexture(TextureType::Color));

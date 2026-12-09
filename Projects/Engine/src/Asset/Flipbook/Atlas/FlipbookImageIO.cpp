@@ -57,14 +57,14 @@ bool SavePngRgba8(const std::filesystem::path& path, std::uint32_t width, std::u
     const std::size_t sourcePitch = rowPitch != 0 ? rowPitch : packedPitch;
     if (width == 0 || height == 0 || sourcePitch < packedPitch
         || pixels.size() < sourcePitch * (height - 1) + packedPitch) {
-        outError = "PNG の画素数が寸法と一致しません: " + path.string();
+        outError = "PNG pixel count does not match its dimensions: " + path.string();
         return false;
     }
 
     DirectX::ScratchImage image;
     HRESULT hr = image.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1, 1);
     if (FAILED(hr)) {
-        outError = "PNG 出力バッファを確保できません";
+        outError = "Cannot allocate the PNG output buffer.";
         return false;
     }
     const DirectX::Image* destination = image.GetImage(0, 0, 0);
@@ -78,7 +78,7 @@ bool SavePngRgba8(const std::filesystem::path& path, std::uint32_t width, std::u
         std::filesystem::create_directories(parent, directoryError);
     }
     if (directoryError) {
-        outError = "出力ディレクトリを作成できません: " + directoryError.message();
+        outError = "Cannot create the output directory: " + directoryError.message();
         return false;
     }
 
@@ -93,7 +93,7 @@ bool SavePngRgba8(const std::filesystem::path& path, std::uint32_t width, std::u
             + std::to_wstring(temporarySerial.fetch_add(1, std::memory_order_relaxed));
         const bool temporaryExists = std::filesystem::exists(temporaryPath, temporaryError);
         if (temporaryError) {
-            outError = "PNG の一時ファイル名を確認できません: "
+            outError = "Cannot check the PNG temporary file name: "
                 + util::path_util::ToUtf8(temporaryPath) + " (" + temporaryError.message() + ")";
             return false;
         }
@@ -109,11 +109,11 @@ bool SavePngRgba8(const std::filesystem::path& path, std::uint32_t width, std::u
     if (FAILED(hr)) {
         char code[11]{};
         std::snprintf(code, sizeof(code), "0x%08lX", static_cast<unsigned long>(hr));
-        outError = "PNG を書き出せません: " + util::path_util::ToUtf8(path) + " (HRESULT " + code + ")";
+        outError = "Cannot write the PNG: " + util::path_util::ToUtf8(path) + " (HRESULT " + code + ")";
         std::error_code cleanupError;
         std::filesystem::remove(temporaryPath, cleanupError);
         if (cleanupError) {
-            outError += " (一時ファイルを削除できません: " + cleanupError.message() + ")";
+            outError += " (cannot delete the temporary file: " + cleanupError.message() + ")";
         }
         return false;
     }
@@ -122,11 +122,11 @@ bool SavePngRgba8(const std::filesystem::path& path, std::uint32_t width, std::u
         const DWORD win32Error = GetLastError();
         char code[11]{};
         std::snprintf(code, sizeof(code), "0x%08lX", static_cast<unsigned long>(win32Error));
-        outError = "PNG を置き換えられません: " + util::path_util::ToUtf8(path) + " (Win32 " + code + ")";
+        outError = "Cannot replace the PNG: " + util::path_util::ToUtf8(path) + " (Win32 " + code + ")";
         std::error_code cleanupError;
         std::filesystem::remove(temporaryPath, cleanupError);
         if (cleanupError) {
-            outError += " (一時ファイルを削除できません: " + cleanupError.message() + ")";
+            outError += " (cannot delete the temporary file: " + cleanupError.message() + ")";
         }
         return false;
     }
@@ -158,7 +158,7 @@ bool SaveTextureMeta(const std::filesystem::path& sourcePath, TextureType type,
     }
     texture.settings.srgb = DefaultSettingsForType(type).srgb;
     if (!serializer.Save(texture, metaPath)) {
-        outError = "テクスチャ .meta を書き出せません: " + metaPath;
+        outError = "Cannot write the texture .meta: " + metaPath;
         return false;
     }
     return true;
@@ -171,27 +171,27 @@ bool SaveFlipbookDds(const std::filesystem::path& path, std::uint32_t width, std
 {
     const auto cancelled = [cancel]() { return cancel && cancel->load(std::memory_order_relaxed); };
     if (cancelled()) {
-        outError = "キャンセルしました";
+        outError = "Canceled.";
         return false;
     }
     const std::vector<FlipbookMipLevel> levels =
         BuildFlipbookMips(pixels, width, height, tileWidth, tileHeight, content);
     if (cancelled()) {
-        outError = "キャンセルしました";
+        outError = "Canceled.";
         return false;
     }
     if (levels.empty()) {
-        outError = "DDS へ書く画素が足りません: " + path.string();
+        outError = "Not enough pixels to write to the DDS: " + path.string();
         return false;
     }
     DirectX::ScratchImage chain;
     if (FAILED(chain.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1, levels.size()))) {
-        outError = "DDS の出力バッファを確保できません";
+        outError = "Cannot allocate the DDS output buffer.";
         return false;
     }
     for (std::size_t level = 0; level < levels.size(); ++level) {
         if (cancelled()) {
-            outError = "キャンセルしました";
+            outError = "Canceled.";
             return false;
         }
         const DirectX::Image* image = chain.GetImage(level, 0, 0);
@@ -217,12 +217,12 @@ bool SaveFlipbookDds(const std::filesystem::path& path, std::uint32_t width, std
             || width % tileWidth != 0 || height % tileHeight != 0) {
             if (FAILED(DirectX::Compress(chain.GetImages(), chain.GetImageCount(), chain.GetMetadata(), format, flags,
                                          DirectX::TEX_THRESHOLD_DEFAULT, compressed))) {
-                outError = "DDS を圧縮できません: " + path.string();
+                outError = "Cannot compress the DDS: " + path.string();
                 return false;
             }
         } else {
             if (FAILED(compressed.Initialize2D(format, width, height, 1, levels.size()))) {
-                outError = "DDS の圧縮バッファを確保できません";
+                outError = "Cannot allocate the DDS compression buffer.";
                 return false;
             }
             // BC の各 4x4 ブロックは独立している。タイル単位に圧縮するとキャンセルを
@@ -235,7 +235,7 @@ bool SaveFlipbookDds(const std::filesystem::path& path, std::uint32_t width, std
                 for (std::uint32_t y = 0; y < source->height; y += mipTileHeight) {
                     for (std::uint32_t x = 0; x < source->width; x += mipTileWidth) {
                         if (cancelled()) {
-                            outError = "キャンセルしました";
+                            outError = "Canceled.";
                             return false;
                         }
                         DirectX::Image tileImage{};
@@ -248,7 +248,7 @@ bool SaveFlipbookDds(const std::filesystem::path& path, std::uint32_t width, std
                         DirectX::ScratchImage tileCompressed;
                         if (FAILED(DirectX::Compress(tileImage, format, flags,
                                                      DirectX::TEX_THRESHOLD_DEFAULT, tileCompressed))) {
-                            outError = "DDS タイルを圧縮できません: " + path.string();
+                            outError = "Cannot compress the DDS tile: " + path.string();
                             return false;
                         }
                         const DirectX::Image* tileOutput = tileCompressed.GetImage(0, 0, 0);
@@ -266,12 +266,12 @@ bool SaveFlipbookDds(const std::filesystem::path& path, std::uint32_t width, std
         output = &compressed;
     }
     if (cancelled()) {
-        outError = "キャンセルしました";
+        outError = "Canceled.";
         return false;
     }
     if (FAILED(DirectX::SaveToDDSFile(output->GetImages(), output->GetImageCount(), output->GetMetadata(),
                                       DirectX::DDS_FLAGS_NONE, path.wstring().c_str()))) {
-        outError = "DDS を書き出せません: " + path.string();
+        outError = "Cannot write the DDS: " + path.string();
         return false;
     }
     return true;
@@ -297,7 +297,7 @@ bool SaveFlipbookMeta(const std::filesystem::path& sourcePath, TextureType type,
     const std::string metaPath = MetaSidecarPath(sourcePath.string());
     TexDescSerializer serializer;
     if (!serializer.Save(texture, metaPath)) {
-        outError = "テクスチャ .meta を書き出せません: " + metaPath;
+        outError = "Cannot write the texture .meta: " + metaPath;
         return false;
     }
     return true;

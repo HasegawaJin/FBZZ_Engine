@@ -75,7 +75,7 @@ void SequencePanel::OnRegisterOperators(OperatorRegistry& registry)
     curveInspect.label = "Inspect Sequence Curve View";
     curveInspect.category = "Sequence";
     curveInspect.kind = OpKind::Query;
-    curveInspect.desc = "選択中のトラック・キーとカーブの表示範囲を返す。";
+    curveInspect.desc = "Returns the selected tracks and keys and the visible range of the curve.";
     curveInspect.exec = [this](OpContext&, const OpArgs&) {
         auto data = OpData::MakeObject();
         data.Set("track", m_selection.track);
@@ -93,7 +93,7 @@ void SequencePanel::OnRegisterOperators(OperatorRegistry& registry)
     curveConfigure.label = "Configure Sequence Curve View";
     curveConfigure.category = "Sequence";
     curveConfigure.kind = OpKind::Action;
-    curveConfigure.desc = "Floatカーブのトラック・キーを選択し、表示範囲を設定または自動調整する。";
+    curveConfigure.desc = "Selects tracks and keys of a Float curve, and sets or auto-fits the visible range.";
     curveConfigure.params = {
         {"track", OpParamType::Int, "Float property track index", true, {}},
         {"key", OpParamType::Int, "Key index or -1", false, {}},
@@ -156,7 +156,7 @@ void SequencePanel::OnRegisterOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Sequence";
         op.kind = name == "inspect" ? OpKind::Query : OpKind::Action;
-        op.desc = "Sequenceの作業ドキュメントを画面なしで操作する。configureはdocumentの部分更新、tracks配列は全置換。履歴はsequence.undo/redo。未保存文書の破棄はdiscard=trueが必要。";
+        op.desc = "Operates the Sequence working document without a screen. configure partially updates the document, and the tracks array is replaced entirely. History is handled by sequence.undo/redo. Discarding an unsaved document requires discard=true.";
         if (name == "open") {
             OpParam path;
             path.name = "path";
@@ -197,13 +197,13 @@ void SequencePanel::OnRegisterOperators(OperatorRegistry& registry)
             preview.name = "preview";
             preview.type = OpParamType::Bool;
             preview.required = false;
-            preview.desc = "trueはSequencePlayerへ姿勢を反映。Event/Audio/VFXは発火しない。";
+            preview.desc = "true applies the pose to the SequencePlayer. Event/Audio/VFX do not fire.";
             op.params.push_back(std::move(preview));
             OpParam target;
             target.name = "target";
             target.type = OpParamType::NodeId;
             target.required = false;
-            target.desc = "プレビュー先SequencePlayerのinstanceId。空なら選択/同じアセットの先頭。";
+            target.desc = "instanceId of the preview SequencePlayer. If empty, the selected one or the first with the same asset.";
             op.params.push_back(std::move(target));
         }
         op.poll = [this, name](const OpContext& context, const OpArgs&) {
@@ -213,18 +213,18 @@ void SequencePanel::OnRegisterOperators(OperatorRegistry& registry)
             EditorContext& ctx = context.ctx;
             m_projectRoot = ctx.projectRoot;
             if ((name == "open" || name == "reload" || name == "close") && m_dirty && !args.GetBool("discard")) {
-                return OpResult::Err("UNSAVED_DOCUMENT", "保存するかdiscard=trueを明示してください。");
+                return OpResult::Err("UNSAVED_DOCUMENT", "Save, or specify discard=true explicitly.");
             }
             if (name == "open") {
                 const std::string path = ResolveSequence(ctx, args.GetString("path"));
                 if (path.empty()) {
-                    return OpResult::Err("BAD_PATH", "Assets配下の.sequenceを指定してください。");
+                    return OpResult::Err("BAD_PATH", "Specify a .sequence under Assets.");
                 }
                 if (!Load(ctx, path)) {
                     return OpResult::Err("LOAD_FAILED", m_error);
                 }
             } else if (name != "inspect" && m_path.empty()) {
-                return OpResult::Err("NO_DOCUMENT", "Sequenceを開いてください。");
+                return OpResult::Err("NO_DOCUMENT", "Open a Sequence.");
             }
             if (name == "configure") {
                 std::string before, text, canonical;
@@ -233,7 +233,7 @@ void SequencePanel::OnRegisterOperators(OperatorRegistry& registry)
                 if (!patch || !ValidDocument(*patch) || !asset::SerializeSequenceAsset(m_asset, before)
                     || !settingsdocument::Patch(before, *patch, text) || !asset::LoadSequenceAssetFromToml(text, after)
                     || !asset::SerializeSequenceAsset(after, canonical) || !settingsdocument::Preserves(canonical, *patch)) {
-                    return OpResult::Err("BAD_ARG", "Sequenceのキー・型・値・時刻順が不正です。");
+                    return OpResult::Err("BAD_ARG", "The Sequence keys, types, values or time order are invalid.");
                 }
                 if (before != canonical) {
                     PushUndo();
@@ -259,12 +259,12 @@ void SequencePanel::OnRegisterOperators(OperatorRegistry& registry)
                 CloseDocument(ctx);
             } else if (name == "undo") {
                 if (m_undoStack.empty()) {
-                    return OpResult::Err("NO_HISTORY", "Undo履歴がありません。");
+                    return OpResult::Err("NO_HISTORY", "There is no Undo history.");
                 }
                 Undo();
             } else if (name == "redo") {
                 if (m_redoStack.empty()) {
-                    return OpResult::Err("NO_HISTORY", "Redo履歴がありません。");
+                    return OpResult::Err("NO_HISTORY", "There is no Redo history.");
                 }
                 Redo();
             } else if (name == "control") {
@@ -275,14 +275,14 @@ void SequencePanel::OnRegisterOperators(OperatorRegistry& registry)
                     if (!args.GetString("target").empty()) {
                         auto* go = ctx.activeScene ? ctx.activeScene->FindByGuid(args.GetString("target")) : nullptr;
                         if (!go) {
-                            return OpResult::Err("NO_TARGET", "プレビュー先がありません。");
+                            return OpResult::Err("NO_TARGET", "There is no preview target.");
                         }
                         target = go->GetID();
                     }
                 }
                 const bool preview = args.GetBool("preview", m_previewing);
                 if (args.Has("time") && args.GetFloat("time") > Duration()) {
-                    return OpResult::Err("BAD_ARG", "timeがSequenceの終端を超えています。");
+                    return OpResult::Err("BAD_ARG", "time exceeds the end of the Sequence.");
                 }
                 if (preview && action != "release") {
                     const auto previous = m_pinnedEntity;
@@ -291,7 +291,7 @@ void SequencePanel::OnRegisterOperators(OperatorRegistry& registry)
                     const bool found = ResolvePreviewPlayer(ctx, resolved) != nullptr;
                     m_pinnedEntity = previous;
                     if (!found) {
-                        return OpResult::Err("NO_SEQUENCE_PLAYER", "プレビュー先SequencePlayerがありません。");
+                        return OpResult::Err("NO_SEQUENCE_PLAYER", "There is no preview SequencePlayer.");
                     }
                 }
                 m_pinnedEntity = target;
@@ -330,7 +330,7 @@ void SequencePanel::OnRegisterOperators(OperatorRegistry& registry)
             }
             std::string text;
             if (!asset::SerializeSequenceAsset(m_asset, text)) {
-                return OpResult::Err("INVALID_DOCUMENT", "Sequenceをシリアライズできません。");
+                return OpResult::Err("INVALID_DOCUMENT", "Cannot serialize the Sequence.");
             }
             OpData data = OpData::MakeObject();
             data.Set("path", OpData(m_path));

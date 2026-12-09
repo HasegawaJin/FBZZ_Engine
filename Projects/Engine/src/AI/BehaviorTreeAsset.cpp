@@ -258,7 +258,7 @@ void EnsureReservedBlackboardKeys(BehaviorTreeAsset& asset)
 bool ValidateBehaviorTreeAsset(const BehaviorTreeAsset& asset, std::string* outError)
 {
     if (asset.nodes.empty()) {
-        SetError(outError, "ノードが 1 つもありません");
+        SetError(outError, "The tree has no nodes.");
         return false;
     }
 
@@ -268,11 +268,11 @@ bool ValidateBehaviorTreeAsset(const BehaviorTreeAsset& asset, std::string* outE
     for (std::size_t i = 0; i < asset.nodes.size(); ++i) {
         const BTNodeDef& node = asset.nodes[i];
         if (node.id == 0) {
-            SetError(outError, "id = 0 のノードがあります (0 は無効値として予約)");
+            SetError(outError, "A node has id = 0 (0 is reserved as the invalid value).");
             return false;
         }
         if (!indexOfId.emplace(node.id, i).second) {
-            SetError(outError, "id が重複しています: " + std::to_string(node.id));
+            SetError(outError, "Duplicate node id: " + std::to_string(node.id));
             return false;
         }
     }
@@ -280,11 +280,11 @@ bool ValidateBehaviorTreeAsset(const BehaviorTreeAsset& asset, std::string* outE
     // ルートは 1 個
     const std::vector<int> roots = asset.FindRootIds();
     if (roots.empty()) {
-        SetError(outError, "ルートノードがありません (親を持たないノードが 0 個)");
+        SetError(outError, "There is no root node (0 nodes without a parent).");
         return false;
     }
     if (roots.size() > 1) {
-        SetError(outError, "ルートノードが " + std::to_string(roots.size()) + " 個あります");
+        SetError(outError, "There are " + std::to_string(roots.size()) + " root nodes.");
         return false;
     }
 
@@ -296,8 +296,8 @@ bool ValidateBehaviorTreeAsset(const BehaviorTreeAsset& asset, std::string* outE
             continue;
         }
         if (!indexOfId.contains(node.parentId)) {
-            SetError(outError, "親 id " + std::to_string(node.parentId)
-                               + " が存在しません (node id " + std::to_string(node.id) + ")");
+            SetError(outError, "Parent id " + std::to_string(node.parentId)
+                               + " does not exist (node id " + std::to_string(node.id) + ")");
             return false;
         }
         ++childCount[node.parentId];
@@ -313,9 +313,9 @@ bool ValidateBehaviorTreeAsset(const BehaviorTreeAsset& asset, std::string* outE
         const auto it = childCount.find(node.id);
         const int actual = it == childCount.end() ? 0 : it->second;
         if (actual > maxChildren) {
-            SetError(outError, std::string(BTNodeTypeName(node.type)) + " は子を "
-                               + std::to_string(maxChildren) + " 個までしか持てませんが "
-                               + std::to_string(actual) + " 個あります (node id "
+            SetError(outError, std::string(BTNodeTypeName(node.type)) + " can have at most "
+                               + std::to_string(maxChildren) + " children, but it has "
+                               + std::to_string(actual) + " children (node id "
                                + std::to_string(node.id) + ")");
             return false;
         }
@@ -328,8 +328,8 @@ bool ValidateBehaviorTreeAsset(const BehaviorTreeAsset& asset, std::string* outE
         int current = node.id;
         while (current != 0) {
             if (!seen.insert(current).second) {
-                SetError(outError, "親子関係に循環があります (node id "
-                                   + std::to_string(node.id) + " を含む)");
+                SetError(outError, "The parent-child relation contains a cycle (includes node id "
+                                   + std::to_string(node.id) + ").");
                 return false;
             }
             const auto it = indexOfId.find(current);
@@ -353,7 +353,7 @@ bool ValidateBehaviorTreeAsset(const BehaviorTreeAsset& asset, std::string* outE
         }
 
         SetError(outError, std::string(BTNodeTypeName(node.type))
-                           + " は副作用を持つため abortMode を設定できません (node id "
+                           + " has side effects, so abortMode cannot be set (node id "
                            + std::to_string(node.id) + ")");
         return false;
     }
@@ -396,12 +396,12 @@ bool SaveBehaviorTreeAsset(const std::string& path, const BehaviorTreeAsset& ass
 
     std::ostringstream stream;
     stream << "# FBZZ Engine — Behavior Tree\n";
-    stream << "# ノードの木構造は parent / order が持つ。order が左→右の優先順位。\n\n";
+    stream << "# The tree structure is held by parent / order. A lower order has higher priority (left to right).\n\n";
     stream << root;
     stream << '\n';
 
     if (!util::file_io::WriteText(asset::ResolveAssetPath(path), stream.str())) {
-        SetError(outError, "Behavior Tree を書き込めませんでした: " + path);
+        SetError(outError, "Failed to write the Behavior Tree: " + path);
         return false;
     }
     return true;
@@ -412,13 +412,13 @@ bool ParseBehaviorTreeAsset(const std::string& path, BehaviorTreeAsset& out,
 {
     std::string text;
     if (!util::file_io::ReadText(asset::ResolveAssetPath(path), text)) {
-        SetError(outError, "Behavior Tree を読み取れませんでした: " + path);
+        SetError(outError, "Failed to read the Behavior Tree: " + path);
         return false;
     }
 
     toml::parse_result result = toml::parse(text);
     if (!result) {
-        SetError(outError, "Behavior Tree の TOML が不正です: "
+        SetError(outError, "The Behavior Tree TOML is invalid: "
                            + std::string(result.error().description()));
         return false;
     }
@@ -556,49 +556,49 @@ std::vector<BTWarning> CollectBehaviorTreeWarnings(const BehaviorTreeAsset& asse
 
         if (BTNodeIsComposite(node.type) && actual == 0) {
             warnings.push_back({ node.id, "empty-composite",
-                std::string(BTNodeTypeName(node.type)) + " に子がありません (常に失敗します)" });
+                std::string(BTNodeTypeName(node.type)) + " has no children (it always fails)." });
         }
         if (BTNodeIsDecorator(node.type) && actual == 0) {
             warnings.push_back({ node.id, "empty-decorator",
-                std::string(BTNodeTypeName(node.type)) + " に子がありません" });
+                std::string(BTNodeTypeName(node.type)) + " has no children." });
         }
         if (!hasKey(node.keyName)) {
             warnings.push_back({ node.id, "unresolved-key",
-                "Blackboard キー \"" + node.keyName + "\" が定義されていません" });
+                "Blackboard key \"" + node.keyName + "\" is not defined." });
         }
         if (!hasKey(node.moveTargetKey)) {
             warnings.push_back({ node.id, "unresolved-key",
-                "Blackboard キー \"" + node.moveTargetKey + "\" が定義されていません" });
+                "Blackboard key \"" + node.moveTargetKey + "\" is not defined." });
         }
         if (node.type == BTNodeType::Cooldown && node.duration <= 0.0f) {
             warnings.push_back({ node.id, "zero-cooldown",
-                "Cooldown の duration が 0 です (クールダウンとして機能しません)" });
+                "Cooldown duration is 0 (it does not work as a cooldown)." });
         }
         if (node.type == BTNodeType::RandomSelector && !node.childWeights.empty()) {
             const float total = std::accumulate(node.childWeights.begin(),
                                                 node.childWeights.end(), 0.0f);
             if (total <= 0.0f) {
                 warnings.push_back({ node.id, "zero-weights",
-                    "Random Selector の重み合計が 0 です (子が選ばれません)" });
+                    "Random Selector total weight is 0 (no child is chosen)." });
             }
         }
         if (node.type == BTNodeType::RunScript && node.scriptMethod.empty()) {
             warnings.push_back({ node.id, "empty-script-method",
-                "Run Script のメソッド名が空です" });
+                "Run Script method name is empty." });
         }
         if (node.type == BTNodeType::PlayAnimation && node.animatorTrigger.empty()) {
             warnings.push_back({ node.id, "empty-animator-trigger",
-                "Play Animation のトリガー名が空です (Animator へ何も送りません)" });
+                "Play Animation trigger name is empty (nothing is sent to the Animator)." });
         }
         if (node.type == BTNodeType::PlayAudio && node.soundPath.empty()) {
             warnings.push_back({ node.id, "empty-sound-path",
-                "Play Audio の soundPath が空です (音が鳴りません)" });
+                "Play Audio soundPath is empty (no sound is played)." });
         }
         // Wait は 0 秒だと 1 tick で Success する。「待つ」意図が消えているのに
         // 木としては成立するので、実行しても待たない理由が最後まで判らない。
         if (node.type == BTNodeType::Wait && node.duration <= 0.0f && node.durationRandom <= 0.0f) {
             warnings.push_back({ node.id, "zero-duration-wait",
-                "Wait の duration が 0 です (待機になりません)" });
+                "Wait duration is 0 (it does not wait)." });
         }
         // キーを引く種別で keyName が空 = 参照先が無い。unresolved-key (綴り違い) と
         // 区別して出す。直し方が違う (片方は改名、片方は設定) ため。
@@ -607,8 +607,8 @@ std::vector<BTWarning> CollectBehaviorTreeWarnings(const BehaviorTreeAsset& asse
                            || node.type == BTNodeType::SetBlackboard;
         if (needsKey && node.keyName.empty()) {
             warnings.push_back({ node.id, "missing-key",
-                std::string(BTNodeTypeName(node.type)) + " の keyName が空です "
-                "(参照先の Blackboard キーがありません)" });
+                std::string(BTNodeTypeName(node.type)) + " has an empty keyName "
+                "(there is no Blackboard key to refer to)." });
         }
 
         // 優先度に依存する検査
@@ -633,10 +633,10 @@ std::vector<BTWarning> CollectBehaviorTreeWarnings(const BehaviorTreeAsset& asse
                     continue;
                 }
                 warnings.push_back({ guard->id, "no-lower-priority-abort",
-                    "\"" + displayName(*guard) + "\" は Selector \"" + displayName(node)
-                    + "\" の高優先枝 (order " + std::to_string(list[index]->order)
-                    + ") を守る条件ですが abortMode が lowerPriority ではありません "
-                      "(下位の枝が Running 中は割り込めず、条件が真に立っても反応しません)" });
+                    "\"" + displayName(*guard) + "\" guards Selector \"" + displayName(node)
+                    + "\" high-priority branch (order " + std::to_string(list[index]->order)
+                    + "), but its abortMode is not lowerPriority "
+                      "(it cannot interrupt while a lower branch is Running, so it does not react even when the condition becomes true)." });
             }
         }
         // 後続の兄弟へ制御が渡らない子。木には見えているのに絶対に実行されない枝は、
@@ -646,12 +646,12 @@ std::vector<BTWarning> CollectBehaviorTreeWarnings(const BehaviorTreeAsset& asse
                 continue;
             }
             warnings.push_back({ list[index]->id, "unreachable-sibling",
-                "\"" + displayName(*list[index]) + "\" より後ろの "
+                "\"" + displayName(*list[index]) + "\" is followed by "
                 + std::to_string(list.size() - index - 1)
-                + " 個の枝は実行されません ("
+                + " branches that never run ("
                 + (node.type == BTNodeType::Selector
-                       ? "Selector は最初に Success した子で打ち切ります"
-                       : "Sequence はこの子が Running のまま先へ進みません")
+                       ? "Selector stops at the first child that succeeds"
+                       : "Sequence does not advance while this child stays Running")
                 + ")" });
         }
     }

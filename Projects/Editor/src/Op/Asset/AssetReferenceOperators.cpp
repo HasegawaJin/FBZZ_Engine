@@ -183,11 +183,11 @@ void RegisterAssetDependencyGraph(OperatorRegistry& registry)
     scan.exec = [state](OpContext& context, const OpArgs& args) {
         auto& ctx = context.ctx;
         if (ctx.projectRoot.empty()) {
-            return OpResult::Err("NO_PROJECT", "プロジェクトを開いてください。");
+            return OpResult::Err("NO_PROJECT", "Open a project.");
         }
         const auto root = assetrefs::NormalizeGraphGuid(args.GetString("guid"));
         if (root.empty()) {
-            return OpResult::Err("BAD_GUID", "guid は32桁の16進数です。");
+            return OpResult::Err("BAD_GUID", "guid must be a 32-digit hexadecimal number.");
         }
         AssetSearch::SetProjectRoot(ctx.projectRoot);
         auto job = std::make_unique<GraphJob>();
@@ -226,7 +226,7 @@ void RegisterAssetDependencyGraph(OperatorRegistry& registry)
         const auto found = std::find_if(state->jobs.begin(), state->jobs.end(), [id](const auto& candidate) { return candidate->id == id; });
         if (found == state->jobs.end() ||
             !util::path_util::SamePathText(context.ctx.projectRoot, (*found)->scan.Result().projectRoot)) {
-            return OpResult::Err("REFERENCE_JOB_NOT_FOUND", "現在のプロジェクトで新しい参照調査を開始してください。");
+            return OpResult::Err("REFERENCE_JOB_NOT_FOUND", "Start a new reference scan in the current project.");
         }
         auto& current = **found;
         if (!GraphStale(current)) {
@@ -249,7 +249,7 @@ void RegisterAssetReferenceOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Asset References";
         op.kind = name == "scan" ? OpKind::Action : OpKind::Query;
-        op.desc = "Find Referencesと同じ保存済みTOMLの直接参照を調べる。scanでjobを受け、statusを繰り返す。未保存・動的/外部/推移参照は対象外。stale/limited/finishedで調査範囲と鮮度を確認する。";
+        op.desc = "Finds direct references in saved TOML, the same as Find References. scan returns a job, then repeat status. Unsaved, dynamic, external and transitive references are out of scope. Check the scan range and freshness with stale/limited/finished.";
         if (name == "scan") {
             OpParam path;
             path.name = "path";
@@ -279,7 +279,7 @@ void RegisterAssetReferenceOperators(OperatorRegistry& registry)
             if (name == "scan") {
                 const std::string path = ResolveTarget(ctx, args.GetString("path"));
                 if (path.empty()) {
-                    return OpResult::Err("BAD_PATH", "Assets配下の参照対象を指定してください。");
+                    return OpResult::Err("BAD_PATH", "Specify a reference target under Assets.");
                 }
                 AssetSearch::SetProjectRoot(ctx.projectRoot);
                 auto created = std::make_unique<ReferenceJob>();
@@ -298,7 +298,7 @@ void RegisterAssetReferenceOperators(OperatorRegistry& registry)
                     }
                 }
                 if (!job) {
-                    return OpResult::Err("REFERENCE_JOB_NOT_FOUND", "その参照検索ジョブはありません。");
+                    return OpResult::Err("REFERENCE_JOB_NOT_FOUND", "There is no such reference search job.");
                 }
                 if (util::path_util::SamePathText(ctx.projectRoot, job->scan.Result().projectRoot)) {
                     job->scan.Advance(static_cast<std::size_t>(args.GetInt("maxFiles", 4)));

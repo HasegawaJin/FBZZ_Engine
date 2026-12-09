@@ -1044,7 +1044,7 @@ bool ApplyMove(const std::shared_ptr<MovePlan>& plan, bool apply, std::string& r
 {
     auto& ctx = *plan->context;
     if (!IsControlPointAuthoringAllowed(ctx) || ctx.activeScene->GetRenderSceneGeneration() != plan->sceneGeneration) {
-        reason = "制御点のSceneまたは編集状態が変わりました";
+        reason = "The control point scene or edit state changed";
         return false;
     }
     auto& scene = *ctx.activeScene;
@@ -1053,7 +1053,7 @@ bool ApplyMove(const std::shared_ptr<MovePlan>& plan, bool apply, std::string& r
             return RecordMatches(scene, record, !apply);
         }) || !SameAffectedObjects(CaptureAffectedObjects(scene, plan->records), expectedAffected)
         || !OwnersMatch(scene, apply ? plan->beforeOwners : plan->afterOwners, expectedAffected)) {
-        reason = "制御点、親の姿勢、接続設定が変更されています";
+        reason = "The control points, parent pose or connection settings have changed";
         return false;
     }
     for (const auto& record : plan->records)
@@ -1066,7 +1066,7 @@ bool ApplyMove(const std::shared_ptr<MovePlan>& plan, bool apply, std::string& r
                 scene.GetGameObject(record.entity)->transform.position = record.before.position;
             }
             scene::FlushWorldTransforms(scene);
-            reason = "接続されたScriptの参照を安全に確認できません";
+            reason = "Cannot safely verify the references of the connected Script";
             return false;
         }
     }
@@ -1082,18 +1082,18 @@ OpResult ExecuteMove(OpContext& context, const OpArgs& args)
     auto& ctx = context.ctx;
     const auto* moves = args.GetData("moves");
     if (!IsControlPointAuthoringAllowed(ctx) || !moves || !moves->IsArray() || moves->AsArray().empty()) {
-        return OpResult::Err("BAD_ARG", "movesに制御点とローカル位置を指定してください");
+        return OpResult::Err("BAD_ARG", "Specify control points and local positions in moves");
     }
     if (moves->AsArray().size() > scene::MAX_CONTROL_POINT_BINDINGS) {
-        return OpResult::Err("LIMIT", "一度に移動する制御点の上限を越えています");
+        return OpResult::Err("LIMIT", "Too many control points to move at once");
     }
     const auto sceneGeneration = ctx.activeScene->GetRenderSceneGeneration();
     uint64_t expected = 0;
     if (args.Has("scene") && (!ReadUnsigned(args.GetString("scene"), expected) || expected != sceneGeneration)) {
-        return OpResult::Err("STALE_SCENE", "制御点のSceneが変わりました");
+        return OpResult::Err("STALE_SCENE", "The control point scene changed");
     }
     if (args.Has("revision") && (!ReadUnsigned(args.GetString("revision"), expected) || expected != context.undo.GetRevision())) {
-        return OpResult::Err("STALE_HISTORY", "編集中にUndo履歴が変更されました");
+        return OpResult::Err("STALE_HISTORY", "The undo history changed during editing");
     }
     auto plan = std::make_shared<MovePlan>();
     plan->context = &ctx;
@@ -1104,24 +1104,24 @@ OpResult ExecuteMove(OpContext& context, const OpArgs& args)
         const auto* node = row.Find("node");
         auto* target = node && node->IsString() ? ctx.activeScene->FindByGuid(node->AsString()) : nullptr;
         if (!target || ctx.IsLocked(target->GetID())) {
-            return OpResult::Err("NO_TARGET", "移動する点が欠損またはロックされています");
+            return OpResult::Err("NO_TARGET", "A point to move is missing or locked");
         }
         if (!ValidHierarchy(*target)) {
-            return OpResult::Err("INVALID_TRANSFORM", "制御点または祖先のローカル姿勢が不正です");
+            return OpResult::Err("INVALID_TRANSFORM", "The local pose of a control point or ancestor is invalid");
         }
         if (!ids.insert(EntityKey(target->GetID())).second) {
-            return OpResult::Err("DUPLICATE_TARGET", "同じ点を複数回指定できません");
+            return OpResult::Err("DUPLICATE_TARGET", "The same point cannot be specified more than once");
         }
         auto record = CaptureRecord(*ctx.activeScene, *target);
         if (!math::IsFinite(record.before.position) || !Invertible(record.before)
             || (record.parent.IsValid() && !Invertible(record.parentTransform))) {
-            return OpResult::Err("INVALID_TRANSFORM", "制御点または親のTransformが不正です");
+            return OpResult::Err("INVALID_TRANSFORM", "The Transform of a control point or parent is invalid");
         }
         if (!ReadVector(row.Find("position"), record.afterPosition)) {
-            return OpResult::Err("BAD_POSITION", "positionは有限なローカル座標3成分です");
+            return OpResult::Err("BAD_POSITION", "position must be 3 finite local coordinates");
         }
         if (const auto* before = row.Find("expectedPosition")) {
-            constexpr char STALE_TARGET_MESSAGE[] = "制御点の開始姿勢または寿命が変わりました";
+            constexpr char STALE_TARGET_MESSAGE[] = "The start pose or lifetime of a control point changed";
             const auto* lifetimeValue = row.Find("markerLifetime");
             const auto* generationValue = row.Find("entityGeneration");
             const auto* parent = row.Find("parent");
@@ -1152,12 +1152,12 @@ OpResult ExecuteMove(OpContext& context, const OpArgs& args)
         plan->records.push_back(std::move(record));
     }
     if (!marker) {
-        return OpResult::Err("NO_TARGET_POINT", "TargetPointを含む選択が必要です");
+        return OpResult::Err("NO_TARGET_POINT", "A selection containing a TargetPoint is required");
     }
     for (const auto& record : plan->records) {
         for (const auto* parent = ctx.activeScene->GetGameObject(record.entity)->GetParent(); parent; parent = parent->GetParent())
             if (ids.contains(EntityKey(parent->GetID()))) {
-                return OpResult::Err("ANCESTOR_TARGET", "選択した祖先と子へ二重に移動を適用できません");
+                return OpResult::Err("ANCESTOR_TARGET", "A move cannot be applied twice to a selected ancestor and its child");
             }
     }
     OpResult result;
@@ -1169,7 +1169,7 @@ OpResult ExecuteMove(OpContext& context, const OpArgs& args)
     scene::FlushWorldTransforms(*ctx.activeScene);
     plan->beforeAffected = CaptureAffectedObjects(*ctx.activeScene, plan->records);
     if (!CaptureOwners(*ctx.activeScene, plan->beforeAffected, plan->beforeOwners)) {
-        return OpResult::Err("REFERENCE_SCAN_FAILED", "接続されたScriptの参照を安全に確認できません");
+        return OpResult::Err("REFERENCE_SCAN_FAILED", "Cannot safely verify the references of the connected Script");
     }
     auto command = std::make_unique<CheckedLambdaCommand>("Move Target Points", [plan](std::string& reason) { return ApplyMove(plan, true, reason); }, [plan](std::string& reason) { return ApplyMove(plan, false, reason); });
     std::string reason;
@@ -1210,13 +1210,13 @@ void RegisterTargetPointMoveOperator(OperatorRegistry& registry)
     op.id = "target_point.move";
     op.label = "Move Target Points";
     op.category = "Control Points";
-    op.desc = "制御点のローカル位置を一括変更し、一件の検証付きUndoにする。";
+    op.desc = "Changes control point local positions in bulk as a single validated undo.";
     op.kind = OpKind::Mutation;
     op.undoLabel = "Move Target Points";
     OpParam moves;
     moves.name = "moves";
     moves.type = OpParamType::Data;
-    moves.desc = "{node,position}の配列。候補編集は開始姿勢と寿命も渡す。";
+    moves.desc = "Array of {node,position}. Candidate edits also pass the start pose and lifetime.";
     OpParam scene;
     scene.name = "scene";
     scene.type = OpParamType::String;
@@ -1234,12 +1234,12 @@ void RegisterTargetPointMoveOperator(OperatorRegistry& registry)
     connections.id = "target_point.inspect_connections";
     connections.label = "Inspect Target Point Connections";
     connections.category = "Control Points";
-    connections.desc = "配置点への参照を持つオブジェクトを調べる。親子関係だけの接続は含めない。";
+    connections.desc = "Finds objects that reference the placement point. Connections through parenting alone are not included.";
     connections.kind = OpKind::Query;
     OpParam target;
     target.name = "target";
     target.type = OpParamType::NodeId;
-    target.desc = "同じSceneのTargetPoint GUID";
+    target.desc = "TargetPoint GUID in the same Scene";
     connections.params = {target};
     connections.poll = [](const OpContext& context, const OpArgs&) { return context.ctx.activeScene != nullptr; };
     // 明示確認時だけSceneを走査する。保存済みScriptのGUID文字列は保守的な参照候補として扱う。
@@ -1248,7 +1248,7 @@ void RegisterTargetPointMoveOperator(OperatorRegistry& registry)
         auto& scene = *context.ctx.activeScene;
         auto* point = scene.FindByGuid(args.GetString("target"));
         if (!point || !point->GetComponent<scene::TargetPointComponent>()) {
-            return OpResult::Err("NO_TARGET_POINT", "確認するTargetPointが見つかりません");
+            return OpResult::Err("NO_TARGET_POINT", "The TargetPoint to check was not found");
         }
         AffectedTargets affected;
         affected.guids.insert(point->instanceId);
@@ -1258,7 +1258,7 @@ void RegisterTargetPointMoveOperator(OperatorRegistry& registry)
             OwnerStamp stamp;
             bool hasReferences = false;
             if (!CaptureOwner(scene, object, affected, stamp, hasReferences)) {
-                return OpResult::Err("REFERENCE_INSPECTION_FAILED", "参照の確認を完了できません");
+                return OpResult::Err("REFERENCE_INSPECTION_FAILED", "Cannot finish checking the references");
             }
             if (!hasReferences) {
                 continue;

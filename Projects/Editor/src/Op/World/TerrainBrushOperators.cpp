@@ -96,16 +96,16 @@ bool ReadTerrainBrush(const OpArgs& args, TerrainBrush& outBrush, std::string& o
         } else if (falloff == "gaussian") {
             outBrush.falloff = TerrainFalloff::Gaussian;
         } else {
-            outError = "falloff は linear / smooth / gaussian です";
+            outError = "falloff must be linear / smooth / gaussian.";
             return false;
         }
     }
     if (!(outBrush.radius > 0.0f) || outBrush.radius > 500.0f) {
-        outError = "radius は 0 より大きく 500 以下で指定してください";
+        outError = "radius must be greater than 0 and at most 500.";
         return false;
     }
     if (!(outBrush.strength > 0.0f) || outBrush.strength > 1.0f) {
-        outError = "strength は 0 より大きく 1 以下で指定してください";
+        outError = "strength must be greater than 0 and at most 1.";
         return false;
     }
     return true;
@@ -119,49 +119,49 @@ bool ReadTerrainSculptParams(const OpArgs& args, TerrainBrush& outBrush, std::st
     double value = 0.0;
     if (ReadNumber(args, "noiseScale", value)) {
         if (!(value > 0.0) || value > 1000.0) {
-            outError = "noiseScale は 0 より大きく 1000 以下 [m] で指定してください";
+            outError = "noiseScale must be greater than 0 and at most 1000 [m].";
             return false;
         }
         outBrush.noiseScale = static_cast<float>(value);
     }
     if (ReadNumber(args, "noiseOctaves", value)) {
         if (value < 1.0 || value > 8.0) {
-            outError = "noiseOctaves は 1〜8 で指定してください";
+            outError = "noiseOctaves must be in the range 1-8.";
             return false;
         }
         outBrush.noiseOctaves = static_cast<int>(value);
     }
     if (ReadSeedNumber(args, "seed", value)) {
         if (value < 0.0 || value > 4294967295.0) {
-            outError = "seed は 0〜4294967295 の整数で指定してください";
+            outError = "seed must be an integer in the range 0-4294967295.";
             return false;
         }
         outBrush.seed = static_cast<std::uint32_t>(value);
     }
     if (ReadNumber(args, "terraceStep", value)) {
         if (!(value > 0.0) || value > 1000.0) {
-            outError = "terraceStep は 0 より大きく 1000 以下 [m] で指定してください";
+            outError = "terraceStep must be greater than 0 and at most 1000 [m].";
             return false;
         }
         outBrush.terraceStep = static_cast<float>(value);
     }
     if (ReadNumber(args, "terraceSharpness", value)) {
         if (value < 0.0 || value > 1.0) {
-            outError = "terraceSharpness は 0〜1 で指定してください";
+            outError = "terraceSharpness must be in the range 0-1.";
             return false;
         }
         outBrush.terraceSharpness = static_cast<float>(value);
     }
     if (ReadNumber(args, "talus", value)) {
         if (!(value > 0.0) || !(value < 90.0)) {
-            outError = "talus は 0 より大きく 90 未満 [度] で指定してください";
+            outError = "talus must be greater than 0 and less than 90 [degrees].";
             return false;
         }
         outBrush.talusDegrees = static_cast<float>(value);
     }
     if (ReadNumber(args, "droplets", value)) {
         if (value < 1.0 || value > 4096.0) {
-            outError = "droplets は 1〜4096 で指定してください";
+            outError = "droplets must be in the range 1-4096.";
             return false;
         }
         outBrush.erosionDroplets = static_cast<int>(value);
@@ -229,7 +229,7 @@ EditorOperator MakeTerrainBrushOperator(const char* id, const char* label, const
 
 OpParam NodeFilterParameter()
 {
-    return MakeParam("node", OpParamType::String, "この instanceId の Terrain だけを対象にする。省略するとブラシ範囲に重なる全 Terrain");
+    return MakeParam("node", OpParamType::String, "Targets only the Terrain with this instanceId. If omitted, all Terrains overlapping the brush range.");
 }
 
 /// @brief sculpt と paint の共通の流れ。op 固有の部分だけ isSculpt で分ける。
@@ -237,10 +237,10 @@ OpResult ExecBrushStroke(OpContext& context, const OpArgs& args, bool isSculpt)
 {
     scene::Scene* scene = context.ctx.activeScene;
     if (scene == nullptr) {
-        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "There is no active scene.");
     }
     if (!args.Has("position")) {
-        return OpResult::Err("BAD_ARG", "position ([x,y,z] ワールド座標) が必要です");
+        return OpResult::Err("BAD_ARG", "position ([x,y,z] world coordinates) is required.");
     }
     const math::Vector3 center = args.GetVec3("position");
     TerrainBrush brush;
@@ -256,8 +256,8 @@ OpResult ExecBrushStroke(OpContext& context, const OpArgs& args, bool isSculpt)
     const std::string restrictTo = args.GetString("node");
     std::vector<TerrainHit> hits = CollectTerrainsUnderBrush(*scene, center, brush.radius, restrictTo);
     if (hits.empty()) {
-        return NoTerrainError(restrictTo, "その位置に重なる TerrainComponent がありません",
-                              "指定ノードの Terrain はブラシ範囲と重なりません: ");
+        return NoTerrainError(restrictTo, "No TerrainComponent overlaps that position.",
+                              "The Terrain of the specified node does not overlap the brush range: ");
     }
 
     TerrainSculptOp sculptOp = TerrainSculptOp::Raise;
@@ -285,7 +285,7 @@ OpResult ExecBrushStroke(OpContext& context, const OpArgs& args, bool isSculpt)
             sculptOp = TerrainSculptOp::Terrace;
         } else {
             return OpResult::Err("BAD_ARG",
-                "op は raise/lower/smooth/flatten/stamp/noise/thermalErosion/hydraulicErosion/terrace です");
+                "op must be raise/lower/smooth/flatten/stamp/noise/thermalErosion/hydraulicErosion/terrace.");
         }
         std::string paramError;
         if (!ReadTerrainSculptParams(args, brush, paramError)) {
@@ -304,16 +304,16 @@ OpResult ExecBrushStroke(OpContext& context, const OpArgs& args, bool isSculpt)
         // 層数は Terrain ごとに可変。番号の範囲は基準になる先頭の Terrain で決める。
         const int layerCount = hits.front().terrain->LayerCount();
         if (layerCount <= 0) {
-            return OpResult::Err("NO_LAYER", "Terrain に層がありません。terrain_set_layer_material で layer=0 を追加してください");
+            return OpResult::Err("NO_LAYER", "The Terrain has no layers. Add layer=0 with terrain_set_layer_material.");
         }
-        const std::string layerRange = "0〜" + std::to_string(layerCount - 1);
+        const std::string layerRange = "0-" + std::to_string(layerCount - 1);
         if (!args.Has("layer")) {
-            return OpResult::Err("BAD_ARG", "layer (" + layerRange + ") が必要です");
+            return OpResult::Err("BAD_ARG", "layer (" + layerRange + ") is required");
         }
         paintLayer = args.GetInt("layer");
         if (paintLayer < 0 || paintLayer >= layerCount) {
-            return OpResult::Err("BAD_ARG", "layer は " + layerRange + " です (Terrain " + hits.front().go->instanceId
-                + " の層数 " + std::to_string(layerCount) + ")");
+            return OpResult::Err("BAD_ARG", "layer must be in the range " + layerRange + " (Terrain " + hits.front().go->instanceId
+                + " layer count: " + std::to_string(layerCount) + ")");
         }
     }
 
@@ -350,7 +350,7 @@ OpResult ExecBrushStroke(OpContext& context, const OpArgs& args, bool isSculpt)
         touched.push_back(hit.go->instanceId);
     }
     if (touched.empty()) {
-        return OpResult::Err("NO_TERRAIN", "塗る対象のレイヤーを持つ Terrain がありません");
+        return OpResult::Err("NO_TERRAIN", "No Terrain has the layer to paint.");
     }
 
     OpData detail = OpData::MakeObject();
@@ -372,24 +372,24 @@ OpResult ExecBrushStroke(OpContext& context, const OpArgs& args, bool isSculpt)
 void RegisterSculptOperator(OperatorRegistry& registry)
 {
     EditorOperator op = MakeTerrainBrushOperator("terrain.sculpt", "Sculpt Terrain",
-        "ブラシ 1 ストローク分で地形の高さを彫る。op は raise / lower / smooth / flatten / stamp / noise / thermalErosion / hydraulicErosion / terrace。",
+        "Sculpts the terrain height with one brush stroke. op is raise / lower / smooth / flatten / stamp / noise / thermalErosion / hydraulicErosion / terrace.",
         "Sculpt Terrain");
     op.params = {
         NodeFilterParameter(),
-        MakeParam("position", OpParamType::Vec3, "ブラシ中心 [x,y,z] (ワールド座標)"),
-        MakeParam("radius", OpParamType::Float, "ブラシ半径 (0 より大きく 500 以下)"),
-        MakeParam("strength", OpParamType::Float, "強さ (0 より大きく 1 以下)"),
-        MakeParam("falloff", OpParamType::String, "減衰 linear / smooth / gaussian"),
-        MakeParam("iterations", OpParamType::Int, "押し続けた回数相当 (1〜64)"),
-        MakeParam("operation", OpParamType::String, "彫り方。省略すると raise"),
-        MakeParam("targetHeight", OpParamType::Float, "flatten の基準高さ。省略するとブラシ中心の現在高さ"),
-        MakeParam("noiseScale", OpParamType::Float, "noise の最も粗い周期 [m]"),
-        MakeParam("noiseOctaves", OpParamType::Float, "noise のオクターブ数 (1〜8)"),
-        MakeParam("seed", OpParamType::Data, "noise / hydraulicErosion の乱数の種 (0〜4294967295)"),
-        MakeParam("terraceStep", OpParamType::Float, "terrace の段の高さ [m]"),
-        MakeParam("terraceSharpness", OpParamType::Float, "terrace の段の鋭さ (0〜1)"),
-        MakeParam("talus", OpParamType::Float, "thermalErosion の安息角 [度]"),
-        MakeParam("droplets", OpParamType::Float, "hydraulicErosion の水滴の数 (1〜4096)"),
+        MakeParam("position", OpParamType::Vec3, "Brush center [x,y,z] (world coordinates)"),
+        MakeParam("radius", OpParamType::Float, "Brush radius (greater than 0 and at most 500)"),
+        MakeParam("strength", OpParamType::Float, "Strength (greater than 0 and at most 1)"),
+        MakeParam("falloff", OpParamType::String, "Falloff: linear / smooth / gaussian"),
+        MakeParam("iterations", OpParamType::Int, "Equivalent number of times the brush is held down (1-64)"),
+        MakeParam("operation", OpParamType::String, "How to sculpt. Defaults to raise if omitted"),
+        MakeParam("targetHeight", OpParamType::Float, "Base height for flatten. If omitted, the current height at the brush center"),
+        MakeParam("noiseScale", OpParamType::Float, "Coarsest period of the noise [m]"),
+        MakeParam("noiseOctaves", OpParamType::Float, "Number of noise octaves (1-8)"),
+        MakeParam("seed", OpParamType::Data, "Random seed for noise / hydraulicErosion (0-4294967295)"),
+        MakeParam("terraceStep", OpParamType::Float, "Step height of terrace [m]"),
+        MakeParam("terraceSharpness", OpParamType::Float, "Step sharpness of terrace (0-1)"),
+        MakeParam("talus", OpParamType::Float, "Angle of repose for thermalErosion [degrees]"),
+        MakeParam("droplets", OpParamType::Float, "Number of water droplets for hydraulicErosion (1-4096)"),
     };
     op.exec = [](OpContext& context, const OpArgs& args) { return ExecBrushStroke(context, args, true); };
     registry.Register(std::move(op));
@@ -398,16 +398,16 @@ void RegisterSculptOperator(OperatorRegistry& registry)
 void RegisterPaintOperator(OperatorRegistry& registry)
 {
     EditorOperator op = MakeTerrainBrushOperator("terrain.paint", "Paint Terrain",
-        "ブラシ 1 ストローク分で地形のレイヤーを塗る。塗る層は Terrain ごとに同じマテリアルの層へ解決する。",
+        "Paints a terrain layer with one brush stroke. The layer to paint is resolved to the layer with the same material on each Terrain.",
         "Paint Terrain");
     op.params = {
         NodeFilterParameter(),
-        MakeParam("position", OpParamType::Vec3, "ブラシ中心 [x,y,z] (ワールド座標)"),
-        MakeParam("radius", OpParamType::Float, "ブラシ半径 (0 より大きく 500 以下)"),
-        MakeParam("strength", OpParamType::Float, "強さ (0 より大きく 1 以下)"),
-        MakeParam("falloff", OpParamType::String, "減衰 linear / smooth / gaussian"),
-        MakeParam("iterations", OpParamType::Int, "押し続けた回数相当 (1〜64)"),
-        MakeParam("layer", OpParamType::Int, "塗る層の番号"),
+        MakeParam("position", OpParamType::Vec3, "Brush center [x,y,z] (world coordinates)"),
+        MakeParam("radius", OpParamType::Float, "Brush radius (greater than 0 and at most 500)"),
+        MakeParam("strength", OpParamType::Float, "Strength (greater than 0 and at most 1)"),
+        MakeParam("falloff", OpParamType::String, "Falloff: linear / smooth / gaussian"),
+        MakeParam("iterations", OpParamType::Int, "Equivalent number of times the brush is held down (1-64)"),
+        MakeParam("layer", OpParamType::Int, "Index of the layer to paint"),
     };
     op.exec = [](OpContext& context, const OpArgs& args) { return ExecBrushStroke(context, args, false); };
     registry.Register(std::move(op));
@@ -417,22 +417,22 @@ void RegisterPaintOperator(OperatorRegistry& registry)
 void RegisterRampOperator(OperatorRegistry& registry)
 {
     EditorOperator op = MakeTerrainBrushOperator("terrain.ramp", "Ramp Terrain",
-        "始点から終点へ線形に傾く坂を 1 ストロークで作る。", "Ramp Terrain");
+        "Creates a ramp that slopes linearly from the start to the end in one stroke.", "Ramp Terrain");
     op.params = {
         NodeFilterParameter(),
-        MakeParam("start", OpParamType::Vec3, "坂の始点 [x,y,z] (ワールド座標)"),
-        MakeParam("end", OpParamType::Vec3, "坂の終点 [x,y,z] (ワールド座標)"),
-        MakeParam("radius", OpParamType::Float, "坂の幅の半分 (0 より大きく 500 以下)"),
-        MakeParam("strength", OpParamType::Float, "強さ (0 より大きく 1 以下)"),
-        MakeParam("falloff", OpParamType::String, "減衰 linear / smooth / gaussian"),
+        MakeParam("start", OpParamType::Vec3, "Ramp start [x,y,z] (world coordinates)"),
+        MakeParam("end", OpParamType::Vec3, "Ramp end [x,y,z] (world coordinates)"),
+        MakeParam("radius", OpParamType::Float, "Half the ramp width (greater than 0 and at most 500)"),
+        MakeParam("strength", OpParamType::Float, "Strength (greater than 0 and at most 1)"),
+        MakeParam("falloff", OpParamType::String, "Falloff: linear / smooth / gaussian"),
     };
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
         scene::Scene* scene = context.ctx.activeScene;
         if (scene == nullptr) {
-            return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+            return OpResult::Err("NO_SCENE", "There is no active scene.");
         }
         if (!args.Has("start") || !args.Has("end")) {
-            return OpResult::Err("BAD_ARG", "start と end ([x,y,z] ワールド座標) が必要です");
+            return OpResult::Err("BAD_ARG", "start and end ([x,y,z] world coordinates) are required.");
         }
         const math::Vector3 start = args.GetVec3("start");
         const math::Vector3 end = args.GetVec3("end");
@@ -444,10 +444,10 @@ void RegisterRampOperator(OperatorRegistry& registry)
         const math::Vector3 delta = end - start;
         const float horizontalLength = std::sqrt(delta.x * delta.x + delta.z * delta.z);
         if (!(horizontalLength > 0.001f)) {
-            return OpResult::Err("BAD_ARG", "start と end が水平方向に同じ位置です (坂の向きが決まりません)");
+            return OpResult::Err("BAD_ARG", "start and end are at the same horizontal position (the ramp direction is undefined).");
         }
         if (horizontalLength > 5000.0f) {
-            return OpResult::Err("BAD_ARG", "start と end の水平距離は 5000 m 以下で指定してください");
+            return OpResult::Err("BAD_ARG", "The horizontal distance between start and end must be at most 5000 m.");
         }
 
         // 線分を包む円 (中点 + 半長 + radius) で重なる Terrain を拾う。多めに拾っても坂の外は変わらない。
@@ -456,8 +456,8 @@ void RegisterRampOperator(OperatorRegistry& registry)
         std::vector<TerrainHit> hits =
             CollectTerrainsUnderBrush(*scene, middle, horizontalLength * 0.5f + brush.radius, restrictTo);
         if (hits.empty()) {
-            return NoTerrainError(restrictTo, "坂の範囲に重なる TerrainComponent がありません",
-                                  "指定ノードの Terrain は坂の範囲と重なりません: ");
+            return NoTerrainError(restrictTo, "No TerrainComponent overlaps the ramp range.",
+                                  "The Terrain of the specified node does not overlap the ramp range: ");
         }
 
         std::vector<TerrainSnapshot> before;
@@ -488,21 +488,21 @@ void RegisterRampOperator(OperatorRegistry& registry)
 void RegisterHoleOperator(OperatorRegistry& registry)
 {
     EditorOperator op = MakeTerrainBrushOperator("terrain.hole", "Cut Terrain Hole",
-        "ブラシ円にセル中心が入るセルの穴を開ける。erase=true で穴を埋める。掘った後は navmesh.bake が要る。",
+        "Digs holes in cells whose centers fall inside the brush circle. erase=true fills the holes. navmesh.bake is needed after digging.",
         "Cut Terrain Hole");
     op.params = {
         NodeFilterParameter(),
-        MakeParam("position", OpParamType::Vec3, "ブラシ中心 [x,y,z] (ワールド座標)"),
-        MakeParam("radius", OpParamType::Float, "ブラシ半径 (0 より大きく 500 以下)"),
-        MakeParam("erase", OpParamType::Bool, "true で穴を埋める"),
+        MakeParam("position", OpParamType::Vec3, "Brush center [x,y,z] (world coordinates)"),
+        MakeParam("radius", OpParamType::Float, "Brush radius (greater than 0 and at most 500)"),
+        MakeParam("erase", OpParamType::Bool, "true fills the holes"),
     };
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
         scene::Scene* scene = context.ctx.activeScene;
         if (scene == nullptr) {
-            return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+            return OpResult::Err("NO_SCENE", "There is no active scene.");
         }
         if (!args.Has("position")) {
-            return OpResult::Err("BAD_ARG", "position ([x,y,z] ワールド座標) が必要です");
+            return OpResult::Err("BAD_ARG", "position ([x,y,z] world coordinates) is required.");
         }
         const math::Vector3 center = args.GetVec3("position");
         TerrainBrush brush;
@@ -510,15 +510,15 @@ void RegisterHoleOperator(OperatorRegistry& registry)
             brush.radius = args.GetFloat("radius");
         }
         if (!(brush.radius > 0.0f) || brush.radius > 500.0f) {
-            return OpResult::Err("BAD_ARG", "radius は 0 より大きく 500 以下で指定してください");
+            return OpResult::Err("BAD_ARG", "radius must be greater than 0 and at most 500.");
         }
         const bool erase = args.GetBool("erase");
 
         const std::string restrictTo = args.GetString("node");
         std::vector<TerrainHit> hits = CollectTerrainsUnderBrush(*scene, center, brush.radius, restrictTo);
         if (hits.empty()) {
-            return NoTerrainError(restrictTo, "その位置に重なる TerrainComponent がありません",
-                                  "指定ノードの Terrain はブラシ範囲と重なりません: ");
+            return NoTerrainError(restrictTo, "No TerrainComponent overlaps that position.",
+                                  "The Terrain of the specified node does not overlap the brush range: ");
         }
 
         std::vector<TerrainSnapshot> before;
@@ -535,8 +535,8 @@ void RegisterHoleOperator(OperatorRegistry& registry)
         }
         if (after.empty()) {
             return OpResult::Err("NO_CHANGE", erase
-                ? "ブラシ範囲に消せる穴がありません (セル中心が円に入るセルだけが対象です)"
-                : "ブラシ範囲に新しく穴を開けるセルがありません (既に穴か、radius がセルより小さい)");
+                ? "There are no holes to erase in the brush range (only cells whose centers fall inside the circle are affected)."
+                : "There are no cells to newly dig in the brush range (already holes, or radius is smaller than a cell).");
         }
         OpData detail = OpData::MakeObject();
         detail.Set("terrains", std::move(terrainIds));
@@ -553,43 +553,43 @@ void RegisterHoleOperator(OperatorRegistry& registry)
 void RegisterSetLayerMaterialOperator(OperatorRegistry& registry)
 {
     EditorOperator op = MakeTerrainBrushOperator("terrain.set_layer_material", "Set Terrain Layer Material",
-        "Terrain の層へ .mat を割り当てる。layer が層数と同じなら末尾へ追加する。Undo は追加した層を消す (差し替えなら旧 .mat へ戻す)。",
+        "Assigns a .mat to a Terrain layer. If layer equals the layer count, it is appended at the end. Undo removes the added layer (for a replacement, it restores the old .mat).",
         "Set Terrain Layer Material");
-    OpParam node = MakeParam("node", OpParamType::NodeId, "TerrainComponent を持つ GameObject");
+    OpParam node = MakeParam("node", OpParamType::NodeId, "GameObject that has a TerrainComponent");
     node.required = true;
     op.params = {
         node,
-        MakeParam("layer", OpParamType::Int, "層の番号 (層数と同じなら末尾へ追加)"),
-        MakeParam("material", OpParamType::String, "projectRoot 配下の .mat。空なら層を空にする"),
+        MakeParam("layer", OpParamType::Int, "Layer index (appended at the end if equal to the layer count)"),
+        MakeParam("material", OpParamType::String, ".mat under projectRoot. Empty clears the layer"),
     };
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
         EditorContext& ctx = context.ctx;
         scene::Scene* scene = ctx.activeScene;
         if (scene == nullptr) {
-            return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+            return OpResult::Err("NO_SCENE", "There is no active scene.");
         }
         const std::string id = args.GetString("node");
         scene::GameObject* go = scene->FindByGuid(id);
         if (go == nullptr) {
-            return OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
+            return OpResult::Err("NODE_NOT_FOUND", "NodeId not found: " + id);
         }
         auto* terrain = go->GetComponent<scene::TerrainComponent>();
         if (terrain == nullptr) {
-            return OpResult::Err("NOT_PRESENT", "TerrainComponent が装着されていません");
+            return OpResult::Err("NOT_PRESENT", "TerrainComponent is not attached.");
         }
         // layer == 層数 は末尾への追加。Undo は追加した層を消す (差し替えなら旧 .mat へ戻す)。
         const int layerCount = terrain->LayerCount();
-        const std::string layerRange = "0〜" + std::to_string(layerCount);
+        const std::string layerRange = "0-" + std::to_string(layerCount);
         if (!args.Has("layer")) {
-            return OpResult::Err("BAD_ARG", "layer (" + layerRange + "。" + std::to_string(layerCount) + " で末尾に追加) が必要です");
+            return OpResult::Err("BAD_ARG", "layer (" + layerRange + "; " + std::to_string(layerCount) + " appends to the end) is required");
         }
         const int layer = args.GetInt("layer");
         if (layer < 0 || layer > layerCount) {
-            return OpResult::Err("BAD_ARG", "layer は " + layerRange + " です (" + std::to_string(layerCount) + " で末尾に追加)");
+            return OpResult::Err("BAD_ARG", "layer must be in the range " + layerRange + " (" + std::to_string(layerCount) + " appends to the end)");
         }
         const bool appends = (layer == layerCount);
         if (appends && layerCount >= scene::TERRAIN_MAX_LAYERS) {
-            return OpResult::Err("LAYER_LIMIT", "層数が上限 (" + std::to_string(scene::TERRAIN_MAX_LAYERS) + ") に達しています");
+            return OpResult::Err("LAYER_LIMIT", "The layer count has reached the limit (" + std::to_string(scene::TERRAIN_MAX_LAYERS) + ").");
         }
         const std::string materialPath = args.GetString("material");
         if (!materialPath.empty()) {
@@ -597,11 +597,11 @@ void RegisterSetLayerMaterialOperator(OperatorRegistry& registry)
             std::string relative;
             if (!ResolveProjectFile(ctx, materialPath, resolved, relative)
                 || asset::ClassifyAssetExtension(util::path_util::ToUtf8(resolved.extension())) != asset::AssetKind::Material) {
-                return OpResult::Err("BAD_PATH", "material は projectRoot 配下の .mat で指定してください");
+                return OpResult::Err("BAD_PATH", "material must be a .mat under projectRoot.");
             }
             std::error_code ec;
             if (!std::filesystem::is_regular_file(resolved, ec)) {
-                return OpResult::Err("MATERIAL_NOT_FOUND", "マテリアルが見つかりません: " + relative);
+                return OpResult::Err("MATERIAL_NOT_FOUND", "Material not found: " + relative);
             }
         }
         const std::string oldMaterial = appends ? std::string{} : terrain->layerMaterials[static_cast<size_t>(layer)];

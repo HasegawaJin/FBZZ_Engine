@@ -16,12 +16,12 @@ namespace fbzz::editor::animator_op {
 
 OpParam DryRunParam()
 {
-    return MakeParam("dryRun", OpParamType::Bool, "true なら検証だけ行い、状態を変えずに実行予定を返す (バスの dryRun 用)");
+    return MakeParam("dryRun", OpParamType::Bool, "If true, only validates and returns what would be done without changing state (for the bus dryRun)");
 }
 
 OpParam NodeParam()
 {
-    return MakeParam("node", OpParamType::NodeId, "対象の Animator を持つ GameObject。省略すると選択中のもの");
+    return MakeParam("node", OpParamType::NodeId, "GameObject that has the target Animator. Defaults to the selected one");
 }
 
 EditorOperator MakeDeferredMutation(const char* id, const char* label, const char* desc, const char* undoLabel)
@@ -41,18 +41,18 @@ bool ResolveAnimatorTarget(const OpContext& context, const OpArgs& args, Animato
 {
     EditorContext& ctx = context.ctx;
     if (ctx.activeScene == nullptr) {
-        error = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        error = OpResult::Err("NO_SCENE", "There is no active scene.");
         return false;
     }
     const std::string id = args.GetString("node");
     scene::GameObject* owner = id.empty() ? ctx.GetSelectedGO() : ctx.activeScene->FindByGuid(id);
     if (owner == nullptr) {
-        error = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
+        error = OpResult::Err("NODE_NOT_FOUND", "NodeId not found: " + id);
         return false;
     }
     scene::AnimatorComponent* animator = owner->GetComponent<scene::AnimatorComponent>();
     if (animator == nullptr) {
-        error = OpResult::Err("NOT_PRESENT", "AnimatorComponent が装着されていません");
+        error = OpResult::Err("NOT_PRESENT", "No AnimatorComponent is attached.");
         return false;
     }
     target.animator   = animator;
@@ -252,12 +252,12 @@ OpData BuildAnimatorStateData(const scene::AnimatorComponent& animator)
 bool ResolveAvatarMaskPath(const EditorContext& ctx, const std::string& path, std::string& outAbsPath, OpResult& error)
 {
     if (path.empty()) {
-        error = OpResult::Err("BAD_ARG", "path が必要です");
+        error = OpResult::Err("BAD_ARG", "path is required.");
         return false;
     }
     const std::string lower = util::StringUtils::ToLower(util::path_util::GetExtension(path));
     if (lower != ".mask") {
-        error = OpResult::Err("BAD_ARG", "path は .mask である必要があります: " + path);
+        error = OpResult::Err("BAD_ARG", "path must be a .mask: " + path);
         return false;
     }
     // "Assets/..." 相対も絶対も受ける。projectRoot 配下へ閉じ込める。

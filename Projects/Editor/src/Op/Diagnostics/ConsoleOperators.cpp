@@ -15,7 +15,7 @@ void ConsolePanel::OnRegisterOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Console";
         op.kind = name == "inspect" ? OpKind::Query : OpKind::Action;
-        op.desc = "現在の検索・レベル・Collapseを反映した行を返す。設定はworkspace.settings.configure。selectは通し番号の配列で選択し、selectedTextでコピー内容を得る。clearは保持ログを消去する。";
+        op.desc = "Returns the rows that reflect the current search, level and Collapse. Configure them with workspace.settings.configure. select selects by an array of sequence numbers, and selectedText returns the text to copy. clear erases the retained log.";
         if (name == "inspect") {
             for (const char* key : {"offset", "limit"}) {
                 OpParam p;
@@ -43,13 +43,13 @@ void ConsolePanel::OnRegisterOperators(OperatorRegistry& registry)
             if (name == "select") {
                 const auto* sequences = args.GetData("sequences");
                 if (!sequences || !sequences->IsArray() || sequences->AsArray().size() > ConsoleSink::MAX_ENTRIES) {
-                    return OpResult::Err("BAD_ARG", "sequencesは表示行の通し番号の配列です。");
+                    return OpResult::Err("BAD_ARG", "sequences is an array of sequence numbers of the displayed rows.");
                 }
                 std::unordered_set<std::uint64_t> next;
                 std::uint64_t detail = 0;
                 for (const auto& value : sequences->AsArray()) {
                     if (!value.IsInt() || value.AsInt64() <= 0 || RowIndexOf(static_cast<std::uint64_t>(value.AsInt64())) < 0) {
-                        return OpResult::Err("STALE_ROW", "表示中の行が見つかりません。");
+                        return OpResult::Err("STALE_ROW", "The displayed rows were not found.");
                     }
                     detail = static_cast<std::uint64_t>(value.AsInt64());
                     next.insert(detail);
@@ -60,7 +60,7 @@ void ConsolePanel::OnRegisterOperators(OperatorRegistry& registry)
             }
             const int offset = args.GetInt("offset", 0), limit = args.GetInt("limit", 100);
             if (offset < 0 || limit < 1 || limit > 512) {
-                return OpResult::Err("BAD_ARG", "offset>=0、limit=1..512です。");
+                return OpResult::Err("BAD_ARG", "offset must be >= 0 and limit must be 1..512.");
             }
             OpData data = OpData::MakeObject(), rows = OpData::MakeArray();
             const auto& entries = m_sink.GetEntries();

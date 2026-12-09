@@ -40,7 +40,7 @@ int main(int argc, char** argv)
     config.height = 900;
 
     if (!app.Init(config, fbzz::renderer::RendererBackend::DX12)) {
-        std::printf("\nApplication::Init に失敗しました。上のログを確認してください。\n");
+        std::printf("\nApplication::Init failed. Check the log above.\n");
         if (ownsConsole) {
             fbzz::testkit::WaitForKey();
         }

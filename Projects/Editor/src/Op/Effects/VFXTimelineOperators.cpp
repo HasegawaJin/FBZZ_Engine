@@ -35,7 +35,7 @@ void VFXTimelinePanel::OnRegisterOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "VFX";
         op.kind = name == "inspect" ? OpKind::Query : OpKind::Action;
-        op.desc = "VFXルートの全トラックと再生状態。controlはplay/pause/restart/stop/seek/release。seekはreleaseまで非表示でも時刻を固定する。トラックの編集はcomponent.setでParticleEmitter/VFXElementを指定する。";
+        op.desc = "All tracks and playback state of the VFX root. control is play/pause/restart/stop/seek/release. seek fixes the time until release even when hidden. Edit tracks by specifying ParticleEmitter/VFXElement with component.set.";
         OpParam node;
         node.name = "node";
         node.type = OpParamType::NodeId;
@@ -55,19 +55,19 @@ void VFXTimelinePanel::OnRegisterOperators(OperatorRegistry& registry)
         op.exec = [this, name](OpContext& context, const OpArgs& args) {
             auto& ctx = context.ctx;
             if (!ctx.activeScene) {
-                return OpResult::Err("NO_SCENE", "シーンがありません。");
+                return OpResult::Err("NO_SCENE", "There is no scene.");
             }
             const auto id = args.GetString("node");
             auto* root = id.empty() ? ResolveRoot(ctx) : ctx.activeScene->FindByGuid(id);
             auto* vfx = root ? root->GetComponent<scene::VFXComponent>() : nullptr;
             if (!vfx) {
-                return OpResult::Err("NO_VFX", "VFXルートを指定してください。");
+                return OpResult::Err("NO_VFX", "Specify a VFX root.");
             }
             if (name == "control") {
                 const auto action = args.GetString("action");
                 const float time = args.GetFloat("time", 0);
                 if (action == "seek" && (!std::isfinite(time) || time < 0 || time > 86400)) {
-                    return OpResult::Err("BAD_ARG", "timeは有限の秒数0..86400です。");
+                    return OpResult::Err("BAD_ARG", "time must be a finite number of seconds in 0..86400.");
                 }
                 m_apiScrubTime = -1;
                 m_scrubTime = -1;

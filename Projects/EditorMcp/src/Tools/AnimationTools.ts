@@ -13,21 +13,21 @@ import { NameSchema, TextResult, Safely, CreateCommandContext } from './ToolSupp
 /// @note 上半身レイヤーに独自の遷移グラフを組むには、既存の編集ツールが
 /// @note      「どのレイヤーのグラフか」を受け取れる必要がある。
 const LayerOptionSchema = z.string().min(1).max(128).optional()
-    .describe('対象レイヤー名。省略でBase Layer。animation_add_layerで作ったレイヤーの独自ステートマシンを編集する場合に指定');
+    .describe('Target layer name. Defaults to the Base Layer. Specify it to edit the own state machine of a layer created with animation_add_layer');
 
 export function RegisterAnimationQueryTools(server: McpServer, bus: EditorBus): void {
     server.registerTool('animation_get_state', {
-        description: 'Animatorの再生/停止、clip、秒・正規化時間、遷移状態、ロード済みclip一覧を取得します。',
+        description: 'Gets whether the Animator is playing / stopped, the clip, the time in seconds and normalized, the transition state, and the list of loaded clips.',
         inputSchema: { id: NodeIdSchema },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ id }) => Safely(async () => TextResult(await bus.Query({ t: 'animation.state', id }))));
 
     server.registerTool('animation_get_graph', {
-        description: 'Animatorステートマシンの構造(states/transitions/parameters・BlendTree駆動パラメーター・anyState遷移・遷移条件)を、パラメーターのライブ値と現在ステート付きで取得します。layersにレイヤー一覧(weight/mode/maskPath/現在ステート/Slot状態)とbaseLayerMaskPathも常に含まれるため、上半身レイヤーの構成確認もこれ1本で行えます。layer引数でそのレイヤー独自のステートマシンを覗けます。',
+        description: 'Gets the structure of the Animator state machine (states / transitions / parameters, BlendTree driving parameters, anyState transitions, transition conditions) together with the live parameter values and the current state. layers always includes the layer list (weight / mode / maskPath / current state / Slot state) and baseLayerMaskPath, so this one tool also covers checking the configuration of an upper-body layer. The layer argument lets you look into the own state machine of that layer.',
         inputSchema: {
             id: NodeIdSchema,
             layer: z.string().min(1).max(128).optional()
-                .describe('レイヤー名。指定でそのレイヤー独自のステートマシンを返す。省略でBase Layer'),
+                .describe('Layer name. If specified, returns the own state machine of that layer. Defaults to the Base Layer'),
         },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ id, layer }) => Safely(async () => TextResult(await bus.Query({
@@ -35,16 +35,16 @@ export function RegisterAnimationQueryTools(server: McpServer, bus: EditorBus): 
     }))));
 
     server.registerTool('animation_get_blend_tree', {
-        description: '指定ステートのBlendTree構成を掘り下げ、駆動パラメーターとそのライブ値、各Motionのsource/clip/threshold(1D)またはposX/posY(2D)/speed/IK、直近フレームのランタイムWeightを返します。Clipステートやステート不在はエラーになります。',
+        description: 'Drills into the BlendTree configuration of the specified state and returns the driving parameters and their live values, the source / clip / threshold (1D) or posX / posY (2D) / speed / IK of each Motion, and the runtime Weight of the latest frame. A Clip state or a missing state is an error.',
         inputSchema: {
             id: NodeIdSchema,
-            state: z.string().min(1).max(128).describe('animation_get_graph が返す BlendTree ステート名'),
+            state: z.string().min(1).max(128).describe('BlendTree state name returned by animation_get_graph'),
         },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ id, state }) => Safely(async () => TextResult(await bus.Query({ t: 'animation.blendTree', id, state }))));
 
     server.registerTool('animation_get_pose', {
-        description: '直近フレームで評価済みのSkeleton poseを、ノード名・親index・bone index・4x4 global matrixで取得します。',
+        description: 'Gets the Skeleton pose evaluated in the latest frame as node names, parent indices, bone indices and 4x4 global matrices.',
         inputSchema: { id: NodeIdSchema, limit: z.number().int().min(1).max(512).default(128) },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ id, limit }) => Safely(async () => TextResult(await bus.Query({ t: 'animation.pose', id, limit }))));
@@ -62,7 +62,7 @@ export function RegisterAnimationCommandTools(server: McpServer, bus: EditorBus,
     const { dryRun, run, writeAnnotations } = CreateCommandContext(bus, permission);
 
     server.registerTool('animation_control', {
-        description: 'Animatorのクリップ/ステート再生、一時停止、停止、秒またはフレーム位置へのシークを行います。',
+        description: 'Plays an Animator clip / state, pauses, stops, and seeks to a position in seconds or frames.',
         inputSchema: {
             id: NodeIdSchema,
             action: z.enum(['play', 'pause', 'stop', 'seek']),
@@ -83,12 +83,12 @@ export function RegisterAnimationCommandTools(server: McpServer, bus: EditorBus,
     }));
 
     server.registerTool('animation_set_parameter', {
-        description: 'Animatorパラメーターを名前で設定し、遷移やBlendTreeを駆動します。value型は宣言型に従います(float/int=数値、bool=真偽、trigger=真偽で発火/リセット、省略時は発火)。animation_get_graphで名前と型を確認してください。',
+        description: 'Sets an Animator parameter by name to drive transitions and BlendTrees. The value type follows the declared type (float/int = number, bool = boolean, trigger = boolean to fire/reset, fires if omitted). Check names and types with animation_get_graph.',
         inputSchema: {
             id: NodeIdSchema,
-            name: z.string().min(1).max(128).describe('animation_get_graph が返すパラメーター名'),
+            name: z.string().min(1).max(128).describe('Parameter name returned by animation_get_graph'),
             value: z.union([z.number().finite(), z.boolean()]).optional()
-                .describe('float/int は数値、bool/trigger は真偽。trigger は省略で発火'),
+                .describe('Number for float/int, boolean for bool/trigger. A trigger fires if omitted'),
         },
         annotations: writeAnnotations,
     }, ({ id, name, value }) => run({
@@ -98,16 +98,16 @@ export function RegisterAnimationCommandTools(server: McpServer, bus: EditorBus,
 
     server.registerTool('animation_add_transition', {
         description: dryRun
-            ? 'Animator遷移追加の入力を検証します。'
-            : 'Animatorステート間(またはAny State→ステート)にUndo可能な遷移を追加します。from省略でAny State遷移。遷移先が既にある場合はエラー。追加後はanimation_set_conditionで条件を付けます。',
+            ? 'Validates the input for adding an Animator transition.'
+            : 'Adds an undoable transition between Animator states (or from Any State to a state). Omitting from makes an Any State transition. It is an error if the transition already exists. After adding, attach conditions with animation_set_condition.',
         inputSchema: {
             id: NodeIdSchema,
             layer: LayerOptionSchema,
-            from: z.string().min(1).max(128).optional().describe('遷移元ステート名。省略で Any State 遷移'),
-            to: z.string().min(1).max(128).describe('遷移先ステート名'),
+            from: z.string().min(1).max(128).optional().describe('Source state name. If omitted, an Any State transition'),
+            to: z.string().min(1).max(128).describe('Destination state name'),
             hasExitTime: z.boolean().optional(),
-            exitTime: z.number().finite().min(0).max(1).optional().describe('0..1 正規化再生位置'),
-            fixedDuration: z.boolean().optional().describe('true=秒、false=遷移元Length比'),
+            exitTime: z.number().finite().min(0).max(1).optional().describe('0..1 normalized playback position'),
+            fixedDuration: z.boolean().optional().describe('true = seconds, false = ratio of the source Length'),
             transitionDuration: z.number().finite().min(0).max(60).optional(),
         },
         annotations: writeAnnotations,
@@ -122,18 +122,18 @@ export function RegisterAnimationCommandTools(server: McpServer, bus: EditorBus,
 
     server.registerTool('animation_set_condition', {
         description: dryRun
-            ? 'Animator遷移条件の編集入力を検証します。'
-            : '指定遷移の発火条件をUndo可能に編集します。action=add/update/remove/clear。add/updateはparameterとopが必要(true/false以外はthresholdも)、update/removeはconditionIndexが必要。transitionIndexはanimation_get_graphのstates[].transitionsまたはanyStateTransitionsの並び順です。',
+            ? 'Validates the input for editing an Animator transition condition.'
+            : 'Edits the firing conditions of the specified transition in an undoable way. action=add/update/remove/clear. add/update require parameter and op (and threshold unless true/false), and update/remove require conditionIndex. transitionIndex is the order in states[].transitions or anyStateTransitions of animation_get_graph.',
         inputSchema: {
             id: NodeIdSchema,
             layer: LayerOptionSchema,
-            from: z.string().min(1).max(128).optional().describe('遷移元ステート名。省略で Any State 遷移'),
-            transitionIndex: z.number().int().nonnegative().describe('対象ソースの遷移リスト内index'),
+            from: z.string().min(1).max(128).optional().describe('Source state name. If omitted, an Any State transition'),
+            transitionIndex: z.number().int().nonnegative().describe('Index within the transition list of the target source'),
             action: z.enum(['add', 'update', 'remove', 'clear']),
-            parameter: z.string().min(1).max(128).optional().describe('add/update で必須。既存パラメーター名'),
-            op: z.enum(['greater', 'less', 'equal', 'notEqual', 'true', 'false']).optional().describe('add/update で必須'),
-            threshold: z.number().finite().optional().describe('Float/Int比較の閾値。true/falseでは無視'),
-            conditionIndex: z.number().int().nonnegative().optional().describe('update/remove で必須'),
+            parameter: z.string().min(1).max(128).optional().describe('Required for add/update. Existing parameter name'),
+            op: z.enum(['greater', 'less', 'equal', 'notEqual', 'true', 'false']).optional().describe('Required for add/update'),
+            threshold: z.number().finite().optional().describe('Threshold for Float/Int comparison. Ignored for true/false'),
+            conditionIndex: z.number().int().nonnegative().optional().describe('Required for update/remove'),
         },
         annotations: writeAnnotations,
     }, ({ id, from, transitionIndex, action, parameter, op, threshold, conditionIndex, layer }) => run({
@@ -147,22 +147,22 @@ export function RegisterAnimationCommandTools(server: McpServer, bus: EditorBus,
 
     server.registerTool('animation_add_state', {
         description: dryRun
-            ? 'Animatorステート追加の入力を検証します。'
-            : 'AnimatorにUndo可能なステートを追加します。mode省略でclip。最初のステートやsetAsDefault指定でデフォルトステートになります。BlendTreeはblendParameter(1D)またはblendParameterX/Y(2D)で駆動パラメーターを指定し、Motionはanimation_add_motionで足します。',
+            ? 'Validates the input for adding an Animator state.'
+            : 'Adds an undoable state to the Animator. If mode is omitted, clip. The first state, or one with setAsDefault, becomes the default state. For a BlendTree specify the driving parameters with blendParameter (1D) or blendParameterX/Y (2D), and add Motions with animation_add_motion.',
         inputSchema: {
             id: NodeIdSchema,
             layer: LayerOptionSchema,
-            name: NameSchema.describe('新規ステート名。既存と重複不可'),
+            name: NameSchema.describe('New state name. Must not duplicate an existing one'),
             mode: StateModeSchema.optional(),
-            sourcePath: z.string().min(1).max(512).optional().describe('clip モードのアニメーションソース'),
+            sourcePath: z.string().min(1).max(512).optional().describe('Animation source for clip mode'),
             clipName: z.string().min(1).max(128).optional(),
             clipIndex: z.number().int().nonnegative().optional(),
             speed: z.number().finite().optional(),
             loop: z.boolean().optional(),
             ikWeight: z.number().finite().min(0).max(1).optional(),
-            blendParameter: z.string().min(1).max(128).optional().describe('BlendTree1D 駆動パラメーター'),
-            blendParameterX: z.string().min(1).max(128).optional().describe('BlendTree2D X 軸パラメーター'),
-            blendParameterY: z.string().min(1).max(128).optional().describe('BlendTree2D Y 軸パラメーター'),
+            blendParameter: z.string().min(1).max(128).optional().describe('BlendTree1D driving parameter'),
+            blendParameterX: z.string().min(1).max(128).optional().describe('BlendTree2D X-axis parameter'),
+            blendParameterY: z.string().min(1).max(128).optional().describe('BlendTree2D Y-axis parameter'),
             setAsDefault: z.boolean().optional(),
         },
         annotations: writeAnnotations,
@@ -184,13 +184,13 @@ export function RegisterAnimationCommandTools(server: McpServer, bus: EditorBus,
 
     server.registerTool('animation_set_state', {
         description: dryRun
-            ? 'Animatorステート更新の入力を検証します。'
-            : '既存ステートのプロパティをUndo可能に更新します。stateで対象を指定し、name指定でリネーム(全遷移参照・defaultStateを追従)。mode/clip/speed/loop/ikWeight/BlendTree駆動パラメーター/blend2DType/setAsDefaultを部分更新できます。',
+            ? 'Validates the input for updating an Animator state.'
+            : 'Updates properties of an existing state in an undoable way. Specify the target with state, and rename with name (all transition references and defaultState follow). mode / clip / speed / loop / ikWeight / BlendTree driving parameters / blend2DType / setAsDefault can be partially updated.',
         inputSchema: {
             id: NodeIdSchema,
             layer: LayerOptionSchema,
-            state: z.string().min(1).max(128).describe('更新対象の現在のステート名'),
-            name: z.string().min(1).max(128).optional().describe('新しい名前 (リネーム。参照追従)'),
+            state: z.string().min(1).max(128).describe('Current name of the state to update'),
+            name: z.string().min(1).max(128).optional().describe('New name (rename; references follow)'),
             mode: StateModeSchema.optional(),
             sourcePath: z.string().min(1).max(512).optional(),
             clipName: z.string().min(1).max(128).optional(),
@@ -225,18 +225,18 @@ export function RegisterAnimationCommandTools(server: McpServer, bus: EditorBus,
 
     server.registerTool('animation_add_motion', {
         description: dryRun
-            ? 'BlendTree Motion追加の入力を検証します。'
-            : '指定BlendTreeステートにUndo可能なMotionを追加します。1Dはthreshold、2Dはpos X/Yで配置します。対象がClipステートの場合はエラー。animation_get_blend_treeで構成を確認できます。',
+            ? 'Validates the input for adding a BlendTree Motion.'
+            : 'Adds an undoable Motion to the specified BlendTree state. 1D places it by threshold and 2D by pos X/Y. It is an error if the target is a Clip state. Check the configuration with animation_get_blend_tree.',
         inputSchema: {
             id: NodeIdSchema,
             layer: LayerOptionSchema,
-            state: z.string().min(1).max(128).describe('BlendTree ステート名'),
+            state: z.string().min(1).max(128).describe('BlendTree state name'),
             sourcePath: z.string().min(1).max(512).optional(),
             clipName: z.string().min(1).max(128).optional(),
             clipIndex: z.number().int().nonnegative().optional(),
-            threshold: z.number().finite().optional().describe('BlendTree1D の位置'),
-            posX: z.number().finite().optional().describe('BlendTree2D の X'),
-            posY: z.number().finite().optional().describe('BlendTree2D の Y'),
+            threshold: z.number().finite().optional().describe('Position in BlendTree1D'),
+            posX: z.number().finite().optional().describe('X in BlendTree2D'),
+            posY: z.number().finite().optional().describe('Y in BlendTree2D'),
             speed: z.number().finite().optional(),
             ikWeight: z.number().finite().min(0).max(1).optional(),
         },
@@ -255,13 +255,13 @@ export function RegisterAnimationCommandTools(server: McpServer, bus: EditorBus,
 
     server.registerTool('animation_set_motion', {
         description: dryRun
-            ? 'BlendTree Motion更新の入力を検証します。'
-            : '指定BlendTreeステートのMotionをmotionIndexで指定してUndo可能に更新します。motionIndexはanimation_get_blend_treeのmotions並び順です。',
+            ? 'Validates the input for updating a BlendTree Motion.'
+            : 'Updates, in an undoable way, the Motion of the specified BlendTree state given by motionIndex. motionIndex is the order of motions in animation_get_blend_tree.',
         inputSchema: {
             id: NodeIdSchema,
             layer: LayerOptionSchema,
             state: z.string().min(1).max(128),
-            motionIndex: z.number().int().nonnegative().describe('motions リスト内 index'),
+            motionIndex: z.number().int().nonnegative().describe('Index within the motions list'),
             sourcePath: z.string().min(1).max(512).optional(),
             clipName: z.string().min(1).max(128).optional(),
             clipIndex: z.number().int().nonnegative().optional(),
@@ -287,25 +287,25 @@ export function RegisterAnimationCommandTools(server: McpServer, bus: EditorBus,
     // Animator の構造を削除する操作と、パラメーターを追加・削除する操作を登録する。
     server.registerTool('animation_remove_state', {
         description: dryRun
-            ? 'Animatorステート削除の入力を検証します。'
-            : '指定ステートをUndo可能に削除します。他ステート/Any Stateからこのステートへの遷移も併せて除去し、defaultStateだった場合は先頭ステートへ付け替えます。',
+            ? 'Validates the input for removing an Animator state.'
+            : 'Removes the specified state in an undoable way. Transitions to this state from other states / Any State are also removed, and if it was the defaultState it is reassigned to the first state.',
         inputSchema: {
             id: NodeIdSchema,
             layer: LayerOptionSchema,
-            state: z.string().min(1).max(128).describe('削除するステート名'),
+            state: z.string().min(1).max(128).describe('Name of the state to remove'),
         },
         annotations: writeAnnotations,
     }, ({ id, state, layer }) => run({ t: 'animation.removeState', id, ...(layer === undefined ? {} : { layer }), state }));
 
     server.registerTool('animation_remove_transition', {
         description: dryRun
-            ? 'Animator遷移削除の入力を検証します。'
-            : '指定遷移をUndo可能に削除します。fromで遷移元ステート(省略でAny State)、transitionIndexはanimation_get_graphの並び順です。',
+            ? 'Validates the input for removing an Animator transition.'
+            : 'Removes the specified transition in an undoable way. from is the source state (Any State if omitted), and transitionIndex is the order in animation_get_graph.',
         inputSchema: {
             id: NodeIdSchema,
             layer: LayerOptionSchema,
-            from: z.string().min(1).max(128).optional().describe('遷移元ステート名。省略で Any State'),
-            transitionIndex: z.number().int().nonnegative().describe('対象ソースの遷移リスト内index'),
+            from: z.string().min(1).max(128).optional().describe('Source state name. If omitted, Any State'),
+            transitionIndex: z.number().int().nonnegative().describe('Index within the transition list of the target source'),
         },
         annotations: writeAnnotations,
     }, ({ id, from, transitionIndex, layer }) => run({
@@ -315,26 +315,26 @@ export function RegisterAnimationCommandTools(server: McpServer, bus: EditorBus,
 
     server.registerTool('animation_remove_motion', {
         description: dryRun
-            ? 'BlendTree Motion削除の入力を検証します。'
-            : '指定BlendTreeステートのMotionをmotionIndexでUndo可能に削除します。motionIndexはanimation_get_blend_treeの並び順です。',
+            ? 'Validates the input for removing a BlendTree Motion.'
+            : 'Removes, in an undoable way, the Motion of the specified BlendTree state given by motionIndex. motionIndex is the order in animation_get_blend_tree.',
         inputSchema: {
             id: NodeIdSchema,
             layer: LayerOptionSchema,
-            state: z.string().min(1).max(128).describe('BlendTree ステート名'),
-            motionIndex: z.number().int().nonnegative().describe('motions リスト内 index'),
+            state: z.string().min(1).max(128).describe('BlendTree state name'),
+            motionIndex: z.number().int().nonnegative().describe('Index within the motions list'),
         },
         annotations: writeAnnotations,
     }, ({ id, state, motionIndex, layer }) => run({ t: 'animation.removeMotion', id, ...(layer === undefined ? {} : { layer }), state, motionIndex }));
 
     server.registerTool('animation_add_parameter', {
         description: dryRun
-            ? 'Animatorパラメーター追加の入力を検証します。'
-            : 'AnimatorパラメーターをUndo可能に追加します。type省略でfloat。valueで初期値を設定(float/int=数値、bool/trigger=真偽、省略で既定)。追加後はanimation_set_conditionで遷移条件に使えます。',
+            ? 'Validates the input for adding an Animator parameter.'
+            : 'Adds an Animator parameter in an undoable way. If type is omitted, float. Set the initial value with value (float/int = number, bool/trigger = boolean, default if omitted). After adding, it can be used in transition conditions with animation_set_condition.',
         inputSchema: {
             id: NodeIdSchema,
-            name: NameSchema.describe('新規パラメーター名。既存と重複不可'),
+            name: NameSchema.describe('New parameter name. Must not duplicate an existing one'),
             type: z.enum(['float', 'int', 'bool', 'trigger']).optional(),
-            value: z.union([z.number().finite(), z.boolean()]).optional().describe('初期値'),
+            value: z.union([z.number().finite(), z.boolean()]).optional().describe('Initial value'),
         },
         annotations: writeAnnotations,
     }, ({ id, name, type, value }) => run({
@@ -345,42 +345,42 @@ export function RegisterAnimationCommandTools(server: McpServer, bus: EditorBus,
 
     server.registerTool('animation_remove_parameter', {
         description: dryRun
-            ? 'Animatorパラメーター削除の入力を検証します。'
-            : 'Animatorパラメーターを名前でUndo可能に削除します。このパラメーターを参照する遷移条件は残ります(発火しなくなるだけ)。参照状況はanimation_get_graphで確認してください。',
+            ? 'Validates the input for removing an Animator parameter.'
+            : 'Removes an Animator parameter by name in an undoable way. Transition conditions that reference this parameter remain (they just stop firing). Check the references with animation_get_graph.',
         inputSchema: {
             id: NodeIdSchema,
-            name: z.string().min(1).max(128).describe('削除するパラメーター名'),
+            name: z.string().min(1).max(128).describe('Name of the parameter to remove'),
         },
         annotations: writeAnnotations,
     }, ({ id, name }) => run({ t: 'animation.removeParameter', id, name }));
 
     server.registerTool('avatar_mask_get', {
-        description: '.mask アセット(Avatar Mask)の内容を返します。defaultInclude と、ボーンごとの weight / includeChildren / blendDepth の一覧が取れます。animation_set_layer で maskPath に割り当てる前の確認に使います。',
+        description: 'Returns the contents of a .mask asset (Avatar Mask). You get defaultInclude and the list of weight / includeChildren / blendDepth per bone. Use it to check before assigning to maskPath with animation_set_layer.',
         inputSchema: {
-            path: z.string().min(1).max(512).describe('.mask アセットのパス (例 Assets/Animation/UpperBody.mask)'),
+            path: z.string().min(1).max(512).describe('Path of the .mask asset (e.g. Assets/Animation/UpperBody.mask)'),
         },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ path }) => Safely(async () => TextResult(await bus.Query({ t: 'avatarMask.get', path }))));
 
     server.registerTool('avatar_mask_write', {
         description: dryRun
-            ? 'Avatar Mask 編集の入力を検証します。'
-            : '.mask アセットを作成・編集します。action=create/setBone/removeBone/clear/setDefaultInclude。上半身レイヤーなら「defaultInclude=false + Spine を weight 1 / blendDepth 3 で setBone」が基本形です。blendDepth はそのボーンから下へ何階層かけて weight を立ち上げるかで、腰の継ぎ目でポーズが折れるのを防ぎます。Undo対象外(アセットファイルへ直接書き込み)。',
+            ? 'Validates the input for editing an Avatar Mask.'
+            : 'Creates and edits a .mask asset. action=create/setBone/removeBone/clear/setDefaultInclude. For an upper-body layer the basic form is \'defaultInclude=false + setBone Spine with weight 1 / blendDepth 3\'. blendDepth is how many levels below that bone the weight ramps up, which prevents the pose from breaking at the waist seam. Not undoable (writes directly to the asset file).',
         inputSchema: {
-            path: z.string().min(1).max(512).describe('.mask アセットのパス'),
+            path: z.string().min(1).max(512).describe('Path of the .mask asset'),
             action: z.enum(['create', 'setBone', 'removeBone', 'clear', 'setDefaultInclude'])
-                .describe('create=新規作成 / setBone=ボーン追加更新 / removeBone=削除 / clear=全消去 / setDefaultInclude=既定の切替'),
-            name: z.string().min(1).max(128).optional().describe('create 時の表示名'),
-            overwrite: z.boolean().optional().describe('create で既存を上書きする'),
+                .describe('create = new / setBone = add or update a bone / removeBone = remove / clear = remove all / setDefaultInclude = switch the default'),
+            name: z.string().min(1).max(128).optional().describe('Display name for create'),
+            overwrite: z.boolean().optional().describe('Overwrite an existing one with create'),
             defaultInclude: z.boolean().optional()
-                .describe('false=一覧にないボーンは無効 (上半身だけ有効などに使う) / true=一覧にないボーンは有効 (指だけ除外などに使う)'),
-            skeletonSourcePath: z.string().min(1).max(512).optional().describe('参照スケルトンの .fbx'),
+                .describe('false = bones not in the list are disabled (use for enabling only the upper body) / true = bones not in the list are enabled (use for excluding only the fingers)'),
+            skeletonSourcePath: z.string().min(1).max(512).optional().describe('.fbx of the reference skeleton'),
             bone: z.string().min(1).max(256).optional()
-                .describe('setBone/removeBone の対象。ボーン名 ("Spine1") またはパス ("Hips/Spine/Spine1")'),
-            weight: z.number().finite().min(0).max(1).optional().describe('setBone のウェイト 0..1'),
-            includeChildren: z.boolean().optional().describe('setBone で子孫にも適用するか'),
+                .describe('Target of setBone/removeBone. A bone name ("Spine1") or a path ("Hips/Spine/Spine1")'),
+            weight: z.number().finite().min(0).max(1).optional().describe('Weight 0..1 for setBone'),
+            includeChildren: z.boolean().optional().describe('Whether setBone also applies to descendants'),
             blendDepth: z.number().int().min(0).max(8).optional()
-                .describe('0=配下一律。1以上でこのボーンから下へ段階的に weight を立ち上げる'),
+                .describe('0 = uniform for the whole subtree. 1 or more ramps the weight up in steps from this bone downward'),
         },
         annotations: writeAnnotations,
     }, ({ path, action, name, overwrite, defaultInclude, skeletonSourcePath,
@@ -398,21 +398,21 @@ export function RegisterAnimationCommandTools(server: McpServer, bus: EditorBus,
 
     server.registerTool('animation_add_layer', {
         description: dryRun
-            ? 'Animatorレイヤー追加の入力を検証します。'
-            : 'AnimatorにUndo可能なレイヤーを追加します。上半身/下半身の部分制御はここから始めます。maskPathに.maskアセットを指定するとそのボーンだけに効きます。mode=additiveで加算レイヤーになります。追加後はanimation_add_stateにlayerを渡してレイヤー専用のステートマシンを組めます。',
+            ? 'Validates the input for adding an Animator layer.'
+            : 'Adds an undoable layer to the Animator. Partial upper / lower body control starts here. Specifying a .mask asset in maskPath makes it affect only those bones. mode=additive makes it an additive layer. After adding, pass layer to animation_add_state to build a state machine dedicated to the layer.',
         inputSchema: {
             id: NodeIdSchema,
-            name: NameSchema.describe('新規レイヤー名。既存と重複不可'),
-            weight: z.number().finite().min(0).max(1).optional().describe('レイヤー適用量 0..1'),
-            mode: z.enum(['override', 'additive']).optional().describe('省略でoverride'),
+            name: NameSchema.describe('New layer name. Must not duplicate an existing one'),
+            weight: z.number().finite().min(0).max(1).optional().describe('Layer application amount 0..1'),
+            mode: z.enum(['override', 'additive']).optional().describe('override if omitted'),
             enabled: z.boolean().optional(),
-            maskPath: z.string().min(1).max(512).optional().describe('.mask アセットのパス。省略で全身'),
+            maskPath: z.string().min(1).max(512).optional().describe('Path of the .mask asset. Whole body if omitted'),
             stateName: z.string().min(1).max(128).optional()
-                .describe('レイヤー専用ステートマシンを使わない場合に再生する共有ステート名'),
+                .describe('Name of the shared state to play when the layer does not use its own state machine'),
             additiveSourcePath: z.string().min(1).max(512).optional()
-                .describe('mode=additive の基準ポーズを取るアニメーションソース'),
+                .describe('Animation source that provides the reference pose for mode=additive'),
             additiveClipName: z.string().min(1).max(128).optional(),
-            additiveTime: z.number().finite().min(0).optional().describe('基準ポーズの秒位置'),
+            additiveTime: z.number().finite().min(0).optional().describe('Position of the reference pose in seconds'),
         },
         annotations: writeAnnotations,
     }, ({ id, name, weight, mode, enabled, maskPath, stateName,
@@ -430,19 +430,19 @@ export function RegisterAnimationCommandTools(server: McpServer, bus: EditorBus,
 
     server.registerTool('animation_set_layer', {
         description: dryRun
-            ? 'Animatorレイヤー更新の入力を検証します。'
-            : '既存Animatorレイヤーのプロパティを部分的にUndo可能で更新します。layerで対象を指定し、name指定でリネーム。weight/mode/enabled/maskPath/stateName/defaultStateName/加算基準ポーズを個別に変更できます。上半身レイヤーのマスク差し替えやフェードイン量の調整に使います。',
+            ? 'Validates the input for updating an Animator layer.'
+            : 'Partially updates properties of an existing Animator layer in an undoable way. Specify the target with layer, and rename with name. weight / mode / enabled / maskPath / stateName / defaultStateName / the additive reference pose can be changed individually. Use it to swap the mask of an upper-body layer or adjust the fade-in amount.',
         inputSchema: {
             id: NodeIdSchema,
-            layer: LayerNameSchema.describe('更新対象の現在のレイヤー名'),
-            name: z.string().min(1).max(128).optional().describe('新しい名前 (リネーム)'),
+            layer: LayerNameSchema.describe('Current name of the layer to update'),
+            name: z.string().min(1).max(128).optional().describe('New name (rename)'),
             weight: z.number().finite().min(0).max(1).optional(),
             mode: z.enum(['override', 'additive']).optional(),
             enabled: z.boolean().optional(),
-            maskPath: z.string().max(512).optional().describe('.mask アセットのパス。空文字列でマスク解除'),
+            maskPath: z.string().max(512).optional().describe('Path of the .mask asset. An empty string removes the mask'),
             stateName: z.string().max(128).optional(),
             defaultStateName: z.string().max(128).optional()
-                .describe('レイヤー専用ステートマシンの初期ステート'),
+                .describe('Initial state of the layer\'s own state machine'),
             additiveSourcePath: z.string().max(512).optional(),
             additiveClipName: z.string().max(128).optional(),
             additiveTime: z.number().finite().min(0).optional(),
@@ -465,28 +465,28 @@ export function RegisterAnimationCommandTools(server: McpServer, bus: EditorBus,
 
     server.registerTool('animation_remove_layer', {
         description: dryRun
-            ? 'Animatorレイヤー削除の入力を検証します。'
-            : 'Animatorレイヤーを名前でUndo可能に削除します。そのレイヤーが持つステートマシンとマスク参照も一緒に消えます。',
+            ? 'Validates the input for removing an Animator layer.'
+            : 'Removes an Animator layer by name in an undoable way. The state machine and mask reference of that layer are removed together.',
         inputSchema: {
             id: NodeIdSchema,
-            layer: LayerNameSchema.describe('削除するレイヤー名'),
+            layer: LayerNameSchema.describe('Name of the layer to remove'),
         },
         annotations: writeAnnotations,
     }, ({ id, layer }) => run({ t: 'animation.removeLayer', id, layer }));
 
     server.registerTool('animation_play_slot', {
         description: dryRun
-            ? 'Slot再生の入力を検証します。'
-            : '指定レイヤーへワンショットのクリップを割り込ませます。下半身の移動を流したまま上半身だけ攻撃モーションを差し込む、といった用途です。クリップ終端で自動的にフェードアウトして元のステートマシン出力へ戻ります。',
+            ? 'Validates the input for Slot playback.'
+            : 'Interrupts the specified layer with a one-shot clip. For example, you can insert an attack motion on the upper body only while the lower-body locomotion keeps running. At the end of the clip it fades out automatically and returns to the original state machine output.',
         inputSchema: {
             id: NodeIdSchema,
-            layer: LayerNameSchema.describe('割り込ませる対象レイヤー名'),
-            sourcePath: z.string().min(1).max(512).optional().describe('アニメーションソース'),
+            layer: LayerNameSchema.describe('Name of the layer to interrupt'),
+            sourcePath: z.string().min(1).max(512).optional().describe('Animation source'),
             clipName: z.string().min(1).max(128).optional(),
-            fadeIn: z.number().finite().min(0).optional().describe('立ち上げ秒数 (既定0.15)'),
-            fadeOut: z.number().finite().min(0).optional().describe('終了フェード秒数 (既定0.15)'),
+            fadeIn: z.number().finite().min(0).optional().describe('Fade-in seconds (default 0.15)'),
+            fadeOut: z.number().finite().min(0).optional().describe('Fade-out seconds at the end (default 0.15)'),
             speed: z.number().finite().optional(),
-            loop: z.boolean().optional().describe('trueで明示stopまでループ'),
+            loop: z.boolean().optional().describe('If true, loops until an explicit stop'),
         },
         annotations: writeAnnotations,
     }, ({ id, layer, sourcePath, clipName, fadeIn, fadeOut, speed, loop }) => run({
@@ -501,12 +501,12 @@ export function RegisterAnimationCommandTools(server: McpServer, bus: EditorBus,
 
     server.registerTool('animation_stop_slot', {
         description: dryRun
-            ? 'Slot停止の入力を検証します。'
-            : '指定レイヤーで再生中のSlotをフェードアウトさせます。loop指定で再生したSlotを止めるときに使います。',
+            ? 'Validates the input for stopping a Slot.'
+            : 'Fades out the Slot playing on the specified layer. Use it to stop a Slot that was played with loop.',
         inputSchema: {
             id: NodeIdSchema,
-            layer: LayerNameSchema.describe('対象レイヤー名'),
-            fadeOut: z.number().finite().min(0).optional().describe('省略でPlay時に指定した値'),
+            layer: LayerNameSchema.describe('Target layer name'),
+            fadeOut: z.number().finite().min(0).optional().describe('If omitted, the value specified at Play time'),
         },
         annotations: writeAnnotations,
     }, ({ id, layer, fadeOut }) => run({

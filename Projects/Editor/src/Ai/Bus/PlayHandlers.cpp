@@ -41,20 +41,20 @@ OpResult DoViewportCapture(editor::EditorContext& ctx, renderer::ResourceHandle<
     uint32_t requestedWidth, uint32_t requestedHeight)
 {
     if (ctx.renderer == nullptr || ctx.resources == nullptr) {
-        return OpResult::Err("NO_RENDERER", "レンダラーが未初期化です");
+        return OpResult::Err("NO_RENDERER", "The renderer is not initialized.");
     }
     if (!rt.IsValid()) {
-        return OpResult::Err("NO_VIEWPORT", "Scene View RT が未生成です");
+        return OpResult::Err("NO_VIEWPORT", "The Scene View RT has not been created.");
     }
 
     std::vector<uint8_t> png;
     uint32_t width = 0;
     uint32_t height = 0;
     if (!ctx.renderer->CaptureRenderTargetToPng(rt, *ctx.resources, png, width, height) || png.empty()) {
-        return OpResult::Err("CAPTURE_FAILED", "viewport のキャプチャに失敗しました");
+        return OpResult::Err("CAPTURE_FAILED", "Failed to capture the viewport.");
     }
     if (width == 0 || height == 0) {
-        return OpResult::Err("CAPTURE_FAILED", "撮影元の寸法が不正です");
+        return OpResult::Err("CAPTURE_FAILED", "The capture source dimensions are invalid.");
     }
     const uint32_t sourceWidth = width, sourceHeight = height;
     if (requestedWidth || requestedHeight) {
@@ -66,7 +66,7 @@ OpResult DoViewportCapture(editor::EditorContext& ctx, renderer::ResourceHandle<
         if (outputWidth != width || outputHeight != height) {
             playtest::RgbaImage input;
             if (!playtest::DecodePng(png, input) || input.width != width || input.height != height) {
-                return OpResult::Err("DECODE_FAILED", "撮影PNGと描画元の寸法が一致しません");
+                return OpResult::Err("DECODE_FAILED", "The captured PNG and the render source have different dimensions.");
             }
             playtest::RgbaImage output{outputWidth, outputHeight, {}};
             output.pixels.resize(static_cast<size_t>(outputWidth) * outputHeight * 4);
@@ -90,7 +90,7 @@ OpResult DoViewportCapture(editor::EditorContext& ctx, renderer::ResourceHandle<
                 }
             }
             if (!playtest::EncodePng(output, png)) {
-                return OpResult::Err("ENCODE_FAILED", "撮影PNGをリサイズできません");
+                return OpResult::Err("ENCODE_FAILED", "Cannot resize the captured PNG.");
             }
             width = outputWidth;
             height = outputHeight;
@@ -147,11 +147,11 @@ void AddSemanticViewportData(JsonValue& result, const RenderCaptureFrame& source
 OpResult DoInputInject(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
 {
     if (ctx.playMode == nullptr) {
-        return OpResult::Err("NO_PLAY_MODE", "PlayModeController が未設定です");
+        return OpResult::Err("NO_PLAY_MODE", "PlayModeController is not set.");
     }
     const std::string kind = StringField(payload, "kind");
     if (kind != "clear" && ctx.playMode->IsInEditor()) {
-        return OpResult::Err("INVALID_PLAY_STATE", "入力注入は Play/Pause 中だけ実行できます");
+        return OpResult::Err("INVALID_PLAY_STATE", "Input injection can run only during Play/Pause.");
     }
     if (dryRun) {
         return DryRunPreview("input.inject:" + kind);
@@ -164,42 +164,42 @@ OpResult DoInputInject(editor::EditorContext& ctx, const JsonValue& payload, boo
         const int key = VirtualKeyFromName(StringField(payload, "key"));
         const JsonValue* pressed = payload.Find("pressed");
         if (key < 0 || pressed == nullptr || !pressed->IsBool()) {
-            return OpResult::Err("BAD_ARG", "有効な key / pressed が必要です");
+            return OpResult::Err("BAD_ARG", "A valid key / pressed is required.");
         }
         applied = input::Input::InjectKey(static_cast<uint32_t>(key), pressed->AsBool());
     } else if (kind == "axis") {
         const std::string axis = StringField(payload, "axis");
         const JsonValue* value = payload.Find("value");
         if (value == nullptr || !value->IsNumber()) {
-            return OpResult::Err("BAD_ARG", "axis / value が必要です");
+            return OpResult::Err("BAD_ARG", "axis / value are required.");
         }
         applied = input::Input::SetVirtualAxis(axis, static_cast<float>(value->AsNumber()));
     } else if (kind == "gamepadAxis") {
         const std::string axis = StringField(payload, "axis");
         const JsonValue* value = payload.Find("value");
         if (value == nullptr || !value->IsNumber()) {
-            return OpResult::Err("BAD_ARG", "axis / value が必要です");
+            return OpResult::Err("BAD_ARG", "axis / value are required.");
         }
         applied = input::Input::SetVirtualAxis(axis, static_cast<float>(value->AsNumber()));
     } else if (kind == "gamepadButton") {
         const std::string buttonName = StringField(payload, "buttonName");
         const JsonValue* pressed = payload.Find("pressed");
         if (pressed == nullptr || !pressed->IsBool()) {
-            return OpResult::Err("BAD_ARG", "buttonName / pressed が必要です");
+            return OpResult::Err("BAD_ARG", "buttonName / pressed are required.");
         }
         applied = input::Input::SetVirtualButton(buttonName, pressed->AsBool());
     } else if (kind == "mouseButton") {
         const JsonValue* button = payload.Find("button");
         const JsonValue* pressed = payload.Find("pressed");
         if (button == nullptr || !button->IsNumber() || pressed == nullptr || !pressed->IsBool()) {
-            return OpResult::Err("BAD_ARG", "button / pressed が必要です");
+            return OpResult::Err("BAD_ARG", "button / pressed are required.");
         }
         applied = input::Input::InjectMouseButton(button->AsInt(), pressed->AsBool());
     } else if (kind == "mousePosition" || kind == "mouseDelta") {
         const JsonValue* value = payload.Find("value");
         if (value == nullptr || !value->IsArray() || value->AsArray().size() < 2
             || !value->AsArray()[0].IsNumber() || !value->AsArray()[1].IsNumber()) {
-            return OpResult::Err("BAD_ARG", "value=[x,y] が必要です");
+            return OpResult::Err("BAD_ARG", "value=[x,y] is required.");
         }
         const math::Vector2 vector{
             static_cast<float>(value->AsArray()[0].AsNumber()),
@@ -214,17 +214,17 @@ OpResult DoInputInject(editor::EditorContext& ctx, const JsonValue& payload, boo
     } else if (kind == "mouseScroll") {
         const JsonValue* value = payload.Find("value");
         if (value == nullptr || !value->IsNumber()) {
-            return OpResult::Err("BAD_ARG", "value が必要です");
+            return OpResult::Err("BAD_ARG", "value is required.");
         }
         input::Input::InjectMouseScroll(static_cast<float>(value->AsNumber()));
         applied = true;
     } else {
-        return OpResult::Err("BAD_ARG", "未知の input kind: " + kind);
+        return OpResult::Err("BAD_ARG", "Unknown input kind: " + kind);
     }
     JsonValue result = JsonValue::MakeObject();
     result.Set("applied", JsonValue(applied));
     result.Set("kind", JsonValue(kind));
-    return applied ? OkJson(std::move(result)) : OpResult::Err("INPUT_REJECTED", "入力値が範囲外です");
+    return applied ? OkJson(std::move(result)) : OpResult::Err("INPUT_REJECTED", "The input value is out of range.");
 }
 
 /// @note Play のスナップショットとランタイム設定の所有権は、UI と共通の operator 経路で更新する。
@@ -232,7 +232,7 @@ OpResult DoPlayControl(editor::EditorContext& ctx, const JsonValue& payload, boo
 {
     const std::string type = "play.control";
     if (ctx.playMode == nullptr || ctx.activeScene == nullptr) {
-        return OpResult::Err("NO_PLAY_MODE", "PlayModeController または Scene が未設定です");
+        return OpResult::Err("NO_PLAY_MODE", "PlayModeController or Scene is not set.");
     }
     const bool standaloneActive = ctx.standalonePlay && ctx.standalonePlay->IsActive();
     const std::string action = StringField(payload, "action");
@@ -242,34 +242,34 @@ OpResult DoPlayControl(editor::EditorContext& ctx, const JsonValue& payload, boo
     const char* operatorId = nullptr;
     if (action == "start") {
         if (ctx.managedBuildBusy) {
-            return OpResult::Err("MANAGED_BUILD_BUSY", "C# のビルド適用中は Play を開始できません");
+            return OpResult::Err("MANAGED_BUILD_BUSY", "Play cannot be started while a C# build is being applied.");
         }
         if (standaloneActive || !ctx.playMode->IsInEditor()) {
-            return OpResult::Err("INVALID_PLAY_STATE", "Play は Editor 状態からのみ開始できます");
+            return OpResult::Err("INVALID_PLAY_STATE", "Play can be started only from the Editor state.");
         }
         operatorId = "play.start";
     } else if (action == "stop") {
         if (!standaloneActive && ctx.playMode->IsInEditor() && !editor::CanInvokeOperator(ctx, "play.stop")) {
-            return OpResult::Err("INVALID_PLAY_STATE", "Play Mode は開始されていません");
+            return OpResult::Err("INVALID_PLAY_STATE", "Play Mode has not been started.");
         }
         operatorId = "play.stop";
     } else if (action == "pause") {
         if (!ctx.playMode->IsPlaying()) {
-            return OpResult::Err("INVALID_PLAY_STATE", "一時停止は Playing 状態でのみ実行できます");
+            return OpResult::Err("INVALID_PLAY_STATE", "Pause can be executed only in the Playing state.");
         }
         operatorId = "play.pause";
     } else if (action == "resume") {
         if (!ctx.playMode->IsPaused()) {
-            return OpResult::Err("INVALID_PLAY_STATE", "再開は Paused 状態でのみ実行できます");
+            return OpResult::Err("INVALID_PLAY_STATE", "Resume can be executed only in the Paused state.");
         }
         operatorId = "play.pause";
     } else if (action == "step") {
         if (!ctx.playMode->IsPaused()) {
-            return OpResult::Err("INVALID_PLAY_STATE", "ステップは Paused 状態でのみ実行できます");
+            return OpResult::Err("INVALID_PLAY_STATE", "Step can be executed only in the Paused state.");
         }
         operatorId = "play.step";
     } else {
-        return OpResult::Err("BAD_ARG", "未知の Play action: " + action);
+        return OpResult::Err("BAD_ARG", "Unknown Play action: " + action);
     }
     JsonValue operatorPayload = JsonValue::MakeObject();
     operatorPayload.Set("id", JsonValue(operatorId));
@@ -299,7 +299,7 @@ OpResult ReadViewportFrame(BusCall& call, bool semantic)
             continue;
         }
         if (!dimension->IsInteger() || dimension->AsInt64() < 1 || dimension->AsInt64() > 4096) {
-            return OpResult::Err("BAD_ARG", "w/h は1〜4096の整数です");
+            return OpResult::Err("BAD_ARG", "w/h must be integers from 1 to 4096.");
         }
         (key[0] == 'w' ? requestedWidth : requestedHeight) = static_cast<uint32_t>(dimension->AsInt64());
     }
@@ -308,17 +308,17 @@ OpResult ReadViewportFrame(BusCall& call, bool semantic)
         view = "scene";
     }
     if (view != "scene" && view != "game") {
-        return OpResult::Err("BAD_ARG", "view は scene か game で指定してください");
+        return OpResult::Err("BAD_ARG", "view must be scene or game.");
     }
     const auto* requestedFrame = call.payload.Find("minFrame");
     if (requestedFrame && (!requestedFrame->IsInteger() || requestedFrame->AsInt64() < 0)) {
-        return OpResult::Err("BAD_ARG", "minFrame は非負の整数です");
+        return OpResult::Err("BAD_ARG", "minFrame must be a non-negative integer.");
     }
     const auto minFrame = requestedFrame ? static_cast<std::uint64_t>(requestedFrame->AsInt64()) : 0;
     const bool gameView = view == "game";
     const auto target = gameView ? call.state.gameViewportRT : call.state.sceneViewportRT;
     if (!target.IsValid()) {
-        return OpResult::Err("NO_VIEWPORT", "選択したビューの Render Target が未生成です");
+        return OpResult::Err("NO_VIEWPORT", "The Render Target of the selected view has not been created.");
     }
     const auto index = gameView ? 1 : 0;
     ctx.aiViewportRenderUntilFrame = Time::frameCount + 8;
@@ -327,11 +327,11 @@ OpResult ReadViewportFrame(BusCall& call, bool semantic)
     }
     const auto& source = ctx.viewportCaptureFrames[index];
     if (!CanReadCaptureFrame(ctx, source, target, minFrame) || (semantic && !source.hasSemantic)) {
-        return OpResult::Err("CAPTURE_NOT_READY", "CAPTURE_NOT_READY: 指定フレーム以降の描画完了を待っています");
+        return OpResult::Err("CAPTURE_NOT_READY", "CAPTURE_NOT_READY: waiting for rendering to finish at or after the specified frame.");
     }
     const auto cameraId = StringField(call.payload, "cameraId");
     if (!cameraId.empty() && cameraId != source.cameraId) {
-        return OpResult::Err("CAMERA_MISMATCH", "指定したカメラはこのビューの描画に使われていません");
+        return OpResult::Err("CAMERA_MISMATCH", "The specified camera is not used to render this view.");
     }
 
     auto outcome = DoViewportCapture(ctx, target, requestedWidth, requestedHeight);

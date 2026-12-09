@@ -105,7 +105,7 @@ struct alignas(16) LiquidStepConstants {
     fluid::FluidGpuCollider colliders[fluid::kMaxFluidGpuColliders]; ///< コライダー。有効な colliderCount 件だけを使う。
 };
 static_assert(sizeof(LiquidStepConstants) == 144 + 48 * fluid::kMaxFluidGpuForces + 64 * fluid::kMaxFluidGpuColliders,
-              "LiquidCommon.hlsli の LiquidStepConstants と一致させること");
+              "Must match LiquidStepConstants in LiquidCommon.hlsli.");
 
 /// @note LiquidCommon.hlsli の cbuffer LiquidPassConstants (b1)。並べ替えの段 (k, j) と、鍵を作る位置の間隔。
 struct alignas(16) LiquidPassConstants {
@@ -696,7 +696,7 @@ bool FluidGpuLiquidSolver::Initialize(renderer::ResourceManager& resources, cons
 {
     Impl& s = *m_impl;
     if (!IsLiquidKind(recipe.kind)) {
-        outError = "GPU の粒子ソルバーで解けるのは液体 (kind = liquid) のレシピだけです";
+        outError = "The GPU particle solver can only solve liquid recipes (kind = liquid).";
         return false;
     }
     s.ready = false;
@@ -707,13 +707,13 @@ bool FluidGpuLiquidSolver::Initialize(renderer::ResourceManager& resources, cons
     }
 
     static_assert(sizeof(kKernelPaths) / sizeof(kKernelPaths[0]) == Impl::KernelCount,
-                  "kKernelPaths は Kernel の並びと 1:1");
+                  "kKernelPaths must correspond 1:1 with the Kernel order.");
     for (std::size_t i = 0; i < Impl::KernelCount; ++i) {
         if (!s.kernels[i].IsValid()) {
             s.kernels[i] = resources.Shaders().Load(AssetManager::ResolveAssetPath(kKernelPaths[i]));
         }
         if (!s.kernels[i].IsValid()) {
-            outError = std::string("液体の Compute シェーダーを読み込めません: ") + kKernelPaths[i];
+            outError = std::string("Cannot load the liquid compute shader: ") + kKernelPaths[i];
             s.ready = false;
             return false;
         }
@@ -752,7 +752,7 @@ bool FluidGpuLiquidSolver::Initialize(renderer::ResourceManager& resources, cons
     }
     if (!ok) {
         s.ReleaseBuffers(resources);
-        outError = "液体の粒子バッファを作れません (このバックエンドは未対応か、VRAM が足りません)";
+        outError = "Cannot create the liquid particle buffer (this backend is unsupported or VRAM is insufficient).";
         s.ready = false;
         return false;
     }
@@ -799,7 +799,7 @@ bool FluidGpuLiquidSolver::Initialize(renderer::ResourceManager& resources, cons
     };
     if (!validConstants(s.stepConstants) || !validConstants(s.sortStageConstants)
         || !s.outputConstants.IsValid() || !s.keysFromPredicted.IsValid() || !s.keysFromState.IsValid()) {
-        outError = "液体ソルバーの定数バッファを作れません";
+        outError = "Cannot create the liquid solver constant buffer.";
         return false;
     }
 

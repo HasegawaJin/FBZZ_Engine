@@ -34,7 +34,7 @@ namespace {
 
 enum class ShapeKind { Sphere = 0, Box, OrientedBox, Capsule, Cylinder, Hull };
 
-constexpr const char* kShapeItems = "球\0箱 (AABB)\0箱 (OBB)\0カプセル\0円柱\0凸包\0";
+constexpr const char* kShapeItems = "Sphere\0Box (AABB)\0Box (OBB)\0Capsule\0Cylinder\0Convex hull\0";
 
 std::vector<math::Vector3> CubePoints()
 {
@@ -110,17 +110,17 @@ public:
 
     const char* WhatToLookFor() const override
     {
-        return "細い枠は «エンジンが持っているワールド AABB»、緑の矢印が接触法線 "
-               "(B から A へ押し出す向き)、赤い線が貫通量。\n"
-               "・矢印が «A を B から遠ざける» 向きを指していること。逆を向いていたら "
-               "その形状の組は物体を相手へ吸い込む\n"
-               "・B をゆっくり動かしたとき、法線が滑らかに向きを変えること "
-               "(箱どうしの面の切り替わりで飛ぶのは正常)\n"
-               "・深く重ねたとき、押し出す向きが «一番浅い抜け道» であること。"
-               "真上に固定されたり、明後日の向きへ倒れたりしないこと\n"
-               "・箱どうしを面で当てたとき、接触点が複数出ること (1 点だと接地面で揺れる)\n"
-               "・B を回したとき、OBB とカプセルの判定が向きに追従すること\n"
-               "・«AABB は重なっているのに接触 0» が出たら、その組が dispatch から漏れている";
+        return "Thin frames are 'the world AABBs the engine holds', and green arrows are the contact normals "
+               "(the direction that pushes B away from A), and red lines show the penetration depth.\n"
+               "- Arrows point in the direction that moves A away from B. If they point the other way, "
+               "that shape pair pulls the objects into each other\n"
+               "- When B is moved slowly, the normal changes direction smoothly "
+               "(a jump when the face switches between boxes is normal)\n"
+               "- When deeply overlapped, the push direction is the shallowest way out."
+               "It must not be stuck pointing straight up or swing off in an unrelated direction\n"
+               "- When boxes meet face to face, multiple contact points appear (a single point makes the resting face wobble)\n"
+               "- When B is rotated, the OBB and capsule checks follow the orientation\n"
+               "- If 'AABBs overlap but there are 0 contacts' appears, that pair is missing from the dispatch";
     }
 
     void Reset() override
@@ -162,32 +162,32 @@ public:
 
         // AABB が離れていれば形も必ず離れている。ここで接触が出るのは偽陽性。
         log.ReportIf(!overlap, Severity::Error,
-                     "AABB が離れているのに接触が %zu 点出ている", m_contacts.size());
+                     "Contacts (%zu points) were produced although the AABBs are apart", m_contacts.size());
 
         const math::Vector3 bToA    = m_a.position - m_b.position;
         const float         maxDepth = boundsA.Extents().Length() + boundsB.Extents().Length();
 
         for (const physics::ContactPoint& contact : m_contacts) {
-            if (!log.CheckFinite("接触点", contact.point, 1.0e4f)) {
+            if (!log.CheckFinite("Contact point", contact.point, 1.0e4f)) {
                 continue;
             }
-            if (!log.CheckFinite("接触法線", contact.normal, 1.0e2f)) {
+            if (!log.CheckFinite("Contact normal", contact.normal, 1.0e2f)) {
                 continue;
             }
 
             const float length = contact.normal.Length();
             log.ReportIf(std::fabs(length - 1.0f) > 1.0e-3f, Severity::Error,
-                         "法線が単位長でない (|n| = %.5f)", length);
+                         "The normal is not unit length (|n| = %.5f)", length);
 
             // 逆を向いた法線は、押し出しではなく相手への吸い込みになる。
             log.ReportIf(math::Vector3::Dot(contact.normal, bToA) < 0.0f, Severity::Error,
-                         "法線が B→A の逆を向いている (%+.3f, %+.3f, %+.3f)",
+                         "The normal points opposite to B->A (%+.3f, %+.3f, %+.3f)",
                          contact.normal.x, contact.normal.y, contact.normal.z);
 
             log.ReportIf(contact.depth < 0.0f, Severity::Error,
-                         "貫通量が負 (%.4f m)", contact.depth);
+                         "The penetration depth is negative (%.4f m)", contact.depth);
             log.ReportIf(contact.depth > maxDepth, Severity::Error,
-                         "貫通量 %.4f m が形の大きさ (%.4f m) を超えている",
+                         "The penetration depth %.4f m exceeds the shape size (%.4f m)",
                          contact.depth, maxDepth);
         }
     }
@@ -197,28 +197,28 @@ public:
         bool dirty = false;
 
         int kindA = static_cast<int>(m_a.kind);
-        if (ImGui::Combo("A の形", &kindA, kShapeItems)) {
+        if (ImGui::Combo("Shape A", &kindA, kShapeItems)) {
             m_a.Rebuild(static_cast<ShapeKind>(kindA));
             dirty = true;
         }
         int kindB = static_cast<int>(m_b.kind);
-        if (ImGui::Combo("B の形", &kindB, kShapeItems)) {
+        if (ImGui::Combo("Shape B", &kindB, kShapeItems)) {
             m_b.Rebuild(static_cast<ShapeKind>(kindB));
             dirty = true;
         }
 
         ImGui::Separator();
         float position[2]{ m_b.position.x, m_b.position.y };
-        if (ImGui::SliderFloat2("B の位置", position, -4.0f, 4.0f, "%.3f")) {
+        if (ImGui::SliderFloat2("Position of B", position, -4.0f, 4.0f, "%.3f")) {
             m_b.position = { position[0], position[1], 0.0f };
             dirty = true;
         }
         // 回転を触れないと OBB とカプセルの «向きに追従するか» が一切見えない。
-        if (ImGui::SliderFloat("B の角度", &m_b.angleDegrees, -180.0f, 180.0f, "%.1f 度"))
+        if (ImGui::SliderFloat("Angle of B", &m_b.angleDegrees, -180.0f, 180.0f, "%.1f deg"))
             dirty = true;
-        if (ImGui::SliderFloat("A の角度", &m_a.angleDegrees, -180.0f, 180.0f, "%.1f 度"))
+        if (ImGui::SliderFloat("Angle of A", &m_a.angleDegrees, -180.0f, 180.0f, "%.1f deg"))
             dirty = true;
-        ImGui::Checkbox("A のまわりを回す", &m_orbit);
+        ImGui::Checkbox("Orbit around A", &m_orbit);
 
         // 触った結果をこのフレームのうちに反映する。次フレームまで待つと、
         // スライダーを動かしている間だけ «1 つ前の答え» を見ることになる。
@@ -228,28 +228,28 @@ public:
 
         ImGui::Separator();
         const bool boundsOverlap = m_a.collider->GetAABB().Overlaps(m_b.collider->GetAABB());
-        ImGui::Text("AABB の重なり: %s", boundsOverlap ? "あり" : "なし");
+        ImGui::Text("AABB overlap: %s", boundsOverlap ? "yes" : "no");
 
         if (m_contacts.empty()) {
             if (boundsOverlap) {
                 // BroadPhase を通る配置なのに接触が出ない = 実際に起きた不具合の形。
                 ImGui::TextColored({ 1.0f, 0.36f, 0.41f, 1.0f },
-                                   "接触なし (AABB は重なっている)");
-                ImGui::TextWrapped("形状が離れているならこれで正しい。食い込んで見えるなら、"
-                                   "この組が NarrowPhase の dispatch から漏れている。");
+                                   "No contacts (the AABBs overlap)");
+                ImGui::TextWrapped("This is correct if the shapes are apart. If they look interpenetrating,"
+                                   "this pair is missing from the NarrowPhase dispatch.");
             } else {
-                ImGui::TextColored({ 0.74f, 0.77f, 0.81f, 1.0f }, "接触なし");
+                ImGui::TextColored({ 0.74f, 0.77f, 0.81f, 1.0f }, "No contacts");
             }
             return;
         }
 
-        ImGui::TextColored({ 0.48f, 0.90f, 0.55f, 1.0f }, "接触 %d 点",
+        ImGui::TextColored({ 0.48f, 0.90f, 0.55f, 1.0f }, "%d contact points",
                            static_cast<int>(m_contacts.size()));
         if (ImGui::BeginTable("##contacts", 3,
                               ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchProp)) {
-            ImGui::TableSetupColumn("法線");
-            ImGui::TableSetupColumn("深さ");
-            ImGui::TableSetupColumn("向き");
+            ImGui::TableSetupColumn("Normal");
+            ImGui::TableSetupColumn("Depth");
+            ImGui::TableSetupColumn("Direction");
             ImGui::TableHeadersRow();
 
             const math::Vector3 bToA = m_a.position - m_b.position;
@@ -265,7 +265,7 @@ public:
                 if (agreement >= 0.0f) {
                     ImGui::TextUnformatted("B→A");
                 } else {
-                    ImGui::TextColored({1.0f, 0.36f, 0.41f, 1.0f}, "逆向き");
+                    ImGui::TextColored({1.0f, 0.36f, 0.41f, 1.0f}, "Reversed");
                 }
             }
             ImGui::EndTable();

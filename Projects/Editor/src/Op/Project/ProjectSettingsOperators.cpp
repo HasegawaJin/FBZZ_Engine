@@ -19,12 +19,12 @@ void RegisterProjectSettingsOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Project Settings";
         op.kind = actionName == "inspect" ? OpKind::Query : actionName == "save" ? OpKind::Action : OpKind::Mutation;
-        op.desc = "全プロジェクト設定をsettingsのキーで照会・部分変更する。configure/reset/reloadはUndo対応。saveの完了はinspectのsaveStateで確認する。";
+        op.desc = "Queries and partially changes all project settings by settings key. configure/reset/reload support Undo. Check save completion with saveState in inspect.";
         if (actionName == "configure") {
             OpParam patch;
             patch.name = "settings";
             patch.type = OpParamType::Data;
-            patch.desc = "inspectが返すsettingsの部分オブジェクト。配列は全体を置換し、未知キー・型不一致・範囲外は原子的に拒否する。";
+            patch.desc = "A partial settings object as returned by inspect. Arrays are replaced entirely, and unknown keys, type mismatches and out-of-range values are rejected atomically.";
             op.params.push_back(std::move(patch));
         }
         op.poll = [](const OpContext& context, const OpArgs&) { return !context.ctx.projectRoot.empty(); };
@@ -32,7 +32,7 @@ void RegisterProjectSettingsOperators(OperatorRegistry& registry)
             EditorContext& ctx = context.ctx;
             if (actionName == "save") {
                 if (ctx.projectSettingsPath.empty()) {
-                    return OpResult::Err("NO_SETTINGS_PATH", "プロジェクト設定の保存先がありません。");
+                    return OpResult::Err("NO_SETTINGS_PATH", "There is no save location for the project settings.");
                 }
                 ctx.requests.Post(request::SaveProjectSettings{});
             } else if (actionName != "inspect") {
@@ -44,19 +44,19 @@ void RegisterProjectSettingsOperators(OperatorRegistry& registry)
                     std::string text;
                     if (actionName == "reload") {
                         if (!util::file_io::ReadText(ctx.projectSettingsPath, text)) {
-                            return OpResult::Err("SETTINGS_READ_FAILED", "プロジェクト設定を読み取れません。");
+                            return OpResult::Err("SETTINGS_READ_FAILED", "Cannot read the project settings.");
                         }
                     } else {
                         const OpData* patch = args.GetData("settings");
                         if (!patch || !settingsdocument::Patch(before.ToToml(), *patch, text)) {
-                            return OpResult::Err("BAD_ARG", "settingsに未知のキーまたは不正な型があります。");
+                            return OpResult::Err("BAD_ARG", "settings contains an unknown key or an invalid type.");
                         }
                     }
                     if (!after.LoadFromToml(text)) {
-                        return OpResult::Err("BAD_ARG", "設定内容を解析できません。");
+                        return OpResult::Err("BAD_ARG", "Cannot parse the settings.");
                     }
                     if (actionName == "configure" && !settingsdocument::Preserves(after.ToToml(), *args.GetData("settings"))) {
-                        return OpResult::Err("BAD_ARG", "設定値が許容範囲外、またはローダーが受け付けない値です。");
+                        return OpResult::Err("BAD_ARG", "A setting value is out of range or is not accepted by the loader.");
                     }
                 }
                 OpResult result;

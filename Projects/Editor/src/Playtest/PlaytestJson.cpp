@@ -181,16 +181,16 @@ bool EvaluateJsonCondition(const JsonValue* actual, std::string_view op, const J
     const auto fail = [&](std::string message) { detail = std::move(message); return false; };
 
     if (op == "exists") {
-        return actual != nullptr ? true : fail("値が存在しない");
+        return actual != nullptr ? true : fail("the value does not exist");
     }
     if (op == "missing") {
-        return actual == nullptr ? true : fail("値が存在する: " + Describe(actual));
+        return actual == nullptr ? true : fail("the value exists: " + Describe(actual));
     }
     if (actual == nullptr) {
-        return fail("値が存在しない (op=" + std::string(op) + ")");
+        return fail("the value does not exist (op=" + std::string(op) + ")");
     }
     if (expected == nullptr) {
-        return fail("op=" + std::string(op) + " には value が必要");
+        return fail("op=" + std::string(op) + " requires value");
     }
 
     if (op == "==") {
@@ -202,18 +202,18 @@ bool EvaluateJsonCondition(const JsonValue* actual, std::string_view op, const J
 
     if (op == "<" || op == "<=" || op == ">" || op == ">=") {
         if (!actual->IsNumber() || !expected->IsNumber()) {
-            return fail("数値比較の片側が数値でない: " + Describe(actual));
+            return fail("one side of the numeric comparison is not a number: " + Describe(actual));
         }
         const double a = actual->AsNumber();
         const double b = expected->AsNumber();
         const bool ok = op == "<" ? a < b : op == "<=" ? a <= b : op == ">" ? a > b : a >= b;
-        return ok ? true : fail(Describe(actual) + " " + std::string(op) + " " + Describe(expected) + " が不成立");
+        return ok ? true : fail(Describe(actual) + " " + std::string(op) + " " + Describe(expected) + " does not hold");
     }
 
     if (op == "contains") {
         if (actual->IsString() && expected->IsString()) {
             return actual->AsString().find(expected->AsString()) != std::string::npos
-                ? true : fail(Describe(actual) + " は " + Describe(expected) + " を含まない");
+                ? true : fail(Describe(actual) + " does not contain " + Describe(expected));
         }
         if (actual->IsArray()) {
             for (const JsonValue& item : actual->AsArray()) {
@@ -221,25 +221,25 @@ bool EvaluateJsonCondition(const JsonValue* actual, std::string_view op, const J
                     return true;
                 }
             }
-            return fail("配列に " + Describe(expected) + " が無い");
+            return fail("the array does not contain " + Describe(expected));
         }
-        return fail("contains は文字列か配列にだけ使える");
+        return fail("contains can only be used with a string or an array");
     }
 
     if (op == "length==" || op == "length>=" || op == "length<=") {
         double length = 0.0;
         if (!LengthOf(*actual, length)) {
-            return fail("長さを持たない値: " + Describe(actual));
+            return fail("a value without a length: " + Describe(actual));
         }
         if (!expected->IsNumber()) {
-            return fail("length 系の value は数値");
+            return fail("value for length ops must be a number");
         }
         const double b = expected->AsNumber();
         const bool ok = op == "length==" ? length == b : op == "length>=" ? length >= b : length <= b;
-        return ok ? true : fail("length=" + std::to_string(static_cast<long long>(length)) + " が " + std::string(op) + Describe(expected) + " を満たさない");
+        return ok ? true : fail("length=" + std::to_string(static_cast<long long>(length)) + " does not satisfy " + std::string(op) + Describe(expected));
     }
 
-    return fail("未知の演算子: " + std::string(op));
+    return fail("unknown operator: " + std::string(op));
 }
 
 } // namespace fbzz::editor::playtest

@@ -135,7 +135,7 @@ bool ReadVec3(const JsonValue& value, math::Vector3& out)
 bool ReadData(const JsonValue& value, OpData& output, std::string& error, std::size_t depth = 0)
 {
     if (depth > 32) {
-        error = "設定データの入れ子が深すぎます";
+        error = "The settings data is nested too deeply.";
         return false;
     }
     if (value.IsNull()) {
@@ -153,7 +153,7 @@ bool ReadData(const JsonValue& value, OpData& output, std::string& error, std::s
     if (value.IsNumber()) {
         const double number = value.AsNumber();
         if (!std::isfinite(number)) {
-            error = "設定データの数値は有限である必要があります";
+            error = "Numbers in the settings data must be finite.";
             return false;
         }
         if (value.IsInteger()) {
@@ -176,7 +176,7 @@ bool ReadData(const JsonValue& value, OpData& output, std::string& error, std::s
         std::set<std::string> keys;
         for (const JsonValue::Member& item : value.AsObject()) {
             if (!keys.insert(item.first).second) {
-                error = "設定キーが重複しています: " + item.first;
+                error = "Duplicate settings key: " + item.first;
                 return false;
             }
             OpData child;
@@ -186,7 +186,7 @@ bool ReadData(const JsonValue& value, OpData& output, std::string& error, std::s
             result.Set(item.first, std::move(child));
         }
     } else {
-        error = "対応していない設定データです";
+        error = "Unsupported settings data.";
         return false;
     }
     output = std::move(result);
@@ -207,7 +207,7 @@ bool NormalizeArgValue(const OpParam& param, const JsonValue& value, OpData& out
     case OpParamType::Vec3: {
         math::Vector3 vector{};
         if (!ReadVec3(value, vector)) {
-            error = param.name + " は [x,y,z] または {x,y,z} です";
+            error = param.name + " must be [x,y,z] or {x,y,z}.";
             return false;
         }
         out = OpData(vector);
@@ -244,7 +244,7 @@ bool ConvertArgs(const EditorOperator& op, const JsonValue* argsValue,
     if (argsValue != nullptr && argsValue->IsObject()) {
         for (const JsonValue::Member& member : argsValue->AsObject()) {
             if (FindOpParam(op, member.first) == nullptr) {
-                error = "この操作は引数 '" + member.first + "' を受け取りません";
+                error = "This operation does not accept the argument '" + member.first + "'.";
                 return false;
             }
         }
@@ -256,7 +256,7 @@ bool ConvertArgs(const EditorOperator& op, const JsonValue* argsValue,
 
         if (value == nullptr || value->IsNull()) {
             if (param.required) {
-                error = "必須の引数がありません: " + param.name;
+                error = "Required argument is missing: " + param.name;
                 return false;
             }
             if (!std::holds_alternative<std::monostate>(param.defaultValue)) {
@@ -290,16 +290,16 @@ const char* DialogName(const EditorOperator& op)
 JsonValue AvailabilityToJson(const EditorOperator& op, bool available, bool missingArgs)
 {
     const char* code = "READY";
-    const char* message = "実行条件を満たしています";
+    const char* message = "The preconditions are satisfied.";
     if (missingArgs) {
         code = "ARGUMENTS_REQUIRED";
-        message = "requiredArgs の引数を渡して実行条件を確認してください";
+        message = "Pass the requiredArgs arguments and check the preconditions.";
     } else if (!available) {
         code = "POLL_REJECTED";
-        message = "現在の編集状態または指定した対象では実行条件を満たしません";
+        message = "The preconditions are not satisfied in the current editing state or for the specified target.";
     } else if (op.dialog == OpDialog::REQUIRED) {
         code = "DIALOG_REQUIRED";
-        message = "操作を完了するにはダイアログでの入力が必要です";
+        message = "Input in a dialog is required to complete the operation.";
     }
     JsonValue result = JsonValue::MakeObject();
     result.Set("code", JsonValue(code));
@@ -375,7 +375,7 @@ OpResult ListOperators(editor::EditorContext& context, const JsonValue& payload)
     OperatorRegistry* registry = nullptr;
     UndoStack*        undo     = nullptr;
     if (!ResolveRegistry(context, registry, undo)) {
-        return OpResult::Err("NO_REGISTRY", "Operator レジストリが未初期化です");
+        return OpResult::Err("NO_REGISTRY", "The Operator registry is not initialized.");
     }
 
     const JsonValue* searchValue   = payload.Find("search");
@@ -432,19 +432,19 @@ OpResult InvokeOperator(editor::EditorContext& context,
     OperatorRegistry* registry = nullptr;
     UndoStack*        undo     = nullptr;
     if (!ResolveRegistry(context, registry, undo)) {
-        return OpResult::Err("NO_REGISTRY", "Operator レジストリが未初期化です");
+        return OpResult::Err("NO_REGISTRY", "The Operator registry is not initialized.");
     }
 
     const JsonValue* idValue = payload.Find("id");
     if (idValue == nullptr || !idValue->IsString() || idValue->AsString().empty()) {
-        return OpResult::Err("BAD_ARG", "id は必須です");
+        return OpResult::Err("BAD_ARG", "id is required.");
     }
 
     const std::string     id = idValue->AsString();
     const EditorOperator* op = registry->Find(id);
     if (op == nullptr)
         return OpResult::Err("UNKNOWN_OPERATOR",
-                                         "未登録の操作です: " + id + " (editor.op.list で一覧できます)");
+                                         "Unregistered operation: " + id + " (list them with editor.op.list)");
 
     OpArgs      args;
     std::string argError;
@@ -483,7 +483,7 @@ OpResult InvokeOperator(editor::EditorContext& context,
             result.Set("undoLabel", JsonValue(op->undoLabel));
         }
         if (!available) {
-            result.Set("reason", JsonValue("現在の状態ではこの操作を実行できません"));
+            result.Set("reason", JsonValue("This operation cannot be executed in the current state."));
         }
         return OkJson(result);
     }
@@ -492,7 +492,7 @@ OpResult InvokeOperator(editor::EditorContext& context,
     // NOT_AVAILABLE として明示し、上の available と食い違わせないため。
     if (!available)
         return OpResult::Err("NOT_AVAILABLE",
-                                         "現在の状態ではこの操作を実行できません: " + id);
+                                         "This operation cannot be executed in the current state: " + id);
 
     const OpResult opResult = registry->Invoke(id, opContext, args);
 
@@ -531,27 +531,27 @@ OpResult QueryOperator(editor::EditorContext& context, const JsonValue& payload)
     OperatorRegistry* registry = nullptr;
     UndoStack*        undo     = nullptr;
     if (!ResolveRegistry(context, registry, undo)) {
-        return OpResult::Err("NO_REGISTRY", "Operator レジストリが未初期化です");
+        return OpResult::Err("NO_REGISTRY", "The Operator registry is not initialized.");
     }
 
     const JsonValue* idValue = payload.Find("id");
     if (idValue == nullptr || !idValue->IsString() || idValue->AsString().empty()) {
-        return OpResult::Err("BAD_ARG", "id は必須です");
+        return OpResult::Err("BAD_ARG", "id is required.");
     }
 
     const std::string     id = idValue->AsString();
     const EditorOperator* op = registry->Find(id);
     if (op == nullptr)
         return OpResult::Err("UNKNOWN_OPERATOR",
-                                         "未登録の操作です: " + id + " (editor.op.list で一覧できます)");
+                                         "Unregistered operation: " + id + " (list them with editor.op.list)");
 
     // read 権限で到達できる入口なので、ここを通せるのは Query だけ。黙って実行すると
     // read 権限のつもりの接続から Action/Mutation が通ってしまい、黙って無視すると
     // AI が「呼んだのに何も返らない」を不具合として調べ始めるため、エラーで返す。
     if (op->kind != OpKind::Query)
         return OpResult::Err("NOT_A_QUERY",
-                                         "editor.op.query は kind=query の操作専用です: " + id
-                                         + " (kind=" + KindName(op->kind) + " は editor.op.invoke へ)");
+                                         "editor.op.query is only for operations with kind=query: " + id
+                                         + " (kind=" + KindName(op->kind) + " goes to editor.op.invoke)");
 
     OpArgs      args;
     std::string argError;
@@ -565,7 +565,7 @@ OpResult QueryOperator(editor::EditorContext& context, const JsonValue& payload)
     OpContext opContext{ context, *undo, OpInvocationSource::AUTOMATION };
     if (op->poll && !op->poll(opContext, args))
         return OpResult::Err("NOT_AVAILABLE",
-                                         "現在の状態ではこの操作を実行できません: " + id);
+                                         "This operation cannot be executed in the current state: " + id);
 
     const OpResult opResult = registry->Invoke(id, opContext, args);
     if (!opResult.ok) {

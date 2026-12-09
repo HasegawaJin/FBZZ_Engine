@@ -2,19 +2,19 @@
 # @brief   Doxygen XML の宣言と契約を AI 用の Markdown に変換する。
 # @author  Hasegawa Jin
 # @date    2026-09-17
-"""FBZZ Engine — Doxygen XML から AI 向けの圧縮 API リファレンス (Markdown) を作る。
+"""FBZZ Engine - builds a compact API reference (Markdown) for AI from the Doxygen XML.
 
-使い方 (リポジトリ直下で):
-    doxygen Docs/Doxyfile                    # build/docs/xml/ を作る
-    python Projects/DevTools/ApiReference/ApiReference.py             # build/docs/api/ へ書く
+Usage (from the repository root):
+    doxygen Docs/Doxyfile                    # creates build/docs/xml/
+    python Projects/DevTools/ApiReference/ApiReference.py             # writes to build/docs/api/
     python Projects/DevTools/ApiReference/ApiReference.py --xml build/docs/xml --out build/docs/api
 
-出力:
-    build/docs/api/index.md                  ヘッダー一覧 (モジュール別・@brief・型名)
-    build/docs/api/<Module>/<Header>.md      ヘッダーごと。型・メンバー・マクロの宣言と契約 (@brief/@param/@return/@pre/@note/@warning/@see) だけ
+Output:
+    build/docs/api/index.md                  header list (by module, @brief, type names)
+    build/docs/api/<Module>/<Header>.md      one per header: only the declarations and contracts (@brief/@param/@return/@pre/@note/@warning/@see) of types, members, and macros
 
-方針: AI エージェントがヘッダーを開く代わりに読むための「契約の一覧」。処理の説明・include 図・継承図は載せない。
-規約: Docs/conventions/comments.md
+Policy: a "list of contracts" for AI agents to read instead of opening headers. It carries no implementation notes, include graphs, or inheritance graphs.
+Conventions: Docs/conventions/comments.md
 """
 from __future__ import annotations
 
@@ -347,14 +347,14 @@ def render_file(xml_dir: str, file_compound: ET.Element, include_private: bool) 
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--xml", default="build/docs/xml", help="Doxygen の XML 出力 (既定 build/docs/xml)")
-    ap.add_argument("--out", default="build/docs/api", help="Markdown の出力先 (既定 build/docs/api)")
-    ap.add_argument("--include-private", action="store_true", help="private メンバーも載せる")
+    ap.add_argument("--xml", default="build/docs/xml", help="Doxygen XML output (default build/docs/xml)")
+    ap.add_argument("--out", default="build/docs/api", help="Markdown output directory (default build/docs/api)")
+    ap.add_argument("--include-private", action="store_true", help="Include private members as well")
     args = ap.parse_args(argv)
 
     index_path = os.path.join(args.xml, "index.xml")
     if not os.path.exists(index_path):
-        print(f"ERROR {index_path} が無い。先に `doxygen Docs/Doxyfile` を実行する", file=sys.stderr)
+        print(f"ERROR {index_path} not found. Run `doxygen Docs/Doxyfile` first", file=sys.stderr)
         return 2
     index = ET.parse(index_path).getroot()
     file_refids = [c.get("refid") for c in index.findall("compound") if c.get("kind") == "file"]
@@ -378,10 +378,10 @@ def main(argv: list[str]) -> int:
         module = rel.split("/")[0]
         by_module[module].append((rel, brief, type_names))
 
-    lines = ["# FBZZ Engine — API リファレンス索引",
+    lines = ["# FBZZ Engine - API Reference Index",
              "",
-             "生成: `doxygen Docs/Doxyfile` → `python Projects/DevTools/ApiReference/ApiReference.py`。各ヘッダーの契約は同名の `.md` にある (例: `Engine/Scene/GameObject.md`)。",
-             "規約: `Docs/conventions/comments.md`",
+             "Generate with `doxygen Docs/Doxyfile` then `python Projects/DevTools/ApiReference/ApiReference.py`. The contract of each header is in the `.md` of the same name (for example `Engine/Scene/GameObject.md`).",
+             "Conventions: `Docs/conventions/comments.md`",
              ""]
     for module in sorted(by_module):
         lines.append(f"## {module}")

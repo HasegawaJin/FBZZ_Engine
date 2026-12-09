@@ -27,7 +27,7 @@ void RegisterAudioControlOperators(OperatorRegistry& registry)
     op.id            = "audio.control";
     op.label         = "Control Audio Source";
     op.category      = "Audio";
-    op.desc          = "AudioSourceComponent を play / stop / pause / resume する。再生は次フレームに AudioSystem が実行する。";
+    op.desc          = "Plays, stops, pauses or resumes an AudioSourceComponent (play / stop / pause / resume). AudioSystem performs playback on the next frame.";
     op.kind          = OpKind::Mutation;
     op.undoLabel     = "Audio Control";
     op.deferredApply = true;
@@ -35,7 +35,7 @@ void RegisterAudioControlOperators(OperatorRegistry& registry)
     OpParam nodeParam;
     nodeParam.name     = "node";
     nodeParam.type     = OpParamType::NodeId;
-    nodeParam.desc     = "AudioSourceComponent を持つ GameObject";
+    nodeParam.desc     = "GameObject that has an AudioSourceComponent";
     nodeParam.required = true;
 
     OpParam actionParam;
@@ -48,23 +48,23 @@ void RegisterAudioControlOperators(OperatorRegistry& registry)
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
         scene::Scene* scene = context.ctx.activeScene;
         if (scene == nullptr) {
-            return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+            return OpResult::Err("NO_SCENE", "There is no active scene.");
         }
         const std::string id = args.GetString("node");
         scene::GameObject* go = scene->FindByGuid(id);
         if (go == nullptr) {
-            return OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
+            return OpResult::Err("NODE_NOT_FOUND", "NodeId not found: " + id);
         }
         auto* source = go->GetComponent<scene::AudioSourceComponent>();
         if (source == nullptr) {
-            return OpResult::Err("NOT_PRESENT", "AudioSourceComponent が装着されていません");
+            return OpResult::Err("NOT_PRESENT", "No AudioSourceComponent is attached.");
         }
         const std::string action = util::StringUtils::ToLowerCopy(args.GetString("action"));
         if (action != "play" && action != "stop" && action != "pause" && action != "resume") {
-            return OpResult::Err("BAD_ARG", "action は play / stop / pause / resume です");
+            return OpResult::Err("BAD_ARG", "action must be play / stop / pause / resume.");
         }
         if (action == "play" && source->clipPath.empty()) {
-            return OpResult::Err("NO_CLIP", "clipPath が空です (component_set で設定してください)");
+            return OpResult::Err("NO_CLIP", "clipPath is empty (set it with component_set).");
         }
         const auto request = [scene, id](const std::string& requestedAction) {
             scene::GameObject* g = scene->FindByGuid(id);

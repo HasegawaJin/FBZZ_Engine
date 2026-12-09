@@ -100,7 +100,7 @@ bool WriteField(GameObject& go, const std::string& componentName, const std::str
                 } else if (!writer.Error().empty()) {
                     error = writer.Error();
                 } else {
-                    error = "field '" + field + "' が見つかりません";
+                    error = "field '" + field + "' was not found";
                 }
             }
         }

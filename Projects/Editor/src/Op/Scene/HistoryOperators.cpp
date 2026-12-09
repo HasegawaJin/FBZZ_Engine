@@ -13,7 +13,7 @@ void RegisterHistoryOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Edit";
         op.kind = control ? OpKind::Action : OpKind::Query;
-        op.desc = "Undo Historyと同じ履歴を扱う。controlのjumpはindexへ移動し、競合した操作で止まる。clearは履歴を消去する。revision指定で照会後の変更を検出できる。";
+        op.desc = "Operates on the same history as Undo History. control jump moves to index and stops at a conflicting operation. clear erases the history. Specifying revision detects changes made after the query.";
         if (control) {
             OpParam p;
             p.name = "action";
@@ -34,14 +34,14 @@ void RegisterHistoryOperators(OperatorRegistry& registry)
             auto& history = context.undo;
             if (control) {
                 if (args.Has("revision") && (args.GetInt("revision", -1) < 0 || static_cast<std::size_t>(args.GetInt("revision")) != history.GetRevision())) {
-                    return OpResult::Err("STALE_HISTORY", "履歴が変更されました。再照会してください。");
+                    return OpResult::Err("STALE_HISTORY", "The history has changed. Query again.");
                 }
                 if (args.GetString("action") == "clear") {
                     history.Clear();
                 } else {
                     const int index = args.GetInt("index", -1);
                     if (index < 0 || static_cast<std::size_t>(index) > history.GetHistorySize()) {
-                        return OpResult::Err("BAD_ARG", "indexが履歴の範囲外です。");
+                        return OpResult::Err("BAD_ARG", "index is outside the history range.");
                     }
                     history.JumpTo(static_cast<std::size_t>(index));
                     if (history.GetCursor() != static_cast<std::size_t>(index)) {

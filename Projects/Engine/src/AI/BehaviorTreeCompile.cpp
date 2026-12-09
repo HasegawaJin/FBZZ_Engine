@@ -105,14 +105,14 @@ BTNodeParams MakeParams(const BTNodeDef& def, const std::vector<BlackboardDef>& 
     if (!def.keyName.empty()) {
         params.key = ResolveKey(blackboard, def.keyName);
         if (params.key == kInvalidBlackboardKey) {
-            warnings.push_back("Blackboard キー \"" + def.keyName + "\" を解決できません (node id "
+            warnings.push_back("Blackboard key \"" + def.keyName + "\" cannot be resolved (node id "
                                + std::to_string(def.id) + ")");
         }
     }
     if (!def.moveTargetKey.empty()) {
         params.moveKey = ResolveKey(blackboard, def.moveTargetKey);
         if (params.moveKey == kInvalidBlackboardKey) {
-            warnings.push_back("Blackboard キー \"" + def.moveTargetKey + "\" を解決できません (node id "
+            warnings.push_back("Blackboard key \"" + def.moveTargetKey + "\" cannot be resolved (node id "
                                + std::to_string(def.id) + ")");
         }
     }
@@ -127,11 +127,11 @@ bool CompileBehaviorTree(const BehaviorTreeAsset& asset, BehaviorTreeRuntime& ou
     out = BehaviorTreeRuntime{};
 
     if (asset.nodes.empty()) {
-        SetError(outError, "ノードが 1 つもありません");
+        SetError(outError, "The tree has no nodes.");
         return false;
     }
     if (asset.nodes.size() > 0xFFFEu) {
-        SetError(outError, "ノード数が上限 (65534) を超えています");
+        SetError(outError, "The node count exceeds the limit (65534).");
         return false;
     }
 
@@ -141,7 +141,7 @@ bool CompileBehaviorTree(const BehaviorTreeAsset& asset, BehaviorTreeRuntime& ou
     for (std::size_t i = 0; i < asset.nodes.size(); ++i) {
         const BTNodeDef& def = asset.nodes[i];
         if (def.id == 0) {
-            SetError(outError, "id = 0 のノードがあります (0 は無効値として予約)");
+            SetError(outError, "A node has id = 0 (0 is reserved as the invalid value).");
             return false;
         }
         if (def.type >= BTNodeType::Count || def.abortMode > AbortMode::Both
@@ -151,7 +151,7 @@ bool CompileBehaviorTree(const BehaviorTreeAsset& asset, BehaviorTreeRuntime& ou
             return false;
         }
         if (!indexOfId.emplace(def.id, i).second) {
-            SetError(outError, "id が重複しています: " + std::to_string(def.id));
+            SetError(outError, "Duplicate node id: " + std::to_string(def.id));
             return false;
         }
     }
@@ -169,7 +169,7 @@ bool CompileBehaviorTree(const BehaviorTreeAsset& asset, BehaviorTreeRuntime& ou
 
         const auto it = indexOfId.find(def.parentId);
         if (it == indexOfId.end()) {
-            SetError(outError, "親 id " + std::to_string(def.parentId) + " が存在しません (node id "
+            SetError(outError, "Parent id " + std::to_string(def.parentId) + " does not exist (node id "
                                + std::to_string(def.id) + ")");
             return false;
         }
@@ -177,12 +177,12 @@ bool CompileBehaviorTree(const BehaviorTreeAsset& asset, BehaviorTreeRuntime& ou
     }
 
     if (roots.empty()) {
-        SetError(outError, "ルートノードがありません (親を持たないノードが 0 個)");
+        SetError(outError, "There is no root node (0 nodes without a parent).");
         return false;
     }
     if (roots.size() > 1) {
-        SetError(outError, "ルートノードが " + std::to_string(roots.size())
-                           + " 個あります (1 個でなければなりません)");
+        SetError(outError, "There are " + std::to_string(roots.size())
+                           + " root nodes (there must be exactly 1).");
         return false;
     }
 
@@ -198,8 +198,8 @@ bool CompileBehaviorTree(const BehaviorTreeAsset& asset, BehaviorTreeRuntime& ou
         const int maxChildren = BTNodeMaxChildren(asset.nodes[i].type);
         if (maxChildren >= 0 && static_cast<int>(list.size()) > maxChildren) {
             SetError(outError, std::string(BTNodeTypeName(asset.nodes[i].type))
-                               + " は子を " + std::to_string(maxChildren)
-                               + " 個までしか持てません (node id "
+                               + " can have at most " + std::to_string(maxChildren)
+                               + " children (node id "
                                + std::to_string(asset.nodes[i].id) + ")");
             return false;
         }
@@ -263,7 +263,7 @@ bool CompileBehaviorTree(const BehaviorTreeAsset& asset, BehaviorTreeRuntime& ou
             ++frame.nextChild;
 
             if (visited[childAsset]) {
-                SetError(outError, "親子関係に循環があります (node id "
+                SetError(outError, "The parent-child relation contains a cycle (includes node id "
                                    + std::to_string(asset.nodes[childAsset].id) + ")");
                 return false;
             }
@@ -291,7 +291,7 @@ bool CompileBehaviorTree(const BehaviorTreeAsset& asset, BehaviorTreeRuntime& ou
     //       試した状態のまま保存されうるため、落とさず警告に留める。
     for (std::size_t i = 0; i < visited.size(); ++i) {
         if (!visited[i]) {
-            out.compileWarnings.push_back("ルートから到達できないノードを無視しました (id "
+            out.compileWarnings.push_back("Ignored nodes unreachable from the root (id "
                                           + std::to_string(asset.nodes[i].id) + ")");
         }
     }

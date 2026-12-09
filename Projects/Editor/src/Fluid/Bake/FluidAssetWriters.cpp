@@ -39,11 +39,11 @@ bool GuidReference(const std::string& diskPath, bool allowEmpty, std::string& ou
             outReference.clear();
             return true;
         }
-        outError = "焼いたテクスチャのパスがありません";
+        outError = "The baked texture path is missing";
         return false;
     }
     if (!util::file_io::Exists(diskPath)) {
-        outError = "焼いたテクスチャがありません: " + diskPath;
+        outError = "The baked texture is missing: " + diskPath;
         return false;
     }
     // 仮 Bake には既存 .meta のコピーがある。これを DB に登録すると本番パスと
@@ -63,7 +63,7 @@ bool GuidReference(const std::string& diskPath, bool allowEmpty, std::string& ou
         outReference = std::string(asset::AssetDatabase::kGuidPrefix) + guid;
         return true;
     }
-    outError = "アセット GUID を保存できません: " + diskPath;
+    outError = "Cannot save the asset GUID: " + diskPath;
     return false;
 }
 
@@ -312,7 +312,7 @@ bool WriteFluidParticleMaterial(const std::string& materialPath, const FluidMate
     if (util::file_io::Exists(materialPath)) {
         // 読めない .mat を既定で上書きすると、人が手で直している途中のファイルを消す。
         if (!asset::LoadMaterialAssetFromFile(materialPath, material)) {
-            outError = "既存のマテリアルを読み込めません: " + materialPath;
+            outError = "Cannot load the existing material: " + materialPath;
             return false;
         }
     } else {
@@ -323,7 +323,7 @@ bool WriteFluidParticleMaterial(const std::string& materialPath, const FluidMate
         return false;
     }
     if (!asset::SaveMaterialAssetToFile(materialPath, material)) {
-        outError = "マテリアルを書き出せません: " + materialPath;
+        outError = "Cannot write the material: " + materialPath;
         return false;
     }
     if (registerGuid) {
@@ -385,16 +385,16 @@ bool WriteLayeredFluidVfx(const std::filesystem::path& file, const std::string& 
     };
     std::error_code error;
     if (std::filesystem::exists(file, error) || error) {
-        return fail("既存の VFX は上書きしません: " + util::path_util::ToUtf8(file));
+        return fail("The existing VFX will not be overwritten: " + util::path_util::ToUtf8(file));
     }
     if (layers.empty() || layers.size() != materialPaths.size()) {
-        return fail("素材とレイヤーの数が一致しません");
+        return fail("The number of materials and layers do not match");
     }
     std::vector<std::string> materialReferences;
     materialReferences.reserve(materialPaths.size());
     for (std::size_t i = 0; i < layers.size(); ++i) {
         const auto& layer = layers[i];
-        constexpr char INVALID_LAYER[] = "レイヤーの時間・大きさ・位置が不正です";
+        constexpr char INVALID_LAYER[] = "A layer's time, size or position is invalid";
         if (!std::isfinite(layer.startDelay) || layer.startDelay < 0.0f) {
             return fail(INVALID_LAYER);
         }
@@ -410,7 +410,7 @@ bool WriteLayeredFluidVfx(const std::filesystem::path& file, const std::string& 
             return fail(INVALID_LAYER);
         }
         if (!util::file_io::Exists(materialPaths[i])) {
-            return fail("素材がありません: " + materialPaths[i]);
+            return fail("The material is missing: " + materialPaths[i]);
         }
         std::string reference;
         if (!GuidReference(materialPaths[i], false, reference, outError)) {
@@ -423,7 +423,7 @@ bool WriteLayeredFluidVfx(const std::filesystem::path& file, const std::string& 
         util::path_util::ToUtf8(file) + "." + rootId + ".tmp");
     std::ofstream out(temporary, std::ios::binary);
     if (!out) {
-        return fail("VFX を書き出せません");
+        return fail("Cannot write the VFX");
     }
     out.imbue(std::locale::classic());
     out << "[scene]\nformat_version = 1\n\n[prefab]\nformat_version = 1\nroot_count = 1\n";
@@ -460,7 +460,7 @@ bool WriteLayeredFluidVfx(const std::filesystem::path& file, const std::string& 
     if (!written || error) {
         std::error_code cleanup;
         std::filesystem::remove(temporary, cleanup);
-        return fail("VFX の保存を完了できません: " + util::path_util::ToUtf8(file));
+        return fail("Cannot finish saving the VFX: " + util::path_util::ToUtf8(file));
     }
     (void)asset::AssetDatabase::GuidFromPath(util::path_util::ToUtf8(file));
     outError.clear();
@@ -483,7 +483,7 @@ bool WriteSingleEmitterVfx(const std::filesystem::path& file, const std::string&
     if (!out) {
         return false;
     }
-    out << "# @note 焼いたフリップブックを 1 層だけ再生するプレビュー用 .vfx。焼き直すたびに上書きされる。\n"
+    out << "# @note Preview .vfx that plays the baked flipbook as a single layer. Overwritten on every re-bake.\n"
         << "[scene]\nformat_version = 1\n\n"
         << "[prefab]\nformat_version = 1\nroot_count = 1\n\n"
         << "[[gameobjects]]\nname = \"" << root << "\"\ninstanceId = \"" << rootId << "\"\n"

@@ -14,7 +14,7 @@ void RegisterScriptApiCatalogOperator(OperatorRegistry& registry)
     op.id = "script.api.catalog";
     op.label = "Script SDK API";
     op.category = "Script";
-    op.desc = "公開済み C# SDK の署名・nullability・単位・座標・callback・失敗契約を読み取る";
+    op.desc = "Reads the signatures, nullability, units, coordinates, callbacks and failure contracts of the published C# SDK";
     op.kind = OpKind::Query;
     op.exec = [](OpContext&, const OpArgs&) {
         scene::ManagedScriptRuntime& runtime = scene::ManagedScriptRuntime::Instance();

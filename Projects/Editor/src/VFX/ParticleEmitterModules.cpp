@@ -113,7 +113,7 @@ bool DrawFlowFieldSettings(scene::FlowFieldSettings& force, EditorContext& ctx,
         "", "Baked Field"
     };
     static_assert(static_cast<int>(std::size(kTypeLabels)) == scene::kFlowFieldTypeMaxValue + 1,
-                  "流れの種類を足したらラベルも足すこと");
+                  "Add a label when adding a flow type");
     static const Type kSelectableTypes[] = {
         Type::Uniform, Type::Sink, Type::Source, Type::Vortex, Type::Curl, Type::Baked
     };

@@ -40,7 +40,7 @@ int main(int argc, char** argv)
 
     // 自分で作ったコンソールは終了と同時に消える。読む前に閉じさせない。
     if (ownsConsole) {
-        std::printf("\n===== %s =====\n", result == 0 ? "すべて成功" : "失敗あり");
+        std::printf("\n===== %s =====\n", result == 0 ? "all passed" : "failures");
         fbzz::testkit::WaitForKey();
     }
     return result;

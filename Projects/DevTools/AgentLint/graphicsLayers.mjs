@@ -62,7 +62,7 @@ export function LintGraphicsLayers(repoPath, source) {
         severity: 'error',
         rule: 'graphics-layer',
         line,
-        message: `${from} は ${to} を include できない (層は Features → Frame → RHI の一方向)。共有の型は使う層のうち最も下へ移す (Docs/design/graphics-library.md)`,
+        message: `${from} cannot include ${to} (layers are one-way: Features -> Frame -> RHI). Move a shared type to the lowest layer that uses it (Docs/design/graphics-library.md)`,
         key: `graphics-layer|${text.replace(/\s+/g, ' ')}`,
     }));
 }
@@ -88,7 +88,7 @@ export function CheckGraphicsTree(root = REPO_ROOT) {
         for (const absolute of WalkSources(directory)) {
             const repoPath = path.relative(root, absolute).split(path.sep).join('/');
             if (!GraphicsLayerOf(repoPath) && repoPath !== 'Projects/Graphics/include/Graphics/Api.hpp') {
-                problems.push(`${repoPath}: Features / Frame / RHI のどれにも属さない`);
+                problems.push(`${repoPath}: does not belong to any of Features / Frame / RHI`);
                 continue;
             }
             for (const { line, text, from, to } of FindGraphicsLayerViolations(repoPath, readFileSync(absolute, 'utf8'))) {
@@ -102,9 +102,9 @@ export function CheckGraphicsTree(root = REPO_ROOT) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const problems = CheckGraphicsTree();
     if (problems.length > 0) {
-        console.error(`Graphics の層の向き (Features → Frame → RHI) の違反 ${problems.length} 件`);
+        console.error(`${problems.length} violation(s) of the Graphics layer direction (Features -> Frame -> RHI)`);
         for (const problem of problems) console.error(problem);
         process.exit(1);
     }
-    console.log('Graphics の層の向き: 違反なし');
+    console.log('Graphics layer direction: no violations');
 }

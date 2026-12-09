@@ -49,31 +49,31 @@ void RegisterTerrainPaintMixOperators(OperatorRegistry& registry)
             path = path.lexically_normal();
             const auto absolute = util::path_util::ToUtf8(path);
             if (asset::ClassifyAssetExtension(util::path_util::ToUtf8(path.extension())) != asset::AssetKind::TerrainMix || !util::path_util::IsChildPathText(absolute, asset::ProjectAssetsDirText(ctx.projectRoot))) {
-                return OpResult::Err("BAD_PATH", "配合はプロジェクトの Assets 内の .terrainmix を指定してください。");
+                return OpResult::Err("BAD_PATH", "Specify a .terrainmix inside the project Assets for the mix.");
             }
             if (save) {
                 const auto mix = ctx.terrainTool->InstancePaint().CaptureMix(args.GetString("name", "New Mix"));
                 if (!SaveTerrainPaintMix(absolute, mix)) {
-                    return OpResult::Err("WRITE_FAILED", "配合または保存先を確認してください。");
+                    return OpResult::Err("WRITE_FAILED", "Check the mix or the save location.");
                 }
                 if (asset::AssetDatabase::GuidFromPath(absolute).empty()) {
-                    return OpResult::Err("META_FAILED", "配合の .meta を作成できませんでした。");
+                    return OpResult::Err("META_FAILED", "Could not create the .meta of the mix.");
                 }
                 AssetSearch::Rebuild();
                 ctx.requests.Post(request::RefreshAssetBrowser{});
             } else {
                 TerrainPaintMix mix;
                 if (!LoadTerrainPaintMix(absolute, mix)) {
-                    return OpResult::Err("INVALID_MIX", "配合を読み込めません。");
+                    return OpResult::Err("INVALID_MIX", "Cannot load the mix.");
                 }
                 for (const auto& source : mix.sources)
                     if (!asset::ResolveMeshInstanceDefinition(source.reference)) {
-                        return OpResult::Err("NO_TEMPLATE", "配合に含まれる素材を解決できません。現在の配合は保持しています。");
+                        return OpResult::Err("NO_TEMPLATE", "Cannot resolve the assets contained in the mix. The current mix is kept.");
                     }
                 ctx.terrainTool->InstancePaint().ApplyMix(mix);
             }
             auto result = OpResult::Ok();
-            result.message = save ? "配合を保存しました。" : "配合を読み込みました。";
+            result.message = save ? "Saved the mix." : "Loaded the mix.";
             return result;
         };
         registry.Register(std::move(op));

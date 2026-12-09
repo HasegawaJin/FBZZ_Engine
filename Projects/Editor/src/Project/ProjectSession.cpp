@@ -386,7 +386,7 @@ bool ProjectSession::Open(const std::string& projectRoot, const std::string& pro
     if (ctx.aiCommandBusEnabled) {
         // プロジェクト自体は開けるため失敗を致命扱いにせず、AI Settings から再試行可能にする。
         if (!ctx.startAiCommandBus || !ctx.startAiCommandBus()) {
-            FBZZ_LOG_ERROR("保存済み設定から AI Command Bus を開始できませんでした");
+            FBZZ_LOG_ERROR("Failed to start the AI Command Bus from the saved settings");
         }
     } else if (ctx.stopAiCommandBus) {
         // プロジェクト切替で自動開始設定が無効になった場合は、前プロジェクトの待受を残さない。

@@ -36,19 +36,19 @@ void RegisterMotionVectorOperators(OperatorRegistry& registry)
     op.id            = "vfx.generate_motion_vectors";
     op.label         = "Generate Motion Vectors";
     op.category      = "Effects";
-    op.desc          = "Flipbook アトラスからモーションベクターの PNG (`<texture>_mv.png`) を生成する。materialPath を渡すと生成結果と推奨 strength を .mat へ書く。";
-    op.caution       = "生成した PNG は Undo で消さない (同名の手作りアトラスを壊さないため)。取り消されるのは .mat の書き換えだけ。";
+    op.desc          = "Generates a motion-vector PNG (`<texture>_mv.png`) from a Flipbook atlas. If materialPath is given, writes the result and the recommended strength to the .mat.";
+    op.caution       = "The generated PNG is not deleted by Undo (to avoid destroying a hand-made atlas of the same name). Only the .mat rewrite is undone.";
     op.kind          = OpKind::Mutation;
     op.undoLabel     = "Generate Motion Vectors";
     op.deferredApply = true;
     op.params = {
-        MakeParam("texturePath", OpParamType::String, "projectRoot 相対の Flipbook アトラスのパス"),
-        MakeParam("columns", OpParamType::Int, "アトラスの横のコマ数。省略すると 1"),
-        MakeParam("rows", OpParamType::Int, "アトラスの縦のコマ数。省略すると 1"),
-        MakeParam("searchRadius", OpParamType::Int, "次のコマで対応先を探す最大距離 [px]"),
-        MakeParam("loop", OpParamType::Bool, "最終コマから先頭コマへの動きも解析するか"),
-        MakeParam("rowSequences", OpParamType::Bool, "各行を独立したアニメーションとして扱うか"),
-        MakeParam("materialPath", OpParamType::String, "projectRoot 相対の .mat。指定すると生成した MV と推奨 strength を書き込む"),
+        MakeParam("texturePath", OpParamType::String, "projectRoot-relative path of the Flipbook atlas"),
+        MakeParam("columns", OpParamType::Int, "Number of frames across the atlas. Defaults to 1"),
+        MakeParam("rows", OpParamType::Int, "Number of frames down the atlas. Defaults to 1"),
+        MakeParam("searchRadius", OpParamType::Int, "Maximum distance [px] to search for a match in the next frame"),
+        MakeParam("loop", OpParamType::Bool, "Whether to also analyze the motion from the last frame to the first"),
+        MakeParam("rowSequences", OpParamType::Bool, "Whether to treat each row as an independent animation"),
+        MakeParam("materialPath", OpParamType::String, "projectRoot-relative .mat. If given, the generated MV and the recommended strength are written"),
     };
 
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
@@ -58,7 +58,7 @@ void RegisterMotionVectorOperators(OperatorRegistry& registry)
         std::string texturePath;
         if (!ResolveProjectFile(ctx, args.GetString("texturePath"), textureFile, texturePath)
             || !fs::is_regular_file(textureFile)) {
-            return OpResult::Err("TEXTURE_NOT_FOUND", "projectRoot 配下のテクスチャを指定してください");
+            return OpResult::Err("TEXTURE_NOT_FOUND", "Specify a texture under projectRoot.");
         }
         asset::FlipbookMotionVectorSettings settings;
         settings.columns = args.GetInt("columns", 1);
@@ -83,10 +83,10 @@ void RegisterMotionVectorOperators(OperatorRegistry& registry)
             if (!ResolveProjectFile(ctx, args.GetString("materialPath"), materialFile, materialPath)
                 || asset::ClassifyAssetExtension(util::path_util::ToUtf8(materialFile.extension())) != asset::AssetKind::Material
                 || !fs::is_regular_file(materialFile)) {
-                return OpResult::Err("MATERIAL_NOT_FOUND", "projectRoot 配下の .mat を指定してください");
+                return OpResult::Err("MATERIAL_NOT_FOUND", "Specify a .mat under projectRoot.");
             }
             if (!asset::LoadMaterialAssetFromFile(materialFile.generic_string(), oldMaterial)) {
-                return OpResult::Err("MATERIAL_READ_FAILED", "MaterialAsset を読み取れません: " + materialPath);
+                return OpResult::Err("MATERIAL_READ_FAILED", "Cannot read the MaterialAsset: " + materialPath);
             }
         }
         fs::path motionRelative(texturePath);

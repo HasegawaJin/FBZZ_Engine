@@ -65,7 +65,7 @@ void EditorApp::RegisterWorkspaceOperators()
         op.label = op.id;
         op.category = "Workspace";
         op.kind = name == "inspect" ? OpKind::Query : OpKind::Action;
-        op.desc = "エディター設定・ホットキー・パネル設定を直接照会/編集する。settingsはinspectの部分オブジェクト。配列は全置換。saveで共有値と個人状態を通常の保存先へ保存する。";
+        op.desc = "Directly queries/edits editor settings, hotkeys and panel settings. settings is a partial object of inspect. Arrays are replaced entirely. save writes the shared values and personal state to their normal destinations.";
         if (name == "configure") {
             OpParam patch;
             patch.name = "settings";
@@ -81,7 +81,7 @@ void EditorApp::RegisterWorkspaceOperators()
                 const std::string path = m_ctx.projectRoot + "/Assets/EditorConfig/editor_settings.toml";
                 if (name == "reload") {
                     if (!after.Load(path, m_ctx.projectRoot)) {
-                        return OpResult::Err("SETTINGS_READ_FAILED", "エディター設定を読み取れません。");
+                        return OpResult::Err("SETTINGS_READ_FAILED", "Cannot read the editor settings.");
                     }
                 } else {
                     std::string text;
@@ -89,11 +89,11 @@ void EditorApp::RegisterWorkspaceOperators()
                     if (!patch || !settingsdocument::Patch(m_settings.ToToml(m_ctx.projectRoot), *patch, text)
                         || !after.LoadFromToml(text, m_ctx.projectRoot)
                         || !settingsdocument::Preserves(after.ToToml(m_ctx.projectRoot), *patch)) {
-                        return OpResult::Err("BAD_ARG", "未知の設定キー、型不一致または不正な値です。");
+                        return OpResult::Err("BAD_ARG", "Unknown setting key, type mismatch or invalid value.");
                     }
                 }
                 if (!ValidSettings(after)) {
-                    return OpResult::Err("BAD_ARG", "設定値が許容範囲外です。");
+                    return OpResult::Err("BAD_ARG", "A setting value is out of range.");
                 }
                 std::unordered_set<std::string> names;
                 for (const auto& binding : after.hotkeys.overrides) {
@@ -103,7 +103,7 @@ void EditorApp::RegisterWorkspaceOperators()
                     });
                     if (found == hotkeys.end() || !names.insert(binding.name).second
                         || (binding.key != ImGuiKey_None && (binding.key < ImGuiKey_NamedKey_BEGIN || binding.key >= ImGuiKey_NamedKey_END))) {
-                        return OpResult::Err("BAD_ARG", "ホットキー名、重複またはキーコードが不正です。");
+                        return OpResult::Err("BAD_ARG", "The hotkey name, duplicate or key code is invalid.");
                     }
                 }
                 for (const auto& [panel, open] : after.panelState.visibility) {
@@ -122,7 +122,7 @@ void EditorApp::RegisterWorkspaceOperators()
                 }
             }
             if (name == "save" && !m_settings.Save(m_ctx.projectRoot + "/Assets/EditorConfig/editor_settings.toml", m_ctx.projectRoot)) {
-                return OpResult::Err("SETTINGS_SAVE_FAILED", "エディター設定を保存できません。");
+                return OpResult::Err("SETTINGS_SAVE_FAILED", "Cannot save the editor settings.");
             }
             OpData data = OpData::MakeObject();
             data.Set("settings", settingsdocument::Inspect(m_settings.ToToml(m_ctx.projectRoot)));
@@ -139,7 +139,7 @@ void EditorApp::RegisterWorkspaceOperators()
         op.label = op.id;
         op.category = "Workspace";
         op.kind = name == "inspect" ? OpKind::Query : OpKind::Action;
-        op.desc = "ドッキング配置のINI本文を直接取得/適用/保存する。configureはinspectのiniを受け取る。";
+        op.desc = "Directly gets/applies/saves the INI text of the docking layout. configure takes ini from inspect.";
         if (name == "configure") {
             OpParam ini;
             ini.name = "ini";
@@ -151,7 +151,7 @@ void EditorApp::RegisterWorkspaceOperators()
             if (name == "configure") {
                 const std::string ini = args.GetString("ini");
                 if (ini.size() > 1024 * 1024 || ini.find('\0') != std::string::npos) {
-                    return OpResult::Err("BAD_ARG", "配置データが不正です。");
+                    return OpResult::Err("BAD_ARG", "The layout data is invalid.");
                 }
                 ImGui::LoadIniSettingsFromMemory(ini.c_str(), ini.size());
             }

@@ -565,13 +565,13 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
             ManagedSettingsPageCursor& cursor = m_draft->pageCursors[currentPath];
             const OpData* packet = ReadPage(path, cursor.Start(), pageSize);
             ImGui::BeginDisabled(cursor.PageNumber() <= 1);
-            if (ImGui::SmallButton("前へ") && cursor.Back()) {
+            if (ImGui::SmallButton(LOC("Previous")) && cursor.Back()) {
                 packet = ReadPage(path, cursor.Start(), pageSize);
             }
             ImGui::EndDisabled();
             ImGui::SameLine();
             ImGui::BeginDisabled(!packet || !cursor.CanAdvance(*packet));
-            if (ImGui::SmallButton("次へ") && packet && cursor.Advance(*packet)) {
+            if (ImGui::SmallButton(LOC("Next")) && packet && cursor.Advance(*packet)) {
                 packet = ReadPage(path, cursor.Start(), pageSize);
             }
             ImGui::EndDisabled();

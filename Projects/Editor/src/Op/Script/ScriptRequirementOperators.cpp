@@ -67,11 +67,11 @@ void RegisterScriptRequirementOperators(OperatorRegistry& registry)
     };
     EditorOperator validate;
     validate.id = "script.requirements.validate";
-    validate.label = "必須設定をチェック";
+    validate.label = "Check required settings";
     validate.category = "Inspector";
-    validate.desc = "シーンの必須 Component・Script・Asset・参照を検証し、問題一覧を更新する。";
+    validate.desc = "Validates the required Components, Scripts, Assets and references of the scene, and updates the problem list.";
     validate.kind = OpKind::Action;
-    validate.params = {{"showPanel", OpParamType::Bool, "結果パネルを開く", false, true}};
+    validate.params = {{"showPanel", OpParamType::Bool, "Open the result panel", false, true}};
     validate.poll = available;
     validate.exec = [](OpContext& c, const OpArgs& args) {
         RefreshScriptRequirementReview(c.ctx);
@@ -106,22 +106,22 @@ void RegisterScriptRequirementOperators(OperatorRegistry& registry)
 
     EditorOperator reveal;
     reveal.id = "script.requirements.reveal";
-    reveal.label = "必須設定の問題箇所へ移動";
+    reveal.label = "Go to the required-setting problem";
     reveal.category = "Inspector";
-    reveal.desc = "検証結果の対象を選択し、Inspector の該当 Script・項目を表示する。";
+    reveal.desc = "Selects the target of the validation result and shows the matching Script and item in the Inspector.";
     reveal.kind = OpKind::Action;
-    reveal.params = {{"revision", OpParamType::Int, "検証結果の revision"},
-                     {"index", OpParamType::Int, "検証結果の行番号"}};
+    reveal.params = {{"revision", OpParamType::Int, "Revision of the validation result"},
+                     {"index", OpParamType::Int, "Row number of the validation result"}};
     reveal.poll = available;
     reveal.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
         auto& review = c.ctx.scriptRequirementReview;
         const int index = args.GetInt("index", -1);
         if (!IsScriptRequirementReviewCurrent(c.ctx) ||
             args.GetInt("revision") != review.revision) {
-            return OpResult::Err("STALE_REVIEW", "検証結果が古いため、再検証してください。");
+            return OpResult::Err("STALE_REVIEW", "The validation result is stale. Validate again.");
         }
         if (index < 0 || static_cast<std::size_t>(index) >= review.rows.size()) {
-            return OpResult::Err("BAD_INDEX", "検証結果の行が見つかりません。");
+            return OpResult::Err("BAD_INDEX", "The validation result row was not found.");
         }
         const auto& row = review.rows[static_cast<std::size_t>(index)];
         auto* go = c.ctx.activeScene->FindByGuid(row.issue.instanceId);
@@ -133,7 +133,7 @@ void RegisterScriptRequirementOperators(OperatorRegistry& registry)
                     script = entry.script.get();
                 }
         if (!script) {
-            return OpResult::Err("STALE_TARGET", "対象が削除・再読み込みされています。再検証してください。");
+            return OpResult::Err("STALE_TARGET", "The target was deleted or reloaded. Validate again.");
         }
         SelectEntity(c.ctx, go->GetID(), SelectionReveal::Show);
         review.focus = {row.issue.instanceId, row.scriptId,

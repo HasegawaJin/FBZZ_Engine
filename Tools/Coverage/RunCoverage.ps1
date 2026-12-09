@@ -36,10 +36,10 @@ if (-not $openCppCoverage) {
     if (Test-Path $fallback) { $openCppCoverage = $fallback }
 }
 if (-not $openCppCoverage) {
-    throw 'OpenCppCoverage.exe が見つかりません。winget install OpenCppCoverage.OpenCppCoverage で入れること。'
+    throw 'OpenCppCoverage.exe not found. Install it with winget install OpenCppCoverage.OpenCppCoverage.'
 }
 if (-not (Test-Path $BuildDir)) {
-    throw "ビルドディレクトリが見つかりません: $BuildDir (先に VS / VSCode でビルドしてください)"
+    throw "Build directory not found: $BuildDir (build with VS / VSCode first)"
 }
 
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
@@ -92,4 +92,4 @@ finally {
     -CoberturaPath $cobertura -OutputDir $reportDir -HistoryDir $historyDir
 
 Write-Host ''
-Write-Host "OpenCppCoverage の HTML: $(Join-Path $html 'index.html')"
+Write-Host "OpenCppCoverage HTML: $(Join-Path $html 'index.html')"

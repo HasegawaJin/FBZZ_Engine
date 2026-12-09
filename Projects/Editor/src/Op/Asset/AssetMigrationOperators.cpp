@@ -54,12 +54,12 @@ void RegisterAssetMigrationOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Asset Maintenance";
         op.kind = apply ? OpKind::Action : OpKind::Query;
-        op.desc = "Assets 配下の旧形式の .scene / .prefab / .vfx / .terrain (TOML・バイナリ) / .mat / .meta を一覧する (inspect)。applyは現行形式で書き直す。"
-                  "旧拡張子 .animctrl は .meta ごと .animcontroller へ改名する。"
-                  "旧キーは移行時に取り除かれ、読み込み側は旧キーを読まない。";
+        op.desc = "Lists the legacy-format .scene / .prefab / .vfx / .terrain (TOML and binary) / .mat / .meta files under Assets (inspect). apply rewrites them in the current format. "
+                  "The legacy extension .animctrl is renamed to .animcontroller together with its .meta. "
+                  "Legacy keys are removed during migration, and the loader does not read them.";
         if (apply) {
-            op.caution = "ファイルを書き換える・改名する (TOML コメントは失われる)。Undo できないので、先に VCS へ退避すること。"
-                         "開いているシーンは移行前の内容のままなので、適用後に開き直す。";
+            op.caution = "Rewrites and renames files (TOML comments are lost). This cannot be undone, so back up to VCS first. "
+                         "The open scene keeps its pre-migration content, so reopen it after applying.";
         }
         op.poll = [apply](const OpContext& context, const OpArgs&) {
             return !context.ctx.projectRoot.empty()

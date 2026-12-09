@@ -264,13 +264,13 @@ bool DrawOwnerView(EditorContext& ctx, OverlayState& state, scene::GameObject& o
             } else {
                 state.statusMessage = LOCT("Could not check the status");
             }
-            ImGui::TextWrapped("%s", state.statusMessage.c_str());
+            ImGui::TextWrapped("%s", LOCT(state.statusMessage.c_str()));
             ImGui::TextDisabled(LOCT("Check the details and bake updates in the Inspector."));
             ImGui::PopID();
             return true;
         }
         if (!state.statusMessage.empty()) {
-            ImGui::TextWrapped("%s", state.statusMessage.c_str());
+            ImGui::TextWrapped("%s", LOCT(state.statusMessage.c_str()));
         }
         ImGui::TextDisabled(LOCT("Check the details and bake updates in the Inspector."));
     } else if (view.stale) {
@@ -301,7 +301,7 @@ bool DrawOwnerView(EditorContext& ctx, OverlayState& state, scene::GameObject& o
     OpArgs convert = OwnerArgs(owner, view.kind);
     const bool toObjects = !objectSource;
     convert.Set("source", std::string(toObjects ? "POINT_OBJECTS" : "INLINE"));
-    const char* convertLabel = toObjects ? "TargetPointへ変換" : "数値点へ戻す";
+    const char* convertLabel = toObjects ? LOC("Convert to TargetPoint") : LOC("Revert to Numeric Points");
     const bool convertAllowed = editable && !blocked && authoringAllowed && !ownerLocked;
     ImGui::BeginDisabled(!convertAllowed || !CanInvokeOperator(ctx, "control_points.convert", convert));
     const bool convertPressed = ImGui::SmallButton(convertLabel);
@@ -392,7 +392,7 @@ bool DrawControlPointOverlay(EditorContext& ctx, const ImVec2& viewportMin,
             ImGui::TextDisabled(LOCT("Other point-list settings are shown in the Inspector"));
         }
         if (!state.message.empty()) {
-            ImGui::TextColored({1.0f, 0.62f, 0.48f, 1.0f}, "%s", state.message.c_str());
+            ImGui::TextColored({1.0f, 0.62f, 0.48f, 1.0f}, "%s", LOCT(state.message.c_str()));
         }
         if (!handled && !views.empty()) {
             const auto& first = views.front();
@@ -418,7 +418,7 @@ bool DrawControlPointOverlay(EditorContext& ctx, const ImVec2& viewportMin,
             }
         }
     } else if (!state.message.empty()) {
-        ImGui::TextColored({1.0f, 0.62f, 0.48f, 1.0f}, "%s", state.message.c_str());
+        ImGui::TextColored({1.0f, 0.62f, 0.48f, 1.0f}, "%s", LOCT(state.message.c_str()));
     }
 
     if (!handled && selectedPoint) {

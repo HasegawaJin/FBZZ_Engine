@@ -176,7 +176,7 @@ bool FzTerrainSerializer::Load(const std::string& absPath, TerrainAsset& outAsse
         return false;
     }
     if (hdr.version == 1) {
-        FBZZ_LOG_ERROR("FzTerrainSerializer: 旧版 (v1) の地形です。Editor の asset.migrate.apply でプロジェクトを移行してください [%s]",
+        FBZZ_LOG_ERROR("FzTerrainSerializer: legacy (v1) terrain. Migrate the project with asset.migrate.apply in the Editor [%s]",
                        absPath.c_str());
         return false;
     }

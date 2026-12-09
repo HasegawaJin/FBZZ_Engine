@@ -212,8 +212,8 @@ void RenderSystem(Scene& scene,
         if (report != lastInertReport) {
             lastInertReport = report;
             if (!report.empty()) {
-                FBZZ_LOG_WARN("Pipeline: 有効ですが現在のパイプラインでは無視される設定があります "
-                              "-> %s(Project Settings > Rendering > Pipeline を確認してください)",
+                FBZZ_LOG_WARN("Pipeline: some enabled settings are ignored by the current pipeline "
+                              "-> %s(check Project Settings > Rendering > Pipeline)",
                               report.c_str());
             }
         }
@@ -276,7 +276,7 @@ void RenderSystem(Scene& scene,
     const auto screenEffects = renderer::PrepareScreenSpaceViewEffects(passCtx, viewTargets, previewSelection, frameCount);
     const char* objectMaskOffReason = screenEffects.objectMaskDisabledReason;
     {
-        const char* reason = passCtx.objectMaskEnabled ? "(有効)" : objectMaskOffReason;
+        const char* reason = passCtx.objectMaskEnabled ? "(enabled)" : objectMaskOffReason;
         auto& lastReason = DiagnosticsFor(viewKey).lastObjectMaskReason;
         if (reason && reason != lastReason) {
             lastReason = reason;
@@ -284,9 +284,9 @@ void RenderSystem(Scene& scene,
             const void* readFrom = static_cast<const void*>(settings);
             const void* active   = static_cast<const void*>(
                 core::Application::Get().GetActiveRenderSettings());
-            FBZZ_LOG_INFO("ObjectMask: %s (requests=%zu / 読み手=%p 申告先=%p %s)",
+            FBZZ_LOG_INFO("ObjectMask: %s (requests=%zu / reader=%p declared=%p %s)",
                           reason, rs.objectMaskRequests.size(), readFrom, active,
-                          readFrom == active ? "一致" : "不一致");
+                          readFrom == active ? "match" : "mismatch");
         }
     }
 

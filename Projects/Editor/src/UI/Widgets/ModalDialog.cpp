@@ -112,7 +112,7 @@ void ModalDialog::OnRender()
         }
 
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + available.x * 0.55f);
-        ImGui::TextUnformatted(s_state.message.c_str());
+        ImGui::TextUnformatted(LOCT(s_state.message.c_str()));
         ImGui::PopTextWrapPos();
         ImGui::Spacing();
 

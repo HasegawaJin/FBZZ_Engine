@@ -170,7 +170,7 @@ void VolumeFlipbookBakePanel::OnRegisterOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Volume Flipbook";
         op.kind = name == "inspect" ? OpKind::Query : OpKind::Action;
-        op.desc = "解析puffベイクの直接操作。configureはinspect.settingsの平坦なキーを部分指定する。範囲はschema。bakeのjobはfluid.jobStatusでも追跡できる。controlはtime/playing/speed/enabledと比較再生を指定する。";
+        op.desc = "Direct operation of the analytic puff bake. configure partially specifies the flat keys of inspect.settings. Ranges are in the schema. A bake job can also be tracked with fluid.jobStatus. control specifies time/playing/speed/enabled and comparison playback.";
         if (name == "configure" || name == "control") {
             OpParam p;
             p.name = "settings";
@@ -188,13 +188,13 @@ void VolumeFlipbookBakePanel::OnRegisterOperators(OperatorRegistry& registry)
             auto& ctx = context.ctx;
             if (name == "configure" || name == "reset_look") {
                 if (JobActive(ctx)) {
-                    return OpResult::Err("VOLUME_BUSY", "自分のベイクの完了を待ってください。");
+                    return OpResult::Err("VOLUME_BUSY", "Wait for your own bake to finish.");
                 }
                 auto next = m_settings;
                 std::string base = m_baseName.data();
                 const OpData* patch = args.GetData("settings");
                 if (name == "configure" && (!patch || !patch->IsObject())) {
-                    return OpResult::Err("BAD_ARG", "settingsはオブジェクトです。");
+                    return OpResult::Err("BAD_ARG", "settings must be an object.");
                 }
                 std::size_t consumed = 0;
                 bool valid = true;
@@ -245,7 +245,7 @@ void VolumeFlipbookBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                 }
                 if (!valid || !Validate(next) || base.empty() || base.size() >= m_baseName.size()
                     || base.find_first_of("/\\:*?\"<>|\0", 0, 10) != std::string::npos || base == "." || base == "..") {
-                    return OpResult::Err("BAD_ARG", "設定値・範囲・ランプの順序・出力名を確認してください。");
+                    return OpResult::Err("BAD_ARG", "Check the setting values, ranges, ramp order and output name.");
                 }
                 m_settings = std::move(next);
                 std::snprintf(m_baseName.data(), m_baseName.size(), "%s", base.c_str());
@@ -313,10 +313,10 @@ void VolumeFlipbookBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                 m_previewDirty = true;
             } else if (name == "bake") {
                 if (!ctx.fluidBake || !ctx.renderer || !ctx.resources || ctx.projectRoot.empty()) {
-                    return OpResult::Err("NO_RENDERER", "描画デバイスとプロジェクトが必要です。");
+                    return OpResult::Err("NO_RENDERER", "A render device and a project are required.");
                 }
                 if (JobActive(ctx)) {
-                    return OpResult::Err("VOLUME_BUSY", "ベイクは既に実行中です。");
+                    return OpResult::Err("VOLUME_BUSY", "A bake is already running.");
                 }
                 StartBake(ctx);
                 if (m_statusIsError || m_jobId == 0) {
@@ -325,14 +325,14 @@ void VolumeFlipbookBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                 m_apiJobId = m_jobId;
             } else if (name == "cancel") {
                 if (!ctx.fluidBake || !ctx.fluidBake->Cancel(m_jobId)) {
-                    return OpResult::Err("NO_JOB", "実行中のベイクがありません。");
+                    return OpResult::Err("NO_JOB", "No bake is running.");
                 }
             } else if (name == "apply" || name == "preview_vfx") {
                 if (JobActive(ctx)) {
-                    return OpResult::Err("VOLUME_BUSY", "ベイクの完了を待ってください。");
+                    return OpResult::Err("VOLUME_BUSY", "Wait for the bake to finish.");
                 }
                 if (name == "apply" && !m_lastResult.success) {
-                    return OpResult::Err("NO_BAKE", "成功したベイク結果がありません。");
+                    return OpResult::Err("NO_BAKE", "There is no successful bake result.");
                 }
                 if (name == "apply") {
                     std::error_code error;
@@ -340,7 +340,7 @@ void VolumeFlipbookBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                     const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(ctx.projectRoot)), error);
                     const auto relative = output.lexically_relative(assets);
                     if (ctx.projectRoot.empty() || error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
-                        return OpResult::Err("NO_BAKE", "現在のプロジェクトでベイクしてください。");
+                        return OpResult::Err("NO_BAKE", "Bake in the current project.");
                     }
                 }
                 auto requested = args.GetString("material");
@@ -357,7 +357,7 @@ void VolumeFlipbookBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                 const auto relative = file.lexically_relative(root);
 
                 // プロジェクトに属するマテリアルを指定した場合だけ、既存ファイルを調べる。
-                constexpr char INVALID_MATERIAL[] = "Assets内の.matを指定してください。";
+                constexpr char INVALID_MATERIAL[] = "Specify a .mat inside Assets.";
                 if (ctx.projectRoot.empty() || requested.empty() || error || asset::ClassifyAssetExtension(util::path_util::ToUtf8(file.extension())) != asset::AssetKind::Material) {
                     return OpResult::Err("BAD_PATH", INVALID_MATERIAL);
                 }

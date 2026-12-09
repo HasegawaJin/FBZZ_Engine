@@ -49,22 +49,22 @@ std::string GenerateBusRegistryTypeScript(std::vector<BusTypeDescriptor> types)
 
     std::string output;
     output += "/// @file    busRegistry.generated.ts\n";
-    output += "/// @brief   C++ の Command Bus 登録表から生成した、型名・種別・transaction 可否の一覧。\n";
+    output += "/// @brief   List of type names, kinds and transaction eligibility generated from the C++ Command Bus registry.\n";
     output += "/// @author  Hasegawa Jin\n";
     output += "/// @date    2026-12-08\n";
     output += "///\n";
-    output += "/// @note 自動生成。手で編集しない。生成元は Projects/Editor/src/Ai/Bus/ のハンドラー登録 (EditorBusDispatcher::DescribeTypes)。\n";
-    output += "/// @note 再生成: 環境変数 FBZZ_UPDATE_BUS_CONTRACT=1 を付けて FBZZTestsEditorAuto の BusContractGenerationTest を実行する。\n";
-    output += "/// @note 古いまま放置すると同じテストが失敗する。引数の検証 (zod) は editorContracts.ts に手書きで残る。Operator は editor.op.list で実行時に列挙されるのでここには載せない。\n";
+    output += "/// @note Auto-generated. Do not edit by hand. Generated from the handler registration in Projects/Editor/src/Ai/Bus/ (EditorBusDispatcher::DescribeTypes).\n";
+    output += "/// @note Regenerate: set the environment variable FBZZ_UPDATE_BUS_CONTRACT=1 and run BusContractGenerationTest in FBZZTestsEditorAuto.\n";
+    output += "/// @note If left stale, the same test fails. Argument validation (zod) remains hand-written in editorContracts.ts. Operators are enumerated at runtime by editor.op.list, so they are not listed here.\n";
     output += "\n";
 
-    AppendTypeList(output, "副作用のない照会 (Query) の型名。", "BUS_QUERY_TYPES", types,
+    AppendTypeList(output, "Type names of side-effect-free Queries.", "BUS_QUERY_TYPES", types,
         [](const BusTypeDescriptor& entry) { return entry.kind == "query"; });
-    AppendTypeList(output, "ハンドラー自身が実行する Command の型名。", "BUS_DIRECT_COMMAND_TYPES", types,
+    AppendTypeList(output, "Type names of Commands that the handler itself executes.", "BUS_DIRECT_COMMAND_TYPES", types,
         [](const BusTypeDescriptor& entry) { return entry.kind == "command"; });
-    AppendTypeList(output, "Dispatcher が UndoStack へ積む Command の型名。", "BUS_UNDOABLE_COMMAND_TYPES", types,
+    AppendTypeList(output, "Type names of Commands that the Dispatcher pushes onto the UndoStack.", "BUS_UNDOABLE_COMMAND_TYPES", types,
         [](const BusTypeDescriptor& entry) { return entry.kind == "undoable"; });
-    AppendTypeList(output, "editor.transaction / editor.checked の cmds に入れられる型名。", "BUS_TRANSACTION_TYPES", types,
+    AppendTypeList(output, "Type names that can be put in cmds of editor.transaction / editor.checked.", "BUS_TRANSACTION_TYPES", types,
         [](const BusTypeDescriptor& entry) { return entry.transaction; });
 
     output += "export type BusQueryType = (typeof BUS_QUERY_TYPES)[number];\n";

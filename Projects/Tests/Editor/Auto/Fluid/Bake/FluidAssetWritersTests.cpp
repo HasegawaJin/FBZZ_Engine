@@ -432,7 +432,7 @@ TEST_F(FluidAssetWritersTest, MissingTextureFailsWithoutOverwritingExistingMater
     std::string error;
     EXPECT_FALSE(editor::WriteFluidParticleMaterial(material, FluidMaterialSource::FromFlat(bake), created, error));
     EXPECT_FALSE(created);
-    EXPECT_NE(error.find("焼いたテクスチャがありません"), std::string::npos);
+    EXPECT_NE(error.find("The baked texture is missing"), std::string::npos);
 
     asset::MaterialAssetAuthoring loaded;
     ASSERT_TRUE(asset::LoadMaterialAssetFromFile(material, loaded));

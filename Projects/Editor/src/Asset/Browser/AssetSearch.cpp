@@ -188,7 +188,7 @@ void AssetSearch::Rebuild()
     fs::recursive_directory_iterator iterator(
         root, fs::directory_options::skip_permission_denied, error);
     if (error) {
-        FBZZ_LOG_WARN("AssetSearch: %s を走査できません", context.projectRoot.c_str());
+        FBZZ_LOG_WARN("AssetSearch: cannot scan %s", context.projectRoot.c_str());
         return;
     }
 
@@ -236,7 +236,7 @@ void AssetSearch::Rebuild()
         });
 
     if (truncated) {
-        FBZZ_LOG_WARN("AssetSearch: ファイル数が上限 %zu に達したため索引を打ち切りました",
+        FBZZ_LOG_WARN("AssetSearch: file count reached the limit of %zu, so indexing was cut off",
                       MAX_INDEXED_FILES);
     }
 }

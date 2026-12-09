@@ -158,9 +158,9 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
 {
     const auto heightHistory = std::make_shared<TerrainHeightHistoryCache>();
     auto carve = TerrainMutation("terrain.river.carve", "Carve Terrain River Bed");
-    carve.desc = "既存 Spline River に沿って川床と川岸を成形します。";
-    carve.params[0] = TerrainParameter("node", OpParamType::NodeId, "対象の川。省略時は選択中", std::string{});
-    carve.params.push_back(TerrainParameter("terrain", OpParamType::NodeId, "掘削する Terrain の GUID"));
+    carve.desc = "Shapes the riverbed and banks along an existing Spline River.";
+    carve.params[0] = TerrainParameter("node", OpParamType::NodeId, "Target river. Defaults to the selected one.", std::string{});
+    carve.params.push_back(TerrainParameter("terrain", OpParamType::NodeId, "GUID of the Terrain to carve"));
     carve.poll = [](const OpContext& context, const OpArgs& args) {
         if (context.ctx.playMode && context.ctx.playMode->GetState() != PlayState::Editor) {
             return false;
@@ -171,13 +171,13 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
             && terrain && terrain->GetComponent<scene::TerrainComponent>();
     };
     const TerrainRiverCarveSettings carveDefaults;
-    AddRuleRange(carve, "bankWidth", "水面の外側に成形する幅[m]", carveDefaults.bankWidth, 0.0f, 512.0f);
-    AddRuleRange(carve, "bankRise", "水面から肩までの高さ[m]", carveDefaults.bankRise, 0.0f, 100.0f);
-    AddRuleRange(carve, "endFade", "両端の掘削を弱める長さ[m]", carveDefaults.endFade, 0.0f, 512.0f);
-    AddRuleRange(carve, "maxCut", "掘削の最大切り下げ[m]", carveDefaults.maxCut, 0.01f, 1000.0f);
-    carve.params.push_back(TerrainParameter("bankLayer", OpParamType::Int, "岸に塗る既存レイヤー。-1で無効", carveDefaults.bankLayer));
+    AddRuleRange(carve, "bankWidth", "Width shaped outside the water surface [m]", carveDefaults.bankWidth, 0.0f, 512.0f);
+    AddRuleRange(carve, "bankRise", "Height from the water surface to the shoulder [m]", carveDefaults.bankRise, 0.0f, 100.0f);
+    AddRuleRange(carve, "endFade", "Length over which carving is weakened at both ends [m]", carveDefaults.endFade, 0.0f, 512.0f);
+    AddRuleRange(carve, "maxCut", "Maximum cut depth of the carving [m]", carveDefaults.maxCut, 0.01f, 1000.0f);
+    carve.params.push_back(TerrainParameter("bankLayer", OpParamType::Int, "Existing layer to paint on the banks. -1 disables", carveDefaults.bankLayer));
     carve.params.push_back(TerrainParameter("protectedLayer", OpParamType::Int,
-        "掘削・塗り分けから守る道などの既存レイヤー。-1で無効", carveDefaults.protectedLayer));
+        "Existing layer, such as a road, protected from carving and painting. -1 disables", carveDefaults.protectedLayer));
     auto carvePreview = carve;
     carvePreview.id = "terrain.river.carve.preview";
     carvePreview.label = "Preview Terrain River Bed";
@@ -189,9 +189,9 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
     registry.Register(std::move(carve));
 
     auto blendSeam = TerrainMutation("terrain.seam.blend", "Blend Terrain Seam");
-    blendSeam.desc = "共有辺を保持して、選択地形の内側を隣の斜面になじませる。";
-    blendSeam.params.push_back(TerrainParameter("neighbor", OpParamType::NodeId, "隣接する参照地形のGUID"));
-    auto rows = TerrainParameter("blendRows", OpParamType::Int, "補正を広げる内側の行数", 6);
+    blendSeam.desc = "Keeps the shared edge and blends the inside of the selected terrain into the neighboring slope.";
+    blendSeam.params.push_back(TerrainParameter("neighbor", OpParamType::NodeId, "GUID of the adjacent reference terrain"));
+    auto rows = TerrainParameter("blendRows", OpParamType::Int, "Number of inner rows over which the correction spreads", 6);
     rows.hasRange = true;
     rows.minValue = 1.0f;
     rows.maxValue = 64.0f;
@@ -202,20 +202,20 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
     registry.Register(std::move(blendSeam));
 
     auto ridge = TerrainMutation("terrain.relief.sculpt", "Sculpt Terrain Ridge or Valley");
-    ridge.desc = "軸・曲がり・左右の裾幅を指定して尾根または谷を加える。端と裾は既存の地形へ滑らかにつなぐ。";
-    ridge.params.push_back(TerrainParameter("start", OpParamType::Vec3, "起点のワールドXZ"));
-    ridge.params.push_back(TerrainParameter("end", OpParamType::Vec3, "終点のワールドXZ"));
+    ridge.desc = "Adds a ridge or valley by specifying the axis, bend and left/right foot widths. The ends and feet blend smoothly into the existing terrain.";
+    ridge.params.push_back(TerrainParameter("start", OpParamType::Vec3, "World XZ of the start point"));
+    ridge.params.push_back(TerrainParameter("end", OpParamType::Vec3, "World XZ of the end point"));
     const TerrainRidgeSettings defaults;
-    AddRuleRange(ridge, "height", "高さの増分[m]。負は谷", defaults.height, -10000.0f, 10000.0f);
-    AddRuleRange(ridge, "leftWidth", "左側の裾幅[m]", defaults.leftWidth, 0.25f, 10000.0f);
-    AddRuleRange(ridge, "rightWidth", "右側の裾幅[m]", defaults.rightWidth, 0.25f, 10000.0f);
-    AddRuleRange(ridge, "bend", "中央の左向きの曲がり[m]", defaults.bend, -10000.0f, 10000.0f);
-    AddRuleRange(ridge, "peakAlong", "軸に沿ったピーク位置[0.1,0.9]", defaults.peakAlong, 0.1f, 0.9f);
+    AddRuleRange(ridge, "height", "Height increment [m]. Negative makes a valley", defaults.height, -10000.0f, 10000.0f);
+    AddRuleRange(ridge, "leftWidth", "Foot width on the left [m]", defaults.leftWidth, 0.25f, 10000.0f);
+    AddRuleRange(ridge, "rightWidth", "Foot width on the right [m]", defaults.rightWidth, 0.25f, 10000.0f);
+    AddRuleRange(ridge, "bend", "Leftward bend at the center [m]", defaults.bend, -10000.0f, 10000.0f);
+    AddRuleRange(ridge, "peakAlong", "Peak position along the axis [0.1,0.9]", defaults.peakAlong, 0.1f, 0.9f);
     ridge.exec = [defaults, heightHistory](OpContext& context, const OpArgs& args) {
         auto* owner = ResolveTerrainNode(context, args.GetString("node"));
         auto* terrain = owner ? owner->GetComponent<scene::TerrainComponent>() : nullptr;
         if (!terrain || !terrain->enabled || !owner->activeInHierarchy() || context.ctx.IsLocked(owner->GetID())) {
-            return OpResult::Err("NO_TERRAIN", "編集可能な有効 Terrain を指定してください。");
+            return OpResult::Err("NO_TERRAIN", "Specify an editable, valid Terrain.");
         }
         scene::FlushWorldTransforms(*context.ctx.activeScene);
         const TerrainRidgeSettings settings{args.GetVec3("start"), args.GetVec3("end"),
@@ -224,32 +224,32 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
             args.GetFloat("peakAlong", defaults.peakAlong)};
         TerrainHeightEdit edit;
         if (!PlanTerrainRidge(*terrain, owner->transform, settings, edit)) {
-            return OpResult::Err("BAD_RELIEF", "尾根の寸法・地形の変換・編集予算を確認してください。");
+            return OpResult::Err("BAD_RELIEF", "Check the ridge dimensions, the terrain transform and the edit budget.");
         }
         return CommitTerrainHeightEdit(context, *owner, std::move(edit), "Sculpt Terrain Ridge or Valley", *heightHistory);
     };
     registry.Register(std::move(ridge));
 
     auto massif = TerrainMutation("terrain.relief.massif", "Sculpt Mountain Ridges and Valleys");
-    massif.desc = "主尾根から左右に支尾根を伸ばし、その間の谷を成形します。";
-    massif.params.push_back(TerrainParameter("start", OpParamType::Vec3, "主尾根の起点のワールドXZ"));
-    massif.params.push_back(TerrainParameter("end", OpParamType::Vec3, "主尾根の終点のワールドXZ"));
-    massif.params.push_back(TerrainParameter("branchesPerSide", OpParamType::Int, "各斜面の支尾根数。2〜4", 3));
-    massif.params.push_back(TerrainParameter("seed", OpParamType::Int, "支尾根と侵食の非負シード", 1));
-    AddRuleRange(massif, "height", "主尾根の増分[m]", 65.0f, 0.1f, 10000.0f);
-    AddRuleRange(massif, "leftWidth", "左斜面の広がり[m]", 95.0f, 4.0f, 4000.0f);
-    AddRuleRange(massif, "rightWidth", "右斜面の広がり[m]", 60.0f, 4.0f, 4000.0f);
-    AddRuleRange(massif, "bend", "主尾根の中央の曲がり[m]", 0.0f, -4000.0f, 4000.0f);
-    AddRuleRange(massif, "erosion", "谷筋の水食の強さ。0で無効", 0.35f, 0.0f, 1.0f);
+    massif.desc = "Extends branch ridges to the left and right of a main ridge and shapes the valleys between them.";
+    massif.params.push_back(TerrainParameter("start", OpParamType::Vec3, "World XZ of the main ridge start"));
+    massif.params.push_back(TerrainParameter("end", OpParamType::Vec3, "World XZ of the main ridge end"));
+    massif.params.push_back(TerrainParameter("branchesPerSide", OpParamType::Int, "Number of branch ridges per slope. 2-4", 3));
+    massif.params.push_back(TerrainParameter("seed", OpParamType::Int, "Non-negative seed for branch ridges and erosion", 1));
+    AddRuleRange(massif, "height", "Height increment of the main ridge [m]", 65.0f, 0.1f, 10000.0f);
+    AddRuleRange(massif, "leftWidth", "Spread of the left slope [m]", 95.0f, 4.0f, 4000.0f);
+    AddRuleRange(massif, "rightWidth", "Spread of the right slope [m]", 60.0f, 4.0f, 4000.0f);
+    AddRuleRange(massif, "bend", "Bend at the center of the main ridge [m]", 0.0f, -4000.0f, 4000.0f);
+    AddRuleRange(massif, "erosion", "Strength of valley water erosion. 0 disables", 0.35f, 0.0f, 1.0f);
     massif.exec = [](OpContext& context, const OpArgs& args) {
         auto* owner = ResolveTerrainNode(context, args.GetString("node"));
         const auto* terrain = owner ? owner->GetComponent<scene::TerrainComponent>() : nullptr;
         if (!terrain || !terrain->enabled || !owner->activeInHierarchy() || context.ctx.IsLocked(owner->GetID())) {
-            return OpResult::Err("NO_TERRAIN", "編集可能な Terrain を指定してください。");
+            return OpResult::Err("NO_TERRAIN", "Specify an editable Terrain.");
         }
         const int seed = args.GetInt("seed", 1);
         if (seed < 0) {
-            return OpResult::Err("BAD_SEED", "非負のシードを指定してください。");
+            return OpResult::Err("BAD_SEED", "Specify a non-negative seed.");
         }
         scene::FlushWorldTransforms(*context.ctx.activeScene);
         TerrainMassifSettings settings;
@@ -260,7 +260,7 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
         settings.erosion = args.GetFloat("erosion", settings.erosion);
         auto after = *terrain;
         if (!SculptTerrainMassif(after, owner->transform, settings)) {
-            return OpResult::Err("BAD_MASSIF", "主尾根の長さ、裾幅、地形の変換と編集範囲を確認してください。");
+            return OpResult::Err("BAD_MASSIF", "Check the main ridge length, the foot widths, the terrain transform and the edit range.");
         }
         if (after.heightData == terrain->heightData) {
             auto result = OpResult::Ok();
@@ -272,19 +272,19 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
     registry.Register(std::move(massif));
 
     auto alpine = TerrainMutation("terrain.alpine.setup", "Alpine Starter");
-    alpine.desc = "同梱HeightMapを513角・格子4m・高さ640mで読み、草地・岩肌・雪を設定する。";
-    alpine.caution = "対象地形の高さ・寸法・材質レイヤー・塗りを置換します。穴は重なる範囲で保持、Undo可能。";
-    alpine.params.push_back(TerrainParameter("path", OpParamType::String, "空は同梱AlpineRange。別のHeightMapへ差し替え可能", std::string{}));
+    alpine.desc = "Loads the bundled HeightMap at 513 vertices, 4 m grid and 640 m height, and sets up grass, rock and snow.";
+    alpine.caution = "Replaces the height, dimensions, material layers and paint of the target terrain. Holes are kept where they overlap. Undoable.";
+    alpine.params.push_back(TerrainParameter("path", OpParamType::String, "Empty uses the bundled AlpineRange. Can be replaced with another HeightMap", std::string{}));
     alpine.exec = [](OpContext& context, const OpArgs& args) {
         auto* go = ResolveTerrainNode(context, args.GetString("node"));
         if (!go || !go->GetComponent<scene::TerrainComponent>()) {
-            return OpResult::Err("NO_TERRAIN", "対象地形がありません");
+            return OpResult::Err("NO_TERRAIN", "There is no target terrain.");
         }
         const char* materialPaths[] = {"Assets/Terrain/Alpine/Grass.mat", "Assets/Terrain/Alpine/Rock.mat", "Assets/Terrain/Alpine/Snow.mat"};
         for (const char* material : materialPaths) {
             std::error_code error;
             if (!std::filesystem::is_regular_file(std::filesystem::u8path(ResolveTerrainInput(context.ctx, material)), error)) {
-                return OpResult::Err("MISSING_ASSETS", "Alpine素材を含むSDKを公開するか、Assets/Terrain/Alpineをプロジェクトへコピーしてください");
+                return OpResult::Err("MISSING_ASSETS", "Publish an SDK that contains the Alpine assets, or copy Assets/Terrain/Alpine into the project.");
             }
         }
         auto after = *go->GetComponent<scene::TerrainComponent>();
@@ -296,7 +296,7 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
             path = "Assets/Terrain/Alpine/AlpineRange_Height16.png";
         }
         if (!scene::LoadHeightMapFromFile(ResolveTerrainInput(context.ctx, path), after, true)) {
-            return OpResult::Err("IMPORT_FAILED", "Alpine HeightMapを読み込めません。地形は未変更です");
+            return OpResult::Err("IMPORT_FAILED", "Cannot load the Alpine HeightMap. The terrain is unchanged.");
         }
         after.layerMaterials = {
             "guid:c1e517a39c8257bd81be5f88fdef2de8|Assets/Terrain/Alpine/Grass.mat",
@@ -305,7 +305,7 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
         TerrainBiomeSettings settings;
         settings.snowHeight += go->transform.worldPosition.y;
         if (!BakeTerrainBiome(after, go->transform, settings)) {
-            return OpResult::Err("BAD_TERRAIN", "地形の変換または高さが不正です");
+            return OpResult::Err("BAD_TERRAIN", "The terrain transform or height is invalid.");
         }
         after.RequestMaterialRebuild();
         return CommitTerrain(context, *go, std::move(after), "Alpine Starter");
@@ -313,17 +313,17 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
     registry.Register(std::move(alpine));
 
     auto import = TerrainMutation("terrain.heightmap.import", "Import Terrain Heightmap");
-    import.desc = "線形の高さ画像を取り込む。任意の寸法設定と画像を同じ Undo で確定する。";
-    import.params.push_back(TerrainParameter("path", OpParamType::String, "PNG / TGA / DDS のパスまたは GUID"));
-    import.params.push_back(TerrainParameter("unipolar", OpParamType::Bool, "黒を高さ0にする。falseは灰を0にする", true));
-    import.params.push_back(TerrainParameter("columns", OpParamType::Int, "X頂点数2〜4097。0は維持", 0));
-    import.params.push_back(TerrainParameter("rows", OpParamType::Int, "Z頂点数2〜4097。0は維持", 0));
-    import.params.push_back(TerrainParameter("cellSize", OpParamType::Float, "格子間隔[m]。0は維持", 0.0f));
-    import.params.push_back(TerrainParameter("maxHeight", OpParamType::Float, "白の高さ[m]。0は維持", 0.0f));
+    import.desc = "Imports a linear height image. Optional size settings and the image are committed in the same Undo.";
+    import.params.push_back(TerrainParameter("path", OpParamType::String, "Path or GUID of a PNG / TGA / DDS"));
+    import.params.push_back(TerrainParameter("unipolar", OpParamType::Bool, "Black becomes height 0. If false, gray becomes 0", true));
+    import.params.push_back(TerrainParameter("columns", OpParamType::Int, "X vertex count 2-4097. 0 keeps the current value", 0));
+    import.params.push_back(TerrainParameter("rows", OpParamType::Int, "Z vertex count 2-4097. 0 keeps the current value", 0));
+    import.params.push_back(TerrainParameter("cellSize", OpParamType::Float, "Grid spacing [m]. 0 keeps the current value", 0.0f));
+    import.params.push_back(TerrainParameter("maxHeight", OpParamType::Float, "Height of white [m]. 0 keeps the current value", 0.0f));
     import.exec = [](OpContext& context, const OpArgs& args) {
         auto* go = ResolveTerrainNode(context, args.GetString("node"));
         if (!go || !go->GetComponent<scene::TerrainComponent>()) {
-            return OpResult::Err("NO_TERRAIN", "対象地形がありません");
+            return OpResult::Err("NO_TERRAIN", "There is no target terrain.");
         }
         auto after = *go->GetComponent<scene::TerrainComponent>();
         const int columns = args.GetInt("columns", 0);
@@ -331,7 +331,7 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
         const float cellSize = args.GetFloat("cellSize", 0.0f);
         const float maxHeight = args.GetFloat("maxHeight", 0.0f);
         // 0 は既存値を維持する指定。変更する寸法と尺度だけを範囲内に制限する。
-        constexpr char INVALID_IMPORT_SIZE[] = "寸法・格子間隔・高さの範囲が不正です";
+        constexpr char INVALID_IMPORT_SIZE[] = "The range of dimensions, grid spacing or height is invalid.";
         if ((columns && !IsValidTerrainDimension(columns)) || (rows && !IsValidTerrainDimension(rows))) {
             return OpResult::Err("BAD_ARG", INVALID_IMPORT_SIZE);
         }
@@ -345,7 +345,7 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
         const int nextColumns = columns ? columns : after.columns;
         const int nextRows = rows ? rows : after.rows;
         if (!IsValidTerrainDimension(nextColumns) || !IsValidTerrainDimension(nextRows)) {
-            return OpResult::Err("BAD_ARG", "地形の頂点数は2〜4097で指定してください");
+            return OpResult::Err("BAD_ARG", "Specify the terrain vertex count in the range 2-4097.");
         }
         if (cellSize) {
             after.cellSize = cellSize;
@@ -354,42 +354,42 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
             after.maxHeight = maxHeight;
         }
         if (!std::isfinite(after.cellSize) || after.cellSize <= 0.0f || !std::isfinite(after.maxHeight) || after.maxHeight <= 0.0f) {
-            return OpResult::Err("BAD_ARG", "地形の格子間隔と高さは正の有限値が必要です");
+            return OpResult::Err("BAD_ARG", "The terrain grid spacing and height must be positive finite values.");
         }
         if (after.columns != nextColumns || after.rows != nextRows) {
             after.Resize(nextColumns, nextRows);
         }
         const auto path = ResolveTerrainInput(context.ctx, args.GetString("path"));
         if (path.empty() || !scene::LoadHeightMapFromFile(path, after, args.GetBool("unipolar", true))) {
-            return OpResult::Err("IMPORT_FAILED", "高さ画像を読み込めません。地形は変更していません");
+            return OpResult::Err("IMPORT_FAILED", "Cannot load the height image. The terrain is unchanged.");
         }
         return CommitTerrain(context, *go, std::move(after), "Import Terrain Heightmap");
     };
     registry.Register(std::move(import));
 
     auto stamp = TerrainMutation("terrain.heightmap.stamp", "Stamp Terrain Heightmap");
-    stamp.desc = "高さ画像を対象地形の矩形範囲へ一回貼り付ける。範囲外の高さ・材質・穴は保持する。";
-    stamp.params.push_back(TerrainParameter("path", OpParamType::String, "PNG / TGA / DDS のパスまたは GUID"));
-    stamp.params.push_back(TerrainParameter("center", OpParamType::Vec3, "貼り付け中心のworld座標[m]"));
-    stamp.params.push_back(TerrainParameter("width", OpParamType::Float, "地形ローカルX幅[m]、0より大きく100000以下", 20.0f));
-    stamp.params.push_back(TerrainParameter("depth", OpParamType::Float, "地形ローカルZ幅[m]、0より大きく100000以下", 20.0f));
-    stamp.params.push_back(TerrainParameter("rotation", OpParamType::Float, "地形ローカル+Y軸回転[度]", 0.0f));
-    stamp.params.push_back(TerrainParameter("heightScale", OpParamType::Float, "画像値に掛ける地形ローカル高さ[m]、負で上下反転", 10.0f));
-    stamp.params.push_back(TerrainParameter("heightOffset", OpParamType::Float, "地形ローカル基準高[m]。addでは加算量", 0.0f));
-    stamp.params.push_back(TerrainParameter("strength", OpParamType::Float, "一回の合成強度[0,1]、時間非依存", 1.0f));
-    stamp.params.push_back(TerrainParameter("edgeFade", OpParamType::Float, "各辺から内側へぼかすUV幅[0,0.5]", 0.1f));
-    stamp.params.push_back(TerrainParameter("unipolar", OpParamType::Bool, "黒0・白1。falseは黒-1・白1", true));
-    auto blend = TerrainParameter("blend", OpParamType::String, "高さの合成方式", std::string{"add"});
+    stamp.desc = "Stamps a height image once onto a rectangular area of the target terrain. Heights, materials and holes outside the area are kept.";
+    stamp.params.push_back(TerrainParameter("path", OpParamType::String, "Path or GUID of a PNG / TGA / DDS"));
+    stamp.params.push_back(TerrainParameter("center", OpParamType::Vec3, "World position of the stamp center [m]"));
+    stamp.params.push_back(TerrainParameter("width", OpParamType::Float, "Terrain-local X width [m], greater than 0 and at most 100000", 20.0f));
+    stamp.params.push_back(TerrainParameter("depth", OpParamType::Float, "Terrain-local Z width [m], greater than 0 and at most 100000", 20.0f));
+    stamp.params.push_back(TerrainParameter("rotation", OpParamType::Float, "Rotation about the terrain-local +Y axis [degrees]", 0.0f));
+    stamp.params.push_back(TerrainParameter("heightScale", OpParamType::Float, "Terrain-local height multiplied by the image value [m]. Negative flips it upside down", 10.0f));
+    stamp.params.push_back(TerrainParameter("heightOffset", OpParamType::Float, "Terrain-local base height [m]. For add, the amount to add", 0.0f));
+    stamp.params.push_back(TerrainParameter("strength", OpParamType::Float, "Blend strength of a single stamp [0,1], time independent", 1.0f));
+    stamp.params.push_back(TerrainParameter("edgeFade", OpParamType::Float, "UV width of the fade inward from each edge [0,0.5]", 0.1f));
+    stamp.params.push_back(TerrainParameter("unipolar", OpParamType::Bool, "Black is 0 and white is 1. If false, black is -1 and white is 1", true));
+    auto blend = TerrainParameter("blend", OpParamType::String, "How heights are blended", std::string{"add"});
     blend.enumValues = {"add", "replace", "max", "min"};
     stamp.params.push_back(std::move(blend));
     stamp.exec = [heightHistory](OpContext& context, const OpArgs& args) {
         auto* go = ResolveTerrainNode(context, args.GetString("node"));
         if (!go || !go->GetComponent<scene::TerrainComponent>()) {
-            return OpResult::Err("NO_TERRAIN", "対象地形がありません");
+            return OpResult::Err("NO_TERRAIN", "There is no target terrain.");
         }
         math::Vector3 normal;
         if (!scene::TryTerrainNormalToWorld(go->transform, math::Vector3::UP, normal)) {
-            return OpResult::Err("BAD_TERRAIN", "地形の変換が不正です");
+            return OpResult::Err("BAD_TERRAIN", "The terrain transform is invalid.");
         }
         const auto& terrain = *go->GetComponent<scene::TerrainComponent>();
         TerrainHeightStampSettings settings;
@@ -410,7 +410,7 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
             settings.blend = TerrainHeightStampBlend::MINIMUM;
         }
         if (!IsValidTerrainHeightStamp(terrain, settings)) {
-            return OpResult::Err("BAD_ARG", "貼り付け寸法・高さ・強度・ぼかし・中心座標が不正です");
+            return OpResult::Err("BAD_ARG", "The stamp size, height, strength, fade or center position is invalid.");
         }
         scene::TerrainComponent image;
         // 読み込みはクリック時だけ。貼り付けの格子密度へ再標本化し、毎フレームの画像I/Oを避ける。
@@ -418,30 +418,30 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
         image.rows = static_cast<int>(std::clamp(std::ceil(static_cast<double>(settings.depth) / terrain.cellSize) + 1.0, 2.0, 4097.0));
         const auto path = ResolveTerrainInput(context.ctx, args.GetString("path"));
         if (path.empty() || !scene::LoadHeightMapFromFile(path, image, args.GetBool("unipolar", true))) {
-            return OpResult::Err("IMPORT_FAILED", "高さ画像を読み込めません。地形は未変更です");
+            return OpResult::Err("IMPORT_FAILED", "Cannot load the height image. The terrain is unchanged.");
         }
         TerrainHeightEdit edit;
         if (!PlanTerrainHeightStamp(terrain, image, settings, edit)) {
-            return OpResult::Err("BAD_TERRAIN", "高さデータが不正です。地形は未変更です");
+            return OpResult::Err("BAD_TERRAIN", "The height data is invalid. The terrain is unchanged.");
         }
         return CommitTerrainHeightEdit(context, *go, std::move(edit), "Stamp Terrain Heightmap", *heightHistory);
     };
     registry.Register(std::move(stamp));
 
     auto biome = TerrainMutation("terrain.biome.bake", "Bake Grass Rock Snow");
-    biome.desc = "world標高・傾斜から草地・岩肌・雪の3層を確定する。Fiberと配置は保存層を参照できる。";
-    biome.caution = "全頂点の塗りを置換します。材質の Auto Blend はオフにしてください。Undo可能。";
-    biome.params.push_back(TerrainParameter("grassLayer", OpParamType::Int, "草地の既存層番号", 0));
-    biome.params.push_back(TerrainParameter("rockLayer", OpParamType::Int, "岩の既存層番号", 1));
-    biome.params.push_back(TerrainParameter("snowLayer", OpParamType::Int, "雪の既存層番号", 2));
-    biome.params.push_back(TerrainParameter("snowHeight", OpParamType::Float, "雪線の中心world Y[m]", 420.0f));
-    biome.params.push_back(TerrainParameter("snowFade", OpParamType::Float, "雪線の遷移幅[m]。0は段階判定", 60.0f));
-    biome.params.push_back(TerrainParameter("rockSlope", OpParamType::Float, "岩に変わる傾斜の中心[度]", 38.0f));
-    biome.params.push_back(TerrainParameter("slopeFade", OpParamType::Float, "傾斜の遷移幅[度]", 10.0f));
+    biome.desc = "Determines three layers (grass, rock, snow) from world elevation and slope. Fiber and scatter can reference the saved layers.";
+    biome.caution = "Replaces the paint of all vertices. Turn off Auto Blend in the materials. Undoable.";
+    biome.params.push_back(TerrainParameter("grassLayer", OpParamType::Int, "Existing layer index for grass", 0));
+    biome.params.push_back(TerrainParameter("rockLayer", OpParamType::Int, "Existing layer index for rock", 1));
+    biome.params.push_back(TerrainParameter("snowLayer", OpParamType::Int, "Existing layer index for snow", 2));
+    biome.params.push_back(TerrainParameter("snowHeight", OpParamType::Float, "World Y of the snow line center [m]", 420.0f));
+    biome.params.push_back(TerrainParameter("snowFade", OpParamType::Float, "Transition width of the snow line [m]. 0 is a hard threshold", 60.0f));
+    biome.params.push_back(TerrainParameter("rockSlope", OpParamType::Float, "Slope center at which terrain turns to rock [degrees]", 38.0f));
+    biome.params.push_back(TerrainParameter("slopeFade", OpParamType::Float, "Transition width of the slope [degrees]", 10.0f));
     biome.exec = [](OpContext& context, const OpArgs& args) {
         auto* go = ResolveTerrainNode(context, args.GetString("node"));
         if (!go || !go->GetComponent<scene::TerrainComponent>()) {
-            return OpResult::Err("NO_TERRAIN", "対象地形がありません");
+            return OpResult::Err("NO_TERRAIN", "There is no target terrain.");
         }
         auto after = *go->GetComponent<scene::TerrainComponent>();
         TerrainBiomeSettings settings;
@@ -453,36 +453,36 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
         settings.rockSlope = args.GetFloat("rockSlope", 38.0f);
         settings.slopeFade = args.GetFloat("slopeFade", 10.0f);
         if (!BakeTerrainBiome(after, go->transform, settings)) {
-            return OpResult::Err("BAD_ARG", "異なる3層と有限の標高・傾斜、正常な地形が必要です");
+            return OpResult::Err("BAD_ARG", "Three distinct layers, finite elevation and slope values, and a valid terrain are required.");
         }
         return CommitTerrain(context, *go, std::move(after), "Bake Grass Rock Snow", false);
     };
     registry.Register(std::move(biome));
 
     auto mask = TerrainMutation("terrain.layer.import_mask", "Import Terrain Layer Mask");
-    mask.desc = "線形画像の白を対象層へ混ぜ、黒は既存分布を保つ。地形の高さは変えない。";
-    mask.params.push_back(TerrainParameter("path", OpParamType::String, "PNG等のマスク画像"));
-    mask.params.push_back(TerrainParameter("layer", OpParamType::Int, "対象の既存層番号"));
-    mask.params.push_back(TerrainParameter("strength", OpParamType::Float, "適用強度[0,1]", 1.0f));
-    mask.params.push_back(TerrainParameter("invert", OpParamType::Bool, "白黒を反転", false));
+    mask.desc = "Blends the white of a linear image into the target layer and keeps the existing distribution where it is black. Does not change the terrain height.";
+    mask.params.push_back(TerrainParameter("path", OpParamType::String, "Mask image such as a PNG"));
+    mask.params.push_back(TerrainParameter("layer", OpParamType::Int, "Existing target layer index"));
+    mask.params.push_back(TerrainParameter("strength", OpParamType::Float, "Strength to apply [0,1]", 1.0f));
+    mask.params.push_back(TerrainParameter("invert", OpParamType::Bool, "Invert black and white", false));
     mask.exec = [](OpContext& context, const OpArgs& args) {
         auto* go = ResolveTerrainNode(context, args.GetString("node"));
         if (!go || !go->GetComponent<scene::TerrainComponent>()) {
-            return OpResult::Err("NO_TERRAIN", "対象地形がありません");
+            return OpResult::Err("NO_TERRAIN", "There is no target terrain.");
         }
         auto after = *go->GetComponent<scene::TerrainComponent>();
         const int layer = args.GetInt("layer", -1);
         const float strength = args.GetFloat("strength", 1.0f);
         if (layer < 0 || layer >= after.LayerCount() || !std::isfinite(strength) || strength < 0.0f || strength > 1.0f
             || !IsValidTerrainDimension(after.columns) || !IsValidTerrainDimension(after.rows)) {
-            return OpResult::Err("BAD_ARG", "層番号・強度・地形寸法が不正です");
+            return OpResult::Err("BAD_ARG", "The layer index, strength or terrain dimensions are invalid.");
         }
         scene::TerrainComponent image;
         image.columns = after.columns;
         image.rows = after.rows;
         const auto path = ResolveTerrainInput(context.ctx, args.GetString("path"));
         if (path.empty() || !scene::LoadHeightMapFromFile(path, image, true)) {
-            return OpResult::Err("IMPORT_FAILED", "マスク画像を読み込めません");
+            return OpResult::Err("IMPORT_FAILED", "Cannot load the mask image.");
         }
         after.EnsureSplat();
         for (size_t vertex = 0; vertex < image.heightData.size(); ++vertex) {
@@ -502,27 +502,27 @@ void RegisterTerrainResizeOperator(OperatorRegistry& registry)
     op.id        = "terrain.resize";
     op.label     = "Resize Terrain";
     op.category  = "Terrain";
-    op.desc      = "Terrain の columns / rows を変更する。既存データは重なる範囲を保持し、"
-                   "拡張領域は平坦な layer 0 として初期化する。Inspector と同じ Resize() を通る。";
-    op.caution   = "縮小すると範囲外の height / splat データは破棄される (Undo で復元できる)。";
+    op.desc      = "Changes the columns / rows of a Terrain. Existing data is kept where the sizes overlap,"
+                   "and the extended area is initialized as flat layer 0. Goes through the same Resize() as the Inspector.";
+    op.caution   = "Shrinking discards height / splat data outside the new range (can be restored with Undo).";
     op.kind      = OpKind::Mutation;
     op.undoLabel = "AI: Resize Terrain";
 
     OpParam nodeParam;
     nodeParam.name = "node";
     nodeParam.type = OpParamType::NodeId;
-    nodeParam.desc = "対象 Terrain を持つ GameObject。省略時は選択中のもの";
+    nodeParam.desc = "GameObject that has the target Terrain. Defaults to the selected one";
     nodeParam.required = false;
 
     OpParam columnsParam;
     columnsParam.name = "columns";
     columnsParam.type = OpParamType::Int;
-    columnsParam.desc = "X 方向の頂点数 (2〜4097)";
+    columnsParam.desc = "Vertex count in the X direction (2-4097)";
 
     OpParam rowsParam;
     rowsParam.name = "rows";
     rowsParam.type = OpParamType::Int;
-    rowsParam.desc = "Z 方向の頂点数 (2〜4097)";
+    rowsParam.desc = "Vertex count in the Z direction (2-4097)";
 
     op.params = { nodeParam, columnsParam, rowsParam };
     op.poll = [](const OpContext& context, const OpArgs& args) {
@@ -537,22 +537,22 @@ void RegisterTerrainResizeOperator(OperatorRegistry& registry)
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
         scene::GameObject* go = ResolveTerrainNode(context, args.GetString("node"));
         if (go == nullptr) {
-            return OpResult::Err("NO_NODE", "対象の GameObject が見つかりません");
+            return OpResult::Err("NO_NODE", "Target GameObject not found.");
         }
         auto* terrain = go->GetComponent<scene::TerrainComponent>();
         if (terrain == nullptr) {
-            return OpResult::Err("NOT_PRESENT", "TerrainComponent が装着されていません");
+            return OpResult::Err("NOT_PRESENT", "TerrainComponent is not attached.");
         }
 
         const int columns = args.GetInt("columns");
         const int rows = args.GetInt("rows");
         if (!IsValidTerrainDimension(columns) || !IsValidTerrainDimension(rows)) {
-            return OpResult::Err("BAD_ARG", "columns と rows は 2〜4097 で指定してください");
+            return OpResult::Err("BAD_ARG", "columns and rows must be in the range 2-4097.");
         }
         if (terrain->columns == columns && terrain->rows == rows) {
             OpResult result;
             result.noChange = true;
-            result.message = "Terrain のサイズは変わりませんでした";
+            result.message = "The Terrain size did not change.";
             return result;
         }
 

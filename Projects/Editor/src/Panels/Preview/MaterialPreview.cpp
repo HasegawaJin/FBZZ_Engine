@@ -159,7 +159,7 @@ void MaterialPreviewView::RegisterOperators(OperatorRegistry& registry, std::str
         op.label = op.id;
         op.category = "Preview";
         op.kind = action == "inspect" ? OpKind::Query : OpKind::Action;
-        op.desc = "材質プレビューの一時表示設定。configure は inspect のキーを settings に部分指定。角度はラジアン。";
+        op.desc = "Temporary display settings of the material preview. configure takes inspect keys partially in settings. Angles are in radians.";
         if (action == "configure") {
             OpParam settings;
             settings.name = "settings";
@@ -259,7 +259,7 @@ void MaterialPreviewView::RegisterOperators(OperatorRegistry& registry, std::str
                 return OpResult::Data(std::move(data));
             }
             if (changes.size() != settings->AsObject().size()) {
-                return OpResult::Err("BAD_ARG", "settings に不明なキーがあります。");
+                return OpResult::Err("BAD_ARG", "settings contains an unknown key.");
             }
             for (const auto& change : changes) {
                 change();

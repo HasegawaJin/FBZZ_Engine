@@ -377,7 +377,7 @@ TEST_F(AssetInspectorPersistenceTest, MaskDraftSurvivesRevisitAndApply)
     mask.defaultInclude = true;
     ASSERT_TRUE(asset::SaveAvatarMaskAsset(first, mask));
     ASSERT_TRUE(asset::SaveAvatarMaskAsset(second, mask));
-    Click(first, "Default Include (未列挙のボーンも有効にする)");
+    Click(first, "Default Include (also enables unlisted bones)");
     const auto draft = editor::AssetDirtyRegistry::FindDraft<asset::AvatarMaskAsset>(first);
     ASSERT_NE(draft, nullptr);
     EXPECT_FALSE(draft->defaultInclude);

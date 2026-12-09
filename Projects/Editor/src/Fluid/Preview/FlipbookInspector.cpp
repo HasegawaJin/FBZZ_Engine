@@ -218,7 +218,7 @@ void DrawStatus(const std::string& status, bool isError)
     if (isError) {
         ImGui::PushStyleColor(ImGuiCol_Text, kErrorColor);
     }
-    ImGui::TextWrapped("%s", status.c_str());
+    ImGui::TextWrapped("%s", LOCT(status.c_str()));
     if (isError) {
         ImGui::PopStyleColor();
     }

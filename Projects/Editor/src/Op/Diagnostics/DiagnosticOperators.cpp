@@ -24,7 +24,7 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Build";
         op.kind = OpKind::Action;
-        op.desc = "完了したゲーム配布を実行するか、停止中の要求結果を消去する。packageRequestIdで現在の要求を指定できる。";
+        op.desc = "Runs a completed game package, or clears the result of a stopped request. packageRequestId can specify the current request.";
         OpParam p;
         p.name = "packageRequestId";
         p.required = false;
@@ -32,13 +32,13 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
         op.exec = [launch](OpContext& context, const OpArgs& args) {
             auto* service = context.ctx.packageBuild;
             if (!service) {
-                return OpResult::Err("NO_PACKAGE_SERVICE", "配布ビルドを利用できません。");
+                return OpResult::Err("NO_PACKAGE_SERVICE", "The package build is not available.");
             }
             if (args.Has("packageRequestId") && args.GetString("packageRequestId") != service->RequestId()) {
-                return OpResult::Err("PACKAGE_REQUEST_NOT_FOUND", "現在の要求を指定してください。");
+                return OpResult::Err("PACKAGE_REQUEST_NOT_FOUND", "Specify the current request.");
             }
             if (service->IsRunning()) {
-                return OpResult::Err("PACKAGE_RUNNING", "配布ビルドが実行中です。");
+                return OpResult::Err("PACKAGE_RUNNING", "The package build is running.");
             }
             if (!launch) {
                 service->Reset();
@@ -46,10 +46,10 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
                 const auto& pipeline = service->Pipeline();
                 const auto& exe = pipeline.GetOutputExePath();
                 if (pipeline.GetState() != BuildPipeline::State::Done || !util::file_io::Exists(exe)) {
-                    return OpResult::Err("NO_PACKAGE", "実行可能な配布がありません。");
+                    return OpResult::Err("NO_PACKAGE", "There is no runnable package.");
                 }
                 if (!StandaloneLauncher::LaunchExe(exe, "")) {
-                    return OpResult::Err("LAUNCH_FAILED", "配布ゲームを起動できません。");
+                    return OpResult::Err("LAUNCH_FAILED", "Cannot launch the packaged game.");
                 }
             }
             auto data = service->Status();
@@ -79,7 +79,7 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Profiler";
         op.kind = baseline ? OpKind::Action : OpKind::Query;
-        op.desc = "Rendererリソースの手動基準・現在差分・Play/Stop累積・固定結果を取得する。基準のcapture/clearは共有MemoryLeakDiffに反映される。";
+        op.desc = "Returns the manual baseline, current diff, Play/Stop accumulation and pinned result of Renderer resources. Baseline capture/clear is reflected in the shared MemoryLeakDiff.";
         if (baseline) {
             OpParam p;
             p.name = "action";
@@ -89,7 +89,7 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
         op.exec = [baseline](OpContext& context, const OpArgs& args) {
             auto& ctx = context.ctx;
             if (!ctx.memoryLeakDiff || !ctx.resources) {
-                return OpResult::Err("NO_RESOURCES", "リソース台帳がありません。");
+                return OpResult::Err("NO_RESOURCES", "There is no resource ledger.");
             }
             auto& diff = *ctx.memoryLeakDiff;
             if (baseline) {
@@ -155,7 +155,7 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
                 const auto first = std::from_chars(sessionText.data(), sessionText.data() + sessionText.size(), session);
                 const auto second = std::from_chars(serialText.data(), serialText.data() + serialText.size(), serial);
                 if (sessionText.empty() || serialText.empty() || first.ec != std::errc{} || second.ec != std::errc{} || first.ptr != sessionText.data() + sessionText.size() || second.ptr != serialText.data() + serialText.size()) {
-                    return OpResult::Err("BAD_ARG", "session/serialの組を指定してください。");
+                    return OpResult::Err("BAD_ARG", "Specify a session/serial pair.");
                 }
                 bool found = false;
                 for (const auto& frame : context.ctx.profilerHistory->Performance().frames) {
@@ -166,11 +166,11 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
                     }
                 }
                 if (!found) {
-                    return OpResult::Err("FRAME_NOT_FOUND", "保持されたフレームがありません。");
+                    return OpResult::Err("FRAME_NOT_FOUND", "There are no retained frames.");
                 }
             }
             if (text.empty()) {
-                return OpResult::Err("NO_PLAN", "描画計画がまだありません。");
+                return OpResult::Err("NO_PLAN", "There is no render plan yet.");
             }
             OpData data = OpData::MakeObject();
             data.Set("text", OpData(text));
@@ -178,12 +178,12 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
                 const auto name = args.GetString("name", "McpRenderPlan.txt");
                 if (context.ctx.projectRoot.empty() || name.empty() || name.size() > 128 || name.find_first_of("/\\:*?\"<>|") != std::string::npos || name.find('\0') != std::string::npos
                     || util::path_util::FromUtf8(name).extension() != ".txt") {
-                    return OpResult::Err("BAD_ARG", "nameは.txtファイル名です。");
+                    return OpResult::Err("BAD_ARG", "name must be a .txt file name.");
                 }
                 const auto directory = util::path_util::FromUtf8(context.ctx.projectRoot) / "Artifacts/RenderGraph";
                 const auto path = directory / util::path_util::FromUtf8(name);
                 if (!util::dir_util::EnsureDirectory(directory) || !util::file_io::WriteTextAtomic(util::path_util::ToUtf8(path), text)) {
-                    return OpResult::Err("SAVE_FAILED", "描画計画を保存できません。");
+                    return OpResult::Err("SAVE_FAILED", "Cannot save the render plan.");
                 }
                 data.Set("path", OpData(util::path_util::ToUtf8(path)));
             }

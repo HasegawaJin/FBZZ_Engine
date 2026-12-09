@@ -122,12 +122,12 @@ void RegisterInputBindingOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Input";
         op.kind = mutation ? OpKind::Mutation : actionName == "inspect" ? OpKind::Query : OpKind::Action;
-        op.desc = "入力のaction/axis配列を照会・履歴付き編集する。configureはsettingsを部分指定し、saveでInput.inputactionsへ保存する。rebindはinspectのrebindingで追跡する。";
+        op.desc = "Queries and edits (with history) the input action/axis arrays. configure takes a partial settings object, and save writes to Input.inputactions. rebind is tracked through rebinding in inspect.";
         if (actionName == "configure") {
             OpParam settings;
             settings.name = "settings";
             settings.type = OpParamType::Data;
-            settings.desc = "inspect.settingsと同じaction/axis配列。配列は全置換。bindings.sourceはKey/MouseButton/GamepadButton/GamepadAxis/MouseAxis。";
+            settings.desc = "The same action/axis arrays as inspect.settings. Arrays are replaced entirely. bindings.source is Key/MouseButton/GamepadButton/GamepadAxis/MouseAxis.";
             op.params.push_back(std::move(settings));
         } else if (actionName == "preview") {
             OpParam enabled;
@@ -150,7 +150,7 @@ void RegisterInputBindingOperators(OperatorRegistry& registry)
             slot.hasRange = true;
             slot.minValue = 0;
             slot.maxValue = 2;
-            slot.desc = "axisの0=positive/1=negative/2=analog";
+            slot.desc = "axis: 0=positive/1=negative/2=analog";
             OpParam index;
             index.name = "bindingIndex";
             index.type = OpParamType::Int;
@@ -168,7 +168,7 @@ void RegisterInputBindingOperators(OperatorRegistry& registry)
         op.exec = [actionName, mutation](OpContext& context, const OpArgs& args) {
             if (mutation) {
                 if (input::InputActionMap::IsRebinding()) {
-                    return OpResult::Err("INPUT_REBIND_PENDING", "リバインドの完了または取消後に編集してください。");
+                    return OpResult::Err("INPUT_REBIND_PENDING", "Edit after the rebind is completed or canceled.");
                 }
                 const auto before = CaptureInputBindings();
                 auto after = before;
@@ -179,19 +179,19 @@ void RegisterInputBindingOperators(OperatorRegistry& registry)
                     std::string text;
                     if (actionName == "reload") {
                         if (!util::file_io::ReadText(InputPath(context.ctx), text)) {
-                            return OpResult::Err("INPUT_READ_FAILED", "入力設定を読み取れません。");
+                            return OpResult::Err("INPUT_READ_FAILED", "Cannot read the input settings.");
                         }
                     } else {
                         const OpData* patch = args.GetData("settings");
                         if (!patch || !settingsdocument::Patch(before.ToToml(true), *patch, text)) {
-                            return OpResult::Err("BAD_ARG", "入力設定の型が不正です。");
+                            return OpResult::Err("BAD_ARG", "The input settings have an invalid type.");
                         }
                     }
                     if (!after.LoadFromToml(text) || !ValidDocument(after)) {
-                        return OpResult::Err("BAD_ARG", "入力名・バインド・軸の設定が不正です。");
+                        return OpResult::Err("BAD_ARG", "The input name, binding or axis settings are invalid.");
                     }
                     if (actionName == "configure" && !settingsdocument::Preserves(after.ToToml(true), *args.GetData("settings"))) {
-                        return OpResult::Err("BAD_ARG", "未知の入力設定、または解析できないバインドが含まれています。");
+                        return OpResult::Err("BAD_ARG", "Contains an unknown input setting or a binding that cannot be parsed.");
                     }
                 }
                 OpResult result;
@@ -202,10 +202,10 @@ void RegisterInputBindingOperators(OperatorRegistry& registry)
             }
             if (actionName == "save") {
                 if (input::InputActionMap::IsRebinding()) {
-                    return OpResult::Err("INPUT_REBIND_PENDING", "リバインドの完了または取消後に保存してください。");
+                    return OpResult::Err("INPUT_REBIND_PENDING", "Save after the rebind is completed or canceled.");
                 }
                 if (!input::InputActionMap::SaveToFile(InputPath(context.ctx))) {
-                    return OpResult::Err("INPUT_WRITE_FAILED", "入力設定を保存できません。");
+                    return OpResult::Err("INPUT_WRITE_FAILED", "Cannot save the input settings.");
                 }
             } else if (actionName == "preview") {
                 input::InputActionMap::SetEnabled(args.GetBool("enabled"));
@@ -215,12 +215,12 @@ void RegisterInputBindingOperators(OperatorRegistry& registry)
                 const auto name = args.GetString("name");
                 if (args.GetString("kind") == "action") {
                     if (!input::InputActionMap::FindAction(name)) {
-                        return OpResult::Err("INPUT_NOT_FOUND", "その入力アクションはありません。");
+                        return OpResult::Err("INPUT_NOT_FOUND", "No such input action.");
                     }
                     input::InputActionMap::BeginRebindAction(name, args.GetInt("bindingIndex"));
                 } else {
                     if (!input::InputActionMap::FindAxis(name)) {
-                        return OpResult::Err("INPUT_NOT_FOUND", "その入力軸はありません。");
+                        return OpResult::Err("INPUT_NOT_FOUND", "No such input axis.");
                     }
                     input::InputActionMap::BeginRebindAxis(name, args.GetInt("slot"), args.GetInt("bindingIndex"));
                 }

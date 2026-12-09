@@ -207,7 +207,7 @@ void PrepareSettingsForSave(TextureImportSettings& s, const std::string& sourceP
                 continue;
             }
             FBZZ_LOG_WARN("TexDescSerializer: duplicated sprite name '%s' in [%s]. "
-                          "名前で書いた参照はどちらを指すか決まりません。",
+                          "A reference written by name cannot tell which one it means.",
                           s.sprites[i].name.c_str(), absPath.c_str());
             break;
         }

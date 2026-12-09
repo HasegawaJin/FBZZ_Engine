@@ -58,7 +58,7 @@ export type ScenePropertyFilter = z.infer<typeof ScenePropertyFilterSchema>;
 
 /// @note .fluid はレシピ本体。拡張子を先に弾くのは、.mat や .vfx を渡されても C++ 側では
 /// @note FLUID_READ_FAILED としか言えず、AI が「中身が壊れている」と誤読するため。
-export const FluidPathSchema = z.string().min(1).max(1024).regex(/\.fluid$/i, '.fluid のパスを指定してください');
+export const FluidPathSchema = z.string().min(1).max(1024).regex(/\.fluid$/i, 'Specify the path of a .fluid.');
 /// @note FluidBakeService のジョブ id は uint32 で 0 が「受け付けなかった」を意味する。
 export const FluidJobIdSchema = z.number().int().min(1).max(0xFFFFFFFF);
 /// @note 既定値は C++ 側が持つ (MakeFluidPreset の識別子)。ここで enum に固定すると、
@@ -66,9 +66,9 @@ export const FluidJobIdSchema = z.number().int().min(1).max(0xFFFFFFFF);
 export const FluidPresetSchema = z.string().min(1).max(64);
 /// @note fluid.set / fluid.createEffect の部分レシピ。形は fluid.schema が正本なので中身は見ない。
 export const FluidFieldsSchema = z.record(z.string().min(1).max(128), JsonValueSchema)
-    .refine((fields) => Object.keys(fields).length > 0, { message: 'fields に 1 つ以上の項目が必要です' });
+    .refine((fields) => Object.keys(fields).length > 0, { message: 'fields needs at least one item.' });
 export const FluidEffectNameSchema = z.string().min(1).max(64)
-    .regex(/^[^\\/:*?"<>|.][^\\/:*?"<>|]*$/, 'name はファイル名 1 つ分 (区切り文字・先頭の . は不可)');
+    .regex(/^[^\\/:*?"<>|.][^\\/:*?"<>|]*$/, 'name is a single file name (no separators, and must not start with .)');
 /// @note 部品リストの名前は .fluid の配列キー (recipe.source / recipe.force / recipe.collider) と同じ。
 export const FluidOperatorListSchema = z.enum(['source', 'force', 'collider']);
 /// @note 上限 (source 16 / force 8 / collider 8) の判定は C++ 側 (OPERATOR_LIMIT)。ここは添字として読める範囲だけ見る。
@@ -196,7 +196,7 @@ export const EditorQuerySchema: z.ZodType<EditorQuery> = z.discriminatedUnion('t
         category: z.string().min(1).max(128).optional(),
         limit: z.number().int().min(1).max(100).optional(),
     }).strict().refine((value) => value.query !== undefined || value.category !== undefined, {
-        message: 'query、category のいずれかが必要です',
+        message: 'Either query or category is required.',
     }),
     z.object({ t: z.literal('editor.state') }).strict(),
     z.object({ t: z.literal('editor.undoHistory'), limit: z.number().int().min(1).max(128).optional() }).strict(),
@@ -226,7 +226,7 @@ export const EditorQuerySchema: z.ZodType<EditorQuery> = z.discriminatedUnion('t
         .strict()
         .refine((value) => value.name !== undefined || value.tag !== undefined || value.active !== undefined
             || value.comp !== undefined || value.components !== undefined || value.properties !== undefined, {
-            message: '検索条件を1つ以上指定してください',
+            message: 'Specify at least one search condition.',
         }),
     z.object({ t: z.literal('scene.selection') }).strict(),
     z.object({ t: z.literal('node.components'), id: NodeIdSchema }).strict(),
@@ -519,7 +519,7 @@ export const EditorCommandSchema: z.ZodType<EditorCommand> = z.lazy(() =>
         })
             .strict()
             .refine((value) => value.pos !== undefined || value.rot !== undefined || value.scale !== undefined, {
-                message: 'pos、rot、scale のいずれかが必要です',
+                message: 'At least one of pos, rot and scale is required.',
             }),
         z.object({ t: z.literal('component.add'), id: NodeIdSchema, comp: ComponentNameSchema }).strict(),
         z.object({
@@ -623,7 +623,7 @@ export const EditorCommandSchema: z.ZodType<EditorCommand> = z.lazy(() =>
             time: z.number().finite().nonnegative().optional(),
             frame: z.number().finite().nonnegative().optional(),
         }).strict().refine((value) => value.action !== 'seek' || value.time !== undefined || value.frame !== undefined, {
-            message: 'seek には time または frame が必要です',
+            message: 'seek requires time or frame.',
         }),
         z.object({
             t: z.literal('animation.setParameter'),
@@ -659,10 +659,10 @@ export const EditorCommandSchema: z.ZodType<EditorCommand> = z.lazy(() =>
             // add/update は parameter と op が必須。update/remove は conditionIndex が必須。
             if ((input.action === 'add' || input.action === 'update')
                 && (input.parameter === undefined || input.op === undefined)) {
-                context.addIssue({ code: 'custom', message: `action=${input.action} には parameter と op が必要です` });
+                context.addIssue({ code: 'custom', message: `action=${input.action} requires parameter and op.` });
             }
             if ((input.action === 'update' || input.action === 'remove') && input.conditionIndex === undefined) {
-                context.addIssue({ code: 'custom', message: `action=${input.action} には conditionIndex が必要です` });
+                context.addIssue({ code: 'custom', message: `action=${input.action} requires conditionIndex.` });
             }
         }),
         z.object({
@@ -836,7 +836,7 @@ export const EditorCommandSchema: z.ZodType<EditorCommand> = z.lazy(() =>
                 || (input.kind === 'mouseButton' && input.button !== undefined && input.pressed !== undefined)
                 || ((input.kind === 'mousePosition' || input.kind === 'mouseDelta') && isVector)
                 || (input.kind === 'mouseScroll' && isNumber);
-            if (!valid) context.addIssue({ code: 'custom', message: `kind=${input.kind} に必要な入力が不足しています` });
+            if (!valid) context.addIssue({ code: 'custom', message: `The input required for kind=${input.kind} is missing.` });
         }),
         z.object({
             t: z.literal('play.control'),
@@ -850,7 +850,7 @@ export const EditorCommandSchema: z.ZodType<EditorCommand> = z.lazy(() =>
         })
             .strict()
             .refine((value) => value.position !== undefined || value.lookAt !== undefined || value.targetId !== undefined, {
-                message: 'position、lookAt、targetId のいずれかが必要です',
+                message: 'At least one of position, lookAt and targetId is required.',
             }),
         z.object({ t: z.literal('editor.undo') }).strict(),
         z.object({ t: z.literal('editor.redo') }).strict(),
@@ -988,7 +988,7 @@ export const EditorCommandSchema: z.ZodType<EditorCommand> = z.lazy(() =>
             updateBaselines: z.boolean().optional(),
             skipImages: z.boolean().optional(),
         }).strict().refine((value) => value.path !== undefined || value.scenario !== undefined, {
-            message: 'path か scenario のどちらかが必要です',
+            message: 'Either path or scenario is required.',
         }),
         z.object({ t: z.literal('playtest.cancel') }).strict(),
         z.object({

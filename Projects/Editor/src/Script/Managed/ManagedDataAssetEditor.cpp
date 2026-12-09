@@ -1065,7 +1065,7 @@ void DrawValue(EditorContext& context, DataAssetInspectorState& view, const std:
             ImGui::EndDisabled();
             ImGui::SameLine();
             ImGui::BeginDisabled(!page || !cursor.CanAdvance(*page));
-            if (ImGui::SmallButton("次へ") && page && cursor.Advance(*page)) {
+            if (ImGui::SmallButton(LOC("Next")) && page && cursor.Advance(*page)) {
                 page = Page(view, path, cursor.Start(), 32);
                 if (page && !ValidAssetPage(*page, cursor.Start())) {
                     view.m_diagnostic = "DataAsset page response has an invalid range or payload shape.";
@@ -1194,7 +1194,7 @@ void DrawValue(EditorContext& context, DataAssetInspectorState& view, const std:
                 }
                 ui.m_changed = accepted;
                 if (!accepted) {
-                    view.m_diagnostic = "参照先のアセット型が設定の型と一致しません。";
+                    view.m_diagnostic = "The referenced asset type does not match the setting type.";
                 }
             }
             ui.EndRow();
@@ -1272,7 +1272,7 @@ bool DrawManagedDataAssetInspector(EditorContext& context, const std::string& in
         view.m_assetGuid = guid;
         if (guid.empty() || !TypeSchema(type, view.m_schema) || !Open(view.m_document, type, guid, false, json, opened, view.m_diagnostic)) {
             if (view.m_diagnostic.empty()) {
-                view.m_diagnostic = "型または参照が利用できません。C# を適用してから再取得してください。";
+                view.m_diagnostic = "The type or reference is unavailable. Apply C# and then fetch again.";
             }
         } else {
             view.m_loadedRevision = Text(opened, "revision");

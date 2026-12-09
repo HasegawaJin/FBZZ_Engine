@@ -34,7 +34,7 @@ OpResult EnsureFailure(OpResult error, const std::string& type)
     if (!error.ok) {
         return error;
     }
-    return OpResult::Err("COMMAND_FAILED", "Command を構築できませんでした: " + type);
+    return OpResult::Err("COMMAND_FAILED", "Could not construct the Command: " + type);
 }
 
 /// @brief 複数の Undo 可能 Command を 1 つの Undo 単位にまとめて適用する (editor.transaction)。
@@ -46,26 +46,26 @@ OpResult DoTransaction(BusCall& call)
         return OpResult::Err("PLAY_MUTATION_UNSUPPORTED", "Play temporary managed settings use one checked Configure batch, not a legacy editor transaction.");
     }
     if (ctx.undoStack == nullptr) {
-        return OpResult::Err("NO_UNDOSTACK", "UndoStack が未設定です");
+        return OpResult::Err("NO_UNDOSTACK", "UndoStack is not set.");
     }
     const std::string label = bus::StringField(call.payload, "label");
     const JsonValue* cmds = call.payload.Find("cmds");
     if (cmds == nullptr || !cmds->IsArray() || cmds->AsArray().empty()) {
-        return OpResult::Err("BAD_ARG", "cmds 配列が必要です");
+        return OpResult::Err("BAD_ARG", "The cmds array is required.");
     }
     auto composite = std::make_unique<CompositeCommand>(label.empty() ? "AI: Transaction" : label);
     for (const JsonValue& sub : cmds->AsArray()) {
         if (!sub.IsObject()) {
-            return OpResult::Err("BAD_ARG", "cmds の要素がオブジェクトではありません");
+            return OpResult::Err("BAD_ARG", "An element of cmds is not an object.");
         }
         const std::string subType = bus::StringField(sub, "t");
         const BusHandlerEntry* entry = call.table.Find(subType);
         if (entry == nullptr || entry->builder == nullptr) {
             if (subType.starts_with("fluid.")) {
                 return OpResult::Err("UNSUPPORTED",
-                    "この fluid コマンドは transaction 内で使用できません (焼き・プレビューは Undo できないため単独で呼んでください): " + subType);
+                    "This fluid command cannot be used inside a transaction (bake and preview cannot be undone, so call it on its own): " + subType);
             }
-            return OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + subType);
+            return OpResult::Err("UNSUPPORTED", "This Command cannot be used inside a transaction: " + subType);
         }
         OpResult subErr;
         std::unique_ptr<ICommand> subCommand = entry->builder(ctx, subType, sub, subErr, nullptr, nullptr);
@@ -153,7 +153,7 @@ OpResult RunBuilder(BusCall& call, const BusHandlerEntry& entry)
         return preview;
     }
     if (call.ctx.undoStack == nullptr) {
-        return OpResult::Err("NO_UNDOSTACK", "UndoStack が未設定です");
+        return OpResult::Err("NO_UNDOSTACK", "UndoStack is not set.");
     }
     if (!call.ctx.undoStack->Execute(std::move(command))) {
         return OpResult::Err("COMMAND_FAILED", call.ctx.undoStack->LastDiagnostic());
@@ -242,9 +242,9 @@ std::string EditorBusDispatcher::Handle(const std::string& requestLine)
     if (request->IsQuery()) {
         outcome = (entry != nullptr && entry->kind == BusKind::QUERY)
             ? entry->handler(call)
-            : OpResult::Err("UNKNOWN_QUERY", "未対応の Query: " + type);
+            : OpResult::Err("UNKNOWN_QUERY", "Unsupported Query: " + type);
     } else if (entry == nullptr || entry->kind == BusKind::QUERY) {
-        outcome = OpResult::Err("UNKNOWN_COMMAND", "未対応の Command: " + type);
+        outcome = OpResult::Err("UNKNOWN_COMMAND", "Unsupported Command: " + type);
     } else if (entry->kind == BusKind::COMMAND) {
         outcome = entry->handler(call);
     } else {

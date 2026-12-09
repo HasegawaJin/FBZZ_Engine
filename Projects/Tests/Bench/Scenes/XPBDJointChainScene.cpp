@@ -39,13 +39,13 @@ public:
 
     const char* WhatToLookFor() const override
     {
-        return "根元 (左端) は固定。重力で鎖が垂れる。\n"
-               "・ソケットが伸びていないこと (骨の長さが一定に見えること)\n"
-               "・可動域を有効にすると、その角度で «止まる» こと。止まり際で震えるなら "
-               "compliance か substep が足りない\n"
-               "・ドライブのトルク上限を下げていくと、支えきれずに垂れ始めること "
-               "(力負けした関節はオレンジで表示)\n"
-               "・substep を減らすと崩れ、増やすと支えられるようになること";
+        return "The root (left end) is fixed. The chain hangs under gravity.\n"
+               "- Sockets do not stretch (bone lengths look constant)\n"
+               "- With the range of motion enabled, the chain stops at that angle. If it jitters at the stop, "
+               "compliance or substeps are insufficient\n"
+               "- Lowering the drive torque limit makes the chain start to sag when it can no longer hold "
+               "(overpowered joints are shown in orange)\n"
+               "- Fewer substeps make it collapse, and more substeps let it hold";
     }
 
     void Reset() override
@@ -93,7 +93,7 @@ public:
     void DetectAnomalies(AnomalyLog& log) override
     {
         math::Vector3 previous = m_root ? m_root->GetPosition() : math::Vector3::ZERO;
-        if (!log.CheckFinite("根元", previous, 1.0e4f)) {
+        if (!log.CheckFinite("Root", previous, 1.0e4f)) {
             return;
         }
 
@@ -101,7 +101,7 @@ public:
             const math::Vector3 position = m_bones[i]->GetPosition();
 
             char label[32];
-            std::snprintf(label, sizeof(label), "骨 %zu の位置", i);
+            std::snprintf(label, sizeof(label), "Position of bone %zu", i);
             if (!log.CheckFinite(label, position, 1.0e4f)) {
                 return;
             }
@@ -110,7 +110,7 @@ public:
             const float span  = (position - previous).Length();
             const float error = std::fabs(span - kBoneSpan);
             log.ReportIf(error > kBoneSpan * kSpanTolerance, Severity::Error,
-                         "骨 %zu が %.3f m に伸縮している (基準 %.2f m から %.0f%%)",
+                         "Bone %zu is stretched to %.3f m (from the reference %.2f m, %.0f%%)",
                          i, span, kBoneSpan, error / kBoneSpan * 100.0f);
 
             previous = position;
@@ -125,30 +125,30 @@ public:
         for (size_t i = 0; i < m_joints.size(); ++i) {
             const float swing = std::fabs(m_joints[i]->GetSwingAngleZ());
             log.ReportIf(swing > limit, Severity::Error,
-                         "関節 %zu が可動域を %.1f 度 超えている", i, (swing - limit) * kRadToDeg);
+                         "Joint %zu exceeds the range of motion by %.1f deg", i, (swing - limit) * kRadToDeg);
         }
     }
 
     void DrawControls() override
     {
         bool rebuild = false;
-        rebuild |= ImGui::SliderInt("骨の数", &m_boneCount, 1, 10);
-        rebuild |= ImGui::SliderFloat("減衰", &m_damping, 0.0f, 8.0f, "%.2f");
-        rebuild |= ImGui::SliderFloat("重力", &m_gravity, -30.0f, 0.0f, "%.2f");
+        rebuild |= ImGui::SliderInt("Bone count", &m_boneCount, 1, 10);
+        rebuild |= ImGui::SliderFloat("Damping", &m_damping, 0.0f, 8.0f, "%.2f");
+        rebuild |= ImGui::SliderFloat("Gravity", &m_gravity, -30.0f, 0.0f, "%.2f");
 
         if (ImGui::SliderInt("substeps", &m_substeps, 1, 64)) {
             m_solver.SetSubsteps(m_substeps);
         }
 
-        ImGui::SeparatorText("可動域");
+        ImGui::SeparatorText("Range of motion");
         bool jointDirty = false;
-        jointDirty |= ImGui::Checkbox("有効##limits", &m_limitsEnabled);
-        jointDirty |= ImGui::SliderFloat("振れ幅 [度]", &m_swingLimitDeg, 0.0f, 180.0f, "%.0f");
+        jointDirty |= ImGui::Checkbox("Enabled##limits", &m_limitsEnabled);
+        jointDirty |= ImGui::SliderFloat("Swing [deg]", &m_swingLimitDeg, 0.0f, 180.0f, "%.0f");
 
-        ImGui::SeparatorText("ドライブ");
-        jointDirty |= ImGui::Checkbox("有効##drive", &m_driveEnabled);
+        ImGui::SeparatorText("Drive");
+        jointDirty |= ImGui::Checkbox("Enabled##drive", &m_driveEnabled);
         jointDirty |= ImGui::SliderFloat("compliance", &m_driveCompliance, 0.0f, 1.0e-2f, "%.5f");
-        jointDirty |= ImGui::SliderFloat("トルク上限 [N·m]", &m_maxTorque, 0.0f, 200.0f, "%.1f");
+        jointDirty |= ImGui::SliderFloat("Torque limit [N·m]", &m_maxTorque, 0.0f, 200.0f, "%.1f");
 
         if (jointDirty) {
             for (physics::XPBDJoint* joint : m_joints) ApplyJointSettings(*joint);
@@ -158,10 +158,10 @@ public:
         }
 
         ImGui::Separator();
-        ImGui::Text("経過 %.2f 秒 / 関節 %zu 本", m_elapsed, m_joints.size());
+        ImGui::Text("Elapsed %.2f s / %zu joints", m_elapsed, m_joints.size());
         if (!m_bones.empty()) {
             const math::Vector3 tip = m_bones.back()->GetPosition();
-            ImGui::Text("先端 (%+.3f, %+.3f)", tip.x, tip.y);
+            ImGui::Text("Tip (%+.3f, %+.3f)", tip.x, tip.y);
         }
     }
 
@@ -183,7 +183,7 @@ public:
 
         if (!m_joints.empty()) {
             char label[96];
-            std::snprintf(label, sizeof(label), "根元のたわみ %.1f 度",
+            std::snprintf(label, sizeof(label), "Root deflection %.1f deg",
                           m_joints.front()->GetSwingAngleZ() * kRadToDeg);
             view.DrawText({0.1f, 0.35f, 0.0f}, colors::kHint, label);
         }

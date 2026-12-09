@@ -67,7 +67,7 @@ struct alignas(16) VolumeFillPuffGpu {
     /// @note x = colorKey, y = liquid, z = noise の倍率, w = 予備
     float look[4];
 };
-static_assert(sizeof(VolumeFillPuffGpu) == 128, "VolumeFill.cs.hlsl の VolumePuffGpu と一致させること");
+static_assert(sizeof(VolumeFillPuffGpu) == 128, "Must match VolumePuffGpu in VolumeFill.cs.hlsl");
 
 /// @note VolumeFill.cs.hlsl の cbuffer。
 struct alignas(16) VolumeFillHeader {
@@ -76,7 +76,7 @@ struct alignas(16) VolumeFillHeader {
     float noiseFrequency = 2.2f; ///< ノイズの空間周波数。
     float noiseAmplitude = 0.7f; ///< ノイズの振幅。
 };
-static_assert(sizeof(VolumeFillHeader) == 16, "VolumeFill.cs.hlsl の cbuffer と一致させること");
+static_assert(sizeof(VolumeFillHeader) == 16, "Must match the cbuffer in VolumeFill.cs.hlsl");
 
 /// @note 1 コマぶんの GPU 入力。puffs.size() == header.puffCount。
 struct VolumeFillFrame {

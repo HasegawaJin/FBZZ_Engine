@@ -76,9 +76,9 @@ bool SaveEditorLocalState(const std::string& projectRoot, const std::string& loc
     }
 
     std::ostringstream ss;
-    ss << "# 自動生成 — このマシンのエディター作業状態。git には載せない (Library は .gitignore 済み)。\n"
-          "# 視点位置・開いていたシーン・パネル配置などは触るたびに変わり、人ごとに違う。\n"
-          "# 共有ファイルへ置くと、同じプロジェクトを触る全員がこの行で衝突し続ける。\n\n";
+    ss << "# Auto-generated: editor working state of this machine. Not tracked by git (Library is already in .gitignore).\n"
+          "# Camera position, open scenes, panel layout and so on change on every touch and differ per person.\n"
+          "# Putting them in a shared file would make everyone on the project keep conflicting on these lines.\n\n";
     ss << localText;
 
     util::dir_util::EnsureDirectory(util::path_util::GetDirectory(localPath));

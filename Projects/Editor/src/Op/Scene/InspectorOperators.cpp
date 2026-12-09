@@ -188,7 +188,7 @@ OpParam NodeParam()
     OpParam p;
     p.name     = "node";
     p.type     = OpParamType::NodeId;
-    p.desc     = "対象の GameObject。省略すると選択中のものを使う";
+    p.desc     = "Target GameObject. Uses the selected one when omitted";
     p.required = false;
     return p;
 }
@@ -198,8 +198,8 @@ OpParam ComponentParam()
     OpParam p;
     p.name     = "component";
     p.type     = OpParamType::String;
-    p.desc     = "コンポーネントの型名 (node_get_components / editor_catalog の serializedName) "
-                 "または Inspector の表示名。スクリプトカードは並び順キーをそのまま渡す";
+    p.desc     = "Component type name (serializedName from node_get_components / editor_catalog) "
+                 "or the Inspector display name. For script cards, pass the order key as is";
     p.required = true;
     return p;
 }
@@ -253,16 +253,16 @@ void RegisterInspectorOperators(OperatorRegistry& registry)
         op.id       = "transform.copy";
         op.label    = "Copy Transform";
         op.category = "Inspector";
-        op.desc     = "対象の Transform (位置・回転・スケール) をクリップボードへ取る。"
-                      "Inspector の Transform ヘッダーメニューと同じ器を使うので、"
-                      "人がコピーしたものを AI が貼る (逆も) ことができる。";
+        op.desc     = "Copies the target Transform (position, rotation, scale) to the clipboard."
+                      "It uses the same container as the Inspector Transform header menu,"
+                      "so the AI can paste what a person copied (and vice versa).";
         op.kind     = OpKind::Action;
         op.params   = { NodeParam() };
         op.poll     = hasTarget;
         op.exec     = [](OpContext& c, const OpArgs& args) -> OpResult {
             scene::GameObject* go = ResolveNode(c, args.GetString("node"));
             if (go == nullptr) {
-                return OpResult::Err("NO_NODE", "対象の GameObject が見つかりません");
+                return OpResult::Err("NO_NODE", "The target GameObject was not found");
             }
             auto& clip = c.ctx.transformClipboard;
             clip.position = go->transform.position;
@@ -279,7 +279,7 @@ void RegisterInspectorOperators(OperatorRegistry& registry)
         op.id        = "transform.paste";
         op.label     = "Paste Transform";
         op.category  = "Inspector";
-        op.desc      = "クリップボードの Transform を対象へ貼り付ける。";
+        op.desc      = "Pastes the Transform from the clipboard onto the target.";
         op.kind      = OpKind::Mutation;
         op.undoLabel = "Paste Transform";
         op.params    = { NodeParam() };
@@ -290,11 +290,11 @@ void RegisterInspectorOperators(OperatorRegistry& registry)
         op.exec      = [](OpContext& c, const OpArgs& args) -> OpResult {
             scene::GameObject* go = ResolveNode(c, args.GetString("node"));
             if (go == nullptr) {
-                return OpResult::Err("NO_NODE", "対象の GameObject が見つかりません");
+                return OpResult::Err("NO_NODE", "The target GameObject was not found");
             }
             const auto& clip = c.ctx.transformClipboard;
             if (!clip.has) {
-                return OpResult::Err("EMPTY_CLIPBOARD", "Transform クリップボードが空です");
+                return OpResult::Err("EMPTY_CLIPBOARD", "The Transform clipboard is empty");
             }
 
             const scene::Transform before = go->transform;
@@ -322,7 +322,7 @@ void RegisterInspectorOperators(OperatorRegistry& registry)
         op.id        = "transform.reset";
         op.label     = "Reset Transform";
         op.category  = "Inspector";
-        op.desc      = "位置を原点、回転を無回転、スケールを 1 に戻す。";
+        op.desc      = "Resets position to the origin, rotation to identity and scale to 1.";
         op.kind      = OpKind::Mutation;
         op.undoLabel = "Reset Transform";
         op.params    = { NodeParam() };
@@ -330,7 +330,7 @@ void RegisterInspectorOperators(OperatorRegistry& registry)
         op.exec      = [](OpContext& c, const OpArgs& args) -> OpResult {
             scene::GameObject* go = ResolveNode(c, args.GetString("node"));
             if (go == nullptr) {
-                return OpResult::Err("NO_NODE", "対象の GameObject が見つかりません");
+                return OpResult::Err("NO_NODE", "The target GameObject was not found");
             }
 
             const scene::Transform before = go->transform;
@@ -360,8 +360,8 @@ void RegisterInspectorOperators(OperatorRegistry& registry)
         op.id        = id;
         op.label     = label;
         op.category  = "Inspector";
-        op.desc      = down ? "Inspector のカードを 1 つ下へ移動する。"
-                            : "Inspector のカードを 1 つ上へ移動する。";
+        op.desc      = down ? "Moves an Inspector card down by one."
+                            : "Moves an Inspector card up by one.";
         op.kind      = OpKind::Mutation;
         op.undoLabel = label;
         op.params    = { NodeParam(), ComponentParam() };
@@ -383,12 +383,12 @@ void RegisterInspectorOperators(OperatorRegistry& registry)
         op.exec      = [down](OpContext& c, const OpArgs& args) -> OpResult {
             scene::GameObject* go = ResolveNode(c, args.GetString("node"));
             if (go == nullptr) {
-                return OpResult::Err("NO_NODE", "対象の GameObject が見つかりません");
+                return OpResult::Err("NO_NODE", "The target GameObject was not found");
             }
 
             const std::string key = ResolveComponentCardKey(args.GetString("component"));
             if (key.empty()) {
-                return OpResult::Err("BAD_ARG", "component は必須です");
+                return OpResult::Err("BAD_ARG", "component is required");
             }
 
             std::vector<std::string> before =
@@ -399,8 +399,8 @@ void RegisterInspectorOperators(OperatorRegistry& registry)
                 const bool present =
                     std::find(before.begin(), before.end(), key) != before.end();
                 return OpResult::Err(present ? "AT_EDGE" : "UNKNOWN_COMPONENT",
-                                     present ? "これ以上その方向へは動かせません"
-                                             : "並び順に存在しないコンポーネントです: " + key);
+                                     present ? "Cannot move any further in that direction"
+                                             : "Component that is not in the order list: " + key);
             }
 
             c.ctx.editorSceneState.SetComponentOrder(go->instanceId, after);
@@ -426,7 +426,7 @@ void RegisterInspectorOperators(OperatorRegistry& registry)
         op.label = "Set Native Size";
         op.category = "Inspector";
         op.kind = OpKind::Action;
-        op.desc = "UIImageの原寸をストレッチしていない軸に適用する。Undo対応。";
+        op.desc = "Applies the native size of the UIImage to axes that are not stretched. Supports Undo.";
         op.params = {NodeParam()};
         op.poll = [](const OpContext& context, const OpArgs& args) {
             auto* object = ResolveNode(context, args.GetString("node"));
@@ -435,7 +435,7 @@ void RegisterInspectorOperators(OperatorRegistry& registry)
         op.exec = [](OpContext& context, const OpArgs& args) {
             auto* object = ResolveNode(context, args.GetString("node"));
             if (!object || !SetUIImageNativeSize(*object, context.ctx)) {
-                return OpResult::Err("NATIVE_SIZE_UNAVAILABLE", "画像の原寸を取得できないか、両軸がストレッチされています。");
+                return OpResult::Err("NATIVE_SIZE_UNAVAILABLE", "The native image size is unavailable or both axes are stretched.");
             }
             return OpResult::Ok();
         };
@@ -447,8 +447,8 @@ void RegisterInspectorOperators(OperatorRegistry& registry)
         op.id        = "component.reset";
         op.label     = "Reset Component";
         op.category  = "Inspector";
-        op.desc      = "指定コンポーネントを Add Component と同じ既定値へ戻す (RigidBody の本体・コライダーのフィット等)。"
-                       "enabled を持つコンポーネントは有効状態を保持する。";
+        op.desc      = "Resets the specified component to the same defaults as Add Component (RigidBody body, collider fitting, etc.)."
+                       "Components that have enabled keep their enabled state.";
         op.kind       = OpKind::Mutation;
         op.undoLabel  = "Reset Component";
         op.params     = { NodeParam(), ComponentParam() };
@@ -477,12 +477,12 @@ void RegisterInspectorOperators(OperatorRegistry& registry)
         op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
             scene::GameObject* go = ResolveNode(c, args.GetString("node"));
             if (go == nullptr) {
-                return OpResult::Err("NO_NODE", "対象の GameObject が見つかりません");
+                return OpResult::Err("NO_NODE", "The target GameObject was not found");
             }
 
             const std::string componentName = ResolveComponentSerializedName(args.GetString("component"));
             if (componentName.empty()) {
-                return OpResult::Err("BAD_ARG", "component は必須です");
+                return OpResult::Err("BAD_ARG", "component is required");
             }
 
             OpResult result;
@@ -528,13 +528,13 @@ void RegisterInspectorOperators(OperatorRegistry& registry)
             });
 
             if (!known) {
-                return OpResult::Err("UNKNOWN_COMPONENT", "未知のコンポーネント: " + componentName);
+                return OpResult::Err("UNKNOWN_COMPONENT", "Unknown component: " + componentName);
             }
             if (!resettable) {
-                return OpResult::Err("NOT_RESETTABLE", "既定値へ戻せないコンポーネントです: " + componentName);
+                return OpResult::Err("NOT_RESETTABLE", "Component that cannot be reset to defaults: " + componentName);
             }
             if (!applied) {
-                return OpResult::Err("NOT_PRESENT", "そのコンポーネントは装着されていません: " + componentName);
+                return OpResult::Err("NOT_PRESENT", "That component is not attached: " + componentName);
             }
             return result;
         };

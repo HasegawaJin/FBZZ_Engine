@@ -601,7 +601,7 @@ void VolumeFlipbookBakePanel::DrawVolumeTab(EditorContext& ctx)
     const auto target = baker.PreviewTarget();
     if (!target.IsValid() || ctx.imguiRenderer == nullptr || ctx.resources == nullptr) {
         if (!baker.Result().message.empty() && !busy) {
-            ImGui::TextColored({ 1.0f, 0.4f, 0.3f, 1.0f }, "%s", baker.Result().message.c_str());
+            ImGui::TextColored({ 1.0f, 0.4f, 0.3f, 1.0f }, "%s", LOCT(baker.Result().message.c_str()));
         }
         return;
     }

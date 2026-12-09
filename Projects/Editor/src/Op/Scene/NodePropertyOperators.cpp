@@ -41,7 +41,7 @@ OpParam NodeParameter()
     OpParam param;
     param.name     = "node";
     param.type     = OpParamType::NodeId;
-    param.desc     = "対象の GameObject。省略すると選択中のもの";
+    param.desc     = "Target GameObject. Uses the selected one when omitted";
     param.required = false;
     return param;
 }
@@ -89,18 +89,18 @@ EditorOperator MakeNodeAttributeOperator(const char* id, const char* label, cons
 void RegisterSetActiveOperator(OperatorRegistry& registry)
 {
     EditorOperator op = MakeNodeAttributeOperator("node.set_active", "Set Node Active",
-        "GameObject の有効 / 無効を切り替える。node を省略すると選択中のものが対象。", "Set Node Active");
+        "Toggles a GameObject between enabled and disabled. Targets the selected one when node is omitted.", "Set Node Active");
 
     OpParam activeParam;
     activeParam.name = "active";
     activeParam.type = OpParamType::Bool;
-    activeParam.desc = "true で有効、false で無効";
+    activeParam.desc = "true to enable, false to disable";
     op.params = { NodeParameter(), activeParam };
 
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
         scene::GameObject* target = ResolveTarget(context, args.GetString("node"));
         if (target == nullptr) {
-            return OpResult::Err("NO_NODE", "対象の GameObject が見つかりません");
+            return OpResult::Err("NO_NODE", "The target GameObject was not found");
         }
         const bool active = args.GetBool("active");
         const bool previous = target->activeSelf();
@@ -115,22 +115,22 @@ void RegisterSetActiveOperator(OperatorRegistry& registry)
 void RegisterSetTagOperator(OperatorRegistry& registry)
 {
     EditorOperator op = MakeNodeAttributeOperator("node.set_tag", "Set Node Tag",
-        "GameObject のタグを変える。node を省略すると選択中のものが対象。", "Set Node Tag");
+        "Changes the tag of a GameObject. Targets the selected one when node is omitted.", "Set Node Tag");
 
     OpParam tagParam;
     tagParam.name = "tag";
     tagParam.type = OpParamType::String;
-    tagParam.desc = "新しいタグ (空は不可)";
+    tagParam.desc = "New tag (must not be empty)";
     op.params = { NodeParameter(), tagParam };
 
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
         scene::GameObject* target = ResolveTarget(context, args.GetString("node"));
         if (target == nullptr) {
-            return OpResult::Err("NO_NODE", "対象の GameObject が見つかりません");
+            return OpResult::Err("NO_NODE", "The target GameObject was not found");
         }
         const std::string tag = args.GetString("tag");
         if (tag.empty()) {
-            return OpResult::Err("BAD_ARG", "tag が空です");
+            return OpResult::Err("BAD_ARG", "tag is empty");
         }
         const std::string previous = target->tag;
         OpResult result;
@@ -144,12 +144,12 @@ void RegisterSetTagOperator(OperatorRegistry& registry)
 void RegisterSetLayerOperator(OperatorRegistry& registry)
 {
     EditorOperator op = MakeNodeAttributeOperator("node.set_layer", "Set Node Layer",
-        "GameObject のレイヤー (0〜31) を変える。node を省略すると選択中のものが対象。", "Set Node Layer");
+        "Changes the layer (0 to 31) of a GameObject. Targets the selected one when node is omitted.", "Set Node Layer");
 
     OpParam layerParam;
     layerParam.name     = "layer";
     layerParam.type     = OpParamType::Int;
-    layerParam.desc     = "レイヤー番号 (0〜31)";
+    layerParam.desc     = "Layer number (0 to 31)";
     layerParam.hasRange = true;
     layerParam.minValue = 0.0f;
     layerParam.maxValue = static_cast<float>(MAX_LAYER_INDEX);
@@ -158,7 +158,7 @@ void RegisterSetLayerOperator(OperatorRegistry& registry)
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
         scene::GameObject* target = ResolveTarget(context, args.GetString("node"));
         if (target == nullptr) {
-            return OpResult::Err("NO_NODE", "対象の GameObject が見つかりません");
+            return OpResult::Err("NO_NODE", "The target GameObject was not found");
         }
         const int layer = args.GetInt("layer");
         const int previous = target->layer;

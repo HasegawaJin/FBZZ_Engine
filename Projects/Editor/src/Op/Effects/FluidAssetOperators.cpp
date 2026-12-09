@@ -68,7 +68,7 @@ bool ReadFluidPartList(const OpArgs& args, FluidPartList& out, OpResult& err)
         out = { list, "shape", static_cast<std::size_t>(fluid::kMaxFluidColliders), "Collider" };
         return true;
     }
-    err = OpResult::Err("BAD_ARG", "list は \"source\" (発生源) / \"force\" (力) / \"collider\" (障害物) のいずれかを指定してください: "
+    err = OpResult::Err("BAD_ARG", "list must be one of \"source\" (emitter) / \"force\" (force) / \"collider\" (obstacle): "
                        + args.GetString("list"));
     return false;
 }
@@ -101,8 +101,8 @@ bool ReadFluidPartIndex(const OpArgs& args, const char* key, std::size_t maxIncl
         && std::floor(number) == number
         && number <= static_cast<double>(maxInclusive);
     if (!integral) {
-        err = OpResult::Err("BAD_ARG", std::string(key) + " は 0〜" + std::to_string(maxInclusive)
-                           + " の整数で指定してください");
+        err = OpResult::Err("BAD_ARG", std::string(key) + " must be an integer from 0 to " + std::to_string(maxInclusive)
+                           + ".");
         return false;
     }
     out = static_cast<std::size_t>(number);
@@ -166,13 +166,13 @@ OpResult CreateFluidAsset(OpContext& context, const OpArgs& args)
     }
     asset::FluidPreset preset = asset::FluidPreset::Smoke;
     if (!FindFluidPreset(presetName, preset)) {
-        return OpResult::Err("UNKNOWN_PRESET", "未知のプリセットです: " + presetName + " (" + FluidPresetIdList() + ")");
+        return OpResult::Err("UNKNOWN_PRESET", "Unknown preset: " + presetName + " (" + FluidPresetIdList() + ")");
     }
     const bool overwrite = args.GetBool("overwrite");
     std::error_code ec;
     const bool exists = fs::exists(file, ec);
     if (exists && !overwrite) {
-        return OpResult::Err("FLUID_EXISTS", "既にあります: " + relative + " (置き換えるなら overwrite=true)");
+        return OpResult::Err("FLUID_EXISTS", "Already exists: " + relative + " (use overwrite=true to replace)");
     }
 
     OpData detail = OpData::MakeObject();
@@ -205,7 +205,7 @@ OpResult SetFluidAssetFields(OpContext& context, const OpArgs& args)
     }
     const OpData* fields = args.GetData("fields");
     if (fields == nullptr || !fields->IsObject() || fields->AsObject().empty()) {
-        return OpResult::Err("BAD_ARG", "fields に 1 つ以上の項目を持つオブジェクトが必要です");
+        return OpResult::Err("BAD_ARG", "fields must be an object with at least one item.");
     }
     std::vector<std::string> changed;
     std::vector<std::string> clamped;
@@ -260,8 +260,8 @@ bool ApplyFluidPartAdd(const FluidPartAdd& add, fluid::FluidRecipe& recipe, std:
     const FluidPartList& list = add.list;
     const std::size_t count = WithFluidPartList(recipe, list.name, [](const auto& items) { return items.size(); });
     if (count >= list.limit) {
-        err = OpResult::Err("OPERATOR_LIMIT", list.name + " は " + std::to_string(list.limit)
-                           + " 個までです (今 " + std::to_string(count) + " 個)。不要な部品を fluid_remove_operator で消してください");
+        err = OpResult::Err("OPERATOR_LIMIT", list.name + " allows at most " + std::to_string(list.limit)
+                           + " operators (currently " + std::to_string(count) + "). Remove unneeded operators with fluid_remove_operator.");
         return false;
     }
     const std::size_t index = add.hasIndex ? (std::min)(add.index, count) : count;
@@ -274,20 +274,20 @@ bool ApplyFluidPartAdd(const FluidPartAdd& add, fluid::FluidRecipe& recipe, std:
 
     if (add.type.has_value()) {
         if (!add.type->IsString() && !add.type->IsInt() && !add.type->IsFloat()) {
-            err = OpResult::Err("BAD_ARG", "type はラベル文字列 (fluid_schema の operators." + list.name + ".types) で指定してください");
+            err = OpResult::Err("BAD_ARG", "type must be a label string (see operators." + list.name + ".types in fluid_schema).");
             return false;
         }
         FluidFieldReport report;
         ApplyFluidValue(recipe, elementPath + "." + list.typeField, *add.type, report);
         if (!report.errors.empty() || report.applied.empty()) {
-            err = OpResult::Err("BAD_ARG", "未知の type です"
+            err = OpResult::Err("BAD_ARG", "Unknown type."
                                + (report.errors.empty() ? std::string{} : ": " + report.errors.front()));
             return false;
         }
     }
     if (add.fields.has_value()) {
         if (!add.fields->IsObject()) {
-            err = OpResult::Err("BAD_ARG", "fields はオブジェクト (新しい部品 1 つぶんの部分指定) で指定してください");
+            err = OpResult::Err("BAD_ARG", "fields must be an object (a partial specification for one new operator).");
             return false;
         }
         if (!ApplyFluidFields(recipe, *add.fields, changed, err, &clamped, elementPath)) {
@@ -302,7 +302,7 @@ bool ApplyFluidPartRemove(const std::string& listName, std::size_t index, fluid:
 {
     const std::size_t count = WithFluidPartList(recipe, listName, [](const auto& items) { return items.size(); });
     if (index >= count) {
-        reason = listName + " の部品の添字が範囲外です: " + std::to_string(index);
+        reason = listName + " operator index is out of range: " + std::to_string(index);
         return false;
     }
     WithFluidPartList(recipe, listName, [index](auto& items) {
@@ -317,7 +317,7 @@ bool ApplyFluidPartMove(const std::string& listName, std::size_t from, std::size
 {
     const std::size_t count = WithFluidPartList(recipe, listName, [](const auto& items) { return items.size(); });
     if (from >= count || to >= count) {
-        reason = listName + " の部品の添字が範囲外です: " + std::to_string(from) + " -> " + std::to_string(to);
+        reason = listName + " operator index is out of range: " + std::to_string(from) + " -> " + std::to_string(to);
         return false;
     }
     WithFluidPartList(recipe, listName, [from, to](auto& items) { MoveFluidPart(items, from, to); });
@@ -335,8 +335,8 @@ OpResult AddFluidPart(OpContext& context, const OpArgs& args)
     const FluidPartList& list = edit.list;
     const std::size_t count = edit.count;
     if (count >= list.limit) {
-        return OpResult::Err("OPERATOR_LIMIT", list.name + " は " + std::to_string(list.limit)
-                            + " 個までです (今 " + std::to_string(count) + " 個)。不要な部品を fluid_remove_operator で消してください");
+        return OpResult::Err("OPERATOR_LIMIT", list.name + " allows at most " + std::to_string(list.limit)
+                            + " operators (currently " + std::to_string(count) + "). Remove unneeded operators with fluid_remove_operator.");
     }
     FluidPartAdd add;
     add.list = list;
@@ -399,7 +399,7 @@ OpResult RemoveFluidPart(OpContext& context, const OpArgs& args)
     const FluidPartList& list = edit.list;
     const std::size_t count = edit.count;
     if (count == 0) {
-        return OpResult::Err("BAD_ARG", list.name + " に部品がありません");
+        return OpResult::Err("BAD_ARG", list.name + " has no operators.");
     }
     std::size_t index = 0;
     bool hasIndex = false;
@@ -407,7 +407,7 @@ OpResult RemoveFluidPart(OpContext& context, const OpArgs& args)
         return err;
     }
     if (!hasIndex) {
-        return OpResult::Err("BAD_ARG", "index (消す部品の添字) が必要です");
+        return OpResult::Err("BAD_ARG", "index (index of the operator to remove) is required.");
     }
     edit.detail.Set("removed", OpData(static_cast<int>(index)));
     edit.detail.Set("count", OpData(static_cast<int>(count - 1)));
@@ -431,7 +431,7 @@ OpResult MoveFluidPartOperator(OpContext& context, const OpArgs& args)
     const FluidPartList& list = edit.list;
     const std::size_t count = edit.count;
     if (count == 0) {
-        return OpResult::Err("BAD_ARG", list.name + " に部品がありません");
+        return OpResult::Err("BAD_ARG", list.name + " has no operators.");
     }
     std::size_t from = 0;
     std::size_t to = 0;
@@ -444,7 +444,7 @@ OpResult MoveFluidPartOperator(OpContext& context, const OpArgs& args)
         return err;
     }
     if (!hasFrom || !hasTo) {
-        return OpResult::Err("BAD_ARG", "from と to (部品の添字) が必要です");
+        return OpResult::Err("BAD_ARG", "from and to (operator indices) are required.");
     }
     edit.detail.Set("from", OpData(static_cast<int>(from)));
     edit.detail.Set("to", OpData(static_cast<int>(to)));
@@ -466,11 +466,11 @@ EditorOperator MakeFluidAssetOperator(const char* id, const char* label, const c
     op.label = label;
     op.category = "Fluid";
     op.desc = description;
-    op.caution = "projectRoot 配下の .fluid を書き換える。Undo で書き込み前へ戻る。";
+    op.caution = "Rewrites a .fluid under projectRoot. Undo restores the state before the write.";
     op.kind = OpKind::Action;
     op.dialog = OpDialog::NONE;
     op.deferredApply = true;
-    params.push_back(MakeParam("dryRun", OpParamType::Bool, "書かずに検証だけして、予定 (would / detail) を返す (AI バスの dryRun)"));
+    params.push_back(MakeParam("dryRun", OpParamType::Bool, "Only validates without writing, and returns what would be done (would / detail) (AI bus dryRun)"));
     op.params = std::move(params);
     op.exec = std::move(exec);
     return op;
@@ -480,28 +480,28 @@ EditorOperator MakeFluidAssetOperator(const char* id, const char* label, const c
 
 void RegisterFluidAssetOperators(OperatorRegistry& registry)
 {
-    const OpParam path = MakeParam("path", OpParamType::String, "projectRoot 相対の .fluid のパス");
-    const OpParam list = MakeParam("list", OpParamType::String, "部品リスト。source (発生源) / force (力) / collider (障害物)");
+    const OpParam path = MakeParam("path", OpParamType::String, "projectRoot-relative path of the .fluid");
+    const OpParam list = MakeParam("list", OpParamType::String, "Operator lists: source (emitter) / force (force) / collider (obstacle)");
     registry.Register(MakeFluidAssetOperator(
-        "fluid.asset.create", "Create Fluid Asset", "プリセットから .fluid を作る。既にあるファイルは overwrite=true のときだけ置き換える。",
-        { path, MakeParam("preset", OpParamType::String, "プリセットの識別子 (既定 Smoke)"), MakeParam("overwrite", OpParamType::Bool, "既存のファイルを置き換える") },
+        "fluid.asset.create", "Create Fluid Asset", "Creates a .fluid from a preset. An existing file is replaced only when overwrite=true.",
+        { path, MakeParam("preset", OpParamType::String, "Preset identifier (default Smoke)"), MakeParam("overwrite", OpParamType::Bool, "Replace an existing file") },
         CreateFluidAsset));
     registry.Register(MakeFluidAssetOperator(
-        "fluid.asset.set", "Set Fluid Asset Fields", ".fluid の項目を TOML と同じキー名で部分指定して書く。1 つでも書けないキーがあれば何も書かない。",
-        { path, MakeParam("fields", OpParamType::Data, "書く項目。ドット区切りのキーか入れ子のオブジェクト") },
+        "fluid.asset.set", "Set Fluid Asset Fields", "Writes .fluid items given partially with the same key names as TOML. If any single key cannot be written, nothing is written.",
+        { path, MakeParam("fields", OpParamType::Data, "Items to write. Dot-separated keys or nested objects") },
         SetFluidAssetFields));
     registry.Register(MakeFluidAssetOperator(
-        "fluid.asset.add_operator", "Add Fluid Part", ".fluid の部品 (発生源 / 力 / 障害物) を 1 つ差し込む。",
-        { path, list, MakeParam("type", OpParamType::Data, "部品の種類 (ラベルか添字)"), MakeParam("index", OpParamType::Data, "差し込む位置。省略すると末尾"),
-          MakeParam("fields", OpParamType::Data, "新しい部品 1 つぶんの部分指定") },
+        "fluid.asset.add_operator", "Add Fluid Part", "Inserts one operator (emitter / force / obstacle) into a .fluid.",
+        { path, list, MakeParam("type", OpParamType::Data, "Operator type (label or index)"), MakeParam("index", OpParamType::Data, "Insert position. Defaults to the end"),
+          MakeParam("fields", OpParamType::Data, "Partial specification for one new operator") },
         AddFluidPart));
     registry.Register(MakeFluidAssetOperator(
-        "fluid.asset.remove_operator", "Remove Fluid Part", ".fluid の部品を 1 つ消す。",
-        { path, list, MakeParam("index", OpParamType::Data, "消す部品の添字") },
+        "fluid.asset.remove_operator", "Remove Fluid Part", "Removes one operator from a .fluid.",
+        { path, list, MakeParam("index", OpParamType::Data, "Index of the operator to remove") },
         RemoveFluidPart));
     registry.Register(MakeFluidAssetOperator(
-        "fluid.asset.move_operator", "Move Fluid Part", ".fluid の部品を別の位置へ移す。",
-        { path, list, MakeParam("from", OpParamType::Data, "移す部品の添字"), MakeParam("to", OpParamType::Data, "移し先の添字") },
+        "fluid.asset.move_operator", "Move Fluid Part", "Moves an operator of a .fluid to another position.",
+        { path, list, MakeParam("from", OpParamType::Data, "Index of the operator to move"), MakeParam("to", OpParamType::Data, "Destination index") },
         MoveFluidPartOperator));
 }
 

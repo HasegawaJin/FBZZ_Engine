@@ -14,26 +14,26 @@ export function RegisterSqlTools(server: McpServer, bus: EditorBus): void {
     const index = new SceneSqlIndex();
     const annotations = { readOnlyHint: true, openWorldHint: false };
     server.registerTool('sql_index_refresh', {
-        description: '現在のScene snapshotをSQLite検索用索引へ取得します。ScriptはinspectNodeLimit件までのノードを順に照会します。'
-            + 'referenceJobsは既存asset.references.scanのjobです。新しい参照scanは開始しません。'
-            + 'generation・coverage・warningsを確認してください。全プロジェクトや動的参照の網羅は保証しません。',
+        description: 'Retrieves the current Scene snapshot into an index for SQLite search. For Script, nodes up to inspectNodeLimit are queried in order.'
+            + 'referenceJobs are existing jobs of asset.references.scan. A new reference scan is not started.'
+            + 'Check generation, coverage and warnings. Coverage of the whole project and dynamic references is not guaranteed.',
         inputSchema: {
             inspectNodeLimit: z.number().int().min(0).max(512).default(128),
             referenceJobs: z.array(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)).max(16).optional(),
         }, annotations,
     }, ({ inspectNodeLimit, referenceJobs }) => Safely(async () => TextResult(await index.Refresh(bus, { inspectNodeLimit, referenceJobs }))));
     server.registerTool('sql_index_status', {
-        description: 'このMCPセッションの索引世代・取得元・範囲・欠測・表件数を返します。現在内容への自動更新はしません。',
+        description: 'Returns the index generation, source, scope, gaps and table counts of this MCP session. It is not automatically updated to the current contents.',
         inputSchema: {}, annotations,
     }, () => Safely(async () => TextResult(index.Status())));
     server.registerTool('sql_index_schema', {
-        description: 'SQLの表・列・制限・JOIN例を返します。実際の列名はこのschemaを使用してください。',
+        description: 'Returns the SQL tables, columns, limits and JOIN examples. Use this schema for the actual column names.',
         inputSchema: {}, annotations,
     }, () => Safely(async () => TextResult(index.Schema())));
     server.registerTool('sql_query', {
-        description: '取得済みgenerationへの単一SELECT/CTEを実行します。位置パラメーター(?)にparametersを渡します。'
-            + 'DDL/DML/PRAGMA/ATTACH/拡張読込/複数文は拒否します。実行は3秒以内、結果は最大500行/256 KiBです。'
-            + 'truncated・coverageを確認してください。Sceneの内容変更による古さは自動検出しません。',
+        description: 'Executes a single SELECT/CTE against the retrieved generation. Pass parameters to positional parameters (?).'
+            + 'DDL/DML/PRAGMA/ATTACH/extension loading/multiple statements are rejected. Execution is within 3 seconds, and the result is at most 500 rows / 256 KiB.'
+            + 'Check truncated and coverage. Staleness due to changes in Scene contents is not detected automatically.',
         inputSchema: {
             generation: z.string().uuid(),
             sql: z.string().min(1).max(SQL_LIMITS.queryBytes),

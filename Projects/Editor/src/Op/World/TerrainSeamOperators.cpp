@@ -70,30 +70,30 @@ OpResult ValidateTerrainSeam(OpContext& context, const OpArgs& args)
 {
     auto* world = context.ctx.activeScene;
     if (!world || (context.ctx.playMode && !context.ctx.playMode->IsInEditor())) {
-        return OpResult::Err("NOT_EDITABLE", "Edit Scene で地形を選択してください。");
+        return OpResult::Err("NOT_EDITABLE", "Select the terrain in the Edit Scene.");
     }
     const auto* owner = ResolveTerrainNode(context, args.GetString("node"));
     const auto* neighbor = world->FindByGuid(args.GetString("neighbor"));
     if (!owner || !neighbor || owner == neighbor) {
-        return OpResult::Err("NO_TERRAIN", "別々の Terrain を node と neighbor に指定してください。");
+        return OpResult::Err("NO_TERRAIN", "Specify separate Terrains as node and neighbor.");
     }
     constexpr float DEFAULT_HEIGHT_TOLERANCE = 0.05f;
     const float tolerance = args.GetFloat("heightTolerance", DEFAULT_HEIGHT_TOLERANCE);
     const float slopeTolerance = args.GetFloat("maxCrossSlopeDifference", 0.0f);
     if (!std::isfinite(tolerance) || !std::isfinite(slopeTolerance)) {
-        return OpResult::Err("BAD_ARG", "高さと角度の許容値は有限値で指定してください。");
+        return OpResult::Err("BAD_ARG", "Specify finite values for the height and angle tolerances.");
     }
     scene::FlushWorldTransforms(*world);
     TerrainSeamTile first{}, second{};
     if (!ReadSeamTile(*owner, first) || !ReadSeamTile(*neighbor, second)) {
-        return OpResult::Err("INVALID_TERRAIN", "正のスケールを持つ軸平行の有効 Terrain が必要です。");
+        return OpResult::Err("INVALID_TERRAIN", "A valid axis-aligned Terrain with positive scale is required.");
     }
 
     // 両方の辺の格子の和集合で比べる。連続する標本の間では、差は線形になる。
     /// @see https://dev.epicgames.com/documentation/unreal-engine/landscape-technical-guide-in-unreal-engine Epic Landscape Technical Guide: Landscape Components, shared edge vertices.
     const auto seam = FindTerrainSeam(first, second);
     if (!seam) {
-        return OpResult::Err("NO_SHARED_EDGE", "指定した Terrain 同士に共有辺がありません。");
+        return OpResult::Err("NO_SHARED_EDGE", "The specified Terrains do not share an edge.");
     }
     const auto& [a, b] = *seam;
     const double start = (std::max)(a.Origin(), b.Origin());
@@ -120,7 +120,7 @@ OpResult ValidateTerrainSeam(OpContext& context, const OpArgs& args)
         constexpr double LIMIT = std::numeric_limits<float>::max();
         if (!std::isfinite(firstHeight) || !std::isfinite(secondHeight)
             || std::abs(firstHeight) > LIMIT || std::abs(secondHeight) > LIMIT) {
-            return OpResult::Err("INVALID_TERRAIN", "境界の高さをワールド座標で表せません。");
+            return OpResult::Err("INVALID_TERRAIN", "The boundary height cannot be expressed in world coordinates.");
         }
         const double difference = std::abs(firstHeight - secondHeight);
         maxDifference = (std::max)(maxDifference, difference);
@@ -138,7 +138,7 @@ OpResult ValidateTerrainSeam(OpContext& context, const OpArgs& args)
             }
             const double difference = std::abs(a.CrossSlopeDegrees(position) - b.CrossSlopeDegrees(position));
             if (!std::isfinite(difference)) {
-                return OpResult::Err("INVALID_TERRAIN", "境界に接する三角形の高さが不正です。");
+                return OpResult::Err("INVALID_TERRAIN", "The height of a triangle touching the boundary is invalid.");
             }
             ++slopeSampleCount;
             maxSlopeDifference = (std::max)(maxSlopeDifference, difference);
@@ -232,9 +232,9 @@ void RegisterTerrainSeamOperator(OperatorRegistry& registry)
     op.label = "Validate Terrain Seam";
     op.category = "Terrain";
     op.kind = OpKind::Query;
-    op.desc = "隣接する2枚の Terrain の共有辺で高さと斜面の折れを検査する。";
-    op.params = {TerrainParameter("node", OpParamType::NodeId, "対象地形。省略時は選択中", std::string{}),
-        TerrainParameter("neighbor", OpParamType::NodeId, "隣接する地形のGUID")};
+    op.desc = "Inspects the height and slope breaks along the shared edge of two adjacent Terrains.";
+    op.params = {TerrainParameter("node", OpParamType::NodeId, "Target terrain. Defaults to the selected one.", std::string{}),
+        TerrainParameter("neighbor", OpParamType::NodeId, "GUID of the adjacent terrain")};
     AddRuleRange(op, "heightTolerance", "Height tolerance [m]", 0.05f, 0.0f, 1000.0f);
     AddRuleRange(op, "maxCrossSlopeDifference", "Cross-slope tolerance [deg, 0 = off]", 0.0f, 0.0f, 180.0f);
     op.exec = ValidateTerrainSeam;
@@ -247,33 +247,33 @@ OpResult BlendTerrainSeam(OpContext& context, const OpArgs& args)
     auto& world = *context.ctx.activeScene;
     const auto* neighbor = world.FindByGuid(args.GetString("neighbor"));
     if (!owner || !neighbor || owner == neighbor || context.ctx.IsLocked(owner->GetID())) {
-        return OpResult::Err("NO_TERRAIN", "編集可能な対象地形と別の参照地形を指定してください。");
+        return OpResult::Err("NO_TERRAIN", "Specify an editable target terrain and a separate reference terrain.");
     }
     const int requestedRows = args.GetInt("blendRows", 6);
     const float strength = args.GetFloat("strength", 1.0f), limit = args.GetFloat("maxCorrection", 8.0f);
     if (requestedRows < 1 || requestedRows > 64 || !std::isfinite(strength) || !std::isfinite(limit)) {
-        return OpResult::Err("BAD_ARG", "行数と有限な補正量を指定してください。");
+        return OpResult::Err("BAD_ARG", "Specify the row count and a finite correction amount.");
     }
     scene::FlushWorldTransforms(world);
     TerrainSeamTile first{}, second{};
     if (!ReadSeamTile(*owner, first) || !ReadSeamTile(*neighbor, second)) {
-        return OpResult::Err("INVALID_TERRAIN", "正のスケールを持つ軸平行の有効 Terrain が必要です。");
+        return OpResult::Err("INVALID_TERRAIN", "A valid axis-aligned Terrain with positive scale is required.");
     }
     const auto seam = FindTerrainSeam(first, second);
     if (!seam) {
-        return OpResult::Err("NO_SHARED_EDGE", "指定した Terrain 同士に共有辺がありません。");
+        return OpResult::Err("NO_SHARED_EDGE", "The specified Terrains do not share an edge.");
     }
     const auto& [a, b] = *seam;
     const double alongTolerance = (std::min)({SEAM_EDGE_TOLERANCE, a.Step() * 0.001, b.Step() * 0.001});
     if (a.Count() != b.Count() || std::abs(a.Origin() - b.Origin()) > alongTolerance
         || std::abs(a.End() - b.End()) > alongTolerance || a.CrossCount() < 3) {
-        return OpResult::Err("UNALIGNED_SEAM", "両側の共有辺全体で頂点格子が揃い、対象に内側の行が必要です。");
+        return OpResult::Err("UNALIGNED_SEAM", "The vertex grids must align along the whole shared edge on both sides, and the target needs an inner row.");
     }
     for (int vertex = 0; vertex < a.Count(); ++vertex) {
         const double firstHeight = first.y + a.HeightSample(vertex) * first.heightScale;
         const double secondHeight = second.y + b.HeightSample(vertex) * second.heightScale;
         if (!std::isfinite(firstHeight) || !std::isfinite(secondHeight) || std::abs(firstHeight - secondHeight) > 0.05) {
-            return OpResult::Err("SEAM_HEIGHT_MISMATCH", "補正前に共有辺の高さを 0.05 m 以内へ揃えてください。");
+            return OpResult::Err("SEAM_HEIGHT_MISMATCH", "Align the shared edge heights to within 0.05 m before correcting.");
         }
     }
 
@@ -292,7 +292,7 @@ OpResult BlendTerrainSeam(OpContext& context, const OpArgs& args)
         const double target = a.HeightSample(vertex) * first.heightScale + (a.highSide ? -1.0 : 1.0) * gradient * a.CrossStep();
         const double correction = target - a.HeightSample(vertex, 1) * first.heightScale;
         if (!std::isfinite(correction)) {
-            return OpResult::Err("INVALID_TERRAIN", "境界に接する三角形の高さが不正です。");
+            return OpResult::Err("INVALID_TERRAIN", "The height of a triangle touching the boundary is invalid.");
         }
         const double delta = std::clamp(correction, -static_cast<double>(limit), static_cast<double>(limit)) * strength;
         if (delta == 0.0) {
@@ -301,7 +301,7 @@ OpResult BlendTerrainSeam(OpContext& context, const OpArgs& args)
         for (int i = 0; i < rows; ++i) {
             auto& height = after.heightData[a.HeightIndex(vertex, i + 1)];
             if (!std::isfinite(height)) {
-                return OpResult::Err("INVALID_TERRAIN", "補正範囲の高さが不正です。");
+                return OpResult::Err("INVALID_TERRAIN", "The height of the correction range is invalid.");
             }
             const float next = static_cast<float>(std::clamp(height + delta * weights[i] / first.heightScale, -1.0, 1.0));
             if (next != height) {
@@ -313,7 +313,7 @@ OpResult BlendTerrainSeam(OpContext& context, const OpArgs& args)
     if (changed == 0) {
         OpResult result;
         result.noChange = true;
-        result.message = "境界の補正対象がありません。";
+        result.message = "There is nothing to correct at the boundary.";
         return result;
     }
     auto result = CommitTerrain(context, *owner, std::move(after), "Blend Terrain Seam");

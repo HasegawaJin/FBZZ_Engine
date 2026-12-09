@@ -7,6 +7,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/UI/Localization.hpp>
 #include "../../Tools/WorldAuthoring.hpp"
 #include <Engine/Scene/Components/World/WorldPcgAuthoringComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -791,7 +792,7 @@ void WorldAuthoringPanel::DrawPcg(EditorContext& context)
         ImGui::TextWrapped("Draft preview. Save the profile or apply the volume settings before generating.");
     }
     if (!m_previewStatus.empty()) {
-        ImGui::TextWrapped("%s", m_previewStatus.c_str());
+        ImGui::TextWrapped("%s", LOCT(m_previewStatus.c_str()));
     } else if (m_livePreview && m_previewPending && m_volume[0]) {
         ImGui::TextDisabled("Updating preview after input settles...");
     }

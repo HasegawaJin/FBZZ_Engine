@@ -52,7 +52,7 @@ bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const flui
                                 float frameDt, float densityScale, std::string& outError)
 {
     if (!IsGasKind(recipe.kind)) {
-        outError = "3D で解けるのは気体 (kind = gas) のレシピだけです";
+        outError = "Only gas recipes (kind = gas) can be solved in 3D.";
         return false;
     }
     // 作成元が変わるときは旧 Manager へ資源を返し、新しい Manager の持ち主として登録し直す。
@@ -64,14 +64,14 @@ bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const flui
     }
 
     static_assert(sizeof(kKernelPaths) / sizeof(kKernelPaths[0]) == KernelCount,
-                  "kKernelPaths は Kernel の並びと 1:1");
+                  "kKernelPaths must correspond 1:1 with the Kernel order.");
     for (std::size_t i = 0; i < KernelCount; ++i) {
         if (!m_kernels[i].IsValid()) {
             m_kernels[i] = resources.Shaders().Load(
                 util::path_util::ToUtf8(util::ResolveEngineAssetPath(kKernelPaths[i])));
         }
         if (!m_kernels[i].IsValid()) {
-            outError = std::string("流体の Compute シェーダーを読み込めません: ") + kKernelPaths[i];
+            outError = std::string("Cannot load the fluid compute shader: ") + kKernelPaths[i];
             m_ready = false;
             return false;
         }
@@ -103,7 +103,7 @@ bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const flui
         ok &= create(m_solid);
         if (!ok) {
             ReleaseTextures();
-            outError = "流体の 3D テクスチャを作れません (このバックエンドは未対応か、VRAM が足りません)";
+            outError = "Cannot create the fluid 3D texture (this backend is unsupported or VRAM is insufficient).";
             m_ready = false;
             return false;
         }
@@ -139,7 +139,7 @@ bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const flui
                     [](const ConstantHandle& handle) { return handle.IsValid(); })
         && m_forwardConstants.IsValid() && m_backwardConstants.IsValid() && m_outputConstants.IsValid();
     if (!constantsReady) {
-        outError = "流体ソルバーの定数バッファを作れません";
+        outError = "Cannot create the fluid solver constant buffer.";
         return false;
     }
 
@@ -196,7 +196,7 @@ void FluidGpuSolver::BuildMaskAtlas(renderer::ResourceManager& resources, const 
         fluid::FluidSourceMask mask;
         std::string error;
         if (!LoadFluidSourceMask(paths[tile], mask, &error) || !mask.IsValid()) {
-            FBZZ_LOG_WARN("FluidGpuSolver: マスクを読めないので板の形で湧かせます (%s): %s", paths[tile].c_str(),
+            FBZZ_LOG_WARN("FluidGpuSolver: cannot read the mask, so emitting in a slab shape (%s): %s", paths[tile].c_str(),
                           error.c_str());
             continue;
         }
@@ -211,7 +211,7 @@ void FluidGpuSolver::BuildMaskAtlas(renderer::ResourceManager& resources, const 
     }
     m_maskAtlas = resources.Textures().Create(rgba.data(), kAtlasSize, kAtlasSize);
     if (!m_maskAtlas.IsValid())
-        FBZZ_LOG_WARN("FluidGpuSolver: マスクのアトラスを作れないので、Texture 発生源は板の形で湧かせます");
+        FBZZ_LOG_WARN("FluidGpuSolver: cannot create the mask atlas, so Texture sources emit in a slab shape");
 }
 
 FluidGpuSolver::FluidGpuSolver() = default;

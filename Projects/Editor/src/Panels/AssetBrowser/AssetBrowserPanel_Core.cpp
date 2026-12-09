@@ -27,7 +27,7 @@ void AssetBrowserPanel::OnRegisterOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "AssetBrowser";
         op.kind = action == "inspect" ? OpKind::Query : OpKind::Action;
-        op.desc = "指定番号のAsset Browserの検索、型フィルターとGrid/List表示。";
+        op.desc = "Search, type filter and Grid/List view of the Asset Browser with the given index.";
         if (action == "configure") {
             op.params = {
                 {"search", OpParamType::String, "Search string", false, {}},

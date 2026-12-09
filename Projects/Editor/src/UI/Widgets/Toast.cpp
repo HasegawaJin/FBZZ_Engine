@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-20
 #include <Editor/UI/Widgets/Toast.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <imgui.h>
 #include <algorithm>
 
@@ -138,7 +139,7 @@ void Toast::Render()
             ImGui::TextColored(accent, "%s", Glyph(e.level));
             ImGui::SameLine(0.0f, 8.0f);
             ImGui::PushTextWrapPos(wmin.x + kWidth - 16.0f);
-            ImGui::TextUnformatted(e.message.c_str());
+            ImGui::TextUnformatted(LOCT(e.message.c_str()));
             ImGui::PopTextWrapPos();
 
             bottomY = ImGui::GetWindowPos().y - kGap;

@@ -30,7 +30,7 @@ const InputInjectionSchema = z.object(InputInjectionShape).strict().superRefine(
         || (input.kind === 'mouseButton' && input.button !== undefined && input.pressed !== undefined)
         || ((input.kind === 'mousePosition' || input.kind === 'mouseDelta') && isVector)
         || (input.kind === 'mouseScroll' && isNumber);
-    if (!valid) context.addIssue({ code: 'custom', message: `kind=${input.kind} に必要な入力が不足しています` });
+    if (!valid) context.addIssue({ code: 'custom', message: `The input required for kind=${input.kind} is missing.` });
 });
 
 type InputInjection = z.infer<typeof InputInjectionSchema>;
@@ -53,15 +53,15 @@ export function RegisterPlaytestQueryTools(server: McpServer, bus: EditorBus): v
     // 操作の口だけでは «直った» を言えない。シナリオの合否・絵の差分・Editor が実際に
     // 受け付ける型の一覧を読めて初めて、AI が自分の変更を自分で検証できる。
     server.registerTool('scenario_status', {
-        description: 'Playtest シナリオの進捗と結果を返します。state は running / passed / failed / idle。'
-            + 'failed のときは failure が最初に落ちた手順の理由、steps が手順ごとの記録、images が絵の比較結果'
-            + '(meanDiff / badPixelRatio / 差分画像 diff のパス) です。scenario_run の後は state が running でなくなるまでここを呼びます。',
+        description: 'Returns the progress and result of a Playtest scenario. state is running / passed / failed / idle. '
+            + 'When failed, failure is the reason of the first step that fell, steps is the record per step, and images is the picture comparison result '
+            + '(meanDiff / badPixelRatio / the path of the diff image diff). After scenario_run, call this until state is no longer running.',
         inputSchema: {},
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, () => Safely(async () => TextResult(await bus.Query({ t: 'playtest.status' }))));
 
     server.registerTool('scenario_list', {
-        description: 'プロジェクトの Tests/Playtests 以下にある *.playtest.json を列挙します。scenario_run の path に渡せます。',
+        description: 'Lists the *.playtest.json files under Tests/Playtests of the project. They can be passed to path of scenario_run.',
         inputSchema: {},
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, () => Safely(async () => TextResult(await bus.Query({ t: 'playtest.list' }))));
@@ -72,33 +72,33 @@ export function RegisterPlaytestCommandTools(server: McpServer, bus: EditorBus, 
     const { dryRun, run, writeAnnotations } = CreateCommandContext(bus, permission);
 
     server.registerTool('input_inject', {
-        description: 'Play Modeへキー、仮想軸、ゲームパッドボタン/軸、マウス入力を注入します。clearで全注入状態を解除します。',
+        description: 'Injects keys, virtual axes, gamepad buttons / axes and mouse input into Play Mode. clear releases all injected states.',
         inputSchema: InputInjectionShape,
         annotations: writeAnnotations,
     }, (input) => run(ToInputCommand(InputInjectionSchema.parse(input))));
 
     server.registerTool('play_control', {
-        description: 'Play Mode の開始・停止・一時停止・再開・1フレームステップを制御します。',
+        description: 'Controls start, stop, pause, resume and single-frame step of Play Mode.',
         inputSchema: { action: z.enum(['start', 'stop', 'pause', 'resume', 'step']) },
         annotations: writeAnnotations,
     }, ({ action }) => run({ t: 'play.control', action }));
 
     server.registerTool('playtest_run', {
         description: dryRun
-            ? '自動プレイテストの入力列と判定条件を検証します。待機や実行は行いません。'
-            : 'Play開始、時系列入力、待機、今回のログ・性能・衝突・意味付き画像の収集、元のPlay状態への復元を1回で行います。',
+            ? 'Validates the input sequence and judgment conditions of an automated playtest. Does not wait or execute.'
+            : 'In one call: starts Play, time-series input, waiting, collecting this run\'s logs / performance / collisions / semantic images, and restoring the original Play state.',
         inputSchema: {
-            startPlay: z.boolean().default(true).describe('editor状態ならPlay開始、pausedならresumeする'),
+            startPlay: z.boolean().default(true).describe('Starts Play if in the editor state, resumes if paused'),
             steps: z.array(z.object({
-                delayMs: z.number().int().min(0).max(10000).default(0).describe('直前stepからの待機時間'),
+                delayMs: z.number().int().min(0).max(10000).default(0).describe('Wait time since the previous step'),
                 input: InputInjectionSchema,
             }).strict()).max(64).default([]),
-            settleMs: z.number().int().min(0).max(10000).default(250).describe('最終入力後の観測待機時間'),
-            restorePlayState: z.boolean().default(true).describe('終了時に呼び出し前のeditor/paused/playingへ戻す'),
-            view: z.enum(['scene', 'game']).default('game').describe('判定と画像取得に使うViewport'),
+            settleMs: z.number().int().min(0).max(10000).default(250).describe('Observation wait time after the final input'),
+            restorePlayState: z.boolean().default(true).describe('At the end, return to the editor / paused / playing state from before the call'),
+            view: z.enum(['scene', 'game']).default('game').describe('Viewport used for judgment and image capture'),
             assertions: z.object({
-                noErrors: z.boolean().default(true).describe('今回発生したerrorログを失敗にする'),
-                noWarnings: z.boolean().default(false).describe('今回発生したwarningログも失敗にする'),
+                noErrors: z.boolean().default(true).describe('Make error logs that occurred in this run a failure'),
+                noWarnings: z.boolean().default(false).describe('Also make warning logs that occurred in this run a failure'),
                 minFps: z.number().finite().positive().max(1000).optional(),
                 maxFrameMs: z.number().finite().positive().max(10000).optional(),
                 logContains: z.string().min(1).max(256).optional(),
@@ -110,7 +110,7 @@ export function RegisterPlaytestCommandTools(server: McpServer, bus: EditorBus, 
         annotations: writeAnnotations,
     }, ({ startPlay, steps, settleMs, restorePlayState, view, assertions, w, h }) => Safely(async () => {
         const totalWaitMs = settleMs + steps.reduce((total, step) => total + step.delayMs, 0);
-        if (totalWaitMs > 60000) throw new Error('playtest_run の合計待機時間は60000ms以下にしてください');
+        if (totalWaitMs > 60000) throw new Error('The total wait time of playtest_run must be 60000ms or less.');
 
         const inputCommands = steps.map((step) => ({
             delayMs: step.delayMs,
@@ -153,7 +153,7 @@ export function RegisterPlaytestCommandTools(server: McpServer, bus: EditorBus, 
                 if (current.playState === expected && ready) return;
                 await Delay(50);
             } while (Date.now() < deadline);
-            throw new Error(`Play状態が ${expected} へ遷移しませんでした`);
+            throw new Error(`The Play state did not transition to ${expected}.`);
         };
 
         try {
@@ -211,15 +211,15 @@ export function RegisterPlaytestCommandTools(server: McpServer, bus: EditorBus, 
         }
 
         if (operationError !== undefined) throw operationError;
-        if (capture === undefined) throw new Error('意味付きviewportを取得できませんでした');
+        if (capture === undefined) throw new Error('Could not obtain the semantic viewport.');
 
         const failures: string[] = [...cleanupFailures];
         const entries = Array.isArray(logs.entries) ? logs.entries as Array<Record<string, unknown>> : [];
         const errorEntries = entries.filter((entry) => entry.level === 'error');
         const warningEntries = entries.filter((entry) => entry.level === 'warning');
-        if (logs.dropped === true) failures.push('ログリングバッファが溢れ、テスト中ログの一部を失いました');
-        if (assertions.noErrors && errorEntries.length > 0) failures.push(`errorログ: ${errorEntries.length}件`);
-        if (assertions.noWarnings && warningEntries.length > 0) failures.push(`warningログ: ${warningEntries.length}件`);
+        if (logs.dropped === true) failures.push('The log ring buffer overflowed and some logs during the test were lost.');
+        if (assertions.noErrors && errorEntries.length > 0) failures.push(`error logs: ${errorEntries.length}`);
+        if (assertions.noWarnings && warningEntries.length > 0) failures.push(`warning logs: ${warningEntries.length}`);
 
         const fps = Number(profiler.fps ?? 0);
         const frameMs = Number(profiler.frameMs ?? 0);
@@ -230,12 +230,12 @@ export function RegisterPlaytestCommandTools(server: McpServer, bus: EditorBus, 
         if (assertions.logContains !== undefined) {
             const needle = assertions.logContains.toLowerCase();
             const found = entries.some((entry) => String(entry.message ?? '').toLowerCase().includes(needle));
-            if (!found) failures.push(`ログに「${assertions.logContains}」がありません`);
+            if (!found) failures.push(`The log does not contain "${assertions.logContains}".`);
         }
 
         const visibleIds = new Set(capture.objects.filter((object) => object.visible).map((object) => object.id));
         for (const id of assertions.visibleNodeIds) {
-            if (!visibleIds.has(id)) failures.push(`Node ${id} がviewportに表示されていません`);
+            if (!visibleIds.has(id)) failures.push(`Node ${id} is not shown in the viewport.`);
         }
 
         const restoredState = await bus.Query({ t: 'editor.state' });
@@ -269,20 +269,20 @@ export function RegisterPlaytestCommandTools(server: McpServer, bus: EditorBus, 
 
     // Editor 側でフレームを進めるシナリオを開始できるようにする。
     server.registerTool('scenario_run', {
-        description: 'Playtest シナリオを Editor 側で開始します (すぐ戻ります)。playtest_run (MCP 側で実時間待機する簡易版) と違い、'
-            + 'フレーム単位で進むのでビルドの速さに結果が左右されず、ファイルに残して --batch / CI でも同じものを回せます。'
-            + 'path は projectRoot 相対の .playtest.json、'
-            + 'または scenario にシナリオ本体を直接渡します。手順 (steps[].do) は play / stop / pause / resume / frames / '
-            + 'bus / input / assert / waitUntil / replay / capture / compareImage / log。assert と waitUntil は '
-            + '{query:{t:...}, path:"a.0.b", op:"==|!=|<|<=|>|>=|exists|missing|contains|length==|length>=|length<=", value} で'
-            + 'バスの Query 結果を表明します。lockstep (既定 1/60) の間は実時間に依らず 1 フレーム = lockstep 秒で進みます。'
-            + '基準画像は Tests/Golden/<baseline>.png。無いと失敗するので、初回は updateBaselines=true で作り、絵を目で確かめてから使います。'
-            + '完了は scenario_status で確認します。',
+        description: 'Starts a Playtest scenario on the Editor side (returns immediately). Unlike playtest_run (a simple version that waits in real time on the MCP side), '
+            + 'it advances frame by frame, so the result does not depend on the speed of the build, and the same thing can be run from --batch / CI by leaving it in a file. '
+            + 'path is a .playtest.json relative to projectRoot, '
+            + 'or pass the scenario body directly in scenario. The steps (steps[].do) are play / stop / pause / resume / frames / '
+            + 'bus / input / assert / waitUntil / replay / capture / compareImage / log. assert and waitUntil assert '
+            + 'the result of a bus Query with {query:{t:...}, path:"a.0.b", op:"==|!=|<|<=|>|>=|exists|missing|contains|length==|length>=|length<=", value}. '
+            + 'During lockstep (default 1/60), one frame = lockstep seconds regardless of real time. '
+            + 'The baseline image is Tests/Golden/<baseline>.png. It fails if missing, so the first time create it with updateBaselines=true, check the picture by eye, and then use it. '
+            + 'Check completion with scenario_status.',
         inputSchema: {
-            path: z.string().min(1).max(1024).optional().describe('例: Tests/Playtests/Stage01_Start.playtest.json'),
-            scenario: z.record(z.string(), JsonValueSchema).optional().describe('インラインのシナリオ {name, scene?, lockstep?, steps:[...]}'),
-            updateBaselines: z.boolean().optional().describe('compareImage の基準画像を実画像で作り直す'),
-            skipImages: z.boolean().optional().describe('compareImage を飛ばす'),
+            path: z.string().min(1).max(1024).optional().describe('e.g. Tests/Playtests/Stage01_Start.playtest.json'),
+            scenario: z.record(z.string(), JsonValueSchema).optional().describe('Inline scenario {name, scene?, lockstep?, steps:[...]}'),
+            updateBaselines: z.boolean().optional().describe('Recreate the baseline images of compareImage from the actual images'),
+            skipImages: z.boolean().optional().describe('Skip compareImage'),
         },
         annotations: writeAnnotations,
     }, ({ path, scenario, updateBaselines, skipImages }) => run({
@@ -294,16 +294,16 @@ export function RegisterPlaytestCommandTools(server: McpServer, bus: EditorBus, 
     }));
 
     server.registerTool('scenario_cancel', {
-        description: '実行中の Playtest を中断します。Play は止まり、結果は failed として残ります。',
+        description: 'Aborts the running Playtest. Play stops and the result is left as failed.',
         inputSchema: {},
         annotations: writeAnnotations,
     }, () => run({ t: 'playtest.cancel' }));
 
     server.registerTool('input_record', {
-        description: 'Play 中の人の操作を記録します。action=start で開始、stop で projectRoot 相対の path '
-            + '(省略時 Tests/Playtests/Recordings/<日時>.inputrec.json) へ書き出します。'
-            + '書き出した列はシナリオの {"do":"replay","file":"..."} で同じフレーム番号に再生されます。'
-            + '再生の決定性は保証しません (乱数・非同期ロード)。結果は assert で見ます。',
+        description: 'Records the human operations during Play. action=start begins, and stop writes to path relative to projectRoot '
+            + '(Tests/Playtests/Recordings/<date-time>.inputrec.json if omitted). '
+            + 'The written sequence is replayed at the same frame numbers with {"do":"replay","file":"..."} in a scenario. '
+            + 'Replay determinism is not guaranteed (random numbers, asynchronous loading). Check the result with assert.',
         inputSchema: {
             action: z.enum(['start', 'stop']),
             path: z.string().min(1).max(1024).optional(),
@@ -312,9 +312,9 @@ export function RegisterPlaytestCommandTools(server: McpServer, bus: EditorBus, 
     }, ({ action, path }) => run({ t: 'input.record', action, ...(path === undefined ? {} : { path }) }));
 
     server.registerTool('visual_compare', {
-        description: '今のビューポートを基準画像 Tests/Golden/<baseline>.png と 1 回だけ比べ、meanDiff (全画素の平均差 0..1) と'
-            + 'badPixelRatio (差が pixelThreshold を越えた画素の割合) と、違う画素を赤で塗った差分画像を返します。'
-            + 'シナリオの compareImage に書く閾値を決める前の下見に使います。updateBaseline=true で基準画像を今の絵で作り直します。',
+        description: 'Compares the current viewport once with the baseline image Tests/Golden/<baseline>.png and returns meanDiff (average difference of all pixels, 0..1), '
+            + 'badPixelRatio (ratio of pixels whose difference exceeded pixelThreshold), and a diff image with the differing pixels painted red. '
+            + 'Use it as a preview before deciding the threshold to write in compareImage of a scenario. updateBaseline=true recreates the baseline image from the current picture.',
         inputSchema: {
             baseline: z.string().min(1).max(128).regex(/^[A-Za-z0-9_\-/]+$/),
             view: z.enum(['game', 'scene']).default('game'),

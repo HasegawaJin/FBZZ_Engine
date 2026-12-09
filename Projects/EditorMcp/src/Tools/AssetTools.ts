@@ -17,7 +17,7 @@ export function RegisterAssetQueryTools(server: McpServer, bus: EditorBus): void
         return { ...TextResult(data), structuredContent: data };
     });
     server.registerTool('asset_dependencies_scan', {
-        description: 'GUID を起点に保存済み Scene・Prefab・アセットの参照調査を開始します。未解決の GUID も指定できます。',
+        description: 'Starts an investigation of references from saved Scenes, Prefabs and assets, starting from a GUID. An unresolved GUID can also be specified.',
         inputSchema: {
             guid: z.string().regex(/^(?:guid:)?[0-9a-fA-F]{32}$/),
             maxDepth: z.int().min(1).max(16).default(4),
@@ -26,8 +26,8 @@ export function RegisterAssetQueryTools(server: McpServer, bus: EditorBus): void
     }, (args) => dependencyQuery('asset.dependencies.scan', args));
 
     server.registerTool('asset_dependencies_status', {
-        description: 'finished まで調査を進め、参照先（outgoing）または影響する参照元（incoming）を取得します。'
-            + '各辺にフィールド・行番号・距離・参照切れを返します。stale の場合は再調査してください。',
+        description: 'Advances the investigation until finished and gets the referents (outgoing) or the affected referrers (incoming).'
+            + 'Each edge returns the field, line number, distance and whether the reference is broken. If stale, investigate again.',
         inputSchema: {
             job: z.int().min(1).max(2147483647),
             direction: z.enum(['incoming', 'outgoing']).default('outgoing'),
@@ -39,8 +39,8 @@ export function RegisterAssetQueryTools(server: McpServer, bus: EditorBus): void
     }, (args) => dependencyQuery('asset.dependencies.status', args));
 
     server.registerTool('asset_list', {
-        description: 'プロジェクト内のアセット一覧を取得します。ファイルは変更しません。',
-        inputSchema: { dir: z.string().min(1).optional().describe('プロジェクト相対ディレクトリ') },
+        description: 'Gets the list of assets in the project. Does not modify files.',
+        inputSchema: { dir: z.string().min(1).optional().describe('Project-relative directory') },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ dir }) => Safely(async () => TextResult(await bus.Query({
         t: 'asset.list',
@@ -48,19 +48,19 @@ export function RegisterAssetQueryTools(server: McpServer, bus: EditorBus): void
     }))));
 
     server.registerTool('asset_inspect', {
-        description: 'アセットのサイズ・更新時刻・参照先・参照元・直接サムネイル可否を取得します。',
-        inputSchema: { path: z.string().min(1).describe('projectRoot 相対パス') },
+        description: 'Gets the size, modification time, referents, referrers and whether a direct thumbnail is available for an asset.',
+        inputSchema: { path: z.string().min(1).describe('Path relative to projectRoot') },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ path }) => Safely(async () => TextResult(await bus.Query({ t: 'asset.inspect', path }))));
 
     server.registerTool('asset_find_unused', {
-        description: 'Scene/Prefab/Material等のテキスト参照を走査し、未参照候補を返します。結果はheuristicです。',
+        description: 'Scans text references in Scene / Prefab / Material etc. and returns unreferenced candidates. The result is heuristic.',
         inputSchema: { limit: z.number().int().min(1).max(500).default(100) },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ limit }) => Safely(async () => TextResult(await bus.Query({ t: 'asset.findUnused', limit }))));
 
     server.registerTool('asset_thumbnail', {
-        description: 'PNG/JPEGアセットをMCP画像として直接取得します。モデル等の生成プレビューは対象外です。',
+        description: 'Gets a PNG/JPEG asset directly as an MCP image. Generated previews of models etc. are excluded.',
         inputSchema: { path: z.string().min(1) },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ path }) => Safely(async () => {
@@ -75,22 +75,22 @@ export function RegisterAssetQueryTools(server: McpServer, bus: EditorBus): void
     // Sprite はファイルではないので asset_list には出ない。切り出したコマへ
     // 参照を張るには、この 2 つで「一覧を見る → 絵を見る」しかない。
     server.registerTool('sprite_list', {
-        description: 'Sprite Texture が持つコマの一覧 (ID・名前・矩形・pivot) を返します。'
-            + 'reference はそのまま component_set の texturePath / spritePath / .mat の albedo '
-            + '(メッシュ描画の .mat のみ) / .fluid の texture 発生源へ渡せる完成形です。'
-            + 'どのコマがどの絵かは sprite_thumbnail で確認してください。'
-            + '名前は参照キーを兼ねるので、連番のままなら sprite_rename で意味のある名前にできます '
-            + '(ID は変わらないため既存の参照は切れません)。',
-        inputSchema: { path: z.string().min(1).describe('projectRoot 相対の画像パス') },
+        description: 'Returns the list of frames (ID, name, rectangle, pivot) held by a Sprite Texture.'
+            + 'reference is a finished form that can be passed as is to texturePath / spritePath of component_set, the albedo of a .mat '
+            + '(only .mat for mesh rendering), or the texture source of a .fluid. '
+            + 'Check which frame is which picture with sprite_thumbnail. '
+            + 'A name also serves as a reference key, so if it is still sequential you can give it a meaningful name with sprite_rename '
+            + '(the ID does not change, so existing references are not broken).',
+        inputSchema: { path: z.string().min(1).describe('Image path relative to projectRoot') },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ path }) => Safely(async () => TextResult(await bus.Query({ t: 'sprite.list', path }))));
 
     server.registerTool('sprite_thumbnail', {
-        description: 'Sprite 1 コマだけを切り抜いた画像を返します。長辺 256px へ間引かれます。'
-            + 'シート全体を見ても「何番目がどの絵か」は判別できないため、割り当て先を選ぶ前にここで確認します。',
+        description: 'Returns an image cut out from just one Sprite frame. It is downsampled so that the long side is 256px.'
+            + 'You cannot tell \'which number is which picture\' by looking at the whole sheet, so check here before choosing the assignment target.',
         inputSchema: {
-            path: z.string().min(1).describe('projectRoot 相対の画像パス'),
-            sprite: z.string().min(1).describe('Sprite の ID または名前 (sprite_list の id / name)'),
+            path: z.string().min(1).describe('Image path relative to projectRoot'),
+            sprite: z.string().min(1).describe('ID or name of the Sprite (id / name of sprite_list)'),
         },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ path, sprite }) => Safely(async () => {
@@ -108,11 +108,11 @@ export function RegisterAssetCommandTools(server: McpServer, bus: EditorBus, per
     const { run, writeAnnotations } = CreateCommandContext(bus, permission);
 
     server.registerTool('vfx_generate_motion_vectors', {
-        description: 'フリップブックアトラスを解析してモーションベクターアトラス(<name>_mv.png)を生成します。'
-            + 'columns/rowsはアトラスの分割数です。MVは «次のコマへの移動量の逆符号» を、アトラス内の最大移動量Sで'
-            + '正規化して保存するため、パーティクルの .mat には [textures] tex5 = <name>_mv.png と'
+        description: 'Analyzes a flipbook atlas and generates a motion vector atlas (<name>_mv.png).'
+            + 'columns/rows are the numbers of divisions of the atlas. MV stores the \'inverse sign of the movement to the next frame\', normalized by the maximum movement S in the atlas, '
+            + 'so the particle .mat needs [textures] tex5 = <name>_mv.png and '
             + '[particle] motion_vector_strength = S / motion_vector_flipbook = true / flipbook_frame_blending = true'
-            + 'が揃っている必要があります。materialPath を渡すとこれらを自動で書き込みます (Sは他の手段では分かりません)。',
+            + 'to be set. If you pass materialPath they are written automatically (S cannot be known by other means).',
         inputSchema: {
             texturePath: z.string().min(1).max(1024),
             columns: z.number().int().min(1).max(64),
@@ -120,9 +120,9 @@ export function RegisterAssetCommandTools(server: McpServer, bus: EditorBus, per
             searchRadius: z.number().int().min(1).max(64).optional(),
             loop: z.boolean().optional(),
             rowSequences: z.boolean().optional()
-                .describe('各行を独立したアニメーションとして扱う (.mat の sprite_random_row と揃える)'),
+                .describe('Treat each row as an independent animation (matches sprite_random_row of the .mat)'),
             materialPath: z.string().min(1).max(1024).optional()
-                .describe('生成結果を割り当てるパーティクル .mat (projectRoot 相対)'),
+                .describe('Particle .mat to assign the generated result to (relative to projectRoot)'),
         },
         annotations: writeAnnotations,
     }, ({ texturePath, columns, rows, searchRadius, loop, rowSequences, materialPath }) => run({
@@ -135,41 +135,41 @@ export function RegisterAssetCommandTools(server: McpServer, bus: EditorBus, per
 
     // コマの名前変更と切り直しを別々の操作として登録する。
     server.registerTool('sprite_rename', {
-        description: 'Sprite の名前を変更します。ID は変わらないので、保存済みの参照は切れません。'
-            + '名前は参照キーを兼ねるため、テクスチャ内で一意である必要があります。'
-            + '連番 (_0.._271) のままだと人も AI もどのコマか呼べないので、意味のある名前を付けてください。',
+        description: 'Renames a Sprite. The ID does not change, so saved references are not broken.'
+            + 'A name also serves as a reference key, so it must be unique within the texture.'
+            + 'If left sequential (_0.._271), neither people nor the AI can tell which frame is meant, so give it a meaningful name.',
         inputSchema: {
-            path: z.string().min(1).max(1024).describe('projectRoot 相対の画像パス'),
-            sprite: z.string().min(1).max(256).describe('現在の ID または名前'),
-            name: z.string().min(1).max(128).describe('新しい名前 (テクスチャ内で一意)'),
+            path: z.string().min(1).max(1024).describe('Image path relative to projectRoot'),
+            sprite: z.string().min(1).max(256).describe('Current ID or name'),
+            name: z.string().min(1).max(128).describe('New name (unique within the texture)'),
         },
         annotations: writeAnnotations,
     }, ({ path, sprite, name }) => run({ t: 'sprite.rename', path, sprite, name }));
 
     server.registerTool('sprite_slice', {
-        description: 'Sprite Texture を切り直します。Sprite Editor の Slice と同じ実装です。'
-            + 'type=grid (既定) は等間隔グリッドで、columns/rows か cellWidth/cellHeight を指定します。'
-            + 'type=automatic は alpha が連結した島ごとに外接矩形を作ります (コマ間隔が不揃いなシート向け)。'
-            + '既定 (mode=smart) は重なった既存矩形の ID・名前・pivot・Border を残して矩形だけ合わせ直すため、'
-            + '保存済みの参照も詰めた pivot も生き残ります。'
-            + 'mode=safe は重なった既存矩形に一切触れず、新しい場所だけ足します。'
-            + 'mode=replace は全 ID を作り直すので、その Sprite への参照はすべて切れます。',
+        description: 'Re-slices a Sprite Texture. Same implementation as Slice in the Sprite Editor.'
+            + 'type=grid (default) is an equal-interval grid; specify columns/rows or cellWidth/cellHeight.'
+            + 'type=automatic makes a bounding rectangle for each connected island of alpha (for sheets with uneven frame spacing).'
+            + 'The default (mode=smart) keeps the ID, name, pivot and Border of overlapping existing rectangles and only refits the rectangles, '
+            + 'so both saved references and tuned pivots survive.'
+            + 'mode=safe does not touch overlapping existing rectangles at all and only adds new places.'
+            + 'mode=replace recreates all IDs, so every reference to those Sprites is broken.',
         inputSchema: {
-            path: z.string().min(1).max(1024).describe('projectRoot 相対の画像パス'),
-            type: z.enum(['grid', 'automatic']).optional().describe('既定は grid'),
+            path: z.string().min(1).max(1024).describe('Image path relative to projectRoot'),
+            type: z.enum(['grid', 'automatic']).optional().describe('Default is grid'),
             columns: z.number().int().min(1).max(256).optional(),
             rows: z.number().int().min(1).max(256).optional(),
             cellWidth: z.number().int().min(1).max(16384).optional(),
             cellHeight: z.number().int().min(1).max(16384).optional(),
-            offsetX: z.number().int().min(0).max(16384).optional().describe('左上の余白 (grid)'),
+            offsetX: z.number().int().min(0).max(16384).optional().describe('Top-left margin (grid)'),
             offsetY: z.number().int().min(0).max(16384).optional(),
-            paddingX: z.number().int().min(0).max(16384).optional().describe('セル間の隙間 (grid)'),
+            paddingX: z.number().int().min(0).max(16384).optional().describe('Gap between cells (grid)'),
             paddingY: z.number().int().min(0).max(16384).optional(),
-            pivotX: z.number().min(0).max(1).optional().describe('新しい矩形の pivot。既定 0.5'),
+            pivotX: z.number().min(0).max(1).optional().describe('Pivot of the new rectangles. Default 0.5'),
             pivotY: z.number().min(0).max(1).optional(),
-            keepEmptyRects: z.boolean().optional().describe('false で不透明ピクセルの無いセルを捨てる (grid)'),
-            prefix: z.string().min(1).max(64).optional().describe('名前の接頭辞。既定はファイル名 + "_"'),
-            mode: z.enum(['smart', 'safe', 'replace']).optional().describe('既定は smart (ID を引き継ぐ)'),
+            keepEmptyRects: z.boolean().optional().describe('With false, cells without opaque pixels are discarded (grid)'),
+            prefix: z.string().min(1).max(64).optional().describe('Name prefix. Default is the file name + "_"'),
+            mode: z.enum(['smart', 'safe', 'replace']).optional().describe('Default is smart (keeps the IDs)'),
         },
         annotations: writeAnnotations,
     }, ({ path, type, columns, rows, cellWidth, cellHeight, offsetX, offsetY,
@@ -192,7 +192,7 @@ export function RegisterAssetCommandTools(server: McpServer, bus: EditorBus, per
         }));
 
     server.registerTool('asset_import', {
-        description: 'プロジェクト内の src を Assets 起点の dst へインポートします。',
+        description: 'Imports src inside the project to dst rooted at Assets.',
         inputSchema: { src: z.string().min(1), dst: z.string().min(1) },
         annotations: writeAnnotations,
     }, ({ src, dst }) => run({ t: 'asset.import', src, dst }));

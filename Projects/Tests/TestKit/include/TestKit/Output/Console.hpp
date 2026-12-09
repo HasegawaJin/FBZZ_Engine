@@ -36,7 +36,7 @@ struct ConsoleOptions {
 bool EnsureConsole(const ConsoleOptions& options = {});
 
 /// キー入力を待つ。EnsureConsole が true を返したときだけ呼ぶこと。
-void WaitForKey(const char* message = "何かキーを押すと閉じます...");
+void WaitForKey(const char* message = "Press any key to close...");
 
 /// @brief 「OK を押すまで消えないダイアログ」を全部止め、内容を stderr へ流す。
 /// @note assert 失敗・abort・アクセス違反は既定でモーダルダイアログを出す。CI では誰も押さないため «失敗» でなく «永久に終わらない» になり後続のテストが走らなくなる。落ちるところまで進ませ、原因を stderr に残してプロセスを終わらせる。

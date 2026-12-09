@@ -145,36 +145,36 @@ std::string TryReparentNode(fbzz::ai::BehaviorTreeAsset& asset, int childId, int
 {
     fbzz::ai::BTNodeDef* child = asset.FindNode(childId);
     if (child == nullptr) {
-        return "ノードが見つかりません";
+        return "Node not found";
     }
     if (childId == newParentId) {
-        return "自分自身を親にはできません";
+        return "A node cannot be its own parent";
     }
 
     if (newParentId != 0) {
         const fbzz::ai::BTNodeDef* parent = asset.FindNode(newParentId);
         if (parent == nullptr) {
-            return "親ノードが見つかりません";
+            return "Parent node not found";
         }
         // 子孫を親にすると循環する。BT は木なので必ず弾く。
         if (IsDescendant(asset, childId, newParentId)) {
-            return "自分の子孫を親にはできません (循環します)";
+            return "A node cannot be parented to its own descendant (it would form a cycle)";
         }
 
         const int maxChildren = fbzz::ai::BTNodeMaxChildren(parent->type);
         if (maxChildren == 0)
             return std::string(fbzz::ai::BTNodeTypeName(parent->type))
-                 + " は葉ノードなので子を持てません";
+                 + " is a leaf node and cannot have children";
         // 既に自分がその親の子なら、付け替えても数は増えない。
         const bool alreadyChild = child->parentId == newParentId;
         if (maxChildren > 0 && !alreadyChild && ChildCount(asset, newParentId) >= maxChildren)
-            return std::string(fbzz::ai::BTNodeTypeName(parent->type)) + " が持てる子は "
-                 + std::to_string(maxChildren) + " 個までです";
+            return std::string(fbzz::ai::BTNodeTypeName(parent->type)) + " can have at most "
+                 + std::to_string(maxChildren) + " children";
     } else {
         // 親なし = ルート。木にルートは 1 つだけ。
         for (const auto& node : asset.nodes)
             if (node.parentId == 0 && node.id != childId) {
-                return "ルートは 1 つだけです (既存のルートへ繋いでください)";
+                return "There can be only one root (connect to the existing root)";
             }
     }
 
@@ -219,7 +219,7 @@ AddNodeResult AddNode(fbzz::ai::BehaviorTreeAsset& asset,
     }
 
     if (parentId == 0) {
-        result.rejectReason = "ルートは既にあります。parentId を指定してください";
+        result.rejectReason = "A root already exists. Specify parentId";
     } else {
         result.rejectReason = TryReparentNode(asset, node.id, parentId);
     }
@@ -271,11 +271,11 @@ DuplicateResult DuplicateSubtree(fbzz::ai::BehaviorTreeAsset& asset,
 
     const fbzz::ai::BTNodeDef* source = asset.FindNode(nodeId);
     if (source == nullptr) {
-        result.rejectReason = "ノードが見つかりません";
+        result.rejectReason = "Node not found";
         return result;
     }
     if (source->parentId == 0) {
-        result.rejectReason = "ルートは複製できません (木にルートは 1 つだけです)";
+        result.rejectReason = "The root cannot be duplicated (a tree has only one root)";
         return result;
     }
     const int targetParent = parentOverride != 0 ? parentOverride : source->parentId;

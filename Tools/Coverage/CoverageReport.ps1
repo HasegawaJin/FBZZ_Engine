@@ -13,7 +13,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if (-not (Test-Path $CoberturaPath)) {
-    throw "Cobertura XML が見つかりません: $CoberturaPath"
+    throw "Cobertura XML not found: $CoberturaPath"
 }
 
 [xml]$report = Get-Content -Path $CoberturaPath -Raw
@@ -26,11 +26,11 @@ $linePercent  = if ($linesValid -gt 0) { [math]::Round(100.0 * $linesCovered / $
 $badge = if ($linePercent -ge 90) { '🟢' } elseif ($linePercent -ge 75) { '🟡' } else { '🔴' }
 
 $builder = [System.Text.StringBuilder]::new()
-[void]$builder.AppendLine("## $badge 行カバレッジ $linePercent%")
+[void]$builder.AppendLine("## $badge Line coverage $linePercent%")
 [void]$builder.AppendLine()
-[void]$builder.AppendLine("計測 $linesCovered / $linesValid 行")
+[void]$builder.AppendLine("Covered $linesCovered / $linesValid lines")
 [void]$builder.AppendLine()
-[void]$builder.AppendLine('| モジュール | 行カバレッジ | 到達 / 全体 |')
+[void]$builder.AppendLine('| Module | Line coverage | Covered / Total |')
 [void]$builder.AppendLine('|---|---:|---:|')
 
 foreach ($package in $report.coverage.packages.package) {
@@ -51,9 +51,9 @@ foreach ($package in $report.coverage.packages.package) {
 }
 
 [void]$builder.AppendLine()
-[void]$builder.AppendLine('計測対象は `Projects/Math` / `Projects/Physics` / `Projects/Engine/src/Core` (`Core/Platform` を除く)。')
-[void]$builder.AppendLine('MSVC + OpenCppCoverage が出せるのは行カバレッジ (C0) まで。')
-[void]$builder.AppendLine('分岐 (C1) / 条件・MC/DC (C2) は `Tools/Coverage/RunCoverageLLVM.ps1` (clang-cl + llvm-cov) で測る。')
+[void]$builder.AppendLine('Measured targets: `Projects/Math` / `Projects/Physics` / `Projects/Engine/src/Core` (excluding `Core/Platform`).')
+[void]$builder.AppendLine('MSVC + OpenCppCoverage can report only line coverage (C0).')
+[void]$builder.AppendLine('Branch (C1) and condition / MC/DC (C2) coverage are measured with `Tools/Coverage/RunCoverageLLVM.ps1` (clang-cl + llvm-cov).')
 
 $markdown = $builder.ToString()
 $markdown | Out-File -FilePath $OutputPath -Encoding utf8

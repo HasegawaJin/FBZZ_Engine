@@ -88,14 +88,14 @@ export function RenderChart(comparison: Comparison, options: ChartOptions = {}):
     const scale = (plotRight - center) / extent;
 
     const parts: string[] = [];
-    const title = `${comparison.candidate.label} の ${comparison.baseline.label} に対する変化率`;
+    const title = `Change of ${comparison.candidate.label} relative to ${comparison.baseline.label}`;
     parts.push(`<svg xmlns="http://www.w3.org/2000/svg" class="fbzz-chart" viewBox="0 0 ${layout.width} ${height}" width="${layout.width}" height="${height}" role="img" aria-labelledby="${prefix}-title ${prefix}-desc">`);
     parts.push(`<title id="${prefix}-title">${EscapeXml(title)}</title>`);
-    parts.push(`<desc id="${prefix}-desc">${EscapeXml(rows.map((row) => `${row.name} ${PhaseText(row.kind, row.phase)}: ${FormatChange(row.change)} (${VERDICT_TEXT[row.verdict]})`).join('。'))}</desc>`);
+    parts.push(`<desc id="${prefix}-desc">${EscapeXml(rows.map((row) => `${row.name} ${PhaseText(row.kind, row.phase)}: ${FormatChange(row.change)} (${VERDICT_TEXT[row.verdict]})`).join('. '))}</desc>`);
     if (options.embedStyle !== false) parts.push(`<style>${CHART_STYLE}</style>`);
 
-    parts.push(`<text class="sub" x="${center - 8}" y="18" text-anchor="end">← 速くなった</text>`);
-    parts.push(`<text class="sub" x="${center + 8}" y="18">遅くなった →</text>`);
+    parts.push(`<text class="sub" x="${center - 8}" y="18" text-anchor="end">&lt;- faster</text>`);
+    parts.push(`<text class="sub" x="${center + 8}" y="18">slower -&gt;</text>`);
 
     for (const fraction of [-1, -0.5, 0.5, 1]) {
         const x = center + fraction * extent * scale;

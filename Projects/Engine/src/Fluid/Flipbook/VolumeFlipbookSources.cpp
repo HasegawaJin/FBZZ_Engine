@@ -494,8 +494,8 @@ std::function<float(const VolumeSourceSettings&)> StartAfter(float lifetime)
 std::deque<VolumeSourceDesc> MakeBuiltinSources()
 {
     std::deque<VolumeSourceDesc> sources;
-    sources.push_back({ "Puff", "単体の煙が昇りながら回って膨らむ (一発もの)", BuildPuff, {}, {}, {} });
-    sources.push_back({ "RisingPlume", "下から煙が湧き続け、熱い芯が冷えて煙になる (ループ可)",
+    sources.push_back({ "Puff", "A single puff of smoke that rises, swirls, and expands (one-shot)", BuildPuff, {}, {}, {} });
+    sources.push_back({ "RisingPlume", "Smoke keeps welling up from below, and the hot core cools into smoke (loopable)",
         [](const VolumeSourceSettings& settings, const VolumeSourceRange& range) {
             std::vector<VolumePuff> puffs;
             // duration が周期のちょうど M 倍なら puff j と j+M が同じ見た目で duration だけ
@@ -509,8 +509,8 @@ std::deque<VolumeSourceDesc> MakeBuiltinSources()
         },
         // 湧き始めの 1 本目から焼くと «細い柱» から始まってしまう。寿命ぶん先へ進めて定常状態を 0 コマ目にする。
         StartAfter(kPlumeLifetime), AlwaysLoopable(), {} });
-    sources.push_back({ "Fireball", "中心から放射状に弾けて急冷する (一発もの)", BuildFireball, {}, {}, {} });
-    sources.push_back({ "Torch", "松明の炎。細い舌が昇って煤になる (ループ可)",
+    sources.push_back({ "Fireball", "Bursts radially from the center and cools quickly (one-shot)", BuildFireball, {}, {}, {} });
+    sources.push_back({ "Torch", "Torch flame. Thin tongues rise and turn into soot (loopable)",
         [](const VolumeSourceSettings& settings, const VolumeSourceRange& range) {
             std::vector<VolumePuff> puffs;
             AppendPeriodicVolumePuffs(settings, range, kTorchSpawnPeriod, kTorchLifetime,
@@ -521,7 +521,7 @@ std::deque<VolumeSourceDesc> MakeBuiltinSources()
             return puffs;
         },
         StartAfter(kTorchLifetime), AlwaysLoopable(), ApplyTorchLook });
-    sources.push_back({ "Fountain", "噴水。水柱が上がって崩れ落ちる (ループ可・液体)",
+    sources.push_back({ "Fountain", "Fountain. A water column rises and collapses (loopable, liquid)",
         [](const VolumeSourceSettings& settings, const VolumeSourceRange& range) {
             std::vector<VolumePuff> puffs;
             AppendPeriodicVolumePuffs(settings, range, kFountainSpawnPeriod, kFountainLifetime,
@@ -532,13 +532,13 @@ std::deque<VolumeSourceDesc> MakeBuiltinSources()
             return puffs;
         },
         StartAfter(kFountainLifetime), AlwaysLoopable(), ApplyWaterLook });
-    sources.push_back({ "WaterSplash", "水面に物が落ちた跳ね。王冠・水柱・水煙 (一発もの・液体)",
+    sources.push_back({ "WaterSplash", "Splash of an object hitting the water: crown, column, and spray (one-shot, liquid)",
                         BuildWaterSplash, {}, {}, ApplyWaterLook });
-    sources.push_back({ "BloodSpray", "斬撃の血しぶき。右上へ飛んで落ちる (一発もの・液体)",
+    sources.push_back({ "BloodSpray", "Blood spray from a slash. Flies to the upper right and falls (one-shot, liquid)",
                         BuildBloodSpray, {}, {}, ApplyBloodLook });
-    sources.push_back({ "BloodBurst", "着弾の血しぶき。上半球へ散る (一発もの・液体)",
+    sources.push_back({ "BloodBurst", "Blood spray from a bullet impact. Scatters into the upper hemisphere (one-shot, liquid)",
                         BuildBloodBurst, {}, {}, ApplyBloodLook });
-    sources.push_back({ kVolumeEmitterSourceName, "パネルの Emitter 設定だけで puff の出方を決める汎用ソース",
+    sources.push_back({ kVolumeEmitterSourceName, "A general-purpose source whose puff emission is decided only by the panel Emitter settings",
         BuildEmitter,
         [](const VolumeSourceSettings& settings) {
             return settings.emitter.burst ? 0.0f : EmitterMaxLifetime(settings.emitter);

@@ -199,20 +199,20 @@ JsonValue ResolveObjectReference(scene::Scene& activeScene, const scene::ScriptO
 OpResult DoScriptInspect(BusCall& call)
 {
     if (IsChangingScripts(call.ctx)) {
-        return OpResult::Err("SCRIPT_BUSY", "Script の再読込・Scene 復元中です");
+        return OpResult::Err("SCRIPT_BUSY", "Scripts are being reloaded / the Scene is being restored.");
     }
     auto* activeScene = call.ctx.activeScene;
     if (!activeScene) {
-        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "No active scene.");
     }
     const std::string id = StringField(call.payload, "id");
     const std::string handle = StringField(call.payload, "scriptId");
     if (id.empty() || handle.empty()) {
-        return OpResult::Err("INVALID_ARGUMENT", "id と scriptId が必要です");
+        return OpResult::Err("INVALID_ARGUMENT", "id and scriptId are required.");
     }
     auto* go = activeScene->FindByGuid(id);
     if (!go) {
-        return OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
+        return OpResult::Err("NODE_NOT_FOUND", "NodeId not found: " + id);
     }
     auto* scripts = go->GetComponent<scene::ScriptComponent>();
     if (scripts) for (std::size_t i = 0; i < scripts->scripts.size(); ++i) {
@@ -250,7 +250,7 @@ OpResult DoScriptInspect(BusCall& call)
             return OkJson(std::move(result));
         }
         if (script.IsRuntimeFaulted()) {
-            return OpResult::Err("SCRIPT_FAULTED", "停止した Script の getter は実行しません");
+            return OpResult::Err("SCRIPT_FAULTED", "The getter of a stopped Script is not executed.");
         }
         JsonCatalogReflector schema(false);
         JsonReadReflector values(true, [activeScene](scene::EntityID entity, const char* typeName) {
@@ -259,30 +259,30 @@ OpResult DoScriptInspect(BusCall& call)
             return ResolveObjectReference(*activeScene, reference);
         });
         if (!script.ExecuteCallback([&] { script.Reflect(schema); script.Reflect(values); }, "script.inspect")) {
-            return OpResult::Err("SCRIPT_FAULTED", "Script の観測に失敗しました。Console を確認してください");
+            return OpResult::Err("SCRIPT_FAULTED", "Failed to observe the Script. Check the Console.");
         }
         if (!values.Error().empty() || HasDuplicateFields(schema.Result())) {
-            return OpResult::Err("DUPLICATE_SCRIPT_FIELD", "Script の公開キーが重複しています");
+            return OpResult::Err("DUPLICATE_SCRIPT_FIELD", "Duplicate public keys in the Script.");
         }
         if (HasNonFiniteNumber(values.Result())) {
-            return OpResult::Err("NON_FINITE_SCRIPT_VALUE", "Script に NaN または Infinity が含まれています");
+            return OpResult::Err("NON_FINITE_SCRIPT_VALUE", "The Script contains NaN or Infinity.");
         }
         result.Set("fields", values.Result());
         result.Set("schema", ManagedInspectionSchema(script, schema.Result()));
         return OkJson(std::move(result));
     }
-    return OpResult::Err("STALE_SCRIPT_ID", "Script が削除・再生成されました。node_get_components を再取得してください");
+    return OpResult::Err("STALE_SCRIPT_ID", "The Script was deleted / regenerated. Fetch node_get_components again.");
 }
 
 OpResult DoScriptCatalog(BusCall& call)
 {
     if (IsChangingScripts(call.ctx)) {
-        return OpResult::Err("SCRIPT_BUSY", "Script の再読込・Scene 復元中です");
+        return OpResult::Err("SCRIPT_BUSY", "Scripts are being reloaded / the Scene is being restored.");
     }
     const std::string requested = StringField(call.payload, "type");
     std::string requestedKey;
     if (!requested.empty() && !scene::ScriptFactory::ResolveTypeName(requested, requestedKey)) {
-        return OpResult::Err("SCRIPT_TYPE_NOT_FOUND_OR_AMBIGUOUS", "Script 型名が未登録または曖昧です: " + requested);
+        return OpResult::Err("SCRIPT_TYPE_NOT_FOUND_OR_AMBIGUOUS", "The Script type name is unregistered or ambiguous: " + requested);
     }
     auto names = scene::ScriptFactory::RegisteredTypeNames();
     std::sort(names.begin(), names.end());
@@ -295,16 +295,16 @@ OpResult DoScriptCatalog(BusCall& call)
         if (!passiveSchema.empty()) {
             auto type = ParseJson(passiveSchema);
             if (!type || !type->IsObject()) {
-                return OpResult::Err("SCRIPT_SCHEMA_FAILED", "C# の型 schema が不正です: " + name);
+                return OpResult::Err("SCRIPT_SCHEMA_FAILED", "The C# type schema is invalid: " + name);
             }
             AddManagedSource(*type, name);
             types.Push(std::move(*type));
             continue;
         }
-        return OpResult::Err("SCRIPT_SCHEMA_FAILED", "C# の受動的な型 schema が見つかりません: " + name);
+        return OpResult::Err("SCRIPT_SCHEMA_FAILED", "The passive C# type schema was not found: " + name);
     }
     if (!requested.empty() && types.AsArray().empty()) {
-        return OpResult::Err("SCRIPT_TYPE_NOT_FOUND", "Script 型が登録されていません: " + requested);
+        return OpResult::Err("SCRIPT_TYPE_NOT_FOUND", "The Script type is not registered: " + requested);
     }
     JsonValue result = JsonValue::MakeObject();
     result.Set("types", std::move(types));
@@ -321,18 +321,18 @@ OpResult DoScriptApiCatalog(BusCall& call)
     }
     const OpData* json = catalog.data.Find("catalogJson");
     if (!json || !json->IsString()) {
-        return OpResult::Err("SDK_API_INVALID", "SDK catalog Op が JSON を返しませんでした");
+        return OpResult::Err("SDK_API_INVALID", "The SDK catalog Op did not return JSON.");
     }
     text = json->AsString();
     auto parsed = ParseJson(text);
     if (!parsed || !parsed->IsObject()) {
-        return OpResult::Err("SDK_API_INVALID", "ScriptApi catalog の JSON が不正です");
+        return OpResult::Err("SDK_API_INVALID", "The JSON of the ScriptApi catalog is invalid.");
     }
     const std::string requested = StringField(call.payload, "type");
     const std::string memberName = StringField(call.payload, "member");
     const JsonValue* types = parsed->Find("types");
     if (!types || !types->IsArray()) {
-        return OpResult::Err("SDK_API_INVALID", "ScriptApi catalog に types がありません");
+        return OpResult::Err("SDK_API_INVALID", "The ScriptApi catalog has no types.");
     }
     JsonValue selected = JsonValue::MakeArray();
     for (JsonValue type : types->AsArray()) {
@@ -355,10 +355,10 @@ OpResult DoScriptApiCatalog(BusCall& call)
         selected.Push(std::move(type));
     }
     if ((!requested.empty() || !memberName.empty()) && selected.AsArray().empty()) {
-        return OpResult::Err("SDK_API_NOT_FOUND", "公開済み SDK に指定された型・member がありません");
+        return OpResult::Err("SDK_API_NOT_FOUND", "The specified type / member is not in the published SDK.");
     }
     if (!requested.empty() && selected.AsArray().size() > 1) {
-        return OpResult::Err("SDK_API_AMBIGUOUS", "SDK 型の完全名を指定してください");
+        return OpResult::Err("SDK_API_AMBIGUOUS", "Specify the full name of an SDK type.");
     }
     parsed->Set("types", std::move(selected));
     return OkJson(std::move(*parsed));

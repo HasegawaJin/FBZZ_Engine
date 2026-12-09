@@ -45,7 +45,7 @@ void PlayModeController::Play(scene::Scene& scene, const std::string& sourcePath
     }
     scene::FlushWorldTransforms(scene);
     if (!scene::ValidateStaticControlPointBakes(scene)) {
-        m_diagnostic = "制御点の静的ベイクが古いか不正です。ベイクを更新してからPlayしてください。";
+        m_diagnostic = "The static bake of the control points is stale or invalid. Update the bake before running Play.";
         return;
     }
     auto createClone = scene::SceneSerializer::PreparePlayClone(scene, resources, sourcePath, m_diagnostic);
@@ -92,7 +92,7 @@ void PlayModeController::Play(scene::Scene& scene, const std::string& sourcePath
     if (!scene::ValidateStaticControlPointBakes(*clone)) {
         clone.reset();
         rollbackGeneration();
-        m_diagnostic = "Play用Sceneの制御点ベイクを検証できませんでした。";
+        m_diagnostic = "Could not validate the control-point bake of the Play Scene.";
         return;
     }
     // シリアライズのコールバックは、切り離したクローンでだけ動かす。退避した Edit のインスタンスでは動かさない。

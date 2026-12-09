@@ -391,48 +391,48 @@ void BuildRecommendations(TextureAnalysis& out)
     if (isFlipbook) {
         const FlipbookGridCandidate& best = out.flipbookCandidates.front();
         add("authoring.particle.flipbook.spriteColumns", std::to_string(best.columns),
-            "タイル境界の不連続からコマ割りを検出しました (境界比 "
+            "Detected the frame grid from discontinuities at tile boundaries (boundary ratio "
                 + std::to_string(best.seamScore).substr(0, 4) + ")");
         add("authoring.particle.flipbook.spriteRows", std::to_string(best.rows),
-            "同上。誤検出が疑われる場合は flipbookCandidates の他候補を試してください");
+            "Same as above. If a false detection is suspected, try the other flipbookCandidates.");
         add("authoring.particle.flipbook.spriteEndFrame", std::to_string(best.columns * best.rows - 1),
-            "全コマを再生する場合の終端フレーム");
+            "End frame when playing all frames.");
         add("authoring.particle.flipbook.spriteRandomStartFrame", "true",
-            "同時に湧いた粒子が全部同じコマで回るのを防ぎます");
+            "Prevents particles spawned at the same time from all cycling through the same frame.");
     }
 
     // alphaSource — アルファが機能していない素材は輝度から抜くしかない。
     if (!out.alphaIsMeaningful) {
         add("authoring.particle.alphaSource", "1",
-            "アルファチャンネルが実データを持たない (min=" + std::to_string(out.alphaMin).substr(0, 4)
+            "The alpha channel carries no real data (min=" + std::to_string(out.alphaMin).substr(0, 4)
                 + " max=" + std::to_string(out.alphaMax).substr(0, 4)
-                + ") ため、Luminance からアルファを取る必要があります。"
-                  "TextureAlpha のままだと矩形の板として描かれます");
+                + "), so alpha must be taken from Luminance. "
+                  "Left as TextureAlpha, it is drawn as a rectangular quad.");
     }
 
     // blend_mode — 事前乗算 > 発光する芯 > それ以外の順で決まる。
     if (out.likelyPremultiplied) {
         add("material.blend_mode", "Premultiplied",
-            "全画素で RGB <= A が成り立つ事前乗算済み素材です。"
-            "Alpha ブレンドで使うと縁が黒く縁取られます");
+            "A premultiplied texture: RGB <= A holds for every pixel. "
+            "With Alpha blending, the edges get a dark fringe.");
     } else if (out.coreHotspot > 2.2f && out.saturationMean < 0.55f) {
         add("material.blend_mode", "Additive",
-            "中心の輝度が周辺の " + std::to_string(out.coreHotspot).substr(0, 4)
-                + " 倍で、発光する芯を持つ素材です。加算が向きます");
+            "The center luminance is " + std::to_string(out.coreHotspot).substr(0, 4)
+                + " times the surroundings, so the texture has a glowing core. Additive blending suits it.");
     } else if (out.coverage > 0.45f) {
         add("material.blend_mode", "AlphaBlend",
-            "面積の " + std::to_string(static_cast<int>(out.coverage * 100.0f))
-                + "% を覆う body 素材です。背景を隠す層は Alpha にしないと"
-                  "重なりが白飽和します");
+            "It covers " + std::to_string(static_cast<int>(out.coverage * 100.0f))
+                + "% of the area as a body texture. A layer that hides the background must use Alpha, otherwise "
+                  "overlaps saturate to white.");
         add("particle.sortMode", "1",
-            "Alpha ブレンドは描画順で結果が変わるため BackToFront が必須です");
+            "Alpha blending depends on draw order, so BackToFront is required.");
     }
 
     // softParticles — 硬い縁の素材は交差面が線として見える。
     if (out.edgeHardness > 0.35f && out.alphaIsMeaningful) {
         add("authoring.particle.softParticles", "true",
-            "縁のアルファ勾配が大きい (硬い) 素材です。地面や壁と交差したとき"
-            "切り口が直線として出るため、深度フェードで隠します");
+            "The edge alpha gradient is steep (hard). When it intersects the ground or walls, "
+            "the cut shows as a straight line, so it is hidden with a depth fade.");
     }
 
     // 分類。層構成のどこへ置く素材かを一言で示す。
@@ -457,7 +457,7 @@ std::string detail::ReadTextureAnalysisInput(const std::string& sourcePath, Text
 {
     std::string resolvedPath;
     if (!TexDescSerializer::ResolveSourcePath(sourcePath, resolvedPath)) {
-        return "テクスチャを解決できません: " + sourcePath;
+        return "Cannot resolve the texture: " + sourcePath;
     }
 
     const std::wstring widePath = util::StringUtils::ToWide(resolvedPath);
@@ -473,7 +473,7 @@ std::string detail::ReadTextureAnalysisInput(const std::string& sourcePath, Text
         hr = DirectX::LoadFromWICFile(widePath.c_str(), DirectX::WIC_FLAGS_NONE, nullptr, loaded);
     }
     if (FAILED(hr)) {
-        return "テクスチャを読み込めません: " + resolvedPath;
+        return "Cannot load the texture: " + resolvedPath;
     }
 
     const DirectX::TexMetadata& metadata = loaded.GetMetadata();
@@ -481,7 +481,7 @@ std::string detail::ReadTextureAnalysisInput(const std::string& sourcePath, Text
     hr = DirectX::Convert(*loaded.GetImage(0, 0, 0), DXGI_FORMAT_R32G32B32A32_FLOAT,
                           DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT, converted);
     if (FAILED(hr)) {
-        return "テクスチャを float へ変換できません";
+        return "Cannot convert the texture to float.";
     }
 
     output.image = std::move(converted);

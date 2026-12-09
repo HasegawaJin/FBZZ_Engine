@@ -45,14 +45,14 @@ public:
 
     const char* WhatToLookFor() const override
     {
-        return "青が «離散判定が見る各フレームの位置»、緑が CCD が返した衝突位置 (TOI)。\n"
-               "・速度を上げると青い点が障害物を跨ぎ、どの点も赤くならなくなること。これがすり抜け\n"
-               "・そのときも緑の輪は障害物の手前に出続けること。消えたら CCD が効いていない\n"
-               "・緑の輪が障害物と «接している» こと。めり込む/離れるなら TOI がずれている\n"
-               "・緑の矢印 (法線) が障害物から球へ向いていること。逆なら押し戻しが内側へ働く\n"
-               "・NeedsCCD が «不要» のままなのに青い点が跨ぐ速度があってはいけない。\n"
-               "  そこが判定の穴で、実機では «たまにすり抜ける» という形で出る\n"
-               "・厚み / 半径を上げると同じ速度でもすり抜けなくなること";
+        return "Blue is 'the position at each frame that discrete detection sees', and green is the collision position returned by CCD (TOI).\n"
+               "- As speed rises, the blue points step over the obstacle and none turns red. That is tunneling\n"
+               "- Even then, the green ring keeps appearing in front of the obstacle. If it disappears, CCD is not working\n"
+               "- The green ring touches the obstacle. If it sinks in or floats away, the TOI is off\n"
+               "- The green arrow (normal) points from the obstacle toward the sphere. If reversed, the push-back acts inward\n"
+               "- There must be no speed at which the blue points step over while NeedsCCD stays 'not needed'.\n"
+               "  That is a hole in the check, and on real hardware it shows up as 'occasionally tunneling'\n"
+               "- Raising the thickness / radius stops tunneling even at the same speed";
     }
 
     void Reset() override
@@ -86,36 +86,36 @@ public:
     {
         // 障害物は必ず進路上にある。返さないなら掃引そのものが解けていない。
         if (!m_hit.hit) {
-            log.Report(Severity::Error, "進路上に障害物があるのに CCD がヒットを返していない");
+            log.Report(Severity::Error, "There is an obstacle on the path but CCD returned no hit");
             return;
         }
 
         log.ReportIf(m_hit.toi < 0.0f || m_hit.toi > 1.0f, Severity::Error,
-                     "TOI が [0,1] の外 (%.5f)", m_hit.toi);
-        if (!log.CheckFinite("停止位置", m_hitCenter, 1.0e3f)) {
+                     "TOI is outside [0,1] (%.5f)", m_hit.toi);
+        if (!log.CheckFinite("Stop position", m_hitCenter, 1.0e3f)) {
             return;
         }
-        if (!log.CheckFinite("法線", m_hit.normal, 1.0e2f)) {
+        if (!log.CheckFinite("Normal", m_hit.normal, 1.0e2f)) {
             return;
         }
 
         const float length = m_hit.normal.Length();
         log.ReportIf(std::fabs(length - 1.0f) > 1.0e-3f, Severity::Error,
-                     "法線が単位長でない (|n| = %.5f)", length);
+                     "The normal is not unit length (|n| = %.5f)", length);
 
         // 弾は -X から来る。法線が +X を向くと押し戻しが障害物の内側へ働く。
         log.ReportIf(m_hit.normal.x > 0.0f, Severity::Error,
-                     "法線が障害物の内側を向いている (%+.2f, %+.2f, %+.2f)",
+                     "The normal points into the obstacle (%+.2f, %+.2f, %+.2f)",
                      m_hit.normal.x, m_hit.normal.y, m_hit.normal.z);
 
         // 停止位置は «ちょうど接する» ところ。めり込んでも離れても TOI がずれている。
         const float gap = m_hitCenter.x - TouchingX();
         log.ReportIf(std::fabs(gap) > kTouchTolerance, Severity::Error,
-                     "TOI の停止位置が接触面から %+.4f m ずれている", gap);
+                     "The TOI stop position is %+.4f m off the contact surface", gap);
 
         // «不要» と言われた速度ですり抜けている ── しきい値が緩すぎる状態。
         log.ReportIf(!NeedsCCD() && m_overlappingFrames == 0, Severity::Error,
-                     "NeedsCCD が拾わない速度ですり抜けている (しきい値が緩い)");
+                     "Tunneling at a speed NeedsCCD does not catch (the threshold is too loose)");
     }
 
     void DrawControls() override
@@ -123,60 +123,60 @@ public:
         bool dirty = false;
 
         int obstacle = m_obstacle == Obstacle::Wall ? 0 : 1;
-        if (ImGui::Combo("障害物", &obstacle, "薄い壁 (平面)\0静止した球\0")) {
+        if (ImGui::Combo("Obstacle", &obstacle, "Thin wall (plane)\0Static sphere\0")) {
             m_obstacle = obstacle == 0 ? Obstacle::Wall : Obstacle::Sphere;
             dirty      = true;
         }
 
-        dirty |= ImGui::SliderFloat("速度 (m/s)", &m_speed, 1.0f, 400.0f, "%.0f");
+        dirty |= ImGui::SliderFloat("Speed (m/s)", &m_speed, 1.0f, 400.0f, "%.0f");
         if (m_obstacle == Obstacle::Wall)
-            dirty |= ImGui::SliderFloat("壁の厚み (半分)", &m_wallHalf, 0.02f, 1.5f, "%.3f m");
+            dirty |= ImGui::SliderFloat("Wall thickness (half)", &m_wallHalf, 0.02f, 1.5f, "%.3f m");
         else
-            dirty |= ImGui::SliderFloat("的の半径", &m_targetRadius, 0.05f, 2.0f, "%.3f m");
-        dirty |= ImGui::SliderFloat("弾の半径", &m_radius, 0.05f, 1.0f, "%.3f m");
-        dirty |= ImGui::SliderFloat("フレームレート", &m_frameRate, 15.0f, 240.0f, "%.0f fps");
+            dirty |= ImGui::SliderFloat("Target radius", &m_targetRadius, 0.05f, 2.0f, "%.3f m");
+        dirty |= ImGui::SliderFloat("Projectile radius", &m_radius, 0.05f, 1.0f, "%.3f m");
+        dirty |= ImGui::SliderFloat("Frame rate", &m_frameRate, 15.0f, 240.0f, "%.0f fps");
 
-        ImGui::Checkbox("流す", &m_playing);
+        ImGui::Checkbox("Stream", &m_playing);
         if (dirty) {
             Rebuild();
         }
 
         ImGui::Separator();
-        ImGui::Text("1 フレームの移動量 %.3f m", StepLength());
-        ImGui::Text("越えるべき厚み %.3f m", CrossingThickness());
-        ImGui::Text("サンプル %zu / 重なったフレーム %d",
+        ImGui::Text("Movement per frame %.3f m", StepLength());
+        ImGui::Text("Thickness to cross %.3f m", CrossingThickness());
+        ImGui::Text("Samples %zu / overlapping frames %d",
                     m_samples.size(), m_overlappingFrames);
 
         // NeedsCCD のしきい値そのもの。«不要» なのに跨ぐ速度があれば、そこが判定の穴。
         const bool needsCCD = NeedsCCD();
         if (needsCCD) {
-            ImGui::TextColored({1.0f, 0.72f, 0.36f, 1.0f}, "NeedsCCD: 必要");
+            ImGui::TextColored({1.0f, 0.72f, 0.36f, 1.0f}, "NeedsCCD: needed");
         } else {
-            ImGui::TextColored({0.74f, 0.77f, 0.81f, 1.0f}, "NeedsCCD: 不要");
+            ImGui::TextColored({0.74f, 0.77f, 0.81f, 1.0f}, "NeedsCCD: not needed");
         }
 
         ImGui::Separator();
         if (m_hit.hit) {
             ImGui::TextColored({0.48f, 0.90f, 0.55f, 1.0f},
-                               "TOI %.4f (フレーム %d の途中)", m_hit.toi, m_hitFrame);
-            ImGui::Text("停止位置 x = %+.3f", m_hitCenter.x);
-            ImGui::Text("接触点   x = %+.3f", m_hit.contactPoint.x);
-            ImGui::Text("法線     (%+.2f, %+.2f, %+.2f)",
+                               "TOI %.4f (partway through frame %d)", m_hit.toi, m_hitFrame);
+            ImGui::Text("Stop position x = %+.3f", m_hitCenter.x);
+            ImGui::Text("Contact    x = %+.3f", m_hit.contactPoint.x);
+            ImGui::Text("Normal     (%+.2f, %+.2f, %+.2f)",
                         m_hit.normal.x, m_hit.normal.y, m_hit.normal.z);
         } else {
-            ImGui::TextColored({1.0f, 0.36f, 0.41f, 1.0f}, "CCD もヒットを返していない");
+            ImGui::TextColored({1.0f, 0.36f, 0.41f, 1.0f}, "CCD returned no hit either");
         }
 
         if (m_overlappingFrames == 0)
             ImGui::TextColored({1.0f, 0.36f, 0.41f, 1.0f},
-                               "離散判定はすり抜ける (どのフレームでも重ならない)");
+                               "Discrete detection tunnels (no overlap in any frame)");
         else
-            ImGui::TextColored({0.74f, 0.77f, 0.81f, 1.0f}, "離散判定でも捕まえられる");
+            ImGui::TextColored({0.74f, 0.77f, 0.81f, 1.0f}, "Discrete detection can catch it too");
 
         // «不要» と言われたのに跨いでいる ── しきい値が緩すぎる状態。
         if (!needsCCD && m_overlappingFrames == 0)
             ImGui::TextColored({1.0f, 0.36f, 0.41f, 1.0f},
-                               "NeedsCCD が拾わない速度ですり抜けている (しきい値が緩い)");
+                               "Tunneling at a speed NeedsCCD does not catch (the threshold is too loose)");
     }
 
     void Draw(Viewport2D& view) override

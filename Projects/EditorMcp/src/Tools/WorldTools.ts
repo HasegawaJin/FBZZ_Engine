@@ -11,25 +11,25 @@ import { TextResult, Safely, CreateCommandContext } from './ToolSupport.js';
 
 export function RegisterWorldQueryTools(server: McpServer, bus: EditorBus): void {
     server.registerTool('terrain_inspect', {
-        description: '地形のグリッド解像度・セルサイズ・最大高さ・層 (可変個) のマテリアル割当と、高さ/スプラットの統計を返します。'
-            + 'layers は層数ぶん、stats.layerCoverage は層ごとの平均重み [0,1]、holeCount は穴セル数です。'
-            + '生の heightData (65x65 なら 4225 個) は返しません — 特定地点の実値は terrain_sample で点指定して読みます。'
-            + 'stats.flat=true は「まだ一度も彫られていない平面」を意味します。',
-        inputSchema: { id: NodeIdSchema.optional().describe('省略で全 Terrain') },
+        description: 'Returns the terrain grid resolution, cell size, maximum height, material assignments of the layers (variable count), and height / splat statistics. '
+            + 'layers has as many entries as layers, stats.layerCoverage is the average weight per layer [0,1], and holeCount is the number of hole cells. '
+            + 'The raw heightData (4225 values for 65x65) is not returned; read actual values at specific points by specifying points with terrain_sample. '
+            + 'stats.flat=true means a flat plane that has never been sculpted yet.',
+        inputSchema: { id: NodeIdSchema.optional().describe('All Terrains if omitted') },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ id }) => Safely(async () => TextResult(await bus.Query({
         t: 'terrain.inspect', ...(id === undefined ? {} : { id }),
     }))));
 
     server.registerTool('terrain_sample', {
-        description: '指定ワールド座標の地形高さ・法線・斜度・層の重み・穴かどうかを返します。'
-            + 'layerWeights は最寄り頂点の [{layer, weight}] (重みを持つ上位 4 層、重みの降順)、hole は穴セル上なら true です。'
-            + 'points は [x,y,z] でも [x,z] でも構いません (高さを問う用途で y は使いません)。'
-            + 'terrain_sculpt の前後で同じ点を測れば、狙った量だけ動いたかを画像ではなく数値で確認できます。'
-            + 'slopeDegrees は NavMesh が歩行可能と判定するかに直結します。',
+        description: 'Returns the terrain height, normal, slope, layer weights and whether it is a hole at the specified world coordinates. '
+            + 'layerWeights is [{layer, weight}] of the nearest vertex (the top 4 layers with weight, in descending weight), and hole is true when on a hole cell. '
+            + 'points may be either [x,y,z] or [x,z] (y is not used since only the height is asked). '
+            + 'If you measure the same point before and after terrain_sculpt, you can confirm by numbers rather than images whether it moved by the intended amount. '
+            + 'slopeDegrees is directly tied to whether the NavMesh judges it walkable.',
         inputSchema: {
             points: z.array(z.array(z.number().finite()).min(2).max(3)).min(1).max(256),
-            id: NodeIdSchema.optional().describe('特定 Terrain に限定する場合'),
+            id: NodeIdSchema.optional().describe('When limiting to a specific Terrain'),
         },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ points, id }) => Safely(async () => TextResult(await bus.Query({
@@ -37,12 +37,12 @@ export function RegisterWorldQueryTools(server: McpServer, bus: EditorBus): void
     }))));
 
     server.registerTool('navmesh_get_state', {
-        description: 'NavMesh Surface のベイク設定・状態・ポリゴン数・歩行可能範囲(bounds)と、Agent の実行状態を返します。'
-            + '「敵が来ない」の切り分けはここから始めます — Surface と Agent の agentTypeId が食い違っていれば経路は絶対に引けません。'
-            + 'bakeState=done かつ polygonCount>0 でなければ navmesh_find_path は失敗します。'
-            + 'stale=true はベイク後に地形か Modifier か設定が変わった状態で、経路は引けても現状と合っていません (navmesh_bake が必要)。'
-            + 'polygonCount=0 のときは failReason に、bake.{tooSteep,tooHighStep,obstructed,eroded} にはセル判定の内訳が入るので、'
-            + 'Max Slope / Max Climb / Agent Radius / NotWalkable Modifier のどれで落ちたのかを総当たりせずに特定できます。',
+        description: 'Returns the bake settings, state, polygon count and walkable bounds of NavMesh Surfaces, and the runtime state of Agents. '
+            + 'Start isolating \'enemies do not come\' here; if the agentTypeId of the Surface and the Agent differ, a path can never be drawn. '
+            + 'Unless bakeState=done and polygonCount>0, navmesh_find_path fails. '
+            + 'stale=true is the state where the terrain, a Modifier or the settings changed after baking; a path can be drawn but does not match the current state (navmesh_bake is needed). '
+            + 'When polygonCount=0, failReason and bake.{tooSteep,tooHighStep,obstructed,eroded} hold the breakdown of the cell judgments, so '
+            + 'you can identify whether Max Slope / Max Climb / Agent Radius / a NotWalkable Modifier caused the failure without trying them all.',
         inputSchema: { id: NodeIdSchema.optional() },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ id }) => Safely(async () => TextResult(await bus.Query({
@@ -50,21 +50,21 @@ export function RegisterWorldQueryTools(server: McpServer, bus: EditorBus): void
     }))));
 
     server.registerTool('navmesh_find_path', {
-        description: '2点間の経路を、NavMeshAgent が実行時に使うのと同じ A* + Funnel で引きます。'
-            + '「そこへ歩けるのか」を Play せずに確かめる唯一の手段です — Play して眺めても「行かない」ことしか観測できず、'
-            + '行けないのか行こうとしないのかは区別できません (後者は bt_runtime_state で見ます)。'
-            + 'from/to は座標でも NodeId (fromId/toId) でも指定できます。fromId が Agent なら agentTypeId と areaMask をその Agent から引き継ぎます。'
-            + 'found=false の reason は START_OR_GOAL_OFF_NAVMESH (点が面の外) か NO_PATH (到達不能または areaMask で遮断)。'
-            + 'areaMask で遮断されているかは areaMask=-1 で引き直せば切り分けられます。'
-            + 'detourRatio が大きいほど遠回り = 障害物か穴を迂回しています。',
+        description: 'Draws a path between two points with the same A* + Funnel that the NavMeshAgent uses at runtime. '
+            + 'It is the only way to check \'can it walk there\' without Play; with Play you can only observe that it \'does not go\', and '
+            + 'you cannot tell whether it cannot go or does not try to (look at the latter with bt_runtime_state). '
+            + 'from/to can be specified by coordinates or by NodeId (fromId/toId). If fromId is an Agent, agentTypeId and areaMask are inherited from that Agent. '
+            + 'The reason of found=false is START_OR_GOAL_OFF_NAVMESH (a point is outside the surface) or NO_PATH (unreachable or blocked by areaMask). '
+            + 'Whether it is blocked by areaMask can be isolated by redrawing with areaMask=-1. '
+            + 'The larger detourRatio is, the longer the detour = it goes around obstacles or holes.',
         inputSchema: {
             from: Vec3Schema.optional(),
             to: Vec3Schema.optional(),
             fromId: NodeIdSchema.optional(),
             toId: NodeIdSchema.optional(),
-            surfaceId: NodeIdSchema.optional().describe('省略で agentTypeId が一致するベイク済み Surface を選ぶ'),
+            surfaceId: NodeIdSchema.optional().describe('If omitted, selects a baked Surface whose agentTypeId matches'),
             agentTypeId: z.number().int().min(0).max(31).optional(),
-            areaMask: z.number().int().optional().describe('-1 = 全エリア通過可'),
+            areaMask: z.number().int().optional().describe('-1 = all areas passable'),
         },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ from, to, fromId, toId, surfaceId, agentTypeId, areaMask }) => Safely(async () => TextResult(await bus.Query({
@@ -79,8 +79,8 @@ export function RegisterWorldQueryTools(server: McpServer, bus: EditorBus): void
     }))));
 
     server.registerTool('navmesh_sample', {
-        description: '指定点が NavMesh の上かを判定し、面上なら高さ、面外なら最近傍ポリゴンへ寄せた座標を返します。'
-            + '敵の湧き位置やパトロール地点を決めるときに使います — 面の外に置いた Agent は最初の1歩で瞬間移動します。',
+        description: 'Judges whether the specified point is on the NavMesh, and returns the height if on the surface, or the coordinates snapped to the nearest polygon if outside. '
+            + 'Use it when deciding enemy spawn positions or patrol points; an Agent placed outside the surface teleports at its first step.',
         inputSchema: {
             points: z.array(z.array(z.number().finite()).length(3)).min(1).max(256),
             surfaceId: NodeIdSchema.optional(),
@@ -94,23 +94,23 @@ export function RegisterWorldQueryTools(server: McpServer, bus: EditorBus): void
     }))));
 
     server.registerTool('environment_inspect', {
-        description: '空・太陽/月・大気散乱・環境光(IBL)・ボリューメトリック雲・ポストプロセスなど環境系コンポーネントと、'
-            + '全ライトの設定を 1 回で返します。「なぜこの画がこの明るさなのか」を調べる入口です。'
-            + '返る fields は editor_catalog のフィールド定義と 1 対 1 なので、component_set でそのまま書き戻せます。'
-            + '対象は ComponentRegistry の Environment カテゴリ全体なので、環境コンポーネントが増えても自動で含まれます。',
+        description: 'Returns environment components such as sky, sun / moon, atmospheric scattering, ambient light (IBL), volumetric clouds and post-processing, and '
+            + 'the settings of all lights, in one call. It is the entry point for investigating why this picture has this brightness. '
+            + 'The returned fields correspond one to one with the field definitions of editor_catalog, so they can be written back as is with component_set. '
+            + 'The target is the whole Environment category of ComponentRegistry, so new environment components are included automatically.',
         inputSchema: {},
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, () => Safely(async () => TextResult(await bus.Query({ t: 'environment.inspect' }))));
 
     server.registerTool('audio_inspect', {
-        description: 'AudioSource の設定 (clipPath / volume / spatialBlend / 距離減衰 / busName) と再生状態、'
-            + 'AudioListener の一覧、ミキサーバスの構成を返します。'
-            + 'runtime.playing は保存対象ではないため component 照会には出ません — 鳴っているかはここでしか確認できません。'
-            + 'AudioListener が 0 件なら 3D 音の距離減衰は効きません (warning に出ます)。'
-            + 'busName に指定できるのは buses[].name にある名前だけで、未知の名前は黙って Master へ落ちます。'
-            + 'AudioReverbZone の残響が乗るのは buses[].reverb が true のバスへ出している音だけです。'
-            + 'activeVoices が voiceLimit に張り付いていると、AudioSource の priority が低い音から畳まれます。'
-            + '手続き効果音 (.synth) の作成・調整は sfx.* Operator (editor_op_invoke / editor_op_query) 側です。',
+        description: 'Returns the settings of AudioSource (clipPath / volume / spatialBlend / distance attenuation / busName) and its playback state, '
+            + 'the list of AudioListeners, and the configuration of the mixer buses. '
+            + 'runtime.playing is not saved, so it does not appear in component queries; whether it is sounding can be confirmed only here. '
+            + 'If there are 0 AudioListeners, distance attenuation of 3D sound has no effect (shown in warning). '
+            + 'busName accepts only names in buses[].name, and an unknown name silently falls back to Master. '
+            + 'The reverb of AudioReverbZone applies only to sounds sent to buses whose buses[].reverb is true. '
+            + 'If activeVoices sticks to voiceLimit, sounds are folded starting from those with a low AudioSource priority. '
+            + 'Creating and adjusting procedural sound effects (.synth) is done with the sfx.* Operators (editor_op_invoke / editor_op_query).',
         inputSchema: { id: NodeIdSchema.optional() },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ id }) => Safely(async () => TextResult(await bus.Query({
@@ -118,10 +118,10 @@ export function RegisterWorldQueryTools(server: McpServer, bus: EditorBus): void
     }))));
 
     server.registerTool('ui_inspect', {
-        description: 'UI Canvas を根とする UI ツリーを、各要素のコンポーネント値ごと返します。'
-            + 'UI の位置は Transform ではなく矩形指定で決まるため、scene_get_tree の階層だけでは画面のどこに出るか分かりません。'
-            + 'gameViewport のサイズも返るので、viewport_capture(view="game") の絵と座標を突き合わせられます。',
-        inputSchema: { id: NodeIdSchema.optional().describe('省略で全 Canvas') },
+        description: 'Returns the UI tree rooted at a UI Canvas, together with the component values of each element. '
+            + 'UI positions are decided by rectangles, not by the Transform, so the hierarchy of scene_get_tree alone does not tell where on the screen it appears. '
+            + 'The size of gameViewport is also returned, so you can match the picture of viewport_capture(view="game") with the coordinates. ',
+        inputSchema: { id: NodeIdSchema.optional().describe('All Canvases if omitted') },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ id }) => Safely(async () => TextResult(await bus.Query({
         t: 'ui.inspect', ...(id === undefined ? {} : { id }),
@@ -133,32 +133,32 @@ export function RegisterWorldCommandTools(server: McpServer, bus: EditorBus, per
     const { run, writeAnnotations } = CreateCommandContext(bus, permission);
 
     server.registerTool('terrain_sculpt', {
-        description: '地形の高さをブラシで彫ります。人が使う Terrain Tool と同じブラシカーネルを通るので、'
-            + '同じ radius / strength を指定すれば手作業と同じ結果になります。'
-            + 'position はワールド座標で、ブラシ範囲に重なる全 Terrain へ同時に効きます (境界に段差を残しません)。'
-            + 'iterations は「マウスを押し続けた回数」に相当します — smooth と flatten は 1 回では収束しないため、'
-            + '10〜30 程度を指定してください (同じ要求を何度も投げると Undo 履歴が汚れます)。'
-            + 'flatten の targetHeight を省略するとブラシ中心の現在高さが基準になります (対話ツールの「最初にクリックした高さ」と同じ意味)。'
-            + 'noise は fBm ノイズの加算 (noiseScale / noiseOctaves / seed)、thermalErosion は安息角 talus [度] を超えた斜面を崩し、'
-            + 'hydraulicErosion は水滴 droplets 個で削って低所へ運び (seed と反復番号で決定的)、terrace は terraceStep [m] の段に寄せます。'
-            + '彫った後は NavMesh が古い形のままなので、必ず navmesh_bake を実行してください。'
-            + '結果は terrain_sample で数値確認できます。操作全体が 1 回の Undo で戻ります。',
+        description: 'Sculpts the terrain height with a brush. It goes through the same brush kernel as the Terrain Tool that people use, so '
+            + 'specifying the same radius / strength gives the same result as manual work. '
+            + 'position is in world coordinates and affects all Terrains overlapping the brush range at once (no step is left at the boundary). '
+            + 'iterations corresponds to the number of times the mouse is held down; smooth and flatten do not converge in one pass, so '
+            + 'specify about 10 to 30 (throwing the same request many times pollutes the Undo history). '
+            + 'If targetHeight of flatten is omitted, the current height at the brush center is the reference (same meaning as \'the height first clicked\' of the interactive tool). '
+            + 'noise adds fBm noise (noiseScale / noiseOctaves / seed), thermalErosion collapses slopes steeper than the angle of repose talus [degrees], '
+            + 'hydraulicErosion carves with droplets water droplets and carries material to low places (deterministic by seed and iteration number), and terrace snaps to steps of terraceStep [m]. '
+            + 'After sculpting, the NavMesh keeps its old shape, so be sure to run navmesh_bake. '
+            + 'The result can be confirmed numerically with terrain_sample. The whole operation is reverted with a single Undo.',
         inputSchema: {
-            position: Vec3Schema.describe('ブラシ中心 (ワールド座標)'),
+            position: Vec3Schema.describe('Brush center (world coordinates)'),
             op: TerrainSculptOpSchema.default('raise'),
-            radius: z.number().finite().gt(0).max(500).default(5).describe('ブラシ半径 [m]'),
-            strength: z.number().finite().gt(0).max(1).default(0.05).describe('1 回あたりの最大変化量'),
+            radius: z.number().finite().gt(0).max(500).default(5).describe('Brush radius [m]'),
+            strength: z.number().finite().gt(0).max(1).default(0.05).describe('Maximum amount of change per pass'),
             falloff: z.enum(['linear', 'smooth', 'gaussian']).default('smooth'),
-            iterations: z.number().int().min(1).max(64).default(1).describe('ブラシを重ねる回数'),
-            targetHeight: z.number().finite().optional().describe('flatten の基準高さ (ワールド Y)'),
-            id: NodeIdSchema.optional().describe('特定 Terrain だけに限定する場合'),
-            noiseScale: z.number().finite().gt(0).max(1000).optional().describe('noise: 最も粗いオクターブの周期 [m] (既定 8)'),
-            noiseOctaves: z.number().int().min(1).max(8).optional().describe('noise: オクターブ数 (既定 4)'),
-            seed: z.number().int().min(0).max(4294967295).optional().describe('noise / hydraulicErosion の乱数の種 (既定 1)'),
-            terraceStep: z.number().finite().gt(0).max(1000).optional().describe('terrace: 段の高さ [m] (既定 2)'),
-            terraceSharpness: z.number().finite().min(0).max(1).optional().describe('terrace: 0 = 変化なし、1 = 垂直な段 (既定 0.5)'),
-            talus: z.number().finite().gt(0).lt(90).optional().describe('thermalErosion: 安息角 [度] (既定 35)'),
-            droplets: z.number().int().min(1).max(4096).optional().describe('hydraulicErosion: 1 回に落とす水滴数 (既定 48)'),
+            iterations: z.number().int().min(1).max(64).default(1).describe('Number of times the brush is applied'),
+            targetHeight: z.number().finite().optional().describe('Reference height of flatten (world Y)'),
+            id: NodeIdSchema.optional().describe('When limiting to a specific Terrain only'),
+            noiseScale: z.number().finite().gt(0).max(1000).optional().describe('noise: period of the coarsest octave [m] (default 8)'),
+            noiseOctaves: z.number().int().min(1).max(8).optional().describe('noise: number of octaves (default 4)'),
+            seed: z.number().int().min(0).max(4294967295).optional().describe('Random seed of noise / hydraulicErosion (default 1)'),
+            terraceStep: z.number().finite().gt(0).max(1000).optional().describe('terrace: step height [m] (default 2)'),
+            terraceSharpness: z.number().finite().min(0).max(1).optional().describe('terrace: 0 = no change, 1 = vertical steps (default 0.5)'),
+            talus: z.number().finite().gt(0).lt(90).optional().describe('thermalErosion: angle of repose [degrees] (default 35)'),
+            droplets: z.number().int().min(1).max(4096).optional().describe('hydraulicErosion: number of droplets dropped per pass (default 48)'),
         },
         annotations: writeAnnotations,
     }, ({ position, op, radius, strength, falloff, iterations, targetHeight, id,
@@ -176,14 +176,14 @@ export function RegisterWorldCommandTools(server: McpServer, bus: EditorBus, per
         }));
 
     server.registerTool('terrain_paint', {
-        description: '地形のスプラット (頂点ごとに上位 4 層の番号と重み) をブラシで塗ります。'
-            + '重みの整数和は常に 255 に保たれるので、ある層を増やすと他が比率を保ったまま減り、5 層目以下は捨てられます。'
-            + 'layer は 0〜layerCount-1 (layerCount は terrain_inspect で確認)。範囲外はエラーです。'
-            + '塗る前に terrain_inspect で layers[].material を確認してください — 空のレイヤーを塗っても見た目は変わりません'
-            + '(その場合は terrain_set_layer_material で .mat を割り当てます)。',
+        description: 'Paints the terrain splat (the numbers and weights of the top 4 layers per vertex) with a brush. '
+            + 'The integer sum of the weights is always kept at 255, so increasing one layer decreases the others while keeping their ratios, and the 5th and later layers are discarded. '
+            + 'layer is 0 to layerCount-1 (check layerCount with terrain_inspect). Out of range is an error. '
+            + 'Before painting, check layers[].material with terrain_inspect; painting an empty layer does not change the look '
+            + '(in that case assign a .mat with terrain_set_layer_material).',
         inputSchema: {
-            position: Vec3Schema.describe('ブラシ中心 (ワールド座標)'),
-            layer: z.number().int().min(0).max(254).describe('塗る層 index (0〜layerCount-1)'),
+            position: Vec3Schema.describe('Brush center (world coordinates)'),
+            layer: z.number().int().min(0).max(254).describe('Layer index to paint (0 to layerCount-1)'),
             radius: z.number().finite().gt(0).max(500).default(5),
             strength: z.number().finite().gt(0).max(1).default(0.5),
             falloff: z.enum(['linear', 'smooth', 'gaussian']).default('smooth'),
@@ -197,29 +197,29 @@ export function RegisterWorldCommandTools(server: McpServer, bus: EditorBus, per
     }));
 
     server.registerTool('terrain_set_layer_material', {
-        description: 'Terrain の層へ .mat を割り当てます (空文字でクリア)。layer == layerCount なら末尾に層を追加します'
-            + ' (Undo で追加した層が消えます)。'
-            + 'レイヤーが空のまま terrain_paint しても見た目が変わらないため、塗る前にここで中身を決めます。',
+        description: 'Assigns a .mat to a Terrain layer (an empty string clears it). If layer == layerCount, a layer is added at the end '
+            + ' (Undo removes the added layer). '
+            + 'Painting with terrain_paint while the layer is empty does not change the look, so decide the contents here before painting.',
         inputSchema: {
             id: NodeIdSchema,
-            layer: z.number().int().min(0).max(254).describe('0〜layerCount (layerCount で追加)'),
-            material: z.string().max(512).describe('projectRoot 相対の .mat パス (空文字でクリア)'),
+            layer: z.number().int().min(0).max(254).describe('0 to layerCount (add with layerCount)'),
+            material: z.string().max(512).describe('.mat path relative to projectRoot (an empty string clears it)'),
         },
         annotations: writeAnnotations,
     }, ({ id, layer, material }) => run({ t: 'terrain.setLayerMaterial', id, layer, material }));
 
     server.registerTool('terrain_ramp', {
-        description: '始点から終点へ一定勾配で傾く坂を作ります。start / end はワールド座標で、y が坂の両端の高さです。'
-            + '線分から radius 以内をフォールオフ付きで坂の高さへ寄せ、strength=1 で線分上は坂に一致します。'
-            + '1 回で完結するので iterations はありません。重なる全 Terrain へ同時に効き、1 回の Undo で戻ります。'
-            + '作った後は navmesh_bake を実行し、terrain_sample で両端と中点の高さを確認してください。',
+        description: 'Makes a slope inclined at a constant gradient from the start point to the end point. start / end are world coordinates, and y is the height at each end of the slope. '
+            + 'Within radius of the line segment, the terrain is pulled to the slope height with falloff, and with strength=1 it matches the slope on the segment. '
+            + 'It completes in one pass, so there is no iterations. It affects all overlapping Terrains at once and is reverted with a single Undo. '
+            + 'After creating, run navmesh_bake and check the heights at both ends and the midpoint with terrain_sample.',
         inputSchema: {
-            start: Vec3Schema.describe('坂の始点 (ワールド座標、y が高さ)'),
-            end: Vec3Schema.describe('坂の終点 (ワールド座標、y が高さ)'),
-            radius: z.number().finite().gt(0).max(500).default(3).describe('坂の半幅 [m]'),
+            start: Vec3Schema.describe('Start point of the slope (world coordinates, y is the height)'),
+            end: Vec3Schema.describe('End point of the slope (world coordinates, y is the height)'),
+            radius: z.number().finite().gt(0).max(500).default(3).describe('Half width of the slope [m]'),
             strength: z.number().finite().gt(0).max(1).default(1),
             falloff: z.enum(['linear', 'smooth', 'gaussian']).default('smooth'),
-            id: NodeIdSchema.optional().describe('特定 Terrain だけに限定する場合'),
+            id: NodeIdSchema.optional().describe('When limiting to a specific Terrain only'),
         },
         annotations: writeAnnotations,
     }, ({ start, end, radius, strength, falloff, id }) => run({
@@ -228,15 +228,15 @@ export function RegisterWorldCommandTools(server: McpServer, bus: EditorBus, per
     }));
 
     server.registerTool('terrain_hole', {
-        description: '地形に穴を開けます (erase=true で塞ぎます)。セル中心がブラシ円に入るセルが対象で、'
-            + '穴のセルは描画・物理・NavMesh のいずれにも三角形を作りません (洞窟の入口など)。'
-            + '変化するセルが無いと NO_CHANGE エラーです。開けた後は navmesh_bake を実行してください。'
-            + '確認は terrain_sample の hole と terrain_inspect の holeCount で行います。1 回の Undo で戻ります。',
+        description: 'Opens holes in the terrain (erase=true closes them). Cells whose center falls inside the brush circle are targeted, and '
+            + 'a hole cell produces no triangles for rendering, physics or the NavMesh (for cave entrances etc.). '
+            + 'If no cell changes, it is a NO_CHANGE error. After opening, run navmesh_bake. '
+            + 'Confirm with hole of terrain_sample and holeCount of terrain_inspect. It is reverted with a single Undo.',
         inputSchema: {
-            position: Vec3Schema.describe('ブラシ中心 (ワールド座標)'),
-            radius: z.number().finite().gt(0).max(500).default(2).describe('ブラシ半径 [m]'),
-            erase: z.boolean().default(false).describe('true で穴を塞ぐ'),
-            id: NodeIdSchema.optional().describe('特定 Terrain だけに限定する場合'),
+            position: Vec3Schema.describe('Brush center (world coordinates)'),
+            radius: z.number().finite().gt(0).max(500).default(2).describe('Brush radius [m]'),
+            erase: z.boolean().default(false).describe('true closes the holes'),
+            id: NodeIdSchema.optional().describe('When limiting to a specific Terrain only'),
         },
         annotations: writeAnnotations,
     }, ({ position, radius, erase, id }) => run({
@@ -245,17 +245,17 @@ export function RegisterWorldCommandTools(server: McpServer, bus: EditorBus, per
     }));
 
     server.registerTool('navmesh_bake', {
-        description: 'NavMesh Surface の再ベイクを要求します。id 省略で有効な全 Surface が対象です。'
-            + 'terrain_sculpt やコライダーの追加/削除の後は必ず実行してください — 古い NavMesh のまま経路を引くと'
-            + '「壁を通り抜ける経路」が返り、その経路は実行時にも使われます。'
-            + 'ベイクはバックグラウンドスレッドで走るので即座には完了しません。navmesh_get_state で bakeState=done を確認してください。',
+        description: 'Requests a re-bake of NavMesh Surfaces. If id is omitted, all enabled Surfaces are targeted. '
+            + 'Be sure to run it after terrain_sculpt or adding / removing colliders; if you draw a path on a stale NavMesh, '
+            + 'a path that goes through walls is returned, and that path is also used at runtime. '
+            + 'The bake runs on a background thread, so it does not complete immediately. Confirm bakeState=done with navmesh_get_state.',
         inputSchema: { id: NodeIdSchema.optional() },
         annotations: writeAnnotations,
     }, ({ id }) => run({ t: 'navmesh.bake', ...(id === undefined ? {} : { id }) }));
 
     server.registerTool('audio_control', {
-        description: 'AudioSource を再生 / 停止 / 一時停止 / 再開します。実行は次フレームの AudioSystem で、'
-            + '結果は audio_inspect の runtime.playing で確認します。Undo は逆方向の操作になります。',
+        description: 'Plays / stops / pauses / resumes an AudioSource. It is executed by the AudioSystem on the next frame, and '
+            + 'the result is confirmed with runtime.playing of audio_inspect. Undo performs the opposite operation.',
         inputSchema: { id: NodeIdSchema, action: z.enum(['play', 'stop', 'pause', 'resume']) },
         annotations: writeAnnotations,
     }, ({ id, action }) => run({ t: 'audio.control', id, action }));

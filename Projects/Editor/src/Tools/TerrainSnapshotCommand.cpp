@@ -26,21 +26,21 @@ std::unique_ptr<ICommand> MakeTerrainSnapshotCommand(
     const auto apply = [editorContext, nodeId, generation, lifetime, geometry](const scene::TerrainComponent& snapshot,
         const scene::TerrainComponent& expected, std::string& reason) {
         if (editorContext->activeScene == nullptr || editorContext->activeScene->GetRenderSceneGeneration() != generation) {
-            reason = "編集対象のシーンが変わりました";
+            reason = "The scene being edited changed";
             return false;
         }
         scene::GameObject* go = editorContext->activeScene->FindByGuid(nodeId);
         if (go == nullptr || editorContext->activeScene->GetComponentLifetime<scene::TerrainComponent>(go->GetID()) != lifetime) {
-            reason = "対象地形が削除または作り直されています";
+            reason = "The target terrain was deleted or recreated";
             return false;
         }
         auto* terrain = go->GetComponent<scene::TerrainComponent>();
         if (terrain == nullptr) {
-            reason = "対象地形がありません";
+            reason = "There is no target terrain";
             return false;
         }
         if (!TerrainAuthoringValuesEqual(*terrain, expected)) {
-            reason = "対象地形の編集内容が変更されています";
+            reason = "The edits of the target terrain have changed";
             return false;
         }
         ApplyTerrainAuthoringSnapshot(*terrain, snapshot, geometry);

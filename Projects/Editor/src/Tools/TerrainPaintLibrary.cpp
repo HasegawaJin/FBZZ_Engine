@@ -12,6 +12,7 @@
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/Panels/Preview/MaterialPreviewCore.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
@@ -61,7 +62,7 @@ void LoadForm(PaintForm& form, std::string path, const asset::TerrainPaintAsset&
 void DrawStatus(const std::string& status)
 {
     if (!status.empty()) {
-        ImGui::TextWrapped("%s", status.c_str());
+        ImGui::TextWrapped("%s", LOCT(status.c_str()));
     }
 }
 

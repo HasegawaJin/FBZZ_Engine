@@ -122,7 +122,7 @@ bool DrawSlot(EditorContext& ctx, InspectorState& state, const char* label, cons
     ImGui::TextWrapped("%s", guidance);
     ImGui::BeginDisabled(!IsControlPointAuthoringAllowed(ctx));
     bool handled = false;
-    if (ImGui::BeginCombo(label, current)) {
+    if (ImGui::BeginCombo(LOC(label), current)) {
         for (auto& point : ctx.activeScene->GameObjects()) {
             if (point.IsRuntimeGenerated() || (markerOnly && !point.GetComponent<scene::TargetPointComponent>())) {
                 continue;
@@ -159,8 +159,8 @@ bool DrawSlot(EditorContext& ctx, InspectorState& state, const char* label, cons
 bool DrawAnchor(EditorContext& ctx, InspectorState& state, scene::GameObject& owner, const char* kind)
 {
     IdScope id(kind);
-    ImGui::SeparatorText(kind[0] == 'l' ? "Lightの配置基準" : "FlowFieldの配置基準");
-    ImGui::TextWrapped("配置や注視はTransformConstraintのTargetへ接続します。点を作成するか既存のTargetPointを選ぶと、その制約にも接続されます。");
+    ImGui::SeparatorText(kind[0] == 'l' ? LOC("Light Placement Reference") : LOC("FlowField Placement Reference"));
+    ImGui::TextWrapped(LOCT("Placement and look-at connect to the Target of a TransformConstraint. Creating a point or selecting an existing TargetPoint also connects it to that constraint."));
     ImGui::TextWrapped(LOCT("The constraint moves the owner's Transform, so place the point at an independent root or sibling position, not on the owner itself or its children."));
     auto* constraint = owner.GetComponent<scene::TransformConstraintComponent>();
     const auto targetGuid = constraint ? Guid(*ctx.activeScene, constraint->target) : std::string{};
@@ -177,7 +177,7 @@ bool DrawAnchor(EditorContext& ctx, InspectorState& state, scene::GameObject& ow
         ImGui::TextWrapped(LOCT("Status: connection target not found. The saved GUID is kept: %s"), targetGuid.c_str());
     } else {
         ImGui::TextWrapped(LOCT("Status: connected - %s (%s)"), target->name.c_str(),
-            target->GetComponent<scene::TargetPointComponent>() ? "TargetPoint" : "通常のGameObject");
+            target->GetComponent<scene::TargetPointComponent>() ? "TargetPoint" : LOCT("Ordinary GameObject"));
         auto selectArgs = Args(owner, "constraint");
         if (Button(ctx, state, LOC("Select Connection Target"), "target_point.select_reference", selectArgs)) {
             return true;
@@ -280,46 +280,46 @@ bool DrawTargetPointReferenceInspector(EditorContext& ctx, scene::GameObject& ob
         ImGui::TextWrapped(LOCT("The Scene is in a state that cannot be edited right now, so creating, connecting and disconnecting control points and gizmo editing are disabled."));
     }
     if (!state.message.empty()) {
-        ImGui::TextWrapped("%s", state.message.c_str());
+        ImGui::TextWrapped("%s", LOCT(state.message.c_str()));
     }
     if (follow)
-        if (DrawSlot(ctx, state, "Camera追従先", Args(object, "camera_follow"), Guid(*ctx.activeScene, follow->target),
+        if (DrawSlot(ctx, state, "Camera Follow Target", Args(object, "camera_follow"), Guid(*ctx.activeScene, follow->target),
             LOCT("You can select an existing GameObject or a bone GameObject. This reference moves the camera, so place the follow target at the root or as a sibling instead of making it a child of this Camera."),
             LOCT("Not connected. Create one or select an existing follow target."))) {
             return true;
         }
     if (hasConstraintSlot)
-        if (DrawSlot(ctx, state, "Transform制約の目標", Args(object, "constraint"), Guid(*ctx.activeScene, constraint->target),
+        if (DrawSlot(ctx, state, "Transform Constraint Target", Args(object, "constraint"), Guid(*ctx.activeScene, constraint->target),
             LOCT("You can select an existing GameObject or a bone GameObject. When the constraint moves the owner, place the target at the root or as a sibling instead of making it a descendant of the owner."),
             LOCT("Not connected. Connecting a target makes the selected constraint drive the owner."))) {
             return true;
         }
     if (beam) {
-        if (DrawSlot(ctx, state, "Beam始点", Args(object, "vfx_beam", "from"), Guid(*ctx.activeScene, beam->fromEntity),
+        if (DrawSlot(ctx, state, "Beam Start", Args(object, "vfx_beam", "from"), Guid(*ctx.activeScene, beam->fromEntity),
             LOCT("A GameObject or bone GameObject can be the start. To follow a moving part, you can place it as a child of that part."),
             LOCT("Not connected. Create a start point or select an existing Object."))) {
             return true;
         }
-        if (DrawSlot(ctx, state, "Beam終点", Args(object, "vfx_beam", "to"), Guid(*ctx.activeScene, beam->toEntity),
+        if (DrawSlot(ctx, state, "Beam End", Args(object, "vfx_beam", "to"), Guid(*ctx.activeScene, beam->toEntity),
             LOCT("A GameObject or bone GameObject can be the end. To follow a moving part, you can place it as a child of that part."),
             LOCT("Not connected. Create an end point or select an existing Object."))) {
             return true;
         }
     }
     if (line) {
-        if (DrawSlot(ctx, state, "VFX始点", Args(object, "vfx_line", "from"), Guid(*ctx.activeScene, line->fromEntity),
+        if (DrawSlot(ctx, state, "VFX Start", Args(object, "vfx_line", "from"), Guid(*ctx.activeScene, line->fromEntity),
             LOCT("A GameObject or bone GameObject can be the start. To follow a moving part, you can place it as a child of that part."),
             LOCT("Not connected. Create a start point or select an existing Object."))) {
             return true;
         }
-        if (DrawSlot(ctx, state, "VFX終点", Args(object, "vfx_line", "to"), Guid(*ctx.activeScene, line->toEntity),
+        if (DrawSlot(ctx, state, "VFX End", Args(object, "vfx_line", "to"), Guid(*ctx.activeScene, line->toEntity),
             LOCT("A GameObject or bone GameObject can be the end. To follow a moving part, you can place it as a child of that part."),
             LOCT("Not connected. Create an end point or select an existing Object."))) {
             return true;
         }
     }
     if (agent)
-        if (DrawSlot(ctx, state, "追跡対象", Args(object, "nav_agent"), Guid(*ctx.activeScene, agent->target),
+        if (DrawSlot(ctx, state, "Chase Target", Args(object, "nav_agent"), Guid(*ctx.activeScene, agent->target),
             LOCT("A GameObject or bone GameObject can be the chase target. Place it at an independent root or sibling position, not as a descendant of the Agent itself."),
             LOCT("Not connected. Create a chase target or select an existing Object."))) {
             return true;
@@ -329,7 +329,7 @@ bool DrawTargetPointReferenceInspector(EditorContext& ctx, scene::GameObject& ob
             IdScope chainId(static_cast<int>(index));
             const auto& chain = solver->chains[index];
             ImGui::Text("IK %zu : %s", index, chain.targetName.c_str());
-            if (DrawSlot(ctx, state, "IK目標", Args(object, "ik", "target", static_cast<int>(index)), chain.targetReference.guid,
+            if (DrawSlot(ctx, state, "IK Target", Args(object, "ik", "target", static_cast<int>(index)), chain.targetReference.guid,
                 LOCT("You can select a Marker, an ordinary GameObject or a bone GameObject. Put a point that follows another character under that bone, and a fixed goal at an independent position."),
                 LOCT("Not connected. Create or select the target of this IK chain."))) {
                 return true;
@@ -343,7 +343,7 @@ bool DrawTargetPointReferenceInspector(EditorContext& ctx, scene::GameObject& ob
     }
     if (warp) {
         auto args = Args(object, "motion_warp");
-        if (DrawSlot(ctx, state, "MotionWarp目標", args, warp->targetReference.guid,
+        if (DrawSlot(ctx, state, "MotionWarp Target", args, warp->targetReference.guid,
             LOCT("Only a TargetPoint can be connected. It is the point that drives the Warp, so place it at an independent root or sibling position, not as a descendant of the Warp target."),
             LOCT("Not connected. Create a TargetPoint or select an existing point."), true)) {
             return true;
@@ -364,7 +364,7 @@ bool DrawTargetPointReferenceInspector(EditorContext& ctx, scene::GameObject& ob
         }
     }
     if (lod) {
-        if (DrawSlot(ctx, state, "LOD距離判定の中心", Args(object, "lod_center"), lod->centerTarget.guid,
+        if (DrawSlot(ctx, state, "LOD Distance Center", Args(object, "lod_center"), lod->centerTarget.guid,
             LOCT("Only a TargetPoint can be connected. If the center should move with the LOD target group, place it under that root; for a fixed position, place it independently."),
             scene::ControlPointTraitsOf(*lod).inlineNumeric
                 ? LOCT("Not connected. The owner origin is currently used as the center. Create or select a TargetPoint to change the center.")

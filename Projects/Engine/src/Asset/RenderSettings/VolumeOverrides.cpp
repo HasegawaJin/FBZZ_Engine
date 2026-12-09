@@ -82,7 +82,7 @@ void ExposureOverride::Reflect(IReflector& r)
     static constexpr const char* kToneMappers[] = { "ACES (Narkowicz)", "PBR Neutral (Khronos)", "AgX", "Gran Turismo (Uchimura)" };
     r.BeginField("toneMapper", "Tone Mapper");
     r.Enum("Tone Mapper", toneMapper, kToneMappers);
-    r.Tooltip("PBR Neutral は基準色を保ち、AgX は明るい色を白へ自然に抜き、内村式は暗部と肩を別々に整えます。");
+    r.Tooltip("PBR Neutral preserves the base color, AgX rolls bright colors off naturally toward white, and the Uchimura curve shapes the shadows and the shoulder separately.");
 }
 
 /// アンチエイリアシング
@@ -306,7 +306,7 @@ void DepthOfFieldOverride::Reflect(IReflector& r)
     Range(r, "focusRange",    focusRange,    0.1f, 500.0f);
     Range(r, "blurRadius",    blurRadius,    0.0f, 32.0f, "Max Blur Radius (px)");
     Range(r, "aperture",      aperture,      0.0f, 22.0f, "Aperture (f-number)", 0.1f);
-    r.Tooltip("0 で従来の簡易ぼかし。正の値では画角から求めた焦点距離 (35 mm 判) と絞りでぼけを決め、玉ボケを描きます。望遠ほど背景が大きくぼけます。");
+    r.Tooltip("0 uses the legacy simple blur. Positive values derive the blur from the focal length (35 mm equivalent) computed from the field of view and the aperture, and render bokeh balls. Longer lenses blur the background more.");
     static constexpr const char* kFocusModes[] = { "Fixed Distance", "Screen Center" };
     r.BeginField("autoFocus", "Focus");
     r.Enum("Focus", autoFocus, kFocusModes);
@@ -384,7 +384,7 @@ void FogOverride::Apply(renderer::VolumeSettings& target, float weight) const
 void FogOverride::Reflect(IReflector& r)
 {
     Range(r, "density", density, 0.0f, 1.0f, "Density (1/m)", 0.0001f);
-    r.Tooltip("0.0100 では、霧の開始位置から 100 m 奥で背景光が約 37% 通ります。");
+    r.Tooltip("At 0.0100, about 37% of the background light passes through 100 m beyond the fog start.");
     Range(r, "farDistance", farDistance, 0.0f, 10000.0f, "Start Distance (m)");
     Color3(r, "color", color);
     static constexpr const char* kFogColorSources[] = { "Exponential", "Atmosphere" };
@@ -411,7 +411,7 @@ void VolumetricLightOverride::Apply(renderer::VolumeSettings& target, float weig
 void VolumetricLightOverride::Reflect(IReflector& r)
 {
     Range(r, "scattering", scattering, 0.0f, 1.0f, "Anisotropy (g)");
-    r.Tooltip("0 は全方向に均等。上げるほど光源に向けた視線で強くなります。");
+    r.Tooltip("0 is uniform in all directions. Higher values get stronger when looking toward the light source.");
     Range(r, "intensity", intensity, 0.0f, 8.0f, "Intensity (×)");
     Color3(r, "tint", tint);
     Range(r, "minDistance", minDistance, 0.0f, 500.0f, "Start Distance (m)");
@@ -419,7 +419,7 @@ void VolumetricLightOverride::Reflect(IReflector& r)
     Range(r, "maxDistance", maxDistance, 1.0f, 4000.0f, "Max Distance (m)");
     Range(r, "edgeFade", edgeFade, 0.0f, 1.0f, "Edge Fade (0–1)");
     Range(r, "density", density, 0.0f, 0.2f, "Extinction (1/m)", 0.0001f);
-    r.Tooltip("光芒がカメラへ届くまでの消散。0 は距離による消散なし。");
+    r.Tooltip("Attenuation of the light shafts before they reach the camera. 0 means no distance attenuation.");
     Range(r, "heightFalloff", heightFalloff, 0.0f, 0.5f, "Height Falloff (1/m)", 0.0001f);
     Range(r, "heightStart", heightStart, -500.0f, 500.0f, "Base Height (m)");
     Integer(r, "steps", steps, 4, 128);
@@ -445,15 +445,15 @@ void FroxelFogOverride::Apply(renderer::VolumeSettings& target, float weight) co
 void FroxelFogOverride::Reflect(IReflector& r)
 {
     Range(r, "density", density, 0.0f, 0.5f, "Density (1/m)", 0.0001f);
-    r.Tooltip("均一な霧では 0.0100 で 100 m 進むと背景光が約 37% 通ります。");
+    r.Tooltip("In uniform fog, at 0.0100, about 37% of the background light passes through after 100 m.");
     Color3(r, "albedo",   albedo);
     Color3(r, "emissive", emissive);
     Range(r, "anisotropy", anisotropy, -0.95f, 0.95f, "Anisotropy (g)");
-    r.Tooltip("0 は全方向に均等。正の値は逆光側、負の値は順光側の散乱を強めます。");
+    r.Tooltip("0 is uniform in all directions. Positive values strengthen back-lit scattering and negative values strengthen front-lit scattering.");
     Range(r, "lightScattering", lightScattering, 0.0f, 8.0f, "Light Scattering (×)");
-    r.Tooltip("太陽・点光源・スポットなどが霧を照らす強さ。1 が基準、2 で散乱光が 2 倍になります。");
+    r.Tooltip("How strongly the sun, point lights, spot lights and so on light the fog. 1 is the baseline; 2 doubles the scattered light.");
     Range(r, "heightFalloff", heightFalloff, 0.0f, 0.5f, "Height Falloff (1/m)", 0.0001f);
-    r.Tooltip("基準高度より上で霧が薄くなる速さ。0.0100 では 100 m 上で密度が約 37% になります。");
+    r.Tooltip("How fast the fog thins above the reference height. At 0.0100, the density is about 37% at 100 m above it.");
     Range(r, "heightStart", heightStart, -500.0f, 500.0f, "Base Height (m)");
     Range(r, "nearDistance", nearDistance, 0.01f, 10.0f, "Near Distance (m)");
     Range(r, "farDistance", farDistance, 1.0f, 500.0f, "Far Distance (m)");

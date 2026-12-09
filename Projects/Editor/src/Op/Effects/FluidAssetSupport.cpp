@@ -115,7 +115,7 @@ public:
             }
             accepted += label;
         }
-        m_error = "'" + m_target + "' は " + accepted + " のいずれか (または添字の数値) を指定してください";
+        m_error = "'" + m_target + "' must be one of " + accepted + " (or a numeric index).";
     }
 
 private:
@@ -297,7 +297,7 @@ private:
         std::error_code ec;
         std::filesystem::create_directories(m_file.parent_path(), ec);
         if (!asset::SaveFluidRecipe(FluidAbsolutePath(m_file), recipe)) {
-            reason = ".fluid を書き込めません: " + m_requestedPath;
+            reason = "Cannot write the .fluid: " + m_requestedPath;
             return false;
         }
         m_before = before;
@@ -393,17 +393,17 @@ bool ResolveFluidPath(const EditorContext& ctx, const std::string& requested,
                       std::filesystem::path& outFile, std::string& outRelative, OpResult& err)
 {
     if (ctx.projectRoot.empty()) {
-        err = OpResult::Err("NO_PROJECT", "projectRoot が未設定です");
+        err = OpResult::Err("NO_PROJECT", "projectRoot is not set.");
         return false;
     }
     std::error_code ec;
     if (!ResolveProjectFile(ctx, requested, outFile, outRelative)
         || std::filesystem::is_directory(outFile, ec)) {
-        err = OpResult::Err("BAD_PATH", "projectRoot 配下の .fluid を指定してください: " + requested);
+        err = OpResult::Err("BAD_PATH", "Specify a .fluid under projectRoot: " + requested);
         return false;
     }
     if (asset::ClassifyAssetExtension(util::path_util::ToUtf8(outFile.extension())) != asset::AssetKind::Fluid) {
-        err = OpResult::Err("BAD_PATH", ".fluid のパスを指定してください: " + requested);
+        err = OpResult::Err("BAD_PATH", "Specify a .fluid path: " + requested);
         return false;
     }
     return true;
@@ -414,12 +414,12 @@ bool LoadFluidAt(const std::filesystem::path& file, const std::string& relative,
 {
     std::error_code ec;
     if (!std::filesystem::is_regular_file(file, ec)) {
-        err = OpResult::Err("FLUID_NOT_FOUND", ".fluid が見つかりません: " + relative);
+        err = OpResult::Err("FLUID_NOT_FOUND", ".fluid not found: " + relative);
         return false;
     }
     std::string reason;
     if (!asset::LoadFluidRecipe(FluidAbsolutePath(file), outRecipe, &reason)) {
-        err = OpResult::Err("FLUID_READ_FAILED", ".fluid を読み取れません: " + relative
+        err = OpResult::Err("FLUID_READ_FAILED", "Cannot read the .fluid: " + relative
                            + (reason.empty() ? std::string{} : " (" + reason + ")"));
         return false;
     }
@@ -562,12 +562,12 @@ bool ApplyFluidFields(fluid::FluidRecipe& recipe, const OpData& fields,
         return text;
     };
     if (!report.unknown.empty()) {
-        err = OpResult::Err("UNKNOWN_FIELD", "未知のキー: " + join(report.unknown)
-                           + " (fluid_schema で項目名を確認してください。何も書き込んでいません)");
+        err = OpResult::Err("UNKNOWN_FIELD", "Unknown key: " + join(report.unknown)
+                           + " (check item names with fluid_schema. Nothing was written)");
         return false;
     }
     if (!report.errors.empty()) {
-        err = OpResult::Err("TYPE_MISMATCH", join(report.errors) + " (何も書き込んでいません)");
+        err = OpResult::Err("TYPE_MISMATCH", join(report.errors) + " (nothing was written)");
         return false;
     }
     recipe = std::move(working);
@@ -601,7 +601,7 @@ bool CheckFluidTextureSources(const EditorContext& ctx, const fluid::FluidRecipe
         }
         const std::string key = "source." + std::to_string(check.index) + ".texture";
         if (source.texture.empty()) {
-            outWarnings.push_back(key + " is empty (shape=texture は画像が無いと何も湧きません)");
+            outWarnings.push_back(key + " is empty (shape=texture emits nothing without an image)");
             continue;
         }
         // Sprite 参照 (`<画像>::sprite::<ID>`) は元画像を確かめ、コマの在処は別に見る。
@@ -619,7 +619,7 @@ bool CheckFluidTextureSources(const EditorContext& ctx, const fluid::FluidRecipe
         std::string relative;
         if (!ResolveProjectFile(ctx, imagePath, file, relative)) {
             if (check.textureWritten) {
-                err = OpResult::Err("BAD_PATH", key + " は projectRoot 相対の画像パスで指定してください (例 \"Assets/Textures/Logo.png\"。何も書き込んでいません): "
+                err = OpResult::Err("BAD_PATH", key + " must be a projectRoot-relative image path (e.g. \"Assets/Textures/Logo.png\"; nothing was written): "
                                    + source.texture);
                 return false;
             }
@@ -640,11 +640,11 @@ bool CheckFluidTextureSources(const EditorContext& ctx, const fluid::FluidRecipe
         asset::TextureImportSettings settings;
         if (!asset::GetCachedTextureImportSettings(image, settings)) {
             outWarnings.push_back("sprite meta not found: " + relative
-                                  + " (" + key + " — Texture Type を Sprite にしてください)");
+                                  + " (" + key + " - set Texture Type to Sprite)");
         } else if (asset::FindSprite(settings, spriteToken) == nullptr
                    && !IsImplicitSingleSprite(image, spriteToken)) {
             outWarnings.push_back("sprite not found: " + spriteToken + " in " + relative
-                                  + " (" + key + " — sprite_list で ID を確かめてください)");
+                                  + " (" + key + " - check the ID with sprite_list)");
         }
     }
     return true;
@@ -655,8 +655,8 @@ void AppendFluidEditorWarning(const std::filesystem::path& file, std::vector<std
     if (!FluidDocument::HasUnsavedChanges(FluidAbsolutePath(file))) {
         return;
     }
-    warnings.emplace_back("この .fluid は Fluid Editor が未保存の変更を抱えたまま開いています。"
-                          "人が保存すると今の書き込みは消えます (エディター側で Reload を選んでください)");
+    warnings.emplace_back("This .fluid is open in the Fluid Editor with unsaved changes."
+                          "If a person saves, the current write is lost (choose Reload on the editor side).");
 }
 
 std::unique_ptr<ICommand> MakeFluidWriteCommand(EditorContext& ctx, std::string label, const std::filesystem::path& file,

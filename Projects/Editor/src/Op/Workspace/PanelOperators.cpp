@@ -76,7 +76,7 @@ void BuildOutputPanel::OnRegisterOperators(OperatorRegistry& registry)
     inspect.label = "Inspect Build Output";
     inspect.category = "Build";
     inspect.kind = OpKind::Query;
-    inspect.desc = "ビルド履歴、選択中の診断と生ログ、最新ビルドの生ログを返す。";
+    inspect.desc = "Returns the build history, the selected diagnostics and raw log, and the raw log of the latest build.";
     inspect.poll = [](const OpContext& context, const OpArgs&) { return context.ctx.buildConsole != nullptr; };
     inspect.exec = [this](OpContext& context, const OpArgs&) {
         const auto& console = *context.ctx.buildConsole;
@@ -145,7 +145,7 @@ void BuildOutputPanel::OnRegisterOperators(OperatorRegistry& registry)
     control.label = "Control Build Output";
     control.category = "Build";
     control.kind = OpKind::Action;
-    control.desc = "履歴と表示を操作する。filterはlistと絞り込み、open_sourceは診断のindexを指定。";
+    control.desc = "Operates on the history and display. filter filters the list, and open_source specifies the diagnostic index.";
     OpParam action;
     action.name = "action";
     action.enumValues = {"select", "latest", "clear", "focus_first_error", "dismiss_notification", "resize", "filter", "open_source"};
@@ -240,7 +240,7 @@ void RegisterSearchOperators(OperatorRegistry& registry)
     search.label = "Search Everything";
     search.category = "Workspace";
     search.kind = OpKind::Query;
-    search.desc = "Search Everything と同じ名前索引でシーンとアセットを検索する。";
+    search.desc = "Searches scenes and assets using the same name index as Search Everything.";
     OpParam query;
     query.name = "query";
     search.params.push_back(std::move(query));
@@ -288,7 +288,7 @@ void RegisterSearchOperators(OperatorRegistry& registry)
     focus.label = "Focus Search Object";
     focus.category = "Workspace";
     focus.kind = OpKind::Action;
-    focus.desc = "検索結果のオブジェクトを選択し、Sceneカメラをそこへ移動する。";
+    focus.desc = "Selects the object from the search results and moves the Scene camera to it.";
     OpParam node;
     node.name = "node";
     focus.params.push_back(std::move(node));
@@ -311,7 +311,7 @@ void RegisterSearchOperators(OperatorRegistry& registry)
     refresh.label = "Refresh Search Index";
     refresh.category = "Workspace";
     refresh.kind = OpKind::Action;
-    refresh.desc = "Search Everything と共有するアセット索引を作り直す。";
+    refresh.desc = "Rebuilds the asset index shared with Search Everything.";
     refresh.poll = [](const OpContext& context, const OpArgs&) { return !context.ctx.projectRoot.empty(); };
     refresh.exec = [](OpContext& context, const OpArgs&) {
         if (AssetSearch::ProjectRoot() == context.ctx.projectRoot) {
@@ -406,8 +406,8 @@ void EditorApp::RegisterPanelOperators()
         op.id       = "panel.list";
         op.label    = "List Panels";
         op.category = "Panels";
-        op.desc     = "エディターパネルの一覧と表示状態を返す。name を panel.set_visible / "
-                      "panel.focus の panel 引数へそのまま渡せる。";
+        op.desc     = "Returns the list of editor panels and their visibility. name can be passed as is to the panel argument of panel.set_visible / "
+                      "panel.focus.";
         op.kind     = OpKind::Query;
         op.exec = [this](OpContext&, const OpArgs&) -> OpResult {
             OpData panels = OpData::MakeArray();
@@ -437,17 +437,17 @@ void EditorApp::RegisterPanelOperators()
         op.id       = "panel.set_visible";
         op.label    = "Show / Hide Panel";
         op.category = "Panels";
-        op.desc     = "パネルの表示・非表示を切り替える。visible を省略すると反転する。";
+        op.desc     = "Shows or hides a panel. Toggles when visible is omitted.";
         op.kind     = OpKind::Action;
 
         OpParam panelParam;
         panelParam.name = "panel";
         panelParam.type = OpParamType::String;
-        panelParam.desc = "panel.list が返す name (または View メニュー名)";
+        panelParam.desc = "name returned by panel.list (or the View menu name)";
         OpParam visibleParam;
         visibleParam.name     = "visible";
         visibleParam.type     = OpParamType::Bool;
-        visibleParam.desc     = "省略すると現在値を反転する";
+        visibleParam.desc     = "Toggles the current value when omitted";
         visibleParam.required = false;
         op.params = { panelParam, visibleParam };
 
@@ -468,13 +468,13 @@ void EditorApp::RegisterPanelOperators()
             IPanel*           panel = FindPanelByName(name);
             if (panel == nullptr)
                 return OpResult::Err("UNKNOWN_PANEL",
-                                     "そのパネルはありません: " + name + " (panel.list で一覧できます)");
+                                     "No such panel: " + name + " (list panels with panel.list)");
 
             const bool next = args.Has("visible") ? args.GetBool("visible") : !panel->visible;
             OpResult result;
             result.noChange = (next == panel->visible);
             panel->visible  = next;
-            result.message  = next ? "表示しました" : "非表示にしました";
+            result.message  = next ? "Shown" : "Hidden";
             return result;
         };
         m_operators.Register(std::move(op));
@@ -487,15 +487,15 @@ void EditorApp::RegisterPanelOperators()
         op.id       = "panel.focus";
         op.label    = "Focus Panel";
         op.category = "Panels";
-        op.desc     = "パネルを表示し、ドッキングされたタブを前面へ出す。"
-                      "visible=true でも背面タブだと中身は描かれないため、"
-                      "内容を見せたいときはこちらを使う。";
+        op.desc     = "Shows a panel and brings the docked tab to the front."
+                      "Even with visible=true, the contents are not drawn if the tab is in the background,"
+                      "so use this when you want to show the contents.";
         op.kind     = OpKind::Action;
 
         OpParam panelParam;
         panelParam.name = "panel";
         panelParam.type = OpParamType::String;
-        panelParam.desc = "panel.list が返す name";
+        panelParam.desc = "name returned by panel.list";
         op.params = { panelParam };
 
         op.poll = [this](const OpContext&, const OpArgs& args) {
@@ -509,7 +509,7 @@ void EditorApp::RegisterPanelOperators()
             IPanel*           panel = FindPanelByName(name);
             if (panel == nullptr)
                 return OpResult::Err("UNKNOWN_PANEL",
-                                     "そのパネルはありません: " + name + " (panel.list で一覧できます)");
+                                     "No such panel: " + name + " (list panels with panel.list)");
             panel->visible = true;
             // AI バスの drain は ImGui::NewFrame の後 (EditorApp::OnUpdate) なので、
             // ここから ImGui を呼んでよい。次のフレームまで持ち越す必要がない。
@@ -526,13 +526,13 @@ void EditorApp::RegisterPanelOperators()
         op.id       = "view.set_ui_scale";
         op.label    = "Set UI Scale";
         op.category = "Viewport";
-        op.desc     = "エディター UI 全体 (フォントと余白) の倍率を設定する。設定に永続化される。";
+        op.desc     = "Sets the scale of the whole editor UI (fonts and spacing). Persisted in the settings.";
         op.kind     = OpKind::Action;
 
         OpParam scaleParam;
         scaleParam.name     = "scale";
         scaleParam.type     = OpParamType::Float;
-        scaleParam.desc     = "倍率";
+        scaleParam.desc     = "Scale";
         scaleParam.hasRange = true;
         scaleParam.minValue = kUiScaleMin;
         scaleParam.maxValue = kUiScaleMax;
@@ -554,7 +554,7 @@ void EditorApp::RegisterPanelOperators()
         op.id       = "view.reset_ui_scale";
         op.label    = "Reset UI Scale";
         op.category = "Viewport";
-        op.desc     = "UI 倍率を 1.0x へ戻す。";
+        op.desc     = "Resets the UI scale to 1.0x.";
         op.kind     = OpKind::Action;
         op.poll = [](const OpContext& c, const OpArgs&) { return c.ctx.editorUiScale != 1.0f; };
         op.exec = [](OpContext& c, const OpArgs&) -> OpResult {
@@ -573,8 +573,8 @@ void EditorApp::RegisterPanelOperators()
         op.id       = "prefab.close";
         op.label    = "Close Prefab";
         op.category = "File";
-        op.desc     = "Prefab 編集モードを抜けて元のシーンへ戻る。";
-        op.caution  = "保存していない Prefab の変更は失われる (先に scene.save で保存する)。";
+        op.desc     = "Exits Prefab edit mode and returns to the original scene.";
+        op.caution  = "Unsaved Prefab changes are lost (save first with scene.save).";
         op.kind     = OpKind::Action;
         op.poll = [](const OpContext& c, const OpArgs&) { return c.ctx.InPrefabEditMode(); };
         op.exec = [](OpContext& c, const OpArgs&) -> OpResult {

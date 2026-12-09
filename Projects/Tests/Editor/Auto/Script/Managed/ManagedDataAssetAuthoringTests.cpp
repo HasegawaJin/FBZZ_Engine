@@ -175,7 +175,7 @@ protected:
             } else {
                 ImGui::PushOverrideID(node);
                 if (std::strcmp(action, "next") == 0) {
-                    activate = ImGui::GetID("次へ");
+                    activate = ImGui::GetID("Next");
                 } else if (std::strcmp(action, "input") == 0) {
                     const std::string pageId = std::to_string(textStart);
                     ImGui::PushID(pageId.c_str());

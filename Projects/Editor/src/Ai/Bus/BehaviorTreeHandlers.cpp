@@ -140,7 +140,7 @@ bool LoadBehaviorTreeForAi(editor::EditorContext& ctx, const JsonValue& payload,
 {
     if (!ResolveProjectFile(ctx, StringField(payload, "path"), outPath, outRelative)
         || !std::filesystem::is_regular_file(outPath)) {
-        outError = OpResult::Err("BT_NOT_FOUND", "projectRoot 配下の .behaviortree を指定してください");
+        outError = OpResult::Err("BT_NOT_FOUND", "Specify a .behaviortree under projectRoot.");
         return false;
     }
     std::string error;
@@ -252,9 +252,9 @@ OpResult DoBehaviorTree(editor::EditorContext& ctx, const JsonValue& payload)
     }
     result.Set("nextNodeId", JsonValue(asset.nextNodeId));
     result.Set("hint", JsonValue(std::string(
-        "order が優先度そのもの。Selector では小さいほど先に試される。"
-        "abortMode=lowerPriority は純粋条件ノードにのみ設定でき、"
-        "これが無いと「巡回中に敵を見つけても着くまで反応しない」AI になる。")));
+        "order is the priority itself. In a Selector, smaller values are tried first. "
+        "abortMode=lowerPriority can be set only on pure condition nodes, "
+        "and without it the AI does not react to an enemy spotted during a patrol until it arrives.")));
     return OkJson(std::move(result));
 }
 
@@ -323,10 +323,10 @@ OpResult DoBehaviorTreeLint(editor::EditorContext& ctx, const JsonValue& payload
         result.Set("error", JsonValue(validateError));
     }
     result.Set("note", JsonValue(std::string(
-        "valid=false は保存が拒否される致命的な不整合 (ルートが 0/2 個・循環・子数超過)。"
-        "issues は保存できるが意図どおり動かない構成で、autoFixable=true のものは "
-        "bt.repair がまとめて直せる。compileWarnings は保存も Validate も通るが"
-        "実行時に効かないもの (解決できなかった Blackboard キー等)。")));
+        "valid=false is a fatal inconsistency that makes saving fail (0 or 2 roots, a cycle, too many children). "
+        "issues are configurations that can be saved but do not work as intended; those with autoFixable=true can be fixed together by "
+        "bt.repair. compileWarnings pass both saving and Validate, but "
+        "have no effect at runtime (for example Blackboard keys that could not be resolved).")));
     return OkJson(std::move(result));
 }
 
@@ -343,51 +343,51 @@ OpResult DoBehaviorTreeGuide()
     };
     static constexpr Rule kRules[] = {
         { "structure",
-          "Selector の子は「やりたいことの優先順位」で並べる。order が小さいほど先に試される。"
-          "戦闘 → 追跡 → 巡回 → 待機 のように、緊急度の高い枝を必ず左 (小さい order) へ置く。",
-          "BT の挙動は木の形ではなく order で決まる。並べ替えを怠ると、"
-          "「巡回が先に Success して戦闘へ入らない」という形で静かに壊れる。", "" },
+          "Order the children of a Selector by priority of intent. Smaller order values are tried first. "
+          "Always put the most urgent branch on the left (smallest order), as in combat > chase > patrol > idle. ",
+          "BT behavior is determined by order, not by the shape of the tree. If you neglect to reorder, "
+          "it breaks silently as 'patrol succeeds first and combat never starts'.", "" },
         { "structure",
-          "Sequence は AND、Selector は OR。「条件を確かめてから行動する」は "
-          "Sequence(条件, 行動) で書く。",
-          "Selector で書くと条件が Failure でも行動が実行され、条件の意味が消える。", "" },
+          "Sequence is AND and Selector is OR. 'Check a condition, then act' is written as "
+          "Sequence(condition, action). ",
+          "Written as a Selector, the action runs even when the condition fails, and the condition loses its meaning.", "" },
         { "abort",
-          "割り込みたい条件には abortMode=lowerPriority を付ける。"
-          "付けられるのは純粋条件ノード (HasTarget / IsTargetInRange / BlackboardCondition 等) だけ。",
-          "これが BT が FSM に対して優位を持つ最大の理由。無いと「巡回中にプレイヤーを"
-          "発見しても、現在のウェイポイントに着くまで反応しない」鈍い AI になる。"
-          "副作用のあるノードへ付けると、中断チェックのたびに世界が変わり木が非決定的になるため"
-          "Validate が拒否する。", "no-lower-priority-abort" },
+          "Give abortMode=lowerPriority to conditions that should interrupt. "
+          "It can be given only to pure condition nodes (HasTarget / IsTargetInRange / BlackboardCondition, etc.). ",
+          "This is the main reason BT has an edge over FSM. Without it you get a dull AI that does not react even after 'spotting the player "
+          "during a patrol until it reaches the current waypoint'. "
+          "On a node with side effects it makes the world change on every abort check and the tree non-deterministic, so "
+          "Validate rejects it.", "no-lower-priority-abort" },
         { "structure",
-          "後続の兄弟へ制御が渡らない子を途中に置かない。無限 Repeat と AlwaysRunning は "
-          "Sequence を、AlwaysSucceed と Succeeder は Selector を、そこで打ち止めにする。",
-          "木には見えているのに絶対に実行されない枝ができる。読んだ人には"
-          "「動いているはず」に見え続けるので、木を読んでも気づけない。", "unreachable-sibling" },
+          "Do not place a child in the middle that never passes control to the following siblings. An infinite Repeat and AlwaysRunning end a "
+          "Sequence, and AlwaysSucceed and Succeeder end a Selector, at that point. ",
+          "This leaves a branch that is visible in the tree but never executes. To a reader "
+          "it keeps looking as if it works, so reading the tree does not reveal it.", "unreachable-sibling" },
         { "blackboard",
-          "キーは bt.tree の blackboard に載っているものだけを使う。存在しない名前を書いても"
-          "保存は通り、Compile 時に解決できず実行時は黙って無視される。",
-          "「値を変えても行動が変わらない」としか見えず、綴り違いに最後まで気付けない。",
+          "Use only keys listed in the blackboard of bt.tree. Even a nonexistent name "
+          "passes saving, cannot be resolved at Compile time, and is silently ignored at runtime. ",
+          "It only looks like 'changing the value does not change the behavior', and the typo goes unnoticed to the end.",
           "unresolved-key" },
         { "blackboard",
-          "reserved=true のキーは PerceptionSystem 等が固定添字で書き込む。"
-          "改名も削除もしてはならない。",
-          "固定添字が前提なので、順序が変わると別のキーへ書かれる。", "" },
+          "Keys with reserved=true are written by PerceptionSystem etc. at fixed indices. "
+          "Never rename or delete them. ",
+          "They depend on fixed indices, so a changed order makes writes land on a different key.", "" },
         { "timing",
-          "Wait / Cooldown には durationRandom を入れる。",
-          "同時にスポーンした敵の待機が完全に同期すると、群れが機械的に見える。", "" },
+          "Give Wait / Cooldown a durationRandom. ",
+          "If enemies spawned at the same time wait in perfect sync, the group looks mechanical.", "" },
         { "structure",
-          "未実装の枝は AlwaysSucceed / AlwaysFail で栓をしてから木を組む。",
-          "空の Composite は「子が 0 個」として即座に結果が確定し、"
-          "組み立て途中の木が意図しない結果を返す。", "empty-composite" },
+          "Plug unimplemented branches with AlwaysSucceed / AlwaysFail before assembling the tree. ",
+          "An empty Composite has zero children, so its result is decided immediately, "
+          "and a tree under construction returns an unintended result.", "empty-composite" },
         { "fields",
-          "フィールドを書く前に bt.schema でその種別が読むものを確かめる。"
-          "名前が実在しても種別が読まなければ効かない (Wait の range、HasTarget の duration)。",
-          "保存も Validate も通るため、「設定したのに行動が変わらない」としか見えない。", "" },
+          "Before writing a field, check with bt.schema what that node type reads. "
+          "Even if the name exists, it has no effect when the type does not read it (the range of Wait, the duration of HasTarget). ",
+          "It passes both saving and Validate, so it only looks like 'I set it but the behavior does not change'.", "" },
         { "debug",
-          "動かないときは木ではなく bt.runtime を見る。status=notEvaluated は到達していない、"
-          "Blackboard の written=false は知覚側が書いていない、を意味する。",
-          "「条件が偽」「割り込めていない」「到達していない」は木からも画面からも区別できず、"
-          "推測で直すと別の箇所を壊す。", "" },
+          "When it does not work, look at bt.runtime rather than the tree. status=notEvaluated means it was not reached, "
+          "and written=false on a Blackboard key means the perception side has not written it. ",
+          "'The condition is false', 'it cannot interrupt' and 'it is not reached' cannot be told apart from the tree or the screen, "
+          "and fixing by guesswork breaks another place.", "" },
     };
 
     // 代表的な骨格。ゼロから積むより、この形に沿わせたほうが確実に動く。
@@ -400,10 +400,10 @@ OpResult DoBehaviorTreeGuide()
           "Selector[ Sequence(HasTarget[abort=lowerPriority], Selector(Sequence(IsTargetInRange, LookAt, PlayAnimation), MoveTo)), "
           "Sequence(Patrol, Wait) ]" },
         { "Chaser",
-          "Selector[ Sequence(IsHealthBelow[abort=lowerPriority], MoveTo(逃走点)), "
+          "Selector[ Sequence(IsHealthBelow[abort=lowerPriority], MoveTo(escape point)), "
           "Sequence(HasLineOfSight[abort=lowerPriority], MoveTo(chase=true)), Wait ]" },
         { "Turret",
-          "Selector[ Sequence(IsTargetInRange[abort=lowerPriority], LookAt, Cooldown(PlayAnimation)), LookAt(初期方向) ]" },
+          "Selector[ Sequence(IsTargetInRange[abort=lowerPriority], LookAt, Cooldown(PlayAnimation)), LookAt(initial direction) ]" },
     };
 
     JsonValue rules = JsonValue::MakeArray();
@@ -445,12 +445,12 @@ OpResult DoBehaviorTreeGuide()
     // どの順で呼ぶかを規約と一緒に返す。BT は「木としては正しいが意図どおり
     // 動かない」壊れ方をするため、静的検査と実行状態の両方で挟む必要がある。
     result.Set("workflow", JsonValue(std::string(
-        "1. bt.templateCatalog / bt.template.apply で動く骨格を取り込む "
-        "(ゼロから積むより確実で abortMode やキーまで持ち込める)。"
-        "2. bt.schema でその種別が読むフィールドを確かめてから bt.node.setField。"
-        "3. bt.lint → autoFixable=true は bt.repair でまとめて直す。"
-        "4. play_control(start) → bt.runtime で「到達しているか」「条件が真か」を確かめる。"
-        "5. bt.diff で編集前後の木の意味の変化を確認する。")));
+        "1. Import a working skeleton with bt.templateCatalog / bt.template.apply "
+        "(more reliable than stacking from scratch, and it brings abortMode and keys along). "
+        "2. Check with bt.schema which fields the type reads, then use bt.node.setField. "
+        "3. bt.lint; fix autoFixable=true items together with bt.repair. "
+        "4. play_control(start), then check with bt.runtime whether each node is reached and whether each condition is true. "
+        "5. Use bt.diff to confirm how the meaning of the tree changed before and after the edit.")));
     return OkJson(std::move(result));
 }
 
@@ -526,16 +526,16 @@ OpResult DoBehaviorTreeSchema(const JsonValue& payload)
         nodeTypes.Push(std::move(entry));
     }
     if (!filter.empty() && nodeTypes.AsArray().empty()) {
-        return OpResult::Err("BAD_ARG", "未知の BT nodeType です: " + filter);
+        return OpResult::Err("BAD_ARG", "Unknown BT nodeType: " + filter);
     }
 
     JsonValue result = JsonValue::MakeObject();
     result.Set("fields", std::move(fields));
     result.Set("nodeTypes", std::move(nodeTypes));
     result.Set("note", JsonValue(std::string(
-        "appliesTo は「ランタイムが実際に読むか」で決めてある (Inspector の見た目ではない)。"
-        "ここに載っていない組み合わせを bt.node.setField へ渡すと "
-        "BT_FIELD_NOT_APPLICABLE で拒否される。")));
+        "appliesTo is decided by whether the runtime actually reads the field (not by how the Inspector looks). "
+        "Passing a combination that is not listed here to bt.node.setField is "
+        "rejected with BT_FIELD_NOT_APPLICABLE.")));
     return OkJson(std::move(result));
 }
 
@@ -555,15 +555,15 @@ OpResult DoBehaviorTreeNodeField(editor::EditorContext& ctx, const JsonValue& pa
     const int nodeId = payload.Find("nodeId") != nullptr ? payload.Find("nodeId")->AsInt() : 0;
     const fbzz::ai::BTNodeDef* node = asset.FindNode(nodeId);
     if (node == nullptr) {
-        return OpResult::Err("BT_NODE_NOT_FOUND", "ノードが見つかりません");
+        return OpResult::Err("BT_NODE_NOT_FOUND", "Node not found.");
     }
 
     const std::string field = StringField(payload, "field");
     JsonValue values = JsonValue::MakeArray();
     if (!field.empty()) {
         if (btdoc::FindFieldSpec(field) == nullptr)
-            return OpResult::Err("BT_UNKNOWN_FIELD", "未知のフィールドです: " + field
-                                + " (bt.schema の fields を参照してください)");
+            return OpResult::Err("BT_UNKNOWN_FIELD", "Unknown field: " + field
+                                + " (see fields in bt.schema)");
         JsonValue entry = JsonValue::MakeObject();
         entry.Set("field", JsonValue(field));
         entry.Set("value", BTFieldValueJson(*node, field));
@@ -590,8 +590,8 @@ OpResult DoBehaviorTreeNodeField(editor::EditorContext& ctx, const JsonValue& pa
     result.Set("nodeType", JsonValue(std::string(fbzz::ai::BTNodeTypeName(node->type))));
     result.Set("values", std::move(values));
     result.Set("note", JsonValue(std::string(
-        "value は bt.node.setField の value と同じ表現なので、読んで一部だけ変えて書き戻せる。"
-        "appliesToType=false はその種別のランタイムが読まないフィールド (保存されても効かない)。")));
+        "value has the same representation as the value of bt.node.setField, so you can read it, change only part of it, and write it back. "
+        "appliesToType=false marks a field the runtime of that type does not read (it is saved but has no effect).")));
     return OkJson(std::move(result));
 }
 
@@ -601,7 +601,7 @@ OpResult DoBehaviorTreeNodeField(editor::EditorContext& ctx, const JsonValue& pa
 OpResult DoBehaviorTreeRuntime(editor::EditorContext& ctx, const JsonValue& payload)
 {
     if (ctx.activeScene == nullptr) {
-        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "No active scene.");
     }
 
     // path 省略時は「今走っている BT を 1 体」。指定時はその木を使う
@@ -652,8 +652,8 @@ OpResult DoBehaviorTreeRuntime(editor::EditorContext& ctx, const JsonValue& payl
         // 「木が悪い」のか「そもそも走っていない」のかを取り違えさせない。
         result.Set("active", JsonValue(false));
         result.Set("reason", JsonValue(std::string(
-            "条件に一致する、実行中の BehaviorTreeComponent がありません。"
-            "play_control(start) で Play へ入るか、agents から id を選び直してください。")));
+            "No running BehaviorTreeComponent matches the condition. "
+            "Enter Play with play_control(start), or choose an id again from agents.")));
         return OkJson(std::move(result));
     }
 
@@ -756,10 +756,10 @@ OpResult DoBehaviorTreeRuntime(editor::EditorContext& ctx, const JsonValue& payl
     result.Set("blackboard", std::move(blackboard));
     result.Set("compileWarnings", std::move(compileWarnings));
     result.Set("note", JsonValue(std::string(
-        "nodes は DFS pre-order (index が小さいほど高優先度)。status=notEvaluated は"
-        "「今回の tick で到達しなかった」= 上位の枝で決着した、を意味する。"
-        "written=false のキーは一度も書かれていないので、条件が偽なのは"
-        "木ではなく知覚側 (PerceptionSystem / スクリプト) の問題。")));
+        "nodes are in DFS pre-order (smaller index means higher priority). status=notEvaluated means "
+        "'not reached on this tick', that is, it was settled by a higher branch. "
+        "A key with written=false has never been written, so a false condition "
+        "is a problem on the perception side (PerceptionSystem / script), not in the tree.")));
     return OkJson(std::move(result));
 }
 
@@ -779,7 +779,7 @@ OpResult DoBehaviorTreeDiff(editor::EditorContext& ctx, const JsonValue& payload
     fbzz::ai::BehaviorTreeAsset target;
     OpResult error;
     if (StringField(payload, "base").empty() || StringField(payload, "target").empty()) {
-        return OpResult::Err("BAD_ARG", "base と target が必要です");
+        return OpResult::Err("BAD_ARG", "base and target are required.");
     }
     if (!load("base", payload, base, error)) {
         return error;
@@ -887,8 +887,8 @@ OpResult DoBehaviorTreeDiff(editor::EditorContext& ctx, const JsonValue& payload
     result.Set("addedKeys", std::move(keysAdded));
     result.Set("removedKeys", std::move(keysRemoved));
     result.Set("note", JsonValue(std::string(
-        "editorX / editorY は挙動に無関係なので差分に含めない。"
-        "parentId と order の変化は木の意味そのものが変わったことを示す。")));
+        "editorX / editorY are unrelated to behavior, so they are not included in the diff. "
+        "A change in parentId or order indicates that the meaning of the tree itself has changed.")));
     return OkJson(std::move(result));
 }
 
@@ -942,8 +942,8 @@ OpResult DoBehaviorTreeTemplateCatalog(editor::EditorContext& ctx)
     JsonValue result = JsonValue::MakeObject();
     result.Set("templates", std::move(templates));
     result.Set("usage", JsonValue(std::string(
-        "bt.template.apply(template=<name>, path=<書き出し先.behaviortree>) で取り込む。"
-        "取り込み後は bt.lint → bt.node.setField で用途に合わせて調整する。")));
+        "Import with bt.template.apply(template=<name>, path=<output .behaviortree>). "
+        "After importing, adjust it for your purpose with bt.lint and bt.node.setField.")));
     return OkJson(std::move(result));
 }
 
@@ -954,7 +954,7 @@ bool ReadBehaviorTreeArguments(const editor::EditorContext&, const EditorOperato
                                OpArgs& args, OpResult& err)
 {
     if (StringField(payload, "path").empty()) {
-        err = OpResult::Err("BT_NOT_FOUND", "projectRoot 配下の .behaviortree を指定してください");
+        err = OpResult::Err("BT_NOT_FOUND", "Specify a .behaviortree under projectRoot.");
         return false;
     }
     CopyDeclaredArguments(op, payload, args, DeclaredArgumentMode::CoerceIntAndBool);

@@ -56,7 +56,7 @@ EditorOperator MakeToggleBase(const char* id, const char* label, const char* des
     OpParam enabledParam;
     enabledParam.name     = "enabled";
     enabledParam.type     = OpParamType::Bool;
-    enabledParam.desc     = "省略すると現在値を反転する";
+    enabledParam.desc     = "If omitted, the current value is toggled.";
     enabledParam.required = false;
     op.params = { enabledParam };
     return op;
@@ -66,7 +66,7 @@ OpResult ApplyToggle(bool& value, const OpArgs& args)
 {
     value = args.Has("enabled") ? args.GetBool("enabled") : !value;
     OpResult result;
-    result.message = value ? "有効にしました" : "無効にしました";
+    result.message = value ? "Enabled." : "Disabled.";
     return result;
 }
 
@@ -102,7 +102,7 @@ EditorOperator MakeDebugViewToggle(const char* id, const char* label, const char
 EditorOperator MakeShadowToggle()
 {
     EditorOperator op = MakeToggleBase("render.shadow_enabled", "Shadows",
-        "シャドウマップの有効・無効。アセット割当時の品質設定は Inspector で編集する。");
+        "Enables or disables shadow maps. Quality settings for an assigned asset are edited in the Inspector.");
     const auto playing = [](const OpContext& context) {
         return context.ctx.playMode && !context.ctx.playMode->IsInEditor();
     };
@@ -118,14 +118,14 @@ EditorOperator MakeShadowToggle()
         if (playing(context)) {
             auto* runtime = core::Application::Get().GetActiveRenderSettings();
             if (!runtime) {
-                return OpResult::Err("NO_RUNTIME_SETTINGS", "実行中の描画設定がありません");
+                return OpResult::Err("NO_RUNTIME_SETTINGS", "No runtime render settings are available.");
             }
             return ApplyToggle(runtime->shadowEnabled, args);
         }
         renderer::RenderSettings resolved;
         if (asset::ResolveRenderPipelineSettings(context.ctx.projectSettings.render,
             context.ctx.projectSettings.renderPipelineAssetPath, resolved)) {
-            return OpResult::Err("PIPELINE_ASSET_OWNS_SETTING", "影の品質設定は Render Pipeline Asset の Inspector で編集してください");
+            return OpResult::Err("PIPELINE_ASSET_OWNS_SETTING", "Edit the shadow quality settings in the Inspector of the Render Pipeline Asset.");
         }
         return ApplyToggle(context.ctx.projectSettings.render.shadowEnabled, args);
     };
@@ -151,11 +151,11 @@ EditorOperator MakeDirectionalShadowMode()
     op.category = "Render";
     op.kind = OpKind::Mutation;
     op.undoLabel = op.label;
-    op.desc = "方向ライトの影モードと最大距離を設定する。Cached Far Cascade は Play 中の中遠景カスケードを再利用する。";
+    op.desc = "Sets the shadow mode and maximum distance of a directional light. Cached Far Cascade reuses the mid and far cascades during Play.";
     OpParam node;
     node.name = "node";
     node.type = OpParamType::NodeId;
-    node.desc = "方向ライトの GameObject ID。省略時は選択中のライト。";
+    node.desc = "GameObject ID of the directional light. Defaults to the selected light.";
     node.required = false;
     OpParam mode;
     mode.name = "mode";
@@ -163,7 +163,7 @@ EditorOperator MakeDirectionalShadowMode()
     OpParam distance;
     distance.name = "distance";
     distance.type = OpParamType::Float;
-    distance.desc = "影の最大距離 [m]。0 は描画設定の値を使用。省略時は現在値を保持。";
+    distance.desc = "Maximum shadow distance [m]. 0 uses the render settings value. If omitted, the current value is kept.";
     distance.required = false;
     distance.hasRange = true;
     distance.minValue = 0.0f;
@@ -189,7 +189,7 @@ EditorOperator MakeDirectionalShadowMode()
         auto& ctx = context.ctx;
         auto* object = resolve(ctx, args);
         if (!object) {
-            return OpResult::Err("NO_DIRECTIONAL_LIGHT", "編集可能な方向ライトを選択してください");
+            return OpResult::Err("NO_DIRECTIONAL_LIGHT", "Select an editable directional light.");
         }
         const auto* light = object->GetComponent<Light>();
         const auto modeName = args.GetString("mode");
@@ -204,7 +204,7 @@ EditorOperator MakeDirectionalShadowMode()
         const auto nextDistance = setDistance
             ? args.GetFloat("distance", std::numeric_limits<float>::quiet_NaN()) : light->shadowDistance;
         if (setDistance && !std::isfinite(nextDistance)) {
-            return OpResult::Err("BAD_ARG", "distance は有限の距離で指定してください");
+            return OpResult::Err("BAD_ARG", "distance must be a finite distance.");
         }
         struct Values {
             Light::ShadowMode mode; ///< 影のモード。
@@ -235,7 +235,7 @@ EditorOperator MakeDirectionalShadowMode()
                                const Values& expected, const Values& values, std::string& reason) {
             if (ctx.activeScene != owner || owner->GetRenderSceneGeneration() != sceneGeneration
                 || owner->GetComponentLifetime<Light>(entity) != lifetime) {
-                reason = "方向ライトまたはシーンが変わっています。";
+                reason = "The directional light or the scene has changed.";
                 return false;
             }
             auto* target = owner->GetComponent<Light>(entity);
@@ -243,7 +243,7 @@ EditorOperator MakeDirectionalShadowMode()
                 || (changeMode && target->shadowMode != expected.mode)
                 || (changeDistance && target->shadowDistance != expected.distance
                     && !(std::isnan(target->shadowDistance) && std::isnan(expected.distance)))) {
-                reason = "方向ライトの影設定が別の操作で変わっています。";
+                reason = "The directional light's shadow settings were changed by another operation.";
                 return false;
             }
             if (changeMode) {
@@ -294,7 +294,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         op.category = "Render";
         op.kind = OpKind::Mutation;
         op.undoLabel = op.label;
-        op.desc = "選択中の水面の主うねりが進む角度。+X が 0°、+Z が 90°。";
+        op.desc = "Angle in which the primary swell of the selected water surface travels. +X is 0 degrees and +Z is 90 degrees.";
         OpParam heading;
         heading.name = "heading";
         heading.type = OpParamType::Float;
@@ -314,7 +314,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
             auto* object = resolve(ctx);
             const float heading = args.GetFloat("heading", std::numeric_limits<float>::quiet_NaN());
             if (!object || !std::isfinite(heading)) {
-                return OpResult::Err("BAD_ARG", "水面と有限な波の進行角度を指定してください。");
+                return OpResult::Err("BAD_ARG", "Specify a water surface and a finite wave travel angle.");
             }
             using Water = scene::WaterComponent;
             const auto& authoring = object->GetComponent<Water>()->waveAuthoring;
@@ -336,7 +336,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
                     && scene->GetComponentLifetime<Water>(entity) == lifetime ? scene->GetComponent<Water>(entity) : nullptr;
                 if (!water || water->waveAuthoring.overrideHeading != expected.first
                     || (expected.first && water->waveAuthoring.headingDegrees != expected.second)) {
-                    reason = "水面または主うねりの方向が別の操作で変わっています。";
+                    reason = "The water surface or the primary swell direction was changed by another operation.";
                     return false;
                 }
                 water->waveAuthoring.overrideHeading = next.first;
@@ -524,7 +524,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         op.label="Instance Drawing";
         op.category="Render";
         op.kind=OpKind::Action;
-        op.desc="共有配置を通常描画・CPU選別インスタンス・GPU選別間接描画で比較する。Playでは一時設定。";
+        op.desc="Compares shared placements drawn normally, as CPU-culled instances, and as GPU-culled indirect draws. Temporary setting during Play.";
         OpParam mode;
         mode.name="mode";
         mode.type=OpParamType::String;
@@ -534,15 +534,15 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         op.exec=[](OpContext& context,const OpArgs& args)->OpResult {
             const auto mode=args.GetString("mode","cpu_instanced");
             if (mode!="individual" && mode!="cpu_instanced" && mode!="gpu") {
-                return OpResult::Err("BAD_INSTANCE_MODE","modeはindividual / cpu_instanced / gpuです");
+                return OpResult::Err("BAD_INSTANCE_MODE","mode must be individual / cpu_instanced / gpu.");
             }
             if (mode=="gpu" && !core::Application::Get().GetRenderer().SupportsIndirectDraw()) {
-                return OpResult::Err("UNSUPPORTED_INSTANCE_MODE","このbackendは間接描画に対応していません");
+                return OpResult::Err("UNSUPPORTED_INSTANCE_MODE","This backend does not support indirect drawing.");
             }
             const bool playing=context.ctx.playMode && !context.ctx.playMode->IsInEditor();
             auto* settings=playing ? core::Application::Get().GetActiveRenderSettings() : &context.ctx.projectSettings.render;
             if (!settings) {
-                return OpResult::Err("NO_RUNTIME_SETTINGS","描画設定がありません");
+                return OpResult::Err("NO_RUNTIME_SETTINGS","No render settings are available.");
             }
             settings->gpuInstancing=mode!="individual";
             settings->bulkInstanceGpuCulling=mode=="gpu";
@@ -558,7 +558,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         op.id = "render.geometry_mode";
         op.label = "Geometry Draw Mode";
         op.category = "Render";
-        op.desc = "CPU:通常描画、Indirect:地形・水面・大量静的インスタンスのGPU描画、Mesh:高密度静的メッシュと影のMeshlet描画を比較する。Play中の変更は一時設定。";
+        op.desc = "Compares CPU: normal drawing, Indirect: GPU drawing of terrain, water and large numbers of static instances, Mesh: meshlet drawing of dense static meshes and shadows. Changes during Play are temporary.";
         op.kind = OpKind::Action;
         OpParam mode;
         mode.name = "mode";
@@ -569,20 +569,20 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
             const auto mode = args.GetString("mode", "cpu");
             if (mode != "cpu" && mode != "indirect" && mode != "mesh") {
-                return OpResult::Err("BAD_GEOMETRY_MODE", "modeはcpu / indirect / meshです");
+                return OpResult::Err("BAD_GEOMETRY_MODE", "mode must be cpu / indirect / mesh.");
             }
             auto& device = core::Application::Get().GetRenderer();
             if (mode == "indirect" && !device.SupportsIndirectDraw()) {
-                return OpResult::Err("UNSUPPORTED_GEOMETRY_MODE", "このGPU/backendは間接描画に対応していません");
+                return OpResult::Err("UNSUPPORTED_GEOMETRY_MODE", "This GPU/backend does not support indirect drawing.");
             }
             if (mode == "mesh" && !device.SupportsMeshShaders()) {
-                return OpResult::Err("UNSUPPORTED_GEOMETRY_MODE", "このGPU/backendはMesh Shaderに対応していません");
+                return OpResult::Err("UNSUPPORTED_GEOMETRY_MODE", "This GPU/backend does not support Mesh Shaders.");
             }
             const bool playing = context.ctx.playMode && !context.ctx.playMode->IsInEditor();
             auto* settings = playing ? core::Application::Get().GetActiveRenderSettings()
                 : &context.ctx.projectSettings.render;
             if (!settings) {
-                return OpResult::Err("NO_RUNTIME_SETTINGS", "描画設定がありません");
+                return OpResult::Err("NO_RUNTIME_SETTINGS", "No render settings are available.");
             }
             settings->geometryDrawMode = mode == "mesh" ? renderer::GeometryDrawMode::MESH_SHADER
                 : mode == "indirect" ? renderer::GeometryDrawMode::GPU_INDIRECT : renderer::GeometryDrawMode::CPU;
@@ -597,7 +597,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         op.id = "render.raster_geometry_mode";
         op.label = "Raster Geometry Mode";
         op.category = "Render";
-        op.desc = "草・地形・水面の List と Strip を比較する。Indexed Fiber は草だけを頂点共有 List に切り替える。";
+        op.desc = "Compares List and Strip for grass, terrain and water. Indexed Fiber switches only grass to a vertex-sharing List.";
         op.kind = OpKind::Action;
         OpParam mode;
         mode.name = "mode";
@@ -609,13 +609,13 @@ void RegisterRenderOperators(OperatorRegistry& registry)
             using renderer::RasterGeometryMode;
             const auto mode = args.GetString("mode", "list");
             if (mode != "list" && mode != "strip" && mode != "indexed_fiber") {
-                return OpResult::Err("BAD_RASTER_GEOMETRY_MODE", "modeはlist / strip / indexed_fiberです");
+                return OpResult::Err("BAD_RASTER_GEOMETRY_MODE", "mode must be list / strip / indexed_fiber.");
             }
             const bool playing = context.ctx.playMode && !context.ctx.playMode->IsInEditor();
             auto* settings = playing ? core::Application::Get().GetActiveRenderSettings()
                 : &context.ctx.projectSettings.render;
             if (!settings) {
-                return OpResult::Err("NO_RUNTIME_SETTINGS", "描画設定がありません");
+                return OpResult::Err("NO_RUNTIME_SETTINGS", "No render settings are available.");
             }
             settings->rasterGeometryMode = mode == "strip" ? RasterGeometryMode::TRIANGLE_STRIP
                 : mode == "indexed_fiber" ? RasterGeometryMode::INDEXED_FIBER_LIST : RasterGeometryMode::TRIANGLE_LIST;
@@ -630,7 +630,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         op.id = "render.local_light_mode";
         op.label = "Local Light Mode";
         op.category = "Render";
-        op.desc = "通常のクラスタ照明・全ライト評価・重要度サンプリングを同じ視点で比較する。Play中の変更は一時設定。";
+        op.desc = "Compares standard clustered lighting, evaluating all lights, and importance sampling from the same viewpoint. Changes during Play are temporary.";
         op.kind = OpKind::Action;
         OpParam mode;
         mode.name = "mode";
@@ -646,17 +646,17 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
             const std::string mode = args.GetString("mode", "sampled");
             if (mode != "sampled" && mode != "clustered" && mode != "all") {
-                return OpResult::Err("BAD_LIGHT_MODE", "modeはsampled / clustered / allです");
+                return OpResult::Err("BAD_LIGHT_MODE", "mode must be sampled / clustered / all.");
             }
             const bool playing = context.ctx.playMode && !context.ctx.playMode->IsInEditor();
             auto* settings = playing ? core::Application::Get().GetActiveRenderSettings() : &context.ctx.projectSettings.render;
             if (!settings) {
-                return OpResult::Err("NO_RUNTIME_SETTINGS", "描画設定がありません");
+                return OpResult::Err("NO_RUNTIME_SETTINGS", "No render settings are available.");
             }
             if (!playing) {
                 renderer::RenderSettings resolved;
                 if (asset::ResolveRenderPipelineSettings(*settings, context.ctx.projectSettings.renderPipelineAssetPath, resolved)) {
-                    return OpResult::Err("PIPELINE_ASSET_OWNS_SETTING", "Render Pipeline AssetのMany Lights設定を編集してください");
+                    return OpResult::Err("PIPELINE_ASSET_OWNS_SETTING", "Edit the Many Lights settings of the Render Pipeline Asset.");
                 }
             }
             if (settings->pipeline != renderer::RenderingPipeline::ForwardPlus
@@ -676,120 +676,120 @@ void RegisterRenderOperators(OperatorRegistry& registry)
     // EditorContext が正本のもの
     registry.Register(MakeContextToggle(
         "render.show_grid", "Show Grid",
-        "Scene View のグリッド表示。", &EditorContext::showGrid));
+        "Grid display in the Scene View.", &EditorContext::showGrid));
 
     registry.Register(MakeContextToggle(
         "render.show_skeleton", "Show Skeleton",
-        "スケルトンのボーンを描く。animation_get_pose の数値と絵を突き合わせる。",
+        "Draws skeleton bones. Compare the picture against the numbers from animation_get_pose.",
         &EditorContext::showSkeleton));
 
     registry.Register(MakeContextToggle(
         "render.show_light_range", "Show Light Range",
-        "ライトの影響範囲を描く。「暗い」の原因が range か intensity かを分ける。",
+        "Draws the influence range of lights. Tells apart whether 'too dark' is caused by range or intensity.",
         &EditorContext::showLightRange));
 
     registry.Register(MakeContextToggle(
         "render.show_vfx_gizmos", "Show VFX Gizmos",
-        "エミッターの発生形状と初速を描く。流れの場は render.show_flow_fields。",
+        "Draws emitter spawn shapes and initial velocities. For flow fields, see render.show_flow_fields.",
         &EditorContext::showVFXGizmos));
 
     registry.Register(MakeContextToggle(
         "render.show_flow_fields", "Show Flow Fields",
-        "FlowField の効く範囲 (球 / Baked の箱)・影響度 50% の破線球・流れの向きを描く。"
-        "channels を絞った場は破線、速度場 PNG が読めない Baked は赤い対角線。",
+        "Draws the effective range of FlowFields (sphere / Baked box), a dashed sphere at 50% influence, and the flow direction."
+        "Fields with channels restricted are dashed; Baked fields whose velocity PNG cannot be read get a red diagonal line.",
         &EditorContext::showFlowFields));
 
     registry.Register(MakeContextToggle(
         "render.show_flow_samples", "Show Flow Samples",
-        "格子点で実効流速 (環境流・重ねた場の合計) を矢印で描く。色は速さ (青→赤で 0〜10 m/s)。"
-        "範囲は選択中の FlowField、無ければカメラ前方。",
+        "Draws the effective flow velocity (ambient flow plus all overlapping fields) as arrows at grid points. Color shows speed (blue to red for 0-10 m/s)."
+        "The range is the selected FlowField, or in front of the camera if none is selected.",
         &EditorContext::showFlowSamples));
 
     registry.Register(MakeContextToggle(
         "render.show_physics_volumes", "Show Physics Volumes",
-        "VolumeComponent のトリガー形状と効果 (重力・渦・爆風・時間・磁場) の向き、duration の残りを描く。"
-        "トリガーが無い・判定できない形状の Volume は赤で出る。",
+        "Draws VolumeComponent trigger shapes, the direction of effects (gravity, vortex, blast, time, magnetic field) and the remaining duration."
+        "Volumes with no trigger or an undeterminable shape are shown in red.",
         &EditorContext::showPhysicsVolumes));
 
     registry.Register(MakeContextToggle(
         "render.show_water_flow", "Show Water Flow",
-        "全 WaterComponent の範囲・水流 (波面上の矢印)・渦・浮力の届く深さ (破線) を描く。"
-        "選択中だけの水面ギズモと違い、選択に依らず出る。",
+        "Draws the extent of all WaterComponents, water flow (arrows on the wave surface), vortices and the buoyancy depth (dashed)."
+        "Unlike the selected-only water gizmo, this is shown regardless of selection.",
         &EditorContext::showWaterFlow));
 
     registry.Register(MakeContextToggle(
         "render.show_ragdoll", "Show Ragdoll",
-        "ラグドールの剛体・関節の可動域・接触点を描く。"
-        "トルク上限に張り付いた関節が赤くなるので、どこが力負けしたかが位置で分かる。",
+        "Draws ragdoll rigid bodies, joint limits and contact points."
+        "Joints pinned at the torque limit turn red, so you can see by position where force was insufficient.",
         &EditorContext::showRagdoll));
 
     registry.Register(MakeContextToggle(
         "render.show_script_gizmos", "Show Script Gizmos",
-        "スクリプトの OnDrawGizmos / OnDrawGizmosSelected と debug.Draw* を Scene View に描く。"
-        "Game View と配布ビルドには出ない。", &EditorContext::showScriptGizmos));
+        "Draws the script's OnDrawGizmos / OnDrawGizmosSelected and debug.Draw* in the Scene View."
+        "Not shown in the Game View or in distributed builds.", &EditorContext::showScriptGizmos));
 
     registry.Register(MakeContextToggle(
         "render.skeleton_selected_only", "Skeleton: Selected Only",
-        "スケルトン表示を選択中のキャラクターだけに絞る。", &EditorContext::skeletonSelectedOnly));
+        "Restricts the skeleton display to the selected character only.", &EditorContext::skeletonSelectedOnly));
 
     registry.Register(MakeContextToggle(
         "render.show_constraints", "Show Constraints",
-        "物理拘束を描く。編集中は JointComponent の設定値 (アンカー・軸・可動域) から描く。",
+        "Draws physics constraints. While editing, they are drawn from the JointComponent settings (anchor, axis, limits).",
         &EditorContext::showConstraints));
 
     registry.Register(MakeContextToggle(
         "render.show_rigid_bodies", "Show Rigid Bodies",
-        "選択中の剛体の速度 (1 秒後の到達点)・角速度・重心を描く。", &EditorContext::showRigidBodies));
+        "Draws the velocity of the selected rigid body (position after 1 second), its angular velocity and its center of mass.", &EditorContext::showRigidBodies));
 
     registry.Register(MakeContextToggle(
         "render.show_ik", "Show IK Chains",
-        "IKSolver のチェーン・ターゲット・ポールを描く。", &EditorContext::showIK));
+        "Draws the chain, target and pole of an IKSolver.", &EditorContext::showIK));
 
     registry.Register(MakeContextToggle(
         "render.show_spring_bones", "Show Spring Bones",
-        "SpringBone の揺れ骨とコライダーを描く。", &EditorContext::showSpringBones));
+        "Draws the swaying bones and colliders of a SpringBone.", &EditorContext::showSpringBones));
 
     registry.Register(MakeContextToggle(
         "render.show_attachments", "Show Attachments",
-        "SocketAttachment / TransformConstraint の追従先への線を描く。", &EditorContext::showAttachments));
+        "Draws lines to the follow targets of SocketAttachment / TransformConstraint.", &EditorContext::showAttachments));
 
     registry.Register(MakeContextToggle(
         "render.show_vfx_paths", "Show VFX Paths",
-        "選択中の Trail / MeshTrail / LineRenderer / VFXLine / VFXBeam の経路を描く。", &EditorContext::showVFXPaths));
+        "Draws the paths of the selected Trail / MeshTrail / LineRenderer / VFXLine / VFXBeam.", &EditorContext::showVFXPaths));
 
     registry.Register(MakeContextToggle(
         "render.show_terrain_bounds", "Show Terrain Bounds",
-        "Terrain の範囲を箱で描く。", &EditorContext::showTerrainBounds));
+        "Draws the Terrain extent as a box.", &EditorContext::showTerrainBounds));
 
     registry.Register(MakeContextToggle(
         "render.show_lod_bounds", "Show LOD Bounds",
-        "LODGroup の判定球を現在の LOD 段の色で描く。", &EditorContext::showLODBounds));
+        "Draws the LODGroup bounding sphere in the color of the current LOD level.", &EditorContext::showLODBounds));
 
     registry.Register(MakeContextToggle(
         "render.show_stats", "Show Stats",
-        "Scene / Game Viewport へ描画とカリングの統計を表示する。",
+        "Shows rendering and culling statistics in the Scene / Game Viewport.",
         &EditorContext::showStats));
 
     registry.Register(MakeContextToggle(
         "render.show_scene_icons", "Show Scene Icons",
-        "Scene View のコンポーネントアイコン (ライト・カメラ・音源など)。消すとアイコンのクリック選択も止まる。",
+        "Component icons in the Scene View (lights, cameras, audio sources, etc.). Turning them off also disables click selection of the icons.",
         &EditorContext::showSceneIcons));
 
     registry.Register(MakeContextToggle(
         "render.scene_view_occlusion_culling", "Scene View Occlusion Culling",
-        "Scene View で地形と不透明メッシュによる遮蔽判定を有効にする。既定は OFF。"
-        "山や壁に隠れたメッシュ・大量配置・Fiber・水面・エフェクトの描画を省く。"
-        "境界や不透明被覆が不明な場合は描画を継続する。"
-        "Scene View はデバッグカメラで描くため CameraComponent の設定は効かず、"
-        "編集ビューでの有効・無効はここでしか切り替えられない。",
+        "Enables occlusion culling by terrain and opaque meshes in the Scene View. Default is OFF."
+        "Skips drawing meshes, mass placements, Fiber, water and effects hidden behind mountains or walls."
+        "Drawing continues when the bounds or opaque coverage are unknown."
+        "The Scene View is drawn with a debug camera, so CameraComponent settings have no effect,"
+        "and this is the only place to toggle it for the edit view.",
         &EditorContext::sceneViewOcclusionCulling));
 
     // 描画でなくスクリプト DLL の監視のため Render でなく Tools。Play 前に自動リロードを止めたい場面 (途中の再構築で NodeId が無効化) があるので切り替え手段を出す。
     {
         EditorOperator op = MakeContextToggle(
             "debug.hot_reload", "Hot Reload",
-            "スクリプト DLL の自動ホットリロード監視。OFF にすると、"
-            "編集中に勝手な再ロードでシーンが作り直されるのを防げる。",
+            "Watches for automatic hot reload of the script DLL. Turning it OFF"
+            "prevents the scene from being rebuilt by an unexpected reload while editing.",
             &EditorContext::hotReloadEnabled);
         op.category = "Tools";
         registry.Register(std::move(op));
@@ -797,8 +797,8 @@ void RegisterRenderOperators(OperatorRegistry& registry)
     {
         EditorOperator op = MakeContextToggle(
             "debug.hot_reload_sound", "Hot Reload Sound",
-            "スクリプト / シェーダーのホットリロードが終わったとき (成功・失敗) に音を鳴らす。"
-            "エディターを見ていなくても完了に気づける。",
+            "Plays a sound when a script / shader hot reload finishes (success or failure)."
+            "You notice completion even when you are not looking at the editor.",
             &EditorContext::hotReloadSound);
         op.category = "Tools";
         registry.Register(std::move(op));
@@ -807,39 +807,39 @@ void RegisterRenderOperators(OperatorRegistry& registry)
     // ProjectSettings が正本のもの
     registry.Register(MakeDebugViewToggle(
         "render.show_colliders", "Show Colliders",
-        "Collider の形状をワイヤーで描く。"
-        "「当たらない」の原因が形状かレイヤーかを切り分ける最初の一手。"
-        "緑 = 静的 / 黄 = 動く剛体 / 暗い黄 = 眠り / 紫 = トリガー。",
+        "Draws Collider shapes as wireframes."
+        "The first step to tell whether 'it does not hit' is caused by the shape or the layer."
+        "Green = static / yellow = moving rigid body / dark yellow = sleeping / purple = trigger.",
         &scene::DebugViewSettings::showColliders));
 
     registry.Register(MakeDebugViewToggle(
         "render.show_terrain_collision", "Show Terrain Collision",
-        "地形のコリジョン形状を描く。", &scene::DebugViewSettings::showTerrainCollision));
+        "Draws the terrain collision shapes.", &scene::DebugViewSettings::showTerrainCollision));
 
     registry.Register(MakeDebugViewToggle(
         "render.show_navmesh", "Show NavMesh",
-        "NavMesh の歩行可能面を描く。navmesh_find_path が found=false を返したとき、"
-        "穴がどこにあるのかは絵でしか判らない。Play 中の Scene View でも描ける。",
+        "Draws the walkable surface of the NavMesh. When navmesh_find_path returns found=false,"
+        "where the hole is can only be seen in the picture. Also available in the Play Scene View.",
         &scene::DebugViewSettings::showNavMesh));
 
     registry.Register(MakeDebugViewToggle(
         "render.show_nav_sensors", "Show AI Sensors",
-        "NavMeshSensor の視界・聴覚範囲を描く。"
-        "「敵が気づかない」の原因がセンサー範囲か BT の条件かを切り分ける。",
+        "Draws the sight and hearing range of a NavMeshSensor."
+        "Tells apart whether 'the enemy does not notice' is caused by the sensor range or by a BT condition.",
         &scene::DebugViewSettings::showNavSensors));
 
     registry.Register(MakeDebugViewToggle(
         "render.show_decal_bounds", "Show Decal Bounds",
-        "デカールの投影ボックスを描く。", &scene::DebugViewSettings::showDecalBounds));
+        "Draws the projection box of decals.", &scene::DebugViewSettings::showDecalBounds));
 
     registry.Register(MakeShadowToggle());
     registry.Register(MakeDirectionalShadowMode());
 
     registry.Register(MakeRenderToggle(
         "render.particle_overdraw_view", "Particle Overdraw View",
-        "パーティクルの重なり枚数をヒートマップで上書きする。"
-        "パーティクルの実コストは粒子数ではなく塗った画素数で決まるが、"
-        "重なりは通常の絵からは読めない。",
+        "Overrides the view with a heatmap of particle overlap counts."
+        "The real cost of particles depends on the number of painted pixels, not the particle count,"
+        "but the overlap cannot be read from the normal picture.",
         &renderer::RenderSettings::particleOverdrawView));
 
     // ビューモード
@@ -849,13 +849,13 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         op.id       = "render.set_view_mode";
         op.label    = "Set View Mode";
         op.category = "Render";
-        op.desc     = "通常描画とレイ交差の診断表示を切り替える。";
+        op.desc     = "Switches between normal drawing and the ray intersection diagnostic display.";
         op.kind     = OpKind::Action;
 
         OpParam modeParam;
         modeParam.name = "mode";
         modeParam.type = OpParamType::String;
-        modeParam.desc = "描画モード";
+        modeParam.desc = "Draw mode";
         // AI バスの候補提示と入力検証もこの宣言を使う。
         modeParam.enumValues = { "lit", "unlit", "wireframe_lit", "wireframe_unlit",
             "ray_hit_distance", "ray_geometric_normal", "ray_instance_id" };
@@ -891,7 +891,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         op.exec = [toViewMode](OpContext& c, const OpArgs& args) -> OpResult {
             // 未知の綴りは ValidateArgs (enumValues) が入口で弾く。
             if (renderer::IsRayDebugView(toViewMode(args.GetString("mode"))) && !core::DeveloperMode::IsEnabled()) {
-                return OpResult::Err("DEVELOPER_MODE_REQUIRED", "レイ診断表示には DeveloperMode が必要です");
+                return OpResult::Err("DEVELOPER_MODE_REQUIRED", "DeveloperMode is required for the ray diagnostic display.");
             }
             c.ctx.projectSettings.render.viewMode = toViewMode(args.GetString("mode"));
             return OpResult::Ok();
@@ -911,17 +911,17 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         op.id       = "render.set_navmesh_draw_mode";
         op.label    = "Set NavMesh Draw Mode";
         op.category = "Render";
-        op.desc     = "NavMesh オーバーレイの描き方を切り替える。"
-                      "areas は NavMesh Modifier の areaType 塗り分けを、"
-                      "portals はポリゴン同士の接続を、"
-                      "voxels はベイクのセル判定 (急斜面 / 段差 / 障害物 / 半径不足) を出す。"
-                      "navmesh_find_path が found=false のとき、経路が通らない理由を絵で分ける。";
+        op.desc     = "Switches how the NavMesh overlay is drawn."
+                      "areas shows the areaType coloring of NavMesh Modifiers,"
+                      "portals shows connections between polygons,"
+                      "voxels shows the bake cell classification (steep slope / step / obstacle / insufficient radius)."
+                      "When navmesh_find_path returns found=false, tells apart the reason the path fails visually.";
         op.kind     = OpKind::Action;
 
         OpParam modeParam;
         modeParam.name       = "mode";
         modeParam.type       = OpParamType::String;
-        modeParam.desc       = "描き方";
+        modeParam.desc       = "Draw style";
         modeParam.enumValues = { "solid", "transparent", "areas", "portals", "voxels" };
         op.params = { modeParam };
 
@@ -962,16 +962,16 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         op.id       = "navmesh.bake_all";
         op.label    = "Bake All NavMesh";
         op.category = "Tools";
-        op.desc     = "シーン内の有効な NavMesh Surface を再ベイクする。surface を指定するとその Surface だけ (無効でも)。"
-                      "地形を彫った後・コライダーを動かした後は、古い NavMesh のまま経路が引かれる。"
-                      "ベイクはバックグラウンドで走るため、この操作の完了は開始の完了でしかない。";
+        op.desc     = "Rebakes the enabled NavMesh Surfaces in the scene. If surface is specified, only that Surface is baked (even if disabled)."
+                      "After carving terrain or moving colliders, paths are still computed with the old NavMesh."
+                      "The bake runs in the background, so completion of this operation only means that the bake has started.";
         op.kind          = OpKind::Action;
         op.deferredApply = true;
 
         OpParam surfaceParam;
         surfaceParam.name     = "surface";
         surfaceParam.type     = OpParamType::String;
-        surfaceParam.desc     = "ベイクする NavMeshSurface を持つ GameObject の instanceId。省略するとシーン内の有効な Surface すべて";
+        surfaceParam.desc     = "instanceId of the GameObject that has the NavMeshSurface to bake. If omitted, all enabled Surfaces in the scene.";
         surfaceParam.required = false;
         op.params = { surfaceParam };
         op.poll = [](const OpContext& c, const OpArgs&) { return c.ctx.activeScene != nullptr; };
@@ -979,7 +979,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
             scene::Scene* activeScene = c.ctx.activeScene;
             if (!activeScene) {
-                return OpResult::Err("NO_SCENE", "シーンが開かれていません");
+                return OpResult::Err("NO_SCENE", "No scene is open.");
             }
             const std::string id = args.GetString("surface");
             std::vector<std::string> targets;
@@ -999,8 +999,8 @@ void RegisterRenderOperators(OperatorRegistry& registry)
             }
             if (targets.empty()) {
                 return OpResult::Err("NO_NAVMESH_SURFACE", id.empty()
-                    ? "有効な NavMesh Surface がシーンにありません"
-                    : "NavMeshSurfaceComponent が見つかりません: " + id);
+                    ? "There is no enabled NavMesh Surface in the scene."
+                    : "NavMeshSurfaceComponent not found: " + id);
             }
 
             OpData surfaceIds = OpData::MakeArray();
@@ -1011,7 +1011,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
             detail.Set("surfaces", std::move(surfaceIds));
             // ベイクはバックグラウンドスレッドで走る。完了は navmesh_get_state で確認させる。
             detail.Set("async", OpData(true));
-            detail.Set("poll", OpData("navmesh_get_state で bakeState=done を確認してください"));
+            detail.Set("poll", OpData("Check that bakeState=done with navmesh_get_state."));
 
             // Undo はベイク要求を取り消せない (結果は Terrain/Collider から再生成されるキャッシュでシーンにも保存されない)。履歴に残すのは AI が操作列を追えるようにするため。
             const auto targetsShared = std::make_shared<std::vector<std::string>>(std::move(targets));
@@ -1025,7 +1025,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
                 }
             };
             OpResult result;
-            result.message = std::to_string(targetsShared->size()) + " 個の Surface のベイクを開始しました";
+            result.message = std::to_string(targetsShared->size()) + " surface(s): bake started";
             result.command = std::make_unique<LambdaCommand>(
                 HistoryLabel(c, "Bake NavMesh"), request, request);
             result.commandApplied = false;

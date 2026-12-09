@@ -272,7 +272,7 @@ void GraphCanvas::RegisterViewOperators(OperatorRegistry& registry, std::string_
     inspect.label = "Inspect Graph View";
     inspect.category = "Graph";
     inspect.kind = OpKind::Query;
-    inspect.desc = "現在のグラフのズーム倍率とパン位置を返す。";
+    inspect.desc = "Returns the zoom factor and pan position of the current graph.";
     inspect.exec = [this, panelZoom](OpContext&, const OpArgs&) {
         const auto pan = Panning();
         auto data = OpData::MakeObject();
@@ -288,7 +288,7 @@ void GraphCanvas::RegisterViewOperators(OperatorRegistry& registry, std::string_
     control.label = "Control Graph View";
     control.category = "Graph";
     control.kind = OpKind::Action;
-    control.desc = "setで倍率とパンを設定。reset、frame_all、frame_selectionも指定できる。";
+    control.desc = "Sets the zoom and pan with set. reset, frame_all and frame_selection can also be specified.";
     OpParam action;
     action.name = "action";
     action.enumValues = {"set", "reset", "frame_all", "frame_selection"};

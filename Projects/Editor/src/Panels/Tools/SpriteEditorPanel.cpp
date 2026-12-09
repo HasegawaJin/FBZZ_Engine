@@ -628,7 +628,7 @@ void SpriteEditorPanel::DrawSpriteRectInspector(
     }
     if (!validation.valid) {
         ImGui::TextColored(
-            { 1.0f, 0.35f, 0.25f, 1.0f }, "%s", validation.message.c_str());
+            { 1.0f, 0.35f, 0.25f, 1.0f }, "%s", LOCT(validation.message.c_str()));
     }
     ImGui::PopID();
     ImGui::EndChild();

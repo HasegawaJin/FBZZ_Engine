@@ -728,7 +728,7 @@ bool LoadFluidRecipe(const std::string& absPath, FluidRecipe& outRecipe, std::st
     std::ifstream stream(util::path_util::FromUtf8(absPath), std::ios::binary);
     if (!stream) {
         if (outError != nullptr) {
-            *outError = "開けません: " + absPath;
+            *outError = "Cannot open: " + absPath;
         }
         return false;
     }

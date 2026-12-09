@@ -28,8 +28,8 @@ internal static class ComponentKindTableTests
     /// @brief 名前表 (C++ 型名) を持たない kind と、その理由。
     static readonly Dictionary<NativeComponentKind, string> s_kindsWithoutNativeName = new()
     {
-        [NativeComponentKind.TRANSFORM] = "Transform は GameObject 組み込みで Registry に型が無い。型表には Transform が載る。",
-        [NativeComponentKind.UI] = "7 は旧 aggregate UI の予約番号。UI は所有者サービスであり Component ではない。型表は null。"
+        [NativeComponentKind.TRANSFORM] = "Transform is built into GameObject and has no type in the Registry. The type table lists Transform.",
+        [NativeComponentKind.UI] = "7 is the reserved number of the old aggregate UI. UI is an owner service, not a Component. The type table is null."
     };
 
     static uint Count => (uint)NativeComponentKind.COUNT;

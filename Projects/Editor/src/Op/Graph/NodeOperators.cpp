@@ -50,8 +50,8 @@ void RegisterNodeRenameOperator(OperatorRegistry& registry)
     op.id        = "node.rename";
     op.label     = "Rename Node";
     op.category  = "Edit";
-    op.desc      = "GameObject の名前を変更する。node を省略すると選択中のものが対象。"
-                   "Hierarchy のインライン編集と同じ実体を通る。";
+    op.desc      = "Renames a GameObject. If node is omitted, the selection is the target."
+                   "Goes through the same entity as inline editing in the Hierarchy.";
     op.kind      = OpKind::Mutation;
     op.undoLabel = "Rename GameObject";
     op.deferredApply = true;
@@ -59,13 +59,13 @@ void RegisterNodeRenameOperator(OperatorRegistry& registry)
     OpParam nodeParam;
     nodeParam.name     = "node";
     nodeParam.type     = OpParamType::NodeId;
-    nodeParam.desc     = "対象の GameObject。省略すると選択中のもの";
+    nodeParam.desc     = "The target GameObject. If omitted, the selection.";
     nodeParam.required = false;
 
     OpParam nameParam;
     nameParam.name = "name";
     nameParam.type = OpParamType::String;
-    nameParam.desc = "新しい名前 (空は不可)";
+    nameParam.desc = "The new name (must not be empty).";
     op.params = { nodeParam, nameParam };
 
     // 名前が同じかは exec で見る。引数なしのメニュー問い合わせで常に無効化されないため。
@@ -76,12 +76,12 @@ void RegisterNodeRenameOperator(OperatorRegistry& registry)
     op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
         scene::GameObject* go = ResolveNode(c, args.GetString("node"));
         if (go == nullptr) {
-            return OpResult::Err("NO_NODE", "対象の GameObject が見つかりません");
+            return OpResult::Err("NO_NODE", "The target GameObject was not found.");
         }
 
         const std::string newName = args.GetString("name");
         if (newName.empty()) {
-            return OpResult::Err("BAD_ARG", "name が空です");
+            return OpResult::Err("BAD_ARG", "name is empty.");
         }
 
         // 適用は呼び出し側 (レジストリの Invoke か AI バスの UndoStack::Execute) が行う。
@@ -92,7 +92,7 @@ void RegisterNodeRenameOperator(OperatorRegistry& registry)
         result.commandApplied = false;
         if (!result.command) {
             result.noChange = true;
-            result.message  = "名前は変わりませんでした";
+            result.message  = "The name did not change.";
         }
         return result;
     };
@@ -139,7 +139,7 @@ void RegisterHierarchyNodeOperators(OperatorRegistry& registry)
     reorder.id = "node.reorder";
     reorder.label = "Reorder GameObject";
     reorder.category = "Hierarchy";
-    reorder.desc = "親を保ったまま同じ階層内で並べ替える。ルートは他のルートとの順序を使う。";
+    reorder.desc = "Reorders within the same hierarchy level while keeping the parent. A root uses the order among other roots.";
     reorder.kind = OpKind::Mutation;
     reorder.undoLabel = "Reorder GameObject";
     reorder.params = {
@@ -166,7 +166,7 @@ void RegisterHierarchyNodeOperators(OperatorRegistry& registry)
     group.id = "node.group_selection";
     group.label = "Group Selection";
     group.category = "Hierarchy";
-    group.desc = "選択したオブジェクトを新しい Group の子にする。選択内の親子関係は維持する。";
+    group.desc = "Makes the selected objects children of a new Group. Parent-child relations within the selection are kept.";
     group.kind = OpKind::Mutation;
     group.undoLabel = "Group Selection";
     group.poll = [](const OpContext& context, const OpArgs&) {
@@ -176,7 +176,7 @@ void RegisterHierarchyNodeOperators(OperatorRegistry& registry)
         auto& world = *context.ctx.activeScene;
         const auto roots = CollectHierarchyRoots(world, context.ctx.selectedEntities);
         if (roots.empty() || !world.CanCreateGameObjects(1)) {
-            return OpResult::Err("GROUP_UNAVAILABLE", "選択したオブジェクトのグループを作成できません。");
+            return OpResult::Err("GROUP_UNAVAILABLE", "Cannot create a group of the selected objects.");
         }
         const auto* commonParent = world.GetGameObject(roots.front())->GetParent();
         for (const auto root : roots) {
@@ -213,25 +213,25 @@ std::vector<OpParam> CreateCommonParams()
     OpParam parent;
     parent.name     = "parent";
     parent.type     = OpParamType::NodeId;
-    parent.desc     = "親の GameObject。省略するとルート。Prefab インスタンスの下へ足した子は override として追跡されない";
+    parent.desc     = "Parent GameObject. If omitted, the root. Children added under a Prefab instance are not tracked as overrides.";
     parent.required = false;
 
     OpParam name;
     name.name     = "name";
     name.type     = OpParamType::String;
-    name.desc     = "名前。省略すると既定名を兄弟の中で一意化する (\"Cube (1)\")";
+    name.desc     = "Name. If omitted, the default name is made unique among siblings (\"Cube (1)\").";
     name.required = false;
 
     OpParam position;
     position.name     = "position";
     position.type     = OpParamType::Vec3;
-    position.desc     = "ローカル座標。省略時、子は親の原点、ルートは placeInView に従う";
+    position.desc     = "Local coordinates. If omitted, a child goes to the parent's origin and a root follows placeInView.";
     position.required = false;
 
     OpParam placeInView;
     placeInView.name         = "placeInView";
     placeInView.type         = OpParamType::Bool;
-    placeInView.desc         = "ルートに置くとき Scene View の注視点へ置く (既定 true)。false なら原点基準";
+    placeInView.desc         = "When placed at the root, places it at the Scene View focus point (default true). If false, relative to the origin.";
     placeInView.required     = false;
     placeInView.defaultValue = true;
 
@@ -271,7 +271,7 @@ OpResult ExecCreate(OpContext& c, const CreateObjectRequest& request)
         c.ctx, request, CreateObjectLabel(request), true,
         [createdIds](const std::vector<std::string>& ids) { *createdIds = ids; });
     if (!result.command) {
-        return OpResult::Err("CREATE_FAILED", "生成に失敗しました: " + request.key);
+        return OpResult::Err("CREATE_FAILED", "Creation failed: " + request.key);
     }
 
     OpData ids = OpData::MakeArray();
@@ -310,7 +310,7 @@ OpResult ExecCreateDeferred(OpContext& c, CreateObjectRequest request)
     OpResult result = DeferredResult(MakeCreateObjectCommand(
         c.ctx, request, HistoryLabel(c, CreateObjectLabel(request)), false));
     if (!result.command) {
-        return OpResult::Err("CREATE_FAILED", "生成に失敗しました: " + request.key);
+        return OpResult::Err("CREATE_FAILED", "Creation failed: " + request.key);
     }
     if (createsObject) {
         OpData ids = OpData::MakeArray();
@@ -358,7 +358,7 @@ void RegisterCreateOperators(OperatorRegistry& registry)
     {
         EditorOperator op = MakeCreateOperatorBase(
             "node.create_empty", "Create Empty",
-            "コンポーネントを持たない GameObject を作って選択する (プリセット empty と同じ実体)。");
+            "Creates and selects a GameObject with no components (same entity as the empty preset).");
         op.undoLabel = "Create Empty";
         op.deferredApply = true;
         op.params    = CreateCommonParams();
@@ -370,12 +370,12 @@ void RegisterCreateOperators(OperatorRegistry& registry)
     {
         EditorOperator op = MakeCreateOperatorBase(
             "node.create_preset", "Create From Preset",
-            "Create メニューのプリセット (preset.catalog) から GameObject を作って選択する。");
+            "Creates and selects a GameObject from a preset of the Create menu (preset.catalog).");
         OpParam preset;
         preset.name = "preset";
         preset.type = OpParamType::String;
         // 未知の id は enum 検証ではなく生成の検証 (UNKNOWN_PRESET) で診断し、AI バスの応答コードを保つ。
-        preset.desc = "プリセット id (\"3d.cube\" 等。preset.catalog で一覧)";
+        preset.desc = "Preset id (e.g. \"3d.cube\"; list them with preset.catalog)";
         op.params = { preset };
         for (OpParam& common : CreateCommonParams()) {
             op.params.push_back(std::move(common));
@@ -389,11 +389,11 @@ void RegisterCreateOperators(OperatorRegistry& registry)
     {
         EditorOperator op = MakeCreateOperatorBase(
             "prefab.instantiate", "Instantiate Prefab",
-            ".prefab / .vfx をシーンへ実体化して選択する。");
+            "Instantiates a .prefab / .vfx into the scene and selects it.");
         OpParam path;
         path.name = "path";
         path.type = OpParamType::String;
-        path.desc = ".prefab / .vfx のパス (projectRoot 相対か絶対)";
+        path.desc = "Path of the .prefab / .vfx (relative to projectRoot, or absolute)";
         op.params = { path };
         for (OpParam& common : CreateCommonParams()) {
             op.params.push_back(std::move(common));
@@ -406,11 +406,11 @@ void RegisterCreateOperators(OperatorRegistry& registry)
     {
         EditorOperator op = MakeCreateOperatorBase(
             "node.create_script_object", "Create Script Object",
-            "スクリプトと、それが FBZZ_REQUIRE_COMPONENT で要求するコンポーネント一式を持つ GameObject を作る。");
+            "Creates a GameObject with a script and the set of components it requires through FBZZ_REQUIRE_COMPONENT.");
         OpParam script;
         script.name = "script";
         script.type = OpParamType::String;
-        script.desc = "完全クラス名または一意な短いクラス名 (\"EnemyComponent\" 等)";
+        script.desc = "Full class name or a unique short class name (e.g. \"EnemyComponent\")";
         op.params = { script };
         for (OpParam& common : CreateCommonParams()) {
             op.params.push_back(std::move(common));
@@ -419,7 +419,7 @@ void RegisterCreateOperators(OperatorRegistry& registry)
             const std::string requestedType = args.GetString("script");
             std::string typeKey;
             if (!scene::ScriptFactory::ResolveTypeName(requestedType, typeKey)) {
-                return OpResult::Err("TYPE_NOT_FOUND_OR_AMBIGUOUS", "スクリプト型が未登録または曖昧です。完全クラス名を指定してください: " + requestedType);
+                return OpResult::Err("TYPE_NOT_FOUND_OR_AMBIGUOUS", "The script type is unregistered or ambiguous. Specify the full class name: " + requestedType);
             }
             return ExecCreate(c, ReadCreateRequest(args, CreateObjectSource::Script, typeKey));
         };

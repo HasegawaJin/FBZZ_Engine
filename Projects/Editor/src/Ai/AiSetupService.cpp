@@ -259,12 +259,12 @@ bool AiSetupService::RegisterClaudeDesktop(const std::string& stdioJsPath,
                                            std::string& error)
 {
     if (stdioJsPath.empty()) {
-        error = "stdio.js が見つかりません。EditorMcp を npm run build してください";
+        error = "stdio.js was not found. Run npm run build in EditorMcp.";
         return false;
     }
     const fs::path configPath = DesktopConfigPath();
     if (configPath.empty()) {
-        error = "APPDATA 環境変数が取得できません";
+        error = "The APPDATA environment variable is not available.";
         return false;
     }
 
@@ -276,14 +276,14 @@ bool AiSetupService::RegisterClaudeDesktop(const std::string& stdioJsPath,
         const std::optional<JsonValue> parsed = ParseJson(ReadTextFile(configPath), &parseError);
         if (!parsed.has_value() || !parsed->IsObject()) {
             // 解析不能な既存設定を上書きすると他ツールの登録を壊すため、安全側で中止する。
-            error = "既存の claude_desktop_config.json を解析できないため中止しました: " + parseError;
+            error = "Aborted because the existing claude_desktop_config.json cannot be parsed: " + parseError;
             return false;
         }
         root = *parsed;
     } else {
         fs::create_directories(configPath.parent_path(), ec);
         if (ec) {
-            error = "設定フォルダを作成できません: " + ec.message();
+            error = "Cannot create the config folder: " + ec.message();
             return false;
         }
     }
@@ -306,7 +306,7 @@ bool AiSetupService::RegisterClaudeDesktop(const std::string& stdioJsPath,
 
     std::ofstream output(configPath, std::ios::binary | std::ios::trunc);
     if (!output) {
-        error = "claude_desktop_config.json へ書き込めません";
+        error = "Cannot write to claude_desktop_config.json.";
         return false;
     }
     output << SerializeJson(root);
@@ -358,7 +358,7 @@ bool AiSetupService::LaunchClaudeDesktop(std::string& error)
 
     const std::string localAppData = GetEnvVar("LOCALAPPDATA");
     if (localAppData.empty()) {
-        error = "LOCALAPPDATA 環境変数が取得できません";
+        error = "The LOCALAPPDATA environment variable is not available.";
         return false;
     }
 
@@ -379,7 +379,7 @@ bool AiSetupService::LaunchClaudeDesktop(std::string& error)
         return true;
     }
 
-    error = "Claude Desktop の実行ファイルが見つかりません。手動で起動してください";
+    error = "The Claude Desktop executable was not found. Launch it manually.";
     return false;
 }
 

@@ -488,7 +488,7 @@ std::string ResolveOrImportFbxModel(const std::string& fbxAssetPath)
     const bool optionsSaved = FbxMetaSerializer::SaveOptions(fbxAbs, options);
     const bool cacheSaved   = FbxMetaSerializer::SaveCacheInfo(fbxAbs, options);
     if (!optionsSaved || !cacheSaved) {
-        FBZZ_LOG_WARN("ResolveOrImportFbxModel: .meta の更新に失敗 [%s]", fbxAssetPath.c_str());
+        FBZZ_LOG_WARN("ResolveOrImportFbxModel: failed to update .meta [%s]", fbxAssetPath.c_str());
     }
 
     // 過去のロード失敗が Null キャッシュされていると新規 fzasset が引けないため掃除する。

@@ -101,7 +101,7 @@ void RegisterPackageBuildOperators(OperatorRegistry& registry)
     inspect.label = "Inspect Build Settings";
     inspect.category = "Build";
     inspect.kind = OpKind::Query;
-    inspect.desc = "配布パネルの現在の設定とシーン一覧を返す。";
+    inspect.desc = "Returns the current settings and scene list of the package panel.";
     inspect.poll = [](const OpContext& context, const OpArgs&) { return context.ctx.packageBuild != nullptr; };
     inspect.exec = [](OpContext& context, const OpArgs&) {
         return OpResult::Data(DescribeSettings(context.ctx.packageBuild->Settings()));
@@ -114,7 +114,7 @@ void RegisterPackageBuildOperators(OperatorRegistry& registry)
     configure.category = "Build";
     configure.kind = OpKind::Mutation;
     configure.undoLabel = "Edit Build Settings";
-    configure.desc = "配布設定を部分更新する。scenesは順序を含めた全置換。設定を保存し、ビルドは開始しない。";
+    configure.desc = "Partially updates the package settings. scenes is replaced entirely, including its order. Saves the settings and does not start a build.";
     configure.params = SettingsParams();
     configure.poll = [](const OpContext& context, const OpArgs&) { return context.ctx.packageBuild != nullptr; };
     configure.exec = [](OpContext& context, const OpArgs& args) {

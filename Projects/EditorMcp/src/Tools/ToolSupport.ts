@@ -59,7 +59,7 @@ export async function ReadViewport<T extends ViewportCaptureResult>(bus: EditorB
                 || source.renderPass !== 'ViewportOutput'
                 || (query.t === 'viewport.capture' && query.cameraId !== undefined && source.cameraId !== query.cameraId)
                 || (typeof generation === 'number' && source.sceneGeneration !== generation))
-                throw new EditorBusError('STALE_CAPTURE', '指定したビューとフレームの出自を確認できません。');
+                throw new EditorBusError('STALE_CAPTURE', 'Cannot verify the origin of the specified view and frame.');
             return { ...capture, provenance: source };
         } catch (error) {
             if (!(error instanceof EditorBusError) || error.code !== 'CAPTURE_NOT_READY' || performance.now() >= deadline)
@@ -80,7 +80,7 @@ export async function Safely(operation: () => Promise<CallToolResult>): Promise<
     try {
         return await operation();
     } catch (error) {
-        const message = error instanceof Error ? error.message : '不明な Editor Command Bus エラー';
+        const message = error instanceof Error ? error.message : 'Unknown Editor Command Bus error';
         return {
             isError: true,
             content: [{ type: 'text', text: message }],

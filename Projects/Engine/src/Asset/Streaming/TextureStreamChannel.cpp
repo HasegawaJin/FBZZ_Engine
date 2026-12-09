@@ -105,7 +105,7 @@ public:
         std::string sourcePath;
         if (!TexDescSerializer::ResolveSourcePath(AssetManager::ResolveAssetPath(key), sourcePath)
             || sourcePath.empty()) {
-            outError = "テクスチャの元画像を解決できません: " + key;
+            outError = "Cannot resolve the texture source image: " + key;
             return false;
         }
 
@@ -231,13 +231,13 @@ public:
 
         std::vector<renderer::TextureMipData> mips;
         if (!texture.pixels.ToMipData(mips)) {
-            outError = "展開済みの画素がありません: " + texture.sourcePath;
+            outError = "There are no decoded pixels: " + texture.sourcePath;
             return nullptr;
         }
         candidate->asset->gpuHandle = m_resources.Textures().BeginUpload(
             mips.data(), static_cast<uint32_t>(mips.size()), outToken);
         if (!candidate->asset->gpuHandle.IsValid()) {
-            outError = "GPU 転送の投入に失敗しました: " + texture.sourcePath;
+            outError = "Failed to submit the GPU transfer: " + texture.sourcePath;
             return nullptr;
         }
         candidate->ownsGpuHandle = true;

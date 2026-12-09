@@ -106,16 +106,16 @@ public:
 
     const char* WhatToLookFor() const override
     {
-        return "細い灰線がクリップの姿勢、太い青線が物理が出した剛体。緑が可動域に余裕のある関節、\n"
-               "橙がトルク上限に張り付いた関節、赤が接触。\n"
-               "・ドライブを強くすると青線が灰線へ吸い付き、«ずれ» が 0 に近づくこと\n"
-               "・ドライブを切ると全身が崩れて床に積み上がり、床を貫通しないこと\n"
-               "・押したとき、橙 (力負け) が根ではなく末端から増えること。根から負けるなら\n"
-               "  falloff の向きが逆で、体幹が末端より弱いということになる\n"
-               "・可動域制限を «学習» に切り替えると、クリップを再生しても限界に食い込む関節\n"
-               "  (limited) が 0 になること。学習前に 0 なら、そもそも可動域が広すぎる\n"
-               "・骨が伸び縮みしないこと。灰線の長さが変わるならクリップ側 (FK) の作り方が誤り\n"
-               "・«規則に当たらない骨» に Hand が並ぶこと。ここが増えていたら骨名が合っていない";
+        return "Thin gray lines are the clip pose, and thick blue lines are the rigid bodies produced by physics. Green marks joints with range of motion to spare,\n"
+               "orange marks joints pinned at the torque limit, and red marks contacts.\n"
+               "- Raising the drive snaps the blue lines onto the gray lines and the deviation approaches 0\n"
+               "- Turning the drive off makes the whole body collapse and pile up on the floor without penetrating it\n"
+               "- When pushed, orange (overpowered) joints increase from the extremities, not from the root. If the root loses first,\n"
+               "  the falloff direction is reversed and the trunk is weaker than the extremities\n"
+               "- After switching the range-of-motion limit to 'learn', the number of joints that hit the limit\n"
+               "  (limited) while playing the clip becomes 0. If it is already 0 before learning, the range is simply too wide\n"
+               "- Bones do not stretch or shrink. If the gray line lengths change, the clip (FK) is built wrongly\n"
+               "- Hand appears under 'bones matching no rule'. If more appear here, the bone names do not match";
     }
 
     void Reset() override
@@ -172,10 +172,10 @@ public:
             return;
         }
 
-        if (!log.CheckFinite("重心", CenterOfMass(*m_rig), 1.0e3f)) {
+        if (!log.CheckFinite("Center of mass", CenterOfMass(*m_rig), 1.0e3f)) {
             return;
         }
-        if (!log.CheckFinite("クリップとのずれ", m_deviation, 1.0e3f)) {
+        if (!log.CheckFinite("Deviation from clip", m_deviation, 1.0e3f)) {
             return;
         }
 
@@ -190,7 +190,7 @@ public:
                 deepest = (std::min)(deepest, (std::min)(line.from.y, line.to.y));
             }
             log.ReportIf(deepest < -kGroundTolerance, Severity::Error,
-                         "剛体が床を %.3f m 貫通している", -deepest);
+                         "A rigid body penetrates the floor by %.3f m", -deepest);
         }
 
         for (std::size_t i = 0; i < m_positions.size() && i < kBoneCount; ++i) {
@@ -207,88 +207,88 @@ public:
             const float span = (m_positions[i]
                                 - m_positions[static_cast<std::size_t>(rest.parent)]).Length();
             log.ReportIf(std::fabs(span - bind) > bind * kSpanTolerance + kSpanFloor,
-                         Severity::Error, "%s の骨が %.3f m (バインド %.3f m から伸縮)",
+                         Severity::Error, "The %s bone is %.3f m (stretched from bind %.3f m)",
                          rest.name, span, bind);
         }
     }
 
     void DrawControls() override
     {
-        if (ImGui::Checkbox("人型プロファイル (切ると重機)", &m_humanoid)) {
+        if (ImGui::Checkbox("Humanoid profile (off = heavy machinery)", &m_humanoid)) {
             Rebuild();
         }
-        if (ImGui::Button("組み直す")) {
+        if (ImGui::Button("Rebuild")) {
             Rebuild();
         }
         ImGui::SameLine();
-        if (ImGui::Button("クリップ姿勢へ戻す") && m_rig) {
+        if (ImGui::Button("Return to clip pose") && m_rig) {
             Animate();
             m_rig->Capture(m_clip);
         }
         ImGui::SameLine();
-        if (ImGui::Button("押す") && m_rig)
+        if (ImGui::Button("Push") && m_rig)
             m_rig->ApplyImpulse({ -2.0f, 1.4f, 0.0f }, { 6.0f, 1.0f, 0.0f }, 1.2f);
 
         ImGui::Separator();
         bool drive = false;
-        drive |= ImGui::Checkbox("ドライブ (切ると脱力)", &m_driveOn);
-        drive |= ImGui::SliderFloat("トルク倍率", &m_driveScale, 0.0f, 4.0f, "%.2f");
-        drive |= ImGui::SliderFloat("根からの減衰 (falloff)", &m_driveFalloff, 0.3f, 1.0f, "%.2f");
-        drive |= ImGui::SliderFloat("減衰倍率", &m_driveDamping, 0.0f, 2.0f, "%.2f");
-        drive |= ImGui::SliderFloat("根の繋ぎ止め", &m_anchorScale, 0.0f, 6.0f, "%.2f");
+        drive |= ImGui::Checkbox("Drive (off = limp)", &m_driveOn);
+        drive |= ImGui::SliderFloat("Torque multiplier", &m_driveScale, 0.0f, 4.0f, "%.2f");
+        drive |= ImGui::SliderFloat("Falloff from root", &m_driveFalloff, 0.3f, 1.0f, "%.2f");
+        drive |= ImGui::SliderFloat("Falloff multiplier", &m_driveDamping, 0.0f, 2.0f, "%.2f");
+        drive |= ImGui::SliderFloat("Root anchoring", &m_anchorScale, 0.0f, 6.0f, "%.2f");
         if (drive) {
             ApplyDrive();
         }
 
         ImGui::Separator();
-        if (ImGui::SliderFloat("重力", &m_gravity, 0.0f, 30.0f, "%.2f m/s^2") && m_rig)
+        if (ImGui::SliderFloat("Gravity", &m_gravity, 0.0f, 30.0f, "%.2f m/s^2") && m_rig)
             m_rig->SetGravity({ 0.0f, -m_gravity, 0.0f });
-        if (ImGui::SliderInt("サブステップ", &m_substeps, 1, 24) && m_rig)
+        if (ImGui::SliderInt("Substeps", &m_substeps, 1, 24) && m_rig)
             m_rig->SetSubsteps(m_substeps);
-        if (ImGui::Checkbox("床", &m_useGround)) {
+        if (ImGui::Checkbox("Floor", &m_useGround)) {
             ApplyGround();
         }
-        if (ImGui::Checkbox("可動域を学習", &m_learnLimits) && m_rig)
+        if (ImGui::Checkbox("Learn range of motion", &m_learnLimits) && m_rig)
             m_rig->SetLimitLearning(m_learnLimits, 0.09f);
 
         ImGui::Separator();
-        ImGui::SliderFloat("クリップの振り幅", &m_clipAmount, 0.0f, 2.0f, "%.2f");
-        ImGui::SliderFloat("クリップの速さ", &m_clipSpeed, 0.0f, 3.0f, "%.2f");
+        ImGui::SliderFloat("Clip amplitude", &m_clipAmount, 0.0f, 2.0f, "%.2f");
+        ImGui::SliderFloat("Clip speed", &m_clipSpeed, 0.0f, 3.0f, "%.2f");
 
         // 3 つの骨格が重なると、どれがどれか読めなくなる。1 つずつ消して見る口。
         ImGui::Separator();
-        ImGui::TextDisabled("表示");
-        ImGui::Checkbox("クリップ (灰)", &m_showClip);
+        ImGui::TextDisabled("Display");
+        ImGui::Checkbox("Clip (gray)", &m_showClip);
         ImGui::SameLine();
-        ImGui::Checkbox("剛体 (青)", &m_showBodies);
-        ImGui::Checkbox("書き戻した骨 (黄)", &m_showBones);
+        ImGui::Checkbox("Rigid bodies (blue)", &m_showBodies);
+        ImGui::Checkbox("Written-back bones (yellow)", &m_showBones);
         ImGui::SameLine();
-        ImGui::Checkbox("可動域と接触", &m_showJoints);
+        ImGui::Checkbox("Range of motion and contacts", &m_showJoints);
         ImGui::SameLine();
-        ImGui::Checkbox("重心", &m_showCom);
+        ImGui::Checkbox("Center of mass", &m_showCom);
 
         ImGui::Separator();
         if (!m_rig) {
             return;
         }
-        ImGui::Text("剛体 %d / 関節 %d / 接触 %d",
+        ImGui::Text("Rigid bodies %d / joints %d / contacts %d",
                     m_rig->GetBodyCount(), m_rig->GetJointCount(), m_rig->GetContactCount());
-        ImGui::Text("クリップとのずれ %.4f m", m_deviation);
+        ImGui::Text("Deviation from clip %.4f m", m_deviation);
 
         const int saturated = m_rig->CountSaturatedJoints();
         const int limited   = m_rig->CountLimitedJoints();
         if (saturated > 0)
-            ImGui::TextColored({ 1.0f, 0.72f, 0.36f, 1.0f }, "力負けした関節 %d", saturated);
+            ImGui::TextColored({ 1.0f, 0.72f, 0.36f, 1.0f }, "Overpowered joints %d", saturated);
         else
-            ImGui::TextColored({ 0.74f, 0.77f, 0.81f, 1.0f }, "力負けした関節 0");
+            ImGui::TextColored({ 0.74f, 0.77f, 0.81f, 1.0f }, "Overpowered joints 0");
         if (limited > 0)
-            ImGui::TextColored({ 1.0f, 0.72f, 0.36f, 1.0f }, "可動域に食い込んだ関節 %d", limited);
+            ImGui::TextColored({ 1.0f, 0.72f, 0.36f, 1.0f }, "Joints that hit the range limit %d", limited);
         else
-            ImGui::TextColored({ 0.74f, 0.77f, 0.81f, 1.0f }, "可動域に食い込んだ関節 0");
+            ImGui::TextColored({ 0.74f, 0.77f, 0.81f, 1.0f }, "Joints that hit the range limit 0");
 
         // «規則に当たらない骨» は、画面では «なんとなく柔らかい» としか見えない失敗。
         const std::vector<std::string>& unmatched = m_rig->UnmatchedBones();
-        ImGui::Text("規則に当たらない骨 %zu", unmatched.size());
+        ImGui::Text("Bones matching no rule %zu", unmatched.size());
         for (const std::string& name : unmatched) ImGui::BulletText("%s", name.c_str());
     }
 

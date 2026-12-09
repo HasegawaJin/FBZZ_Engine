@@ -72,10 +72,10 @@ OpResult CreateControllerFromCurrent(OpContext& c, const OpArgs& args)
     scene::GameObject* owner = ResolveAnimatorOwner(c, args);
     auto* animator = owner ? owner->GetComponent<scene::AnimatorComponent>() : nullptr;
     if (animator == nullptr) {
-        return OpResult::Err("NO_ANIMATOR", "対象に AnimatorComponent がありません");
+        return OpResult::Err("NO_ANIMATOR", "The target has no AnimatorComponent.");
     }
     if (!animator->controllerPath.empty()) {
-        return OpResult::Err("ALREADY_ASSIGNED", "すでに Controller が設定されています: " + animator->controllerPath);
+        return OpResult::Err("ALREADY_ASSIGNED", "A Controller is already assigned: " + animator->controllerPath);
     }
 
     // 保存先: <projectRoot>/Assets/Animation/<name>.animcontroller (重複時は連番付き)。
@@ -96,7 +96,7 @@ OpResult CreateControllerFromCurrent(OpContext& c, const OpArgs& args)
     // ファイルへ書けたときだけ Animator へ結ぶ。失敗時は何も変えない。
     const auto controller = scene::MakeAnimatorControllerAsset(*animator);
     if (!asset::SaveAnimatorControllerAsset(path, controller)) {
-        return OpResult::Err("SAVE_FAILED", "Controller を保存できません: " + path);
+        return OpResult::Err("SAVE_FAILED", "Cannot save the Controller: " + path);
     }
     animator->controllerPath = NormalizeAssetPath(path);
     animator->loadedControllerPath = animator->controllerPath;
@@ -122,10 +122,10 @@ void RegisterAnimationOperators(OperatorRegistry& registry)
         op.id       = "animation.auto_layout";
         op.label    = "Auto Layout States";
         op.category = "Animation";
-        op.desc     = "開いている Animator Controller のステートを、遷移の深さで列に並べ直す。"
-                      "既定ステートを根にするので、左端が開始点になる。"
-                      "Editor の Auto Layout と同一実装なので、人が整列し直しても座標は動かない。";
-        op.caution  = "既存のノード配置は失われる (Undo で戻せる)。";
+        op.desc     = "Rearranges the states of the open Animator Controller into columns by transition depth."
+                      "The default state is the root, so the leftmost column is the starting point."
+                      "This is the same implementation as the Editor's Auto Layout, so coordinates do not move when a person re-aligns.";
+        op.caution  = "Existing node placement is lost (can be restored with Undo).";
         op.kind     = OpKind::Mutation;
         op.undoLabel = "AI: Auto Layout Animator";
         op.poll     = HasOpenController;
@@ -134,7 +134,7 @@ void RegisterAnimationOperators(OperatorRegistry& registry)
             scene::AnimatorComponent* animator = OpenController(c, &path);
             if (animator == nullptr)
                 return OpResult::Err("NO_CONTROLLER",
-                                     "Animation Graph で .animcontroller を開いてください");
+                                     "Open a .animcontroller in the Animation Graph.");
 
             GraphLayout& layout = c.ctx.graphLayouts[path];
             const GraphLayout before = layout;
@@ -159,8 +159,8 @@ void RegisterAnimationOperators(OperatorRegistry& registry)
         op.id       = "animation.set_state_position";
         op.label    = "Set State Position";
         op.category = "Animation";
-        op.desc     = "ステートのキャンバス座標を設定する。"
-                      "auto_layout が気に入らない箇所だけを個別に直すのに使う。";
+        op.desc     = "Sets the canvas coordinates of a state."
+                      "Use this to fix only the spots you dislike after auto_layout, one by one.";
         op.kind     = OpKind::Mutation;
         op.undoLabel = "AI: Move Animator State";
         op.poll     = HasOpenController;
@@ -168,15 +168,15 @@ void RegisterAnimationOperators(OperatorRegistry& registry)
         OpParam stateParam;
         stateParam.name = "state";
         stateParam.type = OpParamType::String;
-        stateParam.desc = "ステート名 (animation_get_graph の states[].name)";
+        stateParam.desc = "State name (states[].name of animation_get_graph)";
         OpParam xParam;
         xParam.name = "x";
         xParam.type = OpParamType::Float;
-        xParam.desc = "キャンバス X 座標";
+        xParam.desc = "Canvas X coordinate";
         OpParam yParam;
         yParam.name = "y";
         yParam.type = OpParamType::Float;
-        yParam.desc = "キャンバス Y 座標";
+        yParam.desc = "Canvas Y coordinate";
         op.params = { stateParam, xParam, yParam };
 
         op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
@@ -184,7 +184,7 @@ void RegisterAnimationOperators(OperatorRegistry& registry)
             scene::AnimatorComponent* animator = OpenController(c, &path);
             if (animator == nullptr)
                 return OpResult::Err("NO_CONTROLLER",
-                                     "Animation Graph で .animcontroller を開いてください");
+                                     "Open a .animcontroller in the Animation Graph.");
 
             const std::string stateName = args.GetString("state");
             // 実在しないステート名を黙って受けると、座標だけが亡霊として layout に残り、
@@ -193,7 +193,7 @@ void RegisterAnimationOperators(OperatorRegistry& registry)
                 animator->states.begin(), animator->states.end(),
                 [&stateName](const scene::AnimationState& s) { return s.name == stateName; });
             if (!exists) {
-                return OpResult::Err("UNKNOWN_STATE", "そのステートはありません: " + stateName);
+                return OpResult::Err("UNKNOWN_STATE", "No such state: " + stateName);
             }
 
             GraphLayout& layout = c.ctx.graphLayouts[path];
@@ -232,13 +232,13 @@ void RegisterAnimationOperators(OperatorRegistry& registry)
         op.id       = "animator.controller.create";
         op.label    = "Create Animator Controller From Current";
         op.category = "Animation";
-        op.desc     = "Controller 未設定の Animator の現在の設定から .animcontroller を Assets/Animation に作り、その Animator へ割り当てる。";
-        op.caution  = "ファイルを作る。Undo ではファイルは消えない。";
+        op.desc     = "Creates a .animcontroller in Assets/Animation from the current settings of an Animator that has no Controller, and assigns it to that Animator.";
+        op.caution  = "Creates a file. Undo does not delete the file.";
         op.kind     = OpKind::Action;
         OpParam nodeParam;
         nodeParam.name     = "node";
         nodeParam.type     = OpParamType::NodeId;
-        nodeParam.desc     = "対象の Animator を持つ GameObject。省略時は選択中";
+        nodeParam.desc     = "GameObject that has the target Animator. Defaults to the selection";
         nodeParam.required = false;
         nodeParam.defaultValue = std::string{};
         op.params = { nodeParam };
@@ -264,17 +264,17 @@ void RegisterAssetOperators(OperatorRegistry& registry)
     op.id       = "asset.save";
     op.label    = "Save Asset";
     op.category = "File";
-    op.desc     = "未保存のアセットを 1 つ保存する。path を省略すると、"
-                  "Animation Graph が開いている Controller を保存する。"
-                  "Editor の Save ボタンと同じ保存関数を通るので、"
-                  "Animator のキャンバス配置など保存時にだけ書き出される情報も欠落しない。";
+    op.desc     = "Saves one unsaved asset. If path is omitted,"
+                  "saves the Controller open in the Animation Graph."
+                  "It goes through the same save function as the Editor's Save button,"
+                  "so information written only at save time, such as the Animator canvas layout, is not lost.";
     // ファイル I/O は Undo に載せない (Undo で保存が巻き戻る事故になる)
     op.kind     = OpKind::Action;
 
     OpParam pathParam;
     pathParam.name     = "path";
     pathParam.type     = OpParamType::String;
-    pathParam.desc     = "保存するアセットのパス。省略時は開いている Animator Controller";
+    pathParam.desc     = "Path of the asset to save. Defaults to the open Animator Controller";
     pathParam.required = false;
     op.params = { pathParam };
 
@@ -294,16 +294,16 @@ void RegisterAssetOperators(OperatorRegistry& registry)
         }
         if (path.empty())
             return OpResult::Err("BAD_ARG",
-                                 "path を指定するか、Animation Graph でアセットを開いてください");
+                                 "Specify path, or open an asset in the Animation Graph.");
 
         if (!AssetDirtyRegistry::IsDirty(path)) {
             // 「保存できない」と「保存するものが無い」は別。後者はエラーにしない。
             OpResult result;
-            result.message = "未保存の変更がありません: " + path;
+            result.message = "No unsaved changes: " + path;
             return result;
         }
         if (!AssetDirtyRegistry::Save(path)) {
-            return OpResult::Err("SAVE_FAILED", "保存に失敗しました: " + path);
+            return OpResult::Err("SAVE_FAILED", "Save failed: " + path);
         }
 
         if (path == c.ctx.animationControllerEditorPath) {
@@ -312,7 +312,7 @@ void RegisterAssetOperators(OperatorRegistry& registry)
         c.ctx.requests.Post(request::RefreshAssetBrowser{});
 
         OpResult result;
-        result.message = "保存しました: " + path;
+        result.message = "Saved: " + path;
         return result;
     };
     registry.Register(std::move(op));

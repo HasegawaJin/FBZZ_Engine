@@ -51,11 +51,11 @@ void AnomalyLog::ReportIf(bool broken, Severity severity, const char* format, ..
 bool AnomalyLog::CheckFinite(const char* label, float value, float limit)
 {
     if (!std::isfinite(value)) {
-        Report(Severity::Error, "%s が NaN / Inf", label);
+        Report(Severity::Error, "%s is NaN / Inf", label);
         return false;
     }
     if (std::fabs(value) > limit) {
-        Report(Severity::Error, "%s が発散している (%.3g)", label, static_cast<double>(value));
+        Report(Severity::Error, "%s is diverging (%.3g)", label, static_cast<double>(value));
         return false;
     }
     return true;
@@ -64,11 +64,11 @@ bool AnomalyLog::CheckFinite(const char* label, float value, float limit)
 bool AnomalyLog::CheckFinite(const char* label, const math::Vector3& value, float limit)
 {
     if (!std::isfinite(value.x) || !std::isfinite(value.y) || !std::isfinite(value.z)) {
-        Report(Severity::Error, "%s が NaN / Inf", label);
+        Report(Severity::Error, "%s is NaN / Inf", label);
         return false;
     }
     if (value.Length() > limit) {
-        Report(Severity::Error, "%s が発散している (%.3g, %.3g, %.3g)", label,
+        Report(Severity::Error, "%s is diverging (%.3g, %.3g, %.3g)", label,
                static_cast<double>(value.x), static_cast<double>(value.y),
                static_cast<double>(value.z));
         return false;

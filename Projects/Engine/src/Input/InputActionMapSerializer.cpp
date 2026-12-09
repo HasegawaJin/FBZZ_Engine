@@ -64,7 +64,7 @@ bool TableToBinding(const toml::table& table, InputBinding& out)
     // 綴り間違いを Key(0) に落とすと原因不明の無反応バインドになるため、未知の綴りは警告を出して捨てる。
     const std::optional<BindingSource> source = BINDING_SOURCE_TABLE.FromString(*sourceText);
     if (!source.has_value()) {
-        FBZZ_LOG_WARN("InputActionMap: 未知の binding source \"%s\" — このバインドを無視します",
+        FBZZ_LOG_WARN("InputActionMap: unknown binding source \"%s\" - ignoring this binding",
                       sourceText->c_str());
         return false;
     }
@@ -74,7 +74,7 @@ bool TableToBinding(const toml::table& table, InputBinding& out)
         const auto name = table["button"].value<std::string>();
         GamepadButton button{};
         if (!name || !ParseGamepadButton(name->c_str(), button)) {
-            FBZZ_LOG_WARN("InputActionMap: 未知の GamepadButton — このバインドを無視します");
+            FBZZ_LOG_WARN("InputActionMap: unknown GamepadButton - ignoring this binding");
             return false;
         }
         binding.code = static_cast<uint32_t>(button);
@@ -82,7 +82,7 @@ bool TableToBinding(const toml::table& table, InputBinding& out)
         const auto name = table["axis"].value<std::string>();
         GamepadAxis axis{};
         if (!name || !ParseGamepadAxis(name->c_str(), axis)) {
-            FBZZ_LOG_WARN("InputActionMap: 未知の GamepadAxis — このバインドを無視します");
+            FBZZ_LOG_WARN("InputActionMap: unknown GamepadAxis - ignoring this binding");
             return false;
         }
         binding.code = static_cast<uint32_t>(axis);
@@ -135,14 +135,14 @@ bool InputActionMap::LoadFromFile(const std::string& path)
     std::error_code error;
     const std::filesystem::path filePath = util::path_util::FromUtf8(path);
     if (!std::filesystem::exists(filePath, error)) {
-        FBZZ_LOG_INFO("InputActionMap: %s が見つかりません — 既定バインドを使用します",
+        FBZZ_LOG_INFO("InputActionMap: %s was not found - using the default bindings",
                       path.c_str());
         return false;
     }
 
     std::ifstream stream(filePath, std::ios::binary);
     if (!stream.is_open()) {
-        FBZZ_LOG_ERROR("InputActionMap: %s を読み込めません", path.c_str());
+        FBZZ_LOG_ERROR("InputActionMap: cannot read %s", path.c_str());
         return false;
     }
     std::ostringstream contents;
@@ -176,12 +176,12 @@ bool InputActionMap::SaveToFile(const std::string& path)
 
     std::ofstream stream(filePath, std::ios::binary | std::ios::trunc);
     if (!stream.is_open()) {
-        FBZZ_LOG_ERROR("InputActionMap: %s を書き込めません", path.c_str());
+        FBZZ_LOG_ERROR("InputActionMap: cannot write %s", path.c_str());
         return false;
     }
 
     stream << "# FBZZ Engine — Input Action Map\n"
-              "# ゲーム入力のバインド定義。エディタの Project Settings > Input から編集できる。\n\n";
+              "# Game input binding definitions. Editable from Project Settings > Input in the editor.\n\n";
     stream << document.ToToml();
     stream << '\n';
 

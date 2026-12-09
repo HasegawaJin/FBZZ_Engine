@@ -111,11 +111,11 @@ export class SceneSqlIndex {
             limits: SQL_LIMITS,
             integerEncoding: 'safe-number-or-decimal-string',
             notes: [
-                '索引は取得時点の派生データです。現在のScene内容や全プロジェクトの完全性は保証しません。',
-                'scripts はinspectNodeLimit件までの明示的な個体照会だけを含みます。deferred値は展開しません。',
-                'properties.path はRFC 6901形式です。scriptのpathはinspection応答内のパスです。',
-                'asset_references は指定した既存scan jobの結果だけです。未保存・動的参照は対象外です。',
-                '単一SELECT/CTEのみ。parametersは位置パラメーター(?)です。SQLからEditorは変更できません。',
+                'The index is data derived at the time of retrieval. It does not guarantee the current Scene contents or the completeness of the whole project.',
+                'scripts contains only explicit per-instance queries up to inspectNodeLimit. Deferred values are not expanded.',
+                'properties.path uses the RFC 6901 format. The path of a script is the path inside the inspection response.',
+                'asset_references contains only the result of the specified existing scan job. Unsaved and dynamic references are excluded.',
+                'A single SELECT/CTE only. parameters are positional parameters (?). SQL cannot modify the Editor.',
             ],
             examples: [
                 "SELECT n.id,n.name,c.type FROM nodes n JOIN components c ON c.node_id=n.id WHERE c.type=? ORDER BY n.name",
@@ -127,18 +127,18 @@ export class SceneSqlIndex {
     }
 
     async Refresh(bus: EditorBus, options: SqlRefreshOptions = {}): Promise<Record<string, unknown>> {
-        if (this.m_refreshing) throw new Error('SQL_INDEX_BUSY: 索引を取得中です');
+        if (this.m_refreshing) throw new Error('SQL_INDEX_BUSY: The index is being retrieved.');
         const inspectionLimit = options.inspectNodeLimit ?? 128;
-        if (!Number.isInteger(inspectionLimit) || inspectionLimit < 0 || inspectionLimit > 512) throw new Error('SQL_INDEX_ARGUMENT: inspectNodeLimit は0..512です');
+        if (!Number.isInteger(inspectionLimit) || inspectionLimit < 0 || inspectionLimit > 512) throw new Error('SQL_INDEX_ARGUMENT: inspectNodeLimit must be 0..512.');
         const jobs = [...new Set(options.referenceJobs ?? [])];
-        if (jobs.length > 16 || jobs.some(job => !Number.isSafeInteger(job) || job < 1)) throw new Error('SQL_INDEX_ARGUMENT: referenceJobs は最大16件の正整数です');
+        if (jobs.length > 16 || jobs.some(job => !Number.isSafeInteger(job) || job < 1)) throw new Error('SQL_INDEX_ARGUMENT: referenceJobs must be positive integers, at most 16 of them.');
         this.m_refreshing = true;
         try {
             const scope = await ReadScope(bus);
             const snapshot = ObjectValue(await bus.Query({ t: 'scene.snapshot' }));
-            if (!snapshot || !Array.isArray(snapshot.nodes)) throw new Error('SQL_INDEX_SOURCE: scene.snapshot にnodes配列がありません');
+            if (!snapshot || !Array.isArray(snapshot.nodes)) throw new Error('SQL_INDEX_SOURCE: scene.snapshot has no nodes array.');
             const sourceText = JSON.stringify(snapshot);
-            if (Buffer.byteLength(sourceText) > SQL_LIMITS.inputBytes / 2) throw new Error('SQL_INDEX_LIMIT: Scene snapshotが8 MiBを超えています');
+            if (Buffer.byteLength(sourceText) > SQL_LIMITS.inputBytes / 2) throw new Error('SQL_INDEX_LIMIT: The Scene snapshot exceeds 8 MiB.');
             const tables = EmptySqlTables();
             const warnings: string[] = [];
             const coverage: Capture['coverage'] = { source: 'scene.snapshot', sourceNodeCount: NumberValue(snapshot.count) ?? snapshot.nodes.length,
@@ -186,7 +186,7 @@ export class SceneSqlIndex {
             const ids = new Set<string>();
             for (const raw of snapshot.nodes.slice(0, SQL_LIMITS.nodes)) {
                 const node = ObjectValue(raw);
-                if (!node || typeof node.id !== 'string' || !node.id || ids.has(node.id)) throw new Error('SQL_INDEX_SOURCE: NodeIdが欠損または重複しています');
+                if (!node || typeof node.id !== 'string' || !node.id || ids.has(node.id)) throw new Error('SQL_INDEX_SOURCE: NodeId is missing or duplicated.');
                 ids.add(node.id);
                 const transform = ObjectValue(node.transform);
                 const local = ArrayValue(transform?.position);
@@ -194,21 +194,21 @@ export class SceneSqlIndex {
                 tables.nodes.push([node.id, textCell(node.name), textCell(node.parent), textCell(node.tag), NumberValue(node.layer),
                     BooleanValue(node.active), BooleanValue(node.activeInHierarchy),
                     ...[0, 1, 2].map(index => NumberValue(local[index])), ...[0, 1, 2].map(index => NumberValue(world[index])), jsonCell(transform)]);
-                if (!Array.isArray(node.components)) throw new Error('SQL_INDEX_SOURCE: components配列がありません');
+                if (!Array.isArray(node.components)) throw new Error('SQL_INDEX_SOURCE: The components array is missing.');
                 for (const rawComponent of node.components) {
                     const component = ObjectValue(rawComponent);
-                    if (!component || typeof component.type !== 'string') throw new Error('SQL_INDEX_SOURCE: Component型がありません');
+                    if (!component || typeof component.type !== 'string') throw new Error('SQL_INDEX_SOURCE: The Component type is missing.');
                     tables.components.push([node.id, component.type, jsonCell(component.fields)]);
                     properties(component.fields, node.id, 'component', component.type, null);
                 }
             }
             coverage.indexedNodes = tables.nodes.length;
-            if (coverage.sourceNodeCount !== snapshot.nodes.length) warnings.push('source-count-mismatch: snapshotのcountとnodes件数が一致しません');
-            if (snapshot.nodes.length > SQL_LIMITS.nodes) warnings.push(`node-limit: ${snapshot.nodes.length}件中${SQL_LIMITS.nodes}件だけ取得`);
+            if (coverage.sourceNodeCount !== snapshot.nodes.length) warnings.push('source-count-mismatch: The count of the snapshot does not match the number of nodes.');
+            if (snapshot.nodes.length > SQL_LIMITS.nodes) warnings.push(`node-limit: only ${SQL_LIMITS.nodes} of ${snapshot.nodes.length} nodes retrieved`);
             for (const nodeId of [...ids].slice(0, inspectionLimit)) {
                 try {
                     const node = ObjectValue(await bus.Query({ t: 'node.components', id: nodeId }));
-                    if (!node || !Array.isArray(node.scripts)) throw new Error('scripts配列がありません');
+                    if (!node || !Array.isArray(node.scripts)) throw new Error('The scripts array is missing.');
                     ++coverage.inspectedNodes;
                     for (const rawScript of node.scripts) {
                         const script = ObjectValue(rawScript);
@@ -218,7 +218,7 @@ export class SceneSqlIndex {
                         if (coverage.scriptInspections + coverage.scriptInspectionFailures >= 1024) { inspectionStatus = 'script-limit'; }
                         else try {
                             inspection = ObjectValue(await bus.Query({ t: 'script.inspect', id: nodeId, scriptId: script.scriptId }));
-                            if (!inspection) throw new Error('Script応答がobjectではありません');
+                            if (!inspection) throw new Error('The Script response is not an object.');
                             inspectionStatus = 'summary'; ++coverage.scriptInspections;
                             for (const key of ['fields', 'settings', 'observations', 'references', 'deferred']) {
                                 if (key in inspection) properties(inspection[key], nodeId, 'script', script.type, script.scriptId, `/${key}`);
@@ -229,8 +229,8 @@ export class SceneSqlIndex {
                     }
                 } catch { ++coverage.nodeInspectionFailures; }
             }
-            if (coverage.inspectedNodes < coverage.indexedNodes) warnings.push('scripts-partial: scripts表は照会済みノードだけを含みます');
-            if (coverage.nodeInspectionFailures || coverage.scriptInspectionFailures) warnings.push('inspection-failed: 取得できない値を空値や正常状態で補完していません');
+            if (coverage.inspectedNodes < coverage.indexedNodes) warnings.push('scripts-partial: The scripts table contains only the queried nodes.');
+            if (coverage.nodeInspectionFailures || coverage.scriptInspectionFailures) warnings.push('inspection-failed: Values that could not be retrieved are not filled in with empty values or a normal state.');
             for (const job of jobs) {
                 try {
                     let offset = 0;
@@ -238,7 +238,7 @@ export class SceneSqlIndex {
                     let ownersIndexed = 0;
                     do {
                         const page = Unwrap(await bus.Query({ t: 'editor.op.query', id: 'asset.references.status', args: { job, maxFiles: 1, offset, limit: 100 } }));
-                        if (!page || !Array.isArray(page.owners) || typeof page.target !== 'string') throw new Error('参照scan応答が不正です');
+                        if (!page || !Array.isArray(page.owners) || typeof page.target !== 'string') throw new Error('The reference scan response is invalid.');
                         report = page;
                         for (const rawOwner of page.owners) {
                             const owner = ObjectValue(rawOwner);
@@ -256,18 +256,18 @@ export class SceneSqlIndex {
                         tables.asset_reference_scans.push([job, textCell(report.target), BooleanValue(report.finished), BooleanValue(report.stale), BooleanValue(report.limited),
                             NumberValue(report.ownerCount), ownersIndexed, NumberValue(report.processed), NumberValue(report.candidates), NumberValue(report.unreadable),
                             NumberValue(report.unsupported), NumberValue(report.oversized), NumberValue(report.malformed), NumberValue(report.unresolvedHints)]);
-                        if (!report.finished || report.stale || report.limited || ownersIndexed !== report.ownerCount) warnings.push(`reference-job-${job}: 未完了・古い・制限された参照結果`);
+                        if (!report.finished || report.stale || report.limited || ownersIndexed !== report.ownerCount) warnings.push(`reference-job-${job}: incomplete, stale or limited reference results`);
                     }
                 } catch (error) { warnings.push(`reference-job-${job}: ${ErrorText(error).slice(0, 256)}`); }
             }
             const afterScope = await ReadScope(bus);
-            if (ScopeChanged(scope, afterScope)) throw new Error('SQL_INDEX_SCOPE_CHANGED: 取得中にSceneまたはプロジェクトが変わりました');
-            if (!scope.verified || !afterScope.verified || scope.source !== afterScope.source) warnings.push('scope-unverified: Scene個体とprojectの同一性を検証できません');
+            if (ScopeChanged(scope, afterScope)) throw new Error('SQL_INDEX_SCOPE_CHANGED: The Scene or project changed during retrieval.');
+            if (!scope.verified || !afterScope.verified || scope.source !== afterScope.source) warnings.push('scope-unverified: Cannot verify the identity of the Scene instance and the project.');
             const capture: Capture = { generation: randomUUID(), capturedAt: new Date().toISOString(),
                 sourceHash: createHash('sha256').update(sourceText).digest('hex'),
                 scope: { ...scope, verified: scope.verified && afterScope.verified && scope.source === afterScope.source },
                 consistency: 'single-scene-snapshot-plus-sequential-inspection', coverage, warnings };
-            if (Buffer.byteLength(JSON.stringify(tables)) > SQL_LIMITS.inputBytes - SQL_LIMITS.queryBytes - 4096) throw new Error('SQL_INDEX_LIMIT: 索引の転送予算16 MiBを超えました');
+            if (Buffer.byteLength(JSON.stringify(tables)) > SQL_LIMITS.inputBytes - SQL_LIMITS.queryBytes - 4096) throw new Error('SQL_INDEX_LIMIT: The transfer budget of 16 MiB for the index was exceeded.');
             this.m_index = { capture, tables };
             return { ...this.Status(), refreshing: false };
         } finally { this.m_refreshing = false; }
@@ -276,19 +276,19 @@ export class SceneSqlIndex {
     async Query(bus: EditorBus, generation: string, sql: string, parameters: SqlCell[] = [], maxRows = 100,
         maxBytes: number = SQL_LIMITS.resultBytes, timeoutMs: number = SQL_LIMITS.timeoutMs): Promise<Record<string, unknown>> {
         const index = this.m_index;
-        if (!index) throw new Error('SQL_INDEX_NOT_READY: sql_index_refreshを先に呼んでください');
-        if (generation !== index.capture.generation) throw new Error('SQL_INDEX_GENERATION: 索引の世代が一致しません');
-        if (this.m_querying) throw new Error('SQL_QUERY_BUSY: このセッションのSQLを実行中です');
+        if (!index) throw new Error('SQL_INDEX_NOT_READY: Call sql_index_refresh first.');
+        if (generation !== index.capture.generation) throw new Error('SQL_INDEX_GENERATION: The index generation does not match.');
+        if (this.m_querying) throw new Error('SQL_QUERY_BUSY: SQL of this session is being executed.');
         if (!Number.isInteger(maxRows) || maxRows < 1 || maxRows > SQL_LIMITS.resultRows
             || !Number.isInteger(maxBytes) || maxBytes < 1024 || maxBytes > SQL_LIMITS.resultBytes
             || !Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > SQL_LIMITS.timeoutMs
             || parameters.length > 128 || parameters.some(value => value !== null && typeof value !== 'string' && (typeof value !== 'number' || !Number.isFinite(value)))) {
-            throw new Error('SQL_QUERY_ARGUMENT: 行数・bytes・timeout・パラメーターが上限外です');
+            throw new Error('SQL_QUERY_ARGUMENT: The row count, bytes, timeout or parameters are outside the limits.');
         }
         this.m_querying = true;
         try {
             const current = await ReadScope(bus);
-            if (ScopeChanged(index.capture.scope, current)) throw new Error('SQL_INDEX_STALE_SCOPE: 別Sceneの索引です。再取得してください');
+            if (ScopeChanged(index.capture.scope, current)) throw new Error('SQL_INDEX_STALE_SCOPE: This is the index of a different Scene. Retrieve it again.');
             const result = await RunSqlProcess({ tables: index.tables, sql, parameters, maxRows, maxBytes }, timeoutMs);
             return { ...result, generation, capturedAt: index.capture.capturedAt,
                 integerEncoding: 'safe-number-or-decimal-string',
@@ -302,7 +302,7 @@ export class SceneSqlIndex {
 /// @see https://nodejs.org/api/child_process.html#child_processspawncommand-args-options Node child process lifecycle
 function RunSqlProcess(request: SqlProcessRequest, timeoutMs: number): Promise<SqlProcessResult> {
     const input = JSON.stringify(request);
-    if (Buffer.byteLength(input) > SQL_LIMITS.inputBytes) return Promise.reject(new Error('SQL_INPUT_LIMIT: 転送予算を超えました'));
+    if (Buffer.byteLength(input) > SQL_LIMITS.inputBytes) return Promise.reject(new Error('SQL_INPUT_LIMIT: The transfer budget was exceeded.'));
     return new Promise((resolve, reject) => {
         const child = spawn(process.execPath, ['--max-old-space-size=128', fileURLToPath(new URL('./SqlQueryProcess.js', import.meta.url))], {
             windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, NODE_OPTIONS: '' },
@@ -310,11 +310,11 @@ function RunSqlProcess(request: SqlProcessRequest, timeoutMs: number): Promise<S
         let output = '';
         let stderr = '';
         let terminalError: Error | undefined;
-        const timer = setTimeout(() => { terminalError = new Error('SQL_TIMEOUT: SQLの実行時間上限を超えました'); child.kill(); }, timeoutMs);
+        const timer = setTimeout(() => { terminalError = new Error('SQL_TIMEOUT: The SQL execution time limit was exceeded.'); child.kill(); }, timeoutMs);
         child.stdout.on('data', chunk => {
             output += String(chunk);
             if (Buffer.byteLength(output) > SQL_LIMITS.resultBytes + 4096) {
-                terminalError = new Error('SQL_OUTPUT_LIMIT: 結果の転送上限を超えました'); child.kill();
+                terminalError = new Error('SQL_OUTPUT_LIMIT: The result transfer limit was exceeded.'); child.kill();
             }
         });
         child.stderr.on('data', chunk => { if (stderr.length < 2048) stderr += String(chunk).slice(0, 2048 - stderr.length); });
@@ -325,9 +325,9 @@ function RunSqlProcess(request: SqlProcessRequest, timeoutMs: number): Promise<S
             if (terminalError) { reject(terminalError); return; }
             try {
                 const response = JSON.parse(output) as { ok: boolean; result?: SqlProcessResult; error?: string };
-                if (!response.ok || !response.result) reject(new Error(response.error ?? 'SQL_PROCESS_FAILED: 解析結果がありません'));
+                if (!response.ok || !response.result) reject(new Error(response.error ?? 'SQL_PROCESS_FAILED: There is no analysis result.'));
                 else resolve(response.result);
-            } catch { reject(new Error(`SQL_PROCESS_FAILED: ${stderr || '子プロセスが有効な結果を返しませんでした'}`)); }
+            } catch { reject(new Error(`SQL_PROCESS_FAILED: ${stderr || 'The child process did not return a valid result.'}`)); }
         });
         child.stdin.end(input);
     });

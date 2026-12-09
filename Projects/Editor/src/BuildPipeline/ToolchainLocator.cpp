@@ -163,20 +163,20 @@ ToolchainLocator::Result ToolchainLocator::Locate(const std::filesystem::path& b
     Result result;
 
     if (buildRoot.empty()) {
-        result.error = "build_root が .fbzz_proj に設定されていません。"
-                       "プロジェクトを GameHub から開き直すか、.fbzz_proj に build_root を追記してください。";
+        result.error = "build_root is not set in .fbzz_proj."
+                       "Reopen the project from GameHub, or add build_root to .fbzz_proj.";
         return result;
     }
 
     const std::filesystem::path configPath = FindBuildConfigUnderRoot(buildRoot);
     if (configPath.empty() || !util::file_io::Exists(configPath)) {
-        result.error = "build.config が " + util::path_util::ToUtf8(buildRoot)
-                     + " 内に見つかりません。cmake --preset fbzz-vs を実行して Configure してください。";
+        result.error = "build.config was not found in " + util::path_util::ToUtf8(buildRoot)
+                     + ". Run cmake --preset fbzz-vs to configure.";
         return result;
     }
 
     if (!ReadBuildConfig(configPath, result)) {
-        result.error = "build.config の解析に失敗しました (build_dir / exe_debug / exe_release が未設定): "
+        result.error = "Failed to parse build.config (build_dir / exe_debug / exe_release are not set): "
                      + util::path_util::ToUtf8(configPath);
         return result;
     }
@@ -192,7 +192,7 @@ ToolchainLocator::Result ToolchainLocator::Locate(const std::filesystem::path& b
                 && util::file_io::Exists(result.cmakeExe)
                 && util::file_io::Exists(result.buildDir);
     if (!result.found) {
-        result.error = "build.config は見つかりましたが cmake.exe または build_dir を解決できません。";
+        result.error = "build.config was found, but cmake.exe or build_dir cannot be resolved.";
         FBZZ_LOG_WARN("ToolchainLocator: %s", result.error.c_str());
     } else {
         FBZZ_LOG_DEBUG("ToolchainLocator: cmake=%s build=%s exe_debug=%s",

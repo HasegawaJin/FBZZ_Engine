@@ -87,7 +87,7 @@ void AvatarMaskEditor::DrawDefaultInclude()
     ImGui::SeparatorText("Mask");
     // defaultInclude を切り替えると「列挙したボーンだけ有効」と「列挙したボーンだけ無効」が
     // 反転する。上半身マスクは前者、指だけ抜くマスクは後者が書きやすい。
-    if (property::Checkbox("Default Include (未列挙のボーンも有効にする)", &m_mask.defaultInclude)) {
+    if (property::Checkbox(LOC("Default Include (also enables unlisted bones)"), &m_mask.defaultInclude)) {
         m_dirty = true;
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {

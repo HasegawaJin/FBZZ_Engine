@@ -94,7 +94,7 @@ bool SpriteCrop(const std::string& imageFile, const std::string& token, MaskCrop
 {
     TextureImportSettings settings;
     if (!GetCachedTextureImportSettings(imageFile, settings)) {
-        outError = "元画像の .meta を読めません (Texture Type は Sprite ですか): " + imageFile;
+        outError = "Cannot read the source image's .meta (is its Texture Type Sprite?): " + imageFile;
         return false;
     }
     if (const SpriteRect* sprite = FindSprite(settings, token)) {
@@ -109,7 +109,7 @@ bool SpriteCrop(const std::string& imageFile, const std::string& token, MaskCrop
         out = {};
         return true;
     }
-    outError = "この ID / 名前の Sprite が .meta にありません: " + token;
+    outError = "No Sprite with this ID / name exists in the .meta: " + token;
     return false;
 }
 
@@ -165,7 +165,7 @@ bool LoadFluidSourceMask(const std::string& path, fluid::FluidSourceMask& out, s
         return false;
     };
     if (path.empty()) {
-        return fail("画像が指定されていません");
+        return fail("No image is specified.");
     }
 
     std::string imagePath;
@@ -175,10 +175,10 @@ bool LoadFluidSourceMask(const std::string& path, fluid::FluidSourceMask& out, s
     const std::filesystem::path file = MaskImageFile(imagePath);
     std::vector<uint8_t> bytes;
     if (file.empty() || !util::file_io::ReadBinary(file, bytes) || bytes.empty()) {
-        return fail("開けません: " + path);
+        return fail("Cannot open: " + path);
     }
     if (bytes.size() > static_cast<std::size_t>((std::numeric_limits<int>::max)())) {
-        return fail("画像が大きすぎます: " + path);
+        return fail("The image is too large: " + path);
     }
 
     int width = 0;
@@ -188,7 +188,7 @@ bool LoadFluidSourceMask(const std::string& path, fluid::FluidSourceMask& out, s
         stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &width, &height, &channels, 4));
     if (!pixels || width <= 0 || height <= 0) {
         const char* reason = stbi_failure_reason();
-        return fail("読めない画像です: " + path + " (" + (reason != nullptr ? reason : "unknown") + ")");
+        return fail("The image cannot be read: " + path + " (" + (reason != nullptr ? reason : "unknown") + ")");
     }
 
     MaskCrop crop;

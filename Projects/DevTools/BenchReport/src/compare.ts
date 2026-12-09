@@ -99,7 +99,7 @@ function FindMismatches(baseline: Group, candidate: Group): string[] {
     const all = [...baseline.runs, ...candidate.runs];
     const fields: [string, (run: BenchRun) => string | number][] = [
         ['CPU', (run) => run.environment.cpu],
-        ['構成', (run) => run.environment.config],
+        ['configuration', (run) => run.environment.config],
         ['steps', (run) => run.settings.steps],
         ['warmup', (run) => run.settings.warmup],
         ['repeats', (run) => run.settings.repeats],
@@ -172,10 +172,10 @@ export function Compare(baseline: Group, candidate: Group): Comparison {
 }
 
 export const VERDICT_TEXT: Record<Verdict, string> = {
-    improved: '改善',
-    neutral: '変化なし',
-    caution: '注意',
-    regressed: '悪化',
+    improved: 'Improved',
+    neutral: 'Unchanged',
+    caution: 'Caution',
+    regressed: 'Regressed',
 };
 
 export function FormatChange(change: number): string {
@@ -193,7 +193,7 @@ export function FormatValue(value: number): string {
 }
 
 export function PhaseText(kind: ResultKind, phase: string): string {
-    if (kind === 'micro') return '1 演算';
+    if (kind === 'micro') return '1 op';
     if (kind === 'water') return phase;
     if (phase === 'simulate') return 'Simulate';
     if (phase === 'present') return 'Present';
@@ -202,5 +202,5 @@ export function PhaseText(kind: ResultKind, phase: string): string {
 
 export function DescribeCommit(environment: BenchEnvironment): string {
     const commit = environment.commit.length > 12 ? environment.commit.slice(0, 8) : environment.commit;
-    return environment.dirty ? `${commit} + 未コミットの変更` : commit;
+    return environment.dirty ? `${commit} + uncommitted changes` : commit;
 }

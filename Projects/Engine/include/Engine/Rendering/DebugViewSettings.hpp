@@ -124,6 +124,6 @@ struct DebugViewSettings {
 };
 
 static_assert(std::is_trivially_copyable_v<DebugViewSettings>,
-              "DebugViewSettings はビューごとに値で渡すため、動的確保を持たせない");
+              "DebugViewSettings is passed by value per view, so it must not own dynamic allocations");
 
 } // namespace fbzz::scene

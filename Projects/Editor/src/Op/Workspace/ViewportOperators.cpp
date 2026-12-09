@@ -25,24 +25,24 @@ void RegisterGameViewportOperators(OperatorRegistry& registry)
         op.category = "Viewport";
         op.kind = configure ? OpKind::Action : OpKind::Query;
         op.dialog = OpDialog::NONE;
-        op.desc = "Game Viewの比率、Play Focused/Maximized/Unfocused、実行方式とCursor Game/Freeを扱う。"
-                  "layoutは入力やOSフォーカスを取得せず現在の配置だけを最大化/復元する。";
+        op.desc = "Handles the Game View aspect ratio, Play Focused/Maximized/Unfocused, the run mode and Cursor Game/Free."
+                  "layout only maximizes/restores the current layout without capturing input or OS focus.";
         if (configure) {
-            OpParam aspect{"aspect", OpParamType::String, "画面比率プリセット", false, {}};
+            OpParam aspect{"aspect", OpParamType::String, "Aspect ratio preset", false, {}};
             for (const auto& option : GAME_VIEWPORT_ASPECT_OPTIONS) {
                 aspect.enumValues.emplace_back(option.key);
             }
             op.params.push_back(std::move(aspect));
-            OpParam focus{"playFocusMode", OpParamType::String, "次回Playの表示方法", false, {}};
+            OpParam focus{"playFocusMode", OpParamType::String, "Display mode for the next Play", false, {}};
             focus.enumValues.assign(PLAY_FOCUS_KEYS.begin(), PLAY_FOCUS_KEYS.end());
             op.params.push_back(std::move(focus));
-            OpParam execution{"executionMode", OpParamType::String, "次回Playの実行方式", false, {}};
+            OpParam execution{"executionMode", OpParamType::String, "Run mode for the next Play", false, {}};
             execution.enumValues = {"inEditor", "standalone"};
             op.params.push_back(std::move(execution));
-            OpParam cursor{"cursorOverride", OpParamType::String, "保存しないカーソルの一時解除", false, {}};
+            OpParam cursor{"cursorOverride", OpParamType::String, "Temporary cursor release (not saved)", false, {}};
             cursor.enumValues = {"game", "free"};
             op.params.push_back(std::move(cursor));
-            OpParam layout{"layout", OpParamType::String, "保存しない明示的な配置。automaticは通常のPlay設定に従う", false, {}};
+            OpParam layout{"layout", OpParamType::String, "Explicit layout (not saved). automatic follows the normal Play settings", false, {}};
             layout.enumValues = {"automatic", "maximized", "normal"};
             op.params.push_back(std::move(layout));
         }

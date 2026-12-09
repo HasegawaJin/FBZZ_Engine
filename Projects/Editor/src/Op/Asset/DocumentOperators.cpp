@@ -62,17 +62,17 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
         op.id = "fluid.effect_template.create";
         op.label = "Create Fluid Effect Template";
         op.category = "VFX";
-        op.desc = "素材レシピを新規フォルダへ作成し、順にベイクして時間差のある複数層の VFX を作る。";
+        op.desc = "Creates material recipes in a new folder and bakes them in order to build a multi-layer VFX with staggered timing.";
         op.kind = OpKind::Action;
         OpParam preset;
         preset.name = "preset";
-        preset.desc = "演出テンプレート";
+        preset.desc = "Effect template";
         preset.enumValues = { "landing", "charge_release", "magic_eruption" };
-        op.params = { preset, PathParam("Assets 配下の未作成フォルダ。例: Assets/VFX/MyLanding") };
+        op.params = { preset, PathParam("Not-yet-created folder under Assets. Example: Assets/VFX/MyLanding") };
         op.poll = [](const OpContext& context, const OpArgs&) { return context.ctx.fluidBake != nullptr; };
         op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
             if (context.ctx.fluidBake == nullptr) {
-                return OpResult::Err("NO_SERVICE", "FluidBakeService がありません");
+                return OpResult::Err("NO_SERVICE", "FluidBakeService is not available");
             }
             const std::string name = args.GetString("preset");
             const auto preset = name == "landing" ? FluidEffectTemplate::LANDING
@@ -85,7 +85,7 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
             }
             context.ctx.requests.Post(request::RefreshAssetBrowser{});
             OpResult result;
-            result.message = "素材と演出テンプレートを作成しています";
+            result.message = "Creating the materials and the effect template";
             result.data.Set("jobId", static_cast<int>(id));
             return result;
         };
@@ -98,18 +98,18 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
         op.id       = "asset.open";
         op.label    = "Open Asset";
         op.category = "File";
-        op.desc     = "アセットを対応するエディター面で開く。"
-                      ".scene はシーンを切り替え、.animcontroller は Animation Graph、"
-                      ".behaviortree は Behavior Tree、.synth は SFX Editor、"
-                      ".sequence は Sequence、.fluid は Fluid Editor、"
-                      ".prefab / .vfx は Prefab 編集モードへ渡す。"
-                      "それ以外は Inspector の表示対象にする。"
-                      "シーンへ «置く» のはこの操作ではない (prefab_instantiate を使う)。";
-        op.caution  = ".scene を開くと現在のシーンを閉じる (未保存の変更は確認モーダルになる)。"
-                      "AI からモーダル無しで切り替えたい場合は scene_open を使う。"
-                      ".prefab / .vfx は現在のシーンを一時退避する (抜けるには prefab.close)。";
+        op.desc     = "Opens the asset in the matching editor surface. "
+                      ".scene switches the scene, .animcontroller opens the Animation Graph, "
+                      ".behaviortree opens the Behavior Tree, .synth opens the SFX Editor, "
+                      ".sequence opens Sequence, .fluid opens the Fluid Editor, "
+                      "and .prefab / .vfx are passed to Prefab edit mode. "
+                      "Anything else becomes the Inspector target. "
+                      "Placing an asset into a scene is not done by this operation (use prefab_instantiate).";
+        op.caution  = "Opening a .scene closes the current scene (unsaved changes show a confirmation modal). "
+                      "To switch without a modal from the AI, use scene_open. "
+                      "Opening a .prefab / .vfx stashes the current scene (use prefab.close to leave).";
         op.kind     = OpKind::Action;
-        op.params   = { PathParam("絶対パスまたは Assets 起点のアセットパス") };
+        op.params   = { PathParam("Absolute path, or asset path relative to Assets") };
 
         op.poll = [](const OpContext& context, const OpArgs& args) {
             // 引数なしの評価 (パレット) では可否を伏せない
@@ -124,7 +124,7 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
             const std::string path = ResolveExistingPath(ctx, args.GetString("path"));
             if (path.empty()) {
                 return OpResult::Err("ASSET_NOT_FOUND",
-                                     "アセットが見つかりません: " + args.GetString("path"));
+                                     "Asset not found: " + args.GetString("path"));
             }
 
             const asset::AssetKind kind = asset::ClassifyAssetPath(path);
@@ -133,10 +133,10 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
             if (kind == asset::AssetKind::Scene) {
                 // 未保存確認は requestOpenScene (人の導線) が持つ。
                 if (!ctx.requestOpenScene) {
-                    return OpResult::Err("NO_HANDLER", "シーンを開く経路が未結線です");
+                    return OpResult::Err("NO_HANDLER", "The route for opening a scene is not connected");
                 }
                 ctx.requestOpenScene(path);
-                result.message = "シーンを開きます";
+                result.message = "Opening the scene";
             } else if (kind == asset::AssetKind::AnimatorController) {
                 // 開くドキュメントを先に渡してから窓を出す (AssetBrowser と同じ順)。
                 // 逆にすると、パネルは前回のドキュメントを 1 フレーム描いてしまう。
@@ -144,29 +144,29 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
                     ctx.openAnimationGraph(path);
                 }
                 ctx.requests.Post(request::OpenAnimationGraph{});
-                result.message = "Animation Graph で開きます";
+                result.message = "Opening in Animation Graph";
             } else if (kind == asset::AssetKind::BehaviorTree) {
                 if (ctx.openBehaviorTree) {
                     ctx.openBehaviorTree(path);
                 }
                 ctx.requests.Post(request::OpenBehaviorTree{});
-                result.message = "Behavior Tree で開きます";
+                result.message = "Opening in Behavior Tree";
             } else if (kind == asset::AssetKind::Synth) {
                 if (ctx.openSfxEditor) {
                     ctx.openSfxEditor(path);
                 }
                 ctx.requests.Post(request::OpenSfxEditor{});
-                result.message = "SFX Editor で開きます";
+                result.message = "Opening in SFX Editor";
             } else if (kind == asset::AssetKind::Sequence) {
                 if (ctx.openSequence) {
                     ctx.openSequence(path);
                 }
                 ctx.requests.Post(request::OpenSequence{});
-                result.message = "Sequence で開きます";
+                result.message = "Opening in Sequence";
             } else if (kind == asset::AssetKind::Fluid) {
                 // 読んで消すのは Fluid Editor パネル (未保存の確認もパネルが持つ)。閉じていれば EditorApp が開く。
                 ctx.requests.Post(request::OpenFluidEditor{ path });
-                result.message = "Fluid Editor で開きます";
+                result.message = "Opening in Fluid Editor";
             } else if (kind == asset::AssetKind::Vfx || kind == asset::AssetKind::Prefab) {
                 // どちらも同じプレハブ形式。中身は Prefab 編集モードで開く (Hierarchy / Inspector /
                 // ギズモがそのまま使える)。
@@ -178,12 +178,12 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
                 // 直すため (EditorApp_Prefab.cpp:64)、弾くと «プレハブ間を移る» 手段が無くなる。
                 ctx.requests.Post(request::OpenPrefabEdit{ NormalizeAssetPath(path) });
                 result.message = ctx.InPrefabEditMode()
-                    ? "今のプレハブを保存して切り替えます"
-                    : "Prefab 編集モードで開きます";
+                    ? "Saving the current prefab and switching"
+                    : "Opening in Prefab edit mode";
             } else {
                 // 既定は Inspector の表示対象にする (.mat / .physmat / テクスチャなど)。
                 SelectAsset(ctx, path);
-                result.message = "Inspector に表示します";
+                result.message = "Showing in the Inspector";
             }
             return result;
         };
@@ -199,12 +199,12 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
         op.id       = "prefab.edit";
         op.label    = "Edit Prefab";
         op.category = "File";
-        op.desc     = "編集中のシーンを一時退避して .prefab の中身だけを開く。"
-                      "シーンに 1 個も置いていない Prefab もこれで直せる。";
-        op.caution  = "現在のシーンは一時退避される。抜けるには prefab.close (保存は scene.save)。"
-                      "既に編集中のときは、そのプレハブを保存して閉じてから切り替える。";
+        op.desc     = "Stashes the scene being edited and opens only the contents of the .prefab. "
+                      "This can also fix a Prefab that is not placed in any scene.";
+        op.caution  = "The current scene is stashed. Use prefab.close to leave (use scene.save to save). "
+                      "If a prefab is already being edited, it is saved and closed before switching.";
         op.kind     = OpKind::Action;
-        op.params   = { PathParam(".prefab の絶対パスまたは Assets 起点パス") };
+        op.params   = { PathParam("Absolute path of the .prefab, or path relative to Assets") };
 
         op.poll = [](const OpContext& context, const OpArgs& args) {
             // 編集中でも呼べる。EnterPrefabEditMode が保存して閉じてから開き直す。
@@ -221,13 +221,13 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
             const std::string path = ResolveExistingPath(context.ctx, args.GetString("path"));
             if (path.empty()) {
                 return OpResult::Err("ASSET_NOT_FOUND",
-                                     "アセットが見つかりません: " + args.GetString("path"));
+                                     "Asset not found: " + args.GetString("path"));
             }
             // .vfx もプレハブ形式なので同じ経路で開ける (旧 DAG 形式は除く)。
             const asset::AssetKind kind = asset::ClassifyAssetPath(path);
             if (kind != asset::AssetKind::Prefab && kind != asset::AssetKind::Vfx)
                 return OpResult::Err("BAD_ARG",
-                                     "prefab.edit が開けるのは .prefab / .vfx だけです: " + path);
+                                     "prefab.edit can only open .prefab / .vfx: " + path);
 
             // 要求だけを立てる。実際の差し替えは ProcessPrefabEditRequests が
             // フレーム先頭で行う (パネル描画の途中でシーンを入れ替えると、
@@ -245,15 +245,15 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
         op.id       = "ai.command_bus";
         op.label    = "AI Command Bus";
         op.category = "Tools";
-        op.desc     = "AI (MCP) からの接続待受を開始 / 停止する。enabled を省略すると反転する。";
-        op.caution  = "停止すると AI からの接続は切れる (この操作自体を AI から呼ぶと、"
-                      "以降の要求は届かない)。";
+        op.desc     = "Starts or stops listening for connections from the AI (MCP). Omitting enabled toggles the state.";
+        op.caution  = "Stopping disconnects the AI (if this operation itself is called from the AI, "
+                      "later requests will not arrive).";
         op.kind     = OpKind::Action;
 
         OpParam enabledParam;
         enabledParam.name     = "enabled";
         enabledParam.type     = OpParamType::Bool;
-        enabledParam.desc     = "省略すると現在の待受状態を反転する";
+        enabledParam.desc     = "If omitted, toggles the current listening state";
         enabledParam.required = false;
         op.params = { enabledParam };
 
@@ -278,12 +278,12 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
                 if (next) {
                     if (!ctx.startAiCommandBus()) {
                         return OpResult::Err("BUS_START_FAILED",
-                                             "待受を開始できませんでした (ログを確認してください)");
+                                             "Could not start listening (check the log)");
                     }
-                    result.message = "待受を開始しました";
+                    result.message = "Started listening";
                 } else {
                     ctx.stopAiCommandBus();
-                    result.message = "待受を停止しました";
+                    result.message = "Stopped listening";
                 }
             }
             ctx.aiCommandBusEnabled = next;

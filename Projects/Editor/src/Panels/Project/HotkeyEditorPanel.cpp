@@ -58,7 +58,7 @@ void HotkeyEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
     inspect.label = "Inspect Hotkey Capture";
     inspect.category = "Hotkeys";
     inspect.kind = OpKind::Query;
-    inspect.desc = "キー入力待機中の対象と競合メッセージを返す。";
+    inspect.desc = "Returns the target waiting for key input and the conflict message.";
     inspect.exec = [this](OpContext&, const OpArgs&) {
         auto data = OpData::MakeObject();
         data.Set("target", m_rebindTarget);
@@ -72,7 +72,7 @@ void HotkeyEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
     control.label = "Control Hotkey Capture";
     control.category = "Hotkeys";
     control.kind = OpKind::Action;
-    control.desc = "キー待機を開始・取消し、競合表示を閉じる。キー割当はworkspace.settings.configureでも変更可能。";
+    control.desc = "Starts or cancels the key wait and closes the conflict display. Key bindings can also be changed with workspace.settings.configure.";
     control.params = {
         {"action", OpParamType::String, "Capture action", true, {}},
         {"target", OpParamType::String, "Hotkey display name", false, {}}

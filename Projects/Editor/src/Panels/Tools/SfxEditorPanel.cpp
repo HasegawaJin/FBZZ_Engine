@@ -113,7 +113,7 @@ void SfxEditorPanel::LoadRequested(EditorContext& ctx)
     // 未保存の下書きは開いた時点で失われる (Behavior Tree / Animation Graph と同じ)。
     // 黙って消えると原因が追えないので、せめて Console には残す。
     if (ctx.sfxEditorDirty) {
-        FBZZ_LOG_WARN("SFX Editor: 未保存の変更を破棄して [%s] を開きます", path.c_str());
+        FBZZ_LOG_WARN("SFX Editor: discarding unsaved changes and opening [%s]", path.c_str());
     }
     ctx.sfxEditorSpec       = loaded.spec;
     ctx.sfxEditorPresetName = loaded.presetName;

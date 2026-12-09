@@ -1458,7 +1458,7 @@ private:
     /// @param[in] expected 期待した型の説明。
     void TypeError(const char* expected)
     {
-        m_error = std::string("field '") + m_target + "' は " + expected + " を期待します";
+        m_error = std::string("field '") + m_target + "' expects " + expected;
     }
 
     std::string      m_target; ///< 書き込み対象の項目パス (入れ子はドット区切り)。

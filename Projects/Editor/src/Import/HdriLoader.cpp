@@ -59,7 +59,7 @@ HdriPixels HdriLoader::Load(const std::string& absPath)
         // stbi_loadf は RGBE を float RGBA にデコードする。4ch を要求する。
         float* raw = stbi_loadf(absPath.c_str(), &w, &h, &ch, 4);
         if (!raw) {
-            FBZZ_LOG_ERROR("HdriLoader: .hdr 読み込み失敗 [%s] %s",
+            FBZZ_LOG_ERROR("HdriLoader: failed to load .hdr [%s] %s",
                            absPath.c_str(), stbi_failure_reason());
             return {};
         }
@@ -81,8 +81,8 @@ HdriPixels HdriLoader::Load(const std::string& absPath)
         // LoadEXR は RGBA float* を malloc で確保して返す。失敗時は err にメッセージを設定。
         const int ret = LoadEXR(&raw, &w, &h, absPath.c_str(), &err);
         if (ret != TINYEXR_SUCCESS) {
-            FBZZ_LOG_ERROR("HdriLoader: .exr 読み込み失敗 [%s] %s",
-                           absPath.c_str(), err ? err : "(不明なエラー)");
+            FBZZ_LOG_ERROR("HdriLoader: failed to load .exr [%s] %s",
+                           absPath.c_str(), err ? err : "(unknown error)");
             // TinyEXR のエラーメッセージを解放
             FreeEXRErrorMessage(err);
             return {};
@@ -96,7 +96,7 @@ HdriPixels HdriLoader::Load(const std::string& absPath)
         return result;
     }
 
-    FBZZ_LOG_WARN("HdriLoader: 非対応の拡張子 [%s]", absPath.c_str());
+    FBZZ_LOG_WARN("HdriLoader: unsupported extension [%s]", absPath.c_str());
     return {};
 }
 

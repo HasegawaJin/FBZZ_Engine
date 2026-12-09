@@ -515,8 +515,8 @@ bool LoadMaterialAssetFromFile(std::string_view path, MaterialAssetAuthoring& ou
 
     // 旧キー grassShading は読まない。MaterialDocumentMigration (asset.migrate.apply) が planarShading へ書き換える。
     if (MaterialDocumentNeedsMigration(table)) {
-        FBZZ_LOG_ERROR("MaterialAsset: 旧形式のマテリアルです (params.grassShading は planarShading へ改名されました)。"
-                       "Editor の asset.migrate.apply でプロジェクトを移行してください [%s]", pathString.c_str());
+        FBZZ_LOG_ERROR("MaterialAsset: legacy-format material (params.grassShading was renamed to planarShading). "
+                       "Migrate the project with asset.migrate.apply in the Editor [%s]", pathString.c_str());
     }
     if (auto* params = table["params"].as_table()) {
         ReadParamsTable(*params, asset);

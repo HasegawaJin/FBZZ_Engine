@@ -736,12 +736,12 @@ bool TraceTerrainShore(std::span<const TerrainAnalysisSurface> surfaces,
     const auto fail = [&](const char* message) { diagnostic = message; return false; };
     TerrainAnalysisGrid grid;
     if (!SampleTerrainAnalysisGrid(surfaces, settings, grid)) {
-        return fail("検索範囲・格子間隔・簡略化許容値を確認してください。各軸は最大256区間です。");
+        return fail("Check the search range, grid spacing and simplification tolerance. Each axis allows at most 256 intervals.");
     }
     const int stride = grid.Stride(), root = grid.CenterIndex();
     const auto& ground = grid.ground;
     if (!(ground[root] < seed.y)) {
-        return fail("開始点に水位より低い地表がありません。");
+        return fail("There is no ground below the water level at the start point.");
     }
     std::vector<bool> wet(ground.size(), false);
     std::vector<int> queue{root};
@@ -750,12 +750,12 @@ bool TraceTerrainShore(std::span<const TerrainAnalysisSurface> surfaces,
     for (std::size_t i = 0; i < queue.size(); ++i) {
         const int id = queue[i];
         if (grid.Boundary(id)) {
-            return fail("水没域が検索範囲の外へ流出しています。");
+            return fail("The submerged area spills outside the search range.");
         }
         for (const auto& [dx, dz] : TERRAIN_NEIGHBORS) {
             const int next = id + dx + dz * stride;
             if (!std::isfinite(ground[next])) {
-                return fail("水没域の隣に穴または地形の欠損があります。");
+                return fail("There is a hole or missing terrain next to the submerged area.");
             }
             if (!wet[next] && ground[next] < seed.y) {
                 wet[next] = true;
@@ -810,15 +810,15 @@ bool TraceTerrainShore(std::span<const TerrainAnalysisSurface> surfaces,
         for (int x = 0; x < grid.nx; ++x) {
             const int a = z * stride + x;
             if (!triangle({a, a + stride, a + 1}) || !triangle({a + 1, a + stride, a + stride + 1})) {
-                return fail("岸の輪郭が分岐しています。");
+                return fail("The shoreline outline branches.");
             }
         }
     }
     if (vertices.size() < 3) {
-        return fail("閉じた岸の輪郭を見つけられません。");
+        return fail("Cannot find a closed shoreline outline.");
     }
     if (vertices.size() > 16384) {
-        return fail("岸が細かすぎます。格子間隔を広げてください。");
+        return fail("The shoreline is too fine. Increase the grid spacing.");
     }
     std::vector<bool> visited(vertices.size(), false);
     std::vector<std::pair<double, std::vector<math::Vector3>>> rings;
@@ -831,7 +831,7 @@ bool TraceTerrainShore(std::span<const TerrainAnalysisSurface> surfaces,
         do {
             const auto& vertex = vertices[current];
             if (vertex.degree != 2 || visited[current]) {
-                return fail("岸の輪郭を閉じられません。");
+                return fail("Cannot close the shoreline outline.");
             }
             visited[current] = true;
             ring.push_back(vertex.position);
@@ -846,7 +846,7 @@ bool TraceTerrainShore(std::span<const TerrainAnalysisSurface> surfaces,
         }
         auto simplified = SimplifyShore(ring, settings.tolerance);
         if (simplified.size() < 3 || area == 0.0) {
-            return fail("制御点が3〜256点に収まるよう簡略化許容値を調整してください。");
+            return fail("Adjust the simplification tolerance so the control points number between 3 and 256.");
         }
         rings.emplace_back(std::abs(area), std::move(simplified));
     }
@@ -1960,14 +1960,14 @@ bool BuildTerrainDrainage(std::span<const TerrainAnalysisSurface> surfaces,
 {
     TerrainAnalysisGrid grid;
     if (!SampleTerrainAnalysisGrid(surfaces, settings, grid)) {
-        diagnostic = "排水範囲と格子間隔を確認してください。各軸は最大256区間です。";
+        diagnostic = "Check the drainage range and grid spacing. Each axis allows at most 256 intervals.";
         return false;
     }
     TerrainDrainage result;
     result.seed = grid.CenterIndex();
     AccumulateTerrainDrainage(grid, result, {}, {}, minRiverArea);
     if (result.nodes[result.seed].area == 0.0) {
-        diagnostic = "開始点から検索範囲の有効な外周へ排水経路を求められません。";
+        diagnostic = "Cannot find a drainage path from the start point to a valid edge of the search range.";
         return false;
     }
     result.spill = result.seed;

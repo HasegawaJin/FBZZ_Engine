@@ -67,7 +67,7 @@ bool ReadOperatorArguments(const editor::EditorContext& ctx, const OperatorBindi
     for (const OperatorArgBinding& argument : binding.arguments) {
         const OpParam* param = FindOpParam(op, argument.parameter);
         if (param == nullptr) {
-            err = OpResult::Err("UNSUPPORTED", std::string("Operator に引数が宣言されていません: ") + argument.parameter);
+            err = OpResult::Err("UNSUPPORTED", std::string("No arguments are declared for the Operator: ") + argument.parameter);
             return false;
         }
 
@@ -75,11 +75,11 @@ bool ReadOperatorArguments(const editor::EditorContext& ctx, const OperatorBindi
         if (param->type == OpParamType::NodeId) {
             const std::string id = StringField(payload, argument.payloadKey);
             if (ctx.activeScene == nullptr) {
-                err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+                err = OpResult::Err("NO_SCENE", "No active scene.");
                 return false;
             }
             if (ctx.activeScene->FindByGuid(id) == nullptr) {
-                err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
+                err = OpResult::Err("NODE_NOT_FOUND", "NodeId not found: " + id);
                 return false;
             }
             args.Set(param->name, id);
@@ -89,7 +89,7 @@ bool ReadOperatorArguments(const editor::EditorContext& ctx, const OperatorBindi
         const JsonValue* value = payload.Find(argument.payloadKey);
         if (value == nullptr || value->IsNull()) {
             if (param->required) {
-                err = OpResult::Err("BAD_ARG", std::string(argument.payloadKey) + " が必要です");
+                err = OpResult::Err("BAD_ARG", std::string(argument.payloadKey) + " is required.");
                 return false;
             }
             continue;
@@ -111,13 +111,13 @@ const EditorOperator* PrepareInvocation(editor::EditorContext& ctx, const std::s
 {
     binding = FindBinding(type);
     if (binding == nullptr) {
-        err = OpResult::Err("UNSUPPORTED", "Operator の対応がありません: " + type);
+        err = OpResult::Err("UNSUPPORTED", "No mapping for the Operator: " + type);
         return nullptr;
     }
     registry = &ResolveRegistry(ctx, *binding);
     const EditorOperator* op = registry->Find(binding->operatorId);
     if (op == nullptr) {
-        err = OpResult::Err("UNSUPPORTED", "Operator が登録されていません: " + std::string(binding->operatorId));
+        err = OpResult::Err("UNSUPPORTED", "The Operator is not registered: " + std::string(binding->operatorId));
         return nullptr;
     }
     if (!ReadOperatorArguments(ctx, *binding, *op, payload, args, err)) {
@@ -153,7 +153,7 @@ std::unique_ptr<ICommand> BuildThroughOperator(editor::EditorContext& ctx, const
             const std::string suffix = binding->noChangeKey != nullptr ? StringField(payload, binding->noChangeKey) : std::string();
             err = OpResult::Err("NO_CHANGE", binding->noChangeMessage + suffix);
         } else {
-            err = OpResult::Err("COMMAND_FAILED", "Operator が command を返しませんでした: " + type);
+            err = OpResult::Err("COMMAND_FAILED", "The Operator did not return a command: " + type);
         }
         return nullptr;
     }
@@ -193,7 +193,7 @@ OpResult InvokeThroughOperator(BusCall& call)
             return OpResult::Data(std::move(checked.data));
         }
         if (!registry->CanInvoke(binding->operatorId, context, args)) {
-            return OpResult::Err("NOT_AVAILABLE", "今は実行できません: " + call.type);
+            return OpResult::Err("NOT_AVAILABLE", "Cannot be executed now: " + call.type);
         }
         return DryRunPreview(call.type);
     }

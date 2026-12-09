@@ -115,23 +115,23 @@ OpResult WriteAsset(OpContext& context, const OpArgs& args, bool create)
     const auto assets = util::path_util::ToUtf8(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(context.ctx.projectRoot)));
     if (path.empty() || !util::path_util::IsChildPathText(path, assets)
         || asset::ClassifyAssetPath(path) != asset::AssetKind::TerrainPaint) {
-        return OpResult::Err("BAD_PATH", "プロジェクト Assets 内の .terrainpaint 保存先を指定してください。");
+        return OpResult::Err("BAD_PATH", "Specify a .terrainpaint save location inside the project Assets.");
     }
     std::error_code error;
     const bool exists = std::filesystem::exists(util::path_util::FromUtf8(path), error);
     if (error || exists == create) {
-        return OpResult::Err("BAD_PATH", create ? "同名の素材が存在します。別の保存名を指定してください。" : "編集する素材がありません。");
+        return OpResult::Err("BAD_PATH", create ? "An asset with the same name already exists. Specify a different save name." : "There is no asset to edit.");
     }
     asset::TerrainPaintAsset after;
     if (!ReadDefinition(args, after)) {
-        return OpResult::Err("BAD_ARG", "モデル・材質・LOD または配置規則が不正です。");
+        return OpResult::Err("BAD_ARG", "The model, material, LOD or placement rule is invalid.");
     }
     asset::TerrainPaintAsset before;
     if (!create && !asset::LoadTerrainPaintAsset(path, before)) {
-        return OpResult::Err("READ_FAILED", "元の素材を読み込めません。");
+        return OpResult::Err("READ_FAILED", "Cannot load the original asset.");
     }
     if (!create && args.GetString("expected") != TerrainPaintAssetFingerprint(before)) {
-        return OpResult::Err("CONFLICT", "素材が別の操作で変更されています。読み直してください。");
+        return OpResult::Err("CONFLICT", "The asset was changed by another operation. Reload it.");
     }
     if (!create && asset::TerrainPaintAssetsEqual(before, after)) {
         auto result = OpResult::Ok();
@@ -139,11 +139,11 @@ OpResult WriteAsset(OpContext& context, const OpArgs& args, bool create)
         return result;
     }
     if (!Store(path, after)) {
-        return OpResult::Err("WRITE_FAILED", "素材を保存できませんでした。");
+        return OpResult::Err("WRITE_FAILED", "Could not save the asset.");
     }
     const auto guid = asset::AssetDatabase::GuidFromPath(path);
     if (guid.empty()) {
-        return OpResult::Err("META_FAILED", ".meta を発行できませんでした: " + path);
+        return OpResult::Err("META_FAILED", "Could not issue the .meta: " + path);
     }
     context.ctx.requests.Post(request::RefreshAssetBrowser{});
     AssetSearch::SetProjectRoot(context.ctx.projectRoot);
@@ -151,7 +151,7 @@ OpResult WriteAsset(OpContext& context, const OpArgs& args, bool create)
     auto result = OpResult::Ok();
     result.data = OpData::MakeObject();
     result.data.Set("reference", OpData("guid:" + guid + "|" + NormalizeAssetPath(path)));
-    result.message = create ? "Paint 素材を作成しました。" : "Paint 素材を保存しました。";
+    result.message = create ? "Created the Paint asset." : "Saved the Paint asset.";
     if (!create) {
         const auto project = context.ctx.projectRoot;
         auto* owner = &context.ctx;
@@ -160,11 +160,11 @@ OpResult WriteAsset(OpContext& context, const OpArgs& args, bool create)
             asset::TerrainPaintAsset current;
             if (owner->projectRoot != project || !asset::LoadTerrainPaintAsset(path, current)
                 || !asset::TerrainPaintAssetsEqual(current, expected)) {
-                reason = "素材が別の操作で変更されています。";
+                reason = "The asset was changed by another operation.";
                 return false;
             }
             if (!Store(path, value)) {
-                reason = "素材を保存できません。";
+                reason = "Cannot save the asset.";
                 return false;
             }
             reason.clear();
@@ -261,7 +261,7 @@ void RegisterTerrainPaintAssetOperators(OperatorRegistry& registry)
         op.params[2].enumValues = {"grass", "tree", "rock", "other"};
         auto expected = Parameter("expected", OpParamType::String, std::string{});
         expected.required = !create;
-        expected.desc = "編集開始時の素材 fingerprint。作成時は不要。";
+        expected.desc = "Fingerprint of the asset when editing started. Not needed when creating.";
         op.params.push_back(std::move(expected));
         const asset::TerrainPaintPlacement defaults;
         for (const auto& field : PLACEMENT_FIELDS) {

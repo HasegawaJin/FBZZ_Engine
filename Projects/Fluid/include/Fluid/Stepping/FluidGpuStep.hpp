@@ -89,7 +89,7 @@ struct alignas(16) FluidGpuStepConstants {
 };
 static_assert(sizeof(FluidGpuStepConstants)
                   == 128 + 96 * kMaxFluidGpuSources + 48 * kMaxFluidGpuForces + 64 * kMaxFluidGpuColliders,
-              "FluidGpuCommon.hlsli の FluidStepConstants と一致させること");
+              "Must match FluidStepConstants in FluidGpuCommon.hlsli.");
 
 /// @brief seed → ノイズ格子の切り出し位置 (FluidGasSolver::Reset と同じ式)。
 /// @param[in] seed レシピの乱数の種。

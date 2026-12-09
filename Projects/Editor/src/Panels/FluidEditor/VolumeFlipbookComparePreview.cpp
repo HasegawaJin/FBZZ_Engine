@@ -32,7 +32,7 @@ struct alignas(16) CompareConstants {
     std::uint32_t tileSize;
     std::uint32_t background;
 };
-static_assert(sizeof(CompareConstants) == 48, "FlipbookCompare.hlsl の cbuffer と一致させること");
+static_assert(sizeof(CompareConstants) == 48, "Must match the cbuffer in FlipbookCompare.hlsl");
 
 /// ParticlePass の SpriteRectForFrame と同じ並び (左上から行優先)。
 void StoreTileRect(float (&out)[4], int frame, const asset::FlipbookGrid& grid)

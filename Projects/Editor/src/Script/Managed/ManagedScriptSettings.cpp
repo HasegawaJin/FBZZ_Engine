@@ -37,7 +37,7 @@ ManagedScriptEnabledState ReadManagedInspectorEnabled(EditorContext& context, co
     ManagedScriptEnabledState state;
     OpArgs args;
     if (!EnabledArgs(context, targets, args)) {
-        state.diagnostic = "選択対象の Scene または C# 世代が変わりました。";
+        state.diagnostic = "The Scene or C# generation of the selection changed.";
         return state;
     }
     const auto result = InvokeOperator(context, "script.enabled_status", args);
@@ -64,7 +64,7 @@ OpResult ApplyManagedInspectorEnabled(EditorContext& context, const std::vector<
 {
     OpArgs args;
     if (!EnabledArgs(context, targets, args)) {
-        return OpResult::Err("STALE_TARGET", "選択対象の Scene または C# 世代が変わりました。");
+        return OpResult::Err("STALE_TARGET", "The Scene or C# generation of the selection changed.");
     }
     args.Set("enabled", enabled);
     return InvokeOperator(context, "script.set_enabled", args);
@@ -73,14 +73,14 @@ OpResult ApplyManagedInspectorEnabled(EditorContext& context, const std::vector<
 OpResult ApplyManagedInspectorBatch(EditorContext& context, const std::vector<ManagedSettingsEdit>& edits)
 {
     if (edits.empty()) {
-        return OpResult::Err("BAD_TARGET", "設定の選択対象が空です");
+        return OpResult::Err("BAD_TARGET", "The settings selection is empty");
     }
     OpData targets = OpData::MakeArray();
     for (const ManagedSettingsEdit& edit : edits) {
         const auto& target = edit.target;
         if (!context.activeScene || context.activeScene->GetRenderSceneGeneration() != target.sceneLifetime ||
             scene::ManagedScriptRuntime::Instance().GetAppliedGeneration() != target.generation || target.type != edits.front().target.type) {
-            return OpResult::Err("STALE_INSPECTOR_DRAFT", "選択対象の Scene、型、C# 世代が変わりました");
+            return OpResult::Err("STALE_INSPECTOR_DRAFT", "The Scene, type or C# generation of the selection changed");
         }
         OpData selected = OpData::MakeObject();
         selected.Set("ownerGuid", target.objectId);
@@ -115,7 +115,7 @@ OpResult ApplyManagedInspectorBatch(EditorContext& context, const std::vector<Ma
     }
     const OpData* plan = prepared.data.Find("plan");
     if (!plan || !plan->IsString()) {
-        return OpResult::Err("BAD_CONFIGURE_RESULT", "候補計画の ID がありません");
+        return OpResult::Err("BAD_CONFIGURE_RESULT", "The candidate plan has no ID");
     }
     OpArgs apply;
     apply.Set("plan", plan->AsString());
@@ -141,7 +141,7 @@ OpResult ApplyManagedInspectorAction(EditorContext& context, const ManagedSettin
 {
     if (!context.activeScene || context.activeScene->GetRenderSceneGeneration() != target.sceneLifetime
         || scene::ManagedScriptRuntime::Instance().GetAppliedGeneration() != target.generation) {
-        return OpResult::Err("STALE_INSPECTOR_DRAFT", "Scene または C# 世代が変わりました。action を取り直してください");
+        return OpResult::Err("STALE_INSPECTOR_DRAFT", "The Scene or C# generation changed. Retake the action");
     }
     OpData selector = OpData::MakeObject();
     selector.Set("id", target.objectId);
@@ -159,7 +159,7 @@ OpResult ApplyManagedInspectorAction(EditorContext& context, const ManagedSettin
     }
     const OpData* plan = prepared.data.Find("plan");
     if (!plan || !plan->IsString()) {
-        return OpResult::Err("BAD_CONFIGURE_RESULT", "Action preview が plan を返しませんでした");
+        return OpResult::Err("BAD_CONFIGURE_RESULT", "Action preview did not return a plan");
     }
     OpArgs apply;
     apply.Set("plan", plan->AsString());

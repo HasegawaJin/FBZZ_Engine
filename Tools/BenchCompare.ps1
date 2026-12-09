@@ -57,7 +57,7 @@ function Invoke-Git([string[]] $arguments) {
 # @brief 作業ツリーの TestBench を AgentBuild でビルドし、出力一式を destination へ複製する。
 function Build-Bench([string] $sourceRoot, [string] $destination) {
     $agentBuild = Join-Path $sourceRoot 'Tools/AgentBuild.ps1'
-    if (-not (Test-Path -LiteralPath $agentBuild)) { Stop-WithCode 2 "AgentBuild.ps1 が無い: $sourceRoot" }
+    if (-not (Test-Path -LiteralPath $agentBuild)) { Stop-WithCode 2 "AgentBuild.ps1 not found: $sourceRoot" }
 
     # 比較元のコミットでも、その時点のビルドツリーからテスト実行ファイルと DLL を取得する。
     $presetsPath = Join-Path $sourceRoot 'CMakePresets.json'
@@ -71,7 +71,7 @@ function Build-Bench([string] $sourceRoot, [string] $destination) {
     $output = & powershell -NoProfile -ExecutionPolicy Bypass -File $agentBuild build FBZZTestBench -Preset development 2>&1
     $result = $output | Where-Object { "$_" -like 'RESULT *' } | Select-Object -Last 1
     Write-Line "[BenchCompare]   $result"
-    if ($LASTEXITCODE -ne 0) { Stop-WithCode 2 "TestBench のビルドに失敗 ($sourceRoot)" }
+    if ($LASTEXITCODE -ne 0) { Stop-WithCode 2 "TestBench build failed ($sourceRoot)" }
 
     if (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Recurse -Force -ErrorAction Stop }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) -ErrorAction Stop | Out-Null
@@ -88,7 +88,7 @@ function Get-CommitBench([string] $ref) {
     } else {
         $worktree = Join-Path $BenchRoot "src/$hash"
         if (Test-Path -LiteralPath $worktree) { Invoke-Git @('worktree', 'remove', '--force', $worktree) | Out-Null }
-        Write-Line "[BenchCompare] worktree $ref ($($hash.Substring(0, 8))) — 初回は configure から行うため時間がかかる"
+        Write-Line "[BenchCompare] worktree $ref ($($hash.Substring(0, 8))) - the first run starts from configure, so it takes a while"
         Invoke-Git @('worktree', 'add', '--detach', $worktree, $hash) | Out-Null
         try {
             Build-Bench $worktree $binary
@@ -118,11 +118,11 @@ function Invoke-Measure([hashtable] $bench, [string] $label, [string] $jsonPath,
     if ($Ops -gt 0) { $arguments += @('--ops', "$Ops") }
     & $bench.Exe @arguments *>> $logPath
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $jsonPath)) {
-        Stop-WithCode 1 "$label の計測に失敗 (--measure の JSON 出力に対応していないコミットかもしれない)。log=$logPath"
+        Stop-WithCode 1 "Measurement of $label failed (the commit may not support the JSON output of --measure). log=$logPath"
     }
 }
 
-if ($Rounds -lt 1) { Stop-WithCode 2 '-Rounds は 1 以上' }
+if ($Rounds -lt 1) { Stop-WithCode 2 '-Rounds must be 1 or more' }
 
 $baselineBench = Get-CommitBench $Baseline
 $candidateBench = if ([string]::IsNullOrWhiteSpace($Candidate)) { Get-WorkingBench } else { Get-CommitBench $Candidate }
@@ -149,11 +149,11 @@ $cli = Join-Path $RepositoryRoot 'Projects/DevTools/BenchReport/src/cli.ts'
 $reportArguments = @($cli, 'report', $runDirectory, '--out', $outDirectory, '--baseline', $BaselineLabel, '--candidate', $CandidateLabel)
 if (-not [string]::IsNullOrWhiteSpace($Title)) { $reportArguments += @('--title', $Title) }
 & node @reportArguments
-if ($LASTEXITCODE -ne 0) { Stop-WithCode 1 'レポートの生成に失敗' }
+if ($LASTEXITCODE -ne 0) { Stop-WithCode 1 'Failed to generate the report' }
 
 if (-not [string]::IsNullOrWhiteSpace($Publish)) {
     & node $cli index $benchmarks
-    if ($LASTEXITCODE -ne 0) { Stop-WithCode 1 '一覧の生成に失敗' }
+    if ($LASTEXITCODE -ne 0) { Stop-WithCode 1 'Failed to generate the listing' }
 }
 
 Write-Line "RESULT ok report=$outDirectory runs=$runDirectory"

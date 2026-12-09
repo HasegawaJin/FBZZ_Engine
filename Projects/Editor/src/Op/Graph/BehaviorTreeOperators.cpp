@@ -35,9 +35,9 @@ void RegisterBehaviorTreeOperators(OperatorRegistry& registry)
     op.id        = "bt.auto_layout";
     op.label     = "Auto Layout Behavior Tree";
     op.category  = "Behavior Tree";
-    op.desc      = "Behavior Tree のノードを、深さ順の列に並べ直す。path を省略すると開いているドキュメントが対象。"
-                   "AI の bt_auto_layout と同一実装なので、どちらで整列しても座標は一致する。";
-    op.caution   = "既存のノード配置は失われる。";
+    op.desc      = "Rearranges the nodes of a Behavior Tree into columns by depth. If path is omitted, the open document is the target."
+                   "Same implementation as bt_auto_layout of the AI, so the coordinates are identical whichever you use to align.";
+    op.caution   = "The existing node layout is lost.";
     // path を渡した場合の座標は .behaviortree 側の情報で Undo を履歴へ積む。省略した場合の Undo はパネルが持つ。
     // 省略時は Undo を積まないので Mutation にはせず Action のままにする。
     op.kind      = OpKind::Action;
@@ -47,7 +47,7 @@ void RegisterBehaviorTreeOperators(OperatorRegistry& registry)
     OpParam pathParam;
     pathParam.name     = "path";
     pathParam.type     = OpParamType::String;
-    pathParam.desc     = "projectRoot 配下の .behaviortree。省略すると開いているドキュメント";
+    pathParam.desc     = "A .behaviortree under projectRoot. If omitted, the open document.";
     pathParam.required = false;
     op.params  = { pathParam };
 

@@ -1447,10 +1447,10 @@ void AssetDatabase::SaveIndexFile()
               [](const auto& a, const auto& b) { return a.second < b.second; });
 
     std::ostringstream out;
-    out << "# 自動生成 — AssetDatabase が索引を更新するたびに書き直す。手で編集しても読み戻さない。\n"
-           "# guid -> プロジェクト相対パス。Library/Baked 配下は import 生成物で、\n"
-           "# その guid は原本 GUID + サブキーから DeriveGuid で導出されるためファイル中には存在しない。\n"
-           "# ここを引けば、エディターを起動していなくても任意の guid を解決できる。\n\n";
+    out << "# Auto-generated: rewritten every time AssetDatabase updates the index. Manual edits are not read back.\n"
+           "# guid -> project-relative path. Entries under Library/Baked are import outputs,\n"
+           "# and their guids are derived by DeriveGuid from the source GUID + sub-key, so they are not stored in this file.\n"
+           "# Looking a guid up here resolves it even when the editor is not running.\n\n";
     out << "count = " << entries.size() << "\n\n[guids]\n";
     for (const auto& [guid, relative] : entries) {
         out << TomlQuote(guid) << " = " << TomlQuote(relative) << "\n";

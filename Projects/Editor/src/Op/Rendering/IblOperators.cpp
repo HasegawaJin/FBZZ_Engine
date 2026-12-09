@@ -34,7 +34,7 @@ void IblBakePanel::OnRegisterOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "IBL Bake";
         op.kind = name == "inspect" ? OpKind::Query : OpKind::Action;
-        op.desc = "HDRIベイクの設定と非同期実行。inspectで進捗を取得し、出力前はcancelで中止できる。";
+        op.desc = "Configures and runs an HDRI bake asynchronously. Use inspect to get progress, and cancel to abort before output.";
         if (name == "bake" || name == "configure") {
             OpParam settings;
             settings.name = "settings";
@@ -48,18 +48,18 @@ void IblBakePanel::OnRegisterOperators(OperatorRegistry& registry)
         op.exec = [this, name](OpContext& context, const OpArgs& args) {
             if (name == "cancel") {
                 if (!CancelBake()) {
-                    return OpResult::Err("IBL_NOT_CANCELLABLE", "出力確定中か実行待ちのベイクがありません。");
+                    return OpResult::Err("IBL_NOT_CANCELLABLE", "No bake is being finalized or waiting to run.");
                 }
             } else if (name != "inspect") {
                 if (m_status == Status::Baking) {
-                    return OpResult::Err("IBL_BUSY", "IBLベイクが実行中です。");
+                    return OpResult::Err("IBL_BUSY", "An IBL bake is already running.");
                 }
                 std::string source = m_hdriPath.data(), output = m_outputDir.data(), base = m_baseName.data();
                 int env = m_envCubemapSize, irradiance = m_irradianceSize, prefiltered = m_prefilteredSize;
                 int mips = m_prefilteredMips, brdf = m_brdfLutSize, samples = m_sampleCount;
                 if (const OpData* patch = args.GetData("settings")) {
                     if (!patch->IsObject()) {
-                        return OpResult::Err("BAD_ARG", "settingsはオブジェクトです。");
+                        return OpResult::Err("BAD_ARG", "settings must be an object.");
                     }
                     for (const auto& [key, value] : patch->AsObject()) {
                         if (key == "source" || key == "outputDirectory" || key == "baseName") {
@@ -97,7 +97,7 @@ void IblBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                     }
                 }
                 // 出力テクスチャの解像度とサンプリング数を、ベイクが扱える範囲に制限する。
-                constexpr char INVALID_SETTING[] = "IBL設定が許容範囲外です。";
+                constexpr char INVALID_SETTING[] = "IBL settings are out of the allowed range.";
                 const auto validCubeSize = [](int value) {
                     return value == 512 || value == 1024 || value == 2048 || value == 4096;
                 };
@@ -118,10 +118,10 @@ void IblBakePanel::OnRegisterOperators(OperatorRegistry& registry)
 
                 if (name == "bake") {
                     if (!context.ctx.renderer) {
-                        return OpResult::Err("NO_RENDERER", "描画デバイスがありません。");
+                        return OpResult::Err("NO_RENDERER", "No render device is available.");
                     }
                     if (source.empty() || output.empty() || base.empty()) {
-                        return OpResult::Err("BAD_ARG", "source/outputDirectory/baseNameが必要です。");
+                        return OpResult::Err("BAD_ARG", "source, outputDirectory and baseName are required.");
                     }
                     std::error_code error;
                     auto path = util::path_util::FromUtf8(source);
@@ -129,7 +129,7 @@ void IblBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                         path = util::path_util::FromUtf8(context.ctx.projectRoot) / path;
                     }
                     if (!std::filesystem::is_regular_file(path, error)) {
-                        return OpResult::Err("BAD_PATH", "HDRIが見つかりません。");
+                        return OpResult::Err("BAD_PATH", "HDRI not found.");
                     }
                     source = util::path_util::ToUtf8(path);
                     auto destination = util::path_util::FromUtf8(output);
@@ -139,17 +139,17 @@ void IblBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                     if (context.source == OpInvocationSource::AUTOMATION) {
                         destination = std::filesystem::weakly_canonical(destination, error);
                         if (error) {
-                            return OpResult::Err("BAD_PATH", "出力先を解決できません。");
+                            return OpResult::Err("BAD_PATH", "Cannot resolve the output destination.");
                         }
                         const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(context.ctx.projectRoot)), error);
                         const auto relative = destination.lexically_relative(root);
                         if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
-                            return OpResult::Err("BAD_PATH", "出力先はAssets配下です。");
+                            return OpResult::Err("BAD_PATH", "The output destination must be under Assets.");
                         }
                     }
                     output = util::path_util::ToUtf8(destination);
                     if (source.size() >= m_hdriPath.size() || output.size() >= m_outputDir.size()) {
-                        return OpResult::Err("BAD_PATH", "パスが長すぎます。");
+                        return OpResult::Err("BAD_PATH", "The path is too long.");
                     }
                 }
                 std::snprintf(m_hdriPath.data(), m_hdriPath.size(), "%s", source.c_str());

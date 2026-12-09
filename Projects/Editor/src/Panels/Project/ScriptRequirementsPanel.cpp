@@ -35,7 +35,7 @@ void ScriptRequirementsPanel::OnRenderContent(EditorContext& ctx)
         ImGui::TextWrapped(LOCT("Open the scene in edit mode; validation is possible after Script loading completes."));
     }
     if (!review.message.empty()) {
-        ImGui::TextWrapped("%s", review.message.c_str());
+        ImGui::TextWrapped("%s", LOCT(review.message.c_str()));
     }
     if (!IsScriptRequirementReviewCurrent(ctx)) {
         ImGui::TextWrapped(LOCT("There is no validation result for this scene. Run the check."));

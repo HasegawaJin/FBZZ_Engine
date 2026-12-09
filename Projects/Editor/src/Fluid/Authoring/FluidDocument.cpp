@@ -214,7 +214,7 @@ bool FluidDocument::Open(const std::string& absPath, std::string& outError)
     fluid::FluidRecipe recipe;
     if (!asset::LoadFluidRecipe(absPath, recipe, &outError)) {
         if (outError.empty()) {
-            outError = "読み込めませんでした: " + absPath;
+            outError = "Failed to load: " + absPath;
         }
         return false;
     }
@@ -377,7 +377,7 @@ void FluidDocument::EndInteractiveEdit(EditorContext& ctx, const char* label)
 bool FluidDocument::Save(EditorContext& ctx, std::string& outError)
 {
     if (!m_open) {
-        outError = "開いている .fluid がありません";
+        outError = "No .fluid is open";
         return false;
     }
     // 書く直前にもう一度ディスクを見る。PollExternalChange は間を置いてしか見ないので、その隙に
@@ -385,11 +385,11 @@ bool FluidDocument::Save(EditorContext& ctx, std::string& outError)
     // 自動保存もここを通るので、«3 秒の無操作» が他人の書き込みを飲み込むことはない。
     if (const std::int64_t stamp = DiskStamp(m_path); stamp != 0 && m_diskStamp != 0 && stamp != m_diskStamp) {
         m_conflict = true;
-        outError = "外で書き換えられています。読み直すか手元を残すかを選んでください: " + m_path;
+        outError = "It was modified externally. Choose whether to reload or keep your local copy: " + m_path;
         return false;
     }
     if (!asset::SaveFluidRecipe(m_path, m_recipe)) {
-        outError = "保存できませんでした: " + m_path;
+        outError = "Failed to save: " + m_path;
         return false;
     }
     m_dirty = false;

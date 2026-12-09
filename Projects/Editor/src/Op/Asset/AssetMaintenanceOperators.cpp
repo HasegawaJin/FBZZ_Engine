@@ -20,13 +20,13 @@ void AssetMaintenancePanel::OnRegisterOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Asset Maintenance";
         op.kind = name == "inspect" ? OpKind::Query : OpKind::Action;
-        op.desc = "GUID衝突をグループで照会し、最古metaを保持するUIと同じ規則で修復する。repairのguidはinspectのguidまたはall。生成物とimport fingerprintも移す。";
+        op.desc = "Queries GUID collisions by group and repairs them with the same rule as the UI, which keeps the oldest meta. The guid of repair is the guid from inspect, or all. Generated outputs and the import fingerprint are moved too.";
         if (name == "repair") {
             OpParam guid;
             guid.name = "guid";
             guid.type = OpParamType::String;
             op.params.push_back(std::move(guid));
-            op.caution = "再発行したGUIDはUndoできない。inspectが各ファイルのkeep/reassignを返す。";
+            op.caution = "A reissued GUID cannot be undone. inspect returns keep/reassign for each file.";
         }
         op.poll = [name](const OpContext& context, const OpArgs&) { return !context.ctx.projectRoot.empty() && (name == "inspect" || !context.ctx.playMode || context.ctx.playMode->IsInEditor()); };
         op.exec = [this, name](OpContext& context, const OpArgs& args) {
@@ -35,13 +35,13 @@ void AssetMaintenancePanel::OnRegisterOperators(OperatorRegistry& registry)
             bool found = false;
             if (name == "repair") {
                 if (context.ctx.modelImportBusy && context.ctx.modelImportBusy()) {
-                    return OpResult::Err("MODEL_IMPORT_BUSY", "変換完了後に修復してください。");
+                    return OpResult::Err("MODEL_IMPORT_BUSY", "Repair after the conversion has finished.");
                 }
                 const std::string guid = args.GetString("guid");
                 std::error_code error;
                 const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(context.ctx.projectRoot)), error);
                 if (error) {
-                    return OpResult::Err("BAD_PATH", "Assetsのルートを解決できません。");
+                    return OpResult::Err("BAD_PATH", "Could not resolve the Assets root.");
                 }
                 for (const auto& group : m_groups) {
                     if (guid != "all" && group.guid != guid) {
@@ -51,7 +51,7 @@ void AssetMaintenancePanel::OnRegisterOperators(OperatorRegistry& registry)
                         const auto path = std::filesystem::weakly_canonical(util::path_util::FromUtf8(group.entries[i].path), error);
                         const auto relative = path.lexically_relative(root);
                         if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
-                            return OpResult::Err("READ_ONLY_ASSET", "共有SDKのアセットは再発行できません。");
+                            return OpResult::Err("READ_ONLY_ASSET", "Assets of the shared SDK cannot be reissued.");
                         }
                     }
                 }
@@ -68,7 +68,7 @@ void AssetMaintenancePanel::OnRegisterOperators(OperatorRegistry& registry)
                     fixed += FixGroup(group);
                 }
                 if (!found && guid != "all") {
-                    return OpResult::Err("NO_CONFLICT", "そのGUIDの衝突はありません。");
+                    return OpResult::Err("NO_CONFLICT", "There is no collision for that GUID.");
                 }
                 Rescan();
                 context.ctx.requests.Post(request::RefreshAssetBrowser{});

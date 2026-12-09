@@ -77,13 +77,13 @@ function Report(argv: string[]): number {
     const baseline = pick(named.get('baseline'), 0);
     const candidate = pick(named.get('candidate'), 1);
     if (!baseline || !candidate || baseline === candidate) {
-        console.error(`基準と候補のラベルが揃わない。見つかったラベル: ${groups.map((group) => group.label).join(', ') || '(なし)'}`);
+        console.error(`The baseline and candidate labels do not match. Labels found: ${groups.map((group) => group.label).join(', ') || '(none)'}`);
         return 1;
     }
 
     const comparison = Compare(baseline, candidate);
     const meta = {
-        title: named.get('title') ?? `${candidate.label} と ${baseline.label} の比較`,
+        title: named.get('title') ?? `${candidate.label} vs ${baseline.label}`,
         date: Today(),
         designLink: ToPosix(path.relative(path.resolve(out), DESIGN_DOC)),
     };
@@ -97,9 +97,9 @@ function Report(argv: string[]): number {
         group.runs.forEach((run, index) => copyFileSync(run.source, path.join(out, 'raw', `${group.label}-${index + 1}.json`)));
     }
 
-    console.log(`[BenchReport] ${comparison.rows.length} 項目 改善 ${comparison.counts.improved} / 変化なし ${comparison.counts.neutral} / ` +
-        `注意 ${comparison.counts.caution} / 悪化 ${comparison.counts.regressed}`);
-    for (const text of comparison.mismatches) console.log(`[BenchReport] 測定条件の不一致: ${text}`);
+    console.log(`[BenchReport] ${comparison.rows.length} items: improved ${comparison.counts.improved} / unchanged ${comparison.counts.neutral} / ` +
+        `caution ${comparison.counts.caution} / regressed ${comparison.counts.regressed}`);
+    for (const text of comparison.mismatches) console.log(`[BenchReport] Measurement condition mismatch: ${text}`);
     console.log(`RESULT ok out=${out}`);
     return 0;
 }

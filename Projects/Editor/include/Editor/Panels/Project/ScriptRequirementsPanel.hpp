@@ -9,7 +9,7 @@ namespace fbzz::editor {
 class ScriptRequirementsPanel final : public IPanel {
 public:
     const char* GetWindowName() const override { return "Script Requirements"; }
-    const char* GetViewMenuName() const override { return "必須設定チェック"; }
+    const char* GetViewMenuName() const override { return "Required Settings Check"; }
     bool GetDefaultVisibility() const override { return false; }
 protected:
     void OnBeforeBegin(EditorContext& ctx) override;

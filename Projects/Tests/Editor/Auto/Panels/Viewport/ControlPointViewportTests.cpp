@@ -554,7 +554,7 @@ TEST_F(ControlPointViewportTest, SceneOverlayConvertsInlineOwnersStartsEditingAn
         Context().selectedEntities = {owner.GetID()};
         bool overlayCaptured = false;
         Frame(20.0f, 50.0f, false, true, false, false, true,
-            kind, "TargetPointへ変換", &overlayCaptured);
+            kind, "Convert to TargetPoint", &overlayCaptured);
 
         EXPECT_TRUE(overlayCaptured);
         EXPECT_EQ(Context().controlPointOwnerGuid, owner.instanceId);
@@ -727,7 +727,7 @@ TEST_F(ControlPointViewportTest, InvalidInlinePointsCannotBeConvertedFromTheScen
     bool overlayCaptured = false;
 
     Frame(20.0f, 50.0f, false, true, false, false, true,
-        "water", "TargetPointへ変換", &overlayCaptured);
+        "water", "Convert to TargetPoint", &overlayCaptured);
 
     EXPECT_TRUE(overlayCaptured);
     EXPECT_EQ(water.pointSourceMode, scene::ControlPointSourceMode::INLINE);

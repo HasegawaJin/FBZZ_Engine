@@ -80,7 +80,7 @@ std::string BuildCSharpScriptTemplate(const std::string& className)
 {
     std::ostringstream ss;
     ss << "/// @file    " << className << ".cs\n";
-    ss << "/// @brief   GameObject に追加する C# Script。\n";
+    ss << "/// @brief   C# Script to add to a GameObject.\n";
     ss << "/// @author  Hasegawa Jin\n";
     ss << "/// @date    " << CurrentLocalDate() << "\n";
     ss << "using Fbzz;\n\n";
@@ -100,7 +100,7 @@ std::string BuildCSharpHelperTemplate(const std::string& className)
 {
     std::ostringstream ss;
     ss << "/// @file    " << className << ".cs\n";
-    ss << "/// @brief   C# Script から利用する helper 型。\n";
+    ss << "/// @brief   Helper type used from C# Scripts.\n";
     ss << "/// @author  Hasegawa Jin\n";
     ss << "/// @date    " << CurrentLocalDate() << "\n";
     ss << "class " << className << "\n";
@@ -116,7 +116,7 @@ std::string BuildCSharpDataAssetTemplate(const std::string& className)
 {
     std::ostringstream ss;
     ss << "/// @file    " << className << ".cs\n";
-    ss << "/// @brief   C# DataAsset の共有データ型。\n";
+    ss << "/// @brief   Shared data type of a C# DataAsset.\n";
     ss << "/// @author  Hasegawa Jin\n";
     ss << "/// @date    " << CurrentLocalDate() << "\n";
     ss << "using Fbzz;\n\n";
@@ -132,13 +132,13 @@ std::string BuildSurfaceHlslTemplate(const std::string& name)
 {
     std::ostringstream ss;
     ss << "/// @file    Material/Custom/" << name << ".hlsl\n";
-    ss << "/// @brief   " << name << " カスタムマテリアルシェーダー。\n";
+    ss << "/// @brief   " << name << " custom material shader.\n";
     ss << "/// @author  Hasegawa Jin\n";
     ss << "/// @date    " << CurrentLocalDate() << "\n";
     ss << "#ifndef " << name << "_HLSL\n";
     ss << "#define " << name << "_HLSL\n";
     ss << "\n";
-    ss << "/// @note 下で MaterialConstants を自前で宣言するので、Constants.hlsli の既定定義を止める。\n";
+    ss << "/// @note MaterialConstants is declared below, so the default definition in Constants.hlsli is disabled.\n";
     ss << "#define FBZZ_MATERIAL_CONSTANTS\n";
     ss << "#include \"Common/Constants.hlsli\"\n";
     ss << "#include \"Common/Structs.hlsli\"\n";
@@ -149,11 +149,11 @@ std::string BuildSurfaceHlslTemplate(const std::string& name)
     ss << "\n";
     ss << "cbuffer MaterialConstants : register(CB_MATERIAL)\n";
     ss << "{\n";
-    ss << "    /// @note RGBA ベースカラー。\n";
+    ss << "    /// @note RGBA base color.\n";
     ss << "    float4 albedo;\n";
-    ss << "    /// @note テクスチャフラグ。\n";
+    ss << "    /// @note Texture flags.\n";
     ss << "    uint   textureMask;\n";
-    ss << "    /// @note 宣言したテクスチャ枠だけが Inspector に出るため cbuffer 内へ置く。\n";
+    ss << "    /// @note Only the declared texture slots appear in the Inspector, so keep this inside the cbuffer.\n";
     ss << "    FBZZ_MATERIAL_TEX_ALBEDO\n";
     ss << "};\n";
     ss << "\n";
@@ -177,7 +177,7 @@ std::string BuildSurfaceHlslTemplate(const std::string& name)
     ss << "    float3 color = (textureMask & 1u)\n";
     ss << "        ? texAlbedo.Sample(sampDefault, p.uv).rgb\n";
     ss << "        : albedo.rgb;\n";
-    ss << "    /// @note TODO: ライティング計算をここに追加する\n";
+    ss << "    /// @note TODO: add the lighting calculation here\n";
     ss << "    return float4(color, 1.0f);\n";
     ss << "}\n";
     ss << "\n";
@@ -191,22 +191,22 @@ std::string BuildParticleHlslTemplate(const std::string& name)
 {
     std::ostringstream ss;
     ss << "/// @file    Material/Custom/" << name << ".hlsl\n";
-    ss << "/// @brief   " << name << " カスタムパーティクルシェーダー。\n";
+    ss << "/// @brief   " << name << " custom particle shader.\n";
     ss << "/// @author  Hasegawa Jin\n";
     ss << "/// @date    " << CurrentLocalDate() << "\n";
-    ss << "/// @note 使い方:\n";
-    ss << "/// @note   1. .mat を作り render_path = \"particle\" と shader = このファイル を書く\n";
-    ss << "/// @note      (render_path が particle でないとエンジンはこのシェーダーを採用しない)\n";
-    ss << "/// @note   2. ParticleEmitter の Material にその .mat を割り当てる\n";
-    ss << "/// @note   3. 下の MaterialConstants に足した変数は .mat の [params] と\n";
-    ss << "/// @note      **名前** で結ばれる (宣言順は無関係)\n";
+    ss << "/// @note Usage:\n";
+    ss << "/// @note   1. Create a .mat and write render_path = \"particle\" and shader = this file\n";
+    ss << "/// @note      (the engine does not use this shader unless render_path is particle)\n";
+    ss << "/// @note   2. Assign that .mat to the Material of the ParticleEmitter\n";
+    ss << "/// @note   3. Variables added to MaterialConstants below are bound to the [params] of the .mat\n";
+    ss << "/// @note      by **name** (declaration order does not matter)\n";
     ss << "\n";
-    ss << "/// @note GPU シミュレーション (simulationMode = Gpu) のエミッターへ差す場合は、\n";
-    ss << "/// @note include より前に #define FBZZ_PARTICLE_GPU を足すこと。\n";
-    ss << "/// @note 自前で VSMain を書く場合は #define FBZZ_PARTICLE_CUSTOM_VS を足す。\n";
+    ss << "/// @note When assigning to an emitter with GPU simulation (simulationMode = Gpu),\n";
+    ss << "/// @note add #define FBZZ_PARTICLE_GPU before the include.\n";
+    ss << "/// @note If you write your own VSMain, add #define FBZZ_PARTICLE_CUSTOM_VS.\n";
     ss << "\n";
-    ss << "/// @note 使えるテクスチャは t0 (.mat の [textures] albedo) と t2/t3/t4。\n";
-    ss << "/// @note t1 / t5〜t9 はパーティクルパスが占有している。\n";
+    ss << "/// @note Usable textures are t0 (albedo of [textures] in the .mat) and t2/t3/t4.\n";
+    ss << "/// @note t1 and t5 to t9 are occupied by the particle pass.\n";
     ss << "\n";
     ss << "#include \"Material/Effects/ParticleMaterial.hlsli\"\n";
     ss << "\n";
@@ -218,18 +218,18 @@ std::string BuildParticleHlslTemplate(const std::string& name)
     ss << "    float  softness;\n";
     ss << "};\n";
     ss << "\n";
-    ss << "/// @note VSMain は ParticleMaterial.hlsli が供給する。\n";
+    ss << "/// @note VSMain is supplied by ParticleMaterial.hlsli.\n";
     ss << "float4 PSMain(ParticlePSIn p) : SV_Target0\n";
     ss << "{\n";
-    ss << "    /// @note localUv はクワッド内の [0,1]。中心を原点にした半径で形を作る。\n";
+    ss << "    /// @note localUv is [0,1] within the quad. Build the shape from the radius measured from the center.\n";
     ss << "    float r = length(p.localUv - 0.5f) * 2.0f;\n";
     ss << "    if (r >= 1.0f) discard;\n";
     ss << "\n";
     ss << "    float shape = pow(saturate(1.0f - r), max(softness, 0.01f));\n";
     ss << "\n";
-    ss << "    /// @note p.color は粒子の色 (グラデーション適用済み)。alpha は寿命フェード。\n";
-    ss << "    /// @note 出力は非事前乗算 — RGB を自分で alpha 倍しない (ブレンドが掛ける)。\n";
-    ss << "    /// @note TODO: エフェクトをここに追加する\n";
+    ss << "    /// @note p.color is the particle color (gradient already applied). alpha is the lifetime fade.\n";
+    ss << "    /// @note The output is non-premultiplied; do not multiply RGB by alpha yourself (the blend does it).\n";
+    ss << "    /// @note TODO: add the effect here\n";
     ss << "    float3 rgb   = p.color.rgb * tintColor.rgb * max(gEmissiveScale, 0.0f);\n";
     ss << "    float  alpha = shape * p.color.a * tintColor.a;\n";
     ss << "    clip(alpha - 0.003f);\n";
@@ -244,10 +244,10 @@ std::string BuildPostProcessHlslTemplate(const std::string& name)
 {
     std::ostringstream ss;
     ss << "/// @file    PostProcess/Custom/" << name << ".hlsl\n";
-    ss << "/// @brief   " << name << " カスタムポストプロセスシェーダー。\n";
+    ss << "/// @brief   " << name << " custom post-process shader.\n";
     ss << "/// @author  Hasegawa Jin\n";
     ss << "/// @date    " << CurrentLocalDate() << "\n";
-    ss << "/// @note 使える定数・入力・段の説明は PostProcess/Custom/CustomPostProcessTemplate.hlsl を参照。\n";
+    ss << "/// @note See PostProcess/Custom/CustomPostProcessTemplate.hlsl for the available constants, inputs and stages.\n";
     ss << "#ifndef " << name << "_HLSL\n";
     ss << "#define " << name << "_HLSL\n";
     ss << "\n";
@@ -257,9 +257,9 @@ std::string BuildPostProcessHlslTemplate(const std::string& name)
     ss << "#include \"Rendering/PostProcess.hlsli\"\n";
     ss << "#include \"Common/BindlessIndices.hlsli\"\n";
     ss << "\n";
-    ss << "/// @note t5 = 画面の色 (直前のパスの出力)。\n";
+    ss << "/// @note t5 = screen color (output of the previous pass).\n";
     ss << "FBZZ_TEX2D(texInput, TEX_GBUFFER0_SLOT);\n";
-    ss << "/// @note 全画面フェッチなので clamp (s0 は DX12 では WRAP で、画面端が反対側を読む)。\n";
+    ss << "/// @note This is a full-screen fetch, so clamp (s0 is WRAP on DX12, which makes the screen edge read the opposite side).\n";
     ss << "SamplerState sampLinear : register(SAMPLER_LINEAR_CLAMP);\n";
     ss << "\n";
     ss << "FBZZFullscreenVertex VSMain(uint id : SV_VertexID)\n";
@@ -269,14 +269,14 @@ std::string BuildPostProcessHlslTemplate(const std::string& name)
     ss << "\n";
     ss << "float4 PSMain(FBZZFullscreenVertex p) : SV_Target0\n";
     ss << "{\n";
-    ss << "    /// @note 入力 UV は FBZZ_CustomInputUV を通す (downscale 中の倍率と、有効範囲の端での留め)。\n";
+    ss << "    /// @note Pass the input UV through FBZZ_CustomInputUV (applies the downscale factor and clamps at the edge of the valid range).\n";
     ss << "    const float2 inputUV  = FBZZ_CustomInputUV(p.uv);\n";
     ss << "    const float3 original = texInput.SampleLevel(sampLinear, inputUV, 0).rgb;\n";
     ss << "\n";
-    ss << "    /// @note TODO: エフェクトをここに追加する (customParameters.xyzw / customParameters2.xyzw が param0..7)\n";
+    ss << "    /// @note TODO: add the effect here (customParameters.xyzw / customParameters2.xyzw are param0..7)\n";
     ss << "    float3 result = original;\n";
     ss << "\n";
-    ss << "    /// @note customIntensity と customBlend で元画像と混ぜる (Inspector / Script から制御される)。\n";
+    ss << "    /// @note Mix with the original image using customIntensity and customBlend (controlled from the Inspector / Script).\n";
     ss << "    result = lerp(original, result, saturate(customIntensity * customBlend));\n";
     ss << "    return float4(result, 1.0f);\n";
     ss << "}\n";
@@ -290,7 +290,7 @@ std::string BuildComputeHlslTemplate(const std::string& name)
 {
     std::ostringstream ss;
     ss << "/// @file    PostProcess/Custom/" << name << ".cs.hlsl\n";
-    ss << "/// @brief   " << name << " カスタムコンピュートシェーダー。\n";
+    ss << "/// @brief   " << name << " custom compute shader.\n";
     ss << "/// @author  Hasegawa Jin\n";
     ss << "/// @date    " << CurrentLocalDate() << "\n";
     ss << "#ifndef " << name << "_CS_HLSL\n";
@@ -300,7 +300,7 @@ std::string BuildComputeHlslTemplate(const std::string& name)
     ss << "#include \"Platform/Backend.hlsli\"\n";
     ss << "#include \"Common/BindlessIndices.hlsli\"\n";
     ss << "\n";
-    ss << "/// @note ComputeCall::uavOutputs[0] / srvInputs[0] の枠を添字で引く。\n";
+    ss << "/// @note Look up the slots of ComputeCall::uavOutputs[0] / srvInputs[0] by index.\n";
     ss << "FBZZ_RWTEX2D(outputTex, UAV_OUTPUT_SLOT);\n";
     ss << "FBZZ_TEX2D(inputTex, 0);\n";
     ss << "SamplerState        sampPoint : register(SAMPLER_DEFAULT);\n";
@@ -314,7 +314,7 @@ std::string BuildComputeHlslTemplate(const std::string& name)
     ss << "\n";
     ss << "    float2 uv    = (float2(id.xy) + 0.5f) / float2(dim);\n";
     ss << "    float4 color = inputTex.SampleLevel(sampPoint, uv, 0);\n";
-    ss << "    /// @note TODO: 処理をここに追加する\n";
+    ss << "    /// @note TODO: add the processing here\n";
     ss << "    outputTex[id.xy] = color;\n";
     ss << "}\n";
     ss << "\n";

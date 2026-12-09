@@ -76,10 +76,10 @@ public:
 
     const char* WhatToLookFor() const override
     {
-        return "3 つの球は substep 数だけが違う。落ち着いたあと、3 つとも同じ高さ "
-               "(= 半径 0.25m) で止まっていれば正しい。高さが揃わない場合、compliance で "
-               "拘束を書いた狙い (定常誤差が刻みに依らない) が壊れている。\n"
-               "過渡の «最も沈んだ深さ» は刻みが粗いほど深くなってよい ── そこは差が出る。";
+        return "The 3 spheres differ only in substep count. After settling, all 3 should rest at the same height "
+               "(= radius 0.25 m). If the heights do not match, the intent of writing the constraint with compliance "
+               "(steady-state error independent of the step) is broken.\n"
+               "The transient 'deepest penetration' may grow as the step gets coarser -- that is where differences show up.";
     }
 
     void Reset() override
@@ -112,13 +112,13 @@ public:
             const math::Vector3 position = column.body->GetPosition();
 
             char label[48];
-            std::snprintf(label, sizeof(label), "substep %d の位置", column.substeps);
+            std::snprintf(label, sizeof(label), "Position at substep %d", column.substeps);
             if (!log.CheckFinite(label, position, 1.0e3f)) {
                 return;
             }
 
             log.ReportIf(position.y < kRadius - kPenetration, Severity::Error,
-                         "substep %d の球が床へ %.4f m 食い込んでいる",
+                         "The sphere at substep %d sinks %.4f m into the floor",
                          column.substeps, kRadius - position.y);
 
             lowest  = (std::min)(lowest, position.y);
@@ -131,26 +131,26 @@ public:
         }
 
         log.ReportIf(highest - lowest > kSettleSpread, Severity::Error,
-                     "静止したのに高さが substep 数で %.5f m ばらついている", highest - lowest);
+                     "Although at rest, the height varies by %.5f m across substep counts", highest - lowest);
 
         for (const Column& column : m_columns) {
             const float error = column.body->GetPosition().y - kRadius;
             log.ReportIf(std::fabs(error) > kRestTolerance, Severity::Warning,
-                         "substep %d の静止位置が半径から %+.5f m ずれている",
+                         "The rest position at substep %d is %+.5f m off the radius",
                          column.substeps, error);
         }
     }
 
     void DrawControls() override
     {
-        ImGui::Text("経過 %.2f 秒", m_elapsed);
+        ImGui::Text("Elapsed %.2f s", m_elapsed);
         ImGui::Separator();
 
         if (ImGui::BeginTable("##columns", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchProp)) {
             ImGui::TableSetupColumn("substeps");
-            ImGui::TableSetupColumn("高さ");
-            ImGui::TableSetupColumn("最深");
-            ImGui::TableSetupColumn("誤差");
+            ImGui::TableSetupColumn("Height");
+            ImGui::TableSetupColumn("Deepest");
+            ImGui::TableSetupColumn("Error");
             ImGui::TableHeadersRow();
 
             for (const Column& column : m_columns) {

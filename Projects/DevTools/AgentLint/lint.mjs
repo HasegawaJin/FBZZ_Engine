@@ -242,29 +242,29 @@ function LintReadability(lines, codeLines, add) {
         if (skip || text.trim() === '') return;
 
         if (CountStatements(text) >= 2) {
-            add('warn', 'one-statement-per-line', line, '1 行に文が 2 つ以上ある。1 行 1 文にする');
+            add('warn', 'one-statement-per-line', line, 'A line has two or more statements. Write one statement per line');
         }
 
         const ifMatch = /^\s*(?:\}\s*)?(?:else\s+)?if\s*(?:constexpr\s*|consteval\s*)?\(/.exec(text);
         if (ifMatch !== null) {
             const close = MatchingParen(text, ifMatch[0].length - 1);
             if (close !== -1 && !['', '{'].includes(text.slice(close + 1).trim())) {
-                add('warn', 'if-body-own-line', line, 'if の条件と本体を同じ行に書かない。本体は次の行へ');
+                add('warn', 'if-body-own-line', line, 'Do not write the if condition and its body on the same line. Put the body on the next line');
             }
         }
 
         const caseMatch = /^\s*(?:case\s+(?:[^:]|::)+?|default)\s*:(?!:)\s*(\S.*)$/.exec(text);
         if (caseMatch !== null && caseMatch[1].trim() !== '{') {
-            add('warn', 'case-body-own-line', line, 'case / default の処理を同じ行に書かない。処理は次の行へ');
+            add('warn', 'case-body-own-line', line, 'Do not write the case / default body on the same line. Put the body on the next line');
         }
 
         if (HasNestedTernary(text)) {
-            add('warn', 'no-nested-ternary', line, '入れ子の三項演算子は使わない。if か早期リターンへ');
+            add('warn', 'no-nested-ternary', line, 'Do not use nested ternary operators. Use if or an early return');
         }
 
         const member = MEMBER_DECLARATION.exec(text);
         if (member !== null && !NOT_A_MEMBER_TYPE.has(member[1].trim().split(/\s+/)[0]) && !/\/\/\/</.test(lines[index] ?? '')) {
-            add('warn', 'member-doc', line, `データメンバー ${member[2]} の右に ///< で説明を書く`);
+            add('warn', 'member-doc', line, `Describe the data member ${member[2]} with ///< to its right`);
         }
     });
 }
@@ -293,41 +293,41 @@ function LintCpp(repoPath, source) {
         /^\/\/\/ @author\s+\S/,
         /^\/\/\/ @date\s+\d{4}-\d{2}-\d{2}\s*$/,
     ];
-    const tags = ['@file <ファイル名>', '@brief', '@author', '@date YYYY-MM-DD'];
+    const tags = ['@file <file name>', '@brief', '@author', '@date YYYY-MM-DD'];
     for (let n = 0; n < 4; n++) {
         if (!expected[n].test(header[n] ?? '')) {
-            add('error', 'file-header', n + 1, `4 行ヘッダーの ${n + 1} 行目は "/// ${tags[n]}" (AGENTS.md «コード規約»)`, `line ${n + 1}`);
+            add('error', 'file-header', n + 1, `Line ${n + 1} of the 4-line header must be "/// ${tags[n]}" (AGENTS.md "Code conventions")`, `line ${n + 1}`);
             break;
         }
     }
     if (isHeader && !/^\s*#\s*pragma\s+once\b/m.test(source)) {
-        add('error', 'pragma-once', 5, 'ヘッダーには #pragma once');
+        add('error', 'pragma-once', 5, 'Headers need #pragma once');
     }
 
     const { code, comments } = SplitCode(source);
     const codeLines = code.split(/\r?\n/);
 
     const rules = [
-        { rule: 'no-new', re: /(?<!operator\s*)\bnew\s+(?=[A-Za-z_:(])/, message: '`new` 禁止。make_unique / make_shared' },
-        { rule: 'no-delete', re: /(?<!=\s*)(?<!operator\s*)\bdelete\b/, message: '`delete` 禁止。所有は unique_ptr' },
-        { rule: 'no-throw', re: /\bthrow\b/, message: '`throw` 禁止。回復可能は bool + Logger、不可能は assert' },
-        { rule: 'no-std-exception', re: /\bstd::exception\b/, message: 'std::exception 禁止' },
-        { rule: 'no-dynamic-cast', re: /\bdynamic_cast\s*</, message: 'dynamic_cast 禁止。GetComponent<T>()' },
-        { rule: 'no-ranges', re: /\bstd::(ranges|views)::/, message: 'std::ranges 禁止' },
-        { rule: 'no-coroutine', re: /\bco_(await|yield|return)\b/, message: 'C++ の中断構文 (co_await / co_yield / co_return) は使わない' },
-        { rule: 'no-native-coroutine', re: /\bstd\s*::\s*(?:coroutine_handle|coroutine_traits|suspend_always|suspend_never)\b/, message: '標準 coroutine ABI は使わない' },
-        { rule: 'no-coroutine-header', re: /^\s*#\s*include\s*[<"]coroutine[>"]/, message: '<coroutine> は include しない' },
-        { rule: 'no-modules', re: /^\s*(export\s+module\b|import\s+[\w.:]+\s*;|import\s*<)/, message: 'C++20 Modules 禁止' },
-        { rule: 'no-generated-hpp', re: /#\s*include\s*[<"][^>"]*\.generated\.hpp[>"]/, message: '.generated.hpp は廃止。Reflect(IReflector&) を手書きする' },
-        { rule: 'no-banned-lib', re: /#\s*include\s*[<"](glm\/|GLFW\/|btBulletDynamicsCommon|PxPhysicsAPI|box2d\/|Box2D\/)/, message: 'GLM / GLFW / Bullet / PhysX / Box2D 禁止。自作 Math / Physics' },
-        { rule: 'warn-reinterpret-cast', re: /\breinterpret_cast\s*</, message: 'reinterpret_cast は定数バッファ転送のみ可', severity: 'warn' },
+        { rule: 'no-new', re: /(?<!operator\s*)\bnew\s+(?=[A-Za-z_:(])/, message: '`new` is banned. Use make_unique / make_shared' },
+        { rule: 'no-delete', re: /(?<!=\s*)(?<!operator\s*)\bdelete\b/, message: '`delete` is banned. Express ownership with unique_ptr' },
+        { rule: 'no-throw', re: /\bthrow\b/, message: '`throw` is banned. Use bool + Logger for recoverable errors and assert for unrecoverable ones' },
+        { rule: 'no-std-exception', re: /\bstd::exception\b/, message: 'std::exception is banned' },
+        { rule: 'no-dynamic-cast', re: /\bdynamic_cast\s*</, message: 'dynamic_cast is banned. Use GetComponent<T>()' },
+        { rule: 'no-ranges', re: /\bstd::(ranges|views)::/, message: 'std::ranges is banned' },
+        { rule: 'no-coroutine', re: /\bco_(await|yield|return)\b/, message: 'Do not use C++ suspension syntax (co_await / co_yield / co_return)' },
+        { rule: 'no-native-coroutine', re: /\bstd\s*::\s*(?:coroutine_handle|coroutine_traits|suspend_always|suspend_never)\b/, message: 'Do not use the standard coroutine ABI' },
+        { rule: 'no-coroutine-header', re: /^\s*#\s*include\s*[<"]coroutine[>"]/, message: 'Do not include <coroutine>' },
+        { rule: 'no-modules', re: /^\s*(export\s+module\b|import\s+[\w.:]+\s*;|import\s*<)/, message: 'C++20 Modules are banned' },
+        { rule: 'no-generated-hpp', re: /#\s*include\s*[<"][^>"]*\.generated\.hpp[>"]/, message: '.generated.hpp is retired. Write Reflect(IReflector&) by hand' },
+        { rule: 'no-banned-lib', re: /#\s*include\s*[<"](glm\/|GLFW\/|btBulletDynamicsCommon|PxPhysicsAPI|box2d\/|Box2D\/)/, message: 'GLM / GLFW / Bullet / PhysX / Box2D are banned. Use the in-house Math / Physics' },
+        { rule: 'warn-reinterpret-cast', re: /\breinterpret_cast\s*</, message: 'reinterpret_cast is allowed only for constant buffer transfers', severity: 'warn' },
     ].filter(({ rule }) => !(isAllocationPrimitive && rule === 'no-new'));
     if (isHeader) {
-        rules.push({ rule: 'no-windows-h-in-header', re: /#\s*include\s*<(W|w)indows\.h>/, message: 'ヘッダーへ <Windows.h> 禁止。.cpp に閉じる' });
-        rules.push({ rule: 'no-using-namespace-in-header', re: /^\s*using\s+namespace\b/, message: 'エンジン .hpp での using namespace 禁止' });
+        rules.push({ rule: 'no-windows-h-in-header', re: /#\s*include\s*<(W|w)indows\.h>/, message: '<Windows.h> is banned in headers. Keep it inside .cpp files' });
+        rules.push({ rule: 'no-using-namespace-in-header', re: /^\s*using\s+namespace\b/, message: 'using namespace is banned in engine .hpp files' });
     }
     if (!isRendererBackend) {
-        rules.push({ rule: 'no-backend-downcast', re: /\bDX1[12]Renderer\s*[*&]/, message: 'DX11Renderer* / DX12Renderer* 禁止。IRenderer& のみ' });
+        rules.push({ rule: 'no-backend-downcast', re: /\bDX1[12]Renderer\s*[*&]/, message: 'DX11Renderer* / DX12Renderer* are banned. Use IRenderer& only' });
     }
 
     // #include は文字列扱いで潰れるので、原文の行で見る規則を分ける。
@@ -346,7 +346,7 @@ function LintCpp(repoPath, source) {
         let start = 0;
         const flush = () => {
             if (proseLines > 8 && start !== 1) {
-                add('warn', 'doxygen-long-block', start, `宣言の説明が ${proseLines} 行ある。長い設計理由は設計資料にまとめる (Docs/conventions/comments.md §4)`);
+                add('warn', 'doxygen-long-block', start, `The declaration comment has ${proseLines} lines. Move long design rationale to a design document (Docs/conventions/comments.md section 4)`);
             }
             start = 0;
             proseLines = 0;
@@ -371,17 +371,17 @@ function LintCpp(repoPath, source) {
             if (/^\/\*\s*\w*\s*=?\s*\*\/$/.test(text)) continue; // 引数名だけを示す `/*unused*/` や `/*poolTag=*/` を調べる。
             const codeBefore = codeLines[comment.line - 1] ?? '';
             if (/^\s*#\s*endif\b/.test(codeBefore)) continue;
-            add('warn', 'doxygen-comment', comment.line, '宣言は ///、データメンバーの説明は末尾の ///< に書く');
+            add('warn', 'doxygen-comment', comment.line, 'Use /// for declarations and a trailing ///< for data member descriptions');
             continue;
         }
         if (/^\/\/\/\s*[@\\]param\b(?!\[(?:in|out|in,out)\]\s+\S)/.test(text)) {
-            add('warn', 'doxygen-param-direction', comment.line, '引数の用途を確認し @param[in] / @param[out] / @param[in,out] を使う');
+            add('warn', 'doxygen-param-direction', comment.line, 'Check how each argument is used and write @param[in] / @param[out] / @param[in,out]');
         }
-        if (/@ret\b/.test(text)) add('warn', 'doxygen-tag', comment.line, '`@ret` は独自タグ。`@return`');
-        if (/@(details|remarks?)\b/.test(text)) add('warn', 'doxygen-tag', comment.line, '`@details` / `@remark` は使わない。`@note` 1 行');
-        if (/^\/\/[\/!]<?\s*(?:@\w+\s+)?(WHY|WHAT|HOW|NOTE|TODO|FIXME)\b[^\n]*[:：]/.test(text)) add('warn', 'doxygen-label', comment.line, 'ラベル儀式 (WHY: / NOTE: / TODO:) を書かない。`@note` / `@todo` で事実だけ');
+        if (/@ret\b/.test(text)) add('warn', 'doxygen-tag', comment.line, '`@ret` is a non-standard tag. Use `@return`');
+        if (/@(details|remarks?)\b/.test(text)) add('warn', 'doxygen-tag', comment.line, 'Do not use `@details` / `@remark`. Use a one-line `@note`');
+        if (/^\/\/[\/!]<?\s*(?:@\w+\s+)?(WHY|WHAT|HOW|NOTE|TODO|FIXME)\b[^\n]*[:：]/.test(text)) add('warn', 'doxygen-label', comment.line, 'Do not write label rituals (WHY: / NOTE: / TODO:). State only facts with `@note` / `@todo`');
         if (/<[A-Za-z][A-Za-z0-9_]*>/.test(text) && !/`[^`]*<[A-Za-z][A-Za-z0-9_]*>[^`]*`/.test(text) && !/(std|template|unique_ptr|shared_ptr|vector|span|array|optional|Ref|GetComponent|<T>|<[A-Z]\w*Component>)/.test(text)) {
-            add('warn', 'doxygen-html-tag', comment.line, '`<名前>` は Doxygen が HTML タグと読む。バッククォートで囲む');
+            add('warn', 'doxygen-html-tag', comment.line, 'Doxygen reads `<name>` as an HTML tag. Wrap it in backticks');
         }
     }
     LintReadability(lines, codeLines, add);
@@ -408,7 +408,7 @@ function LintShader(repoPath) {
     if (differing.length > 0) {
         findings.push({
             severity: 'error', rule: 'shader-copies', line: 1, key: `shader-copies|${differing.join(',')}`,
-            message: `シェーダーの複製と中身が違う: ${differing.join(', ')} (全コピーを同じ内容へ)`,
+            message: `Shader copies differ in content: ${differing.join(', ')} (make all copies identical)`,
         });
     }
     return findings;
@@ -424,7 +424,7 @@ function LintHashComments(source) {
         const comment = /(?:^|\s)#\s*(?:@\w+\s+)?(WHY|WHAT|HOW|NOTE|TODO|FIXME)\b[^\n]*[:：]/.exec(text);
         if (comment) {
             findings.push({ severity: 'warn', rule: 'doxygen-label', line: index + 1, key: `doxygen-label|${text.trim()}`,
-                message: 'ラベル儀式 (WHY: / NOTE: / TODO:) を書かない。`# @note` / `# @todo` で事実だけ' });
+                message: 'Do not write label rituals (WHY: / NOTE: / TODO:). State only facts with `# @note` / `# @todo`' });
         }
     });
     return findings;
@@ -436,7 +436,7 @@ function LintCMake(repoPath, source) {
     lines.forEach((text, index) => {
         if (/^\s*[^#]*\bFetchContent_/.test(text)) {
             findings.push({ severity: 'error', rule: 'no-fetchcontent', line: index + 1, key: `no-fetchcontent|${text.trim()}`,
-                message: 'FetchContent 禁止。ThirdParty/ へベンダー + LICENSE + VERSION + THIRD-PARTY-NOTICES.md' });
+                message: 'FetchContent is banned. Vendor into ThirdParty/ with LICENSE + VERSION + THIRD-PARTY-NOTICES.md' });
         }
     });
     return findings;
@@ -451,7 +451,7 @@ function LintTestRegistration(repoPath) {
     const relative = repoPath.slice('Projects/Tests/'.length);
     if (readFileSync(cmake, 'utf8').includes(relative)) return [];
     return [{ severity: 'warn', rule: 'test-not-registered', line: 1, key: `test-not-registered|${relative}`,
-        message: `Projects/Tests/CMakeLists.txt の SOURCES に ${relative} が無い (ビルドされない)` }];
+        message: `${relative} is missing from SOURCES in Projects/Tests/CMakeLists.txt (it will not be built)` }];
 }
 
 /**
@@ -481,8 +481,8 @@ function LintToolRegistration(repoPath) {
         const escaped = entry.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         if (existsSync(index) && new RegExp('`' + escaped + '/?`').test(readFileSync(index, 'utf8'))) return [];
         return [{ severity: 'error', rule: 'tool-unlisted', line: 1, key: `tool-unlisted|${root}/${entry}`,
-            message: `${root}/README.md の索引に \`${entry}\` が無い。一回きりのスクリプトは Scratch/ へ置く (Git に入らない)。` +
-                '繰り返し使うならユーザーの承認を得て、役割と呼び出し元を索引へ書く' }];
+            message: `\`${entry}\` is missing from the index in ${root}/README.md. Put one-off scripts in Scratch/ (not tracked by Git). ` +
+                'If it will be reused, get the user\'s approval and add its role and callers to the index' }];
     }
     return [];
 }
@@ -500,7 +500,7 @@ function LintPowerShellEncoding(repoPath, absolute) {
     const hasBom = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
     if (hasBom || bytes.every((byte) => byte < 0x80)) return [];
     return [{ severity: 'error', rule: 'ps1-bom', line: 1, key: 'ps1-bom',
-        message: 'ASCII 以外を含む .ps1 は UTF-8 (BOM 付き) で保存する。無いと Windows PowerShell 5.1 が CP932 で読み、構文エラーになる' }];
+        message: 'A .ps1 containing non-ASCII characters must be saved as UTF-8 with BOM. Otherwise Windows PowerShell 5.1 reads it as CP932 and raises syntax errors' }];
 }
 
 export function LintContent(repoPath, source) {
@@ -658,7 +658,7 @@ async function RunEditHook(isCodex, all) {
 
     const { text, errors } = Format(findings, 15);
     if (errors > 0) {
-        const reason = `[AgentLint] この編集で規約違反が増えた。直してから続ける:\n${text}`;
+        const reason = `[AgentLint] This edit added convention violations. Fix them before continuing:\n${text}`;
         if (isCodex) {
             process.stdout.write(JSON.stringify({ decision: 'block', reason }));
             return 0;
@@ -668,7 +668,7 @@ async function RunEditHook(isCodex, all) {
     }
 
     process.stdout.write(JSON.stringify({
-        hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `[AgentLint] 警告:\n${text}` },
+        hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `[AgentLint] Warnings:\n${text}` },
     }));
     return 0;
 }

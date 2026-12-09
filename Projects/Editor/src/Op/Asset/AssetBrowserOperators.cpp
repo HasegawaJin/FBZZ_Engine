@@ -179,7 +179,7 @@ OpResult UpdateFolderColor(EditorContext& ctx, const ColorFolder& folder,
     std::error_code error;
     const auto keys = CollectColorFolders(folder, recursive, error);
     if (error) {
-        return OpResult::Err("FOLDER_READ_FAILED", "サブフォルダを列挙できませんでした。");
+        return OpResult::Err("FOLDER_READ_FAILED", "Could not enumerate the subfolders.");
     }
 
     auto& colors = ctx.assetBrowserFolderColors;
@@ -220,14 +220,14 @@ void RegisterFolderColorOperators(OperatorRegistry& registry)
         op.label = inspect ? "Inspect Folder Color" : set ? "Set Folder Color" : "Clear Folder Color";
         op.category = "AssetBrowser";
         op.kind = inspect ? OpKind::Query : OpKind::Action;
-        op.desc = inspect ? "フォルダの色を #RRGGBB または未設定 (null) で返す。"
-                         : "Asset Browser のフォルダ色設定を変更して保存する。";
-        op.params = { AssetPathParam("Assets/ 以下のプロジェクト相対パス、または Asset Browser 内の絶対パス") };
+        op.desc = inspect ? "Returns the folder color as #RRGGBB, or null when unset."
+                         : "Changes and saves the folder color setting of the Asset Browser.";
+        op.params = { AssetPathParam("Project-relative path under Assets/, or an absolute path inside the Asset Browser") };
         if (set) {
-            op.params.push_back({"color", OpParamType::String, "不透明な RGB 色 (#RRGGBB)", true});
+            op.params.push_back({"color", OpParamType::String, "Opaque RGB color (#RRGGBB)", true});
         }
         if (!inspect) {
-            op.params.push_back({"recursive", OpParamType::Bool, "表示対象のサブフォルダにも適用する", false, false});
+            op.params.push_back({"recursive", OpParamType::Bool, "Also applies to the visible subfolders", false, false});
         }
         op.poll = [set](const OpContext& context, const OpArgs& args) {
             if (args.Empty()) {
@@ -240,12 +240,12 @@ void RegisterFolderColorOperators(OperatorRegistry& registry)
             auto& ctx = context.ctx;
             const auto folder = ResolveColorFolder(ctx, args.GetString("path"));
             if (!folder) {
-                return OpResult::Err("BAD_PATH", "Asset Browser に表示できるフォルダを指定してください。");
+                return OpResult::Err("BAD_PATH", "Specify a folder that the Asset Browser can display.");
             }
             if (!inspect) {
                 const auto color = set ? ParseFolderColor(args.GetString("color")) : std::nullopt;
                 if (set && !color) {
-                    return OpResult::Err("BAD_COLOR", "#RRGGBB で色を指定してください。");
+                    return OpResult::Err("BAD_COLOR", "Specify the color as #RRGGBB.");
                 }
                 return UpdateFolderColor(ctx, *folder, color, args.GetBool("recursive"));
             }
@@ -305,7 +305,7 @@ void RegisterAssetBrowserOperators(OperatorRegistry& registry)
         OpParam name;
         name.name = "name";
         name.type = OpParamType::String;
-        name.desc = "生成する C# 型の ASCII 識別子";
+        name.desc = "ASCII identifier of the C# type to generate";
         name.required = true;
         op.params = { std::move(name) };
         op.poll = [](const OpContext& context, const OpArgs& args) {
@@ -336,13 +336,13 @@ void RegisterAssetBrowserOperators(OperatorRegistry& registry)
     };
 
     registerCSharpCreation("asset.create_csharp_script", "Create C# Script",
-        "Assets/Scripts に protected override lifecycle を持つ C# Script を作成する。",
+        "Creates a C# Script with protected override lifecycle methods in Assets/Scripts.",
         ScriptCodeGen::CSharpKind::Script);
     registerCSharpCreation("asset.create_csharp_helper", "Create C# Helper",
-        "Assets/Scripts に GameObject へ追加しない C# helper 型を作成する。",
+        "Creates a C# helper type in Assets/Scripts that is not added to a GameObject.",
         ScriptCodeGen::CSharpKind::Helper);
     registerCSharpCreation("asset.create_csharp_data_asset_type", "Create C# DataAsset Type",
-        "Assets/Scripts に共有値を定義する C# DataAsset 型を作成する。",
+        "Creates a C# DataAsset type in Assets/Scripts that defines shared values.",
         ScriptCodeGen::CSharpKind::DataAsset);
 
     {
@@ -350,7 +350,7 @@ void RegisterAssetBrowserOperators(OperatorRegistry& registry)
         op.id       = "asset.refresh";
         op.label    = "Refresh Asset Browser";
         op.category = "AssetBrowser";
-        op.desc     = "AssetBrowser の一覧とファイル監視由来の検索結果を更新する。";
+        op.desc     = "Refreshes the AssetBrowser list and the search results derived from file watching.";
         op.kind     = OpKind::Action;
         op.exec     = [](OpContext& context, const OpArgs&) {
             context.ctx.requests.Post(request::RefreshAssetBrowser{});
@@ -364,14 +364,14 @@ void RegisterAssetBrowserOperators(OperatorRegistry& registry)
         op.id       = "asset.reveal";
         op.label    = "Reveal Asset in Browser";
         op.category = "AssetBrowser";
-        op.desc     = "指定アセットを AssetBrowser で選択し、参照先へ移動する。";
+        op.desc     = "Selects the given asset in the AssetBrowser and navigates to its location.";
         op.kind     = OpKind::Action;
-        op.params   = { AssetPathParam("絶対パスまたは Assets 起点のアセットパス") };
+        op.params   = { AssetPathParam("Absolute path, or asset path relative to Assets") };
 
         OpParam select;
         select.name         = "select";
         select.type         = OpParamType::Bool;
-        select.desc         = "true の場合は Inspector の表示対象もアセットへ移す";
+        select.desc         = "When true, also switches the Inspector target to the asset";
         select.required     = false;
         select.defaultValue = false;
         op.params.push_back(std::move(select));

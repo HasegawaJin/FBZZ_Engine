@@ -20,13 +20,13 @@ void RegisterDeveloperOperators(OperatorRegistry& registry)
         op.id       = "developer.toggle_mode";
         op.label    = "Developer Mode";
         op.category = "Developer";
-        op.desc     = "エンジン開発者向けの操作 (わざと落とす など) を出す。設定として保存される。";
+        op.desc     = "Shows operations for engine developers (such as crashing on purpose). Saved as a setting.";
         op.kind     = OpKind::Action;
 
         OpParam enabled;
         enabled.name     = "enabled";
         enabled.type     = OpParamType::Bool;
-        enabled.desc     = "省略すると現在値を反転する";
+        enabled.desc     = "Toggles the current value when omitted";
         enabled.required = false;
         op.params = { enabled };
 
@@ -35,10 +35,10 @@ void RegisterDeveloperOperators(OperatorRegistry& registry)
             const bool next = args.Has("enabled") ? args.GetBool("enabled") : !core::DeveloperMode::IsEnabled();
             if (!next && core::DeveloperMode::IsForcedByLaunch())
                 return OpResult::Err("FORCED_BY_LAUNCH",
-                                     "--developer か FBZZ_DEVELOPER_MODE=1 で起動しているため、このセッションではオフにできません。");
+                                     "Cannot be turned off in this session because it was started with --developer or FBZZ_DEVELOPER_MODE=1.");
             core::DeveloperMode::SetPreference(next);
             OpResult result;
-            result.message = next ? "開発者モードを有効にしました" : "開発者モードを無効にしました";
+            result.message = next ? "Developer mode enabled" : "Developer mode disabled";
             return result;
         };
         registry.Register(std::move(op));
@@ -49,15 +49,15 @@ void RegisterDeveloperOperators(OperatorRegistry& registry)
         op.id       = "developer.crash";
         op.label    = "Crash";
         op.category = "Developer";
-        op.desc     = "クラッシュレポート (Saved/Crashes) の受け口を確かめるため、指定した落ち方でエディターを落とす。"
-                      "report だけは落とさずにレポートを書く。デバッガーを付けていると受け口を通らない。";
-        op.caution  = "report 以外はエディターが即座に終了し、未保存の変更は失われる。";
+        op.desc     = "Crashes the editor in the specified way to verify the crash report intake (Saved/Crashes)."
+                      "Only report writes a report without crashing. The intake is bypassed when a debugger is attached.";
+        op.caution  = "Except for report, the editor exits immediately and unsaved changes are lost.";
         op.kind     = OpKind::Action;
 
         OpParam kind;
         kind.name       = "kind";
         kind.type       = OpParamType::String;
-        kind.desc       = "落ち方";
+        kind.desc       = "How to crash";
         kind.enumValues = core::CrashHandler::TriggerNames();
         op.params = { kind };
 
@@ -67,13 +67,13 @@ void RegisterDeveloperOperators(OperatorRegistry& registry)
         op.exec = [](OpContext&, const OpArgs& args) -> OpResult {
             core::CrashTrigger trigger = core::CrashTrigger::Report;
             if (!core::CrashHandler::ParseTrigger(args.GetString("kind"), trigger)) {
-                return OpResult::Err("BAD_ARG", "kind が不正です。");
+                return OpResult::Err("BAD_ARG", "kind is invalid.");
             }
             if (!core::CrashHandler::Trigger(trigger)) {
-                return OpResult::Err("NOT_WRITTEN", "レポートを書けませんでした。ログを確認してください。");
+                return OpResult::Err("NOT_WRITTEN", "Could not write the report. Check the log.");
             }
             OpResult result;
-            result.message = "Saved/Crashes にレポートを書きました";
+            result.message = "Wrote the report to Saved/Crashes";
             return result;
         };
         registry.Register(std::move(op));

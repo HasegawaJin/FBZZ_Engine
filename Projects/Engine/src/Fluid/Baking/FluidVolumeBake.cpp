@@ -35,7 +35,7 @@ math::Vector3 SrgbToLinear(const math::Vector4& color)
              scene::ParticleSrgbToLinear(std::clamp(color.z, 0.0f, 1.0f)) };
 }
 
-static_assert(fluid::kFluidRampStops == kVolumeRampStops, ".fluid の emission_ramp / albedo_ramp と 3D の Ramp は同じ点数で写す");
+static_assert(fluid::kFluidRampStops == kVolumeRampStops, "Copy the .fluid emission_ramp / albedo_ramp and the 3D Ramp with the same number of points.");
 
 /// @note 2D (FluidBaker の Distortion) は速さ 1 [領域単位/秒] で変位 0.42 へ符号化する。
 /// @note 0.42 は既存の ProceduralVFXTextures と同じ振れ幅で、3D も同じ速度単位を使う。

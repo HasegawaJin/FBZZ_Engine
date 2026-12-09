@@ -1006,7 +1006,7 @@ void ManagedScriptEditor::RegisterOperator(OperatorRegistry& registry)
     op.id = "script.managed_build";
     op.label = "Build C# Scripts";
     op.category = "Play";
-    op.desc = "C# の現在のソース版をビルドし、Edit の安全点で適用する。";
+    op.desc = "Builds the current source version of C# and applies it at a safe point in Edit.";
     op.kind = OpKind::Action;
     op.exec = [](OpContext& context, const OpArgs&) {
         std::string requestId;

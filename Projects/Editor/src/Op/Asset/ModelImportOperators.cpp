@@ -343,22 +343,22 @@ void RegisterModelImportOperators(OperatorRegistry& registry)
         const bool configure = op.id == "asset.model.configure";
         op.kind = inspect ? OpKind::Query : OpKind::Action;
         op.dialog = OpDialog::NONE;
-        op.desc = inspect ? "モデル原本のメッシュ・クリップ・保存済み変換設定・生成物とGUIDを読む。"
-            : configure ? "モデル変換設定の指定項目を保存する。変換はasset.model.importで実行する。"
-            : "保存済み設定とoptionsでモデル原本を変換し、成功後に設定・キャッシュ・索引を更新する。";
+        op.desc = inspect ? "Reads the meshes, clips, saved conversion settings, generated outputs and GUIDs of a model source."
+            : configure ? "Saves the specified items of the model conversion settings. The conversion is run with asset.model.import."
+            : "Converts the model source with the saved settings and options, and updates the settings, cache and index on success.";
         OpParam path;
         path.name = "path";
         path.type = OpParamType::String;
-        path.desc = "Assets起点パス、プロジェクト内絶対パス、または原本のguid:参照";
+        path.desc = "Path relative to Assets, absolute path inside the project, or a guid: reference to the source";
         op.params.push_back(std::move(path));
         if (!inspect) {
             OpParam options;
             options.name = "options";
             options.type = OpParamType::Data;
             options.required = configure;
-            options.desc = "inspectのoptionsと同じキーを部分指定。sourceDcc=Auto/Maya/Blender、upAxis=Auto/YUp/ZUp、normalMapConvention=DirectX/OpenGL。clipSettingsはname/loop/startFrame/endFrame/outputNameの配列。";
+            options.desc = "Partially specifies the same keys as the options of inspect. sourceDcc=Auto/Maya/Blender, upAxis=Auto/YUp/ZUp, normalMapConvention=DirectX/OpenGL. clipSettings is an array of name/loop/startFrame/endFrame/outputName.";
             op.params.push_back(std::move(options));
-            op.caution = "原本のmetaと再生成可能なLibrary/Bakedを更新する。ファイル生成はUndo対象外。";
+            op.caution = "Updates the meta of the source and the regenerable Library/Baked. File generation is not covered by Undo.";
         }
         op.poll = [inspect](const OpContext& context, const OpArgs&) {
             return !context.ctx.projectRoot.empty() && (inspect || !context.ctx.playMode || context.ctx.playMode->IsInEditor());
@@ -366,46 +366,46 @@ void RegisterModelImportOperators(OperatorRegistry& registry)
         op.exec = [inspect, configure, jobs](OpContext& context, const OpArgs& args) {
             if (!inspect) for (const auto& job : jobs->jobs)
                 if (!job.finished) {
-                    return OpResult::Err("MODEL_IMPORT_BUSY", "前のモデル変換をasset.model.statusで完了確認してください。");
+                    return OpResult::Err("MODEL_IMPORT_BUSY", "Confirm the previous model conversion has finished with asset.model.status.");
                 }
             const std::string source = ResolveModelSource(context.ctx, args.GetString("path"));
             if (source.empty()) {
-                return OpResult::Err("MODEL_SOURCE_NOT_FOUND", "Assets配下のFBX/glTF/GLB/OBJ原本を指定してください。");
+                return OpResult::Err("MODEL_SOURCE_NOT_FOUND", "Specify an FBX/glTF/GLB/OBJ source under Assets.");
             }
             FbxImportOptions options;
             const bool savedSettings = FbxMetaSerializer::LoadOptions(source, options);
             if (const OpData* patch = args.GetData("options"); patch && !PatchOptions(*patch, options)) {
-                return OpResult::Err("BAD_ARG", "optionsのキー・型・値・クリップ範囲が不正です。asset.model.inspectで現在設定を確認してください。");
+                return OpResult::Err("BAD_ARG", "A key, type, value or clip range in options is invalid. Check the current settings with asset.model.inspect.");
             }
             const FbxScanResult scan = FbxImportTool::Scan(source);
             if (!scan.valid) {
-                return OpResult::Err("MODEL_SCAN_FAILED", "モデル原本を解析できませんでした。");
+                return OpResult::Err("MODEL_SCAN_FAILED", "Could not analyze the model source.");
             }
             for (const auto& name : options.selectedMeshNames)
                 if (std::find(scan.meshNames.begin(), scan.meshNames.end(), name) == scan.meshNames.end()) {
-                    return OpResult::Err("BAD_ARG", "存在しないメッシュ: " + name);
+                    return OpResult::Err("BAD_ARG", "Mesh does not exist: " + name);
                 }
             for (const auto& name : options.selectedAnimNames)
                 if (std::find(scan.animNames.begin(), scan.animNames.end(), name) == scan.animNames.end()) {
-                    return OpResult::Err("BAD_ARG", "存在しないクリップ: " + name);
+                    return OpResult::Err("BAD_ARG", "Clip does not exist: " + name);
                 }
             for (const auto& clip : options.clipSettings)
                 if (std::find(scan.animNames.begin(), scan.animNames.end(), clip.name) == scan.animNames.end()) {
-                    return OpResult::Err("BAD_ARG", "存在しないクリップ設定: " + clip.name);
+                    return OpResult::Err("BAD_ARG", "Clip setting does not exist: " + clip.name);
                 }
             if (configure) {
                 const auto saved = SaveModelImportOptions(source, options);
                 if (saved == ModelSettingsWriteResult::BUSY) {
-                    return OpResult::Err("MODEL_IMPORT_BUSY", "モデル変換が実行中です。");
+                    return OpResult::Err("MODEL_IMPORT_BUSY", "A model conversion is in progress.");
                 }
                 if (saved == ModelSettingsWriteResult::FAILED) {
-                    return OpResult::Err("MODEL_SETTINGS_WRITE_FAILED", "モデル設定を保存できませんでした。");
+                    return OpResult::Err("MODEL_SETTINGS_WRITE_FAILED", "Could not save the model settings.");
                 }
             }
             if (!inspect && !configure) {
                 for (const auto& job : jobs->jobs)
                     if (!job.finished) {
-                        return OpResult::Err("MODEL_IMPORT_BUSY", "前のモデル変換をasset.model.statusで完了確認してください。");
+                        return OpResult::Err("MODEL_IMPORT_BUSY", "Confirm the previous model conversion has finished with asset.model.status.");
                     }
                 if (jobs->jobs.size() >= 32) {
                     jobs->jobs.erase(jobs->jobs.begin());
@@ -460,11 +460,11 @@ void RegisterModelImportOperators(OperatorRegistry& registry)
     status.label = "Model Import Status";
     status.category = "AssetBrowser";
     status.kind = OpKind::Query;
-    status.desc = "変換ジョブの完了・失敗・生成物のGUIDを返す。直近32件を保持する。";
+    status.desc = "Returns completion, failure and generated-output GUIDs of conversion jobs. The latest 32 are kept.";
     OpParam jobParam;
     jobParam.name = "job";
     jobParam.type = OpParamType::Int;
-    jobParam.desc = "asset.model.importが返したjob番号";
+    jobParam.desc = "Job number returned by asset.model.import";
     status.params.push_back(std::move(jobParam));
     status.exec = [jobs](OpContext& context, const OpArgs& args) {
         for (auto& job : jobs->jobs) {
@@ -493,7 +493,7 @@ void RegisterModelImportOperators(OperatorRegistry& registry)
             }
             return OpResult::Data(job.status);
         }
-        return OpResult::Err("MODEL_IMPORT_JOB_NOT_FOUND", "そのモデル変換ジョブはありません。");
+        return OpResult::Err("MODEL_IMPORT_JOB_NOT_FOUND", "There is no such model conversion job.");
     };
     registry.Register(std::move(status));
 }

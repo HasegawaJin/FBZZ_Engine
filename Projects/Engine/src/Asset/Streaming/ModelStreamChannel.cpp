@@ -109,7 +109,7 @@ public:
         // .fbx は Library/Baked の .fzasset へ寄せる (同期 Load と同じ規則)。
         std::string resolved = AssetManager::ResolveImportPath(key, true);
         if (resolved.empty()) {
-            outError = "モデルを解決できません: " + key;
+            outError = "Cannot resolve the model: " + key;
             return false;
         }
         auto context = std::make_shared<ModelJobContext>();
@@ -130,13 +130,13 @@ public:
             std::unique_ptr<ModelAsset> parsed = Parse(input.resolvedPath, input.quality);
             if (!parsed) {
                 result.error = AssetLoadError::DecodeFailed;
-                result.message = "モデルを解析できません: " + input.resolvedPath;
+                result.message = "Cannot parse the model: " + input.resolvedPath;
                 return result;
             }
             decoded->asset = Build(std::move(parsed), input.quality);
             if (!decoded->asset) {
                 result.error = AssetLoadError::DecodeFailed;
-                result.message = "モデルにメッシュがありません: " + input.resolvedPath;
+                result.message = "The model has no meshes: " + input.resolvedPath;
                 return result;
             }
             ForEachMesh(*decoded->asset, [&](renderer::Mesh& mesh) { decoded->bytes += MeshBytes(mesh); });
@@ -167,7 +167,7 @@ public:
             candidate->asset = std::move(model.asset);
         }
         if (!candidate->asset) {
-            outError = "モデルを作れません: " + model.resolvedPath;
+            outError = "Cannot create the model: " + model.resolvedPath;
             return nullptr;
         }
         return candidate;
@@ -268,7 +268,7 @@ public:
     {
         out.resolvedPath = AssetManager::ResolveImportPath(key, false);
         if (out.resolvedPath.empty()) {
-            outError = "マテリアルを解決できません: " + key;
+            outError = "Cannot resolve the material: " + key;
             return false;
         }
         return true;
@@ -283,7 +283,7 @@ public:
         decoded->asset = importer.Import(input.resolvedPath, nullptr);
         if (!decoded->asset) {
             result.error = AssetLoadError::DecodeFailed;
-            result.message = "マテリアルを解析できません: " + input.resolvedPath;
+            result.message = "Cannot parse the material: " + input.resolvedPath;
             return result;
         }
         const std::string textureType(AssetStreamTypeName<TextureAsset>());

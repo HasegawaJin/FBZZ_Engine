@@ -1,13 +1,13 @@
 /// @file    busRegistry.generated.ts
-/// @brief   C++ の Command Bus 登録表から生成した、型名・種別・transaction 可否の一覧。
+/// @brief   List of type names, kinds and transaction eligibility generated from the C++ Command Bus registry.
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
 ///
-/// @note 自動生成。手で編集しない。生成元は Projects/Editor/src/Ai/Bus/ のハンドラー登録 (EditorBusDispatcher::DescribeTypes)。
-/// @note 再生成: 環境変数 FBZZ_UPDATE_BUS_CONTRACT=1 を付けて FBZZTestsEditorAuto の BusContractGenerationTest を実行する。
-/// @note 古いまま放置すると同じテストが失敗する。引数の検証 (zod) は editorContracts.ts に手書きで残る。Operator は editor.op.list で実行時に列挙されるのでここには載せない。
+/// @note Auto-generated. Do not edit by hand. Generated from the handler registration in Projects/Editor/src/Ai/Bus/ (EditorBusDispatcher::DescribeTypes).
+/// @note Regenerate: set the environment variable FBZZ_UPDATE_BUS_CONTRACT=1 and run BusContractGenerationTest in FBZZTestsEditorAuto.
+/// @note If left stale, the same test fails. Argument validation (zod) remains hand-written in editorContracts.ts. Operators are enumerated at runtime by editor.op.list, so they are not listed here.
 
-/// @brief 副作用のない照会 (Query) の型名。
+/// @brief Type names of side-effect-free Queries.
 export const BUS_QUERY_TYPES = [
     'animation.blendTree',
     'animation.graph',
@@ -73,7 +73,7 @@ export const BUS_QUERY_TYPES = [
     'viewport.semantic',
 ] as const;
 
-/// @brief ハンドラー自身が実行する Command の型名。
+/// @brief Type names of Commands that the handler itself executes.
 export const BUS_DIRECT_COMMAND_TYPES = [
     'animation.control',
     'animation.setParameter',
@@ -108,7 +108,7 @@ export const BUS_DIRECT_COMMAND_TYPES = [
     'visual.compare',
 ] as const;
 
-/// @brief Dispatcher が UndoStack へ積む Command の型名。
+/// @brief Type names of Commands that the Dispatcher pushes onto the UndoStack.
 export const BUS_UNDOABLE_COMMAND_TYPES = [
     'animation.addLayer',
     'animation.addMotion',
@@ -169,7 +169,7 @@ export const BUS_UNDOABLE_COMMAND_TYPES = [
     'vfx.generateMotionVectors',
 ] as const;
 
-/// @brief editor.transaction / editor.checked の cmds に入れられる型名。
+/// @brief Type names that can be put in cmds of editor.transaction / editor.checked.
 export const BUS_TRANSACTION_TYPES = [
     'animation.addLayer',
     'animation.addMotion',

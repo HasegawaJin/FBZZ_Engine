@@ -326,8 +326,8 @@ void ReflectApp(scene::IReflector& r, AppSettings& app)
         [](std::string_view text) {
             // 終了済みトークンを黙って DX12 へ倒すと、利用者は設定が効いていると誤解したまま動いてしまう。
             if (renderer::IsRetiredBackendToken(text)) {
-                FBZZ_LOG_WARN("ProjectSettings: renderer=\"%s\" は v1.0 でサポートを終了しました。"
-                              "DirectX 12 で起動します (Docs/design/dx11-removal.md)",
+                FBZZ_LOG_WARN("ProjectSettings: renderer=\"%s\" is no longer supported as of v1.0. "
+                              "Starting with DirectX 12 (Docs/design/dx11-removal.md).",
                               std::string(text).c_str());
             }
             return renderer::BackendFromString(text);
@@ -487,9 +487,9 @@ bool ProjectSettings::Load(const std::string& path)
         // 記録が残らないため、無いことを名指しで警告する。
         std::error_code ec;
         if (!std::filesystem::exists(inputPath, ec)) {
-            FBZZ_LOG_WARN("ProjectSettings: %s が見つかりません。"
-                          "入力は既定バインドへ落ちます (Submit / Cancel は既定に無いため、"
-                          "メニューの決定・戻るが効かなくなります)",
+            FBZZ_LOG_WARN("ProjectSettings: %s was not found. "
+                          "Input falls back to the default bindings (Submit / Cancel are not in the defaults, "
+                          "so menu confirm and back stop working)",
                           util::path_util::ToUtf8(inputPath).c_str());
         } else {
             (void)input::InputActionMap::LoadFromFile(util::path_util::ToUtf8(inputPath));

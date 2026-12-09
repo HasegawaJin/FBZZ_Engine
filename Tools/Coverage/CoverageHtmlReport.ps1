@@ -34,7 +34,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if (-not (Test-Path -LiteralPath $CoberturaPath)) {
-    throw "Cobertura XML が見つかりません: $CoberturaPath"
+    throw "Cobertura XML not found: $CoberturaPath"
 }
 
 # dotnet global tool は %USERPROFILE%\.dotnet\tools へ入る。インストーラーが書いた PATH は
@@ -53,8 +53,8 @@ $reportGenerator = Find-ReportGenerator
 if (-not $reportGenerator) {
     # WHY 失敗させないか: これは «見せ方» の追加であって計測ではない。未導入というだけで
     #     カバレッジ計測そのものを失敗扱いにすると、CI と手元の意味がずれる。
-    Write-Warning 'reportgenerator が見つかりません。HTML レポート・バッジ・lcov の生成をとばします。'
-    Write-Host   '  導入 (1 度だけ):  dotnet tool install -g dotnet-reportgenerator-globaltool'
+    Write-Warning 'reportgenerator not found. Skipping generation of the HTML report, badge, and lcov.'
+    Write-Host   '  Install (once):  dotnet tool install -g dotnet-reportgenerator-globaltool'
     return
 }
 
@@ -80,10 +80,10 @@ if ($HistoryDir) {
 
 & $reportGenerator @arguments
 if ($LASTEXITCODE -ne 0) {
-    throw "reportgenerator が失敗しました (exit $LASTEXITCODE)"
+    throw "reportgenerator failed (exit $LASTEXITCODE)"
 }
 
 Write-Host ''
-Write-Host "HTML レポート  : $(Join-Path $OutputDir 'index.html')"
-Write-Host "バッジ (SVG)   : $(Join-Path $OutputDir 'badge_linecoverage.svg')"
+Write-Host "HTML report    : $(Join-Path $OutputDir 'index.html')"
+Write-Host "Badge (SVG)    : $(Join-Path $OutputDir 'badge_linecoverage.svg')"
 Write-Host "lcov (Gutters) : $(Join-Path $OutputDir 'lcov.info')"

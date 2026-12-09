@@ -512,31 +512,31 @@ bool ApplyPlan(const std::shared_ptr<ReferencePlan>& plan, bool apply, std::stri
 {
     auto& ctx = *plan->context;
     if (!IsControlPointAuthoringAllowed(ctx) || ctx.activeScene->GetRenderSceneGeneration() != plan->generation) {
-        reason = "Sceneまたは編集状態が変わりました";
+        reason = "The Scene or edit state has changed";
         return false;
     }
     auto& scene = *ctx.activeScene;
     auto* owner = scene.GetGameObject(plan->owner);
     if (!owner || owner->IsRuntimeGenerated() || owner->instanceId != plan->ownerGuid || ctx.IsLocked(plan->owner)) {
-        reason = "参照の所有者が変更されています";
+        reason = "The reference owner has changed";
         return false;
     }
     if ((plan->anchorDomain == 1 && Lifetime<scene::LightComponent>(scene, *owner) != plan->anchorLifetime)
         || (plan->anchorDomain == 2 && Lifetime<scene::FlowField>(scene, *owner) != plan->anchorLifetime)) {
-        reason = "anchorのconsumer寿命が変更されています";
+        reason = "The anchor consumer lifetime has changed";
         return false;
     }
     Slot slot = FindSlot(scene, *owner, plan->key);
     const bool adding = apply && plan->addConstraint;
     if (adding) {
         if (slot.lifetime != 0 || !StructuralCreationAllowed(ctx, *owner)) {
-            reason = "Constraintの構造が変更されています";
+            reason = "The Constraint structure has changed";
             return false;
         }
     } else if (slot.lifetime != plan->lifetime || !ChainMatches(*plan, *owner, slot)
         || Guid(scene, slot) != (apply ? plan->before : plan->after)
         || (plan->writeMode && slot.mode != (apply ? plan->beforeMode : plan->afterMode))) {
-        reason = "Component寿命または接続が変更されています";
+        reason = "The Component lifetime or connection has changed";
         return false;
     }
     if (plan->createPoint && apply) {
@@ -544,7 +544,7 @@ bool ApplyPlan(const std::shared_ptr<ReferencePlan>& plan, bool apply, std::stri
         if (!scene.CanCreateGameObjects() || !StructuralCreationAllowed(ctx, *owner)
             || (plan->createdParent.IsValid() && (!parent || parent->instanceId != plan->createdParentGuid || ctx.IsLocked(parent->GetID())))
             || scene.FindByGuid(plan->createdGuid)) {
-            reason = "点を安全に作成できません";
+            reason = "Cannot create the point safely";
             return false;
         }
         for (const auto& stamp : plan->creationPoses) {
@@ -553,24 +553,24 @@ bool ApplyPlan(const std::shared_ptr<ReferencePlan>& plan, bool apply, std::stri
                 || (object->GetParent() ? object->GetParent()->instanceId : std::string{}) != stamp.parent
                 || !SameVector(object->transform.position, stamp.pose.position)
                 || !SameVector(object->transform.scale, stamp.pose.scale) || !SameQuaternion(object->transform.rotation, stamp.pose.rotation)) {
-                reason = "作成位置の基準Transformが変更されています";
+                reason = "The reference Transform of the creation position has changed";
                 return false;
             }
         }
     }
     if (plan->createPoint && !apply && (ctx.IsLocked(plan->createdEntity) || !ValidCreated(scene, *plan))) {
-        reason = "作成した点が編集されたか、他の参照へ共有されています";
+        reason = "The created point was edited or is shared by other references";
         return false;
     }
     if (plan->addConstraint && !apply
         && !SameConstraint(*owner->GetComponent<scene::TransformConstraintComponent>(), plan->addedConstraint)) {
-        reason = "追加したConstraintが編集されています";
+        reason = "The added Constraint has been edited";
         return false;
     }
     if (plan->createPoint && apply) {
         auto* point = scene.TryCreateGameObject(plan->createdName);
         if (!point) {
-            reason = "Sceneの作成可能数を越えました";
+            reason = "The number of objects that can be created in the Scene was exceeded";
             return false;
         }
         point->instanceId = plan->createdGuid;
@@ -666,7 +666,7 @@ OpResult Bind(OpContext& context, const OpArgs& args, bool create)
 {
     auto plan = MakePlan(context.ctx, args);
     if (!plan) {
-        return OpResult::Err("NO_SLOT", "参照を持つComponentまたはIKチェーンが必要です");
+        return OpResult::Err("NO_SLOT", "A Component with a reference or an IK chain is required");
     }
     auto& scene = *context.ctx.activeScene;
     if (create) {
@@ -675,18 +675,18 @@ OpResult Bind(OpContext& context, const OpArgs& args, bool create)
         plan->createdPosition = args.GetVec3("localPosition");
         plan->createdName = args.GetString("name", "TargetPoint");
         if (!math::IsFinite(plan->createdPosition) || plan->createdName.empty()) {
-            return OpResult::Err("BAD_POINT", "有限なlocalPositionと名前が必要です");
+            return OpResult::Err("BAD_POINT", "A finite localPosition and a name are required");
         }
         plan->after = plan->createdGuid;
     } else {
         plan->after = args.GetString("target");
         auto* target = plan->after.empty() ? nullptr : scene.FindByGuid(plan->after);
         if (!plan->after.empty() && ((!target && plan->after != plan->before) || (target && target->IsRuntimeGenerated()))) {
-            return OpResult::Err("NO_TARGET", "同じSceneの保存対象GOが必要です");
+            return OpResult::Err("NO_TARGET", "A saveable GameObject in the same Scene is required");
         }
         if (target && (plan->key.kind == ReferenceKind::LOD || plan->key.kind == ReferenceKind::MOTION_WARP)
             && !target->GetComponent<scene::TargetPointComponent>()) {
-            return OpResult::Err("NO_MARKER", "この用途ではTargetPointが必要です");
+            return OpResult::Err("NO_MARKER", "A TargetPoint is required for this use");
         }
     }
     if (plan->key.kind == ReferenceKind::LOD) {
@@ -695,22 +695,22 @@ OpResult Bind(OpContext& context, const OpArgs& args, bool create)
     }
     if (args.Has("mode")) {
         if (plan->key.kind != ReferenceKind::MOTION_WARP) {
-            return OpResult::Err("BAD_MODE", "modeはMotionWarpのCAPTURED/LIVE指定です");
+            return OpResult::Err("BAD_MODE", "mode specifies CAPTURED/LIVE for MotionWarp");
         }
         const auto mode = args.GetString("mode");
         if (mode != "CAPTURED" && mode != "LIVE") {
-            return OpResult::Err("BAD_MODE", "CAPTUREDまたはLIVEを指定してください");
+            return OpResult::Err("BAD_MODE", "Specify CAPTURED or LIVE");
         }
         plan->writeMode = true;
         plan->afterMode = static_cast<int>(mode == "LIVE" ? scene::MotionWarpPointMode::LIVE : scene::MotionWarpPointMode::CAPTURED);
     }
     if (create) {
         if (!PrepareCreation(*plan)) {
-            return OpResult::Err("BAD_POSE", "点を作成する基準Transformが無効です");
+            return OpResult::Err("BAD_POSE", "The reference Transform for creating the point is invalid");
         }
     } else if (auto* target = scene.FindByGuid(plan->after); target && DrivesOwnerPose(*plan)
         && DescendantOrSelf(*target, *scene.GetGameObject(plan->owner))) {
-        return OpResult::Err("FEEDBACK_TARGET", "自身または子孫を姿勢の追従先にできません");
+        return OpResult::Err("FEEDBACK_TARGET", "Itself or a descendant cannot be the pose follow target");
     }
     return Commit(plan);
 }
@@ -720,7 +720,7 @@ OpResult ConfigureAnchor(OpContext& context, const OpArgs& args)
     auto& ctx = context.ctx;
     auto* owner = ctx.ResolveEditable(Owner(ctx, args));
     const auto kind = args.GetString("kind");
-    constexpr char MISSING_OWNER[] = "LightまたはFlowFieldが必要です";
+    constexpr char MISSING_OWNER[] = "A Light or FlowField is required";
     if (!owner) {
         return OpResult::Err("NO_OWNER", MISSING_OWNER);
     }
@@ -734,11 +734,11 @@ OpResult ConfigureAnchor(OpContext& context, const OpArgs& args)
     const bool create = args.GetString("target").empty();
     auto* target = create ? nullptr : ctx.activeScene->FindByGuid(args.GetString("target"));
     if (!create && (!target || target->IsRuntimeGenerated() || !target->GetComponent<scene::TargetPointComponent>())) {
-        return OpResult::Err("NO_MARKER", "同じSceneのTargetPointが必要です");
+        return OpResult::Err("NO_MARKER", "A TargetPoint in the same Scene is required");
     }
     const auto mode = args.GetString("mode", "Position");
     if (mode != "Position" && mode != "LookAt" && mode != "Parent") {
-        return OpResult::Err("BAD_MODE", "Position、LookAt、Parentを指定してください");
+        return OpResult::Err("BAD_MODE", "Specify Position, LookAt and Parent");
     }
     auto slotArgs = args;
     slotArgs.Set("kind", std::string("constraint"));
@@ -762,7 +762,7 @@ OpResult ConfigureAnchor(OpContext& context, const OpArgs& args)
         plan->createdName = args.GetString("name", "TargetPoint");
         plan->createdPosition = args.GetVec3("localPosition");
         if (!math::IsFinite(plan->createdPosition) || plan->createdName.empty()) {
-            return OpResult::Err("BAD_POINT", "有限なlocalPositionと名前が必要です");
+            return OpResult::Err("BAD_POINT", "A finite localPosition and a name are required");
         }
     }
     plan->after = create ? plan->createdGuid : target->instanceId;
@@ -773,10 +773,10 @@ OpResult ConfigureAnchor(OpContext& context, const OpArgs& args)
     plan->addedConstraint.mode = static_cast<scene::TransformConstraintMode>(plan->afterMode);
     if (create) {
         if (!PrepareCreation(*plan)) {
-            return OpResult::Err("BAD_POSE", "anchorを作成する基準Transformが無効です");
+            return OpResult::Err("BAD_POSE", "The reference Transform for creating the anchor is invalid");
         }
     } else if (DescendantOrSelf(*target, *owner)) {
-        return OpResult::Err("FEEDBACK_TARGET", "自身または子孫をanchorにできません");
+        return OpResult::Err("FEEDBACK_TARGET", "Itself or a descendant cannot be the anchor");
     }
     return Commit(plan);
 }
@@ -784,10 +784,10 @@ OpResult ConfigureAnchor(OpContext& context, const OpArgs& args)
 std::vector<OpParam> SlotParams()
 {
     std::vector<OpParam> params{
-        {"node", OpParamType::NodeId, "参照の所有者。省略時は選択GO", false},
-        {"kind", OpParamType::String, "consumerの種類"},
+        {"node", OpParamType::NodeId, "Reference owner. Defaults to the selected GameObject when omitted", false},
+        {"kind", OpParamType::String, "Consumer kind"},
         {"role", OpParamType::String, "target/from/to/pole", false, std::string("target")},
-        {"chainIndex", OpParamType::Int, "IKチェーンのindex", false, 0}};
+        {"chainIndex", OpParamType::Int, "IK chain index", false, 0}};
     params[1].enumValues = {"camera_follow", "constraint", "vfx_beam", "vfx_line", "nav_agent", "ik", "motion_warp", "lod_center"};
     params[2].enumValues = {"target", "from", "to", "pole"};
     return params;
@@ -816,33 +816,33 @@ void Register(OperatorRegistry& registry, const char* id, const char* label, OpK
 void RegisterTargetPointReferenceOperators(OperatorRegistry& registry)
 {
     auto bind = SlotParams();
-    bind.push_back({"target", OpParamType::NodeId, "接続先GUID。空文字で明示解除"});
-    bind.push_back({"mode", OpParamType::String, "MotionWarpだけCAPTURED/LIVEを指定", false});
-    Register(registry, "target_point.bind_reference", "配置点の参照を接続", OpKind::Mutation, std::move(bind),
+    bind.push_back({"target", OpParamType::NodeId, "Connection target GUID. An empty string explicitly clears it"});
+    bind.push_back({"mode", OpParamType::String, "Specify CAPTURED/LIVE for MotionWarp only", false});
+    Register(registry, "target_point.bind_reference", "Connect a placement point reference", OpKind::Mutation, std::move(bind),
         [](OpContext& ctx, const OpArgs& args) { return Bind(ctx, args, false); });
     auto create = SlotParams();
-    create.push_back({"localPosition", OpParamType::Vec3, "owner原点のlocal位置", false, math::Vector3::ZERO});
-    create.push_back({"name", OpParamType::String, "作成する点の名前", false, std::string("TargetPoint")});
-    Register(registry, "target_point.create_and_bind", "配置点を作成して接続", OpKind::Mutation, std::move(create),
+    create.push_back({"localPosition", OpParamType::Vec3, "Local position of the owner origin", false, math::Vector3::ZERO});
+    create.push_back({"name", OpParamType::String, "Name of the point to create", false, std::string("TargetPoint")});
+    Register(registry, "target_point.create_and_bind", "Create and connect a placement point", OpKind::Mutation, std::move(create),
         [](OpContext& ctx, const OpArgs& args) { return Bind(ctx, args, true); });
-    Register(registry, "target_point.select_reference", "参照先を選択", OpKind::Action, SlotParams(),
+    Register(registry, "target_point.select_reference", "Select the referent", OpKind::Action, SlotParams(),
         [](OpContext& context, const OpArgs& args) {
             auto plan = MakePlan(context.ctx, args);
             auto* target = plan ? context.ctx.activeScene->FindByGuid(plan->before) : nullptr;
             if (!target) {
-                return OpResult::Err("MISSING_TARGET", "参照先が見つかりません");
+                return OpResult::Err("MISSING_TARGET", "The referent was not found");
             }
             SelectEntity(context.ctx, target->GetID());
             return OpResult::Ok();
         });
-    std::vector<OpParam> anchor{{"node", OpParamType::NodeId, "Light/FlowField所有者。省略時は選択GO", false},
-        {"kind", OpParamType::String, "light/flow_field"}, {"target", OpParamType::NodeId, "TargetPointのGUID。空なら作成"},
+    std::vector<OpParam> anchor{{"node", OpParamType::NodeId, "Light/FlowField owner. Defaults to the selected GameObject when omitted", false},
+        {"kind", OpParamType::String, "light/flow_field"}, {"target", OpParamType::NodeId, "TargetPoint GUID. Created when empty"},
         {"mode", OpParamType::String, "Position/LookAt/Parent", false, std::string("Position")}};
     anchor[1].enumValues = {"light", "flow_field"};
     anchor[3].enumValues = {"Position", "LookAt", "Parent"};
-    anchor.push_back({"localPosition", OpParamType::Vec3, "新規点のowner-local位置", false, math::Vector3::ZERO});
-    anchor.push_back({"name", OpParamType::String, "新規点の名前", false, std::string("TargetPoint")});
-    Register(registry, "target_point.configure_anchor", "Light/FlowFieldのanchorを接続", OpKind::Mutation,
+    anchor.push_back({"localPosition", OpParamType::Vec3, "Owner-local position of the new point", false, math::Vector3::ZERO});
+    anchor.push_back({"name", OpParamType::String, "Name of the new point", false, std::string("TargetPoint")});
+    Register(registry, "target_point.configure_anchor", "Connect the anchor of the Light/FlowField", OpKind::Mutation,
         std::move(anchor), ConfigureAnchor);
 }
 

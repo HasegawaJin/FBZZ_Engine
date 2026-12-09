@@ -38,8 +38,8 @@ using scene_edit::Param;
 void RegisterNodeDelete(OperatorRegistry& registry)
 {
     EditorOperator op = scene_edit::MakeMutationOperator("node.delete", "Delete Node", "GameObject",
-        "GameObject を 1 つ削除する。Undo は単一ノードの Transform・属性・コンポーネントを復元し、子階層は復元しない。", "Delete Node");
-    op.params = { Param("node", OpParamType::NodeId, "削除する GameObject", true) };
+        "Deletes one GameObject. Undo restores the Transform, attributes and components of the single node, but not its child hierarchy.", "Delete Node");
+    op.params = { Param("node", OpParamType::NodeId, "GameObject to delete", true) };
 
     op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
         scene::Scene* scene = c.ctx.activeScene;
@@ -103,11 +103,11 @@ void RegisterNodeDelete(OperatorRegistry& registry)
 void RegisterNodeDuplicate(OperatorRegistry& registry)
 {
     EditorOperator op = scene_edit::MakeMutationOperator("node.duplicate", "Duplicate Node", "GameObject",
-        "GameObject を子ごと複製して選択する。parent を省略すると元と同じ親の下へ置く。", "Duplicate Node");
+        "Duplicates a GameObject with its children and selects it. When parent is omitted, it is placed under the same parent as the original.", "Duplicate Node");
     op.params = {
-        Param("node", OpParamType::NodeId, "複製する GameObject", true),
-        Param("parent", OpParamType::String, "複製先の親の instanceId。省略すると元と同じ親", false),
-        Param("name", OpParamType::String, "複製の名前。省略すると複製元から引き継いだ名前", false),
+        Param("node", OpParamType::NodeId, "GameObject to duplicate", true),
+        Param("parent", OpParamType::String, "instanceId of the destination parent. Defaults to the same parent as the original", false),
+        Param("name", OpParamType::String, "Name of the duplicate. Defaults to the name inherited from the original", false),
     };
 
     op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
@@ -125,11 +125,11 @@ void RegisterNodeDuplicate(OperatorRegistry& registry)
         if (!requestedParentId.empty()) {
             GameObject* requestedParent = scene->FindByGuid(requestedParentId);
             if (requestedParent == nullptr) {
-                return OpResult::Err("NODE_NOT_FOUND", "parent が見つかりません: " + requestedParentId);
+                return OpResult::Err("NODE_NOT_FOUND", "parent was not found: " + requestedParentId);
             }
             // 元ノード配下へ複製すると、コピー中に生成物を再帰走査へ取り込み得るため禁止する。
             if (requestedParent == source || requestedParent->IsDescendantOf(*source)) {
-                return OpResult::Err("BAD_DUPLICATE_PARENT", "複製先に元ノード自身またはその子孫は指定できません");
+                return OpResult::Err("BAD_DUPLICATE_PARENT", "The original node itself or its descendants cannot be the duplicate destination");
             }
         }
 
@@ -183,11 +183,11 @@ void RegisterNodeDuplicate(OperatorRegistry& registry)
 void RegisterNodeReparent(OperatorRegistry& registry)
 {
     EditorOperator op = scene_edit::MakeMutationOperator("node.reparent", "Reparent Node", "GameObject",
-        "GameObject を別の親の子にし、兄弟内の位置を index に置く。自分自身や子孫は親にできない。", "Reparent Node");
+        "Reparents a GameObject under another parent and places it at index among its siblings. It cannot be parented to itself or its descendants.", "Reparent Node");
     op.params = {
-        Param("node", OpParamType::NodeId, "付け替える GameObject", true),
-        Param("parent", OpParamType::String, "新しい親の instanceId", true),
-        Param("index", OpParamType::Int, "兄弟内の位置。省略すると 0", false),
+        Param("node", OpParamType::NodeId, "GameObject to reparent", true),
+        Param("parent", OpParamType::String, "instanceId of the new parent", true),
+        Param("index", OpParamType::Int, "Position among siblings. Defaults to 0", false),
     };
 
     op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
@@ -204,10 +204,10 @@ void RegisterNodeReparent(OperatorRegistry& registry)
             return NodeNotFound(id);
         }
         if (parentGo == nullptr) {
-            return OpResult::Err("NODE_NOT_FOUND", "parent が見つかりません: " + parent);
+            return OpResult::Err("NODE_NOT_FOUND", "parent was not found: " + parent);
         }
         if (go == parentGo || parentGo->IsDescendantOf(*go)) {
-            return OpResult::Err("BAD_REPARENT", "循環する親子関係です");
+            return OpResult::Err("BAD_REPARENT", "This would create a circular parent-child relationship");
         }
 
         GameObject* oldParent = go->GetParent();
@@ -245,12 +245,12 @@ void RegisterNodeReparent(OperatorRegistry& registry)
 void RegisterTransformSet(OperatorRegistry& registry)
 {
     EditorOperator op = scene_edit::MakeMutationOperator("transform.set", "Set Transform", "GameObject",
-        "GameObject の位置・回転・スケールを設定する。指定した成分だけを書き換える。", "Set Transform");
+        "Sets the position, rotation and scale of a GameObject. Only the specified components are overwritten.", "Set Transform");
     op.params = {
-        Param("node", OpParamType::NodeId, "対象の GameObject", true),
-        Param("pos", OpParamType::Vec3, "ローカル位置", false),
-        Param("rot", OpParamType::Vec3, "ローカル回転。Euler 角 [度] (Inspector と同じ表現)", false),
-        Param("scale", OpParamType::Vec3, "ローカルスケール", false),
+        Param("node", OpParamType::NodeId, "Target GameObject", true),
+        Param("pos", OpParamType::Vec3, "Local position", false),
+        Param("rot", OpParamType::Vec3, "Local rotation. Euler angles [degrees] (same representation as the Inspector)", false),
+        Param("scale", OpParamType::Vec3, "Local scale", false),
     };
 
     op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
@@ -267,7 +267,7 @@ void RegisterTransformSet(OperatorRegistry& registry)
         const bool hasRot   = args.Has("rot");
         const bool hasScale = args.Has("scale");
         if (!hasPos && !hasRot && !hasScale) {
-            return OpResult::Err("BAD_ARG", "pos/rot/scale のいずれかが必要です");
+            return OpResult::Err("BAD_ARG", "One of pos/rot/scale is required");
         }
         const math::Vector3 pos = args.GetVec3("pos");
         const math::Vector3 rotDeg = args.GetVec3("rot");

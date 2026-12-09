@@ -100,27 +100,27 @@ bool CaptureNodes(scene::Scene& scene, const OpData* nodes, LightmapJob& job, bo
 OpResult StartBake(OpContext& context, const OpArgs& args, std::unique_ptr<LightmapJob>& active)
 {
     if (active && !active->m_ready.load(std::memory_order_acquire)) {
-        return OpResult::Err("LIGHTMAP_BUSY", "進行中のベイクを完了または取り消してください。");
+        return OpResult::Err("LIGHTMAP_BUSY", "Finish or cancel the bake in progress.");
     }
     auto& editor = context.ctx;
     auto& scene = *editor.activeScene;
     const auto receiverId = args.GetString("receiver");
     auto* receiver = receiverId.empty() ? editor.GetSelectedGO() : scene.FindByGuid(receiverId);
     if (!receiver) {
-        return OpResult::Err("BAD_RECEIVER", "受光する静的メッシュを指定してください。");
+        return OpResult::Err("BAD_RECEIVER", "Specify the static mesh that receives light.");
     }
 
     // スレッドに渡すのは値だけにし、実行中の Scene とアセット再読込から切り離す。
     scene::FlushWorldTransforms(scene);
     auto job = std::make_unique<LightmapJob>();
     if (!scene::CaptureLightmapReceiver(*receiver, job->m_vertices, job->m_indices)) {
-        return OpResult::Err("MISSING_UV2", "有効な静的 MeshRenderer と UV2 が必要です。");
+        return OpResult::Err("MISSING_UV2", "A valid static MeshRenderer and UV2 are required.");
     }
     if (!CaptureNodes(scene, args.GetData("lights"), *job, true) || job->m_lights.empty()) {
-        return OpResult::Err("BAD_LIGHTS", "固定の Point / Spot ライトの UUID を重複なしで指定してください。");
+        return OpResult::Err("BAD_LIGHTS", "Specify the UUIDs of fixed Point / Spot lights without duplicates.");
     }
     if (const auto* blockers = args.GetData("occluders"); blockers && !CaptureNodes(scene, blockers, *job, false)) {
-        return OpResult::Err("BAD_OCCLUDERS", "Cast Shadows と Bake Static Shadow を有効にした静的メッシュが必要です。");
+        return OpResult::Err("BAD_OCCLUDERS", "A static mesh with Cast Shadows and Bake Static Shadow enabled is required.");
     }
     job->m_projectRoot = editor.projectRoot;
     job->m_sceneGeneration = scene.GetRenderSceneGeneration();
@@ -149,17 +149,17 @@ OpResult SaveBake(OpContext& context, const OpArgs& args, const LightmapJob* job
 {
     if (!job || !job->m_ready.load(std::memory_order_acquire)
         || job->m_result.status != asset::LightmapBakeStatus::COMPLETE) {
-        return OpResult::Err("LIGHTMAP_NOT_READY", "保存できるベイク結果がありません。");
+        return OpResult::Err("LIGHTMAP_NOT_READY", "There is no bake result to save.");
     }
     auto& editor = context.ctx;
     if (editor.projectRoot != job->m_projectRoot || editor.activeScene->GetRenderSceneGeneration() != job->m_sceneGeneration) {
-        return OpResult::Err("SCENE_CHANGED", "ベイクを実行したシーンが開かれていません。");
+        return OpResult::Err("SCENE_CHANGED", "The scene in which the bake was run is not open.");
     }
     const auto name = args.GetString("name");
     const bool validName = !name.empty() && name.size() <= 64 && name.find_first_not_of(
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos;
     if (!validName) {
-        return OpResult::Err("BAD_NAME", "名前に英数字、ハイフン、アンダースコアを使用してください。");
+        return OpResult::Err("BAD_NAME", "Use only alphanumeric characters, hyphens and underscores in the name.");
     }
 
     // 公開済みのアトラスを上書きせず、DDS と GUID がそろってから対応表を保存する。
@@ -167,26 +167,26 @@ OpResult SaveBake(OpContext& context, const OpArgs& args, const LightmapJob* job
     std::error_code error;
     const auto assetRoot = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(project), error);
     if (error) {
-        return OpResult::Err("BAD_PATH", "Assets を解決できません。");
+        return OpResult::Err("BAD_PATH", "Could not resolve Assets.");
     }
     const auto directory = std::filesystem::weakly_canonical(assetRoot / "Lightmaps", error);
     if (error || directory != assetRoot / "Lightmaps") {
-        return OpResult::Err("BAD_PATH", "Assets/Lightmaps を解決できません。");
+        return OpResult::Err("BAD_PATH", "Could not resolve Assets/Lightmaps.");
     }
     std::filesystem::create_directories(directory, error);
     if (error) {
-        return OpResult::Err("BAD_PATH", "Assets/Lightmaps を作成できません。");
+        return OpResult::Err("BAD_PATH", "Could not create Assets/Lightmaps.");
     }
     const std::string basename = name + "-" + asset::AssetDatabase::GenerateGuid();
     const auto dds = directory / (basename + ".dds");
     const auto ddsPath = util::path_util::ToUtf8(dds);
     asset::LightmapAtlasLayout layout;
     if (!asset::SaveLightmapAtlas(job->Input(), job->m_result, ddsPath, layout)) {
-        return OpResult::Err("DDS_FAILED", "HDR アトラスの保存に失敗しました。");
+        return OpResult::Err("DDS_FAILED", "Failed to save the HDR atlas.");
     }
     const auto guid = asset::AssetDatabase::GuidFromPath(ddsPath);
     if (guid.empty()) {
-        return OpResult::Err("META_FAILED", "HDR アトラスの GUID を保存できません。");
+        return OpResult::Err("META_FAILED", "Could not save the GUID of the HDR atlas.");
     }
     const std::string atlasRef = "guid:" + guid + "|Assets/Lightmaps/" + basename + ".dds";
     toml::array lights;
@@ -215,11 +215,11 @@ OpResult SaveBake(OpContext& context, const OpArgs& args, const LightmapJob* job
     text << description;
     const auto descriptionPath = util::path_util::ToUtf8(directory / (basename + ".lightmap.toml"));
     if (!util::file_io::WriteTextAtomic(descriptionPath, text.str())) {
-        return OpResult::Err("MANIFEST_FAILED", "ライトとアトラスの対応表を保存できません。");
+        return OpResult::Err("MANIFEST_FAILED", "Could not save the light-to-atlas mapping table.");
     }
     const auto manifestGuid = asset::AssetDatabase::GuidFromPath(descriptionPath);
     if (manifestGuid.empty()) {
-        return OpResult::Err("META_FAILED", "対応表の GUID を保存できません。");
+        return OpResult::Err("META_FAILED", "Could not save the GUID of the mapping table.");
     }
     editor.requests.Post(request::RevealAsset{ ddsPath, true });
     OpData result = OpData::MakeObject();
@@ -246,14 +246,14 @@ void RegisterLightmapBakeOperators(OperatorRegistry& registry)
     bake.id = "asset.lightmap.bake";
     bake.label = "Bake Direct Lightmap";
     bake.category = "Assets";
-    bake.desc = "指定した Point / Spot の線形 HDR 入射照度を静的メッシュの UV2 へ焼く。";
+    bake.desc = "Bakes the linear HDR incident irradiance of the given Point / Spot lights into the UV2 of the static mesh.";
     bake.kind = OpKind::Action;
     bake.params = {
-        {"receiver", OpParamType::NodeId, "省略時は選択中の静的メッシュ", false},
-        {"lights", OpParamType::Data, "Point / Spot ノードの UUID 配列"},
-        {"occluders", OpParamType::Data, "明示的な静的遮蔽物の UUID 配列", false},
-        {"resolution", OpParamType::Int, "タイル解像度。16〜2048 の 2 の累乗", false, 256},
-        {"padding", OpParamType::Int, "UV 島の余白。0〜16 テクセル", false, 4}};
+        {"receiver", OpParamType::NodeId, "Defaults to the selected static mesh", false},
+        {"lights", OpParamType::Data, "Array of UUIDs of Point / Spot nodes"},
+        {"occluders", OpParamType::Data, "Array of UUIDs of explicit static occluders", false},
+        {"resolution", OpParamType::Int, "Tile resolution. A power of two from 16 to 2048", false, 256},
+        {"padding", OpParamType::Int, "UV island padding. 0 to 16 texels", false, 4}};
     bake.poll = canEdit;
     bake.exec = [active](OpContext& context, const OpArgs& args) { return StartBake(context, args, *active); };
     registry.Register(std::move(bake));
@@ -262,7 +262,7 @@ void RegisterLightmapBakeOperators(OperatorRegistry& registry)
     status.id = "asset.lightmap.status";
     status.label = "Direct Lightmap Status";
     status.category = "Assets";
-    status.desc = "進捗、UV2 検査結果、使用テクセル数、密度とベイク時間を表示する。";
+    status.desc = "Shows the progress, the UV2 inspection result, the used texel count, the density and the bake time.";
     status.kind = OpKind::Query;
     status.exec = [active](OpContext&, const OpArgs&) {
         OpData result = OpData::MakeObject();
@@ -289,7 +289,7 @@ void RegisterLightmapBakeOperators(OperatorRegistry& registry)
     cancel.id = "asset.lightmap.cancel";
     cancel.label = "Cancel Direct Lightmap Bake";
     cancel.category = "Assets";
-    cancel.desc = "実行中の照度ベイクを取り消す。";
+    cancel.desc = "Cancels the irradiance bake in progress.";
     cancel.kind = OpKind::Action;
     cancel.exec = [active](OpContext&, const OpArgs&) {
         if (*active && !(*active)->m_ready.load(std::memory_order_acquire)) {
@@ -303,9 +303,9 @@ void RegisterLightmapBakeOperators(OperatorRegistry& registry)
     save.id = "asset.lightmap.save";
     save.label = "Save Direct Lightmap Atlas";
     save.category = "Assets";
-    save.desc = "完了した照度アトラスとライト対応表を Assets/Lightmaps に保存する。";
+    save.desc = "Saves the finished irradiance atlas and the light mapping table to Assets/Lightmaps.";
     save.kind = OpKind::Action;
-    save.params = {{"name", OpParamType::String, "出力アセットの名前"}};
+    save.params = {{"name", OpParamType::String, "Name of the output asset"}};
     save.poll = canEdit;
     save.exec = [active](OpContext& context, const OpArgs& args) { return SaveBake(context, args, active->get()); };
     registry.Register(std::move(save));

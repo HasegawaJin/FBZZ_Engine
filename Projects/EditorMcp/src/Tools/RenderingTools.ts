@@ -11,43 +11,43 @@ import { TextResult, Safely, CreateCommandContext, ReadViewport } from './ToolSu
 
 export function RegisterRenderingQueryTools(server: McpServer, bus: EditorBus): void {
     server.registerTool('shader_inspect', {
-        description: 'シェーダーが公開する変数とテクスチャスロットの目録を返します。'
-            + '.matのparamsやVFX MeshノードのanimatedParamは「シェーダー変数名」を要求しますが、'
-            + 'その一覧を知る手段はこれだけです。'
-            + '**ここに無い名前を書いても保存は通り、実行時に黙って無視されます**'
-            + '(値を変えても絵が変わらない、という形でしか現れません)。'
-            + 'componentsは渡す値の個数で、float3の変数へ1個だけ渡すと残りは0になります。'
-            + '未使用変数はコンパイル時に消えるため、HLSLに宣言があってもここに出ないことがあります'
-            + '(実際に効くのはコンパイル済みバイトコードの実体です)。'
-            + 'pathは.matのshaderフィールド(guid:形式も可)またはシェーダーパスです。',
+        description: 'Returns the catalog of variables and texture slots that a shader exposes. '
+            + 'params of a .mat and animatedParam of a VFX Mesh node require \'shader variable names\', but '
+            + 'this is the only way to know the list. '
+            + '**A name not listed here still passes saving and is silently ignored at runtime** '
+            + '(it only appears as \'changing the value does not change the picture\'). '
+            + 'components is the number of values to pass; passing just one value to a float3 variable leaves the rest at 0. '
+            + 'Unused variables are removed at compile time, so they may not appear here even if declared in the HLSL '
+            + '(what actually works is the substance of the compiled bytecode). '
+            + 'path is the shader field of a .mat (the guid: form is also allowed) or a shader path.',
         inputSchema: {
-            path: z.string().min(1).max(1024).describe('シェーダーパスまたはguid:参照'),
+            path: z.string().min(1).max(1024).describe('Shader path or guid: reference'),
         },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ path }) => Safely(async () => TextResult(await bus.Query({ t: 'shader.inspect', path }))));
 
     server.registerTool('shader_get_compile_diagnostics', {
-        description: 'DX11/DX12ランタイムコンパイルと外部HLSLビルドのエラー・警告を取得します。'
-            + 'Editor の赤い Shader Compile Error バナーと同じ診断を返します。'
-            + 'path/entryPoint/target/messageを読み、修正後は再コンパイルして一覧から消えたことを確認してください。',
+        description: 'Gets errors and warnings from DX11/DX12 runtime compilation and external HLSL builds. '
+            + 'Returns the same diagnostics as the red Shader Compile Error banner of the Editor. '
+            + 'Read path/entryPoint/target/message, and after fixing, recompile and confirm that it disappeared from the list.',
         inputSchema: {},
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, () => Safely(async () => TextResult(await bus.Query({ t: 'shader.diagnostics' }))));
 
     server.registerTool('material_inspect', {
-        description: 'NodeのMaterialパス、解決済みShader、インスタンス別parameter overrideを取得します。',
+        description: 'Gets the Material path of a Node, the resolved Shader, and per-instance parameter overrides.',
         inputSchema: { id: NodeIdSchema },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ id }) => Safely(async () => TextResult(await bus.Query({ t: 'material.inspect', id }))));
 
     server.registerTool('viewport_capture', {
-        description: '要求以降に描画された viewport の PNG と出自を返します。w/h の枠内へ縦横比を保ってリサイズします。width/heightはPNG、sourceWidth/sourceHeightは描画元の寸法です。',
+        description: 'Returns the PNG of the viewport rendered after the request, and its origin. It is resized within the w/h frame keeping the aspect ratio. width/height are of the PNG, and sourceWidth/sourceHeight are the dimensions of the render source.',
         inputSchema: {
-            w: z.number().int().min(160).max(1920).default(960).describe('PNG の最大幅'),
-            h: z.number().int().min(90).max(1080).default(540).describe('PNG の最大高さ'),
+            w: z.number().int().min(160).max(1920).default(960).describe('Maximum width of the PNG'),
+            h: z.number().int().min(90).max(1080).default(540).describe('Maximum height of the PNG'),
             view: z.enum(['scene', 'game']).default('scene').describe('Scene / Game'),
-            cameraId: NodeIdSchema.optional().describe('描画に使用したカメラがこのノードであることを照合する'),
-            minFrame: z.int().nonnegative().optional().describe('許容する最も古い描画フレーム'),
+            cameraId: NodeIdSchema.optional().describe('Verify that the camera used for rendering is this node'),
+            minFrame: z.int().nonnegative().optional().describe('Oldest rendered frame to accept'),
         },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ w, h, view, cameraId, minFrame }) => Safely(async () => {
@@ -68,7 +68,7 @@ export function RegisterRenderingQueryTools(server: McpServer, bus: EditorBus): 
     }));
 
     server.registerTool('viewport_capture_semantic', {
-        description: 'w/hの枠内へ縦横比を保ってリサイズしたViewport PNGと、そのPNG上のGameObject座標、シーン・カメラ・描画パス・フレームの出自を取得します。',
+        description: 'Gets the Viewport PNG resized within the w/h frame keeping the aspect ratio, the GameObject coordinates on that PNG, and the origin of the scene, camera, render pass and frame.',
         inputSchema: {
             w: z.number().int().min(160).max(1920).default(960),
             h: z.number().int().min(90).max(1080).default(540),
@@ -99,13 +99,13 @@ export function RegisterRenderingCommandTools(server: McpServer, bus: EditorBus,
     const { run, writeAnnotations } = CreateCommandContext(bus, permission);
 
     server.registerTool('material_assign', {
-        description: 'GameObjectへマテリアルアセットを割り当てます。MaterialComponentがなければ追加します。',
+        description: 'Assigns a material asset to a GameObject. Adds a MaterialComponent if there is none.',
         inputSchema: { id: NodeIdSchema, path: z.string().min(1) },
         annotations: writeAnnotations,
     }, ({ id, path }) => run({ t: 'material.assign', id, path }));
 
     server.registerTool('material_set_parameter', {
-        description: 'GameObject単位のマテリアル値を上書きします。shader_inspectのwritable/type/componentsに従い、配列は要素順、行列は行優先、boolは0/1で指定します。型・要素数・範囲不一致は拒否します。',
+        description: 'Overrides material values per GameObject. Follow writable/type/components of shader_inspect: arrays in element order, matrices row-major, bool as 0/1. Mismatched types, element counts and ranges are rejected.',
         inputSchema: {
             id: NodeIdSchema,
             parameter: z.string().min(1).max(128),
@@ -115,13 +115,13 @@ export function RegisterRenderingCommandTools(server: McpServer, bus: EditorBus,
     }, ({ id, parameter, value }) => run({ t: 'material.override', id, parameter, value }));
 
     server.registerTool('material_set_shader', {
-        description: 'プロジェクト内の.matアセットが参照するシェーダーパスを変更します。',
+        description: 'Changes the shader path referenced by a .mat asset in the project.',
         inputSchema: { path: z.string().min(1), shaderPath: z.string().min(1) },
         annotations: writeAnnotations,
     }, ({ path, shaderPath }) => run({ t: 'material.asset.setShader', path, shaderPath }));
 
     server.registerTool('viewport_camera_set', {
-        description: 'Scene View カメラを座標へ移動し、座標または NodeId を注視させます。',
+        description: 'Moves the Scene View camera to a coordinate and makes it look at a coordinate or a NodeId.',
         inputSchema: {
             position: Vec3Schema.optional(),
             lookAt: Vec3Schema.optional(),

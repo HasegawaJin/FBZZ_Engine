@@ -427,11 +427,11 @@ bool BuildTerrainScatter(const scene::TerrainComponent& terrain,
         settings.minYaw, settings.maxYaw, settings.downslopeJitter, settings.embedDepth, settings.minimumDistance};
     for (float value : finiteValues) {
         if (!std::isfinite(value)) {
-            return fail("配置条件には有限の数値を指定してください。");
+            return fail("Specify finite numbers for the placement conditions.");
         }
     }
 
-    constexpr char INVALID_RANGE[] = "配置条件の範囲または上下限が不正です。";
+    constexpr char INVALID_RANGE[] = "The placement condition range or its limits are invalid.";
     const bool invalidSampling = settings.spacing < 0.25f || settings.spacing > 10000.0f
         || settings.density < 0.0f || settings.density > 1.0f;
     if (invalidSampling) {
@@ -461,10 +461,10 @@ bool BuildTerrainScatter(const scene::TerrainComponent& terrain,
 
     // 配置先のスケールと地形データを確認する。消去ブラシでは新しい配置や層の検索を行わない。
     if (brush && settings.maxPlacementsPerCell != 0) {
-        return fail("128mセルの配置予算は全地形散布で指定してください。");
+        return fail("Specify the 128 m cell placement budget for whole-terrain scatter.");
     }
     if (!ValidTransform(terrainTransform) || !ValidTransform(targetTransform)) {
-        return fail("地形または配置先の Transform が非有限・非可逆です。");
+        return fail("The Transform of the terrain or placement target is non-finite or non-invertible.");
     }
     const auto targetScale = targetTransform.worldScale;
     const bool addsPlacements = !brush || !brush->erase;
@@ -474,11 +474,11 @@ bool BuildTerrainScatter(const scene::TerrainComponent& terrain,
             || std::abs(targetScale.z - targetScale.x) > targetScale.x * 0.00001f
             || settings.minScale / targetScale.x < 0.00001f;
         if (invalidScale) {
-            return fail("配置先の world scale は正の一様 scale にしてください。");
+            return fail("The world scale of the placement target must be a positive uniform scale.");
         }
     }
 
-    constexpr char INVALID_TERRAIN[] = "地形の高さ・穴・層データが不正です。";
+    constexpr char INVALID_TERRAIN[] = "The terrain height, hole or layer data is invalid.";
     const bool invalidDimensions = terrain.columns < 2 || terrain.rows < 2
         || terrain.columns > 4097 || terrain.rows > 4097;
     if (invalidDimensions || terrain.heightData.size() != terrain.VertexCount()) {
@@ -498,7 +498,7 @@ bool BuildTerrainScatter(const scene::TerrainComponent& terrain,
     if (!brush) {
         for (float value : terrain.heightData) {
             if (!std::isfinite(value) || !std::isfinite(value * terrain.maxHeight)) {
-                return fail("地形の高さに非有限値があります。");
+                return fail("The terrain height contains a non-finite value.");
             }
         }
     }
@@ -509,13 +509,13 @@ bool BuildTerrainScatter(const scene::TerrainComponent& terrain,
     std::optional<TerrainScatterCoverage> brushCoverage;
     if (brush) {
         if (!ValidateTerrainRegion(terrainTransform, *brush)) {
-            return fail("ブラシは 1〜512 点、半径 0.25〜1024 m で指定してください。");
+            return fail("Specify the brush with 1 to 512 points and a radius of 0.25 to 1024 m.");
         }
         centers.reserve(brush->centers.size());
         for (const auto& point : brush->centers) {
             const auto center = plane.Project(point);
             if (!math::IsFinite(point) || !math::IsFinite(center)) {
-                return fail("ブラシの座標が不正です。");
+                return fail("The brush coordinates are invalid.");
             }
             centers.push_back(center);
         }
@@ -537,7 +537,7 @@ bool BuildTerrainScatter(const scene::TerrainComponent& terrain,
     const double stepZ = settings.spacing / std::abs(static_cast<double>(terrainTransform.worldScale.z));
     const double columns = std::ceil(width / stepX);
     const double rows = std::ceil(depth / stepZ);
-    constexpr char INVALID_GRID[] = "配置候補が 100 万件を超えます。間隔を広げてください。";
+    constexpr char INVALID_GRID[] = "There would be more than 1 million placement candidates. Increase the spacing.";
     const bool invalidGridDimensions = !std::isfinite(columns) || !std::isfinite(rows)
         || columns < 1.0 || rows < 1.0
         || columns > std::numeric_limits<uint32_t>::max() || rows > std::numeric_limits<uint32_t>::max();
@@ -634,7 +634,7 @@ bool BuildTerrainScatter(const scene::TerrainComponent& terrain,
             }
             math::Vector3 worldNormal;
             if (!math::IsFinite(worldPosition) || !scene::TryTerrainNormalToWorld(terrainTransform, terrain.GetNormalAt(localX, localZ), worldNormal)) {
-                return fail("配置点の座標または法線を有限の値で表せません。");
+                return fail("The placement point position or normal cannot be represented with finite values.");
             }
             const float slope = math::ToDeg(std::acos(std::clamp(worldNormal.y, -1.0f, 1.0f)));
             if (worldPosition.y < settings.minHeight || worldPosition.y > settings.maxHeight) {
@@ -671,7 +671,7 @@ bool BuildTerrainScatter(const scene::TerrainComponent& terrain,
                 }
             }
             if (settings.maxPlacementsPerCell == 0 && staged.size() >= settings.maxInstances) {
-                return fail("配置数が上限を超えます。密度を下げるか上限を増やしてください。");
+                return fail("The placement count exceeds the limit. Lower the density or raise the limit.");
             }
             const auto rotation = PlacementRotation(settings, worldNormal, UnitRandom(key, 4));
             const float scale = std::lerp(settings.minScale, settings.maxScale, UnitRandom(key, 5)) / targetScale.x;
@@ -686,7 +686,7 @@ bool BuildTerrainScatter(const scene::TerrainComponent& terrain,
                 (targetInverseRotation * (embeddedPosition - targetTransform.worldPosition)) / targetScale.x,
                 EulerRadians((targetInverseRotation * rotation).Normalized()), {scale, scale, scale}, true};
             if (!math::IsFinite(placement.position) || !math::IsFinite(placement.eulerRadians) || !math::IsFinite(placement.scale)) {
-                return fail("配置先のローカル変換を有限の値で表せません。");
+                return fail("The local transform of the placement target cannot be represented with finite values.");
             }
             record(TerrainPaintReason::ACCEPTED);
             staged.push_back(placement);
@@ -711,7 +711,7 @@ bool BuildTerrainScatter(const scene::TerrainComponent& terrain,
             }
             const auto x0=bound(lo.x,columns),x1=bound(hi.x,columns),z0=bound(lo.z,rows),z1=bound(hi.z,rows);
             if ((x1-x0+1)*(z1-z0+1)>MAX_CANDIDATES) {
-                return fail("範囲の候補が100万件を超えます。範囲を分けてください。");
+                return fail("The range would have more than 1 million candidates. Split the range.");
             }
             for(uint64_t z=z0;z<=z1;++z) for(uint64_t x=x0;x<=x1;++x) {
                 const auto p=sample(static_cast<uint32_t>(x),static_cast<uint32_t>(z));
@@ -735,7 +735,7 @@ bool BuildTerrainScatter(const scene::TerrainComponent& terrain,
             const auto z1 = bound(static_cast<double>(center.z) + brush->radius, rows);
             const auto columnCount = x1 - x0 + 1, rowCount = z1 - z0 + 1;
             if (columnCount > (MAX_CANDIDATES - visits) / rowCount) {
-                return fail("ブラシ候補が 100 万件を超えます。半径またはストロークを小さくしてください。");
+                return fail("The brush would have more than 1 million candidates. Reduce the radius or the stroke.");
             }
             visits += columnCount * rowCount;
             for (uint64_t z = z0; z <= z1; ++z) {
@@ -765,10 +765,10 @@ bool BuildTerrainScatter(const scene::TerrainComponent& terrain,
     if (settings.maxPlacementsPerCell != 0) {
         if (!ApplyPlacementCellBudget(staged, targetTransform.GetWorldMatrix(), settings.maxPlacementsPerCell,
             settings.seed, diagnostics)) {
-            return fail("配置点が128mセルの座標範囲を超えます。");
+            return fail("A placement point exceeds the coordinate range of the 128 m cell.");
         }
         if (staged.size() > settings.maxInstances) {
-            return fail("セル予算を適用しても全体の配置上限を超えます。");
+            return fail("The total placement limit is exceeded even after applying the cell budget.");
         }
     }
     placements = std::move(staged);

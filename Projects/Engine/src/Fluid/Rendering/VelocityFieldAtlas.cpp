@@ -109,8 +109,8 @@ void RebuildTexture(AtlasState& state, renderer::ResourceManager& resources)
     state.texture = resources.Textures().Create3D(state.staging.data(), kTile, kTile, depth);
     if (!state.texture.IsValid()) {
         state.unsupported = true;
-        FBZZ_LOG_WARN("VelocityFieldAtlas: 3D テクスチャを作れません。"
-                      "速度場は CPU シミュレーションでのみ効きます");
+        FBZZ_LOG_WARN("VelocityFieldAtlas: cannot create the 3D texture. "
+                      "Velocity fields only take effect in CPU simulation");
     }
 }
 
@@ -150,8 +150,8 @@ int VelocityFieldAtlas::Acquire(const fluid::VectorFieldAsset& field, renderer::
         // 追い出しは実装しない。使われなくなった場を判定するには «誰が参照しているか» が
         // 要り、力場は毎フレーム組み直されるので «今フレーム使われた» しか分からない。
         // 64 枚を超える構成は演出の作り方のほうを見直すべき数字なので、はっきり落とす。
-        FBZZ_LOG_WARN("VelocityFieldAtlas: 常駐できる速度場は %u 枚までです。"
-                      "これ以上の場は効きません", kMaxTiles);
+        FBZZ_LOG_WARN("VelocityFieldAtlas: at most %u velocity fields can be resident. "
+                      "Further fields have no effect", kMaxTiles);
         return -1;
     }
 

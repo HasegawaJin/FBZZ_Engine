@@ -263,21 +263,21 @@ ProceduralVFXTextureResult GenerateProceduralFlipbook(
     constexpr std::size_t MAX_ATLAS_PIXELS = 16u * 1024u * 1024u;
     if (atlasWidth > 16384u || atlasHeight > 16384u
         || atlasWidth * atlasHeight > MAX_ATLAS_PIXELS) {
-        return Fail("アトラスが大きすぎます (最大16384px/辺かつ合計16M pixels)");
+        return Fail("The atlas is too large (max 16384 px per side and 16M pixels in total).");
     }
 
     std::filesystem::path directory(outputDirectory);
     std::error_code error;
     std::filesystem::create_directories(directory, error);
     if (error) {
-        return Fail("出力ディレクトリを作成できません: " + directory.string());
+        return Fail("Cannot create the output directory: " + directory.string());
     }
 
     const std::string baseName = std::string("Procedural")
         + ProceduralFlipbookPresetName(settings.preset) + "_" + std::to_string(settings.seed);
     const std::filesystem::path base = FindAvailableBase(directory, baseName, { ".png" });
     if (base.empty()) {
-        return Fail("空いている出力ファイル名を確保できません");
+        return Fail("Cannot find a free output file name.");
     }
     const std::filesystem::path destination = base.string() + ".png";
 
@@ -342,7 +342,7 @@ ProceduralVFXTextureResult GenerateProceduralFlipbook(
     ProceduralVFXTextureResult result;
     result.success = true;
     result.albedoPath = destination.string();
-    result.message = std::string(ProceduralFlipbookPresetName(settings.preset)) + " Flipbookを生成しました: "
+    result.message = std::string(ProceduralFlipbookPresetName(settings.preset)) + " Flipbook generated: "
         + std::to_string(settings.columns) + " frames x " + std::to_string(settings.rows) + " variants";
     return result;
 }

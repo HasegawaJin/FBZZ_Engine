@@ -35,10 +35,10 @@ using scene_edit::Param;
 void RegisterComponentAdd(OperatorRegistry& registry)
 {
     EditorOperator op = scene_edit::MakeMutationOperator("component.add", "Add Component", "Component",
-        "GameObject へコンポーネントを名前で追加する。Inspector の Add Component と同じ既定値と依存で付ける。", "Add Component");
+        "Adds a component to a GameObject by name. Attached with the same defaults and dependencies as Add Component in the Inspector.", "Add Component");
     op.params = {
-        Param("node", OpParamType::NodeId, "対象の GameObject", true),
-        Param("comp", OpParamType::String, "登録済みのコンポーネント名 (serializedName)", true),
+        Param("node", OpParamType::NodeId, "Target GameObject", true),
+        Param("comp", OpParamType::String, "Registered component name (serializedName)", true),
     };
 
     op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
@@ -54,10 +54,10 @@ void RegisterComponentAdd(OperatorRegistry& registry)
         }
         const component_reflection::TypeState state = component_reflection::Inspect(*go, comp);
         if (!state.known) {
-            return OpResult::Err("UNKNOWN_COMPONENT", "未知のコンポーネント: " + comp);
+            return OpResult::Err("UNKNOWN_COMPONENT", "Unknown component: " + comp);
         }
         if (!state.addable) {
-            return OpResult::Err("NOT_ADDABLE", "追加できないコンポーネント: " + comp);
+            return OpResult::Err("NOT_ADDABLE", "Component that cannot be added: " + comp);
         }
 
         // Undo は依存も含めて増えた型だけを外す (元から在ったものは消さない)。
@@ -86,10 +86,10 @@ void RegisterComponentAdd(OperatorRegistry& registry)
 void RegisterComponentRemove(OperatorRegistry& registry)
 {
     EditorOperator op = scene_edit::MakeMutationOperator("component.remove", "Remove Component", "Component",
-        "GameObject からコンポーネントを名前で外す。Inspector の Remove と同じ依存規則で、他が必要とする型は外せない。", "Remove Component");
+        "Removes a component from a GameObject by name. Follows the same dependency rules as Remove in the Inspector, so types required by others cannot be removed.", "Remove Component");
     op.params = {
-        Param("node", OpParamType::NodeId, "対象の GameObject", true),
-        Param("comp", OpParamType::String, "登録済みのコンポーネント名 (serializedName)", true),
+        Param("node", OpParamType::NodeId, "Target GameObject", true),
+        Param("comp", OpParamType::String, "Registered component name (serializedName)", true),
     };
 
     op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
@@ -105,10 +105,10 @@ void RegisterComponentRemove(OperatorRegistry& registry)
         }
         const component_reflection::TypeState state = component_reflection::Inspect(*go, comp);
         if (!state.known) {
-            return OpResult::Err("UNKNOWN_COMPONENT", "未知のコンポーネント: " + comp);
+            return OpResult::Err("UNKNOWN_COMPONENT", "Unknown component: " + comp);
         }
         if (!state.present) {
-            return OpResult::Err("NOT_PRESENT", "そのコンポーネントは装着されていません: " + comp);
+            return OpResult::Err("NOT_PRESENT", "That component is not attached: " + comp);
         }
 
         // Inspector の Remove と同じ依存規則で止める。AI 経路だけ壊れた組み合わせを作れないようにする。
@@ -119,7 +119,7 @@ void RegisterComponentRemove(OperatorRegistry& registry)
             }
         });
         if (!blocker.empty()) {
-            return OpResult::Err("REQUIRED_BY", comp + " は " + blocker + " が必要としているため外せません");
+            return OpResult::Err("REQUIRED_BY", comp + " cannot be removed because " + blocker + " requires it");
         }
 
         // Undo 用に単一エントリのスナップショットを作る (Restore で再構築する)。
@@ -152,13 +152,13 @@ void RegisterComponentRemove(OperatorRegistry& registry)
 void RegisterComponentSetField(OperatorRegistry& registry)
 {
     EditorOperator op = scene_edit::MakeMutationOperator("component.set_field", "Set Component Field", "Component",
-        "コンポーネントの反射フィールド 1 つを設定する。値の型は現在値と同じ大分類 (数値・真偽・文字列・配列・オブジェクト) でなければならない。",
+        "Sets one reflected field of a component. The value type must be in the same broad category as the current value (number, boolean, string, array, object).",
         "Set Component Field");
     op.params = {
-        Param("node", OpParamType::NodeId, "対象の GameObject", true),
-        Param("comp", OpParamType::String, "登録済みのコンポーネント名 (serializedName)", true),
-        Param("field", OpParamType::String, "反射フィールド名", true),
-        Param("value", OpParamType::Data, "書き込む値 (JSON 値。必須。無いと BAD_ARG)", false),
+        Param("node", OpParamType::NodeId, "Target GameObject", true),
+        Param("comp", OpParamType::String, "Registered component name (serializedName)", true),
+        Param("field", OpParamType::String, "Reflected field name", true),
+        Param("value", OpParamType::Data, "Value to write (JSON value, required; BAD_ARG if missing)", false),
     };
 
     op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
@@ -175,33 +175,33 @@ void RegisterComponentSetField(OperatorRegistry& registry)
             return NodeNotFound(id);
         }
         if (field.empty() || valueData == nullptr) {
-            return OpResult::Err("BAD_ARG", "field / value が必要です");
+            return OpResult::Err("BAD_ARG", "field / value is required");
         }
         const component_reflection::TypeState state = component_reflection::Inspect(*go, comp);
         if (!state.known) {
-            return OpResult::Err("UNKNOWN_COMPONENT", "未知のコンポーネント: " + comp);
+            return OpResult::Err("UNKNOWN_COMPONENT", "Unknown component: " + comp);
         }
         if (!state.present) {
-            return OpResult::Err("NOT_PRESENT", "そのコンポーネントは装着されていません: " + comp);
+            return OpResult::Err("NOT_PRESENT", "That component is not attached: " + comp);
         }
         if (!state.reflectable) {
-            return OpResult::Err("NOT_REFLECTABLE", "反射できないコンポーネント: " + comp);
+            return OpResult::Err("NOT_REFLECTABLE", "Component that cannot be reflected: " + comp);
         }
 
         const ai::JsonValue newValue = ai::OpDataToJson(*valueData);
         auto oldFields = component_reflection::ReadFields(*go, comp);
         const ai::JsonValue* oldValue = oldFields ? oldFields->Find(field) : nullptr;
         if (oldValue == nullptr) {
-            return OpResult::Err("UNKNOWN_FIELD", "未知のフィールド: " + field);
+            return OpResult::Err("UNKNOWN_FIELD", "Unknown field: " + field);
         }
         if (!component_reflection::SameJsonCategory(*oldValue, newValue)) {
-            return OpResult::Err("TYPE_MISMATCH", "field '" + field + "' の型が一致しません");
+            return OpResult::Err("TYPE_MISMATCH", "field '" + field + "' has a mismatched type");
         }
         // Sprite 参照は解決できないと静かにアトラス全面になる。書き込む前にここで検証する。
         if (newValue.IsString() && component_reflection::IsUnresolvedSpriteReference(newValue.AsString())) {
             return OpResult::Err("SPRITE_NOT_FOUND",
-                "この Sprite 参照は解決できません: " + newValue.AsString()
-                + " (sprite_list で ID / 名前を確認してください)");
+                "This Sprite reference cannot be resolved: " + newValue.AsString()
+                + " (check the ID / name with sprite_list)");
         }
 
         auto newVal = std::make_shared<ai::JsonValue>(newValue);

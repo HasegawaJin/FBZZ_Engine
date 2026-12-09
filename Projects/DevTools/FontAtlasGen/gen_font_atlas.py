@@ -30,7 +30,7 @@ from pathlib import Path
 try:
     from PIL import Image, ImageDraw, ImageFont
 except ImportError:
-    print("ERROR: Pillow が見つかりません。pip install Pillow を実行してください。")
+    print("ERROR: Pillow not found. Run pip install Pillow.")
     sys.exit(1)
 
 # 対象 ASCII 範囲 (スペース 0x20 〜 チルダ 0x7E)
@@ -139,8 +139,8 @@ def process_one(ttf_path: Path, size: int):
 
 def main():
     parser = argparse.ArgumentParser(description="FBZZ Font Atlas Generator")
-    parser.add_argument("path",   help="TTF ファイルまたはディレクトリのパス")
-    parser.add_argument("--size", type=int, default=48, help="レンダリングサイズ (px) [default: 48]")
+    parser.add_argument("path",   help="Path to a TTF file or directory")
+    parser.add_argument("--size", type=int, default=48, help="Rendering size (px) [default: 48]")
     args = parser.parse_args()
 
     target = Path(args.path)
@@ -154,7 +154,7 @@ def main():
                 seen.add(p.name.lower())
                 ttfs.append(p)
         if not ttfs:
-            print(f"ERROR: {target} に TTF ファイルが見つかりません。")
+            print(f"ERROR: no TTF files found in {target}.")
             sys.exit(1)
         print(f"Generating font atlases in {target}/ ...")
         for ttf in ttfs:
@@ -162,7 +162,7 @@ def main():
     elif target.is_file():
         process_one(target, args.size)
     else:
-        print(f"ERROR: {target} が見つかりません。")
+        print(f"ERROR: {target} not found.")
         sys.exit(1)
 
 

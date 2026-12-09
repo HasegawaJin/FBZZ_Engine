@@ -144,8 +144,8 @@ void ReportBrokenSprite(std::string_view reference, const char* reason)
         return;
     }
     FBZZ_LOG_WARN("Sprite reference is broken [%.*s]\n  %s"
-                  "\n  Sprite Editor で切り直すと ID が変わることがあります"
-                  " (Slice の Delete Existing)。",
+                  "\n  Re-slicing in the Sprite Editor may change the IDs"
+                  " (Slice > Delete Existing).",
                   static_cast<int>(reference.size()), reference.data(), reason);
 }
 
@@ -349,7 +349,7 @@ ResolvedSprite ResolveSpriteReference(
     const CachedMeta* meta = AcquireMeta(TextureMetaPathFromAnyRef(result.texturePath));
     if (meta == nullptr || !meta->valid) {
         result.status = SpriteResolveStatus::MetaMissing;
-        ReportBrokenSprite(reference, "元画像の .meta を読めません (Sprite 型でインポートされていますか)");
+        ReportBrokenSprite(reference, "Cannot read the source image's .meta (was it imported as a Sprite?)");
         return result;
     }
 
@@ -376,7 +376,7 @@ ResolvedSprite ResolveSpriteReference(
 
     if (sprite == nullptr) {
         result.status = SpriteResolveStatus::SpriteNotFound;
-        ReportBrokenSprite(reference, "この ID / 名前の Sprite が .meta にありません");
+        ReportBrokenSprite(reference, "No Sprite with this ID / name exists in the .meta.");
         return result;
     }
 

@@ -315,11 +315,11 @@ void TerrainStrokeRecorder::Commit(EditorContext& context, const char* undoLabel
             auto apply = [editorContext, generation, rebuildCollider, history, currentStroke](std::string& reason) {
                 auto* currentScene = editorContext->activeScene;
                 if (!currentScene || currentScene->GetRenderSceneGeneration() != generation) {
-                    reason = "地形を編集したシーンが変わりました。";
+                    reason = "The scene in which the terrain was edited changed.";
                     return false;
                 }
                 if (!currentStroke) {
-                    reason = "ストローク中に対象地形が変わりました。";
+                    reason = "The target terrain changed during the stroke.";
                     return false;
                 }
                 std::vector<scene::TerrainComponent*> targets;
@@ -329,11 +329,11 @@ void TerrainStrokeRecorder::Commit(EditorContext& context, const char* undoLabel
                     auto* owner = ResolveStrokeOwner(*currentScene, edit.entity, edit.instanceId, edit.lifetime);
                     auto* target = owner ? owner->GetComponent<scene::TerrainComponent>() : nullptr;
                     if (!target) {
-                        reason = "ストロークの対象地形が削除または置換されています。";
+                        reason = "The target terrain of the stroke was deleted or replaced.";
                         return false;
                     }
                     if (!edit.expected->Matches(*target)) {
-                        reason = "ストロークの対象地形が別の操作で変更されています。";
+                        reason = "The target terrain of the stroke was changed by another operation.";
                         return false;
                     }
                     targets.push_back(target);

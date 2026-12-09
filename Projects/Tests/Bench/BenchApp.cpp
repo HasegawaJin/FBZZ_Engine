@@ -257,30 +257,30 @@ void BenchApp::DrawSidebar()
 {
     ImGui::BeginChild("##sidebar", {430.0f, 0.0f}, ImGuiChildFlags_Borders);
 
-    ImGui::TextUnformatted("ビジュアル検証ベンチ");
-    ImGui::TextDisabled("合否はコードではなく目で判断する");
+    ImGui::TextUnformatted("Visual Verification Bench");
+    ImGui::TextDisabled("Pass or fail is judged by eye, not by code");
 
-    ImGui::SeparatorText("場面");
+    ImGui::SeparatorText("Scene");
     for (int i = 0; i < static_cast<int>(m_scenes.size()); ++i) {
         if (ImGui::Selectable(m_scenes[static_cast<size_t>(i)]->Name(), i == m_selected))
             SelectScene(i);
     }
 
-    ImGui::SeparatorText("再生");
-    if (ImGui::Button(m_paused ? "再生" : "一時停止", {110.0f, 0.0f})) {
+    ImGui::SeparatorText("Play");
+    if (ImGui::Button(m_paused ? "Play" : "Pause", {110.0f, 0.0f})) {
         m_paused = !m_paused;
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(!m_paused);
-    if (ImGui::Button("1 ステップ", {110.0f, 0.0f})) {
+    if (ImGui::Button("Step once", {110.0f, 0.0f})) {
         m_stepRequested = true;
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button("リセット", {100.0f, 0.0f})) {
+    if (ImGui::Button("Reset", {100.0f, 0.0f})) {
         SelectScene(m_selected);
     }
-    ImGui::SliderFloat("速度", &m_speed, 0.05f, 3.0f, "x%.2f");
+    ImGui::SliderFloat("Speed", &m_speed, 0.05f, 3.0f, "x%.2f");
 
     DrawPerformance();
 
@@ -289,12 +289,12 @@ void BenchApp::DrawSidebar()
 
         DrawAnomalies();
 
-        ImGui::SeparatorText("見るべきところ");
+        ImGui::SeparatorText("What to look for");
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextUnformatted(scene.WhatToLookFor());
         ImGui::PopTextWrapPos();
 
-        ImGui::SeparatorText("設定");
+        ImGui::SeparatorText("Settings");
         scene.DrawControls();
     }
 
@@ -304,33 +304,33 @@ void BenchApp::DrawSidebar()
 /// @note «重い» は目で見ても «物理が変» と区別が付かない。数字が無いと刻みが追いついていないだけの絵を «挙動がおかしい» と読んでしまう。
 void BenchApp::DrawPerformance()
 {
-    ImGui::SeparatorText("性能");
+    ImGui::SeparatorText("Performance");
 
     const float fps = m_frameMsAvg > 0.0f ? 1000.0f / m_frameMsAvg : 0.0f;
     const ImVec4 fpsColor = fps >= 50.0f ? kOkColor : (fps >= 25.0f ? kWarnColor : kErrorColor);
     ImGui::TextColored(fpsColor, "%.0f FPS  (%.2f ms/frame)", fps, m_frameMsAvg);
 
     // 場面の負荷と «描画も含めた» 負荷の差が、物理以外に掛かっている分。
-    ImGui::Text("物理 %.2f ms / %d 刻み", m_simMsAvg, m_stepsThisFrame);
+    ImGui::Text("Physics %.2f ms / %d steps", m_simMsAvg, m_stepsThisFrame);
 
     if (m_droppedFrames > 0) {
-        ImGui::TextColored(kWarnColor, "刻みが追いつかず %d フレーム分を捨てた",
+        ImGui::TextColored(kWarnColor, "Steps could not keep up; dropped %d frames of work",
                            m_droppedFrames);
         ImGui::SameLine();
-        if (ImGui::SmallButton("消す##dropped")) {
+        if (ImGui::SmallButton("Clear##dropped")) {
             m_droppedFrames = 0;
         }
-        ImGui::TextDisabled("絵は実時間より遅い。負荷 (サブステップ・剛体数) を下げて比べる");
+        ImGui::TextDisabled("Rendering is slower than real time. Lower the load (substeps, rigid body count) and compare");
     }
 }
 
 /// @note 場面が自分で申告した異常を出す。«目で見て気づけないもの» はここにしか出ない。
 void BenchApp::DrawAnomalies()
 {
-    ImGui::SeparatorText("異常検知");
+    ImGui::SeparatorText("Anomaly detection");
 
     if (m_anomalies.Clean()) {
-        ImGui::TextColored(kOkColor, "検出なし");
+        ImGui::TextColored(kOkColor, "None detected");
     } else {
         ImGui::PushTextWrapPos(0.0f);
         for (const Anomaly& anomaly : m_anomalies.Current()) {
@@ -339,16 +339,16 @@ void BenchApp::DrawAnomalies()
         }
         ImGui::PopTextWrapPos();
         if (m_anomalies.Suppressed() > 0)
-            ImGui::TextDisabled("ほか %d 件", m_anomalies.Suppressed());
+            ImGui::TextDisabled("%d more", m_anomalies.Suppressed());
     }
 
     // 1 フレームだけ出て消えた異常はここにしか残らない。放置して回している間の分も拾う。
     if (m_anomalies.Frames() > 0) {
         ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("この場面で %d フレーム検出 / 最初: %s", m_anomalies.Frames(),
+        ImGui::TextDisabled("Detected in %d frames in this scene / first: %s", m_anomalies.Frames(),
                             m_anomalies.FirstSeen().c_str());
         ImGui::PopTextWrapPos();
-        if (ImGui::SmallButton("履歴を消す")) {
+        if (ImGui::SmallButton("Clear history")) {
             m_anomalies.ClearHistory();
         }
     }

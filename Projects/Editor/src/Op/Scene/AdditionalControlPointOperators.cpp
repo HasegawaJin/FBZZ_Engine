@@ -732,11 +732,11 @@ bool CreatePlannedObjects(Plan& plan, std::string& reason)
         return true;
     }
     if (IsInsidePrefabInstance(world.GetGameObject(plan.ownerId))) {
-        reason = "Prefab instanceのHierarchy編集はasset編集またはunpack後に実行してください";
+        reason = "Run Prefab instance Hierarchy edits after asset editing or unpack";
         return false;
     }
     if (!world.CanCreateGameObjects(plan.created.size())) {
-        reason = "制御点を作成するEntity容量が不足しています";
+        reason = "Not enough Entity capacity to create the control point";
         return false;
     }
     std::unordered_set<std::string> occupied;
@@ -746,7 +746,7 @@ bool CreatePlannedObjects(Plan& plan, std::string& reason)
     }
     for (const auto& object : plan.created) {
         if (!occupied.insert(object.guid).second) {
-            reason = "作成するGUIDが既に使われています";
+            reason = "The GUID to create is already in use";
             return false;
         }
     }
@@ -757,7 +757,7 @@ bool CreatePlannedObjects(Plan& plan, std::string& reason)
         auto* object = world.TryCreateGameObject(spec.name);
         if (!object) {
             world.DestroyGameObjects(made);
-            reason = "制御点の作成に失敗しました";
+            reason = "Failed to create the control point";
             return false;
         }
         made.push_back(object->GetID());
@@ -768,7 +768,7 @@ bool CreatePlannedObjects(Plan& plan, std::string& reason)
             parent = found == prepared.end() ? world.FindByGuid(spec.parentGuid) : found->second;
             if (!parent || !object->SetParent(parent)) {
                 world.DestroyGameObjects(made);
-                reason = "制御点の親を設定できません";
+                reason = "Cannot set the parent of the control point";
                 return false;
             }
         }
@@ -841,7 +841,7 @@ bool ApplyPlan(const std::shared_ptr<Plan>& plan, bool apply, std::string& reaso
     auto& ctx = *plan->context;
     if (!IsControlPointAuthoringAllowed(ctx) || !ctx.activeScene
         || ctx.activeScene->GetRenderSceneGeneration() != plan->sceneGeneration) {
-        reason = "Sceneまたは編集状態が変わりました";
+        reason = "The Scene or edit state has changed";
         return false;
     }
     auto& world = *ctx.activeScene;
@@ -850,12 +850,12 @@ bool ApplyPlan(const std::shared_ptr<Plan>& plan, bool apply, std::string& reaso
         || ComponentLifetime(world, plan->domain, plan->ownerId) != plan->componentLifetime
         || !HasDomainComponent(*owner, plan->domain)
         || !(Capture(*owner, plan->domain) == (apply ? plan->before : plan->after))) {
-        reason = "所有者、Component寿命、または制御点authoring値が変更されています";
+        reason = "The owner, Component lifetime or control point authoring values have changed";
         return false;
     }
     for (const auto& stamp : plan->dependencies) {
         if (!PoseMatches(world, stamp) || ctx.IsLocked(stamp.entity)) {
-            reason = "所有者、参照先、または親の姿勢が変更されています";
+            reason = "The pose of the owner, referent or parent has changed";
             return false;
         }
     }
@@ -869,12 +869,12 @@ bool ApplyPlan(const std::shared_ptr<Plan>& plan, bool apply, std::string& reaso
         }
         for (const auto& created : plan->created) {
             if (!ValidCreated(world, created, createdGuids) || ctx.IsLocked(created.stamp.entity)) {
-                reason = "作成した制御点が移動または編集されています";
+                reason = "The created control point has been moved or edited";
                 return false;
             }
         }
         if (HasOtherReferences(world, *plan)) {
-            reason = "作成した制御点が別のComponentやScriptから共有されています";
+            reason = "The created control point is shared by another Component or Script";
             return false;
         }
     }
@@ -884,7 +884,7 @@ bool ApplyPlan(const std::shared_ptr<Plan>& plan, bool apply, std::string& reaso
         Write(*owner, plan->domain, plan->before, plan->after, false);
         scene::FlushWorldTransforms(world);
         DestroyPlannedObjects(world, plan->created);
-        reason = "変換前後の数値点が一致しません";
+        reason = "The numeric points before and after conversion do not match";
         return false;
     }
     if (!apply) {
@@ -991,7 +991,7 @@ OpResult Convert(OpContext& context, Domain domain, const OpArgs& args, scene::G
 {
     const std::string source = args.GetString("source");
     if (source != "INLINE" && source != "POINT_OBJECTS") {
-        return OpResult::Err("BAD_SOURCE", "sourceにはINLINEまたはPOINT_OBJECTSを指定してください");
+        return OpResult::Err("BAD_SOURCE", "Specify INLINE or POINT_OBJECTS for source");
     }
     const bool desiredObjects = source == "POINT_OBJECTS";
     const auto desired = scene::ControlPointSourceTraits::ModeFor(desiredObjects);
@@ -1002,10 +1002,10 @@ OpResult Convert(OpContext& context, Domain domain, const OpArgs& args, scene::G
         return result;
     }
     if (IsInsidePrefabInstance(&owner)) {
-        return OpResult::Err("PREFAB_STRUCTURE", "Prefab asset編集またはunpack後に制御点sourceを変換してください");
+        return OpResult::Err("PREFAB_STRUCTURE", "Convert the control point source after Prefab asset editing or unpack");
     }
     if (!FiniteChain(&owner)) {
-        return OpResult::Err("INVALID_TRANSFORM", "所有者または祖先のTransformが不正です");
+        return OpResult::Err("INVALID_TRANSFORM", "The Transform of the owner or an ancestor is invalid");
     }
     auto& world = *context.ctx.activeScene;
     scene::FlushWorldTransforms(world);
@@ -1015,7 +1015,7 @@ OpResult Convert(OpContext& context, Domain domain, const OpArgs& args, scene::G
         const auto snapshot = scene::ResolveNavMeshPatrolPointAuthoring(world, owner.GetID(), *patrol,
             scene::ControlPointRuntimeMode::LIVE);
         if (!snapshot.valid) {
-            return OpResult::Err("INVALID_POINTS", "Patrolの全点を有効な数値点へ解決できません");
+            return OpResult::Err("INVALID_POINTS", "Cannot resolve all Patrol points to valid numeric points");
         }
         plan->expectedPoints.reserve(snapshot.points.size());
         for (const auto& point : snapshot.points) {
@@ -1055,7 +1055,7 @@ OpResult Convert(OpContext& context, Domain domain, const OpArgs& args, scene::G
         const auto snapshot = scene::ResolveLineControlPointAuthoring(world, owner.GetID(), *line,
             scene::ControlPointRuntimeMode::LIVE);
         if (!snapshot.valid) {
-            return OpResult::Err("INVALID_POINTS", "Lineの全点を有効な数値点へ解決できません");
+            return OpResult::Err("INVALID_POINTS", "Cannot resolve all Line points to valid numeric points");
         }
         plan->expectedPoints = snapshot.points;
         plan->after.source = desired;
@@ -1080,7 +1080,7 @@ OpResult Convert(OpContext& context, Domain domain, const OpArgs& args, scene::G
         auto* link = owner.GetComponent<scene::NavMeshOffMeshLinkComponent>();
         const auto snapshot = scene::ResolveNavMeshOffMeshLinkEndpoints(world, owner.GetID(), *link);
         if (!snapshot.valid) {
-            return OpResult::Err("INVALID_POINTS", "Off-Mesh Linkの両端を有効なworld位置へ解決できません");
+            return OpResult::Err("INVALID_POINTS", "Cannot resolve both ends of the Off-Mesh Link to valid world positions");
         }
         plan->expectedPoints = {snapshot.startPoint, snapshot.endPoint};
         plan->after.source = desired;
@@ -1114,42 +1114,42 @@ OpResult Add(OpContext& context, Domain domain, const OpArgs& args,
     scene::GameObject& owner, const std::shared_ptr<Plan>& plan)
 {
     if (!plan->before.SourceTraits().targetObjects) {
-        return OpResult::Err("POINT_OBJECTS_REQUIRED", "TargetPointを位置ソースにする所有者が必要です");
+        return OpResult::Err("POINT_OBJECTS_REQUIRED", "An owner that uses a TargetPoint as its position source is required");
     }
     std::uint32_t id = 0;
     if (domain == Domain::NAV_LINK) {
         id = RowId(args);
         if (id != 1 && id != 2) {
-            return OpResult::Err("BAD_ENDPOINT", "Off-Mesh LinkのidはStart=1、End=2です");
+            return OpResult::Err("BAD_ENDPOINT", "The Off-Mesh Link id is Start=1, End=2");
         }
         const auto& existing = id == 1 ? plan->before.linkStartTarget : plan->before.linkEndTarget;
         if (!existing.guid.empty()) {
-            return OpResult::Err("ENDPOINT_BOUND", "このLink endpointには既にTargetPointが接続されています");
+            return OpResult::Err("ENDPOINT_BOUND", "A TargetPoint is already connected to this Link endpoint");
         }
     }
     if (!args.Has("worldPosition") && !FiniteChain(&owner)) {
-        return OpResult::Err("INVALID_TRANSFORM", "所有者または祖先のTransformが不正です");
+        return OpResult::Err("INVALID_TRANSFORM", "The Transform of the owner or an ancestor is invalid");
     }
     auto& world = *context.ctx.activeScene;
     scene::FlushWorldTransforms(world);
     if (args.Has("worldPosition") == args.Has("localPosition")) {
-        return OpResult::Err("BAD_POSITION", "worldPositionまたはlocalPositionを1つ指定してください");
+        return OpResult::Err("BAD_POSITION", "Specify exactly one of worldPosition or localPosition");
     }
     const bool worldSpace = domain != Domain::LINE
         || owner.GetComponent<scene::LineRendererComponent>()->space == scene::LineSpace::World;
     math::Vector3 position = args.GetVec3("worldPosition");
     if (args.Has("worldPosition")) {
         if (!worldSpace || !math::IsFinite(position)) {
-            return OpResult::Err("BAD_POSITION", "worldPositionはworld座標のPoint Objectsだけに指定できます");
+            return OpResult::Err("BAD_POSITION", "worldPosition can only be specified for world-space Point Objects");
         }
     } else {
         const math::Vector3 localPosition = args.GetVec3("localPosition");
         if (!math::IsFinite(localPosition)) {
-            return OpResult::Err("BAD_POSITION", "点位置は有限値である必要があります");
+            return OpResult::Err("BAD_POSITION", "The point position must be finite");
         }
         position = localPosition;
         if (worldSpace && !ToOwnerWorld(owner.transform, localPosition, position)) {
-            return OpResult::Err("INVALID_TRANSFORM", "owner-local位置をworldへ変換できません");
+            return OpResult::Err("INVALID_TRANSFORM", "Cannot convert the owner-local position to world");
         }
     }
     if (domain != Domain::NAV_LINK) {
@@ -1157,11 +1157,11 @@ OpResult Add(OpContext& context, Domain domain, const OpArgs& args,
         const std::size_t maximum = domain == Domain::PATROL ? scene::MAX_NAV_MESH_PATROL_WAYPOINTS
             : scene::MAX_CONTROL_POINT_BINDINGS;
         if (count >= maximum) {
-            return OpResult::Err("LIMIT", "制御点数の上限を越えています");
+            return OpResult::Err("LIMIT", "The control point count limit was exceeded");
         }
         id = NextId(plan->after, domain);
         if (id == 0) {
-            return OpResult::Err("ID_EXHAUSTED", "利用可能な制御点IDがありません");
+            return OpResult::Err("ID_EXHAUSTED", "There is no available control point ID");
         }
     }
     const std::string parent = AddPointParent(*plan, owner);
@@ -1171,7 +1171,7 @@ OpResult Add(OpContext& context, Domain domain, const OpArgs& args,
         const float wait = args.GetFloat("waitTime", plan->after.patrolWaitTime);
         const float speed = args.GetFloat("speed", 0.0f);
         if (!std::isfinite(wait) || !std::isfinite(speed) || wait < 0.0f || speed < 0.0f) {
-            return OpResult::Err("BAD_ATTRIBUTES", "waitTimeとspeedは有限な非負値です");
+            return OpResult::Err("BAD_ATTRIBUTES", "waitTime and speed must be finite non-negative values");
         }
         plan->after.patrolBindings.push_back({id, reference, wait, speed});
     } else if (domain == Domain::LINE) {
@@ -1194,25 +1194,25 @@ OpResult EditRow(OpContext& context, Domain domain, const OpArgs& args,
     if (owner && IsInsidePrefabInstance(owner)
         && (opId == "control_points.bind" || opId == "control_points.unbind"
             || opId == "control_points.remove" || opId == "control_points.reorder")) {
-        return OpResult::Err("PREFAB_STRUCTURE", "Prefab asset編集またはunpack後に制御点bindingを変更してください");
+        return OpResult::Err("PREFAB_STRUCTURE", "Change the control point binding after Prefab asset editing or unpack");
     }
     const std::uint32_t id = RowId(args);
     if (id == 0) {
-        return OpResult::Err("BAD_ID", "正のbinding IDが必要です");
+        return OpResult::Err("BAD_ID", "A positive binding ID is required");
     }
     if (domain == Domain::NAV_LINK) {
         if (!plan->before.SourceTraits().targetObjects || (id != 1 && id != 2)) {
-            return OpResult::Err("BAD_ENDPOINT", "POINT_OBJECTSのStartはID 1、EndはID 2を指定してください");
+            return OpResult::Err("BAD_ENDPOINT", "For POINT_OBJECTS, specify ID 1 for Start and ID 2 for End");
         }
         if (opId == "control_points.bind") {
             scene::GameObject* target = nullptr;
             const std::string guid = args.GetString("target");
             if (!ValidateTarget(*context.ctx.activeScene, guid, target)) {
-                return OpResult::Err("NO_TARGET", "同じSceneの有効なTargetPointが必要です");
+                return OpResult::Err("NO_TARGET", "A valid TargetPoint in the same Scene is required");
             }
             const auto& other = id == 1 ? plan->before.linkEndTarget : plan->before.linkStartTarget;
             if (other.guid == guid) {
-                return OpResult::Err("DUPLICATE_TARGET", "StartとEndには別のTargetPointを指定してください");
+                return OpResult::Err("DUPLICATE_TARGET", "Specify different TargetPoints for Start and End");
             }
             scene::ObjectReference reference;
             reference.guid = guid;
@@ -1220,10 +1220,10 @@ OpResult EditRow(OpContext& context, Domain domain, const OpArgs& args,
         } else if (opId == "control_points.unbind") {
             (id == 1 ? plan->after.linkStartTarget : plan->after.linkEndTarget) = {};
         } else {
-            return OpResult::Err("UNSUPPORTED", "Off-Mesh Linkの行操作はbind/unbindのみです");
+            return OpResult::Err("UNSUPPORTED", "Off-Mesh Link row operations are limited to bind/unbind");
         }
     } else if (!plan->before.SourceTraits().targetObjects) {
-        return OpResult::Err("POINT_OBJECTS_REQUIRED", "TargetPointを位置ソースにする所有者が必要です");
+        return OpResult::Err("POINT_OBJECTS_REQUIRED", "An owner that uses a TargetPoint as its position source is required");
     } else {
         auto edit = [&](auto& rows) -> bool {
             const auto found = std::find_if(rows.begin(), rows.end(), [id](const auto& row) { return row.id == id; });
@@ -1283,7 +1283,7 @@ OpResult EditRow(OpContext& context, Domain domain, const OpArgs& args,
         };
         const bool changed = domain == Domain::PATROL ? edit(plan->after.patrolBindings) : edit(plan->after.lineBindings);
         if (!changed) {
-            return OpResult::Err("BAD_ROW", "対象の制御点が見つからないか引数が不正です");
+            return OpResult::Err("BAD_ROW", "The target control point was not found or the arguments are invalid");
         }
     }
     AddDependencies(*plan);
@@ -1344,7 +1344,7 @@ OpResult Bake(OpContext& context, Domain domain, scene::GameObject& owner,
         const auto snapshot = scene::ResolveNavMeshPatrolPointAuthoring(world, owner.GetID(),
             *owner.GetComponent<scene::NavMeshPatrolComponent>(), scene::ControlPointRuntimeMode::BAKED_STATIC);
         if (!snapshot.valid) {
-            return OpResult::Err("INVALID_POINTS", "Patrolの全点を解決できません");
+            return OpResult::Err("INVALID_POINTS", "Cannot resolve all Patrol points");
         }
         signature = snapshot.inputSignature;
         plan->after.patrolBake.clear();
@@ -1360,7 +1360,7 @@ OpResult Bake(OpContext& context, Domain domain, scene::GameObject& owner,
         const auto snapshot = scene::ResolveLineControlPointAuthoring(world, owner.GetID(), line,
             scene::ControlPointRuntimeMode::BAKED_STATIC);
         if (!snapshot.valid) {
-            return OpResult::Err("INVALID_POINTS", "Lineの全点を解決できません");
+            return OpResult::Err("INVALID_POINTS", "Cannot resolve all Line points");
         }
         signature = snapshot.inputSignature;
         plan->after.lineBake.clear();
@@ -1383,7 +1383,7 @@ OpResult SetRuntime(OpContext& context, Domain domain, scene::GameObject& owner,
     const OpArgs& args, const std::shared_ptr<Plan>& plan)
 {
     if (domain == Domain::NAV_LINK) {
-        return OpResult::Err("NO_RUNTIME_MODE", "Off-Mesh LinkはNavMesh capture policyを使用します");
+        return OpResult::Err("NO_RUNTIME_MODE", "Off-Mesh Link uses the NavMesh capture policy");
     }
     const std::string mode = args.GetString("mode");
     if (mode == "LIVE") {
@@ -1392,11 +1392,11 @@ OpResult SetRuntime(OpContext& context, Domain domain, scene::GameObject& owner,
         std::uint64_t signature = 0;
         scene::FlushWorldTransforms(*context.ctx.activeScene);
         if (!BakeMatches(plan->before, domain, owner, *context.ctx.activeScene, signature)) {
-            return OpResult::Err("STALE_BAKE", "現在の制御点と一致するベイクが必要です");
+            return OpResult::Err("STALE_BAKE", "A bake that matches the current control points is required");
         }
         plan->after.runtime = scene::ControlPointRuntimeMode::BAKED_STATIC;
     } else {
-        return OpResult::Err("BAD_MODE", "modeにはLIVEまたはBAKED_STATICを指定してください");
+        return OpResult::Err("BAD_MODE", "Specify LIVE or BAKED_STATIC for mode");
     }
     return Commit(plan, "Set Control Point Runtime Mode");
 }
@@ -1410,15 +1410,15 @@ OpResult InvokeAdditionalControlPointOperation(OpContext& context,
     bool validKind = false;
     const Domain domain = ParseDomain(kind, validKind);
     if (!validKind) {
-        return OpResult::Err("UNSUPPORTED_KIND", "kindにはpatrol、line、nav_linkを指定してください");
+        return OpResult::Err("UNSUPPORTED_KIND", "Specify patrol, line or nav_link for kind");
     }
     auto* owner = ResolveOwner(context.ctx, args);
     if (!owner || !HasDomainComponent(*owner, domain)) {
-        return OpResult::Err("NO_OWNER", "対応する制御点ownerが必要です");
+        return OpResult::Err("NO_OWNER", "A corresponding control point owner is required");
     }
     auto plan = MakePlan(context.ctx, domain, *owner);
     if (!plan) {
-        return OpResult::Err("LOCKED", "ownerがロックされているか変更できません");
+        return OpResult::Err("LOCKED", "The owner is locked or cannot be changed");
     }
     if (opId == "control_points.convert") {
         return Convert(context, domain, args, *owner, plan);
@@ -1437,7 +1437,7 @@ OpResult InvokeAdditionalControlPointOperation(OpContext& context,
     if (opId == "control_points.set_runtime") {
         return SetRuntime(context, domain, *owner, args, plan);
     }
-    return OpResult::Err("UNSUPPORTED_OPERATION", "この操作は追加制御点adapterの対象外です");
+    return OpResult::Err("UNSUPPORTED_OPERATION", "This operation is not handled by the additional control point adapter");
 }
 
 } // namespace fbzz::editor

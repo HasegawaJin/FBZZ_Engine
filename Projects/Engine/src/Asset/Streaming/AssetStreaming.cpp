@@ -405,7 +405,7 @@ struct AssetStreamer::Impl {
         }
 
         if (entries.size() >= config.maxEntries) {
-            FBZZ_LOG_WARN("AssetStreamer: 台帳が満杯です (maxEntries=%u)。要求を拒否しました [%s]",
+            FBZZ_LOG_WARN("AssetStreamer: the ledger is full (maxEntries=%u). Request rejected [%s]",
                           config.maxEntries, reference.c_str());
             return { 0, {}, AssetLoadError::BudgetExceeded };
         }
@@ -512,7 +512,7 @@ struct AssetStreamer::Impl {
                     continue;
                 }
                 Fail(entry, AssetLoadError::DependencyFailed,
-                     "必須依存を要求できません: " + dependency.reference);
+                     "Cannot request a required dependency: " + dependency.reference);
                 return;
             }
             entry.pendingDependencyLeases.push_back(request.leaseId);
@@ -527,7 +527,7 @@ struct AssetStreamer::Impl {
             std::unordered_set<std::uint64_t> visited;
             std::vector<std::string> path;
             if (ReachesThroughRequiredDependencies(it->second.entryId, entry.id, visited, path)) {
-                std::string message = "必須依存が循環しています: " + entry.key;
+                std::string message = "Required dependencies are circular: " + entry.key;
                 for (const std::string& step : path) {
                     message += " -> " + step;
                 }
@@ -562,7 +562,7 @@ struct AssetStreamer::Impl {
                 continue;
             }
             if (state == AssetLoadState::Failed || state == AssetLoadState::Canceled) {
-                std::string message = "必須依存の読み込みに失敗しました: " + dependency->key;
+                std::string message = "Failed to load a required dependency: " + dependency->key;
                 if (!dependency->message.empty()) {
                     message += " (" + dependency->message + ")";
                 }
@@ -597,7 +597,7 @@ struct AssetStreamer::Impl {
             if (!completion.result.decoded) {
                 const AssetLoadError error = completion.result.error == AssetLoadError::None
                     ? AssetLoadError::DecodeFailed : completion.result.error;
-                FBZZ_LOG_WARN("AssetStreamer: 読み込み失敗 [%s] %s", entry->key.c_str(),
+                FBZZ_LOG_WARN("AssetStreamer: load failed [%s] %s", entry->key.c_str(),
                               completion.result.message.c_str());
                 Fail(*entry, error, std::move(completion.result.message));
                 continue;
@@ -655,7 +655,7 @@ struct AssetStreamer::Impl {
             std::unique_ptr<IAssetCandidate> candidate = entry->decoded
                 ? entry->channel->BeginUpload(*entry->decoded, token, error) : nullptr;
             if (!candidate) {
-                Fail(*entry, AssetLoadError::UploadFailed, error.empty() ? "転送を投入できません" : error);
+                Fail(*entry, AssetLoadError::UploadFailed, error.empty() ? "Cannot submit the transfer." : error);
                 continue;
             }
             entry->candidate = std::move(candidate);
@@ -679,7 +679,7 @@ struct AssetStreamer::Impl {
             }
             const auto status = entry->channel->GetUploadStatus(entry->uploadToken);
             if (status == renderer::UploadStatus::FAILED) {
-                Fail(*entry, AssetLoadError::UploadFailed, "GPU 転送を完了できませんでした");
+                Fail(*entry, AssetLoadError::UploadFailed, "The GPU transfer could not be completed.");
                 continue;
             }
             if (status == renderer::UploadStatus::PENDING) {
@@ -700,7 +700,7 @@ struct AssetStreamer::Impl {
                 continue;
             }
             if (!entry->channel->Publish(entry->handle, *entry->candidate)) {
-                Fail(*entry, AssetLoadError::UploadFailed, "公開先のスロットが無効です");
+                Fail(*entry, AssetLoadError::UploadFailed, "The publish target slot is invalid.");
                 continue;
             }
             entry->candidate.reset();
@@ -738,7 +738,7 @@ struct AssetStreamer::Impl {
             input.quality = entry->requestedQuality;
             std::string error;
             if (!entry->channel->Snapshot(entry->key, input, error)) {
-                Fail(*entry, AssetLoadError::NotFound, error.empty() ? "参照を解決できません" : error);
+                Fail(*entry, AssetLoadError::NotFound, error.empty() ? "Cannot resolve the reference." : error);
                 continue;
             }
 
@@ -817,8 +817,8 @@ struct AssetStreamer::Impl {
         const bool wasOverBudget = overBudget;
         overBudget = budget != 0 && total > budget;
         if (overBudget && !overBudgetReported) {
-            FBZZ_LOG_WARN("AssetStreamer: 利用中のアセットだけで常駐予算を超えています (%llu / %llu bytes)。"
-                          "先読みを止め、品質を落とし、新しい要求を断ります",
+            FBZZ_LOG_WARN("AssetStreamer: assets in use alone exceed the resident budget (%llu / %llu bytes). "
+                          "Stopping prefetch, lowering quality, and refusing new requests.",
                           static_cast<unsigned long long>(total), static_cast<unsigned long long>(budget));
             overBudgetReported = true;
         }
@@ -1143,7 +1143,7 @@ void AssetStreamer::NotifySyncFilled(std::string_view typeName, const std::strin
 
     ++m_impl->syncMisses;
     if (m_impl->reportedSyncMisses.insert(JoinKey(typeName, key)).second) {
-        FBZZ_LOG_WARN("AssetStreamer: 非同期ロード中のアセットを同期 Load で待たずに読み直しました [%s]",
+        FBZZ_LOG_WARN("AssetStreamer: reloaded an asset that was loading asynchronously without waiting for it in a synchronous Load [%s]",
                       key.c_str());
     }
 

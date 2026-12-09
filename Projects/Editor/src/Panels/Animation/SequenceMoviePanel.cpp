@@ -485,7 +485,7 @@ void SequenceMoviePanel::OnRegisterOperators(OperatorRegistry& registry)
     start.label = "Export Sequence Movie";
     start.category = "Animation";
     start.kind = OpKind::Action;
-    start.desc = "保存済みシーンと Sequence から固定刻みで連番 PNG と MP4 を出力する。";
+    start.desc = "Exports a PNG sequence and an MP4 from the saved scene and Sequence at a fixed time step.";
     for (const char* field : {"scene", "sequence", "camera", "name"}) {
         OpParam path;
         path.name = field;

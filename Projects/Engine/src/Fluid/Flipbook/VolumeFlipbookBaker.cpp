@@ -75,7 +75,7 @@ struct alignas(16) UploadConstants {
     std::uint32_t resolution; ///< ボリュームの 1 辺のボクセル数。
     std::uint32_t pad[3]; ///< 16 バイト境界へ揃える予約。
 };
-static_assert(sizeof(math::Vector4) == 16, "VolumeUpload.cs.hlsl は float4 の StructuredBuffer として読む");
+static_assert(sizeof(math::Vector4) == 16, "VolumeUpload.cs.hlsl reads this as a StructuredBuffer of float4.");
 
 /// @note VolumeRaymarch.hlsl の cbuffer と 1:1。
 struct alignas(16) RaymarchConstants {
@@ -125,7 +125,7 @@ struct alignas(16) RaymarchConstants {
     float blackbodyLutPad[3]; ///< 16 バイト境界へ揃える予約。
     float blackbodyColorLut[kFluidFireColorLutSamples][4];
 };
-static_assert(sizeof(RaymarchConstants) == 4448, "VolumeRaymarch.hlsl の cbuffer と一致させること");
+static_assert(sizeof(RaymarchConstants) == 4448, "Must match the cbuffer in VolumeRaymarch.hlsl.");
 
 /// @note WIC (PNG の書き出し) は呼び出しスレッドで COM が初期化されている必要がある。
 struct ComScope {
@@ -270,7 +270,7 @@ bool LoadRecipeByPath(const std::string& path, FluidRecipe& recipe, std::string&
     const std::string file = path.empty() ? std::string{} : AssetManager::ResolveAssetPath(path);
     std::string loadError;
     if (file.empty() || !LoadFluidRecipe(file, recipe, &loadError)) {
-        outError = ".fluid を読み込めません: " + path;
+        outError = "Cannot load the .fluid: " + path;
         if (!loadError.empty()) {
             outError += " (" + loadError + ")";
         }
@@ -431,7 +431,7 @@ bool VolumeFlipbookBaker::EnsureGpu(renderer::ResourceManager& resources, std::u
         m_raymarchShader = resources.Shaders().Load(util::path_util::ToUtf8(util::ResolveEngineAssetPath(kRaymarchShaderPath)));
     }
     if (!m_fillShader.IsValid() || !m_raymarchShader.IsValid()) {
-        outError = "ベイク用シェーダーを読み込めません (Assets/Shaders/Bake/VolumeFlipbook)";
+        outError = "Cannot load the bake shaders (Assets/Shaders/Bake/VolumeFlipbook).";
         return false;
     }
     if (!m_pipeline.IsValid()) {
@@ -446,7 +446,7 @@ bool VolumeFlipbookBaker::EnsureGpu(renderer::ResourceManager& resources, std::u
         m_raymarchConstants = resources.Buffers().CreateConstant(sizeof(RaymarchConstants));
     }
     if (!m_pipeline.IsValid() || !m_fillConstants.IsValid() || !m_raymarchConstants.IsValid()) {
-        outError = "ベイク用のパイプラインまたは定数バッファを作れません";
+        outError = "Cannot create the bake pipeline or constant buffer.";
         return false;
     }
     for (auto& buffer : m_puffBuffers) {
@@ -454,7 +454,7 @@ bool VolumeFlipbookBaker::EnsureGpu(renderer::ResourceManager& resources, std::u
             buffer = resources.Buffers().CreateStructured(nullptr, kVolumeFillMaxPuffs, sizeof(VolumeFillPuffGpu));
         }
         if (!buffer.IsValid()) {
-            outError = "puff 用の StructuredBuffer を作れません";
+            outError = "Cannot create the StructuredBuffer for puffs.";
             return false;
         }
     }
@@ -468,7 +468,7 @@ bool VolumeFlipbookBaker::EnsureGpu(renderer::ResourceManager& resources, std::u
     }
     if (!m_medium.IsValid() || !m_velocity.IsValid()) {
         m_volumeResolution = 0;
-        outError = "このバックエンドは 3D の書き込み可能テクスチャに対応していません";
+        outError = "This backend does not support writable 3D textures.";
         return false;
     }
 
@@ -481,7 +481,7 @@ bool VolumeFlipbookBaker::EnsureGpu(renderer::ResourceManager& resources, std::u
     }
     if (!m_target.IsValid()) {
         m_tileSize = 0;
-        outError = "ベイク用のレンダーターゲットを作れません";
+        outError = "Cannot create the bake render target.";
         return false;
     }
     return true;
@@ -491,7 +491,7 @@ bool VolumeFlipbookBaker::Begin(const VolumeFlipbookBakeSettings& settings,
                                 renderer::ResourceManager& resources, std::string& outError)
 {
     if (IsBusy()) {
-        outError = "ベイク中です";
+        outError = "A bake is already running.";
         return false;
     }
     BindGpuOwner(resources);
@@ -503,7 +503,7 @@ bool VolumeFlipbookBaker::Begin(const VolumeFlipbookBakeSettings& settings,
     m_settings.volumeResolution = std::clamp(settings.volumeResolution, 16, kMaxVolumeResolution);
     m_settings.tileSize = std::clamp(settings.tileSize, 32, 1024);
     if (m_settings.outputDirectory.empty()) {
-        outError = "出力先がありません";
+        outError = "There is no output destination.";
         return false;
     }
     const bool fluid = m_settings.sourceKind == VolumeSourceKind::Fluid;
@@ -544,16 +544,16 @@ bool VolumeFlipbookBaker::Begin(const VolumeFlipbookBakeSettings& settings,
             else {
                 m_fluidGpuBake.Release(resources);
             }
-            const std::string name = liquid ? "GPU の液体ソルバー" : "GPU の気体ソルバー";
-            const std::string reason = gpuError.empty() ? std::string("理由不明") : gpuError;
+            const std::string name = liquid ? "The GPU liquid solver" : "The GPU gas solver";
+            const std::string reason = gpuError.empty() ? std::string("unknown reason") : gpuError;
             // solver = "gpu" は «GPU で解けたときだけ焼く» という指定。黙って CPU へ落とすと、
             // 同じ .fluid が環境によって別の絵になり、指紋も食い違う。落としてよいのは auto だけ。
             if (m_settings.fluidSolver == VolumeFluidSolver::Gpu) {
-                outError = name + "を初期化できません (" + reason
-                    + ")。CPU で焼いてよければ [bake] solver を \"auto\" にしてください";
+                outError = name + " could not be initialized (" + reason
+                    + "). To bake on the CPU instead, set [bake] solver to \"auto\".";
                 return false;
             }
-            m_gpuFallbackNote = name + "を使えないため CPU で解きました (" + reason + ")";
+            m_gpuFallbackNote = name + " is unavailable, so the CPU solver was used (" + reason + ")";
         }
     }
     const bool gpuFluid = m_bakeUsesGpu;
@@ -564,7 +564,7 @@ bool VolumeFlipbookBaker::Begin(const VolumeFlipbookBakeSettings& settings,
             return false;
         }
     } else if (!fluid && FindVolumeSource(m_settings.source.preset) == nullptr) {
-        outError = "ソースが登録されていません: " + m_settings.source.preset;
+        outError = "The source is not registered: " + m_settings.source.preset;
         return false;
     }
 
@@ -574,8 +574,8 @@ bool VolumeFlipbookBaker::Begin(const VolumeFlipbookBakeSettings& settings,
     m_atlasHeight = tile * static_cast<std::uint32_t>(m_grid.rows);
     if (m_atlasWidth > kMaxAtlasDimension || m_atlasHeight > kMaxAtlasDimension
         || static_cast<std::size_t>(m_atlasWidth) * m_atlasHeight > kMaxAtlasPixels) {
-        outError = "Atlas が大きすぎます (" + std::to_string(m_atlasWidth) + "x" + std::to_string(m_atlasHeight)
-            + "。最大 16384px/辺かつ合計 16M pixels)";
+        outError = "The atlas is too large (" + std::to_string(m_atlasWidth) + "x" + std::to_string(m_atlasHeight)
+            + "; the maximum is 16384px per side and 16M pixels in total).";
         return false;
     }
     if (!ValidateFluidBakeBudget(EstimateVolumeBakeBudget(m_settings),
@@ -708,7 +708,7 @@ bool VolumeFlipbookBaker::EnsureFluidGpu(renderer::ResourceManager& resources, s
         m_uploadConstants = resources.Buffers().CreateConstant(sizeof(UploadConstants));
     }
     if (!m_uploadShader.IsValid() || !m_uploadConstants.IsValid()) {
-        outError = "流体の転送シェーダーを読み込めません (Assets/Shaders/Bake/VolumeFlipbook/VolumeUpload.cs.hlsl)";
+        outError = "Cannot load the fluid transfer shader (Assets/Shaders/Bake/VolumeFlipbook/VolumeUpload.cs.hlsl).";
         return false;
     }
     if (m_fluidResolution != resolution) {
@@ -729,7 +729,7 @@ bool VolumeFlipbookBaker::EnsureFluidGpu(renderer::ResourceManager& resources, s
             m_fluidVelocityBuffers[i] = resources.Buffers().CreateStructured(nullptr, cells, sizeof(math::Vector4));
         }
         if (!m_fluidMediumBuffers[i].IsValid() || !m_fluidVelocityBuffers[i].IsValid()) {
-            outError = "流体用の StructuredBuffer を作れません";
+            outError = "Cannot create the StructuredBuffer for the fluid.";
             return false;
         }
     }
@@ -987,17 +987,17 @@ bool VolumeFlipbookBaker::ApplyPendingPreviewSwitch(renderer::ResourceManager& r
             }
         }
         if (!m_previewUsesGpu) {
-            const std::string name = liquid ? "GPU の液体ソルバー" : "GPU の気体ソルバー";
-            const std::string reason = gpuError.empty() ? std::string("理由不明") : gpuError;
+            const std::string name = liquid ? "The GPU liquid solver" : "The GPU gas solver";
+            const std::string reason = gpuError.empty() ? std::string("unknown reason") : gpuError;
             // solver = "gpu" なら焼きも通らない。ここだけ CPU の絵を出すと «見えたのに焼けない» になる。
             if (key.solver == VolumeFluidSolver::Gpu) {
-                outError = name + "を初期化できません (" + reason
-                    + ")。CPU で見てよければ [bake] solver を \"auto\" にしてください";
+                outError = name + " could not be initialized (" + reason
+                    + "). To preview on the CPU instead, set [bake] solver to \"auto\".";
                 return openFailed();
             }
             // 焼きと同じく CPU へ落とす。失敗ではないので描画は続け、理由だけ結果の欄に残す。
             // 気体はここで諦めていたので、一度こけると再起動まで 3D プレビューが戻らなかった。
-            m_gpuFallbackNote = name + "を使えないため CPU で解きます (" + reason + ")";
+            m_gpuFallbackNote = name + " is unavailable, so the CPU solver will be used (" + reason + ")";
             m_previewNote = m_gpuFallbackNote;
             m_result = {};
             m_result.message = m_gpuFallbackNote;
@@ -1103,7 +1103,7 @@ bool VolumeFlipbookBaker::CaptureFrame(renderer::IRenderer& renderer, renderer::
     if (!renderer.CaptureRenderTargetToLinearRGBA(m_target, resources, m_capture, width, height)
         || width != rtTile * kRaymarchTiles || height != rtTile
         || m_capture.size() < static_cast<std::size_t>(width) * height * 4) {
-        Fail("コマ " + std::to_string(m_frameIndex) + " を GPU から読み戻せません");
+        Fail("Frame " + std::to_string(m_frameIndex) + " could not be read back from the GPU.");
         return false;
     }
 
@@ -1391,7 +1391,7 @@ void VolumeFlipbookBaker::Finish()
     std::error_code directoryError;
     std::filesystem::create_directories(directory, directoryError);
     if (directoryError) {
-        Fail("出力ディレクトリを作成できません: " + directory.string());
+        Fail("Cannot create the output directory: " + directory.string());
         return;
     }
     // 上書きが既定 (.fluid から焼く経路)。空きを探して _001 を足すと、同じレシピを焼き直すたびに
@@ -1404,7 +1404,7 @@ void VolumeFlipbookBaker::Finish()
                                       "_6wayN.png", "_6wayN.dds", "_6wayC.png", "_6wayC.dds",
                                       "_6wayE.png", "_6wayE.dds" });
     if (m_outputBase.empty()) {
-        Fail("空いている出力ファイル名を確保できません");
+        Fail("Cannot find an unused output file name.");
         return;
     }
     // BC7 の圧縮は Atlas の大きさ次第で数十秒かかる。エディターを止めないよう裏で書き、Tick が受け取る。
@@ -1421,7 +1421,7 @@ std::string VolumeFlipbookBaker::WriteOutputs(const std::filesystem::path& base)
 {
     const auto cancelled = [this]() { return m_encodeCancel.load(std::memory_order_relaxed); };
     if (cancelled()) {
-        return "キャンセルしました";
+        return "Canceled.";
     }
     const ComScope com;
     const auto path = [&](const char* suffix) { return std::filesystem::path(base.string() + suffix); };
@@ -1445,12 +1445,12 @@ std::string VolumeFlipbookBaker::WriteOutputs(const std::filesystem::path& base)
                                    colorMips, detail::FlipbookDdsCompression::BC7, error, &m_encodeCancel)
         && detail::SaveFlipbookMeta(path(".dds"), colorType, TextureCompression::BC7, colorAlpha, error);
     if (!colorOk) {
-        return error.empty() ? std::string("書き出しに失敗しました") : error;
+        return error.empty() ? std::string("Failed to write the output.") : error;
     }
     m_colorEncodeSeconds.store(std::chrono::duration<float>(
         std::chrono::steady_clock::now() - colorStarted).count(), std::memory_order_relaxed);
     if (cancelled()) {
-        return "キャンセルしました";
+        return "Canceled.";
     }
     if (distortion) {
         return {};
@@ -1465,12 +1465,12 @@ std::string VolumeFlipbookBaker::WriteOutputs(const std::filesystem::path& base)
         && detail::SaveFlipbookMeta(path("_mv.dds"), TextureType::Data, TextureCompression::BC5,
                                     AlphaMode::None, error);
     if (!ok) {
-        return error.empty() ? std::string("書き出しに失敗しました") : error;
+        return error.empty() ? std::string("Failed to write the output.") : error;
     }
     m_motionEncodeSeconds.store(std::chrono::duration<float>(
         std::chrono::steady_clock::now() - motionStarted).count(), std::memory_order_relaxed);
     if (cancelled()) {
-        return "キャンセルしました";
+        return "Canceled.";
     }
     if (!m_settings.sixWayLightmaps) {
         return {};
@@ -1510,9 +1510,9 @@ std::string VolumeFlipbookBaker::WriteOutputs(const std::filesystem::path& base)
     m_sixWayEncodeSeconds.store(std::chrono::duration<float>(
         std::chrono::steady_clock::now() - sixWayStarted).count(), std::memory_order_relaxed);
     if (cancelled()) {
-        return "キャンセルしました";
+        return "Canceled.";
     }
-    return sixWayOk ? std::string{} : (error.empty() ? std::string("6 方向マップを書き出せません") : error);
+    return sixWayOk ? std::string{} : (error.empty() ? std::string("Cannot write the 6-way map.") : error);
 }
 
 void VolumeFlipbookBaker::FinishOutputs()
@@ -1565,16 +1565,16 @@ void VolumeFlipbookBaker::FinishOutputs()
 
     char summary[192]{};
     if (distortion) {
-        std::snprintf(summary, sizeof(summary), "%d コマ / %dx%d / 歪みマップ (MV・6-way なし)", m_grid.frameCount,
+        std::snprintf(summary, sizeof(summary), "%d frames / %dx%d / distortion map (no MV or 6-way)", m_grid.frameCount,
                       m_grid.columns, m_grid.rows);
     }
     else {
-        std::snprintf(summary, sizeof(summary), "%d コマ / %dx%d / Motion Strength %.4f / 白飛び %.1f%%",
+        std::snprintf(summary, sizeof(summary), "%d frames / %dx%d / Motion Strength %.4f / clipped %.1f%%",
                       m_grid.frameCount, m_grid.columns, m_grid.rows, strength, m_result.clippedFraction * 100.0f);
     }
     m_result.message = summary;
     if (m_loopOverlap > 0) {
-        m_result.message += " / Loop (続き " + std::to_string(m_loopOverlap) + " コマを先頭へ重ねました)";
+        m_result.message += " / Loop (the last " + std::to_string(m_loopOverlap) + " frames were blended into the start)";
     }
     m_result.message += " / Encode color " + std::to_string(m_colorEncodeSeconds.load(std::memory_order_relaxed))
         + " s, MV " + std::to_string(m_motionEncodeSeconds.load(std::memory_order_relaxed))
@@ -1583,11 +1583,11 @@ void VolumeFlipbookBaker::FinishOutputs()
         m_result.message += " — " + m_gpuFallbackNote;
     }
     if (m_result.clippedFraction > 0.02f) {
-        m_result.message += " — Exposure を下げると階調が残ります";
+        m_result.message += " - lowering Exposure preserves the gradation";
     }
     if (m_edgeTouchFrames > 0) {
         m_result.message += " — " + std::to_string(m_edgeTouchFrames)
-            + " コマでタイルの縁に煙がかかっています (Framing を広げてください)";
+            + " frames have smoke touching the tile edge (widen Framing)";
     }
     m_state = VolumeFlipbookBakeState::Finished;
 
@@ -1618,7 +1618,7 @@ bool VolumeFlipbookBaker::TakeBakedFlipbook(BakedVolumeFlipbook& out)
 void VolumeFlipbookBaker::Tick(renderer::IRenderer& renderer, renderer::ResourceManager& resources)
 {
     if (IsBusy() && (m_resourceOwner != resources.GetInstanceId() || !m_epoch.IsCurrent(resources))) {
-        Fail("GPU の所有者または Reset 世代が変わったため、ベイクを開始し直してください");
+        Fail("The GPU owner or Reset generation changed. Restart the bake.");
         return;
     }
     if (m_state == VolumeFlipbookBakeState::Cancelling) {
@@ -1637,7 +1637,7 @@ void VolumeFlipbookBaker::Tick(renderer::IRenderer& renderer, renderer::Resource
         m_fluidBake.Close();
         m_state = VolumeFlipbookBakeState::Idle;
         m_result = {};
-        m_result.message = "キャンセルしました";
+        m_result.message = "Canceled.";
         ReleaseCpuBuffers();
         return;
     }
@@ -1768,14 +1768,14 @@ void VolumeFlipbookBaker::Cancel()
         m_fluidBake.Cancel();
         m_state = VolumeFlipbookBakeState::Cancelling;
         m_result = {};
-        m_result.message = "キャンセル中";
+        m_result.message = "Canceling";
         return;
     }
     m_encodeJob = {};
     m_fluidBake.Close();
     m_state = VolumeFlipbookBakeState::Idle;
     m_result = {};
-    m_result.message = "キャンセルしました";
+    m_result.message = "Canceled.";
     ReleaseCpuBuffers();
 }
 

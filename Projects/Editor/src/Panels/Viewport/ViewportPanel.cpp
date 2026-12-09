@@ -110,8 +110,8 @@ void RegisterViewportViewOperators(OperatorRegistry& registry)
         op.category = "Viewport";
         op.kind = configure ? OpKind::Action : OpKind::Query;
         op.dialog = OpDialog::NONE;
-        op.desc = "Scene View の Overlays (Colliders、Wheel Colliders、Grid、Skeleton、NavMesh など) と"
-                  "シーンアイコンの型別表示を照会・変更する。指定した項目だけ変更する。";
+        op.desc = "Queries and changes the Scene View Overlays (Colliders, Wheel Colliders, Grid, Skeleton, NavMesh, etc.) and "
+                  "the per-type display of scene icons. Only the specified items are changed.";
         if (configure) {
             for (const auto& toggle : OVERLAY_TOGGLES) {
                 op.params.push_back({toggle.key, OpParamType::Bool, toggle.label, false, {}});
@@ -161,7 +161,7 @@ void RegisterViewportViewOperators(OperatorRegistry& registry)
     input.label = "Inspect Game View Input";
     input.category = "Viewport";
     input.kind = OpKind::Query;
-    input.desc = "ゲーム入力の所有状態、カーソル設定、OSフォーカスを返す。";
+    input.desc = "Returns the game input ownership, cursor settings and OS focus.";
     input.exec = [](OpContext& context, const OpArgs&) {
         const auto state = core::Cursor::GetState();
         auto data = OpData::MakeObject();
@@ -200,7 +200,7 @@ void RegisterViewportViewOperators(OperatorRegistry& registry)
     control.label = "Control Game View Input";
     control.category = "Viewport";
     control.kind = OpKind::Action;
-    control.desc = "Game Viewをフォーカスするか、Play中のゲーム入力を取得・解放する。";
+    control.desc = "Focuses the Game View, or acquires/releases game input during Play.";
     OpParam action;
     action.name = "action";
     action.enumValues = {"focus", "acquire", "release"};
@@ -211,7 +211,7 @@ void RegisterViewportViewOperators(OperatorRegistry& registry)
         if (action == "focus") {
             ctx.requests.Post(request::FocusGameViewport{});
         } else if (!ctx.playMode || ctx.playMode->IsInEditor()) {
-            return OpResult::Err("PLAY_REQUIRED", "ゲーム入力はPlay中に操作できます。");
+            return OpResult::Err("PLAY_REQUIRED", "Game input can be operated during Play.");
         } else if (action == "acquire") {
             ctx.requests.Post(request::CaptureGameCursor{});
         } else if (action == "release") {

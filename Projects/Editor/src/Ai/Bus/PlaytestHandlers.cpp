@@ -46,10 +46,10 @@ OpResult DoPlaytestRun(BusCall& call)
 {
     editor::EditorContext& ctx = call.ctx;
     if (ctx.playtest == nullptr) {
-        return OpResult::Err("NO_PLAYTEST", "Playtest 実行器が未設定です");
+        return OpResult::Err("NO_PLAYTEST", "The Playtest runner is not set.");
     }
     if (ctx.playtest->IsRunning()) {
-        return OpResult::Err("PLAYTEST_BUSY", "別の Playtest が実行中です。scenario_status で終了を待つか scenario_cancel");
+        return OpResult::Err("PLAYTEST_BUSY", "Another Playtest is running. Wait for it to finish with scenario_status or use scenario_cancel.");
     }
 
     JsonValue scenario;
@@ -60,11 +60,11 @@ OpResult DoPlaytestRun(BusCall& call)
     } else {
         const std::string requested = StringField(call.payload, "path");
         if (!ResolveProjectFile(ctx, requested, scenarioFile, relative)) {
-            return OpResult::Err("BAD_PATH", "path (projectRoot 相対の .playtest.json) か scenario が必要です");
+            return OpResult::Err("BAD_PATH", "path (a .playtest.json relative to projectRoot) or scenario is required.");
         }
         std::ifstream stream(scenarioFile, std::ios::binary);
         if (!stream) {
-            return OpResult::Err("NOT_FOUND", "シナリオがありません: " + relative);
+            return OpResult::Err("NOT_FOUND", "Scenario not found: " + relative);
         }
         const std::string text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
         std::string parseError;
@@ -114,14 +114,14 @@ OpResult DoPlaytestRun(BusCall& call)
     result.Set("reportPath", JsonValue((outputDirectory / "report.json").generic_string()));
     // 同期で待てないことを明示する。待ち方を書かないと AI は即座に結果を読みに行く。
     result.Set("async", JsonValue(true));
-    result.Set("poll", JsonValue("scenario_status で state が running でなくなるまで確認してください"));
+    result.Set("poll", JsonValue("Keep checking with scenario_status until state is no longer running."));
     return OkJson(std::move(result));
 }
 
 OpResult DoPlaytestStatus(BusCall& call)
 {
     if (call.ctx.playtest == nullptr) {
-        return OpResult::Err("NO_PLAYTEST", "Playtest 実行器が未設定です");
+        return OpResult::Err("NO_PLAYTEST", "The Playtest runner is not set.");
     }
     return OkJson(call.ctx.playtest->Report());
 }
@@ -129,15 +129,15 @@ OpResult DoPlaytestStatus(BusCall& call)
 OpResult DoPlaytestCancel(BusCall& call)
 {
     if (call.ctx.playtest == nullptr) {
-        return OpResult::Err("NO_PLAYTEST", "Playtest 実行器が未設定です");
+        return OpResult::Err("NO_PLAYTEST", "The Playtest runner is not set.");
     }
     if (!call.ctx.playtest->IsRunning()) {
-        return OpResult::Err("NOT_RUNNING", "実行中の Playtest はありません");
+        return OpResult::Err("NOT_RUNNING", "No Playtest is running.");
     }
     if (call.dryRun) {
         return DryRunPreview(call.type);
     }
-    call.ctx.playtest->Cancel("playtest.cancel で中断");
+    call.ctx.playtest->Cancel("Cancel with playtest.cancel.");
     return OkJson(call.ctx.playtest->Report());
 }
 
@@ -171,15 +171,15 @@ OpResult DoInputRecord(BusCall& call)
 {
     editor::EditorContext& ctx = call.ctx;
     if (ctx.inputRecorder == nullptr || ctx.playMode == nullptr) {
-        return OpResult::Err("NO_RECORDER", "入力記録が未設定です");
+        return OpResult::Err("NO_RECORDER", "The input recorder is not set.");
     }
     const std::string action = StringField(call.payload, "action");
     if (action == "start") {
         if (ctx.playMode->IsInEditor()) {
-            return OpResult::Err("INVALID_PLAY_STATE", "記録は Play 中だけ開始できます");
+            return OpResult::Err("INVALID_PLAY_STATE", "Recording can be started only during Play.");
         }
         if (ctx.inputRecorder->IsRecording()) {
-            return OpResult::Err("ALREADY_RECORDING", "既に記録中です");
+            return OpResult::Err("ALREADY_RECORDING", "Already recording.");
         }
         if (call.dryRun) {
             return DryRunPreview(call.type + ":start");
@@ -190,10 +190,10 @@ OpResult DoInputRecord(BusCall& call)
         return OkJson(std::move(result));
     }
     if (action != "stop") {
-        return OpResult::Err("BAD_ARG", "action は start か stop です");
+        return OpResult::Err("BAD_ARG", "action must be start or stop.");
     }
     if (!ctx.inputRecorder->IsRecording()) {
-        return OpResult::Err("NOT_RECORDING", "記録していません");
+        return OpResult::Err("NOT_RECORDING", "Not recording.");
     }
 
     std::string requested = StringField(call.payload, "path");
@@ -208,7 +208,7 @@ OpResult DoInputRecord(BusCall& call)
     fs::path file;
     std::string relative;
     if (!ResolveProjectFile(ctx, requested, file, relative)) {
-        return OpResult::Err("BAD_PATH", "path は projectRoot 配下: " + requested);
+        return OpResult::Err("BAD_PATH", "path must be under projectRoot: " + requested);
     }
     if (call.dryRun) {
         return DryRunPreview(call.type + ":stop");
@@ -220,7 +220,7 @@ OpResult DoInputRecord(BusCall& call)
     fs::create_directories(file.parent_path(), ec);
     std::ofstream stream(file, std::ios::binary | std::ios::trunc);
     if (!stream) {
-        return OpResult::Err("WRITE_FAILED", "書けません: " + relative);
+        return OpResult::Err("WRITE_FAILED", "Cannot write: " + relative);
     }
     stream << text << '\n';
 
@@ -239,34 +239,34 @@ OpResult DoVisualCompare(BusCall& call)
 {
     editor::EditorContext& ctx = call.ctx;
     if (ctx.renderer == nullptr || ctx.resources == nullptr) {
-        return OpResult::Err("NO_RENDERER", "レンダラーが未初期化です");
+        return OpResult::Err("NO_RENDERER", "The renderer is not initialized.");
     }
     const std::string view = StringField(call.payload, "view").empty() ? std::string("game") : StringField(call.payload, "view");
     if (view != "game" && view != "scene") {
-        return OpResult::Err("BAD_ARG", "view は game か scene です");
+        return OpResult::Err("BAD_ARG", "view must be game or scene.");
     }
     const std::string baselineName = StringField(call.payload, "baseline");
     if (baselineName.empty() || baselineName.find("..") != std::string::npos) {
-        return OpResult::Err("BAD_ARG", "baseline (Tests/Golden 相対、拡張子なし) が必要です");
+        return OpResult::Err("BAD_ARG", "baseline (relative to Tests/Golden, without extension) is required.");
     }
 
     ctx.aiViewportRenderUntilFrame = std::max<std::uint64_t>(ctx.aiViewportRenderUntilFrame, fbzz::Time::frameCount + 8);
     const auto target = view == "game" ? call.state.gameViewportRT : call.state.sceneViewportRT;
     if (!target.IsValid()) {
-        return OpResult::Err("NO_VIEWPORT", view + " ビューの RT が未生成です");
+        return OpResult::Err("NO_VIEWPORT", view + " view RT has not been created.");
     }
     if (call.dryRun && ReadOption(call.payload, "updateBaseline")) {
         return DryRunPreview(call.type + ":updateBaseline");
     }
     const auto& source = ctx.viewportCaptureFrames[view == "game" ? 1 : 0];
     if (!CanReadCaptureFrame(ctx, source, target, 0)) {
-        return OpResult::Err("CAPTURE_NOT_READY", "CAPTURE_NOT_READY: 比較対象のビューが描画されるまで待ってください");
+        return OpResult::Err("CAPTURE_NOT_READY", "CAPTURE_NOT_READY: wait until the view to compare has been rendered.");
     }
     std::vector<uint8_t> png;
     uint32_t width = 0;
     uint32_t height = 0;
     if (!ctx.renderer->CaptureRenderTargetToPng(target, *ctx.resources, png, width, height) || png.empty()) {
-        return OpResult::Err("CAPTURE_FAILED", "撮影に失敗しました");
+        return OpResult::Err("CAPTURE_FAILED", "Capture failed.");
     }
 
     const fs::path baselinePath = fs::path(ctx.projectRoot) / "Tests" / "Golden" / (baselineName + ".png");
@@ -277,7 +277,7 @@ OpResult DoVisualCompare(BusCall& call)
 
     if (ReadOption(call.payload, "updateBaseline")) {
         if (!playtest::WriteBinaryFile(baselinePath, png)) {
-            return OpResult::Err("WRITE_FAILED", "基準画像を書けません");
+            return OpResult::Err("WRITE_FAILED", "Cannot write the baseline image.");
         }
         result.Set("status", JsonValue("updated"));
         return OkJson(std::move(result));
@@ -287,10 +287,10 @@ OpResult DoVisualCompare(BusCall& call)
     playtest::RgbaImage baseline;
     std::vector<uint8_t> baselineBytes;
     if (!playtest::DecodePng(png, actual)) {
-        return OpResult::Err("DECODE_FAILED", "撮影した PNG を解読できません");
+        return OpResult::Err("DECODE_FAILED", "Cannot decode the captured PNG.");
     }
     if (!playtest::ReadBinaryFile(baselinePath, baselineBytes) || !playtest::DecodePng(baselineBytes, baseline)) {
-        return OpResult::Err("NO_BASELINE", "基準画像がありません: " + baselinePath.generic_string() + " (updateBaseline=true で作る)");
+        return OpResult::Err("NO_BASELINE", "Baseline image not found: " + baselinePath.generic_string() + " (create it with updateBaseline=true)");
     }
 
     playtest::ImageDiffSettings settings;
@@ -299,7 +299,7 @@ OpResult DoVisualCompare(BusCall& call)
     }
     const playtest::ImageDiffResult diff = playtest::CompareImages(actual, baseline, settings);
     if (!diff.comparable) {
-        return OpResult::Err("SIZE_MISMATCH", "寸法が基準画像と違います");
+        return OpResult::Err("SIZE_MISMATCH", "The dimensions differ from the baseline image.");
     }
 
     result.Set("meanDiff", JsonValue(diff.meanDiff));

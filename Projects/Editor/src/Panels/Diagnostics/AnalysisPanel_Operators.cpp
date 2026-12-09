@@ -65,8 +65,8 @@ void RegisterProfilerViewOperators(OperatorRegistry& registry)
             op.label = op.id;
             op.category = "Profiler";
             op.kind = configure ? OpKind::Action : OpKind::Query;
-            op.desc = memory ? "タグ、フィルター、履歴チャートの軸設定を扱う。"
-                             : "カテゴリ、表示形式、履歴とスパイク検出の設定を扱う。";
+            op.desc = memory ? "Handles tag, filter and history chart axis settings."
+                             : "Handles category, display format, history and spike detection settings.";
             if (configure && memory) {
                 op.params = {
                     {"search", OpParamType::String, "Tag filter", false, {}},

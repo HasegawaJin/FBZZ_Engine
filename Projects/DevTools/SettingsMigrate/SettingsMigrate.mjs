@@ -97,7 +97,7 @@ export function MigrateProjectSettings(text) {
         const key = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line)?.[1];
 
         if (section === 'cursor' && (key === 'lock_mode' || key === 'visible')) {
-            changes.push(`[cursor] ${key} を削除 (拘束と表示はスクリプトが持つ)`);
+            changes.push(`[cursor] removed ${key} (scripts own confinement and visibility)`);
             continue;
         }
 
@@ -105,7 +105,7 @@ export function MigrateProjectSettings(text) {
             const value = ParseNumber(line);
             if (key === 'bgmVolume') legacyBgm = value;
             else legacySe = value;
-            changes.push(`[audio] ${key} を削除${hasBusTable ? ' ([[audio.bus]] があるため値は使われていなかった)' : ' ([[audio.bus]] へ移した)'}`);
+            changes.push(`[audio] removed ${key}${hasBusTable ? ' (the value was unused because [[audio.bus]] exists)' : ' (moved to [[audio.bus]])'}`);
             continue;
         }
 
@@ -113,7 +113,7 @@ export function MigrateProjectSettings(text) {
             const match = /^(\s*pipeline\s*=\s*)(['"])([^'"]*)\2(.*)$/.exec(line);
             const canonical = match ? PIPELINE_SPELLING.get(match[3]) : undefined;
             if (match && canonical) {
-                changes.push(`[render] pipeline ${match[3]} を ${canonical} へ`);
+                changes.push(`[render] pipeline ${match[3]} -> ${canonical}`);
                 output.push(`${match[1]}${match[2]}${canonical}${match[2]}${match[4]}`);
                 continue;
             }
@@ -197,10 +197,10 @@ function ConvertTypeFilter(lines, changes, where) {
     const index = KeyIndex(lines, 'type_filter');
     if (!hasMask && Number.isInteger(value) && value > 0 && value < 32) {
         lines[index] = lines[index].replace(/type_filter\s*=.*/, `type_filter_mask = ${2 ** value}`);
-        changes.push(`${where} type_filter ${value} を type_filter_mask ${2 ** value} へ`);
+        changes.push(`${where} type_filter ${value} -> type_filter_mask ${2 ** value}`);
     } else {
         lines.splice(index, 1);
-        changes.push(`${where} type_filter を削除`);
+        changes.push(`${where} removed type_filter`);
     }
 }
 
@@ -225,14 +225,14 @@ export function MigrateEditorSettings(sharedText, localText) {
             continue;
         }
         if (localRoots.has(block.root)) {
-            changes.push(`共有側の [${block.name}] を削除 (個人状態に同じセクションがある)`);
+            changes.push(`Removed shared [${block.name}] (the same section exists in the personal state)`);
             continue;
         }
         const trailing = local.blocks.at(-1);
         if (trailing && trailing.lines.at(-1)?.trim() !== '') trailing.lines.push('');
         local.blocks.push(block);
         movedAny = true;
-        changes.push(`共有側の [${block.name}] を個人状態へ移動`);
+        changes.push(`Moved shared [${block.name}] to the personal state`);
     }
     shared.blocks = keptShared;
     if (movedAny) {
@@ -256,7 +256,7 @@ export function MigrateEditorSettings(sharedText, localText) {
             ConvertTypeFilter(panel.lines, changes, '[[asset_browser.panels]]');
             const at = local.blocks.indexOf(browser) + 1;
             local.blocks.splice(at, 0, panel);
-            changes.push('[asset_browser] 直下のスカラーを [[asset_browser.panels]] へ');
+            changes.push('Moved the top-level scalars of [asset_browser] into [[asset_browser.panels]]');
         }
     }
     for (const block of local.blocks) {
@@ -269,7 +269,7 @@ export function MigrateEditorSettings(sharedText, localText) {
         const gizmos = KeyValue(view.lines, 'show_vfx_gizmos');
         if (gizmos !== undefined && KeyIndex(view.lines, 'show_flow_fields') < 0) {
             view.lines.splice(ContentEnd(view.lines), 0, `show_flow_fields = ${gizmos}`);
-            changes.push(`[view] show_flow_fields = ${gizmos} を追加 (旧設定は show_vfx_gizmos を引き継いでいた)`);
+            changes.push(`[view] added show_flow_fields = ${gizmos} (the old setting inherited show_vfx_gizmos)`);
         }
     }
 
@@ -302,7 +302,7 @@ export function MigrateLegacyBuildSettings(sharedText, legacyText) {
     const tail = last ?? { lines: shared.preamble };
     if (tail.lines.at(-1)?.trim() !== '') tail.lines.push('');
     shared.blocks.push(...blocks);
-    return { shared: Serialize(shared), changes: ['旧 BuildSettings.toml を [build] / [[build.scenes]] へ移動'] };
+    return { shared: Serialize(shared), changes: ['Moved the old BuildSettings.toml into [build] / [[build.scenes]]'] };
 }
 
 /** @brief 引数のファイル・フォルダーから ProjectSettings.toml と editor_settings.toml を集める。 */
@@ -323,7 +323,7 @@ function CollectTargets(inputs) {
         }
     };
     for (const input of inputs) {
-        if (!existsSync(input)) throw new Error(`見つかりません: ${input}`);
+        if (!existsSync(input)) throw new Error(`Not found: ${input}`);
         visit(input);
     }
     return targets;
@@ -368,7 +368,7 @@ function MigrateEditorFile(target, check) {
         localText = migrated.local;
         changes.push(...migrated.changes);
     } else if (/^\s*\[\[?\s*(?:profiler|camera|camera_bookmarks|scene|asset_browser|panels|console|animation_preview|inspector_sections|fluid_editor_state|sfx_editor)[\].]/m.test(sharedText)) {
-        changes.push('個人状態のセクションがあるが、<プロジェクト>/Assets/EditorConfig/ の外にあるため個人状態の移動は行わない');
+        changes.push('Personal-state sections exist, but the file is outside <project>/Assets/EditorConfig/, so they are not moved to the personal state');
     }
     let legacyDone = false;
     if (legacyPath && existsSync(legacyPath)) {
@@ -393,7 +393,7 @@ function Main(argv) {
     const check = argv.includes('--check');
     const inputs = argv.filter((argument) => !argument.startsWith('--'));
     if (inputs.length === 0) {
-        console.error('使い方: node SettingsMigrate.mjs [--check] <ファイルまたはフォルダー>...');
+        console.error('Usage: node SettingsMigrate.mjs [--check] <file or folder>...');
         return 2;
     }
 
@@ -407,7 +407,7 @@ function Main(argv) {
         console.log(`${target}`);
         for (const change of changes) console.log(`  - ${change}`);
     }
-    console.log(check ? `${pending} 件に変更が必要です。` : `${pending} 件を書き換えました。`);
+    console.log(check ? `${pending} file(s) need changes.` : `Rewrote ${pending} file(s).`);
     return check && pending > 0 ? 1 : 0;
 }
 

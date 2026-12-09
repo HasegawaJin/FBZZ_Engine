@@ -150,7 +150,7 @@ OpParam MakeSeedParam()
     OpParam param;
     param.name     = "seed";
     param.type     = OpParamType::Int;
-    param.desc     = "0 または省略で、呼ぶたびに違う結果になる";
+    param.desc     = "With 0 or omitted, each call gives a different result";
     param.required = false;
     param.defaultValue = OpValue{ 0 };
     param.hasRange = true;
@@ -174,14 +174,14 @@ void RegisterSfxOperators(OperatorRegistry& registry)
         op.id       = "sfx.load_preset";
         op.label    = "Load SFX Preset";
         op.category = "SFX";
-        op.desc     = "編集中の手続き効果音を、指定プリセットの基準パラメーターで置き換える。";
-        op.caution  = "編集中の未保存の値は失われる。";
+        op.desc     = "Replaces the procedural sound effect being edited with the base parameters of the specified preset.";
+        op.caution  = "Unsaved values being edited are lost.";
         op.kind     = OpKind::Action;
 
         OpParam presetParam;
         presetParam.name       = "preset";
         presetParam.type       = OpParamType::String;
-        presetParam.desc       = "プリセット名";
+        presetParam.desc       = "Preset name";
         presetParam.enumValues = PresetNames();
         op.params = { presetParam, MakeSeedParam() };
 
@@ -202,13 +202,13 @@ void RegisterSfxOperators(OperatorRegistry& registry)
         op.id       = "sfx.set_wave";
         op.label    = "Set SFX Wave";
         op.category = "SFX";
-        op.desc     = "基本波形を変える。Noise では startFrequency が「粗さ」として効く。";
+        op.desc     = "Changes the base waveform. With Noise, startFrequency acts as 'roughness'.";
         op.kind     = OpKind::Action;
 
         OpParam waveParam;
         waveParam.name       = "wave";
         waveParam.type       = OpParamType::String;
-        waveParam.desc       = "波形名";
+        waveParam.desc       = "Waveform name";
         waveParam.enumValues = { "sine", "square", "saw", "triangle", "noise" };
         op.params = { waveParam };
 
@@ -235,35 +235,35 @@ void RegisterSfxOperators(OperatorRegistry& registry)
         op.id       = "sfx.set_param";
         op.label    = "Set SFX Parameter";
         op.category = "SFX";
-        op.desc     = "編集中の手続き効果音のパラメーターを 1 つ書き換え、"
-                      "書き換え後の全パラメーターを返す。読み直す往復が要らない。";
+        op.desc     = "Rewrites one parameter of the procedural sound effect being edited,"
+                      "and returns all parameters after the rewrite. No round trip to re-read is needed.";
         op.kind     = OpKind::Action;
 
         OpParam nameParam;
         nameParam.name       = "name";
         nameParam.type       = OpParamType::String;
-        nameParam.desc       = "パラメーター名";
+        nameParam.desc       = "Parameter name";
         nameParam.enumValues = SpecFieldNames();
 
         // 許容範囲は name ごとに違い、1 つの range 宣言では表せないので exec 側で表を引いて弾く。
         OpParam valueParam;
         valueParam.name = "value";
         valueParam.type = OpParamType::Float;
-        valueParam.desc = "値。許容範囲は name ごとに異なり、外すと BAD_ARG になる";
+        valueParam.desc = "Value. The allowed range differs per name; going outside it gives BAD_ARG";
         op.params = { nameParam, valueParam };
 
         op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
             const std::string name = args.GetString("name");
             const SpecField* field = FindSpecField(name);
             if (!field) {
-                return OpResult::Err("BAD_ARG", "未知のパラメーター: " + name);
+                return OpResult::Err("BAD_ARG", "Unknown parameter: " + name);
             }
 
             const float value = args.GetFloat("value");
             if (value < field->min || value > field->max) {
                 // クランプせず弾く: 黙って丸めると受理値が指定値と食い違い、AI が誤った前提で次の一手を決める。
                 return OpResult::Err(
-                    "BAD_ARG", name + " の範囲は " + std::to_string(field->min) + " 〜 "
+                    "BAD_ARG", name + " must be within " + std::to_string(field->min) + " to "
                                    + std::to_string(field->max));
             }
             c.ctx.sfxEditorSpec.*(field->member) = value;
@@ -279,8 +279,8 @@ void RegisterSfxOperators(OperatorRegistry& registry)
         op.id       = "sfx.randomize";
         op.label    = "Randomize SFX";
         op.category = "SFX";
-        op.desc     = "全パラメーターをランダムに決め直す。当たりを引くための探索用。";
-        op.caution  = "編集中の未保存の値は失われる。";
+        op.desc     = "Re-randomizes all parameters. For exploring to find a good one.";
+        op.caution  = "Unsaved values being edited are lost.";
         op.kind     = OpKind::Action;
         op.params   = { MakeSeedParam() };
 
@@ -300,14 +300,14 @@ void RegisterSfxOperators(OperatorRegistry& registry)
         op.id       = "sfx.mutate";
         op.label    = "Mutate SFX";
         op.category = "SFX";
-        op.desc     = "現在の値を少しだけ揺らした派生を作る。"
-                      "同じ系統のバリエーションが欲しいときはこちら。";
+        op.desc     = "Creates a variation with the current values slightly perturbed."
+                      "Use this when you want a variation of the same kind.";
         op.kind     = OpKind::Action;
 
         OpParam amountParam;
         amountParam.name         = "amount";
         amountParam.type         = OpParamType::Float;
-        amountParam.desc         = "揺らし幅 0-1";
+        amountParam.desc         = "Perturbation amount 0-1";
         amountParam.required     = false;
         amountParam.defaultValue = OpValue{ 0.15f };
         amountParam.hasRange     = true;
@@ -331,11 +331,11 @@ void RegisterSfxOperators(OperatorRegistry& registry)
         op.id       = "sfx.preview";
         op.label    = "Preview SFX";
         op.category = "SFX";
-        op.desc     = "編集中の音を 1 度鳴らす。Play モードでなくても鳴る。";
+        op.desc     = "Plays the sound being edited once. It plays even outside Play mode.";
         op.kind     = OpKind::Action;
         op.exec     = [](OpContext& c, const OpArgs&) -> OpResult {
             if (!core::Application::Get().GetAudioManager()) {
-                return OpResult::Err("NO_AUDIO", "オーディオデバイスが初期化されていません");
+                return OpResult::Err("NO_AUDIO", "The audio device is not initialized.");
             }
             PreviewSpec(c.ctx.sfxEditorSpec);
             return OpResult::Ok();
@@ -349,17 +349,17 @@ void RegisterSfxOperators(OperatorRegistry& registry)
         op.id       = "sfx.inspect";
         op.label    = "Inspect SFX";
         op.category = "SFX";
-        op.desc     = "編集中 (または path 指定の .synth) のパラメーターと、合成結果の"
-                      "特徴量を返す。AI は音を聴けないため、brightnessHz (明るさ) / "
-                      "rmsAmplitude (体感音量) / timeToPeakSeconds (打撃感) / "
-                      "zeroCrossingHz (ノイズ性) を手がかりに調整する。"
-                      "clippedRatio が 0 より大きいなら amplitude が過大。";
+        op.desc     = "Returns the parameters of the sound being edited (or of the .synth given by path) and"
+                      "features of the synthesized result. Since an AI cannot listen, tune using brightnessHz (brightness) / "
+                      "rmsAmplitude (perceived loudness) / timeToPeakSeconds (impact feel) / "
+                      "zeroCrossingHz (noisiness) as cues."
+                      "If clippedRatio is greater than 0, amplitude is too large.";
         op.kind     = OpKind::Query;
 
         OpParam pathParam;
         pathParam.name     = "path";
         pathParam.type     = OpParamType::String;
-        pathParam.desc     = "省略時は編集中の下書き";
+        pathParam.desc     = "Defaults to the draft being edited";
         pathParam.required = false;
         op.params = { pathParam };
 
@@ -374,7 +374,7 @@ void RegisterSfxOperators(OperatorRegistry& registry)
                 asset::SynthAsset loaded;
                 const std::string resolved = asset::AssetManager::ResolveAssetPath(path);
                 if (!asset::LoadSynthAssetFromFile(resolved.empty() ? path : resolved, loaded)) {
-                    return OpResult::Err("ASSET_NOT_FOUND", ".synth を読めません: " + path);
+                    return OpResult::Err("ASSET_NOT_FOUND", "Cannot read the .synth: " + path);
                 }
                 spec   = loaded.spec;
                 source = path;
@@ -398,15 +398,15 @@ void RegisterSfxOperators(OperatorRegistry& registry)
         op.id       = "sfx.save";
         op.label    = "Save SFX";
         op.category = "SFX";
-        op.desc     = "編集中の音を .synth へ保存する。path を渡すと保存先を変え、"
-                      "以後の編集対象もそちらへ移る。";
+        op.desc     = "Saves the sound being edited to a .synth. If path is given, the save destination changes,"
+                      "and later edits target that file.";
         // ファイル I/O。Undo には載せない
         op.kind     = OpKind::Action;
 
         OpParam pathParam;
         pathParam.name     = "path";
         pathParam.type     = OpParamType::String;
-        pathParam.desc     = "保存先 (\"Assets/Sounds/laser.synth\")。省略時は現在の編集対象";
+        pathParam.desc     = "Save destination (\"Assets/Sounds/laser.synth\"). Defaults to the current edit target";
         pathParam.required = false;
         op.params = { pathParam };
 
@@ -416,14 +416,14 @@ void RegisterSfxOperators(OperatorRegistry& registry)
             const std::string target = requested.empty()
                 ? c.ctx.sfxEditorPath : ResolveSavePath(c.ctx, requested);
             if (target.empty()) {
-                return OpResult::Err("NO_PATH", "保存先が決まっていません");
+                return OpResult::Err("NO_PATH", "The save destination is not decided.");
             }
 
             asset::SynthAsset asset;
             asset.spec       = c.ctx.sfxEditorSpec;
             asset.presetName = c.ctx.sfxEditorPresetName;
             if (!asset::SaveSynthAssetToFile(target, asset)) {
-                return OpResult::Err("WRITE_FAILED", "保存できません: " + target);
+                return OpResult::Err("WRITE_FAILED", "Cannot save: " + target);
             }
 
             c.ctx.sfxEditorPath  = target;
@@ -441,26 +441,26 @@ void RegisterSfxOperators(OperatorRegistry& registry)
         op.id       = "sfx.export_wav";
         op.label    = "Export SFX to .wav";
         op.category = "SFX";
-        op.desc     = "編集中の音を .wav へ焼き出す。保存先は .synth と同じ場所・同じ名前。";
+        op.desc     = "Bakes the sound being edited to a .wav. The destination is the same location and name as the .synth.";
         op.kind     = OpKind::Action;
         op.poll     = hasSavePath;
         op.exec     = [](OpContext& c, const OpArgs&) -> OpResult {
             if (c.ctx.sfxEditorPath.empty()) {
-                return OpResult::Err("NO_PATH", "先に .synth を保存してください");
+                return OpResult::Err("NO_PATH", "Save the .synth first.");
             }
 
             audio::WaveFormat fmt{};
             const std::vector<uint8_t> pcm = audio::Render(c.ctx.sfxEditorSpec, fmt);
             const std::vector<uint8_t> wav = audio::EncodeWav(pcm.data(), pcm.size(), fmt);
             if (wav.empty()) {
-                return OpResult::Err("EMPTY", "無音のため書き出すものがありません");
+                return OpResult::Err("EMPTY", "Nothing to export because it is silent.");
             }
 
             const std::string target =
                 c.ctx.sfxEditorPath.substr(0, c.ctx.sfxEditorPath.rfind('.')) + ".wav";
             if (!util::file_io::WriteBinary(util::path_util::FromUtf8(target),
                                                wav.data(), wav.size())) {
-                return OpResult::Err("WRITE_FAILED", "書き出せません: " + target);
+                return OpResult::Err("WRITE_FAILED", "Cannot export: " + target);
             }
 
             OpData data = OpData::MakeObject();
