@@ -235,21 +235,19 @@ void WaterPatchBatcher::Flush()
 }
 }
 
-void VisitWaterPatchDraws(const RenderWaterInput& input, RenderPassContext& ctx, bool countStatistics,
-    bool enableInstances, const WaterDrawSink& submit, const Camera* cameraOverride,
-    uint32_t viewportHeight, bool allowFarOcean, const Camera* lodCameraOverride,
-    bool enableGpuGeometry, bool allowStrip)
+void VisitWaterPatchDraws(const RenderWaterInput& input, RenderPassContext& ctx,
+    const WaterDrawOptions& drawOptions, const WaterDrawSink& submit)
 {
     // 水面のパッチを選んで (WaterPatchVisitor)、同じ形のパッチを束ね (WaterPatchBatcher)、束ごとに描画コールバック (submit) を呼ぶ。色の描画・媒質のアトラス・選択マスクなど、水面を描くすべてのパスが共通で使う入口。
-    WaterPatchBatcher batcher(input, ctx, enableInstances, enableGpuGeometry, submit);
+    WaterPatchBatcher batcher(input, ctx, drawOptions.enableInstances, drawOptions.enableGpuGeometry, submit);
     WaterPatchVisitOptions options;
-    options.countStatistics = countStatistics;
-    options.cameraOverride = cameraOverride;
-    options.viewportHeight = viewportHeight;
-    options.allowFarOcean = allowFarOcean;
-    options.lodCameraOverride = lodCameraOverride;
+    options.countStatistics = drawOptions.countStatistics;
+    options.cameraOverride = drawOptions.cameraOverride;
+    options.viewportHeight = drawOptions.viewportHeight;
+    options.allowFarOcean = drawOptions.allowFarOcean;
+    options.lodCameraOverride = drawOptions.lodCameraOverride;
     options.gpuCulling = batcher.UsesGpuCulling();
-    options.useStrip = batcher.UsesStrip(allowStrip);
+    options.useStrip = batcher.UsesStrip(drawOptions.allowStrip);
     WaterPatchVisitor visitor(input, ctx, options);
     visitor.Visit([&](ResourceHandle<BufferTag> vertexBuffer, const WaterRasterIndices& patchIndices, const WaterCB& cb,
         const math::Vector3& low, const math::Vector3& high) {

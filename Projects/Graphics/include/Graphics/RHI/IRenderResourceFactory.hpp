@@ -41,6 +41,14 @@ enum class RenderTargetTextureKind : uint8_t {
     Depth,
 };
 
+/// @brief 空キューブマップの畳み込み (BakeSkyLight) の出力寸法とサンプル数。
+struct SkyLightBakeParams {
+    uint32_t irradianceSize = 0; ///< 拡散用 irradiance キューブの一辺 [px]。
+    uint32_t prefilterSize = 0; ///< 反射用 prefilter キューブの一辺 [px]。
+    uint32_t prefilterMips = 0; ///< prefilter の mip 数 (粗さの段数)。
+    uint32_t sampleCount = 0; ///< 畳み込み 1 画素あたりのサンプル数。
+};
+
 class IRenderResourceFactory {
 public:
     virtual ~IRenderResourceFactory() = default;
@@ -51,8 +59,7 @@ public:
     /// @note       抽象 IRenderer は入口だけ提供する。返した ITexture は呼び出し側が
     /// @note       TextureStore::Register で所有する。未対応なら false。
     virtual bool BakeSkyLight(ResourceHandle<RenderTargetTag>, ResourceManager&,
-                              uint32_t, uint32_t,
-                              uint32_t, uint32_t,
+                              const SkyLightBakeParams&,
                               std::unique_ptr<ITexture>&,
                               std::unique_ptr<ITexture>&) { return false; }
 

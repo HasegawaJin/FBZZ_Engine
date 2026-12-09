@@ -156,8 +156,17 @@ private:
     void PushPrimitive(std::vector<DebugDrawVertex>& batch, const DebugDrawVertex* vertices, size_t count);
     void AddSegmentTo(bool depthTested, const math::Vector3& a, const math::Vector3& b, const math::Vector4& color);
     void AddSegment(const math::Vector3& a, const math::Vector3& b, const math::Vector4& color);
-    void AddArc(const math::Vector3& center, const math::Vector3& axis1, const math::Vector3& axis2,
-                float radius, const math::Vector4& color, float fromAngle, float toAngle, int segments);
+    /// @brief 円弧の形 (axis1 / axis2 が張る平面上、fromAngle から toAngle [rad] を segments 本の線分に分ける)。
+    struct ArcShape {
+        math::Vector3 center; ///< 円の中心。
+        math::Vector3 axis1; ///< 角度 0 の方向の単位ベクトル。
+        math::Vector3 axis2; ///< 角度 π/2 の方向の単位ベクトル。
+        float radius = 0.0f; ///< 半径。
+        float fromAngle = 0.0f; ///< 開始角 [rad]。
+        float toAngle = 0.0f; ///< 終了角 [rad]。
+        int segments = 1; ///< 線分の本数。
+    };
+    void AddArc(const ArcShape& arc, const math::Vector4& color);
     void AddCircle(const math::Vector3& center, const math::Vector3& axis1, const math::Vector3& axis2,
                    float radius, const math::Vector4& color);
     void AddFilledTriangle(const math::Vector3& a, const math::Vector3& b, const math::Vector3& c,

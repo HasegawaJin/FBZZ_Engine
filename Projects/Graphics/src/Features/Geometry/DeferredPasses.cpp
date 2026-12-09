@@ -114,6 +114,234 @@ void ApplyDirectLightmaps(RenderPassContext& context, const DrawCall& lighting, 
 
 }
 
+namespace {
+/// GBuffer パス 1 回ぶんの共有状態。メッシュ項目ごとの描画関数が、同じ値を読み書きするためにまとめる。
+struct GBufferPassState {
+    RenderPassContext& ctx;                          ///< 描画の文脈。
+    const RenderInputs& input;                       ///< 描画するシーンの入力。
+    ResourceHandle<StructuredBufferTag> arguments;   ///< GPU 遮蔽判定の描画引数。使わないビューでは無効。
+    const std::vector<uint32_t>& occlusionArguments; ///< 項目ごとの間接描画引数の番号。UINT32_MAX は引数なし。
+    const std::vector<bool>& occluderItems;          ///< 遮蔽物を描いた項目の表。
+    bool occluderDepthReady = false;                 ///< 遮蔽物の深度が用意できているか。
+    PerFrameCB frame{};                              ///< このパスのカメラ定数。
+    MeshletClusterView clusterView{};                ///< メッシュレットのクラスター LOD 判定に使うビュー情報。
+    GpuHiZ clusterHierarchy;                         ///< メッシュレットの遮蔽判定に使う Hi-Z。
+    ResourceHandle<ConstantBufferTag> materialCB;    ///< 材質パラメーターを書き込む共有の定数バッファ (96 バイト)。
+    std::array<uint8_t, 96> boundParameters{};       ///< 直前に b2 へ束縛した材質パラメーター。同じ値なら再利用する。
+    ResourceHandle<ConstantBufferTag> parameterBuffer; ///< 直前に b2 へ束縛した定数バッファ。
+};
+
+/// GPU インスタンシング (同じメッシュを 1 回の描画命令でまとめて描く方式) が視錐台カリングを GPU で行える条件。満たすなら、CPU の可視判定を一部省く。
+bool CanCullFrustumOnGpu(RenderPassContext& ctx, const RenderObject& object, bool skinned, bool hasOcclusionArguments)
+{
+    return !hasOcclusionArguments && !skinned && object.boundsRadius > 0 && object.lodDither == 0
+        && (ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INDIRECT
+            || ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INSTANCE_INDIRECT) && ctx.settings.gpuInstancing
+        && ctx.info.SupportsIndirectDraw() && ctx.resources.Get(ctx.handles.gbufferInstancedShader);
+}
+
+/// スキンド (骨で変形する) 項目が描けるか。材質が有効で、変形済み・準備済みの頂点か、頂点シェーダーでスキニングできる頂点が要る。
+bool CanDrawSkinnedItem(const RenderPassHandles& h, const RenderMeshItem& item)
+{
+    const auto& geometry = item.Geometry();
+    return item.material.valid && (geometry.preparedSkinning || geometry.deformedVertexBuffer.IsValid()
+        || (geometry.skinningVertexBuffer.IsValid() && h.gbufferSkinnedShader.IsValid()));
+}
+
+/// GBuffer へ描くメッシュ項目を集める。見えない物 (カリングで外れる物)、GBuffer の経路ではない材質は除く。
+std::vector<MeshEntry> CollectGBufferQueue(const GBufferPassState& s, bool skinned)
+{
+    auto& ctx = s.ctx;
+    std::vector<MeshEntry> queue;
+    for (const auto& object : s.input.Objects()) {
+        if (object.skinned != skinned || !object.colorEligible || !MatchesView(ctx, object)) {
+            continue;
+        }
+        if (!skinned) {
+            const auto& item = s.input.items[object.firstItem];
+            if (!HasColorGeometry(item) || renderer::ResolveGeometryRoute(item.material.capabilities, true)
+                != renderer::GeometryRoute::GBuffer) {
+                continue;
+            }
+            ++ctx.statsTotalObjects;
+        }
+        if (!IsRenderObjectVisible(ctx, object, CanCullFrustumOnGpu(ctx, object, skinned, s.arguments.IsValid()))) {
+            continue;
+        }
+        for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
+            const auto& item = s.input.items[i];
+            if (!item.visible || !item.Geometry().indexBuffer.IsValid() ||
+                renderer::ResolveGeometryRoute(item.material.capabilities, true) != renderer::GeometryRoute::GBuffer) {
+                continue;
+            }
+            if (skinned && !CanDrawSkinnedItem(ctx.handles, item)) {
+                continue;
+            }
+            queue.push_back({ &object, &item, (object.sortPosition - ctx.camera.m_position).LengthSq(),
+                MakeMarkedGBufferParams(item.material) });
+        }
+    }
+    return queue;
+}
+
+/// 描く順に並べる。不透明は手前から奥へ (距離の近い順)。手前を先に描くと、奥の画素が深度テストで省かれ、無駄な塗りつぶしが減る。
+/// 続いて、材質のパラメーターが同じ物が連続するように並べ直す。同じ値が続けば、定数バッファの更新と描画のまとめ (バッチ) が減らせる。
+void SortGBufferQueue(std::vector<MeshEntry>& queue, bool skinned)
+{
+    if (!skinned) {
+        std::sort(queue.begin(), queue.end(), [](const MeshEntry& a, const MeshEntry& b) {
+            return a.distanceSquared < b.distanceSquared;
+        });
+    }
+    // 不透明材質は正規化した最終値で整列するため、値が同じ個体別バッファは同じ材質グループにまとまる。DrawCall は各バインドを検証する。
+    std::stable_sort(queue.begin(), queue.end(), [](const MeshEntry& a, const MeshEntry& b) {
+        if (a.params != b.params) {
+            return a.params < b.params;
+        }
+        return a.item->Geometry().vertexBuffer.id < b.item->Geometry().vertexBuffer.id;
+    });
+}
+
+/// 頂点シェーダーでスキニングするか。変形済み・準備済みの頂点が無いスキンド項目だけが、骨のパレットを GPU の頂点シェーダーで適用する。
+bool UsesVertexSkinning(const RenderMeshItem& item, bool skinned)
+{
+    return skinned && !item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid();
+}
+
+/// 描画コールの頂点・インデックス・シェーダーを決める。スキンドの準備済み出力を束縛できなければ false。
+bool BindGBufferGeometry(const RenderPassHandles& h, const MeshEntry& entry, bool skinned, DrawCall& dc)
+{
+    const auto& item = *entry.item;
+    // 頂点バッファを決める。スキンドで変形済みの頂点があればそれを使う。骨のパレットを GPU の頂点シェーダーで適用する場合は、元の頂点を使う。
+    dc.vertexBuffer = skinned ? (item.Geometry().deformedVertexBuffer.IsValid()
+        ? item.Geometry().deformedVertexBuffer : item.Geometry().skinningVertexBuffer) : item.Geometry().vertexBuffer;
+    if (skinned && !BindPreparedSkinningOutput(item, dc)) {
+        return false;
+    }
+    dc.indexBuffer = item.Geometry().indexBuffer;
+    dc.indexCount = item.Geometry().indexCount;
+    dc.vertexCount = item.Geometry().vertexCount;
+    dc.shader = UsesVertexSkinning(item, skinned) ? h.gbufferSkinnedShader : h.gbufferShader;
+    if (skinned && item.Geometry().deformedVertexBuffer.IsValid()) {
+        dc.deformationSource = item.Geometry().skinningVertexBuffer;
+    }
+    return true;
+}
+
+/// PSO・カメラ・材質の定数を設定する。材質の定数は、前の項目と値が同じなら同じバッファを使い続け、違うときだけ溜まったバッチを出して中身を更新する。
+void BindGBufferMaterial(GBufferPassState& s, InstanceBatcher& batcher, const MeshEntry& entry, DrawCall& dc)
+{
+    const auto& material = entry.item->material;
+    dc.pipelineState = MaterialPipeline(s.ctx, material);
+    dc.constantBuffers[cb::CAMERA] = s.ctx.handles.frameCB;
+    if (!material.valid) {
+        return;
+    }
+    const auto& params = entry.params;
+    if (!s.parameterBuffer.IsValid() || params != s.boundParameters) {
+        batcher.Flush();
+        s.parameterBuffer = material.directGBufferParams && params == material.gbufferParams
+            && s.ctx.resources.Get(material.paramsBuffer) ? material.paramsBuffer
+            : renderer::ResourceHandle<renderer::ConstantBufferTag>{};
+        if (!s.parameterBuffer.IsValid()) {
+            s.ctx.resources.Update(s.materialCB, params.data(), params.size());
+            s.parameterBuffer = s.materialCB;
+        }
+        s.boundParameters = params;
+    }
+    dc.constantBuffers[cb::MATERIAL] = s.parameterBuffer;
+}
+
+/// 骨のパレット・風の定数・拡張グラフィックスの定数・材質のテクスチャを描画コールへ結び付ける。
+void BindGBufferObjectInputs(RenderPassContext& ctx, const MeshEntry& entry, bool skinned, DrawCall& dc)
+{
+    // 頂点シェーダーでスキニングするなら、骨のパレットを渡す。葉が風で揺れる物には、風の定数も渡す。
+    if (UsesVertexSkinning(*entry.item, skinned)) {
+        dc.constantBuffers[cb::SKINNING] = entry.object->skinningPalette;
+        BindGpuBonePalette(dc, *entry.object);
+    }
+    if (entry.object->leafWindBoundsPadding > 0.0f) {
+        dc.constantBuffers[cb::POSTPROC] = MeshletWindFrame(ctx);
+    }
+    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
+    // 材質のテクスチャ (色・法線など) をスロットへ結び付ける。
+    const auto& material = entry.item->material;
+    for (size_t i = 0; i < material.textures.size(); ++i) {
+        dc.textures[i] = material.textures[i];
+    }
+}
+
+/// GPU の遮蔽判定の結果がある項目は、間接描画 (GPU が決めた引数で描く) で 1 つずつ描く。描いたら true。
+bool TrySubmitGBufferIndirect(GBufferPassState& s, InstanceBatcher& batcher, const MeshEntry& entry, size_t itemIndex, DrawCall& dc)
+{
+    if (!s.arguments.IsValid() || itemIndex >= s.occlusionArguments.size() || s.occlusionArguments[itemIndex] == UINT32_MAX) {
+        return false;
+    }
+    auto& ctx = s.ctx;
+    batcher.Flush();
+    const auto constants = ObjectConstants(*entry.object);
+    ctx.resources.Update(ctx.handles.objectCB, &constants, sizeof(constants));
+    dc.constantBuffers[cb::OBJECT] = ctx.handles.objectCB;
+    (void)BindMeshOcclusionArguments(ctx, s.input, itemIndex, s.arguments, dc);
+    SubmitCounted(ctx, dc);
+    batcher.InvalidateObjectConstants();
+    return true;
+}
+
+/// メッシュシェーダー経路なら、メッシュレット (メッシュを小さな塊に分けた物) として描けるかを試す。描けるならその描画を提出して true。
+bool TrySubmitGBufferMeshlet(GBufferPassState& s, InstanceBatcher& batcher, const MeshEntry& entry, bool skinned, size_t itemIndex,
+    const DrawCall& dc)
+{
+    auto& ctx = s.ctx;
+    // メッシュ選択が失敗してもインスタンスが Hi-Z を使う場合、初期描画項目はインデックス付きの面を保持する。
+    const bool seeded = s.occluderDepthReady && ctx.renderInputs.get() == &s.input
+        && itemIndex < s.occluderItems.size() && s.occluderItems[itemIndex];
+    if (seeded || ctx.settings.geometryDrawMode != GeometryDrawMode::MESH_SHADER) {
+        return false;
+    }
+    renderer::DrawCall meshCall = dc;
+    const bool clusterEligible = CanUseGBufferClusterLod(*entry.object, *entry.item);
+    auto objectClusterView = s.clusterView;
+    if (skinned) {
+        objectClusterView.skinDisplacement = entry.object->skinClusterDisplacement;
+    }
+    const MeshletDrawRequest meshRequest{s.frame.viewProjection, entry.object->world, MeshletDrawPass::GBUFFER,
+        *entry.item, skinned, ctx.frustumCullingEnabled, false,
+        clusterEligible ? &objectClusterView : nullptr, &s.clusterHierarchy};
+    if (!TryPrepareMeshletDraw(ctx.resources, ctx.info, ctx.resourceOps, meshRequest, meshCall)) {
+        return false;
+    }
+    batcher.Flush();
+    const renderer::PerObjectCB objectCB = ObjectConstants(*entry.object);
+    ctx.resources.Update(ctx.handles.objectCB, &objectCB, sizeof(objectCB));
+    meshCall.constantBuffers[cb::OBJECT] = ctx.handles.objectCB;
+    SubmitMeshletDraw(ctx, meshCall, MeshletDrawPass::GBUFFER);
+    batcher.InvalidateObjectConstants();
+    return true;
+}
+
+/// 並べたメッシュ項目 1 つについて、描画コールを組み立てて提出する (またはバッチ処理器へ追加する)。
+/// 遮蔽判定の引数があれば間接描画、メッシュシェーダー経路ならメッシュレット、どちらでもなければバッチ処理器へ追加して、同じ設定のものをまとめて描く。
+void SubmitGBufferEntry(GBufferPassState& s, InstanceBatcher& batcher, const MeshEntry& entry, bool skinned)
+{
+    renderer::DrawCall dc;
+    if (!BindGBufferGeometry(s.ctx.handles, entry, skinned, dc)) {
+        return;
+    }
+    BindGBufferMaterial(s, batcher, entry, dc);
+    BindGBufferObjectInputs(s.ctx, entry, skinned, dc);
+    const size_t itemIndex = entry.item - s.input.items.data();
+    if (TrySubmitGBufferIndirect(s, batcher, entry, itemIndex, dc)
+        || TrySubmitGBufferMeshlet(s, batcher, entry, skinned, itemIndex, dc)) {
+        return;
+    }
+    // どの経路にもならなかった項目は、バッチ処理器へ追加する。
+    const auto bounds = RenderBounds(s.ctx, *entry.object);
+    batcher.Add(dc, ObjectConstants(*entry.object), {bounds.center.x, bounds.center.y, bounds.center.z,
+        bounds.radius > 0 ? bounds.radius : -1.0f});
+}
+}
+
 /// @name GBuffer パス
 void ExecuteGBufferPass(RenderPassContext& ctx)
 {
@@ -129,25 +357,23 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
     // GPU 遮蔽の作業領域は、遮蔽を使うビューだけが引く。項目ごとのループの外で 1 度だけ参照を取る。
     const std::vector<uint32_t> noArguments;
     const std::vector<bool> noItems;
-    const auto& occlusionArguments = ctx.gpuOcclusionEnabled
-        ? ctx.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS) : noArguments;
-    const auto& occluderItems = ctx.gpuOcclusionEnabled ? ctx.Res().Blackboard(bbkey::OCCLUDER_ITEMS) : noItems;
-    const bool occluderDepthReady = ctx.gpuOcclusionEnabled && ctx.Res().Blackboard(bbkey::OCCLUDER_DEPTH_READY);
+    GBufferPassState state{ctx, input, arguments,
+        ctx.gpuOcclusionEnabled ? ctx.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS) : noArguments,
+        ctx.gpuOcclusionEnabled ? ctx.Res().Blackboard(bbkey::OCCLUDER_ITEMS) : noItems};
+    state.occluderDepthReady = ctx.gpuOcclusionEnabled && ctx.Res().Blackboard(bbkey::OCCLUDER_DEPTH_READY);
     // 描き込み先を GBuffer に切り替え、全チャンネルを 0 で消去する。前フレームの内容が残らないようにするため。
     ctx.commands.SetRenderTarget(ctx.Res().Target(resname::GBUFFER), resources);
     ctx.commands.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
     // カメラの定数 (ビュー・射影行列、TAA ジッター) を作る。メッシュシェーダー経路では、クラスターの LOD 判定に使うビュー情報も用意する。
-    const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
-    MeshletClusterView clusterView{};
-    GpuHiZ clusterHierarchy;
+    state.frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     if (ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER) {
-        clusterView = {ctx.camera.GetGpuProjectionMatrix() * frame.view, ctx.width, ctx.height};
+        state.clusterView = {ctx.camera.GetGpuProjectionMatrix() * state.frame.view, ctx.width, ctx.height};
         if (ctx.isDeferred) {
-            clusterHierarchy = ReadViewGpuHiZ(ctx);
+            state.clusterHierarchy = ReadViewGpuHiZ(ctx);
         }
     }
     // フレーム・ライト・影の定数を GPU へ書き込む。後の描画コールは、これらを定数バッファとして読む。
-    resources.Update(h.frameCB, &frame, sizeof(frame));
+    resources.Update(h.frameCB, &state.frame, sizeof(state.frame));
     resources.Update(h.lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));
     UpdateShadowConstants(ctx);
     UpdatePunctualShadowConstants(ctx);
@@ -159,6 +385,7 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
     if (!resources.Get(materialCB)) {
         materialCB = resources.Buffers().CreateConstant(96);
     }
+    state.materialCB = materialCB;
     if (!resources.Get(materialCB)) {
         return;
     }
@@ -166,156 +393,17 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
     // 整列済みの値グループは b2 を共有する。ビュー所有の代替バッファを更新する前に前グループの描画を確定し、キューの更新が入力バイト列を所有する。
     // ネイティブ Submit は後続の順序付き更新より先に CB の内容を転送領域へ写す。材質スロットのバッファは変更しない。
     /// @see Docs/design/runtime-workset-optimization.md GBuffer材質の同値共有。
-    std::array<uint8_t, 96> boundParameters{};
-    renderer::ResourceHandle<renderer::ConstantBufferTag> parameterBuffer;
     // 通常のメッシュと、スキンド (骨で変形する) メッシュを別々の組として処理する。
     for (bool skinned : { false, true }) {
-        // 描くメッシュ項目を集める。見えない物 (カリングで外れる物)、GBuffer の経路ではない材質は除く。
-        std::vector<MeshEntry> queue;
-        for (const auto& object : input.Objects()) {
-            if (object.skinned != skinned || !object.colorEligible || !MatchesView(ctx, object)) {
-                continue;
-            }
-            if (!skinned) {
-                const auto& item = input.items[object.firstItem];
-                if (!HasColorGeometry(item) || renderer::ResolveGeometryRoute(item.material.capabilities, true)
-                    != renderer::GeometryRoute::GBuffer) {
-                    continue;
-                }
-                ++ctx.statsTotalObjects;
-            }
-            // GPU インスタンシング (同じメッシュを 1 回の描画命令でまとめて描く方式) が視錐台カリングを GPU で行える条件。満たすなら、CPU の可視判定を一部省く。
-            const bool gpuFrustum = !arguments.IsValid() && !skinned && object.boundsRadius > 0 && object.lodDither == 0
-                && (ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INDIRECT
-                    || ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INSTANCE_INDIRECT) && ctx.settings.gpuInstancing
-                && ctx.info.SupportsIndirectDraw() && resources.Get(h.gbufferInstancedShader);
-            if (!IsRenderObjectVisible(ctx, object, gpuFrustum)) {
-                continue;
-            }
-            for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
-                const auto& item = input.items[i];
-                if (!item.visible || !item.Geometry().indexBuffer.IsValid() ||
-                    renderer::ResolveGeometryRoute(item.material.capabilities, true) != renderer::GeometryRoute::GBuffer) {
-                    continue;
-                }
-                if (skinned && (!item.material.valid || (!item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid() &&
-                    (!item.Geometry().skinningVertexBuffer.IsValid() || !h.gbufferSkinnedShader.IsValid())))) {
-                    continue;
-                }
-                queue.push_back({ &object, &item, (object.sortPosition - ctx.camera.m_position).LengthSq(),
-                    MakeMarkedGBufferParams(item.material) });
-            }
-        }
-        // 不透明は手前から奥へ並べる (距離の近い順)。手前を先に描くと、奥の画素が深度テストで省かれ、無駄な塗りつぶしが減る。
-        if (!skinned) {
-            std::sort(queue.begin(), queue.end(), [](const MeshEntry& a, const MeshEntry& b) {
-                return a.distanceSquared < b.distanceSquared;
-            });
-        }
-        // 続いて、材質のパラメーターが同じ物が連続するように並べ直す。同じ値が続けば、定数バッファの更新と描画のまとめ (バッチ) が減らせる。
-        // 不透明材質は正規化した最終値で整列するため、値が同じ個体別バッファは同じ材質グループにまとまる。DrawCall は各バインドを検証する。
-        std::stable_sort(queue.begin(), queue.end(), [](const MeshEntry& a, const MeshEntry& b) {
-            if (a.params != b.params) {
-                return a.params < b.params;
-            }
-            return a.item->Geometry().vertexBuffer.id < b.item->Geometry().vertexBuffer.id;
-        });
+        auto queue = CollectGBufferQueue(state, skinned);
+        SortGBufferQueue(queue, skinned);
         // インスタンシングのバッチ処理器を用意する。同じ設定の描画を溜めて、まとめて 1 回で描く。
-        const auto gpuFrustum = math::Frustum::FromViewProjection(frame.viewProjection);
+        const auto gpuFrustum = math::Frustum::FromViewProjection(state.frame.viewProjection);
         InstanceBatcher batcher(ctx, h.gbufferShader,
             ctx.settings.gpuInstancing ? h.gbufferInstancedShader : renderer::ResourceHandle<renderer::ShaderTag>{}, false, &gpuFrustum);
-        // 並べた順に描く。オブジェクトの定数を書き込み、描画コールを組み立て、必要なら屈折の色を結び付け、遮蔽判定の引数を結び付けてから提出する。
         // 並べたメッシュ項目ごとに、描画コールを組み立てて提出する。
         for (const auto& entry : queue) {
-            const auto& item = *entry.item;
-            const auto& material = item.material;
-            renderer::DrawCall dc;
-            // 頂点バッファを決める。スキンドで変形済みの頂点があればそれを使う。骨のパレットを GPU の頂点シェーダーで適用する場合は、元の頂点を使う。
-            dc.vertexBuffer = skinned ? (item.Geometry().deformedVertexBuffer.IsValid()
-                ? item.Geometry().deformedVertexBuffer : item.Geometry().skinningVertexBuffer) : item.Geometry().vertexBuffer;
-            if (skinned && !BindPreparedSkinningOutput(item, dc)) {
-                continue;
-            }
-            dc.indexBuffer = item.Geometry().indexBuffer;
-            dc.indexCount = item.Geometry().indexCount;
-            dc.vertexCount = item.Geometry().vertexCount;
-            const bool vertexSkinning = skinned && !item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid();
-            dc.shader = vertexSkinning ? h.gbufferSkinnedShader : h.gbufferShader;
-            if (skinned && item.Geometry().deformedVertexBuffer.IsValid()) {
-                dc.deformationSource = item.Geometry().skinningVertexBuffer;
-            }
-            // PSO とカメラの定数を設定する。材質の定数は、前の項目と値が同じなら同じバッファを使い続け、違うときだけ溜まったバッチを出して中身を更新する。
-            dc.pipelineState = MaterialPipeline(ctx, material);
-            dc.constantBuffers[cb::CAMERA] = h.frameCB;
-            if (material.valid) {
-                const auto& params = entry.params;
-                if (!parameterBuffer.IsValid() || params != boundParameters) {
-                    batcher.Flush();
-                    parameterBuffer = material.directGBufferParams && params == material.gbufferParams
-                        && resources.Get(material.paramsBuffer) ? material.paramsBuffer
-                        : renderer::ResourceHandle<renderer::ConstantBufferTag>{};
-                    if (!parameterBuffer.IsValid()) {
-                        resources.Update(materialCB, params.data(), params.size());
-                        parameterBuffer = materialCB;
-                    }
-                    boundParameters = params;
-                }
-                dc.constantBuffers[cb::MATERIAL] = parameterBuffer;
-            }
-            // 頂点シェーダーでスキニングするなら、骨のパレットを渡す。葉が風で揺れる物には、風の定数も渡す。
-            if (vertexSkinning) {
-                dc.constantBuffers[cb::SKINNING] = entry.object->skinningPalette;
-                BindGpuBonePalette(dc, *entry.object);
-            }
-            if (entry.object->leafWindBoundsPadding > 0.0f) {
-                dc.constantBuffers[cb::POSTPROC] = MeshletWindFrame(ctx);
-            }
-            dc.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
-            // 材質のテクスチャ (色・法線など) をスロットへ結び付ける。
-            for (size_t i = 0; i < material.textures.size(); ++i) {
-                dc.textures[i] = material.textures[i];
-            }
-
-            // GPU の遮蔽判定の結果がある項目は、間接描画 (GPU が決めた引数で描く) で 1 つずつ描く。
-            const size_t itemIndex = &item - input.items.data();
-            if (arguments.IsValid() && itemIndex < occlusionArguments.size()
-                && occlusionArguments[itemIndex] != UINT32_MAX) {
-                batcher.Flush();
-                const auto constants = ObjectConstants(*entry.object);
-                resources.Update(h.objectCB, &constants, sizeof(constants));
-                dc.constantBuffers[cb::OBJECT] = h.objectCB;
-                (void)BindMeshOcclusionArguments(ctx, input, itemIndex, arguments, dc);
-                SubmitCounted(ctx, dc);
-                batcher.InvalidateObjectConstants();
-                continue;
-            }
-            // メッシュシェーダー経路なら、メッシュレット (メッシュを小さな塊に分けた物) として描けるかを試す。描けるならその描画を提出して次の項目へ。
-            // メッシュ選択が失敗してもインスタンスが Hi-Z を使う場合、初期描画項目はインデックス付きの面を保持する。
-            const bool seeded = occluderDepthReady && ctx.renderInputs.get() == &input
-                && itemIndex < occluderItems.size() && occluderItems[itemIndex];
-            if (!seeded && ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER) {
-                renderer::DrawCall meshCall = dc;
-                const bool clusterEligible = CanUseGBufferClusterLod(*entry.object, item);
-                auto objectClusterView = clusterView;
-                if (skinned) {
-                    objectClusterView.skinDisplacement = entry.object->skinClusterDisplacement;
-                }
-                if (TryPrepareMeshletDraw(resources, ctx.info, ctx.resourceOps, frame.viewProjection,
-                    entry.object->world, MeshletDrawPass::GBUFFER, item, skinned, meshCall,
-                    ctx.frustumCullingEnabled, false, clusterEligible ? &objectClusterView : nullptr, &clusterHierarchy)) {
-                    batcher.Flush();
-                    const renderer::PerObjectCB objectCB = ObjectConstants(*entry.object);
-                    resources.Update(h.objectCB, &objectCB, sizeof(objectCB));
-                    meshCall.constantBuffers[cb::OBJECT] = h.objectCB;
-                    SubmitMeshletDraw(ctx, meshCall, MeshletDrawPass::GBUFFER);
-                    batcher.InvalidateObjectConstants();
-                    continue;
-                }
-            }
-            // どの経路にもならなかった項目は、バッチ処理器へ追加する。同じ設定のものがまとめて描かれる。
-            const auto bounds = RenderBounds(ctx, *entry.object);
-            batcher.Add(dc, ObjectConstants(*entry.object), {bounds.center.x, bounds.center.y, bounds.center.z,
-                bounds.radius > 0 ? bounds.radius : -1.0f});
+            SubmitGBufferEntry(state, batcher, entry, skinned);
         }
         batcher.Flush();
     }
@@ -355,73 +443,67 @@ void ExecuteDeferredDepthCopyPass(RenderPassContext& ctx)
     renderer.Submit(dc, resources);
 }
 
-/// @name Deferred ライティング (フルスクリーン PBR)
-void ExecuteDeferredLightingPass(RenderPassContext& ctx, bool reflectionSource)
-{
-    // Deferred のライティングパス。GBuffer の情報から画素ごとに光の計算 (PBR: 物理に基づく反射) を行い、結果を HDR バッファへ書く。
-    // フルスクリーン描画 (画面全体を覆う 1 枚の三角形) を使い、影・IBL (空の光を環境として使う照明)・AO・反射・ライトプローブなどを 1 回で合成する。
-    auto& renderer  = ctx.commands;
-    auto& resources = ctx.resources;
-    auto& h         = ctx.handles;
-    const auto& rs  = ctx.settings;
+namespace {
+/// Deferred ライティングが AO (アンビエントオクルージョン) として使うテクスチャと強さ。
+struct LightingAmbientOcclusion {
+    ResourceHandle<TextureTag> texture; ///< AO テクスチャ。使わなければ無効。
+    float intensity = 0.0f;             ///< シェーダーが乗算する強さ。0 なら乗算しない。
+};
 
-    // Sky 色・深度を保持したまま上書きするため SetRenderTarget のみ (Clear しない)。
-    renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
-    // AO 入力の選択: GTAO が有効ならそれを、無ければ SSAO を DeferredLighting の AO として供給する。DeferredLighting は AO テクスチャ (TEX_SSAO=t9) を ssaoIntensity>0 のとき乗算する 1 経路設計のため、GTAO もこの共通経路に流し込む。
-    // GTAO.cs は出力に gtaoIntensity を織り込み済みのため、二重適用を避けて ssaoIntensity=1.0 で「そのまま乗算」する。SSAO は raw 出力なので intensity をここで適用する。
-    // アンビエントオクルージョン (AO: 隅など光が回り込みにくい場所を暗くする効果) の入力を選ぶ。GTAO が有効ならそれを使い、無ければ SSAO を使う。水中では使わない。
+/// AO 入力の選択: GTAO が有効ならそれを、無ければ SSAO を DeferredLighting の AO として供給する。水中では使わない。
+/// DeferredLighting は AO テクスチャ (TEX_SSAO=t9) を ssaoIntensity>0 のとき乗算する 1 経路設計のため、GTAO もこの共通経路に流し込む。
+/// GTAO.cs は出力に gtaoIntensity を織り込み済みのため、二重適用を避けて ssaoIntensity=1.0 で「そのまま乗算」する。SSAO は raw 出力なので intensity をここで適用する。
+LightingAmbientOcclusion SelectLightingAmbientOcclusion(RenderPassContext& ctx)
+{
+    const auto& rs = ctx.settings;
+    LightingAmbientOcclusion ao;
     const bool underwater = ctx.Environment().underwater.enabled;
     const bool gtaoActive = rs.IsGtaoActive() && ctx.Res().Texture(resname::GTAO_RESULT).IsValid();
-    renderer::ResourceHandle<renderer::TextureTag> aoTex{};
-    float aoIntensity = 0.0f;
     if (gtaoActive && !underwater) {
-        aoTex       = ctx.Res().Texture(resname::GTAO_RESULT);
-        aoIntensity = 1.0f;
+        ao.texture = ctx.Res().Texture(resname::GTAO_RESULT);
+        ao.intensity = 1.0f;
     } else if (ctx.ssaoEnabled && !underwater) {
-        aoTex       = ctx.Res().Texture(resname::SSAO);
-        aoIntensity = rs.postProcess.ambientOcclusion.intensity;
+        ao.texture = ctx.Res().Texture(resname::SSAO);
+        ao.intensity = rs.postProcess.ambientOcclusion.intensity;
     }
+    return ao;
+}
 
-    // 反射の使い方 (レイトレーシング・画面空間・従来) を、シェーダーへの定数で伝える。結果は、このパスより前に記録されたかどうかで決まる。
-    PostProcCB lightingPostData{};
-    lightingPostData.ssaoIntensity = aoIntensity;
-    // 最終の照明はレイ反射の記録結果を読む。反射ソースの照明はレイ反射より前に走るので、計画の値を見る。
+/// ライティングが使う反射の状態 (レイトレーシング・画面空間・従来のどれを使うか)。
+struct LightingReflectionState {
+    bool rayRecorded = false;               ///< レイ反射が記録される (ライトマップの寄与を置き換える) か。
+    bool rayActive = false;                 ///< レイ反射の結果を読むか。
+    bool ssrActive = false;                 ///< 画面空間反射の結果を読むか。
+    ResourceHandle<TextureTag> ssrResult;   ///< 画面空間反射の結果。
+    float resolveStage = 0.0f;              ///< シェーダーへ渡す反射解決の段階 (ReflectionResolveStage の値)。
+};
+
+/// 反射の使い方を、このパスより前に記録されたかどうかで決める。
+/// 最終の照明はレイ反射の記録結果を読む。反射ソースの照明はレイ反射より前に走るので、計画の値を見る。
+LightingReflectionState ResolveLightingReflection(RenderPassContext& ctx, bool reflectionSource)
+{
+    LightingReflectionState state;
     const bool rayReflectionDispatched = !reflectionSource && ctx.rayReflectionPlanned
         && ctx.Res().Blackboard(bbkey::RAY_REFLECTION_DISPATCHED);
-    const bool rayReflectionRecorded = reflectionSource ? ctx.rayReflectionPlanned : rayReflectionDispatched;
-    const bool rayReflectionActive = rayReflectionDispatched && resources.Get(ctx.handles.rayReflectionResult);
-    lightingPostData.rayReflectionEnabled = rayReflectionActive ? 1.0f : 0.0f;
+    state.rayRecorded = reflectionSource ? ctx.rayReflectionPlanned : rayReflectionDispatched;
+    state.rayActive = rayReflectionDispatched && ctx.resources.Get(ctx.handles.rayReflectionResult);
     const bool reflectionResolveActive = ctx.externalReflectionResolvePlanned && !reflectionSource;
-    const auto ssrResult = ctx.IsScreenFirstReflectionPlanned() && !reflectionSource && ctx.Res().Blackboard(bbkey::SSR_DISPATCH_RECORDED)
+    state.ssrResult = ctx.IsScreenFirstReflectionPlanned() && !reflectionSource && ctx.Res().Blackboard(bbkey::SSR_DISPATCH_RECORDED)
         ? ctx.Res().Texture(resname::SSR_RESULT) : ResourceHandle<TextureTag>{};
-    const bool reflectionSsrActive = ssrResult == h.ssrResult && resources.Get(ssrResult);
-    lightingPostData.reflectionResolveEnabled = static_cast<float>(reflectionSource
+    state.ssrActive = state.ssrResult == ctx.handles.ssrResult && ctx.resources.Get(state.ssrResult);
+    state.resolveStage = static_cast<float>(reflectionSource
         ? ReflectionResolveStage::SOURCE : (reflectionResolveActive
             ? ReflectionResolveStage::FINAL : ReflectionResolveStage::LEGACY));
-    lightingPostData.reflectionSsrEnabled = reflectionSsrActive ? 1.0f : 0.0f;
-    resources.Update(h.postprocCB, &lightingPostData, sizeof(PostProcCB));
+    return state;
+}
 
-    // ライティングのシェーダーか GBuffer が無ければ描けない。
-    if (!h.deferredLightingShader.IsValid() || !ctx.Res().Target(resname::GBUFFER).IsValid()) {
-        return;
-    }
-
-    renderer::DrawCall dc;
-    // 描画コールを組み立てる。頂点数 3 は、全画面を覆う 1 枚の大きな三角形を描くため。
-    dc.shader             = h.deferredLightingShader;
-    dc.pipelineState      = h.postprocPSO;
-    dc.vertexCount        = 3;
-    dc.constantBuffers[cb::CAMERA] = h.frameCB;
-    dc.constantBuffers[cb::LIGHT] = h.lightCB;
-    dc.constantBuffers[cb::SHADOW] = h.shadowCB;
-    dc.constantBuffers[cb::POSTPROC] = h.postprocCB;
-    // b8: iblIntensity など IBL パラメータを含む AdvancedGraphicsCB
-    // iblIntensity == 0.0 のとき HLSL は IBL テクスチャをサンプルせず fallback ambient を使う
-    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
-    // 水中の媒質 (水の濁りや色) の情報があれば、その表とアトラスを渡す。無ければ空にして、前の描画の値を引かないようにする。
+/// 水中の媒質 (水の濁りや色) の情報があれば、その表とアトラスを渡す。無ければ空にして、前の描画の値を引かないようにする。
+void BindLightingWaterMedium(RenderPassContext& ctx, DrawCall& dc)
+{
+    auto& h = ctx.handles;
     const auto mediumAtlas = IsWaterMediumActive(ctx) && h.waterMediumAtlasRT
         && h.waterMediumAtlasRT->IsValid()
-        ? resources.RenderTargets().GetColorTexture(*h.waterMediumAtlasRT, 0)
+        ? ctx.resources.RenderTargets().GetColorTexture(*h.waterMediumAtlasRT, 0)
         : renderer::ResourceHandle<renderer::TextureTag>{};
     if (IsWaterMediumActive(ctx) && h.waterMediumTable.IsValid() && mediumAtlas.IsValid()) {
         dc.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = h.waterMediumTable;
@@ -430,6 +512,20 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx, bool reflectionSource)
         dc.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = {};
         dc.textures[srv::WATER_MEDIUM_ATLAS] = {};
     }
+}
+
+/// ライティングの描画コールへ、定数バッファ・水中媒質・クラスターライティング・点光源の影を結び付ける。
+void BindLightingBuffers(RenderPassContext& ctx, DrawCall& dc)
+{
+    auto& h = ctx.handles;
+    dc.constantBuffers[cb::CAMERA] = h.frameCB;
+    dc.constantBuffers[cb::LIGHT] = h.lightCB;
+    dc.constantBuffers[cb::SHADOW] = h.shadowCB;
+    dc.constantBuffers[cb::POSTPROC] = h.postprocCB;
+    // b8: iblIntensity など IBL パラメータを含む AdvancedGraphicsCB
+    // iblIntensity == 0.0 のとき HLSL は IBL テクスチャをサンプルせず fallback ambient を使う
+    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
+    BindLightingWaterMedium(ctx, dc);
     // b9 + t29/t30: クラスタライティング。Legacy モードのときは束縛しない。b9 が未束縛だと clusterLightMode が 0 (= Legacy) として読まれ、シェーダーは b3 の固定長配列へフォールバックするため従来と完全に同じ経路になる。
     // クラスターライティング (画面を小さな区画に分けて、区画ごとに当たる光のリストを持つ方式) の資源を結び付ける。旧方式のときは結び付けない。
     if (ctx.Lighting().clusterLightMode != ClusterLightMode::Legacy) {
@@ -444,47 +540,94 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx, bool reflectionSource)
     // 供給経路 (Legacy / Clustered) によらず束縛する。
     // 点光源・スポットライトの影と、ライトクッキーのテクスチャを結び付ける。
     if (h.punctualShadowCB.IsValid()) {
+        auto& targets = ctx.resources.RenderTargets();
         dc.constantBuffers[cb::PUNCTUAL_SHADOW] = h.punctualShadowCB;
-        dc.textures[srv::PUNCTUAL_SHADOW]        = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
-        dc.textures[srv::LIGHT_COOKIE]        = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
+        dc.textures[srv::PUNCTUAL_SHADOW]        = targets.GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
+        dc.textures[srv::LIGHT_COOKIE]        = targets.GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
     }
-    // GBuffer の各チャンネル・深度・影・AO・接触影・IBL・ライトプローブ (空間の光を記録した点) のテクスチャを、シェーダーのスロットへ結び付ける。
-    dc.textures[srv::GBUFFER0]        = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::GBUFFER), 0);
-    dc.textures[srv::GBUFFER1]        = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::GBUFFER), 1);
+}
+
+/// GBuffer の各チャンネル・深度・影・AO・接触影・IBL・反射・ライトプローブ (空間の光を記録した点) のテクスチャを、シェーダーのスロットへ結び付ける。
+void BindLightingTextures(RenderPassContext& ctx, const LightingAmbientOcclusion& ao, const LightingReflectionState& reflection, DrawCall& dc)
+{
+    auto& h = ctx.handles;
+    auto& targets = ctx.resources.RenderTargets();
+    const auto gbuffer = ctx.Res().Target(resname::GBUFFER);
+    dc.textures[srv::GBUFFER0]        = targets.GetColorTexture(gbuffer, 0);
+    dc.textures[srv::GBUFFER1]        = targets.GetColorTexture(gbuffer, 1);
     // Deferred の t3 は材質の emissive texture ではなく、GBuffer に保持した線形 HDR emission。
-    dc.textures[srv::EMISSIVE]        = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::GBUFFER), 2);
-    dc.textures[srv::DEPTH]        = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
-    dc.textures[srv::SHADOW]        = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
+    dc.textures[srv::EMISSIVE]        = targets.GetColorTexture(gbuffer, 2);
+    dc.textures[srv::DEPTH]        = targets.GetDepthTexture(gbuffer);
+    dc.textures[srv::SHADOW]        = targets.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     // TEX_SSAO スロット: GTAO(優先) or SSAO の AO テクスチャ
-    dc.textures[srv::SSAO]        = aoTex;
+    dc.textures[srv::SSAO]        = ao.texture;
     // TEX_CONTACT_SHADOW: 有効時のみ接触影マスクを供給。無効時は未バインド (シェーダーが
     // contactShadowStrength>0 のガードでサンプルを回避する)。
-    dc.textures[srv::CONTACT_SHADOW]       = (rs.contactShadow.enabled && ctx.Res().Texture(resname::CONTACT_SHADOW_RESULT).IsValid())
+    dc.textures[srv::CONTACT_SHADOW]       = (ctx.settings.contactShadow.enabled && ctx.Res().Texture(resname::CONTACT_SHADOW_RESULT).IsValid())
         ? ctx.Res().Texture(resname::CONTACT_SHADOW_RESULT)
         : renderer::ResourceHandle<renderer::TextureTag>{};
     dc.textures[srv::IBL_IRRADIANCE]       = h.iblIrradiance;
     dc.textures[srv::IBL_PREFILTER]       = h.iblPrefilter;
     dc.textures[srv::IBL_BRDF_LUT]       = h.iblBrdfLut;
     // t20 はこのパスと Composite のレイ反射用。無効時は b5 の gate で読まない。
-    if (rayReflectionActive) {
-        dc.textures[srv::RAY_REFLECTION] = ctx.handles.rayReflectionResult;
+    if (reflection.rayActive) {
+        dc.textures[srv::RAY_REFLECTION] = h.rayReflectionResult;
     }
-    if (reflectionSsrActive) {
-        dc.textures[srv::SCREEN_REFLECTION] = ssrResult;
+    if (reflection.ssrActive) {
+        dc.textures[srv::SCREEN_REFLECTION] = reflection.ssrResult;
     }
     // TEX_LIGHT_PROBE_SH / _OUTER: 無効ハンドルなら未束縛 (b8 の probeVolumes[i].intensity が 0 で引かない)
     dc.textures[srv::LIGHT_PROBE_SH]       = h.lightProbeSH[0];
     dc.textures[srv::LIGHT_PROBE_SH_OUTER]       = h.lightProbeSH[1];
     dc.indirectReadTextures = { h.lightProbeVisibility[0], h.lightProbeVisibility[1] };
+}
+}
+
+/// @name Deferred ライティング (フルスクリーン PBR)
+void ExecuteDeferredLightingPass(RenderPassContext& ctx, bool reflectionSource)
+{
+    // Deferred のライティングパス。GBuffer の情報から画素ごとに光の計算 (PBR: 物理に基づく反射) を行い、結果を HDR バッファへ書く。
+    // フルスクリーン描画 (画面全体を覆う 1 枚の三角形) を使い、影・IBL (空の光を環境として使う照明)・AO・反射・ライトプローブなどを 1 回で合成する。
+    auto& renderer  = ctx.commands;
+    auto& resources = ctx.resources;
+    auto& h         = ctx.handles;
+
+    // Sky 色・深度を保持したまま上書きするため SetRenderTarget のみ (Clear しない)。
+    renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+    // アンビエントオクルージョン (AO: 隅など光が回り込みにくい場所を暗くする効果) の入力を選ぶ。
+    const auto ao = SelectLightingAmbientOcclusion(ctx);
+
+    // 反射の使い方 (レイトレーシング・画面空間・従来) を、シェーダーへの定数で伝える。結果は、このパスより前に記録されたかどうかで決まる。
+    PostProcCB lightingPostData{};
+    lightingPostData.ssaoIntensity = ao.intensity;
+    const auto reflection = ResolveLightingReflection(ctx, reflectionSource);
+    lightingPostData.rayReflectionEnabled = reflection.rayActive ? 1.0f : 0.0f;
+    lightingPostData.reflectionResolveEnabled = reflection.resolveStage;
+    lightingPostData.reflectionSsrEnabled = reflection.ssrActive ? 1.0f : 0.0f;
+    resources.Update(h.postprocCB, &lightingPostData, sizeof(PostProcCB));
+
+    // ライティングのシェーダーか GBuffer が無ければ描けない。
+    if (!h.deferredLightingShader.IsValid() || !ctx.Res().Target(resname::GBUFFER).IsValid()) {
+        return;
+    }
+
+    renderer::DrawCall dc;
+    // 描画コールを組み立てる。頂点数 3 は、全画面を覆う 1 枚の大きな三角形を描くため。
+    dc.shader             = h.deferredLightingShader;
+    dc.pipelineState      = h.postprocPSO;
+    dc.vertexCount        = 3;
+    BindLightingBuffers(ctx, dc);
+    BindLightingTextures(ctx, ao, reflection, dc);
     renderer.Submit(dc, resources);
+    // ステンシルシャドウ (形から作る影) があれば、その影を重ね、最後に直接ライトマップを加算する。
     if (ctx.Lighting().stencilLight.w > 0.0f && DrawStencilShadowVolumes(ctx)) {
         lightingPostData.stencilShadowStrength = ctx.Lighting().stencilLight.w;
         resources.Update(h.postprocCB, &lightingPostData, sizeof(lightingPostData));
         dc.pipelineState = ctx.resources.Lifetime().AcquireOwnedSystem<ShadowResources>().stencilShadePso;
         renderer.Submit(dc, resources);
     }
-    ApplyDirectLightmaps(ctx, dc, rayReflectionRecorded);
-    if (reflectionSsrActive) {
+    ApplyDirectLightmaps(ctx, dc, reflection.rayRecorded);
+    if (reflection.ssrActive) {
         ctx.Res().Blackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED) = true;
     }
 }
@@ -567,67 +710,71 @@ private:
     bool m_captureAttempted = false; ///< 退避失敗時もこのパスの残りの面では取り直さない。
 };
 
-void SubmitForwardRoute(RenderPassContext& ctx, renderer::GeometryRoute route, bool waterfalls = false)
+/// 描画物の可視判定。Forward の前段で既に数えた統計を二重に数えないよう、必要な場合は統計を巻き戻して判定する。
+bool IsForwardObjectVisible(RenderPassContext& ctx, renderer::GeometryRoute route, const RenderObject& object)
 {
-    // Forward 描画の指定の経路 (不透明か透明か) のメッシュを集め、並べ替えて提出する。
-    // Deferred で描けない材質 (透明・特殊なシェーダー) は、GBuffer ではなくこの経路で、ライティングを材質のシェーダーが直接行う。
-    const auto sceneOwner = ctx.renderInputs;
-    const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
-    // GPU の遮蔽判定の結果は、不透明の経路でだけ使う。
-    const auto arguments = route == GeometryRoute::ForwardOpaque && ctx.gpuOcclusionEnabled
-        ? ctx.Res().StructuredBuffer(OCCLUSION_DRAW_ARGUMENTS) : ResourceHandle<StructuredBufferTag>{};
+    if (route == renderer::GeometryRoute::ForwardTransparent && (!ctx.isDeferred || object.skinned)) {
+        CullStatsRollback rollback(ctx);
+        return IsRenderObjectVisible(ctx, object);
+    }
+    return IsRenderObjectVisible(ctx, object);
+}
+
+/// 描画物 1 つぶんを、可視判定を通ったら queue へ追加する。滝かどうか、色の描画対象か、現在のビューか、経路が合うかを確かめる。
+void AppendForwardObject(RenderPassContext& ctx, const RenderInputs& input, renderer::GeometryRoute route, bool waterfalls,
+    const RenderObject& object, std::vector<MeshEntry>& queue)
+{
+    if ((object.waterfallFarIndexStart != 0) != waterfalls || !object.colorEligible || !MatchesView(ctx, object)) {
+        return;
+    }
+    if (route == renderer::GeometryRoute::ForwardOpaque && object.skinned) {
+        ++ctx.statsTotalObjects;
+    }
+    const auto first = input.items.begin() + object.firstItem;
+    const auto last = first + object.itemCount;
+    if (std::none_of(first, last, [&](const auto& item) {
+        return HasColorGeometry(item) && renderer::ResolveGeometryRoute(item.material.capabilities, ctx.isDeferred) == route;
+    })) {
+        return;
+    }
+    if (ctx.isDeferred && !object.skinned) {
+        ++ctx.statsTotalObjects;
+    }
+    if (!IsForwardObjectVisible(ctx, route, object)) {
+        return;
+    }
+    for (auto it = first; it != last; ++it) {
+        const auto& item = *it;
+        if (!HasColorGeometry(item) || !item.material.valid || !item.material.shader.IsValid()
+            || renderer::ResolveGeometryRoute(item.material.capabilities, ctx.isDeferred) != route) {
+            continue;
+        }
+        queue.push_back({&object, &item, (object.sortPosition - ctx.camera.m_position).LengthSq()});
+    }
+}
+
+/// 指定の経路 (不透明か透明か) で描くメッシュ項目を集める。滝だけを描くときは、滝の物のリストだけを調べる。
+std::vector<MeshEntry> CollectForwardQueue(RenderPassContext& ctx, const RenderInputs& input, renderer::GeometryRoute route, bool waterfalls)
+{
     std::vector<MeshEntry> queue;
-    // 描画物 1 つぶんを、可視判定を通ったら queue へ追加する関数。滝かどうか、色の描画対象か、現在のビューか、経路が合うかを確かめる。
-    const auto append = [&](const RenderObject& object) {
-        if ((object.waterfallFarIndexStart != 0) != waterfalls || !object.colorEligible || !MatchesView(ctx, object)) {
-            return;
-        }
-        if (route == renderer::GeometryRoute::ForwardOpaque && object.skinned) {
-            ++ctx.statsTotalObjects;
-        }
-        const auto first = input.items.begin() + object.firstItem;
-        const auto last = first + object.itemCount;
-        if (std::none_of(first, last, [&](const auto& item) {
-            return HasColorGeometry(item) && renderer::ResolveGeometryRoute(item.material.capabilities, ctx.isDeferred) == route;
-        })) {
-            return;
-        }
-        if (ctx.isDeferred && !object.skinned) {
-            ++ctx.statsTotalObjects;
-        }
-        // Forward の前段で既に数えた統計を二重に数えないよう、必要な場合は統計を巻き戻して可視判定する。
-        const bool visible = [&] {
-            if (route == renderer::GeometryRoute::ForwardTransparent && (!ctx.isDeferred || object.skinned)) {
-                CullStatsRollback rollback(ctx);
-                return IsRenderObjectVisible(ctx, object);
-            }
-            return IsRenderObjectVisible(ctx, object);
-        }();
-        if (!visible) {
-            return;
-        }
-        for (auto it = first; it != last; ++it) {
-            const auto& item = *it;
-            if (!HasColorGeometry(item) || !item.material.valid || !item.material.shader.IsValid()
-                || renderer::ResolveGeometryRoute(item.material.capabilities, ctx.isDeferred) != route) {
-                continue;
-            }
-            queue.push_back({&object, &item, (object.sortPosition - ctx.camera.m_position).LengthSq()});
-        }
-    };
     const auto objects = input.Objects();
     if (waterfalls) {
         for (const auto index : input.View().waterfallObjects) {
             if (index < objects.size()) {
-                append(objects[index]);
+                AppendForwardObject(ctx, input, route, waterfalls, objects[index], queue);
             }
         }
-    } else {
-        for (const auto& object : objects) {
-            append(object);
-        }
+        return queue;
     }
-    // 描画順を決める。まず材質の描画キュー (renderQueue) の番号の小さい順。同じキューでは、透明は奥から手前 (後ろの物を先に描かないと、合成結果が正しくならない)、不透明は手前から奥へ並べる。距離も同じなら、決まった順になるように識別子で並べる。
+    for (const auto& object : objects) {
+        AppendForwardObject(ctx, input, route, waterfalls, object, queue);
+    }
+    return queue;
+}
+
+/// 描画順を決める。まず材質の描画キュー (renderQueue) の番号の小さい順。同じキューでは、透明は奥から手前 (後ろの物を先に描かないと、合成結果が正しくならない)、不透明は手前から奥へ並べる。距離も同じなら、決まった順になるように識別子で並べる。
+void SortForwardQueue(std::vector<MeshEntry>& queue, renderer::GeometryRoute route)
+{
     std::sort(queue.begin(), queue.end(), [route](const MeshEntry& a, const MeshEntry& b) {
         if (a.item->material.renderQueue != b.item->material.renderQueue) {
             return a.item->material.renderQueue < b.item->material.renderQueue;
@@ -639,6 +786,41 @@ void SubmitForwardRoute(RenderPassContext& ctx, renderer::GeometryRoute route, b
         return std::tie(a.object->sourceIndex, a.object->sourceGeneration, a.item->Geometry().materialSlot, a.item->Geometry().sourceSubmesh)
             < std::tie(b.object->sourceIndex, b.object->sourceGeneration, b.item->Geometry().materialSlot, b.item->Geometry().sourceSubmesh);
     });
+}
+
+/// 滝は、遠くから見る用の粗い形と、近くで見る用の細かい形が、インデックスバッファの途中で分かれている。
+/// 画面上の直径が約 170 ピクセルより小さければ遠景用だけ、大きければ近景用だけを描くように、描画範囲を狭める。
+void SelectWaterfallLodRange(const RenderPassContext& ctx, const RenderObject& object, float projectionY,
+    const math::Vector3& viewForward, DrawCall& draw)
+{
+    const auto farStart = object.waterfallFarIndexStart;
+    if (farStart >= draw.indexCount) {
+        return;
+    }
+    const float frontDepth = math::Vector3::Dot(object.boundsCenter - ctx.camera.m_position, viewForward)
+        - object.boundsRadius;
+    const float divisor = IsOrthographicProjection(ctx.camera.m_projection) ? 1.0f
+        : (std::max)(frontDepth, ctx.camera.m_near);
+    const float diameterPx = object.boundsRadius * projectionY * static_cast<float>(ctx.height) / divisor;
+    if (diameterPx < 170.0f) {
+        draw.startIndex = farStart;
+        draw.indexCount -= farStart;
+    } else {
+        draw.indexCount = farStart;
+    }
+}
+
+void SubmitForwardRoute(RenderPassContext& ctx, renderer::GeometryRoute route, bool waterfalls = false)
+{
+    // Forward 描画の指定の経路 (不透明か透明か) のメッシュを集め、並べ替えて提出する。
+    // Deferred で描けない材質 (透明・特殊なシェーダー) は、GBuffer ではなくこの経路で、ライティングを材質のシェーダーが直接行う。
+    const auto sceneOwner = ctx.renderInputs;
+    const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
+    // GPU の遮蔽判定の結果は、不透明の経路でだけ使う。
+    const auto arguments = route == GeometryRoute::ForwardOpaque && ctx.gpuOcclusionEnabled
+        ? ctx.Res().StructuredBuffer(OCCLUSION_DRAW_ARGUMENTS) : ResourceHandle<StructuredBufferTag>{};
+    auto queue = CollectForwardQueue(ctx, input, route, waterfalls);
+    SortForwardQueue(queue, route);
     std::optional<DrawCall> bindings;
     ForwardRefractionSource refractionSource;
     const float projectionY = waterfalls ? std::abs(ctx.camera.GetProjectionMatrix().m[1][1]) : 0.0f;
@@ -654,20 +836,8 @@ void SubmitForwardRoute(RenderPassContext& ctx, renderer::GeometryRoute route, b
             refractionSource.Bind(ctx, draw);
         }
         (void)BindMeshOcclusionArguments(ctx, input, entry.item - input.items.data(), arguments, draw);
-        const auto farStart = entry.object->waterfallFarIndexStart;
-        // 滝は、遠くから見る用の粗い形と、近くで見る用の細かい形が、インデックスバッファの途中で分かれている。画面上の直径が約 170 ピクセルより小さければ遠景用だけ、大きければ近景用だけを描く。
-        if (waterfalls && farStart < draw.indexCount) {
-            const float frontDepth = math::Vector3::Dot(entry.object->boundsCenter - ctx.camera.m_position, viewForward)
-                - entry.object->boundsRadius;
-            const float divisor = IsOrthographicProjection(ctx.camera.m_projection) ? 1.0f
-                : (std::max)(frontDepth, ctx.camera.m_near);
-            const float diameterPx = entry.object->boundsRadius * projectionY * static_cast<float>(ctx.height) / divisor;
-            if (diameterPx < 170.0f) {
-                draw.startIndex = farStart;
-                draw.indexCount -= farStart;
-            } else {
-                draw.indexCount = farStart;
-            }
+        if (waterfalls) {
+            SelectWaterfallLodRange(ctx, *entry.object, projectionY, viewForward, draw);
         }
         SubmitCounted(ctx, draw);
     }

@@ -185,12 +185,9 @@ void DebugDraw::AddSegment(const math::Vector3& a, const math::Vector3& b, const
 
 /// @brief axis1 / axis2 が張る平面に円弧を積む。
 // 円弧 (円の一部) を、短い線分の並びで描く。fromAngle から toAngle (ラジアン) まで segments 本に等分する。
-void DebugDraw::AddArc(const math::Vector3& center,
-                       const math::Vector3& axis1,
-                       const math::Vector3& axis2,
-                       float radius, const math::Vector4& color,
-                       float fromAngle, float toAngle, int segments)
+void DebugDraw::AddArc(const ArcShape& arc, const math::Vector4& color)
 {
+    const auto& [center, axis1, axis2, radius, fromAngle, toAngle, segments] = arc;
     const float step = (toAngle - fromAngle) / static_cast<float>(segments);
     for (int i = 0; i < segments; ++i) {
         const float a0 = fromAngle + step * static_cast<float>(i);
@@ -466,10 +463,10 @@ void DebugDraw::Capsule(const math::Vector3& center, float radius, float halfHei
     AddCircle(top,    X, Z, radius, color);
     AddCircle(bottom, X, Z, radius, color);
 
-    AddArc(top,    X, Y, radius, color, 0.0f, PI,        half);
-    AddArc(top,    Z, Y, radius, color, 0.0f, PI,        half);
-    AddArc(bottom, X, Y, radius, color, PI,   2.0f * PI, half);
-    AddArc(bottom, Z, Y, radius, color, PI,   2.0f * PI, half);
+    AddArc({top,    X, Y, radius, 0.0f, PI,        half}, color);
+    AddArc({top,    Z, Y, radius, 0.0f, PI,        half}, color);
+    AddArc({bottom, X, Y, radius, PI,   2.0f * PI, half}, color);
+    AddArc({bottom, Z, Y, radius, PI,   2.0f * PI, half}, color);
 
     AddSegment(top + X *  radius, bottom + X *  radius, color);
     AddSegment(top + X * -radius, bottom + X * -radius, color);
@@ -522,7 +519,7 @@ void DebugDraw::Arc(const math::Vector3& center, const math::Vector3& normal,
     const int segments = std::clamp(
         static_cast<int>(std::ceil(std::abs(angleRadians) / (2.0f * PI) * CIRCLE_SEGMENTS)),
         1, CIRCLE_SEGMENTS);
-    AddArc(center, axis1, axis2, radius, color, 0.0f, angleRadians, segments);
+    AddArc({center, axis1, axis2, radius, 0.0f, angleRadians, segments}, color);
 }
 
 // 矢印を描く。軸線、矢じりの付け根の円、矢じり先端から付け根の 4 点への線で表す。

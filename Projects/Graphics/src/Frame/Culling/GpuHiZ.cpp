@@ -89,11 +89,99 @@ uint32_t RoundUpDivide(uint32_t value, uint32_t divisor)
     return value / divisor + (value % divisor != 0);
 }
 
+/// ビューポート指定を描画先の大きさで確定する。すべて 0 なら描画先全体を対象にする。
+/// 指定範囲が空、または描画先からはみ出すときは false を返す。
+bool ResolveHiZViewport(HiZViewport& viewport, uint32_t targetWidth, uint32_t targetHeight)
+{
+    if (viewport.width == 0 && viewport.height == 0 && viewport.x == 0 && viewport.y == 0) {
+        viewport.width = targetWidth;
+        viewport.height = targetHeight;
+    }
+    return !(viewport.width == 0 || viewport.height == 0 || viewport.x >= targetWidth || viewport.y >= targetHeight
+        || viewport.width > targetWidth - viewport.x || viewport.height > targetHeight - viewport.y);
+}
+
+/// 階層の各段のサイズとバッファ内の位置を、1x1 になるまで半分にしながら求める。全段を 1 本のバッファに連結して置く。
+/// 最下段は、ビューポートを 4x4 ピクセルごとにまとめた個数。1 軸のグループ数が D3D12 の上限を超える巨大な解像度や、全体のバイト数が 32 ビットに収まらない場合は false を返す。
+bool ComputePyramidLevels(const HiZViewport& viewport, std::array<PyramidLevel, MAX_LEVELS>& levels, uint32_t& levelCount, uint32_t& depthCount)
+{
+    uint32_t width = RoundUpDivide(viewport.width, BASE_TILE), height = RoundUpDivide(viewport.height, BASE_TILE);
+    if (RoundUpDivide(width, THREAD_GROUP_SIDE) > MAX_DISPATCH_GROUPS
+        || RoundUpDivide(height, THREAD_GROUP_SIDE) > MAX_DISPATCH_GROUPS) {
+        return false;
+    }
+    levelCount = 0;
+    depthCount = 0;
+    for (;;) {
+        // 全体のバイト数が 32 ビットに収まらなければ、シェーダー側のオフセットが表せないので諦める。
+        const auto size = uint64_t{width} * height;
+        if (size + depthCount > (std::numeric_limits<uint32_t>::max)() / sizeof(float)) {
+            return false;
+        }
+        levels[levelCount++] = {width, height, depthCount};
+        depthCount += static_cast<uint32_t>(size);
+        if (width == 1 && height == 1) {
+            return true;
+        }
+        width = RoundUpDivide(width, 2);
+        height = RoundUpDivide(height, 2);
+    }
+}
+
+/// 1 回の Dispatch ぶんの構築設定 (ComputeCall と定数) を作る。4 段ずつ Dispatch に分けるうちの index 番目。
+/// 定数バッファを Dispatch ごとに別にするのは、実行時にすべてが同じ内容を見てしまうのを防ぐため。作れなければ false。
+struct HiZDispatchInput {
+    ResourceHandle<TextureTag> depth;                   ///< 元の深度テクスチャ。
+    ResourceHandle<StructuredBufferTag> output;         ///< ピラミッドの書き出し先。
+    const std::array<PyramidLevel, MAX_LEVELS>& levels; ///< 各段のサイズと位置。
+    uint32_t levelCount;                                ///< 段数。
+    HiZViewport viewport;                               ///< 確定したビューポート。
+    bool reversedZ;                                     ///< 反転 Z か。
+};
+
+bool MakeHiZDispatch(ResourceManager& resources, HiZResources& cache, const HiZDispatchInput& in, uint32_t index, ComputeCall& compute)
+{
+    auto& bufferHandle = cache.constants[index];
+    if (!resources.Get(bufferHandle)) {
+        bufferHandle = resources.Buffers().CreateConstant(sizeof(HiZBuildConstants));
+    }
+    if (!resources.Get(bufferHandle)) {
+        return false;
+    }
+    // シェーダー・定数バッファ・出力バッファ (UAV) を結び付ける。
+    compute.shader = cache.shader;
+    compute.constantBuffers[cb::HIZ_BUILD] = bufferHandle;
+    compute.uavBuffers[StructuredUavIndex(uav::HIZ_PYRAMID)] = in.output;
+    const uint32_t first = index * LEVELS_PER_DISPATCH;
+    HiZBuildConstants constants{};
+    constants.levelCount = (std::min)(LEVELS_PER_DISPATCH, in.levelCount - first);
+    constants.reversedZ = in.reversedZ;
+    // 最初の Dispatch は実際の深度テクスチャから読み、2 回目以降は直前に作った最後の段 (バッファ内) から読む。
+    if (first == 0) {
+        constants.sourceRect = {in.viewport.x, in.viewport.y, in.viewport.width, in.viewport.height};
+        constants.readDepth = 1;
+        compute.srvInputs[srv::DEPTH] = in.depth;
+    } else {
+        const auto& previous = in.levels[first - 1];
+        constants.sourceRect = {0, 0, previous.width, previous.height};
+        constants.sourceOffset = previous.offset;
+    }
+    // この Dispatch が書く各段のバッファ内の位置。
+    for (uint32_t i = 0; i < constants.levelCount; ++i) {
+        constants.outputOffsets[i] = in.levels[first + i].offset;
+    }
+    // 設定を定数バッファへ書き込む。
+    resources.Update(bufferHandle, &constants, sizeof(constants));
+    // 1 グループ (8x8 スレッド) が 1 つの 8x8 要素を担当するので、そのグループ数を求める。
+    compute.dispatchX = RoundUpDivide(in.levels[first].width, THREAD_GROUP_SIDE);
+    compute.dispatchY = RoundUpDivide(in.levels[first].height, THREAD_GROUP_SIDE);
+    return true;
+}
+
 } // namespace
 
 GpuHiZ BuildGpuHiZ(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources,
-    ResourceHandle<RenderTargetTag> source,
-    uint32_t viewportX, uint32_t viewportY, uint32_t viewportWidth, uint32_t viewportHeight)
+    ResourceHandle<RenderTargetTag> source, const HiZViewport& requestedViewport)
 {
     // 描画先 source の深度から Hi-Z を作り、結果のバッファを返す。作れなかったとき (GPU 非対応・条件を満たさないなど) は空の結果を返し、
     // 呼び出し側は遮蔽カリングなしで進める。
@@ -112,14 +200,8 @@ GpuHiZ BuildGpuHiZ(IRenderContext& commands, const IRendererInfo& info, Resource
     const uint32_t targetWidth = target->GetWidth(), targetHeight = target->GetHeight();
     // Reversed-Z (近い=1、遠い=0 の深度) か。最遠値が min か max かが変わるので、シェーダーへ伝える。
     const bool reversedZ = target->IsReversedZ();
-    // ビューポート指定がすべて 0 なら、描画先全体を対象にする。
-    if (viewportWidth == 0 && viewportHeight == 0 && viewportX == 0 && viewportY == 0) {
-        viewportWidth = targetWidth;
-        viewportHeight = targetHeight;
-    }
-    // 指定範囲が空、または描画先からはみ出すときは構築しない。
-    if (viewportWidth == 0 || viewportHeight == 0 || viewportX >= targetWidth || viewportY >= targetHeight
-        || viewportWidth > targetWidth - viewportX || viewportHeight > targetHeight - viewportY) {
+    HiZViewport viewport = requestedViewport;
+    if (!ResolveHiZViewport(viewport, targetWidth, targetHeight)) {
         return {};
     }
 
@@ -132,29 +214,10 @@ GpuHiZ BuildGpuHiZ(IRenderContext& commands, const IRendererInfo& info, Resource
         return {};
     }
 
-    // 最下段のサイズ: ビューポートを 4x4 ピクセルごとにまとめた個数。
-    // 1 軸のグループ数が D3D12 の上限を超える巨大な解像度は扱わない。
-    uint32_t width = RoundUpDivide(viewportWidth, BASE_TILE), height = RoundUpDivide(viewportHeight, BASE_TILE);
-    if (RoundUpDivide(width, THREAD_GROUP_SIDE) > MAX_DISPATCH_GROUPS
-        || RoundUpDivide(height, THREAD_GROUP_SIDE) > MAX_DISPATCH_GROUPS) {
-        return {};
-    }
-    // 各段のサイズとバッファ内の位置を、1x1 になるまで半分にしながら求める。全段を 1 本のバッファに連結して置く。
     std::array<PyramidLevel, MAX_LEVELS> levels;
     uint32_t levelCount = 0, depthCount = 0;
-    for (;;) {
-        // 全体のバイト数が 32 ビットに収まらなければ、シェーダー側のオフセットが表せないので諦める。
-        const auto size = uint64_t{width} * height;
-        if (size + depthCount > (std::numeric_limits<uint32_t>::max)() / sizeof(float)) {
-            return {};
-        }
-        levels[levelCount++] = {width, height, depthCount};
-        depthCount += static_cast<uint32_t>(size);
-        if (width == 1 && height == 1) {
-            break;
-        }
-        width = RoundUpDivide(width, 2);
-        height = RoundUpDivide(height, 2);
+    if (!ComputePyramidLevels(viewport, levels, levelCount, depthCount)) {
+        return {};
     }
 
     // 同じ CPU フレームの別ビュー・別光源には別のバッファを貸し出す。
@@ -178,45 +241,13 @@ GpuHiZ BuildGpuHiZ(IRenderContext& commands, const IRendererInfo& info, Resource
 
     // 段ごとの定数を分離し、依存する Dispatch の記録結果を 1 回の同期で受け取る。
     // 4 段ずつ Dispatch に分け、Dispatch ごとの設定 (ComputeCall) を作る。
-    // 定数バッファを Dispatch ごとに別にするのは、実行時にすべてが同じ内容を見てしまうのを防ぐため。
     const uint32_t dispatchCount = RoundUpDivide(levelCount, LEVELS_PER_DISPATCH);
+    const HiZDispatchInput dispatchInput{depth, output, levels, levelCount, viewport, reversedZ};
     std::array<ComputeCall, MAX_DISPATCHES> calls;
     for (uint32_t index = 0; index < dispatchCount; ++index) {
-        auto& bufferHandle = cache.constants[index];
-        if (!resources.Get(bufferHandle)) {
-            bufferHandle = resources.Buffers().CreateConstant(sizeof(HiZBuildConstants));
-        }
-        if (!resources.Get(bufferHandle)) {
+        if (!MakeHiZDispatch(resources, cache, dispatchInput, index, calls[index])) {
             return {};
         }
-        // シェーダー・定数バッファ・出力バッファ (UAV) を結び付ける。
-        auto& compute = calls[index];
-        compute.shader = cache.shader;
-        compute.constantBuffers[cb::HIZ_BUILD] = bufferHandle;
-        compute.uavBuffers[StructuredUavIndex(uav::HIZ_PYRAMID)] = output;
-        const uint32_t first = index * LEVELS_PER_DISPATCH;
-        HiZBuildConstants constants{};
-        constants.levelCount = (std::min)(LEVELS_PER_DISPATCH, levelCount - first);
-        constants.reversedZ = reversedZ;
-        // 最初の Dispatch は実際の深度テクスチャから読み、2 回目以降は直前に作った最後の段 (バッファ内) から読む。
-        if (first == 0) {
-            constants.sourceRect = {viewportX, viewportY, viewportWidth, viewportHeight};
-            constants.readDepth = 1;
-            compute.srvInputs[srv::DEPTH] = depth;
-        } else {
-            const auto& previous = levels[first - 1];
-            constants.sourceRect = {0, 0, previous.width, previous.height};
-            constants.sourceOffset = previous.offset;
-        }
-        // この Dispatch が書く各段のバッファ内の位置。
-        for (uint32_t i = 0; i < constants.levelCount; ++i) {
-            constants.outputOffsets[i] = levels[first + i].offset;
-        }
-        // 設定を定数バッファへ書き込む。
-        resources.Update(bufferHandle, &constants, sizeof(constants));
-        // 1 グループ (8x8 スレッド) が 1 つの 8x8 要素を担当するので、そのグループ数を求める。
-        compute.dispatchX = RoundUpDivide(levels[first].width, THREAD_GROUP_SIDE);
-        compute.dispatchY = RoundUpDivide(levels[first].height, THREAD_GROUP_SIDE);
     }
     // 設定を作る間にフレームや深度が変わっていないかの最終確認。
     if (resources.Lifetime().FrameStamp() != frame || resources.RenderTargets().GetDepthTexture(source) != depth) {
@@ -234,15 +265,15 @@ GpuHiZ BuildGpuHiZ(IRenderContext& commands, const IRendererInfo& info, Resource
     gpu_cull_detail::TryDispatchSequence(commands, resources, std::span{calls}.first(dispatchCount), recorded, true);
     // 描画先とビューポートを元に戻し、呼び出し側が続けて描画できるようにする。
     commands.SetRenderTarget(source, resources);
-    if (viewportX != 0 || viewportY != 0 || viewportWidth != targetWidth || viewportHeight != targetHeight) {
-        commands.SetViewport(viewportX, viewportY, viewportWidth, viewportHeight);
+    if (viewport.x != 0 || viewport.y != 0 || viewport.width != targetWidth || viewport.height != targetHeight) {
+        commands.SetViewport(viewport.x, viewport.y, viewport.width, viewport.height);
     }
     // どれかの Dispatch が記録できなかった、またはフレームが変わったなら、ピラミッドは不完全なので使わない。
     if (std::find(recorded.begin(), recorded.end(), uint8_t{0}) != recorded.end()
         || resources.Lifetime().FrameStamp() != frame) {
         return {};
     }
-    return {output, viewportWidth, viewportHeight, reversedZ};
+    return {output, viewport.width, viewport.height, reversedZ};
 }
 
 } // namespace fbzz::renderer

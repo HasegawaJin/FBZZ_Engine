@@ -83,41 +83,73 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
 {
     // 部品 1 つ (1 つのメッシュの 1 つの LOD) の描画命令を組み立てて送る関数。インスタンス描画 (同じメッシュを 1 回の命令で多数描く) ができるなら、GPU 側の配置データを使う。できなければ、配置ごとに 1 回ずつ描く。
     RenderPassContext& ctx = m_ctx;
-    InstanceResources& cache = m_cache;
     const InstancePassPlan& plan = m_plan;
-    const auto& input = set.input;
-    auto& source = set.source;
-    const auto& view = set.view;
-    const auto* selection = set.selection;
-    const auto& visible = set.visible;
-    const auto& cpuIds = set.cpuIds;
-    const auto firstPossibleLod = set.firstPossibleLod;
-    const float cardWireframe = set.cardWireframe;
     const auto pass = plan.pass;
-    const auto* shadowView = plan.shadowView;
-    const bool forwardPass = plan.UsesForwardShader();
-    const bool gpu = selection != nullptr;
-    const auto& part=input.parts[partIndex];
-    const auto& material=part.mesh.material;
-    // このパスで描かない部品は飛ばす。Forward と G-buffer は不透明のみ。G-buffer は標準の材質のみ。Deferred のときの Forward は、標準でない材質のみ。GPU カリングのときは、影の最小 LOD より細かい LOD は描かない。CPU のときは、見える配置が無い LOD は描かない。
-    if ((pass == InstancePass::FORWARD || pass == InstancePass::GBUFFER)
-        && !IsOpaqueBlend(material.capabilities.blend)) {
-        return;
-    }
-    const bool standard=material.shaderCapabilities.SupportsGBuffer();
-    if (pass==InstancePass::GBUFFER && !standard) {
-        return;
-    }
-    if (forwardPass && ctx.isDeferred && standard) {
-        return;
-    }
-    if (gpu && part.lod<firstPossibleLod) {
-        return;
-    }
-    if (!gpu && visible[part.lod].empty()) {
+    const auto& part=set.input.parts[partIndex];
+    if (!ShouldDrawPart(set,part)) {
         return;
     }
     // 基本の描画命令を作る。メッシュの頂点とインデックス、PSO、カメラ・物体・拡張グラフィックス・風の定数、材質のテクスチャを設定する。
+    DrawCall draw=MakeBaseDraw(set,part);
+    // Forward 系のパスでは、材質専用のシェーダーと、ライト・影・IBL (空の光) の束縛を足す。
+    if (plan.UsesForwardShader()) {
+        BindForwardInputs(draw,part);
+    }
+    if (pass==InstancePass::VELOCITY) {
+        draw.textures[srv::DEPTH]=ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
+    }
+    const bool instanced=BindInstancing(set,part,partIndex,draw);
+    if (TrySubmitClusterPart(set,part,partIndex,draw,instanced)) {
+        return;
+    }
+    if (!instanced) {
+        SubmitIndividually(set,part,draw);
+        return;
+    }
+    if (pass==InstancePass::SHADOW) {
+        SubmitCountedShadow(ctx,draw);
+        return;
+    }
+    if (plan.UsesForwardShader() && !part.mesh.material.shaderCapabilities.SupportsGBuffer()) {
+        FBZZ_PROFILE_SCOPE("InstanceDraw::CustomResidentForward");
+        SubmitCounted(ctx,draw);
+        return;
+    }
+    SubmitCounted(ctx,draw);
+}
+
+bool InstanceSetSubmitter::ShouldDrawPart(const SetDraw& set,const RenderInstancePart& part) const
+{
+    // このパスで描かない部品は飛ばす。Forward と G-buffer は不透明のみ。G-buffer は標準の材質のみ。Deferred のときの Forward は、標準でない材質のみ。GPU カリングのときは、影の最小 LOD より細かい LOD は描かない。CPU のときは、見える配置が無い LOD は描かない。
+    const auto pass=m_plan.pass;
+    const auto& material=part.mesh.material;
+    if ((pass == InstancePass::FORWARD || pass == InstancePass::GBUFFER)
+        && !IsOpaqueBlend(material.capabilities.blend)) {
+        return false;
+    }
+    const bool standard=material.shaderCapabilities.SupportsGBuffer();
+    if (pass==InstancePass::GBUFFER && !standard) {
+        return false;
+    }
+    if (m_plan.UsesForwardShader() && m_ctx.isDeferred && standard) {
+        return false;
+    }
+    const bool gpu=set.selection!=nullptr;
+    if (gpu && part.lod<set.firstPossibleLod) {
+        return false;
+    }
+    if (!gpu && set.visible[part.lod].empty()) {
+        return false;
+    }
+    return true;
+}
+
+DrawCall InstanceSetSubmitter::MakeBaseDraw(const SetDraw& set,const RenderInstancePart& part) const
+{
+    RenderPassContext& ctx = m_ctx;
+    InstanceResources& cache = m_cache;
+    const auto pass = m_plan.pass;
+    const auto& material=part.mesh.material;
     DrawCall draw;
     draw.vertexBuffer=part.mesh.Geometry().vertexBuffer;
     draw.indexBuffer=part.mesh.Geometry().indexBuffer;
@@ -127,13 +159,13 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
     draw.pipelineState=pass==InstancePass::SHADOW || pass==InstancePass::CAPTURE
         ? GetOrCreateMaterialPSO(ctx.resources,BlendMode::OPAQUE_BLEND,material.doubleSided,material.depthBias,material.depthBiasSlope,false)
         : MaterialPipeline(ctx,material);
-    draw.constantBuffers[cb::CAMERA] = plan.CameraBuffer(ctx);
+    draw.constantBuffers[cb::CAMERA] = m_plan.CameraBuffer(ctx);
     draw.constantBuffers[cb::OBJECT]=ctx.handles.objectCB;
     draw.constantBuffers[cb::ADVANCED_GRAPHICS]=ctx.handles.advancedGraphicsCB;
     draw.constantBuffers[cb::POSTPROC]=cache.windFrame;
     // インスタンス描画では、位置は配置のバッファーから読むので、物体の定数は単位 (何もしない) にする。ワイヤーフレームの指定だけを入れる。
     PerObjectCB identity{};
-    identity.objectParams.y = cardWireframe;
+    identity.objectParams.y = set.cardWireframe;
     ctx.resources.Update(ctx.handles.objectCB,&identity,sizeof(identity));
     for (size_t i=0;i<material.textures.size();++i) {
         draw.textures[i]=material.textures[i];
@@ -142,150 +174,179 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
     draw.constantBuffers[cb::MATERIAL]=cache.material;
     // 常駐データを読んで描くシェーダー。
     draw.shader = cache.shaders[ResidentShaderSlot(pass, material)];
-    // Forward 系のパスでは、材質専用のシェーダーと、ライト・影・IBL (空の光) の束縛を足す。標準でない材質で、常駐のシェーダーが用意できなければ、個別描画になるので、一度だけ警告を出す。
-    if (forwardPass) {
-        draw.shader = cache.ForwardShader(ctx.resources, material);
-        if (!standard && !ctx.resources.Get(draw.shader)
-            && cache.warnedCustom.insert({material.shader.id,material.shader.gen}).second) {
-            const auto* sourceShader = ctx.resources.Get(material.shader);
-            FBZZ_LOG_WARN("Instance rendering: individual forward draws for %s",
-                sourceShader ? sourceShader->GetPath().c_str() : "unavailable shader");
-        }
-        draw.constantBuffers[cb::MATERIAL]=material.paramsBuffer;
-        draw.constantBuffers[cb::LIGHT]=ctx.handles.lightCB;
-        draw.constantBuffers[cb::SHADOW]=ctx.handles.shadowCB;
-        if (pass != InstancePass::CAPTURE) {
-            BindForwardShadingResources(draw, ctx);
-            draw.textures[srv::SHADOW] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
-        }
+    return draw;
+}
+
+void InstanceSetSubmitter::BindForwardInputs(DrawCall& draw,const RenderInstancePart& part) const
+{
+    // 材質専用のシェーダーと、ライト・影・IBL (空の光) の束縛を足す。標準でない材質で、常駐のシェーダーが用意できなければ、個別描画になるので、一度だけ警告を出す。
+    RenderPassContext& ctx = m_ctx;
+    InstanceResources& cache = m_cache;
+    const auto& material=part.mesh.material;
+    const bool standard=material.shaderCapabilities.SupportsGBuffer();
+    draw.shader = cache.ForwardShader(ctx.resources, material);
+    if (!standard && !ctx.resources.Get(draw.shader)
+        && cache.warnedCustom.insert({material.shader.id,material.shader.gen}).second) {
+        const auto* sourceShader = ctx.resources.Get(material.shader);
+        FBZZ_LOG_WARN("Instance rendering: individual forward draws for %s",
+            sourceShader ? sourceShader->GetPath().c_str() : "unavailable shader");
+    }
+    draw.constantBuffers[cb::MATERIAL]=material.paramsBuffer;
+    draw.constantBuffers[cb::LIGHT]=ctx.handles.lightCB;
+    draw.constantBuffers[cb::SHADOW]=ctx.handles.shadowCB;
+    if (m_plan.pass != InstancePass::CAPTURE) {
+        BindForwardShadingResources(draw, ctx);
+        draw.textures[srv::SHADOW] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
+    }
+    draw.textures[srv::IBL_IRRADIANCE]=ctx.handles.iblIrradiance;
+    draw.textures[srv::IBL_PREFILTER]=ctx.handles.iblPrefilter;
+    draw.textures[srv::IBL_BRDF_LUT]=ctx.handles.iblBrdfLut;
+    if (m_plan.pass==InstancePass::CAPTURE) {
+        BindCaptureInputs(draw);
+    }
+}
+
+void InstanceSetSubmitter::BindCaptureInputs(DrawCall& draw) const
+{
+    // 撮影のパスでは、撮影用の影の定数を使い、メインビューの影・画面空間の効果に使うテクスチャを外す。メインビューの影のテクスチャを読むと、撮影の絵が、メインの画面に依存してしまうため。
+    RenderPassContext& ctx = m_ctx;
+    draw.constantBuffers[cb::SHADOW]=ctx.handles.reflectionProbeCaptureShadowCB;
+    BindForwardShadingResources(draw,ctx,true);
+    draw.constantBuffers[cb::PUNCTUAL_SHADOW]=ctx.handles.reflectionProbeCapturePunctualCB;
+    for (uint32_t slot : {8u,16u,17u,18u,23u,24u,28u,31u}) {
+        draw.textures[slot]={};
+    }
+    // 鏡などの面撮影は、通常のメッシュと同じく主ビューの IBL と画面空間の項を切った b8 で照らす。
+    if (ctx.surfaceCaptureAdvancedCB.IsValid()) {
+        draw.constantBuffers[cb::ADVANCED_GRAPHICS]=ctx.surfaceCaptureAdvancedCB;
         draw.textures[srv::IBL_IRRADIANCE]=ctx.handles.iblIrradiance;
         draw.textures[srv::IBL_PREFILTER]=ctx.handles.iblPrefilter;
         draw.textures[srv::IBL_BRDF_LUT]=ctx.handles.iblBrdfLut;
-        // 撮影のパスでは、撮影用の影の定数を使い、メインビューの影・画面空間の効果に使うテクスチャを外す。メインビューの影のテクスチャを読むと、撮影の絵が、メインの画面に依存してしまうため。
-        if (pass==InstancePass::CAPTURE) {
-            draw.constantBuffers[cb::SHADOW]=ctx.handles.reflectionProbeCaptureShadowCB;
-            BindForwardShadingResources(draw,ctx,true);
-            draw.constantBuffers[cb::PUNCTUAL_SHADOW]=ctx.handles.reflectionProbeCapturePunctualCB;
-            for (uint32_t slot : {8u,16u,17u,18u,23u,24u,28u,31u}) {
-                draw.textures[slot]={};
-            }
-            // 鏡などの面撮影は、通常のメッシュと同じく主ビューの IBL と画面空間の項を切った b8 で照らす。
-            if (ctx.surfaceCaptureAdvancedCB.IsValid()) {
-                draw.constantBuffers[cb::ADVANCED_GRAPHICS]=ctx.surfaceCaptureAdvancedCB;
-                draw.textures[srv::IBL_IRRADIANCE]=ctx.handles.iblIrradiance;
-                draw.textures[srv::IBL_PREFILTER]=ctx.handles.iblPrefilter;
-                draw.textures[srv::IBL_BRDF_LUT]=ctx.handles.iblBrdfLut;
-            }
-        }
     }
-    if (pass==InstancePass::VELOCITY) {
-        draw.textures[srv::DEPTH]=ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
-    }
+}
+
+bool InstanceSetSubmitter::BindInstancing(const SetDraw& set,const RenderInstancePart& part,uint32_t partIndex,DrawCall& draw) const
+{
+    RenderPassContext& ctx = m_ctx;
+    const auto* selection = set.selection;
+    const bool gpu = selection != nullptr;
     // インスタンス描画ができるか。GPU 側の配置のバッファーとシェーダーがそろい、CPU で選んだときは、見える配置の番号のバッファーもあること。
-    const bool instanced=ctx.resources.Get(source.gpu) && ctx.resources.Get(draw.shader)
-        && (gpu || ctx.resources.Get(cpuIds[part.lod]));
+    const bool instanced=ctx.resources.Get(set.source.gpu) && ctx.resources.Get(draw.shader)
+        && (gpu || ctx.resources.Get(set.cpuIds[part.lod]));
     // インスタンス描画の設定。配置のバッファーと、見える配置の番号を渡す。GPU カリングのときは、間接描画の引数 (描く個数を GPU が書き込んだバッファー) の位置も指定する。
     if (instanced) {
-        draw.instanceBuffer=source.gpu;
-        draw.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)]=gpu ? selection->ids : cpuIds[part.lod];
-        draw.instanceCount=gpu ? view.counts[0] : static_cast<uint32_t>(visible[part.lod].size());
+        draw.instanceBuffer=set.source.gpu;
+        draw.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)]=gpu ? selection->ids : set.cpuIds[part.lod];
+        draw.instanceCount=gpu ? set.view.counts[0] : static_cast<uint32_t>(set.visible[part.lod].size());
         if (gpu) {
             draw.indirectArguments=selection->arguments;
             draw.indirectArgumentOffset=(selection->firstArgument+partIndex)*sizeof(GpuGeometryIndexedArguments);
             draw.indirectInstanceOffset=true;
         }
     }
+    return instanced;
+}
+
+bool InstanceSetSubmitter::TrySubmitClusterPart(const SetDraw& set,const RenderInstancePart& part,uint32_t partIndex,
+    const DrawCall& draw,bool instanced) const
+{
+    RenderPassContext& ctx = m_ctx;
+    InstanceResources& cache = m_cache;
+    const auto pass = m_plan.pass;
+    const auto* shadowView = m_plan.shadowView;
+    const auto* selection = set.selection;
+    const auto& source = set.source;
+    const auto& material=part.mesh.material;
     // クラスター LOD (メッシュを小さな塊に分けて、塊ごとに細かさを選ぶ方式) で描くか。メッシュシェーダーのモード、G-buffer または影のパス、葉が揺れる材質、クラスター LOD のあるメッシュのときだけ。
     const bool clustered = ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER
         && !ctx.settings.IsWireframe() && ctx.info.SupportsMeshShaders() && LeafAnimated(material)
         && part.mesh.Geometry().clusterLod && (pass == InstancePass::GBUFFER || (pass == InstancePass::SHADOW && shadowView));
     // クラスター LOD の描画は、インスタンス描画の場合と、配置が 32 個以下の場合に限る。
-    if (clustered && (instanced || source.activeCount <= 32u)) {
-        // クラスターの選択に使うビューの行列と大きさ。影ならライトの行列と影の大きさ、そうでなければカメラのものを使う。
-        const auto jittered = pass == InstancePass::SHADOW ? shadowView->viewProjection
-            : MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY).viewProjection;
-        const auto clusterVp = pass == InstancePass::SHADOW ? jittered : ctx.camera.GetGpuViewProjection();
-        const MeshletClusterView clusterView{clusterVp,
-            pass == InstancePass::SHADOW ? shadowView->viewportSize : ctx.width,
-            pass == InstancePass::SHADOW ? shadowView->viewportSize : ctx.height};
-        const auto meshPass = pass == InstancePass::GBUFFER ? MeshletDrawPass::GBUFFER
-            : UsesAlphaShadow(material) ? MeshletDrawPass::SHADOW_MASKED : MeshletDrawPass::SHADOW;
-        if (instanced) {
-            const auto argumentIndex = gpu ? selection->firstArgument + partIndex : UINT32_MAX;
-            const MeshletClusterInstances instances{source.gpu, draw.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)], draw.indirectArguments,
-                argumentIndex, draw.instanceCount};
-            if (TrySubmitInstancedClusterDraw(ctx, jittered, clusterView, part.mesh, meshPass, draw, instances)) {
-                return;
-            }
-        } else {
-            // インスタンス描画が使えない場合は、配置ごとに、物体の定数を書いて、クラスターのメッシュを 1 つずつ描く。クラスターで描けなかったら、通常の描画を送る。
-            auto prototype = draw;
-            if (pass == InstancePass::GBUFFER) {
-                prototype.shader = ctx.handles.gbufferShader;
-            } else {
-                prototype.shader = UsesAlphaShadow(material) ? cache.shaders[DRAW_ALPHA_SHADOW_SHADER] : ctx.handles.shadowShader;
-            }
-            for (uint32_t slot : visible[part.lod]) {
-                PerObjectCB object{};
-                object.world = source.rows[slot].world;
-                object.worldInvTranspose = source.rows[slot].normal;
-                ctx.resources.Update(ctx.handles.objectCB, &object, sizeof(object));
-                auto meshDraw = prototype;
-                if (TryPrepareMeshletDraw(ctx.resources, ctx.info, ctx.resourceOps, jittered, object.world,
-                        meshPass, part.mesh, false, meshDraw, ctx.frustumCullingEnabled, false, &clusterView)) {
-                    SubmitMeshletDraw(ctx, meshDraw, meshPass);
-                } else if (pass == InstancePass::SHADOW) {
-                    SubmitCountedShadow(ctx, prototype);
-                }
-                else {
-                    SubmitCounted(ctx, prototype);
-                }
-            }
-            return;
+    if (!clustered || !(instanced || source.activeCount <= 32u)) {
+        return false;
+    }
+    // クラスターの選択に使うビューの行列と大きさ。影ならライトの行列と影の大きさ、そうでなければカメラのものを使う。
+    const auto jittered = pass == InstancePass::SHADOW ? shadowView->viewProjection
+        : MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY).viewProjection;
+    const auto clusterVp = pass == InstancePass::SHADOW ? jittered : ctx.camera.GetGpuViewProjection();
+    const MeshletClusterView clusterView{clusterVp,
+        pass == InstancePass::SHADOW ? shadowView->viewportSize : ctx.width,
+        pass == InstancePass::SHADOW ? shadowView->viewportSize : ctx.height};
+    const auto meshPass = pass == InstancePass::GBUFFER ? MeshletDrawPass::GBUFFER
+        : UsesAlphaShadow(material) ? MeshletDrawPass::SHADOW_MASKED : MeshletDrawPass::SHADOW;
+    if (instanced) {
+        const bool gpu = selection != nullptr;
+        const auto argumentIndex = gpu ? selection->firstArgument + partIndex : UINT32_MAX;
+        const MeshletClusterInstances instances{source.gpu, draw.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)], draw.indirectArguments,
+            argumentIndex, draw.instanceCount};
+        const math::Matrix4 identity = math::Matrix4::Identity();
+        const MeshletDrawRequest request{jittered, identity, meshPass, part.mesh, false, ctx.frustumCullingEnabled,
+            false, &clusterView, nullptr, &instances};
+        return TrySubmitInstancedClusterDraw(ctx, request, draw);
+    }
+    // インスタンス描画が使えない場合は、配置ごとに、物体の定数を書いて、クラスターのメッシュを 1 つずつ描く。クラスターで描けなかったら、通常の描画を送る。
+    auto prototype = draw;
+    if (pass == InstancePass::GBUFFER) {
+        prototype.shader = ctx.handles.gbufferShader;
+    } else {
+        prototype.shader = UsesAlphaShadow(material) ? cache.shaders[DRAW_ALPHA_SHADOW_SHADER] : ctx.handles.shadowShader;
+    }
+    for (uint32_t slot : set.visible[part.lod]) {
+        PerObjectCB object{};
+        object.world = source.rows[slot].world;
+        object.worldInvTranspose = source.rows[slot].normal;
+        ctx.resources.Update(ctx.handles.objectCB, &object, sizeof(object));
+        auto meshDraw = prototype;
+        const MeshletDrawRequest meshRequest{jittered, object.world, meshPass, part.mesh, false,
+            ctx.frustumCullingEnabled, false, &clusterView};
+        if (TryPrepareMeshletDraw(ctx.resources, ctx.info, ctx.resourceOps, meshRequest, meshDraw)) {
+            SubmitMeshletDraw(ctx, meshDraw, meshPass);
+        } else if (pass == InstancePass::SHADOW) {
+            SubmitCountedShadow(ctx, prototype);
+        }
+        else {
+            SubmitCounted(ctx, prototype);
         }
     }
-    if (instanced) {
+    return true;
+}
+
+void InstanceSetSubmitter::SubmitIndividually(const SetDraw& set,const RenderInstancePart& part,DrawCall& draw) const
+{
+    RenderPassContext& ctx = m_ctx;
+    const auto pass = m_plan.pass;
+    const auto& material=part.mesh.material;
+    const auto& source = set.source;
+    // インスタンシングが使えないときは、同じパスの個別描画用シェーダーを選ぶ。
+    switch (pass) {
+    case InstancePass::GBUFFER:
+        draw.shader = ctx.handles.gbufferShader;
+        break;
+    case InstancePass::FORWARD:
+    case InstancePass::CAPTURE:
+        draw.shader = material.shader;
+        break;
+    case InstancePass::VELOCITY:
+        draw.shader = m_cache.shaders[DRAW_VELOCITY_SHADER];
+        break;
+    case InstancePass::SHADOW:
+        draw.shader = UsesAlphaShadow(material) ? m_cache.shaders[DRAW_ALPHA_SHADOW_SHADER] : ctx.handles.shadowShader;
+        break;
+    default:
+        draw.shader = m_cache.shaders[DRAW_ALPHA_SELECTION_SHADER];
+        break;
+    }
+    // 見える配置を 1 つずつ、物体の定数 (ワールド行列と、法線用の行列。速度のパスでは前フレームの行列) を書いて、描く。
+    for (uint32_t slot : set.visible[part.lod]) {
+        PerObjectCB object{};
+        object.world = source.rows[slot].world;
+        object.worldInvTranspose=pass==InstancePass::VELOCITY ? source.rows[slot].previousWorld : source.rows[slot].normal;
+        object.objectParams.y = set.cardWireframe;
+        ctx.resources.Update(ctx.handles.objectCB,&object,sizeof(object));
         if (pass==InstancePass::SHADOW) {
             SubmitCountedShadow(ctx,draw);
-        }
-        else if (forwardPass && !standard) {
-            FBZZ_PROFILE_SCOPE("InstanceDraw::CustomResidentForward");
-            SubmitCounted(ctx,draw);
         } else {
             SubmitCounted(ctx,draw);
-        }
-    } else {
-        // インスタンシングが使えないときは、同じパスの個別描画用シェーダーを選ぶ。
-        switch (pass) {
-        case InstancePass::GBUFFER:
-            draw.shader = ctx.handles.gbufferShader;
-            break;
-        case InstancePass::FORWARD:
-        case InstancePass::CAPTURE:
-            draw.shader = material.shader;
-            break;
-        case InstancePass::VELOCITY:
-            draw.shader = cache.shaders[DRAW_VELOCITY_SHADER];
-            break;
-        case InstancePass::SHADOW:
-            draw.shader = UsesAlphaShadow(material) ? cache.shaders[DRAW_ALPHA_SHADOW_SHADER] : ctx.handles.shadowShader;
-            break;
-        default:
-            draw.shader = cache.shaders[DRAW_ALPHA_SELECTION_SHADER];
-            break;
-        }
-        // 見える配置を 1 つずつ、物体の定数 (ワールド行列と、法線用の行列。速度のパスでは前フレームの行列) を書いて、描く。
-        for (uint32_t slot : visible[part.lod]) {
-            PerObjectCB object{};
-            object.world = source.rows[slot].world;
-            object.worldInvTranspose=pass==InstancePass::VELOCITY ? source.rows[slot].previousWorld : source.rows[slot].normal;
-            object.objectParams.y = cardWireframe;
-            ctx.resources.Update(ctx.handles.objectCB,&object,sizeof(object));
-            if (pass==InstancePass::SHADOW) {
-                SubmitCountedShadow(ctx,draw);
-            } else {
-                SubmitCounted(ctx,draw);
-            }
         }
     }
 }

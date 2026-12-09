@@ -58,7 +58,7 @@ protected:
         float padding = 0)
     {
         const std::array<const math::Frustum*, 1> volumes{&view};
-        return cache.Collect(snapshot, padding, volumes, options, true);
+        return cache.Collect(snapshot, padding, volumes, options, {true});
     }
     IndexOptions options;
     math::Frustum view;
@@ -403,7 +403,7 @@ TEST_F(RenderSceneSpatialQueriesTest, DebugSnapshotOwnsOnlyBoundedValuesAcrossSc
     request.maxNodes = 7;
     renderer::RenderBvhDebugSnapshot previous;
     {
-        const auto batch = cache.Collect(initial, 0, volumes, options, true, &request, &previous);
+        const auto batch = cache.Collect(initial, 0, volumes, options, {true, &request, &previous});
         EXPECT_FALSE(batch.validationMismatch);
     }
     ASSERT_EQ(previous.nodes.size(), 7u);
@@ -413,7 +413,7 @@ TEST_F(RenderSceneSpatialQueriesTest, DebugSnapshotOwnsOnlyBoundedValuesAcrossSc
     EXPECT_TRUE(originalOwner.expired());
     renderer::RenderBvhDebugSnapshot current;
     request.sceneGeneration = 23;
-    const auto batch = cache.Collect(Snapshot(23, 230, 10000), 0, volumes, options, true, &request, &current);
+    const auto batch = cache.Collect(Snapshot(23, 230, 10000), 0, volumes, options, {true, &request, &current});
 
     EXPECT_FALSE(batch.validationMismatch);
     EXPECT_EQ(previous.sceneGeneration, 22u);
@@ -439,9 +439,9 @@ TEST_F(RenderSceneSpatialQueriesTest, DebugCaptureOffAndWrongSceneDoNotTouchTheD
     capture.nodes.push_back({});
     const auto* retained = capture.nodes.data();
 
-    (void)cache.Collect(Snapshot(24, 240), 0, volumes, options, false, &request, &capture);
+    (void)cache.Collect(Snapshot(24, 240), 0, volumes, options, {false, &request, &capture});
     request.enabled = true;
-    (void)cache.Collect(Snapshot(25, 250), 0, volumes, options, false, &request, &capture);
+    (void)cache.Collect(Snapshot(25, 250), 0, volumes, options, {false, &request, &capture});
 
     EXPECT_EQ(capture.totalNodes, 777u);
     EXPECT_EQ(capture.nodes.size(), 1u);
@@ -464,7 +464,7 @@ TEST_F(RenderSceneSpatialQueriesTest, ValidationFailureRetiresCapturedHierarchy)
     request.sceneGeneration = 26;
     renderer::RenderBvhDebugSnapshot capture;
 
-    const auto batch = cache.Collect(invalidReuse, 0, volumes, options, true, &request, &capture);
+    const auto batch = cache.Collect(invalidReuse, 0, volumes, options, {true, &request, &capture});
 
     EXPECT_TRUE(batch.validationMismatch);
     EXPECT_EQ(capture.availability, renderer::RenderBvhDebugAvailability::VALIDATION_FAILED);

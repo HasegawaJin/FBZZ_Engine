@@ -290,8 +290,8 @@ CandidateBatch CollectShadowCandidates(const RenderPassContext& context, uint32_
     }
     // 視錐台の和集合に入る物体の候補を取り出す。
     batch = cache.Collect(batch.snapshot, context.cullingBoundsPadding,
-        std::span<const math::Frustum* const>(volumes.data(), count), Config().options, Config().validate,
-        debug ? &ticket.request : nullptr, debug.get());
+        std::span<const math::Frustum* const>(volumes.data(), count), Config().options,
+        CollectDebugOptions{Config().validate, debug ? &ticket.request : nullptr, debug.get()});
     // 検証モードで BVH の結果が全件走査と食い違ったら、エラーを出して全件走査の結果に切り替える。
     if (batch.validationMismatch) {
         FBZZ_LOG_ERROR("RenderMeshSpatial BVH union differs from current linear bounds; using full shadow candidate scan");

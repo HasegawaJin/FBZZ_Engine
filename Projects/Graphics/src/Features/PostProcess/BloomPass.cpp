@@ -18,6 +18,13 @@ namespace fbzz::renderer {
 
 namespace {
 
+/// @brief ブルームの 1 段が読み書きするテクスチャと、その寸法。
+struct BloomImage {
+    renderer::ResourceHandle<renderer::TextureTag> texture; ///< テクスチャ。
+    uint32_t width = 0; ///< 幅 [px]。
+    uint32_t height = 0; ///< 高さ [px]。
+};
+
 /// @note 1 段ぶんのディスパッチ。src を読んで dst へ書く。
 /// @note add が有効なら、dst と同じ寸法のテクスチャを t9 から読んで足す
 /// @note (dst を読むと RGBA16F の typed UAV load になり D3D11 で未定義動作)。
@@ -27,13 +34,12 @@ namespace {
 /// 引数: applyThreshold は「輝度の閾値を掛けるか」(最初の 1 段だけ true)、add が有効なら読み込んだ値を結果に足す。
 void BloomStep(RenderPassContext& ctx,
                renderer::ResourceHandle<renderer::ShaderTag> shader,
-               renderer::ResourceHandle<renderer::TextureTag> src,
-               uint32_t srcW, uint32_t srcH,
-               renderer::ResourceHandle<renderer::TextureTag> dst,
-               uint32_t dstW, uint32_t dstH,
+               const BloomImage& src,
+               const BloomImage& dst,
                bool applyThreshold,
                renderer::ResourceHandle<renderer::TextureTag> add = {})
 {
+    const uint32_t srcW = src.width, srcH = src.height, dstW = dst.width, dstH = dst.height;
     // add に有効なテクスチャが渡されたときだけ「足し合わせモード」にする。
     const bool additive = add.IsValid();
     const auto& rs = ctx.settings;
@@ -59,12 +65,12 @@ void BloomStep(RenderPassContext& ctx,
     renderer::ComputeCall dc;
     dc.shader = shader;
     dc.constantBuffers[cb::POSTPROC] = ctx.handles.postprocCB;
-    dc.srvInputs[srv::BLOOM]      = src;
+    dc.srvInputs[srv::BLOOM]      = src.texture;
     // t9 = TEX_BLOOM_ADD
     if (additive) {
         dc.srvInputs[srv::BLOOM_ADD] = add;
     }
-    dc.uavOutputs[uav::OUTPUT]      = dst;
+    dc.uavOutputs[uav::OUTPUT]      = dst.texture;
     // 書き込み先を 8x8 スレッドのグループで覆う数。(n + 7) / 8 は切り上げ割り算。
     dc.dispatchX = (dstW + 7) / 8;
     dc.dispatchY = (dstH + 7) / 8;
@@ -112,20 +118,21 @@ void ExecuteBloomPass(RenderPassContext& ctx)
         return;
     }
 
+    // ダウンサンプルの連鎖の i 段目を、テクスチャと寸法の組として返す。
+    const auto bloomLevel = [&h](uint32_t i) {
+        return BloomImage{h.bloomChain[i], h.bloomChainWidth[i], h.bloomChainHeight[i]};
+    };
+
     // ダウンサンプル = 画像を縮小すること。縮めるたびに 1 画素が広い範囲を代表するので、後で拡大すると広くにじむ。
     // 1. ダウンサンプル
     // 1 段目だけ HDR から読み、輝度閾値で「何を光らせるか」を選別する。
     BloomStep(ctx, h.bloomDownShader,
-              ctx.resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0), ctx.width, ctx.height,
-              h.bloomChain[0], h.bloomChainWidth[0], h.bloomChainHeight[0],
-              /*applyThreshold=*/true);
+              {ctx.resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0), ctx.width, ctx.height},
+              bloomLevel(0), /*applyThreshold=*/true);
 
     // 2 段目以降は 1 つ前の段を読み、さらに小さな段へ縮小する。閾値はもう掛けない。
     for (uint32_t i = 1; i < mips; ++i) {
-        BloomStep(ctx, h.bloomDownShader,
-                  h.bloomChain[i - 1], h.bloomChainWidth[i - 1], h.bloomChainHeight[i - 1],
-                  h.bloomChain[i],     h.bloomChainWidth[i],     h.bloomChainHeight[i],
-                  false);
+        BloomStep(ctx, h.bloomDownShader, bloomLevel(i - 1), bloomLevel(i), false);
     }
 
     // アップサンプル = 拡大すること。小さい段から順に拡大し、同じ大きさのダウンサンプル結果を足していく。
@@ -140,8 +147,8 @@ void ExecuteBloomPass(RenderPassContext& ctx)
     for (int i = static_cast<int>(mips) - 2; i >= 0; --i) {
         const uint32_t u = static_cast<uint32_t>(i);
         BloomStep(ctx, h.bloomUpShader,
-                  srcTex,             h.bloomChainWidth[srcIdx], h.bloomChainHeight[srcIdx],
-                  h.bloomUpChain[u],  h.bloomChainWidth[u],      h.bloomChainHeight[u],
+                  {srcTex, h.bloomChainWidth[srcIdx], h.bloomChainHeight[srcIdx]},
+                  {h.bloomUpChain[u], h.bloomChainWidth[u], h.bloomChainHeight[u]},
                   false, /*add=*/h.bloomChain[u]);
         // 今書いた段を、次のループで読み込む元にする。
         srcTex = h.bloomUpChain[u];
@@ -153,8 +160,8 @@ void ExecuteBloomPass(RenderPassContext& ctx)
     // ここは足さずにそのまま書く。bloomFull は前フレームの内容を持っているので、
     // 加算にすると毎フレーム明るさが積み上がって発散する。
     BloomStep(ctx, h.bloomUpShader,
-              srcTex,      h.bloomChainWidth[srcIdx], h.bloomChainHeight[srcIdx],
-              ctx.Res().Texture(resname::BLOOM), ctx.width,                 ctx.height,
+              {srcTex, h.bloomChainWidth[srcIdx], h.bloomChainHeight[srcIdx]},
+              {ctx.Res().Texture(resname::BLOOM), ctx.width, ctx.height},
               false);
 }
 

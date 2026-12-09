@@ -15,9 +15,15 @@ FBZZ_GRAPHICS_API std::shared_ptr<DX12PreparedSkinningPool> CreatePreparedSkinni
 FBZZ_GRAPHICS_API void StopPreparedSkinningPool(const std::shared_ptr<DX12PreparedSkinningPool>& pool);
 FBZZ_GRAPHICS_API void BeginPreparedSkinningFrame(const std::shared_ptr<DX12PreparedSkinningPool>& pool);
 FBZZ_GRAPHICS_API void EndPreparedSkinningFrame(const std::shared_ptr<DX12PreparedSkinningPool>& pool, uint64_t actualFence);
+/// @brief PrepareDX12Skinning が使う描画側の持ち物への参照をまとめた束。いずれも呼び出しの間だけ有効。
+struct DX12PreparedSkinningRefs {
+    const std::shared_ptr<DX12PreparedSkinningPool>& pool;  ///< 作業枠 (スロット) のプール。
+    DX12Context& context;  ///< D3D12 のデバイス・フレーム同期・ディスクリプターを持つコンテキスト。
+    DX12PsoCache& pipelines;  ///< コンピュート PSO とルートシグネチャのキャッシュ。
+    DX12StateTracker& tracker;  ///< リソース状態の追跡器。
+    ResourceManager& resources;  ///< 頂点バッファなどのリソース管理。
+};
 FBZZ_GRAPHICS_API std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
-    const std::shared_ptr<DX12PreparedSkinningPool>& pool, DX12Context& context,
-    DX12PsoCache& pipelines, DX12StateTracker& tracker, ResourceManager& resources,
-    ResourceHandle<ShaderTag> shaderHandle, std::span<const CapturedSkinningRequest> requests,
-    std::span<const math::Matrix4> matrices);
+    const DX12PreparedSkinningRefs& refs, ResourceHandle<ShaderTag> shaderHandle,
+    std::span<const CapturedSkinningRequest> requests, std::span<const math::Matrix4> matrices);
 } // namespace fbzz::renderer

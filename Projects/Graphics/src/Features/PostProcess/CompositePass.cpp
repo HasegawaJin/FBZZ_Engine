@@ -160,33 +160,25 @@ void CompositePass::Execute(PassResources& resources, RenderPassContext& context
     ExecuteCompositePass(context, resources.Target(m_output));
 }
 
-void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<renderer::RenderTargetTag> output)
+namespace {
+
+/// @brief 水の合成まわりの判定結果と、共有水域合成に使うテクスチャ。
+struct CompositeWaterState {
+    bool sceneHasOpticalWater = false; ///< 場面に光学的な水域があるか。
+    bool sharedWaterOptics = false; ///< 共有水域合成が使えるか (テクスチャが揃って初めて真)。
+    bool underwaterLightWritten = false; ///< 水中の体積光が今フレーム書かれたか。
+    renderer::ResourceHandle<renderer::TextureTag> mediumAtlasTexture; ///< 水域の情報をまとめたテクスチャ (媒質アトラス)。
+    renderer::ResourceHandle<renderer::TextureTag> waterInterfaceTexture; ///< 水面の界面テクスチャ。
+};
+
+/// @brief 画面サイズ・露出・ブルーム・フォグ・レンズ系の効果を定数へ詰める。
+/// @param[out] postData 値を書き込む定数。
+/// @param[in] ctx 画面サイズ・時間・ユーザー設定の出どころ。
+void FillBasicConstants(PostProcCB& postData, const RenderPassContext& ctx)
 {
-    // 最終合成パスの本体。ここまでに作った HDR 画像を、人が画面で見る色へ仕上げて output に書く。
-    // 画面にどう効くか: トーンマップ (明るさの範囲を画面向けに圧縮)、ブルームの加算、フォグ、色調整、ビネット (周辺減光)、
-    // 被写界深度、フィルムグレイン、色収差、水中表現など、画面全体にかかる見た目の調整がまとめて掛かる。
-    // 読むもの: HDR (またはモーションブラー結果)、深度、ブルーム、自動露出の結果、フロクセル霧、LUT、水域関連のテクスチャ。
-    // 書くもの: output (呼び出し側が決めた描画先)。
-    // 呼ばれる時期: ポストプロセスの各効果が出揃ったあと。全画面三角形 1 枚を描き、ピクセルシェーダーで全部の調整を一度に行う。
-    // 別名。r: GPU 命令の記録先、resources: GPU 資源の管理、h: 共有ハンドル表、rs: 全設定、pp: ポストプロセス設定。
-    auto& r = ctx.commands;
-    auto& resources = ctx.resources;
-    auto& h = ctx.handles;
-    const auto& rs = ctx.settings;
-
-    const auto& pp = rs.postProcess;
-    // 書き先は呼び出し側 (CompositePass の出力の申告) が決める。LDR 後処理があれば LDR、無ければチェーンの終端。
-    // 描画先を切り替える。以降の描画は output に書かれる。
-    r.SetRenderTarget(output, resources);
-
-    // シェーダーへ渡す定数 (PostProcCB) を組み立てる。以下、設定の値を 1 つずつ詰める。
     // 「有効なら値、無効なら 0 (または効果が無い値)」の形が多いのは、シェーダーが分岐せずに常に同じ計算をして、無効な効果が結果に影響しないようにするため。
-    PostProcCB postData{};
-    const bool rayReflectionActive = ctx.rayReflectionPlanned && ctx.Res().Blackboard(bbkey::RAY_REFLECTION_DISPATCHED)
-        && resources.Get(ctx.handles.rayReflectionResult);
-    // レイトレーシングによる反射と、外部の反射解決が今フレーム使えるかのフラグ。
-    postData.rayReflectionEnabled = rayReflectionActive ? 1.0f : 0.0f;
-    postData.reflectionResolveEnabled = ctx.externalReflectionResolvePlanned ? 1.0f : 0.0f;
+    const auto& rs = ctx.settings;
+    const auto& pp = rs.postProcess;
     // 画面の画素数と、1 画素ぶんの UV の大きさ。
     postData.texelSize[0] = 1.0f / static_cast<float>(ctx.width);
     postData.texelSize[1] = 1.0f / static_cast<float>(ctx.height);
@@ -214,6 +206,14 @@ void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<rende
     postData.shockRingWidth     = (std::max)(pp.lens.shockRingWidth, 0.001f);
     postData.shockRingCenter[0] = pp.lens.shockRingCenter[0];
     postData.shockRingCenter[1] = pp.lens.shockRingCenter[1];
+}
+
+/// @brief カラーグレーディング・ビネット・グレイン・色収差・シャープ・被写界深度・トーンマップを定数へ詰める。
+/// @param[out] postData 値を書き込む定数。
+/// @param[in] ctx 設定とレイトレーシング経路の判定の出どころ。
+void FillGradingConstants(PostProcCB& postData, const RenderPassContext& ctx)
+{
+    const auto& pp = ctx.settings.postProcess;
     // カラーグレーディング (色味の調整): コントラスト・彩度・色相・色温度・色合い。
     postData.contrast = pp.colorGrading.enabled ? pp.colorGrading.contrast : 0.0f;
     postData.saturation = pp.colorGrading.enabled ? pp.colorGrading.saturation : 1.0f;
@@ -244,6 +244,14 @@ void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<rende
     postData.dofAutoFocus = pp.depthOfField.autoFocus != 0 ? 1.0f : 0.0f;
     // トーンマッパーの種類。HDR の広い明るさの範囲を、画面で表示できる範囲へ圧縮する方式。
     postData.toneMapper = static_cast<float>(pp.toneMapper);
+}
+
+/// @brief スタイライズ・画質補正・画面フェード・ユーザー明るさを定数へ詰める。
+/// @param[out] postData 値を書き込む定数。
+/// @param[in] rs 全設定 (ユーザー明るさはボリューム合成の影響を受けないここから直に読む)。
+void FillStyleConstants(PostProcCB& postData, const RenderSettings& rs)
+{
+    const auto& pp = rs.postProcess;
     // スタイライズ (絵作りの効果): セピア、色反転、ポスタリゼーション (階調を減らす)、ピクセレート (粗いモザイク)。
     postData.sepiaIntensity = pp.stylized.sepiaEnabled ? pp.stylized.sepiaIntensity : 0.0f;
     postData.invertIntensity = pp.stylized.invertEnabled ? pp.stylized.invertIntensity : 0.0f;
@@ -267,28 +275,61 @@ void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<rende
     postData.screenFadeColor[0] = pp.screenFadeColor[0];
     postData.screenFadeColor[1] = pp.screenFadeColor[1];
     postData.screenFadeColor[2] = pp.screenFadeColor[2];
-    // ここから水中・水域の表現の準備。光学的な水があるか、共有の水域合成を使えるかを判定する。
-    const auto& underwater = ctx.Environment().underwater;
-    const bool sceneHasOpticalWater = !ctx.rayPathViewActive && ctx.renderInputs
+}
+
+/// @brief 共有水域合成が使えるかを判定し、使えるなら媒質アトラスと界面のテクスチャを取り出す。
+/// @param[in] ctx 水域の計画・ハンドル表・レンダーグラフ資源の出どころ。
+/// @return 判定結果。sharedWaterOptics はテクスチャが両方有効なときだけ真。
+CompositeWaterState ResolveSharedWaterOptics(RenderPassContext& ctx)
+{
+    auto& resources = ctx.resources;
+    const auto& h = ctx.handles;
+    CompositeWaterState water;
+    water.sceneHasOpticalWater = !ctx.rayPathViewActive && ctx.renderInputs
         && HasOpticalWaterMedium(*ctx.renderInputs);
-    // 水域の情報をまとめたテクスチャ (媒質アトラス) と、水面の界面テクスチャを入れる変数。
-    renderer::ResourceHandle<renderer::TextureTag> mediumAtlasTexture;
-    renderer::ResourceHandle<renderer::TextureTag> waterInterfaceTexture;
-    bool sharedWaterOptics = sceneHasOpticalWater && IsWaterMediumActive(ctx)
+    water.sharedWaterOptics = water.sceneHasOpticalWater && IsWaterMediumActive(ctx)
         && IsWaterInterfaceActive(ctx) && h.waterMediumTable.IsValid()
         && resources.Get(h.waterMediumTable)
         && ctx.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
         && ctx.resourceRegistry.Target(resname::WATER_INTERFACE).IsValid();
-    if (sharedWaterOptics) {
-        mediumAtlasTexture = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
-        waterInterfaceTexture = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_INTERFACE), 0);
-        sharedWaterOptics = mediumAtlasTexture.IsValid() && waterInterfaceTexture.IsValid();
+    if (water.sharedWaterOptics) {
+        water.mediumAtlasTexture = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
+        water.waterInterfaceTexture = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_INTERFACE), 0);
+        water.sharedWaterOptics = water.mediumAtlasTexture.IsValid() && water.waterInterfaceTexture.IsValid();
     }
+    return water;
+}
+
+/// @brief 共有合成に使う水中の最大距離とライトのステップ数を、光学的な全水域の最大値で決める。
+void AccumulateWaterMediumLimits(PostProcCB& postData, const RenderPassContext& ctx)
+{
+    for (const auto& packedBody : ctx.handles.waterMediumBodies) {
+        if (packedBody.waterInputIndex >= ctx.renderInputs->View().water.size()) {
+            continue;
+        }
+        const auto& body = ctx.renderInputs->View().water[packedBody.waterInputIndex];
+        if (!body.medium.opticalEnabled) {
+            continue;
+        }
+        postData.underwaterMaxDistance = (std::max)(postData.underwaterMaxDistance,
+                                                     body.medium.maxDistance);
+        postData.underwaterLightSteps = (std::max)(postData.underwaterLightSteps,
+                                                    static_cast<float>(body.medium.lightSteps));
+    }
+}
+
+/// @brief 水中・水域の表現に関する定数を詰め、水中の体積光が書かれたかを water へ記録する。
+/// @param[out] postData 値を書き込む定数。
+/// @param[in] ctx 水中入力・設定・ブラックボードの出どころ。
+/// @param[in,out] water 判定結果。underwaterLightWritten を更新する。
+void FillWaterConstants(PostProcCB& postData, RenderPassContext& ctx, CompositeWaterState& water)
+{
+    const auto& underwater = ctx.Environment().underwater;
     // 共有水域合成を使わない場面では、水中の設定をそのまま定数へ詰める。
-    if (!ctx.rayPathViewActive && !sceneHasOpticalWater) {
+    if (!ctx.rayPathViewActive && !water.sceneHasOpticalWater) {
         FillUnderwaterConstants(postData, underwater);
     }
-    if (sharedWaterOptics) {
+    if (water.sharedWaterOptics) {
         postData.underwaterOpticalMode = 2.0f;
         postData.underwaterStrength = 1.0f;
         // 共有合成は陸上でも実行する。大気フォグを抑えるかは解決済みのカメラ深度で決める。
@@ -296,49 +337,33 @@ void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<rende
         postData.underwaterMaxDistance = 0.0f;
         postData.underwaterLightSteps = 16.0f;
         // 共有合成の場合は、すべての光学的な水域の最大距離とライトのステップ数のうち最大のものを採用する。
-        for (const auto& packedBody : h.waterMediumBodies) {
-            if (packedBody.waterInputIndex >= ctx.renderInputs->View().water.size()) {
-                continue;
-            }
-            const auto& body = ctx.renderInputs->View().water[packedBody.waterInputIndex];
-            if (!body.medium.opticalEnabled) {
-                continue;
-            }
-            postData.underwaterMaxDistance = (std::max)(postData.underwaterMaxDistance,
-                                                         body.medium.maxDistance);
-            postData.underwaterLightSteps = (std::max)(postData.underwaterLightSteps,
-                                                        static_cast<float>(body.medium.lightSteps));
-        }
+        AccumulateWaterMediumLimits(postData, ctx);
     }
     // 共有水域の準備失敗は縮退させるが、従来の解決済み水中入力の当該フレームの光は保持する。
     // 共有水域の準備が失敗した場合も、従来の水中入力による光があれば使い続ける。
-    const bool legacyWaterOptics = !ctx.rayPathViewActive && !sceneHasOpticalWater
+    const bool legacyWaterOptics = !ctx.rayPathViewActive && !water.sceneHasOpticalWater
         && UsesOpticalUnderwater(underwater);
-    const bool underwaterLightWritten = rs.IsVolumetricLightActive()
-        && (sharedWaterOptics || legacyWaterOptics) && ctx.Res().Blackboard(bbkey::UNDERWATER_LIGHT_ACTIVE)
-        && h.volumetricResult.IsValid() && resources.Get(h.volumetricResult);
-    postData.underwaterLightReady = underwaterLightWritten ? 1.0f : 0.0f;
-    if (sharedWaterOptics && !underwaterLightWritten
+    water.underwaterLightWritten = ctx.settings.IsVolumetricLightActive()
+        && (water.sharedWaterOptics || legacyWaterOptics) && ctx.Res().Blackboard(bbkey::UNDERWATER_LIGHT_ACTIVE)
+        && ctx.handles.volumetricResult.IsValid() && ctx.resources.Get(ctx.handles.volumetricResult);
+    postData.underwaterLightReady = water.underwaterLightWritten ? 1.0f : 0.0f;
+    if (water.sharedWaterOptics && !water.underwaterLightWritten
         && std::any_of(ctx.waterOpticalDryTiles.begin(), ctx.waterOpticalDryTiles.end(),
                        [](uint32_t tiles) { return tiles != 0u; })) {
         // モード 2.25 は単一パス合成用のタイルマスクを選ぶ。モード 3 は分割描画の範囲を維持する。
         postData.underwaterOpticalMode = 2.25f;
         postData.waterOpticalDryTiles = ctx.waterOpticalDryTiles;
     }
-    // 組み立てた定数を定数バッファに書き込む (CPU から GPU へ値を渡す)。
-    resources.Update(h.postprocCB, &postData, sizeof(PostProcCB));
+}
 
-    // 合成の描画命令の設定を始める。全画面三角形 (頂点 3 つ) を描き、ピクセルシェーダーが全部の調整を行う。
-    renderer::DrawCall compositeDC;
-    compositeDC.shader = h.compositeShader;
-    if (sharedWaterOptics && CanUseWaterRectangleComposite(ctx)) {
-        const auto specialized = resources.Shaders().Load(WATER_RECTANGLE_COMPOSITE_SHADER);
-        if (specialized.IsValid()) {
-            compositeDC.shader = specialized;
-        }
-    }
-    compositeDC.pipelineState = h.postprocPSO;
-    compositeDC.vertexCount = 3;
+/// @brief 合成が使う定数バッファ (カメラ・ライト・ポストプロセス・大気・露出・フロクセル霧) を結び付ける。
+/// @param[in,out] compositeDC 結び付け先の描画命令。
+/// @param[in,out] ctx 定数バッファの更新に使う。
+/// @param[in] postData フォグの設定を読むための、組み立て済みの定数。
+void BindCompositeBuffers(renderer::DrawCall& compositeDC, RenderPassContext& ctx, const PostProcCB& postData)
+{
+    auto& resources = ctx.resources;
+    const auto& h = ctx.handles;
     // ラスタのジオメトリパスを通らないビューでも、合成用のカメラと照明を設定する。
     if (ctx.rayPathViewActive) {
         const auto frame = MakeCameraFrameCB(ctx.camera, 0.0f, 0.0f);
@@ -366,7 +391,7 @@ void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<rende
     // Composite.hlsl が autoExposureKey <= 0 で読みに行かず、未束縛のまま読むと 0 が
     // 返って露出が発散するため。
     // 自動露出が有効なときだけ、自動露出の結果を結び付ける。
-    if (rs.autoExposure.enabled && h.exposureResult.IsValid()) {
+    if (ctx.settings.autoExposure.enabled && h.exposureResult.IsValid()) {
         compositeDC.psBuffers[PixelBufferIndex(srv::EXPOSURE_RESULT)] = h.exposureResult;
     }
     // b13 + t23: フロクセル霧。無効でも b13 は常に束縛する。有効/無効は CB の
@@ -384,6 +409,17 @@ void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<rende
             compositeDC.textures[srv::FROXEL_FOG] = h.froxelIntegrated;
         }
     }
+}
+
+/// @brief 合成が読むテクスチャ (HDR・深度・ブルーム・水中・水域・LUT) を結び付ける。
+/// @param[in,out] compositeDC 結び付け先の描画命令。
+/// @param[in,out] ctx 資源の取得に使う。
+/// @param[in] water 水域の判定結果とテクスチャ。
+void BindCompositeTextures(renderer::DrawCall& compositeDC, RenderPassContext& ctx, const CompositeWaterState& water)
+{
+    auto& resources = ctx.resources;
+    const auto& h = ctx.handles;
+    const auto& rs = ctx.settings;
     // MotionBlur が有効なら CS が生成した blurred HDR を hdrRT の代わりに t5 へ束縛する。
     // MotionBlurPass が motionBlurResult に完全なブラー済み HDR を書くため、Composite
     // はそれを HDR ソースとして読むだけで良く、Composite.hlsl の変更は不要。
@@ -402,33 +438,92 @@ void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<rende
     // 走らなかったフレームは前の中身が残る。«設定が有効» ではなく «今フレーム書かれた» で
     // 束縛を決める。未束縛の SRV は 0 を返すので、シェーダー側は分岐なしで素通しになる。
     // ブルームのテクスチャは、今フレーム書かれた場合だけ結び付ける。
-    const bool bloomWritten = pp.bloom.enabled
+    const bool bloomWritten = rs.postProcess.bloom.enabled
         && h.bloomDownShader.IsValid() && h.bloomUpShader.IsValid();
     compositeDC.textures[srv::BLOOM] = bloomWritten ? ctx.Res().Texture(resname::BLOOM) : renderer::ResourceHandle<renderer::TextureTag>{};
     // 空気の体積光はHDRへ加算済み。水中の散乱だけ透過後の背景へ一度合成する。
     // 水中の体積光の結果があれば結び付ける。
-    if (underwaterLightWritten) {
+    if (water.underwaterLightWritten) {
         compositeDC.textures[srv::UNDERWATER_VOLUME] = ctx.Res().Texture(resname::VOLUMETRIC_RESULT);
     }
-    if (sharedWaterOptics) {
+    if (water.sharedWaterOptics) {
         compositeDC.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = h.waterMediumTable;
-        compositeDC.textures[srv::WATER_INTERFACE] = waterInterfaceTexture;
-        compositeDC.textures[srv::WATER_MEDIUM_ATLAS] = mediumAtlasTexture;
+        compositeDC.textures[srv::WATER_INTERFACE] = water.waterInterfaceTexture;
+        compositeDC.textures[srv::WATER_MEDIUM_ATLAS] = water.mediumAtlasTexture;
     }
     // Procedural LUT (t22) — Renderer互換の32^3 Texture3DをRenderSystemがCPU生成する。
     // 色を一括で変換する LUT (色の対応表。入力の色から出力の色を引く 3D テクスチャ) が有効なら結び付ける。
     if (rs.lutColorGrading.enabled && h.proceduralColorLut.IsValid()) {
         compositeDC.textures[srv::LUT_COLOR_GRADE] = h.proceduralColorLut;
     }
+}
+
+/// @brief 合成の描画命令 (全画面三角形 1 枚) を組み立てる。専用シェーダーが使えるなら差し替える。
+/// @param[in,out] ctx 資源・ハンドル表の出どころ。
+/// @param[in] water 水域の判定結果。
+/// @param[in] postData 組み立て済みの定数。
+renderer::DrawCall BuildCompositeDrawCall(RenderPassContext& ctx, const CompositeWaterState& water, const PostProcCB& postData)
+{
+    // 合成の描画命令の設定を始める。全画面三角形 (頂点 3 つ) を描き、ピクセルシェーダーが全部の調整を行う。
+    const auto& h = ctx.handles;
+    renderer::DrawCall compositeDC;
+    compositeDC.shader = h.compositeShader;
+    if (water.sharedWaterOptics && CanUseWaterRectangleComposite(ctx)) {
+        const auto specialized = ctx.resources.Shaders().Load(WATER_RECTANGLE_COMPOSITE_SHADER);
+        if (specialized.IsValid()) {
+            compositeDC.shader = specialized;
+        }
+    }
+    compositeDC.pipelineState = h.postprocPSO;
+    compositeDC.vertexCount = 3;
+    BindCompositeBuffers(compositeDC, ctx, postData);
+    BindCompositeTextures(compositeDC, ctx, water);
+    return compositeDC;
+}
+
+} // namespace
+
+void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<renderer::RenderTargetTag> output)
+{
+    // 最終合成パスの本体。ここまでに作った HDR 画像を、人が画面で見る色へ仕上げて output に書く。
+    // 画面にどう効くか: トーンマップ (明るさの範囲を画面向けに圧縮)、ブルームの加算、フォグ、色調整、ビネット (周辺減光)、
+    // 被写界深度、フィルムグレイン、色収差、水中表現など、画面全体にかかる見た目の調整がまとめて掛かる。
+    // 読むもの: HDR (またはモーションブラー結果)、深度、ブルーム、自動露出の結果、フロクセル霧、LUT、水域関連のテクスチャ。
+    // 書くもの: output (呼び出し側が決めた描画先)。
+    // 呼ばれる時期: ポストプロセスの各効果が出揃ったあと。全画面三角形 1 枚を描き、ピクセルシェーダーで全部の調整を一度に行う。
+    auto& resources = ctx.resources;
+    auto& h = ctx.handles;
+
+    // 書き先は呼び出し側 (CompositePass の出力の申告) が決める。LDR 後処理があれば LDR、無ければチェーンの終端。
+    // 描画先を切り替える。以降の描画は output に書かれる。
+    ctx.commands.SetRenderTarget(output, resources);
+
+    // シェーダーへ渡す定数 (PostProcCB) を組み立てる。
+    PostProcCB postData{};
+    const bool rayReflectionActive = ctx.rayReflectionPlanned && ctx.Res().Blackboard(bbkey::RAY_REFLECTION_DISPATCHED)
+        && resources.Get(ctx.handles.rayReflectionResult);
+    // レイトレーシングによる反射と、外部の反射解決が今フレーム使えるかのフラグ。
+    postData.rayReflectionEnabled = rayReflectionActive ? 1.0f : 0.0f;
+    postData.reflectionResolveEnabled = ctx.externalReflectionResolvePlanned ? 1.0f : 0.0f;
+    FillBasicConstants(postData, ctx);
+    FillGradingConstants(postData, ctx);
+    FillStyleConstants(postData, ctx.settings);
+    // ここから水中・水域の表現の準備。光学的な水があるか、共有の水域合成を使えるかを判定する。
+    CompositeWaterState water = ResolveSharedWaterOptics(ctx);
+    FillWaterConstants(postData, ctx, water);
+    // 組み立てた定数を定数バッファに書き込む (CPU から GPU へ値を渡す)。
+    resources.Update(h.postprocCB, &postData, sizeof(PostProcCB));
+
+    renderer::DrawCall compositeDC = BuildCompositeDrawCall(ctx, water, postData);
     // 合成を GPU に送る。
-    r.Submit(compositeDC, resources);
+    ctx.commands.Submit(compositeDC, resources);
     // 専用シェーダーを使った場合は、専用シェーダーが担当しなかった画素を通常のシェーダーで描き足す (2 回描く)。
     if (compositeDC.shader != h.compositeShader) {
         // モード 3 は高速シェーダーが書いた画素だけを除外する。更新と描画のコマンド順を保ち、元の HDR 入力を両方で使う。
         postData.underwaterOpticalMode = 3.0f;
         resources.Update(h.postprocCB, &postData, sizeof(postData));
         compositeDC.shader = h.compositeShader;
-        r.Submit(compositeDC, resources);
+        ctx.commands.Submit(compositeDC, resources);
     }
 
     // 後段へ渡すのは今回の出力。終端へ直書きする構成では LDR を申告も更新もしない。

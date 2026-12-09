@@ -142,21 +142,21 @@ private:
     uint32_t m_bakedCascadeBit; ///< ベイク深度で代替するカスケードのビット。
 };
 
+/// @brief caster を描く 1 つの影ビュー (カスケード 1 枚、またはライトの 1 面) の指定。
+struct ShadowEmitView {
+    int viewIndex = 0; ///< カスケード番号、または Spot / Point のスロット番号。
+    bool punctual = false; ///< false なら cascadeMask の bit viewIndex を、true なら punctualMask を見る。
+    const math::Matrix4& viewProjection; ///< このビューのビュー射影行列。
+    uint32_t viewportSize = 0; ///< タイルの 1 辺のピクセル数。
+    ShadowCasterFilter filter = ShadowCasterFilter::ALL; ///< 静的キャッシュ対象で絞る種類。
+    std::span<const DirectionalShadowBatchEntry> directionalBatchOrder = {}; ///< 動的な方向光を描くときに共有するソート済みキャスター。空なら差し替えない。
+};
+
 /// @brief 収集済み caster のうち、指定ビューに属するものを描画する。
 /// @param[in,out] ctx パスの文脈。
 /// @param[in] casters 光源に近い順に並んだ caster。
-/// @param[in] viewIndex カスケード番号、または Spot / Point のスロット番号。
-/// @param[in] punctual false なら cascadeMask の bit viewIndex を、true なら punctualMask を見る。
-/// @param[in] viewProjection このビューのビュー射影行列。
-/// @param[in] viewportSize タイルの 1 辺のピクセル数。
-/// @param[in] filter 静的キャッシュ対象で絞る種類。
-/// @param[in] directionalBatchOrder 動的な方向光を描くときに共有するソート済みキャスター。空なら差し替えない。
+/// @param[in] view 描く影ビューの指定。
 /// @pre 配列は呼び出し前にソート済みであること (`ComputeLightDepthKey` 参照。ソートは 1 回でよい)。
-void EmitShadowCasters(RenderPassContext& ctx,
-                       const std::vector<ShadowCaster>& casters,
-                       int viewIndex, bool punctual,
-                       const math::Matrix4& viewProjection, uint32_t viewportSize,
-                       ShadowCasterFilter filter = ShadowCasterFilter::ALL,
-                       std::span<const DirectionalShadowBatchEntry> directionalBatchOrder = {});
+void EmitShadowCasters(RenderPassContext& ctx, const std::vector<ShadowCaster>& casters, const ShadowEmitView& view);
 
 } // namespace fbzz::renderer::shadow_detail

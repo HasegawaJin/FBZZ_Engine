@@ -52,24 +52,30 @@ struct MeshletClusterInstances {
 /// @note A clustered color surface needs a matching depth cut and must bypass the full-resolution Hi-Z seed.
 [[nodiscard]] bool CanUseGBufferClusterLod(const RenderObject& object, const RenderMeshItem& item);
 
+/// @brief TryPrepareMeshletDraw へ渡す、描画先のビューと対象メッシュの指定。
+struct MeshletDrawRequest {
+    const math::Matrix4& viewProjection; ///< 描画先のカメラまたは影ビューに対応するビュー射影行列。
+    const math::Matrix4& world; ///< 全メッシュレットのローカル境界をワールド空間へ移す行列。
+    MeshletDrawPass pass; ///< 描画パスの種類。
+    const RenderMeshItem& item; ///< 描画するメッシュと材質のスナップショット。
+    bool skinned; ///< 骨で変形するメッシュか。
+    bool frustumCullingEnabled = true; ///< 視錐台カリングを行うか。
+    bool forceMesh = false; ///< 経路を明示的に比較するとき、オブジェクト全体が可視でもメッシュシェーダーを使う。
+    const MeshletClusterView* clusterView = nullptr; ///< クラスター LOD の誤差判定に使うビュー。使わないなら nullptr。
+    const GpuHiZ* hierarchy = nullptr; ///< 隠れたクラスターの棄却に使う Hi-Z。使わないなら nullptr。
+    const MeshletClusterInstances* instances = nullptr; ///< インスタンス描画の情報。単体の描画なら nullptr。
+};
+
 /// @brief Prepares a mesh-shader DrawCall while leaving the input unchanged on failure.
-/// @param[in] viewProjection 描画先のカメラまたは影ビューに対応するビュー射影行列。
-/// @param[in] world 全メッシュレットのローカル境界をワールド空間へ移す行列。
-/// @param[in] forceMesh 経路を明示的に比較するとき、オブジェクト全体が可視でもメッシュシェーダーを使う。
+/// @param[in] request 描画先のビューと対象メッシュの指定。
+/// @param[in,out] inOut 元の描画命令。成功したときだけメッシュシェーダー用に書き換える。
 /// @return True when inOut is a fully configured direct mesh-shader draw.
 /// @note Flat meshlets require at least 25 percent estimated clipping unless forced. Cluster LOD also handles fully visible geometry.
 /// @note Callers update b1 and submit immediately after success so the shared b13 upload and draw stay ordered.
 /// @see https://microsoft.github.io/DirectX-Specs/d3d/MeshShader.html DispatchMesh groups and mesh output limits.
 [[nodiscard]] FBZZ_GRAPHICS_API bool TryPrepareMeshletDraw(ResourceManager& resources, const IRendererInfo& info,
                                          IRenderResourceFactory& resourceOps,
-                                         const math::Matrix4& viewProjection,
-                                         const math::Matrix4& world,
-                                         MeshletDrawPass pass, const RenderMeshItem& item,
-                                         bool skinned, DrawCall& inOut,
-                                         bool frustumCullingEnabled = true,
-                                         bool forceMesh = false,
-                                         const MeshletClusterView* clusterView = nullptr,
-                                         const GpuHiZ* hierarchy = nullptr);
+                                         const MeshletDrawRequest& request, DrawCall& inOut);
 
 /// @brief メッシュレット描画が使うメッシュシェーダー経路の PSO を要求する。
 /// @param[in,out] sink 要求の受け取り口。
@@ -85,8 +91,12 @@ FBZZ_GRAPHICS_API void RequestMeshletPipeline(PipelineRequestSink& sink, Resourc
 struct RenderPassContext;
 [[nodiscard]] ResourceHandle<ConstantBufferTag> MeshletWindFrame(RenderPassContext& ctx);
 FBZZ_GRAPHICS_API void SubmitMeshletDraw(RenderPassContext& ctx, const DrawCall& draw, MeshletDrawPass pass);
-[[nodiscard]] bool TrySubmitInstancedClusterDraw(RenderPassContext& ctx, const math::Matrix4& rasterViewProjection,
-    const MeshletClusterView& view, const RenderMeshItem& item, MeshletDrawPass pass,
-    const DrawCall& indexedDraw, const MeshletClusterInstances& instances);
+/// @brief 同じメッシュを多数並べたインスタンスを、クラスター単位で GPU が選別して描く。
+/// @param[in,out] ctx 描画パスの文脈。
+/// @param[in] request 描画の指定。clusterView と instances が必須。
+/// @param[in] indexedDraw 通常のインデックス描画の命令。メッシュシェーダー経路が使えないときの代替にもなる。
+/// @return 使えない条件なら false。呼び出し側が通常の描画を行う。
+[[nodiscard]] bool TrySubmitInstancedClusterDraw(RenderPassContext& ctx, const MeshletDrawRequest& request,
+    const DrawCall& indexedDraw);
 
 } // namespace fbzz::renderer

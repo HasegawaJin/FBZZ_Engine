@@ -129,7 +129,8 @@ void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
 
         const bool connectedOcean = input.farOceanEnabled && input.constants.horizonWaveSeams.front().w > 0.0f;
         // 水面のパッチ (区画) ごとの描画を受け取り、描画コールを組み立てて提出する。カメラはアトラス用のものを使う。
-        VisitWaterPatchDraws(input, ctx, connectedOcean, true,
+        VisitWaterPatchDraws(input, ctx,
+            {.countStatistics = connectedOcean, .cameraOverride = &atlasCamera, .viewportHeight = ctx.height, .lodCameraOverride = &ctx.camera},
             [&](auto vertexBuffer, const WaterRasterIndices& indices, const WaterCB& cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw&) {
                 ctx.resources.Update(handles.waterCB, &cb, sizeof(cb));
                 renderer::DrawCall call;
@@ -147,7 +148,7 @@ void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
                 call.textures[srv::WATER_RIPPLE] = input.ripple.IsValid() ? input.ripple : handles.neutralRipple;
                 call.textures[srv::VELOCITY_FIELD] = input.velocityField;
                 ctx.commands.Submit(call, ctx.resources);
-            }, &atlasCamera, ctx.height, true, &ctx.camera);
+            });
     }
     // ビューポートを元の画面全体へ戻す。
     ctx.commands.SetViewport(0, 0, ctx.width, ctx.height);

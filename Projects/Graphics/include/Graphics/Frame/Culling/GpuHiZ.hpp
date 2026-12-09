@@ -36,14 +36,21 @@ struct GpuHiZ {
     bool reversedZ = false; ///< 手前ほど深度が大きくなる投影を使用したか。
 };
 
+/// @brief Hi-Z を作る描画先上の矩形 [px]。すべて 0 なら描画先全体を示す。
+struct HiZViewport {
+    uint32_t x = 0; ///< 矩形の左端。
+    uint32_t y = 0; ///< 矩形の上端。
+    uint32_t width = 0; ///< 矩形の幅。
+    uint32_t height = 0; ///< 矩形の高さ。
+};
+
 /// @param[in] source 現在の描画先。深度を書いた後、後続の描画が始まる前に呼ぶ。
-/// @param[in] viewportWidth 0 は viewportHeight も 0 のとき描画先全体を示す。
+/// @param[in] viewport 対象の矩形。すべて 0 なら描画先全体。
 /// @return 構築できなければ depths は無効。構築後は source と指定ビューポートを復元する。
 /// @pre DIRECT queue の独立 dispatch。相互依存のない compute batch 内で呼ばないこと。
 [[nodiscard]] FBZZ_GRAPHICS_API GpuHiZ BuildGpuHiZ(IRenderContext& commands, const IRendererInfo& info,
     ResourceManager& resources,
-    ResourceHandle<RenderTargetTag> source, uint32_t viewportX = 0, uint32_t viewportY = 0,
-    uint32_t viewportWidth = 0, uint32_t viewportHeight = 0);
+    ResourceHandle<RenderTargetTag> source, const HiZViewport& viewport = {});
 
 [[nodiscard]] bool SupportsViewGpuOcclusion(const RenderPassContext& ctx);
 [[nodiscard]] bool DrawOpaqueOccluderDepth(RenderPassContext& ctx);

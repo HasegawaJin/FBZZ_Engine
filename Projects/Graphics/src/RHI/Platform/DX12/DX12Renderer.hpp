@@ -77,9 +77,8 @@ public:
     FBZZ_GRAPHICS_API void SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override;
     FBZZ_GRAPHICS_API void SetRenderTargetFace(ResourceHandle<RenderTargetTag> rt, uint32_t face,
                              uint32_t mip, ResourceManager& resources) override;
-    FBZZ_GRAPHICS_API bool BakeSkyLight(ResourceHandle<RenderTargetTag>, ResourceManager&, uint32_t, uint32_t,
-                      uint32_t, uint32_t, std::unique_ptr<ITexture>&,
-                      std::unique_ptr<ITexture>&) override;
+    FBZZ_GRAPHICS_API bool BakeSkyLight(ResourceHandle<RenderTargetTag>, ResourceManager&, const SkyLightBakeParams&,
+                      std::unique_ptr<ITexture>&, std::unique_ptr<ITexture>&) override;
     /// @brief Editor の HDRI → DDS ベイクは DX12HdriBaker (IIblBaker 実装) を返す。
     /// @note BakeSkyLight (実行時畳み込み) とは別に、フレーム非依存で 4 DDS を焼く同期経路。
     FBZZ_GRAPHICS_API std::unique_ptr<IIblBaker> CreateIblBaker() override;

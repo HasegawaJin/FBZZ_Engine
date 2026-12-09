@@ -81,7 +81,7 @@ void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
         const auto linkedRivers = WaterMediumViewState(ctx).ResolveHorizonRiverMedia(input, *sceneOwner);
         const bool connectedOcean = input.farOceanEnabled && input.constants.horizonWaveSeams.front().w > 0.0f;
         // 水面のパッチ (区画) ごとの描画を、コールバックで受け取る。定数に領域の番号 (1 から始まる) を入れて、シェーダーが、どの領域の境界かを区別できるようにする。
-        VisitWaterPatchDraws(input, ctx, connectedOcean, true,
+        VisitWaterPatchDraws(input, ctx, {.countStatistics = connectedOcean, .viewportHeight = ctx.height},
             [&](auto vertexBuffer, const WaterRasterIndices& indices, WaterCB cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw&) {
                 cb.farOceanParams.w = static_cast<float>(bodyIndex + 1u);
                 cb.horizonLinkedRiverMedia = linkedRivers;
@@ -104,7 +104,7 @@ void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
                 call.textures[srv::WATER_MEDIUM_ATLAS] = atlasTexture;
                 call.textures[srv::VELOCITY_FIELD] = input.velocityField;
                 ctx.commands.Submit(call, ctx.resources);
-            }, nullptr, ctx.height, true);
+            });
     }
 }
 }

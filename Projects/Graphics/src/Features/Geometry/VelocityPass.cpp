@@ -55,6 +55,133 @@ bool SameMatrix(const math::Matrix4& a, const math::Matrix4& b)
     return true;
 }
 
+/// @brief 速度パスの共通入力。
+struct VelocityScope {
+    RenderPassContext& ctx; ///< 描画の文脈。
+    const RenderInputs& input; ///< 描画データ。
+    ResourceHandle<PipelineStateTag> opaquePSO; ///< 不透明の描画設定。
+    ResourceHandle<TextureTag> sceneDepth; ///< シーンの深度テクスチャ。
+};
+
+/// @brief 速度を描ける項目か (見えていて、頂点・インデックスがあり、不透明な材質)。
+bool IsVelocityItem(const RenderMeshItem& item)
+{
+    // 見えない項目、頂点やインデックスの無い項目、不透明でない材質は飛ばす。
+    return item.visible && item.slotVisible && item.Geometry().vertexBuffer.IsValid() && item.Geometry().indexBuffer.IsValid()
+        && IsOpaqueBlend(item.material.capabilities.blend);
+}
+
+/// @brief アルファカットアウト項目を、専用シェーダーで 1 つずつ描く。描けないなら何もしない。
+/// @param[in] scope 共通入力。
+/// @param[in,out] batcher 溜まった描画を先に出すためのバッチ処理器。
+/// @param[in,out] dc 共通部分を詰めた描画コール。シェーダーと材質を差し替えて提出する。
+/// @param[in] item 描く項目。
+/// @param[in] constants オブジェクト定数 (今と前フレームのワールド行列)。
+void DrawVelocityAlphaItem(const VelocityScope& scope, InstanceBatcher& batcher, renderer::DrawCall& dc,
+                           const RenderMeshItem& item, const PerObjectCB& constants)
+{
+    auto& resources = scope.ctx.resources;
+    auto& h = scope.ctx.handles;
+    // 切り抜きの穴は背景の速度を保つ。材質更新と直接描画を遅延バッチの外で順序付ける。
+    /// @see Assets/Shaders/Motion/VelocityAlpha.hlsl 本描画と同じ albedo・UV・alphaCutoff。
+    batcher.Flush();
+    auto& velocity = resources.Lifetime().AcquireOwnedSystem<VelocityResources>();
+    if (!resources.Get(velocity.velocityAlphaShader)) {
+        velocity.velocityAlphaShader = resources.Shaders().Load("Assets/Shaders/Motion/VelocityAlpha.hlsl");
+    }
+    if (!resources.Get(velocity.velocityMaterialCB)) {
+        velocity.velocityMaterialCB = resources.Buffers().CreateConstant(item.material.gbufferParams.size());
+    }
+    if (!resources.Get(velocity.velocityAlphaShader) || !resources.Get(velocity.velocityMaterialCB)) {
+        return;
+    }
+    dc.shader = velocity.velocityAlphaShader;
+    dc.pipelineState = GetOrCreateMaterialPSO(resources, renderer::BlendMode::OPAQUE_BLEND,
+        item.material.doubleSided, item.material.depthBias, item.material.depthBiasSlope);
+    resources.Update(velocity.velocityMaterialCB, item.material.gbufferParams.data(), item.material.gbufferParams.size());
+    resources.Update(h.objectCB, &constants, sizeof(constants));
+    dc.constantBuffers[cb::OBJECT] = h.objectCB;
+    dc.constantBuffers[cb::MATERIAL] = velocity.velocityMaterialCB;
+    dc.textures[srv::ALBEDO] = item.material.textures[srv::ALBEDO];
+    SubmitCounted(scope.ctx, dc);
+    batcher.InvalidateObjectConstants();
+}
+
+/// @brief 動いた静的物体の項目の速度を描く。切り抜き材質は個別に、それ以外はバッチ処理器へ追加する。
+void DrawStaticVelocityItems(const VelocityScope& scope, InstanceBatcher& batcher, const RenderObject& object)
+{
+    auto& h = scope.ctx.handles;
+    // オブジェクト定数に、今と前フレームのワールド行列を入れる (2 つ目の枠の意味を、速度用に変えて使う)。
+    PerObjectCB constants{};
+    constants.world = object.world;
+    constants.worldInvTranspose = object.previousWorld;
+    for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
+        const auto& item = scope.input.items[i];
+        if (!IsVelocityItem(item)) {
+            continue;
+        }
+        renderer::DrawCall dc;
+        dc.vertexBuffer = item.Geometry().vertexBuffer;
+        dc.indexBuffer = item.Geometry().indexBuffer;
+        dc.indexCount = item.Geometry().indexCount;
+        dc.vertexCount = item.Geometry().vertexCount;
+        dc.shader = h.velocityShader;
+        dc.pipelineState = scope.opaquePSO;
+        // 描画コールを組み立てる。深度テクスチャを渡すのは、シェーダーが画面の深度を読むため。
+        dc.layer = renderer::RenderLayer::OPAQUE_LAYER;
+        dc.constantBuffers[cb::CAMERA] = h.frameCB;
+        dc.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
+        dc.textures[srv::DEPTH] = scope.sceneDepth;
+        // アルファカットアウト (閾値より薄い画素を切り抜いて穴にする材質、例えば葉) の項目は、穴の部分の速度を描かないよう、専用のシェーダーで 1 つずつ描く。バッチの中では材質を差し替えられないので、先に溜まった分を出してから描く。
+        if (item.material.alphaCutoff > 0.0f) {
+            DrawVelocityAlphaItem(scope, batcher, dc, item, constants);
+            continue;
+        }
+        // 切り抜きの無い項目は、バッチ処理器へ追加する。
+        batcher.Add(dc, constants);
+    }
+}
+
+/// @brief スキンド物体の項目の速度を描く。
+void DrawSkinnedVelocityItems(const VelocityScope& scope, const RenderObject& object)
+{
+    auto& resources = scope.ctx.resources;
+    auto& h = scope.ctx.handles;
+    // GPU 側に今と前の骨パレットがあるか。あれば GPU のバッファを、無ければ定数バッファのパレットを使う。
+    const bool gpuHistory = object.gpuBones.current.IsValid() && object.gpuBones.previous.IsValid();
+    const VelocityObjectCB constants{ object.world, object.previousWorld,
+        {static_cast<float>(object.gpuBones.previousOffset), 0.0f, gpuHistory ? 1.0f : 0.0f,
+         static_cast<float>(object.gpuBones.currentOffset)} };
+    resources.Update(h.objectCB, &constants, sizeof(constants));
+    for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
+        const auto& item = scope.input.items[i];
+        if (!IsVelocityItem(item)) {
+            continue;
+        }
+        renderer::DrawCall dc;
+        // 前フレームの頂点位置は計算済み VB に無いため、現在・過去のパレットを VS で評価する。
+        // スキニング前の頂点を使い、頂点シェーダーで今と前の骨パレットから位置を計算する (前フレームの変形後の頂点は残っていないため)。
+        dc.vertexBuffer = item.Geometry().skinningVertexBuffer;
+        dc.indexBuffer = item.Geometry().indexBuffer;
+        dc.indexCount = item.Geometry().indexCount;
+        dc.vertexCount = item.Geometry().vertexCount;
+        dc.shader = h.velocitySkinnedShader;
+        dc.pipelineState = scope.opaquePSO;
+        dc.layer = renderer::RenderLayer::OPAQUE_LAYER;
+        dc.constantBuffers[cb::CAMERA] = h.frameCB;
+        dc.constantBuffers[cb::OBJECT] = h.objectCB;
+        if (gpuHistory) {
+            dc.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)] = object.gpuBones.current;
+            dc.vsBuffers[VertexBufferIndex(vsSlot::BUFFER1)] = object.gpuBones.previous;
+        }
+        dc.constantBuffers[cb::PREV_SKINNING] = gpuHistory ? ResourceHandle<ConstantBufferTag>{} : object.previousSkinningPalette;
+        dc.constantBuffers[cb::SKINNING] = gpuHistory ? ResourceHandle<ConstantBufferTag>{} : object.skinningPalette;
+        dc.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
+        dc.textures[srv::DEPTH] = scope.sceneDepth;
+        SubmitCounted(scope.ctx, dc);
+    }
+}
+
 } // namespace
 
 void ExecuteVelocityPass(RenderPassContext& ctx)
@@ -83,9 +210,9 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
     resources.Update(h.frameCB, &frameData, sizeof(PerFrameCB));
 
     // 速度は不透明の描画設定 (PSO) で描く。深度テクスチャは、シーンの深度を参照する。
-    const auto opaquePSO =
-        GetOrCreateMaterialPSO(resources, renderer::BlendMode::OPAQUE_BLEND, false);
-    const auto sceneDepth = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
+    const VelocityScope scope{ctx, SceneInput(ctx),
+        GetOrCreateMaterialPSO(resources, renderer::BlendMode::OPAQUE_BLEND, false),
+        resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR))};
 
     // 本描画パスと同じ物体をもう一度判定するので、カリング統計はパスを抜けるときに打ち消す。
     // 本描画と同じ物体の可視判定をもう一度行うので、カリングの統計がパスの終了時に打ち消されるようにする (数えると 2 倍になるため)。
@@ -101,68 +228,15 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
                                 : renderer::ResourceHandle<renderer::ShaderTag>{},
                             false);
 
-    const auto& input = SceneInput(ctx);
     // スキンドでない物体を順に処理する。ワールド行列が前フレームと同じ (動いていない) 物体は、速度が 0 なので描かない。
-    for (const auto& object : input.Objects()) {
+    for (const auto& object : scope.input.Objects()) {
         if (object.skinned || !MatchesView(ctx, object) || !IsRenderObjectVisible(ctx, object)) {
             continue;
         }
         if (SameMatrix(object.world, object.previousWorld)) {
             continue;
         }
-        // オブジェクト定数に、今と前フレームのワールド行列を入れる (2 つ目の枠の意味を、速度用に変えて使う)。
-        PerObjectCB constants{};
-        constants.world = object.world;
-        constants.worldInvTranspose = object.previousWorld;
-        for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
-            const auto& item = input.items[i];
-            // 見えない項目、頂点やインデックスの無い項目、不透明でない材質は飛ばす。
-            if (!item.visible || !item.slotVisible || !item.Geometry().vertexBuffer.IsValid() || !item.Geometry().indexBuffer.IsValid()
-                || !IsOpaqueBlend(item.material.capabilities.blend)) {
-                continue;
-            }
-            renderer::DrawCall dc;
-            dc.vertexBuffer = item.Geometry().vertexBuffer;
-            dc.indexBuffer = item.Geometry().indexBuffer;
-            dc.indexCount = item.Geometry().indexCount;
-            dc.vertexCount = item.Geometry().vertexCount;
-            dc.shader = h.velocityShader;
-            dc.pipelineState = opaquePSO;
-            // 描画コールを組み立てる。深度テクスチャを渡すのは、シェーダーが画面の深度を読むため。
-            dc.layer = renderer::RenderLayer::OPAQUE_LAYER;
-            dc.constantBuffers[cb::CAMERA] = h.frameCB;
-            dc.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
-            dc.textures[srv::DEPTH] = sceneDepth;
-            // アルファカットアウト (閾値より薄い画素を切り抜いて穴にする材質、例えば葉) の項目は、穴の部分の速度を描かないよう、専用のシェーダーで 1 つずつ描く。バッチの中では材質を差し替えられないので、先に溜まった分を出してから描く。
-            if (item.material.alphaCutoff > 0.0f) {
-                // 切り抜きの穴は背景の速度を保つ。材質更新と直接描画を遅延バッチの外で順序付ける。
-                /// @see Assets/Shaders/Motion/VelocityAlpha.hlsl 本描画と同じ albedo・UV・alphaCutoff。
-                batcher.Flush();
-                auto& velocity = resources.Lifetime().AcquireOwnedSystem<VelocityResources>();
-                if (!resources.Get(velocity.velocityAlphaShader)) {
-                    velocity.velocityAlphaShader = resources.Shaders().Load("Assets/Shaders/Motion/VelocityAlpha.hlsl");
-                }
-                if (!resources.Get(velocity.velocityMaterialCB)) {
-                    velocity.velocityMaterialCB = resources.Buffers().CreateConstant(item.material.gbufferParams.size());
-                }
-                if (!resources.Get(velocity.velocityAlphaShader) || !resources.Get(velocity.velocityMaterialCB)) {
-                    continue;
-                }
-                dc.shader = velocity.velocityAlphaShader;
-                dc.pipelineState = GetOrCreateMaterialPSO(resources, renderer::BlendMode::OPAQUE_BLEND,
-                    item.material.doubleSided, item.material.depthBias, item.material.depthBiasSlope);
-                resources.Update(velocity.velocityMaterialCB, item.material.gbufferParams.data(), item.material.gbufferParams.size());
-                resources.Update(h.objectCB, &constants, sizeof(constants));
-                dc.constantBuffers[cb::OBJECT] = h.objectCB;
-                dc.constantBuffers[cb::MATERIAL] = velocity.velocityMaterialCB;
-                dc.textures[srv::ALBEDO] = item.material.textures[srv::ALBEDO];
-                SubmitCounted(ctx, dc);
-                batcher.InvalidateObjectConstants();
-                continue;
-            }
-            // 切り抜きの無い項目は、バッチ処理器へ追加する。
-            batcher.Add(dc, constants);
-        }
+        DrawStaticVelocityItems(scope, batcher, object);
     }
     // バッチに溜まった描画を出し切る。次に描く繊維とスキンドでは b1 の意味が違うので、持ち越さない。
     // 繊維・スキンドへ進む前に吐き出す。b1 の意味 (2 枠目) が変わるので跨がせない。
@@ -180,52 +254,14 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
         return;
     }
 
-    for (const auto& object : input.Objects()) {
+    for (const auto& object : scope.input.Objects()) {
         if (!object.skinned || !MatchesView(ctx, object) || !object.previousSkinningValid ||
             !IsRenderObjectVisible(ctx, object)) {
             continue;
         }
-        // GPU 側に今と前の骨パレットがあるか。あれば GPU のバッファを、無ければ定数バッファのパレットを使う。
-        const bool gpuHistory = object.gpuBones.current.IsValid() && object.gpuBones.previous.IsValid();
-        const VelocityObjectCB constants{ object.world, object.previousWorld,
-            {static_cast<float>(object.gpuBones.previousOffset), 0.0f, gpuHistory ? 1.0f : 0.0f,
-             static_cast<float>(object.gpuBones.currentOffset)} };
-        resources.Update(h.objectCB, &constants, sizeof(constants));
-        for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
-            const auto& item = input.items[i];
-            if (!item.visible || !item.slotVisible || !item.Geometry().vertexBuffer.IsValid() || !item.Geometry().indexBuffer.IsValid() ||
-                !IsOpaqueBlend(item.material.capabilities.blend)) {
-                continue;
-            }
-            renderer::DrawCall dc;
-            // 前フレームの頂点位置は計算済み VB に無いため、現在・過去のパレットを VS で評価する。
-            // スキニング前の頂点を使い、頂点シェーダーで今と前の骨パレットから位置を計算する (前フレームの変形後の頂点は残っていないため)。
-            dc.vertexBuffer = item.Geometry().skinningVertexBuffer;
-            dc.indexBuffer = item.Geometry().indexBuffer;
-            dc.indexCount = item.Geometry().indexCount;
-            dc.vertexCount = item.Geometry().vertexCount;
-            dc.shader = h.velocitySkinnedShader;
-            dc.pipelineState = opaquePSO;
-            dc.layer = renderer::RenderLayer::OPAQUE_LAYER;
-            dc.constantBuffers[cb::CAMERA] = h.frameCB;
-            dc.constantBuffers[cb::OBJECT] = h.objectCB;
-            if (gpuHistory) {
-                dc.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)] = object.gpuBones.current;
-                dc.vsBuffers[VertexBufferIndex(vsSlot::BUFFER1)] = object.gpuBones.previous;
-            }
-            dc.constantBuffers[cb::PREV_SKINNING] = object.previousSkinningPalette;
-            dc.constantBuffers[cb::SKINNING] = object.skinningPalette;
-            if (gpuHistory) {
-                dc.constantBuffers[cb::PREV_SKINNING] = {};
-                dc.constantBuffers[cb::SKINNING] = {};
-            }
-            dc.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
-            dc.textures[srv::DEPTH] = sceneDepth;
-            SubmitCounted(ctx, dc);
-        }
+        DrawSkinnedVelocityItems(scope, object);
     }
 }
-
 
 void VelocityPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {

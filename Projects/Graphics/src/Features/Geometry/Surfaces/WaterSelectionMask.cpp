@@ -59,7 +59,7 @@ void WaterSelectionMaskSystem(RenderPassContext& ctx)
         const uint32_t bodyIndex = clipExclusions
             ? static_cast<uint32_t>(body - h.waterMediumBodies.begin()) : 0u;
         // 水面のパッチごとの描画を受け取り、選択マスク用の定数に直して提出する。泡の設定は 0 にして、マスクに泡を出さない。
-        VisitWaterPatchDraws(input, ctx, false, true, [&](auto vertexBuffer, const WaterRasterIndices& indices, const WaterCB& cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw&) {
+        VisitWaterPatchDraws(input, ctx, {}, [&](auto vertexBuffer, const WaterRasterIndices& indices, const WaterCB& cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw&) {
             auto selectionCB = cb;
             selectionCB.crestFoamParams.z = 0.0f;
             selectionCB.farOceanParams.w = clipExclusions ? static_cast<float>(bodyIndex + 1u) : 0.0f;

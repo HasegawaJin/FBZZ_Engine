@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -93,6 +94,18 @@ public:
                                     uint32_t& outMeshletCount);
 };
 
+/// @brief MeshletGeometryCache が blob を用意するときの構築元の指定。
+struct MeshletPrepareRequest {
+    ResourceHandle<BufferTag> vertexBuffer{}; ///< 元形状の頂点バッファ。
+    ResourceHandle<BufferTag> indexBuffer{}; ///< 元形状のインデックスバッファ。
+    uint32_t vertexCount = 0; ///< 元頂点の数。地形ではバッファの大きさから逆算するので 0 でよい。
+    uint32_t vertexStride = 0; ///< 元頂点のレコード間隔 [byte]。
+    uint32_t indexCount = 0; ///< 元インデックスの数。
+    bool terrainCones = false; ///< 地形の法線コーンを格納するデータ形式で作るか。
+    const MeshletClusterData* clusters = nullptr; ///< 取り込み時に作ったクラスター階層。使わないなら nullptr。
+    bool paged = false; ///< ストリーミング用のページ形式を使うか。clusters が要る。
+};
+
 /// @brief 静的 meshlet blob の、ResourceManager 単位のキャッシュ。
 /// @note ResourceManager が所有し、Reset では Release の後に作り直される。世代の比較は持たない。
 class MeshletGeometryCache {
@@ -126,10 +139,8 @@ public:
     FBZZ_GRAPHICS_API void Release(ResourceRegistry& resources);
 
 private:
-    [[nodiscard]] bool PrepareImpl(ResourceManager& resources, ResourceHandle<BufferTag> vertexBuffer,
-                                  ResourceHandle<BufferTag> indexBuffer, uint32_t vertexCount,
-                                  uint32_t vertexStride, uint32_t indexCount, bool terrainCones,
-                                  MeshletGeometry& outGeometry, const MeshletClusterData* clusters, bool paged);
+    [[nodiscard]] bool PrepareImpl(ResourceManager& resources, const MeshletPrepareRequest& request,
+                                  MeshletGeometry& outGeometry);
 
     struct InputKey {
         ResourceHandle<BufferTag> vertexBuffer{}; ///< 元形状の頂点バッファを世代込みで識別する非所有ハンドル。
@@ -157,6 +168,34 @@ private:
         MeshletGeometry geometry{}; ///< 頂点・インデックスの内容版が一致するときに再利用するメッシュレット情報。
         bool rejected = false; ///< 無効な入力を同じ内容版で再構築しないための拒否結果。
     };
+
+    /// @brief 構築を始めたときの頂点・インデックスバッファの内容版。
+    struct InputVersions {
+        uint64_t vertex = 0; ///< 頂点バッファの内容版。
+        uint64_t index = 0; ///< インデックスバッファの内容版。
+    };
+
+    /// @brief キャッシュへ登録しようとした結果。
+    enum class StoreOutcome {
+        Skipped, ///< 登録できなかった (解放中・別の ResourceManager・予算超過)。
+        Reused, ///< すでに同じ版の結果があったので、それを使った。
+        Stored, ///< 新しく登録した。
+    };
+
+    using EntryIterator = std::unordered_map<InputKey, Entry, InputKeyHash>::iterator;
+
+    /// @name キャッシュの操作 (ロックの扱いは各関数の説明を参照)
+    /// @{
+    Entry* TouchMatchingEntry(const InputKey& key, const InputVersions& versions, std::vector<ResourceHandle<BufferTag>>& evicted);
+    void DropEntry(EntryIterator entry, std::vector<ResourceHandle<BufferTag>>& evicted);
+    bool EvictOldest(std::vector<ResourceHandle<BufferTag>>& evicted);
+    [[nodiscard]] std::optional<bool> LookupCached(ResourceManager& resources, const InputKey& key,
+        const InputVersions& versions, MeshletGeometry& outGeometry);
+    StoreOutcome RememberRejected(ResourceManager& resources, const InputKey& key, const InputVersions& versions,
+        MeshletGeometry& outGeometry);
+    StoreOutcome StoreGeometry(ResourceManager& resources, const InputKey& key, const InputVersions& versions,
+        const MeshletGeometry& geometry, size_t blobBytes, MeshletGeometry& outGeometry);
+    /// @}
 
     std::unordered_map<InputKey, Entry, InputKeyHash> m_entries; ///< 入力ハンドルと形式の組でメッシュレット情報を引くキャッシュ。
     mutable std::mutex m_mutex; ///< キャッシュの検索、更新、退役処理を同期するロック。

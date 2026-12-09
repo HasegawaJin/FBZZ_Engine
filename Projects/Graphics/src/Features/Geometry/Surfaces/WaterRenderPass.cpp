@@ -336,7 +336,9 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
             && handles.IsDefaultAppearance(resources, requestedShader);
         bool drewHorizon = false;
         // 水面のパッチごとの描画を受け取り、定数を調整して描画コールを組み立てて提出する。
-        VisitWaterPatchDraws(input, ctx, true, standardWaterShader,
+        VisitWaterPatchDraws(input, ctx,
+            {.countStatistics = true, .enableInstances = standardWaterShader, .enableGpuGeometry = standardWaterShader,
+             .allowStrip = activeShader == handles.waterShader},
             [&](auto vertexBuffer, const WaterRasterIndices& indices, WaterCB cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw& gpu) {
             if (!receivingOceanDrawn) {
                 cb.riverHorizonCaps[0] = {};
@@ -413,7 +415,7 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
                     ctx.statsInstancedDrawsSaved += static_cast<int>(instanceCount) - 1;
                 }
             }
-        }, nullptr, 0, true, nullptr, standardWaterShader, activeShader == handles.waterShader);
+        });
         if (crestSprayEligible && drewHorizon) {
             crestSprayOwners.push_back(inputIndex);
         }

@@ -14,6 +14,7 @@
 #include <cstdint>
 
 namespace fbzz::renderer {
+struct DrawCall;
 struct RenderPassContext;
 } // namespace fbzz::renderer
 
@@ -67,6 +68,51 @@ private:
     /// @param[in] set このセットの共有値。
     /// @param[in] partIndex input.parts の添字。
     void DrawPart(const SetDraw& set, uint32_t partIndex) const;
+
+    /// @brief このパスで部品を描くべきかを返す。不透明・標準材質・LOD・可視配置の有無で絞る。
+    /// @param[in] set このセットの共有値。
+    /// @param[in] part 判定する部品。
+    /// @return 描くなら true。
+    [[nodiscard]] bool ShouldDrawPart(const SetDraw& set, const RenderInstancePart& part) const;
+
+    /// @brief 部品の基本の DrawCall (メッシュ・PSO・定数・材質のテクスチャ・常駐シェーダー) を組み立てる。
+    /// @param[in] set このセットの共有値。ワイヤーフレーム表示の種別を使う。
+    /// @param[in] part 描く部品。
+    /// @return 組み立てた DrawCall。インスタンスの設定は含まない。
+    [[nodiscard]] DrawCall MakeBaseDraw(const SetDraw& set, const RenderInstancePart& part) const;
+
+    /// @brief Forward 系のパスで、材質専用のシェーダーと、ライト・影・IBL の束縛を足す。
+    /// @param[in,out] draw 束縛を足す DrawCall。
+    /// @param[in] part 描く部品。
+    void BindForwardInputs(DrawCall& draw, const RenderInstancePart& part) const;
+
+    /// @brief 撮影のパスで、撮影用の影と IBL の束縛へ差し替える。
+    /// @param[in,out] draw 束縛を差し替える DrawCall。
+    void BindCaptureInputs(DrawCall& draw) const;
+
+    /// @brief GPU 側の配置のバッファーで描ける場合に、インスタンス描画の設定を draw へ書く。
+    /// @param[in] set このセットの共有値。
+    /// @param[in] part 描く部品。
+    /// @param[in] partIndex input.parts の添字。
+    /// @param[in,out] draw 設定を書く DrawCall。
+    /// @return インスタンス描画にできたら true。
+    [[nodiscard]] bool BindInstancing(const SetDraw& set, const RenderInstancePart& part, uint32_t partIndex, DrawCall& draw) const;
+
+    /// @brief クラスター LOD のメッシュとして描ける部品を、メッシュシェーダー経路で送る。
+    /// @param[in] set このセットの共有値。
+    /// @param[in] part 描く部品。
+    /// @param[in] partIndex input.parts の添字。
+    /// @param[in] draw 組み立て済みの DrawCall。
+    /// @param[in] instanced インスタンス描画にできたか。
+    /// @return 送り終えたら true。false なら通常の経路で送る。
+    [[nodiscard]] bool TrySubmitClusterPart(const SetDraw& set, const RenderInstancePart& part, uint32_t partIndex,
+        const DrawCall& draw, bool instanced) const;
+
+    /// @brief インスタンス描画が使えない部品を、見える配置ごとに個別の DrawCall で送る。
+    /// @param[in] set このセットの共有値。
+    /// @param[in] part 描く部品。
+    /// @param[in,out] draw 組み立て済みの DrawCall。個別描画用のシェーダーへ差し替える。
+    void SubmitIndividually(const SetDraw& set, const RenderInstancePart& part, DrawCall& draw) const;
 
     RenderPassContext& m_ctx; ///< このビューの描画先と設定。
     InstanceResources& m_cache; ///< 現在の資源世代のインスタンスキャッシュ。

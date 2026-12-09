@@ -26,6 +26,47 @@ bool ContainsLayer(uint32_t mask, uint32_t layer)
     // レイヤー番号 (0 から 31) が、ビットマスクに含まれるかを調べる。レイヤーは 32 個までなので、番号を 31 で切って 1 ビットへ変換する。
     return (mask & (1u << (layer & 31u))) != 0;
 }
+/// @brief スキンメッシュと同じ元の物体の静的なメッシュ (兄弟) が、すでにマスクの対象になっているか。
+bool IsStaticSiblingMarked(const RenderPassContext& ctx, const RenderInputs& input, const RenderObject& object)
+{
+    for (const auto& sibling : input.Objects()) {
+        if (!sibling.skinned && sibling.sourceIndex == object.sourceIndex && MatchesView(ctx, sibling)) {
+            const auto& mesh = input.items[sibling.firstItem];
+            return mesh.Geometry().vertexBuffer.IsValid() && mesh.Geometry().indexBuffer.IsValid();
+        }
+    }
+    return false;
+}
+
+/// @brief 物体のメッシュ項目ごとに、マスクへ描く命令を作って提出する。頂点かインデックスが無い項目、非表示のスキン項目は飛ばす。
+void SubmitDecalMaskItems(RenderPassContext& ctx, const RenderInputs& input, const RenderObject& object,
+                          ResourceHandle<TextureTag> depthTex)
+{
+    auto& h = ctx.handles;
+    for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
+        const auto& item = input.items[i];
+        if (!item.Geometry().vertexBuffer.IsValid() || !item.Geometry().indexBuffer.IsValid() || (object.skinned && !item.slotVisible)) {
+            continue;
+        }
+        renderer::DrawCall dc;
+        dc.vertexBuffer = object.skinned ? item.Geometry().skinningVertexBuffer : item.Geometry().vertexBuffer;
+        dc.indexBuffer = item.Geometry().indexBuffer;
+        dc.indexCount = item.Geometry().indexCount;
+        // スキンメッシュ用のマスクシェーダーと静的メッシュ用を使い分ける。深度テクスチャを読み、隠れる画素は描かない。
+        dc.shader = object.skinned ? h.decalMaskSkinnedShader : h.decalMaskShader;
+        dc.pipelineState = h.decalMaskPSO;
+        dc.constantBuffers[cb::CAMERA] = h.frameCB;
+        dc.constantBuffers[cb::OBJECT] = h.objectCB;
+        if (object.skinned) {
+            dc.constantBuffers[cb::SKINNING] = object.skinningPalette;
+            BindGpuBonePalette(dc, object);
+        }
+        dc.constantBuffers[cb::DECAL] = h.decalReceiverCB;
+        dc.textures[srv::DEPTH] = depthTex;
+        ctx.commands.Submit(dc, ctx.resources);
+    }
+}
+
 bool RenderDecalReceiverLayers(RenderPassContext& ctx, uint32_t markMask)
 {
     // デカールを受ける物体のレイヤーを、専用のマスクテクスチャ (decalMaskRT) へ描く関数。デカールが「特定のレイヤーの物体にだけ貼る」設定のときに使う。
@@ -64,16 +105,8 @@ bool RenderDecalReceiverLayers(RenderPassContext& ctx, uint32_t markMask)
         // スキンしない物体は、固定のレイヤー 9 として、マスクの対象かどうかを調べる。
         const bool markStatic = !object.skinned && ContainsLayer(markMask, 9);
         // スキンメッシュには、同じ元の物体の静的なメッシュ (兄弟) が既に対象なら、重複して描かない。
-        bool staticSiblingMarked = false;
-        if (object.skinned && ContainsLayer(markMask, 9)) {
-            for (const auto& sibling : input.Objects()) {
-                if (!sibling.skinned && sibling.sourceIndex == object.sourceIndex && MatchesView(ctx, sibling)) {
-                    const auto& mesh = input.items[sibling.firstItem];
-                    staticSiblingMarked = mesh.Geometry().vertexBuffer.IsValid() && mesh.Geometry().indexBuffer.IsValid();
-                    break;
-                }
-            }
-        }
+        const bool staticSiblingMarked = object.skinned && ContainsLayer(markMask, 9)
+            && IsStaticSiblingMarked(ctx, input, object);
         const bool markSkinned = object.skinned && !staticSiblingMarked &&
             h.decalMaskSkinnedShader.IsValid() && ContainsLayer(markMask, object.layer);
         if (!markStatic && !markSkinned) {
@@ -87,29 +120,7 @@ bool RenderDecalReceiverLayers(RenderPassContext& ctx, uint32_t markMask)
         const int receiverLayer = markStatic ? 9 : static_cast<int>(object.layer);
         layerData.layerEncoded = static_cast<float>((receiverLayer & 31) + 1);
         resources.Update(h.decalReceiverCB, &layerData, sizeof(layerData));
-        // 物体のメッシュ項目ごとに、マスクへ描く命令を作る。頂点かインデックスが無い項目、非表示のスキン項目は飛ばす。
-        for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
-            const auto& item = input.items[i];
-            if (!item.Geometry().vertexBuffer.IsValid() || !item.Geometry().indexBuffer.IsValid() || (object.skinned && !item.slotVisible)) {
-                continue;
-            }
-            renderer::DrawCall dc;
-            dc.vertexBuffer = object.skinned ? item.Geometry().skinningVertexBuffer : item.Geometry().vertexBuffer;
-            dc.indexBuffer = item.Geometry().indexBuffer;
-            dc.indexCount = item.Geometry().indexCount;
-            // スキンメッシュ用のマスクシェーダーと静的メッシュ用を使い分ける。深度テクスチャを読み、隠れる画素は描かない。
-            dc.shader = object.skinned ? h.decalMaskSkinnedShader : h.decalMaskShader;
-            dc.pipelineState = h.decalMaskPSO;
-            dc.constantBuffers[cb::CAMERA] = h.frameCB;
-            dc.constantBuffers[cb::OBJECT] = h.objectCB;
-            if (object.skinned) {
-                dc.constantBuffers[cb::SKINNING] = object.skinningPalette;
-                BindGpuBonePalette(dc, object);
-            }
-            dc.constantBuffers[cb::DECAL] = h.decalReceiverCB;
-            dc.textures[srv::DEPTH] = depthTex;
-            r.Submit(dc, resources);
-        }
+        SubmitDecalMaskItems(ctx, input, object, depthTex);
     }
     return true;
 }

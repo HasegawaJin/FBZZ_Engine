@@ -76,8 +76,7 @@ public:
     [[nodiscard]] renderer::ResourceHandle<renderer::RenderTargetTag>
     Target(std::string_view name) const
     {
-        const auto it = m_targets.find(std::string(name));
-        return it == m_targets.end() ? renderer::ResourceHandle<renderer::RenderTargetTag>{} : it->second;
+        return Lookup(m_targets, name);
     }
 
     /// @brief 名前に束縛されたテクスチャを返す。
@@ -86,8 +85,7 @@ public:
     [[nodiscard]] renderer::ResourceHandle<renderer::TextureTag>
     Texture(std::string_view name) const
     {
-        const auto it = m_textures.find(std::string(name));
-        return it == m_textures.end() ? renderer::ResourceHandle<renderer::TextureTag>{} : it->second;
+        return Lookup(m_textures, name);
     }
 
     /// @brief 名前に束縛されたバッファを返す。
@@ -96,8 +94,7 @@ public:
     [[nodiscard]] renderer::ResourceHandle<renderer::BufferTag>
     Buffer(std::string_view name) const
     {
-        const auto it = m_buffers.find(std::string(name));
-        return it == m_buffers.end() ? renderer::ResourceHandle<renderer::BufferTag>{} : it->second;
+        return Lookup(m_buffers, name);
     }
 
     /// @brief 名前に束縛された構造化バッファを返す。
@@ -106,8 +103,7 @@ public:
     [[nodiscard]] renderer::ResourceHandle<renderer::StructuredBufferTag>
     StructuredBuffer(std::string_view name) const
     {
-        const auto it = m_structuredBuffers.find(std::string(name));
-        return it == m_structuredBuffers.end() ? renderer::ResourceHandle<renderer::StructuredBufferTag>{} : it->second;
+        return Lookup(m_structuredBuffers, name);
     }
 
     /// @brief 名前に束縛された加速構造を返す。
@@ -116,8 +112,7 @@ public:
     [[nodiscard]] renderer::ResourceHandle<renderer::AccelerationStructureTag>
     AccelerationStructure(std::string_view name) const
     {
-        const auto it = m_accelerationStructures.find(std::string(name));
-        return it == m_accelerationStructures.end() ? renderer::ResourceHandle<renderer::AccelerationStructureTag>{} : it->second;
+        return Lookup(m_accelerationStructures, name);
     }
 
     /// @note 束縛済みの名前を走査する。
@@ -127,9 +122,7 @@ public:
     template<typename Fn>
     void ForEachTarget(Fn&& fn) const
     {
-        for (const auto& [name, handle] : m_targets) {
-            fn(name, handle);
-        }
+        Each(m_targets, fn);
     }
 
     /// @brief 束縛済みのテクスチャを (名前, ハンドル) の組で走査する。
@@ -137,9 +130,7 @@ public:
     template<typename Fn>
     void ForEachTexture(Fn&& fn) const
     {
-        for (const auto& [name, handle] : m_textures) {
-            fn(name, handle);
-        }
+        Each(m_textures, fn);
     }
 
     /// @brief 束縛済みのバッファを (名前, ハンドル) の組で走査する。
@@ -147,9 +138,7 @@ public:
     template<typename Fn>
     void ForEachBuffer(Fn&& fn) const
     {
-        for (const auto& [name, handle] : m_buffers) {
-            fn(name, handle);
-        }
+        Each(m_buffers, fn);
     }
 
     /// @brief 束縛済みの構造化バッファを (名前, ハンドル) の組で走査する。
@@ -157,9 +146,7 @@ public:
     template<typename Fn>
     void ForEachStructuredBuffer(Fn&& fn) const
     {
-        for (const auto& [name, handle] : m_structuredBuffers) {
-            fn(name, handle);
-        }
+        Each(m_structuredBuffers, fn);
     }
 
     /// @brief 束縛済みの加速構造を (名前, ハンドル) の組で走査する。
@@ -167,12 +154,27 @@ public:
     template<typename Fn>
     void ForEachAccelerationStructure(Fn&& fn) const
     {
-        for (const auto& [name, handle] : m_accelerationStructures) {
+        Each(m_accelerationStructures, fn);
+    }
+
+private:
+    /// @brief 名前で表を引く。未束縛なら無効なハンドル。
+    template<typename Map>
+    [[nodiscard]] static typename Map::mapped_type Lookup(const Map& map, std::string_view name)
+    {
+        const auto it = map.find(std::string(name));
+        return it == map.end() ? typename Map::mapped_type{} : it->second;
+    }
+
+    /// @brief 表の (名前, ハンドル) を 1 組ずつ fn へ渡す。
+    template<typename Map, typename Fn>
+    static void Each(const Map& map, Fn& fn)
+    {
+        for (const auto& [name, handle] : map) {
             fn(name, handle);
         }
     }
 
-private:
     std::unordered_map<std::string, renderer::ResourceHandle<renderer::RenderTargetTag>> m_targets; ///< 論理名から現在の描画ターゲットを引く登録表。
     std::unordered_map<std::string, renderer::ResourceHandle<renderer::TextureTag>>      m_textures; ///< 論理名から現在のテクスチャを引く登録表。
     std::unordered_map<std::string, renderer::ResourceHandle<renderer::BufferTag>> m_buffers; ///< 論理名から現在のバッファを引く登録表。

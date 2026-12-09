@@ -70,6 +70,21 @@ private:
     /// @return 次の入力へ進んでよければ true。資源が失効して実行を打ち切るときは false。
     [[nodiscard]] bool ProcessInput(const RenderInstanceInput& input);
 
+    /// @return このパスで描かない入力 (選択専用・不正・計画が拒否・除外指定) なら true。
+    [[nodiscard]] bool IsInputRejected(const RenderInstanceInput& input) const;
+
+    /// @brief 配置元全体を、影の LOD・視錐台と距離・CPU の遮蔽データで粗く判定する。外れたら統計を加える。
+    /// @return 描かないなら true。
+    [[nodiscard]] bool IsSourceCulled(const RenderInstanceInput& input, InstanceSource& source, const InstanceView& view) const;
+
+    /// @brief 常駐データで描くためのシェーダーが部品ごとにそろうかを調べる。
+    /// @param[out] residentShaders 全部品のシェーダーがそろうなら true。
+    /// @return Forward 系のパスで、部品の確認だけでこの入力を終えるなら true。
+    [[nodiscard]] bool FinishesAsForward(const RenderInstanceInput& input, bool& residentShaders) const;
+
+    /// @brief セットを GPU カリング付きで貯めるか、順序のために貯めるか、すぐ CPU で描くかを決めて実行する。
+    void QueueOrSubmitSet(const RenderInstanceInput& input, InstanceSource& source, const InstanceView& view, bool residentShaders);
+
     RenderPassContext& m_ctx; ///< 描画先と設定を持つ文脈。
     const InstancePassPlan& m_plan; ///< 対象の選別方法と、このビューで必要な入力。
     InstancePass m_pass; ///< m_plan のパス種別。

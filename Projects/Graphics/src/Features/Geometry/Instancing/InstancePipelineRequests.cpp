@@ -86,6 +86,40 @@ void InstancePipelineRequester::Collect() const
     }
 }
 
+namespace {
+
+/// @brief 部品がこのパスで描かれるか。Forward や G-buffer は不透明のみ、G-buffer と Forward は標準材質かで担当が分かれる。
+bool PassDrawsPart(const RenderPassContext& ctx, InstancePass pass, const RenderMaterial& material)
+{
+    if ((pass == InstancePass::FORWARD || pass == InstancePass::GBUFFER)
+        && !IsOpaqueBlend(material.capabilities.blend)) {
+        return false;
+    }
+    // 標準の (G-buffer に描ける) 材質かで、G-buffer と Forward のどちらで描くかが分かれる。このパスで描かない部品は依頼しない。
+    const bool standard = material.shaderCapabilities.SupportsGBuffer();
+    return !((pass == InstancePass::GBUFFER && !standard)
+        || (pass == InstancePass::FORWARD && ctx.isDeferred && standard));
+}
+
+/// @brief インスタンシングが使えないときの個別描画のシェーダーを、パスごとに選ぶ。
+ResourceHandle<ShaderTag> IndividualShader(const RenderPassContext& ctx, InstanceResources& cache, InstancePass pass,
+                                           const RenderMaterial& material)
+{
+    switch (pass) {
+    case InstancePass::GBUFFER:
+        return ctx.handles.gbufferShader;
+    case InstancePass::FORWARD:
+    case InstancePass::CAPTURE:
+        return material.shader;
+    case InstancePass::VELOCITY:
+        return cache.shaders[DRAW_VELOCITY_SHADER];
+    default:
+        return UsesAlphaShadow(material) ? cache.shaders[DRAW_ALPHA_SHADOW_SHADER] : ctx.handles.shadowShader;
+    }
+}
+
+} // namespace
+
 void InstancePipelineRequester::CollectPart(InstanceResources& cache, const RenderInstancePart& part) const
 {
     // 部品 1 つぶんの PSO の依頼を集める。描画側 (InstanceSetSubmitter) が部品ごとに選ぶシェーダーと PSO と同じ条件で選ぶ。違うと、描画のときに PSO が無く、実行時に作られて処理が止まる。
@@ -93,21 +127,14 @@ void InstancePipelineRequester::CollectPart(InstanceResources& cache, const Rend
     PipelineRequestSink& sink = m_sink;
     const auto targets = m_targets;
     const InstancePass pass = m_pass;
-    const bool forwardPass = pass == InstancePass::FORWARD;
     const bool shadowPass = pass == InstancePass::SHADOW;
     const bool capturePass = pass == InstancePass::CAPTURE;
     // メッシュシェーダー (メッシュを小さな塊に分けて GPU で処理する方式) で描くか。
     const bool meshlets = ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER && !ctx.settings.IsWireframe()
         && ctx.info.SupportsMeshShaders();
     const auto& material = part.mesh.material;
-    // Forward や G-buffer のパスは不透明の部品だけを描く。
-    if ((pass == InstancePass::FORWARD || pass == InstancePass::GBUFFER)
-        && !IsOpaqueBlend(material.capabilities.blend)) {
-        return;
-    }
-    // 標準の (G-buffer に描ける) 材質かで、G-buffer と Forward のどちらで描くかが分かれる。このパスで描かない部品は依頼しない。
-    const bool standard = material.shaderCapabilities.SupportsGBuffer();
-    if ((pass == InstancePass::GBUFFER && !standard) || (forwardPass && ctx.isDeferred && standard)) {
+    // このパスで描かない部品は依頼しない。
+    if (!PassDrawsPart(ctx, pass, material)) {
         return;
     }
     // 撮影は専用の文脈 (Forward 経路) で描くので、要求側の経路には依らず全部品を上位集合として要求する。
@@ -119,23 +146,10 @@ void InstancePipelineRequester::CollectPart(InstanceResources& cache, const Rend
     // 常駐データで描くシェーダーと、インスタンシングが使えないときの個別描画のシェーダー。
     // パスごとに、常駐データで描くシェーダー (resident) と、個別に描くシェーダー (individual) を選ぶ。
     ResourceHandle<ShaderTag> resident = cache.shaders[ResidentShaderSlot(pass, material)];
-    ResourceHandle<ShaderTag> individual;
-    switch (pass) {
-    case InstancePass::GBUFFER:
-        individual = ctx.handles.gbufferShader;
-        break;
-    case InstancePass::FORWARD:
-    case InstancePass::CAPTURE:
+    if (pass == InstancePass::FORWARD || pass == InstancePass::CAPTURE) {
         resident = cache.ForwardShader(ctx.resources, material);
-        individual = material.shader;
-        break;
-    case InstancePass::VELOCITY:
-        individual = cache.shaders[DRAW_VELOCITY_SHADER];
-        break;
-    default:
-        individual = UsesAlphaShadow(material) ? cache.shaders[DRAW_ALPHA_SHADOW_SHADER] : ctx.handles.shadowShader;
-        break;
     }
+    const ResourceHandle<ShaderTag> individual = IndividualShader(ctx, cache, pass, material);
     RequestShaderPipeline(resident, state);
     RequestShaderPipeline(individual, state);
     // 葉の揺れを持つクラスター LOD は、メッシュシェーダー経路で描く (SubmitSet の clustered と同じ条件)。

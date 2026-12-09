@@ -52,12 +52,30 @@ struct PreparedTerrainShadowBatch {
 [[nodiscard]] PreparedTerrainShadowBatch PrepareTerrainShadowBatch(RenderPassContext& ctx,
     std::span<const InstanceShadowView> views, std::vector<ComputeCall>& commands, size_t bakedViewIndex);
 
+/// @brief 地形の影を描くときに使う、シェーダー・PSO・定数バッファのハンドル。
+struct TerrainShadowHandles {
+    ResourceHandle<ShaderTag> shadowShader; ///< 影の深度だけを書くシェーダー。
+    ResourceHandle<PipelineStateTag> pipelineState; ///< 影の描画に使う PSO。
+    ResourceHandle<ConstantBufferTag> frameCB; ///< ライト視点のフレーム定数バッファ。
+    ResourceHandle<ConstantBufferTag> objectCB; ///< 地形ごとのオブジェクト定数バッファ。
+};
+
+/// @brief 1 つのビューで地形の影を描くときの選択条件。
+struct TerrainShadowSelection {
+    const PreparedTerrainShadowBatch* batch = nullptr; ///< 事前に準備した GPU 選択の結果。nullptr なら CPU で LOD を選ぶ。
+    size_t viewIndex = 0; ///< batch 内でこのビューが占める番号。
+    std::span<const uint8_t> receipts; ///< GPU 選択コマンドが成功したかの受領表 (コマンド番号で引く)。
+    const math::Matrix4* lightViewProjection = nullptr; ///< メッシュシェーダー経路に渡すライトのビュー射影。nullptr ならメッシュシェーダーを使わない。
+    bool usesBakedStaticDepth = false; ///< 焼き込み済みの静的深度を使い、そのベイク対象の地形を描かないか。
+    TerrainShadowCasterFilter filter = TerrainShadowCasterFilter::ALL; ///< 静的・動的の一方だけに絞るフィルター。
+};
+
 /// @note Invalid or rejected selection falls back to CPU geometry for this tile.
+/// @param[in,out] ctx 描画の文脈。
+/// @param[in] frustum ライトの視錐台。
+/// @param[in] handles 影の描画に使うハンドル。
+/// @param[in] selection 描く地形の選択条件。lightViewProjection を持つこと。
 void SubmitTerrainShadowBatchView(RenderPassContext& ctx, const math::Frustum& frustum,
-    const math::Matrix4& lightViewProjection,
-    ResourceHandle<ShaderTag> shadowShader, ResourceHandle<PipelineStateTag> pipelineState,
-    ResourceHandle<ConstantBufferTag> frameCB, ResourceHandle<ConstantBufferTag> objectCB,
-    const PreparedTerrainShadowBatch& batch, size_t viewIndex, std::span<const uint8_t> receipts,
-    bool usesBakedStaticDepth, TerrainShadowCasterFilter filter = TerrainShadowCasterFilter::ALL);
+    const TerrainShadowHandles& handles, const TerrainShadowSelection& selection);
 
 } // namespace fbzz::renderer

@@ -49,8 +49,7 @@ std::unique_ptr<IAccelerationStructure> DX12Renderer::CreateNativeAccelerationSt
 
 bool DX12Renderer::BakeSkyLight(
     ResourceHandle<RenderTargetTag> handle, ResourceManager& resources,
-    uint32_t irradianceSize, uint32_t prefilterSize, uint32_t prefilterMips,
-    uint32_t sampleCount, std::unique_ptr<ITexture>& outIrradiance,
+    const SkyLightBakeParams& params, std::unique_ptr<ITexture>& outIrradiance,
     std::unique_ptr<ITexture>& outPrefilter)
 {
     // 空 (スカイ) のキューブマップから、環境ライティング用の 2 枚のテクスチャを焼く (ベイク)。
@@ -74,8 +73,8 @@ bool DX12Renderer::BakeSkyLight(
     std::unique_ptr<DX12Texture> irradiance;
     std::unique_ptr<DX12Texture> prefilter;
     // 畳み込み (全方向の光を周囲から平均して、ぼかした環境光を作る処理) を GPU のコンピュートで実行する。
-    if (!m_iblBaker->Convolve(*target, irradianceSize, prefilterSize, prefilterMips,
-                              sampleCount, irradiance, prefilter)) {
+    if (!m_iblBaker->Convolve(*target, params.irradianceSize, params.prefilterSize, params.prefilterMips,
+                              params.sampleCount, irradiance, prefilter)) {
         return false;
     }
     // 成功したときだけ出力へ渡す。失敗時は呼び出し側の値を変えない。

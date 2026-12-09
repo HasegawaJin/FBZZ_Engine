@@ -41,6 +41,113 @@
 
 namespace fbzz::renderer {
 namespace {
+/// ハンドルが有効 (まだ作られている) なときだけ解放する。無効なハンドルを ResourceManager へ渡さないための小さな補助。
+template <typename Handle>
+void ReleaseIfValid(renderer::ResourceManager& resources, const Handle& handle)
+{
+    if (handle.IsValid()) {
+        resources.Release(handle);
+    }
+}
+
+/// 解像度に依存しない資源や履歴の退避先。`targets = {}` で全部初期化したあとに書き戻す。
+/// 作り直すと見た目が乱れるもの (露出の順応、フロクセル霧の体積、前フレームの行列、定数バッファ) だけを持つ。
+struct ResizeSurvivors {
+    decltype(RenderViewResources::advancedGraphicsCB) advancedGraphicsCB;      ///< 拡張グラフィックスの定数バッファ。
+    decltype(RenderViewResources::gbufferMaterialCB) gbufferMaterialCB;        ///< GBuffer 材質の定数バッファ。
+    decltype(RenderViewResources::prevViewProjection) prevViewProjection;      ///< 前フレームのビュー射影。作り直すと Identity へ戻り、MotionBlur / TAA が 1 フレーム乱れる。
+    decltype(RenderViewResources::invPrevViewProjection) invPrevViewProjection; ///< 前フレームのビュー射影の逆行列。
+    decltype(RenderViewResources::taaFrameIndex) taaFrameIndex;                ///< TAA のジッター位相。
+    decltype(RenderViewResources::previousNearZ) previousNearZ;                ///< 前フレームのニアクリップ距離。
+    decltype(RenderViewResources::previousFarZ) previousFarZ;                  ///< 前フレームのファークリップ距離。
+    decltype(RenderViewResources::previousOrthographic) previousOrthographic;  ///< 前フレームが平行投影だったか。
+    decltype(RenderViewResources::froxelScatter) froxelScatter;                ///< フロクセル霧の散乱ボリューム (解像度非依存)。
+    decltype(RenderViewResources::froxelScatterHistory) froxelScatterHistory;  ///< フロクセル霧の散乱の履歴。
+    decltype(RenderViewResources::froxelIntegrated) froxelIntegrated;          ///< フロクセル霧の積分結果。
+    uint32_t froxelGrid[3];                                                    ///< フロクセル霧の格子の大きさ。
+    decltype(RenderViewResources::froxelState) froxelState;                    ///< フロクセル霧のフレーム間の状態。
+    decltype(RenderViewResources::exposureHistogram) exposureHistogram;        ///< 露出の明るさ分布表。捨てると画面が一瞬白飛び / 黒潰れする。
+    decltype(RenderViewResources::exposureResult) exposureResult;              ///< 露出の順応結果。
+    uint32_t exposureResetGeneration;                                          ///< 露出の順応を捨てた回数。
+    decltype(RenderViewResources::nativeWidth) nativeWidth;                    ///< 出力先の実寸の幅。
+    decltype(RenderViewResources::nativeHeight) nativeHeight;                  ///< 出力先の実寸の高さ。
+    decltype(RenderViewResources::output) output;                              ///< 出力先ハンドル。
+
+    /// targets から退避する値を読み取る。
+    static ResizeSurvivors Capture(const RenderViewResources& targets)
+    {
+        return ResizeSurvivors{targets.advancedGraphicsCB, targets.gbufferMaterialCB, targets.prevViewProjection,
+            targets.invPrevViewProjection, targets.taaFrameIndex, targets.previousNearZ, targets.previousFarZ,
+            targets.previousOrthographic, targets.froxelScatter, targets.froxelScatterHistory, targets.froxelIntegrated,
+            {targets.froxelGrid[0], targets.froxelGrid[1], targets.froxelGrid[2]}, targets.froxelState,
+            targets.exposureHistogram, targets.exposureResult, targets.exposureResetGeneration,
+            targets.nativeWidth, targets.nativeHeight, targets.output};
+    }
+
+    /// 初期化済みの targets へ、退避した値を書き戻す。
+    void Restore(RenderViewResources& targets) const
+    {
+        targets.nativeWidth = nativeWidth;
+        targets.nativeHeight = nativeHeight;
+        targets.output = output;
+        targets.exposureHistogram       = exposureHistogram;
+        targets.exposureResult          = exposureResult;
+        targets.exposureResetGeneration = exposureResetGeneration;
+        targets.froxelScatter        = froxelScatter;
+        targets.froxelScatterHistory = froxelScatterHistory;
+        targets.froxelIntegrated     = froxelIntegrated;
+        targets.froxelGrid[0] = froxelGrid[0];
+        targets.froxelGrid[1] = froxelGrid[1];
+        targets.froxelGrid[2] = froxelGrid[2];
+        targets.froxelState   = froxelState;
+        targets.advancedGraphicsCB  = advancedGraphicsCB;
+        targets.gbufferMaterialCB = gbufferMaterialCB;
+        targets.prevViewProjection    = prevViewProjection;
+        targets.invPrevViewProjection = invPrevViewProjection;
+        targets.taaFrameIndex         = taaFrameIndex;
+        targets.previousNearZ = previousNearZ;
+        targets.previousFarZ = previousFarZ;
+        targets.previousOrthographic = previousOrthographic;
+    }
+};
+
+/// 画面サイズに依存する描画先 (HDR・LDR・マスク・GBuffer・速度・ブルーム・AO・SSR・体積光など) を、有効なものだけ 1 つずつ解放する。IsValid は「まだ作られている」の確認。
+void ReleaseScreenSizedTargets(RenderViewResources& targets, renderer::ResourceManager& resources)
+{
+    ReleaseIfValid(resources, targets.hdr);
+    ReleaseIfValid(resources, targets.ldr);
+    ReleaseIfValid(resources, targets.selectionMask);
+    ReleaseIfValid(resources, targets.outline);
+    ReleaseIfValid(resources, targets.objectMask);
+    ReleaseIfValid(resources, targets.customPostProcess[0]);
+    ReleaseIfValid(resources, targets.customPostProcess[1]);
+    ReleaseIfValid(resources, targets.upscaleSrc);
+    ReleaseIfValid(resources, targets.gbuffer);
+    ReleaseIfValid(resources, targets.velocity);
+    targets.occluderDepth.Release(resources);
+    ReleaseIfValid(resources, targets.decalDepth);
+    ReleaseIfValid(resources, targets.decalMask);
+    // bloomHalf は bloomChain[0] の別名なので、ここでは解放しない (二重解放になる)。
+    // ブルームのミップ連鎖 (縮小したテクスチャの列) を、ダウンサンプル用・足し戻し用の 2 系統とも解放する。
+    for (auto& mip : targets.bloomChain) {
+        ReleaseIfValid(resources, mip);
+    }
+    for (auto& mip : targets.bloomUpChain) {
+        ReleaseIfValid(resources, mip);
+    }
+    targets.bloomHalf = {};
+    ReleaseIfValid(resources, targets.bloomFull);
+    ReleaseIfValid(resources, targets.ssaoRaw);
+    ReleaseIfValid(resources, targets.ssaoBlur);
+    ReleaseIfValid(resources, targets.ssrResult);
+    ReleaseIfValid(resources, targets.volumetricRaw);
+    ReleaseIfValid(resources, targets.volumetricResult);
+    ReleaseIfValid(resources, targets.motionBlurResult);
+    ReleaseIfValid(resources, targets.gtaoRaw);
+    ReleaseIfValid(resources, targets.gtaoBlur);
+    ReleaseIfValid(resources, targets.contactShadowResult);
+}
+
 /// @note Resize 前のネイティブリソースを ResourceManager から確実に解放する。
 void ReleaseRenderViewResources(RenderViewResources& targets, renderer::ResourceManager& resources)
 {
@@ -54,109 +161,9 @@ void ReleaseRenderViewResources(RenderViewResources& targets, renderer::Resource
     targets.staticPunctualShadowAtlas.Release(resources);
     targets.staticPunctualShadowReady = 0;
     targets.extensionState.ReleaseAll(resources);
-    // ビューが持つ描画先 (HDR・LDR・マスク・GBuffer・速度など) を、有効なものだけ 1 つずつ解放する。IsValid は「まだ作られている」の確認。
-    if (targets.hdr.IsValid()) {
-        resources.Release(targets.hdr);
-    }
-    if (targets.ldr.IsValid()) {
-        resources.Release(targets.ldr);
-    }
-    if (targets.selectionMask.IsValid()) {
-        resources.Release(targets.selectionMask);
-    }
-    if (targets.outline.IsValid()) {
-        resources.Release(targets.outline);
-    }
-    if (targets.objectMask.IsValid()) {
-        resources.Release(targets.objectMask);
-    }
-    if (targets.customPostProcess[0].IsValid()) {
-        resources.Release(targets.customPostProcess[0]);
-    }
-    if (targets.customPostProcess[1].IsValid()) {
-        resources.Release(targets.customPostProcess[1]);
-    }
-    if (targets.upscaleSrc.IsValid()) {
-        resources.Release(targets.upscaleSrc);
-    }
-    if (targets.gbuffer.IsValid()) {
-        resources.Release(targets.gbuffer);
-    }
-    if (targets.velocity.IsValid()) {
-        resources.Release(targets.velocity);
-    }
-    targets.occluderDepth.Release(resources);
-    if (targets.decalDepth.IsValid()) {
-        resources.Release(targets.decalDepth);
-    }
-    if (targets.decalMask.IsValid()) {
-        resources.Release(targets.decalMask);
-    }
-    // bloomHalf は bloomChain[0] の別名なので、ここでは解放しない (二重解放になる)。
-    // ブルームのミップ連鎖 (縮小したテクスチャの列) を、ダウンサンプル用・足し戻し用の 2 系統とも解放する。
-    for (auto& mip : targets.bloomChain) {
-        if (mip.IsValid()) {
-            resources.Release(mip);
-        }
-    }
-    for (auto& mip : targets.bloomUpChain) {
-        if (mip.IsValid()) {
-            resources.Release(mip);
-        }
-    }
-    targets.bloomHalf = {};
-    if (targets.bloomFull.IsValid()) {
-        resources.Release(targets.bloomFull);
-    }
-    if (targets.ssaoRaw.IsValid()) {
-        resources.Release(targets.ssaoRaw);
-    }
-    if (targets.ssaoBlur.IsValid()) {
-        resources.Release(targets.ssaoBlur);
-    }
-    if (targets.ssrResult.IsValid()) {
-        resources.Release(targets.ssrResult);
-    }
-    if (targets.volumetricRaw.IsValid()) {
-        resources.Release(targets.volumetricRaw);
-    }
-    if (targets.volumetricResult.IsValid()) {
-        resources.Release(targets.volumetricResult);
-    }
-    if (targets.motionBlurResult.IsValid()) {
-        resources.Release(targets.motionBlurResult);
-    }
-    if (targets.gtaoRaw.IsValid()) {
-        resources.Release(targets.gtaoRaw);
-    }
-    if (targets.gtaoBlur.IsValid()) {
-        resources.Release(targets.gtaoBlur);
-    }
-    if (targets.contactShadowResult.IsValid()) {
-        resources.Release(targets.contactShadowResult);
-    }
-    // どちらも解像度非依存。作り直すと prevVP が Identity へ戻り、
-    // MotionBlur / TAA が 1 フレーム乱れるので、保存して復元する。
-    // ここから、解像度に依存しない資源や履歴を一時的に変数へ退避する。後で `targets = {}` で全部初期化したあとに戻す。
-    auto savedCB         = targets.advancedGraphicsCB;
-    const auto savedMaterialCB = targets.gbufferMaterialCB;
-    auto savedPrevVP     = targets.prevViewProjection;
-    auto savedPrevInvVP  = targets.invPrevViewProjection;
-    auto savedTaaIndex   = targets.taaFrameIndex;
-    const auto savedNear = targets.previousNearZ, savedFar = targets.previousFarZ;
-    const bool savedOrthographic = targets.previousOrthographic;
-    // フロクセル霧のボリュームは解像度非依存なので、リサイズで作り直さない。
-    // 作り直すと 14MB の確保が走ってフレームが飛ぶうえ、履歴が切れて霧が 1 度暗転する。
-    auto savedFroxelA     = targets.froxelScatter;
-    auto savedFroxelB     = targets.froxelScatterHistory;
-    auto savedFroxelInt   = targets.froxelIntegrated;
-    const uint32_t savedFroxelGrid[3] = { targets.froxelGrid[0], targets.froxelGrid[1],
-                                          targets.froxelGrid[2] };
-    auto savedFroxelState = targets.froxelState;
-    // 露出の順応も解像度非依存。リサイズで捨てると画面が一瞬白飛び / 黒潰れする。
-    auto savedExposureHistogram = targets.exposureHistogram;
-    auto savedExposureResult    = targets.exposureResult;
-    const uint32_t savedExposureGeneration = targets.exposureResetGeneration;
+    ReleaseScreenSizedTargets(targets, resources);
+    // ここから、解像度に依存しない資源や履歴を一時的に退避する。フロクセル霧のボリュームは作り直すと 14MB の確保が走ってフレームが飛び、履歴が切れて霧が 1 度暗転する。
+    const auto survivors = ResizeSurvivors::Capture(targets);
     // 雲の作業 RT は解像度依存。`targets = {}` で握ったまま忘れると漏れるので先に返す。
     // 画面サイズに依存する作業用の描画先 (雲・水・パーティクル・コースティクス) は、`targets = {}` で参照だけ失う前に返す。返さないと GPU 資源が漏れる。
     targets.cloudRT.Release(resources);
@@ -171,34 +178,223 @@ void ReleaseRenderViewResources(RenderViewResources& targets, renderer::Resource
     targets.causticsDepthRT.Release(resources);
     targets.cloudDepthRT.Release(resources);
     // 出力先の大きさと出力先ハンドルだけは保ったまま、残りを初期値へ戻し、退避したものを書き戻す。
-    const auto nativeWidth = targets.nativeWidth;
-    const auto nativeHeight = targets.nativeHeight;
-    const auto output = targets.output;
     targets = {};
-    targets.nativeWidth = nativeWidth;
-    targets.nativeHeight = nativeHeight;
-    targets.output = output;
-    targets.exposureHistogram       = savedExposureHistogram;
-    targets.exposureResult          = savedExposureResult;
-    targets.exposureResetGeneration = savedExposureGeneration;
-    targets.froxelScatter        = savedFroxelA;
-    targets.froxelScatterHistory = savedFroxelB;
-    targets.froxelIntegrated     = savedFroxelInt;
-    targets.froxelGrid[0] = savedFroxelGrid[0];
-    targets.froxelGrid[1] = savedFroxelGrid[1];
-    targets.froxelGrid[2] = savedFroxelGrid[2];
-    targets.froxelState   = savedFroxelState;
-    targets.advancedGraphicsCB  = savedCB;
-    targets.gbufferMaterialCB = savedMaterialCB;
-    targets.prevViewProjection    = savedPrevVP;
-    targets.invPrevViewProjection = savedPrevInvVP;
-    targets.taaFrameIndex         = savedTaaIndex;
-    targets.previousNearZ = savedNear;
-    targets.previousFarZ = savedFar;
-    targets.previousOrthographic = savedOrthographic;
+    survivors.Restore(targets);
 }
 
+/// ビューごとに 1 つ持つ定数バッファと自動露出のバッファが無ければ作る。
+void EnsureViewBuffers(RenderViewResources& view, renderer::ResourceManager& resources)
+{
+    // GBuffer 用の材質の定数バッファ (96 バイト) が無ければ作る。
+    if (!resources.Get(view.gbufferMaterialCB)) {
+        view.gbufferMaterialCB = resources.Buffers().CreateConstant(96);
+    }
+    // 拡張グラフィックスの設定を GPU へ渡す定数バッファは、ビューごとに持つ。Reset 後は新しいビュー状態へ再生成する。
+    if (!view.advancedGraphicsCB.IsValid()) {
+        view.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(AdvancedGraphicsCB));
+    }
+    // 自動露出。ヒストグラムは「読んだ後に自分でクリアする」設計なので初回だけ 0 が要る
+    // (DEFAULT ヒープの初期内容は未定義)。
+    // 自動露出のバッファを作る。ヒストグラム (明るさの分布表) は 0 で初期化し、結果は -1 (まだ順応していない) の印で初期化する。
+    if (!view.exposureHistogram.IsValid()) {
+        const std::vector<uint32_t> zeros(kExposureHistogramBins, 0u);
+        view.exposureHistogram = resources.Buffers().CreateRWStructured(
+            zeros.data(), kExposureHistogramBins, static_cast<uint32_t>(sizeof(uint32_t)));
+    }
+    if (!view.exposureResult.IsValid()) {
+        // 負値は「まだ順応していない」の印。CS 側が reset と同じ扱いで拾う。
+        const float initial = -1.0f;
+        view.exposureResult =
+            resources.Buffers().CreateRWStructured(&initial, 1, static_cast<uint32_t>(sizeof(float)));
+    }
 }
+
+/// ブルームのミップ連鎖を作る。段ごとに幅と高さが 1/2, 1/4, ... になる (最小 1)。
+/// ダウンサンプル用と足し戻し用の 2 系統。足し戻しは「1 段小さいぼけ + 自分の段の元」を読んで書くので、読みながら書けない以上は書き先を分ける必要がある。
+void CreateBloomChains(RenderViewResources& view, renderer::ResourceManager& resources, uint32_t curW, uint32_t curH)
+{
+    for (uint32_t i = 0; i < kBloomMipCount; ++i) {
+        // 2, 4, 8, 16, 32
+        const uint32_t div = 2u << i;
+        const uint32_t mw = (std::max)(1u, curW / div);
+        const uint32_t mh = (std::max)(1u, curH / div);
+        view.bloomChain[i]   = resources.RenderTargets().CreateComputeTexture(mw, mh);
+        view.bloomUpChain[i] = resources.RenderTargets().CreateComputeTexture(mw, mh);
+    }
+    view.bloomHalf = view.bloomChain[0];
+    view.bloomFull = resources.RenderTargets().CreateComputeTexture(curW, curH);
+}
+
+/// 古い描画先をすべて返して、内部解像度 curW x curH で作り直す。
+void RecreateScreenSizedTargets(RenderViewResources& view, renderer::ResourceManager& resources,
+    uint32_t curW, uint32_t curH, bool needsStencil)
+{
+    // 全画面ポストの中継先。深度テストも深度書き込みもしないので深度を持たない。
+    // 深度が要るのは «ジオメトリを描く RT» と «深度を SRV で読まれる RT» の 2 つだけで、
+    // 中継先はどちらでもない。1080p で 1 枚 8MB、ビューごとに 7 枚ぶん浮く。
+    // 全画面ポストの中継先の形式。RGBA16F は 16 ビット浮動小数の 4 成分で、HDR の明るさを保てる。深度は不要 (描くのは全画面の 1 枚だけ) なので持たない。
+    constexpr renderer::RenderTargetDesc kPostChainRT{
+        1, renderer::Format::RGBA16F, false };
+    // カメラ視点の深度を持つ RT は Reversed-Z。GPU へ渡す射影 (Camera::GetGpuProjectionMatrix) と対。
+    const auto cameraDepthRT = renderer::CameraDepthTargetDesc;
+
+    // いったん古い描画先をすべて返して、新しいサイズで作り直す。
+    ReleaseRenderViewResources(view, resources);
+    // HDR の描画先。カメラ視点の深度を持ち、必要ならステンシル (描画範囲の印を書ける面) も持つ。
+    auto hdrDescription = cameraDepthRT(1);
+    hdrDescription.withStencil = needsStencil;
+    view.hdr = resources.RenderTargets().Create(curW, curH, hdrDescription);
+    // 選択マスクと輪郭マスクはジオメトリを描き、深度も読まれる。
+    // 選択マスク・輪郭・物体マスク・カスタムポストプロセスの中継・GBuffer・速度・デカール (地面に貼る絵) の描画先を作る。
+    view.selectionMask = resources.RenderTargets().Create(curW, curH, cameraDepthRT(1));
+    view.outline       = resources.RenderTargets().Create(curW, curH, kPostChainRT);
+    view.objectMask    = resources.RenderTargets().Create(curW, curH, cameraDepthRT(1));
+    view.customPostProcess[0] = resources.RenderTargets().Create(curW, curH, kPostChainRT);
+    view.customPostProcess[1] = resources.RenderTargets().Create(curW, curH, kPostChainRT);
+    view.gbuffer       = resources.RenderTargets().Create(curW, curH, cameraDepthRT(GBUFFER_COLOR_COUNT));
+    view.velocity      = resources.RenderTargets().Create(curW, curH, cameraDepthRT(1));
+    view.decalDepth    = resources.RenderTargets().Create(curW, curH, cameraDepthRT(0));
+    view.decalMask     = resources.RenderTargets().Create(curW, curH, 1);
+    CreateBloomChains(view, resources, curW, curH);
+
+    // スクリーン空間の反射とモーションブラーは描画解像度で出力する。
+    // SSR とモーションブラーの結果は、描画解像度の Compute 用テクスチャ (UAV で書けるテクスチャ) にする。
+    view.ssrResult        = resources.RenderTargets().CreateComputeTexture(curW, curH);
+    view.motionBlurResult = resources.RenderTargets().CreateComputeTexture(curW, curH);
+
+    // AO と接触影は半解像度で確保し、描画解像度のパスで線形補間する。
+    // AO と接触影は、縦横半分の解像度で作る (計算量を 1/4 にするため)。
+    constexpr uint32_t AO_RESOLUTION_DIVISOR = 2;
+    const uint32_t halfWidth = (std::max)(1u, curW / AO_RESOLUTION_DIVISOR);
+    const uint32_t halfHeight = (std::max)(1u, curH / AO_RESOLUTION_DIVISOR);
+    view.ssaoRaw             = resources.RenderTargets().CreateComputeTexture(halfWidth, halfHeight);
+    view.ssaoBlur            = resources.RenderTargets().CreateComputeTexture(halfWidth, halfHeight);
+    view.gtaoRaw             = resources.RenderTargets().CreateComputeTexture(halfWidth, halfHeight);
+    view.gtaoBlur            = resources.RenderTargets().CreateComputeTexture(halfWidth, halfHeight);
+    view.contactShadowResult = resources.RenderTargets().CreateComputeTexture(halfWidth, halfHeight);
+
+    view.width = curW;
+    view.height = curH;
+}
+
+/// 同じ解像度で点光源を有効にした場合は HDR だけを昇格し、他の履歴を保つ。
+/// すでに HDR があるが、ステンシルが必要になった場合は、HDR だけを作り直して差し替える。作り直せなければ false。
+bool EnsureHdrStencil(RenderViewResources& view, renderer::ResourceManager& resources, uint32_t curW, uint32_t curH, bool needsStencil)
+{
+    const auto* hdrTarget = resources.Get(view.hdr);
+    if (!needsStencil || !hdrTarget || hdrTarget->HasStencil()) {
+        return true;
+    }
+    auto description = CameraDepthTargetDesc(1);
+    description.withStencil = true;
+    const auto replacement = resources.RenderTargets().Create(curW, curH, description);
+    if (!replacement.IsValid()) {
+        return false;
+    }
+    resources.Release(view.hdr);
+    view.hdr = replacement;
+    return true;
+}
+
+/// ライトが多数ある確率的な照明 (サンプリング) と TAA を併用するときだけ、LDR に追加の色面 (露出済み HDR) を持たせる。色面の数が変わったら LDR を作り直す。
+void EnsureCompositeTarget(RenderViewResources& view, renderer::ResourceManager& resources, const RenderSettings& settings,
+    uint32_t curW, uint32_t curH)
+{
+    const bool sampledTaa = settings.IsTaaActive() && settings.UsesClusteredLighting()
+        && settings.clustered.manyLights && !settings.clustered.forceAllLights;
+    const uint32_t compositeColorCount = sampledTaa ? 2u : 1u;
+    const auto* compositeTarget = resources.Get(view.ldr);
+    if (compositeTarget && compositeTarget->GetColorCount() == compositeColorCount) {
+        return;
+    }
+    ReleaseIfValid(resources, view.ldr);
+    // 確率照明の TAA だけ露出済み HDR 面を追加し、通常描画には追加面を持たせない。
+    view.ldr = resources.RenderTargets().Create(curW, curH,
+        {compositeColorCount, renderer::Format::RGBA16F, false});
+    view.taa.Invalidate();
+}
+
+/// 大きさが合わない Compute 用テクスチャを解放して、width x height で作り直す。合っていれば何もしない。
+template <typename Handle>
+void EnsureComputeTextureSize(renderer::ResourceManager& resources, Handle& handle, uint32_t width, uint32_t height)
+{
+    const auto* texture = resources.Get(handle);
+    if (texture && texture->GetWidth() == width && texture->GetHeight() == height) {
+        return;
+    }
+    ReleaseIfValid(resources, handle);
+    handle = resources.RenderTargets().CreateComputeTexture(width, height);
+}
+
+/// 体積光が有効なときだけ、積分用と結果用の Compute 用テクスチャを確保する。無効なら解放する。
+/// 積分は画面より小さな解像度で行う (多数ライトのときは 1/4、通常は 1/2)。無効時は積分・再構成用 UAV を確保しない。同寸法での切替でも前回の結果を失効させる。
+void EnsureVolumetricTargets(RenderViewResources& view, renderer::ResourceManager& resources, const RenderSettings& settings,
+    uint32_t curW, uint32_t curH)
+{
+    if (!settings.IsVolumetricLightActive()) {
+        ReleaseIfValid(resources, view.volumetricRaw);
+        ReleaseIfValid(resources, view.volumetricResult);
+        view.volumetricRaw = {};
+        view.volumetricResult = {};
+        return;
+    }
+    const uint32_t volumeDivisor = settings.UsesClusteredLighting() && settings.clustered.manyLights
+        && !settings.clustered.forceAllLights ? 4u : 2u;
+    const uint32_t volumeWidth = (curW + volumeDivisor - 1u) / volumeDivisor;
+    const uint32_t volumeHeight = (curH + volumeDivisor - 1u) / volumeDivisor;
+    EnsureComputeTextureSize(resources, view.volumetricRaw, volumeWidth, volumeHeight);
+    EnsureComputeTextureSize(resources, view.volumetricResult, curW, curH);
+}
+
+/// 内部解像度と出力の大きさが違うとき (描画スケールが 1 でないとき) だけ、アップスケール用の入力テクスチャを持つ。等倍なら 1 枚まるごと無駄なので解放する。
+/// リサイズ判定とは別に見る: 内部解像度は kMinRenderWidth で床に張り付くので、出力先だけが動いて内部解像度が変わらないフレームがある。
+/// そこで倍率が等倍をまたぐと、必要な RT が無いまま UpscalePass だけが登録される。
+void EnsureUpscaleSource(RenderViewResources& view, renderer::ResourceManager& resources)
+{
+    view.needsUpscale = (view.width != view.nativeWidth) || (view.height != view.nativeHeight);
+    if (view.needsUpscale) {
+        if (!view.upscaleSrc.IsValid()) {
+            view.upscaleSrc = resources.RenderTargets().Create(
+                view.width, view.height,
+                renderer::RenderTargetDesc{ 1, renderer::Format::RGBA16F, false });
+        }
+    } else if (view.upscaleSrc.IsValid()) {
+        resources.Release(view.upscaleSrc);
+        view.upscaleSrc = {};
+    }
+}
+
+/// フロクセル霧の 3D テクスチャ (散乱・散乱の履歴・積分結果) は、解像度ではなく格子の大きさが変わったときだけ作り直す。
+/// リサイズのたびに 14MB を作り直すとフレームが飛び、履歴が切れて霧が暗転する。無効化しても解放しないのは、切り戻した瞬間に確保が走るのを避けるため。
+void EnsureFroxelVolumes(RenderViewResources& view, renderer::ResourceManager& resources, const RenderSettings& settings)
+{
+    if (!settings.froxelFog.enabled) {
+        return;
+    }
+    const uint32_t fx = (std::max)(settings.froxelFog.gridX, 1u);
+    const uint32_t fy = (std::max)(settings.froxelFog.gridY, 1u);
+    const uint32_t fz = (std::max)(settings.froxelFog.gridZ, 1u);
+    const bool unchanged = view.froxelGrid[0] == fx && view.froxelGrid[1] == fy && view.froxelGrid[2] == fz
+        && view.froxelScatter.IsValid() && view.froxelScatterHistory.IsValid() && view.froxelIntegrated.IsValid();
+    if (unchanged) {
+        return;
+    }
+    ReleaseIfValid(resources, view.froxelScatter);
+    ReleaseIfValid(resources, view.froxelScatterHistory);
+    ReleaseIfValid(resources, view.froxelIntegrated);
+    view.froxelGrid[0] = fx;
+    view.froxelGrid[1] = fy;
+    view.froxelGrid[2] = fz;
+    view.froxelScatter        = resources.RenderTargets().CreateComputeTexture3D(fx, fy, fz);
+    view.froxelScatterHistory = resources.RenderTargets().CreateComputeTexture3D(fx, fy, fz);
+    view.froxelIntegrated     = resources.RenderTargets().CreateComputeTexture3D(fx, fy, fz);
+    // 中身が未初期化の 2 枚を「前フレーム」として読ませない。
+    view.froxelState.grid[0] = 0u;
+    view.froxelState.grid[1] = 0u;
+    view.froxelState.grid[2] = 0u;
+}
+} // namespace
+
 void TaaHistoryResources::Prepare(ResourceManager& resources, uint32_t width, uint32_t height)
 {
     // TAA (時間をまたぐアンチエイリアス) の履歴テクスチャ (前フレームの色・深度、位相別の色) を、画面サイズに合わせて用意する。
@@ -396,70 +592,17 @@ bool RenderResources::PrepareView(RenderViewResources& view, const IRendererInfo
         view.exposureResetGeneration = 0;
     }
     auto& resources = Manager();
-    // GBuffer 用の材質の定数バッファ (96 バイト) が無ければ作る。
-    if (!resources.Get(view.gbufferMaterialCB)) {
-        view.gbufferMaterialCB = resources.Buffers().CreateConstant(96);
-    }
-    // 長い名前を短くするための参照 (別名)。この下に、ビューが持つ資源への別名が続く。
-    auto& hdrRT                   = view.hdr;
-    auto& ldrRT                   = view.ldr;
-    auto& selectionMaskRT         = view.selectionMask;
-    auto& outlineRT               = view.outline;
-    auto& objectMaskRT           = view.objectMask;
-    auto& customPostProcessRT     = view.customPostProcess;
-    auto& upscaleSrcRT            = view.upscaleSrc;
-    auto& gbufferRT               = view.gbuffer;
-    auto& velocityRT              = view.velocity;
-    auto& decalDepthRT            = view.decalDepth;
-    auto& decalMaskRT             = view.decalMask;
-    auto& bloomHalf               = view.bloomHalf;
-    auto& bloomFull               = view.bloomFull;
-    auto& ssaoRaw                 = view.ssaoRaw;
-    auto& ssaoBlur                = view.ssaoBlur;
-    auto& ssrResult               = view.ssrResult;
-    auto& volumetricRaw           = view.volumetricRaw;
-    auto& volumetricResult        = view.volumetricResult;
-    auto& motionBlurResult        = view.motionBlurResult;
-    auto& gtaoRaw                 = view.gtaoRaw;
-    auto& gtaoBlur                = view.gtaoBlur;
-    auto& contactShadowResult     = view.contactShadowResult;
-    uint32_t& sHdrW               = view.width;
-    uint32_t& sHdrH               = view.height;
-    // 拡張グラフィックスの設定を GPU へ渡す定数バッファは、ビューごとに持つ。無ければ作る。
-    // advancedGraphicsCB はビュー別に生成する。
-    // Reset 後は新しいビュー状態へ再生成する。
-    if (!view.advancedGraphicsCB.IsValid()) {
-        view.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(AdvancedGraphicsCB));
-    }
-    auto& advancedGraphicsCB = view.advancedGraphicsCB;
-    // 自動露出。ヒストグラムは「読んだ後に自分でクリアする」設計なので初回だけ 0 が要る
-    // (DEFAULT ヒープの初期内容は未定義)。
-    // 自動露出のバッファを作る。ヒストグラム (明るさの分布表) は 0 で初期化し、結果は -1 (まだ順応していない) の印で初期化する。
-    if (!view.exposureHistogram.IsValid()) {
-        const std::vector<uint32_t> zeros(kExposureHistogramBins, 0u);
-        view.exposureHistogram = resources.Buffers().CreateRWStructured(
-            zeros.data(), kExposureHistogramBins, static_cast<uint32_t>(sizeof(uint32_t)));
-    }
-    if (!view.exposureResult.IsValid()) {
-        // 負値は「まだ順応していない」の印。CS 側が reset と同じ扱いで拾う。
-        const float initial = -1.0f;
-        view.exposureResult =
-            resources.Buffers().CreateRWStructured(&initial, 1, static_cast<uint32_t>(sizeof(float)));
-    }
+    EnsureViewBuffers(view, resources);
 
-    // 出力先の実寸。UI はこの寸法で描く (描画スケールの影響を受けない)。
-    auto& nativeW = view.nativeWidth;
-    auto& nativeH = view.nativeHeight;
-    // 内部解像度と出力先の実寸が食い違うフレームか。UpscalePass の要否そのもの。
-    auto& needsUpscale = view.needsUpscale;
     {
         // ここから画面サイズの確認と、描画先の作り直し。
         FBZZ_PROFILE_SCOPE("RenderSystem::ResizeRenderTargets");
         const auto* output = resources.Get(outputRT);
         // 出力先の実際の大きさ (描画スケールを適用する前の画面の大きさ)。大きさが 0 なら描けないので終了する。
-        nativeW = output ? output->GetWidth()  : info.GetWidth();
-        nativeH = output ? output->GetHeight() : info.GetHeight();
-        if (nativeW == 0 || nativeH == 0) {
+        // UI はこの寸法で描く (描画スケールの影響を受けない)。
+        view.nativeWidth = output ? output->GetWidth()  : info.GetWidth();
+        view.nativeHeight = output ? output->GetHeight() : info.GetHeight();
+        if (view.nativeWidth == 0 || view.nativeHeight == 0) {
             return false;
         }
 
@@ -469,133 +612,19 @@ bool RenderResources::PrepareView(RenderViewResources& view, const IRendererInfo
         uint32_t curW = 0;
         uint32_t curH = 0;
         // 描画スケール (内部解像度の倍率) を掛けた、内部の描画解像度を求める。
-        renderer::ResolveRenderResolution(nativeW, nativeH, settings.renderScale, curW, curH);
+        renderer::ResolveRenderResolution(view.nativeWidth, view.nativeHeight, settings.renderScale, curW, curH);
         if (curW == 0 || curH == 0) {
             return false;
         }
         // HDR が無い、または内部解像度が変わったときだけ、描画先をすべて作り直す。
-        if (!hdrRT.IsValid() || sHdrW != curW || sHdrH != curH)
-        {
-            // 全画面ポストの中継先。深度テストも深度書き込みもしないので深度を持たない。
-            // 深度が要るのは «ジオメトリを描く RT» と «深度を SRV で読まれる RT» の 2 つだけで、
-            // 中継先はどちらでもない。1080p で 1 枚 8MB、ビューごとに 7 枚ぶん浮く。
-            // 全画面ポストの中継先の形式。RGBA16F は 16 ビット浮動小数の 4 成分で、HDR の明るさを保てる。深度は不要 (描くのは全画面の 1 枚だけ) なので持たない。
-            constexpr renderer::RenderTargetDesc kPostChainRT{
-                1, renderer::Format::RGBA16F, false };
-            // カメラ視点の深度を持つ RT は Reversed-Z。GPU へ渡す射影 (Camera::GetGpuProjectionMatrix) と対。
-            const auto cameraDepthRT = renderer::CameraDepthTargetDesc;
-
-            // いったん古い描画先をすべて返して、新しいサイズで作り直す。
-            ReleaseRenderViewResources(view, resources);
-            // HDR の描画先。カメラ視点の深度を持ち、必要ならステンシル (描画範囲の印を書ける面) も持つ。
-            auto hdrDescription = cameraDepthRT(1);
-            hdrDescription.withStencil = needsStencil;
-            hdrRT = resources.RenderTargets().Create(curW, curH, hdrDescription);
-            // 選択マスクと輪郭マスクはジオメトリを描き、深度も読まれる。
-            // 選択マスク・輪郭・物体マスク・カスタムポストプロセスの中継・GBuffer・速度・デカール (地面に貼る絵) の描画先を作る。
-            selectionMaskRT = resources.RenderTargets().Create(curW, curH, cameraDepthRT(1));
-            outlineRT       = resources.RenderTargets().Create(curW, curH, kPostChainRT);
-            objectMaskRT   = resources.RenderTargets().Create(curW, curH, cameraDepthRT(1));
-            customPostProcessRT[0] = resources.RenderTargets().Create(curW, curH, kPostChainRT);
-            customPostProcessRT[1] = resources.RenderTargets().Create(curW, curH, kPostChainRT);
-            gbufferRT       = resources.RenderTargets().Create(curW, curH, cameraDepthRT(GBUFFER_COLOR_COUNT));
-            velocityRT      = resources.RenderTargets().Create(curW, curH, cameraDepthRT(1));
-            decalDepthRT    = resources.RenderTargets().Create(curW, curH, cameraDepthRT(0));
-            decalMaskRT     = resources.RenderTargets().Create(curW, curH, 1);
-            // ブルームのミップ連鎖を作る。段ごとに幅と高さが 1/2, 1/4, ... になる (最小 1)。
-            // Bloom のミップ連鎖。段ごとに 1/2、1 まで来たら以降は同寸法のまま確保する。
-            // ダウンサンプル用と足し戻し用の 2 系統。足し戻しは「1 段小さいぼけ + 自分の段の元」
-            // を読んで書くので、読みながら書けない以上は書き先を分ける必要がある。
-            for (uint32_t i = 0; i < kBloomMipCount; ++i) {
-                // 2, 4, 8, 16, 32
-                const uint32_t div = 2u << i;
-                const uint32_t mw = (std::max)(1u, curW / div);
-                const uint32_t mh = (std::max)(1u, curH / div);
-                view.bloomChain[i]   = resources.RenderTargets().CreateComputeTexture(mw, mh);
-                view.bloomUpChain[i] = resources.RenderTargets().CreateComputeTexture(mw, mh);
-            }
-            bloomHalf       = view.bloomChain[0];
-            bloomFull       = resources.RenderTargets().CreateComputeTexture(curW, curH);
-
-            // スクリーン空間の反射とモーションブラーは描画解像度で出力する。
-            // SSR とモーションブラーの結果は、描画解像度の Compute 用テクスチャ (UAV で書けるテクスチャ) にする。
-            ssrResult           = resources.RenderTargets().CreateComputeTexture(curW, curH);
-            motionBlurResult    = resources.RenderTargets().CreateComputeTexture(curW, curH);
-
-            // AO と接触影は半解像度で確保し、描画解像度のパスで線形補間する。
-            // AO と接触影は、縦横半分の解像度で作る (計算量を 1/4 にするため)。
-            constexpr uint32_t AO_RESOLUTION_DIVISOR = 2;
-            const uint32_t halfWidth = (std::max)(1u, curW / AO_RESOLUTION_DIVISOR);
-            const uint32_t halfHeight = (std::max)(1u, curH / AO_RESOLUTION_DIVISOR);
-            ssaoRaw         = resources.RenderTargets().CreateComputeTexture(halfWidth, halfHeight);
-            ssaoBlur        = resources.RenderTargets().CreateComputeTexture(halfWidth, halfHeight);
-            gtaoRaw         = resources.RenderTargets().CreateComputeTexture(halfWidth, halfHeight);
-            gtaoBlur        = resources.RenderTargets().CreateComputeTexture(halfWidth, halfHeight);
-            contactShadowResult = resources.RenderTargets().CreateComputeTexture(halfWidth, halfHeight);
-
-            sHdrW = curW;
-            sHdrH = curH;
+        if (!view.hdr.IsValid() || view.width != curW || view.height != curH) {
+            RecreateScreenSizedTargets(view, resources, curW, curH, needsStencil);
         }
-
-        // 同じ解像度で点光源を有効にした場合は HDR だけを昇格し、他の履歴を保つ。
-        // すでに HDR があるが、ステンシルが必要になった場合は、HDR だけを作り直して差し替える (ほかの履歴は残す)。
-        const auto* hdrTarget = resources.Get(hdrRT);
-        if (needsStencil && hdrTarget && !hdrTarget->HasStencil()) {
-            auto description = CameraDepthTargetDesc(1);
-            description.withStencil = true;
-            const auto replacement = resources.RenderTargets().Create(curW, curH, description);
-            if (!replacement.IsValid()) {
-                return false;
-            }
-            resources.Release(hdrRT);
-            hdrRT = replacement;
+        if (!EnsureHdrStencil(view, resources, curW, curH, needsStencil)) {
+            return false;
         }
-        // ライトが多数ある確率的な照明 (サンプリング) と TAA を併用するときだけ、LDR に追加の色面 (露出済み HDR) を持たせる。
-        const bool sampledTaa = settings.IsTaaActive() && settings.UsesClusteredLighting()
-            && settings.clustered.manyLights && !settings.clustered.forceAllLights;
-        const uint32_t compositeColorCount = sampledTaa ? 2u : 1u;
-        const auto* compositeTarget = resources.Get(ldrRT);
-        if (!compositeTarget || compositeTarget->GetColorCount() != compositeColorCount) {
-            if (ldrRT.IsValid()) {
-                resources.Release(ldrRT);
-            }
-            // 確率照明の TAA だけ露出済み HDR 面を追加し、通常描画には追加面を持たせない。
-            ldrRT = resources.RenderTargets().Create(curW, curH,
-                {compositeColorCount, renderer::Format::RGBA16F, false});
-            view.taa.Invalidate();
-        }
-        // 体積光の積分は、画面より小さな解像度で行う (多数ライトのときは 1/4、通常は 1/2)。
-        const uint32_t volumeDivisor = settings.UsesClusteredLighting() && settings.clustered.manyLights
-            && !settings.clustered.forceAllLights ? 4u : 2u;
-        const uint32_t volumeWidth = (curW + volumeDivisor - 1u) / volumeDivisor;
-        const uint32_t volumeHeight = (curH + volumeDivisor - 1u) / volumeDivisor;
-        // 無効時は積分・再構成用 UAV を確保しない。同寸法での切替でも前回の結果を失効させる。
-        // 体積光が有効なときだけ、積分用と結果用の Compute 用テクスチャを確保する。無効なら解放する。
-        if (settings.IsVolumetricLightActive()) {
-            const auto* volumeTexture = resources.Get(volumetricRaw);
-            if (!volumeTexture || volumeTexture->GetWidth() != volumeWidth || volumeTexture->GetHeight() != volumeHeight) {
-                if (volumetricRaw.IsValid()) {
-                    resources.Release(volumetricRaw);
-                }
-                volumetricRaw = resources.RenderTargets().CreateComputeTexture(volumeWidth, volumeHeight);
-            }
-            const auto* volumeResult = resources.Get(volumetricResult);
-            if (!volumeResult || volumeResult->GetWidth() != curW || volumeResult->GetHeight() != curH) {
-                if (volumetricResult.IsValid()) {
-                    resources.Release(volumetricResult);
-                }
-                volumetricResult = resources.RenderTargets().CreateComputeTexture(curW, curH);
-            }
-        } else {
-            if (volumetricRaw.IsValid()) {
-                resources.Release(volumetricRaw);
-            }
-            if (volumetricResult.IsValid()) {
-                resources.Release(volumetricResult);
-            }
-            volumetricRaw = {};
-            volumetricResult = {};
-        }
+        EnsureCompositeTarget(view, resources, settings, curW, curH);
+        EnsureVolumetricTargets(view, resources, settings, curW, curH);
         // FXAA や AA 無効時は TAA の色・深度履歴を持たない。切替時は未初期化履歴を採用しない。
         // TAA が有効なときだけ履歴を用意し、無効なら捨てる (古い履歴を誤って使わないため)。
         if (settings.IsTaaActive()) {
@@ -603,57 +632,8 @@ bool RenderResources::PrepareView(RenderViewResources& view, const IRendererInfo
         } else {
             view.taa.Disable();
         }
-        // 内部解像度と出力の大きさが違うとき (描画スケールが 1 でないとき) だけ、アップスケール用の入力テクスチャを持つ。等倍なら不要なので解放する。
-        // アップスケール元。等倍のときは 1 枚まるごと無駄なので持たない。
-        // 上のリサイズ判定とは別に見る: 内部解像度は kMinRenderWidth で床に張り付くので、
-        // 出力先だけが動いて curW/curH が変わらないフレームがある。そこで倍率が等倍を
-        // またぐと、必要な RT が無いまま UpscalePass だけが登録される。
-        needsUpscale = (sHdrW != nativeW) || (sHdrH != nativeH);
-        if (needsUpscale) {
-            if (!upscaleSrcRT.IsValid()) {
-                upscaleSrcRT = resources.RenderTargets().Create(
-                    sHdrW, sHdrH,
-                    renderer::RenderTargetDesc{ 1, renderer::Format::RGBA16F, false });
-            }
-        } else if (upscaleSrcRT.IsValid()) {
-            resources.Release(upscaleSrcRT);
-            upscaleSrcRT = {};
-        }
-
-        // フロクセル霧のボリューム。解像度ではなくグリッド寸法で作り直す。
-        // リサイズのたびに 14MB を作り直すとフレームが飛び、履歴が切れて霧が暗転する。
-        // 無効化しても解放しないのは、切り戻した瞬間に確保が走るのを避けるため。
-        // フロクセル霧の 3D テクスチャ (散乱・散乱の履歴・積分結果) は、格子の大きさが変わったときだけ作り直す。画面サイズが変わっても作り直さない。
-        if (settings.froxelFog.enabled) {
-            const uint32_t fx = (std::max)(settings.froxelFog.gridX, 1u);
-            const uint32_t fy = (std::max)(settings.froxelFog.gridY, 1u);
-            const uint32_t fz = (std::max)(settings.froxelFog.gridZ, 1u);
-            if (view.froxelGrid[0] != fx || view.froxelGrid[1] != fy
-                || view.froxelGrid[2] != fz
-                || !view.froxelScatter.IsValid()
-                || !view.froxelScatterHistory.IsValid()
-                || !view.froxelIntegrated.IsValid()) {
-                if (view.froxelScatter.IsValid()) {
-                    resources.Release(view.froxelScatter);
-                }
-                if (view.froxelScatterHistory.IsValid()) {
-                    resources.Release(view.froxelScatterHistory);
-                }
-                if (view.froxelIntegrated.IsValid()) {
-                    resources.Release(view.froxelIntegrated);
-                }
-                view.froxelGrid[0] = fx;
-                view.froxelGrid[1] = fy;
-                view.froxelGrid[2] = fz;
-                view.froxelScatter        = resources.RenderTargets().CreateComputeTexture3D(fx, fy, fz);
-                view.froxelScatterHistory = resources.RenderTargets().CreateComputeTexture3D(fx, fy, fz);
-                view.froxelIntegrated     = resources.RenderTargets().CreateComputeTexture3D(fx, fy, fz);
-                // 中身が未初期化の 2 枚を「前フレーム」として読ませない。
-                view.froxelState.grid[0] = 0u;
-                view.froxelState.grid[1] = 0u;
-                view.froxelState.grid[2] = 0u;
-            }
-        }
+        EnsureUpscaleSource(view, resources);
+        EnsureFroxelVolumes(view, resources, settings);
     }
 
     // 最低限、HDR と LDR が作れていれば、描ける状態として true を返す。

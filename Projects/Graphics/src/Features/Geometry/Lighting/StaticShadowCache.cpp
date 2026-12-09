@@ -33,10 +33,13 @@ void UpdateStaticShadowCascade(RenderPassContext& ctx, const ShadowCascade& casc
     frame.cameraPassFlag = 1.0f;
     const auto& h = ctx.handles;
     ctx.resources.Update(h.frameCB, &frame, sizeof(frame));
-    EmitShadowCasters(ctx, casters, cascadeIndex, false, cascade.viewProjection,
-        cascade.viewportSize, ShadowCasterFilter::STATIC_ONLY);
-    SubmitTerrainShadowBatchView(ctx, cascade.frustum, cascade.viewProjection, h.shadowShader, h.defaultPSO,
-        h.frameCB, h.objectCB, {}, 0, {}, false, TerrainShadowCasterFilter::STATIC_ONLY);
+    EmitShadowCasters(ctx, casters, {cascadeIndex, false, cascade.viewProjection,
+        cascade.viewportSize, ShadowCasterFilter::STATIC_ONLY});
+    // 準備済みの GPU 選択は無い (空の batch は現在のシーンと一致しないので CPU の選択へ戻る)。
+    const PreparedTerrainShadowBatch noBatch{};
+    const TerrainShadowHandles terrainHandles{h.shadowShader, h.defaultPSO, h.frameCB, h.objectCB};
+    const TerrainShadowSelection terrainSelection{&noBatch, 0, {}, &cascade.viewProjection, false, TerrainShadowCasterFilter::STATIC_ONLY};
+    SubmitTerrainShadowBatchView(ctx, cascade.frustum, terrainHandles, terrainSelection);
 }
 
 std::array<uint64_t, kMaxShadowCascades> StaticShadowContentKeys(RenderPassContext& ctx,
@@ -194,8 +197,8 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
             lightFrame.view = view.view;
             lightFrame.cameraPos = view.eyePos;
             resources.Update(ctx.handles.frameCB, &lightFrame, sizeof(lightFrame));
-            EmitShadowCasters(ctx, casters, static_cast<int>(index), true, view.viewProjection, view.viewportSize,
-                ShadowCasterFilter::STATIC_ONLY);
+            EmitShadowCasters(ctx, casters, {static_cast<int>(index), true, view.viewProjection, view.viewportSize,
+                ShadowCasterFilter::STATIC_ONLY});
             cache.updateMask |= tileBit;
             cache.contentKeys[physicalTile] = key;
         }

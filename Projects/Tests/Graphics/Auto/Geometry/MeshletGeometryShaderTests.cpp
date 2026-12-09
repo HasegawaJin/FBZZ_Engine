@@ -360,9 +360,12 @@ protected:
                 const r::RenderMeshItem item = MakeRenderItem(grid, cutout);
                 const math::Matrix4& meshletViewProjection = cullingViewProjection
                     ? *cullingViewProjection : frame.viewProjection;
-                if (!r::TryPrepareMeshletDraw(resources, device, device, meshletViewProjection, world,
+                const r::MeshletDrawRequest meshRequest{meshletViewProjection, world,
                     shadow ? r::MeshletDrawPass::SHADOW : r::MeshletDrawPass::GBUFFER,
-                    item, false, draw, culling, forceMesh, clusterView, hierarchy) && (forceMesh || clusterView)) return false;
+                    item, false, culling, forceMesh, clusterView, hierarchy};
+                if (!r::TryPrepareMeshletDraw(resources, device, device, meshRequest, draw) && (forceMesh || clusterView)) {
+                    return false;
+                }
             } else {
                 r::MeshletGeometry geometry;
                 if (!Prepare(grid, geometry)) {
@@ -911,11 +914,11 @@ TEST_F(MeshletGeometryShaderTest, ProductionDrawAdapterPreservesCountsBindingsAn
     fallback.startIndex = 3u;
     fallback.meshGroupCountX = 7u;
     const r::DrawCall before = fallback;
-    EXPECT_FALSE(r::TryPrepareMeshletDraw(*m_resources, *m_bundle.renderer, *m_bundle.renderer,
-        camera.GetGpuProjectionMatrix() * camera.GetViewMatrix(),
-        math::Matrix4::TRS({0, 0, 5}, math::Quaternion::Identity(), {1, 1, 1}),
-        r::MeshletDrawPass::GBUFFER,
-        unsupported, false, fallback));
+    const math::Matrix4 unsupportedViewProjection = camera.GetGpuProjectionMatrix() * camera.GetViewMatrix();
+    const math::Matrix4 unsupportedWorld = math::Matrix4::TRS({0, 0, 5}, math::Quaternion::Identity(), {1, 1, 1});
+    const r::MeshletDrawRequest unsupportedRequest{unsupportedViewProjection, unsupportedWorld,
+        r::MeshletDrawPass::GBUFFER, unsupported, false};
+    EXPECT_FALSE(r::TryPrepareMeshletDraw(*m_resources, *m_bundle.renderer, *m_bundle.renderer, unsupportedRequest, fallback));
     EXPECT_EQ(fallback.vertexBuffer, before.vertexBuffer);
     EXPECT_EQ(fallback.indexBuffer, before.indexBuffer);
     EXPECT_EQ(fallback.indexCount, before.indexCount);
@@ -1095,8 +1098,8 @@ TEST_F(MeshletGeometryShaderTest, SkinnedClustersUseTheCurrentBonePalette)
     draw.constantBuffers[0] = m_frameCB;
     draw.constantBuffers[1] = m_objectCB;
     draw.constantBuffers[7] = skinCB;
-    ASSERT_TRUE(r::TryPrepareMeshletDraw(resources, *m_bundle.renderer, *m_bundle.renderer, frame.viewProjection, world,
-        r::MeshletDrawPass::SHADOW, item, true, draw, true, false, &view));
+    const r::MeshletDrawRequest shadowRequest{frame.viewProjection, world, r::MeshletDrawPass::SHADOW, item, true, true, false, &view};
+    ASSERT_TRUE(r::TryPrepareMeshletDraw(resources, *m_bundle.renderer, *m_bundle.renderer, shadowRequest, draw));
     m_bundle.renderer->SetRenderTarget(m_shadow, resources);
     m_bundle.renderer->ClearDepth();
     m_bundle.renderer->Submit(draw, resources);

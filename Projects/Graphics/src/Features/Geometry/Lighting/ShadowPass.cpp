@@ -31,13 +31,238 @@
 
 namespace fbzz::renderer {
 
+namespace {
+using namespace shadow_detail;
+
+/// 今フレーム実際に描くビュー (方向光のカスケードと、点光源・スポットの面) の集合。
+struct ShadowViewSet {
+    std::array<int, kMaxShadowCascades> directionalIndices{};         ///< 描くカスケードの元の番号。
+    std::array<ShadowCascade, kMaxShadowCascades> directionalViews{};   ///< 描くカスケード。
+    std::array<PunctualShadowView, kMaxPunctualShadows> punctualViews{}; ///< 描く点光源・スポットの面。
+    /// GPU での可視判定に渡す情報。方向光のビューの後ろに点光源のビューを続ける。
+    std::array<InstanceShadowView, kMaxShadowCascades + kMaxPunctualShadows> visibilityViews{};
+    int directionalViewCount = 0;      ///< 描くカスケードの数。
+    int localViewCount = 0;            ///< 描く点光源・スポットの面の数。
+    size_t bakedViewIndex = SIZE_MAX;  ///< ベイク済みの深度を使うカスケードの、directionalViews 内の位置。無ければ SIZE_MAX。
+    uint32_t staticCacheViewMask = 0;  ///< 静的キャッシュの深度を使うカスケードのビット (directionalViews の位置)。
+};
+
+/// ビューの集め方の指定。
+struct ShadowViewPlan {
+    int cascadeCount = 0;               ///< カスケード数。
+    int localViewCount = 0;             ///< 点光源・スポットの面の数。
+    uint32_t directionalUpdateMask = 0; ///< 今フレーム更新するカスケードのビット。
+    size_t bakedCascadeIndex = SIZE_MAX; ///< ベイク済みの深度で代替するカスケード。無ければ SIZE_MAX。
+};
+
+/// 点光源・スポットのアトラスと、方向光のアトラスの深度をクリアして始める。
+/// Spot / Point のスロットの割り当てはフレームごとに変わる (カメラが動けば近い順が入れ替わる) ため、前フレームの深度が
+/// 残っていると割り当て直後の 1 フレームだけ別ライトの遮蔽を引いてしまう。方向光側もクリアしないと前フレームの影が残る。
+void ClearShadowAtlases(RenderPassContext& ctx, bool hasPunctualAtlas, ResourceHandle<RenderTargetTag> shadowAtlas)
+{
+    if (hasPunctualAtlas) {
+        ctx.commands.SetRenderTarget(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP), ctx.resources);
+        ctx.commands.ClearDepth();
+    }
+    ctx.commands.SetRenderTarget(shadowAtlas, ctx.resources);
+    ctx.commands.ClearDepth();
+}
+
+/// 影を落とす物体 (caster) を、静的メッシュ → スキンメッシュの順に同じ collector で集める。
+/// 空間クエリ (空間分割による絞り込み) が使える場合は、影の候補をそれで絞ってから収集し、使えない場合はすべての物体から集める。
+/// 集めた caster が持つメッシュ項目へのポインターは提出が終わるまで同じシーンを指すので、戻り値のスナップショットを呼び出し側が保持する。
+std::shared_ptr<const RenderInputs> CollectShadowCasters(RenderPassContext& ctx, uint32_t directionalUpdateMask,
+    const math::Matrix4& sortView, uint32_t bakedCascadeBit, std::vector<ShadowCaster>& casters)
+{
+    std::shared_ptr<const RenderInputs> spatialSnapshot;
+    spatial_detail::CandidateBatch candidates;
+    if (spatial_detail::MeshSpatialQueriesEnabled()) {
+        candidates = spatial_detail::CollectShadowCandidates(ctx, directionalUpdateMask);
+        spatialSnapshot = candidates.snapshot;
+    }
+    const auto* validCandidates = candidates.snapshot ? &candidates : nullptr;
+    const ShadowCasterCollector collector(ctx, directionalUpdateMask, sortView, validCandidates, bakedCascadeBit);
+    collector.CollectStatic(casters);
+    collector.CollectSkinned(casters);
+    // 光源に近い順。Hi-Z が後続の遮蔽フラグメントを捨てられるようにする。
+    std::stable_sort(casters.begin(), casters.end(),
+                     [](const ShadowCaster& a, const ShadowCaster& b) {
+                         return a.depthKey < b.depthKey;
+                     });
+    return spatialSnapshot;
+}
+
+/// 更新するカスケードと、点光源・スポットの面を、描くビューの配列へ集める。更新しないカスケードは前フレームの影をそのまま使う。
+void GatherShadowViews(RenderPassContext& ctx, const ShadowViewPlan& plan, ShadowViewSet& set)
+{
+    const auto& cache = ctx.staticShadowCache;
+    set.localViewCount = plan.localViewCount;
+    for (int index = 0; index < plan.cascadeCount; ++index) {
+        if ((plan.directionalUpdateMask & (1u << index)) == 0) {
+            continue;
+        }
+        if (static_cast<size_t>(index) == plan.bakedCascadeIndex) {
+            set.bakedViewIndex = set.directionalViewCount;
+        }
+        set.directionalIndices[set.directionalViewCount] = index;
+        // 静的キャッシュが使えるカスケードは、ビットを立てておく。後でこのビューの描画にキャッシュの深度を渡す。
+        if (cache.readyMask & (1u << index)) {
+            set.staticCacheViewMask |= 1u << set.directionalViewCount;
+        }
+        const auto& view = set.directionalViews[set.directionalViewCount] = ctx.Lighting().shadowCascades[index];
+        // 手前側 (NEAR_VEGETATION_SHADOW_CASCADES 個) のカスケードは、投影された大きさに応じた LOD (細かさの切り替え) を保つ。枝や樹冠の影が読み取りやすいままになる。
+        set.visibilityViews[set.directionalViewCount++] = {view.frustum, true, index < NEAR_VEGETATION_SHADOW_CASCADES, view.texelWorldSize,
+            view.viewProjection, view.viewportX, view.viewportY, view.viewportSize, {}};
+    }
+    for (int index = 0; index < plan.localViewCount; ++index) {
+        const auto& view = set.punctualViews[index] = ctx.Lighting().punctualShadowViews[index];
+        set.visibilityViews[set.directionalViewCount + index] = {view.frustum, false, false, 0.0f,
+            view.viewProjection, view.viewportX, view.viewportY, view.viewportSize, {}};
+    }
+}
+
+/// 影パス 1 回の描画の実行役。GPU での可視判定の準備と起動、Hi-Z の有効判定、タイルの描画を、同じ状態を共有して行う。
+struct ShadowPassRun {
+    RenderPassContext& ctx;                              ///< 描画の文脈。
+    ShadowViewSet& set;                                  ///< 描くビューの集合。
+    const std::vector<ShadowCaster>& casters;            ///< 収集済みの caster。
+    std::span<const DirectionalShadowBatchEntry> directionalBatchOrder; ///< 方向光のインスタンス描画の並び順。
+    ResourceHandle<RenderTargetTag> shadowAtlas;         ///< 方向光の影アトラス。
+    ResourceHandle<RenderTargetTag> punctualAtlas;       ///< 点光源・スポットの影アトラス。
+    ResourceHandle<TextureTag> staticDepth;              ///< 方向光の静的キャッシュの深度。使えなければ無効。
+    ResourceHandle<TextureTag> staticPunctualDepth;      ///< 点光源・スポットの静的キャッシュの深度。
+    std::shared_ptr<const RenderInputs> scene;           ///< 準備時のシーン。Hi-Z の有効判定で比べる。
+    ResourceEpoch resourceEpoch;                         ///< 準備時のリソース世代。
+    uint64_t resourceFrame = 0;                          ///< 準備時のフレーム番号。
+    std::vector<ComputeCall> commands;                   ///< 貯めた GPU 可視判定のコンピュート呼び出し。
+    std::vector<uint8_t> receipts;                       ///< 各呼び出しが実行されたかの記録。
+    PreparedInstanceShadowBatch instanceBatch;           ///< インスタンス描画の可視判定の結果。
+    PreparedTerrainShadowBatch terrainBatch;             ///< 地形の影の可視判定の結果。
+    uint32_t directionalHiZMask = 0;                     ///< Hi-Z を使う方向光ビューのビット。
+    uint32_t punctualHiZMask = 0;                        ///< Hi-Z を使う点光源ビューのビット。
+
+    std::span<InstanceShadowView> Views()
+    {
+        return std::span{set.visibilityViews}.first(static_cast<size_t>(set.directionalViewCount + set.localViewCount));
+    }
+
+    /// 貯めたコンピュート呼び出しを GPU へ起動する。起動したら貯めた分を空にする。
+    void Dispatch()
+    {
+        receipts.resize(commands.size());
+        if (!commands.empty()) {
+            FBZZ_PROFILE_SCOPE("ShadowVisibility::Dispatch");
+            gpu_cull_detail::TryDispatchSequence(ctx.commands, ctx.resources, commands, receipts);
+        }
+        commands.clear();
+    }
+
+    /// Hi-Z (深度の階層 mip。遠くの物体が隠れているかを素早く判定する) が今も有効かを返す。
+    /// シーンが切り替わった・リソースが作り直された・フレームが進んだ場合は、古い Hi-Z を使えないので false。
+    bool DepthCurrent() const
+    {
+        return ctx.occlusionCullingEnabled && ctx.renderInputs == scene
+            && resourceEpoch.IsCurrent(ctx.resources) && ctx.resources.Lifetime().FrameStamp() == resourceFrame;
+    }
+
+    /// 実際に何か描いたビューについてだけ、遮蔽物の段階で Hi-Z を作る。何も描いていないタイルから作っても意味が無いため。
+    void PrepareHiZIfNeeded(ShadowTilePhase phase, uint32_t drawnMask, uint32_t hiZMask, ResourceHandle<RenderTargetTag> atlas,
+        std::span<InstanceShadowView> views)
+    {
+        const uint32_t readyHiZMask = drawnMask & hiZMask;
+        if (phase == ShadowTilePhase::OCCLUDERS && readyHiZMask != 0 && DepthCurrent()) {
+            ShadowTileRenderer::PrepareAtlasHiZ(ctx, atlas, views, readyHiZMask);
+        }
+    }
+
+    /// 方向光のカスケードを 1 つずつ描く。描画先をアトラスへ切り替えてから始める。
+    void DrawDirectionalTiles(const ShadowTileRenderer& tiles, ShadowTilePhase phase)
+    {
+        uint32_t drawnMask = 0;
+        ctx.commands.SetRenderTarget(shadowAtlas, ctx.resources);
+        for (int i = 0; i < set.directionalViewCount; ++i) {
+            const int before = ctx.statsShadowDrawCalls;
+            tiles.DrawCascade(set.directionalViews[i], set.directionalIndices[i], i,
+                static_cast<size_t>(i) == set.bakedViewIndex,
+                (set.staticCacheViewMask & (1u << i)) != 0 ? staticDepth : ResourceHandle<TextureTag>{}, phase);
+            if (before != ctx.statsShadowDrawCalls) {
+                drawnMask |= 1u << i;
+            }
+        }
+        PrepareHiZIfNeeded(phase, drawnMask, directionalHiZMask, shadowAtlas, Views().first(set.directionalViewCount));
+    }
+
+    /// 点光源・スポットライトの影を、同様に 1 ビューずつ描く。
+    void DrawPunctualTiles(const ShadowTileRenderer& tiles, ShadowTilePhase phase)
+    {
+        uint32_t drawnMask = 0;
+        ctx.commands.SetRenderTarget(punctualAtlas, ctx.resources);
+        for (int i = 0; i < set.localViewCount; ++i) {
+            const int before = ctx.statsShadowDrawCalls;
+            const auto tileDepth = (ctx.staticPunctualShadowCache.readyMask & (1u << i)) != 0
+                ? staticPunctualDepth : ResourceHandle<TextureTag>{};
+            tiles.DrawPunctualView(set.punctualViews[i], i, static_cast<size_t>(set.directionalViewCount + i), tileDepth, phase);
+            if (before != ctx.statsShadowDrawCalls) {
+                drawnMask |= 1u << i;
+            }
+        }
+        PrepareHiZIfNeeded(phase, drawnMask, punctualHiZMask, punctualAtlas, Views().subspan(set.directionalViewCount));
+    }
+
+    /// 指定した段階 (phase) で、影のタイルを実際に描く。方向光のカスケード → 点光源・スポットの順に、ビューごとに描く。
+    void DrawTiles(ShadowTilePhase phase)
+    {
+        const ShadowSelections selections{instanceBatch, terrainBatch, receipts, directionalBatchOrder};
+        const ShadowTileRenderer tiles(ctx, casters, selections);
+        if (set.directionalViewCount > 0) {
+            DrawDirectionalTiles(tiles, phase);
+        }
+        if (set.localViewCount > 0) {
+            DrawPunctualTiles(tiles, phase);
+        }
+    }
+
+    /// GPU での可視判定から描画までを実行する。
+    void Run()
+    {
+        auto views = Views();
+        const uint32_t hiZViewMask = DepthCurrent() ? InstanceShadowOcclusionViewMask(ctx, views) : 0u;
+        directionalHiZMask = hiZViewMask & ((1u << set.directionalViewCount) - 1u);
+        punctualHiZMask = hiZViewMask >> set.directionalViewCount;
+        const bool useHiZ = hiZViewMask != 0;
+        {
+            // GPU での可視判定の準備。Hi-Z を使わない場合は、ここでインスタンス描画のバッチも作る。地形の影のバッチは常に作る。
+            FBZZ_PROFILE_SCOPE("ShadowVisibility::Prepare");
+            if (!useHiZ) {
+                instanceBatch = PrepareInstanceShadowBatch(ctx, views, commands);
+            }
+            terrainBatch = PrepareTerrainShadowBatch(ctx, views, commands, set.bakedViewIndex);
+        }
+        // 貯めた可視判定の計算を GPU で実行する。
+        Dispatch();
+        if (useHiZ) {
+            // Hi-Z を使う場合は 2 段階で描く。まず遮蔽物 (OCCLUDERS) になる物体だけを描いて Hi-Z を作り、
+            // 次にそれを使って隠れるインスタンスを除いてから残り (INSTANCES) を描く。Hi-Z を使わないなら ALL で 1 回に描く。
+            DrawTiles(ShadowTilePhase::OCCLUDERS);
+            // 途中でリソースが変わって Hi-Z が無効になったら、Hi-Z を捨てる。
+            if (!DepthCurrent()) {
+                for (auto& view : views) {
+                    view.hierarchy = {};
+                }
+            }
+            instanceBatch = PrepareInstanceShadowBatch(ctx, views, commands);
+            Dispatch();
+        }
+        DrawTiles(useHiZ ? ShadowTilePhase::INSTANCES : ShadowTilePhase::ALL);
+    }
+};
+} // namespace
+
 void ExecuteShadowPass(RenderPassContext& ctx)
 {
     // 影 (シャドウマップ) を作るパスの本体。描画の流れでは、ライティングで影を読むより前に毎フレーム 1 回呼ばれる。
     // シャドウマップは「光の側から見た深度 (距離) の絵」で、後のライティングで「この点は光から遮られているか」を調べるのに使う。
     // ここでは、影を落とす物体 (caster) の収集、静的な影のキャッシュの更新、カスケード (方向光) とライト (点光源・スポット) ごとのタイル描画を行う。
-    using namespace shadow_detail;
-    auto& renderer  = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
     const auto& rs  = ctx.settings;
@@ -57,18 +282,7 @@ void ExecuteShadowPass(RenderPassContext& ctx)
     const uint32_t updateMask = shadow_visibility_detail::DirectionalUpdateMask(ctx);
     // 方向光の影を入れるアトラス (1 枚のテクスチャにカスケードのタイルを並べたもの)。
     const auto shadowAtlas = ctx.Res().Target(resname::SHADOW_MAP);
-
-    // Spot / Point のアトラスも毎フレームまっさらにしてから始める。スロットの割り当ては
-    // フレームごとに変わる (カメラが動けば近い順が入れ替わる) ため、前フレームの深度が
-    // 残っていると割り当て直後の 1 フレームだけ別ライトの遮蔽を引いてしまう。
-    if (hasPunctualAtlas) {
-        renderer.SetRenderTarget(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP), resources);
-        renderer.ClearDepth();
-    }
-
-    // 方向光の影アトラスも深度をクリアして始める。クリアしないと前フレームの影が残る。
-    renderer.SetRenderTarget(shadowAtlas, resources);
-    renderer.ClearDepth();
+    ClearShadowAtlases(ctx, hasPunctualAtlas, shadowAtlas);
 
     // 影が無効の設定なら、クリアだけ済ませて何も描かずに戻る。
     if (!rs.shadowEnabled) {
@@ -97,9 +311,6 @@ void ExecuteShadowPass(RenderPassContext& ctx)
         && resources.Get(baked.restoreShader) && resources.Get(baked.restorePipeline) && resources.Get(ctx.handles.objectCB);
     const size_t bakedCascadeIndex = restoreStaticDepth ? static_cast<size_t>(cascadeCount - 1) : SIZE_MAX;
     const uint32_t bakedCascadeBit = restoreStaticDepth && baked.includesStaticMeshes ? (1u << bakedCascadeIndex) : 0u;
-    const auto shadowScene = ctx.renderInputs;
-    const auto shadowResourceEpoch = resources.Lifetime().CurrentEpoch();
-    const auto shadowResourceFrame = resources.Lifetime().FrameStamp();
     // 静的な影のキャッシュ (動かない物体の影を毎フレーム描き直さずに済ませる仕組み)。
     auto& cache = ctx.staticShadowCache;
     const auto cacheAtlas = cache.atlas.IsValid() ? ctx.Res().Target(resname::STATIC_SHADOW_MAP) : ResourceHandle<RenderTargetTag>{};
@@ -121,31 +332,10 @@ void ExecuteShadowPass(RenderPassContext& ctx)
     // 避ける。ShadowPass はレンダースレッド 1 本からしか呼ばれない (RenderGraph 直列実行)。
     static std::vector<ShadowCaster> casters;
     casters.clear();
-
     // 並び順はカスケードによらず同じなので、ソート基準はカスケード 0 の view でよい。
-    const math::Matrix4& sortView = ctx.Lighting().shadowCascades[0].view;
-    // 集めた caster が持つメッシュ項目へのポインターは、提出が終わるまで同じシーンのデータを指す。途中でリソースのフック (コールバック) が別のスナップショットを公開しても、元のデータを保持しておくため、スナップショットを持ち続ける。
-    std::shared_ptr<const RenderInputs> spatialSnapshot;
-    // 空間クエリ (空間分割による絞り込み) が使える場合は、影の候補をそれで絞ってから収集する。使えない場合は、すべての物体から集める。
-    // どちらも静的メッシュ → スキンメッシュの順に、同じ collector で集める。
-    if (spatial_detail::MeshSpatialQueriesEnabled()) {
-        const auto candidates = spatial_detail::CollectShadowCandidates(ctx, directionalUpdateMask);
-        spatialSnapshot = candidates.snapshot;
-        const auto* validCandidates = candidates.snapshot ? &candidates : nullptr;
-        const ShadowCasterCollector collector(ctx, directionalUpdateMask, sortView, validCandidates, bakedCascadeBit);
-        collector.CollectStatic(casters);
-        collector.CollectSkinned(casters);
-    } else {
-        const ShadowCasterCollector collector(ctx, directionalUpdateMask, sortView, nullptr, bakedCascadeBit);
-        collector.CollectStatic(casters);
-        collector.CollectSkinned(casters);
-    }
-
-    // 光源に近い順。Hi-Z が後続の遮蔽フラグメントを捨てられるようにする。
-    std::stable_sort(casters.begin(), casters.end(),
-                     [](const ShadowCaster& a, const ShadowCaster& b) {
-                         return a.depthKey < b.depthKey;
-                     });
+    // 戻り値のスナップショットは、途中でリソースのフック (コールバック) が別のスナップショットを公開しても元のデータを指し続けるよう、提出が終わるまで持つ。
+    const auto spatialSnapshot = CollectShadowCasters(ctx, directionalUpdateMask, ctx.Lighting().shadowCascades[0].view, bakedCascadeBit, casters);
+    (void)spatialSnapshot;
 
     // 方向光の影をインスタンス描画 (同じメッシュを 1 回の命令でまとめて描く) するための並び順。CPU 描画かつ GPU インスタンシングが有効なときだけ作る。
     static std::vector<DirectionalShadowBatchEntry> directionalBatchOrder;
@@ -155,7 +345,6 @@ void ExecuteShadowPass(RenderPassContext& ctx)
         PrepareDirectionalShadowBatchOrder(casters, directionalBatchOrder);
     }
 
-    uint32_t staticCacheViewMask = 0;
     // 静的キャッシュの深度を、必要なら更新する (動かない物体の影を、キャッシュ用のアトラスへ描く)。
     UpdateStaticDirectionalShadowDepth(ctx, casters, cacheAtlas, cascadeCount);
 
@@ -163,140 +352,18 @@ void ExecuteShadowPass(RenderPassContext& ctx)
     // 点光源・スポットライト側の静的な深度キャッシュを準備する。
     const auto staticPunctualDepth = PrepareStaticPunctualDepth(ctx,
         std::span{ctx.Lighting().punctualShadowViews}.first(localViewCount), casters);
-    // ここからは、今フレーム実際に描くビュー (方向光のカスケードと、点光源・スポットの面) を配列へ集める。
-    // visibilityViews は、GPU での可視判定 (どの物体がどのビューに見えるか) に渡す情報で、方向光のビューの後ろに点光源のビューを続ける。
-    std::array<int, kMaxShadowCascades> directionalIndices;
-    std::array<ShadowCascade, kMaxShadowCascades> directionalViews;
-    std::array<PunctualShadowView, kMaxPunctualShadows> punctualViews;
-    std::array<InstanceShadowView, kMaxShadowCascades + kMaxPunctualShadows> visibilityViews;
-    int directionalViewCount = 0;
-    size_t bakedViewIndex = SIZE_MAX;
-    // 更新するカスケードだけを集める。更新しないカスケードは前フレームの影をそのまま使う。
-    for (int index = 0; index < cascadeCount; ++index) {
-        if ((directionalUpdateMask & (1u << index)) == 0) {
-            continue;
-        }
-        if (static_cast<size_t>(index) == bakedCascadeIndex) {
-            bakedViewIndex = directionalViewCount;
-        }
-        // 手前側 (NEAR_VEGETATION_SHADOW_CASCADES 個) のカスケードは、投影された大きさに応じた LOD (細かさの切り替え) を保つ。枝や樹冠の影が読み取りやすいままになる。
-        directionalIndices[directionalViewCount] = index;
-        // 静的キャッシュが使えるカスケードは、ビットを立てておく。後でこのビューの描画にキャッシュの深度を渡す。
-        if (cache.readyMask & (1u << index)) {
-            staticCacheViewMask |= 1u << directionalViewCount;
-        }
-        const auto& view = directionalViews[directionalViewCount] = ctx.Lighting().shadowCascades[index];
-        visibilityViews[directionalViewCount++] = {view.frustum, true, index < NEAR_VEGETATION_SHADOW_CASCADES, view.texelWorldSize,
-            view.viewProjection, view.viewportX, view.viewportY, view.viewportSize, {}};
-    }
-    // 点光源・スポットライトのビューも同様に集める。
-    for (int index = 0; index < localViewCount; ++index) {
-        const auto& view = punctualViews[index] = ctx.Lighting().punctualShadowViews[index];
-        visibilityViews[directionalViewCount + index] = {view.frustum, false, false, 0.0f,
-            view.viewProjection, view.viewportX, view.viewportY, view.viewportSize, {}};
-    }
-    const auto views = std::span{visibilityViews}.first(static_cast<size_t>(directionalViewCount + localViewCount));
-    // GPU で可視判定をするコンピュート呼び出しを、ここへ貯めて、あとでまとめて起動する。receipts は各呼び出しが実行されたかの記録。
-    std::vector<ComputeCall> commands;
-    std::vector<uint8_t> receipts;
-    PreparedInstanceShadowBatch instanceBatch;
-    PreparedTerrainShadowBatch terrainBatch;
-    // 貯めたコンピュート呼び出しを GPU へ起動する関数 (ラムダ)。起動したら貯めた分を空にする。
-    const auto dispatch = [&] {
-        receipts.resize(commands.size());
-        if (!commands.empty()) {
-            FBZZ_PROFILE_SCOPE("ShadowVisibility::Dispatch");
-            gpu_cull_detail::TryDispatchSequence(renderer, resources, commands, receipts);
-        }
-        commands.clear();
-    };
-    // Hi-Z (深度の階層 mip。遠くの物体が隠れているかを素早く判定する) が今も有効かを調べる関数。
-    // シーンが切り替わった・リソースが作り直された・フレームが進んだ場合は、古い Hi-Z を使えないので false を返す。
-    const auto depthCurrent = [&] {
-        return ctx.occlusionCullingEnabled && ctx.renderInputs == shadowScene
-            && shadowResourceEpoch.IsCurrent(resources) && resources.Lifetime().FrameStamp() == shadowResourceFrame;
-    };
-    // Hi-Z による遮蔽判定を使うビューのビットマスク。方向光のビューと点光源のビューに分けて持つ。
-    const uint32_t hiZViewMask = depthCurrent() ? InstanceShadowOcclusionViewMask(ctx, views) : 0u;
-    const uint32_t directionalHiZMask = hiZViewMask & ((1u << directionalViewCount) - 1u);
-    const uint32_t punctualHiZMask = hiZViewMask >> directionalViewCount;
-    const auto punctualAtlas = ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP);
-    // 指定した段階 (phase) で、影のタイルを実際に描く関数 (ラムダ)。方向光のカスケード → 点光源・スポットの順に、ビューごとに描く。
-    // 描いたタイルについては、Hi-Z (次の段階の遮蔽判定に使う深度の階層) を作る。
-    const auto drawTiles = [&](ShadowTilePhase phase) {
-        const ShadowSelections selections{instanceBatch, terrainBatch, receipts, directionalBatchOrder};
-        const ShadowTileRenderer tiles(ctx, casters, selections);
-        // 方向光のカスケードを 1 つずつ描く。描画先をアトラスへ切り替えてから始める。
-        if (directionalViewCount > 0) {
-            uint32_t drawnMask = 0;
-            renderer.SetRenderTarget(shadowAtlas, resources);
-            for (int i = 0; i < directionalViewCount; ++i) {
-                const int before = ctx.statsShadowDrawCalls;
-                tiles.DrawCascade(directionalViews[i], directionalIndices[i], i,
-                    static_cast<size_t>(i) == bakedViewIndex,
-                    (staticCacheViewMask & (1u << i)) != 0 ? staticDepth : ResourceHandle<TextureTag>{}, phase);
-                if (before != ctx.statsShadowDrawCalls) {
-                    drawnMask |= 1u << i;
-                }
-            }
-            // 実際に何か描いたビューについてだけ Hi-Z を作る。何も描いていないタイルから作っても意味が無いため。
-            const uint32_t readyHiZMask = drawnMask & directionalHiZMask;
-            if (phase == ShadowTilePhase::OCCLUDERS && readyHiZMask != 0 && depthCurrent()) {
-                ShadowTileRenderer::PrepareAtlasHiZ(ctx, shadowAtlas, views.first(directionalViewCount), readyHiZMask);
-            }
-        }
-        // 点光源・スポットライトの影を、同様に 1 ビューずつ描く。
-        if (localViewCount > 0) {
-            uint32_t drawnMask = 0;
-            renderer.SetRenderTarget(punctualAtlas, resources);
-            for (int i = 0; i < localViewCount; ++i) {
-                const int before = ctx.statsShadowDrawCalls;
-                const auto tileDepth = (ctx.staticPunctualShadowCache.readyMask & (1u << i)) != 0
-                    ? staticPunctualDepth : ResourceHandle<TextureTag>{};
-                tiles.DrawPunctualView(punctualViews[i], i, static_cast<size_t>(directionalViewCount + i), tileDepth, phase);
-                if (before != ctx.statsShadowDrawCalls) {
-                    drawnMask |= 1u << i;
-                }
-            }
-            const uint32_t readyHiZMask = drawnMask & punctualHiZMask;
-            if (phase == ShadowTilePhase::OCCLUDERS && readyHiZMask != 0 && depthCurrent()) {
-                ShadowTileRenderer::PrepareAtlasHiZ(ctx, punctualAtlas, views.subspan(directionalViewCount), readyHiZMask);
-            }
-        }
-    };
-
-    const bool useHiZ = hiZViewMask != 0;
-    {
-        // GPU での可視判定の準備。Hi-Z を使わない場合は、ここでインスタンス描画のバッチも作る。地形の影のバッチは常に作る。
-        FBZZ_PROFILE_SCOPE("ShadowVisibility::Prepare");
-        if (!useHiZ) {
-            instanceBatch = PrepareInstanceShadowBatch(ctx, views, commands);
-        }
-        terrainBatch = PrepareTerrainShadowBatch(ctx, views, commands, bakedViewIndex);
-    }
-    // 貯めた可視判定の計算を GPU で実行する。
-    dispatch();
-    if (useHiZ) {
-        // Hi-Z を使う場合は 2 段階で描く。まず遮蔽物 (OCCLUDERS) になる物体だけを描いて Hi-Z を作り、
-        // 次にそれを使って隠れるインスタンスを除いてから残り (INSTANCES) を描く。Hi-Z を使わないなら ALL で 1 回に描く。
-        drawTiles(ShadowTilePhase::OCCLUDERS);
-        // 途中でリソースが変わって Hi-Z が無効になったら、Hi-Z を捨てる。
-        if (!depthCurrent()) {
-            for (auto& view : views) {
-                view.hierarchy = {};
-            }
-        }
-        instanceBatch = PrepareInstanceShadowBatch(ctx, views, commands);
-        dispatch();
-    }
-    drawTiles(useHiZ ? ShadowTilePhase::INSTANCES : ShadowTilePhase::ALL);
+    // ここからは、今フレーム実際に描くビューを配列へ集める。
+    ShadowViewSet viewSet;
+    GatherShadowViews(ctx, {cascadeCount, localViewCount, directionalUpdateMask, bakedCascadeIndex}, viewSet);
+    ShadowPassRun run{ctx, viewSet, casters, directionalBatchOrder, shadowAtlas, ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP),
+        staticDepth, staticPunctualDepth, ctx.renderInputs, resources.Lifetime().CurrentEpoch(), resources.Lifetime().FrameStamp()};
+    run.Run();
 
     // 後続パスがビューポートを RT 全体だと仮定してよいよう、タイル絞りを解除しておく。
     // SetRenderTarget を経由しない描画がこの直後に来ても壊れないようにする保険。
     const uint32_t atlasResolution = (std::max)(rs.shadow.mapResolution, 1u);
-    renderer.SetViewport(0, 0, atlasResolution, atlasResolution);
+    ctx.commands.SetViewport(0, 0, atlasResolution, atlasResolution);
 }
-
 
 void ShadowPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {

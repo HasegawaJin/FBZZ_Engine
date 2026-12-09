@@ -66,7 +66,7 @@ void ShadowTileRenderer::PrepareAtlasHiZ(RenderPassContext& ctx, ResourceHandle<
     }
     FBZZ_PROFILE_SCOPE("ShadowVisibility::BuildHiZ");
     // GPU で、外接長方形の範囲の Hi-Z を作る。
-    const auto hierarchy = BuildGpuHiZ(ctx.commands, ctx.info, ctx.resources, atlas, left, top, right - left, bottom - top);
+    const auto hierarchy = BuildGpuHiZ(ctx.commands, ctx.info, ctx.resources, atlas, {left, top, right - left, bottom - top});
     if (!hierarchy.depths.IsValid()) {
         return;
     }
@@ -144,12 +144,13 @@ void ShadowTileRenderer::DrawCascade(const ShadowCascade& cascade, int cascadeIn
 
     // 物体と地形の影を提出する。静的キャッシュを使うときは、動く物体 (DYNAMIC_ONLY) だけを描く。
     if (phase != ShadowTilePhase::INSTANCES) {
-        EmitShadowCasters(ctx, casters, cascadeIndex, false, cascade.viewProjection, cascade.viewportSize,
+        EmitShadowCasters(ctx, casters, {cascadeIndex, false, cascade.viewProjection, cascade.viewportSize,
             staticDepth.IsValid() ? ShadowCasterFilter::DYNAMIC_ONLY : ShadowCasterFilter::ALL,
-            selections.directionalBatchOrder);
-        SubmitTerrainShadowBatchView(ctx, cascade.frustum, cascade.viewProjection, ctx.handles.shadowShader, ctx.handles.defaultPSO,
-            ctx.handles.frameCB, ctx.handles.objectCB, selections.terrain, selectionIndex, selections.receipts, usesBakedStaticDepth,
-            staticDepth.IsValid() ? TerrainShadowCasterFilter::DYNAMIC_ONLY : TerrainShadowCasterFilter::ALL);
+            selections.directionalBatchOrder});
+        const TerrainShadowHandles terrainHandles{ctx.handles.shadowShader, ctx.handles.defaultPSO, ctx.handles.frameCB, ctx.handles.objectCB};
+        const TerrainShadowSelection terrainSelection{&selections.terrain, selectionIndex, selections.receipts, &cascade.viewProjection,
+            usesBakedStaticDepth, staticDepth.IsValid() ? TerrainShadowCasterFilter::DYNAMIC_ONLY : TerrainShadowCasterFilter::ALL};
+        SubmitTerrainShadowBatchView(ctx, cascade.frustum, terrainHandles, terrainSelection);
     }
     // インスタンス描画のバッチと、繊維 (草などの細い物) の影を提出する。
     if (phase != ShadowTilePhase::OCCLUDERS) {
@@ -179,10 +180,11 @@ void ShadowTileRenderer::DrawPunctualView(const PunctualShadowView& view, int vi
         if (staticDepth.IsValid()) {
             RestoreCachedShadowDepth(ctx, staticDepth);
         }
-        EmitShadowCasters(ctx, casters, viewIndex, true, view.viewProjection, view.viewportSize,
-            staticDepth.IsValid() ? ShadowCasterFilter::DYNAMIC_ONLY : ShadowCasterFilter::ALL);
-        SubmitTerrainShadowBatchView(ctx, view.frustum, view.viewProjection, ctx.handles.shadowShader, ctx.handles.defaultPSO,
-            ctx.handles.frameCB, ctx.handles.objectCB, selections.terrain, selectionIndex, selections.receipts, false);
+        EmitShadowCasters(ctx, casters, {viewIndex, true, view.viewProjection, view.viewportSize,
+            staticDepth.IsValid() ? ShadowCasterFilter::DYNAMIC_ONLY : ShadowCasterFilter::ALL});
+        const TerrainShadowHandles terrainHandles{ctx.handles.shadowShader, ctx.handles.defaultPSO, ctx.handles.frameCB, ctx.handles.objectCB};
+        const TerrainShadowSelection terrainSelection{&selections.terrain, selectionIndex, selections.receipts, &view.viewProjection, false};
+        SubmitTerrainShadowBatchView(ctx, view.frustum, terrainHandles, terrainSelection);
     }
     if (phase != ShadowTilePhase::OCCLUDERS) {
         SubmitInstanceShadowBatchView(ctx, selections.instances, selectionIndex, selections.receipts, ctx.handles.frameCB);

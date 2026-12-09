@@ -255,23 +255,87 @@ void TerrainHeightFieldProof::RebuildVolumeTree()
     build(build,0,uint32_t(m_volumes.size()));
 }
 
-bool TerrainHeightFieldProof::Build(RenderPassContext& ctx)
+namespace {
+
+/// @brief 地形がこのビューの描画レイヤーに含まれるかを返す。
+/// @param[in] input 判定する地形。
+/// @param[in] cullingMask ビューが描くレイヤーのビットマスク。
+bool IsTerrainInView(const RenderTerrainInput& input, uint32_t cullingMask)
 {
-    // 現在のビューの地形から、列の木構造と、「この地形は連続した高さの場として使える」という証明を作る。使えるなら真を返す。
-    // 入力 (地形の形状・行列・LOD・バッファ) から鍵を作り、前回と同じなら前回の結果をそのまま返す。違うときだけ作り直す。
-    FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainProof");
-    auto& key = m_currentKey;
-    size_t ownerCount = 0;
-    bool sameOwners = true;
-    // 鍵には、対象の地形と、すべての LOD の形状を含める。ビューだけで決まる選択 (カメラの位置など) は、鍵に含めず、作り直しにならないようにする。
-    key.clear();
-    {
-        const ResourceEpoch epoch = ctx.resources.Lifetime().CurrentEpoch();
-        key.push_back(epoch.GetInstanceId());
-        key.push_back(epoch.GetGeneration());
+    // レイヤーは 0..31 のビット。範囲外のレイヤーや、マスクに含まれないレイヤーの地形は証明の対象にしない。
+    return input.layer < 32 && (cullingMask & (1u << input.layer)) != 0;
+}
+
+/// @brief 1 パッチぶんの鍵 (頂点バッファ・格子・LOD ごとの索引・高さ範囲) を key の末尾へ足す。
+/// @return 今のカメラで選ばれる LOD の GPU バッファと CPU 三角形が食い違うなら false。
+bool AppendPatchKey(std::vector<uint64_t>& key, RenderPassContext& ctx,
+                    const RenderTerrainInput& input, const RenderTerrainPatch& patch)
+{
+    // パッチごとに、頂点バッファ・格子の位置と大きさ・LOD ごとのインデックスバッファの情報を、鍵へ入れる。
+    key.push_back(patch.vertexBuffer.id);
+    key.push_back(patch.vertexBuffer.gen);
+    const auto& g = patch.gpuPatch;
+    key.insert(key.end(), {g.originX,g.originZ,g.columns,g.rows,g.terrainColumns,g.terrainRows,std::bit_cast<uint32_t>(g.cellSize)});
+    const int selectedLod = terrain_lod_detail::SelectTerrainLOD(input, patch, ctx.camera.m_position);
+    const auto& selectedIndices = patch.occlusion->indices[selectedLod];
+    // 今のカメラで選ばれる LOD は、GPU のバッファと CPU の三角形が一致している必要がある。そうでない物を、鍵が同じだからと再利用しない。
+    // GPU のバッファが生きていなければならないのは、選ばれた LOD だけ。CPU の列の証明は、すべての LOD を覆うので、そのまま使える。
+    if (!HasTerrainBuffer(ctx.resources, patch.indexBufferLOD[selectedLod])
+        || selectedIndices.empty() || selectedIndices.size() % 3 != 0
+        || selectedIndices.size() != patch.indexCountLOD[selectedLod]) {
+        return false;
     }
+    for (size_t lod = 0; lod < input.LODCount(); ++lod) {
+        key.push_back(patch.indexBufferLOD[lod].id);
+        key.push_back(patch.indexBufferLOD[lod].gen);
+        key.push_back(patch.indexCountLOD[lod]);
+        key.push_back(patch.occlusion->indices[lod].size());
+    }
+    for (float v : {patch.aabbMin.y,patch.aabbMax.y}) {
+        key.push_back(std::bit_cast<uint32_t>(v));
+    }
+    return true;
+}
+
+/// @brief ワールド行列が「平行移動だけ」(回転・拡縮・射影なし) かを確かめる。
+bool IsTranslationOnly(const RenderTerrainInput& input)
+{
+    // 回転や拡縮があると、高さ場の格子と XZ が揃わず、継ぎ目の対応付けが成り立たない。平行移動の列 (c == 3) だけは何でもよい。
+    const auto& world = input.constants.worldMatrix;
+    for (int r = 0; r < 4; ++r) {
+        for (int c = 0; c < 4; ++c) {
+            if (c != 3 && world.m[r][c] != (r == c ? 1.0f : 0.0f)) {
+                return false;
+            }
+        }
+    }
+    return world.m[3][3] == 1;
+}
+
+/// @brief 地形の原点 (ワールド XZ) をセル単位の整数格子へ直す。格子に揃っていなければ false。
+bool ComputeTerrainRoot(const RenderTerrainInput& input, const TerrainGpuPatch& base, float cell,
+                        double& rootX, double& rootZ)
+{
+    // 原点がセルの整数倍でないと、隣の地形やパッチと「同じ格子点」を共有できない。桁あふれしない範囲 (4,000,000 セル) にも制限する。
+    const auto& world = input.constants.worldMatrix;
+    rootX = world.m[0][3] / cell;
+    rootZ = world.m[2][3] / cell;
+    return std::isfinite(rootX) && std::isfinite(rootZ) && std::floor(rootX) == rootX && std::floor(rootZ) == rootZ
+        && std::abs(rootX) + base.terrainColumns <= 4000000 && std::abs(rootZ) + base.terrainRows <= 4000000;
+}
+
+} // namespace
+
+bool TerrainHeightFieldProof::BuildKey(RenderPassContext& ctx, size_t& ownerCount, bool& sameOwners)
+{
+    // 鍵には、対象の地形と、すべての LOD の形状を含める。ビューだけで決まる選択 (カメラの位置など) は、鍵に含めず、作り直しにならないようにする。
+    auto& key = m_currentKey;
+    key.clear();
+    const ResourceEpoch epoch = ctx.resources.Lifetime().CurrentEpoch();
+    key.push_back(epoch.GetInstanceId());
+    key.push_back(epoch.GetGeneration());
     for (const auto& input : ctx.renderInputs->View().terrains) {
-        if (input.layer >= 32 || !(ctx.cullingMask & (1u << input.layer))) {
+        if (!IsTerrainInView(input, ctx.cullingMask)) {
             continue;
         }
         key.push_back(input.patches.size());
@@ -285,206 +349,223 @@ bool TerrainHeightFieldProof::Build(RenderPassContext& ctx)
             if (!patch.occlusion || patch.occlusion->columns.empty() || !HasTerrainBuffer(ctx.resources, patch.vertexBuffer)) {
                 return false;
             }
+            // 形状の持ち主 (CPU 側の形状) が前回と同じオブジェクトかを、並び順に確かめる。
             sameOwners = sameOwners && ownerCount < m_owners.size()
                 && m_owners[ownerCount].get() == patch.occlusion.get();
             ++ownerCount;
-            // パッチごとに、頂点バッファ・格子の位置と大きさ・LOD ごとのインデックスバッファの情報を、鍵へ入れる。
-            key.push_back(patch.vertexBuffer.id);
-            key.push_back(patch.vertexBuffer.gen);
-            const auto& g = patch.gpuPatch;
-            key.insert(key.end(), {g.originX,g.originZ,g.columns,g.rows,g.terrainColumns,g.terrainRows,std::bit_cast<uint32_t>(g.cellSize)});
-            const int selectedLod = terrain_lod_detail::SelectTerrainLOD(input, patch, ctx.camera.m_position);
-            const auto& selectedIndices = patch.occlusion->indices[selectedLod];
-            // 今のカメラで選ばれる LOD は、GPU のバッファと CPU の三角形が一致している必要がある。そうでない物を、鍵が同じだからと再利用しない。
-            // GPU のバッファが生きていなければならないのは、選ばれた LOD だけ。CPU の列の証明は、すべての LOD を覆うので、そのまま使える。
-            if (!HasTerrainBuffer(ctx.resources, patch.indexBufferLOD[selectedLod])
-                || selectedIndices.empty() || selectedIndices.size() % 3 != 0
-                || selectedIndices.size() != patch.indexCountLOD[selectedLod]) {
+            if (!AppendPatchKey(key, ctx, input, patch)) {
                 return false;
-            }
-            for (size_t lod = 0; lod < input.LODCount(); ++lod) {
-                key.push_back(patch.indexBufferLOD[lod].id);
-                key.push_back(patch.indexBufferLOD[lod].gen);
-                key.push_back(patch.indexCountLOD[lod]);
-                key.push_back(patch.occlusion->indices[lod].size());
-            }
-            for (float v : {patch.aabbMin.y,patch.aabbMax.y}) {
-                key.push_back(std::bit_cast<uint32_t>(v));
             }
         }
     }
-    // 地形が無いビューが、同じフレームの別のビューの証明を消さないよう、地形が無いときは何も変えずに終わる。
-    if (ownerCount == 0) {
-        return false;
-    }
-    // 鍵も形状の持ち主も前回と同じなら、前回の証明結果 (成否) をそのまま返す。
-    if (sameOwners && ownerCount == m_owners.size() && key == m_key) {
-        return m_valid;
-    }
-    FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainProofBuild");
+    return true;
+}
+
+void TerrainHeightFieldProof::PrepareRebuild(RenderPassContext& ctx, size_t ownerCount)
+{
     // 鍵が一致しなかったときだけ、新しい形状を保持し、成功でも失敗でも結果を覚える。比較している間、古い持ち主を保持して、アドレスの再利用による誤判定を防ぐ。
-    if (m_key.empty() || m_key[0] != key[0] || m_key[1] != key[1]) {
+    if (m_key.empty() || m_key[0] != m_currentKey[0] || m_key[1] != m_currentKey[1]) {
         m_seamLayout.clear();
         m_nodes.clear();
     }
-    m_key = key;
+    m_key = m_currentKey;
     m_owners.clear();
     m_owners.reserve(ownerCount);
     m_topology.resize(ownerCount);
     for (const auto& input : ctx.renderInputs->View().terrains) {
-        if (input.layer >= 32 || !(ctx.cullingMask & (1u << input.layer))) {
+        if (!IsTerrainInView(input, ctx.cullingMask)) {
             continue;
         }
         for (const auto& patch : input.patches) {
             m_owners.push_back(patch.occlusion);
         }
     }
+    // 今回の証明結果の置き場を空にする (成功するまで m_valid は偽)。
     m_valid = false;
     m_currentVolumes.clear();
-    std::vector<TerrainVolume> tiles;
     m_currentLayout.clear();
     m_currentLayout.reserve(ownerCount);
     m_worldHeights.clear();
     m_worldHeights.reserve(ownerCount);
-    // ここからは、地形全体が 1 枚の連続した高さの場になっているかの検証。地形ごとに、ワールド行列が平行移動だけであること、セルの大きさが共通の 2 のべき乗であること、位置が格子に揃っていること、パッチが隙間なく順に並んでいることを確かめる。
-    float commonCell = 0;
-    double area = 0;
-    size_t patchIndex = 0;
+}
+
+bool TerrainHeightFieldProof::BeginInput(const RenderTerrainInput& input, ProofState& state, InputScan& scan)
+{
+    // 地形 1 枚ぶんの前提を確かめ、パッチを順に調べるための走査状態 (scan) を作る。
+    // 確かめるのは、ワールド行列が平行移動だけ、セルの大きさが共通の 2 のべき乗、位置が格子に揃っていること。
+    if (input.patches.empty() || !IsTranslationOnly(input)) {
+        return false;
+    }
+    const auto& world = input.constants.worldMatrix;
+    const auto& base = input.patches.front().gpuPatch;
+    if (base.terrainColumns < 2 || base.terrainRows < 2) {
+        return false;
+    }
+    // frexp の仮数部が 0.5 ちょうどなら、セルの大きさは 2 のべき乗 (丸め誤差なく格子へ割り付けられる)。
+    int exponent = 0;
+    if (std::frexp(base.cellSize,&exponent) != 0.5f || (state.commonCell && state.commonCell != base.cellSize)) {
+        return false;
+    }
+    state.commonCell = base.cellSize;
+    double rootX = 0;
+    double rootZ = 0;
+    if (!ComputeTerrainRoot(input, base, state.commonCell, rootX, rootZ)) {
+        return false;
+    }
+    scan = {};
+    scan.base = &base;
+    scan.worldX = world.m[0][3];
+    scan.worldY = world.m[1][3];
+    scan.worldZ = world.m[2][3];
+    scan.rootX = rootX;
+    scan.rootZ = rootZ;
+    scan.tile = TerrainVolume{{scan.worldX,0,scan.worldZ},
+        {scan.worldX + float(base.terrainColumns - 1) * state.commonCell,0,scan.worldZ + float(base.terrainRows - 1) * state.commonCell}};
+    state.area += double(scan.tile.high.x - scan.tile.low.x) * (scan.tile.high.z - scan.tile.low.z);
+    scan.lodCount = input.LODCount();
+    scan.largestStep = static_cast<uint32_t>(TERRAIN_LOD_STEPS[scan.lodCount - 1]);
+    return true;
+}
+
+bool TerrainHeightFieldProof::CheckPatchGrid(const RenderTerrainPatch& patch, const InputScan& scan, float commonCell)
+{
+    const auto& g = patch.gpuPatch;
+    const auto& base = *scan.base;
+    // 粗い LOD でも境界が隣のパッチと揃うよう、同じ地形格子を順に覆うことを確認する。
+    if (g.columns < 2 || g.rows < 2) {
+        return false;
+    }
+    // 粗い LOD でもパッチの境界が揃うよう、パッチの原点が最も粗い LOD の間隔の倍数で、順に並んでいることを確かめる。
+    const bool alignedOrigin = g.originX == scan.nextX && g.originZ == scan.nextZ
+        && g.originX % scan.largestStep == 0 && g.originZ % scan.largestStep == 0;
+    if (!alignedOrigin) {
+        return false;
+    }
+    const bool sameTerrainGrid = g.terrainColumns == base.terrainColumns
+        && g.terrainRows == base.terrainRows && g.cellSize == commonCell;
+    if (!sameTerrainGrid) {
+        return false;
+    }
+
+    // 最も細かい LOD が全面を覆い、CPU 側の頂点の高さとインデックスが一致している場合だけ、つながっていると証明する。
+    const bool completeFinestGrid = patch.indexCountLOD[0] == (g.columns - 1) * (g.rows - 1) * 6u
+        && patch.occlusion->indices[0].size() == patch.indexCountLOD[0]
+        && patch.occlusion->heights.size() == size_t(g.columns) * g.rows;
+    if (!completeFinestGrid) {
+        return false;
+    }
+    for (size_t lod = 0; lod < scan.lodCount; ++lod) {
+        if (patch.occlusion->indices[lod].size() != patch.indexCountLOD[lod]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool TerrainHeightFieldProof::AdvanceCursor(const TerrainGpuPatch& g, InputScan& scan)
+{
+    // パッチを左から右、上から下の順に並べる。各行のパッチは同じ高さ (rowHeight) であること、最後が地形の端に届くことを確かめる。
+    if (!scan.nextX) {
+        scan.rowHeight = g.rows - 1;
+    }
+    if (scan.rowHeight != g.rows - 1) {
+        return false;
+    }
+    scan.nextX += g.columns - 1;
+    if (scan.nextX == scan.base->terrainColumns - 1) {
+        scan.nextX = 0;
+        scan.nextZ += scan.rowHeight;
+    }
+    return scan.nextX < scan.base->terrainColumns && scan.nextZ < scan.base->terrainRows;
+}
+
+bool TerrainHeightFieldProof::RecordPatch(const RenderTerrainPatch& patch, const InputScan& scan,
+                                          const ProofState& state, const TerrainPatchTopologyProof& topology)
+{
+    const auto& g = patch.gpuPatch;
+    const float minimum = patch.aabbMin.y + scan.worldY, maximum = patch.aabbMax.y + scan.worldY;
+    if (!std::isfinite(minimum) || !std::isfinite(maximum)) {
+        return false;
+    }
+    // 最初のパッチで全体の箱を初期化し、以降は Y の範囲を広げていく。
+    if (state.tiles.empty() && m_currentVolumes.empty()) {
+        m_low = scan.tile.low;
+        m_high = scan.tile.high;
+        m_low.y = minimum;
+        m_high.y = maximum;
+    }
+    m_low.y = std::min(m_low.y,minimum);
+    m_high.y = std::max(m_high.y,maximum);
+    // 共有する点は、整数の XZ 格子の位置で対応付ける。外周の最低・最高の高さが有限なら、ワールドの高さもすべて有限だと証明できる。
+    if (!std::isfinite(topology.borderMin + scan.worldY)
+        || !std::isfinite(topology.borderMax + scan.worldY)) {
+        return false;
+    }
+    m_currentLayout.push_back({static_cast<int32_t>(int64_t(scan.rootX) + g.originX),
+        static_cast<int32_t>(int64_t(scan.rootZ) + g.originZ), g.columns, g.rows});
+    m_worldHeights.push_back(scan.worldY);
+    // パッチが持つ列 (高さの柱) を、箱として記録する。箱の上面は、列内で最も低い高さから 0.01 [m] 下げた位置にする。
+    for (const auto& column : patch.occlusion->columns) {
+        const auto& r = column.rectangle;
+        if (!std::isfinite(column.minimumHeight)) {
+            return false;
+        }
+        const TerrainVolume bounds{{r.x + scan.worldX,0,r.y + scan.worldZ},
+            {r.z + scan.worldX,column.minimumHeight + scan.worldY - 0.01f,r.w + scan.worldZ}};
+        m_currentVolumes.push_back({bounds, static_cast<uint32_t>(m_currentVolumes.size())});
+    }
+    return true;
+}
+
+bool TerrainHeightFieldProof::ProvePatch(const RenderTerrainPatch& patch, InputScan& scan, ProofState& state)
+{
+    if (!CheckPatchGrid(patch, scan, state.commonCell)) {
+        return false;
+    }
+    auto& topology = m_topology[state.patchIndex++];
+    if (!ProveTerrainPatchTopology(patch, scan.lodCount, topology)) {
+        return false;
+    }
+    if (!AdvanceCursor(patch.gpuPatch, scan)) {
+        return false;
+    }
+    return RecordPatch(patch, scan, state, topology);
+}
+
+bool TerrainHeightFieldProof::ProveHeightField(RenderPassContext& ctx)
+{
+    // ここからは、地形全体が 1 枚の連続した高さの場になっているかの検証。地形ごとに前提を確かめ、パッチが隙間なく順に並んでいることを確かめる。
+    ProofState state;
     for (const auto& input : ctx.renderInputs->View().terrains) {
-        if (input.layer >= 32 || !(ctx.cullingMask & (1u << input.layer))) {
+        if (!IsTerrainInView(input, ctx.cullingMask)) {
             continue;
         }
-        if (input.patches.empty()) {
+        InputScan scan;
+        if (!BeginInput(input, state, scan)) {
             return false;
         }
-        const auto& world = input.constants.worldMatrix;
-        for (int r = 0; r < 4; ++r) {
-            for (int c = 0; c < 4; ++c) {
-                if (c != 3 && world.m[r][c] != (r == c ? 1.0f : 0.0f)) {
-                    return false;
-                }
-            }
-        }
-        if (world.m[3][3] != 1) {
-            return false;
-        }
-        const auto& base = input.patches.front().gpuPatch;
-        if (base.terrainColumns < 2 || base.terrainRows < 2) {
-            return false;
-        }
-        int exponent = 0;
-        if (std::frexp(base.cellSize,&exponent) != 0.5f || (commonCell && commonCell != base.cellSize)) {
-            return false;
-        }
-        commonCell = base.cellSize;
-        const double rootX = world.m[0][3] / commonCell, rootZ = world.m[2][3] / commonCell;
-        if (!std::isfinite(rootX) || !std::isfinite(rootZ) || std::floor(rootX) != rootX || std::floor(rootZ) != rootZ
-            || std::abs(rootX) + base.terrainColumns > 4000000 || std::abs(rootZ) + base.terrainRows > 4000000) {
-            return false;
-        }
-        TerrainVolume tile{{world.m[0][3],0,world.m[2][3]},
-            {world.m[0][3] + float(base.terrainColumns - 1) * commonCell,0,world.m[2][3] + float(base.terrainRows - 1) * commonCell}};
-        area += double(tile.high.x - tile.low.x) * (tile.high.z - tile.low.z);
-        uint32_t nextX = 0, nextZ = 0, rowHeight = 0;
-        const size_t lodCount = input.LODCount();
-        const auto largestStep = static_cast<uint32_t>(TERRAIN_LOD_STEPS[lodCount - 1]);
         for (const auto& patch : input.patches) {
-            const auto& g = patch.gpuPatch;
-            // 粗い LOD でも境界が隣のパッチと揃うよう、同じ地形格子を順に覆うことを確認する。
-            if (g.columns < 2 || g.rows < 2) {
+            if (!ProvePatch(patch, scan, state)) {
                 return false;
-            }
-            // 粗い LOD でもパッチの境界が揃うよう、パッチの原点が最も粗い LOD の間隔の倍数で、順に並んでいることを確かめる。
-            const bool alignedOrigin = g.originX == nextX && g.originZ == nextZ
-                && g.originX % largestStep == 0 && g.originZ % largestStep == 0;
-            if (!alignedOrigin) {
-                return false;
-            }
-            const bool sameTerrainGrid = g.terrainColumns == base.terrainColumns
-                && g.terrainRows == base.terrainRows && g.cellSize == commonCell;
-            if (!sameTerrainGrid) {
-                return false;
-            }
-
-            // 最細 LOD が全面を覆い、CPU 側の頂点高さとインデックスが揃っている場合だけ連結を証明する。
-            // 最も細かい LOD が全面を覆い、CPU 側の頂点の高さとインデックスが一致している場合だけ、つながっていると証明する。
-            const bool completeFinestGrid = patch.indexCountLOD[0] == (g.columns - 1) * (g.rows - 1) * 6u
-                && patch.occlusion->indices[0].size() == patch.indexCountLOD[0]
-                && patch.occlusion->heights.size() == size_t(g.columns) * g.rows;
-            if (!completeFinestGrid) {
-                return false;
-            }
-            for (size_t lod = 0; lod < lodCount; ++lod) {
-                if (patch.occlusion->indices[lod].size() != patch.indexCountLOD[lod]) {
-                    return false;
-                }
-            }
-            auto& topology = m_topology[patchIndex++];
-            if (!ProveTerrainPatchTopology(patch, lodCount, topology)) {
-                return false;
-            }
-            if (!nextX) {
-                rowHeight = g.rows - 1;
-            }
-            if (rowHeight != g.rows - 1) {
-                return false;
-            }
-            nextX += g.columns - 1;
-            if (nextX == base.terrainColumns - 1) {
-                nextX = 0;
-                nextZ += rowHeight;
-            }
-            if (nextX >= base.terrainColumns || nextZ >= base.terrainRows) {
-                return false;
-            }
-            const float minimum = patch.aabbMin.y + world.m[1][3], maximum = patch.aabbMax.y + world.m[1][3];
-            if (!std::isfinite(minimum) || !std::isfinite(maximum)) {
-                return false;
-            }
-            if (tiles.empty() && m_currentVolumes.empty()) {
-                m_low = tile.low;
-                m_high = tile.high;
-                m_low.y = minimum;
-                m_high.y = maximum;
-            }
-            m_low.y = std::min(m_low.y,minimum);
-            m_high.y = std::max(m_high.y,maximum);
-            // 共有する点は、整数の XZ 格子の位置で対応付ける。外周の最低・最高の高さが有限なら、ワールドの高さもすべて有限だと証明できる。
-            if (!std::isfinite(topology.borderMin + world.m[1][3])
-                || !std::isfinite(topology.borderMax + world.m[1][3])) {
-                return false;
-            }
-            m_currentLayout.push_back({static_cast<int32_t>(int64_t(rootX) + g.originX),
-                static_cast<int32_t>(int64_t(rootZ) + g.originZ), g.columns, g.rows});
-            m_worldHeights.push_back(world.m[1][3]);
-            // パッチが持つ列 (高さの柱) を、箱として記録する。箱の上面は、列内で最も低い高さから 0.01 [m] 下げた位置にする。
-            for (const auto& column : patch.occlusion->columns) {
-                const auto& r = column.rectangle;
-                if (!std::isfinite(column.minimumHeight)) {
-                    return false;
-                }
-                const TerrainVolume bounds{{r.x + world.m[0][3],0,r.y + world.m[2][3]},
-                    {r.z + world.m[0][3],column.minimumHeight + world.m[1][3] - 0.01f,r.w + world.m[2][3]}};
-                m_currentVolumes.push_back({bounds, static_cast<uint32_t>(m_currentVolumes.size())});
             }
         }
-        if (nextX || nextZ + 1 != base.terrainRows) {
+        if (scan.nextX || scan.nextZ + 1 != scan.base->terrainRows) {
             return false;
         }
-        tiles.push_back(tile);
-        m_low.x = std::min(m_low.x,tile.low.x);
-        m_low.z = std::min(m_low.z,tile.low.z);
-        m_high.x = std::max(m_high.x,tile.high.x);
-        m_high.z = std::max(m_high.z,tile.high.z);
+        state.tiles.push_back(scan.tile);
+        m_low.x = std::min(m_low.x,scan.tile.low.x);
+        m_low.z = std::min(m_low.z,scan.tile.low.z);
+        m_high.x = std::max(m_high.x,scan.tile.high.x);
+        m_high.z = std::max(m_high.z,scan.tile.high.z);
     }
-    // 地形全体の XZ の範囲が、地形の面積の合計と一致する (隙間も重なりも無い) ことを確かめる。続いて、継ぎ目の検証を行い、木構造を更新または作り直す。
-    if (tiles.empty() || area != double(m_high.x - m_low.x) * (m_high.z - m_low.z)
-        || !TerrainTilesDisjoint(tiles)) {
-        return false;
-    }
-    if (!ValidateSeams()) {
-        return false;
-    }
+    // 地形全体の XZ の範囲が、地形の面積の合計と一致する (隙間も重なりも無い) ことを確かめる。
+    return !state.tiles.empty() && state.area == double(m_high.x - m_low.x) * (m_high.z - m_low.z)
+        && TerrainTilesDisjoint(state.tiles);
+}
+
+bool TerrainHeightFieldProof::UpdateVolumeTree()
+{
+    // 継ぎ目の検証を済ませた後で、木構造を更新 (高さだけの変化なら組み替えずに更新) または作り直す。
     FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainVolumeTree");
     if (TryRefitVolumeTree()) {
         m_valid = true;
@@ -496,6 +577,32 @@ bool TerrainHeightFieldProof::Build(RenderPassContext& ctx)
     RebuildVolumeTree();
     m_valid = true;
     return true;
+}
+
+bool TerrainHeightFieldProof::Build(RenderPassContext& ctx)
+{
+    // 現在のビューの地形から、列の木構造と、「この地形は連続した高さの場として使える」という証明を作る。使えるなら真を返す。
+    // 入力 (地形の形状・行列・LOD・バッファ) から鍵を作り、前回と同じなら前回の結果をそのまま返す。違うときだけ作り直す。
+    FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainProof");
+    size_t ownerCount = 0;
+    bool sameOwners = true;
+    if (!BuildKey(ctx, ownerCount, sameOwners)) {
+        return false;
+    }
+    // 地形が無いビューが、同じフレームの別のビューの証明を消さないよう、地形が無いときは何も変えずに終わる。
+    if (ownerCount == 0) {
+        return false;
+    }
+    // 鍵も形状の持ち主も前回と同じなら、前回の証明結果 (成否) をそのまま返す。
+    if (sameOwners && ownerCount == m_owners.size() && m_currentKey == m_key) {
+        return m_valid;
+    }
+    FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainProofBuild");
+    PrepareRebuild(ctx, ownerCount);
+    if (!ProveHeightField(ctx) || !ValidateSeams()) {
+        return false;
+    }
+    return UpdateVolumeTree();
 }
 
 } // namespace fbzz::renderer

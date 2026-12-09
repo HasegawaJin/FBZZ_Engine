@@ -294,12 +294,28 @@ PreparedCaptureDraw PrepareCaptureDraw(RenderPassContext& ctx, const CaptureCand
     return prepared;
 }
 
-void RenderSceneFace(RenderPassContext& ctx, const RenderReflectionProbeInput& probeObject,
-                     const PerFrameCB& frame, const CubemapFaceBasis& faceBasis,
-                     std::span<const CaptureCandidate> candidates, std::vector<VisibleCaptureItem>& items,
-                     CaptureCommandCache* cache, const Camera* surfaceCamera = nullptr,
-                     std::span<const uint32_t> excludedIndices = {})
+/// @brief 1 面ぶんの周辺メッシュ描画の入力。
+struct CaptureFaceScene {
+    const RenderReflectionProbeInput& probeObject; ///< 撮影するプローブ。
+    const PerFrameCB& frame; ///< この面のカメラ定数。
+    CubemapFaceBasis faceBasis; ///< この面の向き (前方・上方向)。
+    std::span<const CaptureCandidate> candidates; ///< 描画候補。
+    std::vector<VisibleCaptureItem>& items; ///< 可視選別の結果を受ける作業用配列。
+    CaptureCommandCache* cache; ///< 準備済み命令のキャッシュ。無ければ毎回準備する。
+    const Camera* surfaceCamera = nullptr; ///< 補助ビューのカメラ。無ければキューブの面のカメラ。
+    std::span<const uint32_t> excludedIndices = {}; ///< 描かない元物体の添字。
+};
+
+void RenderSceneFace(RenderPassContext& ctx, const CaptureFaceScene& scene)
 {
+    const auto& probeObject = scene.probeObject;
+    const auto& frame = scene.frame;
+    const auto& faceBasis = scene.faceBasis;
+    const auto candidates = scene.candidates;
+    auto& items = scene.items;
+    auto* cache = scene.cache;
+    const auto* surfaceCamera = scene.surfaceCamera;
+    const auto excludedIndices = scene.excludedIndices;
     // 1 つの面ぶんの周辺メッシュを描く関数。見える物を選んで並べ、1 つずつ描く。インスタンス描画 (同じメッシュをまとめて描く方式) も、
     // 不透明の後・透明の前の位置で 1 回だけ差し込む。
     auto& h = ctx.handles;
@@ -433,14 +449,14 @@ bool CaptureReflectionProbe(RenderPassContext& ctx, const RenderReflectionProbeI
         const auto frame = MakeCubemapFaceFrame(input.position, face, projection, CAPTURE_NEAR, CAPTURE_FAR);
         DrawSkyCubemapFace(ctx, input.target, face, frame);
         if (input.captureScene) {
-            RenderSceneFace(ctx, input, frame, CUBEMAP_FACE_BASES[face], candidates, visible, &cache);
+            RenderSceneFace(ctx, {input, frame, CUBEMAP_FACE_BASES[face], candidates, visible, &cache});
         }
     }
     ctx.commands.SetRenderTarget({}, resources);
     // 描いたキューブを、拡散用 (irradiance) と鏡面反射用 (prefilter) のテクスチャへ畳み込む。畳み込みの引数は順に、
     // irradiance の一辺 32 px、prefilter の一辺 (撮影解像度)、prefilter の mip 数 5、サンプル数 128。
     std::unique_ptr<ITexture> irradiance, prefilter;
-    if (!ctx.resourceOps.BakeSkyLight(input.target, resources, 32, input.resolution, 5, 128, irradiance, prefilter)
+    if (!ctx.resourceOps.BakeSkyLight(input.target, resources, {32, input.resolution, 5, 128}, irradiance, prefilter)
         || !irradiance || !prefilter) {
         return false;
     }
@@ -498,8 +514,8 @@ void DrawSurfaceCapture(RenderPassContext& context, const RenderReflectionProbeI
     if (context.Environment().sky && skyReady) {
         DrawCaptureSky(context, frame);
     }
-    RenderSceneFace(context, input, frame, {camera.GetForward(), camera.GetUp()}, candidates, visible, cache, &camera,
-        excludedIndices);
+    RenderSceneFace(context, {input, frame, {camera.GetForward(), camera.GetUp()}, candidates, visible, cache, &camera,
+        excludedIndices});
 }
 
 /// メインのカメラとは別の視点 (補助ビュー) を描くレンダーグラフのパス。別視点の映像を別の描画先へ撮る。

@@ -17,7 +17,9 @@
 #include <cstddef>
 #include <functional>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace fbzz::renderer {
@@ -83,6 +85,35 @@ private:
     [[nodiscard]] bool BuildExecutionOrder(const RenderGraphDeclaration& declaration,
                                            std::vector<size_t>* culledPasses,
                                            std::vector<size_t>* outOrder) const;
+
+    /// @brief 書き手と読み手の結び付け (依存解析の中間結果)。
+    struct ReadBinding {
+        std::unordered_map<std::string, std::vector<size_t>> writersOf; ///< 資源名 → 書くパスを登録順に並べたもの (添字 + 1 が世代)。
+        std::vector<std::vector<size_t>> rawDeps; ///< パス → 読むデータを作った書き手 (先に実行すべきパス)。
+        std::unordered_map<std::string, std::vector<std::vector<size_t>>> readersOfGeneration; ///< 資源名 → 世代ごとの読み手 (世代 0 はフレーム開始時の中身)。
+        std::vector<std::pair<size_t, std::string>> unresolvedReads; ///< 書き手が居ない読み (パス, 資源名)。生きたパスのものだけ失敗にする。
+    };
+
+    /// @brief 生きたパスの辺 (先 → 後) と、各パスが待つ依存元の数。
+    struct ScheduleGraph {
+        std::vector<std::vector<size_t>> edges; ///< パス → その後に実行できるようになるパス (登録順に整列済み)。
+        std::vector<size_t> indegree; ///< パス → まだ終わっていない依存元の数。
+    };
+
+    /// @brief MinimizeLifetimes が使う、資源の残り使用回数と生存状態の帳簿。
+    struct LifetimeBook {
+        std::unordered_map<std::string, size_t> remainingUses; ///< 資源名 → 残りの使用パス数。0 で解放。
+        std::vector<std::vector<std::string>> touches; ///< パス → 触る資源名 (ブラックボードを除く、整列済み)。
+        std::unordered_set<std::string> aliveResources; ///< 確保済みで未解放の資源名。
+    };
+
+    [[nodiscard]] static ReadBinding BindReads(const RenderGraphDeclaration& declaration, const std::vector<PassInfo>& infos);
+    [[nodiscard]] bool MarkLivePasses(const RenderGraphDeclaration& declaration, const ReadBinding& binding, std::vector<bool>& live) const;
+    [[nodiscard]] bool CheckUnresolvedReads(const std::vector<RenderGraphPass>& passes, const ReadBinding& binding, const std::vector<bool>& live) const;
+    [[nodiscard]] static ScheduleGraph BuildScheduleGraph(const ReadBinding& binding, const std::vector<bool>& live);
+    [[nodiscard]] static LifetimeBook BuildLifetimeBook(const std::vector<PassInfo>& infos, const std::vector<bool>& live);
+    [[nodiscard]] size_t PickReadyIndex(const std::vector<size_t>& ready, LifetimeBook& book) const;
+    [[nodiscard]] bool OrderPasses(const std::vector<PassInfo>& infos, const std::vector<bool>& live, ScheduleGraph& graph, std::vector<size_t>* outOrder) const;
 
     /// @note ブラックボードのキーは資源名 "bb:<キー名>" で依存解析へ載る。GPU 資源ではないので寿命解析からは外す。
     [[nodiscard]] static bool IsBlackboardName(const std::string& name);

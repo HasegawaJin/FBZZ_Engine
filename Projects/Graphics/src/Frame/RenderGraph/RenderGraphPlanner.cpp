@@ -195,29 +195,40 @@ std::vector<RenderGraphPlanner::PassInfo> RenderGraphPlanner::BuildPassInfos(
     return infos;
 }
 
-bool RenderGraphPlanner::BuildExecutionOrder(const RenderGraphDeclaration& declaration,
-                                             std::vector<size_t>* culledPasses,
-                                             std::vector<size_t>* outOrder) const
+namespace {
+
+/// 読み手 (登録位置 pass) がどの書き手の世代を読むかを決める。
+/// 戻り値は 0 = フレーム開始時の中身、g (1 以上) = g 番目の書き手が作った世代。
+size_t FindReadGeneration(const std::vector<size_t>& writers, size_t pass, bool imported)
 {
-    // Plan の中心。宣言から、依存を守る実行順を作る。成功なら true。
-    // 流れ: 1) リソースごとの書き手を集める → 2) 読み取りを「どの書き手の結果を読むか」に結び付けて依存を作る
-    //   → 3) 最終出力に必要なパスだけを残す → 4) 依存の辺を張る → 5) トポロジカルソートで順に並べる。
-    // culledPasses が非 null なら、外したパスの番号を入れる。
-    // 用語: RAW = 書いた後に読む (読み手は書き手の後)、WAW = 書いた後にまた書く、WAR = 読んだ後に書く。
-    // どれも順序を入れ替えると結果が変わるので、この順序を守る必要がある。
+    // 自分より前に登録された書き手のうち、一番新しいものの世代を読む。
+    size_t generation = 0;
+    for (size_t index = 0; index < writers.size() && writers[index] < pass; ++index) {
+        generation = index + 1;
+    }
 
-    // 宣言から、パス一覧・最終出力・パスごとの読み書き一覧を取り出す。
-    const auto& passes  = declaration.Passes();
-    const auto& outputs = declaration.Outputs();
-    const size_t passCount = passes.size();
-    const auto infos = BuildPassInfos(passes);
+    // 自分より前に書き手が居ない場合。imported ならフレーム開始時の中身を
+    // 読む意図として通す。そうでなければ最初の書き手へ繋ぐ ── ここが
+    // «並べ替え» の入口で、登録位置が生産者より前でも順序を作れる。
+    if (generation == 0 && !imported) {
+        generation = 1;
+    }
+    return generation;
+}
 
-    // 1. 書き手を登録順に集める。これがリソースの世代になる
+} // namespace
+
+RenderGraphPlanner::ReadBinding RenderGraphPlanner::BindReads(const RenderGraphDeclaration& declaration,
+                                                              const std::vector<PassInfo>& infos)
+{
+    // 1. 書き手を登録順に集める。これがリソースの世代になる。
     // writersOf[リソース名] = そのリソースを書くパスを登録順に並べたもの。同じリソースを何度も書き直す場合、書くたびに新しい「世代」になる。
-    std::unordered_map<std::string, std::vector<size_t>> writersOf;
+    const size_t passCount = infos.size();
+    ReadBinding binding;
+    binding.rawDeps.resize(passCount);
     for (size_t pass = 0; pass < passCount; ++pass) {
         for (const auto& write : infos[pass].writes) {
-            auto& writers = writersOf[write];
+            auto& writers = binding.writersOf[write];
             // 同じパスが同じリソースを複数回書く申告をしても、書き手は 1 回だけ数える。
             if (writers.empty() || writers.back() != pass) {
                 writers.push_back(pass);
@@ -225,112 +236,108 @@ bool RenderGraphPlanner::BuildExecutionOrder(const RenderGraphDeclaration& decla
         }
     }
 
-    // 2. 読み手を世代へ束ね、RAW の依存を張る
+    // 2. 読み手を世代へ束ね、RAW の依存を張る。
     // readersOfGeneration[R][g] = 世代 g を読むパス。g == 0 はフレーム開始時の中身。
     // rawDeps[パス] = そのパスが読むデータを作った書き手 (先に実行しなければならないパス) の一覧。
-    std::vector<std::vector<size_t>> rawDeps(passCount);
-    std::unordered_map<std::string, std::vector<std::vector<size_t>>> readersOfGeneration;
     // 世代 0 (フレーム開始時の中身) と、書き手の数ぶんの世代の置き場を用意する。
-    for (const auto& [name, writers] : writersOf) {
-        readersOfGeneration[name].resize(writers.size() + 1);
+    for (const auto& [name, writers] : binding.writersOf) {
+        binding.readersOfGeneration[name].resize(writers.size() + 1);
     }
-
-    // 生産者の居ない読み取りは «記録するだけ» にして生存判定の後に生きているパスのぶんだけ
-    // 落とす。刈られるパスの申告漏れまで Plan を失敗させると設定を切った途端に画面が出なく
-    // なるため、実際に実行されるパスの申告だけを契約とする。
-    std::vector<std::pair<size_t, std::string>> unresolvedReads;
 
     // 各パスの読み取りを 1 つずつ、どの書き手の世代を読むのかに結び付ける。
     for (size_t pass = 0; pass < passCount; ++pass) {
         for (const auto& read : infos[pass].reads) {
-            const auto it = writersOf.find(read);
+            const auto it = binding.writersOf.find(read);
+            const bool imported = declaration.IsImportedResource(read);
             // 誰も書かないリソースを読む場合。外部から持ち込まれたもの (imported) か省略可能な読み取りなら問題ない。
             // そうでなければ未解決として控えておき、あとで生きているパスのものだけエラーにする。
-            if (it == writersOf.end()) {
-                if (!declaration.IsImportedResource(read) && !infos[pass].optionalReads.contains(read)) {
-                    unresolvedReads.emplace_back(pass, read);
+            // 生産者の居ない読み取りは «記録するだけ» にして生存判定の後に生きているパスのぶんだけ
+            // 落とす。刈られるパスの申告漏れまで Plan を失敗させると設定を切った途端に画面が出なく
+            // なるため、実際に実行されるパスの申告だけを契約とする。
+            if (it == binding.writersOf.end()) {
+                if (!imported && !infos[pass].optionalReads.contains(read)) {
+                    binding.unresolvedReads.emplace_back(pass, read);
                 }
                 continue;
             }
 
-            // 自分より前に登録された書き手のうち、一番新しいものの世代を読む。
-            const auto& writers = it->second;
-            size_t generation = 0;
-            for (size_t index = 0; index < writers.size() && writers[index] < pass; ++index) {
-                generation = index + 1;
-            }
-
-            // 自分より前に書き手が居ない場合。imported ならフレーム開始時の中身を
-            // 読む意図として通す。そうでなければ最初の書き手へ繋ぐ ── ここが
-            // «並べ替え» の入口で、登録位置が生産者より前でも順序を作れる。
-            if (generation == 0 && !declaration.IsImportedResource(read)) {
-                generation = 1;
-            }
+            const size_t generation = FindReadGeneration(it->second, pass, imported);
 
             // 読む世代の書き手が他のパスなら、その書き手を先に実行する依存 (RAW) を記録する。
             if (generation > 0) {
-                const size_t producer = writers[generation - 1];
+                const size_t producer = it->second[generation - 1];
                 if (producer != pass) {
-                    rawDeps[pass].push_back(producer);
+                    binding.rawDeps[pass].push_back(producer);
                 }
             }
             // この世代の読み手として登録する (後の WAR の辺で使う)。
-            readersOfGeneration[read][generation].push_back(pass);
+            binding.readersOfGeneration[read][generation].push_back(pass);
         }
     }
+    return binding;
+}
 
-    // 3. 生存判定。出力へ «データが流れ込むか» だけで決める
+bool RenderGraphPlanner::MarkLivePasses(const RenderGraphDeclaration& declaration,
+                                        const ReadBinding& binding,
+                                        std::vector<bool>& live) const
+{
+    // 3. 生存判定。出力へ «データが流れ込むか» だけで決める。
     // RAW だけを辿るのは、WAW/WAR が «順序» の制約であって «必要性» ではないため。
     // 後続が全面的に上書きするパスは、その結果を誰も読まないなら要らない。
-    // live[パス] = そのパスを実行する必要があるか。最終出力が宣言されていないときは全パスを生かす (カリングしない)。
-    std::vector<bool> live(passCount, outputs.empty());
-    if (!outputs.empty()) {
-        // 「生きた」と印を付けたが、その依存元をまだ辿っていないパス。
-        std::vector<size_t> pending;
-        // パスを生きた扱いにして、依存元をあとで辿る待ち行列へ入れる。二重登録は避ける。
-        const auto mark = [&live, &pending](size_t pass) {
-            if (live[pass]) {
-                return;
-            }
-            live[pass] = true;
-            pending.push_back(pass);
-        };
+    // live[パス] = そのパスを実行する必要があるか。呼び出し側が全パス false で渡す。
+    const auto& passes = declaration.Passes();
 
-        // カリング禁止 (allowCulling が false) のパスは、出力が使われなくても必ず実行したいので無条件で生かす。
-        for (size_t pass = 0; pass < passCount; ++pass) {
-            if (!passes[pass].allowCulling) {
-                mark(pass);
-            }
+    // 「生きた」と印を付けたが、その依存元をまだ辿っていないパス。
+    std::vector<size_t> pending;
+    // パスを生きた扱いにして、依存元をあとで辿る待ち行列へ入れる。二重登録は避ける。
+    const auto mark = [&live, &pending](size_t pass) {
+        if (live[pass]) {
+            return;
         }
+        live[pass] = true;
+        pending.push_back(pass);
+    };
 
-        // 最終出力ごとに、それを最後に書くパスを起点にする。出力に書き手が居なければ計画は失敗。
-        for (const auto& output : outputs) {
-            const auto it = writersOf.find(output);
-            if (it == writersOf.end() || it->second.empty()) {
-                // デバッグ用。どの output resource に writer がいないか特定する。
-                if (m_debugLog) {
-                    m_debugLog(("RenderGraph: no live pass writes required output \""
-                        + output + "\"").c_str());
-                }
-                return false;
-            }
-            // 出力に残るのは最後の世代。それを作る書き手が起点になる。
-            mark(it->second.back());
-        }
-
-        // 起点から依存元 (そのパスが読むデータを作るパス) を芋づる式に辿り、必要なパスをすべて生かす。
-        // 辿られなかったパスは、最終出力に何も寄与しないので実行されない。
-        while (!pending.empty()) {
-            const size_t pass = pending.back();
-            pending.pop_back();
-            for (const size_t dep : rawDeps[pass]) {
-                mark(dep);
-            }
+    // カリング禁止 (allowCulling が false) のパスは、出力が使われなくても必ず実行したいので無条件で生かす。
+    for (size_t pass = 0; pass < passes.size(); ++pass) {
+        if (!passes[pass].allowCulling) {
+            mark(pass);
         }
     }
 
+    // 最終出力ごとに、それを最後に書くパスを起点にする。出力に書き手が居なければ計画は失敗。
+    for (const auto& output : declaration.Outputs()) {
+        const auto it = binding.writersOf.find(output);
+        if (it == binding.writersOf.end() || it->second.empty()) {
+            // デバッグ用。どの output resource に writer がいないか特定する。
+            if (m_debugLog) {
+                m_debugLog(("RenderGraph: no live pass writes required output \""
+                    + output + "\"").c_str());
+            }
+            return false;
+        }
+        // 出力に残るのは最後の世代。それを作る書き手が起点になる。
+        mark(it->second.back());
+    }
+
+    // 起点から依存元 (そのパスが読むデータを作るパス) を芋づる式に辿り、必要なパスをすべて生かす。
+    // 辿られなかったパスは、最終出力に何も寄与しないので実行されない。
+    while (!pending.empty()) {
+        const size_t pass = pending.back();
+        pending.pop_back();
+        for (const size_t dep : binding.rawDeps[pass]) {
+            mark(dep);
+        }
+    }
+    return true;
+}
+
+bool RenderGraphPlanner::CheckUnresolvedReads(const std::vector<RenderGraphPass>& passes,
+                                              const ReadBinding& binding,
+                                              const std::vector<bool>& live) const
+{
     // 控えておいた未解決の読み取りのうち、実行されるパスのものがあれば計画の失敗とする (宣言の誤りなので)。
-    for (const auto& [pass, read] : unresolvedReads) {
+    for (const auto& [pass, read] : binding.unresolvedReads) {
         if (!live[pass]) {
             continue;
         }
@@ -342,18 +349,15 @@ bool RenderGraphPlanner::BuildExecutionOrder(const RenderGraphDeclaration& decla
         }
         return false;
     }
+    return true;
+}
 
-    // 外れたパスの番号を呼び出し側へ返す。
-    if (culledPasses) {
-        for (size_t pass = 0; pass < passCount; ++pass) {
-            if (!live[pass]) {
-                culledPasses->push_back(pass);
-            }
-        }
-    }
-
-    // 4. 辺を張る (生きているパスだけ)
+RenderGraphPlanner::ScheduleGraph RenderGraphPlanner::BuildScheduleGraph(const ReadBinding& binding,
+                                                                         const std::vector<bool>& live)
+{
+    // 4. 辺を張る (生きているパスだけ)。
     // dependencies[to] = パス to より先に実行しなければならないパスの集合。重複を避けるため set にしている。
+    const size_t passCount = binding.rawDeps.size();
     std::vector<std::unordered_set<size_t>> dependencies(passCount);
     // 「from を to の前に実行する」辺を加える。自分自身への辺や、外れたパスとの辺は不要なので無視する。
     const auto addEdge = [&dependencies, &live](size_t from, size_t to) {
@@ -368,12 +372,12 @@ bool RenderGraphPlanner::BuildExecutionOrder(const RenderGraphDeclaration& decla
         if (!live[pass]) {
             continue;
         }
-        for (const size_t dep : rawDeps[pass]) {
+        for (const size_t dep : binding.rawDeps[pass]) {
             addEdge(dep, pass);
         }
     }
 
-    for (const auto& [name, writers] : writersOf) {
+    for (const auto& [name, writers] : binding.writersOf) {
         // WAW: 世代の順序は登録順が決める。生きている書き手だけを鎖にする。
         std::vector<size_t> liveWriters;
         for (const size_t writer : writers) {
@@ -386,7 +390,7 @@ bool RenderGraphPlanner::BuildExecutionOrder(const RenderGraphDeclaration& decla
         }
 
         // WAR: 世代 g を読むパスは、次の世代を書くパスより前に置く。
-        const auto& generations = readersOfGeneration.at(name);
+        const auto& generations = binding.readersOfGeneration.at(name);
         for (size_t generation = 0; generation < writers.size(); ++generation) {
             for (const size_t reader : generations[generation]) {
                 addEdge(reader, writers[generation]);
@@ -395,21 +399,99 @@ bool RenderGraphPlanner::BuildExecutionOrder(const RenderGraphDeclaration& decla
     }
 
     // 辺を「先のパス → 後のパス」の向きの一覧 (edges) に直し、各パスの「まだ終わっていない依存元の数」(indegree) を数える。
-    std::vector<std::vector<size_t>> edges(passCount);
-    std::vector<size_t> indegree(passCount, 0);
+    ScheduleGraph graph;
+    graph.edges.resize(passCount);
+    graph.indegree.assign(passCount, 0);
     for (size_t pass = 0; pass < passCount; ++pass) {
         for (const size_t dep : dependencies[pass]) {
-            edges[dep].push_back(pass);
-            ++indegree[pass];
+            graph.edges[dep].push_back(pass);
+            ++graph.indegree[pass];
         }
     }
     // dependencies は unordered_set なので走査順が決まらない。ここで登録順へ揃える。
-    for (auto& targets : edges) {
+    for (auto& targets : graph.edges) {
         std::sort(targets.begin(), targets.end());
     }
+    return graph;
+}
 
-    // 5. トポロジカルソート (依存元が全部終わったパスから順に取り出して並べる方法)
+RenderGraphPlanner::LifetimeBook RenderGraphPlanner::BuildLifetimeBook(const std::vector<PassInfo>& infos,
+                                                                       const std::vector<bool>& live)
+{
+    // MinimizeLifetimes の帳簿。remainingUses が 0 になった時点でそのリソースは死ぬ。
+    LifetimeBook book;
+    book.touches.resize(infos.size());
+    for (size_t pass = 0; pass < infos.size(); ++pass) {
+        if (!live[pass]) {
+            continue;
+        }
+        // ブラックボードは GPU 資源ではないので、寿命の最小化の対象にしない。
+        std::unordered_set<std::string> unique;
+        for (const auto& read : infos[pass].reads) {
+            if (!IsBlackboardName(read)) {
+                unique.insert(read);
+            }
+        }
+        for (const auto& write : infos[pass].writes) {
+            if (!IsBlackboardName(write)) {
+                unique.insert(write);
+            }
+        }
+        book.touches[pass].assign(unique.begin(), unique.end());
+        std::sort(book.touches[pass].begin(), book.touches[pass].end());
+        for (const auto& name : book.touches[pass]) {
+            ++book.remainingUses[name];
+        }
+    }
+    return book;
+}
+
+size_t RenderGraphPlanner::PickReadyIndex(const std::vector<size_t>& ready, LifetimeBook& book) const
+{
+    size_t chosen = 0;
+    if (m_mode != RenderGraphScheduleMode::MinimizeLifetimes) {
+        // 依存が同じなら常に登録順が最小のものを出す。
+        // これにより «申告が正しければ実行順は登録順に一致する» が保たれる。
+        for (size_t index = 1; index < ready.size(); ++index) {
+            if (ready[index] < ready[chosen]) {
+                chosen = index;
+            }
+        }
+        return chosen;
+    }
+
+    // 寿命最小化: 新しく確保するリソースが少なく、使い終わって解放できるリソースが多いパスを優先する。
+    // score = 新規に生きるリソース数 - 解放できるリソース数。小さいほど良い。同点なら登録順が早いほう。
+    long long bestScore = 0;
+    for (size_t index = 0; index < ready.size(); ++index) {
+        long long allocated = 0;
+        long long released  = 0;
+        for (const auto& name : book.touches[ready[index]]) {
+            if (!book.aliveResources.contains(name)) {
+                ++allocated;
+            }
+            if (book.remainingUses[name] == 1) {
+                ++released;
+            }
+        }
+        const long long score = allocated - released;
+        if (index == 0 || score < bestScore
+            || (score == bestScore && ready[index] < ready[chosen])) {
+            bestScore = score;
+            chosen    = index;
+        }
+    }
+    return chosen;
+}
+
+bool RenderGraphPlanner::OrderPasses(const std::vector<PassInfo>& infos,
+                                     const std::vector<bool>& live,
+                                     ScheduleGraph& graph,
+                                     std::vector<size_t>* outOrder) const
+{
+    // 5. トポロジカルソート (依存元が全部終わったパスから順に取り出して並べる方法)。
     // 生きているパスの数を数える。取り出せた数がこれと違えば、循環があったと分かる。
+    const size_t passCount = live.size();
     size_t liveCount = 0;
     for (const bool isLive : live) {
         if (isLive) {
@@ -420,75 +502,21 @@ bool RenderGraphPlanner::BuildExecutionOrder(const RenderGraphDeclaration& decla
     // ready = 依存元がすべて終わり、今すぐ実行してよいパス。最初は依存元の無いパス。
     std::vector<size_t> ready;
     for (size_t pass = 0; pass < passCount; ++pass) {
-        if (live[pass] && indegree[pass] == 0) {
+        if (live[pass] && graph.indegree[pass] == 0) {
             ready.push_back(pass);
         }
     }
 
-    // MinimizeLifetimes の帳簿。remainingUses が 0 になった時点でそのリソースは死ぬ。
-    std::unordered_map<std::string, size_t> remainingUses;
-    std::vector<std::vector<std::string>> touches(passCount);
-    if (m_mode == RenderGraphScheduleMode::MinimizeLifetimes) {
-        for (size_t pass = 0; pass < passCount; ++pass) {
-            if (!live[pass]) {
-                continue;
-            }
-            // ブラックボードは GPU 資源ではないので、寿命の最小化の対象にしない。
-            std::unordered_set<std::string> unique;
-            for (const auto& read : infos[pass].reads) {
-                if (!IsBlackboardName(read)) {
-                    unique.insert(read);
-                }
-            }
-            for (const auto& write : infos[pass].writes) {
-                if (!IsBlackboardName(write)) {
-                    unique.insert(write);
-                }
-            }
-            touches[pass].assign(unique.begin(), unique.end());
-            std::sort(touches[pass].begin(), touches[pass].end());
-            for (const auto& name : touches[pass]) {
-                ++remainingUses[name];
-            }
-        }
+    const bool minimizeLifetimes = m_mode == RenderGraphScheduleMode::MinimizeLifetimes;
+    LifetimeBook book;
+    if (minimizeLifetimes) {
+        book = BuildLifetimeBook(infos, live);
     }
-    std::unordered_set<std::string> aliveResources;
 
     outOrder->reserve(liveCount);
     // 実行可能なパスの中から 1 つずつ選んで実行順に追加していく。選び方は方針 (m_mode) による。
     while (!ready.empty()) {
-        size_t chosen = 0;
-        if (m_mode == RenderGraphScheduleMode::MinimizeLifetimes) {
-            // 寿命最小化: 新しく確保するリソースが少なく、使い終わって解放できるリソースが多いパスを優先する。
-            // score = 新規に生きるリソース数 - 解放できるリソース数。小さいほど良い。同点なら登録順が早いほう。
-            long long bestScore = 0;
-            for (size_t index = 0; index < ready.size(); ++index) {
-                long long allocated = 0;
-                long long released  = 0;
-                for (const auto& name : touches[ready[index]]) {
-                    if (!aliveResources.contains(name)) {
-                        ++allocated;
-                    }
-                    if (remainingUses[name] == 1) {
-                        ++released;
-                    }
-                }
-                const long long score = allocated - released;
-                if (index == 0 || score < bestScore
-                    || (score == bestScore && ready[index] < ready[chosen])) {
-                    bestScore = score;
-                    chosen    = index;
-                }
-            }
-        } else {
-            // 依存が同じなら常に登録順が最小のものを出す。
-            // これにより «申告が正しければ実行順は登録順に一致する» が保たれる。
-            for (size_t index = 1; index < ready.size(); ++index) {
-                if (ready[index] < ready[chosen]) {
-                    chosen = index;
-                }
-            }
-        }
+        const size_t chosen = PickReadyIndex(ready, book);
 
         // 選んだパスを ready から取り除いて (末尾と入れ替えて pop)、実行順の末尾に加える。
         const size_t pass = ready[chosen];
@@ -497,18 +525,18 @@ bool RenderGraphPlanner::BuildExecutionOrder(const RenderGraphDeclaration& decla
         outOrder->push_back(pass);
 
         // 帳簿を更新: このパスが触るリソースは生きている状態にし、残りの使用回数が 0 になったら解放済みにする。
-        if (m_mode == RenderGraphScheduleMode::MinimizeLifetimes) {
-            for (const auto& name : touches[pass]) {
-                aliveResources.insert(name);
-                if (--remainingUses[name] == 0) {
-                    aliveResources.erase(name);
+        if (minimizeLifetimes) {
+            for (const auto& name : book.touches[pass]) {
+                book.aliveResources.insert(name);
+                if (--book.remainingUses[name] == 0) {
+                    book.aliveResources.erase(name);
                 }
             }
         }
 
         // このパスが終わったので、後続の「待っている依存元の数」を 1 減らし、0 になったものを実行可能にする。
-        for (const size_t next : edges[pass]) {
-            if (--indegree[next] == 0) {
+        for (const size_t next : graph.edges[pass]) {
+            if (--graph.indegree[next] == 0) {
                 ready.push_back(next);
             }
         }
@@ -523,6 +551,48 @@ bool RenderGraphPlanner::BuildExecutionOrder(const RenderGraphDeclaration& decla
         return false;
     }
     return true;
+}
+
+bool RenderGraphPlanner::BuildExecutionOrder(const RenderGraphDeclaration& declaration,
+                                             std::vector<size_t>* culledPasses,
+                                             std::vector<size_t>* outOrder) const
+{
+    // Plan の中心。宣言から、依存を守る実行順を作る。成功なら true。
+    // 流れ: 1) リソースごとの書き手を集める → 2) 読み取りを「どの書き手の結果を読むか」に結び付けて依存を作る
+    //   → 3) 最終出力に必要なパスだけを残す → 4) 依存の辺を張る → 5) トポロジカルソートで順に並べる。
+    // culledPasses が非 null なら、外したパスの番号を入れる。
+    // 用語: RAW = 書いた後に読む (読み手は書き手の後)、WAW = 書いた後にまた書く、WAR = 読んだ後に書く。
+    // どれも順序を入れ替えると結果が変わるので、この順序を守る必要がある。
+
+    // 宣言から、パス一覧・最終出力・パスごとの読み書き一覧を取り出す。
+    const auto& passes  = declaration.Passes();
+    const size_t passCount = passes.size();
+    const auto infos = BuildPassInfos(passes);
+
+    // 1・2. 書き手と読み手を結び付ける。
+    const ReadBinding binding = BindReads(declaration, infos);
+
+    // 3. 生存判定。最終出力が宣言されていないときは全パスを生かす (カリングしない)。
+    std::vector<bool> live(passCount, declaration.Outputs().empty());
+    if (!declaration.Outputs().empty() && !MarkLivePasses(declaration, binding, live)) {
+        return false;
+    }
+    if (!CheckUnresolvedReads(passes, binding, live)) {
+        return false;
+    }
+
+    // 外れたパスの番号を呼び出し側へ返す。
+    if (culledPasses) {
+        for (size_t pass = 0; pass < passCount; ++pass) {
+            if (!live[pass]) {
+                culledPasses->push_back(pass);
+            }
+        }
+    }
+
+    // 4・5. 辺を張り、依存を守る順に並べる。
+    ScheduleGraph graph = BuildScheduleGraph(binding, live);
+    return OrderPasses(infos, live, graph, outOrder);
 }
 
 bool RenderGraphPlanner::IsBlackboardName(const std::string& name)

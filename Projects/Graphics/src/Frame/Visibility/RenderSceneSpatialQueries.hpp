@@ -125,6 +125,13 @@ struct CandidateBatch {
     }
 };
 
+/// @brief Collect の検証と BVH 診断取得の指定。
+struct CollectDebugOptions {
+    bool validate = false;  ///< 線形走査の結果と照合して検証するか。
+    const RenderBvhDebugRequest* request = nullptr;  ///< BVH 診断の要求。nullptr なら取得しない。
+    RenderBvhDebugSnapshot* snapshot = nullptr;  ///< 診断の書き込み先。request が有効なときだけ使う。
+};
+
 /// @brief シーンごとに形状境界を再利用するビュー横断キャッシュ。
 /// @note インスタンスは 1 スレッドで使う。通常経路では thread_local の有限スロットに保持する。
 /// @note 配列領域が再利用されるため、公開版は shared_ptr の所有者と公開番号・フレーム・シーン世代で照合する。
@@ -133,25 +140,13 @@ class RenderSceneSpatialCache {
 public:
     /// @param[in] padding 正のワールド境界半径に加える余白 [m]。負値は 0 として扱う。
     /// @param[in] frusta 候補を集める視錐台の和集合。各視錐台は呼び出し中だけ参照する。
+    /// @param[in] debug 検証と診断取得の指定。
     [[nodiscard]] CandidateBatch Collect(std::shared_ptr<const RenderInputs> snapshot, float padding,
-        std::span<const math::Frustum* const> frusta, const IndexOptions& options, bool validate = false,
-        const RenderBvhDebugRequest* debugRequest = nullptr, RenderBvhDebugSnapshot* debugSnapshot = nullptr)
+        std::span<const math::Frustum* const> frusta, const IndexOptions& options, const CollectDebugOptions& debug = {})
     {
         CandidateBatch batch;
         batch.snapshot = std::move(snapshot);
-        auto* capture = debugRequest && debugRequest->enabled && debugSnapshot && batch.snapshot
-            && debugRequest->sceneGeneration == batch.snapshot->sceneGeneration ? debugSnapshot : nullptr;
-        if (capture) {
-            capture->sceneGeneration = batch.snapshot->sceneGeneration;
-            capture->snapshotSerial = batch.snapshot->snapshotSerial;
-            capture->frameStamp = batch.snapshot->frameStamp;
-            capture->shadowVolumeCount = static_cast<uint32_t>(frusta.size());
-            capture->availability = RenderBvhDebugAvailability::LINEAR_MODE;
-            capture->nodes.clear();
-            capture->totalNodes = capture->unboundedSources = capture->visitedNodes = capture->testedLeaves = capture->candidates = 0;
-            capture->examinedNodes = capture->selectionSourcesExamined = 0;
-            capture->truncated = capture->selectedFound = capture->selectedLookupTruncated = false;
-        }
+        auto* capture = BeginDebugCapture(batch, frusta.size(), debug);
         if (!batch.snapshot || options.mode == QueryMode::LINEAR || batch.snapshot->sceneGeneration == 0) {
             return batch;
         }
@@ -161,59 +156,7 @@ public:
             && slot.serial == batch.snapshot->snapshotSerial && slot.frame == batch.snapshot->frameStamp;
         const bool compatible = slot.padding == std::bit_cast<uint32_t>(padding) && SameOptions(slot.options, options);
         if (!samePublication || !compatible) {
-            const auto objects = batch.snapshot->Objects();
-            const auto* journal = batch.snapshot->geometry.SpatialUpdate();
-            const bool knownJournal = options.updateMode == UpdateMode::STABLE && journal && journal->version != 0
-                && journal->objectCount == objects.size();
-            const bool matchingShape = compatible && slot.sources.size() == objects.size();
-            batch.geometryReused = knownJournal && matchingShape && slot.geometryVersion == journal->version;
-            if (!batch.geometryReused) {
-                bool canApply = knownJournal && matchingShape && !journal->fullReplacement && journal->baseVersion != 0
-                    && journal->version > journal->baseVersion && slot.geometryVersion == journal->baseVersion;
-                if (canApply) {
-                    for (uint32_t ordinal : journal->changedObjectOrdinals) {
-                        if (ordinal >= objects.size()) {
-                            canApply = false;
-                            break;
-                        }
-                    }
-                }
-                if (canApply) {
-                    {
-                        FBZZ_PROFILE_SCOPE("RenderMeshSpatial::SourceProjection");
-                        for (uint32_t ordinal : journal->changedObjectOrdinals) {
-                            slot.sources[ordinal] = Project(objects[ordinal], padding);
-                        }
-                    }
-                    {
-                        FBZZ_PROFILE_SCOPE("RenderMeshSpatial::WitnessAndUpdate");
-                        batch.deltaApplied = slot.index.ApplyChanges(batch.snapshot->sceneGeneration, slot.sources,
-                            journal->changedObjectOrdinals, options, slot.update);
-                    }
-                }
-                if (!batch.deltaApplied) {
-                    {
-                        FBZZ_PROFILE_SCOPE("RenderMeshSpatial::SourceProjection");
-                        slot.sources.clear();
-                        slot.sources.reserve(objects.size());
-                        for (const auto& object : objects) {
-                            slot.sources.push_back(Project(object, padding));
-                        }
-                    }
-                    {
-                        FBZZ_PROFILE_SCOPE("RenderMeshSpatial::WitnessAndUpdate");
-                        slot.update = slot.index.Refresh(batch.snapshot->sceneGeneration, slot.sources, options);
-                    }
-                }
-                slot.update.retainedBytes += slot.sources.capacity() * sizeof(MeshSource);
-                batch.refreshed = true;
-            }
-            slot.geometryVersion = knownJournal ? journal->version : 0;
-            slot.owner = batch.snapshot;
-            slot.serial = batch.snapshot->snapshotSerial;
-            slot.frame = batch.snapshot->frameStamp;
-            slot.padding = std::bit_cast<uint32_t>(padding);
-            slot.options = options;
+            RefreshSlot(slot, batch, padding, options, compatible);
         }
         batch.update = slot.update;
         if (!batch.refreshed) {
@@ -224,37 +167,11 @@ public:
         }
         {
             FBZZ_PROFILE_SCOPE("RenderMeshSpatial::QueryUnion");
-            RenderMeshFrustumQuery(slot.index).QueryUnion(frusta, batch.ordinals, batch.query, options.mode, debugRequest, capture);
+            RenderMeshFrustumQuery(slot.index).QueryUnion(frusta, batch.ordinals, batch.query, options.mode, debug.request, capture);
         }
         batch.fullScan = false;
-        if (validate) {
-            FBZZ_PROFILE_SCOPE("RenderMeshSpatial::ValidateUnion");
-            QueryDiagnostics referenceDiagnostics;
-            std::vector<uint32_t> reference;
-            std::vector<MeshSource> currentSources;
-            currentSources.reserve(batch.snapshot->Objects().size());
-            for (const auto& object : batch.snapshot->Objects()) {
-                currentSources.push_back(Project(object, padding));
-            }
-            RenderMeshSpatialIndex referenceIndex;
-            auto referenceOptions = options;
-            referenceOptions.mode = QueryMode::LINEAR;
-            (void)referenceIndex.Refresh(batch.snapshot->sceneGeneration, currentSources, referenceOptions);
-            RenderMeshFrustumQuery(referenceIndex).QueryUnion(frusta, reference, referenceDiagnostics, QueryMode::LINEAR);
-            batch.validated = true;
-            batch.validationMismatch = reference != batch.ordinals;
-            if (batch.validationMismatch) {
-                if (capture) {
-                    capture->availability = RenderBvhDebugAvailability::VALIDATION_FAILED;
-                    capture->nodes.clear();
-                }
-                batch.fullScan = true;
-                batch.ordinals.clear();
-                // 検証に失敗した形状の公開版は、後続の差分適用や同一版の再利用の基点にしない。
-                slot.geometryVersion = 0;
-                slot.owner.reset();
-                slot.serial = 0;
-            }
+        if (debug.validate) {
+            ValidateUnion(slot, batch, frusta, padding, options, capture);
         }
         return batch;
     }
@@ -265,6 +182,16 @@ private:
     {
         return {{object.sourceIndex, object.sourceGeneration, 0, object.skinned}, object.boundsCenter,
             object.boundsRadius > 0 ? object.boundsRadius + (std::max)(padding, 0.0f) : 0.0f, object.skinned};
+    }
+
+    /// すべての物体を境界へ射影して sources へ詰め直す。差分を使えないときの再構築と、検証用の参照索引の両方が使う。
+    static void ProjectAll(std::span<const RenderObject> objects, float padding, std::vector<MeshSource>& sources)
+    {
+        sources.clear();
+        sources.reserve(objects.size());
+        for (const auto& object : objects) {
+            sources.push_back(Project(object, padding));
+        }
     }
 
     struct Slot {
@@ -302,6 +229,109 @@ private:
         slot = {};
         slot.generation = generation;
         return slot;
+    }
+
+    /// 診断の取得先を初期化して返す。要求が無効、またはシーン世代が合わなければ nullptr。
+    static RenderBvhDebugSnapshot* BeginDebugCapture(const CandidateBatch& batch, size_t frustumCount, const CollectDebugOptions& debug)
+    {
+        auto* capture = debug.request && debug.request->enabled && debug.snapshot && batch.snapshot
+            && debug.request->sceneGeneration == batch.snapshot->sceneGeneration ? debug.snapshot : nullptr;
+        if (!capture) {
+            return nullptr;
+        }
+        capture->sceneGeneration = batch.snapshot->sceneGeneration;
+        capture->snapshotSerial = batch.snapshot->snapshotSerial;
+        capture->frameStamp = batch.snapshot->frameStamp;
+        capture->shadowVolumeCount = static_cast<uint32_t>(frustumCount);
+        capture->availability = RenderBvhDebugAvailability::LINEAR_MODE;
+        capture->nodes.clear();
+        capture->totalNodes = capture->unboundedSources = capture->visitedNodes = capture->testedLeaves = capture->candidates = 0;
+        capture->examinedNodes = capture->selectionSourcesExamined = 0;
+        capture->truncated = capture->selectedFound = capture->selectedLookupTruncated = false;
+        return capture;
+    }
+
+    /// 抽出側の差分記録 (journal) を使って、変わった物体だけを射影し直して索引へ反映する。使えなければ false。
+    bool TryApplyJournal(Slot& slot, CandidateBatch& batch, std::span<const RenderObject> objects,
+        const RenderSpatialUpdate& journal, float padding, const IndexOptions& options)
+    {
+        for (uint32_t ordinal : journal.changedObjectOrdinals) {
+            if (ordinal >= objects.size()) {
+                return false;
+            }
+        }
+        {
+            FBZZ_PROFILE_SCOPE("RenderMeshSpatial::SourceProjection");
+            for (uint32_t ordinal : journal.changedObjectOrdinals) {
+                slot.sources[ordinal] = Project(objects[ordinal], padding);
+            }
+        }
+        FBZZ_PROFILE_SCOPE("RenderMeshSpatial::WitnessAndUpdate");
+        batch.deltaApplied = slot.index.ApplyChanges(batch.snapshot->sceneGeneration, slot.sources,
+            journal.changedObjectOrdinals, options, slot.update);
+        return batch.deltaApplied;
+    }
+
+    /// スロットの索引を現在のスナップショットへ更新する。形状が同じ版なら再利用し、差分が使えれば差分、無理なら全件を作り直す。
+    void RefreshSlot(Slot& slot, CandidateBatch& batch, float padding, const IndexOptions& options, bool compatible)
+    {
+        const auto objects = batch.snapshot->Objects();
+        const auto* journal = batch.snapshot->geometry.SpatialUpdate();
+        const bool knownJournal = options.updateMode == UpdateMode::STABLE && journal && journal->version != 0
+            && journal->objectCount == objects.size();
+        const bool matchingShape = compatible && slot.sources.size() == objects.size();
+        batch.geometryReused = knownJournal && matchingShape && slot.geometryVersion == journal->version;
+        if (!batch.geometryReused) {
+            const bool canApply = knownJournal && matchingShape && !journal->fullReplacement && journal->baseVersion != 0
+                && journal->version > journal->baseVersion && slot.geometryVersion == journal->baseVersion;
+            if (!(canApply && TryApplyJournal(slot, batch, objects, *journal, padding, options))) {
+                {
+                    FBZZ_PROFILE_SCOPE("RenderMeshSpatial::SourceProjection");
+                    ProjectAll(objects, padding, slot.sources);
+                }
+                FBZZ_PROFILE_SCOPE("RenderMeshSpatial::WitnessAndUpdate");
+                slot.update = slot.index.Refresh(batch.snapshot->sceneGeneration, slot.sources, options);
+            }
+            slot.update.retainedBytes += slot.sources.capacity() * sizeof(MeshSource);
+            batch.refreshed = true;
+        }
+        slot.geometryVersion = knownJournal ? journal->version : 0;
+        slot.owner = batch.snapshot;
+        slot.serial = batch.snapshot->snapshotSerial;
+        slot.frame = batch.snapshot->frameStamp;
+        slot.padding = std::bit_cast<uint32_t>(padding);
+        slot.options = options;
+    }
+
+    /// 線形走査で作り直した参照の結果と、索引の結果が一致するかを検証する。食い違えば全件走査へ戻し、そのスロットの公開版を捨てる。
+    void ValidateUnion(Slot& slot, CandidateBatch& batch, std::span<const math::Frustum* const> frusta, float padding,
+        const IndexOptions& options, RenderBvhDebugSnapshot* capture)
+    {
+        FBZZ_PROFILE_SCOPE("RenderMeshSpatial::ValidateUnion");
+        QueryDiagnostics referenceDiagnostics;
+        std::vector<uint32_t> reference;
+        std::vector<MeshSource> currentSources;
+        ProjectAll(batch.snapshot->Objects(), padding, currentSources);
+        RenderMeshSpatialIndex referenceIndex;
+        auto referenceOptions = options;
+        referenceOptions.mode = QueryMode::LINEAR;
+        (void)referenceIndex.Refresh(batch.snapshot->sceneGeneration, currentSources, referenceOptions);
+        RenderMeshFrustumQuery(referenceIndex).QueryUnion(frusta, reference, referenceDiagnostics, QueryMode::LINEAR);
+        batch.validated = true;
+        batch.validationMismatch = reference != batch.ordinals;
+        if (!batch.validationMismatch) {
+            return;
+        }
+        if (capture) {
+            capture->availability = RenderBvhDebugAvailability::VALIDATION_FAILED;
+            capture->nodes.clear();
+        }
+        batch.fullScan = true;
+        batch.ordinals.clear();
+        // 検証に失敗した形状の公開版は、後続の差分適用や同一版の再利用の基点にしない。
+        slot.geometryVersion = 0;
+        slot.owner.reset();
+        slot.serial = 0;
     }
 
     std::array<Slot, 4> m_slots;  ///< 空間索引のスロット。

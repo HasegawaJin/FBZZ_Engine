@@ -154,22 +154,25 @@ private:
 using WaterDrawSink = WaterCallbackRef<void(ResourceHandle<BufferTag>, const WaterRasterIndices&, const WaterCB&,
     ResourceHandle<StructuredBufferTag>, uint32_t, const WaterGpuDraw&)>;
 
+/// @brief VisitWaterPatchDraws の動作設定。
+struct WaterDrawOptions {
+    bool countStatistics = false; ///< true なら選択の統計を加える。
+    bool enableInstances = true; ///< true なら連続パッチをインスタンスバッファへ束ねる。カスタムシェーダーは false。
+    const Camera* cameraOverride = nullptr; ///< 別カメラで描くときのカメラ。
+    uint32_t viewportHeight = 0; ///< LOD 計算のビューポート高さ。0 なら ctx.height。
+    bool allowFarOcean = true; ///< false なら Horizon の遠景海面を扱わない。
+    const Camera* lodCameraOverride = nullptr; ///< LOD 選択だけに使うカメラ。
+    bool enableGpuGeometry = false; ///< true なら GPU 間接描画の準備を許す。
+    bool allowStrip = true; ///< false なら面ストリップを使わない。
+};
+
 /// @brief 同じ索引を使う連続パッチだけを束ね、半透明の元のプリミティブ順を保って描画コールバックへ渡す。
 /// @param[in] input 描く水面入力。
 /// @param[in,out] ctx 描画パスの文脈。
-/// @param[in] countStatistics true なら選択の統計を加える。
-/// @param[in] enableInstances true なら連続パッチをインスタンスバッファへ束ねる。カスタムシェーダーは false。
+/// @param[in] options 統計・インスタンス化・カメラ・LOD・GPU 間接描画・ストリップの設定。
 /// @param[in] submit 束ごとのコールバック。
-/// @param[in] cameraOverride 別カメラで描くときのカメラ。
-/// @param[in] viewportHeight LOD 計算のビューポート高さ。0 なら ctx.height。
-/// @param[in] allowFarOcean false なら Horizon の遠景海面を扱わない。
-/// @param[in] lodCameraOverride LOD 選択だけに使うカメラ。
-/// @param[in] enableGpuGeometry true なら GPU 間接描画の準備を許す。
-/// @param[in] allowStrip false なら面ストリップを使わない。
 /// @note バッファは束・パス・ビューごとに借り直し、GPU が読む前の上書きを防ぐ。カスタムシェーダーは従来の CB を使う。
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-drawindexedinstanced DrawIndexedInstanced
-void VisitWaterPatchDraws(const RenderWaterInput& input, RenderPassContext& ctx, bool countStatistics,
-    bool enableInstances, const WaterDrawSink& submit, const Camera* cameraOverride = nullptr,
-    uint32_t viewportHeight = 0, bool allowFarOcean = true, const Camera* lodCameraOverride = nullptr,
-    bool enableGpuGeometry = false, bool allowStrip = true);
+void VisitWaterPatchDraws(const RenderWaterInput& input, RenderPassContext& ctx,
+    const WaterDrawOptions& options, const WaterDrawSink& submit);
 }

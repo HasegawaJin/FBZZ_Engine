@@ -402,26 +402,47 @@ void Prefix(std::ostringstream& output, const Capture& capture, const char* type
 }
 
 /// @note すべての行は同じ列の構成 (スキーマ) を共有する。汎用の値の列は指標名で区別し、パケットの実行と破棄は別の行にする。
-// CSV に指標 1 行を書く。metric は指標名、value が値、available が「測れたか」。
-void Metric(std::ostringstream& output, const Capture& capture, const char* type, const Context& context,
-    const char* metric, uint64_t value, uint64_t auxiliary = 0, bool available = true,
-    uint64_t serial = 0, uint64_t commands = 0, bool accepted = false, bool complete = true)
+/// @brief CSV の指標 1 行ぶんの値。
+struct MetricRow {
+    const char* name = ""; ///< 指標名。
+    uint64_t value = 0; ///< 指標の値。
+    uint64_t auxiliary = 0; ///< 補助の値 (呼び出し回数など)。
+    bool available = true; ///< 測れたか。
+    uint64_t serial = 0; ///< パケットの通し番号。
+    uint64_t commands = 0; ///< パケットのコマンド数。
+    bool accepted = false; ///< パケットが受理されたか。
+    bool complete = true; ///< 区間が完結したか。
+};
+
+/// @brief パケットの区間を書くときに付ける追加情報。
+struct IntervalExtra {
+    uint64_t serial = 0; ///< パケットの通し番号。
+    uint64_t commands = 0; ///< パケットのコマンド数。
+    bool accepted = false; ///< パケットが受理されたか。
+    bool elapsedAvailable = true; ///< 経過時間が測れたか。
+};
+
+/// @brief CSV に指標 1 行を書く。row.name は指標名、row.value が値、row.available が「測れたか」。
+void Metric(std::ostringstream& output, const Capture& capture, const char* type, const Context& context, const MetricRow& row)
 {
     Prefix(output, capture, type, context);
-    output << metric << ',' << value << ',' << auxiliary << ',' << available << ',' << serial << ',' << commands << ','
-        << accepted << ',' << complete << ',' << capture.incomplete << ',' << capture.dropped << '\n';
+    output << row.name << ',' << row.value << ',' << row.auxiliary << ',' << row.available << ',' << row.serial << ',' << row.commands << ','
+        << row.accepted << ',' << row.complete << ',' << capture.incomplete << ',' << capture.dropped << '\n';
 }
 
 // 区間 1 つを、壁時計・カーネル・ユーザー・サイクルの 4 行に分けて書く。
 void IntervalRows(std::ostringstream& output, const Capture& capture, const char* type, const Context& context,
-    const Interval& interval, bool complete, uint64_t serial = 0, uint64_t commands = 0, bool accepted = false,
-    bool elapsedAvailable = true)
+    const Interval& interval, bool complete, const IntervalExtra& extra = {})
 {
-    Metric(output, capture, type, context, "wall-ns", interval.wall, 0, complete && elapsedAvailable, serial, commands, accepted, complete);
-    Metric(output, capture, type, context, "kernel-100ns", interval.kernel, 0, interval.cpu, serial, commands, accepted, complete);
-    Metric(output, capture, type, context, "user-100ns", interval.user, 0, interval.cpu, serial, commands, accepted, complete);
-    Metric(output, capture, type, context, "cpu-cycles", interval.cycles, 0,
-        complete && elapsedAvailable && interval.cyclesAvailable, serial, commands, accepted, complete);
+    const auto write = [&](const char* name, uint64_t value, bool available) {
+        Metric(output, capture, type, context,
+            {name, value, 0, available, extra.serial, extra.commands, extra.accepted, complete});
+    };
+    const bool elapsed = complete && extra.elapsedAvailable;
+    write("wall-ns", interval.wall, elapsed);
+    write("kernel-100ns", interval.kernel, interval.cpu);
+    write("user-100ns", interval.user, interval.cpu);
+    write("cpu-cycles", interval.cycles, elapsed && interval.cyclesAvailable);
 }
 
 } // namespace
@@ -971,15 +992,15 @@ bool WriteCsvAfterStop()
         output << "rowType,threadLifetimeId,applicationFrame,resourceFrame,token,viewOrdinal,parentViewOrdinal,viewId,resourceInstance,resourceEpoch,sceneGeneration,outputId,outputGeneration,role,depth,phase,source,api,waitKind,metric,value,auxiliary,available,packetSerial,commandCount,accepted,rowComplete,captureIncomplete,dropped\n";
         // 最初に、設定値 (計測フレーム数・warmup・stride・時計を読んだ回数など) を書く。
         const Context meta{};
-        Metric(output, capture, "meta", meta, "selected-frames", capture.frames, capture.samples);
-        Metric(output, capture, "meta", meta, "warmup", capture.warmup);
-        Metric(output, capture, "meta", meta, "stride", capture.stride);
-        Metric(output, capture, "meta", meta, "cpu-queries", state.cpuQueries.load(std::memory_order_relaxed));
-        Metric(output, capture, "meta", meta, "wall-queries", state.wallQueries.load(std::memory_order_relaxed));
-        Metric(output, capture, "meta", meta, "cycle-queries", state.cycleQueries.load(std::memory_order_relaxed));
-        Metric(output, capture, "meta", meta, "os-cpu-time-coarse", 1);
-        Metric(output, capture, "meta", meta, "cycle-counter-raw", 1);
-        Metric(output, capture, "meta", meta, "mutex-timing", capture.timeMutex);
+        Metric(output, capture, "meta", meta, {"selected-frames", capture.frames, capture.samples});
+        Metric(output, capture, "meta", meta, {"warmup", capture.warmup});
+        Metric(output, capture, "meta", meta, {"stride", capture.stride});
+        Metric(output, capture, "meta", meta, {"cpu-queries", state.cpuQueries.load(std::memory_order_relaxed)});
+        Metric(output, capture, "meta", meta, {"wall-queries", state.wallQueries.load(std::memory_order_relaxed)});
+        Metric(output, capture, "meta", meta, {"cycle-queries", state.cycleQueries.load(std::memory_order_relaxed)});
+        Metric(output, capture, "meta", meta, {"os-cpu-time-coarse", 1});
+        Metric(output, capture, "meta", meta, {"cycle-counter-raw", 1});
+        Metric(output, capture, "meta", meta, {"mutex-timing", capture.timeMutex});
         for (uint32_t i = 0; i < capture.phaseCount; ++i) {
             IntervalRows(output, capture, "phase", capture.phases[i].context, capture.phases[i].interval, capture.phases[i].complete);
         }
@@ -988,16 +1009,16 @@ bool WriteCsvAfterStop()
             "buffer-detached", "empty-submit", "packets", "commands", "source-operations"};
         for (uint32_t i = 0; i < capture.domainCount; ++i) {
             const auto& row = capture.domains[i];
-            Metric(output, capture, "wait", row.context, "calls", row.calls, row.notReady);
-            Metric(output, capture, "wait", row.context, "inclusive-ns", row.inclusive);
-            Metric(output, capture, "wait", row.context, "leaf-ns", row.leaf, 0, row.leafAvailable);
-            Metric(output, capture, "wait", row.context, "pump-ns", row.pump, row.pumpCalls);
-            Metric(output, capture, "wait", row.context, "max-wait-depth", row.maxWaitDepth, row.reentrantWaits);
-            Metric(output, capture, "acquire", row.context, "execution-mutex-ns", row.executionAcquire, 0, capture.timeMutex);
-            Metric(output, capture, "acquire", row.context, "thread-mutex-ns", row.threadAcquire, 0, capture.timeMutex);
+            Metric(output, capture, "wait", row.context, {"calls", row.calls, row.notReady});
+            Metric(output, capture, "wait", row.context, {"inclusive-ns", row.inclusive});
+            Metric(output, capture, "wait", row.context, {"leaf-ns", row.leaf, 0, row.leafAvailable});
+            Metric(output, capture, "wait", row.context, {"pump-ns", row.pump, row.pumpCalls});
+            Metric(output, capture, "wait", row.context, {"max-wait-depth", row.maxWaitDepth, row.reentrantWaits});
+            Metric(output, capture, "acquire", row.context, {"execution-mutex-ns", row.executionAcquire, 0, capture.timeMutex});
+            Metric(output, capture, "acquire", row.context, {"thread-mutex-ns", row.threadAcquire, 0, capture.timeMutex});
             for (size_t counter = 0; counter < COUNTER_COUNT; ++counter) {
                 if (row.counters[counter]) {
-                    Metric(output, capture, "counter", row.context, counterNames[counter], row.counters[counter]);
+                    Metric(output, capture, "counter", row.context, {counterNames[counter], row.counters[counter]});
                 }
             }
         }
@@ -1005,8 +1026,8 @@ bool WriteCsvAfterStop()
             const auto& row = capture.packets[i];
             auto context = row.context;
             context.worker = true;
-            IntervalRows(output, capture, "packet-execute", context, row.execute, row.complete, row.serial, row.commands, row.accepted, row.executeFinished);
-            IntervalRows(output, capture, "packet-destroy", context, row.destroy, row.complete, row.serial, row.commands, row.accepted, row.destroyFinished);
+            IntervalRows(output, capture, "packet-execute", context, row.execute, row.complete, {row.serial, row.commands, row.accepted, row.executeFinished});
+            IntervalRows(output, capture, "packet-destroy", context, row.destroy, row.complete, {row.serial, row.commands, row.accepted, row.destroyFinished});
         }
         outputPath = capture.output;
         contents = output.str();

@@ -110,8 +110,8 @@ void ExecuteSkyLightBakePass(RenderPassContext& ctx)
         resources.Release(retiredPrefilter);
         std::unique_ptr<ITexture> irradiance;
         std::unique_ptr<ITexture> prefilter;
-        if (resourceOps.BakeSkyLight(target, resources, IRRADIANCE_SIZE, PREFILTER_SIZE, PREFILTER_MIPS,
-                SAMPLE_COUNT, irradiance, prefilter) && irradiance && prefilter) {
+        if (resourceOps.BakeSkyLight(target, resources,
+                {IRRADIANCE_SIZE, PREFILTER_SIZE, PREFILTER_MIPS, SAMPLE_COUNT}, irradiance, prefilter) && irradiance && prefilter) {
             result->irradiance = resources.Textures().RegisterSkyLighting(std::move(irradiance));
             result->prefilter = resources.Textures().RegisterSkyLighting(std::move(prefilter));
         }

@@ -437,7 +437,7 @@ public:
     }
     void Resize(uint32_t, uint32_t) override {}
     bool BakeSkyLight(renderer::ResourceHandle<renderer::RenderTargetTag>, renderer::ResourceManager&,
-        uint32_t, uint32_t, uint32_t, uint32_t, std::unique_ptr<renderer::ITexture>& irradiance,
+        const renderer::SkyLightBakeParams&, std::unique_ptr<renderer::ITexture>& irradiance,
         std::unique_ptr<renderer::ITexture>& prefilter) override
     {
         class SkyTexture final : public renderer::ITexture {

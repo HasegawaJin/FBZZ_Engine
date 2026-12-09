@@ -90,6 +90,51 @@ public:
     [[nodiscard]] const std::vector<TerrainColumnVolume>& Volumes() const { return m_volumes; }
 
 private:
+    /// @brief 証明の途中経過 (地形をまたいで引き継ぐ値)。
+    struct ProofState {
+        float commonCell = 0; ///< 全地形で共通のセルの大きさ [m]。0 は未確定。
+        double area = 0; ///< これまでの地形の XZ 面積の合計 [m^2]。
+        size_t patchIndex = 0; ///< 次に証明するパッチの通し番号 (m_topology の添字)。
+        std::vector<TerrainVolume> tiles; ///< 証明済みの地形ごとの XZ 矩形。
+    };
+
+    /// @brief 地形 1 枚の走査状態 (パッチを順に調べる間だけ使う)。
+    struct InputScan {
+        const TerrainGpuPatch* base = nullptr; ///< 先頭パッチの格子情報 (地形全体の大きさの出どころ)。
+        float worldX = 0; ///< ワールド行列の X 平行移動 [m]。
+        float worldY = 0; ///< ワールド行列の Y 平行移動 [m]。
+        float worldZ = 0; ///< ワールド行列の Z 平行移動 [m]。
+        double rootX = 0; ///< 地形原点のセル単位の X 格子位置。
+        double rootZ = 0; ///< 地形原点のセル単位の Z 格子位置。
+        TerrainVolume tile{}; ///< この地形の XZ 矩形 (Y は 0)。
+        size_t lodCount = 0; ///< この地形の LOD 数。
+        uint32_t largestStep = 1; ///< 最も粗い LOD のセル間隔。パッチ原点はこの倍数。
+        uint32_t nextX = 0; ///< 次のパッチが始まるべき X 添字。
+        uint32_t nextZ = 0; ///< 次のパッチが始まるべき Z 添字。
+        uint32_t rowHeight = 0; ///< 現在の行のパッチの高さ (セル数)。
+    };
+
+    /// @brief 入力から鍵を作り m_currentKey に入れる。
+    /// @param[in,out] ownerCount 数えたパッチ数を足す。
+    /// @param[in,out] sameOwners 形状の持ち主が前回と一致する間だけ真を保つ。
+    bool BuildKey(RenderPassContext& ctx, size_t& ownerCount, bool& sameOwners);
+    /// @brief 鍵が変わったときに、保持物と今回の結果の置き場を作り直す。
+    void PrepareRebuild(RenderPassContext& ctx, size_t ownerCount);
+    /// @brief 地形全体が連続した 1 枚の高さ場かを検証し、列と箱を m_current* に集める。
+    bool ProveHeightField(RenderPassContext& ctx);
+    /// @brief 地形 1 枚の前提を確かめ、走査状態を作る。
+    static bool BeginInput(const RenderTerrainInput& input, ProofState& state, InputScan& scan);
+    /// @brief パッチ 1 つを検証し、結果を記録する。
+    bool ProvePatch(const RenderTerrainPatch& patch, InputScan& scan, ProofState& state);
+    /// @brief パッチの格子が走査位置・共通セル・全 LOD の索引数と矛盾しないかを確かめる。
+    static bool CheckPatchGrid(const RenderTerrainPatch& patch, const InputScan& scan, float commonCell);
+    /// @brief 走査位置を次のパッチへ進める。並びが崩れたら false。
+    static bool AdvanceCursor(const TerrainGpuPatch& g, InputScan& scan);
+    /// @brief 証明済みのパッチの箱・配置・列を m_current* と m_low / m_high へ記録する。
+    bool RecordPatch(const RenderTerrainPatch& patch, const InputScan& scan, const ProofState& state, const TerrainPatchTopologyProof& topology);
+    /// @brief 継ぎ目検証の後で木を更新または作り直し、m_valid を決める。
+    bool UpdateVolumeTree();
+
     /// @brief 継ぎ目を共有するパッチどうしの外周の高さが一致することを確かめる。
     bool ValidateSeams();
     /// @brief XZ が同じで高さだけ変わった場合に、木の構造を保ったまま Y の範囲を更新する。

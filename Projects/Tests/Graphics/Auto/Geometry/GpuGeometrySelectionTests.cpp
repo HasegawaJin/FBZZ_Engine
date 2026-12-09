@@ -324,26 +324,26 @@ TEST_F(GpuGeometrySelectionTest, GpuHiZReducesActualAtlasDepthAndPreservesIndepe
 
         // 37×9 は最初の段で 10×3。端の未描画列と端数の行を両方含む。
         device.SetViewport(3, 2, 37, 9);
-        const auto first = renderer::BuildGpuHiZ(device, device, resources, source, 3, 2, 37, 9);
+        const auto first = renderer::BuildGpuHiZ(device, device, resources, source, renderer::HiZViewport{3, 2, 37, 9});
         ASSERT_TRUE(first.depths.IsValid());
         EXPECT_EQ(first.width, 37u);
         EXPECT_EQ(first.height, 9u);
         EXPECT_EQ(first.reversedZ, reversedZ);
-        EXPECT_FALSE(renderer::BuildGpuHiZ(device, device, resources, source, 42, 0, 2, 1).depths.IsValid());
+        EXPECT_FALSE(renderer::BuildGpuHiZ(device, device, resources, source, renderer::HiZViewport{42, 0, 2, 1}).depths.IsValid());
 
         // ビルダーが復元した viewport と DSV へ描く。古い貸出のデータはそのまま残る。
         writeDepth(reversedZ ? 0.75f : 0.25f);
-        const auto second = renderer::BuildGpuHiZ(device, device, resources, source, 3, 2, 37, 9);
+        const auto second = renderer::BuildGpuHiZ(device, device, resources, source, renderer::HiZViewport{3, 2, 37, 9});
         ASSERT_TRUE(second.depths.IsValid());
         EXPECT_NE(first.depths, second.depths);
         device.SetViewport(0, 0, 3, 2);
-        const auto neighbor = renderer::BuildGpuHiZ(device, device, resources, source, 0, 0, 3, 2);
+        const auto neighbor = renderer::BuildGpuHiZ(device, device, resources, source, renderer::HiZViewport{0, 0, 3, 2});
         ASSERT_TRUE(neighbor.depths.IsValid());
 
         device.ClearDepth();
         device.SetViewport(22, 2, 18, 9);
         writeDepth(0.5f);
-        const auto shadowTiles = renderer::BuildGpuHiZ(device, device, resources, source, 3, 2, 37, 9);
+        const auto shadowTiles = renderer::BuildGpuHiZ(device, device, resources, source, renderer::HiZViewport{3, 2, 37, 9});
         ASSERT_TRUE(shadowTiles.depths.IsValid());
 
         device.SetRenderTarget(m_target, resources);

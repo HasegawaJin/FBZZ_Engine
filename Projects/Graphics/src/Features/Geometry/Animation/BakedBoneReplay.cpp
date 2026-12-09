@@ -107,6 +107,37 @@ BoneReplayGpuAsset::~BoneReplayGpuAsset()
     }
 }
 
+/// @brief ノード数と骨数が GPU 側の上限 (ノード 1024、骨 128) 内で、0 でないか。
+bool BoneReplayDimensionsValid(uint32_t nodeCount, uint32_t boneCount)
+{
+    return nodeCount && nodeCount <= 1024 && boneCount && boneCount <= 128;
+}
+
+/// @brief 行ごとに、参照するフレームの位置が範囲内か、補間係数 (0 から 1) が正しい数かを調べる。
+/// @param[in] asset 参照先のアセット。
+/// @param[in] rows 検証する行。
+/// @return 全行が正しければ true。不正な値を GPU へ渡すと範囲外を読むため、先に弾く。
+bool BoneReplayRowsValid(const BoneReplayGpuAsset& asset, std::span<const BoneReplayRow> rows)
+{
+    // 0 以上 1 以下の有限な数かを返す補間係数用の検証。
+    const auto isUnitWeight = [](float value) {
+        return std::isfinite(value) && value >= 0.0f && value <= 1.0f;
+    };
+    for (const auto& row : rows) {
+        const bool validSourceFrames = BoneReplayValidOffset(row.first, asset.nodeCount, asset.sampleCount)
+            && BoneReplayValidOffset(row.second, asset.nodeCount, asset.sampleCount);
+        const bool validTargetFrames = BoneReplayValidOffset(row.targetFirst, asset.nodeCount, asset.sampleCount)
+            && BoneReplayValidOffset(row.targetSecond, asset.nodeCount, asset.sampleCount);
+        if (!validSourceFrames || !validTargetFrames) {
+            return false;
+        }
+        if (row.padding || !isUnitWeight(row.alpha) || !isUnitWeight(row.targetAlpha) || !isUnitWeight(row.blendWeight)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 std::unique_ptr<BoneReplayGpuAsset> UploadBakedBoneReplay(ResourceManager& resources,
     const BoneReplaySource& source, BoneReplayStatus& status)
 {
@@ -116,7 +147,7 @@ std::unique_ptr<BoneReplayGpuAsset> UploadBakedBoneReplay(ResourceManager& resou
     status = BoneReplayStatus::INVALID_SOURCE;
     // 1 サンプルは 48 バイト (位置・回転・拡大の float4 を 3 つ)。ノード数と骨数には GPU 側の上限 (1024 と 128) がある。
     // サンプル数をノード数で割る前に、GPU の骨格上限内であることを確認する。
-    if (!source.nodeCount || source.nodeCount > 1024 || !source.boneCount || source.boneCount > 128) {
+    if (!BoneReplayDimensionsValid(source.nodeCount, source.boneCount)) {
         return {};
     }
     // サンプルの総数がノード数でちょうど割れる (= 全フレームがそろっている) かを確かめる。
@@ -189,7 +220,7 @@ BoneReplayResult ReplayBakedBones(RenderPassContext& ctx, const BoneReplayGpuAss
     if (asset.owner != ctx.resources.GetInstanceId() || !asset.epoch.IsCurrent(ctx.resources)) {
         return result;
     }
-    if (!asset.nodeCount || asset.nodeCount > 1024 || !asset.boneCount || asset.boneCount > 128) {
+    if (!BoneReplayDimensionsValid(asset.nodeCount, asset.boneCount)) {
         return result;
     }
     if (!BoneReplayValidBuffer(ctx.resources, asset.samples, asset.sampleCount, 48)
@@ -205,24 +236,8 @@ BoneReplayResult ReplayBakedBones(RenderPassContext& ctx, const BoneReplayGpuAss
     if (rows.empty() || rows.size() > 65535 || rows.size() > UINT32_MAX / asset.boneCount) {
         return result;
     }
-    // 0 以上 1 以下の有限な数かを返す補間係数用の検証。
-    const auto isUnitWeight = [](float value) {
-        return std::isfinite(value) && value >= 0.0f && value <= 1.0f;
-    };
-    for (const auto& row : rows) {
-        const bool validSourceFrames = BoneReplayValidOffset(row.first, asset.nodeCount, asset.sampleCount)
-            && BoneReplayValidOffset(row.second, asset.nodeCount, asset.sampleCount);
-        if (!validSourceFrames) {
-            return result;
-        }
-        const bool validTargetFrames = BoneReplayValidOffset(row.targetFirst, asset.nodeCount, asset.sampleCount)
-            && BoneReplayValidOffset(row.targetSecond, asset.nodeCount, asset.sampleCount);
-        if (!validTargetFrames) {
-            return result;
-        }
-        if (row.padding || !isUnitWeight(row.alpha) || !isUnitWeight(row.targetAlpha) || !isUnitWeight(row.blendWeight)) {
-            return result;
-        }
+    if (!BoneReplayRowsValid(asset, rows)) {
+        return result;
     }
     // シェーダー (呼び出し元の指定が無ければ既定のもの) と定数バッファを、無ければここで作る。
     ReplayProgram& program = system.program;

@@ -39,10 +39,10 @@ private:
     }
 
     bool BakeSkyLight(ResourceHandle<RenderTargetTag> target, ResourceManager& resources,
-        uint32_t size, uint32_t irradianceSize, uint32_t prefilterSize, uint32_t mips,
+        const SkyLightBakeParams& params,
         std::unique_ptr<ITexture>& irradiance, std::unique_ptr<ITexture>& prefilter) override
     {
-        return Call<RendererCall::BakeSkyLight>(&IRenderResourceFactory::BakeSkyLight, Where::current(), target, resources, size, irradianceSize, prefilterSize, mips, irradiance, prefilter);
+        return Call<RendererCall::BakeSkyLight>(&IRenderResourceFactory::BakeSkyLight, Where::current(), target, resources, params, irradiance, prefilter);
     }
 
     std::unique_ptr<IIblBaker> CreateIblBaker() override

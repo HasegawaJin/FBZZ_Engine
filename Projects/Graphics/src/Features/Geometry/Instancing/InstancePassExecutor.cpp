@@ -163,70 +163,35 @@ void InstancePassExecutor::Run()
     SubmitPending();
 }
 
-bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
+bool InstancePassExecutor::IsInputRejected(const RenderInstanceInput& input) const
 {
-    // 配置物の入力 (1 セット) を 1 つ処理する関数。描く条件の確認、配置元の準備、粗いカリング、GPU カリングを使うかの判断を行う。
-    // false を返すと、リソースが古くなったので、パス全体を中止する。
-    RenderPassContext& ctx = m_ctx;
-    InstanceResources& cache = *m_cache;
-    const InstancePassPlan& plan = m_plan;
-    const InstancePass pass = m_pass;
-    const auto& scene = m_scene;
-    const auto& frame = m_frame;
-    const math::Frustum& frustum = *m_frustum;
-    const bool countStatistics = m_countStatistics;
-    const bool forwardPass = plan.UsesForwardShader();
-    InstanceGpuCuller gpuCuller(ctx,cache);
     // このパスで描かない入力は、飛ばす。選択専用の入力は選択のパスだけで描く。不正な入力、パスの計画が受け付けない入力、除外指定の入力も飛ばす。
-    if (input.selectionOnly && pass != InstancePass::SELECTION) {
+    const InstancePassPlan& plan = m_plan;
+    if (input.selectionOnly && m_pass != InstancePass::SELECTION) {
         return true;
     }
-    if (!HasValidInput(ctx, input)) {
+    if (!HasValidInput(m_ctx, input)) {
         return true;
     }
-    if (!plan.acceptInput(input, ctx.isDeferred, plan.excludedOwner)) {
+    if (!plan.acceptInput(input, m_ctx.isDeferred, plan.excludedOwner)) {
         return true;
     }
-    if (!plan.excludedIndices.empty() && std::binary_search(plan.excludedIndices.begin(), plan.excludedIndices.end(),
-        static_cast<uint32_t>(input.identity[1]))) {
-        return true;
-    }
-    if (!ResourcesCurrent()) {
-        return false;
-    }
-    // 配置元 (配置の位置や境界を持つデータ) を準備する。準備の途中で、貯めた描画を先に提出する必要が出ることがある。
-    auto* preparedSource = cache.PrepareSource(ctx, input, [this](const InstanceSource&) { return SubmitPending(); });
-    if (!preparedSource || !ResourcesCurrent()) {
-        return false;
-    }
-    auto& source=*preparedSource;
-    if (countStatistics) {
-        ctx.statsTotalObjects+=static_cast<int>(source.activeCount);
-    }
-    if (source.activeCount==0) {
-        return true;
-    }
-    // 速度のパスでは、動いていない配置物は、速度が 0 なので描かない。ただし、葉が揺れる材質は、動いているものとして描く。
-    if (pass==InstancePass::VELOCITY && !source.moved && std::none_of(input.parts.begin(),input.parts.end(),
-        [](const auto& part) { return LeafAnimated(part.mesh.material); })) {
-        return true;
-    }
-    // カリングと LOD のためのビュー入力を作る。影なら、影のビューに合わせた LOD の設定を足す。選択のパスでは遮蔽判定を使わない。
-    auto view=MakeInstanceView(ctx,input,frustum,pass==InstancePass::SHADOW);
-    if (plan.shadowView) {
-        ConfigureShadowLod(view, *plan.shadowView, input.vegetationBudget.enabled);
-    }
-    if (pass==InstancePass::SELECTION) {
-        view.culling.w=0;
-    }
+    return !plan.excludedIndices.empty() && std::binary_search(plan.excludedIndices.begin(), plan.excludedIndices.end(),
+        static_cast<uint32_t>(input.identity[1]));
+}
+
+bool InstancePassExecutor::IsSourceCulled(const RenderInstanceInput& input, InstanceSource& source,
+                                          const InstanceView& view) const
+{
+    RenderPassContext& ctx = m_ctx;
     // 配置元の最も大きい球でも、影として小さすぎて描かないなら、この入力は描かない。
     if (SourceShadowMinimumLod(source,view.forward.w)==SHADOW_CASTER_CULLED) {
         return true;
     }
     // 配置元全体を、視錐台と距離で粗く判定する。外れたら、配置の数を統計へ加えて、描かない。
-    const auto sourceVisibility=SourceVisibility(source,view,frustum);
+    const auto sourceVisibility=SourceVisibility(source,view,*m_frustum);
     if (sourceVisibility!=VisibilityResult::VISIBLE) {
-        if (countStatistics) {
+        if (m_countStatistics) {
             CountRejected(ctx,sourceVisibility,static_cast<int>(source.activeCount));
         }
         return true;
@@ -234,7 +199,7 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
     // 配置元全体が、CPU の遮蔽データで隠れていれば、描かない。
     if (view.culling.w>0 && source.hasBounds && source.finiteBounds && SameOcclusionPublication()
         && IsViewAabbOccluded(ctx,math::Matrix4::Identity(),source.boundsMin,source.boundsMax)) {
-        if (countStatistics) {
+        if (m_countStatistics) {
             ctx.statsOcclusionCulled+=static_cast<int>(source.activeCount);
         }
         return true;
@@ -247,26 +212,41 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
             source.PrepareVegetationCells();
         }
     }
+    return false;
+}
 
+bool InstancePassExecutor::FinishesAsForward(const RenderInstanceInput& input, bool& residentShaders) const
+{
     // 常駐データで描くためのシェーダーが、部品ごとにそろっているかを調べる。Forward 系のパスの条件では、ここで部品の描画条件を確かめた時点で戻り、以降の GPU カリングと描画の処理には進まない。
-    bool residentShaders=true;
+    RenderPassContext& ctx = m_ctx;
+    InstanceResources& cache = *m_cache;
+    const bool forwardPass = m_plan.UsesForwardShader();
+    residentShaders = true;
     for (const auto& part : input.parts) {
         const auto& material = part.mesh.material;
         if (forwardPass) {
-            if (pass == InstancePass::FORWARD && (!IsOpaqueBlend(material.capabilities.blend)
+            if (m_pass == InstancePass::FORWARD && (!IsOpaqueBlend(material.capabilities.blend)
                 || (ctx.isDeferred && material.shaderCapabilities.SupportsGBuffer()))) {
                 return true;
             }
             residentShaders = residentShaders && ctx.resources.Get(cache.ForwardShader(ctx.resources, material));
             return true;
         }
-        const InstanceShaderSlot shaderSlot = ResidentShaderSlot(pass, material);
+        const InstanceShaderSlot shaderSlot = ResidentShaderSlot(m_pass, material);
         residentShaders = residentShaders && ctx.resources.Get(cache.shaders[shaderSlot]);
     }
+    return false;
+}
+
+void InstancePassExecutor::QueueOrSubmitSet(const RenderInstanceInput& input, InstanceSource& source,
+                                            const InstanceView& view, bool residentShaders)
+{
+    const InstancePassPlan& plan = m_plan;
     // GPU カリングが使える (計画で有効、シェーダーがそろう、条件を満たす) なら、準備して、コンピュート呼び出しを貯める。この時点では実行せず、SubmitPending でまとめて実行する。
+    InstanceGpuCuller gpuCuller(m_ctx,*m_cache);
     VegetationCandidates vegetation;
     auto selection=plan.enableGpu && residentShaders
-        ? gpuCuller.Prepare(input,source,view,frustum,plan.hierarchy,scene.get(),frame.viewProjection,vegetation) : std::nullopt;
+        ? gpuCuller.Prepare(input,source,view,*m_frustum,plan.hierarchy,m_scene.get(),m_frame.viewProjection,vegetation) : std::nullopt;
     // GPU カリングを貯めた場合は、あとで描く予定として、セットの情報を保存する。
     if (selection) {
         m_pending.push_back({&input,&source,view,m_dispatches.size(),vegetation});
@@ -279,6 +259,52 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
         // 何も貯まっていなければ、すぐに CPU で選んで描く。
         SubmitSet(input,source,view,nullptr,{});
     }
+}
+
+bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
+{
+    // 配置物の入力 (1 セット) を 1 つ処理する関数。描く条件の確認、配置元の準備、粗いカリング、GPU カリングを使うかの判断を行う。
+    // false を返すと、リソースが古くなったので、パス全体を中止する。
+    RenderPassContext& ctx = m_ctx;
+    if (IsInputRejected(input)) {
+        return true;
+    }
+    if (!ResourcesCurrent()) {
+        return false;
+    }
+    // 配置元 (配置の位置や境界を持つデータ) を準備する。準備の途中で、貯めた描画を先に提出する必要が出ることがある。
+    auto* preparedSource = m_cache->PrepareSource(ctx, input, [this](const InstanceSource&) { return SubmitPending(); });
+    if (!preparedSource || !ResourcesCurrent()) {
+        return false;
+    }
+    auto& source=*preparedSource;
+    if (m_countStatistics) {
+        ctx.statsTotalObjects+=static_cast<int>(source.activeCount);
+    }
+    if (source.activeCount==0) {
+        return true;
+    }
+    // 速度のパスでは、動いていない配置物は、速度が 0 なので描かない。ただし、葉が揺れる材質は、動いているものとして描く。
+    if (m_pass==InstancePass::VELOCITY && !source.moved && std::none_of(input.parts.begin(),input.parts.end(),
+        [](const auto& part) { return LeafAnimated(part.mesh.material); })) {
+        return true;
+    }
+    // カリングと LOD のためのビュー入力を作る。影なら、影のビューに合わせた LOD の設定を足す。選択のパスでは遮蔽判定を使わない。
+    auto view=MakeInstanceView(ctx,input,*m_frustum,m_pass==InstancePass::SHADOW);
+    if (m_plan.shadowView) {
+        ConfigureShadowLod(view, *m_plan.shadowView, input.vegetationBudget.enabled);
+    }
+    if (m_pass==InstancePass::SELECTION) {
+        view.culling.w=0;
+    }
+    if (IsSourceCulled(input, source, view)) {
+        return true;
+    }
+    bool residentShaders = true;
+    if (FinishesAsForward(input, residentShaders)) {
+        return true;
+    }
+    QueueOrSubmitSet(input, source, view, residentShaders);
     return true;
 }
 } // namespace fbzz::renderer::instancing

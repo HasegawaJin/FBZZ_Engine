@@ -134,8 +134,9 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> DX12Renderer::PrepareCaptu
     if (!renderer.m_preparedSkinningPool) {
         renderer.m_preparedSkinningPool = CreatePreparedSkinningPool(renderer.m_context);
     }
-    return PrepareDX12Skinning(renderer.m_preparedSkinningPool, renderer.m_context, renderer.m_pipelines.GetCache(),
-        renderer.m_stateTracker, resources, shader, requests, matrices);
+    const DX12PreparedSkinningRefs refs{renderer.m_preparedSkinningPool, renderer.m_context,
+        renderer.m_pipelines.GetCache(), renderer.m_stateTracker, resources};
+    return PrepareDX12Skinning(refs, shader, requests, matrices);
 }
 
 void DX12Renderer::Shutdown()
