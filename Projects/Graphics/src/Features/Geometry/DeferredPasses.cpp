@@ -358,7 +358,7 @@ void ExecuteGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
     // GPU の遮蔽判定を使うビューでは、判定結果の描画引数と、遮蔽物を描いた項目の表を取り出しておく。使わないビューでは空の表を使う。
     const auto arguments = ctx.isDeferred && ctx.gpuOcclusionEnabled
-        ? ctx.Res().StructuredBuffer(OCCLUSION_DRAW_ARGUMENTS) : ResourceHandle<StructuredBufferTag>{};
+        ? ctx.Res().Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER) : ResourceHandle<StructuredBufferTag>{};
     // GPU 遮蔽の作業領域は、遮蔽を使うビューだけが引く。項目ごとのループの外で 1 度だけ参照を取る。
     const std::vector<uint32_t> noArguments;
     const std::vector<bool> noItems;
@@ -478,6 +478,7 @@ LightingAmbientOcclusion SelectLightingAmbientOcclusion(const RenderViewInputs& 
 struct LightingReflectionState {
     bool rayRecorded = false;               ///< レイ反射が記録される (ライトマップの寄与を置き換える) か。
     bool rayActive = false;                 ///< レイ反射の結果を読むか。
+    ResourceHandle<TextureTag> rayResult;   ///< レイ反射の結果。rayActive のときだけ有効。
     bool ssrActive = false;                 ///< 画面空間反射の結果を読むか。
     ResourceHandle<TextureTag> ssrResult;   ///< 画面空間反射の結果。
     float resolveStage = 0.0f;              ///< シェーダーへ渡す反射解決の段階 (ReflectionResolveStage の値)。
@@ -491,7 +492,11 @@ LightingReflectionState ResolveLightingReflection(const RenderViewInputs& ctx, b
     const bool rayReflectionDispatched = !reflectionSource && ctx.rayReflectionPlanned
         && ctx.Res().Blackboard(bbkey::RAY_REFLECTION_DISPATCHED);
     state.rayRecorded = reflectionSource ? ctx.rayReflectionPlanned : rayReflectionDispatched;
-    state.rayActive = rayReflectionDispatched && ctx.resources.Get(ctx.handles.rayReflectionResult);
+    if (rayReflectionDispatched) {
+        // 記録に成功したときは RayReflectionPass が結果を書いている。
+        state.rayResult = ctx.Res().Blackboard(bbkey::RAY_REFLECTION_RESULT);
+    }
+    state.rayActive = rayReflectionDispatched && ctx.resources.Get(state.rayResult);
     const bool reflectionResolveActive = ctx.externalReflectionResolvePlanned && !reflectionSource;
     state.ssrResult = ctx.IsScreenFirstReflectionPlanned() && !reflectionSource && ctx.Res().Blackboard(bbkey::SSR_DISPATCH_RECORDED)
         ? ctx.Res().Texture(resname::SSR_RESULT) : ResourceHandle<TextureTag>{};
@@ -576,7 +581,7 @@ void BindLightingTextures(const RenderViewInputs& ctx, const LightingAmbientOccl
     dc.textures[srv::IBL_BRDF_LUT]       = h.iblBrdfLut;
     // t20 はこのパスと Composite のレイ反射用。無効時は b5 の gate で読まない。
     if (reflection.rayActive) {
-        dc.textures[srv::RAY_REFLECTION] = h.rayReflectionResult;
+        dc.textures[srv::RAY_REFLECTION] = reflection.rayResult;
     }
     if (reflection.ssrActive) {
         dc.textures[srv::SCREEN_REFLECTION] = reflection.ssrResult;
@@ -832,7 +837,7 @@ void SubmitForwardRoute(const RenderViewInputs& ctx, RenderPassOutputs& out, ren
     const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
     // GPU の遮蔽判定の結果は、不透明の経路でだけ使う。
     const auto arguments = route == GeometryRoute::ForwardOpaque && ctx.gpuOcclusionEnabled
-        ? ctx.Res().StructuredBuffer(OCCLUSION_DRAW_ARGUMENTS) : ResourceHandle<StructuredBufferTag>{};
+        ? ctx.Res().Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER) : ResourceHandle<StructuredBufferTag>{};
     auto queue = CollectForwardQueue(ctx, out, input, route, waterfalls);
     SortForwardQueue(queue, route);
     std::optional<DrawCall> bindings;
@@ -914,7 +919,8 @@ void GBufferPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
         }
     }
     else if (ctx.gpuOcclusionEnabled) {
-        builder.Read(OCCLUSION_HIZ, PassBuilder::Purpose::SHADER_READ).Read(OCCLUSION_DRAW_ARGUMENTS);
+        builder.Read(OCCLUSION_HIZ, PassBuilder::Purpose::SHADER_READ).Read(OCCLUSION_DRAW_ARGUMENTS)
+               .ReadBlackboardIfWritten(bbkey::OCCLUSION_HIZ_BUFFER).ReadBlackboardIfWritten(bbkey::OCCLUSION_ARGUMENTS_BUFFER);
         bbkey::DeclareOcclusionWorkspaceUse(builder);
     }
     // どちらの場合も GBuffer へ書き込む。
@@ -965,7 +971,7 @@ void DeferredForwardOpaquePass::Setup(PassBuilder& builder, const RenderViewInpu
     builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS)
            .ReadWrite(resname::HDR);
     if (ctx.gpuOcclusionEnabled) {
-        builder.Read(OCCLUSION_DRAW_ARGUMENTS);
+        builder.Read(OCCLUSION_DRAW_ARGUMENTS).ReadBlackboardIfWritten(bbkey::OCCLUSION_ARGUMENTS_BUFFER);
         bbkey::DeclareOcclusionWorkspaceUse(builder);
     }
     if (ctx.waterMediumPlanned) {
@@ -1031,7 +1037,8 @@ void DeferredLightingPass::Setup(PassBuilder& builder, const RenderViewInputs& c
     DeclareScreenSpaceOcclusionReads(builder, ctx);
     if (!m_reflectionSource && ctx.rayReflectionPlanned) {
         builder.Read(resname::EXTERNAL_REFLECTION_RESULT, RenderResourceAccessPurpose::SHADER_READ)
-               .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED);
+               .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED)
+               .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_RESULT);
     }
     if (!m_reflectionSource && ctx.rayReflectionReconstructionPrepared) {
         builder.Read(resname::EXTERNAL_REFLECTION_RAW, RenderResourceAccessPurpose::SHADER_READ);

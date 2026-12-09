@@ -74,20 +74,23 @@ public:
     void Setup(PassBuilder& builder, const RenderViewInputs&) const override
     {
         builder.Read(OCCLUDER_DEPTH, PassBuilder::Purpose::SHADER_READ).Write(OCCLUSION_HIZ, PassBuilder::Purpose::UAV)
-               .ReadBlackboardIfWritten(bbkey::OCCLUDER_DEPTH_READY);
+               .ReadBlackboardIfWritten(bbkey::OCCLUDER_DEPTH_READY)
+               .WriteBlackboard(bbkey::OCCLUSION_HIZ_BUFFER);
     }
 
     void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override
     {
+        // 作れなかったフレームに前回のハンドルが残らないよう、先に無効へ戻す。
+        resources.Blackboard(bbkey::OCCLUSION_HIZ_BUFFER) = {};
         if (!resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) || !IsViewOcclusionCurrent(ctx)) {
             return;
         }
         // Hi-Z (階層的な深度) を作る。深度画像を縮小しながら各階層に「その領域で最も手前の距離」を持たせた表で、物体が隠れているかを素早く判定できる。
-        // 画面サイズが一致しているときだけ、結果を OCCLUSION_HIZ として登録する。
+        // 画面サイズが一致しているときだけ、結果をブラックボード (OCCLUSION_HIZ_BUFFER) へ公開する。
         const auto hierarchy = BuildGpuHiZ(ctx.commands, ctx.info, ctx.resources, resources.Target(OCCLUDER_DEPTH));
         if (hierarchy.reversedZ && hierarchy.width == ctx.width && hierarchy.height == ctx.height
             && hierarchy.depths.IsValid() && IsViewOcclusionCurrent(ctx)) {
-            ctx.resourceRegistry.BindStructuredBuffer(OCCLUSION_HIZ, hierarchy.depths);
+            resources.Blackboard(bbkey::OCCLUSION_HIZ_BUFFER) = hierarchy.depths;
         }
     }
 };
@@ -101,10 +104,17 @@ public:
         builder.Read(OCCLUSION_HIZ, PassBuilder::Purpose::SHADER_READ)
             .Write(OCCLUSION_DRAW_ARGUMENTS, PassBuilder::Purpose::UAV)
             .ReadBlackboardIfWritten(bbkey::OCCLUDER_DEPTH_READY)
+            .ReadBlackboardIfWritten(bbkey::OCCLUSION_HIZ_BUFFER)
             .WriteBlackboard(bbkey::OCCLUSION_MESH_ARGUMENTS)
-            .WriteBlackboard(bbkey::OCCLUSION_COUNTED);
+            .WriteBlackboard(bbkey::OCCLUSION_COUNTED)
+            .WriteBlackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER);
     }
-    void Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&) override { CullOccludedMeshes(ctx, ReadViewGpuHiZ(ctx)); }
+    void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override
+    {
+        // 判定できなかったフレームに前回のハンドルが残らないよう、先に無効へ戻す。
+        resources.Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER) = {};
+        CullOccludedMeshes(ctx, ReadViewGpuHiZ(ctx));
+    }
 };
 
 void BuildScreenSpaceOcclusion(RenderPipeline& pipeline)

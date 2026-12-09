@@ -306,7 +306,6 @@ protected:
         }
         const auto currentSurface = reconstruction.surfaces[reconstruction.surfaceReadIndex ^ 1u];
         m_resources->Update(currentSurface, surfaces.data(), sizeof(surfaces));
-        m_handles.rayReflectionResult = view.output;
         renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources,
             m_camera, m_settings, {}, ~0u, m_handles}};
         renderer::RenderPassOutputs outputs;
@@ -343,12 +342,13 @@ protected:
         execute(temporal);
         execute(spatial);
         EXPECT_TRUE(context.Res().Blackboard(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
+        const auto published = context.Res().Blackboard(fbzz::renderer::bbkey::RAY_REFLECTION_RESULT);
         if (failure != StageFailure::NONE) {
-            EXPECT_EQ(m_handles.rayReflectionResult, view.output);
+            EXPECT_EQ(published, view.output);
         } else {
-            EXPECT_EQ(m_handles.rayReflectionResult, reconstruction.output);
+            EXPECT_EQ(published, reconstruction.output);
         }
-        return Finish(m_handles.rayReflectionResult, captureResult);
+        return Finish(published, captureResult);
     }
 
     renderer::RendererBundle m_bundle;
@@ -687,13 +687,12 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     EXPECT_EQ(pipeline.LastReport().profiles.size(), 3u);
     EXPECT_FALSE(pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
     EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.historyValid);
-    EXPECT_EQ(m_handles.rayReflectionResult, renderer::RayTracingView(view).reflection.output);
+    EXPECT_EQ(pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_RESULT), renderer::RayTracingView(view).reflection.output);
     (void)Finish(renderer::RayTracingView(view).reflection.output, false);
 
     // A live old GBuffer is not a current surface when its named producer is disabled.
     renderer::RayTracingView(view).reflection.reconstruction.historyValid = true;
     context.rayReflectionPlanned = true;
-    m_handles.rayReflectionResult = renderer::RayTracingView(view).reflection.output;
     m_settings.passOverrides.push_back({"DeferredGBuffer", false});
     EXPECT_FALSE(renderer::PrepareRayReflectionView(context, view, shared, deferred));
     EXPECT_FALSE(renderer::RayTracingView(view).reflectionCovered);
@@ -701,7 +700,6 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     EXPECT_FALSE(context.rayReflectionReconstructionPrepared);
     EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.historyValid);
     EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.rawSucceeded);
-    EXPECT_FALSE(m_handles.rayReflectionResult);
     m_settings.passOverrides.clear();
     ASSERT_TRUE(renderer::PrepareRayReflectionView(context, view, shared, deferred));
     EXPECT_TRUE(renderer::RayTracingView(view).reflectionCovered);
@@ -716,12 +714,10 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
         surface.dielectric.attenuationColor = unsupported == 2 ? math::Vector3{0.5f, 1, 1} : math::Vector3{1, 1, 1};
         renderer::RayTracingView(view).reflection.reconstruction.historyValid = true;
         context.rayReflectionPlanned = true;
-        m_handles.rayReflectionResult = renderer::RayTracingView(view).reflection.output;
         EXPECT_FALSE(renderer::PrepareRayReflectionView(context, view, shared, deferred));
         EXPECT_FALSE(renderer::RayTracingView(view).reflectionCovered);
         EXPECT_FALSE(context.rayReflectionPlanned);
         EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.historyValid);
-        EXPECT_FALSE(m_handles.rayReflectionResult);
         EXPECT_FALSE(renderer::RayTracingView(view).reflection.scene.surfaceDiagnostics.empty());
     }
 }

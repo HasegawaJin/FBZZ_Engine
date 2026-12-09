@@ -53,7 +53,7 @@ public:
         RayTracingAvailability rayAvailability;
         SceneRayCoverage coverage;
         rayAvailability.experimentalFeaturesEnabled = inputs.experimentalFeaturesEnabled;
-        FillRayTracingAvailability(inputs, available, rayAvailability, coverage);
+        FillRayTracingAvailability(inputs, available, m_build.reflectionReady, rayAvailability, coverage);
         ResolveRayTracingRenderPlan({request, inputs.capabilities, coverage, rayAvailability, available}, plan);
         return true;
     }
@@ -105,19 +105,20 @@ public:
     }
 
 private:
-    /// @brief レイ反射のパイプラインに必要な資源がそろい、結果が反射の出力を指しているかを返す。
+    /// @brief レイ反射のパイプラインに必要な資源がそろい、今回の構築で反射の準備に成功したかを返す。
     /// @param[in] inputs 資源・ハンドル。
+    /// @param[in] reflectionPrepared PrepareRayReflectionView が今回の構築で true を返したか。
     /// @param[in] rayView レイ追跡のビュー別の状態。
     /// @param[in] rayShared レイ追跡の共有状態。
     /// @return 反射を実行できる状態なら true。
-    static bool IsReflectionPipelineReady(const RenderPlanInputs& inputs, const RayTracingViewState& rayView,
-        const RayTracingSharedState& rayShared)
+    static bool IsReflectionPipelineReady(const RenderPlanInputs& inputs, bool reflectionPrepared,
+        const RayTracingViewState& rayView, const RayTracingSharedState& rayShared)
     {
         auto& resources = inputs.resources;
         const auto& reflection = rayView.reflection;
         return reflection.gpu.ready
             && resources.Get(reflection.output) && resources.Get(reflection.constants)
-            && resources.Get(rayShared.reflectionShader) && inputs.handles.rayReflectionResult == reflection.output;
+            && resources.Get(rayShared.reflectionShader) && reflectionPrepared;
     }
 
     /// @brief パストレーシングのパイプラインに必要な資源・シェーダー・ラスタ経路がそろっているかを返す。
@@ -148,10 +149,11 @@ private:
     /// @brief 自分の状態 (ビュー・共有の拡張状態) から、レイ追跡の準備状況と被覆を埋める。
     /// @param[in] inputs 資源・設定・ビュー・共有資源・パスのハンドル。
     /// @param[in] base 通常経路が埋めた準備状況。ラスタ経路・深度法線の準備を読む。
+    /// @param[in] reflectionPrepared PrepareRayReflectionView が今回の構築で true を返したか。
     /// @param[out] available レイ追跡の準備状況。一度も準備していないビューは未準備のまま。
     /// @param[out] coverage シーンの被覆。一度も準備していないビューは空のまま。
     static void FillRayTracingAvailability(const RenderPlanInputs& inputs, const RenderAvailability& base,
-        RayTracingAvailability& available, SceneRayCoverage& coverage)
+        bool reflectionPrepared, RayTracingAvailability& available, SceneRayCoverage& coverage)
     {
         // 一度も準備していないビューは、レイ追跡の資源が無いので既定の「未準備」のままにする。
         const auto* rayView = FindRayTracingView(inputs.view);
@@ -166,7 +168,7 @@ private:
         coverage.reflection = rayView->reflectionCovered;
         coverage.path = rayView->pathCovered;
         available.raySceneReady = reflection.gpu.ready || path.gpu.ready;
-        available.reflectionPipelineReady = IsReflectionPipelineReady(inputs, *rayView, *rayShared);
+        available.reflectionPipelineReady = IsReflectionPipelineReady(inputs, reflectionPrepared, *rayView, *rayShared);
         available.pathPipelineReady = IsPathPipelineReady(inputs, base, *rayView, *rayShared);
         const bool gameSurfaceReady = path.game.prepared && base.opaque.depthNormal;
         if (inputs.settings.modeRequest.pathProfile == PathTracingProfile::GAME) {

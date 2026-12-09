@@ -180,14 +180,13 @@ void TaaPass::Execute(PassResources& resources, const RenderViewInputs& context,
         return;
     }
 
-    // ExecuteTAAPass が反転したフラグから、今書いた履歴を最新 LDR として公開する。
+    // ExecuteTAAPass が反転したフラグから、今書いた履歴を最新の結果として公開する。
     auto& handles = context.handles;
     const auto output = handles.taaFlip ? handles.taaHistoryB : handles.taaHistoryA;
     // 次のパス (FXAA など) が読む入力として、今書いた履歴テクスチャを登録する。
     const auto latest = context.resources.RenderTargets().GetColorTexture(output, 0);
     resources.Blackboard(bbkey::FXAA_INPUT) = latest;
     resources.Blackboard(bbkey::POST_PROCESS_INPUT) = latest;
-    context.resourceRegistry.BindTarget(resname::LDR, output);
 }
 
 bool ExecuteTAAPass(const RenderViewInputs& ctx, bool staticView)

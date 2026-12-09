@@ -68,8 +68,8 @@ struct RenderViewLayout {
 /// @see Docs/design/graphics-library.md
 struct RenderCullingState {
     /// @note 呼び出し専用の形状データ。RenderSystem は上限付きのビュー領域を借用でき、直接の呼び出し元はローカル領域を保持する。
-    /// @note 入力 (const) 越しでも Execute 中に Store できるよう mutable。入力を読むだけのパスの結果を貯める作業領域で、パスが読む計画値ではない。
-    mutable SurfacePatchSelectionCache surfacePatchSelectionCache; ///< 形状パッチの選択結果を実行中のパス間で再利用するキャッシュ。
+    /// @note 借用ポインターなので、const の入力越しでも指す先へ Store できる (入力そのものは変わらない)。null なら選択結果を保存せず、毎回計算する。
+    SurfacePatchSelectionCache* surfacePatchSelectionCache = nullptr; ///< 形状パッチの選択結果を実行中のパス間で再利用するキャッシュを指す借用ポインター。持ち主は呼び出し側。
     /// @note カリング挙動 (CameraComponent 由来)
     /// @note パスが直接 CameraComponent を読むと、Scene View や VFX プレビューでゲームカメラの
     /// @note 設定が効いてしまい、エディタ上の見え方が編集対象と食い違う。

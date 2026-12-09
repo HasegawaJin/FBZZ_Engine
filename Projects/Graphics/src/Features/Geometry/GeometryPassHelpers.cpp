@@ -517,7 +517,7 @@ GpuHiZ ReadViewGpuHiZ(const RenderViewInputs& ctx)
     if (!ctx.gpuOcclusionEnabled || !ctx.Res().Blackboard(bbkey::OCCLUDER_DEPTH_READY) || !IsViewOcclusionCurrent(ctx)) {
         return {};
     }
-    return {ctx.Res().StructuredBuffer(OCCLUSION_HIZ), ctx.width, ctx.height, true};
+    return {ctx.Res().Blackboard(bbkey::OCCLUSION_HIZ_BUFFER), ctx.width, ctx.height, true};
 }
 
 namespace {
@@ -612,9 +612,9 @@ void CullOccludedMeshes(const RenderViewInputs& ctx, const GpuHiZ& hierarchy)
     compute.srvBuffers[srv::TERRAIN_HIZ] = hierarchy.depths;
     compute.uavBuffers[StructuredUavIndex(uav::MESH_OCCLUSION_ARGUMENTS)] = arguments;
     compute.dispatchX = (view.candidateCount + GROUP_SIZE - 1) / GROUP_SIZE;
-    // Dispatch の前後で深度がまだ有効なことを確かめ、成功したときだけ描画引数のバッファを公開 (登録) する。
+    // Dispatch の前後で深度がまだ有効なことを確かめ、成功したときだけ描画引数のバッファをブラックボードへ公開する。
     if (IsViewOcclusionCurrent(ctx) && ctx.commands.TryDispatch(compute, resources) && IsViewOcclusionCurrent(ctx)) {
-        ctx.resourceRegistry.BindStructuredBuffer(OCCLUSION_DRAW_ARGUMENTS, arguments);
+        ctx.Res().Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER) = arguments;
     }
 }
 

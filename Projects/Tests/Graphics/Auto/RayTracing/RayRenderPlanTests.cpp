@@ -222,7 +222,7 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                     EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.rawSucceeded);
                     EXPECT_EQ(renderer::RayTracingView(view).reflection.reconstruction.lastFrameStamp, previousReflectionFrame);
                     EXPECT_EQ(renderer::RayTracingView(view).reflection.reconstruction.surfaceReadIndex, previousReflectionSurface);
-                    EXPECT_FALSE(handles.rayReflectionResult);
+                    EXPECT_FALSE(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_RESULT));
                 }
                 std::vector<std::string> executed;
                 for (const auto& profile : view.pipeline.LastReport().profiles) executed.push_back(profile.name);

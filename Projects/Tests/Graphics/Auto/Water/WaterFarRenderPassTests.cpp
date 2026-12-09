@@ -921,7 +921,7 @@ void ConfigureUnderwaterPassContext(renderer::ResourceManager& resources, render
 }
 
 /// @brief Runs Composite with only the resources it declares for underwater light.
-void ExecuteUnderwaterComposite(renderer::ResourceManager& resources, const renderer::RenderViewInputs& context)
+void ExecuteUnderwaterComposite(renderer::ResourceManager& resources, renderer::RenderViewInputs& context)
 {
     renderer::PassBuilder builder;
     builder.Read("HDR").Read("VolumetricResult");
@@ -934,7 +934,7 @@ void ExecuteUnderwaterComposite(renderer::ResourceManager& resources, const rend
 }
 
 /// @brief Runs the production volumetric pass with its declared graph resources.
-void ExecuteVolumetricLight(const renderer::RenderViewInputs& context)
+void ExecuteVolumetricLight(renderer::RenderViewInputs& context)
 {
     renderer::RenderPassOutputs outputs;
     renderer::VolumetricLightPass pass;
@@ -992,6 +992,8 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
     scene->EditView().water.push_back(water);
     renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
     renderer::RenderPassOutputs outputs;
+    renderer::SurfacePatchSelectionCache selectionCache;
+    context.surfacePatchSelectionCache = &selectionCache;
     context.renderInputs = scene;
     context.width = context.height = 64;
     context.frustumCullingEnabled = false;
@@ -1020,7 +1022,7 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
         resources.GetInstanceId(), resources.Lifetime().CurrentEpoch(), scene->sceneGeneration, 1, hdr.id, hdr.gen};
     std::weak_ptr<const renderer::SurfacePatchSelection> nearPlan;
     {
-        const auto lease = owner.Borrow(key, context.surfacePatchSelectionCache);
+        const auto lease = owner.Borrow(key, selectionCache);
         pass.Execute(passResources, context, outputs);
         ASSERT_GT(backend.draws.size(), 1u);
         const auto domain = backend.draws.front().horizonPatchDomain;
@@ -1028,7 +1030,7 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
         ASSERT_GT(domain.w, 0.0f);
         surface.localMin = {domain.x, domain.y};
         surface.localMax = {domain.x + domain.z, domain.y + domain.w};
-        const auto selected = context.surfacePatchSelectionCache.FindOwned(surface, water.patchLod, view);
+        const auto selected = selectionCache.FindOwned(surface, water.patchLod, view);
         ASSERT_NE(selected, nullptr);
         nearPlan = selected;
     }
@@ -1042,7 +1044,7 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
             return;
         }
         evicted = true;
-        context.surfacePatchSelectionCache.Clear();
+        selectionCache.Clear();
         renderer::SurfacePatchSelectionCache nested;
         const auto nestedLease = owner.Borrow(key, nested);
         EXPECT_EQ(nested.FindOwned(surface, water.patchLod, view), nullptr);
@@ -1053,8 +1055,8 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
     };
 
     {
-        const auto lease = owner.Borrow(key, context.surfacePatchSelectionCache);
-        EXPECT_EQ(context.surfacePatchSelectionCache.FindOwned(surface, water.patchLod, view), nearPlan.lock());
+        const auto lease = owner.Borrow(key, selectionCache);
+        EXPECT_EQ(selectionCache.FindOwned(surface, water.patchLod, view), nearPlan.lock());
         pass.Execute(passResources, context, outputs);
     }
     backend.afterSubmit = {};
@@ -1072,9 +1074,9 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
     scene->EditView().water.push_back(water);
     context.renderInputs = scene;
     {
-        const auto lease = owner.Borrow(key, context.surfacePatchSelectionCache);
+        const auto lease = owner.Borrow(key, selectionCache);
         pass.Execute(passResources, context, outputs);
-        ASSERT_NE(context.surfacePatchSelectionCache.FindOwned(surface, water.patchLod, view), nullptr);
+        ASSERT_NE(selectionCache.FindOwned(surface, water.patchLod, view), nullptr);
     }
     const std::weak_ptr<const renderer::RenderInputs> retiredScene = scene;
     context.renderInputs.reset();
@@ -1082,16 +1084,16 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
     EXPECT_TRUE(retiredScene.expired());
     ++key.sceneGeneration;
     {
-        const auto lease = owner.Borrow(key, context.surfacePatchSelectionCache);
-        EXPECT_EQ(context.surfacePatchSelectionCache.FindOwned(surface, water.patchLod, view), nullptr);
+        const auto lease = owner.Borrow(key, selectionCache);
+        EXPECT_EQ(selectionCache.FindOwned(surface, water.patchLod, view), nullptr);
     }
     colorCopy.Release(resources);
     depthCopy.Release(resources);
     resources.Lifetime().Reset();
     key.resourceEpoch = resources.Lifetime().CurrentEpoch();
     {
-        const auto lease = owner.Borrow(key, context.surfacePatchSelectionCache);
-        EXPECT_EQ(context.surfacePatchSelectionCache.FindOwned(surface, water.patchLod, view), nullptr);
+        const auto lease = owner.Borrow(key, selectionCache);
+        EXPECT_EQ(selectionCache.FindOwned(surface, water.patchLod, view), nullptr);
     }
 }
 
@@ -1143,6 +1145,8 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         scene->EditView().water = {water, water};
         renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
         renderer::RenderPassOutputs outputs;
+        renderer::SurfacePatchSelectionCache selectionCache;
+        context.surfacePatchSelectionCache = &selectionCache;
         context.renderInputs = scene;
         context.width = context.height = 64;
         context.frustumCullingEnabled = false;
@@ -1160,7 +1164,7 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
             replaced = true;
             context.renderInputs = std::make_shared<renderer::RenderInputs>();
             scene.reset();
-            context.surfacePatchSelectionCache.Clear();
+            selectionCache.Clear();
             EXPECT_FALSE(retired.expired());
         };
         renderer::PassBuilder builder;

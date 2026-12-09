@@ -22,7 +22,9 @@ static_assert(sizeof(Vertex) == 60 && offsetof(Vertex, position) == 0
 void RayReflectionPass::Setup(PassBuilder& builder, const RenderViewInputs& context) const
 {
     using Purpose = RenderResourceAccessPurpose;
-    builder.Read(resname::GBUFFER, Purpose::SHADER_READ).WriteBlackboard(bbkey::RAY_REFLECTION_DISPATCHED);
+    builder.Read(resname::GBUFFER, Purpose::SHADER_READ)
+           .WriteBlackboard(bbkey::RAY_REFLECTION_DISPATCHED)
+           .WriteBlackboard(bbkey::RAY_REFLECTION_RESULT);
     if (context.IsScreenFirstReflectionPlanned()) {
         builder.Read(resname::SSR_RESULT, Purpose::SHADER_READ).ReadBlackboardIfWritten(bbkey::SSR_DISPATCH_RECORDED);
     }
@@ -253,7 +255,7 @@ void RayReflectionPass::Execute(PassResources& resources, const RenderViewInputs
     if (m_reconstruction && m_halfRaw.IsValid()) {
         BindHalfRawOutput(resources, context, call, constants);
     }
-    context.handles.rayReflectionResult = call.uavOutputs[uav::RAY_RESULT];
+    resources.Blackboard(bbkey::RAY_REFLECTION_RESULT) = call.uavOutputs[uav::RAY_RESULT];
     if (m_reconstruction) {
         call.uavBuffers[StructuredUavIndex(uav::RAY_REFLECTION_METADATA)] = resources.StructuredBuffer(resname::RAY_REFLECTION_SURFACE);
     }

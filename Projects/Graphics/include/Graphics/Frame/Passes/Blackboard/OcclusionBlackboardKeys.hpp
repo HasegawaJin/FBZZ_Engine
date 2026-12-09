@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #pragma once
 #include <Graphics/Frame/Resources/PassResources.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Graphics/Frame/RenderGraph/RenderBlackboard.hpp>
 
 #include <cstdint>
@@ -19,6 +20,13 @@ inline constexpr BlackboardKey<std::vector<bool>> OCCLUDER_ITEMS{ "occluderItems
 inline constexpr BlackboardKey<std::vector<uint32_t>> OCCLUSION_MESH_ARGUMENTS{ "occlusionMeshArguments" }; ///< スナップショットのメッシュ項目をグラフの間接引数行へ対応付ける添字列。
 /// @note 書き手は MeshOcclusionPass (全 false で詰める) と、間接引数で描くパス (描いた物体を true にして統計へ 1 度だけ計上する)。
 inline constexpr BlackboardKey<std::vector<bool>> OCCLUSION_COUNTED{ "occlusionCounted" }; ///< RenderInputs::Objects() の添字ごとに GPU 遮蔽の統計へ計上したかどうかを示す列。
+
+/// @note 書き手は OcclusionHiZPass (画面サイズが一致して Hi-Z を作れたときだけ。書かなければ無効ハンドル)。毎 Execute の最初に無効へ戻す。
+/// @note 読み手は MeshOcclusionPass と、Hi-Z を使って描くパス (GBuffer・Forward の不透明)。グラフ資源 OCCLUSION_HIZ は依存と状態遷移の申告に使い、実体のハンドルはこちらで渡す。
+inline constexpr BlackboardKey<ResourceHandle<StructuredBufferTag>> OCCLUSION_HIZ_BUFFER{ "occlusionHiZBuffer" }; ///< 遮蔽判定が読む Hi-Z (深度の階層) のバッファ。
+/// @note 書き手は MeshOcclusionPass (判定のディスパッチが成功したときだけ。書かなければ無効ハンドル)。毎 Execute の最初に無効へ戻す。
+/// @note 読み手は GBuffer・Forward の不透明・Deferred の Forward 不透明パス。グラフ資源 OCCLUSION_DRAW_ARGUMENTS は依存の申告に使い、実体のハンドルはこちらで渡す。
+inline constexpr BlackboardKey<ResourceHandle<StructuredBufferTag>> OCCLUSION_ARGUMENTS_BUFFER{ "occlusionArgumentsBuffer" }; ///< 遮蔽判定の結果 (間接描画の引数) を持つバッファ。
 
 /// @brief 間接引数でメッシュを描くパスが、GPU 遮蔽の作業領域を使うと申告する。
 /// @param[in,out] builder 申告先。

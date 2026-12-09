@@ -1007,7 +1007,6 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     renderer::EditRayMaterial(item.material).surface.issue = renderer::SurfaceMaterialIssue::TEXTURE_UNSUPPORTED;
     EXPECT_FALSE(prepare());
     EXPECT_FALSE(context.rayReflectionPlanned || renderer::RayTracingView(view).reflectionCovered);
-    EXPECT_FALSE(handles.rayReflectionResult.IsValid());
     renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = true;
     renderer::EditRayMaterial(item.material).surface.issue = renderer::SurfaceMaterialIssue::NONE;
     context.rayHitLightingSupported = false;

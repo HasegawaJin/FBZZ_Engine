@@ -375,18 +375,25 @@ SurfacePatchView MakeLodSurfaceView(const Camera& lodCamera, uint32_t viewportHe
 }
 
 /// @brief パッチの選択結果を、同じ条件のものがあればキャッシュから、無ければ計算して保存して返す。選択に失敗したら nullptr。
+/// @note キャッシュが借用されていない (null) ときは保存せず、計算した結果をその呼び出しの間だけ持つ。
 std::shared_ptr<const SurfacePatchSelection> ResolveSurfacePatchSelection(const RenderViewInputs& ctx,
     const SurfacePatchSurface& surface, const SurfacePatchLodSettings& patchLod, const SurfacePatchView& selectionView)
 {
-    auto selection = ctx.surfacePatchSelectionCache.FindOwned(surface, patchLod, selectionView);
-    if (selection) {
-        return selection;
+    SurfacePatchSelectionCache* cache = ctx.surfacePatchSelectionCache;
+    if (cache) {
+        auto selection = cache->FindOwned(surface, patchLod, selectionView);
+        if (selection) {
+            return selection;
+        }
     }
     SurfacePatchSelection computedSelection;
     if (!SelectSurfacePatches(surface, patchLod, selectionView, computedSelection)) {
         return nullptr;
     }
-    return ctx.surfacePatchSelectionCache.Store(surface, patchLod, selectionView, std::move(computedSelection));
+    if (!cache) {
+        return std::make_shared<const SurfacePatchSelection>(std::move(computedSelection));
+    }
+    return cache->Store(surface, patchLod, selectionView, std::move(computedSelection));
 }
 } // namespace
 

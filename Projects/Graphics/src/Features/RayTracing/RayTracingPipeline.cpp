@@ -493,7 +493,6 @@ bool PrepareRayReflectionView(RenderViewInputs& context, RenderViewResources& vi
     context.rayReflectionPlanned = false;
     context.rayReflectionReconstructionPrepared = false;
     state.reconstruction.prepared = state.reconstruction.rawSucceeded = state.reconstruction.temporalSucceeded = false;
-    context.handles.rayReflectionResult = {};
     const auto reject = [&]() {
         state.reconstruction.historyValid = false;
         state.cameraOriginProvenAir = false;
@@ -533,7 +532,6 @@ bool PrepareRayReflectionView(RenderViewInputs& context, RenderViewResources& vi
     if (!PrepareReflectionOutput(context, state, rayShared)) {
         return reject();
     }
-    context.handles.rayReflectionResult = state.output;
     context.rayReflectionPlanned = true;
     PrepareReflectionResolution(context, view, shared);
     return true;

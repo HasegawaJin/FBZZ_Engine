@@ -244,9 +244,11 @@ void RenderSystem(Scene& scene,
     passCtx.unscaledDeltaTime = frameUnscaledDeltaTime;
     // パッチ選択の借用期間中は値渡しの所有者が生存し、所有者がなければビュー内で選択する。
     renderer::SurfacePatchSelectionCacheOwner localSurfacePatchPlans;
+    renderer::SurfacePatchSelectionCache surfacePatchExecutionCache;
     const auto surfacePatchLease = (surfacePatchPlans ? *surfacePatchPlans : localSurfacePatchPlans).Borrow(
         {resources.GetInstanceId(), resources.Lifetime().CurrentEpoch(), scene.GetRenderSceneGeneration(),
-         viewKey, outputRT.id, outputRT.gen}, passCtx.surfacePatchSelectionCache);
+         viewKey, outputRT.id, outputRT.gen}, surfacePatchExecutionCache);
+    passCtx.surfacePatchSelectionCache = &surfacePatchExecutionCache;
     passCtx.frustumCullingEnabled   = resolvedCulling.frustumCulling;
     passCtx.experimentalFeaturesEnabled = experimentalFeaturesEnabled;
     // 拡張が通常経路 (スキニングの省略・プローブ捕捉の予算) へ求める値は、設定と許可がそろったこの時点で決める。

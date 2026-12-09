@@ -5,6 +5,7 @@
 #include <TestKit/TestKit.hpp>
 
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
+#include <Graphics/Frame/Passes/Blackboard/OcclusionBlackboardKeys.hpp>
 #include <Graphics/Features/Pipeline/Geometry/GeometryPipeline.hpp>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
@@ -472,7 +473,7 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     resources.Lifetime().AdvanceFrame();
     device.BeginFrame();
     ASSERT_TRUE(pipeline.Execute(ctx, ctxOutputs));
-    const auto arguments = ctx.resourceRegistry.StructuredBuffer(r::OCCLUSION_DRAW_ARGUMENTS);
+    const auto arguments = pipeline.Blackboard().Value(r::bbkey::OCCLUSION_ARGUMENTS_BUFFER);
     ASSERT_TRUE(arguments.IsValid());
     EXPECT_EQ(ctxOutputs.statsGpuVisibilityUnknownObjects, 4);
 
@@ -510,7 +511,8 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     resources.Lifetime().AdvanceFrame();
     device.BeginFrame();
     EXPECT_TRUE(pipeline.Execute(ctx, ctxOutputs));
-    EXPECT_FALSE(ctx.resourceRegistry.StructuredBuffer(r::OCCLUSION_DRAW_ARGUMENTS).IsValid());
+    // 深度プリパスを止めると GPU 遮蔽が無効になり、判定パスが走らない。
+    EXPECT_FALSE(ctx.gpuOcclusionEnabled);
     device.EndFrame();
 }
 

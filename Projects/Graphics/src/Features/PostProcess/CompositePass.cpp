@@ -107,6 +107,7 @@ void CompositePass::Setup(PassBuilder& builder, const RenderViewInputs& context)
     builder.Read(resname::HDR).Write(m_output)
            .WriteBlackboard(bbkey::FXAA_INPUT).WriteBlackboard(bbkey::POST_PROCESS_INPUT)
            .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED)
+           .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_RESULT)
            .ReadBlackboardIfWritten(bbkey::UNDERWATER_LIGHT_ACTIVE);
     if (context.settings.postProcess.bloom.enabled) {
         builder.Read(resname::BLOOM);
@@ -504,8 +505,8 @@ void ExecuteCompositePass(const RenderViewInputs& ctx, renderer::ResourceHandle<
 
     // シェーダーへ渡す定数 (PostProcCB) を組み立てる。
     PostProcCB postData{};
-    const bool rayReflectionActive = ctx.rayReflectionPlanned && ctx.Res().Blackboard(bbkey::RAY_REFLECTION_DISPATCHED)
-        && resources.Get(ctx.handles.rayReflectionResult);
+    const bool rayReflectionDispatched = ctx.rayReflectionPlanned && ctx.Res().Blackboard(bbkey::RAY_REFLECTION_DISPATCHED);
+    const bool rayReflectionActive = rayReflectionDispatched && resources.Get(ctx.Res().Blackboard(bbkey::RAY_REFLECTION_RESULT));
     // レイトレーシングによる反射と、外部の反射解決が今フレーム使えるかのフラグ。
     postData.rayReflectionEnabled = rayReflectionActive ? 1.0f : 0.0f;
     postData.reflectionResolveEnabled = ctx.externalReflectionResolvePlanned ? 1.0f : 0.0f;

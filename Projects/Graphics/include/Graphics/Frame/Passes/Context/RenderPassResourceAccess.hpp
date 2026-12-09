@@ -24,16 +24,17 @@ inline const std::vector<renderer::RenderResourceAccess> kOutsideGraphAccesses{}
 struct RenderPassResourceAccess {
     /// @note 名前 → 実ハンドルの対応表。パイプラインを組む側が毎フレーム埋め、
     /// @note パスは PassResources 越しに «申告した名前» でだけ引く。
-    /// @note OcclusionHiZPass・MeshOcclusionPass・TaaPass が Execute 中に結果を公開 (登録) するので mutable。組み立て側 (BindDeclaredResources) が毎フレーム埋め直す。
-    mutable RenderResourceRegistry resourceRegistry; ///< パスが申告した論理名と現在の GPU 資源ハンドルの対応表。
+    /// @note 組み立て側 (BindDeclaredResources) が毎フレーム埋め直す。パスは Execute 中に書かない (パス間の値はブラックボードで渡す)。
+    RenderResourceRegistry resourceRegistry; ///< パスが申告した論理名と現在の GPU 資源ハンドルの対応表。
     /// @note 実行中のパスの引き出し口。RenderPipeline が Execute の直前に差し、直後に外す。
     /// @note 自由関数の引数にしないのは、パス本体が 35 本以上の自由関数とヘルパーに
     /// @note 散っていて、署名を全部変えても «申告した名前からしか引けない» という保証
     /// @note (強制しているのは PassResources 自身) が強くならないため。
-    /// @note RenderPipeline とテストの直接呼び出しが差し替えるので mutable (const の入力を受けるパスは書かない)。設計書 §7-9 の例外。
-    mutable PassResources* passResources = nullptr; ///< 現在実行中のパスの資源アクセス。グラフ外とパス間では null。
+    /// @note 差し替えるのは RenderPipeline とテストの直接呼び出しだけで、どちらも const でない入力を持つ。const の入力を受けるパスは書かない。
+    PassResources* passResources = nullptr; ///< 現在実行中のパスの資源アクセス。グラフ外とパス間では null。
     /// @note グラフの外 (反射プローブ捕捉・IBL ベイク・単体テストの直接呼び出し) で Res().Blackboard() が読み書きする領域。
     /// @note グラフの中では RenderPipeline が持つブラックボードが使われ、ここは使われない。
+    /// @note Res() が const のまま非 const のブラックボードへの参照を渡すので mutable (消すとポインター越しに同じ穴が残るだけ)。
     mutable RenderBlackboard outsideGraphBlackboard; ///< グラフ外の呼び出しでパス間の値を保持するブラックボード。
     /// @note 名前から実体を引く。パス実行中は «申告した名前しか引けない» PassResources を通す。
     /// @note グラフの外から呼ばれる処理 (反射プローブ捕捉・空のキャプチャ・IBL ベイク) は

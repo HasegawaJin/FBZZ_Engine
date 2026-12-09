@@ -164,7 +164,7 @@ void ExecuteForwardPasses(const RenderViewInputs& ctx, RenderPassOutputs& out)
     auto& h = ctx.handles;
     const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
     const auto arguments = ctx.gpuOcclusionEnabled
-        ? ctx.Res().StructuredBuffer(OCCLUSION_DRAW_ARGUMENTS) : ResourceHandle<StructuredBufferTag>{};
+        ? ctx.Res().Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER) : ResourceHandle<StructuredBufferTag>{};
     // 描き込み先を HDR バッファにして、カメラの設定どおりに消去する。続いて、カメラ・ライト・影の定数を GPU へ書き込む。
     ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
     ClearForCamera(ctx.commands, ctx.camera);
@@ -231,7 +231,8 @@ void ForwardOpaquePass::Setup(PassBuilder& builder, const RenderViewInputs& ctx)
     // 影・ライトクッキーを読み、HDR へ書くことを宣言する。GPU 遮蔽を使うときは Hi-Z と間接引数も読む。
     builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS).Write(resname::HDR);
     if (ctx.gpuOcclusionEnabled) {
-        builder.Read(OCCLUSION_HIZ, PassBuilder::Purpose::SHADER_READ).Read(OCCLUSION_DRAW_ARGUMENTS);
+        builder.Read(OCCLUSION_HIZ, PassBuilder::Purpose::SHADER_READ).Read(OCCLUSION_DRAW_ARGUMENTS)
+               .ReadBlackboardIfWritten(bbkey::OCCLUSION_HIZ_BUFFER).ReadBlackboardIfWritten(bbkey::OCCLUSION_ARGUMENTS_BUFFER);
         bbkey::DeclareOcclusionWorkspaceUse(builder);
     }
     // GBuffer プリパスが走ったフレームだけ画面空間の遮蔽が存在する。

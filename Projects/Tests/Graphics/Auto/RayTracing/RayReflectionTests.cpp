@@ -578,7 +578,7 @@ protected:
         draw.shader = copy;
         draw.pipelineState = copyState;
         draw.vertexCount = 3;
-        draw.textures[5] = testCase.reconstructionEnabled ? context.handles.rayReflectionResult : renderer::RayTracingView(view).reflection.output;
+        draw.textures[5] = testCase.reconstructionEnabled ? pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_RESULT) : renderer::RayTracingView(view).reflection.output;
         device.Submit(draw, resources);
         device.SetRenderTarget({}, resources);
         device.EndFrame();
