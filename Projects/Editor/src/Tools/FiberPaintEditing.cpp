@@ -131,8 +131,10 @@ void SynchronizeFiberPaintDrafts()
     }
     DraftPaths().clear();
 }
-std::vector<scene::GameObject*> FiberPaintTargets(EditorContext& ctx, bool allRegistered, bool requireFiber)
+std::vector<scene::GameObject*> FiberPaintTargets(EditorContext& ctx, const FiberTargetQuery& query)
 {
+    const bool allRegistered = query.allRegistered;
+    const bool requireFiber = query.requireFiber;
     std::vector<scene::GameObject*> result;
     if (!ctx.activeScene) {
         return result;
@@ -191,7 +193,7 @@ bool PrepareFiberPaintEdits(EditorContext& ctx, const std::vector<renderer::Fibe
         reason = "Check the state of the scene, brush and camera.";
         return false;
     }
-    auto targets = FiberPaintTargets(ctx,allRegistered);
+    auto targets = FiberPaintTargets(ctx, {.allRegistered = allRegistered});
     if (targets.empty()) {
         reason = "Select a static Mesh to which grass has been added.";
         return false;

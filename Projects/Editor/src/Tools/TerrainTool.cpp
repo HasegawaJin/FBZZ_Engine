@@ -209,9 +209,9 @@ void TerrainTool::Update(
         const bool decrease = ImGui::IsKeyPressed(ImGuiKey_LeftBracket, true);
         const bool increase = ImGui::IsKeyPressed(ImGuiKey_RightBracket, true);
         if (heightStamp) {
-            m_stamp->StepByKeys(decrease, increase, io.KeyShift);
+            m_stamp->StepByKeys({.decrease = decrease, .increase = increase, .shift = io.KeyShift});
         } else {
-            m_state.StepBrushByKeys(decrease, increase, io.KeyShift);
+            m_state.StepBrushByKeys({.decrease = decrease, .increase = increase, .shift = io.KeyShift});
         }
     }
 

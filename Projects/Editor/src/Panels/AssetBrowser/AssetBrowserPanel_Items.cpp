@@ -587,9 +587,7 @@ void AssetBrowserPanel::DrawFolderTree(const std::string& dirPath, EditorContext
             ui::DrawSelectionBackground(ImGui::GetWindowDrawList(),
                                         ImGui::GetItemRectMin(),
                                         ImGui::GetItemRectMax(),
-                                        true,
-                                        true,
-                                        false,
+                                        {.selected = true, .hovered = true},
                                         3.0f);
         }
         if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) {
@@ -1680,7 +1678,7 @@ void AssetBrowserPanel::DrawEntry(const Entry& e, EditorContext& ctx, const SubA
             dl,
             { tileMin.x - (band.joinLeft  ? band.bleed : 0.0f), tileMin.y },
             { tileMax.x + (band.joinRight ? band.bleed : 0.0f), tileMax.y },
-            band.isParent, band.OpenLeft(), band.OpenRight(), 5.0f);
+            {.isParent = band.isParent, .openLeft = band.OpenLeft(), .openRight = band.OpenRight()}, 5.0f);
     }
 
     // Unreal Content Browser 方式のカード
@@ -1705,7 +1703,8 @@ void AssetBrowserPanel::DrawEntry(const Entry& e, EditorContext& ctx, const SubA
         ui::DrawAssetTileTypeWash(dl, tileMin, tileMax, footerY, folderColor, 5.0f);
     }
 
-    ui::DrawTileSelection(dl, tileMin, tileMax, selected, hov, emphasized, panelFocused, 5.0f);
+    ui::DrawTileSelection(dl, tileMin, tileMax,
+        {.selected = selected, .hovered = hov, .primary = emphasized, .focused = panelFocused}, 5.0f);
 
     // Ping: 参照欄クリックで飛んできた対象を短時間だけ光らせる。選択ハイライトだけだと、
     // 大量のタイルが並ぶ一覧の中で «今どれに飛ばされたのか» を目で拾えないため、
@@ -1734,7 +1733,7 @@ void AssetBrowserPanel::DrawEntry(const Entry& e, EditorContext& ctx, const SubA
         ui::DrawTileLabelPlate(dl,
                                { tileMin.x + 2.0f, origin.y + sz + 4.0f },
                                { tileMax.x - 2.0f, tileMax.y - 1.0f },
-                               emphasized, panelFocused, 4.0f);
+                               {.primary = emphasized, .focused = panelFocused}, 4.0f);
     }
 
     // 色を付けたフォルダの帯。選択の塗りと名前欄の下地の上に載せ、常に見えるようにする。

@@ -301,7 +301,7 @@ void BuildSettingsPanel::DrawScenesInBuild(EditorContext& ctx)
 
         ImGui::SameLine();
         ImGui::SetCursorPosX(ImGui::GetContentRegionMax().x - toolbarW);
-        const widgets::ListRowButtons buttons = widgets::ListRowToolbar(i, count, true, false);
+        const widgets::ListRowButtons buttons = widgets::ListRowToolbar(i, count, {.removable = true, .sameLine = false});
         if (buttons.moveUp) {
             moveFrom = i;
             moveTo = i - 1;

@@ -81,8 +81,11 @@ void TerrainHeightStampPaint::DrawContent()
     TerrainToolStatus(m_status);
 }
 
-void TerrainHeightStampPaint::StepByKeys(bool decrease, bool increase, bool shift)
+void TerrainHeightStampPaint::StepByKeys(const TerrainStepKeys& keys)
 {
+    const bool decrease = keys.decrease;
+    const bool increase = keys.increase;
+    const bool shift = keys.shift;
     const float factor = decrease ? 0.9f : increase ? 1.1f : 1.0f;
     if (shift) {
         m_settings.strength = std::clamp(m_settings.strength + (factor - 1.0f) * 0.2f, 0.0f, 1.0f);

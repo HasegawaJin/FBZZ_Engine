@@ -69,10 +69,14 @@ public:
     /// @brief 実行中の ProjectRuntime を返す。Play 中は Play 用、それ以外は編集用。
     /// @pre Bind 済み。
     scene::ProjectRuntime& ActiveRuntime();
+    /// @brief StartSession の開始条件。
+    struct SessionStartOptions {
+        bool shadowBakePrepared = false; ///< 影のベイクを済ませてから呼ばれたか。
+        bool allowPhysicalInput = true;  ///< 実機入力とウィンドウのアクティブ化を許すか。自動 Play では false。
+    };
     /// @brief Play ツールバーとホットキーの共通の開始経路。ガード条件をここに集める。
-    /// @param[in] shadowBakePrepared 影のベイクを済ませてから呼ばれたか。
-    /// @param[in] allowPhysicalInput 実機入力とウィンドウのアクティブ化を許すか。自動 Play では false。
-    void StartSession(bool shadowBakePrepared = false, bool allowPhysicalInput = true);
+    /// @param[in] options 開始条件。呼び出し側は指定初期化子で名前を付けて渡す。
+    void StartSession(const SessionStartOptions& options);
     /// @brief Play・Standalone Play・影ベイク待ちのいずれも止める。
     void StopSession();
     /// @brief 編集中で何も待っていなければ開始し、そうでなければ停止する。

@@ -126,14 +126,14 @@ void RegisterFiberOperators(OperatorRegistry& registry)
     add.kind = OpKind::Mutation;
     add.undoLabel = "Add Grass";
     add.params = {Parameter("preset",OpParamType::Int,1),Parameter("painted",OpParamType::Bool,false)};
-    add.poll = [](const OpContext& c, const OpArgs&) { return Editable(c.ctx) && !c.ctx.projectRoot.empty() && !FiberPaintTargets(c.ctx, false, false).empty(); };
+    add.poll = [](const OpContext& c, const OpArgs&) { return Editable(c.ctx) && !c.ctx.projectRoot.empty() && !FiberPaintTargets(c.ctx, {.requireFiber = false}).empty(); };
     add.exec = [](OpContext& c,const OpArgs& args) {
         const int preset = args.GetInt("preset",1);
         if (preset < 0 || preset > 2) {
             return OpResult::Err("BAD_PRESET","preset is 0 = short lawn, 1 = meadow, 2 = tall grass.");
         }
         std::vector<Registration> entries;
-        for (auto* go : FiberPaintTargets(c.ctx,false,false)) {
+        for (auto* go : FiberPaintTargets(c.ctx, {.requireFiber = false})) {
             Registration entry;
             entry.node = go->instanceId;
             if (const auto* fiber = go->GetComponent<scene::FiberComponent>()) {
@@ -224,7 +224,7 @@ void RegisterFiberOperators(OperatorRegistry& registry)
     mode.label = "Paint Grass";
     mode.category = "Fiber";
     mode.desc = "Toggles the grass brush in the Scene View. Shift = erase, [ ] = size, Esc = cancel.";
-    mode.poll = [](const OpContext& c, const OpArgs&) { return Editable(c.ctx) && !c.ctx.mapEditingMode && (c.ctx.fiberPainting || !FiberPaintTargets(c.ctx, false).empty()); };
+    mode.poll = [](const OpContext& c, const OpArgs&) { return Editable(c.ctx) && !c.ctx.mapEditingMode && (c.ctx.fiberPainting || !FiberPaintTargets(c.ctx).empty()); };
     mode.checked = [](const OpContext& c, const OpArgs&) { return c.ctx.fiberPainting; };
     mode.exec = [](OpContext& c, const OpArgs&) { c.ctx.fiberPainting = !c.ctx.fiberPainting; c.ctx.clothPinPainting = false; return OpResult::Ok(); };
     registry.Register(std::move(mode));
@@ -255,7 +255,7 @@ void RegisterFiberOperators(OperatorRegistry& registry)
             return OpResult::Err("BAD_DENSITY","density must be 0-1.");
         }
         FiberPaintTransaction transaction{c.ctx.activeScene,AssetDirtyRegistry::DiscardEpoch(),{}};
-        for (auto* go : FiberPaintTargets(c.ctx,args.GetBool("all"))) {
+        for (auto* go : FiberPaintTargets(c.ctx, {.allRegistered = args.GetBool("all")})) {
             const auto* fiber = go->GetComponent<scene::FiberComponent>();
             const auto* source = asset::AssetManager::Get(asset::AssetManager::Load<asset::FiberPaintAsset>(fiber->m_paintPath));
             if (!source) {

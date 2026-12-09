@@ -125,12 +125,12 @@ TEST_F(ManagedScriptBuildTest, SupersededCompilationCannotPublishOrReviveTheOldR
     ASSERT_NE(first, second);
     ASSERT_NE(history.Find(first), nullptr);
     EXPECT_EQ(history.Find(first)->state, editor::ManagedBuildState::SUPERSEDED);
-    EXPECT_FALSE(history.CompleteCompile(first, 102, true, true, 0, "RESULT success\n"));
+    EXPECT_FALSE(history.CompleteCompile(first, 102, {.success = true, .assemblyExists = true, .exitCode = 0, .log = "RESULT success\n"}));
     history.MarkApplied(first, 8);
     EXPECT_EQ(history.Find(first)->state, editor::ManagedBuildState::SUPERSEDED);
     EXPECT_EQ(history.Find(first)->appliedGeneration, 0u);
     history.BeginCompile(second, "generation-second");
-    EXPECT_TRUE(history.CompleteCompile(second, 102, true, true, 0, ""));
+    EXPECT_TRUE(history.CompleteCompile(second, 102, {.success = true, .assemblyExists = true, .exitCode = 0, .log = ""}));
     history.Transition(second, editor::ManagedBuildState::DEFERRED);
     EXPECT_FALSE(editor::ManagedBuildHistory::IsTerminal(history.Find(second)->state));
     EXPECT_EQ(history.Find(second)->previousGeneration, 7u);
@@ -236,7 +236,7 @@ TEST_F(ManagedScriptBuildTest, SourceChangeAlsoTerminatesAPlayDeferredRequest)
     editor::ManagedBuildHistory history;
     const std::string oldRequest = history.Queue(200, false, 4);
     history.BeginCompile(oldRequest, "deferred-candidate");
-    ASSERT_TRUE(history.CompleteCompile(oldRequest, 200, true, true, 0, ""));
+    ASSERT_TRUE(history.CompleteCompile(oldRequest, 200, {.success = true, .assemblyExists = true, .exitCode = 0, .log = ""}));
     history.Transition(oldRequest, editor::ManagedBuildState::DEFERRED);
     const std::string replacement = history.Queue(201, true, 4);
     EXPECT_EQ(history.Find(oldRequest)->state, editor::ManagedBuildState::SUPERSEDED);
@@ -254,7 +254,7 @@ TEST_F(ManagedScriptBuildTest, CompileFailureKeepsPreviousGenerationAndStructure
     history.BeginCompile(request, "bad-candidate");
     const std::string log = "ERROR Assets/Scripts/Enemy Component.cs:23:7 CS1002 Expected semicolon\r\n"
         "WARN Assets/Scripts/Enemy Component.cs:11 CS0649 Field never assigned\nRESULT failed errors=1 warnings=1\n";
-    EXPECT_FALSE(history.CompleteCompile(request, 300, false, false, 1, log));
+    EXPECT_FALSE(history.CompleteCompile(request, 300, {.success = false, .assemblyExists = false, .exitCode = 1, .log = log}));
     const editor::ManagedBuildRequest* result = history.Find(request);
     ASSERT_NE(result, nullptr);
     EXPECT_EQ(result->state, editor::ManagedBuildState::FAILED);
@@ -285,7 +285,7 @@ TEST_F(ManagedScriptBuildTest, RetainsEveryParsedDiagnosticAndReportsTheRetained
     for (std::size_t index = 0; index < diagnosticCount; ++index)
         log += "ERROR Assets/Scripts/Many.cs:" + std::to_string(index + 1) + ":2 CS0001 Diagnostic " + std::to_string(index) + "\n";
     log += "RESULT failed errors=137 warnings=0 log=build/agent/full-output.txt\n";
-    EXPECT_FALSE(history.CompleteCompile(request, 301, false, false, 1, log));
+    EXPECT_FALSE(history.CompleteCompile(request, 301, {.success = false, .assemblyExists = false, .exitCode = 1, .log = log}));
     const editor::ManagedBuildRequest* result = history.Find(request);
     ASSERT_NE(result, nullptr);
     EXPECT_EQ(result->diagnostics.size(), diagnosticCount);
@@ -304,12 +304,12 @@ TEST_F(ManagedScriptBuildTest, SharedBuildContentionRetriesOneRequestInsteadOfRe
     const std::string request = history.Queue(400, false, 2);
     EXPECT_EQ(history.Queue(400, true, 2), request);
     history.BeginCompile(request, "busy-attempt");
-    EXPECT_FALSE(history.CompleteCompile(request, 400, false, false, 2, "RESULT busy running=1\n"));
+    EXPECT_FALSE(history.CompleteCompile(request, 400, {.success = false, .assemblyExists = false, .exitCode = 2, .log = "RESULT busy running=1\n"}));
     EXPECT_EQ(history.Find(request)->state, editor::ManagedBuildState::QUEUED);
     EXPECT_FALSE(editor::ManagedBuildHistory::IsTerminal(history.Find(request)->state));
     EXPECT_EQ(history.Queue(400, false, 2), request);
     history.BeginCompile(request, "second-attempt");
-    ASSERT_TRUE(history.CompleteCompile(request, 400, true, true, 0, ""));
+    ASSERT_TRUE(history.CompleteCompile(request, 400, {.success = true, .assemblyExists = true, .exitCode = 0, .log = ""}));
     EXPECT_EQ(history.History().size(), 1u);
     EXPECT_EQ(history.Find(request)->candidateId, "second-attempt");
 }
@@ -320,7 +320,7 @@ TEST_F(ManagedScriptBuildTest, GeneratedMetadataChangesEffectiveVersionWithoutCh
     editor::ManagedBuildHistory history;
     const std::string request = history.Queue(500, false, 8);
     history.BeginCompile(request, "metadata-candidate");
-    ASSERT_TRUE(history.CompleteCompile(request, 500, true, true, 0, ""));
+    ASSERT_TRUE(history.CompleteCompile(request, 500, {.success = true, .assemblyExists = true, .exitCode = 0, .log = ""}));
     history.SetEffectiveFingerprint(request, 501);
     EXPECT_EQ(history.Queue(501, true, 8), request);
     EXPECT_EQ(history.Find(request)->sourceFingerprint, 500u);
@@ -391,7 +391,7 @@ TEST_F(ManagedScriptBuildTest, ColdDependencyDiscoveryRetriesTheOriginalRequestE
     const auto queuedAt = history.Find(request)->queuedAt;
     history.BeginCompile(request, "generation-discovery");
     ASSERT_TRUE(history.CanRetryDiscoveredGraph(request, captured, evaluated));
-    ASSERT_TRUE(history.RetryDiscoveredGraph(request, captured, evaluated, true, true, 0, "RESULT success\n"));
+    ASSERT_TRUE(history.RetryDiscoveredGraph(request, captured, evaluated, {.success = true, .assemblyExists = true, .exitCode = 0, .log = "RESULT success\n"}));
     const auto* retried = history.Find(request);
     ASSERT_NE(retried, nullptr);
     EXPECT_EQ(retried->state, editor::ManagedBuildState::QUEUED);
@@ -405,7 +405,7 @@ TEST_F(ManagedScriptBuildTest, ColdDependencyDiscoveryRetriesTheOriginalRequestE
     EXPECT_EQ(history.Queue(30, true, 7), request);
     EXPECT_FALSE(history.CanRetryDiscoveredGraph(request, captured, evaluated));
     history.BeginCompile(request, "generation-full-graph");
-    ASSERT_TRUE(history.CompleteCompile(request, 30, true, true, 0, "RESULT success\n"));
+    ASSERT_TRUE(history.CompleteCompile(request, 30, {.success = true, .assemblyExists = true, .exitCode = 0, .log = "RESULT success\n"}));
     history.MarkApplied(request, 8);
     EXPECT_EQ(history.Find(request)->state, editor::ManagedBuildState::APPLIED);
     EXPECT_EQ(history.Find(request)->appliedGeneration, 8U);
@@ -426,13 +426,13 @@ TEST_F(ManagedScriptBuildTest, ColdGraphDiscoveryCannotHideKnownRootEditsOrFaile
     const auto request = history.Queue(10, false, 7);
     history.BeginCompile(request, "generation-discovery");
     EXPECT_FALSE(history.CanRetryDiscoveredGraph(request, captured, changed));
-    EXPECT_FALSE(history.RetryDiscoveredGraph(request, captured, changed, true, true, 0, "RESULT success\n"));
-    EXPECT_FALSE(history.CompleteCompile(request, changed.fingerprint, true, true, 0, "RESULT success\n"));
+    EXPECT_FALSE(history.RetryDiscoveredGraph(request, captured, changed, {.success = true, .assemblyExists = true, .exitCode = 0, .log = "RESULT success\n"}));
+    EXPECT_FALSE(history.CompleteCompile(request, changed.fingerprint, {.success = true, .assemblyExists = true, .exitCode = 0, .log = "RESULT success\n"}));
     EXPECT_EQ(history.Find(request)->state, editor::ManagedBuildState::SUPERSEDED);
     const auto next = history.Queue(40, false, 7);
     captured.fingerprint = 40;
     changed.rootInputFingerprint = captured.rootInputFingerprint;
-    EXPECT_FALSE(history.RetryDiscoveredGraph(next, captured, changed, false, true, 1, "ERROR managed FBZZ0102 changed\n"));
+    EXPECT_FALSE(history.RetryDiscoveredGraph(next, captured, changed, {.success = false, .assemblyExists = true, .exitCode = 1, .log = "ERROR managed FBZZ0102 changed\n"}));
     EXPECT_EQ(history.Find(next)->inputDiscoveryRetries, 0U);
     changed.valid = false;
     EXPECT_FALSE(history.CanRetryDiscoveredGraph(next, captured, changed));
@@ -451,9 +451,9 @@ TEST_F(ManagedScriptBuildTest, ADiscoveredGraphStillRejectsLaterDependencyChange
     evaluated.fingerprint = 30;
     const auto request = history.Queue(10, false, 7);
     history.BeginCompile(request, "generation-discovery");
-    ASSERT_TRUE(history.RetryDiscoveredGraph(request, captured, evaluated, true, true, 0, "RESULT success\n"));
+    ASSERT_TRUE(history.RetryDiscoveredGraph(request, captured, evaluated, {.success = true, .assemblyExists = true, .exitCode = 0, .log = "RESULT success\n"}));
     history.BeginCompile(request, "generation-full-graph");
-    EXPECT_FALSE(history.CompleteCompile(request, 31, true, true, 0, "RESULT success\n"));
+    EXPECT_FALSE(history.CompleteCompile(request, 31, {.success = true, .assemblyExists = true, .exitCode = 0, .log = "RESULT success\n"}));
     EXPECT_EQ(history.Find(request)->state, editor::ManagedBuildState::SUPERSEDED);
     EXPECT_EQ(history.Find(request)->inputDiscoveryRetries, 1U);
     EXPECT_EQ(history.Find(request)->appliedGeneration, 0U);
@@ -882,8 +882,7 @@ TEST_F(ManagedScriptBuildTest, ContentReceiptFailureRetriesTheRequestAndPreserve
     editor::ManagedBuildHistory history;
     const std::string request = history.Queue(450, false, 3);
     history.BeginCompile(request, "changed-during-build");
-    EXPECT_FALSE(history.CompleteCompile(request, 450, false, false, 1,
-        "ERROR managed FBZZ0102 Managed inputs changed during compilation\n"));
+    EXPECT_FALSE(history.CompleteCompile(request, 450, {.success = false, .assemblyExists = false, .exitCode = 1, .log = "ERROR managed FBZZ0102 Managed inputs changed during compilation\n"}));
     ASSERT_NE(history.Find(request), nullptr);
     EXPECT_EQ(history.Find(request)->state, editor::ManagedBuildState::QUEUED);
     EXPECT_EQ(history.Find(request)->previousGeneration, 3u);

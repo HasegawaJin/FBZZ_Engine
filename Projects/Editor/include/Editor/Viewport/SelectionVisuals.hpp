@@ -13,6 +13,21 @@
 
 namespace fbzz::editor::ui {
 
+/// @brief 選択表示の状態。呼び出し側は指定初期化子で名前を付けて渡す。使わない項目は既定のままにする。
+struct SelectionVisualState {
+    bool selected = false; ///< 選択されているか。
+    bool hovered = false;  ///< カーソルが重なっているか。
+    bool primary = false;  ///< 複数選択の中の「現在の対象」か。
+    bool focused = true;   ///< 所属パネルがキー入力のフォーカスを持っているか。
+};
+
+/// @brief サブアセットの帯の形。呼び出し側は指定初期化子で名前を付けて渡す。
+struct SubAssetBandShape {
+    bool isParent = false;  ///< 帯の始端が展開した親タイルか。
+    bool openLeft = false;  ///< 帯が左へまだ続くか。
+    bool openRight = false; ///< 帯が右へまだ続くか。
+};
+
 inline ImU32 SelectionFillColor(bool primary)
 {
     return EditorTheme::ColorU32(
@@ -35,11 +50,12 @@ inline ImU32 HoverFillColor()
 inline void DrawSelectionBackground(ImDrawList* dl,
                                     ImVec2 min,
                                     ImVec2 max,
-                                    bool selected,
-                                    bool hovered,
-                                    bool primary,
+                                    const SelectionVisualState& state,
                                     float rounding = 4.0f)
 {
+    const bool selected = state.selected;
+    const bool hovered = state.hovered;
+    const bool primary = state.primary;
     if (!dl) {
         return;
     }
@@ -55,10 +71,11 @@ inline void DrawSelectionBackground(ImDrawList* dl,
 inline void DrawSelectionAccent(ImDrawList* dl,
                                 ImVec2 min,
                                 ImVec2 max,
-                                bool selected,
-                                bool primary,
+                                const SelectionVisualState& state,
                                 float rounding = 3.0f)
 {
+    const bool selected = state.selected;
+    const bool primary = state.primary;
     if (!dl || !selected) {
         return;
     }
@@ -70,16 +87,20 @@ inline void DrawSelectionAccent(ImDrawList* dl,
 ///       面で塗り主選択だけ濃く・強い枠で区別する。
 ///       フォーカスを失っている間は彩度を落とし「今キー入力が届く選択」と区別する。
 
-inline ImU32 TileSelectionFill(bool primary, bool focused)
+inline ImU32 TileSelectionFill(const SelectionVisualState& state)
 {
+    const bool primary = state.primary;
+    const bool focused = state.focused;
     if (!focused) {
         return EditorTheme::ColorU32(ThemeColor::Secondary, primary ? 0.30f : 0.18f);
     }
     return EditorTheme::ColorU32(ThemeColor::Accent, primary ? 0.42f : 0.24f);
 }
 
-inline ImU32 TileSelectionBorder(bool primary, bool focused)
+inline ImU32 TileSelectionBorder(const SelectionVisualState& state)
 {
+    const bool primary = state.primary;
+    const bool focused = state.focused;
     if (!focused) {
         return EditorTheme::ColorU32(ThemeColor::Secondary, primary ? 0.70f : 0.45f);
     }
@@ -89,12 +110,11 @@ inline ImU32 TileSelectionBorder(bool primary, bool focused)
 inline void DrawTileSelection(ImDrawList* dl,
                               ImVec2 min,
                               ImVec2 max,
-                              bool selected,
-                              bool hovered,
-                              bool primary,
-                              bool focused,
+                              const SelectionVisualState& state,
                               float rounding = 5.0f)
 {
+    const bool selected = state.selected;
+    const bool hovered = state.hovered;
     if (!dl) {
         return;
     }
@@ -105,13 +125,13 @@ inline void DrawTileSelection(ImDrawList* dl,
         return;
     }
 
-    dl->AddRectFilled(min, max, TileSelectionFill(primary, focused), rounding);
+    dl->AddRectFilled(min, max, TileSelectionFill(state), rounding);
     // ホバー中の選択タイルはさらに一段明るくして、ドロップ先候補として反応させる。
     if (hovered) {
         dl->AddRectFilled(min, max, HoverFillColor(), rounding);
     }
-    dl->AddRect(min, max, TileSelectionBorder(primary, focused), rounding, 0,
-                primary ? 2.0f : 1.2f);
+    dl->AddRect(min, max, TileSelectionBorder(state), rounding, 0,
+                state.primary ? 2.0f : 1.2f);
 }
 
 /// @note 未選択タイルは背景が無くサムネイルが宙に浮き、種類の判別もラベル文字頼みだった。
@@ -189,10 +209,11 @@ inline void DrawAssetTileTypeStrip(ImDrawList* dl,
 inline void DrawTileLabelPlate(ImDrawList* dl,
                                ImVec2 min,
                                ImVec2 max,
-                               bool primary,
-                               bool focused,
+                               const SelectionVisualState& state,
                                float rounding = 4.0f)
 {
+    const bool primary = state.primary;
+    const bool focused = state.focused;
     if (!dl) {
         return;
     }
@@ -217,11 +238,12 @@ inline ImU32 TileSelectedTextColor()
 inline void DrawSubAssetBand(ImDrawList* dl,
                              ImVec2 min,
                              ImVec2 max,
-                             bool isParent,
-                             bool openLeft,
-                             bool openRight,
+                             const SubAssetBandShape& shape,
                              float rounding = 5.0f)
 {
+    const bool isParent = shape.isParent;
+    const bool openLeft = shape.openLeft;
+    const bool openRight = shape.openRight;
     if (!dl) {
         return;
     }

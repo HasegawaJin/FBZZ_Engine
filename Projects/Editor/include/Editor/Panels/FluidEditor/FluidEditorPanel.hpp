@@ -72,7 +72,12 @@ private:
     void FinishSaveAs(EditorContext& ctx, const fluideditor::FluidSaveAsResult& result);
     void BeginNewFromPreset(EditorContext& ctx);
     void CreateFromPreset(EditorContext& ctx, const std::string& rawName);
-    void StartBake(EditorContext& ctx, bool makeVfx, bool draft = false);
+    /// @brief ベイクの種類。呼び出し側は指定初期化子で名前を付けて渡す。
+    struct BakeOptions {
+        bool makeVfx = false; ///< true なら VFX アセットも作る。
+        bool draft = false;   ///< true なら下書き品質で焼き、未保存の文書も保存しない。
+    };
+    void StartBake(EditorContext& ctx, const BakeOptions& options);
     void PollBakeJob(EditorContext& ctx);
     void SyncDirtyRegistry(EditorContext& ctx);
     void SyncPreview();

@@ -314,8 +314,10 @@ float ListRowToolbarWidth(bool removable)
          * static_cast<float>(count);
 }
 
-ListRowButtons ListRowToolbar(int index, int count, bool removable, bool sameLine)
+ListRowButtons ListRowToolbar(int index, int count, const ListRowToolbarOptions& options)
 {
+    const bool removable = options.removable;
+    const bool sameLine = options.sameLine;
     ListRowButtons result;
     const ImGuiStyle& style = ImGui::GetStyle();
 

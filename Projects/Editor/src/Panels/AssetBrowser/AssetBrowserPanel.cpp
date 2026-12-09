@@ -1168,7 +1168,7 @@ void AssetBrowserPanel::DrawListView(EditorContext& ctx, const std::string& filt
             if (selected)
                 ImGui::PushStyleColor(ImGuiCol_Header,
                                       ImGui::ColorConvertU32ToFloat4(
-                                          ui::TileSelectionFill(emphasized, panelFocused)));
+                                          ui::TileSelectionFill({.primary = emphasized, .focused = panelFocused})));
             if (ImGui::Selectable("##row", selected,
                     ImGuiSelectableFlags_SpanAllColumns |
                     ImGuiSelectableFlags_AllowOverlap, { 0.0f, 0.0f })) {
@@ -1214,7 +1214,7 @@ void AssetBrowserPanel::DrawListView(EditorContext& ctx, const std::string& filt
             if (selected && emphasized) {
                 ui::DrawSelectionAccent(ImGui::GetWindowDrawList(),
                                         ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
-                                        true, true, 2.0f);
+                                        {.selected = true, .primary = true}, 2.0f);
             }
             // エクスプローラーからのドロップがこのフォルダ行に落ちたら取り込み先にする。
             if (e.isDir) {

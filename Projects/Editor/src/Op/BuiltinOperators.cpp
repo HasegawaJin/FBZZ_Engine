@@ -364,7 +364,7 @@ void EditorApp::RegisterBuiltinOperators()
             || c.ctx.hotReloadState == EditorContext::HotReloadState::Reloading;
     };
 
-    add("play.start", "Play", "Play", "Starts Play mode.", OpKind::Action, [this](OpContext& c, const OpArgs&) { m_playMode.StartSession(false, c.source == OpInvocationSource::INTERACTIVE); return OpResult::Ok(); }, [this, hasScene, inEditor, buildBusy](const OpContext& c, const OpArgs& a) { return hasScene(c, a) && inEditor(c, a) && !m_standalonePlay.IsActive() && !m_playMode.IsShadowBakePending() && !buildBusy(c, a); });
+    add("play.start", "Play", "Play", "Starts Play mode.", OpKind::Action, [this](OpContext& c, const OpArgs&) { m_playMode.StartSession({.allowPhysicalInput = c.source == OpInvocationSource::INTERACTIVE}); return OpResult::Ok(); }, [this, hasScene, inEditor, buildBusy](const OpContext& c, const OpArgs& a) { return hasScene(c, a) && inEditor(c, a) && !m_standalonePlay.IsActive() && !m_playMode.IsShadowBakePending() && !buildBusy(c, a); });
 
     add("play.stop", "Stop", "Play", "Stops Play mode and returns to the editing state.", OpKind::Action, [this](OpContext&, const OpArgs&) { m_playMode.StopSession(); return OpResult::Ok(); }, [this, hasScene, inEditor](const OpContext& c, const OpArgs& a) { return m_playMode.IsShadowBakePending() || m_standalonePlay.IsActive() || (hasScene(c, a) && !inEditor(c, a)); });
 

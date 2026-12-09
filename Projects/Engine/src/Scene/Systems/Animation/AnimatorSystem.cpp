@@ -355,7 +355,10 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
             |(!holdBakedPose && animator.boneBake.active?animation_actor_detail::BAKED_ACTIVE:0u);
     }
     if (auto* row = CurrentAnimationWorkRow()) {
-        row->CountPoseDecision(lodGatePassed, reducedInterval, animator.poseEvaluatedThisFrame);
+        row->CountPoseDecision({
+            .lodGatePassed = lodGatePassed,
+            .reducedInterval = reducedInterval,
+            .refreshEntered = animator.poseEvaluatedThisFrame});
     }
     if(phaseOutcome) {
         phaseOutcome->refreshEntered=animator.poseEvaluatedThisFrame;

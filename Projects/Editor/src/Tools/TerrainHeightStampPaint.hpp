@@ -25,10 +25,8 @@ public:
     void DrawContent();
 
     /// @brief [ / ] キーでスタンプの寸法を、Shift 併用で強度を変える。
-    /// @param[in] decrease [ が押されたか。[ を優先する。
-    /// @param[in] increase ] が押されたか。
-    /// @param[in] shift Shift が押されているか。
-    void StepByKeys(bool decrease, bool increase, bool shift);
+    /// @param[in] keys [ / ] / Shift の押下状態。[ を優先する。
+    void StepByKeys(const TerrainStepKeys& keys);
 
     /// @brief クリックした位置へ画像を 1 回貼る。選択中の地形の上でなければ何もしない。
     /// @param[in] pressed このフレームで左ボタンが押されたか。

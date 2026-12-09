@@ -21,15 +21,20 @@ public:
     static constexpr std::size_t PAD_BUTTON_COUNT = 16; ///< ゲームパッド 1 台あたりのボタン数。
     static constexpr std::size_t PAD_AXIS_COUNT = 6; ///< ゲームパッド 1 台あたりの軸の数。
 
+    /// @brief ボタンの押下状態を決める入力。呼び出し側は指定初期化子で名前を付けて渡す。
+    struct ButtonSources {
+        bool physical = false;  ///< 物理入力が押されているか。
+        bool injected = false;  ///< input.inject による注入で押されているか。
+        bool gameOwned = false; ///< ゲームが入力を所有しているか。
+        bool consumed = false;  ///< 消費済みで、離すまで無効にするか。
+    };
+
     /// @brief ボタンの押下状態を決める。
-    /// @param[in] physical 物理入力が押されているか。
-    /// @param[in] injected input.inject による注入で押されているか。
-    /// @param[in] gameOwned ゲームが入力を所有しているか。
-    /// @param[in] consumed 消費済みで、離すまで無効にするか。
+    /// @param[in] sources 物理入力・注入・所有・消費の各状態。
     /// @return 注入があれば true。なければ、ゲームが所有し、消費されておらず、物理入力が押されているときだけ true。
     /// @note 明示的な input.inject の自動操作は OS フォーカスが無くても使える。ホストの物理入力は除外したままにする。
-    [[nodiscard]] static bool ResolveButton(bool physical, bool injected, bool gameOwned, bool consumed)
-    { return injected || (gameOwned && !consumed && physical); }
+    [[nodiscard]] static bool ResolveButton(const ButtonSources& sources)
+    { return sources.injected || (sources.gameOwned && !sources.consumed && sources.physical); }
 
     /// @brief 実行時のポインター入力を使えるか。
     /// @param[in] gameOwned ゲームが入力を所有しているか。
@@ -138,8 +143,11 @@ struct GameInputAccess final {
     static bool PointerPressed(bool viewportPressed)
     {
         const auto& consumed = GameInputConsumptionState();
-        return GameInputConsumption::ResolveButton(viewportPressed, Input::InjectedMouseButtonHeld(0),
-            core::Cursor::CanReadGameInput(), consumed.MouseBlocked(0) || consumed.MotionBlocked());
+        return GameInputConsumption::ResolveButton({
+            .physical = viewportPressed,
+            .injected = Input::InjectedMouseButtonHeld(0),
+            .gameOwned = core::Cursor::CanReadGameInput(),
+            .consumed = consumed.MouseBlocked(0) || consumed.MotionBlocked()});
     }
     static bool PadButtonHeld(GamepadButton button, int pad)
     {

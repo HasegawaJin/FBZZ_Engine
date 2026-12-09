@@ -373,7 +373,7 @@ void FluidEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                         return OpResult::Err("SAVE_FAILED", state.status);
                     }
                     m_bakeJob = 0;
-                    StartBake(ctx, args.GetBool("makeVfx"), args.GetBool("draft"));
+                    StartBake(ctx, {.makeVfx = args.GetBool("makeVfx"), .draft = args.GetBool("draft")});
                     if (state.statusIsError || m_bakeJob == 0) {
                         return OpResult::Err("BAKE_FAILED", state.status);
                     }

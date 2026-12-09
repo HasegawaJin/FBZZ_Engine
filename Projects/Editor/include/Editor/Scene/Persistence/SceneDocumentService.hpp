@@ -159,7 +159,12 @@ private:
     [[nodiscard]] bool IsEditMode() const; ///< Play 中でなければ true。Play の管理器が無ければ編集中とみなす。
     bool SavePrefabEditHook() const; ///< Prefab 編集の保存。フックが無ければ false。
     bool RejectSceneIOWhilePlaying(const char* action);
-    bool StartSceneSave(const std::string& path, bool backup, bool background, std::function<void()> afterSave = {});
+    /// @brief シーン保存の方法。呼び出し側は指定初期化子で名前を付けて渡す。
+    struct SceneSaveOptions {
+        bool backup = false;     ///< true ならバックアップ (AutoSave) として書き、本体の保存扱いにしない。
+        bool background = false; ///< true なら書き込みを別スレッドで行う。
+    };
+    bool StartSceneSave(const std::string& path, const SceneSaveOptions& options, std::function<void()> afterSave = {});
     bool FinishSceneSave(const std::string& path, bool backup, uint64_t editRevision,
                          std::size_t undoRevision, const SceneSaveResult& result);
     void AddRecentScene(const std::string& path);

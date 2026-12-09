@@ -223,8 +223,11 @@ bool Input::GameKeyHeld(KeyCode key)
     if (index >= KEY_COUNT) {
         return false;
     }
-    return input_detail::GameInputConsumption::ResolveButton(State().current[index], State().injectedKeys[index],
-        core::Cursor::CanReadGameInput(), input_detail::GameInputConsumptionState().KeyBlocked(index));
+    return input_detail::GameInputConsumption::ResolveButton({
+        .physical = State().current[index],
+        .injected = State().injectedKeys[index],
+        .gameOwned = core::Cursor::CanReadGameInput(),
+        .consumed = input_detail::GameInputConsumptionState().KeyBlocked(index)});
 }
 bool Input::GameKeyDown(KeyCode key)
 {
@@ -232,8 +235,11 @@ bool Input::GameKeyDown(KeyCode key)
     if (index >= KEY_COUNT) {
         return false;
     }
-    const bool previous = input_detail::GameInputConsumption::ResolveButton(State().previous[index], State().previousInjectedKeys[index],
-        core::Cursor::CanReadGameInput(), input_detail::GameInputConsumptionState().KeyBlocked(index));
+    const bool previous = input_detail::GameInputConsumption::ResolveButton({
+        .physical = State().previous[index],
+        .injected = State().previousInjectedKeys[index],
+        .gameOwned = core::Cursor::CanReadGameInput(),
+        .consumed = input_detail::GameInputConsumptionState().KeyBlocked(index)});
     return GameKeyHeld(key) && !previous;
 }
 bool Input::GameKeyUp(KeyCode key)
@@ -242,8 +248,11 @@ bool Input::GameKeyUp(KeyCode key)
     if (index >= KEY_COUNT) {
         return false;
     }
-    const bool previous = input_detail::GameInputConsumption::ResolveButton(State().previous[index], State().previousInjectedKeys[index],
-        core::Cursor::CanReadGameInput(), input_detail::GameInputConsumptionState().KeyBlocked(index));
+    const bool previous = input_detail::GameInputConsumption::ResolveButton({
+        .physical = State().previous[index],
+        .injected = State().previousInjectedKeys[index],
+        .gameOwned = core::Cursor::CanReadGameInput(),
+        .consumed = input_detail::GameInputConsumptionState().KeyBlocked(index)});
     return !GameKeyHeld(key) && previous;
 }
 bool Input::GameMouseButton(int button)
@@ -251,16 +260,22 @@ bool Input::GameMouseButton(int button)
     if (button < 0 || button >= 3) {
         return false;
     }
-    return input_detail::GameInputConsumption::ResolveButton(State().mouseCurrent[button], State().injectedMouseButtons[button],
-        core::Cursor::CanReadGameInput(), input_detail::GameInputConsumptionState().MouseBlocked(button));
+    return input_detail::GameInputConsumption::ResolveButton({
+        .physical = State().mouseCurrent[button],
+        .injected = State().injectedMouseButtons[button],
+        .gameOwned = core::Cursor::CanReadGameInput(),
+        .consumed = input_detail::GameInputConsumptionState().MouseBlocked(button)});
 }
 bool Input::GameMouseButtonDown(int button)
 {
     if (button < 0 || button >= 3) {
         return false;
     }
-    const bool previous = input_detail::GameInputConsumption::ResolveButton(State().mousePrevious[button], State().previousInjectedMouseButtons[button],
-        core::Cursor::CanReadGameInput(), input_detail::GameInputConsumptionState().MouseBlocked(button));
+    const bool previous = input_detail::GameInputConsumption::ResolveButton({
+        .physical = State().mousePrevious[button],
+        .injected = State().previousInjectedMouseButtons[button],
+        .gameOwned = core::Cursor::CanReadGameInput(),
+        .consumed = input_detail::GameInputConsumptionState().MouseBlocked(button)});
     return GameMouseButton(button) && !previous;
 }
 math::Vector2 Input::GameMouseDelta()

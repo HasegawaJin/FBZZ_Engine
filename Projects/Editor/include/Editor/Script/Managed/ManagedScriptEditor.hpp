@@ -97,6 +97,14 @@ struct ManagedBuildRequest {
     std::chrono::steady_clock::time_point stageStartedAt{};
 };
 
+/// @brief コンパイラーの完了結果。履歴へ渡すときは指定初期化子で名前を付ける。
+struct ManagedCompileResult {
+    bool success = false;        ///< コンパイラーが成功で終わったか。
+    bool assemblyExists = false; ///< 期待する Scripts アセンブリーが出力されているか。
+    int exitCode = 0;            ///< コンパイラーの終了コード。
+    std::string log;             ///< コンパイラーの出力ログ。
+};
+
 /// @note 要求 ID は Editor プロセス内で一意。履歴の外へ出た要求を最新要求へ読み替えない。
 class ManagedBuildHistory final {
 public:
@@ -111,14 +119,14 @@ public:
     /// @param[in] requestId 対象の要求 ID。
     /// @param[in] candidateId ビルド成果物の候補 ID。
     void BeginCompile(std::string_view requestId, std::string candidateId);
+    /// @param[in] result コンパイラーの完了結果。
     /// @return 現在のソース版に一致するコンパイル成功だけ true。
-    bool CompleteCompile(std::string_view requestId, std::uint64_t currentFingerprint,
-        bool success, bool assemblyExists, int exitCode, const std::string& log);
+    bool CompleteCompile(std::string_view requestId, std::uint64_t currentFingerprint, const ManagedCompileResult& result);
     /// @note 初回 graph 発見だけを同じ要求で再試行する。最初の成果物は適用せず、全 graph を捕捉して再コンパイルする。
     [[nodiscard]] bool CanRetryDiscoveredGraph(std::string_view requestId, const ManagedSourceSnapshot& captured,
         const ManagedSourceSnapshot& current) const;
     bool RetryDiscoveredGraph(std::string_view requestId, const ManagedSourceSnapshot& captured,
-        const ManagedSourceSnapshot& current, bool success, bool assemblyExists, int exitCode, const std::string& log);
+        const ManagedSourceSnapshot& current, const ManagedCompileResult& result);
     /// @note 終端状態を後続の古いコンパイラー応答で上書きしない。
     void Transition(std::string_view requestId, ManagedBuildState state,
         std::string errorCode = {}, std::string message = {});

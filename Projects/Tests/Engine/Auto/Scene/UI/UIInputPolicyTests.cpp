@@ -60,7 +60,7 @@ TEST_F(UIInputPolicyTest, OwnershipLossCancelsAnExistingPressWithoutClickOrRelea
 TEST_F(UIInputPolicyTest, AcquisitionClickIsConsumedAndDoesNotActivateButtonOnRelease)
 {
     using Filter = input::input_detail::GameInputConsumption;
-    const bool acquiredPressed = Filter::ResolveButton(true, false, true, true);
+    const bool acquiredPressed = Filter::ResolveButton({.physical = true, .injected = false, .gameOwned = true, .consumed = true});
     Update(scene::ui_detail::ResolvePointerPosition(m_inside, false), acquiredPressed);
     Update(m_inside, false);
     EXPECT_FALSE(m_button.onClick);
@@ -94,7 +94,7 @@ TEST_F(UIInputPolicyTest, ClientPositionInjectionCannotEnableLivePhysicalViewpor
             Filter::RuntimePointerAvailable(false, false));
     };
     input::Input::InjectMouseButton(0, true);
-    Update(resolveHostPointer(), Filter::ResolveButton(false, true, false, false));
+    Update(resolveHostPointer(), Filter::ResolveButton({.physical = false, .injected = true, .gameOwned = false, .consumed = false}));
     EXPECT_FALSE(m_button.wasPressedOnThis);
     input::Input::HandleMouseMove(55, 25);
     input::Input::InjectMouseButton(0, false);

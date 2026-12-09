@@ -32,8 +32,10 @@
 
 namespace fbzz::editor {
 
-void PlayModeController::StartSession(bool shadowBakePrepared, bool allowPhysicalInput)
+void PlayModeController::StartSession(const SessionStartOptions& options)
 {
+    const bool shadowBakePrepared = options.shadowBakePrepared;
+    const bool allowPhysicalInput = options.allowPhysicalInput;
     if (m_host.rejectWhileSceneSaving()) {
         return;
     }
@@ -174,7 +176,7 @@ void PlayModeController::TickPendingShadowBake()
     if (status == scene::DirectionalShadowBakeStatus::UNAVAILABLE) {
         Toast::Warning("Shadow bake unavailable. Play will use realtime shadows.");
     }
-    StartSession(true, m_pendingShadowBakeAllowPhysicalInput);
+    StartSession({.shadowBakePrepared = true, .allowPhysicalInput = m_pendingShadowBakeAllowPhysicalInput});
 }
 
 void PlayModeController::StopSession()
@@ -208,7 +210,7 @@ void PlayModeController::StopSession()
 void PlayModeController::ToggleSession(bool allowPhysicalInput)
 {
     if (IsInEditor() && !m_host.standalone->IsActive() && !m_pendingShadowBakeScene) {
-        StartSession(false, allowPhysicalInput);
+        StartSession({.allowPhysicalInput = allowPhysicalInput});
     } else {
         StopSession();
     }

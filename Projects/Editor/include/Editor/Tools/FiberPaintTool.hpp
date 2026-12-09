@@ -42,8 +42,13 @@ struct FiberPaintTool {
     std::vector<std::string> targets;
     std::string diagnostic;
 };
+/// @brief 塗り対象を集める条件。呼び出し側は指定初期化子で必要な項目だけ書く。
+struct FiberTargetQuery {
+    bool allRegistered = false; ///< true ならシーン全体の有効な静的メッシュを対象にする。false なら選択とその子孫。
+    bool requireFiber = true;   ///< true なら有効な静的 Blade Fiber を持つものだけを対象にする。
+};
 /// @note 選択対象は子孫を含む。allRegistered は有効な静的 Blade Fiber 全体を対象とする。
-[[nodiscard]] std::vector<scene::GameObject*> FiberPaintTargets(EditorContext& ctx, bool allRegistered, bool requireFiber = true);
+[[nodiscard]] std::vector<scene::GameObject*> FiberPaintTargets(EditorContext& ctx, const FiberTargetQuery& query = {});
 [[nodiscard]] bool PrepareFiberPaintEdits(EditorContext& ctx, const std::vector<renderer::FiberPaintStroke>& strokes,
     bool allRegistered, bool visibleOnly, std::vector<FiberPaintEdit>& out, std::string& reason);
 /// @note preview は未保存。commit は既に適用済みの transaction を履歴へ渡す。

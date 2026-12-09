@@ -296,9 +296,9 @@ TEST_F(AnimationSamplingTest, ObservationMismatchCannotBeHiddenByRepeatedFinaliz
 TEST_F(AnimationSamplingTest, ObservationRefreshEntryDoesNotClaimClipEvaluationOrBoneWork)
 {
     scene::AnimationWorkRow row;
-    row.CountPoseDecision(true, true, false);
-    row.CountPoseDecision(true, true, true);
-    row.CountPoseDecision(false, false, true);
+    row.CountPoseDecision({.lodGatePassed = true, .reducedInterval = true, .refreshEntered = false});
+    row.CountPoseDecision({.lodGatePassed = true, .reducedInterval = true, .refreshEntered = true});
+    row.CountPoseDecision({.lodGatePassed = false, .reducedInterval = false, .refreshEntered = true});
     EXPECT_EQ(row.posePathActors, 3u);
     EXPECT_EQ(row.poseLodGatePassed, 2u);
     EXPECT_EQ(row.poseReducedIntervalActors, 2u);

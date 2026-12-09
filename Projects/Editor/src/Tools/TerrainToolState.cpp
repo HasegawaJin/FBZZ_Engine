@@ -28,8 +28,11 @@ bool TerrainToolState::IsGrassPaint() const
     return mode == TerrainToolMode::Paint && paintTarget == TerrainPaintTarget::Grass;
 }
 
-void TerrainToolState::StepBrushByKeys(bool decrease, bool increase, bool shift)
+void TerrainToolState::StepBrushByKeys(const TerrainStepKeys& keys)
 {
+    const bool decrease = keys.decrease;
+    const bool increase = keys.increase;
+    const bool shift = keys.shift;
     const float radiusLimit = BrushRadiusLimit();
     brush.radius = std::min(brush.radius, radiusLimit);
 

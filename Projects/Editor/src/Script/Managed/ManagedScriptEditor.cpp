@@ -678,8 +678,12 @@ void ManagedBuildHistory::BeginCompile(std::string_view requestId, std::string c
 }
 
 bool ManagedBuildHistory::CompleteCompile(std::string_view requestId, std::uint64_t currentFingerprint,
-    bool success, bool assemblyExists, int exitCode, const std::string& log)
+    const ManagedCompileResult& result)
 {
+    const bool success = result.success;
+    const bool assemblyExists = result.assemblyExists;
+    const int exitCode = result.exitCode;
+    const std::string& log = result.log;
     ManagedBuildRequest* request = FindMutable(requestId);
     if (!request) {
         return false;
@@ -744,13 +748,13 @@ bool ManagedBuildHistory::CanRetryDiscoveredGraph(std::string_view requestId, co
 }
 
 bool ManagedBuildHistory::RetryDiscoveredGraph(std::string_view requestId, const ManagedSourceSnapshot& captured,
-    const ManagedSourceSnapshot& current, bool success, bool assemblyExists, int exitCode, const std::string& log)
+    const ManagedSourceSnapshot& current, const ManagedCompileResult& result)
 {
-    if (!success || !assemblyExists || exitCode || !CanRetryDiscoveredGraph(requestId, captured, current)) {
+    if (!result.success || !result.assemblyExists || result.exitCode || !CanRetryDiscoveredGraph(requestId, captured, current)) {
         return false;
     }
     SetEffectiveFingerprint(requestId, current.fingerprint);
-    if (!CompleteCompile(requestId, current.fingerprint, success, assemblyExists, exitCode, log)) {
+    if (!CompleteCompile(requestId, current.fingerprint, result)) {
         return false;
     }
     ManagedBuildRequest* request = FindMutable(requestId);
@@ -1381,8 +1385,12 @@ void ManagedScriptEditor::Tick(scene::Scene* scene, bool inEditor, float deltaSe
         if (state == Compiler::State::Cancelled) {
             m_builds.Transition(m_compilingRequestId, ManagedBuildState::FAILED, "BUILD_CANCELLED", "Build was cancelled");
         }
-        if (m_builds.RetryDiscoveredGraph(m_compilingRequestId, m_compileSnapshot, m_sourceSnapshot,
-            state == Compiler::State::Done, IsAssembly(m_buildOutput, m_project), m_compiler->GetExitCode(), m_compiler->GetLog())) {
+        const ManagedCompileResult compileResult{
+            .success = state == Compiler::State::Done,
+            .assemblyExists = IsAssembly(m_buildOutput, m_project),
+            .exitCode = m_compiler->GetExitCode(),
+            .log = m_compiler->GetLog()};
+        if (m_builds.RetryDiscoveredGraph(m_compilingRequestId, m_compileSnapshot, m_sourceSnapshot, compileResult)) {
             m_observedFingerprint = currentFingerprint;
             m_buildFingerprint = currentFingerprint;
             m_queuedRequestId = m_compilingRequestId;
@@ -1397,8 +1405,7 @@ void ManagedScriptEditor::Tick(scene::Scene* scene, bool inEditor, float deltaSe
             }
             return;
         }
-        const bool compiled = m_builds.CompleteCompile(m_compilingRequestId, currentFingerprint,
-            state == Compiler::State::Done, IsAssembly(m_buildOutput, m_project), m_compiler->GetExitCode(), m_compiler->GetLog());
+        const bool compiled = m_builds.CompleteCompile(m_compilingRequestId, currentFingerprint, compileResult);
         if (compiled) {
             m_pendingAssembly = m_buildOutput / (m_project.stem().wstring() + L".dll");
             m_pendingRequestId = m_compilingRequestId;

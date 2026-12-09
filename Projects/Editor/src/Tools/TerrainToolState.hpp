@@ -30,6 +30,13 @@ enum class TerrainPaintTarget {
     HeightMap, ///< 高さ画像のスタンプ。
 };
 
+/// @brief [ / ] キーによるブラシ・スタンプの寸法変更の入力。呼び出し側は指定初期化子で渡す。
+struct TerrainStepKeys {
+    bool decrease = false; ///< [ が押されたか。
+    bool increase = false; ///< ] が押されたか。
+    bool shift = false;    ///< Shift が押されているか。
+};
+
 /// @brief 部品が共有する、有効状態・モード・ブラシ・カーソルの当たり・操作対象の地形。
 struct TerrainToolState {
     bool               active = false;                              ///< ツールが有効か。無効なら入力を処理しない。
@@ -57,11 +64,9 @@ struct TerrainToolState {
     [[nodiscard]] bool IsGrassPaint() const;
 
     /// @brief [ / ] キーでブラシ寸法を変える。Shift なしは半径、ありは強度。
-    /// @param[in] decrease [ が押されたか。
-    /// @param[in] increase ] が押されたか。
-    /// @param[in] shift Shift が押されているか。
+    /// @param[in] keys [ / ] / Shift の押下状態。
     /// @note 先に半径をモードの上限へ丸める。刻み幅は両キーとも同じ半径から計算する。
-    void StepBrushByKeys(bool decrease, bool increase, bool shift);
+    void StepBrushByKeys(const TerrainStepKeys& keys);
 };
 
 /// @brief 1 回のブラシ適用 (dab) に必要な入力。ストロークの記録先も含める。

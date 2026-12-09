@@ -230,9 +230,19 @@ struct AnimationWorkRow {
     {
         return HasCompleteSourceIdentity() && resourceFrame == frame && sceneGeneration == generation && resourceEpoch == epoch;
     }
+    /// @brief 1 体分のポーズ判断。呼び出し側は指定初期化子で名前を付けて渡す。
+    struct PoseDecision {
+        bool lodGatePassed = false;   ///< LOD の判定を通ったか。
+        bool reducedInterval = false; ///< 間引いた更新間隔で動いているか。
+        bool refreshEntered = false;  ///< このフレームでリフレッシュ評価に入ったか。
+    };
     /// @brief 状態機械の更新後に確定した判断を記録し、スケジューリングには反映しない。
-    void CountPoseDecision(bool lodGatePassed, bool reducedInterval, bool refreshEntered)
+    /// @param[in] decision 確定したポーズ判断。
+    void CountPoseDecision(const PoseDecision& decision)
     {
+        const bool lodGatePassed = decision.lodGatePassed;
+        const bool reducedInterval = decision.reducedInterval;
+        const bool refreshEntered = decision.refreshEntered;
         ++posePathActors;
         if (lodGatePassed) {
             ++poseLodGatePassed;

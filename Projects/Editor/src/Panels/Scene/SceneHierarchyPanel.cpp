@@ -972,7 +972,7 @@ void DrawHierarchyNode(EditorContext& ctx,
         }
 
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        ui::DrawSelectionAccent(dl, nodeMin, nodeMax, selected, isPrimarySelected);
+        ui::DrawSelectionAccent(dl, nodeMin, nodeMax, {.selected = selected, .primary = isPrimarySelected});
 
         const float glyphSize = ImGui::GetFontSize() * 0.92f;
         const auto drawToggle = [&](ui::ContentGlyph glyph, ImVec2 min, ImVec2 max, bool hovered, ThemeColor color) {
@@ -1574,8 +1574,7 @@ void SceneHierarchyPanel::OnRenderContent(EditorContext& ctx)
             ui::DrawSelectionAccent(ImGui::GetWindowDrawList(),
                                     ImGui::GetItemRectMin(),
                                     ImGui::GetItemRectMax(),
-                                    selected,
-                                    ctx.PrimarySelected() == id);
+                                    {.selected = selected, .primary = ctx.PrimarySelected() == id});
             const bool hoveredForMenu = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup);
             DrawHierarchyNodeMenu(ctx, go, hoveredForMenu, visited, deferred, pendingCreate);
             ImGui::PopID();

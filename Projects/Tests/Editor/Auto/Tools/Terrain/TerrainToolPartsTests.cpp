@@ -32,12 +32,12 @@ TEST(TerrainToolStateTest, ClampsTheRadiusToTheModeLimit)
 {
     TerrainToolState state;
     state.brush.radius = 400.0f;
-    state.StepBrushByKeys(false, false, false);
+    state.StepBrushByKeys({.decrease = false, .increase = false, .shift = false});
     EXPECT_FLOAT_EQ(state.brush.radius, 50.0f);
 
     state.mode = TerrainToolMode::Paint;
     state.brush.radius = 4000.0f;
-    state.StepBrushByKeys(false, false, false);
+    state.StepBrushByKeys({.decrease = false, .increase = false, .shift = false});
     EXPECT_FLOAT_EQ(state.brush.radius, editor::TERRAIN_PAINT_MAX_BRUSH_RADIUS);
 }
 
@@ -46,14 +46,14 @@ TEST(TerrainToolStateTest, BracketKeysStepTheRadiusOrTheStrength)
 {
     TerrainToolState state;
     state.brush.radius = 10.0f;
-    state.StepBrushByKeys(false, true, false);
+    state.StepBrushByKeys({.decrease = false, .increase = true, .shift = false});
     EXPECT_FLOAT_EQ(state.brush.radius, 11.0f);
     // 刻み幅はそのときの半径の 1 割なので、11 から縮めると 9.9 になる (元の 10 には戻らない)。
-    state.StepBrushByKeys(true, false, false);
+    state.StepBrushByKeys({.decrease = true, .increase = false, .shift = false});
     EXPECT_FLOAT_EQ(state.brush.radius, 9.9f);
 
     state.brush.strength = 0.5f;
-    state.StepBrushByKeys(false, true, true);
+    state.StepBrushByKeys({.decrease = false, .increase = true, .shift = true});
     EXPECT_FLOAT_EQ(state.brush.strength, 0.52f);
     EXPECT_FLOAT_EQ(state.brush.radius, 9.9f);
 }
@@ -63,7 +63,7 @@ TEST(TerrainToolStateTest, BothKeysInOneFrameShareTheSameStep)
 {
     TerrainToolState state;
     state.brush.radius = 10.0f;
-    state.StepBrushByKeys(true, true, false);
+    state.StepBrushByKeys({.decrease = true, .increase = true, .shift = false});
     EXPECT_FLOAT_EQ(state.brush.radius, 10.0f);
 }
 
@@ -72,14 +72,14 @@ TEST(TerrainToolStateTest, StepsStopAtTheLowerAndUpperBounds)
 {
     TerrainToolState state;
     state.brush.radius = 0.5f;
-    state.StepBrushByKeys(true, false, false);
+    state.StepBrushByKeys({.decrease = true, .increase = false, .shift = false});
     EXPECT_FLOAT_EQ(state.brush.radius, 0.5f);
 
     state.brush.strength = 0.99f;
-    state.StepBrushByKeys(false, true, true);
+    state.StepBrushByKeys({.decrease = false, .increase = true, .shift = true});
     EXPECT_FLOAT_EQ(state.brush.strength, 1.0f);
     state.brush.strength = 0.005f;
-    state.StepBrushByKeys(true, false, true);
+    state.StepBrushByKeys({.decrease = true, .increase = false, .shift = true});
     EXPECT_FLOAT_EQ(state.brush.strength, 0.001f);
 }
 
@@ -130,12 +130,12 @@ TEST(TerrainHeightStampPaintTest, KeysScaleTheSizeOrMoveTheStrength)
     TerrainToolState state;
     editor::TerrainHeightStampPaint stamp(state);
     const float width = stamp.Settings().width;
-    stamp.StepByKeys(true, false, false);
+    stamp.StepByKeys({.decrease = true, .increase = false, .shift = false});
     EXPECT_FLOAT_EQ(stamp.Settings().width, width * 0.9f);
     EXPECT_FLOAT_EQ(stamp.Settings().depth, stamp.Settings().width);
 
     const float strength = stamp.Settings().strength;
-    stamp.StepByKeys(true, false, true);
+    stamp.StepByKeys({.decrease = true, .increase = false, .shift = true});
     EXPECT_NEAR(stamp.Settings().strength, strength - 0.02f, 1.0e-6f);
 }
 

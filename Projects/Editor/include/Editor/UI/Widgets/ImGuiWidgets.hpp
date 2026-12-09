@@ -374,12 +374,17 @@ struct ListRowButtons {
     bool remove   = false;
 };
 
+/// @brief ListRowToolbar の表示条件。呼び出し側は指定初期化子で名前を付けて渡す。
+struct ListRowToolbarOptions {
+    bool removable = true; ///< false なら ✕ を出さない (FBZZ_FIXED_LIST)。
+    bool sameLine = true;  ///< false なら先頭の SameLine を省き、呼び出し側が置いたカーソル位置から描く。
+};
+
 /// @note リスト要素 1 行の右端に並べる操作ボタン (▲ ▼ ✕)。直前のアイテムへ SameLine で続ける。
 /// @note 端の要素では対応するボタンを無効表示にする (押せるのに動かないボタンを作らない)。
-/// @param[in] removable false なら ✕ を出さない (FBZZ_FIXED_LIST)
-/// @param[in] sameLine false なら先頭の SameLine を省き、呼び出し側が置いたカーソル位置から描く。
+/// @param[in] options ✕ の有無と SameLine の要否。
 /// @note 構造体配列の見出し行の右端へ寄せたいとき、SameLine だと打ち消されるため。
-ListRowButtons ListRowToolbar(int index, int count, bool removable, bool sameLine = true);
+ListRowButtons ListRowToolbar(int index, int count, const ListRowToolbarOptions& options = {});
 
 /// @note ListRowToolbar が占める横幅。値ウィジェットの幅を決めるのに使う。
 [[nodiscard]] float ListRowToolbarWidth(bool removable);

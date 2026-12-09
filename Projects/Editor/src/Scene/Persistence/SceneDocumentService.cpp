@@ -388,7 +388,7 @@ bool SceneDocumentService::SaveScene(bool background, std::function<void()> afte
         return false;
     }
 
-    return StartSceneSave(Settings().sceneFile.lastPath, false, background, std::move(afterSave));
+    return StartSceneSave(Settings().sceneFile.lastPath, {.background = background}, std::move(afterSave));
 }
 
 bool SceneDocumentService::SaveSceneAsDialog(bool background, std::function<void()> afterSave)
@@ -429,7 +429,7 @@ bool SceneDocumentService::SaveScenePath(const std::string& requestedPath, bool 
         return false;
     }
 
-    return StartSceneSave(path, false, background, std::move(afterSave));
+    return StartSceneSave(path, {.background = background}, std::move(afterSave));
 }
 
 bool SceneDocumentService::RejectWhileSceneSaving()
@@ -441,8 +441,10 @@ bool SceneDocumentService::RejectWhileSceneSaving()
     return true;
 }
 
-bool SceneDocumentService::StartSceneSave(const std::string& path, bool backup, bool background, std::function<void()> afterSave)
+bool SceneDocumentService::StartSceneSave(const std::string& path, const SceneSaveOptions& options, std::function<void()> afterSave)
 {
+    const bool backup = options.backup;
+    const bool background = options.background;
     FBZZ_PROFILE_SCOPE("SceneSave::Capture");
     const auto expectedWriteTime = backup ? std::nullopt : std::optional{
         util::file_io::LastWriteTime(util::path_util::FromUtf8(path))};
@@ -777,7 +779,7 @@ bool SceneDocumentService::SavePrefabEditHook() const
 
 bool SceneDocumentService::StartBackup(const std::string& path)
 {
-    return StartSceneSave(path, true, true);
+    return StartSceneSave(path, {.backup = true, .background = true});
 }
 
 void SceneDocumentService::WaitForPendingSave()

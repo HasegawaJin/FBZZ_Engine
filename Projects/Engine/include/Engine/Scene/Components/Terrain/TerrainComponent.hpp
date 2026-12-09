@@ -225,12 +225,12 @@ struct TerrainComponent {
     }
     /// @pre region は現在の高さ場の範囲内。寸法・穴・追加メッシュが変わるときは全体を失効させる。
     /// @note ドラッグ中は描画を更新し、コライダーはストローク確定側で失効させる。
-    void RequestHeightPreview(const TerrainHeightRegion& region) { RequestSurfacePreview(region, true, false); }
+    void RequestHeightPreview(const TerrainHeightRegion& region) { RequestSurfacePreview(region, {.heights = true}); }
     /// @pre 現在の格子範囲内のセル矩形で、両端を含むこと。ストロークの確定時に衝突データを無効化する。
     void RequestHolePreview(const TerrainHeightRegion& cells)
     {
         if (!cells.Empty()) {
-            RequestSurfacePreview({cells.minX, cells.minZ, cells.maxX + 1, cells.maxZ + 1}, false, true);
+            RequestSurfacePreview({cells.minX, cells.minZ, cells.maxX + 1, cells.maxZ + 1}, {.topology = true});
         }
     }
     /// @brief スプラットマップ全体の再構築を要求し、部分更新の予約を捨てる。
@@ -271,12 +271,18 @@ struct TerrainComponent {
     /// @}
 
 private:
+    /// @brief 部分更新で何が変わるか。呼び出し側は指定初期化子で渡す。
+    struct SurfacePreviewChange {
+        bool heights = false;  ///< true なら高さが変わる。
+        bool topology = false; ///< true なら穴などの三角形の有無が変わる。
+    };
     /// @brief 高さまたは地形の形の部分更新を予約する。予約済みの範囲とは合成する。
     /// @param[in] region 更新する頂点 XZ 矩形 (両端を含む)。
-    /// @param[in] heights true なら高さが変わる。
-    /// @param[in] topology true なら穴などの三角形の有無が変わる。
-    void RequestSurfacePreview(const TerrainHeightRegion& region, bool heights, bool topology)
+    /// @param[in] change 何が変わるか。
+    void RequestSurfacePreview(const TerrainHeightRegion& region, const SurfacePreviewChange& change)
     {
+        const bool heights = change.heights;
+        const bool topology = change.topology;
         if (region.Empty()) {
             return;
         }

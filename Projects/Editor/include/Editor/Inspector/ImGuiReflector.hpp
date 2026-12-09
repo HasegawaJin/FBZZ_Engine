@@ -888,7 +888,7 @@ struct ImGuiReflector : scene::IReflector {
             widgets::EndRightReserve(reserve);
 
             const widgets::ListRowButtons buttons =
-                widgets::ListRowToolbar(index, count, removable, inlineToolbar);
+                widgets::ListRowToolbar(index, count, {.removable = removable, .sameLine = inlineToolbar});
             if (buttons.moveUp) {
                 moveFrom = index;
                 moveTo = index - 1;
@@ -1176,7 +1176,7 @@ struct ImGuiReflector : scene::IReflector {
 
                 const widgets::ListRowButtons buttons = widgets::ListRowToolbar(
                     static_cast<int>(index), static_cast<int>(list.count),
-                    true, false);
+                    {.removable = true, .sameLine = false});
                 if (buttons.moveUp) {
                     list.moveFrom = index;
                     list.moveTo = index - 1;

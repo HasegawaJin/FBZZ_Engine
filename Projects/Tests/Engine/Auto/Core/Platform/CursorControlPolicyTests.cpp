@@ -154,9 +154,9 @@ TEST_F(CursorControlPolicyTest, AutomationPreservesInjectedButtonsWithoutPhysica
 {
     using Filter = input::input_detail::GameInputConsumption;
     m_control.SetPhysicalInputAllowed(false);
-    EXPECT_FALSE(Filter::ResolveButton(true, false, m_control.OwnsGameInput(), false));
-    EXPECT_TRUE(Filter::ResolveButton(false, true, m_control.OwnsGameInput(), false));
-    EXPECT_TRUE(Filter::ResolveButton(true, true, m_control.OwnsGameInput(), true));
+    EXPECT_FALSE(Filter::ResolveButton({.physical = true, .injected = false, .gameOwned = m_control.OwnsGameInput(), .consumed = false}));
+    EXPECT_TRUE(Filter::ResolveButton({.physical = false, .injected = true, .gameOwned = m_control.OwnsGameInput(), .consumed = false}));
+    EXPECT_TRUE(Filter::ResolveButton({.physical = true, .injected = true, .gameOwned = m_control.OwnsGameInput(), .consumed = true}));
 }
 
 class GameInputConsumptionTest : public testkit::Fixture {
@@ -205,11 +205,11 @@ TEST_F(GameInputConsumptionTest, MotionConsumptionLastsOneFrameWithoutChangingBu
 TEST_F(GameInputConsumptionTest, HiddenAutomationUsesExplicitInjectionWithoutOwningPhysicalInput)
 {
     using Filter = input::input_detail::GameInputConsumption;
-    EXPECT_FALSE(Filter::ResolveButton(true, false, false, false));
-    EXPECT_TRUE(Filter::ResolveButton(false, true, false, false));
-    EXPECT_TRUE(Filter::ResolveButton(true, true, false, true));
-    EXPECT_FALSE(Filter::ResolveButton(true, false, true, true));
-    EXPECT_TRUE(Filter::ResolveButton(true, false, true, false));
+    EXPECT_FALSE(Filter::ResolveButton({.physical = true, .injected = false, .gameOwned = false, .consumed = false}));
+    EXPECT_TRUE(Filter::ResolveButton({.physical = false, .injected = true, .gameOwned = false, .consumed = false}));
+    EXPECT_TRUE(Filter::ResolveButton({.physical = true, .injected = true, .gameOwned = false, .consumed = true}));
+    EXPECT_FALSE(Filter::ResolveButton({.physical = true, .injected = false, .gameOwned = true, .consumed = true}));
+    EXPECT_TRUE(Filter::ResolveButton({.physical = true, .injected = false, .gameOwned = true, .consumed = false}));
 }
 
 } /// @note namespace fbzz::tests

@@ -494,8 +494,10 @@ void FluidEditorPanel::CreateFromPreset(EditorContext& ctx, const std::string& r
 
 /// @name 焼き
 
-void FluidEditorPanel::StartBake(EditorContext& ctx, bool makeVfx, bool draft)
+void FluidEditorPanel::StartBake(EditorContext& ctx, const BakeOptions& options)
 {
+    const bool makeVfx = options.makeVfx;
+    const bool draft = options.draft;
     fluideditor::State& state = *m_state;
     FluidDocument& document = state.document;
     if (!document.IsOpen() || ctx.fluidBake == nullptr) {
@@ -967,18 +969,18 @@ void FluidEditorPanel::DrawToolbar(EditorContext& ctx)
     NextToolbarItem(volumeBake ? "Bake 3D + .mat" : "Bake 2D + .mat");
     ImGui::BeginDisabled(!open || ctx.fluidBake == nullptr || busy);
     if (ImGui::Button(volumeBake ? "Bake 3D + .mat##fe_bake" : "Bake 2D + .mat##fe_bake")) {
-        StartBake(ctx, false);
+        StartBake(ctx, {});
     }
     ImGui::SetItemTooltip(LOCT("Create / update the flipbook and the adjacent .mat (saves first if unsaved)"));
     NextToolbarItem(volumeBake ? "Bake 3D & Make VFX" : "Bake 2D & Make VFX");
     if (ImGui::Button(volumeBake ? "Bake 3D & Make VFX##fe_bake_vfx"
                                  : "Bake 2D & Make VFX##fe_bake_vfx")) {
-        StartBake(ctx, true);
+        StartBake(ctx, {.makeVfx = true});
     }
     ImGui::SetItemTooltip(LOCT("Bake, then create a 1-layer .vfx with the .mat applied next to the .fluid and open it in Prefab edit mode"));
     NextToolbarItem(volumeBake ? "Draft Bake 3D" : "Draft Bake 2D");
     if (ImGui::Button(volumeBake ? "Draft Bake 3D##fe_draft" : "Draft Bake 2D##fe_draft")) {
-        StartBake(ctx, false, true);
+        StartBake(ctx, {.draft = true});
     }
     ImGui::SetItemTooltip(LOCT("Try at low resolution with fewer frames. Uses unsaved edits and isolates the result in Library"));
     ImGui::EndDisabled();

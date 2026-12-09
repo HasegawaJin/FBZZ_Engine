@@ -17,7 +17,7 @@ namespace {
 std::vector<std::string> TargetIds(EditorContext& ctx, bool all)
 {
     std::vector<std::string> result;
-    for (const auto* go : FiberPaintTargets(ctx,all)) {
+    for (const auto* go : FiberPaintTargets(ctx, {.allRegistered = all})) {
         result.push_back(go->instanceId);
     }
     return result;
@@ -26,7 +26,7 @@ uint64_t TargetSignature(EditorContext& ctx, bool all)
 {
     uint64_t value = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     const auto hash = [&value](uint64_t part) { value = (value ^ part) * ::fbzz::util::FNV1A_64_PRIME; };
-    for (auto* go : FiberPaintTargets(ctx,all)) {
+    for (auto* go : FiberPaintTargets(ctx, {.allRegistered = all})) {
         const auto* fiber = go->GetComponent<scene::FiberComponent>();
         const auto* mesh = go->GetComponent<scene::MeshRenderer>()->mesh;
         hash(ctx.activeScene->GetComponentLifetime<scene::FiberComponent>(go->GetID()));
@@ -90,7 +90,7 @@ bool DrawFiberPaintTool(EditorContext& ctx, FiberPaintTool& tool, const ImVec2& 
         ctx.fiberPainting = false;
         return false;
     }
-    const auto available = FiberPaintTargets(ctx,false,false);
+    const auto available = FiberPaintTargets(ctx, {.requireFiber = false});
     if (available.empty() && !ctx.fiberPainting) {
         ClearStroke(tool);
         return false;
@@ -139,7 +139,7 @@ bool DrawFiberPaintTool(EditorContext& ctx, FiberPaintTool& tool, const ImVec2& 
     ImGui::SameLine();
     ImGui::Checkbox("Start empty", &tool.startEmpty);
     ImGui::SameLine();
-    ImGui::BeginDisabled(!ctx.fiberPainting && FiberPaintTargets(ctx,false).empty());
+    ImGui::BeginDisabled(!ctx.fiberPainting && FiberPaintTargets(ctx).empty());
     if (ImGui::SmallButton(ctx.fiberPainting ? "Finish" : "Paint Grass")) {
         const auto result = InvokeOperator(ctx,"fiber.paint_mode");
         tool.diagnostic = result.message;
@@ -179,7 +179,7 @@ bool DrawFiberPaintTool(EditorContext& ctx, FiberPaintTool& tool, const ImVec2& 
     ImGui::EndDisabled();
     uint64_t roots = 0, chunks = 0;
     bool failed = false;
-    for (auto* go : FiberPaintTargets(ctx,tool.allRegistered)) {
+    for (auto* go : FiberPaintTargets(ctx, {.allRegistered = tool.allRegistered})) {
         const auto* fiber = go->GetComponent<scene::FiberComponent>();
         roots += fiber->m_placementRootCount;
         chunks += fiber->m_placementChunkCount;

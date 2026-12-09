@@ -709,7 +709,7 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
                                 ImGui::SetCursorPosX(ImGui::GetCursorPosX() + space);
                             }
                             const int position = static_cast<int>(start + index);
-                            const auto buttons = widgets::ListRowToolbar(position, static_cast<int>(total), true, false);
+                            const auto buttons = widgets::ListRowToolbar(position, static_cast<int>(total), {.removable = true, .sameLine = false});
                             if (buttons.remove) {
                                 queue("remove", 0);
                             }
