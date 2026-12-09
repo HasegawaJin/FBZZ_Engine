@@ -20,7 +20,7 @@
 namespace fbzz::renderer {
 
 /// @brief パスが読む入力データ (照明・不変シーン入力・スキニング要求・フレーム時刻)。
-/// @note RenderPassContext が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
+/// @note RenderViewInputs が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
 /// @see Docs/design/graphics-library.md
 struct RenderPassInputs {
     std::shared_ptr<RenderLightingInput> lighting; ///< このビューと派生ビューが共有する照明入力。

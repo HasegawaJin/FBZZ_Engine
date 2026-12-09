@@ -14,6 +14,7 @@
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <vector>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::scene {
 
@@ -98,7 +99,7 @@ void DispatchSkinningRequests(SkinningPassState& pass)
             inputs.renderer.GpuProfBeginPass("BakedBoneReplay");
         }
         const uint64_t replayCpuStart = skinCpu.Mark();
-        PrepareBakedSkinningRequests(inputs.legacyContext, bakeRequests);
+        PrepareBakedSkinningRequests(inputs.legacyContext, inputs.legacyOutputs, bakeRequests);
         skinCpu.row.replaySubmitNs += skinCpu.Elapsed(replayCpuStart);
         if (splitTrace && !bakeRequests.empty()) {
             inputs.renderer.GpuProfEndPass("BakedBoneReplay");
@@ -107,7 +108,7 @@ void DispatchSkinningRequests(SkinningPassState& pass)
             inputs.renderer.GpuProfBeginPass("VertexSkinningCompute");
         }
         const uint64_t vertexCpuStart = skinCpu.Mark();
-        renderer::ExecuteSkinningRequests(inputs.legacyContext);
+        renderer::ExecuteSkinningRequests(inputs.legacyContext, inputs.legacyOutputs);
         skinCpu.row.vertexSubmitNs += skinCpu.Elapsed(vertexCpuStart);
         if (splitTrace) {
             inputs.renderer.GpuProfEndPass("VertexSkinningCompute");
@@ -174,7 +175,7 @@ void PrepareRenderer(SkinningPassState& pass, RendererStep& step)
 
 } // namespace skinning_preparation_detail
 
-void ExecuteSkinningComputePass(RenderPassContext& ctx, renderer::IRenderer& device)
+void ExecuteSkinningComputePass(RenderViewInputs& ctx, renderer::RenderPassOutputs& out, renderer::IRenderer& device)
 {
     FBZZ_PROFILE_SCOPE("RenderSystem::SkinningCompute");
     AnimationSkinningCpuFrame skinCpu(ctx.resources.Lifetime().FrameStamp(),ctx.scene.GetRenderSceneGeneration(),ctx.resources.Lifetime().CurrentEpoch().GetGeneration(),ctx.resources.GetInstanceId());
@@ -205,10 +206,10 @@ void ExecuteSkinningComputePass(RenderPassContext& ctx, renderer::IRenderer& dev
     }
     // 準備が読み書きする参照を、文脈から切り出して束ねる。以降の準備はこの束を受け取る。
     skinning_preparation_detail::SkinningPreparationInputs inputs{ctx.scene, device, ctx.resources, ctx.handles,
-        ctx.skinningRequests, ctx.skinningMatrices, ctx.skinningExecuted, ctx.skinningBatchReceipt,
-        ctx.statsSkinningDemandMode, ctx.statsSkinningDemandRequired, ctx.statsSkinningDemandCandidates,
-        ctx.statsSkinningDemandPrepared, ctx.statsSkinningDemandSkipped, ctx.statsSkinningPaletteUploads,
-        ctx.statsSkinningPaletteUploadBytes, ctx.frameCount, ctx};
+        ctx.skinningRequests, ctx.skinningMatrices, out.skinningExecuted, out.skinningBatchReceipt,
+        out.statsSkinningDemandMode, out.statsSkinningDemandRequired, out.statsSkinningDemandCandidates,
+        out.statsSkinningDemandPrepared, out.statsSkinningDemandSkipped, out.statsSkinningPaletteUploads,
+        out.statsSkinningPaletteUploadBytes, ctx.frameCount, ctx, out};
     auto& resources = inputs.resources;
     auto& h         = inputs.handles;
     renderer::buffer_state_detail::BufferStateReadScope bufferReads(resources, inputs.renderer);
@@ -246,7 +247,7 @@ void ExecuteSkinningComputePass(RenderPassContext& ctx, renderer::IRenderer& dev
 
     skinning_preparation_detail::SubmitDemandCapturedTicket(pass);
     skinning_preparation_detail::DispatchSkinningRequests(pass);
-    skinning_cache_detail::AccumulateSkinningFrameStats(ctx);
+    skinning_cache_detail::AccumulateSkinningFrameStats(ctx, out);
     skinning_preparation_detail::ConfirmOwnedBatchPublications(pass);
     skinning_preparation_detail::PublishComputedOutputs(pass);
 }

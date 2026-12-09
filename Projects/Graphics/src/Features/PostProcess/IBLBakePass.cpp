@@ -9,13 +9,13 @@
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 
 namespace fbzz::renderer {
 
-void ExecuteIBLBakeBrdfLutPass(RenderPassContext& ctx)
+void ExecuteIBLBakeBrdfLutPass(RenderViewInputs& ctx)
 {
     // 環境光 (IBL: 空からの間接照明) の BRDF 積分 LUT (ルックアップテーブル) を、Compute Shader で 1 回だけ焼く。
     // 画面にはこのパス自体は映らないが、PBR や反射の環境光の計算が、ここで作った表を読んで鏡面反射の強さを求める。
@@ -57,7 +57,7 @@ void ExecuteIBLBakeBrdfLutPass(RenderPassContext& ctx)
 }
 
 
-void IBLBrdfBakePass::Execute(PassResources&, RenderPassContext& ctx)
+void IBLBrdfBakePass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // 描画グラフ (パスの実行順を管理する仕組み) から呼ばれる入口。実処理は ExecuteIBLBakeBrdfLutPass に任せる。
     // このパスは外部のテクスチャに書くため、グラフ上は出力なしに見える。ヘッダーの AllowCulling が false なのはそのため。

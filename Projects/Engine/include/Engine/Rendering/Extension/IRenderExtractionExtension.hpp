@@ -21,7 +21,7 @@ class RenderExtensionPayloads;
 struct EffectRenderInputs;
 struct RenderMeshItem;
 struct RenderMaterial;
-struct RenderPassContext;
+struct RenderViewInputs;
 struct RenderSettings;
 }
 
@@ -68,7 +68,7 @@ public:
     /// @brief 当該ビューが、拡張固有の入力 (メッシュ・スキニング・材質の追加入力) を要るかを答える。
     /// @param[in] context 描画方式・設定・実験機能の許可を持つビューの描画文脈。
     /// @return 要る場合は true。1 つでも true を返す拡張があれば、抽出は拡張固有の入力を作る。
-    [[nodiscard]] virtual bool NeedsSceneInputs([[maybe_unused]] const renderer::RenderPassContext& context) const
+    [[nodiscard]] virtual bool NeedsSceneInputs([[maybe_unused]] const renderer::RenderViewInputs& context) const
     {
         return false;
     }

@@ -14,7 +14,8 @@
 #include <Engine/Scene/Components/Water/WaterExclusionComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Engine/Rendering/Extraction/Water/RenderWaterExtractor.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Scene/Systems/Water/WaterInteractionSystem.hpp>
@@ -435,7 +436,7 @@ TEST_F(WaterMediumShaderTest, ProductionSceneExtractionFeedsTheWaterAtlasAndMedi
     camera.m_far = 100.0f;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles extractionHandles{};
-    scene::RenderPassContext extractionContext(source, *m_bundle.renderer, *m_resources,
+    scene::RenderViewInputs extractionContext(source, *m_bundle.renderer, *m_resources,
         camera, settings, {}, UINT32_MAX, extractionHandles);
     const auto extracted = std::make_shared<renderer::RenderInputs>();
     scene::CollectWaterInputs(extractionContext, extracted->EditView());
@@ -451,8 +452,9 @@ TEST_F(WaterMediumShaderTest, ProductionSceneExtractionFeedsTheWaterAtlasAndMedi
 
     renderer::RenderPassHandles mediumHandles{};
     renderer::RenderViewResources viewTargets;
-    renderer::RenderPassContext mediumContext{{}, {*m_bundle.renderer, *m_resources,
+    renderer::RenderViewInputs mediumContext{{}, {*m_bundle.renderer, *m_resources,
         camera, settings, {}, UINT32_MAX, mediumHandles}};
+    renderer::RenderPassOutputs mediumContextOutputs;
     mediumContext.renderInputs = extracted;
     mediumContext.width = mediumContext.outputWidth = WINDOW_EXTENT;
     mediumContext.height = mediumContext.outputHeight = WINDOW_EXTENT;
@@ -478,7 +480,7 @@ TEST_F(WaterMediumShaderTest, ProductionSceneExtractionFeedsTheWaterAtlasAndMedi
             mediumContext.resourceRegistry.BindTarget("HDR", m_probeTarget);
             renderer::WaterMediumAtlasPass atlasPass;
             auto passResources = mediumContext.Res();
-            atlasPass.Execute(passResources, mediumContext);
+            atlasPass.Execute(passResources, mediumContext, mediumContextOutputs);
         }
     }
     m_bundle.renderer->SetRenderTarget({}, *m_resources);

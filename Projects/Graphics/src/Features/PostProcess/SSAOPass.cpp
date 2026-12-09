@@ -4,13 +4,13 @@
 /// @date    2026-06-18
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::renderer {
 
-void ExecuteSSAOPass(RenderPassContext& ctx)
+void ExecuteSSAOPass(RenderViewInputs& ctx)
 {
     // SSAO (スクリーンスペース・アンビエントオクルージョン) パスの本体。
     // 画面にどう効くか: 壁と床の境目や物の隙間など、周囲の光が届きにくい場所を暗くして、立体感と接地感を出す。
@@ -93,13 +93,13 @@ std::string_view SSAOPass::Name() const
     return "SSAO";
 }
 
-void SSAOPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void SSAOPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // レンダーグラフへの申告: GBuffer を読み、SSAO テクスチャへ書く。
     builder.Read(resname::GBUFFER).Write(resname::SSAO);
 }
 
-bool SSAOPass::IsEnabled(const RenderPassContext& ctx) const
+bool SSAOPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     // このパスを実行するかの判定。
     // 設定だけでなくシェーダーと作業バッファの有無まで含んだ判定。
@@ -107,7 +107,7 @@ bool SSAOPass::IsEnabled(const RenderPassContext& ctx) const
     return ctx.ssaoEnabled;
 }
 
-void SSAOPass::Execute(PassResources&, RenderPassContext& ctx)
+void SSAOPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteSSAOPass(ctx);

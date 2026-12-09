@@ -19,6 +19,7 @@
 #include <optional>
 #include <chrono>
 #include <Core/Profiler/ProfileScope.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::renderer {
 namespace {
@@ -67,7 +68,7 @@ void GatherObjectItems(const RenderInputs& input, const RenderObject& object, fl
 
 /// @brief 描くメッシュ項目を集める。見えない物体は除く。DETAILED なら可視判定の時間を測る。
 template<bool DETAILED>
-void GatherForwardOpaque(RenderPassContext& ctx, const RenderInputs& input, ForwardLists& lists, ForwardTimings& timings)
+void GatherForwardOpaque(RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInputs& input, ForwardLists& lists, ForwardTimings& timings)
 {
     // 同じ距離のときの順序が以前と変わらないよう、静的な物を先に、スキンドを後に集める。
     for (bool skinned : { false, true }) {
@@ -78,13 +79,13 @@ void GatherForwardOpaque(RenderPassContext& ctx, const RenderInputs& input, Forw
             if (!skinned && !HasColorGeometry(input.items[object.firstItem])) {
                 continue;
             }
-            ++ctx.statsTotalObjects;
+            ++out.statsTotalObjects;
             std::chrono::steady_clock::time_point visibilityBegin;
             if constexpr (DETAILED) {
                 visibilityBegin = std::chrono::steady_clock::now();
             }
             // 物体が見えるか (視錐台・距離・遮蔽による判定) を調べる。
-            const bool visible = IsRenderObjectVisible(ctx, object);
+            const bool visible = IsRenderObjectVisible(ctx, out, object);
             if constexpr (DETAILED) {
                 timings.cullingMs += ElapsedMs(visibilityBegin);
             }
@@ -97,7 +98,8 @@ void GatherForwardOpaque(RenderPassContext& ctx, const RenderInputs& input, Forw
 
 /// @brief 一覧を提出するときの共通の入力。
 struct ForwardSubmitScope {
-    RenderPassContext& ctx; ///< 描画の文脈。
+    RenderViewInputs& ctx; ///< 描画の文脈。
+    RenderPassOutputs& out; ///< 統計と提出数の書き込み先。
     const RenderInputs& input; ///< 描画データ。
     ResourceHandle<StructuredBufferTag> arguments; ///< GPU 遮蔽の描画引数。無効なら使わない。
     std::optional<DrawCall> bindings; ///< 全メッシュ共通の結び付け。最初の 1 回だけ作る。
@@ -109,6 +111,7 @@ template<bool DETAILED>
 void SubmitForwardEntry(ForwardSubmitScope& scope, const Entry& entry)
 {
     auto& ctx = scope.ctx;
+    auto& out = scope.out;
     if (!entry.item->material.valid || !entry.item->material.shader.IsValid()) {
         return;
     }
@@ -126,12 +129,12 @@ void SubmitForwardEntry(ForwardSubmitScope& scope, const Entry& entry)
         uploaded = std::chrono::steady_clock::now();
     }
     auto draw = ForwardDrawWithBindings(ctx, *entry.object, *entry.item, *scope.bindings);
-    (void)BindMeshOcclusionArguments(ctx, scope.input, entry.item - scope.input.items.data(), scope.arguments, draw);
+    (void)BindMeshOcclusionArguments(ctx, out, scope.input, entry.item - scope.input.items.data(), scope.arguments, draw);
     std::chrono::steady_clock::time_point prepared;
     if constexpr (DETAILED) {
         prepared = std::chrono::steady_clock::now();
     }
-    SubmitCounted(ctx, draw);
+    SubmitCounted(ctx, out, draw);
     if constexpr (DETAILED) {
         const auto submitted = std::chrono::steady_clock::now();
         scope.timings.objectUploadMs += std::chrono::duration<double, std::milli>(uploaded - begin).count();
@@ -151,7 +154,7 @@ void SubmitForwardEntries(ForwardSubmitScope& scope, const std::vector<Entry>& e
 
 }
 
-void ExecuteForwardPasses(RenderPassContext& ctx)
+void ExecuteForwardPasses(RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // Forward 描画 (材質のシェーダーが、ライティングまで 1 回で計算して色を描く方式) の不透明パス。HDR バッファへ直接、不透明な物を描く。
     // 見えるメッシュを集めて、描画キューと距離で並べ、順に提出する。Forward 方式のフレームでは、描画の中心となるパス。
@@ -172,16 +175,16 @@ void ExecuteForwardPasses(RenderPassContext& ctx)
     UpdatePunctualShadowConstants(ctx);
     // 静的なメッシュとスキンド (骨で変形する) メッシュを、別々の一覧に集める。
     ForwardLists lists;
-    ForwardSubmitScope scope{ctx, input, arguments, std::nullopt, {}};
+    ForwardSubmitScope scope{ctx, out, input, arguments, std::nullopt, {}};
     // 詳細な計測が要求されているときだけ、段階ごとの時間も測る。DETAILED というテンプレート引数で、計測しないときは時計を呼ぶコードが丸ごと無くなる。
     const bool detailed = profiler::Profiler::IsEnabled()
         && profiler::Profiler::GetRequestedCaptureFilter().scope == "ForwardOpaque";
     const auto gatherProfile = profiler::Profiler::BeginScope({"ForwardOpaque::Gather", "Rendering"});
     if (detailed) {
-        GatherForwardOpaque<true>(ctx, input, lists, scope.timings);
+        GatherForwardOpaque<true>(ctx, out, input, lists, scope.timings);
     }
     else {
-        GatherForwardOpaque<false>(ctx, input, lists, scope.timings);
+        GatherForwardOpaque<false>(ctx, out, input, lists, scope.timings);
     }
     profiler::Profiler::EndScope(gatherProfile);
     // 描画キューの番号順に並べ、同じ番号の中では手前 (カメラに近い) から奥へ並べる。手前を先に描くと、奥の画素が深度テストで省かれ、塗りつぶしの無駄が減る。
@@ -208,12 +211,12 @@ void ExecuteForwardPasses(RenderPassContext& ctx)
     // 最後に、インスタンシングで描く物と、繊維 (風で揺れる細い物) を描く。Hi-Z (遮蔽判定用の深度の階層) があれば、隠れたインスタンスを省くために渡す。
     const auto hierarchy = ReadViewGpuHiZ(ctx);
     if (hierarchy.depths.IsValid()) {
-        ExecuteInstanceForward(ctx, hierarchy);
+        ExecuteInstanceForward(ctx, out, hierarchy);
     }
     else {
-        ExecuteInstanceForward(ctx);
+        ExecuteInstanceForward(ctx, out);
     }
-    ExecuteFiberPass(ctx);
+    ExecuteFiberPass(ctx, out);
     if (detailed) {
         // これらの合計値は、診断用の集計。段階の時間は重なり合っており (可視判定は収集の中に含まれる)、描画ごとの時計の呼び出しが、この実行の時間に影響する。
         profiler::Profiler::PushSample({"ForwardOpaque::CullingAggregate", "Rendering"}, scope.timings.cullingMs);
@@ -223,7 +226,7 @@ void ExecuteForwardPasses(RenderPassContext& ctx)
     }
 }
 
-void ForwardOpaquePass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
+void ForwardOpaquePass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
 {
     // 影・ライトクッキーを読み、HDR へ書くことを宣言する。GPU 遮蔽を使うときは Hi-Z と間接引数も読む。
     builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS).Write(resname::HDR);
@@ -241,7 +244,7 @@ void ForwardOpaquePass::Setup(PassBuilder& builder, const RenderPassContext& ctx
     }
 }
 
-void ForwardOpaquePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void ForwardOpaquePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 不透明メッシュ・インスタンシング・繊維の描画で使う PSO を要求する。
     RequestForwardOpaquePipelines(sink, ctx);
@@ -249,9 +252,9 @@ void ForwardOpaquePass::RequestPipelines(PipelineRequestSink& sink, const Render
     RequestFiberColorPipelines(sink, ctx);
 }
 
-void ForwardOpaquePass::Execute(PassResources&, RenderPassContext& ctx)
+void ForwardOpaquePass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // Forward の不透明描画を実行する。
-    ExecuteForwardPasses(ctx);
+    ExecuteForwardPasses(ctx, out);
 }
 }

@@ -10,7 +10,7 @@
 #include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Rendering/Extraction/Water/RenderWaterExtractor.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Scene/Water/Surface/WaterDepthField.hpp>
@@ -25,7 +25,7 @@
 
 namespace fbzz::scene {
 
-void CollectWaterInputs(RenderPassContext& context, renderer::EffectRenderInputs& output)
+void CollectWaterInputs(RenderViewInputs& context, renderer::EffectRenderInputs& output)
 {
     using namespace water_render_detail;
 

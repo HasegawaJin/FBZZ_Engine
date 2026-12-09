@@ -7,7 +7,8 @@
 #include <Graphics/Features/Pipeline/Geometry/GeometryPipeline.hpp>
 #include <Graphics/Features/Pipeline/Geometry/MeshletDrawHelpers.hpp>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
 #include "Features/Pipeline/View/TaaDepthWitness.hpp"
 #include "Features/Geometry/RenderScenePassHelpers.hpp"
@@ -200,7 +201,7 @@ protected:
     }
     bool Build(const std::shared_ptr<renderer::RenderInputs>& scene,std::vector<uint64_t>& witness)
     {
-        renderer::RenderPassContext context{{},{m_renderer,m_resources,m_camera,m_settings,{},~0u,m_handles}};
+        renderer::RenderViewInputs context{{},{m_renderer,m_resources,m_camera,m_settings,{},~0u,m_handles}};
         context.renderInputs = scene;
         context.width = context.height = 8;
         return renderer::taa_depth_detail::BuildDepthWitness(context,witness);
@@ -294,7 +295,8 @@ TEST_F(TaaDepthWitnessTest, GpuFrustumEstimateKeepsTheFirstCullingReasonWhenOccl
     m_camera.m_far = 10;
     const auto frustum=math::Frustum::FromViewProjection(m_camera.GetViewProjection());
     renderer::OcclusionCuller culler;
-    renderer::RenderPassContext context{{},{m_renderer,m_resources,m_camera,m_settings,{},~0u,m_handles}};
+    renderer::RenderViewInputs context{{},{m_renderer,m_resources,m_camera,m_settings,{},~0u,m_handles}};
+    renderer::RenderPassOutputs outputs;
     context.cameraFrustum = &frustum;
     context.occlusionCuller = &culler;
     context.occlusionCullingEnabled = true;
@@ -302,14 +304,14 @@ TEST_F(TaaDepthWitnessTest, GpuFrustumEstimateKeepsTheFirstCullingReasonWhenOccl
     renderer::PrepareViewOcclusion(context);
     culler.RasterQuad({-3,-3,2},{-3,3,2},{3,3,2},{3,-3,2});
     ASSERT_FALSE(culler.TestAndRaster({0,0,20},0.5f));
-    context.statsTotalObjects=1;
+    outputs.statsTotalObjects=1;
     renderer::RenderObject object;
     object.boundsCenter = {0, 0, 20};
     object.boundsRadius = 0.5f;
-    EXPECT_FALSE(renderer::IsRenderObjectVisible(context,object,true));
-    EXPECT_EQ(context.statsFrustumCulled,1);
-    EXPECT_EQ(context.statsOcclusionCulled,0);
-    EXPECT_EQ(context.statsTotalObjects-context.statsFrustumCulled-context.statsOcclusionCulled,0);
+    EXPECT_FALSE(renderer::IsRenderObjectVisible(context, outputs,object,true));
+    EXPECT_EQ(outputs.statsFrustumCulled,1);
+    EXPECT_EQ(outputs.statsOcclusionCulled,0);
+    EXPECT_EQ(outputs.statsTotalObjects-outputs.statsFrustumCulled-outputs.statsOcclusionCulled,0);
 }
 
 /// @brief Agility package accepts host exports and pinned runtime.

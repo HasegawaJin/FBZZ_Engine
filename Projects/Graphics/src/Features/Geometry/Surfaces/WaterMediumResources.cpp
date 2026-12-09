@@ -47,7 +47,7 @@ void DisableBodies(const std::vector<water_medium::BodyCandidate>& bodies,
     }
 }
 
-void ClearPreparedState(RenderPassContext& ctx, RenderViewResources& viewTargets)
+void ClearPreparedState(RenderViewInputs& ctx, RenderViewResources& viewTargets)
 {
     // 前のフレームの水中の媒質の準備結果を、すべて消して初期状態に戻す。このビューのアトラスと境界のテクスチャの参照だけは、先に設定する。
     ctx.waterMediumPlanned = false;
@@ -125,7 +125,7 @@ void ReportDisabledOwners(const RenderViewResources& viewTargets,
 
 } // namespace
 
-bool PrepareWaterMediumResources(RenderPassContext& ctx, RenderViewResources& viewTargets)
+bool PrepareWaterMediumResources(RenderViewInputs& ctx, RenderViewResources& viewTargets)
 {
     // フレームの描画準備で、水中の媒質 (水の濁り・吸収・コースティクス) の描画に必要な資源を作る。成功したら真を返す。
     // 水域の候補を集め、見えるものだけに絞り、表 (GPU バッファ) とアトラス・境界のテクスチャを用意する。どこかで失敗したら、該当する水域を無効にして、媒質の描画を使わない。

@@ -10,7 +10,7 @@
 #include <Engine/Scene/Components/Lighting/ReflectionProbeComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <array>
@@ -153,7 +153,7 @@ thread_local uint64_t s_materialDemandDepth = 0;
 
 }
 
-MaterialDemandTraceScope::MaterialDemandTraceScope(const RenderPassContext& context)
+MaterialDemandTraceScope::MaterialDemandTraceScope(const RenderViewInputs& context)
 {
     const auto& config = MaterialDemandConfig();
     if (config.path.empty()) {
@@ -253,7 +253,7 @@ MaterialDemandTraceScope::~MaterialDemandTraceScope()
     }
 }
 
-void MaterialDemandTraceScope::Complete(const RenderPassContext& context)
+void MaterialDemandTraceScope::Complete(const RenderViewInputs& context)
 {
     if (!m_row) {
         return;

@@ -17,7 +17,7 @@
 namespace fbzz::renderer {
 namespace {
 
-ParticleOverdrawStats ReadParticleOverdrawStats(RenderPassContext& context, ResourceHandle<RenderTargetTag> target)
+ParticleOverdrawStats ReadParticleOverdrawStats(RenderViewInputs& context, ResourceHandle<RenderTargetTag> target)
 {
     // 重なり枚数を数えたレンダーターゲットを CPU へ読み戻し、統計 (被覆率・平均枚数など) を計算する関数。読み戻しを伴うので、診断のときだけ使う。
     std::vector<float> counts;
@@ -31,7 +31,7 @@ ParticleOverdrawStats ReadParticleOverdrawStats(RenderPassContext& context, Reso
 
 } // namespace
 
-void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
+void ExecuteParticleOverdrawPass(RenderViewInputs& ctx)
 {
     // パーティクルのオーバードロー (同じ画素に何枚の粒子が重なっているか) を可視化するパス。診断のための機能で、設定で有効にしたときだけ動く。
     // 粒子を数える専用のシェーダーで 1 枚ずつ加算して枚数を数え、結果を色 (ヒートマップ) にして HDR バッファーへ出す。
@@ -115,13 +115,13 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
     renderer.Submit(heatmap, resources);
 }
 
-void ParticleOverdrawPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void ParticleOverdrawPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // 重なり表示のパスは、HDR バッファーを読み書きし、粒子の描画記録 (あれば) を読むことを宣言する。
     builder.ReadWrite(resname::HDR).ReadBlackboardIfWritten(bbkey::PARTICLE_VIEW_DRAWS);
 }
 
-void ParticleOverdrawPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void ParticleOverdrawPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 重なり表示のパスで使う PSO を、描画前に作らせる。シェーダーが未読み込みなら読み込む。
     const auto& h = ctx.handles;
@@ -144,13 +144,13 @@ void ParticleOverdrawPass::RequestPipelines(PipelineRequestSink& sink, const Ren
     }
 }
 
-bool ParticleOverdrawPass::IsEnabled(const RenderPassContext& ctx) const
+bool ParticleOverdrawPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     // 重なり表示の設定が有効なときだけ、このパスを動かす。
     return ctx.settings.particleOverdrawView;
 }
 
-void ParticleOverdrawPass::Execute(PassResources&, RenderPassContext& ctx)
+void ParticleOverdrawPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // パス実行の入口。実処理は ExecuteParticleOverdrawPass に任せる。
     ExecuteParticleOverdrawPass(ctx);

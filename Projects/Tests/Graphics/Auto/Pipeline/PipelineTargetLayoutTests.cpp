@@ -8,7 +8,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -55,7 +55,7 @@ protected:
     r::Camera m_camera; ///< 描画に使うカメラ。
     r::RenderSettings m_settings; ///< 既定の描画設定。
     r::RenderPassHandles m_handles; ///< パスが引くハンドルの束。
-    r::RenderPassContext m_context{{}, {m_device, m_resources, m_camera, m_settings, {}, ~0u, m_handles}}; ///< 検証するパスへ渡す文脈。
+    r::RenderViewInputs m_context{{}, {m_device, m_resources, m_camera, m_settings, {}, ~0u, m_handles}}; ///< 検証するパスへ渡す文脈。
 };
 
 } // namespace

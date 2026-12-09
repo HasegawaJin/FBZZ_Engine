@@ -18,7 +18,7 @@ namespace fbzz::renderer::instancing {
 /// @param[in] frustum カメラまたはライトの視錐台。平面だけをビュー入力へ写す。
 /// @param[in] shadow 影の描画か。影では小物カリングと CPU 遮蔽を無効にし、植生の影の詳細度上限を使う。
 /// @return 視錐台・距離・LOD・植生の上限を詰めたビュー入力。
-[[nodiscard]] InstanceView MakeInstanceView(const RenderPassContext& ctx,const RenderInstanceInput& input,
+[[nodiscard]] InstanceView MakeInstanceView(const RenderViewInputs& ctx,const RenderInstanceInput& input,
     const math::Frustum& frustum,bool shadow);
 
 /// @brief 視錐台の 6 平面をビュー入力へ写す。
@@ -72,5 +72,5 @@ void ConfigureShadowLod(InstanceView& view, const InstanceShadowView& light, boo
 /// @param[in,out] ctx 統計の加算先。
 /// @param[in] result 棄却理由。VISIBLE なら何もしない。
 /// @param[in] count 棄却された配置数。
-void CountRejected(RenderPassContext& ctx,VisibilityResult result,int count);
+void CountRejected(RenderViewInputs& ctx, RenderPassOutputs& out,VisibilityResult result,int count);
 } // namespace fbzz::renderer::instancing

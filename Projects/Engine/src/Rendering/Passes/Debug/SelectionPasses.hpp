@@ -14,9 +14,10 @@
 
 namespace fbzz::renderer { struct RenderSettings; }
 
+namespace fbzz::renderer { struct RenderPassOutputs; }
 namespace fbzz::scene {
 
-struct RenderPassContext;
+struct RenderViewInputs;
 class GameObject;
 
 /// @note 選択オブジェクトのシルエット。
@@ -24,9 +25,9 @@ class GameObject;
 class SelectionMaskPass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "SelectionMask"; }
-    FBZZ_ENGINE_API void Setup(renderer::PassBuilder& builder, const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API void Setup(renderer::PassBuilder& builder, const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 /// @note 描画パスは選択リストの不変スナップショットを読み、大量選択時の所属判定を描画間で共有する。
@@ -63,7 +64,7 @@ private:
 };
 
 /// @note PassResources を先頭で受ける理由: RT は «申告した名前» からしか引けない。ctx.handles を直接触れる限り、申告と束縛は別々に書き換えられてしまう。
-FBZZ_ENGINE_API void ExecuteSelectionMaskPass(renderer::PassResources& res, RenderPassContext& ctx);
-FBZZ_ENGINE_API void ExecuteSelectionOutlinePass(renderer::PassResources& res, RenderPassContext& ctx);
+FBZZ_ENGINE_API void ExecuteSelectionMaskPass(renderer::PassResources& res, RenderViewInputs& ctx, renderer::RenderPassOutputs& out);
+FBZZ_ENGINE_API void ExecuteSelectionOutlinePass(renderer::PassResources& res, RenderViewInputs& ctx);
 
 } // namespace fbzz::scene

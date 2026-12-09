@@ -6,6 +6,7 @@
 
 #include <Graphics/Features/Geometry/VelocityResources.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include "RenderScenePassHelpers.hpp"
 #include "GeometryPipelineRequests.hpp"
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
@@ -57,7 +58,8 @@ bool SameMatrix(const math::Matrix4& a, const math::Matrix4& b)
 
 /// @brief 速度パスの共通入力。
 struct VelocityScope {
-    RenderPassContext& ctx; ///< 描画の文脈。
+    RenderViewInputs& ctx; ///< 描画の文脈。
+    RenderPassOutputs& out; ///< 統計と提出数の書き込み先。
     const RenderInputs& input; ///< 描画データ。
     ResourceHandle<PipelineStateTag> opaquePSO; ///< 不透明の描画設定。
     ResourceHandle<TextureTag> sceneDepth; ///< シーンの深度テクスチャ。
@@ -103,7 +105,7 @@ void DrawVelocityAlphaItem(const VelocityScope& scope, InstanceBatcher& batcher,
     dc.constantBuffers[cb::OBJECT] = h.objectCB;
     dc.constantBuffers[cb::MATERIAL] = velocity.velocityMaterialCB;
     dc.textures[srv::ALBEDO] = item.material.textures[srv::ALBEDO];
-    SubmitCounted(scope.ctx, dc);
+    SubmitCounted(scope.ctx, scope.out, dc);
     batcher.InvalidateObjectConstants();
 }
 
@@ -178,13 +180,13 @@ void DrawSkinnedVelocityItems(const VelocityScope& scope, const RenderObject& ob
         dc.constantBuffers[cb::SKINNING] = gpuHistory ? ResourceHandle<ConstantBufferTag>{} : object.skinningPalette;
         dc.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
         dc.textures[srv::DEPTH] = scope.sceneDepth;
-        SubmitCounted(scope.ctx, dc);
+        SubmitCounted(scope.ctx, scope.out, dc);
     }
 }
 
 } // namespace
 
-void ExecuteVelocityPass(RenderPassContext& ctx)
+void ExecuteVelocityPass(RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 速度パス。各画素が前フレームからどれだけ画面上を動いたか (速度ベクトル) を、専用のテクスチャへ書く。
     // TAA (時間方向のアンチエイリアス) やモーションブラーが、この速度を読んで前フレームの画素を探す。本描画の後に実行される。
@@ -210,19 +212,19 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
     resources.Update(h.frameCB, &frameData, sizeof(PerFrameCB));
 
     // 速度は不透明の描画設定 (PSO) で描く。深度テクスチャは、シーンの深度を参照する。
-    const VelocityScope scope{ctx, SceneInput(ctx),
+    const VelocityScope scope{ctx, out, SceneInput(ctx),
         GetOrCreateMaterialPSO(resources, renderer::BlendMode::OPAQUE_BLEND, false),
         resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR))};
 
     // 本描画パスと同じ物体をもう一度判定するので、カリング統計はパスを抜けるときに打ち消す。
     // 本描画と同じ物体の可視判定をもう一度行うので、カリングの統計がパスの終了時に打ち消されるようにする (数えると 2 倍になるため)。
-    const CullStatsRollback rollback(ctx);
+    const CullStatsRollback rollback(out);
 
     // 速度を描くのは «動いた物体» だけなので、束ねられるのは同じメッシュが揃って動いて
     // いるとき (回る歯車・同じ動きの群れ) に限られる。
     /// @see Docs/design/gpu-instancing.md
     // インスタンシング (同じメッシュをまとめて 1 回の命令で描く) のバッチ処理器。動いた物体だけを描くので、まとまるのは同じメッシュが揃って動くときだけ。
-    InstanceBatcher batcher(ctx, h.velocityShader,
+    InstanceBatcher batcher(ctx, out, h.velocityShader,
                             ctx.settings.gpuInstancing
                                 ? h.velocityInstancedShader
                                 : renderer::ResourceHandle<renderer::ShaderTag>{},
@@ -230,7 +232,7 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
 
     // スキンドでない物体を順に処理する。ワールド行列が前フレームと同じ (動いていない) 物体は、速度が 0 なので描かない。
     for (const auto& object : scope.input.Objects()) {
-        if (object.skinned || !MatchesView(ctx, object) || !IsRenderObjectVisible(ctx, object)) {
+        if (object.skinned || !MatchesView(ctx, object) || !IsRenderObjectVisible(ctx, out, object)) {
             continue;
         }
         if (SameMatrix(object.world, object.previousWorld)) {
@@ -245,8 +247,8 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
     // スキンドメッシュ
     // world が静止していても風だけで繊維が動く。土台の SameMatrix 判定とは独立して提出する。
     // インスタンシングで描く物と、繊維 (風で揺れる細い物) の速度を描く。繊維は、ワールド行列が静止していても風で動くので、土台の判定とは別に描く。
-    ExecuteInstanceVelocity(ctx);
-    ExecuteFiberVelocityPass(ctx);
+    ExecuteInstanceVelocity(ctx, out);
+    ExecuteFiberVelocityPass(ctx, out);
     resources.Update(h.frameCB, &frameData, sizeof(frameData));
 
     // スキンドメッシュの速度を描く。前フレームの骨の位置が必要なので、前フレームのスキニング情報が有効な物体だけが対象。
@@ -256,20 +258,20 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
 
     for (const auto& object : scope.input.Objects()) {
         if (!object.skinned || !MatchesView(ctx, object) || !object.previousSkinningValid ||
-            !IsRenderObjectVisible(ctx, object)) {
+            !IsRenderObjectVisible(ctx, out, object)) {
             continue;
         }
         DrawSkinnedVelocityItems(scope, object);
     }
 }
 
-void VelocityPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void VelocityPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // HDR を読み、速度テクスチャへ書くことを宣言する。
     builder.Read(resname::HDR).Write(resname::VELOCITY).WriteBlackboard(bbkey::VELOCITY_WRITTEN);
 }
 
-void VelocityPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void VelocityPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 速度パスが使う PSO を要求する。通常・インスタンシング・スキンドは、同じ不透明の PSO の記述を共有する。
     const auto& h = ctx.handles;
@@ -313,9 +315,9 @@ void VelocityPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassC
     }
 }
 
-void VelocityPass::Execute(PassResources&, RenderPassContext& ctx)
+void VelocityPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 速度パスを実行する。
-    ExecuteVelocityPass(ctx);
+    ExecuteVelocityPass(ctx, out);
 }
 } // namespace fbzz::renderer

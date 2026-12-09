@@ -8,7 +8,7 @@
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Features/Pipeline/Capture/DirectionalShadowBake.hpp>
 #include <Graphics/Frame/Culling/OcclusionCuller.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <algorithm>
@@ -159,7 +159,7 @@ bool AccumulatePatchMaxHeight(const NearPatchSource& source, int lod, const Near
     return true;
 }
 
-bool NearPlaneAboveTerrainHeightField(RenderPassContext& ctx, const TerrainHeightFieldProof& proof, const NearFootprint& footprint)
+bool NearPlaneAboveTerrainHeightField(RenderViewInputs& ctx, const TerrainHeightFieldProof& proof, const NearFootprint& footprint)
 {
     // カメラの近クリップ面 (これより手前は描かれない面) の範囲が、地形の表面より確実に上にあるかを調べる。上にあれば、カメラは地形の中に潜っていないので、地形を遮蔽物として使ってよい。
     // 近クリップ面の XZ の範囲に重なる地形の三角形をすべて調べ、その高さの最大値より、近クリップ面の最下点が上かを返す。調べきれないときは、安全側として偽を返す。
@@ -193,7 +193,7 @@ bool NearPlaneAboveTerrainHeightField(RenderPassContext& ctx, const TerrainHeigh
 
 /// 近クリップ面の 4 隅をワールド空間へ戻し、範囲の最小値・最大値を求める。両側へ 0.01 [m] ずつ余白を足す。
 /// 4 隅のどれかが有限でなければ false を返す。
-bool ComputeNearFootprint(const RenderPassContext& ctx, const math::Matrix4& projection, const math::Matrix4& inverseView, NearFootprint& out)
+bool ComputeNearFootprint(const RenderViewInputs& ctx, const math::Matrix4& projection, const math::Matrix4& inverseView, NearFootprint& out)
 {
     out.low = {INFINITY, INFINITY, INFINITY};
     out.high = {-INFINITY, -INFINITY, -INFINITY};
@@ -211,7 +211,7 @@ bool ComputeNearFootprint(const RenderPassContext& ctx, const math::Matrix4& pro
 }
 
 /// 射影行列が、ずれ・傾きのない通常の透視投影の形かを返す (0 であるべき成分が 0 で、対角が正)。
-bool IsStandardPerspective(const RenderPassContext& ctx, const math::Matrix4& projection)
+bool IsStandardPerspective(const RenderViewInputs& ctx, const math::Matrix4& projection)
 {
     return ctx.camera.m_near > 0 && ctx.camera.m_far > ctx.camera.m_near
         && projection.m[0][0] > 0 && projection.m[1][1] > 0
@@ -265,7 +265,7 @@ bool AllMatricesFinite(const math::Matrix4& view, const math::Matrix4& inverseVi
 
 /// 面ごとの選択 (カメラ側を向く面だけを書く) が使えるかを確かめる。
 /// 射影行列とビュー行列が通常の透視投影の形で、数値が有限で、ビュー行列が回転だけのときだけ使う。条件に合わなければ、すべての面を書く。
-bool CanSelectFaces(const RenderPassContext& ctx, const math::Matrix4& projection, const math::Matrix4& view, const math::Matrix4& inverseView)
+bool CanSelectFaces(const RenderViewInputs& ctx, const math::Matrix4& projection, const math::Matrix4& view, const math::Matrix4& inverseView)
 {
     return !IsOrthographicProjection(ctx.camera.m_projection)
         && IsStandardPerspective(ctx, projection)
@@ -297,7 +297,7 @@ bool ComputeEyeRange(const math::Vector3& camera, const TerrainVolume& bounds, c
 
 /// 証明済みの列の木をたどり、カメラ側を向く面だけを箱として書き込む作業の状態。
 struct TerrainBoxRasterizer {
-    RenderPassContext& ctx;                 ///< 描画の文脈。occlusionCuller へ描き、視錐台を読む。
+    RenderViewInputs& ctx;                 ///< 描画の文脈。occlusionCuller へ描き、視錐台を読む。
     const TerrainHeightFieldProof& proof;   ///< 列の木 (地形の証明)。
     math::Vector3 camera;                   ///< カメラの位置 (ワールド) [m]。
     bool inside = false;                    ///< カメラが地形全体の XZ の範囲の中にあるか。
@@ -416,7 +416,7 @@ struct TerrainBoxRasterizer {
 
 /// @note 連続した高さ場の上から列 (高さの柱) の中へ入る視線は、列より手前で必ず実際の地表を横切る。穴・段差・近クリップ面との交差は、この性質が成り立たないので、証明の対象にしない。
 /// @see https://www.pbr-book.org/4ed/Shapes/Basic_Shape_Interface Conservative bounds must enclose the represented surface.
-bool RasterTerrainHeightField(RenderPassContext& ctx)
+bool RasterTerrainHeightField(RenderViewInputs& ctx)
 {
     // 平行投影 (正射影) では視線が平行で、1 点から広がらないので、ここで使う証明が成り立たない。使わず偽を返す。
     // TerrainHeightFieldProof が作る「列の木構造」を、カメラに近い側から順に調べ、見えている列だけを箱として書く。三角形を 1 つずつ書くより少ない処理で済む。

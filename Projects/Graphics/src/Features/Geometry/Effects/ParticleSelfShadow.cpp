@@ -10,7 +10,7 @@
 
 namespace fbzz::renderer::particle_draw {
 
-bool PrepareParticleSelfShadowTarget(RenderPassContext& ctx, bool& inoutClearedThisPass)
+bool PrepareParticleSelfShadowTarget(RenderViewInputs& ctx, bool& inoutClearedThisPass)
 {
     // 自己影 (粒子の塊が、自分自身に落とす影) の準備をする関数。光源から見た粒子の密度を積むテクスチャを、そのパスで 1 回だけクリアし、光源側のカメラ定数を書く。
     // 必要なシェーダー・テクスチャ・定数バッファーがそろっていれば true。
@@ -53,7 +53,7 @@ bool PrepareParticleSelfShadowTarget(RenderPassContext& ctx, bool& inoutClearedT
 /// @brief メモリを二重に持つことになるのでこの近似を採る)。
 void AccumulateParticleSelfShadowDensity(const RenderParticleInput& emitter, int quadCount,
                                          renderer::ResourceHandle<renderer::BufferTag> vertexBuffer,
-                                         RenderPassContext& ctx)
+                                         RenderViewInputs& ctx)
 {
     // エミッター 1 つぶんの粒子を、光源から見た密度のテクスチャへ描き足す (加算) 関数。粒子が重なるほど値が大きくなり、光が通りにくい (影が濃い) 部分を表す。
     auto& resources = ctx.resources;

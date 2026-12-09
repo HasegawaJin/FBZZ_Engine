@@ -6,7 +6,7 @@
 #include "RenderLightExtraction.hpp"
 #include <Graphics/Frame/Constants/PunctualShadowConstantsCB.hpp>
 #include <Graphics/Frame/View/CubemapFaces.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <algorithm>
 #include <array>
 #include <bit>

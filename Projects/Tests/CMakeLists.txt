@@ -329,7 +329,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Rendering/Resources/HostResourceBindingTests.cpp
         Engine/Auto/Rendering/Extraction/SceneReleaseNotifierTests.cpp
         Engine/Auto/Rendering/Extraction/DirectionalShadowBakeOwnerTests.cpp
-        Engine/Auto/Rendering/Passes/EngineRenderPassContextNarrowingTests.cpp
+        Engine/Auto/Rendering/Passes/EngineRenderViewInputsNarrowingTests.cpp
         Engine/Auto/Scene/UI/UIInteractionTests.cpp
         Engine/Auto/Asset/Flipbook/FlipbookMotionVectorEncodingTests.cpp
         Engine/Auto/Asset/Flipbook/FlipbookMotionVectorsTests.cpp
@@ -716,7 +716,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Pipeline/PipelineRequestTests.cpp
         Graphics/Auto/Pipeline/PipelineTargetLayoutTests.cpp
         Graphics/Auto/Pipeline/PassPipelineRequestTests.cpp
-        Graphics/Auto/Pipeline/RenderPassContextNarrowingTests.cpp
+        Graphics/Auto/Pipeline/RenderViewInputsNarrowingTests.cpp
         Graphics/Auto/Pipeline/ResolvedRenderPlanTests.cpp
         Graphics/Auto/RayTracing/RayEnvironmentTests.cpp
         Graphics/Auto/RayTracing/RayExtensionDemandsTests.cpp

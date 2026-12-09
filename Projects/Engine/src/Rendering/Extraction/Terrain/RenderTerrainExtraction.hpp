@@ -12,7 +12,7 @@
 #include <Graphics/RHI/IRenderResourceFactory.hpp>
 
 namespace fbzz::scene {
-struct RenderPassContext;
+struct RenderViewInputs;
 struct TerrainGridComponent;
 }
 
@@ -76,7 +76,7 @@ void RefreshTerrainGeometry(TerrainRenderCache& cache, Scene& scene, const Terra
 void FillTerrainHeightRow(const TerrainComponent& terrain, const TerrainNeighbors& neighbors,
     int firstX, int lastX, int rowZ, float* output, bool canonicalZero = false);
 void PrepareTerrainPatches(TerrainGpuState& gpu, const TerrainComponent& terrain, const TerrainNeighbors& neighbors,
-    renderer::RenderTerrainInput& input, TerrainChunkScratch& scratch, const RenderPassContext& context);
+    renderer::RenderTerrainInput& input, TerrainChunkScratch& scratch, const RenderViewInputs& context);
 TerrainLayerBinding PrepareTerrainLayers(TerrainRenderCache& cache, TerrainGpuState& gpu, TerrainComponent& terrain,
     renderer::ResourceManager& resources);
 bool ApplyTerrainSurfaceMaterial(TerrainRenderCache& cache, const TerrainComponent& terrain, TerrainGpuState& gpu,

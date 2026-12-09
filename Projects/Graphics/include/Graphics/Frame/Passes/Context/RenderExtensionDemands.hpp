@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 /// @note 拡張が決めた値を通常経路のパスが読む。通常経路は、どの拡張が登録されているかを知らない。
-/// @note 値は IRenderExtension::ContributeDemands が埋め、RenderPassContext::extensionDemands に預ける。
+/// @note 値は IRenderExtension::ContributeDemands が埋め、RenderViewInputs::extensionDemands に預ける。
 /// @see Docs/design/graphics-library.md 拡張点 (IRenderExtension)
 #pragma once
 

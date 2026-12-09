@@ -1,10 +1,10 @@
-/// @file    RenderPassContext.hpp
+/// @file    RenderViewInputs.hpp
 /// @brief   Scene の抽出・拡張を Graphics の実行文脈へ接続する。
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #pragma once
 #include <Engine/Rendering/DebugViewSettings.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Physics/Collision/Filtering/Layer.hpp>
 
 namespace fbzz::physics { class World; }
@@ -14,7 +14,7 @@ namespace fbzz::scene {
 class Scene;
 struct RenderSystemUIOptions;
 
-struct RenderPassContext : renderer::RenderPassContext {
+struct RenderViewInputs : renderer::RenderViewInputs {
     Scene& scene; ///< パスの実行中に抽出・参照する Scene の非所有参照。
     /// @note IRenderer 全体への参照は持たない。Engine のパスは commands (記録)・info (問い合わせ)・resourceOps (資源操作)・rayTracing (加速構造) を使う。
     /// @note フレーム制御・GPU 計測・準備済みスキニングの backend 照合が要る組み立て側 (RenderSystem・スキニング準備) は、IRenderer& を引数で別に受け取る。
@@ -32,11 +32,11 @@ struct RenderPassContext : renderer::RenderPassContext {
     /// @param[in] target 最終出力先。
     /// @param[in] mask 描画を許すレイヤーのビット集合。
     /// @param[in] passHandles 当該ビューのパス資源。
-    RenderPassContext(Scene& source, renderer::IRenderer& device, renderer::ResourceManager& manager,
+    RenderViewInputs(Scene& source, renderer::IRenderer& device, renderer::ResourceManager& manager,
                       const renderer::Camera& view, const renderer::RenderSettings& options,
                       renderer::ResourceHandle<renderer::RenderTargetTag> target,
                       fbzz::LayerMask mask, renderer::RenderPassHandles& passHandles)
-        : renderer::RenderPassContext{ {}, { device, manager, view, options, target, mask, passHandles } }, scene(source) {}
+        : renderer::RenderViewInputs{ {}, { device, manager, view, options, target, mask, passHandles } }, scene(source) {}
 };
 
 } // namespace fbzz::scene

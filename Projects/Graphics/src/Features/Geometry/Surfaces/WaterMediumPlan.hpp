@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderWaterInput.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
@@ -124,7 +124,7 @@ struct BodyCandidate {
 /// @param[in] bodies パック対象の水域。
 /// @param[out] rows 画面タイルの行 (上から) ごとのビットマスク。
 /// @return 計算できなければ false。
-[[nodiscard]] bool BuildScreenTileRows(const RenderPassContext& ctx, const std::vector<BodyCandidate>& bodies,
+[[nodiscard]] bool BuildScreenTileRows(const RenderViewInputs& ctx, const std::vector<BodyCandidate>& bodies,
     ScreenTileRows& rows);
 
 /// @brief 水域の並びから GPU テーブルの行数を数え、行へ詰める。

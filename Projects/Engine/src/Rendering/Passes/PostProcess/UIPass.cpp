@@ -6,14 +6,14 @@
 /// @note 依存してはいけない。Output を ReadWrite するパスとして登録し、ここで明示的に
 /// @note outputRT を束縛する。
 #include "UIPass.hpp"
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::scene {
 
-void UIPass::Execute(renderer::PassResources&, RenderPassContext& context)
+void UIPass::Execute(renderer::PassResources&, RenderViewInputs& context, renderer::RenderPassOutputs&)
 {
     const RenderSystemUIOptions* ui = context.uiOptions;
     if (!ui || !ui->enabled || !ui->context) {

@@ -6,7 +6,7 @@
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Resources/PassResources.hpp>
 #include <Graphics/RHI/IRenderContext.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -62,7 +62,7 @@ void DrawQueuedCommand(renderer::DebugDraw& draw, const ScriptDebugDrawCommand& 
 
 } // namespace
 
-void CaptureScriptGizmos(RenderPassContext& ctx, renderer::DebugDrawCapture& out)
+void CaptureScriptGizmos(RenderViewInputs& ctx, renderer::DebugDrawCapture& out)
 {
     FBZZ_PROFILE_SCOPE("RenderSystem::ScriptGizmos");
     out.Clear();
@@ -142,14 +142,14 @@ void CaptureScriptGizmos(RenderPassContext& ctx, renderer::DebugDrawCapture& out
     ctx.debugDraw->EndCapture();
 }
 
-bool ScriptGizmoPass::IsEnabled(const RenderPassContext&) const
+bool ScriptGizmoPass::IsEnabled(const RenderViewInputs&) const
 {
     return m_layer == renderer::DebugDrawLayer::DepthTested
         ? !(m_capture.depthLines.empty() && m_capture.triangles.empty())
         : !m_capture.overlayLines.empty();
 }
 
-void ScriptGizmoPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void ScriptGizmoPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     // 深度付きは TAA 前の HDR、Overlay は TAA 後の画素中心へ描く。
     const auto viewProjection = m_layer == renderer::DebugDrawLayer::DepthTested

@@ -7,7 +7,7 @@
 #include "ShadowCasterVisibility.hpp"
 #include "../RenderScenePassHelpers.hpp"
 #include <Graphics/Features/Pipeline/Capture/DirectionalShadowBake.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Visibility/InstanceBatch.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
@@ -20,7 +20,7 @@
 
 namespace fbzz::renderer::shadow_detail {
 
-ShadowCasterCollector::ShadowCasterCollector(RenderPassContext& ctx, uint32_t updateMask, const math::Matrix4& sortView,
+ShadowCasterCollector::ShadowCasterCollector(RenderViewInputs& ctx, uint32_t updateMask, const math::Matrix4& sortView,
     const spatial_detail::CandidateBatch* candidates, uint32_t bakedCascadeBit)
     : m_ctx(ctx)
     , m_updateMask(updateMask)
@@ -49,7 +49,7 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
     // 影を落とす物体 (caster) を、影の描画パスの前に集める本体。物体ごとに、どのカスケード・どの点光源の影に映るかをビットマスクで調べ、
     // 映るものだけを outCasters へ追加する。skinned で静的/スキンの別を指定する。
     // 保存しておいた値を、短い名前で取り出す。
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
     const uint32_t updateMask = m_updateMask;
     const math::Matrix4& sortView = m_sortView;
     const spatial_detail::CandidateBatch* candidates = m_candidates;

@@ -6,7 +6,7 @@
 /// @note 表示は操作用 Preview / Scene View 限定。AI capture の評価画像にギズモを写さない。
 /// @see FlowFieldDebugPass.cpp (流れの場はこちらから分けた)
 #include "DebugPasses.hpp"
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
@@ -17,7 +17,7 @@ namespace fbzz::scene {
 
 namespace {
 
-void DrawEmitterShapes(RenderPassContext& ctx)
+void DrawEmitterShapes(RenderViewInputs& ctx)
 {
     constexpr math::Vector4 kShapeColor    = { 0.40f, 0.95f, 0.80f, 1.0f };
     constexpr math::Vector4 kVelocityColor = { 1.00f, 0.72f, 0.30f, 1.0f };
@@ -78,12 +78,12 @@ std::string_view VFXGizmoDebugPass::Name() const
     return "VFXGizmoDebug";
 }
 
-bool VFXGizmoDebugPass::IsEnabled(const RenderPassContext& ctx) const
+bool VFXGizmoDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     return ctx.debugView.showVFXGizmos;
 }
 
-void VFXGizmoDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void VFXGizmoDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     DrawEmitterShapes(ctx);

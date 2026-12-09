@@ -7,7 +7,7 @@
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include "RenderDecalMaterials.hpp"
 #include <Engine/Rendering/Extraction/Effects/RenderDecalExtractor.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Scene/Components/Rendering/DecalComponent.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>

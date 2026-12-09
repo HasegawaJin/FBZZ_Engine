@@ -12,7 +12,7 @@
 /// @note 使い切っていて 3 枚目が無いため HDR 段限定にする。
 #include <Engine/Rendering/Extraction/Effects/RenderCustomPostExtractor.hpp>
 #include <Graphics/Frame/RenderData/EffectRenderInputs.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include "EffectMaterialBinding.hpp"
@@ -134,7 +134,7 @@ void BindCustomPostMaterial(renderer::RenderCustomPostInput& input, const Custom
 
 } // namespace
 
-void CollectCustomPostInputs(RenderPassContext& context, renderer::EffectRenderInputs& output)
+void CollectCustomPostInputs(RenderViewInputs& context, renderer::EffectRenderInputs& output)
 {
     auto& inputs = output.customPost;
     const auto& effects = context.settings.postProcess.customEffects;

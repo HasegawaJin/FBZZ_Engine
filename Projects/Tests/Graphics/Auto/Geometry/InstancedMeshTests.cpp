@@ -38,6 +38,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -222,7 +223,8 @@ protected:
         m_settings.bulkInstanceGpuCulling = mode == 2 || mode == 3 || mode == 5;
         m_settings.geometryDrawMode=mode>=4 ? r::GeometryDrawMode::MESH_SHADER
             : mode==3 ? r::GeometryDrawMode::GPU_INSTANCE_INDIRECT : mode==2 ? r::GeometryDrawMode::GPU_INDIRECT : r::GeometryDrawMode::CPU;
-        r::RenderPassContext ctx{{},{*m_bundle.renderer,*m_resources,m_camera,m_settings,m_target,UINT32_MAX,m_handles}};
+        r::RenderViewInputs ctx{{},{*m_bundle.renderer,*m_resources,m_camera,m_settings,m_target,UINT32_MAX,m_handles}};
+        r::RenderPassOutputs ctxOutputs;
         ctx.renderInputs = scene;
         ctx.width = m_width;
         ctx.height = m_height;
@@ -252,23 +254,23 @@ protected:
             frame.projection = m_camera.GetProjectionMatrix();
             frame.viewProjection = frame.projection * frame.view;
             m_resources->Update(m_handles.frameCB,&frame,sizeof(frame));
-            r::SubmitInstanceShadows(ctx,math::Frustum::FromViewProjection(frame.viewProjection),m_handles.frameCB);
-        } else if (forward) r::ExecuteInstanceForward(ctx);
+            r::SubmitInstanceShadows(ctx, ctxOutputs,math::Frustum::FromViewProjection(frame.viewProjection),m_handles.frameCB);
+        } else if (forward) r::ExecuteInstanceForward(ctx, ctxOutputs);
         else if (hierarchy) {
             EXPECT_TRUE(r::HasTerrainHiZInstanceCandidates(ctx));
-            r::ExecuteInstanceGBuffer(ctx,*hierarchy);
+            r::ExecuteInstanceGBuffer(ctx, ctxOutputs,*hierarchy);
         } else {
-            r::ExecuteInstanceGBuffer(ctx);
+            r::ExecuteInstanceGBuffer(ctx, ctxOutputs);
         }
-        m_uploadBytes = ctx.statsInstanceUploadBytes;
-        m_draws = shadow ? ctx.statsShadowDrawCalls : ctx.statsDrawCalls;
+        m_uploadBytes = ctxOutputs.statsInstanceUploadBytes;
+        m_draws = shadow ? ctxOutputs.statsShadowDrawCalls : ctxOutputs.statsDrawCalls;
         m_stats = {};
-        m_stats.totalObjects = ctx.statsTotalObjects;
-        m_stats.frustumCulled = ctx.statsFrustumCulled;
-        m_stats.distanceCulled = ctx.statsDistanceCulled;
-        m_stats.smallObjectCulled = ctx.statsSmallObjectCulled;
-        m_stats.gpuVisibilityUnknownObjects=ctx.statsGpuVisibilityUnknownObjects;
-        m_stats.occlusionCulled=ctx.statsOcclusionCulled;
+        m_stats.totalObjects = ctxOutputs.statsTotalObjects;
+        m_stats.frustumCulled = ctxOutputs.statsFrustumCulled;
+        m_stats.distanceCulled = ctxOutputs.statsDistanceCulled;
+        m_stats.smallObjectCulled = ctxOutputs.statsSmallObjectCulled;
+        m_stats.gpuVisibilityUnknownObjects=ctxOutputs.statsGpuVisibilityUnknownObjects;
+        m_stats.occlusionCulled=ctxOutputs.statsOcclusionCulled;
     }
     std::vector<float> Read(bool shadow=false,bool depth=false)
     {
@@ -680,8 +682,9 @@ TEST_F(InstancedMeshTest, DirectionalCascadeBatchMatchesFourIndependentMaskedWin
         m_settings.gpuInstancing = gpu;
         m_settings.bulkInstanceGpuCulling = gpu;
         m_settings.geometryDrawMode = gpu ? r::GeometryDrawMode::GPU_INDIRECT : r::GeometryDrawMode::CPU;
-        r::RenderPassContext ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
+        r::RenderViewInputs ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
             m_target, UINT32_MAX, m_handles}};
+        r::RenderPassOutputs ctxOutputs;
         ctx.renderInputs = scene;
         ctx.width = m_width;
         ctx.height = m_height;
@@ -708,8 +711,8 @@ TEST_F(InstancedMeshTest, DirectionalCascadeBatchMatchesFourIndependentMaskedWin
                 cascade.texelWorldSize = light.m_orthoHeight / static_cast<float>(cascade.viewportSize);
         }
         Begin();
-        r::ExecuteShadowPass(ctx);
-        m_draws = ctx.statsShadowDrawCalls;
+        r::ExecuteShadowPass(ctx, ctxOutputs);
+        m_draws = ctxOutputs.statsShadowDrawCalls;
         End();
         return Read(true, true);
     };
@@ -839,8 +842,9 @@ TEST_F(InstancedMeshTest, ConflictingInstanceIdentityKeepsBothShapesInOneShadowB
     m_settings.shadowEnabled = true;
     m_settings.gpuInstancing = false;
     const auto render = [&] {
-        r::RenderPassContext ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
+        r::RenderViewInputs ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
             m_target, UINT32_MAX, m_handles}};
+        r::RenderPassOutputs ctxOutputs;
         ctx.renderInputs = scene;
         ctx.Lighting().shadowCascadeCount = 1;
         ctx.resourceRegistry.BindTarget("ShadowMap", m_shadow);
@@ -851,7 +855,7 @@ TEST_F(InstancedMeshTest, ConflictingInstanceIdentityKeepsBothShapesInOneShadowB
         view.eyePos = m_camera.m_position;
         view.viewportSize = m_width;
         Begin();
-        r::ExecuteShadowPass(ctx);
+        r::ExecuteShadowPass(ctx, ctxOutputs);
         End();
         return Read(true, true);
     };
@@ -1294,20 +1298,21 @@ TEST_F(InstancedMeshTest, GpuVisibilityCandidatesStayUnknownAndPrepassRollbackRe
     EXPECT_EQ(m_stats.KnownVisibleObjects(),0);
 
     Begin();
-    r::RenderPassContext ctx{{},{*m_bundle.renderer,*m_resources,m_camera,m_settings,m_target,UINT32_MAX,m_handles}};
+    r::RenderViewInputs ctx{{},{*m_bundle.renderer,*m_resources,m_camera,m_settings,m_target,UINT32_MAX,m_handles}};
+    r::RenderPassOutputs ctxOutputs;
     ctx.renderInputs = scene;
     ctx.width = m_width;
     ctx.height = m_height;
     ctx.isDeferred = false;
     m_bundle.renderer->SetRenderTarget(m_target,*m_resources);
     {
-        const r::CullStatsRollback rollback(ctx);
-        r::ExecuteInstanceGBuffer(ctx);
-        EXPECT_EQ(ctx.statsGpuVisibilityUnknownObjects,130);
-        EXPECT_EQ(ctx.statsTotalObjects,130);
+        const r::CullStatsRollback rollback(ctxOutputs);
+        r::ExecuteInstanceGBuffer(ctx, ctxOutputs);
+        EXPECT_EQ(ctxOutputs.statsGpuVisibilityUnknownObjects,130);
+        EXPECT_EQ(ctxOutputs.statsTotalObjects,130);
     }
-    EXPECT_EQ(ctx.statsGpuVisibilityUnknownObjects,0);
-    EXPECT_EQ(ctx.statsTotalObjects,0);
+    EXPECT_EQ(ctxOutputs.statsGpuVisibilityUnknownObjects,0);
+    EXPECT_EQ(ctxOutputs.statsTotalObjects,0);
     End();
 }
 

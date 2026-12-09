@@ -12,7 +12,7 @@
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <algorithm>
 #include <cmath>
 
@@ -45,7 +45,7 @@ struct SampleRegion {
 };
 
 /// @brief 選択中の FlowField を囲む箱。選択に FlowField が無ければ false。
-bool ResolveSelectedRegion(RenderPassContext& ctx, SampleRegion& out)
+bool ResolveSelectedRegion(RenderViewInputs& ctx, SampleRegion& out)
 {
     math::Vector3 minP{ 0.0f, 0.0f, 0.0f };
     math::Vector3 maxP{ 0.0f, 0.0f, 0.0f };
@@ -118,12 +118,12 @@ std::string_view FlowSampleDebugPass::Name() const
     return "FlowSampleDebug";
 }
 
-bool FlowSampleDebugPass::IsEnabled(const RenderPassContext& ctx) const
+bool FlowSampleDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     return ctx.debugView.showFlowSamples;
 }
 
-void FlowSampleDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void FlowSampleDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     const std::vector<ActiveFlowField>& fields = *ctx.scene.FlowFrame().fields;
     if (fields.empty()) {

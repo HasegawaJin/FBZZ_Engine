@@ -12,7 +12,7 @@
 #include <Engine/Scene/Fields/FlowFieldEval.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Fluid/Fields/VectorFieldAsset.hpp>
 #include <algorithm>
 #include <array>
@@ -172,12 +172,12 @@ std::string_view FlowFieldDebugPass::Name() const
     return "FlowFieldDebug";
 }
 
-bool FlowFieldDebugPass::IsEnabled(const RenderPassContext& ctx) const
+bool FlowFieldDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     return ctx.debugView.showFlowFields;
 }
 
-void FlowFieldDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void FlowFieldDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     for (EntityID id : ctx.scene.GetEntities<FlowField>()) {

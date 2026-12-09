@@ -4,7 +4,8 @@
 /// @date    2026-12-07
 #include "InstanceVisibility.hpp"
 #include "InstanceLodRules.hpp"
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
 #include <algorithm>
 #include <array>
@@ -41,7 +42,7 @@ uint32_t SourceShadowMinimumLod(const InstanceSource& source,float shadowLodScal
     // 配置元で最も大きい球から、影として描いてよい最小の LOD を返す。境界が有限でなければ制限しない (0)。
     return source.finiteBounds ? ShadowCasterMinimumLod(shadowLodScale,{0,0,0,source.maxActiveRadius}) : 0u;
 }
-InstanceView MakeInstanceView(const RenderPassContext& ctx,const RenderInstanceInput& input,const math::Frustum& frustum,bool shadow)
+InstanceView MakeInstanceView(const RenderViewInputs& ctx,const RenderInstanceInput& input,const math::Frustum& frustum,bool shadow)
 {
     // 配置物 1 セットのための、GPU カリング (と CPU の選別) が使うビュー入力を作る関数。カメラ・画面・距離・LOD・植生の設定をまとめて詰める。
     InstanceView result;
@@ -144,18 +145,18 @@ bool IsVegetationCellOccluded(const VegetationCell& cell, float boundsPadding, c
     return !occlusion->TestAabb(cell.low - padding, cell.high + padding);
 }
 
-void CountRejected(RenderPassContext& ctx,VisibilityResult result,int count)
+void CountRejected(RenderViewInputs& ctx, RenderPassOutputs& out,VisibilityResult result,int count)
 {
     // 除外された配置の数を、除外の理由に応じた統計へ足す。
     switch (result) {
     case VisibilityResult::FRUSTUM_CULLED:
-        ctx.statsFrustumCulled+=count;
+        out.statsFrustumCulled+=count;
         break;
     case VisibilityResult::DISTANCE_CULLED:
-        ctx.statsDistanceCulled+=count;
+        out.statsDistanceCulled+=count;
         break;
     case VisibilityResult::SMALL_OBJECT_CULLED:
-        ctx.statsSmallObjectCulled+=count;
+        out.statsSmallObjectCulled+=count;
         break;
     case VisibilityResult::VISIBLE:
         break;

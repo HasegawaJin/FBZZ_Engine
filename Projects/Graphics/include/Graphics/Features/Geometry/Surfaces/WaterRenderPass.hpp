@@ -5,7 +5,8 @@
 /// @note 共有ノイズ・水中資源・水中アトラス・境界のパスは WaterDetailNoise.hpp / WaterMediumResources.hpp / WaterMediumAtlasPass.hpp / WaterInterfacePass.hpp に分けた。
 #pragma once
 #include <Graphics/Api.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
 namespace fbzz::renderer {
 struct RenderWaterInput;
@@ -15,15 +16,15 @@ struct RenderWaterInput;
 [[nodiscard]] FBZZ_GRAPHICS_API bool ResolveWaterHorizonRectangle(const RenderWaterInput& input, const Camera& camera,
     math::Vector2& outMin, math::Vector2& outMax);
 
-FBZZ_GRAPHICS_API void WaterSelectionMaskSystem(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API void WaterSelectionMaskSystem(RenderViewInputs& ctx, RenderPassOutputs& out);
 
 /// @note IRenderPass 実装 — RenderPipeline::`AddPass<WaterRenderPass>()` で登録する。
 class WaterRenderPass final : public IRenderPass {
 public:
     FBZZ_GRAPHICS_API std::string_view Name() const override;
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
 } // namespace fbzz::renderer

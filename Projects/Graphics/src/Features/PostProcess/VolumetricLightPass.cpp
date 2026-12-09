@@ -7,7 +7,7 @@
 /// @note HDR バッファへ加算合成する。
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/RHI/State/RenderState.hpp>
@@ -53,7 +53,7 @@ struct VolumetricLightResources final : IGpuResourceOwner {
 
 } // namespace
 
-void ExecuteVolumetricLightPass(RenderPassContext& ctx)
+void ExecuteVolumetricLightPass(RenderViewInputs& ctx)
 {
     // 体積光 (ゴッドレイ・光柱。光が空気中のちりに散乱して筋として見える効果) パスの本体。空気中の光と、水中の光の 2 種類を扱う。
     // 画面にどう効くか: 窓や木の隙間から差し込む光の筋が見え、空気の厚みが表現される。水中では水中に差す光の筋になる。
@@ -270,7 +270,7 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
 }
 
 
-void VolumetricLightPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
+void VolumetricLightPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
 {
     // レンダーグラフへの申告: シャドウマップ・各種テクスチャを読み、raw と結果を書き、HDR は読み書きする。
     builder.Read(resname::SHADOW_MAP).Write(resname::VOLUMETRIC_RAW).Write(resname::VOLUMETRIC_RESULT)
@@ -290,7 +290,7 @@ void VolumetricLightPass::Setup(PassBuilder& builder, const RenderPassContext& c
     builder.ReadWrite(resname::HDR);
 }
 
-bool VolumetricLightPass::IsEnabled(const RenderPassContext& ctx) const
+bool VolumetricLightPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     // 体積光を実行するか。レイトレーシング経路や無効設定では実行せず、水中表現の設定や水域の有無に応じて判定する。
     if (ctx.rayPathViewActive || !ctx.settings.IsVolumetricLightActive()) {
@@ -306,7 +306,7 @@ bool VolumetricLightPass::IsEnabled(const RenderPassContext& ctx) const
     return water.lightStrength > 0.0f;
 }
 
-void VolumetricLightPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void VolumetricLightPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 描画の前に必要な PSO を要求する。空気の光を HDR へ足す全画面コピー (加算ブレンド) が対象。
     // 空気の体積光は積分結果を HDR へ加算する全画面コピーで書き足す。
@@ -314,7 +314,7 @@ void VolumetricLightPass::RequestPipelines(PipelineRequestSink& sink, const Rend
     RequestDrawPipeline(sink, owned.copyShader, owned.additivePSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
-void VolumetricLightPass::Execute(PassResources&, RenderPassContext& ctx)
+void VolumetricLightPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteVolumetricLightPass(ctx);

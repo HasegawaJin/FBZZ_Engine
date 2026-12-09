@@ -11,7 +11,8 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/Visibility/GpuGeometrySelection.hpp>
 #include <Graphics/Features/Pipeline/Geometry/MeshletDrawHelpers.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
@@ -32,7 +33,8 @@ void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSourc
     const InstanceSetSelection* selection,OcclusionCuller* occlusion) const
 {
     // 配置物 1 セットの描画を送る関数。GPU カリングの結果があればそれを使い、無ければ CPU で見える配置を選ぶ。そのあと、部品ごとに描画命令を作って送る。
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
+    RenderPassOutputs& out = m_out;
     const InstancePassPlan& plan = m_plan;
     const bool countStatistics = m_countStatistics;
     const auto pass = plan.pass;
@@ -52,16 +54,16 @@ void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSourc
     /// @see Docs/design/instanced-mesh.md カリング統計の完全性。
     if (gpu && countStatistics) {
         const auto& candidates=selection->vegetation;
-        ctx.statsGpuVisibilityUnknownObjects+=static_cast<int>(candidates.partitioned ? candidates.active : source.activeCount);
-        ctx.statsFrustumCulled+=static_cast<int>(candidates.frustum);
-        ctx.statsDistanceCulled+=static_cast<int>(candidates.distance);
-        ctx.statsOcclusionCulled += static_cast<int>(candidates.occluded);
+        out.statsGpuVisibilityUnknownObjects+=static_cast<int>(candidates.partitioned ? candidates.active : source.activeCount);
+        out.statsFrustumCulled+=static_cast<int>(candidates.frustum);
+        out.statsDistanceCulled+=static_cast<int>(candidates.distance);
+        out.statsOcclusionCulled += static_cast<int>(candidates.occluded);
     }
     InstanceCpuSelector::VisibleSlots visible;
     std::array<ResourceHandle<StructuredBufferTag>,4> cpuIds{};
     // GPU カリングを使わない場合は、CPU で見える配置を選ぶ。
     if (!gpu) {
-        visible = InstanceCpuSelector(ctx,input,source,view,m_frustum,occlusion,countStatistics).Select();
+        visible = InstanceCpuSelector(ctx,m_out,input,source,view,m_frustum,occlusion,countStatistics).Select();
     }
     // GPU のインスタンスバッファーがあるなら、LOD ごとの見える配置の番号を、バッファーにして GPU へ書く。シェーダーが、この番号の表で配置を引く。
     if (!gpu && ctx.settings.gpuInstancing && ctx.resources.Get(source.gpu)) {
@@ -82,7 +84,8 @@ void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSourc
 void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
 {
     // 部品 1 つ (1 つのメッシュの 1 つの LOD) の描画命令を組み立てて送る関数。インスタンス描画 (同じメッシュを 1 回の命令で多数描く) ができるなら、GPU 側の配置データを使う。できなければ、配置ごとに 1 回ずつ描く。
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
+    RenderPassOutputs& out = m_out;
     const InstancePassPlan& plan = m_plan;
     const auto pass = plan.pass;
     const auto& part=set.input.parts[partIndex];
@@ -107,15 +110,15 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
         return;
     }
     if (pass==InstancePass::SHADOW) {
-        SubmitCountedShadow(ctx,draw);
+        SubmitCountedShadow(ctx, out,draw);
         return;
     }
     if (plan.UsesForwardShader() && !part.mesh.material.shaderCapabilities.SupportsGBuffer()) {
         FBZZ_PROFILE_SCOPE("InstanceDraw::CustomResidentForward");
-        SubmitCounted(ctx,draw);
+        SubmitCounted(ctx, out,draw);
         return;
     }
-    SubmitCounted(ctx,draw);
+    SubmitCounted(ctx, out,draw);
 }
 
 bool InstanceSetSubmitter::ShouldDrawPart(const SetDraw& set,const RenderInstancePart& part) const
@@ -146,7 +149,7 @@ bool InstanceSetSubmitter::ShouldDrawPart(const SetDraw& set,const RenderInstanc
 
 DrawCall InstanceSetSubmitter::MakeBaseDraw(const SetDraw& set,const RenderInstancePart& part) const
 {
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
     InstanceResources& cache = m_cache;
     const auto pass = m_plan.pass;
     const auto& material=part.mesh.material;
@@ -180,7 +183,7 @@ DrawCall InstanceSetSubmitter::MakeBaseDraw(const SetDraw& set,const RenderInsta
 void InstanceSetSubmitter::BindForwardInputs(DrawCall& draw,const RenderInstancePart& part) const
 {
     // 材質専用のシェーダーと、ライト・影・IBL (空の光) の束縛を足す。標準でない材質で、常駐のシェーダーが用意できなければ、個別描画になるので、一度だけ警告を出す。
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
     InstanceResources& cache = m_cache;
     const auto& material=part.mesh.material;
     const bool standard=material.shaderCapabilities.SupportsGBuffer();
@@ -209,7 +212,7 @@ void InstanceSetSubmitter::BindForwardInputs(DrawCall& draw,const RenderInstance
 void InstanceSetSubmitter::BindCaptureInputs(DrawCall& draw) const
 {
     // 撮影のパスでは、撮影用の影の定数を使い、メインビューの影・画面空間の効果に使うテクスチャを外す。メインビューの影のテクスチャを読むと、撮影の絵が、メインの画面に依存してしまうため。
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
     draw.constantBuffers[cb::SHADOW]=ctx.handles.reflectionProbeCaptureShadowCB;
     BindForwardShadingResources(draw,ctx,true);
     draw.constantBuffers[cb::PUNCTUAL_SHADOW]=ctx.handles.reflectionProbeCapturePunctualCB;
@@ -227,7 +230,7 @@ void InstanceSetSubmitter::BindCaptureInputs(DrawCall& draw) const
 
 bool InstanceSetSubmitter::BindInstancing(const SetDraw& set,const RenderInstancePart& part,uint32_t partIndex,DrawCall& draw) const
 {
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
     const auto* selection = set.selection;
     const bool gpu = selection != nullptr;
     // インスタンス描画ができるか。GPU 側の配置のバッファーとシェーダーがそろい、CPU で選んだときは、見える配置の番号のバッファーもあること。
@@ -250,7 +253,8 @@ bool InstanceSetSubmitter::BindInstancing(const SetDraw& set,const RenderInstanc
 bool InstanceSetSubmitter::TrySubmitClusterPart(const SetDraw& set,const RenderInstancePart& part,uint32_t partIndex,
     const DrawCall& draw,bool instanced) const
 {
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
+    RenderPassOutputs& out = m_out;
     InstanceResources& cache = m_cache;
     const auto pass = m_plan.pass;
     const auto* shadowView = m_plan.shadowView;
@@ -282,7 +286,7 @@ bool InstanceSetSubmitter::TrySubmitClusterPart(const SetDraw& set,const RenderI
         const math::Matrix4 identity = math::Matrix4::Identity();
         const MeshletDrawRequest request{jittered, identity, meshPass, part.mesh, false, ctx.frustumCullingEnabled,
             false, &clusterView, nullptr, &instances};
-        return TrySubmitInstancedClusterDraw(ctx, request, draw);
+        return TrySubmitInstancedClusterDraw(ctx, out, request, draw);
     }
     // インスタンス描画が使えない場合は、配置ごとに、物体の定数を書いて、クラスターのメッシュを 1 つずつ描く。クラスターで描けなかったら、通常の描画を送る。
     auto prototype = draw;
@@ -300,12 +304,12 @@ bool InstanceSetSubmitter::TrySubmitClusterPart(const SetDraw& set,const RenderI
         const MeshletDrawRequest meshRequest{jittered, object.world, meshPass, part.mesh, false,
             ctx.frustumCullingEnabled, false, &clusterView};
         if (TryPrepareMeshletDraw(ctx.resources, ctx.info, ctx.resourceOps, meshRequest, meshDraw)) {
-            SubmitMeshletDraw(ctx, meshDraw, meshPass);
+            SubmitMeshletDraw(ctx, out, meshDraw, meshPass);
         } else if (pass == InstancePass::SHADOW) {
-            SubmitCountedShadow(ctx, prototype);
+            SubmitCountedShadow(ctx, out, prototype);
         }
         else {
-            SubmitCounted(ctx, prototype);
+            SubmitCounted(ctx, out, prototype);
         }
     }
     return true;
@@ -313,7 +317,8 @@ bool InstanceSetSubmitter::TrySubmitClusterPart(const SetDraw& set,const RenderI
 
 void InstanceSetSubmitter::SubmitIndividually(const SetDraw& set,const RenderInstancePart& part,DrawCall& draw) const
 {
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
+    RenderPassOutputs& out = m_out;
     const auto pass = m_plan.pass;
     const auto& material=part.mesh.material;
     const auto& source = set.source;
@@ -344,9 +349,9 @@ void InstanceSetSubmitter::SubmitIndividually(const SetDraw& set,const RenderIns
         object.objectParams.y = set.cardWireframe;
         ctx.resources.Update(ctx.handles.objectCB,&object,sizeof(object));
         if (pass==InstancePass::SHADOW) {
-            SubmitCountedShadow(ctx,draw);
+            SubmitCountedShadow(ctx, out,draw);
         } else {
-            SubmitCounted(ctx,draw);
+            SubmitCounted(ctx, out,draw);
         }
     }
 }

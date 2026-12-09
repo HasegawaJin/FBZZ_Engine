@@ -16,8 +16,8 @@ public:
     RayGameReconstructionPass(RayPathViewResources& state, ResourceHandle<ShaderTag> shader, bool spatial)
         : m_state(state), m_shader(shader), m_spatial(spatial) {}
     std::string_view Name() const override { return m_spatial ? passname::RAY_GAME_SPATIAL : passname::RAY_GAME_TEMPORAL; }
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& context) override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& context) const override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&) override;
 private:
     RayPathViewResources& m_state;  ///< ビューのパストレース資源 (非所有)。
     ResourceHandle<ShaderTag> m_shader;  ///< 再構築のシェーダー。

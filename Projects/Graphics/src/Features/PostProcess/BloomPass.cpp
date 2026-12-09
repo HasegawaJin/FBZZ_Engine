@@ -9,7 +9,7 @@
 /// @note させるしかないため。段を積み面積でにじませると彩度を保ったまま光って見せられる。
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <algorithm>
@@ -32,7 +32,7 @@ struct BloomImage {
 /// 段ごとに「どのテクスチャから読み、どの大きさのテクスチャへ書くか」だけが違うので、共通の処理をここに集めている。
 /// 呼ばれる時期: ExecuteBloomPass の中で、ダウンサンプル・アップサンプル・全解像度化の各段から呼ばれる。
 /// 引数: applyThreshold は「輝度の閾値を掛けるか」(最初の 1 段だけ true)、add が有効なら読み込んだ値を結果に足す。
-void BloomStep(RenderPassContext& ctx,
+void BloomStep(RenderViewInputs& ctx,
                renderer::ResourceHandle<renderer::ShaderTag> shader,
                const BloomImage& src,
                const BloomImage& dst,
@@ -81,7 +81,7 @@ void BloomStep(RenderPassContext& ctx,
 
 } // namespace
 
-void ExecuteBloomPass(RenderPassContext& ctx)
+void ExecuteBloomPass(RenderViewInputs& ctx)
 {
     // ブルーム (明るい部分が周囲ににじんで光って見える効果) パスの本体。
     // 画面にどう効くか: 太陽・発光する物・ハイライトなど、明るい部分のまわりにやわらかい光のにじみが広がる。
@@ -166,19 +166,19 @@ void ExecuteBloomPass(RenderPassContext& ctx)
 }
 
 
-void BloomPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void BloomPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // レンダーグラフ (パスの読み書きから実行順を決める仕組み) への申告: HDR を読み、BLOOM へ書く。
     builder.Read(resname::HDR).Write(resname::BLOOM);
 }
 
-bool BloomPass::IsEnabled(const RenderPassContext& ctx) const
+bool BloomPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     // 設定でブルームが有効なときだけ実行する。
     return ctx.settings.postProcess.bloom.enabled;
 }
 
-void BloomPass::Execute(PassResources&, RenderPassContext& ctx)
+void BloomPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteBloomPass(ctx);

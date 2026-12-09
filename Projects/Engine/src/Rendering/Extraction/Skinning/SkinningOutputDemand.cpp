@@ -27,12 +27,13 @@
 #include <cmath>
 #include <limits>
 #include <utility>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::scene {
 
 namespace skinning_demand_detail {
 namespace {
-thread_local const RenderPassContext* s_demandContext=nullptr;
+thread_local const RenderViewInputs* s_demandContext=nullptr;
 thread_local uint32_t s_demandDepth=0;
 bool IsFinite(const math::Matrix4& value)
 {
@@ -168,7 +169,7 @@ uint32_t ObserveMorphContainersAndSelection(const SkinnedMeshRenderer& skin)
     return flags;
 }
 
-bool FiniteCullingView(const RenderPassContext& context)
+bool FiniteCullingView(const RenderViewInputs& context)
 {
     if(!IsFinite(context.camera.m_position) || !IsFinite(context.cullCameraForward)
         || !std::isfinite(context.cullingBoundsPadding) || !std::isfinite(context.cullMaxDistance)
@@ -187,7 +188,7 @@ bool FiniteCullingView(const RenderPassContext& context)
     return true;
 }
 }
-OutputDemandScope::OutputDemandScope(const RenderPassContext& context):m_previous(s_demandContext)
+OutputDemandScope::OutputDemandScope(const RenderViewInputs& context):m_previous(s_demandContext)
 {
     s_demandContext = &context;
     ++s_demandDepth;
@@ -197,11 +198,11 @@ OutputDemandScope::~OutputDemandScope()
     s_demandContext = m_previous;
     --s_demandDepth;
 }
-bool IsOutputDemandScoped(const RenderPassContext& context)
+bool IsOutputDemandScoped(const RenderViewInputs& context)
 {
     return s_demandContext==&context && s_demandDepth==1;
 }
-SceneDemandSnapshot ObserveSceneDemand(const RenderPassContext& context)
+SceneDemandSnapshot ObserveSceneDemand(const RenderViewInputs& context)
 {
     SceneDemandSnapshot result;
     auto& scene=context.scene;
@@ -271,7 +272,7 @@ SceneDemandSnapshot ObserveSceneDemand(const RenderPassContext& context)
     }
     return result;
 }
-Observation ObserveRendererDemand(const RenderPassContext& context,GameObject& object,
+Observation ObserveRendererDemand(const RenderViewInputs& context,GameObject& object,
     const SkinnedMeshRenderer& skin,const SceneDemandSnapshot& scene)
 {
     Observation result;
@@ -366,7 +367,7 @@ namespace {
 thread_local GpuOutputDemandState* s_gpuDemandState = nullptr;
 }
 
-GpuOutputDemandState* FindGpuOutputDemand(RenderPassContext& context)
+GpuOutputDemandState* FindGpuOutputDemand(RenderViewInputs& context)
 {
     auto* state = s_gpuDemandState;
     if (state && (&state->context != &context || state->cancelled || state->committed)) {
@@ -375,8 +376,8 @@ GpuOutputDemandState* FindGpuOutputDemand(RenderPassContext& context)
     return state;
 }
 
-GpuOutputDemandState::GpuOutputDemandState(RenderPassContext& value)
-    : context(value), observer(&BeforeCallback, this)
+GpuOutputDemandState::GpuOutputDemandState(RenderViewInputs& value, renderer::RenderPassOutputs& output)
+    : context(value), out(output), observer(&BeforeCallback, this)
 {
 }
 
@@ -391,15 +392,15 @@ bool GpuOutputDemandState::SubmitTicket(const std::shared_ptr<renderer::Prepared
     const bool previouslyRecorded = !writes.empty() && writes.front().recorded;
     const bool submitted = renderer::SubmitPreparedSkinning(ticket);
     if (submitted && !previouslyRecorded) {
-        context.statsSkinningDemandSubmitted += writes.size();
-        context.statsSkinningDemandSkipped -= (std::min)(context.statsSkinningDemandSkipped, static_cast<uint64_t>(writes.size()));
+        out.statsSkinningDemandSubmitted += writes.size();
+        out.statsSkinningDemandSkipped -= (std::min)(out.statsSkinningDemandSkipped, static_cast<uint64_t>(writes.size()));
         uint64_t vertices = 0;
         for (const auto& write : writes) {
             vertices += write.vertexCount;
         }
         skinning_cache_detail::RecordDeferredSkinningDispatches(context.resources, static_cast<uint32_t>(writes.size()), vertices);
-        context.statsSkinningDispatchCount += static_cast<uint32_t>(writes.size());
-        context.statsSkinningVertexCount += vertices;
+        out.statsSkinningDispatchCount += static_cast<uint32_t>(writes.size());
+        out.statsSkinningVertexCount += vertices;
     }
     return submitted;
 }
@@ -464,7 +465,7 @@ bool GpuOutputDemandState::Complete()
     return success;
 }
 
-bool NeedsCurrentOutput(RenderPassContext& context, GameObject& object,
+bool NeedsCurrentOutput(RenderViewInputs& context, GameObject& object,
     const SkinnedMeshRenderer& skin, const AnimatorComponent* animator)
 {
     // ベイク済みボーンやモーフ、表面の草描画が最新の変形を参照する場合は出力を省かない。
@@ -500,7 +501,7 @@ bool NeedsCurrentOutput(RenderPassContext& context, GameObject& object,
     return renderer::RequiresComputedSkinning(context, captured);
 }
 
-GpuOutputDemandScope::GpuOutputDemandScope(RenderPassContext& context, const renderer::IRenderer& device) : m_previous(s_gpuDemandState)
+GpuOutputDemandScope::GpuOutputDemandScope(RenderViewInputs& context, renderer::RenderPassOutputs& out, const renderer::IRenderer& device) : m_previous(s_gpuDemandState)
 {
     s_gpuDemandState = nullptr;
     if (!renderer::GpuSkinningDemandEnabled() || m_previous
@@ -518,7 +519,7 @@ GpuOutputDemandScope::GpuOutputDemandScope(RenderPassContext& context, const ren
                 return;
             }
     }
-    m_state = std::make_unique<GpuOutputDemandState>(context);
+    m_state = std::make_unique<GpuOutputDemandState>(context, out);
     s_gpuDemandState = m_state.get();
 }
 GpuOutputDemandScope::~GpuOutputDemandScope()

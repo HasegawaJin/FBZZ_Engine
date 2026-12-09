@@ -22,7 +22,7 @@
 
 namespace fbzz::renderer {
 
-struct RenderPassContext;
+struct RenderViewInputs;
 
 /// @note 自分自身が持ち主として ResourceManager に登録され、Reset の通知で GPU 資源を返す (IGpuResourceOwner)。
 /// @note 登録後はアドレスを動かさないこと (コピー・移動は禁止済み)。
@@ -117,7 +117,7 @@ public:
     FBZZ_GRAPHICS_API void Invalidate();
     FBZZ_GRAPHICS_API void Begin(const std::vector<renderer::RenderGraphPass>& passes,
                const renderer::RenderGraphExecutionReport& report);
-    FBZZ_GRAPHICS_API void Capture(size_t graphIndex, RenderPassContext& ctx);
+    FBZZ_GRAPHICS_API void Capture(size_t graphIndex, RenderViewInputs& ctx);
     /// @note 非同期 GPU 値を別フレームの画像へ結合しない。未完了・欠損・出自不一致は gpuMs=-1。
     FBZZ_GRAPHICS_API void Finish(const renderer::RenderGraphExecutionReport& report,
                 const GpuProfilerSnapshot& gpuSnapshot,
@@ -148,20 +148,20 @@ private:
 
     /// @note 論理リソース名 1 つを «表示できる 2D 画像» へ展開する。
     /// @note RenderTarget なら MRT スライスと (深度を持つなら) 深度、Texture ならそれ 1 枚。
-    FBZZ_GRAPHICS_API void CollectImages(RenderPassContext& ctx, const std::string& name,
+    FBZZ_GRAPHICS_API void CollectImages(RenderViewInputs& ctx, const std::string& name,
                        std::vector<OutputInfo>& out) const;
 
     /// @note 診断シェーダーと PSO を用意する。リセットでは ReleaseResources が先に呼ばれ、ここで作り直す。
-    FBZZ_GRAPHICS_API bool EnsurePreviewPipeline(RenderPassContext& ctx);
+    FBZZ_GRAPHICS_API bool EnsurePreviewPipeline(RenderViewInputs& ctx);
 
-    FBZZ_GRAPHICS_API void CapturePreview(size_t graphIndex, RenderPassContext& ctx);
+    FBZZ_GRAPHICS_API void CapturePreview(size_t graphIndex, RenderViewInputs& ctx);
 
     /// @note 画像 1 枚を dst へ焼く。AUTO の解決もここで行う。
-    FBZZ_GRAPHICS_API bool BlitPreview(RenderPassContext& ctx, const OutputInfo& output, const ViewSettings& view,
+    FBZZ_GRAPHICS_API bool BlitPreview(RenderViewInputs& ctx, const OutputInfo& output, const ViewSettings& view,
                      renderer::ResourceHandle<renderer::ConstantBufferTag>& constants,
                      renderer::SizedRenderTarget& dst);
 
-    FBZZ_GRAPHICS_API void CaptureGallery(RenderPassContext& ctx);
+    FBZZ_GRAPHICS_API void CaptureGallery(RenderViewInputs& ctx);
     FBZZ_GRAPHICS_API void ReleaseGallery(renderer::ResourceManager& resources);
 
     std::vector<PassInfo> m_passes; ///< 現在のビューで選択できるパスと実行情報。

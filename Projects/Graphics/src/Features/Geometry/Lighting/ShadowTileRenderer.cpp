@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #include "ShadowTileRenderer.hpp"
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include "../../../RHI/Commands/GpuCullDrawQueue.hpp"
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Features/Pipeline/Capture/DirectionalShadowBake.hpp>
@@ -27,7 +28,7 @@ struct BakedDepthRestoreConstants {
 };
 static_assert(sizeof(BakedDepthRestoreConstants) == 80 && sizeof(BakedDepthRestoreConstants) <= sizeof(PerObjectCB));
 
-void RestoreCachedShadowDepth(RenderPassContext& ctx, ResourceHandle<TextureTag> depth)
+void RestoreCachedShadowDepth(RenderViewInputs& ctx, RenderPassOutputs& out, ResourceHandle<TextureTag> depth)
 {
     // 静的キャッシュの深度を、今描いているシャドウマップのタイルへ全画面三角形で書き戻す関数。
     // 動かない物体は事前に別テクスチャへ描いてあり、ここで写してから動く物体だけを描き足すと、毎フレーム全物体を描かずに済む。
@@ -38,12 +39,12 @@ void RestoreCachedShadowDepth(RenderPassContext& ctx, ResourceHandle<TextureTag>
     restore.pipelineState = ctx.handles.defaultPSO;
     restore.textures[srv::DEPTH] = depth;
     // 描画命令を提出する。影の描画命令数の統計 (statsShadowDrawCalls) も増やす版の関数。
-    SubmitCountedShadow(ctx, restore);
+    SubmitCountedShadow(ctx, out, restore);
 }
 
 }
 
-void ShadowTileRenderer::PrepareAtlasHiZ(RenderPassContext& ctx, ResourceHandle<RenderTargetTag> atlas,
+void ShadowTileRenderer::PrepareAtlasHiZ(RenderViewInputs& ctx, ResourceHandle<RenderTargetTag> atlas,
     std::span<InstanceShadowView> views, uint32_t viewMask)
 {
     // 影アトラスのうち、描いたタイルを含む長方形範囲について、Hi-Z (深度の階層 mip) を作る関数。
@@ -82,9 +83,10 @@ void ShadowTileRenderer::PrepareAtlasHiZ(RenderPassContext& ctx, ResourceHandle<
     }
 }
 
-ShadowTileRenderer::ShadowTileRenderer(RenderPassContext& ctx, const std::vector<ShadowCaster>& casters,
+ShadowTileRenderer::ShadowTileRenderer(RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters,
     const ShadowSelections& selections)
     : m_ctx(ctx)
+    , m_out(out)
     , m_casters(casters)
     , m_selections(selections)
 {
@@ -97,7 +99,8 @@ void ShadowTileRenderer::DrawCascade(const ShadowCascade& cascade, int cascadeIn
 {
     // 方向光のカスケード 1 枚ぶんのタイルを描く関数。ビューポートの設定、ベイク済み・静的キャッシュの深度の復元、物体・地形・インスタンス・繊維の影の提出を行う。
     // phase が OCCLUDERS ならまず遮蔽物だけ、INSTANCES ならインスタンス描画の残り、ALL なら全部を描く。
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
+    RenderPassOutputs& out = m_out;
     const auto& casters = m_casters;
     const auto& selections = m_selections;
     // このカスケードのタイルへビューポートを絞る。SetRenderTarget はビューポートを
@@ -119,12 +122,12 @@ void ShadowTileRenderer::DrawCascade(const ShadowCascade& cascade, int cascadeIn
         restore.pipelineState = baked.restorePipeline;
         restore.textures[srv::BAKED_DEPTH_PACKED] = baked.depth;
         restore.constantBuffers[cb::OBJECT] = ctx.handles.objectCB;
-        SubmitCountedShadow(ctx, restore);
+        SubmitCountedShadow(ctx, out, restore);
     }
     // 静的キャッシュの深度があるなら、それも書き戻す。
     if (staticDepth.IsValid() && phase != ShadowTilePhase::INSTANCES) {
         // 同じアトラス座標の深度を復元し、後続の動的キャスターと同じ深度テストに通す。
-        RestoreCachedShadowDepth(ctx, staticDepth);
+        RestoreCachedShadowDepth(ctx, out, staticDepth);
     }
 
     // Auto Bake の代替描画と中・遠景のタイルでは葉を静止形状で描く。
@@ -144,18 +147,18 @@ void ShadowTileRenderer::DrawCascade(const ShadowCascade& cascade, int cascadeIn
 
     // 物体と地形の影を提出する。静的キャッシュを使うときは、動く物体 (DYNAMIC_ONLY) だけを描く。
     if (phase != ShadowTilePhase::INSTANCES) {
-        EmitShadowCasters(ctx, casters, {cascadeIndex, false, cascade.viewProjection, cascade.viewportSize,
+        EmitShadowCasters(ctx, out, casters, {cascadeIndex, false, cascade.viewProjection, cascade.viewportSize,
             staticDepth.IsValid() ? ShadowCasterFilter::DYNAMIC_ONLY : ShadowCasterFilter::ALL,
             selections.directionalBatchOrder});
         const TerrainShadowHandles terrainHandles{ctx.handles.shadowShader, ctx.handles.defaultPSO, ctx.handles.frameCB, ctx.handles.objectCB};
         const TerrainShadowSelection terrainSelection{&selections.terrain, selectionIndex, selections.receipts, &cascade.viewProjection,
             usesBakedStaticDepth, staticDepth.IsValid() ? TerrainShadowCasterFilter::DYNAMIC_ONLY : TerrainShadowCasterFilter::ALL};
-        SubmitTerrainShadowBatchView(ctx, cascade.frustum, terrainHandles, terrainSelection);
+        SubmitTerrainShadowBatchView(ctx, out, cascade.frustum, terrainHandles, terrainSelection);
     }
     // インスタンス描画のバッチと、繊維 (草などの細い物) の影を提出する。
     if (phase != ShadowTilePhase::OCCLUDERS) {
-        SubmitInstanceShadowBatchView(ctx, selections.instances, selectionIndex, selections.receipts, ctx.handles.frameCB);
-        SubmitFiberShadowCasters(ctx, lightFrameData, cascade.frustum);
+        SubmitInstanceShadowBatchView(ctx, out, selections.instances, selectionIndex, selections.receipts, ctx.handles.frameCB);
+        SubmitFiberShadowCasters(ctx, out, lightFrameData, cascade.frustum);
     }
 }
 
@@ -164,7 +167,8 @@ void ShadowTileRenderer::DrawPunctualView(const PunctualShadowView& view, int vi
     ResourceHandle<TextureTag> staticDepth, ShadowTilePhase phase) const
 {
     // 点光源・スポットライトの 1 ビューぶんのタイルを描く関数。カスケードと違うのは、ビューポートと行列の出どころ、ベイク深度の復元が無いことだけ。
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
+    RenderPassOutputs& out = m_out;
     const auto& casters = m_casters;
     const auto& selections = m_selections;
     ctx.commands.SetViewport(view.viewportX, view.viewportY,
@@ -178,17 +182,17 @@ void ShadowTileRenderer::DrawPunctualView(const PunctualShadowView& view, int vi
 
     if (phase != ShadowTilePhase::INSTANCES) {
         if (staticDepth.IsValid()) {
-            RestoreCachedShadowDepth(ctx, staticDepth);
+            RestoreCachedShadowDepth(ctx, out, staticDepth);
         }
-        EmitShadowCasters(ctx, casters, {viewIndex, true, view.viewProjection, view.viewportSize,
+        EmitShadowCasters(ctx, out, casters, {viewIndex, true, view.viewProjection, view.viewportSize,
             staticDepth.IsValid() ? ShadowCasterFilter::DYNAMIC_ONLY : ShadowCasterFilter::ALL});
         const TerrainShadowHandles terrainHandles{ctx.handles.shadowShader, ctx.handles.defaultPSO, ctx.handles.frameCB, ctx.handles.objectCB};
         const TerrainShadowSelection terrainSelection{&selections.terrain, selectionIndex, selections.receipts, &view.viewProjection, false};
-        SubmitTerrainShadowBatchView(ctx, view.frustum, terrainHandles, terrainSelection);
+        SubmitTerrainShadowBatchView(ctx, out, view.frustum, terrainHandles, terrainSelection);
     }
     if (phase != ShadowTilePhase::OCCLUDERS) {
-        SubmitInstanceShadowBatchView(ctx, selections.instances, selectionIndex, selections.receipts, ctx.handles.frameCB);
-        SubmitFiberShadowCasters(ctx, lightFrameData, view.frustum);
+        SubmitInstanceShadowBatchView(ctx, out, selections.instances, selectionIndex, selections.receipts, ctx.handles.frameCB);
+        SubmitFiberShadowCasters(ctx, out, lightFrameData, view.frustum);
     }
 }
 

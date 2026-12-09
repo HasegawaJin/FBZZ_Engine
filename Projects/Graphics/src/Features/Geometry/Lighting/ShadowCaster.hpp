@@ -8,7 +8,8 @@
 #include "../RenderScenePassHelpers.hpp"
 #include "../../../Frame/Visibility/RenderSceneSpatialQueries.hpp"
 #include "ShadowCasterKeys.hpp"
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 #include <array>
@@ -123,7 +124,7 @@ public:
     /// @param[in] sortView 光源に近い順の深度キーを取るライトビュー。
     /// @param[in] candidates 空間索引で絞った候補。nullptr なら全オブジェクトを走査する。
     /// @param[in] bakedCascadeBit ベイク済み深度で代替するカスケードのビット。静的メッシュだけが除外される。
-    ShadowCasterCollector(RenderPassContext& ctx, uint32_t updateMask, const math::Matrix4& sortView,
+    ShadowCasterCollector(RenderViewInputs& ctx, uint32_t updateMask, const math::Matrix4& sortView,
         const spatial_detail::CandidateBatch* candidates, uint32_t bakedCascadeBit);
 
     /// @brief 静的メッシュの caster を末尾へ追加する。
@@ -135,7 +136,7 @@ public:
 private:
     void Collect(std::vector<ShadowCaster>& outCasters, bool skinned, uint32_t bakedCascadeBit) const;
 
-    RenderPassContext& m_ctx; ///< パスの文脈。
+    RenderViewInputs& m_ctx; ///< パスの文脈。
     uint32_t m_updateMask; ///< 描き直すカスケードのビットマスク。
     const math::Matrix4& m_sortView; ///< 深度キーを取るライトビュー。
     const spatial_detail::CandidateBatch* m_candidates; ///< 空間索引の候補。nullptr なら全走査。
@@ -157,6 +158,6 @@ struct ShadowEmitView {
 /// @param[in] casters 光源に近い順に並んだ caster。
 /// @param[in] view 描く影ビューの指定。
 /// @pre 配列は呼び出し前にソート済みであること (`ComputeLightDepthKey` 参照。ソートは 1 回でよい)。
-void EmitShadowCasters(RenderPassContext& ctx, const std::vector<ShadowCaster>& casters, const ShadowEmitView& view);
+void EmitShadowCasters(RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters, const ShadowEmitView& view);
 
 } // namespace fbzz::renderer::shadow_detail

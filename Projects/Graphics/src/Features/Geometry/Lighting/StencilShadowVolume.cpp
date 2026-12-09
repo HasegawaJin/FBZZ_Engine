@@ -52,7 +52,7 @@ bool PrepareVolumeResources(ResourceManager& resources, ShadowResources& shadow)
         && resources.Get(shadow.stencilShadePso);
 }
 
-bool DrawCaster(RenderPassContext& context, const RenderObject& object, const RenderMeshItem& item,
+bool DrawCaster(RenderViewInputs& context, const RenderObject& object, const RenderMeshItem& item,
     const ShadowResources& shadow)
 {
     // 遮蔽物 (影を落とす物体) 1 つぶんの影ボリュームを描く関数。三角形ごとに柱を作る頂点を、GPU のシェーダーで生成して描く。描いたら true。
@@ -93,7 +93,7 @@ bool DrawCaster(RenderPassContext& context, const RenderObject& object, const Re
 }
 }
 
-void RequestStencilShadowVolumePipelines(PipelineRequestSink& sink, const RenderPassContext& context,
+void RequestStencilShadowVolumePipelines(PipelineRequestSink& sink, const RenderViewInputs& context,
                                          ResourceHandle<ShaderTag> lightingShader)
 {
     // ステンシル影ボリュームで使う PSO を、描画前に作らせる依頼を積む関数。
@@ -124,7 +124,7 @@ void RequestStencilShadowVolumePipelines(PipelineRequestSink& sink, const Render
     sink.Add(shade);
 }
 
-bool DrawStencilShadowVolumes(RenderPassContext& context)
+bool DrawStencilShadowVolumes(RenderViewInputs& context)
 {
     // 点光源のステンシル影ボリュームを描く関数。HDR バッファーのステンシルへ、影の内側の画素を数える。1 つでも描いたら true。
     const auto* target = context.resources.Get(context.Res().Target(resname::HDR));

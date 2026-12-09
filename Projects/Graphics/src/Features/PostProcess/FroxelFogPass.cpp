@@ -7,7 +7,7 @@
 /// @note Composite が深度からスライスを引いて 1 回サンプルする。
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -40,7 +40,7 @@ float HaltonBase2(uint32_t index)
 }
 } // namespace
 
-void ExecuteFroxelFogPass(RenderPassContext& ctx)
+void ExecuteFroxelFogPass(RenderViewInputs& ctx)
 {
     // フロクセル霧 (ボリューメトリックフォグ) パスの本体。カメラの視錐台を 3D の格子 (フロクセル = 画面の XY と奥行き Z の小さなブロック) に分け、
     // 各ブロックの霧の濃さと光の当たり方を計算して、カメラ側から奥へ足し合わせる。
@@ -225,13 +225,13 @@ void ExecuteFroxelFogPass(RenderPassContext& ctx)
 }
 
 
-void FroxelFogPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void FroxelFogPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // レンダーグラフ (パスの読み書きから実行順を決める仕組み) への申告: 影テクスチャとライトクッキーのアトラスを読む。
     builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
 }
 
-void FroxelFogPass::Execute(PassResources&, RenderPassContext& ctx)
+void FroxelFogPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteFroxelFogPass(ctx);

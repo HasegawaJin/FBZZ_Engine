@@ -20,8 +20,8 @@ public:
         : m_scene(scene), m_constants(constants), m_shader(shader), m_incomplete(incomplete), m_lighting(lighting),
           m_reconstruction(reconstruction), m_halfRaw(halfRaw) {}
     std::string_view Name() const override { return passname::RAY_REFLECTION; }
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& context) override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& context) const override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&) override;
 private:
     RaySceneGpu m_scene;  ///< GPU 側のシーン。
     ResourceHandle<ConstantBufferTag> m_constants;  ///< 定数バッファ。

@@ -5,7 +5,8 @@
 #include <Graphics/Features/Geometry/Surfaces/TerrainRenderPass.hpp>
 #include <Graphics/Features/Geometry/Surfaces/TerrainRasterResources.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Constants/TerrainConstantsCB.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -21,7 +22,7 @@
 
 namespace fbzz::renderer {
 
-bool DrawTerrainOccluderDepth(RenderPassContext& ctx)
+bool DrawTerrainOccluderDepth(RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // GPU の遮蔽判定に使う深度として、地形を深度だけ描く。地形は大きな遮蔽物になるので、他の物を隠すかの判定の元になる。
     // 1 つでも描けたら真を返す。
@@ -92,7 +93,7 @@ bool DrawTerrainOccluderDepth(RenderPassContext& ctx)
             draw.constantBuffers[cb::OBJECT] = terrainRaster.terrainObjectCB;
             BindTerrainStrip(ctx, patch, lod, draw);
             if (HasTerrainBuffer(resources, draw.vertexBuffer) && HasTerrainBuffer(resources, draw.indexBuffer)) {
-                SubmitCounted(ctx, draw);
+                SubmitCounted(ctx, out, draw);
                 submitted = true;
             }
         }
@@ -100,7 +101,7 @@ bool DrawTerrainOccluderDepth(RenderPassContext& ctx)
     return submitted;
 }
 
-void RequestTerrainOccluderPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx,
+void RequestTerrainOccluderPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx,
     ResourceHandle<RenderTargetTag> target)
 {
     // 地形の遮蔽用の深度を描く PSO を要求する。ストリップ描画のときは、トライアングルストリップ用の PSO も要求する。

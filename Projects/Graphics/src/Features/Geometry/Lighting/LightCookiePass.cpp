@@ -5,7 +5,7 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/Geometry/Lighting/LightCookiePass.hpp>
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 
 #include "Graphics/RHI/Commands/DrawCall.hpp"
 #include "Graphics/RHI/Resources/ResourceManager.hpp"
@@ -45,7 +45,7 @@ void ReleaseLightCookieCache()
 
 /// @note 前回焼いた内容 (`s_baked`) と一致するスロットは焼き直さない。ライトの追加・削除や
 /// @note Inspector でのパス・回転変更だけが再焼き対象になる。
-void ExecuteLightCookiePass(RenderPassContext& ctx)
+void ExecuteLightCookiePass(RenderViewInputs& ctx)
 {
     // ライト Cookie (ライトの前に置く模様入りのマスク画像) を、1 枚の大きなテクスチャ (アトラス) の小さな区画 (タイル) へ書き写すパス。
     // 描画の流れでは、ライティングがアトラスを読む前に毎フレーム呼ばれるが、変化が無ければ何もしないで戻る。
@@ -151,13 +151,13 @@ void ExecuteLightCookiePass(RenderPassContext& ctx)
 }
 
 
-void LightCookiePass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void LightCookiePass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // パスが使うリソースの宣言。アトラスへ書き込むことを登録し、パスの実行順の決定 (依存関係) に使われる。
     builder.Write(resname::LIGHT_COOKIE_ATLAS);
 }
 
-void LightCookiePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void LightCookiePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // PSO (描画設定の一式) を、描画が始まる前に先行して作るよう依頼する。初回描画での処理落ち (PSO 生成待ち) を避けるため。
     // Cookie が 1 つも無ければ、PSO を作る必要は無い。
@@ -171,7 +171,7 @@ void LightCookiePass::RequestPipelines(PipelineRequestSink& sink, const RenderPa
     }
 }
 
-void LightCookiePass::Execute(PassResources&, RenderPassContext& ctx)
+void LightCookiePass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // パス実行の入口。実処理は ExecuteLightCookiePass に任せる。
     ExecuteLightCookiePass(ctx);

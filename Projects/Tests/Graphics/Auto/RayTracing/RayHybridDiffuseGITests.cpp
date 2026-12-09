@@ -6,7 +6,7 @@
 #include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/Features/RayTracing/RayTracingPipeline.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
@@ -335,7 +335,7 @@ TEST_F(RayHybridDiffuseGITest, ReadinessRejectsMissingStaleWrongSizeAndNonfinite
 {
     renderer::RenderViewResources view;
     View(view);
-    renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.experimentalFeaturesEnabled = true;
     EXPECT_TRUE(renderer::IsRayDiffuseIndirectReady(context, view));
     ActiveVolume(0, {});
@@ -369,7 +369,7 @@ TEST_F(RayHybridDiffuseGITest, PublishedIrradianceHistoryRequiresExactOwnerEpoch
     renderer::CommonRenderResources shared;
     View(view);
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstruction;
-    renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = 2;
     context.frameStamp = 1;
@@ -415,7 +415,7 @@ TEST_F(RayHybridDiffuseGITest, ShBindingsAndParametersInvalidateHistoryAndUnvers
     ActiveVolume(0, ShVolume());
     View(view);
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstruction;
-    renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = 2;
     context.frameStamp = 1;

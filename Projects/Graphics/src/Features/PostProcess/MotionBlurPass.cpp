@@ -10,7 +10,7 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include "PostProcessGraphPasses.hpp"
@@ -21,7 +21,7 @@ namespace {
 constexpr uint32_t MOTION_BLUR_TILE_SIZE = 16;
 } // namespace
 
-void ExecuteMotionBlurPass(RenderPassContext& ctx)
+void ExecuteMotionBlurPass(RenderViewInputs& ctx)
 {
     // モーションブラー (動きのぼかし) パスの本体。
     // 画面にどう効くか: カメラや物体が速く動いたとき、動いた向きに画像が流れるようにぼやけて、動きがなめらかで速く見える。
@@ -74,7 +74,7 @@ void ExecuteMotionBlurPass(RenderPassContext& ctx)
     r.Dispatch(mbDC, resources);
 }
 
-void MotionBlurPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void MotionBlurPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // レンダーグラフへの申告。結果テクスチャへ書き、HDR は読み書き両方 (ブラーを重ねた結果を戻すため)。
     builder.Write(resname::MOTION_BLUR_RESULT).ReadWrite(resname::HDR).ReadBlackboardIfWritten(bbkey::VELOCITY_WRITTEN);
@@ -85,7 +85,7 @@ void MotionBlurPass::Setup(PassBuilder& builder, const RenderPassContext&) const
     }
 }
 
-void MotionBlurPass::Execute(PassResources&, RenderPassContext& context)
+void MotionBlurPass::Execute(PassResources&, RenderViewInputs& context, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteMotionBlurPass(context);

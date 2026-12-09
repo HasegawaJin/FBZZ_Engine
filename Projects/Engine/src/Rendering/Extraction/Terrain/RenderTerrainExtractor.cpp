@@ -14,7 +14,7 @@
 #include "../../Passes/Debug/SelectionPasses.hpp"
 #include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Engine/Rendering/Extraction/Terrain/RenderTerrainExtractor.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
@@ -107,7 +107,7 @@ math::Vector4 GetTerrainGrassWaterClip(Scene& scene)
     return terrainWaterClip;
 }
 
-void CollectTerrainInputs(RenderPassContext& context, renderer::EffectRenderInputs& output)
+void CollectTerrainInputs(RenderViewInputs& context, renderer::EffectRenderInputs& output)
 {
     using namespace terrain_extraction_detail;
 

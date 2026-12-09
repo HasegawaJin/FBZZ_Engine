@@ -6,7 +6,7 @@
 #include <Graphics/RHI/Geometry/RenderGeometryInput.hpp>
 
 namespace fbzz::renderer {
-struct RenderPassContext;
+struct RenderViewInputs;
 } // namespace fbzz::renderer
 
 namespace fbzz::renderer::instancing {
@@ -14,7 +14,7 @@ namespace fbzz::renderer::instancing {
 /// @param[in] ctx カリングマスクを持つ文脈。
 /// @param[in] input 調べる描画入力。
 /// @return カリングと描画を組み立ててよければ true。
-[[nodiscard]] bool HasValidInput(const RenderPassContext& ctx,const RenderInstanceInput& input);
+[[nodiscard]] bool HasValidInput(const RenderViewInputs& ctx,const RenderInstanceInput& input);
 
 /// @brief カメラ視点の Hi-Z 遮蔽判定に使える材質だけで構成された入力か調べる。
 /// @param[in] input 調べる描画入力。
@@ -28,7 +28,7 @@ namespace fbzz::renderer::instancing {
 
 /// @brief 現在の設定と描画装置が、深度 Hi-Z を使った配置物の GPU カリングに対応しているか調べる。
 /// @param[in] ctx 設定と描画装置を持つ文脈。
-[[nodiscard]] bool SupportsTerrainHiZMode(const RenderPassContext& ctx);
+[[nodiscard]] bool SupportsTerrainHiZMode(const RenderViewInputs& ctx);
 
 /// @brief 影の Hi-Z 遮蔽判定で、幾何境界が影の位置を代表できる材質だけの入力か調べる。
 /// @param[in] input 調べる描画入力。

@@ -5,7 +5,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Culling/OcclusionCuller.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -585,11 +585,11 @@ protected:
     }
 
     bool Hidden(const std::shared_ptr<const renderer::RenderInputs>& snapshot, const math::Vector3& point = {0, 0, 20},
-        const std::function<void(renderer::RenderPassContext&)>& configure = {})
+        const std::function<void(renderer::RenderViewInputs&)>& configure = {})
     {
         const auto camera = Camera();
         renderer::RenderPassHandles handles;
-        renderer::RenderPassContext context{{}, {m_device, m_resources, camera, m_settings, {}, UINT32_MAX, handles}};
+        renderer::RenderViewInputs context{{}, {m_device, m_resources, camera, m_settings, {}, UINT32_MAX, handles}};
         renderer::OcclusionCuller culler;
         culler.Reset(camera);
         context.renderInputs = snapshot;

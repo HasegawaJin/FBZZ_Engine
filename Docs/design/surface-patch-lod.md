@@ -9,7 +9,7 @@
 Graphics の SurfacePatchLod は、水面・地形・高さ場に共通する有限矩形の分割と可視パッチの選択を担当する。Scene、材質、水の波、GPU API、ファイル形式を知らない。任意の三角メッシュの簡略化は別の問題として扱う。
 
 入力は local XZ の矩形、world 行列、高さの範囲、水平変位の上限、ビューの位置・投影係数・視錐台、セル密度と予算である。結果は安定した depth/x/z、矩形、セル幅、隣接辺の stitch mask を持つ。選択結果はビュー所有で、共有 Scene の入力や物理へ書き戻さない。
-同じ frame/view の描画パス間では `SurfacePatchSelectionCache` を使って選択と辺・角の接続結果を再利用できる。key は surface の変位境界、world 行列、全 LOD/morph 設定、camera 位置・前方・投影条件・viewport 高さ、includeCulled と視錐台 6 平面を値で比較する。frustum ポインターや water input のアドレスだけでは一致とみなさない。Water は cache 用の view を includeCulled=true に揃え、均衡化済みの全 leaf を共有する。各パスは元の view 条件で可視 leaf を絞ってから統計と描画を行うため、far ocean の許可差が選択 cache を分けない。far mesh 自体はこの cache の外で各パスの許可条件から生成する。別 camera の媒体 atlas は独立した frustum を持つので main view の選択を再利用しない。cache は RenderPassContext が所有し、最大 8 選択・合計 16384 patches まで保持する。枠または予算を越える場合は最古を追い出し、単独で予算を越す選択は保存しない。
+同じ frame/view の描画パス間では `SurfacePatchSelectionCache` を使って選択と辺・角の接続結果を再利用できる。key は surface の変位境界、world 行列、全 LOD/morph 設定、camera 位置・前方・投影条件・viewport 高さ、includeCulled と視錐台 6 平面を値で比較する。frustum ポインターや water input のアドレスだけでは一致とみなさない。Water は cache 用の view を includeCulled=true に揃え、均衡化済みの全 leaf を共有する。各パスは元の view 条件で可視 leaf を絞ってから統計と描画を行うため、far ocean の許可差が選択 cache を分けない。far mesh 自体はこの cache の外で各パスの許可条件から生成する。別 camera の媒体 atlas は独立した frustum を持つので main view の選択を再利用しない。cache は RenderViewInputs が所有し、最大 8 選択・合計 16384 patches まで保持する。枠または予算を越える場合は最古を追い出し、単独で予算を越す選択は保存しない。
 
 ## 選択と予算
 

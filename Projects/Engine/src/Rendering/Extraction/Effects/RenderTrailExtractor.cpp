@@ -7,7 +7,7 @@
 #include "RenderTrailSampling.hpp"
 #include <Graphics/Frame/Constants/TrailConstantsCB.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderTrailExtractor.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -21,7 +21,7 @@ namespace fbzz::scene {
 
 namespace {
 
-void PrepareTrailResources(TrailComponent& trail, RenderPassContext& context)
+void PrepareTrailResources(TrailComponent& trail, RenderViewInputs& context)
 {
     auto& resources = context.resources;
     trail.maxPoints = (std::max)(trail.maxPoints, 2);
@@ -99,7 +99,7 @@ renderer::RenderTrailInput BuildTrailInput(const GameObject& owner, const TrailC
 
 } // namespace
 
-void CollectTrailInputs(RenderPassContext& context, renderer::EffectRenderInputs& output)
+void CollectTrailInputs(RenderViewInputs& context, renderer::EffectRenderInputs& output)
 {
     const float currentTime = context.time;
     for (auto [owner, trail] : detail::ActiveRenderComponents<TrailComponent>(context.scene)) {

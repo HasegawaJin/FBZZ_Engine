@@ -20,7 +20,7 @@ public:
 };
 
 /// @note 現在の描画スコープが公開スナップショットを共有所有し、利用境界で必要になれば省略分を補う。
-void RetainPendingBindings(const RenderPassContext& context, std::shared_ptr<const renderer::RenderInputs> snapshot,
+void RetainPendingBindings(const RenderViewInputs& context, std::shared_ptr<const renderer::RenderInputs> snapshot,
     std::vector<uint32_t> omittedItemIndices);
 /// @note 省略対象のインデックスが維持されるスナップショット置換に限る。需要なしの判定結果は失効する。
 void RetargetBindings(const std::shared_ptr<const renderer::RenderInputs>& previous,
@@ -33,14 +33,14 @@ namespace fbzz::scene::render_extraction_detail {
 /// @note 取得した行は同一スレッドで更新し、スコープ終了時に集計へ渡す。
 class MaterialDemandTraceScope {
 public:
-    explicit MaterialDemandTraceScope(const RenderPassContext& context);
+    explicit MaterialDemandTraceScope(const RenderViewInputs& context);
     MaterialDemandTraceScope(const MaterialDemandTraceScope&) = delete;
     MaterialDemandTraceScope& operator=(const MaterialDemandTraceScope&) = delete;
     ~MaterialDemandTraceScope();
     [[nodiscard]] bool Active() const { return m_row.has_value(); }
     /// @pre Active() が true。参照はこのスコープが生存する間だけ有効。
     [[nodiscard]] material_demand_detail::Row& Counters() { return *m_row; }
-    void Complete(const RenderPassContext& context);
+    void Complete(const RenderViewInputs& context);
     /// @pre Active() が true で、対象の syncEligibleItems を加算済み。
     void CountPotential(const material_demand_detail::View& view, const renderer::RenderMeshItem& item,
         const material_demand_detail::Result& result);
@@ -50,12 +50,12 @@ private:
     bool m_tracked = false;
 };
 
-[[nodiscard]] bool CurrentRayMaterialInputs(const RenderPassContext& context);
+[[nodiscard]] bool CurrentRayMaterialInputs(const RenderViewInputs& context);
 /// @note 判定結果の視錐台は context から借用する。資源コールバックを越えて利用条件を保持しない。
 /// @see Docs/design/runtime-workset-optimization.md
-[[nodiscard]] material_demand_detail::View CurrentMaterialDemandView(const RenderPassContext& context,
+[[nodiscard]] material_demand_detail::View CurrentMaterialDemandView(const RenderViewInputs& context,
     bool rayTracingInputs, bool completing = false);
-void RepairViewMaterialBindings(RenderPassContext& context, renderer::RenderInputs& snapshot,
+void RepairViewMaterialBindings(RenderViewInputs& context, renderer::RenderInputs& snapshot,
     std::vector<uint32_t>& omittedItemIndices, uint64_t resourceFrame, renderer::ResourceEpoch resourceEpoch,
     MaterialDemandTraceScope& trace);
 

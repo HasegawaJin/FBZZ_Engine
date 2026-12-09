@@ -6,7 +6,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Rendering/Extraction/Lighting/SceneLightmapInputs.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Core/Util/FileIO.hpp>
@@ -193,7 +193,7 @@ bool BindReceiver(renderer::ResourceManager& resources, GameObject& owner,
     return runtime.m_uv2.IsValid();
 }
 
-std::vector<math::Vector4> ResolveTiles(RenderPassContext& context, const LightmapManifest& manifest)
+std::vector<math::Vector4> ResolveTiles(RenderViewInputs& context, const LightmapManifest& manifest)
 {
     // 影の入力が古くなれば静的照度を戻し、ライトの変更はそのタイルだけを無効にする。
     std::vector<asset::LightmapTriangle> blockers;
@@ -223,7 +223,7 @@ std::vector<math::Vector4> ResolveTiles(RenderPassContext& context, const Lightm
 
 } // namespace
 
-void CollectDirectLightmapInputs(RenderPassContext& context, const renderer::MeshRenderInputs& meshes,
+void CollectDirectLightmapInputs(RenderViewInputs& context, const renderer::MeshRenderInputs& meshes,
     renderer::LightingRenderInputs& lighting)
 {
     lighting.directLightmaps.clear();

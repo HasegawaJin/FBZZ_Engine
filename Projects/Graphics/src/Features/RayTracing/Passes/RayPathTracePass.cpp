@@ -30,7 +30,7 @@ bool MakeRayPathCameraConstants(const Camera& camera, RayPathTraceConstants& out
     return true;
 }
 
-void RayPathTracePass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void RayPathTracePass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     using Purpose = RenderResourceAccessPurpose;
     builder.WriteBlackboard(bbkey::RAY_PATH_DISPATCHED);
@@ -74,7 +74,7 @@ void RayPathTracePass::Setup(PassBuilder& builder, const RenderPassContext&) con
     }
 }
 
-void RayPathTracePass::Execute(PassResources& resources, RenderPassContext& context)
+void RayPathTracePass::Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&)
 {
     m_state.dispatchSucceeded = false;
     resources.Blackboard(bbkey::RAY_PATH_DISPATCHED) = false;

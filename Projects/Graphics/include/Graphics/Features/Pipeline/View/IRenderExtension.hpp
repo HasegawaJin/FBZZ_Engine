@@ -21,7 +21,7 @@ class RenderPipeline;
 class ResourceManager;
 struct GraphicsCapabilities;
 struct RenderAvailability;
-struct RenderPassContext;
+struct RenderViewInputs;
 struct RenderPassHandles;
 struct RenderModeRequest;
 struct RenderSettings;
@@ -57,13 +57,13 @@ public:
 
     /// @brief ビューの構築を始めるときに、前回の構築が残したビュー単位の値を戻す。
     /// @param[in,out] context 当該ビューの描画文脈。拡張が書く計画値をここで既定値へ戻す。
-    virtual void BeginViewBuild([[maybe_unused]] RenderPassContext& context) {}
+    virtual void BeginViewBuild([[maybe_unused]] RenderViewInputs& context) {}
 
     /// @brief 通常経路が描画計画を解決する前に、拡張が必要とする資源・入力を準備する。
     /// @param[in,out] context 当該ビューの描画文脈。
     /// @param[in,out] view 当該ビューの資源。
     /// @param[in,out] shared ビューをまたいで共有する資源。
-    virtual void PrepareView([[maybe_unused]] RenderPassContext& context, [[maybe_unused]] RenderViewResources& view,
+    virtual void PrepareView([[maybe_unused]] RenderViewInputs& context, [[maybe_unused]] RenderViewResources& view,
         [[maybe_unused]] CommonRenderResources& shared)
     {
     }
@@ -72,7 +72,7 @@ public:
     /// @note ビューの描画文脈を作った直後、スキニングと抽出の前に呼ぶ。描画方式・設定・実験機能の許可だけから決めること。
     /// @param[in] context 描画方式・設定・実験機能の許可を持つビューの描画文脈。
     /// @param[in,out] demands 要求の集合。拡張が必要な要求だけを true にする (false へ戻さない)。
-    virtual void ContributeDemands([[maybe_unused]] const RenderPassContext& context,
+    virtual void ContributeDemands([[maybe_unused]] const RenderViewInputs& context,
         [[maybe_unused]] RenderExtensionDemands& demands) const
     {
     }
@@ -81,7 +81,7 @@ public:
     /// @param[in,out] context 当該ビューの描画文脈。通常パスが読む計画値はここで書く。
     /// @param[in,out] view 当該ビューの資源。
     /// @param[in] plan 通常経路が解決した描画計画。
-    virtual void PlanView([[maybe_unused]] RenderPassContext& context, [[maybe_unused]] RenderViewResources& view,
+    virtual void PlanView([[maybe_unused]] RenderViewInputs& context, [[maybe_unused]] RenderViewResources& view,
         [[maybe_unused]] const ResolvedRenderPlan& plan)
     {
     }
@@ -109,7 +109,7 @@ public:
     /// @param[in] extensions ホストが渡したビュー構築のフック。
     /// @return 引き受けた場合は true。true を返した時点で通常経路はそのビューのパスを登録しない。
     [[nodiscard]] virtual bool BuildWholeView([[maybe_unused]] RenderPipeline& pipeline,
-        [[maybe_unused]] RenderPassContext& context, [[maybe_unused]] RenderViewResources& view,
+        [[maybe_unused]] RenderViewInputs& context, [[maybe_unused]] RenderViewResources& view,
         [[maybe_unused]] CommonRenderResources& shared, [[maybe_unused]] const ViewPipelineExtensions& extensions)
     {
         return false;
@@ -121,7 +121,7 @@ public:
     /// @param[in,out] view 当該ビューの資源。
     /// @param[in,out] shared ビューをまたいで共有する資源。
     virtual void AddAfterGBufferPasses([[maybe_unused]] RenderPipeline& pipeline,
-        [[maybe_unused]] RenderPassContext& context, [[maybe_unused]] RenderViewResources& view,
+        [[maybe_unused]] RenderViewInputs& context, [[maybe_unused]] RenderViewResources& view,
         [[maybe_unused]] CommonRenderResources& shared)
     {
     }
@@ -133,7 +133,7 @@ public:
     /// @param[in,out] shared ビューをまたいで共有する資源。
     /// @param[in] source 診断表示の入力になる、LDR チェーンの終端の資源名。
     virtual void AddPresentationDiagnostics([[maybe_unused]] RenderPipeline& pipeline,
-        [[maybe_unused]] RenderPassContext& context, [[maybe_unused]] RenderViewResources& view,
+        [[maybe_unused]] RenderViewInputs& context, [[maybe_unused]] RenderViewResources& view,
         [[maybe_unused]] CommonRenderResources& shared, [[maybe_unused]] std::string_view source)
     {
     }
@@ -146,7 +146,7 @@ using RenderExtensionList = std::span<const std::shared_ptr<IRenderExtension>>;
 /// @param[in] context 描画方式・設定・実験機能の許可を持つビューの描画文脈。
 /// @return すべての拡張の ContributeDemands を合わせた要求。拡張が無ければ何も求めない。
 [[nodiscard]] inline RenderExtensionDemands CollectExtensionDemands(
-    const RenderExtensionList& extensions, const RenderPassContext& context)
+    const RenderExtensionList& extensions, const RenderViewInputs& context)
 {
     RenderExtensionDemands demands;
     for (const auto& extension : extensions) {

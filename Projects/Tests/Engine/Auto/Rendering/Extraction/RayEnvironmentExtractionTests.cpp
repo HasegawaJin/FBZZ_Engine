@@ -11,7 +11,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Environment/EnvironmentLightComponent.hpp>
 #include <Engine/Rendering/Extraction/Environment/RenderEnvironmentExtractor.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
@@ -124,7 +124,7 @@ protected:
     }
     renderer::RayEnvironmentInput Extract(bool experimentalFeaturesEnabled = true)
     {
-        scene::RenderPassContext context{m_scene, *m_bundle.renderer, *m_resources, m_camera,
+        scene::RenderViewInputs context{m_scene, *m_bundle.renderer, *m_resources, m_camera,
             m_settings, {}, ~0u, m_handles};
         context.experimentalFeaturesEnabled = experimentalFeaturesEnabled;
         const auto environment = scene::ExtractRenderEnvironment(context);

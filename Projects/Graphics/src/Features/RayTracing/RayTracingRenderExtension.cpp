@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Features/RayTracing/RayTracingRenderExtension.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Pipeline/View/ResolvedRenderPlan.hpp>
@@ -26,20 +26,20 @@ class RayTracingRenderExtension final : public IRenderExtension {
 public:
     [[nodiscard]] std::string_view Name() const override { return RAY_TRACING_EXTENSION_ID; }
 
-    void BeginViewBuild(RenderPassContext& context) override
+    void BeginViewBuild(RenderViewInputs& context) override
     {
         context.rayPathViewActive = false;
         m_build = {};
     }
 
-    void ContributeDemands(const RenderPassContext& context, RenderExtensionDemands& demands) const override
+    void ContributeDemands(const RenderViewInputs& context, RenderExtensionDemands& demands) const override
     {
         const auto rayDemands = RayTracingExtensionDemands(context.experimentalFeaturesEnabled, context.settings);
         demands.keepsAllSkinningOutputs = demands.keepsAllSkinningOutputs || rayDemands.keepsAllSkinningOutputs;
         demands.boundsProbeCapture = demands.boundsProbeCapture || rayDemands.boundsProbeCapture;
     }
 
-    void PrepareView(RenderPassContext& context, RenderViewResources& view, CommonRenderResources& shared) override
+    void PrepareView(RenderViewInputs& context, RenderViewResources& view, CommonRenderResources& shared) override
     {
         m_build.debugReady = PrepareRayDebugView(context, view, shared);
         m_build.reflectionReady = PrepareRayReflectionView(context, view, shared, view.renderPlan.rasterPlan);
@@ -58,7 +58,7 @@ public:
         return true;
     }
 
-    void PlanView(RenderPassContext& context, RenderViewResources& view, const ResolvedRenderPlan& plan) override
+    void PlanView(RenderViewInputs& context, RenderViewResources& view, const ResolvedRenderPlan& plan) override
     {
         const auto& settings = context.settings;
 
@@ -75,7 +75,7 @@ public:
         }
     }
 
-    [[nodiscard]] bool BuildWholeView(RenderPipeline& pipeline, RenderPassContext& context, RenderViewResources& view,
+    [[nodiscard]] bool BuildWholeView(RenderPipeline& pipeline, RenderViewInputs& context, RenderViewResources& view,
         CommonRenderResources& shared, const ViewPipelineExtensions& extensions) override
     {
         if (m_build.pathReady && view.renderPlan.effectiveMode == RenderMode::PATH_TRACING) {
@@ -88,7 +88,7 @@ public:
         return false;
     }
 
-    void AddAfterGBufferPasses(RenderPipeline& pipeline, RenderPassContext& context, RenderViewResources& view,
+    void AddAfterGBufferPasses(RenderPipeline& pipeline, RenderViewInputs& context, RenderViewResources& view,
         CommonRenderResources& shared) override
     {
         if (context.rayReflectionPlanned) {
@@ -96,7 +96,7 @@ public:
         }
     }
 
-    void AddPresentationDiagnostics(RenderPipeline& pipeline, RenderPassContext& context, RenderViewResources& view,
+    void AddPresentationDiagnostics(RenderPipeline& pipeline, RenderViewInputs& context, RenderViewResources& view,
         CommonRenderResources& shared, std::string_view source) override
     {
         if (m_build.debugReady) {

@@ -5,7 +5,7 @@
 
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -14,7 +14,7 @@
 
 namespace fbzz::renderer {
 
-void ExecuteLensFlarePass(RenderPassContext& ctx)
+void ExecuteLensFlarePass(RenderViewInputs& ctx)
 {
     // レンズフレア (強い光源がレンズ内で反射して出る、光の筋や丸いゴースト) を HDR 画像へ足すパスの本体。
     // 画面にどう効くか: 太陽や強い光の周りに、カメラで撮ったような光の反射が加わる。
@@ -91,25 +91,25 @@ void ExecuteLensFlarePass(RenderPassContext& ctx)
 }
 
 
-void LensFlarePass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void LensFlarePass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // レンダーグラフへの申告: HDR は読み書き両方、LENS_FLARE_SOURCE は書き込み。
     builder.ReadWrite(resname::HDR).Write(resname::LENS_FLARE_SOURCE);
 }
 
-bool LensFlarePass::IsEnabled(const RenderPassContext& ctx) const
+bool LensFlarePass::IsEnabled(const RenderViewInputs& ctx) const
 {
     // 設定でレンズフレアが有効なときだけ実行する。
     return ctx.settings.lensFlare.enabled;
 }
 
-void LensFlarePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void LensFlarePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 描画前に、フレア描画用の PSO (描画設定のまとまり) を要求する。描画先は HDR。
     RequestDrawPipeline(sink, ctx.handles.lensFlareShader, ctx.handles.lensFlarePSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
-void LensFlarePass::Execute(PassResources&, RenderPassContext& ctx)
+void LensFlarePass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteLensFlarePass(ctx);

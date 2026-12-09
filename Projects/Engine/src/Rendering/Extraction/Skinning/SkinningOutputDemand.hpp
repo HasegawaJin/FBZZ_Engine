@@ -17,9 +17,12 @@
 #define FBZZ_SKINNING_DEMAND_API
 #endif
 
-namespace fbzz::renderer { class IRenderer; }
+namespace fbzz::renderer {
+class IRenderer;
+struct RenderPassOutputs;
+}
 namespace fbzz::scene {
-struct RenderPassContext;
+struct RenderViewInputs;
 class GameObject;
 struct SkinnedMeshRenderer;
 namespace skinning_demand_detail {
@@ -30,8 +33,9 @@ struct GpuOutputDemandState;
 class GpuOutputDemandScope final {
 public:
     /// @param[in] context 需要を観測するビューの文脈。
+    /// @param[in,out] out 需要経路が確定したスキニングの統計の書き込み先。スコープより長く生きること。
     /// @param[in] device 準備済みスキニングの backend 照合に使う描画デバイス (文脈の窓口の実体と同じもの)。
-    FBZZ_SKINNING_DEMAND_API GpuOutputDemandScope(RenderPassContext& context, const renderer::IRenderer& device);
+    FBZZ_SKINNING_DEMAND_API GpuOutputDemandScope(RenderViewInputs& context, renderer::RenderPassOutputs& out, const renderer::IRenderer& device);
     FBZZ_SKINNING_DEMAND_API ~GpuOutputDemandScope();
     GpuOutputDemandScope(const GpuOutputDemandScope&) = delete;
     GpuOutputDemandScope& operator=(const GpuOutputDemandScope&) = delete;
@@ -42,18 +46,18 @@ private:
 /// @note 本体とネイティブテストは、同じ需要スコープの定義とスレッドローカル状態を使う。
 class OutputDemandScope {
 public:
-    FBZZ_ENGINE_API explicit OutputDemandScope(const RenderPassContext& context);
+    FBZZ_ENGINE_API explicit OutputDemandScope(const RenderViewInputs& context);
     FBZZ_ENGINE_API ~OutputDemandScope();
     OutputDemandScope(const OutputDemandScope&)=delete;
     OutputDemandScope& operator=(const OutputDemandScope&)=delete;
 private:
-    const RenderPassContext* m_previous=nullptr;
+    const RenderViewInputs* m_previous=nullptr;
 };
-[[nodiscard]] FBZZ_ENGINE_API bool IsOutputDemandScoped(const RenderPassContext& context);
+[[nodiscard]] FBZZ_ENGINE_API bool IsOutputDemandScoped(const RenderViewInputs& context);
 /// @note コンポーネントの値だけを読み、GPU 資源取得・コールバック・アセット読込・要求・公開を行わない。
-[[nodiscard]] FBZZ_ENGINE_API SceneDemandSnapshot ObserveSceneDemand(const RenderPassContext& context);
+[[nodiscard]] FBZZ_ENGINE_API SceneDemandSnapshot ObserveSceneDemand(const RenderViewInputs& context);
 /// @note 既存の境界によるカラー描画の除外は暫定判定であり、処理の省略には使えない。
-[[nodiscard]] FBZZ_ENGINE_API Observation ObserveRendererDemand(const RenderPassContext& context,
+[[nodiscard]] FBZZ_ENGINE_API Observation ObserveRendererDemand(const RenderViewInputs& context,
     GameObject& object,const SkinnedMeshRenderer& skin,const SceneDemandSnapshot& scene);
 }
 }

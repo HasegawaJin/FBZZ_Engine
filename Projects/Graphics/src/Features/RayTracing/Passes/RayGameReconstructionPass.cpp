@@ -4,14 +4,14 @@
 /// @date    2026-10-01
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/RayTracing/Passes/RayGameReconstructionPass.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/Features/RayTracing/RayResourceNames.hpp>
 
 namespace fbzz::renderer {
 
-void RayGameReconstructionPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void RayGameReconstructionPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     using Purpose = RenderResourceAccessPurpose;
     builder.Read(resname::RAY_GAME_TRANSPORT, Purpose::SHADER_READ);
@@ -25,7 +25,7 @@ void RayGameReconstructionPass::Setup(PassBuilder& builder, const RenderPassCont
     }
 }
 
-void RayGameReconstructionPass::Execute(PassResources& resources, RenderPassContext& context)
+void RayGameReconstructionPass::Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&)
 {
     auto& game = m_state.game;
     if (!m_state.dispatchSucceeded || !context.resources.Get(m_shader)

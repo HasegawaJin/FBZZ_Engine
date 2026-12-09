@@ -21,7 +21,8 @@
 #include <Graphics/Features/Geometry/VelocityPass.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Features/Pipeline/Geometry/MeshletDrawHelpers.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
@@ -76,7 +77,7 @@ protected:
         std::vector<r::DrawCall> calls;
         m_device.m_drawCalls = &calls;
         auto access = m_context.Res();
-        pass.Execute(access, m_context);
+        pass.Execute(access, m_context, m_contextOutputs);
         m_device.m_drawCalls = nullptr;
         return calls;
     }
@@ -86,7 +87,8 @@ protected:
     r::Camera m_camera; ///< 描画に使うカメラ。
     r::RenderSettings m_settings; ///< 既定の描画設定。
     r::RenderPassHandles m_handles; ///< パスが引くハンドルの束。
-    r::RenderPassContext m_context{{}, {m_device, m_resources, m_camera, m_settings, {}, ~0u, m_handles}}; ///< 検証するパスへ渡す文脈。
+    r::RenderViewInputs m_context{{}, {m_device, m_resources, m_camera, m_settings, {}, ~0u, m_handles}}; ///< 検証するパスへ渡す文脈。
+    r::RenderPassOutputs m_contextOutputs; ///< パスの実行結果の書き込み先。
 };
 
 } // namespace

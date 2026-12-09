@@ -31,6 +31,7 @@
 #include <vector>
 #include <bit>
 #include <fstream>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -449,7 +450,8 @@ protected:
             EXPECT_TRUE(environment.IsValid() && handles.iblIrradiance.IsValid()
                 && handles.iblBrdfLut.IsValid() && handles.advancedGraphicsCB.IsValid());
         }
-        renderer::RenderPassContext context{{}, {device, resources, camera, settings, target, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, target, ~0u, handles}};
+        renderer::RenderPassOutputs outputs;
         context.experimentalFeaturesEnabled = true;
         context.width = context.height = renderSize;
         context.externalReflectionResolvePlanned = testCase.reflectionResolveEnabled;
@@ -568,7 +570,7 @@ protected:
         renderer::BuildRayReflectionPipeline(pipeline, view, shared, context);
         pipeline.Blackboard().Set(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED, testCase.reflectionSsrEnabled);
         pipeline.SetOutputs({"RayReflectionResult"});
-        EXPECT_TRUE(pipeline.Execute(context));
+        EXPECT_TRUE(pipeline.Execute(context, outputs));
         EXPECT_TRUE(pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
         device.SetRenderTarget(target, resources);
         draw = {};
@@ -670,7 +672,7 @@ struct Surface {
             trace.Setup(builder, context);
             renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), trace.Name(), &context.outsideGraphBlackboard);
             context.passResources = &passResources;
-            trace.Execute(passResources, context);
+            trace.Execute(passResources, context, outputs);
             context.passResources = nullptr;
             EXPECT_TRUE(context.Res().Blackboard(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
             renderer::ComputeCall read;
@@ -727,7 +729,7 @@ struct Surface {
             EXPECT_FLOAT_EQ(rgba[3], 1);
             if (testCase.rejectedDispatch == RejectedDispatch::CLOSED_FRAME) {
                 // Graph の CPU 実行成功は GPU dispatch の記録成功とは別。旧 alpha=1 が残っても不採用にする。
-                EXPECT_TRUE(pipeline.Execute(context));
+                EXPECT_TRUE(pipeline.Execute(context, outputs));
                 EXPECT_FALSE(pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
             } else {
                 // stale handle は前フレーム完了後に作り、通常の mid-frame release 禁止を守る。
@@ -746,7 +748,7 @@ struct Surface {
                 pipeline.DeclareTarget("GBuffer", gbuffer, imported);
                 renderer::BuildRayReflectionPipeline(pipeline, view, shared, context);
                 pipeline.SetOutputs({"RayReflectionResult"});
-                EXPECT_TRUE(pipeline.Execute(context));
+                EXPECT_TRUE(pipeline.Execute(context, outputs));
                 EXPECT_FALSE(pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
             }
             device.SetRenderTarget(target, resources);

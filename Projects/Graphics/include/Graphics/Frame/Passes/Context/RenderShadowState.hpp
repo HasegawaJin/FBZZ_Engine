@@ -33,23 +33,20 @@ struct StaticShadowCacheView {
     ResourceHandle<RenderTargetTag> atlas; ///< 当該ビューの静的シャドウを保持する非所有アトラスハンドル。
     uint32_t cascadeMask = 0; ///< 静的キャッシュの対象となるカスケードのビット集合。
     uint32_t reuseMask = 0; ///< 前回の内容を再利用できるカスケードのビット集合。
-    uint32_t readyMask = 0; ///< キャッシュから当該フレームへ公開できるカスケードのビット集合。
-    uint32_t updateMask = 0; ///< このフレームに再描画するカスケードのビット集合。
-    std::array<uint64_t, kMaxShadowCascades> contentKeys{}; ///< カスケード番号に対応するキャッシュ内容の照合キー。
+    std::array<uint64_t, kMaxShadowCascades> contentKeys{}; ///< 前フレームのカスケード番号に対応するキャッシュ内容の照合キー。
+    /// @note 今回の実行で決まる準備済み・更新・次のキーは、RenderPassOutputs::staticShadowCache が持つ。
 };
 
 /// @brief このビューの固定 Spot タイルを再利用し、描画成功後に次フレームへ公開する。
 struct StaticPunctualShadowCacheView {
     ResourceHandle<RenderTargetTag> atlas; ///< ライトと同一座標で静的深度を保持する非所有ハンドル。
     uint32_t reuseMask = 0; ///< 前フレームに有効だった物理タイルのビット集合。
-    uint32_t readyMask = 0; ///< 当該フレームに静的深度を復元する論理ビューのビット集合。
-    uint32_t publishedTileMask = 0; ///< 次フレームも使える物理タイルのビット集合。
-    uint32_t updateMask = 0; ///< 当該フレームに静的深度を作り直した物理タイルのビット集合。
-    std::array<uint64_t, kMaxPunctualShadows> contentKeys{}; ///< 物理タイル順の射影・キャスター内容キー。
+    std::array<uint64_t, kMaxPunctualShadows> contentKeys{}; ///< 前フレームの物理タイル順の射影・キャスター内容キー。
+    /// @note 今回の実行で決まる準備済み・公開・更新・次のキーは、RenderPassOutputs::staticPunctualShadowCache が持つ。
 };
 
 /// @brief 静的影キャッシュと平行光源のベイク入力のビュー単位の状態。
-/// @note RenderPassContext が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
+/// @note RenderViewInputs が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
 /// @see Docs/design/graphics-library.md
 struct RenderShadowState {
     StaticShadowCacheView staticShadowCache; ///< このビューが参照できる静的影キャッシュの状態。

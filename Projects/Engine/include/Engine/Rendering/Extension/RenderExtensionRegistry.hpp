@@ -47,7 +47,7 @@ public:
 
     /// @param[in] context 当該ビューの描画文脈。
     /// @return 登録された抽出側の拡張のどれかが、拡張固有の入力を要ると答えた場合 true。
-    [[nodiscard]] bool NeedsSceneInputs(const renderer::RenderPassContext& context) const;
+    [[nodiscard]] bool NeedsSceneInputs(const renderer::RenderViewInputs& context) const;
 
     /// @brief 登録された抽出側の拡張の ExtractMaterial を、登録順に呼ぶ。拡張が無ければ何もしない。
     /// @param[in] source 材質の入力。

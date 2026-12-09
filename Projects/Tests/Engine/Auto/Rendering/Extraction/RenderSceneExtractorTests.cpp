@@ -32,7 +32,8 @@
 #include <Engine/Rendering/RenderSceneSync.hpp>
 #include <Engine/Scene/Components/Physics/ColliderComponent.hpp>
 #include <Engine/Reflection/References/Entity.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Engine/Scene/Systems/Scripting/ScriptSystem.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
@@ -337,11 +338,12 @@ protected:
     {
         renderer::Camera camera;
         renderer::RenderPassHandles handles;
-        scene::RenderPassContext context(m_scene, m_renderer, *m_resources, camera, settings, {}, layerMask, handles);
+        scene::RenderViewInputs context(m_scene, m_renderer, *m_resources, camera, settings, {}, layerMask, handles);
+        renderer::RenderPassOutputs outputs;
         context.experimentalFeaturesEnabled = experimentalRayTracing;
         context.cullingBoundsPadding = boundsPadding;
         context.frameCount = m_frame;
-        scene::PrepareViewRenderInputs(context, &cache);
+        scene::PrepareViewRenderInputs(context, outputs, &cache);
         return context.renderInputs;
     }
 
@@ -1360,10 +1362,11 @@ TEST_F(RenderSceneExtractorMaterialTest, ReusesImmutableMaterialDefaultsUntilAss
     scene::RenderFrameGeometryCache cache;
     const auto profileDefaults = [&](uint64_t frame) {
         m_frame = frame;
-        scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderViewInputs context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
         profiler::Profiler::BeginFrame();
-        scene::PrepareViewRenderInputs(context, &cache);
+        scene::PrepareViewRenderInputs(context, outputs, &cache);
         profiler::Profiler::EndFrame();
         EXPECT_EQ(context.renderInputs->items.size(), 1u);
         const auto& records = profiler::Profiler::GetLastFrameRecords();
@@ -1426,10 +1429,11 @@ TEST_F(RenderSceneExtractorMaterialTest, SharesPublishedShaderDescriptorAndUsesR
     renderer::RenderPassHandles handles;
     scene::RenderFrameGeometryCache cache;
     const auto extract = [&] {
-        scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderViewInputs context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
         profiler::Profiler::BeginFrame();
-        scene::PrepareViewRenderInputs(context, &cache);
+        scene::PrepareViewRenderInputs(context, outputs, &cache);
         profiler::Profiler::EndFrame();
         return context.renderInputs;
     };
@@ -1775,7 +1779,8 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
         snapshot->items[index].EditGeometry().indexBuffer = handles.particleIB;
     }
     snapshot->geometry.EditObjects()[1].skinned = true;
-    scene::RenderPassContext context(sourceScene, device, resources, camera, settings, {}, 1u, handles);
+    scene::RenderViewInputs context(sourceScene, device, resources, camera, settings, {}, 1u, handles);
+    renderer::RenderPassOutputs outputs;
     context.selectionOutlineEnabled = true;
     context.renderInputs = snapshot;
     for (int route = 0; route < 3; ++route) {
@@ -1792,7 +1797,7 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
         std::vector<renderer::DrawCall> draws;
         device.m_drawCalls = &draws;
         auto passResources = context.Res();
-        scene::ExecuteSelectionMaskPass(passResources, context);
+        scene::ExecuteSelectionMaskPass(passResources, context, outputs);
         device.m_drawCalls = nullptr;
         const size_t meshCount = route == 2 ? 1u : 2u;
         ASSERT_EQ(draws.size(), meshCount + 2);

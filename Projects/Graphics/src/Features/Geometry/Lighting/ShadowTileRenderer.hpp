@@ -8,7 +8,7 @@
 #include "../Instancing/InstanceShadowBatch.hpp"
 #include "../Surfaces/TerrainShadowBatch.hpp"
 #include <Graphics/Frame/Constants/PunctualShadowConstantsCB.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -31,9 +31,10 @@ enum class ShadowTilePhase { ALL, OCCLUDERS, INSTANCES };
 class ShadowTileRenderer {
 public:
     /// @param[in,out] ctx パスの文脈。
+    /// @param[in,out] out 統計と提出数の書き込み先。
     /// @param[in] casters 光源に近い順に並んだ caster。呼び出し側がタイル描画の間保持する。
     /// @param[in] selections 可視性の準備結果。呼び出し側がタイル描画の間保持する。
-    ShadowTileRenderer(RenderPassContext& ctx, const std::vector<ShadowCaster>& casters, const ShadowSelections& selections);
+    ShadowTileRenderer(RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters, const ShadowSelections& selections);
 
     /// @brief カスケード 1 枚をアトラスの担当タイルへ描く。
     /// @param[in] cascade 描くカスケード。
@@ -59,11 +60,12 @@ public:
     /// @param[in] atlas 深度を書いたアトラス。
     /// @param[in,out] views アトラス内のビュー。選んだビューへ Hi-Z と範囲内の座標を書く。
     /// @param[in] viewMask Hi-Z を作るビューのビットマスク。
-    static void PrepareAtlasHiZ(RenderPassContext& ctx, ResourceHandle<RenderTargetTag> atlas,
+    static void PrepareAtlasHiZ(RenderViewInputs& ctx, ResourceHandle<RenderTargetTag> atlas,
         std::span<InstanceShadowView> views, uint32_t viewMask);
 
 private:
-    RenderPassContext& m_ctx; ///< パスの文脈。
+    RenderViewInputs& m_ctx; ///< パスの文脈。
+    RenderPassOutputs& m_out; ///< 統計と提出数の書き込み先。
     const std::vector<ShadowCaster>& m_casters; ///< 光源に近い順の caster。
     const ShadowSelections& m_selections; ///< 可視性の準備結果。
 };

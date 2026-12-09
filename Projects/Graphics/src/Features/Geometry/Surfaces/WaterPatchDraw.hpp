@@ -4,7 +4,8 @@
 /// @date    2026-12-07
 #pragma once
 #include <Graphics/Frame/RenderData/Effects/RenderWaterInput.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Constants/WaterConstantsCB.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
@@ -104,7 +105,7 @@ public:
     /// @param[in] input 列挙する水面入力。
     /// @param[in,out] ctx 描画パスの文脈。カメラ・錐台・統計・パッチ選択キャッシュを使う。
     /// @param[in] options 選択の動作。
-    WaterPatchVisitor(const RenderWaterInput& input, RenderPassContext& ctx, const WaterPatchVisitOptions& options);
+    WaterPatchVisitor(const RenderWaterInput& input, RenderViewInputs& ctx, RenderPassOutputs& out, const WaterPatchVisitOptions& options);
     WaterPatchVisitor(const WaterPatchVisitor&) = delete;
     WaterPatchVisitor& operator=(const WaterPatchVisitor&) = delete;
 
@@ -140,7 +141,8 @@ private:
         const WaterStripIndices& strip, bool useStrip);
 
     const RenderWaterInput& m_input; ///< 列挙する水面入力 (借用)。
-    RenderPassContext& m_ctx; ///< 描画パスの文脈 (借用)。
+    RenderViewInputs& m_ctx; ///< 描画パスの文脈 (借用)。
+    RenderPassOutputs& m_out; ///< 統計の書き込み先 (借用)。
     WaterPatchVisitOptions m_options; ///< 選択の動作。
     const Camera& m_lodCamera; ///< LOD 選択に使うカメラ。
     bool m_frustumEnabled = false; ///< 錐台カリングを行うか。
@@ -173,6 +175,6 @@ struct WaterDrawOptions {
 /// @param[in] submit 束ごとのコールバック。
 /// @note バッファは束・パス・ビューごとに借り直し、GPU が読む前の上書きを防ぐ。カスタムシェーダーは従来の CB を使う。
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-drawindexedinstanced DrawIndexedInstanced
-void VisitWaterPatchDraws(const RenderWaterInput& input, RenderPassContext& ctx,
+void VisitWaterPatchDraws(const RenderWaterInput& input, RenderViewInputs& ctx, RenderPassOutputs& out,
     const WaterDrawOptions& options, const WaterDrawSink& submit);
 }

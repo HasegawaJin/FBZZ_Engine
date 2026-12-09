@@ -85,7 +85,7 @@ void AppendMaskedMeshObjects(GameObject& owner, fbzz::LayerMask cullingMask, boo
     }
 }
 
-void CollectViewObjectMasks(RenderPassContext& context, const renderer::MeshRenderInputs& meshes,
+void CollectViewObjectMasks(RenderViewInputs& context, const renderer::MeshRenderInputs& meshes,
     renderer::MeshViewInputs& meshInputs, uint64_t frameStamp)
 {
     constexpr float MINIMUM_MASK_VALUE = 0.02f;
@@ -121,7 +121,7 @@ void CollectViewObjectMasks(RenderPassContext& context, const renderer::MeshRend
     }
 }
 
-void CollectViewEffectInputs(RenderPassContext& context, renderer::EffectRenderInputs& effects)
+void CollectViewEffectInputs(RenderViewInputs& context, renderer::RenderPassOutputs& out, renderer::EffectRenderInputs& effects)
 {
     {
         FBZZ_PROFILE_SCOPE("RenderSceneExtractor::CustomPost");
@@ -149,7 +149,7 @@ void CollectViewEffectInputs(RenderPassContext& context, renderer::EffectRenderI
     }
     {
         FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Particles");
-        CollectParticleInputs(context, effects);
+        CollectParticleInputs(context, out, effects);
     }
     {
         // 繊維・粒子を抽出した後に、拡張 (レイトレーシングなど) が自分のエフェクト入力を抽出する。
@@ -164,7 +164,7 @@ void CollectViewEffectInputs(RenderPassContext& context, renderer::EffectRenderI
     }
 }
 
-void CollectViewLightingInputs(RenderPassContext& context, renderer::LightingRenderInputs& lightingInputs)
+void CollectViewLightingInputs(RenderViewInputs& context, renderer::LightingRenderInputs& lightingInputs)
 {
     FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Environment");
     lightingInputs.environment = ExtractRenderEnvironment(context);
@@ -175,7 +175,7 @@ void CollectViewLightingInputs(RenderPassContext& context, renderer::LightingRen
 
 using namespace render_extraction_detail;
 
-void PrepareViewRenderInputs(RenderPassContext& context, RenderFrameGeometryCache* frameGeometry)
+void PrepareViewRenderInputs(RenderViewInputs& context, renderer::RenderPassOutputs& out, RenderFrameGeometryCache* frameGeometry)
 {
     FBZZ_PROFILE_SCOPE("RenderSystem::ExtractRenderScene");
     material_demand_detail::ExtractionDepthScope extractionDepth;
@@ -209,7 +209,7 @@ void PrepareViewRenderInputs(RenderPassContext& context, RenderFrameGeometryCach
         materialDemandTrace, materialResolver);
     auto& view = snapshot->EditView();
     CollectViewObjectMasks(context, *snapshot, view, snapshot->frameStamp);
-    CollectViewEffectInputs(context, view);
+    CollectViewEffectInputs(context, out, view);
     CollectViewLightingInputs(context, view);
     // 材質・環境の callback 後に、資源の状態が変わって省略した材質が必要になっていないか再確認する。
     RepairViewMaterialBindings(context, *snapshot, omittedItemIndices,

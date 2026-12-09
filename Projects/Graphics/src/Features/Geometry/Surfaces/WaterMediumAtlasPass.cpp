@@ -17,7 +17,7 @@
 #include <cmath>
 #include <limits>
 namespace fbzz::renderer {
-void WaterMediumAtlasPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
+void WaterMediumAtlasPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
 {
     // 水中の媒質のアトラス (水域ごとの水中の情報を、1 枚のテクスチャへ区画に分けて並べた物) を書くことを宣言する。
     if (ctx.waterMediumPlanned) {
@@ -27,7 +27,7 @@ void WaterMediumAtlasPass::Setup(PassBuilder& builder, const RenderPassContext& 
     }
 }
 
-void WaterMediumAtlasPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void WaterMediumAtlasPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // アトラスを描く PSO を要求する。
     if (!ctx.waterMediumPlanned || !ctx.handles.waterMediumAtlasRT) {
@@ -38,7 +38,7 @@ void WaterMediumAtlasPass::RequestPipelines(PipelineRequestSink& sink, const Ren
         ctx.handles.waterMediumAtlasRT->Handle());
 }
 
-void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
+void WaterMediumAtlasPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 資源の取得や提出のコールバックが、描画データを差し替えることがある。この呼び出しの入力が消えないよう、持ち主を手元で握っておく。
     // 後のパスが、アトラスを読んで、水中を通る光の吸収や濁りを求める。
@@ -129,7 +129,7 @@ void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
 
         const bool connectedOcean = input.farOceanEnabled && input.constants.horizonWaveSeams.front().w > 0.0f;
         // 水面のパッチ (区画) ごとの描画を受け取り、描画コールを組み立てて提出する。カメラはアトラス用のものを使う。
-        VisitWaterPatchDraws(input, ctx,
+        VisitWaterPatchDraws(input, ctx, out,
             {.countStatistics = connectedOcean, .cameraOverride = &atlasCamera, .viewportHeight = ctx.height, .lodCameraOverride = &ctx.camera},
             [&](auto vertexBuffer, const WaterRasterIndices& indices, const WaterCB& cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw&) {
                 ctx.resources.Update(handles.waterCB, &cb, sizeof(cb));

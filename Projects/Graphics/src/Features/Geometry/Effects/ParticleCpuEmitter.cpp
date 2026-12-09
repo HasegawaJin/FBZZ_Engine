@@ -11,13 +11,14 @@
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticleBillboards.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::renderer::particle_draw {
 namespace {
 
 /// @brief 描画順の板のデータを、色と後続パスが参照するバッファへ 1 回だけ転送する。
 /// @return 資源の確保に失敗した場合は空の描画記録。
-ParticleViewDraws::Billboard UploadCpuParticleBillboards(RenderPassContext& context,
+ParticleViewDraws::Billboard UploadCpuParticleBillboards(RenderViewInputs& context,
     const RenderParticleInput& emitter, ParticleDrawRange particles, const math::Vector4& trailTint,
     ParticlePassScratch& scratch)
 {
@@ -59,7 +60,7 @@ ParticleViewDraws::Billboard UploadCpuParticleBillboards(RenderPassContext& cont
 
 } // namespace
 
-void DrawCpuParticleEmitter(const RenderParticleInput& emitter, RenderPassContext& context, ParticlePassScratch& scratch)
+void DrawCpuParticleEmitter(const RenderParticleInput& emitter, RenderViewInputs& context, RenderPassOutputs& out, ParticlePassScratch& scratch)
 {
     // CPU シミュレーションの粒子エミッター 1 つを描く関数。描画順の決定 → 板のデータ転送 → (必要なら) 自己影の密度の描画 → 色の描画 → (必要なら) トレイルのリボンの描画の順で行う。
     // カメラの位置とソート方法に従って、描画順に並べた粒子を求める。粒子が 0 個なら何もしない。
@@ -108,13 +109,13 @@ void DrawCpuParticleEmitter(const RenderParticleInput& emitter, RenderPassContex
     if (selfShadowReady) {
         draw.textures[srv::PARTICLE_DENSITY] = context.resources.RenderTargets().GetColorTexture(handles.particleSelfShadowRT, 0);
     }
-    SubmitCounted(context, draw);
+    SubmitCounted(context, out, draw);
     // 描いた内容を、ブラックボード (パス間で共有する記録置き場) へ残す。後続のパス (反応マスクや重なり表示) が同じ内容を描き直せる。
     context.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS).billboards.push_back(record);
 
     // 面積の大きな帯は本体の後に合成する。
     if (ribbonTrail) {
-        DrawParticleTrailRibbons(emitter, particles, context);
+        DrawParticleTrailRibbons(emitter, particles, context, out);
     }
 }
 

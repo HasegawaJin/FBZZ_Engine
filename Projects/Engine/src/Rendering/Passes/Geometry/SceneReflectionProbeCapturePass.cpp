@@ -14,6 +14,7 @@
 #include <Graphics/Frame/Capture/RenderProbeCapture.hpp>
 #include <Graphics/Frame/Resources/EnvironmentResources.hpp>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Pipeline/View/AuxiliaryViews.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -43,7 +44,7 @@ struct SurfaceDimensions {
     uint32_t height; ///< 補助カメラの描画高さ [px]。
 };
 
-std::optional<SurfaceDimensions> GetProjectedSurfaceDimensions(const RenderPassContext& context,
+std::optional<SurfaceDimensions> GetProjectedSurfaceDimensions(const RenderViewInputs& context,
     const GameObject& owner, float aspect)
 {
     const auto* component = context.scene.GetComponent<MeshRenderer>(owner.GetID());
@@ -167,7 +168,7 @@ class SurfaceCaptureShadingScope final {
 public:
     /// @param[in,out] context 撮影するビューの文脈。破棄時に surfaceCaptureAdvancedCB を空へ戻す。
     /// @param[in] viewShading 主ビューがこのフレームに確定した b8。null なら何も載せない。
-    SurfaceCaptureShadingScope(RenderPassContext& context, const renderer::AdvancedGraphicsCB* viewShading)
+    SurfaceCaptureShadingScope(RenderViewInputs& context, const renderer::AdvancedGraphicsCB* viewShading)
         : m_context(context)
     {
         (void)renderer::PrepareSurfaceCaptureShading(context, viewShading);
@@ -180,7 +181,7 @@ public:
     SurfaceCaptureShadingScope& operator=(const SurfaceCaptureShadingScope&) = delete;
 
 private:
-    RenderPassContext& m_context; ///< 撮影するビューの文脈。撮影用の b8 を載せ、破棄時に外す。
+    RenderViewInputs& m_context; ///< 撮影するビューの文脈。撮影用の b8 を載せ、破棄時に外す。
 };
 
 renderer::AtmosphereCB ExtractCaptureAtmosphere(const renderer::RenderInputs& scene)
@@ -206,7 +207,7 @@ void MarkSurfaceCaptured(ReflectionProbeComponent& probe, uint64_t frame, float 
     probe.refreshRequested = false;
 }
 
-bool CaptureAndBake(RenderPassContext& ctx, GameObject& owner, ReflectionProbeComponent& probe)
+bool CaptureAndBake(RenderViewInputs& ctx, GameObject& owner, ReflectionProbeComponent& probe)
 {
     auto& h = ctx.handles;
     if (!h.skyShader.IsValid() || !h.skyVB.IsValid() || !h.skyIB.IsValid() || !h.skyCaptureFrameCB.IsValid()) {
@@ -250,7 +251,7 @@ bool CaptureAndBake(RenderPassContext& ctx, GameObject& owner, ReflectionProbeCo
     return true;
 }
 
-void CaptureWithinBudget(RenderPassContext& context, std::vector<CaptureCandidate>& candidates)
+void CaptureWithinBudget(RenderViewInputs& context, std::vector<CaptureCandidate>& candidates)
 {
     if (candidates.empty() || !context.environmentResources || !context.renderInputs) {
         return;
@@ -290,7 +291,7 @@ void CaptureWithinBudget(RenderPassContext& context, std::vector<CaptureCandidat
     }
 }
 
-ReflectionProbeComponent* SelectPublishedProbe(RenderPassContext& context)
+ReflectionProbeComponent* SelectPublishedProbe(RenderViewInputs& context)
 {
     // 更新成功・失敗の両方で、最後の公開結果から選ぶ。同距離なら Scene の登録順を保つ。
     ReflectionProbeComponent* selected = nullptr;
@@ -316,7 +317,7 @@ ReflectionProbeComponent* SelectPublishedProbe(RenderPassContext& context)
 
 } // namespace
 
-void PrepareSurfaceCaptureMaterials(RenderPassContext& context)
+void PrepareSurfaceCaptureMaterials(RenderViewInputs& context)
 {
     auto& resources = context.resources;
     for (const auto id : context.scene.GetEntities<ReflectionProbeComponent>()) {
@@ -368,7 +369,7 @@ void PrepareSurfaceCaptureMaterials(RenderPassContext& context)
     }
 }
 
-void ExecuteSurfaceCapturePass(RenderPassContext& context, const renderer::AdvancedGraphicsCB* viewShading)
+void ExecuteSurfaceCapturePass(RenderViewInputs& context, const renderer::AdvancedGraphicsCB* viewShading)
 {
     if (!context.renderInputs) {
         return;
@@ -440,14 +441,11 @@ void ExecuteSurfaceCapturePass(RenderPassContext& context, const renderer::Advan
         std::move(auxiliaryViews), atmosphere, false)) {
         return;
     }
-    renderer::RenderPassContext captureContext{{context.lighting},
-        {context, context.camera, context.settings, {}, context.cullingMask, context.handles}};
-    captureContext.renderInputs = context.renderInputs;
-    captureContext.frameStamp = context.frameStamp;
-    captureContext.time = context.time;
-    captureContext.surfaceCaptureAdvancedCB = context.surfaceCaptureAdvancedCB;
+    renderer::RenderViewInputs captureContext = renderer::MakeCaptureInputs(context, context.camera, {.inheritSurfaceCaptureCB = true});
+    // 撮影の出力 (統計など) は主ビューへ足さないので、使い捨ての出力へ書く。
+    renderer::RenderPassOutputs captureOutputs;
     capture.SetGpuProfilerHooks(context.gpuScopes.begin, context.gpuScopes.end);
-    const bool captured = capture.Execute(captureContext);
+    const bool captured = capture.Execute(captureContext, captureOutputs);
     if (!captured) {
         return;
     }
@@ -458,7 +456,7 @@ void ExecuteSurfaceCapturePass(RenderPassContext& context, const renderer::Advan
     }
 }
 
-ReflectionProbeComponent* ExecuteReflectionProbeCapturePass(RenderPassContext& context)
+ReflectionProbeComponent* ExecuteReflectionProbeCapturePass(RenderViewInputs& context)
 {
     const auto& owners = context.scene.GetEntities<ReflectionProbeComponent>();
     if (owners.empty()) {

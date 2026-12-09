@@ -65,7 +65,7 @@ struct DebugOrbit {
 };
 
 /// @brief 線分・箱・球などをバッチへ集め、Flush で LINE_LIST としてまとめて描くビュー単位の記録器。
-/// @note 持ち主はビューの資源 (RenderViewResources::debugDraw) で、文脈 (RenderPassContext::debugDraw) はそれを借りる。ビュー 1 つにつき 1 つで、バッチの容量はフレームをまたいで残り、BeginFrame は容量を手放さず空にする。ビュー同士はバッチも記録先も共有しない。
+/// @note 持ち主はビューの資源 (RenderViewResources::debugDraw) で、文脈 (RenderViewInputs::debugDraw) はそれを借りる。ビュー 1 つにつき 1 つで、バッチの容量はフレームをまたいで残り、BeginFrame は容量を手放さず空にする。ビュー同士はバッチも記録先も共有しない。
 /// @note 描画命令は BeginFrame〜Flush の区間 (または BeginCapture〜EndCapture) でだけ有効。
 /// @note バッチが満杯になると自動で Flush してから積む。呼び出し側の見積もりは不要。
 /// @note シェーダー・パイプライン・頂点バッファのプールは ResourceManager ごとの持ち主 (DebugDrawGpu) が持ち、この型は借りるだけ。

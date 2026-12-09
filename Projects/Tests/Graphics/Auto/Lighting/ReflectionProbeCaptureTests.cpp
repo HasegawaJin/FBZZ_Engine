@@ -191,9 +191,9 @@ protected:
         EXPECT_EQ(m_validationFailures, 0u);
         testkit::Fixture::TearDown();
     }
-    r::RenderPassContext Context()
+    r::RenderViewInputs Context()
     {
-        r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera,
+        r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera,
             m_settings, m_output, ~0u, m_handles}};
         context.renderInputs = m_scene;
         context.resourceRegistry.BindTarget("ShadowMap", m_shadow);
@@ -236,7 +236,7 @@ protected:
         m_bundle.renderer->EndFrame();
         m_frameOpen = false;
     }
-    bool Capture(r::RenderPassContext& context)
+    bool Capture(r::RenderViewInputs& context)
     {
         r::RenderReflectionProbeInput input;
         input.sourceIndex = 99;
@@ -299,7 +299,7 @@ protected:
         for (size_t i = 0; i < pixels.size(); ++i) bytes[i] = static_cast<uint8_t>(std::lround(pixels[i] * 255.0f));
         return bytes;
     }
-    void Poison(r::RenderPassContext& context, bool enabled)
+    void Poison(r::RenderViewInputs& context, bool enabled)
     {
         Begin();
         auto shadow = r::MakeShadowConstants(context);
@@ -380,7 +380,7 @@ TEST_F(ReflectionProbeCaptureTest, FailedResizePreservesPublishedProbe)
 
     // 描画継続を検証するカメラはプローブの影響範囲内に置く。
     m_camera.m_position = {};
-    scene::RenderPassContext context(world, *m_bundle.renderer, *m_resources, m_camera,
+    scene::RenderViewInputs context(world, *m_bundle.renderer, *m_resources, m_camera,
         m_settings, m_output, ~0u, m_handles);
     EXPECT_EQ(scene::ExecuteReflectionProbeCapturePass(context), &probe);
     EXPECT_EQ(probe.runtimeResolution, INITIAL_PROBE_SIZE);
@@ -734,7 +734,8 @@ TEST_F(ReflectionProbeCaptureTest, AuxiliaryViewsShareOnePassWithIndependentTarg
     emitter.emission = {3, 0, 0};
     emitter.emissionScale = 1;
     m_resources->Update(m_material, &emitter, sizeof(emitter));
-    ASSERT_TRUE(pipeline.Execute(context));
+    r::RenderPassOutputs outputs;
+    ASSERT_TRUE(pipeline.Execute(context, outputs));
     End();
 
     for (size_t side = 0; side < views.size(); ++side) {
@@ -765,7 +766,7 @@ TEST_F(ReflectionProbeCaptureTest, BatchedSurfaceCamerasFollowProjectedSizeAndSk
 
     r::Camera camera;
     camera.m_position = {};
-    scene::RenderPassContext context(world, *m_bundle.renderer, *m_resources, camera, m_settings, m_output, ~0u, m_handles);
+    scene::RenderViewInputs context(world, *m_bundle.renderer, *m_resources, camera, m_settings, m_output, ~0u, m_handles);
     context.renderInputs = m_scene;
     context.outputWidth = 640;
     context.outputHeight = 360;
@@ -831,7 +832,7 @@ TEST_F(ReflectionProbeCaptureTest, SurfaceCamerasSampleIndependentMovingViewsAnd
         ASSERT_TRUE(glass.SyncMaterialAsset());
     }
     world.GetGameObject(eyes[1])->transform.worldRotation = math::Quaternion::LookRotation({0,0,-1}, {0,1,0});
-    scene::RenderPassContext context(world, *m_bundle.renderer, *m_resources, m_camera, m_settings, m_output, ~0u, m_handles);
+    scene::RenderViewInputs context(world, *m_bundle.renderer, *m_resources, m_camera, m_settings, m_output, ~0u, m_handles);
     context.renderInputs = m_scene;
     const std::array outputs{m_output, m_resources->RenderTargets().Create(8,8,1)};
     for (int tick = 0; tick < 2; ++tick) {

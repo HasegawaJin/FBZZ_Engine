@@ -41,6 +41,7 @@
 #include <map>
 #include <optional>
 #include <utility>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 namespace fbzz::tests {
 namespace {
 struct GBufferParameterTrace {
@@ -239,10 +240,11 @@ protected:
         r::RenderSettings settings;
         settings.gpuInstancing = false;
         const auto draw = [&](r::RenderPassHandles& view, std::shared_ptr<const r::RenderInputs> scene) {
-            r::RenderPassContext context{{}, {renderer, resources, camera, settings, {}, ~0u, view}};
+            r::RenderViewInputs context{{}, {renderer, resources, camera, settings, {}, ~0u, view}};
+            r::RenderPassOutputs outputs;
             context.frustumCullingEnabled = false;
             context.renderInputs = std::move(scene);
-            r::ExecuteGBufferPass(context);
+            r::ExecuteGBufferPass(context, outputs);
         };
         const auto verify = [&](uint8_t base, size_t offset, r::ResourceHandle<r::ConstantBufferTag> expected) {
             ASSERT_GE(trace.draws.size(), offset + 6);
@@ -323,20 +325,21 @@ TEST_F(GBufferParameterReuseTest, MissingViewBufferRetainsCreationFailureAndNext
     handles.gbufferShader = resources.Shaders().Load("GBufferReuseFixture.hlsl");
     r::Camera camera;
     r::RenderSettings settings;
-    r::RenderPassContext context{{}, {renderer, resources, camera, settings, {}, ~0u, handles}};
+    r::RenderViewInputs context{{}, {renderer, resources, camera, settings, {}, ~0u, handles}};
+    r::RenderPassOutputs outputs;
     context.renderInputs = std::make_shared<const r::RenderInputs>();
     trace.failCreation = true;
-    r::ExecuteGBufferPass(context);
+    r::ExecuteGBufferPass(context, outputs);
     EXPECT_FALSE(handles.gbufferMaterialCB.IsValid());
     EXPECT_TRUE(trace.draws.empty());
     EXPECT_EQ(trace.attempted, 1u);
     EXPECT_EQ(trace.created, 0u);
     trace.failCreation = false;
-    r::ExecuteGBufferPass(context);
+    r::ExecuteGBufferPass(context, outputs);
     EXPECT_TRUE(resources.Get(handles.gbufferMaterialCB));
     EXPECT_EQ(trace.attempted, 2u);
     EXPECT_EQ(trace.created, 1u);
-    r::ExecuteGBufferPass(context);
+    r::ExecuteGBufferPass(context, outputs);
     EXPECT_EQ(trace.attempted, 2u);
     EXPECT_EQ(trace.created, 1u);
 }
@@ -500,7 +503,8 @@ TEST_F(GraphicsQualityShaderTest, GBufferGroupsEqualValuesWithoutMutatingInstanc
             std::memcpy(material.gbufferParams.data(), color, sizeof(color));
             material.directGBufferParams = false;
         }
-        r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, output, ~0u, handles}};
+        r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, output, ~0u, handles}};
+        r::RenderPassOutputs outputs;
         context.width = context.height = 8;
         context.isDeferred = true;
         context.frustumCullingEnabled = false;
@@ -514,11 +518,11 @@ TEST_F(GraphicsQualityShaderTest, GBufferGroupsEqualValuesWithoutMutatingInstanc
         if (frame <= 1) for (const auto& item : scene->items)
             m_resources->Update(item.material.paramsBuffer, item.material.gbufferParams.data(), 96);
         context.passResources = &access;
-        pass.Execute(access, context);
+        pass.Execute(access, context, outputs);
         context.passResources = nullptr;
-        EXPECT_EQ(context.statsDrawCalls, frame == 0 || frame == 2 ? 1 : 3);
-        EXPECT_EQ(context.statsInstancedDrawsSaved, frame == 0 || frame == 2 ? 2 : 0);
-        EXPECT_EQ(context.statsTriangleCount, 6);
+        EXPECT_EQ(outputs.statsDrawCalls, frame == 0 || frame == 2 ? 1 : 3);
+        EXPECT_EQ(outputs.statsInstancedDrawsSaved, frame == 0 || frame == 2 ? 2 : 0);
+        EXPECT_EQ(outputs.statsTriangleCount, 6);
         End();
         std::vector<float> pixels;
         uint32_t width = 0, height = 0;
@@ -696,7 +700,8 @@ TEST_F(GraphicsQualityShaderTest, TerrainRendersWhenManagersAlternateAndOneReset
         handles.shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
         handles.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
         r::RenderSettings settings;
-        r::RenderPassContext context{{}, {*m_bundle.renderer, resources, m_camera, settings, output, ~0u, handles}};
+        r::RenderViewInputs context{{}, {*m_bundle.renderer, resources, m_camera, settings, output, ~0u, handles}};
+        r::RenderPassOutputs outputs;
         context.width = context.height = 8;
         context.isDeferred = true;
         context.frustumCullingEnabled = false;
@@ -718,7 +723,7 @@ TEST_F(GraphicsQualityShaderTest, TerrainRendersWhenManagersAlternateAndOneReset
         m_bundle.renderer->SetRenderTarget(output, resources);
         m_bundle.renderer->Clear({0, 0, 0, 0});
         context.passResources = &access;
-        pass.Execute(access, context);
+        pass.Execute(access, context, outputs);
         context.passResources = nullptr;
         m_bundle.renderer->SetRenderTarget({}, resources);
         m_bundle.renderer->EndFrame();
@@ -780,7 +785,8 @@ TEST_F(GraphicsQualityShaderTest, ForwardSkinnedSurfaceReceivesEnvironmentSpecul
     handles.iblBrdfLut = m_white;
     r::RenderSettings settings;
     settings.shadowEnabled = false;
-    r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, hdr, ~0u, handles}};
+    r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, hdr, ~0u, handles}};
+    r::RenderPassOutputs outputs;
     context.renderInputs = scene;
     context.frustumCullingEnabled = false;
     context.Lighting().shadowStrength = 0;
@@ -797,7 +803,7 @@ TEST_F(GraphicsQualityShaderTest, ForwardSkinnedSurfaceReceivesEnvironmentSpecul
     }
     m_resources->Update(item.material.paramsBuffer, material.data(), sizeof(material));
     m_resources->Update(object.skinningPalette, bones.data(), sizeof(bones));
-    r::ExecuteForwardPasses(context);
+    r::ExecuteForwardPasses(context, outputs);
     End();
 
     std::vector<float> pixels;
@@ -825,7 +831,7 @@ TEST_F(GraphicsQualityShaderTest, TaaIgnoresOldVelocityUntilTheCurrentViewWrites
     r::RenderSettings settings;
     settings.taa.enabled = true;
     settings.postProcess.fxaaEnabled = false;
-    r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
+    r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
     context.width = context.height = 8;
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("LDR", m_delta);
@@ -891,7 +897,8 @@ TEST_F(GraphicsQualityShaderTest, MovingCutoutVelocityPreservesTextureAndMateria
         mutation && std::string_view(mutation) == "velocity-alpha")
         m_resources->Lifetime().AcquireOwnedSystem<r::VelocityResources>().velocityAlphaShader = handles.velocityShader;
     r::RenderSettings settings;
-    r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, velocity, ~0u, handles}};
+    r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, velocity, ~0u, handles}};
+    r::RenderPassOutputs outputs;
     context.renderInputs = scene;
     context.frustumCullingEnabled = false;
     context.resourceRegistry.BindTarget("HDR", hdr);
@@ -918,7 +925,7 @@ TEST_F(GraphicsQualityShaderTest, MovingCutoutVelocityPreservesTextureAndMateria
         r::PassBuilder builder;
         pass.Setup(builder, context);
         r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
-        pass.Execute(access, context);
+        pass.Execute(access, context, outputs);
         End();
         std::vector<float> pixels;
         uint32_t width = 0, height = 0;
@@ -969,7 +976,7 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurRemovesRasterJitterAndPreservesCamer
     handles.motionBlurResult = m_resources->RenderTargets().CreateComputeTexture(8,8);
     r::RenderSettings settings;
     settings.motionBlur.enabled = true;
-    r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
+    r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
     context.width = context.height = 8;
     context.resourceRegistry.BindTarget("HDR", hdr);
     m_data.motionBlurStrength = 1;
@@ -1022,7 +1029,7 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurIgnoresOldVelocityUntilTheCurrentVie
     handles.motionBlurResult = m_resources->RenderTargets().CreateComputeTexture(8,8);
     r::RenderSettings settings;
     settings.motionBlur.enabled = true;
-    r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
+    r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
     context.width = context.height = 8;
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("Velocity", velocity);
@@ -1084,7 +1091,8 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphKeepsTaaAndMotionBlurWorkingWhenVeloc
     velocityRes.velocityShader = m_resources->Shaders().Load("Assets/Shaders/Motion/Velocity.hlsl");
     r::RenderPassHandles handles;
     rendering.BindPassHandles(view, handles);
-    r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
+    r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
+    r::RenderPassOutputs outputs;
     context.width = view.width;
     context.height = view.height;
     context.outputWidth = context.outputHeight = 8;
@@ -1098,7 +1106,7 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphKeepsTaaAndMotionBlurWorkingWhenVeloc
     Begin();
     const r::AdvancedGraphicsCB advanced{};
     m_resources->Update(view.advancedGraphicsCB, &advanced, sizeof(advanced));
-    ASSERT_TRUE(view.pipeline.Execute(context));
+    ASSERT_TRUE(view.pipeline.Execute(context, outputs));
     End();
     EXPECT_FALSE(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::VELOCITY_WRITTEN));
 }
@@ -1147,7 +1155,8 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDescribesAllocatedTargetsForSampledLi
 
         r::RenderPassHandles handles{};
         rendering.BindPassHandles(view, handles);
-        r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
+        r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
+        r::RenderPassOutputs outputs;
         context.width = view.width;
         context.height = view.height;
         context.outputWidth = view.nativeWidth;
@@ -1160,7 +1169,7 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDescribesAllocatedTargetsForSampledLi
         r::BuildViewPipeline(view.pipeline, context, view, shared, {});
 
         Begin();
-        const bool executed = view.pipeline.Execute(context);
+        const bool executed = view.pipeline.Execute(context, outputs);
         End();
         if (!executed) {
             return {};
@@ -1218,7 +1227,8 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphWritesOutputWhenTheFinalEffectIsOverr
         }
         r::RenderPassHandles handles{};
         rendering.BindPassHandles(view, handles);
-        r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
+        r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
+        r::RenderPassOutputs outputs;
         context.width = context.outputWidth = view.width;
         context.height = context.outputHeight = view.height;
         context.chainOutputRT = m_output;
@@ -1236,7 +1246,7 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphWritesOutputWhenTheFinalEffectIsOverr
         r::BuildViewPipeline(view.pipeline, context, view, shared, options, extensions);
 
         Begin();
-        const bool executed = view.pipeline.Execute(context);
+        const bool executed = view.pipeline.Execute(context, outputs);
         End();
         return executed;
     };
@@ -1288,7 +1298,8 @@ TEST_F(GraphicsQualityShaderTest, RasterSsrHistoryFollowsCurrentViewComposition)
         ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
         r::RenderPassHandles handles;
         rendering.BindPassHandles(view, handles);
-        r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
+        r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
+        r::RenderPassOutputs outputs;
         context.width = view.width;
         context.height = view.height;
         context.outputWidth = context.outputHeight = 8;
@@ -1302,7 +1313,7 @@ TEST_F(GraphicsQualityShaderTest, RasterSsrHistoryFollowsCurrentViewComposition)
         ASSERT_TRUE(plan.IsValid() && plan.rasterPlan.HasScreenSpaceInputs());
         r::BuildViewPipeline(view.pipeline, context, view, shared, {});
         EXPECT_FALSE(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED));
-        ASSERT_TRUE(view.pipeline.Execute(context));
+        ASSERT_TRUE(view.pipeline.Execute(context, outputs));
         End();
 
         const bool composed = !*disabledPass;
@@ -1339,7 +1350,8 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDeclaresWaterResourcesForTheFirstWate
 
     r::RenderPassHandles handles;
     rendering.BindPassHandles(view, handles);
-    r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
+    r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
+    r::RenderPassOutputs outputs;
     context.width = view.width;
     context.height = view.height;
     context.outputWidth = context.outputHeight = 8;
@@ -1359,7 +1371,7 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDeclaresWaterResourcesForTheFirstWate
         Begin();
         const r::AdvancedGraphicsCB advanced{};
         m_resources->Update(view.advancedGraphicsCB, &advanced, sizeof(advanced));
-        const bool executed = view.pipeline.Execute(context);
+        const bool executed = view.pipeline.Execute(context, outputs);
         End();
         return executed;
     };
@@ -1422,7 +1434,7 @@ TEST_F(GraphicsQualityShaderTest, AutoExposureResumesAtCurrentBrightnessAfterSet
             handles.exposureHistogram = view.exposureHistogram;
             handles.exposureResult = view.exposureResult;
             handles.exposureResetGeneration = view.exposureResetGeneration;
-            r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
+            r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
             context.width = context.height = 8;
             context.resourceRegistry.BindTarget("HDR", view.hdr);
             Begin();
@@ -1476,7 +1488,7 @@ TEST_F(GraphicsQualityShaderTest, BrdfBakeAndCustomBlendRemainValidAcrossManager
         scene->EditView().customPost.push_back(custom);
         r::RenderSettings settings;
         settings.postProcess.customEffects.push_back({});
-        r::RenderPassContext context{{}, {*m_bundle.renderer, resources, m_camera, settings, target, ~0u, handles}};
+        r::RenderViewInputs context{{}, {*m_bundle.renderer, resources, m_camera, settings, target, ~0u, handles}};
         context.width = context.height = 8;
         context.renderInputs = scene;
         context.resourceRegistry.BindTarget("HDR", target);
@@ -1560,22 +1572,22 @@ public:
     bool takeOver = false; ///< BuildWholeView が true を返すか。
 
     [[nodiscard]] std::string_view Name() const override { return "Recording"; }
-    void BeginViewBuild(r::RenderPassContext&) override { calls.emplace_back("BeginViewBuild"); }
-    void PrepareView(r::RenderPassContext&, r::RenderViewResources&, r::CommonRenderResources&) override
+    void BeginViewBuild(r::RenderViewInputs&) override { calls.emplace_back("BeginViewBuild"); }
+    void PrepareView(r::RenderViewInputs&, r::RenderViewResources&, r::CommonRenderResources&) override
     {
         calls.emplace_back("PrepareView");
     }
-    void PlanView(r::RenderPassContext&, r::RenderViewResources&, const r::ResolvedRenderPlan&) override
+    void PlanView(r::RenderViewInputs&, r::RenderViewResources&, const r::ResolvedRenderPlan&) override
     {
         calls.emplace_back("PlanView");
     }
-    [[nodiscard]] bool BuildWholeView(r::RenderPipeline&, r::RenderPassContext&, r::RenderViewResources&,
+    [[nodiscard]] bool BuildWholeView(r::RenderPipeline&, r::RenderViewInputs&, r::RenderViewResources&,
         r::CommonRenderResources&, const r::ViewPipelineExtensions&) override
     {
         calls.emplace_back("BuildWholeView");
         return takeOver;
     }
-    void AddPresentationDiagnostics(r::RenderPipeline&, r::RenderPassContext&, r::RenderViewResources&,
+    void AddPresentationDiagnostics(r::RenderPipeline&, r::RenderViewInputs&, r::RenderViewResources&,
         r::CommonRenderResources&, std::string_view) override
     {
         calls.emplace_back("AddPresentationDiagnostics");
@@ -1607,7 +1619,7 @@ TEST_F(GraphicsQualityShaderTest, ViewBuildCallsRegisteredRenderExtensionsInOrde
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
     r::RenderPassHandles handles{};
     rendering.BindPassHandles(view, handles);
-    r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
+    r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
     context.width = context.outputWidth = view.width;
     context.height = context.outputHeight = view.height;
     context.chainOutputRT = m_output;

@@ -11,7 +11,7 @@
 #include "../RenderViewExtensions.hpp"
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Features/Geometry/Instancing/InstanceRenderPasses.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include "../Geometry/SceneGeometryPasses.hpp"
 #include <Graphics/Features/Geometry/RenderSceneDraw.hpp>
 #include <Graphics/Features/Geometry/Surfaces/TerrainRenderPass.hpp>
@@ -48,7 +48,7 @@ renderer::DrawCall MakeParticleMaskDraw(const ParticleEmitter& emitter, const re
 
 /// @brief 選択された ParticleEmitter の現在形状を、テクスチャ Alpha 込みで Selection Mask へ描く。
 /// @note GameObject の Bounds 矩形では炎・煙の透明部分まで囲まれ、シルエット輪郭にならない。
-void DrawCpuParticleMask(const GameObject& go, const ParticleEmitter& emitter, RenderPassContext& ctx)
+void DrawCpuParticleMask(const GameObject& go, const ParticleEmitter& emitter, RenderViewInputs& ctx)
 {
     auto& h = ctx.handles;
     if (!emitter.settings.enabled || emitter.runtime.particles.empty()) {
@@ -89,7 +89,7 @@ void DrawCpuParticleMask(const GameObject& go, const ParticleEmitter& emitter, R
 }
 
 /// @note GPU 粒子は CPU 配列を持たないため StructuredBuffer を読む。
-void DrawGpuParticleMask(const ParticleEmitter& emitter, RenderPassContext& ctx)
+void DrawGpuParticleMask(const ParticleEmitter& emitter, RenderViewInputs& ctx)
 {
     auto& h = ctx.handles;
     if (!CanUseGpuSimulation(emitter.settings, &emitter.runtime.material) || !emitter.runtime.gpuParticleBuffer.IsValid()) {
@@ -112,7 +112,7 @@ void DrawGpuParticleMask(const ParticleEmitter& emitter, RenderPassContext& ctx)
     ctx.commands.Submit(draw, ctx.resources);
 }
 
-void DrawSelectedParticleMasks(const GameObject& go, const ParticleEmitter& emitter, RenderPassContext& ctx)
+void DrawSelectedParticleMasks(const GameObject& go, const ParticleEmitter& emitter, RenderViewInputs& ctx)
 {
     if (!emitter.settings.meshParticlePath.empty()) {
         return;
@@ -126,7 +126,7 @@ void DrawSelectedParticleMasks(const GameObject& go, const ParticleEmitter& emit
     DrawGpuParticleMask(emitter, ctx);
 }
 
-void DrawMeshMask(const renderer::RenderObject& object, const renderer::RenderInputs& input, RenderPassContext& ctx)
+void DrawMeshMask(const renderer::RenderObject& object, const renderer::RenderInputs& input, RenderViewInputs& ctx)
 {
     if (!object.lodVisible || !fbzz::Layer::Contains(ctx.cullingMask, object.layer)) {
         return;
@@ -168,7 +168,7 @@ void DrawMeshMask(const renderer::RenderObject& object, const renderer::RenderIn
     }
 }
 
-void DrawSelectedMeshMasks(const renderer::RenderInputs& input, RenderPassContext& ctx)
+void DrawSelectedMeshMasks(const renderer::RenderInputs& input, RenderViewInputs& ctx)
 {
     const auto objects = input.Objects();
     if (const auto selection = input.PublishedMeshSelection()) {
@@ -187,7 +187,7 @@ void DrawSelectedMeshMasks(const renderer::RenderInputs& input, RenderPassContex
     }
 }
 
-void DrawSceneObjectMask(GameObject& go, RenderPassContext& ctx)
+void DrawSceneObjectMask(GameObject& go, RenderViewInputs& ctx)
 {
     if (!go.activeInHierarchy() || !fbzz::Layer::Contains(ctx.cullingMask, go.layer)) {
         return;
@@ -203,7 +203,7 @@ void DrawSceneObjectMask(GameObject& go, RenderPassContext& ctx)
     }
 }
 
-void DrawSelectedSceneMasks(RenderPassContext& ctx)
+void DrawSelectedSceneMasks(RenderViewInputs& ctx)
 {
     const auto& selected = ctx.settings.selectedObjects;
     if (selected.empty()) {
@@ -239,7 +239,7 @@ void DrawSelectedSceneMasks(RenderPassContext& ctx)
 
 }
 
-void ExecuteSelectionMaskPass(renderer::PassResources& res, RenderPassContext& ctx)
+void ExecuteSelectionMaskPass(renderer::PassResources& res, RenderViewInputs& ctx, renderer::RenderPassOutputs& out)
 {
     if (!ctx.selectionOutlineEnabled) {
         return;
@@ -254,17 +254,17 @@ void ExecuteSelectionMaskPass(renderer::PassResources& res, RenderPassContext& c
     DrawSelectedMeshMasks(*ctx.renderInputs, ctx);
     DrawSelectedSceneMasks(ctx);
 
-    renderer::ExecuteInstanceSelection(ctx);
-    renderer::ExecuteFiberSelectionMask(ctx);
+    renderer::ExecuteInstanceSelection(ctx, out);
+    renderer::ExecuteFiberSelectionMask(ctx, out);
     renderer::TerrainSelectionMaskSystem(ctx);
-    renderer::WaterSelectionMaskSystem(ctx);
+    renderer::WaterSelectionMaskSystem(ctx, out);
     render_view_detail::AppendUISelectionMaskIfEnabled(ctx);
 
     r.SetRenderTarget(ctx.Res().Target(renderer::resname::HDR), resources);
 }
 
 
-void SelectionMaskPass::Setup(renderer::PassBuilder& builder, const RenderPassContext& ctx) const
+void SelectionMaskPass::Setup(renderer::PassBuilder& builder, const RenderViewInputs& ctx) const
 {
     builder.Read(renderer::resname::HDR).Write(renderer::resname::SELECTION_MASK);
     if (ctx.waterMediumPlanned && ctx.resourceRegistry.Target(renderer::resname::WATER_MEDIUM_ATLAS).IsValid()) {
@@ -273,13 +273,13 @@ void SelectionMaskPass::Setup(renderer::PassBuilder& builder, const RenderPassCo
     }
 }
 
-bool SelectionMaskPass::IsEnabled(const RenderPassContext& ctx) const
+bool SelectionMaskPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     return ctx.selectionOutlineEnabled;
 }
 
-void SelectionMaskPass::Execute(renderer::PassResources& resources, RenderPassContext& ctx)
+void SelectionMaskPass::Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs& out)
 {
-    ExecuteSelectionMaskPass(resources, ctx);
+    ExecuteSelectionMaskPass(resources, ctx, out);
 }
 }

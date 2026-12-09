@@ -20,6 +20,7 @@
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
 #include <array>
 #include <algorithm>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::renderer {
 
@@ -61,7 +62,7 @@ struct DeformedInstanceData {
 };
 static_assert(sizeof(DeformedInstanceData) == 144);
 
-ResourceHandle<ShaderTag> DeformedShader(RenderPassContext& ctx, ResourceHandle<ShaderTag> base)
+ResourceHandle<ShaderTag> DeformedShader(RenderViewInputs& ctx, ResourceHandle<ShaderTag> base)
 {
     // 通常のシェーダー (GBuffer・シャドウ・オブジェクトマスク用) に対応する、変形メッシュのインスタンス描画用シェーダーを返す。
     // 対応するものが無い、または GPU インスタンシングや bindless (リソースを番号で参照する仕組み) が使えない環境では無効なハンドルを返す。
@@ -101,11 +102,11 @@ ResourceHandle<ShaderTag> DeformedShader(RenderPassContext& ctx, ResourceHandle<
 /// @note CPU 側の得が確実とは言えない。3 個から束ねる。
 constexpr std::size_t kMinInstanceCount = 3;
 
-RenderSkinningWriteReceipt* FindDeformedWrite(RenderPassContext& ctx, ResourceHandle<BufferTag> output)
+RenderSkinningWriteReceipt* FindDeformedWrite(RenderViewInputs& ctx, RenderPassOutputs& out, ResourceHandle<BufferTag> output)
 {
     // スキニング (骨の動きで頂点を変形する処理) の GPU 書き込みの記録 (レシート) から、この出力バッファ (変形後の頂点) への書き込みを探す。
     // 見つかれば、すでに GPU で変形済みであることが確認できているので、描画側が毎回確認し直さずに済む。
-    auto& receipt = ctx.skinningBatchReceipt;
+    auto& receipt = out.skinningBatchReceipt;
     // 描画側の検索は小さな範囲に限る。書き込み数が多い大きなスキニングバッチは、通常のネイティブ側の検証に任せる。
     constexpr size_t MAX_MEMOIZED_OUTPUTS = 2;
     if (!receipt.ownedPath || receipt.writes.size() > MAX_MEMOIZED_OUTPUTS
@@ -206,11 +207,12 @@ bool IsSameInstanceBatch(const renderer::DrawCall& a, const renderer::DrawCall& 
     return true;
 }
 
-InstanceBatcher::InstanceBatcher(RenderPassContext& ctx,
+InstanceBatcher::InstanceBatcher(RenderViewInputs& ctx, RenderPassOutputs& out,
                                  renderer::ResourceHandle<renderer::ShaderTag> baseShader,
                                  renderer::ResourceHandle<renderer::ShaderTag> instancedShader,
                                   bool shadow, const math::Frustum* gpuFrustum)
     : m_ctx(ctx)
+    , m_out(out)
     , m_baseShader(baseShader)
     , m_instancedShader(instancedShader)
     , m_shadow(shadow)
@@ -243,12 +245,12 @@ bool InstanceBatcher::CheckDeformedReadiness(ResourceHandle<BufferTag> output)
         return m_ctx.resources.Buffers().GetMetadata(output, metadata) && metadata.gpuWritable;
     };
     // 以前に「準備済み」と確認した記録があれば、バッファアクセスの同期だけして、それを再利用する。
-    if (const auto* write = m_reuseDeformedReadiness ? FindDeformedWrite(m_ctx, output) : nullptr; write && write->deformedInstancingReady) {
+    if (const auto* write = m_reuseDeformedReadiness ? FindDeformedWrite(m_ctx, m_out, output) : nullptr; write && write->deformedInstancingReady) {
         const cpu_trace::SourceScope retainedWait(cpu_trace::Source::BATCH_DEFORMED,
             "InstanceBatcher::DeformedReadinessRetainedWait", true);
         m_ctx.resources.Buffers().SynchronizeAccess(false);
         // 待っている間にシーンやリソースの変更が処理されることがあるので、再度記録を確かめる。GPU から書ける生きた出力は、書き込みをまたいでも SRV 番号と 0 でない版を保つ。
-        const auto* current = FindDeformedWrite(m_ctx, output);
+        const auto* current = FindDeformedWrite(m_ctx, m_out, output);
         if (current && current->deformedInstancingReady && liveGpuOutput()) {
             const cpu_trace::SourceScope cacheHit(cpu_trace::Source::BATCH_DEFORMED, "InstanceBatcher::DeformedReadinessCacheHit");
             return true;
@@ -260,7 +262,7 @@ bool InstanceBatcher::CheckDeformedReadiness(ResourceHandle<BufferTag> output)
         && deformed->GetBindlessSrvIndex() != INVALID_BINDLESS_INDEX;
     // 準備済みと分かったら、次回から再利用できるよう記録に印を付ける。
     if (m_reuseDeformedReadiness && ready) {
-        if (auto* write = FindDeformedWrite(m_ctx, output); write && liveGpuOutput()) {
+        if (auto* write = FindDeformedWrite(m_ctx, m_out, output); write && liveGpuOutput()) {
             write->deformedInstancingReady = true;
         }
     }
@@ -346,12 +348,12 @@ void InstanceBatcher::Flush()
         if (m_ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitStatic(m_ctx.commands, m_ctx.info, m_ctx.resources, *m_gpuFrustum, gpuInstances, gpuCall)) {
             // SubmitStatic が描画を積み終えているので、ここでは統計 (描画数・三角形数) だけを加算する。
             if (m_shadow) {
-                ++m_ctx.statsShadowDrawCalls;
-                m_ctx.statsShadowTriangleCount += DrawCallTriangleCount(gpuCall);
+                ++m_out.statsShadowDrawCalls;
+                m_out.statsShadowTriangleCount += DrawCallTriangleCount(gpuCall);
             } else {
-                ++m_ctx.statsDrawCalls;
-                m_ctx.statsVertexCount += DrawCallVertexCount(gpuCall);
-                m_ctx.statsTriangleCount += DrawCallTriangleCount(gpuCall);
+                ++m_out.statsDrawCalls;
+                m_out.statsVertexCount += DrawCallVertexCount(gpuCall);
+                m_out.statsTriangleCount += DrawCallTriangleCount(gpuCall);
             }
             return;
         }
@@ -377,12 +379,12 @@ void InstanceBatcher::Flush()
             BindObjectConstants(call, PerObjectCB{});
             if (m_ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitDeformed(m_ctx.commands, m_ctx.info, m_ctx.resources, *m_gpuFrustum, instances, bounds, call)) {
                 if (m_shadow) {
-                    ++m_ctx.statsShadowDrawCalls;
-                    m_ctx.statsShadowTriangleCount += DrawCallTriangleCount(call);
+                    ++m_out.statsShadowDrawCalls;
+                    m_out.statsShadowTriangleCount += DrawCallTriangleCount(call);
                 } else {
-                    ++m_ctx.statsDrawCalls;
-                    m_ctx.statsVertexCount += DrawCallVertexCount(call);
-                    m_ctx.statsTriangleCount += DrawCallTriangleCount(call);
+                    ++m_out.statsDrawCalls;
+                    m_out.statsVertexCount += DrawCallVertexCount(call);
+                    m_out.statsTriangleCount += DrawCallTriangleCount(call);
                 }
                 return;
             }
@@ -463,16 +465,16 @@ void InstanceBatcher::Flush()
     // 描画命令を提出し、統計を加算する。インスタンス描画で減ったドローコール数 (束の数 - 1) も数える。
     m_ctx.commands.Submit(call, m_ctx.resources);
     if (m_shadow) {
-        ++m_ctx.statsShadowDrawCalls;
-        m_ctx.statsShadowTriangleCount += DrawCallTriangleCount(call);
+        ++m_out.statsShadowDrawCalls;
+        m_out.statsShadowTriangleCount += DrawCallTriangleCount(call);
     } else {
-        ++m_ctx.statsDrawCalls;
-        m_ctx.statsVertexCount   += DrawCallVertexCount(call);
-        m_ctx.statsTriangleCount += DrawCallTriangleCount(call);
+        ++m_out.statsDrawCalls;
+        m_out.statsVertexCount   += DrawCallVertexCount(call);
+        m_out.statsTriangleCount += DrawCallTriangleCount(call);
     }
     if (!call.indirectArguments.IsValid()) {
-        ++m_ctx.statsInstancedBatches;
-        m_ctx.statsInstancedDrawsSaved += static_cast<int>(pending.size()) - 1;
+        ++m_out.statsInstancedBatches;
+        m_out.statsInstancedDrawsSaved += static_cast<int>(pending.size()) - 1;
     }
 }
 
@@ -480,10 +482,10 @@ void InstanceBatcher::SubmitOne(const renderer::DrawCall& call)
 {
     // 束ねずに 1 つの描画を出す。影の描画か通常の描画かで、統計の数え方が違う。
     if (m_shadow) {
-        SubmitCountedShadow(m_ctx, call);
+        SubmitCountedShadow(m_ctx, m_out, call);
     }
     else {
-        SubmitCounted(m_ctx, call);
+        SubmitCounted(m_ctx, m_out, call);
     }
 }
 

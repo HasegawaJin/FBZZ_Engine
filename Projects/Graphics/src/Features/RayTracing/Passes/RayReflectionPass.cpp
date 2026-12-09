@@ -19,7 +19,7 @@ namespace fbzz::renderer {
 static_assert(sizeof(Vertex) == 60 && offsetof(Vertex, position) == 0
     && offsetof(Vertex, normal) == 12 && offsetof(Vertex, color) == 44);
 
-void RayReflectionPass::Setup(PassBuilder& builder, const RenderPassContext& context) const
+void RayReflectionPass::Setup(PassBuilder& builder, const RenderViewInputs& context) const
 {
     using Purpose = RenderResourceAccessPurpose;
     builder.Read(resname::GBUFFER, Purpose::SHADER_READ).WriteBlackboard(bbkey::RAY_REFLECTION_DISPATCHED);
@@ -71,7 +71,7 @@ void RayReflectionPass::Setup(PassBuilder& builder, const RenderPassContext& con
     }
 }
 
-void RayReflectionPass::Execute(PassResources& resources, RenderPassContext& context)
+void RayReflectionPass::Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&)
 {
     resources.Blackboard(bbkey::RAY_REFLECTION_DISPATCHED) = false;
     if (m_reconstruction) {

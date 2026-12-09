@@ -3,11 +3,11 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 namespace fbzz::renderer {
-inline void DeclareScreenSpaceOcclusionReads(PassBuilder& builder, const RenderPassContext& ctx)
+inline void DeclareScreenSpaceOcclusionReads(PassBuilder& builder, const RenderViewInputs& ctx)
 {
     if (ctx.ssaoEnabled) {
         builder.Read(resname::SSAO);

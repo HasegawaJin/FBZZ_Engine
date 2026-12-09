@@ -88,15 +88,17 @@ FBZZ_GRAPHICS_API void RequestMeshletPipeline(PipelineRequestSink& sink, Resourc
                                               ResourceHandle<PipelineStateTag> pipelineState,
                                               ResourceHandle<RenderTargetTag> target);
 
-struct RenderPassContext;
-[[nodiscard]] ResourceHandle<ConstantBufferTag> MeshletWindFrame(RenderPassContext& ctx);
-FBZZ_GRAPHICS_API void SubmitMeshletDraw(RenderPassContext& ctx, const DrawCall& draw, MeshletDrawPass pass);
+struct RenderViewInputs;
+
+struct RenderPassOutputs;
+[[nodiscard]] ResourceHandle<ConstantBufferTag> MeshletWindFrame(RenderViewInputs& ctx);
+FBZZ_GRAPHICS_API void SubmitMeshletDraw(RenderViewInputs& ctx, RenderPassOutputs& out, const DrawCall& draw, MeshletDrawPass pass);
 /// @brief 同じメッシュを多数並べたインスタンスを、クラスター単位で GPU が選別して描く。
 /// @param[in,out] ctx 描画パスの文脈。
 /// @param[in] request 描画の指定。clusterView と instances が必須。
 /// @param[in] indexedDraw 通常のインデックス描画の命令。メッシュシェーダー経路が使えないときの代替にもなる。
 /// @return 使えない条件なら false。呼び出し側が通常の描画を行う。
-[[nodiscard]] bool TrySubmitInstancedClusterDraw(RenderPassContext& ctx, const MeshletDrawRequest& request,
+[[nodiscard]] bool TrySubmitInstancedClusterDraw(RenderViewInputs& ctx, RenderPassOutputs& out, const MeshletDrawRequest& request,
     const DrawCall& indexedDraw);
 
 } // namespace fbzz::renderer

@@ -18,7 +18,7 @@ struct RenderViewResources;
 /// @param[in] context ハンドルを持つ文脈。
 /// @param[in] shader 描画に使うシェーダー。無効なら何もしない。
 /// @param[in] target 描画先。無効ならバックバッファ。
-void RequestFullscreenPipeline(PipelineRequestSink& sink, const RenderPassContext& context,
+void RequestFullscreenPipeline(PipelineRequestSink& sink, const RenderViewInputs& context,
                                ResourceHandle<ShaderTag> shader, ResourceHandle<RenderTargetTag> target);
 
 /// @return 指定した TAA サンプル位相の履歴を登録・参照する論理名。
@@ -32,8 +32,8 @@ public:
     explicit MotionBlurPass(bool readsVelocity) : m_readsVelocity(readsVelocity) {}
 
     std::string_view Name() const override { return "MotionBlur"; }
-    void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
-    void Execute(PassResources& resources, RenderPassContext& context) override;
+    void Setup(PassBuilder& builder, const RenderViewInputs& context) const override;
+    void Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&) override;
 
 private:
     bool m_readsVelocity; ///< このビューに速度バッファを書くパスが登録されるか。
@@ -44,9 +44,9 @@ public:
     explicit CompositePass(std::string_view output) : m_output(output) {}
 
     std::string_view Name() const override { return passname::COMPOSITE; }
-    void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
-    void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& context) const override;
-    void Execute(PassResources& resources, RenderPassContext& context) override;
+    void Setup(PassBuilder& builder, const RenderViewInputs& context) const override;
+    void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const override;
+    void Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&) override;
 
 private:
     std::string m_output; ///< 合成後のカラーを書き込む描画ターゲットの論理名。
@@ -61,9 +61,9 @@ public:
         : m_view(view), m_readsVelocity(readsVelocity), m_phaseHistoryRegistered(phaseHistoryRegistered) {}
 
     std::string_view Name() const override { return "TAA"; }
-    void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
-    void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& context) const override;
-    void Execute(PassResources& resources, RenderPassContext& context) override;
+    void Setup(PassBuilder& builder, const RenderViewInputs& context) const override;
+    void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const override;
+    void Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&) override;
 
 private:
     RenderViewResources& m_view; ///< ビュー別の TAA 履歴を借用する。
@@ -74,9 +74,9 @@ private:
 class UpscalePass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "Upscale"; }
-    void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
-    void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& context) const override;
-    void Execute(PassResources& resources, RenderPassContext& context) override;
+    void Setup(PassBuilder& builder, const RenderViewInputs& context) const override;
+    void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const override;
+    void Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&) override;
 };
 
 /// @brief LDR の最新画像を FXAA または等倍コピーでチェーンの終端へ書く。
@@ -91,9 +91,9 @@ public:
         : m_input(input), m_output(output), m_filter(filter) {}
 
     std::string_view Name() const override { return m_filter == Filter::FXAA ? "FXAA" : "TAA_Blit"; }
-    void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
-    void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& context) const override;
-    void Execute(PassResources& resources, RenderPassContext& context) override;
+    void Setup(PassBuilder& builder, const RenderViewInputs& context) const override;
+    void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const override;
+    void Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&) override;
 
 private:
     std::string m_input; ///< 読み取る最新 LDR の論理名。

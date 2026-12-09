@@ -44,7 +44,7 @@ MaterialSlot& LoadMaterialSlot(MaterialComponent& component, renderer::RenderMes
 }
 
 template<bool DIAGNOSTICS_ENABLED, bool DEMAND_TRACE_ENABLED, bool RESTORING_BINDINGS = false>
-void SynchronizeItemMaterial(RenderPassContext& context, const renderer::RenderObject& object,
+void SynchronizeItemMaterial(RenderViewInputs& context, const renderer::RenderObject& object,
     renderer::RenderMeshItem& item, MaterialComponent& component, const MaterialSlot& slot,
     RenderMaterialResolver& materialResolver, bool rayTracingInputs, MaterialPhaseTimes& phases,
     MaterialDemandTraceScope* trace)
@@ -153,7 +153,7 @@ void ReadMeshMaterialFlags(Scene& scene, renderer::MeshRenderInputs& snapshot, b
     }
 }
 
-ViewMaterialResult PrepareViewMaterialBindings(RenderPassContext& context, renderer::RenderInputs& snapshot,
+ViewMaterialResult PrepareViewMaterialBindings(RenderViewInputs& context, renderer::RenderInputs& snapshot,
     const RenderSelectionLookup& selection, bool rayTracingInputs, MaterialDemandTraceScope& materialDemandTrace,
     RenderMaterialResolver& materialResolver)
 {
@@ -277,7 +277,7 @@ ViewMaterialResult PrepareViewMaterialBindings(RenderPassContext& context, rende
 }
 
 /// @note 省略した項目を需要判定なしで一度ずつ復元し、同期中のコールバックで再試行しない。
-void RestoreMaterialBindings(RenderPassContext& context, renderer::RenderInputs& snapshot, std::span<const uint32_t> omittedItemIndices,
+void RestoreMaterialBindings(RenderViewInputs& context, renderer::RenderInputs& snapshot, std::span<const uint32_t> omittedItemIndices,
                              MaterialDemandTraceScope* trace)
 {
     RenderMaterialResolver materialResolver(&context.resources);

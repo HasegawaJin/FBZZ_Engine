@@ -5,7 +5,7 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include "PostProcessGraphPasses.hpp"
 
@@ -13,7 +13,7 @@ namespace fbzz::renderer {
 
 namespace {
 
-void DrawPostProcessOutput(RenderPassContext& context, ResourceHandle<RenderTargetTag> output,
+void DrawPostProcessOutput(RenderViewInputs& context, ResourceHandle<RenderTargetTag> output,
     ResourceHandle<ShaderTag> shader)
 {
     // ポストプロセス出力 (FXAA またはそのままのコピー) を、全画面三角形で 1 回描く共通処理。
@@ -49,7 +49,7 @@ void DrawPostProcessOutput(RenderPassContext& context, ResourceHandle<RenderTarg
 
 } // namespace
 
-void ExecuteFxaaPass(RenderPassContext& context)
+void ExecuteFxaaPass(RenderViewInputs& context)
 {
     // FXAA (高速な近似アンチエイリアス。画像の明暗の差から輪郭を見つけて、そこだけぼかす) を実行する。
     // 設定で FXAA が有効なときだけ、チェーンの出力ターゲットへ描く。
@@ -58,28 +58,28 @@ void ExecuteFxaaPass(RenderPassContext& context)
     }
 }
 
-void ExecuteTAABlitPass(RenderPassContext& context)
+void ExecuteTAABlitPass(RenderViewInputs& context)
 {
     // TAA (時間をまたいだアンチエイリアス) の結果を、色を変えずにチェーンの出力ターゲットへ写す (blit = コピー描画)。
     // FXAA を使わない場合に、結果を次の段へ渡すために使う。
     DrawPostProcessOutput(context, context.chainOutputRT, context.handles.copyColorShader);
 }
 
-void PostProcessOutputPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void PostProcessOutputPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // レンダーグラフへの申告: 入力 (m_input) を読み、出力 (m_output) へ書く。
     // 直前までの結果のテクスチャは、ブラックボードの FXAA_INPUT で受け取る。書き手 (合成・TAA・カスタム効果・輪郭) が載らなければ無効ハンドルになる。
     builder.Read(m_input).Write(m_output).ReadBlackboardIfWritten(bbkey::FXAA_INPUT);
 }
 
-void PostProcessOutputPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& context) const
+void PostProcessOutputPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const
 {
     // 描画の前に必要な PSO を要求する。FXAA なら FXAA 用、それ以外ならコピー用のシェーダーを使う。
     const auto shader = m_filter == Filter::FXAA ? context.handles.fxaaShader : context.handles.copyColorShader;
     RequestFullscreenPipeline(sink, context, shader, context.resourceRegistry.Target(m_output));
 }
 
-void PostProcessOutputPass::Execute(PassResources& resources, RenderPassContext& context)
+void PostProcessOutputPass::Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。Request したものと同じシェーダーの組み合わせで描く。
     const auto shader = m_filter == Filter::FXAA ? context.handles.fxaaShader : context.handles.copyColorShader;

@@ -249,7 +249,7 @@ FrameGeometryView BuildViewMeshInputsFromCache(RenderFrameGeometryCache& cache, 
     return { std::move(snapshot), std::nullopt };
 }
 
-void CacheMeshInputsForLaterViews(RenderFrameGeometryCache& cache, const RenderPassContext& context,
+void CacheMeshInputsForLaterViews(RenderFrameGeometryCache& cache, const RenderViewInputs& context,
     const std::shared_ptr<renderer::RenderInputs>& snapshot, bool rayTracingInputs, renderer::ResourceEpoch resourceEpoch,
     uint64_t staticGeometryRevision, const std::optional<SkinnedObjectRange>& skinnedObjects)
 {
@@ -378,7 +378,7 @@ void RecordPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderInp
     RememberPreparedSnapshotItems(snapshot, OwnPreparedSnapshotItems(std::move(preparedItemIndices)));
 }
 
-FrameGeometryView GetOrBuildViewMeshInputs(RenderPassContext& context, RenderFrameGeometryCache* frameCache,
+FrameGeometryView GetOrBuildViewMeshInputs(RenderViewInputs& context, RenderFrameGeometryCache* frameCache,
     bool rayTracingInputs, renderer::ResourceEpoch resourceEpoch)
 {
     const bool fusedScans = UseFusedExtractionScans();
@@ -445,7 +445,7 @@ void InvalidateCachedMeshInputs(Scene& scene, EntityID entity)
     }
 }
 
-std::shared_ptr<const renderer::RenderInputs> PublishCompletedSkinningOutputs(RenderPassContext& context)
+std::shared_ptr<const renderer::RenderInputs> PublishCompletedSkinningOutputs(RenderViewInputs& context)
 {
     if (!context.renderInputs) {
         return {};

@@ -8,7 +8,7 @@
 
 Scene の ComponentArray tuple は非公開の ComponentStorage が所有する。Scene のヘッダーは Component の具体定義を読み込まず、型付きの配列アクセスだけを実装側へ接続する。登録は一つの一覧から前方宣言、メタデータと配列アクセスを作り、別々の型リストを手で保守しない。利用側は使う Component のヘッダーを明示的に読む。Inspector と Serializer の登録メタデータはストレージの公開レイアウトにしない。
 
-描画要求の資源アクセス型と挿入点は軽量な宣言ヘッダーへ分ける。Scene は要求を保持し、実際の RenderPassContext と GPU 定数を読み込まない。描画 callback の既存契約は [graphics-library.md](graphics-library.md) に従う。
+描画要求の資源アクセス型と挿入点は軽量な宣言ヘッダーへ分ける。Scene は要求を保持し、実際の RenderViewInputs と GPU 定数を読み込まない。描画 callback の既存契約は [graphics-library.md](graphics-library.md) に従う。
 
 native DLL の境界は各ライブラリの API マクロで明示する。ヘッダーに宣言された外部関数・メソッド・共有データを対象とし、ソースだけの補助処理や STL の暗黙インスタンスを自動 export しない。Editor とテストが使う内部 C++ 接続もマクロを付けるが、それをゲーム作者向け API として配布しない。異なる版・コンパイラー・CRT の DLL 混在はサポートしない。
 
@@ -39,11 +39,11 @@ EngineRendering の実装は `Projects/Engine/src/Rendering/`、宣言は `Proje
 
 `Scene/Rendering/SceneRenderState.hpp` の `SceneRenderState` は、Script が積む実行時の描画状態 (後処理の上書きとカスタム後処理のスロット上書き、診断描画コマンド、静的な影の変更番号) を持つ。エンティティの保存領域と描画側へ渡す状態を分け、Scene.hpp が Graphics の `RenderSettings.hpp` を読み込まないようにするための分離である。Scene は `std::unique_ptr<SceneRenderState>` を所有し、`Scene::RenderState()` で借用させる。呼出し側は `scene.RenderState().X()` を使い、`SceneRenderState.hpp` を明示的に読み込む。診断描画のコマンド型だけを使う側は `ScriptDebugDraw.hpp` を読めばよい。Scene に残るのは、Scene の識別値 `GetRenderSceneGeneration`、Component 配列に結び付く `AcquireRendererCandidates`／`AcquireMeshRegistrations` と所有位置の識別値、保存対象の `Environment()` と `FlowFrame()` である。これらの状態は実行時専用で保存しない。Clear では上書き・コマンドを捨て、静的な影の変更番号は単調に保つ。Scene の移動では後処理の上書き・コマンドだけを引き継ぎ、`RenderState()` は移動後も null にならない。ヘッダーは Scene 実行系に分類され、構成時検査の許可表は変えない (2026-12-06)。
 
-スキニング要求の準備 (候補の収集、姿勢・内容シグネチャの比較、準備済みチケットの提出、出力バッファと `RenderSkinningInput` の構築) は Engine の `Extraction/Skinning/` が持つ。準備は `SkinningPreparationInputs` で受け取った Scene・資源管理者・出力ベクターだけを読み書きし、`ExecuteSkinningComputePass(RenderPassContext&)` が文脈から入力を組んで呼ぶ。GPU への記録と実行は従来どおり Graphics の `ExecuteSkinningRequests` / `SkinningComputePass` が担い、モジュール間の依存方向は変えない (2026-12-06)。
+スキニング要求の準備 (候補の収集、姿勢・内容シグネチャの比較、準備済みチケットの提出、出力バッファと `RenderSkinningInput` の構築) は Engine の `Extraction/Skinning/` が持つ。準備は `SkinningPreparationInputs` で受け取った Scene・資源管理者・出力ベクターだけを読み書きし、`ExecuteSkinningComputePass(RenderViewInputs&)` が文脈から入力を組んで呼ぶ。GPU への記録と実行は従来どおり Graphics の `ExecuteSkinningRequests` / `SkinningComputePass` が担い、モジュール間の依存方向は変えない (2026-12-06)。
 
 診断表示のスイッチ (コライダー・NavMesh・ギズモ等) は Engine の Debug パスだけが読むため、`Engine/Rendering/DebugViewSettings.hpp` の `scene::DebugViewSettings` が持ち、`RenderSettings` (Graphics) には置かない。ProjectSettings から読まれるので RenderingContracts に分類する。Graphics が読む診断設定 (`viewMode`、`passViewerEnabled`、`shadow.debugVisualizeCascades` など) は `RenderSettings` に残す。
 
-Graphics のパス文脈 `RenderPassContext` とパス資源 `RenderPassHandles` は機能別の基底型を束ねる型で、Scene・physics::World・Component・Asset Model を持たない。これらは Engine の `scene::RenderPassContext` が派生型として足す。値入力 (`Frame/RenderData/RenderProbeInput.hpp`) と、文脈へ記録する捕捉・ベイク関数 (`Frame/Capture/RenderProbeCapture.hpp`) は別のヘッダーである。新しいヘッダーはすべて Graphics 配下のため、依存方向の許可表は変わらない。詳細は [graphics-library.md](graphics-library.md) の 8.6。
+Graphics のパス文脈 `RenderViewInputs` とパス資源 `RenderPassHandles` は機能別の基底型を束ねる型で、Scene・physics::World・Component・Asset Model を持たない。これらは Engine の `scene::RenderViewInputs` が派生型として足す。値入力 (`Frame/RenderData/RenderProbeInput.hpp`) と、文脈へ記録する捕捉・ベイク関数 (`Frame/Capture/RenderProbeCapture.hpp`) は別のヘッダーである。新しいヘッダーはすべて Graphics 配下のため、依存方向の許可表は変わらない。詳細は [graphics-library.md](graphics-library.md) の 8.6。
 
 Scene 更新のシステムは `Scene/Systems/` に機能別に置く。保存処理は `Scene/Serialization/`（`SceneSerializer.cpp` は保存の進行に絞り、コンポーネント種別ごとの読み書きは同じフォルダーの `Scene*Codec.cpp` と `SceneCodecSupport.*` に置く。これらは Serialization の内部専用で、公開 API は `SceneSerializer.hpp` のみ）、Prefab の生成と再利用は `Scene/Prefab/`、地形・水域・ワールド分割は `Scene/Terrain/`、`Scene/Water/`、`Scene/World/` に置く。物理コンポーネントは `Scene/Components/Physics/`、Scene と Physics World の同期は `Scene/Systems/Physics/` で扱う。
 
@@ -133,4 +133,4 @@ Particle の Component ヘッダーは設定と実行時状態で分ける。`Pa
 
 ## フレーム時間とグローバルの読み取り
 
-`Time` のグローバル (`frameCount` / `time` / `deltaTime` / `unscaledDeltaTime` / `unscaledTime`) と `Application::Get()` を直接読んでよいのは、ホスト側とスクリプト側の層 (`Time::Tick`、Script の time プロキシ、Managed サービス、`Scene/Runtime` のホストコード、`Core/Timing`、Editor) に限る。`Scene/Systems` と `Rendering` は読まない。Systems は `SystemContext` の `frameCount` / `time` / `deltaTime` / `unscaledDeltaTime` を、Rendering は `scene::RenderPassContext` の `frameCount` と基底の `time` / `deltaTime` / `unscaledDeltaTime` を使う。値はそれぞれ `SceneManager::MakeSystemContext` と `RenderSystem` がフレーム開始時に 1 回だけ `Time` から詰める。文脈を持たない補助関数は値を引数で受け取り、エディターツールやテストなど System の外から呼ぶ経路は呼び出し側が値を渡す。`ctx.dt` はステップ実行や固定ステップで `Time::deltaTime` と異なるため、実フレーム秒が必要な箇所は `ctx.deltaTime` を使う。`timeScale` / `vfxTimeScale` / `fixedDeltaTime` などの設定値は対象外とする。
+`Time` のグローバル (`frameCount` / `time` / `deltaTime` / `unscaledDeltaTime` / `unscaledTime`) と `Application::Get()` を直接読んでよいのは、ホスト側とスクリプト側の層 (`Time::Tick`、Script の time プロキシ、Managed サービス、`Scene/Runtime` のホストコード、`Core/Timing`、Editor) に限る。`Scene/Systems` と `Rendering` は読まない。Systems は `SystemContext` の `frameCount` / `time` / `deltaTime` / `unscaledDeltaTime` を、Rendering は `scene::RenderViewInputs` の `frameCount` と基底の `time` / `deltaTime` / `unscaledDeltaTime` を使う。値はそれぞれ `SceneManager::MakeSystemContext` と `RenderSystem` がフレーム開始時に 1 回だけ `Time` から詰める。文脈を持たない補助関数は値を引数で受け取り、エディターツールやテストなど System の外から呼ぶ経路は呼び出し側が値を渡す。`ctx.dt` はステップ実行や固定ステップで `Time::deltaTime` と異なるため、実フレーム秒が必要な箇所は `ctx.deltaTime` を使う。`timeScale` / `vfxTimeScale` / `fixedDeltaTime` などの設定値は対象外とする。

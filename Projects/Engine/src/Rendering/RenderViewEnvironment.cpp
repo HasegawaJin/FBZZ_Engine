@@ -29,7 +29,7 @@ void ResolveViewIblTextures(renderer::ResourceManager& resources, const renderer
     }
 }
 
-void PrepareViewEnvironment(RenderPassContext& context, renderer::RenderViewResources& view,
+void PrepareViewEnvironment(RenderViewInputs& context, renderer::RenderViewResources& view,
     IblSource iblSource, float screenAoStrength, float screenContactShadowStrength)
 {
     auto& scene = context.scene;

@@ -7,7 +7,8 @@
 #include <Graphics/Features/Geometry/ForwardShadingBindings.hpp>
 #include <Graphics/Features/Geometry/MaterialPipelines.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <Graphics/Features/Geometry/RenderSceneDraw.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -28,18 +29,18 @@ namespace fbzz::renderer {
 ResourceHandle<PipelineStateTag> GetOrCreateOpaqueShadowPSO(
     ResourceManager& resources, bool doubleSided, int32_t depthBias, float depthBiasSlope);
 
-inline const renderer::RenderInputs& SceneInput(const RenderPassContext& ctx)
+inline const renderer::RenderInputs& SceneInput(const RenderViewInputs& ctx)
 {
     assert(ctx.renderInputs && "RenderInputs must be extracted after skinning and before drawing");
     return *ctx.renderInputs;
 }
 
-inline bool MatchesView(const RenderPassContext& ctx, const renderer::RenderObject& object)
+inline bool MatchesView(const RenderViewInputs& ctx, const renderer::RenderObject& object)
 {
     return object.lodVisible && (object.layer < 32 && (ctx.cullingMask & (uint32_t{1} << object.layer)) != 0);
 }
 
-inline WorldBounds RenderBounds(const RenderPassContext& ctx, const renderer::RenderObject& object)
+inline WorldBounds RenderBounds(const RenderViewInputs& ctx, const renderer::RenderObject& object)
 {
     return { object.boundsCenter, object.boundsRadius > 0.0f
         ? object.boundsRadius + (std::max)(ctx.cullingBoundsPadding, 0.0f) : 0.0f };
@@ -47,7 +48,7 @@ inline WorldBounds RenderBounds(const RenderPassContext& ctx, const renderer::Re
 
 /// @note 実形状内部でも切り抜き・変形・フェード・深度移動があれば不透明被覆の証明には使えない。
 /// @see Assets/Shaders/Material/Surface/PBR.hlsl MaterialConstants とアルファ・葉の頂点契約。
-inline bool HasOpaqueOccluderCoverage(const RenderPassContext& ctx, const RenderObject& object,
+inline bool HasOpaqueOccluderCoverage(const RenderViewInputs& ctx, const RenderObject& object,
     const RenderMaterial& material)
 {
     if (object.skinned || object.lodDither != 0 || object.leafWindBoundsPadding != 0 || ctx.settings.IsWireframe()
@@ -78,20 +79,20 @@ inline bool HasOpaqueOccluderCoverage(const RenderPassContext& ctx, const Render
     return true;
 }
 
-inline renderer::RenderCullingView CullingView(const RenderPassContext& ctx)
+inline renderer::RenderCullingView CullingView(const RenderViewInputs& ctx)
 {
     return { ctx.camera.m_position, ctx.cullCameraForward,
         ctx.frustumCullingEnabled ? ctx.cameraFrustum : nullptr,
         ctx.cullProjScaleY, ctx.smallObjectScreenHeight, ctx.cullDistanceSpherical, ctx.cullOrthographic };
 }
 
-inline float DrawDistance(const RenderPassContext& ctx, const renderer::RenderObject& object)
+inline float DrawDistance(const RenderViewInputs& ctx, const renderer::RenderObject& object)
 {
     const float layerDistance = ctx.cullLayerDistances[object.layer & (32 - 1)];
     return ctx.hasLayerCullDistances && layerDistance > 0.0f ? layerDistance : ctx.cullMaxDistance;
 }
 
-inline bool IsRenderObjectVisible(RenderPassContext& ctx, const renderer::RenderObject& object, bool gpuFrustum = false)
+inline bool IsRenderObjectVisible(const RenderViewInputs& ctx, RenderPassOutputs& out, const renderer::RenderObject& object, bool gpuFrustum = false)
 {
     const auto bounds = RenderBounds(ctx, object);
     auto view = CullingView(ctx);
@@ -104,21 +105,21 @@ inline bool IsRenderObjectVisible(RenderPassContext& ctx, const renderer::Render
     switch (renderer::EvaluateVisibility(view,
         { bounds.center, bounds.radius, DrawDistance(ctx, object) })) {
     case renderer::VisibilityResult::DISTANCE_CULLED:
-        ++ctx.statsDistanceCulled;
+        ++out.statsDistanceCulled;
         return false;
     case renderer::VisibilityResult::SMALL_OBJECT_CULLED:
-        ++ctx.statsSmallObjectCulled;
+        ++out.statsSmallObjectCulled;
         return false;
     case renderer::VisibilityResult::FRUSTUM_CULLED:
-        ++ctx.statsFrustumCulled;
+        ++out.statsFrustumCulled;
         return false;
     case renderer::VisibilityResult::VISIBLE:
         if (gpuEstimateOutside) {
-            ++ctx.statsFrustumCulled;
+            ++out.statsFrustumCulled;
         }
         if (IsViewOccluded(ctx, bounds.center, bounds.radius)) {
             if (!gpuEstimateOutside) {
-                ++ctx.statsOcclusionCulled;
+                ++out.statsOcclusionCulled;
             }
             return false;
         }
@@ -136,7 +137,7 @@ inline void BindGpuBonePalette(DrawCall& draw, const RenderObject& object)
     }
 }
 
-inline auto MaterialPipeline(const RenderPassContext& ctx, const renderer::RenderMaterial& material)
+inline auto MaterialPipeline(const RenderViewInputs& ctx, const renderer::RenderMaterial& material)
 {
     return GetOrCreateMaterialPSO(ctx.resources, material.capabilities.blend,
         material.doubleSided, material.depthBias, material.depthBiasSlope, ctx.settings.IsWireframe());
@@ -145,12 +146,12 @@ inline auto MaterialPipeline(const RenderPassContext& ctx, const renderer::Rende
 /// @brief メインビューのシャドウ描画より前に使うプローブ撮影用の定数を更新する。
 /// @param[in,out] ctx 現在の照明設定とプローブ撮影用の定数バッファ。メインビューの定数は保持する。
 /// @return 撮影用の定数バッファを更新できた場合は true。不足時は定数を更新せず false。
-[[nodiscard]] bool PrepareProbeCaptureShadowConstants(RenderPassContext& ctx);
+[[nodiscard]] bool PrepareProbeCaptureShadowConstants(RenderViewInputs& ctx);
 
 /// @brief プローブ撮影に線形ライト一覧と撮影専用の影設定を束縛する。
 /// @param[in,out] draw プローブ撮影の描画コマンド。
 /// @param[in] ctx プローブ撮影用の定数バッファと照明リソース。
-inline void BindProbeCaptureLightingResources(DrawCall& draw, const RenderPassContext& ctx)
+inline void BindProbeCaptureLightingResources(DrawCall& draw, const RenderViewInputs& ctx)
 {
     BindForwardShadingResources(draw, ctx, true);
     draw.constantBuffers[cb::SHADOW] = ctx.handles.reflectionProbeCaptureShadowCB;
@@ -179,7 +180,7 @@ inline bool HasColorGeometry(const renderer::RenderMeshItem& item)
 /// @note 現在のビューで解決した資源を借用する。登録簿やハンドルをパス・ビューの外に保持しない。
 /// @note 長いリソース名の一時文字列確保を個体ごとに繰り返さないよう、走査の前に解決する。
 /// @see https://github.com/microsoft/STL/blob/main/stl/inc/xstring basic_string の短い文字列の格納と string_view からの構築。
-inline DrawCall ForwardPassBindings(RenderPassContext& ctx, bool bindIbl = true)
+inline DrawCall ForwardPassBindings(RenderViewInputs& ctx, bool bindIbl = true)
 {
     const auto& h = ctx.handles;
     DrawCall draw;
@@ -198,7 +199,7 @@ inline DrawCall ForwardPassBindings(RenderPassContext& ctx, bool bindIbl = true)
     return draw;
 }
 
-inline DrawCall ForwardDrawWithBindings(RenderPassContext& ctx, const RenderObject& object,
+inline DrawCall ForwardDrawWithBindings(RenderViewInputs& ctx, const RenderObject& object,
                                        const RenderMeshItem& item, const DrawCall& bindings)
 {
     const auto& material = item.material;

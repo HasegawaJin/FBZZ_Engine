@@ -15,7 +15,7 @@ namespace fbzz::renderer {
 namespace {
 
 /// @brief 材質の PSO 記述 (MaterialPipeline と同じ規則) を返す。
-ResourceHandle<PipelineStateTag> MaterialPsoDesc(const RenderPassContext& ctx, const RenderMaterial& material)
+ResourceHandle<PipelineStateTag> MaterialPsoDesc(const RenderViewInputs& ctx, const RenderMaterial& material)
 {
     // PSO (パイプラインステートオブジェクト: シェーダー・ブレンド・カリングなど描画方法一式を GPU 用に固めたもの) を、材質の設定から引く。
     // 実際の描画 (MaterialPipeline) と同じ規則で引くので、事前に要求した PSO がそのまま描画で使われる。
@@ -24,7 +24,7 @@ ResourceHandle<PipelineStateTag> MaterialPsoDesc(const RenderPassContext& ctx, c
 }
 
 /// @brief 材質の PSO 記述 (MaterialPipeline と同じ規則) を引いて要求を足す。
-void AddMaterialRequest(PipelineRequestSink& sink, const RenderPassContext& ctx, const RenderMaterial& material,
+void AddMaterialRequest(PipelineRequestSink& sink, const RenderViewInputs& ctx, const RenderMaterial& material,
                         ResourceHandle<ShaderTag> shader, ResourceHandle<RenderTargetTag> target)
 {
     // 材質 1 つぶんの PSO 要求を作り、要求の受け皿 (sink) へ足す。
@@ -60,7 +60,7 @@ void RequestDrawPipelineWithLayout(PipelineRequestSink& sink, ResourceHandle<Sha
     sink.Add(request);
 }
 
-void RequestForwardRoutePipelines(PipelineRequestSink& sink, const RenderPassContext& ctx, GeometryRoute route,
+void RequestForwardRoutePipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx, GeometryRoute route,
                                   bool waterfalls)
 {
     // Forward 描画 (材質ごとにライティングまで 1 回で描く方式) の指定の経路 (route) について、使う PSO を前もって要求する。
@@ -103,7 +103,7 @@ void RequestForwardRoutePipelines(PipelineRequestSink& sink, const RenderPassCon
     }
 }
 
-void RequestForwardOpaquePipelines(PipelineRequestSink& sink, const RenderPassContext& ctx)
+void RequestForwardOpaquePipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx)
 {
     // Forward 描画のうち不透明な物 (透過合成しない材質) の PSO を要求する。透明な物は並べ替えが要るため、ここでは対象外。
     if (!ctx.renderInputs) {
@@ -133,7 +133,7 @@ void RequestForwardOpaquePipelines(PipelineRequestSink& sink, const RenderPassCo
     }
 }
 
-void RequestGBufferPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx)
+void RequestGBufferPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx)
 {
     // Deferred 描画 (先に材質情報を GBuffer という複数枚のテクスチャへ書き、後でまとめてライティングする方式) の GBuffer 書き込み用 PSO を要求する。
     if (!ctx.renderInputs) {

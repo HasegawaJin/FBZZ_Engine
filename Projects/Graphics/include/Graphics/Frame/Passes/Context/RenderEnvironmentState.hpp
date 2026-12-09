@@ -31,7 +31,7 @@ struct RenderTexturePublication {
 };
 
 /// @brief 空連動 IBL の公開記録と永続状態、体積霧の履歴状態への参照。
-/// @note RenderPassContext が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
+/// @note RenderViewInputs が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
 /// @see Docs/design/graphics-library.md
 struct RenderEnvironmentState {
     RenderTexturePublication iblIrradiancePublication, iblPrefilterPublication;  ///< IBL の放射照度マップとプリフィルターマップを公開した記録。

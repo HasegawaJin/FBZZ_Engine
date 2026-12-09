@@ -28,6 +28,7 @@
 #include <limits>
 #include <memory>
 #include <vector>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -243,7 +244,8 @@ protected:
         auto& device = *m_bundle.renderer;
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles;
-        renderer::RenderPassContext context{{}, {device, resources, m_camera, settings, m_target, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {device, resources, m_camera, settings, m_target, ~0u, handles}};
+        renderer::RenderPassOutputs outputs;
         context.experimentalFeaturesEnabled = true;
         context.width = context.height = 1;
         ++m_state.scene.snapshotSerial;
@@ -381,7 +383,7 @@ protected:
             }, false);
         }
         pipeline.SetOutputs({"RayPathResult", "RayPathHistory", "RayPathSurface", "RayPathIds"});
-        EXPECT_TRUE(pipeline.Execute(context));
+        EXPECT_TRUE(pipeline.Execute(context, outputs));
         EXPECT_TRUE(m_state.dispatchSucceeded && pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_PATH_DISPATCHED));
         auto texture = auxiliary.IsValid() ? auxiliary : m_state.output;
         if (rawScale != 0 || readMode != 0) {

@@ -55,7 +55,8 @@ MaskedShadowResources& MaskedShadows(ResourceManager& resources)
 namespace {
 /// 1 つの影ビューを描く間の共有状態。通常と切り抜きの 2 つの束ね役を、同じ順で提出・無効化するための窓口も持つ。
 struct ShadowEmitState {
-    RenderPassContext& ctx;            ///< パスの文脈。
+    RenderViewInputs& ctx;            ///< パスの文脈。
+    RenderPassOutputs& out;            ///< 統計と提出数の書き込み先。
     const ShadowEmitView& view;        ///< 描く影ビューの指定。
     MaskedShadowResources& masked;     ///< 切り抜き・風の材質の影に使う資源。
     InstanceBatcher& batcher;          ///< 通常の材質の束ね役。
@@ -130,7 +131,7 @@ bool BindCasterGeometry(const RenderPassHandles& h, const ShadowCaster& caster, 
 }
 
 /// 材質に合わせた影の PSO を選ぶ。色を出さず深度だけを描ける条件 (切り抜きではない・スキンではない・LOD ディザ中ではない・CPU 描画モード) なら、深度専用の PSO を使う。
-void SelectCasterPipeline(RenderPassContext& ctx, const ShadowCaster& caster, bool maskedSurface, DrawCall& dc)
+void SelectCasterPipeline(RenderViewInputs& ctx, const ShadowCaster& caster, bool maskedSurface, DrawCall& dc)
 {
     if (!caster.item) {
         return;
@@ -179,6 +180,7 @@ bool TrySubmitCasterMeshlet(ShadowEmitState& state, const ShadowCaster& caster, 
     const DrawCall& dc)
 {
     auto& ctx = state.ctx;
+    auto& out = state.out;
     if (ctx.settings.geometryDrawMode != GeometryDrawMode::MESH_SHADER || !caster.item) {
         return false;
     }
@@ -196,7 +198,7 @@ bool TrySubmitCasterMeshlet(ShadowEmitState& state, const ShadowCaster& caster, 
     state.FlushAll();
     ctx.resources.Update(ctx.handles.objectCB, &objData, sizeof(objData));
     meshCall.constantBuffers[cb::OBJECT] = ctx.handles.objectCB;
-    SubmitMeshletDraw(ctx, meshCall, meshPass);
+    SubmitMeshletDraw(ctx, out, meshCall, meshPass);
     state.InvalidateAll();
     return true;
 }
@@ -249,7 +251,7 @@ void EmitOneCaster(ShadowEmitState& state, const ShadowCaster& caster)
 /// @note b1 は 1 本を使い回すため更新と Submit は交互に行う。同一オブジェクトの連続 submesh は
 /// @note world が同じなので InstanceBatcher が載せ直しを省く。
 /// @note 方向光の動的な不透明メッシュ以外は、収集時の深度順を使う。
-void EmitShadowCasters(RenderPassContext& ctx, const std::vector<ShadowCaster>& casters, const ShadowEmitView& view)
+void EmitShadowCasters(RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters, const ShadowEmitView& view)
 {
     // 集めた影 caster を、1 つの影のビュー (カスケード 1 枚、またはライトの 1 面) へ描く命令にして提出する関数。影の描画パスの中で、ビューごとに呼ばれる。
     // 定数バッファー b1 (物体ごとの値) は 1 本を使い回すので、更新と提出を交互に行う。
@@ -259,14 +261,14 @@ void EmitShadowCasters(RenderPassContext& ctx, const std::vector<ShadowCaster>& 
     auto& masked=MaskedShadows(ctx.resources);
     // インスタンス描画のまとめ役 (InstanceBatcher) を 2 つ作る。1 つは切り抜き材質用、もう 1 つは通常の材質用。
     // 同じメッシュと材質の描画を束ね、1 回の命令で複数個を描けるようにする。GPU インスタンシングの設定が無効なら、インスタンス用シェーダーは渡さない。
-    InstanceBatcher maskedBatch(ctx,masked.shaders[0],ctx.settings.gpuInstancing ? masked.shaders[1] : ResourceHandle<ShaderTag>{},true,&gpuFrustum);
-    InstanceBatcher batcher(ctx, h.shadowShader,
+    InstanceBatcher maskedBatch(ctx, out, masked.shaders[0],ctx.settings.gpuInstancing ? masked.shaders[1] : ResourceHandle<ShaderTag>{},true,&gpuFrustum);
+    InstanceBatcher batcher(ctx, out, h.shadowShader,
                             ctx.settings.gpuInstancing
                                 ? h.shadowInstancedShader
                                 : renderer::ResourceHandle<renderer::ShaderTag>{},
                             true, &gpuFrustum);
     // メッシュシェーダー描画 (メッシュレット) で、クラスターを間引くための視点情報も渡す。
-    ShadowEmitState state{ctx, view, masked, batcher, maskedBatch, {view.viewProjection, view.viewportSize, view.viewportSize}};
+    ShadowEmitState state{ctx, out, view, masked, batcher, maskedBatch, {view.viewProjection, view.viewportSize, view.viewportSize}};
 
     auto nextBatch = view.directionalBatchOrder.begin();
     // caster を 1 つずつ見て、このビューに映るものだけ描く。

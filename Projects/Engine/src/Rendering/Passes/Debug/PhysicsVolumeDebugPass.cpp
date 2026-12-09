@@ -12,7 +12,7 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Physics/ColliderSync.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Physics/Debug/ColliderDebugGeometry.hpp>
 #include <algorithm>
 #include <array>
@@ -65,7 +65,7 @@ struct TriggerShape {
 };
 
 template<typename T>
-void CollectTrigger(RenderPassContext& ctx, GameObject& go, const math::Vector4& color,
+void CollectTrigger(RenderViewInputs& ctx, GameObject& go, const math::Vector4& color,
                     const physics::ColliderDebugView& view, TriggerShape& shape)
 {
     T* col = go.GetComponent<T>();
@@ -88,7 +88,7 @@ void CollectTrigger(RenderPassContext& ctx, GameObject& go, const math::Vector4&
     shape.supported = shape.supported && IsVolumeShapeSupported(col->collider->GetType());
 }
 
-TriggerShape DrawTriggers(RenderPassContext& ctx, GameObject& go, const math::Vector4& color)
+TriggerShape DrawTriggers(RenderViewInputs& ctx, GameObject& go, const math::Vector4& color)
 {
     physics::ColliderDebugView view;
     view.cameraPosition = ctx.camera.m_position;
@@ -238,12 +238,12 @@ std::string_view PhysicsVolumeDebugPass::Name() const
     return "PhysicsVolumeDebug";
 }
 
-bool PhysicsVolumeDebugPass::IsEnabled(const RenderPassContext& ctx) const
+bool PhysicsVolumeDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     return ctx.debugView.showPhysicsVolumes;
 }
 
-void PhysicsVolumeDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void PhysicsVolumeDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     for (EntityID id : ctx.scene.GetEntities<VolumeComponent>()) {

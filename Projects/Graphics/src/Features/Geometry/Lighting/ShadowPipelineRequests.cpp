@@ -20,7 +20,7 @@
 
 namespace fbzz::renderer {
 
-void ShadowPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void ShadowPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 影パスで使う PSO (描画設定の一式) を、実際に描く前にまとめて作らせる関数。初めて描く瞬間の PSO 生成による処理落ちを避けるため。
     using namespace shadow_detail;

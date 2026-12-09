@@ -36,7 +36,7 @@ inline void ReleaseFiberPlacement(FiberPlacementResources& state, renderer::Reso
     state.pages.clear();
 }
 /// @note 同一個体を全ビュー・影パスで共有する。未変更なら CPU 三角形・マスクを走査しない。
-/// @param[in] frameCount 現在のフレーム番号 (RenderPassContext::frameCount)。未使用ページの掃除に使う最終使用フレーム。
+/// @param[in] frameCount 現在のフレーム番号 (RenderViewInputs::frameCount)。未使用ページの掃除に使う最終使用フレーム。
 inline void UpdateFiberPlacementResources(FiberPlacementResources& state, const renderer::Mesh& mesh,
     FiberComponent& fiber, const math::Matrix4& world, renderer::ResourceManager& resources, uint64_t frameCount)
 {

@@ -13,11 +13,12 @@
 namespace fbzz::asset { struct Model; }
 namespace fbzz::renderer {
 class PreparedSkinningTicket;
+struct RenderPassOutputs;
 }
 
 namespace fbzz::scene {
 class GameObject;
-struct RenderPassContext;
+struct RenderViewInputs;
 struct AnimatorComponent;
 struct SkinnedMeshRenderer;
 
@@ -34,20 +35,21 @@ struct GpuOutputDemandState {
         uint32_t dispatches = 0;
         bool submitted = false;
     };
-    explicit GpuOutputDemandState(RenderPassContext& value);
+    GpuOutputDemandState(RenderViewInputs& value, renderer::RenderPassOutputs& output);
     static bool BeforeCallback(void* value);
     bool SubmitTicket(const std::shared_ptr<renderer::PreparedSkinningTicket>& ticket);
     bool Complete();
 
-    RenderPassContext& context;
+    RenderViewInputs& context;
+    renderer::RenderPassOutputs& out; ///< 実行で確定した統計の書き込み先。
     std::vector<Publication> publications;
     std::vector<std::shared_ptr<const renderer::RenderInputs>> retiredSnapshots;
     bool cancelled = false, committed = false;
     core::ExternalCallbackScope observer;
 };
 
-[[nodiscard]] GpuOutputDemandState* FindGpuOutputDemand(RenderPassContext& context);
-[[nodiscard]] bool NeedsCurrentOutput(RenderPassContext& context, GameObject& object,
+[[nodiscard]] GpuOutputDemandState* FindGpuOutputDemand(RenderViewInputs& context);
+[[nodiscard]] bool NeedsCurrentOutput(RenderViewInputs& context, GameObject& object,
     const SkinnedMeshRenderer& skin, const AnimatorComponent* animator);
 
 }

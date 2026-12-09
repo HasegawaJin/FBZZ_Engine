@@ -10,7 +10,7 @@
 #include <Graphics/RHI/Resources/Format.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 namespace fbzz::renderer {
-bool WaterSceneCapture::Capture(RenderPassContext& ctx, const WaterDrawResources& handles)
+bool WaterSceneCapture::Capture(RenderViewInputs& ctx, const WaterDrawResources& handles)
 {
     // 水面より後ろの景色 (色と深度) を、水専用のテクスチャへ複写する。水面のシェーダーが、屈折・水深・泡などを求めるために、背後の景色を読むため。
     // 水面を描く直前に呼ばれる。複写できたら真を返す。

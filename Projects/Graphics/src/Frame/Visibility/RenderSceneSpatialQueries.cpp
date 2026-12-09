@@ -7,7 +7,7 @@
 /// @note 1 フレームの流れでは、影マップを描く前に呼ばれ、描く対象の候補の一覧を作る。
 /// @note 動作は環境変数で切り替える診断用の設定で決まり、既定は全件を調べる方式 (LINEAR)。
 #include "RenderSceneSpatialQueries.hpp"
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <array>
@@ -227,7 +227,7 @@ SpatialTraceCapture& TraceCapture()
     return capture;
 }
 
-void RecordTrace(const RenderPassContext& context, int cascades, const CandidateBatch& batch)
+void RecordTrace(const RenderViewInputs& context, int cascades, const CandidateBatch& batch)
 {
     // 今回の候補収集の結果を診断記録に 1 行追加する。出力先が指定されていなければ何もしない。
     if (Config().tracePath.empty()) {
@@ -253,7 +253,7 @@ bool MeshSpatialQueriesEnabled()
     return config.options.mode != QueryMode::LINEAR;
 }
 
-CandidateBatch CollectShadowCandidates(const RenderPassContext& context, uint32_t updateMask)
+CandidateBatch CollectShadowCandidates(const RenderViewInputs& context, uint32_t updateMask)
 {
     // 影を描く対象の候補を集める。対象は、今フレーム更新するカスケード (カメラからの距離で分けた複数枚の影マップ) と、
     // 点光源・スポットライトの影ビューの視錐台のいずれかに入る可能性のある物体。updateMask のビットが更新するカスケード。

@@ -6,7 +6,8 @@
 #include <Graphics/Features/Geometry/Lighting/SkyPass.hpp>
 #include <Graphics/Features/Geometry/Lighting/SunMoonPass.hpp>
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include "Graphics/RHI/Commands/DrawCall.hpp"
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include "../../SkyAtmosphereConstants.hpp"
@@ -14,7 +15,7 @@
 
 namespace fbzz::renderer {
 
-void ExecuteSkyPass(RenderPassContext& ctx)
+void ExecuteSkyPass(RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // スカイドーム (空を描いた半球) をメインの画面へ描くパス。不透明な物体を描いた後に呼ばれ、物体が描かれていない画素だけに空を描く。
     auto& resources = ctx.resources;
@@ -46,11 +47,11 @@ void ExecuteSkyPass(RenderPassContext& ctx)
         dc.constantBuffers[cb::LIGHT] = h.lightCB;
         dc.constantBuffers[cb::POSTPROC] = h.postprocCB;
         dc.constantBuffers[cb::ATMOSPHERE] = h.atmosphereCB;
-        SubmitCounted(ctx, dc);
+        SubmitCounted(ctx, out, dc);
     }
 }
 
-void ExecuteSunMoonPass(RenderPassContext& ctx)
+void ExecuteSunMoonPass(RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 太陽・月・星を空へ重ねて描くパス。加算ブレンド (今ある色へ足す) で描く。
     auto& resources = ctx.resources;
@@ -84,7 +85,7 @@ void ExecuteSunMoonPass(RenderPassContext& ctx)
         dc.constantBuffers[cb::CAMERA] = h.frameCB;
         dc.constantBuffers[cb::LIGHT] = h.lightCB;
         dc.constantBuffers[cb::ATMOSPHERE] = h.atmosphereCB;
-        SubmitCounted(ctx, dc);
+        SubmitCounted(ctx, out, dc);
         // 後段の大気フォグが同じb6を読むため、ディスクの輝度と空の散乱係数を混同させない。
         resources.Update(h.atmosphereCB, &skyData, sizeof(skyData));
     }
@@ -97,22 +98,22 @@ std::string_view SkyPass::Name() const
     return "Sky";
 }
 
-void SkyPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void SkyPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // 深度が最遠 (Reversed-Z で 0) の画素だけを埋めるので、既に描かれた不透明を読み書きする。
     builder.ReadWrite(resname::HDR);
 }
 
-void SkyPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void SkyPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 空の PSO を描画前に作らせる。描画先は HDR バッファー。
     RequestDrawPipeline(sink, ctx.handles.skyShader, ctx.handles.skyPSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
-void SkyPass::Execute(PassResources&, RenderPassContext& ctx)
+void SkyPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // パス実行の入口。実処理は ExecuteSkyPass に任せる。
-    ExecuteSkyPass(ctx);
+    ExecuteSkyPass(ctx, out);
 }
 
 std::string_view SunMoonPass::Name() const
@@ -121,22 +122,22 @@ std::string_view SunMoonPass::Name() const
     return "SunMoon";
 }
 
-void SunMoonPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void SunMoonPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // 太陽・月の描画は HDR バッファーを読み書きする。
     builder.ReadWrite(resname::HDR);
 }
 
-void SunMoonPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void SunMoonPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 太陽・月の PSO を、描画前に作らせる。描画先は HDR バッファー。
     RequestDrawPipeline(sink, ctx.handles.sunMoonShader, ctx.handles.sunMoonPSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
-void SunMoonPass::Execute(PassResources&, RenderPassContext& ctx)
+void SunMoonPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // パス実行の入口。実処理は ExecuteSunMoonPass に任せる。
-    ExecuteSunMoonPass(ctx);
+    ExecuteSunMoonPass(ctx, out);
 }
 
 } // namespace fbzz::renderer

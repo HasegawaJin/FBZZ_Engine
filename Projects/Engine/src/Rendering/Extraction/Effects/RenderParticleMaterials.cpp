@@ -6,7 +6,7 @@
 #include "RenderParticleExtraction.hpp"
 #include "../../../Scene/Systems/VFX/ParticleSimulationHelpers.hpp"
 #include <Engine/Rendering/Extraction/Effects/RenderParticleExtractor.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/VFX/ParticleSimulationRuntime.hpp>

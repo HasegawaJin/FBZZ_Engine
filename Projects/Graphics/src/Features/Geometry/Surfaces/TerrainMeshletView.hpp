@@ -15,7 +15,7 @@
 namespace fbzz::renderer {
 
 class ResourceManager;
-struct RenderPassContext;
+struct RenderViewInputs;
 
 constexpr uint32_t kTerrainMeshletVertexStride = 44;
 constexpr uint32_t kTerrainMeshletMaximumGroups = 65535;
@@ -39,7 +39,7 @@ class TerrainMeshletView {
 public:
     /// @brief 描画がメッシュシェーダー経路を使うか。
     /// @param[in] ctx 描画設定と GPU の能力を持つパスの文脈。
-    [[nodiscard]] static bool IsSupported(const RenderPassContext& ctx);
+    [[nodiscard]] static bool IsSupported(const RenderViewInputs& ctx);
 
     /// @brief 地形 1 枚・1 ビュー分の視点定数を組み立てる。
     /// @param[in] shader メッシュシェーダー。無効なら無効な状態を返す。

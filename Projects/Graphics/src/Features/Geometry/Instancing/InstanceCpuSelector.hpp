@@ -5,6 +5,7 @@
 #pragma once
 #include "InstanceResidentSet.hpp"
 #include "InstanceViewData.hpp"
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Culling/OcclusionCuller.hpp>
 #include <Graphics/RHI/Geometry/RenderGeometryInput.hpp>
 #include <Math/Geometry/Frustum.hpp>
@@ -13,7 +14,7 @@
 #include <vector>
 
 namespace fbzz::renderer {
-struct RenderPassContext;
+struct RenderViewInputs;
 } // namespace fbzz::renderer
 
 namespace fbzz::renderer::instancing {
@@ -31,9 +32,9 @@ public:
     /// @param[in] frustum カメラまたはライトの視錐台。
     /// @param[in,out] occlusion CPU 遮蔽の判定器。nullptr なら遮蔽判定を行わない。判定と同時に遮蔽物を深度へ描く。
     /// @param[in] countStatistics 主描画ビューの棄却数を統計へ加算するか。
-    InstanceCpuSelector(RenderPassContext& ctx, const RenderInstanceInput& input, InstanceSource& source,
+    InstanceCpuSelector(RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInstanceInput& input, InstanceSource& source,
         const InstanceView& view, const math::Frustum& frustum, OcclusionCuller* occlusion, bool countStatistics)
-        : m_ctx(ctx), m_input(input), m_source(source), m_view(view), m_frustum(frustum), m_occlusion(occlusion),
+        : m_ctx(ctx), m_out(out), m_input(input), m_source(source), m_view(view), m_frustum(frustum), m_occlusion(occlusion),
           m_countStatistics(countStatistics)
     {
     }
@@ -54,7 +55,8 @@ private:
     /// @brief 遮蔽用の境界階層 (BVH) をたどり、可視な葉の配置スロットを調べる。
     void SelectFromSpatialBounds();
 
-    RenderPassContext& m_ctx; ///< 統計の加算先。
+    RenderViewInputs& m_ctx; ///< 描画の文脈。
+    RenderPassOutputs& m_out; ///< 統計の加算先。
     const RenderInstanceInput& m_input; ///< 描画する配置セット。
     InstanceSource& m_source; ///< 判定する配置元。
     const InstanceView& m_view; ///< 距離・小物・LOD の判定入力。

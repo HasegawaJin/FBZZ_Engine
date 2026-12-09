@@ -5,7 +5,7 @@
 
 #include "RenderFiberExtraction.hpp"
 #include "../RenderSceneSkinningGeometry.hpp"
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
@@ -37,7 +37,7 @@ bool HasFiberSurface(GameObject& owner, fbzz::LayerMask mask)
 }
 
 void CollectFiberSurfaces(GameObject& owner, const FiberComponent& fiber, float fiberPadding,
-    FiberResources& cache, RenderPassContext& context, std::vector<FiberSurface>& surfaces)
+    FiberResources& cache, RenderViewInputs& context, std::vector<FiberSurface>& surfaces)
 {
     auto& resources = context.resources;
     surfaces.clear();

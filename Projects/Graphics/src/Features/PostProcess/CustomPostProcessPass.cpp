@@ -15,7 +15,7 @@
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
@@ -57,7 +57,7 @@ PostProcCB MakeCustomPostProcCB(const renderer::CustomPostProcessSettings& custo
 
 /// @brief 速度バッファが今回のビューで更新済みかどうか。
 /// @note 速度の生成より前に走る段 (HDR のカスタム効果) は速度を申告しないので、未更新として扱う。グラフの外では申告の有無を問わず値を読む。
-bool IsVelocityWritten(RenderPassContext& ctx)
+bool IsVelocityWritten(RenderViewInputs& ctx)
 {
     // 今回のビューで速度バッファ (画素ごとの動きの量) が書かれているかを返す。書かれていない速度を読むと古い絵や 0 を読むので、使う前に確かめる。
     if (ctx.passResources && !ctx.passResources->IsBlackboardDeclared(bbkey::VELOCITY_WRITTEN.name)) {
@@ -73,7 +73,7 @@ bool IsVelocityWritten(RenderPassContext& ctx)
 /// @note HDR の段では深度を渡さない。その段の描き先は hdrRT で深度は描画先として束縛済み
 /// @note のため、同じリソースを同時に SRV で読めない (API が黙って外し「読めているつもりで
 /// @note 全部 0」という壊れ方をする)。遮蔽判定が要るならマスク側 (ObjectMaskPass) で済ませる。
-void BindDeclaredInputs(renderer::DrawCall& dc, RenderPassContext& ctx,
+void BindDeclaredInputs(renderer::DrawCall& dc, RenderViewInputs& ctx,
                         uint32_t inputs, bool allowDepth)
 {
     // カスタム効果が「使う」と宣言した追加の入力テクスチャ (物体マスク・深度・SSAO・ブルーム・速度・法線) だけを、描画命令へ結び付ける。
@@ -108,7 +108,7 @@ void BindDeclaredInputs(renderer::DrawCall& dc, RenderPassContext& ctx,
 
 /// @note blendMode ごとの全画面 PSO。深度は常に切る (全画面三角形に深度の意味が無い)。
 renderer::ResourceHandle<renderer::PipelineStateTag> CustomPassPSO(
-    const RenderPassContext& ctx, renderer::BlendMode blend)
+    const RenderViewInputs& ctx, renderer::BlendMode blend)
 {
     // カスタム効果が使う PSO (描画設定のまとまり) を、ブレンド方式ごとに返す。
     // 置き換え (OPAQUE) は共通の PSO を使い、加算などは初めて使うときに作って保存しておく (2 回目以降は作り直さない)。
@@ -131,7 +131,7 @@ renderer::ResourceHandle<renderer::PipelineStateTag> CustomPassPSO(
 }
 
 using ResolvedCustomPass = RenderCustomPostInput;
-ResolvedCustomPass ResolveCustomPass(const RenderPassContext& ctx, uint32_t index)
+ResolvedCustomPass ResolveCustomPass(const RenderViewInputs& ctx, uint32_t index)
 {
     // 番号からカスタム効果の入力 (シェーダー・材質のパラメーター・テクスチャ) をビューの描画入力から取り出す。範囲外なら空の値を返す。
     if (!ctx.renderInputs || index >= ctx.renderInputs->View().customPost.size()) {
@@ -152,7 +152,7 @@ void BindMaterial(DrawCall& dc, const ResolvedCustomPass& input, ResourceManager
     }
 }
 }
-void RequestCustomPostProcessPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx,
+void RequestCustomPostProcessPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx,
     ResourceHandle<RenderTargetTag> hdr, std::span<const uint32_t> hdrEffectIndices,
     std::span<const uint32_t> postProcessIndices)
 {
@@ -226,7 +226,7 @@ void RequestCustomPostProcessPipelines(PipelineRequestSink& sink, const RenderPa
     }
 }
 
-void ExecuteCustomPostProcessPass(RenderPassContext& ctx, uint32_t customIndex, uint32_t outputIndex)
+void ExecuteCustomPostProcessPass(RenderViewInputs& ctx, uint32_t customIndex, uint32_t outputIndex)
 {
     // LDR 段 (トーンマップ後の画像) のカスタム効果を 1 つ実行する。
     // 画面にどう効くか: 利用者が書いたシェーダーが、直前までの画像を読んで新しい画像を作る (例: 色のスタイル化、輪郭線)。
@@ -293,7 +293,7 @@ void ExecuteCustomPostProcessPass(RenderPassContext& ctx, uint32_t customIndex, 
     }
 }
 
-void ExecuteCustomHdrPass(RenderPassContext& ctx, uint32_t customIndex)
+void ExecuteCustomHdrPass(RenderViewInputs& ctx, uint32_t customIndex)
 {
     // HDR 段 (トーンマップより前) のカスタム効果を 1 つ実行する。書いた値はそのままブルームや露出に流れる。
     // 画面にどう効くか: 光る・歪むなどの効果を HDR のまま作れるので、明るい値がブルームへ自然に影響する。

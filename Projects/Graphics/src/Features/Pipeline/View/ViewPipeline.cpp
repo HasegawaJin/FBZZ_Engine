@@ -139,7 +139,7 @@ bool AppendTaaDepthMaterial(std::vector<uint64_t>& witness, const RenderMaterial
 namespace taa_depth_detail {
 /// @note 不透明深度の入力だけを証明する。透明色の静止や新しい多層履歴の保証は含めない。
 /// @see Docs/design/shader-capabilities.md
-bool BuildDepthWitness(RenderPassContext& context, std::vector<uint64_t>& witness)
+bool BuildDepthWitness(RenderViewInputs& context, std::vector<uint64_t>& witness)
 {
     // 「このビューの不透明な深度が、前フレームと同じである」ことを証明するための列 (witness) を作る。
     // 列が前フレームと完全に一致し、カメラも動いていなければ、TAA は画面が静止していると判断して、履歴をより強く使える。
@@ -328,7 +328,7 @@ void DeclareViewComputeTexture(RenderPipeline& pipeline, ResourceManager& resour
     pipeline.DeclareTexture(name, handle, desc);
 }
 
-void DeclareGpuOcclusionResources(RenderPipeline& pipeline, const RenderPassContext& context, RenderViewResources& view)
+void DeclareGpuOcclusionResources(RenderPipeline& pipeline, const RenderViewInputs& context, RenderViewResources& view)
 {
     // GPU オクルージョンカリング (隠れて見えない物を GPU で除く処理) に必要な資源を申告する。
     // 遮蔽用の深度、Hi-Z (階層的な深度) のバッファ、間接描画の引数のバッファの 3 つ。パスが無効、または対応していないビューでは、申告しない。
@@ -352,7 +352,7 @@ void DeclareGpuOcclusionResources(RenderPipeline& pipeline, const RenderPassCont
     pipeline.DeclareStructuredBuffer(OCCLUSION_DRAW_ARGUMENTS, {}, buffer);
 }
 
-bool DeclareTaaPhaseHistory(RenderPipeline& pipeline, const RenderPassContext& context)
+bool DeclareTaaPhaseHistory(RenderPipeline& pipeline, const RenderViewInputs& context)
 {
     // TAA の位相履歴 (数フレームぶんの履歴テクスチャ) を、外部の資源として申告する。履歴は前フレームから引き継ぐので、グラフが一時的に確保する資源とは共有しない。
     // 位相履歴が使えない (TAA が無効、または資源が足りない) ときは false を返す。
@@ -374,7 +374,7 @@ bool DeclareTaaPhaseHistory(RenderPipeline& pipeline, const RenderPassContext& c
     return true;
 }
 
-bool DeclareRasterViewResources(RenderPipeline& pipeline, const RenderPassContext& context,
+bool DeclareRasterViewResources(RenderPipeline& pipeline, const RenderViewInputs& context,
     RenderViewResources& view, bool screenSpaceReady, bool upscaleActive)
 {
     // Raster (通常のラスタライズ描画) のビューで使う資源を、すべてレンダーグラフへ申告する。出力先・影・HDR・LDR・マスク・速度・ブルーム・SSR・体積光・水・GBuffer・AO など。
@@ -477,7 +477,7 @@ void AddCustomColorPass(RenderPipeline& pipeline, std::string_view name, std::st
     pipeline.AddRawPass(name, std::move(accesses), std::forward<Execute>(execute));
 }
 
-void AddCustomHdrPasses(RenderPipeline& pipeline, RenderPassContext& context, std::string_view prefix,
+void AddCustomHdrPasses(RenderPipeline& pipeline, RenderViewInputs& context, std::string_view prefix,
     const std::vector<uint32_t>& indices)
 {
     // HDR (トーンマップ前) のカスタム効果を、設定の順にパスとして登録する。物体マスクを使う効果は、マスクの生成の後に実行される。
@@ -494,7 +494,7 @@ struct CustomLdrEffect {
     uint32_t index; ///< ビューのカスタム効果リストと描画入力に共通する添字。
 };
 
-std::vector<CustomLdrEffect> CollectCustomLdrEffects(const RenderPassContext& context,
+std::vector<CustomLdrEffect> CollectCustomLdrEffects(const RenderViewInputs& context,
     const RenderViewResources& view, const std::vector<uint32_t>& indices)
 {
     // LDR (トーンマップ後) のカスタム効果のうち、パスの上書きで無効にされていないものを集める。中間の描画先が用意できていなければ、空を返す。
@@ -513,7 +513,7 @@ std::vector<CustomLdrEffect> CollectCustomLdrEffects(const RenderPassContext& co
     return effects;
 }
 
-std::string_view AddCustomLdrPasses(RenderPipeline& pipeline, RenderPassContext& context,
+std::string_view AddCustomLdrPasses(RenderPipeline& pipeline, RenderViewInputs& context,
     const std::vector<CustomLdrEffect>& effects, std::string_view current, std::string_view output, bool hasNextEffect)
 {
     // LDR のカスタム効果を、設定の順にパスとして登録する。中間の 2 枚の描画先を交互に使い、最後の効果だけ、チェーンの出力へ直接書く。
@@ -537,7 +537,7 @@ std::string_view AddCustomLdrPasses(RenderPipeline& pipeline, RenderPassContext&
 /// @brief カスタムポストプロセスの PSO を、グラフの実行前に作らせる。
 /// @note 各効果は lambda で登録される生のパスで IRenderPass::RequestPipelines を持たないので、準備段階のここで送る。
 /// @note 描画先はビューが持つハンドルで決まり、グラフの実行前に分かる。
-void RequestCustomPipelines(RenderPassContext& context, const RenderViewResources& view, const ViewPipelineOptions& options)
+void RequestCustomPipelines(RenderViewInputs& context, const RenderViewResources& view, const ViewPipelineOptions& options)
 {
     // カスタム効果の PSO を、グラフの実行前に作らせる。各効果は生のパスで、PSO を要求する関数を持たないので、ここでまとめて要求する。
     std::vector<uint32_t> hdrEffects = options.customAfterOpaqueIndices;
@@ -550,7 +550,7 @@ void RequestCustomPipelines(RenderPassContext& context, const RenderViewResource
     SubmitPipelineRequests(context.commands, context.resources, requests);
 }
 
-void AddPostProcessPasses(RenderPipeline& pipeline, RenderPassContext& context, RenderViewResources& view,
+void AddPostProcessPasses(RenderPipeline& pipeline, RenderViewInputs& context, RenderViewResources& view,
     const ViewPipelineOptions& options, const ViewPipelineExtensions& extensions,
     std::string_view output, bool phaseHistoryRegistered)
 {
@@ -612,7 +612,7 @@ void AddPostProcessPasses(RenderPipeline& pipeline, RenderPassContext& context, 
     }
 }
 
-void ResetPerBuildPassFlags(RenderPassContext& context, const RenderExtensionList& renderExtensions)
+void ResetPerBuildPassFlags(RenderViewInputs& context, const RenderExtensionList& renderExtensions)
 {
     // ビューを組み立てるたびに初期化する印 (SSR や外部反射を使う予定か) をリセットし、各拡張の組み立て開始の処理を呼ぶ。
     context.ssrPassPlanned = false;
@@ -622,7 +622,7 @@ void ResetPerBuildPassFlags(RenderPassContext& context, const RenderExtensionLis
     }
 }
 
-void ClearWaterMediumInputs(RenderPassContext& context)
+void ClearWaterMediumInputs(RenderViewInputs& context)
 {
     // 水の媒質 (水中の光の通り方を表す資源) の使用予定と、関連するハンドルを空に戻す。
     auto& handles = context.handles;
@@ -634,7 +634,7 @@ void ClearWaterMediumInputs(RenderPassContext& context)
     handles.waterMediumBodies.clear();
 }
 
-void ResetWaterAndTaaState(RenderPassContext& context, RenderViewResources& view)
+void ResetWaterAndTaaState(RenderViewInputs& context, RenderViewResources& view)
 {
     // 水の状態を初期化する。TAA が無効なビューでは、TAA の履歴と深度の記録も捨てる (古い履歴を次回に使わないため)。
     ClearWaterMediumInputs(context);
@@ -657,7 +657,7 @@ void ResetWaterAndTaaState(RenderPassContext& context, RenderViewResources& view
 /// @param[in,out] view 当該ビューの資源。
 /// @param[in,out] shared ビューをまたいで共有する資源。
 /// @param[in] renderExtensions 登録された拡張の一覧。
-void PrepareViewPlan(RenderPassContext& context, RenderViewResources& view, CommonRenderResources& shared,
+void PrepareViewPlan(RenderViewInputs& context, RenderViewResources& view, CommonRenderResources& shared,
     const RenderExtensionList& renderExtensions)
 {
     // 拡張にビューの準備をさせ、通常の描画計画を解決し、その結果を拡張へ渡して、拡張固有の計画を決めさせる。
@@ -675,7 +675,7 @@ void PrepareViewPlan(RenderPassContext& context, RenderViewResources& view, Comm
     }
 }
 
-void ApplyWaterPassOverrides(RenderPassContext& context)
+void ApplyWaterPassOverrides(RenderViewInputs& context)
 {
     // 設定でパスが無効にされたときの水の扱いを反映する。水界面のパスが無効なら使わない予定にする。
     // 水の媒質アトラスのパスが無効なら、無効になった水域の持ち主の印を後続パスへ伝えたうえで、媒質の入力を空にする。
@@ -704,7 +704,7 @@ void ApplyWaterPassOverrides(RenderPassContext& context)
     ClearWaterMediumInputs(context);
 }
 
-bool IsSsrPlanned(const RenderPassContext& context, const RenderViewResources& view, const OpaqueRenderPlan& opaquePlan)
+bool IsSsrPlanned(const RenderViewInputs& context, const RenderViewResources& view, const OpaqueRenderPlan& opaquePlan)
 {
     // SSR (画面空間の反射) をこのビューで使うかを判定する。
     // 必要な資源と、書き手のパス (GBuffer や HDR を作るパス) と、反射を読むパスが全部有効な場合だけ true。永続する資源が残っていても、今フレームの書き手がいなければ使わない。
@@ -731,7 +731,7 @@ bool IsSsrPlanned(const RenderPassContext& context, const RenderViewResources& v
         && resources.Get(view.ssrResult) && resources.Get(view.gbuffer) && resources.Get(view.hdr);
 }
 
-void AddTransparentPasses(RenderPipeline& pipeline, RenderPassContext& context, RenderViewResources& view,
+void AddTransparentPasses(RenderPipeline& pipeline, RenderViewInputs& context, RenderViewResources& view,
     const OpaqueRenderPlan& opaquePlan)
 {
     // 半透明物と、その後に重ねる効果のパスを登録する。順序: 半透明 -> 水の合成 -> デカール (地面や壁に貼る絵) -> トレイル (軌跡) -> フロクセル霧 -> パーティクル -> パーティクルの可視化と TAA の反応マスク。
@@ -754,7 +754,7 @@ void AddTransparentPasses(RenderPipeline& pipeline, RenderPassContext& context, 
     pipeline.AddPass<ParticleReactivePass>();
 }
 
-void AddSceneHdrPasses(RenderPipeline& pipeline, RenderPassContext& context,
+void AddSceneHdrPasses(RenderPipeline& pipeline, RenderViewInputs& context,
     const std::vector<uint32_t>& customEffects, const ViewPipelineExtensions& extensions)
 {
     // HDR の最後の段のパスを登録する。選択のマスク、シーン HDR 段のカスタム効果、自動露出 (測光)、深度の診断表示の順。
@@ -772,7 +772,7 @@ void AddSceneHdrPasses(RenderPipeline& pipeline, RenderPassContext& context,
     }
 }
 
-void AddPresentationPasses(RenderPipeline& pipeline, RenderPassContext& context, RenderViewResources& view,
+void AddPresentationPasses(RenderPipeline& pipeline, RenderViewInputs& context, RenderViewResources& view,
     CommonRenderResources& shared, const ViewPipelineExtensions& extensions, std::string_view source)
 {
     // 画面に出すための最後の段を登録する。診断線・デバッグ表示、必要ならアップスケール (内部解像度から出力の大きさへ拡大) 、最後に UI を重ねる。
@@ -850,7 +850,7 @@ void PrepareCustomPostProcessing(ResourceManager& resources,
     }
 }
 
-GpuProfilerViewMetadata PrepareViewGpuProfiling(RenderPassContext& context, IGpuProfiler& profiler,
+GpuProfilerViewMetadata PrepareViewGpuProfiling(RenderViewInputs& context, IGpuProfiler& profiler,
     RenderViewResources& view, uint32_t viewKey, uint64_t sceneGeneration)
 {
     // このビューの GPU 計測 (パスごとの GPU 時間) の準備をする。計測の呼び出し先 (フック) を設定し、どのフレーム・ビュー・シーン・出力のものかを示す情報 (メタデータ) を返す。
@@ -886,7 +886,7 @@ void FinishViewPassCapture(const IGpuProfiler& profiler, const RenderViewResourc
     capture->Finish(view.pipeline.LastReport(), profiler.GpuProfGetSnapshot(), view.pipeline.LastGpuProfilerView());
 }
 
-void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& passCtx,
+void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& passCtx,
     RenderViewResources& viewTargets, CommonRenderResources& shared,
     const ViewPipelineOptions& options, const ViewPipelineExtensions& extensions)
 {

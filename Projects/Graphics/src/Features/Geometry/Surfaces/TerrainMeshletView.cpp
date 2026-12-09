@@ -4,7 +4,7 @@
 /// @date    2026-12-07
 #include "TerrainMeshletView.hpp"
 #include "TerrainGpuResources.hpp"
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -70,7 +70,7 @@ math::Vector4 TerrainMeshletLocalEye(const math::Matrix4& world, const math::Mat
 }
 } // namespace
 
-bool TerrainMeshletView::IsSupported(const RenderPassContext& ctx)
+bool TerrainMeshletView::IsSupported(const RenderViewInputs& ctx)
 {
     // 地形をメッシュシェーダー (メッシュレット単位の描画) で描ける状況かを返す。GPU 遮蔽を使わず、視錐台カリングが有効で、ワイヤーフレームではなく、描画モードがメッシュシェーダーで、GPU が対応しているときに真。
     return !ctx.gpuOcclusionTerrain && ctx.frustumCullingEnabled && !ctx.settings.IsWireframe()

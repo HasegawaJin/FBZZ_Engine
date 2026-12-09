@@ -19,7 +19,7 @@
 #include <vector>
 
 namespace fbzz::renderer {
-struct RenderPassContext;
+struct RenderViewInputs;
 } // namespace fbzz::renderer
 
 namespace fbzz::renderer::instancing {
@@ -29,7 +29,7 @@ class InstanceGpuCuller {
 public:
     /// @param[in,out] ctx 資源・設定・遮蔽データを持つ文脈。
     /// @param[in,out] cache 可視 ID・引数・ビューのバッファの貸し出し元と、カリング用シェーダー。
-    InstanceGpuCuller(RenderPassContext& ctx, InstanceResources& cache) : m_ctx(ctx), m_cache(cache) {}
+    InstanceGpuCuller(RenderViewInputs& ctx, InstanceResources& cache) : m_ctx(ctx), m_cache(cache) {}
 
     /// @brief この配置元を GPU でカリングしてよいか調べる。
     /// @param[in] input 描画入力。全部品が G-buffer 対応であること。
@@ -82,7 +82,7 @@ private:
     [[nodiscard]] static VegetationCandidates PrepareVegetationDispatch(const InstanceSource& source,const InstanceView& view,
         std::span<const math::Frustum> frusta,std::vector<uint32_t>& parameters,const OcclusionCuller* occlusion);
 
-    RenderPassContext& m_ctx; ///< 資源・設定・遮蔽データを持つ文脈。
+    RenderViewInputs& m_ctx; ///< 資源・設定・遮蔽データを持つ文脈。
     InstanceResources& m_cache; ///< バッファの貸し出し元とカリング用シェーダー。
 };
 } // namespace fbzz::renderer::instancing

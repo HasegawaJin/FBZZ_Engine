@@ -6,7 +6,7 @@
 #include "../ActiveRenderComponents.hpp"
 #include "RenderDecalMaterials.hpp"
 #include <Engine/Rendering/Extraction/Effects/RenderDecalExtractor.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Rendering/DecalComponent.hpp>
 #include <Graphics/Frame/RenderData/EffectRenderInputs.hpp>
@@ -113,7 +113,7 @@ void SetDecalProjection(const GameObject& owner, const DecalComponent& decal,
 
 } // namespace
 
-void CollectDecalInputs(RenderPassContext& context, renderer::EffectRenderInputs& output)
+void CollectDecalInputs(RenderViewInputs& context, renderer::EffectRenderInputs& output)
 {
     auto& resources = context.resources;
     auto& handles = context.handles;

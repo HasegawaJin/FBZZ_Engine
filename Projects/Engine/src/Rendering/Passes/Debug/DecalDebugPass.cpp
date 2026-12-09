@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include "DebugPasses.hpp"
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Rendering/DecalComponent.hpp>
@@ -17,12 +17,12 @@ std::string_view DecalDebugPass::Name() const
     return "DebugDecalBounds";
 }
 
-bool DecalDebugPass::IsEnabled(const RenderPassContext& ctx) const
+bool DecalDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     return ctx.debugView.showDecalBounds;
 }
 
-void DecalDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void DecalDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kBoxColor   = { 1.0f, 0.5f, 0.0f, 1.0f };
     constexpr math::Vector4 kArrowColor = { 1.0f, 0.8f, 0.0f, 1.0f };

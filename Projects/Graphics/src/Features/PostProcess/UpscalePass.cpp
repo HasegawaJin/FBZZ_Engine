@@ -4,7 +4,7 @@
 /// @date    2026-09-10
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include "PostProcessGraphPasses.hpp"
@@ -14,7 +14,7 @@ namespace fbzz::renderer {
 namespace {
 
 /// @brief 拡大・縮小の別に応じたシェーダーを選ぶ。Execute と PSO の要求が同じ選択を使う。
-ResourceHandle<ShaderTag> SelectUpscaleShader(const RenderPassContext& ctx)
+ResourceHandle<ShaderTag> SelectUpscaleShader(const RenderViewInputs& ctx)
 {
     // 内部解像度 (描く大きさ) と出力解像度 (画面の大きさ) の関係から、使うシェーダーを決める。
     // 内部の方が小さければ拡大、大きければ縮小になる。
@@ -37,7 +37,7 @@ ResourceHandle<ShaderTag> SelectUpscaleShader(const RenderPassContext& ctx)
 
 } // namespace
 
-void ExecuteUpscalePass(RenderPassContext& ctx)
+void ExecuteUpscalePass(RenderViewInputs& ctx)
 {
     // アップスケール (解像度の変換) パスの本体。内部解像度で描いた絵を、画面の解像度へ拡大 (または縮小) して出力ターゲットへ写す。
     // 画面にどう効くか: 描画の負荷を下げるため小さく描いた絵を、画面いっぱいに引き伸ばす。拡大時は Catmull-Rom で輪郭をなるべく保つ。
@@ -80,13 +80,13 @@ void ExecuteUpscalePass(RenderPassContext& ctx)
     ctx.commands.Submit(dc, ctx.resources);
 }
 
-void UpscalePass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void UpscalePass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // レンダーグラフへの申告: 拡大元を読み、出力へ書く。
     builder.Read(resname::UPSCALE_SRC).Write(resname::OUTPUT);
 }
 
-void UpscalePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& context) const
+void UpscalePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const
 {
     // 描画前に必要な PSO を要求する。解像度変換が不要なときは要求しない。
     if (!context.chainOutputRT.IsValid() || context.chainOutputRT == context.outputRT) {
@@ -95,7 +95,7 @@ void UpscalePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassCo
     RequestFullscreenPipeline(sink, context, SelectUpscaleShader(context), context.outputRT);
 }
 
-void UpscalePass::Execute(PassResources&, RenderPassContext& context)
+void UpscalePass::Execute(PassResources&, RenderViewInputs& context, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteUpscalePass(context);

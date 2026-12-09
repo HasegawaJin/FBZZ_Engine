@@ -36,6 +36,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -346,7 +347,8 @@ protected:
         shadow.shadowStrength = shadows ? 0.7f : 0.0f;
         resources.Update(m_handles.shadowCB, &shadow, sizeof(shadow));
         Begin();
-        r::RenderPassContext context{{}, {device, resources, camera, m_settings, m_color, UINT32_MAX, m_handles}};
+        r::RenderViewInputs context{{}, {device, resources, camera, m_settings, m_color, UINT32_MAX, m_handles}};
+        r::RenderPassOutputs outputs;
         context.renderInputs = scene;
         context.width = WIDTH;
         context.height = HEIGHT;
@@ -367,22 +369,22 @@ protected:
         if (shadows) {
             device.SetRenderTarget(m_shadow, resources);
             device.Clear({0, 0, 0, 0});
-            r::SubmitFiberShadowCasters(context, lightFrame, lightFrustum);
+            r::SubmitFiberShadowCasters(context, outputs, lightFrame, lightFrustum);
         }
         device.SetRenderTarget(m_color, resources);
         device.Clear({0, 0, 0, 0});
-        r::ExecuteFiberPass(context);
-        result.draws = context.statsDrawCalls;
-        result.shadowDraws = context.statsShadowDrawCalls;
-        result.vertices = context.statsVertexCount;
-        result.triangles = context.statsTriangleCount;
-        result.shadowTriangles = context.statsShadowTriangleCount;
+        r::ExecuteFiberPass(context, outputs);
+        result.draws = outputs.statsDrawCalls;
+        result.shadowDraws = outputs.statsShadowDrawCalls;
+        result.vertices = outputs.statsVertexCount;
+        result.triangles = outputs.statsTriangleCount;
+        result.shadowTriangles = outputs.statsShadowTriangleCount;
         if (duplicate && duplicateTarget) {
             context.outputRT = duplicateTarget;
             context.resourceRegistry.BindTarget("HDR", duplicateTarget);
             device.SetRenderTarget(duplicateTarget, resources);
             device.Clear({0, 0, 0, 0});
-            r::ExecuteFiberPass(context);
+            r::ExecuteFiberPass(context, outputs);
         }
         End();
         uint32_t width = 0, height = 0;
@@ -645,7 +647,8 @@ protected:
             metadata.outputId = m_color.id;
             metadata.outputGeneration = m_color.gen;
             EXPECT_TRUE(m_bundle.renderer->GpuProfBeginView(metadata));
-            r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, camera, m_settings, m_color, UINT32_MAX, m_handles}};
+            r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, camera, m_settings, m_color, UINT32_MAX, m_handles}};
+            r::RenderPassOutputs outputs;
             context.renderInputs = prepared.scene;
             context.width = WIDTH;
             context.height = HEIGHT;
@@ -660,7 +663,7 @@ protected:
                 m_bundle.renderer->Clear({0, 0, 0, 0});
                 m_bundle.renderer->GpuProfBeginPass("FiberShadow");
                 const auto start = Clock::now();
-                r::SubmitFiberShadowCasters(context, lightFrame, lightFrustum);
+                r::SubmitFiberShadowCasters(context, outputs, lightFrame, lightFrustum);
                 cpuMs += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
                 m_bundle.renderer->GpuProfEndPass("FiberShadow");
             }
@@ -668,7 +671,7 @@ protected:
             m_bundle.renderer->Clear({0, 0, 0, 0});
             m_bundle.renderer->GpuProfBeginPass("FiberColor");
             const auto start = Clock::now();
-            r::ExecuteFiberPass(context);
+            r::ExecuteFiberPass(context, outputs);
             cpuMs += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
             m_bundle.renderer->GpuProfEndPass("FiberColor");
             m_bundle.renderer->GpuProfEndView();
@@ -676,11 +679,11 @@ protected:
             if (measured) {
                 result.cpu.push_back(cpuMs);
                 result.wall.push_back(std::chrono::duration<double, std::milli>(Clock::now() - wallStart).count());
-                result.draws = context.statsDrawCalls;
-                result.shadowDraws = context.statsShadowDrawCalls;
-                result.submittedVertices = context.statsVertexCount;
-                result.shadowTriangles = context.statsShadowTriangleCount;
-                result.frustumCulled = context.statsFrustumCulled;
+                result.draws = outputs.statsDrawCalls;
+                result.shadowDraws = outputs.statsShadowDrawCalls;
+                result.submittedVertices = outputs.statsVertexCount;
+                result.shadowTriangles = outputs.statsShadowTriangleCount;
+                result.frustumCulled = outputs.statsFrustumCulled;
             }
             collect();
         }

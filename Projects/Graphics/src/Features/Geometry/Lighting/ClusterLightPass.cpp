@@ -7,13 +7,13 @@
 /// @note DX12 の Dispatch はディスクリプタコピーをキャッシュせず呼ぶたびに 40 回のコピーが走るため、クラスタ分割は画面全体で 1 度決まれば十分なこの性質を利用し Shadow より前に 1 回だけ実行する。
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/Geometry/Lighting/ClusterLightCullPass.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 
 namespace fbzz::renderer {
 
-void ExecuteClusterLightCullPass(RenderPassContext& ctx)
+void ExecuteClusterLightCullPass(RenderViewInputs& ctx)
 {
     // クラスタライトカリングを GPU で実行する関数。
     // 描画の流れでは Shadow パスより前、ライティングを行うパスより前に 1 フレーム 1 回呼ばれる。
@@ -69,7 +69,7 @@ void ExecuteClusterLightCullPass(RenderPassContext& ctx)
 }
 
 
-void ClusterLightCullPass::Execute(PassResources&, RenderPassContext& ctx)
+void ClusterLightCullPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // パス登録用の入口。PassResources は使わず、実処理を ExecuteClusterLightCullPass へ渡すだけ。
     ExecuteClusterLightCullPass(ctx);

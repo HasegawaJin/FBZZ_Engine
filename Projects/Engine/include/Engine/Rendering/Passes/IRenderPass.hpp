@@ -15,9 +15,11 @@
 
 #include <string_view>
 
+namespace fbzz::renderer { struct RenderPassOutputs; }
+
 namespace fbzz::scene {
 
-struct RenderPassContext;
+struct RenderViewInputs;
 
 class IRenderPass {
 public:
@@ -30,20 +32,21 @@ public:
     /// 読み書きするリソースを申告する。RenderGraph の依存解析はここだけを見る。
     /// @param[in,out] builder 読み書きの申告先。
     /// @param[in] ctx このビューの実行文脈。
-    virtual void Setup(renderer::PassBuilder& builder, const RenderPassContext& ctx) const = 0;
+    virtual void Setup(renderer::PassBuilder& builder, const RenderViewInputs& ctx) const = 0;
 
     /// false を返すとこのフレームはグラフに載らない。
     /// @note Execute 冒頭の早期 return と分けない理由: 早期 return だとパスはグラフに載ったまま
     ///       依存の鎖を伸ばし続け、デッドパスカリングも効かない。
-    virtual bool IsEnabled(const RenderPassContext& /*ctx*/) const { return true; }
+    virtual bool IsEnabled(const RenderViewInputs& /*ctx*/) const { return true; }
 
     /// false のとき、出力から到達できなくてもカリングされない (外部副作用が目的のパス)。
     virtual bool AllowCulling() const { return true; }
 
     /// @brief Setup で申告した名前からだけ資源を引いて描画を記録する。
     /// @param[in,out] resources 申告済みの資源の窓口。
-    /// @param[in,out] ctx このビューの実行文脈。
-    virtual void Execute(renderer::PassResources& resources, RenderPassContext& ctx) = 0;
+    /// @param[in,out] ctx このビューの入力。
+    /// @param[in,out] out 描画統計・スキニングの受領票・静的影キャッシュの結果の書き込み先。
+    virtual void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs& out) = 0;
 };
 
 } // namespace fbzz::scene

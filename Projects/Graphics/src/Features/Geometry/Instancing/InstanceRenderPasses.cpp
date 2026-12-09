@@ -7,7 +7,7 @@
 #include "InstancePassExecutor.hpp"
 #include "InstancePassPlan.hpp"
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
 #include <algorithm>
 #include <cmath>
@@ -15,7 +15,7 @@
 #include <span>
 
 namespace fbzz::renderer {
-bool HasTerrainHiZInstanceCandidates(const RenderPassContext& context)
+bool HasTerrainHiZInstanceCandidates(const RenderViewInputs& context)
 {
     // 地形の Hi-Z による遮蔽判定を使える配置物が、1 つでもあるかを調べる。
     if (!context.renderInputs || !instancing::SupportsTerrainHiZMode(context)) {
@@ -25,54 +25,52 @@ bool HasTerrainHiZInstanceCandidates(const RenderPassContext& context)
         return instancing::HasValidInput(context,input) && instancing::IsTerrainHiZCandidate(input);
     });
 }
-void ExecuteInstanceGBuffer(RenderPassContext& context)
+void ExecuteInstanceGBuffer(RenderViewInputs& context, RenderPassOutputs& out)
 {
     // 配置物を G-buffer (Deferred 描画で、色・法線などを貯めるテクスチャ群) へ描く。実際の処理は InstancePassExecutor に任せ、パスの種類と、描く入力の選び方を渡す。
-    instancing::InstancePassExecutor(context, {.pass = instancing::InstancePass::GBUFFER, .acceptInput = instancing::InstancePassPlan::All}).Run();
+    instancing::InstancePassExecutor(context, out, {.pass = instancing::InstancePass::GBUFFER, .acceptInput = instancing::InstancePassPlan::All}).Run();
 }
-void ExecuteInstanceForward(RenderPassContext& context)
+void ExecuteInstanceForward(RenderViewInputs& context, RenderPassOutputs& out)
 {
     // 配置物を Forward (描きながらライティングまで行う方式) で HDR バッファーへ描く。
-    instancing::InstancePassExecutor(context, {.pass = instancing::InstancePass::FORWARD, .acceptInput = instancing::InstancePassPlan::Forward}).Run();
+    instancing::InstancePassExecutor(context, out, {.pass = instancing::InstancePass::FORWARD, .acceptInput = instancing::InstancePassPlan::Forward}).Run();
 }
-void ExecuteInstanceGBuffer(RenderPassContext& context,const GpuHiZ& hierarchy)
+void ExecuteInstanceGBuffer(RenderViewInputs& context, RenderPassOutputs& out,const GpuHiZ& hierarchy)
 {
     // 上と同じだが、Hi-Z (深度の階層) を渡して、隠れた配置を GPU のカリングで除けるようにした版。
-    instancing::InstancePassExecutor(context, {.pass = instancing::InstancePass::GBUFFER, .acceptInput = instancing::InstancePassPlan::All, .hierarchy = &hierarchy}).Run();
+    instancing::InstancePassExecutor(context, out, {.pass = instancing::InstancePass::GBUFFER, .acceptInput = instancing::InstancePassPlan::All, .hierarchy = &hierarchy}).Run();
 }
-void ExecuteInstanceForward(RenderPassContext& context,const GpuHiZ& hierarchy)
+void ExecuteInstanceForward(RenderViewInputs& context, RenderPassOutputs& out,const GpuHiZ& hierarchy)
 {
     // 配置物を Forward で描く。Hi-Z を渡して、GPU のカリングで隠れた配置を除けるようにした版。
-    instancing::InstancePassExecutor(context, {.pass = instancing::InstancePass::FORWARD, .acceptInput = instancing::InstancePassPlan::Forward, .hierarchy = &hierarchy}).Run();
+    instancing::InstancePassExecutor(context, out, {.pass = instancing::InstancePass::FORWARD, .acceptInput = instancing::InstancePassPlan::Forward, .hierarchy = &hierarchy}).Run();
 }
-void ExecuteInstanceSelection(RenderPassContext& context)
+void ExecuteInstanceSelection(RenderViewInputs& context, RenderPassOutputs& out)
 {
     // エディターで選択中の配置物を描く (選択の輪郭などに使う)。
-    instancing::InstancePassExecutor(context, {.pass = instancing::InstancePass::SELECTION, .acceptInput = instancing::InstancePassPlan::Selected}).Run();
+    instancing::InstancePassExecutor(context, out, {.pass = instancing::InstancePass::SELECTION, .acceptInput = instancing::InstancePassPlan::Selected}).Run();
 }
-void ExecuteInstanceVelocity(RenderPassContext& context)
+void ExecuteInstanceVelocity(RenderViewInputs& context, RenderPassOutputs& out)
 {
     // 速度 (モーションベクター: 1 フレームでの画面上の動き) を描く。TAA やモーションブラーが使う。
-    instancing::InstancePassExecutor(context, {.pass = instancing::InstancePass::VELOCITY, .acceptInput = instancing::InstancePassPlan::All}).Run();
+    instancing::InstancePassExecutor(context, out, {.pass = instancing::InstancePass::VELOCITY, .acceptInput = instancing::InstancePassPlan::All}).Run();
 }
-void ExecuteInstanceCapture(RenderPassContext& ctx,const Camera& camera,uint32_t resolution,uint32_t excludedIndex,
+void ExecuteInstanceCapture(RenderViewInputs& ctx,const Camera& camera,uint32_t resolution,uint32_t excludedIndex,
                             uint32_t excludedGeneration, std::span<const uint32_t> excludedIndices)
 {
     // キューブマップなどの撮影のために、指定カメラの視点で配置物を描く。撮影用に、画面の大きさを撮影の解像度に合わせた文脈 (コンテキスト) を作る。撮影したプローブ自身の配置物 (excludedOwner) などは除く。
-    RenderPassContext capture{{ctx.lighting},{ctx,camera,ctx.settings,ctx.outputRT,ctx.cullingMask,ctx.handles}};
-    capture.renderInputs = ctx.renderInputs;
-    capture.resourceRegistry = ctx.resourceRegistry;
+    RenderViewInputs capture = MakeCaptureInputs(ctx, camera, {.inheritTargets = true});
     capture.height = resolution;
     capture.width = static_cast<uint32_t>(std::max(1.0f, std::round(camera.m_aspect * static_cast<float>(resolution))));
-    capture.time = ctx.time;
-    capture.frameStamp = ctx.frameStamp;
     const auto owner = (static_cast<uint64_t>(excludedGeneration) << 32) | excludedIndex;
-    instancing::InstancePassExecutor(capture, {.pass = instancing::InstancePass::CAPTURE, .acceptInput = instancing::InstancePassPlan::OutsideCaptureOwner,
+    // 撮影の統計は本描画の統計へ足さないので、撮影ごとの使い捨ての出力へ書く。
+    RenderPassOutputs discardedOutputs;
+    instancing::InstancePassExecutor(capture, discardedOutputs, {.pass = instancing::InstancePass::CAPTURE, .acceptInput = instancing::InstancePassPlan::OutsideCaptureOwner,
                       .excludedOwner = owner, .excludedIndices = excludedIndices}).Run();
 }
-void SubmitInstanceShadows(RenderPassContext& ctx,const math::Frustum& frustum,ResourceHandle<ConstantBufferTag> frame)
+void SubmitInstanceShadows(RenderViewInputs& ctx, RenderPassOutputs& out,const math::Frustum& frustum,ResourceHandle<ConstantBufferTag> frame)
 {
     // 配置物の影を描く。影のビューの視錐台とカメラ定数を渡す。
-    instancing::InstancePassExecutor(ctx, instancing::InstancePassPlan::Shadow(frustum, frame)).Run();
+    instancing::InstancePassExecutor(ctx, out, instancing::InstancePassPlan::Shadow(frustum, frame)).Run();
 }
 } // namespace fbzz::renderer

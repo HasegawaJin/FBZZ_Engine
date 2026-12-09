@@ -46,7 +46,8 @@
 #include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderFiberExtractor.hpp>
 #include <Engine/Rendering/Extraction/Terrain/RenderTerrainExtractor.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Engine/Rendering/Extraction/Water/RenderWaterExtractor.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
@@ -402,10 +403,11 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
         double first = 0, later = 0;
         for (int view = 0; view < views; ++view) {
             const auto viewBegin = Clock::now();
-            scene::RenderPassContext context(scene, backend, resources, camera, settings, {}, UINT32_MAX, handles);
+            scene::RenderViewInputs context(scene, backend, resources, camera, settings, {}, UINT32_MAX, handles);
+            renderer::RenderPassOutputs outputs;
             context.experimentalFeaturesEnabled = ray;
             context.frameCount = Time::frameCount;
-            scene::PrepareViewRenderInputs(context, &cache);
+            scene::PrepareViewRenderInputs(context, outputs, &cache);
             held[view] = std::move(context.renderInputs);
             if (retireFirst && view == 0) {
                 held[view].reset();
@@ -646,7 +648,7 @@ Result WaterCacheCase(const std::string& scenario, int count, int warmup, int sa
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    scene::RenderPassContext context(world, device, resources, camera, settings, {}, UINT32_MAX, handles);
+    scene::RenderViewInputs context(world, device, resources, camera, settings, {}, UINT32_MAX, handles);
     const auto extract = [&]() {
         renderer::EffectRenderInputs output;
         scene::CollectWaterInputs(context, output);
@@ -726,7 +728,7 @@ Result WaterMediumCase(const std::string& scenario, int count, int warmup, int s
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, UINT32_MAX, handles}};
+    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, UINT32_MAX, handles}};
     renderer::RenderViewResources view;
     context.width = context.height = 16;
     auto sceneInput = std::make_shared<renderer::RenderInputs>();
@@ -969,7 +971,7 @@ void AddLandscapeGrass(renderer::RenderInputs& scene, renderer::ResourceManager&
     }
 }
 
-void ConfigureLandscapeShadows(renderer::RenderPassContext& ctx, float cameraOffset)
+void ConfigureLandscapeShadows(renderer::RenderViewInputs& ctx, float cameraOffset)
 {
     ctx.Lighting().shadowCascadeCount = 4;
     for (int i = 0; i < ctx.Lighting().shadowCascadeCount; ++i) {
@@ -1073,7 +1075,8 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
         camera.m_position = {offset, 100, -115};
         camera.LookAt({offset, 0, 0});
         const auto frustum = math::Frustum::FromViewProjection(camera.GetGpuViewProjection());
-        renderer::RenderPassContext ctx{{}, {device, resources, camera, settings, {}, UINT32_MAX, handles}};
+        renderer::RenderViewInputs ctx{{}, {device, resources, camera, settings, {}, UINT32_MAX, handles}};
+        renderer::RenderPassOutputs ctxOutputs;
         ctx.renderInputs = snapshot;
         ctx.width = 1024;
         ctx.height = 1024;
@@ -1089,12 +1092,12 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
         }
         if (prior) {
             ctx.renderInputs = prior;
-            renderer::ExecuteShadowPass(ctx);
-            if (ctx.statsShadowDrawCalls == 0) {
+            renderer::ExecuteShadowPass(ctx, ctxOutputs);
+            if (ctxOutputs.statsShadowDrawCalls == 0) {
                 result.valid = false;
             }
-            ctx.statsShadowDrawCalls = 0;
-            ctx.statsShadowTriangleCount = 0;
+            ctxOutputs.statsShadowDrawCalls = 0;
+            ctxOutputs.statsShadowTriangleCount = 0;
             ctx.renderInputs = snapshot;
         }
         if (occlusion) {
@@ -1107,20 +1110,20 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
         const auto begin = Clock::now();
         switch (pass) {
         case LandscapePass::VEGETATION:
-            renderer::ExecuteInstanceGBuffer(ctx);
+            renderer::ExecuteInstanceGBuffer(ctx, ctxOutputs);
             break;
         case LandscapePass::GRASS:
-            renderer::ExecuteFiberGBufferPass(ctx);
+            renderer::ExecuteFiberGBufferPass(ctx, ctxOutputs);
             break;
         case LandscapePass::TERRAIN:
-            terrainPass.Execute(passResources, ctx);
+            terrainPass.Execute(passResources, ctx, ctxOutputs);
             break;
         case LandscapePass::TERRAIN_OCCLUSION:
             renderer::RasterTerrainOccluders(ctx);
             break;
         case LandscapePass::TERRAIN_SHADOW:
         case LandscapePass::SHADOW:
-            renderer::ExecuteShadowPass(ctx);
+            renderer::ExecuteShadowPass(ctx, ctxOutputs);
             break;
         }
         const auto end = Clock::now();
@@ -1135,12 +1138,12 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
             result.recorded += occlusionRows[8].w > 0 ? 1 : 0;
             continue;
         }
-        const int draws = shadow ? ctx.statsShadowDrawCalls : ctx.statsDrawCalls;
-        const int triangles = shadow ? ctx.statsShadowTriangleCount : ctx.statsTriangleCount;
-        result.valid = result.valid && draws > 0 && triangles > 0 && (shadow || grass || ctx.statsTotalObjects == count);
+        const int draws = shadow ? ctxOutputs.statsShadowDrawCalls : ctxOutputs.statsDrawCalls;
+        const int triangles = shadow ? ctxOutputs.statsShadowTriangleCount : ctxOutputs.statsTriangleCount;
+        result.valid = result.valid && draws > 0 && triangles > 0 && (shadow || grass || ctxOutputs.statsTotalObjects == count);
         result.recorded += draws;
         result.candidates += triangles;
-        for (const int stat : {draws, triangles, ctx.statsTotalObjects, ctx.statsFrustumCulled, ctx.statsDistanceCulled})
+        for (const int stat : {draws, triangles, ctxOutputs.statsTotalObjects, ctxOutputs.statsFrustumCulled, ctxOutputs.statsDistanceCulled})
             hash(static_cast<uint32_t>(stat));
     }
     if (occlusion) {
@@ -1198,7 +1201,7 @@ Result TerrainExtractionCase(const std::string& scenario, uint32_t count, int wa
             terrain->heightDirty = true;
         }
         output.terrains.clear();
-        scene::RenderPassContext ctx(scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderViewInputs ctx(scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
         const auto begin = Clock::now();
         scene::CollectTerrainInputs(ctx, output);
         const auto end = Clock::now();

@@ -4,7 +4,7 @@
 /// @date    2026-12-07
 #pragma once
 #include <Graphics/Api.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 namespace fbzz::renderer {
 struct OcclusionPasses {
     bool meshGBuffer = true;  ///< メッシュの G-Buffer パスでオクルージョンを使うか。
@@ -13,12 +13,12 @@ struct OcclusionPasses {
     bool terrainForward = true;  ///< 地形の Forward パスでオクルージョンを使うか。
 };
 /// @note 確定した実行計画の色・深度パスだけを登録する。影・別カメラへ深度を流用しない。
-FBZZ_GRAPHICS_API void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes = {});
-FBZZ_GRAPHICS_API void RasterTerrainOccluders(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API void PrepareViewOcclusion(RenderViewInputs& ctx, OcclusionPasses passes = {});
+FBZZ_GRAPHICS_API void RasterTerrainOccluders(RenderViewInputs& ctx);
 /// @return 公開データ、カメラ、カリング方針、パスの上書き設定、資源の世代のいずれかが変われば false。CPU の照会と GPU への転送はともにカリングを省く。
-[[nodiscard]] FBZZ_GRAPHICS_API bool IsViewOcclusionCurrent(const RenderPassContext& ctx);
-[[nodiscard]] FBZZ_GRAPHICS_API bool IsViewOccluded(const RenderPassContext& ctx, const math::Vector3& center, float radius);
+[[nodiscard]] FBZZ_GRAPHICS_API bool IsViewOcclusionCurrent(const RenderViewInputs& ctx);
+[[nodiscard]] FBZZ_GRAPHICS_API bool IsViewOccluded(const RenderViewInputs& ctx, const math::Vector3& center, float radius);
 /// @param[in] worldMargin ワールド空間の変形余白 [m]。ローカル AABB へ二重に加えない。
-[[nodiscard]] FBZZ_GRAPHICS_API bool IsViewAabbOccluded(const RenderPassContext& ctx, const math::Matrix4& world,
+[[nodiscard]] FBZZ_GRAPHICS_API bool IsViewAabbOccluded(const RenderViewInputs& ctx, const math::Matrix4& world,
     const math::Vector3& low, const math::Vector3& high, float worldMargin = 0);
 }

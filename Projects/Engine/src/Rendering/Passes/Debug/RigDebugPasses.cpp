@@ -11,7 +11,7 @@
 #include <Engine/Scene/Components/Animation/SpringBoneComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -89,12 +89,12 @@ std::string_view IKDebugPass::Name() const
     return "IKDebug";
 }
 
-bool IKDebugPass::IsEnabled(const RenderPassContext& ctx) const
+bool IKDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     return ctx.debugView.showIK;
 }
 
-void IKDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void IKDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kChainColor    = { 0.30f, 0.90f, 1.00f, 1.0f };
     constexpr math::Vector4 kDisabledColor = { 0.45f, 0.50f, 0.55f, 1.0f };
@@ -157,12 +157,12 @@ std::string_view SpringBoneDebugPass::Name() const
     return "SpringBoneDebug";
 }
 
-bool SpringBoneDebugPass::IsEnabled(const RenderPassContext& ctx) const
+bool SpringBoneDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     return ctx.debugView.showSpringBones;
 }
 
-void SpringBoneDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void SpringBoneDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kBoneColor     = { 0.95f, 0.55f, 1.00f, 1.0f };
     constexpr math::Vector4 kColliderColor = { 0.40f, 1.00f, 0.60f, 1.0f };
@@ -229,12 +229,12 @@ std::string_view AttachmentDebugPass::Name() const
     return "AttachmentDebug";
 }
 
-bool AttachmentDebugPass::IsEnabled(const RenderPassContext& ctx) const
+bool AttachmentDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     return ctx.debugView.showAttachments;
 }
 
-void AttachmentDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void AttachmentDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kSocketColor     = { 0.35f, 1.00f, 0.85f, 1.0f };
     constexpr math::Vector4 kConstraintColor = { 1.00f, 0.65f, 0.25f, 1.0f };

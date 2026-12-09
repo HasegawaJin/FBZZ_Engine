@@ -4,7 +4,7 @@
 /// @date    2026-11-21
 
 #include "RenderEnvironmentExtraction.hpp"
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Environment/VolumetricCloudComponent.hpp>
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
@@ -16,7 +16,7 @@ namespace fbzz::scene::environment_extraction_detail {
 
 namespace {
 
-VolumetricCloudComponent* FindActiveCloud(RenderPassContext& context)
+VolumetricCloudComponent* FindActiveCloud(RenderViewInputs& context)
 {
     for (EntityID entity : context.scene.GetEntities<VolumetricCloudComponent>()) {
         auto* cloud = context.scene.GetComponent<VolumetricCloudComponent>(entity);
@@ -30,7 +30,7 @@ VolumetricCloudComponent* FindActiveCloud(RenderPassContext& context)
 
 } // namespace
 
-void ExtractCloud(RenderPassContext& context, renderer::RenderEnvironmentInput& environment)
+void ExtractCloud(RenderViewInputs& context, renderer::RenderEnvironmentInput& environment)
 {
     auto* cloud = FindActiveCloud(context);
     if (!cloud) {

@@ -12,7 +12,8 @@
 #include <Graphics/Frame/Resources/EnvironmentResources.hpp>
 #include <Graphics/Features/Pipeline/Geometry/GeometryPipeline.hpp>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Capture/RenderPassCapture.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
@@ -550,7 +551,8 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
         renderer::Camera camera;
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles;
-        renderer::RenderPassContext context{{}, {device, resources, camera, settings, output, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, output, ~0u, handles}};
+        renderer::RenderPassOutputs outputs;
         renderer::RenderPipeline first, second;
         renderer::RenderPassCapture capture;
         renderer::ResolvedRenderPlan plan;
@@ -587,7 +589,7 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
             view.height = 16;
             view.viewId = 1;
             const renderer::GpuViewRecording firstRecording{device, view, plan};
-            ASSERT_TRUE(first.Execute(context, &capture, &firstRecording));
+            ASSERT_TRUE(first.Execute(context, outputs, &capture, &firstRecording));
             const auto firstSource = first.LastGpuProfilerView();
             if (frame == 0) {
                 firstGeneration = firstSource.planGeneration;
@@ -609,7 +611,7 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
                 EXPECT_LT(pass.metadata.applicationFrameSerial, resources.Lifetime().FrameStamp());
             view.viewId = 2;
             const renderer::GpuViewRecording secondRecording{device, view, plan};
-            ASSERT_TRUE(second.Execute(context, nullptr, &secondRecording));
+            ASSERT_TRUE(second.Execute(context, outputs, nullptr, &secondRecording));
             const auto secondSource = second.LastGpuProfilerView();
             device.SetRenderTarget({}, resources);
             device.EndFrame();
@@ -643,7 +645,7 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
         renderer::GpuProfilerViewMetadata failedView;
         failedView.width = failedView.height = 16;
         const renderer::GpuViewRecording failedRecording{device, failedView, plan};
-        EXPECT_FALSE(first.Execute(context, &capture, &failedRecording));
+        EXPECT_FALSE(first.Execute(context, outputs, &capture, &failedRecording));
         EXPECT_EQ(first.LastGpuProfilerView().planGeneration, 0u);
         EXPECT_TRUE(capture.Passes().empty());
         resources.Release(output);
@@ -932,7 +934,8 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         // ホスト拡張の挿入順と露出・ポスト処理の順序は移設で変えない。
         renderer::Camera camera;
         renderer::RenderPassHandles handles;
-        renderer::RenderPassContext context{{}, {device, resources, camera, settings, outputB, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, outputB, ~0u, handles}};
+        renderer::RenderPassOutputs outputs;
         context.width = viewA.width;
         context.height = viewA.height;
         context.outputWidth = viewA.nativeWidth;
@@ -967,7 +970,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
             // このパスは GPU work を記録せず buffer と structured buffer の登録経路を確認する。
             resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
-            const bool typedPassSucceeded = typedPipeline.Execute(context);
+            const bool typedPassSucceeded = typedPipeline.Execute(context, outputs);
             device.SetRenderTarget({}, resources);
             device.EndFrame();
             EXPECT_TRUE(typedPassSucceeded && typedPassRan);

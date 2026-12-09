@@ -9,8 +9,9 @@
 #include <span>
 namespace fbzz::asset { struct Model; }
 namespace fbzz::renderer { class ResourceManager; }
+namespace fbzz::renderer { struct RenderPassOutputs; }
 namespace fbzz::scene {
-struct RenderPassContext;
+struct RenderViewInputs;
 struct BoneBakeRuntime;
 struct BoneBakeSkinRequest {
     uint32_t requestIndex = 0;
@@ -20,7 +21,7 @@ struct BoneBakeSkinRequest {
     uint64_t animatorLifetime = 0;
 };
 /// @note 再生が成功するまで CPU パレットを保持し、成功後に不要となった行列転送を除く。
-FBZZ_ENGINE_API void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const BoneBakeSkinRequest> requests);
+FBZZ_ENGINE_API void PrepareBakedSkinningRequests(RenderViewInputs& context, renderer::RenderPassOutputs& out, std::span<const BoneBakeSkinRequest> requests);
 /// @brief この ResourceManager のボーンベイク再生資源を返す。持ち主が無ければ何もしない。
 /// @param[in,out] resources 返却先。
 FBZZ_ENGINE_API void ReleaseBoneBakeSkinningCaches(renderer::ResourceManager& resources);

@@ -7,13 +7,13 @@
 #include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Constants/SelectionConstantsCB.hpp>
 #include "SelectionPasses.hpp"
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::scene {
 
-void ExecuteSelectionOutlinePass(renderer::PassResources& res, RenderPassContext& ctx)
+void ExecuteSelectionOutlinePass(renderer::PassResources& res, RenderViewInputs& ctx)
 {
     if (!ctx.selectionOutlineEnabled) {
         return;

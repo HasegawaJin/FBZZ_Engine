@@ -30,7 +30,7 @@ constexpr auto PROJECT_BUFFER_PREFIX = "ProjectRayBuffer";
 constexpr auto PROJECT_TEXTURE_PREFIX = "ProjectRayTexture";
 }
 
-bool NeedsRaySceneInputs(const RenderPassContext& context)
+bool NeedsRaySceneInputs(const RenderViewInputs& context)
 {
     if (!context.experimentalFeaturesEnabled) {
         return false;
@@ -45,7 +45,7 @@ bool NeedsRaySceneInputs(const RenderPassContext& context)
     return capabilities.inlineRayQuery && capabilities.bindless;
 }
 
-ProjectRayQueryScene PrepareProjectRayQueryScene(RenderPassContext& context, CommonRenderResources& shared, bool requested)
+ProjectRayQueryScene PrepareProjectRayQueryScene(RenderViewInputs& context, CommonRenderResources& shared, bool requested)
 {
     ProjectRayQueryScene result;
     if (!requested) {
@@ -162,7 +162,7 @@ bool ProjectRayQueryScene::Bind(const PassResources& resources, ComputeCall& cal
     return true;
 }
 
-bool IsRayDiffuseIndirectReady(const RenderPassContext& context, const RenderViewResources& view)
+bool IsRayDiffuseIndirectReady(const RenderViewInputs& context, const RenderViewResources& view)
 {
     auto& resources = context.resources;
     const auto* irradiance = resources.Get(context.handles.iblIrradiance);
@@ -220,7 +220,7 @@ bool IsRayDebugView(ViewMode mode)
         || mode == ViewMode::RayInstanceId;
 }
 
-bool PrepareRayDebugView(RenderPassContext& context, RenderViewResources& view, CommonRenderResources& shared)
+bool PrepareRayDebugView(RenderViewInputs& context, RenderViewResources& view, CommonRenderResources& shared)
 {
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);
@@ -265,7 +265,7 @@ bool PrepareRayDebugView(RenderPassContext& context, RenderViewResources& view, 
     return state.gpu.ready;
 }
 
-bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& view,
+bool PrepareRayReflectionView(RenderViewInputs& context, RenderViewResources& view,
     CommonRenderResources& shared, const OpaqueRenderPlan& opaquePlan)
 {
     auto& rayView = RayTracingView(view);
@@ -496,7 +496,7 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
 }
 
 void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& view,
-    CommonRenderResources& shared, RenderPassContext& context)
+    CommonRenderResources& shared, RenderViewInputs& context)
 {
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);

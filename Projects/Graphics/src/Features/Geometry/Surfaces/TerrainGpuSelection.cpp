@@ -6,7 +6,7 @@
 #include "TerrainDrawBinding.hpp"
 #include "TerrainGpuResources.hpp"
 #include "TerrainLodSelection.hpp"
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -16,7 +16,7 @@
 
 namespace fbzz::renderer {
 
-bool UsesGpuIndirectTerrain(const RenderPassContext& ctx)
+bool UsesGpuIndirectTerrain(const RenderViewInputs& ctx)
 {
     // 地形を、GPU が選んだ描画引数による間接描画で描くべきかを返す。視錐台カリングが有効で、CPU の遮蔽判定は使わず、描画モードが GPU 間接かメッシュシェーダーのときに真。
     return ctx.frustumCullingEnabled && !ctx.occlusionCullingEnabled
@@ -25,7 +25,7 @@ bool UsesGpuIndirectTerrain(const RenderPassContext& ctx)
 }
 
 /// @note LOD (遠いほど粗くする詳細度の段階) は色と影のどちらでも見ているカメラで決める。ライトの視錐台は可視判定にだけ使う。
-bool PrepareTerrainGpu(RenderPassContext& ctx, const RenderTerrainInput& input,
+bool PrepareTerrainGpu(RenderViewInputs& ctx, const RenderTerrainInput& input,
     const math::Frustum& frustum, GpuGeometryDispatch& output, bool selection, ComputeCall* deferred)
 {
     // GPU に、地形の各区画 (パッチ) の LOD 選択と視錐台カリングを実行させる準備をする。結果は output に入り、後の間接描画が引数として使う。

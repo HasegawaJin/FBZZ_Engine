@@ -4,7 +4,7 @@
 /// @date    2026-06-18
 #include "DebugPasses.hpp"
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 
@@ -15,18 +15,18 @@ std::string_view GridDebugPass::Name() const
     return "GridDebug";
 }
 
-void GridDebugPass::Setup(renderer::PassBuilder& builder, const RenderPassContext&) const
+void GridDebugPass::Setup(renderer::PassBuilder& builder, const RenderViewInputs&) const
 {
     // 描き先の束縛はフレームワークが行う (SetAutoTarget)。
     builder.ReadWrite(renderer::resname::HDR).SetAutoTarget(renderer::resname::HDR);
 }
 
-bool GridDebugPass::IsEnabled(const RenderPassContext& ctx) const
+bool GridDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     return ctx.debugView.showGrid;
 }
 
-void GridDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void GridDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     constexpr float         kCellSize   = 1.0f;
     constexpr int           kHalfCount  = 20;

@@ -18,7 +18,7 @@ struct ViewShadowPreparation {
     renderer::StaticShadowCacheView cache; ///< Graphics が準備した静的カスケードの状態。
 };
 
-/// @param[in] frameCount 現在のフレーム番号 (RenderPassContext::frameCount)。静的カスケードのキャッシュ世代に使う。
+/// @param[in] frameCount 現在のフレーム番号 (RenderViewInputs::frameCount)。静的カスケードのキャッシュ世代に使う。
 [[nodiscard]] ViewShadowPreparation PrepareViewShadows(Scene& scene, renderer::IRenderer& renderer,
     renderer::ResourceManager& resources, const renderer::Camera& camera, const renderer::RenderSettings& rs,
     const renderer::CommonRenderResources& shared, renderer::RenderViewResources& viewTargets,

@@ -4,7 +4,7 @@
 /// @date    2026-11-21
 
 #include "RenderTerrainExtraction.hpp"
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include "TerrainPatchIndices.hpp"
 #include <Engine/Asset/Flipbook/BakeFingerprint.hpp>
 #include <Engine/Asset/Terrain/TerrainSurfaceGeometry.hpp>
@@ -250,7 +250,7 @@ TerrainChunk& EnsureSurfaceChunk(TerrainGpuState& gpu, const TerrainComponent& t
 }
 
 void PrepareTerrainPatches(TerrainGpuState& gpu, const TerrainComponent& terrain, const TerrainNeighbors& neighbors,
-    renderer::RenderTerrainInput& input, TerrainChunkScratch& scratch, const RenderPassContext& context)
+    renderer::RenderTerrainInput& input, TerrainChunkScratch& scratch, const RenderViewInputs& context)
 {
     const size_t lodCount = input.LODCount();
     const int chunkCountX = (terrain.columns - 1 + terrain.chunkSize - 1) / terrain.chunkSize;

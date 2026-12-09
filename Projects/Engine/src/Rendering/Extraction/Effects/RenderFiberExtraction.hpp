@@ -32,7 +32,7 @@ namespace fbzz::scene {
 class Scene;
 class GameObject;
 struct FiberComponent;
-struct RenderPassContext;
+struct RenderViewInputs;
 }
 
 namespace fbzz::scene::fiber_extraction_detail {
@@ -102,12 +102,12 @@ struct FiberSurface {
     bool terrain = false;
 };
 
-/// @param[in] frameCount 現在のフレーム番号 (RenderPassContext::frameCount)。未使用キャッシュの掃除に使う。
+/// @param[in] frameCount 現在のフレーム番号 (RenderViewInputs::frameCount)。未使用キャッシュの掃除に使う。
 FiberResources& GetFiberResources(renderer::ResourceManager& resources, uint64_t frameCount);
-/// @param[in] frameCount 現在のフレーム番号 (RenderPassContext::frameCount)。前フレームとの連続判定に使う。
+/// @param[in] frameCount 現在のフレーム番号 (RenderViewInputs::frameCount)。前フレームとの連続判定に使う。
 FiberFlowCache& UpdateFiberFlows(FiberResources& cache, Scene& scene, renderer::ResourceManager& resources, uint64_t frameCount);
 uint32_t CountFiberFlows(const std::vector<ActiveFlowField>& fields, uint32_t channels, const math::Vector3& center, float radius);
-/// @param[in] frameCount 現在のフレーム番号 (RenderPassContext::frameCount)。同一フレームの再読込を省く判定に使う。
+/// @param[in] frameCount 現在のフレーム番号 (RenderViewInputs::frameCount)。同一フレームの再読込を省く判定に使う。
 const FiberMaterialEntry& GetFiberMaterial(FiberResources& cache, renderer::ResourceManager& resources, const std::string& path,
     uint64_t frameCount);
 asset::FiberMaterialSettings ApplyFiberOverrides(const asset::FiberMaterialSettings& base, const FiberComponent& fiber,
@@ -116,6 +116,6 @@ const FiberFinBuffers& GetFiberFinBuffers(FiberResources& cache, renderer::Resou
     const renderer::Mesh& mesh, const FiberComponent& fiber, float bladeDensity, bool blades, bool densityFromAlpha, bool terrain);
 bool HasFiberSurface(GameObject& owner, fbzz::LayerMask mask);
 void CollectFiberSurfaces(GameObject& owner, const FiberComponent& fiber, float fiberPadding,
-    FiberResources& cache, RenderPassContext& context, std::vector<FiberSurface>& surfaces);
+    FiberResources& cache, RenderViewInputs& context, std::vector<FiberSurface>& surfaces);
 
 } // namespace fbzz::scene::fiber_extraction_detail

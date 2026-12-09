@@ -7,7 +7,8 @@
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
 #include <Graphics/Features/Pipeline/Geometry/GeometryPipeline.hpp>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/Frame/Visibility/GpuGeometrySelection.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
@@ -446,7 +447,8 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     settings.pipeline = r::RenderingPipeline::Deferred;
     settings.geometryDrawMode = r::GeometryDrawMode::GPU_INDIRECT;
     r::OcclusionCuller culler;
-    r::RenderPassContext ctx{{}, {device, resources, camera, settings, m_target, UINT32_MAX, handles}};
+    r::RenderViewInputs ctx{{}, {device, resources, camera, settings, m_target, UINT32_MAX, handles}};
+    r::RenderPassOutputs ctxOutputs;
     ctx.renderInputs = scene;
     ctx.isDeferred = true;
     ctx.width = kExtent;
@@ -469,10 +471,10 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
 
     resources.Lifetime().AdvanceFrame();
     device.BeginFrame();
-    ASSERT_TRUE(pipeline.Execute(ctx));
+    ASSERT_TRUE(pipeline.Execute(ctx, ctxOutputs));
     const auto arguments = ctx.resourceRegistry.StructuredBuffer(r::OCCLUSION_DRAW_ARGUMENTS);
     ASSERT_TRUE(arguments.IsValid());
-    EXPECT_EQ(ctx.statsGpuVisibilityUnknownObjects, 4);
+    EXPECT_EQ(ctxOutputs.statsGpuVisibilityUnknownObjects, 4);
 
     // 各引数を深度の初期描画がない別々のビューポートで描き、描画数0を観測できるようにする。
     device.SetRenderTarget(m_target, resources);
@@ -507,7 +509,7 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     pipeline.SetPassOverrides({{"TerrainGBuffer", false}, {std::string(r::DEPTH_PREPASS), false}});
     resources.Lifetime().AdvanceFrame();
     device.BeginFrame();
-    EXPECT_TRUE(pipeline.Execute(ctx));
+    EXPECT_TRUE(pipeline.Execute(ctx, ctxOutputs));
     EXPECT_FALSE(ctx.resourceRegistry.StructuredBuffer(r::OCCLUSION_DRAW_ARGUMENTS).IsValid());
     device.EndFrame();
 }

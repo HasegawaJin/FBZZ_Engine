@@ -5,7 +5,7 @@
 #include "TerrainDrawBinding.hpp"
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Features/Geometry/Surfaces/TerrainRasterResources.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Shaders/IShader.hpp>
 #include <Graphics/RHI/State/IPipelineState.hpp>
@@ -19,7 +19,7 @@ bool HasTerrainBuffer(ResourceManager& resources, ResourceHandle<BufferTag> hand
     return resources.Buffers().GetMetadata(handle, metadata) && metadata.live;
 }
 
-void BindTerrainStrip(const RenderPassContext& ctx, const RenderTerrainPatch& patch, int lod, DrawCall& call)
+void BindTerrainStrip(const RenderViewInputs& ctx, const RenderTerrainPatch& patch, int lod, DrawCall& call)
 {
     // 地形の最も細かい LOD (LOD0) を、トライアングルストリップ (三角形を 1 頂点ずつ足してつなぐ形式。インデックスの量が少ない) で描く設定にする。
     // 条件に合わないとき (LOD0 以外、設定がストリップではない、ストリップ用のインデックスが無い) は何もしない。

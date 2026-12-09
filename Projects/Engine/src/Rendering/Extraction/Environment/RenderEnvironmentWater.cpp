@@ -4,7 +4,7 @@
 /// @date    2026-11-21
 
 #include "RenderEnvironmentExtraction.hpp"
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
@@ -88,7 +88,7 @@ bool GetWaterYaw(const Transform& transform, float& cosYaw, float& sinYaw)
 
 }
 
-renderer::RenderUnderwaterInput EvaluateUnderwaterInfo(const RenderPassContext& context)
+renderer::RenderUnderwaterInput EvaluateUnderwaterInfo(const RenderViewInputs& context)
 {
     renderer::RenderUnderwaterInput best{};
     const float time = context.time;
@@ -212,7 +212,7 @@ renderer::RenderUnderwaterInput EvaluateUnderwaterInfo(const RenderPassContext& 
     return best;
 }
 
-renderer::RenderCausticsInput FindCausticsSource(RenderPassContext& context)
+renderer::RenderCausticsInput FindCausticsSource(RenderViewInputs& context)
 {
     renderer::RenderCausticsInput result{};
     // 親ごと無効化された水面は拾わない。View は GameObject を返さないので実体から引く。

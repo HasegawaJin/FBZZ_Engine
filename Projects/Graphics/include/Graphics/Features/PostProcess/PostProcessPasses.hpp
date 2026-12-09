@@ -10,8 +10,8 @@
 #include <span>
 
 namespace fbzz::renderer {
-FBZZ_GRAPHICS_API void ExecuteCustomPostProcessPass(RenderPassContext&, uint32_t, uint32_t);
-FBZZ_GRAPHICS_API void ExecuteCustomHdrPass(RenderPassContext&, uint32_t);
+FBZZ_GRAPHICS_API void ExecuteCustomPostProcessPass(RenderViewInputs&, uint32_t, uint32_t);
+FBZZ_GRAPHICS_API void ExecuteCustomHdrPass(RenderViewInputs&, uint32_t);
 
 /// @brief カスタムポストプロセスの描画 (HDR 段と LDR 段) が引く PSO を要求に足す。
 /// @param[in,out] sink 要求の受け取り口。
@@ -21,23 +21,25 @@ FBZZ_GRAPHICS_API void ExecuteCustomHdrPass(RenderPassContext&, uint32_t);
 /// @param[in] postProcessIndices LDR 段 (PostProcess) で走る効果の添字。
 /// @note ExecuteCustomHdrPass / ExecuteCustomPostProcessPass と同じ条件でシェーダーと PSO を選ぶ。
 /// @note グラフのパスではなく lambda で登録されるので、ViewPipeline の準備段階が呼んで送る。
-FBZZ_GRAPHICS_API void RequestCustomPostProcessPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx,
+FBZZ_GRAPHICS_API void RequestCustomPostProcessPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx,
     ResourceHandle<RenderTargetTag> hdr, std::span<const uint32_t> hdrEffectIndices,
     std::span<const uint32_t> postProcessIndices);
 
-struct RenderPassContext;
+struct RenderViewInputs;
 
-FBZZ_GRAPHICS_API void ExecuteBloomPass(RenderPassContext& ctx);
-FBZZ_GRAPHICS_API void ExecuteSSAOPass(RenderPassContext& ctx);
-FBZZ_GRAPHICS_API void ExecuteCausticsPass(RenderPassContext& ctx);
+struct RenderPassOutputs;
+
+FBZZ_GRAPHICS_API void ExecuteBloomPass(RenderViewInputs& ctx);
+FBZZ_GRAPHICS_API void ExecuteSSAOPass(RenderViewInputs& ctx);
+FBZZ_GRAPHICS_API void ExecuteCausticsPass(RenderViewInputs& ctx);
 /// @brief Composite を記録する。
 /// @param[in,out] ctx 当該ビューの文脈。
 /// @param[in] output Composite の書き込み先。LDR 後処理があれば LDR、無ければチェーンの終端。
-FBZZ_GRAPHICS_API void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<renderer::RenderTargetTag> output);
-FBZZ_GRAPHICS_API void ExecuteFxaaPass(RenderPassContext& context);
+FBZZ_GRAPHICS_API void ExecuteCompositePass(RenderViewInputs& ctx, renderer::ResourceHandle<renderer::RenderTargetTag> output);
+FBZZ_GRAPHICS_API void ExecuteFxaaPass(RenderViewInputs& context);
 /// @note 内部解像度で仕上がった ctx.chainOutputRT を ctx.outputRT の実寸へ解像する。
 /// @note 等倍のフレームでは登録されない (チェーンが outputRT へ直接書き終えている)。
-FBZZ_GRAPHICS_API void ExecuteUpscalePass(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API void ExecuteUpscalePass(RenderViewInputs& ctx);
 /// @note UI を outputRT へ合成する。ポストプロセスではないが «最終出力へ載せる» 段の一員。
 /// @note ctx.uiOptions が null / 無効なら何もしない。
 
@@ -53,52 +55,52 @@ FBZZ_GRAPHICS_API void ExecuteUpscalePass(RenderPassContext& ctx);
 
 /// @note IBL BRDF LUT をスタートアップ時に一度だけ焼く Compute パス。
 /// @note 512x512 の積分テーブルは全シーン共通で変わらないため、初回フレームのみ実行する。
-FBZZ_GRAPHICS_API void ExecuteIBLBakeBrdfLutPass(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API void ExecuteIBLBakeBrdfLutPass(RenderViewInputs& ctx);
 
 /// @note GTAO — SSAO の代替。Horizon-Based AO で接触部の陰を自然に表現する。
-FBZZ_GRAPHICS_API void ExecuteGTAOPass(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API void ExecuteGTAOPass(RenderViewInputs& ctx);
 
 /// @note SSR — スクリーンスペース反射。金属・濡れた床の映り込みをリアルタイムに計算する。
-FBZZ_GRAPHICS_API void ExecuteSSRPass(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API void ExecuteSSRPass(RenderViewInputs& ctx);
 
 /// @note Volumetric Lighting — レイマーチで体積光（ゴッドレイ・光柱）を生成する。
-FBZZ_GRAPHICS_API void ExecuteVolumetricLightPass(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API void ExecuteVolumetricLightPass(RenderViewInputs& ctx);
 /// @note フロクセル ボリューメトリック フォグ。視錐台の 3D グリッドへ霧を焼いて Z 積分する。
 /// @note Shadow より後、Composite より前に走らせること (シャドウマップを読む)。
-FBZZ_GRAPHICS_API void ExecuteFroxelFogPass(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API void ExecuteFroxelFogPass(RenderViewInputs& ctx);
 /// @note 自動露出 (眼の順応)。HDR が出揃ってから Composite より前に走らせること。
 /// @note 結果は handles.exposureResult に残り、Composite が t29 で読む。
-FBZZ_GRAPHICS_API void ExecuteAutoExposurePass(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API void ExecuteAutoExposurePass(RenderViewInputs& ctx);
 /// @note 次のフレームで順応を飛ばして即座に露出を合わせる。シーン切り替えやカット割りで呼ぶ。
 FBZZ_GRAPHICS_API void RequestAutoExposureReset();
 
 /// @note Volumetric Cloud — 深度で遮蔽しながら雲層をレイマーチし、HDR へ合成する。
-FBZZ_GRAPHICS_API void ExecuteVolumetricCloudPass(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API void ExecuteVolumetricCloudPass(RenderViewInputs& ctx);
 
 /// @note 雲パラメータ CB (b2) を現在のシーンから更新し、有効な雲があれば true を返す。
 /// @note 体積光パスも同じ密度場を引いて雲の切れ間の光芒を作るため、雲パス実行の有無に
 /// @note 依らず CB の内容が保証されている必要がある。
-FBZZ_GRAPHICS_API bool UpdateVolumetricCloudConstants(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API bool UpdateVolumetricCloudConstants(RenderViewInputs& ctx);
 
 /// @note Contact Shadows — スクリーンスペースで小物直下の接触影を高精度に生成する。
-FBZZ_GRAPHICS_API void ExecuteContactShadowsPass(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API void ExecuteContactShadowsPass(RenderViewInputs& ctx);
 
 /// @note TAA — テンポラルアンチエイリアシング。前フレームバッファと現フレームをブレンドする。
 /// @param[in] staticView 前回と同じ非ジッター射影・幾何・被覆がホスト側で証明できる場合だけ true。
 /// @return 色・深度の同じ履歴世代へ描画を提出したら true。必須資源が無ければ false。
-FBZZ_GRAPHICS_API bool ExecuteTAAPass(RenderPassContext& ctx, bool staticView = false);
+FBZZ_GRAPHICS_API bool ExecuteTAAPass(RenderViewInputs& ctx, bool staticView = false);
 
 /// @note TAA_Blit — TAA 出力 (ブラックボードの FXAA_INPUT = taaHistoryA/B) を OutputRT に転送する。
 /// @note TAA は ping-pong 履歴バッファにのみ書き OutputRT には書かない。
 /// @note FXAA が後続にない場合、この blit なしでは viewport が黒になる。
-FBZZ_GRAPHICS_API void ExecuteTAABlitPass(RenderPassContext& context);
+FBZZ_GRAPHICS_API void ExecuteTAABlitPass(RenderViewInputs& context);
 
 /// @note Motion Blur — カメラモーションブラー。深度再投影でモーションベクトルを生成して適用する。
-FBZZ_GRAPHICS_API void ExecuteMotionBlurPass(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API void ExecuteMotionBlurPass(RenderViewInputs& ctx);
 
 /// @note Lens Flare — スクリーンスペースレンズフレア。加算合成で HDR バッファに合成する。
 /// @note 光源抽出のため bloomHalf を作業バッファとして上書きする (Bloom より前に走る前提)。
-FBZZ_GRAPHICS_API void ExecuteLensFlarePass(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API void ExecuteLensFlarePass(RenderViewInputs& ctx);
 
 /// @note どれも Forward のプリパス経路と Deferred 経路の両方に登録される。違うのは
 /// @note «実行順のどこに置くか» だけで、申告も有効条件も本体も同じ。
@@ -109,52 +111,52 @@ FBZZ_GRAPHICS_API void ExecuteLensFlarePass(RenderPassContext& ctx);
 class GTAOPass final : public IRenderPass {
 public:
     FBZZ_GRAPHICS_API std::string_view Name() const override;
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
 class ContactShadowsPass final : public IRenderPass {
 public:
     FBZZ_GRAPHICS_API std::string_view Name() const override;
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
 class SSAOPass final : public IRenderPass {
 public:
     FBZZ_GRAPHICS_API std::string_view Name() const override;
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
 class SSRPass final : public IRenderPass {
 public:
     FBZZ_GRAPHICS_API std::string_view Name() const override;
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
 /// @note 不透明 HDR の環境鏡面だけを SSR 差分で置き換え、透明合成と Bloom より前に実行する。
 class SSRResolvePass final : public IRenderPass {
 public:
     FBZZ_GRAPHICS_API std::string_view Name() const override;
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
 class VolumetricCloudPass final : public IRenderPass {
 public:
     FBZZ_GRAPHICS_API std::string_view Name() const override;
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
 /// @note 512x512 の BRDF 積分テーブルを 1 度だけ焼く。
@@ -163,18 +165,18 @@ public:
 class IBLBrdfBakePass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "IBLBrdfBake"; }
-    void Setup(PassBuilder&, const RenderPassContext&) const override {}
+    void Setup(PassBuilder&, const RenderViewInputs&) const override {}
     bool AllowCulling() const override { return false; }
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
 class VolumetricLightPass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "VolumetricLight"; }
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
 /// @note フロクセル霧。
@@ -183,9 +185,9 @@ public:
 class FroxelFogPass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "FroxelFog"; }
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
     bool AllowCulling() const override { return false; }
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
 /// @note HDR を読むだけで書かない。出力は StructuredBuffer (Composite が t29 で読む) で
@@ -193,28 +195,28 @@ public:
 class AutoExposurePass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "AutoExposure"; }
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API bool IsEnabled(const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
     bool AllowCulling() const override { return false; }
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
 /// @note bloomHalf を光源抽出の作業バッファとして上書きするので、Bloom より前に走る前提。
 class LensFlarePass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "LensFlare"; }
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
 class BloomPass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "Bloom"; }
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
 } // namespace fbzz::renderer

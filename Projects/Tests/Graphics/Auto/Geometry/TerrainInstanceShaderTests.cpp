@@ -32,6 +32,7 @@
 #include <limits>
 #include <string>
 #include <vector>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -138,11 +139,12 @@ protected:
             settings.geometryDrawMode = geometry;
             std::vector<float> reference;
             for (uint32_t mode = 0; mode < 3; ++mode) {
-                r::RenderPassContext ctx{{}, {device, resources, camera, settings, m_target, UINT32_MAX, handles}};
+                r::RenderViewInputs ctx{{}, {device, resources, camera, settings, m_target, UINT32_MAX, handles}};
+                r::RenderPassOutputs ctxOutputs;
                 const uint32_t count = mode == 0 ? 2 : 130;
                 Begin();
                 {
-                    r::InstanceBatcher batch(ctx, m_directInstance, m_instance, false, &frustum);
+                    r::InstanceBatcher batch(ctx, ctxOutputs, m_directInstance, m_instance, false, &frustum);
                     for (uint32_t i = 0; i < count; ++i) {
                         const bool left = i == 0, right = i == count - 1;
                         const float x = left ? -0.45f : right ? 0.45f
@@ -167,8 +169,8 @@ protected:
                     }
                     EXPECT_LE(difference, 0.0001f);
                 }
-                EXPECT_EQ(ctx.statsDrawCalls, mode == 1 ? 1 : 2);
-                EXPECT_EQ(ctx.statsInstancedBatches, 0);
+                EXPECT_EQ(ctxOutputs.statsDrawCalls, mode == 1 ? 1 : 2);
+                EXPECT_EQ(ctxOutputs.statsInstancedBatches, 0);
             }
         }
     r::ReleaseInstanceBatchCaches(resources);

@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-01
 #include <Graphics/Features/Geometry/Lighting/SkyCapture.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
@@ -66,7 +66,7 @@ bool PublishCompletedBake(EnvironmentResources& env, ResourceManager& resources)
 }
 }
 
-void ExecuteSkyLightBakePass(RenderPassContext& ctx)
+void ExecuteSkyLightBakePass(RenderViewInputs& ctx)
 {
     // 空のキューブを畳み込み (IBL 用の拡散・鏡面テクスチャを作り) 、その結果を公開するパス。SkyCapture が撮った後に呼ばれる。
     // 畳み込みは重いので、このフレームの命令の末尾へ記録して実行する。

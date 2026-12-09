@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Features/Geometry/Surfaces/TerrainRenderPass.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
@@ -11,7 +11,7 @@
 
 namespace fbzz::renderer {
 
-void TerrainSelectionMaskSystem(RenderPassContext& ctx)
+void TerrainSelectionMaskSystem(RenderViewInputs& ctx)
 {
     // 選択された地形を、選択マスク (エディターで選んだ物の輪郭を描くためのマスク画像) へ描く。選択の輪郭が有効なときだけ実行される。
     if (!ctx.selectionOutlineEnabled) {

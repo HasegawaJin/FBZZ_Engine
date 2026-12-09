@@ -21,7 +21,7 @@
 namespace fbzz::renderer {
 
 /// @brief ビューの内部解像度・LDR チェーンの出力先・TAA ジッター・不透明パイプラインの状態・錐台。
-/// @note RenderPassContext が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
+/// @note RenderViewInputs が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
 /// @see Docs/design/graphics-library.md
 struct RenderViewLayout {
     uint32_t width = 0; ///< 描画スケールを適用したビューの内部幅 [px]。
@@ -64,7 +64,7 @@ struct RenderViewLayout {
 };
 
 /// @brief ビューのカリング設定 (視錐台・距離・極小物) と形状パッチ選択キャッシュ。
-/// @note RenderPassContext が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
+/// @note RenderViewInputs が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
 /// @see Docs/design/graphics-library.md
 struct RenderCullingState {
     /// @note 呼び出し専用の形状データ。RenderSystem は上限付きのビュー領域を借用でき、直接の呼び出し元はローカル領域を保持する。
@@ -112,7 +112,7 @@ struct OcclusionPreparationStamp {
 };
 
 /// @brief CPU・GPU 遮蔽カリングの準備状態と、準備時の同一性照合用の記録。
-/// @note RenderPassContext が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ (準備の記録だけ OcclusionPreparationStamp にまとめた)。
+/// @note RenderViewInputs が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ (準備の記録だけ OcclusionPreparationStamp にまとめた)。
 /// @see Docs/design/graphics-library.md
 struct RenderOcclusionState {
     OcclusionCuller*      occlusionCuller = nullptr; ///< 当該ビューの遮蔽を準備する借用カリング器。

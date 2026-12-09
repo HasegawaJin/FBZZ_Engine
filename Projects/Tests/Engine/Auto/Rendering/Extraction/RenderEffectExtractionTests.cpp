@@ -11,7 +11,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderCustomPostExtractor.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderDecalExtractor.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderTrailExtractor.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -22,10 +22,10 @@ namespace {
 class RenderEffectExtractionTest : public testkit::EngineFixture {
 protected:
 
-    renderer::EffectRenderInputs Extract(void (*extractor)(scene::RenderPassContext&, renderer::EffectRenderInputs&))
+    renderer::EffectRenderInputs Extract(void (*extractor)(scene::RenderViewInputs&, renderer::EffectRenderInputs&))
     {
         renderer::Camera camera;
-        scene::RenderPassContext context(m_scene, m_device, m_resources, camera, m_settings, {}, UINT32_MAX, m_handles);
+        scene::RenderViewInputs context(m_scene, m_device, m_resources, camera, m_settings, {}, UINT32_MAX, m_handles);
         renderer::EffectRenderInputs output;
         context.time = m_time;
         context.deltaTime = m_deltaTime;

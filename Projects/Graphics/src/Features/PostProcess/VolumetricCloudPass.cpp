@@ -11,7 +11,7 @@
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include "../Geometry/GeometryPipelineRequests.hpp"
@@ -31,7 +31,7 @@ constexpr RenderTargetDesc CLOUD_COLOR_DESC{1, Format::RGBA16F, true, false};
 
 } // namespace
 
-bool UpdateVolumetricCloudConstants(RenderPassContext& ctx)
+bool UpdateVolumetricCloudConstants(RenderViewInputs& ctx)
 {
     // 雲の設定 (密度・高度など) を環境から取り出して定数バッファ (CPU から GPU へ値を渡す領域) へ書き込む。
     // 戻り値は雲を描くかどうか。バッファが無い、または環境で雲が無効なら false。
@@ -44,7 +44,7 @@ bool UpdateVolumetricCloudConstants(RenderPassContext& ctx)
     return environment.cloudEnabled;
 }
 
-void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
+void ExecuteVolumetricCloudPass(RenderViewInputs& ctx)
 {
     // ボリューメトリッククラウド (雲を 3D の密度として扱い、視線に沿って少しずつ進みながら濃さを積み上げるレイマーチ描画) パスの本体。
     // 画面にどう効くか: 空に立体的で、光の当たり方で明暗が付く雲が描かれ、遠景や奥行きがそれらしく見える。
@@ -148,13 +148,13 @@ std::string_view VolumetricCloudPass::Name() const
     return "VolumetricCloud";
 }
 
-void VolumetricCloudPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void VolumetricCloudPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // レンダーグラフへの申告: HDR を読み書きする (空の色を読み、雲を重ねて書く)。
     builder.ReadWrite(resname::HDR);
 }
 
-void VolumetricCloudPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void VolumetricCloudPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 描画の前に必要な PSO を要求する。PSO は描画先の形式ごとに作る必要があるので、初回フレームから必要なものを先に伝える。
     const auto& h = ctx.handles;
@@ -182,7 +182,7 @@ void VolumetricCloudPass::RequestPipelines(PipelineRequestSink& sink, const Rend
     sink.Add(march);
 }
 
-void VolumetricCloudPass::Execute(PassResources&, RenderPassContext& ctx)
+void VolumetricCloudPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteVolumetricCloudPass(ctx);

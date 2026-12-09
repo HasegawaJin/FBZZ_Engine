@@ -12,7 +12,7 @@
 #include <Engine/Scene/Components/Water/WaterExclusionComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Scene/Water/Surface/WaterZoneSnapshot.hpp>
 #include <algorithm>
@@ -66,7 +66,7 @@ std::string_view WaterFlowDebugPass::Name() const
     return "WaterFlowDebug";
 }
 
-bool WaterFlowDebugPass::IsEnabled(const RenderPassContext& ctx) const
+bool WaterFlowDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     if (ctx.debugView.showWaterFlow) {
         return true;
@@ -80,7 +80,7 @@ bool WaterFlowDebugPass::IsEnabled(const RenderPassContext& ctx) const
     return false;
 }
 
-void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     PrepareWaterSceneSurfaces(ctx.scene);
     const float time = ctx.time;

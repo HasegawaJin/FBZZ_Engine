@@ -8,7 +8,8 @@
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderFiberExtractor.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Features/Geometry/DeferredDepthCopyPass.hpp>
 #include <Graphics/Features/Geometry/DeferredLightingPass.hpp>
@@ -377,7 +378,7 @@ protected:
             fiber.m_materialPath = path;
             resources.Lifetime().AdvanceFrame();
             ++m_serial;
-            scene::RenderPassContext context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
+            scene::RenderViewInputs context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
             context.frameCount = m_serial;
             context.time = 2;
             auto result = std::make_shared<r::RenderInputs>();
@@ -392,7 +393,8 @@ protected:
             device.BeginCpuFrame(resources.Lifetime().FrameStamp());
             device.BeginFrame();
             m_frameOpen = true;
-            scene::RenderPassContext context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
+            scene::RenderViewInputs context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
+            renderer::RenderPassOutputs outputs;
             context.frameCount = m_serial;
             context.renderInputs = inputs;
             context.width = width;
@@ -408,24 +410,24 @@ protected:
                 const auto lightFrustum = math::Frustum::FromViewProjection(lightFrame.viewProjection);
                 device.SetRenderTarget(shadow, resources);
                 device.Clear({0, 0, 0, 0});
-                r::SubmitFiberShadowCasters(context, lightFrame, lightFrustum);
-                EXPECT_GT(context.statsShadowDrawCalls, 0);
+                r::SubmitFiberShadowCasters(context, outputs, lightFrame, lightFrustum);
+                EXPECT_GT(outputs.statsShadowDrawCalls, 0);
             }
             device.SetRenderTarget(color, resources);
             device.Clear({0, 0, 0, 0});
-            r::ExecuteFiberPass(context);
-            EXPECT_GT(context.statsDrawCalls, 0);
+            r::ExecuteFiberPass(context, outputs);
+            EXPECT_GT(outputs.statsDrawCalls, 0);
             if (otherPasses) {
-                const int colorDraws = context.statsDrawCalls;
+                const int colorDraws = outputs.statsDrawCalls;
                 device.SetRenderTarget(selection, resources);
                 device.Clear({0, 0, 0, 0});
-                r::ExecuteFiberSelectionMask(context);
-                EXPECT_GT(context.statsDrawCalls, colorDraws);
-                const int selectionDraws = context.statsDrawCalls;
+                r::ExecuteFiberSelectionMask(context, outputs);
+                EXPECT_GT(outputs.statsDrawCalls, colorDraws);
+                const int selectionDraws = outputs.statsDrawCalls;
                 device.SetRenderTarget(velocity, resources);
                 device.Clear({0, 0, 0, 0});
-                r::ExecuteFiberVelocityPass(context);
-                EXPECT_GT(context.statsDrawCalls, selectionDraws);
+                r::ExecuteFiberVelocityPass(context, outputs);
+                EXPECT_GT(outputs.statsDrawCalls, selectionDraws);
             }
             device.SetRenderTarget({}, resources);
             device.EndFrame();
@@ -685,7 +687,8 @@ protected:
             device.BeginCpuFrame(resources.Lifetime().FrameStamp());
             device.BeginFrame();
             m_frameOpen = true;
-            scene::RenderPassContext context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
+            scene::RenderViewInputs context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
+            renderer::RenderPassOutputs outputs;
             context.frameCount = m_serial;
             context.time = 2;
             auto inputs = std::make_shared<r::RenderInputs>();
@@ -727,32 +730,32 @@ protected:
             lightFrame.viewProjection = lightFrame.projection * lightFrame.view;
             device.SetRenderTarget(shadow, resources);
             device.Clear({0, 0, 0, 0});
-            r::SubmitFiberShadowCasters(context, lightFrame, math::Frustum::FromViewProjection(lightFrame.viewProjection));
-            EXPECT_GT(context.statsShadowDrawCalls, 0);
+            r::SubmitFiberShadowCasters(context, outputs, lightFrame, math::Frustum::FromViewProjection(lightFrame.viewProjection));
+            EXPECT_GT(outputs.statsShadowDrawCalls, 0);
             device.SetRenderTarget(gbuffer, resources);
             device.Clear({0, 0, 0, 0});
-            r::ExecuteFiberGBufferPass(context);
+            r::ExecuteFiberGBufferPass(context, outputs);
             if (deferred) {
                 r::ExecuteDeferredDepthCopyPass(context);
-                r::ExecuteDeferredLightingPass(context);
+                r::ExecuteDeferredLightingPass(context, outputs);
             } else {
                 device.SetRenderTarget(color, resources);
                 device.Clear({0, 0, 0, 0});
             }
-            const int beforeColor = context.statsDrawCalls;
+            const int beforeColor = outputs.statsDrawCalls;
             const auto savedAppearance = input.appearance;
             if (builtinFinal) {
                 input.appearance.reset();
             }
-            r::ExecuteFiberPass(context);
+            r::ExecuteFiberPass(context, outputs);
             input.appearance = savedAppearance;
-            EXPECT_EQ(context.statsDrawCalls - beforeColor, hybrid && !finOnly ? 2 : 1);
+            EXPECT_EQ(outputs.statsDrawCalls - beforeColor, hybrid && !finOnly ? 2 : 1);
             device.SetRenderTarget(selection, resources);
             device.Clear({0, 0, 0, 0});
-            r::ExecuteFiberSelectionMask(context);
+            r::ExecuteFiberSelectionMask(context, outputs);
             device.SetRenderTarget(velocity, resources);
             device.Clear({0, 0, 0, 0});
-            r::ExecuteFiberVelocityPass(context);
+            r::ExecuteFiberVelocityPass(context, outputs);
             device.SetRenderTarget(shadowRead, resources);
             device.Clear({0, 0, 0, 0});
             r::DrawCall read;

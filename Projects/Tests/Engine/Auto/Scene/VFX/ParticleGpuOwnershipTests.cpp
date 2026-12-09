@@ -21,7 +21,8 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderParticleExtractor.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticlePass.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -77,11 +78,12 @@ protected:
         handles.particleGpuSortLocalCS = resources.Shaders().Load("ParticleLocal.hlsl");
         const uint32_t indices[]{0, 1, 2};
         handles.particleIB = resources.Buffers().CreateIndex(indices, 3);
-        scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderViewInputs context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
         context.deltaTime = m_delta;
         renderer::EffectRenderInputs output;
-        scene::CollectParticleInputs(context, output);
+        scene::CollectParticleInputs(context, outputs, output);
         resources.Release(handles.particleIB);
         EXPECT_EQ(output.particles.size(), 1u);
         return output.particles.empty() ? renderer::RenderParticleInput{} : output.particles.front();
@@ -237,14 +239,15 @@ TEST_F(ParticleGpuOwnershipTest, DrawBudgetExhaustionDoesNotReopenBudgetOrSkipGp
         settings.particleBudgetEnabled = test.enabled;
         settings.particleBudget = test.configured;
         for (const bool firstView : {true, false}) {
-            scene::RenderPassContext context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles);
+            scene::RenderViewInputs context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles);
+            renderer::RenderPassOutputs outputs;
             context.frameCount = m_frame;
             context.deltaTime = m_delta;
             auto frame = std::make_shared<renderer::RenderInputs>();
-            scene::CollectParticleInputs(context, frame->EditView());
-            EXPECT_EQ(context.statsParticleEmitters, 3);
-            EXPECT_EQ(context.statsParticleVisible, 4 + test.cpuDraw + test.gpuDraw);
-            EXPECT_EQ(context.statsParticleBudgetDropped, test.dropped);
+            scene::CollectParticleInputs(context, outputs, frame->EditView());
+            EXPECT_EQ(outputs.statsParticleEmitters, 3);
+            EXPECT_EQ(outputs.statsParticleVisible, 4 + test.cpuDraw + test.gpuDraw);
+            EXPECT_EQ(outputs.statsParticleBudgetDropped, test.dropped);
             EXPECT_EQ(m_emitter->runtime.visibleParticleCount, 4);
             EXPECT_EQ(cpu.runtime.visibleParticleCount, test.cpuDraw);
             EXPECT_EQ(gpu.runtime.visibleParticleCount, test.gpuDraw);
@@ -282,7 +285,7 @@ TEST_F(ParticleGpuOwnershipTest, DrawBudgetExhaustionDoesNotReopenBudgetOrSkipGp
             std::vector<renderer::DrawCall> draws;
             m_device.m_drawCalls = &draws;
             const auto dispatches = m_device.m_dispatches;
-            renderer::ExecuteParticlePass(context);
+            renderer::ExecuteParticlePass(context, outputs);
             m_device.m_drawCalls = nullptr;
             EXPECT_EQ(m_device.m_dispatches - dispatches, firstView ? 2u : 0u);
             std::vector<uint32_t> gpuVertexCounts;
@@ -348,7 +351,8 @@ TEST_F(ParticleGpuOwnershipTest, CpuBillboardDrawsPreserveQuadPayloadAndTrailBud
         indices.insert(indices.end(), {first, first + 1, first + 2, first + 2, first + 1, first + 3});
     }
     handles.particleIB = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
-    scene::RenderPassContext context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles);
+    scene::RenderViewInputs context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles);
+    renderer::RenderPassOutputs outputs;
     context.frameCount = m_frame;
     context.deltaTime = m_delta;
     context.selectionOutlineEnabled = true;
@@ -361,15 +365,15 @@ TEST_F(ParticleGpuOwnershipTest, CpuBillboardDrawsPreserveQuadPayloadAndTrailBud
         emitter.settings.simulationSpace = local ? scene::ParticleSimulationSpace::Local : scene::ParticleSimulationSpace::World;
         emitter.runtime.particles.assign(capped ? renderer::kMaxParticleDraw / 3 + 1 : 1, particle);
         const auto frame = std::make_shared<renderer::RenderInputs>();
-        scene::CollectParticleInputs(context, frame->EditView());
+        scene::CollectParticleInputs(context, outputs, frame->EditView());
         ASSERT_EQ(frame->EditView().particles.size(), 1u);
         context.renderInputs = frame;
 
         std::vector<renderer::DrawCall> draws;
         m_device.m_drawCalls = &draws;
-        renderer::ExecuteParticlePass(context);
+        renderer::ExecuteParticlePass(context, outputs);
         auto passResources = context.Res();
-        scene::ExecuteSelectionMaskPass(passResources, context);
+        scene::ExecuteSelectionMaskPass(passResources, context, outputs);
         m_device.m_drawCalls = nullptr;
         ASSERT_EQ(draws.size(), 2u);
         EXPECT_NE(draws[0].vertexBuffer, draws[1].vertexBuffer);
@@ -449,13 +453,14 @@ TEST_F(ParticleGpuOwnershipTest, ReplayedParticleSnapshotSortsBillboardsAndRibbo
     const auto checkView = [&](float cameraX, float expectedParticleX) {
         renderer::Camera camera;
         camera.m_position = {cameraX, 0, 5};
-        scene::RenderPassContext context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderViewInputs context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles);
+        renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
         context.deltaTime = m_delta;
         context.renderInputs = snapshot;
         std::vector<renderer::DrawCall> draws;
         m_device.m_drawCalls = &draws;
-        renderer::ExecuteParticlePass(context);
+        renderer::ExecuteParticlePass(context, outputs);
         m_device.m_drawCalls = nullptr;
         ASSERT_EQ(draws.size(), 2u);
         EXPECT_EQ(draws[0].indexCount, 6u);

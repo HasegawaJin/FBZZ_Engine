@@ -45,7 +45,7 @@ CPU形状を公開するメッシュのうち、1,024三角形以上でモーフ
 
 Graphicsの共通処理はScene、物理、水の数式を参照しない。候補は保守的なworld AABB、同一VB/IBと材質のbatch、LOD別index範囲、投影サイズの基準を持つ。波と変形を含むAABBは呼び手が供給する。GPUのLOD指標は投影サイズによる格子密度で、任意形状の幾何誤差を保証しない。
 
-CPUの水面選択cacheはRenderPassContextのビュー・フレームに閉じる。surface、変位上限、全LOD設定、morph、LOD camera、viewport、frustumと不可視葉を保持する条件が一致する場合だけ再利用する。媒体atlas用cameraとmain cameraを同一視しない。遠景meshの生成条件は描画パスごとに維持する。
+CPUの水面選択cacheはRenderViewInputsのビュー・フレームに閉じる。surface、変位上限、全LOD設定、morph、LOD camera、viewport、frustumと不可視葉を保持する条件が一致する場合だけ再利用する。媒体atlas用cameraとmain cameraを同一視しない。遠景meshの生成条件は描画パスごとに維持する。
 
 GPU候補、判定結果、引数はビュー・batchごとに借り直す動的バッファを使う。CPUへ結果を読み戻して描画数を決めない。透明物の順序を入れ替えない。不可視候補は描画数0の指示とし、候補順の引数を保持する。容量・有限値・LOD範囲・世代・資源の準備が不正なら、呼び手は既存のCPU描画へ戻す。
 

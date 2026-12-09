@@ -12,7 +12,7 @@
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
 #include <Graphics/RHI/Materials/MaterialTransferScope.hpp>
 #include <algorithm>
@@ -27,7 +27,7 @@ namespace fbzz::scene {
 namespace material_demand_detail {
 namespace {
 /// @note 描画スコープは同一スレッドでスタック順に復元する。context はスコープの終了まで生存する。
-thread_local const RenderPassContext* s_bindingDemandContext = nullptr;
+thread_local const RenderViewInputs* s_bindingDemandContext = nullptr;
 thread_local BindingDemandScope* s_bindingDemandScope = nullptr;
 thread_local uint32_t s_bindingDemandDepth = 0;
 thread_local uint32_t s_extractionDepth = 0;
@@ -90,7 +90,7 @@ struct PendingBindings {
     std::optional<BindingDemandWitness> noDemandWitness;
 };
 
-BindingDemandScope::BindingDemandScope(const RenderPassContext& context) : m_previous(s_bindingDemandContext)
+BindingDemandScope::BindingDemandScope(const RenderViewInputs& context) : m_previous(s_bindingDemandContext)
 {
     m_previousScope = s_bindingDemandScope;
     s_bindingDemandScope = this;
@@ -123,13 +123,13 @@ public:
     CompletionDepthScope& operator=(const CompletionDepthScope&) = delete;
 };
 
-bool BindingScopeCertified(const RenderPassContext& context, bool completing = false)
+bool BindingScopeCertified(const RenderViewInputs& context, bool completing = false)
 {
     return s_bindingDemandContext == &context && s_bindingDemandDepth == 1 && s_bindingCompletionDepth == 0
         && (s_extractionDepth == 1 || (completing && s_extractionDepth == 0));
 }
 
-void RetainPendingBindings(const RenderPassContext& context, std::shared_ptr<const renderer::RenderInputs> snapshot,
+void RetainPendingBindings(const RenderViewInputs& context, std::shared_ptr<const renderer::RenderInputs> snapshot,
                            std::vector<uint32_t> omittedItemIndices)
 {
     if (!BindingScopeCertified(context) || !s_bindingDemandScope || omittedItemIndices.empty()) {
@@ -185,7 +185,7 @@ bool NeedsMaterialBindings(const material_demand_detail::View& view, const rende
 
 }
 
-material_demand_detail::View CurrentMaterialDemandView(const RenderPassContext& context, bool rayTracingInputs, bool completing)
+material_demand_detail::View CurrentMaterialDemandView(const RenderViewInputs& context, bool rayTracingInputs, bool completing)
 {
     material_demand_detail::View view;
     view.culling = {context.camera.m_position, context.cullCameraForward,
@@ -243,12 +243,12 @@ material_demand_detail::View CurrentMaterialDemandView(const RenderPassContext& 
     return view;
 }
 
-bool CurrentRayMaterialInputs(const RenderPassContext& context)
+bool CurrentRayMaterialInputs(const RenderViewInputs& context)
 {
     return RenderExtensionRegistry::Instance().NeedsSceneInputs(context);
 }
 
-void RepairViewMaterialBindings(RenderPassContext& context, renderer::RenderInputs& snapshot,
+void RepairViewMaterialBindings(RenderViewInputs& context, renderer::RenderInputs& snapshot,
     std::vector<uint32_t>& omittedItemIndices, uint64_t resourceFrame, renderer::ResourceEpoch resourceEpoch,
     MaterialDemandTraceScope& trace)
 {
@@ -269,7 +269,7 @@ void RepairViewMaterialBindings(RenderPassContext& context, renderer::RenderInpu
 }
 
 namespace material_demand_detail {
-void CompleteBindings(RenderPassContext& context)
+void CompleteBindings(RenderViewInputs& context)
 {
     using namespace render_extraction_detail;
     if (s_bindingCompletionDepth != 0 || s_bindingDemandContext != &context

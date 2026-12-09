@@ -6,7 +6,7 @@
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Constants/FroxelFogConstantsCB.hpp>
 #include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
@@ -27,7 +27,7 @@ namespace {
 /// @brief 一定水深の矩形水域を特殊化して合成するシェーダー。Execute と PSO の要求が同じパスを引く。
 constexpr const char* WATER_RECTANGLE_COMPOSITE_SHADER = "Assets/Shaders/PostProcess/Color/CompositeWaterRectangle.hlsl";
 
-bool ReadsVolumetricResult(const RenderPassContext& context, bool sceneHasOpticalWater, bool sharedWaterOptics)
+bool ReadsVolumetricResult(const RenderViewInputs& context, bool sceneHasOpticalWater, bool sharedWaterOptics)
 {
     // 合成が「体積光 (霧の中を通る光の筋)」の結果テクスチャを読むかどうかを判定する。
     // 読むと申告したのに実際は書かれていない、またはその逆、になるとレンダーグラフの順序がずれるため、条件を 1 か所にまとめている。
@@ -48,7 +48,7 @@ bool ReadsVolumetricResult(const RenderPassContext& context, bool sceneHasOptica
 /// @brief 当該ビューに一定水深矩形があれば、画素ごとの証明で共通積分を特殊化する。
 /// @note 一般経路と同じowner判定を双方のshaderで使い、適合しない画素はcomplement passが描く。
 /// @see Docs/design/water-gameplay-visuals.md
-bool CanUseWaterRectangleComposite(const RenderPassContext& ctx)
+bool CanUseWaterRectangleComposite(const RenderViewInputs& ctx)
 {
     // 水域の中に「矩形で水深が一定」の水があるかを調べ、あれば専用の速いシェーダー (CompositeWaterRectangle) を使えると判断する。
     // 条件に合わない画素は、通常のシェーダーがもう一度描いて補う (Execute の末尾を参照)。
@@ -98,7 +98,7 @@ bool CanUseWaterRectangleComposite(const RenderPassContext& ctx)
 
 } // namespace
 
-void CompositePass::Setup(PassBuilder& builder, const RenderPassContext& context) const
+void CompositePass::Setup(PassBuilder& builder, const RenderViewInputs& context) const
 {
     // レンダーグラフへの申告: 合成が何を読み、何を書くかを伝える。
     // 読むもの: HDR、有効ならブルーム、水域・体積光・外部反射の結果。書くもの: 出力 (m_output)。
@@ -139,7 +139,7 @@ void CompositePass::Setup(PassBuilder& builder, const RenderPassContext& context
     }
 }
 
-void CompositePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& context) const
+void CompositePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const
 {
     // 描画の前に必要な PSO (描画設定のまとまり) を要求する。通常の合成と、条件が合えば水域専用の合成の 2 つ。
     const auto target = context.resourceRegistry.Target(m_output);
@@ -157,7 +157,7 @@ void CompositePass::RequestPipelines(PipelineRequestSink& sink, const RenderPass
     }
 }
 
-void CompositePass::Execute(PassResources& resources, RenderPassContext& context)
+void CompositePass::Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。出力先を取り出して合成を実行する。
     ExecuteCompositePass(context, resources.Target(m_output));
@@ -177,7 +177,7 @@ struct CompositeWaterState {
 /// @brief 画面サイズ・露出・ブルーム・フォグ・レンズ系の効果を定数へ詰める。
 /// @param[out] postData 値を書き込む定数。
 /// @param[in] ctx 画面サイズ・時間・ユーザー設定の出どころ。
-void FillBasicConstants(PostProcCB& postData, const RenderPassContext& ctx)
+void FillBasicConstants(PostProcCB& postData, const RenderViewInputs& ctx)
 {
     // 「有効なら値、無効なら 0 (または効果が無い値)」の形が多いのは、シェーダーが分岐せずに常に同じ計算をして、無効な効果が結果に影響しないようにするため。
     const auto& rs = ctx.settings;
@@ -214,7 +214,7 @@ void FillBasicConstants(PostProcCB& postData, const RenderPassContext& ctx)
 /// @brief カラーグレーディング・ビネット・グレイン・色収差・シャープ・被写界深度・トーンマップを定数へ詰める。
 /// @param[out] postData 値を書き込む定数。
 /// @param[in] ctx 設定とレイトレーシング経路の判定の出どころ。
-void FillGradingConstants(PostProcCB& postData, const RenderPassContext& ctx)
+void FillGradingConstants(PostProcCB& postData, const RenderViewInputs& ctx)
 {
     const auto& pp = ctx.settings.postProcess;
     // カラーグレーディング (色味の調整): コントラスト・彩度・色相・色温度・色合い。
@@ -283,7 +283,7 @@ void FillStyleConstants(PostProcCB& postData, const RenderSettings& rs)
 /// @brief 共有水域合成が使えるかを判定し、使えるなら媒質アトラスと界面のテクスチャを取り出す。
 /// @param[in] ctx 水域の計画・ハンドル表・レンダーグラフ資源の出どころ。
 /// @return 判定結果。sharedWaterOptics はテクスチャが両方有効なときだけ真。
-CompositeWaterState ResolveSharedWaterOptics(RenderPassContext& ctx)
+CompositeWaterState ResolveSharedWaterOptics(RenderViewInputs& ctx)
 {
     auto& resources = ctx.resources;
     const auto& h = ctx.handles;
@@ -304,7 +304,7 @@ CompositeWaterState ResolveSharedWaterOptics(RenderPassContext& ctx)
 }
 
 /// @brief 共有合成に使う水中の最大距離とライトのステップ数を、光学的な全水域の最大値で決める。
-void AccumulateWaterMediumLimits(PostProcCB& postData, const RenderPassContext& ctx)
+void AccumulateWaterMediumLimits(PostProcCB& postData, const RenderViewInputs& ctx)
 {
     for (const auto& packedBody : ctx.handles.waterMediumBodies) {
         if (packedBody.waterInputIndex >= ctx.renderInputs->View().water.size()) {
@@ -325,7 +325,7 @@ void AccumulateWaterMediumLimits(PostProcCB& postData, const RenderPassContext& 
 /// @param[out] postData 値を書き込む定数。
 /// @param[in] ctx 水中入力・設定・ブラックボードの出どころ。
 /// @param[in,out] water 判定結果。underwaterLightWritten を更新する。
-void FillWaterConstants(PostProcCB& postData, RenderPassContext& ctx, CompositeWaterState& water)
+void FillWaterConstants(PostProcCB& postData, RenderViewInputs& ctx, CompositeWaterState& water)
 {
     const auto& underwater = ctx.Environment().underwater;
     // 共有水域合成を使わない場面では、水中の設定をそのまま定数へ詰める。
@@ -363,7 +363,7 @@ void FillWaterConstants(PostProcCB& postData, RenderPassContext& ctx, CompositeW
 /// @param[in,out] compositeDC 結び付け先の描画命令。
 /// @param[in,out] ctx 定数バッファの更新に使う。
 /// @param[in] postData フォグの設定を読むための、組み立て済みの定数。
-void BindCompositeBuffers(renderer::DrawCall& compositeDC, RenderPassContext& ctx, const PostProcCB& postData)
+void BindCompositeBuffers(renderer::DrawCall& compositeDC, RenderViewInputs& ctx, const PostProcCB& postData)
 {
     auto& resources = ctx.resources;
     const auto& h = ctx.handles;
@@ -418,7 +418,7 @@ void BindCompositeBuffers(renderer::DrawCall& compositeDC, RenderPassContext& ct
 /// @param[in,out] compositeDC 結び付け先の描画命令。
 /// @param[in,out] ctx 資源の取得に使う。
 /// @param[in] water 水域の判定結果とテクスチャ。
-void BindCompositeTextures(renderer::DrawCall& compositeDC, RenderPassContext& ctx, const CompositeWaterState& water)
+void BindCompositeTextures(renderer::DrawCall& compositeDC, RenderViewInputs& ctx, const CompositeWaterState& water)
 {
     auto& resources = ctx.resources;
     const auto& h = ctx.handles;
@@ -465,7 +465,7 @@ void BindCompositeTextures(renderer::DrawCall& compositeDC, RenderPassContext& c
 /// @param[in,out] ctx 資源・ハンドル表の出どころ。
 /// @param[in] water 水域の判定結果。
 /// @param[in] postData 組み立て済みの定数。
-renderer::DrawCall BuildCompositeDrawCall(RenderPassContext& ctx, const CompositeWaterState& water, const PostProcCB& postData)
+renderer::DrawCall BuildCompositeDrawCall(RenderViewInputs& ctx, const CompositeWaterState& water, const PostProcCB& postData)
 {
     // 合成の描画命令の設定を始める。全画面三角形 (頂点 3 つ) を描き、ピクセルシェーダーが全部の調整を行う。
     const auto& h = ctx.handles;
@@ -486,7 +486,7 @@ renderer::DrawCall BuildCompositeDrawCall(RenderPassContext& ctx, const Composit
 
 } // namespace
 
-void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<renderer::RenderTargetTag> output)
+void ExecuteCompositePass(RenderViewInputs& ctx, renderer::ResourceHandle<renderer::RenderTargetTag> output)
 {
     // 最終合成パスの本体。ここまでに作った HDR 画像を、人が画面で見る色へ仕上げて output に書く。
     // 画面にどう効くか: トーンマップ (明るさの範囲を画面向けに圧縮)、ブルームの加算、フォグ、色調整、ビネット (周辺減光)、

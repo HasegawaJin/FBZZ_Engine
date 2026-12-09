@@ -13,7 +13,7 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
 namespace fbzz::renderer {
-void WaterInterfacePass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
+void WaterInterfacePass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
 {
     // 水面と水中の境界 (水面を下から見たときの面) を描くパスの、読む資源と書く資源を宣言する。水の媒質と境界の描画が計画されているときだけ有効。
     if (!ctx.waterMediumPlanned || !ctx.waterInterfacePlanned) {
@@ -24,7 +24,7 @@ void WaterInterfacePass::Setup(PassBuilder& builder, const RenderPassContext& ct
            .WriteBlackboard(bbkey::WATER_INTERFACE_INVALIDATED);
 }
 
-void WaterInterfacePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void WaterInterfacePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 境界の描画に使う PSO を要求する。
     if (!ctx.waterMediumPlanned || !ctx.waterInterfacePlanned || !ctx.handles.waterInterfaceRT) {
@@ -35,7 +35,7 @@ void WaterInterfacePass::RequestPipelines(PipelineRequestSink& sink, const Rende
         ctx.handles.waterInterfaceRT->Handle());
 }
 
-void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
+void WaterInterfacePass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 入れ子で描画データが差し替えられても、このパスが使っている入力が無効にならないよう、持ち主を手元で握っておく。
     // A nested publication must not retire inputs still consumed by this invocation.
@@ -81,7 +81,7 @@ void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
         const auto linkedRivers = WaterMediumViewState(ctx).ResolveHorizonRiverMedia(input, *sceneOwner);
         const bool connectedOcean = input.farOceanEnabled && input.constants.horizonWaveSeams.front().w > 0.0f;
         // 水面のパッチ (区画) ごとの描画を、コールバックで受け取る。定数に領域の番号 (1 から始まる) を入れて、シェーダーが、どの領域の境界かを区別できるようにする。
-        VisitWaterPatchDraws(input, ctx, {.countStatistics = connectedOcean, .viewportHeight = ctx.height},
+        VisitWaterPatchDraws(input, ctx, out, {.countStatistics = connectedOcean, .viewportHeight = ctx.height},
             [&](auto vertexBuffer, const WaterRasterIndices& indices, WaterCB cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw&) {
                 cb.farOceanParams.w = static_cast<float>(bodyIndex + 1u);
                 cb.horizonLinkedRiverMedia = linkedRivers;

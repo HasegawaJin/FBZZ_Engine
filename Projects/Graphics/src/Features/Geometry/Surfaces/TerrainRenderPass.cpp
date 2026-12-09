@@ -7,7 +7,8 @@
 #include <Graphics/Features/Geometry/CullStatsRollback.hpp>
 #include <Graphics/Features/Geometry/ForwardShadingBindings.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Constants/TerrainConstantsCB.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -36,7 +37,7 @@ std::string_view TerrainRenderPass::Name() const
     return m_mode == TerrainDrawMode::GBuffer ? passname::TERRAIN_GBUFFER : passname::TERRAIN_FORWARD;
 }
 
-void TerrainRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
+void TerrainRenderPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
 {
     // このパスが読む資源と書く資源を、フレームの描画の組み立て (レンダーグラフ) へ宣言する。宣言に基づいて、パスの実行順と資源の状態遷移が決まる。
     // 影と Cookie の束縛は GBuffer / Forward で分岐していない (Execute の t13 / t28 / t31)。
@@ -55,7 +56,7 @@ void TerrainRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx
     }
 }
 
-void TerrainRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void TerrainRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 地形の描画で使う PSO を、描画の前に要求する。通常描画・トライアングルストリップ・メッシュシェーダー・GPU 間接描画の 4 つの経路のうち、Execute で選ばれうる物すべてを要求する。
     if (!ctx.renderInputs || ctx.renderInputs->View().terrains.empty()) {
@@ -95,7 +96,7 @@ void TerrainRenderPass::RequestPipelines(PipelineRequestSink& sink, const Render
     }
 }
 
-void TerrainRenderPass::Execute(PassResources&, RenderPassContext& ctx)
+void TerrainRenderPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 地形を描く。区画 (チャンク) ごとに、視錐台と遮蔽でカリングし、LOD を選び、描画コールを組み立てて提出する。
     // フレームの描画の中で、不透明な物の描画と同じ時期に実行される。
@@ -105,7 +106,7 @@ void TerrainRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     // Forward 描画でも GBuffer の前段で地形が 2 回走る場合がある。統計が 2 倍にならないよう、GBuffer 側の統計は打ち消す。
     std::optional<CullStatsRollback> rollback;
     if (m_mode == TerrainDrawMode::GBuffer && !ctx.isDeferred) {
-        rollback.emplace(ctx);
+        rollback.emplace(out);
     }
 
     // エイリアス: TerrainRenderSystem の旧シグネチャ変数名を ctx から引く
@@ -178,19 +179,19 @@ void TerrainRenderPass::Execute(PassResources&, RenderPassContext& ctx)
                 const size_t currentPatch = patchIndex++;
                 // 地形チャンクはそれぞれ独立にカリングされる描画候補なので、
                 // メッシュと同じ粒度で統計に数える。
-                ++ctx.statsTotalObjects;
+                ++out.statsTotalObjects;
                 // カメラの Frustum Culling を切っている間はチャンクも落とさない。
                 // メッシュだけ全部出て地形だけ消えると、切り分けの道具として成立しない。
                 if (ctx.frustumCullingEnabled &&
                     !IsTerrainChunkVisible(frustum, world, chunk.aabbMin, chunk.aabbMax)) {
-                    ++ctx.statsFrustumCulled;
+                    ++out.statsFrustumCulled;
                     if (!gpu) {
                         continue;
                     }
                 }
 
                 if (IsViewAabbOccluded(ctx, world, chunk.aabbMin, chunk.aabbMax)) {
-                    ++ctx.statsOcclusionCulled;
+                    ++out.statsOcclusionCulled;
                     continue;
                 }
 
@@ -235,7 +236,7 @@ void TerrainRenderPass::Execute(PassResources&, RenderPassContext& ctx)
                 // メッシュシェーダーで描けるなら、その描画を提出する。描けなければ、GPU 間接描画かトライアングルストリップに切り替えて提出する。
                 if (meshView.Bind(resources, call)) {
                     FBZZ_PROFILE_SCOPE("TerrainMeshlet::Submit");
-                    SubmitCounted(ctx, call);
+                    SubmitCounted(ctx, out, call);
                 } else {
                     if (gpu) {
                         BindTerrainGpu(call, input, gpuDispatch, currentPatch, gpuShader);
@@ -243,7 +244,7 @@ void TerrainRenderPass::Execute(PassResources&, RenderPassContext& ctx)
                     else {
                         BindTerrainStrip(ctx, chunk, lod, call);
                     }
-                    SubmitCounted(ctx, call);
+                    SubmitCounted(ctx, out, call);
                 }
         }
     }

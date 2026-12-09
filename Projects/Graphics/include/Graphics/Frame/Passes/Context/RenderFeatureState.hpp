@@ -18,7 +18,7 @@
 namespace fbzz::renderer {
 
 /// @brief SSR・ハイブリッド反射のビュー単位の計画。
-/// @note RenderPassContext が束ねる基底型の 1 つ。ビューを組む側だけが書き、Execute からは書かない。
+/// @note RenderViewInputs が束ねる基底型の 1 つ。ビューを組む側だけが書き、Execute からは書かない。
 /// @note SSR の記録結果・SSR の寄与・速度バッファの更新結果は Execute の結果なので、ブラックボード (ScreenSpaceBlackboardKeys.hpp) が持つ。
 /// @see Docs/design/graphics-library.md
 struct RenderScreenSpaceState {
@@ -32,7 +32,7 @@ struct RenderScreenSpaceState {
 };
 
 /// @brief レイ反射・参照パストレーシングのビュー単位の計画。
-/// @note RenderPassContext が束ねる基底型の 1 つ。ビューを組む側だけが書き、Execute からは書かない。
+/// @note RenderViewInputs が束ねる基底型の 1 つ。ビューを組む側だけが書き、Execute からは書かない。
 /// @note ディスパッチの成否は Execute の結果なので、ブラックボード (RayTracingBlackboardKeys.hpp) が持つ。
 /// @see Docs/design/graphics-library.md
 struct RenderRayTracingState {
@@ -51,7 +51,7 @@ struct RenderRayTracingState {
 };
 
 /// @brief 水面受光・水面界面マスクのビュー単位の計画。
-/// @note RenderPassContext が束ねる基底型の 1 つ。ビューを組む側 (PrepareWaterMediumResources) だけが書く。
+/// @note RenderViewInputs が束ねる基底型の 1 つ。ビューを組む側 (PrepareWaterMediumResources) だけが書く。
 /// @note Execute 中の失敗と水中散乱の記録結果は、ブラックボード (WaterBlackboardKeys.hpp) が持つ。
 /// @see Docs/design/graphics-library.md
 struct RenderWaterState {
@@ -63,15 +63,6 @@ struct RenderWaterState {
     std::array<uint32_t, 8> waterOpticalDryTiles{}; ///< 光学処理を省略できる水域外タイルのビット集合。すべて 0 なら省略しない。
     /// @note 可視の水域が固定のアトラス画素予算を共有する場合、品質を下げる。
     bool waterMediumQualityLimited = false; ///< 水域に割り当てたアトラス画素予算で品質を抑えたかどうか。
-};
-
-/// @brief このコンテキストでのスキニングの処理済み状態とバッチの記録結果。
-/// @note RenderPassContext が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
-/// @see Docs/design/graphics-library.md
-struct RenderSkinningState {
-    bool skinningExecuted = false; ///< このコンテキストでスキニングパスを処理済みかどうか。
-    /// @note 明示的に有効化したワーカーは値だけを返す。実行記録はネイティブポインターや生成側の入力を借用しない。
-    RenderSkinningBatchReceipt skinningBatchReceipt; ///< 借用ネイティブ資源を持たない、スキニングバッチの記録結果。
 };
 
 /// @note 色パスで実際に描いた粒子のバインディングを、同じビューの後続パスに渡す。

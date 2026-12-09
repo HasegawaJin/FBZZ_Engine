@@ -18,7 +18,7 @@ namespace fbzz::renderer {
 /// @param[in,out] context 当該ビューの文脈。パスの計測区間のフック (gpuScopes) を profiler へつなぐ。
 /// @param[in,out] profiler デバイスの計測窓口。パスの文脈は持たないので組み立て側が渡す。context と view の寿命の間、生きること。
 /// @param[in,out] view 計測のフックを設定するビューの描画状態。
-[[nodiscard]] FBZZ_GRAPHICS_API GpuProfilerViewMetadata PrepareViewGpuProfiling(RenderPassContext& context,
+[[nodiscard]] FBZZ_GRAPHICS_API GpuProfilerViewMetadata PrepareViewGpuProfiling(RenderViewInputs& context,
     IGpuProfiler& profiler, RenderViewResources& view, uint32_t viewKey, uint64_t sceneGeneration);
 
 /// @brief 描画結果と同じビューの CPU・GPU 計測をキャプチャへ公開する。
@@ -54,7 +54,7 @@ struct ViewPipelineExtensions {
 /// @pre PrepareViewRenderPlan で対象ビューの描画計画を解決済みであること。
 /// @note options/extensions は保持しない。実行後は BeginBuild でホストのコールバックを破棄する。
     /// @note 無効な Plan は登録しない。Reference Path は Raster の照明・TAA を使用しない。
-FBZZ_GRAPHICS_API void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& context,
+FBZZ_GRAPHICS_API void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& context,
     RenderViewResources& view, CommonRenderResources& shared,
     const ViewPipelineOptions& options, const ViewPipelineExtensions& extensions = {});
 }

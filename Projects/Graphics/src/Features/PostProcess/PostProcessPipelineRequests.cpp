@@ -2,12 +2,12 @@
 /// @brief   全画面三角形で描くポストプロセスの PSO 要求。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include "PostProcessGraphPasses.hpp"
 
 namespace fbzz::renderer {
 
-void RequestFullscreenPipeline(PipelineRequestSink& sink, const RenderPassContext& context,
+void RequestFullscreenPipeline(PipelineRequestSink& sink, const RenderViewInputs& context,
                                ResourceHandle<ShaderTag> shader, ResourceHandle<RenderTargetTag> target)
 {
     // ポストプロセスの 1 パス分の「この組み合わせのパイプラインを使いたい」という要求を溜める。

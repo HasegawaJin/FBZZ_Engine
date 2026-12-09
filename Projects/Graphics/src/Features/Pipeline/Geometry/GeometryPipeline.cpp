@@ -34,14 +34,14 @@ namespace {
 class OccluderDepthPass final : public IRenderPass {
 public:
     std::string_view Name() const override { return DEPTH_PREPASS; }
-    bool IsEnabled(const RenderPassContext& ctx) const override { return ctx.gpuOcclusionEnabled; }
-    void Setup(PassBuilder& builder, const RenderPassContext&) const override
+    bool IsEnabled(const RenderViewInputs& ctx) const override { return ctx.gpuOcclusionEnabled; }
+    void Setup(PassBuilder& builder, const RenderViewInputs&) const override
     {
         builder.Write(OCCLUDER_DEPTH).SetAutoTarget(OCCLUDER_DEPTH)
                .WriteBlackboard(bbkey::OCCLUDER_DEPTH_READY).WriteBlackboard(bbkey::OCCLUDER_ITEMS);
     }
 
-    void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override
+    void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override
     {
         // 描画の前に必要な PSO (描画設定のまとまり) を要求する。遮蔽用の深度は、地形と不透明メッシュの 2 種類だけを描く。
         // 遮蔽用の深度は地形と不透明メッシュだけを描く。描画先は Setup の SetAutoTarget が束縛する。
@@ -50,7 +50,7 @@ public:
         RequestOpaqueOccluderPipelines(sink, ctx, target);
     }
 
-    void Execute(PassResources& resources, RenderPassContext& ctx) override
+    void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs& out) override
     {
         // 遮蔽用の深度 (オクルーダー深度) を作る。後の「隠れている物を描かない」判定 (オクルージョンカリング) で使う、簡易な深度画像。
         // 描画先が無い、またはビューの状態が古いときは何もしない。
@@ -60,8 +60,8 @@ public:
         }
         // 深度を最も遠い値で塗りつぶしてから、地形と不透明メッシュの深度だけを描く (色は描かない)。
         ctx.commands.ClearDepth();
-        const bool terrainSubmitted = DrawTerrainOccluderDepth(ctx);
-        const bool meshSubmitted = DrawOpaqueOccluderDepth(ctx);
+        const bool terrainSubmitted = DrawTerrainOccluderDepth(ctx, out);
+        const bool meshSubmitted = DrawOpaqueOccluderDepth(ctx, out);
         // 何か描けたときだけ「深度が使える」という合図 (ブラックボード) を立てる。後続のパスはこの合図を見て実行を決める。
         resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) = (terrainSubmitted || meshSubmitted) && IsViewOcclusionCurrent(ctx);
     }
@@ -70,14 +70,14 @@ public:
 class OcclusionHiZPass final : public IRenderPass {
 public:
     std::string_view Name() const override { return BUILD_OCCLUSION_HIZ; }
-    bool IsEnabled(const RenderPassContext& ctx) const override { return ctx.gpuOcclusionEnabled; }
-    void Setup(PassBuilder& builder, const RenderPassContext&) const override
+    bool IsEnabled(const RenderViewInputs& ctx) const override { return ctx.gpuOcclusionEnabled; }
+    void Setup(PassBuilder& builder, const RenderViewInputs&) const override
     {
         builder.Read(OCCLUDER_DEPTH, PassBuilder::Purpose::SHADER_READ).Write(OCCLUSION_HIZ, PassBuilder::Purpose::UAV)
                .ReadBlackboardIfWritten(bbkey::OCCLUDER_DEPTH_READY);
     }
 
-    void Execute(PassResources& resources, RenderPassContext& ctx) override
+    void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override
     {
         if (!resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) || !IsViewOcclusionCurrent(ctx)) {
             return;
@@ -95,8 +95,8 @@ public:
 class MeshOcclusionPass final : public IRenderPass {
 public:
     std::string_view Name() const override { return CULL_OCCLUDED_MESHES; }
-    bool IsEnabled(const RenderPassContext& ctx) const override { return ctx.gpuOcclusionEnabled; }
-    void Setup(PassBuilder& builder, const RenderPassContext&) const override
+    bool IsEnabled(const RenderViewInputs& ctx) const override { return ctx.gpuOcclusionEnabled; }
+    void Setup(PassBuilder& builder, const RenderViewInputs&) const override
     {
         builder.Read(OCCLUSION_HIZ, PassBuilder::Purpose::SHADER_READ)
             .Write(OCCLUSION_DRAW_ARGUMENTS, PassBuilder::Purpose::UAV)
@@ -104,7 +104,7 @@ public:
             .WriteBlackboard(bbkey::OCCLUSION_MESH_ARGUMENTS)
             .WriteBlackboard(bbkey::OCCLUSION_COUNTED);
     }
-    void Execute(PassResources&, RenderPassContext& ctx) override { CullOccludedMeshes(ctx, ReadViewGpuHiZ(ctx)); }
+    void Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&) override { CullOccludedMeshes(ctx, ReadViewGpuHiZ(ctx)); }
 };
 
 void BuildScreenSpaceOcclusion(RenderPipeline& pipeline)

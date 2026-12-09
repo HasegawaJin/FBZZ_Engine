@@ -25,7 +25,7 @@
 namespace fbzz::renderer {
 
 /// @brief パスが使うデバイスの狭い入口 (記録・問い合わせ・資源操作・加速構造)、資源管理器、RenderView (カメラ・設定・出力)、ビューが持つ資源ハンドルへの参照。
-/// @note RenderPassContext が束ねる基底型の 1 つ。パスには IRenderer 全体を渡さず、IRenderer を分けたもののうちパスが使う 4 つだけを持つ。
+/// @note RenderViewInputs が束ねる基底型の 1 つ。パスには IRenderer 全体を渡さず、IRenderer を分けたもののうちパスが使う 4 つだけを持つ。
 /// @note 4 つの参照は、構築に渡した 1 つのデバイス (描画スレッドが有効なら ThreadedRenderer) の別々の窓口で、同じ実体を指す。
 /// @note   commands: 描画・コンピュートの記録、描画先の束縛、PSO の要求 (IRenderContext)。
 /// @note   info: 名前・寸法・能力の読み取り (IRendererInfo)。

@@ -120,7 +120,7 @@ b2 (`objectMaskCB`) は申告ごとに書き換わるハンドル共有の CB �
 
 `Docs/design/view-culling.md` と同じく、**入れる前に今の数字を残す**。
 
-- `RenderPassContext` の `statsDrawCalls` / `statsShadowDrawCalls` が「実際に発行した数」。三角形・頂点の統計は `DrawCallTriangleCount` が既に `instanceCount` を掛けているので、束ねても総量は変わらず**ドロー数だけが落ちる**
+- `RenderPassOutputs` の `statsDrawCalls` / `statsShadowDrawCalls` が「実際に発行した数」。三角形・頂点の統計は `DrawCallTriangleCount` が既に `instanceCount` を掛けているので、束ねても総量は変わらず**ドロー数だけが落ちる**
 - 束ねた回数と、束ねたことで減ったドロー数を `statsInstancedBatches` / `statsInstancedDrawsSaved` として並べる
 - `RenderSettings::gpuInstancing` で切れるようにする。同じシーンで on / off を切り替えて比べられないと、減った数が何によるものか言えない
 - 測る場面: 同じメッシュを並べた検証シーンと、使用中 SDK プロジェクトの対象シーン。

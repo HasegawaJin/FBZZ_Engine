@@ -11,7 +11,8 @@
 #include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderParticleExtractor.hpp>
 #include <Engine/Rendering/Extraction/Environment/RenderEnvironmentExtractor.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Engine/Scene/Components/Environment/SkyRenderer.hpp>
 #include <Engine/Scene/Components/Environment/SunMoonRenderer.hpp>
 #include <Engine/Core/Timing/Time.hpp>
@@ -279,16 +280,17 @@ protected:
 
     renderer::RenderEnvironmentInput Environment(fbzz::LayerMask mask = fbzz::Layer::Mask(3))
     {
-        scene::RenderPassContext ctx(m_scene, m_renderer, m_resources, m_camera, m_settings, {}, mask, m_handles);
+        scene::RenderViewInputs ctx(m_scene, m_renderer, m_resources, m_camera, m_settings, {}, mask, m_handles);
         return scene::ExtractRenderEnvironment(ctx);
     }
 
     renderer::EffectRenderInputs Particles(fbzz::LayerMask mask = fbzz::Layer::Mask(3))
     {
-        scene::RenderPassContext ctx(m_scene, m_renderer, m_resources, m_camera, m_settings, {}, mask, m_handles);
+        scene::RenderViewInputs ctx(m_scene, m_renderer, m_resources, m_camera, m_settings, {}, mask, m_handles);
+        renderer::RenderPassOutputs ctxOutputs;
         ctx.frameCount = FRAME;
         renderer::EffectRenderInputs output;
-        scene::CollectParticleInputs(ctx, output);
+        scene::CollectParticleInputs(ctx, ctxOutputs, output);
         return output;
     }
 };

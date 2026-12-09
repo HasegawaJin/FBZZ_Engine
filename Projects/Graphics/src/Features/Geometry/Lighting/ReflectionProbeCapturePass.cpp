@@ -61,7 +61,7 @@ struct CaptureCommandCache {
     std::vector<PreparedCaptureDraw> commands; ///< 最初の可視ビューで作ったコマンド。
 };
 
-std::vector<CaptureCandidate> CollectCaptureCandidates(const RenderPassContext& context, bool auxiliary)
+std::vector<CaptureCandidate> CollectCaptureCandidates(const RenderViewInputs& context, bool auxiliary)
 {
     // 撮影で描き得る物体とメッシュ項目の一覧 (候補) を、シーン入力から集める関数。視錐台での絞り込みは、面ごとに後で行う。
     // auxiliary が true のときはスキンメッシュ (骨で変形するメッシュ) も候補に入れる。
@@ -95,7 +95,7 @@ std::vector<CaptureCandidate> CollectCaptureCandidates(const RenderPassContext& 
 /// @param[in] context 材質の PSO を引く資源管理器を持つ文脈。
 /// @param[in] target 撮影先。作成済みであること。
 /// @param[in] candidates 全面で描き得る候補。面ごとの視錐台では絞らず、上位集合を要求する。
-void RequestCaptureScenePipelines(PipelineRequestSink& sink, const RenderPassContext& context,
+void RequestCaptureScenePipelines(PipelineRequestSink& sink, const RenderViewInputs& context,
                                   ResourceHandle<RenderTargetTag> target, std::span<const CaptureCandidate> candidates)
 {
     // 撮影で使う PSO (描画設定の一式) を、描画の前にまとめて作らせる依頼を積む関数。
@@ -194,7 +194,7 @@ struct CachedCaptureDraw {
     DrawCall draw; ///< ビューに依存しないコマンドの部分。
 };
 
-DrawCall PrepareCaptureDrawBindings(RenderPassContext& context, const CaptureDrawInputs& input)
+DrawCall PrepareCaptureDrawBindings(RenderViewInputs& context, const CaptureDrawInputs& input)
 {
     // ビューに依存しない描画命令 (DrawCall) の部分を作る関数。頂点・インデックス・シェーダー・PSO・材質定数・テクスチャを束ねる。
     DrawCall draw;
@@ -226,7 +226,7 @@ struct CaptureDrawCache final : IGpuResourceOwner {
     }
 };
 
-DrawCall ResolveStaticCaptureDraw(RenderPassContext& context, const CaptureDrawInputs& input,
+DrawCall ResolveStaticCaptureDraw(RenderViewInputs& context, const CaptureDrawInputs& input,
     const RenderObject& object, const RenderMeshGeometry& geometry)
 {
     // スキンしない物体 (静的) の描画命令を、キャッシュから取り出す、無ければ作ってキャッシュする関数。
@@ -260,7 +260,7 @@ DrawCall ResolveStaticCaptureDraw(RenderPassContext& context, const CaptureDrawI
     return draw;
 }
 
-PreparedCaptureDraw PrepareCaptureDraw(RenderPassContext& ctx, const CaptureCandidate& candidate)
+PreparedCaptureDraw PrepareCaptureDraw(RenderViewInputs& ctx, const CaptureCandidate& candidate)
 {
     // 1 つの候補の描画命令とオブジェクト定数を準備する関数。可視になった候補について、最初の 1 回だけ呼ばれる。
     const auto& object = *candidate.object;
@@ -306,7 +306,7 @@ struct CaptureFaceScene {
     std::span<const uint32_t> excludedIndices = {}; ///< 描かない元物体の添字。
 };
 
-void RenderSceneFace(RenderPassContext& ctx, const CaptureFaceScene& scene)
+void RenderSceneFace(RenderViewInputs& ctx, const CaptureFaceScene& scene)
 {
     const auto& probeObject = scene.probeObject;
     const auto& frame = scene.frame;
@@ -376,7 +376,7 @@ void RenderSceneFace(RenderPassContext& ctx, const CaptureFaceScene& scene)
 }
 
 }
-bool PrepareProbeCaptureShadowConstants(RenderPassContext& ctx)
+bool PrepareProbeCaptureShadowConstants(RenderViewInputs& ctx)
 {
     // 撮影用の影の定数バッファーを用意する関数。撮影はメインカメラの影 (カスケードなど) を使えないので、影を無効にした値を書く。
     // バッファーが無い・小さい場合は false を返して撮影を諦める。
@@ -414,7 +414,7 @@ bool PrepareProbeCaptureShadowConstants(RenderPassContext& ctx)
     return true;
 }
 
-bool CaptureReflectionProbe(RenderPassContext& ctx, const RenderReflectionProbeInput& input, RenderReflectionProbeResult& output)
+bool CaptureReflectionProbe(RenderViewInputs& ctx, const RenderReflectionProbeInput& input, RenderReflectionProbeResult& output)
 {
     // リフレクションプローブ 1 つぶんを撮影する関数。空 (と、必要なら周辺メッシュ) を 6 面へ描き、拡散用・鏡面用の IBL テクスチャへ畳み込む。
     // IBL は、空や周囲の光を事前に処理したテクスチャを使い、環境光と反射を安く計算する方式。
@@ -472,7 +472,7 @@ bool CaptureReflectionProbe(RenderPassContext& ctx, const RenderReflectionProbeI
 
 namespace {
 
-bool PrepareSurfaceCaptureLighting(RenderPassContext& context, const AtmosphereCB& atmosphere)
+bool PrepareSurfaceCaptureLighting(RenderViewInputs& context, const AtmosphereCB& atmosphere)
 {
     // 補助ビューの撮影用に、ライト・ポストプロセス・大気の定数を書いて準備する関数。
     if (!context.renderInputs || !PrepareProbeCaptureShadowConstants(context)) {
@@ -490,7 +490,7 @@ bool PrepareSurfaceCaptureLighting(RenderPassContext& context, const AtmosphereC
     return true;
 }
 
-void DrawSurfaceCapture(RenderPassContext& context, const RenderReflectionProbeInput& input, const Camera& camera,
+void DrawSurfaceCapture(RenderViewInputs& context, const RenderReflectionProbeInput& input, const Camera& camera,
     std::span<const uint32_t> excludedIndices, std::span<const CaptureCandidate> candidates,
     std::vector<VisibleCaptureItem>& visible, CaptureCommandCache* cache)
 {
@@ -527,9 +527,9 @@ public:
 
     std::string_view Name() const override { return m_name; }
     bool AllowCulling() const override { return m_allowCulling; }
-    bool IsEnabled(const RenderPassContext& context) const override { return context.renderInputs != nullptr; }
+    bool IsEnabled(const RenderViewInputs& context) const override { return context.renderInputs != nullptr; }
 
-    void Setup(PassBuilder& builder, const RenderPassContext&) const override
+    void Setup(PassBuilder& builder, const RenderViewInputs&) const override
     {
         // どの描画先へ書くかを、レンダーグラフ (パスの実行順を決める仕組み) へ宣言する。
         for (const auto& view : m_views) {
@@ -537,7 +537,7 @@ public:
         }
     }
 
-    void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& context) const override
+    void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const override
     {
         // 補助ビューの描画に必要な PSO を、描画前に作らせる。
         const auto candidates = CollectCaptureCandidates(context, true);
@@ -555,7 +555,7 @@ public:
         }
     }
 
-    void Execute(PassResources& resources, RenderPassContext& context) override
+    void Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&) override
     {
         // パスの実行。ビューを 1 つずつ、それぞれの描画先へ撮影する。
         if (!PrepareSurfaceCaptureLighting(context, m_atmosphere)) {
@@ -595,7 +595,7 @@ private:
 
 } // namespace
 
-bool CaptureSurfaceView(RenderPassContext& context, const RenderReflectionProbeInput& input,
+bool CaptureSurfaceView(RenderViewInputs& context, const RenderReflectionProbeInput& input,
                         const Camera& camera, std::span<const uint32_t> excludedIndices)
 {
     // 1 つのカメラの視点から、指定の描画先へ周辺を撮影する関数。補助ビューの 1 回だけの撮影で使われる。
@@ -618,7 +618,7 @@ bool CaptureSurfaceView(RenderPassContext& context, const RenderReflectionProbeI
     return true;
 }
 
-bool PrepareSurfaceCaptureShading(RenderPassContext& context, const AdvancedGraphicsCB* viewShading)
+bool PrepareSurfaceCaptureShading(RenderViewInputs& context, const AdvancedGraphicsCB* viewShading)
 {
     // 撮影用の拡張グラフィックス定数を、主ビューの値を元に作る関数。画面の画素に依存する効果は、撮影では意味を持たないので切る。
     context.surfaceCaptureAdvancedCB = {};
@@ -708,7 +708,7 @@ bool AddAuxiliaryViewPass(RenderPipeline& pipeline, ResourceManager& resources, 
     return true;
 }
 
-bool ReflectionProbeResources::Update(RenderPassContext& context, RenderReflectionProbeInput input)
+bool ReflectionProbeResources::Update(RenderViewInputs& context, RenderReflectionProbeInput input)
 {
     // プローブ 1 つの撮影結果で、保持している IBL テクスチャを更新する関数。
     // 解像度や所有者が変わったら候補を仮確保し、失敗時はこのスコープで返す。

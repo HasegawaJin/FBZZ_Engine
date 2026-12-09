@@ -215,7 +215,7 @@ fbzz_install_legacy_headers(Graphics/Pipeline Graphics/Frame/Visibility
     InstanceBatch.hpp)
 
 fbzz_install_legacy_headers(Graphics/Pipeline Graphics/Frame/Passes
-    IRenderPass.hpp RenderPassContext.hpp RenderPassInjectionPoint.hpp)
+    IRenderPass.hpp RenderViewInputs.hpp RenderPassOutputs.hpp RenderPassInjectionPoint.hpp)
 
 fbzz_install_legacy_headers(Graphics/Pipeline Graphics/Frame/Resources
     EnvironmentResources.hpp PassResources.hpp)

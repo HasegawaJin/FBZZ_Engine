@@ -8,7 +8,7 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <algorithm>
 #include <cmath>
 
@@ -29,7 +29,7 @@ math::Vector4 LodColor(int level)
     return kLevels[(std::min)(level, 3)];
 }
 
-void DrawTerrainBounds(RenderPassContext& ctx)
+void DrawTerrainBounds(RenderViewInputs& ctx)
 {
     constexpr math::Vector4 kTerrainColor = { 0.75f, 0.60f, 0.35f, 1.0f };
     for (EntityID id : ctx.scene.GetEntities<TerrainComponent>()) {
@@ -47,7 +47,7 @@ void DrawTerrainBounds(RenderPassContext& ctx)
     }
 }
 
-void DrawLodBounds(RenderPassContext& ctx)
+void DrawLodBounds(RenderViewInputs& ctx)
 {
     for (EntityID id : ctx.scene.GetEntities<LODGroupComponent>()) {
         GameObject* go = ctx.scene.GetGameObject(id);
@@ -70,12 +70,12 @@ std::string_view BoundsDebugPass::Name() const
     return "BoundsDebug";
 }
 
-bool BoundsDebugPass::IsEnabled(const RenderPassContext& ctx) const
+bool BoundsDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     return ctx.debugView.showTerrainBounds || ctx.debugView.showLODBounds;
 }
 
-void BoundsDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void BoundsDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     if (ctx.debugView.showTerrainBounds) {

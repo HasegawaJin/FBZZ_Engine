@@ -15,7 +15,8 @@
 #include <Graphics/Features/Geometry/Effects/DecalDepthCopyPass.hpp>
 #include <Graphics/Features/Geometry/Effects/DecalPass.hpp>
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include "../RenderScenePassHelpers.hpp"
 #include "../GeometryPipelineRequests.hpp"
 #include <algorithm>
@@ -27,7 +28,7 @@ bool ContainsLayer(uint32_t mask, uint32_t layer)
     return (mask & (1u << (layer & 31u))) != 0;
 }
 /// @brief スキンメッシュと同じ元の物体の静的なメッシュ (兄弟) が、すでにマスクの対象になっているか。
-bool IsStaticSiblingMarked(const RenderPassContext& ctx, const RenderInputs& input, const RenderObject& object)
+bool IsStaticSiblingMarked(const RenderViewInputs& ctx, const RenderInputs& input, const RenderObject& object)
 {
     for (const auto& sibling : input.Objects()) {
         if (!sibling.skinned && sibling.sourceIndex == object.sourceIndex && MatchesView(ctx, sibling)) {
@@ -39,7 +40,7 @@ bool IsStaticSiblingMarked(const RenderPassContext& ctx, const RenderInputs& inp
 }
 
 /// @brief 物体のメッシュ項目ごとに、マスクへ描く命令を作って提出する。頂点かインデックスが無い項目、非表示のスキン項目は飛ばす。
-void SubmitDecalMaskItems(RenderPassContext& ctx, const RenderInputs& input, const RenderObject& object,
+void SubmitDecalMaskItems(RenderViewInputs& ctx, const RenderInputs& input, const RenderObject& object,
                           ResourceHandle<TextureTag> depthTex)
 {
     auto& h = ctx.handles;
@@ -67,7 +68,7 @@ void SubmitDecalMaskItems(RenderPassContext& ctx, const RenderInputs& input, con
     }
 }
 
-bool RenderDecalReceiverLayers(RenderPassContext& ctx, uint32_t markMask)
+bool RenderDecalReceiverLayers(RenderViewInputs& ctx, uint32_t markMask)
 {
     // デカールを受ける物体のレイヤーを、専用のマスクテクスチャ (decalMaskRT) へ描く関数。デカールが「特定のレイヤーの物体にだけ貼る」設定のときに使う。
     // 物体ごとにレイヤー番号を色として書き、デカール描画時にそれを読んで貼る・貼らないを判断する。描けたら true。
@@ -127,7 +128,7 @@ bool RenderDecalReceiverLayers(RenderPassContext& ctx, uint32_t markMask)
 }
 /// デカール (壁や床などへ貼る絵やひび割れ) を描くパス。HDR バッファーへ重ねて描く。
 /// デカールごとに全画面三角形を 1 回描き、ピクセルシェーダーが深度から世界の位置を復元して、デカールの箱の外の画素を捨てる。
-void ExecuteDecalPass(RenderPassContext& ctx) {
+void ExecuteDecalPass(RenderViewInputs& ctx, RenderPassOutputs& out) {
     auto& r = ctx.commands;
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
@@ -149,11 +150,11 @@ void ExecuteDecalPass(RenderPassContext& ctx) {
         if (!ContainsLayer(ctx.cullingMask, input.layer)) {
             continue;
         }
-        ++ctx.statsTotalObjects;
+        ++out.statsTotalObjects;
         // デカールの箱 (1 の立方体をデカールの行列で変換したもの) が、他の物体に完全に隠れているなら描かない。
         if (IsViewAabbOccluded(ctx, math::Matrix4::Inverse(input.projection.invDecalWorld),
                 {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f})) {
-            ++ctx.statsOcclusionCulled;
+            ++out.statsOcclusionCulled;
             continue;
         }
         // 受けるレイヤーを絞っているデカールがあれば、その印を付け、全デカールが受けるレイヤーを求める。
@@ -194,10 +195,10 @@ void ExecuteDecalPass(RenderPassContext& ctx) {
         else if (!input->materialParameters.empty()) {
             resources.Update(drawCall.constantBuffers[cb::MATERIAL], input->materialParameters.data(), input->materialParameters.size());
         }
-        SubmitCounted(ctx, drawCall);
+        SubmitCounted(ctx, out, drawCall);
     }
 }
-void ExecuteDecalDepthCopyPass(RenderPassContext& ctx)
+void ExecuteDecalDepthCopyPass(RenderViewInputs& ctx)
 {
     // デカール用に、シーンの深度を別のテクスチャへコピーするパス。デカールは深度を読みながら HDR へ描くので、同じ深度バッファーを読み書きしないようにコピーが要る。
     auto& r         = ctx.commands;
@@ -221,32 +222,32 @@ void ExecuteDecalDepthCopyPass(RenderPassContext& ctx)
 }
 
 
-void DecalDepthCopyPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
+void DecalDepthCopyPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
 {
     // デカール用の深度コピーが、シーンの深度 (Deferred なら G-buffer、そうでなければ HDR) を読み、デカール用の深度へ書くことを、レンダーグラフへ宣言する。
     builder.Read(ctx.isDeferred ? resname::GBUFFER : resname::HDR).Write(resname::DECAL_DEPTH);
 }
 
-void DecalDepthCopyPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void DecalDepthCopyPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // デカール用の深度コピーに使う PSO を、描画前に作らせる。描画先はデカール用の深度。
     RequestDrawPipeline(sink, ctx.handles.depthCopyShader, ctx.handles.defaultPSO,
                         ctx.resourceRegistry.Target(resname::DECAL_DEPTH));
 }
 
-void DecalDepthCopyPass::Execute(PassResources&, RenderPassContext& ctx)
+void DecalDepthCopyPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // パス実行の入口。実処理は ExecuteDecalDepthCopyPass に任せる。
     ExecuteDecalDepthCopyPass(ctx);
 }
 
-void DecalPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void DecalPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // デカールのパスが、デカール用の深度を読み、HDR バッファーを読み書き (重ねて描く) することを宣言する。
     builder.Read(resname::DECAL_DEPTH).ReadWrite(resname::HDR);
 }
 
-void DecalPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void DecalPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // デカールの PSO を、描画前に作らせる。デカールごとの描画設定と、受けるレイヤーのマスク用の PSO が対象。
     if (!ctx.renderInputs) {
@@ -265,9 +266,9 @@ void DecalPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassCont
     }
 }
 
-void DecalPass::Execute(PassResources&, RenderPassContext& ctx)
+void DecalPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // パス実行の入口。実処理は ExecuteDecalPass に任せる。
-    ExecuteDecalPass(ctx);
+    ExecuteDecalPass(ctx, out);
 }
 } // namespace fbzz::renderer

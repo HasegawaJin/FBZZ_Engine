@@ -9,13 +9,13 @@
 /// @note し解像度に依らない鋭い接触影を低コストで追加する。
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::renderer {
 
-void ExecuteContactShadowsPass(RenderPassContext& ctx)
+void ExecuteContactShadowsPass(RenderViewInputs& ctx)
 {
     // 接触影 (コンタクトシャドウ) パスの本体。シャドウマップでは出せない、物が地面や壁に触れる付近の細かい影を足す。
     // 画面にどう効くか: 小物の足元や隙間に鋭い影が付き、物が宙に浮いて見えるのを防ぐ。
@@ -62,7 +62,7 @@ std::string_view ContactShadowsPass::Name() const
     return "ContactShadows";
 }
 
-void ContactShadowsPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void ContactShadowsPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // レンダーグラフへ「このパスは何を読み、何を書くか」を申告する。申告をもとに実行順やリソースの寿命が決まる。
     // HDR は申告しない。本体は gbufferDepthReady が false のときだけ HDR の
@@ -72,13 +72,13 @@ void ContactShadowsPass::Setup(PassBuilder& builder, const RenderPassContext&) c
     builder.Read(resname::GBUFFER).Write(resname::CONTACT_SHADOW_RESULT);
 }
 
-bool ContactShadowsPass::IsEnabled(const RenderPassContext& ctx) const
+bool ContactShadowsPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     // 設定の接触影が有効なときだけパスを実行する。
     return ctx.settings.contactShadow.enabled;
 }
 
-void ContactShadowsPass::Execute(PassResources&, RenderPassContext& ctx)
+void ContactShadowsPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。上の関数へ処理を渡す。
     ExecuteContactShadowsPass(ctx);

@@ -9,7 +9,8 @@
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <memory>
@@ -50,21 +51,21 @@ void PrepareReferencePoseBuffers(Scene& scene, renderer::ResourceManager& resour
 
 /// @param[in,out] ctx スキニング要求の出力先を持つビューの文脈。
 /// @param[in] device GPU 計測の記録と準備済みスキニングの backend 照合に使う描画デバイス。ctx の窓口の実体と同じもの。
-FBZZ_ENGINE_API void ExecuteSkinningComputePass            (RenderPassContext& ctx, renderer::IRenderer& device);
+FBZZ_ENGINE_API void ExecuteSkinningComputePass            (RenderViewInputs& ctx, renderer::RenderPassOutputs& out, renderer::IRenderer& device);
 /// @note Mesh* / AnimatorComponent* をキーにした内部キャッシュを破棄する。
 /// @note シーン切り替えやリソースリセットの際に呼ぶこと。
 FBZZ_ENGINE_API void ReleaseSkinningComputeCaches          (renderer::ResourceManager& resources);
 
 /// @note ReflectionProbe の動的キューブマップを更新し、メインカメラに最も近い有効プローブを返す。
 /// @note 戻り値が nullptr の場合は既存のグローバル IBL をそのまま使う。
-FBZZ_ENGINE_API ReflectionProbeComponent* ExecuteReflectionProbeCapturePass(RenderPassContext& context);
+FBZZ_ENGINE_API ReflectionProbeComponent* ExecuteReflectionProbeCapturePass(RenderViewInputs& context);
 /// @brief 有効な鏡面ごとの 2D ターゲットをシーン材質の同期前に slot 0 の albedo へ設定する。
-FBZZ_ENGINE_API void PrepareSurfaceCaptureMaterials(RenderPassContext& context);
+FBZZ_ENGINE_API void PrepareSurfaceCaptureMaterials(RenderViewInputs& context);
 /// @brief 有効な鏡面のみ所有者のワールド姿勢から描画する。主シーンの IBL は変更しない。
 /// @param[in,out] context 撮影するビューの文脈。撮影の間だけ surfaceCaptureAdvancedCB を載せ、戻る前に空へ戻す。
 /// @param[in] viewShading 主ビューがこのフレームに確定した b8。材質は主ビューと同じ IBL・天候・Light Probe Volume で
 ///                        照らされる。null なら従来どおり IBL を使わずに照らす。
-FBZZ_ENGINE_API void ExecuteSurfaceCapturePass(RenderPassContext& context,
+FBZZ_ENGINE_API void ExecuteSurfaceCapturePass(RenderViewInputs& context,
     const renderer::AdvancedGraphicsCB* viewShading = nullptr);
 
 /// @brief このフレームのライティングが引く Light Probe Volume (最大 2 つ)。
@@ -80,7 +81,7 @@ struct LightProbeVolumeSelection {
 /// @param[in] mainData このフレームの b8。捕捉で描く面にも同じ IBL・天候を効かせるために写す。
 /// @return 焼き上がったボリュームのうちカメラに近い 2 つ (箱の中なら距離 0)。小さい方が inner。
 /// @note グラフの外で呼ぶ (描画先が RenderGraph 管理外の RT とボリュームのため)。影マップは前フレームの中身を読む。
-FBZZ_ENGINE_API LightProbeVolumeSelection ExecuteLightProbeBakePass(RenderPassContext& ctx, const renderer::AdvancedGraphicsCB& mainData);
+FBZZ_ENGINE_API LightProbeVolumeSelection ExecuteLightProbeBakePass(RenderViewInputs& ctx, const renderer::AdvancedGraphicsCB& mainData);
 /// @brief ボリュームの箱と格子を b8 の probeVolumes[i] へ書く。
 FBZZ_ENGINE_API void FillLightProbeVolumeConstants(const GameObject& owner, const LightProbeVolumeComponent& volume,
                                    renderer::ProbeVolumeParamsCB& data);

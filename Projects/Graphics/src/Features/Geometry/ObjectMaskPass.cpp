@@ -29,7 +29,7 @@ namespace {
 /// @param[in,out] draws 症状が同じ「何も見えない」になるため、RenderDoc を開かずに切り分けられるよう数える。
 /// @note 実際に GPU へ出た回数とは一致しない (束ねると 1 回に畳まれる)。発行回数が要るときは
 /// @note Analysis パネルの Draw calls / Draws saved を見ること。
-void DrawObjectMask(const renderer::RenderObject& object, RenderPassContext& ctx, InstanceBatcher& batcher, int& draws)
+void DrawObjectMask(const renderer::RenderObject& object, RenderViewInputs& ctx, InstanceBatcher& batcher, int& draws)
 {
     // 物体 1 つぶんを、オブジェクトマスク (物体ごとに決めた色や強さ (payload) で、物体の形を塗った画像) へ描く。
     // 輪郭や特殊効果などが、後のパスでこのマスクを読む。スキンド物体は、変形済みの頂点か、頂点シェーダーでのスキニングで描く。
@@ -91,7 +91,7 @@ void DrawObjectMask(const renderer::RenderObject& object, RenderPassContext& ctx
 
 } // namespace
 
-void ObjectMaskPass::Execute(PassResources&, RenderPassContext& ctx)
+void ObjectMaskPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // オブジェクトマスクのパス。マスクのテクスチャを 0 で消去し、申告 (グループ) ごとに、その物体を決められた色で描く。
     if (!ctx.objectMaskEnabled || !ctx.Res().Target(resname::OBJECT_MASK).IsValid()) {
@@ -121,7 +121,7 @@ void ObjectMaskPass::Execute(PassResources&, RenderPassContext& ctx)
         // 共有の CB なので、跨いで束ねると先に積んだシルエットまで後の色で描かれる。
         // スコープを抜けるときにデストラクタが吐き出す。
         /// @see Docs/design/gpu-instancing.md
-        InstanceBatcher batcher(ctx, h.objectMaskShader,
+        InstanceBatcher batcher(ctx, out, h.objectMaskShader,
                                 ctx.settings.gpuInstancing
                                     ? h.objectMaskInstancedShader
                                     : renderer::ResourceHandle<renderer::ShaderTag>{},
@@ -148,19 +148,19 @@ void ObjectMaskPass::Execute(PassResources&, RenderPassContext& ctx)
 }
 
 
-void ObjectMaskPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void ObjectMaskPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // HDR を読み、マスクのテクスチャへ書くことを宣言する。
     builder.Read(resname::HDR).Write(resname::OBJECT_MASK);
 }
 
-bool ObjectMaskPass::IsEnabled(const RenderPassContext& ctx) const
+bool ObjectMaskPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     // マスクが有効なときだけ、このパスを実行する。
     return ctx.objectMaskEnabled;
 }
 
-void ObjectMaskPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void ObjectMaskPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // マスク描画に使う PSO を要求する。
     // 描く物体の種類 (スキニング・束ね描き) は Execute が決めるので、使い得るシェーダーをすべて同じ PSO 記述で要求する。

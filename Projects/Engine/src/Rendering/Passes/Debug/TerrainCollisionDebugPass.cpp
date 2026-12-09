@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include "DebugPasses.hpp"
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -26,13 +26,13 @@ std::string_view TerrainCollisionDebugPass::Name() const
     return "TerrainCollisionDebug";
 }
 
-bool TerrainCollisionDebugPass::IsEnabled(const RenderPassContext& ctx) const
+bool TerrainCollisionDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     return ctx.debugView.showTerrainCollision;
 }
 
 /// @note 入口は TerrainColliderComponent。見た目 (heightData) ではなく、BVH がワールドに持つ当たり判定を描く。
-void TerrainCollisionDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void TerrainCollisionDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kDetailColor = { 0.1f, 1.0f, 0.35f, 1.0f };
     constexpr math::Vector4 kCoarseColor = { 0.2f, 0.8f, 0.2f, 0.6f };

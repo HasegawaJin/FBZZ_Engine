@@ -58,6 +58,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -630,8 +631,9 @@ protected:
             input.patchStrips = m_sharedStrips;
         }
         scene->EditView().water.push_back(std::move(input));
-        renderer::RenderPassContext context{{}, {device, resources, camera, settings,
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings,
             m_selectionTarget, ~0u, handles}};
+        renderer::RenderPassOutputs outputs;
         context.renderInputs = scene;
         context.width = context.height = EXTENT;
         context.outputWidth = context.outputHeight = EXTENT;
@@ -682,7 +684,7 @@ protected:
             device.SetRenderTarget(m_selectionTarget, resources);
             device.Clear({0.04f, 0.08f, 0.12f, 0});
             device.ClearDepth();
-            context.statsDrawCalls = context.statsTriangleCount = context.statsVertexCount = 0;
+            outputs.statsDrawCalls = outputs.statsTriangleCount = outputs.statsVertexCount = 0;
             bool recording = false;
             if (profiling && frame >= WARMUP_FRAMES && frame < WARMUP_FRAMES + MEASURED_FRAMES) {
                 renderer::GpuProfilerViewMetadata metadata;
@@ -704,7 +706,7 @@ protected:
                 device.GpuProfBeginPass("WaterRasterTopology");
             }
             auto passResources = context.Res();
-            pass.Execute(passResources, context);
+            pass.Execute(passResources, context, outputs);
             if (recording) {
                 device.GpuProfEndPass("WaterRasterTopology");
                 device.GpuProfEndView();
@@ -713,12 +715,12 @@ protected:
             device.EndFrame();
             collect();
         }
-        EXPECT_GT(context.statsDrawCalls, 0);
-        EXPECT_GT(context.statsTriangleCount, 0);
+        EXPECT_GT(outputs.statsDrawCalls, 0);
+        EXPECT_GT(outputs.statsTriangleCount, 0);
         if (measurement) {
-            measurement->indexEntries = context.statsVertexCount;
-            measurement->triangles = context.statsTriangleCount;
-            measurement->draws = context.statsDrawCalls;
+            measurement->indexEntries = outputs.statsVertexCount;
+            measurement->triangles = outputs.statsTriangleCount;
+            measurement->draws = outputs.statsDrawCalls;
         }
         std::vector<float> pixels;
         uint32_t width = 0, height = 0;
@@ -969,8 +971,9 @@ protected:
         patch.aabbMax = input.aabbMax;
         input.patches.push_back(patch);
         scene->EditView().water.push_back(std::move(input));
-        renderer::RenderPassContext context{{}, {device, resources, camera, settings,
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings,
             m_selectionTarget, ~0u, handles}};
+        renderer::RenderPassOutputs outputs;
         context.renderInputs = scene;
         context.width = context.height = EXTENT;
         context.outputWidth = context.outputHeight = EXTENT;
@@ -982,7 +985,7 @@ protected:
         device.SetRenderTarget(m_selectionTarget, resources);
         device.Clear({0, 0, 0, 0});
         device.ClearDepth();
-        renderer::WaterSelectionMaskSystem(context);
+        renderer::WaterSelectionMaskSystem(context, outputs);
         device.SetRenderTarget({}, resources);
         device.EndFrame();
         std::vector<float> pixels;
@@ -1042,8 +1045,9 @@ protected:
             input.medium.exclusions.push_back(exclusion);
         }
         scene->EditView().water.push_back(std::move(input));
-        renderer::RenderPassContext context{{}, {device, resources, camera, settings,
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings,
             m_selectionTarget, ~0u, handles}};
+        renderer::RenderPassOutputs outputs;
         context.renderInputs = scene;
         context.width = context.height = EXTENT;
         context.selectionOutlineEnabled = true;
@@ -1055,12 +1059,12 @@ protected:
             context.resourceRegistry.BindTarget("WaterMediumAtlas", viewTargets.waterMediumAtlasRT);
             renderer::WaterMediumAtlasPass atlasPass;
             auto passResources = context.Res();
-            atlasPass.Execute(passResources, context);
+            atlasPass.Execute(passResources, context, outputs);
         }
         device.SetRenderTarget(m_selectionTarget, resources);
         device.Clear({0, 0, 0, 0});
         device.ClearDepth();
-        renderer::WaterSelectionMaskSystem(context);
+        renderer::WaterSelectionMaskSystem(context, outputs);
         device.SetRenderTarget({}, resources);
         device.EndFrame();
         std::vector<float> pixels;
@@ -1158,8 +1162,9 @@ protected:
         patch.aabbMax = input.aabbMax;
         input.patches.push_back(std::move(patch));
         scene->EditView().water.push_back(std::move(input));
-        renderer::RenderPassContext context{{}, {device, resources, camera, settings,
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings,
             m_colorTarget, ~0u, handles}};
+        renderer::RenderPassOutputs outputs;
         context.renderInputs = scene;
         context.width = context.height = EXTENT;
         context.outputWidth = context.outputHeight = EXTENT;
@@ -1178,12 +1183,12 @@ protected:
             capture.bodyCount = handles.waterMediumBodyCount;
             renderer::WaterMediumAtlasPass pass;
             auto passResources = context.Res();
-            pass.Execute(passResources, context);
+            pass.Execute(passResources, context, outputs);
             if (captureInterfaceAndSelection) {
                 device.SetRenderTarget(m_depthTarget, resources);
                 device.ClearDepth();
                 renderer::WaterInterfacePass interfacePass;
-                interfacePass.Execute(passResources, context);
+                interfacePass.Execute(passResources, context, outputs);
                 handles.selectionMaskPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
                     renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
                 EXPECT_TRUE(handles.selectionMaskPSO.IsValid());
@@ -1191,7 +1196,7 @@ protected:
                 device.Clear({0, 0, 0, 0});
                 device.ClearDepth();
                 context.selectionOutlineEnabled = true;
-                renderer::WaterSelectionMaskSystem(context);
+                renderer::WaterSelectionMaskSystem(context, outputs);
             }
         }
         device.SetRenderTarget({}, resources);

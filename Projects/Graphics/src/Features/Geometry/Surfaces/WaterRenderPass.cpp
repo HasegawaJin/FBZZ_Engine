@@ -27,13 +27,14 @@
 #include <cstdint>
 #include <iterator>
 #include <vector>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 namespace fbzz::renderer {
 namespace {
 /// @brief 描画するビュー内の水面のうち、少なくとも 1 つが視錐台に入るか。
 /// @param[in] ctx 描画パスの文脈。カメラ・錐台カリング設定・無効化した水域を読む。
 /// @param[in] scene このパスが固定した水面入力。
 /// @note カリング錐台はジッター無しのまま。半ピクセルのために可視判定を揺らす意味がない。
-bool IsAnyWaterVisibleInView(RenderPassContext& ctx, const RenderInputs& scene)
+bool IsAnyWaterVisibleInView(RenderViewInputs& ctx, const RenderInputs& scene)
 {
     // 視錐台を作る。ジッター (TAA の微小なずれ) は付けない。半ピクセルのために、可視判定を揺らす意味がないため。
     // このビューで、水面が 1 つでも視錐台に入っているかを返す。1 つも見えないなら、水面のパス全体を省ける。
@@ -133,7 +134,7 @@ private:
 /// @param[in] mediumAtlasTexture 水中アトラスのテクスチャ。
 /// @note すべての水面が深度を書いてから、透過のしぶきが深度を試験する。
 /// @note 手続き的なインスタンス格子は WaterCrestSpray.hlsl と一致させる。
-void DrawWaterCrestSpray(RenderPassContext& ctx, const RenderInputs& scene, const WaterDrawResources& handles,
+void DrawWaterCrestSpray(RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInputs& scene, const WaterDrawResources& handles,
     const std::vector<uint32_t>& owners, const std::vector<uint32_t>& mediumBodyByWater,
     ResourceHandle<ConstantBufferTag> lightCB, ResourceHandle<TextureTag> mediumAtlasTexture)
 {
@@ -164,7 +165,7 @@ void DrawWaterCrestSpray(RenderPassContext& ctx, const RenderInputs& scene, cons
             call.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ctx.handles.waterMediumTable;
             call.textures[srv::WATER_MEDIUM_ATLAS] = mediumAtlasTexture;
         }
-        SubmitCounted(ctx, call);
+        SubmitCounted(ctx, out, call);
     }
 }
 }
@@ -177,7 +178,7 @@ std::string_view WaterRenderPass::Name() const
     return "WaterForward";
 }
 
-void WaterRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
+void WaterRenderPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
 {
     // このパスが読む資源と書く資源を、フレームの描画の組み立て (レンダーグラフ) へ宣言する。HDR を読み書きし、影・ライトクッキーを読む。申告しないと、影やクッキーを作るパスより先に実行されてしまう。
     // 屈折用の色・深度の複製は、このパスの中で作って使い切るので、他のパスには見えない。描き込み先の自動設定 (SetAutoTarget) は使わず、Execute の中で自分で切り替える。
@@ -193,7 +194,7 @@ void WaterRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) 
         builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
 }
-void WaterRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void WaterRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 水面の描画で使う PSO を要求する。標準の水面シェーダー、材質が指定した外観のシェーダー (水面の頂点の取り決めを満たす物だけ)、波頭のしぶき、屈折用の複製の描画が対象。
     if (!ctx.renderInputs || ctx.renderInputs->View().water.empty()) {
@@ -224,7 +225,7 @@ void WaterRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPa
         PipelineTargetLayout::FromDesc(CameraDepthTargetDesc(0)));
 }
 
-void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
+void WaterRenderPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 資源のコールバックが描画データを差し替えても、この関数が使う水面の参照が無効にならないよう、先に持ち主を手元で握っておく。
     // 水面ごとに、波・泡・さざ波・影・IBL・水中の媒質などを結び付けて、パッチ (区画) ごとに提出する。最後に、波頭のしぶきを描く。
@@ -336,7 +337,7 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
             && handles.IsDefaultAppearance(resources, requestedShader);
         bool drewHorizon = false;
         // 水面のパッチごとの描画を受け取り、定数を調整して描画コールを組み立てて提出する。
-        VisitWaterPatchDraws(input, ctx,
+        VisitWaterPatchDraws(input, ctx, out,
             {.countStatistics = true, .enableInstances = standardWaterShader, .enableGpuGeometry = standardWaterShader,
              .allowStrip = activeShader == handles.waterShader},
             [&](auto vertexBuffer, const WaterRasterIndices& indices, WaterCB cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw& gpu) {
@@ -405,14 +406,14 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
                 call.indirectInstanceOffset = true;
                 // 共有の定数・コンピュート・描画の順序を、ほかの透明な水面のグループとの間でも保つ。
                 gpu_cull_detail::SubmitCullDraw(renderer, resources, gpu.compute, call, fallback);
-                ++ctx.statsDrawCalls;
-                ctx.statsVertexCount += DrawCallVertexCount(call);
-                ctx.statsTriangleCount += static_cast<int>(static_cast<uint64_t>(indices.count / 3u) * gpu.visibleInstancesForStatistics);
+                ++out.statsDrawCalls;
+                out.statsVertexCount += DrawCallVertexCount(call);
+                out.statsTriangleCount += static_cast<int>(static_cast<uint64_t>(indices.count / 3u) * gpu.visibleInstancesForStatistics);
             } else {
-                SubmitCounted(ctx, call);
+                SubmitCounted(ctx, out, call);
                 if (instanceCount > 1u) {
-                    ++ctx.statsInstancedBatches;
-                    ctx.statsInstancedDrawsSaved += static_cast<int>(instanceCount) - 1;
+                    ++out.statsInstancedBatches;
+                    out.statsInstancedDrawsSaved += static_cast<int>(instanceCount) - 1;
                 }
             }
         });
@@ -422,7 +423,7 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     }
 
     // 最後に、波頭のしぶきを描く。
-    DrawWaterCrestSpray(ctx, *sceneOwner, handles, crestSprayOwners, mediumBodyByWater, lightCB, mediumAtlasTexture);
+    DrawWaterCrestSpray(ctx, out, *sceneOwner, handles, crestSprayOwners, mediumBodyByWater, lightCB, mediumAtlasTexture);
 }
 
 }

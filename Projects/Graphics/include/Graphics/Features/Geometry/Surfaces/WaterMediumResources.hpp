@@ -5,7 +5,7 @@
 /// @note 水面パスごとに 1 ヘッダーへ分け、ファイル名と中身を一致させる。
 #pragma once
 #include <Graphics/Api.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
 
 namespace fbzz::renderer {
@@ -16,6 +16,6 @@ struct RenderViewResources;
 
 /// @pre ビューごとにグラフを作る際、描画先の宣言前に 1 回呼ぶ。
 /// @return 現在のビューに水中描画の有効な入力と資源が揃っていれば true。
-FBZZ_GRAPHICS_API bool PrepareWaterMediumResources(RenderPassContext& ctx, RenderViewResources& viewTargets);
+FBZZ_GRAPHICS_API bool PrepareWaterMediumResources(RenderViewInputs& ctx, RenderViewResources& viewTargets);
 
 } // namespace fbzz::renderer

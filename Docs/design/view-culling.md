@@ -24,7 +24,7 @@
 
 平面判定そのものは段 3 で 1 個 1.6 ns になった。重いのは境界の再計算と `GetComponent` のほうだと見ているが、測っていない。**作り直す前に、今の判定にかかる時間を測る。**
 
-- `IsMeshVisible` / `IsSkinnedVisible` の時間と呼び出し回数を `RenderPassContext` に足し込み、`RenderStats` を経て AI バスの `profiler.snapshot` に出した。計時の費用 (`steady_clock` 2 回) は起動時に 1 度測って併記し、回数倍を差し引いて読んだ
+- `IsMeshVisible` / `IsSkinnedVisible` の時間と呼び出し回数を `RenderViewInputs` に足し込み、`RenderStats` を経て AI バスの `profiler.snapshot` に出した。計時の費用 (`steady_clock` 2 回) は起動時に 1 度測って併記し、回数倍を差し引いて読んだ
 - 場面: GreenWare の Stage_01〜03 を Play し、入力なしで 120 フレーム進めてから 30 フレームおきに 10 回 `profiler.snapshot` を取るシナリオを `--batch` で回した
 - scenario の `bus` で `query` を投げたときの応答は報告 (`report.json` の `steps[].result`) に残るようにした (PlaytestRunner。これは残す)
 - 計時のコードとシナリオは見送りと決めた後に外した。計時は 1 回 25 ns で判定そのものと同じくらいかかるため。測り直すときは上の手順で入れ直す

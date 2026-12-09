@@ -49,6 +49,7 @@
 #include <limits>
 #include <string>
 #include <vector>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -188,7 +189,7 @@ TEST_F(DeferredEmissionTest, StencilVolumeMovesAcrossReceiverWhenPointLightMoves
     item.EditGeometry().vertexCount = 4;
     item.EditGeometry().indexCount = 6;
     r::RenderSettings settings;
-    r::RenderPassContext context{{}, {device, resources, camera, settings, hdr, ~0u, handles}};
+    r::RenderViewInputs context{{}, {device, resources, camera, settings, hdr, ~0u, handles}};
     context.renderInputs = scene;
     context.width = context.height = EXTENT;
     context.Lighting().stencilLightRange = 10;
@@ -228,7 +229,8 @@ TEST_F(DeferredEmissionTest, StencilVolumeMovesAcrossReceiverWhenPointLightMoves
         draw.constantBuffers[r::cb::ADVANCED_GRAPHICS] = handles.advancedGraphicsCB;
         device.Submit(draw, resources);
         r::ExecuteDeferredDepthCopyPass(context);
-        r::ExecuteDeferredLightingPass(context);
+        r::RenderPassOutputs outputs;
+        r::ExecuteDeferredLightingPass(context, outputs);
         device.SetRenderTarget({}, resources);
         device.EndFrame();
         uint32_t width = 0, height = 0;
@@ -309,7 +311,8 @@ TEST_F(DeferredEmissionTest, ForwardOnlyBackgroundIsCompositedBeforeTransparentF
         const UnlitConstants transparent{{1, 0, 0, 0.5f}};
         const UnlitConstants farTransparent{{0, 1, 0, 0.5f}};
         renderer::RenderSettings settings;
-        renderer::RenderPassContext context{{}, {device, resources, camera, settings, hdr, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, hdr, ~0u, handles}};
+        renderer::RenderPassOutputs outputs;
         context.width = context.height = extent;
         context.isDeferred = true;
         context.frustumCullingEnabled = false;
@@ -363,11 +366,11 @@ TEST_F(DeferredEmissionTest, ForwardOnlyBackgroundIsCompositedBeforeTransparentF
                 device.SetRenderTarget(hdr, resources);
                 device.Clear({0, 0, 0, 0});
                 if (deferred) {
-                    renderer::ExecuteDeferredForwardOpaquePass(context);
+                    renderer::ExecuteDeferredForwardOpaquePass(context, outputs);
                 } else {
-                    renderer::ExecuteForwardPasses(context);
+                    renderer::ExecuteForwardPasses(context, outputs);
                 }
-                renderer::ExecuteForwardTransparentPass(context);
+                renderer::ExecuteForwardTransparentPass(context, outputs);
                 device.SetRenderTarget({}, resources);
                 device.EndFrame();
                 std::vector<float> pixels;
@@ -436,7 +439,8 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
         frame.nearZ = camera.m_near;
         frame.farZ = camera.m_far;
         renderer::RenderSettings settings;
-        renderer::RenderPassContext context{{}, {device, resources, camera, settings, hdr, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, hdr, ~0u, handles}};
+        renderer::RenderPassOutputs outputs;
         context.width = context.height = extent;
         context.resourceRegistry.BindTarget("HDR", hdr);
         context.resourceRegistry.BindTarget("DecalDepth", depth);
@@ -482,7 +486,7 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
             device.ClearDepth();
             device.SetRenderTarget(hdr, resources);
             device.Clear({0, 0, 0, 0});
-            renderer::ExecuteParticlePass(context);
+            renderer::ExecuteParticlePass(context, outputs);
             device.SetRenderTarget({}, resources);
             device.EndFrame();
             std::vector<float> pixels;
@@ -1405,7 +1409,7 @@ TEST_F(DeferredEmissionTest, RejectsStaleSsrReceiptBeforePublishingAnOldResult)
         renderer::Camera camera;
         renderer::RenderSettings settings;
         settings.ssr.enabled = true;
-        renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
         context.width = context.height = 1;
         context.externalReflectionResolvePlanned = context.ssrPassPlanned = true;
         context.resourceRegistry.BindTarget("GBuffer", gbuffer);

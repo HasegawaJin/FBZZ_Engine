@@ -14,7 +14,8 @@
 #include <Engine/Scene/Fields/FlowFieldEval.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Engine/Rendering/Extraction/Water/RenderWaterExtractor.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
@@ -206,7 +207,7 @@ protected:
 
     renderer::RenderWaterInput Extract(scene::Scene& source, const renderer::Camera& camera, float time)
     {
-        scene::RenderPassContext context(source, *m_bundle.renderer, *m_resources, camera, m_settings,
+        scene::RenderViewInputs context(source, *m_bundle.renderer, *m_resources, camera, m_settings,
             m_rasterTarget, UINT32_MAX, m_handles);
         context.time = time;
         renderer::EffectRenderInputs result;
@@ -286,8 +287,9 @@ protected:
         m_handles.advancedGraphicsCB = m_advancedCB;
         m_handles.waterSceneColorRT = &sceneColor;
         m_handles.waterSceneDepthRT = &sceneDepth;
-        renderer::RenderPassContext context{{}, {device, resources, camera, m_settings,
+        renderer::RenderViewInputs context{{}, {device, resources, camera, m_settings,
             m_rasterTarget, UINT32_MAX, m_handles}};
+        renderer::RenderPassOutputs outputs;
         context.renderInputs = source;
         context.width = context.height = context.outputWidth = context.outputHeight = EXTENT;
         context.frustumCullingEnabled = true;
@@ -311,8 +313,8 @@ protected:
         device.ClearDepth();
         renderer::WaterRenderPass pass;
         auto passResources = context.Res();
-        pass.Execute(passResources, context);
-        EXPECT_GT(context.statsDrawCalls, 0);
+        pass.Execute(passResources, context, outputs);
+        EXPECT_GT(outputs.statsDrawCalls, 0);
         device.SetRenderTarget({}, resources);
         device.EndFrame();
         std::vector<float> pixels;

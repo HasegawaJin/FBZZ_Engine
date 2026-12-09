@@ -6,6 +6,6 @@
 #include <Graphics/Frame/RenderData/RenderInputsFwd.hpp>
 #include <Engine/Api.hpp>
 namespace fbzz::scene {
-struct RenderPassContext;
-FBZZ_ENGINE_API void CollectTrailInputs(RenderPassContext& context, renderer::EffectRenderInputs& output);
+struct RenderViewInputs;
+FBZZ_ENGINE_API void CollectTrailInputs(RenderViewInputs& context, renderer::EffectRenderInputs& output);
 }

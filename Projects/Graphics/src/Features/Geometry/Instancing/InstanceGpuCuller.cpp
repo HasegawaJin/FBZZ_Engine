@@ -7,7 +7,7 @@
 #include "InstanceVisibility.hpp"
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/Visibility/GpuGeometrySelection.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>

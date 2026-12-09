@@ -8,7 +8,7 @@
 /// @note CPU へ読み戻さない (GPU 完了待ちのストールを避けるため。露出の 1 フレーム遅延は無害)。
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <algorithm>
@@ -32,7 +32,7 @@ void RequestAutoExposureReset()
     ++s_resetGeneration;
 }
 
-void ExecuteAutoExposurePass(RenderPassContext& ctx)
+void ExecuteAutoExposurePass(RenderViewInputs& ctx)
 {
     // 自動露出 (画面全体の明るさに合わせて明るさの基準を自動調整する、カメラの機能) パスの本体。
     // 画面にどう効くか: 暗い場所から明るい場所へ出たとき、少し遅れて目が慣れるように全体の明るさが自然に調整される。
@@ -119,19 +119,19 @@ void ExecuteAutoExposurePass(RenderPassContext& ctx)
 }
 
 
-void AutoExposurePass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void AutoExposurePass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // レンダーグラフへの申告: HDR を読む。結果のバッファは Composite が直接参照する。
     builder.Read(resname::HDR);
 }
 
-bool AutoExposurePass::IsEnabled(const RenderPassContext& ctx) const
+bool AutoExposurePass::IsEnabled(const RenderViewInputs& ctx) const
 {
     // 設定で自動露出が有効なときだけ実行する。
     return ctx.settings.autoExposure.enabled;
 }
 
-void AutoExposurePass::Execute(PassResources&, RenderPassContext& ctx)
+void AutoExposurePass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteAutoExposurePass(ctx);

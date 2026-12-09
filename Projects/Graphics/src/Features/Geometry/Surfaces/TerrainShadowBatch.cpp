@@ -11,7 +11,7 @@
 #include "TerrainMeshletView.hpp"
 #include "../Instancing/InstanceShadowBatch.hpp"
 #include <Graphics/Features/Pipeline/Capture/DirectionalShadowBake.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -20,14 +20,14 @@
 
 namespace fbzz::renderer {
 
-bool IsStaticShadowTerrain(const RenderPassContext& ctx, const RenderTerrainInput& input)
+bool IsStaticShadowTerrain(const RenderViewInputs& ctx, const RenderTerrainInput& input)
 {
     // 静的な地形の影 (ライトと地形が動かないので、結果を保存して使い回せる影) として扱ってよい地形かを返す。形状のハッシュがあり、GPU 間接描画ではない (またはメッシュシェーダー描画の) ときに真。
     return IsDirectionalShadowBakeTerrain(input) && input.shadowBakeGeometryHash != 0
         && (!UsesGpuIndirectTerrain(ctx) || TerrainMeshletView::IsSupported(ctx));
 }
 
-std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const RenderPassContext& ctx, uint32_t mask)
+std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const RenderViewInputs& ctx, uint32_t mask)
 {
     // ハッシュには FNV-1a (値を 1 つずつ混ぜて 64 ビットにまとめる簡単な方式) を使う。
     // カスケードごとに、地形の影の「内容を表す鍵」(ハッシュ値) を求める。鍵が前回と同じなら、保存した影をそのまま使える。
@@ -95,7 +95,7 @@ std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const Ren
     return keys;
 }
 
-PreparedTerrainShadowBatch PrepareTerrainShadowBatch(RenderPassContext& ctx,
+PreparedTerrainShadowBatch PrepareTerrainShadowBatch(RenderViewInputs& ctx,
     std::span<const InstanceShadowView> views, std::vector<ComputeCall>& commands, size_t bakedViewIndex)
 {
     // 影のためのビュー (カスケードなど) ごと・地形ごとに、GPU の LOD 選択と視錐台カリングの呼び出しを、まとめて前もって準備する。

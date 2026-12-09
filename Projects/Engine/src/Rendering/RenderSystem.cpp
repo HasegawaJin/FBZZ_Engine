@@ -33,7 +33,8 @@
 #include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Frame/Visibility/InstanceBatch.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include "Engine/Application.hpp"
 #include "Engine/Core/Timing/Time.hpp"
 #include <Engine/Core/Platform/DeveloperMode.hpp>
@@ -232,10 +233,12 @@ void RenderSystem(Scene& scene,
 
     // パス文脈の組み立て: 視錐台・カリング設定・診断表示・UI 設定を 1 つの文脈へ集める。
     // 以降の抽出とパスは、この文脈の値だけを読む。
-    RenderPassContext passCtx{
+    RenderViewInputs passCtx{
         scene, renderer, resources, camera, rs,
         outputRT, cullingMask, passHandles
     };
+    // このビュー 1 回の実行結果 (統計・スキニングの受領票・静的影キャッシュの結果)。パスの入力 (passCtx) とは分けて持つ。
+    renderer::RenderPassOutputs out;
     passCtx.debugDraw         = &viewTargets.debugDraw;
     passCtx.frameCount        = frameCount;
     passCtx.time              = frameTime;
@@ -303,12 +306,12 @@ void RenderSystem(Scene& scene,
     // 抽出段 (3/3): スキニング、水の要求、Scene からの描画入力の抽出を順に行う。
     // プローブも同じ入力を読むため、グラフ外の捕捉より前に変形と抽出を完了する。
     cpuTrace.SetPhase(cpu_trace::Phase::SKIN);
-    skinning_demand_detail::GpuOutputDemandScope gpuOutputDemand(passCtx, renderer);
+    skinning_demand_detail::GpuOutputDemandScope gpuOutputDemand(passCtx, out, renderer);
     {
         // 出力要求の件数を診断するときに、このビューの呼び出しを識別する。
         skinning_demand_detail::OutputDemandScope demandScope(passCtx);
         profiler::frame_timeline::Scope timelineSkinning(profiler::frame_timeline::Event::SKINNING);
-        ExecuteSkinningComputePass(passCtx, renderer);
+        ExecuteSkinningComputePass(passCtx, out, renderer);
     }
     RequestWaterfallFluidForView(scene, camera, cameraFrustum, passCtx.height);
     cpuTrace.SetPhase(cpu_trace::Phase::EXTRACT);
@@ -316,7 +319,7 @@ void RenderSystem(Scene& scene,
     material_demand_detail::BindingDemandScope materialDemand(passCtx);
     {
         profiler::frame_timeline::Scope timelineExtract(profiler::frame_timeline::Event::EXTRACT);
-        PrepareViewRenderInputs(passCtx, reusableGeometry);
+        PrepareViewRenderInputs(passCtx, out, reusableGeometry);
     }
     if (passCtx.directionalShadowBakeEnabled) {
         PrepareDirectionalShadowBakeForRender(passCtx, lighting.dirShadowBakeLight, shadowPreparation.bounds, lightDir,
@@ -349,7 +352,8 @@ void RenderSystem(Scene& scene,
     {
         profiler::frame_timeline::Scope timelineGraph(profiler::frame_timeline::Event::GRAPH);
         const renderer::GpuViewRecording gpuRecording{renderer, gpuView, viewTargets.renderPlan};
-        graphExecuted = pipeline.Execute(passCtx, capture, &gpuRecording);
+        renderer::SeedStaticShadowKeys(passCtx, out);
+        graphExecuted = pipeline.Execute(passCtx, out, capture, &gpuRecording);
     }
     // 後始末: パスの取り込み・描画状態の確定・診断ビューの公開を行う。
     postTimeline.emplace(profiler::frame_timeline::Event::POST_CLEANUP);
@@ -358,9 +362,9 @@ void RenderSystem(Scene& scene,
     renderer::FinishViewPassCapture(renderer, viewTargets, capture);
     assert(graphExecuted);
     (void)graphExecuted;
-    renderer::CommitViewRenderState(passCtx, viewTargets, graphExecuted);
+    renderer::CommitViewRenderState(passCtx, out, viewTargets, graphExecuted);
 
-    renderer::PublishRenderDebugView(passCtx, renderer, viewTargets, graphExecuted);
+    renderer::PublishRenderDebugView(passCtx, out, renderer, viewTargets, graphExecuted);
     cleanupProfile.emplace(profiler::ProfilerMarker("RenderSystem::Cleanup", "Rendering"));
 
 }

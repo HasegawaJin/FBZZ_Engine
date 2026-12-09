@@ -19,7 +19,7 @@ namespace fbzz::renderer {
 inline const std::vector<renderer::RenderResourceAccess> kOutsideGraphAccesses{};
 
 /// @brief 名前から GPU 資源を引く登録簿と、実行中パスの申告済みアクセス。
-/// @note RenderPassContext が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
+/// @note RenderViewInputs が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
 /// @see Docs/design/graphics-library.md
 struct RenderPassResourceAccess {
     /// @note 名前 → 実ハンドルの対応表。パイプラインを組む側が毎フレーム埋め、

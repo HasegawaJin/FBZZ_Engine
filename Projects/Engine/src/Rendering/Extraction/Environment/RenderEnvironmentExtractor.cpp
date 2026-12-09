@@ -7,7 +7,7 @@
 #include "RenderEnvironmentExtraction.hpp"
 #include <Engine/Rendering/Extraction/Environment/RenderEnvironmentExtractor.hpp>
 #include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Environment/SkyRenderer.hpp>
 #include <Engine/Scene/Components/Environment/SunMoonRenderer.hpp>
@@ -23,7 +23,7 @@ namespace fbzz::scene {
 
 namespace {
 
-void ExtractSkyAndSunMoon(const RenderPassContext& context, renderer::RenderEnvironmentInput& output)
+void ExtractSkyAndSunMoon(const RenderViewInputs& context, renderer::RenderEnvironmentInput& output)
 {
     if (!context.scene.GetEntities<SkyRenderer>().empty()
         || !context.scene.GetEntities<SunMoonRenderer>().empty()) {
@@ -51,7 +51,7 @@ void ExtractSkyAndSunMoon(const RenderPassContext& context, renderer::RenderEnvi
     }
 }
 
-void ResolveLightCookieTextures(RenderPassContext& context)
+void ResolveLightCookieTextures(RenderViewInputs& context)
 {
     for (int cookieIndex = 0; cookieIndex < context.Lighting().lightCookieViewCount; ++cookieIndex) {
         auto& cookie = context.Lighting().lightCookieViews[cookieIndex];
@@ -62,7 +62,7 @@ void ResolveLightCookieTextures(RenderPassContext& context)
 
 }
 
-renderer::RenderEnvironmentInput ExtractRenderEnvironment(RenderPassContext& context)
+renderer::RenderEnvironmentInput ExtractRenderEnvironment(RenderViewInputs& context)
 {
     using namespace environment_extraction_detail;
 

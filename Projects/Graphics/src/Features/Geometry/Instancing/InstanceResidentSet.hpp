@@ -24,7 +24,8 @@
 
 namespace fbzz::renderer {
 class ResourceManager;
-struct RenderPassContext;
+struct RenderViewInputs;
+struct RenderPassOutputs;
 } // namespace fbzz::renderer
 
 namespace fbzz::renderer::instancing {
@@ -158,7 +159,7 @@ struct InstanceResources final : IGpuResourceOwner {
 
     /// @brief このフレームの風の時刻を更新し、風の定数バッファへ書き込む。
     /// @param[in,out] ctx 時刻と ResourceManager を持つ文脈。
-    void UpdateWindFrame(RenderPassContext& ctx);
+    void UpdateWindFrame(RenderViewInputs& ctx);
 
     /// @brief Forward 経路で配置物を常駐描画するシェーダーを返す。標準材質は共通の常駐シェーダー、独自シェーダーは ".Resident" 版を読む。
     /// @param[in,out] resources シェーダーの読み込み先。
@@ -171,7 +172,7 @@ struct InstanceResources final : IGpuResourceOwner {
     /// @param[in] input このフレームの描画入力。
     /// @param[in] submitPending 同じフレームで同じ identity の別データが来たとき、先に描き切るための関数。false を返すと中断する。
     /// @return 準備済みの配置元。同一フレームの差し替えを描き切れなければ nullptr。
-    [[nodiscard]] InstanceSource* PrepareSource(RenderPassContext& ctx, const RenderInstanceInput& input,
+    [[nodiscard]] InstanceSource* PrepareSource(RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInstanceInput& input,
         const SubmitPendingFunction& submitPending);
 };
 } // namespace fbzz::renderer::instancing

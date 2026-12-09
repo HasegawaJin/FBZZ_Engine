@@ -5,7 +5,7 @@
 /// @note 水面パスごとに 1 ヘッダーへ分け、ファイル名と中身を一致させる。
 #pragma once
 #include <Graphics/Api.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
 
 namespace fbzz::renderer {

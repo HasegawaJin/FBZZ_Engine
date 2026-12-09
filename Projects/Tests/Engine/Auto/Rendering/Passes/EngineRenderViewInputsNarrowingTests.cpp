@@ -1,13 +1,13 @@
-/// @file    EngineRenderPassContextNarrowingTests.cpp
-/// @brief   Engine の scene::RenderPassContext が IRenderer 全体を保持せず、狭い窓口だけを持つことをコンパイル時に固定する。
+/// @file    EngineRenderViewInputsNarrowingTests.cpp
+/// @brief   Engine の scene::RenderViewInputs が IRenderer 全体を保持せず、狭い窓口だけを持つことをコンパイル時に固定する。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
 ///
-/// @note Graphics 側の RenderPassContextNarrowingTests は基底 (renderer::RenderPassContext) を検査する。ここは Engine の派生型を検査する。
+/// @note Graphics 側の RenderViewInputsNarrowingTests は基底 (renderer::RenderViewInputs) を検査する。ここは Engine の派生型を検査する。
 /// @note フレーム制御・GPU 計測・準備済みスキニングの backend 照合が要る組み立て側は、IRenderer& を引数で別に受け取る。
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Graphics/RHI/IRenderContext.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
@@ -31,20 +31,20 @@ concept HasRendererMember = requires(T& value) { value.renderer; };
 template <typename T>
 concept CanBindWholeRenderer = requires(T& value) { { value.commands } -> std::convertible_to<r::IRenderer&>; };
 
-static_assert(!HasDeviceMember<sc::RenderPassContext>, "scene::RenderPassContext must not hold the whole IRenderer");
-static_assert(!HasRendererMember<sc::RenderPassContext>, "scene::RenderPassContext must not hold the whole IRenderer");
-static_assert(!CanBindWholeRenderer<sc::RenderPassContext>, "commands is the narrow IRenderContext");
-static_assert(std::is_same_v<decltype(sc::RenderPassContext::commands), r::IRenderContext&>);
-static_assert(std::is_same_v<decltype(sc::RenderPassContext::info), const r::IRendererInfo&>);
+static_assert(!HasDeviceMember<sc::RenderViewInputs>, "scene::RenderViewInputs must not hold the whole IRenderer");
+static_assert(!HasRendererMember<sc::RenderViewInputs>, "scene::RenderViewInputs must not hold the whole IRenderer");
+static_assert(!CanBindWholeRenderer<sc::RenderViewInputs>, "commands is the narrow IRenderContext");
+static_assert(std::is_same_v<decltype(sc::RenderViewInputs::commands), r::IRenderContext&>);
+static_assert(std::is_same_v<decltype(sc::RenderViewInputs::info), const r::IRendererInfo&>);
 
-TEST(EngineRenderPassContextNarrowing, NarrowHandlesPointAtTheConstructedDevice) {
+TEST(EngineRenderViewInputsNarrowing, NarrowHandlesPointAtTheConstructedDevice) {
     tk::ResourceTrackingRenderer device;
     r::ResourceManager resources(device);
     sc::Scene scene;
     r::Camera camera;
     r::RenderSettings settings;
     r::RenderPassHandles handles;
-    sc::RenderPassContext context(scene, device, resources, camera, settings, {}, ~0u, handles);
+    sc::RenderViewInputs context(scene, device, resources, camera, settings, {}, ~0u, handles);
     EXPECT_EQ(static_cast<const void*>(&context.commands), static_cast<const void*>(static_cast<r::IRenderContext*>(&device)));
     EXPECT_EQ(static_cast<const void*>(&context.info), static_cast<const void*>(static_cast<const r::IRendererInfo*>(&device)));
 }

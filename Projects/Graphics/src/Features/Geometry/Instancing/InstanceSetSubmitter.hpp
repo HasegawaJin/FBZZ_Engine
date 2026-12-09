@@ -7,6 +7,7 @@
 #include "InstancePassPlan.hpp"
 #include "InstanceResidentSet.hpp"
 #include "InstanceViewData.hpp"
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Culling/OcclusionCuller.hpp>
 #include <Graphics/RHI/Geometry/RenderGeometryInput.hpp>
 #include <Math/Geometry/Frustum.hpp>
@@ -15,7 +16,7 @@
 
 namespace fbzz::renderer {
 struct DrawCall;
-struct RenderPassContext;
+struct RenderViewInputs;
 } // namespace fbzz::renderer
 
 namespace fbzz::renderer::instancing {
@@ -36,9 +37,9 @@ public:
     /// @param[in] plan この送信の間有効な描画方針。
     /// @param[in] frustum カメラまたはライトの視錐台。
     /// @param[in] countStatistics 主描画ビューの可視性統計を加算するか。
-    InstanceSetSubmitter(RenderPassContext& ctx, InstanceResources& cache, const InstancePassPlan& plan,
+    InstanceSetSubmitter(RenderViewInputs& ctx, RenderPassOutputs& out, InstanceResources& cache, const InstancePassPlan& plan,
         const math::Frustum& frustum, bool countStatistics)
-        : m_ctx(ctx), m_cache(cache), m_plan(plan), m_frustum(frustum), m_countStatistics(countStatistics)
+        : m_ctx(ctx), m_out(out), m_cache(cache), m_plan(plan), m_frustum(frustum), m_countStatistics(countStatistics)
     {
     }
 
@@ -114,7 +115,8 @@ private:
     /// @param[in,out] draw 組み立て済みの DrawCall。個別描画用のシェーダーへ差し替える。
     void SubmitIndividually(const SetDraw& set, const RenderInstancePart& part, DrawCall& draw) const;
 
-    RenderPassContext& m_ctx; ///< このビューの描画先と設定。
+    RenderViewInputs& m_ctx; ///< このビューの描画先と設定。
+    RenderPassOutputs& m_out; ///< 統計と提出数の書き込み先。
     InstanceResources& m_cache; ///< 現在の資源世代のインスタンスキャッシュ。
     const InstancePassPlan& m_plan; ///< この送信の間有効な描画方針。
     const math::Frustum& m_frustum; ///< カメラまたはライトの視錐台。

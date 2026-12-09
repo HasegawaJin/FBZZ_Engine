@@ -23,7 +23,7 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderFiberExtractor.hpp>
 #include <Engine/Rendering/Extraction/Terrain/RenderTerrainExtractor.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -172,7 +172,7 @@ protected:
         camera.LookAt({cameraX, 0, cameraZ + 40.0f});
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles;
-        scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderViewInputs context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
         context.frameCount = m_frame;
         context.time = m_time;
         context.deltaTime = m_deltaTime;
@@ -245,7 +245,7 @@ protected:
         camera.LookAt({cameraX, 0, cameraZ + 40.0f});
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles;
-        scene::RenderPassContext context(m_scene, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderViewInputs context(m_scene, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles);
         context.frameCount = m_frame;
         context.time = m_time;
         context.deltaTime = m_deltaTime;
@@ -1201,7 +1201,7 @@ TEST_F(TerrainFiberStreamingTest, TerrainRuntimeMaterialHandlesKeepCurrentAuthor
         renderer::Camera camera;
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles;
-        scene::RenderPassContext context(m_scene, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderViewInputs context(m_scene, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles);
         context.frameCount = m_frame;
         context.time = m_time;
         context.deltaTime = m_deltaTime;

@@ -12,9 +12,10 @@
 #include <string_view>
 #include <vector>
 
+namespace fbzz::renderer { struct RenderPassOutputs; }
 namespace fbzz::scene {
 
-struct RenderPassContext;
+struct RenderViewInputs;
 class GameObject;
 class RenderPipeline;
 
@@ -38,14 +39,14 @@ public:
     /// @brief 描画グラフ上の出力を指定する。
     /// @param[in] target 深度なしの線はトーンマップ後の終端 (UpscaleSrc または Output)、シーン深度で遮蔽する線は HDR。
     explicit DebugOverlayPass(std::string_view target) : m_target(target) {}
-    FBZZ_ENGINE_API void Setup(renderer::PassBuilder& builder, const RenderPassContext& ctx) const override;
+    FBZZ_ENGINE_API void Setup(renderer::PassBuilder& builder, const RenderViewInputs& ctx) const override;
 
 protected:
     std::string m_target; ///< 線を重ねる描画グラフのリソース名。
 };
 
 /// @brief 選択判定。選択の子孫も選択扱い (エディターが selectedObjects へ子孫を展開する)。
-[[nodiscard]] FBZZ_ENGINE_API bool IsSelectedForDebug(const GameObject& go, const RenderPassContext& ctx);
+[[nodiscard]] FBZZ_ENGINE_API bool IsSelectedForDebug(const GameObject& go, const RenderViewInputs& ctx);
 
 /// @brief axis に直交する単位ベクトルを 1 本返す。
 /// @param[in] axis 正規化済みであること。
@@ -67,7 +68,7 @@ FBZZ_ENGINE_API void DrawDebugSwirl(renderer::DebugDraw& draw, const math::Vecto
 
 /// @brief スクリプトの OnDrawGizmos / OnDrawGizmosSelected を記録する。
 /// @note グラフ実行前に 1 ビュー 1 回だけ呼ぶ。深度ありと深度なしを別パスで描き分けるため。
-FBZZ_ENGINE_API void CaptureScriptGizmos(RenderPassContext& ctx, renderer::DebugDrawCapture& out);
+FBZZ_ENGINE_API void CaptureScriptGizmos(RenderViewInputs& ctx, renderer::DebugDrawCapture& out);
 
 /// @brief CaptureScriptGizmos の結果のうち 1 層を描き先へ流す。
 class ScriptGizmoPass final : public DebugOverlayPass {
@@ -76,8 +77,8 @@ public:
                     renderer::DebugDrawLayer layer, const renderer::DebugDrawCapture& capture)
         : DebugOverlayPass(target), m_name(name), m_layer(layer), m_capture(capture) {}
     std::string_view Name() const override { return m_name; }
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 
 private:
     std::string                        m_name;
@@ -89,33 +90,33 @@ class DebugCollidersPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 class AnimatorDebugPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 /// @brief グリッドは深度テストありの線なので、シーン深度を持つ HDR へ固定で描く。
 class GridDebugPass final : public IRenderPass {
 public:
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API void Setup(renderer::PassBuilder& builder, const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API void Setup(renderer::PassBuilder& builder, const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 class LightRangeDebugPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 /// @brief エミッターの発生形状と初速。
@@ -124,8 +125,8 @@ class VFXGizmoDebugPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 /// @brief FlowField の効く範囲 (球 / Baked の箱)・減衰の目安・流れの向き。
@@ -134,8 +135,8 @@ class FlowFieldDebugPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 /// @brief 格子点で SampleFlow を評価した実効流速の矢印。
@@ -144,8 +145,8 @@ class FlowSampleDebugPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 
 private:
     std::vector<math::Vector3> m_positions;
@@ -158,8 +159,8 @@ class WaterFlowDebugPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 /// @brief VolumeComponent (重力・渦・爆風・時間・磁場) のトリガー形状と効果の向き・残り時間。
@@ -168,41 +169,41 @@ class PhysicsVolumeDebugPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 class TerrainCollisionDebugPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 /// @brief NavMesh の面は深度テストありの塗りなので、シーン深度を持つ HDR へ固定で描く。
 class NavMeshDebugPass final : public IRenderPass {
 public:
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API void Setup(renderer::PassBuilder& builder, const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API void Setup(renderer::PassBuilder& builder, const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 class DecalDebugPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 class ConstraintDebugPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 /// @brief ラグドールの剛体・可動域・接触点。飽和した関節を色で分ける。
@@ -210,8 +211,8 @@ class RagdollDebugPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 
 private:
     std::vector<RagdollDebugLine> m_lines;
@@ -222,8 +223,8 @@ class RigidBodyDebugPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 /// @brief IKSolver のチェーン・ターゲット・ポール。
@@ -231,8 +232,8 @@ class IKDebugPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 /// @brief SpringBone のチェーン (シミュレーション済みの尾端) とコライダー。
@@ -240,8 +241,8 @@ class SpringBoneDebugPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 /// @brief SocketAttachment / TransformConstraint から追従先への線。
@@ -249,8 +250,8 @@ class AttachmentDebugPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 /// @brief 選択中の線状エフェクト (VFXLine / VFXBeam / Trail / MeshTrail / LineRenderer) の経路。
@@ -258,8 +259,8 @@ class VFXPathDebugPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 
 private:
     std::vector<math::Vector3> m_points;
@@ -270,8 +271,8 @@ class BoundsDebugPass final : public DebugOverlayPass {
 public:
     using DebugOverlayPass::DebugOverlayPass;
     FBZZ_ENGINE_API std::string_view Name() const override;
-    FBZZ_ENGINE_API bool IsEnabled(const RenderPassContext& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 } // namespace fbzz::scene

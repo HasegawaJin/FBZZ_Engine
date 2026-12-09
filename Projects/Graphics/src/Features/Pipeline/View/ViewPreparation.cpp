@@ -8,6 +8,7 @@
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
@@ -54,7 +55,7 @@ float HaltonRadicalInverse(uint32_t index, uint32_t base)
     return result;
 }
 
-ClusterLightMode ResolvePunctualLightMode(const RenderPassContext& context, const ResolvedRenderPlan& plan,
+ClusterLightMode ResolvePunctualLightMode(const RenderViewInputs& context, const ResolvedRenderPlan& plan,
     bool buffersReady)
 {
     // 点光源・スポットライトなどの扱い方を決める。
@@ -146,7 +147,7 @@ void ComputeCascadeSplits(float nearZ, float shadowDistance, int cascadeCount,
     outSplits[cascadeCount - 1] = shadowDistance;
 }
 }
-void PrepareViewJitter(RenderPassContext& context, RenderViewResources& view)
+void PrepareViewJitter(RenderViewInputs& context, RenderViewResources& view)
 {
     // TAA のジッター (カメラの射影を毎フレーム 1 画素未満ずらす量) を決める。履歴と混ぜるときに、画素の内側のいろいろな位置を使えるので、輪郭が滑らかに収束する。
     // TAA が無効なら、ずれを 0 にして履歴も無効にする。
@@ -241,7 +242,7 @@ StaticShadowCacheView PrepareViewDirectionalShadowCache(ResourceManager& resourc
     return result;
 }
 
-ScreenSpaceViewEffects PrepareScreenSpaceViewEffects(RenderPassContext& context,
+ScreenSpaceViewEffects PrepareScreenSpaceViewEffects(RenderViewInputs& context,
     const RenderViewResources& view, bool previewSelection, uint64_t frame)
 {
     // 画面空間の効果 (SSAO・GTAO・接触影・選択の輪郭・物体マスク) が、このビューで使えるかを判定して、描画コンテキストへ反映する。
@@ -279,7 +280,7 @@ ScreenSpaceViewEffects PrepareScreenSpaceViewEffects(RenderPassContext& context,
     return effects;
 }
 
-void PrepareViewPunctualShadowCache(RenderPassContext& context, RenderViewResources& view)
+void PrepareViewPunctualShadowCache(RenderViewInputs& context, RenderViewResources& view)
 {
     // 点光源・スポットライトの静的な影 (動かない物だけの影) のキャッシュ用アトラスを用意する。静的な影は毎フレーム描き直さずに済む。
     // 必要な機能が使えない設定では、キャッシュを持たずに解放する。
@@ -301,7 +302,7 @@ void PrepareViewPunctualShadowCache(RenderPassContext& context, RenderViewResour
     }
 }
 
-void PrepareViewPunctualLighting(RenderPassContext& context, const ResolvedRenderPlan& plan, uint64_t applicationFrame)
+void PrepareViewPunctualLighting(RenderViewInputs& context, const ResolvedRenderPlan& plan, uint64_t applicationFrame)
 {
     // 点光源・スポットライトなどの GPU 用データを準備する。ライトの配列を GPU へ送り、クラスター (画面を小さな領域に分けた、ライトの管理) の定数を作る。
     // 呼ばれる時期: ビューの描画の準備で、毎フレーム。
@@ -575,7 +576,7 @@ bool PrepareShadowCascadeCache(ShadowCascadeCache& cache, PreparedShadows& shado
     return reuse;
 }
 
-void PrepareAdvancedConstants(RenderPassContext& passCtx, RenderViewResources& viewTargets,
+void PrepareAdvancedConstants(RenderViewInputs& passCtx, RenderViewResources& viewTargets,
     const AdvancedViewInput& input, const std::function<void(AdvancedGraphicsCB&)>& prepareProbes)
 {
     // 拡張グラフィックスの定数 (IBL・SSR・体積光・露出・TAA・モーションブラー・GTAO・接触影・レンズフレア・天候・前フレームの行列など) をまとめて作り、GPU へ書く。
@@ -705,7 +706,7 @@ void PrepareAdvancedConstants(RenderPassContext& passCtx, RenderViewResources& v
     }
 }
 
-void PrepareTaaProviderHistory(RenderPassContext& context, RenderViewResources& view)
+void PrepareTaaProviderHistory(RenderViewInputs& context, RenderViewResources& view)
 {
     // TAA の履歴が、前フレームから連続しているかを判定する。連続していなければ (描画方式・反射の有無・フレーム番号が飛んだ等) 履歴を捨てて、世代 (epoch) を進める。
     // 履歴を使う前に呼ばれる。連続していれば TAA の feedback (履歴をどれだけ混ぜるか) を設定に合わせて GPU へ書く。
@@ -734,9 +735,9 @@ void PrepareTaaProviderHistory(RenderPassContext& context, RenderViewResources& 
     }
 }
 
-void PrepareViewPassContext(RenderPassContext& context, RenderViewResources& view)
+void PrepareViewPassContext(RenderViewInputs& context, RenderViewResources& view)
 {
-    // ビューの大きさやカメラの向き、出力先などを、描画パスが見る共有の状態 (RenderPassContext) へ書く。TAA のジッターもここで決める。
+    // ビューの大きさやカメラの向き、出力先などを、描画パスが見る共有の状態 (RenderViewInputs) へ書く。TAA のジッターもここで決める。
     const auto& camera = context.camera;
     context.cullProjScaleY = camera.GetProjectionMatrix().m[1][1];
     context.cullOrthographic = IsOrthographicProjection(camera.m_projection);
@@ -751,7 +752,7 @@ void PrepareViewPassContext(RenderPassContext& context, RenderViewResources& vie
     PrepareViewJitter(context, view);
 }
 
-void PrepareViewLighting(RenderPassContext& context, RenderViewResources& view,
+void PrepareViewLighting(RenderViewInputs& context, RenderViewResources& view,
     RenderLightingInput&& lighting, const PreparedShadows& shadows, uint64_t frame)
 {
     // ビューのライティングの入力 (ライト・影) を共有の状態へ設定し、静的な影のキャッシュと、点光源の準備を行う。
@@ -778,18 +779,18 @@ PunctualShadowTileHistory* ViewPunctualShadowHistory(RenderViewResources& view)
     return useStableTiles ? &view.punctualShadowTiles : nullptr;
 }
 
-void CommitViewRenderState(const RenderPassContext& context, RenderViewResources& view, bool graphExecuted)
+void CommitViewRenderState(const RenderViewInputs& context, const RenderPassOutputs& out, RenderViewResources& view, bool graphExecuted)
 {
     // 描画の結果を、次のフレームへ引き継ぐ。静的な影のキャッシュの状態、TAA のピンポン向き、露出のリセット世代を保存する。
     // graphExecuted が false (描画グラフが実行されなかった) のときは、影のキャッシュを使えない状態にする。
     if (view.staticPunctualShadowAtlas.IsValid()) {
-        view.staticPunctualShadowReady = graphExecuted ? context.staticPunctualShadowCache.publishedTileMask : 0;
-        view.staticPunctualShadowKeys = context.staticPunctualShadowCache.contentKeys;
+        view.staticPunctualShadowReady = graphExecuted ? out.staticPunctualShadowCache.publishedTileMask : 0;
+        view.staticPunctualShadowKeys = out.staticPunctualShadowCache.contentKeys;
     }
     if (view.staticShadowAtlas.IsValid()) {
         for (int index = 0; index < kMaxShadowCascades; ++index) {
-            view.shadowCascadeCaches[index].valid = graphExecuted && (context.staticShadowCache.readyMask & (1u << index));
-            view.shadowCascadeCaches[index].contentKey = context.staticShadowCache.contentKeys[index];
+            view.shadowCascadeCaches[index].valid = graphExecuted && (out.staticShadowCache.readyMask & (1u << index));
+            view.shadowCascadeCaches[index].contentKey = out.staticShadowCache.contentKeys[index];
         }
     }
 

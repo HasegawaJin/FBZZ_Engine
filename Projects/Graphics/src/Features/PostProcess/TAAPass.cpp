@@ -9,7 +9,7 @@
 #include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -23,7 +23,7 @@
 namespace fbzz::renderer {
 namespace {
 
-uint32_t TaaHistoryPhase(const RenderPassContext& context)
+uint32_t TaaHistoryPhase(const RenderViewInputs& context)
 {
     // 履歴の「位相」(何フレームで 1 周する履歴のうち、今フレームが何番目か) を返す。
     // 位相は frameStamp (フレーム通し番号) を履歴の枚数で割った余りで決まり、毎フレーム 0, 1, 2, ... と巡る。
@@ -44,7 +44,7 @@ bool SameTaaCamera(const math::Matrix4& previous, const math::Matrix4& current)
     return true;
 }
 
-bool PrepareTaaStaticView(RenderPassContext& context, RenderViewResources& view)
+bool PrepareTaaStaticView(RenderViewInputs& context, RenderViewResources& view)
 {
     // 「画面が静止しているか」を判定し、深度の記録 (前フレームと今フレームの深度の目印) を更新する。
     // 静止していると判断できれば、TAA は履歴をより強く信用して、ちらつきを抑えた滑らかな絵にできる。
@@ -73,7 +73,7 @@ bool PrepareTaaStaticView(RenderPassContext& context, RenderViewResources& view)
 
 } // namespace
 
-void TaaPass::Setup(PassBuilder& builder, const RenderPassContext& context) const
+void TaaPass::Setup(PassBuilder& builder, const RenderViewInputs& context) const
 {
     // レンダーグラフ (パスの読み書きから実行順を決める仕組み) への申告。
     // 読み書き: LDR (合成後の画像。履歴との混合結果で上書きする)。読む: HDR の深度、ブラックボード (他パスの結果の合図)、GBuffer、速度、位相履歴。
@@ -107,7 +107,7 @@ void TaaPass::Setup(PassBuilder& builder, const RenderPassContext& context) cons
     }
 }
 
-void TaaPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& context) const
+void TaaPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const
 {
     // 描画の前に必要な PSO (描画設定のまとまり) を要求する。TAA の描画先は複数枚 (MRT = Multiple Render Targets) なので、枚数ごとに別の PSO が要る。
     const auto& handles = context.handles;
@@ -134,7 +134,7 @@ void TaaPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContex
     sink.Add(request);
 }
 
-void TaaPass::Execute(PassResources& resources, RenderPassContext& context)
+void TaaPass::Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。履歴を準備し、画面の静止判定をして TAA を実行し、成功したら結果を最新の LDR として公開する。
     PrepareTaaProviderHistory(context, m_view);
@@ -156,7 +156,7 @@ void TaaPass::Execute(PassResources& resources, RenderPassContext& context)
     context.resourceRegistry.BindTarget(resname::LDR, output);
 }
 
-bool ExecuteTAAPass(RenderPassContext& ctx, bool staticView)
+bool ExecuteTAAPass(RenderViewInputs& ctx, bool staticView)
 {
     // TAA (Temporal Anti-Aliasing。時間方向のアンチエイリアス) パスの本体。
     // 画面にどう効くか: 毎フレームカメラをわずかにずらして描き (ジッター)、過去の絵と混ぜ合わせることで、輪郭のギザギザやちらつきを抑える。

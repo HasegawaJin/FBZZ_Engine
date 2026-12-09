@@ -5,7 +5,7 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterCausticsPass.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -131,7 +131,7 @@ struct CausticsResources final : IGpuResourceOwner {
 
 } // namespace
 
-void ExecuteCausticsPass(RenderPassContext& ctx)
+void ExecuteCausticsPass(RenderViewInputs& ctx)
 {
     // コースティクスのパス。水中の光の模様を、HDR バッファへ加算して描く。全画面の三角形で描き、画素ごとに、深度からワールド座標を復元して、水面を通った光が当たるかを計算する。
     const auto& owned = ctx.resources.Lifetime().AcquireOwnedSystem<CausticsResources>();
@@ -252,7 +252,7 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
 }
 
 
-void WaterCausticsPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
+void WaterCausticsPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
 {
     // HDR を読み書きし、影を読むことを宣言する。水の媒質や境界が計画されているときは、そのテクスチャの読み取りも宣言する。
     builder.ReadWrite(resname::HDR).Read(resname::SHADOW_MAP);
@@ -264,7 +264,7 @@ void WaterCausticsPass::Setup(PassBuilder& builder, const RenderPassContext& ctx
     }
 }
 
-void WaterCausticsPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void WaterCausticsPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // コースティクスの描画と、深度の複製で使う PSO を要求する。
     const auto& h = ctx.handles;
@@ -279,7 +279,7 @@ void WaterCausticsPass::RequestPipelines(PipelineRequestSink& sink, const Render
     sink.Add(depthCopy);
 }
 
-void WaterCausticsPass::Execute(PassResources&, RenderPassContext& ctx)
+void WaterCausticsPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // コースティクスの描画を実行する。
     ExecuteCausticsPass(ctx);

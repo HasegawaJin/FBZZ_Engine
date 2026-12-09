@@ -5,7 +5,8 @@
 #include "../../Fixtures/GraphicsQualityFixture.hpp"
 #include "../../../../Engine/src/Rendering/Passes/Debug/DebugPasses.hpp"
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
@@ -386,7 +387,8 @@ TEST_F(GraphicsQualityShaderTest, EditorDepthGridSharesModelJitterWhileOverlayRe
     scene::Scene source;
     r::RenderSettings settings;
     r::RenderPassHandles handles;
-    scene::RenderPassContext context{source, *m_bundle.renderer, *m_resources, m_camera, settings, target, ~0u, handles};
+    scene::RenderViewInputs context{source, *m_bundle.renderer, *m_resources, m_camera, settings, target, ~0u, handles};
+    renderer::RenderPassOutputs outputs;
     context.debugView.showGrid = true;
     context.resourceRegistry.BindTarget("HDR", target);
     context.resourceRegistry.BindTarget("Output", target);
@@ -395,7 +397,7 @@ TEST_F(GraphicsQualityShaderTest, EditorDepthGridSharesModelJitterWhileOverlayRe
         renderer::PassBuilder builder;
         pass.Setup(builder, context);
         renderer::PassResources accesses(context.resourceRegistry, builder.Accesses(), pass.Name());
-        pass.Execute(accesses, context);
+        pass.Execute(accesses, context, outputs);
     };
     r::DebugDraw contextDraw;
     context.debugDraw = &contextDraw;
@@ -845,7 +847,7 @@ TEST_F(GraphicsQualityShaderTest, MovingLaterSubmeshWritesVelocityWhenFirstSlotI
     handles.objectCB = objectCB;
     handles.advancedGraphicsCB = m_advanced;
     handles.velocityShader = shader;
-    r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, velocity, ~0u, handles}};
+    r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, velocity, ~0u, handles}};
     context.renderInputs = scene;
     context.frustumCullingEnabled = false;
     context.resourceRegistry.BindTarget("HDR", hdr);
@@ -858,7 +860,8 @@ TEST_F(GraphicsQualityShaderTest, MovingLaterSubmeshWritesVelocityWhenFirstSlotI
     r::PassBuilder builder;
     pass.Setup(builder, context);
     r::PassResources passResources(context.resourceRegistry, builder.Accesses(), "Velocity");
-    pass.Execute(passResources, context);
+    r::RenderPassOutputs outputs;
+    pass.Execute(passResources, context, outputs);
     End();
     std::vector<float> pixels;
     uint32_t width = 0, height = 0;

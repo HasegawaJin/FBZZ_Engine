@@ -46,12 +46,12 @@ struct ProjectRayQueryScene {
 /// @param[in,out] shared シーン間で BLAS/TLAS を再利用する GPU 資源の所有者。
 /// @param[in] requested 実際にレイ照会を行うパスを登録する場合に true。
 /// @return 準備状態と借用ハンドル。空集合は READY になり、TLAS の構築を省く。
-[[nodiscard]] FBZZ_GRAPHICS_API ProjectRayQueryScene PrepareProjectRayQueryScene(RenderPassContext& context,
+[[nodiscard]] FBZZ_GRAPHICS_API ProjectRayQueryScene PrepareProjectRayQueryScene(RenderViewInputs& context,
     CommonRenderResources& shared, bool requested);
 
 /// @param[in] context 描画方式・プロジェクトの要求・実験機能の許可を持つビュー。
 /// @return 当該ビューがレイ照会向けの変形・材質・LOD データを抽出するか。
-[[nodiscard]] FBZZ_GRAPHICS_API bool NeedsRaySceneInputs(const RenderPassContext& context);
+[[nodiscard]] FBZZ_GRAPHICS_API bool NeedsRaySceneInputs(const RenderViewInputs& context);
 
 struct RayDebugViewResources {
     ResourceHandle<TextureTag> output; ///< レイの交差診断画像を受け取る、このビューのテクスチャ。
@@ -64,25 +64,25 @@ struct RayDebugViewResources {
 
 [[nodiscard]] FBZZ_GRAPHICS_API bool IsRayDebugView(ViewMode mode);
 /// @note Enables shared point diffuse only for a typed finite b8 snapshot and live, dimension-correct irradiance/SH inputs.
-[[nodiscard]] FBZZ_GRAPHICS_API bool IsRayDiffuseIndirectReady(const RenderPassContext& context, const RenderViewResources& view);
+[[nodiscard]] FBZZ_GRAPHICS_API bool IsRayDiffuseIndirectReady(const RenderViewInputs& context, const RenderViewResources& view);
 /// @note 実験 RT のセッション許可なしでは資源を生成せず false。未対応 GPU / shader / 入力失敗でも false。
-[[nodiscard]] FBZZ_GRAPHICS_API bool PrepareRayDebugView(RenderPassContext& context,
+[[nodiscard]] FBZZ_GRAPHICS_API bool PrepareRayDebugView(RenderViewInputs& context,
     RenderViewResources& view, CommonRenderResources& shared);
 /// @pre PrepareRayDebugView が成功済み。outputName は当該ビューの LDR チェーン終端。
 FBZZ_GRAPHICS_API void BuildRayDebugPipeline(RenderPipeline& pipeline, RenderViewResources& view,
     CommonRenderResources& shared, ResourceManager& resources, std::string_view outputName);
 /// @note 保証済み PBR と滑らかな Hybrid 誘電体の被覆を確認し、未対応表面・照明・資源失敗では従来反射へ戻す。
 /// @note 実験 RT のセッション許可なしでは Scene 走査・AS 構築・専用資源生成を行わない。
-[[nodiscard]] FBZZ_GRAPHICS_API bool PrepareRayReflectionView(RenderPassContext& context,
+[[nodiscard]] FBZZ_GRAPHICS_API bool PrepareRayReflectionView(RenderViewInputs& context,
     RenderViewResources& view, CommonRenderResources& shared, const OpaqueRenderPlan& opaquePlan);
 /// @pre PrepareRayReflectionView が成功済み。GBuffer の書き込み後、DeferredLighting より前に登録する。
 FBZZ_GRAPHICS_API void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& view,
-    CommonRenderResources& shared, RenderPassContext& context);
+    CommonRenderResources& shared, RenderViewInputs& context);
 /// @note 初期 REFERENCE の静的 PBR・発光三角形・方向光・定数環境だけを許可する。
 /// @note 実験 RT のセッション許可なしでは Scene 走査・AS 構築・専用資源生成を行わない。
-[[nodiscard]] FBZZ_GRAPHICS_API bool PrepareRayPathView(RenderPassContext& context,
+[[nodiscard]] FBZZ_GRAPHICS_API bool PrepareRayPathView(RenderViewInputs& context,
     RenderViewResources& view, CommonRenderResources& shared);
 /// @pre PrepareRayPathView が成功済み。Raster 照明・TAA・HDR 拡張を登録しない。
-FBZZ_GRAPHICS_API void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& context,
+FBZZ_GRAPHICS_API void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderViewInputs& context,
     RenderViewResources& view, CommonRenderResources& shared, const ViewPipelineExtensions& extensions);
 } // namespace fbzz::renderer

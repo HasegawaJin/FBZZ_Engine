@@ -14,11 +14,12 @@
 #include <algorithm>
 #include <limits>
 #include <vector>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::renderer {
 namespace {
 
-void DrawParticleEmitter(const RenderParticleInput& emitter, RenderPassContext& context, particle_draw::ParticlePassScratch& scratch)
+void DrawParticleEmitter(const RenderParticleInput& emitter, RenderViewInputs& context, RenderPassOutputs& out, particle_draw::ParticlePassScratch& scratch)
 {
     // エミッター (粒子の発生源) 1 つを描く関数。レイヤー・カリング・描画数を確かめ、定数を更新して、GPU 粒子なら GPU 経路へ、CPU 粒子なら CPU 経路へ振り分ける。
     // このビューのカリングマスクに含まれないレイヤーのエミッターは描かない。
@@ -29,20 +30,20 @@ void DrawParticleEmitter(const RenderParticleInput& emitter, RenderPassContext& 
     // 描く粒子が無くても、GPU 粒子は動きだけ進める。
     if (emitter.drawCount <= 0) {
         if (emitter.gpu && emitter.simulate) {
-            particle_draw::TickGpuEmitter(emitter, {}, context, false);
+            particle_draw::TickGpuEmitter(emitter, {}, context, out, false);
         }
         return;
     }
 
-    ++context.statsTotalObjects;
+    ++out.statsTotalObjects;
     // エミッターの境界球が、他の物体に隠れて見えない (遮蔽カリング) なら描かない。ただし GPU 粒子は動きだけ進める。
     const float boundsRadius = emitter.boundsRadius > 0.0f
         ? emitter.boundsRadius + (std::max)(context.cullingBoundsPadding, 0.0f) : 0.0f;
     if (IsViewOccluded(context, emitter.boundsCenter, boundsRadius)) {
-        ++context.statsOcclusionCulled;
-        ++context.statsParticleCulled;
+        ++out.statsOcclusionCulled;
+        ++out.statsParticleCulled;
         if (emitter.gpu) {
-            particle_draw::TickGpuEmitter(emitter, {}, context, false);
+            particle_draw::TickGpuEmitter(emitter, {}, context, out, false);
         }
         return;
     }
@@ -55,15 +56,15 @@ void DrawParticleEmitter(const RenderParticleInput& emitter, RenderPassContext& 
 
     if (emitter.gpu) {
         particle_draw::RecaptureDistortionSource(emitter, context, scratch);
-        particle_draw::TickGpuEmitter(emitter, scratch.sceneColor, context);
+        particle_draw::TickGpuEmitter(emitter, scratch.sceneColor, context, out);
         return;
     }
-    particle_draw::DrawCpuParticleEmitter(emitter, context, scratch);
+    particle_draw::DrawCpuParticleEmitter(emitter, context, out, scratch);
 }
 
 } // namespace
 
-void ExecuteParticlePass(RenderPassContext& context)
+void ExecuteParticlePass(RenderViewInputs& context, RenderPassOutputs& out)
 {
     // パーティクル (粒子) を HDR バッファーへ描くパス。不透明な物体の後、透明物として描かれる。
     // 最初に、後続のパス (反応マスクや重なり表示) が同じ描画を再現できるよう、描画記録の置き場 (ブラックボード) を初期化する。
@@ -101,7 +102,7 @@ void ExecuteParticlePass(RenderPassContext& context)
     // すでにこの順に並んでいれば、並べ替えずにそのまま描く。
     if (std::is_sorted(emitters.begin(), emitters.end(), emitterBefore)) {
         for (const auto& emitter : emitters) {
-            DrawParticleEmitter(emitter, context, scratch);
+            DrawParticleEmitter(emitter, context, out, scratch);
         }
         return;
     }
@@ -116,11 +117,11 @@ void ExecuteParticlePass(RenderPassContext& context)
         return emitterBefore(*left, *right);
     });
     for (const auto* emitter : order) {
-        DrawParticleEmitter(*emitter, context, scratch);
+        DrawParticleEmitter(*emitter, context, out, scratch);
     }
 }
 
-void ParticlePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void ParticlePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // パーティクルで使う PSO を、描画前に作らせる関数。エミッターごとに使うシェーダーと PSO の組み合わせを調べて依頼する。
     if (!ctx.renderInputs || ctx.renderInputs->View().particles.empty()) {
@@ -178,7 +179,7 @@ void ParticlePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassC
     }
 }
 
-void ParticlePass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void ParticlePass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // パーティクルが読むもの (デカールの深度・影・ライト Cookie) と、読み書きするもの (HDR)、描画記録の書き込みを宣言する。
     builder.Read(resname::DECAL_DEPTH).Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP)
@@ -186,9 +187,9 @@ void ParticlePass::Setup(PassBuilder& builder, const RenderPassContext&) const
            .WriteBlackboard(bbkey::PARTICLE_VIEW_DRAWS);
 }
 
-void ParticlePass::Execute(PassResources&, RenderPassContext& ctx)
+void ParticlePass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // パス実行の入口。実処理は ExecuteParticlePass に任せる。
-    ExecuteParticlePass(ctx);
+    ExecuteParticlePass(ctx, out);
 }
 }

@@ -1,0 +1,113 @@
+/// @file    RenderPassOutputs.hpp
+/// @brief   パスが実行中に書き、呼び出し側 (組み立て・診断・テスト) が実行後に読む出力。
+/// @author  Hasegawa Jin
+/// @date    2026-12-09
+#pragma once
+#include <Graphics/Frame/Passes/Context/RenderFrameStats.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/RenderData/Effects/RenderSkinningInput.hpp>
+#include <Graphics/Frame/Constants/PunctualShadowConstantsCB.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
+#include <algorithm>
+#include <array>
+#include <cstdint>
+
+namespace fbzz::renderer {
+
+/// @brief スキニングの処理済み状態とバッチの記録結果。
+/// @note RenderPassOutputs が束ねる基底型の 1 つ。メンバー名は RenderViewInputs 時代と同じ。
+/// @see Docs/design/graphics-library.md
+struct RenderSkinningOutput {
+    bool skinningExecuted = false; ///< このビューの実行でスキニングパスを処理済みかどうか。
+    /// @note 明示的に有効化したワーカーは値だけを返す。実行記録はネイティブポインターや生成側の入力を借用しない。
+    RenderSkinningBatchReceipt skinningBatchReceipt; ///< 借用ネイティブ資源を持たない、スキニングバッチの記録結果。
+};
+
+/// @brief 平行光源の静的影キャッシュの、今回の実行で決まった結果。入力 (RenderShadowState::staticShadowCache) は変えない。
+struct StaticShadowCacheResult {
+    uint32_t readyMask = 0; ///< キャッシュから当該フレームへ公開できるカスケードのビット集合。
+    uint32_t updateMask = 0; ///< このフレームに再描画したカスケードのビット集合。
+    std::array<uint64_t, kMaxShadowCascades> contentKeys{}; ///< 次のフレームが照合するカスケード別のキャッシュ内容キー。
+};
+
+/// @brief 固定 Spot の静的影キャッシュの、今回の実行で決まった結果。入力 (RenderShadowState::staticPunctualShadowCache) は変えない。
+struct StaticPunctualShadowCacheResult {
+    uint32_t readyMask = 0; ///< 当該フレームに静的深度を復元する論理ビューのビット集合。
+    uint32_t publishedTileMask = 0; ///< 次フレームも使える物理タイルのビット集合。実行されなかったフレームは 0。
+    uint32_t updateMask = 0; ///< 当該フレームに静的深度を作り直した物理タイルのビット集合。
+    std::array<uint64_t, kMaxPunctualShadows> contentKeys{}; ///< 次のフレームが照合する物理タイル順の射影・キャスター内容キー。
+};
+
+/// @brief 静的影キャッシュの結果。
+/// @note RenderPassOutputs が束ねる基底型の 1 つ。
+struct RenderShadowOutputs {
+    StaticShadowCacheResult staticShadowCache; ///< 平行光源の静的影キャッシュの結果。
+    StaticPunctualShadowCacheResult staticPunctualShadowCache; ///< 固定 Spot の静的影キャッシュの結果。
+};
+
+/// @brief パスが実行中に書き、呼び出し側が実行後に読む結果。後段のパスは読まない (パス間の値はブラックボードへ)。
+/// @note 描画統計 (統計は加算するだけで依存ではないので、ブラックボードにしない)・スキニングの受領票・静的影キャッシュの結果を束ねる。
+/// @note 値でコピーできる。1 ビュー・1 フレームごとに作り、実行されなかったフレームは既定値 (0) のままになる。
+/// @note 撮影用の別ビュー (反射プローブなど) は、撮影ごとに新しく作って捨てる。本体の統計には加算されない。
+/// @see Docs/design/graphics-library.md
+struct RenderPassOutputs :
+    RenderFrameStats,
+    RenderSkinningOutput,
+    RenderShadowOutputs {};
+
+/// @brief 実行の前に、静的影キャッシュの内容キーを入力 (前フレームの値) から出力へ写す。
+/// @note パスは作り直したタイルのキーだけを上書きする。更新しないタイルが前のキーを保つには、この写しが要る。
+inline void SeedStaticShadowKeys(const RenderViewInputs& in, RenderPassOutputs& out)
+{
+    out.staticShadowCache.contentKeys = in.staticShadowCache.contentKeys;
+    out.staticPunctualShadowCache.contentKeys = in.staticPunctualShadowCache.contentKeys;
+}
+
+/// @note DrawCall 1 件が描く三角形数。
+/// @note indexCount=0 の非インデックス描画 (フルスクリーン三角形・SV_VertexID 生成ジオメトリ) は
+/// @note vertexCount を 3 で割る必要があり、加算側で毎回書き分けると数え間違いが起きる。
+[[nodiscard]] inline int DrawCallTriangleCount(const renderer::DrawCall& call)
+{
+    uint32_t perInstance = 0;
+    switch (call.topology) {
+    case renderer::PrimitiveTopology::TRIANGLE_LIST:
+        perInstance = (call.indexCount > 0 ? call.indexCount : call.vertexCount) / 3u;
+        break;
+    case renderer::PrimitiveTopology::TRIANGLE_STRIP:
+        perInstance = call.indexCount > 0 ? call.stripTriangleCount : (std::max)(call.vertexCount, 2u) - 2u;
+        break;
+    case renderer::PrimitiveTopology::LINE_LIST:
+        break;
+    }
+    return static_cast<int>(perInstance * (call.instanceCount > 0 ? call.instanceCount : 1u));
+}
+
+/// @note DrawCall 1 件が描く頂点数 (インスタンシングを含む)。
+/// @note インデックス描画では「メッシュのユニーク頂点数」を表示したいので vertexCount を
+/// @note 優先し、埋めていないパスのために indexCount へフォールバックする。
+[[nodiscard]] inline int DrawCallVertexCount(const renderer::DrawCall& call)
+{
+    const uint32_t perInstance = call.vertexCount > 0 ? call.vertexCount : call.indexCount;
+    return static_cast<int>(perInstance * (call.instanceCount > 0 ? call.instanceCount : 1u));
+}
+
+/// @note ジオメトリ系パス共通の Submit ラッパー。カメラ視点の描画統計を同時に加算する。
+/// @note Stats パネルは「実際に GPU へ投げた描画」の数値でなければ意味がない。各パスが
+/// @note このヘルパーを使うことで、パスを増やしても統計が自動的に追従する。
+inline void SubmitCounted(const RenderViewInputs& in, RenderPassOutputs& out, const renderer::DrawCall& call)
+{
+    in.commands.Submit(call, in.resources);
+    ++out.statsDrawCalls;
+    out.statsVertexCount   += DrawCallVertexCount(call);
+    out.statsTriangleCount += DrawCallTriangleCount(call);
+}
+
+/// @note シャドウマップ用 Submit ラッパー。光源視点の描画をカメラ統計と分けて集計する。
+inline void SubmitCountedShadow(const RenderViewInputs& in, RenderPassOutputs& out, const renderer::DrawCall& call)
+{
+    in.commands.Submit(call, in.resources);
+    ++out.statsShadowDrawCalls;
+    out.statsShadowTriangleCount += DrawCallTriangleCount(call);
+}
+
+}

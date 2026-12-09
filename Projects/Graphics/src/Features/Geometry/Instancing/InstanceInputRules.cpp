@@ -5,13 +5,13 @@
 #include "InstanceInputRules.hpp"
 #include "InstanceMaterialRules.hpp"
 #include "InstanceResidentSet.hpp"
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 
 namespace fbzz::renderer::instancing {
-bool HasValidInput(const RenderPassContext& ctx,const RenderInstanceInput& input)
+bool HasValidInput(const RenderViewInputs& ctx,const RenderInstanceInput& input)
 {
     // 配置物の入力が、描画できる条件を満たすかを調べる関数。LOD 数が 1 から 4、レイヤーが 0 から 31 でビューに含まれる、部品数が 1 から 64、配置数が 1048576 以下、各 LOD に部品が 1 つ以上ある、ことを調べる。
     if (!input.data) {
@@ -73,7 +73,7 @@ bool IsTerrainHiZCandidate(const RenderInstanceInput& input)
     // 地形の Hi-Z を使って遮蔽判定できる配置物かを調べる。選択だけの入力ではなく、配置数が GPU 判定の下限以上で、材質が条件を満たすもの。
     return !input.selectionOnly && input.data->placements.size()>=MIN_GPU_PLACEMENTS && HasHiZMaterials(input);
 }
-bool SupportsTerrainHiZMode(const RenderPassContext& ctx)
+bool SupportsTerrainHiZMode(const RenderViewInputs& ctx)
 {
     // 現在の設定が、地形 Hi-Z による遮蔽判定に対応するかを調べる。遮蔽カリングと GPU インスタンシング、GPU 一括カリングが有効で、ワイヤーフレームでなく、GPU が間接描画に対応し、描画モードが GPU 間接かメッシュシェーダーのときだけ true。
     const auto mode=ctx.settings.geometryDrawMode;

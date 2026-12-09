@@ -6,12 +6,12 @@
 
 #include <Graphics/Frame/View/Lighting/RenderEnvironment.hpp>
 
-namespace fbzz::scene { struct RenderPassContext; }
+namespace fbzz::scene { struct RenderViewInputs; }
 
 namespace fbzz::scene::environment_extraction_detail {
 
-renderer::RenderUnderwaterInput EvaluateUnderwaterInfo(const RenderPassContext& context);
-renderer::RenderCausticsInput FindCausticsSource(RenderPassContext& context);
-void ExtractCloud(RenderPassContext& context, renderer::RenderEnvironmentInput& environment);
+renderer::RenderUnderwaterInput EvaluateUnderwaterInfo(const RenderViewInputs& context);
+renderer::RenderCausticsInput FindCausticsSource(RenderViewInputs& context);
+void ExtractCloud(RenderViewInputs& context, renderer::RenderEnvironmentInput& environment);
 
 } // namespace fbzz::scene::environment_extraction_detail

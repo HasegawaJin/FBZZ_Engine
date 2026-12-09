@@ -11,6 +11,7 @@
 #include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include "../GeometryPipelineRequests.hpp"
 #include <Graphics/Frame/Constants/TrailConstantsCB.hpp>
 #include <Math/Scalar/MathUtils.hpp>
@@ -249,13 +250,13 @@ std::string_view TrailRenderPass::Name() const
     return "Trail";
 }
 
-void TrailRenderPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void TrailRenderPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // 軌跡のパスが、HDR バッファーを読み書き (重ねて描く) することを宣言する。
     builder.ReadWrite(resname::HDR).SetAutoTarget(resname::HDR);
 }
 
-void TrailRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void TrailRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 軌跡の PSO を、描画前に作らせる。軌跡が無ければ何もしない。
     if (!ctx.renderInputs || ctx.renderInputs->View().trails.empty()) {
@@ -267,7 +268,7 @@ void TrailRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPa
     }
 }
 
-void TrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
+void TrailRenderPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 軌跡 (トレイル) を HDR バッファーへ描くパス。軌跡ごとに頂点を作ってバッファーへ転送し、遠い順に並べ替えてから、まとめて提出する。透明物は奥から描かないと色が正しく混ざらないため。
     auto& renderer = ctx.commands;
@@ -305,9 +306,9 @@ void TrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
             low = {std::min(low.x, vertex.position.x), std::min(low.y, vertex.position.y), std::min(low.z, vertex.position.z)};
             high = {std::max(high.x, vertex.position.x), std::max(high.y, vertex.position.y), std::max(high.z, vertex.position.z)};
         }
-        ++ctx.statsTotalObjects;
+        ++out.statsTotalObjects;
         if (IsViewAabbOccluded(ctx, math::Matrix4::Identity(), low, high)) {
-            ++ctx.statsOcclusionCulled;
+            ++out.statsOcclusionCulled;
             continue;
         }
 
@@ -355,7 +356,7 @@ void TrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     });
 
     for (const auto& item : drawItems) {
-        SubmitCounted(ctx, item.drawCall);
+        SubmitCounted(ctx, out, item.drawCall);
     }
 }
 

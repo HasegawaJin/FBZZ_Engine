@@ -13,7 +13,8 @@
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Pipeline/Geometry/GeometryPipeline.hpp>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
@@ -173,8 +174,9 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                 const auto& currentSettings = viewIndex == 0 ? settings : secondSettings;
                 renderer::RenderPassHandles handles;
                 rendering.BindPassHandles(view, handles);
-                renderer::RenderPassContext context{{}, {device, resources, camera, currentSettings,
+                renderer::RenderViewInputs context{{}, {device, resources, camera, currentSettings,
                     outputs[viewIndex], ~0u, handles}};
+                renderer::RenderPassOutputs outputs;
                 context.experimentalFeaturesEnabled = true;
                 context.renderInputs = scene;
                 const bool gbufferDisabled = viewIndex == 0 && frame == 4;
@@ -210,7 +212,7 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                 EXPECT_TRUE(context.externalReflectionResolvePlanned);
                 EXPECT_EQ(context.IsScreenFirstReflectionPlanned(), expectedSsr);
                 EXPECT_FALSE(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED));
-                ASSERT_TRUE(view.pipeline.Execute(context));
+                ASSERT_TRUE(view.pipeline.Execute(context, outputs));
                 EXPECT_EQ(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED), expectedRay);
                 EXPECT_EQ(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED), expectedSsr);
                 if (gbufferDisabled) {
@@ -353,8 +355,9 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         renderer::Camera sceneCamera;
         renderer::RenderPassHandles handles;
         renderer::RenderPassHandles sceneHandles;
-        renderer::RenderPassContext context{{}, {device, resources, camera, settings, gameOutput, ~0u, handles}};
-        renderer::RenderPassContext sceneContext{{}, {device, resources, sceneCamera, sceneSettings,
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, gameOutput, ~0u, handles}};
+        renderer::RenderPassOutputs outputs;
+        renderer::RenderViewInputs sceneContext{{}, {device, resources, sceneCamera, sceneSettings,
             sceneOutput, ~0u, sceneHandles}};
         context.experimentalFeaturesEnabled = true;
         sceneContext.experimentalFeaturesEnabled = true;
@@ -401,7 +404,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
             EXPECT_EQ(renderer::RayTracingView(gameView).path.constantsData.sampleBase, frame);
             EXPECT_EQ(renderer::RayTracingView(gameView).path.constantsData.resetHistory, frame == 0 ? 1u : 0u);
             EXPECT_EQ(renderer::RayTracingView(sceneView).path.history.GetSampleCount(), 0u);
-            ASSERT_TRUE(gameView.pipeline.Execute(context));
+            ASSERT_TRUE(gameView.pipeline.Execute(context, outputs));
             device.SetRenderTarget({}, resources);
             device.EndFrame();
             EXPECT_EQ(renderer::RayTracingView(gameView).path.history.GetSampleCount(), frame + 1);
@@ -494,7 +497,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
             EXPECT_EQ(renderer::RayTracingView(gameView).path.constantsData.deltaLightCount, 1u);
             EXPECT_EQ(renderer::RayTracingView(gameView).path.constantsData.sampleBase, frame == 1 ? 1u : 0u);
             EXPECT_FLOAT_EQ(renderer::RayTracingView(gameView).path.constantsData.lightRadiance.x, 0);
-            ASSERT_TRUE(gameView.pipeline.Execute(context));
+            ASSERT_TRUE(gameView.pipeline.Execute(context, outputs));
             device.SetRenderTarget({}, resources);
             device.EndFrame();
         }
@@ -637,7 +640,8 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
 
         renderer::Camera camera;
         renderer::RenderPassHandles handles;
-        renderer::RenderPassContext context{{}, {device, resources, camera, settings, outputB, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, outputB, ~0u, handles}};
+        renderer::RenderPassOutputs outputs;
         context.width = viewA.width;
         context.height = viewA.height;
         context.outputWidth = viewA.nativeWidth;
@@ -690,7 +694,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             // このパスは GPU work を記録せず登録の経路だけを確認する。AS build / trace は RayTracingTests が担う。
             resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
-            const bool typedPassSucceeded = typedPipeline.Execute(context);
+            const bool typedPassSucceeded = typedPipeline.Execute(context, outputs);
             device.SetRenderTarget({}, resources);
             device.EndFrame();
             EXPECT_TRUE(typedPassSucceeded && typedPassRan);
@@ -792,7 +796,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             device.BeginFrame();
             device.SetRenderTarget(viewA.hdr, resources);
             device.Clear({9, 0, 0, 1});
-            EXPECT_TRUE(viewA.pipeline.Execute(context));
+            EXPECT_TRUE(viewA.pipeline.Execute(context, outputs));
             device.SetRenderTarget({}, resources);
             device.EndFrame();
             const auto& pathProfiles = viewA.pipeline.LastReport().profiles;

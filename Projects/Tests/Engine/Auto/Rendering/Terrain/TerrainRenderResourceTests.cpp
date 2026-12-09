@@ -11,7 +11,7 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
 #include <Engine/Rendering/Extraction/Terrain/RenderTerrainExtractor.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/RHI/Resources/Buffers/IStructuredBuffer.hpp>
@@ -237,7 +237,7 @@ protected:
         settings.rasterGeometryMode = rasterMode;
         settings.geometryDrawMode = drawMode;
         renderer::RenderPassHandles handles;
-        scene::RenderPassContext context(scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderViewInputs context(scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
         renderer::EffectRenderInputs output;
         scene::CollectTerrainInputs(context, output);
         return std::move(output.terrains);

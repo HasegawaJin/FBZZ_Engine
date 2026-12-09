@@ -8,7 +8,7 @@
 
 namespace fbzz::renderer {
 class ResourceManager;
-struct RenderPassContext;
+struct RenderViewInputs;
 struct RenderReflectionProbeInput;
 
 struct ReflectionProbeResources {
@@ -27,6 +27,6 @@ struct ReflectionProbeResources {
     /// @param[in,out] context 現在のビューで描画・資源生成に使う文脈。
     /// @param[in] input 捕捉位置・解像度・空の設定。描画先はこの所有者が決める。
     /// @return 失敗時は false。以前の公開資源とその世代を保持する。
-    FBZZ_GRAPHICS_API bool Update(RenderPassContext& context, RenderReflectionProbeInput input);
+    FBZZ_GRAPHICS_API bool Update(RenderViewInputs& context, RenderReflectionProbeInput input);
 };
 }

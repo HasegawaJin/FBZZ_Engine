@@ -1,5 +1,5 @@
-/// @file    RenderPassContextNarrowingTests.cpp
-/// @brief   RenderPassContext が IRenderer 全体を公開せず、狭い窓口だけを持つことをコンパイル時に固定する。
+/// @file    RenderViewInputsNarrowingTests.cpp
+/// @brief   RenderViewInputs が IRenderer 全体を公開せず、狭い窓口だけを持つことをコンパイル時に固定する。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
 ///
@@ -7,7 +7,7 @@
 /// @note 実行時の検査は、4 つの窓口が構築に渡した 1 つのデバイスを指すことだけを見る。
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/RHI/IRenderContext.hpp>
 #include <Graphics/RHI/IRenderResourceFactory.hpp>
@@ -35,7 +35,7 @@ concept CanControlFrame = requires(T& value) { value.BeginFrame(); };
 template <typename T>
 concept CanRecordProfilerView = requires(T& value) { value.GpuProfEndRecordedView(); };
 
-static_assert(!HasRendererMember<r::RenderPassContext>, "RenderPassContext must not expose the whole IRenderer");
+static_assert(!HasRendererMember<r::RenderViewInputs>, "RenderViewInputs must not expose the whole IRenderer");
 static_assert(!HasRendererMember<r::RenderPassBinding>, "RenderPassBinding must not expose the whole IRenderer");
 static_assert(!HasDeviceMember<r::RenderPassBinding>, "the Graphics pass context holds no device reference");
 static_assert(std::is_same_v<decltype(r::RenderPassBinding::commands), r::IRenderContext&>);
@@ -46,13 +46,13 @@ static_assert(!std::is_convertible_v<r::IRenderContext&, r::IRenderer&>);
 static_assert(!CanControlFrame<r::IRenderContext>, "frame control stays in the composition layer");
 static_assert(!CanRecordProfilerView<r::IRenderContext>, "profiler view setup stays in the composition layer");
 
-TEST(RenderPassContextNarrowing, NarrowHandlesPointAtTheConstructedDevice) {
+TEST(RenderViewInputsNarrowing, NarrowHandlesPointAtTheConstructedDevice) {
     tk::ResourceTrackingRenderer device;
     r::ResourceManager resources(device);
     r::Camera camera;
     r::RenderSettings settings;
     r::RenderPassHandles handles;
-    r::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
+    r::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
     EXPECT_EQ(static_cast<const void*>(&context.commands), static_cast<const void*>(static_cast<r::IRenderContext*>(&device)));
     EXPECT_EQ(static_cast<const void*>(&context.info), static_cast<const void*>(static_cast<const r::IRendererInfo*>(&device)));
     EXPECT_EQ(static_cast<const void*>(&context.resourceOps),

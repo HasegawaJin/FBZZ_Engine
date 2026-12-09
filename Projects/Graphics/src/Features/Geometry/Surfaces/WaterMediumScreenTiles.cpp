@@ -86,7 +86,7 @@ namespace {
 }
 }
 
-bool BuildScreenTileRows(const RenderPassContext& ctx, const std::vector<BodyCandidate>& bodies,
+bool BuildScreenTileRows(const RenderViewInputs& ctx, const std::vector<BodyCandidate>& bodies,
     ScreenTileRows& rows)
 {
     // 水中の媒質が影響する画面上のタイルを、行ごとのビットの集合 (rows) として作る。後のシェーダーが、影響の無いタイルでは媒質の計算を省くために使う。作れなかったときは偽を返す。

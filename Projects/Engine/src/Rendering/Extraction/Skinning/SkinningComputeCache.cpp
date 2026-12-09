@@ -17,6 +17,7 @@
 #include <limits>
 #include <unordered_map>
 #include <unordered_set>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::scene {
 
@@ -261,18 +262,18 @@ void RecordDeferredSkinningDispatches(renderer::ResourceManager& resources, uint
     stats.vertices += vertices;
 }
 
-void AccumulateSkinningFrameStats(RenderPassContext& context)
+void AccumulateSkinningFrameStats(RenderViewInputs& context, renderer::RenderPassOutputs& out)
 {
     FrameSkinningStats& stats = System(context.resources).m_frameStats;
-    stats.dispatches += context.statsSkinningDispatchCount;
-    stats.vertices += context.statsSkinningVertexCount;
-    stats.uploads += context.statsSkinningPaletteUploads;
-    stats.bytes += context.statsSkinningPaletteUploadBytes;
+    stats.dispatches += out.statsSkinningDispatchCount;
+    stats.vertices += out.statsSkinningVertexCount;
+    stats.uploads += out.statsSkinningPaletteUploads;
+    stats.bytes += out.statsSkinningPaletteUploadBytes;
     // ビューごとに、先行するビューで準備して再利用した分も含め、エンジンの同一フレーム内の実処理を報告する。
-    context.statsSkinningDispatchCount = stats.dispatches;
-    context.statsSkinningVertexCount = stats.vertices;
-    context.statsSkinningPaletteUploads = stats.uploads;
-    context.statsSkinningPaletteUploadBytes = stats.bytes;
+    out.statsSkinningDispatchCount = stats.dispatches;
+    out.statsSkinningVertexCount = stats.vertices;
+    out.statsSkinningPaletteUploads = stats.uploads;
+    out.statsSkinningPaletteUploadBytes = stats.bytes;
 }
 
 }

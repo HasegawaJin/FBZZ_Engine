@@ -6,7 +6,7 @@
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Resources/PassResources.hpp>
 #include <Graphics/RHI/IRenderContext.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -29,7 +29,7 @@ std::string_view NavMeshDebugPass::Name() const
     return "NavMeshDebug";
 }
 
-void NavMeshDebugPass::Setup(renderer::PassBuilder& builder, const RenderPassContext&) const
+void NavMeshDebugPass::Setup(renderer::PassBuilder& builder, const RenderViewInputs&) const
 {
     // 描き先の束縛はフレームワークが行う (SetAutoTarget)。
     builder.ReadWrite(renderer::resname::HDR).SetAutoTarget(renderer::resname::HDR);
@@ -182,7 +182,7 @@ void DrawVisionFan(renderer::DebugDraw& draw, const math::Vector3& origin,
 }
 
 /// @note 何も描かないと「ベイクしていない」と「ベイクしたが空だった」が同じ絵になる。
-void DrawSurfacePlaceholder(RenderPassContext& ctx, EntityID eid,
+void DrawSurfacePlaceholder(RenderViewInputs& ctx, EntityID eid,
                             const NavMeshSurfaceComponent& surface, const GameObject& go)
 {
     math::Vector4 color = { 1.0f, 0.55f, 0.05f, 0.85f };
@@ -204,7 +204,7 @@ void DrawSurfacePlaceholder(RenderPassContext& ctx, EntityID eid,
     ctx.debugDraw->Box(go.transform.worldPosition, surface.size * 0.5f, color);
 }
 
-void DrawPolygons(RenderPassContext& ctx, const NavMeshSurfaceComponent& surface,
+void DrawPolygons(RenderViewInputs& ctx, const NavMeshSurfaceComponent& surface,
                   NavMeshDrawMode mode, const math::Vector3& cameraPos, float maxDistanceSq)
 {
     const NavMesh& navMesh = surface.navMesh;
@@ -274,7 +274,7 @@ void DrawPolygons(RenderPassContext& ctx, const NavMeshSurfaceComponent& surface
     }
 }
 
-void DrawVoxelGrid(RenderPassContext& ctx, const NavMeshBakeDebugGrid& grid,
+void DrawVoxelGrid(RenderViewInputs& ctx, const NavMeshBakeDebugGrid& grid,
                    const math::Vector3& cameraPos, float maxDistance)
 {
     const float radius = std::min(maxDistance <= 0.0f ? kVoxelMaxDistance : maxDistance,
@@ -322,12 +322,12 @@ void DrawVoxelGrid(RenderPassContext& ctx, const NavMeshBakeDebugGrid& grid,
 
 } // namespace
 
-bool NavMeshDebugPass::IsEnabled(const RenderPassContext& ctx) const
+bool NavMeshDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     return ctx.debugView.showNavMesh || ctx.debugView.showNavSensors;
 }
 
-void NavMeshDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void NavMeshDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     // TAA 前の HDR 深度と同じ射影を使い、遮蔽と履歴の標本位置を揃える。
     const auto viewProjection = renderer::MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);

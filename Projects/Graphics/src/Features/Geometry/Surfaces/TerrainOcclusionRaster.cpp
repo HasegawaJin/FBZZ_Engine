@@ -10,7 +10,7 @@
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
 #include <Graphics/Frame/Culling/OcclusionCuller.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <algorithm>
@@ -26,7 +26,7 @@ namespace {
 /// @note 穴のないパッチの全表面が正面を向く場合だけ、投影境界の kernel 内にある矩形を使う。
 /// @note 矩形の深度は全表面より遠い。内部 tessellation の継ぎ目に生じる未被覆セルを遮蔽漏れにしない。
 /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d11/conservative-rasterization Underestimated coverage.
-bool RasterTerrainKernel(RenderPassContext& ctx, const RenderTerrainPatch& patch, const math::Matrix4& world,
+bool RasterTerrainKernel(RenderViewInputs& ctx, const RenderTerrainPatch& patch, const math::Matrix4& world,
     std::span<const uint16_t> indices, const math::Matrix4& view, const math::Matrix4& projection,
     const math::Matrix4& inverseView)
 {
@@ -183,7 +183,7 @@ bool RasterTerrainKernel(RenderPassContext& ctx, const RenderTerrainPatch& patch
 }
 } // namespace
 
-void RasterTerrainOccluders(RenderPassContext& ctx)
+void RasterTerrainOccluders(RenderViewInputs& ctx)
 {
     // 地形を、CPU の遮蔽用の深度画像へ書き込む。後でメッシュが手前の地形に隠れているかの判定に使われる。ビューの準備 (PrepareViewOcclusion) の中で呼ばれる。
     if (!ctx.renderInputs || !ctx.occlusionCuller || !ctx.occlusionCullingEnabled || ctx.settings.IsWireframe()) {

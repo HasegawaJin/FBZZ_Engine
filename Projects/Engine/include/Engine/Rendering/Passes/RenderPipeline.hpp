@@ -5,7 +5,8 @@
 #pragma once
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
 #include <Engine/Rendering/Passes/IRenderPass.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <type_traits>
 #include <utility>
 
@@ -17,7 +18,7 @@ class RenderPipeline final {
     class HostPass final : public renderer::IRenderPass {
     public:
         template<typename... Args>
-        HostPass(RenderPassContext& context, Args&&... args)
+        HostPass(RenderViewInputs& context, Args&&... args)
             : m_context(context), m_pass(std::forward<Args>(args)...) {}
 
         /// @brief Scene パスの名前をそのまま返す。
@@ -25,31 +26,32 @@ class RenderPipeline final {
         /// @brief Scene パスのカリング可否をそのまま返す。
         bool AllowCulling() const override { return m_pass.AllowCulling(); }
         /// @brief Graphics 側の文脈は使わず、結び付けた Scene 文脈で有効判定する。
-        bool IsEnabled(const renderer::RenderPassContext&) const override { return m_pass.IsEnabled(m_context); }
+        bool IsEnabled(const renderer::RenderViewInputs&) const override { return m_pass.IsEnabled(m_context); }
 
         /// @brief Graphics 側の文脈を捨て、結び付けた Scene 文脈で Setup を呼ぶ。
         /// @param[in,out] builder 読み書きの申告先。
-        void Setup(renderer::PassBuilder& builder, const renderer::RenderPassContext&) const override
+        void Setup(renderer::PassBuilder& builder, const renderer::RenderViewInputs&) const override
         {
             m_pass.Setup(builder, m_context);
         }
 
-        /// @brief Graphics 側の文脈を捨て、結び付けた Scene 文脈で Execute を呼ぶ。
+        /// @brief Graphics 側の入力は捨て、結び付けた Scene 入力で Execute を呼ぶ。出力は Graphics 側から受け取ったものをそのまま渡す。
         /// @param[in,out] resources 申告済みの資源の窓口。
-        void Execute(renderer::PassResources& resources, renderer::RenderPassContext&) override
+        /// @param[in,out] out パスの出力の書き込み先。
+        void Execute(renderer::PassResources& resources, renderer::RenderViewInputs&, renderer::RenderPassOutputs& out) override
         {
-            m_pass.Execute(resources, m_context);
+            m_pass.Execute(resources, m_context, out);
         }
 
     private:
-        RenderPassContext& m_context; ///< このビューの登録から実行完了まで有効な Scene 文脈。
+        RenderViewInputs& m_context; ///< このビューの登録から実行完了まで有効な Scene 文脈。
         T m_pass; ///< Scene 側の描画処理を所有する。
     };
 
 public:
     /// @param[in,out] pipeline ビューが所有するパイプライン。Plan と描画先のキャッシュを保持する。
     /// @param[in,out] context 登録したパスが使う文脈。この登録スコープより長く生存すること。
-    RenderPipeline(renderer::RenderPipeline& pipeline, RenderPassContext& context)
+    RenderPipeline(renderer::RenderPipeline& pipeline, RenderViewInputs& context)
         : m_pipeline(pipeline), m_context(context) {}
     FBZZ_ENGINE_API ~RenderPipeline();
     RenderPipeline(const RenderPipeline&) = delete;
@@ -93,7 +95,7 @@ public:
 
 private:
     renderer::RenderPipeline& m_pipeline; ///< ビューの永続パイプライン。登録したパスのみスコープ終了時に破棄する。
-    RenderPassContext& m_context; ///< このビューでスクリプトと描画パスが参照する文脈。
+    RenderViewInputs& m_context; ///< このビューでスクリプトと描画パスが参照する文脈。
 };
 
 } // namespace fbzz::scene

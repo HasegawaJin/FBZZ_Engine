@@ -15,7 +15,7 @@
 namespace fbzz::renderer {
 
 /// @brief カメラ視点・影・スキニング・粒子の描画統計。パスは SubmitCounted() 経由で集計する。
-/// @note RenderPassContext が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
+/// @note RenderPassOutputs が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
 /// @see Docs/design/graphics-library.md
 struct RenderFrameStats {
     /// @note カメラ視点で実際に発行した描画の統計。

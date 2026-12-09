@@ -16,9 +16,10 @@ struct Mesh;
 namespace buffer_state_detail { class BufferStateReadScope; }
 }
 
+namespace fbzz::renderer { struct RenderPassOutputs; }
 namespace fbzz::scene {
 struct AnimationSkinningCpuRow;
-struct RenderPassContext;
+struct RenderViewInputs;
 
 namespace skinning_cache_detail {
 
@@ -50,7 +51,7 @@ void RetainSkinningSource(renderer::ResourceManager& resources, const renderer::
     const std::vector<math::Matrix4>& matrices, AnimationSkinningCpuRow* trace);
 
 void RecordDeferredSkinningDispatches(renderer::ResourceManager& resources, uint32_t dispatches, uint64_t vertices);
-void AccumulateSkinningFrameStats(RenderPassContext& context);
+void AccumulateSkinningFrameStats(RenderViewInputs& context, renderer::RenderPassOutputs& out);
 
 }
 }

@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include "DebugPasses.hpp"
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -96,7 +96,7 @@ std::string_view AnimatorDebugPass::Name() const
     return "AnimatorDebug";
 }
 
-bool AnimatorDebugPass::IsEnabled(const RenderPassContext& ctx) const
+bool AnimatorDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     if (!ctx.debugView.showSkeleton) {
         return false;
@@ -104,7 +104,7 @@ bool AnimatorDebugPass::IsEnabled(const RenderPassContext& ctx) const
     return !ctx.debugView.skeletonSelectedOnly || !ctx.settings.selectedObjects.empty();
 }
 
-void AnimatorDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void AnimatorDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
 

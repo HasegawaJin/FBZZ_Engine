@@ -65,7 +65,7 @@ std::shared_ptr<const RenderExtensionSnapshot> RenderExtensionRegistry::Acquire(
     return m_snapshot;
 }
 
-bool RenderExtensionRegistry::NeedsSceneInputs(const renderer::RenderPassContext& context) const
+bool RenderExtensionRegistry::NeedsSceneInputs(const renderer::RenderViewInputs& context) const
 {
     const auto snapshot = Acquire();
     for (const auto& extension : snapshot->extraction) {

@@ -7,6 +7,7 @@
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include "../GeometryPipelineRequests.hpp"
 
 namespace fbzz::renderer {
@@ -17,13 +18,13 @@ std::string_view MeshTrailRenderPass::Name() const
     return "MeshTrail";
 }
 
-void MeshTrailRenderPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void MeshTrailRenderPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // メッシュの残像 (動く物体の軌跡のコピー) は HDR バッファーへ重ねて描く。
     builder.ReadWrite(resname::HDR).SetAutoTarget(resname::HDR);
 }
 
-void MeshTrailRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void MeshTrailRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 残像に使う PSO を、描画前に作らせる。
     if (!ctx.renderInputs || ctx.renderInputs->View().meshTrails.empty()) {
@@ -45,7 +46,7 @@ void MeshTrailRenderPass::RequestPipelines(PipelineRequestSink& sink, const Rend
     }
 }
 
-void MeshTrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
+void MeshTrailRenderPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // メッシュの残像を 1 つずつ HDR バッファーへ描くパス。
     auto& resources = ctx.resources;
@@ -69,14 +70,14 @@ void MeshTrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
         if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
             continue;
         }
-        ++ctx.statsTotalObjects;
+        ++out.statsTotalObjects;
 
         // 正の境界球がある残像だけにワールド空間のカリング余白を足す。
         const float paddedBoundsRadius = input.boundsRadius > 0.0f
             ? input.boundsRadius + std::max(ctx.cullingBoundsPadding, 0.0f)
             : 0.0f;
         if (IsViewOccluded(ctx, input.boundsCenter, paddedBoundsRadius)) {
-            ++ctx.statsOcclusionCulled;
+            ++out.statsOcclusionCulled;
             continue;
         }
 
@@ -102,7 +103,7 @@ void MeshTrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
         call.constantBuffers[cb::MESHTRAIL] = input.colorBuffer;
         call.constantBuffers[cb::SKINNING] = input.skin;
         call.textures[srv::ALBEDO] = input.texture;
-        SubmitCounted(ctx, call);
+        SubmitCounted(ctx, out, call);
     }
 }
 

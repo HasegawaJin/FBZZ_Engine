@@ -4,7 +4,7 @@
 /// @date    2026-12-07
 #pragma once
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
@@ -51,7 +51,7 @@ struct WaterDrawResources final : IGpuResourceOwner {
     /// @param[in,out] ctx 描画パスの文脈。メインカメラ・TAA ジッター・設定を読み、資源の更新を行う。
     /// @param[in] cameraOverride 別カメラで描くときのカメラ。nullptr ならメインカメラ。
     /// @note 別カメラのときはジッター・画面空間反射・診断表示を適用しない。
-    void UpdateCamera(RenderPassContext& ctx, const Camera* cameraOverride = nullptr) const;
+    void UpdateCamera(RenderViewInputs& ctx, const Camera* cameraOverride = nullptr) const;
 
     /// @brief appearance が標準の水面シェーダーと同じファイルを指すか調べる。
     /// @param[in,out] resources シェーダーの取得に使う資源管理。
@@ -66,7 +66,7 @@ struct WaterDrawResources final : IGpuResourceOwner {
     /// @param[in] shader 描画に使うシェーダー。
     /// @param[in] state 描画に使う PSO 記述。
     /// @param[in] target 描画先。無効なら何もしない。
-    static void RequestSurfacePipeline(PipelineRequestSink& sink, const RenderPassContext& ctx,
+    static void RequestSurfacePipeline(PipelineRequestSink& sink, const RenderViewInputs& ctx,
         ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> state,
         ResourceHandle<RenderTargetTag> target);
 };

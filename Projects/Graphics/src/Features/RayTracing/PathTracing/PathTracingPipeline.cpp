@@ -29,7 +29,7 @@
 namespace fbzz::renderer {
 namespace {
 
-RayPathLighting MakePathLighting(const RenderPassContext& context)
+RayPathLighting MakePathLighting(const RenderViewInputs& context)
 {
     RayPathLighting result;
     const auto& light = context.Lighting().lightData;
@@ -84,7 +84,7 @@ void AppendGameWords(std::vector<uint32_t>& key, const T& value)
     key.insert(key.end(), words.begin(), words.end());
 }
 
-bool PrepareGameResources(RenderPassContext& context, RenderViewResources& view, CommonRenderResources& shared)
+bool PrepareGameResources(RenderViewInputs& context, RenderViewResources& view, CommonRenderResources& shared)
 {
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);
@@ -224,7 +224,7 @@ bool PrepareGameResources(RenderPassContext& context, RenderViewResources& view,
 
 }
 
-bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, CommonRenderResources& shared)
+bool PrepareRayPathView(RenderViewInputs& context, RenderViewResources& view, CommonRenderResources& shared)
 {
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);
@@ -475,7 +475,7 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, C
     return true;
 }
 
-void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& context,
+void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderViewInputs& context,
     RenderViewResources& view, CommonRenderResources& shared, const ViewPipelineExtensions& extensions)
 {
     auto& rayView = RayTracingView(view);

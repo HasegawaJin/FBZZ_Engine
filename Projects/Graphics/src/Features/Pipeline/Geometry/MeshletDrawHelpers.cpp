@@ -10,6 +10,7 @@
 #include <Graphics/RHI/Shaders/IShader.hpp>
 #include <Graphics/RHI/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include "../../../RHI/Commands/GpuCullDrawQueue.hpp"
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Math/Geometry/Frustum.hpp>
@@ -726,7 +727,7 @@ bool TryPrepareMeshletDraw(ResourceManager& resources, const IRendererInfo& info
 
 namespace {
 
-bool QueueCompactedMeshletDraw(RenderPassContext& ctx, const DrawCall& draw, MeshletDrawPass pass,
+bool QueueCompactedMeshletDraw(RenderViewInputs& ctx, const DrawCall& draw, MeshletDrawPass pass,
     const DrawCall& fallback, const MeshletClusterInstances* instances)
 {
     // GPU 側で「見えるメッシュレットだけ」を選び出し (コンパクション)、その数だけ間接描画 (描く数を GPU が決める描画) する、2 段の処理を積む。
@@ -788,22 +789,22 @@ bool QueueCompactedMeshletDraw(RenderPassContext& ctx, const DrawCall& draw, Mes
     return true;
 }
 
-void CountMeshletDraw(RenderPassContext& ctx, const DrawCall& draw, MeshletDrawPass pass)
+void CountMeshletDraw(RenderViewInputs& ctx, RenderPassOutputs& out, const DrawCall& draw, MeshletDrawPass pass)
 {
     // 描画の統計 (描画命令数・頂点数・三角形数、または影用の数) を加算する。
     if (pass == MeshletDrawPass::GBUFFER) {
-        ++ctx.statsDrawCalls;
-        ctx.statsVertexCount += DrawCallVertexCount(draw);
-        ctx.statsTriangleCount += DrawCallTriangleCount(draw);
+        ++out.statsDrawCalls;
+        out.statsVertexCount += DrawCallVertexCount(draw);
+        out.statsTriangleCount += DrawCallTriangleCount(draw);
     } else {
-        ++ctx.statsShadowDrawCalls;
-        ctx.statsShadowTriangleCount += DrawCallTriangleCount(draw);
+        ++out.statsShadowDrawCalls;
+        out.statsShadowTriangleCount += DrawCallTriangleCount(draw);
     }
 }
 
 } // namespace
 
-ResourceHandle<ConstantBufferTag> MeshletWindFrame(RenderPassContext& ctx)
+ResourceHandle<ConstantBufferTag> MeshletWindFrame(RenderViewInputs& ctx)
 {
     // メッシュレット描画で風の揺れに使う時間の定数バッファを返す。フレームごとに 1 回だけ時間を書き込み、同じフレームの描画で共有する。
     auto& resources = ctx.resources;
@@ -836,21 +837,21 @@ void RequestMeshletPipeline(PipelineRequestSink& sink, ResourceManager& resource
     sink.Add(request);
 }
 
-void SubmitMeshletDraw(RenderPassContext& ctx, const DrawCall& draw, MeshletDrawPass pass)
+void SubmitMeshletDraw(RenderViewInputs& ctx, RenderPassOutputs& out, const DrawCall& draw, MeshletDrawPass pass)
 {
     // メッシュレットの描画を送る。GPU 側の選別が使えればそれを積み、使えなければ通常の描画として送る (GBuffer か影かで統計の数え方が異なる)。
     if (QueueCompactedMeshletDraw(ctx, draw, pass, draw, nullptr)) {
-        CountMeshletDraw(ctx, draw, pass);
+        CountMeshletDraw(ctx, out, draw, pass);
     }
     else if (pass == MeshletDrawPass::GBUFFER) {
-        SubmitCounted(ctx, draw);
+        SubmitCounted(ctx, out, draw);
     }
     else {
-        SubmitCountedShadow(ctx, draw);
+        SubmitCountedShadow(ctx, out, draw);
     }
 }
 
-bool TrySubmitInstancedClusterDraw(RenderPassContext& ctx, const MeshletDrawRequest& request, const DrawCall& indexedDraw)
+bool TrySubmitInstancedClusterDraw(RenderViewInputs& ctx, RenderPassOutputs& out, const MeshletDrawRequest& request, const DrawCall& indexedDraw)
 {
     const auto& item = request.item;
     const auto& instances = *request.instances;
@@ -869,7 +870,7 @@ bool TrySubmitInstancedClusterDraw(RenderPassContext& ctx, const MeshletDrawRequ
     if (!QueueCompactedMeshletDraw(ctx, draw, request.pass, indexedDraw, &instances)) {
         return false;
     }
-    CountMeshletDraw(ctx, indexedDraw, request.pass);
+    CountMeshletDraw(ctx, out, indexedDraw, request.pass);
     return true;
 }
 

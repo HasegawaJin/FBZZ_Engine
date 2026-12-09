@@ -162,7 +162,7 @@ renderer::RenderLightProbeInput MakeProbeInput(EntityID owner, const LightProbeV
     return input;
 }
 
-void BakeVolumeProbes(RenderPassContext& context, const GameObject& owner, LightProbeVolumeComponent& volume,
+void BakeVolumeProbes(RenderViewInputs& context, const GameObject& owner, LightProbeVolumeComponent& volume,
     const ProbeBounds& bounds, const renderer::AdvancedGraphicsCB& mainData)
 {
     auto& resources = context.resources;
@@ -212,7 +212,7 @@ void BakeVolumeProbes(RenderPassContext& context, const GameObject& owner, Light
 }
 
 /// @return ライティングがこのフレームで使えるボリュームがあれば true。
-bool PrepareVolumeForLighting(RenderPassContext& context, const GameObject& owner, LightProbeVolumeComponent& volume,
+bool PrepareVolumeForLighting(RenderViewInputs& context, const GameObject& owner, LightProbeVolumeComponent& volume,
     const ProbeBounds& bounds, float distanceSq, const renderer::AdvancedGraphicsCB& mainData)
 {
     const bool boxChanged = (bounds.min - volume.runtimeBoxMin).LengthSq() > BOX_CHANGE_DISTANCE_SQ
@@ -253,7 +253,7 @@ void FillLightProbeVolumeConstants(const GameObject& owner, const LightProbeVolu
     data.normalBias = std::max(volume.normalBias, 0.0f);
 }
 
-LightProbeVolumeSelection ExecuteLightProbeBakePass(RenderPassContext& ctx, const renderer::AdvancedGraphicsCB& mainData)
+LightProbeVolumeSelection ExecuteLightProbeBakePass(RenderViewInputs& ctx, const renderer::AdvancedGraphicsCB& mainData)
 {
     // 有効なプローブがなければ、ベイク・公開を省き、キャプチャ資源を変更しない。
     if (ctx.scene.GetEntities<LightProbeVolumeComponent>().empty()) {

@@ -4,7 +4,7 @@
 /// @date    2026-10-01
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/RayTracing/Passes/RayReflectionReconstructionPass.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
@@ -12,7 +12,7 @@
 #include <Graphics/Features/RayTracing/RayResourceNames.hpp>
 
 namespace fbzz::renderer {
-void RayReflectionReconstructionPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void RayReflectionReconstructionPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     using Purpose = RenderResourceAccessPurpose;
     builder.Read(resname::EXTERNAL_REFLECTION_RAW, Purpose::SHADER_READ);
@@ -34,7 +34,7 @@ void RayReflectionReconstructionPass::Setup(PassBuilder& builder, const RenderPa
     }
 }
 
-void RayReflectionReconstructionPass::Execute(PassResources& resources, RenderPassContext& context)
+void RayReflectionReconstructionPass::Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&)
 {
     auto& state = m_state.reconstruction;
     const auto reject = [&]() {

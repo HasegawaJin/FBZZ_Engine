@@ -3,7 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #include <Graphics/Features/RayTracing/Scene/RayGeometryCache.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/Features/RayTracing/RayResourceNames.hpp>
 #include <algorithm>
@@ -65,7 +66,7 @@ RenderGraphResourceDesc AsDescription(bool external)
 }
 } // namespace
 
-RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& context, RaySceneUse use)
+RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderViewInputs& context, RaySceneUse use)
 {
     RaySceneGpu result;
     auto& resources = context.resources;
@@ -300,7 +301,9 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& 
             m_preparation.SetGpuProfilerHooks(context.gpuScopes.begin, context.gpuScopes.end);
         }
         auto savedRegistry = std::move(context.resourceRegistry);
-        const bool executed = m_preparation.Execute(context);
+        // 準備グラフの統計は主ビューの統計へ足さないので、使い捨ての出力へ書く。
+        RenderPassOutputs preparationOutputs;
+        const bool executed = m_preparation.Execute(context, preparationOutputs);
         context.resourceRegistry = std::move(savedRegistry);
         m_preparation.SetGpuProfilerHooks({}, {});
         if (!executed || !buildSucceeded) {

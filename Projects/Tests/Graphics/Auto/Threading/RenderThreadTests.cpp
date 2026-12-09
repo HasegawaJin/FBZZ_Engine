@@ -46,6 +46,7 @@
 #include <algorithm>
 #include <unordered_map>
 #include <imgui.h>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -738,7 +739,7 @@ TEST_F(ThreadedRhiTest, SkyLightBakeDoesNotWaitForPacketCompletion)
     renderer::RenderPassHandles handles{};
     handles.skyEnvCubeRT = {1, 1};
     renderer::EnvironmentResources environment{};
-    renderer::RenderPassContext context{{}, {renderer, *m_resources, camera, settings, {}, ~0u, handles}};
+    renderer::RenderViewInputs context{{}, {renderer, *m_resources, camera, settings, {}, ~0u, handles}};
     context.environmentResources = &environment;
 
     // 同じ空を二つのビューから使っても畳み込みは一度だけ記録する。
@@ -795,7 +796,7 @@ TEST_F(ThreadedRhiTest, CancelledSkyLightBakeCanCaptureAgain)
     renderer::RenderPassHandles handles{};
     handles.skyEnvCubeRT = {1, 1};
     renderer::EnvironmentResources environment{};
-    renderer::RenderPassContext context{{}, {render, *m_resources, camera, settings, {}, ~0u, handles}};
+    renderer::RenderViewInputs context{{}, {render, *m_resources, camera, settings, {}, ~0u, handles}};
     context.environmentResources = &environment;
     renderer::EnvironmentResources::SkySignature signature;
     ASSERT_TRUE(environment.ConsumeDirty(signature, 0.f, 1));
@@ -1140,18 +1141,20 @@ TEST_F(OwnedSkinningOperationTest, DeformedReadinessReusesLookupWithoutMovingCom
     m_settings.gpuInstancing = true;
     m_handles.gbufferShader = m_handles.skinningComputeCS;
     m_handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
-    renderer::RenderPassContext skinning{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderViewInputs skinning{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderPassOutputs skinningOutputs;
     skinning.skinningRequests = {Request(), Request()};
     skinning.skinningMatrices = {math::Matrix4::Identity()};
-    renderer::ExecuteSkinningRequests(skinning);
+    renderer::ExecuteSkinningRequests(skinning, skinningOutputs);
 
     RhiResult drawResult;
     OwnedSkinningProbe drawProbe;
     drawProbe.bindless = true;
     OwnedProbeRhi drawRhi(drawResult, drawProbe);
-    renderer::RenderPassContext context{{}, {drawRhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
-    context.skinningBatchReceipt = std::move(skinning.skinningBatchReceipt);
-    auto& receipt = context.skinningBatchReceipt;
+    renderer::RenderViewInputs context{{}, {drawRhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderPassOutputs outputs;
+    outputs.skinningBatchReceipt = std::move(skinningOutputs.skinningBatchReceipt);
+    auto& receipt = outputs.skinningBatchReceipt;
     ASSERT_EQ(receipt.writes.size(), 2u);
     ASSERT_TRUE(receipt.writes[0].recorded);
     ASSERT_TRUE(receipt.writes[1].recorded);
@@ -1165,7 +1168,7 @@ TEST_F(OwnedSkinningOperationTest, DeformedReadinessReusesLookupWithoutMovingCom
     call.deformationSource = m_resources->Buffers().CreateVertex(&source, sizeof(source), sizeof(source));
     const renderer::PerObjectCB object{};
     const auto submit = [&](renderer::ResourceHandle<renderer::BufferTag> output) {
-        renderer::InstanceBatcher batch(context, call.shader, call.shader, false);
+        renderer::InstanceBatcher batch(context, outputs, call.shader, call.shader, false);
         call.vertexBuffer = output;
         m_resources->Update(m_handles.objectCB, &object, sizeof(object));
         const auto operations = m_probe.operations;
@@ -1199,24 +1202,25 @@ TEST_F(OwnedSkinningOperationTest, DefaultOwnedBatchCompletesDistinctGroupsAndLe
 {
     const SkinningBatchEnvironment environment(nullptr);
     m_probe.bindless = true;
-    renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderViewInputs context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderPassOutputs outputs;
     context.skinningRequests = {Request(), Request(), Request(), Request()};
     context.skinningMatrices = {math::Matrix4::Identity()};
     auto& legacy = context.skinningRequests.back();
     legacy.boneCount = 0;
     legacy.bonePalette = m_resources->Buffers().CreateStructured(context.skinningMatrices.data(), 1, sizeof(math::Matrix4));
     m_probe.operations = 0;
-    renderer::ExecuteSkinningRequests(context);
+    renderer::ExecuteSkinningRequests(context, outputs);
     EXPECT_EQ(m_probe.operations, 1u);
     EXPECT_EQ(m_probe.begin, 1u);
     EXPECT_EQ(m_probe.end, 1u);
     EXPECT_EQ(m_probe.attempts, 4u);
-    EXPECT_EQ(context.statsSkinningDispatchCount, 4u);
-    EXPECT_EQ(context.statsSkinningVertexCount, 12u);
-    ASSERT_TRUE(context.skinningBatchReceipt.ownedPath);
-    ASSERT_EQ(context.skinningBatchReceipt.writes.size(), 4u);
+    EXPECT_EQ(outputs.statsSkinningDispatchCount, 4u);
+    EXPECT_EQ(outputs.statsSkinningVertexCount, 12u);
+    ASSERT_TRUE(outputs.skinningBatchReceipt.ownedPath);
+    ASSERT_EQ(outputs.skinningBatchReceipt.writes.size(), 4u);
     for (size_t index = 0; index < context.skinningRequests.size(); ++index) {
-        const auto& write = context.skinningBatchReceipt.writes[index];
+        const auto& write = outputs.skinningBatchReceipt.writes[index];
         EXPECT_EQ(write.output, context.skinningRequests[index].outputVertices);
         EXPECT_TRUE(write.recorded);
         EXPECT_EQ(write.previousVersion, 5u);
@@ -1233,18 +1237,19 @@ TEST_F(OwnedSkinningOperationTest, ExplicitControlPreservesMultipleGroupFailureF
     const SkinningBatchEnvironment environment("0");
     m_probe.bindless = true;
     m_probe.rejectGroup = true;
-    renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderViewInputs context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderPassOutputs outputs;
     context.skinningRequests = {Request(), Request(), Request()};
     context.skinningMatrices = {math::Matrix4::Identity()};
     m_probe.operations = 0;
-    renderer::ExecuteSkinningRequests(context);
+    renderer::ExecuteSkinningRequests(context, outputs);
     EXPECT_GE(m_probe.operations, 6u);
     EXPECT_EQ(m_probe.attempts, 6u);
     EXPECT_EQ(m_probe.begin, 1u);
     EXPECT_EQ(m_probe.end, 1u);
-    EXPECT_FALSE(context.skinningBatchReceipt.ownedPath);
-    EXPECT_EQ(context.statsSkinningDispatchCount, 3u);
-    EXPECT_EQ(context.statsSkinningVertexCount, 9u);
+    EXPECT_FALSE(outputs.skinningBatchReceipt.ownedPath);
+    EXPECT_EQ(outputs.statsSkinningDispatchCount, 3u);
+    EXPECT_EQ(outputs.statsSkinningVertexCount, 9u);
     for (const auto& request : context.skinningRequests) {
         ASSERT_NE(m_resources->Get(request.outputVertices), nullptr);
         EXPECT_EQ(m_resources->Get(request.outputVertices)->GetContentVersion(), 6u);
@@ -1258,19 +1263,20 @@ TEST_F(OwnedSkinningOperationTest, OwnedMultipleGroupFailureFallbacksRemainInsid
     const SkinningBatchEnvironment environment("1");
     m_probe.bindless = true;
     m_probe.rejectGroup = true;
-    renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderViewInputs context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderPassOutputs outputs;
     context.skinningRequests = {Request(), Request(), Request()};
     context.skinningMatrices = {math::Matrix4::Identity()};
     m_probe.operations = 0;
-    renderer::ExecuteSkinningRequests(context);
+    renderer::ExecuteSkinningRequests(context, outputs);
     EXPECT_EQ(m_probe.operations, 1u);
     EXPECT_EQ(m_probe.attempts, 6u);
     EXPECT_EQ(m_probe.begin, 1u);
     EXPECT_EQ(m_probe.end, 1u);
-    EXPECT_EQ(context.statsSkinningDispatchCount, 3u);
-    EXPECT_EQ(context.statsSkinningVertexCount, 9u);
-    ASSERT_EQ(context.skinningBatchReceipt.writes.size(), 3u);
-    for (const auto& write : context.skinningBatchReceipt.writes) {
+    EXPECT_EQ(outputs.statsSkinningDispatchCount, 3u);
+    EXPECT_EQ(outputs.statsSkinningVertexCount, 9u);
+    ASSERT_EQ(outputs.skinningBatchReceipt.writes.size(), 3u);
+    for (const auto& write : outputs.skinningBatchReceipt.writes) {
         EXPECT_TRUE(write.recorded);
         EXPECT_EQ(write.previousVersion, 5u);
         EXPECT_EQ(write.resultingVersion, 6u);
@@ -1282,21 +1288,22 @@ TEST_F(OwnedSkinningOperationTest, OwnedMultipleGroupFailureFallbacksRemainInsid
 TEST_F(OwnedSkinningOperationTest, OwnedBoundaryResetDoesNotPublishAnOldResourceEpoch)
 {
     const SkinningBatchEnvironment environment("1");
-    renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderViewInputs context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderPassOutputs outputs;
     context.skinningRequests = {Request()};
     context.skinningMatrices = {math::Matrix4::Identity()};
     const auto epoch = m_resources->Lifetime().CurrentEpoch();
     m_probe.beforeOperation = [&] { m_resources->Lifetime().Reset(); };
-    renderer::ExecuteSkinningRequests(context);
+    renderer::ExecuteSkinningRequests(context, outputs);
     EXPECT_FALSE(epoch.IsCurrent(*m_resources));
     EXPECT_EQ(m_probe.attempts, 0u);
     EXPECT_EQ(m_probe.begin, 0u);
     EXPECT_EQ(m_probe.end, 0u);
-    EXPECT_EQ(context.statsSkinningDispatchCount, 0u);
-    EXPECT_EQ(context.statsSkinningVertexCount, 0u);
-    EXPECT_TRUE(context.skinningBatchReceipt.ownedPath);
-    EXPECT_TRUE(context.skinningBatchReceipt.resourceEpoch == epoch);
-    EXPECT_TRUE(context.skinningBatchReceipt.writes.empty());
+    EXPECT_EQ(outputs.statsSkinningDispatchCount, 0u);
+    EXPECT_EQ(outputs.statsSkinningVertexCount, 0u);
+    EXPECT_TRUE(outputs.skinningBatchReceipt.ownedPath);
+    EXPECT_TRUE(outputs.skinningBatchReceipt.resourceEpoch == epoch);
+    EXPECT_TRUE(outputs.skinningBatchReceipt.writes.empty());
 }
 
 /// @brief Explicit modes and GPU demand keep their original execution boundaries.
@@ -1312,13 +1319,14 @@ TEST_F(OwnedSkinningOperationTest, ExplicitModesAndGpuDemandKeepTheirOriginalExe
         SCOPED_TRACE(mode.owned ? mode.owned : "unset");
         SCOPED_TRACE(mode.demand);
         const SkinningBatchEnvironment environment(mode.owned, mode.demand);
-        renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+        renderer::RenderViewInputs context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+        renderer::RenderPassOutputs outputs;
         context.skinningRequests = {Request()};
         context.skinningMatrices = {math::Matrix4::Identity()};
-        renderer::ExecuteSkinningRequests(context);
-        EXPECT_EQ(context.skinningBatchReceipt.ownedPath, mode.expectedOwned);
-        EXPECT_EQ(context.statsSkinningDispatchCount, 1u);
-        EXPECT_EQ(context.statsSkinningVertexCount, 3u);
+        renderer::ExecuteSkinningRequests(context, outputs);
+        EXPECT_EQ(outputs.skinningBatchReceipt.ownedPath, mode.expectedOwned);
+        EXPECT_EQ(outputs.statsSkinningDispatchCount, 1u);
+        EXPECT_EQ(outputs.statsSkinningVertexCount, 3u);
         ASSERT_NE(m_resources->Get(context.skinningRequests[0].outputVertices), nullptr);
         EXPECT_EQ(m_resources->Get(context.skinningRequests[0].outputVertices)->GetContentVersion(), 6u);
     }
@@ -1327,7 +1335,8 @@ TEST_F(OwnedSkinningOperationTest, ExplicitModesAndGpuDemandKeepTheirOriginalExe
 /// @brief Owns requests and matrices while queued source bytes reach native dispatch.
 TEST_F(OwnedSkinningOperationTest, OwnsRequestsAndMatricesWhileQueuedSourceBytesReachNativeDispatch)
 {
-    renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderViewInputs context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderPassOutputs outputs;
     const auto request = Request();
     context.skinningRequests = {request};
     context.skinningMatrices = {math::Matrix4::Identity()};
@@ -1344,19 +1353,19 @@ TEST_F(OwnedSkinningOperationTest, OwnsRequestsAndMatricesWhileQueuedSourceBytes
         context.skinningMatrices.assign(24, math::Matrix4::Identity());
         context.skinningMatrices[0].m[0][0] = -40;
     };
-    renderer::ExecuteSkinningRequests(context);
+    renderer::ExecuteSkinningRequests(context, outputs);
     EXPECT_EQ(callback, OwnedRequested());
     EXPECT_FLOAT_EQ(m_probe.sourceValue, 9);
     EXPECT_FLOAT_EQ(m_probe.paletteValue, 3);
     EXPECT_EQ(m_probe.constants, (std::array<uint32_t, 4>{3, 0, 0, 0}));
-    EXPECT_EQ(context.statsSkinningDispatchCount, 1u);
-    EXPECT_EQ(context.statsSkinningVertexCount, 3u);
+    EXPECT_EQ(outputs.statsSkinningDispatchCount, 1u);
+    EXPECT_EQ(outputs.statsSkinningVertexCount, 3u);
     if (OwnedRequested()) {
-        ASSERT_EQ(context.skinningBatchReceipt.writes.size(), 1u);
-        EXPECT_EQ(context.skinningBatchReceipt.writes[0].output, request.outputVertices);
-        EXPECT_TRUE(context.skinningBatchReceipt.writes[0].recorded);
-        EXPECT_GT(context.skinningBatchReceipt.writes[0].resultingVersion, context.skinningBatchReceipt.writes[0].previousVersion);
-    } else EXPECT_FALSE(context.skinningBatchReceipt.ownedPath);
+        ASSERT_EQ(outputs.skinningBatchReceipt.writes.size(), 1u);
+        EXPECT_EQ(outputs.skinningBatchReceipt.writes[0].output, request.outputVertices);
+        EXPECT_TRUE(outputs.skinningBatchReceipt.writes[0].recorded);
+        EXPECT_GT(outputs.skinningBatchReceipt.writes[0].resultingVersion, outputs.skinningBatchReceipt.writes[0].previousVersion);
+    } else EXPECT_FALSE(outputs.skinningBatchReceipt.ownedPath);
     EXPECT_EQ(m_probe.begin, 1u);
     EXPECT_EQ(m_probe.end, 1u);
 }
@@ -1364,21 +1373,22 @@ TEST_F(OwnedSkinningOperationTest, OwnsRequestsAndMatricesWhileQueuedSourceBytes
 /// @brief Rejected dispatch closes batch without publishing an old native version.
 TEST_F(OwnedSkinningOperationTest, RejectedDispatchClosesBatchWithoutPublishingAnOldNativeVersion)
 {
-    renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderViewInputs context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderPassOutputs outputs;
     context.skinningRequests = {Request()};
     context.skinningMatrices = {math::Matrix4::Identity()};
     m_probe.rejectAll = true;
-    renderer::ExecuteSkinningRequests(context);
+    renderer::ExecuteSkinningRequests(context, outputs);
     EXPECT_EQ(m_probe.attempts, 1u);
     EXPECT_EQ(m_probe.begin, 1u);
     EXPECT_EQ(m_probe.end, 1u);
-    EXPECT_EQ(context.statsSkinningDispatchCount, 0u);
-    EXPECT_EQ(context.statsSkinningVertexCount, 0u);
+    EXPECT_EQ(outputs.statsSkinningDispatchCount, 0u);
+    EXPECT_EQ(outputs.statsSkinningVertexCount, 0u);
     if (OwnedRequested()) {
-        ASSERT_EQ(context.skinningBatchReceipt.writes.size(), 1u);
-        EXPECT_EQ(context.skinningBatchReceipt.writes[0].previousVersion, 5u);
-        EXPECT_FALSE(context.skinningBatchReceipt.writes[0].recorded);
-    } else EXPECT_FALSE(context.skinningBatchReceipt.ownedPath);
+        ASSERT_EQ(outputs.skinningBatchReceipt.writes.size(), 1u);
+        EXPECT_EQ(outputs.skinningBatchReceipt.writes[0].previousVersion, 5u);
+        EXPECT_FALSE(outputs.skinningBatchReceipt.writes[0].recorded);
+    } else EXPECT_FALSE(outputs.skinningBatchReceipt.ownedPath);
     EXPECT_EQ(m_resources->Get(context.skinningRequests[0].outputVertices)->GetContentVersion(), 5u);
 }
 
@@ -1387,26 +1397,27 @@ TEST_F(OwnedSkinningOperationTest, RejectedMeshGroupUsesWorkerFallbackAndConfirm
 {
     m_probe.bindless = true;
     m_probe.rejectGroup = true;
-    renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderViewInputs context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderPassOutputs outputs;
     const auto first = Request();
     auto second = first;
     second.outputVertices = m_resources->Buffers().CreateGpuWritableVertex(3 * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
     context.skinningRequests = {first, second};
     context.skinningMatrices = {math::Matrix4::Identity()};
-    renderer::ExecuteSkinningRequests(context);
+    renderer::ExecuteSkinningRequests(context, outputs);
     EXPECT_EQ(m_probe.attempts, 3u);
     EXPECT_EQ(m_probe.begin, 1u);
     EXPECT_EQ(m_probe.end, 1u);
-    EXPECT_EQ(context.statsSkinningDispatchCount, 2u);
-    EXPECT_EQ(context.statsSkinningVertexCount, 6u);
+    EXPECT_EQ(outputs.statsSkinningDispatchCount, 2u);
+    EXPECT_EQ(outputs.statsSkinningVertexCount, 6u);
     if (OwnedRequested()) {
-        ASSERT_EQ(context.skinningBatchReceipt.writes.size(), 2u);
-        for (const auto& write : context.skinningBatchReceipt.writes) {
+        ASSERT_EQ(outputs.skinningBatchReceipt.writes.size(), 2u);
+        for (const auto& write : outputs.skinningBatchReceipt.writes) {
             EXPECT_TRUE(write.recorded);
             EXPECT_GT(write.resultingVersion, write.previousVersion);
         }
-        EXPECT_NE(context.skinningBatchReceipt.writes[0].output, context.skinningBatchReceipt.writes[1].output);
-    } else EXPECT_FALSE(context.skinningBatchReceipt.ownedPath);
+        EXPECT_NE(outputs.skinningBatchReceipt.writes[0].output, outputs.skinningBatchReceipt.writes[1].output);
+    } else EXPECT_FALSE(outputs.skinningBatchReceipt.ownedPath);
 }
 
 void ExpectCapturedCircle(const std::vector<renderer::DebugDrawVertex>& vertices,

@@ -36,6 +36,7 @@
 #include <filesystem>
 #include <memory>
 #include <vector>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -303,7 +304,8 @@ protected:
         postProcessRes.compositeShader = m_copy;
         renderer::RenderPassHandles handles;
         rendering.BindPassHandles(view, handles);
-        renderer::RenderPassContext context{{}, {device, *m_resources, camera, settings, m_target, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {device, *m_resources, camera, settings, m_target, ~0u, handles}};
+        renderer::RenderPassOutputs outputs;
         context.experimentalFeaturesEnabled = true;
         context.renderInputs = std::move(scene);
         context.frameStamp = frame;
@@ -333,7 +335,7 @@ protected:
             EXPECT_EQ(view.renderPlan.effectiveMode, renderer::RenderMode::PATH_TRACING);
             EXPECT_EQ(std::find(names.begin(), names.end(), "DeferredLighting"), names.end());
             EXPECT_EQ(std::find(names.begin(), names.end(), "TAA"), names.end());
-            EXPECT_TRUE(view.pipeline.Execute(context));
+            EXPECT_TRUE(view.pipeline.Execute(context, outputs));
             if (perturbDepth) {
                 const auto shader = m_resources->Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
                     / "../../Projects/Tests/Graphics/Shaders/RayGameDepthPerturb.hlsl").lexically_normal().generic_string());
@@ -365,7 +367,7 @@ protected:
                 renderer::PassBuilder builder;
                 trace.Setup(builder, context);
                 renderer::PassResources pass(context.resourceRegistry, builder.Accesses(), trace.Name(), &context.outsideGraphBlackboard);
-                trace.Execute(pass, context);
+                trace.Execute(pass, context, outputs);
                 EXPECT_TRUE(renderer::RayTracingView(view).path.dispatchSucceeded);
                 m_resources->Release(depthCopy);
                 m_resources->Release(depthWriter);

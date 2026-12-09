@@ -5,7 +5,7 @@
 #pragma once
 #include "../RenderScenePassHelpers.hpp"
 #include <algorithm>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 
 namespace fbzz::renderer::shadow_visibility_detail {
 
@@ -31,14 +31,14 @@ inline bool IsShadowRelevant(const ShadowCascade& cascade, const WorldBounds& bo
 }
 
 /// @note 描き直すタイルのマスク。ビット位置はアトラス内の元のカスケード番号を保つ。
-inline uint32_t DirectionalUpdateMask(const RenderPassContext& ctx)
+inline uint32_t DirectionalUpdateMask(const RenderViewInputs& ctx)
 {
     const int count = std::clamp(ctx.Lighting().shadowCascadeCount, 1, kMaxShadowCascades);
     return (1u << count) - 1u;
 }
 
 /// @note 境界が未計算のキャスターは更新する全タイルに提出する。
-inline uint32_t ComputeCascadeMask(const RenderPassContext& ctx, uint32_t updateMask,
+inline uint32_t ComputeCascadeMask(const RenderViewInputs& ctx, uint32_t updateMask,
                             const WorldBounds& bounds, bool hasBounds)
 {
     if (!hasBounds) {
@@ -67,7 +67,7 @@ inline uint32_t ComputeCascadeMask(const RenderPassContext& ctx, uint32_t update
 /// @note 透視投影では 1 テクセルの覆うワールド距離がライトからの距離に比例し、カスケードの
 /// @note ような固定 texelWorldSize を持てないため、caster の見かけの角半径 (radius/distance)
 /// @note とテクセルの張る角度を直接比べる、深度に依存しない規則でカリングする。
-inline uint32_t ComputePunctualMask(const RenderPassContext& ctx,
+inline uint32_t ComputePunctualMask(const RenderViewInputs& ctx,
                              const WorldBounds& bounds, bool hasBounds)
 {
     const int count = std::clamp(ctx.Lighting().punctualShadowViewCount, 0, kMaxPunctualShadows);

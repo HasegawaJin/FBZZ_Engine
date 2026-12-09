@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include "Graphics/Features/Pipeline/RenderPipeline.hpp"
-#include "Graphics/Frame/Passes/RenderPassContext.hpp"
+#include "Graphics/Frame/Passes/RenderViewInputs.hpp"
 #include <Graphics/Frame/Capture/RenderPassCapture.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
 #include <Graphics/Frame/View/RenderPassNames.hpp>
@@ -47,7 +47,7 @@ void RenderPipeline::BeginBuild()
 {
     // 1 フレーム分のパイプライン (パスの並びと資源の宣言) の組み立てを始める前に、前フレームの内容を空にする。
     // 呼ばれる時期: 描画グラフを組み立てる最初。
-    // パス本体と raw pass のラムダは RenderPassContext を参照するため毎フレーム破棄する。Plan 結果は別の永続状態として残し、構成不変フレームでは依存解析を省略できる。
+    // パス本体と raw pass のラムダは RenderViewInputs を参照するため毎フレーム破棄する。Plan 結果は別の永続状態として残し、構成不変フレームでは依存解析を省略できる。
     m_entries.clear();
     m_resources.clear();
     m_outputs.clear();
@@ -128,7 +128,7 @@ void RenderPipeline::DeclareAccelerationStructure(std::string_view name,
     m_resources.push_back({ std::string(name), desc, {}, {}, {}, {}, handle });
 }
 
-void RenderPipeline::BindDeclaredResources(RenderPassContext& ctx) const
+void RenderPipeline::BindDeclaredResources(RenderViewInputs& ctx) const
 {
     // 申告された資源の名前を、パスが名前から取り出せる登録簿 (resourceRegistry) へ登録する。
     // 呼ばれる時期: パスの実行前、毎フレーム。登録簿は毎回、申告から作り直す。
@@ -213,7 +213,7 @@ void RenderPipeline::ReleaseViewResources(renderer::ResourceManager& resources)
     m_bindingPoisonRT.Release(resources);
 }
 
-std::vector<size_t> RenderPipeline::CollectEnabledSetups(RenderPassContext& ctx)
+std::vector<size_t> RenderPipeline::CollectEnabledSetups(RenderViewInputs& ctx)
 {
     // このフレームで実行するパスを選び、各パスに資源の申告 (Setup) をさせ、パイプラインの要求 (PSO) を集めて作らせる。実行するパスの番号の一覧を返す。
     // 手順: (1) GPU オクルージョンカリングが使えるか判定、(2) 有効なパスを選別、(3) 有効なパスだけ Setup を呼ぶ、(4) PSO をまとめて作成。
@@ -394,7 +394,7 @@ void RenderPipeline::BuildGraph(const std::vector<size_t>& enabled)
     m_graph.Planner().SetDebugLogHook([](const char* msg) { FBZZ_LOG_ERROR("%s", msg); });
 }
 
-bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture, const GpuViewRecording* gpuView)
+bool RenderPipeline::Execute(RenderViewInputs& ctx, RenderPassOutputs& out, RenderPassCapture* capture, const GpuViewRecording* gpuView)
 {
     // 1 ビューぶんの描画グラフを実行する。成功したら true。
     // 手順: (1) 資源の登録と有効なパスの決定、(2) 構成が変わっていれば実行計画を作り直す、(3) オクルージョンの準備、(4) GPU 計測の準備、(5) パスを実行順に呼び出して描画命令を記録する。
@@ -536,7 +536,7 @@ bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
             // パスに、申告した資源だけを渡す。申告していない資源に触れるのを防ぐ。
             PassResources resources(ctx.resourceRegistry, setup.accesses, pass.Name(), &graph.Blackboard());
             ctx.passResources = &resources;
-            pass.Execute(resources, ctx);
+            pass.Execute(resources, ctx, out);
             ctx.passResources = nullptr;
         });
     }

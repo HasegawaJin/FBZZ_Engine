@@ -13,7 +13,7 @@
 #include <Graphics/Features/RayTracing/Scene/RayGeometryCache.hpp>
 #include <Graphics/Features/RayTracing/Scene/MaterialRaySurface.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>

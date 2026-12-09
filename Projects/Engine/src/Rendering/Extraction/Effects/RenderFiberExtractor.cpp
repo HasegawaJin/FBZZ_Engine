@@ -5,7 +5,7 @@
 
 #include "RenderFiberExtraction.hpp"
 #include <Engine/Rendering/Extraction/Effects/RenderFiberExtractor.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
@@ -43,7 +43,7 @@ renderer::FiberFrameCB BuildFiberFrame(const AmbientWind& wind, float time)
 
 void AppendFiberPlacementPages(GameObject& owner, FiberComponent& fiber, const renderer::Mesh& mesh,
     float fiberPadding, const renderer::RenderFiberInput& input, const FiberFlowCache& flows, FiberContactCache& contacts,
-    FiberResources& cache, RenderPassContext& context, renderer::EffectRenderInputs& output)
+    FiberResources& cache, RenderViewInputs& context, renderer::EffectRenderInputs& output)
 {
     auto& resources = context.resources;
     auto& placementResources = cache.m_placements[{context.scene.GetRenderSceneGeneration(),owner.instanceId}];
@@ -70,7 +70,7 @@ void AppendFiberPlacementPages(GameObject& owner, FiberComponent& fiber, const r
 
 } // namespace
 
-void CollectFiberInputs(RenderPassContext& context, renderer::EffectRenderInputs& output)
+void CollectFiberInputs(RenderViewInputs& context, renderer::EffectRenderInputs& output)
 {
     if (context.scene.GetEntities<FiberComponent>().empty()) {
         return;

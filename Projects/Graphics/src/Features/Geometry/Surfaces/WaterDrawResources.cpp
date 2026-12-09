@@ -125,7 +125,7 @@ bool WaterDrawResources::IsDefaultAppearance(ResourceManager& resources, Resourc
     return cached->second;
 }
 
-void WaterDrawResources::UpdateCamera(RenderPassContext& ctx, const Camera* cameraOverride) const
+void WaterDrawResources::UpdateCamera(RenderViewInputs& ctx, const Camera* cameraOverride) const
 {
     // 水面のシェーダーに渡すカメラの定数 (ビュー・射影行列、逆行列、位置、クリップ距離など) を作って書き込む。メインのカメラとは別のカメラ (広域の媒質アトラスなど) を渡すこともできる。
     const Camera& camera = cameraOverride ? *cameraOverride : ctx.camera;
@@ -164,7 +164,7 @@ void WaterDrawResources::UpdateCamera(RenderPassContext& ctx, const Camera* came
     ctx.resources.Update(cameraCB, &data, sizeof(data));
 }
 
-void WaterDrawResources::RequestSurfacePipeline(PipelineRequestSink& sink, const RenderPassContext& ctx,
+void WaterDrawResources::RequestSurfacePipeline(PipelineRequestSink& sink, const RenderViewInputs& ctx,
     ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> state, ResourceHandle<RenderTargetTag> target)
 {
     // 水面を描く PSO を要求する。ストリップ描画の設定のときは、トライアングルストリップ用の PSO も要求する。

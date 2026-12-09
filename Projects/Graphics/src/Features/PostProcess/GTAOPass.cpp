@@ -8,13 +8,13 @@
 /// @note GTAO はスライスごとに水平線角度を積分するため物理的に正確な AO が得られる。
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::renderer {
 
-void ExecuteGTAOPass(RenderPassContext& ctx)
+void ExecuteGTAOPass(RenderViewInputs& ctx)
 {
     // GTAO (Ground Truth Ambient Occlusion) パスの本体。SSAO と同じく、周囲の光が届きにくい場所を暗くする。
     // 画面にどう効くか: 物の接地部や角の陰が、SSAO より自然に締まって見える。
@@ -110,7 +110,7 @@ std::string_view GTAOPass::Name() const
     return "GTAO";
 }
 
-void GTAOPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void GTAOPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // レンダーグラフへの申告: GBuffer を読み、GTAO_RESULT へ書く。
     // HDR は申告しない。GBuffer の法線と深度だけから作るので、本描画前の
@@ -118,13 +118,13 @@ void GTAOPass::Setup(PassBuilder& builder, const RenderPassContext&) const
     builder.Read(resname::GBUFFER).Write(resname::GTAO_RESULT);
 }
 
-bool GTAOPass::IsEnabled(const RenderPassContext& ctx) const
+bool GTAOPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     // 設定で GTAO が有効なときだけ実行する。
     return ctx.settings.IsGtaoActive();
 }
 
-void GTAOPass::Execute(PassResources&, RenderPassContext& ctx)
+void GTAOPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteGTAOPass(ctx);

@@ -11,7 +11,7 @@
 
 namespace fbzz::renderer {
 
-struct RenderPassContext;
+struct RenderViewInputs;
 
 /// @brief (シェーダー, PSO 記述, 描画先) の 3 つ組を 1 件の要求として足す。トポロジーは既定の三角形リスト。
 /// @param[in,out] sink 要求の受け取り口。
@@ -36,17 +36,17 @@ FBZZ_GRAPHICS_API void RequestDrawPipelineWithLayout(PipelineRequestSink& sink, 
 /// @param[in] ctx 描画対象の RenderInputs と描画先の登録簿を持つ文脈。RenderInputs が未抽出なら何もしない。
 /// @param[in] route 対象の経路。Execute の SubmitForwardRoute と同じ条件で材質を拾う。
 /// @param[in] waterfalls 滝の面だけを対象にするか。
-void RequestForwardRoutePipelines(PipelineRequestSink& sink, const RenderPassContext& ctx, GeometryRoute route,
+void RequestForwardRoutePipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx, GeometryRoute route,
                                   bool waterfalls);
 
 /// @brief Forward の不透明メッシュ描画 (材質ごとのシェーダーと PSO) を要求する。
 /// @param[in,out] sink 要求の受け取り口。
 /// @param[in] ctx 描画対象の RenderInputs と描画先の登録簿を持つ文脈。RenderInputs が未抽出なら何もしない。
-void RequestForwardOpaquePipelines(PipelineRequestSink& sink, const RenderPassContext& ctx);
+void RequestForwardOpaquePipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx);
 
 /// @brief Deferred の GBuffer メッシュ描画 (固定の GBuffer シェーダーと材質ごとの PSO) を要求する。
 /// @param[in,out] sink 要求の受け取り口。
 /// @param[in] ctx 描画対象の RenderInputs と描画先の登録簿を持つ文脈。RenderInputs が未抽出なら何もしない。
-void RequestGBufferPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx);
+void RequestGBufferPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx);
 
 } // namespace fbzz::renderer

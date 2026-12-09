@@ -6,7 +6,7 @@
 #include "RenderParticleExtraction.hpp"
 #include <Graphics/Frame/Constants/ParticleConstantsCB.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Resources/OwnedResource.hpp>
 #include <algorithm>

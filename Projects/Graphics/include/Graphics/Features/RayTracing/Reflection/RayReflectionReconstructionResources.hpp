@@ -12,7 +12,7 @@
 #include <vector>
 
 namespace fbzz::renderer {
-struct RenderPassContext;
+struct RenderViewInputs;
 struct RenderViewResources;
 struct CommonRenderResources;
 
@@ -108,6 +108,6 @@ struct RayReflectionReconstructionViewResources {
 
 /// @return false は再構成だけを無効化し、同フレームの生 Reflection を維持する。
 /// @note 実験 RT のセッション許可なしでは専用 shader / GPU 資源を生成せず false。
-[[nodiscard]] FBZZ_GRAPHICS_API bool PrepareRayReflectionReconstruction(RenderPassContext& context,
+[[nodiscard]] FBZZ_GRAPHICS_API bool PrepareRayReflectionReconstruction(RenderViewInputs& context,
     RenderViewResources& view, CommonRenderResources& shared);
 } // namespace fbzz::renderer

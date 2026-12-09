@@ -9,7 +9,8 @@
 #include <Graphics/Features/Geometry/Effects/ParticlePass.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticleGpuSort.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderParticleExtractor.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include "../../../Scene/Systems/VFX/ParticleSimulationHelpers.hpp"
 #include "../../Passes/Geometry/SceneGeometryPasses.hpp"
@@ -32,7 +33,7 @@ namespace {
 using namespace particle_extraction_detail;
 using namespace particle_simulation_detail;
 
-std::vector<GameObject*> CollectParticleEmitters(const RenderPassContext& context)
+std::vector<GameObject*> CollectParticleEmitters(const RenderViewInputs& context)
 {
     // 描画順を renderPriority → カメラ距離 (遠い順) で確定させる。GameObject の並び順の
     // ままだと「炎の手前に煙」が保証されず、シーンを編集しただけで前後が入れ替わる。
@@ -76,7 +77,7 @@ std::vector<GameObject*> CollectParticleEmitters(const RenderPassContext& contex
     return sortedEmitters;
 }
 
-bool UpdateParticleVisibility(ParticleEmitter& emitter, const Transform& transform, RenderPassContext& context)
+bool UpdateParticleVisibility(ParticleEmitter& emitter, const Transform& transform, RenderViewInputs& context, renderer::RenderPassOutputs& out)
 {
     UpdateParticleBounds(emitter, transform);
     const float cameraDistance = (emitter.runtime.boundsCenter - context.camera.m_position).Length();
@@ -87,7 +88,7 @@ bool UpdateParticleVisibility(ParticleEmitter& emitter, const Transform& transfo
         || coverage >= emitter.settings.culling.screenCoverageThreshold;
     emitter.runtime.isCulledThisFrame = emitter.settings.culling.cullingEnabled && (!frustumVisible || !coverageVisible);
     if (emitter.runtime.isCulledThisFrame) {
-        ++context.statsParticleCulled;
+        ++out.statsParticleCulled;
         emitter.runtime.visibleParticleCount = 0;
         return false;
     }
@@ -130,7 +131,7 @@ void PublishParticleRenderResources(ParticleEmitter& emitter, renderer::Resource
 }
 
 void ApplyParticleDrawBudget(ParticleEmitter& emitter, bool budgetLimited, int& remainingBudget,
-    RenderPassContext& context, renderer::RenderParticleInput& input)
+    RenderViewInputs& context, renderer::RenderPassOutputs& out, renderer::RenderParticleInput& input)
 {
     const std::size_t availableCount = input.gpu
         ? static_cast<std::size_t>((std::max)(input.settings.maxParticles, 0))
@@ -146,13 +147,13 @@ void ApplyParticleDrawBudget(ParticleEmitter& emitter, bool budgetLimited, int& 
         remainingBudget -= drawCount;
     }
     if (availableCount > static_cast<std::size_t>(drawCount)) {
-        ++context.statsParticleBudgetDropped;
+        ++out.statsParticleBudgetDropped;
     }
-    context.statsParticleVisible += drawCount;
+    out.statsParticleVisible += drawCount;
 }
 
 bool PrepareGpuParticleInput(GameObject& owner, ParticleEmitter& emitter, float deltaTime, float time,
-    const std::vector<ActiveFlowField>& flowFields, RenderPassContext& context, renderer::RenderParticleInput& input)
+    const std::vector<ActiveFlowField>& flowFields, RenderViewInputs& context, renderer::RenderParticleInput& input)
 {
     if (input.settings.maxParticles <= 0) {
         return false;
@@ -175,7 +176,7 @@ bool PrepareGpuParticleInput(GameObject& owner, ParticleEmitter& emitter, float 
     return input.drawCount > 0 || input.simulate;
 }
 
-bool PrepareCpuParticleInput(ParticleEmitter& emitter, const Transform& transform, RenderPassContext& context,
+bool PrepareCpuParticleInput(ParticleEmitter& emitter, const Transform& transform, RenderViewInputs& context,
     renderer::RenderParticleInput& input)
 {
     if (input.drawCount == 0) {
@@ -206,7 +207,7 @@ bool PrepareCpuParticleInput(ParticleEmitter& emitter, const Transform& transfor
 
 }
 
-void CollectParticleInputs(RenderPassContext& context, renderer::EffectRenderInputs& output)
+void CollectParticleInputs(RenderViewInputs& context, renderer::RenderPassOutputs& out, renderer::EffectRenderInputs& output)
 {
     auto& resources = context.resources;
     auto& handles = context.handles;
@@ -230,12 +231,12 @@ void CollectParticleInputs(RenderPassContext& context, renderer::EffectRenderInp
         GameObject& ownerObject = *emitterObject;
         auto* emitter = ownerObject.GetComponent<ParticleEmitter>();
         const Transform& transform = ownerObject.transform;
-        ++context.statsParticleEmitters;
+        ++out.statsParticleEmitters;
 
         // VFX Editor のプレビュー速度 (一時停止 / スロー / 倍速)。ゲーム実行時は常に 1.0。
         const float emitterDeltaTime = deltaTime * emitter->GetEditorTimeScale(context.frameCount);
 
-        if (!UpdateParticleVisibility(*emitter, transform, context)) {
+        if (!UpdateParticleVisibility(*emitter, transform, context, out)) {
             continue;
         }
         PrepareParticleAppearance(*emitter, resources, cache);
@@ -259,7 +260,7 @@ void CollectParticleInputs(RenderPassContext& context, renderer::EffectRenderInp
             emitter->runtime.visibleParticleCount = 0;
             continue;
         }
-        ApplyParticleDrawBudget(*emitter, budgetLimited, remainingBudget, context, input);
+        ApplyParticleDrawBudget(*emitter, budgetLimited, remainingBudget, context, out, input);
         const bool hasWork = isGpuMode
             ? PrepareGpuParticleInput(ownerObject, *emitter, emitterDeltaTime, time, flowFields, context, input)
             : PrepareCpuParticleInput(*emitter, transform, context, input);

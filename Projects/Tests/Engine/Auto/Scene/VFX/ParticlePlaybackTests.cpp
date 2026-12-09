@@ -10,7 +10,8 @@
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Scene/Systems/VFX/ParticleSimulationSystem.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderParticleExtractor.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Engine/Core/Timing/Time.hpp>
@@ -243,17 +244,18 @@ TEST_F(ParticlePlaybackTest, RenderExtractionConsumesCpuSnapshotWithoutAdvancing
     handles.particleShader = resources.Shaders().Load("Particle.hlsl");
     const uint32_t indices[]{0, 1, 2};
     handles.particleIB = resources.Buffers().CreateIndex(indices, 3);
-    scene::RenderPassContext render(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+    scene::RenderViewInputs render(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+    renderer::RenderPassOutputs renderOutputs;
     render.frameCount = m_frame;
     renderer::EffectRenderInputs output;
-    for (int view = 0; view < 2; ++view) scene::CollectParticleInputs(render, output);
+    for (int view = 0; view < 2; ++view) scene::CollectParticleInputs(render, renderOutputs, output);
     EXPECT_NEAR(emitter.runtime.playTime, playTime, testkit::kTolerance);
     ASSERT_EQ(emitter.runtime.particles.size(), 1u);
     EXPECT_NEAR(emitter.runtime.particles.front().age, particle.age, testkit::kTolerance);
     EXPECT_VEC3_NEAR(emitter.runtime.particles.front().position, particle.position, testkit::kTolerance);
     ++m_frame;
     render.frameCount = m_frame;
-    scene::CollectParticleInputs(render, output);
+    scene::CollectParticleInputs(render, renderOutputs, output);
     EXPECT_NEAR(emitter.runtime.playTime, playTime, testkit::kTolerance);
     EXPECT_NEAR(emitter.runtime.particles.front().age, particle.age, testkit::kTolerance);
     m_scene.Clear();

@@ -10,10 +10,11 @@
 #include <memory>
 
 namespace fbzz::renderer { class ResourceManager; }
+namespace fbzz::renderer { struct RenderPassOutputs; }
 namespace fbzz::scene {
 class Scene;
 struct EntityID;
-struct RenderPassContext;
+struct RenderViewInputs;
 namespace render_extraction_detail { class RenderMaterialResolver; }
 /// @brief 同じフレームの複数ビューでメッシュ候補だけを共有する一時領域。
 /// @note 呼び出し元がフレーム末尾で破棄し、描画中に Scene を変更するスクリプトがある場合は使わない。
@@ -45,10 +46,10 @@ FBZZ_ENGINE_API void InvalidateCachedMeshInputs(Scene& scene, EntityID entity);
     float projectionScaleY, uint32_t height, bool orthographic);
 
 /// @note 材質・テクスチャを解決してから const としてパスへ公開する。GPU スキニング完了後に呼ぶ。
-FBZZ_ENGINE_API void PrepareViewRenderInputs(RenderPassContext& context, RenderFrameGeometryCache* frameGeometry = nullptr);
+FBZZ_ENGINE_API void PrepareViewRenderInputs(RenderViewInputs& context, renderer::RenderPassOutputs& out, RenderFrameGeometryCache* frameGeometry = nullptr);
 
 /// @note 成功済み ticket の参照だけを COW 完成し、旧 geometry/material と旧 snapshot を保持する。
 /// @return 差替前の所有 snapshot。callback handler は返値を handler の外まで退役保持する。
-[[nodiscard]] FBZZ_ENGINE_API std::shared_ptr<const renderer::RenderInputs> PublishCompletedSkinningOutputs(RenderPassContext& context);
+[[nodiscard]] FBZZ_ENGINE_API std::shared_ptr<const renderer::RenderInputs> PublishCompletedSkinningOutputs(RenderViewInputs& context);
 
 }

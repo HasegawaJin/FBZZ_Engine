@@ -9,7 +9,7 @@
 /// @note Name      … グラフ上の名前。プロファイラーと構成テキストにも出る
 /// @note Setup     … 読む / 書くものを申告する «唯一の» 場所
 /// @note IsEnabled … このフレームに載せるか。Execute 冒頭の早期 return は書かない
-/// @note Execute   … 申告した名前からだけ実体を引いて描く
+/// @note Execute   … 申告した名前からだけ実体を引いて描く。入力 (RenderViewInputs) と、結果の書き先 (RenderPassOutputs) を別の引数で受ける。統計などの結果は RenderPassOutputs へ書く
 #pragma once
 #include "Graphics/Frame/Resources/PassResources.hpp"
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
@@ -19,7 +19,8 @@
 
 namespace fbzz::renderer {
 
-struct RenderPassContext;
+struct RenderViewInputs;
+struct RenderPassOutputs;
 
 /// @brief パスが GPU 遮蔽カリングの深度として使える深度を、どの段階で書くか。
 /// @note 遮蔽カリングは実行計画に含まれるパスの組から、遮蔽物の深度の出どころ (メッシュ / 地形、
@@ -50,12 +51,12 @@ public:
     virtual std::string_view Name() const = 0;
 
     /// @note 読み書きするリソースを申告する。RenderGraph の依存解析はここだけを見る。
-    virtual void Setup(PassBuilder& builder, const RenderPassContext& ctx) const = 0;
+    virtual void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const = 0;
 
     /// @note false を返すとこのフレームはグラフに載らない。
     /// @note Execute 冒頭の早期 return と分けない理由: 早期 return だとパスはグラフに載ったまま
     /// @note 依存の鎖を伸ばし続け、デッドパスカリングも効かない。
-    virtual bool IsEnabled(const RenderPassContext& /*ctx*/) const { return true; }
+    virtual bool IsEnabled(const RenderViewInputs& /*ctx*/) const { return true; }
 
     /// @note false のとき、出力から到達できなくてもカリングされない (外部副作用が目的のパス)。
     virtual bool AllowCulling() const { return true; }
@@ -68,13 +69,17 @@ public:
     /// @param[in] ctx このフレームの文脈。描画先は ctx.resourceRegistry から名前で引く。
     /// @note IsEnabled が true のパスだけ呼ばれる。Execute 中に PSO を作る旧経路は件数が数えられ、警告が出る。
     /// @see Docs/design/graphics-library.md PSO の流れ
-    virtual void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+    virtual void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
     {
         (void)sink;
         (void)ctx;
     }
 
-    virtual void Execute(PassResources& resources, RenderPassContext& ctx) = 0;
+    /// @brief Setup で申告した名前からだけ資源を引いて描画を記録する。
+    /// @param[in,out] resources 申告済みの資源の窓口。
+    /// @param[in] ctx このビューの入力。
+    /// @param[in,out] out 描画統計・スキニングの受領票・静的影キャッシュの結果の書き込み先。後段のパスは読まない。
+    virtual void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs& out) = 0;
 };
 
 } // namespace fbzz::renderer

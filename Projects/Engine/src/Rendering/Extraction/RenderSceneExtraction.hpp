@@ -52,12 +52,12 @@ void ShareMeshGeometryForViewCompletion(renderer::RenderInputs& snapshot);
 FBZZ_ENGINE_API void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t frameStamp,
     renderer::ResourceHandle<renderer::ConstantBufferTag> identityPalette, const GeometryBuildOptions& options,
     uint64_t* staticGeometryRevision = nullptr, SkinnedObjectRange* skinnedObjects = nullptr);
-[[nodiscard]] FrameGeometryView GetOrBuildViewMeshInputs(RenderPassContext& context, RenderFrameGeometryCache* frameCache,
+[[nodiscard]] FrameGeometryView GetOrBuildViewMeshInputs(RenderViewInputs& context, RenderFrameGeometryCache* frameCache,
     bool rayTracingInputs, renderer::ResourceEpoch resourceEpoch);
 [[nodiscard]] renderer::RenderMeshItem ExtractMesh(const math::Matrix4& world, float maximumScale,
     const renderer::Mesh& mesh);
 [[nodiscard]] renderer::RenderMeshItem ExtractMesh(GameObject& owner, const renderer::Mesh& mesh);
-[[nodiscard]] std::vector<uint32_t> ResolveViewSkinningAndRayInputs(RenderPassContext& context, renderer::RenderInputs& snapshot,
+[[nodiscard]] std::vector<uint32_t> ResolveViewSkinningAndRayInputs(RenderViewInputs& context, renderer::RenderInputs& snapshot,
     bool rayTracingInputs, const std::optional<SkinnedObjectRange>& skinnedObjects);
 void ApplyRecordedSkinningWrites(renderer::RenderInputs& snapshot, std::span<const uint32_t> preparedItemIndices);
 void RecordPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderInputs>& snapshot,
@@ -72,12 +72,12 @@ struct ViewMaterialResult {
     std::vector<uint32_t> omittedItemIndices;
     std::vector<uint32_t> selectedOrdinals;
 };
-[[nodiscard]] ViewMaterialResult PrepareViewMaterialBindings(RenderPassContext& context, renderer::RenderInputs& snapshot,
+[[nodiscard]] ViewMaterialResult PrepareViewMaterialBindings(RenderViewInputs& context, renderer::RenderInputs& snapshot,
     const RenderSelectionLookup& selection, bool rayTracingInputs, MaterialDemandTraceScope& materialDemandTrace,
     RenderMaterialResolver& materialResolver);
-void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInputs& snapshot,
+void CollectViewInstanceInputs(RenderViewInputs& context, renderer::MeshViewInputs& snapshot,
     const RenderSelectionLookup& selection, RenderMaterialResolver& materialResolver);
-void RestoreMaterialBindings(RenderPassContext& context, renderer::RenderInputs& snapshot,
+void RestoreMaterialBindings(RenderViewInputs& context, renderer::RenderInputs& snapshot,
     std::span<const uint32_t> omittedItemIndices, MaterialDemandTraceScope* trace = nullptr);
 [[nodiscard]] bool LeafWindBoundsMayHaveExpanded(Scene& scene, const renderer::RenderObject& object);
 void FailOpenChangedLeafWindBounds(Scene& scene, renderer::RenderInputs& snapshot);

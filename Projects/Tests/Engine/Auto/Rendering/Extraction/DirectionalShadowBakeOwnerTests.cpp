@@ -8,7 +8,7 @@
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Lighting/DirectionalShadowBakeSystem.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include "../../../../../Engine/src/Rendering/Extraction/Lighting/RenderDirectionalShadowBake.hpp"
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -48,7 +48,7 @@ protected:
     void CaptureSnapshot()
     {
         renderer::Camera camera;
-        scene::RenderPassContext context(m_scene, m_device, m_resources, camera, m_settings, {}, UINT32_MAX, m_handles);
+        scene::RenderViewInputs context(m_scene, m_device, m_resources, camera, m_settings, {}, UINT32_MAX, m_handles);
         context.renderInputs = std::make_shared<const renderer::RenderInputs>();
         context.frameCount = m_frame;
         renderer::ShadowBounds bounds;

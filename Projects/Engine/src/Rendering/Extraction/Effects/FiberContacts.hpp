@@ -38,7 +38,7 @@ inline float FiberContactRadius(const FiberContactSample& sample)
 }
 
 /// @note 編集を停止中でもオーサリング設定を読み、物理資源には変更を加えない。
-/// @param[in] time 接触を刻む累積秒 (RenderPassContext::time)。
+/// @param[in] time 接触を刻む累積秒 (RenderViewInputs::time)。
 inline bool ReadFiberContact(GameObject& go, const FiberInteractorComponent& actor, FiberContactSample& sample, float time)
 {
     if (!std::isfinite(actor.m_strength) || !std::isfinite(actor.m_recoverySeconds)
@@ -246,8 +246,8 @@ inline void StampFiberContact(FiberActorContacts& state, const FiberContactSampl
 }
 
 /// @note 現在と前回の状態の不変スナップショットを、同一フレームの全ビューと影パスで共有する。
-/// @param[in] frameCount 現在のフレーム番号 (RenderPassContext::frameCount)。
-/// @param[in] time 現在の累積秒 (RenderPassContext::time)。
+/// @param[in] frameCount 現在のフレーム番号 (RenderViewInputs::frameCount)。
+/// @param[in] time 現在の累積秒 (RenderViewInputs::time)。
 inline void UpdateFiberContacts(FiberContactCache& cache, Scene& scene, uint64_t frameCount, float time)
 {
     if (cache.m_frame == frameCount) {
@@ -365,7 +365,7 @@ inline void SelectFiberContactSide(FiberContactCache& cache, const std::vector<F
 }
 
 /// @note 現在と前回の選択はそれぞれの変形済み境界を使い、草の所有者が移動した場合も時点を混ぜない。
-/// @param[in] frameCount 現在のフレーム番号 (RenderPassContext::frameCount)。面ごとの前フレーム履歴の連続判定に使う。
+/// @param[in] frameCount 現在のフレーム番号 (RenderViewInputs::frameCount)。面ごとの前フレーム履歴の連続判定に使う。
 inline renderer::FiberContactCB SelectFiberContacts(FiberContactCache& cache, const renderer::RenderFiberInput& input,
     uint64_t frameCount)
 {

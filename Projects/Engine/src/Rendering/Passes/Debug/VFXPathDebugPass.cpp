@@ -11,7 +11,7 @@
 #include <Engine/Scene/Components/VFX/VFXLineComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <algorithm>
 
 namespace fbzz::scene {
@@ -42,7 +42,7 @@ void AppendSaggedPath(std::vector<math::Vector3>& points, const math::Vector3& f
     }
 }
 
-void DrawPath(RenderPassContext& ctx, const std::vector<math::Vector3>& points, bool closed)
+void DrawPath(RenderViewInputs& ctx, const std::vector<math::Vector3>& points, bool closed)
 {
     if (points.empty()) {
         return;
@@ -63,12 +63,12 @@ std::string_view VFXPathDebugPass::Name() const
     return "VFXPathDebug";
 }
 
-bool VFXPathDebugPass::IsEnabled(const RenderPassContext& ctx) const
+bool VFXPathDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     return ctx.debugView.showVFXPaths && !ctx.settings.selectedObjects.empty();
 }
 
-void VFXPathDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void VFXPathDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     for (auto& go : ctx.scene.GameObjects()) {

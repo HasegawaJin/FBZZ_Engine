@@ -7,7 +7,7 @@
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Constants/ParticleConstantsCB.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticleGpuSort.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include "../../../Scene/Systems/VFX/ParticleSimulationHelpers.hpp"
 #include "FlowFieldGpu.hpp"
 #include "../../Passes/Geometry/SceneGeometryPasses.hpp"
@@ -194,7 +194,7 @@ auto PackParticleSimulationCurve(const renderer::ParticleCurve& curve)
 }
 
 renderer::GpuParticleEmitterCB BuildGpuSimulationConstants(ParticleEmitter& emitter, const Transform& transform,
-    float deltaTime, float time, int particleCapacity, const std::vector<ActiveFlowField>& flowFields, RenderPassContext& context)
+    float deltaTime, float time, int particleCapacity, const std::vector<ActiveFlowField>& flowFields, RenderViewInputs& context)
 {
     auto& resources = context.resources;
     // CS 用定数バッファ更新
@@ -385,7 +385,7 @@ void PrepareGpuParticleSort(ParticleEmitter& emitter, uint32_t sortCapacity, ren
 
 void PrepareGpuEmitter(ParticleEmitter& emitter, const Transform& transform, const AnimatorComponent* animator,
     float deltaTime, float time, bool canEmit, const std::vector<ActiveFlowField>& flowFields,
-    const MeshRenderer* meshParticleRenderer, uint32_t sortCapacity, RenderPassContext& context,
+    const MeshRenderer* meshParticleRenderer, uint32_t sortCapacity, RenderViewInputs& context,
     renderer::RenderParticleInput& input)
 {
     auto& resources = context.resources;

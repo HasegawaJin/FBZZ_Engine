@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace fbzz::renderer { struct RenderPassContext; }
+namespace fbzz::renderer { struct RenderViewInputs; }
 namespace fbzz::renderer::spatial_detail {
 
 struct BvhDebugCaptureTicket {
@@ -341,6 +341,6 @@ private:
 /// @note 未設定・linear では境界変換と索引更新を省く。環境変数はプロセス内の初回呼び出しで確定する。
 [[nodiscard]] FBZZ_GRAPHICS_API bool MeshSpatialQueriesEnabled();
 /// @note 影の候補はライト視錐台の和集合で求める。カメラや反射面の可視判定とは独立する。
-[[nodiscard]] FBZZ_GRAPHICS_API CandidateBatch CollectShadowCandidates(const RenderPassContext& context, uint32_t updateMask);
+[[nodiscard]] FBZZ_GRAPHICS_API CandidateBatch CollectShadowCandidates(const RenderViewInputs& context, uint32_t updateMask);
 
 } // namespace fbzz::renderer::spatial_detail

@@ -8,7 +8,7 @@
 #include <Engine/Scene/Components/Physics/RagdollComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 
 namespace fbzz::scene {
 
@@ -37,12 +37,12 @@ std::string_view RagdollDebugPass::Name() const
     return "RagdollDebug";
 }
 
-bool RagdollDebugPass::IsEnabled(const RenderPassContext& ctx) const
+bool RagdollDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     return ctx.debugView.showRagdoll;
 }
 
-void RagdollDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void RagdollDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     const auto entities = ctx.scene.GetEntities<RagdollComponent>();
     if (entities.empty()) {

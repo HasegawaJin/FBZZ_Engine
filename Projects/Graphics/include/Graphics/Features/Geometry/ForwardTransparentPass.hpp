@@ -5,10 +5,11 @@
 #pragma once
 #include <Graphics/Api.hpp>
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 namespace fbzz::renderer {
-FBZZ_GRAPHICS_API void ExecuteDeferredForwardTransparentPass(RenderPassContext& ctx);
-FBZZ_GRAPHICS_API void ExecuteForwardTransparentPass(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API void ExecuteDeferredForwardTransparentPass(RenderViewInputs& ctx, RenderPassOutputs& out);
+FBZZ_GRAPHICS_API void ExecuteForwardTransparentPass(RenderViewInputs& ctx, RenderPassOutputs& out);
 class ForwardTransparentPass final : public IRenderPass {
 public:
     explicit ForwardTransparentPass(bool deferred = false, bool waterfalls = false)
@@ -21,9 +22,9 @@ public:
         }
         return m_deferred ? "DeferredForwardTransparent" : "ForwardTransparent";
     }
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override;
 private:
     bool m_deferred;  ///< ディファード経路の透明パスか
     bool m_waterfalls;  ///< 滝を描くか

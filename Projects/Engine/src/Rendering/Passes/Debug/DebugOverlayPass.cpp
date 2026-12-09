@@ -4,7 +4,7 @@
 /// @date    2026-09-16
 #include "DebugPasses.hpp"
 #include <Engine/Scene/GameObject.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Rendering/Passes/RenderPipeline.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <algorithm>
@@ -51,12 +51,12 @@ void RegisterOverlayDebugPasses(RenderPipeline& pipeline, std::string_view outpu
     pipeline.AddPass<DebugCollidersPass>(output);
 }
 
-void DebugOverlayPass::Setup(renderer::PassBuilder& builder, const RenderPassContext&) const
+void DebugOverlayPass::Setup(renderer::PassBuilder& builder, const RenderViewInputs&) const
 {
     builder.ReadWrite(m_target).SetAutoTarget(m_target);
 }
 
-bool IsSelectedForDebug(const GameObject& go, const RenderPassContext& ctx)
+bool IsSelectedForDebug(const GameObject& go, const RenderViewInputs& ctx)
 {
     const EntityID id = go.GetID();
     return id.IsValid() && ctx.settings.IsSelected(id.index, id.generation);

@@ -132,7 +132,7 @@ protected:
         handles.taaPSO = m_state;
         handles.taaHistoryA = view.taa.ColorA();
         handles.taaHistoryB = view.taa.ColorB();
-        renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
         context.experimentalFeaturesEnabled = true;
         context.frameStamp = frameStamp;
         context.width = context.height = 3;
@@ -195,7 +195,7 @@ protected:
         }
         renderer::Camera camera;
         renderer::RenderPassHandles handles;
-        renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, camera, settings, {}, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, camera, settings, {}, ~0u, handles}};
         context.experimentalFeaturesEnabled = true;
         renderer::CommonRenderResources shared;
         view.renderPlan = {};
@@ -232,7 +232,7 @@ protected:
         renderer::Camera camera;
         renderer::RenderPassHandles handles;
         handles.iblIrradiance = handles.iblPrefilter = m_current;
-        renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, camera, settings, {}, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, camera, settings, {}, ~0u, handles}};
         renderer::AdvancedViewInput input;
         input.dynamicIblReady = dynamic;
         input.dynamicIblMipCount = 1;

@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include "DebugPasses.hpp"
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Components/Physics/JointComponent.hpp>
 #include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
@@ -62,7 +62,7 @@ math::Vector3 PerpendicularTo(const math::Vector3& axis, const math::Vector3& hi
     return planar.Normalized();
 }
 
-void DrawAuthoredJoint(RenderPassContext& ctx, GameObject& go, const JointComponent& joint)
+void DrawAuthoredJoint(RenderViewInputs& ctx, GameObject& go, const JointComponent& joint)
 {
     auto& draw = *ctx.debugDraw;
     const Transform& self = go.transform;
@@ -150,12 +150,12 @@ std::string_view ConstraintDebugPass::Name() const
     return "ConstraintDebug";
 }
 
-bool ConstraintDebugPass::IsEnabled(const RenderPassContext& ctx) const
+bool ConstraintDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     return ctx.debugView.showConstraints;
 }
 
-void ConstraintDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+void ConstraintDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
 

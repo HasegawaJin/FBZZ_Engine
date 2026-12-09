@@ -8,7 +8,7 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -19,7 +19,7 @@
 namespace fbzz::renderer {
 namespace {
 /// @note Hybrid の反射選択と TAA の履歴は当該フレームの同期記録を必要とする。
-bool QueueRasterComposite(const RenderPassContext& ctx)
+bool QueueRasterComposite(const RenderViewInputs& ctx)
 {
     // SSR の計算と合成を、描画キューとは別の「キュー内の記録」にまとめて入れてよいかを判定する。
     // 条件が合わないとき (TAA 有効、外部反射の解決あり、パスの上書きありなど) は、通常どおりその場の順序で記録する。
@@ -36,13 +36,13 @@ bool QueueRasterComposite(const RenderPassContext& ctx)
 }
 
 /// @brief 反射を HDR へ加算する全画面描画の PSO を要求する。CompositeDraw と同じシェーダーと PSO 記述を使う。
-void RequestCompositePipeline(PipelineRequestSink& sink, const RenderPassContext& ctx)
+void RequestCompositePipeline(PipelineRequestSink& sink, const RenderViewInputs& ctx)
 {
     // SSR の結果を HDR へ足すための PSO (描画設定のまとまり) を要求する。描画の前に用意させておくための関数。
     RequestDrawPipeline(sink, ctx.handles.ssrResolveShader, ctx.handles.causticsPSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
-DrawCall CompositeDraw(const RenderPassContext& ctx)
+DrawCall CompositeDraw(const RenderViewInputs& ctx)
 {
     // SSR の結果を HDR へ加算する全画面三角形 (頂点 3 つ) の描画命令を組み立てて返す。
     // 読むもの: SSR の結果テクスチャ (ssrResult)。ピクセルシェーダーがそれを HDR に重ねる。
@@ -56,7 +56,7 @@ DrawCall CompositeDraw(const RenderPassContext& ctx)
 }
 }
 
-void ExecuteSSRPass(RenderPassContext& ctx)
+void ExecuteSSRPass(RenderViewInputs& ctx)
 {
     // SSR (スクリーンスペース・リフレクション。画面に映っているものだけを使った反射) パスの本体。
     // 画面にどう効くか: 床・水たまり・金属などに、周囲の景色が映り込む。画面の外にあるものは映らない。
@@ -159,7 +159,7 @@ std::string_view SSRPass::Name() const
     return "SSR";
 }
 
-void SSRPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
+void SSRPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
 {
     // レンダーグラフへの申告。GBuffer を読み、結果テクスチャと HDR を、構成に応じた形 (読み書き両方か、結果は書くだけで HDR は読むだけか) で申告する。
     // 水域の媒質 (水中の光の通り方を表すテクスチャ) は、外部反射を使わず水域があるときだけ読む。
@@ -177,13 +177,13 @@ void SSRPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
     }
 }
 
-bool SSRPass::IsEnabled(const RenderPassContext& ctx) const
+bool SSRPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     // SSR を実行する計画になっているときだけ true。
     return ctx.ssrPassPlanned;
 }
 
-void SSRPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void SSRPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 描画の前に必要な PSO を要求する。このパス自身が全画面描画を出すのはキュー内合成のときだけ。
     // 非同期キュー内で合成する構成 (QueueRasterComposite) だけが、このパスの中で全画面描画を出す。
@@ -192,7 +192,7 @@ void SSRPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContex
     }
 }
 
-void SSRPass::Execute(PassResources& resources, RenderPassContext& ctx)
+void SSRPass::Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。結果テクスチャがこのパスで想定したものと違うときは何もしない。
     if (resources.Texture(resname::SSR_RESULT) != ctx.handles.ssrResult) {
@@ -206,24 +206,24 @@ std::string_view SSRResolvePass::Name() const
     // レンダーグラフや診断で使うパスの名前。
     return "SSRResolve";
 }
-void SSRResolvePass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void SSRResolvePass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // 申告: SSR の結果を読み、HDR を読み書きする (反射を足して書き戻すため)。
     builder.Read(resname::SSR_RESULT).ReadWrite(resname::HDR)
            .ReadBlackboardIfWritten(bbkey::SSR_DISPATCH_RECORDED)
            .WriteBlackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED);
 }
-bool SSRResolvePass::IsEnabled(const RenderPassContext& ctx) const
+bool SSRResolvePass::IsEnabled(const RenderViewInputs& ctx) const
 {
     // キュー内合成を使わず、外部反射も無いときだけ、この独立した合成パスを実行する。
     return ctx.ssrPassPlanned && !ctx.externalReflectionResolvePlanned && !QueueRasterComposite(ctx);
 }
-void SSRResolvePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void SSRResolvePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 合成用の PSO を要求する。
     RequestCompositePipeline(sink, ctx);
 }
-void SSRResolvePass::Execute(PassResources& resources, RenderPassContext& ctx)
+void SSRResolvePass::Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // SSR の結果を HDR へ加算する。画素ごとの反射色を、すでにある明るさに足して映り込みを重ねる。
     // 合図が「SSR の計算は記録されていない」なら足さない (古い結果を重ねないため)。

@@ -23,30 +23,30 @@
 #define FBZZ_MATERIAL_DEMAND_API
 #endif
 
-namespace fbzz::scene { struct RenderPassContext; }
+namespace fbzz::scene { struct RenderViewInputs; }
 
 namespace fbzz::scene::material_demand_detail {
 
 struct PendingBindings;
 /// @note 利用条件が変化した場合、資源を解決し直して省略分を一度だけ補完する。公開済みスナップショットは変更しない。
-FBZZ_MATERIAL_DEMAND_API void CompleteBindings(RenderPassContext& context);
+FBZZ_MATERIAL_DEMAND_API void CompleteBindings(RenderViewInputs& context);
 
 /// @note 組み込みの描画パイプラインでのみ利用先を限定できる。直接呼び出しと再入時は全件を同期する。
 /// @note 同一スレッドでスタック順に破棄する。描画コンテキストはこのスコープより長く生存すること。
 /// @note 利用境界間は公開済みスナップショットと省略したインデックスを保持し、補完時にスナップショットを複製する。
 class BindingDemandScope {
 public:
-    FBZZ_MATERIAL_DEMAND_API explicit BindingDemandScope(const RenderPassContext& context);
+    FBZZ_MATERIAL_DEMAND_API explicit BindingDemandScope(const RenderViewInputs& context);
     FBZZ_MATERIAL_DEMAND_API ~BindingDemandScope();
     BindingDemandScope(const BindingDemandScope&) = delete;
     BindingDemandScope& operator=(const BindingDemandScope&) = delete;
 private:
-    const RenderPassContext* m_previous;
+    const RenderViewInputs* m_previous;
     BindingDemandScope* m_previousScope = nullptr;
     std::unique_ptr<PendingBindings> m_pending;
-    friend FBZZ_ENGINE_API bool BindingScopeCertified(const RenderPassContext&, bool);
-    friend FBZZ_ENGINE_API void RetainPendingBindings(const RenderPassContext&, std::shared_ptr<const renderer::RenderInputs>, std::vector<uint32_t>);
-    friend FBZZ_MATERIAL_DEMAND_API void CompleteBindings(RenderPassContext&);
+    friend FBZZ_ENGINE_API bool BindingScopeCertified(const RenderViewInputs&, bool);
+    friend FBZZ_ENGINE_API void RetainPendingBindings(const RenderViewInputs&, std::shared_ptr<const renderer::RenderInputs>, std::vector<uint32_t>);
+    friend FBZZ_MATERIAL_DEMAND_API void CompleteBindings(RenderViewInputs&);
     friend FBZZ_ENGINE_API void RetargetBindings(const std::shared_ptr<const renderer::RenderInputs>&,
         const std::shared_ptr<const renderer::RenderInputs>&);
 };

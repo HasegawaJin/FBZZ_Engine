@@ -47,7 +47,7 @@ void AppendTexture(std::vector<uint32_t>& key, ResourceHandle<TextureTag> handle
 }
 } /// @note anonymous namespace
 
-bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewResources& view,
+bool PrepareRayReflectionReconstruction(RenderViewInputs& context, RenderViewResources& view,
     CommonRenderResources& shared)
 {
     auto& rayView = RayTracingView(view);

@@ -14,7 +14,7 @@
 #include "InstanceLodRules.hpp"
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
@@ -41,7 +41,7 @@ struct PreparedInstanceShadowBatch::State {
         bool layerDistances=false,sphericalDistance=false;
         bool operator==(const ViewPolicy&) const=default;
     };
-    static ViewPolicy CapturePolicy(const RenderPassContext& ctx)
+    static ViewPolicy CapturePolicy(const RenderViewInputs& ctx)
     {
         // 今のカメラとカリングの設定を記録する。
         const auto& camera=ctx.camera;
@@ -88,7 +88,7 @@ PreparedInstanceShadowBatch::~PreparedInstanceShadowBatch()=default;
 PreparedInstanceShadowBatch::PreparedInstanceShadowBatch(PreparedInstanceShadowBatch&&) noexcept=default;
 PreparedInstanceShadowBatch& PreparedInstanceShadowBatch::operator=(PreparedInstanceShadowBatch&&) noexcept=default;
 
-uint32_t InstanceShadowOcclusionViewMask(RenderPassContext& context,std::span<const InstanceShadowView> views)
+uint32_t InstanceShadowOcclusionViewMask(RenderViewInputs& context,std::span<const InstanceShadowView> views)
 {
     // 影のビューのうち、配置物の Hi-Z による遮蔽判定を使えるビューを、ビットマスクで返す関数。使えるかは、配置物ごとに、そのビューで見えるかの粗い判定で決める。
     using namespace instancing;
@@ -149,7 +149,7 @@ uint32_t InstanceShadowOcclusionViewMask(RenderPassContext& context,std::span<co
     return mask;
 }
 
-PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,std::span<const InstanceShadowView> views,
+PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderViewInputs& ctx, RenderPassOutputs& out,std::span<const InstanceShadowView> views,
     std::vector<ComputeCall>& commands)
 {
     // 全ての影ビューについて、配置物の GPU カリングを先に用意し、コンピュート呼び出しを commands へ貯める関数。実際の起動は呼び出し側が行い、結果を使った描画は SubmitInstanceShadowBatchView で行う。
@@ -187,7 +187,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
         if (input.selectionOnly || !input.castShadows || !HasValidInput(ctx,input)) {
             continue;
         }
-        auto* source=cache.PrepareSource(ctx,input,[&](const instancing::InstanceSource& currentSource) {
+        auto* source=cache.PrepareSource(ctx, out,input,[&](const instancing::InstanceSource& currentSource) {
             if (!admittedSources) {
                 admittedSources.emplace();
                 admittedSources->reserve(scene->View().instances.size());
@@ -323,7 +323,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
     return result;
 }
 
-void SubmitInstanceShadowBatchView(RenderPassContext& ctx,const PreparedInstanceShadowBatch& batch,size_t viewIndex,
+void SubmitInstanceShadowBatchView(RenderViewInputs& ctx, RenderPassOutputs& out,const PreparedInstanceShadowBatch& batch,size_t viewIndex,
     std::span<const uint8_t> receipts,ResourceHandle<ConstantBufferTag> lightFrame)
 {
     // 準備したバッチのうち、1 つの影ビューぶんの描画を提出する関数。GPU カリングを起動できた配置元は、その結果で描き、できなかった配置元は、CPU で選んで描く。
@@ -339,10 +339,10 @@ void SubmitInstanceShadowBatchView(RenderPassContext& ctx,const PreparedInstance
     if (state.cpuReplay || ctx.renderInputs.get()!=state.scene.get()
         || state.policy!=PreparedInstanceShadowBatch::State::CapturePolicy(ctx)) {
         plan.enableGpu = false;
-        instancing::InstancePassExecutor(ctx, plan).Run();
+        instancing::InstancePassExecutor(ctx, out, plan).Run();
         return;
     }
-    const instancing::InstanceSetSubmitter submitter(ctx, *state.cache, plan, view.input.frustum, false);
+    const instancing::InstanceSetSubmitter submitter(ctx, out, *state.cache, plan, view.input.frustum, false);
     // このビューに見える配置元を 1 つずつ描く。
     for (const auto& work : view.sets) {
         if (!state.ResourcesCurrent(ctx.resources)) {

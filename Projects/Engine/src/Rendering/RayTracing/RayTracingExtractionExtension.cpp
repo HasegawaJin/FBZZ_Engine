@@ -4,7 +4,7 @@
 /// @date    2026-12-07
 #include "RayTracingExtraction.hpp"
 #include <Engine/Rendering/Extension/RayTracingExtensionSet.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Features/RayTracing/RayTracingExtensionId.hpp>
 #include <Graphics/Features/RayTracing/RayTracingPipeline.hpp>
@@ -21,7 +21,7 @@ class RayTracingExtractionExtension final : public IRenderExtractionExtension {
 public:
     [[nodiscard]] std::string_view Name() const override { return renderer::RAY_TRACING_EXTENSION_ID; }
 
-    [[nodiscard]] bool NeedsSceneInputs(const renderer::RenderPassContext& context) const override
+    [[nodiscard]] bool NeedsSceneInputs(const renderer::RenderViewInputs& context) const override
     {
         return renderer::NeedsRaySceneInputs(context);
     }

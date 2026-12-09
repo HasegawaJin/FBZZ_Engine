@@ -6,7 +6,7 @@
 #include "TerrainDrawBinding.hpp"
 #include "TerrainLodSelection.hpp"
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Resources/ResourceEpoch.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -268,7 +268,7 @@ bool IsTerrainInView(const RenderTerrainInput& input, uint32_t cullingMask)
 
 /// @brief 1 パッチぶんの鍵 (頂点バッファ・格子・LOD ごとの索引・高さ範囲) を key の末尾へ足す。
 /// @return 今のカメラで選ばれる LOD の GPU バッファと CPU 三角形が食い違うなら false。
-bool AppendPatchKey(std::vector<uint64_t>& key, RenderPassContext& ctx,
+bool AppendPatchKey(std::vector<uint64_t>& key, RenderViewInputs& ctx,
                     const RenderTerrainInput& input, const RenderTerrainPatch& patch)
 {
     // パッチごとに、頂点バッファ・格子の位置と大きさ・LOD ごとのインデックスバッファの情報を、鍵へ入れる。
@@ -326,7 +326,7 @@ bool ComputeTerrainRoot(const RenderTerrainInput& input, const TerrainGpuPatch& 
 
 } // namespace
 
-bool TerrainHeightFieldProof::BuildKey(RenderPassContext& ctx, size_t& ownerCount, bool& sameOwners)
+bool TerrainHeightFieldProof::BuildKey(RenderViewInputs& ctx, size_t& ownerCount, bool& sameOwners)
 {
     // 鍵には、対象の地形と、すべての LOD の形状を含める。ビューだけで決まる選択 (カメラの位置など) は、鍵に含めず、作り直しにならないようにする。
     auto& key = m_currentKey;
@@ -361,7 +361,7 @@ bool TerrainHeightFieldProof::BuildKey(RenderPassContext& ctx, size_t& ownerCoun
     return true;
 }
 
-void TerrainHeightFieldProof::PrepareRebuild(RenderPassContext& ctx, size_t ownerCount)
+void TerrainHeightFieldProof::PrepareRebuild(RenderViewInputs& ctx, size_t ownerCount)
 {
     // 鍵が一致しなかったときだけ、新しい形状を保持し、成功でも失敗でも結果を覚える。比較している間、古い持ち主を保持して、アドレスの再利用による誤判定を防ぐ。
     if (m_key.empty() || m_key[0] != m_currentKey[0] || m_key[1] != m_currentKey[1]) {
@@ -532,7 +532,7 @@ bool TerrainHeightFieldProof::ProvePatch(const RenderTerrainPatch& patch, InputS
     return RecordPatch(patch, scan, state, topology);
 }
 
-bool TerrainHeightFieldProof::ProveHeightField(RenderPassContext& ctx)
+bool TerrainHeightFieldProof::ProveHeightField(RenderViewInputs& ctx)
 {
     // ここからは、地形全体が 1 枚の連続した高さの場になっているかの検証。地形ごとに前提を確かめ、パッチが隙間なく順に並んでいることを確かめる。
     ProofState state;
@@ -579,7 +579,7 @@ bool TerrainHeightFieldProof::UpdateVolumeTree()
     return true;
 }
 
-bool TerrainHeightFieldProof::Build(RenderPassContext& ctx)
+bool TerrainHeightFieldProof::Build(RenderViewInputs& ctx)
 {
     // 現在のビューの地形から、列の木構造と、「この地形は連続した高さの場として使える」という証明を作る。使えるなら真を返す。
     // 入力 (地形の形状・行列・LOD・バッファ) から鍵を作り、前回と同じなら前回の結果をそのまま返す。違うときだけ作り直す。

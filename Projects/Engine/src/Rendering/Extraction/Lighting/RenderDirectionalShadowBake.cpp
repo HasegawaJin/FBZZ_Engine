@@ -11,7 +11,7 @@
 #include <Engine/Scene/Components/Animation/SequencePlayerComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Lighting/DirectionalShadowBakeSystem.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Core/Util/PathUtil.hpp>
 #include <Core/Logger/Logger.hpp>
@@ -643,7 +643,7 @@ void ProcessDirectionalShadowBake(Scene& scene, renderer::IRenderer& renderer,
     }
 }
 
-void PrepareDirectionalShadowBakeForRender(RenderPassContext& context, EntityID light,
+void PrepareDirectionalShadowBakeForRender(RenderViewInputs& context, EntityID light,
     const renderer::ShadowBounds& sceneBounds, const math::Vector3& lightDirection,
     float shadowBias, const renderer::PreparedShadows& shadows)
 {

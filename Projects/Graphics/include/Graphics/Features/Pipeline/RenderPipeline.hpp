@@ -4,7 +4,7 @@
 /// @date    2026-06-18
 
 /// @note AddPass<T>() で型付きパスを、AddRawPass() でラムダ式パスをフレームごとに登録し、
-/// @note Execute(ctx) が呼ばれた時点ですべてのパスを RenderGraph に組み込んで実行する。
+/// @note Execute(ctx, out) が呼ばれた時点ですべてのパスを RenderGraph に組み込んで実行する。
 /// @note 追加順が RenderGraph 上の優先度になる (依存関係が同一の場合のタイブレーク)。
 
 /// @note GPU 実体の所有権は呼び出し側に残る。Declare 系 API が記述と型付きハンドルを同時に受け取る。
@@ -35,7 +35,9 @@ namespace fbzz::renderer { class ResourceManager; }
 
 namespace fbzz::renderer {
 
-struct RenderPassContext;
+struct RenderViewInputs;
+
+struct RenderPassOutputs;
 class RenderPassCapture;
 
 /// @note ラムダ式で書かれたパスを IRenderPass 契約へ載せるアダプタ。
@@ -66,17 +68,17 @@ public:
 
     std::string_view Name() const override { return m_name; }
 
-    void Setup(PassBuilder& builder, const RenderPassContext&) const override
+    void Setup(PassBuilder& builder, const RenderViewInputs&) const override
     {
         for (const auto& access : m_accesses) {
             builder.Declare(access);
         }
     }
 
-    bool IsEnabled(const RenderPassContext&) const override { return static_cast<bool>(m_fn); }
+    bool IsEnabled(const RenderViewInputs&) const override { return static_cast<bool>(m_fn); }
     bool AllowCulling() const override { return m_allowCulling; }
 
-    void Execute(PassResources& resources, RenderPassContext&) override { m_fn(resources); }
+    void Execute(PassResources& resources, RenderViewInputs&, RenderPassOutputs&) override { m_fn(resources); }
 
 private:
     std::string                                        m_name; ///< グラフ登録とパス上書きに使う名前の所有文字列。
@@ -130,7 +132,7 @@ public:
 
     /// @note 前フレームの登録内容だけを破棄し、Plan とトランジェント RT のキャッシュは維持する。
     /// @note Scene/Game View ごとに RenderPipeline を永続化しつつ、フレーム固有のラムダが
-    /// @note 前フレームの RenderPassContext を参照し続けないよう毎フレーム登録し直す。
+    /// @note 前フレームの RenderViewInputs を参照し続けないよう毎フレーム登録し直す。
     FBZZ_GRAPHICS_API void BeginBuild();
 
     /// @brief 無効判定・カリング前の登録列を診断用に取得する。
@@ -238,10 +240,11 @@ public:
     /// @note 登録されたすべてのパスを RenderGraph に組み込んで実行する。
     /// @note IsEnabled が false のパスはスキップされる。
     /// @note GPU の出自は最終解決済み Plan と実際の Graph 計画世代を記録する。準備処理は計測範囲外。
-    /// @param[in,out] ctx 当該ビューのパスの文脈。
+    /// @param[in,out] ctx 当該ビューのパスの入力。組み立て (遮蔽の導出・資源の登録簿) のためこの関数だけ非 const で受ける。パスには const 相当で渡す。
+    /// @param[in,out] out パスの出力の書き込み先。呼び出し側が実行後に読む。
     /// @param[in] capture パス出力の撮影先。撮影しないなら nullptr。
     /// @param[in] gpuView GPU 計測の対象ビューの依頼。計測しないなら nullptr。計測用のデバイス機能 (IGpuProfiler) は文脈ではなくここで受け取る。
-    FBZZ_GRAPHICS_API bool Execute(RenderPassContext& ctx, RenderPassCapture* capture = nullptr,
+    FBZZ_GRAPHICS_API bool Execute(RenderViewInputs& ctx, RenderPassOutputs& out, RenderPassCapture* capture = nullptr,
                  const GpuViewRecording* gpuView = nullptr);
 
     const GpuProfilerViewMetadata& LastGpuProfilerView() const { return m_lastGpuProfilerView; }
@@ -281,10 +284,10 @@ private:
     }
 
     /// @note 宣言された実体を登録簿へ流す。パス本体が名前から引けるのはここを通ったものだけ。
-    FBZZ_GRAPHICS_API void BindDeclaredResources(RenderPassContext& ctx) const;
+    FBZZ_GRAPHICS_API void BindDeclaredResources(RenderViewInputs& ctx) const;
 
     /// @note このフレームに載せるパスの添字列を確定し、同時に Setup を引き直す。
-    FBZZ_GRAPHICS_API std::vector<size_t> CollectEnabledSetups(RenderPassContext& ctx);
+    FBZZ_GRAPHICS_API std::vector<size_t> CollectEnabledSetups(RenderViewInputs& ctx);
 
     /// @note 申告 (リソース記述 / 出力 / パス名 / accesses / allowCulling) の FNV-1a 指紋。
     /// @note 前フレームと一致すれば Plan の結果をそのまま使い回せる。

@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <vector>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 namespace fbzz::renderer {
 
 bool WaterPatchVisitor::IsAabbVisible(const math::Frustum& frustum, const math::Matrix4& world,
@@ -146,10 +147,11 @@ bool WaterPatchVisitor::ClusterErrorFits(const WaterSurfaceCluster& cluster, con
     return std::isfinite(error) && error <= maximumErrorPixels;
 }
 
-WaterPatchVisitor::WaterPatchVisitor(const RenderWaterInput& input, RenderPassContext& ctx,
+WaterPatchVisitor::WaterPatchVisitor(const RenderWaterInput& input, RenderViewInputs& ctx, RenderPassOutputs& out,
     const WaterPatchVisitOptions& options)
     : m_input(input)
     , m_ctx(ctx)
+    , m_out(out)
     , m_options(options)
     , m_lodCamera(options.lodCameraOverride ? *options.lodCameraOverride
         : (options.cameraOverride ? *options.cameraOverride : ctx.camera))
@@ -178,7 +180,7 @@ bool WaterPatchVisitor::IsOccluded(const math::Vector3& low, const math::Vector3
         return false;
     }
     if (m_options.countStatistics && includedInStatistics) {
-        ++m_ctx.statsOcclusionCulled;
+        ++m_out.statsOcclusionCulled;
     }
     return true;
 }
@@ -200,7 +202,8 @@ bool WaterPatchVisitor::VisitClusters(const WaterPatchSink& submit)
 {
     // クラスター (三角形のまとまりの階層) を使う方式。画面上の誤差が許容内になる最も粗いクラスターを選び、連続する範囲をまとめて sink へ渡す。使えない水面のときは偽を返す。
     const RenderWaterInput& input = m_input;
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
+    RenderPassOutputs& out = m_out;
     WaterCB& cb = m_cb;
     const bool countStatistics = m_options.countStatistics;
     const bool frustumEnabled = m_frustumEnabled;
@@ -230,12 +233,12 @@ bool WaterPatchVisitor::VisitClusters(const WaterPatchSink& submit)
     for (size_t end = clusters.size(); end > 0;) {
         const auto& cluster = clusters[end - 1];
         if (countStatistics) {
-            ++ctx.statsTotalObjects;
+            ++out.statsTotalObjects;
         }
         if (frustumEnabled && !IsAabbVisible(*frustum, cb.worldMatrix,
                 cluster.boundsMin, cluster.boundsMax, input.margin)) {
             if (countStatistics) {
-                ++ctx.statsFrustumCulled;
+                ++out.statsFrustumCulled;
             }
         } else if (!IsOccluded(cluster.boundsMin, cluster.boundsMax, waveRadius)) {
             const bool leaf = cluster.firstDescendant == end - 1;
@@ -286,7 +289,8 @@ void WaterPatchVisitor::VisitAdaptivePatches(const WaterPatchSink& submit)
 {
     // パッチ自動調整 (LOD) の方式。カメラからの距離や画面上の大きさに合わせて、パッチの細かさを決め、視錐台・遮蔽でカリングしながら、sink へ渡す。遠方の海がある場合は、その範囲も含めて選ぶ。
     const RenderWaterInput& input = m_input;
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
+    RenderPassOutputs& out = m_out;
     WaterCB& cb = m_cb;
     const bool countStatistics = m_options.countStatistics;
     const bool allowFarOcean = m_options.allowFarOcean;
@@ -369,11 +373,11 @@ void WaterPatchVisitor::VisitAdaptivePatches(const WaterPatchSink& submit)
             continue;
         }
         if (countStatistics && selected) {
-            ++ctx.statsTotalObjects;
+            ++out.statsTotalObjects;
         }
         if (frustumRejected) {
             if (countStatistics && selected) {
-                ++ctx.statsFrustumCulled;
+                ++out.statsFrustumCulled;
             }
             if (!gpuCulling) {
                 continue;
@@ -398,7 +402,8 @@ void WaterPatchVisitor::VisitChunks(const WaterPatchSink& submit)
 {
     // 固定のチャンク方式。パッチ自動調整を使わない水面で、あらかじめ作ったチャンクごとに、視錐台・遮蔽で可視判定して sink へ渡す。
     const RenderWaterInput& input = m_input;
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
+    RenderPassOutputs& out = m_out;
     WaterCB& cb = m_cb;
     const bool countStatistics = m_options.countStatistics;
     const bool useStrip = m_options.useStrip;
@@ -416,13 +421,13 @@ void WaterPatchVisitor::VisitChunks(const WaterPatchSink& submit)
     cb.patchCellSize = {};
     for (const auto& patch : input.patches) {
         if (countStatistics) {
-            ++ctx.statsTotalObjects;
+            ++out.statsTotalObjects;
         }
         auto low = patch.aabbMin, high = patch.aabbMax;
         FocusChunkBounds(input, focus, low, high);
         if (frustumEnabled && !IsAabbVisible(*frustum, cb.worldMatrix, low, high, input.margin)) {
             if (countStatistics) {
-                ++ctx.statsFrustumCulled;
+                ++out.statsFrustumCulled;
             }
             continue;
         }

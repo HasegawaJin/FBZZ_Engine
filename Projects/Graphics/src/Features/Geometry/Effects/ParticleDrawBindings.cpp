@@ -13,7 +13,7 @@
 
 namespace fbzz::renderer::particle_draw {
 
-void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, RenderPassContext& ctx)
+void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, RenderViewInputs& ctx)
 {
     // 粒子の描画命令へ、ライティングに必要なものを割り当てる関数。ライトの定数、six-way ライティング (6 方向の照明をテクスチャで持つ方式) のテクスチャ、IBL、フロクセル霧、点光源とその影を束縛する。
     auto& h = ctx.handles;
@@ -107,7 +107,7 @@ DrawCall MakeGpuParticleBillboardDraw(const ParticleViewDraws::Gpu& record, cons
 }
 
 void BindParticleColorInputs(DrawCall& draw, const RenderParticleInput& emitter,
-    ResourceHandle<TextureTag> sceneColor, RenderPassContext& context)
+    ResourceHandle<TextureTag> sceneColor, RenderViewInputs& context)
 {
     // 色を描くパス専用の束縛を足す。材質の定数、影、屈折用の法線、画面の色 (HDR の退避)、速度、深度、影のテクスチャを渡し、ライティングも束縛する。
     const auto& runtime = emitter.runtime;
@@ -122,7 +122,7 @@ void BindParticleColorInputs(DrawCall& draw, const RenderParticleInput& emitter,
     BindParticleLighting(draw, emitter, context);
 }
 
-bool HasCurrentParticleDraws(const RenderPassContext& ctx)
+bool HasCurrentParticleDraws(const RenderViewInputs& ctx)
 {
     // ブラックボードの粒子描画記録が、今のシーン・フレーム・リソースの世代のものかを調べる。古い記録を使わないための確認。
     const auto& draws = ctx.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS);
@@ -155,7 +155,7 @@ renderer::ResourceHandle<renderer::PipelineStateTag> SelectParticlePSO(
     }
 }
 
-ResourceHandle<TextureTag> CaptureParticleSceneColor(RenderPassContext& context)
+ResourceHandle<TextureTag> CaptureParticleSceneColor(RenderViewInputs& context)
 {
     // 屈折する粒子のために、今までに描いた HDR の色を別のテクスチャへコピーする関数。粒子が背景を歪めて見せる際に、同じテクスチャを読みながら書くことはできないためコピーが要る。
     auto& handles = context.handles;
@@ -188,7 +188,7 @@ ResourceHandle<TextureTag> CaptureParticleSceneColor(RenderPassContext& context)
     return resources.RenderTargets().GetColorTexture(target, 0);
 }
 
-void RecaptureDistortionSource(const RenderParticleInput& emitter, RenderPassContext& context, ParticlePassScratch& scratch)
+void RecaptureDistortionSource(const RenderParticleInput& emitter, RenderViewInputs& context, ParticlePassScratch& scratch)
 {
     // 屈折する材質のときに、HDR のコピーを取り直す関数。全画面のコピーは重いので、回数の上限を 3 回にしている。
     // 屈折元は描画直前までの HDR。全画面コピーの回数を制限して描画負荷を抑える。

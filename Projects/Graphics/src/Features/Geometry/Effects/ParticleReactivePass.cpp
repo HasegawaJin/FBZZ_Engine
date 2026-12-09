@@ -14,7 +14,7 @@
 namespace fbzz::renderer {
 namespace {
 
-void ReplayParticleReactiveDraws(RenderPassContext& context,
+void ReplayParticleReactiveDraws(RenderViewInputs& context,
     ResourceHandle<ShaderTag> cpuShader, ResourceHandle<ShaderTag> gpuShader)
 {
     // 粒子の描画記録 (ブラックボード) をもとに、反応マスクを描き直す関数。マスクは、粒子がある画素で TAA (過去の絵との混ぜ合わせ) の影響を弱めるのに使う。
@@ -55,7 +55,7 @@ void ReplayParticleReactiveDraws(RenderPassContext& context,
 
 } // namespace
 
-void ExecuteParticleReactivePass(RenderPassContext& ctx)
+void ExecuteParticleReactivePass(RenderViewInputs& ctx)
 {
     // 粒子の反応マスク (TAA のための補助画像) を作るパス。TAA が有効なときだけ動く。
     // マスク用のレンダーターゲットを用意し、クリアしてから、描画記録を描き直す。作れたらブラックボードの PARTICLE_REACTIVE_VALID を true にして、TAA に使ってよいと知らせる。
@@ -95,14 +95,14 @@ void ExecuteParticleReactivePass(RenderPassContext& ctx)
     reactiveValid = true;
 }
 
-void ParticleReactivePass::Setup(PassBuilder& builder, const RenderPassContext&) const
+void ParticleReactivePass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // 反応マスクのパスは、デカール用の深度を読み、HDR バッファーを読み書きし、粒子の描画記録 (あれば) を読むことを宣言する。
     builder.Read(resname::DECAL_DEPTH).ReadWrite(resname::HDR).ReadBlackboardIfWritten(bbkey::PARTICLE_VIEW_DRAWS)
            .WriteBlackboard(bbkey::PARTICLE_REACTIVE_VALID);
 }
 
-void ParticleReactivePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+void ParticleReactivePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 反応マスクのパスで使う PSO を、描画前に作らせる。粒子が無ければ何もしない。
     if (!ctx.renderInputs || ctx.renderInputs->View().particles.empty()) {
@@ -124,13 +124,13 @@ void ParticleReactivePass::RequestPipelines(PipelineRequestSink& sink, const Ren
     RequestDrawPipelineWithLayout(sink, particles.particleReactiveGpuShader, h.particleGpuPSO, layout);
 }
 
-bool ParticleReactivePass::IsEnabled(const RenderPassContext& ctx) const
+bool ParticleReactivePass::IsEnabled(const RenderViewInputs& ctx) const
 {
     // TAA が有効なときだけ、このパスを動かす。
     return ctx.settings.IsTaaActive();
 }
 
-void ParticleReactivePass::Execute(PassResources&, RenderPassContext& ctx)
+void ParticleReactivePass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // パス実行の入口。実処理は ExecuteParticleReactivePass に任せる。
     ExecuteParticleReactivePass(ctx);

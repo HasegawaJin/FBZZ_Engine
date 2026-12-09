@@ -92,7 +92,7 @@ struct CaptureItem {
 /// @brief 視錐台に入る不透明・非スキンの MeshRenderer を集める。
 /// @param[in] frustum 描く面の視錐台。nullptr なら視錐台で絞らず、全面で描き得る物体をすべて集める (PSO の要求用)。
 /// @note 半透明・加算は «光を遮る面» ではないので焼かない。混ぜると炎や光の粒の色がそのまま環境光になる。
-void CollectCaptureItems(RenderPassContext& ctx, const RenderLightProbeInput& volume, const math::Frustum* frustum,
+void CollectCaptureItems(RenderViewInputs& ctx, const RenderLightProbeInput& volume, const math::Frustum* frustum,
                          std::vector<CaptureItem>& items)
 {
     // プローブから見える物体を集める関数。frustum があれば視錐台 (カメラに映る範囲) に入るものだけ、無ければ全部を集める。
@@ -127,7 +127,7 @@ void CollectCaptureItems(RenderPassContext& ctx, const RenderLightProbeInput& vo
     }
 }
 
-void UpdateObjectCB(RenderPassContext& ctx, const renderer::RenderObject& go)
+void UpdateObjectCB(RenderViewInputs& ctx, const renderer::RenderObject& go)
 {
     // 1 物体ぶんの定数バッファー (ワールド行列と、法線変換用の逆転置行列) を更新する。描く直前に呼ぶ。
     PerObjectCB object{};
@@ -139,7 +139,7 @@ void UpdateObjectCB(RenderPassContext& ctx, const renderer::RenderObject& go)
 
 /// @brief 1 面ぶんのシーンを描く。有効判定が要るなら同じ物体を表裏だけの面へも描く。
 /// @return この面の逆 ViewProjection (CS が画素の方向を復元するのに使う)。
-math::Matrix4 RenderFace(RenderPassContext& ctx, const RenderLightProbeInput& volume,
+math::Matrix4 RenderFace(RenderViewInputs& ctx, const RenderLightProbeInput& volume,
                          const math::Vector3& position, uint32_t face,
                          renderer::ResourceHandle<renderer::TextureTag> probeInput,
                          std::vector<CaptureItem>& items)
@@ -231,7 +231,7 @@ math::Matrix4 RenderFace(RenderPassContext& ctx, const RenderLightProbeInput& vo
 
 /// @brief 6 面の描画 (材質メッシュと、有効判定の表裏の面) が引く PSO を作らせる。
 /// @note 面ごとの視錐台は使わず、全面で描き得る物体の上位集合を要求する。面の描画先はすべて同じ形なので 1 枚目で代表させる。
-void RequestProbeCapturePipelines(RenderPassContext& ctx, const RenderLightProbeInput& volume, std::vector<CaptureItem>& items)
+void RequestProbeCapturePipelines(RenderViewInputs& ctx, const RenderLightProbeInput& volume, std::vector<CaptureItem>& items)
 {
     // PSO を描画前にまとめて作らせる関数。初めて描くときに PSO 生成で処理が止まるのを避けるため、焼きの前に呼ぶ。
     const auto& h = ctx.handles;
@@ -259,7 +259,7 @@ void RequestProbeCapturePipelines(RenderPassContext& ctx, const RenderLightProbe
     SubmitPipelineRequests(ctx.commands, ctx.resources, requests);
 }
 
-void BakeProbe(RenderPassContext& ctx, const RenderLightProbeInput& volume, int index,
+void BakeProbe(RenderViewInputs& ctx, const RenderLightProbeInput& volume, int index,
                renderer::ResourceHandle<renderer::TextureTag> probeInput, std::vector<CaptureItem>& items)
 {
     // 1 つのプローブを焼く関数。6 面を描き、射影 CS で SH 係数へ変換して生のボリュームへ書く。
@@ -320,7 +320,7 @@ void BakeProbe(RenderPassContext& ctx, const RenderLightProbeInput& volume, int 
 
 /// @brief 生のボリュームから、壁に埋まったプローブを周りで埋めた描画用ボリュームを作る。
 /// @note 毎回全プローブを書き直すので、焼き途中でも描画用ボリュームは «その時点で焼けた値» を持つ。有効判定を切っているときは射影 CS が有効度 1 を書くので素通しになる。
-void DilateVolume(RenderPassContext& ctx, const RenderLightProbeInput& volume)
+void DilateVolume(RenderViewInputs& ctx, const RenderLightProbeInput& volume)
 {
     // 壁に埋まったプローブの値を周りの有効なプローブで埋め (膨張)、描画で使うボリュームを作る関数。焼きのたびに呼ぶ。
     auto& h = ctx.handles;
@@ -347,7 +347,7 @@ void DilateVolume(RenderPassContext& ctx, const RenderLightProbeInput& volume)
 }
 
 }
-void BakeLightProbe(RenderPassContext& ctx, const RenderLightProbeInput& input, int index, ResourceHandle<TextureTag> probeInput)
+void BakeLightProbe(RenderViewInputs& ctx, const RenderLightProbeInput& input, int index, ResourceHandle<TextureTag> probeInput)
 {
     // 外部から呼ばれる入口。影用の定数を用意できなければ何もせず、できたら PSO を依頼して 1 プローブを焼く。
     if (!PrepareProbeCaptureShadowConstants(ctx)) {
@@ -358,7 +358,7 @@ void BakeLightProbe(RenderPassContext& ctx, const RenderLightProbeInput& input, 
     RequestProbeCapturePipelines(ctx, input, items);
     BakeProbe(ctx, input, index, probeInput, items);
 }
-void DilateLightProbeVolume(RenderPassContext& ctx, const RenderLightProbeInput& input)
+void DilateLightProbeVolume(RenderViewInputs& ctx, const RenderLightProbeInput& input)
 {
     // 外部から呼ばれる入口。膨張処理 DilateVolume を呼ぶだけ。
     DilateVolume(ctx, input);

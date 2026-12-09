@@ -21,10 +21,11 @@
 #include <cstdint>
 #include <optional>
 #include <vector>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::renderer::instancing {
-InstancePassExecutor::InstancePassExecutor(RenderPassContext& ctx, const InstancePassPlan& plan)
-    : m_ctx(ctx), m_plan(plan), m_pass(plan.pass), m_scene(ctx.renderInputs)
+InstancePassExecutor::InstancePassExecutor(RenderViewInputs& ctx, RenderPassOutputs& out, const InstancePassPlan& plan)
+    : m_ctx(ctx), m_out(out), m_plan(plan), m_pass(plan.pass), m_scene(ctx.renderInputs)
 {
     // 1 パスぶんの配置物の描画を行う係のコンストラクター。文脈・描画の計画 (どのパスか、どの入力を描くか) と、描くシーンを保存する。
 }
@@ -59,7 +60,7 @@ void InstancePassExecutor::SubmitSet(const RenderInstanceInput& input,InstanceSo
     const ComputeCall* selection,const VegetationCandidates& vegetation) const
 {
     // 配置物 1 セットの描画を提出する。GPU カリングの結果 (selection) があればそれを使って、無ければ CPU で選んで描く。
-    const InstanceSetSubmitter submitter(m_ctx,*m_cache,m_plan,*m_frustum,m_countStatistics);
+    const InstanceSetSubmitter submitter(m_ctx,m_out,*m_cache,m_plan,*m_frustum,m_countStatistics);
     // GPU カリングの結果を使う場合は、可視 ID と間接描画の引数のバッファーを渡して描く。
     if (selection) {
         const InstanceSetSelection selected{selection->uavBuffers[StructuredUavIndex(uav::CULL_VISIBLE)],selection->uavBuffers[StructuredUavIndex(uav::CULL_ARGUMENTS)],0,vegetation};
@@ -127,7 +128,7 @@ void InstancePassExecutor::Run()
     if (!m_scene || m_scene->View().instances.empty()) {
         return;
     }
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
     auto& cache=InstanceResources::Acquire(ctx.resources);
     m_cache=&cache;
     m_resourceGeneration=cache.generation;
@@ -183,7 +184,8 @@ bool InstancePassExecutor::IsInputRejected(const RenderInstanceInput& input) con
 bool InstancePassExecutor::IsSourceCulled(const RenderInstanceInput& input, InstanceSource& source,
                                           const InstanceView& view) const
 {
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
+    RenderPassOutputs& out = m_out;
     // 配置元の最も大きい球でも、影として小さすぎて描かないなら、この入力は描かない。
     if (SourceShadowMinimumLod(source,view.forward.w)==SHADOW_CASTER_CULLED) {
         return true;
@@ -192,7 +194,7 @@ bool InstancePassExecutor::IsSourceCulled(const RenderInstanceInput& input, Inst
     const auto sourceVisibility=SourceVisibility(source,view,*m_frustum);
     if (sourceVisibility!=VisibilityResult::VISIBLE) {
         if (m_countStatistics) {
-            CountRejected(ctx,sourceVisibility,static_cast<int>(source.activeCount));
+            CountRejected(ctx, out,sourceVisibility,static_cast<int>(source.activeCount));
         }
         return true;
     }
@@ -200,7 +202,7 @@ bool InstancePassExecutor::IsSourceCulled(const RenderInstanceInput& input, Inst
     if (view.culling.w>0 && source.hasBounds && source.finiteBounds && SameOcclusionPublication()
         && IsViewAabbOccluded(ctx,math::Matrix4::Identity(),source.boundsMin,source.boundsMax)) {
         if (m_countStatistics) {
-            ctx.statsOcclusionCulled+=static_cast<int>(source.activeCount);
+            out.statsOcclusionCulled+=static_cast<int>(source.activeCount);
         }
         return true;
     }
@@ -218,7 +220,7 @@ bool InstancePassExecutor::IsSourceCulled(const RenderInstanceInput& input, Inst
 bool InstancePassExecutor::FinishesAsForward(const RenderInstanceInput& input, bool& residentShaders) const
 {
     // 常駐データで描くためのシェーダーが、部品ごとにそろっているかを調べる。Forward 系のパスの条件では、ここで部品の描画条件を確かめた時点で戻り、以降の GPU カリングと描画の処理には進まない。
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
     InstanceResources& cache = *m_cache;
     const bool forwardPass = m_plan.UsesForwardShader();
     residentShaders = true;
@@ -265,7 +267,8 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
 {
     // 配置物の入力 (1 セット) を 1 つ処理する関数。描く条件の確認、配置元の準備、粗いカリング、GPU カリングを使うかの判断を行う。
     // false を返すと、リソースが古くなったので、パス全体を中止する。
-    RenderPassContext& ctx = m_ctx;
+    RenderViewInputs& ctx = m_ctx;
+    RenderPassOutputs& out = m_out;
     if (IsInputRejected(input)) {
         return true;
     }
@@ -273,13 +276,13 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
         return false;
     }
     // 配置元 (配置の位置や境界を持つデータ) を準備する。準備の途中で、貯めた描画を先に提出する必要が出ることがある。
-    auto* preparedSource = m_cache->PrepareSource(ctx, input, [this](const InstanceSource&) { return SubmitPending(); });
+    auto* preparedSource = m_cache->PrepareSource(ctx, out, input, [this](const InstanceSource&) { return SubmitPending(); });
     if (!preparedSource || !ResourcesCurrent()) {
         return false;
     }
     auto& source=*preparedSource;
     if (m_countStatistics) {
-        ctx.statsTotalObjects+=static_cast<int>(source.activeCount);
+        out.statsTotalObjects+=static_cast<int>(source.activeCount);
     }
     if (source.activeCount==0) {
         return true;

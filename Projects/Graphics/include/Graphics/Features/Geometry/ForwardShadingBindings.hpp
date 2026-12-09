@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 namespace fbzz::renderer {
@@ -13,7 +13,7 @@ namespace fbzz::renderer {
 /// @note Forward/Deferred は Linear、Forward+/Deferred+ は Clustered。同じ t29 を読むため絵は一致し、違いはクラスタで絞るかどうかだけ。Legacy は統合配列を用意できない経路で b3 を読む。
 /// @note シャドウ束縛は Legacy の早期 return より前に置く。Legacy でも Spot/Point の影と Cookie は効かせたいため (スロット番号は b12 の legacyPunctualSlots から引く)。
 /// @note forceLinearLights: クラスタリストはメインカメラの視錐台に対し 1 回だけ作られるため、別視点のパスが読むとタイル座標も Z スライスも対応が取れず画面の別の場所のライトを拾う。そうしたパスは統合配列を全数走査する Linear へ落とす (カリングは効かないが顔ぶれは必ず正しい)。
-inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const RenderPassContext& ctx,
+inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const RenderViewInputs& ctx,
                                         bool forceLinearLights = false)
 {
     const auto mediumAtlas = IsWaterMediumActive(ctx) && ctx.handles.waterMediumAtlasRT

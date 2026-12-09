@@ -23,7 +23,7 @@
 
 namespace fbzz::scene::render_extraction_detail {
 
-void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInputs& snapshot,
+void CollectViewInstanceInputs(RenderViewInputs& context, renderer::MeshViewInputs& snapshot,
     const RenderSelectionLookup& selection, RenderMaterialResolver& materialResolver)
 {
     FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Instances");

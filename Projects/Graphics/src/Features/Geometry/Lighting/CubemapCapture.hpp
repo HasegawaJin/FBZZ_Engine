@@ -4,7 +4,7 @@
 /// @date    2026-11-27
 #pragma once
 
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/State/PipelineRequest.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
@@ -50,7 +50,7 @@ inline void RequestCaptureSkyPipeline(PipelineRequestSink& sink, const RenderPas
 }
 
 /// @brief 既に束縛した捕捉先へ、このカメラから見える空を描く。
-inline void DrawCaptureSky(RenderPassContext& context, const PerFrameCB& frame)
+inline void DrawCaptureSky(RenderViewInputs& context, const PerFrameCB& frame)
 {
     const auto& handles = context.handles;
     auto& resources = context.resources;
@@ -72,7 +72,7 @@ inline void DrawCaptureSky(RenderPassContext& context, const PerFrameCB& frame)
 }
 
 /// @brief 指定したキューブ面の mip 0 にスカイドームを描く。
-inline void DrawSkyCubemapFace(RenderPassContext& context, ResourceHandle<RenderTargetTag> target,
+inline void DrawSkyCubemapFace(RenderViewInputs& context, ResourceHandle<RenderTargetTag> target,
                               uint32_t faceIndex, const PerFrameCB& frame)
 {
     context.commands.SetRenderTargetFace(target, faceIndex, 0, context.resources);

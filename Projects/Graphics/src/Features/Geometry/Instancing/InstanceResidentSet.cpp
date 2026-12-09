@@ -3,7 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "InstanceResidentSet.hpp"
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Logger/Logger.hpp>
@@ -193,7 +194,7 @@ bool InstanceSource::Matches(const RenderInstanceInput& input) const
         && SameMatrix(world,input.world)
         && SameVector(center,input.localBoundsCenter) && radius==input.localBoundsRadius;
 }
-void InstanceResources::UpdateWindFrame(RenderPassContext& ctx)
+void InstanceResources::UpdateWindFrame(RenderViewInputs& ctx)
 {
     // 風の時刻の定数 (今の時刻と前フレームの時刻) を GPU へ書く。
     // 風の時刻はフレームごとに 1 度だけ進める。前フレームの時刻は、初回なら今の時刻で代用する。
@@ -232,7 +233,7 @@ ResourceHandle<ShaderTag> InstanceResources::ForwardShader(ResourceManager& reso
     return entry->second;
 }
 
-InstanceSource* InstanceResources::PrepareSource(RenderPassContext& ctx,const RenderInstanceInput& input,
+InstanceSource* InstanceResources::PrepareSource(RenderViewInputs& ctx, RenderPassOutputs& out,const RenderInstanceInput& input,
     const SubmitPendingFunction& submitPending)
 {
     // 配置元 (1 セットの全配置の位置・境界) を準備し、変わった配置だけ GPU の常駐バッファーへ書き込む関数。1 フレームに同じ配置元を何度も準備しても、1 回しか更新しない。
@@ -403,7 +404,7 @@ InstanceSource* InstanceResources::PrepareSource(RenderPassContext& ctx,const Re
             ReleaseResidentGpu(ctx.resources,source);
             break;
         }
-        ctx.statsInstanceUploadBytes+=bytes;
+        out.statsInstanceUploadBytes+=bytes;
         i=end;
     }
     return &source;

@@ -40,9 +40,9 @@ struct Model;
 
 namespace fbzz::scene::skinning_preparation_detail {
 
-/// @brief スキニング要求の準備が読み書きする入力。RenderPassContext から必要な参照だけを切り出す。
-/// @note 準備の内部関数はこの構造体を受け取り、RenderPassContext を直接は受け取らない。
-/// @note legacyContext は、引数に RenderPassContext を要求する既存 API の呼び出し専用。直接のフィールド参照には使わない。
+/// @brief スキニング要求の準備が読み書きする入力。RenderViewInputs から必要な参照だけを切り出す。
+/// @note 準備の内部関数はこの構造体を受け取り、RenderViewInputs を直接は受け取らない。
+/// @note legacyContext は、引数に RenderViewInputs を要求する既存 API の呼び出し専用。直接のフィールド参照には使わない。
 struct SkinningPreparationInputs {
     Scene& scene; ///< スキン付き Renderer と Animator を列挙する Scene の非所有参照。
     renderer::IRenderer& renderer; ///< GPU 計測の記録先・準備済みスキニングの backend 照合に使う描画デバイスの非所有参照。パス文脈ではなく ExecuteSkinningComputePass の引数から渡る。
@@ -59,8 +59,9 @@ struct SkinningPreparationInputs {
     uint64_t& statsDemandSkipped; ///< 元の dispatch を省略した要求数の計測先。
     uint32_t& statsPaletteUploads; ///< ボーンパレットを転送した回数の計測先。
     uint64_t& statsPaletteUploadBytes; ///< ボーンパレットの転送量 [byte] の計測先。
-    uint64_t frameCount; ///< 現在のアプリケーションのフレーム番号。RenderPassContext::frameCount の写しで、公開の同一フレーム判定に使う。
-    RenderPassContext& legacyContext; ///< 引数に文脈全体を要求する既存 API (需要観測・Graphics の実行入口など) への受け渡し専用。
+    uint64_t frameCount; ///< 現在のアプリケーションのフレーム番号。RenderViewInputs::frameCount の写しで、公開の同一フレーム判定に使う。
+    RenderViewInputs& legacyContext; ///< 引数に文脈全体を要求する既存 API (需要観測・Graphics の実行入口など) への受け渡し専用。
+    renderer::RenderPassOutputs& legacyOutputs; ///< 引数に出力全体を要求する既存 API (ベイク再生・Graphics の実行入口) への受け渡し専用。上の統計参照と同じ実体。
 };
 
 /// @brief 段階関数の結果。DONE は、その Renderer の準備をここで終えて次の Renderer へ進むことを示す。

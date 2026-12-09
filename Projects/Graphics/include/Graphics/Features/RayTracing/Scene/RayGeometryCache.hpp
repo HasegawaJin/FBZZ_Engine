@@ -58,7 +58,7 @@ public:
     /// @param[in] scene 抽出済みの対象集合。
     /// @param[in,out] context 資源と DIRECT キューを借用する描画文脈。
     /// @param[in] use 同じグラフに共存する別の探索規則が TLAS・表を退役させないようにする用途。
-    [[nodiscard]] FBZZ_GRAPHICS_API RaySceneGpu Prepare(const RayScene& scene, RenderPassContext& context,
+    [[nodiscard]] FBZZ_GRAPHICS_API RaySceneGpu Prepare(const RayScene& scene, RenderViewInputs& context,
         RaySceneUse use = RaySceneUse::BUILT_IN);
     FBZZ_GRAPHICS_API void Release(ResourceManager& resources);
     void Trim(ResourceManager& resources, uint64_t frameStamp) { Prune(resources, frameStamp); }

@@ -4,7 +4,8 @@
 /// @date    2026-10-22
 #include "../../Fixtures/ProfilerRecordingProbe.hpp"
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
-#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -201,7 +202,8 @@ TEST_F(RecordedGpuProfilerViewTest, PipelineRecordsViewAndGraphHooksWhilePreviou
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::RenderPassContext context{{}, {r, resources, camera, settings, {}, ~0u, handles}};
+    renderer::RenderViewInputs context{{}, {r, resources, camera, settings, {}, ~0u, handles}};
+    renderer::RenderPassOutputs outputs;
     renderer::RenderPipeline pipeline;
     renderer::ResolvedRenderPlan plan;
     auto view = View();
@@ -218,7 +220,7 @@ TEST_F(RecordedGpuProfilerViewTest, PipelineRecordsViewAndGraphHooksWhilePreviou
     r.BeginCpuFrame(2);
     r.BeginFrame();
     const renderer::GpuViewRecording recording{r, view, plan};
-    const bool executed = pipeline.Execute(context, nullptr, &recording);
+    const bool executed = pipeline.Execute(context, outputs, nullptr, &recording);
     m_result.resume.release();
     Finish();
 

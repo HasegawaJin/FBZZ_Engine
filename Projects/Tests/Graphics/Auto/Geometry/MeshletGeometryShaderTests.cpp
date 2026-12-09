@@ -55,6 +55,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -407,8 +408,9 @@ protected:
         if (compact) {
             r::RenderSettings settings;
             r::RenderPassHandles handles;
-            r::RenderPassContext ctx{{}, {device, resources, camera, settings, target, UINT32_MAX, handles}};
-            r::SubmitMeshletDraw(ctx, draw, shadow ? r::MeshletDrawPass::SHADOW : r::MeshletDrawPass::GBUFFER);
+            r::RenderViewInputs ctx{{}, {device, resources, camera, settings, target, UINT32_MAX, handles}};
+            r::RenderPassOutputs ctxOutputs;
+            r::SubmitMeshletDraw(ctx, ctxOutputs, draw, shadow ? r::MeshletDrawPass::SHADOW : r::MeshletDrawPass::GBUFFER);
         } else device.Submit(draw, resources);
         if (profile) {
             device.SetRenderTarget({}, resources);
@@ -548,7 +550,8 @@ protected:
         const r::AdvancedGraphicsCB advanced{};
         const r::ShadowConstantsCB shadowConstants{};
         const r::LightConstantsCB light{};
-        r::RenderPassContext ctx{{}, {device, resources, camera, settings, target, UINT32_MAX, handles}};
+        r::RenderViewInputs ctx{{}, {device, resources, camera, settings, target, UINT32_MAX, handles}};
+        r::RenderPassOutputs ctxOutputs;
         ctx.renderInputs = scene;
         ctx.width = ctx.height = EXTENT;
         ctx.isDeferred = true;
@@ -567,7 +570,7 @@ protected:
             device.SetRenderTarget(target, resources);
             device.Clear({0, 0, 0, 0});
             device.ClearDepth();
-            pass.Execute(access, ctx);
+            pass.Execute(access, ctx, ctxOutputs);
             ctx.passResources = nullptr;
         } else if (shadowView->m_projection == r::ProjectionMode::Orthographic) {
             ctx.resourceRegistry.BindTarget("ShadowMap", target);
@@ -579,7 +582,7 @@ protected:
             cascade.eyePos = shadowView->m_position;
             cascade.frustum = math::Frustum::FromViewProjection(cascade.viewProjection);
             cascade.viewportSize = EXTENT;
-            r::ExecuteShadowPass(ctx);
+            r::ExecuteShadowPass(ctx, ctxOutputs);
         } else {
             ctx.resourceRegistry.BindTarget("ShadowMap", m_shadowDepthOnly);
             ctx.resourceRegistry.BindTarget("PunctualShadowMap", target);
@@ -591,7 +594,7 @@ protected:
             view.eyePos = shadowView->m_position;
             view.frustum = math::Frustum::FromViewProjection(view.viewProjection);
             view.viewportSize = EXTENT;
-            r::ExecuteShadowPass(ctx);
+            r::ExecuteShadowPass(ctx, ctxOutputs);
         }
     }
 
@@ -1447,7 +1450,8 @@ TEST_F(MeshletGeometryShaderTest, PunctualStaticCachePreservesDepthWithMovingCas
     settings.shadowEnabled = true;
     r::StaticPunctualShadowCacheView cache;
     const auto render = [&](bool useCache, bool expectUpdate, int* triangles = nullptr) {
-        r::RenderPassContext ctx{{}, {device, resources, camera, settings, m_shadow, UINT32_MAX, handles}};
+        r::RenderViewInputs ctx{{}, {device, resources, camera, settings, m_shadow, UINT32_MAX, handles}};
+        r::RenderPassOutputs ctxOutputs;
         ctx.renderInputs = scene;
         ctx.Lighting().shadowStrength = 0.0f;
         ctx.Lighting().punctualShadowViewCount = 1;
@@ -1465,17 +1469,19 @@ TEST_F(MeshletGeometryShaderTest, PunctualStaticCachePreservesDepthWithMovingCas
             ctx.staticPunctualShadowCache = cache;
             ctx.resourceRegistry.BindTarget("StaticPunctualShadowMap", cacheAtlas);
         }
+        r::SeedStaticShadowKeys(ctx, ctxOutputs);
         Begin();
-        r::ExecuteShadowPass(ctx);
+        r::ExecuteShadowPass(ctx, ctxOutputs);
         End();
         if (useCache) {
-            cache = ctx.staticPunctualShadowCache;
-            EXPECT_EQ(cache.readyMask, 1u);
-            EXPECT_EQ(cache.updateMask, expectUpdate ? 1u : 0u);
-            cache.reuseMask = cache.readyMask;
+            const auto& result = ctxOutputs.staticPunctualShadowCache;
+            cache.contentKeys = result.contentKeys;
+            EXPECT_EQ(result.readyMask, 1u);
+            EXPECT_EQ(result.updateMask, expectUpdate ? 1u : 0u);
+            cache.reuseMask = result.readyMask;
         }
         if (triangles) {
-            *triangles = ctx.statsShadowTriangleCount;
+            *triangles = ctxOutputs.statsShadowTriangleCount;
         }
         MeshletImage image;
         image.depth = ReadTexture(resources.RenderTargets().GetDepthTexture(m_shadow), true);
@@ -1522,7 +1528,8 @@ TEST_F(MeshletGeometryShaderTest, StaticCascadeCacheRestoresDepthAndDrawsMovedCa
     const auto prepared = r::PrepareShadows(camera, settings, coverage, math::Vector3{0, 0, 1}, 12.0f, 1.0f, true);
     r::StaticShadowCacheView cache;
     const auto render = [&](const r::PreparedShadows& shadows, bool useCache, uint32_t expectedUpdates) {
-        r::RenderPassContext ctx{{}, {device, resources, camera, settings, target, UINT32_MAX, handles}};
+        r::RenderViewInputs ctx{{}, {device, resources, camera, settings, target, UINT32_MAX, handles}};
+        r::RenderPassOutputs ctxOutputs;
         ctx.renderInputs = scene;
         ctx.Lighting().shadowStrength = 1.0f;
         ctx.Lighting().shadowCascadeCount = shadows.count;
@@ -1532,13 +1539,15 @@ TEST_F(MeshletGeometryShaderTest, StaticCascadeCacheRestoresDepthAndDrawsMovedCa
             ctx.staticShadowCache = cache;
             ctx.resourceRegistry.BindTarget("StaticShadowMap", staticAtlas);
         }
+        r::SeedStaticShadowKeys(ctx, ctxOutputs);
         Begin();
-        r::ExecuteShadowPass(ctx);
+        r::ExecuteShadowPass(ctx, ctxOutputs);
         End();
         if (useCache) {
-            EXPECT_EQ(ctx.staticShadowCache.readyMask, cache.cascadeMask);
-            EXPECT_EQ(ctx.staticShadowCache.updateMask, expectedUpdates);
-            cache = ctx.staticShadowCache;
+            const auto& result = ctxOutputs.staticShadowCache;
+            EXPECT_EQ(result.readyMask, cache.cascadeMask);
+            EXPECT_EQ(result.updateMask, expectedUpdates);
+            cache.contentKeys = result.contentKeys;
         }
         MeshletImage image;
         image.depth = ReadTexture(resources.RenderTargets().GetDepthTexture(target), true);
@@ -1655,7 +1664,8 @@ TEST_F(MeshletGeometryShaderTest, DirectionalShadowBakeRestoresStaticTerrainAndK
 
     const auto render = [&](const std::shared_ptr<const r::RenderInputs>& scene, const r::PreparedShadows& prepared,
         const r::DirectionalShadowBakeView& baked, bool expectRestore) {
-        r::RenderPassContext ctx{{}, {device, resources, camera, settings, target, UINT32_MAX, handles}};
+        r::RenderViewInputs ctx{{}, {device, resources, camera, settings, target, UINT32_MAX, handles}};
+        r::RenderPassOutputs ctxOutputs;
         ctx.renderInputs = scene;
         ctx.Lighting().shadowStrength = 1.0f;
         ctx.Lighting().shadowCascadeCount = prepared.count;
@@ -1669,7 +1679,7 @@ TEST_F(MeshletGeometryShaderTest, DirectionalShadowBakeRestoresStaticTerrainAndK
         profiler::Profiler::SetEnabled(true);
         Begin();
         profiler::Profiler::BeginFrame();
-        r::ExecuteShadowPass(ctx);
+        r::ExecuteShadowPass(ctx, ctxOutputs);
         profiler::Profiler::EndFrame();
         End();
         const auto& records = profiler::Profiler::GetLastFrameRecords();
