@@ -113,7 +113,7 @@ void SetDecalProjection(const GameObject& owner, const DecalComponent& decal,
 
 } // namespace
 
-void CollectDecalInputs(RenderViewInputs& context, renderer::EffectRenderInputs& output)
+void CollectDecalInputs(const RenderViewInputs& context, renderer::EffectRenderInputs& output)
 {
     auto& resources = context.resources;
     auto& handles = context.handles;

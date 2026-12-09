@@ -15,7 +15,7 @@
 
 namespace fbzz::renderer {
 
-void ExecuteSkyPass(RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteSkyPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // スカイドーム (空を描いた半球) をメインの画面へ描くパス。不透明な物体を描いた後に呼ばれ、物体が描かれていない画素だけに空を描く。
     auto& resources = ctx.resources;
@@ -51,7 +51,7 @@ void ExecuteSkyPass(RenderViewInputs& ctx, RenderPassOutputs& out)
     }
 }
 
-void ExecuteSunMoonPass(RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteSunMoonPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 太陽・月・星を空へ重ねて描くパス。加算ブレンド (今ある色へ足す) で描く。
     auto& resources = ctx.resources;
@@ -110,7 +110,7 @@ void SkyPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs
     RequestDrawPipeline(sink, ctx.handles.skyShader, ctx.handles.skyPSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
-void SkyPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void SkyPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // パス実行の入口。実処理は ExecuteSkyPass に任せる。
     ExecuteSkyPass(ctx, out);
@@ -134,7 +134,7 @@ void SunMoonPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewIn
     RequestDrawPipeline(sink, ctx.handles.sunMoonShader, ctx.handles.sunMoonPSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
-void SunMoonPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void SunMoonPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // パス実行の入口。実処理は ExecuteSunMoonPass に任せる。
     ExecuteSunMoonPass(ctx, out);

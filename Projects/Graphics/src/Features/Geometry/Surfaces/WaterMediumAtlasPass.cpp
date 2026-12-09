@@ -38,7 +38,7 @@ void WaterMediumAtlasPass::RequestPipelines(PipelineRequestSink& sink, const Ren
         ctx.handles.waterMediumAtlasRT->Handle());
 }
 
-void WaterMediumAtlasPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void WaterMediumAtlasPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 資源の取得や提出のコールバックが、描画データを差し替えることがある。この呼び出しの入力が消えないよう、持ち主を手元で握っておく。
     // 後のパスが、アトラスを読んで、水中を通る光の吸収や濁りを求める。

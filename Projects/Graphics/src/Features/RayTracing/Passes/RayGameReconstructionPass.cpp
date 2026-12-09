@@ -25,7 +25,7 @@ void RayGameReconstructionPass::Setup(PassBuilder& builder, const RenderViewInpu
     }
 }
 
-void RayGameReconstructionPass::Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&)
+void RayGameReconstructionPass::Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&)
 {
     auto& game = m_state.game;
     if (!m_state.dispatchSucceeded || !context.resources.Get(m_shader)

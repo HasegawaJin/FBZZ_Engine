@@ -67,13 +67,10 @@ public:
     [[nodiscard]] FBZZ_GRAPHICS_API const std::map<std::string, uint32_t>& GetLateBuildsByPass() const;
     /// @brief 旧経路の作成件数を 0 に戻す。
     FBZZ_GRAPHICS_API void ResetLateBuildStats();
-    /// @param[in] reversedZ 束縛中の RT の深度が Reversed-Z か。深度比較の向き (GREATER / LESS) を決める。
-    FBZZ_GRAPHICS_API ID3D12PipelineState* GetOrCreate(const DX12Shader& shader, const PipelineStateDesc& state,
-                                    PrimitiveTopology topology, DXGI_FORMAT renderTargetFormat,
-                                    uint32_t renderTargetCount, bool reversedZ, bool withStencil = false);
-    FBZZ_GRAPHICS_API ID3D12PipelineState* GetOrCreateMesh(const DX12Shader& shader, const PipelineStateDesc& state,
-                                        PrimitiveTopology topology, DXGI_FORMAT renderTargetFormat,
-                                        uint32_t renderTargetCount, bool reversedZ, bool withStencil = false);
+    /// @brief 探して、無ければその場で作る旧経路。描画中に作ると処理が止まるので、作ったパスは数えて警告を出す。
+    /// @param[in] inputs 作る PSO の入力。reversedZ は束縛中の RT の深度が Reversed-Z か (深度比較の向き GREATER / LESS を決める)。meshShader でメッシュシェーダー用か通常用かを選ぶ。
+    /// @return PSO。作成に失敗したら nullptr。
+    FBZZ_GRAPHICS_API ID3D12PipelineState* GetOrCreate(const GraphicsPipelineInputs& inputs);
     FBZZ_GRAPHICS_API ID3D12PipelineState* GetOrCreateCompute(const DX12Shader& shader);
 
 private:
@@ -105,7 +102,6 @@ private:
     bool BuildPipeline(const GraphicsPipelineInputs& inputs, Microsoft::WRL::ComPtr<ID3D12PipelineState>& out);
     FBZZ_GRAPHICS_API Microsoft::WRL::ComPtr<ID3D12PipelineState> BuildGraphicsPipeline(const GraphicsPipelineInputs& inputs);
     FBZZ_GRAPHICS_API Microsoft::WRL::ComPtr<ID3D12PipelineState> BuildMeshPipeline(const GraphicsPipelineInputs& inputs);
-    ID3D12PipelineState* GetOrBuildNow(const GraphicsPipelineInputs& inputs);
 
     FBZZ_GRAPHICS_API bool CreateRootSignature();
     FBZZ_GRAPHICS_API bool CreateComputeRootSignature();

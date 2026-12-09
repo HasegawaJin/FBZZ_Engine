@@ -12,5 +12,5 @@ struct RenderViewInputs;
 /// @brief 粒子エミッターの更新と見た目の解決を行い、描画入力と GPU 更新要求を output へ追加する。
 /// @param[in,out] context ビューの実行文脈。Scene と資源の更新を伴う。
 /// @param[out] output 描画入力の追加先。
-FBZZ_ENGINE_API void CollectParticleInputs(RenderViewInputs& context, renderer::RenderPassOutputs& out, renderer::EffectRenderInputs& output);
+FBZZ_ENGINE_API void CollectParticleInputs(const RenderViewInputs& context, renderer::RenderPassOutputs& out, renderer::EffectRenderInputs& output);
 }

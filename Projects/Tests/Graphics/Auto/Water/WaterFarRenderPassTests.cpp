@@ -921,7 +921,7 @@ void ConfigureUnderwaterPassContext(renderer::ResourceManager& resources, render
 }
 
 /// @brief Runs Composite with only the resources it declares for underwater light.
-void ExecuteUnderwaterComposite(renderer::ResourceManager& resources, renderer::RenderViewInputs& context)
+void ExecuteUnderwaterComposite(renderer::ResourceManager& resources, const renderer::RenderViewInputs& context)
 {
     renderer::PassBuilder builder;
     builder.Read("HDR").Read("VolumetricResult");
@@ -934,7 +934,7 @@ void ExecuteUnderwaterComposite(renderer::ResourceManager& resources, renderer::
 }
 
 /// @brief Runs the production volumetric pass with its declared graph resources.
-void ExecuteVolumetricLight(renderer::RenderViewInputs& context)
+void ExecuteVolumetricLight(const renderer::RenderViewInputs& context)
 {
     renderer::RenderPassOutputs outputs;
     renderer::VolumetricLightPass pass;

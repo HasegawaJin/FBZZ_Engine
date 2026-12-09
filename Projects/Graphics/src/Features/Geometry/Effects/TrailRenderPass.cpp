@@ -268,7 +268,7 @@ void TrailRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderVi
     }
 }
 
-void TrailRenderPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void TrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 軌跡 (トレイル) を HDR バッファーへ描くパス。軌跡ごとに頂点を作ってバッファーへ転送し、遠い順に並べ替えてから、まとめて提出する。透明物は奥から描かないと色が正しく混ざらないため。
     auto& renderer = ctx.commands;

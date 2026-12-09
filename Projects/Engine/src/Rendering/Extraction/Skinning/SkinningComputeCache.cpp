@@ -262,7 +262,7 @@ void RecordDeferredSkinningDispatches(renderer::ResourceManager& resources, uint
     stats.vertices += vertices;
 }
 
-void AccumulateSkinningFrameStats(RenderViewInputs& context, renderer::RenderPassOutputs& out)
+void AccumulateSkinningFrameStats(const RenderViewInputs& context, renderer::RenderPassOutputs& out)
 {
     FrameSkinningStats& stats = System(context.resources).m_frameStats;
     stats.dispatches += out.statsSkinningDispatchCount;

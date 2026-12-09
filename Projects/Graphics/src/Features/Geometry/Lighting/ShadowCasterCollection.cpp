@@ -20,13 +20,14 @@
 
 namespace fbzz::renderer::shadow_detail {
 
-ShadowCasterCollector::ShadowCasterCollector(RenderViewInputs& ctx, uint32_t updateMask, const math::Matrix4& sortView,
-    const spatial_detail::CandidateBatch* candidates, uint32_t bakedCascadeBit)
+ShadowCasterCollector::ShadowCasterCollector(const RenderViewInputs& ctx, uint32_t updateMask, const math::Matrix4& sortView,
+    const spatial_detail::CandidateBatch* candidates, uint32_t bakedCascadeBit, uint32_t staticCascadeMask)
     : m_ctx(ctx)
     , m_updateMask(updateMask)
     , m_sortView(sortView)
     , m_candidates(candidates)
     , m_bakedCascadeBit(bakedCascadeBit)
+    , m_staticCascadeMask(staticCascadeMask)
 {
     // 収集器のコンストラクター。収集に必要な文脈 (コンテキスト・更新するカスケード・ソート用ビュー・候補・焼き済みカスケード) を保存するだけで、収集自体は Collect で行う。
     // カスケードは、方向光の影を距離ごとに分けた領域 (近い所は細かく、遠い所は粗く描く)。
@@ -57,7 +58,7 @@ struct ObjectShadowInfo {
 
 /// @brief 物体のメッシュ項目 1 つから、影の描画 1 件ぶん (ShadowCaster) を組み立てる。
 ShadowCaster MakeShadowCaster(const RenderViewInputs& ctx, const RenderObject& object, const auto& item,
-    bool skinned, const ObjectShadowInfo& info)
+    bool skinned, const ObjectShadowInfo& info, bool cacheDirectional)
 {
     ShadowCaster caster;
     // スキンメッシュの項目の境界は、初期姿勢 (バインドポーズ) の大きさを表している。
@@ -73,7 +74,6 @@ ShadowCaster MakeShadowCaster(const RenderViewInputs& ctx, const RenderObject& o
     caster.skinned = skinned;
     // 影キャッシュ (静的な影を再利用する仕組み) の対象になるメッシュでも、このフレームに動いたものは、キャッシュではなく毎回描く影にだけ出す。
     // そのため、ワールド行列が前フレームと同じ (動いていない) ことを canCache の条件にしている。
-    const bool cacheDirectional = ctx.staticShadowCache.cascadeMask != 0;
     const bool cachePunctual = info.punctualMask != 0 && ctx.staticPunctualShadowCache.atlas.IsValid();
     const bool canCache = (cacheDirectional || cachePunctual)
         && IsDirectionalShadowBakeMesh(object, item)
@@ -111,7 +111,7 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
     // 影を落とす物体 (caster) を、影の描画パスの前に集める本体。物体ごとに、どのカスケード・どの点光源の影に映るかをビットマスクで調べ、
     // 映るものだけを outCasters へ追加する。skinned で静的/スキンの別を指定する。
     // 保存しておいた値を、短い名前で取り出す。
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     const uint32_t updateMask = m_updateMask;
     const math::Matrix4& sortView = m_sortView;
     const spatial_detail::CandidateBatch* candidates = m_candidates;
@@ -160,7 +160,7 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
             }
             // 影の描画 1 件ぶんの情報を集める。
             outCasters.push_back(MakeShadowCaster(ctx, object, item, skinned,
-                { itemCascadeMask, punctualMask, depthKey, bounds, hasBounds }));
+                { itemCascadeMask, punctualMask, depthKey, bounds, hasBounds }, m_staticCascadeMask != 0));
         }
     };
     // 候補が指定されていれば候補だけ、無ければシーン内のすべての物体を調べる。

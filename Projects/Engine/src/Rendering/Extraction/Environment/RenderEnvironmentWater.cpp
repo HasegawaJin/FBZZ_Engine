@@ -212,7 +212,7 @@ renderer::RenderUnderwaterInput EvaluateUnderwaterInfo(const RenderViewInputs& c
     return best;
 }
 
-renderer::RenderCausticsInput FindCausticsSource(RenderViewInputs& context)
+renderer::RenderCausticsInput FindCausticsSource(const RenderViewInputs& context)
 {
     renderer::RenderCausticsInput result{};
     // 親ごと無効化された水面は拾わない。View は GameObject を返さないので実体から引く。

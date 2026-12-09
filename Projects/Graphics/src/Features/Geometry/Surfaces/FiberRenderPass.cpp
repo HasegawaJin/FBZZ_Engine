@@ -190,7 +190,7 @@ renderer::ResourceHandle<renderer::ShaderTag> GetFiberShader(FiberResources& cac
         + (skinned ? "Skinned" : "") + SUFFIXES[static_cast<int>(mode)] + ".hlsl");
     return slot.m_handle;
 }
-FiberMotionHistory& AdvanceFiberHistory(FiberResources& cache, const RenderFiberInput& input, RenderViewInputs& ctx,
+FiberMotionHistory& AdvanceFiberHistory(FiberResources& cache, const RenderFiberInput& input, const RenderViewInputs& ctx,
     const FiberFrameCB& frame, uint64_t surfaceKey) {
     const math::Matrix4& world = input.object.world;
     const FiberMaterialSettings& settings = input.material;
@@ -222,7 +222,7 @@ FiberMotionHistory& AdvanceFiberHistory(FiberResources& cache, const RenderFiber
 }
 /// @brief 繊維パス 1 回ぶん (1 モード) の共通状態。繊維 1 つごとの処理へ渡す。
 struct FiberPassScope {
-    RenderViewInputs& ctx; ///< 描画の文脈。
+    const RenderViewInputs& ctx; ///< 描画の文脈。
     RenderPassOutputs& out; ///< 統計と提出数の書き込み先。
     FiberResources& cache; ///< この ResourceManager の繊維資源。
     FiberPassMode mode; ///< 描くモード (色・GBuffer・速度・影・選択)。
@@ -261,7 +261,7 @@ void SubmitFiberCall(const FiberPassScope& scope, renderer::DrawCall& call)
 /// @param[in] mode 描くモード。
 /// @param[in] lightFrame 影モードの光源カメラ。影以外は null。
 /// @param[out] scope 用意した共通状態 (戻り値が true のときだけ有効)。
-bool PrepareFiberPass(RenderViewInputs& ctx, FiberPassMode mode, const PerFrameCB* lightFrame, FiberPassScope& scope)
+bool PrepareFiberPass(const RenderViewInputs& ctx, FiberPassMode mode, const PerFrameCB* lightFrame, FiberPassScope& scope)
 {
     auto& resources = ctx.resources;
     auto& cache = scope.cache;
@@ -279,7 +279,7 @@ bool PrepareFiberPass(RenderViewInputs& ctx, FiberPassMode mode, const PerFrameC
     // ワイヤーフレーム表示は色パスのときだけ。専用の PSO に差し替える。
     scope.wireframe = mode == FiberPassMode::COLOR && ctx.settings.IsWireframe();
     scope.colorPipeline = scope.wireframe
-        ? GetOrCreateMaterialPSO(resources, BlendMode::OPAQUE_BLEND, true, 0, 0.0f, true)
+        ? GetOrCreateMaterialPSO(resources, BlendMode::OPAQUE_BLEND, true, 0, 0.0f, renderer::MaterialFillMode::WIREFRAME)
         : (ctx.isDeferred ? cache.m_deferredPipeline : cache.m_pipeline);
     // カメラ定数 (ビュー・射影行列など) を作って GPU へ書く。影モードでは光源から見た値、それ以外は TAA のジッターを含む通常カメラの値を使う。
     const auto cameraData = lightFrame ? *lightFrame
@@ -504,7 +504,7 @@ void BindFiberMaterial(renderer::DrawCall& call, const FiberPassScope& scope, co
 }
 
 /// @brief 色パスの照明用の資源 (光源・影・IBL 環境光) を結び付ける。
-void BindFiberColorResources(renderer::DrawCall& call, RenderViewInputs& ctx)
+void BindFiberColorResources(renderer::DrawCall& call, const RenderViewInputs& ctx)
 {
     call.constantBuffers[cb::LIGHT] = ctx.handles.lightCB;
     call.constantBuffers[cb::SHADOW] = ctx.handles.shadowCB;
@@ -719,7 +719,7 @@ void DrawFiberSurface(const FiberPassScope& scope, const RenderFiberInput& surfa
     SubmitFiberBlades(scope, surface, draw, frame, call);
 }
 
-void ExecuteFiberGeometry(RenderViewInputs& ctx, RenderPassOutputs& out, FiberPassMode mode,
+void ExecuteFiberGeometry(const RenderViewInputs& ctx, RenderPassOutputs& out, FiberPassMode mode,
     const PerFrameCB* lightFrame = nullptr, const math::Frustum* lightFrustum = nullptr)
 {
     // 繊維 (毛・草・ひれ状の描画物) を 1 モードぶん描く本体。色・GBuffer・速度・影・選択マスクの全モードがここを通る。
@@ -754,7 +754,7 @@ void RequestFiberGeometry(PipelineRequestSink& sink, const RenderViewInputs& ctx
     auto& resources = ctx.resources;
     auto& cache = resources.Lifetime().AcquireOwnedSystem<FiberResources>();
     const bool wireframe = mode == FiberPassMode::COLOR && ctx.settings.IsWireframe();
-    const auto pipeline = wireframe ? GetOrCreateMaterialPSO(resources, BlendMode::OPAQUE_BLEND, true, 0, 0.0f, true)
+    const auto pipeline = wireframe ? GetOrCreateMaterialPSO(resources, BlendMode::OPAQUE_BLEND, true, 0, 0.0f, renderer::MaterialFillMode::WIREFRAME)
         : mode == FiberPassMode::COLOR && ctx.isDeferred ? cache.m_deferredPipeline : cache.m_pipeline;
     // シェーダーと描画先ごとの要求を登録する小さな関数。無効なシェーダーや描画先は飛ばす。
     const auto request = [&](ResourceHandle<ShaderTag> shader, PrimitiveTopology topology) {
@@ -851,27 +851,27 @@ bool FiberRenderPass::IsEnabled(const RenderViewInputs& ctx) const
     // 描く繊維があるときだけこのパスを有効にする。
     return ctx.renderInputs && !ctx.renderInputs->View().fibers.empty();
 }
-void ExecuteFiberSelectionMask(RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteFiberSelectionMask(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // エディターの選択アウトライン用マスクへ、選択中の繊維を描く。
     ExecuteFiberGeometry(ctx, out, FiberPassMode::SELECTION);
 }
-void ExecuteFiberPass(RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteFiberPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // Forward / Deferred の色パスとして繊維を HDR へ描く。
     ExecuteFiberGeometry(ctx, out, FiberPassMode::COLOR);
 }
-void ExecuteFiberGBufferPass(RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteFiberGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // GBuffer パスとして繊維を描く。
     ExecuteFiberGeometry(ctx, out, FiberPassMode::GBUFFER);
 }
-void ExecuteFiberVelocityPass(RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteFiberVelocityPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 速度パスとして繊維の動きベクトルを描く。TAA やモーションブラーが使う。
     ExecuteFiberGeometry(ctx, out, FiberPassMode::VELOCITY);
 }
-void SubmitFiberShadowCasters(RenderViewInputs& ctx, RenderPassOutputs& out, const PerFrameCB& frame, const math::Frustum& frustum)
+void SubmitFiberShadowCasters(const RenderViewInputs& ctx, RenderPassOutputs& out, const PerFrameCB& frame, const math::Frustum& frustum)
 {
     // 影のパスから呼ばれ、繊維を影マップへ描く。frame と frustum は光源側のカメラと視錐台。
     ExecuteFiberGeometry(ctx, out, FiberPassMode::SHADOW, &frame, &frustum);

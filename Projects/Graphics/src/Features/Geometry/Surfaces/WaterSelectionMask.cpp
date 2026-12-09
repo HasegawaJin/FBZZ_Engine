@@ -14,7 +14,7 @@
 #include <Graphics/Frame/View/Camera.hpp>
 #include <algorithm>
 namespace fbzz::renderer {
-void WaterSelectionMaskSystem(RenderViewInputs& ctx, RenderPassOutputs& out)
+void WaterSelectionMaskSystem(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 選択の描画は、水面すべてに対して同じ描画データを使う。提出のコールバックの間に差し替えられても壊れないよう、持ち主を手元で握っておく。
     // Selection consumes the same immutable publication for all water inputs, including across Submit callbacks.

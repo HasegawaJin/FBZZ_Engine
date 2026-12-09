@@ -14,7 +14,7 @@
 
 namespace fbzz::renderer {
 
-void ExecuteGTAOPass(RenderViewInputs& ctx)
+void ExecuteGTAOPass(const RenderViewInputs& ctx)
 {
     // GTAO (Ground Truth Ambient Occlusion) パスの本体。SSAO と同じく、周囲の光が届きにくい場所を暗くする。
     // 画面にどう効くか: 物の接地部や角の陰が、SSAO より自然に締まって見える。
@@ -124,7 +124,7 @@ bool GTAOPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.settings.IsGtaoActive();
 }
 
-void GTAOPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
+void GTAOPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteGTAOPass(ctx);

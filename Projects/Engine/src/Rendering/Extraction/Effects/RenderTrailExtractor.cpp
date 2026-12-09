@@ -22,7 +22,7 @@ namespace fbzz::scene {
 
 namespace {
 
-void PrepareTrailResources(TrailComponent& trail, RenderViewInputs& context)
+void PrepareTrailResources(TrailComponent& trail, const RenderViewInputs& context)
 {
     auto& resources = context.resources;
     trail.maxPoints = (std::max)(trail.maxPoints, 2);
@@ -74,7 +74,7 @@ renderer::RenderTrailInput BuildTrailInput(const GameObject& owner, const TrailC
 
 } // namespace
 
-void CollectTrailInputs(RenderViewInputs& context, renderer::EffectRenderInputs& output)
+void CollectTrailInputs(const RenderViewInputs& context, renderer::EffectRenderInputs& output)
 {
     const float currentTime = context.time;
     for (auto [owner, trail] : detail::ActiveRenderComponents<TrailComponent>(context.scene)) {

@@ -50,7 +50,7 @@ public:
     /// @note baseShader を受けるのは、同じループに別のシェーダーで描く物体が混ざるため
     /// @note (影の列には VS スキニングへ落ちた caster が混ざる)。シェーダーを見ずに差し替えると、
     /// @note 変種が想定していない頂点入力のまま描いてジオメトリが壊れる。
-    FBZZ_GRAPHICS_API InstanceBatcher(RenderViewInputs& ctx, RenderPassOutputs& out,
+    FBZZ_GRAPHICS_API InstanceBatcher(const RenderViewInputs& ctx, RenderPassOutputs& out,
                     renderer::ResourceHandle<renderer::ShaderTag> baseShader,
                     renderer::ResourceHandle<renderer::ShaderTag> instancedShader,
                     bool shadow, const math::Frustum* gpuFrustum = nullptr);
@@ -89,7 +89,7 @@ private:
     /// @brief b1 を更新する。直前に載せた内容と同じなら何もしない。
     FBZZ_GRAPHICS_API void BindObjectConstants(renderer::DrawCall& call, const PerObjectCB& object);
 
-    RenderViewInputs&                            m_ctx; ///< 現在記録中の描画パスのコンテキスト。
+    const RenderViewInputs&                            m_ctx; ///< 現在記録中の描画パスのコンテキスト。
     RenderPassOutputs&                           m_out; ///< 統計と提出数の書き込み先。
     renderer::ResourceHandle<renderer::ShaderTag> m_baseShader; ///< 単体描画に使うシェーダーのハンドル。
     renderer::ResourceHandle<renderer::ShaderTag> m_instancedShader; ///< 複数のインスタンスをまとめて描くシェーダーのハンドル。

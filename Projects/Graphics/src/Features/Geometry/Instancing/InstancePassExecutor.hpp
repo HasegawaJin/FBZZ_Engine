@@ -26,7 +26,7 @@ public:
     /// @param[in,out] ctx 描画先と設定を持つ文脈。実行の間、有効であること。
     /// @param[in,out] out 統計と提出数の書き込み先。実行の間、有効であること。
     /// @param[in] plan 対象の選別方法と、このビューで必要な入力。実行の間、有効であること。
-    InstancePassExecutor(RenderViewInputs& ctx, RenderPassOutputs& out, const InstancePassPlan& plan);
+    InstancePassExecutor(const RenderViewInputs& ctx, RenderPassOutputs& out, const InstancePassPlan& plan);
 
     /// @brief パスを 1 回実行する。配置物が無ければ何もしない。
     void Run();
@@ -80,14 +80,13 @@ private:
     [[nodiscard]] bool IsSourceCulled(const RenderInstanceInput& input, InstanceSource& source, const InstanceView& view) const;
 
     /// @brief 常駐データで描くためのシェーダーが部品ごとにそろうかを調べる。
-    /// @param[out] residentShaders 全部品のシェーダーがそろうなら true。
-    /// @return Forward 系のパスで、部品の確認だけでこの入力を終えるなら true。
-    [[nodiscard]] bool FinishesAsForward(const RenderInstanceInput& input, bool& residentShaders) const;
+    /// @return 描く部品すべてのシェーダーがそろうなら true。
+    [[nodiscard]] bool AreResidentShadersReady(const RenderInstanceInput& input) const;
 
     /// @brief セットを GPU カリング付きで貯めるか、順序のために貯めるか、すぐ CPU で描くかを決めて実行する。
     void QueueOrSubmitSet(const RenderInstanceInput& input, InstanceSource& source, const InstanceView& view, bool residentShaders);
 
-    RenderViewInputs& m_ctx; ///< 描画先と設定を持つ文脈。
+    const RenderViewInputs& m_ctx; ///< 描画先と設定を持つ文脈。
     RenderPassOutputs& m_out; ///< 統計と提出数の書き込み先。
     const InstancePassPlan& m_plan; ///< 対象の選別方法と、このビューで必要な入力。
     InstancePass m_pass; ///< m_plan のパス種別。

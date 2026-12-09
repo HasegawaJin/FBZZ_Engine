@@ -29,7 +29,7 @@ namespace {
 /// @param[in,out] draws 症状が同じ「何も見えない」になるため、RenderDoc を開かずに切り分けられるよう数える。
 /// @note 実際に GPU へ出た回数とは一致しない (束ねると 1 回に畳まれる)。発行回数が要るときは
 /// @note Analysis パネルの Draw calls / Draws saved を見ること。
-void DrawObjectMask(const renderer::RenderObject& object, RenderViewInputs& ctx, InstanceBatcher& batcher, int& draws)
+void DrawObjectMask(const renderer::RenderObject& object, const RenderViewInputs& ctx, InstanceBatcher& batcher, int& draws)
 {
     // 物体 1 つぶんを、オブジェクトマスク (物体ごとに決めた色や強さ (payload) で、物体の形を塗った画像) へ描く。
     // 輪郭や特殊効果などが、後のパスでこのマスクを読む。スキンド物体は、変形済みの頂点か、頂点シェーダーでのスキニングで描く。
@@ -91,7 +91,7 @@ void DrawObjectMask(const renderer::RenderObject& object, RenderViewInputs& ctx,
 
 } // namespace
 
-void ObjectMaskPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void ObjectMaskPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // オブジェクトマスクのパス。マスクのテクスチャを 0 で消去し、申告 (グループ) ごとに、その物体を決められた色で描く。
     if (!ctx.objectMaskEnabled || !ctx.Res().Target(resname::OBJECT_MASK).IsValid()) {

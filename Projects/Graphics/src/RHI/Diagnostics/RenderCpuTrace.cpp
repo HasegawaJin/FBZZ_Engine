@@ -420,6 +420,7 @@ struct IntervalExtra {
     uint64_t commands = 0; ///< パケットのコマンド数。
     bool accepted = false; ///< パケットが受理されたか。
     bool elapsedAvailable = true; ///< 経過時間が測れたか。
+    bool complete = false; ///< 区間の計測が完了したか。完了していなければ経過時間は無効として書く。
 };
 
 /// @brief CSV に指標 1 行を書く。row.name は指標名、row.value が値、row.available が「測れたか」。
@@ -432,13 +433,13 @@ void Metric(std::ostringstream& output, const Capture& capture, const char* type
 
 // 区間 1 つを、壁時計・カーネル・ユーザー・サイクルの 4 行に分けて書く。
 void IntervalRows(std::ostringstream& output, const Capture& capture, const char* type, const Context& context,
-    const Interval& interval, bool complete, const IntervalExtra& extra = {})
+    const Interval& interval, const IntervalExtra& extra)
 {
     const auto write = [&](const char* name, uint64_t value, bool available) {
         Metric(output, capture, type, context,
-            {name, value, 0, available, extra.serial, extra.commands, extra.accepted, complete});
+            {name, value, 0, available, extra.serial, extra.commands, extra.accepted, extra.complete});
     };
-    const bool elapsed = complete && extra.elapsedAvailable;
+    const bool elapsed = extra.complete && extra.elapsedAvailable;
     write("wall-ns", interval.wall, elapsed);
     write("kernel-100ns", interval.kernel, interval.cpu);
     write("user-100ns", interval.user, interval.cpu);
@@ -1002,7 +1003,8 @@ bool WriteCsvAfterStop()
         Metric(output, capture, "meta", meta, {"cycle-counter-raw", 1});
         Metric(output, capture, "meta", meta, {"mutex-timing", capture.timeMutex});
         for (uint32_t i = 0; i < capture.phaseCount; ++i) {
-            IntervalRows(output, capture, "phase", capture.phases[i].context, capture.phases[i].interval, capture.phases[i].complete);
+            IntervalRows(output, capture, "phase", capture.phases[i].context, capture.phases[i].interval,
+                {.complete = capture.phases[i].complete});
         }
         // 集計ごとに、待ち・ミューテックスの待ち・カウンターの行を書く。名前は Counter 列挙の並びと同じ順。
         constexpr std::array counterNames{"sync-calls", "cpu-frame-wait-calls", "buffer-producer", "buffer-worker", "buffer-invalid",
@@ -1026,8 +1028,8 @@ bool WriteCsvAfterStop()
             const auto& row = capture.packets[i];
             auto context = row.context;
             context.worker = true;
-            IntervalRows(output, capture, "packet-execute", context, row.execute, row.complete, {row.serial, row.commands, row.accepted, row.executeFinished});
-            IntervalRows(output, capture, "packet-destroy", context, row.destroy, row.complete, {row.serial, row.commands, row.accepted, row.destroyFinished});
+            IntervalRows(output, capture, "packet-execute", context, row.execute, {row.serial, row.commands, row.accepted, row.executeFinished, row.complete});
+            IntervalRows(output, capture, "packet-destroy", context, row.destroy, {row.serial, row.commands, row.accepted, row.destroyFinished, row.complete});
         }
         outputPath = capture.output;
         contents = output.str();

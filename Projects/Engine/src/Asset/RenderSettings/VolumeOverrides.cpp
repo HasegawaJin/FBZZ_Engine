@@ -307,7 +307,7 @@ void DepthOfFieldOverride::Reflect(IReflector& r)
     Range(r, "blurRadius",    blurRadius,    0.0f, 32.0f, "Max Blur Radius (px)");
     Range(r, "aperture",      aperture,      0.0f, 22.0f, "Aperture (f-number)", 0.1f);
     r.Tooltip("0 uses the legacy simple blur. Positive values derive the blur from the focal length (35 mm equivalent) computed from the field of view and the aperture, and render bokeh balls. Longer lenses blur the background more.");
-    static constexpr const char* kFocusModes[] = { "Fixed Distance", "Screen Center" };
+    static constexpr const char* kFocusModes[] = { "Fixed Distance", "Screen Center", "Right of Center", "Left of Center" };
     r.BeginField("autoFocus", "Focus");
     r.Enum("Focus", autoFocus, kFocusModes);
 }

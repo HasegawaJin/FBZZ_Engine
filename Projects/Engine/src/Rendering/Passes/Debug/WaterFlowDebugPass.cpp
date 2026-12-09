@@ -80,7 +80,7 @@ bool WaterFlowDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     return false;
 }
 
-void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void WaterFlowDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     PrepareWaterSceneSurfaces(ctx.scene);
     const float time = ctx.time;

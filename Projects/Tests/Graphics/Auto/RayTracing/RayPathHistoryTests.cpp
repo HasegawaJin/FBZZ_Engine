@@ -27,7 +27,7 @@ protected:
     renderer::RayPathHistoryKey Key(uint32_t width = 1280, uint32_t height = 720,
         uint64_t deviceEpoch = 1, uint64_t shaderEpoch = 1)
     {
-        return renderer::MakeRayPathHistoryKey(m_scene, m_camera, width, height, m_integrator, deviceEpoch, shaderEpoch);
+        return renderer::MakeRayPathHistoryKey(m_scene, m_camera, width, height, m_integrator, {deviceEpoch, shaderEpoch});
     }
     void ExpectReset(const renderer::RayPathHistoryKey& key)
     {

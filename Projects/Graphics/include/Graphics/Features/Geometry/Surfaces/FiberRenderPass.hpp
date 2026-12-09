@@ -14,12 +14,12 @@
 namespace fbzz::renderer {
 /// @note Forward は不透明と半透明が同じパスなので、その間から同じ描画関数を呼ぶ。
 /// @see Docs/design/fiber-rendering.md
-FBZZ_GRAPHICS_API void ExecuteFiberPass(RenderViewInputs& ctx, RenderPassOutputs& out);
-FBZZ_GRAPHICS_API void ExecuteFiberGBufferPass(RenderViewInputs& ctx, RenderPassOutputs& out);
-FBZZ_GRAPHICS_API void ExecuteFiberVelocityPass(RenderViewInputs& ctx, RenderPassOutputs& out);
-FBZZ_GRAPHICS_API void ExecuteFiberSelectionMask(RenderViewInputs& ctx, RenderPassOutputs& out);
+FBZZ_GRAPHICS_API void ExecuteFiberPass(const RenderViewInputs& ctx, RenderPassOutputs& out);
+FBZZ_GRAPHICS_API void ExecuteFiberGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out);
+FBZZ_GRAPHICS_API void ExecuteFiberVelocityPass(const RenderViewInputs& ctx, RenderPassOutputs& out);
+FBZZ_GRAPHICS_API void ExecuteFiberSelectionMask(const RenderViewInputs& ctx, RenderPassOutputs& out);
 /// @note 呼び出し元の深度 RT とアトラス viewport を維持する。光源のビューで Fin の輪郭を評価する。
-FBZZ_GRAPHICS_API void SubmitFiberShadowCasters(RenderViewInputs& ctx, RenderPassOutputs& out, const PerFrameCB& lightFrame,
+FBZZ_GRAPHICS_API void SubmitFiberShadowCasters(const RenderViewInputs& ctx, RenderPassOutputs& out, const PerFrameCB& lightFrame,
                              const math::Frustum& lightFrustum);
 
 /// @brief ExecuteFiberGBufferPass が引く PSO (殻・ひれ・葉の GBuffer シェーダー) を GBuffer へ要求する。
@@ -47,7 +47,7 @@ public:
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
     FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
     FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
-    void Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out) override { ExecuteFiberPass(ctx, out); }
+    void Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out) override { ExecuteFiberPass(ctx, out); }
 };
 
 } // namespace fbzz::renderer

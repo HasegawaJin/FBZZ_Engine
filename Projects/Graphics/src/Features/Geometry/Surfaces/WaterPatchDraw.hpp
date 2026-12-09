@@ -105,7 +105,7 @@ public:
     /// @param[in] input 列挙する水面入力。
     /// @param[in,out] ctx 描画パスの文脈。カメラ・錐台・統計・パッチ選択キャッシュを使う。
     /// @param[in] options 選択の動作。
-    WaterPatchVisitor(const RenderWaterInput& input, RenderViewInputs& ctx, RenderPassOutputs& out, const WaterPatchVisitOptions& options);
+    WaterPatchVisitor(const RenderWaterInput& input, const RenderViewInputs& ctx, RenderPassOutputs& out, const WaterPatchVisitOptions& options);
     WaterPatchVisitor(const WaterPatchVisitor&) = delete;
     WaterPatchVisitor& operator=(const WaterPatchVisitor&) = delete;
 
@@ -131,9 +131,15 @@ private:
 
     static void FocusChunkBounds(const RenderWaterInput& input, const math::Vector2& focus,
         math::Vector3& outMin, math::Vector3& outMax);
-    [[nodiscard]] static bool ClusterErrorFits(const WaterSurfaceCluster& cluster, const math::Matrix4& localToClip,
-        const math::Matrix4& worldToClip, const WaterWaveMargin& margin, uint32_t width, uint32_t height,
-        float maximumErrorPixels);
+    /// @brief クラスターの画面上の誤差を測るための、行列と画面の大きさ。
+    struct ClusterProjection {
+        const math::Matrix4& localToClip; ///< 水面のローカル空間からクリップ空間への行列。
+        const math::Matrix4& worldToClip; ///< ワールド空間からクリップ空間への行列。
+        uint32_t width = 0; ///< 画面の幅 [px]。
+        uint32_t height = 0; ///< LOD の判定に使う画面の高さ [px]。
+    };
+    [[nodiscard]] static bool ClusterErrorFits(const WaterSurfaceCluster& cluster, const ClusterProjection& projection,
+        const WaterWaveMargin& margin, float maximumErrorPixels);
     static void SetPatchConstants(WaterCB& cb, const SurfacePatch& patch, uint32_t cellsPerPatch);
     static void SetPatchMorphConstants(WaterCB& cb, const SurfacePatch& patch,
         const SurfacePatchLodSettings& settings, bool enabled, uint8_t axisMask);
@@ -141,7 +147,7 @@ private:
         const WaterStripIndices& strip, bool useStrip);
 
     const RenderWaterInput& m_input; ///< 列挙する水面入力 (借用)。
-    RenderViewInputs& m_ctx; ///< 描画パスの文脈 (借用)。
+    const RenderViewInputs& m_ctx; ///< 描画パスの文脈 (借用)。
     RenderPassOutputs& m_out; ///< 統計の書き込み先 (借用)。
     WaterPatchVisitOptions m_options; ///< 選択の動作。
     const Camera& m_lodCamera; ///< LOD 選択に使うカメラ。
@@ -175,6 +181,6 @@ struct WaterDrawOptions {
 /// @param[in] submit 束ごとのコールバック。
 /// @note バッファは束・パス・ビューごとに借り直し、GPU が読む前の上書きを防ぐ。カスタムシェーダーは従来の CB を使う。
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-drawindexedinstanced DrawIndexedInstanced
-void VisitWaterPatchDraws(const RenderWaterInput& input, RenderViewInputs& ctx, RenderPassOutputs& out,
+void VisitWaterPatchDraws(const RenderWaterInput& input, const RenderViewInputs& ctx, RenderPassOutputs& out,
     const WaterDrawOptions& options, const WaterDrawSink& submit);
 }

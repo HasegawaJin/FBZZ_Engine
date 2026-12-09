@@ -59,13 +59,8 @@ ID3D12PipelineState* DX12PipelineResolver::ResolveDraw(const DrawCall& call, con
     if (auto* prepared = m_cache.Find(*inputs)) {
         return prepared;
     }
-    // 事前に作られていなかった場合の旧経路。メッシュシェーダー用と通常用で PSO の作り方が違う。
-    if (meshShader) {
-        return m_cache.GetOrCreateMesh(shader, state.GetDesc(), call.topology, inputs->renderTargetFormat,
-                                       inputs->renderTargetCount, inputs->reversedZ, inputs->withStencil);
-    }
-    return m_cache.GetOrCreate(shader, state.GetDesc(), call.topology, inputs->renderTargetFormat,
-                               inputs->renderTargetCount, inputs->reversedZ, inputs->withStencil);
+    // 事前に作られていなかった場合の旧経路。メッシュシェーダー用か通常用かは inputs->meshShader で決まる。
+    return m_cache.GetOrCreate(*inputs);
 }
 
 void DX12PipelineResolver::Request(const PipelineRequest& request, ResourceManager& resources)

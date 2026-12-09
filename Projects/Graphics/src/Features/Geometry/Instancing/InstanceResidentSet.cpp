@@ -194,7 +194,7 @@ bool InstanceSource::Matches(const RenderInstanceInput& input) const
         && SameMatrix(world,input.world)
         && SameVector(center,input.localBoundsCenter) && radius==input.localBoundsRadius;
 }
-void InstanceResources::UpdateWindFrame(RenderViewInputs& ctx)
+void InstanceResources::UpdateWindFrame(const RenderViewInputs& ctx)
 {
     // 風の時刻の定数 (今の時刻と前フレームの時刻) を GPU へ書く。
     // 風の時刻はフレームごとに 1 度だけ進める。前フレームの時刻は、初回なら今の時刻で代用する。
@@ -380,7 +380,7 @@ void UploadChangedRows(ResourceManager& resources,RenderPassOutputs& out,Instanc
 }
 } // namespace
 
-InstanceSource* InstanceResources::PrepareSource(RenderViewInputs& ctx, RenderPassOutputs& out,const RenderInstanceInput& input,
+InstanceSource* InstanceResources::PrepareSource(const RenderViewInputs& ctx, RenderPassOutputs& out,const RenderInstanceInput& input,
     const SubmitPendingFunction& submitPending)
 {
     // 配置元 (1 セットの全配置の位置・境界) を準備し、変わった配置だけ GPU の常駐バッファーへ書き込む関数。1 フレームに同じ配置元を何度も準備しても、1 回しか更新しない。

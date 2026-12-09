@@ -34,7 +34,7 @@ namespace {
 /// @param[in] ctx 描画パスの文脈。カメラ・錐台カリング設定・無効化した水域を読む。
 /// @param[in] scene このパスが固定した水面入力。
 /// @note カリング錐台はジッター無しのまま。半ピクセルのために可視判定を揺らす意味がない。
-bool IsAnyWaterVisibleInView(RenderViewInputs& ctx, const RenderInputs& scene)
+bool IsAnyWaterVisibleInView(const RenderViewInputs& ctx, const RenderInputs& scene)
 {
     // 視錐台を作る。ジッター (TAA の微小なずれ) は付けない。半ピクセルのために、可視判定を揺らす意味がないため。
     // このビューで、水面が 1 つでも視錐台に入っているかを返す。1 つも見えないなら、水面のパス全体を省ける。
@@ -147,7 +147,7 @@ struct WaterPassState {
 /// @param[in] owners しぶきを描く水面入力の番号。
 /// @note すべての水面が深度を書いてから、透過のしぶきが深度を試験する。
 /// @note 手続き的なインスタンス格子は WaterCrestSpray.hlsl と一致させる。
-void DrawWaterCrestSpray(RenderViewInputs& ctx, RenderPassOutputs& out, const WaterDrawResources& handles,
+void DrawWaterCrestSpray(const RenderViewInputs& ctx, RenderPassOutputs& out, const WaterDrawResources& handles,
     const WaterPassState& pass, const std::vector<uint32_t>& owners)
 {
     // しぶきは、1 つの水面につき、21 × 21 の格子状に並んだインスタンスとして描く。格子の幅は、WaterCrestSpray.hlsl の手続き的な配置と一致させる。
@@ -201,7 +201,7 @@ std::vector<uint32_t> BuildMediumBodyTable(const RenderViewInputs& ctx, size_t w
 }
 
 /// @brief 水面を描く対象か (無効にされた水域・現在のビューに属さない水面は対象外)。
-bool IsWaterInputDrawable(RenderViewInputs& ctx, const RenderWaterInput& input)
+bool IsWaterInputDrawable(const RenderViewInputs& ctx, const RenderWaterInput& input)
 {
     if (WaterMediumViewState(ctx).IsOwnerDisabled(input.medium.stableOwnerKey)) {
         return false;
@@ -263,7 +263,7 @@ bool IsCrestSprayEligible(ResourceManager& resources, WaterDrawResources& handle
 
 /// @brief 1 つの水面入力のパッチを描くための、共有値のまとまり。
 struct WaterInputDrawer {
-    RenderViewInputs& ctx;                  ///< 描画パスの入力。
+    const RenderViewInputs& ctx;                  ///< 描画パスの入力。
     RenderPassOutputs& out;                 ///< 描画パスの出力 (統計)。
     WaterDrawResources& handles;            ///< 水面描画資源。
     WaterPassState& pass;                   ///< 水面パス全体で共有する値。
@@ -364,7 +364,7 @@ struct WaterInputDrawer {
 /// @param[in,out] handles 水面描画資源。
 /// @param[in,out] pass 水面パス全体で共有する値。
 /// @param[in] inputIndex 水面入力の番号。
-bool DrawWaterInput(RenderViewInputs& ctx, RenderPassOutputs& out, WaterDrawResources& handles, WaterPassState& pass,
+bool DrawWaterInput(const RenderViewInputs& ctx, RenderPassOutputs& out, WaterDrawResources& handles, WaterPassState& pass,
     uint32_t inputIndex)
 {
     ResourceManager& resources = ctx.resources;
@@ -457,7 +457,7 @@ void WaterRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderVi
         PipelineTargetLayout::FromDesc(CameraDepthTargetDesc(0)));
 }
 
-void WaterRenderPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void WaterRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 資源のコールバックが描画データを差し替えても、この関数が使う水面の参照が無効にならないよう、先に持ち主を手元で握っておく。
     // 水面ごとに、波・泡・さざ波・影・IBL・水中の媒質などを結び付けて、パッチ (区画) ごとに提出する。最後に、波頭のしぶきを描く。

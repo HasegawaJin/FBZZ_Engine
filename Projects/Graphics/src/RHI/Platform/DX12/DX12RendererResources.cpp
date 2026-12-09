@@ -73,8 +73,7 @@ bool DX12Renderer::BakeSkyLight(
     std::unique_ptr<DX12Texture> irradiance;
     std::unique_ptr<DX12Texture> prefilter;
     // 畳み込み (全方向の光を周囲から平均して、ぼかした環境光を作る処理) を GPU のコンピュートで実行する。
-    if (!m_iblBaker->Convolve(*target, params.irradianceSize, params.prefilterSize, params.prefilterMips,
-                              params.sampleCount, irradiance, prefilter)) {
+    if (!m_iblBaker->Convolve(*target, params, irradiance, prefilter)) {
         return false;
     }
     // 成功したときだけ出力へ渡す。失敗時は呼び出し側の値を変えない。
@@ -368,7 +367,7 @@ std::unique_ptr<IStructuredBuffer> DX12Renderer::CreateNativeStructuredBuffer(
 {
     // 構造化バッファ (同じ型の要素が並んだ配列をシェーダーから読むバッファ) を作る。読み取り専用。
     auto buffer = std::make_unique<DX12StructuredBuffer>();
-    if (!buffer->Init(&m_context, &m_stateTracker, data, count, stride, false)) {
+    if (!buffer->Init(&m_context, &m_stateTracker, data, count, stride, DX12StructuredBufferKind::UPLOAD)) {
         return nullptr;
     }
     return buffer;
@@ -379,7 +378,7 @@ std::unique_ptr<IStructuredBuffer> DX12Renderer::CreateNativeGpuLocalStructuredB
 {
     // GPU 専用メモリに置く構造化バッファを作る。CPU からは触れないが GPU が最速で読める。
     auto buffer = std::make_unique<DX12StructuredBuffer>();
-    if (!buffer->Init(&m_context, &m_stateTracker, data, count, stride, false, true)) {
+    if (!buffer->Init(&m_context, &m_stateTracker, data, count, stride, DX12StructuredBufferKind::GPU_LOCAL_READ_ONLY)) {
         return nullptr;
     }
     return buffer;
@@ -390,7 +389,7 @@ std::unique_ptr<IStructuredBuffer> DX12Renderer::CreateNativeRWStructuredBuffer(
 {
     // 読み書き可能な構造化バッファ (RW) を作る。コンピュートシェーダーが書き込むのに使う。
     auto buffer = std::make_unique<DX12StructuredBuffer>();
-    if (!buffer->Init(&m_context, &m_stateTracker, data, count, stride, true)) {
+    if (!buffer->Init(&m_context, &m_stateTracker, data, count, stride, DX12StructuredBufferKind::READ_WRITE)) {
         return nullptr;
     }
     return buffer;

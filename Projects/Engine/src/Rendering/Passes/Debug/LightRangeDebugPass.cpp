@@ -22,7 +22,7 @@ bool LightRangeDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.debugView.showLightRange;
 }
 
-void LightRangeDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void LightRangeDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kColor   = { 1.0f, 0.90f, 0.30f, 1.0f };
     constexpr float         kDeg2Rad = 3.14159265f / 180.0f;

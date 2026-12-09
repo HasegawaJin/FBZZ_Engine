@@ -25,7 +25,7 @@ bool UsesGpuIndirectTerrain(const RenderViewInputs& ctx)
 }
 
 /// @note LOD (遠いほど粗くする詳細度の段階) は色と影のどちらでも見ているカメラで決める。ライトの視錐台は可視判定にだけ使う。
-bool PrepareTerrainGpu(RenderViewInputs& ctx, const RenderTerrainInput& input,
+bool PrepareTerrainGpu(const RenderViewInputs& ctx, const RenderTerrainInput& input,
     const math::Frustum& frustum, GpuGeometryDispatch& output, bool selection, ComputeCall* deferred)
 {
     // GPU に、地形の各区画 (パッチ) の LOD 選択と視錐台カリングを実行させる準備をする。結果は output に入り、後の間接描画が引数として使う。

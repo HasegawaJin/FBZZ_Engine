@@ -20,7 +20,7 @@ ResourceHandle<PipelineStateTag> MaterialPsoDesc(const RenderViewInputs& ctx, co
     // PSO (パイプラインステートオブジェクト: シェーダー・ブレンド・カリングなど描画方法一式を GPU 用に固めたもの) を、材質の設定から引く。
     // 実際の描画 (MaterialPipeline) と同じ規則で引くので、事前に要求した PSO がそのまま描画で使われる。
     return GetOrCreateMaterialPSO(ctx.resources, material.capabilities.blend, material.doubleSided, material.depthBias,
-                                  material.depthBiasSlope, ctx.settings.IsWireframe());
+                                  material.depthBiasSlope, ctx.settings.IsWireframe() ? renderer::MaterialFillMode::WIREFRAME : renderer::MaterialFillMode::SOLID);
 }
 
 /// @brief 材質の PSO 記述 (MaterialPipeline と同じ規則) を引いて要求を足す。

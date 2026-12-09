@@ -7,15 +7,17 @@
 
 namespace fbzz::renderer {
 
-RayMaterialCapabilities ResolveStaticRayMaterialCapabilities(
-    bool standardGeometry, BlendMode blend, float alpha, float cutoff, bool alphaTexture)
+RayMaterialCapabilities ResolveStaticRayMaterialCapabilities(const StaticRayMaterialInput& input)
 {
+    const bool standardGeometry = input.standardGeometry;
+    const float alpha = input.alpha;
+    const float cutoff = input.cutoff;
     RayMaterialCapabilities result;
     result.staticGeometry = standardGeometry;
-    if (!standardGeometry || !IsOpaqueBlend(blend) || !std::isfinite(alpha) || !std::isfinite(cutoff)) {
+    if (!standardGeometry || !IsOpaqueBlend(input.blend) || !std::isfinite(alpha) || !std::isfinite(cutoff)) {
         return result;
     }
-    result.opacity = alphaTexture ? RayOpacity::ALPHA_TEST
+    result.opacity = input.alphaTexture ? RayOpacity::ALPHA_TEST
         : alpha >= cutoff ? RayOpacity::OPAQUE_SURFACE : RayOpacity::EMPTY;
     return result;
 }

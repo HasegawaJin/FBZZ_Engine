@@ -624,7 +624,7 @@ bool DX12Texture::InitDynamic(DX12Context* context, DX12StateTracker* tracker,
     // 全面ゼロの画素を用意して、最初に 1 回書き込む。
     const std::vector<uint8_t> zeros(
         static_cast<size_t>(width) * height * m_bytesPerPixel, 0u);
-    if (!UploadRegionInternal(0, 0, width, height, zeros.data(),
+    if (!UploadRegionInternal({0, 0, width, height}, zeros.data(),
                               width * m_bytesPerPixel,
                               D3D12_RESOURCE_STATE_COPY_DEST)) {
         return false;
@@ -667,7 +667,7 @@ bool DX12Texture::UpdateRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t 
     if (m_tracker && !m_context->GetFrameSync().IsFrameOpen()) {
         (void)m_tracker->ReadState(m_resource.Get(), currentState);
     }
-    if (!UploadRegionInternal(x, y, width, height, pixels, srcRowPitch, currentState)) {
+    if (!UploadRegionInternal({x, y, width, height}, pixels, srcRowPitch, currentState)) {
         return false;
     }
     ++m_contentVersion;
@@ -676,10 +676,29 @@ bool DX12Texture::UpdateRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t 
 
 // 画素データを一時の Upload バッファへ詰め、GPU でテクスチャの一部へコピーする。
 // フレームの記録中なら同じコマンドリストへ、そうでなければ専用のコマンドリストを作って送る。
-bool DX12Texture::UploadRegionInternal(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
-                                       const void* pixels, uint32_t srcRowPitch,
+bool DX12Texture::UploadRegionInternal(const DX12TextureRegion& region, const void* pixels, uint32_t srcRowPitch,
                                        D3D12_RESOURCE_STATES currentState)
 {
+    // 転送元の Upload バッファを作り、画素を詰める。
+    DX12TextureRegionUpload regionUpload;
+    if (!CreateRegionUpload(region, pixels, srcRowPitch, regionUpload)) {
+        return false;
+    }
+
+    // 描画中の更新は同じリストへ記録し、前後の描画がそれぞれの時点の画素を読むようにする。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/uploading-resources Upload storage must outlive GPU consumption.
+    if (m_context->GetFrameSync().IsFrameOpen() && !m_context->GetFrameSync().IsComputeListOpen() && m_tracker) {
+        return RecordRegionCopyInFrame(region, regionUpload);
+    }
+    return SubmitRegionCopyStandalone(region, regionUpload, currentState);
+}
+
+/// 矩形ぶんの Upload バッファ (CPU が書ける転送元) を作り、画素を D3D12 の行の間隔へ詰め替えて書き込む。
+bool DX12Texture::CreateRegionUpload(const DX12TextureRegion& region, const void* pixels, uint32_t srcRowPitch,
+                                     DX12TextureRegionUpload& result)
+{
+    const uint32_t width = region.width;
+    const uint32_t height = region.height;
     ID3D12Device* device = m_context->GetDevice();
     if (!device) {
         return false;
@@ -698,7 +717,7 @@ bool DX12Texture::UploadRegionInternal(uint32_t x, uint32_t y, uint32_t width, u
     regionDesc.SampleDesc.Count = 1;
     regionDesc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 
-    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint = result.footprint;
     UINT   rowCount   = 0;
     UINT64 rowSize    = 0;
     UINT64 uploadSize = 0;
@@ -710,7 +729,7 @@ bool DX12Texture::UploadRegionInternal(uint32_t x, uint32_t y, uint32_t width, u
     D3D12_HEAP_PROPERTIES uploadHeap = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
     D3D12_RESOURCE_DESC uploadDesc = MakeBufferResourceDesc(uploadSize);
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> upload;
+    Microsoft::WRL::ComPtr<ID3D12Resource>& upload = result.upload;
     if (FAILED(device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &uploadDesc,
             D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload)))) {
         return false;
@@ -734,33 +753,48 @@ bool DX12Texture::UploadRegionInternal(uint32_t x, uint32_t y, uint32_t width, u
     }
     // 書き込みが終わったので、Map を解除する。
     upload->Unmap(0, nullptr);
+    return true;
+}
 
-    // 描画中の更新は同じリストへ記録し、前後の描画がそれぞれの時点の画素を読むようにする。
-    /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/uploading-resources Upload storage must outlive GPU consumption.
-    if (m_context->GetFrameSync().IsFrameOpen() && !m_context->GetFrameSync().IsComputeListOpen() && m_tracker) {
-        // フレーム記録中のコマンドリストを使う場合: 状態を COPY_DEST へ → 矩形をコピー → 読み取り状態へ戻す、の順に記録する。
-        auto* commands = m_context->GetFrameSync().GetCommandList();
-        if (!commands) {
-            return false;
-        }
-        m_tracker->Transition(commands, m_resource.Get(), D3D12_RESOURCE_STATE_COPY_DEST);
-        D3D12_TEXTURE_COPY_LOCATION destination{};
-        destination.pResource = m_resource.Get();
-        destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-        D3D12_TEXTURE_COPY_LOCATION source{};
-        source.pResource = upload.Get();
-        source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-        source.PlacedFootprint = footprint;
-        // Upload バッファの内容を、テクスチャの (x, y) の位置へコピーする命令。
-        commands->CopyTextureRegion(&destination, x, y, 0, &source, nullptr);
-        m_tracker->Transition(commands, m_resource.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
-            | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-        // Upload バッファは GPU のコピーが終わるまで残す必要があるので、フェンスが追いついてから解放する予約をする。
-        m_context->GetFrameSync().DeferRelease(upload);
-        return true;
+/// フレーム記録中のコマンドリストへ、矩形のコピーを記録する。
+bool DX12Texture::RecordRegionCopyInFrame(const DX12TextureRegion& region, DX12TextureRegionUpload& regionUpload)
+{
+    const uint32_t x = region.x;
+    const uint32_t y = region.y;
+    const auto& footprint = regionUpload.footprint;
+    auto& upload = regionUpload.upload;
+    // フレーム記録中のコマンドリストを使う場合: 状態を COPY_DEST へ → 矩形をコピー → 読み取り状態へ戻す、の順に記録する。
+    auto* commands = m_context->GetFrameSync().GetCommandList();
+    if (!commands) {
+        return false;
     }
+    m_tracker->Transition(commands, m_resource.Get(), D3D12_RESOURCE_STATE_COPY_DEST);
+    D3D12_TEXTURE_COPY_LOCATION destination{};
+    destination.pResource = m_resource.Get();
+    destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    D3D12_TEXTURE_COPY_LOCATION source{};
+    source.pResource = upload.Get();
+    source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    source.PlacedFootprint = footprint;
+    // Upload バッファの内容を、テクスチャの (x, y) の位置へコピーする命令。
+    commands->CopyTextureRegion(&destination, x, y, 0, &source, nullptr);
+    m_tracker->Transition(commands, m_resource.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
+        | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    // Upload バッファは GPU のコピーが終わるまで残す必要があるので、フェンスが追いついてから解放する予約をする。
+    m_context->GetFrameSync().DeferRelease(upload);
+    return true;
+}
 
-    // フレームの外から呼ばれた場合: この転送専用のコマンドアロケーター (命令を置くメモリ) とコマンドリストを作る。
+/// この転送専用のコマンドアロケーターとコマンドリストを作り、矩形のコピーを描画キューへ送る。
+bool DX12Texture::SubmitRegionCopyStandalone(const DX12TextureRegion& region, DX12TextureRegionUpload& regionUpload,
+                                             D3D12_RESOURCE_STATES currentState)
+{
+    const uint32_t x = region.x;
+    const uint32_t y = region.y;
+    const auto& footprint = regionUpload.footprint;
+    auto& upload = regionUpload.upload;
+    ID3D12Device* device = m_context->GetDevice();
+    // この転送専用のコマンドアロケーター (命令を置くメモリ) とコマンドリストを作る。
     Microsoft::WRL::ComPtr<ID3D12CommandAllocator>    allocator;
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list;
     if (FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator)))

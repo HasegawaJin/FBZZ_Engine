@@ -19,5 +19,5 @@ void RequestStencilShadowVolumePipelines(PipelineRequestSink& sink, const Render
 /// @brief 現在の HDR 深度に対し、光を遮る表裏面をステンシルへ集計する。
 /// @param[in,out] context 光源、ビューおよび描画先を持つ実行中の Deferred パス。
 /// @return 影の照明パスを提出する必要がある場合に true。
-bool DrawStencilShadowVolumes(RenderViewInputs& context);
+bool DrawStencilShadowVolumes(const RenderViewInputs& context);
 }

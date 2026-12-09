@@ -108,8 +108,7 @@ void ResourceRegistry::RunOnRenderThread(const std::function<void()>& operation)
 // ハンドルの番号を添字にした表に入れ、世代も記録して、古いハンドルでの問い合わせを見分けられるようにする。内容の版番号は 1 から始まる。
 void ResourceRegistry::RegisterBufferMetadata(ResourceHandle<BufferTag> handle,
                                               size_t sizeBytes, uint32_t stride,
-                                              bool cpuReadable, bool gpuWritable,
-                                              bool indexBuffer)
+                                              const BufferMetadataFlags& flags)
 {
     if (!handle.IsValid()) {
         return;
@@ -123,9 +122,9 @@ void ResourceRegistry::RegisterBufferMetadata(ResourceHandle<BufferTag> handle,
     metadata.sizeBytes = sizeBytes;
     metadata.stride = stride;
     metadata.contentVersion = 1;
-    metadata.cpuReadable = cpuReadable;
-    metadata.gpuWritable = gpuWritable;
-    metadata.indexBuffer = indexBuffer;
+    metadata.cpuReadable = flags.cpuReadable;
+    metadata.gpuWritable = flags.gpuWritable;
+    metadata.indexBuffer = flags.indexBuffer;
     metadata.live = true;
 }
 

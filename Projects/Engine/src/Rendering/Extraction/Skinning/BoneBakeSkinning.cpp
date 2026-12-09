@@ -112,7 +112,7 @@ bool BoneBakeLodCompatible(BoneBakeSkinOwner& owner, const BoneBakeSkinRequest& 
     return compatible;
 }
 
-std::shared_ptr<BoneBakeSkinPairAsset> GetBoneBakeSkinAsset(RenderViewInputs& ctx, renderer::RenderPassOutputs& out, const BoneBakePoseState& runtime)
+std::shared_ptr<BoneBakeSkinPairAsset> GetBoneBakeSkinAsset(const RenderViewInputs& ctx, renderer::RenderPassOutputs& out, const BoneBakePoseState& runtime)
 {
     auto& owner = SkinOwner(ctx.resources);
     const BoneBakeSkinPairKey key{runtime.source.get(), runtime.target.get()};

@@ -40,7 +40,7 @@ float HaltonBase2(uint32_t index)
 }
 } // namespace
 
-void ExecuteFroxelFogPass(RenderViewInputs& ctx)
+void ExecuteFroxelFogPass(const RenderViewInputs& ctx)
 {
     // フロクセル霧 (ボリューメトリックフォグ) パスの本体。カメラの視錐台を 3D の格子 (フロクセル = 画面の XY と奥行き Z の小さなブロック) に分け、
     // 各ブロックの霧の濃さと光の当たり方を計算して、カメラ側から奥へ足し合わせる。
@@ -231,7 +231,7 @@ void FroxelFogPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
     builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
 }
 
-void FroxelFogPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
+void FroxelFogPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteFroxelFogPass(ctx);

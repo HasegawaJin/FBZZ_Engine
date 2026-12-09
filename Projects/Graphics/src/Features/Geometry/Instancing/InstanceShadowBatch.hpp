@@ -30,7 +30,7 @@ struct InstanceShadowView {
 };
 
 /// @note Each bit identifies a light view that may use a current-frame shadow depth hierarchy.
-[[nodiscard]] uint32_t InstanceShadowOcclusionViewMask(RenderViewInputs& context,std::span<const InstanceShadowView> views);
+[[nodiscard]] uint32_t InstanceShadowOcclusionViewMask(const RenderViewInputs& context,std::span<const InstanceShadowView> views);
 
 class PreparedInstanceShadowBatch {
 public:
@@ -43,18 +43,18 @@ private:
     struct State;
     std::unique_ptr<State> m_state;  ///< 実装の状態 (実体は .cpp)。
 
-    friend PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderViewInputs&, RenderPassOutputs& out,
+    friend PreparedInstanceShadowBatch PrepareInstanceShadowBatch(const RenderViewInputs&, RenderPassOutputs& out,
         std::span<const InstanceShadowView>,std::vector<ComputeCall>&);
-    friend void SubmitInstanceShadowBatchView(RenderViewInputs&, RenderPassOutputs& out,const PreparedInstanceShadowBatch&,
+    friend void SubmitInstanceShadowBatchView(const RenderViewInputs&, RenderPassOutputs& out,const PreparedInstanceShadowBatch&,
         size_t,std::span<const uint8_t>,ResourceHandle<ConstantBufferTag>);
 };
 
 /// @note Commands append to the caller's batch and share its receipt indices. Visibility outputs are leased for this resource frame.
-[[nodiscard]] PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderViewInputs& context, RenderPassOutputs& out,
+[[nodiscard]] PreparedInstanceShadowBatch PrepareInstanceShadowBatch(const RenderViewInputs& context, RenderPassOutputs& out,
     std::span<const InstanceShadowView> views,std::vector<ComputeCall>& commands);
 
 /// @note The caller has bound the light viewport and uploaded its frame constants before replaying this view.
-void SubmitInstanceShadowBatchView(RenderViewInputs& context, RenderPassOutputs& out,const PreparedInstanceShadowBatch& batch,
+void SubmitInstanceShadowBatchView(const RenderViewInputs& context, RenderPassOutputs& out,const PreparedInstanceShadowBatch& batch,
     size_t viewIndex,std::span<const uint8_t> receipts,ResourceHandle<ConstantBufferTag> lightFrame);
 
 } // namespace fbzz::renderer

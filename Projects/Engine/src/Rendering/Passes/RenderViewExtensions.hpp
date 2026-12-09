@@ -19,9 +19,9 @@ struct RenderSystemUIOptions;
 namespace fbzz::scene::render_view_detail {
 
 [[nodiscard]] renderer::ViewPipelineExtensions MakeViewPipelineExtensions(RenderPipeline& pipeline,
-    RenderViewInputs& context, renderer::DebugDrawCapture& gizmos, const RenderSystemUIOptions* uiOptions);
+    const RenderViewInputs& context, renderer::DebugDrawCapture& gizmos, const RenderSystemUIOptions* uiOptions);
 /// @brief ビューに属する UI の矩形を選択マスクへ追記する。選択輪郭と UI が有効なビューだけで動く。
 /// @note Graphics の文脈にフックを持たせず、Engine の SelectionMask パスが直接呼ぶ。
-void AppendUISelectionMaskIfEnabled(RenderViewInputs& context);
+void AppendUISelectionMaskIfEnabled(const RenderViewInputs& context);
 
 }

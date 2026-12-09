@@ -131,7 +131,7 @@ struct CausticsResources final : IGpuResourceOwner {
 
 } // namespace
 
-void ExecuteCausticsPass(RenderViewInputs& ctx)
+void ExecuteCausticsPass(const RenderViewInputs& ctx)
 {
     // コースティクスのパス。水中の光の模様を、HDR バッファへ加算して描く。全画面の三角形で描き、画素ごとに、深度からワールド座標を復元して、水面を通った光が当たるかを計算する。
     const auto& owned = ctx.resources.Lifetime().AcquireOwnedSystem<CausticsResources>();
@@ -279,7 +279,7 @@ void WaterCausticsPass::RequestPipelines(PipelineRequestSink& sink, const Render
     sink.Add(depthCopy);
 }
 
-void WaterCausticsPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
+void WaterCausticsPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // コースティクスの描画を実行する。
     ExecuteCausticsPass(ctx);

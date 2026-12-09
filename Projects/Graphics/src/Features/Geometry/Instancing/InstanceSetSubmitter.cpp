@@ -33,7 +33,7 @@ void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSourc
     const InstanceSetSelection* selection,OcclusionCuller* occlusion) const
 {
     // 配置物 1 セットの描画を送る関数。GPU カリングの結果があればそれを使い、無ければ CPU で見える配置を選ぶ。そのあと、部品ごとに描画命令を作って送る。
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     RenderPassOutputs& out = m_out;
     const InstancePassPlan& plan = m_plan;
     const bool countStatistics = m_countStatistics;
@@ -63,7 +63,7 @@ void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSourc
     std::array<ResourceHandle<StructuredBufferTag>,4> cpuIds{};
     // GPU カリングを使わない場合は、CPU で見える配置を選ぶ。
     if (!gpu) {
-        visible = InstanceCpuSelector(ctx,m_out,input,source,view,m_frustum,occlusion,countStatistics).Select();
+        visible = InstanceCpuSelector(ctx,m_out,{input,source,view,m_frustum,occlusion,countStatistics}).Select();
     }
     // GPU のインスタンスバッファーがあるなら、LOD ごとの見える配置の番号を、バッファーにして GPU へ書く。シェーダーが、この番号の表で配置を引く。
     if (!gpu && ctx.settings.gpuInstancing && ctx.resources.Get(source.gpu)) {
@@ -84,7 +84,7 @@ void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSourc
 void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
 {
     // 部品 1 つ (1 つのメッシュの 1 つの LOD) の描画命令を組み立てて送る関数。インスタンス描画 (同じメッシュを 1 回の命令で多数描く) ができるなら、GPU 側の配置データを使う。できなければ、配置ごとに 1 回ずつ描く。
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     RenderPassOutputs& out = m_out;
     const InstancePassPlan& plan = m_plan;
     const auto pass = plan.pass;
@@ -149,7 +149,7 @@ bool InstanceSetSubmitter::ShouldDrawPart(const SetDraw& set,const RenderInstanc
 
 DrawCall InstanceSetSubmitter::MakeBaseDraw(const SetDraw& set,const RenderInstancePart& part) const
 {
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     InstanceResources& cache = m_cache;
     const auto pass = m_plan.pass;
     const auto& material=part.mesh.material;
@@ -160,7 +160,7 @@ DrawCall InstanceSetSubmitter::MakeBaseDraw(const SetDraw& set,const RenderInsta
     draw.vertexCount=part.mesh.Geometry().vertexCount;
     // PSO。影と撮影は不透明で固定、他は材質から決める。
     draw.pipelineState=pass==InstancePass::SHADOW || pass==InstancePass::CAPTURE
-        ? GetOrCreateMaterialPSO(ctx.resources,BlendMode::OPAQUE_BLEND,material.doubleSided,material.depthBias,material.depthBiasSlope,false)
+        ? GetOrCreateMaterialPSO(ctx.resources,BlendMode::OPAQUE_BLEND,material.doubleSided,material.depthBias,material.depthBiasSlope,renderer::MaterialFillMode::SOLID)
         : MaterialPipeline(ctx,material);
     draw.constantBuffers[cb::CAMERA] = m_plan.CameraBuffer(ctx);
     draw.constantBuffers[cb::OBJECT]=ctx.handles.objectCB;
@@ -183,7 +183,7 @@ DrawCall InstanceSetSubmitter::MakeBaseDraw(const SetDraw& set,const RenderInsta
 void InstanceSetSubmitter::BindForwardInputs(DrawCall& draw,const RenderInstancePart& part) const
 {
     // 材質専用のシェーダーと、ライト・影・IBL (空の光) の束縛を足す。標準でない材質で、常駐のシェーダーが用意できなければ、個別描画になるので、一度だけ警告を出す。
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     InstanceResources& cache = m_cache;
     const auto& material=part.mesh.material;
     const bool standard=material.shaderCapabilities.SupportsGBuffer();
@@ -212,7 +212,7 @@ void InstanceSetSubmitter::BindForwardInputs(DrawCall& draw,const RenderInstance
 void InstanceSetSubmitter::BindCaptureInputs(DrawCall& draw) const
 {
     // 撮影のパスでは、撮影用の影の定数を使い、メインビューの影・画面空間の効果に使うテクスチャを外す。メインビューの影のテクスチャを読むと、撮影の絵が、メインの画面に依存してしまうため。
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     draw.constantBuffers[cb::SHADOW]=ctx.handles.reflectionProbeCaptureShadowCB;
     BindForwardShadingResources(draw,ctx,true);
     draw.constantBuffers[cb::PUNCTUAL_SHADOW]=ctx.handles.reflectionProbeCapturePunctualCB;
@@ -230,7 +230,7 @@ void InstanceSetSubmitter::BindCaptureInputs(DrawCall& draw) const
 
 bool InstanceSetSubmitter::BindInstancing(const SetDraw& set,const RenderInstancePart& part,uint32_t partIndex,DrawCall& draw) const
 {
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     const auto* selection = set.selection;
     const bool gpu = selection != nullptr;
     // インスタンス描画ができるか。GPU 側の配置のバッファーとシェーダーがそろい、CPU で選んだときは、見える配置の番号のバッファーもあること。
@@ -253,7 +253,7 @@ bool InstanceSetSubmitter::BindInstancing(const SetDraw& set,const RenderInstanc
 bool InstanceSetSubmitter::TrySubmitClusterPart(const SetDraw& set,const RenderInstancePart& part,uint32_t partIndex,
     const DrawCall& draw,bool instanced) const
 {
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     RenderPassOutputs& out = m_out;
     InstanceResources& cache = m_cache;
     const auto pass = m_plan.pass;
@@ -317,7 +317,7 @@ bool InstanceSetSubmitter::TrySubmitClusterPart(const SetDraw& set,const RenderI
 
 void InstanceSetSubmitter::SubmitIndividually(const SetDraw& set,const RenderInstancePart& part,DrawCall& draw) const
 {
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     RenderPassOutputs& out = m_out;
     const auto pass = m_plan.pass;
     const auto& material=part.mesh.material;

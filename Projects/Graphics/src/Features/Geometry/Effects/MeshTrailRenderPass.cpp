@@ -46,7 +46,7 @@ void MeshTrailRenderPass::RequestPipelines(PipelineRequestSink& sink, const Rend
     }
 }
 
-void MeshTrailRenderPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void MeshTrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // メッシュの残像を 1 つずつ HDR バッファーへ描くパス。
     auto& resources = ctx.resources;

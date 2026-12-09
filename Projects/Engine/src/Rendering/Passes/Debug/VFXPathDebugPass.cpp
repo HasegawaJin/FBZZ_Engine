@@ -42,7 +42,7 @@ void AppendSaggedPath(std::vector<math::Vector3>& points, const math::Vector3& f
     }
 }
 
-void DrawPath(RenderViewInputs& ctx, const std::vector<math::Vector3>& points, bool closed)
+void DrawPath(const RenderViewInputs& ctx, const std::vector<math::Vector3>& points, bool closed)
 {
     if (points.empty()) {
         return;
@@ -68,7 +68,7 @@ bool VFXPathDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.debugView.showVFXPaths && !ctx.settings.selectedObjects.empty();
 }
 
-void VFXPathDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void VFXPathDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     for (auto& go : ctx.scene.GameObjects()) {

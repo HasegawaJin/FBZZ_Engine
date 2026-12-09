@@ -7,5 +7,5 @@
 #include <Engine/Api.hpp>
 namespace fbzz::scene {
 struct RenderViewInputs;
-FBZZ_ENGINE_API void CollectTrailInputs(RenderViewInputs& context, renderer::EffectRenderInputs& output);
+FBZZ_ENGINE_API void CollectTrailInputs(const RenderViewInputs& context, renderer::EffectRenderInputs& output);
 }

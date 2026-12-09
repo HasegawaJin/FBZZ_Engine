@@ -38,7 +38,7 @@ namespace particle_draw {
 namespace {
 
 /// @brief 描画予算にかかわらず、GPU 上の粒子プールを進める。
-void DispatchGpuParticleSimulation(const RenderParticleInput& emitter, uint32_t particleCapacity, RenderViewInputs& ctx)
+void DispatchGpuParticleSimulation(const RenderParticleInput& emitter, uint32_t particleCapacity, const RenderViewInputs& ctx)
 {
     // GPU 上の粒子の動き (生成・移動・寿命など) を、コンピュートシェーダーで 1 回進める関数。描画する・しないに関係なく、毎フレーム進める。
     // エミッターのシミュレーション用の定数 (行列・画面の大きさなど) を更新する。
@@ -73,7 +73,7 @@ void DispatchGpuParticleSimulation(const RenderParticleInput& emitter, uint32_t 
 
 /// @brief ビューごとに、粒子本体を動かさずソートキーと添字を並べ替える。
 /// @return ソート用の結果バッファが必要だが存在しない場合は false。
-bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCapacity, RenderViewInputs& ctx)
+bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCapacity, const RenderViewInputs& ctx)
 {
     // GPU 上で、粒子をカメラからの距離順に並べ替える関数。粒子のデータは動かさず、ソート用のバッファーに距離のキーと番号を並べ替える。
     // バイトニックソート (比較の組み合わせを段階ごとに固定する、GPU で並列に動かしやすいソート) を使う。ソートが不要なときは何もせず true。
@@ -137,7 +137,7 @@ bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCap
 } // namespace
 
 void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTag> sceneColor,
-    RenderViewInputs& ctx, RenderPassOutputs& out, bool drawVisible)
+    const RenderViewInputs& ctx, RenderPassOutputs& out, bool drawVisible)
 {
     // GPU エミッター 1 つを進めて描く関数。シミュレーション → 並べ替え → 描画の順に行う。drawVisible が false なら、粒子を進めるだけで描かない。
     const int particleCapacity = (std::max)(emitter.settings.maxParticles, 1);

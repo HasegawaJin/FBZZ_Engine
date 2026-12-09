@@ -16,7 +16,7 @@ namespace fbzz::renderer {
 /// @note ctx への参照を借りるだけで、状態は ctx.handles が持つ。
 class WaterMediumViewState {
 public:
-    explicit WaterMediumViewState(RenderViewInputs& ctx) : m_ctx(ctx) {}
+    explicit WaterMediumViewState(const RenderViewInputs& ctx) : m_ctx(ctx) {}
 
     /// @brief 資源の準備のあとで、このビューがこの水域を無効にしたか。
     [[nodiscard]] bool IsOwnerDisabled(uint64_t ownerKey) const;
@@ -39,7 +39,7 @@ public:
     [[nodiscard]] math::Vector4 ResolveHorizonRiverMedia(const RenderWaterInput& ocean, const RenderInputs& scene) const;
 
 private:
-    RenderViewInputs& m_ctx; ///< 状態を持つ描画パスの文脈 (借用)。
+    const RenderViewInputs& m_ctx; ///< 状態を持つ描画パスの文脈 (借用)。
 };
 
 /// @brief 水中テーブルと水中アトラスを、このビューの描画へ束縛できるかと、束縛するアトラスのテクスチャ。
@@ -48,6 +48,6 @@ struct WaterMediumBindings {
     ResourceHandle<TextureTag> atlasTexture; ///< ready のときの水中アトラスの色テクスチャ。
 
     /// @brief ctx のビューについて束縛できるかを調べる。
-    [[nodiscard]] static WaterMediumBindings Resolve(RenderViewInputs& ctx);
+    [[nodiscard]] static WaterMediumBindings Resolve(const RenderViewInputs& ctx);
 };
 }

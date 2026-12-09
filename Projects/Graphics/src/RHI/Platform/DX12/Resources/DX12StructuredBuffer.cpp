@@ -157,13 +157,14 @@ uint32_t DX12StructuredBuffer::GetBindlessUavIndex() const
 // StructuredBuffer (構造体の配列としてシェーダーが読み書きするバッファ) を作る。
 // 種類は 3 つ。(1) CPU が毎フレーム書き換える Upload バッファ、(2) 作成後は変わらない読み取り専用の DEFAULT バッファ、(3) コンピュートシェーダーが書き込む読み書き可能な DEFAULT バッファ。
 bool DX12StructuredBuffer::Init(DX12Context* context, DX12StateTracker* tracker, const void* data,
-                                uint32_t elementCount, uint32_t stride, bool readWrite,
-                                bool gpuLocalReadOnly)
+                                uint32_t elementCount, uint32_t stride, DX12StructuredBufferKind kind)
 {
-    if (!context || !tracker || elementCount == 0 || stride == 0 ||
-        (readWrite && gpuLocalReadOnly)) {
+    if (!context || !tracker || elementCount == 0 || stride == 0) {
         return false;
     }
+    // 種類から、読み書き可能か・GPU 専用の読み取り専用かを決める。
+    const bool readWrite = kind == DX12StructuredBufferKind::READ_WRITE;
+    const bool gpuLocalReadOnly = kind == DX12StructuredBufferKind::GPU_LOCAL_READ_ONLY;
     m_tracker = tracker;
     m_context = context;
     m_elementCount = elementCount;

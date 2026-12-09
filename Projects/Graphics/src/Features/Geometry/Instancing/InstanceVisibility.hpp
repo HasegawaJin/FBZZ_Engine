@@ -72,5 +72,5 @@ void ConfigureShadowLod(InstanceView& view, const InstanceShadowView& light, boo
 /// @param[in,out] ctx 統計の加算先。
 /// @param[in] result 棄却理由。VISIBLE なら何もしない。
 /// @param[in] count 棄却された配置数。
-void CountRejected(RenderViewInputs& ctx, RenderPassOutputs& out,VisibilityResult result,int count);
+void CountRejected(const RenderViewInputs& ctx, RenderPassOutputs& out,VisibilityResult result,int count);
 } // namespace fbzz::renderer::instancing

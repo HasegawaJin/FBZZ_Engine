@@ -107,7 +107,7 @@ math::Vector4 GetTerrainGrassWaterClip(Scene& scene)
     return terrainWaterClip;
 }
 
-void CollectTerrainInputs(RenderViewInputs& context, renderer::EffectRenderInputs& output)
+void CollectTerrainInputs(const RenderViewInputs& context, renderer::EffectRenderInputs& output)
 {
     using namespace terrain_extraction_detail;
 

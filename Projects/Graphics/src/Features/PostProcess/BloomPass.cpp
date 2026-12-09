@@ -32,7 +32,7 @@ struct BloomImage {
 /// 段ごとに「どのテクスチャから読み、どの大きさのテクスチャへ書くか」だけが違うので、共通の処理をここに集めている。
 /// 呼ばれる時期: ExecuteBloomPass の中で、ダウンサンプル・アップサンプル・全解像度化の各段から呼ばれる。
 /// 引数: applyThreshold は「輝度の閾値を掛けるか」(最初の 1 段だけ true)、add が有効なら読み込んだ値を結果に足す。
-void BloomStep(RenderViewInputs& ctx,
+void BloomStep(const RenderViewInputs& ctx,
                renderer::ResourceHandle<renderer::ShaderTag> shader,
                const BloomImage& src,
                const BloomImage& dst,
@@ -81,7 +81,7 @@ void BloomStep(RenderViewInputs& ctx,
 
 } // namespace
 
-void ExecuteBloomPass(RenderViewInputs& ctx)
+void ExecuteBloomPass(const RenderViewInputs& ctx)
 {
     // ブルーム (明るい部分が周囲ににじんで光って見える効果) パスの本体。
     // 画面にどう効くか: 太陽・発光する物・ハイライトなど、明るい部分のまわりにやわらかい光のにじみが広がる。
@@ -178,7 +178,7 @@ bool BloomPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.settings.postProcess.bloom.enabled;
 }
 
-void BloomPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
+void BloomPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteBloomPass(ctx);

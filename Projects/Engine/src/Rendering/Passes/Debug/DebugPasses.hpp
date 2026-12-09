@@ -51,7 +51,7 @@ protected:
     using DebugOverlayPass::DebugOverlayPass; \
     FBZZ_ENGINE_API std::string_view Name() const override; \
     FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override; \
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, const RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 
 /// @brief 選択判定。選択の子孫も選択扱い (エディターが selectedObjects へ子孫を展開する)。
 [[nodiscard]] FBZZ_ENGINE_API bool IsSelectedForDebug(const GameObject& go, const RenderViewInputs& ctx);
@@ -76,7 +76,7 @@ FBZZ_ENGINE_API void DrawDebugSwirl(renderer::DebugDraw& draw, const math::Vecto
 
 /// @brief スクリプトの OnDrawGizmos / OnDrawGizmosSelected を記録する。
 /// @note グラフ実行前に 1 ビュー 1 回だけ呼ぶ。深度ありと深度なしを別パスで描き分けるため。
-FBZZ_ENGINE_API void CaptureScriptGizmos(RenderViewInputs& ctx, renderer::DebugDrawCapture& out);
+FBZZ_ENGINE_API void CaptureScriptGizmos(const RenderViewInputs& ctx, renderer::DebugDrawCapture& out);
 
 /// @brief CaptureScriptGizmos の結果のうち 1 層を描き先へ流す。
 class ScriptGizmoPass final : public DebugOverlayPass {
@@ -86,7 +86,7 @@ public:
         : DebugOverlayPass(target), m_name(name), m_layer(layer), m_capture(capture) {}
     std::string_view Name() const override { return m_name; }
     FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, const RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 
 private:
     std::string                        m_name;
@@ -110,7 +110,7 @@ public:
     FBZZ_ENGINE_API std::string_view Name() const override;
     FBZZ_ENGINE_API void Setup(renderer::PassBuilder& builder, const RenderViewInputs& ctx) const override;
     FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, const RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 class LightRangeDebugPass final : public DebugOverlayPass {
@@ -168,7 +168,7 @@ public:
     FBZZ_ENGINE_API std::string_view Name() const override;
     FBZZ_ENGINE_API void Setup(renderer::PassBuilder& builder, const RenderViewInputs& ctx) const override;
     FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override;
-    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
+    FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, const RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 };
 
 class DecalDebugPass final : public DebugOverlayPass {

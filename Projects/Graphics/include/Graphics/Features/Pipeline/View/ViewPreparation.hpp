@@ -127,7 +127,7 @@ FBZZ_GRAPHICS_API void PrepareAdvancedConstants(RenderViewInputs& context, Rende
 /// @pre Reflection の記録可否が確定した TAA 実行直前に呼ぶ。
 /// @note provider 変更・非連続フレームでは現在の画像だけで履歴を再開する。画素別 RT motion は別契約。
 /// @note 先行 Draw/Dispatch が確保した定数は IConstantBuffer の immutable submit snapshot により変更されない。
-FBZZ_GRAPHICS_API void PrepareTaaProviderHistory(RenderViewInputs& context, RenderViewResources& view);
+FBZZ_GRAPHICS_API void PrepareTaaProviderHistory(const RenderViewInputs& context, RenderViewResources& view);
 
 /// @brief Graphics が所有するビュー出力とパスの実行状態を設定する。
 FBZZ_GRAPHICS_API void PrepareViewPassContext(RenderViewInputs& context, RenderViewResources& view);

@@ -55,7 +55,7 @@ bool IsTerrainShadowCaster(const RenderViewInputs& ctx, const RenderTerrainInput
 
 /// 事前に準備された GPU 選択の結果 (batch) の中から、この地形の分を取り出して使えるかを確かめる。
 /// 世代とフレームが今のものでなければ使えない。使えるときだけ state へ書き込む。
-void UseTerrainShadowPreparedSet(RenderViewInputs& ctx, const RenderTerrainInput& input, const TerrainShadowSelection& selection,
+void UseTerrainShadowPreparedSet(const RenderViewInputs& ctx, const RenderTerrainInput& input, const TerrainShadowSelection& selection,
     size_t terrainIndex, TerrainShadowInputState& state)
 {
     auto& resources = ctx.resources;
@@ -78,7 +78,7 @@ void UseTerrainShadowPreparedSet(RenderViewInputs& ctx, const RenderTerrainInput
 }
 
 /// GPU で LOD を選ぶ描画を使う場合の準備。事前に準備された結果 (batch) があれば使い、無ければここで GPU の選択を準備する。
-void PrepareTerrainShadowGpu(RenderViewInputs& ctx, const RenderTerrainInput& input, const math::Frustum& lightFrustum,
+void PrepareTerrainShadowGpu(const RenderViewInputs& ctx, const RenderTerrainInput& input, const math::Frustum& lightFrustum,
     const TerrainShadowSelection& selection, size_t terrainIndex, TerrainShadowInputState& state)
 {
     if (!selection.batch) {
@@ -106,7 +106,7 @@ renderer::DrawCall MakeTerrainShadowDrawCall(const TerrainShadowHandles& handles
 }
 
 /// 1 つの地形の区画を、影の深度テクスチャへ描く。GPU が選ぶ方式でなければ、ライトの視錐台の外の区画は描かず、LOD は CPU で選ぶ。
-void SubmitTerrainShadowChunks(RenderViewInputs& ctx, RenderPassOutputs& out, const math::Frustum& lightFrustum, const TerrainShadowHandles& handles,
+void SubmitTerrainShadowChunks(const RenderViewInputs& ctx, RenderPassOutputs& out, const math::Frustum& lightFrustum, const TerrainShadowHandles& handles,
     const RenderTerrainInput& input, TerrainShadowInputState& state)
 {
     const auto& world = input.constants.worldMatrix;
@@ -137,7 +137,7 @@ void SubmitTerrainShadowChunks(RenderViewInputs& ctx, RenderPassOutputs& out, co
     }
 }
 
-void SubmitTerrainShadowCastersImpl(RenderViewInputs& ctx, RenderPassOutputs& out, const math::Frustum& lightFrustum,
+void SubmitTerrainShadowCastersImpl(const RenderViewInputs& ctx, RenderPassOutputs& out, const math::Frustum& lightFrustum,
     const TerrainShadowHandles& handles, const TerrainShadowSelection& selection)
 {
     // 影を落とす地形の区画を、指定されたライトの視錐台に対して描く (影の深度テクスチャへ書く) 共通処理。
@@ -180,20 +180,11 @@ void SubmitTerrainShadowCastersImpl(RenderViewInputs& ctx, RenderPassOutputs& ou
 }
 } // namespace
 
-void SubmitTerrainShadowBatchView(RenderViewInputs& ctx, RenderPassOutputs& out, const math::Frustum& frustum,
+void SubmitTerrainShadowBatchView(const RenderViewInputs& ctx, RenderPassOutputs& out, const math::Frustum& frustum,
     const TerrainShadowHandles& handles, const TerrainShadowSelection& selection)
 {
     // 事前に準備された GPU の選択結果 (selection.batch) を使って、1 つのビュー (カスケードなど) に対する地形の影を描く。
     SubmitTerrainShadowCastersImpl(ctx, out, frustum, handles, selection);
-}
-
-void SubmitTerrainShadowCasters(RenderViewInputs& ctx, RenderPassOutputs& out, const math::Frustum& lightFrustum,
-    ResourceHandle<ShaderTag> shadowShader, ResourceHandle<PipelineStateTag> pipelineState,
-    ResourceHandle<ConstantBufferTag> frameCB, ResourceHandle<ConstantBufferTag> objectCB)
-{
-    // 準備なしで、地形の影を直接描く。ライトの視錐台だけを渡す簡易な入口。
-    SubmitTerrainShadowCastersImpl(ctx, out, lightFrustum, TerrainShadowHandles{shadowShader, pipelineState, frameCB, objectCB},
-        TerrainShadowSelection{});
 }
 
 void RequestTerrainShadowPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx,

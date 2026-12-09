@@ -24,7 +24,7 @@
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::renderer::instancing {
-InstancePassExecutor::InstancePassExecutor(RenderViewInputs& ctx, RenderPassOutputs& out, const InstancePassPlan& plan)
+InstancePassExecutor::InstancePassExecutor(const RenderViewInputs& ctx, RenderPassOutputs& out, const InstancePassPlan& plan)
     : m_ctx(ctx), m_out(out), m_plan(plan), m_pass(plan.pass), m_scene(ctx.renderInputs)
 {
     // 1 パスぶんの配置物の描画を行う係のコンストラクター。文脈・描画の計画 (どのパスか、どの入力を描くか) と、描くシーンを保存する。
@@ -128,7 +128,7 @@ void InstancePassExecutor::Run()
     if (!m_scene || m_scene->View().instances.empty()) {
         return;
     }
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     auto& cache=InstanceResources::Acquire(ctx.resources);
     m_cache=&cache;
     m_resourceGeneration=cache.generation;
@@ -184,7 +184,7 @@ bool InstancePassExecutor::IsInputRejected(const RenderInstanceInput& input) con
 bool InstancePassExecutor::IsSourceCulled(const RenderInstanceInput& input, InstanceSource& source,
                                           const InstanceView& view) const
 {
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     RenderPassOutputs& out = m_out;
     // 配置元の最も大きい球でも、影として小さすぎて描かないなら、この入力は描かない。
     if (SourceShadowMinimumLod(source,view.forward.w)==SHADOW_CASTER_CULLED) {
@@ -217,27 +217,27 @@ bool InstancePassExecutor::IsSourceCulled(const RenderInstanceInput& input, Inst
     return false;
 }
 
-bool InstancePassExecutor::FinishesAsForward(const RenderInstanceInput& input, bool& residentShaders) const
+bool InstancePassExecutor::AreResidentShadersReady(const RenderInstanceInput& input) const
 {
-    // 常駐データで描くためのシェーダーが、部品ごとにそろっているかを調べる。Forward 系のパスの条件では、ここで部品の描画条件を確かめた時点で戻り、以降の GPU カリングと描画の処理には進まない。
-    RenderViewInputs& ctx = m_ctx;
+    // 常駐データで描くためのシェーダーが、部品ごとにそろっているかを調べる。Forward 系のパスでは、描かない部品 (不透明でない、または Deferred が G-buffer で描く部品) を飛ばし、残りの部品の Forward 用シェーダーがそろっているかを調べる。
+    const RenderViewInputs& ctx = m_ctx;
     InstanceResources& cache = *m_cache;
     const bool forwardPass = m_plan.UsesForwardShader();
-    residentShaders = true;
+    bool residentShaders = true;
     for (const auto& part : input.parts) {
         const auto& material = part.mesh.material;
         if (forwardPass) {
             if (m_pass == InstancePass::FORWARD && (!IsOpaqueBlend(material.capabilities.blend)
                 || (ctx.isDeferred && material.shaderCapabilities.SupportsGBuffer()))) {
-                return true;
+                continue;
             }
             residentShaders = residentShaders && ctx.resources.Get(cache.ForwardShader(ctx.resources, material));
-            return true;
+            continue;
         }
         const InstanceShaderSlot shaderSlot = ResidentShaderSlot(m_pass, material);
         residentShaders = residentShaders && ctx.resources.Get(cache.shaders[shaderSlot]);
     }
-    return false;
+    return residentShaders;
 }
 
 void InstancePassExecutor::QueueOrSubmitSet(const RenderInstanceInput& input, InstanceSource& source,
@@ -245,7 +245,7 @@ void InstancePassExecutor::QueueOrSubmitSet(const RenderInstanceInput& input, In
 {
     const InstancePassPlan& plan = m_plan;
     // GPU カリングが使える (計画で有効、シェーダーがそろう、条件を満たす) なら、準備して、コンピュート呼び出しを貯める。この時点では実行せず、SubmitPending でまとめて実行する。
-    InstanceGpuCuller gpuCuller(m_ctx,*m_cache);
+    InstanceGpuCuller gpuCuller(m_ctx,m_out,*m_cache);
     VegetationCandidates vegetation;
     auto selection=plan.enableGpu && residentShaders
         ? gpuCuller.Prepare(input,source,view,*m_frustum,{plan.hierarchy,m_scene.get(),m_frame.viewProjection},vegetation) : std::nullopt;
@@ -267,7 +267,7 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
 {
     // 配置物の入力 (1 セット) を 1 つ処理する関数。描く条件の確認、配置元の準備、粗いカリング、GPU カリングを使うかの判断を行う。
     // false を返すと、リソースが古くなったので、パス全体を中止する。
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     RenderPassOutputs& out = m_out;
     if (IsInputRejected(input)) {
         return true;
@@ -303,11 +303,7 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
     if (IsSourceCulled(input, source, view)) {
         return true;
     }
-    bool residentShaders = true;
-    if (FinishesAsForward(input, residentShaders)) {
-        return true;
-    }
-    QueueOrSubmitSet(input, source, view, residentShaders);
+    QueueOrSubmitSet(input, source, view, AreResidentShadersReady(input));
     return true;
 }
 } // namespace fbzz::renderer::instancing

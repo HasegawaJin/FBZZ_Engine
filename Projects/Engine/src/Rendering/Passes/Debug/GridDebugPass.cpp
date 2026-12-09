@@ -26,7 +26,7 @@ bool GridDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.debugView.showGrid;
 }
 
-void GridDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void GridDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     constexpr float         kCellSize   = 1.0f;
     constexpr int           kHalfCount  = 20;

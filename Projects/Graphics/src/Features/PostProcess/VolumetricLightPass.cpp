@@ -55,7 +55,7 @@ struct LightKinds {
 };
 
 /// @brief 光の種類を判定する。
-LightKinds ResolveLightKinds(RenderViewInputs& ctx)
+LightKinds ResolveLightKinds(const RenderViewInputs& ctx)
 {
     const bool sharedPlanned = ctx.renderInputs && HasOpticalWaterMedium(*ctx.renderInputs);
     const bool submerged = UsesOpticalUnderwater(ctx.Environment().underwater);
@@ -68,7 +68,7 @@ LightKinds ResolveLightKinds(RenderViewInputs& ctx)
 }
 
 /// @brief レイマーチの Compute へ、ライト・影・水域・深度・雲の入力を結び付ける。
-void BindVolumetricInputs(RenderViewInputs& ctx, renderer::ComputeCall& volDC, bool cloudActive)
+void BindVolumetricInputs(const RenderViewInputs& ctx, renderer::ComputeCall& volDC, bool cloudActive)
 {
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
@@ -106,7 +106,7 @@ void BindVolumetricInputs(RenderViewInputs& ctx, renderer::ComputeCall& volDC, b
 
 /// @brief 2 つの Compute (レイマーチと拡大) を GPU へ送る。bindless (テクスチャを番号で参照する仕組み) が使えないバックエンドでは普通に 2 回送る。
 /// 使えるバックエンドでは、1 回のスレッド間の引き渡しの中でまとめて記録し、記録できたかを返す。
-bool DispatchVolumetricLight(RenderViewInputs& ctx, const renderer::ComputeCall& volDC,
+bool DispatchVolumetricLight(const RenderViewInputs& ctx, const renderer::ComputeCall& volDC,
     const renderer::ComputeCall& upsampleDC, const PostProcCB& data)
 {
     auto& r = ctx.commands;
@@ -131,7 +131,7 @@ bool DispatchVolumetricLight(RenderViewInputs& ctx, const renderer::ComputeCall&
 }
 
 /// @brief 水中の光用の設定を作る。水中のパラメーターを詰め、共有水域がある場合は全水域の最大距離とステップ数のうち最大のものを採用し、ポストプロセスの品質設定で制限する。
-void FillWaterLightData(RenderViewInputs& ctx, bool sharedPlanned, PostProcCB& waterData)
+void FillWaterLightData(const RenderViewInputs& ctx, bool sharedPlanned, PostProcCB& waterData)
 {
     auto& h = ctx.handles;
     const auto& vol = ctx.settings.volumetricLight;
@@ -164,7 +164,7 @@ void FillWaterLightData(RenderViewInputs& ctx, bool sharedPlanned, PostProcCB& w
 }
 
 /// @brief 必須の定数バッファと入出力 (raw・結果・深度) が揃っているか。
-bool VolumetricInputsReady(RenderViewInputs& ctx, const renderer::ComputeCall& volDC, const auto& raw)
+bool VolumetricInputsReady(const RenderViewInputs& ctx, const renderer::ComputeCall& volDC, const auto& raw)
 {
     auto& resources = ctx.resources;
     for (const auto slot : {cb::CAMERA, cb::LIGHT, cb::SHADOW, cb::POSTPROC, cb::ADVANCED_GRAPHICS}) {
@@ -182,7 +182,7 @@ struct AirLightApply {
 };
 
 /// @brief 空気中の光: raw を作って拡大し、HDR へ加算する。
-void ApplyAirLight(RenderViewInputs& ctx, const AirLightApply& targets, bool sharedPlanned,
+void ApplyAirLight(const RenderViewInputs& ctx, const AirLightApply& targets, bool sharedPlanned,
     const renderer::ComputeCall& volDC, const renderer::ComputeCall& upsampleDC)
 {
     auto& r = ctx.commands;
@@ -217,7 +217,7 @@ void ApplyAirLight(RenderViewInputs& ctx, const AirLightApply& targets, bool sha
 
 } // namespace
 
-void ExecuteVolumetricLightPass(RenderViewInputs& ctx)
+void ExecuteVolumetricLightPass(const RenderViewInputs& ctx)
 {
     // 体積光 (ゴッドレイ・光柱。光が空気中のちりに散乱して筋として見える効果) パスの本体。空気中の光と、水中の光の 2 種類を扱う。
     // 画面にどう効くか: 窓や木の隙間から差し込む光の筋が見え、空気の厚みが表現される。水中では水中に差す光の筋になる。
@@ -371,7 +371,7 @@ void VolumetricLightPass::RequestPipelines(PipelineRequestSink& sink, const Rend
     RequestDrawPipeline(sink, owned.copyShader, owned.additivePSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
-void VolumetricLightPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
+void VolumetricLightPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteVolumetricLightPass(ctx);

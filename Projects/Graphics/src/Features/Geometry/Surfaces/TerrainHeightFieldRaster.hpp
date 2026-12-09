@@ -13,6 +13,6 @@ struct RenderViewInputs;
 /// @see https://www.pbr-book.org/4ed/Shapes/Basic_Shape_Interface Conservative bounds must enclose the represented surface.
 /// @param[in,out] ctx 描画の文脈。occlusionCuller へ描き、renderInputs の地形と camera を読む。
 /// @return 高さ場として描けた (または視点が高さ場の遥か上で描く必要がない) なら true。証明できなければ false で、呼び出し側が実形状の三角形へ戻す。
-bool RasterTerrainHeightField(RenderViewInputs& ctx);
+bool RasterTerrainHeightField(const RenderViewInputs& ctx);
 
 } // namespace fbzz::renderer

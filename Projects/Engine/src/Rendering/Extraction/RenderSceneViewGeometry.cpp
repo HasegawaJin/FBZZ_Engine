@@ -25,7 +25,7 @@ void ApplyPreparedOutput(renderer::RenderMeshItem& item, const renderer::Prepare
 
 }
 
-std::vector<uint32_t> ResolveViewSkinningAndRayInputs(RenderViewInputs& context, renderer::RenderInputs& snapshot,
+std::vector<uint32_t> ResolveViewSkinningAndRayInputs(const RenderViewInputs& context, renderer::RenderInputs& snapshot,
     bool rayTracingInputs, const std::optional<SkinnedObjectRange>& skinnedObjects)
 {
     // 後から開いた Ray view が LOD0 を追加変形しても、最初の Raster view の snapshot に閉じ込めない。

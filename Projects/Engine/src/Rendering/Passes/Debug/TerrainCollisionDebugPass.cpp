@@ -32,7 +32,7 @@ bool TerrainCollisionDebugPass::IsEnabled(const RenderViewInputs& ctx) const
 }
 
 /// @note 入口は TerrainColliderComponent。見た目 (heightData) ではなく、BVH がワールドに持つ当たり判定を描く。
-void TerrainCollisionDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void TerrainCollisionDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kDetailColor = { 0.1f, 1.0f, 0.35f, 1.0f };
     constexpr math::Vector4 kCoarseColor = { 0.2f, 0.8f, 0.2f, 0.6f };

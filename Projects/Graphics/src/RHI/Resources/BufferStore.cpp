@@ -37,7 +37,7 @@ ResourceHandle<BufferTag> BufferStore::CreateVertex(const void* data, size_t byt
     ResourceHandle<BufferTag> handle = m_registry.m_buffers.Insert(
         m_registry.m_renderer.CreateNativeVertexBuffer(data, bytes, stride), bytes,
         "VertexBuffer", where.file_name(), static_cast<int>(where.line()));
-    m_registry.RegisterBufferMetadata(handle, bytes, stride, data != nullptr && bytes != 0, false, false);
+    m_registry.RegisterBufferMetadata(handle, bytes, stride, {.cpuReadable = data != nullptr && bytes != 0});
     return handle;
 }
 
@@ -48,7 +48,7 @@ ResourceHandle<BufferTag> BufferStore::CreateGpuWritableVertex(size_t bytes, uin
     ResourceHandle<BufferTag> handle = m_registry.m_buffers.Insert(
         m_registry.m_renderer.CreateNativeGpuWritableVertexBuffer(bytes, stride), bytes,
         "GpuWritableVertexBuffer", where.file_name(), static_cast<int>(where.line()));
-    m_registry.RegisterBufferMetadata(handle, bytes, stride, false, true, false);
+    m_registry.RegisterBufferMetadata(handle, bytes, stride, {.gpuWritable = true});
     return handle;
 }
 
@@ -59,8 +59,8 @@ ResourceHandle<BufferTag> BufferStore::CreateIndex(const void* data, uint32_t co
     ResourceHandle<BufferTag> handle = m_registry.m_buffers.Insert(
         m_registry.m_renderer.CreateNativeIndexBuffer(data, count), sizeBytes,
         "IndexBuffer", where.file_name(), static_cast<int>(where.line()));
-    m_registry.RegisterBufferMetadata(handle, sizeBytes, sizeof(uint32_t), data != nullptr && count != 0,
-                           false, true);
+    m_registry.RegisterBufferMetadata(handle, sizeBytes, sizeof(uint32_t),
+                                       {.cpuReadable = data != nullptr && count != 0, .indexBuffer = true});
     return handle;
 }
 

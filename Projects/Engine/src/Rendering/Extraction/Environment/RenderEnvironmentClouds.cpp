@@ -16,7 +16,7 @@ namespace fbzz::scene::environment_extraction_detail {
 
 namespace {
 
-VolumetricCloudComponent* FindActiveCloud(RenderViewInputs& context)
+VolumetricCloudComponent* FindActiveCloud(const RenderViewInputs& context)
 {
     for (EntityID entity : context.scene.GetEntities<VolumetricCloudComponent>()) {
         auto* cloud = context.scene.GetComponent<VolumetricCloudComponent>(entity);
@@ -30,7 +30,7 @@ VolumetricCloudComponent* FindActiveCloud(RenderViewInputs& context)
 
 } // namespace
 
-void ExtractCloud(RenderViewInputs& context, renderer::RenderEnvironmentInput& environment)
+void ExtractCloud(const RenderViewInputs& context, renderer::RenderEnvironmentInput& environment)
 {
     auto* cloud = FindActiveCloud(context);
     if (!cloud) {

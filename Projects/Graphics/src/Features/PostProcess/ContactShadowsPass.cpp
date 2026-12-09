@@ -15,7 +15,7 @@
 
 namespace fbzz::renderer {
 
-void ExecuteContactShadowsPass(RenderViewInputs& ctx)
+void ExecuteContactShadowsPass(const RenderViewInputs& ctx)
 {
     // 接触影 (コンタクトシャドウ) パスの本体。シャドウマップでは出せない、物が地面や壁に触れる付近の細かい影を足す。
     // 画面にどう効くか: 小物の足元や隙間に鋭い影が付き、物が宙に浮いて見えるのを防ぐ。
@@ -78,7 +78,7 @@ bool ContactShadowsPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.settings.contactShadow.enabled;
 }
 
-void ContactShadowsPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
+void ContactShadowsPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。上の関数へ処理を渡す。
     ExecuteContactShadowsPass(ctx);

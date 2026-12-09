@@ -137,6 +137,157 @@ inline bool ResolveInclude(std::string_view expression, const ScanState& state,
     return resolved;
 }
 
+/// @brief #if / #ifdef / #ifndef / #else / #elif / #endif の入れ子を追い、いま読んでいる行が有効かを保つ。
+struct ConditionalScan {
+    /// @brief 1 つの #if 群の、外側の状態と、これまでの分岐で成立しうる条件。
+    struct Frame {
+        Condition parent; ///< この #if 群の外側で有効だったか。
+        Condition previous; ///< ここまでの分岐のどれかが成立するか。
+    };
+    std::vector<Frame> frames; ///< 開いている #if 群。
+    Condition active = Condition::TRUE_VALUE; ///< いま読んでいる行が有効か。
+
+    /// @brief #if / #ifdef / #ifndef を 1 つ開く。
+    /// @param[in] directive if・ifdef・ifndef のどれか。
+    /// @param[in] text ディレクティブ名より後ろの文字列。
+    /// @param[in] macros それまでに見つけたマクロ。
+    void Open(std::string_view directive, std::string_view text, const std::unordered_map<std::string, Macro>& macros)
+    {
+        Condition condition = Condition::UNKNOWN;
+        if (directive != "if") {
+            const std::string name(TakeIdentifier(text));
+            const auto found = macros.find(name);
+            condition = found == macros.end() ? Condition::FALSE_VALUE
+                : found->second.mayBeUndefined ? Condition::UNKNOWN : Condition::TRUE_VALUE;
+            if (directive == "ifndef") {
+                condition = Negate(condition);
+            }
+        } else if (text == "0") {
+            condition = Condition::FALSE_VALUE;
+        } else if (text == "1") {
+            condition = Condition::TRUE_VALUE;
+        }
+        frames.push_back({active, condition});
+        active = Both(active, condition);
+    }
+
+    /// @brief #else / #elif で分岐を切り替える。
+    /// @return 対応する #if が無ければ false。
+    bool Switch(std::string_view directive, std::string_view text)
+    {
+        if (frames.empty()) {
+            return false;
+        }
+        auto& current = frames.back();
+        // 定数として扱えない式は不明のまま残し、依存候補から除外しない。
+        Condition condition = Condition::UNKNOWN;
+        if (directive == "else") {
+            condition = Condition::TRUE_VALUE;
+        } else if (text == "0") {
+            condition = Condition::FALSE_VALUE;
+        } else if (text == "1") {
+            condition = Condition::TRUE_VALUE;
+        }
+        active = Both(current.parent, Both(Negate(current.previous), condition));
+        current.previous = Negate(Both(Negate(current.previous), Negate(condition)));
+        return true;
+    }
+
+    /// @brief #endif で #if 群を閉じる。
+    /// @return 対応する #if が無ければ false。
+    bool Close()
+    {
+        if (frames.empty()) {
+            return false;
+        }
+        active = frames.back().parent;
+        frames.pop_back();
+        return true;
+    }
+};
+
+/// @brief #define / #undef をマクロ表へ反映する。内容が変わったら state.revision を進める。
+/// @param[in] directive define か undef。
+/// @param[in] text ディレクティブ名より後ろの文字列。
+/// @param[in] active いま読んでいる行が有効か。有効でなければ「定義されるかもしれない」として記録する。
+inline void ApplyMacroDirective(std::string_view directive, std::string_view text, Condition active, ScanState& state)
+{
+    const std::string name(TakeIdentifier(text));
+    if (name.empty()) {
+        return;
+    }
+    auto found = state.macros.find(name);
+    if (directive == "undef") {
+        if (found == state.macros.end()) {
+            return;
+        }
+        if (active == Condition::TRUE_VALUE) {
+            state.macros.erase(found);
+            ++state.revision;
+        } else if (!found->second.mayBeUndefined) {
+            found->second.mayBeUndefined = true;
+            ++state.revision;
+        }
+        return;
+    }
+    const std::string replacement(Trim(text));
+    if (active == Condition::TRUE_VALUE) {
+        if (found == state.macros.end() || found->second.mayBeUndefined
+            || found->second.values != std::vector<std::string>{replacement}) {
+            state.macros[name] = {{replacement}, false};
+            ++state.revision;
+        }
+    } else {
+        if (found == state.macros.end()) {
+            state.macros[name] = {{replacement}, true};
+            ++state.revision;
+        } else if (std::find(found->second.values.begin(), found->second.values.end(), replacement)
+            == found->second.values.end()) {
+            found->second.values.push_back(replacement);
+            ++state.revision;
+        }
+    }
+}
+
+inline bool HasNewerDependency(const std::filesystem::path& sourcePath,
+    const std::filesystem::path& shaderRoot, const std::filesystem::file_time_type binaryTime,
+    std::unordered_set<std::string>& visited, ScanState& state);
+
+/// @brief 1 つの #include が指すファイルのどれかが、バイナリより新しいか (または読めないか) を調べる。
+/// @param[in] text #include より後ろの式。リテラルまたはマクロ名。
+/// @return 式を解決できない・ファイルが無い・どれかが新しいなら true。
+inline bool HasNewerInclude(std::string_view text, const std::filesystem::path& sourcePath,
+    const std::filesystem::path& shaderRoot, const std::filesystem::file_time_type binaryTime,
+    std::unordered_set<std::string>& visited, ScanState& state)
+{
+    std::unordered_set<std::string> expanding;
+    std::vector<std::filesystem::path> names;
+    if (!ResolveInclude(text, state, expanding, names)) {
+        return true;
+    }
+    std::error_code error;
+    for (const auto& includeName : names) {
+        // 探す順: ソースと同じ場所 → Shaders のルート → Assets/Shaders。
+        auto dependency = sourcePath.parent_path() / includeName;
+        error.clear();
+        if (!std::filesystem::is_regular_file(dependency, error)) {
+            dependency = shaderRoot / includeName;
+        }
+        error.clear();
+        if (!std::filesystem::is_regular_file(dependency, error)) {
+            dependency = ResolveShaderFilePath(std::filesystem::path("Assets/Shaders") / includeName);
+        }
+        error.clear();
+        if (!std::filesystem::is_regular_file(dependency, error)
+            || HasNewerDependency(dependency, shaderRoot, binaryTime, visited, state)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// @brief ソースとそれが include するファイルのどれかが、バイナリより新しいか (または解析できないか) を調べる。
+/// @return 再構築が要るなら true。
 inline bool HasNewerDependency(const std::filesystem::path& sourcePath,
     const std::filesystem::path& shaderRoot, const std::filesystem::file_time_type binaryTime,
     std::unordered_set<std::string>& visited, ScanState& state)
@@ -161,11 +312,7 @@ inline bool HasNewerDependency(const std::filesystem::path& sourcePath,
         return true;
     }
     state.active.insert(key);
-    struct Conditional {
-        Condition parent, previous;
-    };
-    std::vector<Conditional> conditions;
-    Condition active = Condition::TRUE_VALUE;
+    ConditionalScan conditionals;
     std::string line;
     while (std::getline(source, line)) {
         std::string_view text = Trim(line);
@@ -176,122 +323,37 @@ inline bool HasNewerDependency(const std::filesystem::path& sourcePath,
         const auto directive = TakeIdentifier(text);
         text = Trim(text);
         if (directive == "if" || directive == "ifdef" || directive == "ifndef") {
-            Condition condition = Condition::UNKNOWN;
-            if (directive != "if") {
-                const std::string name(TakeIdentifier(text));
-                const auto found = state.macros.find(name);
-                condition = found == state.macros.end() ? Condition::FALSE_VALUE
-                    : found->second.mayBeUndefined ? Condition::UNKNOWN : Condition::TRUE_VALUE;
-                if (directive == "ifndef") {
-                    condition = Negate(condition);
-                }
-            } else if (text == "0") {
-                condition = Condition::FALSE_VALUE;
-            }
-            else if (text == "1") {
-                condition = Condition::TRUE_VALUE;
-            }
-            conditions.push_back({active, condition});
-            active = Both(active, condition);
+            conditionals.Open(directive, text, state.macros);
             continue;
         }
         if (directive == "else" || directive == "elif") {
-            if (conditions.empty()) {
+            if (!conditionals.Switch(directive, text)) {
                 return true;
             }
-            auto& current = conditions.back();
-            // 定数として扱えない式は不明のまま残し、依存候補から除外しない。
-            Condition condition = Condition::UNKNOWN;
-            if (directive == "else") {
-                condition = Condition::TRUE_VALUE;
-            } else if (text == "0") {
-                condition = Condition::FALSE_VALUE;
-            } else if (text == "1") {
-                condition = Condition::TRUE_VALUE;
-            }
-            active = Both(current.parent, Both(Negate(current.previous), condition));
-            current.previous = Negate(Both(Negate(current.previous), Negate(condition)));
             continue;
         }
         if (directive == "endif") {
-            if (conditions.empty()) {
+            if (!conditionals.Close()) {
                 return true;
             }
-            active = conditions.back().parent;
-            conditions.pop_back();
             continue;
         }
         // Compiler-provided defines are not known here; literal includes retain the previous conservative dependency coverage.
         // Inactive macro includes/definitions stay skipped so absent optional project hooks remain cacheable.
-        if (active == Condition::FALSE_VALUE && (directive != "include" || text.empty()
+        if (conditionals.active == Condition::FALSE_VALUE && (directive != "include" || text.empty()
             || (text.front() != '"' && text.front() != '<'))) {
             continue;
         }
         if (directive == "define" || directive == "undef") {
-            const std::string name(TakeIdentifier(text));
-            if (name.empty()) {
-                continue;
-            }
-            auto found = state.macros.find(name);
-            if (directive == "undef") {
-                if (found == state.macros.end()) {
-                    continue;
-                }
-                if (active == Condition::TRUE_VALUE) {
-                    state.macros.erase(found);
-                    ++state.revision;
-                } else if (!found->second.mayBeUndefined) {
-                    found->second.mayBeUndefined = true;
-                    ++state.revision;
-                }
-                continue;
-            }
-            const std::string replacement(Trim(text));
-            if (active == Condition::TRUE_VALUE) {
-                if (found == state.macros.end() || found->second.mayBeUndefined
-                    || found->second.values != std::vector<std::string>{replacement}) {
-                    state.macros[name] = {{replacement}, false};
-                    ++state.revision;
-                }
-            } else {
-                if (found == state.macros.end()) {
-                    state.macros[name] = {{replacement}, true};
-                    ++state.revision;
-                } else if (std::find(found->second.values.begin(), found->second.values.end(), replacement)
-                    == found->second.values.end()) {
-                    found->second.values.push_back(replacement);
-                    ++state.revision;
-                }
-            }
+            ApplyMacroDirective(directive, text, conditionals.active, state);
             continue;
         }
-        if (directive != "include") {
-            continue;
-        }
-        std::unordered_set<std::string> expanding;
-        std::vector<std::filesystem::path> names;
-        if (!ResolveInclude(text, state, expanding, names)) {
+        if (directive == "include" && HasNewerInclude(text, sourcePath, shaderRoot, binaryTime, visited, state)) {
             return true;
-        }
-        for (const auto& includeName : names) {
-            auto dependency = sourcePath.parent_path() / includeName;
-            error.clear();
-            if (!std::filesystem::is_regular_file(dependency, error)) {
-                dependency = shaderRoot / includeName;
-            }
-            error.clear();
-            if (!std::filesystem::is_regular_file(dependency, error)) {
-                dependency = ResolveShaderFilePath(std::filesystem::path("Assets/Shaders") / includeName);
-            }
-            error.clear();
-            if (!std::filesystem::is_regular_file(dependency, error)
-                || HasNewerDependency(dependency, shaderRoot, binaryTime, visited, state)) {
-                return true;
-            }
         }
     }
     state.active.erase(key);
-    return !conditions.empty();
+    return !conditionals.frames.empty();
 }
 
 } // namespace detail

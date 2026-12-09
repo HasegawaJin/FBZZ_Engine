@@ -194,7 +194,7 @@ auto PackParticleSimulationCurve(const renderer::ParticleCurve& curve)
 }
 
 renderer::GpuParticleEmitterCB BuildGpuSimulationConstants(ParticleEmitter& emitter, const Transform& transform,
-    float deltaTime, float time, int particleCapacity, const std::vector<ActiveFlowField>& flowFields, RenderViewInputs& context)
+    float deltaTime, float time, int particleCapacity, const std::vector<ActiveFlowField>& flowFields, const RenderViewInputs& context)
 {
     auto& resources = context.resources;
     // CS 用定数バッファ更新
@@ -385,7 +385,7 @@ void PrepareGpuParticleSort(ParticleEmitter& emitter, uint32_t sortCapacity, ren
 
 void PrepareGpuEmitter(ParticleEmitter& emitter, const Transform& transform, const AnimatorComponent* animator,
     float deltaTime, float time, bool canEmit, const std::vector<ActiveFlowField>& flowFields,
-    const MeshRenderer* meshParticleRenderer, uint32_t sortCapacity, RenderViewInputs& context,
+    const MeshRenderer* meshParticleRenderer, uint32_t sortCapacity, const RenderViewInputs& context,
     renderer::RenderParticleInput& input)
 {
     auto& resources = context.resources;

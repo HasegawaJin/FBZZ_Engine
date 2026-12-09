@@ -68,7 +68,7 @@ void GatherObjectItems(const RenderInputs& input, const RenderObject& object, fl
 
 /// @brief 描くメッシュ項目を集める。見えない物体は除く。DETAILED なら可視判定の時間を測る。
 template<bool DETAILED>
-void GatherForwardOpaque(RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInputs& input, ForwardLists& lists, ForwardTimings& timings)
+void GatherForwardOpaque(const RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInputs& input, ForwardLists& lists, ForwardTimings& timings)
 {
     // 同じ距離のときの順序が以前と変わらないよう、静的な物を先に、スキンドを後に集める。
     for (bool skinned : { false, true }) {
@@ -98,7 +98,7 @@ void GatherForwardOpaque(RenderViewInputs& ctx, RenderPassOutputs& out, const Re
 
 /// @brief 一覧を提出するときの共通の入力。
 struct ForwardSubmitScope {
-    RenderViewInputs& ctx; ///< 描画の文脈。
+    const RenderViewInputs& ctx; ///< 描画の文脈。
     RenderPassOutputs& out; ///< 統計と提出数の書き込み先。
     const RenderInputs& input; ///< 描画データ。
     ResourceHandle<StructuredBufferTag> arguments; ///< GPU 遮蔽の描画引数。無効なら使わない。
@@ -154,7 +154,7 @@ void SubmitForwardEntries(ForwardSubmitScope& scope, const std::vector<Entry>& e
 
 }
 
-void ExecuteForwardPasses(RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteForwardPasses(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // Forward 描画 (材質のシェーダーが、ライティングまで 1 回で計算して色を描く方式) の不透明パス。HDR バッファへ直接、不透明な物を描く。
     // 見えるメッシュを集めて、描画キューと距離で並べ、順に提出する。Forward 方式のフレームでは、描画の中心となるパス。
@@ -252,7 +252,7 @@ void ForwardOpaquePass::RequestPipelines(PipelineRequestSink& sink, const Render
     RequestFiberColorPipelines(sink, ctx);
 }
 
-void ForwardOpaquePass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void ForwardOpaquePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // Forward の不透明描画を実行する。
     ExecuteForwardPasses(ctx, out);

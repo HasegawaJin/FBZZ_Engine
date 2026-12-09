@@ -77,7 +77,7 @@ FBZZ_GRAPHICS_API void BuildRayDebugPipeline(RenderPipeline& pipeline, RenderVie
     RenderViewResources& view, CommonRenderResources& shared, const OpaqueRenderPlan& opaquePlan);
 /// @pre PrepareRayReflectionView が成功済み。GBuffer の書き込み後、DeferredLighting より前に登録する。
 FBZZ_GRAPHICS_API void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& view,
-    CommonRenderResources& shared, RenderViewInputs& context);
+    CommonRenderResources& shared, const RenderViewInputs& context);
 /// @note 初期 REFERENCE の静的 PBR・発光三角形・方向光・定数環境だけを許可する。
 /// @note 実験 RT のセッション許可なしでは Scene 走査・AS 構築・専用資源生成を行わない。
 [[nodiscard]] FBZZ_GRAPHICS_API bool PrepareRayPathView(RenderViewInputs& context,

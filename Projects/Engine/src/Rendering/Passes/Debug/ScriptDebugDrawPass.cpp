@@ -62,7 +62,7 @@ void DrawQueuedCommand(renderer::DebugDraw& draw, const ScriptDebugDrawCommand& 
 
 } // namespace
 
-void CaptureScriptGizmos(RenderViewInputs& ctx, renderer::DebugDrawCapture& out)
+void CaptureScriptGizmos(const RenderViewInputs& ctx, renderer::DebugDrawCapture& out)
 {
     FBZZ_PROFILE_SCOPE("RenderSystem::ScriptGizmos");
     out.Clear();
@@ -149,7 +149,7 @@ bool ScriptGizmoPass::IsEnabled(const RenderViewInputs&) const
         : !m_capture.overlayLines.empty();
 }
 
-void ScriptGizmoPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void ScriptGizmoPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     // 深度付きは TAA 前の HDR、Overlay は TAA 後の画素中心へ描く。
     const auto viewProjection = m_layer == renderer::DebugDrawLayer::DepthTested

@@ -50,7 +50,7 @@ struct PreparedTerrainShadowBatch {
     std::vector<PreparedTerrainShadowSet> sets;  ///< 準備した影の描画セット。
 };
 
-[[nodiscard]] PreparedTerrainShadowBatch PrepareTerrainShadowBatch(RenderViewInputs& ctx,
+[[nodiscard]] PreparedTerrainShadowBatch PrepareTerrainShadowBatch(const RenderViewInputs& ctx,
     std::span<const InstanceShadowView> views, std::vector<ComputeCall>& commands, size_t bakedViewIndex);
 
 /// @brief 地形の影を描くときに使う、シェーダー・PSO・定数バッファのハンドル。
@@ -76,7 +76,7 @@ struct TerrainShadowSelection {
 /// @param[in] frustum ライトの視錐台。
 /// @param[in] handles 影の描画に使うハンドル。
 /// @param[in] selection 描く地形の選択条件。lightViewProjection を持つこと。
-void SubmitTerrainShadowBatchView(RenderViewInputs& ctx, RenderPassOutputs& out, const math::Frustum& frustum,
+void SubmitTerrainShadowBatchView(const RenderViewInputs& ctx, RenderPassOutputs& out, const math::Frustum& frustum,
     const TerrainShadowHandles& handles, const TerrainShadowSelection& selection);
 
 } // namespace fbzz::renderer

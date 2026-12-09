@@ -406,7 +406,7 @@ TEST_F(RaySceneBuilderTest, CollectsNonindexedTrianglesWithNoIndexContentVersion
 TEST_F(RaySceneBuilderTest, ProvesOpaqueOnlyForKnownConstantAlphaAndKeepsEmptyCoverageEmpty)
 {
     const auto resolve = [](bool standard, renderer::BlendMode blend, float alpha, float cutoff, bool texture) {
-        return renderer::ResolveStaticRayMaterialCapabilities(standard, blend, alpha, cutoff, texture);
+        return renderer::ResolveStaticRayMaterialCapabilities({.standardGeometry = standard, .blend = blend, .alpha = alpha, .cutoff = cutoff, .alphaTexture = texture});
     };
     const auto opaque = renderer::BlendMode::OPAQUE_BLEND;
     EXPECT_EQ(resolve(true, opaque, 1, 0.5f, false).opacity, renderer::RayOpacity::OPAQUE_SURFACE);

@@ -19,7 +19,7 @@
 namespace fbzz::renderer {
 namespace {
 
-void DrawParticleEmitter(const RenderParticleInput& emitter, RenderViewInputs& context, RenderPassOutputs& out, particle_draw::ParticlePassScratch& scratch)
+void DrawParticleEmitter(const RenderParticleInput& emitter, const RenderViewInputs& context, RenderPassOutputs& out, particle_draw::ParticlePassScratch& scratch)
 {
     // エミッター (粒子の発生源) 1 つを描く関数。レイヤー・カリング・描画数を確かめ、定数を更新して、GPU 粒子なら GPU 経路へ、CPU 粒子なら CPU 経路へ振り分ける。
     // このビューのカリングマスクに含まれないレイヤーのエミッターは描かない。
@@ -64,7 +64,7 @@ void DrawParticleEmitter(const RenderParticleInput& emitter, RenderViewInputs& c
 
 } // namespace
 
-void ExecuteParticlePass(RenderViewInputs& context, RenderPassOutputs& out)
+void ExecuteParticlePass(const RenderViewInputs& context, RenderPassOutputs& out)
 {
     // パーティクル (粒子) を HDR バッファーへ描くパス。不透明な物体の後、透明物として描かれる。
     // 最初に、後続のパス (反応マスクや重なり表示) が同じ描画を再現できるよう、描画記録の置き場 (ブラックボード) を初期化する。
@@ -187,7 +187,7 @@ void ParticlePass::Setup(PassBuilder& builder, const RenderViewInputs&) const
            .WriteBlackboard(bbkey::PARTICLE_VIEW_DRAWS);
 }
 
-void ParticlePass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void ParticlePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // パス実行の入口。実処理は ExecuteParticlePass に任せる。
     ExecuteParticlePass(ctx, out);

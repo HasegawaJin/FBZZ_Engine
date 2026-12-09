@@ -278,14 +278,14 @@ bool DX12Renderer::TrySubmitDraw(const DrawCall& call, ResourceManager& resource
 
     // 定数・添字・頂点入力がそろった要求から、GPU が実行する描画命令を記録する。
     // 定数バッファ・bindless 添字・頂点入力をコマンドリストへ設定する。
-    if (!PrepareDrawBindings(*commands, *pipeline, call, resources, skinning, *shader, meshDispatch)) {
+    const DrawRecordRequest request{call, resources, skinning};
+    if (!PrepareDrawBindings(*commands, *pipeline, request, *shader, meshDispatch)) {
         ++m_rejectedDrawPreparations;
         return false;
     }
 
     // 実際の描画命令を記録する。
-    const bool recorded = RecordDraw(*commands, meshCommands.Get(), indirectSignature, call, resources, skinning,
-                                     currentTarget == nullptr);
+    const bool recorded = RecordDraw(*commands, meshCommands.Get(), indirectSignature, request, currentTarget == nullptr);
     if (recorded) {
         ++m_recordedDraws;
     }
@@ -293,9 +293,11 @@ bool DX12Renderer::TrySubmitDraw(const DrawCall& call, ResourceManager& resource
 }
 
 bool DX12Renderer::PrepareDrawBindings(ID3D12GraphicsCommandList& commands, ID3D12PipelineState& pipeline,
-    const DrawCall& call, ResourceManager& resources, const PreparedDraw& skinning,
-    const DX12Shader& shader, bool meshDispatch)
+    const DrawRecordRequest& request, const DX12Shader& shader, bool meshDispatch)
 {
+    const DrawCall& call = request.call;
+    ResourceManager& resources = request.resources;
+    const PreparedDraw& skinning = request.skinning;
     // 描画の直前に必要な設定 (PSO・定数・添字・資源の状態・頂点入力) を、コマンドリストへ順に設定する。
     // ルートシグネチャ・PSO・ディスクリプターヒープを設定する (変化があるときだけ)。
     BindDrawPipeline(commands, pipeline);
@@ -346,9 +348,12 @@ bool DX12Renderer::ResolvePreparedDraw(const DrawCall& call, PreparedDraw& skinn
 }
 
 bool DX12Renderer::RecordDraw(ID3D12GraphicsCommandList& commands, ID3D12GraphicsCommandList6* meshCommands,
-                              ID3D12CommandSignature* indirectSignature, const DrawCall& call,
-                              ResourceManager& resources, const PreparedDraw& skinning, bool usesBackBuffer)
+                              ID3D12CommandSignature* indirectSignature, const DrawRecordRequest& request,
+                              bool usesBackBuffer)
 {
+    const DrawCall& call = request.call;
+    ResourceManager& resources = request.resources;
+    const PreparedDraw& skinning = request.skinning;
     // 描画命令そのものを記録する。間接描画・メッシュシェーダー・通常の描画 (インデックス付き / なし) のうち、DrawCall に合うものを選ぶ。
     // 間接描画と通常描画で共用する b15 の初期値をそろえる。
     /// @see https://github.com/microsoft/DirectX-Specs/blob/master/d3d/IndirectDrawing.md State leakage.
@@ -946,9 +951,10 @@ bool DX12Renderer::RenderDebugPreview(const DrawCall& call, ResourceHandle<Rende
     if (!previewTarget || !previewShader || !previewState) {
         return false;
     }
-    if (!m_pipelines.GetCache().GetOrCreate(*previewShader, previewState->GetDesc(), call.topology,
-                               previewTarget->GetColorFormat(), previewTarget->GetColorCount(),
-                               previewTarget->IsReversedZ(), previewTarget->HasStencil())) {
+    const DX12PsoCache::GraphicsPipelineInputs previewInputs{
+        previewShader, previewState->GetDesc(), call.topology, previewTarget->GetColorFormat(),
+        previewTarget->GetColorCount(), previewTarget->IsReversedZ(), previewTarget->HasStencil(), false};
+    if (!m_pipelines.GetCache().GetOrCreate(previewInputs)) {
         return false;
     }
     // 元の束縛状態 (描画先・ビューポート・キューブの面など) を保存しておく。

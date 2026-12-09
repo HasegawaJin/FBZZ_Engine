@@ -140,13 +140,13 @@ inline void BindGpuBonePalette(DrawCall& draw, const RenderObject& object)
 inline auto MaterialPipeline(const RenderViewInputs& ctx, const renderer::RenderMaterial& material)
 {
     return GetOrCreateMaterialPSO(ctx.resources, material.capabilities.blend,
-        material.doubleSided, material.depthBias, material.depthBiasSlope, ctx.settings.IsWireframe());
+        material.doubleSided, material.depthBias, material.depthBiasSlope, ctx.settings.IsWireframe() ? renderer::MaterialFillMode::WIREFRAME : renderer::MaterialFillMode::SOLID);
 }
 
 /// @brief メインビューのシャドウ描画より前に使うプローブ撮影用の定数を更新する。
 /// @param[in,out] ctx 現在の照明設定とプローブ撮影用の定数バッファ。メインビューの定数は保持する。
 /// @return 撮影用の定数バッファを更新できた場合は true。不足時は定数を更新せず false。
-[[nodiscard]] bool PrepareProbeCaptureShadowConstants(RenderViewInputs& ctx);
+[[nodiscard]] bool PrepareProbeCaptureShadowConstants(const RenderViewInputs& ctx);
 
 /// @brief プローブ撮影に線形ライト一覧と撮影専用の影設定を束縛する。
 /// @param[in,out] draw プローブ撮影の描画コマンド。
@@ -180,7 +180,7 @@ inline bool HasColorGeometry(const renderer::RenderMeshItem& item)
 /// @note 現在のビューで解決した資源を借用する。登録簿やハンドルをパス・ビューの外に保持しない。
 /// @note 長いリソース名の一時文字列確保を個体ごとに繰り返さないよう、走査の前に解決する。
 /// @see https://github.com/microsoft/STL/blob/main/stl/inc/xstring basic_string の短い文字列の格納と string_view からの構築。
-inline DrawCall ForwardPassBindings(RenderViewInputs& ctx, bool bindIbl = true)
+inline DrawCall ForwardPassBindings(const RenderViewInputs& ctx, bool bindIbl = true)
 {
     const auto& h = ctx.handles;
     DrawCall draw;
@@ -199,7 +199,7 @@ inline DrawCall ForwardPassBindings(RenderViewInputs& ctx, bool bindIbl = true)
     return draw;
 }
 
-inline DrawCall ForwardDrawWithBindings(RenderViewInputs& ctx, const RenderObject& object,
+inline DrawCall ForwardDrawWithBindings(const RenderViewInputs& ctx, const RenderObject& object,
                                        const RenderMeshItem& item, const DrawCall& bindings)
 {
     const auto& material = item.material;

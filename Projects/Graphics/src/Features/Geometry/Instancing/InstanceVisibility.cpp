@@ -145,7 +145,7 @@ bool IsVegetationCellOccluded(const VegetationCell& cell, float boundsPadding, c
     return !occlusion->TestAabb(cell.low - padding, cell.high + padding);
 }
 
-void CountRejected(RenderViewInputs& ctx, RenderPassOutputs& out,VisibilityResult result,int count)
+void CountRejected(const RenderViewInputs& ctx, RenderPassOutputs& out,VisibilityResult result,int count)
 {
     // 除外された配置の数を、除外の理由に応じた統計へ足す。
     switch (result) {

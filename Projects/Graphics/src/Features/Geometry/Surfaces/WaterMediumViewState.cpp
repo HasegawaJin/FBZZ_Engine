@@ -98,7 +98,7 @@ void WaterMediumViewState::Invalidate()
     m_ctx.handles.waterMediumBodies.clear();
 }
 
-WaterMediumBindings WaterMediumBindings::Resolve(RenderViewInputs& ctx)
+WaterMediumBindings WaterMediumBindings::Resolve(const RenderViewInputs& ctx)
 {
     // 水の媒質を描画で使うのに必要な資源 (媒質の表とアトラスのテクスチャ) を取り出す。すべてそろっていれば ready を真にする。
     WaterMediumBindings bindings;

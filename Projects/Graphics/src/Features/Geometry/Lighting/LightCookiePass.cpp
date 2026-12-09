@@ -45,7 +45,7 @@ void ReleaseLightCookieCache()
 
 /// @note 前回焼いた内容 (`s_baked`) と一致するスロットは焼き直さない。ライトの追加・削除や
 /// @note Inspector でのパス・回転変更だけが再焼き対象になる。
-void ExecuteLightCookiePass(RenderViewInputs& ctx)
+void ExecuteLightCookiePass(const RenderViewInputs& ctx)
 {
     // ライト Cookie (ライトの前に置く模様入りのマスク画像) を、1 枚の大きなテクスチャ (アトラス) の小さな区画 (タイル) へ書き写すパス。
     // 描画の流れでは、ライティングがアトラスを読む前に毎フレーム呼ばれるが、変化が無ければ何もしないで戻る。
@@ -171,7 +171,7 @@ void LightCookiePass::RequestPipelines(PipelineRequestSink& sink, const RenderVi
     }
 }
 
-void LightCookiePass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
+void LightCookiePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // パス実行の入口。実処理は ExecuteLightCookiePass に任せる。
     ExecuteLightCookiePass(ctx);

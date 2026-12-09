@@ -25,6 +25,7 @@ struct RenderSkinningOutput {
 
 /// @brief 平行光源の静的影キャッシュの、今回の実行で決まった結果。入力 (RenderShadowState::staticShadowCache) は変えない。
 struct StaticShadowCacheResult {
+    uint32_t cascadeMask = 0; ///< このフレームに静的キャッシュを使うカスケードのビット集合。入力の cascadeMask のうち、必要な資源がそろい使えると判定したもの。
     uint32_t readyMask = 0; ///< キャッシュから当該フレームへ公開できるカスケードのビット集合。
     uint32_t updateMask = 0; ///< このフレームに再描画したカスケードのビット集合。
     std::array<uint64_t, kMaxShadowCascades> contentKeys{}; ///< 次のフレームが照合するカスケード別のキャッシュ内容キー。
@@ -45,6 +46,13 @@ struct RenderShadowOutputs {
     StaticPunctualShadowCacheResult staticPunctualShadowCache; ///< 固定 Spot の静的影キャッシュの結果。
 };
 
+/// @brief GPU 遮蔽カリングへ渡す、実行中に作る行バッファ。
+/// @note RenderPassOutputs が束ねる基底型の 1 つ。書き手は InstanceGpuCuller だけで、Execute 中の最初の要求で作り、同じビューの実行の間は使い回す。
+/// @note 出力は 1 ビュー・1 フレームごとに作り直すので、前のフレームの値は残らない (以前は入力側の mutable な欄を、準備のたびに空へ戻していた)。
+struct RenderOcclusionOutput {
+    ResourceHandle<StructuredBufferTag> occlusionGpuRows; ///< GPU の遮蔽判定へアップロードした描画候補の行バッファ。まだ作っていなければ無効なハンドル。
+};
+
 /// @brief パスが実行中に書き、呼び出し側が実行後に読む結果。後段のパスは読まない (パス間の値はブラックボードへ)。
 /// @note 描画統計 (統計は加算するだけで依存ではないので、ブラックボードにしない)・スキニングの受領票・静的影キャッシュの結果を束ねる。
 /// @note 値でコピーできる。1 ビュー・1 フレームごとに作り、実行されなかったフレームは既定値 (0) のままになる。
@@ -53,7 +61,8 @@ struct RenderShadowOutputs {
 struct RenderPassOutputs :
     RenderFrameStats,
     RenderSkinningOutput,
-    RenderShadowOutputs {};
+    RenderShadowOutputs,
+    RenderOcclusionOutput {};
 
 /// @brief 実行の前に、静的影キャッシュの内容キーを入力 (前フレームの値) から出力へ写す。
 /// @note パスは作り直したタイルのキーだけを上書きする。更新しないタイルが前のキーを保つには、この写しが要る。

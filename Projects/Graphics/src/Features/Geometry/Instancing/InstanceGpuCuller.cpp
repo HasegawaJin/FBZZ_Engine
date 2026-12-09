@@ -7,6 +7,7 @@
 #include "InstanceVisibility.hpp"
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/Visibility/GpuGeometrySelection.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
@@ -177,16 +178,16 @@ bool InstanceGpuCuller::BindOcclusion(ComputeCall& compute,InstanceView& view,co
     if (!IsViewOcclusionCurrent(m_ctx)) {
         return false;
     }
-    if (!m_ctx.resources.Get(m_ctx.occlusionGpuRows)) {
+    if (!m_ctx.resources.Get(m_out.occlusionGpuRows)) {
         std::array<math::Vector4, OcclusionCuller::kGpuRows> rows;
         m_ctx.occlusionCuller->CopyGpuRows(rows);
-        m_ctx.occlusionGpuRows=m_cache.occlusion.Acquire(m_ctx.resources,rows.size(),sizeof(math::Vector4));
-        if (!m_ctx.resources.Get(m_ctx.occlusionGpuRows)) {
+        m_out.occlusionGpuRows=m_cache.occlusion.Acquire(m_ctx.resources,rows.size(),sizeof(math::Vector4));
+        if (!m_ctx.resources.Get(m_out.occlusionGpuRows)) {
             return false;
         }
-        m_ctx.resources.Update(m_ctx.occlusionGpuRows,rows.data(),sizeof(rows));
+        m_ctx.resources.Update(m_out.occlusionGpuRows,rows.data(),sizeof(rows));
     }
-    compute.srvBuffers[srv::INSTANCE_OCCLUSION]=m_ctx.occlusionGpuRows;
+    compute.srvBuffers[srv::INSTANCE_OCCLUSION]=m_out.occlusionGpuRows;
     return true;
 }
 std::optional<ComputeCall> InstanceGpuCuller::Prepare(const RenderInstanceInput& input,InstanceSource& source,

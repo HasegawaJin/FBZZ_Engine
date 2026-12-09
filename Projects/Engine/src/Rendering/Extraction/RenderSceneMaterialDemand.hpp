@@ -55,7 +55,7 @@ private:
 /// @see Docs/design/runtime-workset-optimization.md
 [[nodiscard]] material_demand_detail::View CurrentMaterialDemandView(const RenderViewInputs& context,
     bool rayTracingInputs, bool completing = false);
-void RepairViewMaterialBindings(RenderViewInputs& context, renderer::RenderInputs& snapshot,
+void RepairViewMaterialBindings(const RenderViewInputs& context, renderer::RenderInputs& snapshot,
     std::vector<uint32_t>& omittedItemIndices, uint64_t resourceFrame, renderer::ResourceEpoch resourceEpoch,
     MaterialDemandTraceScope& trace);
 

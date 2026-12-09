@@ -11,5 +11,5 @@ struct RenderViewInputs;
 /// @brief 繊維を持つ面ごとに材質と風・流れ・接触を解決し、描画入力を output へ追加する。
 /// @param[in,out] context ビューの実行文脈。Scene と資源の更新を伴う。
 /// @param[out] output 描画入力の追加先。
-FBZZ_ENGINE_API void CollectFiberInputs(RenderViewInputs& context, renderer::EffectRenderInputs& output);
+FBZZ_ENGINE_API void CollectFiberInputs(const RenderViewInputs& context, renderer::EffectRenderInputs& output);
 }

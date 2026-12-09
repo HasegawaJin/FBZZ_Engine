@@ -63,7 +63,7 @@ struct DeformedInstanceData {
 };
 static_assert(sizeof(DeformedInstanceData) == 144);
 
-ResourceHandle<ShaderTag> DeformedShader(RenderViewInputs& ctx, ResourceHandle<ShaderTag> base)
+ResourceHandle<ShaderTag> DeformedShader(const RenderViewInputs& ctx, ResourceHandle<ShaderTag> base)
 {
     // 通常のシェーダー (GBuffer・シャドウ・オブジェクトマスク用) に対応する、変形メッシュのインスタンス描画用シェーダーを返す。
     // 対応するものが無い、または GPU インスタンシングや bindless (リソースを番号で参照する仕組み) が使えない環境では無効なハンドルを返す。
@@ -103,7 +103,7 @@ ResourceHandle<ShaderTag> DeformedShader(RenderViewInputs& ctx, ResourceHandle<S
 /// @note CPU 側の得が確実とは言えない。3 個から束ねる。
 constexpr std::size_t kMinInstanceCount = 3;
 
-RenderSkinningWriteReceipt* FindDeformedWrite(RenderViewInputs& ctx, RenderPassOutputs& out, ResourceHandle<BufferTag> output)
+RenderSkinningWriteReceipt* FindDeformedWrite(const RenderViewInputs& ctx, RenderPassOutputs& out, ResourceHandle<BufferTag> output)
 {
     // スキニング (骨の動きで頂点を変形する処理) の GPU 書き込みの記録 (レシート) から、この出力バッファ (変形後の頂点) への書き込みを探す。
     // 見つかれば、すでに GPU で変形済みであることが確認できているので、描画側が毎回確認し直さずに済む。
@@ -209,7 +209,7 @@ bool IsSameInstanceBatch(const renderer::DrawCall& a, const renderer::DrawCall& 
     return a.textures == b.textures && a.vsBuffers == b.vsBuffers && a.psBuffers == b.psBuffers;
 }
 
-InstanceBatcher::InstanceBatcher(RenderViewInputs& ctx, RenderPassOutputs& out,
+InstanceBatcher::InstanceBatcher(const RenderViewInputs& ctx, RenderPassOutputs& out,
                                  renderer::ResourceHandle<renderer::ShaderTag> baseShader,
                                  renderer::ResourceHandle<renderer::ShaderTag> instancedShader,
                                   bool shadow, const math::Frustum* gpuFrustum)

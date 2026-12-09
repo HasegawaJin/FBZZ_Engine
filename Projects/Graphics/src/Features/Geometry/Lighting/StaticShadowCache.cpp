@@ -17,7 +17,7 @@ namespace fbzz::renderer::shadow_detail {
 
 namespace {
 
-void UpdateStaticShadowCascade(RenderViewInputs& ctx, RenderPassOutputs& out, const ShadowCascade& cascade, int cascadeIndex,
+void UpdateStaticShadowCascade(const RenderViewInputs& ctx, RenderPassOutputs& out, const ShadowCascade& cascade, int cascadeIndex,
     const std::vector<ShadowCaster>& casters)
 {
     // 静的キャッシュ用のアトラスで、カスケード 1 枚ぶんのタイルを描き直す関数。動かない物体だけを描く。
@@ -64,7 +64,7 @@ uint64_t StaticMeshContentKey(const ShadowCaster& caster, uint64_t vertexVersion
 }
 
 /// @brief 点光源の静的深度キャッシュを使える資源 (深度・シェーダー・定数バッファー・領域クリア対応) がそろっているか。
-bool PunctualCacheResourcesReady(RenderViewInputs& ctx, ResourceHandle<TextureTag> depth)
+bool PunctualCacheResourcesReady(const RenderViewInputs& ctx, ResourceHandle<TextureTag> depth)
 {
     auto& resources = ctx.resources;
     return resources.Get(depth) && resources.Get(ctx.handles.depthCopyShader) && resources.Get(ctx.handles.defaultPSO)
@@ -72,7 +72,7 @@ bool PunctualCacheResourcesReady(RenderViewInputs& ctx, ResourceHandle<TextureTa
         && resources.Get(ctx.handles.objectCB) && ctx.info.GetCapabilities().depthRegionClear;
 }
 
-std::array<uint64_t, kMaxShadowCascades> StaticShadowContentKeys(RenderViewInputs& ctx,
+std::array<uint64_t, kMaxShadowCascades> StaticShadowContentKeys(const RenderViewInputs& ctx,
     const std::vector<ShadowCaster>& casters, uint32_t mask)
 {
     // カスケードごとの「内容の署名 (ハッシュ値)」を作る関数。静的な物体の頂点・材質・位置などを混ぜ合わせた数値で、前フレームと同じなら描き直さなくてよい、という判断に使う。
@@ -102,7 +102,7 @@ std::array<uint64_t, kMaxShadowCascades> StaticShadowContentKeys(RenderViewInput
 
 }
 
-ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderViewInputs& ctx, RenderPassOutputs& out,
+ResourceHandle<TextureTag> PrepareStaticPunctualDepth(const RenderViewInputs& ctx, RenderPassOutputs& out,
     std::span<const PunctualShadowView> views, std::vector<ShadowCaster>& casters)
 {
     // 点光源・スポットライトの静的な影を準備する関数。タイルごとに署名を作り、前回と同じなら前回の深度をそのまま使い、変わったタイルだけ描き直す。
@@ -213,7 +213,7 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderViewInputs& ctx, Ren
     return depth;
 }
 
-void UpdateStaticDirectionalShadowDepth(RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters,
+void UpdateStaticDirectionalShadowDepth(const RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters,
     ResourceHandle<RenderTargetTag> cacheAtlas, int cascadeCount)
 {
     // 方向光の静的キャッシュを更新する関数。署名を作り、前回と違うカスケード (または再利用できない状態) のカスケードだけ描き直す。
@@ -221,13 +221,14 @@ void UpdateStaticDirectionalShadowDepth(RenderViewInputs& ctx, RenderPassOutputs
     auto& resources = ctx.resources;
     const auto& cache = ctx.staticShadowCache;
     auto& result = out.staticShadowCache;
-    if (cache.cascadeMask != 0) {
-        const auto keys = StaticShadowContentKeys(ctx, casters, cache.cascadeMask);
+    const uint32_t cascadeMask = result.cascadeMask;
+    if (cascadeMask != 0) {
+        const auto keys = StaticShadowContentKeys(ctx, casters, cascadeMask);
         // 描き直すカスケードのビットマスク。再利用できない状態のものと、署名が前回と違うものを入れる。
-        uint32_t updates = cache.cascadeMask & ~cache.reuseMask;
+        uint32_t updates = cascadeMask & ~cache.reuseMask;
         for (int index = 0; index < cascadeCount; ++index) {
             const uint32_t bit = 1u << index;
-            if ((cache.cascadeMask & bit) != 0 && cache.contentKeys[index] != keys[index]) {
+            if ((cascadeMask & bit) != 0 && cache.contentKeys[index] != keys[index]) {
                 updates |= bit;
             }
         }
@@ -243,7 +244,7 @@ void UpdateStaticDirectionalShadowDepth(RenderViewInputs& ctx, RenderPassOutputs
         // 今回の署名を保存する。次のフレームは、これと比べて変化を判断する。
         result.contentKeys = keys;
         result.updateMask = updates;
-        result.readyMask = cache.cascadeMask;
+        result.readyMask = cascadeMask;
     }
 }
 

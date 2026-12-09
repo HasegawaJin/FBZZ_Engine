@@ -94,7 +94,7 @@ bool IKDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.debugView.showIK;
 }
 
-void IKDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void IKDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kChainColor    = { 0.30f, 0.90f, 1.00f, 1.0f };
     constexpr math::Vector4 kDisabledColor = { 0.45f, 0.50f, 0.55f, 1.0f };
@@ -162,7 +162,7 @@ bool SpringBoneDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.debugView.showSpringBones;
 }
 
-void SpringBoneDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void SpringBoneDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kBoneColor     = { 0.95f, 0.55f, 1.00f, 1.0f };
     constexpr math::Vector4 kColliderColor = { 0.40f, 1.00f, 0.60f, 1.0f };
@@ -234,7 +234,7 @@ bool AttachmentDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.debugView.showAttachments;
 }
 
-void AttachmentDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void AttachmentDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kSocketColor     = { 0.35f, 1.00f, 0.85f, 1.0f };
     constexpr math::Vector4 kConstraintColor = { 1.00f, 0.65f, 0.25f, 1.0f };

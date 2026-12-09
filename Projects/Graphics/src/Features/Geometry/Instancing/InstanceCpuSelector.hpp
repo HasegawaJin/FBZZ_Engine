@@ -18,6 +18,16 @@ struct RenderViewInputs;
 } // namespace fbzz::renderer
 
 namespace fbzz::renderer::instancing {
+/// @brief InstanceCpuSelector が判定する対象と条件。
+struct InstanceCpuSelectorTarget {
+    const RenderInstanceInput& input; ///< 描画する配置セット。植生の予算を読む。
+    InstanceSource& source; ///< 配置元。遮蔽用の境界階層を必要になったときに作る。
+    const InstanceView& view; ///< 距離・小物・LOD・植生の上限を持つビュー入力。
+    const math::Frustum& frustum; ///< カメラまたはライトの視錐台。
+    OcclusionCuller* occlusion; ///< CPU 遮蔽の判定器。nullptr なら遮蔽判定を行わない。判定と同時に遮蔽物を深度へ描く。
+    bool countStatistics; ///< 主描画ビューの棄却数を統計へ加算するか。
+};
+
 /// @brief 配置元の各スロットを CPU で判定し、見えるものを LOD 別のスロット列に分ける。
 /// @note 判定の順序は 植生の区画、遮蔽用の境界階層 (BVH)、全スロットの走査の 3 通り。どれも各 LOD の列を昇順で返す。
 /// @note 棄却数は countStatistics が true のときだけ統計へ加算する。
@@ -25,17 +35,12 @@ class InstanceCpuSelector {
 public:
     using VisibleSlots = std::array<std::vector<uint32_t>, 4>; ///< LOD 番号ごとの、可視な配置スロット (昇順)。
 
-    /// @param[in,out] ctx 統計の加算先。
-    /// @param[in] input 描画する配置セット。植生の予算を読む。
-    /// @param[in,out] source 配置元。遮蔽用の境界階層を必要になったときに作る。
-    /// @param[in] view 距離・小物・LOD・植生の上限を持つビュー入力。
-    /// @param[in] frustum カメラまたはライトの視錐台。
-    /// @param[in,out] occlusion CPU 遮蔽の判定器。nullptr なら遮蔽判定を行わない。判定と同時に遮蔽物を深度へ描く。
-    /// @param[in] countStatistics 主描画ビューの棄却数を統計へ加算するか。
-    InstanceCpuSelector(RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInstanceInput& input, InstanceSource& source,
-        const InstanceView& view, const math::Frustum& frustum, OcclusionCuller* occlusion, bool countStatistics)
-        : m_ctx(ctx), m_out(out), m_input(input), m_source(source), m_view(view), m_frustum(frustum), m_occlusion(occlusion),
-          m_countStatistics(countStatistics)
+    /// @param[in,out] ctx 描画の文脈。
+    /// @param[in,out] out 統計の加算先。
+    /// @param[in] target 判定の対象と条件 (配置セット・配置元・ビュー・視錐台・遮蔽判定器・統計の可否)。
+    InstanceCpuSelector(const RenderViewInputs& ctx, RenderPassOutputs& out, const InstanceCpuSelectorTarget& target)
+        : m_ctx(ctx), m_out(out), m_input(target.input), m_source(target.source), m_view(target.view), m_frustum(target.frustum),
+          m_occlusion(target.occlusion), m_countStatistics(target.countStatistics)
     {
     }
 
@@ -55,7 +60,7 @@ private:
     /// @brief 遮蔽用の境界階層 (BVH) をたどり、可視な葉の配置スロットを調べる。
     void SelectFromSpatialBounds();
 
-    RenderViewInputs& m_ctx; ///< 描画の文脈。
+    const RenderViewInputs& m_ctx; ///< 描画の文脈。
     RenderPassOutputs& m_out; ///< 統計の加算先。
     const RenderInstanceInput& m_input; ///< 描画する配置セット。
     InstanceSource& m_source; ///< 判定する配置元。

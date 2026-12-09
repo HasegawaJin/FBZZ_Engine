@@ -55,6 +55,13 @@ struct BufferResourceMetadata {
     bool live = false; ///< 世代を含めて有効なバッファスロットかどうか。
 };
 
+/// @brief RegisterBufferMetadata へ渡す、バッファの用途の指定。
+struct BufferMetadataFlags {
+    bool cpuReadable = false; ///< CPU 側の保持データを読み取れるかどうか。
+    bool gpuWritable = false; ///< GPU が書き込み先として使用できるかどうか。
+    bool indexBuffer = false; ///< インデックスバッファとして登録するかどうか。
+};
+
 /// @brief ハンドルのタグから、実体の型と解決・返却・更新の手順を引く表。タグごとに特殊化する。
 /// @tparam Tag ResourceHandle のタグ型 (TextureTag など)。特殊化の無いタグは ResourceRegistry の関数で使えない。
 /// @note 特殊化が持つもの: Object (実体の型)、Get (解決)、IsLive (生死の確認)、Release (返却と後始末)。
@@ -302,8 +309,7 @@ protected:
     /// @brief CPU シャドウ転送として記録する。記録できなければ false で、呼び出し側が同期実行する。
     [[nodiscard]] bool RecordCpuShadowTransfer(std::function<void()>&& transfer);
     FBZZ_GRAPHICS_API void RegisterBufferMetadata(ResourceHandle<BufferTag> handle, size_t sizeBytes,
-                                                  uint32_t stride, bool cpuReadable,
-                                                  bool gpuWritable, bool indexBuffer);
+                                                  uint32_t stride, const BufferMetadataFlags& flags);
     [[nodiscard]] FBZZ_GRAPHICS_API bool AdvanceBufferContentVersion(ResourceHandle<BufferTag> handle,
                                                                      size_t updateSizeBytes);
     FBZZ_GRAPHICS_API void RemoveBufferMetadata(ResourceHandle<BufferTag> handle);

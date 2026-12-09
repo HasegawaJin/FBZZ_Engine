@@ -20,13 +20,13 @@ bool RayPathIntegratorSettings::operator==(const RayPathIntegratorSettings& othe
 
 RayPathHistoryKey MakeRayPathHistoryKey(const RayPathScene& scene, const Camera& camera,
     uint32_t width, uint32_t height, const RayPathIntegratorSettings& integrator,
-    uint64_t deviceEpoch, uint64_t shaderEpoch)
+    const RayPathHistoryEpochs& epochs)
 {
     RayPathHistoryKey key;
     key.sceneGeneration = scene.sceneGeneration;
     key.sceneContentRevision = scene.contentRevision;
-    key.deviceEpoch = deviceEpoch;
-    key.shaderEpoch = shaderEpoch;
+    key.deviceEpoch = epochs.deviceEpoch;
+    key.shaderEpoch = epochs.shaderEpoch;
     key.width = width;
     key.height = height;
     key.cameraWords = {std::bit_cast<uint32_t>(camera.m_position.x),

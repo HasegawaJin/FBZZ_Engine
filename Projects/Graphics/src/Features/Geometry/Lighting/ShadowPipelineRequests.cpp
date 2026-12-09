@@ -94,7 +94,7 @@ void ShadowPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInp
     // 集めた変種ごとに、必要な PSO を依頼する。
     for (const auto& [doubleSided, depthBias, depthBiasSlope, masked, skinned] : variants) {
         const auto materialState = GetOrCreateMaterialPSO(ctx.resources, BlendMode::OPAQUE_BLEND, doubleSided,
-            depthBias, depthBiasSlope, false);
+            depthBias, depthBiasSlope, renderer::MaterialFillMode::SOLID);
         if (meshlets) {
             // メッシュシェーダー経路は TryPrepareMeshletDraw が元の描画命令の PSO 記述を引き継ぐ。
             for (const auto target : targets) {

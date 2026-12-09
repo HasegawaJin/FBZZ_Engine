@@ -11,7 +11,7 @@
 
 namespace fbzz::renderer {
 
-void TerrainSelectionMaskSystem(RenderViewInputs& ctx)
+void TerrainSelectionMaskSystem(const RenderViewInputs& ctx)
 {
     // 選択された地形を、選択マスク (エディターで選んだ物の輪郭を描くためのマスク画像) へ描く。選択の輪郭が有効なときだけ実行される。
     if (!ctx.selectionOutlineEnabled) {

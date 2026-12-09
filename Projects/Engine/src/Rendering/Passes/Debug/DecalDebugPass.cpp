@@ -22,7 +22,7 @@ bool DecalDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.debugView.showDecalBounds;
 }
 
-void DecalDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void DecalDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kBoxColor   = { 1.0f, 0.5f, 0.0f, 1.0f };
     constexpr math::Vector4 kArrowColor = { 1.0f, 0.8f, 0.0f, 1.0f };

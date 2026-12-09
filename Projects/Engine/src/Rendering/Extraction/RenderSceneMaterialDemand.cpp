@@ -248,7 +248,7 @@ bool CurrentRayMaterialInputs(const RenderViewInputs& context)
     return RenderExtensionRegistry::Instance().NeedsSceneInputs(context);
 }
 
-void RepairViewMaterialBindings(RenderViewInputs& context, renderer::RenderInputs& snapshot,
+void RepairViewMaterialBindings(const RenderViewInputs& context, renderer::RenderInputs& snapshot,
     std::vector<uint32_t>& omittedItemIndices, uint64_t resourceFrame, renderer::ResourceEpoch resourceEpoch,
     MaterialDemandTraceScope& trace)
 {

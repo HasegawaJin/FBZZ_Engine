@@ -14,12 +14,18 @@ namespace fbzz::renderer {
 class DX12Context;
 class DX12StateTracker;
 
+/// @brief DX12StructuredBuffer の置き場所と更新方法の種類。
+enum class DX12StructuredBufferKind {
+    UPLOAD,             ///< CPU が毎フレーム書き換える UPLOAD ヒープのバッファ。Map したままにする。
+    GPU_LOCAL_READ_ONLY, ///< 作成後は変わらない DEFAULT ヒープの読み取り専用バッファ。
+    READ_WRITE,         ///< コンピュートシェーダーが書き込める DEFAULT ヒープのバッファ (UAV あり)。
+};
+
 class DX12StructuredBuffer final : public IStructuredBuffer {
 public:
     FBZZ_GRAPHICS_API ~DX12StructuredBuffer() override;
     FBZZ_GRAPHICS_API bool Init(DX12Context* context, DX12StateTracker* tracker, const void* data,
-              uint32_t elementCount, uint32_t stride, bool readWrite,
-              bool gpuLocalReadOnly = false);
+              uint32_t elementCount, uint32_t stride, DX12StructuredBufferKind kind);
     FBZZ_GRAPHICS_API void Update(const void* data, size_t sizeBytes) override;
     FBZZ_GRAPHICS_API bool UpdateRegion(const void* data, size_t sizeBytes, size_t offsetBytes) override;
     FBZZ_GRAPHICS_API bool UpdateRows(const void* data, size_t rowBytes, size_t rowCount,

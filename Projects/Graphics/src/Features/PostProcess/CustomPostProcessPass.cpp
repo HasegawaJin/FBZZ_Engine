@@ -67,7 +67,7 @@ PostProcCB MakeCustomPostProcCB(const renderer::CustomPostProcessSettings& custo
 
 /// @brief 速度バッファが今回のビューで更新済みかどうか。
 /// @note 速度の生成より前に走る段 (HDR のカスタム効果) は速度を申告しないので、未更新として扱う。グラフの外では申告の有無を問わず値を読む。
-bool IsVelocityWritten(RenderViewInputs& ctx)
+bool IsVelocityWritten(const RenderViewInputs& ctx)
 {
     // 今回のビューで速度バッファ (画素ごとの動きの量) が書かれているかを返す。書かれていない速度を読むと古い絵や 0 を読むので、使う前に確かめる。
     if (ctx.passResources && !ctx.passResources->IsBlackboardDeclared(bbkey::VELOCITY_WRITTEN.name)) {
@@ -83,7 +83,7 @@ bool IsVelocityWritten(RenderViewInputs& ctx)
 /// @note HDR の段では深度を渡さない。その段の描き先は hdrRT で深度は描画先として束縛済み
 /// @note のため、同じリソースを同時に SRV で読めない (API が黙って外し「読めているつもりで
 /// @note 全部 0」という壊れ方をする)。遮蔽判定が要るならマスク側 (ObjectMaskPass) で済ませる。
-void BindDeclaredInputs(renderer::DrawCall& dc, RenderViewInputs& ctx,
+void BindDeclaredInputs(renderer::DrawCall& dc, const RenderViewInputs& ctx,
                         uint32_t inputs, bool allowDepth)
 {
     // カスタム効果が「使う」と宣言した追加の入力テクスチャ (物体マスク・深度・SSAO・ブルーム・速度・法線) だけを、描画命令へ結び付ける。
@@ -236,7 +236,7 @@ void RequestCustomPostProcessPipelines(PipelineRequestSink& sink, const RenderVi
     }
 }
 
-void ExecuteCustomPostProcessPass(RenderViewInputs& ctx, uint32_t customIndex, uint32_t outputIndex)
+void ExecuteCustomPostProcessPass(const RenderViewInputs& ctx, uint32_t customIndex, uint32_t outputIndex)
 {
     // LDR 段 (トーンマップ後の画像) のカスタム効果を 1 つ実行する。
     // 画面にどう効くか: 利用者が書いたシェーダーが、直前までの画像を読んで新しい画像を作る (例: 色のスタイル化、輪郭線)。
@@ -303,7 +303,7 @@ void ExecuteCustomPostProcessPass(RenderViewInputs& ctx, uint32_t customIndex, u
     }
 }
 
-void ExecuteCustomHdrPass(RenderViewInputs& ctx, uint32_t customIndex)
+void ExecuteCustomHdrPass(const RenderViewInputs& ctx, uint32_t customIndex)
 {
     // HDR 段 (トーンマップより前) のカスタム効果を 1 つ実行する。書いた値はそのままブルームや露出に流れる。
     // 画面にどう効くか: 光る・歪むなどの効果を HDR のまま作れるので、明るい値がブルームへ自然に影響する。

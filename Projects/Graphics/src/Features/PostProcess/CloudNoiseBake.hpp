@@ -27,15 +27,20 @@ inline float Hash(int x, int y, int z)
     return (h & 0x00FFFFFFu) / float(0x01000000);
 }
 
+/// @brief セルごとの特徴点オフセット。各成分は [0,1)。
+struct PointOffset {
+    float x = 0.0f; ///< x 方向のオフセット。
+    float y = 0.0f; ///< y 方向のオフセット。
+    float z = 0.0f; ///< z 方向のオフセット。
+};
+
 /// @note セルごとの特徴点オフセット [0,1)³。period でラップしてタイラブルにする。
-inline void HashPoint(int x, int y, int z, int period, float& ox, float& oy, float& oz)
+inline PointOffset HashPoint(int x, int y, int z, int period)
 {
     int wx = ((x % period) + period) % period;
     int wy = ((y % period) + period) % period;
     int wz = ((z % period) + period) % period;
-    ox = Hash(wx,        wy,        wz);
-    oy = Hash(wx + 31,   wy + 57,   wz + 13);
-    oz = Hash(wx + 101,  wy + 71,   wz + 167);
+    return {Hash(wx, wy, wz), Hash(wx + 31, wy + 57, wz + 13), Hash(wx + 101, wy + 71, wz + 167)};
 }
 
 /// @note タイラブル Worley (cellular)。戻り値 = 1 - minDist（セル中心が明るい blob になる反転版）。
@@ -51,9 +56,8 @@ inline float Worley(float px, float py, float pz, int cells)
         for (int dy = -1; dy <= 1; ++dy) {
             for (int dx = -1; dx <= 1; ++dx)
             {
-                float ox, oy, oz;
-                HashPoint(bx + dx, by + dy, bz + dz, cells, ox, oy, oz);
-                float rx = dx + ox - fx, ry = dy + oy - fy, rz = dz + oz - fz;
+                const PointOffset offset = HashPoint(bx + dx, by + dy, bz + dz, cells);
+                float rx = dx + offset.x - fx, ry = dy + offset.y - fy, rz = dz + offset.z - fz;
                 float d = rx * rx + ry * ry + rz * rz;
                 if (d < minD) {
                     minD = d;

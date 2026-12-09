@@ -31,7 +31,7 @@ constexpr RenderTargetDesc CLOUD_COLOR_DESC{1, Format::RGBA16F, true, false};
 
 } // namespace
 
-bool UpdateVolumetricCloudConstants(RenderViewInputs& ctx)
+bool UpdateVolumetricCloudConstants(const RenderViewInputs& ctx)
 {
     // 雲の設定 (密度・高度など) を環境から取り出して定数バッファ (CPU から GPU へ値を渡す領域) へ書き込む。
     // 戻り値は雲を描くかどうか。バッファが無い、または環境で雲が無効なら false。
@@ -44,7 +44,7 @@ bool UpdateVolumetricCloudConstants(RenderViewInputs& ctx)
     return environment.cloudEnabled;
 }
 
-void ExecuteVolumetricCloudPass(RenderViewInputs& ctx)
+void ExecuteVolumetricCloudPass(const RenderViewInputs& ctx)
 {
     // ボリューメトリッククラウド (雲を 3D の密度として扱い、視線に沿って少しずつ進みながら濃さを積み上げるレイマーチ描画) パスの本体。
     // 画面にどう効くか: 空に立体的で、光の当たり方で明暗が付く雲が描かれ、遠景や奥行きがそれらしく見える。
@@ -182,7 +182,7 @@ void VolumetricCloudPass::RequestPipelines(PipelineRequestSink& sink, const Rend
     sink.Add(march);
 }
 
-void VolumetricCloudPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
+void VolumetricCloudPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteVolumetricCloudPass(ctx);

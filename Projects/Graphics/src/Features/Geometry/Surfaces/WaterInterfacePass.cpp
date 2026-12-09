@@ -35,7 +35,7 @@ void WaterInterfacePass::RequestPipelines(PipelineRequestSink& sink, const Rende
         ctx.handles.waterInterfaceRT->Handle());
 }
 
-void WaterInterfacePass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void WaterInterfacePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 入れ子で描画データが差し替えられても、このパスが使っている入力が無効にならないよう、持ち主を手元で握っておく。
     // A nested publication must not retire inputs still consumed by this invocation.

@@ -14,7 +14,7 @@ struct OcclusionPasses {
 };
 /// @note 確定した実行計画の色・深度パスだけを登録する。影・別カメラへ深度を流用しない。
 FBZZ_GRAPHICS_API void PrepareViewOcclusion(RenderViewInputs& ctx, OcclusionPasses passes = {});
-FBZZ_GRAPHICS_API void RasterTerrainOccluders(RenderViewInputs& ctx);
+FBZZ_GRAPHICS_API void RasterTerrainOccluders(const RenderViewInputs& ctx);
 /// @return 公開データ、カメラ、カリング方針、パスの上書き設定、資源の世代のいずれかが変われば false。CPU の照会と GPU への転送はともにカリングを省く。
 [[nodiscard]] FBZZ_GRAPHICS_API bool IsViewOcclusionCurrent(const RenderViewInputs& ctx);
 [[nodiscard]] FBZZ_GRAPHICS_API bool IsViewOccluded(const RenderViewInputs& ctx, const math::Vector3& center, float radius);

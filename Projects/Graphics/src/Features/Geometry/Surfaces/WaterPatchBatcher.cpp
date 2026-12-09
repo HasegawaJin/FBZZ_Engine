@@ -31,7 +31,7 @@ public:
     /// @param[in] enableInstances true なら連続パッチを束ねる。
     /// @param[in] enableGpuGeometry true なら GPU 間接描画の準備を許す。
     /// @param[in] submit 束ごとの描画コールバック。
-    WaterPatchBatcher(const RenderWaterInput& input, RenderViewInputs& ctx, bool enableInstances,
+    WaterPatchBatcher(const RenderWaterInput& input, const RenderViewInputs& ctx, bool enableInstances,
         bool enableGpuGeometry, const WaterDrawSink& submit)
         : m_input(input), m_ctx(ctx), m_enableInstances(enableInstances), m_enableGpuGeometry(enableGpuGeometry)
         , m_submit(submit)
@@ -89,7 +89,7 @@ private:
     static void ApplyInstance(WaterCB& cb, const WaterPatchInstance& instance);
 
     const RenderWaterInput& m_input; ///< 描く水面入力 (借用)。
-    RenderViewInputs& m_ctx; ///< 描画パスの文脈 (借用)。
+    const RenderViewInputs& m_ctx; ///< 描画パスの文脈 (借用)。
     bool m_enableInstances = false; ///< 連続パッチを束ねるか。
     bool m_enableGpuGeometry = false; ///< GPU 間接描画の準備を許すか。
     bool m_gpuCulling = false; ///< GPU 錐台カリング経路か。
@@ -108,7 +108,7 @@ WaterGpuDraw WaterPatchBatcher::PrepareGpuDraw(const WaterCB& cb, std::span<cons
 {
     // パッチの束を、GPU に視錐台カリングさせるための準備をする。結果は、GPU が書く描画引数 (間接描画) と、それを作るコンピュートの呼び出し。使えない設定のときは、空の結果を返す。
     const RenderWaterInput& input = m_input;
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     WaterGpuDraw result;
     // パッチの LOD の自動調整が無効、インデックス数が三角形の数にならない、などのときは、準備しない。
     if (instances.empty() || !input.adaptivePatchLod
@@ -235,7 +235,7 @@ void WaterPatchBatcher::Flush()
 }
 }
 
-void VisitWaterPatchDraws(const RenderWaterInput& input, RenderViewInputs& ctx, RenderPassOutputs& out,
+void VisitWaterPatchDraws(const RenderWaterInput& input, const RenderViewInputs& ctx, RenderPassOutputs& out,
     const WaterDrawOptions& drawOptions, const WaterDrawSink& submit)
 {
     // 水面のパッチを選んで (WaterPatchVisitor)、同じ形のパッチを束ね (WaterPatchBatcher)、束ごとに描画コールバック (submit) を呼ぶ。色の描画・媒質のアトラス・選択マスクなど、水面を描くすべてのパスが共通で使う入口。

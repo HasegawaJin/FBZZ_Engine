@@ -10,18 +10,9 @@
 #include <Graphics/RHI/State/PipelineRequest.hpp>
 #include <span>
 namespace fbzz::renderer {
-FBZZ_GRAPHICS_API void SubmitTerrainShadowCasters(
-    RenderViewInputs&                            ctx, RenderPassOutputs& out,
-    const math::Frustum&                          lightFrustum,
-    renderer::ResourceHandle<renderer::ShaderTag> shadowShader,
-    renderer::ResourceHandle<renderer::PipelineStateTag> pipelineState,
-    renderer::ResourceHandle<renderer::ConstantBufferTag> frameCB,
-    renderer::ResourceHandle<renderer::ConstantBufferTag> objectCB
-);
+FBZZ_GRAPHICS_API void TerrainSelectionMaskSystem(const RenderViewInputs& ctx);
 
-FBZZ_GRAPHICS_API void TerrainSelectionMaskSystem(RenderViewInputs& ctx);
-
-/// @brief SubmitTerrainShadowCasters が引く地形の影の PSO (GPU 駆動・メッシュシェーダー経路) を要求する。
+/// @brief 地形の影の描画 (地形の影バッチ) が引く地形の影の PSO (GPU 駆動・メッシュシェーダー経路) を要求する。
 /// @param[in,out] sink 要求の受け取り口。
 /// @param[in] ctx 描画対象の RenderInputs と設定。地形が無ければ何もしない。
 /// @param[in] pipelineState 影の描画が使う PSO 記述。
@@ -36,7 +27,7 @@ FBZZ_GRAPHICS_API void RequestTerrainShadowPipelines(PipelineRequestSink& sink, 
 /// @param[in] target 遮蔽用の深度の描画先。無効なら何もしない。
 FBZZ_GRAPHICS_API void RequestTerrainOccluderPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx,
     ResourceHandle<RenderTargetTag> target);
-[[nodiscard]] bool DrawTerrainOccluderDepth(RenderViewInputs& ctx, RenderPassOutputs& out);
+[[nodiscard]] bool DrawTerrainOccluderDepth(const RenderViewInputs& ctx, RenderPassOutputs& out);
 
 /// @note 地形を «どこへ» 描くか。描き先とシェーダーだけが違い、収集と描画の手順は同じ。
 /// @note 描き先 (GBuffer / Forward) はパス自身の属性として登録時に決めて持たせ、ctx.isDeferred では分けない。
@@ -58,7 +49,7 @@ public:
     }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
     FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override;
 
 private:
     TerrainDrawMode m_mode;  ///< このパスが描く地形の描画モード。

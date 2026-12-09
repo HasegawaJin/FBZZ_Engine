@@ -243,7 +243,7 @@ bool AppendDepthItem(std::vector<uint64_t>& witness, const auto& item, size_t ob
 
 /// @note 不透明深度の入力だけを証明する。透明色の静止や新しい多層履歴の保証は含めない。
 /// @see Docs/design/shader-capabilities.md
-bool BuildDepthWitness(RenderViewInputs& context, std::vector<uint64_t>& witness)
+bool BuildDepthWitness(const RenderViewInputs& context, std::vector<uint64_t>& witness)
 {
     // 「このビューの不透明な深度が、前フレームと同じである」ことを証明するための列 (witness) を作る。
     // 列が前フレームと完全に一致し、カメラも動いていなければ、TAA は画面が静止していると判断して、履歴をより強く使える。
@@ -512,7 +512,7 @@ void AddCustomColorPass(RenderPipeline& pipeline, const CustomColorPassSpec& spe
     pipeline.AddRawPass(name, std::move(accesses), std::forward<Execute>(execute));
 }
 
-void AddCustomHdrPasses(RenderPipeline& pipeline, RenderViewInputs& context, std::string_view prefix,
+void AddCustomHdrPasses(RenderPipeline& pipeline, const RenderViewInputs& context, std::string_view prefix,
     const std::vector<uint32_t>& indices)
 {
     // HDR (トーンマップ前) のカスタム効果を、設定の順にパスとして登録する。物体マスクを使う効果は、マスクの生成の後に実行される。
@@ -548,7 +548,7 @@ std::vector<CustomLdrEffect> CollectCustomLdrEffects(const RenderViewInputs& con
     return effects;
 }
 
-std::string_view AddCustomLdrPasses(RenderPipeline& pipeline, RenderViewInputs& context,
+std::string_view AddCustomLdrPasses(RenderPipeline& pipeline, const RenderViewInputs& context,
     const std::vector<CustomLdrEffect>& effects, std::string_view current, std::string_view output, bool hasNextEffect)
 {
     // LDR のカスタム効果を、設定の順にパスとして登録する。中間の 2 枚の描画先を交互に使い、最後の効果だけ、チェーンの出力へ直接書く。
@@ -572,7 +572,7 @@ std::string_view AddCustomLdrPasses(RenderPipeline& pipeline, RenderViewInputs& 
 /// @brief カスタムポストプロセスの PSO を、グラフの実行前に作らせる。
 /// @note 各効果は lambda で登録される生のパスで IRenderPass::RequestPipelines を持たないので、準備段階のここで送る。
 /// @note 描画先はビューが持つハンドルで決まり、グラフの実行前に分かる。
-void RequestCustomPipelines(RenderViewInputs& context, const RenderViewResources& view, const ViewPipelineOptions& options)
+void RequestCustomPipelines(const RenderViewInputs& context, const RenderViewResources& view, const ViewPipelineOptions& options)
 {
     // カスタム効果の PSO を、グラフの実行前に作らせる。各効果は生のパスで、PSO を要求する関数を持たないので、ここでまとめて要求する。
     std::vector<uint32_t> hdrEffects = options.customAfterOpaqueIndices;
@@ -585,10 +585,18 @@ void RequestCustomPipelines(RenderViewInputs& context, const RenderViewResources
     SubmitPipelineRequests(context.commands, context.resources, requests);
 }
 
-void AddPostProcessPasses(RenderPipeline& pipeline, RenderViewInputs& context, RenderViewResources& view,
+/// @brief AddPostProcessPasses が、ポストプロセスの連なりの出力先と TAA の履歴の状態を受け取るための束。
+struct PostProcessChainTarget {
+    std::string_view output; ///< ポストプロセスの最終出力の資源名。
+    bool phaseHistoryRegistered = false; ///< TAA の位相履歴の資源を、すでに登録したか。
+};
+
+void AddPostProcessPasses(RenderPipeline& pipeline, const RenderViewInputs& context, RenderViewResources& view,
     const ViewPipelineOptions& options, const ViewPipelineExtensions& extensions,
-    std::string_view output, bool phaseHistoryRegistered)
+    const PostProcessChainTarget& chain)
 {
+    const std::string_view output = chain.output;
+    const bool phaseHistoryRegistered = chain.phaseHistoryRegistered;
     // ポストプロセスのパスを、実行順に登録する。
     // 順序: 速度 -> モーションブラー -> レンズフレア -> ブルーム -> 合成 (Composite) -> TAA -> カスタム効果 (LDR) -> 選択の輪郭 -> FXAA またはコピー。
     // 合成の出力を LDR の中継先にするか、最終出力にするかは、TAA・カスタム効果・輪郭・FXAA のどれが有効かで決まる。
@@ -765,7 +773,7 @@ bool IsSsrPlanned(const RenderViewInputs& context, const RenderViewResources& vi
         && resources.Get(view.ssrResult) && resources.Get(view.gbuffer) && resources.Get(view.hdr);
 }
 
-void AddTransparentPasses(RenderPipeline& pipeline, RenderViewInputs& context, RenderViewResources& view,
+void AddTransparentPasses(RenderPipeline& pipeline, const RenderViewInputs& context, RenderViewResources& view,
     const OpaqueRenderPlan& opaquePlan)
 {
     // 半透明物と、その後に重ねる効果のパスを登録する。順序: 半透明 -> 水の合成 -> デカール (地面や壁に貼る絵) -> トレイル (軌跡) -> フロクセル霧 -> パーティクル -> パーティクルの可視化と TAA の反応マスク。
@@ -788,7 +796,7 @@ void AddTransparentPasses(RenderPipeline& pipeline, RenderViewInputs& context, R
     pipeline.AddPass<ParticleReactivePass>();
 }
 
-void AddSceneHdrPasses(RenderPipeline& pipeline, RenderViewInputs& context,
+void AddSceneHdrPasses(RenderPipeline& pipeline, const RenderViewInputs& context,
     const std::vector<uint32_t>& customEffects, const ViewPipelineExtensions& extensions)
 {
     // HDR の最後の段のパスを登録する。選択のマスク、シーン HDR 段のカスタム効果、自動露出 (測光)、深度の診断表示の順。
@@ -1015,7 +1023,7 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& passCtx,
     }
     // アップスケールが必要なら、ポストプロセスの出力は内部解像度の中継先に書き、あとで拡大する。
     const std::string_view chainOutRes = upscaleActive ? resname::UPSCALE_SRC : resname::OUTPUT;
-    AddPostProcessPasses(pipeline, passCtx, viewTargets, options, extensions, chainOutRes, taaPhaseHistoryRegistered);
+    AddPostProcessPasses(pipeline, passCtx, viewTargets, options, extensions, {chainOutRes, taaPhaseHistoryRegistered});
 
     RequestCustomPipelines(passCtx, viewTargets, options);
 

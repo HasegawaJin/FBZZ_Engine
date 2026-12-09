@@ -261,7 +261,7 @@ protected:
         integrator.seed = constants.samplerSeed;
         integrator.integratorVersion = 3 + constants.enableNee + 2 * constants.enableMis;
         integrator.maxDistance = (std::numeric_limits<float>::max)();
-        const auto historyKey = renderer::MakeRayPathHistoryKey(m_state.pathScene, m_camera, 1, 1, integrator, 1, 1);
+        const auto historyKey = renderer::MakeRayPathHistoryKey(m_state.pathScene, m_camera, 1, 1, integrator, {1, 1});
         constants.resetHistory = m_state.history.Prepare(historyKey) ? 1 : 0;
         constants.sampleBase = m_state.history.GetSampleCount();
         constants.samplesPerDispatch = samples;

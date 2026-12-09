@@ -25,7 +25,7 @@ namespace fbzz::renderer {
 namespace {
 
 /// @brief 遮蔽用の地形深度に使うシェーダー・PSO・オブジェクト定数バッファを、無ければ作る。1 つでも欠けたら false。
-bool PrepareOccluderResources(RenderViewInputs& ctx, TerrainRasterResources& terrainRaster)
+bool PrepareOccluderResources(const RenderViewInputs& ctx, TerrainRasterResources& terrainRaster)
 {
     auto& resources = ctx.resources;
     // 地形の色用のシェーダー (Deferred なら GBuffer 用)・深度用のシェーダー・PSO・オブジェクト定数バッファを、無ければここで作る。1 つでも欠けたら描かない。
@@ -48,7 +48,7 @@ bool PrepareOccluderResources(RenderViewInputs& ctx, TerrainRasterResources& ter
 }
 
 /// @brief 区画 1 つぶんの深度専用の描画コールを組み立てて提出する。バッファが有効なときだけ提出し、提出したら true。
-bool SubmitOccluderPatch(RenderViewInputs& ctx, RenderPassOutputs& out, const TerrainRasterResources& terrainRaster,
+bool SubmitOccluderPatch(const RenderViewInputs& ctx, RenderPassOutputs& out, const TerrainRasterResources& terrainRaster,
     const auto& patch, int lod)
 {
     DrawCall draw;
@@ -68,7 +68,7 @@ bool SubmitOccluderPatch(RenderViewInputs& ctx, RenderPassOutputs& out, const Te
 
 } // namespace
 
-bool DrawTerrainOccluderDepth(RenderViewInputs& ctx, RenderPassOutputs& out)
+bool DrawTerrainOccluderDepth(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // GPU の遮蔽判定に使う深度として、地形を深度だけ描く。地形は大きな遮蔽物になるので、他の物を隠すかの判定の元になる。
     // 1 つでも描けたら真を返す。

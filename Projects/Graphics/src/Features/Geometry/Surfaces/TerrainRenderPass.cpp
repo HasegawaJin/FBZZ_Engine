@@ -108,7 +108,7 @@ struct TerrainCallBindings {
 };
 
 /// @brief 区画 1 つぶんの色描画コールを組み立てる (メッシュシェーダー・GPU 間接・ストリップの切り替えは呼び出し側)。
-renderer::DrawCall MakeTerrainDrawCall(RenderViewInputs& ctx, TerrainDrawMode mode, const TerrainCallBindings& bindings,
+renderer::DrawCall MakeTerrainDrawCall(const RenderViewInputs& ctx, TerrainDrawMode mode, const TerrainCallBindings& bindings,
     const auto& input, const auto& chunk, int lod)
 {
     renderer::DrawCall call;
@@ -143,7 +143,7 @@ renderer::DrawCall MakeTerrainDrawCall(RenderViewInputs& ctx, TerrainDrawMode mo
 
 } // namespace
 
-void TerrainRenderPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void TerrainRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 地形を描く。区画 (チャンク) ごとに、視錐台と遮蔽でカリングし、LOD を選び、描画コールを組み立てて提出する。
     // フレームの描画の中で、不透明な物の描画と同じ時期に実行される。

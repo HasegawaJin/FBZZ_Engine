@@ -11,15 +11,18 @@
 
 namespace fbzz::renderer {
 
-SurfaceMaterialData ResolveRaySurface(const Material& material, const std::array<uint8_t, 96>& canonicalParams,
-    bool standardPbr, uint32_t declaredTextureMask, bool unresolvedTexture, bool advancedLobes,
-    ResourceManager& resources)
+SurfaceMaterialData ResolveRaySurface(const RaySurfaceRequest& request, ResourceManager& resources)
 {
+    // 材質の宣言と実際に束縛できたテクスチャから、レイ追跡用の表面入力を作る。
+    const Material& material = request.material;
+    const bool standardPbr = request.standardPbr;
+    const bool advancedLobes = request.advancedLobes;
+    bool unresolvedTexture = request.unresolvedTexture;
     const auto& textures = material.textures;
-    auto params = canonicalParams;
+    auto params = request.canonicalParams;
     uint32_t mask = 0;
     std::memcpy(&mask, params.data() + 80, sizeof(mask));
-    mask |= declaredTextureMask;
+    mask |= request.declaredTextureMask;
     // Ray hit materials use base UVs. The raster height map does not participate in ray texture validation.
     constexpr uint32_t PARALLAX_HEIGHT_SLOT = srv::PARALLAX_HEIGHT;
     constexpr uint32_t PARALLAX_HEIGHT_BIT = 1u << PARALLAX_HEIGHT_SLOT;

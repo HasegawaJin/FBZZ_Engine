@@ -50,7 +50,7 @@ inline void RequestCaptureSkyPipeline(PipelineRequestSink& sink, const RenderPas
 }
 
 /// @brief 既に束縛した捕捉先へ、このカメラから見える空を描く。
-inline void DrawCaptureSky(RenderViewInputs& context, const PerFrameCB& frame)
+inline void DrawCaptureSky(const RenderViewInputs& context, const PerFrameCB& frame)
 {
     const auto& handles = context.handles;
     auto& resources = context.resources;
@@ -72,7 +72,7 @@ inline void DrawCaptureSky(RenderViewInputs& context, const PerFrameCB& frame)
 }
 
 /// @brief 指定したキューブ面の mip 0 にスカイドームを描く。
-inline void DrawSkyCubemapFace(RenderViewInputs& context, ResourceHandle<RenderTargetTag> target,
+inline void DrawSkyCubemapFace(const RenderViewInputs& context, ResourceHandle<RenderTargetTag> target,
                               uint32_t faceIndex, const PerFrameCB& frame)
 {
     context.commands.SetRenderTargetFace(target, faceIndex, 0, context.resources);

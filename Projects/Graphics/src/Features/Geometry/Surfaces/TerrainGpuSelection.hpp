@@ -26,7 +26,7 @@ struct RenderViewInputs;
 /// @param[in] selection 真なら LOD を選ばず最も細かい LOD だけを候補にする。
 /// @param[in,out] deferred 非 null なら選択を即時には実行せず、この ComputeCall へ記録する。
 /// @return 準備できたなら true。GPU 経路を使えない設定や資源のときは false で、呼び出し側が CPU の描画へ戻す。
-[[nodiscard]] bool PrepareTerrainGpu(RenderViewInputs& ctx, const RenderTerrainInput& input,
+[[nodiscard]] bool PrepareTerrainGpu(const RenderViewInputs& ctx, const RenderTerrainInput& input,
     const math::Frustum& frustum, GpuGeometryDispatch& output, bool selection = false, ComputeCall* deferred = nullptr);
 
 /// @brief GPU 選択の結果 (間接描画の引数) をパッチの描画呼び出しへ束縛する。

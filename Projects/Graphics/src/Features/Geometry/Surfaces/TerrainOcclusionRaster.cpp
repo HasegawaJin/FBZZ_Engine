@@ -178,7 +178,7 @@ bool AllTrianglesFrontFacing(GridProjection& grid, std::span<const uint16_t> ind
 
 /// 深度画像上の矩形を、遮蔽器へ四角形として書き込む。矩形を置く深度は、区画のどの点よりも遠くにして、手前の面を隠さないようにする。
 /// 0.05 と距離の 1/100000 は、数値誤差の余裕。
-void RasterFarRect(RenderViewInputs& ctx, const KernelInput& in, float farthest, const ScreenPoint& center, double halfX, double halfY)
+void RasterFarRect(const RenderViewInputs& ctx, const KernelInput& in, float farthest, const ScreenPoint& center, double halfX, double halfY)
 {
     const auto& projection = in.projection;
     const double planeZ = farthest + 0.05 + farthest * 0.00001;
@@ -200,7 +200,7 @@ void RasterFarRect(RenderViewInputs& ctx, const KernelInput& in, float farthest,
 /// @note 穴のないパッチの全表面が正面を向く場合だけ、投影境界の kernel 内にある矩形を使う。
 /// @note 矩形の深度は全表面より遠い。内部 tessellation の継ぎ目に生じる未被覆セルを遮蔽漏れにしない。
 /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d11/conservative-rasterization Underestimated coverage.
-bool RasterTerrainKernel(RenderViewInputs& ctx, const KernelInput& in)
+bool RasterTerrainKernel(const RenderViewInputs& ctx, const KernelInput& in)
 {
     // 地形の区画 (パッチ) を、CPU の遮蔽用の深度画像へ「大きな 1 枚の四角形」として書き込む。成功したら真を返す。
     // 区画の三角形をすべて書くより速く済むが、地形の継ぎ目に隙間が出る恐れがあるので、画面に投影した区画の内側に収まる矩形だけを、全体より遠い深度で書く。
@@ -270,7 +270,7 @@ bool IsOcclusionDrawablePatch(const RenderViewInputs& ctx, const RenderTerrainPa
 }
 
 /// 視錐台の外の区画や、遮蔽に使えない区画を除き、カメラの距離から LOD を選んで、LOD ごとの配列へ入れる。
-std::array<std::vector<TerrainCandidate>, TERRAIN_LOD_STEPS.size()> CollectTerrainCandidates(RenderViewInputs& ctx)
+std::array<std::vector<TerrainCandidate>, TERRAIN_LOD_STEPS.size()> CollectTerrainCandidates(const RenderViewInputs& ctx)
 {
     std::array<std::vector<TerrainCandidate>, TERRAIN_LOD_STEPS.size()> candidates;
     for (const auto& input : ctx.renderInputs->View().terrains) {
@@ -297,7 +297,7 @@ std::array<std::vector<TerrainCandidate>, TERRAIN_LOD_STEPS.size()> CollectTerra
 }
 
 /// パッチの三角形を 1 つずつ書く。隣り合う 2 つの三角形が、同じ四角形を構成しているときは、まとめて四角形として書き、予算を節約する。
-void RasterPatchTriangles(RenderViewInputs& ctx, const TerrainCandidate& candidate, size_t& triangleBudget)
+void RasterPatchTriangles(const RenderViewInputs& ctx, const TerrainCandidate& candidate, size_t& triangleBudget)
 {
     const auto& geometry = *candidate.patch->occlusion;
     const auto& indices = geometry.indices[candidate.lod];
@@ -327,7 +327,7 @@ void RasterPatchTriangles(RenderViewInputs& ctx, const TerrainCandidate& candida
 }
 } // namespace
 
-void RasterTerrainOccluders(RenderViewInputs& ctx)
+void RasterTerrainOccluders(const RenderViewInputs& ctx)
 {
     // 地形を、CPU の遮蔽用の深度画像へ書き込む。後でメッシュが手前の地形に隠れているかの判定に使われる。ビューの準備 (PrepareViewOcclusion) の中で呼ばれる。
     if (!ctx.renderInputs || !ctx.occlusionCuller || !ctx.occlusionCullingEnabled || ctx.settings.IsWireframe()) {

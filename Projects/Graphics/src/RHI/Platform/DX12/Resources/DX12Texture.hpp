@@ -15,6 +15,20 @@ namespace fbzz::renderer {
 class DX12Context;
 class DX12StateTracker;
 
+/// @brief 動的テクスチャの更新する矩形 (左上の x, y と大きさ、画素単位)。
+struct DX12TextureRegion {
+    uint32_t x = 0; ///< 矩形の左上の x。
+    uint32_t y = 0; ///< 矩形の左上の y。
+    uint32_t width = 0; ///< 矩形の幅。
+    uint32_t height = 0; ///< 矩形の高さ。
+};
+
+/// @brief 矩形の転送元になる Upload バッファと、コピー用のメモリ配置。
+struct DX12TextureRegionUpload {
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{}; ///< Upload バッファ内の画素の配置 (行の間隔など)。
+    Microsoft::WRL::ComPtr<ID3D12Resource> upload; ///< 転送元の Upload バッファ。
+};
+
 class DX12Texture final : public ITexture {
 public:
     FBZZ_GRAPHICS_API ~DX12Texture() override;
@@ -91,9 +105,23 @@ private:
     /// @note 矩形ぶんのアップロードバッファを作って CopyTextureRegion する共通処理。
     /// @note currentState には呼び出し時点のリソース状態を渡す (生成直後は COPY_DEST、
     /// @note 通常運用時は PIXEL_SHADER_RESOURCE)。完了後は必ず PIXEL_SHADER_RESOURCE になる。
-    FBZZ_GRAPHICS_API bool UploadRegionInternal(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
+    FBZZ_GRAPHICS_API bool UploadRegionInternal(const DX12TextureRegion& region,
                               const void* pixels, uint32_t srcRowPitch,
                               D3D12_RESOURCE_STATES currentState);
+    /// @brief 矩形ぶんの Upload バッファを作り、画素を D3D12 の行の間隔へ詰め替えて書き込む。
+    /// @param[in] region 更新する矩形。
+    /// @param[in] pixels 元の画素。
+    /// @param[in] srcRowPitch 元の画素の行の間隔 (バイト)。
+    /// @param[out] result 作った Upload バッファと、コピー用のメモリ配置。
+    /// @return 作成と書き込みに成功したら true。
+    bool CreateRegionUpload(const DX12TextureRegion& region, const void* pixels, uint32_t srcRowPitch, DX12TextureRegionUpload& result);
+    /// @brief フレーム記録中のコマンドリストへ、矩形のコピーを記録する。
+    /// @return コマンドリストが得られなければ false。
+    bool RecordRegionCopyInFrame(const DX12TextureRegion& region, DX12TextureRegionUpload& upload);
+    /// @brief この転送専用のコマンドリストを作り、矩形のコピーを描画キューへ送る。
+    /// @param[in] currentState 呼び出し時点のリソース状態。
+    /// @return 作成・送信に成功したら true。
+    bool SubmitRegionCopyStandalone(const DX12TextureRegion& region, DX12TextureRegionUpload& upload, D3D12_RESOURCE_STATES currentState);
     Microsoft::WRL::ComPtr<ID3D12Resource> m_resource;  ///< GPU 側のテクスチャ資源。
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_srvHeap;  ///< SRV 用ディスクリプタヒープ。
     DX12StateTracker* m_tracker = nullptr;  ///< 所有しないリソース状態トラッカー。

@@ -23,7 +23,7 @@
 
 namespace fbzz::renderer {
 
-void ExecuteSkyCapturePass(RenderViewInputs& ctx, bool animateCloudSettings)
+void ExecuteSkyCapturePass(const RenderViewInputs& ctx, bool animateCloudSettings)
 {
     // 空を 6 面のキューブマップへ描き込む (撮影する) パス。空連動 IBL の最初の段階で、描いた結果は後段の SkyLightBake が畳み込む。
     // 空や雲が前回の撮影から変わっていなければ、何も描かずに戻って前回のキューブを使い回す。

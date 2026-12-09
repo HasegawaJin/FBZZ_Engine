@@ -378,7 +378,7 @@ void RecordPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderInp
     RememberPreparedSnapshotItems(snapshot, OwnPreparedSnapshotItems(std::move(preparedItemIndices)));
 }
 
-FrameGeometryView GetOrBuildViewMeshInputs(RenderViewInputs& context, RenderFrameGeometryCache* frameCache,
+FrameGeometryView GetOrBuildViewMeshInputs(const RenderViewInputs& context, RenderFrameGeometryCache* frameCache,
     bool rayTracingInputs, renderer::ResourceEpoch resourceEpoch)
 {
     const bool fusedScans = UseFusedExtractionScans();

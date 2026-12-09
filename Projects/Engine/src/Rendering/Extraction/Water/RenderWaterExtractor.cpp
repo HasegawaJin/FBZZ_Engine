@@ -25,7 +25,7 @@
 
 namespace fbzz::scene {
 
-void CollectWaterInputs(RenderViewInputs& context, renderer::EffectRenderInputs& output)
+void CollectWaterInputs(const RenderViewInputs& context, renderer::EffectRenderInputs& output)
 {
     using namespace water_render_detail;
 

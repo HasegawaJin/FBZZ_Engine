@@ -201,7 +201,7 @@ std::unique_ptr<BoneReplayGpuAsset> UploadBakedBoneReplay(ResourceManager& resou
     return asset;
 }
 
-BoneReplayResult ReplayBakedBones(RenderViewInputs& ctx, const BoneReplayGpuAsset& asset,
+BoneReplayResult ReplayBakedBones(const RenderViewInputs& ctx, const BoneReplayGpuAsset& asset,
                                  std::span<const BoneReplayRow> rows, ResourceHandle<ShaderTag> shaderOverride)
 {
     // 骨パレット (各骨の最終的な変換行列の並び) を、GPU のコンピュートシェーダーで作る。

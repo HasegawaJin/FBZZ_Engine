@@ -71,7 +71,7 @@ void RayReflectionPass::Setup(PassBuilder& builder, const RenderViewInputs& cont
     }
 }
 
-void RayReflectionPass::Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&)
+void RayReflectionPass::Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&)
 {
     resources.Blackboard(bbkey::RAY_REFLECTION_DISPATCHED) = false;
     if (m_reconstruction) {

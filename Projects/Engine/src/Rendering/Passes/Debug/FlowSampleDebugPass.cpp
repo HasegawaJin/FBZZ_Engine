@@ -45,7 +45,7 @@ struct SampleRegion {
 };
 
 /// @brief 選択中の FlowField を囲む箱。選択に FlowField が無ければ false。
-bool ResolveSelectedRegion(RenderViewInputs& ctx, SampleRegion& out)
+bool ResolveSelectedRegion(const RenderViewInputs& ctx, SampleRegion& out)
 {
     math::Vector3 minP{ 0.0f, 0.0f, 0.0f };
     math::Vector3 maxP{ 0.0f, 0.0f, 0.0f };
@@ -123,7 +123,7 @@ bool FlowSampleDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.debugView.showFlowSamples;
 }
 
-void FlowSampleDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void FlowSampleDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     const std::vector<ActiveFlowField>& fields = *ctx.scene.FlowFrame().fields;
     if (fields.empty()) {

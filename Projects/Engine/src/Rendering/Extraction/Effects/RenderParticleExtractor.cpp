@@ -77,7 +77,7 @@ std::vector<GameObject*> CollectParticleEmitters(const RenderViewInputs& context
     return sortedEmitters;
 }
 
-bool UpdateParticleVisibility(ParticleEmitter& emitter, const Transform& transform, RenderViewInputs& context, renderer::RenderPassOutputs& out)
+bool UpdateParticleVisibility(ParticleEmitter& emitter, const Transform& transform, const RenderViewInputs& context, renderer::RenderPassOutputs& out)
 {
     UpdateParticleBounds(emitter, transform);
     const float cameraDistance = (emitter.runtime.boundsCenter - context.camera.m_position).Length();
@@ -131,7 +131,7 @@ void PublishParticleRenderResources(ParticleEmitter& emitter, renderer::Resource
 }
 
 void ApplyParticleDrawBudget(ParticleEmitter& emitter, bool budgetLimited, int& remainingBudget,
-    RenderViewInputs& context, renderer::RenderPassOutputs& out, renderer::RenderParticleInput& input)
+    const RenderViewInputs& context, renderer::RenderPassOutputs& out, renderer::RenderParticleInput& input)
 {
     const std::size_t availableCount = input.gpu
         ? static_cast<std::size_t>((std::max)(input.settings.maxParticles, 0))
@@ -153,7 +153,7 @@ void ApplyParticleDrawBudget(ParticleEmitter& emitter, bool budgetLimited, int& 
 }
 
 bool PrepareGpuParticleInput(GameObject& owner, ParticleEmitter& emitter, float deltaTime, float time,
-    const std::vector<ActiveFlowField>& flowFields, RenderViewInputs& context, renderer::RenderParticleInput& input)
+    const std::vector<ActiveFlowField>& flowFields, const RenderViewInputs& context, renderer::RenderParticleInput& input)
 {
     if (input.settings.maxParticles <= 0) {
         return false;
@@ -176,7 +176,7 @@ bool PrepareGpuParticleInput(GameObject& owner, ParticleEmitter& emitter, float 
     return input.drawCount > 0 || input.simulate;
 }
 
-bool PrepareCpuParticleInput(ParticleEmitter& emitter, const Transform& transform, RenderViewInputs& context,
+bool PrepareCpuParticleInput(ParticleEmitter& emitter, const Transform& transform, const RenderViewInputs& context,
     renderer::RenderParticleInput& input)
 {
     if (input.drawCount == 0) {
@@ -207,7 +207,7 @@ bool PrepareCpuParticleInput(ParticleEmitter& emitter, const Transform& transfor
 
 }
 
-void CollectParticleInputs(RenderViewInputs& context, renderer::RenderPassOutputs& out, renderer::EffectRenderInputs& output)
+void CollectParticleInputs(const RenderViewInputs& context, renderer::RenderPassOutputs& out, renderer::EffectRenderInputs& output)
 {
     auto& resources = context.resources;
     auto& handles = context.handles;

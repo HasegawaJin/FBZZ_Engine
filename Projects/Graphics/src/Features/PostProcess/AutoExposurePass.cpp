@@ -32,7 +32,7 @@ void RequestAutoExposureReset()
     ++s_resetGeneration;
 }
 
-void ExecuteAutoExposurePass(RenderViewInputs& ctx)
+void ExecuteAutoExposurePass(const RenderViewInputs& ctx)
 {
     // 自動露出 (画面全体の明るさに合わせて明るさの基準を自動調整する、カメラの機能) パスの本体。
     // 画面にどう効くか: 暗い場所から明るい場所へ出たとき、少し遅れて目が慣れるように全体の明るさが自然に調整される。
@@ -131,7 +131,7 @@ bool AutoExposurePass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.settings.autoExposure.enabled;
 }
 
-void AutoExposurePass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
+void AutoExposurePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteAutoExposurePass(ctx);

@@ -14,7 +14,7 @@
 namespace fbzz::renderer {
 namespace {
 
-void ReplayParticleReactiveDraws(RenderViewInputs& context,
+void ReplayParticleReactiveDraws(const RenderViewInputs& context,
     ResourceHandle<ShaderTag> cpuShader, ResourceHandle<ShaderTag> gpuShader)
 {
     // 粒子の描画記録 (ブラックボード) をもとに、反応マスクを描き直す関数。マスクは、粒子がある画素で TAA (過去の絵との混ぜ合わせ) の影響を弱めるのに使う。
@@ -55,7 +55,7 @@ void ReplayParticleReactiveDraws(RenderViewInputs& context,
 
 } // namespace
 
-void ExecuteParticleReactivePass(RenderViewInputs& ctx)
+void ExecuteParticleReactivePass(const RenderViewInputs& ctx)
 {
     // 粒子の反応マスク (TAA のための補助画像) を作るパス。TAA が有効なときだけ動く。
     // マスク用のレンダーターゲットを用意し、クリアしてから、描画記録を描き直す。作れたらブラックボードの PARTICLE_REACTIVE_VALID を true にして、TAA に使ってよいと知らせる。
@@ -130,7 +130,7 @@ bool ParticleReactivePass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.settings.IsTaaActive();
 }
 
-void ParticleReactivePass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
+void ParticleReactivePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // パス実行の入口。実処理は ExecuteParticleReactivePass に任せる。
     ExecuteParticleReactivePass(ctx);

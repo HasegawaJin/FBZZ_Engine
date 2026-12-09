@@ -95,7 +95,7 @@ std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const Ren
     return keys;
 }
 
-PreparedTerrainShadowBatch PrepareTerrainShadowBatch(RenderViewInputs& ctx,
+PreparedTerrainShadowBatch PrepareTerrainShadowBatch(const RenderViewInputs& ctx,
     std::span<const InstanceShadowView> views, std::vector<ComputeCall>& commands, size_t bakedViewIndex)
 {
     // 影のためのビュー (カスケードなど) ごと・地形ごとに、GPU の LOD 選択と視錐台カリングの呼び出しを、まとめて前もって準備する。

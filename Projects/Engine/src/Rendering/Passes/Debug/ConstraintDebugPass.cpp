@@ -62,7 +62,7 @@ math::Vector3 PerpendicularTo(const math::Vector3& axis, const math::Vector3& hi
     return planar.Normalized();
 }
 
-void DrawAuthoredJoint(RenderViewInputs& ctx, GameObject& go, const JointComponent& joint)
+void DrawAuthoredJoint(const RenderViewInputs& ctx, GameObject& go, const JointComponent& joint)
 {
     auto& draw = *ctx.debugDraw;
     const Transform& self = go.transform;
@@ -155,7 +155,7 @@ bool ConstraintDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.debugView.showConstraints;
 }
 
-void ConstraintDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void ConstraintDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
 

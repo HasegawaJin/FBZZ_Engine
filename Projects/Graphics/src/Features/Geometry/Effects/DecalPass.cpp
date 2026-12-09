@@ -40,7 +40,7 @@ bool IsStaticSiblingMarked(const RenderViewInputs& ctx, const RenderInputs& inpu
 }
 
 /// @brief 物体のメッシュ項目ごとに、マスクへ描く命令を作って提出する。頂点かインデックスが無い項目、非表示のスキン項目は飛ばす。
-void SubmitDecalMaskItems(RenderViewInputs& ctx, const RenderInputs& input, const RenderObject& object,
+void SubmitDecalMaskItems(const RenderViewInputs& ctx, const RenderInputs& input, const RenderObject& object,
                           ResourceHandle<TextureTag> depthTex)
 {
     auto& h = ctx.handles;
@@ -68,7 +68,7 @@ void SubmitDecalMaskItems(RenderViewInputs& ctx, const RenderInputs& input, cons
     }
 }
 
-bool RenderDecalReceiverLayers(RenderViewInputs& ctx, uint32_t markMask)
+bool RenderDecalReceiverLayers(const RenderViewInputs& ctx, uint32_t markMask)
 {
     // デカールを受ける物体のレイヤーを、専用のマスクテクスチャ (decalMaskRT) へ描く関数。デカールが「特定のレイヤーの物体にだけ貼る」設定のときに使う。
     // 物体ごとにレイヤー番号を色として書き、デカール描画時にそれを読んで貼る・貼らないを判断する。描けたら true。
@@ -128,7 +128,7 @@ bool RenderDecalReceiverLayers(RenderViewInputs& ctx, uint32_t markMask)
 }
 /// デカール (壁や床などへ貼る絵やひび割れ) を描くパス。HDR バッファーへ重ねて描く。
 /// デカールごとに全画面三角形を 1 回描き、ピクセルシェーダーが深度から世界の位置を復元して、デカールの箱の外の画素を捨てる。
-void ExecuteDecalPass(RenderViewInputs& ctx, RenderPassOutputs& out) {
+void ExecuteDecalPass(const RenderViewInputs& ctx, RenderPassOutputs& out) {
     auto& r = ctx.commands;
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
@@ -198,7 +198,7 @@ void ExecuteDecalPass(RenderViewInputs& ctx, RenderPassOutputs& out) {
         SubmitCounted(ctx, out, drawCall);
     }
 }
-void ExecuteDecalDepthCopyPass(RenderViewInputs& ctx)
+void ExecuteDecalDepthCopyPass(const RenderViewInputs& ctx)
 {
     // デカール用に、シーンの深度を別のテクスチャへコピーするパス。デカールは深度を読みながら HDR へ描くので、同じ深度バッファーを読み書きしないようにコピーが要る。
     auto& r         = ctx.commands;
@@ -235,7 +235,7 @@ void DecalDepthCopyPass::RequestPipelines(PipelineRequestSink& sink, const Rende
                         ctx.resourceRegistry.Target(resname::DECAL_DEPTH));
 }
 
-void DecalDepthCopyPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
+void DecalDepthCopyPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // パス実行の入口。実処理は ExecuteDecalDepthCopyPass に任せる。
     ExecuteDecalDepthCopyPass(ctx);
@@ -266,7 +266,7 @@ void DecalPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInpu
     }
 }
 
-void DecalPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void DecalPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // パス実行の入口。実処理は ExecuteDecalPass に任せる。
     ExecuteDecalPass(ctx, out);

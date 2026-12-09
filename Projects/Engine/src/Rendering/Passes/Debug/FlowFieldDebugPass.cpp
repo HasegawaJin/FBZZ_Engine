@@ -177,7 +177,7 @@ bool FlowFieldDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.debugView.showFlowFields;
 }
 
-void FlowFieldDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void FlowFieldDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     for (EntityID id : ctx.scene.GetEntities<FlowField>()) {

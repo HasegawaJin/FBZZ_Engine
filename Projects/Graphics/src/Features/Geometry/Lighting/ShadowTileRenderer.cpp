@@ -28,7 +28,7 @@ struct BakedDepthRestoreConstants {
 };
 static_assert(sizeof(BakedDepthRestoreConstants) == 80 && sizeof(BakedDepthRestoreConstants) <= sizeof(PerObjectCB));
 
-void RestoreCachedShadowDepth(RenderViewInputs& ctx, RenderPassOutputs& out, ResourceHandle<TextureTag> depth)
+void RestoreCachedShadowDepth(const RenderViewInputs& ctx, RenderPassOutputs& out, ResourceHandle<TextureTag> depth)
 {
     // 静的キャッシュの深度を、今描いているシャドウマップのタイルへ全画面三角形で書き戻す関数。
     // 動かない物体は事前に別テクスチャへ描いてあり、ここで写してから動く物体だけを描き足すと、毎フレーム全物体を描かずに済む。
@@ -44,7 +44,7 @@ void RestoreCachedShadowDepth(RenderViewInputs& ctx, RenderPassOutputs& out, Res
 
 }
 
-void ShadowTileRenderer::PrepareAtlasHiZ(RenderViewInputs& ctx, ResourceHandle<RenderTargetTag> atlas,
+void ShadowTileRenderer::PrepareAtlasHiZ(const RenderViewInputs& ctx, ResourceHandle<RenderTargetTag> atlas,
     std::span<InstanceShadowView> views, uint32_t viewMask)
 {
     // 影アトラスのうち、描いたタイルを含む長方形範囲について、Hi-Z (深度の階層 mip) を作る関数。
@@ -83,7 +83,7 @@ void ShadowTileRenderer::PrepareAtlasHiZ(RenderViewInputs& ctx, ResourceHandle<R
     }
 }
 
-ShadowTileRenderer::ShadowTileRenderer(RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters,
+ShadowTileRenderer::ShadowTileRenderer(const RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters,
     const ShadowSelections& selections)
     : m_ctx(ctx)
     , m_out(out)
@@ -99,7 +99,7 @@ void ShadowTileRenderer::DrawCascade(const ShadowCascade& cascade, int cascadeIn
 {
     // 方向光のカスケード 1 枚ぶんのタイルを描く関数。ビューポートの設定、ベイク済み・静的キャッシュの深度の復元、物体・地形・インスタンス・繊維の影の提出を行う。
     // phase が OCCLUDERS ならまず遮蔽物だけ、INSTANCES ならインスタンス描画の残り、ALL なら全部を描く。
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     RenderPassOutputs& out = m_out;
     const auto& casters = m_casters;
     const auto& selections = m_selections;
@@ -167,7 +167,7 @@ void ShadowTileRenderer::DrawPunctualView(const PunctualShadowView& view, int vi
     ResourceHandle<TextureTag> staticDepth, ShadowTilePhase phase) const
 {
     // 点光源・スポットライトの 1 ビューぶんのタイルを描く関数。カスケードと違うのは、ビューポートと行列の出どころ、ベイク深度の復元が無いことだけ。
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     RenderPassOutputs& out = m_out;
     const auto& casters = m_casters;
     const auto& selections = m_selections;

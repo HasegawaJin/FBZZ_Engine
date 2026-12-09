@@ -68,7 +68,8 @@ struct RenderViewLayout {
 /// @see Docs/design/graphics-library.md
 struct RenderCullingState {
     /// @note 呼び出し専用の形状データ。RenderSystem は上限付きのビュー領域を借用でき、直接の呼び出し元はローカル領域を保持する。
-    SurfacePatchSelectionCache surfacePatchSelectionCache; ///< 形状パッチの選択結果を実行中のパス間で再利用するキャッシュ。
+    /// @note 入力 (const) 越しでも Execute 中に Store できるよう mutable。入力を読むだけのパスの結果を貯める作業領域で、パスが読む計画値ではない。
+    mutable SurfacePatchSelectionCache surfacePatchSelectionCache; ///< 形状パッチの選択結果を実行中のパス間で再利用するキャッシュ。
     /// @note カリング挙動 (CameraComponent 由来)
     /// @note パスが直接 CameraComponent を読むと、Scene View や VFX プレビューでゲームカメラの
     /// @note 設定が効いてしまい、エディタ上の見え方が編集対象と食い違う。
@@ -116,7 +117,6 @@ struct OcclusionPreparationStamp {
 /// @see Docs/design/graphics-library.md
 struct RenderOcclusionState {
     OcclusionCuller*      occlusionCuller = nullptr; ///< 当該ビューの遮蔽を準備する借用カリング器。
-    ResourceHandle<StructuredBufferTag> occlusionGpuRows; ///< GPU の遮蔽判定へアップロードした描画候補の行バッファ。
     bool gpuOcclusionEnabled = false; ///< GPU 遮蔽に必要な資源とパス構成がそろっているかどうか。
     bool gpuOcclusionTerrain = false; ///< このビューの CPU 地形深度を遮蔽の準備で参照できるかどうか。
     /// @note 遮蔽深度の準備完了と、メッシュ項目ごとの作業領域 (間接引数への対応・遮蔽物の候補・統計の計上済み) は Execute の結果なので、ブラックボード (OcclusionBlackboardKeys.hpp) が持つ。

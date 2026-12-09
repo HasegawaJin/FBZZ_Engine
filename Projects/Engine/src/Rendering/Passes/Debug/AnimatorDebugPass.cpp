@@ -104,7 +104,7 @@ bool AnimatorDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     return !ctx.debugView.skeletonSelectedOnly || !ctx.settings.selectedObjects.empty();
 }
 
-void AnimatorDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void AnimatorDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
 

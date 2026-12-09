@@ -96,9 +96,9 @@ struct PreparedInstanceShadowBatch::State {
     };
     Admission AdmitViews(const RenderInstanceInput& input, const instancing::InstanceSource& source,
         const instancing::InstanceView& commonView, size_t sourceIndex, std::array<size_t,kMaxShadowCascades>& cascadeIndices);
-    void PrepareCascadeCull(RenderViewInputs& ctx, instancing::InstanceGpuCuller& gpuCuller, const CullJob& job,
+    void PrepareCascadeCull(const RenderViewInputs& ctx, instancing::InstanceGpuCuller& gpuCuller, const CullJob& job,
         std::span<const size_t> cascadeIndices, std::vector<ComputeCall>& commands);
-    void PrepareViewCull(RenderViewInputs& ctx, instancing::InstanceGpuCuller& gpuCuller, const CullJob& job,
+    void PrepareViewCull(const RenderViewInputs& ctx, instancing::InstanceGpuCuller& gpuCuller, const CullJob& job,
         size_t sourceIndex, std::vector<ComputeCall>& commands);
 };
 
@@ -107,7 +107,7 @@ PreparedInstanceShadowBatch::~PreparedInstanceShadowBatch()=default;
 PreparedInstanceShadowBatch::PreparedInstanceShadowBatch(PreparedInstanceShadowBatch&&) noexcept=default;
 PreparedInstanceShadowBatch& PreparedInstanceShadowBatch::operator=(PreparedInstanceShadowBatch&&) noexcept=default;
 
-uint32_t InstanceShadowOcclusionViewMask(RenderViewInputs& context,std::span<const InstanceShadowView> views)
+uint32_t InstanceShadowOcclusionViewMask(const RenderViewInputs& context,std::span<const InstanceShadowView> views)
 {
     // 影のビューのうち、配置物の Hi-Z による遮蔽判定を使えるビューを、ビットマスクで返す関数。使えるかは、配置物ごとに、そのビューで見えるかの粗い判定で決める。
     using namespace instancing;
@@ -191,7 +191,7 @@ PreparedInstanceShadowBatch::State::Admission PreparedInstanceShadowBatch::State
     return result;
 }
 
-void PreparedInstanceShadowBatch::State::PrepareCascadeCull(RenderViewInputs& ctx, instancing::InstanceGpuCuller& gpuCuller,
+void PreparedInstanceShadowBatch::State::PrepareCascadeCull(const RenderViewInputs& ctx, instancing::InstanceGpuCuller& gpuCuller,
     const CullJob& job, std::span<const size_t> cascadeIndices, std::vector<ComputeCall>& commands)
 {
     // カスケードが複数ある方向光は、専用のシェーダー (InstanceCascadeLodCull) で、全カスケードをまとめて 1 回で処理する。
@@ -245,7 +245,7 @@ void PreparedInstanceShadowBatch::State::PrepareCascadeCull(RenderViewInputs& ct
     commands.push_back(std::move(*compute));
 }
 
-void PreparedInstanceShadowBatch::State::PrepareViewCull(RenderViewInputs& ctx, instancing::InstanceGpuCuller& gpuCuller,
+void PreparedInstanceShadowBatch::State::PrepareViewCull(const RenderViewInputs& ctx, instancing::InstanceGpuCuller& gpuCuller,
     const CullJob& job, size_t sourceIndex, std::vector<ComputeCall>& commands)
 {
     // まとめて処理できなかったビュー (点光源など) は、ビューごとに GPU カリングを用意する。
@@ -274,7 +274,7 @@ void PreparedInstanceShadowBatch::State::PrepareViewCull(RenderViewInputs& ctx, 
 
 namespace {
 /// GPU 常駐のシェーダー (影用) が、配置物のすべての部品の材質についてそろっているか。そろっていなければ GPU カリングは使わず、描画のときに CPU で選ぶ。
-bool HasResidentShadowShaders(RenderViewInputs& ctx, const instancing::InstanceResources& cache, const RenderInstanceInput& input)
+bool HasResidentShadowShaders(const RenderViewInputs& ctx, const instancing::InstanceResources& cache, const RenderInstanceInput& input)
 {
     using namespace instancing;
     return std::all_of(input.parts.begin(),input.parts.end(),[&](const auto& part) {
@@ -284,7 +284,7 @@ bool HasResidentShadowShaders(RenderViewInputs& ctx, const instancing::InstanceR
 }
 }
 
-PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderViewInputs& ctx, RenderPassOutputs& out,std::span<const InstanceShadowView> views,
+PreparedInstanceShadowBatch PrepareInstanceShadowBatch(const RenderViewInputs& ctx, RenderPassOutputs& out,std::span<const InstanceShadowView> views,
     std::vector<ComputeCall>& commands)
 {
     // 全ての影ビューについて、配置物の GPU カリングを先に用意し、コンピュート呼び出しを commands へ貯める関数。実際の起動は呼び出し側が行い、結果を使った描画は SubmitInstanceShadowBatchView で行う。
@@ -310,7 +310,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderViewInputs& ctx, Re
     const bool hasHiZ = std::any_of(views.begin(), views.end(), [](const auto& view) { return view.hierarchy.depths.IsValid(); });
     const size_t firstCommand=commands.size();
     cache.UpdateWindFrame(ctx);
-    instancing::InstanceGpuCuller gpuCuller(ctx,cache);
+    instancing::InstanceGpuCuller gpuCuller(ctx,out,cache);
 
     // 同一フレームの配置差し替え時だけ、提出待ちの参照を索引化する。
     std::optional<std::unordered_set<const InstanceSource*>> admittedSources;
@@ -372,7 +372,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderViewInputs& ctx, Re
     return result;
 }
 
-void SubmitInstanceShadowBatchView(RenderViewInputs& ctx, RenderPassOutputs& out,const PreparedInstanceShadowBatch& batch,size_t viewIndex,
+void SubmitInstanceShadowBatchView(const RenderViewInputs& ctx, RenderPassOutputs& out,const PreparedInstanceShadowBatch& batch,size_t viewIndex,
     std::span<const uint8_t> receipts,ResourceHandle<ConstantBufferTag> lightFrame)
 {
     // 準備したバッチのうち、1 つの影ビューぶんの描画を提出する関数。GPU カリングを起動できた配置元は、その結果で描き、できなかった配置元は、CPU で選んで描く。

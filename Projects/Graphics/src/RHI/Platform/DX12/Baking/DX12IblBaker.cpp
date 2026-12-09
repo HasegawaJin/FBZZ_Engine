@@ -282,10 +282,13 @@ void DX12IblBaker::ReleaseTransients()
     m_transientBindless.clear();
 }
 bool DX12IblBaker::Convolve(
-    DX12RenderTarget& environment, uint32_t irradianceSize, uint32_t prefilterSize,
-    uint32_t prefilterMips, uint32_t sampleCount,
+    DX12RenderTarget& environment, const SkyLightBakeParams& params,
     std::unique_ptr<DX12Texture>& irradiance, std::unique_ptr<DX12Texture>& prefilter)
 {
+    const uint32_t irradianceSize = params.irradianceSize;
+    const uint32_t prefilterSize = params.prefilterSize;
+    const uint32_t prefilterMips = params.prefilterMips;
+    const uint32_t sampleCount = params.sampleCount;
     // 空のキューブマップから、環境ライティング用の 2 枚のキューブマップを焼く (ベイクする)。
     // (1) 拡散光用のイラディアンスマップ (2) 鏡面反射用のプリフィルターマップ (ミップごとに粗さが違う)。
     // フレームの記録中に呼ぶ必要があり、結果は描画で使える状態の DX12Texture として返る。

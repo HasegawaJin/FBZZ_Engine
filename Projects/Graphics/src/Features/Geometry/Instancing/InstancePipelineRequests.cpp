@@ -141,7 +141,7 @@ void InstancePipelineRequester::CollectPart(InstanceResources& cache, const Rend
     // PSO の記述。影と撮影は不透明で固定、その他は材質から決める。
     const auto state = shadowPass || capturePass
         ? GetOrCreateMaterialPSO(ctx.resources, BlendMode::OPAQUE_BLEND, material.doubleSided, material.depthBias,
-                                 material.depthBiasSlope, false)
+                                 material.depthBiasSlope, renderer::MaterialFillMode::SOLID)
         : MaterialPipeline(ctx, material);
     // 常駐データで描くシェーダーと、インスタンシングが使えないときの個別描画のシェーダー。
     // パスごとに、常駐データで描くシェーダー (resident) と、個別に描くシェーダー (individual) を選ぶ。

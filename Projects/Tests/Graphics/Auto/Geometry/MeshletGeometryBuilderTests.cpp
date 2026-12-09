@@ -179,10 +179,7 @@ TEST_F(MeshletGeometryBuilderTest, KeepsTriangleOrderDegeneratesAndBoundsAcrossM
     const std::vector<uint8_t> indexBytes = MakeIndexBytes(indices);
     std::vector<uint8_t> blob;
     uint32_t meshletCount = 0;
-    ASSERT_TRUE(renderer::MeshletGeometryBuilder::Build(
-        vertices.data(), vertices.size(), 3, kVertexStride,
-        indexBytes.data(), indexBytes.size(), static_cast<uint32_t>(indices.size()),
-        blob, meshletCount));
+    ASSERT_TRUE(renderer::MeshletGeometryBuilder::Build({vertices.data(), vertices.size(), 3, kVertexStride, indexBytes.data(), indexBytes.size(), static_cast<uint32_t>(indices.size())}, blob, meshletCount));
     ASSERT_EQ(meshletCount, 2u);
 
     const renderer::MeshletDescriptor first = ReadDescriptor(blob, 0);
@@ -240,9 +237,7 @@ TEST_F(MeshletGeometryBuilderTest, RejectsMisalignedStrideShortRangesBadIndicesA
                                       uint32_t vertexCount, uint32_t stride,
                                       const uint8_t* indexData, size_t indexDataBytes,
                                       uint32_t indexCount) {
-        EXPECT_FALSE(renderer::MeshletGeometryBuilder::Build(
-            vertexData, vertexDataBytes, vertexCount, stride,
-            indexData, indexDataBytes, indexCount, output, meshletCount));
+        EXPECT_FALSE(renderer::MeshletGeometryBuilder::Build({vertexData, vertexDataBytes, vertexCount, stride, indexData, indexDataBytes, indexCount}, output, meshletCount));
         EXPECT_EQ(output, (std::vector<uint8_t>{ 11, 22, 33 }));
         EXPECT_EQ(meshletCount, 77u);
     };
@@ -272,9 +267,7 @@ TEST_F(MeshletGeometryBuilderTest, AllowsTriangleDegeneracyAndRejectsIncompleteT
     const std::vector<uint8_t> indexBytes = MakeIndexBytes(degenerateIndices);
     std::vector<uint8_t> blob;
     uint32_t meshletCount = 0;
-    ASSERT_TRUE(renderer::MeshletGeometryBuilder::Build(
-        vertices.data(), vertices.size(), 1, kVertexStride,
-        indexBytes.data(), indexBytes.size(), 3, blob, meshletCount));
+    ASSERT_TRUE(renderer::MeshletGeometryBuilder::Build({vertices.data(), vertices.size(), 1, kVertexStride, indexBytes.data(), indexBytes.size(), 3}, blob, meshletCount));
     ASSERT_EQ(meshletCount, 1u);
     const renderer::MeshletDescriptor descriptor = ReadDescriptor(blob, 0);
     EXPECT_EQ(descriptor.vertexCount, 1u);
@@ -287,9 +280,7 @@ TEST_F(MeshletGeometryBuilderTest, AllowsTriangleDegeneracyAndRejectsIncompleteT
     const std::vector<uint32_t> incompleteIndices{ 0, 0 };
     const std::vector<uint8_t> incompleteBytes = MakeIndexBytes(incompleteIndices);
     const std::vector<uint8_t> previous = blob;
-    EXPECT_FALSE(renderer::MeshletGeometryBuilder::Build(
-        vertices.data(), vertices.size(), 1, kVertexStride,
-        incompleteBytes.data(), incompleteBytes.size(), 2, blob, meshletCount));
+    EXPECT_FALSE(renderer::MeshletGeometryBuilder::Build({vertices.data(), vertices.size(), 1, kVertexStride, incompleteBytes.data(), incompleteBytes.size(), 2}, blob, meshletCount));
     EXPECT_EQ(blob, previous);
     EXPECT_EQ(meshletCount, 1u);
 }
@@ -307,10 +298,7 @@ TEST_F(MeshletGeometryBuilderTest, StartsANewMeshletBeforeExceedingTheUniqueVert
     const std::vector<uint8_t> indexBytes = MakeIndexBytes(indices);
     std::vector<uint8_t> blob;
     uint32_t meshletCount = 0;
-    ASSERT_TRUE(renderer::MeshletGeometryBuilder::Build(
-        vertices.data(), vertices.size(), 66, kVertexStride,
-        indexBytes.data(), indexBytes.size(), static_cast<uint32_t>(indices.size()),
-        blob, meshletCount));
+    ASSERT_TRUE(renderer::MeshletGeometryBuilder::Build({vertices.data(), vertices.size(), 66, kVertexStride, indexBytes.data(), indexBytes.size(), static_cast<uint32_t>(indices.size())}, blob, meshletCount));
     ASSERT_EQ(meshletCount, 2u);
     const renderer::MeshletDescriptor first = ReadDescriptor(blob, 0);
     const renderer::MeshletDescriptor second = ReadDescriptor(blob, 1);

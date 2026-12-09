@@ -22,7 +22,7 @@ namespace {
 class RenderEffectExtractionTest : public testkit::EngineFixture {
 protected:
 
-    renderer::EffectRenderInputs Extract(void (*extractor)(scene::RenderViewInputs&, renderer::EffectRenderInputs&))
+    renderer::EffectRenderInputs Extract(void (*extractor)(const scene::RenderViewInputs&, renderer::EffectRenderInputs&))
     {
         renderer::Camera camera;
         scene::RenderViewInputs context(m_scene, m_device, m_resources, camera, m_settings, {}, UINT32_MAX, m_handles);

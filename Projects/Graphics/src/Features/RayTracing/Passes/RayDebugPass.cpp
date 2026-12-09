@@ -75,7 +75,7 @@ void RayDebugPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
     }
 }
 
-void RayDebugPass::Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&)
+void RayDebugPass::Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&)
 {
     RayDebugConstants constants{};
     if (!MakeRayDebugCameraConstants(context.camera, constants)) {
@@ -109,7 +109,7 @@ void RayDebugCopyPass::Setup(PassBuilder& builder, const RenderViewInputs&) cons
     builder.Read(resname::RAY_DEBUG_RESULT, RenderResourceAccessPurpose::SHADER_READ);
     builder.ReadWrite(m_outputName);
 }
-void RayDebugCopyPass::Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&)
+void RayDebugCopyPass::Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&)
 {
     context.commands.SetRenderTarget(resources.Target(m_outputName), context.resources);
     context.commands.SetViewport(0, 0, static_cast<float>(context.width), static_cast<float>(context.height));

@@ -36,7 +36,7 @@ public:
         : m_scene(scene), m_constants(constants), m_shader(shader), m_incomplete(incomplete) {}
     std::string_view Name() const override { return "RayDebug"; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs&) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&) override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&) override;
 private:
     RaySceneGpu m_scene;  ///< GPU 側のシーン。
     ResourceHandle<ConstantBufferTag> m_constants;  ///< 定数バッファ。
@@ -50,7 +50,7 @@ public:
         ResourceHandle<PipelineStateTag> state) : m_outputName(std::move(outputName)), m_shader(shader), m_state(state) {}
     std::string_view Name() const override { return "RayDebugCopy"; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs&) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&) override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&) override;
 private:
     std::string m_outputName;  ///< 出力するリソース名。
     ResourceHandle<ShaderTag> m_shader;  ///< 合成用シェーダー。

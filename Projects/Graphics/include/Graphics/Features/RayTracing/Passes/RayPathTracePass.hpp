@@ -17,7 +17,7 @@ public:
         : m_state(state), m_shader(shader) {}
     std::string_view Name() const override { return passname::RAY_PATH_TRACE; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& context) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&) override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&) override;
 private:
     RayPathViewResources& m_state;  ///< ビューのパストレース資源 (非所有)。
     ResourceHandle<ShaderTag> m_shader;  ///< パストレースのシェーダー。

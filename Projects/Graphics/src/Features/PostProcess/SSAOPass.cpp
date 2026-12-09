@@ -10,7 +10,7 @@
 
 namespace fbzz::renderer {
 
-void ExecuteSSAOPass(RenderViewInputs& ctx)
+void ExecuteSSAOPass(const RenderViewInputs& ctx)
 {
     // SSAO (スクリーンスペース・アンビエントオクルージョン) パスの本体。
     // 画面にどう効くか: 壁と床の境目や物の隙間など、周囲の光が届きにくい場所を暗くして、立体感と接地感を出す。
@@ -107,7 +107,7 @@ bool SSAOPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.ssaoEnabled;
 }
 
-void SSAOPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
+void SSAOPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteSSAOPass(ctx);

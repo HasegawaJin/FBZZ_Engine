@@ -51,7 +51,7 @@ struct WaterDrawResources final : IGpuResourceOwner {
     /// @param[in,out] ctx 描画パスの文脈。メインカメラ・TAA ジッター・設定を読み、資源の更新を行う。
     /// @param[in] cameraOverride 別カメラで描くときのカメラ。nullptr ならメインカメラ。
     /// @note 別カメラのときはジッター・画面空間反射・診断表示を適用しない。
-    void UpdateCamera(RenderViewInputs& ctx, const Camera* cameraOverride = nullptr) const;
+    void UpdateCamera(const RenderViewInputs& ctx, const Camera* cameraOverride = nullptr) const;
 
     /// @brief appearance が標準の水面シェーダーと同じファイルを指すか調べる。
     /// @param[in,out] resources シェーダーの取得に使う資源管理。

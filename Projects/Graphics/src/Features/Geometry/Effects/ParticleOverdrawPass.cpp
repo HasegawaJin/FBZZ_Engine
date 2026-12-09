@@ -17,7 +17,7 @@
 namespace fbzz::renderer {
 namespace {
 
-ParticleOverdrawStats ReadParticleOverdrawStats(RenderViewInputs& context, ResourceHandle<RenderTargetTag> target)
+ParticleOverdrawStats ReadParticleOverdrawStats(const RenderViewInputs& context, ResourceHandle<RenderTargetTag> target)
 {
     // 重なり枚数を数えたレンダーターゲットを CPU へ読み戻し、統計 (被覆率・平均枚数など) を計算する関数。読み戻しを伴うので、診断のときだけ使う。
     std::vector<float> counts;
@@ -31,7 +31,7 @@ ParticleOverdrawStats ReadParticleOverdrawStats(RenderViewInputs& context, Resou
 
 } // namespace
 
-void ExecuteParticleOverdrawPass(RenderViewInputs& ctx)
+void ExecuteParticleOverdrawPass(const RenderViewInputs& ctx)
 {
     // パーティクルのオーバードロー (同じ画素に何枚の粒子が重なっているか) を可視化するパス。診断のための機能で、設定で有効にしたときだけ動く。
     // 粒子を数える専用のシェーダーで 1 枚ずつ加算して枚数を数え、結果を色 (ヒートマップ) にして HDR バッファーへ出す。
@@ -150,7 +150,7 @@ bool ParticleOverdrawPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.settings.particleOverdrawView;
 }
 
-void ParticleOverdrawPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
+void ParticleOverdrawPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // パス実行の入口。実処理は ExecuteParticleOverdrawPass に任せる。
     ExecuteParticleOverdrawPass(ctx);

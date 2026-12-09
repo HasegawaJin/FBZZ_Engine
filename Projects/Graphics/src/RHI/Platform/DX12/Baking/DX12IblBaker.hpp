@@ -4,6 +4,7 @@
 /// @date    2026-07-15
 #pragma once
 #include <Graphics/Api.hpp>
+#include <Graphics/RHI/IRenderResourceFactory.hpp>
 
 #include <cstdint>
 #include <d3d12.h>
@@ -24,8 +25,7 @@ class DX12IblBaker final {
 public:
     FBZZ_GRAPHICS_API DX12IblBaker(DX12Context* context, DX12StateTracker* tracker,
                  DX12PsoCache* psoCache, DX12UploadArena* uploadArena);
-    FBZZ_GRAPHICS_API bool Convolve(DX12RenderTarget& environment, uint32_t irradianceSize,
-                  uint32_t prefilterSize, uint32_t prefilterMips, uint32_t sampleCount,
+    FBZZ_GRAPHICS_API bool Convolve(DX12RenderTarget& environment, const SkyLightBakeParams& params,
                   std::unique_ptr<DX12Texture>& irradiance,
                   std::unique_ptr<DX12Texture>& prefilter);
 

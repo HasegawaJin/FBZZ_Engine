@@ -13,7 +13,7 @@
 
 namespace fbzz::renderer {
 
-void ExecuteClusterLightCullPass(RenderViewInputs& ctx)
+void ExecuteClusterLightCullPass(const RenderViewInputs& ctx)
 {
     // クラスタライトカリングを GPU で実行する関数。
     // 描画の流れでは Shadow パスより前、ライティングを行うパスより前に 1 フレーム 1 回呼ばれる。
@@ -69,7 +69,7 @@ void ExecuteClusterLightCullPass(RenderViewInputs& ctx)
 }
 
 
-void ClusterLightCullPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
+void ClusterLightCullPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // パス登録用の入口。PassResources は使わず、実処理を ExecuteClusterLightCullPass へ渡すだけ。
     ExecuteClusterLightCullPass(ctx);

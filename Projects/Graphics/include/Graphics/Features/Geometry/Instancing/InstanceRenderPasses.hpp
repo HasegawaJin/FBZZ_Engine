@@ -12,18 +12,18 @@ namespace fbzz::renderer {
 struct GpuHiZ;
 /// @brief 現在のカラービューに、地形の深度で GPU 可視判定できる InstanceSet があるか調べる。
 [[nodiscard]] FBZZ_GRAPHICS_API bool HasTerrainHiZInstanceCandidates(const RenderViewInputs& context);
-FBZZ_GRAPHICS_API void ExecuteInstanceGBuffer(RenderViewInputs& context, RenderPassOutputs& out);
-FBZZ_GRAPHICS_API void ExecuteInstanceForward(RenderViewInputs& context, RenderPassOutputs& out);
+FBZZ_GRAPHICS_API void ExecuteInstanceGBuffer(const RenderViewInputs& context, RenderPassOutputs& out);
+FBZZ_GRAPHICS_API void ExecuteInstanceForward(const RenderViewInputs& context, RenderPassOutputs& out);
 /// @note 現在のカラービューとビューポートから作った階層深度を、このパスの実行中に読み取る。
-FBZZ_GRAPHICS_API void ExecuteInstanceGBuffer(RenderViewInputs& context, RenderPassOutputs& out,const GpuHiZ& hierarchy);
-/// @copydoc ExecuteInstanceGBuffer(RenderViewInputs&,RenderPassOutputs&,const GpuHiZ&)
-FBZZ_GRAPHICS_API void ExecuteInstanceForward(RenderViewInputs& context, RenderPassOutputs& out,const GpuHiZ& hierarchy);
-FBZZ_GRAPHICS_API void ExecuteInstanceSelection(RenderViewInputs& context, RenderPassOutputs& out);
-FBZZ_GRAPHICS_API void ExecuteInstanceVelocity(RenderViewInputs& context, RenderPassOutputs& out);
+FBZZ_GRAPHICS_API void ExecuteInstanceGBuffer(const RenderViewInputs& context, RenderPassOutputs& out,const GpuHiZ& hierarchy);
+/// @copydoc ExecuteInstanceGBuffer(const RenderViewInputs&,RenderPassOutputs&,const GpuHiZ&)
+FBZZ_GRAPHICS_API void ExecuteInstanceForward(const RenderViewInputs& context, RenderPassOutputs& out,const GpuHiZ& hierarchy);
+FBZZ_GRAPHICS_API void ExecuteInstanceSelection(const RenderViewInputs& context, RenderPassOutputs& out);
+FBZZ_GRAPHICS_API void ExecuteInstanceVelocity(const RenderViewInputs& context, RenderPassOutputs& out);
 /// @note 通常 Z のプローブキャプチャでは専用のカメラと影・ライトクッキーを使い、プローブの所有オブジェクトを除外する。
-FBZZ_GRAPHICS_API void ExecuteInstanceCapture(RenderViewInputs& context,const Camera& captureCamera,uint32_t resolution,
+FBZZ_GRAPHICS_API void ExecuteInstanceCapture(const RenderViewInputs& context,const Camera& captureCamera,uint32_t resolution,
     uint32_t excludedIndex,uint32_t excludedGeneration,std::span<const uint32_t> excludedIndices = {});
-FBZZ_GRAPHICS_API void SubmitInstanceShadows(RenderViewInputs& context, RenderPassOutputs& out,const math::Frustum& frustum,
+FBZZ_GRAPHICS_API void SubmitInstanceShadows(const RenderViewInputs& context, RenderPassOutputs& out,const math::Frustum& frustum,
     ResourceHandle<ConstantBufferTag> frameConstants);
 
 /// @brief ExecuteInstanceGBuffer が引く PSO (常駐シェーダー・個別描画シェーダー・クラスターのメッシュシェーダー) を GBuffer へ要求する。

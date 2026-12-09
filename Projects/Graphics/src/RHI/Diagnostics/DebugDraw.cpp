@@ -88,14 +88,22 @@ struct DebugDrawGpu final : IGpuResourceOwner {
 
 namespace {
 
+/// SubmitBatch が送る 1 種類の頂点の溜まりと、その描画設定。
+struct DebugDrawBatch {
+    std::vector<DebugDrawVertex>& vertices; ///< 溜めた頂点。送ったら空にする。
+    DynamicVertexBufferPool& pool; ///< 頂点バッファーを借りるプール。
+    ResourceHandle<PipelineStateTag> pipelineState; ///< 描画に使う PSO。
+    PrimitiveTopology topology; ///< 頂点のつなぎ方 (線の組か三角形の組か)。
+};
+
 // 溜めた頂点を 1 つの頂点バッファーに書き込み、1 回の描画命令で送る。頂点がなければ何もしない。
 // 頂点バッファーはプールから借りる。GPU がまだ前のフレームで使っているバッファーを上書きしないため。送ったら溜めた頂点は空にする。
-void SubmitBatch(IRenderContext& renderer, ResourceManager& resources, const DebugDrawGpu& gpu,
-                 std::vector<DebugDrawVertex>& batch,
-                 DynamicVertexBufferPool& pool,
-                 ResourceHandle<PipelineStateTag> pipelineState,
-                 PrimitiveTopology topology)
+void SubmitBatch(IRenderContext& renderer, ResourceManager& resources, const DebugDrawGpu& gpu, const DebugDrawBatch& target)
 {
+    auto& batch = target.vertices;
+    auto& pool = target.pool;
+    const auto pipelineState = target.pipelineState;
+    const auto topology = target.topology;
     if (batch.empty()) {
         return;
     }
@@ -255,9 +263,9 @@ void DebugDraw::Flush()
     }
 
     // 深度ありを先に描く。後に描く深度なしの線 (ギズモ) が重なりで勝つ。
-    SubmitBatch(*m_renderer, *m_resources, *m_gpu, m_depthBatch, m_gpu->depthLinePool, m_gpu->depthPso, PrimitiveTopology::LINE_LIST);
-    SubmitBatch(*m_renderer, *m_resources, *m_gpu, m_batch,      m_gpu->linePool,      m_gpu->pso,      PrimitiveTopology::LINE_LIST);
-    SubmitBatch(*m_renderer, *m_resources, *m_gpu, m_triBatch,   m_gpu->triPool,       m_gpu->triPso,   PrimitiveTopology::TRIANGLE_LIST);
+    SubmitBatch(*m_renderer, *m_resources, *m_gpu, {m_depthBatch, m_gpu->depthLinePool, m_gpu->depthPso, PrimitiveTopology::LINE_LIST});
+    SubmitBatch(*m_renderer, *m_resources, *m_gpu, {m_batch, m_gpu->linePool, m_gpu->pso, PrimitiveTopology::LINE_LIST});
+    SubmitBatch(*m_renderer, *m_resources, *m_gpu, {m_triBatch, m_gpu->triPool, m_gpu->triPso, PrimitiveTopology::TRIANGLE_LIST});
 }
 
 // 描画せずに、以降の線・三角形を out へ記録する状態にする。入れ子にはできない。後で Replay で再生する。

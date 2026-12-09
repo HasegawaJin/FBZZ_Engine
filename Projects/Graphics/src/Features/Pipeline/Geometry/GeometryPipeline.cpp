@@ -50,7 +50,7 @@ public:
         RequestOpaqueOccluderPipelines(sink, ctx, target);
     }
 
-    void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs& out) override
+    void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs& out) override
     {
         // 遮蔽用の深度 (オクルーダー深度) を作る。後の「隠れている物を描かない」判定 (オクルージョンカリング) で使う、簡易な深度画像。
         // 描画先が無い、またはビューの状態が古いときは何もしない。
@@ -77,7 +77,7 @@ public:
                .ReadBlackboardIfWritten(bbkey::OCCLUDER_DEPTH_READY);
     }
 
-    void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override
+    void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override
     {
         if (!resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) || !IsViewOcclusionCurrent(ctx)) {
             return;
@@ -104,7 +104,7 @@ public:
             .WriteBlackboard(bbkey::OCCLUSION_MESH_ARGUMENTS)
             .WriteBlackboard(bbkey::OCCLUSION_COUNTED);
     }
-    void Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&) override { CullOccludedMeshes(ctx, ReadViewGpuHiZ(ctx)); }
+    void Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&) override { CullOccludedMeshes(ctx, ReadViewGpuHiZ(ctx)); }
 };
 
 void BuildScreenSpaceOcclusion(RenderPipeline& pipeline)

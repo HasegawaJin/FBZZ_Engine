@@ -51,7 +51,7 @@ struct MeshEntry {
 };
 
 /// @param[in] rayReflectionRecorded レイ反射の結果で直接ライトマップの寄与を置き換えるかどうか。
-void ApplyDirectLightmaps(RenderViewInputs& context, RenderPassOutputs& out, const DrawCall& lighting, bool rayReflectionRecorded)
+void ApplyDirectLightmaps(const RenderViewInputs& context, RenderPassOutputs& out, const DrawCall& lighting, bool rayReflectionRecorded)
 {
     // 直接ライトマップ (静的な物体に、あらかじめ焼いておいた直接光の明るさ) を、Deferred のライティングの後で HDR バッファへ足し込む。
     // ライティングパスの最後に呼ばれ、対象のメッシュを GBuffer と同じ位置で描き直して明るさの差分だけを加算する。
@@ -118,7 +118,7 @@ void ApplyDirectLightmaps(RenderViewInputs& context, RenderPassOutputs& out, con
 namespace {
 /// GBuffer パス 1 回ぶんの共有状態。メッシュ項目ごとの描画関数が、同じ値を読み書きするためにまとめる。
 struct GBufferPassState {
-    RenderViewInputs& ctx;                          ///< 描画の文脈。
+    const RenderViewInputs& ctx;                          ///< 描画の文脈。
     RenderPassOutputs& out;                         ///< 統計と提出数の書き込み先。
     const RenderInputs& input;                       ///< 描画するシーンの入力。
     ResourceHandle<StructuredBufferTag> arguments;   ///< GPU 遮蔽判定の描画引数。使わないビューでは無効。
@@ -134,7 +134,7 @@ struct GBufferPassState {
 };
 
 /// GPU インスタンシング (同じメッシュを 1 回の描画命令でまとめて描く方式) が視錐台カリングを GPU で行える条件。満たすなら、CPU の可視判定を一部省く。
-bool CanCullFrustumOnGpu(RenderViewInputs& ctx, const RenderObject& object, bool skinned, bool hasOcclusionArguments)
+bool CanCullFrustumOnGpu(const RenderViewInputs& ctx, const RenderObject& object, bool skinned, bool hasOcclusionArguments)
 {
     return !hasOcclusionArguments && !skinned && object.boundsRadius > 0 && object.lodDither == 0
         && (ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INDIRECT
@@ -256,7 +256,7 @@ void BindGBufferMaterial(GBufferPassState& s, InstanceBatcher& batcher, const Me
 }
 
 /// 骨のパレット・風の定数・拡張グラフィックスの定数・材質のテクスチャを描画コールへ結び付ける。
-void BindGBufferObjectInputs(RenderViewInputs& ctx, const MeshEntry& entry, bool skinned, DrawCall& dc)
+void BindGBufferObjectInputs(const RenderViewInputs& ctx, const MeshEntry& entry, bool skinned, DrawCall& dc)
 {
     // 頂点シェーダーでスキニングするなら、骨のパレットを渡す。葉が風で揺れる物には、風の定数も渡す。
     if (UsesVertexSkinning(*entry.item, skinned)) {
@@ -348,7 +348,7 @@ void SubmitGBufferEntry(GBufferPassState& s, InstanceBatcher& batcher, const Mes
 }
 
 /// @name GBuffer パス
-void ExecuteGBufferPass(RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // GBuffer パス。Deferred 描画で、不透明なメッシュの色・法線・粗さなどを、画面と同じ大きさの複数のテクスチャ (GBuffer) へ書き込む。
     // 後のライティングパスが GBuffer を読み、画素ごとに光を計算する。フレームの描画の前半で 1 回実行される。
@@ -422,7 +422,7 @@ void ExecuteGBufferPass(RenderViewInputs& ctx, RenderPassOutputs& out)
     }
 }
 
-void ExecuteDeferredDepthCopyPass(RenderViewInputs& ctx)
+void ExecuteDeferredDepthCopyPass(const RenderViewInputs& ctx)
 {
     // GBuffer が持つ深度を、HDR バッファの深度へ複写する。Deferred の途中で、Forward 描画の物が GBuffer の物と正しく前後関係を判定できるようにするため。
     auto& renderer  = ctx.commands;
@@ -458,7 +458,7 @@ struct LightingAmbientOcclusion {
 /// AO 入力の選択: GTAO が有効ならそれを、無ければ SSAO を DeferredLighting の AO として供給する。水中では使わない。
 /// DeferredLighting は AO テクスチャ (TEX_SSAO=t9) を ssaoIntensity>0 のとき乗算する 1 経路設計のため、GTAO もこの共通経路に流し込む。
 /// GTAO.cs は出力に gtaoIntensity を織り込み済みのため、二重適用を避けて ssaoIntensity=1.0 で「そのまま乗算」する。SSAO は raw 出力なので intensity をここで適用する。
-LightingAmbientOcclusion SelectLightingAmbientOcclusion(RenderViewInputs& ctx)
+LightingAmbientOcclusion SelectLightingAmbientOcclusion(const RenderViewInputs& ctx)
 {
     const auto& rs = ctx.settings;
     LightingAmbientOcclusion ao;
@@ -485,7 +485,7 @@ struct LightingReflectionState {
 
 /// 反射の使い方を、このパスより前に記録されたかどうかで決める。
 /// 最終の照明はレイ反射の記録結果を読む。反射ソースの照明はレイ反射より前に走るので、計画の値を見る。
-LightingReflectionState ResolveLightingReflection(RenderViewInputs& ctx, bool reflectionSource)
+LightingReflectionState ResolveLightingReflection(const RenderViewInputs& ctx, bool reflectionSource)
 {
     LightingReflectionState state;
     const bool rayReflectionDispatched = !reflectionSource && ctx.rayReflectionPlanned
@@ -503,7 +503,7 @@ LightingReflectionState ResolveLightingReflection(RenderViewInputs& ctx, bool re
 }
 
 /// 水中の媒質 (水の濁りや色) の情報があれば、その表とアトラスを渡す。無ければ空にして、前の描画の値を引かないようにする。
-void BindLightingWaterMedium(RenderViewInputs& ctx, DrawCall& dc)
+void BindLightingWaterMedium(const RenderViewInputs& ctx, DrawCall& dc)
 {
     auto& h = ctx.handles;
     const auto mediumAtlas = IsWaterMediumActive(ctx) && h.waterMediumAtlasRT
@@ -520,7 +520,7 @@ void BindLightingWaterMedium(RenderViewInputs& ctx, DrawCall& dc)
 }
 
 /// ライティングの描画コールへ、定数バッファ・水中媒質・クラスターライティング・点光源の影を結び付ける。
-void BindLightingBuffers(RenderViewInputs& ctx, DrawCall& dc)
+void BindLightingBuffers(const RenderViewInputs& ctx, DrawCall& dc)
 {
     auto& h = ctx.handles;
     dc.constantBuffers[cb::CAMERA] = h.frameCB;
@@ -553,7 +553,7 @@ void BindLightingBuffers(RenderViewInputs& ctx, DrawCall& dc)
 }
 
 /// GBuffer の各チャンネル・深度・影・AO・接触影・IBL・反射・ライトプローブ (空間の光を記録した点) のテクスチャを、シェーダーのスロットへ結び付ける。
-void BindLightingTextures(RenderViewInputs& ctx, const LightingAmbientOcclusion& ao, const LightingReflectionState& reflection, DrawCall& dc)
+void BindLightingTextures(const RenderViewInputs& ctx, const LightingAmbientOcclusion& ao, const LightingReflectionState& reflection, DrawCall& dc)
 {
     auto& h = ctx.handles;
     auto& targets = ctx.resources.RenderTargets();
@@ -589,7 +589,7 @@ void BindLightingTextures(RenderViewInputs& ctx, const LightingAmbientOcclusion&
 }
 
 /// @name Deferred ライティング (フルスクリーン PBR)
-void ExecuteDeferredLightingPass(RenderViewInputs& ctx, RenderPassOutputs& out, bool reflectionSource)
+void ExecuteDeferredLightingPass(const RenderViewInputs& ctx, RenderPassOutputs& out, bool reflectionSource)
 {
     // Deferred のライティングパス。GBuffer の情報から画素ごとに光の計算 (PBR: 物理に基づく反射) を行い、結果を HDR バッファへ書く。
     // フルスクリーン描画 (画面全体を覆う 1 枚の三角形) を使い、影・IBL (空の光を環境として使う照明)・AO・反射・ライトプローブなどを 1 回で合成する。
@@ -642,7 +642,7 @@ namespace {
 /// @brief 透明な屈折面を描く直前の HDR を、ビュー内で読み出せる別のターゲットへ退避する。
 /// @param[in,out] ctx 現在のビューと描画コマンドの状態。
 /// @return 退避した色。ターゲットまたはコピー用シェーダーが使えない場合は無効。
-ResourceHandle<TextureTag> CaptureForwardRefractionSource(RenderViewInputs& ctx)
+ResourceHandle<TextureTag> CaptureForwardRefractionSource(const RenderViewInputs& ctx)
 {
     // 透明な物が屈折 (背後の景色を歪めて見せる効果) で背後の色を読めるように、今の HDR の内容を別のテクスチャへ複写して返す。
     // 複写先が作れない・シェーダーが無いときは、空のハンドルを返す。
@@ -685,7 +685,7 @@ public:
     /// @brief 屈折を要求した透明シェーダーに退避色を渡す。
     /// @param[in,out] ctx 現在のビューと描画コマンドの状態。
     /// @param[in,out] draw 対応材質なら POST_COLOR と利用可能なシーン深度を更新するドロー。
-    void Bind(RenderViewInputs& ctx, DrawCall& draw)
+    void Bind(const RenderViewInputs& ctx, DrawCall& draw)
     {
         // 屈折を使うシェーダー (surfaceRefractionPixels という変数を持つもの) の描画コールに、複写した色と GBuffer の深度を渡す。
         const auto* shader = ctx.resources.Get(draw.shader);
@@ -716,7 +716,7 @@ private:
 };
 
 /// 描画物の可視判定。Forward の前段で既に数えた統計を二重に数えないよう、必要な場合は統計を巻き戻して判定する。
-bool IsForwardObjectVisible(RenderViewInputs& ctx, RenderPassOutputs& out, renderer::GeometryRoute route, const RenderObject& object)
+bool IsForwardObjectVisible(const RenderViewInputs& ctx, RenderPassOutputs& out, renderer::GeometryRoute route, const RenderObject& object)
 {
     if (route == renderer::GeometryRoute::ForwardTransparent && (!ctx.isDeferred || object.skinned)) {
         CullStatsRollback rollback(out);
@@ -725,10 +725,18 @@ bool IsForwardObjectVisible(RenderViewInputs& ctx, RenderPassOutputs& out, rende
     return IsRenderObjectVisible(ctx, out, object);
 }
 
+/// Forward の描画物を集めるときの条件。経路 (不透明か透明か) と、滝だけを集めるかどうか。
+struct ForwardQueueFilter {
+    renderer::GeometryRoute route; ///< 集める経路。
+    bool waterfalls; ///< 滝の物だけを集めるなら true。false なら滝以外を集める。
+};
+
 /// 描画物 1 つぶんを、可視判定を通ったら queue へ追加する。滝かどうか、色の描画対象か、現在のビューか、経路が合うかを確かめる。
-void AppendForwardObject(RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInputs& input, renderer::GeometryRoute route, bool waterfalls,
+void AppendForwardObject(const RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInputs& input, const ForwardQueueFilter& filter,
     const RenderObject& object, std::vector<MeshEntry>& queue)
 {
+    const renderer::GeometryRoute route = filter.route;
+    const bool waterfalls = filter.waterfalls;
     if ((object.waterfallFarIndexStart != 0) != waterfalls || !object.colorEligible || !MatchesView(ctx, object)) {
         return;
     }
@@ -759,20 +767,21 @@ void AppendForwardObject(RenderViewInputs& ctx, RenderPassOutputs& out, const Re
 }
 
 /// 指定の経路 (不透明か透明か) で描くメッシュ項目を集める。滝だけを描くときは、滝の物のリストだけを調べる。
-std::vector<MeshEntry> CollectForwardQueue(RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInputs& input, renderer::GeometryRoute route, bool waterfalls)
+std::vector<MeshEntry> CollectForwardQueue(const RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInputs& input, renderer::GeometryRoute route, bool waterfalls)
 {
     std::vector<MeshEntry> queue;
     const auto objects = input.Objects();
+    const ForwardQueueFilter filter{route, waterfalls};
     if (waterfalls) {
         for (const auto index : input.View().waterfallObjects) {
             if (index < objects.size()) {
-                AppendForwardObject(ctx, out, input, route, waterfalls, objects[index], queue);
+                AppendForwardObject(ctx, out, input, filter, objects[index], queue);
             }
         }
         return queue;
     }
     for (const auto& object : objects) {
-        AppendForwardObject(ctx, out, input, route, waterfalls, object, queue);
+        AppendForwardObject(ctx, out, input, filter, object, queue);
     }
     return queue;
 }
@@ -815,7 +824,7 @@ void SelectWaterfallLodRange(const RenderViewInputs& ctx, const RenderObject& ob
     }
 }
 
-void SubmitForwardRoute(RenderViewInputs& ctx, RenderPassOutputs& out, renderer::GeometryRoute route, bool waterfalls = false)
+void SubmitForwardRoute(const RenderViewInputs& ctx, RenderPassOutputs& out, renderer::GeometryRoute route, bool waterfalls = false)
 {
     // Forward 描画の指定の経路 (不透明か透明か) のメッシュを集め、並べ替えて提出する。
     // Deferred で描けない材質 (透明・特殊なシェーダー) は、GBuffer ではなくこの経路で、ライティングを材質のシェーダーが直接行う。
@@ -849,7 +858,7 @@ void SubmitForwardRoute(RenderViewInputs& ctx, RenderPassOutputs& out, renderer:
 }
 }
 
-void ExecuteDeferredForwardOpaquePass(RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteDeferredForwardOpaquePass(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // Deferred の流れの中で、GBuffer では描けない不透明物を HDR へ Forward 描画する。ライティング後に実行され、インスタンシングの物もここで描く。
     ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
@@ -858,7 +867,7 @@ void ExecuteDeferredForwardOpaquePass(RenderViewInputs& ctx, RenderPassOutputs& 
 }
 
 namespace {
-void ExecuteForwardTransparency(RenderViewInputs& ctx, RenderPassOutputs& out, bool waterfalls)
+void ExecuteForwardTransparency(const RenderViewInputs& ctx, RenderPassOutputs& out, bool waterfalls)
 {
     // 透明な物を HDR へ描く。毎回、カメラ・ライト・影の定数を最新にしてから提出する。滝を描くときは、滝があるときだけ実行する。
     if (waterfalls && SceneInput(ctx).View().waterfallObjects.empty()) {
@@ -874,13 +883,13 @@ void ExecuteForwardTransparency(RenderViewInputs& ctx, RenderPassOutputs& out, b
 }
 }
 
-void ExecuteForwardTransparentPass(RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteForwardTransparentPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 透明な物の Forward 描画パスの入口。滝以外を描く。
     ExecuteForwardTransparency(ctx, out, false);
 }
 
-void ExecuteDeferredForwardTransparentPass(RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteDeferredForwardTransparentPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // Deferred 描画での透明パスの入口。Forward と同じ処理を呼ぶ。
     ExecuteForwardTransparentPass(ctx, out);
@@ -920,7 +929,7 @@ void GBufferPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewIn
     RequestFiberGBufferPipelines(sink, ctx);
 }
 
-void GBufferPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void GBufferPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // パスの実行。通常メッシュを描いたあと、繊維 (Fiber) の描画も行う。
     // Forward の前段は ForwardOpaque と同じ物体を同じカメラで判定し直すので、カリング統計を数えない (数えると倍になる)。
@@ -944,7 +953,7 @@ void DeferredDepthCopyPass::RequestPipelines(PipelineRequestSink& sink, const Re
     RequestDrawPipeline(sink, ctx.handles.depthCopyShader, ctx.handles.defaultPSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
-void DeferredDepthCopyPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
+void DeferredDepthCopyPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // 深度の複写を実行する。
     ExecuteDeferredDepthCopyPass(ctx);
@@ -971,7 +980,7 @@ void DeferredForwardOpaquePass::RequestPipelines(PipelineRequestSink& sink, cons
     RequestInstanceForwardPipelines(sink, ctx);
 }
 
-void DeferredForwardOpaquePass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void DeferredForwardOpaquePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 不透明の Forward 描画を実行する。
     ExecuteDeferredForwardOpaquePass(ctx, out);
@@ -1005,7 +1014,7 @@ void ForwardTransparentPass::RequestPipelines(PipelineRequestSink& sink, const R
                         ctx.handles.particleSceneColorRT->Handle());
 }
 
-void ForwardTransparentPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void ForwardTransparentPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 透明な物の描画を実行する。
     ExecuteForwardTransparency(ctx, out, m_waterfalls);
@@ -1050,7 +1059,7 @@ void DeferredLightingPass::RequestPipelines(PipelineRequestSink& sink, const Ren
     }
 }
 
-void DeferredLightingPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void DeferredLightingPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // ライティングを実行する。
     ExecuteDeferredLightingPass(ctx, out, m_reflectionSource);

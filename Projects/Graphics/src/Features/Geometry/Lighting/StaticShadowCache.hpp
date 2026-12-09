@@ -18,8 +18,8 @@ namespace fbzz::renderer::shadow_detail {
 /// @param[in] casters 光源に近い順に並んだ caster。
 /// @param[in] cacheAtlas 静的深度を持つアトラス。
 /// @param[in] cascadeCount 方向光のカスケード数。
-/// @note ctx.staticShadowCache.cascadeMask が 0 なら何もしない。
-void UpdateStaticDirectionalShadowDepth(RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters,
+/// @note out.staticShadowCache.cascadeMask (ShadowPass が入力の値から決めた、このフレームに使うカスケード) が 0 なら何もしない。
+void UpdateStaticDirectionalShadowDepth(const RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters,
     ResourceHandle<RenderTargetTag> cacheAtlas, int cascadeCount);
 
 /// @brief 同じライト投影・同じ静的形状が入っているタイルだけを再利用する。
@@ -27,7 +27,7 @@ void UpdateStaticDirectionalShadowDepth(RenderViewInputs& ctx, RenderPassOutputs
 /// @param[in] views Spot / Point のビュー。
 /// @param[in,out] casters caster。バッファ版が取れない形状は punctualCache を落とす。
 /// @return 静的深度のテクスチャ。キャッシュを使えないときは無効なハンドル。
-ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderViewInputs& ctx, RenderPassOutputs& out,
+ResourceHandle<TextureTag> PrepareStaticPunctualDepth(const RenderViewInputs& ctx, RenderPassOutputs& out,
     std::span<const PunctualShadowView> views, std::vector<ShadowCaster>& casters);
 
 } // namespace fbzz::renderer::shadow_detail

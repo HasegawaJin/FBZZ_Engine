@@ -120,7 +120,7 @@ void DrawCollider(GameObject& go, T& collider,
 /// @brief 型 T を持つ全エンティティを描く。走査は PhysicsSystem と同じ Entity span から。
 /// @note 非アクティブな GO は物理が同期しないので描かない (消した壁のワイヤーが残らないように)。
 template<typename T>
-void DrawCollidersOfType(RenderViewInputs& ctx, const physics::ColliderDebugView& view)
+void DrawCollidersOfType(const RenderViewInputs& ctx, const physics::ColliderDebugView& view)
 {
     for (EntityID id : ctx.scene.GetEntities<T>()) {
         GameObject* go = ctx.scene.GetGameObject(id);
@@ -134,7 +134,7 @@ void DrawCollidersOfType(RenderViewInputs& ctx, const physics::ColliderDebugView
 
 /// @brief 車輪のタイヤ寸法と、有効なサスペンションのレイの範囲を描く。
 /// @param[in,out] ctx Scene View のシーンとデバッグ描画先。
-void DrawWheelColliders(RenderViewInputs& ctx)
+void DrawWheelColliders(const RenderViewInputs& ctx)
 {
     // 円柱のローカル +Y を、タイヤの車軸であるローカル +X に向ける。
     const auto axleRotation = math::Quaternion::FromAxisAngle(math::Vector3::FORWARD, -math::HALF_PI);
@@ -168,7 +168,7 @@ void DrawWheelColliders(RenderViewInputs& ctx)
 
 /// @brief 車輪以外のコライダーを既存の表示設定に従って描く。
 /// @param[in,out] ctx Scene View のシーン、表示設定、デバッグ描画先。
-void DrawStandardColliders(RenderViewInputs& ctx)
+void DrawStandardColliders(const RenderViewInputs& ctx)
 {
     // この視点を見るのは BVH コライダー (Mesh / Terrain) だけ。
     physics::ColliderDebugView view;
@@ -196,7 +196,7 @@ bool DebugCollidersPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.debugView.showColliders || ctx.debugView.showWheelColliders;
 }
 
-void DebugCollidersPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void DebugCollidersPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
 

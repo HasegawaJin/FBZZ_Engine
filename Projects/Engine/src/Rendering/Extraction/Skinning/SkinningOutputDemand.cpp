@@ -367,7 +367,7 @@ namespace {
 thread_local GpuOutputDemandState* s_gpuDemandState = nullptr;
 }
 
-GpuOutputDemandState* FindGpuOutputDemand(RenderViewInputs& context)
+GpuOutputDemandState* FindGpuOutputDemand(const RenderViewInputs& context)
 {
     auto* state = s_gpuDemandState;
     if (state && (&state->context != &context || state->cancelled || state->committed)) {
@@ -465,7 +465,7 @@ bool GpuOutputDemandState::Complete()
     return success;
 }
 
-bool NeedsCurrentOutput(RenderViewInputs& context, GameObject& object,
+bool NeedsCurrentOutput(const RenderViewInputs& context, GameObject& object,
     const SkinnedMeshRenderer& skin, const AnimatorComponent* animator)
 {
     // ベイク済みボーンやモーフ、表面の草描画が最新の変形を参照する場合は出力を省かない。

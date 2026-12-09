@@ -19,7 +19,7 @@ namespace fbzz::scene {
 namespace {
 
 /// @pre パイプラインの実行が終わるまで passCtx と scriptGizmoCapture は有効であること。
-void AppendUISelectionMask(RenderViewInputs& context)
+void AppendUISelectionMask(const RenderViewInputs& context)
 {
     const auto& ui = *context.uiOptions;
     const auto width = ui.viewportWidth > 0.0f ? ui.viewportWidth : static_cast<float>(context.outputWidth);
@@ -36,7 +36,7 @@ void AppendUISelectionMask(RenderViewInputs& context)
 namespace render_view_detail {
 
 renderer::ViewPipelineExtensions MakeViewPipelineExtensions(
-    RenderPipeline& pipeline, RenderViewInputs& context, renderer::DebugDrawCapture& gizmos,
+    RenderPipeline& pipeline, const RenderViewInputs& context, renderer::DebugDrawCapture& gizmos,
     const RenderSystemUIOptions* uiOptions)
 {
     renderer::ViewPipelineExtensions extensions;
@@ -57,7 +57,7 @@ renderer::ViewPipelineExtensions MakeViewPipelineExtensions(
     return extensions;
 }
 
-void AppendUISelectionMaskIfEnabled(RenderViewInputs& context)
+void AppendUISelectionMaskIfEnabled(const RenderViewInputs& context)
 {
     // 選択輪郭を描かないビューは SelectionMask 自体が走らないため、UI の有効条件だけを見る。
     const auto* ui = context.uiOptions;

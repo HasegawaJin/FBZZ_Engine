@@ -85,7 +85,7 @@ void AppendMaskedMeshObjects(GameObject& owner, fbzz::LayerMask cullingMask, boo
     }
 }
 
-void CollectViewObjectMasks(RenderViewInputs& context, const renderer::MeshRenderInputs& meshes,
+void CollectViewObjectMasks(const RenderViewInputs& context, const renderer::MeshRenderInputs& meshes,
     renderer::MeshViewInputs& meshInputs, uint64_t frameStamp)
 {
     constexpr float MINIMUM_MASK_VALUE = 0.02f;
@@ -121,7 +121,7 @@ void CollectViewObjectMasks(RenderViewInputs& context, const renderer::MeshRende
     }
 }
 
-void CollectViewEffectInputs(RenderViewInputs& context, renderer::RenderPassOutputs& out, renderer::EffectRenderInputs& effects)
+void CollectViewEffectInputs(const RenderViewInputs& context, renderer::RenderPassOutputs& out, renderer::EffectRenderInputs& effects)
 {
     {
         FBZZ_PROFILE_SCOPE("RenderSceneExtractor::CustomPost");

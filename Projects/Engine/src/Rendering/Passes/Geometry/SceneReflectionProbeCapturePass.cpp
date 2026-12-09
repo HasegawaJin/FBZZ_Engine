@@ -207,7 +207,7 @@ void MarkSurfaceCaptured(ReflectionProbeComponent& probe, uint64_t frame, float 
     probe.refreshRequested = false;
 }
 
-bool CaptureAndBake(RenderViewInputs& ctx, GameObject& owner, ReflectionProbeComponent& probe)
+bool CaptureAndBake(const RenderViewInputs& ctx, GameObject& owner, ReflectionProbeComponent& probe)
 {
     auto& h = ctx.handles;
     if (!h.skyShader.IsValid() || !h.skyVB.IsValid() || !h.skyIB.IsValid() || !h.skyCaptureFrameCB.IsValid()) {
@@ -251,7 +251,7 @@ bool CaptureAndBake(RenderViewInputs& ctx, GameObject& owner, ReflectionProbeCom
     return true;
 }
 
-void CaptureWithinBudget(RenderViewInputs& context, std::vector<CaptureCandidate>& candidates)
+void CaptureWithinBudget(const RenderViewInputs& context, std::vector<CaptureCandidate>& candidates)
 {
     if (candidates.empty() || !context.environmentResources || !context.renderInputs) {
         return;
@@ -291,7 +291,7 @@ void CaptureWithinBudget(RenderViewInputs& context, std::vector<CaptureCandidate
     }
 }
 
-ReflectionProbeComponent* SelectPublishedProbe(RenderViewInputs& context)
+ReflectionProbeComponent* SelectPublishedProbe(const RenderViewInputs& context)
 {
     // 更新成功・失敗の両方で、最後の公開結果から選ぶ。同距離なら Scene の登録順を保つ。
     ReflectionProbeComponent* selected = nullptr;
@@ -317,7 +317,7 @@ ReflectionProbeComponent* SelectPublishedProbe(RenderViewInputs& context)
 
 } // namespace
 
-void PrepareSurfaceCaptureMaterials(RenderViewInputs& context)
+void PrepareSurfaceCaptureMaterials(const RenderViewInputs& context)
 {
     auto& resources = context.resources;
     for (const auto id : context.scene.GetEntities<ReflectionProbeComponent>()) {
@@ -456,7 +456,7 @@ void ExecuteSurfaceCapturePass(RenderViewInputs& context, const renderer::Advanc
     }
 }
 
-ReflectionProbeComponent* ExecuteReflectionProbeCapturePass(RenderViewInputs& context)
+ReflectionProbeComponent* ExecuteReflectionProbeCapturePass(const RenderViewInputs& context)
 {
     const auto& owners = context.scene.GetEntities<ReflectionProbeComponent>();
     if (owners.empty()) {

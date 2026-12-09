@@ -56,7 +56,7 @@ DrawCall CompositeDraw(const RenderViewInputs& ctx)
 }
 }
 
-void ExecuteSSRPass(RenderViewInputs& ctx)
+void ExecuteSSRPass(const RenderViewInputs& ctx)
 {
     // SSR (スクリーンスペース・リフレクション。画面に映っているものだけを使った反射) パスの本体。
     // 画面にどう効くか: 床・水たまり・金属などに、周囲の景色が映り込む。画面の外にあるものは映らない。
@@ -192,7 +192,7 @@ void SSRPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs
     }
 }
 
-void SSRPass::Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&)
+void SSRPass::Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。結果テクスチャがこのパスで想定したものと違うときは何もしない。
     if (resources.Texture(resname::SSR_RESULT) != ctx.handles.ssrResult) {
@@ -223,7 +223,7 @@ void SSRResolvePass::RequestPipelines(PipelineRequestSink& sink, const RenderVie
     // 合成用の PSO を要求する。
     RequestCompositePipeline(sink, ctx);
 }
-void SSRResolvePass::Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&)
+void SSRResolvePass::Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // SSR の結果を HDR へ加算する。画素ごとの反射色を、すでにある明るさに足して映り込みを重ねる。
     // 合図が「SSR の計算は記録されていない」なら足さない (古い結果を重ねないため)。

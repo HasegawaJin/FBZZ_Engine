@@ -24,7 +24,7 @@ bool RigidBodyDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.debugView.showRigidBodies && !ctx.settings.selectedObjects.empty();
 }
 
-void RigidBodyDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void RigidBodyDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kVelocityColor = { 1.00f, 0.45f, 0.20f, 1.0f };
     constexpr math::Vector4 kAngularColor  = { 0.55f, 0.55f, 1.00f, 1.0f };

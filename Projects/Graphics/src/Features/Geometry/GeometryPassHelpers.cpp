@@ -205,7 +205,7 @@ bool ReadOccluderMesh(ResourceManager& resources, const RenderMeshItem& item, Oc
 }
 
 /// @brief 内接球のない静的メッシュから、CPU の色パスが描く面の深度を登録する。
-void RasterMeshOccluder(RenderViewInputs& ctx, const RenderObject& object, const RenderMeshItem& item,
+void RasterMeshOccluder(const RenderViewInputs& ctx, const RenderObject& object, const RenderMeshItem& item,
     const WorldBounds& bounds, ResourceHandle<ShaderTag> shader, OccluderMeshScratch& scratch)
 {
     // 内接球 (形状の内側にぴったり収まる球。無い形状もある) を持たない静的メッシュを、CPU 描画の深度画像へ三角形として直接書き込む (ラスタライズ)。
@@ -351,7 +351,7 @@ bool IsOpaqueOccluderObject(const RenderViewInputs& ctx, const RenderInputs& sce
 }
 
 /// @brief 遮蔽深度の描画に要るシェーダーと定数バッファを、無ければ作る。1 つでも欠けたら false。
-bool PrepareOccluderDepthResources(RenderViewInputs& ctx, MeshOcclusionResources& occlusion)
+bool PrepareOccluderDepthResources(const RenderViewInputs& ctx, MeshOcclusionResources& occlusion)
 {
     auto& resources = ctx.resources;
     if (!resources.Get(occlusion.opaqueOccluderDepthShader)) {
@@ -367,7 +367,7 @@ bool PrepareOccluderDepthResources(RenderViewInputs& ctx, MeshOcclusionResources
 }
 
 /// @brief オブジェクトが、見えていて画面上で十分大きい (遮蔽物にする価値がある) か。
-bool IsLargeVisibleOccluder(RenderViewInputs& ctx, const RenderObject& object, const PerFrameCB& frame)
+bool IsLargeVisibleOccluder(const RenderViewInputs& ctx, const RenderObject& object, const PerFrameCB& frame)
 {
     const auto bounds = RenderBounds(ctx, object);
     const auto clip = frame.viewProjection * math::Vector4{bounds.center, 1.0f};
@@ -382,7 +382,7 @@ bool IsLargeVisibleOccluder(RenderViewInputs& ctx, const RenderObject& object, c
 }
 
 /// @brief 項目 1 件の深度描画コールを組み立てる。深度に使えない項目なら false。
-bool BuildOccluderDraw(RenderViewInputs& ctx, MeshOcclusionResources& occlusion, const RenderObject& object,
+bool BuildOccluderDraw(const RenderViewInputs& ctx, MeshOcclusionResources& occlusion, const RenderObject& object,
                        const RenderMeshItem& item, DrawCall& draw)
 {
     auto& resources = ctx.resources;
@@ -430,7 +430,7 @@ bool BuildOccluderDraw(RenderViewInputs& ctx, MeshOcclusionResources& occlusion,
 
 } // namespace
 
-bool DrawOpaqueOccluderDepth(RenderViewInputs& ctx, RenderPassOutputs& out)
+bool DrawOpaqueOccluderDepth(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 大きな不透明物を、遮蔽判定に使う深度として先に描く (深度だけを書く簡易パス)。
     // GPU の遮蔽判定は深度の階層 (Hi-Z) を読むので、その元になる深度を、見える大きな物だけで先に作っておく。1 つでも描けたら真を返す。
@@ -526,7 +526,7 @@ namespace {
 /// @param[in,out] ctx 描画の文脈。OCCLUSION_MESH_ARGUMENTS の対応表を書く。
 /// @param[in] scene 描画データ。
 /// @param[out] candidates 集めた候補。
-void CollectMeshOcclusionCandidates(RenderViewInputs& ctx, const RenderInputs& scene,
+void CollectMeshOcclusionCandidates(const RenderViewInputs& ctx, const RenderInputs& scene,
                                     std::vector<MeshOcclusionCandidate>& candidates)
 {
     auto& occlusionArguments = ctx.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS);
@@ -560,7 +560,7 @@ void CollectMeshOcclusionCandidates(RenderViewInputs& ctx, const RenderInputs& s
 
 } // namespace
 
-void CullOccludedMeshes(RenderViewInputs& ctx, const GpuHiZ& hierarchy)
+void CullOccludedMeshes(const RenderViewInputs& ctx, const GpuHiZ& hierarchy)
 {
     // GPU のコンピュートシェーダーで、各メッシュが Hi-Z の深度に隠れているかを一括で判定する。
     // 候補を集めて GPU へ送り、判定結果 (描画引数) を GPU バッファに書かせる。この結果は、描画側が間接描画の引数として使う。
@@ -618,7 +618,7 @@ void CullOccludedMeshes(RenderViewInputs& ctx, const GpuHiZ& hierarchy)
     }
 }
 
-bool BindMeshOcclusionArguments(RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInputs& scene, size_t index,
+bool BindMeshOcclusionArguments(const RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInputs& scene, size_t index,
     ResourceHandle<StructuredBufferTag> arguments, DrawCall& draw)
 {
     // 遮蔽判定の結果 (描画引数) を、描画コールの間接引数として結び付ける。
@@ -748,7 +748,6 @@ void PrepareViewOcclusion(RenderViewInputs& ctx, OcclusionPasses passes)
     // フレームの描画準備で、ビューの遮蔽用の深度画像を作り直す。地形・メッシュの遮蔽物を CPU の低解像度深度へ書き、後続の可視判定がそれを使う。
     // 最後に「この準備は今のビューに有効」と記録する (IsViewOcclusionCurrent が参照する)。
     // 前回の準備結果を捨て、遮蔽器があって有効なときだけ続ける。
-    ctx.occlusionGpuRows = {};
     ctx.occlusionPrepared.scene.reset();
     ctx.occlusionPrepared.culler = nullptr;
     auto* const culler = ctx.occlusionCuller;
@@ -859,11 +858,11 @@ renderer::ResourceHandle<renderer::PipelineStateTag> GetOrCreateMaterialPSO(
     bool                       doubleSided,
     int32_t                    depthBias,
     float                      depthBiasSlope,
-    bool                       wireframe)
+    MaterialFillMode           fill)
 {
     // 材質の描画設定から、描画用 PSO を取得 (無ければ作成) する。
     // 両面描画はバックフェースカリングを無効化する。
-    const renderer::RasterizerMode raster = wireframe
+    const renderer::RasterizerMode raster = fill == MaterialFillMode::WIREFRAME
         ? (doubleSided ? renderer::RasterizerMode::WIREFRAME_NOCULL : renderer::RasterizerMode::WIREFRAME)
         : (doubleSided ? renderer::RasterizerMode::SOLID_NOCULL : renderer::RasterizerMode::SOLID);
     // 不透明なら深度テストと書き込みの両方を有効 (DEPTH_ON)、半透明などなら読み取りのみ (DEPTH_READ) にする。
@@ -947,7 +946,7 @@ ShadowConstantsCB MakeShadowConstants(const RenderViewInputs& ctx)
     return data;
 }
 
-void UpdateShadowConstants(RenderViewInputs& ctx)
+void UpdateShadowConstants(const RenderViewInputs& ctx)
 {
     // 作った影の定数を GPU の定数バッファへ書き込む。
     const auto data = MakeShadowConstants(ctx);
@@ -1023,7 +1022,7 @@ PunctualShadowConstantsCB MakePunctualShadowConstants(const RenderViewInputs& ct
     return data;
 }
 
-void UpdatePunctualShadowConstants(RenderViewInputs& ctx)
+void UpdatePunctualShadowConstants(const RenderViewInputs& ctx)
 {
     // 点光源の影の定数を GPU へ書き込む。定数バッファが作られていないなら何もしない。
     if (!ctx.handles.punctualShadowCB.IsValid()) {

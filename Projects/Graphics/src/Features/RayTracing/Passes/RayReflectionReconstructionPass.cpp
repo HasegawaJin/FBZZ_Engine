@@ -34,7 +34,7 @@ void RayReflectionReconstructionPass::Setup(PassBuilder& builder, const RenderVi
     }
 }
 
-void RayReflectionReconstructionPass::Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&)
+void RayReflectionReconstructionPass::Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&)
 {
     auto& state = m_state.reconstruction;
     const auto reject = [&]() {

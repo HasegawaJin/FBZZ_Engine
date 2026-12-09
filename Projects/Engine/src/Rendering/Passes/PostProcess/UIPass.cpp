@@ -13,7 +13,7 @@
 
 namespace fbzz::scene {
 
-void UIPass::Execute(renderer::PassResources&, RenderViewInputs& context, renderer::RenderPassOutputs&)
+void UIPass::Execute(renderer::PassResources&, const RenderViewInputs& context, renderer::RenderPassOutputs&)
 {
     const RenderSystemUIOptions* ui = context.uiOptions;
     if (!ui || !ui->enabled || !ui->context) {

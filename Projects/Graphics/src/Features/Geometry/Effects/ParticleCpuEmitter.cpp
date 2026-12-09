@@ -18,7 +18,7 @@ namespace {
 
 /// @brief 描画順の板のデータを、色と後続パスが参照するバッファへ 1 回だけ転送する。
 /// @return 資源の確保に失敗した場合は空の描画記録。
-ParticleViewDraws::Billboard UploadCpuParticleBillboards(RenderViewInputs& context,
+ParticleViewDraws::Billboard UploadCpuParticleBillboards(const RenderViewInputs& context,
     const RenderParticleInput& emitter, ParticleDrawRange particles, const math::Vector4& trailTint,
     ParticlePassScratch& scratch)
 {
@@ -60,7 +60,7 @@ ParticleViewDraws::Billboard UploadCpuParticleBillboards(RenderViewInputs& conte
 
 } // namespace
 
-void DrawCpuParticleEmitter(const RenderParticleInput& emitter, RenderViewInputs& context, RenderPassOutputs& out, ParticlePassScratch& scratch)
+void DrawCpuParticleEmitter(const RenderParticleInput& emitter, const RenderViewInputs& context, RenderPassOutputs& out, ParticlePassScratch& scratch)
 {
     // CPU シミュレーションの粒子エミッター 1 つを描く関数。描画順の決定 → 板のデータ転送 → (必要なら) 自己影の密度の描画 → 色の描画 → (必要なら) トレイルのリボンの描画の順で行う。
     // カメラの位置とソート方法に従って、描画順に並べた粒子を求める。粒子が 0 個なら何もしない。

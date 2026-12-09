@@ -746,7 +746,7 @@ void PrepareAdvancedConstants(RenderViewInputs& passCtx, RenderViewResources& vi
     viewTargets.previousOrthographic = IsOrthographicProjection(camera.m_projection);
 }
 
-void PrepareTaaProviderHistory(RenderViewInputs& context, RenderViewResources& view)
+void PrepareTaaProviderHistory(const RenderViewInputs& context, RenderViewResources& view)
 {
     // TAA の履歴が、前フレームから連続しているかを判定する。連続していなければ (描画方式・反射の有無・フレーム番号が飛んだ等) 履歴を捨てて、世代 (epoch) を進める。
     // 履歴を使う前に呼ばれる。連続していれば TAA の feedback (履歴をどれだけ混ぜるか) を設定に合わせて GPU へ書く。

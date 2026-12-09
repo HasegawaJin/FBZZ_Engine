@@ -70,6 +70,17 @@ struct MeshletGeometry {
     uint32_t clusterNodeOffsetBytes = 0; ///< blob 内のクラスター節点テーブル開始位置 [byte]。
 };
 
+/// @brief MeshletGeometryBuilder::Build へ渡す、頂点とインデックスのバイト列。
+struct MeshletBuildInput {
+    const uint8_t* vertexData = nullptr; ///< 頂点のバイト列。各頂点の先頭に位置の xyz 成分が並ぶ。
+    size_t vertexDataBytes = 0; ///< 頂点のバイト列の長さ [byte]。
+    uint32_t vertexCount = 0; ///< 頂点の数。
+    uint32_t vertexStride = 0; ///< 頂点間のバイト数。12 以上かつ 4 の倍数。
+    const uint8_t* indexData = nullptr; ///< リトルエンディアンの uint32 三角形インデックス列。
+    size_t indexDataBytes = 0; ///< インデックス列の長さ [byte]。
+    uint32_t indexCount = 0; ///< インデックス数。0 より大きい 3 の倍数。
+};
+
 /// @brief インデックス付き三角形ジオメトリを決定的な貪欲法で分割する。
 class MeshletGeometryBuilder {
 public:
@@ -80,16 +91,12 @@ public:
         std::span<const uint32_t> indices, MeshletClusterData& output);
 
     /// @brief 頂点 64 個・三角形 126 個以下の連続した meshlet を作る。
-    /// @param[in] vertexData 頂点のバイト列。各頂点の先頭に位置の xyz 成分が並ぶ。
-    /// @param[in] vertexStride 頂点間のバイト数。12 以上かつ 4 の倍数。
-    /// @param[in] indexData リトルエンディアンの uint32 三角形インデックス列。
-    /// @param[in] indexCount インデックス数。0 より大きい 3 の倍数。
+    /// @param[in] input 頂点とインデックスのバイト列。
+    /// @param[out] outBlob 作った meshlet のブロブ。
+    /// @param[out] outMeshletCount ブロブに含まれる meshlet の数。
     /// @return 不正・非有限・オーバーフロー・容量超過の入力なら false。出力は変更しない。
     /// @see https://github.com/microsoft/DirectXMesh/wiki/ComputeMeshlets «meshlet generation inputs and output streams»
-    [[nodiscard]] FBZZ_GRAPHICS_API static bool Build(const uint8_t* vertexData, size_t vertexDataBytes,
-                                    uint32_t vertexCount, uint32_t vertexStride,
-                                    const uint8_t* indexData, size_t indexDataBytes,
-                                    uint32_t indexCount,
+    [[nodiscard]] FBZZ_GRAPHICS_API static bool Build(const MeshletBuildInput& input,
                                     std::vector<uint8_t>& outBlob,
                                     uint32_t& outMeshletCount);
 };
@@ -112,18 +119,13 @@ class MeshletGeometryCache {
 public:
     /// @brief 元ハンドルの世代と内容バージョンが一致する間は blob を再利用する。
     /// @param[in,out] resources 入力バッファと生成したメッシュレットデータを所有する資源管理器。キャッシュミス時に読み込みや資源の確保に使う。
-    /// @param[in] vertexBuffer Raw SRV として読み取れる頂点バッファ。各頂点の先頭に位置の xyz 成分が並ぶ。
-    /// @param[in] indexBuffer CPU から読み取れる uint32 のインデックスバッファ。
+    /// @param[in] request 元の頂点バッファ (Raw SRV として読み取れ、各頂点の先頭に位置の xyz 成分が並ぶ)・インデックスバッファ (CPU から読める uint32)・個数・ストライド。terrainCones は false にする (地形は PrepareTerrain を使う)。
     /// @return 入力のメタデータ・CPU シャドウ・ジオメトリ・GPU 容量のいずれかが不正なら false。出力は変更しない。
     /// @pre 呼び出し側は、GPU 変形を伴わない静的ジオメトリを選ぶこと。
     /// @note キャッシュに当たったときはミラー済みのメタデータを使い、外れたときは CPU シャドウを読む前に ResourceManager と同期する。
     /// @note キャッシュする blob は件数とバイト数の予算で制限し、最も長く使われていないものから退避する。
     [[nodiscard]] FBZZ_GRAPHICS_API bool Prepare(ResourceManager& resources,
-                               ResourceHandle<BufferTag> vertexBuffer,
-                               ResourceHandle<BufferTag> indexBuffer,
-                               uint32_t vertexCount, uint32_t vertexStride,
-                               uint32_t indexCount, MeshletGeometry& outGeometry,
-                               const MeshletClusterData* clusters = nullptr, bool paged = false);
+                               const MeshletPrepareRequest& request, MeshletGeometry& outGeometry);
 
     /// @brief 選択した地形トポロジーを、保守的な幾何法線コーンとともにキャッシュする。
     /// @note 元の地形頂点バッファは、位置・法線・接線・UV の 44 バイトのレイアウトを使う。

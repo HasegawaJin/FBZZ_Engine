@@ -51,7 +51,7 @@ void RetainSkinningSource(renderer::ResourceManager& resources, const renderer::
     const std::vector<math::Matrix4>& matrices, AnimationSkinningCpuRow* trace);
 
 void RecordDeferredSkinningDispatches(renderer::ResourceManager& resources, uint32_t dispatches, uint64_t vertices);
-void AccumulateSkinningFrameStats(RenderViewInputs& context, renderer::RenderPassOutputs& out);
+void AccumulateSkinningFrameStats(const RenderViewInputs& context, renderer::RenderPassOutputs& out);
 
 }
 }

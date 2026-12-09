@@ -262,9 +262,7 @@ protected:
 
     bool Prepare(const MeshletTestGrid& grid, r::MeshletGeometry& geometry)
     {
-        return m_resources->Buffers().Meshlets().Prepare(*m_resources, grid.vertexBuffer, grid.indexBuffer,
-            static_cast<uint32_t>(grid.vertices.size()), sizeof(r::Vertex),
-            static_cast<uint32_t>(grid.indices.size()), geometry);
+        return m_resources->Buffers().Meshlets().Prepare(*m_resources, {.vertexBuffer = grid.vertexBuffer, .indexBuffer = grid.indexBuffer, .vertexCount = static_cast<uint32_t>(grid.vertices.size()), .vertexStride = sizeof(r::Vertex), .indexCount = static_cast<uint32_t>(grid.indices.size())}, geometry);
     }
 
     r::RenderMeshItem MakeRenderItem(const MeshletTestGrid& grid, bool cutout)
@@ -1291,9 +1289,7 @@ TEST_F(MeshletGeometryShaderTest, InvalidMeshletRangePreservesTheCallerIndexedFa
     const auto grid = Grid(16, 4);
     r::MeshletGeometry untouched;
     untouched.meshletCount = 0x1234u;
-    EXPECT_FALSE(m_resources->Buffers().Meshlets().Prepare(*m_resources, grid.vertexBuffer, grid.indexBuffer,
-        static_cast<uint32_t>(grid.vertices.size()), sizeof(r::Vertex),
-        static_cast<uint32_t>(grid.indices.size()) + 3u, untouched));
+    EXPECT_FALSE(m_resources->Buffers().Meshlets().Prepare(*m_resources, {.vertexBuffer = grid.vertexBuffer, .indexBuffer = grid.indexBuffer, .vertexCount = static_cast<uint32_t>(grid.vertices.size()), .vertexStride = sizeof(r::Vertex), .indexCount = static_cast<uint32_t>(grid.indices.size()) + 3u}, untouched));
     EXPECT_EQ(untouched.meshletCount, 0x1234u);
     const auto camera = Camera();
     const auto world = math::Matrix4::TRS({0, 0, 5}, math::Quaternion::Identity(), {1, 1, 1});

@@ -66,7 +66,7 @@ bool PublishCompletedBake(EnvironmentResources& env, ResourceManager& resources)
 }
 }
 
-void ExecuteSkyLightBakePass(RenderViewInputs& ctx)
+void ExecuteSkyLightBakePass(const RenderViewInputs& ctx)
 {
     // 空のキューブを畳み込み (IBL 用の拡散・鏡面テクスチャを作り) 、その結果を公開するパス。SkyCapture が撮った後に呼ばれる。
     // 畳み込みは重いので、このフレームの命令の末尾へ記録して実行する。

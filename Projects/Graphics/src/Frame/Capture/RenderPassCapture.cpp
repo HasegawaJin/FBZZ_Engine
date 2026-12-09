@@ -112,7 +112,7 @@ void RenderPassCapture::Begin(const std::vector<renderer::RenderGraphPass>& pass
     }
 }
 
-void RenderPassCapture::CollectImages(RenderViewInputs& ctx, const std::string& name,
+void RenderPassCapture::CollectImages(const RenderViewInputs& ctx, const std::string& name,
                                       std::vector<OutputInfo>& out) const
 {
     // リソース名 name が指す画像を集めて out に追加する。RT なら、カラー面 (複数ありうる) と、深度を持つなら深度面。ただのテクスチャならその 1 枚。
@@ -148,7 +148,7 @@ void RenderPassCapture::CollectImages(RenderViewInputs& ctx, const std::string& 
     }
 }
 
-bool RenderPassCapture::EnsurePreviewPipeline(RenderViewInputs& ctx)
+bool RenderPassCapture::EnsurePreviewPipeline(const RenderViewInputs& ctx)
 {
     // プレビュー描画に必要なシェーダーとパイプライン状態 (PSO) を、無ければ作る。両方そろっていれば true。
     // 使うときに初めて作るので、診断機能を使わない間はコストがかからない。
@@ -168,7 +168,7 @@ bool RenderPassCapture::EnsurePreviewPipeline(RenderViewInputs& ctx)
     return ctx.resources.Get(m_shader) && ctx.resources.Get(m_pipelineState);
 }
 
-bool RenderPassCapture::BlitPreview(RenderViewInputs& ctx, const OutputInfo& output,
+bool RenderPassCapture::BlitPreview(const RenderViewInputs& ctx, const OutputInfo& output,
                                     const ViewSettings& view,
                                     renderer::ResourceHandle<renderer::ConstantBufferTag>& constants,
                                     renderer::SizedRenderTarget& dst)
@@ -211,7 +211,7 @@ bool RenderPassCapture::BlitPreview(RenderViewInputs& ctx, const OutputInfo& out
     return ctx.commands.RenderDebugPreview(call, dst.Handle(), ctx.resources);
 }
 
-void RenderPassCapture::Capture(size_t graphIndex, RenderViewInputs& ctx)
+void RenderPassCapture::Capture(size_t graphIndex, const RenderViewInputs& ctx)
 {
     // 各パスの記録が終わるたびに呼ばれる (レンダーグラフの「パス完了」フック)。graphIndex は宣言順のパス番号。
     // 選択中のパスならその出力を保存し、最後に実行したパスなら、フレーム末尾のリソース一覧 (ギャラリー) を作る。
@@ -225,7 +225,7 @@ void RenderPassCapture::Capture(size_t graphIndex, RenderViewInputs& ctx)
     }
 }
 
-void RenderPassCapture::CapturePreview(size_t graphIndex, RenderViewInputs& ctx)
+void RenderPassCapture::CapturePreview(size_t graphIndex, const RenderViewInputs& ctx)
 {
     // 選択中のパスの出力画像を 1 枚選び、診断用の RT へ描き写す。
     // 流れ: パスの情報を探す → パスが触るリソースから画像を集める (書き込み先を先に) → 出力を決める → パイプラインを用意 → ブリット。
@@ -301,7 +301,7 @@ void RenderPassCapture::CapturePreview(size_t graphIndex, RenderViewInputs& ctx)
     }
 }
 
-void RenderPassCapture::CaptureGallery(RenderViewInputs& ctx)
+void RenderPassCapture::CaptureGallery(const RenderViewInputs& ctx)
 {
     // フレーム末尾の状態で、すべてのリソースの画像を小さなタイル (サムネイル) にして一覧 (ギャラリー) を作る。
     // ついでに、パスが「宣言」していないのに実体があるリソース、宣言があるのに実体が無いリソースなど、宣言の食い違いも見つけてタイルに印を付ける

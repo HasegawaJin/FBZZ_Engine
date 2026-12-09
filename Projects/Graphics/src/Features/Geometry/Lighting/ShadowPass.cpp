@@ -59,7 +59,7 @@ struct ShadowViewPlan {
 /// 点光源・スポットのアトラスと、方向光のアトラスの深度をクリアして始める。
 /// Spot / Point のスロットの割り当てはフレームごとに変わる (カメラが動けば近い順が入れ替わる) ため、前フレームの深度が
 /// 残っていると割り当て直後の 1 フレームだけ別ライトの遮蔽を引いてしまう。方向光側もクリアしないと前フレームの影が残る。
-void ClearShadowAtlases(RenderViewInputs& ctx, bool hasPunctualAtlas, ResourceHandle<RenderTargetTag> shadowAtlas)
+void ClearShadowAtlases(const RenderViewInputs& ctx, bool hasPunctualAtlas, ResourceHandle<RenderTargetTag> shadowAtlas)
 {
     if (hasPunctualAtlas) {
         ctx.commands.SetRenderTarget(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP), ctx.resources);
@@ -72,8 +72,8 @@ void ClearShadowAtlases(RenderViewInputs& ctx, bool hasPunctualAtlas, ResourceHa
 /// 影を落とす物体 (caster) を、静的メッシュ → スキンメッシュの順に同じ collector で集める。
 /// 空間クエリ (空間分割による絞り込み) が使える場合は、影の候補をそれで絞ってから収集し、使えない場合はすべての物体から集める。
 /// 集めた caster が持つメッシュ項目へのポインターは提出が終わるまで同じシーンを指すので、戻り値のスナップショットを呼び出し側が保持する。
-std::shared_ptr<const RenderInputs> CollectShadowCasters(RenderViewInputs& ctx, uint32_t directionalUpdateMask,
-    const math::Matrix4& sortView, uint32_t bakedCascadeBit, std::vector<ShadowCaster>& casters)
+std::shared_ptr<const RenderInputs> CollectShadowCasters(const RenderViewInputs& ctx, uint32_t directionalUpdateMask,
+    const math::Matrix4& sortView, uint32_t bakedCascadeBit, uint32_t staticCascadeMask, std::vector<ShadowCaster>& casters)
 {
     std::shared_ptr<const RenderInputs> spatialSnapshot;
     spatial_detail::CandidateBatch candidates;
@@ -82,7 +82,7 @@ std::shared_ptr<const RenderInputs> CollectShadowCasters(RenderViewInputs& ctx, 
         spatialSnapshot = candidates.snapshot;
     }
     const auto* validCandidates = candidates.snapshot ? &candidates : nullptr;
-    const ShadowCasterCollector collector(ctx, directionalUpdateMask, sortView, validCandidates, bakedCascadeBit);
+    const ShadowCasterCollector collector(ctx, directionalUpdateMask, sortView, validCandidates, bakedCascadeBit, staticCascadeMask);
     collector.CollectStatic(casters);
     collector.CollectSkinned(casters);
     // 光源に近い順。Hi-Z が後続の遮蔽フラグメントを捨てられるようにする。
@@ -94,7 +94,7 @@ std::shared_ptr<const RenderInputs> CollectShadowCasters(RenderViewInputs& ctx, 
 }
 
 /// 更新するカスケードと、点光源・スポットの面を、描くビューの配列へ集める。更新しないカスケードは前フレームの影をそのまま使う。
-void GatherShadowViews(RenderViewInputs& ctx, const RenderPassOutputs& out, const ShadowViewPlan& plan, ShadowViewSet& set)
+void GatherShadowViews(const RenderViewInputs& ctx, const RenderPassOutputs& out, const ShadowViewPlan& plan, ShadowViewSet& set)
 {
     const auto& cache = out.staticShadowCache;
     set.localViewCount = plan.localViewCount;
@@ -124,7 +124,7 @@ void GatherShadowViews(RenderViewInputs& ctx, const RenderPassOutputs& out, cons
 
 /// 影パス 1 回の描画の実行役。GPU での可視判定の準備と起動、Hi-Z の有効判定、タイルの描画を、同じ状態を共有して行う。
 struct ShadowPassRun {
-    RenderViewInputs& ctx;                              ///< 描画の文脈。
+    const RenderViewInputs& ctx;                              ///< 描画の文脈。
     RenderPassOutputs& out;                              ///< 統計と静的影キャッシュの結果の書き込み先。
     ShadowViewSet& set;                                  ///< 描くビューの集合。
     const std::vector<ShadowCaster>& casters;            ///< 収集済みの caster。
@@ -264,10 +264,11 @@ struct StaticShadowInputs {
     uint32_t bakedCascadeBit = 0;  ///< ベイク済みの静的メッシュを含むカスケードのビット。
     ResourceHandle<RenderTargetTag> cacheAtlas;  ///< 静的キャッシュのアトラス。
     ResourceHandle<TextureTag> staticDepth;  ///< 静的キャッシュの深度テクスチャ。使えなければ空。
+    uint32_t cascadeMask = 0;  ///< このフレームに静的キャッシュを使うカスケードのビット。使えないときは 0。
 };
 
 /// @brief ベイク済みの深度と静的キャッシュを、このフレームに使えるかを判定する。使えなければ静的キャッシュのカスケードを空にする。
-StaticShadowInputs ResolveStaticShadowInputs(RenderViewInputs& ctx, ResourceHandle<RenderTargetTag> shadowAtlas,
+StaticShadowInputs ResolveStaticShadowInputs(const RenderViewInputs& ctx, ResourceHandle<RenderTargetTag> shadowAtlas,
     bool needDirectional, int cascadeCount)
 {
     auto& resources = ctx.resources;
@@ -281,7 +282,7 @@ StaticShadowInputs ResolveStaticShadowInputs(RenderViewInputs& ctx, ResourceHand
     inputs.bakedCascadeIndex = restoreStaticDepth ? static_cast<size_t>(cascadeCount - 1) : SIZE_MAX;
     inputs.bakedCascadeBit = restoreStaticDepth && baked.includesStaticMeshes ? (1u << inputs.bakedCascadeIndex) : 0u;
     // 静的な影のキャッシュ (動かない物体の影を毎フレーム描き直さずに済ませる仕組み)。
-    auto& cache = ctx.staticShadowCache;
+    const auto& cache = ctx.staticShadowCache;
     inputs.cacheAtlas = cache.atlas.IsValid() ? ctx.Res().Target(resname::STATIC_SHADOW_MAP) : ResourceHandle<RenderTargetTag>{};
     inputs.staticDepth = inputs.cacheAtlas.IsValid() && inputs.cacheAtlas == cache.atlas && inputs.cacheAtlas != shadowAtlas
         ? resources.RenderTargets().GetDepthTexture(inputs.cacheAtlas) : ResourceHandle<TextureTag>{};
@@ -290,14 +291,12 @@ StaticShadowInputs ResolveStaticShadowInputs(RenderViewInputs& ctx, ResourceHand
     const bool useStaticCache = needDirectional && cache.cascadeMask != 0 && resources.Get(inputs.staticDepth)
         && resources.Get(h.depthCopyShader) && resources.Get(h.shadowShader) && resources.Get(h.defaultPSO)
         && resources.Get(h.frameCB) && resources.Get(h.objectCB) && ctx.info.GetCapabilities().depthRegionClear;
-    if (!useStaticCache) {
-        cache.cascadeMask = 0;
-    }
+    inputs.cascadeMask = useStaticCache ? cache.cascadeMask : 0;
     return inputs;
 }
 } // namespace
 
-void ExecuteShadowPass(RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteShadowPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 影 (シャドウマップ) を作るパスの本体。描画の流れでは、ライティングで影を読むより前に毎フレーム 1 回呼ばれる。
     // シャドウマップは「光の側から見た深度 (距離) の絵」で、後のライティングで「この点は光から遮られているか」を調べるのに使う。
@@ -347,6 +346,8 @@ void ExecuteShadowPass(RenderViewInputs& ctx, RenderPassOutputs& out)
     const auto staticDepth = staticInputs.staticDepth;
     const size_t bakedCascadeIndex = staticInputs.bakedCascadeIndex;
     const uint32_t bakedCascadeBit = staticInputs.bakedCascadeBit;
+    // 静的キャッシュを使うカスケードは、入力ではなく出力へ置く。以降の収集と更新はこの値を読む。
+    out.staticShadowCache.cascadeMask = staticInputs.cascadeMask;
 
     // caster の収集はフレームに 1 回だけ
     // シーン走査・GetComponent・bounds 計算・ソートはカスケード間で共有できる。カスケード
@@ -357,7 +358,7 @@ void ExecuteShadowPass(RenderViewInputs& ctx, RenderPassOutputs& out)
     casters.clear();
     // 並び順はカスケードによらず同じなので、ソート基準はカスケード 0 の view でよい。
     // 戻り値のスナップショットは、途中でリソースのフック (コールバック) が別のスナップショットを公開しても元のデータを指し続けるよう、提出が終わるまで持つ。
-    const auto spatialSnapshot = CollectShadowCasters(ctx, directionalUpdateMask, ctx.Lighting().shadowCascades[0].view, bakedCascadeBit, casters);
+    const auto spatialSnapshot = CollectShadowCasters(ctx, directionalUpdateMask, ctx.Lighting().shadowCascades[0].view, bakedCascadeBit, staticInputs.cascadeMask, casters);
     (void)spatialSnapshot;
 
     // 方向光の影をインスタンス描画 (同じメッシュを 1 回の命令でまとめて描く) するための並び順。CPU 描画かつ GPU インスタンシングが有効なときだけ作る。
@@ -402,7 +403,7 @@ void ShadowPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
     }
 }
 
-void ShadowPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void ShadowPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // パス実行の入口。実処理は ExecuteShadowPass に任せる。
     ExecuteShadowPass(ctx, out);

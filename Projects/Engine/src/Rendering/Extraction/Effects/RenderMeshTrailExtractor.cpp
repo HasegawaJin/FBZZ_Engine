@@ -109,7 +109,7 @@ void HistoricalSkinBounds(const MeshTrailSample& sample, const renderer::Mesh& m
     input.boundsRadius = (high - low).Length() * 0.5f;
 }
 void ExtractStaticSample(MeshTrailComponent& trail, MeshTrailSample& sample, MeshRenderer& meshRenderer,
-    RenderViewInputs& context, float currentTime, const TrailMaterialBinding* material,
+    const RenderViewInputs& context, float currentTime, const TrailMaterialBinding* material,
     renderer::EffectRenderInputs& output, uint32_t layer) {
     if (!meshRenderer.enabled || !meshRenderer.lodVisible || !meshRenderer.mesh || meshRenderer.mesh->isSkinned || !meshRenderer.mesh->vertexBuffer.IsValid() || !meshRenderer.mesh->indexBuffer.IsValid()) {
         return;
@@ -135,7 +135,7 @@ void ExtractStaticSample(MeshTrailComponent& trail, MeshTrailSample& sample, Mes
     output.meshTrails.push_back(std::move(input));
 }
 void ExtractSkinnedSample(MeshTrailComponent& trail, MeshTrailSample& sample, SkinnedMeshRenderer& skinnedRenderer,
-    RenderViewInputs& context, float currentTime, const TrailMaterialBinding* material,
+    const RenderViewInputs& context, float currentTime, const TrailMaterialBinding* material,
     renderer::EffectRenderInputs& output, uint32_t layer) {
     if (!skinnedRenderer.enabled || !skinnedRenderer.lodVisible || !skinnedRenderer.model) {
         return;
@@ -170,7 +170,7 @@ void ExtractSkinnedSample(MeshTrailComponent& trail, MeshTrailSample& sample, Sk
 }
 
 void ExtractMeshParticleSamples(GameObject& owner, MeshTrailComponent& trail, const ParticleEmitter& emitter,
-    RenderViewInputs& context, float currentTime, const TrailMaterialBinding* material, renderer::EffectRenderInputs& output)
+    const RenderViewInputs& context, float currentTime, const TrailMaterialBinding* material, renderer::EffectRenderInputs& output)
 {
     auto* mesh = owner.GetComponent<MeshRenderer>();
     if (mesh == nullptr) {
@@ -213,7 +213,7 @@ void ExtractMeshParticleSamples(GameObject& owner, MeshTrailComponent& trail, co
 
 } // namespace
 
-void CollectMeshTrailInputs(RenderViewInputs& context, renderer::EffectRenderInputs& output)
+void CollectMeshTrailInputs(const RenderViewInputs& context, renderer::EffectRenderInputs& output)
 {
     auto& resources = context.resources;
     auto& cache = BeginMeshTrailMaterialPass(context.scene, resources);

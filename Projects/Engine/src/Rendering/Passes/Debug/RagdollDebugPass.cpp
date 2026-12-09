@@ -42,7 +42,7 @@ bool RagdollDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.debugView.showRagdoll;
 }
 
-void RagdollDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void RagdollDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     const auto entities = ctx.scene.GetEntities<RagdollComponent>();
     if (entities.empty()) {

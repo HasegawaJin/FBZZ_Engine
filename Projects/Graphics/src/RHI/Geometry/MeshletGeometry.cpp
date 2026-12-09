@@ -759,15 +759,12 @@ bool MeshletGeometryBuilder::BuildClusters(std::span<const SkinnedVertex> vertic
 }
 
 // クラスターなし・地形の円錐なしの、通常の meshlet ブロブを作る入口。実体は BuildMeshlets。
-bool MeshletGeometryBuilder::Build(const uint8_t* vertexData, size_t vertexDataBytes,
-                                   uint32_t vertexCount, uint32_t vertexStride,
-                                   const uint8_t* indexData, size_t indexDataBytes,
-                                   uint32_t indexCount,
+bool MeshletGeometryBuilder::Build(const MeshletBuildInput& input,
                                    std::vector<uint8_t>& outBlob,
                                    uint32_t& outMeshletCount)
 {
-    const MeshletSource source{vertexData, vertexDataBytes, vertexCount, vertexStride, indexData,
-        indexDataBytes, indexCount, false, {}};
+    const MeshletSource source{input.vertexData, input.vertexDataBytes, input.vertexCount, input.vertexStride,
+        input.indexData, input.indexDataBytes, input.indexCount, false, {}};
     return BuildMeshlets(source, outBlob, outMeshletCount);
 }
 
@@ -793,15 +790,12 @@ size_t MeshletGeometryCache::InputKeyHash::operator()(const InputKey& key) const
 
 // 通常のメッシュ用に、meshlet のブロブを用意する (すでにキャッシュにあればそれを返す)。描画の準備段階で呼ぶ。
 bool MeshletGeometryCache::Prepare(ResourceManager& resources,
-                                   ResourceHandle<BufferTag> vertexBuffer,
-                                   ResourceHandle<BufferTag> indexBuffer,
-                                   uint32_t vertexCount, uint32_t vertexStride,
-                                   uint32_t indexCount, MeshletGeometry& outGeometry,
-                                   const MeshletClusterData* clusters, bool paged)
+                                   const MeshletPrepareRequest& request, MeshletGeometry& outGeometry)
 {
-    const MeshletPrepareRequest request{vertexBuffer, indexBuffer, vertexCount, vertexStride,
-        indexCount, false, clusters, paged};
-    return PrepareImpl(resources, request, outGeometry);
+    // 通常のメッシュは法線コーンを持たない形式で作る。呼び出し側が terrainCones を立てていても、通常の形式として扱う。
+    MeshletPrepareRequest normalRequest = request;
+    normalRequest.terrainCones = false;
+    return PrepareImpl(resources, normalRequest, outGeometry);
 }
 
 // 地形用に meshlet を用意する。頂点数はバッファの大きさと固定のストライドから逆算し、法線の円錐も作る。

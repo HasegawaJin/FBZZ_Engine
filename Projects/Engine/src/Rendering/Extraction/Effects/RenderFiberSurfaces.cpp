@@ -37,7 +37,7 @@ bool HasFiberSurface(GameObject& owner, fbzz::LayerMask mask)
 }
 
 void CollectFiberSurfaces(GameObject& owner, const FiberComponent& fiber, float fiberPadding,
-    FiberResources& cache, RenderViewInputs& context, std::vector<FiberSurface>& surfaces)
+    FiberResources& cache, const RenderViewInputs& context, std::vector<FiberSurface>& surfaces)
 {
     auto& resources = context.resources;
     surfaces.clear();

@@ -667,8 +667,8 @@ struct Surface {
                 lighting.constantEnvironmentRadiance = testCase.constantEnvironmentRadiance;
                 lighting.glassEnabled = true;
             }
-            renderer::RayReflectionPass trace(gpu, renderer::RayTracingView(view).reflection.constants, renderer::RayTracingShared(shared).reflectionShader,
-                false, lighting, &reconstruction);
+            renderer::RayReflectionPass trace({.scene = gpu, .constants = renderer::RayTracingView(view).reflection.constants,
+                .shader = renderer::RayTracingShared(shared).reflectionShader, .lighting = lighting, .reconstruction = &reconstruction});
             renderer::PassBuilder builder;
             trace.Setup(builder, context);
             renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), trace.Name(), &context.outsideGraphBlackboard);

@@ -35,7 +35,7 @@ struct ParticlePassScratch {
 /// @param[in,out] dc 束縛を足す描画呼び出し。
 /// @param[in] emitter 材質の設定と six-way テクスチャを持つエミッター。
 /// @param[in,out] ctx ビューの資源ハンドル。
-void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, RenderViewInputs& ctx);
+void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, const RenderViewInputs& ctx);
 
 /// @brief 色パスで使った束縛を、後続パスへ渡す記録の形で読み出す。
 /// @param[in] emitter 束縛を持つエミッター。
@@ -63,7 +63,7 @@ void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, Rend
 /// @param[in] sceneColor 歪みシェーダーへ渡す HDR 退避画像。
 /// @param[in,out] context ビューの文脈。
 void BindParticleColorInputs(DrawCall& draw, const RenderParticleInput& emitter,
-    ResourceHandle<TextureTag> sceneColor, RenderViewInputs& context);
+    ResourceHandle<TextureTag> sceneColor, const RenderViewInputs& context);
 
 /// @brief ブラックボードの粒子描画記録が、現在のビュー・フレーム・資源世代のものか。
 /// @param[in] ctx 記録を読むビューの文脈。
@@ -81,13 +81,13 @@ void BindParticleColorInputs(DrawCall& draw, const RenderParticleInput& emitter,
 /// @brief 屈折元として HDR を退避用の RT へコピーする。
 /// @param[in,out] context ビューの文脈。
 /// @return 退避した画像。退避先やシェーダーが用意できなければ無効なハンドル。
-ResourceHandle<TextureTag> CaptureParticleSceneColor(RenderViewInputs& context);
+ResourceHandle<TextureTag> CaptureParticleSceneColor(const RenderViewInputs& context);
 
 /// @brief 屈折する材質のとき、回数の上限まで HDR を取り直す。
 /// @param[in] emitter 屈折の有無を持つエミッター。
 /// @param[in,out] context ビューの文脈。
 /// @param[in,out] scratch 取り直し回数と退避画像を保持する作業領域。
-void RecaptureDistortionSource(const RenderParticleInput& emitter, RenderViewInputs& context, ParticlePassScratch& scratch);
+void RecaptureDistortionSource(const RenderParticleInput& emitter, const RenderViewInputs& context, ParticlePassScratch& scratch);
 
 /// @brief SizedRenderTarget::Ensure(..., 1) が作る描画先と同じ構成。描画先が後から作られるパスの PSO 要求に使う。
 [[nodiscard]] PipelineTargetLayout DefaultColorTargetLayout();
@@ -96,7 +96,7 @@ void RecaptureDistortionSource(const RenderParticleInput& emitter, RenderViewInp
 /// @param[in,out] ctx ビューの文脈。
 /// @param[in,out] inoutClearedThisPass このパスでクリア済みなら true。クリアしたら true にする。
 /// @return 自己影を描ける資源が揃っていれば true。
-bool PrepareParticleSelfShadowTarget(RenderViewInputs& ctx, bool& inoutClearedThisPass);
+bool PrepareParticleSelfShadowTarget(const RenderViewInputs& ctx, bool& inoutClearedThisPass);
 
 /// @brief 1 エミッターぶんの密度を光源側 RT へ積む。
 /// @param[in] emitter 密度を積むエミッター。
@@ -104,13 +104,13 @@ bool PrepareParticleSelfShadowTarget(RenderViewInputs& ctx, bool& inoutClearedTh
 /// @param[in] vertexBuffer 色パスと同じ板の頂点バッファ。
 /// @param[in,out] ctx ビューの文脈。
 void AccumulateParticleSelfShadowDensity(const RenderParticleInput& emitter, int quadCount,
-    ResourceHandle<BufferTag> vertexBuffer, RenderViewInputs& ctx);
+    ResourceHandle<BufferTag> vertexBuffer, const RenderViewInputs& ctx);
 
 /// @brief 1 エミッターぶんの per-particle Trail を、連続した帯 (リボン) として描く。
 /// @param[in] emitter 色・幅・テクスチャを持つエミッター。
 /// @param[in] particles 描画順の粒子。
 /// @param[in,out] ctx ビューの文脈。
-void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRange particles, RenderViewInputs& ctx, RenderPassOutputs& out);
+void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRange particles, const RenderViewInputs& ctx, RenderPassOutputs& out);
 
 /// @brief GPU エミッター 1 つを進め、必要なら描く。
 /// @param[in] emitter 対象のエミッター。
@@ -118,12 +118,12 @@ void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRa
 /// @param[in,out] ctx ビューの文脈。
 /// @param[in] drawVisible false なら粒子プールを進めるだけで描かない。
 void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTag> sceneColor,
-    RenderViewInputs& ctx, RenderPassOutputs& out, bool drawVisible = true);
+    const RenderViewInputs& ctx, RenderPassOutputs& out, bool drawVisible = true);
 
 /// @brief CPU エミッター 1 つの板を組み、自己影・色パス・リボンの順に描く。
 /// @param[in] emitter 対象のエミッター。
 /// @param[in,out] context ビューの文脈。
 /// @param[in,out] scratch 描画順・頂点の作業領域。
-void DrawCpuParticleEmitter(const RenderParticleInput& emitter, RenderViewInputs& context, RenderPassOutputs& out, ParticlePassScratch& scratch);
+void DrawCpuParticleEmitter(const RenderParticleInput& emitter, const RenderViewInputs& context, RenderPassOutputs& out, ParticlePassScratch& scratch);
 
 } // namespace fbzz::renderer::particle_draw

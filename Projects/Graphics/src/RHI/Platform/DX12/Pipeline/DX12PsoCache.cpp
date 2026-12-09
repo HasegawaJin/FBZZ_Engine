@@ -615,7 +615,7 @@ void DX12PsoCache::ResetLateBuildStats()
 }
 
 // 探して、なければその場で作る。描画中に作ると処理が一瞬止まるので、作ったパスは数えて警告を出す。
-ID3D12PipelineState* DX12PsoCache::GetOrBuildNow(const GraphicsPipelineInputs& inputs)
+ID3D12PipelineState* DX12PsoCache::GetOrCreate(const GraphicsPipelineInputs& inputs)
 {
     // 旧経路: 探して無ければその場で作る。作ったパスを数えて、移行の残りを見つけられるようにする。
     const auto build = [this](const Key&, const GraphicsPipelineInputs& request,
@@ -628,22 +628,6 @@ ID3D12PipelineState* DX12PsoCache::GetOrBuildNow(const GraphicsPipelineInputs& i
                       m_diagnosticPassName.c_str());
     }
     return result.pipeline ? result.pipeline->Get() : nullptr;
-}
-
-// 通常の描画用 PSO を取得 (なければ作成) する。
-ID3D12PipelineState* DX12PsoCache::GetOrCreate(
-    const DX12Shader& shader, const PipelineStateDesc& state, PrimitiveTopology topology,
-    DXGI_FORMAT renderTargetFormat, uint32_t renderTargetCount, bool reversedZ, bool withStencil)
-{
-    return GetOrBuildNow({&shader, state, topology, renderTargetFormat, renderTargetCount, reversedZ, withStencil, false});
-}
-
-// メッシュシェーダー用の PSO を取得 (なければ作成) する。
-ID3D12PipelineState* DX12PsoCache::GetOrCreateMesh(
-    const DX12Shader& shader, const PipelineStateDesc& state, PrimitiveTopology topology,
-    DXGI_FORMAT renderTargetFormat, uint32_t renderTargetCount, bool reversedZ, bool withStencil)
-{
-    return GetOrBuildNow({&shader, state, topology, renderTargetFormat, renderTargetCount, reversedZ, withStencil, true});
 }
 
 // コンピュートシェーダー用の PSO を取得 (なければ作成) する。コンピュートは描画状態を持たないので、キーはシェーダーだけ。

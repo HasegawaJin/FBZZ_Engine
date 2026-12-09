@@ -125,7 +125,7 @@ bool WaterDrawResources::IsDefaultAppearance(ResourceManager& resources, Resourc
     return cached->second;
 }
 
-void WaterDrawResources::UpdateCamera(RenderViewInputs& ctx, const Camera* cameraOverride) const
+void WaterDrawResources::UpdateCamera(const RenderViewInputs& ctx, const Camera* cameraOverride) const
 {
     // 水面のシェーダーに渡すカメラの定数 (ビュー・射影行列、逆行列、位置、クリップ距離など) を作って書き込む。メインのカメラとは別のカメラ (広域の媒質アトラスなど) を渡すこともできる。
     const Camera& camera = cameraOverride ? *cameraOverride : ctx.camera;

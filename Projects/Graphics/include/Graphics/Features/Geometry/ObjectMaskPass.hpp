@@ -14,7 +14,7 @@ public:
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
     FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
     FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs&) override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override;
 private:
     int m_loggedLive = -1; ///< 最後にログへ出した live マスク申告数。内訳が変わったときだけ 1 行出すための記録。
     int m_loggedResolved = -1; ///< 最後にログへ出した解決済みグループ数。

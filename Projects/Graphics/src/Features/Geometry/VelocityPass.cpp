@@ -58,7 +58,7 @@ bool SameMatrix(const math::Matrix4& a, const math::Matrix4& b)
 
 /// @brief 速度パスの共通入力。
 struct VelocityScope {
-    RenderViewInputs& ctx; ///< 描画の文脈。
+    const RenderViewInputs& ctx; ///< 描画の文脈。
     RenderPassOutputs& out; ///< 統計と提出数の書き込み先。
     const RenderInputs& input; ///< 描画データ。
     ResourceHandle<PipelineStateTag> opaquePSO; ///< 不透明の描画設定。
@@ -186,7 +186,7 @@ void DrawSkinnedVelocityItems(const VelocityScope& scope, const RenderObject& ob
 
 } // namespace
 
-void ExecuteVelocityPass(RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteVelocityPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 速度パス。各画素が前フレームからどれだけ画面上を動いたか (速度ベクトル) を、専用のテクスチャへ書く。
     // TAA (時間方向のアンチエイリアス) やモーションブラーが、この速度を読んで前フレームの画素を探す。本描画の後に実行される。
@@ -315,7 +315,7 @@ void VelocityPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewI
     }
 }
 
-void VelocityPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void VelocityPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 速度パスを実行する。
     ExecuteVelocityPass(ctx, out);

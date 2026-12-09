@@ -19,7 +19,7 @@ public:
     /// @param[in] handles コピーに使うシェーダーを持つ水面描画資源。
     /// @return 作業 RT が無いなど、写せなければ false。
     /// @note 呼び出し後は描画先が深度作業 RT のままなので、呼び出し側が HDR へ戻す。
-    [[nodiscard]] bool Capture(RenderViewInputs& ctx, const WaterDrawResources& handles);
+    [[nodiscard]] bool Capture(const RenderViewInputs& ctx, const WaterDrawResources& handles);
 
     /// @brief 写したシーン色。コピーのシェーダーが無いと無効。
     [[nodiscard]] ResourceHandle<TextureTag> Color() const { return m_color; }

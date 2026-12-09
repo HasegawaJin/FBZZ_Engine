@@ -159,7 +159,7 @@ bool AccumulatePatchMaxHeight(const NearPatchSource& source, int lod, const Near
     return true;
 }
 
-bool NearPlaneAboveTerrainHeightField(RenderViewInputs& ctx, const TerrainHeightFieldProof& proof, const NearFootprint& footprint)
+bool NearPlaneAboveTerrainHeightField(const RenderViewInputs& ctx, const TerrainHeightFieldProof& proof, const NearFootprint& footprint)
 {
     // カメラの近クリップ面 (これより手前は描かれない面) の範囲が、地形の表面より確実に上にあるかを調べる。上にあれば、カメラは地形の中に潜っていないので、地形を遮蔽物として使ってよい。
     // 近クリップ面の XZ の範囲に重なる地形の三角形をすべて調べ、その高さの最大値より、近クリップ面の最下点が上かを返す。調べきれないときは、安全側として偽を返す。
@@ -297,7 +297,7 @@ bool ComputeEyeRange(const math::Vector3& camera, const TerrainVolume& bounds, c
 
 /// 証明済みの列の木をたどり、カメラ側を向く面だけを箱として書き込む作業の状態。
 struct TerrainBoxRasterizer {
-    RenderViewInputs& ctx;                 ///< 描画の文脈。occlusionCuller へ描き、視錐台を読む。
+    const RenderViewInputs& ctx;                 ///< 描画の文脈。occlusionCuller へ描き、視錐台を読む。
     const TerrainHeightFieldProof& proof;   ///< 列の木 (地形の証明)。
     math::Vector3 camera;                   ///< カメラの位置 (ワールド) [m]。
     bool inside = false;                    ///< カメラが地形全体の XZ の範囲の中にあるか。
@@ -416,7 +416,7 @@ struct TerrainBoxRasterizer {
 
 /// @note 連続した高さ場の上から列 (高さの柱) の中へ入る視線は、列より手前で必ず実際の地表を横切る。穴・段差・近クリップ面との交差は、この性質が成り立たないので、証明の対象にしない。
 /// @see https://www.pbr-book.org/4ed/Shapes/Basic_Shape_Interface Conservative bounds must enclose the represented surface.
-bool RasterTerrainHeightField(RenderViewInputs& ctx)
+bool RasterTerrainHeightField(const RenderViewInputs& ctx)
 {
     // 平行投影 (正射影) では視線が平行で、1 点から広がらないので、ここで使う証明が成り立たない。使わず偽を返す。
     // TerrainHeightFieldProof が作る「列の木構造」を、カメラに近い側から順に調べ、見えている列だけを箱として書く。三角形を 1 つずつ書くより少ない処理で済む。

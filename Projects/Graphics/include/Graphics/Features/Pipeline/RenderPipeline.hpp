@@ -78,7 +78,7 @@ public:
     bool IsEnabled(const RenderViewInputs&) const override { return static_cast<bool>(m_fn); }
     bool AllowCulling() const override { return m_allowCulling; }
 
-    void Execute(PassResources& resources, RenderViewInputs&, RenderPassOutputs&) override { m_fn(resources); }
+    void Execute(PassResources& resources, const RenderViewInputs&, RenderPassOutputs&) override { m_fn(resources); }
 
 private:
     std::string                                        m_name; ///< グラフ登録とパス上書きに使う名前の所有文字列。

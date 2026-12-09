@@ -12,6 +12,6 @@ struct RenderViewInputs;
 namespace taa_depth_detail {
 /// @return 静止した不透明深度を証明できるとき true。false のとき witness は使用しない。
 /// @note Scene・資源の借用は呼出中に限り、履歴には値だけを残す。
-FBZZ_GRAPHICS_API bool BuildDepthWitness(RenderViewInputs& context, std::vector<uint64_t>& witness);
+FBZZ_GRAPHICS_API bool BuildDepthWitness(const RenderViewInputs& context, std::vector<uint64_t>& witness);
 }
 }

@@ -435,7 +435,7 @@ bool PrepareRayReflectionView(RenderViewInputs& context, RenderViewResources& vi
 }
 
 void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& view,
-    CommonRenderResources& shared, RenderViewInputs& context)
+    CommonRenderResources& shared, const RenderViewInputs& context)
 {
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);
@@ -532,8 +532,9 @@ void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& v
     lighting.environmentFaceSize = state.environmentDistribution.faceSize;
     lighting.environmentIntensity = RayEnvironmentOf(context.Environment()).intensity;
     lighting.environmentRotation = RayEnvironmentOf(context.Environment()).rotationRadians;
-    pipeline.AddPass<RayReflectionPass>(state.gpu, state.constants, rayShared.reflectionShader, false, lighting,
-        reconstruction.prepared ? &reconstruction : nullptr, state.halfRaw);
+    pipeline.AddPass<RayReflectionPass>(RayReflectionPassInputs{
+        .scene = state.gpu, .constants = state.constants, .shader = rayShared.reflectionShader, .lighting = lighting,
+        .reconstruction = reconstruction.prepared ? &reconstruction : nullptr, .halfRaw = state.halfRaw});
     if (reconstruction.prepared) {
         pipeline.AddPass<RayReflectionReconstructionPass>(state, rayShared.reflectionReconstructionShader, false);
         pipeline.AddPass<RayReflectionReconstructionPass>(state, rayShared.reflectionReconstructionShader, true);

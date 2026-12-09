@@ -124,8 +124,9 @@ public:
     /// @param[in] sortView 光源に近い順の深度キーを取るライトビュー。
     /// @param[in] candidates 空間索引で絞った候補。nullptr なら全オブジェクトを走査する。
     /// @param[in] bakedCascadeBit ベイク済み深度で代替するカスケードのビット。静的メッシュだけが除外される。
-    ShadowCasterCollector(RenderViewInputs& ctx, uint32_t updateMask, const math::Matrix4& sortView,
-        const spatial_detail::CandidateBatch* candidates, uint32_t bakedCascadeBit);
+    /// @param[in] staticCascadeMask 静的キャッシュを使うカスケードのビット。0 でなければ方向光の静的キャッシュ対象を判定する。
+    ShadowCasterCollector(const RenderViewInputs& ctx, uint32_t updateMask, const math::Matrix4& sortView,
+        const spatial_detail::CandidateBatch* candidates, uint32_t bakedCascadeBit, uint32_t staticCascadeMask);
 
     /// @brief 静的メッシュの caster を末尾へ追加する。
     void CollectStatic(std::vector<ShadowCaster>& outCasters) const;
@@ -136,11 +137,12 @@ public:
 private:
     void Collect(std::vector<ShadowCaster>& outCasters, bool skinned, uint32_t bakedCascadeBit) const;
 
-    RenderViewInputs& m_ctx; ///< パスの文脈。
+    const RenderViewInputs& m_ctx; ///< パスの文脈。
     uint32_t m_updateMask; ///< 描き直すカスケードのビットマスク。
     const math::Matrix4& m_sortView; ///< 深度キーを取るライトビュー。
     const spatial_detail::CandidateBatch* m_candidates; ///< 空間索引の候補。nullptr なら全走査。
     uint32_t m_bakedCascadeBit; ///< ベイク深度で代替するカスケードのビット。
+    uint32_t m_staticCascadeMask; ///< 静的キャッシュを使うカスケードのビット。
 };
 
 /// @brief caster を描く 1 つの影ビュー (カスケード 1 枚、またはライトの 1 面) の指定。
@@ -158,6 +160,6 @@ struct ShadowEmitView {
 /// @param[in] casters 光源に近い順に並んだ caster。
 /// @param[in] view 描く影ビューの指定。
 /// @pre 配列は呼び出し前にソート済みであること (`ComputeLightDepthKey` 参照。ソートは 1 回でよい)。
-void EmitShadowCasters(RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters, const ShadowEmitView& view);
+void EmitShadowCasters(const RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters, const ShadowEmitView& view);
 
 } // namespace fbzz::renderer::shadow_detail

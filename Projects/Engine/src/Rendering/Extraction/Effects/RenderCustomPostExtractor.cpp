@@ -134,7 +134,7 @@ void BindCustomPostMaterial(renderer::RenderCustomPostInput& input, const Custom
 
 } // namespace
 
-void CollectCustomPostInputs(RenderViewInputs& context, renderer::EffectRenderInputs& output)
+void CollectCustomPostInputs(const RenderViewInputs& context, renderer::EffectRenderInputs& output)
 {
     auto& inputs = output.customPost;
     const auto& effects = context.settings.postProcess.customEffects;

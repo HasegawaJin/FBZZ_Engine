@@ -23,7 +23,7 @@
 
 namespace fbzz::scene::render_extraction_detail {
 
-void CollectViewInstanceInputs(RenderViewInputs& context, renderer::MeshViewInputs& snapshot,
+void CollectViewInstanceInputs(const RenderViewInputs& context, renderer::MeshViewInputs& snapshot,
     const RenderSelectionLookup& selection, RenderMaterialResolver& materialResolver)
 {
     FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Instances");
@@ -132,11 +132,11 @@ void CollectViewInstanceInputs(RenderViewInputs& context, renderer::MeshViewInpu
             partMaterialComponent.SyncMaterialAsset();
             auto& material=part.mesh.material;
             materialResolver.ApplySlotState(partMaterialComponent, material);
-            if (!materialResolver.CopySynchronized(partMaterialComponent,context.resources,false,0,material,true)) {
+            if (!materialResolver.CopySynchronized(partMaterialComponent,context.resources,false,0,material,TexturedDefaultSharing::Allow)) {
                 const auto* preparedParams=materialResolver.Prepare(partMaterialComponent,0,context.resources,false);
                 const auto* synchronizedMaterial=SyncMaterialSlotPrepared(partMaterialComponent,0,context.resources,false,0,preparedParams);
                 CopyResolvedMaterial(material,synchronizedMaterial,context.resources,partMaterialComponent,materialResolver);
-                materialResolver.RememberSynchronized(partMaterialComponent,context.resources,false,0,material,true);
+                materialResolver.RememberSynchronized(partMaterialComponent,context.resources,false,0,material,TexturedDefaultSharing::Allow);
             }
             float windStrength = 0;
             std::memcpy(&windStrength, material.gbufferParams.data() + 68, sizeof(windStrength));

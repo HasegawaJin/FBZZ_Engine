@@ -193,7 +193,7 @@ bool BindReceiver(renderer::ResourceManager& resources, GameObject& owner,
     return runtime.m_uv2.IsValid();
 }
 
-std::vector<math::Vector4> ResolveTiles(RenderViewInputs& context, const LightmapManifest& manifest)
+std::vector<math::Vector4> ResolveTiles(const RenderViewInputs& context, const LightmapManifest& manifest)
 {
     // 影の入力が古くなれば静的照度を戻し、ライトの変更はそのタイルだけを無効にする。
     std::vector<asset::LightmapTriangle> blockers;
@@ -223,7 +223,7 @@ std::vector<math::Vector4> ResolveTiles(RenderViewInputs& context, const Lightma
 
 } // namespace
 
-void CollectDirectLightmapInputs(RenderViewInputs& context, const renderer::MeshRenderInputs& meshes,
+void CollectDirectLightmapInputs(const RenderViewInputs& context, const renderer::MeshRenderInputs& meshes,
     renderer::LightingRenderInputs& lighting)
 {
     lighting.directLightmaps.clear();

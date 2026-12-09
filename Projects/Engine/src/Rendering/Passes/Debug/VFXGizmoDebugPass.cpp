@@ -17,7 +17,7 @@ namespace fbzz::scene {
 
 namespace {
 
-void DrawEmitterShapes(RenderViewInputs& ctx)
+void DrawEmitterShapes(const RenderViewInputs& ctx)
 {
     constexpr math::Vector4 kShapeColor    = { 0.40f, 0.95f, 0.80f, 1.0f };
     constexpr math::Vector4 kVelocityColor = { 1.00f, 0.72f, 0.30f, 1.0f };
@@ -83,7 +83,7 @@ bool VFXGizmoDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.debugView.showVFXGizmos;
 }
 
-void VFXGizmoDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void VFXGizmoDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     DrawEmitterShapes(ctx);

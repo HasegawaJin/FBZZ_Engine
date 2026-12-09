@@ -29,7 +29,7 @@ math::Vector4 LodColor(int level)
     return kLevels[(std::min)(level, 3)];
 }
 
-void DrawTerrainBounds(RenderViewInputs& ctx)
+void DrawTerrainBounds(const RenderViewInputs& ctx)
 {
     constexpr math::Vector4 kTerrainColor = { 0.75f, 0.60f, 0.35f, 1.0f };
     for (EntityID id : ctx.scene.GetEntities<TerrainComponent>()) {
@@ -47,7 +47,7 @@ void DrawTerrainBounds(RenderViewInputs& ctx)
     }
 }
 
-void DrawLodBounds(RenderViewInputs& ctx)
+void DrawLodBounds(const RenderViewInputs& ctx)
 {
     for (EntityID id : ctx.scene.GetEntities<LODGroupComponent>()) {
         GameObject* go = ctx.scene.GetGameObject(id);
@@ -75,7 +75,7 @@ bool BoundsDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.debugView.showTerrainBounds || ctx.debugView.showLODBounds;
 }
 
-void BoundsDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void BoundsDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     if (ctx.debugView.showTerrainBounds) {

@@ -14,19 +14,23 @@ namespace fbzz::renderer {
 class Material;
 class ResourceManager;
 
+/// @brief ResolveRaySurface へ渡す、材質とその解決条件。
+struct RaySurfaceRequest {
+    const Material& material; ///< テクスチャ・シェーダー・誘電体設定を読む材質。
+    const std::array<uint8_t, 96>& canonicalParams; ///< 正規化済みの 96 バイトの G-Buffer 材質パラメーター。
+    bool standardPbr = false; ///< 標準 PBR シェーダーの材質かどうか。
+    uint32_t declaredTextureMask = 0; ///< 材質が宣言するテクスチャスロットのビット集合。
+    bool unresolvedTexture = false; ///< 抽出時点で解決できなかったテクスチャがあるかどうか。
+    bool advancedLobes = false; ///< 標準 PBR 以外の追加ローブを使うかどうか。
+};
+
 /// @brief 材質の宣言済みテクスチャと誘電体設定を反映した、レイ追跡用の表面入力を解決する。
 /// @note 宣言されたテクスチャが無い場合は未対応 (fail closed)。不変な型付きの版は返す表面の同一性に含まれる。
 /// @note ラスターの高さマップ (視差) はレイ材質のテクスチャ検証に使わない。
-/// @param[in] material テクスチャ・シェーダー・誘電体設定を読む材質。
-/// @param[in] canonicalParams 正規化済みの 96 バイトの G-Buffer 材質パラメーター。
-/// @param[in] standardPbr 標準 PBR シェーダーの材質かどうか。
-/// @param[in] declaredTextureMask 材質が宣言するテクスチャスロットのビット集合。
-/// @param[in] unresolvedTexture 抽出時点で解決できなかったテクスチャがあるかどうか。
-/// @param[in] advancedLobes 標準 PBR 以外の追加ローブを使うかどうか。
+/// @param[in] request 材質と解決条件。
 /// @param[in] resources テクスチャの実体と bindless 添字を引く資源管理。
 /// @return レイ追跡用の表面入力。対応できない場合は issue に理由を持つ。
-[[nodiscard]] FBZZ_GRAPHICS_API SurfaceMaterialData ResolveRaySurface(const Material& material,
-    const std::array<uint8_t, 96>& canonicalParams, bool standardPbr, uint32_t declaredTextureMask,
-    bool unresolvedTexture, bool advancedLobes, ResourceManager& resources);
+[[nodiscard]] FBZZ_GRAPHICS_API SurfaceMaterialData ResolveRaySurface(const RaySurfaceRequest& request,
+    ResourceManager& resources);
 
 } // namespace fbzz::renderer

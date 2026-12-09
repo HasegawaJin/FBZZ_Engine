@@ -74,7 +74,7 @@ void RayPathTracePass::Setup(PassBuilder& builder, const RenderViewInputs&) cons
     }
 }
 
-void RayPathTracePass::Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&)
+void RayPathTracePass::Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&)
 {
     m_state.dispatchSucceeded = false;
     resources.Blackboard(bbkey::RAY_PATH_DISPATCHED) = false;

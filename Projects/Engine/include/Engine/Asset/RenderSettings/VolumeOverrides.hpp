@@ -140,7 +140,7 @@ class DepthOfFieldOverride final : public VolumeOverride {
     float focusRange    = 4.0f; ///< 合焦位置の周りでぼけを増やす距離の範囲 [m]。
     float blurRadius    = 3.0f; ///< 被写界深度のぼかしで使う画面上の半径 [px]。aperture > 0 ではぼけの半径の上限。
     float aperture      = 0.0f; ///< 絞り値 (F 値)。正のとき画角から焦点距離を求め、物理的なぼけと玉ボケを描く。0 は従来の簡易ぼかし。
-    int   autoFocus     = 0; ///< 0 = focusDistance に合わせる、1 = 画面中央の最も近い面に合わせる。
+    int   autoFocus     = 0; ///< 0 = focusDistance に合わせる。1 = 画面中央、2 = 右寄り、3 = 左寄りの測距点で最も近い面に合わせる。
 };
 
 class ChromaticAberrationOverride final : public VolumeOverride {

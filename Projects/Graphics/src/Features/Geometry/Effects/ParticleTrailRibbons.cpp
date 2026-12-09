@@ -19,7 +19,7 @@ namespace fbzz::renderer::particle_draw {
 /// @brief ポリラインとみなして Trail ノードと同じマイター接合で帯を張る。
 /// @brief 色は帯の長さ方向へ colorStart → colorEnd を配る (Trail.hlsl の age)。粒子ごとの
 /// @brief 色ゆらぎは 1 DrawCall へまとめる都合で乗らない (要るならビルボード方式を使う)。
-void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRange particles, RenderViewInputs& ctx, RenderPassOutputs& out)
+void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRange particles, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 粒子ごとの履歴の点から、連続した帯 (リボン) を作って描く。ビルボードを点に並べる方式では、太くすると粒の連なりが目立つため、折れ線として帯を張る。色は帯の長さ方向に colorStart から colorEnd へ変わる。粒子ごとの色のばらつきは、1 回の描画命令にまとめる都合で反映されない。
     auto& resources = ctx.resources;

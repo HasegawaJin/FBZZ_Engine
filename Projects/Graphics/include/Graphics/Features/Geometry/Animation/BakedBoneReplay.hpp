@@ -65,7 +65,7 @@ struct BoneReplayResult {
 /// @note 描画スレッド専用。骨パレットは 3 レーンの動的バッファプールが所有し、呼び出し元からは解放しない。
 /// @param[in] shaderOverride 呼び出し元が所有するプログラムの任意指定。テストではエンジンのシェーダーを絶対パスから読み込める。
 /// @return 失敗時は骨パレットを公開せず、呼び出し元が CPU または頂点シェーダーの代替経路と履歴を維持する。
-FBZZ_GRAPHICS_API BoneReplayResult ReplayBakedBones(RenderViewInputs& context, const BoneReplayGpuAsset& asset,
+FBZZ_GRAPHICS_API BoneReplayResult ReplayBakedBones(const RenderViewInputs& context, const BoneReplayGpuAsset& asset,
                                  std::span<const BoneReplayRow> rows, ResourceHandle<ShaderTag> shaderOverride = {});
 FBZZ_GRAPHICS_API void ReleaseBakedBoneReplayCaches(ResourceManager& resources);
 }

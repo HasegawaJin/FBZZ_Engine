@@ -48,8 +48,8 @@ struct GpuOutputDemandState {
     core::ExternalCallbackScope observer;
 };
 
-[[nodiscard]] GpuOutputDemandState* FindGpuOutputDemand(RenderViewInputs& context);
-[[nodiscard]] bool NeedsCurrentOutput(RenderViewInputs& context, GameObject& object,
+[[nodiscard]] GpuOutputDemandState* FindGpuOutputDemand(const RenderViewInputs& context);
+[[nodiscard]] bool NeedsCurrentOutput(const RenderViewInputs& context, GameObject& object,
     const SkinnedMeshRenderer& skin, const AnimatorComponent* animator);
 
 }

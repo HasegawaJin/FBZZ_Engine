@@ -85,7 +85,7 @@ void AppendGameWords(std::vector<uint32_t>& key, const T& value)
     key.insert(key.end(), words.begin(), words.end());
 }
 
-bool PrepareGameResources(RenderViewInputs& context, RenderViewResources& view, CommonRenderResources& shared)
+bool PrepareGameResources(const RenderViewInputs& context, RenderViewResources& view, CommonRenderResources& shared)
 {
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);
@@ -399,7 +399,7 @@ bool PrepareRayPathView(RenderViewInputs& context, RenderViewResources& view, Co
     integrator.maxDistance = (std::numeric_limits<float>::max)();
     // device 再生成 (Reset) は RenderResources が全ビューを解放する。shader hot reload は Manager の版で棄却する。
     const auto key = MakeRayPathHistoryKey(state.pathScene, context.camera, context.width, context.height,
-        integrator, 1, resources.Shaders().Version());
+        integrator, {1, resources.Shaders().Version()});
     constants.resetHistory = state.history.Prepare(key) || state.history.GetSampleCount() == 0 ? 1u : 0u;
     constants.width = context.width;
     constants.height = context.height;

@@ -106,7 +106,7 @@ void RequestCaptureScenePipelines(PipelineRequestSink& sink, const RenderViewInp
         PipelineRequest request;
         request.shader = material.shader;
         request.pipelineState = GetOrCreateMaterialPSO(context.resources, material.capabilities.blend,
-            material.doubleSided, material.depthBias, material.depthBiasSlope, false);
+            material.doubleSided, material.depthBias, material.depthBiasSlope, renderer::MaterialFillMode::SOLID);
         request.target = target;
         sink.Add(request);
     }
@@ -114,10 +114,28 @@ void RequestCaptureScenePipelines(PipelineRequestSink& sink, const RenderViewInp
     RequestInstanceCapturePipelines(sink, context, target);
 }
 
-void SelectVisibleCaptureItems(std::span<const CaptureCandidate> candidates, const RenderReflectionProbeInput& owner,
-    const PerFrameCB& frame, const CubemapFaceBasis& basis, bool useFrustum,
-    std::span<const uint32_t> excludedIndices, std::vector<VisibleCaptureItem>& visible)
+/// @brief 1 面ぶんの周辺メッシュ描画の入力。
+struct CaptureFaceScene {
+    const RenderReflectionProbeInput& probeObject; ///< 撮影するプローブ。
+    const PerFrameCB& frame; ///< この面のカメラ定数。
+    CubemapFaceBasis faceBasis; ///< この面の向き (前方・上方向)。
+    std::span<const CaptureCandidate> candidates; ///< 描画候補。
+    std::vector<VisibleCaptureItem>& items; ///< 可視選別の結果を受ける作業用配列。
+    CaptureCommandCache* cache; ///< 準備済み命令のキャッシュ。無ければ毎回準備する。
+    const Camera* surfaceCamera = nullptr; ///< 補助ビューのカメラ。無ければキューブの面のカメラ。
+    std::span<const uint32_t> excludedIndices = {}; ///< 描かない元物体の添字。
+};
+
+void SelectVisibleCaptureItems(const CaptureFaceScene& scene)
 {
+    const auto candidates = scene.candidates;
+    const auto& owner = scene.probeObject;
+    const auto& frame = scene.frame;
+    const auto& basis = scene.faceBasis;
+    // 補助ビューのカメラがあるときだけ、視錐台で外れた物体を省く。
+    const bool useFrustum = scene.surfaceCamera != nullptr;
+    const auto excludedIndices = scene.excludedIndices;
+    auto& visible = scene.items;
     // 1 つの面 (1 方向のカメラ) から実際に見える候補を選び、描く順に並べる関数。面ごとに呼ばれる。
     visible.clear();
     // この面のカメラの視錐台 (見える範囲の台形の箱) を、ビュー射影行列から作る。
@@ -194,7 +212,7 @@ struct CachedCaptureDraw {
     DrawCall draw; ///< ビューに依存しないコマンドの部分。
 };
 
-DrawCall PrepareCaptureDrawBindings(RenderViewInputs& context, const CaptureDrawInputs& input)
+DrawCall PrepareCaptureDrawBindings(const RenderViewInputs& context, const CaptureDrawInputs& input)
 {
     // ビューに依存しない描画命令 (DrawCall) の部分を作る関数。頂点・インデックス・シェーダー・PSO・材質定数・テクスチャを束ねる。
     DrawCall draw;
@@ -205,7 +223,7 @@ DrawCall PrepareCaptureDrawBindings(RenderViewInputs& context, const CaptureDraw
     draw.shader = input.shader;
     // 材質のブレンド方式・両面・深度バイアスから PSO を取得する (すでにあれば再利用、無ければ作る)。
     draw.pipelineState = GetOrCreateMaterialPSO(context.resources, input.blend,
-        input.doubleSided, input.depthBias, input.depthBiasSlope, false);
+        input.doubleSided, input.depthBias, input.depthBiasSlope, renderer::MaterialFillMode::SOLID);
     draw.constantBuffers[cb::MATERIAL] = input.material;
     std::copy(input.textures.begin(), input.textures.end(), draw.textures.begin());
     return draw;
@@ -226,7 +244,7 @@ struct CaptureDrawCache final : IGpuResourceOwner {
     }
 };
 
-DrawCall ResolveStaticCaptureDraw(RenderViewInputs& context, const CaptureDrawInputs& input,
+DrawCall ResolveStaticCaptureDraw(const RenderViewInputs& context, const CaptureDrawInputs& input,
     const RenderObject& object, const RenderMeshGeometry& geometry)
 {
     // スキンしない物体 (静的) の描画命令を、キャッシュから取り出す、無ければ作ってキャッシュする関数。
@@ -260,7 +278,7 @@ DrawCall ResolveStaticCaptureDraw(RenderViewInputs& context, const CaptureDrawIn
     return draw;
 }
 
-PreparedCaptureDraw PrepareCaptureDraw(RenderViewInputs& ctx, const CaptureCandidate& candidate)
+PreparedCaptureDraw PrepareCaptureDraw(const RenderViewInputs& ctx, const CaptureCandidate& candidate)
 {
     // 1 つの候補の描画命令とオブジェクト定数を準備する関数。可視になった候補について、最初の 1 回だけ呼ばれる。
     const auto& object = *candidate.object;
@@ -294,19 +312,7 @@ PreparedCaptureDraw PrepareCaptureDraw(RenderViewInputs& ctx, const CaptureCandi
     return prepared;
 }
 
-/// @brief 1 面ぶんの周辺メッシュ描画の入力。
-struct CaptureFaceScene {
-    const RenderReflectionProbeInput& probeObject; ///< 撮影するプローブ。
-    const PerFrameCB& frame; ///< この面のカメラ定数。
-    CubemapFaceBasis faceBasis; ///< この面の向き (前方・上方向)。
-    std::span<const CaptureCandidate> candidates; ///< 描画候補。
-    std::vector<VisibleCaptureItem>& items; ///< 可視選別の結果を受ける作業用配列。
-    CaptureCommandCache* cache; ///< 準備済み命令のキャッシュ。無ければ毎回準備する。
-    const Camera* surfaceCamera = nullptr; ///< 補助ビューのカメラ。無ければキューブの面のカメラ。
-    std::span<const uint32_t> excludedIndices = {}; ///< 描かない元物体の添字。
-};
-
-void RenderSceneFace(RenderViewInputs& ctx, const CaptureFaceScene& scene)
+void RenderSceneFace(const RenderViewInputs& ctx, const CaptureFaceScene& scene)
 {
     const auto& probeObject = scene.probeObject;
     const auto& frame = scene.frame;
@@ -323,7 +329,7 @@ void RenderSceneFace(RenderViewInputs& ctx, const CaptureFaceScene& scene)
     const auto& position = frame.cameraPos;
     // この面のカメラ情報 (行列など) を定数バッファーへ書く。
     resources.Update(h.frameCB, &frame, sizeof(frame));
-    SelectVisibleCaptureItems(candidates, probeObject, frame, faceBasis, surfaceCamera != nullptr, excludedIndices, items);
+    SelectVisibleCaptureItems(scene);
     if (cache && cache->commands.empty()) {
         cache->commands.reserve(items.size());
     }
@@ -376,7 +382,7 @@ void RenderSceneFace(RenderViewInputs& ctx, const CaptureFaceScene& scene)
 }
 
 }
-bool PrepareProbeCaptureShadowConstants(RenderViewInputs& ctx)
+bool PrepareProbeCaptureShadowConstants(const RenderViewInputs& ctx)
 {
     // 撮影用の影の定数バッファーを用意する関数。撮影はメインカメラの影 (カスケードなど) を使えないので、影を無効にした値を書く。
     // バッファーが無い・小さい場合は false を返して撮影を諦める。
@@ -414,7 +420,7 @@ bool PrepareProbeCaptureShadowConstants(RenderViewInputs& ctx)
     return true;
 }
 
-bool CaptureReflectionProbe(RenderViewInputs& ctx, const RenderReflectionProbeInput& input, RenderReflectionProbeResult& output)
+bool CaptureReflectionProbe(const RenderViewInputs& ctx, const RenderReflectionProbeInput& input, RenderReflectionProbeResult& output)
 {
     // リフレクションプローブ 1 つぶんを撮影する関数。空 (と、必要なら周辺メッシュ) を 6 面へ描き、拡散用・鏡面用の IBL テクスチャへ畳み込む。
     // IBL は、空や周囲の光を事前に処理したテクスチャを使い、環境光と反射を安く計算する方式。
@@ -472,7 +478,7 @@ bool CaptureReflectionProbe(RenderViewInputs& ctx, const RenderReflectionProbeIn
 
 namespace {
 
-bool PrepareSurfaceCaptureLighting(RenderViewInputs& context, const AtmosphereCB& atmosphere)
+bool PrepareSurfaceCaptureLighting(const RenderViewInputs& context, const AtmosphereCB& atmosphere)
 {
     // 補助ビューの撮影用に、ライト・ポストプロセス・大気の定数を書いて準備する関数。
     if (!context.renderInputs || !PrepareProbeCaptureShadowConstants(context)) {
@@ -490,10 +496,21 @@ bool PrepareSurfaceCaptureLighting(RenderViewInputs& context, const AtmosphereCB
     return true;
 }
 
-void DrawSurfaceCapture(RenderViewInputs& context, const RenderReflectionProbeInput& input, const Camera& camera,
-    std::span<const uint32_t> excludedIndices, std::span<const CaptureCandidate> candidates,
-    std::vector<VisibleCaptureItem>& visible, CaptureCommandCache* cache)
+/// @brief DrawSurfaceCapture が撮影する周辺メッシュの候補と、作業用の領域。
+struct SurfaceCaptureScene {
+    std::span<const uint32_t> excludedIndices; ///< 描かない元物体の添字 (昇順)。
+    std::span<const CaptureCandidate> candidates; ///< 描画候補。
+    std::vector<VisibleCaptureItem>& visible; ///< 可視選別の結果を受ける作業用配列。
+    CaptureCommandCache* cache; ///< 準備済み命令のキャッシュ。無ければ毎回準備する。
+};
+
+void DrawSurfaceCapture(const RenderViewInputs& context, const RenderReflectionProbeInput& input, const Camera& camera,
+    const SurfaceCaptureScene& scene)
 {
+    const auto excludedIndices = scene.excludedIndices;
+    const auto candidates = scene.candidates;
+    auto& visible = scene.visible;
+    auto* cache = scene.cache;
     // カメラ 1 台ぶんの撮影を行う関数。描画先をクリアし、空 (あれば) と周辺メッシュを描く。
     // 各描画先に通常 Z 用の行列を渡し、色と深度をそのビューだけで初期化する。
     // カメラの行列などを、PerFrameCB (フレーム定数) へ詰める。
@@ -555,7 +572,7 @@ public:
         }
     }
 
-    void Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&) override
+    void Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&) override
     {
         // パスの実行。ビューを 1 つずつ、それぞれの描画先へ撮影する。
         if (!PrepareSurfaceCaptureLighting(context, m_atmosphere)) {
@@ -580,8 +597,8 @@ public:
             input.sourceIndex = UINT32_MAX;
             input.target = targetHandle;
             input.resolution = target->GetHeight();
-            DrawSurfaceCapture(context, input, view.camera, view.excludedIndices, candidates, visible,
-                cache ? &*cache : nullptr);
+            DrawSurfaceCapture(context, input, view.camera,
+                {view.excludedIndices, candidates, visible, cache ? &*cache : nullptr});
         }
         context.commands.SetRenderTarget({}, context.resources);
     }
@@ -595,7 +612,7 @@ private:
 
 } // namespace
 
-bool CaptureSurfaceView(RenderViewInputs& context, const RenderReflectionProbeInput& input,
+bool CaptureSurfaceView(const RenderViewInputs& context, const RenderReflectionProbeInput& input,
                         const Camera& camera, std::span<const uint32_t> excludedIndices)
 {
     // 1 つのカメラの視点から、指定の描画先へ周辺を撮影する関数。補助ビューの 1 回だけの撮影で使われる。
@@ -613,7 +630,7 @@ bool CaptureSurfaceView(RenderViewInputs& context, const RenderReflectionProbeIn
     SubmitPipelineRequests(context.commands, context.resources, requests);
 
     std::vector<VisibleCaptureItem> visible;
-    DrawSurfaceCapture(context, input, camera, excludedIndices, candidates, visible, nullptr);
+    DrawSurfaceCapture(context, input, camera, {excludedIndices, candidates, visible, nullptr});
     context.commands.SetRenderTarget({}, context.resources);
     return true;
 }
@@ -708,7 +725,7 @@ bool AddAuxiliaryViewPass(RenderPipeline& pipeline, ResourceManager& resources, 
     return true;
 }
 
-bool ReflectionProbeResources::Update(RenderViewInputs& context, RenderReflectionProbeInput input)
+bool ReflectionProbeResources::Update(const RenderViewInputs& context, RenderReflectionProbeInput input)
 {
     // プローブ 1 つの撮影結果で、保持している IBL テクスチャを更新する関数。
     // 解像度や所有者が変わったら候補を仮確保し、失敗時はこのスコープで返す。

@@ -29,7 +29,7 @@ renderer::ParticleRenderCB BuildParticleRenderConstants(ParticleEmitter& emitter
     int maxParticles, uint32_t screenWidth, uint32_t screenHeight, bool gpuSortEnabled = false);
 void PrepareGpuEmitter(ParticleEmitter& emitter, const Transform& transform, const AnimatorComponent* animator,
     float deltaTime, float time, bool canEmit, const std::vector<ActiveFlowField>& flowFields,
-    const MeshRenderer* meshParticleRenderer, uint32_t sortCapacity, RenderViewInputs& context,
+    const MeshRenderer* meshParticleRenderer, uint32_t sortCapacity, const RenderViewInputs& context,
     renderer::RenderParticleInput& input);
 
 } // namespace fbzz::scene::particle_extraction_detail

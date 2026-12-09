@@ -79,7 +79,7 @@ public:
     /// @param[in,out] resources 申告済みの資源の窓口。
     /// @param[in] ctx このビューの入力。
     /// @param[in,out] out 描画統計・スキニングの受領票・静的影キャッシュの結果の書き込み先。後段のパスは読まない。
-    virtual void Execute(PassResources& resources, RenderViewInputs& ctx, RenderPassOutputs& out) = 0;
+    virtual void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs& out) = 0;
 };
 
 } // namespace fbzz::renderer

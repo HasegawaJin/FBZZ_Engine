@@ -215,8 +215,7 @@ protected:
         item.material.valid = true;
         item.material.directGBufferParams = true;
         item.material.capabilities.gbufferEquivalentShader = true;
-        renderer::EditRayMaterial(item.material).capabilities = renderer::ResolveStaticRayMaterialCapabilities(
-            true, renderer::BlendMode::OPAQUE_BLEND, 1.0f, alphaCutoff, false);
+        renderer::EditRayMaterial(item.material).capabilities = renderer::ResolveStaticRayMaterialCapabilities({.standardGeometry = true, .blend = renderer::BlendMode::OPAQUE_BLEND, .alpha = 1.0f, .cutoff = alphaCutoff, .alphaTexture = false});
         auto& surface = renderer::EditRayMaterial(item.material).surface;
         surface.standardSurfaceSupported = true;
         surface.issue = renderer::SurfaceMaterialIssue::NONE;

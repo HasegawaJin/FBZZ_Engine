@@ -55,7 +55,7 @@ MaskedShadowResources& MaskedShadows(ResourceManager& resources)
 namespace {
 /// 1 つの影ビューを描く間の共有状態。通常と切り抜きの 2 つの束ね役を、同じ順で提出・無効化するための窓口も持つ。
 struct ShadowEmitState {
-    RenderViewInputs& ctx;            ///< パスの文脈。
+    const RenderViewInputs& ctx;            ///< パスの文脈。
     RenderPassOutputs& out;            ///< 統計と提出数の書き込み先。
     const ShadowEmitView& view;        ///< 描く影ビューの指定。
     MaskedShadowResources& masked;     ///< 切り抜き・風の材質の影に使う資源。
@@ -131,7 +131,7 @@ bool BindCasterGeometry(const RenderPassHandles& h, const ShadowCaster& caster, 
 }
 
 /// 材質に合わせた影の PSO を選ぶ。色を出さず深度だけを描ける条件 (切り抜きではない・スキンではない・LOD ディザ中ではない・CPU 描画モード) なら、深度専用の PSO を使う。
-void SelectCasterPipeline(RenderViewInputs& ctx, const ShadowCaster& caster, bool maskedSurface, DrawCall& dc)
+void SelectCasterPipeline(const RenderViewInputs& ctx, const ShadowCaster& caster, bool maskedSurface, DrawCall& dc)
 {
     if (!caster.item) {
         return;
@@ -146,7 +146,7 @@ void SelectCasterPipeline(RenderViewInputs& ctx, const ShadowCaster& caster, boo
         return;
     }
     dc.pipelineState = GetOrCreateMaterialPSO(ctx.resources, BlendMode::OPAQUE_BLEND,
-        material.doubleSided, material.depthBias, material.depthBiasSlope, false);
+        material.doubleSided, material.depthBias, material.depthBiasSlope, renderer::MaterialFillMode::SOLID);
 }
 
 /// 切り抜き・風の材質の描画準備。通常の束ねを先に提出 (Flush) してから、切り抜き用シェーダーに切り替える。使えなければ false。
@@ -251,7 +251,7 @@ void EmitOneCaster(ShadowEmitState& state, const ShadowCaster& caster)
 /// @note b1 は 1 本を使い回すため更新と Submit は交互に行う。同一オブジェクトの連続 submesh は
 /// @note world が同じなので InstanceBatcher が載せ直しを省く。
 /// @note 方向光の動的な不透明メッシュ以外は、収集時の深度順を使う。
-void EmitShadowCasters(RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters, const ShadowEmitView& view)
+void EmitShadowCasters(const RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters, const ShadowEmitView& view)
 {
     // 集めた影 caster を、1 つの影のビュー (カスケード 1 枚、またはライトの 1 面) へ描く命令にして提出する関数。影の描画パスの中で、ビューごとに呼ばれる。
     // 定数バッファー b1 (物体ごとの値) は 1 本を使い回すので、更新と提出を交互に行う。

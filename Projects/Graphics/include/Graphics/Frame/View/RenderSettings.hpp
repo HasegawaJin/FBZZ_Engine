@@ -181,7 +181,7 @@ struct DepthOfFieldSettings {
     float focusRange = 4.0f;  ///< ピントが合っているとみなす奥行きの幅 [m]。
     float blurRadius = 3.0f; ///< ぼけの半径の上限 [px]。aperture <= 0 では focusRange の外で使う半径。
     float aperture = 0.0f; ///< 絞り値 (F 値)。正のとき画角から求めた焦点距離で物理的なぼけと玉ボケを描く。0 以下は従来の簡易ぼかし。
-    int autoFocus = 0; ///< 0 = focusDistance に合わせる、1 = 画面中央の最も近い面に合わせる。
+    int autoFocus = 0; ///< 0 = focusDistance に合わせる。1 = 画面中央、2 = 右寄り、3 = 左寄りの測距点で最も近い面に合わせる。
 };
 
 struct LensSettings {

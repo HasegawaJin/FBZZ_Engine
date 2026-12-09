@@ -112,10 +112,13 @@ WaterRasterIndices WaterPatchVisitor::SelectRasterIndices(ResourceHandle<BufferT
 
 /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/water-meshing-system-and-surface-rendering-in-unreal-engine View-dependent water mesh density.
 /// @note 誤差には、シェーダーの変位の 2 つのサンプルの両方を含める。近クリップ面をまたぐクラスターは、必ず細かい分割を残す。
-bool WaterPatchVisitor::ClusterErrorFits(const WaterSurfaceCluster& cluster, const math::Matrix4& localToClip,
-    const math::Matrix4& worldToClip, const WaterWaveMargin& margin, uint32_t width, uint32_t height,
-    float maximumErrorPixels)
+bool WaterPatchVisitor::ClusterErrorFits(const WaterSurfaceCluster& cluster, const ClusterProjection& projection,
+    const WaterWaveMargin& margin, float maximumErrorPixels)
 {
+    const math::Matrix4& localToClip = projection.localToClip;
+    const math::Matrix4& worldToClip = projection.worldToClip;
+    const uint32_t width = projection.width;
+    const uint32_t height = projection.height;
     // 水面のクラスター (三角形のまとまり) を、画面上の誤差 (ピクセル) が許容内で、粗い形のまま描いてよいかを返す。
     // クリップ空間で、クラスターの箱・形状の誤差・波の余白を、行ごとに求め、画面上の最大の誤差を計算する。
     const auto center = (cluster.boundsMin + cluster.boundsMax) * 0.5f;
@@ -147,7 +150,7 @@ bool WaterPatchVisitor::ClusterErrorFits(const WaterSurfaceCluster& cluster, con
     return std::isfinite(error) && error <= maximumErrorPixels;
 }
 
-WaterPatchVisitor::WaterPatchVisitor(const RenderWaterInput& input, RenderViewInputs& ctx, RenderPassOutputs& out,
+WaterPatchVisitor::WaterPatchVisitor(const RenderWaterInput& input, const RenderViewInputs& ctx, RenderPassOutputs& out,
     const WaterPatchVisitOptions& options)
     : m_input(input)
     , m_ctx(ctx)
@@ -202,7 +205,7 @@ bool WaterPatchVisitor::VisitClusters(const WaterPatchSink& submit)
 {
     // クラスター (三角形のまとまりの階層) を使う方式。画面上の誤差が許容内になる最も粗いクラスターを選び、連続する範囲をまとめて sink へ渡す。使えない水面のときは偽を返す。
     const RenderWaterInput& input = m_input;
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     RenderPassOutputs& out = m_out;
     WaterCB& cb = m_cb;
     const bool countStatistics = m_options.countStatistics;
@@ -243,7 +246,7 @@ bool WaterPatchVisitor::VisitClusters(const WaterPatchSink& submit)
         } else if (!IsOccluded(cluster.boundsMin, cluster.boundsMax, waveRadius)) {
             const bool leaf = cluster.firstDescendant == end - 1;
             if (leaf || ClusterErrorFits(
-                    cluster, localToClip, worldToClip, input.margin, ctx.width, lodViewportHeight,
+                    cluster, {localToClip, worldToClip, ctx.width, lodViewportHeight}, input.margin,
                     input.surfaceClusterErrorPixels)) {
                 selected.push_back(&cluster);
                 if (leaf) {
@@ -324,7 +327,7 @@ void WaterPatchVisitor::VisitAdaptivePatches(const WaterPatchSink& submit)
 {
     // パッチ自動調整 (LOD) の方式。カメラからの距離や画面上の大きさに合わせて、パッチの細かさを決め、視錐台・遮蔽でカリングしながら、sink へ渡す。遠方の海がある場合は、その範囲も含めて選ぶ。
     const RenderWaterInput& input = m_input;
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     RenderPassOutputs& out = m_out;
     WaterCB& cb = m_cb;
     const bool countStatistics = m_options.countStatistics;
@@ -422,7 +425,7 @@ void WaterPatchVisitor::VisitChunks(const WaterPatchSink& submit)
 {
     // 固定のチャンク方式。パッチ自動調整を使わない水面で、あらかじめ作ったチャンクごとに、視錐台・遮蔽で可視判定して sink へ渡す。
     const RenderWaterInput& input = m_input;
-    RenderViewInputs& ctx = m_ctx;
+    const RenderViewInputs& ctx = m_ctx;
     RenderPassOutputs& out = m_out;
     WaterCB& cb = m_cb;
     const bool countStatistics = m_options.countStatistics;

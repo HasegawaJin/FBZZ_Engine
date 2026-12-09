@@ -205,8 +205,9 @@ const PreparedMaterialParams* RenderMaterialResolver::Prepare(MaterialComponent&
 }
 
 bool RenderMaterialResolver::CopySynchronized(const MaterialSlot& slot, renderer::ResourceManager& resources, bool skinned,
-    float screenPixels, renderer::RenderMaterial& output, bool shareTexturedDefaults) const
+    float screenPixels, renderer::RenderMaterial& output, TexturedDefaultSharing sharing) const
 {
+    const bool shareTexturedDefaults = sharing == TexturedDefaultSharing::Allow;
     if (!CanShareSynchronization(slot)) {
         return false;
     }
@@ -229,8 +230,9 @@ bool RenderMaterialResolver::CopySynchronized(const MaterialSlot& slot, renderer
 }
 
 void RenderMaterialResolver::RememberSynchronized(const MaterialSlot& slot, renderer::ResourceManager& resources, bool skinned,
-    float screenPixels, const renderer::RenderMaterial& material, bool shareTexturedDefaults)
+    float screenPixels, const renderer::RenderMaterial& material, TexturedDefaultSharing sharing)
 {
+    const bool shareTexturedDefaults = sharing == TexturedDefaultSharing::Allow;
     if (!material.valid || !material.paramsBuffer.IsValid() || !CanShareSynchronization(slot)) {
         return;
     }

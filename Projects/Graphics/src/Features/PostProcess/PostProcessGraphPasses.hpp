@@ -33,7 +33,7 @@ public:
 
     std::string_view Name() const override { return "MotionBlur"; }
     void Setup(PassBuilder& builder, const RenderViewInputs& context) const override;
-    void Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&) override;
+    void Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&) override;
 
 private:
     bool m_readsVelocity; ///< このビューに速度バッファを書くパスが登録されるか。
@@ -46,7 +46,7 @@ public:
     std::string_view Name() const override { return passname::COMPOSITE; }
     void Setup(PassBuilder& builder, const RenderViewInputs& context) const override;
     void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const override;
-    void Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&) override;
+    void Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&) override;
 
 private:
     std::string m_output; ///< 合成後のカラーを書き込む描画ターゲットの論理名。
@@ -63,7 +63,7 @@ public:
     std::string_view Name() const override { return "TAA"; }
     void Setup(PassBuilder& builder, const RenderViewInputs& context) const override;
     void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const override;
-    void Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&) override;
+    void Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&) override;
 
 private:
     RenderViewResources& m_view; ///< ビュー別の TAA 履歴を借用する。
@@ -76,7 +76,7 @@ public:
     std::string_view Name() const override { return "Upscale"; }
     void Setup(PassBuilder& builder, const RenderViewInputs& context) const override;
     void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const override;
-    void Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&) override;
+    void Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&) override;
 };
 
 /// @brief LDR の最新画像を FXAA または等倍コピーでチェーンの終端へ書く。
@@ -93,7 +93,7 @@ public:
     std::string_view Name() const override { return m_filter == Filter::FXAA ? "FXAA" : "TAA_Blit"; }
     void Setup(PassBuilder& builder, const RenderViewInputs& context) const override;
     void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const override;
-    void Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&) override;
+    void Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&) override;
 
 private:
     std::string m_input; ///< 読み取る最新 LDR の論理名。

@@ -773,7 +773,7 @@ TEST_F(ShaderReloadTest, WireframePreservesMaterialSidednessBlendAndDepthBias)
     EditMaterialAuthoring(slot, [&](auto& values) { values.doubleSidedOverride = true; });
     for (const auto blend : {r::BlendMode::OPAQUE_BLEND, r::BlendMode::ALPHA_BLEND, r::BlendMode::ADDITIVE}) {
         const auto solid = renderer::GetOrCreateMaterialPSO(resources, blend, true, 3, 1.5f);
-        const auto wire = renderer::GetOrCreateMaterialPSO(resources, blend, true, 3, 1.5f, true);
+        const auto wire = renderer::GetOrCreateMaterialPSO(resources, blend, true, 3, 1.5f, renderer::MaterialFillMode::WIREFRAME);
         ASSERT_NE(resources.Get(solid), nullptr);
         ASSERT_NE(resources.Get(wire), nullptr);
         EXPECT_NE(solid, wire);
@@ -789,7 +789,7 @@ TEST_F(ShaderReloadTest, WireframePreservesMaterialSidednessBlendAndDepthBias)
     }
     const auto slotWirePso = [&] {
         return renderer::GetOrCreateMaterialPSO(resources, slot.GetBlendMode(), slot.IsDoubleSided(),
-            0, 0.0f, true);
+            0, 0.0f, renderer::MaterialFillMode::WIREFRAME);
     };
     auto wire = slotWirePso();
     ASSERT_NE(resources.Get(wire), nullptr);
@@ -2202,7 +2202,8 @@ TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterV
         auto target = math::Matrix4::Identity();
         target.m[2][3] = 20;
         ASSERT_TRUE(r::IsViewAabbOccluded(context, target, {-0.01f, -0.01f, -0.01f}, {0.01f, 0.01f, 0.01f}));
-        context.occlusionGpuRows = {77, 1};
+        r::RenderPassOutputs outputs;
+        outputs.occlusionGpuRows = {77, 1};
         switch (mutation) {
         case 0: {
             auto replacement = std::make_shared<r::RenderInputs>(*snapshot);
@@ -2293,7 +2294,7 @@ TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterV
         EXPECT_FALSE(r::IsViewOccluded(context, {0, 0, 20}, 0.01f));
         EXPECT_FALSE(r::IsViewAabbOccluded(context, target, {-0.01f, -0.01f, -0.01f}, {0.01f, 0.01f, 0.01f}));
         // GPU consumers use the same publication/view proof even if an earlier uploaded row handle remains present.
-        EXPECT_TRUE(context.occlusionGpuRows.IsValid());
+        EXPECT_TRUE(outputs.occlusionGpuRows.IsValid());
     }
 }
 
@@ -2306,7 +2307,7 @@ public:
     std::string_view Name() const override { return r::passname::FORWARD_OPAQUE; }
     r::OcclusionDepthRole GetOcclusionDepthRole() const override { return r::OcclusionDepthRole::MESH_FORWARD; }
     void Setup(r::PassBuilder& builder, const r::RenderViewInputs&) const override { builder.Write("UnusedSource"); }
-    void Execute(r::PassResources&, r::RenderViewInputs&, r::RenderPassOutputs&) override { m_execute(); }
+    void Execute(r::PassResources&, const r::RenderViewInputs&, r::RenderPassOutputs&) override { m_execute(); }
 
 private:
     std::function<void()> m_execute; ///< 実行回数の計測などを行うテスト側の処理。

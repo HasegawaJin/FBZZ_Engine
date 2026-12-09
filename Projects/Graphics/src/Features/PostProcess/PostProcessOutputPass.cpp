@@ -13,7 +13,7 @@ namespace fbzz::renderer {
 
 namespace {
 
-void DrawPostProcessOutput(RenderViewInputs& context, ResourceHandle<RenderTargetTag> output,
+void DrawPostProcessOutput(const RenderViewInputs& context, ResourceHandle<RenderTargetTag> output,
     ResourceHandle<ShaderTag> shader)
 {
     // ポストプロセス出力 (FXAA またはそのままのコピー) を、全画面三角形で 1 回描く共通処理。
@@ -49,7 +49,7 @@ void DrawPostProcessOutput(RenderViewInputs& context, ResourceHandle<RenderTarge
 
 } // namespace
 
-void ExecuteFxaaPass(RenderViewInputs& context)
+void ExecuteFxaaPass(const RenderViewInputs& context)
 {
     // FXAA (高速な近似アンチエイリアス。画像の明暗の差から輪郭を見つけて、そこだけぼかす) を実行する。
     // 設定で FXAA が有効なときだけ、チェーンの出力ターゲットへ描く。
@@ -58,7 +58,7 @@ void ExecuteFxaaPass(RenderViewInputs& context)
     }
 }
 
-void ExecuteTAABlitPass(RenderViewInputs& context)
+void ExecuteTAABlitPass(const RenderViewInputs& context)
 {
     // TAA (時間をまたいだアンチエイリアス) の結果を、色を変えずにチェーンの出力ターゲットへ写す (blit = コピー描画)。
     // FXAA を使わない場合に、結果を次の段へ渡すために使う。
@@ -79,7 +79,7 @@ void PostProcessOutputPass::RequestPipelines(PipelineRequestSink& sink, const Re
     RequestFullscreenPipeline(sink, context, shader, context.resourceRegistry.Target(m_output));
 }
 
-void PostProcessOutputPass::Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&)
+void PostProcessOutputPass::Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。Request したものと同じシェーダーの組み合わせで描く。
     const auto shader = m_filter == Filter::FXAA ? context.handles.fxaaShader : context.handles.copyColorShader;

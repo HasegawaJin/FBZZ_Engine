@@ -11,7 +11,7 @@ struct RenderViewInputs;
 /// @brief デカールの寿命を進め、期限切れを破棄して、見えるデカールの描画入力を output へ追加する。
 /// @param[in,out] context ビューの実行文脈。Scene と資源の更新を伴う。
 /// @param[out] output 描画入力の追加先。
-FBZZ_ENGINE_API void CollectDecalInputs(RenderViewInputs& context, renderer::EffectRenderInputs& output);
+FBZZ_ENGINE_API void CollectDecalInputs(const RenderViewInputs& context, renderer::EffectRenderInputs& output);
 
 /// @brief アセットセッション終了時にデカールの材質キャッシュを空にする。
 FBZZ_ENGINE_API void ReleaseDecalMaterialCache();

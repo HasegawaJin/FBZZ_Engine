@@ -157,7 +157,7 @@ void CompositePass::RequestPipelines(PipelineRequestSink& sink, const RenderView
     }
 }
 
-void CompositePass::Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&)
+void CompositePass::Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。出力先を取り出して合成を実行する。
     ExecuteCompositePass(context, resources.Target(m_output));
@@ -244,7 +244,8 @@ void FillGradingConstants(PostProcCB& postData, const RenderViewInputs& ctx)
     postData.dofFocusRange = pp.depthOfField.focusRange;
     postData.dofBlurRadius = pp.depthOfField.enabled && !ctx.rayPathViewActive ? pp.depthOfField.blurRadius : 0.0f;
     postData.dofAperture = pp.depthOfField.aperture;
-    postData.dofAutoFocus = pp.depthOfField.autoFocus != 0 ? 1.0f : 0.0f;
+    // 0 = 固定距離、1 = 画面中央、2 = 右寄り、3 = 左寄り。測距点の位置はシェーダーが決める。
+    postData.dofAutoFocus = static_cast<float>(pp.depthOfField.autoFocus);
     // トーンマッパーの種類。HDR の広い明るさの範囲を、画面で表示できる範囲へ圧縮する方式。
     postData.toneMapper = static_cast<float>(pp.toneMapper);
 }
@@ -283,7 +284,7 @@ void FillStyleConstants(PostProcCB& postData, const RenderSettings& rs)
 /// @brief 共有水域合成が使えるかを判定し、使えるなら媒質アトラスと界面のテクスチャを取り出す。
 /// @param[in] ctx 水域の計画・ハンドル表・レンダーグラフ資源の出どころ。
 /// @return 判定結果。sharedWaterOptics はテクスチャが両方有効なときだけ真。
-CompositeWaterState ResolveSharedWaterOptics(RenderViewInputs& ctx)
+CompositeWaterState ResolveSharedWaterOptics(const RenderViewInputs& ctx)
 {
     auto& resources = ctx.resources;
     const auto& h = ctx.handles;
@@ -325,7 +326,7 @@ void AccumulateWaterMediumLimits(PostProcCB& postData, const RenderViewInputs& c
 /// @param[out] postData 値を書き込む定数。
 /// @param[in] ctx 水中入力・設定・ブラックボードの出どころ。
 /// @param[in,out] water 判定結果。underwaterLightWritten を更新する。
-void FillWaterConstants(PostProcCB& postData, RenderViewInputs& ctx, CompositeWaterState& water)
+void FillWaterConstants(PostProcCB& postData, const RenderViewInputs& ctx, CompositeWaterState& water)
 {
     const auto& underwater = ctx.Environment().underwater;
     // 共有水域合成を使わない場面では、水中の設定をそのまま定数へ詰める。
@@ -363,7 +364,7 @@ void FillWaterConstants(PostProcCB& postData, RenderViewInputs& ctx, CompositeWa
 /// @param[in,out] compositeDC 結び付け先の描画命令。
 /// @param[in,out] ctx 定数バッファの更新に使う。
 /// @param[in] postData フォグの設定を読むための、組み立て済みの定数。
-void BindCompositeBuffers(renderer::DrawCall& compositeDC, RenderViewInputs& ctx, const PostProcCB& postData)
+void BindCompositeBuffers(renderer::DrawCall& compositeDC, const RenderViewInputs& ctx, const PostProcCB& postData)
 {
     auto& resources = ctx.resources;
     const auto& h = ctx.handles;
@@ -418,7 +419,7 @@ void BindCompositeBuffers(renderer::DrawCall& compositeDC, RenderViewInputs& ctx
 /// @param[in,out] compositeDC 結び付け先の描画命令。
 /// @param[in,out] ctx 資源の取得に使う。
 /// @param[in] water 水域の判定結果とテクスチャ。
-void BindCompositeTextures(renderer::DrawCall& compositeDC, RenderViewInputs& ctx, const CompositeWaterState& water)
+void BindCompositeTextures(renderer::DrawCall& compositeDC, const RenderViewInputs& ctx, const CompositeWaterState& water)
 {
     auto& resources = ctx.resources;
     const auto& h = ctx.handles;
@@ -465,7 +466,7 @@ void BindCompositeTextures(renderer::DrawCall& compositeDC, RenderViewInputs& ct
 /// @param[in,out] ctx 資源・ハンドル表の出どころ。
 /// @param[in] water 水域の判定結果。
 /// @param[in] postData 組み立て済みの定数。
-renderer::DrawCall BuildCompositeDrawCall(RenderViewInputs& ctx, const CompositeWaterState& water, const PostProcCB& postData)
+renderer::DrawCall BuildCompositeDrawCall(const RenderViewInputs& ctx, const CompositeWaterState& water, const PostProcCB& postData)
 {
     // 合成の描画命令の設定を始める。全画面三角形 (頂点 3 つ) を描き、ピクセルシェーダーが全部の調整を行う。
     const auto& h = ctx.handles;
@@ -486,7 +487,7 @@ renderer::DrawCall BuildCompositeDrawCall(RenderViewInputs& ctx, const Composite
 
 } // namespace
 
-void ExecuteCompositePass(RenderViewInputs& ctx, renderer::ResourceHandle<renderer::RenderTargetTag> output)
+void ExecuteCompositePass(const RenderViewInputs& ctx, renderer::ResourceHandle<renderer::RenderTargetTag> output)
 {
     // 最終合成パスの本体。ここまでに作った HDR 画像を、人が画面で見る色へ仕上げて output に書く。
     // 画面にどう効くか: トーンマップ (明るさの範囲を画面向けに圧縮)、ブルームの加算、フォグ、色調整、ビネット (周辺減光)、

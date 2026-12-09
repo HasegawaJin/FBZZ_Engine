@@ -21,7 +21,7 @@ namespace {
 constexpr uint32_t MOTION_BLUR_TILE_SIZE = 16;
 } // namespace
 
-void ExecuteMotionBlurPass(RenderViewInputs& ctx)
+void ExecuteMotionBlurPass(const RenderViewInputs& ctx)
 {
     // モーションブラー (動きのぼかし) パスの本体。
     // 画面にどう効くか: カメラや物体が速く動いたとき、動いた向きに画像が流れるようにぼやけて、動きがなめらかで速く見える。
@@ -85,7 +85,7 @@ void MotionBlurPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
     }
 }
 
-void MotionBlurPass::Execute(PassResources&, RenderViewInputs& context, RenderPassOutputs&)
+void MotionBlurPass::Execute(PassResources&, const RenderViewInputs& context, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteMotionBlurPass(context);

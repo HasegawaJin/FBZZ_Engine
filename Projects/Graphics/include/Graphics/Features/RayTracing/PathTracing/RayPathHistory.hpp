@@ -40,9 +40,15 @@ struct RayPathHistoryKey {
     bool operator==(const RayPathHistoryKey&) const = default;
 };
 
+/// @brief 履歴を作ったときの GPU 資源とシェーダーの世代。変わったら履歴を捨てる。
+struct RayPathHistoryEpochs {
+    uint64_t deviceEpoch = 0; ///< GPU 資源を作ったデバイスの世代。
+    uint64_t shaderEpoch = 0; ///< 積分に使うシェーダーの世代。
+};
+
 [[nodiscard]] FBZZ_GRAPHICS_API RayPathHistoryKey MakeRayPathHistoryKey(
     const RayPathScene& scene, const Camera& camera, uint32_t width, uint32_t height,
-    const RayPathIntegratorSettings& integrator, uint64_t deviceEpoch, uint64_t shaderEpoch);
+    const RayPathIntegratorSettings& integrator, const RayPathHistoryEpochs& epochs);
 
 /// @note 線形 HDR の生の和と対になるビュー専用履歴。失敗 dispatch は Commit せず再試行する。
 /// @see https://pbr-book.org/4ed/Monte_Carlo_Integration PBRT, Monte Carlo sample average

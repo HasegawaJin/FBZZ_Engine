@@ -9,6 +9,7 @@
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Shaders/ShaderDescriptor.hpp>
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <unordered_map>
 
@@ -32,6 +33,12 @@ struct GBufferCopyPlan {
 };
 
 /// @note 材質原本の能力を共有し、スロット上書きと GPU のバインディングは現在のビューで解決する。
+/// @brief 上書きのないアセット既定値のうち、テクスチャ要求を持つものを同じ抽出内で共有してよいか。
+enum class TexturedDefaultSharing : uint8_t {
+    Disallow, ///< テクスチャ付きの既定値は共有しない。
+    Allow,    ///< テクスチャ付きの既定値も共有する。
+};
+
 class RenderMaterialResolver {
 public:
     explicit RenderMaterialResolver(renderer::ResourceManager* resources = nullptr);
@@ -49,10 +56,12 @@ public:
     /// @note 上書きのないアセット既定値だけを、同じ抽出内で共有する。
     /// @note 通常の物体は別のサブメッシュが異なる投影サイズで同じスロットを同期できるため、テクスチャ付きの共有を許可しない。
     bool CopySynchronized(const MaterialSlot& slot, renderer::ResourceManager& resources, bool skinned,
-        float screenPixels, renderer::RenderMaterial& output, bool shareTexturedDefaults = false) const;
+        float screenPixels, renderer::RenderMaterial& output,
+        TexturedDefaultSharing sharing = TexturedDefaultSharing::Disallow) const;
 
     void RememberSynchronized(const MaterialSlot& slot, renderer::ResourceManager& resources, bool skinned,
-        float screenPixels, const renderer::RenderMaterial& material, bool shareTexturedDefaults = false);
+        float screenPixels, const renderer::RenderMaterial& material,
+        TexturedDefaultSharing sharing = TexturedDefaultSharing::Disallow);
 
     bool CopyPacked(const MaterialSlot& slot, const renderer::Material& source, renderer::RenderMaterial& output,
         const renderer::ResourceManager& resources, const GBufferCopyPlan*& copyPlan,

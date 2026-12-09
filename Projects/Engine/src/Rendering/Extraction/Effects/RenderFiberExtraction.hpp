@@ -116,6 +116,6 @@ const FiberFinBuffers& GetFiberFinBuffers(FiberResources& cache, renderer::Resou
     const renderer::Mesh& mesh, const FiberComponent& fiber, float bladeDensity, bool blades, bool densityFromAlpha, bool terrain);
 bool HasFiberSurface(GameObject& owner, fbzz::LayerMask mask);
 void CollectFiberSurfaces(GameObject& owner, const FiberComponent& fiber, float fiberPadding,
-    FiberResources& cache, RenderViewInputs& context, std::vector<FiberSurface>& surfaces);
+    FiberResources& cache, const RenderViewInputs& context, std::vector<FiberSurface>& surfaces);
 
 } // namespace fbzz::scene::fiber_extraction_detail

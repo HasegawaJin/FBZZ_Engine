@@ -37,7 +37,7 @@ ResourceHandle<ShaderTag> SelectUpscaleShader(const RenderViewInputs& ctx)
 
 } // namespace
 
-void ExecuteUpscalePass(RenderViewInputs& ctx)
+void ExecuteUpscalePass(const RenderViewInputs& ctx)
 {
     // アップスケール (解像度の変換) パスの本体。内部解像度で描いた絵を、画面の解像度へ拡大 (または縮小) して出力ターゲットへ写す。
     // 画面にどう効くか: 描画の負荷を下げるため小さく描いた絵を、画面いっぱいに引き伸ばす。拡大時は Catmull-Rom で輪郭をなるべく保つ。
@@ -95,7 +95,7 @@ void UpscalePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewIn
     RequestFullscreenPipeline(sink, context, SelectUpscaleShader(context), context.outputRT);
 }
 
-void UpscalePass::Execute(PassResources&, RenderViewInputs& context, RenderPassOutputs&)
+void UpscalePass::Execute(PassResources&, const RenderViewInputs& context, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteUpscalePass(context);

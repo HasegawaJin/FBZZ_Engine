@@ -65,7 +65,7 @@ struct TriggerShape {
 };
 
 template<typename T>
-void CollectTrigger(RenderViewInputs& ctx, GameObject& go, const math::Vector4& color,
+void CollectTrigger(const RenderViewInputs& ctx, GameObject& go, const math::Vector4& color,
                     const physics::ColliderDebugView& view, TriggerShape& shape)
 {
     T* col = go.GetComponent<T>();
@@ -88,7 +88,7 @@ void CollectTrigger(RenderViewInputs& ctx, GameObject& go, const math::Vector4& 
     shape.supported = shape.supported && IsVolumeShapeSupported(col->collider->GetType());
 }
 
-TriggerShape DrawTriggers(RenderViewInputs& ctx, GameObject& go, const math::Vector4& color)
+TriggerShape DrawTriggers(const RenderViewInputs& ctx, GameObject& go, const math::Vector4& color)
 {
     physics::ColliderDebugView view;
     view.cameraPosition = ctx.camera.m_position;
@@ -243,7 +243,7 @@ bool PhysicsVolumeDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.debugView.showPhysicsVolumes;
 }
 
-void PhysicsVolumeDebugPass::Execute(renderer::PassResources&, RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void PhysicsVolumeDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
 {
     ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     for (EntityID id : ctx.scene.GetEntities<VolumeComponent>()) {

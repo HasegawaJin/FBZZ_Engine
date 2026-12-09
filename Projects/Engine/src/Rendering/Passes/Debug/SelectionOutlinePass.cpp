@@ -13,7 +13,7 @@
 
 namespace fbzz::scene {
 
-void ExecuteSelectionOutlinePass(renderer::PassResources& res, RenderViewInputs& ctx)
+void ExecuteSelectionOutlinePass(renderer::PassResources& res, const RenderViewInputs& ctx)
 {
     if (!ctx.selectionOutlineEnabled) {
         return;

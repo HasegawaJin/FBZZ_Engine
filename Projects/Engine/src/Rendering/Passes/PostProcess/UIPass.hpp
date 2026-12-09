@@ -21,7 +21,7 @@ public:
         builder.ReadWrite(renderer::resname::OUTPUT);
         builder.Read(renderer::resname::HDR);
     }
-    void Execute(renderer::PassResources&, RenderViewInputs& context, renderer::RenderPassOutputs&) override;
+    void Execute(renderer::PassResources&, const RenderViewInputs& context, renderer::RenderPassOutputs&) override;
 };
 
 } // namespace fbzz::scene

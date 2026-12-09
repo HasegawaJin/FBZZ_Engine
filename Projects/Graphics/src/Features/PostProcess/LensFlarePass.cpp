@@ -14,7 +14,7 @@
 
 namespace fbzz::renderer {
 
-void ExecuteLensFlarePass(RenderViewInputs& ctx)
+void ExecuteLensFlarePass(const RenderViewInputs& ctx)
 {
     // レンズフレア (強い光源がレンズ内で反射して出る、光の筋や丸いゴースト) を HDR 画像へ足すパスの本体。
     // 画面にどう効くか: 太陽や強い光の周りに、カメラで撮ったような光の反射が加わる。
@@ -109,7 +109,7 @@ void LensFlarePass::RequestPipelines(PipelineRequestSink& sink, const RenderView
     RequestDrawPipeline(sink, ctx.handles.lensFlareShader, ctx.handles.lensFlarePSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
-void LensFlarePass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs&)
+void LensFlarePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。
     ExecuteLensFlarePass(ctx);

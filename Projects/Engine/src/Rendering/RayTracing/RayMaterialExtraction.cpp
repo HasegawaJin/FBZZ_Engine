@@ -122,8 +122,7 @@ void ExtractRayMaterial(const MaterialExtractionSource& input, renderer::RenderM
         }
     }
     auto& payload = renderer::EditRayMaterial(material);
-    payload.surface = source ? renderer::ResolveRaySurface(*source, material.gbufferParams, standardGeometry && pbr,
-        declaredTextureMask, unresolvedTexture, advancedLobes, resources)
+    payload.surface = source ? renderer::ResolveRaySurface({.material = *source, .canonicalParams = material.gbufferParams, .standardPbr = standardGeometry && pbr, .declaredTextureMask = declaredTextureMask, .unresolvedTexture = unresolvedTexture, .advancedLobes = advancedLobes}, resources)
         : renderer::ResolveConstantSurfaceMaterial(material.gbufferParams, false);
     // 表面解決では GPU 未転送のテクスチャ指定も残るため、被覆判定にはそのマスクを使う。
     if (unclipped) {
@@ -136,8 +135,7 @@ void ExtractRayMaterial(const MaterialExtractionSource& input, renderer::RenderM
         float cutoff = 0;
         std::memcpy(&alpha, material.gbufferParams.data() + 12, sizeof(alpha));
         std::memcpy(&cutoff, material.gbufferParams.data() + 64, sizeof(cutoff));
-        payload.capabilities = renderer::ResolveStaticRayMaterialCapabilities(standardGeometry,
-            material.capabilities.blend, alpha, cutoff, (payload.surface.textureMask & 1u) != 0);
+        payload.capabilities = renderer::ResolveStaticRayMaterialCapabilities({.standardGeometry = standardGeometry, .blend = material.capabilities.blend, .alpha = alpha, .cutoff = cutoff, .alphaTexture = (payload.surface.textureMask & 1u) != 0});
     }
     // 通常経路の描画が読む 3 つの値は、RT の型を介さず材質の欄へ写す。拡張が材質を抽出したビューでだけ設定される。
     material.alphaCutoff = payload.surface.alphaCutoff;

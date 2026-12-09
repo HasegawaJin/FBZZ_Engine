@@ -116,7 +116,7 @@ bool ValidRequest(const RenderSkinningInput& input, ResourceManager& resources,
         && palette->GetSize() / sizeof(math::Matrix4) >= palette->GetElementCount();
 }
 
-void DispatchOne(const RenderSkinningInput& input, RenderViewInputs& ctx, RenderPassOutputs& out)
+void DispatchOne(const RenderSkinningInput& input, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 要求 1 件を、バッチ化せずに単独で Dispatch (コンピュートシェーダーの実行) する。
     // まとめて処理できない要求 (パレットが無い・頂点が多すぎるなど) や、バッチの Dispatch が失敗したときの代替として使う。
@@ -191,7 +191,7 @@ struct SkinningBatchShaderOwner final : IGpuResourceOwner {
 };
 } // namespace
 
-ResourceHandle<ShaderTag> ResolveSkinningBatchShader(RenderViewInputs& ctx)
+ResourceHandle<ShaderTag> ResolveSkinningBatchShader(const RenderViewInputs& ctx)
 {
     // バッチ用シェーダーのハンドルを返す。bindless が使えない GPU や、シェーダーが未ロードのときは空のハンドルを返す。
     // 空のときは呼び出し側が単独 Dispatch に切り替える。
@@ -221,7 +221,7 @@ bool NeedsSingleDispatch(const RenderSkinningInput& input, ResourceHandle<Shader
 
 /// @brief 標準経路でバッチ Dispatch するときの共通の入力。
 struct ControlBatch {
-    RenderViewInputs& ctx;  ///< 描画の入力。
+    const RenderViewInputs& ctx;  ///< 描画の入力。
     RenderPassOutputs& out;  ///< 統計の出力先。
     ResourceHandle<ShaderTag> shader;  ///< バッチ用シェーダー。空なら単独 Dispatch だけを使う。
     ResourceHandle<StructuredBufferTag> palette;  ///< このフレームの骨パレット。
@@ -229,7 +229,7 @@ struct ControlBatch {
 using ControlGroup = std::vector<const RenderSkinningInput*>;
 
 /// @brief このフレームの骨行列を、まとめて 1 つの GPU バッファへ転送する。バッチでは全要求が同じパレットを共有し、要求ごとの先頭位置 (boneOffset) で区別する。
-ResourceHandle<StructuredBufferTag> UploadControlPalette(RenderViewInputs& ctx, RenderPassOutputs& out, ResourceHandle<ShaderTag> shader)
+ResourceHandle<StructuredBufferTag> UploadControlPalette(const RenderViewInputs& ctx, RenderPassOutputs& out, ResourceHandle<ShaderTag> shader)
 {
     if (!shader.IsValid() || ctx.skinningMatrices.empty()) {
         return {};
@@ -324,7 +324,7 @@ void DispatchControlGroup(const ControlBatch& batch, const ControlGroup& group, 
 }
 } // namespace
 
-static void ExecuteSkinningRequestsControl(RenderViewInputs& ctx, RenderPassOutputs& out)
+static void ExecuteSkinningRequestsControl(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // スキニング要求を、同じ形のものごとにまとめて Dispatch する標準の経路。フレームの描画準備中に 1 回だけ実行する。
     // 経路は 2 つあり、これは描画スレッド上で直接コマンドを積む方。もう一方は ExecuteSkinningRequests の所有経路。
@@ -716,7 +716,7 @@ void AddOwnedSkinningCounters(skinning_trace_detail::RequestCounters& destinatio
 }
 } // namespace
 
-void ExecuteSkinningRequests(RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteSkinningRequests(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // スキニング要求を実行する入口。環境変数で選ばれた経路 (所有経路か標準経路) を切り替える。
     // フレームの描画準備中に 1 回呼ばれ、結果の統計は ctx へ足される。
@@ -773,7 +773,7 @@ void ExecuteSkinningRequests(RenderViewInputs& ctx, RenderPassOutputs& out)
     }
 }
 
-void SkinningComputePass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
+void SkinningComputePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 描画パスの入口。スキニング要求を実行するだけで、実作業は ExecuteSkinningRequests にある。
     ExecuteSkinningRequests(ctx, out);

@@ -542,8 +542,11 @@ bool ResolveMeshletGeometry(ResourceManager& resources, const MeshletDrawRequest
 {
     const auto& mesh = request.item.Geometry();
     auto& meshlets = resources.Buffers().Meshlets();
-    build.clustered = build.plan.tryClusters && meshlets.Prepare(resources, mesh.vertexBuffer, mesh.indexBuffer,
-        mesh.vertexCount, mesh.vertexStride, mesh.indexCount, build.geometry, mesh.clusterLod.get(), build.paged);
+    build.clustered = build.plan.tryClusters && meshlets.Prepare(resources,
+        {.vertexBuffer = mesh.vertexBuffer, .indexBuffer = mesh.indexBuffer, .vertexCount = mesh.vertexCount,
+         .vertexStride = mesh.vertexStride, .indexCount = mesh.indexCount, .clusters = mesh.clusterLod.get(),
+         .paged = build.paged},
+        build.geometry);
     if (build.paged && !build.clustered) {
         return false;
     }
@@ -557,8 +560,10 @@ bool ResolveMeshletGeometry(ResourceManager& resources, const MeshletDrawRequest
     if (mesh.indexCount < kMeshletMinimumTriangleCount * 3u) {
         return false;
     }
-    return meshlets.Prepare(resources, mesh.vertexBuffer, mesh.indexBuffer,
-        mesh.vertexCount, mesh.vertexStride, mesh.indexCount, build.geometry);
+    return meshlets.Prepare(resources,
+        {.vertexBuffer = mesh.vertexBuffer, .indexBuffer = mesh.indexBuffer, .vertexCount = mesh.vertexCount,
+         .vertexStride = mesh.vertexStride, .indexCount = mesh.indexCount},
+        build.geometry);
 }
 
 /// @brief メッシュレットのデータが、メッシュと一致して、起動のグループ数の上限内かを確かめ、
@@ -727,7 +732,7 @@ bool TryPrepareMeshletDraw(ResourceManager& resources, const IRendererInfo& info
 
 namespace {
 
-bool QueueCompactedMeshletDraw(RenderViewInputs& ctx, const DrawCall& draw, MeshletDrawPass pass,
+bool QueueCompactedMeshletDraw(const RenderViewInputs& ctx, const DrawCall& draw, MeshletDrawPass pass,
     const DrawCall& fallback, const MeshletClusterInstances* instances)
 {
     // GPU 側で「見えるメッシュレットだけ」を選び出し (コンパクション)、その数だけ間接描画 (描く数を GPU が決める描画) する、2 段の処理を積む。
@@ -789,7 +794,7 @@ bool QueueCompactedMeshletDraw(RenderViewInputs& ctx, const DrawCall& draw, Mesh
     return true;
 }
 
-void CountMeshletDraw(RenderViewInputs& ctx, RenderPassOutputs& out, const DrawCall& draw, MeshletDrawPass pass)
+void CountMeshletDraw(const RenderViewInputs& ctx, RenderPassOutputs& out, const DrawCall& draw, MeshletDrawPass pass)
 {
     // 描画の統計 (描画命令数・頂点数・三角形数、または影用の数) を加算する。
     if (pass == MeshletDrawPass::GBUFFER) {
@@ -804,7 +809,7 @@ void CountMeshletDraw(RenderViewInputs& ctx, RenderPassOutputs& out, const DrawC
 
 } // namespace
 
-ResourceHandle<ConstantBufferTag> MeshletWindFrame(RenderViewInputs& ctx)
+ResourceHandle<ConstantBufferTag> MeshletWindFrame(const RenderViewInputs& ctx)
 {
     // メッシュレット描画で風の揺れに使う時間の定数バッファを返す。フレームごとに 1 回だけ時間を書き込み、同じフレームの描画で共有する。
     auto& resources = ctx.resources;
@@ -837,7 +842,7 @@ void RequestMeshletPipeline(PipelineRequestSink& sink, ResourceManager& resource
     sink.Add(request);
 }
 
-void SubmitMeshletDraw(RenderViewInputs& ctx, RenderPassOutputs& out, const DrawCall& draw, MeshletDrawPass pass)
+void SubmitMeshletDraw(const RenderViewInputs& ctx, RenderPassOutputs& out, const DrawCall& draw, MeshletDrawPass pass)
 {
     // メッシュレットの描画を送る。GPU 側の選別が使えればそれを積み、使えなければ通常の描画として送る (GBuffer か影かで統計の数え方が異なる)。
     if (QueueCompactedMeshletDraw(ctx, draw, pass, draw, nullptr)) {
@@ -851,7 +856,7 @@ void SubmitMeshletDraw(RenderViewInputs& ctx, RenderPassOutputs& out, const Draw
     }
 }
 
-bool TrySubmitInstancedClusterDraw(RenderViewInputs& ctx, RenderPassOutputs& out, const MeshletDrawRequest& request, const DrawCall& indexedDraw)
+bool TrySubmitInstancedClusterDraw(const RenderViewInputs& ctx, RenderPassOutputs& out, const MeshletDrawRequest& request, const DrawCall& indexedDraw)
 {
     const auto& item = request.item;
     const auto& instances = *request.instances;

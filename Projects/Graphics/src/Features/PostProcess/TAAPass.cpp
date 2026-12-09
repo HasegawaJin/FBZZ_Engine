@@ -44,7 +44,7 @@ bool SameTaaCamera(const math::Matrix4& previous, const math::Matrix4& current)
     return true;
 }
 
-bool PrepareTaaStaticView(RenderViewInputs& context, RenderViewResources& view)
+bool PrepareTaaStaticView(const RenderViewInputs& context, RenderViewResources& view)
 {
     // 「画面が静止しているか」を判定し、深度の記録 (前フレームと今フレームの深度の目印) を更新する。
     // 静止していると判断できれば、TAA は履歴をより強く信用して、ちらつきを抑えた滑らかな絵にできる。
@@ -72,7 +72,7 @@ bool PrepareTaaStaticView(RenderViewInputs& context, RenderViewResources& view)
 }
 
 /// @brief TAA の描画コールへ、状況によって使える入力 (合成の 2 枚目の色・LUT・GBuffer・速度・粒子の反応マスク) を結び付ける。
-void BindOptionalTaaInputs(RenderViewInputs& ctx, renderer::DrawCall& taaDC)
+void BindOptionalTaaInputs(const RenderViewInputs& ctx, renderer::DrawCall& taaDC)
 {
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
@@ -168,7 +168,7 @@ void TaaPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs
     sink.Add(request);
 }
 
-void TaaPass::Execute(PassResources& resources, RenderViewInputs& context, RenderPassOutputs&)
+void TaaPass::Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。履歴を準備し、画面の静止判定をして TAA を実行し、成功したら結果を最新の LDR として公開する。
     PrepareTaaProviderHistory(context, m_view);
@@ -190,7 +190,7 @@ void TaaPass::Execute(PassResources& resources, RenderViewInputs& context, Rende
     context.resourceRegistry.BindTarget(resname::LDR, output);
 }
 
-bool ExecuteTAAPass(RenderViewInputs& ctx, bool staticView)
+bool ExecuteTAAPass(const RenderViewInputs& ctx, bool staticView)
 {
     // TAA (Temporal Anti-Aliasing。時間方向のアンチエイリアス) パスの本体。
     // 画面にどう効くか: 毎フレームカメラをわずかにずらして描き (ジッター)、過去の絵と混ぜ合わせることで、輪郭のギザギザやちらつきを抑える。

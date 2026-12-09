@@ -250,7 +250,7 @@ bool CollectMeshDraws(BakeDrawCollector& collector, const RenderInputs& scene, u
             }
             const auto& material = item.material;
             const auto pipeline = GetOrCreateMaterialPSO(collector.resources, BlendMode::OPAQUE_BLEND, material.doubleSided,
-                material.depthBias, material.depthBiasSlope, false);
+                material.depthBias, material.depthBiasSlope, renderer::MaterialFillMode::SOLID);
             if (!collector.Append(object.world, item.Geometry().vertexBuffer, item.Geometry().indexBuffer, pipeline, item.Geometry().indexCount)) {
                 return false;
             }
@@ -284,7 +284,7 @@ bool CollectBakeDraws(ResourceManager& resources, const RenderInputs& scene, uin
     // ベイクで描く対象 (静的なメッシュと地形) を集めて draws へ詰める。
     // 何か 1 つでも異常なデータ (壊れたバッファなど) があれば false を返し、ベイク全体をやめる。
     // 地形に使う PSO (不透明・片面描画) を用意する。
-    const auto terrainPipeline = GetOrCreateMaterialPSO(resources, BlendMode::OPAQUE_BLEND, false, 0, 0.0f, false);
+    const auto terrainPipeline = GetOrCreateMaterialPSO(resources, BlendMode::OPAQUE_BLEND, false, 0, 0.0f, renderer::MaterialFillMode::SOLID);
     if (!terrainPipeline.IsValid()) {
         return false;
     }
@@ -602,7 +602,7 @@ bool PrepareDirectionalShadowBakeView(ResourceManager& resources, const Directio
     }
     // ベイクの深度を影の計算へ復元するシェーダーと PSO を用意する。
     const auto restoreShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/BakedDepthRestore.hlsl");
-    const auto restorePipeline = GetOrCreateMaterialPSO(resources, BlendMode::OPAQUE_BLEND, true, 0, 0.0f, false);
+    const auto restorePipeline = GetOrCreateMaterialPSO(resources, BlendMode::OPAQUE_BLEND, true, 0, 0.0f, renderer::MaterialFillMode::SOLID);
     if (!resources.Get(restoreShader) || !resources.Get(restorePipeline)) {
         return false;
     }

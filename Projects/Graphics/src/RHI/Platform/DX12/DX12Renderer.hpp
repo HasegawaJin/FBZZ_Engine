@@ -105,6 +105,12 @@ public:
 
 private:
     struct PreparedDraw;
+    /// @brief 1 回の描画を記録するために、束縛と記録の両方が読む入力 (描画要求・資源管理・変形済み頂点)。
+    struct DrawRecordRequest {
+        const DrawCall& call; ///< 束縛する資源と描画方式を指定した要求。
+        ResourceManager& resources; ///< ハンドルを解決する資源管理。
+        const PreparedDraw& skinning; ///< チケットで指定された場合に使う変形済み頂点。
+    };
 
     /// @brief 環境変数からディスクリプタ束縛の診断設定を読む。
     void ConfigureBindingDiagnostics();
@@ -125,20 +131,17 @@ private:
 
     /// @brief 準備済みの描画命令を選択し、ネイティブリストへ記録する。
     [[nodiscard]] bool RecordDraw(ID3D12GraphicsCommandList& commands, ID3D12GraphicsCommandList6* meshCommands,
-                    ID3D12CommandSignature* indirectSignature, const DrawCall& call,
-                    ResourceManager& resources, const PreparedDraw& skinning, bool usesBackBuffer);
+                    ID3D12CommandSignature* indirectSignature, const DrawRecordRequest& request,
+                    bool usesBackBuffer);
     /// @brief PSO・定数・参照資源を束縛し、通常描画では入力アセンブラーも準備する。
     /// @param[in,out] commands 束縛と遷移を記録する描画コマンドリスト。
     /// @param[in] pipeline 描画先の形式と要求されたトポロジーに対応する PSO。
-    /// @param[in] call 束縛する資源と描画方式を指定した要求。
-    /// @param[in,out] resources ハンドルを解決し、必要に応じて資源のディスクリプタを取得する管理元。
-    /// @param[in] skinning チケットで指定された場合に使う変形済み頂点。
+    /// @param[in] request 束縛する資源と描画方式を指定した要求、ハンドルを解決する管理元、チケットで指定された場合に使う変形済み頂点。
     /// @param[in] shader 入力ストライドの診断に使うシェーダー。
     /// @param[in] meshDispatch メッシュシェーダーを起動する場合は true。
     /// @return 描画に必要な束縛がそろえば true。失敗時も記録済みの束縛と遷移はリストに残る。
     [[nodiscard]] bool PrepareDrawBindings(ID3D12GraphicsCommandList& commands, ID3D12PipelineState& pipeline,
-        const DrawCall& call, ResourceManager& resources, const PreparedDraw& skinning,
-        const DX12Shader& shader, bool meshDispatch);
+        const DrawRecordRequest& request, const DX12Shader& shader, bool meshDispatch);
 
     /// @brief トポロジーと、通常描画・メッシュシェーダー・間接描画の指定を照合する。
     [[nodiscard]] bool ValidateDrawTopology(const DrawCall& call, const DX12Shader& shader) const;
