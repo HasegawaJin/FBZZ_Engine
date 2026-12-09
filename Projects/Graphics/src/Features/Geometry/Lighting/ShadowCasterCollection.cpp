@@ -44,6 +44,68 @@ void ShadowCasterCollector::CollectSkinned(std::vector<ShadowCaster>& outCasters
     Collect(outCasters, true, 0);
 }
 
+namespace {
+
+/// @brief 物体 1 つぶんで、メッシュ項目に共通する影の判定結果。
+struct ObjectShadowInfo {
+    uint32_t cascadeMask;   ///< この項目が映るカスケード (焼き済みを除いた後)。
+    uint32_t punctualMask;  ///< 映る点光源・スポットライトのビット。
+    float depthKey;         ///< 光源から見た奥行きのキー。
+    WorldBounds bounds;     ///< 物体の境界球。
+    bool hasBounds;         ///< bounds の半径が有効か。
+};
+
+/// @brief 物体のメッシュ項目 1 つから、影の描画 1 件ぶん (ShadowCaster) を組み立てる。
+ShadowCaster MakeShadowCaster(const RenderViewInputs& ctx, const RenderObject& object, const auto& item,
+    bool skinned, const ObjectShadowInfo& info)
+{
+    ShadowCaster caster;
+    // スキンメッシュの項目の境界は、初期姿勢 (バインドポーズ) の大きさを表している。
+    // 影を落とすかどうかの判定には、物体の現在の姿勢の境界だけを使う。
+    /// @see Docs/design/gpu-skinning-demand.md directional / punctual shadow の現在姿勢契約。
+    caster.cascadeMask = info.cascadeMask;
+    caster.punctualMask = info.punctualMask;
+    caster.depthKey = info.depthKey;
+    caster.objectId = item.Geometry().objectIndex + 1;
+    caster.indexBuffer = item.Geometry().indexBuffer;
+    caster.indexCount = item.Geometry().indexCount;
+    caster.item = &item;
+    caster.skinned = skinned;
+    // 影キャッシュ (静的な影を再利用する仕組み) の対象になるメッシュでも、このフレームに動いたものは、キャッシュではなく毎回描く影にだけ出す。
+    // そのため、ワールド行列が前フレームと同じ (動いていない) ことを canCache の条件にしている。
+    const bool cacheDirectional = ctx.staticShadowCache.cascadeMask != 0;
+    const bool cachePunctual = info.punctualMask != 0 && ctx.staticPunctualShadowCache.atlas.IsValid();
+    const bool canCache = (cacheDirectional || cachePunctual)
+        && IsDirectionalShadowBakeMesh(object, item)
+        && std::memcmp(&object.world, &object.previousWorld, sizeof(object.world)) == 0;
+    // 頂点とインデックスの内容のバージョンが 0 でない (内容が確定している) ときだけ、方向光の静的キャッシュの対象にできる。
+    caster.staticCache = cacheDirectional && canCache && item.Geometry().vertexContentVersion != 0 && item.Geometry().indexContentVersion != 0;
+    caster.punctualCache = cachePunctual && canCache;
+    caster.world = object.world;
+    if (info.hasBounds) {
+        caster.worldSphere = {info.bounds.center.x, info.bounds.center.y, info.bounds.center.z, info.bounds.radius};
+    }
+    caster.lodDither = object.lodDither;
+    caster.skinClusterDisplacement = object.skinClusterDisplacement;
+    // 頂点シェーダーでスキニングする項目か。準備済みのスキニング結果も変形済みの頂点バッファーも無いときだけ、頂点シェーダー側で骨の変形を行う。
+    const bool vertexSkinning = skinned && !item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid();
+    // 使う頂点バッファーを決める。スキンメッシュなら、頂点シェーダーで変形する元の頂点か、変形済みの頂点を使う。
+    caster.vertexBuffer = item.Geometry().vertexBuffer;
+    if (skinned) {
+        caster.vertexBuffer = vertexSkinning ? item.Geometry().skinningVertexBuffer
+            : item.Geometry().deformedVertexBuffer;
+    }
+    // 頂点シェーダースキニングなら専用の影シェーダー、それ以外は通常の影シェーダー。
+    caster.shader = vertexSkinning ? ctx.handles.shadowSkinnedShader : ctx.handles.shadowShader;
+    if (vertexSkinning) {
+        caster.skinningCB = object.skinningPalette;
+        caster.gpuBones = object.gpuBones;
+    }
+    return caster;
+}
+
+} // namespace
+
 void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool skinned, uint32_t bakedCascadeBit) const
 {
     // 影を落とす物体 (caster) を、影の描画パスの前に集める本体。物体ごとに、どのカスケード・どの点光源の影に映るかをビットマスクで調べ、
@@ -97,49 +159,8 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
                 continue;
             }
             // 影の描画 1 件ぶんの情報を集める。
-            ShadowCaster caster;
-            // スキンメッシュの項目の境界は、初期姿勢 (バインドポーズ) の大きさを表している。
-            // 影を落とすかどうかの判定には、物体の現在の姿勢の境界だけを使う。
-            /// @see Docs/design/gpu-skinning-demand.md directional / punctual shadow の現在姿勢契約。
-            caster.cascadeMask = itemCascadeMask;
-            caster.punctualMask = punctualMask;
-            caster.depthKey = depthKey;
-            caster.objectId = item.Geometry().objectIndex + 1;
-            caster.indexBuffer = item.Geometry().indexBuffer;
-            caster.indexCount = item.Geometry().indexCount;
-            caster.item = &item;
-            caster.skinned = skinned;
-            // 影キャッシュ (静的な影を再利用する仕組み) の対象になるメッシュでも、このフレームに動いたものは、キャッシュではなく毎回描く影にだけ出す。
-            // そのため、ワールド行列が前フレームと同じ (動いていない) ことを canCache の条件にしている。
-            const bool cacheDirectional = ctx.staticShadowCache.cascadeMask != 0;
-            const bool cachePunctual = punctualMask != 0 && ctx.staticPunctualShadowCache.atlas.IsValid();
-            const bool canCache = (cacheDirectional || cachePunctual)
-                && IsDirectionalShadowBakeMesh(object, item)
-                && std::memcmp(&object.world, &object.previousWorld, sizeof(object.world)) == 0;
-            // 頂点とインデックスの内容のバージョンが 0 でない (内容が確定している) ときだけ、方向光の静的キャッシュの対象にできる。
-            caster.staticCache = cacheDirectional && canCache && item.Geometry().vertexContentVersion != 0 && item.Geometry().indexContentVersion != 0;
-            caster.punctualCache = cachePunctual && canCache;
-            caster.world = object.world;
-            if (hasBounds) {
-                caster.worldSphere = {bounds.center.x, bounds.center.y, bounds.center.z, bounds.radius};
-            }
-            caster.lodDither = object.lodDither;
-            caster.skinClusterDisplacement = object.skinClusterDisplacement;
-            // 頂点シェーダーでスキニングする項目か。準備済みのスキニング結果も変形済みの頂点バッファーも無いときだけ、頂点シェーダー側で骨の変形を行う。
-            const bool vertexSkinning = skinned && !item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid();
-            // 使う頂点バッファーを決める。スキンメッシュなら、頂点シェーダーで変形する元の頂点か、変形済みの頂点を使う。
-            caster.vertexBuffer = item.Geometry().vertexBuffer;
-            if (skinned) {
-                caster.vertexBuffer = vertexSkinning ? item.Geometry().skinningVertexBuffer
-                    : item.Geometry().deformedVertexBuffer;
-            }
-            // 頂点シェーダースキニングなら専用の影シェーダー、それ以外は通常の影シェーダー。
-            caster.shader = vertexSkinning ? h.shadowSkinnedShader : h.shadowShader;
-            if (vertexSkinning) {
-                caster.skinningCB = object.skinningPalette;
-                caster.gpuBones = object.gpuBones;
-            }
-            outCasters.push_back(caster);
+            outCasters.push_back(MakeShadowCaster(ctx, object, item, skinned,
+                { itemCascadeMask, punctualMask, depthKey, bounds, hasBounds }));
         }
     };
     // 候補が指定されていれば候補だけ、無ければシーン内のすべての物体を調べる。

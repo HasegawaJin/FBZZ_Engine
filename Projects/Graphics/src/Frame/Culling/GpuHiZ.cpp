@@ -178,6 +178,30 @@ bool MakeHiZDispatch(ResourceManager& resources, HiZResources& cache, const HiZD
     return true;
 }
 
+/// 深度テクスチャが、Hi-Z の入力として使えるか。単一サンプルの通常 2D で、bindless の番号があり、描画先と同じ大きさのときだけ true。
+template<class Texture>
+bool IsUsableHiZDepth(const Texture* depthTexture, uint32_t targetWidth, uint32_t targetHeight)
+{
+    return depthTexture && depthTexture->GetBindlessIndex() != INVALID_BINDLESS_INDEX
+        && depthTexture->GetWidth() == targetWidth && depthTexture->GetHeight() == targetHeight
+        && depthTexture->GetDepth() == 1;
+}
+
+/// ピラミッドの出力バッファが使えるか。SRV と UAV の両方の bindless 番号が必要。
+template<class Buffer>
+bool IsUsableHiZOutput(const Buffer* buffer)
+{
+    return buffer && buffer->GetBindlessIndex() != INVALID_BINDLESS_INDEX
+        && buffer->GetBindlessUavIndex() != INVALID_BINDLESS_INDEX;
+}
+
+/// 構築の途中でフレームが進んだり、描画先の深度が差し替わったりしていないか。変わっていたら中身が信用できない。
+bool IsHiZBuildStale(ResourceManager& resources, ResourceHandle<RenderTargetTag> source,
+    uint64_t frame, ResourceHandle<TextureTag> depth)
+{
+    return resources.Lifetime().FrameStamp() != frame || resources.RenderTargets().GetDepthTexture(source) != depth;
+}
+
 } // namespace
 
 GpuHiZ BuildGpuHiZ(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources,
@@ -208,9 +232,7 @@ GpuHiZ BuildGpuHiZ(IRenderContext& commands, const IRendererInfo& info, Resource
     // 登録済みの通常 2D RT 深度だけを読む。DX12 の SRV は単一サンプルの R32_FLOAT。
     const auto depth = resources.RenderTargets().GetDepthTexture(source);
     const auto* depthTexture = resources.Get(depth);
-    if (!depthTexture || depthTexture->GetBindlessIndex() == INVALID_BINDLESS_INDEX
-        || depthTexture->GetWidth() != targetWidth || depthTexture->GetHeight() != targetHeight
-        || depthTexture->GetDepth() != 1) {
+    if (!IsUsableHiZDepth(depthTexture, targetWidth, targetHeight)) {
         return {};
     }
 
@@ -233,9 +255,7 @@ GpuHiZ BuildGpuHiZ(IRenderContext& commands, const IRendererInfo& info, Resource
     // 借りている間にフレームが変わった・深度が差し替わった場合は、中身が信用できないので諦める。
     const auto output = cache.depths.Acquire(resources, depthCount, sizeof(float));
     const auto* buffer = resources.Get(output);
-    if (!buffer || buffer->GetBindlessIndex() == INVALID_BINDLESS_INDEX
-        || buffer->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX
-        || resources.Lifetime().FrameStamp() != frame || resources.RenderTargets().GetDepthTexture(source) != depth) {
+    if (!IsUsableHiZOutput(buffer) || IsHiZBuildStale(resources, source, frame, depth)) {
         return {};
     }
 
@@ -250,7 +270,7 @@ GpuHiZ BuildGpuHiZ(IRenderContext& commands, const IRendererInfo& info, Resource
         }
     }
     // 設定を作る間にフレームや深度が変わっていないかの最終確認。
-    if (resources.Lifetime().FrameStamp() != frame || resources.RenderTargets().GetDepthTexture(source) != depth) {
+    if (IsHiZBuildStale(resources, source, frame, depth)) {
         return {};
     }
 

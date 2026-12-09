@@ -32,6 +32,7 @@
 #include <bit>
 #include <fstream>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::tests {
 namespace {

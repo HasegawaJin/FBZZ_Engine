@@ -228,10 +228,10 @@ protected:
         const auto reference=Finish();
         Begin();
         auto indirect=prototype;
-        ASSERT_TRUE(culling.SubmitDeformed(device, device, resources,frustum,instances,bounds,indirect));
+        ASSERT_TRUE(culling.SubmitDeformed(device, device, resources,{frustum,instances,bounds},indirect));
         ASSERT_TRUE(indirect.indirectArguments);
         auto second=prototype;
-        ASSERT_TRUE(culling.SubmitDeformed(device, device, resources,frustum,instances,bounds,second));
+        ASSERT_TRUE(culling.SubmitDeformed(device, device, resources,{frustum,instances,bounds},second));
         EXPECT_NE(indirect.instanceBuffer,second.instanceBuffer);
         EXPECT_NE(indirect.indirectArguments,second.indirectArguments);
         instances[130].world.m[0][3] = 10;
@@ -259,7 +259,7 @@ protected:
     invalid[0].world=invalid[0].worldInvTranspose=math::Matrix4::Identity();
     std::array<math::Vector4,1> invalidBounds{{{0,0,0,-1}}};
     auto rejected=prototype;
-    EXPECT_FALSE(culling.SubmitDeformed(device, device, resources,frustum,invalid,invalidBounds,rejected));
+    EXPECT_FALSE(culling.SubmitDeformed(device, device, resources,{frustum,invalid,invalidBounds},rejected));
     EXPECT_FALSE(rejected.indirectArguments);
     (void)Finish();
     Begin();
@@ -267,7 +267,7 @@ protected:
     invalidBounds[0]={0,0,0.5f,0.4f};
     auto invalidRange = prototype;
     invalidRange.indexCount = 6;
-    EXPECT_TRUE(culling.SubmitDeformed(device, device, resources,frustum,invalid,invalidBounds,invalidRange));
+    EXPECT_TRUE(culling.SubmitDeformed(device, device, resources,{frustum,invalid,invalidBounds},invalidRange));
     const auto rejectedPixels=Finish();
     float maximum=0;
     for(float pixel:rejectedPixels)maximum=std::max(maximum,std::abs(pixel));
@@ -363,7 +363,7 @@ TEST_F(TerrainInstanceShaderTest, GpuTerrainMatchesCpuAttributesForTwoPatchOffse
         }
         Begin();
         r::GpuGeometryDispatch dispatch;
-        ASSERT_TRUE(selection.Prepare(device, device, resources, view, candidates, draw.indexCount, 81, dispatch));
+        ASSERT_TRUE(selection.Prepare(device, device, resources, {view, candidates, draw.indexCount, 81}, dispatch));
         draw.vertexBuffer = {};
         draw.shader = m_gpuTerrain;
         draw.vsBuffers = {heightBuffer, patchBuffer};

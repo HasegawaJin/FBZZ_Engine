@@ -19,6 +19,7 @@
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/RayTracing/Passes/RayReflectionReconstructionPass.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>

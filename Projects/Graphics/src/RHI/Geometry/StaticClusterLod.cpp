@@ -134,13 +134,30 @@ struct ClusterEdgeCandidate {
     return true;
 }
 
-// 辺を潰す 1 ラウンド。短い辺から順に、潰せるものを潰して、三角形の数を target に近づける。最大の移動距離を返し、何も潰せなければ 0。
-[[nodiscard]] float CollapseClusterRound(std::vector<ClusterTriangle>& triangles,
-    std::span<const Vector3> positions, std::span<const uint8_t> protectedVertices, size_t target,
-    bool preserveXZ, std::span<const uint32_t> skinGroups)
+/// 1 ラウンドで共通に使う入力。潰す対象の三角形・頂点位置・目標の三角形数・水面向けの向き保持・スキニングの骨グループ。
+struct ClusterRound {
+    const std::vector<ClusterTriangle>& triangles;  ///< 潰す対象の三角形。
+    std::span<const Vector3> positions;  ///< 頂点の位置。
+    size_t target;  ///< 目標の三角形数。
+    bool preserveXZ;  ///< 水平面を保つ (法線の Y の符号を反転させない) か。
+    std::span<const uint32_t> skinGroups;  ///< スキニングの骨グループ。空なら骨を考えない。
+};
+
+/// 頂点と辺の使われ方、および潰す候補の辺。
+struct ClusterTopology {
+    std::vector<ClusterVertexUse> uses;  ///< 頂点ごとの使われ方。
+    std::vector<ClusterEdgeCandidate> candidates;  ///< 潰す候補の辺 (短い順)。
+};
+
+/// 全三角形を走査して、頂点と辺の使われ方を集め、動かせない頂点に印を付け、潰す候補の辺を短い順に並べる。
+[[nodiscard]] ClusterTopology BuildClusterTopology(const ClusterRound& round, std::span<const uint8_t> protectedVertices)
 {
-    // 全三角形を走査して、頂点と辺の使われ方を集める。潰れた三角形に使われる頂点は動かせない。
-    std::vector<ClusterVertexUse> uses(positions.size());
+    const auto& triangles = round.triangles;
+    const auto positions = round.positions;
+    ClusterTopology topology;
+    auto& uses = topology.uses;
+    uses.resize(positions.size());
+    // 潰れた三角形に使われる頂点は動かせない。
     std::map<ClusterEdge, ClusterEdgeUse> edges;
     for (size_t face = 0; face < triangles.size(); ++face) {
         const auto& tri = triangles[face];
@@ -155,7 +172,7 @@ struct ClusterEdgeCandidate {
         }
     }
     // 辺ごとに隣接を記録する。ちょうど 2 面で向きが揃った辺だけを、潰す候補にする。
-    std::vector<ClusterEdgeCandidate> candidates;
+    auto& candidates = topology.candidates;
     for (const auto& [endpoints, edge] : edges) {
         const auto [a, b] = endpoints;
         uses[a].neighbors.push_back(b);
@@ -179,14 +196,30 @@ struct ClusterEdgeCandidate {
     std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
         return std::tie(a.lengthSquared, a.first, a.second) < std::tie(b.lengthSquared, b.first, b.second);
     });
+    return topology;
+}
 
-    // remap[v] は「v をどの頂点へ統合したか」。最初は自分自身。
-    std::vector<uint32_t> remap(positions.size());
-    std::iota(remap.begin(), remap.end(), 0u);
-    size_t remaining = triangles.size();
+/// 潰した辺とその周囲の頂点を「予約」して、同じラウンドで隣り合う辺を潰さない。
+/// 互いに重ならない範囲だけを潰すので、ラウンド開始時の形に対する検査が、すべての採用した縮退で有効なままになる。
+void ReserveClusterNeighborhood(std::vector<ClusterVertexUse>& uses, uint32_t a, uint32_t b)
+{
+    uses[a].reserved = uses[b].reserved = true;
+    for (uint32_t neighbor : uses[a].neighbors) {
+        uses[neighbor].reserved = true;
+    }
+    for (uint32_t neighbor : uses[b].neighbors) {
+        uses[neighbor].reserved = true;
+    }
+}
+
+/// 短い辺から順に、潰せるものを潰して remap に記録する。三角形の数が target 以下になれば止める。最大の移動距離を返す。
+[[nodiscard]] float CollapseShortestEdges(const ClusterRound& round, ClusterTopology& topology, std::vector<uint32_t>& remap)
+{
+    auto& uses = topology.uses;
+    size_t remaining = round.triangles.size();
     float maxMovement = 0.0f;
-    for (const auto& edge : candidates) {
-        if (remaining <= target) {
+    for (const auto& edge : topology.candidates) {
+        if (remaining <= round.target) {
             break;
         }
         const auto a = edge.first, b = edge.second;
@@ -194,13 +227,13 @@ struct ClusterEdgeCandidate {
             continue;
         }
         // スキニングのメッシュでは、骨の影響が違う頂点同士は統合しない (動きが変わってしまうため)。
-        if (!skinGroups.empty() && skinGroups[a] != skinGroups[b]) {
+        if (!round.skinGroups.empty() && round.skinGroups[a] != round.skinGroups[b]) {
             continue;
         }
-        if (CanCollapseClusterEdge(a, b, uses, triangles, positions, preserveXZ)) {
+        if (CanCollapseClusterEdge(a, b, uses, round.triangles, round.positions, round.preserveXZ)) {
             remap[a] = b;
         }
-        else if (CanCollapseClusterEdge(b, a, uses, triangles, positions, preserveXZ)) {
+        else if (CanCollapseClusterEdge(b, a, uses, round.triangles, round.positions, round.preserveXZ)) {
             remap[b] = a;
         }
         else {
@@ -208,19 +241,14 @@ struct ClusterEdgeCandidate {
         }
         remaining -= 2;
         maxMovement = (std::max)(maxMovement, std::sqrt(edge.lengthSquared));
-        // 潰した辺とその周囲の頂点を「予約」して、同じラウンドで隣り合う辺を潰さない。互いに重ならない範囲だけを潰すので、ラウンド開始時の形に対する検査が、すべての採用した縮退で有効なままになる。
-        uses[a].reserved = uses[b].reserved = true;
-        for (uint32_t neighbor : uses[a].neighbors) {
-            uses[neighbor].reserved = true;
-        }
-        for (uint32_t neighbor : uses[b].neighbors) {
-            uses[neighbor].reserved = true;
-        }
+        ReserveClusterNeighborhood(uses, a, b);
     }
-    if (maxMovement == 0.0f) {
-        return 0.0f;
-    }
-    // 統合を三角形へ反映する。統合で潰れた三角形は取り除く (もとから潰れていたものは残す)。
+    return maxMovement;
+}
+
+/// 統合を三角形へ反映する。統合で潰れた三角形は取り除く (もとから潰れていたものは残す)。
+void ApplyClusterRemap(std::vector<ClusterTriangle>& triangles, const std::vector<uint32_t>& remap)
+{
     size_t write = 0;
     for (auto tri : triangles) {
         const bool originallyDegenerate = ClusterDegenerate(tri);
@@ -232,6 +260,23 @@ struct ClusterEdgeCandidate {
         }
     }
     triangles.resize(write);
+}
+
+// 辺を潰す 1 ラウンド。短い辺から順に、潰せるものを潰して、三角形の数を target に近づける。最大の移動距離を返し、何も潰せなければ 0。
+[[nodiscard]] float CollapseClusterRound(std::vector<ClusterTriangle>& triangles,
+    std::span<const Vector3> positions, std::span<const uint8_t> protectedVertices, size_t target,
+    bool preserveXZ, std::span<const uint32_t> skinGroups)
+{
+    const ClusterRound round{ triangles, positions, target, preserveXZ, skinGroups };
+    ClusterTopology topology = BuildClusterTopology(round, protectedVertices);
+    // remap[v] は「v をどの頂点へ統合したか」。最初は自分自身。
+    std::vector<uint32_t> remap(positions.size());
+    std::iota(remap.begin(), remap.end(), 0u);
+    const float maxMovement = CollapseShortestEdges(round, topology, remap);
+    if (maxMovement == 0.0f) {
+        return 0.0f;
+    }
+    ApplyClusterRemap(triangles, remap);
     return maxMovement;
 }
 

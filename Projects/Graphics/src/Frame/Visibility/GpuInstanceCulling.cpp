@@ -160,113 +160,144 @@ struct GpuInstanceCulling::State {
         queuedShader = {};
     }
 
+    /// 1 回のカリングへ渡す入力。境界球 (bounds) は、キュー提出のときだけ別のバッファで渡す。
+    template<class Instance>
+    struct CullInput {
+        const math::Frustum& frustum;            ///< カメラの視錐台。
+        std::span<const Instance> instances;     ///< 選別するインスタンス。
+        std::span<const math::Vector4> bounds;   ///< 境界球 (キュー提出のとき)。
+    };
+
+    /// 1 回のカリングで貸し出しプールから借りる 5 つのバッファ。
+    struct CullBuffers {
+        ResourceHandle<StructuredBufferTag> input;       ///< インスタンス情報。
+        ResourceHandle<StructuredBufferTag> spheres;     ///< 境界球 (キュー提出のとき)。
+        ResourceHandle<StructuredBufferTag> viewInput;   ///< 視錐台。
+        decltype(std::declval<DynamicRWStructuredBufferPool&>().Acquire(std::declval<ResourceManager&>(), size_t{}, size_t{})) output;         ///< 見えるものを詰めた結果。
+        decltype(std::declval<DynamicRWStructuredBufferPool&>().Acquire(std::declval<ResourceManager&>(), size_t{}, size_t{})) drawArguments;  ///< 間接引数。
+    };
+
+    /// 配置の形式ごとに、カリングシェーダーを選んで (初回だけ) 読み込み、使えるハンドルを返す。
+    template<class Instance>
+    ResourceHandle<ShaderTag>& LoadedShader(ResourceManager& resources)
+    {
+        const char* shaderPath = "Assets/Shaders/Pipeline/GpuInstanceCull.cs.hlsl";
+        auto* shaderHandle = &shader;
+        if constexpr (std::is_same_v<Instance, GpuDeformedInstance>) {
+            shaderPath = "Assets/Shaders/Pipeline/GpuDeformedInstanceCull.cs.hlsl";
+            shaderHandle = &deformedShader;
+        } else if constexpr (!std::is_same_v<Instance, GpuCullInstance>) {
+            shaderPath = "Assets/Shaders/Pipeline/GpuQueuedInstanceCull.cs.hlsl";
+            shaderHandle = &queuedShader;
+        }
+        // シェーダーは初回だけ読み込み、以降は使い回す。
+        if (!resources.Get(*shaderHandle)) {
+            *shaderHandle = resources.Shaders().Load(shaderPath);
+        }
+        return *shaderHandle;
+    }
+
+    /// 配置の形式ごとの、インスタンス入力のバッファプール (変形メッシュ・キュー提出・通常)。
+    template<class Instance>
+    DynamicStructuredBufferPool& InputPoolFor()
+    {
+        if constexpr (std::is_same_v<Instance, GpuDeformedInstance>) {
+            return deformedInputs;
+        } else if constexpr (!std::is_same_v<Instance, GpuCullInstance>) {
+            return queuedInputs;
+        } else {
+            return inputs;
+        }
+    }
+
+    /// 入力 (インスタンス情報)・境界球・視錐台・出力 (見えるものを詰めた結果)・間接引数の 5 つのバッファを貸し出しプールから借りて、確保できたかを返す。
+    template<class Instance>
+    bool AcquireBuffers(ResourceManager& resources, size_t instanceCount, size_t boundsCount, CullBuffers& buffers)
+    {
+        constexpr bool queued = !std::is_same_v<Instance, GpuCullInstance>;
+        constexpr bool deformed = std::is_same_v<Instance, GpuDeformedInstance>;
+        // 出力の 1 要素の大きさは、変形メッシュと通常で異なる。
+        auto& inputPool = InputPoolFor<Instance>();
+        auto& outputPool = deformed ? deformedOutputs : outputs;
+        constexpr size_t outputStride = deformed ? sizeof(GpuDeformedInstance) : sizeof(PerInstanceData);
+        buffers.input = inputPool.Acquire(resources, instanceCount, sizeof(Instance));
+        buffers.spheres = queued ? queuedBounds.Acquire(resources, boundsCount, sizeof(math::Vector4))
+            : ResourceHandle<StructuredBufferTag>{};
+        buffers.viewInput = views.Acquire(resources, 1, sizeof(CullView));
+        buffers.output = outputPool.Acquire(resources, instanceCount, outputStride);
+        buffers.drawArguments = arguments.Acquire(resources, 1, sizeof(IndexedArguments));
+        return resources.Get(buffers.input) && (!queued || resources.Get(buffers.spheres)) && resources.Get(buffers.viewInput)
+            && resources.Get(buffers.output) && resources.Get(buffers.drawArguments);
+    }
+
+    /// 借りたバッファが、シェーダーから読める番号 (SRV の bindless index) と書ける番号 (UAV の bindless index) を持っているか調べる。
+    /// bindless = テクスチャやバッファを番号でまとめて参照する方式で、番号が未割り当てだとシェーダーが使えない。
+    template<bool queued>
+    static bool HasBindlessIndices(ResourceManager& resources, const CullBuffers& buffers)
+    {
+        const auto hasSrv = [&](auto handle) { return resources.Get(handle)->GetBindlessIndex() != INVALID_BINDLESS_INDEX; };
+        const auto hasUav = [&](auto handle) { return resources.Get(handle)->GetBindlessUavIndex() != INVALID_BINDLESS_INDEX; };
+        return hasSrv(buffers.input) && (!queued || hasSrv(buffers.spheres)) && hasSrv(buffers.viewInput)
+            && hasSrv(buffers.output) && hasUav(buffers.output) && hasUav(buffers.drawArguments);
+    }
+
+    /// 可視インスタンス数は GPU が埋めるため、間接描画引数を 0 件で初期化してから渡す。
+    /// その前に、インスタンス情報・境界球・視錐台を GPU バッファへコピーする。
+    template<class Instance>
+    static void UploadInputs(ResourceManager& resources, const CullBuffers& buffers, const CullInput<Instance>& in,
+        const CullView& view, const DrawCall& call)
+    {
+        resources.Update(buffers.input, in.instances.data(), in.instances.size_bytes());
+        if constexpr (!std::is_same_v<Instance, GpuCullInstance>) {
+            resources.Update(buffers.spheres, in.bounds.data(), in.bounds.size_bytes());
+        }
+        resources.Update(buffers.viewInput, &view, sizeof(view));
+        const auto initialArguments = MakeEmptyDrawArguments(call);
+        resources.Update(buffers.drawArguments, &initialArguments, sizeof(initialArguments));
+    }
+
     /// @note Prepare は境界球を各インスタンスと一緒に詰めて渡す。キュー提出では、どちらの配置でも境界球を別のバッファで渡す。
     template<class Instance>
     static bool Cull(std::unique_ptr<State>& storage, IRenderContext& commands, ResourceManager& resources,
-        const math::Frustum& frustum, std::span<const Instance> instances,
-        std::span<const math::Vector4> bounds, DrawCall& call)
+        const CullInput<Instance>& in, DrawCall& call)
     {
         // Cull の本体。流れ: 視錐台を CullView にする → 配置の種類に合うシェーダーと入力プールを選ぶ → バッファを確保して検証
         // → CPU から GPU へデータを書く → コンピュートシェーダーを実行する → call を間接描画用に差し替える。
         // どこかで失敗したら false を返し、call は変えない (呼び出し側は通常の描画へ戻る)。
         CullView view;
-        if (!BuildCullView(frustum, instances.size(), view)) {
+        if (!BuildCullView(in.frustum, in.instances.size(), view)) {
             return false;
         }
-
         // 寿命は持ち主のフック (CreateResources / ReleaseResources) が持つ。ここでは世代を比べない。
         auto& state = *storage;
-
-        // 配置の種類の判定 (コンパイル時に決まる)。queued = キュー提出方式 (境界球が別バッファ)、deformed = スキニングなどで変形したメッシュ。
+        // 配置の種類の判定 (コンパイル時に決まる)。queued = キュー提出方式 (境界球が別バッファ)。
         constexpr bool queued = !std::is_same_v<Instance, GpuCullInstance>;
-        constexpr bool deformed = std::is_same_v<Instance, GpuDeformedInstance>;
-        // 配置の形式ごとに、シェーダーと入力バッファを対応させる。
-        const char* shaderPath = "Assets/Shaders/Pipeline/GpuInstanceCull.cs.hlsl";
-        auto* shaderHandle = &state.shader;
-        auto* inputPool = &state.inputs;
-        if constexpr (deformed) {
-            shaderPath = "Assets/Shaders/Pipeline/GpuDeformedInstanceCull.cs.hlsl";
-            shaderHandle = &state.deformedShader;
-            inputPool = &state.deformedInputs;
-        } else if constexpr (queued) {
-            shaderPath = "Assets/Shaders/Pipeline/GpuQueuedInstanceCull.cs.hlsl";
-            shaderHandle = &state.queuedShader;
-            inputPool = &state.queuedInputs;
-        }
-        // シェーダーは初回だけ読み込み、以降は使い回す。読み込みに失敗したら選別できない。
-        auto& cullShader = *shaderHandle;
-        if (!resources.Get(cullShader)) {
-            cullShader = resources.Shaders().Load(shaderPath);
-        }
-
-        if (!resources.Get(cullShader)) {
-            return false;
-        }
-
+        const auto cullShader = state.template LoadedShader<Instance>(resources);
         // GPU で選別を実行する前に、全バッファの確保と記述子を確認する。
-        // 入力 (インスタンス情報)・境界球・視錐台・出力 (見えるものを詰めた結果)・間接引数の 5 つのバッファを貸し出しプールから借りる。
-        // 出力の 1 要素の大きさは、変形メッシュと通常で異なる。
-        auto& outputPool = deformed ? state.deformedOutputs : state.outputs;
-        constexpr size_t outputStride = deformed ? sizeof(GpuDeformedInstance) : sizeof(PerInstanceData);
-        const auto input = inputPool->Acquire(resources, instances.size(), sizeof(Instance));
-        const auto spheres = queued ? state.queuedBounds.Acquire(resources, bounds.size(), sizeof(math::Vector4))
-            : ResourceHandle<StructuredBufferTag>{};
-        const auto viewInput = state.views.Acquire(resources, 1, sizeof(CullView));
-        const auto output = outputPool.Acquire(resources, instances.size(), outputStride);
-        const auto drawArguments = state.arguments.Acquire(resources, 1, sizeof(IndexedArguments));
-        if (!resources.Get(input) || (queued && !resources.Get(spheres)) || !resources.Get(viewInput)
-            || !resources.Get(output) || !resources.Get(drawArguments)) {
+        CullBuffers buffers;
+        if (!resources.Get(cullShader) || !state.template AcquireBuffers<Instance>(resources, in.instances.size(), in.bounds.size(), buffers)
+            || !HasBindlessIndices<queued>(resources, buffers)) {
             return false;
         }
-
-        // 借りたバッファが、シェーダーから読める番号 (SRV の bindless index) と書ける番号 (UAV の bindless index) を持っているか調べる。
-        // bindless = テクスチャやバッファを番号でまとめて参照する方式で、番号が未割り当てだとシェーダーが使えない。
-        const auto hasSrv = [&](auto handle) { return resources.Get(handle)->GetBindlessIndex() != INVALID_BINDLESS_INDEX; };
-        const auto hasUav = [&](auto handle) { return resources.Get(handle)->GetBindlessUavIndex() != INVALID_BINDLESS_INDEX; };
-        if constexpr (!queued) {
-            if (!hasUav(output) || !hasSrv(output)) {
-                return false;
-            }
-        }
-        if (!hasSrv(input) || (queued && !hasSrv(spheres)) || !hasSrv(viewInput)) {
-            return false;
-        }
-        if constexpr (queued) {
-            if (!hasSrv(output) || !hasUav(output)) {
-                return false;
-            }
-        }
-        if (!hasUav(drawArguments)) {
-            return false;
-        }
-
-        // 可視インスタンス数は GPU が埋めるため、間接描画引数を 0 件で初期化してから渡す。
-        // その前に、インスタンス情報・境界球・視錐台を GPU バッファへコピーする。
-        resources.Update(input, instances.data(), instances.size_bytes());
-        if constexpr (queued) {
-            resources.Update(spheres, bounds.data(), bounds.size_bytes());
-        }
-        resources.Update(viewInput, &view, sizeof(view));
-        const auto initialArguments = MakeEmptyDrawArguments(call);
-        resources.Update(drawArguments, &initialArguments, sizeof(initialArguments));
+        UploadInputs(resources, buffers, in, view, call);
 
         // コンピュートシェーダーの実行内容 (ComputeCall) を組み立てる: 使うシェーダーと、読み取り (SRV)・書き込み (UAV) のバッファを結び付ける。
         ComputeCall compute;
         compute.shader = cullShader;
-        compute.srvBuffers[BOUNDS_SRV_SLOT] = spheres;
-        compute.srvBuffers[INSTANCES_SRV_SLOT] = input;
-        compute.srvBuffers[VIEW_SRV_SLOT] = viewInput;
-        compute.uavBuffers[VISIBLE_INSTANCES_UAV_SLOT] = output;
-        compute.uavBuffers[DRAW_ARGUMENTS_UAV_SLOT] = drawArguments;
+        compute.srvBuffers[BOUNDS_SRV_SLOT] = buffers.spheres;
+        compute.srvBuffers[INSTANCES_SRV_SLOT] = buffers.input;
+        compute.srvBuffers[VIEW_SRV_SLOT] = buffers.viewInput;
+        compute.uavBuffers[VISIBLE_INSTANCES_UAV_SLOT] = buffers.output;
+        compute.uavBuffers[DRAW_ARGUMENTS_UAV_SLOT] = buffers.drawArguments;
         if constexpr (queued) {
             // キュー提出: 選別と間接描画を 1 組にして描画キューへ積む。
             // ネイティブ側の検証で拒否されたときは、選別せず元のインスタンス順のまま通常の描画 (fallback) にする。
             DrawCall fallback = call;
-            fallback.instanceBuffer = input;
+            fallback.instanceBuffer = buffers.input;
             fallback.instanceCount = view.count;
             DrawCall indirect = fallback;
-            indirect.instanceBuffer = output;
-            indirect.indirectArguments = drawArguments;
+            indirect.instanceBuffer = buffers.output;
+            indirect.indirectArguments = buffers.drawArguments;
             gpu_cull_detail::SubmitCullDraw(commands, resources, compute, indirect, fallback);
             call = std::move(indirect);
         } else {
@@ -276,9 +307,9 @@ struct GpuInstanceCulling::State {
                 return false;
             }
             // 描画を、選別後のバッファと GPU が書いた間接引数で行うように差し替える。instanceCount は選別前の上限で、実際の数は GPU が決める。
-            call.instanceBuffer = output;
+            call.instanceBuffer = buffers.output;
             call.instanceCount = view.count;
-            call.indirectArguments = drawArguments;
+            call.indirectArguments = buffers.drawArguments;
         }
         return true;
     }
@@ -328,12 +359,13 @@ bool GpuInstanceCulling::Prepare(IRenderContext& commands, const IRendererInfo& 
 
     // この持ち主を ResourceManager に登録する (リセット時に GPU バッファを返してもらうため)。
     m_binding.Bind(resources, *this);
-    return State::Cull(m_state, commands, resources, frustum, instances, {}, call);
+    return State::Cull<GpuCullInstance>(m_state, commands, resources, {frustum, instances, {}}, call);
 }
 
-bool GpuInstanceCulling::SubmitDeformed(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources, const math::Frustum& frustum,
-    std::span<const GpuDeformedInstance> instances, std::span<const math::Vector4> bounds, DrawCall& call)
+bool GpuInstanceCulling::SubmitDeformed(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources,
+    const GpuDeformedBatch& batch, DrawCall& call)
 {
+    const auto [frustum, instances, bounds] = batch;
     // 変形メッシュ (スキニングなどで頂点が動くもの) の選別と描画を、描画キューへ積む (キュー提出)。成功すると call が書き換わる。
     // 変形メッシュは境界球を別バッファで渡し、頂点番号が有効かも確認する。
     if (!info.SupportsIndirectDraw() || instances.empty() || instances.size() > MAX_QUEUED_INSTANCES
@@ -351,7 +383,7 @@ bool GpuInstanceCulling::SubmitDeformed(IRenderContext& commands, const IRendere
     }
 
     m_binding.Bind(resources, *this);
-    return State::Cull(m_state, commands, resources, frustum, instances, bounds, call);
+    return State::Cull<GpuDeformedInstance>(m_state, commands, resources, {frustum, instances, bounds}, call);
 }
 
 bool GpuInstanceCulling::SubmitStatic(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources, const math::Frustum& frustum,
@@ -384,7 +416,7 @@ bool GpuInstanceCulling::SubmitStatic(IRenderContext& commands, const IRendererI
     }
 
     m_binding.Bind(resources, *this);
-    return State::Cull(m_state, commands, resources, frustum, std::span<const PerInstanceData>(transforms), spheres, call);
+    return State::Cull<PerInstanceData>(m_state, commands, resources, {frustum, std::span<const PerInstanceData>(transforms), spheres}, call);
 }
 
 void GpuInstanceCulling::Release(ResourceManager& resources)

@@ -202,6 +202,128 @@ ResourceHandle<ShaderTag> ResolveSkinningBatchShader(RenderViewInputs& ctx)
     return ctx.resources.Get(shader) ? shader : ResourceHandle<ShaderTag>{};
 }
 
+namespace {
+/// 組分けのキー。「同じ入力頂点・同じ頂点数・同じパレット」の要求は同じ組になり、組ごとに 1 回の Dispatch で複数のメッシュを Y 方向に並べて処理する。
+using SkinningGroupKey = std::tuple<uint32_t,uint32_t,uint32_t,uint32_t,uint32_t>;
+
+/// @brief 要求とそのパレットから、組分けのキーを作る。
+SkinningGroupKey MakeSkinningGroupKey(const RenderSkinningInput& input, ResourceHandle<StructuredBufferTag> palette)
+{
+    return {input.sourceVertices.id, input.sourceVertices.gen, input.vertexCount, palette.id, palette.gen};
+}
+
+/// @brief 要求を単独で Dispatch するしかないか。シェーダーやパレットが無い・骨が無い・頂点数が 1 回の Dispatch の X 方向の上限を超える要求。
+/// @note 頂点数の上限 65535 * 64 は、Dispatch の X 方向のグループ数の上限から来ている。
+bool NeedsSingleDispatch(const RenderSkinningInput& input, ResourceHandle<ShaderTag> shader, ResourceHandle<StructuredBufferTag> palette)
+{
+    return !shader.IsValid() || !palette.IsValid() || !input.boneCount || input.vertexCount > 65535u * 64u;
+}
+
+/// @brief 標準経路でバッチ Dispatch するときの共通の入力。
+struct ControlBatch {
+    RenderViewInputs& ctx;  ///< 描画の入力。
+    RenderPassOutputs& out;  ///< 統計の出力先。
+    ResourceHandle<ShaderTag> shader;  ///< バッチ用シェーダー。空なら単独 Dispatch だけを使う。
+    ResourceHandle<StructuredBufferTag> palette;  ///< このフレームの骨パレット。
+};
+using ControlGroup = std::vector<const RenderSkinningInput*>;
+
+/// @brief このフレームの骨行列を、まとめて 1 つの GPU バッファへ転送する。バッチでは全要求が同じパレットを共有し、要求ごとの先頭位置 (boneOffset) で区別する。
+ResourceHandle<StructuredBufferTag> UploadControlPalette(RenderViewInputs& ctx, RenderPassOutputs& out, ResourceHandle<ShaderTag> shader)
+{
+    if (!shader.IsValid() || ctx.skinningMatrices.empty()) {
+        return {};
+    }
+    auto* trace = s_skinningWorkTrace;
+    const auto palette = ctx.resources.Lifetime().AcquireOwnedSystem<SkinningPassPools>().palettePool.Acquire(ctx.resources, ctx.skinningMatrices.size(), sizeof(math::Matrix4));
+    if (!palette.IsValid()) {
+        return palette;
+    }
+    const uint64_t bytes = ctx.skinningMatrices.size() * sizeof(math::Matrix4);
+    ctx.resources.Update(palette, ctx.skinningMatrices.data(), bytes);
+    if (trace) {
+        ++trace->bonePaletteUploadCalls;
+        trace->bonePaletteUploadBytes += bytes;
+    }
+    out.statsSkinningPaletteUploadBytes += bytes;
+    ++out.statsSkinningPaletteUploads;
+    return palette;
+}
+
+/// @brief 不正な要求は飛ばし、バッチにできない要求は単独で Dispatch し、できるものは組へ入れる。
+void GroupControlRequests(const ControlBatch& batch, std::map<SkinningGroupKey, ControlGroup>& groups)
+{
+    auto& ctx = batch.ctx;
+    for (const auto& input : ctx.skinningRequests) {
+        if (!ValidRequest(input, ctx.resources, ctx.skinningMatrices)) {
+            continue;
+        }
+        const auto inputPalette = input.gpuBonePalette ? input.bonePalette : batch.palette;
+        if (NeedsSingleDispatch(input, batch.shader, inputPalette)) {
+            DispatchOne(input, ctx, batch.out);
+            continue;
+        }
+        groups[MakeSkinningGroupKey(input, inputPalette)].push_back(&input);
+    }
+}
+
+/// @brief 組の [start, start + count) 件を 1 回の Dispatch で処理する。失敗したら、組の中の要求を 1 件ずつ単独で処理し直す。
+void DispatchControlGroup(const ControlBatch& batch, const ControlGroup& group, size_t start, size_t count)
+{
+    auto& ctx = batch.ctx;
+    auto& out = batch.out;
+    auto* trace = s_skinningWorkTrace;
+    // 行データ (パレットの先頭位置・出力 UAV の番号・骨数) を要求ごとに作る。シェーダーはグループの Y 番号で自分の行を選ぶ。
+    std::vector<SkinningRow> rows;
+    rows.reserve(count);
+    ComputeCall call;
+    call.shader = batch.shader;
+    call.constantBuffers[cb::SKIN_COMPUTE] = ctx.handles.skinningCB;
+    call.srvBuffers[srv::SKIN_SRC_VERTICES] = group[start]->sourceVertices;
+    call.srvBuffers[srv::SKIN_BONES] = group[start]->gpuBonePalette ? group[start]->bonePalette : batch.palette;
+    for (size_t i = start; i < start + count; ++i) {
+        const auto& input = *group[i];
+        rows.push_back({input.boneOffset, ctx.resources.Get(input.outputVertices)->GetBindlessUavIndex(), input.boneCount, 0});
+        call.indirectWriteVertexBuffers.push_back(input.outputVertices);
+    }
+    // 行バッファを借りる。借りる前後で作成回数を比べ、増えていなければ使い回せたとして計測に残す。
+    const uint64_t rowCreatesBefore=trace?trace->backendRowPoolCreateAttempts:0;
+    call.srvBuffers[srv::SKIN_ROWS] = ctx.resources.Lifetime().AcquireOwnedSystem<SkinningPassPools>().rowPool.Acquire(ctx.resources, rows.size(), sizeof(SkinningRow));
+    if(trace && call.srvBuffers[srv::SKIN_ROWS].IsValid() && trace->backendRowPoolCreateAttempts==rowCreatesBefore) {
+        ++trace->backendRowPoolReuses;
+    }
+    bool dispatched = false;
+    if (call.srvBuffers[srv::SKIN_ROWS].IsValid()) {
+        ctx.resources.Update(call.srvBuffers[srv::SKIN_ROWS], rows.data(), rows.size() * sizeof(SkinningRow));
+        const uint32_t constants[4] = {group[start]->vertexCount, static_cast<uint32_t>(count), 0, 0};
+        ctx.resources.Update(ctx.handles.skinningCB, constants, sizeof(constants));
+        // X は頂点を 64 個ずつ、Y は要求の件数。
+        call.dispatchX = (group[start]->vertexCount - 1u) / 64u + 1u;
+        call.dispatchY = static_cast<uint32_t>(count);
+        // メッシュの組ごとに Dispatch を積む。PSO (パイプラインの状態) やディスクリプターの確保に失敗することもあるので、結果を見て代替へ切り替える。
+        if (trace) {
+            ++trace->backendDispatchAttempts;
+        }
+        dispatched = ctx.commands.TryDispatch(call, ctx.resources);
+    }
+    // バッチが失敗したら、組の中の要求を 1 件ずつ単独で処理し直す。
+    if (!dispatched) {
+        for (size_t i = start; i < start + count; ++i) {
+            DispatchOne(*group[i], ctx, out);
+        }
+        return;
+    }
+    if (trace) {
+        ++trace->backendDispatchSuccesses;
+        trace->backendDispatchedVertexCount += static_cast<uint64_t>(count) * group[start]->vertexCount;
+    }
+    ++out.statsSkinningDispatchCount;
+    for (size_t i = start; i < start + count; ++i) {
+        out.statsSkinningVertexCount += group[i]->vertexCount;
+    }
+}
+} // namespace
+
 static void ExecuteSkinningRequestsControl(RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // スキニング要求を、同じ形のものごとにまとめて Dispatch する標準の経路。フレームの描画準備中に 1 回だけ実行する。
@@ -216,93 +338,17 @@ static void ExecuteSkinningRequestsControl(RenderViewInputs& ctx, RenderPassOutp
         || ctx.skinningRequests.empty()) {
         return;
     }
-    auto* trace=s_skinningWorkTrace;
     const auto shader = ResolveSkinningBatchShader(ctx);
-    ResourceHandle<StructuredBufferTag> palette;
-    // このフレームの骨行列を、まとめて 1 つの GPU バッファへ転送する。バッチでは全要求が同じパレットを共有し、要求ごとの先頭位置 (boneOffset) で区別する。
-    if (shader.IsValid() && !ctx.skinningMatrices.empty()) {
-        palette = ctx.resources.Lifetime().AcquireOwnedSystem<SkinningPassPools>().palettePool.Acquire(ctx.resources, ctx.skinningMatrices.size(), sizeof(math::Matrix4));
-        if (palette.IsValid()) {
-            ctx.resources.Update(palette, ctx.skinningMatrices.data(), ctx.skinningMatrices.size() * sizeof(math::Matrix4));
-            if (trace) {
-                ++trace->bonePaletteUploadCalls;
-                trace->bonePaletteUploadBytes += ctx.skinningMatrices.size() * sizeof(math::Matrix4);
-            }
-            out.statsSkinningPaletteUploadBytes += ctx.skinningMatrices.size() * sizeof(math::Matrix4);
-            ++out.statsSkinningPaletteUploads;
-        }
-    }
-    // 「同じ入力頂点・同じ頂点数・同じパレット」の要求を同じ組にする。組ごとに 1 回の Dispatch で、複数のメッシュを Y 方向に並べて処理する。
-    std::map<std::tuple<uint32_t,uint32_t,uint32_t,uint32_t,uint32_t>,std::vector<const RenderSkinningInput*>> groups;
+    const ControlBatch batch{ctx, out, shader, UploadControlPalette(ctx, out, shader)};
+    std::map<SkinningGroupKey, ControlGroup> groups;
     // コンピュートの連続実行を開始する。区間の終わりにまとめて UAV バリア (書き込み完了を待つ印) を入れ、1 回ごとに待たないようにする。
     ctx.commands.BeginComputeBatch();
-    for (const auto& input : ctx.skinningRequests) {
-        // 不正な要求は飛ばす。バッチにできない要求は単独で Dispatch し、できるものは組へ入れる。
-        // 頂点数の上限 65535 * 64 は、Dispatch の X 方向のグループ数の上限から来ている。
-        if (!ValidRequest(input, ctx.resources, ctx.skinningMatrices)) {
-            continue;
-        }
-        const auto inputPalette = input.gpuBonePalette ? input.bonePalette : palette;
-        if (!shader.IsValid() || !inputPalette.IsValid() || !input.boneCount || input.vertexCount > 65535u * 64u) {
-            DispatchOne(input, ctx, out);
-            continue;
-        }
-        groups[{input.sourceVertices.id, input.sourceVertices.gen, input.vertexCount, inputPalette.id, inputPalette.gen}].push_back(&input);
-    }
+    GroupControlRequests(batch, groups);
     for (const auto& [key, group] : groups) {
         // D3D12 は Dispatch の Y 方向のグループ数が 65535 までなので、組を 65535 件ずつに分ける。分けても各要求の出力は別々のまま保たれる。
         /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-dispatch
         for (size_t start = 0; start < group.size(); start += 65535u) {
-            const size_t count = (std::min)(group.size() - start, size_t{65535});
-            // 行データ (パレットの先頭位置・出力 UAV の番号・骨数) を要求ごとに作る。シェーダーはグループの Y 番号で自分の行を選ぶ。
-            std::vector<SkinningRow> rows;
-            rows.reserve(count);
-            ComputeCall call;
-            call.shader = shader;
-            call.constantBuffers[cb::SKIN_COMPUTE] = ctx.handles.skinningCB;
-            call.srvBuffers[srv::SKIN_SRC_VERTICES] = group[start]->sourceVertices;
-            call.srvBuffers[srv::SKIN_BONES] = group[start]->gpuBonePalette ? group[start]->bonePalette : palette;
-            for (size_t i = start; i < start + count; ++i) {
-                const auto& input = *group[i];
-                rows.push_back({input.boneOffset, ctx.resources.Get(input.outputVertices)->GetBindlessUavIndex(), input.boneCount, 0});
-                call.indirectWriteVertexBuffers.push_back(input.outputVertices);
-            }
-            // 行バッファを借りる。借りる前後で作成回数を比べ、増えていなければ使い回せたとして計測に残す。
-            const uint64_t rowCreatesBefore=trace?trace->backendRowPoolCreateAttempts:0;
-            call.srvBuffers[srv::SKIN_ROWS] = ctx.resources.Lifetime().AcquireOwnedSystem<SkinningPassPools>().rowPool.Acquire(ctx.resources, rows.size(), sizeof(SkinningRow));
-            if(trace && call.srvBuffers[srv::SKIN_ROWS].IsValid() && trace->backendRowPoolCreateAttempts==rowCreatesBefore) {
-                ++trace->backendRowPoolReuses;
-            }
-            bool dispatched = false;
-            if (call.srvBuffers[srv::SKIN_ROWS].IsValid()) {
-                ctx.resources.Update(call.srvBuffers[srv::SKIN_ROWS], rows.data(), rows.size() * sizeof(SkinningRow));
-                const uint32_t constants[4] = {group[start]->vertexCount, static_cast<uint32_t>(count), 0, 0};
-                ctx.resources.Update(ctx.handles.skinningCB, constants, sizeof(constants));
-                // X は頂点を 64 個ずつ、Y は要求の件数。
-                call.dispatchX = (group[start]->vertexCount - 1u) / 64u + 1u;
-                call.dispatchY = static_cast<uint32_t>(count);
-                // メッシュの組ごとに Dispatch を積む。PSO (パイプラインの状態) やディスクリプターの確保に失敗することもあるので、結果を見て代替へ切り替える。
-                if (trace) {
-                    ++trace->backendDispatchAttempts;
-                }
-                dispatched = ctx.commands.TryDispatch(call, ctx.resources);
-            }
-            if (dispatched) {
-                if (trace) {
-                    ++trace->backendDispatchSuccesses;
-                    trace->backendDispatchedVertexCount += static_cast<uint64_t>(count) * group[start]->vertexCount;
-                }
-                ++out.statsSkinningDispatchCount;
-                for (size_t i = start; i < start + count; ++i) {
-                    out.statsSkinningVertexCount += group[i]->vertexCount;
-                }
-            }
-            // バッチが失敗したら、組の中の要求を 1 件ずつ単独で処理し直す。
-            else {
-                for (size_t i = start; i < start + count; ++i) {
-                    DispatchOne(*group[i], ctx, out);
-                }
-            }
+            DispatchControlGroup(batch, group, start, (std::min)(group.size() - start, size_t{65535}));
         }
     }
     // 連続実行を終了し、最後の UAV バリアを入れる。
@@ -420,6 +466,17 @@ void LogOwnedSkinningSuccess(const OwnedSkinningWork& work)
     }
 }
 
+/// @brief 骨パレットを GPU へ転送した回数とバイト数を、作業の集計と計測へ足す。
+void CountOwnedPaletteUpload(OwnedSkinningWork& work, uint64_t bytes)
+{
+    work.paletteBytes += bytes;
+    ++work.paletteUploads;
+    if (work.traceEnabled) {
+        ++work.trace.bonePaletteUploadCalls;
+        work.trace.bonePaletteUploadBytes += bytes;
+    }
+}
+
 void DispatchOwnedSkinningOne(size_t index, OwnedSkinningWork& work, IRenderContext& facade, ResourceManager& resources)
 {
     // 所有経路での単独 Dispatch。DispatchOne と同じ処理だが、描画スレッドの文脈の代わりに作業用の構造体と窓口を使い、書き込みの記録も確認する。
@@ -431,13 +488,7 @@ void DispatchOwnedSkinningOne(size_t index, OwnedSkinningWork& work, IRenderCont
             return;
         }
         resources.Update(palette, work.matrices.data() + input.boneOffset, input.boneCount * sizeof(math::Matrix4));
-        const uint64_t bytes = input.boneCount * sizeof(math::Matrix4);
-        work.paletteBytes += bytes;
-        ++work.paletteUploads;
-        if (work.traceEnabled) {
-            ++work.trace.bonePaletteUploadCalls;
-            work.trace.bonePaletteUploadBytes += bytes;
-        }
+        CountOwnedPaletteUpload(work, input.boneCount * sizeof(math::Matrix4));
     }
     const uint32_t constants[4] = {input.vertexCount, input.gpuBonePalette ? input.boneOffset : 0u, 0, 0};
     resources.Update(work.constants, constants, sizeof(constants));
@@ -463,138 +514,190 @@ void DispatchOwnedSkinningOne(size_t index, OwnedSkinningWork& work, IRenderCont
     }
 }
 
-void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderContext& facade, ResourceManager& resources)
+/// @brief 作業を積んだ時点と今とで、ResourceManager・世代・フレームが同じで、必要な資源が残っているか。変わっていたら古い入力なので false。
+bool IsOwnedWorkCurrent(const OwnedSkinningWork& work, ResourceManager& resources)
 {
-    // 所有経路のバッチ処理の本体。ExecuteResourceOperation により資源操作用の直列の列で実行される。
-    // 中身は標準経路と同じ流れ (パレット転送 → 組分け → 行を作って Dispatch → 失敗時は単独へ) で、書き込みの確認が加わる。
-    // 作業を積んだ時点と今とで、ResourceManager・世代・フレームが変わっていたら、古い入力なので何もしない。
-    if (work.receipt.resourceInstance != resources.GetInstanceId() || !work.receipt.resourceEpoch.IsCurrent(resources)
-        || work.receipt.resourceFrame != resources.Lifetime().FrameStamp() || !resources.Get(work.computeShader) || !resources.Get(work.constants)) {
-        return;
-    }
-    // 登録表が満杯で一時キャッシュを使った場合は、作業の終わりにプールを返す。範囲を抜けるときに自動で返すため、小さな構造体のデストラクターを使う。
-    struct TransientPoolScope {
-        OwnedSkinningWork& work;  ///< 作業の対象。
-        ResourceManager& resources;  ///< 資源管理器。
-        ~TransientPoolScope()
-        {
-            if (!work.cache->transient || !work.cache->epoch.IsCurrent(resources)) {
-                return;
-            }
-            work.cache->palettePool.ReleaseAll(resources);
-            work.cache->rowPool.ReleaseAll(resources);
+    return work.receipt.resourceInstance == resources.GetInstanceId() && work.receipt.resourceEpoch.IsCurrent(resources)
+        && work.receipt.resourceFrame == resources.Lifetime().FrameStamp() && resources.Get(work.computeShader) && resources.Get(work.constants);
+}
+
+/// @brief 登録表が満杯で一時キャッシュを使った場合は、作業の終わりにプールを返す。範囲を抜けるときに自動で返すため、小さな構造体のデストラクターを使う。
+struct TransientPoolScope {
+    OwnedSkinningWork& work;  ///< 作業の対象。
+    ResourceManager& resources;  ///< 資源管理器。
+    ~TransientPoolScope()
+    {
+        if (!work.cache->transient || !work.cache->epoch.IsCurrent(resources)) {
+            return;
         }
-    } transientPools{work, resources};
-    skinning_trace_detail::RequestCounterScope traceScope(work.traceEnabled ? &work.trace : nullptr);
-    // 出力ごとに、Dispatch 前の内容の版番号を控える。後で版番号が進んだかで、書き込みを確認する。
+        work.cache->palettePool.ReleaseAll(resources);
+        work.cache->rowPool.ReleaseAll(resources);
+    }
+};
+
+/// @brief 全行が弾かれた場合でも、必ず EndComputeBatch を呼んで UAV バリアを閉じるために、デストラクターで呼ぶ。
+struct EndBatchScope {
+    IRenderContext& facade;  ///< レンダーコンテキスト。
+    ~EndBatchScope() { facade.EndComputeBatch(); }
+};
+
+/// @brief 出力ごとに、Dispatch 前の内容の版番号を控える。後で版番号が進んだかで、書き込みを確認する。
+void RecordOwnedWriteVersions(OwnedSkinningWork& work, ResourceManager& resources)
+{
     work.receipt.writes.reserve(work.requests.size());
     for (const auto& input : work.requests) {
         const auto* output = resources.Get(input.outputVertices);
         work.receipt.writes.push_back({input.outputVertices, output ? output->GetContentVersion() : 0, 0, false});
     }
-    const auto shader = resources.Get(work.batchShader) ? work.batchShader : ResourceHandle<ShaderTag>{};
-    ResourceHandle<StructuredBufferTag> palette;
-    if (shader.IsValid() && !work.matrices.empty()) {
-        palette = work.cache->palettePool.Acquire(resources, work.matrices.size(), sizeof(math::Matrix4));
-        if (palette.IsValid()) {
-            const uint64_t bytes = work.matrices.size() * sizeof(math::Matrix4);
-            resources.Update(palette, work.matrices.data(), bytes);
-            work.paletteBytes += bytes;
-            ++work.paletteUploads;
-            if (work.traceEnabled) {
-                ++work.trace.bonePaletteUploadCalls;
-                work.trace.bonePaletteUploadBytes += bytes;
-            }
-        }
+}
+
+/// @brief 骨行列をまとめて 1 つの GPU バッファへ転送し、そのパレットを返す。バッチ用シェーダーが無い・行列が無い・確保に失敗したときは空を返す。
+ResourceHandle<StructuredBufferTag> UploadOwnedPalette(OwnedSkinningWork& work, ResourceManager& resources, ResourceHandle<ShaderTag> shader)
+{
+    if (!shader.IsValid() || work.matrices.empty()) {
+        return {};
     }
-    std::map<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t, uint32_t>, std::vector<size_t>> groups;
-    facade.BeginComputeBatch();
-    // 全行が弾かれた場合でも、必ず EndComputeBatch を呼んで UAV バリアを閉じるために、デストラクターで呼ぶ。
-    struct EndBatchScope {
-        IRenderContext& facade;  ///< レンダーコンテキスト。
-        ~EndBatchScope() { facade.EndComputeBatch(); }
-    } endBatch{facade};
+    const auto palette = work.cache->palettePool.Acquire(resources, work.matrices.size(), sizeof(math::Matrix4));
+    if (palette.IsValid()) {
+        const uint64_t bytes = work.matrices.size() * sizeof(math::Matrix4);
+        resources.Update(palette, work.matrices.data(), bytes);
+        CountOwnedPaletteUpload(work, bytes);
+    }
+    return palette;
+}
+
+/// @brief 所有経路でバッチ Dispatch するときの共通の入力と、組をまたいで使い回す作業領域。
+struct OwnedBatch {
+    OwnedSkinningWork& work;  ///< 作業の対象。
+    IRenderContext& facade;  ///< レンダーコンテキスト。
+    ResourceManager& resources;  ///< 資源管理器。
+    ResourceHandle<ShaderTag> shader;  ///< バッチ用シェーダー。空なら単独 Dispatch だけを使う。
+    ResourceHandle<StructuredBufferTag> palette;  ///< 骨パレット。
+    std::vector<SkinningRow> rows;  ///< 組ごとに空にして使い回す行データ。
+    ComputeCall call;  ///< 組ごとに作り直しながら使い回す Dispatch の内容。
+};
+using OwnedGroup = std::vector<size_t>;
+
+/// @brief 不正な要求は飛ばし、バッチにできない要求は単独で Dispatch し、できるものは組へ入れる。
+void GroupOwnedRequests(OwnedBatch& batch, std::map<SkinningGroupKey, OwnedGroup>& groups)
+{
+    auto& work = batch.work;
     for (size_t index = 0; index < work.requests.size(); ++index) {
         const auto& input = work.requests[index];
-        if (!ValidRequest(input, resources, work.matrices)) {
+        if (!ValidRequest(input, batch.resources, work.matrices)) {
             continue;
         }
-        const auto inputPalette = input.gpuBonePalette ? input.bonePalette : palette;
-        if (!shader.IsValid() || !inputPalette.IsValid() || !input.boneCount || input.vertexCount > 65535u * 64u) {
-            DispatchOwnedSkinningOne(index, work, facade, resources);
+        const auto inputPalette = input.gpuBonePalette ? input.bonePalette : batch.palette;
+        if (NeedsSingleDispatch(input, batch.shader, inputPalette)) {
+            DispatchOwnedSkinningOne(index, work, batch.facade, batch.resources);
             continue;
         }
-        groups[{input.sourceVertices.id, input.sourceVertices.gen, input.vertexCount, inputPalette.id, inputPalette.gen}].push_back(index);
+        groups[MakeSkinningGroupKey(input, inputPalette)].push_back(index);
     }
-    // 組をまたいで残るのは自分の持ち物だけ。行と出力の一覧は組ごとに空にし、確保済みの領域は使い回す。
-    std::vector<SkinningRow> rows;
-    ComputeCall call;
-    call.shader = shader;
-    call.constantBuffers[cb::SKIN_COMPUTE] = work.constants;
+}
+
+/// @brief 組の [start, start + count) 件ぶんの行・出力の一覧・入力を batch.call へ用意する。出力の UAV が無い要求があれば false。
+bool FillOwnedRows(OwnedBatch& batch, const OwnedGroup& group, size_t start, size_t count)
+{
+    auto& call = batch.call;
+    const auto& first = batch.work.requests[group[start]];
+    batch.rows.clear();
+    batch.rows.reserve(count);
+    call.indirectWriteVertexBuffers.clear();
+    call.indirectWriteVertexBuffers.reserve(count);
+    call.srvBuffers[srv::SKIN_ROWS] = {};
+    call.srvBuffers[srv::SKIN_SRC_VERTICES] = first.sourceVertices;
+    call.srvBuffers[srv::SKIN_BONES] = first.gpuBonePalette ? first.bonePalette : batch.palette;
+    for (size_t offset = start; offset < start + count; ++offset) {
+        const auto& input = batch.work.requests[group[offset]];
+        const auto* output = batch.resources.Get(input.outputVertices);
+        if (!output || output->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX) {
+            return false;
+        }
+        batch.rows.push_back({input.boneOffset, output->GetBindlessUavIndex(), input.boneCount, 0});
+        call.indirectWriteVertexBuffers.push_back(input.outputVertices);
+    }
+    return true;
+}
+
+/// @brief 行バッファを借りて、行・定数を書き込み、組を 1 回で Dispatch する。行を用意できなかったときも false。
+bool TryDispatchOwnedRows(OwnedBatch& batch, bool rowsReady, const RenderSkinningInput& first, size_t count)
+{
+    auto& work = batch.work;
+    auto& call = batch.call;
+    const uint64_t createsBefore = work.trace.backendRowPoolCreateAttempts;
+    if (rowsReady) {
+        call.srvBuffers[srv::SKIN_ROWS] = work.cache->rowPool.Acquire(batch.resources, batch.rows.size(), sizeof(SkinningRow));
+    }
+    if (work.traceEnabled && call.srvBuffers[srv::SKIN_ROWS].IsValid() && work.trace.backendRowPoolCreateAttempts == createsBefore) {
+        ++work.trace.backendRowPoolReuses;
+    }
+    if (!call.srvBuffers[srv::SKIN_ROWS].IsValid()) {
+        return false;
+    }
+    batch.resources.Update(call.srvBuffers[srv::SKIN_ROWS], batch.rows.data(), batch.rows.size() * sizeof(SkinningRow));
+    const uint32_t constants[4] = {first.vertexCount, static_cast<uint32_t>(count), 0, 0};
+    batch.resources.Update(work.constants, constants, sizeof(constants));
+    call.dispatchX = (first.vertexCount - 1u) / 64u + 1u;
+    call.dispatchY = static_cast<uint32_t>(count);
+    if (work.traceEnabled) {
+        ++work.trace.backendDispatchAttempts;
+    }
+    return batch.facade.TryDispatch(call, batch.resources);
+}
+
+/// @brief 組の [start, start + count) 件を 1 回の Dispatch で処理する。失敗したら 1 件ずつ単独で処理し直し、成功したら全出力の書き込みを確かめて集計する。
+void DispatchOwnedGroup(OwnedBatch& batch, const OwnedGroup& group, size_t start, size_t count)
+{
+    auto& work = batch.work;
+    const auto& first = work.requests[group[start]];
+    const bool rowsReady = FillOwnedRows(batch, group, start, count);
+    if (!TryDispatchOwnedRows(batch, rowsReady, first, count)) {
+        for (size_t offset = start; offset < start + count; ++offset) {
+            DispatchOwnedSkinningOne(group[offset], work, batch.facade, batch.resources);
+        }
+        return;
+    }
+    // 組の全出力の書き込みが記録されたことを確かめてから成功とする。
+    bool allWritten = true;
+    for (size_t offset = start; offset < start + count; ++offset) {
+        allWritten &= ConfirmOwnedSkinningWrite(work, group[offset], batch.resources);
+    }
+    if (!allWritten) {
+        return;
+    }
+    LogOwnedSkinningSuccess(work);
+    const uint64_t vertices = static_cast<uint64_t>(count) * first.vertexCount;
+    ++work.dispatches;
+    work.vertices += vertices;
+    if (work.traceEnabled) {
+        ++work.trace.backendDispatchSuccesses;
+        work.trace.backendDispatchedVertexCount += vertices;
+    }
+}
+
+void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderContext& facade, ResourceManager& resources)
+{
+    // 所有経路のバッチ処理の本体。ExecuteResourceOperation により資源操作用の直列の列で実行される。
+    // 中身は標準経路と同じ流れ (パレット転送 → 組分け → 行を作って Dispatch → 失敗時は単独へ) で、書き込みの確認が加わる。
+    if (!IsOwnedWorkCurrent(work, resources)) {
+        return;
+    }
+    const TransientPoolScope transientPools{work, resources};
+    skinning_trace_detail::RequestCounterScope traceScope(work.traceEnabled ? &work.trace : nullptr);
+    RecordOwnedWriteVersions(work, resources);
+    const auto shader = resources.Get(work.batchShader) ? work.batchShader : ResourceHandle<ShaderTag>{};
+    OwnedBatch batch{work, facade, resources, shader, UploadOwnedPalette(work, resources, shader)};
+    batch.call.shader = shader;
+    batch.call.constantBuffers[cb::SKIN_COMPUTE] = work.constants;
+    std::map<SkinningGroupKey, OwnedGroup> groups;
+    facade.BeginComputeBatch();
+    const EndBatchScope endBatch{facade};
+    GroupOwnedRequests(batch, groups);
     for (const auto& [key, group] : groups) {
         /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-dispatch Dispatch limits.
         for (size_t start = 0; start < group.size(); start += 65535u) {
-            const size_t count = (std::min)(group.size() - start, size_t{65535});
-            const auto& first = work.requests[group[start]];
-            rows.clear();
-            rows.reserve(count);
-            call.indirectWriteVertexBuffers.clear();
-            call.indirectWriteVertexBuffers.reserve(count);
-            call.srvBuffers[srv::SKIN_ROWS] = {};
-            call.srvBuffers[srv::SKIN_SRC_VERTICES] = first.sourceVertices;
-            call.srvBuffers[srv::SKIN_BONES] = first.gpuBonePalette ? first.bonePalette : palette;
-            bool rowsReady = true;
-            for (size_t offset = start; offset < start + count; ++offset) {
-                const auto& input = work.requests[group[offset]];
-                const auto* output = resources.Get(input.outputVertices);
-                if (!output || output->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX) {
-                    rowsReady = false;
-                    break;
-                }
-                rows.push_back({input.boneOffset, output->GetBindlessUavIndex(), input.boneCount, 0});
-                call.indirectWriteVertexBuffers.push_back(input.outputVertices);
-            }
-            const uint64_t createsBefore = work.trace.backendRowPoolCreateAttempts;
-            if (rowsReady) {
-                call.srvBuffers[srv::SKIN_ROWS] = work.cache->rowPool.Acquire(resources, rows.size(), sizeof(SkinningRow));
-            }
-            if (work.traceEnabled && call.srvBuffers[srv::SKIN_ROWS].IsValid() && work.trace.backendRowPoolCreateAttempts == createsBefore) {
-                ++work.trace.backendRowPoolReuses;
-            }
-            bool dispatched = false;
-            if (call.srvBuffers[srv::SKIN_ROWS].IsValid()) {
-                resources.Update(call.srvBuffers[srv::SKIN_ROWS], rows.data(), rows.size() * sizeof(SkinningRow));
-                const uint32_t constants[4] = {first.vertexCount, static_cast<uint32_t>(count), 0, 0};
-                resources.Update(work.constants, constants, sizeof(constants));
-                call.dispatchX = (first.vertexCount - 1u) / 64u + 1u;
-                call.dispatchY = static_cast<uint32_t>(count);
-                if (work.traceEnabled) {
-                    ++work.trace.backendDispatchAttempts;
-                }
-                dispatched = facade.TryDispatch(call, resources);
-            }
-            if (!dispatched) {
-                for (size_t offset = start; offset < start + count; ++offset) {
-                    DispatchOwnedSkinningOne(group[offset], work, facade, resources);
-                }
-                continue;
-            }
-            // 組の全出力の書き込みが記録されたことを確かめてから成功とする。
-            bool allWritten = true;
-            for (size_t offset = start; offset < start + count; ++offset) {
-                allWritten &= ConfirmOwnedSkinningWrite(work, group[offset], resources);
-            }
-            if (!allWritten) {
-                continue;
-            }
-            LogOwnedSkinningSuccess(work);
-            const uint64_t vertices = static_cast<uint64_t>(count) * first.vertexCount;
-            ++work.dispatches;
-            work.vertices += vertices;
-            if (work.traceEnabled) {
-                ++work.trace.backendDispatchSuccesses;
-                work.trace.backendDispatchedVertexCount += vertices;
-            }
+            DispatchOwnedGroup(batch, group, start, (std::min)(group.size() - start, size_t{65535}));
         }
     }
 }

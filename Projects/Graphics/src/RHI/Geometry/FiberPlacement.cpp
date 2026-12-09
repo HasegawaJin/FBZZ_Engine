@@ -321,44 +321,29 @@ bool CreateFiberPaintData(const Mesh& mesh, float cellSize, float density, Fiber
     out = std::move(result);
     return true;
 }
-// ペイントデータと設定から、毛の配置のキャッシュを更新する。ペイントや設定が変わったチャンクだけを作り直す。
-// 途中で失敗しても、呼び出し元の配置 (cache) は壊さない。
-bool UpdateFiberPlacement(const Mesh& mesh, const FiberPaintData& paint, const FiberPlacementOptions& options, FiberPlacementCache& cache)
+namespace {
+/// 値が有限で、lo 以上 hi 以下かを返す。
+bool FiniteInRange(float value, float lo, float hi)
 {
-    // ペイント済みの重心座標を元の三角形に対応付けられることを確かめる。
-    if (!ValidateFiberPaintData(paint) || FiberMeshSignature(mesh) != paint.meshSignature) {
-        return false;
-    }
-    if (!Affine(options.world)) {
-        return false;
-    }
-
-    // ワールド空間での生成寸法と、生成量の上限を確認する。
-    const bool validDensity = std::isfinite(options.density) && options.density > 0 && options.density <= 2000;
-    if (!validDensity) {
-        return false;
-    }
-    const bool validWidth = std::isfinite(options.width) && options.width > 0 && options.width <= 0.5f;
-    if (!validWidth) {
-        return false;
-    }
-    const bool validChunkSize = std::isfinite(options.chunkSize) && options.chunkSize >= 0.025f && options.chunkSize <= 128;
-    if (!validChunkSize) {
-        return false;
-    }
-    const bool validSlope = std::isfinite(options.maxSlope) && options.maxSlope >= 0 && options.maxSlope <= 90;
-    if (!validSlope) {
-        return false;
-    }
-    if (options.maxBlades == 0 || options.maxBlades > FIBER_MAX_PLACEMENT_BLADES) {
-        return false;
-    }
-
-    // チャンクへの分け方 (レイアウト) の署名。メッシュ・セルの大きさ・チャンクの大きさ・UV で決まり、変わったらチャンクを組み直す。
-    uint64_t layout = paint.meshSignature;
+    return std::isfinite(value) && value >= lo && value <= hi;
+}
+/// ワールド空間での生成寸法と、生成量の上限を確認する。
+bool ValidPlacementOptions(const FiberPlacementOptions& options)
+{
+    return Affine(options.world)
+        && FiniteInRange(options.density, 0, 2000) && options.density > 0
+        && FiniteInRange(options.width, 0, 0.5f) && options.width > 0
+        && FiniteInRange(options.chunkSize, 0.025f, 128)
+        && FiniteInRange(options.maxSlope, 0, 90)
+        && options.maxBlades != 0 && options.maxBlades <= FIBER_MAX_PLACEMENT_BLADES;
+}
+/// チャンクへの分け方 (レイアウト) の署名を求める。メッシュ・セルの大きさ・チャンクの大きさ・UV で決まり、変わったらチャンクを組み直す。
+/// UV はペイント座標へ影響しないが、元の材質マスクを読む根元 UV は更新する。UV が有限でなければ false。
+bool ComputeLayoutSignature(const Mesh& mesh, const FiberPaintData& paint, const FiberPlacementOptions& options, uint64_t& layout)
+{
+    layout = paint.meshSignature;
     HashFloat(layout, paint.cellSize);
     HashFloat(layout, options.chunkSize);
-    // UV はペイント座標へ影響しないが、元の材質マスクを読む根元 UV は更新する。
     for (const auto& vertex : mesh.cpuVertices) {
         if (!std::isfinite(vertex.uv.x) || !std::isfinite(vertex.uv.y)) {
             return false;
@@ -366,44 +351,41 @@ bool UpdateFiberPlacement(const Mesh& mesh, const FiberPaintData& paint, const F
         HashFloat(layout, vertex.uv.x);
         HashFloat(layout, vertex.uv.y);
     }
-    // チャンク配置が変わったときは別のキャッシュを組み、失敗しても呼び出し元の配置を保つ。
-    FiberPlacementCache replacement;
-    const bool rebuild = cache.layoutSignature != layout;
-    auto* working = rebuild ? &replacement : &cache;
-    if (rebuild) {
-        // タイルの中心が入る区画 (チャンクの大きさで割った整数座標) ごとに、タイルをまとめる。
-        std::map<std::array<int,3>,size_t> lookup;
-        if (!VisitTiles(mesh,paint.cellSize,[&](const auto& tile) {
-            const auto center = TileCenter(tile);
-            std::array<int,3> cell{};
-            const float values[]{center.x,center.y,center.z};
-            for (size_t axis = 0; axis < 3; ++axis) {
-                const double value = std::floor(static_cast<double>(values[axis])/options.chunkSize);
-                if (value < -1000000000 || value > 1000000000) {
-                    return false;
-                }
-                cell[axis] = static_cast<int>(value);
+    return true;
+}
+/// タイルの中心が入る区画 (チャンクの大きさで割った整数座標) ごとに、タイルをまとめて working->chunks に積む。座標が範囲外なら false。
+bool GroupTilesIntoChunks(const Mesh& mesh, const FiberPaintData& paint, const FiberPlacementOptions& options,
+                          FiberPlacementCache& working)
+{
+    std::map<std::array<int,3>,size_t> lookup;
+    return VisitTiles(mesh,paint.cellSize,[&](const auto& tile) {
+        const auto center = TileCenter(tile);
+        std::array<int,3> cell{};
+        const float values[]{center.x,center.y,center.z};
+        for (size_t axis = 0; axis < 3; ++axis) {
+            const double value = std::floor(static_cast<double>(values[axis])/options.chunkSize);
+            if (value < -1000000000 || value > 1000000000) {
+                return false;
             }
-            const auto [it,inserted] = lookup.emplace(cell,working->chunks.size());
-            if (inserted) {
-                FiberPlacementChunk chunk;
-                chunk.cell = cell;
-                working->chunks.push_back(std::move(chunk));
-            }
-            working->chunks[it->second].tiles.push_back(tile);
-            return true;
-        })) {
-            return false;
+            cell[axis] = static_cast<int>(value);
         }
-        replacement.layoutSignature = layout;
-    }
-    // ペイント値か生成設定が変わったチャンクを再生成し、全体の本数を数える。
-    // チャンクごとに内容の署名 (設定 + 各タイルのペイント値) を計算し、前回と違うか、まだ作っていないものだけを再生成する。
-    const uint64_t settings = OptionsSignature(options);
-    std::vector<std::pair<size_t,FiberPlacementChunk>> changes;
-    uint64_t total = 0;
-    for (size_t i = 0; i < working->chunks.size(); ++i) {
-        const auto& chunk = working->chunks[i];
+        const auto [it,inserted] = lookup.emplace(cell,working.chunks.size());
+        if (inserted) {
+            FiberPlacementChunk chunk;
+            chunk.cell = cell;
+            working.chunks.push_back(std::move(chunk));
+        }
+        working.chunks[it->second].tiles.push_back(tile);
+        return true;
+    });
+}
+/// ペイント値か生成設定が変わったチャンクを再生成し (changes へ積む)、全体の本数を total に数える。予算を超えたら false。
+/// チャンクごとに内容の署名 (設定 + 各タイルのペイント値) を計算し、前回と違うか、まだ作っていないものだけを再生成する。
+bool RegenerateChangedChunks(const FiberPlacementCache& working, const FiberPaintData& paint, const FiberPlacementOptions& options,
+                             uint64_t settings, std::vector<std::pair<size_t,FiberPlacementChunk>>& changes, uint64_t& total)
+{
+    for (size_t i = 0; i < working.chunks.size(); ++i) {
+        const auto& chunk = working.chunks[i];
         uint64_t content = settings;
         for (const auto& tile : chunk.tiles) {
             const auto value = Value(paint, tile.key);
@@ -427,6 +409,38 @@ bool UpdateFiberPlacement(const Mesh& mesh, const FiberPaintData& paint, const F
             return false;
         }
     }
+    return true;
+}
+} // namespace
+
+/// ペイントデータと設定から、毛の配置のキャッシュを更新する。ペイントや設定が変わったチャンクだけを作り直す。
+/// 途中で失敗しても、呼び出し元の配置 (cache) は壊さない。
+bool UpdateFiberPlacement(const Mesh& mesh, const FiberPaintData& paint, const FiberPlacementOptions& options, FiberPlacementCache& cache)
+{
+    // ペイント済みの重心座標を元の三角形に対応付けられることと、生成寸法・生成量の上限を確かめる。
+    if (!ValidateFiberPaintData(paint) || FiberMeshSignature(mesh) != paint.meshSignature || !ValidPlacementOptions(options)) {
+        return false;
+    }
+    uint64_t layout = 0;
+    if (!ComputeLayoutSignature(mesh, paint, options, layout)) {
+        return false;
+    }
+    // チャンク配置が変わったときは別のキャッシュを組み、失敗しても呼び出し元の配置を保つ。
+    FiberPlacementCache replacement;
+    const bool rebuild = cache.layoutSignature != layout;
+    auto* working = rebuild ? &replacement : &cache;
+    if (rebuild) {
+        if (!GroupTilesIntoChunks(mesh, paint, options, *working)) {
+            return false;
+        }
+        replacement.layoutSignature = layout;
+    }
+    const uint64_t settings = OptionsSignature(options);
+    std::vector<std::pair<size_t,FiberPlacementChunk>> changes;
+    uint64_t total = 0;
+    if (!RegenerateChangedChunks(*working, paint, options, settings, changes, total)) {
+        return false;
+    }
     // 全チャンクが予算に収まってから、生成済みの差分を反映する。
     for (auto& [index,chunk] : changes) {
         working->chunks[index] = std::move(chunk);
@@ -441,87 +455,53 @@ bool UpdateFiberPlacement(const Mesh& mesh, const FiberPaintData& paint, const F
     }
     return true;
 }
-// ブラシを表面に塗る。ブラシの軌跡 (from → to) の半径内のタイルの密度か長さを、モードに応じて target へ近づけ、変わったタイル数を changed に入れる。
-// すべて成功してから反映するので、失敗時はデータが変わらない。
-bool PaintFiberSurface(const Mesh& mesh, const math::Matrix4& world, const FiberPaintStroke& stroke,
-                       FiberPaintData& data, uint32_t& changed,
-                       const std::function<bool(const math::Vector3&,uint32_t)>& visible)
+namespace {
+/// ブラシの寸法・重み・傾斜の上限・モードが、正しい範囲かを確かめる。
+bool ValidStroke(const FiberPaintStroke& stroke)
 {
-    changed = 0;
-    // ブラシを適用する三角形を識別でき、ワールド位置と法線を計算できることを確認する。
-    if (!ValidateFiberPaintData(data) || FiberMeshSignature(mesh) != data.meshSignature) {
-        return false;
-    }
-    if (!Affine(world)) {
-        return false;
-    }
-
-    // ブラシの寸法・重み・傾斜の上限・モードが、正しい範囲かを順に確かめる。
     const bool validBrushVolume = math::IsFinite(stroke.from) && math::IsFinite(stroke.to)
-        && std::isfinite(stroke.radius) && stroke.radius > 0 && stroke.radius <= 128;
-    if (!validBrushVolume) {
-        return false;
-    }
-    const bool validBrushWeights = std::isfinite(stroke.target) && stroke.target >= 0 && stroke.target <= 1
-        && std::isfinite(stroke.softness) && stroke.softness >= 0 && stroke.softness <= 1;
-    if (!validBrushWeights) {
-        return false;
-    }
-    if (!std::isfinite(stroke.maxSlope) || stroke.maxSlope < 0 || stroke.maxSlope > 90) {
-        return false;
-    }
+        && FiniteInRange(stroke.radius, 0, 128) && stroke.radius > 0;
+    const bool validBrushWeights = FiniteInRange(stroke.target, 0, 1) && FiniteInRange(stroke.softness, 0, 1);
     const bool supportedMode = stroke.mode == FiberPaintMode::DENSITY || stroke.mode == FiberPaintMode::LENGTH
         || stroke.mode == FiberPaintMode::SMOOTH;
-    if (!supportedMode) {
-        return false;
+    return validBrushVolume && validBrushWeights && FiniteInRange(stroke.maxSlope, 0, 90) && supportedMode;
+}
+/// なめらかモード: 隣のタイル 4 つと自分の平均へ、重みの分だけ近づけた値を返す。
+FiberPaintValue SmoothTileValue(const FiberPaintData& data, const FiberPlacementTile& tile, FiberPaintValue value, float weight)
+{
+    float density = value.density, length = value.length;
+    int count = 1;
+    const uint32_t u = static_cast<uint32_t>((tile.key>>16)&65535), v = static_cast<uint32_t>(tile.key&65535);
+    for (const auto& offset : {std::array<int,2>{-1,0}, {1,0}, {0,-1}, {0,1}}) {
+        const int nu = static_cast<int>(u)+offset[0], nv = static_cast<int>(v)+offset[1];
+        if (nu < 0 || nv < 0 || nu+nv >= static_cast<int>(tile.divisions)) {
+            continue;
+        }
+        const auto neighbor = Value(data,(static_cast<uint64_t>(tile.triangle)<<32)|(static_cast<uint64_t>(nu)<<16)|static_cast<uint64_t>(nv));
+        density += neighbor.density;
+        length += neighbor.length;
+        ++count;
     }
-
-    // ブラシと交差する可視セルの更新を集めてから、保存するセル数を確認する。
-    // ブラシに触れるタイルを集める。距離・傾斜・見えているか (visible: 隠れた面を塗らないための判定) を満たすものだけを対象にする。
-    const auto normalMatrix = math::Matrix4::InverseTransposeAffine(world);
-    const float slope = std::cos(stroke.maxSlope*0.017453292519943295f);
-    std::vector<std::pair<uint64_t,FiberPaintValue>> changes;
-    if (!VisitTiles(mesh,data.cellSize,[&](const auto& tile) {
-        const auto center = Point(world,TileCenter(tile));
-        const float distance = SegmentDistance(center,stroke.from,stroke.to);
-        if (distance >= stroke.radius || Vector(normalMatrix,tile.normal).Normalized().y < slope || (visible && !visible(center,tile.triangle))) {
-            return true;
-        }
-        // ブラシの縁をなめらかにする重み。中心で 1、縁 (softness の範囲) で 0 に近づく。
-        const float weight = stroke.softness > 0 ? std::clamp((1-distance/stroke.radius)/stroke.softness,0.0f,1.0f) : 1;
-        auto value = Value(data,tile.key);
-        const auto before = value;
-        // なめらかモード: 隣のタイル 4 つと自分の平均へ、重みの分だけ近づける。
-        // それ以外: 密度か長さを target へ近づける。増やすときは大きい方を、減らすときは小さい方を採るので、重ね塗りしても行き過ぎない。
-        if (stroke.mode == FiberPaintMode::SMOOTH) {
-            float density = value.density, length = value.length;
-            int count = 1;
-            const uint32_t u = static_cast<uint32_t>((tile.key>>16)&65535), v = static_cast<uint32_t>(tile.key&65535);
-            for (const auto& offset : {std::array<int,2>{-1,0}, {1,0}, {0,-1}, {0,1}}) {
-                const int nu = static_cast<int>(u)+offset[0], nv = static_cast<int>(v)+offset[1];
-                if (nu < 0 || nv < 0 || nu+nv >= static_cast<int>(tile.divisions)) {
-                    continue;
-                }
-                const auto neighbor = Value(data,(static_cast<uint64_t>(tile.triangle)<<32)|(static_cast<uint64_t>(nu)<<16)|static_cast<uint64_t>(nv));
-                density += neighbor.density;
-                length += neighbor.length;
-                ++count;
-            }
-            value.density += (density/static_cast<float>(count)-value.density)*weight;
-            value.length += (length/static_cast<float>(count)-value.length)*weight;
-        } else {
-            auto& channel = stroke.mode == FiberPaintMode::DENSITY ? value.density : value.length;
-            channel = stroke.target >= channel ? std::max(channel,stroke.target*weight)
-                : std::min(channel,1-(1-stroke.target)*weight);
-        }
-        if (!(value == before)) {
-            changes.emplace_back(tile.key,value);
-        }
-        return true;
-    },&world,&stroke)) {
-        return false;
+    value.density += (density/static_cast<float>(count)-value.density)*weight;
+    value.length += (length/static_cast<float>(count)-value.length)*weight;
+    return value;
+}
+/// ブラシ 1 回ぶんの、タイルの新しい値を返す。なめらかモード以外は、密度か長さを target へ近づける。
+/// 増やすときは大きい方を、減らすときは小さい方を採るので、重ね塗りしても行き過ぎない。
+FiberPaintValue BrushedTileValue(const FiberPaintData& data, const FiberPaintStroke& stroke, const FiberPlacementTile& tile, float weight)
+{
+    auto value = Value(data,tile.key);
+    if (stroke.mode == FiberPaintMode::SMOOTH) {
+        return SmoothTileValue(data, tile, value, weight);
     }
-    // 保存するセルの数を数える。既定値と同じになったセルは削除し、既定値と違うセルは新しく保存するので、上限を超えないか先に確かめる。
+    auto& channel = stroke.mode == FiberPaintMode::DENSITY ? value.density : value.length;
+    channel = stroke.target >= channel ? std::max(channel,stroke.target*weight)
+        : std::min(channel,1-(1-stroke.target)*weight);
+    return value;
+}
+/// 変更を data へ反映する。保存するセルの数は、既定値と同じになったセルは削除し、既定値と違うセルは新しく保存するので、上限を超えないか先に確かめる。
+bool ApplyPaintChanges(FiberPaintData& data, const std::vector<std::pair<uint64_t,FiberPaintValue>>& changes)
+{
     size_t size = data.cells.size();
     for (const auto& [key,value] : changes) {
         const bool present = data.cells.contains(key);
@@ -541,6 +521,43 @@ bool PaintFiberSurface(const Mesh& mesh, const math::Matrix4& world, const Fiber
         } else {
             data.cells[key] = value;
         }
+    }
+    return true;
+}
+} // namespace
+/// ブラシを表面に塗る。ブラシの軌跡 (from → to) の半径内のタイルの密度か長さを、モードに応じて target へ近づけ、変わったタイル数を changed に入れる。
+/// すべて成功してから反映するので、失敗時はデータが変わらない。
+bool PaintFiberSurface(const Mesh& mesh, const math::Matrix4& world, const FiberPaintStroke& stroke,
+                       FiberPaintData& data, uint32_t& changed,
+                       const std::function<bool(const math::Vector3&,uint32_t)>& visible)
+{
+    changed = 0;
+    // ブラシを適用する三角形を識別でき、ワールド位置と法線を計算でき、ブラシの指定が正しいことを確認する。
+    if (!ValidateFiberPaintData(data) || FiberMeshSignature(mesh) != data.meshSignature || !Affine(world) || !ValidStroke(stroke)) {
+        return false;
+    }
+    // ブラシに触れるタイルを集める。距離・傾斜・見えているか (visible: 隠れた面を塗らないための判定) を満たすものだけを対象にする。
+    const auto normalMatrix = math::Matrix4::InverseTransposeAffine(world);
+    const float slope = std::cos(stroke.maxSlope*0.017453292519943295f);
+    std::vector<std::pair<uint64_t,FiberPaintValue>> changes;
+    if (!VisitTiles(mesh,data.cellSize,[&](const auto& tile) {
+        const auto center = Point(world,TileCenter(tile));
+        const float distance = SegmentDistance(center,stroke.from,stroke.to);
+        if (distance >= stroke.radius || Vector(normalMatrix,tile.normal).Normalized().y < slope || (visible && !visible(center,tile.triangle))) {
+            return true;
+        }
+        // ブラシの縁をなめらかにする重み。中心で 1、縁 (softness の範囲) で 0 に近づく。
+        const float weight = stroke.softness > 0 ? std::clamp((1-distance/stroke.radius)/stroke.softness,0.0f,1.0f) : 1;
+        const auto value = BrushedTileValue(data,stroke,tile,weight);
+        if (!(value == Value(data,tile.key))) {
+            changes.emplace_back(tile.key,value);
+        }
+        return true;
+    },&world,&stroke)) {
+        return false;
+    }
+    if (!ApplyPaintChanges(data, changes)) {
+        return false;
     }
     changed = static_cast<uint32_t>(changes.size());
     return true;

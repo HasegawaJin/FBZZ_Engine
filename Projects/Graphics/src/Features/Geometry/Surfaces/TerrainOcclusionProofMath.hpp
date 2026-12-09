@@ -17,23 +17,15 @@
 
 namespace fbzz::renderer {
 
-/// @note 正向きの整数 XZ 面積と内辺の逆向き接続で、格子矩形の一重被覆を証明する。
-/// @note 境界 fan は許可し、穴・重複・反転・T 字接続など証明できない形状は実三角形へ戻す。
-/// @see Docs/design/occlusion-culling.md 地形の完全な被覆条件。
-inline bool HasFullTerrainTopology(const TerrainOcclusionGeometry& geometry, const TerrainGpuPatch& grid,
-    std::span<const uint16_t> indices)
+namespace terrain_proof_detail {
+
+/// @brief 全三角形が正向きで、面積の合計が格子の面積ちょうどになることを確かめ、各辺を edges へ集める。
+/// @param[out] edges 辺ごとの (小さい頂点, 大きい頂点, 向き) を詰めた 64 ビット値。
+/// @return 範囲外の添字・反転・面積の超過・面積の不一致があれば false。
+inline bool CollectTerrainEdges(const TerrainOcclusionGeometry& geometry, const TerrainGpuPatch& grid,
+    std::span<const uint16_t> indices, uint64_t expectedArea, std::vector<uint64_t>& edges)
 {
-    if (grid.columns < 2 || grid.rows < 2 || geometry.heights.size() > UINT16_MAX
-        || uint64_t(grid.columns) * grid.rows != geometry.heights.size()
-        || indices.empty() || indices.size() % 3 != 0) {
-        return false;
-    }
-    const uint64_t expectedArea = uint64_t(grid.columns - 1) * (grid.rows - 1) * 2;
-    if (indices.size() / 3 > expectedArea) {
-        return false;
-    }
     uint64_t area = 0;
-    thread_local std::vector<uint64_t> edges;
     edges.clear();
     edges.reserve(indices.size());
     for (size_t i = 0; i < indices.size(); i += 3) {
@@ -56,9 +48,13 @@ inline bool HasFullTerrainTopology(const TerrainOcclusionGeometry& geometry, con
             edges.push_back((key << 1) | uint64_t(from > to));
         }
     }
-    if (area != expectedArea) {
-        return false;
-    }
+    return area == expectedArea;
+}
+
+/// @brief 内辺は逆向きの 2 本で対になり、外周の辺だけが 1 本で残ることを確かめる (T 字接続・重複の排除)。
+/// @param[in,out] edges CollectTerrainEdges の結果。整列される。
+inline bool EdgesPairUp(const TerrainGpuPatch& grid, std::vector<uint64_t>& edges)
+{
     std::sort(edges.begin(), edges.end());
     for (size_t first = 0; first < edges.size();) {
         const uint64_t key = edges[first] >> 1;
@@ -84,6 +80,28 @@ inline bool HasFullTerrainTopology(const TerrainOcclusionGeometry& geometry, con
         first = end;
     }
     return true;
+}
+
+} // namespace terrain_proof_detail
+
+/// @note 正向きの整数 XZ 面積と内辺の逆向き接続で、格子矩形の一重被覆を証明する。
+/// @note 境界 fan は許可し、穴・重複・反転・T 字接続など証明できない形状は実三角形へ戻す。
+/// @see Docs/design/occlusion-culling.md 地形の完全な被覆条件。
+inline bool HasFullTerrainTopology(const TerrainOcclusionGeometry& geometry, const TerrainGpuPatch& grid,
+    std::span<const uint16_t> indices)
+{
+    if (grid.columns < 2 || grid.rows < 2 || geometry.heights.size() > UINT16_MAX
+        || uint64_t(grid.columns) * grid.rows != geometry.heights.size()
+        || indices.empty() || indices.size() % 3 != 0) {
+        return false;
+    }
+    const uint64_t expectedArea = uint64_t(grid.columns - 1) * (grid.rows - 1) * 2;
+    if (indices.size() / 3 > expectedArea) {
+        return false;
+    }
+    thread_local std::vector<uint64_t> edges;
+    return terrain_proof_detail::CollectTerrainEdges(geometry, grid, indices, expectedArea, edges)
+        && terrain_proof_detail::EdgesPairUp(grid, edges);
 }
 
 /// @brief 地形の XZ 平面上の軸平行な箱。y は遮蔽に使う高さ範囲 [m]。

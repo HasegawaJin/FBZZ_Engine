@@ -110,6 +110,24 @@ private:
 
     FBZZ_GRAPHICS_API static std::vector<uint8_t> LoadBinary(const std::string& path);
 
+    /// @brief キューブの 1 面 (と 1 ミップ) へ書くコンピュートシェーダー 1 回ぶんの指定。
+    struct FaceJob {
+        ID3D12PipelineState* pso = nullptr;  ///< 実行するコンピュート PSO。
+        uint32_t srv = INVALID_BINDLESS_INDEX;  ///< 入力 SRV の bindless 添字。
+        ID3D12Resource* target = nullptr;  ///< 書き込み先のキューブマップ。
+        uint32_t face = 0;  ///< 書き込む面 (0〜5)。
+        uint32_t mip = 0;  ///< 書き込むミップ。
+        uint32_t size = 0;  ///< 出力の 1 辺の画素数 (ディスパッチ範囲)。
+    };
+
+    /// @brief 定数を積み、面の UAV を作って、コンピュートを 1 回記録する。定数・UAV・SRV のどれかが無効なら false。
+    bool DispatchFace(const FaceJob& job, const void* constants, size_t constantsSize);
+    /// @brief 正距円筒画像をキューブマップの mip 0 へ変換し、GPU の完了まで待つ。失敗時は空のリソース。
+    Resource RenderEnvMip0(const IblBakeInput& input);
+    /// @brief mip 付きの環境キューブを GPU へ上げ、拡散光・鏡面プリフィルター・BRDF LUT を計算して、完了まで待つ。
+    bool ConvolveEnvironment(const IblBakeInput& input, const std::vector<D3D12_SUBRESOURCE_DATA>& envSubresources,
+        uint32_t envMipCount, Resource& irradianceCube, Resource& prefilterCube, Resource& brdfLut);
+
     Microsoft::WRL::ComPtr<ID3D12Device> m_device;  ///< 所有する D3D12 デバイスへの参照。
     Microsoft::WRL::ComPtr<ID3D12RootSignature> m_rootSignature;  ///< ベイク用のルートシグネチャ (呼び出し側から受け取る)。
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> m_queue;  ///< ベイクのコマンドを実行するキュー。

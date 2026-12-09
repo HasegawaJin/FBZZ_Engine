@@ -682,109 +682,91 @@ std::vector<uint8_t> DX12Shader::LoadBinary(const std::string& path)
     return bytes;
 }
 
-// シェーダーを使える状態にする。前回のコンパイル結果 (CSO) が新しければそれを読み、古いか無ければ HLSL からコンパイルし直す。
-// ファイル名で種類が分かれる。.ms.hlsl はメッシュシェーダー + ピクセル、.cs.hlsl はコンピュート、それ以外は頂点 + ピクセル。
-bool DX12Shader::Init(const std::string& path)
+/// @brief CSO (前回のコンパイル結果) が新しければ読み込み、古い (HLSL や include より古い、またはコンパイラーの署名が違う) か無ければ HLSL からコンパイルし直す。
+/// compiled には、コンパイルし直したかを返す。warnWhenCompiling なら、コンパイルし直す前に警告を出す。
+std::vector<uint8_t> DX12Shader::LoadOrCompile(const std::string& path, const std::string& csoPath,
+    const char* entry, const char* profile, bool warnWhenCompiling, bool& compiled)
 {
-    // 読み込みのたびに新しい識別子にして、古い PSO を使い回さないようにする。
-    m_cacheIdentity = NextShaderCacheIdentity();
-    m_path = path;
-    m_vertexBlob.clear();
-    m_meshBlob.clear();
-    m_pixelBlob.clear();
-    m_computeBlob.clear();
-    m_descriptor.reset();
-    // エラー表示用のシェーダー (マゼンタなどで「壊れている」と見せるもの) は、あらかじめ埋め込んだバイトコードを使う。コンパイルもリフレクションもしないので、DXC が無くても動く。
-    if (IsErrorShader(path)) {
-        // 固定入力の offset は CPU 頂点型から取得し、DXC DLL の reflection を呼ばない。
-        /// @see https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_input_element_desc AlignedByteOffset.
-        const bool skinned = path == ERROR_SKINNED_SHADER;
-        const auto* vertex = skinned ? ERROR_SKINNED_BYTECODE : ERROR_SURFACE_BYTECODE;
-        const size_t vertexSize = skinned ? sizeof(ERROR_SKINNED_BYTECODE) : sizeof(ERROR_SURFACE_BYTECODE);
-        m_vertexBlob.assign(vertex, vertex + vertexSize);
-        m_meshBlob.clear();
-        m_pixelBlob.assign(std::begin(ERROR_PIXEL_BYTECODE), std::end(ERROR_PIXEL_BYTECODE));
-        m_computeBlob.clear();
-        m_semanticNames.clear();
-        m_inputElements = {{"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0,
-            static_cast<UINT>(offsetof(Vertex, position)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0}};
-        if (skinned) {
-            m_inputElements.push_back({"BLENDINDICES", 0, DXGI_FORMAT_R32G32B32A32_UINT, 0,
-                static_cast<UINT>(offsetof(SkinnedVertex, boneIndices)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0});
-            m_inputElements.push_back({"BLENDWEIGHT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0,
-                static_cast<UINT>(offsetof(SkinnedVertex, boneWeights)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0});
-        }
-        m_reflectedStride = skinned ? sizeof(SkinnedVertex) : sizeof(Vertex);
-        return true;
-    }
-    // ここから先は通常のシェーダー。CSO の置き場所を決める。
-    const std::string base = CompiledBase(path);
-    if (path.ends_with(".ms.hlsl")) {
-        const std::string msPath = base + ".cso";
-        const std::string psPath = base + ".ps.cso";
-        // ジオメトリ処理とピクセル処理の両方で ResourceDescriptorHeap を使えるよう、MS も VS・PS・CS と同じ SM 6.8 でコンパイルする。
-        /// @see https://github.com/microsoft/DirectX-Specs/blob/master/d3d/MeshShader.md Mesh Shader DXIL pipeline.
-        // CSO が古い (HLSL や include より古い、またはコンパイラーの署名が違う) と判定したら、読み込まずコンパイルし直す。
-        const bool msStale = shader_dependency::IsBinaryStale(path, msPath)
-            || !HasCompilerSignature(msPath, "MSMain", "ms_6_8");
-        const bool psStale = shader_dependency::IsBinaryStale(path, psPath)
-            || !HasCompilerSignature(psPath, "PSMain", "ps_6_8");
-        m_meshBlob = msStale ? std::vector<uint8_t>{} : LoadBinary(msPath);
-        m_pixelBlob = psStale ? std::vector<uint8_t>{} : LoadBinary(psPath);
-        if (m_meshBlob.empty()) {
-            m_meshBlob = CompileShader(path, "MSMain", "ms_6_8", msPath);
-        }
-        if (m_pixelBlob.empty()) {
-            m_pixelBlob = CompileShader(path, "PSMain", "ps_6_8", psPath);
-        }
-        if (m_meshBlob.empty() || m_pixelBlob.empty()) {
-            return false;
-        }
-        m_descriptor = std::make_shared<const ShaderDescriptor>(BuildDescriptor(m_pixelBlob));
-        m_semanticNames.clear();
-        m_inputElements.clear();
-        m_reflectedStride = 0;
-        FBZZ_LOG_DEBUG("DX12Shader: MS/PS ready [%s] ms=%zu ps=%zu",
-                      path.c_str(), m_meshBlob.size(), m_pixelBlob.size());
-        return true;
-    }
-    if (path.ends_with(".cs.hlsl")) {
-        const std::string csoPath = base + ".cso";
-        const bool stale = shader_dependency::IsBinaryStale(path, csoPath)
-            || !HasCompilerSignature(csoPath, "CSMain", "cs_6_8");
-        m_computeBlob = stale ? std::vector<uint8_t>{} : LoadBinary(csoPath);
-        const bool loadedCso = !m_computeBlob.empty();
-        if (m_computeBlob.empty()) {
+    const bool stale = shader_dependency::IsBinaryStale(path, csoPath) || !HasCompilerSignature(csoPath, entry, profile);
+    std::vector<uint8_t> blob = stale ? std::vector<uint8_t>{} : LoadBinary(csoPath);
+    compiled = blob.empty();
+    if (compiled) {
+        if (warnWhenCompiling) {
             FBZZ_LOG_WARN("DX12Shader: CSO missing or stale, compiling from HLSL: %s", path.c_str());
-            m_computeBlob = CompileShader(path, "CSMain", "cs_6_8", csoPath);
         }
-        if (!m_computeBlob.empty()) {
-            FBZZ_LOG_DEBUG("DX12Shader: CS ready [%s] source=%s bytes=%zu",
-                          path.c_str(), loadedCso ? "compiled_dx12" : "runtime", m_computeBlob.size());
-        }
-        return !m_computeBlob.empty();
+        blob = CompileShader(path, entry, profile, csoPath);
     }
-    // 頂点 + ピクセルシェーダー: CSO の場所を決める。
-    const std::string vsPath = base + ".vs.cso";
-    const std::string psPath = base + ".ps.cso";
-    const bool vsStale = shader_dependency::IsBinaryStale(path, vsPath)
-        || !HasCompilerSignature(vsPath, "VSMain", "vs_6_8");
-    const bool psStale = shader_dependency::IsBinaryStale(path, psPath)
-        || !HasCompilerSignature(psPath, "PSMain", "ps_6_8");
-    m_vertexBlob = vsStale ? std::vector<uint8_t>{} : LoadBinary(vsPath);
-    m_pixelBlob = psStale ? std::vector<uint8_t>{} : LoadBinary(psPath);
-    const bool loadedCso = !m_vertexBlob.empty() && !m_pixelBlob.empty();
-    if (m_vertexBlob.empty()) {
-        m_vertexBlob = CompileShader(path, "VSMain", "vs_6_8", vsPath);
+    return blob;
+}
+
+/// @brief エラー表示用のシェーダー (マゼンタなどで「壊れている」と見せるもの) は、あらかじめ埋め込んだバイトコードを使う。コンパイルもリフレクションもしないので、DXC が無くても動く。
+void DX12Shader::InitErrorShader(const std::string& path)
+{
+    // 固定入力の offset は CPU 頂点型から取得し、DXC DLL の reflection を呼ばない。
+    /// @see https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_input_element_desc AlignedByteOffset.
+    const bool skinned = path == ERROR_SKINNED_SHADER;
+    const auto* vertex = skinned ? ERROR_SKINNED_BYTECODE : ERROR_SURFACE_BYTECODE;
+    const size_t vertexSize = skinned ? sizeof(ERROR_SKINNED_BYTECODE) : sizeof(ERROR_SURFACE_BYTECODE);
+    m_vertexBlob.assign(vertex, vertex + vertexSize);
+    m_meshBlob.clear();
+    m_pixelBlob.assign(std::begin(ERROR_PIXEL_BYTECODE), std::end(ERROR_PIXEL_BYTECODE));
+    m_computeBlob.clear();
+    m_semanticNames.clear();
+    m_inputElements = {{"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0,
+        static_cast<UINT>(offsetof(Vertex, position)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0}};
+    if (skinned) {
+        m_inputElements.push_back({"BLENDINDICES", 0, DXGI_FORMAT_R32G32B32A32_UINT, 0,
+            static_cast<UINT>(offsetof(SkinnedVertex, boneIndices)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0});
+        m_inputElements.push_back({"BLENDWEIGHT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0,
+            static_cast<UINT>(offsetof(SkinnedVertex, boneWeights)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0});
     }
-    if (m_pixelBlob.empty()) {
-        m_pixelBlob = CompileShader(path, "PSMain", "ps_6_8", psPath);
+    m_reflectedStride = skinned ? sizeof(SkinnedVertex) : sizeof(Vertex);
+}
+
+/// @brief .ms.hlsl: メッシュシェーダー + ピクセルシェーダー。
+bool DX12Shader::InitMeshShader(const std::string& path, const std::string& base)
+{
+    // ジオメトリ処理とピクセル処理の両方で ResourceDescriptorHeap を使えるよう、MS も VS・PS・CS と同じ SM 6.8 でコンパイルする。
+    /// @see https://github.com/microsoft/DirectX-Specs/blob/master/d3d/MeshShader.md Mesh Shader DXIL pipeline.
+    bool compiled = false;
+    m_meshBlob = LoadOrCompile(path, base + ".cso", "MSMain", "ms_6_8", false, compiled);
+    m_pixelBlob = LoadOrCompile(path, base + ".ps.cso", "PSMain", "ps_6_8", false, compiled);
+    if (m_meshBlob.empty() || m_pixelBlob.empty()) {
+        return false;
     }
+    m_descriptor = std::make_shared<const ShaderDescriptor>(BuildDescriptor(m_pixelBlob));
+    m_semanticNames.clear();
+    m_inputElements.clear();
+    m_reflectedStride = 0;
+    FBZZ_LOG_DEBUG("DX12Shader: MS/PS ready [%s] ms=%zu ps=%zu",
+                  path.c_str(), m_meshBlob.size(), m_pixelBlob.size());
+    return true;
+}
+
+/// @brief .cs.hlsl: コンピュートシェーダー。
+bool DX12Shader::InitComputeShader(const std::string& path, const std::string& base)
+{
+    bool compiled = false;
+    m_computeBlob = LoadOrCompile(path, base + ".cso", "CSMain", "cs_6_8", true, compiled);
+    if (!m_computeBlob.empty()) {
+        FBZZ_LOG_DEBUG("DX12Shader: CS ready [%s] source=%s bytes=%zu",
+                      path.c_str(), compiled ? "runtime" : "compiled_dx12", m_computeBlob.size());
+    }
+    return !m_computeBlob.empty();
+}
+
+/// @brief それ以外: 頂点シェーダー + ピクセルシェーダー。
+bool DX12Shader::InitVertexPixelShader(const std::string& path, const std::string& base)
+{
+    bool vsCompiled = false;
+    bool psCompiled = false;
+    m_vertexBlob = LoadOrCompile(path, base + ".vs.cso", "VSMain", "vs_6_8", false, vsCompiled);
+    m_pixelBlob = LoadOrCompile(path, base + ".ps.cso", "PSMain", "ps_6_8", false, psCompiled);
     if (m_vertexBlob.empty() || m_pixelBlob.empty()) {
         return false;
     }
     FBZZ_LOG_DEBUG("DX12Shader: VS/PS ready [%s] source=%s vs=%zu ps=%zu",
-                  path.c_str(), loadedCso ? "compiled_dx12" : "runtime",
+                  path.c_str(), (vsCompiled || psCompiled) ? "runtime" : "compiled_dx12",
                   m_vertexBlob.size(), m_pixelBlob.size());
     // PS バイトコードから MaterialConstants とテクスチャバインドを取得する。Material Inspector・
     // SyncMaterialSlotPrepared・AssetBrowser サムネイルは ShaderDescriptor を頼りに Material CB を構築するため、
@@ -799,6 +781,33 @@ bool DX12Shader::Init(const std::string& path)
     FBZZ_LOG_DEBUG("DX12Shader: vertex input reflection done [%s] elements=%zu",
                   path.c_str(), m_inputElements.size());
     return true;
+}
+
+// シェーダーを使える状態にする。前回のコンパイル結果 (CSO) が新しければそれを読み、古いか無ければ HLSL からコンパイルし直す。
+// ファイル名で種類が分かれる。.ms.hlsl はメッシュシェーダー + ピクセル、.cs.hlsl はコンピュート、それ以外は頂点 + ピクセル。
+bool DX12Shader::Init(const std::string& path)
+{
+    // 読み込みのたびに新しい識別子にして、古い PSO を使い回さないようにする。
+    m_cacheIdentity = NextShaderCacheIdentity();
+    m_path = path;
+    m_vertexBlob.clear();
+    m_meshBlob.clear();
+    m_pixelBlob.clear();
+    m_computeBlob.clear();
+    m_descriptor.reset();
+    if (IsErrorShader(path)) {
+        InitErrorShader(path);
+        return true;
+    }
+    // ここから先は通常のシェーダー。CSO の置き場所を決める。
+    const std::string base = CompiledBase(path);
+    if (path.ends_with(".ms.hlsl")) {
+        return InitMeshShader(path, base);
+    }
+    if (path.ends_with(".cs.hlsl")) {
+        return InitComputeShader(path, base);
+    }
+    return InitVertexPixelShader(path, base);
 }
 
 // 頂点シェーダーの入力宣言を読み取り、D3D12 の入力レイアウト (どの位置にどの型のデータがあるか) を作る。

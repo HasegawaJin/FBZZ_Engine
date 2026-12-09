@@ -15,16 +15,28 @@
 namespace fbzz::renderer {
 
 struct RenderPassOutputs;
+
+/// @brief 描画計画の準備で読む、ビュー間で共有する資源とパスのハンドル。
+struct ViewPlanShared {
+    const CommonRenderResources& common; ///< 全ビューで共有する描画資源。
+    const RenderPassHandles& handles; ///< BindPassHandles が埋めたパス資源のハンドル。
+};
+
+/// @brief 描画計画の準備の任意設定。
+struct ViewPlanOptions {
+    bool experimentalFeaturesEnabled = false; ///< ホストが当該セッションで実験機能を許可したか。拡張へそのまま渡す。
+    RenderExtensionList extensions{}; ///< 登録された描画拡張の一覧。省略時は拡張なし。
+};
+
 /// @note BindPassHandles 後に呼ぶ。資源の世代・寸法と必須の Raster 経路を確認し、view に保存する。
 /// @note RASTER 以外の描画方式 (レイトレーシングなど) の準備状況と被覆は、extensions の ResolveRenderMode が自分の状態から決める。
 /// @note       拡張が無い、または引き受けなければ RASTER へ戻し、fallbackReason に RENDER_MODE_EXTENSION_UNAVAILABLE を返す。
-/// @param[in] experimentalFeaturesEnabled ホストが当該セッションで実験機能を許可したか。拡張へそのまま渡す。
-/// @param[in] extensions 登録された描画拡張の一覧。省略時は拡張なし。
+/// @param[in] shared ビュー間で共有する描画資源と、パス資源のハンドル。
+/// @param[in] options 実験機能の許可と、登録された描画拡張の一覧。省略時は実験機能なし・拡張なし。
 /// @return view.renderPlan への参照。対象ビューの次回の計画更新で内容が変わる。
 [[nodiscard]] FBZZ_GRAPHICS_API const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources,
     const IRendererInfo& info, const RenderSettings& settings, RenderViewResources& view,
-    const CommonRenderResources& shared, const RenderPassHandles& handles,
-    bool experimentalFeaturesEnabled = false, const RenderExtensionList& extensions = {});
+    const ViewPlanShared& shared, const ViewPlanOptions& options = {});
 
 /// @brief このビューの TAA サンプルを選び、カメラのジッターを設定する。
 /// @param[in,out] context TAA の設定を読み、NDC のジッター量を更新する。
@@ -51,17 +63,24 @@ struct PreparedShadows {
     math::Matrix4 lightView; ///< ワールド座標を光源のビュー空間に移す行列。
     math::Vector3 lightPos; ///< 影の投影に用いる光源のワールド位置。
 };
+/// @brief カスケードシャドウの到達距離・バイアス・キャッシュ用の余白の指定。
+struct ShadowFit {
+    float distance = 0.0f; ///< 影の最大到達距離。0 以下なら設定の自動値を使う。
+    float bias = 0.0f; ///< 影のバイアスの倍率。
+    bool padCachedCascades = false; ///< true ならキャッシュ対象の投影に再利用用の余白を加える。
+};
 /// @param[in] bounds ワールド空間の描画候補を覆う球。半径は正であること。
+/// @param[in] fit 到達距離・バイアスと、キャッシュ対象の余白の指定。
 FBZZ_GRAPHICS_API PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& settings,
-    const ShadowBounds& bounds, const math::Vector3& lightDirection,
-    float dirShadowDistance, float shadowBias);
-/// @note キャッシュ対象の投影に再利用用の余白を加える。
-FBZZ_GRAPHICS_API PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& settings,
-    const ShadowBounds& bounds, const math::Vector3& lightDirection,
-    float dirShadowDistance, float shadowBias, bool padCachedCascades);
+    const ShadowBounds& bounds, const math::Vector3& lightDirection, const ShadowFit& fit);
+/// @brief 遠景カスケードの再利用判定の対象 (フレーム番号とカスケード番号)。
+struct CascadeSlot {
+    uint64_t frame = 0; ///< 今のフレーム番号。
+    int index = 0; ///< 判定するカスケードの番号。
+};
 /// @return 再利用するときは true。対応する投影も前回の深度とそろえる。
 FBZZ_GRAPHICS_API bool PrepareShadowCascadeCache(ShadowCascadeCache& cache, PreparedShadows& shadows,
-    const Camera& camera, const math::Vector3& lightDirection, const FarShadowCacheKey& key, uint64_t frame, int index);
+    const Camera& camera, const math::Vector3& lightDirection, const FarShadowCacheKey& key, const CascadeSlot& slot);
 /// @brief ビューの出力とシェーダーに対応する画面空間パスを準備する。
 struct ScreenSpaceViewEffects {
     const char* objectMaskDisabledReason = nullptr; ///< マスクを実行できない理由。
@@ -74,11 +93,20 @@ struct ScreenSpaceViewEffects {
 /// @brief ローカル光源の静的な影の再利用面を用意する。
 FBZZ_GRAPHICS_API void PrepareViewPunctualShadowCache(RenderViewInputs& context, RenderViewResources& view);
 
+/// @brief 静的遠方影のキャッシュを準備するための入力。
+struct DirectionalShadowCacheInput {
+    const Camera& camera; ///< 影を作るカメラ。
+    const RenderSettings& settings; ///< 描画設定。
+    const CommonRenderResources& shared; ///< ビュー間で共有する描画資源。
+    const ShadowBounds& bounds; ///< 影の描画候補を包む球。
+    const math::Vector3& lightDirection; ///< 平行光源の向き。
+    ShadowFit fit; ///< 到達距離とバイアス。余白の指定 (padCachedCascades) は使わない。
+    const FarShadowCacheKey* key; ///< キャッシュの鍵。nullptr ならキャッシュを使わない。
+    uint64_t frame; ///< 今のフレーム番号。
+};
 /// @brief 静的遠方影の確保とカスケード再利用を決める。
 [[nodiscard]] FBZZ_GRAPHICS_API StaticShadowCacheView PrepareViewDirectionalShadowCache(ResourceManager& resources,
-    const Camera& camera, const RenderSettings& settings, const CommonRenderResources& shared, RenderViewResources& view,
-    const ShadowBounds& bounds, const math::Vector3& lightDirection, float shadowDistance, float shadowBias,
-    PreparedShadows& shadows, const FarShadowCacheKey* key, uint64_t frame);
+    RenderViewResources& view, const DirectionalShadowCacheInput& input, PreparedShadows& shadows);
 
 struct AdvancedViewInput {
     bool dynamicIblReady = false; ///< ビューの照明で動的環境マップを参照できるか。

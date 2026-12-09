@@ -394,25 +394,9 @@ void RenderPipeline::BuildGraph(const std::vector<size_t>& enabled)
     m_graph.Planner().SetDebugLogHook([](const char* msg) { FBZZ_LOG_ERROR("%s", msg); });
 }
 
-bool RenderPipeline::Execute(RenderViewInputs& ctx, RenderPassOutputs& out, RenderPassCapture* capture, const GpuViewRecording* gpuView)
+bool RenderPipeline::PlanGraphIfChanged(const std::vector<size_t>& enabledNow, uint64_t fingerprint, bool topologyChanged)
 {
-    // 1 ビューぶんの描画グラフを実行する。成功したら true。
-    // 手順: (1) 資源の登録と有効なパスの決定、(2) 構成が変わっていれば実行計画を作り直す、(3) オクルージョンの準備、(4) GPU 計測の準備、(5) パスを実行順に呼び出して描画命令を記録する。
-    FBZZ_PROFILE_SCOPE("RenderPipeline::Execute");
-    m_lastGpuProfilerView = {};
-    if (capture) {
-        capture->Invalidate();
-    }
-
-    // 構成が変わったとき (topologyChanged) だけ、グラフを作り直して依存の解析 (Plan) をやり直す。
-    // このフレームの資源とパスを確定し、前回の実行計画を再利用できるか調べる。
-    BindDeclaredResources(ctx);
-    const std::vector<size_t> enabledNow = CollectEnabledSetups(ctx);
-    const uint64_t fingerprint = ComputeGraphFingerprint(enabledNow);
-    const bool topologyChanged = !m_planValid
-        || enabledNow != m_lastEnabledEntryIndices
-        || fingerprint != m_lastGraphFingerprint;
-
+    // 構成が変わったときだけ、グラフを作り直して依存の解析 (Plan) をやり直す。成功なら true。
     auto& graph = m_graph;
     {
         FBZZ_PROFILE_SCOPE("RenderPipeline::Plan");
@@ -440,9 +424,13 @@ bool RenderPipeline::Execute(RenderViewInputs& ctx, RenderPassOutputs& out, Rend
             m_lastGraphFingerprint    = fingerprint;
         }
     }
+    return true;
+}
 
-    // 遮蔽データはこのフレームの実行順から再構築し、除外されたパスの結果を使わない。
+void RenderPipeline::PrepareOcclusionForPlan(RenderViewInputs& ctx, const std::vector<size_t>& enabledNow)
+{
     // オクルージョンカリング (隠れた物を描かない処理) の準備。今フレームの実行順を見て、どのパスが深度を作るかを調べる。
+    auto& graph = m_graph;
     ctx.gpuOcclusionTerrain = false;
     OcclusionPasses occlusionPasses{false, false, false, false};
     if (ctx.occlusionCullingEnabled && ctx.occlusionCuller) {
@@ -482,9 +470,12 @@ bool RenderPipeline::Execute(RenderViewInputs& ctx, RenderPassOutputs& out, Rend
             && (ctx.isDeferred ? occlusionPasses.terrainGBuffer : occlusionPasses.terrainForward);
     }
     PrepareViewOcclusion(ctx, occlusionPasses);
+}
 
-    // GPU 計測の世代は実行計画とビュー構成に対応させ、後から対象の描画条件を追えるようにする。
+bool RenderPipeline::BeginGpuProfilerView(const GpuViewRecording* gpuView, bool topologyChanged)
+{
     // GPU の計測が、どの計画・どのビューのものかを識別できるようにする。計画が変わったら世代番号を進める。
+    auto& graph = m_graph;
     bool gpuViewAccepted = false;
     if (gpuView) {
         if (topologyChanged || !m_gpuProfileRenderPlanValid || m_gpuProfileRenderPlan != gpuView->plan) {
@@ -502,6 +493,40 @@ bool RenderPipeline::Execute(RenderViewInputs& ctx, RenderPassOutputs& out, Rend
     } else {
         graph.Executor().SetGpuProfilerHooks({}, {});
     }
+    return gpuViewAccepted;
+}
+
+bool RenderPipeline::Execute(RenderViewInputs& ctx, RenderPassOutputs& out, RenderPassCapture* capture, const GpuViewRecording* gpuView)
+{
+    // 1 ビューぶんの描画グラフを実行する。成功したら true。
+    // 手順: (1) 資源の登録と有効なパスの決定、(2) 構成が変わっていれば実行計画を作り直す、(3) オクルージョンの準備、(4) GPU 計測の準備、(5) パスを実行順に呼び出して描画命令を記録する。
+    FBZZ_PROFILE_SCOPE("RenderPipeline::Execute");
+    m_lastGpuProfilerView = {};
+    if (capture) {
+        capture->Invalidate();
+    }
+
+    // 構成が変わったとき (topologyChanged) だけ、グラフを作り直して依存の解析 (Plan) をやり直す。
+    // このフレームの資源とパスを確定し、前回の実行計画を再利用できるか調べる。
+    BindDeclaredResources(ctx);
+    const std::vector<size_t> enabledNow = CollectEnabledSetups(ctx);
+    const uint64_t fingerprint = ComputeGraphFingerprint(enabledNow);
+    const bool topologyChanged = !m_planValid
+        || enabledNow != m_lastEnabledEntryIndices
+        || fingerprint != m_lastGraphFingerprint;
+
+    auto& graph = m_graph;
+    if (!PlanGraphIfChanged(enabledNow, fingerprint, topologyChanged)) {
+        return false;
+    }
+
+    // 遮蔽データはこのフレームの実行順から再構築し、除外されたパスの結果を使わない。
+    // オクルージョンカリング (隠れた物を描かない処理) の準備。今フレームの実行順を見て、どのパスが深度を作るかを調べる。
+    PrepareOcclusionForPlan(ctx, enabledNow);
+
+    // GPU 計測の世代は実行計画とビュー構成に対応させ、後から対象の描画条件を追えるようにする。
+    // GPU の計測が、どの計画・どのビューのものかを識別できるようにする。計画が変わったら世代番号を進める。
+    const bool gpuViewAccepted = BeginGpuProfilerView(gpuView, topologyChanged);
 
     if (capture) {
         capture->Begin(graph.Declaration().Passes(), graph.GetLastReport());

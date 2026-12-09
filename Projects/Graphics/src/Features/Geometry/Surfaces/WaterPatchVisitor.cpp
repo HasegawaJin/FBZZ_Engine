@@ -285,6 +285,41 @@ bool WaterPatchVisitor::VisitClusters(const WaterPatchSink& submit)
     return true;
 }
 
+namespace {
+
+/// @brief 地形選択用の視点を作る。遠方の海で LOD 用カメラを別に渡されたときは、そのカメラの視錐台で選び直す (視錐台は lodFrustum に保持する)。
+SurfacePatchView MakeSelectionView(const SurfacePatchView& view, bool useLodCameraFrustum, bool frustumCullingEnabled,
+    const Camera& lodCamera, std::optional<math::Frustum>& lodFrustum)
+{
+    SurfacePatchView selectionView = view;
+    selectionView.includeCulledPatches = true;
+    if (useLodCameraFrustum) {
+        selectionView.frustum = nullptr;
+        if (frustumCullingEnabled) {
+            lodFrustum.emplace(math::Frustum::FromViewProjection(lodCamera.GetGpuViewProjection()));
+            selectionView.frustum = &*lodFrustum;
+        }
+    }
+    return selectionView;
+}
+
+/// @brief シェーダーに渡す定数 (遠方の海・モーフ用のカメラ情報・LOD の指標) を書く。
+void WriteViewConstants(WaterCB& cb, const RenderWaterInput& input, const SurfacePatchView& view,
+    const SurfacePatchLodSettings& patchLod, bool horizon)
+{
+    cb.gridParams.x = 0.0f;
+    const float farOcean = horizon ? 1.0f : 0.0f;
+    cb.farOceanParams = {farOcean, farOcean, input.farOceanRippleFadeDistance, 0.0f};
+    cb.patchMorphView = {view.cameraPosition.x, view.cameraPosition.y, view.cameraPosition.z,
+        view.projectionScalePixels};
+    cb.patchMorphForward = {view.cameraForward.x, view.cameraForward.y, view.cameraForward.z,
+        view.orthographic ? 1.0f : 0.0f};
+    cb.patchMorphMetric = {view.minProjectionDistance, patchLod.targetCellPixels,
+        patchLod.nearDistance, patchLod.nearCellSize};
+}
+
+} // namespace
+
 void WaterPatchVisitor::VisitAdaptivePatches(const WaterPatchSink& submit)
 {
     // パッチ自動調整 (LOD) の方式。カメラからの距離や画面上の大きさに合わせて、パッチの細かさを決め、視錐台・遮蔽でカリングしながら、sink へ渡す。遠方の海がある場合は、その範囲も含めて選ぶ。
@@ -333,16 +368,9 @@ void WaterPatchVisitor::VisitAdaptivePatches(const WaterPatchSink& submit)
     view.minProjectionDistance = (std::max)(lodCamera.m_near, 0.001f);
     view.orthographic = IsOrthographicProjection(lodCamera.m_projection);
     view.frustum = frustumEnabled ? frustum : nullptr;
-    SurfacePatchView selectionView = view;
-    selectionView.includeCulledPatches = true;
     std::optional<math::Frustum> lodFrustum;
-    if (horizon && lodCameraOverride) {
-        selectionView.frustum = nullptr;
-        if (ctx.frustumCullingEnabled) {
-            lodFrustum.emplace(math::Frustum::FromViewProjection(lodCamera.GetGpuViewProjection()));
-            selectionView.frustum = &*lodFrustum;
-        }
-    }
+    const SurfacePatchView selectionView = MakeSelectionView(view, horizon && lodCameraOverride, ctx.frustumCullingEnabled,
+        lodCamera, lodFrustum);
     SurfacePatchLodSettings patchLod = input.patchLod;
     patchLod.morphEnabled = input.patchMorphEnabled;
     // 選択の結果は、同じ条件のものがあれば、キャッシュから使い回す。無ければ計算して保存する。
@@ -355,15 +383,7 @@ void WaterPatchVisitor::VisitAdaptivePatches(const WaterPatchSink& submit)
         selection = ctx.surfacePatchSelectionCache.Store(surface, patchLod, selectionView, std::move(computedSelection));
     }
     // シェーダーに渡す定数 (遠方の海・モーフ用のカメラ情報・LOD の指標) を書く。
-    cb.gridParams.x = 0.0f;
-    cb.farOceanParams = {horizon ? 1.0f : 0.0f, horizon ? 1.0f : 0.0f,
-        input.farOceanRippleFadeDistance, 0.0f};
-    cb.patchMorphView = {view.cameraPosition.x, view.cameraPosition.y, view.cameraPosition.z,
-        view.projectionScalePixels};
-    cb.patchMorphForward = {view.cameraForward.x, view.cameraForward.y, view.cameraForward.z,
-        view.orthographic ? 1.0f : 0.0f};
-    cb.patchMorphMetric = {view.minProjectionDistance, patchLod.targetCellPixels,
-        patchLod.nearDistance, patchLod.nearCellSize};
+    WriteViewConstants(cb, input, view, patchLod, horizon);
     // 選ばれたパッチごとに、視錐台・遮蔽で可視判定し、見えるものだけ、定数とインデックスを設定して sink へ渡す。GPU カリングの経路では、視錐台の外のパッチも、GPU が決めるので、残して渡す。
     for (const auto& patch : selection->patches) {
         // 選択と描画は変位・モーフ込みの同じ保守的な境界を使う。

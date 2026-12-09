@@ -1099,7 +1099,7 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphKeepsTaaAndMotionBlurWorkingWhenVeloc
     context.chainOutputRT = view.upscaleSrc;
     context.renderInputs = std::make_shared<r::RenderInputs>();
     view.pipeline.Blackboard().Set(fbzz::renderer::bbkey::VELOCITY_WRITTEN, true);
-    ASSERT_TRUE(r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, shared, handles).IsValid());
+    ASSERT_TRUE(r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, {shared, handles}).IsValid());
     r::BuildViewPipeline(view.pipeline, context, view, shared, {});
     EXPECT_FALSE(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::VELOCITY_WRITTEN));
 
@@ -1163,7 +1163,7 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDescribesAllocatedTargetsForSampledLi
         context.outputHeight = view.nativeHeight;
         context.chainOutputRT = m_output;
         context.renderInputs = std::make_shared<r::RenderInputs>();
-        if (!r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, shared, handles).IsValid()) {
+        if (!r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, {shared, handles}).IsValid()) {
             return {};
         }
         r::BuildViewPipeline(view.pipeline, context, view, shared, {});
@@ -1234,7 +1234,7 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphWritesOutputWhenTheFinalEffectIsOverr
         context.chainOutputRT = m_output;
         context.renderInputs = std::make_shared<r::RenderInputs>();
         context.selectionOutlineEnabled = disabledPass == "SelectionOutline";
-        if (!r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, shared, handles).IsValid()) {
+        if (!r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, {shared, handles}).IsValid()) {
             return false;
         }
         r::ViewPipelineOptions options;
@@ -1309,7 +1309,7 @@ TEST_F(GraphicsQualityShaderTest, RasterSsrHistoryFollowsCurrentViewComposition)
         Begin();
         context.frameStamp = m_resources->Lifetime().FrameStamp();
         r::PrepareAdvancedConstants(context, view, {});
-        const auto plan = r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, shared, handles);
+        const auto plan = r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, {shared, handles});
         ASSERT_TRUE(plan.IsValid() && plan.rasterPlan.HasScreenSpaceInputs());
         r::BuildViewPipeline(view.pipeline, context, view, shared, {});
         EXPECT_FALSE(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED));
@@ -1361,7 +1361,7 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDeclaresWaterResourcesForTheFirstWate
     context.frustumCullingEnabled = false;
 
     const auto buildFrame = [&]() {
-        if (!r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, shared, handles).IsValid()) {
+        if (!r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, {shared, handles}).IsValid()) {
             return false;
         }
         r::BuildViewPipeline(view.pipeline, context, view, shared, {});
@@ -1624,7 +1624,7 @@ TEST_F(GraphicsQualityShaderTest, ViewBuildCallsRegisteredRenderExtensionsInOrde
     context.height = context.outputHeight = view.height;
     context.chainOutputRT = m_output;
     context.renderInputs = std::make_shared<r::RenderInputs>();
-    ASSERT_TRUE(r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, shared, handles).IsValid());
+    ASSERT_TRUE(r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, {shared, handles}).IsValid());
 
     // 拡張が無ければ通常経路のパスだけが入る。
     r::BuildViewPipeline(view.pipeline, context, view, shared, {}, {});

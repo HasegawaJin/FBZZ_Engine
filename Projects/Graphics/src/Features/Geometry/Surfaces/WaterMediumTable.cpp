@@ -21,6 +21,171 @@ struct GridCell {
     const double scaled = std::floor(normalized * GRID_RESOLUTION);
     return static_cast<uint32_t>(std::clamp(scaled, 0.0, static_cast<double>(GRID_RESOLUTION - 1u)));
 }
+
+using GridCells = std::array<GridCell, GRID_CELL_COUNT>;
+
+/// @brief 表の各部分の開始位置 (行番号)。
+struct TableOffsets {
+    uint64_t rowCount;        ///< 表全体の行数。
+    uint64_t gridHeaderStart; ///< 格子セルの先頭位置の行の開始位置。
+    uint32_t exclusionStart;  ///< 排除ボックスの行の開始位置。
+    uint32_t plumeStart;      ///< プルームの行の開始位置。
+    uint32_t candidateStart;  ///< 候補の番号の行の開始位置。
+};
+
+/// @brief 全水域の物理的な高さの範囲と、光学の計算の最大の高さ。
+struct VerticalBounds {
+    float physicalMinimumY = std::numeric_limits<float>::infinity();   ///< 物理的な高さの最小。
+    float physicalMaximumY = -std::numeric_limits<float>::infinity();  ///< 物理的な高さの最大。
+    float opticalMaximumY = -std::numeric_limits<float>::infinity();   ///< 光学の計算を行う水域の最大の高さ。
+    bool hasPhysicalBounds = false;       ///< 物理的な範囲が有効か。
+    bool hasTighterOpticalMaximum = false; ///< 光学の最大の高さが、全体より低いか。
+};
+
+/// @brief 水域の優先度の順位と、排除ボックス・プルームの通し番号。水域を順に書くあいだ持ち回る。
+struct BodyRowCursor {
+    int32_t lastPriority = 0;       ///< 直前の水域の優先度。
+    bool hasLastPriority = false;   ///< 直前の水域があるか。
+    float priorityRank = 0.0f;      ///< 優先度の順位。同じ優先度の水域は同じ値。
+    uint32_t exclusionIndex = 0;    ///< 次の水域が使う排除ボックスの通し番号。
+    uint32_t plumeIndex = 0;        ///< 次の水域が使うプルームの通し番号。
+};
+
+/// @brief 水域が重なる格子のセルへ、水域の番号を登録する。シェーダーが、画素の位置から、そこに影響する水域を素早く探すために使う。
+void AssignGridCells(const std::vector<BodyCandidate>& bodies, GridCells& cells)
+{
+    for (uint32_t bodyIndex = 0; bodyIndex < bodies.size(); ++bodyIndex) {
+        const BodyCandidate& body = bodies[bodyIndex];
+        for (uint32_t z = body.cellMinZ; z <= body.cellMaxZ; ++z) {
+            for (uint32_t x = body.cellMinX; x <= body.cellMaxX; ++x) {
+                cells[z * GRID_RESOLUTION + x].bodies.push_back(bodyIndex);
+            }
+        }
+    }
+}
+
+/// @brief 全水域の物理的な高さの範囲と、光学の計算を行う水域の最大の高さを求める。
+/// @note コースティクス (水面で屈折した光が底に作る明るい模様) だけを持つ水域は、境界の描画やコースティクスのパスには必要だが、光を進める計算 (光学) の範囲は広げない。そのため、光学の最大の高さが、全体より低いときは、専用のモードで伝える。
+VerticalBounds ComputeVerticalBounds(const std::vector<BodyCandidate>& bodies)
+{
+    VerticalBounds bounds;
+    for (const auto& body : bodies) {
+        bounds.physicalMinimumY = (std::min)(bounds.physicalMinimumY, body.physicalMinimumY);
+        bounds.physicalMaximumY = (std::max)(bounds.physicalMaximumY, body.physicalMaximumY);
+        if (body.medium->opticalEnabled) {
+            bounds.opticalMaximumY = (std::max)(bounds.opticalMaximumY, body.physicalMaximumY);
+        }
+    }
+    bounds.hasPhysicalBounds = IsFinite(bounds.physicalMinimumY) && IsFinite(bounds.physicalMaximumY)
+        && bounds.physicalMinimumY < bounds.physicalMaximumY;
+    bounds.hasTighterOpticalMaximum = bounds.hasPhysicalBounds && IsFinite(bounds.opticalMaximumY)
+        && bounds.opticalMaximumY >= bounds.physicalMinimumY && bounds.opticalMaximumY < bounds.physicalMaximumY;
+    return bounds;
+}
+
+/// @brief 表のヘッダーを書く。最初の値 0x574D は、'WM' (Water Medium) を表す印で、シェーダーが表の形式を確かめるために使う。
+/// 続いて、全体の範囲・格子の大きさ・各部分の開始位置・アトラスの大きさを書く。
+void AppendHeaderRows(std::vector<math::Vector4>& outRows, const math::Vector4& globalBounds, size_t bodyCount,
+    const TableOffsets& offsets, const VerticalBounds& vertical)
+{
+    float verticalBoundsMode = vertical.hasPhysicalBounds ? 1.0f : 0.0f;
+    if (vertical.hasTighterOpticalMaximum) {
+        verticalBoundsMode = 2.0f;
+    }
+    outRows.emplace_back(static_cast<float>(0x574Du), 1.0f,
+                         static_cast<float>(bodyCount), static_cast<float>(offsets.rowCount));
+    outRows.emplace_back(globalBounds);
+    outRows.emplace_back(static_cast<float>(GRID_RESOLUTION), static_cast<float>(GRID_RESOLUTION),
+                          static_cast<float>(offsets.gridHeaderStart), verticalBoundsMode);
+    outRows.emplace_back(vertical.hasTighterOpticalMaximum ? vertical.opticalMaximumY : 0.0f,
+                         static_cast<float>(offsets.exclusionStart), static_cast<float>(offsets.plumeStart),
+                         static_cast<float>(offsets.candidateStart));
+    outRows.emplace_back(static_cast<float>(ATLAS_RESOLUTION), static_cast<float>(ATLAS_RESOLUTION),
+                         vertical.hasPhysicalBounds ? vertical.physicalMinimumY : 0.0f,
+                         vertical.hasPhysicalBounds ? vertical.physicalMaximumY : 0.0f);
+}
+
+/// @brief 水域 1 つぶんの行を書く。水域ごとに、アトラスのどのタイルを使うかを決め、タイルの UV の範囲を求めて書く。
+/// ワールドからローカルへの変換・光の吸収と散乱・水面と底の高さ・深さの限界・コースティクスの強さ・光を進める段数 (16 から 64 に収める)・範囲・排除ボックスとプルームの範囲・優先順位と種類も書く。
+void AppendBodyRows(std::vector<math::Vector4>& outRows, const BodyCandidate& candidate, uint32_t tileX, uint32_t tileY,
+    uint32_t tileResolution, BodyRowCursor& cursor)
+{
+    const WaterMediumInput& medium = *candidate.medium;
+    // 水域を、優先度の順に並べた順位を数える。優先度が同じ水域は、同じ順位にする。
+    if (!cursor.hasLastPriority || candidate.priority != cursor.lastPriority) {
+        if (cursor.hasLastPriority) {
+            cursor.priorityRank -= 1.0f;
+        }
+        cursor.lastPriority = candidate.priority;
+        cursor.hasLastPriority = true;
+    }
+    const float inverseAtlas = 1.0f / static_cast<float>(ATLAS_RESOLUTION);
+    const float uMin = static_cast<float>(tileX * tileResolution) * inverseAtlas;
+    const float vMin = static_cast<float>(tileY * tileResolution) * inverseAtlas;
+    const float uMax = static_cast<float>((tileX + 1u) * tileResolution) * inverseAtlas;
+    const float vMax = static_cast<float>((tileY + 1u) * tileResolution) * inverseAtlas;
+
+    const float certifiedDisplacement = medium.analyticRectangle && !candidate.variableDepth
+        ? candidate.certifiedDisplacement : 0.0f;
+    // w の値が正のときは、水域の内部が必ず水で満たされていることを保証する値。負のときは、地形の深度をまとめて保存する場合の半ステップで、受け側のライティングにだけ使う。
+    outRows.emplace_back(medium.localHalfExtent.x, medium.localHalfExtent.y,
+                          candidate.variableDepth ? 1.0f : 0.0f,
+                          candidate.variableDepth ? -candidate.depthQuantization : certifiedDisplacement);
+    outRows.insert(outRows.end(), medium.worldToLocalRows.begin(), medium.worldToLocalRows.end());
+    outRows.push_back(medium.absorptionPhaseG);
+    outRows.push_back(medium.scatteringLight);
+    outRows.emplace_back(medium.surfaceY, medium.bottomY, medium.depthLimit, medium.maxDistance);
+    outRows.emplace_back(medium.transitionDepth, medium.causticsIntensity, medium.distortion,
+                         static_cast<float>(std::clamp(medium.lightSteps, 16, 64)));
+    outRows.emplace_back(uMin, vMin, uMax, vMax);
+    outRows.push_back(candidate.bounds);
+    outRows.emplace_back(static_cast<float>(cursor.exclusionIndex),
+                         static_cast<float>(candidate.exclusionIndices.size()),
+                         static_cast<float>(cursor.plumeIndex),
+                         static_cast<float>(candidate.plumeIndices.size()));
+    float bodyKind = medium.analyticRectangle ? 1.0f : 0.0f;
+    if (candidate.horizon) {
+        bodyKind = 2.0f;
+    }
+    outRows.emplace_back(cursor.priorityRank, medium.opticalEnabled ? 1.0f : 0.0f,
+                         medium.causticsEnabled ? 1.0f : 0.0f, bodyKind);
+    cursor.exclusionIndex += static_cast<uint32_t>(candidate.exclusionIndices.size());
+    cursor.plumeIndex += static_cast<uint32_t>(candidate.plumeIndices.size());
+}
+
+/// @brief 排除ボックスの行、続けてプルームの行を、水域の順に書く。
+void AppendExclusionAndPlumeRows(std::vector<math::Vector4>& outRows, const std::vector<BodyCandidate>& bodies)
+{
+    for (const BodyCandidate& body : bodies) {
+        for (uint32_t index : body.exclusionIndices) {
+            const WaterMediumExclusionInput& exclusion = body.medium->exclusions[index];
+            outRows.insert(outRows.end(), exclusion.worldToLocalRows.begin(), exclusion.worldToLocalRows.end());
+            outRows.emplace_back(exclusion.halfExtent.x, exclusion.halfExtent.y, exclusion.halfExtent.z, 0.0f);
+        }
+    }
+    for (const BodyCandidate& body : bodies) {
+        for (uint32_t index : body.plumeIndices) {
+            const WaterMediumPlumeInput& plume = body.medium->plumes[index];
+            outRows.push_back(plume.worldPositionRadius);
+            outRows.push_back(plume.scatteringDensity);
+        }
+    }
+}
+
+/// @brief 格子のセルごとの候補の先頭位置と数を書き、続いて候補の番号を書く。
+void AppendGridRows(std::vector<math::Vector4>& outRows, const GridCells& cells)
+{
+    uint32_t firstCandidate = 0;
+    for (const GridCell& cell : cells) {
+        outRows.emplace_back(static_cast<float>(firstCandidate), static_cast<float>(cell.bodies.size()), 0.0f, 0.0f);
+        firstCandidate += static_cast<uint32_t>(cell.bodies.size());
+    }
+    for (const GridCell& cell : cells) {
+        for (uint32_t bodyIndex : cell.bodies) {
+            outRows.emplace_back(static_cast<float>(bodyIndex), 0.0f, 0.0f, 0.0f);
+        }
+    }
+}
 }
 
 uint32_t TableLayout::ChooseTileResolution(uint32_t bodyCount)
@@ -93,139 +258,31 @@ bool TableLayout::Pack(const std::vector<BodyCandidate>& bodies, uint32_t tileRe
         return false;
     }
 
-    // 水域が重なる格子のセルへ、水域の番号を登録する。シェーダーが、画素の位置から、そこに影響する水域を素早く探すために使う。
-    std::array<GridCell, GRID_CELL_COUNT> cells;
-    for (uint32_t bodyIndex = 0; bodyIndex < bodies.size(); ++bodyIndex) {
-        const BodyCandidate& body = bodies[bodyIndex];
-        for (uint32_t z = body.cellMinZ; z <= body.cellMaxZ; ++z) {
-            for (uint32_t x = body.cellMinX; x <= body.cellMaxX; ++x) {
-                cells[z * GRID_RESOLUTION + x].bodies.push_back(bodyIndex);
-            }
-        }
-    }
+    GridCells cells;
+    AssignGridCells(bodies, cells);
 
     outRows.clear();
     outRows.reserve(static_cast<size_t>(rowCount));
     outViewBodies.clear();
     outViewBodies.reserve(bodies.size());
     const uint32_t exclusionStart = HEADER_ROWS + static_cast<uint32_t>(bodies.size()) * BODY_ROWS;
-    const uint32_t plumeStart = exclusionStart + static_cast<uint32_t>(m_exclusionCount) * EXCLUSION_ROWS;
     // 候補の番号は、全セルのヘッダーの後ろに並ぶ。シェーダーは、各セルの先頭位置 (ここからの相対) を足して読む。
-    const uint32_t candidateStartRow = static_cast<uint32_t>(candidateStart);
-    // 全水域の物理的な高さの範囲と、光学の計算を行う水域の最大の高さを求める。
-    float physicalMinimumY = std::numeric_limits<float>::infinity();
-    float physicalMaximumY = -std::numeric_limits<float>::infinity();
-    float opticalMaximumY = -std::numeric_limits<float>::infinity();
-    for (const auto& body : bodies) {
-        physicalMinimumY = (std::min)(physicalMinimumY, body.physicalMinimumY);
-        physicalMaximumY = (std::max)(physicalMaximumY, body.physicalMaximumY);
-        if (body.medium->opticalEnabled) {
-            opticalMaximumY = (std::max)(opticalMaximumY, body.physicalMaximumY);
-        }
-    }
-    const bool hasPhysicalBounds = IsFinite(physicalMinimumY) && IsFinite(physicalMaximumY)
-        && physicalMinimumY < physicalMaximumY;
-    // コースティクス (水面で屈折した光が底に作る明るい模様) だけを持つ水域は、境界の描画やコースティクスのパスには必要だが、光を進める計算 (光学) の範囲は広げない。そのため、光学の最大の高さが、全体より低いときは、専用のモードで伝える。
-    const bool hasTighterOpticalMaximum = hasPhysicalBounds && IsFinite(opticalMaximumY)
-        && opticalMaximumY >= physicalMinimumY && opticalMaximumY < physicalMaximumY;
-    float verticalBoundsMode = hasPhysicalBounds ? 1.0f : 0.0f;
-    if (hasTighterOpticalMaximum) {
-        verticalBoundsMode = 2.0f;
-    }
-    // 表のヘッダーを書く。最初の値 0x574D は、'WM' (Water Medium) を表す印で、シェーダーが表の形式を確かめるために使う。続いて、全体の範囲・格子の大きさ・各部分の開始位置・アトラスの大きさを書く。
-    outRows.emplace_back(static_cast<float>(0x574Du), 1.0f,
-                         static_cast<float>(bodies.size()), static_cast<float>(rowCount));
-    outRows.emplace_back(m_globalBounds);
-    outRows.emplace_back(static_cast<float>(GRID_RESOLUTION), static_cast<float>(GRID_RESOLUTION),
-                          static_cast<float>(gridHeaderStart), verticalBoundsMode);
-    outRows.emplace_back(hasTighterOpticalMaximum ? opticalMaximumY : 0.0f,
-                         static_cast<float>(exclusionStart), static_cast<float>(plumeStart),
-                         static_cast<float>(candidateStartRow));
-    outRows.emplace_back(static_cast<float>(ATLAS_RESOLUTION), static_cast<float>(ATLAS_RESOLUTION),
-                         hasPhysicalBounds ? physicalMinimumY : 0.0f, hasPhysicalBounds ? physicalMaximumY : 0.0f);
+    const TableOffsets offsets{rowCount, gridHeaderStart, exclusionStart,
+        exclusionStart + static_cast<uint32_t>(m_exclusionCount) * EXCLUSION_ROWS, static_cast<uint32_t>(candidateStart)};
+    AppendHeaderRows(outRows, m_globalBounds, bodies.size(), offsets, ComputeVerticalBounds(bodies));
 
-    // 水域を、優先度の順に並べた順位を数える。優先度が同じ水域は、同じ順位にする。
-    int32_t lastPriority = 0;
-    bool hasLastPriority = false;
-    float priorityRank = 0.0f;
-    uint32_t exclusionIndex = 0;
-    uint32_t plumeIndex = 0;
+    // 水域ごとの行を書く。同時に、水域が使うアトラスのタイルの位置を記録する。
+    BodyRowCursor cursor;
+    const uint32_t tileCount = ATLAS_RESOLUTION / tileResolution;
     for (uint32_t bodyIndex = 0; bodyIndex < bodies.size(); ++bodyIndex) {
         const BodyCandidate& candidate = bodies[bodyIndex];
-        const WaterMediumInput& medium = *candidate.medium;
-        if (!hasLastPriority || candidate.priority != lastPriority) {
-            if (hasLastPriority) {
-                priorityRank -= 1.0f;
-            }
-            lastPriority = candidate.priority;
-            hasLastPriority = true;
-        }
-        // 水域ごとに、アトラスのどのタイルを使うかを決め、タイルの UV の範囲を求める。
-        const uint32_t tileCount = ATLAS_RESOLUTION / tileResolution;
         const uint32_t tileX = bodyIndex % tileCount;
         const uint32_t tileY = bodyIndex / tileCount;
-        const float inverseAtlas = 1.0f / static_cast<float>(ATLAS_RESOLUTION);
-        const float uMin = static_cast<float>(tileX * tileResolution) * inverseAtlas;
-        const float vMin = static_cast<float>(tileY * tileResolution) * inverseAtlas;
-        const float uMax = static_cast<float>((tileX + 1u) * tileResolution) * inverseAtlas;
-        const float vMax = static_cast<float>((tileY + 1u) * tileResolution) * inverseAtlas;
-
-        const float certifiedDisplacement = medium.analyticRectangle && !candidate.variableDepth
-            ? candidate.certifiedDisplacement : 0.0f;
-        // w の値が正のときは、水域の内部が必ず水で満たされていることを保証する値。負のときは、地形の深度をまとめて保存する場合の半ステップで、受け側のライティングにだけ使う。
-        outRows.emplace_back(medium.localHalfExtent.x, medium.localHalfExtent.y,
-                              candidate.variableDepth ? 1.0f : 0.0f,
-                              candidate.variableDepth ? -candidate.depthQuantization : certifiedDisplacement);
-        // 水域ごとの情報を行へ書く。ワールドからローカルへの変換・光の吸収と散乱・水面と底の高さ・深さの限界・コースティクスの強さ・光を進める段数 (16 から 64 に収める)・タイルの UV・範囲・排除ボックスとプルームの範囲・優先順位と種類を書く。
-        outRows.insert(outRows.end(), medium.worldToLocalRows.begin(), medium.worldToLocalRows.end());
-        outRows.push_back(medium.absorptionPhaseG);
-        outRows.push_back(medium.scatteringLight);
-        outRows.emplace_back(medium.surfaceY, medium.bottomY, medium.depthLimit, medium.maxDistance);
-        outRows.emplace_back(medium.transitionDepth, medium.causticsIntensity, medium.distortion,
-                             static_cast<float>(std::clamp(medium.lightSteps, 16, 64)));
-        outRows.emplace_back(uMin, vMin, uMax, vMax);
-        outRows.push_back(candidate.bounds);
-        outRows.emplace_back(static_cast<float>(exclusionIndex),
-                             static_cast<float>(candidate.exclusionIndices.size()),
-                             static_cast<float>(plumeIndex),
-                             static_cast<float>(candidate.plumeIndices.size()));
-        float bodyKind = medium.analyticRectangle ? 1.0f : 0.0f;
-        if (candidate.horizon) {
-            bodyKind = 2.0f;
-        }
-        outRows.emplace_back(priorityRank, medium.opticalEnabled ? 1.0f : 0.0f,
-                             medium.causticsEnabled ? 1.0f : 0.0f, bodyKind);
-        exclusionIndex += static_cast<uint32_t>(candidate.exclusionIndices.size());
-        plumeIndex += static_cast<uint32_t>(candidate.plumeIndices.size());
+        AppendBodyRows(outRows, candidate, tileX, tileY, tileResolution, cursor);
         outViewBodies.push_back({ candidate.inputIndex, tileX, tileY, candidate.bounds });
     }
-
-    for (const BodyCandidate& body : bodies) {
-        for (uint32_t index : body.exclusionIndices) {
-            const WaterMediumExclusionInput& exclusion = body.medium->exclusions[index];
-            outRows.insert(outRows.end(), exclusion.worldToLocalRows.begin(), exclusion.worldToLocalRows.end());
-            outRows.emplace_back(exclusion.halfExtent.x, exclusion.halfExtent.y, exclusion.halfExtent.z, 0.0f);
-        }
-    }
-    for (const BodyCandidate& body : bodies) {
-        for (uint32_t index : body.plumeIndices) {
-            const WaterMediumPlumeInput& plume = body.medium->plumes[index];
-            outRows.push_back(plume.worldPositionRadius);
-            outRows.push_back(plume.scatteringDensity);
-        }
-    }
-
-    // 最後に、格子のセルごとの候補の先頭位置と数を書き、続いて候補の番号を書く。
-    uint32_t firstCandidate = 0;
-    for (const GridCell& cell : cells) {
-        outRows.emplace_back(static_cast<float>(firstCandidate), static_cast<float>(cell.bodies.size()), 0.0f, 0.0f);
-        firstCandidate += static_cast<uint32_t>(cell.bodies.size());
-    }
-    for (const GridCell& cell : cells) {
-        for (uint32_t bodyIndex : cell.bodies) {
-            outRows.emplace_back(static_cast<float>(bodyIndex), 0.0f, 0.0f, 0.0f);
-        }
-    }
+    AppendExclusionAndPlumeRows(outRows, bodies);
+    AppendGridRows(outRows, cells);
     return outRows.size() == rowCount && outViewBodies.size() == bodies.size();
 }
 }

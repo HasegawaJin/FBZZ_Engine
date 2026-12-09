@@ -20,6 +20,36 @@
 
 namespace fbzz::renderer {
 
+namespace {
+
+/// 両面・深度バイアス・深度バイアス傾き・切り抜き・スキンの組み合わせ。
+using VariantKey = std::tuple<bool, int32_t, float, bool, bool>;
+
+/// @brief 全物体を見て、必要なメッシュ影の変種を集める。set に入れて重複を消す。
+std::set<VariantKey> CollectShadowVariants(const RenderViewInputs& ctx)
+{
+    std::set<VariantKey> variants;
+    const auto& input = *ctx.renderInputs;
+    for (const auto& object : input.Objects()) {
+        // 影を落とさない物体は対象外。
+        if (!MatchesView(ctx, object) || !object.castShadows || !object.colorEligible) {
+            continue;
+        }
+        for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
+            const auto& item = input.items[i];
+            if (!HasColorGeometry(item) || !IsOpaqueBlend(item.material.capabilities.blend)) {
+                continue;
+            }
+            const bool masked = item.material.alphaCutoff > 0.0f || shadow_detail::ReadShadowWindStrength(item.material) > 0.0f;
+            variants.emplace(item.material.doubleSided, item.material.depthBias, item.material.depthBiasSlope,
+                             masked, object.skinned);
+        }
+    }
+    return variants;
+}
+
+} // namespace
+
 void ShadowPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
 {
     // 影パスで使う PSO (描画設定の一式) を、実際に描く前にまとめて作らせる関数。初めて描く瞬間の PSO 生成による処理落ちを避けるため。
@@ -60,25 +90,7 @@ void ShadowPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInp
 
     // メッシュ影は材質の PSO 記述 (両面・深度バイアス) と、切り抜き・スキンの別で組み合わせが決まる。
     // 集計してから 1 種類ずつ要求し、物体数に比例して要求を出さない。
-    using VariantKey = std::tuple<bool, int32_t, float, bool, bool>;
-    std::set<VariantKey> variants;
-    const auto& input = *ctx.renderInputs;
-    // 全物体を見て、必要な変種 (両面・深度バイアス・切り抜き・スキンの組み合わせ) を集める。set に入れて重複を消す。
-    for (const auto& object : input.Objects()) {
-        // 影を落とさない物体は対象外。
-        if (!MatchesView(ctx, object) || !object.castShadows || !object.colorEligible) {
-            continue;
-        }
-        for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
-            const auto& item = input.items[i];
-            if (!HasColorGeometry(item) || !IsOpaqueBlend(item.material.capabilities.blend)) {
-                continue;
-            }
-            const bool masked = item.material.alphaCutoff > 0.0f || ReadShadowWindStrength(item.material) > 0.0f;
-            variants.emplace(item.material.doubleSided, item.material.depthBias, item.material.depthBiasSlope,
-                             masked, object.skinned);
-        }
-    }
+    const auto variants = CollectShadowVariants(ctx);
     // 集めた変種ごとに、必要な PSO を依頼する。
     for (const auto& [doubleSided, depthBias, depthBiasSlope, masked, skinned] : variants) {
         const auto materialState = GetOrCreateMaterialPSO(ctx.resources, BlendMode::OPAQUE_BLEND, doubleSided,

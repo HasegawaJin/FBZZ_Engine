@@ -1633,7 +1633,7 @@ protected:
         ASSERT_TRUE(m_published.hasLight);
         r::Camera camera;
         const auto expected = r::PrepareShadows(camera, settings, bounds,
-            m_published.light.lightDir.Normalized(), 0, 1);
+            m_published.light.lightDir.Normalized(), {0.0f, 1.0f});
         EXPECT_MAT4_NEAR(m_published.shadow.lightViewProjection, expected.lightVP, testkit::kTolerance);
         EXPECT_EQ(m_published.shadow.cascadeCount, std::clamp(expected.count, 1, r::kMaxShadowCascades));
     }

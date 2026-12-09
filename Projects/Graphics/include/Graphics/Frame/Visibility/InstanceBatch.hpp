@@ -81,6 +81,11 @@ private:
     const math::Frustum* m_gpuFrustum = nullptr; ///< GPU 選別用に参照するビューの視錐台。
     std::vector<math::Vector4> m_gpuBounds; ///< 保留中インスタンスに対応するワールド空間の境界球。
     FBZZ_GRAPHICS_API void SubmitOne(const renderer::DrawCall& call);
+    /// @brief 静的メッシュの束を GPU 視錐台カリング付きの間接描画で出す。描画を積めたら true。
+    [[nodiscard]] bool TrySubmitGpuStatic(const std::vector<PerObjectCB>& pending, const std::vector<math::Vector4>& bounds);
+    /// @brief 変形メッシュの束を GPU 視錐台カリング付きで出す。変形後の頂点バッファが使える状態で、描画を積めたら true。
+    [[nodiscard]] bool TrySubmitGpuDeformed(const std::vector<PerObjectCB>& pending, const std::vector<math::Vector4>& bounds,
+        const std::vector<ResourceHandle<BufferTag>>& vertices);
     /// @brief b1 を更新する。直前に載せた内容と同じなら何もしない。
     FBZZ_GRAPHICS_API void BindObjectConstants(renderer::DrawCall& call, const PerObjectCB& object);
 

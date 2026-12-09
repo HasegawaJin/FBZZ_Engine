@@ -103,6 +103,54 @@ DX12AccelerationStructure::~DX12AccelerationStructure()
     }
 }
 
+namespace {
+
+/// @brief 位置 (float3 = 12 バイト) が、4 バイト境界に揃い、1 頂点の中に収まるか。
+bool ValidPositionLayout(uint32_t stride, uint32_t positionOffset)
+{
+    return stride >= 12 && stride % 4 == 0 && positionOffset % 4 == 0 && positionOffset <= stride - 12;
+}
+
+/// @brief バッファが存在し、期待する種類 (頂点・インデックス) か。
+bool IsBufferOfKind(const DX12Buffer* buffer, DX12Buffer::Kind kind)
+{
+    return buffer && buffer->GetKind() == kind;
+}
+
+/// @brief [first, first + count) が available 個の範囲に収まるか。足し算の桁あふれを避けて、引き算で比べる。
+bool FitsRange(uint64_t first, uint64_t count, uint64_t available)
+{
+    return count <= available && first <= available - count;
+}
+
+/// @brief スキニング済みの出力が、同じデバイスの有効なリソースとして使えるか。
+bool UsablePreparedOutput(const auto& prepared, const auto* context, uint32_t row)
+{
+    return context && prepared.DeviceIdentity() == context->GetDevice() && prepared.OutputResource(row);
+}
+
+/// @brief インデックスありなら、三角形 (3 の倍数) で、すべてのインデックスが頂点数未満か。無しなら、頂点が 3 の倍数で先頭からそのまま三角形になるか。
+bool ValidTriangleIndices(const auto& source, const DX12Buffer* indices)
+{
+    if (!source.indices.IsValid()) {
+        return source.indexCount == 0 && source.firstIndex == 0 && source.vertexCount % 3 == 0;
+    }
+    return IsBufferOfKind(indices, DX12Buffer::Kind::Index)
+        && source.indexCount != 0 && source.indexCount % 3 == 0
+        && indices->ValidateIndexRange(source.firstIndex, source.indexCount, source.vertexCount);
+}
+
+/// @brief バッファの GPU アドレス。アリーナを使う場合は、共有資源全体の先頭ではなく個別のバッファビューを参照する。
+D3D12_GPU_VIRTUAL_ADDRESS BufferAddress(DX12Buffer* buffer, DX12UploadArena* arena, bool vertex)
+{
+    if (!arena) {
+        return buffer->GetResource()->GetGPUVirtualAddress();
+    }
+    return vertex ? buffer->GetVertexView(*arena).BufferLocation : buffer->GetIndexView(*arena).BufferLocation;
+}
+
+} // namespace
+
 // BLAS の元になるメッシュ (頂点とインデックス) の情報を検証し、DXR が読める D3D12_RAYTRACING_GEOMETRY_DESC の配列へ変換する。
 // 範囲外のインデックスや不正な頂点配置は GPU のクラッシュにつながるので、ここで厳しく調べて、不正なら false を返す。
 bool DX12AccelerationStructure::ResolveGeometry(ResourceManager& resources, DX12UploadArena* arena,
@@ -114,35 +162,27 @@ bool DX12AccelerationStructure::ResolveGeometry(ResourceManager& resources, DX12
         // スキニング (骨で頂点を動かす処理) 済みの出力があれば、その GPU バッファを頂点として使う。
         const auto* prepared = source.preparedSkinning
             ? &prepared_skinning_detail::TicketFactory::Native(*source.preparedSkinning) : nullptr;
-        if (prepared && (!m_context || prepared->DeviceIdentity() != m_context->GetDevice()
-            || !prepared->OutputResource(source.preparedSkinningRow))) {
+        if (prepared && !UsablePreparedOutput(*prepared, m_context, source.preparedSkinningRow)) {
             return false;
         }
         // 頂点とインデックスのバッファを、ハンドルからリソースマネージャー経由で実体に引き直す。
         auto* vertices = static_cast<DX12Buffer*>(resources.Get(source.vertices));
         auto* indices = static_cast<DX12Buffer*>(resources.Get(source.indices));
-        if ((!prepared && (!vertices || vertices->GetKind() != DX12Buffer::Kind::Vertex)) || source.vertexCount == 0) {
+        if ((!prepared && !IsBufferOfKind(vertices, DX12Buffer::Kind::Vertex)) || source.vertexCount == 0) {
             return false;
         }
         // 頂点 1 つの大きさ。位置は float3 (12 バイト) で、位置の開始オフセットとともに 4 バイト境界に揃っていて、1 頂点の中に収まる必要がある。
         const uint32_t stride = prepared ? sizeof(Vertex) : vertices->GetStride();
-        if (stride < 12 || stride % 4 != 0 || source.positionOffset % 4 != 0
-            || source.positionOffset > stride - 12) {
+        if (!ValidPositionLayout(stride, source.positionOffset)) {
             return false;
         }
         // バッファに入っている頂点の数。要求された範囲 (firstVertex から vertexCount 個) がはみ出さないかを、足し算の桁あふれを避けて引き算で比べる。
         const uint64_t availableVertices = (prepared ? prepared->OutputBytes(source.preparedSkinningRow) : vertices->GetDataSize()) / stride;
-        if (source.vertexCount > availableVertices || source.firstVertex > availableVertices - source.vertexCount) {
+        if (!FitsRange(source.firstVertex, source.vertexCount, availableVertices)) {
             return false;
         }
         // インデックスありのとき: 三角形 (3 の倍数) で、すべてのインデックスが頂点数未満であることを確かめる。無しのとき: 頂点が 3 の倍数で、先頭からそのまま三角形になる。
-        if (source.indices.IsValid()) {
-            if (!indices || indices->GetKind() != DX12Buffer::Kind::Index
-                || source.indexCount == 0 || source.indexCount % 3 != 0
-                || !indices->ValidateIndexRange(source.firstIndex, source.indexCount, source.vertexCount)) {
-                return false;
-            }
-        } else if (source.indexCount != 0 || source.firstIndex != 0 || source.vertexCount % 3 != 0) {
+        if (!ValidTriangleIndices(source, indices)) {
             return false;
         }
         // 三角形の合計数を数える。DXR には 1 つの BLAS に入れられる三角形数の上限 (2^29) がある。
@@ -153,21 +193,10 @@ bool DX12AccelerationStructure::ResolveGeometry(ResourceManager& resources, DX12
         }
         // 変形出力があれば、その GPU アドレスを BLAS の頂点入力に使う。
         // 頂点データの GPU アドレス (GPU から見たメモリ上の位置) を決める。
-        D3D12_GPU_VIRTUAL_ADDRESS vertexAddress = 0;
-        if (prepared) {
-            vertexAddress = prepared->OutputAddress(source.preparedSkinningRow);
-        } else if (arena) {
-            vertexAddress = vertices->GetVertexView(*arena).BufferLocation;
-        } else {
-            vertexAddress = vertices->GetResource()->GetGPUVirtualAddress();
-        }
-
+        const D3D12_GPU_VIRTUAL_ADDRESS vertexAddress = prepared ? prepared->OutputAddress(source.preparedSkinningRow)
+            : BufferAddress(vertices, arena, true);
         // アリーナを使う場合は、共有資源全体の先頭ではなく個別のバッファビューを参照する。
-        D3D12_GPU_VIRTUAL_ADDRESS indexAddress = 0;
-        if (indices) {
-            indexAddress = arena ? indices->GetIndexView(*arena).BufferLocation
-                : indices->GetResource()->GetGPUVirtualAddress();
-        }
+        const D3D12_GPU_VIRTUAL_ADDRESS indexAddress = indices ? BufferAddress(indices, arena, false) : 0;
         if (!vertexAddress || (indices && !indexAddress)) {
             return false;
         }

@@ -315,8 +315,7 @@ protected:
         context.Lighting().lightData.lightColor = {1, 1, 1};
         context.Lighting().lightData.lightIntensity = 1;
         renderer::PrepareAdvancedConstants(context, view, {});
-        const auto plan = renderer::PrepareViewRenderPlan(*m_resources, device, settings, view, shared, handles,
-            context.experimentalFeaturesEnabled, RayTracingRenderExtensions());
+        const auto plan = renderer::PrepareViewRenderPlan(*m_resources, device, settings, view, {shared, handles}, {context.experimentalFeaturesEnabled, RayTracingRenderExtensions()});
         if (!plan.IsValid()) {
             return nullptr;
         }

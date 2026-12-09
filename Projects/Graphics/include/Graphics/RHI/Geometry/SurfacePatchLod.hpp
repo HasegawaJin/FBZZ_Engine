@@ -169,6 +169,12 @@ public:
     /// @brief Clears idle views and discards active view storage when its lease returns.
     FBZZ_GRAPHICS_API void Clear();
 private:
+    /// @brief 同じ所有者の古いスロットを破棄 (使用中なら返却時に破棄) する。
+    /// @return 同じビューが使用中なら true (借りられない)。
+    [[nodiscard]] bool RetireStaleSlots(const ViewKey& key);
+    /// @brief 空きの中から、同じキーのスロットか、最も長く使われていないスロットを選ぶ。無ければ nullptr。
+    [[nodiscard]] Slot* ChooseSlot(const ViewKey& key);
+
     std::array<Slot, 2> m_slots; ///< 呼び出し間で保持する、独立した 2 ビューのキャッシュ枠。
     uint64_t m_useClock = 0; ///< ビュー枠の再利用候補を比べるための単調増加の番号。
 };

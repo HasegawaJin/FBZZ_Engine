@@ -106,6 +106,12 @@ public:
 
 private:
     bool CreateFactoryAndDevice();
+    bool CreateFactory();
+    bool CreateDevice();
+    void LogRuntimeAndDriver();
+    void QueryFeatureSupport();
+    bool ValidateRequiredFeatures();
+    void ConfigureInfoQueue();
     void CreateCommandSignatures();
     /// @brief 描画キューの仕事が完了した資源・転送・bindless 枠の返却を回収する。
     void RetireCompletedWork();

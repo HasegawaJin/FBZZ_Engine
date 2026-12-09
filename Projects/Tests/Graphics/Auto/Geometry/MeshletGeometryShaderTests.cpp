@@ -1525,7 +1525,7 @@ TEST_F(MeshletGeometryShaderTest, StaticCascadeCacheRestoresDepthAndDrawsMovedCa
     settings.shadow.cascadeCount = 4;
     auto camera = Camera(5.0f);
     const r::ShadowBounds coverage{{0, 0, 3}, 6.0f, true};
-    const auto prepared = r::PrepareShadows(camera, settings, coverage, math::Vector3{0, 0, 1}, 12.0f, 1.0f, true);
+    const auto prepared = r::PrepareShadows(camera, settings, coverage, math::Vector3{0, 0, 1}, {12.0f, 1.0f, true});
     r::StaticShadowCacheView cache;
     const auto render = [&](const r::PreparedShadows& shadows, bool useCache, uint32_t expectedUpdates) {
         r::RenderViewInputs ctx{{}, {device, resources, camera, settings, target, UINT32_MAX, handles}};
@@ -1737,11 +1737,11 @@ TEST_F(MeshletGeometryShaderTest, DirectionalShadowBakeRestoresStaticTerrainAndK
         SCOPED_TRACE(direction.x);
         moveDynamicTerrain(-2.5f);
         r::DirectionalShadowBakeData bake;
-        ASSERT_TRUE(r::BakeDirectionalStaticShadow(device, resources, *combinedScene, bakeCoverage,
-            lightDirection, EXTENT, UINT32_MAX, bake));
+        ASSERT_TRUE(r::BakeDirectionalStaticShadow(device, resources, *combinedScene,
+            {bakeCoverage, lightDirection, EXTENT, UINT32_MAX}, bake));
         const auto texture = r::UploadDirectionalShadowBake(resources, bake);
         ASSERT_TRUE(texture);
-        auto prepared = r::PrepareShadows(camera, settings, coverage, lightDirection, 12.0f, 1.0f);
+        auto prepared = r::PrepareShadows(camera, settings, coverage, lightDirection, {12.0f, 1.0f});
         ASSERT_EQ(prepared.count, 2);
         // The fixture reads the upper-left depth tile. Place the far tile there and keep the near tile separate.
         std::swap(prepared.cascades[0].viewportX, prepared.cascades[1].viewportX);
@@ -1749,17 +1749,17 @@ TEST_F(MeshletGeometryShaderTest, DirectionalShadowBakeRestoresStaticTerrainAndK
         auto uncovered = prepared;
         uncovered.cascades[1].viewProjection.m[0][3] += 2.0f;
         r::DirectionalShadowBakeView rejected;
-        EXPECT_FALSE(r::PrepareDirectionalShadowBakeView(resources, bake, texture, coverage,
-            lightDirection, UINT32_MAX, 1.0f, uncovered, rejected));
+        EXPECT_FALSE(r::PrepareDirectionalShadowBakeView(resources, bake, texture,
+            {coverage, lightDirection, UINT32_MAX, 1.0f}, uncovered, rejected));
         EXPECT_FALSE(rejected.depth);
         const auto originalProjection = prepared.cascades[1].viewProjection;
         r::DirectionalShadowBakeView baked;
-        ASSERT_TRUE(r::PrepareDirectionalShadowBakeView(resources, bake, texture, coverage,
-            lightDirection, UINT32_MAX, 1.0f, prepared, baked));
+        ASSERT_TRUE(r::PrepareDirectionalShadowBakeView(resources, bake, texture,
+            {coverage, lightDirection, UINT32_MAX, 1.0f}, prepared, baked));
         EXPECT_MAT4_NEAR(prepared.cascades[1].viewProjection, originalProjection, 0.0f);
         r::DirectionalShadowBakeView stale;
-        EXPECT_FALSE(r::PrepareDirectionalShadowBakeView(resources, bake, texture, coverage,
-            math::Vector3::UP, UINT32_MAX, 1.0f, prepared, stale));
+        EXPECT_FALSE(r::PrepareDirectionalShadowBakeView(resources, bake, texture,
+            {coverage, math::Vector3::UP, UINT32_MAX, 1.0f}, prepared, stale));
 
         // Erode static coverage alone. Touching static and dynamic silhouettes can hide each other's edges.
         const auto staticReference = render(staticScene, prepared, {}, false);
@@ -1788,8 +1788,8 @@ TEST_F(MeshletGeometryShaderTest, DirectionalShadowBakeRestoresStaticTerrainAndK
         farCascade.frustum = math::Frustum::FromViewProjection(farCascade.viewProjection);
         farCascade.texelWorldSize = (2.0f * radius) / static_cast<float>(EXTENT);
         r::DirectionalShadowBakeView unresampled;
-        ASSERT_TRUE(r::PrepareDirectionalShadowBakeView(resources, bake, texture, coverage,
-            lightDirection, UINT32_MAX, 1.0f, sameProjection, unresampled));
+        ASSERT_TRUE(r::PrepareDirectionalShadowBakeView(resources, bake, texture,
+            {coverage, lightDirection, UINT32_MAX, 1.0f}, sameProjection, unresampled));
         const auto exactReference = render(combinedScene, sameProjection, {}, false);
         const auto exactRestore = render(combinedScene, sameProjection, unresampled, true);
         ExpectSame(exactReference, exactRestore, true);

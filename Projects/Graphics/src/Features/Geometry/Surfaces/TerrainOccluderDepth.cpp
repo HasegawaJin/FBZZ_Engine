@@ -22,16 +22,12 @@
 
 namespace fbzz::renderer {
 
-bool DrawTerrainOccluderDepth(RenderViewInputs& ctx, RenderPassOutputs& out)
+namespace {
+
+/// @brief 遮蔽用の地形深度に使うシェーダー・PSO・オブジェクト定数バッファを、無ければ作る。1 つでも欠けたら false。
+bool PrepareOccluderResources(RenderViewInputs& ctx, TerrainRasterResources& terrainRaster)
 {
-    // GPU の遮蔽判定に使う深度として、地形を深度だけ描く。地形は大きな遮蔽物になるので、他の物を隠すかの判定の元になる。
-    // 1 つでも描けたら真を返す。
-    const auto scene = ctx.renderInputs;
-    if (!ctx.gpuOcclusionTerrain || !scene || scene->View().terrains.empty()) {
-        return false;
-    }
     auto& resources = ctx.resources;
-    auto& terrainRaster = resources.Lifetime().AcquireOwnedSystem<TerrainRasterResources>();
     // 地形の色用のシェーダー (Deferred なら GBuffer 用)・深度用のシェーダー・PSO・オブジェクト定数バッファを、無ければここで作る。1 つでも欠けたら描かない。
     auto& colorShader = ctx.isDeferred ? terrainRaster.terrainGBufferShader : terrainRaster.terrainShader;
     if (!resources.Get(colorShader)) {
@@ -47,8 +43,42 @@ bool DrawTerrainOccluderDepth(RenderViewInputs& ctx, RenderPassOutputs& out)
     if (!resources.Get(terrainRaster.terrainObjectCB)) {
         terrainRaster.terrainObjectCB = resources.Buffers().CreateConstant(sizeof(TerrainObjectCB));
     }
-    if (!resources.Get(colorShader) || !resources.Get(terrainRaster.terrainDepthShader)
-        || !resources.Get(terrainRaster.terrainPSO) || !resources.Get(terrainRaster.terrainObjectCB)) {
+    return resources.Get(colorShader) && resources.Get(terrainRaster.terrainDepthShader)
+        && resources.Get(terrainRaster.terrainPSO) && resources.Get(terrainRaster.terrainObjectCB);
+}
+
+/// @brief 区画 1 つぶんの深度専用の描画コールを組み立てて提出する。バッファが有効なときだけ提出し、提出したら true。
+bool SubmitOccluderPatch(RenderViewInputs& ctx, RenderPassOutputs& out, const TerrainRasterResources& terrainRaster,
+    const auto& patch, int lod)
+{
+    DrawCall draw;
+    draw.vertexBuffer = patch.vertexBuffer;
+    draw.indexBuffer = patch.indexBufferLOD[lod];
+    draw.indexCount = patch.indexCountLOD[lod];
+    draw.shader = terrainRaster.terrainDepthShader;
+    draw.pipelineState = terrainRaster.terrainPSO;
+    draw.constantBuffers[cb::OBJECT] = terrainRaster.terrainObjectCB;
+    BindTerrainStrip(ctx, patch, lod, draw);
+    if (!HasTerrainBuffer(ctx.resources, draw.vertexBuffer) || !HasTerrainBuffer(ctx.resources, draw.indexBuffer)) {
+        return false;
+    }
+    SubmitCounted(ctx, out, draw);
+    return true;
+}
+
+} // namespace
+
+bool DrawTerrainOccluderDepth(RenderViewInputs& ctx, RenderPassOutputs& out)
+{
+    // GPU の遮蔽判定に使う深度として、地形を深度だけ描く。地形は大きな遮蔽物になるので、他の物を隠すかの判定の元になる。
+    // 1 つでも描けたら真を返す。
+    const auto scene = ctx.renderInputs;
+    if (!ctx.gpuOcclusionTerrain || !scene || scene->View().terrains.empty()) {
+        return false;
+    }
+    auto& resources = ctx.resources;
+    auto& terrainRaster = resources.Lifetime().AcquireOwnedSystem<TerrainRasterResources>();
+    if (!PrepareOccluderResources(ctx, terrainRaster)) {
         return false;
     }
 
@@ -84,18 +114,7 @@ bool DrawTerrainOccluderDepth(RenderViewInputs& ctx, RenderPassOutputs& out)
                 continue;
             }
             // 深度専用の描画コールを組み立てて提出する。バッファが有効なときだけ提出する (解放済みを描かないため)。
-            DrawCall draw;
-            draw.vertexBuffer = patch.vertexBuffer;
-            draw.indexBuffer = patch.indexBufferLOD[lod];
-            draw.indexCount = patch.indexCountLOD[lod];
-            draw.shader = terrainRaster.terrainDepthShader;
-            draw.pipelineState = terrainRaster.terrainPSO;
-            draw.constantBuffers[cb::OBJECT] = terrainRaster.terrainObjectCB;
-            BindTerrainStrip(ctx, patch, lod, draw);
-            if (HasTerrainBuffer(resources, draw.vertexBuffer) && HasTerrainBuffer(resources, draw.indexBuffer)) {
-                SubmitCounted(ctx, out, draw);
-                submitted = true;
-            }
+            submitted |= SubmitOccluderPatch(ctx, out, terrainRaster, patch, lod);
         }
     }
     return submitted;

@@ -96,6 +96,53 @@ void TerrainRenderPass::RequestPipelines(PipelineRequestSink& sink, const Render
     }
 }
 
+namespace {
+
+/// 地形の描画コールに結び付ける、描画全体で共通の資源。
+struct TerrainCallBindings {
+    ResourceHandle<ShaderTag> shader;           ///< 色用 (Deferred は GBuffer 用) のシェーダー。
+    ResourceHandle<PipelineStateTag> pipeline;  ///< 通常またはワイヤーフレームの PSO。
+    ResourceHandle<ConstantBufferTag> cameraCB;         ///< カメラの定数バッファ。
+    ResourceHandle<ConstantBufferTag> objectCB;         ///< 地形オブジェクトの定数バッファ。
+    ResourceHandle<TextureTag> shadowDepth;     ///< 影の深度テクスチャ。
+};
+
+/// @brief 区画 1 つぶんの色描画コールを組み立てる (メッシュシェーダー・GPU 間接・ストリップの切り替えは呼び出し側)。
+renderer::DrawCall MakeTerrainDrawCall(RenderViewInputs& ctx, TerrainDrawMode mode, const TerrainCallBindings& bindings,
+    const auto& input, const auto& chunk, int lod)
+{
+    renderer::DrawCall call;
+    call.vertexBuffer  = chunk.vertexBuffer;
+    call.indexBuffer   = chunk.indexBufferLOD[lod];
+    call.shader        = bindings.shader;
+    call.pipelineState = bindings.pipeline;
+    call.indexCount    = chunk.indexCountLOD[lod];
+    call.layer         = renderer::RenderLayer::OPAQUE_LAYER;
+    call.topology      = renderer::PrimitiveTopology::TRIANGLE_LIST;
+
+    // 定数バッファ (カメラ・オブジェクト・ライト・影・追加の描画設定) と、Forward のときの IBL (空の光を環境として使う照明) のテクスチャを結び付ける。
+    call.constantBuffers[cb::CAMERA] = bindings.cameraCB;
+    call.constantBuffers[cb::OBJECT] = bindings.objectCB;
+    call.constantBuffers[cb::LIGHT] = ctx.handles.lightCB;
+    call.constantBuffers[cb::SHADOW] = ctx.handles.shadowCB;
+    // b8: 画面空間 AO / 接触影の強度。Forward の地形がこれを読む。
+    call.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
+    BindForwardShadingResources(call, ctx);
+    if (mode == TerrainDrawMode::Forward) {
+        call.textures[srv::IBL_IRRADIANCE] = ctx.handles.iblIrradiance;
+        call.textures[srv::IBL_PREFILTER] = ctx.handles.iblPrefilter;
+        call.textures[srv::IBL_BRDF_LUT] = ctx.handles.iblBrdfLut;
+    }
+
+    // 地形の質感の混ぜ方 (スプラット: 場所ごとに複数のテクスチャをどれだけ混ぜるか) の情報と、影の深度テクスチャを結び付ける。
+    call.textures[srv::TERRAIN_SPLAT_INDICES]  = input.splatIndices;
+    call.textures[srv::TERRAIN_SPLAT_WEIGHTS]  = input.splatWeights;
+    call.textures[srv::TERRAIN_SHADOW] = bindings.shadowDepth;
+    return call;
+}
+
+} // namespace
+
 void TerrainRenderPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 地形を描く。区画 (チャンク) ごとに、視錐台と遮蔽でカリングし、LOD を選び、描画コールを組み立てて提出する。
@@ -113,10 +160,6 @@ void TerrainRenderPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPas
     renderer::IRenderContext&  renderer            = ctx.commands;
     renderer::ResourceManager& resources           = ctx.resources;
     const renderer::Camera&    camera              = ctx.camera;
-    const renderer::RenderSettings* settings       = &ctx.settings;
-    auto shadowDepthTexture = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
-    auto shadowCB           = ctx.handles.shadowCB;
-    auto lightCB            = ctx.handles.lightCB;
 
     auto& terrainRaster = resources.Lifetime().AcquireOwnedSystem<TerrainRasterResources>();
     PrepareTerrainColorPipelines(resources, terrainRaster);
@@ -126,12 +169,14 @@ void TerrainRenderPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPas
     if (!resources.Get(terrainRaster.terrainObjectCB)) {
         terrainRaster.terrainObjectCB = resources.Buffers().CreateConstant(sizeof(TerrainObjectCB));
     }
-    const auto terrainShader = terrainRaster.terrainShader;
-    const auto terrainGBufferShader = terrainRaster.terrainGBufferShader;
-    const auto terrainPSO = terrainRaster.terrainPSO;
-    const auto terrainWireframePSO = terrainRaster.terrainWireframePSO;
-    const auto cameraCBH = terrainRaster.terrainCameraCB;
-    const auto terrainCBH = terrainRaster.terrainObjectCB;
+    // Deferred: GBuffer 書き込みシェーダ。Forward: 自前ライティングシェーダ。
+    const TerrainCallBindings bindings{
+        m_mode == TerrainDrawMode::GBuffer ? terrainRaster.terrainGBufferShader : terrainRaster.terrainShader,
+        ctx.settings.IsWireframe() ? terrainRaster.terrainWireframePSO : terrainRaster.terrainPSO,
+        terrainRaster.terrainCameraCB, terrainRaster.terrainObjectCB,
+        ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP))};
+    const auto cameraCBH = bindings.cameraCB;
+    const auto terrainCBH = bindings.objectCB;
     // TAA ジッターを地形にも乗せる。乗せないと地形だけ AA されないうえ、b0 経由で描く
     // 他の不透明物とサブピクセル単位でずれた深度になり、TAA の再投影が濁る。
     // ジッター (TAA のための微小なずれ) を含む射影行列とビュー射影行列を作る。
@@ -202,36 +247,8 @@ void TerrainRenderPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPas
                     continue;
                 }
 
-                // 描画コールを組み立てる。頂点・インデックス・シェーダー (Deferred は GBuffer 用、Forward は自前のライティング用)・PSO を設定する。
-                renderer::DrawCall call;
-                call.vertexBuffer  = chunk.vertexBuffer;
-                call.indexBuffer   = chunk.indexBufferLOD[lod];
-                // Deferred: GBuffer 書き込みシェーダ。Forward: 自前ライティングシェーダ。
-                call.shader        = m_mode == TerrainDrawMode::GBuffer ? terrainGBufferShader
-                                                                        : terrainShader;
-                call.pipelineState = (settings && settings->IsWireframe()) ? terrainWireframePSO : terrainPSO;
-                call.indexCount    = chunk.indexCountLOD[lod];
-                call.layer         = renderer::RenderLayer::OPAQUE_LAYER;
-                call.topology      = renderer::PrimitiveTopology::TRIANGLE_LIST;
-
-                // 定数バッファ (カメラ・オブジェクト・ライト・影・追加の描画設定) と、Forward のときの IBL (空の光を環境として使う照明) のテクスチャを結び付ける。
-                call.constantBuffers[cb::CAMERA] = cameraCBH;
-                call.constantBuffers[cb::OBJECT] = terrainCBH;
-                call.constantBuffers[cb::LIGHT] = lightCB;
-                call.constantBuffers[cb::SHADOW] = shadowCB;
-                // b8: 画面空間 AO / 接触影の強度。Forward の地形がこれを読む。
-                call.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
-                BindForwardShadingResources(call, ctx);
-                if (m_mode == TerrainDrawMode::Forward) {
-                    call.textures[srv::IBL_IRRADIANCE] = ctx.handles.iblIrradiance;
-                    call.textures[srv::IBL_PREFILTER] = ctx.handles.iblPrefilter;
-                    call.textures[srv::IBL_BRDF_LUT] = ctx.handles.iblBrdfLut;
-                }
-
-                // 地形の質感の混ぜ方 (スプラット: 場所ごとに複数のテクスチャをどれだけ混ぜるか) の情報と、影の深度テクスチャを結び付ける。
-                call.textures[srv::TERRAIN_SPLAT_INDICES]  = input.splatIndices;
-                call.textures[srv::TERRAIN_SPLAT_WEIGHTS]  = input.splatWeights;
-                call.textures[srv::TERRAIN_SHADOW] = shadowDepthTexture;
+                // 描画コールを組み立てる。頂点・インデックス・シェーダー・PSO・定数バッファ・テクスチャを設定する。
+                renderer::DrawCall call = MakeTerrainDrawCall(ctx, m_mode, bindings, input, chunk, lod);
 
                 // メッシュシェーダーで描けるなら、その描画を提出する。描けなければ、GPU 間接描画かトライアングルストリップに切り替えて提出する。
                 if (meshView.Bind(resources, call)) {

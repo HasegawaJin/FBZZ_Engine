@@ -71,6 +71,40 @@ bool PrepareTaaStaticView(RenderViewInputs& context, RenderViewResources& view)
     return staticView;
 }
 
+/// @brief TAA の描画コールへ、状況によって使える入力 (合成の 2 枚目の色・LUT・GBuffer・速度・粒子の反応マスク) を結び付ける。
+void BindOptionalTaaInputs(RenderViewInputs& ctx, renderer::DrawCall& taaDC)
+{
+    auto& resources = ctx.resources;
+    auto& h = ctx.handles;
+    const auto* composite = resources.Get(ctx.Res().Target(resname::LDR));
+    // 合成の出力に 2 枚目の色があれば、それも読み取り用に結び付ける。
+    if (composite && composite->GetColorCount() > 1u) {
+        taaDC.textures[srv::TAA_RADIANCE] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LDR), 1);
+    }
+    // LUT (色の対応表) による色調整が有効なら結び付ける (履歴を混ぜたあとも同じ色調整を適用するため)。
+    if (ctx.settings.lutColorGrading.enabled && h.proceduralColorLut.IsValid()) {
+        taaDC.textures[srv::LUT_COLOR_GRADE] = h.proceduralColorLut;
+    }
+    // GBuffer を使う描画方式なら、材質・法線・深度を結び付ける。TAA が表面の違いを見分けて、履歴を混ぜるか判断するために使う。
+    if (ctx.settings.UsesGBuffer() && !ctx.settings.IsUnlit() && !ctx.settings.IsWireframe()) {
+        const auto gbuffer = ctx.Res().Target(resname::GBUFFER);
+        if (resources.Get(gbuffer)) {
+            taaDC.textures[srv::TAA_SURFACE_MATERIAL] = resources.RenderTargets().GetColorTexture(gbuffer, 0);
+            taaDC.textures[srv::TAA_SURFACE_NORMAL] = resources.RenderTargets().GetColorTexture(gbuffer, 1);
+            taaDC.textures[srv::TAA_SURFACE_DEPTH] = resources.RenderTargets().GetDepthTexture(gbuffer);
+        }
+    }
+    // t26: モーションベクター。VelocityPass が動かなかったフレームは無効ハンドルのままで、
+    // シェーダー側は B=0 を読んで従来の深度再投影へフォールバックする。
+    if (ctx.Res().Blackboard(bbkey::VELOCITY_WRITTEN) && ctx.Res().Target(resname::VELOCITY).IsValid()) {
+        taaDC.textures[srv::VELOCITY]   = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::VELOCITY), 0);
+    }
+    // t9: 粒子の反応マスク。粒子は速度を書かないので、覆われた画素は履歴を信じる割合を下げる。
+    if (ctx.Res().Blackboard(bbkey::PARTICLE_REACTIVE_VALID) && h.particleReactiveRT != nullptr && h.particleReactiveRT->IsValid()) {
+        taaDC.textures[srv::TAA_REACTIVE]    = resources.RenderTargets().GetColorTexture(*h.particleReactiveRT, 0);
+    }
+}
+
 } // namespace
 
 void TaaPass::Setup(PassBuilder& builder, const RenderViewInputs& context) const
@@ -228,24 +262,8 @@ bool ExecuteTAAPass(RenderViewInputs& ctx, bool staticView)
     taaDC.constantBuffers[cb::CLUSTER] = h.clusterCB;
     // t5: 現フレーム LDR (Composite 出力)
     taaDC.textures[srv::POST_COLOR]        = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LDR), 0);
-    const auto* composite = resources.Get(ctx.Res().Target(resname::LDR));
-    // 合成の出力に 2 枚目の色があれば、それも読み取り用に結び付ける。
-    if (composite && composite->GetColorCount() > 1u) {
-        taaDC.textures[srv::TAA_RADIANCE] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LDR), 1);
-    }
-    // LUT (色の対応表) による色調整が有効なら結び付ける (履歴を混ぜたあとも同じ色調整を適用するため)。
-    if (ctx.settings.lutColorGrading.enabled && h.proceduralColorLut.IsValid()) {
-        taaDC.textures[srv::LUT_COLOR_GRADE] = h.proceduralColorLut;
-    }
-    // GBuffer を使う描画方式なら、材質・法線・深度を結び付ける。TAA が表面の違いを見分けて、履歴を混ぜるか判断するために使う。
-    if (ctx.settings.UsesGBuffer() && !ctx.settings.IsUnlit() && !ctx.settings.IsWireframe()) {
-        const auto gbuffer = ctx.Res().Target(resname::GBUFFER);
-        if (resources.Get(gbuffer)) {
-            taaDC.textures[srv::TAA_SURFACE_MATERIAL] = resources.RenderTargets().GetColorTexture(gbuffer, 0);
-            taaDC.textures[srv::TAA_SURFACE_NORMAL] = resources.RenderTargets().GetColorTexture(gbuffer, 1);
-            taaDC.textures[srv::TAA_SURFACE_DEPTH] = resources.RenderTargets().GetDepthTexture(gbuffer);
-        }
-    }
+    // 合成の出力の 2 枚目・LUT・GBuffer・速度・粒子の反応マスクのうち、使えるものを結び付ける。
+    BindOptionalTaaInputs(ctx, taaDC);
     // t21: TEX_TAA_HISTORY (前フレーム)
     taaDC.textures[srv::TAA_HISTORY]       = resources.RenderTargets().GetColorTexture(historyRead, 0);
     // t6 は同じ履歴世代の対数深度。色だけ過去へ戻して別フレームの深度を使わない。
@@ -253,15 +271,6 @@ bool ExecuteTAAPass(RenderViewInputs& ctx, bool staticView)
     // t7: シーン深度。速度を書かない画素 (空・静止物) はこれでカメラの動きだけ再投影する。
     // 束縛しないと無効な添字のディスクリプタを読む。
     taaDC.textures[srv::DEPTH]        = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
-    // t26: モーションベクター。VelocityPass が動かなかったフレームは無効ハンドルのままで、
-    // シェーダー側は B=0 を読んで従来の深度再投影へフォールバックする。
-    if (ctx.Res().Blackboard(bbkey::VELOCITY_WRITTEN) && ctx.Res().Target(resname::VELOCITY).IsValid()) {
-        taaDC.textures[srv::VELOCITY]   = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::VELOCITY), 0);
-    }
-    // t9: 粒子の反応マスク。粒子は速度を書かないので、覆われた画素は履歴を信じる割合を下げる。
-    if (ctx.Res().Blackboard(bbkey::PARTICLE_REACTIVE_VALID) && h.particleReactiveRT != nullptr && h.particleReactiveRT->IsValid()) {
-        taaDC.textures[srv::TAA_REACTIVE]    = resources.RenderTargets().GetColorTexture(*h.particleReactiveRT, 0);
-    }
     if (cycleReady) {
         // 位相履歴を使うときは、今フレームが書く位相以外のテクスチャをすべて読み取り用に結び付ける。
         constexpr std::array<uint32_t, 8> PHASE_SLOTS{

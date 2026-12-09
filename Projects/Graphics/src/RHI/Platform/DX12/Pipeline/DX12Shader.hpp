@@ -44,6 +44,17 @@ private:
     /// @note PS バイトコード (DXBC / DXIL) から定数とテクスチャバインドをリフレクションする。
     FBZZ_GRAPHICS_API static ShaderDescriptor BuildDescriptor(const std::vector<uint8_t>& psBlob);
     FBZZ_GRAPHICS_API bool ReflectVertexInput();
+    /// @brief CSO が新しければ読み、古いか無ければ HLSL からコンパイルし直す。compiled にコンパイルしたかを返す。
+    FBZZ_GRAPHICS_API static std::vector<uint8_t> LoadOrCompile(const std::string& path, const std::string& csoPath,
+        const char* entry, const char* profile, bool warnWhenCompiling, bool& compiled);
+    /// @brief エラー表示用シェーダー (埋め込みバイトコード) を設定する。
+    void InitErrorShader(const std::string& path);
+    /// @brief メッシュシェーダー + ピクセルシェーダー (.ms.hlsl) を用意する。
+    bool InitMeshShader(const std::string& path, const std::string& base);
+    /// @brief コンピュートシェーダー (.cs.hlsl) を用意する。
+    bool InitComputeShader(const std::string& path, const std::string& base);
+    /// @brief 頂点シェーダー + ピクセルシェーダーを用意し、入力レイアウトとマテリアル情報を作る。
+    bool InitVertexPixelShader(const std::string& path, const std::string& base);
 
     std::string m_path;  ///< 読み込んだシェーダーのパス。
     std::shared_ptr<const ShaderDescriptor> m_descriptor; ///< ピクセルシェーダーから公開した不変のレイアウト。リロード前の抽出が所有を継続できる。

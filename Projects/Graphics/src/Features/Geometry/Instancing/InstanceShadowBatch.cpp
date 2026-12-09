@@ -81,6 +81,25 @@ struct PreparedInstanceShadowBatch::State {
         // 準備した後に、リソースが作り直された、またはフレームが進んでいないかを調べる。
         return cache->generation==generation && resources.Lifetime().FrameStamp()==frame;
     }
+
+    /// 配置元 1 つの GPU カリングの準備に使う入力。
+    struct CullJob {
+        const RenderInstanceInput& input;           ///< 描く配置物の入力。
+        instancing::InstanceSource& source;         ///< 常駐の配置元。
+        const instancing::InstanceView& commonView; ///< ビューに依存しない共通のビュー入力。
+        bool useHiZ;                                ///< Hi-Z による遮蔽判定を使うか。
+    };
+    /// 配置元をどの影ビューへ登録したかの結果。
+    struct Admission {
+        bool admitted = false;       ///< 1 つでも影ビューに登録したか。
+        uint32_t cascadeCount = 0;   ///< まとめて処理する候補にした方向光のビューの数。
+    };
+    Admission AdmitViews(const RenderInstanceInput& input, const instancing::InstanceSource& source,
+        const instancing::InstanceView& commonView, size_t sourceIndex, std::array<size_t,kMaxShadowCascades>& cascadeIndices);
+    void PrepareCascadeCull(RenderViewInputs& ctx, instancing::InstanceGpuCuller& gpuCuller, const CullJob& job,
+        std::span<const size_t> cascadeIndices, std::vector<ComputeCall>& commands);
+    void PrepareViewCull(RenderViewInputs& ctx, instancing::InstanceGpuCuller& gpuCuller, const CullJob& job,
+        size_t sourceIndex, std::vector<ComputeCall>& commands);
 };
 
 PreparedInstanceShadowBatch::PreparedInstanceShadowBatch()=default;
@@ -149,6 +168,122 @@ uint32_t InstanceShadowOcclusionViewMask(RenderViewInputs& context,std::span<con
     return mask;
 }
 
+PreparedInstanceShadowBatch::State::Admission PreparedInstanceShadowBatch::State::AdmitViews(
+    const RenderInstanceInput& input, const instancing::InstanceSource& source, const instancing::InstanceView& commonView,
+    size_t sourceIndex, std::array<size_t,kMaxShadowCascades>& cascadeIndices)
+{
+    // この配置元が見える影ビューを調べる。小さすぎて影を落とさない、または視錐台や距離で外れるビューは除く。方向光のビューは、まとめて処理する候補の一覧にも記録する。
+    using namespace instancing;
+    Admission result;
+    for (size_t viewIndex=0;viewIndex<views.size();++viewIndex) {
+        auto& light=views[viewIndex];
+        const float shadowLodScale=ShadowLodScale(light.input,input.vegetationBudget.enabled);
+        if (SourceShadowMinimumLod(source,shadowLodScale)==SHADOW_CASTER_CULLED
+            || SourceVisibility(source,commonView,light.input.frustum)!=VisibilityResult::VISIBLE) {
+            continue;
+        }
+        light.sets.push_back({sourceIndex,SIZE_MAX,{},false});
+        result.admitted=true;
+        if (light.input.directional && result.cascadeCount<cascadeIndices.size()) {
+            cascadeIndices[result.cascadeCount++]=viewIndex;
+        }
+    }
+    return result;
+}
+
+void PreparedInstanceShadowBatch::State::PrepareCascadeCull(RenderViewInputs& ctx, instancing::InstanceGpuCuller& gpuCuller,
+    const CullJob& job, std::span<const size_t> cascadeIndices, std::vector<ComputeCall>& commands)
+{
+    // カスケードが複数ある方向光は、専用のシェーダー (InstanceCascadeLodCull) で、全カスケードをまとめて 1 回で処理する。
+    using namespace instancing;
+    const auto cascadeCount=static_cast<uint32_t>(cascadeIndices.size());
+    if (cascadeCount<=1) {
+        return;
+    }
+    if (!ctx.resources.Get(cache->cascadeCullShader)) {
+        cache->cascadeCullShader=ctx.resources.Shaders().Load("Assets/Shaders/Pipeline/InstanceCascadeLodCull.cs.hlsl");
+    }
+    if (!ctx.resources.Get(cache->cascadeCullShader)) {
+        return;
+    }
+    std::array<math::Frustum,kMaxShadowCascades> frusta;
+    for (uint32_t i=0;i<cascadeCount;++i) {
+        frusta[i]=views[cascadeIndices[i]].input.frustum;
+    }
+    auto gpuView=job.commonView;
+    auto compute=gpuCuller.PrepareBuffers(job.input,job.source,gpuView,std::span{frusta}.first(cascadeCount),
+        cache->cascadeCullShader);
+    if (!compute) {
+        return;
+    }
+    std::array<InstanceView,kMaxShadowCascades> cascadeViews;
+    uint32_t preserveDetailMask=0;
+    // カスケードごとに、視錐台・LOD・Hi-Z を設定したビュー入力を作る。
+    for (uint32_t i=0;i<cascadeCount;++i) {
+        auto& light=views[cascadeIndices[i]];
+        cascadeViews[i]=gpuView;
+        SetFrustumPlanes(cascadeViews[i],light.input.frustum);
+        ConfigureShadowLod(cascadeViews[i], light.input, job.input.vegetationBudget.enabled);
+        if (job.useHiZ) {
+            instancing::InstanceGpuCuller::BindShadowHiZ(cascadeViews[i],light.input,*compute);
+        }
+        // まとめて処理するシェーダーは、区画あたりの予算を最初のビュー (0 番) から読み、近いカスケードを自分で除く。
+        cascadeViews[i].vegetation[2] = gpuView.vegetation[2];
+        if (light.input.preserveVegetationDetail) {
+            preserveDetailMask|=1u<<i;
+        }
+        // 各カスケードの結果の位置 (どの引数の並びを使うか) を記録する。
+        auto& set=light.sets.back();
+        set.receipt=commands.size();
+        set.selection={compute->uavBuffers[StructuredUavIndex(uav::CULL_VISIBLE)],compute->uavBuffers[StructuredUavIndex(uav::CULL_ARGUMENTS)],i*job.commonView.counts[2]};
+        set.firstGroupedCascade=i==0;
+    }
+    // 方向光用のシェーダーは、常駐の球を 1 度だけ読み、まとめたビューを順に処理する。詳細を保つカスケードの印と、カスケード数を、先頭のビュー入力に入れる。
+    cascadeViews[0].terrainDepth[2]=preserveDetailMask;
+    cascadeViews[0].terrainDepth[3]=cascadeCount;
+    ctx.resources.Update(compute->srvBuffers[srv::CULL_VIEW],cascadeViews.data(),cascadeCount*sizeof(InstanceView));
+    commands.push_back(std::move(*compute));
+}
+
+void PreparedInstanceShadowBatch::State::PrepareViewCull(RenderViewInputs& ctx, instancing::InstanceGpuCuller& gpuCuller,
+    const CullJob& job, size_t sourceIndex, std::vector<ComputeCall>& commands)
+{
+    // まとめて処理できなかったビュー (点光源など) は、ビューごとに GPU カリングを用意する。
+    using namespace instancing;
+    for (auto& light : views) {
+        if (light.sets.empty() || light.sets.back().sourceIndex!=sourceIndex || light.sets.back().receipt!=SIZE_MAX) {
+            continue;
+        }
+        auto view=job.commonView;
+        SetFrustumPlanes(view,light.input.frustum);
+        ConfigureShadowLod(view, light.input, job.input.vegetationBudget.enabled);
+        auto compute=gpuCuller.PrepareBuffers(job.input,job.source,view,std::span{&light.input.frustum,1},cache->shaders[INSTANCE_CULL_SHADER]);
+        if (!compute) {
+            continue;
+        }
+        if (job.useHiZ) {
+            instancing::InstanceGpuCuller::BindShadowHiZ(view,light.input,*compute);
+        }
+        ctx.resources.Update(compute->srvBuffers[srv::CULL_VIEW],&view,sizeof(view));
+        auto& set=light.sets.back();
+        set.receipt=commands.size();
+        set.selection={compute->uavBuffers[StructuredUavIndex(uav::CULL_VISIBLE)],compute->uavBuffers[StructuredUavIndex(uav::CULL_ARGUMENTS)]};
+        commands.push_back(std::move(*compute));
+    }
+}
+
+namespace {
+/// GPU 常駐のシェーダー (影用) が、配置物のすべての部品の材質についてそろっているか。そろっていなければ GPU カリングは使わず、描画のときに CPU で選ぶ。
+bool HasResidentShadowShaders(RenderViewInputs& ctx, const instancing::InstanceResources& cache, const RenderInstanceInput& input)
+{
+    using namespace instancing;
+    return std::all_of(input.parts.begin(),input.parts.end(),[&](const auto& part) {
+        const auto& material=part.mesh.material;
+        return ctx.resources.Get(cache.shaders[ResidentShaderSlot(InstancePass::SHADOW, material)]) != nullptr;
+    });
+}
+}
+
 PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderViewInputs& ctx, RenderPassOutputs& out,std::span<const InstanceShadowView> views,
     std::vector<ComputeCall>& commands)
 {
@@ -211,24 +346,9 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderViewInputs& ctx, Re
         }
         const auto commonView=MakeInstanceView(ctx,input,views.front().frustum,true);
         const size_t sourceIndex=state.sources.size();
-        // この配置元が見える影ビューを調べる。小さすぎて影を落とさない、または視錐台や距離で外れるビューは除く。方向光のビューは、まとめて処理する候補の一覧にも記録する。
         std::array<size_t,kMaxShadowCascades> cascadeIndices{};
-        uint32_t cascadeCount=0;
-        bool admitted=false;
-        for (size_t viewIndex=0;viewIndex<state.views.size();++viewIndex) {
-            auto& light=state.views[viewIndex];
-            const float shadowLodScale=ShadowLodScale(light.input,input.vegetationBudget.enabled);
-            if (SourceShadowMinimumLod(*source,shadowLodScale)==SHADOW_CASTER_CULLED
-                || SourceVisibility(*source,commonView,light.input.frustum)!=VisibilityResult::VISIBLE) {
-                continue;
-            }
-            light.sets.push_back({sourceIndex,SIZE_MAX,{},false});
-            admitted=true;
-            if (light.input.directional && cascadeCount<cascadeIndices.size()) {
-                cascadeIndices[cascadeCount++]=viewIndex;
-            }
-        }
-        if (!admitted) {
+        const auto admission=state.AdmitViews(input,*source,commonView,sourceIndex,cascadeIndices);
+        if (!admission.admitted) {
             continue;
         }
         state.sources.push_back({&input,source,commonView});
@@ -236,83 +356,12 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderViewInputs& ctx, Re
             admittedSources->insert(source);
         }
         // GPU カリングを使えない配置元は、描画のときに CPU で選ぶので、ここでは用意しない。常駐のシェーダーがそろっていない場合も同じ。
-        if (!gpuCuller.CanPrepare(input,*source,commonView.counts[0])) {
+        if (!gpuCuller.CanPrepare(input,*source,commonView.counts[0]) || !HasResidentShadowShaders(ctx,cache,input)) {
             continue;
         }
-        const bool residentShaders=std::all_of(input.parts.begin(),input.parts.end(),[&](const auto& part) {
-            const auto& material=part.mesh.material;
-            return ctx.resources.Get(cache.shaders[ResidentShaderSlot(InstancePass::SHADOW, material)]) != nullptr;
-        });
-        if (!residentShaders) {
-            continue;
-        }
-        const bool useHiZ=hasHiZ && HasShadowHiZBounds(input);
-
-        // カスケードが複数ある方向光は、専用のシェーダー (InstanceCascadeLodCull) で、全カスケードをまとめて 1 回で処理する。
-        if (cascadeCount>1) {
-            if (!ctx.resources.Get(cache.cascadeCullShader)) {
-                cache.cascadeCullShader=ctx.resources.Shaders().Load("Assets/Shaders/Pipeline/InstanceCascadeLodCull.cs.hlsl");
-            }
-            if (ctx.resources.Get(cache.cascadeCullShader)) {
-                std::array<math::Frustum,kMaxShadowCascades> frusta;
-                for (uint32_t i=0;i<cascadeCount;++i) {
-                    frusta[i]=state.views[cascadeIndices[i]].input.frustum;
-                }
-                auto gpuView=commonView;
-                auto compute=gpuCuller.PrepareBuffers(input,*source,gpuView,std::span{frusta}.first(cascadeCount),
-                    cache.cascadeCullShader);
-                if (compute) {
-                    std::array<InstanceView,kMaxShadowCascades> cascadeViews;
-                    uint32_t preserveDetailMask=0;
-                    // カスケードごとに、視錐台・LOD・Hi-Z を設定したビュー入力を作る。
-                    for (uint32_t i=0;i<cascadeCount;++i) {
-                        auto& light=state.views[cascadeIndices[i]];
-                        cascadeViews[i]=gpuView;
-                        SetFrustumPlanes(cascadeViews[i],light.input.frustum);
-                        ConfigureShadowLod(cascadeViews[i], light.input, input.vegetationBudget.enabled);
-                        if (useHiZ) {
-                            instancing::InstanceGpuCuller::BindShadowHiZ(cascadeViews[i],light.input,*compute);
-                        }
-                        // まとめて処理するシェーダーは、区画あたりの予算を最初のビュー (0 番) から読み、近いカスケードを自分で除く。
-                        cascadeViews[i].vegetation[2] = gpuView.vegetation[2];
-                        if (light.input.preserveVegetationDetail) {
-                            preserveDetailMask|=1u<<i;
-                        }
-                        // 各カスケードの結果の位置 (どの引数の並びを使うか) を記録する。
-                        auto& set=light.sets.back();
-                        set.receipt=commands.size();
-                        set.selection={compute->uavBuffers[StructuredUavIndex(uav::CULL_VISIBLE)],compute->uavBuffers[StructuredUavIndex(uav::CULL_ARGUMENTS)],i*commonView.counts[2]};
-                        set.firstGroupedCascade=i==0;
-                    }
-                    // 方向光用のシェーダーは、常駐の球を 1 度だけ読み、まとめたビューを順に処理する。詳細を保つカスケードの印と、カスケード数を、先頭のビュー入力に入れる。
-                    cascadeViews[0].terrainDepth[2]=preserveDetailMask;
-                    cascadeViews[0].terrainDepth[3]=cascadeCount;
-                    ctx.resources.Update(compute->srvBuffers[srv::CULL_VIEW],cascadeViews.data(),cascadeCount*sizeof(InstanceView));
-                    commands.push_back(std::move(*compute));
-                }
-            }
-        }
-        // まとめて処理できなかったビュー (点光源など) は、ビューごとに GPU カリングを用意する。
-        for (auto& light : state.views) {
-            if (light.sets.empty() || light.sets.back().sourceIndex!=sourceIndex || light.sets.back().receipt!=SIZE_MAX) {
-                continue;
-            }
-            auto view=commonView;
-            SetFrustumPlanes(view,light.input.frustum);
-            ConfigureShadowLod(view, light.input, input.vegetationBudget.enabled);
-            auto compute=gpuCuller.PrepareBuffers(input,*source,view,std::span{&light.input.frustum,1},cache.shaders[INSTANCE_CULL_SHADER]);
-            if (!compute) {
-                continue;
-            }
-            if (useHiZ) {
-                instancing::InstanceGpuCuller::BindShadowHiZ(view,light.input,*compute);
-            }
-            ctx.resources.Update(compute->srvBuffers[srv::CULL_VIEW],&view,sizeof(view));
-            auto& set=light.sets.back();
-            set.receipt=commands.size();
-            set.selection={compute->uavBuffers[StructuredUavIndex(uav::CULL_VISIBLE)],compute->uavBuffers[StructuredUavIndex(uav::CULL_ARGUMENTS)]};
-            commands.push_back(std::move(*compute));
-        }
+        const PreparedInstanceShadowBatch::State::CullJob job{input,*source,commonView,hasHiZ && HasShadowHiZBounds(input)};
+        state.PrepareCascadeCull(ctx,gpuCuller,job,std::span<const size_t>{cascadeIndices.data(),admission.cascadeCount},commands);
+        state.PrepareViewCull(ctx,gpuCuller,job,sourceIndex,commands);
     }
     // 準備している間に、リソースやシーンやカメラの設定が変わっていたら、結果は古くて使えない。GPU カリングを取り消して、CPU で描く (cpuReplay)。
     if (!state.ResourcesCurrent(ctx.resources) || ctx.renderInputs.get()!=scene.get()

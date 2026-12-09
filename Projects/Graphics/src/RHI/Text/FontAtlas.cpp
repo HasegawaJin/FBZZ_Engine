@@ -316,146 +316,138 @@ bool FontAtlas::LoadImpl(const std::string& path, ResourceManager* resources, fl
     return true;
 }
 
-// BMFont 形式の .fnt を解析して、共通情報・ページ・グリフ・カーニングを登録し、ページ画像を読み込む。
-bool FontAtlas::ParseBMFont(const std::string& fntText,
-                            const std::string& fntPath,
-                            ResourceManager*   resources)
+namespace {
+/// BMFont の `common` 行から読む、行の高さ・ベースライン・アトラスの寸法。
+struct BmCommon {
+    float lineHeight = 0.0f;  ///< 行の高さ [px]。
+    float base = 0.0f;        ///< ベースラインの位置 [px]。
+    float scaleW = 0.0f;      ///< アトラスの幅 [px]。char の x/width を UV へ正規化するのに使う。
+    float scaleH = 0.0f;      ///< アトラスの高さ [px]。char の y/height を UV へ正規化するのに使う。
+};
+
+/// BMFont の `kerning` 行から読む、文字の組とカーニング量。
+struct BmKerning {
+    char32_t first = 0;   ///< 前の文字。
+    char32_t second = 0;  ///< 後の文字。
+    float amount = 0.0f;  ///< 詰める量 [px]。0 なら登録しない。
+};
+
+/// 1 行の「キー=値」を順にすべて読み、1 組ごとに visit(key, value) を呼ぶ。
+template <typename Visitor>
+void ForEachAttribute(std::string_view line, std::size_t& offset, Visitor&& visit)
 {
-    const std::string directory = DirectoryOf(fntPath);
+    std::string_view key, value;
+    while (NextAttribute(line, offset, key, value)) {
+        visit(key, value);
+    }
+}
 
-    // scaleW / scaleH はアトラス寸法。char の x/y/width/height を UV へ正規化するのに使う。
-    float scaleW = 0.0f;
-    float scaleH = 0.0f;
-
-    // ページ番号は宣言順とは限らないため、id をインデックスとして疎に埋める。
-    std::vector<std::string> pageFiles;
-
-    std::istringstream stream(fntText);
-    std::string        line;
-    while (std::getline(stream, line)) {
-        if (line.empty() || line[0] == '#') {
-            continue;
+/// `common` 行を読んで、行の高さ・ベースライン・アトラスの寸法を common へ入れる。
+void ParseCommonLine(std::string_view line, std::size_t& offset, BmCommon& common)
+{
+    ForEachAttribute(line, offset, [&](std::string_view key, std::string_view value) {
+        if (key == "lineHeight") {
+            common.lineHeight = ToFloat(value);
+        } else if (key == "base") {
+            common.base = ToFloat(value);
+        } else if (key == "scaleW") {
+            common.scaleW = ToFloat(value);
+        } else if (key == "scaleH") {
+            common.scaleH = ToFloat(value);
         }
+    });
+}
 
-        std::size_t            offset = 0;
-        const std::string_view tag    = NextToken(line, offset);
-        if (tag.empty()) {
-            continue;
+/// `page` 行を読んで、ページ画像のファイル名を pageFiles の id 番目へ入れる。
+/// ページ番号は宣言順とは限らないため、id をインデックスとして疎に埋める。
+void ParsePageLine(std::string_view line, std::size_t& offset, std::vector<std::string>& pageFiles)
+{
+    int id = 0;
+    std::string file;
+    ForEachAttribute(line, offset, [&](std::string_view key, std::string_view value) {
+        if (key == "id") {
+            id = static_cast<int>(ToLong(value));
+        } else if (key == "file") {
+            file = std::string(value);
         }
+    });
+    if (id < 0 || file.empty()) {
+        return;
+    }
+    if (static_cast<std::size_t>(id) >= pageFiles.size()) {
+        pageFiles.resize(static_cast<std::size_t>(id) + 1);
+    }
+    pageFiles[static_cast<std::size_t>(id)] = file;
+}
 
-        if (tag == "common") {
-            std::string_view key, value;
-            while (NextAttribute(line, offset, key, value)) {
-                if      (key == "lineHeight") {
-                    m_lineHeight = ToFloat(value);
-                }
-                else if (key == "base") {
-                    m_base       = ToFloat(value);
-                }
-                else if (key == "scaleW") {
-                    scaleW       = ToFloat(value);
-                }
-                else if (key == "scaleH") {
-                    scaleH       = ToFloat(value);
-                }
-            }
-        } else if (tag == "page") {
-            int         id   = 0;
-            std::string file;
-            std::string_view key, value;
-            while (NextAttribute(line, offset, key, value)) {
-                if      (key == "id") {
-                    id   = static_cast<int>(ToLong(value));
-                }
-                else if (key == "file") {
-                    file = std::string(value);
-                }
-            }
-            if (id >= 0 && !file.empty()) {
-                if (static_cast<std::size_t>(id) >= pageFiles.size()) {
-                    pageFiles.resize(static_cast<std::size_t>(id) + 1);
-                }
-                pageFiles[static_cast<std::size_t>(id)] = file;
-            }
-        } else if (tag == "char") {
-            char32_t  code = 0;
-            FontGlyph glyph{};
-            float     x = 0.0f, y = 0.0f;
+/// `char` 行の、そのまま浮動小数のメンバーへ入れるキーの対応表。
+struct GlyphFloatField {
+    std::string_view key;      ///< .fnt のキー名。
+    float FontGlyph::* member; ///< 値を入れる FontGlyph のメンバー。
+};
+constexpr GlyphFloatField GLYPH_FLOAT_FIELDS[] = {
+    {"width", &FontGlyph::width}, {"height", &FontGlyph::height},
+    {"xoffset", &FontGlyph::xOffset}, {"yoffset", &FontGlyph::yOffset},
+    {"xadvance", &FontGlyph::advance},
+};
 
-            std::string_view key, value;
-            while (NextAttribute(line, offset, key, value)) {
-                if      (key == "id") {
-                    code          = static_cast<char32_t>(ToLong(value));
-                }
-                else if (key == "x") {
-                    x             = ToFloat(value);
-                }
-                else if (key == "y") {
-                    y             = ToFloat(value);
-                }
-                else if (key == "width") {
-                    glyph.width   = ToFloat(value);
-                }
-                else if (key == "height") {
-                    glyph.height  = ToFloat(value);
-                }
-                else if (key == "xoffset") {
-                    glyph.xOffset = ToFloat(value);
-                }
-                else if (key == "yoffset") {
-                    glyph.yOffset = ToFloat(value);
-                }
-                else if (key == "xadvance") {
-                    glyph.advance = ToFloat(value);
-                }
-                else if (key == "page") {
-                    glyph.page    = static_cast<int>(ToLong(value));
-                }
-            }
-
-            // UV は char の画素矩形をアトラス寸法で割って求める。
-            if (scaleW > 0.0f && scaleH > 0.0f) {
-                glyph.u0 = x / scaleW;
-                glyph.v0 = y / scaleH;
-                glyph.u1 = (x + glyph.width)  / scaleW;
-                glyph.v1 = (y + glyph.height) / scaleH;
-            }
-            m_glyphs[code] = glyph;
-        } else if (tag == "kerning") {
-            char32_t first = 0, second = 0;
-            float    amount = 0.0f;
-            std::string_view key, value;
-            while (NextAttribute(line, offset, key, value)) {
-                if      (key == "first") {
-                    first  = static_cast<char32_t>(ToLong(value));
-                }
-                else if (key == "second") {
-                    second = static_cast<char32_t>(ToLong(value));
-                }
-                else if (key == "amount") {
-                    amount = ToFloat(value);
-                }
-            }
-            if (amount != 0.0f) {
-                m_kernings[MakeKerningKey(first, second)] = amount;
+/// `char` 行を読んで、グリフ 1 つ分を作る。文字コードは code へ返す。
+/// UV は char の画素矩形をアトラス寸法で割って求める (寸法が分かっているときだけ)。
+FontGlyph ParseCharLine(std::string_view line, std::size_t& offset, const BmCommon& common, char32_t& code)
+{
+    code = 0;
+    FontGlyph glyph{};
+    float x = 0.0f, y = 0.0f;
+    ForEachAttribute(line, offset, [&](std::string_view key, std::string_view value) {
+        if (key == "id") {
+            code = static_cast<char32_t>(ToLong(value));
+        } else if (key == "x") {
+            x = ToFloat(value);
+        } else if (key == "y") {
+            y = ToFloat(value);
+        } else if (key == "page") {
+            glyph.page = static_cast<int>(ToLong(value));
+        }
+        for (const GlyphFloatField& field : GLYPH_FLOAT_FIELDS) {
+            if (key == field.key) {
+                glyph.*field.member = ToFloat(value);
             }
         }
+    });
+    if (common.scaleW > 0.0f && common.scaleH > 0.0f) {
+        glyph.u0 = x / common.scaleW;
+        glyph.v0 = y / common.scaleH;
+        glyph.u1 = (x + glyph.width)  / common.scaleW;
+        glyph.v1 = (y + glyph.height) / common.scaleH;
     }
+    return glyph;
+}
 
-    if (scaleW <= 0.0f || scaleH <= 0.0f) {
-        FBZZ_LOG_ERROR("FontAtlas: common scaleW/scaleH missing: %s", fntPath.c_str());
-        return false;
-    }
-    if (pageFiles.empty()) {
-        FBZZ_LOG_ERROR("FontAtlas: no page declaration found: %s", fntPath.c_str());
-        return false;
-    }
+/// `kerning` 行を読んで、文字の組とカーニング量を返す。
+BmKerning ParseKerningLine(std::string_view line, std::size_t& offset)
+{
+    BmKerning kerning;
+    ForEachAttribute(line, offset, [&](std::string_view key, std::string_view value) {
+        if (key == "first") {
+            kerning.first = static_cast<char32_t>(ToLong(value));
+        } else if (key == "second") {
+            kerning.second = static_cast<char32_t>(ToLong(value));
+        } else if (key == "amount") {
+            kerning.amount = ToFloat(value);
+        }
+    });
+    return kerning;
+}
 
-    // ページ PNG は .fnt からの相対パスで書かれているので、.fnt のディレクトリを前置する。
-    m_pages.reserve(pageFiles.size());
+/// ページ PNG を読み込んで pages へ積む。PNG は .fnt からの相対パスで書かれているので、.fnt のディレクトリを前置する。
+/// resources が無ければ、読み込まずに無効なハンドルを積む (空のファイル名は Null)。
+void LoadBMFontPages(ResourceManager* resources, const std::string& directory, const std::vector<std::string>& pageFiles,
+                     std::vector<ResourceHandle<TextureTag>>& pages)
+{
+    pages.reserve(pageFiles.size());
     for (const std::string& file : pageFiles) {
         if (file.empty()) {
-            m_pages.push_back(ResourceHandle<TextureTag>::Null());
+            pages.push_back(ResourceHandle<TextureTag>::Null());
             continue;
         }
         const std::string pngPath = directory.empty() ? file : directory + "/" + file;
@@ -463,8 +455,58 @@ bool FontAtlas::ParseBMFont(const std::string& fntText,
         if (resources && !texture.IsValid()) {
             FBZZ_LOG_ERROR("FontAtlas: failed to load page texture: %s", pngPath.c_str());
         }
-        m_pages.push_back(texture);
+        pages.push_back(texture);
     }
+}
+} // namespace
+
+// BMFont 形式の .fnt を解析して、共通情報・ページ・グリフ・カーニングを登録し、ページ画像を読み込む。
+bool FontAtlas::ParseBMFont(const std::string& fntText,
+                            const std::string& fntPath,
+                            ResourceManager*   resources)
+{
+    // common 行が無いときに以前の値を残すため、今の行高さとベースラインから始める。
+    BmCommon common;
+    common.lineHeight = m_lineHeight;
+    common.base       = m_base;
+    std::vector<std::string> pageFiles;
+
+    // 1 行ずつ読み、先頭の語 (common / page / char / kerning) ごとに処理を分ける。
+    std::istringstream stream(fntText);
+    std::string        line;
+    while (std::getline(stream, line)) {
+        if (line.empty() || line[0] == '#') {
+            continue;
+        }
+        std::size_t            offset = 0;
+        const std::string_view tag    = NextToken(line, offset);
+        if (tag == "common") {
+            ParseCommonLine(line, offset, common);
+        } else if (tag == "page") {
+            ParsePageLine(line, offset, pageFiles);
+        } else if (tag == "char") {
+            char32_t code = 0;
+            const FontGlyph glyph = ParseCharLine(line, offset, common, code);
+            m_glyphs[code] = glyph;
+        } else if (tag == "kerning") {
+            const BmKerning kerning = ParseKerningLine(line, offset);
+            if (kerning.amount != 0.0f) {
+                m_kernings[MakeKerningKey(kerning.first, kerning.second)] = kerning.amount;
+            }
+        }
+    }
+    m_lineHeight = common.lineHeight;
+    m_base       = common.base;
+
+    if (common.scaleW <= 0.0f || common.scaleH <= 0.0f) {
+        FBZZ_LOG_ERROR("FontAtlas: common scaleW/scaleH missing: %s", fntPath.c_str());
+        return false;
+    }
+    if (pageFiles.empty()) {
+        FBZZ_LOG_ERROR("FontAtlas: no page declaration found: %s", fntPath.c_str());
+        return false;
+    }
+    LoadBMFontPages(resources, DirectoryOf(fntPath), pageFiles, m_pages);
 
     // 未登録グリフの送り幅は半角スペースを基準にする。無ければ行高さの 1/4。
     if (const FontGlyph* space = GetGlyph(U' '); space && space->advance > 0.0f) {
@@ -473,7 +515,6 @@ bool FontAtlas::ParseBMFont(const std::string& fntText,
     else {
         m_fallbackAdvance = m_lineHeight * 0.25f;
     }
-
     return true;
 }
 

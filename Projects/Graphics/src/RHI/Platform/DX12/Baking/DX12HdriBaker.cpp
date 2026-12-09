@@ -89,6 +89,65 @@ D3D12_HEAP_PROPERTIES HeapProps(D3D12_HEAP_TYPE type)
     return props;
 }
 
+/// @brief ベイク入力と、デバイスの準備を確かめる。足りなければログを出して false。
+bool ValidateBakeInput(const IblBakeInput& input, bool deviceReady)
+{
+    if (!input.pixels || input.equirectW == 0 || input.equirectH == 0) {
+        FBZZ_LOG_ERROR("DX12HdriBaker: pixel data is empty");
+        return false;
+    }
+    if (input.compiledShadersDir.empty()) {
+        FBZZ_LOG_ERROR("DX12HdriBaker: compiledShadersDir is not set");
+        return false;
+    }
+    if (!deviceReady) {
+        FBZZ_LOG_ERROR("DX12HdriBaker: DX12 device or root signature is invalid");
+        return false;
+    }
+    return true;
+}
+
+/// @brief env キューブの mip 0 を CPU へ読み戻し、縮小画像 (ミップ) を 1×1 まで生成する。
+/// GPU のミップ自動生成 (GenerateMips) が D3D12 には無いので、ミップ連鎖は CPU のライブラリ (DirectXTex) で作る。
+/// ミップは遠くや粗い反射を読むときのちらつきを抑える。
+bool BuildEnvMipChain(ID3D12CommandQueue* queue, ID3D12Resource* envMip0, DirectX::ScratchImage& envChain)
+{
+    DirectX::ScratchImage envMip0Image;
+    if (FAILED(DirectX::CaptureTexture(
+            queue, envMip0, /*isCubeMap*/ true, envMip0Image,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS))) {
+        FBZZ_LOG_ERROR("DX12HdriBaker: CaptureTexture failed for the env cubemap");
+        return false;
+    }
+    // FANT(=box) の非 WIC パスを強制する。WIC/COM 初期化状態に依存せず、FP16 cube を確実に処理する。
+    const auto mipFilter = static_cast<DirectX::TEX_FILTER_FLAGS>(
+        DirectX::TEX_FILTER_FANT | DirectX::TEX_FILTER_FORCE_NON_WIC);
+    if (FAILED(DirectX::GenerateMipMaps(
+            envMip0Image.GetImages(), envMip0Image.GetImageCount(), envMip0Image.GetMetadata(),
+            mipFilter, /*levels=*/0, envChain))) {
+        FBZZ_LOG_ERROR("DX12HdriBaker: GenerateMipMaps failed for the env cubemap");
+        return false;
+    }
+    return true;
+}
+
+/// @brief 出力先フォルダを (無ければ) 作り、mip 連鎖付きの env キューブを DDS で保存する。
+bool SaveEnvChain(const DirectX::ScratchImage& envChain, const std::string& outputDir, const std::string& envPath)
+{
+    std::error_code ec;
+    fs::create_directories(util::StringUtils::ToWide(outputDir), ec);
+    if (ec) {
+        return false;
+    }
+    if (FAILED(DirectX::SaveToDDSFile(
+            envChain.GetImages(), envChain.GetImageCount(), envChain.GetMetadata(),
+            DirectX::DDS_FLAGS_NONE, util::StringUtils::ToWide(envPath).c_str()))) {
+        FBZZ_LOG_ERROR("DX12HdriBaker: failed to save *_env.dds [%s]", envPath.c_str());
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 DX12HdriBaker::DX12HdriBaker(ID3D12Device* device, ID3D12RootSignature* rootSignature)
@@ -107,171 +166,85 @@ DX12HdriBaker::~DX12HdriBaker()
 
 /// @note メインエントリー
 
-bool DX12HdriBaker::Bake(
-    const IblBakeInput& input, const std::string& outputDir,
-    const std::string& baseName, IblBakeOutput& output)
+DX12HdriBaker::Resource DX12HdriBaker::RenderEnvMip0(const IblBakeInput& input)
 {
-    // HDRI (広い明るさの範囲を持つ全天球画像) から環境ライティング用のファイルを焼く (ベイク) 入口。
-    // 手順は、(1) 正距円筒画像をキューブマップへ変換 (2) CPU でミップ連鎖を作る (3) 拡散光・鏡面反射・BRDF LUT を GPU で計算 (4) DDS ファイルへ保存。
-    // フレーム描画とは独立した専用のキューで実行し、各段階で GPU の完了を待つ。
-    if (!input.pixels || input.equirectW == 0 || input.equirectH == 0) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: pixel data is empty");
-        return false;
-    }
-    if (input.compiledShadersDir.empty()) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: compiledShadersDir is not set");
-        return false;
-    }
-    if (!m_device || !m_rootSignature) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: DX12 device or root signature is invalid");
-        return false;
-    }
-    // ベイク用の共通資源 (キュー・アロケーター・フェンス・ヒープ) と、4 本のコンピュート PSO を準備する。
-    if (!EnsureCommon() || !EnsurePipelines(input.compiledShadersDir)) {
-        return false;
-    }
-
-    // 進捗を呼び出し側へ知らせる。false が返ったらユーザーによる中止なので、処理を打ち切る。
-    const auto report = [&](int percent) { return !input.reportProgress || input.reportProgress(percent); };
-    if (!report(25)) {
-        return false;
-    }
-
-    // 正距円筒画像から環境キューブマップの mip 0 を生成する。
+    // 正距円筒 (地球儀の地図のように全方位を 1 枚の長方形に広げた画像) を、キューブマップの mip 0 へ変換する。
+    // GPU 完了まで生存させる upload バッファは、この関数の中で ExecuteAndWait まで持つ。
     Resource equirectTex;
-    // GPU 完了まで生存させる upload バッファ
     Resource equirectUpload;
-    // 正距円筒 (地球儀の地図のように全方位を 1 枚の長方形に広げた画像) を、キューブマップの mip 0 へ変換する準備。
     Resource envMip0 = CreateCubemap(input.envCubemapSize, 1);
-    if (!envMip0) {
-        return false;
+    if (!envMip0 || !BeginRecording()) {
+        return {};
     }
-
-    if (!BeginRecording()) {
-        return false;
-    }
-    // CPU の画像を GPU のテクスチャへコピーする命令を記録する。
+    // CPU の画像を GPU のテクスチャへコピーする命令を記録し、入力画像を読むためのビュー (SRV) を作る。
     if (!UploadEquirect(input.pixels, input.equirectW, input.equirectH, equirectTex, equirectUpload)) {
-        return false;
+        return {};
     }
-    {
-        // 入力画像を読むためのビュー (SRV) を作る。
-        const uint32_t equirectSrv = CreateEquirectSrv(equirectTex.Get());
-        for (uint32_t face = 0; face < 6; ++face) {
-            // キューブの 6 面それぞれについて、コンピュートシェーダーで面のピクセルごとに正距円筒画像から色を引いて書き込む。
-            const CbIblFace cb{face, input.envCubemapSize, 0, 0};
-            const auto cbVA = PushConstants(&cb, sizeof(cb));
-            const auto uav  = CreateFaceUav(envMip0.Get(), face, 0);
-            if (!cbVA || equirectSrv == INVALID_BINDLESS_INDEX || uav == INVALID_BINDLESS_INDEX) {
-                return false;
-            }
-            Dispatch(m_psoEquirect.Get(), cbVA, equirectSrv, uav, input.envCubemapSize);
+    const uint32_t equirectSrv = CreateEquirectSrv(equirectTex.Get());
+    for (uint32_t face = 0; face < 6; ++face) {
+        // キューブの 6 面それぞれについて、コンピュートシェーダーで面のピクセルごとに正距円筒画像から色を引いて書き込む。
+        const CbIblFace cb{face, input.envCubemapSize, 0, 0};
+        if (!DispatchFace({m_psoEquirect.Get(), equirectSrv, envMip0.Get(), face, 0, input.envCubemapSize}, &cb, sizeof(cb))) {
+            return {};
         }
     }
     // ここまで記録した命令を GPU で実行して、完了まで待つ。
     if (!ExecuteAndWait()) {
+        return {};
+    }
+    return envMip0;
+}
+
+bool DX12HdriBaker::DispatchFace(const FaceJob& job, const void* constants, size_t constantsSize)
+{
+    // 定数を積み、書き込み先の面の UAV を作って、シェーダーを 1 回記録する。どれかが作れなければ失敗。
+    const auto cbVA = PushConstants(constants, constantsSize);
+    const auto uav  = CreateFaceUav(job.target, job.face, job.mip);
+    if (!cbVA || job.srv == INVALID_BINDLESS_INDEX || uav == INVALID_BINDLESS_INDEX) {
         return false;
     }
+    Dispatch(job.pso, cbVA, job.srv, uav, job.size);
+    return true;
+}
 
-    // env mip0 を読み戻し、CPU で mip 連鎖を生成する (DX12 は GenerateMips が無いため)。
-    // mip 0 を CPU へ読み戻す。GPU のミップ自動生成 (GenerateMips) が D3D12 には無いので、ミップ連鎖は CPU のライブラリ (DirectXTex) で作る。
-    DirectX::ScratchImage envMip0Image;
-    if (FAILED(DirectX::CaptureTexture(
-            m_queue.Get(), envMip0.Get(), /*isCubeMap*/ true, envMip0Image,
-            D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: CaptureTexture failed for the env cubemap");
-        return false;
-    }
-    // 大きい HDRI では equirect / mip0 で数百 MB になり得るため、Phase 2 の割当前に解放する
-    // (CaptureTexture は同期完了済みなので GPU が触り終えている)。
-    // 大きい HDRI では数百 MB になり得るため、不要になったものを先に手放す。
-    equirectTex.Reset();
-    equirectUpload.Reset();
-    envMip0.Reset();
-
-    // 縮小画像 (ミップ) を 1×1 まで生成する。ミップは遠くや粗い反射を読むときのちらつきを抑える。
-    DirectX::ScratchImage envChain;
-    // FANT(=box) の非 WIC パスを強制する。WIC/COM 初期化状態に依存せず、FP16 cube を確実に処理する。
-    const auto mipFilter = static_cast<DirectX::TEX_FILTER_FLAGS>(
-        DirectX::TEX_FILTER_FANT | DirectX::TEX_FILTER_FORCE_NON_WIC);
-    if (FAILED(DirectX::GenerateMipMaps(
-            envMip0Image.GetImages(), envMip0Image.GetImageCount(), envMip0Image.GetMetadata(),
-            mipFilter, /*levels=*/0, envChain))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: GenerateMipMaps failed for the env cubemap");
-        return false;
-    }
-    // 生成されたミップの段数。
-    const uint32_t envMipCount = static_cast<uint32_t>(envChain.GetMetadata().mipLevels);
-
-    // 出力ファイル名を作る。env・irr・prefilter・brdf の 4 つの DDS (GPU がそのまま読める形式のテクスチャファイル)。
-    auto makePath = [&](const char* suffix) {
-        return outputDir + "/" + baseName + suffix + ".dds";
-    };
-    const std::string envPath       = makePath("_env");
-    const std::string irrPath       = makePath("_irr");
-    const std::string prefilterPath = makePath("_prefilter");
-    const std::string brdfPath      = makePath("_brdf");
-
-    if (!report(55)) {
-        return false;
-    }
-
-    // 畳み込み用に mip 連鎖付き env cube を GPU へ再アップロードする。
+bool DX12HdriBaker::ConvolveEnvironment(const IblBakeInput& input,
+    const std::vector<D3D12_SUBRESOURCE_DATA>& envSubresources, uint32_t envMipCount,
+    Resource& irradianceCube, Resource& prefilterCube, Resource& brdfLut)
+{
     // ミップ付きの環境キューブマップを GPU に作り直し、CPU のミップ連鎖をアップロードする。畳み込みはこのミップを使うため。
     Resource envCube = CreateCubemap(input.envCubemapSize, envMipCount);
-    if (!envCube) {
-        return false;
-    }
-    std::vector<D3D12_SUBRESOURCE_DATA> envSubresources;
-    if (FAILED(DirectX::PrepareUpload(
-            m_device.Get(), envChain.GetImages(), envChain.GetImageCount(),
-            envChain.GetMetadata(), envSubresources))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: PrepareUpload failed for the env cubemap");
-        return false;
-    }
-
-    // 環境キューブから拡散照度、粗さ別の反射マップ、BRDF LUT を作る。
     // 計算結果の出力先を作る。拡散光 (イラディアンス)・粗さ別の反射 (プリフィルター)・BRDF LUT (視線角と粗さから反射率を引く表)。
-    Resource irradianceCube = CreateCubemap(input.irradianceSize, 1);
-    Resource prefilterCube  = CreateCubemap(input.prefilteredSize, input.prefilteredMipCount);
-    Resource brdfLut        = CreateLut(input.brdfLutSize);
-    if (!irradianceCube || !prefilterCube || !brdfLut) {
+    irradianceCube = CreateCubemap(input.irradianceSize, 1);
+    prefilterCube  = CreateCubemap(input.prefilteredSize, input.prefilteredMipCount);
+    brdfLut        = CreateLut(input.brdfLutSize);
+    if (!envCube || !irradianceCube || !prefilterCube || !brdfLut) {
         return false;
     }
-
     // env の subresource upload バッファ (GPU 完了まで生存)
     Resource envUpload;
     if (!BeginRecording()) {
         return false;
     }
     // env cube は CreateCubemap が UAV 状態で作るので、アップロードのため COPY_DEST へ戻す。
-    // env cube は CreateCubemap が UAV 状態で作るので、アップロードのため COPY_DEST へ戻す。
-    // リソースバリアは、資源の用途の切り替えを GPU に伝える命令。
+    // リソースバリアは、資源の用途の切り替えを GPU に伝える命令。アップロード後は、コンピュートシェーダーが読む状態へ切り替える。
     Transition(envCube.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_DEST);
     if (!RecordUpload(envCube.Get(), envSubresources.data(),
                       static_cast<uint32_t>(envSubresources.size()), envUpload)) {
         return false;
     }
-    // アップロード後は、コンピュートシェーダーが読む状態へ切り替える。
     Transition(envCube.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-
     // 畳み込みの入力として環境キューブを読むためのビュー (SRV) を作る。
     const uint32_t envSrv = CreateCubeSrv(envCube.Get(), envMipCount);
     if (envSrv == INVALID_BINDLESS_INDEX) {
         return false;
     }
-
-    // Irradiance (6 面)
+    // Irradiance (6 面): 半球を φ 200 × θ 50 の格子で積分する。
     for (uint32_t face = 0; face < 6; ++face) {
-        // 拡散光: 6 面それぞれについて、半球を φ 200 × θ 50 の格子で積分する。
         const CbIblFace cb{face, input.irradianceSize, IRRADIANCE_PHI, IRRADIANCE_THETA};
-        const auto cbVA = PushConstants(&cb, sizeof(cb));
-        const auto uav  = CreateFaceUav(irradianceCube.Get(), face, 0);
-        if (!cbVA || uav == INVALID_BINDLESS_INDEX) {
+        if (!DispatchFace({m_psoIrradiance.Get(), envSrv, irradianceCube.Get(), face, 0, input.irradianceSize}, &cb, sizeof(cb))) {
             return false;
         }
-        Dispatch(m_psoIrradiance.Get(), cbVA, envSrv, uav, input.irradianceSize);
     }
     // Prefilter (面 × mip)。roughness は mip を [0,1] に均等割りする。
     for (uint32_t mip = 0; mip < input.prefilteredMipCount; ++mip) {
@@ -280,57 +253,81 @@ bool DX12HdriBaker::Bake(
             ? static_cast<float>(mip) / static_cast<float>(input.prefilteredMipCount - 1) : 0.0f;
         for (uint32_t face = 0; face < 6; ++face) {
             const CbPrefilter cb{face, mipSize, roughness, input.sampleCount, envMipCount, 0, 0, 0};
-            const auto cbVA = PushConstants(&cb, sizeof(cb));
-            const auto uav  = CreateFaceUav(prefilterCube.Get(), face, mip);
-            if (!cbVA || uav == INVALID_BINDLESS_INDEX) {
+            if (!DispatchFace({m_psoPrefilter.Get(), envSrv, prefilterCube.Get(), face, mip, mipSize}, &cb, sizeof(cb))) {
                 return false;
             }
-            Dispatch(m_psoPrefilter.Get(), cbVA, envSrv, uav, mipSize);
         }
     }
-    // BRDF LUT (1 回。CB 無し / SRV 無し。シェーダーは GetDimensions で寸法を得る)
-    {
-        const auto uav = CreateLutUav(brdfLut.Get());
-        if (uav == INVALID_BINDLESS_INDEX) {
-            return false;
-        }
-        // BRDF LUT を 1 回で計算する。定数・入力ビューは不要。
-        Dispatch(m_psoBrdf.Get(), 0, INVALID_BINDLESS_INDEX, uav, input.brdfLutSize);
-    }
-    if (!ExecuteAndWait()) {
+    // BRDF LUT を 1 回で計算する (CB 無し / SRV 無し。シェーダーは GetDimensions で寸法を得る)。
+    const auto uav = CreateLutUav(brdfLut.Get());
+    if (uav == INVALID_BINDLESS_INDEX) {
         return false;
     }
+    Dispatch(m_psoBrdf.Get(), 0, INVALID_BINDLESS_INDEX, uav, input.brdfLutSize);
+    return ExecuteAndWait();
+}
 
-    // ここまでを中止可能とする。書き出し開始後は最後まで一連の出力を確定させる。
+bool DX12HdriBaker::Bake(
+    const IblBakeInput& input, const std::string& outputDir,
+    const std::string& baseName, IblBakeOutput& output)
+{
+    // HDRI (広い明るさの範囲を持つ全天球画像) から環境ライティング用のファイルを焼く (ベイク) 入口。
+    // 手順は、(1) 正距円筒画像をキューブマップへ変換 (2) CPU でミップ連鎖を作る (3) 拡散光・鏡面反射・BRDF LUT を GPU で計算 (4) DDS ファイルへ保存。
+    // フレーム描画とは独立した専用のキューで実行し、各段階で GPU の完了を待つ。
+    if (!ValidateBakeInput(input, m_device && m_rootSignature)) {
+        return false;
+    }
+    // ベイク用の共通資源 (キュー・アロケーター・フェンス・ヒープ) と、4 本のコンピュート PSO を準備する。
+    if (!EnsureCommon() || !EnsurePipelines(input.compiledShadersDir)) {
+        return false;
+    }
+    // 進捗を呼び出し側へ知らせる。false が返ったらユーザーによる中止なので、処理を打ち切る。
+    const auto report = [&](int percent) { return !input.reportProgress || input.reportProgress(percent); };
+    if (!report(25)) {
+        return false;
+    }
+    // 正距円筒画像から環境キューブマップの mip 0 を生成し、CPU へ読み戻してミップ連鎖を作る。
+    DirectX::ScratchImage envChain;
+    {
+        // 大きい HDRI では数百 MB になり得るため、mip 0 は連鎖を作ったらすぐ手放す。
+        Resource envMip0 = RenderEnvMip0(input);
+        if (!envMip0 || !BuildEnvMipChain(m_queue.Get(), envMip0.Get(), envChain)) {
+            return false;
+        }
+    }
+    const uint32_t envMipCount = static_cast<uint32_t>(envChain.GetMetadata().mipLevels);
+    // 出力ファイル名を作る。env・irr・prefilter・brdf の 4 つの DDS (GPU がそのまま読める形式のテクスチャファイル)。
+    auto makePath = [&](const char* suffix) {
+        return outputDir + "/" + baseName + suffix + ".dds";
+    };
+    const std::string envPath       = makePath("_env");
+    const std::string irrPath       = makePath("_irr");
+    const std::string prefilterPath = makePath("_prefilter");
+    const std::string brdfPath      = makePath("_brdf");
+    if (!report(55)) {
+        return false;
+    }
+    // 畳み込み用に mip 連鎖付き env cube を GPU へ再アップロードし、拡散光・反射・BRDF LUT を計算する。
+    std::vector<D3D12_SUBRESOURCE_DATA> envSubresources;
+    if (FAILED(DirectX::PrepareUpload(
+            m_device.Get(), envChain.GetImages(), envChain.GetImageCount(),
+            envChain.GetMetadata(), envSubresources))) {
+        FBZZ_LOG_ERROR("DX12HdriBaker: PrepareUpload failed for the env cubemap");
+        return false;
+    }
+    Resource irradianceCube, prefilterCube, brdfLut;
+    if (!ConvolveEnvironment(input, envSubresources, envMipCount, irradianceCube, prefilterCube, brdfLut)) {
+        return false;
+    }
     // ここまでを中止可能とする。書き出し開始後は最後まで一連の出力を確定させる。
     if (!report(90)) {
         return false;
     }
-    std::error_code ec;
-    // 出力先フォルダが無ければ作る。
-    fs::create_directories(util::StringUtils::ToWide(outputDir), ec);
-    if (ec) {
-        return false;
-    }
-
-    if (FAILED(DirectX::SaveToDDSFile(
-            envChain.GetImages(), envChain.GetImageCount(), envChain.GetMetadata(),
-            DirectX::DDS_FLAGS_NONE, util::StringUtils::ToWide(envPath).c_str()))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: failed to save *_env.dds [%s]", envPath.c_str());
-        return false;
-    }
-
     // 読み戻して DDS 保存 (irradiance / prefilter は cube、brdf は 2D)。
-    if (!SaveDds(irradianceCube.Get(), true, irrPath)) {
+    if (!SaveEnvChain(envChain, outputDir, envPath) || !SaveDds(irradianceCube.Get(), true, irrPath)
+        || !SaveDds(prefilterCube.Get(), true, prefilterPath) || !SaveDds(brdfLut.Get(), false, brdfPath)) {
         return false;
     }
-    if (!SaveDds(prefilterCube.Get(), true, prefilterPath)) {
-        return false;
-    }
-    if (!SaveDds(brdfLut.Get(), false, brdfPath)) {
-        return false;
-    }
-
     // 呼び出し側へ、書き出したファイルのパスを返す。
     output.envCubemapPath      = envPath;
     output.irradiancePath      = irrPath;

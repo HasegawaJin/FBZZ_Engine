@@ -29,11 +29,21 @@ constexpr int kMaxCustomIterations = 8;
 constexpr int kMaxCustomDownscale = 8;
 /// @name 共通の組み立て
 
+/// @brief カスタムパス 1 回ぶんの描画サイズと反復の情報。
+struct CustomPassShape {
+    float time = 0.0f; ///< 経過時間 [s]。
+    uint32_t width = 0; ///< 描画先の幅 [px]。
+    uint32_t height = 0; ///< 描画先の高さ [px]。
+    float uvScaleX = 1.0f; ///< 縮小描画の有効範囲の横の UV 倍率。
+    float uvScaleY = 1.0f; ///< 縮小描画の有効範囲の縦の UV 倍率。
+    int iteration = 0; ///< 何回目の反復か (0 始まり)。
+    int iterationCount = 1; ///< 反復の総数。
+};
+
 /// @note b5 をカスタムパスの内容で埋める。段が変わっても «同じ名前で同じ意味» にする。
-PostProcCB MakeCustomPostProcCB(const renderer::CustomPostProcessSettings& custom,
-                                float time, uint32_t width, uint32_t height,
-                                float uvScaleX, float uvScaleY, int iteration, int iterationCount)
+PostProcCB MakeCustomPostProcCB(const renderer::CustomPostProcessSettings& custom, const CustomPassShape& shape)
 {
+    const auto& [time, width, height, uvScaleX, uvScaleY, iteration, iterationCount] = shape;
     // カスタム効果のシェーダーに渡す定数 (PostProcCB) を作る。強さ・ブレンド量・利用者のパラメーター 8 個・何回目の反復かの情報を詰める。
     // どの段 (HDR か LDR か) から呼んでも「同じ名前で同じ意味」の値になるよう、ここに集約している。
     // まず画面サイズ由来の値 (1 画素の大きさなど) を埋めて、そのうえにカスタム効果の値を重ねる。
@@ -268,7 +278,7 @@ void ExecuteCustomPostProcessPass(RenderViewInputs& ctx, uint32_t customIndex, u
 
     // 縮小も反復もこの段では効かない (理由はファイル冒頭を参照)。uvScale は常に 1。
     // 設定値から定数を作って書き込む。
-    const PostProcCB postData = MakeCustomPostProcCB(custom, ctx.time, ctx.width, ctx.height, 1.0f, 1.0f, 0, 1);
+    const PostProcCB postData = MakeCustomPostProcCB(custom, {ctx.time, ctx.width, ctx.height, 1.0f, 1.0f, 0, 1});
     resources.Update(h.postprocCB, &postData, sizeof(PostProcCB));
 
     // 全画面三角形 (頂点 3 つ) を描く。利用者のシェーダーが直前の画像 (POST_COLOR) を読み、材質のパラメーターと宣言した追加入力を使って新しい画像を作る。
@@ -356,7 +366,7 @@ void ExecuteCustomHdrPass(RenderViewInputs& ctx, uint32_t customIndex)
     if (!reduced) {
         for (int i = 0; i < iterations; ++i) {
             const PostProcCB postData =
-                MakeCustomPostProcCB(custom, ctx.time, ctx.width, ctx.height, 1.0f, 1.0f, i, iterations);
+                MakeCustomPostProcCB(custom, {ctx.time, ctx.width, ctx.height, 1.0f, 1.0f, i, iterations});
             resources.Update(h.postprocCB, &postData, sizeof(PostProcCB));
 
             // 置き換えのときは、今の HDR を作業用テクスチャへコピーして退避し、それを読みながら HDR へ書き戻す (同じテクスチャを読みながら書けないため)。
@@ -395,7 +405,7 @@ void ExecuteCustomHdrPass(RenderViewInputs& ctx, uint32_t customIndex)
         // (1) 入力の縮小コピー。ビューポート (描画する範囲) を縮小後の大きさに設定し、全画面を読んで小さく書く。
         // 入力の縮小コピー。UV は 0..1 のまま全画面を読み、小さいビューポートへ書く。
         const PostProcCB postData =
-            MakeCustomPostProcCB(custom, ctx.time, reducedW, reducedH, uvScaleX, uvScaleY, 0, iterations);
+            MakeCustomPostProcCB(custom, {ctx.time, reducedW, reducedH, uvScaleX, uvScaleY, 0, iterations});
         resources.Update(h.postprocCB, &postData, sizeof(PostProcCB));
         r.SetRenderTarget(scratchA, resources);
         r.SetViewport(0, 0, reducedW, reducedH);
@@ -407,7 +417,7 @@ void ExecuteCustomHdrPass(RenderViewInputs& ctx, uint32_t customIndex)
     for (int i = 0; i < iterations; ++i) {
         const auto target = (source == scratchA) ? scratchB : scratchA;
         const PostProcCB postData =
-            MakeCustomPostProcCB(custom, ctx.time, reducedW, reducedH, uvScaleX, uvScaleY, i, iterations);
+            MakeCustomPostProcCB(custom, {ctx.time, reducedW, reducedH, uvScaleX, uvScaleY, i, iterations});
         resources.Update(h.postprocCB, &postData, sizeof(PostProcCB));
 
         r.SetRenderTarget(target, resources);

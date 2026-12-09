@@ -87,6 +87,14 @@ struct GpuGeometryIndexedArguments {
 };
 static_assert(sizeof(GpuGeometryIndexedArguments) == kGpuGeometryIndexedArgumentStride);
 
+/// @brief 選択の入力一式 (ビュー・候補・共有バッファの容量)。
+struct GpuGeometrySelectionInput {
+    const GpuGeometrySelectionView& view;  ///< 投影とカメラの係数。
+    std::span<const GpuGeometryCandidate> candidates;  ///< 同一 VB / IB batch の候補。配列順を引数出力にも維持する。
+    uint32_t indexCapacityElements = 0;  ///< 共有 index buffer の有効 index 数。
+    uint32_t vertexCapacityElements = 0;  ///< 共有 vertex buffer の有効 vertex 数。
+};
+
 /// @brief Prepare が Dispatch した候補数と GPU 出力を返す。
 /// @note Handles はこの service の frame pool が所有し、GPU が参照中の frame を越えて保持される。
 struct GpuGeometryDispatch {
@@ -113,20 +121,16 @@ public:
 
     /// @brief 1 つの view/batch の候補を検査し、GPU へ選択と間接引数生成を記録する。
     /// @return Dispatch を記録できた場合は true。入力・容量・backend・資源が無効なら false。
-    /// @param[in] candidates 同一 VB / IB batch の候補。配列順を引数出力にも維持する。
-    /// @param[in] indexCapacityElements 共有 index buffer の有効 index 数。
-    /// @param[in] vertexCapacityElements 共有 vertex buffer の有効 vertex 数。
+    /// @param[in] input ビュー・候補 (同一 VB / IB batch。配列順を引数出力にも維持する)・共有 index / vertex buffer の有効要素数。
     /// @param[out] out 成功時だけ更新する Dispatch 出力。
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/indirect-drawing - ExecuteIndirect argument records.
     [[nodiscard]] FBZZ_GRAPHICS_API bool Prepare(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources,
-        const GpuGeometrySelectionView& view, std::span<const GpuGeometryCandidate> candidates,
-        uint32_t indexCapacityElements, uint32_t vertexCapacityElements, GpuGeometryDispatch& out);
+        const GpuGeometrySelectionInput& input, GpuGeometryDispatch& out);
 
     /// @brief 入力のアップロードを記録し、選択用のコンピュート要求を compute へ構築する。|/// @note 呼び出し側は出力を使って描く前に compute を提出すること。
     /// @return 要求を準備できたときだけ true で out を更新する。ネイティブ側が Dispatch を拒否した場合は直接描画へ戻すこと。
     [[nodiscard]] FBZZ_GRAPHICS_API bool PrepareDispatch(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources,
-        const GpuGeometrySelectionView& view, std::span<const GpuGeometryCandidate> candidates,
-        uint32_t indexCapacityElements, uint32_t vertexCapacityElements, ComputeCall& compute, GpuGeometryDispatch& out);
+        const GpuGeometrySelectionInput& input, ComputeCall& compute, GpuGeometryDispatch& out);
 
     /// @brief service が保持する GPU buffer pool を解放する。
     /// @note 呼び出し側が明示的に資源を返すための入口。登録先の Manager と同じときだけ ReleaseResources と同じ処理をする。

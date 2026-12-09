@@ -50,28 +50,9 @@ public:
             return;
         }
         capture.nodes.reserve((std::min)(static_cast<size_t>(limit), static_cast<size_t>(capture.totalNodes)));
-        const auto inRange = [&request](uint32_t depth) { return depth >= request.minDepth && depth <= request.maxDepth; };
         if (!request.selectedOnly) {
-            const auto appendTree = [&](const Tree& tree, RenderBvhDebugPartition partition) {
-                for (uint32_t index = 0; index < tree.nodes.size();) {
-                    if (capture.examinedNodes == limit) {
-                        capture.truncated = true;
-                        return;
-                    }
-                    ++capture.examinedNodes;
-                    const uint32_t depth = NodeDepth(tree, index);
-                    if (inRange(depth)) {
-                        if (capture.nodes.size() == limit) {
-                            capture.truncated = true;
-                            return;
-                        }
-                        capture.nodes.push_back(DebugNode(tree, partition, index));
-                    }
-                    index = depth >= request.maxDepth ? tree.nodes[index].escape : index + 1;
-                }
-            };
-            appendTree(m_index.StaticTree(), RenderBvhDebugPartition::STATIC);
-            appendTree(m_index.DynamicTree(), RenderBvhDebugPartition::DYNAMIC);
+            AppendTree(request, capture, limit, m_index.StaticTree(), RenderBvhDebugPartition::STATIC);
+            AppendTree(request, capture, limit, m_index.DynamicTree(), RenderBvhDebugPartition::DYNAMIC);
         }
         if (request.sourceIndex == RenderMeshSpatialIndex::NO_INDEX) {
             return;
@@ -90,29 +71,9 @@ public:
             const auto partition = entry.source.dynamic ? RenderBvhDebugPartition::DYNAMIC : RenderBvhDebugPartition::STATIC;
             const auto& tree = entry.source.dynamic ? m_index.DynamicTree() : m_index.StaticTree();
             if (request.selectedOnly) {
-                for (uint32_t index = entry.leaf; index != RenderMeshSpatialIndex::NO_INDEX; index = tree.nodes[index].parent) {
-                    if (capture.examinedNodes == limit) {
-                        capture.truncated = true;
-                        break;
-                    }
-                    ++capture.examinedNodes;
-                    if (!inRange(NodeDepth(tree, index)) || CapturedNode(capture, partition, index)) {
-                        continue;
-                    }
-                    if (capture.nodes.size() == limit) {
-                        capture.truncated = true;
-                        continue;
-                    }
-                    auto node = DebugNode(tree, partition, index);
-                    node.selectedPath = true;
-                    capture.nodes.insert(std::lower_bound(capture.nodes.begin(), capture.nodes.end(), node, DebugNodeLess), node);
-                }
+                AddPathToRoot(request, capture, limit, tree, partition, entry.leaf);
             } else {
-                for (auto& node : capture.nodes) {
-                    if (node.partition == partition && entry.leaf >= node.nodeIndex && entry.leaf < tree.nodes[node.nodeIndex].escape) {
-                        node.selectedPath = true;
-                    }
-                }
+                MarkCoveringNodes(capture, tree, partition, entry.leaf);
             }
         }
         capture.selectedLookupTruncated = selectionLimit < m_index.Entries().size();
@@ -121,6 +82,67 @@ public:
 
 private:
     using Tree = RenderMeshSpatialIndex::Tree;
+
+    static bool InDepthRange(const RenderBvhDebugRequest& request, uint32_t depth)
+    {
+        return depth >= request.minDepth && depth <= request.maxDepth;
+    }
+
+    /// @brief 1 本の木を前順で走査し、深さの範囲内の節点を上限 limit まで capture へ足す。上限に達したら truncated を立てて止める。
+    void AppendTree(const RenderBvhDebugRequest& request, RenderBvhDebugSnapshot& capture, uint32_t limit,
+        const Tree& tree, RenderBvhDebugPartition partition) const
+    {
+        for (uint32_t index = 0; index < tree.nodes.size();) {
+            if (capture.examinedNodes == limit) {
+                capture.truncated = true;
+                return;
+            }
+            ++capture.examinedNodes;
+            const uint32_t depth = NodeDepth(tree, index);
+            if (InDepthRange(request, depth)) {
+                if (capture.nodes.size() == limit) {
+                    capture.truncated = true;
+                    return;
+                }
+                capture.nodes.push_back(DebugNode(tree, partition, index));
+            }
+            index = depth >= request.maxDepth ? tree.nodes[index].escape : index + 1;
+        }
+    }
+
+    /// @brief 選択した葉から根までの経路の節点を、まだ無いものだけ並び順を保って足し、selectedPath を立てる。
+    void AddPathToRoot(const RenderBvhDebugRequest& request, RenderBvhDebugSnapshot& capture, uint32_t limit,
+        const Tree& tree, RenderBvhDebugPartition partition, uint32_t leaf) const
+    {
+        for (uint32_t index = leaf; index != RenderMeshSpatialIndex::NO_INDEX; index = tree.nodes[index].parent) {
+            if (capture.examinedNodes == limit) {
+                capture.truncated = true;
+                break;
+            }
+            ++capture.examinedNodes;
+            if (!InDepthRange(request, NodeDepth(tree, index)) || CapturedNode(capture, partition, index)) {
+                continue;
+            }
+            if (capture.nodes.size() == limit) {
+                capture.truncated = true;
+                continue;
+            }
+            auto node = DebugNode(tree, partition, index);
+            node.selectedPath = true;
+            capture.nodes.insert(std::lower_bound(capture.nodes.begin(), capture.nodes.end(), node, DebugNodeLess), node);
+        }
+    }
+
+    /// @brief すでに取り出した節点のうち、選択した葉を含むもの (葉が節点の範囲に入るもの) に selectedPath を立てる。
+    static void MarkCoveringNodes(RenderBvhDebugSnapshot& capture, const Tree& tree,
+        RenderBvhDebugPartition partition, uint32_t leaf)
+    {
+        for (auto& node : capture.nodes) {
+            if (node.partition == partition && leaf >= node.nodeIndex && leaf < tree.nodes[node.nodeIndex].escape) {
+                node.selectedPath = true;
+            }
+        }
+    }
 
     static bool DebugNodeLess(const RenderBvhDebugNode& a, const RenderBvhDebugNode& b)
     {

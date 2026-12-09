@@ -200,27 +200,27 @@ TEST_F(GpuGeometrySelectionTest, DispatchesOrderedIndexedArgumentsAndCullsOutsid
     untouched.indirectArgumentOffset = 0x5678u;
     auto malformed = m_candidates[0];
     malformed.lods[1].startIndex = std::numeric_limits<uint32_t>::max();
-    EXPECT_FALSE(m_selection.Prepare(device, device, resources, m_view,
-        std::span<const renderer::GpuGeometryCandidate>(&malformed, 1), 6, 6, untouched));
+    EXPECT_FALSE(m_selection.Prepare(device, device, resources,
+        {m_view, std::span<const renderer::GpuGeometryCandidate>(&malformed, 1), 6, 6}, untouched));
     EXPECT_EQ(untouched.candidateCount, 0x1234u);
     EXPECT_EQ(untouched.indirectArgumentOffset, 0x5678u);
 
     // DX12 はフレーム外のディスパッチを拒否する。失敗後も呼び出し側の代替出力が保たれることを確認する。
-    EXPECT_FALSE(m_selection.Prepare(device, device, resources, m_view, m_candidates, 6, 6, untouched));
+    EXPECT_FALSE(m_selection.Prepare(device, device, resources, {m_view, m_candidates, 6, 6}, untouched));
     EXPECT_EQ(untouched.candidateCount, 0x1234u);
     EXPECT_EQ(untouched.indirectArgumentOffset, 0x5678u);
 
     resources.Lifetime().AdvanceFrame();
     device.BeginFrame();
     renderer::GpuGeometryDispatch dispatch;
-    ASSERT_TRUE(m_selection.Prepare(device, device, resources, m_view, m_candidates, 6, 6, dispatch));
+    ASSERT_TRUE(m_selection.Prepare(device, device, resources, {m_view, m_candidates, 6, 6}, dispatch));
     ASSERT_TRUE(dispatch.decisions.IsValid() && dispatch.indirectArguments.IsValid());
     EXPECT_EQ(dispatch.candidateCount, 3u);
     EXPECT_EQ(dispatch.indirectArgumentOffset, 0u);
 
     renderer::GpuGeometrySelectionView secondView = m_view;
     renderer::GpuGeometryDispatch secondDispatch;
-    ASSERT_TRUE(m_selection.Prepare(device, device, resources, secondView, m_candidates, 6, 6, secondDispatch));
+    ASSERT_TRUE(m_selection.Prepare(device, device, resources, {secondView, m_candidates, 6, 6}, secondDispatch));
     EXPECT_NE(dispatch.indirectArguments, secondDispatch.indirectArguments);
     EXPECT_NE(dispatch.decisions, secondDispatch.decisions);
 
@@ -529,7 +529,7 @@ TEST_F(GpuGeometrySelectionTest, MeshShaderMatchesGpuSelectedIndexedLodAndInstan
     resources.Lifetime().AdvanceFrame();
     device.BeginFrame();
     renderer::GpuGeometryDispatch dispatch;
-    ASSERT_TRUE(m_selection.Prepare(device, device, resources, m_view, m_candidates, 6, 6, dispatch));
+    ASSERT_TRUE(m_selection.Prepare(device, device, resources, {m_view, m_candidates, 6, 6}, dispatch));
     device.SetRenderTarget(m_target, resources);
     device.Clear({0.0f, 0.0f, 0.0f, 1.0f});
     renderer::DrawCall indexed;
@@ -581,7 +581,7 @@ TEST_F(GpuGeometrySelectionTest, ResourceManagerSwitchAndResourceFailurePreserve
     originalResources.Lifetime().AdvanceFrame();
     device.BeginFrame();
     renderer::GpuGeometryDispatch originalDispatch;
-    ASSERT_TRUE(m_selection.Prepare(device, device, originalResources, m_view, m_candidates, 6, 6, originalDispatch));
+    ASSERT_TRUE(m_selection.Prepare(device, device, originalResources, {m_view, m_candidates, 6, 6}, originalDispatch));
     device.SetRenderTarget({}, originalResources);
     device.EndFrame();
 
@@ -590,7 +590,7 @@ TEST_F(GpuGeometrySelectionTest, ResourceManagerSwitchAndResourceFailurePreserve
     untouched.candidateCount = 0x4321u;
     untouched.indirectArgumentOffset = 0x8765u;
     g_rejectGeometrySelectionShader = true;
-    EXPECT_FALSE(m_selection.Prepare(device, device, alternateResources, m_view, m_candidates, 6, 6, untouched));
+    EXPECT_FALSE(m_selection.Prepare(device, device, alternateResources, {m_view, m_candidates, 6, 6}, untouched));
     EXPECT_EQ(untouched.candidateCount, 0x4321u);
     EXPECT_EQ(untouched.indirectArgumentOffset, 0x8765u);
     g_rejectGeometrySelectionShader = false;
@@ -598,12 +598,11 @@ TEST_F(GpuGeometrySelectionTest, ResourceManagerSwitchAndResourceFailurePreserve
     alternateResources.Lifetime().AdvanceFrame();
     device.BeginFrame();
     renderer::GpuGeometryDispatch alternateDispatch;
-    ASSERT_TRUE(m_selection.Prepare(device, device, alternateResources, m_view, m_candidates, 6, 6, alternateDispatch));
+    ASSERT_TRUE(m_selection.Prepare(device, device, alternateResources, {m_view, m_candidates, 6, 6}, alternateDispatch));
     ASSERT_TRUE(alternateDispatch.indirectArguments.IsValid());
     m_selection.Release(originalResources);
     renderer::GpuGeometryDispatch afterWrongOwnerRelease;
-    ASSERT_TRUE(m_selection.Prepare(device, device, alternateResources, m_view, m_candidates, 6, 6,
-        afterWrongOwnerRelease));
+    ASSERT_TRUE(m_selection.Prepare(device, device, alternateResources, {m_view, m_candidates, 6, 6}, afterWrongOwnerRelease));
     EXPECT_TRUE(afterWrongOwnerRelease.indirectArguments.IsValid());
     device.SetRenderTarget({}, alternateResources);
     device.EndFrame();

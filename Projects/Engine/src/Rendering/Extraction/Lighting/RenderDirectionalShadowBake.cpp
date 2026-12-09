@@ -502,8 +502,8 @@ bool BakeOutsideFrame(renderer::IRenderer& renderer, renderer::ResourceManager& 
     renderer.WaitForCpuFrame();
     renderer.CancelCpuFrame();
     renderer.BeginCpuFrame(frameCount);
-    const bool baked = renderer::BakeDirectionalStaticShadow(renderer, resources, snapshot, expected.coverage,
-        expected.lightDirection, expected.resolution, expected.cullingMask, data);
+    const bool baked = renderer::BakeDirectionalStaticShadow(renderer, resources, snapshot,
+        {expected.coverage, expected.lightDirection, expected.resolution, expected.cullingMask}, data);
     renderer.WaitForCpuFrame();
     renderer.CancelCpuFrame();
     renderer.BeginCpuFrame(frameCount);
@@ -682,7 +682,7 @@ void PrepareDirectionalShadowBakeForRender(RenderViewInputs& context, EntityID l
             continue;
         }
         if (renderer::PrepareDirectionalShadowBakeView(context.resources, entry.data, entry.texture.Get(),
-            sceneBounds, direction, context.cullingMask, shadowBias, shadows, context.directionalShadowBake)) {
+            {sceneBounds, direction, context.cullingMask, shadowBias}, shadows, context.directionalShadowBake)) {
             return;
         }
     }

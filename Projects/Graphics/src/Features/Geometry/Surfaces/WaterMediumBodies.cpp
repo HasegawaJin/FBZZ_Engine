@@ -121,6 +121,13 @@ namespace {
 
 }
 
+/// @brief 渡した値 (スカラーまたはベクトル・行列) がすべて有限かを返す。
+template<class... Values>
+[[nodiscard]] bool AllFinite(const Values&... values)
+{
+    return (IsFinite(values) && ...);
+}
+
 /// @brief 水中描画向けの検索境界と GPU 定数を作れる水域か確認する。
 /// @param[in] input 水域の境界、変換と光学パラメーター。
 /// @return パックに使う値が有限で、境界と距離の範囲が成立する場合は true。
@@ -128,52 +135,30 @@ namespace {
 {
     // 水域の情報が、水中の描画のための検索範囲と、GPU の定数を作れる内容かを確かめる。数値がすべて有限で、範囲や距離が成り立つときだけ真を返す。
     const WaterMediumInput& medium = input.medium;
-    // 空間グリッド (検索用の格子) に登録するため、ワールドの XZ の両方向に幅が要る。
-    // 空間グリッドに登録するには、ワールド XZ の両方向に幅が必要になる。
     const auto& worldBounds = medium.worldBoundsXZ;
-    const bool validWorldBounds = IsFinite(worldBounds)
-        && worldBounds.z > worldBounds.x && worldBounds.w > worldBounds.y;
-    if (!validWorldBounds || !IsFinite(medium.worldToLocalRows)) {
+    // 数値がすべて有限か。ワールド境界・変換、GPU の表に入れる光の吸収・散乱の係数、水深、水面形状 (変換・ローカルの箱・波による変位の余白) を一度に確かめる。
+    const bool allFinite = AllFinite(worldBounds, medium.worldToLocalRows, medium.absorptionPhaseG, medium.scatteringLight,
+        medium.surfaceY, medium.bottomY, medium.depthLimit, medium.maxDistance, medium.transitionDepth,
+        medium.causticsIntensity, medium.distortion, medium.localHalfExtent, input.constants.worldMatrix,
+        input.aabbMin, input.aabbMax, input.margin.horizontal, input.margin.vertical);
+    if (!allFinite) {
         return false;
     }
-
-    // GPU の表に入れる、光の吸収・散乱の係数と、水深の値が有限かを確かめる。
-    // GPU テーブルに格納する光学係数と水深の値が有限か確かめる。
-    if (!IsFinite(medium.absorptionPhaseG) || !IsFinite(medium.scatteringLight)) {
+    // 空間グリッド (検索用の格子) に登録するため、ワールドの XZ の両方向に幅が要る。
+    if (!(worldBounds.z > worldBounds.x && worldBounds.w > worldBounds.y)) {
         return false;
     }
-    const bool finiteDepthRange = IsFinite(medium.surfaceY) && IsFinite(medium.bottomY)
-        && IsFinite(medium.depthLimit) && IsFinite(medium.maxDistance) && IsFinite(medium.transitionDepth);
-    if (!finiteDepthRange || !IsFinite(medium.causticsIntensity) || !IsFinite(medium.distortion)) {
-        return false;
-    }
-
-    // 水面の形から検索範囲を作るので、変換・ローカルの箱・波による変位の余白が正しいかを確かめる。
-    // 水面形状から検索境界を作るため、変換とローカル境界、変位の余白を確認する。
-    const bool finiteSurfaceGeometry = IsFinite(medium.localHalfExtent) && IsFinite(input.constants.worldMatrix)
-        && IsFinite(input.aabbMin) && IsFinite(input.aabbMax);
-    if (!finiteSurfaceGeometry) {
-        return false;
-    }
-    const bool validMargins = IsFinite(input.margin.horizontal) && IsFinite(input.margin.vertical)
-        && input.margin.horizontal >= 0.0f && input.margin.vertical >= 0.0f;
-    if (!validMargins) {
-        return false;
-    }
+    // 余白は 0 以上、ローカルの箱は最小 <= 最大、水深・距離・半幅は成り立つ範囲。
+    const bool validMargins = input.margin.horizontal >= 0.0f && input.margin.vertical >= 0.0f;
     const bool orderedLocalBounds = input.aabbMin.x <= input.aabbMax.x && input.aabbMin.y <= input.aabbMax.y
         && input.aabbMin.z <= input.aabbMax.z;
-    if (!orderedLocalBounds) {
-        return false;
-    }
-
     const bool validDepthRange = medium.depthLimit >= 0.0f && medium.bottomY <= medium.surfaceY + 1.0e-3f
-        && medium.maxDistance >= 0.0f;
-    if (!validDepthRange || medium.localHalfExtent.x < 0.0f || medium.localHalfExtent.y < 0.0f) {
+        && medium.maxDistance >= 0.0f && medium.localHalfExtent.x >= 0.0f && medium.localHalfExtent.y >= 0.0f;
+    if (!validMargins || !orderedLocalBounds || !validDepthRange) {
         return false;
     }
 
     // 端の値が有限でも、その差 (格子のセルの幅を求めるのに使う) が桁あふれして無限になることがある。差も確かめる。
-    // 端点が有限でも、グリッドのセル幅を求める差分がオーバーフローする場合がある。
     return IsFinite(worldBounds.z - worldBounds.x) && IsFinite(worldBounds.w - worldBounds.y);
 }
 

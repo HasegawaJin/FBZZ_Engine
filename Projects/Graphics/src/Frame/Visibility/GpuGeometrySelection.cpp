@@ -85,6 +85,53 @@ bool ValidateView(const GpuGeometrySelectionView& view)
         && (orthographicFlag == 0.0f || orthographicPixelsPerWorld > 0.0f);
 }
 
+bool ValidateLodRange(const GpuGeometryLodRange& lod, float previousCellSize, bool first,
+    uint32_t indexCapacityElements, uint32_t vertexCapacityElements)
+{
+    // LOD 1 つの範囲を検証する。32 ビットの足し算が溢れないよう、終端は 64 ビットで計算する。
+    const uint64_t indexEnd = static_cast<uint64_t>(lod.startIndex) + lod.indexCount;
+    const uint64_t vertexEnd = static_cast<uint64_t>(static_cast<uint32_t>(lod.baseVertex))
+        + lod.vertexCount;
+    // 生成する間接引数が三角形の単位に揃い、二つの共有バッファに収まることを確かめる。
+    const bool validIndexRange = lod.indexCount != 0 && lod.indexCount % 3u == 0
+        && indexEnd <= indexCapacityElements;
+    const bool validVertexRange = lod.baseVertex >= 0 && lod.vertexCount != 0
+        && vertexEnd <= vertexCapacityElements;
+    if (!validIndexRange || !validVertexRange) {
+        return false;
+    }
+    // 同じ候補内の LOD はセル幅の小さい順に並び、GPU が選択順をたどれる必要がある。
+    if (!math::IsFinite(lod.cellSizeWorld) || lod.cellSizeWorld <= 0.0f) {
+        return false;
+    }
+    return first || lod.cellSizeWorld >= previousCellSize;
+}
+
+bool ValidateCandidate(const GpuGeometryCandidate& candidate, uint32_t indexCapacityElements, uint32_t vertexCapacityElements)
+{
+    // LOD 数は 1 以上で、固定長の配列の大きさ以内。
+    if (candidate.lodCount == 0 || candidate.lodCount > kGpuGeometryMaxLods) {
+        return false;
+    }
+    // ワールド空間の AABB (軸並行の箱) が有限で、最小点が最大点を超えていないこと。
+    for (uint32_t axis = 0; axis < 3; ++axis) {
+        if (!math::IsFinite(candidate.boundsMin[axis]) || !math::IsFinite(candidate.boundsMax[axis])
+            || candidate.boundsMin[axis] > candidate.boundsMax[axis]) {
+            return false;
+        }
+    }
+    // 各 LOD の範囲を検証する。LOD は細かいもの (0) から粗いものの順に並ぶ。
+    float previousCellSize = 0.0f;
+    for (uint32_t lodIndex = 0; lodIndex < candidate.lodCount; ++lodIndex) {
+        const GpuGeometryLodRange& lod = candidate.lods[lodIndex];
+        if (!ValidateLodRange(lod, previousCellSize, lodIndex == 0, indexCapacityElements, vertexCapacityElements)) {
+            return false;
+        }
+        previousCellSize = lod.cellSizeWorld;
+    }
+    return true;
+}
+
 bool ValidateCandidates(std::span<const GpuGeometryCandidate> candidates,
     uint32_t indexCapacityElements, uint32_t vertexCapacityElements)
 {
@@ -106,50 +153,9 @@ bool ValidateCandidates(std::span<const GpuGeometryCandidate> candidates,
     }
 
     // 候補を 1 つずつ検証する。
-    for (const GpuGeometryCandidate& candidate : candidates) {
-        // LOD 数は 1 以上で、固定長の配列の大きさ以内。
-        if (candidate.lodCount == 0 || candidate.lodCount > kGpuGeometryMaxLods) {
-            return false;
-        }
-        // ワールド空間の AABB (軸並行の箱) が有限で、最小点が最大点を超えていないこと。
-        for (uint32_t axis = 0; axis < 3; ++axis) {
-            if (!math::IsFinite(candidate.boundsMin[axis]) || !math::IsFinite(candidate.boundsMax[axis])
-                || candidate.boundsMin[axis] > candidate.boundsMax[axis]) {
-                return false;
-            }
-        }
-
-        // 各 LOD の範囲を検証する。LOD は細かいもの (0) から粗いものの順に並ぶ。
-        float previousCellSize = 0.0f;
-        for (uint32_t lodIndex = 0; lodIndex < candidate.lodCount; ++lodIndex) {
-            const GpuGeometryLodRange& lod = candidate.lods[lodIndex];
-            // 32 ビットの足し算が溢れないよう、終端は 64 ビットで計算する。
-            const uint64_t indexEnd = static_cast<uint64_t>(lod.startIndex) + lod.indexCount;
-            const uint64_t vertexEnd = static_cast<uint64_t>(static_cast<uint32_t>(lod.baseVertex))
-                + lod.vertexCount;
-            // 生成する間接引数が三角形の単位に揃い、二つの共有バッファに収まることを確かめる。
-            const bool validIndexRange = lod.indexCount != 0 && lod.indexCount % 3u == 0
-                && indexEnd <= indexCapacityElements;
-            if (!validIndexRange) {
-                return false;
-            }
-            const bool validVertexRange = lod.baseVertex >= 0 && lod.vertexCount != 0
-                && vertexEnd <= vertexCapacityElements;
-            if (!validVertexRange) {
-                return false;
-            }
-
-            // 同じ候補内の LOD はセル幅の小さい順に並び、GPU が選択順をたどれる必要がある。
-            if (!math::IsFinite(lod.cellSizeWorld) || lod.cellSizeWorld <= 0.0f) {
-                return false;
-            }
-            if (lodIndex != 0 && lod.cellSizeWorld < previousCellSize) {
-                return false;
-            }
-            previousCellSize = lod.cellSizeWorld;
-        }
-    }
-    return true;
+    return std::all_of(candidates.begin(), candidates.end(), [&](const GpuGeometryCandidate& candidate) {
+        return ValidateCandidate(candidate, indexCapacityElements, vertexCapacityElements);
+    });
 }
 
 /// GPU が書き込める (UAV を持つ) 構造化バッファの貸し出し置き場。
@@ -300,15 +306,13 @@ void GpuGeometrySelection::ReleaseResources(ResourceManager& resources)
 }
 
 bool GpuGeometrySelection::Prepare(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources,
-    const GpuGeometrySelectionView& view, std::span<const GpuGeometryCandidate> candidates,
-    uint32_t indexCapacityElements, uint32_t vertexCapacityElements, GpuGeometryDispatch& out)
+    const GpuGeometrySelectionInput& input, GpuGeometryDispatch& out)
 {
     // 選択処理を準備してすぐに Dispatch (コンピュートシェーダーの実行を GPU に依頼) する。成功すると out に結果バッファの情報が入る。
     // 準備 (PrepareDispatch) と実行 (TryDispatch) のどちらかが失敗したら false を返し、out は変えない。
     ComputeCall compute;
     GpuGeometryDispatch prepared;
-    if (!PrepareDispatch(commands, info, resources, view, candidates, indexCapacityElements, vertexCapacityElements,
-        compute, prepared) || !commands.TryDispatch(compute, resources)) {
+    if (!PrepareDispatch(commands, info, resources, input, compute, prepared) || !commands.TryDispatch(compute, resources)) {
         return false;
     }
     out = prepared;
@@ -316,9 +320,9 @@ bool GpuGeometrySelection::Prepare(IRenderContext& commands, const IRendererInfo
 }
 
 bool GpuGeometrySelection::PrepareDispatch(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources,
-    const GpuGeometrySelectionView& view, std::span<const GpuGeometryCandidate> candidates,
-    uint32_t indexCapacityElements, uint32_t vertexCapacityElements, ComputeCall& compute, GpuGeometryDispatch& out)
+    const GpuGeometrySelectionInput& input, ComputeCall& compute, GpuGeometryDispatch& out)
 {
+    const auto& [view, candidates, indexCapacityElements, vertexCapacityElements] = input;
     // 選択処理の準備だけ行い、実行内容 (ComputeCall) を compute に返す。実行は呼び出し側 (別の Dispatch とまとめて出したいとき) に任せる。
     // 流れ: 入力の検証 → シェーダーの読み込み → 4 つのバッファを借りる → 大きさの確認 → 候補とビューを GPU バッファへコピー → ComputeCall の組み立て。
 

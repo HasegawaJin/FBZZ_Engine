@@ -258,6 +258,43 @@ struct ShadowPassRun {
         DrawTiles(useHiZ ? ShadowTilePhase::INSTANCES : ShadowTilePhase::ALL);
     }
 };
+/// @brief 静的な影 (ベイク済みの深度と静的キャッシュ) の使い方。
+struct StaticShadowInputs {
+    size_t bakedCascadeIndex = SIZE_MAX;  ///< ベイク済みの深度を書き戻すカスケード。使わないときは SIZE_MAX。
+    uint32_t bakedCascadeBit = 0;  ///< ベイク済みの静的メッシュを含むカスケードのビット。
+    ResourceHandle<RenderTargetTag> cacheAtlas;  ///< 静的キャッシュのアトラス。
+    ResourceHandle<TextureTag> staticDepth;  ///< 静的キャッシュの深度テクスチャ。使えなければ空。
+};
+
+/// @brief ベイク済みの深度と静的キャッシュを、このフレームに使えるかを判定する。使えなければ静的キャッシュのカスケードを空にする。
+StaticShadowInputs ResolveStaticShadowInputs(RenderViewInputs& ctx, ResourceHandle<RenderTargetTag> shadowAtlas,
+    bool needDirectional, int cascadeCount)
+{
+    auto& resources = ctx.resources;
+    auto& h = ctx.handles;
+    StaticShadowInputs inputs;
+    // ベイク済みの方向光の影 (静的メッシュを事前に描いた深度) の情報。最も遠いカスケードに使う。
+    const auto& baked = ctx.directionalShadowBake;
+    // ベイク済みの深度を最も遠いカスケードへ書き戻して使えるか。カスケードが 2 つ以上あり、深度・復元用シェーダー・復元用 PSO・物体定数バッファーがそろっているときだけ true。
+    const bool restoreStaticDepth = needDirectional && cascadeCount > 1 && resources.Get(baked.depth)
+        && resources.Get(baked.restoreShader) && resources.Get(baked.restorePipeline) && resources.Get(h.objectCB);
+    inputs.bakedCascadeIndex = restoreStaticDepth ? static_cast<size_t>(cascadeCount - 1) : SIZE_MAX;
+    inputs.bakedCascadeBit = restoreStaticDepth && baked.includesStaticMeshes ? (1u << inputs.bakedCascadeIndex) : 0u;
+    // 静的な影のキャッシュ (動かない物体の影を毎フレーム描き直さずに済ませる仕組み)。
+    auto& cache = ctx.staticShadowCache;
+    inputs.cacheAtlas = cache.atlas.IsValid() ? ctx.Res().Target(resname::STATIC_SHADOW_MAP) : ResourceHandle<RenderTargetTag>{};
+    inputs.staticDepth = inputs.cacheAtlas.IsValid() && inputs.cacheAtlas == cache.atlas && inputs.cacheAtlas != shadowAtlas
+        ? resources.RenderTargets().GetDepthTexture(inputs.cacheAtlas) : ResourceHandle<TextureTag>{};
+    // 静的キャッシュを使えるか。キャッシュするカスケードがあり、必要なテクスチャ・シェーダー・定数バッファーがそろっていて、
+    // GPU が深度の領域クリア (depthRegionClear) に対応しているときだけ true。
+    const bool useStaticCache = needDirectional && cache.cascadeMask != 0 && resources.Get(inputs.staticDepth)
+        && resources.Get(h.depthCopyShader) && resources.Get(h.shadowShader) && resources.Get(h.defaultPSO)
+        && resources.Get(h.frameCB) && resources.Get(h.objectCB) && ctx.info.GetCapabilities().depthRegionClear;
+    if (!useStaticCache) {
+        cache.cascadeMask = 0;
+    }
+    return inputs;
+}
 } // namespace
 
 void ExecuteShadowPass(RenderViewInputs& ctx, RenderPassOutputs& out)
@@ -305,27 +342,11 @@ void ExecuteShadowPass(RenderViewInputs& ctx, RenderPassOutputs& out)
     }
 
     const uint32_t directionalUpdateMask = needDirectional ? updateMask : 0;
-    // 復元資源が失効していれば同じ投影に全キャスターを再描画する。
-    // ベイク済みの方向光の影 (静的メッシュを事前に描いた深度) の情報。最も遠いカスケードに使う。
-    const auto& baked = ctx.directionalShadowBake;
-    // ベイク済みの深度を最も遠いカスケードへ書き戻して使えるか。カスケードが 2 つ以上あり、深度・復元用シェーダー・復元用 PSO・物体定数バッファーがそろっているときだけ true。
-    const bool restoreStaticDepth = needDirectional && cascadeCount > 1 && resources.Get(baked.depth)
-        && resources.Get(baked.restoreShader) && resources.Get(baked.restorePipeline) && resources.Get(ctx.handles.objectCB);
-    const size_t bakedCascadeIndex = restoreStaticDepth ? static_cast<size_t>(cascadeCount - 1) : SIZE_MAX;
-    const uint32_t bakedCascadeBit = restoreStaticDepth && baked.includesStaticMeshes ? (1u << bakedCascadeIndex) : 0u;
-    // 静的な影のキャッシュ (動かない物体の影を毎フレーム描き直さずに済ませる仕組み)。
-    auto& cache = ctx.staticShadowCache;
-    const auto cacheAtlas = cache.atlas.IsValid() ? ctx.Res().Target(resname::STATIC_SHADOW_MAP) : ResourceHandle<RenderTargetTag>{};
-    const auto staticDepth = cacheAtlas.IsValid() && cacheAtlas == cache.atlas && cacheAtlas != shadowAtlas
-        ? resources.RenderTargets().GetDepthTexture(cacheAtlas) : ResourceHandle<TextureTag>{};
-    // 静的キャッシュを使えるか。キャッシュするカスケードがあり、必要なテクスチャ・シェーダー・定数バッファーがそろっていて、
-    // GPU が深度の領域クリア (depthRegionClear) に対応しているときだけ true。
-    const bool useStaticCache = needDirectional && cache.cascadeMask != 0 && resources.Get(staticDepth)
-        && resources.Get(h.depthCopyShader) && resources.Get(h.shadowShader) && resources.Get(h.defaultPSO)
-        && resources.Get(h.frameCB) && resources.Get(h.objectCB) && ctx.info.GetCapabilities().depthRegionClear;
-    if (!useStaticCache) {
-        cache.cascadeMask = 0;
-    }
+    const auto staticInputs = ResolveStaticShadowInputs(ctx, shadowAtlas, needDirectional, cascadeCount);
+    const auto cacheAtlas = staticInputs.cacheAtlas;
+    const auto staticDepth = staticInputs.staticDepth;
+    const size_t bakedCascadeIndex = staticInputs.bakedCascadeIndex;
+    const uint32_t bakedCascadeBit = staticInputs.bakedCascadeBit;
 
     // caster の収集はフレームに 1 回だけ
     // シーン走査・GetComponent・bounds 計算・ソートはカスケード間で共有できる。カスケード

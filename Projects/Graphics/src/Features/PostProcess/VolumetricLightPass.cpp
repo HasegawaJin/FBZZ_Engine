@@ -51,6 +51,174 @@ struct VolumetricLightResources final : IGpuResourceOwner {
     }
 };
 
+/// 体積光の種類の判定結果。
+struct LightKinds {
+    bool sharedPlanned; ///< 共有の水域の媒質 (光学的に有効なもの) が計画されているか。
+    bool air;           ///< 空気中の光 (シャドウマップが使えるとき)。
+    bool water;         ///< 水中の光 (水域の媒質が有効なとき)。
+};
+
+/// @brief 光の種類を判定する。
+LightKinds ResolveLightKinds(RenderViewInputs& ctx)
+{
+    const bool sharedPlanned = ctx.renderInputs && HasOpticalWaterMedium(*ctx.renderInputs);
+    const bool submerged = UsesOpticalUnderwater(ctx.Environment().underwater);
+    const bool airLight = !submerged && ctx.settings.shadowEnabled && ctx.settings.IsPassEnabled("Shadow")
+        && ctx.Res().Target(resname::SHADOW_MAP).IsValid();
+    const bool waterLight = IsWaterMediumActive(ctx) && IsWaterInterfaceActive(ctx)
+        && (sharedPlanned ? HasOpticalWaterMedium(*ctx.renderInputs, true)
+                          : submerged && ctx.Environment().underwater.lightStrength > 0.0f);
+    return {sharedPlanned, airLight, waterLight};
+}
+
+/// @brief レイマーチの Compute へ、ライト・影・水域・深度・雲の入力を結び付ける。
+void BindVolumetricInputs(RenderViewInputs& ctx, renderer::ComputeCall& volDC, bool cloudActive)
+{
+    auto& resources = ctx.resources;
+    auto& h = ctx.handles;
+    // 現在のビューで作り済みのライト一覧とクラスタ (画面を小さな領域に分けたライトの管理) の Z 値を再利用する。水の体積光のために、シーンのライトをもう一度走査することはしない。
+    if (ctx.Lighting().clusterLightMode != ClusterLightMode::Legacy) {
+        volDC.constantBuffers[cb::CLUSTER] = h.clusterCB;
+        volDC.srvBuffers[srv::PUNCTUAL_LIGHTS] = h.punctualLightBuffer;
+        if (UsesClusterLightIndices(ctx.Lighting().clusterLightMode)) {
+            volDC.srvBuffers[srv::CLUSTER_INDICES] = h.clusterIndexBuffer;
+        }
+    }
+    // 点光源・スポットライトの影とライトクッキー (光の形を決めるテクスチャ) があれば結び付ける。
+    if (h.punctualShadowCB.IsValid()) {
+        volDC.constantBuffers[cb::PUNCTUAL_SHADOW] = h.punctualShadowCB;
+        volDC.srvInputs[srv::PUNCTUAL_SHADOW] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
+        volDC.srvInputs[srv::LIGHT_COOKIE] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
+    }
+    // 水域の媒質 (水の濃さなどの表) と、水面の情報があれば結び付ける。水中の光の計算に使う。
+    if (IsWaterMediumActive(ctx) && IsWaterInterfaceActive(ctx)) {
+        volDC.srvBuffers[srv::WATER_MEDIUM_TABLE] = h.waterMediumTable;
+        volDC.srvInputs[srv::WATER_MEDIUM_ATLAS] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
+        volDC.srvInputs[srv::WATER_INTERFACE] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_INTERFACE), 0);
+    }
+    // t7: シーン深度。レイ終端に Terrain を含む完全な不透明深度が要る。Terrain は Deferred でも
+    // hdrRT の depth へ描かれ GBuffer depth には無いため、GBuffer を読むとゴッドレイが地形を
+    // 貫通して手前に漏れる (雲と同じ不具合)。常に hdrRT を読む。
+    volDC.srvInputs[srv::DEPTH]       = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
+    // t8: Shadow map
+    volDC.srvInputs[srv::SHADOW]       = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
+    // 雲が有効なら、雲の形のテクスチャも結び付ける。雲の隙間から差す光の形を作るため。
+    if (cloudActive)
+        // t26: TEX_CLOUD_SHAPE
+        volDC.srvInputs[srv::CLOUD_SHAPE]  = h.cloudShapeTex;
+}
+
+/// @brief 2 つの Compute (レイマーチと拡大) を GPU へ送る。bindless (テクスチャを番号で参照する仕組み) が使えないバックエンドでは普通に 2 回送る。
+/// 使えるバックエンドでは、1 回のスレッド間の引き渡しの中でまとめて記録し、記録できたかを返す。
+bool DispatchVolumetricLight(RenderViewInputs& ctx, const renderer::ComputeCall& volDC,
+    const renderer::ComputeCall& upsampleDC, const PostProcCB& data)
+{
+    auto& r = ctx.commands;
+    auto& resources = ctx.resources;
+    auto& h = ctx.handles;
+    // 今回の設定値 (空気用か水用か) を定数バッファへ書く。
+    resources.Update(h.postprocCB, &data, sizeof(data));
+    if (!ctx.info.GetCapabilities().bindless) {
+        r.Dispatch(volDC, resources);
+        r.Dispatch(upsampleDC, resources);
+        return true;
+    }
+    // 両段の実記録を一回の引渡しで確認する。下段失敗でも初段はrollbackせず、合成へ公開しない。
+    /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/threaded-rendering-in-unreal-engine Inter-thread communication.
+    bool dispatchesRecorded = false;
+    // 2 つの Compute は、スレッド化されたバックエンドでは 1 回の同期した引き渡しを共有する。
+    ctx.resourceOps.ExecuteResourceOperation([&] {
+        dispatchesRecorded = r.TryDispatch(volDC, resources)
+            && r.TryDispatch(upsampleDC, resources);
+    });
+    return dispatchesRecorded;
+}
+
+/// @brief 水中の光用の設定を作る。水中のパラメーターを詰め、共有水域がある場合は全水域の最大距離とステップ数のうち最大のものを採用し、ポストプロセスの品質設定で制限する。
+void FillWaterLightData(RenderViewInputs& ctx, bool sharedPlanned, PostProcCB& waterData)
+{
+    auto& h = ctx.handles;
+    const auto& vol = ctx.settings.volumetricLight;
+    // 水中の光用の設定を作る。水中のパラメーターを詰め、共有水域がある場合は全水域の最大距離とステップ数のうち最大のものを採用する。
+    FillUnderwaterConstants(waterData, ctx.Environment().underwater);
+    if (sharedPlanned) {
+        waterData.underwaterOpticalMode = 1.0f;
+        waterData.underwaterLightStrength = 1.0f;
+        waterData.underwaterMaxDistance = 0.0f;
+        waterData.underwaterLightSteps = 16.0f;
+        for (const auto& visibleBody : h.waterMediumBodies) {
+            if (visibleBody.waterInputIndex >= ctx.renderInputs->View().water.size()) {
+                continue;
+            }
+            const auto& body = ctx.renderInputs->View().water[visibleBody.waterInputIndex];
+            if (!body.medium.opticalEnabled) {
+                continue;
+            }
+            waterData.underwaterMaxDistance = (std::max)(waterData.underwaterMaxDistance, body.medium.maxDistance);
+            waterData.underwaterLightSteps = (std::max)(waterData.underwaterLightSteps, static_cast<float>(body.medium.lightSteps));
+        }
+    }
+    // 材質の光学距離・ステップは媒体側の上限。PostProcess の品質予算と強度を迂回しない。
+    // 水の媒質が決める距離とステップ数の上限を、ポストプロセスの品質設定 (vol.maxDist、vol.steps) で制限する。ステップは 16〜64 に収める。
+    waterData.underwaterMaxDistance = (std::min)(waterData.underwaterMaxDistance, vol.maxDist);
+    waterData.underwaterLightSteps = (std::min)(waterData.underwaterLightSteps,
+        static_cast<float>(std::clamp(vol.steps, 16, 64)));
+    waterData.underwaterLightStrength *= vol.intensity;
+    waterData.time = ctx.time;
+}
+
+/// @brief 必須の定数バッファと入出力 (raw・結果・深度) が揃っているか。
+bool VolumetricInputsReady(RenderViewInputs& ctx, const renderer::ComputeCall& volDC, const auto& raw)
+{
+    auto& resources = ctx.resources;
+    for (const auto slot : {cb::CAMERA, cb::LIGHT, cb::SHADOW, cb::POSTPROC, cb::ADVANCED_GRAPHICS}) {
+        if (!resources.Get(volDC.constantBuffers[slot])) {
+            return false;
+        }
+    }
+    return resources.Get(raw) && resources.Get(ctx.handles.volumetricResult) && resources.Get(volDC.srvInputs[srv::DEPTH]);
+}
+
+/// 空気の光を HDR へ足す全画面コピーのシェーダーと PSO。
+struct AirLightApply {
+    ResourceHandle<ShaderTag> copyShader;       ///< 全画面コピーのシェーダー。
+    ResourceHandle<PipelineStateTag> additivePSO; ///< 加算合成・深度なしの PSO。
+};
+
+/// @brief 空気中の光: raw を作って拡大し、HDR へ加算する。
+void ApplyAirLight(RenderViewInputs& ctx, const AirLightApply& targets, bool sharedPlanned,
+    const renderer::ComputeCall& volDC, const renderer::ComputeCall& upsampleDC)
+{
+    auto& r = ctx.commands;
+    auto& resources = ctx.resources;
+    auto& h = ctx.handles;
+    PostProcCB airData{};
+    // 時間をシェーダーへ渡す (サンプル位置の揺らぎなどに使う)。
+    airData.time = ctx.time;
+    // 負のモード値は、空気用の計算で「最初の水面までの距離で打ち切る」ことを有効にする (水面の下に空気の光を描かないため)。
+    if (sharedPlanned && resources.Get(volDC.srvInputs[srv::WATER_INTERFACE])) {
+        airData.underwaterOpticalMode = -1.0f;
+    }
+    if (DispatchVolumetricLight(ctx, volDC, upsampleDC, airData)) {
+        // 積分結果を HDR へ加算する。Composite でなくここで足す理由: レイは不透明深度で止まっており、
+        // Composite (半透明描画後) まで待つと «水底までの光芒» が水面の手前に描かれる。ここで足せば
+        // 後続の透明描画が普通に上へ乗り遮蔽が正しくなる。
+        // CS 出力は既に volLightIntensity を掛けてある。ここで再度掛けないこと。
+        // Dispatch は OM の RTV/DSV を外すので、描く前に張り直す。
+        r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+
+        // 拡大した結果を、色をそのまま読む全画面三角形で HDR に加算する。
+        renderer::DrawCall applyDC;
+        applyDC.shader        = targets.copyShader;
+        applyDC.pipelineState = targets.additivePSO;
+        applyDC.vertexCount   = 3;
+        // TEX_GBUFFER0: CopyColor の入力スロット
+        applyDC.textures[srv::POST_COLOR]   = h.volumetricResult;
+        // 加算の描画を GPU に送る。
+        r.Submit(applyDC, resources);
+    }
+}
+
 } // namespace
 
 void ExecuteVolumetricLightPass(RenderViewInputs& ctx)
@@ -74,13 +242,10 @@ void ExecuteVolumetricLightPass(RenderViewInputs& ctx)
     }
     // 光の種類を判定する。airLight: 空気中の光 (シャドウマップが使えるとき)。waterLight: 水中の光 (水域の媒質が有効なとき)。
     const auto raw    = ctx.Res().Texture(resname::VOLUMETRIC_RAW);
-    const bool sharedPlanned = ctx.renderInputs && HasOpticalWaterMedium(*ctx.renderInputs);
-    const bool submerged = UsesOpticalUnderwater(ctx.Environment().underwater);
-    const bool airLight = !submerged && ctx.settings.shadowEnabled && ctx.settings.IsPassEnabled("Shadow")
-        && ctx.Res().Target(resname::SHADOW_MAP).IsValid();
-    const bool waterLight = IsWaterMediumActive(ctx) && IsWaterInterfaceActive(ctx)
-        && (sharedPlanned ? HasOpticalWaterMedium(*ctx.renderInputs, true)
-                          : submerged && ctx.Environment().underwater.lightStrength > 0.0f);
+    const auto kinds = ResolveLightKinds(ctx);
+    const bool sharedPlanned = kinds.sharedPlanned;
+    const bool airLight = kinds.air;
+    const bool waterLight = kinds.water;
 
     // どちらの光も無い、または必要なシェーダーやテクスチャが無いときは何もしない。
     if ((!airLight && !waterLight) || !h.volumetricShader.IsValid() || !h.volumetricResult.IsValid()
@@ -119,36 +284,7 @@ void ExecuteVolumetricLightPass(RenderViewInputs& ctx)
     volDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
     // b8: volSteps, volScattering, volMaxDist
     volDC.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
-    // 現在のビューで作り済みのライト一覧とクラスタ (画面を小さな領域に分けたライトの管理) の Z 値を再利用する。水の体積光のために、シーンのライトをもう一度走査することはしない。
-    if (ctx.Lighting().clusterLightMode != ClusterLightMode::Legacy) {
-        volDC.constantBuffers[cb::CLUSTER] = h.clusterCB;
-        volDC.srvBuffers[srv::PUNCTUAL_LIGHTS] = h.punctualLightBuffer;
-        if (UsesClusterLightIndices(ctx.Lighting().clusterLightMode)) {
-            volDC.srvBuffers[srv::CLUSTER_INDICES] = h.clusterIndexBuffer;
-        }
-    }
-    // 点光源・スポットライトの影とライトクッキー (光の形を決めるテクスチャ) があれば結び付ける。
-    if (h.punctualShadowCB.IsValid()) {
-        volDC.constantBuffers[cb::PUNCTUAL_SHADOW] = h.punctualShadowCB;
-        volDC.srvInputs[srv::PUNCTUAL_SHADOW] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
-        volDC.srvInputs[srv::LIGHT_COOKIE] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
-    }
-    // 水域の媒質 (水の濃さなどの表) と、水面の情報があれば結び付ける。水中の光の計算に使う。
-    if (IsWaterMediumActive(ctx) && IsWaterInterfaceActive(ctx)) {
-        volDC.srvBuffers[srv::WATER_MEDIUM_TABLE] = h.waterMediumTable;
-        volDC.srvInputs[srv::WATER_MEDIUM_ATLAS] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
-        volDC.srvInputs[srv::WATER_INTERFACE] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_INTERFACE), 0);
-    }
-    // t7: シーン深度。レイ終端に Terrain を含む完全な不透明深度が要る。Terrain は Deferred でも
-    // hdrRT の depth へ描かれ GBuffer depth には無いため、GBuffer を読むとゴッドレイが地形を
-    // 貫通して手前に漏れる (雲と同じ不具合)。常に hdrRT を読む。
-    volDC.srvInputs[srv::DEPTH]       = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
-    // t8: Shadow map
-    volDC.srvInputs[srv::SHADOW]       = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
-    // 雲が有効なら、雲の形のテクスチャも結び付ける。雲の隙間から差す光の形を作るため。
-    if (cloudActive)
-        // t26: TEX_CLOUD_SHAPE
-        volDC.srvInputs[srv::CLOUD_SHAPE]  = h.cloudShapeTex;
+    BindVolumetricInputs(ctx, volDC, cloudActive);
     // u4: UAV_VOLUMETRIC
     volDC.uavOutputs[uav::VOLUMETRIC]      = raw;
     // 結果 (raw) の実際の大きさから、必要なグループ数を求める。
@@ -161,12 +297,7 @@ void ExecuteVolumetricLightPass(RenderViewInputs& ctx)
     volDC.dispatchY          = (rawTexture->GetHeight() + 7u) / 8u;
     volDC.dispatchZ          = 1;
     // 必須の定数バッファと入出力が揃っているか確かめ、1 つでも無ければ何もせず終了する。
-    for (const auto slot : {cb::CAMERA, cb::LIGHT, cb::SHADOW, cb::POSTPROC, cb::ADVANCED_GRAPHICS}) {
-        if (!resources.Get(volDC.constantBuffers[slot])) {
-            return;
-        }
-    }
-    if (!resources.Get(raw) || !resources.Get(h.volumetricResult) || !resources.Get(volDC.srvInputs[srv::DEPTH])) {
+    if (!VolumetricInputsReady(ctx, volDC, raw)) {
         return;
     }
     // HDR の DSV と同じ深度を読むため、再構成は描画先を束縛しない Compute で行う。
@@ -182,54 +313,9 @@ void ExecuteVolumetricLightPass(RenderViewInputs& ctx)
     upsampleDC.dispatchX = (ctx.width + 7u) / 8u;
     upsampleDC.dispatchY = (ctx.height + 7u) / 8u;
     upsampleDC.dispatchZ = 1;
-    // 2 つの Compute を GPU へ送るラムダ。bindless (テクスチャを番号で参照する仕組み) が使えないバックエンドでは普通に 2 回送る。
-    // 使えるバックエンドでは、1 回のスレッド間の引き渡しの中でまとめて記録し、記録できたかを返す。
-    const auto dispatchLight = [&](const PostProcCB& data) {
-        // 今回の設定値 (空気用か水用か) を定数バッファへ書く。
-        resources.Update(h.postprocCB, &data, sizeof(data));
-        if (!ctx.info.GetCapabilities().bindless) {
-            r.Dispatch(volDC, resources);
-            r.Dispatch(upsampleDC, resources);
-            return true;
-        }
-        // 両段の実記録を一回の引渡しで確認する。下段失敗でも初段はrollbackせず、合成へ公開しない。
-        /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/threaded-rendering-in-unreal-engine Inter-thread communication.
-        bool dispatchesRecorded = false;
-        // 2 つの Compute は、スレッド化されたバックエンドでは 1 回の同期した引き渡しを共有する。
-        ctx.resourceOps.ExecuteResourceOperation([&] {
-            dispatchesRecorded = r.TryDispatch(volDC, resources)
-                && r.TryDispatch(upsampleDC, resources);
-        });
-        return dispatchesRecorded;
-    };
-
     // 空気中の光: raw を作って拡大し、HDR へ加算する。
     if (airLight && copyShader.IsValid() && additivePSO.IsValid() && resources.Get(volDC.srvInputs[srv::SHADOW])) {
-        PostProcCB airData{};
-        // 時間をシェーダーへ渡す (サンプル位置の揺らぎなどに使う)。
-        airData.time = ctx.time;
-        // 負のモード値は、空気用の計算で「最初の水面までの距離で打ち切る」ことを有効にする (水面の下に空気の光を描かないため)。
-        if (sharedPlanned && resources.Get(volDC.srvInputs[srv::WATER_INTERFACE])) {
-            airData.underwaterOpticalMode = -1.0f;
-        }
-        if (dispatchLight(airData)) {
-            // 積分結果を HDR へ加算する。Composite でなくここで足す理由: レイは不透明深度で止まっており、
-            // Composite (半透明描画後) まで待つと «水底までの光芒» が水面の手前に描かれる。ここで足せば
-            // 後続の透明描画が普通に上へ乗り遮蔽が正しくなる。
-            // CS 出力は既に volLightIntensity を掛けてある。ここで再度掛けないこと。
-            // Dispatch は OM の RTV/DSV を外すので、描く前に張り直す。
-            r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
-
-            // 拡大した結果を、色をそのまま読む全画面三角形で HDR に加算する。
-            renderer::DrawCall applyDC;
-            applyDC.shader        = copyShader;
-            applyDC.pipelineState = additivePSO;
-            applyDC.vertexCount   = 3;
-            // TEX_GBUFFER0: CopyColor の入力スロット
-            applyDC.textures[srv::POST_COLOR]   = h.volumetricResult;
-            // 加算の描画を GPU に送る。
-            r.Submit(applyDC, resources);
-        }
+        ApplyAirLight(ctx, {copyShader, additivePSO}, sharedPlanned, volDC, upsampleDC);
     }
 
     // 水中の光が無い、または水域のテクスチャが無いときはここで終了する。
@@ -238,35 +324,10 @@ void ExecuteVolumetricLightPass(RenderViewInputs& ctx)
         return;
     }
 
-    // 水中の光用の設定を作る。水中のパラメーターを詰め、共有水域がある場合は全水域の最大距離とステップ数のうち最大のものを採用する。
     PostProcCB waterData{};
-    FillUnderwaterConstants(waterData, ctx.Environment().underwater);
-    if (sharedPlanned) {
-        waterData.underwaterOpticalMode = 1.0f;
-        waterData.underwaterLightStrength = 1.0f;
-        waterData.underwaterMaxDistance = 0.0f;
-        waterData.underwaterLightSteps = 16.0f;
-        for (const auto& visibleBody : h.waterMediumBodies) {
-            if (visibleBody.waterInputIndex >= ctx.renderInputs->View().water.size()) {
-                continue;
-            }
-            const auto& body = ctx.renderInputs->View().water[visibleBody.waterInputIndex];
-            if (!body.medium.opticalEnabled) {
-                continue;
-            }
-            waterData.underwaterMaxDistance = (std::max)(waterData.underwaterMaxDistance, body.medium.maxDistance);
-            waterData.underwaterLightSteps = (std::max)(waterData.underwaterLightSteps, static_cast<float>(body.medium.lightSteps));
-        }
-    }
-    // 材質の光学距離・ステップは媒体側の上限。PostProcess の品質予算と強度を迂回しない。
-    // 水の媒質が決める距離とステップ数の上限を、ポストプロセスの品質設定 (vol.maxDist、vol.steps) で制限する。ステップは 16〜64 に収める。
-    waterData.underwaterMaxDistance = (std::min)(waterData.underwaterMaxDistance, vol.maxDist);
-    waterData.underwaterLightSteps = (std::min)(waterData.underwaterLightSteps,
-        static_cast<float>(std::clamp(vol.steps, 16, 64)));
-    waterData.underwaterLightStrength *= vol.intensity;
-    waterData.time = ctx.time;
+    FillWaterLightData(ctx, sharedPlanned, waterData);
     // 水中の光の結果は、Composite が背景に水の透過 (Beer の法則による減衰) をかけたあとに使う。計算が記録できたかを合図に残す。
-    ctx.Res().Blackboard(bbkey::UNDERWATER_LIGHT_ACTIVE) = dispatchLight(waterData);
+    ctx.Res().Blackboard(bbkey::UNDERWATER_LIGHT_ACTIVE) = DispatchVolumetricLight(ctx, volDC, upsampleDC, waterData);
 }
 
 

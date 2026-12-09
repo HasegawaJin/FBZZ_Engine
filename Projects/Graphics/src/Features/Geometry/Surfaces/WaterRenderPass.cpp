@@ -124,31 +124,43 @@ private:
     uint32_t m_inputCount = 0; ///< 水面入力数。
 };
 
+/// @brief 水面パス全体で共有する値。水面ごとの描画と、最後のしぶきの描画が読む。
+struct WaterPassState {
+    const RenderInputs& scene;                          ///< このパスが固定した水面入力。
+    ResourceHandle<ConstantBufferTag> lightCB;          ///< ライト定数バッファ。
+    ResourceHandle<ConstantBufferTag> shadowCB;         ///< 影の定数バッファ。
+    ResourceHandle<TextureTag> shadowDepth;             ///< 平行光の影の深度テクスチャ。
+    ResourceHandle<TextureTag> sceneColor;              ///< 水面の背後の景色 (色)。無効なら黒で代用する。
+    ResourceHandle<TextureTag> sceneDepth;              ///< 水面の背後の景色 (深度)。
+    ResourceHandle<TextureTag> mediumAtlas;             ///< 水中アトラスのテクスチャ。
+    std::vector<uint32_t> mediumBodyByWater;            ///< 水面入力の番号から水中アトラスの水域番号への対応。無ければ 0xFFFFFFFF。
+    bool mediumReady = false;                           ///< 水中媒質の束縛が使えるか。
+    bool crestSprayEnabled = false;                     ///< 波頭のしぶきを描ける設定か。
+    uint32_t receivingOceanIndex = 0;                   ///< 川の接続を受ける海の入力番号。
+    bool receivingOceanDrawn = false;                   ///< 川の接続を受ける海をすでに描いたか。
+};
+
 /// @brief 波頭のしぶき (WaterCrestSpray) を、水面の深度がすべて書かれたあとに owner ごとに描く。
 /// @param[in,out] ctx 描画パスの文脈。
-/// @param[in] scene このパスが固定した水面入力。
 /// @param[in] handles 水面描画資源。
+/// @param[in] pass 水面パス全体で共有する値。水面入力・水域の対応・ライト・水中アトラスを読む。
 /// @param[in] owners しぶきを描く水面入力の番号。
-/// @param[in] mediumBodyByWater 水面入力の番号から水中アトラスの水域番号への対応。無ければ 0xFFFFFFFF。
-/// @param[in] lightCB ライト定数バッファ。
-/// @param[in] mediumAtlasTexture 水中アトラスのテクスチャ。
 /// @note すべての水面が深度を書いてから、透過のしぶきが深度を試験する。
 /// @note 手続き的なインスタンス格子は WaterCrestSpray.hlsl と一致させる。
-void DrawWaterCrestSpray(RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInputs& scene, const WaterDrawResources& handles,
-    const std::vector<uint32_t>& owners, const std::vector<uint32_t>& mediumBodyByWater,
-    ResourceHandle<ConstantBufferTag> lightCB, ResourceHandle<TextureTag> mediumAtlasTexture)
+void DrawWaterCrestSpray(RenderViewInputs& ctx, RenderPassOutputs& out, const WaterDrawResources& handles,
+    const WaterPassState& pass, const std::vector<uint32_t>& owners)
 {
     // しぶきは、1 つの水面につき、21 × 21 の格子状に並んだインスタンスとして描く。格子の幅は、WaterCrestSpray.hlsl の手続き的な配置と一致させる。
     // 波頭のしぶき (波の先端が砕けて飛ぶ水滴) を描く。すべての水面が深度を書いた後に描く。半透明のしぶきが、書き終わった深度に対して正しく隠れるようにするため。
     constexpr uint32_t CREST_SPRAY_GRID_WIDTH = 21;
     ResourceManager& resources = ctx.resources;
     for (const uint32_t inputIndex : owners) {
-        const auto& input = scene.View().water[inputIndex];
+        const auto& input = pass.scene.View().water[inputIndex];
         const bool hasExclusions = !input.medium.exclusions.empty();
         auto constants = input.constants;
         // 水面の定数を書き換えて、しぶき用の設定にする。切り取り領域を持つ水面は、水域の番号を渡す。
         constants.farOceanParams = {1.0f, 0.0f, input.farOceanRippleFadeDistance,
-            hasExclusions ? static_cast<float>(mediumBodyByWater[inputIndex] + 1u) : 0.0f};
+            hasExclusions ? static_cast<float>(pass.mediumBodyByWater[inputIndex] + 1u) : 0.0f};
         resources.Update(handles.waterCB, &constants, sizeof(constants));
         DrawCall call;
         call.shader = handles.crestSprayShader;
@@ -159,14 +171,234 @@ void DrawWaterCrestSpray(RenderViewInputs& ctx, RenderPassOutputs& out, const Re
         call.layer = RenderLayer::TRANSPARENT_LAYER;
         call.constantBuffers[cb::CAMERA] = handles.cameraCB;
         call.constantBuffers[cb::WATER] = handles.waterCB;
-        call.constantBuffers[cb::LIGHT] = lightCB;
+        call.constantBuffers[cb::LIGHT] = pass.lightCB;
         call.textures[srv::WATER_FOAM] = input.foam;
         if (hasExclusions) {
             call.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ctx.handles.waterMediumTable;
-            call.textures[srv::WATER_MEDIUM_ATLAS] = mediumAtlasTexture;
+            call.textures[srv::WATER_MEDIUM_ATLAS] = pass.mediumAtlas;
         }
         SubmitCounted(ctx, out, call);
     }
+}
+
+/// @brief 水面の番号から、水中の媒質のアトラスの水域の番号への対応表を作る。対応が無い水面は 0xFFFFFFFF にする。
+/// @param[in] ctx 描画パスの入力。水中の媒質の水域一覧を読む。
+/// @param[in] waterCount 水面入力の数。
+/// @param[in] ready 水中媒質の束縛が使えるか。使えなければ全部 0xFFFFFFFF のまま。
+std::vector<uint32_t> BuildMediumBodyTable(const RenderViewInputs& ctx, size_t waterCount, bool ready)
+{
+    std::vector<uint32_t> table(waterCount, 0xFFFFFFFFu);
+    if (!ready) {
+        return table;
+    }
+    for (uint32_t bodyIndex = 0u; bodyIndex < ctx.handles.waterMediumBodies.size(); ++bodyIndex) {
+        const uint32_t inputIndex = ctx.handles.waterMediumBodies[bodyIndex].waterInputIndex;
+        if (inputIndex < table.size()) {
+            table[inputIndex] = bodyIndex;
+        }
+    }
+    return table;
+}
+
+/// @brief 水面を描く対象か (無効にされた水域・現在のビューに属さない水面は対象外)。
+bool IsWaterInputDrawable(RenderViewInputs& ctx, const RenderWaterInput& input)
+{
+    if (WaterMediumViewState(ctx).IsOwnerDisabled(input.medium.stableOwnerKey)) {
+        return false;
+    }
+    return input.layer < 32 && (ctx.cullingMask & (1u << input.layer)) != 0;
+}
+
+/// @brief 水面ごとの効果の設定と、水域ごとの外観の設定 (最大 32 件) を、定数バッファへ書く。
+void UploadWaterInputBuffers(ResourceManager& resources, WaterDrawResources& handles, const RenderWaterInput& input)
+{
+    resources.Update(handles.effectCB, &input.effects, sizeof(input.effects));
+    if (input.zoneMaterials.empty()) {
+        return;
+    }
+    std::array<WaterMaterialBlendTarget, 32> profiles{};
+    std::copy(input.zoneMaterials.begin(), input.zoneMaterials.end(), profiles.begin());
+    resources.Update(handles.zoneAppearanceCB, profiles.data(), sizeof(profiles));
+}
+
+/// @brief 水面が使うシェーダーの選択結果。
+struct WaterShaderChoice {
+    ResourceHandle<ShaderTag> requested;  ///< 材質が指定した (指定が無ければ標準の) シェーダー。
+    ResourceHandle<ShaderTag> active;     ///< 実際に使うシェーダー。
+    bool acceptsAppearance = false;       ///< 指定シェーダーが水面の頂点の取り決めを満たすか。
+    bool standard = false;                ///< 標準の水面ジオメトリ (インスタンス・GPU 選択) を使えるか。
+};
+
+/// @brief 使うシェーダーを決める。材質が指定した外観のシェーダーが、水面の頂点の取り決めを満たさないときは、標準の水面シェーダーに戻して警告を出す。
+/// @note CPU の水面の問い合わせ・選択・媒質の形は、プロジェクト独自の頂点処理には追従できない。そのため、取り決めを満たさないシェーダーは使わない。
+WaterShaderChoice ChooseWaterShader(ResourceManager& resources, WaterDrawResources& handles, const RenderWaterInput& input)
+{
+    WaterShaderChoice choice;
+    choice.requested = input.shader.IsValid() ? input.shader : handles.waterShader;
+    choice.acceptsAppearance = resources.Shaders().GetCapabilities(choice.requested).SupportsWaterGeometry();
+    choice.active = choice.acceptsAppearance ? choice.requested : handles.waterShader;
+    if (!choice.acceptsAppearance && input.shader.IsValid()) {
+        const uint64_t key = (static_cast<uint64_t>(choice.requested.gen) << 32) | choice.requested.id;
+        if (handles.rejectedGeometryWarnings.insert(key).second) {
+            const auto* shader = resources.Get(choice.requested);
+            FBZZ_LOG_WARN("Water shader '%s' requires water_surface_v1 + water_v1; using shared Water geometry and legacy appearance. Custom vertex displacement is not synchronized with CPU surface queries.",
+                shader ? shader->GetPath().c_str() : "<unavailable>");
+        }
+    }
+    choice.standard = choice.acceptsAppearance
+        || resources.Shaders().GetCapabilities(handles.waterShader).SupportsWaterGeometry();
+    return choice;
+}
+
+/// @brief 波頭のしぶきを描く対象か。遠方の海があり、波の泡・反射・波の方向の数などの条件を満たし、標準の外観を使っているときだけ。
+bool IsCrestSprayEligible(ResourceManager& resources, WaterDrawResources& handles, const WaterPassState& pass,
+    const RenderWaterInput& input, const WaterShaderChoice& shader)
+{
+    return pass.crestSprayEnabled && input.farOceanEnabled && input.constants.opticalParams.x > 0.5f
+        && input.constants.crestFoamParams.z > 0.001f && input.constants.reflectParams.w > 0.1f
+        && std::count_if(std::begin(input.constants.waveDir), std::end(input.constants.waveDir),
+            [](const math::Vector4& wave) { return wave.w > 0.5f; }) >= 2
+        && handles.IsDefaultAppearance(resources, shader.requested);
+}
+
+/// @brief 1 つの水面入力のパッチを描くための、共有値のまとまり。
+struct WaterInputDrawer {
+    RenderViewInputs& ctx;                  ///< 描画パスの入力。
+    RenderPassOutputs& out;                 ///< 描画パスの出力 (統計)。
+    WaterDrawResources& handles;            ///< 水面描画資源。
+    WaterPassState& pass;                   ///< 水面パス全体で共有する値。
+    const RenderWaterInput& input;          ///< 描く水面入力。
+    const WaterShaderChoice& shader;        ///< 選んだシェーダー。
+    uint32_t inputIndex;                    ///< 水面入力の番号。
+    uint32_t bodyIndex;                     ///< 水中アトラスの水域番号。
+    bool hasExclusions;                     ///< 切り取り領域を持つか。
+    bool bindOwnerMedium;                   ///< この水面で水中の媒質をシェーダーへ渡すか。
+    math::Vector4 linkedRivers;             ///< 遠方の海につながる川の媒質。
+    bool drewHorizon = false;               ///< 水平線の遠景を描いたか。
+
+    /// 定数 cb を、このパッチ用に調整する (川の接続・媒質・IBL・切り取りの有無)。
+    void AdjustConstants(WaterCB& cb)
+    {
+        if (!pass.receivingOceanDrawn) {
+            cb.riverHorizonCaps[0] = {};
+            cb.riverHorizonCaps[1] = {};
+        }
+        if (inputIndex == pass.receivingOceanIndex) {
+            pass.receivingOceanDrawn = true;
+        }
+        drewHorizon |= cb.farOceanParams.x > 0.5f;
+        cb.horizonLinkedRiverMedia = bindOwnerMedium ? linkedRivers : math::Vector4{};
+        if (!ctx.handles.iblPrefilter.IsValid()) {
+            cb.reflectParams.x = 0.0f;
+        }
+        // 水域の番号の符号で、シェーダーに切り取りの有無を伝える。負の値は、カメラが居る媒質だけを使い、画素ごとの切り取り判定を行わない。
+        cb.farOceanParams.w = bindOwnerMedium
+            ? (hasExclusions ? 1.0f : -1.0f) * static_cast<float>(bodyIndex + 1u) : 0.0f;
+    }
+
+    /// 描画コールへ、シェーダー・定数バッファ・テクスチャを結び付ける。
+    void Bind(DrawCall& call) const
+    {
+        call.shader = shader.active;
+        call.pipelineState = ctx.settings.IsWireframe() ? handles.wireframePSO : handles.waterPSO;
+        call.layer = RenderLayer::TRANSPARENT_LAYER;
+        call.constantBuffers[cb::CAMERA] = handles.cameraCB;
+        call.constantBuffers[cb::WATER] = handles.waterCB;
+        call.constantBuffers[cb::MATERIAL] = shader.acceptsAppearance && input.appearanceParameters.IsValid()
+            ? input.appearanceParameters : handles.effectCB;
+        call.constantBuffers[cb::LIGHT] = pass.lightCB;
+        call.constantBuffers[cb::SHADOW] = pass.shadowCB;
+        call.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
+        if (!input.zoneMaterials.empty()) {
+            call.constantBuffers[cb::WATER_ZONE_APPEARANCE] = handles.zoneAppearanceCB;
+        }
+        BindForwardShadingResources(call, ctx);
+        if (bindOwnerMedium) {
+            call.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ctx.handles.waterMediumTable;
+            call.textures[srv::WATER_MEDIUM_ATLAS] = pass.mediumAtlas;
+        }
+        // 旧式のシェーダーは、テクスチャのスロット t0・t1・t2・t7 を使うことがある。外観のテクスチャを、そのスロットへ渡す。プロジェクトの 8 スロットはすべて bindless の番号でも使える。
+        if (shader.acceptsAppearance) {
+            for (const uint32_t slot : {srv::ALBEDO, srv::NORMAL, srv::METALLIC_ROUGH, srv::DEPTH}) {
+                call.textures[slot] = input.appearanceTextures[slot];
+            }
+        }
+        call.textures[srv::WATER_FOAM] = input.foam;
+        call.textures[srv::WATER_DETAIL_NOISE] = input.detailNoise;  // さざ波タイル (全水面で共有)
+        call.textures[srv::WATER_SCENE_DEPTH] = pass.sceneDepth;
+        call.textures[srv::WATER_SCENE_COLOR] = pass.sceneColor.IsValid() ? pass.sceneColor : handles.black;
+        call.textures[srv::WATER_RIPPLE] = input.ripple.IsValid() ? input.ripple : handles.neutralRipple;
+        call.textures[srv::WATER_SHADOW] = pass.shadowDepth;
+        call.textures[srv::IBL_PREFILTER] = ctx.handles.iblPrefilter;  // 空反射
+        // 速度場 (水の流れを焼き込んだ 3D テクスチャ) のアトラスは、場が 1 枚も無くても必ず結び付ける。DX12 の空のディスクリプターは 2D テクスチャとして扱われるので、3D のスロットを空にすると次元が食い違うため。
+        call.textures[srv::VELOCITY_FIELD] = input.velocityField;
+    }
+
+    /// 描画コールを提出する。GPU が視錐台カリングした結果があれば間接描画 (結果が使えないときの fallback 付き)、無ければ通常の描画で、束ねた数を統計に記録する。
+    void Submit(DrawCall& call, const WaterRasterIndices& indices, uint32_t instanceCount, const WaterGpuDraw& gpu)
+    {
+        if (!gpu.indirect.indirectArguments.IsValid()) {
+            SubmitCounted(ctx, out, call);
+            if (instanceCount > 1u) {
+                ++out.statsInstancedBatches;
+                out.statsInstancedDrawsSaved += static_cast<int>(instanceCount) - 1;
+            }
+            return;
+        }
+        const auto fallback = call;
+        call.indirectArguments = gpu.indirect.indirectArguments;
+        call.indirectArgumentOffset = gpu.indirect.indirectArgumentOffset;
+        call.indirectCommandCount = gpu.indirect.candidateCount;
+        call.indirectInstanceOffset = true;
+        // 共有の定数・コンピュート・描画の順序を、ほかの透明な水面のグループとの間でも保つ。
+        gpu_cull_detail::SubmitCullDraw(ctx.commands, ctx.resources, gpu.compute, call, fallback);
+        ++out.statsDrawCalls;
+        out.statsVertexCount += DrawCallVertexCount(call);
+        out.statsTriangleCount += static_cast<int>(static_cast<uint64_t>(indices.count / 3u) * gpu.visibleInstancesForStatistics);
+    }
+};
+
+/// @brief 水面入力 1 つを描く。波頭のしぶきを後で描く対象なら true を返す。
+/// @param[in,out] ctx 描画パスの入力。
+/// @param[in,out] out 描画パスの出力。
+/// @param[in,out] handles 水面描画資源。
+/// @param[in,out] pass 水面パス全体で共有する値。
+/// @param[in] inputIndex 水面入力の番号。
+bool DrawWaterInput(RenderViewInputs& ctx, RenderPassOutputs& out, WaterDrawResources& handles, WaterPassState& pass,
+    uint32_t inputIndex)
+{
+    ResourceManager& resources = ctx.resources;
+    const auto& input = pass.scene.View().water[inputIndex];
+    UploadWaterInputBuffers(resources, handles, input);
+    const WaterShaderChoice shader = ChooseWaterShader(resources, handles, input);
+    const uint32_t bodyIndex = pass.mediumBodyByWater[inputIndex];
+    const bool hasExclusions = !input.medium.exclusions.empty();
+    // この水面で、水中の媒質 (表とアトラス) をシェーダーへ渡すかを決める。切り取り領域があるとき、遠方の海とつながるとき、遠方の海の光学の設定があるときに渡す。
+    const bool bindOwnerMedium = pass.mediumReady && bodyIndex != 0xFFFFFFFFu
+        && (hasExclusions || input.horizonReceiverKey != 0
+            || (input.farOceanEnabled && input.constants.opticalParams.x > 0.5f));
+    if (hasExclusions && !bindOwnerMedium) {
+        return false;
+    }
+    const auto linkedRivers = pass.mediumReady ? WaterMediumViewState(ctx).ResolveHorizonRiverMedia(input, pass.scene) : math::Vector4{};
+    const bool crestSprayEligible = IsCrestSprayEligible(resources, handles, pass, input, shader);
+    WaterInputDrawer drawer{ctx, out, handles, pass, input, shader, inputIndex, bodyIndex, hasExclusions, bindOwnerMedium, linkedRivers};
+    // 水面のパッチごとの描画を受け取り、定数を調整して描画コールを組み立てて提出する。
+    VisitWaterPatchDraws(input, ctx, out,
+        {.countStatistics = true, .enableInstances = shader.standard, .enableGpuGeometry = shader.standard,
+         .allowStrip = shader.active == handles.waterShader},
+        [&](auto vertexBuffer, const WaterRasterIndices& indices, WaterCB cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw& gpu) {
+        drawer.AdjustConstants(cb);
+        resources.Update(handles.waterCB, &cb, sizeof(cb));
+        DrawCall call;
+        call.vertexBuffer = vertexBuffer;
+        indices.Apply(call);
+        call.instanceBuffer = instanceBuffer;
+        call.instanceCount = instanceCount;
+        drawer.Bind(call);
+        drawer.Submit(call, indices, instanceCount, gpu);
+    });
+    return crestSprayEligible && drawer.drewHorizon;
 }
 }
 
@@ -230,19 +462,10 @@ void WaterRenderPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassO
     // 資源のコールバックが描画データを差し替えても、この関数が使う水面の参照が無効にならないよう、先に持ち主を手元で握っておく。
     // 水面ごとに、波・泡・さざ波・影・IBL・水中の媒質などを結び付けて、パッチ (区画) ごとに提出する。最後に、波頭のしぶきを描く。
     const auto sceneOwner = ctx.renderInputs;
-    renderer::IRenderContext& renderer = ctx.commands;
-    renderer::ResourceManager& resources = ctx.resources;
-    const renderer::RenderSettings* settings = &ctx.settings;
-    const auto lightCB = ctx.handles.lightCB;
-    const auto shadowDepthTexture = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
-    const auto shadowCB = ctx.handles.shadowCB;
+    ResourceManager& resources = ctx.resources;
     auto& handles = GetWaterDrawResources(resources);
-
-    // 描画用の行列だけ TAA ジッターを乗せる。乗せないと水面だけ AA が効かず、
-    // b0 経由で描く不透明物とサブピクセルずれた深度になって TAA の再投影が濁る。
     // カメラの定数を、TAA のジッター付きで書く。付けないと、水面だけアンチエイリアスが効かず、不透明物とサブピクセルでずれた深度になって、TAA の再投影が濁る。
     handles.UpdateCamera(ctx);
-
     if (!sceneOwner) {
         return;
     }
@@ -255,175 +478,32 @@ void WaterRenderPass::Execute(PassResources&, RenderViewInputs& ctx, RenderPassO
     if (!sceneCapture.Capture(ctx, handles)) {
         return;
     }
-    const auto sceneColor = sceneCapture.Color();
-    const auto sceneDepth = sceneCapture.Depth();
     const WaterMediumBindings mediumBindings = WaterMediumBindings::Resolve(ctx);
-    const bool mediumBindingsReady = mediumBindings.ready;
-    const auto mediumAtlasTexture = mediumBindings.atlasTexture;
-    // 水面の番号から、水中の媒質のアトラスの水域の番号への対応表を作る。対応が無い水面は 0xFFFFFFFF にする。
-    std::vector<uint32_t> mediumBodyByWater(sceneOwner->View().water.size(), 0xFFFFFFFFu);
-    if (mediumBindingsReady) {
-        for (uint32_t bodyIndex = 0u; bodyIndex < ctx.handles.waterMediumBodies.size(); ++bodyIndex) {
-            const uint32_t inputIndex = ctx.handles.waterMediumBodies[bodyIndex].waterInputIndex;
-            if (inputIndex < mediumBodyByWater.size()) {
-                mediumBodyByWater[inputIndex] = bodyIndex;
-            }
-        }
-    }
-
-    renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
-
-    // しぶきの GameObject は WaterSystem (UpdateWaterSplashes) が作って消す。描画中にシーンを書き換えると、後続のパスが持つエミッターがすり替わってしまう。
-
-    // 波紋の輪の寿命は WaterSystem が進める。ここで進めると、シーンビューとゲームビューで 2 回進み、ビューを 2 つ開いた瞬間に波紋が倍速で消えてしまう。
-
-    const bool crestSprayEnabled = !settings->IsWireframe() && handles.crestSprayShader.IsValid()
-        && handles.crestSprayPSO.IsValid();
+    const auto& water = sceneOwner->View().water;
+    // 水面ごとに描くための共有値。描画順は、海に接続した川と、川の接続を受ける海を先に合成する。
+    const WaterForwardDrawOrder drawOrder(water);
+    WaterPassState pass{*sceneOwner, ctx.handles.lightCB, ctx.handles.shadowCB,
+        resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP)),
+        sceneCapture.Color(), sceneCapture.Depth(), mediumBindings.atlasTexture,
+        BuildMediumBodyTable(ctx, water.size(), mediumBindings.ready), mediumBindings.ready,
+        !ctx.settings.IsWireframe() && handles.crestSprayShader.IsValid() && handles.crestSprayPSO.IsValid(),
+        drawOrder.ReceivingOceanIndex()};
+    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+    // しぶきの GameObject は WaterSystem (UpdateWaterSplashes) が作って消す。波紋の輪の寿命も WaterSystem が進める。
+    // ここでシーンを書き換えたり波紋を進めたりすると、後続のパスのエミッターがすり替わる・ビューを 2 つ開いた瞬間に波紋が倍速で消える。
     std::vector<uint32_t> crestSprayOwners;
-    // 水面を描く順序を決める。
-    const WaterForwardDrawOrder drawOrder(sceneOwner->View().water);
-    const uint32_t receivingOceanIndex = drawOrder.ReceivingOceanIndex();
-    bool receivingOceanDrawn = false;
     // 水面ごとに描く。無効にされた水域と、現在のビューに属さない水面は飛ばす。
-    for (uint32_t drawIndex = 0u; drawIndex < sceneOwner->View().water.size(); ++drawIndex) {
+    for (uint32_t drawIndex = 0u; drawIndex < water.size(); ++drawIndex) {
         const uint32_t inputIndex = drawOrder.InputIndexAt(drawIndex);
-        const auto& input = sceneOwner->View().water[inputIndex];
-        if (WaterMediumViewState(ctx).IsOwnerDisabled(input.medium.stableOwnerKey)) {
+        if (!IsWaterInputDrawable(ctx, water[inputIndex])) {
             continue;
         }
-        if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
-            continue;
-        }
-        // 水面ごとの効果の設定と、水域ごとの外観の設定 (最大 32 件) を、定数バッファへ書く。
-        resources.Update(handles.effectCB, &input.effects, sizeof(input.effects));
-        if (!input.zoneMaterials.empty()) {
-            std::array<WaterMaterialBlendTarget, 32> profiles{};
-            std::copy(input.zoneMaterials.begin(), input.zoneMaterials.end(), profiles.begin());
-            resources.Update(handles.zoneAppearanceCB, profiles.data(), sizeof(profiles));
-        }
-        const auto depthTex = sceneDepth;
-        const auto colorTex = sceneColor.IsValid() ? sceneColor : handles.black;
-        const auto rippleTex = input.ripple.IsValid() ? input.ripple : handles.neutralRipple;
-        // 使うシェーダーを決める。材質が指定した外観のシェーダーが、水面の頂点の取り決めを満たさないときは、標準の水面シェーダーに戻す。
-        const auto requestedShader = input.shader.IsValid() ? input.shader : handles.waterShader;
-        const bool acceptsAppearance = resources.Shaders().GetCapabilities(requestedShader).SupportsWaterGeometry();
-        // CPU の水面の問い合わせ・選択・媒質の形は、プロジェクト独自の頂点処理には追従できない。そのため、取り決めを満たさないシェーダーは使わない。
-        const auto activeShader = acceptsAppearance ? requestedShader : handles.waterShader;
-        if (!acceptsAppearance && input.shader.IsValid()) {
-            const uint64_t key = (static_cast<uint64_t>(requestedShader.gen) << 32) | requestedShader.id;
-            if (handles.rejectedGeometryWarnings.insert(key).second) {
-                const auto* shader = resources.Get(requestedShader);
-                FBZZ_LOG_WARN("Water shader '%s' requires water_surface_v1 + water_v1; using shared Water geometry and legacy appearance. Custom vertex displacement is not synchronized with CPU surface queries.",
-                    shader ? shader->GetPath().c_str() : "<unavailable>");
-            }
-        }
-        const bool standardWaterShader = acceptsAppearance
-            || resources.Shaders().GetCapabilities(handles.waterShader).SupportsWaterGeometry();
-        const uint32_t bodyIndex = mediumBodyByWater[inputIndex];
-        const bool hasExclusions = !input.medium.exclusions.empty();
-        const auto linkedRivers = mediumBindingsReady ? WaterMediumViewState(ctx).ResolveHorizonRiverMedia(input, *sceneOwner) : math::Vector4{};
-        // この水面で、水中の媒質 (表とアトラス) をシェーダーへ渡すかを決める。切り取り領域があるとき、遠方の海とつながるとき、遠方の海の光学の設定があるときに渡す。
-        const bool bindOwnerMedium = mediumBindingsReady && bodyIndex != 0xFFFFFFFFu
-            && (hasExclusions || input.horizonReceiverKey != 0
-                || (input.farOceanEnabled && input.constants.opticalParams.x > 0.5f));
-        if (hasExclusions && !bindOwnerMedium) {
-            continue;
-        }
-        // 波頭のしぶきを描く対象か。遠方の海があり、波の泡・反射・波の方向の数などの条件を満たし、標準の外観を使っているときだけ。
-        const bool crestSprayEligible = crestSprayEnabled && input.farOceanEnabled && input.constants.opticalParams.x > 0.5f
-            && input.constants.crestFoamParams.z > 0.001f && input.constants.reflectParams.w > 0.1f
-            && std::count_if(std::begin(input.constants.waveDir), std::end(input.constants.waveDir),
-                [](const math::Vector4& wave) { return wave.w > 0.5f; }) >= 2
-            && handles.IsDefaultAppearance(resources, requestedShader);
-        bool drewHorizon = false;
-        // 水面のパッチごとの描画を受け取り、定数を調整して描画コールを組み立てて提出する。
-        VisitWaterPatchDraws(input, ctx, out,
-            {.countStatistics = true, .enableInstances = standardWaterShader, .enableGpuGeometry = standardWaterShader,
-             .allowStrip = activeShader == handles.waterShader},
-            [&](auto vertexBuffer, const WaterRasterIndices& indices, WaterCB cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw& gpu) {
-            if (!receivingOceanDrawn) {
-                cb.riverHorizonCaps[0] = {};
-                cb.riverHorizonCaps[1] = {};
-            }
-            if (inputIndex == receivingOceanIndex) {
-                receivingOceanDrawn = true;
-            }
-            drewHorizon |= cb.farOceanParams.x > 0.5f;
-            cb.horizonLinkedRiverMedia = bindOwnerMedium ? linkedRivers : math::Vector4{};
-            if (!ctx.handles.iblPrefilter.IsValid()) {
-                cb.reflectParams.x = 0.0f;
-            }
-            // 水域の番号の符号で、シェーダーに切り取りの有無を伝える。負の値は、カメラが居る媒質だけを使い、画素ごとの切り取り判定を行わない。
-            cb.farOceanParams.w = bindOwnerMedium
-                ? (hasExclusions ? 1.0f : -1.0f) * static_cast<float>(bodyIndex + 1u) : 0.0f;
-            resources.Update(handles.waterCB, &cb, sizeof(cb));
-            renderer::DrawCall call;
-            call.vertexBuffer = vertexBuffer;
-            indices.Apply(call);
-            call.shader       = activeShader;
-            call.pipelineState = settings->IsWireframe() ? handles.wireframePSO : handles.waterPSO;
-            call.instanceBuffer = instanceBuffer;
-            call.instanceCount = instanceCount;
-            call.layer        = renderer::RenderLayer::TRANSPARENT_LAYER;
-            call.constantBuffers[cb::CAMERA] = handles.cameraCB;
-            call.constantBuffers[cb::WATER] = handles.waterCB;
-            call.constantBuffers[cb::MATERIAL] = acceptsAppearance && input.appearanceParameters.IsValid()
-                ? input.appearanceParameters : handles.effectCB;
-            call.constantBuffers[cb::LIGHT] = lightCB;
-            call.constantBuffers[cb::SHADOW] = shadowCB;
-            call.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
-            if (!input.zoneMaterials.empty()) {
-                call.constantBuffers[cb::WATER_ZONE_APPEARANCE] = handles.zoneAppearanceCB;
-            }
-            BindForwardShadingResources(call, ctx);
-            if (bindOwnerMedium) {
-                call.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ctx.handles.waterMediumTable;
-                call.textures[srv::WATER_MEDIUM_ATLAS] = mediumAtlasTexture;
-            }
-            // 旧式のシェーダーは、テクスチャのスロット t0・t1・t2・t7 を使うことがある。外観のテクスチャを、そのスロットへ渡す。プロジェクトの 8 スロットはすべて bindless の番号でも使える。
-            if (acceptsAppearance) {
-                for (const uint32_t slot : {srv::ALBEDO, srv::NORMAL, srv::METALLIC_ROUGH, srv::DEPTH}) {
-                    call.textures[slot] = input.appearanceTextures[slot];
-                }
-            }
-            call.textures[srv::WATER_FOAM]  = input.foam;
-            // さざ波タイル (全水面で共有)
-            call.textures[srv::WATER_DETAIL_NOISE]  = input.detailNoise;
-            call.textures[srv::WATER_SCENE_DEPTH]  = depthTex;
-            call.textures[srv::WATER_SCENE_COLOR]  = colorTex;
-            call.textures[srv::WATER_RIPPLE]  = rippleTex;
-            call.textures[srv::WATER_SHADOW]  = shadowDepthTexture;
-            // TEX_IBL_PREFILTER: 空反射
-            call.textures[srv::IBL_PREFILTER] = ctx.handles.iblPrefilter;
-            // 速度場 (水の流れを焼き込んだ 3D テクスチャ) のアトラスは、場が 1 枚も無くても必ず結び付ける。DX12 の空のディスクリプターは 2D テクスチャとして扱われるので、3D のスロットを空にすると次元が食い違うため。
-            call.textures[srv::VELOCITY_FIELD] = input.velocityField;
-            // GPU が視錐台カリングした結果があれば、間接描画で描く。結果が使えないときの代わりの描画コール (fallback) も渡す。無ければ通常の描画コールを提出し、束ねた数を統計に記録する。
-            if (gpu.indirect.indirectArguments.IsValid()) {
-                const auto fallback = call;
-                call.indirectArguments = gpu.indirect.indirectArguments;
-                call.indirectArgumentOffset = gpu.indirect.indirectArgumentOffset;
-                call.indirectCommandCount = gpu.indirect.candidateCount;
-                call.indirectInstanceOffset = true;
-                // 共有の定数・コンピュート・描画の順序を、ほかの透明な水面のグループとの間でも保つ。
-                gpu_cull_detail::SubmitCullDraw(renderer, resources, gpu.compute, call, fallback);
-                ++out.statsDrawCalls;
-                out.statsVertexCount += DrawCallVertexCount(call);
-                out.statsTriangleCount += static_cast<int>(static_cast<uint64_t>(indices.count / 3u) * gpu.visibleInstancesForStatistics);
-            } else {
-                SubmitCounted(ctx, out, call);
-                if (instanceCount > 1u) {
-                    ++out.statsInstancedBatches;
-                    out.statsInstancedDrawsSaved += static_cast<int>(instanceCount) - 1;
-                }
-            }
-        });
-        if (crestSprayEligible && drewHorizon) {
+        if (DrawWaterInput(ctx, out, handles, pass, inputIndex)) {
             crestSprayOwners.push_back(inputIndex);
         }
     }
-
     // 最後に、波頭のしぶきを描く。
-    DrawWaterCrestSpray(ctx, out, *sceneOwner, handles, crestSprayOwners, mediumBodyByWater, lightCB, mediumAtlasTexture);
+    DrawWaterCrestSpray(ctx, out, handles, pass, crestSprayOwners);
 }
 
 }

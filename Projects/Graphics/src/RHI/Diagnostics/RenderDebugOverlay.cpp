@@ -86,6 +86,115 @@ ImTextureID ToImTexID(void* ptr)
     return static_cast<ImTextureID>(std::bit_cast<uintptr_t>(ptr));
 }
 
+/// 表示する描画先 1 枚ぶん (ラベルと ImGui のテクスチャ ID)。
+struct ResolvedSlot {
+    const char* label;  ///< 表示ラベル。
+    ImTextureID texID = 0;  ///< ImGui のテクスチャ ID。
+};
+
+/// @brief 上段: 取得できたサムネイルを横に並べる。無ければ代わりに文言を出す。
+void DrawThumbnails(const ResolvedSlot* slots, int count, float thumbH)
+{
+    if (count > 0) {
+        for (int i = 0; i < count; ++i) {
+            if (i > 0) {
+                ImGui::SameLine(0.0f, 16.0f);
+            }
+            const auto& slot = slots[i];
+
+            ImGui::BeginGroup();
+            ImGui::TextUnformatted(slot.label);
+            ImGui::Image(slot.texID, { THUMB_W, thumbH });
+
+            // ホバー時に拡大プレビューをツールチップとして表示する。
+            if (ImGui::IsItemHovered()) {
+                ImGui::BeginTooltip();
+                ImGui::Image(slot.texID, { THUMB_W * 2.5f, thumbH * 2.5f });
+                ImGui::EndTooltip();
+            }
+
+            ImGui::EndGroup();
+        }
+    } else {
+        ImGui::TextDisabled("No render targets available.");
+    }
+}
+
+/// @brief 下段: パスごとの CPU 時間の棒と数値を描く。GPU 時間が取れるパスは並べて出し、同名のパスが複数あれば赤い棒と [DUP] で目立たせる。
+void DrawPassTimings(const RenderDebugOverlay::Snapshot& snapshot)
+{
+    ImGui::Separator();
+    ImGui::TextUnformatted("Pass timings  [CPU | GPU]");
+    if (snapshot.gpuProfiler.available && !snapshot.gpuProfiler.passes.empty()) {
+        ImGui::TextDisabled("GPU source frame %llu / view %llu%s",
+            static_cast<unsigned long long>(snapshot.gpuProfiler.passes.front().metadata.applicationFrameSerial),
+            static_cast<unsigned long long>(snapshot.gpuCurrentView.viewId),
+            snapshot.gpuProfiler.complete ? "" : " [partial]");
+    } else {
+        ImGui::TextDisabled("GPU unavailable");
+    }
+    ImGui::Spacing();
+
+    // GPU 時間を名前引きできるよう map に変換する。
+    // GPU 時間は名前が 1 つだけのパスに限り、名前から引ける表にする (同名が複数あると、どれの時間か決められない)。
+    std::unordered_map<std::string, double> gpuMap;
+    std::unordered_map<std::string, int> gpuNameCount;
+    for (const auto& [name, ms] : snapshot.gpuPassTimings) {
+        ++gpuNameCount[name];
+    }
+    for (const auto& [name, ms] : snapshot.gpuPassTimings) {
+        if (gpuNameCount[name] == 1) {
+            gpuMap[name] = ms;
+        }
+    }
+
+    // 最長パスを 1.0 として正規化する。
+    // 棒の長さを揃えるため、一番長い CPU 時間を基準 (1.0) にする。すべて 0 以下なら 1 にして 0 での割り算を避ける。
+    double maxMs = 0.0;
+    for (const auto& [name, ms] : snapshot.passTimings) {
+        maxMs = std::max(maxMs, ms);
+    }
+    if (maxMs <= 0.0) {
+        maxMs = 1.0;
+    }
+
+    // 同名パスが複数あれば警告色で強調する (Editor が Scene/Game 両方から同一パスを呼ぶ等)。
+    std::unordered_map<std::string, int> nameCount;
+    for (const auto& [name, ms] : snapshot.passTimings) {
+        ++nameCount[name];
+    }
+
+    // パスごとに 1 行ずつ、CPU 時間の棒と数値を描く。同名のパスが複数あれば、赤い棒と [DUP] で目立たせる。
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    for (const auto& [name, ms] : snapshot.passTimings) {
+        const bool isDup = nameCount[name] > 1;
+
+        const ImVec2 cursor = ImGui::GetCursorScreenPos();
+
+        // CPU バー (重複=赤、通常=青)
+        const float cpuW = static_cast<float>(ms / maxMs) * BAR_MAX_W;
+        drawList->AddRectFilled(cursor,
+                                { cursor.x + cpuW, cursor.y + BAR_H },
+                                isDup ? IM_COL32(255, 80, 80, 200)
+                                      : IM_COL32(80, 160, 255, 200));
+        ImGui::Dummy({ BAR_MAX_W + 8.0f, BAR_H });
+        ImGui::SameLine();
+
+        auto gpuIt = gpuMap.find(name);
+        if (isDup) {
+            const ImVec4 red{ 1.0f, 0.35f, 0.35f, 1.0f };
+            ImGui::TextColored(red, "%-20s  CPU %.3f ms  [DUP]", name.c_str(), ms);
+        } else {
+            if (gpuIt != gpuMap.end()) {
+                ImGui::Text("%-20s  CPU %.3f ms  GPU %.3f ms",
+                            name.c_str(), ms, gpuIt->second);
+            } else {
+                ImGui::Text("%-20s  CPU %.3f ms", name.c_str(), ms);
+            }
+        }
+    }
+}
+
 } // namespace
 
 void RenderDebugOverlay::Draw(IImGuiRenderer& imguiRenderer, ResourceManager& resources,
@@ -100,10 +209,6 @@ void RenderDebugOverlay::Draw(IImGuiRenderer& imguiRenderer, ResourceManager& re
     // GetImTextureID は呼ぶたびに遷移バリアの記録とディスクリプターの引き当てを行うため、
     // 表示ループの中で繰り返し呼ばず、1 回だけ呼んで ImTextureID を控えてから ImGui に渡す。
     // テクスチャ ID の取得は 1 回だけにして、結果を配列に溜めてから描く。
-    struct ResolvedSlot {
-        const char* label;  ///< 表示ラベル。
-        ImTextureID texID = 0;  ///< ImGui のテクスチャ ID。
-    };
     ResolvedSlot resolved[3];
     int validSlotCount = 0;
 
@@ -136,104 +241,12 @@ void RenderDebugOverlay::Draw(IImGuiRenderer& imguiRenderer, ResourceManager& re
     ImGui::SetNextWindowBgAlpha(0.90f);
     ImGui::Begin("Render Debug##passvwr", nullptr, ImGuiWindowFlags_NoScrollbar);
 
-    // 上段: RT サムネイルタイル
     // 上段: 取得できたサムネイルを横に並べる。無ければ代わりに文言を出す。
-    if (validSlotCount > 0) {
-        for (int i = 0; i < validSlotCount; ++i) {
-            if (i > 0) {
-                ImGui::SameLine(0.0f, 16.0f);
-            }
-            const auto& slot = resolved[i];
-
-            ImGui::BeginGroup();
-            ImGui::TextUnformatted(slot.label);
-            ImGui::Image(slot.texID, { THUMB_W, thumbH });
-
-            // ホバー時に拡大プレビューをツールチップとして表示する。
-            if (ImGui::IsItemHovered()) {
-                ImGui::BeginTooltip();
-                ImGui::Image(slot.texID, { THUMB_W * 2.5f, thumbH * 2.5f });
-                ImGui::EndTooltip();
-            }
-
-            ImGui::EndGroup();
-        }
-    } else {
-        ImGui::TextDisabled("No render targets available.");
-    }
+    DrawThumbnails(resolved, validSlotCount, thumbH);
 
     // 下段: パス CPU / GPU タイミングバーチャート
     if (!snapshot.passTimings.empty()) {
-        ImGui::Separator();
-        ImGui::TextUnformatted("Pass timings  [CPU | GPU]");
-        if (snapshot.gpuProfiler.available && !snapshot.gpuProfiler.passes.empty()) {
-            ImGui::TextDisabled("GPU source frame %llu / view %llu%s",
-                static_cast<unsigned long long>(snapshot.gpuProfiler.passes.front().metadata.applicationFrameSerial),
-                static_cast<unsigned long long>(snapshot.gpuCurrentView.viewId),
-                snapshot.gpuProfiler.complete ? "" : " [partial]");
-        } else {
-            ImGui::TextDisabled("GPU unavailable");
-        }
-        ImGui::Spacing();
-
-        // GPU 時間を名前引きできるよう map に変換する。
-        // GPU 時間は名前が 1 つだけのパスに限り、名前から引ける表にする (同名が複数あると、どれの時間か決められない)。
-        std::unordered_map<std::string, double> gpuMap;
-        std::unordered_map<std::string, int> gpuNameCount;
-        for (const auto& [name, ms] : snapshot.gpuPassTimings) {
-            ++gpuNameCount[name];
-        }
-        for (const auto& [name, ms] : snapshot.gpuPassTimings) {
-            if (gpuNameCount[name] == 1) {
-                gpuMap[name] = ms;
-            }
-        }
-
-        // 最長パスを 1.0 として正規化する。
-        // 棒の長さを揃えるため、一番長い CPU 時間を基準 (1.0) にする。すべて 0 以下なら 1 にして 0 での割り算を避ける。
-        double maxMs = 0.0;
-        for (const auto& [name, ms] : snapshot.passTimings) {
-            maxMs = std::max(maxMs, ms);
-        }
-        if (maxMs <= 0.0) {
-            maxMs = 1.0;
-        }
-
-        // 同名パスが複数あれば警告色で強調する (Editor が Scene/Game 両方から同一パスを呼ぶ等)。
-        std::unordered_map<std::string, int> nameCount;
-        for (const auto& [name, ms] : snapshot.passTimings) {
-            ++nameCount[name];
-        }
-
-        // パスごとに 1 行ずつ、CPU 時間の棒と数値を描く。同名のパスが複数あれば、赤い棒と [DUP] で目立たせる。
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        for (const auto& [name, ms] : snapshot.passTimings) {
-            const bool isDup = nameCount[name] > 1;
-
-            const ImVec2 cursor = ImGui::GetCursorScreenPos();
-
-            // CPU バー (重複=赤、通常=青)
-            const float cpuW = static_cast<float>(ms / maxMs) * BAR_MAX_W;
-            drawList->AddRectFilled(cursor,
-                                    { cursor.x + cpuW, cursor.y + BAR_H },
-                                    isDup ? IM_COL32(255, 80, 80, 200)
-                                          : IM_COL32(80, 160, 255, 200));
-            ImGui::Dummy({ BAR_MAX_W + 8.0f, BAR_H });
-            ImGui::SameLine();
-
-            auto gpuIt = gpuMap.find(name);
-            if (isDup) {
-                const ImVec4 red{ 1.0f, 0.35f, 0.35f, 1.0f };
-                ImGui::TextColored(red, "%-20s  CPU %.3f ms  [DUP]", name.c_str(), ms);
-            } else {
-                if (gpuIt != gpuMap.end()) {
-                    ImGui::Text("%-20s  CPU %.3f ms  GPU %.3f ms",
-                                name.c_str(), ms, gpuIt->second);
-                } else {
-                    ImGui::Text("%-20s  CPU %.3f ms", name.c_str(), ms);
-                }
-            }
-        }
+        DrawPassTimings(snapshot);
     }
 
     ImGui::End();

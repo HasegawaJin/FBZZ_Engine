@@ -42,6 +42,36 @@ void UpdateStaticShadowCascade(RenderViewInputs& ctx, RenderPassOutputs& out, co
     SubmitTerrainShadowBatchView(ctx, out, cascade.frustum, terrainHandles, terrainSelection);
 }
 
+/// @brief 静的メッシュ 1 つぶんの署名 (ハッシュ値) を作る。
+/// 頂点・インデックスのバッファー (番号と世代)、内容のバージョン、インデックス数、材質の両面・深度バイアス、ワールド行列を混ぜる。
+/// どれか 1 つでも変わると署名が変わり、その静的な影が描き直される。
+uint64_t StaticMeshContentKey(const ShadowCaster& caster, uint64_t vertexVersion, uint64_t indexVersion)
+{
+    const auto& item = *caster.item;
+    uint64_t key = CONTENT_HASH_OFFSET;
+    for (const auto handle : {item.Geometry().vertexBuffer, item.Geometry().indexBuffer}) {
+        AppendContentHash(key, handle.id);
+        AppendContentHash(key, handle.gen);
+    }
+    AppendContentHash(key, vertexVersion);
+    AppendContentHash(key, indexVersion);
+    AppendContentHash(key, item.Geometry().indexCount);
+    AppendContentHash(key, item.material.doubleSided);
+    AppendContentHash(key, static_cast<uint32_t>(item.material.depthBias));
+    AppendContentHash(key, std::bit_cast<uint32_t>(item.material.depthBiasSlope));
+    AppendMatrixContentHash(key, caster.world);
+    return key;
+}
+
+/// @brief 点光源の静的深度キャッシュを使える資源 (深度・シェーダー・定数バッファー・領域クリア対応) がそろっているか。
+bool PunctualCacheResourcesReady(RenderViewInputs& ctx, ResourceHandle<TextureTag> depth)
+{
+    auto& resources = ctx.resources;
+    return resources.Get(depth) && resources.Get(ctx.handles.depthCopyShader) && resources.Get(ctx.handles.defaultPSO)
+        && resources.Get(ctx.handles.shadowShader) && resources.Get(ctx.handles.frameCB)
+        && resources.Get(ctx.handles.objectCB) && ctx.info.GetCapabilities().depthRegionClear;
+}
+
 std::array<uint64_t, kMaxShadowCascades> StaticShadowContentKeys(RenderViewInputs& ctx,
     const std::vector<ShadowCaster>& casters, uint32_t mask)
 {
@@ -58,21 +88,8 @@ std::array<uint64_t, kMaxShadowCascades> StaticShadowContentKeys(RenderViewInput
         if (!caster.staticCache || (caster.cascadeMask & mask) == 0) {
             continue;
         }
-        const auto& item = *caster.item;
-        // メッシュ 1 つぶんの署名。頂点・インデックスのバッファー (番号と世代)、内容のバージョン、インデックス数、材質の両面・深度バイアス、ワールド行列を混ぜる。
-        // どれか 1 つでも変わると署名が変わり、そのカスケードの静的な影が描き直される。
-        uint64_t meshKey = CONTENT_HASH_OFFSET;
-        for (const auto handle : {item.Geometry().vertexBuffer, item.Geometry().indexBuffer}) {
-            AppendContentHash(meshKey, handle.id);
-            AppendContentHash(meshKey, handle.gen);
-        }
-        AppendContentHash(meshKey, item.Geometry().vertexContentVersion);
-        AppendContentHash(meshKey, item.Geometry().indexContentVersion);
-        AppendContentHash(meshKey, item.Geometry().indexCount);
-        AppendContentHash(meshKey, item.material.doubleSided);
-        AppendContentHash(meshKey, static_cast<uint32_t>(item.material.depthBias));
-        AppendContentHash(meshKey, std::bit_cast<uint32_t>(item.material.depthBiasSlope));
-        AppendMatrixContentHash(meshKey, caster.world);
+        const auto& geometry = caster.item->Geometry();
+        const uint64_t meshKey = StaticMeshContentKey(caster, geometry.vertexContentVersion, geometry.indexContentVersion);
         // このメッシュが映るカスケードの署名へ、メッシュの署名を足す。
         for (int index = 0; index < kMaxShadowCascades; ++index) {
             if ((caster.cascadeMask & mask) & (1u << index)) {
@@ -100,9 +117,7 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderViewInputs& ctx, Ren
     const bool dedicatedAtlas = atlas == cache.atlas && atlas != ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP);
     const auto depth = dedicatedAtlas ? resources.RenderTargets().GetDepthTexture(atlas) : ResourceHandle<TextureTag>{};
     // 必要なテクスチャ・シェーダー・定数バッファーがそろい、GPU が深度の領域クリアに対応しているときだけキャッシュを使える。
-    if (!resources.Get(depth) || !resources.Get(ctx.handles.depthCopyShader) || !resources.Get(ctx.handles.defaultPSO)
-        || !resources.Get(ctx.handles.shadowShader) || !resources.Get(ctx.handles.frameCB)
-        || !resources.Get(ctx.handles.objectCB) || !ctx.info.GetCapabilities().depthRegionClear) {
+    if (!PunctualCacheResourcesReady(ctx, depth)) {
         return {};
     }
 
@@ -140,19 +155,7 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderViewInputs& ctx, Ren
             continue;
         }
         uint32_t mask = caster.punctualMask & enabledMask;
-        const auto& item = *caster.item;
-        uint64_t key = CONTENT_HASH_OFFSET;
-        for (const auto handle : {item.Geometry().vertexBuffer, item.Geometry().indexBuffer}) {
-            AppendContentHash(key, handle.id);
-            AppendContentHash(key, handle.gen);
-        }
-        AppendContentHash(key, vertexVersion);
-        AppendContentHash(key, indexVersion);
-        AppendContentHash(key, item.Geometry().indexCount);
-        AppendContentHash(key, item.material.doubleSided);
-        AppendContentHash(key, static_cast<uint32_t>(item.material.depthBias));
-        AppendContentHash(key, std::bit_cast<uint32_t>(item.material.depthBiasSlope));
-        AppendMatrixContentHash(key, caster.world);
+        const uint64_t key = StaticMeshContentKey(caster, vertexVersion, indexVersion);
         // この caster が映る各ビューへ署名と個数を足す。署名は足し算なので、並び順が変わっても結果は変わらない。最下位の立っているビットを順に取り出して処理する。
         while (mask != 0) {
             const auto index = std::countr_zero(mask);

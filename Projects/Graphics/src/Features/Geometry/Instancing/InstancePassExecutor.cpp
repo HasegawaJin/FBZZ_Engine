@@ -248,7 +248,7 @@ void InstancePassExecutor::QueueOrSubmitSet(const RenderInstanceInput& input, In
     InstanceGpuCuller gpuCuller(m_ctx,*m_cache);
     VegetationCandidates vegetation;
     auto selection=plan.enableGpu && residentShaders
-        ? gpuCuller.Prepare(input,source,view,*m_frustum,plan.hierarchy,m_scene.get(),m_frame.viewProjection,vegetation) : std::nullopt;
+        ? gpuCuller.Prepare(input,source,view,*m_frustum,{plan.hierarchy,m_scene.get(),m_frame.viewProjection},vegetation) : std::nullopt;
     // GPU カリングを貯めた場合は、あとで描く予定として、セットの情報を保存する。
     if (selection) {
         m_pending.push_back({&input,&source,view,m_dispatches.size(),vegetation});

@@ -23,6 +23,19 @@ struct RenderViewInputs;
 } // namespace fbzz::renderer
 
 namespace fbzz::renderer::instancing {
+/// @brief PrepareBuffers の任意の入出力。
+struct CullExtras {
+    VegetationCandidates* candidateCounts = nullptr; ///< 植生の区画で数えた候補数の受け取り先。nullptr なら受け取らない。
+    const OcclusionCuller* occlusion = nullptr; ///< CPU 遮蔽の判定器。区画単位の除外に使う。nullptr なら使わない。
+};
+
+/// @brief カラービューの深度階層と、それを作ったシーン・ビューの情報。
+struct HiZSource {
+    const GpuHiZ* hierarchy = nullptr; ///< 現在のカラービューの深度階層。使えなければ nullptr。
+    const RenderInputs* scene = nullptr; ///< 階層を作ったシーン。階層が同じシーンのものか確かめる。
+    const math::Matrix4& viewProjection; ///< 階層を作ったビューのワールドからクリップ空間への変換。
+};
+
 /// @brief 1 つのビュー文脈で、配置セットの GPU カリング (InstanceLodCull.cs.hlsl) を用意する。
 /// @note 文脈と InstanceResources は呼び出しの間だけ借用する。バッファは資源フレームの間だけ貸し出される。
 class InstanceGpuCuller {
@@ -44,26 +57,22 @@ public:
     /// @param[in,out] view ビュー入力。植生の区画数や候補数で counts / vegetation を更新する。
     /// @param[in] frusta ビューごとの視錐台。
     /// @param[in] shader 実行するカリング用シェーダー。
-    /// @param[out] candidateCounts 植生の区画で数えた候補数。nullptr なら受け取らない。
-    /// @param[in] occlusion CPU 遮蔽の判定器。区画単位の除外に使う。nullptr なら使わない。
+    /// @param[in] extras 植生の候補数の受け取り先と、CPU 遮蔽の判定器 (どちらも省略可)。
     /// @return 実行する命令。バッファを確保できない、または候補が無ければ空。
     [[nodiscard]] std::optional<ComputeCall> PrepareBuffers(const RenderInstanceInput& input,InstanceSource& source,
         InstanceView& view,std::span<const math::Frustum> frusta,ResourceHandle<ShaderTag> shader,
-        VegetationCandidates* candidateCounts=nullptr,const OcclusionCuller* occlusion=nullptr);
+        const CullExtras& extras={});
 
     /// @brief カメラまたは単一ライトのビューに対し、Hi-Z または遮蔽行を束ねたカリングの命令を用意する。
     /// @param[in] input 描画入力。
     /// @param[in,out] source 配置元。
     /// @param[in] view ビュー入力 (値渡し。Hi-Z や遮蔽の有効化はこのコピーに書く)。
     /// @param[in] frustum ビューの視錐台。
-    /// @param[in] hierarchy 現在のカラービューの深度階層。使えなければ nullptr。
-    /// @param[in] scene 階層を作ったシーン。階層が同じシーンのものか確かめる。
-    /// @param[in] viewProjection 階層を作ったビューのワールドからクリップ空間への変換。
+    /// @param[in] hiz 現在のカラービューの深度階層と、それを作ったシーン・ビューの変換。
     /// @param[out] candidateCounts 植生の区画で数えた候補数。
     /// @return 実行する命令。GPU で処理できなければ空。
     [[nodiscard]] std::optional<ComputeCall> Prepare(const RenderInstanceInput& input,InstanceSource& source,
-        InstanceView view,const math::Frustum& frustum,const GpuHiZ* hierarchy,const RenderInputs* scene,
-        const math::Matrix4& viewProjection,VegetationCandidates& candidateCounts);
+        InstanceView view,const math::Frustum& frustum,const HiZSource& hiz,VegetationCandidates& candidateCounts);
 
     /// @brief 影ビューの深度階層をカリング命令とビュー入力へ束縛する。階層が無効なら何もしない。
     /// @param[in,out] view 階層の寸法・投影・影の領域を書き込むビュー入力。
@@ -72,6 +81,10 @@ public:
     static void BindShadowHiZ(InstanceView& view,const InstanceShadowView& light,ComputeCall& compute);
 
 private:
+    /// @brief 深度階層が、今のビュー (画面サイズ・シーン・遮蔽データ) でまだ使えるか。
+    [[nodiscard]] bool IsHiZCurrent(const HiZSource& hiz) const;
+    /// @brief 遮蔽の方法 (Hi-Z か CPU の遮蔽データ) をカリング命令とビュー入力へ束縛する。続行できなければ false。
+    [[nodiscard]] bool BindOcclusion(ComputeCall& compute,InstanceView& view,const HiZSource& hiz,bool useHiZ);
     /// @brief 植生の区画を視錐台・距離・遮蔽で選別し、可視な区画の Dispatch 引数を parameters へ追加する。
     /// @param[in] source 区画を持つ配置元。
     /// @param[in] view ビュー入力。

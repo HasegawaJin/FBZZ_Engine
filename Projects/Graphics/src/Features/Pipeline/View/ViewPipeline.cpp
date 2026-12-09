@@ -137,6 +137,110 @@ bool AppendTaaDepthMaterial(std::vector<uint64_t>& witness, const RenderMaterial
 
 }
 namespace taa_depth_detail {
+namespace {
+
+/// @brief 動的に作られる形状 (地形・水・繊維・インスタンス) や追加のパス (カスタム・パーティクル・トレイル・デカール) があるか。あれば深度の再利用を証明できない。
+bool HasUnprovableContent(const auto& view)
+{
+    const bool hasProceduralGeometry = !view.terrains.empty() || !view.water.empty() || !view.fibers.empty()
+        || !view.instances.empty();
+    const bool hasAdditionalPasses = !view.customPost.empty() || !view.particles.empty()
+        || !view.trails.empty() || !view.meshTrails.empty() || !view.decals.empty();
+    return hasProceduralGeometry || hasAdditionalPasses;
+}
+
+/// @brief オブジェクト 1 つぶんを証明の列へ記録する。スキニングや、アイテムの範囲が不正なら記録できず false。
+bool AppendDepthObject(std::vector<uint64_t>& witness, const RenderObject& object, const RenderInputs& input)
+{
+    if (object.skinned || object.firstItem > input.items.size()
+        || object.itemCount > input.items.size() - object.firstItem) {
+        return false;
+    }
+    witness.push_back(object.sourceIndex);
+    witness.push_back(object.sourceGeneration);
+    witness.push_back(object.firstItem);
+    witness.push_back(object.itemCount);
+    witness.push_back(object.layer);
+    witness.push_back(object.lodVisible);
+    witness.push_back(object.colorEligible);
+    witness.push_back(object.castShadows);
+    AppendTaaFloat(witness, object.lodDither);
+    AppendTaaFloat(witness, object.boundsCenter.x);
+    AppendTaaFloat(witness, object.boundsCenter.y);
+    AppendTaaFloat(witness, object.boundsCenter.z);
+    AppendTaaFloat(witness, object.boundsRadius);
+    AppendTaaFloat(witness, object.leafWindBoundsPadding);
+    if (!std::isfinite(object.leafWindBoundsPadding) || object.leafWindBoundsPadding!=0.0f) {
+        return false;
+    }
+    AppendTaaFloat(witness, object.sortPosition.x);
+    AppendTaaFloat(witness, object.sortPosition.y);
+    AppendTaaFloat(witness, object.sortPosition.z);
+    if (!AppendTaaWorld(witness, object.world)) {
+        return false;
+    }
+    return true;
+}
+
+/// @brief アイテム 1 つぶん (1 メッシュの 1 材質) を証明の列へ記録する。半透明は深度に影響しないので、ブレンドの種類だけを記録して飛ばす。
+bool AppendDepthItem(std::vector<uint64_t>& witness, const auto& item, size_t objectCount, ResourceManager& resources,
+    buffer_state_detail::BufferStateReadScope& readScope)
+{
+    if (item.Geometry().objectIndex >= objectCount) {
+        return false;
+    }
+    witness.push_back(item.Geometry().objectIndex);
+    witness.push_back(item.Geometry().materialSlot);
+    witness.push_back(item.Geometry().sourceSubmesh);
+    witness.push_back(item.visible);
+    witness.push_back(item.slotVisible);
+    witness.push_back(static_cast<uint64_t>(item.material.capabilities.blend));
+    const bool transparent = !IsOpaqueBlend(item.material.capabilities.blend);
+    if (transparent) {
+        return true;
+    }
+    if (item.Geometry().deformedVertexBuffer.IsValid() || item.Geometry().preparedSkinning) {
+        return false;
+    }
+    AppendTaaHandle(witness, item.Geometry().vertexBuffer);
+    AppendTaaHandle(witness, item.Geometry().indexBuffer);
+    witness.push_back(item.Geometry().vertexCount);
+    witness.push_back(item.Geometry().indexCount);
+    witness.push_back(item.Geometry().vertexStride);
+    witness.push_back(item.Geometry().vertexPositionOffset);
+    witness.push_back(item.Geometry().reliableOccluder);
+    AppendTaaFloat(witness, item.Geometry().boundsCenter.x);
+    AppendTaaFloat(witness, item.Geometry().boundsCenter.y);
+    AppendTaaFloat(witness, item.Geometry().boundsCenter.z);
+    AppendTaaFloat(witness, item.Geometry().boundsRadius);
+    AppendTaaFloat(witness, item.Geometry().occluderRadius);
+    // 頂点とインデックスのバッファが GPU から書かれない (CPU が書いた静的な) ものか、内容の版が確定しているかを確かめて記録する。
+    const std::array<ResourceHandle<BufferTag>, 2> handles{item.Geometry().vertexBuffer, item.Geometry().indexBuffer};
+    std::array<BufferResourceState, 2> states{};
+    for (const auto handle : handles) {
+        BufferResourceMetadata metadata;
+        if (!resources.Buffers().GetMetadata(handle, metadata) || metadata.gpuWritable) {
+            return false;
+        }
+    }
+    // 一度の CPU drain 境界だけを再利用し、借用 IBuffer::Update を含む実版は各入力から読み直す。
+    readScope.Read(handles, states);
+    for (const auto& state : states) {
+        if (!state.live || state.contentVersion == 0 || state.bindlessUavIndex != UINT32_MAX) {
+            return false;
+        }
+        witness.push_back(state.sizeBytes);
+        witness.push_back(state.stride);
+        witness.push_back(state.contentVersion);
+    }
+    if (!AppendTaaDepthMaterial(witness, item.material, resources)) {
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
 /// @note 不透明深度の入力だけを証明する。透明色の静止や新しい多層履歴の保証は含めない。
 /// @see Docs/design/shader-capabilities.md
 bool BuildDepthWitness(RenderViewInputs& context, std::vector<uint64_t>& witness)
@@ -153,15 +257,7 @@ bool BuildDepthWitness(RenderViewInputs& context, std::vector<uint64_t>& witness
     }
 
     // 通常のメッシュと別の手順で作られる形状や、追加のパスがあれば、深度を再利用できると証明できない。
-    // 通常のメッシュと別の手順で生成される形状・描画があれば、深度の再利用条件を証明できない。
-    const bool hasProceduralGeometry = !input->View().terrains.empty() || !input->View().water.empty() || !input->View().fibers.empty()
-        || !input->View().instances.empty();
-    if (hasProceduralGeometry) {
-        return false;
-    }
-    const bool hasAdditionalPasses = !input->View().customPost.empty() || !input->View().particles.empty()
-        || !input->View().trails.empty() || !input->View().meshTrails.empty() || !input->View().decals.empty();
-    if (hasAdditionalPasses) {
+    if (HasUnprovableContent(input->View())) {
         return false;
     }
 
@@ -196,85 +292,14 @@ bool BuildDepthWitness(RenderViewInputs& context, std::vector<uint64_t>& witness
     witness.push_back(objects.size());
     witness.push_back(input->items.size());
     for (const auto& object : objects) {
-        if (object.skinned || object.firstItem > input->items.size()
-            || object.itemCount > input->items.size() - object.firstItem) {
-            return false;
-        }
-        witness.push_back(object.sourceIndex);
-        witness.push_back(object.sourceGeneration);
-        witness.push_back(object.firstItem);
-        witness.push_back(object.itemCount);
-        witness.push_back(object.layer);
-        witness.push_back(object.lodVisible);
-        witness.push_back(object.colorEligible);
-        witness.push_back(object.castShadows);
-        AppendTaaFloat(witness, object.lodDither);
-        AppendTaaFloat(witness, object.boundsCenter.x);
-        AppendTaaFloat(witness, object.boundsCenter.y);
-        AppendTaaFloat(witness, object.boundsCenter.z);
-        AppendTaaFloat(witness, object.boundsRadius);
-        AppendTaaFloat(witness, object.leafWindBoundsPadding);
-        if (!std::isfinite(object.leafWindBoundsPadding) || object.leafWindBoundsPadding!=0.0f) {
-            return false;
-        }
-        AppendTaaFloat(witness, object.sortPosition.x);
-        AppendTaaFloat(witness, object.sortPosition.y);
-        AppendTaaFloat(witness, object.sortPosition.z);
-        if (!AppendTaaWorld(witness, object.world)) {
+        if (!AppendDepthObject(witness, object, *input)) {
             return false;
         }
     }
     // 全アイテム (描画する 1 メッシュの 1 材質ぶん) を記録する。半透明は深度に影響しないので、ブレンドの種類だけを記録して飛ばす。
     buffer_state_detail::BufferStateReadScope readScope(resources, context.commands);
     for (const auto& item : input->items) {
-        if (item.Geometry().objectIndex >= objects.size()) {
-            return false;
-        }
-        witness.push_back(item.Geometry().objectIndex);
-        witness.push_back(item.Geometry().materialSlot);
-        witness.push_back(item.Geometry().sourceSubmesh);
-        witness.push_back(item.visible);
-        witness.push_back(item.slotVisible);
-        witness.push_back(static_cast<uint64_t>(item.material.capabilities.blend));
-        const bool transparent = !IsOpaqueBlend(item.material.capabilities.blend);
-        if (transparent) {
-            continue;
-        }
-        if (item.Geometry().deformedVertexBuffer.IsValid() || item.Geometry().preparedSkinning) {
-            return false;
-        }
-        AppendTaaHandle(witness, item.Geometry().vertexBuffer);
-        AppendTaaHandle(witness, item.Geometry().indexBuffer);
-        witness.push_back(item.Geometry().vertexCount);
-        witness.push_back(item.Geometry().indexCount);
-        witness.push_back(item.Geometry().vertexStride);
-        witness.push_back(item.Geometry().vertexPositionOffset);
-        witness.push_back(item.Geometry().reliableOccluder);
-        AppendTaaFloat(witness, item.Geometry().boundsCenter.x);
-        AppendTaaFloat(witness, item.Geometry().boundsCenter.y);
-        AppendTaaFloat(witness, item.Geometry().boundsCenter.z);
-        AppendTaaFloat(witness, item.Geometry().boundsRadius);
-        AppendTaaFloat(witness, item.Geometry().occluderRadius);
-        // 頂点とインデックスのバッファが GPU から書かれない (CPU が書いた静的な) ものか、内容の版が確定しているかを確かめて記録する。
-        const std::array<ResourceHandle<BufferTag>, 2> handles{item.Geometry().vertexBuffer, item.Geometry().indexBuffer};
-        std::array<BufferResourceState, 2> states{};
-        for (const auto handle : handles) {
-            BufferResourceMetadata metadata;
-            if (!resources.Buffers().GetMetadata(handle, metadata) || metadata.gpuWritable) {
-                return false;
-            }
-        }
-        // 一度の CPU drain 境界だけを再利用し、借用 IBuffer::Update を含む実版は各入力から読み直す。
-        readScope.Read(handles, states);
-        for (const auto& state : states) {
-            if (!state.live || state.contentVersion == 0 || state.bindlessUavIndex != UINT32_MAX) {
-                return false;
-            }
-            witness.push_back(state.sizeBytes);
-            witness.push_back(state.stride);
-            witness.push_back(state.contentVersion);
-        }
-        if (!AppendTaaDepthMaterial(witness, item.material, resources)) {
+        if (!AppendDepthItem(witness, item, objects.size(), resources, readScope)) {
             return false;
         }
     }
@@ -450,10 +475,20 @@ bool DeclareRasterViewResources(RenderPipeline& pipeline, const RenderViewInputs
     return phaseHistoryRegistered;
 }
 
+/// @brief カスタム効果 1 つぶんのパスの、名前・入出力・追加で読む資源の指定。
+struct CustomColorPassSpec {
+    std::string_view name; ///< パス名。
+    std::string_view input; ///< 読む色の資源名。
+    std::string_view output; ///< 書く色の資源名。
+    bool readsObjectMask = false; ///< 物体マスクを読むか。
+    bool readsVelocity = false; ///< 速度の更新済み印を読むか。
+    bool chainsPostProcessInput = false; ///< LDR の鎖 (後段の入力) に繋ぐか。
+};
+
 template<typename Execute>
-void AddCustomColorPass(RenderPipeline& pipeline, std::string_view name, std::string_view input,
-    std::string_view output, bool readsObjectMask, bool readsVelocity, bool chainsPostProcessInput, Execute&& execute)
+void AddCustomColorPass(RenderPipeline& pipeline, const CustomColorPassSpec& spec, Execute&& execute)
 {
+    const auto [name, input, output, readsObjectMask, readsVelocity, chainsPostProcessInput] = spec;
     // カスタム効果 1 つぶんのパス (生のパス) を、読む資源と書く資源を指定して登録する。
     // 物体マスクや速度を読む効果は、それらの生成が済んだあとに実行されるよう、読む資源として申告する。
     using Usage = RenderResourceUsage;
@@ -484,7 +519,7 @@ void AddCustomHdrPasses(RenderPipeline& pipeline, RenderViewInputs& context, std
     // オブジェクトマスクを使う段は、マスクの生成が終わってから HDR の効果を描く。
     for (size_t position = 0; position < indices.size(); ++position) {
         const auto name = std::string(prefix) + std::to_string(position);
-        AddCustomColorPass(pipeline, name, resname::HDR, resname::HDR, context.objectMaskEnabled, false, false,
+        AddCustomColorPass(pipeline, {name, resname::HDR, resname::HDR, context.objectMaskEnabled},
             [&context, effectIndex = indices[position]] { ExecuteCustomHdrPass(context, effectIndex); });
     }
 }
@@ -525,7 +560,7 @@ std::string_view AddCustomLdrPasses(RenderPipeline& pipeline, RenderViewInputs& 
         const bool writesOutput = position + 1u == effects.size() && !hasNextEffect;
         const auto outputSlot = writesOutput ? OUTPUT_SLOT : static_cast<uint32_t>(position % CUSTOM_POST_TARGETS.size());
         const auto next = writesOutput ? output : CUSTOM_POST_TARGETS[outputSlot];
-        AddCustomColorPass(pipeline, effect.name, current, next, context.objectMaskEnabled, true, true,
+        AddCustomColorPass(pipeline, {effect.name, current, next, context.objectMaskEnabled, true, true},
             [&context, effectIndex = effect.index, outputSlot] {
                 ExecuteCustomPostProcessPass(context, effectIndex, outputSlot);
             });
@@ -667,8 +702,7 @@ void PrepareViewPlan(RenderViewInputs& context, RenderViewResources& view, Commo
         extension->PrepareView(context, view, shared);
     }
     const auto& settings = context.settings;
-    const auto& plan = PrepareViewRenderPlan(context.resources, context.info, settings, view, shared, context.handles,
-        context.experimentalFeaturesEnabled, renderExtensions);
+    const auto& plan = PrepareViewRenderPlan(context.resources, context.info, settings, view, {shared, context.handles}, {context.experimentalFeaturesEnabled, renderExtensions});
     profiler::Profiler::EndScope(scope);
     for (const auto& extension : renderExtensions) {
         extension->PlanView(context, view, plan);

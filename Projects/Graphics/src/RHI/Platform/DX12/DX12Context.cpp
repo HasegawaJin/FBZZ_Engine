@@ -136,10 +136,8 @@ bool DX12Context::Initialize(HWND hwnd, uint32_t width, uint32_t height)
     return true;
 }
 
-bool DX12Context::CreateFactoryAndDevice()
+bool DX12Context::CreateFactory()
 {
-    // DXGI ファクトリーと D3D12 デバイスを作り、このエンジンが必要とする機能 (SM 6.8・bindless など) を満たすか確認する。
-    // アダプター (GPU) は --warp 指定ならソフトウェア実装、それ以外は高性能な順に試す。
     // DXGI ファクトリー作成のフラグ。GPU 検証が有効な場合だけデバッグ用ファクトリーを要求する。
     UINT flags = 0;
 #if defined(FBZZ_GPU_VALIDATION)
@@ -167,7 +165,12 @@ bool DX12Context::CreateFactoryAndDevice()
         return false;
     }
     FBZZ_LOG_INFO("DX12Context: DXGI Factory created OK (flags=0x%X)", flags);
+    return true;
+}
 
+bool DX12Context::CreateDevice()
+{
+    // アダプター (GPU) を選んで D3D12 デバイスを作る。--warp 指定ならソフトウェア実装、それ以外は高性能な順に試す。
     Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
     HRESULT deviceResult = S_OK;
     // 指定した GPU (アダプター) で D3D12 デバイスを作るラムダ。
@@ -216,6 +219,11 @@ bool DX12Context::CreateFactoryAndDevice()
         return false;
     }
     FBZZ_LOG_INFO("DX12Context: D3D12 Device created OK");
+    return true;
+}
+
+void DX12Context::LogRuntimeAndDriver()
+{
     // どの D3D12 ランタイムが実際に使われているかを記録する。
     LogLoadedRuntime();
     // 選ばれた GPU のドライバーバージョンをログに残す。不具合報告で必ず聞かれる情報。
@@ -231,7 +239,11 @@ bool DX12Context::CreateFactoryAndDevice()
     } else {
         FBZZ_LOG_INFO("DX12Context: driver version=unavailable");
     }
+}
 
+void DX12Context::QueryFeatureSupport()
+{
+    // この GPU / ドライバーが対応する機能の段階 (シェーダーモデル・ビューインスタンシング・DXR・メッシュシェーダー・リソースバインディング) を調べる。
     // OS/runtime は未知の Shader Model を `E_INVALIDARG` で拒否するため新しい順に照会する。
     // コンパイル可能な SM と実機で実行可能な SM は別物で、DXR パスの安全な縮退に使う。
     // シェーダーモデル (シェーダー言語の機能水準) の候補を新しい順に並べる。
@@ -282,7 +294,11 @@ bool DX12Context::CreateFactoryAndDevice()
             D3D12_FEATURE_D3D12_OPTIONS, &bindingOptions, sizeof(bindingOptions)))) {
         m_resourceBindingTier = bindingOptions.ResourceBindingTier;
     }
+}
 
+bool DX12Context::ValidateRequiredFeatures()
+{
+    // 調べた機能をログに残し、このエンジンが必須とする機能 (SM 6.8・bindless) を満たさなければ false を返す。
     // シェーダーモデルの値は上位 4 ビットが主、下位 4 ビットが副のバージョン (0x68 なら 6.8)。ログ表示用に分ける。
     const unsigned int shaderModelMajor = (static_cast<unsigned int>(m_highestShaderModel) >> 4u) & 0xFu;
     const unsigned int shaderModelMinor = static_cast<unsigned int>(m_highestShaderModel) & 0xFu;
@@ -313,7 +329,12 @@ bool DX12Context::CreateFactoryAndDevice()
                        static_cast<unsigned int>(m_resourceBindingTier));
         return false;
     }
+    return true;
+}
 
+void DX12Context::ConfigureInfoQueue()
+{
+    // GPU 検証が有効なときだけ、D3D12 の検証メッセージの保管庫 (InfoQueue) を設定する。
 #if defined(FBZZ_GPU_VALIDATION)
     // D3D12 の検証メッセージ (警告・エラー) の保管庫 (InfoQueue) を設定する。GPU 検証が有効なときだけ使う。
     Microsoft::WRL::ComPtr<ID3D12InfoQueue> infoQueue;
@@ -346,7 +367,20 @@ bool DX12Context::CreateFactoryAndDevice()
         infoQueue->AddStorageFilterEntries(&filter);
     }
 #endif
+}
 
+bool DX12Context::CreateFactoryAndDevice()
+{
+    // DXGI ファクトリーと D3D12 デバイスを作り、このエンジンが必要とする機能 (SM 6.8・bindless など) を満たすか確認する。
+    if (!CreateFactory() || !CreateDevice()) {
+        return false;
+    }
+    LogRuntimeAndDriver();
+    QueryFeatureSupport();
+    if (!ValidateRequiredFeatures()) {
+        return false;
+    }
+    ConfigureInfoQueue();
     return true;
 }
 

@@ -124,6 +124,42 @@ void ConfigureStencil(D3D12_DEPTH_STENCIL_DESC& depth, StencilMode mode)
     }
 }
 
+/// @brief ラスタライザー (三角形を画素へ変換する段) の設定。塗りつぶすか、枠線だけか (FillMode)、どちらの面を捨てるか (CullMode) を決める。
+/// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_rasterizer_desc FillMode と CullMode は独立した状態。
+void ConfigureRasterizer(D3D12_RASTERIZER_DESC& rasterizer, const PipelineStateDesc& state, bool reversedZ)
+{
+    const bool wireframe = state.rasterizer == RasterizerMode::WIREFRAME || state.rasterizer == RasterizerMode::WIREFRAME_NOCULL;
+    const bool noCull = state.rasterizer == RasterizerMode::SOLID_NOCULL || state.rasterizer == RasterizerMode::WIREFRAME_NOCULL;
+    rasterizer.FillMode = wireframe ? D3D12_FILL_MODE_WIREFRAME : D3D12_FILL_MODE_SOLID;
+    rasterizer.CullMode = noCull ? D3D12_CULL_MODE_NONE
+        : state.rasterizer == RasterizerMode::SOLID_FRONT_CULL ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_BACK;
+    // 表の面は時計回りの頂点順とする。
+    rasterizer.FrontCounterClockwise = FALSE;
+    // 深度クリップ (近くと遠くの面で図形を切り取る) は、影の体積を数える描画 (COUNT_DEPTH_FAIL) では切る。体積の端が面で切れると数え間違うため。
+    rasterizer.DepthClipEnable = state.stencil != StencilMode::COUNT_DEPTH_FAIL;
+    // PipelineStateDesc のバイアスは «正で手前»。手前ほど深度が大きい Reversed-Z ではそのまま、通常の Z では符号を裏返す。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_rasterizer_desc (D3D12_RASTERIZER_DESC)
+    rasterizer.DepthBias = reversedZ ? state.depthBias : -state.depthBias;
+    rasterizer.SlopeScaledDepthBias = reversedZ ? state.depthBiasSlope : -state.depthBiasSlope;
+}
+
+/// @brief 深度テストと深度の書き込み、ステンシルの設定を決める。
+/// Reversed-Z の RT では手前ほど深度が大きいので比較を裏返す。DepthMode は «手前が勝つ» の意味で書く。
+/// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_comparison_func (D3D12_COMPARISON_FUNC)
+void ConfigureDepthStencil(D3D12_DEPTH_STENCIL_DESC& depth, const PipelineStateDesc& state, bool reversedZ)
+{
+    depth.DepthEnable = state.depth != DepthMode::DEPTH_OFF;
+    depth.DepthWriteMask = (state.depth == DepthMode::DEPTH_ON || state.depth == DepthMode::DEPTH_WRITE_NO_PS)
+        ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
+    const bool sky = state.depth == DepthMode::DEPTH_SKY;
+    if (reversedZ) {
+        depth.DepthFunc = sky ? D3D12_COMPARISON_FUNC_GREATER_EQUAL : D3D12_COMPARISON_FUNC_GREATER;
+    } else {
+        depth.DepthFunc = sky ? D3D12_COMPARISON_FUNC_LESS_EQUAL : D3D12_COMPARISON_FUNC_LESS;
+    }
+    ConfigureStencil(depth, state.stencil);
+}
+
 // メッシュシェーダー用の PSO を作るためのストリーム。メッシュシェーダー (頂点シェーダーの代わりにメッシュレット単位で頂点と三角形を生成するシェーダー) の PSO は、固定の構造体ではなく「種類札付きの部品 (サブオブジェクト) の並び」で渡す決まり。
 struct alignas(void*) MeshPipelineStream {
     MeshPipelineSubobject<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE, ID3D12RootSignature*> rootSignature;
@@ -368,23 +404,8 @@ Microsoft::WRL::ComPtr<ID3D12PipelineState> DX12PsoCache::BuildGraphicsPipeline(
         desc.IBStripCutValue = D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFFFFFF;
     }
 
-    /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_rasterizer_desc FillMode と CullMode は独立した状態。
-    // ラスタライザー (三角形を画素へ変換する段) の設定。塗りつぶすか、枠線だけか (FillMode)、どちらの面を捨てるか (CullMode) を決める。
-    desc.RasterizerState.FillMode = (state.rasterizer == RasterizerMode::WIREFRAME
-        || state.rasterizer == RasterizerMode::WIREFRAME_NOCULL)
-        ? D3D12_FILL_MODE_WIREFRAME : D3D12_FILL_MODE_SOLID;
-    desc.RasterizerState.CullMode = (state.rasterizer == RasterizerMode::SOLID_NOCULL
-        || state.rasterizer == RasterizerMode::WIREFRAME_NOCULL)
-        ? D3D12_CULL_MODE_NONE : state.rasterizer == RasterizerMode::SOLID_FRONT_CULL
-        ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_BACK;
-    // 表の面は時計回りの頂点順とする。
-    desc.RasterizerState.FrontCounterClockwise = FALSE;
-    // 深度クリップ (近くと遠くの面で図形を切り取る) は、影の体積を数える描画 (COUNT_DEPTH_FAIL) では切る。体積の端が面で切れると数え間違うため。
-    desc.RasterizerState.DepthClipEnable = state.stencil != StencilMode::COUNT_DEPTH_FAIL;
-    // PipelineStateDesc のバイアスは «正で手前»。手前ほど深度が大きい Reversed-Z ではそのまま、通常の Z では符号を裏返す。
-    /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_rasterizer_desc (D3D12_RASTERIZER_DESC)
-    desc.RasterizerState.DepthBias = reversedZ ? state.depthBias : -state.depthBias;
-    desc.RasterizerState.SlopeScaledDepthBias = reversedZ ? state.depthBiasSlope : -state.depthBiasSlope;
+    // ラスタライザー (三角形を画素へ変換する段) の設定。
+    ConfigureRasterizer(desc.RasterizerState, state, reversedZ);
 
     // GBuffer などの MRT は RT1 以降にも法線・材質値を書き込む。D3D12 の初期値は
     // WriteMask=0 なので、RT0 だけ設定すると Deferred Lighting 入力が消える。
@@ -407,22 +428,8 @@ Microsoft::WRL::ComPtr<ID3D12PipelineState> DX12PsoCache::BuildGraphicsPipeline(
         }
     }
 
-    // 深度テスト (手前にある物だけを描く判定) と、深度の書き込みの有無を決める。
-    desc.DepthStencilState.DepthEnable = state.depth != DepthMode::DEPTH_OFF;
-    desc.DepthStencilState.DepthWriteMask = (state.depth == DepthMode::DEPTH_ON
-        || state.depth == DepthMode::DEPTH_WRITE_NO_PS)
-        ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
-    // Reversed-Z の RT では手前ほど深度が大きいので比較を裏返す。DepthMode は «手前が勝つ» の意味で書く。
-    /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_comparison_func (D3D12_COMPARISON_FUNC)
-    if (reversedZ) {
-        desc.DepthStencilState.DepthFunc = state.depth == DepthMode::DEPTH_SKY
-            ? D3D12_COMPARISON_FUNC_GREATER_EQUAL : D3D12_COMPARISON_FUNC_GREATER;
-    } else {
-        desc.DepthStencilState.DepthFunc = state.depth == DepthMode::DEPTH_SKY
-            ? D3D12_COMPARISON_FUNC_LESS_EQUAL : D3D12_COMPARISON_FUNC_LESS;
-    }
-    // ステンシルの設定を重ねる。
-    ConfigureStencil(desc.DepthStencilState, state.stencil);
+    // 深度テスト (手前にある物だけを描く判定) と、深度の書き込みの有無、ステンシルの設定を決める。
+    ConfigureDepthStencil(desc.DepthStencilState, state, reversedZ);
 
     // ここで実際に GPU 向けの PSO を作る。失敗したときは、原因を調べやすいよう、デバイスが外れた理由 (GetDeviceRemovedReason) もログへ出す。
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pso;
@@ -475,17 +482,7 @@ Microsoft::WRL::ComPtr<ID3D12PipelineState> DX12PsoCache::BuildMeshPipeline(cons
     }
 
     // ラスタライザー (通常版と同じ決め方)。
-    D3D12_RASTERIZER_DESC& rasterizer = stream.rasterizer.value;
-    rasterizer.FillMode = state.rasterizer == RasterizerMode::WIREFRAME
-        || state.rasterizer == RasterizerMode::WIREFRAME_NOCULL
-        ? D3D12_FILL_MODE_WIREFRAME : D3D12_FILL_MODE_SOLID;
-    rasterizer.CullMode = (state.rasterizer == RasterizerMode::SOLID_NOCULL
-        || state.rasterizer == RasterizerMode::WIREFRAME_NOCULL)
-        ? D3D12_CULL_MODE_NONE : state.rasterizer == RasterizerMode::SOLID_FRONT_CULL
-        ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_BACK;
-    rasterizer.DepthClipEnable = state.stencil != StencilMode::COUNT_DEPTH_FAIL;
-    rasterizer.DepthBias = reversedZ ? state.depthBias : -state.depthBias;
-    rasterizer.SlopeScaledDepthBias = reversedZ ? state.depthBiasSlope : -state.depthBiasSlope;
+    ConfigureRasterizer(stream.rasterizer.value, state, reversedZ);
 
     // ブレンド。まず上書き (ONE / ZERO) を既定にし、不透明でなければ BLEND_MODE_TRAITS に従って混ぜる。
     D3D12_BLEND_DESC& blendState = stream.blend.value;
@@ -511,15 +508,7 @@ Microsoft::WRL::ComPtr<ID3D12PipelineState> DX12PsoCache::BuildMeshPipeline(cons
     }
 
     // 深度とステンシル (通常版と同じ決め方)。
-    D3D12_DEPTH_STENCIL_DESC& depth = stream.depthStencil.value;
-    depth.DepthEnable = state.depth != DepthMode::DEPTH_OFF;
-    depth.DepthWriteMask = (state.depth == DepthMode::DEPTH_ON
-        || state.depth == DepthMode::DEPTH_WRITE_NO_PS)
-        ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
-    depth.DepthFunc = reversedZ
-        ? (state.depth == DepthMode::DEPTH_SKY ? D3D12_COMPARISON_FUNC_GREATER_EQUAL : D3D12_COMPARISON_FUNC_GREATER)
-        : (state.depth == DepthMode::DEPTH_SKY ? D3D12_COMPARISON_FUNC_LESS_EQUAL : D3D12_COMPARISON_FUNC_LESS);
-    ConfigureStencil(depth, state.stencil);
+    ConfigureDepthStencil(stream.depthStencil.value, state, reversedZ);
 
     // ストリーム形式の PSO 作成 (CreatePipelineState) は ID3D12Device2 以降にある。
     Microsoft::WRL::ComPtr<ID3D12Device2> device;

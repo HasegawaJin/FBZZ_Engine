@@ -126,7 +126,7 @@ TEST_F(RayExtensionStateTest, RayTracingSharedStateCoexistsWithViewStateUnderThe
 TEST_F(RayExtensionStateTest, PayloadReadsReturnDefaultsWhenNothingWasExtracted)
 {
     const renderer::RenderMaterial material;
-    const renderer::RenderLightingInput lighting;
+    const renderer::RenderLightingInput lighting{};
     const renderer::RenderEnvironmentInput environment;
     const renderer::EffectRenderInputs effects;
     EXPECT_FALSE(renderer::RayMaterialOf(material).capabilities.staticGeometry);

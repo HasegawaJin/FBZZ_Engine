@@ -81,8 +81,9 @@ bool InstanceGpuCuller::CanPrepare(const RenderInstanceInput& input,const Instan
 }
 std::optional<ComputeCall> InstanceGpuCuller::PrepareBuffers(const RenderInstanceInput& input,InstanceSource& source,
     InstanceView& view,std::span<const math::Frustum> frusta,ResourceHandle<ShaderTag> shader,
-    VegetationCandidates* candidateCounts,const OcclusionCuller* occlusion)
+    const CullExtras& extras)
 {
+    const auto [candidateCounts, occlusion] = extras;
     // GPU カリング用のバッファー (可視 ID・間接描画の引数・ビュー入力・LOD の表) を用意し、コンピュート呼び出しを組み立てる関数。準備できなければ空を返す。
     const uint32_t viewCount=static_cast<uint32_t>(frusta.size());
     // LOD の表。部品ごとの LOD 番号を並べる。植生の区画を使う場合は、後ろに区画の起動パラメーターを足す。
@@ -150,51 +151,63 @@ std::optional<ComputeCall> InstanceGpuCuller::PrepareBuffers(const RenderInstanc
     }
     return compute;
 }
+bool InstanceGpuCuller::IsHiZCurrent(const HiZSource& hiz) const
+{
+    // Hi-Z がまだ使えるか (画面サイズが同じ、シーンが同じなど) を調べる。
+    const GpuHiZ* hierarchy=hiz.hierarchy;
+    return hierarchy && hierarchy->reversedZ && hierarchy->width==m_ctx.width && hierarchy->height==m_ctx.height
+        && hierarchy->width!=0 && hierarchy->height!=0 && SupportsTerrainHiZMode(m_ctx)
+        && m_ctx.resources.Get(hierarchy->depths) && m_ctx.renderInputs.get()==hiz.scene && IsViewOcclusionCurrent(m_ctx);
+}
+bool InstanceGpuCuller::BindOcclusion(ComputeCall& compute,InstanceView& view,const HiZSource& hiz,bool useHiZ)
+{
+    // Hi-Z を使う場合は、Hi-Z を作ったビューの行列と大きさをビュー入力へ書き、CPU の遮蔽判定は切る。
+    if (useHiZ) {
+        view.terrainViewProjection=hiz.viewProjection;
+        view.terrainDepth={hiz.hierarchy->width,hiz.hierarchy->height,0,0};
+        view.culling.w=0.0f;
+        compute.srvBuffers[TERRAIN_HIZ_SLOT]=hiz.hierarchy->depths;
+        return true;
+    }
+    // Hi-Z を使わず、CPU の遮蔽データがないときは、そのまま続ける。
+    if (view.culling.w <= 0) {
+        return true;
+    }
+    // CPU の遮蔽データがあるときは、それを GPU へ送って使う。送るバッファーが無ければ作る。
+    if (!IsViewOcclusionCurrent(m_ctx)) {
+        return false;
+    }
+    if (!m_ctx.resources.Get(m_ctx.occlusionGpuRows)) {
+        std::array<math::Vector4, OcclusionCuller::kGpuRows> rows;
+        m_ctx.occlusionCuller->CopyGpuRows(rows);
+        m_ctx.occlusionGpuRows=m_cache.occlusion.Acquire(m_ctx.resources,rows.size(),sizeof(math::Vector4));
+        if (!m_ctx.resources.Get(m_ctx.occlusionGpuRows)) {
+            return false;
+        }
+        m_ctx.resources.Update(m_ctx.occlusionGpuRows,rows.data(),sizeof(rows));
+    }
+    compute.srvBuffers[srv::INSTANCE_OCCLUSION]=m_ctx.occlusionGpuRows;
+    return true;
+}
 std::optional<ComputeCall> InstanceGpuCuller::Prepare(const RenderInstanceInput& input,InstanceSource& source,
-    InstanceView view,const math::Frustum& frustum,const GpuHiZ* hierarchy,const RenderInputs* scene,
-    const math::Matrix4& viewProjection,VegetationCandidates& candidateCounts)
+    InstanceView view,const math::Frustum& frustum,const HiZSource& hiz,VegetationCandidates& candidateCounts)
 {
     // GPU カリングを実行する準備をする入口の関数。バッファーを作り、遮蔽の方法 (Hi-Z か CPU の遮蔽データ) を選んで束縛し、ビュー入力を書き込む。使えなければ空を返し、呼び出し側は CPU で選ぶ。
     if (!CanPrepare(input,source,view.counts[0])) {
         return {};
     }
     const auto* occlusion = view.culling.w > 0 && IsViewOcclusionCurrent(m_ctx) ? m_ctx.occlusionCuller : nullptr;
-    auto compute=PrepareBuffers(input,source,view,std::span{&frustum,1},m_cache.shaders[INSTANCE_CULL_SHADER],&candidateCounts,occlusion);
+    auto compute=PrepareBuffers(input,source,view,std::span{&frustum,1},m_cache.shaders[INSTANCE_CULL_SHADER],{&candidateCounts,occlusion});
     if (!compute) {
         return {};
     }
-    // Hi-Z がまだ使えるか (画面サイズが同じ、シーンが同じなど) を調べる小さな関数 (ラムダ)。
-    const auto currentHiZ=[&] {
-        return hierarchy && hierarchy->reversedZ && hierarchy->width==m_ctx.width && hierarchy->height==m_ctx.height
-            && hierarchy->width!=0 && hierarchy->height!=0 && SupportsTerrainHiZMode(m_ctx)
-            && m_ctx.resources.Get(hierarchy->depths) && m_ctx.renderInputs.get()==scene && IsViewOcclusionCurrent(m_ctx);
-    };
-    const bool useHiZ=hierarchy && HasHiZMaterials(input) && currentHiZ();
-    // Hi-Z を使う場合は、Hi-Z を作ったビューの行列と大きさをビュー入力へ書き、CPU の遮蔽判定は切る。
-    if (useHiZ) {
-        view.terrainViewProjection=viewProjection;
-        view.terrainDepth={hierarchy->width,hierarchy->height,0,0};
-        view.culling.w=0.0f;
-        compute->srvBuffers[TERRAIN_HIZ_SLOT]=hierarchy->depths;
-    // Hi-Z を使わず、CPU の遮蔽データがあるときは、それを GPU へ送って使う。送るバッファーが無ければ作る。
-    } else if (view.culling.w > 0) {
-        if (!IsViewOcclusionCurrent(m_ctx)) {
-            return {};
-        }
-        if (!m_ctx.resources.Get(m_ctx.occlusionGpuRows)) {
-            std::array<math::Vector4, OcclusionCuller::kGpuRows> rows;
-            m_ctx.occlusionCuller->CopyGpuRows(rows);
-            m_ctx.occlusionGpuRows=m_cache.occlusion.Acquire(m_ctx.resources,rows.size(),sizeof(math::Vector4));
-            if (!m_ctx.resources.Get(m_ctx.occlusionGpuRows)) {
-                return {};
-            }
-            m_ctx.resources.Update(m_ctx.occlusionGpuRows,rows.data(),sizeof(rows));
-        }
-        compute->srvBuffers[srv::INSTANCE_OCCLUSION]=m_ctx.occlusionGpuRows;
+    const bool useHiZ=hiz.hierarchy && HasHiZMaterials(input) && IsHiZCurrent(hiz);
+    if (!BindOcclusion(*compute,view,hiz,useHiZ)) {
+        return {};
     }
     m_ctx.resources.Update(compute->srvBuffers[srv::CULL_VIEW],&view,sizeof(view));
     // バッファーの確保や更新の途中でコールバックが走り、準備したシーンやビューが無効になることがある。Hi-Z や遮蔽データが、まだ使えるかを、最後にもう一度確かめる。
-    if (useHiZ ? !currentHiZ() : view.culling.w>0 && !IsViewOcclusionCurrent(m_ctx)) {
+    if (useHiZ ? !IsHiZCurrent(hiz) : view.culling.w>0 && !IsViewOcclusionCurrent(m_ctx)) {
         return {};
     }
     return compute;

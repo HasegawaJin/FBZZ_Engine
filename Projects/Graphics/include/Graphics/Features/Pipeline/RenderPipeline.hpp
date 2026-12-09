@@ -295,6 +295,15 @@ private:
 
     FBZZ_GRAPHICS_API void BuildGraph(const std::vector<size_t>& enabled);
 
+    /// @note 構成が変わったときだけグラフを作り直して Plan する。失敗したら有効パスをログに出して false。
+    FBZZ_GRAPHICS_API bool PlanGraphIfChanged(const std::vector<size_t>& enabled, uint64_t fingerprint, bool topologyChanged);
+
+    /// @note 今フレームの実行順から、深度を作るパスを調べて遮蔽の準備 (PrepareViewOcclusion) まで行う。
+    FBZZ_GRAPHICS_API void PrepareOcclusionForPlan(RenderViewInputs& ctx, const std::vector<size_t>& enabled);
+
+    /// @note このビューの GPU 計測を記録開始し、計測フックを設定する。受け付けられたら true (終了時に閉じる)。
+    FBZZ_GRAPHICS_API bool BeginGpuProfilerView(const GpuViewRecording* gpuView, bool topologyChanged);
+
     FBZZ_GRAPHICS_API const renderer::RenderPassOverride* FindOverride(std::string_view name) const;
 
     /// @note Setup が返した申告に上書きを適用した «このフレームの確定値»。グラフへ渡すラムダが

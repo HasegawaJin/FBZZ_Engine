@@ -233,6 +233,153 @@ ResourceHandle<ShaderTag> InstanceResources::ForwardShader(ResourceManager& reso
     return entry->second;
 }
 
+namespace {
+/// スロット番号の配列を昇順に並べて、重複を除く。
+void SortUnique(std::vector<uint32_t>& slots)
+{
+    std::sort(slots.begin(),slots.end());
+    slots.erase(std::unique(slots.begin(),slots.end()),slots.end());
+}
+
+/// 0 から count-1 までの全スロット番号で配列を埋める。全配置を更新するときに使う。
+void FillAllSlots(std::vector<uint32_t>& slots,size_t count)
+{
+    slots.resize(count);
+    for (size_t i=0;i<slots.size();++i) {
+        slots[i]=static_cast<uint32_t>(i);
+    }
+}
+
+/// 境界球の半径。有効でない配置は -1 にする。有効な配置は、元のモデルの境界球の半径に、拡大縮小の上限を掛けて求め、丸めで小さくならないよう大きい方へ丸める。
+float OutwardBoundsRadius(float localRadius,const math::Matrix4& world,bool active)
+{
+    if (!active) {
+        return -1;
+    }
+    // float 同士の積も外接境界を縮めないよう double で求め、格納時だけ外向きへ丸める。
+    const double exactRadius=static_cast<double>(localRadius)*static_cast<double>(Stretch(world));
+    float radius=!std::isfinite(exactRadius) || exactRadius<0 || exactRadius>MAX_FLOAT
+        ? POSITIVE_INFINITY : static_cast<float>(exactRadius);
+    if (static_cast<double>(radius)<exactRadius) {
+        radius=std::nextafter(radius,POSITIVE_INFINITY);
+    }
+    return radius;
+}
+
+/// 有効な配置の境界球を、配置元全体の境界 (最小・最大の角と最大半径) へ足し込む。有限でない境界は finiteBounds を偽にする。
+void AccumulateSourceBounds(InstanceSource& source,const math::Vector4& bounds)
+{
+    if (!std::isfinite(bounds.x) || !std::isfinite(bounds.y) || !std::isfinite(bounds.z) || !std::isfinite(bounds.w) || bounds.w<=0) {
+        source.finiteBounds=false;
+        return;
+    }
+    // 部分的な編集は全体の最大半径を大きくするだけで、他の有効な配置を隠すことはない。
+    source.maxActiveRadius=std::max(source.maxActiveRadius,bounds.w);
+    const math::Vector3 low{bounds.x-bounds.w,bounds.y-bounds.w,bounds.z-bounds.w};
+    const math::Vector3 high{bounds.x+bounds.w,bounds.y+bounds.w,bounds.z+bounds.w};
+    if (!source.hasBounds) {
+        source.boundsMin=low;
+        source.boundsMax=high;
+        source.hasBounds=true;
+        return;
+    }
+    source.boundsMin={std::min(source.boundsMin.x,low.x),std::min(source.boundsMin.y,low.y),std::min(source.boundsMin.z,low.z)};
+    source.boundsMax={std::max(source.boundsMax.x,high.x),std::max(source.boundsMax.y,high.y),std::max(source.boundsMax.z,high.z)};
+}
+
+/// 配置 (スロット) 1 つの、ワールド行列・法線用の行列・前フレームの行列・境界球を計算して、行 (rows) に保存する。有効な配置の数と全体の境界、動いた配置の記録も更新する。
+void UpdatePlacementRow(InstanceSource& source,const RenderInstanceInput& input,uint32_t slot,size_t previousCount,bool partial)
+{
+    const auto& placement=input.data->placements[slot];
+    auto& row=source.rows[slot];
+    const bool previouslyActive=slot<previousCount && source.data && source.data->placements[slot].active;
+    if (!partial) {
+        source.activeCount+=placement.active ? 1u : 0u;
+    }
+    else if (placement.active!=previouslyActive) {
+        if (placement.active) {
+            ++source.activeCount;
+        } else {
+            --source.activeCount;
+        }
+    }
+    // 配置のワールド行列。配置セットの行列に、配置ごとの位置・回転・拡大縮小を掛ける。
+    const auto world=input.world*math::Matrix4::TRS(placement.position,math::Quaternion::FromEuler(placement.eulerRadians),placement.scale);
+    // 前のデータと同じ ID の配置なら、前フレームの行列として前のものを使う (速度のため)。新しい配置なら、今の行列を使い、動いていない扱いにする。
+    const bool sameId=slot<previousCount && source.data && source.data->placements[slot].id==placement.id;
+    const auto old=sameId ? row.world : world;
+    row.world=world;
+    row.normal=math::Matrix4::InverseTransposeAffine(world);
+    row.previousWorld=old;
+    const auto center=world*math::Vector4{input.localBoundsCenter,1};
+    row.bounds={center.x,center.y,center.z,OutwardBoundsRadius(input.localBoundsRadius,world,placement.active)};
+    if (!placement.active) {
+        return;
+    }
+    AccumulateSourceBounds(source,row.bounds);
+    // 有効な配置で、行列が前と違えば、動いた配置として記録する。
+    if (!SameMatrix(old,world)) {
+        source.motionSlots.push_back(slot);
+        source.moved=true;
+    }
+}
+
+/// 入力が変わった配置元の、派生データ (空間分割や植生の区画など) を捨て、更新するスロットを決めて行を作り直す。
+/// 部分更新なら編集された配置だけ、そうでなければ全配置を更新する。changed は更新するスロットの昇順の一覧になる。
+void RebuildChangedRows(ResourceManager& resources,InstanceSource& source,const RenderInstanceInput& input,
+    std::vector<uint32_t>& changed,bool partial)
+{
+    source.spatialSlots.clear();
+    source.spatialNodes.clear();
+    source.vegetationSlots.clear();
+    source.vegetationCells.clear();
+    source.vegetationPrepared=false;
+    resources.Release(source.vegetationGpu);
+    source.vegetationGpu = {};
+    if (partial) {
+        changed.insert(changed.end(),input.data->dirtySlots.begin(),input.data->dirtySlots.end());
+    }
+    else {
+        FillAllSlots(changed,input.data->placements.size());
+    }
+    SortUnique(changed);
+    const size_t previousCount=source.rows.size();
+    if (!partial) {
+        source.activeCount=0;
+        source.hasBounds=false;
+        source.finiteBounds=true;
+        source.maxActiveRadius=0;
+    }
+    source.rows.resize(input.data->placements.size());
+    for (uint32_t slot : changed) {
+        UpdatePlacementRow(source,input,slot,previousCount,partial);
+    }
+    source.world=input.world;
+    source.center=input.localBoundsCenter;
+    source.radius=input.localBoundsRadius;
+    source.data=input.data;
+}
+
+/// 連続したスロットを 1 つの範囲にまとめて、GPU のバッファーへ書き込む。転送の回数を減らすため。書き込みに失敗したら、GPU の常駐バッファーを捨てる。
+void UploadChangedRows(ResourceManager& resources,RenderPassOutputs& out,InstanceResources& cache,InstanceSource& source,
+    const std::vector<uint32_t>& changed)
+{
+    for (size_t i=0;i<changed.size();) {
+        size_t end=i+1;
+        while (end<changed.size() && changed[end]==changed[end-1]+1) {
+            ++end;
+        }
+        const size_t bytes=(end-i)*sizeof(ResidentInstanceRecord), offset=changed[i]*sizeof(ResidentInstanceRecord);
+        if (!resources.UpdateRegion(source.gpu,source.rows.data()+changed[i],bytes,offset)) {
+            cache.ReleaseResidentGpu(resources,source);
+            break;
+        }
+        out.statsInstanceUploadBytes+=bytes;
+        i=end;
+    }
+}
+} // namespace
+
 InstanceSource* InstanceResources::PrepareSource(RenderViewInputs& ctx, RenderPassOutputs& out,const RenderInstanceInput& input,
     const SubmitPendingFunction& submitPending)
 {
@@ -264,101 +411,8 @@ InstanceSource* InstanceResources::PrepareSource(RenderViewInputs& ctx, RenderPa
     // 部分更新か (編集された配置だけを更新できる状態か)。親の版が一致し、行列と境界が同じ場合は、変わった配置だけを更新し、そうでなければ全配置を更新する。
     const bool partial=source.data && input.data->parentRevision==source.data->revision && source.rows.size()<=input.data->placements.size()
         && SameMatrix(source.world,input.world) && SameVector(source.center,input.localBoundsCenter) && source.radius==input.localBoundsRadius;
-    // 変わっていれば、空間分割や植生の区画などの派生データを捨てて、作り直す準備をする。
     if (!unchanged) {
-        source.spatialSlots.clear();
-        source.spatialNodes.clear();
-        source.vegetationSlots.clear();
-        source.vegetationCells.clear();
-        source.vegetationPrepared=false;
-        ctx.resources.Release(source.vegetationGpu);
-        source.vegetationGpu = {};
-        if (partial) {
-            changed.insert(changed.end(),input.data->dirtySlots.begin(),input.data->dirtySlots.end());
-        }
-        else {
-            changed.resize(input.data->placements.size());
-            for (size_t i=0;i<changed.size();++i) {
-                changed[i]=static_cast<uint32_t>(i);
-            }
-        }
-        std::sort(changed.begin(),changed.end());
-        changed.erase(std::unique(changed.begin(),changed.end()),changed.end());
-        const size_t previousCount=source.rows.size();
-        if (!partial) {
-            source.activeCount=0;
-            source.hasBounds=false;
-            source.finiteBounds=true;
-            source.maxActiveRadius=0;
-        }
-        // 配置 (スロット) ごとに、ワールド行列・法線用の行列・前フレームの行列・境界球を計算して、行 (rows) に保存する。
-        source.rows.resize(input.data->placements.size());
-        for (uint32_t slot : changed) {
-            const auto& placement=input.data->placements[slot];
-            auto& row=source.rows[slot];
-            const bool previouslyActive=slot<previousCount && source.data && source.data->placements[slot].active;
-            if (!partial) {
-                source.activeCount+=placement.active ? 1u : 0u;
-            }
-            else if (placement.active!=previouslyActive) {
-                if (placement.active) {
-                    ++source.activeCount;
-                } else {
-                    --source.activeCount;
-                }
-            }
-            // 配置のワールド行列。配置セットの行列に、配置ごとの位置・回転・拡大縮小を掛ける。
-            const auto world=input.world*math::Matrix4::TRS(placement.position,math::Quaternion::FromEuler(placement.eulerRadians),placement.scale);
-            // 前のデータと同じ ID の配置なら、前フレームの行列として前のものを使う (速度のため)。新しい配置なら、今の行列を使い、動いていない扱いにする。
-            const bool sameId=slot<previousCount && source.data && source.data->placements[slot].id==placement.id;
-            const auto old=sameId ? row.world : world;
-            row.world=world;
-            row.normal=math::Matrix4::InverseTransposeAffine(world);
-            row.previousWorld=old;
-            const auto center=world*math::Vector4{input.localBoundsCenter,1};
-            // 境界球の半径。有効でない配置は -1 にする。有効な配置は、元のモデルの境界球の半径に、拡大縮小の上限を掛けて求め、丸めで小さくならないよう大きい方へ丸める。
-            float radius=-1;
-            if (placement.active) {
-                // float 同士の積も外接境界を縮めないよう double で求め、格納時だけ外向きへ丸める。
-                const double exactRadius=static_cast<double>(input.localBoundsRadius)*static_cast<double>(Stretch(world));
-                radius=!std::isfinite(exactRadius) || exactRadius<0 || exactRadius>MAX_FLOAT
-                    ? POSITIVE_INFINITY : static_cast<float>(exactRadius);
-                if (static_cast<double>(radius)<exactRadius) {
-                    radius=std::nextafter(radius,POSITIVE_INFINITY);
-                }
-            }
-            row.bounds={center.x,center.y,center.z,radius};
-            if (placement.active) {
-                if (!std::isfinite(row.bounds.x) || !std::isfinite(row.bounds.y)
-                    || !std::isfinite(row.bounds.z) || !std::isfinite(row.bounds.w) || row.bounds.w<=0) {
-                    source.finiteBounds=false;
-                }
-                else {
-                    // 部分的な編集は全体の最大半径を大きくするだけで、他の有効な配置を隠すことはない。
-                    source.maxActiveRadius=std::max(source.maxActiveRadius,radius);
-                    const math::Vector3 low{center.x-row.bounds.w,center.y-row.bounds.w,center.z-row.bounds.w};
-                    const math::Vector3 high{center.x+row.bounds.w,center.y+row.bounds.w,center.z+row.bounds.w};
-                    if (!source.hasBounds) {
-                        source.boundsMin=low;
-                        source.boundsMax=high;
-                        source.hasBounds=true;
-                    }
-                    else {
-                        source.boundsMin={std::min(source.boundsMin.x,low.x),std::min(source.boundsMin.y,low.y),std::min(source.boundsMin.z,low.z)};
-                        source.boundsMax={std::max(source.boundsMax.x,high.x),std::max(source.boundsMax.y,high.y),std::max(source.boundsMax.z,high.z)};
-                    }
-                }
-            }
-            // 有効な配置で、行列が前と違えば、動いた配置として記録する。
-            if (placement.active && !SameMatrix(old,world)) {
-                source.motionSlots.push_back(slot);
-                source.moved=true;
-            }
-        }
-        source.world=input.world;
-        source.center=input.localBoundsCenter;
-        source.radius=input.localBoundsRadius;
-        source.data=input.data;
+        RebuildChangedRows(ctx.resources,source,input,changed,partial);
     }
     if (input.vegetationBudget.enabled && !source.vegetationPrepared) {
         source.PrepareVegetationCells();
@@ -382,30 +436,12 @@ InstanceSource* InstanceResources::PrepareSource(RenderViewInputs& ctx, RenderPa
         } else {
             FBZZ_LOG_WARN("Instance rendering: resident GPU budget exceeded; using CPU fallback");
         }
-        changed.resize(source.rows.size());
-        for (size_t i=0;i<changed.size();++i) {
-            changed[i]=static_cast<uint32_t>(i);
-        }
+        FillAllSlots(changed,source.rows.size());
     }
     // 更新するスロット番号を、昇順に並べて、重複を除く。
-    std::sort(changed.begin(),changed.end());
-    changed.erase(std::unique(changed.begin(),changed.end()),changed.end());
-    if (!ctx.resources.Get(source.gpu)) {
-        return &source;
-    }
-    // 連続したスロットを 1 つの範囲にまとめて、GPU のバッファーへ書き込む。転送の回数を減らすため。書き込みに失敗したら、GPU の常駐バッファーを捨てる。
-    for (size_t i=0;i<changed.size();) {
-        size_t end=i+1;
-        while (end<changed.size() && changed[end]==changed[end-1]+1) {
-            ++end;
-        }
-        const size_t bytes=(end-i)*sizeof(ResidentInstanceRecord), offset=changed[i]*sizeof(ResidentInstanceRecord);
-        if (!ctx.resources.UpdateRegion(source.gpu,source.rows.data()+changed[i],bytes,offset)) {
-            ReleaseResidentGpu(ctx.resources,source);
-            break;
-        }
-        out.statsInstanceUploadBytes+=bytes;
-        i=end;
+    SortUnique(changed);
+    if (ctx.resources.Get(source.gpu)) {
+        UploadChangedRows(ctx.resources,out,*this,source,changed);
     }
     return &source;
 }

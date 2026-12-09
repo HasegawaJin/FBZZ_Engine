@@ -33,15 +33,15 @@ ViewShadowPreparation PrepareViewShadows(Scene& scene, renderer::IRenderer& rend
         && Script::IsInPlayMode() && renderer.GetCapabilities().depthRegionClear;
     auto& shadows = result.shadows;
     shadows = renderer::PrepareShadows(camera, rs, shadowBounds, lightDir,
-        lighting.dirShadowDistance, lighting.dirShadowBias, requestFarCache);
+        {lighting.dirShadowDistance, lighting.dirShadowBias, requestFarCache});
     const renderer::FarShadowCacheKey key{scene.GetRenderSceneGeneration(), scene.GetHierarchyRevision(),
         shadowBounds.terrainRevision, (static_cast<uint64_t>(cachedLight.generation) << 32u) | cachedLight.index,
         cullingMask};
     {
         FBZZ_PROFILE_SCOPE("RenderSystem::DirectionalShadowCache");
-        result.cache = renderer::PrepareViewDirectionalShadowCache(resources, camera, rs, shared, viewTargets,
-            shadowBounds, lightDir, lighting.dirShadowDistance, lighting.dirShadowBias, shadows,
-            requestFarCache ? &key : nullptr, frameCount);
+        result.cache = renderer::PrepareViewDirectionalShadowCache(resources, viewTargets,
+            {camera, rs, shared, shadowBounds, lightDir, {lighting.dirShadowDistance, lighting.dirShadowBias},
+                requestFarCache ? &key : nullptr, frameCount}, shadows);
     }
     return result;
 }

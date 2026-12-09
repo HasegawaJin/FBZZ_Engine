@@ -178,8 +178,7 @@ void RenderSystem(Scene& scene,
     const bool viewResourcesReady = renderResources.PrepareView(viewTargets, renderer, outputRT, rs, lighting.stencilLight.w > 0.0f);
     profiler::Profiler::EndScope(viewResourcesProfile);
     if (!viewResourcesReady) {
-        const auto failedPlan = renderer::PrepareViewRenderPlan(resources, renderer, rs,
-            viewTargets, shared, {}, experimentalFeaturesEnabled, extensionSnapshot->graphics);
+        const auto failedPlan = renderer::PrepareViewRenderPlan(resources, renderer, rs, viewTargets, {shared, {}}, {experimentalFeaturesEnabled, extensionSnapshot->graphics});
         FBZZ_LOG_ERROR("RenderSystem: %s", renderer::DescribeRenderPlanReason(failedPlan.failureReason));
         return;
     }
@@ -196,8 +195,7 @@ void RenderSystem(Scene& scene,
         renderResources.BindPassHandles(viewTargets, passHandles);
     }
     renderer::ViewPipelineOptions pipelineOptions;
-    const auto& renderPlan = renderer::PrepareViewRenderPlan(
-        resources, renderer, rs, viewTargets, shared, passHandles, experimentalFeaturesEnabled, extensionSnapshot->graphics);
+    const auto& renderPlan = renderer::PrepareViewRenderPlan(resources, renderer, rs, viewTargets, {shared, passHandles}, {experimentalFeaturesEnabled, extensionSnapshot->graphics});
     if (!renderPlan.IsValid()) {
         FBZZ_LOG_ERROR("RenderSystem: %s", renderer::DescribeRenderPlanReason(renderPlan.failureReason));
         return;

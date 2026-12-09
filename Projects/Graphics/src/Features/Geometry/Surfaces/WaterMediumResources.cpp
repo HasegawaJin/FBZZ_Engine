@@ -123,51 +123,68 @@ void ReportDisabledOwners(const RenderViewResources& viewTargets,
                   visibleKeys.c_str(), omittedCount > 0u ? " (additional keys omitted)" : "");
 }
 
-} // namespace
+using namespace water_medium;
 
-bool PrepareWaterMediumResources(RenderViewInputs& ctx, RenderViewResources& viewTargets)
-{
-    // フレームの描画準備で、水中の媒質 (水の濁り・吸収・コースティクス) の描画に必要な資源を作る。成功したら真を返す。
-    // 水域の候補を集め、見えるものだけに絞り、表 (GPU バッファ) とアトラス・境界のテクスチャを用意する。どこかで失敗したら、該当する水域を無効にして、媒質の描画を使わない。
-    using namespace water_medium;
-    ClearPreparedState(ctx, viewTargets);
-    // どこで終わっても、無効にした水域を報告してから、結果を返すための小さな関数。
-    const auto finish = [&](bool prepared) {
-        ReportDisabledOwners(viewTargets,
-                             ctx.resources,
-                             ctx.renderInputs ? ctx.renderInputs->sceneGeneration : 0u,
-                             ctx.handles.waterMediumDisabledOwnerKeys);
-        return prepared;
-    };
-    if (!ctx.renderInputs || ctx.width == 0u || ctx.height == 0u) {
-        return finish(false);
+/// @brief 準備の途中経過。無効にした水域の鍵の集合を持ち、どこで終わっても報告してから結果を返す。
+struct MediumPrep {
+    RenderViewInputs& ctx;                       ///< 描画パスの入力と、準備結果の書き込み先。
+    RenderViewResources& viewTargets;            ///< このビューのアトラス・境界・表のプール。
+    std::unordered_set<uint64_t> disabledKeys;   ///< すでに無効にした水域の鍵 (重複を避けるため)。
+
+    /// 水域 1 つを無効にする。
+    void Disable(uint64_t key)
+    {
+        AppendDisabled(ctx.handles.waterMediumDisabledOwnerKeys, disabledKeys, key);
     }
 
+    /// 候補の水域をすべて無効にする。
+    void DisableAll(const std::vector<BodyCandidate>& bodies)
+    {
+        DisableBodies(bodies, ctx.handles.waterMediumDisabledOwnerKeys, disabledKeys);
+    }
+
+    /// 無効にした水域を報告してから、結果を返す。
+    bool Finish(bool prepared) const
+    {
+        ReportDisabledOwners(viewTargets, ctx.resources, ctx.renderInputs ? ctx.renderInputs->sceneGeneration : 0u,
+            ctx.handles.waterMediumDisabledOwnerKeys);
+        return prepared;
+    }
+
+    /// 表の準備に失敗したとき、水域の情報を捨てて全部を無効にし、false を返す。
+    bool FailTable(const std::vector<BodyCandidate>& bodies)
+    {
+        ctx.handles.waterMediumBodies.clear();
+        DisableAll(bodies);
+        return Finish(false);
+    }
+};
+
+/// @brief 水面ごとに、媒質の候補にするか判断して集める。
+/// 現在のビューに属さない水面、光学・コースティクス・排除領域のどれも使わない水面は、飛ばす。
+/// 同じ所有者の鍵が複数の水面にあると、どれがどれか決められないので、鍵が重複した水域は、すべて無効にする。
+std::vector<BodyCandidate> CollectBodyCandidates(MediumPrep& prep)
+{
+    const auto& water = prep.ctx.renderInputs->View().water;
     std::vector<BodyCandidate> bodies;
-    bodies.reserve((std::min)(ctx.renderInputs->View().water.size(), static_cast<size_t>(MAXIMUM_BODIES)));
-    std::unordered_set<uint64_t> disabledKeys;
+    bodies.reserve((std::min)(water.size(), static_cast<size_t>(MAXIMUM_BODIES)));
     std::unordered_set<uint64_t> duplicateKeys;
     std::unordered_set<uint64_t> seenKeys;
-    // 水面ごとに、媒質の候補にするか判断する。現在のビューに属さない水面、光学・コースティクス・排除領域のどれも使わない水面は、飛ばす。
-    for (size_t inputIndex = 0; inputIndex < ctx.renderInputs->View().water.size(); ++inputIndex) {
-        const RenderWaterInput& input = ctx.renderInputs->View().water[inputIndex];
+    for (size_t inputIndex = 0; inputIndex < water.size(); ++inputIndex) {
+        const RenderWaterInput& input = water[inputIndex];
         const WaterMediumInput& medium = input.medium;
         // 隠れている別名 (同じ鍵の水面) が、見えている水域を無効にしてしまわないよう、ビューに入らない水面は、鍵の重複の判定より先に飛ばす。
-        if (input.layer >= 32u || (ctx.cullingMask & (1u << input.layer)) == 0u) {
+        if (input.layer >= 32u || (prep.ctx.cullingMask & (1u << input.layer)) == 0u) {
             continue;
         }
         if (!medium.opticalEnabled && !medium.causticsEnabled && medium.exclusions.empty()) {
             continue;
         }
-        // 同じ所有者の鍵が複数の水面にあると、どれがどれか決められないので、鍵が重複した水域は、すべて無効にする。
-        if (seenKeys.contains(medium.stableOwnerKey)) {
+        if (!seenKeys.insert(medium.stableOwnerKey).second) {
             duplicateKeys.insert(medium.stableOwnerKey);
         }
-        else {
-            seenKeys.insert(medium.stableOwnerKey);
-        }
         if (inputIndex > std::numeric_limits<uint32_t>::max() || !HasValidSource(input)) {
-            AppendDisabled(ctx.handles.waterMediumDisabledOwnerKeys, disabledKeys, medium.stableOwnerKey);
+            prep.Disable(medium.stableOwnerKey);
             continue;
         }
         bodies.push_back({ static_cast<uint32_t>(inputIndex), medium.stableOwnerKey, medium.priority, &medium, {} });
@@ -175,146 +192,140 @@ bool PrepareWaterMediumResources(RenderViewInputs& ctx, RenderViewResources& vie
         // 符号付きの 16 ビット正規化の値で水深を保存すると、水深の範囲の 2 倍に広がる。その半ステップは、範囲を 65535 で割った値になる。
         bodies.back().depthQuantization = (std::max)(input.constants.terrainInfoParams.y, 0.0f) / 65535.0f;
     }
+    std::erase_if(bodies, [&](const BodyCandidate& body) {
+        if (!duplicateKeys.contains(body.ownerKey)) {
+            return false;
+        }
+        prep.Disable(body.ownerKey);
+        return true;
+    });
+    return bodies;
+}
 
-    if (!duplicateKeys.empty()) {
-        std::erase_if(bodies, [&](const BodyCandidate& body) {
-            if (!duplicateKeys.contains(body.ownerKey)) {
-                return false;
-            }
-            AppendDisabled(ctx.handles.waterMediumDisabledOwnerKeys, disabledKeys, body.ownerKey);
-            return true;
-        });
+/// @brief 遠方の海の水域について、描く範囲 (水平線の矩形) をワールド空間の箱 (XZ) に変換して body.bounds へ入れる。変換できなければ false。
+bool ResolveHorizonBounds(const RenderViewInputs& ctx, const RenderWaterInput& input, float horizontalMargin, BodyCandidate& body)
+{
+    math::Vector2 localMinimum, localMaximum;
+    if (!ResolveWaterHorizonRectangle(input, ctx.camera, localMinimum, localMaximum)) {
+        return false;
     }
-    if (bodies.empty()) {
-        return finish(false);
+    body.bounds = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max(),
+        std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
+    for (float x : {localMinimum.x, localMaximum.x}) {
+        for (float z : {localMinimum.y, localMaximum.y}) {
+            const auto world = input.constants.worldMatrix * math::Vector4{x, 0.0f, z, 1.0f};
+            body.bounds.x = (std::min)(body.bounds.x, world.x - horizontalMargin);
+            body.bounds.y = (std::min)(body.bounds.y, world.z - horizontalMargin);
+            body.bounds.z = (std::max)(body.bounds.z, world.x + horizontalMargin);
+            body.bounds.w = (std::max)(body.bounds.w, world.z + horizontalMargin);
+        }
     }
+    return true;
+}
 
-    // 視錐台とカメラの水平の範囲を用意する。作れなければ、水域をすべて無効にして終わる。
-    math::Frustum generatedFrustum;
-    const math::Frustum* frustum = ctx.cameraFrustum;
-    if (!frustum) {
-        generatedFrustum = math::Frustum::FromViewProjection(ctx.camera.GetGpuViewProjection());
-        frustum = &generatedFrustum;
-    }
-    math::Vector4 viewBounds;
-    if (!ComputeCameraXZBounds(ctx.camera, viewBounds)) {
-        DisableBodies(bodies, ctx.handles.waterMediumDisabledOwnerKeys, disabledKeys);
-        return finish(false);
-    }
-
+/// @brief 水域ごとに、見える範囲へ絞り込む。見えない水域は飛ばし、準備に失敗した水域は無効にする。
+/// 遠方の海は、描く範囲をワールド空間の箱へ変換し、通常の水域は、カメラと光の届く範囲で絞る。
+std::vector<BodyCandidate> FilterVisibleBodies(MediumPrep& prep, std::vector<BodyCandidate>& bodies,
+    const math::Frustum& frustum, const math::Vector4& viewBounds)
+{
     std::vector<BodyCandidate> visible;
     visible.reserve(bodies.size());
-    // 水域ごとに、見える範囲へ絞り込む。遠方の海は、描く範囲をワールド空間の箱へ変換し、通常の水域は、カメラと光の届く範囲で絞る。見えない水域は飛ばす。
     for (BodyCandidate& body : bodies) {
-        const RenderWaterInput& input = ctx.renderInputs->View().water[body.inputIndex];
+        const RenderWaterInput& input = prep.ctx.renderInputs->View().water[body.inputIndex];
         body.horizon = input.farOceanEnabled && input.medium.analyticRectangle;
-        if (!body.horizon && ctx.frustumCullingEnabled && !IsVisibleInFrustum(input, *frustum)) {
+        if (!body.horizon && prep.ctx.frustumCullingEnabled && !IsVisibleInFrustum(input, frustum)) {
             continue;
         }
         const float horizontalMargin = IsFinite(input.margin.horizontal)
             ? (std::max)(input.margin.horizontal, 0.0f) : 0.0f;
         if (body.horizon) {
-            math::Vector2 localMinimum, localMaximum;
-            if (!ResolveWaterHorizonRectangle(input, ctx.camera, localMinimum, localMaximum)) {
-                AppendDisabled(ctx.handles.waterMediumDisabledOwnerKeys, disabledKeys, body.ownerKey);
+            if (!ResolveHorizonBounds(prep.ctx, input, horizontalMargin, body)) {
+                prep.Disable(body.ownerKey);
                 continue;
-            }
-            body.bounds = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max(),
-                std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
-            for (float x : {localMinimum.x, localMaximum.x}) {
-                for (float z : {localMinimum.y, localMaximum.y}) {
-                    const auto world = input.constants.worldMatrix * math::Vector4{x, 0.0f, z, 1.0f};
-                    body.bounds.x = (std::min)(body.bounds.x, world.x - horizontalMargin);
-                    body.bounds.y = (std::min)(body.bounds.y, world.z - horizontalMargin);
-                    body.bounds.z = (std::max)(body.bounds.z, world.x + horizontalMargin);
-                    body.bounds.w = (std::max)(body.bounds.w, world.z + horizontalMargin);
-                }
             }
         } else if (!ClipToViewAndLightRange(*body.medium, viewBounds, horizontalMargin, body.bounds)) {
             continue;
         }
         if (!body.BuildQueryBounds(input) || !body.GatherRelevantFeatures()) {
-            AppendDisabled(ctx.handles.waterMediumDisabledOwnerKeys, disabledKeys, body.ownerKey);
+            prep.Disable(body.ownerKey);
             continue;
         }
         visible.push_back(body);
     }
-    bodies = std::move(visible);
-    if (bodies.empty()) {
-        return finish(false);
-    }
+    return visible;
+}
 
-    // 水域を、優先度の高い順 (同じなら鍵の順) に並べる。数が上限を超えたら、優先度の低い水域を無効にして、上限に切り詰める。
+/// @brief 水域を、優先度の高い順 (同じなら鍵の順) に並べる。数が上限を超えたら、優先度の低い水域を無効にして、上限に切り詰める。
+void SortAndLimitBodies(MediumPrep& prep, std::vector<BodyCandidate>& bodies)
+{
     std::sort(bodies.begin(), bodies.end(), [](const BodyCandidate& left, const BodyCandidate& right) {
         if (left.priority != right.priority) {
             return left.priority > right.priority;
         }
         return left.ownerKey < right.ownerKey;
     });
-    if (bodies.size() > MAXIMUM_BODIES) {
-        for (size_t i = MAXIMUM_BODIES; i < bodies.size(); ++i) {
-            AppendDisabled(ctx.handles.waterMediumDisabledOwnerKeys, disabledKeys, bodies[i].ownerKey);
-        }
-        bodies.resize(MAXIMUM_BODIES);
+    if (bodies.size() <= MAXIMUM_BODIES) {
+        return;
     }
+    for (size_t i = MAXIMUM_BODIES; i < bodies.size(); ++i) {
+        prep.Disable(bodies[i].ownerKey);
+    }
+    bodies.resize(MAXIMUM_BODIES);
+}
 
-    // シェーダーと PSO がそろっているか確かめ、アトラスと境界のテクスチャを用意する。形式は RGBA32F (各チャンネルが 32 ビット浮動小数)。
-    if (!WaterMediumPipelineResourcesReady(ctx.resources)) {
-        DisableBodies(bodies, ctx.handles.waterMediumDisabledOwnerKeys, disabledKeys);
-        return finish(false);
-    }
-    const RenderTargetDesc targetDesc{ 1u, Format::RGBA32F, true, true };
-    viewTargets.waterMediumAtlasRT.Ensure(ctx.resources, ATLAS_RESOLUTION, ATLAS_RESOLUTION, targetDesc);
-    viewTargets.waterInterfaceRT.Ensure(ctx.resources, ctx.width, ctx.height, targetDesc);
-    if (!viewTargets.waterMediumAtlasRT.IsValid() || !viewTargets.waterInterfaceRT.IsValid()) {
-        DisableBodies(bodies, ctx.handles.waterMediumDisabledOwnerKeys, disabledKeys);
-        return finish(false);
-    }
-
-    // GPU の表の大きさを測る。上限の行数を超えるときは、末尾の水域から無効にして、収まるまで減らす。
-    TableLayout layout;
+/// @brief GPU の表の大きさを測る。上限の行数を超えるときは、末尾の水域から無効にして、収まるまで減らす。収まらなければ 0 を返す。
+uint64_t FitTableRows(MediumPrep& prep, std::vector<BodyCandidate>& bodies, TableLayout& layout)
+{
     uint64_t rowCount = layout.Measure(bodies);
     while (!bodies.empty() && rowCount > MAXIMUM_TABLE_ROWS) {
-        AppendDisabled(ctx.handles.waterMediumDisabledOwnerKeys, disabledKeys, bodies.back().ownerKey);
+        prep.Disable(bodies.back().ownerKey);
         bodies.pop_back();
         rowCount = bodies.empty() ? 0u : layout.Measure(bodies);
     }
-    if (bodies.empty() || rowCount == 0u || rowCount > MAXIMUM_TABLE_ROWS) {
-        return finish(false);
+    if (bodies.empty() || rowCount > MAXIMUM_TABLE_ROWS) {
+        return 0u;
     }
+    return rowCount;
+}
 
+/// @brief 画面のタイルごとに、水中の媒質が影響するかを求める。影響しない (乾いた) タイルは、ビットの否定で表し、後のシェーダーが計算を省くために使う。
+void BuildDryTiles(RenderViewInputs& ctx, const std::vector<BodyCandidate>& bodies)
+{
+    ScreenTileRows screenTiles{};
+    if (!BuildScreenTileRows(ctx, bodies, screenTiles)) {
+        return;
+    }
+    for (size_t word = 0; word < ctx.waterOpticalDryTiles.size(); ++word) {
+        const uint32_t wet = static_cast<uint32_t>(screenTiles[word * 2])
+            | (static_cast<uint32_t>(screenTiles[word * 2 + 1]) << 16u);
+        ctx.waterOpticalDryTiles[word] = ~wet;
+    }
+}
+
+/// @brief 表を詰めてバッファへ書き、結果を ctx へ公開する。失敗したら水域を無効にして false を返す (報告まで済ませる)。
+/// @param[in,out] prep 準備の途中経過。
+/// @param[in] bodies 水域の候補 (上限に収まったもの)。
+/// @param[in] layout 表の配置 (Measure 済み)。
+bool UploadTableAndPublish(MediumPrep& prep, const std::vector<BodyCandidate>& bodies, TableLayout& layout)
+{
+    RenderViewInputs& ctx = prep.ctx;
     // アトラスのタイルの解像度を決めて、表に詰める。表のバッファをプールから借りて、内容を書き込む。
     const uint32_t tileResolution = TableLayout::ChooseTileResolution(static_cast<uint32_t>(bodies.size()));
     std::vector<math::Vector4> rows;
     if (!layout.Pack(bodies, tileResolution, rows, ctx.handles.waterMediumBodies)) {
-        ctx.handles.waterMediumBodies.clear();
-        DisableBodies(bodies, ctx.handles.waterMediumDisabledOwnerKeys, disabledKeys);
-        return finish(false);
+        return prep.FailTable(bodies);
     }
-    const ResourceHandle<StructuredBufferTag> table = viewTargets.waterMediumTablePool.Acquire(
+    const ResourceHandle<StructuredBufferTag> table = prep.viewTargets.waterMediumTablePool.Acquire(
         ctx.resources, rows.size(), static_cast<uint32_t>(sizeof(math::Vector4)));
     if (!table.IsValid()) {
-        ctx.handles.waterMediumBodies.clear();
-        DisableBodies(bodies, ctx.handles.waterMediumDisabledOwnerKeys, disabledKeys);
-        return finish(false);
+        return prep.FailTable(bodies);
     }
     ctx.resources.Update(table, rows.data(), rows.size() * sizeof(math::Vector4));
     if (!ctx.resources.Get(table)) {
-        ctx.handles.waterMediumBodies.clear();
-        DisableBodies(bodies, ctx.handles.waterMediumDisabledOwnerKeys, disabledKeys);
-        return finish(false);
+        return prep.FailTable(bodies);
     }
-
     ctx.handles.waterMediumTable = table;
-    // 画面のタイルごとに、水中の媒質が影響するかを求める。影響しない (乾いた) タイルは、ビットの否定で表し、後のシェーダーが計算を省くために使う。
-    ScreenTileRows screenTiles{};
-    if (BuildScreenTileRows(ctx, bodies, screenTiles)) {
-        for (size_t word = 0; word < ctx.waterOpticalDryTiles.size(); ++word) {
-            const uint32_t wet = static_cast<uint32_t>(screenTiles[word * 2])
-                | (static_cast<uint32_t>(screenTiles[word * 2 + 1]) << 16u);
-            ctx.waterOpticalDryTiles[word] = ~wet;
-        }
-    }
+    BuildDryTiles(ctx, bodies);
     ctx.handles.waterMediumBodyCount = static_cast<uint32_t>(bodies.size());
     ctx.handles.waterMediumTileResolution = tileResolution;
     // タイルの解像度が最大より低くなったとき (水域が多い) は、品質が下がったことを記録し、その水域の鍵も控える。
@@ -325,10 +336,68 @@ bool PrepareWaterMediumResources(RenderViewInputs& ctx, RenderViewResources& vie
             ctx.handles.waterMediumQualityLimitedOwnerKeys.push_back(body.ownerKey);
         }
     }
+    return true;
+}
+
+/// @brief シェーダーと PSO がそろっているか確かめ、アトラスと境界のテクスチャを用意する。形式は RGBA32F (各チャンネルが 32 ビット浮動小数)。
+bool EnsureMediumTargets(const RenderViewInputs& ctx, RenderViewResources& viewTargets)
+{
+    if (!WaterMediumPipelineResourcesReady(ctx.resources)) {
+        return false;
+    }
+    const RenderTargetDesc targetDesc{ 1u, Format::RGBA32F, true, true };
+    viewTargets.waterMediumAtlasRT.Ensure(ctx.resources, ATLAS_RESOLUTION, ATLAS_RESOLUTION, targetDesc);
+    viewTargets.waterInterfaceRT.Ensure(ctx.resources, ctx.width, ctx.height, targetDesc);
+    return viewTargets.waterMediumAtlasRT.IsValid() && viewTargets.waterInterfaceRT.IsValid();
+}
+
+} // namespace
+
+bool PrepareWaterMediumResources(RenderViewInputs& ctx, RenderViewResources& viewTargets)
+{
+    // フレームの描画準備で、水中の媒質 (水の濁り・吸収・コースティクス) の描画に必要な資源を作る。成功したら真を返す。
+    // 水域の候補を集め、見えるものだけに絞り、表 (GPU バッファ) とアトラス・境界のテクスチャを用意する。どこかで失敗したら、該当する水域を無効にして、媒質の描画を使わない。
+    ClearPreparedState(ctx, viewTargets);
+    MediumPrep prep{ctx, viewTargets, {}};
+    if (!ctx.renderInputs || ctx.width == 0u || ctx.height == 0u) {
+        return prep.Finish(false);
+    }
+    std::vector<BodyCandidate> bodies = CollectBodyCandidates(prep);
+    if (bodies.empty()) {
+        return prep.Finish(false);
+    }
+    // 視錐台とカメラの水平の範囲を用意する。作れなければ、水域をすべて無効にして終わる。
+    math::Frustum generatedFrustum;
+    const math::Frustum* frustum = ctx.cameraFrustum;
+    if (!frustum) {
+        generatedFrustum = math::Frustum::FromViewProjection(ctx.camera.GetGpuViewProjection());
+        frustum = &generatedFrustum;
+    }
+    math::Vector4 viewBounds;
+    if (!ComputeCameraXZBounds(ctx.camera, viewBounds)) {
+        prep.DisableAll(bodies);
+        return prep.Finish(false);
+    }
+    bodies = FilterVisibleBodies(prep, bodies, *frustum, viewBounds);
+    if (bodies.empty()) {
+        return prep.Finish(false);
+    }
+    SortAndLimitBodies(prep, bodies);
+    if (!EnsureMediumTargets(ctx, viewTargets)) {
+        prep.DisableAll(bodies);
+        return prep.Finish(false);
+    }
+    TableLayout layout;
+    if (FitTableRows(prep, bodies, layout) == 0u) {
+        return prep.Finish(false);
+    }
+    if (!UploadTableAndPublish(prep, bodies, layout)) {
+        return false;
+    }
     // 準備が完了したので、媒質と境界の描画を行う計画を有効にする。
     ctx.waterMediumPlanned = true;
     ctx.waterInterfacePlanned = true;
-    return finish(true);
+    return prep.Finish(true);
 }
 
 } // namespace fbzz::renderer

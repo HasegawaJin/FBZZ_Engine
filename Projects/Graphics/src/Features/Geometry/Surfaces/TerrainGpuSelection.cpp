@@ -89,11 +89,11 @@ bool PrepareTerrainGpu(RenderViewInputs& ctx, const RenderTerrainInput& input,
     // 選択処理を実行する。deferred が渡されたときは、すぐ実行せずに、後で実行する呼び出しとして組み立てる。
     auto& service = TerrainGpuResources::Selection(ctx.resources);
     if (deferred) {
-        return service.PrepareDispatch(ctx.commands, ctx.info, ctx.resources, view, candidates,
-            input.gpuIndexCount, input.gpuVertexCapacity, *deferred, output);
+        return service.PrepareDispatch(ctx.commands, ctx.info, ctx.resources,
+            {view, candidates, input.gpuIndexCount, input.gpuVertexCapacity}, *deferred, output);
     }
-    return service.Prepare(ctx.commands, ctx.info, ctx.resources, view, candidates,
-        input.gpuIndexCount, input.gpuVertexCapacity, output);
+    return service.Prepare(ctx.commands, ctx.info, ctx.resources,
+        {view, candidates, input.gpuIndexCount, input.gpuVertexCapacity}, output);
 }
 
 void BindTerrainGpu(DrawCall& call, const RenderTerrainInput& input,

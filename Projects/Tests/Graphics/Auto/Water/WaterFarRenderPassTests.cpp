@@ -3142,7 +3142,7 @@ TEST_F(WaterFarRenderPassTest, CompositeOmitsOpticalVolumeReadWhenPostProcessOrI
             && shared.lightCB.IsValid() && postProcessRes.postprocCB.IsValid() && postProcessRes.compositeShader.IsValid());
 
         rendering.BindPassHandles(view, handles);
-        const auto plan = renderer::PrepareViewRenderPlan(resources, backend, settings, view, shared, handles);
+        const auto plan = renderer::PrepareViewRenderPlan(resources, backend, settings, view, {shared, handles});
         ASSERT_TRUE(plan.IsValid());
 
         renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, output, UINT32_MAX, handles}};

@@ -172,8 +172,8 @@ WaterGpuDraw WaterPatchBatcher::PrepareGpuDraw(const WaterCB& cb, std::span<cons
         candidates.push_back(candidate);
     }
     // GPU のカリング (視錐台との交差判定と LOD 選択) のコンピュートの呼び出しを組み立てる。実行は、後でまとめて行われる。最初の 1 回だけ、使った経路をログに出す。
-    (void)handles.geometrySelection->PrepareDispatch(ctx.commands, ctx.info, ctx.resources, view, candidates,
-        indexCount, vertexCount, result.compute, result.indirect);
+    (void)handles.geometrySelection->PrepareDispatch(ctx.commands, ctx.info, ctx.resources,
+        {view, candidates, indexCount, vertexCount}, result.compute, result.indirect);
     if (result.indirect.indirectArguments.IsValid() && !handles.indirectPathReported) {
         handles.indirectPathReported = true;
         FBZZ_LOG_INFO("Water geometry path: GPU indexed indirect prepared (%u candidates)", result.indirect.candidateCount);

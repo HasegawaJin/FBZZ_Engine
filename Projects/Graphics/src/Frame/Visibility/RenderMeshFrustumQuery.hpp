@@ -109,6 +109,75 @@ private:
         }
     }
 
+    /// @brief デバッグ取得用の節点列を、先行順の走査に合わせて前へだけ進める読み取り位置。
+    /// @note 走査は index+1 か escape へ進むだけなので、記録済みの節点は高々 1 回だけ通り過ぎる。飛ばした子孫は UNOBSERVED のまま残る。
+    struct NodeObserver {
+        std::vector<RenderBvhDebugNode>* m_nodes;  ///< 取得先の節点列。nullptr なら取得しない。
+        RenderBvhDebugPartition m_partition;  ///< 今走査している分割。
+        size_t m_position = 0;  ///< 次に照合する記録の位置。
+
+        /// @brief 今回の節点が記録の対象なら、その記録を返す。対象でなければ nullptr。
+        RenderBvhDebugNode* Observe(uint32_t index)
+        {
+            if (!m_nodes) {
+                return nullptr;
+            }
+            auto& nodes = *m_nodes;
+            while (m_position < nodes.size() && (nodes[m_position].partition < m_partition
+                || (nodes[m_position].partition == m_partition && nodes[m_position].nodeIndex < index))) {
+                ++m_position;
+            }
+            if (m_position == nodes.size() || nodes[m_position].partition != m_partition) {
+                m_nodes = nullptr;
+                return nullptr;
+            }
+            if (nodes[m_position].nodeIndex != index) {
+                return nullptr;
+            }
+            auto* observed = &nodes[m_position++];
+            if (m_position == nodes.size() || nodes[m_position].partition != m_partition) {
+                m_nodes = nullptr;
+            }
+            return observed;
+        }
+    };
+
+    /// @brief 節点の境界が視錐台の和集合に入りうるかを調べる。MASKED のときは、子孫を除外できる視錐台を descendants から落とす。
+    template<bool MASKED, class Node>
+    static bool NodeMatches(const Node& node, std::span<const math::Frustum* const> frusta, uint64_t surviving,
+        uint64_t& descendants)
+    {
+        if constexpr (MASKED) {
+            for (uint64_t remaining = surviving; remaining != 0; remaining &= remaining - 1) {
+                const auto volume = std::countr_zero(remaining);
+                bool excludesDescendants = false;
+                if (MeshBoundsMath::BoundsMatch(node.bounds, *frusta[volume], &excludesDescendants)) {
+                    // Untested volumes remain active; preserve union short-circuiting when the first volume already accepts this node.
+                    return true;
+                }
+                if (excludesDescendants) {
+                    descendants &= ~(uint64_t{1} << volume);
+                }
+            }
+            return false;
+        } else {
+            // Single volumes and larger unions keep the stackless full-volume method without mask work or fixed-width shifts.
+            return MeshBoundsMath::BoundsMatchAny(node.bounds, frusta);
+        }
+    }
+
+    /// @brief 葉の球が視錐台の和集合に入りうるか。MASKED のときは、まだ有効な視錐台 (descendants) だけで調べる。
+    template<bool MASKED, class Node>
+    bool LeafIsCandidate(const Node& node, std::span<const math::Frustum* const> frusta, uint64_t descendants) const
+    {
+        const auto& sphere = m_index.Entries()[node.source].source;
+        if constexpr (MASKED) {
+            return MeshBoundsMath::SphereMatches(sphere, frusta, descendants);
+        } else {
+            return MeshBoundsMath::SphereMatches(sphere, frusta);
+        }
+    }
+
     template<bool MASKED>
     void QueryTreeVolumes(const Tree& tree, std::span<const math::Frustum* const> frusta,
         std::vector<uint32_t>& output, QueryDiagnostics& diagnostics, RenderBvhDebugSnapshot* capture,
@@ -127,8 +196,7 @@ private:
         // Each nested scope removes at least one of at most 64 bits; scopes restore sibling volumes without node-sized scratch or heap allocation.
         std::array<VolumeScope, MASKED ? MASK_BITS : 0> scopes;
         size_t scopeCount = 0;
-        size_t capturePosition = 0;
-        auto* captured = capture && !capture->nodes.empty() ? &capture->nodes : nullptr;
+        NodeObserver observer{ capture && !capture->nodes.empty() ? &capture->nodes : nullptr, partition };
         for (uint32_t index = 0; index < tree.nodes.size();) {
             if constexpr (MASKED) {
                 while (scopeCount != 0 && index >= scopes[scopeCount - 1].escape) {
@@ -137,46 +205,12 @@ private:
             }
             const auto& node = tree.nodes[index];
             ++diagnostics.visitedNodes;
-            RenderBvhDebugNode* observed = nullptr;
-            if (captured) {
-                // Flattened preorder queries only advance (index+1 or escape); every sampled node is passed at most once and skipped descendants stay UNOBSERVED.
-                while (capturePosition < captured->size() && ((*captured)[capturePosition].partition < partition
-                    || ((*captured)[capturePosition].partition == partition && (*captured)[capturePosition].nodeIndex < index))) {
-                    ++capturePosition;
-                }
-                if (capturePosition == captured->size() || (*captured)[capturePosition].partition != partition) {
-                    captured = nullptr;
-                }
-                else if ((*captured)[capturePosition].nodeIndex == index) {
-                    observed = &(*captured)[capturePosition++];
-                    if (capturePosition == captured->size() || (*captured)[capturePosition].partition != partition) {
-                        captured = nullptr;
-                    }
-                }
-            }
+            RenderBvhDebugNode* observed = observer.Observe(index);
             if (observed) {
                 observed->state = RenderBvhDebugState::VISITED;
             }
-            bool matches = false;
             uint64_t descendants = surviving;
-            if constexpr (MASKED) {
-                for (uint64_t remaining = surviving; remaining != 0; remaining &= remaining - 1) {
-                    const auto volume = std::countr_zero(remaining);
-                    bool excludesDescendants = false;
-                    if (MeshBoundsMath::BoundsMatch(node.bounds, *frusta[volume], &excludesDescendants)) {
-                        // Untested volumes remain active; preserve union short-circuiting when the first volume already accepts this node.
-                        matches = true;
-                        break;
-                    }
-                    if (excludesDescendants) {
-                        descendants &= ~(uint64_t{1} << volume);
-                    }
-                }
-            } else {
-                // Single volumes and larger unions keep the stackless full-volume method without mask work or fixed-width shifts.
-                matches = MeshBoundsMath::BoundsMatchAny(node.bounds, frusta);
-            }
-            if (!matches) {
+            if (!NodeMatches<MASKED>(node, frusta, surviving, descendants)) {
                 if (observed) {
                     observed->state = RenderBvhDebugState::REJECTED;
                 }
@@ -185,13 +219,7 @@ private:
             }
             if (node.IsLeaf()) {
                 ++diagnostics.testedLeaves;
-                bool candidate;
-                if constexpr (MASKED) {
-                    candidate = MeshBoundsMath::SphereMatches(m_index.Entries()[node.source].source, frusta, descendants);
-                }
-                else {
-                    candidate = MeshBoundsMath::SphereMatches(m_index.Entries()[node.source].source, frusta);
-                }
+                const bool candidate = LeafIsCandidate<MASKED>(node, frusta, descendants);
                 if (candidate) {
                     output.push_back(node.source);
                 }

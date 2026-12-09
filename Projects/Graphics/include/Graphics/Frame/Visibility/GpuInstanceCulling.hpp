@@ -34,6 +34,13 @@ struct GpuDeformedInstance {
 };
 static_assert(sizeof(GpuDeformedInstance) == 144);
 
+/// @brief 変形メッシュのカリングへ渡す入力一式。
+struct GpuDeformedBatch {
+    const math::Frustum& frustum;  ///< カメラの視錐台。
+    std::span<const GpuDeformedInstance> instances;  ///< 選別するインスタンス。
+    std::span<const math::Vector4> bounds;  ///< インスタンスごとの境界球 (instances と同じ数)。
+};
+
 /// @brief GPU でインスタンスを視錐台カリングし、詰め直して間接描画する。|/// @note 詰め直しで順序が変わりうるので、深度を書く不透明で LOD フェードの無いバッチに限る。
 /// @note 自分自身が持ち主として ResourceManager に登録され、Reset の通知で GPU 資源を返す (IGpuResourceOwner)。
 /// @note 登録後はアドレスを動かさないこと。
@@ -53,8 +60,8 @@ public:
     /// @brief 変形メッシュのカリングと描画を GPU で行う要求を積む。|/// @note 安定した詰め直しなので順序は保たれる。変形バッファへの依存は call が持つ。
     /// @return 成功時はカリングと描画の両方を積む。失敗時は何も提出せず call も変えない。
     /// @note ネイティブ側の検証に失敗したときは元の入力をそのまま描く。透明・Velocity のパスは呼ばないこと。
-    [[nodiscard]] FBZZ_GRAPHICS_API bool SubmitDeformed(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources, const math::Frustum& frustum,
-        std::span<const GpuDeformedInstance> instances, std::span<const math::Vector4> bounds, DrawCall& call);
+    [[nodiscard]] FBZZ_GRAPHICS_API bool SubmitDeformed(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources,
+        const GpuDeformedBatch& batch, DrawCall& call);
     /// @brief 静的メッシュのカリングと描画を GPU で行う要求を積む。|/// @note index の範囲は GPU 作業の前にネイティブスレッドで検証する。
     [[nodiscard]] FBZZ_GRAPHICS_API bool SubmitStatic(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources, const math::Frustum& frustum,
         std::span<const GpuCullInstance> instances, DrawCall& call);

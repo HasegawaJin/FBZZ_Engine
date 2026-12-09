@@ -200,13 +200,12 @@ const char* ObjectMaskDisabledReason(const RenderViewResources& view,
     return "Requests exist, but all of them are stale (submitted after rendering).";
 }
 
-StaticShadowCacheView PrepareViewDirectionalShadowCache(ResourceManager& resources,
-    const Camera& camera, const RenderSettings& settings, const CommonRenderResources& shared, RenderViewResources& view,
-    const ShadowBounds& bounds, const math::Vector3& lightDirection, float shadowDistance, float shadowBias,
-    PreparedShadows& shadows, const FarShadowCacheKey* key, uint64_t frame)
+StaticShadowCacheView PrepareViewDirectionalShadowCache(ResourceManager& resources, RenderViewResources& view,
+    const DirectionalShadowCacheInput& input, PreparedShadows& shadows)
 {
     // 方向ライトの影 (遠景カスケード) のキャッシュを準備する。遠くのカスケードは毎フレーム描き直さず、前の結果を数フレームに 1 回の頻度で使い回して、負荷を下げる。
     // キーが無ければキャッシュを使わず、アトラス (複数のテクスチャを 1 枚にまとめたもの) を解放する。使えるカスケードごとに、使い回してよいかを判定する。
+    const auto& [camera, settings, shared, bounds, lightDirection, fit, key, frame] = input;
     StaticShadowCacheView result;
     auto& atlas = view.staticShadowAtlas;
     auto& cascades = view.shadowCascadeCaches;
@@ -225,14 +224,14 @@ StaticShadowCacheView PrepareViewDirectionalShadowCache(ResourceManager& resourc
     if (!resources.Get(resources.RenderTargets().GetDepthTexture(atlas.Handle())) || !resources.Get(shared.depthCopyShader)) {
         atlas.Release(resources);
         cascades = {};
-        shadows = PrepareShadows(camera, settings, bounds, lightDirection, shadowDistance, shadowBias);
+        shadows = PrepareShadows(camera, settings, bounds, lightDirection, {fit.distance, fit.bias});
         return result;
     }
 
     result.atlas = atlas.Handle();
     for (int index = std::min(2, shadows.count - 1); index < shadows.count; ++index) {
         result.cascadeMask |= 1u << index;
-        if (PrepareShadowCascadeCache(cascades[index], shadows, camera, lightDirection, *key, frame, index)) {
+        if (PrepareShadowCascadeCache(cascades[index], shadows, camera, lightDirection, *key, {frame, index})) {
             result.reuseMask |= 1u << index;
         }
     }
@@ -378,139 +377,162 @@ void PrepareViewPunctualLighting(RenderViewInputs& context, const ResolvedRender
     resources.Update(handles.clusterLinearCB, &linearConstants, sizeof(linearConstants));
 }
 
-PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& settings,
-    const ShadowBounds& bounds, const math::Vector3& lightDirection,
-    float dirShadowDistance, float shadowBias)
+namespace {
+/// アトラス (複数の影を 1 枚のテクスチャに並べたもの) の配置。1 分割なら全面、2 分割以上なら 2x2 タイル。
+struct ShadowAtlasLayout {
+    uint32_t atlasResolution = 1;  ///< アトラス全体の 1 辺の画素数。
+    uint32_t tilesPerSide = 1;     ///< 1 辺に並べるタイルの数。
+    uint32_t tileSize = 1;         ///< タイル 1 枚の 1 辺の画素数。
+};
+
+/// 1 つのカスケードの球と、1 画素が覆うワールド距離。
+struct CascadeFit {
+    math::Vector3 center;      ///< 球の中心 (テクセルスナップ後)。
+    float radius = 0.0f;       ///< 球の半径。
+    float texelWorldSize = 0.0f;  ///< 影テクスチャの 1 画素のワールドでの大きさ。
+};
+
+/// ライトの向きから決まる、カスケード共通の座標系。
+struct CascadeLightFrame {
+    math::Vector3 direction;  ///< 光の向き。
+    math::Vector3 up;         ///< 光から見たときの上方向。
+    math::Matrix4 snapView;   ///< 位置を持たない回転だけのライト空間。テクセルスナップの量子化格子として使う。
+    math::Matrix4 snapViewInv; ///< snapView の逆行列。
+};
+
+/// カスケードの数に応じて、アトラスのタイルの配置を決める。
+/// 1 枚に収めれば影を読む 20 以上のシェーダーがバインドもサンプラーも変えずに済む。解像度とメモリは分割数によらず一定で、変わるのは面積の配分だけ。
+ShadowAtlasLayout MakeShadowAtlasLayout(const RenderSettings& settings, int cascadeCount)
 {
-    // カスケードシャドウ (カメラからの距離で区切った複数の影の領域) を計算する。padCachedCascades を省略したときは false。
-    // 呼ばれる時期: 影を描く準備で、ビューごと。
-    return PrepareShadows(camera, settings, bounds, lightDirection, dirShadowDistance, shadowBias, false);
+    ShadowAtlasLayout layout;
+    layout.atlasResolution = (std::max)(settings.shadow.mapResolution, 1u);
+    layout.tilesPerSide    = (cascadeCount > 1) ? 2u : 1u;
+    layout.tileSize        = (std::max)(layout.atlasResolution / layout.tilesPerSide, 1u);
+    return layout;
 }
 
+/// ライトの向きから、カスケード共通の座標系を作る。光が真上・真下に近いと通常の上方向と平行になるので、そのときだけ別の軸を使う。
+CascadeLightFrame MakeCascadeLightFrame(const math::Vector3& lightDirection)
+{
+    CascadeLightFrame frame;
+    frame.direction = lightDirection;
+    frame.up = (std::abs(lightDirection.y) > 0.99f) ? math::Vector3{ 1.0f, 0.0f, 0.0f } : math::Vector3{ 0.0f, 1.0f, 0.0f };
+    frame.snapView = math::Matrix4::LookAt(math::Vector3::ZERO, lightDirection, frame.up);
+    frame.snapViewInv = math::Matrix4::Inverse(frame.snapView);
+    return frame;
+}
+
+/// 視錐台スライスの外接球を、シーン全体の球 (bounds) の中に収め、テクセルスナップして、カスケードの球を決める。
+/// pad が真なら、キャッシュして使い回す遠景のカスケードとして範囲に余白を足す。
+CascadeFit FitCascade(const Camera& camera, const ShadowBounds& bounds, const FrustumSliceSphere& slice,
+    const CascadeLightFrame& light, uint32_t tileSize, bool pad)
+{
+    // シーン全体より大きい影ボリュームを作っても無駄なテクセルが増えるだけ。
+    CascadeFit fit;
+    fit.radius = (std::max)((std::min)(slice.radius, bounds.radius), 1.0f);
+    math::Vector3 center = camera.m_position + camera.GetForward() * slice.centerDistance;
+    if (fit.radius < bounds.radius) {
+        // シーン球からはみ出さないよう、中心をシーン球内へ引き戻す。
+        const math::Vector3 offset   = center - bounds.center;
+        const float         distance = offset.Length();
+        const float         limit    = (std::max)(bounds.radius - fit.radius, 0.0f);
+        if (distance > limit && distance > 0.0001f) {
+            center = bounds.center + offset * (limit / distance);
+        }
+    } else {
+        center = bounds.center;
+    }
+    if (pad) {
+        fit.radius *= 1.0f + CACHED_SHADOW_PADDING;
+    }
+    // テクセルスナップ。中心がカメラに追従するとサブテクセルのずれで輪郭が波打つ
+    // (shadow swimming)。ライト空間で 1 テクセル単位へ量子化すると標本位置が固定される。
+    fit.texelWorldSize = (fit.radius * 2.0f) / static_cast<float>(tileSize);
+    math::Vector4 lightSpace = light.snapView * math::Vector4{ center.x, center.y, center.z, 1.0f };
+    lightSpace.x = std::floor(lightSpace.x / fit.texelWorldSize) * fit.texelWorldSize;
+    lightSpace.y = std::floor(lightSpace.y / fit.texelWorldSize) * fit.texelWorldSize;
+    const math::Vector4 snapped = light.snapViewInv * lightSpace;
+    fit.center = { snapped.x, snapped.y, snapped.z };
+    return fit;
+}
+
+/// カスケードの球から、ビュー・射影、視錐台、1 画素の大きさ、分割の遠端、バイアス (自己影を避ける補正) を作る。
+ShadowCascade BuildCascade(const CascadeFit& fit, const CascadeLightFrame& light, float sceneRadius, float shadowBias,
+    float sliceFar)
+{
+    // 深度レンジ。ボリュームの外にいる背の高い caster も影を落とせるよう、
+    // ライト方向の引きはシーン全体の広がりから取る (near/far を広げても塗る面積は増えない)。
+    const float radius     = fit.radius;
+    const float pullback   = (std::max)(sceneRadius, radius) + 20.0f;
+    const float depthRange = pullback + radius + 20.0f;
+    const math::Vector3 eye  = fit.center - light.direction * pullback;
+    const math::Matrix4 view = math::Matrix4::LookAt(eye, fit.center, light.up);
+    const math::Matrix4 proj = math::Matrix4::Orthographic(-radius, radius, -radius, radius, 1.0f, depthRange);
+    ShadowCascade cascade;
+    cascade.viewProjection = proj * view;
+    cascade.view           = view;
+    cascade.eyePos         = eye;
+    cascade.frustum        = math::Frustum::FromViewProjection(cascade.viewProjection);
+    cascade.texelWorldSize = fit.texelWorldSize;
+    cascade.splitFar       = sliceFar;
+    // ワールド空間で約 5mm 相当の一定バイアスになるよう深度レンジで正規化する。
+    // カスケードごとにレンジが違うので、値もカスケードごとに持つ。
+    cascade.biasNDC = (0.005f * shadowBias) / (std::max)(depthRange - 1.0f, 1.0f);
+    return cascade;
+}
+
+/// アトラス内のタイル位置 (2x2 を左上から Z 字順に埋める) と、アトラス内の UV の矩形を決める。
+void AssignAtlasTile(ShadowCascade& cascade, int index, const ShadowAtlasLayout& layout)
+{
+    const uint32_t tileX = static_cast<uint32_t>(index) % layout.tilesPerSide;
+    const uint32_t tileY = static_cast<uint32_t>(index) / layout.tilesPerSide;
+    cascade.viewportX    = tileX * layout.tileSize;
+    cascade.viewportY    = tileY * layout.tileSize;
+    cascade.viewportSize = layout.tileSize;
+    const float atlas   = static_cast<float>(layout.atlasResolution);
+    const float uvScale = static_cast<float>(layout.tileSize) / atlas;
+    cascade.atlasRect = {
+        static_cast<float>(cascade.viewportX) / atlas,
+        static_cast<float>(cascade.viewportY) / atlas,
+        uvScale, uvScale
+    };
+}
+} // namespace
+
 PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& settings,
-    const ShadowBounds& bounds, const math::Vector3& lightDirection,
-    float dirShadowDistance, float shadowBias, bool padCachedCascades)
+    const ShadowBounds& bounds, const math::Vector3& lightDirection, const ShadowFit& fit)
 {
     // カスケードシャドウ (CSM) の領域をすべて計算して返す。
     // 1 枚の影の画像で遠くまで覆うと足元が粗くなるので、視錐台を距離で区切り、手前ほど狭い範囲に 1 枚ずつ割り当てて、足元の精細さを保つ。
     // 結果: 各カスケードのビュー・射影行列、アトラス内の位置、1 画素の大きさ、バイアスなど。
-    PreparedShadows result;
-    // カスケードシャドウ (CSM) のフィッティング
     // 精細さを決めるのは解像度ではなく「1 テクセルが覆うワールド距離」。単一マップでは
     // 到達距離を伸ばすと分母が伸びるだけで、近距離の精細さと両立しない。
-    // 視錐台を距離で区切り、手前ほど狭い範囲へ 1 タイルを割り当てて足元の密度だけ上げる。
     // shadowBounds (シーン全体) は「これ以上大きくしない」上限としてだけ使う。
-    auto& cascadeCount = result.count;
-    cascadeCount =
-        std::clamp(settings.shadow.cascadeCount, 1, fbzz::renderer::kMaxShadowCascades);
+    PreparedShadows result;
+    const int cascadeCount = std::clamp(settings.shadow.cascadeCount, 1, fbzz::renderer::kMaxShadowCascades);
+    result.count = cascadeCount;
+    const ShadowAtlasLayout layout = MakeShadowAtlasLayout(settings, cascadeCount);
 
-    // アトラス (複数の影を 1 枚のテクスチャに並べたもの) の配置を決める。1 分割なら全面、2 分割以上なら 2x2 のタイルで、タイル 1 枚の大きさを求める。
-    // アトラス配置: 1 分割なら全面、2 分割以上なら 2x2 タイル。
-    // 1 枚に収めれば影を読む 20 以上のシェーダーがバインドもサンプラーも変えずに済む。
-    // 解像度とメモリは分割数によらず一定で、変わるのは面積の配分だけ。
-    const uint32_t atlasResolution = (std::max)(settings.shadow.mapResolution, 1u);
-    const uint32_t tilesPerSide    = (cascadeCount > 1) ? 2u : 1u;
-    const uint32_t tileSize        = (std::max)(atlasResolution / tilesPerSide, 1u);
-
-    // 影の最大到達距離。LightComponent::shadowDistance > 0 は従来どおり手動指定を優先する。
     // 影が届く最大距離。ライトに手動の指定があればそれを、無ければ設定の自動値を使う。
-    const float shadowDistance = (dirShadowDistance > 0.0f)
-        ? (std::max)(dirShadowDistance, 1.0f)
+    const float shadowDistance = (fit.distance > 0.0f)
+        ? (std::max)(fit.distance, 1.0f)
         : (std::max)(settings.shadow.autoFitDistance, 1.0f);
-
     float cascadeSplits[fbzz::renderer::kMaxShadowCascades] = {};
     // カスケードの境目の距離を求める。
     ComputeCascadeSplits((std::max)(camera.m_near, 0.01f), shadowDistance,
                          cascadeCount, settings.shadow.cascadeSplitLambda, cascadeSplits);
-
-    // ライトから見たときの上方向。光が真上・真下に近いと通常の上方向と平行になるので、そのときだけ別の軸を使う。
-    const math::Vector3 up = (std::abs(lightDirection.y) > 0.99f)
-                             ? math::Vector3{ 1.0f, 0.0f, 0.0f }
-                             : math::Vector3{ 0.0f, 1.0f, 0.0f };
-    // 位置を持たない回転だけのライト空間。テクセルスナップの量子化格子として使う。
-    const math::Matrix4 snapView     = math::Matrix4::LookAt(math::Vector3::ZERO, lightDirection, up);
-    const math::Matrix4 snapViewInv  = math::Matrix4::Inverse(snapView);
+    const CascadeLightFrame light = MakeCascadeLightFrame(lightDirection);
 
     auto& cascades = result.cascades;
     float cascadeSliceNear = (std::max)(camera.m_near, 0.01f);
-
     for (int i = 0; i < cascadeCount; ++i) {
         const float sliceFar = cascadeSplits[i];
-
         // このカスケードが担当する視錐台スライスの外接球 (向きに依存しないので回転で脈動しない)。
-        const FrustumSliceSphere slice =
-            ComputeFrustumSliceSphere(camera, cascadeSliceNear, sliceFar);
-
-        // シーン全体より大きい影ボリュームを作っても無駄なテクセルが増えるだけ。
-        float radius = (std::max)((std::min)(slice.radius, bounds.radius), 1.0f);
-
-        math::Vector3 center = camera.m_position + camera.GetForward() * slice.centerDistance;
-        if (radius < bounds.radius) {
-            // シーン球からはみ出さないよう、中心をシーン球内へ引き戻す。
-            const math::Vector3 offset   = center - bounds.center;
-            const float         distance = offset.Length();
-            const float         limit    = (std::max)(bounds.radius - radius, 0.0f);
-            if (distance > limit && distance > 0.0001f) {
-                center = bounds.center + offset * (limit / distance);
-            }
-        } else {
-            center = bounds.center;
-        }
-
-        // キャッシュして使い回す遠景のカスケードは、範囲に余白を足す。
-        if (padCachedCascades && i >= std::min(2, cascadeCount - 1)) {
-            radius *= 1.0f + CACHED_SHADOW_PADDING;
-        }
-
-        // テクセルスナップ。中心がカメラに追従するとサブテクセルのずれで輪郭が波打つ
-        // (shadow swimming)。ライト空間で 1 テクセル単位へ量子化すると標本位置が固定される。
-        const float texelWorldSize = (radius * 2.0f) / static_cast<float>(tileSize);
-        {
-            math::Vector4 lightSpace =
-                snapView * math::Vector4{ center.x, center.y, center.z, 1.0f };
-            lightSpace.x = std::floor(lightSpace.x / texelWorldSize) * texelWorldSize;
-            lightSpace.y = std::floor(lightSpace.y / texelWorldSize) * texelWorldSize;
-            const math::Vector4 snapped = snapViewInv * lightSpace;
-            center = { snapped.x, snapped.y, snapped.z };
-        }
-
-        // 深度レンジ。ボリュームの外にいる背の高い caster も影を落とせるよう、
-        // ライト方向の引きはシーン全体の広がりから取る (near/far を広げても塗る面積は増えない)。
-        const float pullback   = (std::max)(bounds.radius, radius) + 20.0f;
-        const float depthRange = pullback + radius + 20.0f;
-
-        const math::Vector3 eye  = center - lightDirection * pullback;
-        const math::Matrix4 view = math::Matrix4::LookAt(eye, center, up);
-        const math::Matrix4 proj = math::Matrix4::Orthographic(-radius, radius,
-                                                               -radius, radius,
-                                                               1.0f, depthRange);
-
-        ShadowCascade& cascade = cascades[i];
-        // 結果をカスケードの構造体へ書く。ビュー・射影、視錐台、1 画素の大きさ、分割の遠端、バイアス (自己影を避ける補正)。
-        cascade.viewProjection = proj * view;
-        cascade.view           = view;
-        cascade.eyePos         = eye;
-        cascade.frustum        = math::Frustum::FromViewProjection(cascade.viewProjection);
-        cascade.texelWorldSize = texelWorldSize;
-        cascade.splitFar       = sliceFar;
-        // ワールド空間で約 5mm 相当の一定バイアスになるよう深度レンジで正規化する。
-        // カスケードごとにレンジが違うので、値もカスケードごとに持つ。
-        cascade.biasNDC = (0.005f * shadowBias) / (std::max)(depthRange - 1.0f, 1.0f);
-
-        // アトラス内のタイル位置 (2x2 を左上から Z 字順に埋める)。
-        const uint32_t tileX = static_cast<uint32_t>(i) % tilesPerSide;
-        const uint32_t tileY = static_cast<uint32_t>(i) / tilesPerSide;
-        cascade.viewportX    = tileX * tileSize;
-        cascade.viewportY    = tileY * tileSize;
-        cascade.viewportSize = tileSize;
-
-        const float uvScale = static_cast<float>(tileSize) / static_cast<float>(atlasResolution);
-        cascade.atlasRect = {
-            static_cast<float>(cascade.viewportX) / static_cast<float>(atlasResolution),
-            static_cast<float>(cascade.viewportY) / static_cast<float>(atlasResolution),
-            uvScale, uvScale
-        };
-
+        const FrustumSliceSphere slice = ComputeFrustumSliceSphere(camera, cascadeSliceNear, sliceFar);
+        const bool pad = fit.padCachedCascades && i >= std::min(2, cascadeCount - 1);
+        const CascadeFit cascadeFit = FitCascade(camera, bounds, slice, light, layout.tileSize, pad);
+        cascades[i] = BuildCascade(cascadeFit, light, bounds.radius, fit.bias, sliceFar);
+        AssignAtlasTile(cascades[i], i, layout);
         cascadeSliceNear = sliceFar;
     }
 
@@ -526,8 +548,9 @@ PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& setti
 
 /// @see https://www.cryengine.com/docs/static/engines/cryengine-3/categories/1114113/pages/21267738 Cached Shadows: Placement and Update。
 bool PrepareShadowCascadeCache(ShadowCascadeCache& cache, PreparedShadows& shadows,
-    const Camera& camera, const math::Vector3& lightDirection, const FarShadowCacheKey& key, uint64_t frame, int index)
+    const Camera& camera, const math::Vector3& lightDirection, const FarShadowCacheKey& key, const CascadeSlot& slot)
 {
+    const auto [frame, index] = slot;
     // 遠景のカスケードを前フレームの結果で使い回せるかを判定する。
     // 条件: キーが同じ、次のフレームである、更新の周期 (遠いほど長い) に達していない、カメラとライトの向きの変化が小さい、位置のずれが余白に収まる、など。
     // 使い回せるなら、前のカスケードの内容へ差し替えて true を返し、そうでなければ今回のカスケードを新しい基準として保存する。
@@ -576,6 +599,102 @@ bool PrepareShadowCascadeCache(ShadowCascadeCache& cache, PreparedShadows& shado
     return reuse;
 }
 
+namespace {
+/// IBL (環境光を事前に計算したテクスチャ) の設定を書く。使えないのにテクスチャを読むと壊れるので、使えないときは強さを 0 にして、周囲の単色へ戻す。
+/// @param[in] iblReady IBL の資源が揃っていて、テクスチャを読んでよいか。
+void FillIblConstants(AdvancedGraphicsCB& agData, const RenderSettings& rs, const AdvancedViewInput& input, bool iblReady)
+{
+    agData.iblIntensity          = iblReady ? rs.ibl.intensity * input.reflectionProbeIntensity : 0.0f;
+    agData.iblDiffuseScale       = rs.ibl.diffuseScale;
+    agData.iblSpecularScale      = rs.ibl.specularScale;
+    // 動的 IBL は SkyLightBake が焼いた prefilter mip 数に合わせる (maxMip = mip 数 - 1)。
+    agData.iblMaxMipLevel        = input.dynamicIblReady
+        ? input.dynamicIblMipCount - 1
+        : rs.ibl.maxMipLevel;
+}
+
+/// SSR (画面空間の反射) と体積光の設定を書く。
+void FillReflectionAndVolumeConstants(AdvancedGraphicsCB& agData, const RenderSettings& rs)
+{
+    agData.ssrMaxDistance        = rs.ssr.maxDistance;
+    agData.ssrThickness          = rs.ssr.thickness;
+    agData.ssrSteps              = rs.ssr.steps;
+    agData.ssrIntensity          = rs.ssr.enabled ? rs.ssr.intensity : 0.0f;
+    agData.volLightIntensity     = rs.IsVolumetricLightActive() ? rs.volumetricLight.intensity : 0.0f;
+    agData.volScattering         = rs.volumetricLight.scattering;
+    agData.volSteps              = rs.volumetricLight.steps;
+    agData.volMaxDist            = rs.volumetricLight.maxDist;
+    agData.volMinDist            = rs.volumetricLight.minDist;
+    agData.volDensity            = rs.volumetricLight.density;
+    agData.volHeightFalloff      = rs.volumetricLight.heightFalloff;
+    agData.volHeightStart        = rs.volumetricLight.heightStart;
+    agData.volTintR              = rs.volumetricLight.tint[0];
+    agData.volTintG              = rs.volumetricLight.tint[1];
+    agData.volTintB              = rs.volumetricLight.tint[2];
+    agData.volEdgeFade           = rs.volumetricLight.edgeFade;
+}
+
+/// 前方描画のマテリアルが画面空間 AO / 接触影をどれだけ受けるかと、自動露出を書く。
+/// 自動露出は key <= 0 が「無効」の印なので、切ってあるときは 0 のまま渡す。
+/// 0.18 は反射率 18% のグレーカード = 写真の露出計が基準にしている明るさ。
+/// 結果バッファが無いと Composite は t29 を束縛しない。key を立てたままだと 0 を平均輝度として読み、
+/// 露出が上限へ張り付いて白飛びするので、同じ条件で無効にする (CompositePass の束縛条件と対)。
+void FillScreenAndExposureConstants(AdvancedGraphicsCB& agData, const RenderSettings& rs, const AdvancedViewInput& input,
+    const RenderViewResources& viewTargets)
+{
+    constexpr float kHalfResScale = 0.5f;
+    agData.screenAoStrength            = input.screenAoStrength;
+    agData.screenContactShadowStrength = input.screenContactShadowStrength;
+    agData.screenAoScale               = kHalfResScale;
+    agData.screenContactShadowScale    = kHalfResScale;
+    agData.autoExposureKey          = (rs.autoExposure.enabled && viewTargets.exposureResult.IsValid()) ? 0.18f : 0.0f;
+    agData.autoExposureCompensation = rs.autoExposure.compensation;
+    agData.autoExposureMinEV        = rs.autoExposure.minExposureEV;
+    agData.autoExposureMaxEV        = (std::max)(rs.autoExposure.maxExposureEV,
+                                                 rs.autoExposure.minExposureEV);
+}
+
+/// TAA・モーションブラー・GTAO・接触影・レンズフレア・PCSS (影の端をやわらかくする設定)・LUT・天候の設定を書く。
+void FillPostEffectConstants(AdvancedGraphicsCB& agData, const RenderViewInputs& passCtx, const RenderViewResources& viewTargets,
+    const AdvancedViewInput& input)
+{
+    const auto& rs = passCtx.settings;
+    agData.taaFeedback           = viewTargets.taa.valid ? rs.taa.feedback : 0.0f;
+    agData.taaJitterX            = passCtx.taaJitterNdcX;
+    agData.taaJitterY            = passCtx.taaJitterNdcY;
+    agData.motionBlurStrength    = rs.motionBlur.enabled
+        ? rs.motionBlur.strength * MotionBlurFrameScale(passCtx.unscaledDeltaTime) : 0.0f;
+    agData.motionBlurSamples     = rs.motionBlur.samples;
+    agData.screenWidth           = static_cast<float>(viewTargets.width);
+    agData.screenHeight          = static_cast<float>(viewTargets.height);
+    agData.gtaoIntensity         = rs.IsGtaoActive()   ? rs.gtao.intensity : 0.0f;
+    agData.gtaoRadius            = rs.gtao.radius;
+    agData.gtaoSlices            = rs.gtao.slices;
+    agData.gtaoStepsPerSlice     = rs.gtao.stepsPerSlice;
+    agData.contactShadowStrength = rs.contactShadow.enabled ? rs.contactShadow.strength  : 0.0f;
+    agData.contactShadowRayLen   = rs.contactShadow.rayLength;
+    agData.contactShadowSteps    = rs.contactShadow.steps;
+    agData.contactShadowThick    = rs.contactShadow.thickness;
+    agData.lensFlareIntensity    = rs.lensFlare.enabled ? rs.lensFlare.intensity : 0.0f;
+    agData.lensFlareGhostCount   = rs.lensFlare.ghostCount;
+    agData.lensFlareHaloWidth    = rs.lensFlare.haloWidth;
+    agData.lensFlareDistort      = rs.lensFlare.distortion;
+    agData.pcssLightRadius       = rs.shadow.pcssLightRadius;
+    agData.pcssEnabled           = rs.shadow.pcssEnabled ? 1 : 0;
+    agData.lutBlend              = (rs.lutColorGrading.enabled && passCtx.resources.Get(passCtx.handles.proceduralColorLut) != nullptr)
+        ? rs.lutColorGrading.blend : 0.0f;
+    agData.weatherWetness = input.weatherWetness;
+    agData.weatherDarkening = input.weatherDarkening;
+    agData.weatherPuddle = input.weatherPuddle;
+    // 前フレームの射影行列と近・遠面。TAA とモーションブラーが、深度から前フレームでの位置を求めるのに使う (ビュー別に持つ)。
+    agData.prevViewProjection    = viewTargets.prevViewProjection;
+    agData.invPrevViewProjection = viewTargets.invPrevViewProjection;
+    agData.taaPreviousNearZ = viewTargets.previousNearZ;
+    agData.taaPreviousFarZ = viewTargets.previousFarZ;
+    agData.taaPreviousOrthographic = viewTargets.previousOrthographic ? 1.0f : 0.0f;
+}
+} // namespace
+
 void PrepareAdvancedConstants(RenderViewInputs& passCtx, RenderViewResources& viewTargets,
     const AdvancedViewInput& input, const std::function<void(AdvancedGraphicsCB&)>& prepareProbes)
 {
@@ -587,123 +706,44 @@ void PrepareAdvancedConstants(RenderViewInputs& passCtx, RenderViewResources& vi
     passCtx.rayHitLightingSupported = passCtx.rayPathLightingSupported && !input.reflectionProbeSelected;
     const auto& rs = passCtx.settings;
     const auto& camera = passCtx.camera;
-    auto& resources = passCtx.resources;
     auto& passHandles = passCtx.handles;
-    const auto sHdrW = viewTargets.width;
-    const auto sHdrH = viewTargets.height;
-    constexpr float kHalfResScale = 0.5f;
-    // AdvancedGraphicsCB (b8) を毎フレーム更新
-    // 照明定数をここで揃え、TAA feedback だけは実際の provider が確定した実行直前に更新する。
-    if (viewTargets.advancedGraphicsCB.IsValid()) {
-        AdvancedGraphicsCB agData{};
-        // 未バインド SRV をサンプルさせず、確実に ambient へフォールバックさせるための判定。
-        // 動的 IBL は .dds を持たないので input.dynamicIblReady を別経路として許可する。
-        // Unlit は白の ambientColor を使う。キューブを有効にすると PBR の IBL 分岐がその白を置き換える。
-        /// @see Assets/Shaders/Pipeline/Deferred/DeferredLighting.hlsl PSMain の IBL 分岐。
-        // IBL (環境光を事前に計算したテクスチャ) が使えるかを判定する。使えないのにテクスチャを読むと壊れるので、使えないときは強さを 0 にして、周囲の単色へ戻す。
-        const bool iblResourcesReady = !rs.IsUnlit() &&
-            (input.dynamicIblReady || (rs.ibl.enabled && rs.HasValidIblAssets())) &&
-            passHandles.iblIrradiance.IsValid() && passHandles.iblPrefilter.IsValid();
-        agData.iblIntensity          = iblResourcesReady ? rs.ibl.intensity * input.reflectionProbeIntensity : 0.0f;
-        agData.iblDiffuseScale       = rs.ibl.diffuseScale;
-        agData.iblSpecularScale      = rs.ibl.specularScale;
-        // 動的 IBL は SkyLightBake が焼いた prefilter mip 数に合わせる (maxMip = mip 数 - 1)。
-        agData.iblMaxMipLevel        = input.dynamicIblReady
-            ? input.dynamicIblMipCount - 1
-            : rs.ibl.maxMipLevel;
-        // SSR (画面空間の反射) の設定。
-        agData.ssrMaxDistance        = rs.ssr.maxDistance;
-        agData.ssrThickness          = rs.ssr.thickness;
-        agData.ssrSteps              = rs.ssr.steps;
-        agData.ssrIntensity          = rs.ssr.enabled ? rs.ssr.intensity : 0.0f;
-    // 体積光の設定。
-    agData.volLightIntensity     = rs.IsVolumetricLightActive() ? rs.volumetricLight.intensity : 0.0f;
-        agData.volScattering         = rs.volumetricLight.scattering;
-        agData.volSteps              = rs.volumetricLight.steps;
-        agData.volMaxDist            = rs.volumetricLight.maxDist;
-        agData.volMinDist            = rs.volumetricLight.minDist;
-        agData.volDensity            = rs.volumetricLight.density;
-        agData.volHeightFalloff      = rs.volumetricLight.heightFalloff;
-        agData.volHeightStart        = rs.volumetricLight.heightStart;
-        agData.volTintR              = rs.volumetricLight.tint[0];
-        agData.volTintG              = rs.volumetricLight.tint[1];
-        agData.volTintB              = rs.volumetricLight.tint[2];
-        agData.volEdgeFade           = rs.volumetricLight.edgeFade;
-
-    // 前方描画のマテリアルが画面空間 AO / 接触影をどれだけ受けるか。
-    // 値そのものは上の「前方描画のマテリアルへ渡す画面空間の遮蔽」ブロックで決めてある。
-    agData.screenAoStrength            = input.screenAoStrength;
-    agData.screenContactShadowStrength = input.screenContactShadowStrength;
-    agData.screenAoScale               = kHalfResScale;
-    agData.screenContactShadowScale    = kHalfResScale;
-
-    // 自動露出。key <= 0 が「無効」の印なので、切ってあるときは 0 のまま渡す。
-    // 0.18 は反射率 18% のグレーカード = 写真の露出計が基準にしている明るさ。
-    // 結果バッファが無いと Composite は t29 を束縛しない。key を立てたままだと 0 を平均輝度として読み、
-    // 露出が上限へ張り付いて白飛びするので、同じ条件で無効にする (CompositePass の束縛条件と対)。
-    agData.autoExposureKey          = (rs.autoExposure.enabled && viewTargets.exposureResult.IsValid()) ? 0.18f : 0.0f;
-    agData.autoExposureCompensation = rs.autoExposure.compensation;
-    agData.autoExposureMinEV        = rs.autoExposure.minExposureEV;
-    agData.autoExposureMaxEV        = (std::max)(rs.autoExposure.maxExposureEV,
-                                                 rs.autoExposure.minExposureEV);
-        // TAA・モーションブラー・GTAO・接触影・レンズフレア・PCSS (影の端をやわらかくする設定)・LUT・天候の設定。
-        agData.taaFeedback           = viewTargets.taa.valid ? rs.taa.feedback : 0.0f;
-        agData.taaJitterX            = passCtx.taaJitterNdcX;
-        agData.taaJitterY            = passCtx.taaJitterNdcY;
-        agData.motionBlurStrength    = rs.motionBlur.enabled
-            ? rs.motionBlur.strength * MotionBlurFrameScale(passCtx.unscaledDeltaTime) : 0.0f;
-        agData.motionBlurSamples     = rs.motionBlur.samples;
-        agData.screenWidth           = static_cast<float>(sHdrW);
-        agData.screenHeight          = static_cast<float>(sHdrH);
-        agData.gtaoIntensity         = rs.IsGtaoActive()   ? rs.gtao.intensity : 0.0f;
-        agData.gtaoRadius            = rs.gtao.radius;
-        agData.gtaoSlices            = rs.gtao.slices;
-        agData.gtaoStepsPerSlice     = rs.gtao.stepsPerSlice;
-        agData.contactShadowStrength = rs.contactShadow.enabled ? rs.contactShadow.strength  : 0.0f;
-        agData.contactShadowRayLen   = rs.contactShadow.rayLength;
-        agData.contactShadowSteps    = rs.contactShadow.steps;
-        agData.contactShadowThick    = rs.contactShadow.thickness;
-        agData.lensFlareIntensity    = rs.lensFlare.enabled ? rs.lensFlare.intensity : 0.0f;
-        agData.lensFlareGhostCount   = rs.lensFlare.ghostCount;
-        agData.lensFlareHaloWidth    = rs.lensFlare.haloWidth;
-        agData.lensFlareDistort      = rs.lensFlare.distortion;
-        agData.pcssLightRadius       = rs.shadow.pcssLightRadius;
-        agData.pcssEnabled           = rs.shadow.pcssEnabled ? 1 : 0;
-        agData.lutBlend              = (rs.lutColorGrading.enabled && resources.Get(passHandles.proceduralColorLut) != nullptr)
-            ? rs.lutColorGrading.blend : 0.0f;
-        agData.weatherWetness = input.weatherWetness;
-        agData.weatherDarkening = input.weatherDarkening;
-        agData.weatherPuddle = input.weatherPuddle;
-        // 前フレームの VP 行列 — TAA / Motion Blur が深度再投影で使う。ビュー別に持つ。
-        // 前フレームの射影行列と近・遠面。TAA とモーションブラーが、深度から前フレームでの位置を求めるのに使う。
-        agData.prevViewProjection    = viewTargets.prevViewProjection;
-        agData.invPrevViewProjection = viewTargets.invPrevViewProjection;
-        agData.taaPreviousNearZ = viewTargets.previousNearZ;
-        agData.taaPreviousFarZ = viewTargets.previousFarZ;
-        agData.taaPreviousOrthographic = viewTargets.previousOrthographic ? 1.0f : 0.0f;
-        // Light Probe Volume: 焼きを進め、焼き上がったボリュームの拡散 GI を IBL キューブに差し替える。
-        // 拡散 GI は IBL の拡散項の置き換えなので、IBL が引けないフレームでは効かせない (マテリアルが IBL 分岐に入らない)。
-        // ライトプローブ (空間に埋めた間接光のデータ) を準備する。
-        if (iblResourcesReady && prepareProbes) {
-            prepareProbes(agData);
-        }
-        passCtx.rayHitLightingSupported = passCtx.rayHitLightingSupported
-            && agData.probeVolumes[0].intensity <= 0.0f && agData.probeVolumes[1].intensity <= 0.0f;
-        // 作った定数を GPU へ書き、後で TAA が使うため控えも保存する。
-        resources.Update(viewTargets.advancedGraphicsCB, &agData, sizeof(AdvancedGraphicsCB));
-        viewTargets.advancedGraphicsSnapshot = agData;
-        viewTargets.advancedGraphicsSnapshotValid = true;
-        // ここはジッターを載せない。両方に載せるとジッター差分がそのまま「動き」として
-        // 現れ、履歴が毎フレームずれて収束しない。履歴はピクセル中心で収束した絵なので、
-        // 引く座標もピクセル中心でなければならない。
-        // シェーダーが今フレームの深度 (Reversed-Z) と並べて使うので GPU 用の行列で持つ。
-        // 次のフレームのために、今フレームの行列を保存する。
-        viewTargets.prevViewProjection    = camera.GetGpuViewProjection();
-        viewTargets.invPrevViewProjection = math::Matrix4::Inverse(viewTargets.prevViewProjection);
-        viewTargets.previousNearZ = camera.m_near;
-        viewTargets.previousFarZ = camera.m_far;
-        viewTargets.previousOrthographic = IsOrthographicProjection(camera.m_projection);
+    // AdvancedGraphicsCB (b8) を毎フレーム更新。照明定数をここで揃え、TAA feedback だけは実際の provider が確定した実行直前に更新する。
+    if (!viewTargets.advancedGraphicsCB.IsValid()) {
+        return;
     }
+    AdvancedGraphicsCB agData{};
+    // 未バインド SRV をサンプルさせず、確実に ambient へフォールバックさせるための判定。
+    // 動的 IBL は .dds を持たないので input.dynamicIblReady を別経路として許可する。
+    // Unlit は白の ambientColor を使う。キューブを有効にすると PBR の IBL 分岐がその白を置き換える。
+    /// @see Assets/Shaders/Pipeline/Deferred/DeferredLighting.hlsl PSMain の IBL 分岐。
+    const bool iblResourcesReady = !rs.IsUnlit() &&
+        (input.dynamicIblReady || (rs.ibl.enabled && rs.HasValidIblAssets())) &&
+        passHandles.iblIrradiance.IsValid() && passHandles.iblPrefilter.IsValid();
+    FillIblConstants(agData, rs, input, iblResourcesReady);
+    FillReflectionAndVolumeConstants(agData, rs);
+    FillScreenAndExposureConstants(agData, rs, input, viewTargets);
+    FillPostEffectConstants(agData, passCtx, viewTargets, input);
+    // Light Probe Volume: 焼きを進め、焼き上がったボリュームの拡散 GI を IBL キューブに差し替える。
+    // 拡散 GI は IBL の拡散項の置き換えなので、IBL が引けないフレームでは効かせない (マテリアルが IBL 分岐に入らない)。
+    if (iblResourcesReady && prepareProbes) {
+        prepareProbes(agData);
+    }
+    passCtx.rayHitLightingSupported = passCtx.rayHitLightingSupported
+        && agData.probeVolumes[0].intensity <= 0.0f && agData.probeVolumes[1].intensity <= 0.0f;
+    // 作った定数を GPU へ書き、後で TAA が使うため控えも保存する。
+    passCtx.resources.Update(viewTargets.advancedGraphicsCB, &agData, sizeof(AdvancedGraphicsCB));
+    viewTargets.advancedGraphicsSnapshot = agData;
+    viewTargets.advancedGraphicsSnapshotValid = true;
+    // ここはジッターを載せない。両方に載せるとジッター差分がそのまま「動き」として
+    // 現れ、履歴が毎フレームずれて収束しない。履歴はピクセル中心で収束した絵なので、
+    // 引く座標もピクセル中心でなければならない。
+    // シェーダーが今フレームの深度 (Reversed-Z) と並べて使うので GPU 用の行列で持つ。
+    // 次のフレームのために、今フレームの行列を保存する。
+    viewTargets.prevViewProjection    = camera.GetGpuViewProjection();
+    viewTargets.invPrevViewProjection = math::Matrix4::Inverse(viewTargets.prevViewProjection);
+    viewTargets.previousNearZ = camera.m_near;
+    viewTargets.previousFarZ = camera.m_far;
+    viewTargets.previousOrthographic = IsOrthographicProjection(camera.m_projection);
 }
 
 void PrepareTaaProviderHistory(RenderViewInputs& context, RenderViewResources& view)

@@ -133,6 +133,96 @@ struct DynamicFontSource::Impl {
         pages.push_back(std::move(page));
         return *pages.back();
     }
+
+    /// @note 幅 w × 高さ h の画像が入る位置を、空きのあるページから探して rect に入れる。どこにも入らなければ新しいページを足す。
+    /// @return 配置先のページ。配置できなければ nullptr (理由はログへ出す)。
+    Page* PackGlyph(stbrp_rect& rect, char32_t code, int w, int h)
+    {
+        // stb_rect_pack に、この画像が入る空き矩形を探させるための要求。was_packed が立てば配置できた。
+        rect.w = static_cast<stbrp_coord>(w);
+        rect.h = static_cast<stbrp_coord>(h);
+        for (auto& page : pages) {
+            rect.was_packed = 0;
+            stbrp_pack_rects(&page->packer, &rect, 1);
+            if (rect.was_packed) {
+                return page.get();
+            }
+        }
+        if (w > atlasSize || h > atlasSize) {
+            // 1 ページに収まらない巨大グリフ。ラスタライズ解像度の設定ミス。
+            FBZZ_LOG_ERROR("DynamicFontSource: glyph U+%04X (%dx%d) exceeds atlas size %d",
+                           static_cast<unsigned>(code), w, h, atlasSize);
+            return nullptr;
+        }
+        Page& fresh = AppendPage();
+        rect.was_packed = 0;
+        stbrp_pack_rects(&fresh.packer, &rect, 1);
+        if (!rect.was_packed) {
+            FBZZ_LOG_ERROR("DynamicFontSource: cannot place glyph U+%04X even on a new page",
+                           static_cast<unsigned>(code));
+            return nullptr;
+        }
+        return &fresh;
+    }
+
+    /// @note 配置された位置へ、SDF 画像を 1 行ずつコピーする (アトラスの横幅と SDF の横幅が違うため、行ごとにずらす)。書き換えた範囲は記録する。
+    void BlitGlyph(Page& target, const stbrp_rect& rect, const unsigned char* sdf, int w, int h)
+    {
+        const auto destX = static_cast<std::uint32_t>(rect.x);
+        const auto destY = static_cast<std::uint32_t>(rect.y);
+        for (int row = 0; row < h; ++row) {
+            std::memcpy(target.pixels.data() + (static_cast<std::size_t>(destY) + row) * atlasSize + destX,
+                        sdf + static_cast<std::size_t>(row) * w,
+                        static_cast<std::size_t>(w));
+        }
+        target.MarkDirty(destX, destY, static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h));
+    }
+
+    /// @note ページのテクスチャを必要なぶんだけ作り、FontAtlas 側の配列と長さを揃える。作れなければ false。
+    bool EnsurePageTextures(std::vector<ResourceHandle<TextureTag>>& outPages, ResourceManager& resources)
+    {
+        for (std::size_t i = 0; i < pages.size(); ++i) {
+            Page& page = *pages[i];
+            if (!page.texture.IsValid()) {
+                const auto side = static_cast<std::uint32_t>(atlasSize);
+                page.texture = resources.RenderTargets().CreateDynamicTexture(side, side, DynamicTextureFormat::R8);
+                if (!page.texture.IsValid()) {
+                    FBZZ_LOG_ERROR("DynamicFontSource: cannot create a dynamic texture "
+                                   "(the backend may not support it)");
+                    return false;
+                }
+            }
+            if (outPages.size() <= i) {
+                outPages.resize(i + 1);
+            }
+            outPages[i] = page.texture;
+        }
+        return true;
+    }
+
+    /// @note 書き換えたページだけ、変更した矩形 (ダーティ矩形) の範囲を GPU へ 1 回ずつ転送する。
+    void UploadDirtyRegions(ResourceManager& resources)
+    {
+        for (auto& pagePtr : pages) {
+            Page& page = *pagePtr;
+            if (!page.dirty) {
+                continue;
+            }
+            ITexture* texture = resources.Get(page.texture);
+            if (!texture) {
+                page.dirty = false;
+                continue;
+            }
+            const std::uint32_t w = page.dirtyX1 - page.dirtyX0;
+            const std::uint32_t h = page.dirtyY1 - page.dirtyY0;
+            // CPU バッファはアトラス全面なので、矩形の左上画素を先頭として
+            // 行ピッチにアトラス幅をそのまま渡せば部分矩形を転送できる。
+            const std::uint8_t* origin =
+                page.pixels.data() + static_cast<std::size_t>(page.dirtyY0) * atlasSize + page.dirtyX0;
+            texture->UpdateRegion(page.dirtyX0, page.dirtyY0, w, h, origin, static_cast<std::uint32_t>(atlasSize));
+            page.dirty = false;
+        }
+    }
 };
 
 // 内部状態 (Impl) を作る。ムーブはポインターの付け替えだけで済ませ、デストラクターは Impl が完全型になるこの .cpp で定義する (pimpl の定石)。
@@ -273,8 +363,11 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
             SDF_PADDING, SDF_ONEDGE_VALUE, SDF_PIXEL_DIST_SCALE,
             &width, &height, &xoff, &yoff);
 
-        if (!sdf || width <= 0 || height <= 0) {
-            // 図形なし。送り幅だけ持つ空グリフとして登録し、次フレーム以降の再試行を防ぐ。
+        // 図形を持たない文字、または配置できない文字は、送り幅だけ持つ空グリフとして登録し、次フレーム以降の再試行を防ぐ。
+        stbrp_rect rect{};
+        const bool hasShape = sdf && width > 0 && height > 0;
+        Impl::Page* target = hasShape ? m_impl->PackGlyph(rect, code, width, height) : nullptr;
+        if (!target) {
             if (sdf) {
                 stbtt_FreeSDF(sdf, nullptr);
             }
@@ -283,59 +376,11 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
             continue;
         }
 
-        // 空きのあるページを探す。どこにも入らなければ新しいページを足す。
-        // stb_rect_pack に、この画像が入る空き矩形を探させるための要求。was_packed が立てば配置できた。
-        stbrp_rect rect{};
-        rect.w = static_cast<stbrp_coord>(width);
-        rect.h = static_cast<stbrp_coord>(height);
-
-        Impl::Page* target = nullptr;
-        for (auto& page : m_impl->pages) {
-            rect.was_packed = 0;
-            stbrp_pack_rects(&page->packer, &rect, 1);
-            if (rect.was_packed) {
-                target = page.get();
-                break;
-            }
-        }
-        if (!target) {
-            if (width > m_impl->atlasSize || height > m_impl->atlasSize) {
-                // 1 ページに収まらない巨大グリフ。ラスタライズ解像度の設定ミス。
-                FBZZ_LOG_ERROR("DynamicFontSource: glyph U+%04X (%dx%d) exceeds atlas size %d",
-                               static_cast<unsigned>(code), width, height, m_impl->atlasSize);
-                stbtt_FreeSDF(sdf, nullptr);
-                // 空グリフとして登録し、毎フレームの再試行を防ぐ
-                glyphTable[code] = glyph;
-                addedAny = true;
-                continue;
-            }
-            Impl::Page& fresh = m_impl->AppendPage();
-            rect.was_packed = 0;
-            stbrp_pack_rects(&fresh.packer, &rect, 1);
-            if (!rect.was_packed) {
-                FBZZ_LOG_ERROR("DynamicFontSource: cannot place glyph U+%04X even on a new page",
-                               static_cast<unsigned>(code));
-                stbtt_FreeSDF(sdf, nullptr);
-                glyphTable[code] = glyph;
-                addedAny = true;
-                continue;
-            }
-            target = &fresh;
-        }
-
         // CPU バッファへ 1 行ずつ転写する。
-        // 配置された位置へ、SDF 画像を 1 行ずつコピーする (アトラスの横幅と SDF の横幅が違うため、行ごとにずらす)。書き換えた範囲は記録する。
+        m_impl->BlitGlyph(*target, rect, sdf, width, height);
+        stbtt_FreeSDF(sdf, nullptr);
         const auto destX = static_cast<std::uint32_t>(rect.x);
         const auto destY = static_cast<std::uint32_t>(rect.y);
-        for (int row = 0; row < height; ++row) {
-            std::memcpy(target->pixels.data()
-                            + (static_cast<std::size_t>(destY) + row) * m_impl->atlasSize + destX,
-                        sdf + static_cast<std::size_t>(row) * width,
-                        static_cast<std::size_t>(width));
-        }
-        target->MarkDirty(destX, destY,
-                          static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
-        stbtt_FreeSDF(sdf, nullptr);
 
         // ページ番号は m_impl->pages のインデックス。FontAtlas の pages 配列と一致させる。
         int pageIndex = 0;
@@ -369,47 +414,12 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
     }
 
     // ページのテクスチャを必要なぶんだけ作り、FontAtlas 側の配列と長さを揃える。
-    for (std::size_t i = 0; i < m_impl->pages.size(); ++i) {
-        Impl::Page& page = *m_impl->pages[i];
-        if (!page.texture.IsValid()) {
-            const auto side = static_cast<std::uint32_t>(m_impl->atlasSize);
-            page.texture = resources.RenderTargets().CreateDynamicTexture(side, side, DynamicTextureFormat::R8);
-            if (!page.texture.IsValid()) {
-                FBZZ_LOG_ERROR("DynamicFontSource: cannot create a dynamic texture "
-                               "(the backend may not support it)");
-                return false;
-            }
-        }
-        if (pages.size() <= i) {
-            pages.resize(i + 1);
-        }
-        pages[i] = page.texture;
+    if (!m_impl->EnsurePageTextures(pages, resources)) {
+        return false;
     }
 
     // ダーティ矩形をページごとに 1 回だけ転送する。
-    // 書き換えたページだけ、変更した矩形の範囲を GPU へ転送する。
-    for (auto& pagePtr : m_impl->pages) {
-        Impl::Page& page = *pagePtr;
-        if (!page.dirty) {
-            continue;
-        }
-
-        ITexture* texture = resources.Get(page.texture);
-        if (!texture) {
-            page.dirty = false;
-            continue;
-        }
-
-        const std::uint32_t w = page.dirtyX1 - page.dirtyX0;
-        const std::uint32_t h = page.dirtyY1 - page.dirtyY0;
-        // CPU バッファはアトラス全面なので、矩形の左上画素を先頭として
-        // 行ピッチにアトラス幅をそのまま渡せば部分矩形を転送できる。
-        const std::uint8_t* origin =
-            page.pixels.data() + static_cast<std::size_t>(page.dirtyY0) * m_impl->atlasSize + page.dirtyX0;
-        texture->UpdateRegion(page.dirtyX0, page.dirtyY0, w, h, origin,
-                              static_cast<std::uint32_t>(m_impl->atlasSize));
-        page.dirty = false;
-    }
+    m_impl->UploadDirtyRegions(resources);
 
     return true;
 }

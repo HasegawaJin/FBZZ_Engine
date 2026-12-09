@@ -69,51 +69,19 @@ public:
             m_current = false;
             m_dirty.Reset(sceneGeneration);
         }
-        const bool stable = options.updateMode == UpdateMode::STABLE;
         bool topologyChanged = m_entries.size() != sources.size() || m_updateMode != options.updateMode;
         m_updateMode = options.updateMode;
         const size_t oldCount = m_entries.size();
         m_entries.resize(sources.size());
         for (size_t index = 0; index < sources.size(); ++index) {
-            auto& entry = m_entries[index];
-            const auto& source = sources[index];
-            const bool sameOwner = index < oldCount && entry.source.identity == source.identity;
-            const bool bounded = MeshBoundsMath::SafeSphere(source);
-            const bool sameSphere = index < oldCount && MeshBoundsMath::SameSphere(entry.source, source);
-            const bool boundsChanged = !sameSphere || (!stable && !sameOwner);
-            const bool dynamic = source.dynamic || (!stable && sameOwner && (entry.source.dynamic || boundsChanged));
-            if (!sameOwner) {
-                ++diagnostics.changedMembership;
-            }
-            if (boundsChanged) {
-                ++diagnostics.changedBounds;
-            }
-            if ((!stable && !sameOwner) || entry.bounded != bounded || entry.source.dynamic != dynamic) {
-                topologyChanged = true;
-            }
-            entry.source = source;
-            entry.source.dynamic = dynamic;
-            entry.bounded = bounded;
-            if (boundsChanged) {
-                (void)m_dirty.Mark(sceneGeneration, index, uint32_t{1});
-            }
-            if (!bounded) {
-                ++diagnostics.unboundedSources;
-            }
-            else if (dynamic) {
-                ++diagnostics.dynamicSources;
-            }
-            else {
-                ++diagnostics.staticSources;
-            }
+            topologyChanged |= RefreshEntry(index, oldCount, sceneGeneration, sources[index], diagnostics);
         }
         if (oldCount > sources.size()) {
             diagnostics.changedMembership += oldCount - sources.size();
         }
         (void)m_dirty.TakePending(sceneGeneration, m_changes);
         const bool enoughItems = options.mode == QueryMode::BVH || sources.size() >= options.minimumTreeItems;
-        const double ratio = sources.empty() ? 0.0 : static_cast<double>(diagnostics.changedBounds) / sources.size();
-        const bool dense = ratio > (std::max)(0.0, static_cast<double>(options.denseChangeRatio));
+        const bool dense = IsDenseChange(diagnostics.changedBounds, sources.size(), options);
         const bool linear = options.mode == QueryMode::LINEAR || !enoughItems || sceneGeneration == 0;
         if (linear || (dense && !topologyChanged && options.denseUpdate == DenseUpdate::LINEAR)) {
             m_current = false;
@@ -172,8 +140,7 @@ public:
             change.reasons = MeshBoundsMath::SameSphere(entry.source, source) ? 0 : 1;
             update.changedBounds += change.reasons != 0;
         }
-        const double ratio = sources.empty() ? 0.0 : static_cast<double>(update.changedBounds) / sources.size();
-        const bool dense = ratio > (std::max)(0.0, static_cast<double>(options.denseChangeRatio));
+        const bool dense = IsDenseChange(update.changedBounds, sources.size(), options);
         if (dense && options.denseUpdate == DenseUpdate::REBUILD) {
             m_changes.clear();
             return false;
@@ -215,6 +182,44 @@ public:
     /// @}
 
 private:
+    /// @brief 入力 1 件ぶんの保持値を更新し、診断値へ数える。
+    /// @return 木の構成が変わる (所有者の入れ替わり・有界性や動的の区分の変化) なら true。
+    bool RefreshEntry(size_t index, size_t oldCount, uint64_t sceneGeneration, const MeshSource& source,
+        UpdateDiagnostics& diagnostics)
+    {
+        const bool stable = m_updateMode == UpdateMode::STABLE;
+        auto& entry = m_entries[index];
+        const bool sameOwner = index < oldCount && entry.source.identity == source.identity;
+        const bool bounded = MeshBoundsMath::SafeSphere(source);
+        const bool sameSphere = index < oldCount && MeshBoundsMath::SameSphere(entry.source, source);
+        const bool boundsChanged = !sameSphere || (!stable && !sameOwner);
+        const bool dynamic = source.dynamic || (!stable && sameOwner && (entry.source.dynamic || boundsChanged));
+        diagnostics.changedMembership += !sameOwner;
+        diagnostics.changedBounds += boundsChanged;
+        const bool topologyChanged = (!stable && !sameOwner) || entry.bounded != bounded || entry.source.dynamic != dynamic;
+        entry.source = source;
+        entry.source.dynamic = dynamic;
+        entry.bounded = bounded;
+        if (boundsChanged) {
+            (void)m_dirty.Mark(sceneGeneration, index, uint32_t{1});
+        }
+        if (!bounded) {
+            ++diagnostics.unboundedSources;
+        } else if (dynamic) {
+            ++diagnostics.dynamicSources;
+        } else {
+            ++diagnostics.staticSources;
+        }
+        return topologyChanged;
+    }
+
+    /// @brief 境界が変わった入力の割合が、密な更新とみなす閾値 (denseChangeRatio) を超えたか。
+    static bool IsDenseChange(size_t changedBounds, size_t sourceCount, const IndexOptions& options)
+    {
+        const double ratio = sourceCount == 0 ? 0.0 : static_cast<double>(changedBounds) / sourceCount;
+        return ratio > (std::max)(0.0, static_cast<double>(options.denseChangeRatio));
+    }
+
     using DirtySet = DeferredDirtySet<size_t>;
 
     void Rebuild(Tree& tree, bool dynamic)

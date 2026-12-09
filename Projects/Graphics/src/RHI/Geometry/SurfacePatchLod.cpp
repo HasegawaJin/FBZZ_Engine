@@ -14,6 +14,7 @@
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
+#include <type_traits>
 #include <utility>
 
 namespace fbzz::renderer {
@@ -144,6 +145,42 @@ math::Vector3 Axis(const math::Matrix4& matrix, int column)
     return { matrix.m[0][column], matrix.m[1][column], matrix.m[2][column] };
 }
 
+/// @brief 渡した値 (スカラーまたはベクトル) がすべて有限かを返す。
+template<class... Values>
+bool AllFinite(const Values&... values)
+{
+    const auto finite = [](const auto& value) {
+        if constexpr (std::is_floating_point_v<std::remove_cvref_t<decltype(value)>>) {
+            return std::isfinite(value);
+        } else {
+            return math::IsFinite(value);
+        }
+    };
+    return (finite(values) && ...);
+}
+
+/// @brief ワールド変換が、各軸が有限の長さを持つアフィン行列か。
+bool ValidWorldMatrix(const math::Matrix4& world)
+{
+    for (const auto& row : world.m) {
+        for (float value : row) {
+            if (!std::isfinite(value)) {
+                return false;
+            }
+        }
+    }
+    if (world.m[3][0] != 0.0f || world.m[3][1] != 0.0f || world.m[3][2] != 0.0f || world.m[3][3] != 1.0f) {
+        return false;
+    }
+    for (int column = 0; column < 3; ++column) {
+        const float lengthSquared = Axis(world, column).LengthSq();
+        if (!std::isfinite(lengthSquared) || lengthSquared <= 0.0f) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// @brief パッチ選択の幾何と投影の前提が成立するか調べる。
 /// @param[in] surface ローカル矩形、変位範囲、ワールド変換。
 /// @param[in] settings 共有格子の解像度、分割予算と分割条件。
@@ -152,73 +189,33 @@ math::Vector3 Axis(const math::Matrix4& matrix, int column)
 bool ValidInput(const SurfacePatchSurface& surface, const SurfacePatchLodSettings& settings,
                 const SurfacePatchView& view)
 {
+    // 数値がすべて有限か。ローカル矩形・変位・分割条件・カメラ値・投影を一度に確かめる (論理は下の範囲確認と組み合わせて成立する)。
+    // 視線深度と投影セル幅の計算に使うカメラ値、分割を判定する画面幅と近景の設定を含む。
+    const bool allFinite = AllFinite(surface.localMin, surface.localMax, surface.minHeight, surface.maxHeight,
+        surface.horizontalDisplacement, settings.targetCellPixels, settings.nearDistance, settings.nearCellSize,
+        view.cameraPosition, view.cameraForward, view.projectionScalePixels, view.minProjectionDistance);
+    if (!allFinite) {
+        return false;
+    }
     // パッチのローカル境界を求められる矩形と変位範囲に限る。
-    const bool validRectangle = math::IsFinite(surface.localMin) && math::IsFinite(surface.localMax)
-        && surface.localMax.x > surface.localMin.x && surface.localMax.y > surface.localMin.y;
-    if (!validRectangle) {
-        return false;
-    }
-    const bool validDisplacement = std::isfinite(surface.minHeight) && std::isfinite(surface.maxHeight)
-        && surface.minHeight <= surface.maxHeight
-        && std::isfinite(surface.horizontalDisplacement) && surface.horizontalDisplacement >= 0.0f;
-    if (!validDisplacement) {
-        return false;
-    }
-
+    const bool validRectangle = surface.localMax.x > surface.localMin.x && surface.localMax.y > surface.localMin.y
+        && math::IsFinite(surface.localMax - surface.localMin);
+    const bool validDisplacement = surface.minHeight <= surface.maxHeight && surface.horizontalDisplacement >= 0.0f;
     // 四分木の格子と予算を確認してから、分割を判定する画面幅と近景の設定を確認する。
     const bool validSubdivision = ValidResolution(settings.cellsPerPatch)
         && settings.maxDepth <= MAX_DEPTH && settings.maxPatches > 0 && settings.maxPatches <= MAX_PATCHES;
-    if (!validSubdivision) {
-        return false;
-    }
-    const bool validLodDistances = std::isfinite(settings.targetCellPixels) && settings.targetCellPixels > 0.0f
-        && std::isfinite(settings.nearDistance) && settings.nearDistance >= 0.0f
-        && std::isfinite(settings.nearCellSize) && settings.nearCellSize > 0.0f;
-    if (!validLodDistances) {
-        return false;
-    }
+    const bool validLodDistances = settings.targetCellPixels > 0.0f && settings.nearDistance >= 0.0f
+        && settings.nearCellSize > 0.0f;
     const bool validMorphTransition = !settings.morphEnabled || (std::isfinite(settings.morphTransitionWidth)
         && settings.morphTransitionWidth >= 0.01f && settings.morphTransitionWidth <= 1.0f);
-    if (!validMorphTransition) {
-        return false;
-    }
-
-    // 視線深度と投影セル幅の計算に使うカメラ値を確認する。
-    if (!math::IsFinite(view.cameraPosition) || !math::IsFinite(view.cameraForward)) {
-        return false;
-    }
     const float forwardLengthSquared = view.cameraForward.LengthSq();
-    if (!std::isfinite(forwardLengthSquared) || forwardLengthSquared <= 1.0e-8f) {
+    const bool validProjection = std::isfinite(forwardLengthSquared) && forwardLengthSquared > 1.0e-8f
+        && view.projectionScalePixels > 0.0f && view.minProjectionDistance > 0.0f;
+    if (!validRectangle || !validDisplacement || !validSubdivision || !validLodDistances
+        || !validMorphTransition || !validProjection) {
         return false;
     }
-    const bool validProjection = std::isfinite(view.projectionScalePixels) && view.projectionScalePixels > 0.0f
-        && std::isfinite(view.minProjectionDistance) && view.minProjectionDistance > 0.0f;
-    if (!validProjection) {
-        return false;
-    }
-
-    // ワールド変換は各軸が有限の長さを持つアフィン行列に限る。
-    for (const auto& row : surface.worldMatrix.m) {
-        for (float value : row) {
-            if (!std::isfinite(value)) {
-                return false;
-            }
-        }
-    }
-    if (surface.worldMatrix.m[3][0] != 0.0f || surface.worldMatrix.m[3][1] != 0.0f
-        || surface.worldMatrix.m[3][2] != 0.0f || surface.worldMatrix.m[3][3] != 1.0f) {
-        return false;
-    }
-    if (!math::IsFinite(surface.localMax - surface.localMin)) {
-        return false;
-    }
-    for (int column = 0; column < 3; ++column) {
-        const float lengthSquared = Axis(surface.worldMatrix, column).LengthSq();
-        if (!std::isfinite(lengthSquared) || lengthSquared <= 0.0f) {
-            return false;
-        }
-    }
-    return true;
+    return ValidWorldMatrix(surface.worldMatrix);
 }
 
 // 選択結果をキャッシュしてよい入力か。入力が正しく、丸めモードが有効で、視錐台の平面が有限であること。
@@ -692,13 +689,10 @@ void SurfacePatchSelectionCache::Swap(SurfacePatchSelectionCache& other) noexcep
     std::swap(m_useClock, other.m_useClock);
 }
 
-// ビューごとのキャッシュを借りる。同じ所有者・世代の古いスロットは破棄し、同じビューが使用中なら借りられない (空の Lease になる)。
-// 空きの中から、同じキーのスロットか、最も長く使われていないスロットを選んで、実行側のキャッシュへ中身を入れ替える。
-SurfacePatchSelectionCacheOwner::Lease::Lease(SurfacePatchSelectionCacheOwner& owner, const ViewKey& key,
-    SurfacePatchSelectionCache& execution)
+bool SurfacePatchSelectionCacheOwner::RetireStaleSlots(const ViewKey& key)
 {
     bool busyView = false;
-    for (auto& slot : owner.m_slots) {
+    for (auto& slot : m_slots) {
         const bool sameOwner = slot.occupied && slot.key.resourceOwner == key.resourceOwner;
         const bool sameView = sameOwner && slot.key.view == key.view
             && slot.key.outputId == key.outputId && slot.key.outputGeneration == key.outputGeneration;
@@ -715,23 +709,36 @@ SurfacePatchSelectionCacheOwner::Lease::Lease(SurfacePatchSelectionCacheOwner& o
             busyView = true;
         }
     }
-    if (busyView) {
-        return;
-    }
+    return busyView;
+}
+
+SurfacePatchSelectionCacheOwner::Slot* SurfacePatchSelectionCacheOwner::ChooseSlot(const ViewKey& key)
+{
     Slot* chosen = nullptr;
-    for (auto& slot : owner.m_slots) {
+    for (auto& slot : m_slots) {
         if (slot.inUse) {
             continue;
         }
         if (slot.occupied && slot.key == key) {
-            chosen = &slot;
-            break;
+            return &slot;
         }
         if (!chosen || (!slot.occupied && chosen->occupied)
             || (slot.occupied == chosen->occupied && slot.lastUse < chosen->lastUse)) {
             chosen = &slot;
         }
     }
+    return chosen;
+}
+
+// ビューごとのキャッシュを借りる。同じ所有者・世代の古いスロットは破棄し、同じビューが使用中なら借りられない (空の Lease になる)。
+// 空きの中から、同じキーのスロットか、最も長く使われていないスロットを選んで、実行側のキャッシュへ中身を入れ替える。
+SurfacePatchSelectionCacheOwner::Lease::Lease(SurfacePatchSelectionCacheOwner& owner, const ViewKey& key,
+    SurfacePatchSelectionCache& execution)
+{
+    if (owner.RetireStaleSlots(key)) {
+        return;
+    }
+    Slot* chosen = owner.ChooseSlot(key);
     if (!chosen) {
         return;
     }

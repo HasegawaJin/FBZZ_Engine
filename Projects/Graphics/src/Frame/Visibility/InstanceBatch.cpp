@@ -19,6 +19,7 @@
 #include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
 #include <array>
+#include <tuple>
 #include <algorithm>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
@@ -126,85 +127,86 @@ RenderSkinningWriteReceipt* FindDeformedWrite(RenderViewInputs& ctx, RenderPassO
 
 } // namespace
 
+namespace {
+
+/// @brief 行列以外の、インスタンス描画にまとめる条件を決める項目 (b1 の定数バッファ・テクスチャ・各バッファの束縛は別に比べる)。
+/// instanceBuffer / instanceCount は束ね側が決めるので含めない。
+auto BatchIdentity(const renderer::DrawCall& call)
+{
+    return std::tie(call.preparedSkinning, call.preparedSkinningRow, call.deformationSource, call.indirectReadBuffers,
+        call.indexBuffer, call.shader, call.pipelineState, call.indexCount, call.vertexCount, call.startIndex,
+        call.baseVertex, call.layer, call.topology, call.indirectArguments, call.indirectArgumentOffset,
+        call.indirectCommandCount, call.indirectInstanceOffset, call.meshGroupCountX, call.meshGroupCountY,
+        call.meshGroupCountZ, call.indirectReadTextures, call.vsRawBuffers, call.auxiliaryPsBuffers,
+        call.meshletSelection, call.meshletPages);
+}
+
+/// @brief GPU カリングを使うか: 視錐台が渡され、視錐台カリングが有効で、描画モードが GPU 間接描画のとき。
+bool UsesGpuCulling(const RenderViewInputs& ctx, const math::Frustum* frustum)
+{
+    const auto mode = ctx.settings.geometryDrawMode;
+    return frustum && ctx.frustumCullingEnabled
+        && (mode == GeometryDrawMode::GPU_INDIRECT || mode == GeometryDrawMode::GPU_INSTANCE_INDIRECT);
+}
+
+/// @brief 描画 1 件ぶんの統計 (描画数・頂点数・三角形数) を加算する。影の描画は描画数と三角形数だけを別に数える。
+void AccumulateDrawStats(RenderPassOutputs& out, bool shadow, const renderer::DrawCall& call)
+{
+    if (shadow) {
+        ++out.statsShadowDrawCalls;
+        out.statsShadowTriangleCount += DrawCallTriangleCount(call);
+        return;
+    }
+    ++out.statsDrawCalls;
+    out.statsVertexCount += DrawCallVertexCount(call);
+    out.statsTriangleCount += DrawCallTriangleCount(call);
+}
+
+/// @brief 変形後の頂点バッファが描画に使える状態か (内容があり、bindless の SRV 番号を持つ)。
+bool IsDeformedBufferReady(ResourceManager& resources, ResourceHandle<BufferTag> handle)
+{
+    const auto* buffer = resources.Get(handle);
+    return buffer && buffer->GetContentVersion() && buffer->GetBindlessSrvIndex() != INVALID_BINDLESS_INDEX;
+}
+
+/// @brief CPU で境界球を視錐台と比べ、画面の外の物体を束から取り除く (境界球の半径が 0 以下のものは残す)。
+/// @return 束が空になったら true。
+bool CullOutsideFrustum(const math::Frustum& frustum, const std::vector<math::Vector4>& bounds,
+    std::vector<PerObjectCB>& pending, std::vector<ResourceHandle<BufferTag>>& vertices)
+{
+    size_t write = 0;
+    for (size_t i = 0; i < pending.size(); ++i) {
+        const auto& sphere = bounds[i];
+        if (sphere.w > 0 && !frustum.IntersectsSphere({sphere.x, sphere.y, sphere.z}, sphere.w)) {
+            continue;
+        }
+        vertices[write] = vertices[i];
+        pending[write++] = pending[i];
+    }
+    pending.resize(write);
+    vertices.resize(write);
+    return pending.empty();
+}
+
+} // namespace
+
 bool IsSameInstanceBatch(const renderer::DrawCall& a, const renderer::DrawCall& b)
 {
     // 2 つの描画命令 (DrawCall) が、行列以外はすべて同じ (= 1 回のインスタンス描画にまとめられる) かを返す。
     // メッシュ・シェーダー・パイプライン状態・テクスチャ・定数バッファなど、描画の中身を決めるものを 1 つずつ比べる。
-    if (a.preparedSkinning != b.preparedSkinning || a.preparedSkinningRow != b.preparedSkinningRow) {
-        return false;
-    }
-    // b1 は per-object なので比較しない。instanceBuffer / instanceCount は束ね側が決める。
-    if (a.deformationSource != b.deformationSource || a.indirectReadBuffers != b.indirectReadBuffers) {
-        return false;
-    }
-    if (!a.deformationSource.IsValid() && a.vertexBuffer != b.vertexBuffer) {
-        return false;
-    }
-    if (a.indexBuffer   != b.indexBuffer) {
-        return false;
-    }
-    if (a.shader        != b.shader) {
-        return false;
-    }
-    if (a.pipelineState != b.pipelineState) {
-        return false;
-    }
-    if (a.indexCount    != b.indexCount) {
-        return false;
-    }
-    if (a.vertexCount   != b.vertexCount) {
-        return false;
-    }
-    if (a.startIndex    != b.startIndex) {
-        return false;
-    }
-    if (a.baseVertex    != b.baseVertex) {
-        return false;
-    }
-    if (a.layer         != b.layer) {
-        return false;
-    }
-    if (a.topology      != b.topology) {
-        return false;
-    }
-    if (a.indirectArguments != b.indirectArguments || a.indirectArgumentOffset != b.indirectArgumentOffset
-        || a.indirectCommandCount != b.indirectCommandCount || a.indirectInstanceOffset != b.indirectInstanceOffset
-        || a.meshGroupCountX != b.meshGroupCountX || a.meshGroupCountY != b.meshGroupCountY
-        || a.meshGroupCountZ != b.meshGroupCountZ) {
-        return false;
-    }
-    if (a.indirectReadTextures != b.indirectReadTextures || a.vsRawBuffers != b.vsRawBuffers
-        || a.auxiliaryPsBuffers != b.auxiliaryPsBuffers
-        || a.meshletSelection != b.meshletSelection || a.meshletPages != b.meshletPages) {
+    // 変形メッシュは頂点バッファを使わないので、変形元が無いときだけ頂点バッファも比べる。
+    if (BatchIdentity(a) != BatchIdentity(b) || (!a.deformationSource.IsValid() && a.vertexBuffer != b.vertexBuffer)) {
         return false;
     }
 
-    // 定数バッファ・テクスチャ・頂点シェーダーのバッファ・ピクセルシェーダーのバッファの束縛を、スロットごとに比べる。
+    // 定数バッファは b1 (ObjectConstants) だけ、中身が物体ごとに違って当然なので見ない。
     for (std::size_t i = 0; i < a.constantBuffers.size(); ++i) {
-        // b1 (ObjectConstants) だけは中身が物体ごとに違って当然なので見ない。
-        if (i == 1) {
-            continue;
-        }
-        if (a.constantBuffers[i] != b.constantBuffers[i]) {
+        if (i != 1 && a.constantBuffers[i] != b.constantBuffers[i]) {
             return false;
         }
     }
-    for (std::size_t i = 0; i < a.textures.size(); ++i) {
-        if (a.textures[i] != b.textures[i]) {
-            return false;
-        }
-    }
-    for (std::size_t i = 0; i < a.vsBuffers.size(); ++i) {
-        if (a.vsBuffers[i] != b.vsBuffers[i]) {
-            return false;
-        }
-    }
-    for (std::size_t i = 0; i < a.psBuffers.size(); ++i) {
-        if (a.psBuffers[i] != b.psBuffers[i]) {
-            return false;
-        }
-    }
-    return true;
+    // テクスチャ・頂点シェーダーのバッファ・ピクセルシェーダーのバッファの束縛を、スロットごとに比べる。
+    return a.textures == b.textures && a.vsBuffers == b.vsBuffers && a.psBuffers == b.psBuffers;
 }
 
 InstanceBatcher::InstanceBatcher(RenderViewInputs& ctx, RenderPassOutputs& out,
@@ -311,6 +313,48 @@ void InstanceBatcher::Add(const renderer::DrawCall& prototype, const PerObjectCB
     m_gpuBounds.push_back(worldSphere);
 }
 
+bool InstanceBatcher::TrySubmitGpuStatic(const std::vector<PerObjectCB>& pending, const std::vector<math::Vector4>& bounds)
+{
+    std::vector<GpuCullInstance> gpuInstances;
+    gpuInstances.reserve(pending.size());
+    for (size_t i = 0; i < pending.size(); ++i) {
+        gpuInstances.push_back({pending[i].world, pending[i].worldInvTranspose, bounds[i]});
+    }
+    renderer::DrawCall gpuCall = m_prototype;
+    gpuCall.shader = m_instancedShader;
+    BindObjectConstants(gpuCall, PerObjectCB{});
+    if (!m_ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitStatic(m_ctx.commands, m_ctx.info, m_ctx.resources, *m_gpuFrustum, gpuInstances, gpuCall)) {
+        return false;
+    }
+    // SubmitStatic が描画を積み終えているので、ここでは統計 (描画数・三角形数) だけを加算する。
+    AccumulateDrawStats(m_out, m_shadow, gpuCall);
+    return true;
+}
+
+bool InstanceBatcher::TrySubmitGpuDeformed(const std::vector<PerObjectCB>& pending, const std::vector<math::Vector4>& bounds,
+    const std::vector<ResourceHandle<BufferTag>>& vertices)
+{
+    std::vector<GpuDeformedInstance> instances;
+    instances.reserve(pending.size());
+    for (size_t i = 0; i < pending.size(); ++i) {
+        if (!IsDeformedBufferReady(m_ctx.resources, vertices[i])) {
+            return false;
+        }
+        instances.push_back({pending[i].world, pending[i].worldInvTranspose,
+            m_ctx.resources.Get(vertices[i])->GetBindlessSrvIndex(), {}});
+    }
+    DrawCall call = m_prototype;
+    call.shader = m_deformedShader;
+    call.vertexBuffer = {};
+    call.indirectReadBuffers = vertices;
+    BindObjectConstants(call, PerObjectCB{});
+    if (!m_ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitDeformed(m_ctx.commands, m_ctx.info, m_ctx.resources, {*m_gpuFrustum, instances, bounds}, call)) {
+        return false;
+    }
+    AccumulateDrawStats(m_out, m_shadow, call);
+    return true;
+}
+
 void InstanceBatcher::Flush()
 {
     // 貯めた描画をまとめて出す。
@@ -332,89 +376,26 @@ void InstanceBatcher::Flush()
     const bool deformedBatch = m_prototype.deformationSource.IsValid();
 
     // GPU カリングを使うか: 視錐台が渡され、視錐台カリングが有効で、描画モードが GPU 間接描画のとき。
-    const bool gpuCulling = m_gpuFrustum && m_ctx.frustumCullingEnabled
-        && (m_ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INDIRECT
-            || m_ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INSTANCE_INDIRECT);
+    const bool gpuCulling = UsesGpuCulling(m_ctx, m_gpuFrustum);
     // (1a) 静的メッシュの束 (64 個以上): GPU で視錐台の外を省いて間接描画する。
-    if (gpuCulling && !deformedBatch && pending.size() >= 64) {
-        std::vector<GpuCullInstance> gpuInstances;
-        gpuInstances.reserve(pending.size());
-        for (size_t i = 0; i < pending.size(); ++i) {
-            gpuInstances.push_back({pending[i].world, pending[i].worldInvTranspose, bounds[i]});
-        }
-        renderer::DrawCall gpuCall = m_prototype;
-        gpuCall.shader = m_instancedShader;
-        BindObjectConstants(gpuCall, PerObjectCB{});
-        if (m_ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitStatic(m_ctx.commands, m_ctx.info, m_ctx.resources, *m_gpuFrustum, gpuInstances, gpuCall)) {
-            // SubmitStatic が描画を積み終えているので、ここでは統計 (描画数・三角形数) だけを加算する。
-            if (m_shadow) {
-                ++m_out.statsShadowDrawCalls;
-                m_out.statsShadowTriangleCount += DrawCallTriangleCount(gpuCall);
-            } else {
-                ++m_out.statsDrawCalls;
-                m_out.statsVertexCount += DrawCallVertexCount(gpuCall);
-                m_out.statsTriangleCount += DrawCallTriangleCount(gpuCall);
-            }
-            return;
-        }
+    if (gpuCulling && !deformedBatch && pending.size() >= 64 && TrySubmitGpuStatic(pending, bounds)) {
+        return;
     }
     // (1b) 変形メッシュの束 (32 個以上): 変形後の頂点バッファがすべて使える状態なら、同様に GPU カリング付きで描く。
-    if (gpuCulling && deformedBatch && pending.size() >= 32) {
-        std::vector<GpuDeformedInstance> instances;
-        instances.reserve(pending.size());
-        bool ready = true;
-        for (size_t i = 0; i < pending.size(); ++i) {
-            const auto* buffer = m_ctx.resources.Get(vertices[i]);
-            if (!buffer || !buffer->GetContentVersion() || buffer->GetBindlessSrvIndex() == INVALID_BINDLESS_INDEX) {
-                ready = false;
-                break;
-            }
-            instances.push_back({pending[i].world, pending[i].worldInvTranspose, buffer->GetBindlessSrvIndex(), {}});
-        }
-        DrawCall call = m_prototype;
-        call.shader = m_deformedShader;
-        call.vertexBuffer = {};
-        call.indirectReadBuffers = vertices;
-        if (ready) {
-            BindObjectConstants(call, PerObjectCB{});
-            if (m_ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitDeformed(m_ctx.commands, m_ctx.info, m_ctx.resources, *m_gpuFrustum, instances, bounds, call)) {
-                if (m_shadow) {
-                    ++m_out.statsShadowDrawCalls;
-                    m_out.statsShadowTriangleCount += DrawCallTriangleCount(call);
-                } else {
-                    ++m_out.statsDrawCalls;
-                    m_out.statsVertexCount += DrawCallVertexCount(call);
-                    m_out.statsTriangleCount += DrawCallTriangleCount(call);
-                }
-                return;
-            }
-        }
+    if (gpuCulling && deformedBatch && pending.size() >= 32 && TrySubmitGpuDeformed(pending, bounds, vertices)) {
+        return;
     }
     // (2) GPU カリングを使えなかった (失敗や小さな束) 場合は、CPU で境界球を視錐台と比べ、画面の外の物体を取り除く。
     // 候補には画面の外の物体も含まれているので、このまま描くと無駄になる。
-    if (gpuCulling) {
-        size_t write = 0;
-        for (size_t i = 0; i < pending.size(); ++i) {
-            const auto& sphere = bounds[i];
-            if (sphere.w > 0 && !m_gpuFrustum->IntersectsSphere({sphere.x, sphere.y, sphere.z}, sphere.w)) {
-                continue;
-            }
-            vertices[write] = vertices[i];
-            pending[write++] = pending[i];
-        }
-        pending.resize(write);
-        vertices.resize(write);
-        if (pending.empty()) {
-            return;
-        }
+    if (gpuCulling && CullOutsideFrustum(*m_gpuFrustum, bounds, pending, vertices)) {
+        return;
     }
 
     // 束ねて描けるか (3 個以上、変形メッシュなら全員の頂点バッファが使える状態) を調べ、行列を入れるバッファを借りる。
     renderer::ResourceHandle<renderer::StructuredBufferTag> instanceBuffer;
     const bool canUploadBatch = pending.size() >= kMinInstanceCount
         && (!deformedBatch || std::all_of(vertices.begin(), vertices.end(), [&](const auto handle) {
-            const auto* buffer = m_ctx.resources.Get(handle);
-            return buffer && buffer->GetContentVersion() && buffer->GetBindlessSrvIndex() != INVALID_BINDLESS_INDEX;
+            return IsDeformedBufferReady(m_ctx.resources, handle);
         }));
     if (canUploadBatch) {
         instanceBuffer = m_ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instancePool.Acquire(
@@ -464,14 +445,7 @@ void InstanceBatcher::Flush()
 
     // 描画命令を提出し、統計を加算する。インスタンス描画で減ったドローコール数 (束の数 - 1) も数える。
     m_ctx.commands.Submit(call, m_ctx.resources);
-    if (m_shadow) {
-        ++m_out.statsShadowDrawCalls;
-        m_out.statsShadowTriangleCount += DrawCallTriangleCount(call);
-    } else {
-        ++m_out.statsDrawCalls;
-        m_out.statsVertexCount   += DrawCallVertexCount(call);
-        m_out.statsTriangleCount += DrawCallTriangleCount(call);
-    }
+    AccumulateDrawStats(m_out, m_shadow, call);
     if (!call.indirectArguments.IsValid()) {
         ++m_out.statsInstancedBatches;
         m_out.statsInstancedDrawsSaved += static_cast<int>(pending.size()) - 1;
