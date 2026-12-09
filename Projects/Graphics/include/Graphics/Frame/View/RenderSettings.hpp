@@ -623,6 +623,9 @@ struct RenderPassOverride {
     bool allowCulling = true;             ///< false で «出力へ届かなくても残す»
     std::vector<std::string> extraReads;  ///< 追加で待たせるリソース名
 
+    /// @note 4 つのメンバーがすべて同じなら等しい。遮蔽の準備時と今のパス設定の照合 (IsViewOcclusionCurrent) が使う。
+    [[nodiscard]] friend bool operator==(const RenderPassOverride&, const RenderPassOverride&) = default;
+
     /// @brief 保存済みの旧名も含めて、パスがこの上書きの対象か調べる。
     /// @param[in] passName 現在の RenderGraph 上のパス名。
     /// @return この上書きが対象のパスに適用される場合は true。

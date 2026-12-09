@@ -5,6 +5,8 @@
 
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Frame/Passes/Blackboard/ParticleBlackboardKeys.hpp>
+#include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/RenderPassContext.hpp>
@@ -80,7 +82,10 @@ void TaaPass::Setup(PassBuilder& builder, const RenderPassContext& context) cons
     // 履歴の照合 (PrepareTaaProviderHistory) と速度の束縛が読む、前段の結果。
     builder.ReadBlackboardIfWritten(bbkey::VELOCITY_WRITTEN)
            .ReadBlackboardIfWritten(bbkey::SSR_CONTRIBUTION_SUBMITTED)
-           .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED);
+           .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED)
+           .ReadBlackboardIfWritten(bbkey::PARTICLE_REACTIVE_VALID);
+    // 公開した結果 (FXAA の入力) は、LDR の鎖と同じ登録順に書く。
+    builder.WriteBlackboard(bbkey::FXAA_INPUT).WriteBlackboard(bbkey::POST_PROCESS_INPUT);
     const auto& settings = context.settings;
     if (settings.UsesGBuffer() && !settings.IsUnlit() && !settings.IsWireframe()) {
         builder.Read(resname::GBUFFER);
@@ -129,7 +134,7 @@ void TaaPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContex
     sink.Add(request);
 }
 
-void TaaPass::Execute(PassResources&, RenderPassContext& context)
+void TaaPass::Execute(PassResources& resources, RenderPassContext& context)
 {
     // レンダーグラフから呼ばれる実行本体。履歴を準備し、画面の静止判定をして TAA を実行し、成功したら結果を最新の LDR として公開する。
     PrepareTaaProviderHistory(context, m_view);
@@ -145,8 +150,9 @@ void TaaPass::Execute(PassResources&, RenderPassContext& context)
     auto& handles = context.handles;
     const auto output = handles.taaFlip ? handles.taaHistoryB : handles.taaHistoryA;
     // 次のパス (FXAA など) が読む入力として、今書いた履歴テクスチャを登録する。
-    handles.fxaaInput = context.resources.RenderTargets().GetColorTexture(output, 0);
-    handles.postProcessInput = handles.fxaaInput;
+    const auto latest = context.resources.RenderTargets().GetColorTexture(output, 0);
+    resources.Blackboard(bbkey::FXAA_INPUT) = latest;
+    resources.Blackboard(bbkey::POST_PROCESS_INPUT) = latest;
     context.resourceRegistry.BindTarget(resname::LDR, output);
 }
 
@@ -253,7 +259,7 @@ bool ExecuteTAAPass(RenderPassContext& ctx, bool staticView)
         taaDC.textures[srv::VELOCITY]   = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::VELOCITY), 0);
     }
     // t9: 粒子の反応マスク。粒子は速度を書かないので、覆われた画素は履歴を信じる割合を下げる。
-    if (h.particleReactiveValid && h.particleReactiveRT != nullptr && h.particleReactiveRT->IsValid()) {
+    if (ctx.Res().Blackboard(bbkey::PARTICLE_REACTIVE_VALID) && h.particleReactiveRT != nullptr && h.particleReactiveRT->IsValid()) {
         taaDC.textures[srv::TAA_REACTIVE]    = resources.RenderTargets().GetColorTexture(*h.particleReactiveRT, 0);
     }
     if (cycleReady) {

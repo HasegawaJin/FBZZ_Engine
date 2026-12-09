@@ -30,8 +30,7 @@ struct PostProcessPassHandles {
     uint32_t bloomChainWidth[kBloomMipCount]  = {};  ///< ブルームチェーンの各 mip の幅 [px]。
     uint32_t bloomChainHeight[kBloomMipCount] = {};  ///< ブルームチェーンの各 mip の高さ [px]。
     renderer::ResourceHandle<renderer::TextureTag> bloomHalf;   ///< = bloomChain[0]
-    renderer::ResourceHandle<renderer::TextureTag> fxaaInput;  ///< FXAA が読む入力テクスチャ。
-    renderer::ResourceHandle<renderer::TextureTag> postProcessInput;  ///< ポストプロセス段が読む入力テクスチャ。
+    /// @note FXAA・ポストプロセス段が読む直前の結果は、パス間の値なのでブラックボード (PostProcessBlackboardKeys.hpp) が持つ。
     renderer::ResourceHandle<renderer::ShaderTag> bloomDownShader; ///< 高輝度成分の縮小と Bloom のミップ生成に使うシェーダーのハンドル。
     renderer::ResourceHandle<renderer::ShaderTag> bloomUpShader; ///< 小さいミップからの Bloom の合成に使うシェーダーのハンドル。
     renderer::ResourceHandle<renderer::ShaderTag> compositeShader; ///< 描画済みの各画像の最終合成に使うシェーダーのハンドル。

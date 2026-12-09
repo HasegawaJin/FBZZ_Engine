@@ -27,6 +27,7 @@
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
+#include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/RenderPassInjectionPoint.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
@@ -451,7 +452,7 @@ bool DeclareRasterViewResources(RenderPipeline& pipeline, const RenderPassContex
 
 template<typename Execute>
 void AddCustomColorPass(RenderPipeline& pipeline, std::string_view name, std::string_view input,
-    std::string_view output, bool readsObjectMask, bool readsVelocity, Execute&& execute)
+    std::string_view output, bool readsObjectMask, bool readsVelocity, bool chainsPostProcessInput, Execute&& execute)
 {
     // カスタム効果 1 つぶんのパス (生のパス) を、読む資源と書く資源を指定して登録する。
     // 物体マスクや速度を読む効果は、それらの生成が済んだあとに実行されるよう、読む資源として申告する。
@@ -467,6 +468,11 @@ void AddCustomColorPass(RenderPipeline& pipeline, std::string_view name, std::st
         accesses.push_back({BlackboardResourceName(bbkey::VELOCITY_WRITTEN.name), Usage::Read,
             RenderResourceAccessPurpose::OPTIONAL_READ});
     }
+    if (chainsPostProcessInput) {
+        // LDR の効果は、直前の結果を読んで、自分の結果を後段へ公開する。登録順に並ぶので、LDR の鎖と同じ順序になる。
+        accesses.push_back({BlackboardResourceName(bbkey::POST_PROCESS_INPUT.name), Usage::ReadWrite});
+        accesses.push_back({BlackboardResourceName(bbkey::FXAA_INPUT.name), Usage::Write});
+    }
     accesses.push_back({std::string(output), Usage::Write});
     pipeline.AddRawPass(name, std::move(accesses), std::forward<Execute>(execute));
 }
@@ -478,7 +484,7 @@ void AddCustomHdrPasses(RenderPipeline& pipeline, RenderPassContext& context, st
     // オブジェクトマスクを使う段は、マスクの生成が終わってから HDR の効果を描く。
     for (size_t position = 0; position < indices.size(); ++position) {
         const auto name = std::string(prefix) + std::to_string(position);
-        AddCustomColorPass(pipeline, name, resname::HDR, resname::HDR, context.objectMaskEnabled, false,
+        AddCustomColorPass(pipeline, name, resname::HDR, resname::HDR, context.objectMaskEnabled, false, false,
             [&context, effectIndex = indices[position]] { ExecuteCustomHdrPass(context, effectIndex); });
     }
 }
@@ -519,7 +525,7 @@ std::string_view AddCustomLdrPasses(RenderPipeline& pipeline, RenderPassContext&
         const bool writesOutput = position + 1u == effects.size() && !hasNextEffect;
         const auto outputSlot = writesOutput ? OUTPUT_SLOT : static_cast<uint32_t>(position % CUSTOM_POST_TARGETS.size());
         const auto next = writesOutput ? output : CUSTOM_POST_TARGETS[outputSlot];
-        AddCustomColorPass(pipeline, effect.name, current, next, context.objectMaskEnabled, true,
+        AddCustomColorPass(pipeline, effect.name, current, next, context.objectMaskEnabled, true, true,
             [&context, effectIndex = effect.index, outputSlot] {
                 ExecuteCustomPostProcessPass(context, effectIndex, outputSlot);
             });
@@ -585,7 +591,15 @@ void AddPostProcessPasses(RenderPipeline& pipeline, RenderPassContext& context, 
     // 選択された物の輪郭 (アウトライン) は、FXAA の有無で出力先が変わる。
     if (outlineEnabled) {
         const std::string_view outlineOutput = fxaaEnabled ? resname::OUTLINE : output;
-        pipeline.AddRawPass("SelectionOutline", {current, resname::SELECTION_MASK, resname::HDR}, {outlineOutput},
+        // 輪郭は直前の結果を読み (FXAA の入力へ書く)、チェーンの鎖の一員として登録順に並ぶ。
+        pipeline.AddRawPass("SelectionOutline", std::vector<RenderResourceAccess>{
+                {std::string(current), RenderResourceUsage::Read},
+                {std::string(resname::SELECTION_MASK), RenderResourceUsage::Read},
+                {std::string(resname::HDR), RenderResourceUsage::Read},
+                {BlackboardResourceName(bbkey::POST_PROCESS_INPUT.name), RenderResourceUsage::Read,
+                    RenderResourceAccessPurpose::OPTIONAL_READ},
+                {BlackboardResourceName(bbkey::FXAA_INPUT.name), RenderResourceUsage::Write},
+                {std::string(outlineOutput), RenderResourceUsage::Write}},
             extensions.selectionOutline);
         current = outlineOutput;
     }

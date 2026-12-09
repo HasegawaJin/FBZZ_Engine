@@ -96,10 +96,10 @@ private:
     math::Frustum m_cameraFrustum; ///< 現在のカメラの視錐台。
     const math::Frustum* m_frustum = nullptr; ///< 判定に使う視錐台。ライトの視錐台があればそれ、なければ m_cameraFrustum。
     bool m_countStatistics = false; ///< 主描画ビューの可視性統計を加算するか。
-    decltype(RenderPassContext::occlusionPreparedCuller) m_preparedCuller{}; ///< Run の開始時に公開されていた遮蔽のカリング器。
-    decltype(RenderPassContext::occlusionPreparedCullerVersion) m_preparedCullerVersion{}; ///< 同じく、カリング器の内容版。
-    decltype(RenderPassContext::occlusionPreparedResourceFrame) m_occlusionFrame{}; ///< 同じく、遮蔽準備時の資源フレーム。
-    decltype(RenderPassContext::occlusionPreparedResourceEpoch) m_occlusionEpoch{}; ///< 同じく、遮蔽準備時の資源の世代。
+    decltype(OcclusionPreparationStamp::culler) m_preparedCuller{}; ///< Run の開始時に公開されていた遮蔽のカリング器。
+    decltype(OcclusionPreparationStamp::cullerVersion) m_preparedCullerVersion{}; ///< 同じく、カリング器の内容版。
+    decltype(OcclusionPreparationStamp::resourceFrame) m_occlusionFrame{}; ///< 同じく、遮蔽準備時の資源フレーム。
+    decltype(OcclusionPreparationStamp::resourceEpoch) m_occlusionEpoch{}; ///< 同じく、遮蔽準備時の資源の世代。
     std::vector<PendingSet> m_pending; ///< Dispatch の記録を待つ、または順序を保つために貯めたセット。
     std::vector<ComputeCall> m_dispatches; ///< まとめて記録する GPU カリングの Dispatch。
 };

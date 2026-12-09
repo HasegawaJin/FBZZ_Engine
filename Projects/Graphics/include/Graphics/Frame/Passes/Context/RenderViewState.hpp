@@ -61,10 +61,6 @@ struct RenderViewLayout {
     renderer::ResourceHandle<renderer::TextureTag> screenAoTexture; ///< 前方描画に渡す SSAO または GTAO の出力。無効なら束縛しない。
     renderer::ResourceHandle<renderer::TextureTag> screenContactShadowTexture; ///< 前方描画に渡す画面空間接触影。無効なら束縛しない。
     const math::Frustum* cameraFrustum = nullptr; ///< カメラのワールド空間の視錐台を指す借用ポインター。
-    /// @note 最遠カスケードの錐台 (= 影が届く範囲全体)。
-    /// @note ShadowPass はカスケードごとに shadowCascades[i].frustum でカリングする。
-    /// @note こちらは「影の到達範囲に入るか」を 1 回で判定したいパス向けの代表値。
-    const math::Frustum* lightFrustum  = nullptr; ///< 最遠カスケードのワールド空間の視錐台を指す借用ポインター。
 };
 
 /// @brief ビューのカリング設定 (視錐台・距離・極小物) と形状パッチ選択キャッシュ。
@@ -98,8 +94,25 @@ struct RenderCullingState {
     math::Vector3 cullCameraForward = { 0.0f, 0.0f, 1.0f }; ///< 深度距離によるカリング用のワールド空間のカメラ前方。
 };
 
+/// @brief 遮蔽の準備 (PrepareViewOcclusion) をしたときの条件の記録。IsViewOcclusionCurrent が今の条件と照合する。
+/// @note 書き手は PrepareViewOcclusion だけで、読み手は IsViewOcclusionCurrent と InstancePassExecutor の公開照合だけ。
+/// @note CPU 深度と転送済みの行は、この不変の公開データと該当ビューに属する。コールバックでいずれかの入力が置き換わると照合が失効する。
+/// @see Docs/design/graphics-library.md
+struct OcclusionPreparationStamp {
+    std::shared_ptr<const renderer::RenderInputs> scene; ///< CPU 深度と GPU 入力を準備したシーンの同一性を照合する共有参照。
+    const OcclusionCuller* culler = nullptr; ///< 遮蔽準備時のカリング器の同一性を確認する借用ポインター。
+    uint64_t cullerVersion = 0; ///< 遮蔽準備で使ったカリング器の内容版。
+    std::array<uint32_t, 96> view{}; ///< 遮蔽準備時のビュー入力を比較用に保存した語列。
+    std::vector<RenderPassOverride> passOverrides; ///< 遮蔽準備時に適用されていたパスの上書き設定。
+    uint64_t serial = 0; ///< 遮蔽を準備したスナップショットの通し番号。
+    uint64_t sceneGeneration = 0; ///< 遮蔽を準備したシーンの世代。
+    uint64_t frame = 0; ///< 遮蔽を準備したスナップショットのフレーム番号。
+    ResourceEpoch resourceEpoch; ///< 遮蔽準備時の ResourceManager の世代。
+    uint64_t resourceFrame = 0; ///< 遮蔽を準備した資源のフレーム番号。
+};
+
 /// @brief CPU・GPU 遮蔽カリングの準備状態と、準備時の同一性照合用の記録。
-/// @note RenderPassContext が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
+/// @note RenderPassContext が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ (準備の記録だけ OcclusionPreparationStamp にまとめた)。
 /// @see Docs/design/graphics-library.md
 struct RenderOcclusionState {
     OcclusionCuller*      occlusionCuller = nullptr; ///< 当該ビューの遮蔽を準備する借用カリング器。
@@ -107,15 +120,7 @@ struct RenderOcclusionState {
     bool gpuOcclusionEnabled = false; ///< GPU 遮蔽に必要な資源とパス構成がそろっているかどうか。
     bool gpuOcclusionTerrain = false; ///< このビューの CPU 地形深度を遮蔽の準備で参照できるかどうか。
     /// @note 遮蔽深度の準備完了と、メッシュ項目ごとの作業領域 (間接引数への対応・遮蔽物の候補・統計の計上済み) は Execute の結果なので、ブラックボード (OcclusionBlackboardKeys.hpp) が持つ。
-    /// @note CPU 深度と転送済みの行は、この不変の公開データと該当ビューに属する。コールバックでいずれかの入力が置き換わると照合が失効する。
-    std::shared_ptr<const renderer::RenderInputs> occlusionPreparedScene; ///< CPU 深度と GPU 入力を準備したシーンの同一性を照合する共有参照。
-    const OcclusionCuller* occlusionPreparedCuller = nullptr; ///< 遮蔽準備時のカリング器の同一性を確認する借用ポインター。
-    uint64_t occlusionPreparedCullerVersion = 0; ///< 遮蔽準備で使ったカリング器の内容版。
-    std::array<uint32_t, 96> occlusionPreparedView{}; ///< 遮蔽準備時のビュー入力を比較用に保存した語列。
-    std::vector<RenderPassOverride> occlusionPreparedPassOverrides; ///< 遮蔽準備時に適用されていたパスの上書き設定。
-    uint64_t occlusionPreparedSerial = 0, occlusionPreparedSceneGeneration = 0, occlusionPreparedFrame = 0;  ///< オクルージョンを準備した通し番号・シーン世代・フレーム番号。
-    ResourceEpoch occlusionPreparedResourceEpoch; ///< 遮蔽準備時の ResourceManager の世代。
-    uint64_t occlusionPreparedResourceFrame = 0;  ///< オクルージョンを準備した資源のフレーム番号。
+    OcclusionPreparationStamp occlusionPrepared; ///< 遮蔽を準備したときの条件の記録。PrepareViewOcclusion だけが書く。
 };
 
 }

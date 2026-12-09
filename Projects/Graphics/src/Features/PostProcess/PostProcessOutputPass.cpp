@@ -4,6 +4,7 @@
 /// @date    2026-06-18
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/RenderPassContext.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include "PostProcessGraphPasses.hpp"
@@ -17,11 +18,12 @@ void DrawPostProcessOutput(RenderPassContext& context, ResourceHandle<RenderTarg
 {
     // ポストプロセス出力 (FXAA またはそのままのコピー) を、全画面三角形で 1 回描く共通処理。
     // 画面にどう効くか: FXAA の場合は輪郭のギザギザ (ジャギー) をぼかして目立たなくする。コピーの場合は画像をそのまま渡す。
-    // 読むもの: fxaaInput テクスチャ (直前までのポストプロセス結果)。書くもの: 引数 output のレンダーターゲット。
+    // 読むもの: ブラックボードの FXAA_INPUT テクスチャ (直前までのポストプロセス結果)。書くもの: 引数 output のレンダーターゲット。
     // 呼ばれる時期: ポストプロセスの最終段付近。
     const auto& handles = context.handles;
+    const auto input = context.Res().Blackboard(bbkey::FXAA_INPUT);
     // シェーダーか入力テクスチャが無いときは描けないので何もしない。
-    if (!shader.IsValid() || !handles.fxaaInput.IsValid()) {
+    if (!shader.IsValid() || !input.IsValid()) {
         return;
     }
 
@@ -41,7 +43,7 @@ void DrawPostProcessOutput(RenderPassContext& context, ResourceHandle<RenderTarg
     draw.pipelineState = handles.postprocPSO;
     draw.vertexCount = FULLSCREEN_TRIANGLE_VERTICES;
     draw.constantBuffers[cb::POSTPROC] = handles.postprocCB;
-    draw.textures[srv::POST_COLOR] = handles.fxaaInput;
+    draw.textures[srv::POST_COLOR] = input;
     context.commands.Submit(draw, context.resources);
 }
 
@@ -66,7 +68,8 @@ void ExecuteTAABlitPass(RenderPassContext& context)
 void PostProcessOutputPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     // レンダーグラフへの申告: 入力 (m_input) を読み、出力 (m_output) へ書く。
-    builder.Read(m_input).Write(m_output);
+    // 直前までの結果のテクスチャは、ブラックボードの FXAA_INPUT で受け取る。書き手 (合成・TAA・カスタム効果・輪郭) が載らなければ無効ハンドルになる。
+    builder.Read(m_input).Write(m_output).ReadBlackboardIfWritten(bbkey::FXAA_INPUT);
 }
 
 void PostProcessOutputPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& context) const

@@ -4,6 +4,7 @@
 /// @date    2026-06-18
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
+#include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Constants/SelectionConstantsCB.hpp>
 #include "SelectionPasses.hpp"
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
@@ -55,15 +56,16 @@ void ExecuteSelectionOutlinePass(renderer::PassResources& res, RenderPassContext
     outlineDC.vertexCount = 3;
     outlineDC.constantBuffers[renderer::cb::MATERIAL] = h.outlineCB;
     outlineDC.constantBuffers[renderer::cb::POSTPROC] = h.postprocCB;
-    outlineDC.textures[renderer::srv::POST_COLOR] = h.postProcessInput.IsValid()
-        ? h.postProcessInput
+    const auto previousResult = res.Blackboard(renderer::bbkey::POST_PROCESS_INPUT);
+    outlineDC.textures[renderer::srv::POST_COLOR] = previousResult.IsValid()
+        ? previousResult
         : resources.RenderTargets().GetColorTexture(ctx.Res().Target(renderer::resname::LDR), 0);
     outlineDC.textures[renderer::srv::MASK_COLOR] = resources.RenderTargets().GetColorTexture(res.Target(renderer::resname::SELECTION_MASK), 0);
     outlineDC.textures[renderer::srv::DEPTH] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(renderer::resname::HDR));
     outlineDC.textures[renderer::srv::MASK_DEPTH] = resources.RenderTargets().GetDepthTexture(res.Target(renderer::resname::SELECTION_MASK));
     r.Submit(outlineDC, resources);
 
-    h.fxaaInput = resources.RenderTargets().GetColorTexture(output, 0);
+    res.Blackboard(renderer::bbkey::FXAA_INPUT) = resources.RenderTargets().GetColorTexture(output, 0);
 }
 
 } // namespace fbzz::scene

@@ -88,7 +88,7 @@ FBZZ_GRAPHICS_API void ExecuteContactShadowsPass(RenderPassContext& ctx);
 /// @return 色・深度の同じ履歴世代へ描画を提出したら true。必須資源が無ければ false。
 FBZZ_GRAPHICS_API bool ExecuteTAAPass(RenderPassContext& ctx, bool staticView = false);
 
-/// @note TAA_Blit — TAA 出力 (fxaaInput = taaHistoryA/B) を OutputRT に転送する。
+/// @note TAA_Blit — TAA 出力 (ブラックボードの FXAA_INPUT = taaHistoryA/B) を OutputRT に転送する。
 /// @note TAA は ping-pong 履歴バッファにのみ書き OutputRT には書かない。
 /// @note FXAA が後続にない場合、この blit なしでは viewport が黒になる。
 FBZZ_GRAPHICS_API void ExecuteTAABlitPass(RenderPassContext& context);

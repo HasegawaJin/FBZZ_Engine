@@ -58,11 +58,12 @@ void ReplayParticleReactiveDraws(RenderPassContext& context,
 void ExecuteParticleReactivePass(RenderPassContext& ctx)
 {
     // 粒子の反応マスク (TAA のための補助画像) を作るパス。TAA が有効なときだけ動く。
-    // マスク用のレンダーターゲットを用意し、クリアしてから、描画記録を描き直す。作れたら h.particleReactiveValid を true にして、TAA に使ってよいと知らせる。
+    // マスク用のレンダーターゲットを用意し、クリアしてから、描画記録を描き直す。作れたらブラックボードの PARTICLE_REACTIVE_VALID を true にして、TAA に使ってよいと知らせる。
     auto& renderer = ctx.commands;
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
-    h.particleReactiveValid = false;
+    bool& reactiveValid = ctx.Res().Blackboard(bbkey::PARTICLE_REACTIVE_VALID);
+    reactiveValid = false;
     if (h.particleReactiveRT == nullptr || !h.particleIB.IsValid()) {
         return;
     }
@@ -91,13 +92,14 @@ void ExecuteParticleReactivePass(RenderPassContext& ctx)
     ReplayParticleReactiveDraws(ctx, cpuShader, gpuShader);
     // DX12 は別の RT へ切り替えたときに初めて、この RT を読み取り状態へ戻す。TAA はその状態を前提に読む。
     renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
-    h.particleReactiveValid = true;
+    reactiveValid = true;
 }
 
 void ParticleReactivePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     // 反応マスクのパスは、デカール用の深度を読み、HDR バッファーを読み書きし、粒子の描画記録 (あれば) を読むことを宣言する。
-    builder.Read(resname::DECAL_DEPTH).ReadWrite(resname::HDR).ReadBlackboardIfWritten(bbkey::PARTICLE_VIEW_DRAWS);
+    builder.Read(resname::DECAL_DEPTH).ReadWrite(resname::HDR).ReadBlackboardIfWritten(bbkey::PARTICLE_VIEW_DRAWS)
+           .WriteBlackboard(bbkey::PARTICLE_REACTIVE_VALID);
 }
 
 void ParticleReactivePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const

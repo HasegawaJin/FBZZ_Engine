@@ -13,6 +13,7 @@
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/RenderPassContext.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
@@ -229,7 +230,7 @@ void ExecuteCustomPostProcessPass(RenderPassContext& ctx, uint32_t customIndex, 
 {
     // LDR 段 (トーンマップ後の画像) のカスタム効果を 1 つ実行する。
     // 画面にどう効くか: 利用者が書いたシェーダーが、直前までの画像を読んで新しい画像を作る (例: 色のスタイル化、輪郭線)。
-    // 読むもの: 直前のポストプロセス結果 (postProcessInput) と、効果が宣言した追加入力。書くもの: 中間の作業用テクスチャ、またはチェーンの出力。
+    // 読むもの: 直前のポストプロセス結果 (ブラックボードの POST_PROCESS_INPUT) と、効果が宣言した追加入力。書くもの: 中間の作業用テクスチャ、またはチェーンの出力。
     // 呼ばれる時期: ポストプロセスのチェーンの中で、設定された順に 1 つずつ。outputIndex が 0・1 なら中間の 2 枚を交互に使い、それ以外は最終出力へ書く。
     auto& h = ctx.handles;
     const auto& pp = ctx.settings.postProcess;
@@ -276,8 +277,9 @@ void ExecuteCustomPostProcessPass(RenderPassContext& ctx, uint32_t customIndex, 
     customDC.pipelineState = h.postprocPSO;
     customDC.vertexCount = 3;
     customDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
-    customDC.textures[srv::POST_COLOR] = h.postProcessInput.IsValid()
-        ? h.postProcessInput
+    const auto previousResult = ctx.Res().Blackboard(bbkey::POST_PROCESS_INPUT);
+    customDC.textures[srv::POST_COLOR] = previousResult.IsValid()
+        ? previousResult
         : resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LDR), 0);
     BindMaterial(customDC, resolved, resources);
     BindDeclaredInputs(customDC, ctx, custom.inputs, true);
@@ -285,8 +287,9 @@ void ExecuteCustomPostProcessPass(RenderPassContext& ctx, uint32_t customIndex, 
 
     // 中間に書いた場合は、それを次の効果の入力として公開する。
     if (needsIntermediate) {
-        h.postProcessInput = resources.RenderTargets().GetColorTexture(h.customPostProcessRT[outputIndex], 0);
-        h.fxaaInput = h.postProcessInput;
+        const auto latest = resources.RenderTargets().GetColorTexture(h.customPostProcessRT[outputIndex], 0);
+        ctx.Res().Blackboard(bbkey::POST_PROCESS_INPUT) = latest;
+        ctx.Res().Blackboard(bbkey::FXAA_INPUT) = latest;
     }
 }
 

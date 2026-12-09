@@ -4,6 +4,7 @@
 /// @date    2026-06-18
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/RenderPassContext.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
@@ -102,7 +103,9 @@ void CompositePass::Setup(PassBuilder& builder, const RenderPassContext& context
     // レンダーグラフへの申告: 合成が何を読み、何を書くかを伝える。
     // 読むもの: HDR、有効ならブルーム、水域・体積光・外部反射の結果。書くもの: 出力 (m_output)。
     // 基本の入出力と、他のパスが書いた「合図」(ブラックボード) を、書かれたときだけ読む。
+    // 後段 (カスタム効果・FXAA) が読む「直前の結果」は、チェーンの先頭として書く。
     builder.Read(resname::HDR).Write(m_output)
+           .WriteBlackboard(bbkey::FXAA_INPUT).WriteBlackboard(bbkey::POST_PROCESS_INPUT)
            .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED)
            .ReadBlackboardIfWritten(bbkey::UNDERWATER_LIGHT_ACTIVE);
     if (context.settings.postProcess.bloom.enabled) {
@@ -528,8 +531,9 @@ void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<rende
 
     // 後段へ渡すのは今回の出力。終端へ直書きする構成では LDR を申告も更新もしない。
     // 後段 (FXAA など) が読む入力として、今回の出力を登録する。
-    h.postProcessInput = resources.RenderTargets().GetColorTexture(output, 0);
-    h.fxaaInput = h.postProcessInput;
+    const auto latest = resources.RenderTargets().GetColorTexture(output, 0);
+    ctx.Res().Blackboard(bbkey::POST_PROCESS_INPUT) = latest;
+    ctx.Res().Blackboard(bbkey::FXAA_INPUT) = latest;
 }
 
 }

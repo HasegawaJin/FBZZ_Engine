@@ -5,6 +5,8 @@
 /// @note 宣言を直接組み、Plan・Validate・Describe の結果を見る。パスは実行しない (本体が呼ばれないことも確かめる)。
 #include <TestKit/TestKit.hpp>
 
+#include <Graphics/Frame/Passes/Blackboard/ParticleBlackboardKeys.hpp>
+#include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/RenderGraph/RenderGraphDeclaration.hpp>
 #include <Graphics/Frame/RenderGraph/RenderGraphPlanner.hpp>
 
@@ -20,6 +22,9 @@ using renderer::RenderGraphPlanner;
 using renderer::RenderGraphResourceDesc;
 using renderer::RenderGraphResourceKind;
 using renderer::RenderGraphScheduleMode;
+using renderer::RenderResourceAccess;
+using renderer::RenderResourceAccessPurpose;
+using renderer::RenderResourceUsage;
 
 RenderGraphResourceDesc TransientRT()
 {
@@ -34,6 +39,53 @@ std::vector<std::string> NamesOf(const RenderGraphDeclaration& declaration, cons
         names.push_back(declaration.Passes()[index].name);
     }
     return names;
+}
+
+/// @brief ポストプロセスのチェーン (ViewPipeline の AddPostProcessPasses と同じ登録順・同じ資源の読み書き) を宣言する。
+/// @param[in] declaration 登録先。
+/// @param[in] withBlackboard true なら、チェーンの結果・粒子の反応マスクを渡すブラックボードキーの申告を足す。
+void DeclarePostProcessChain(RenderGraphDeclaration& declaration, bool withBlackboard)
+{
+    const auto bb = [withBlackboard](std::string_view keyName, RenderResourceUsage usage,
+                                      RenderResourceAccessPurpose purpose = RenderResourceAccessPurpose::UNSPECIFIED) {
+        std::vector<RenderResourceAccess> accesses;
+        if (withBlackboard) {
+            accesses.push_back({ renderer::BlackboardResourceName(keyName), usage, purpose });
+        }
+        return accesses;
+    };
+    const auto pass = [&](std::string_view name, std::vector<RenderResourceAccess> accesses,
+                          std::vector<RenderResourceAccess> extra) {
+        accesses.insert(accesses.end(), extra.begin(), extra.end());
+        declaration.AddPass(name, std::move(accesses), [] {});
+    };
+    const auto join = [](std::vector<RenderResourceAccess> first, const std::vector<RenderResourceAccess>& second) {
+        first.insert(first.end(), second.begin(), second.end());
+        return first;
+    };
+    using U = RenderResourceUsage;
+    const auto fxaa = renderer::bbkey::FXAA_INPUT.name;
+    const auto post = renderer::bbkey::POST_PROCESS_INPUT.name;
+    const auto reactive = renderer::bbkey::PARTICLE_REACTIVE_VALID.name;
+    const auto optional = RenderResourceAccessPurpose::OPTIONAL_READ;
+
+    pass("Particle", { { "HDR", U::ReadWrite } }, {});
+    pass("ParticleReactive", { { "HDR", U::ReadWrite } }, bb(reactive, U::Write));
+    pass("Velocity", { { "Velocity", U::Write } }, {});
+    pass("Bloom", { { "HDR", U::Read }, { "Bloom", U::Write } }, {});
+    pass("Composite", { { "HDR", U::Read }, { "Bloom", U::Read }, { "LDR", U::Write } },
+        join(bb(fxaa, U::Write), bb(post, U::Write)));
+    pass("Taa", { { "LDR", U::ReadWrite }, { "HDR", U::Read }, { "Velocity", U::Read } },
+        join(join(bb(reactive, U::Read, optional), bb(fxaa, U::Write)), bb(post, U::Write)));
+    pass("Custom0", { { "LDR", U::Read }, { "CustomA", U::Write } },
+        join(bb(post, U::ReadWrite), bb(fxaa, U::Write)));
+    pass("Custom1", { { "CustomA", U::Read }, { "CustomB", U::Write } },
+        join(bb(post, U::ReadWrite), bb(fxaa, U::Write)));
+    pass("SelectionOutline", { { "CustomB", U::Read }, { "SelectionMask", U::Read }, { "HDR", U::Read }, { "Outline", U::Write } },
+        join(bb(post, U::Read, optional), bb(fxaa, U::Write)));
+    pass("Output", { { "Outline", U::Read }, { "Out", U::Write } }, bb(fxaa, U::Read, optional));
+    declaration.AddPass("SelectionMask", std::vector<RenderResourceAccess>{ { "SelectionMask", U::Write } }, [] {});
+    declaration.SetOutputs({ "Out" });
 }
 
 } // namespace
@@ -197,6 +249,26 @@ TEST_F(RenderGraphPlannerTest, DescribeMarksOutOfRangePassIndexAsInvalid)
 
     RenderGraphPlanner planner;
     EXPECT_NE(planner.Describe(declaration, report).find("pass 0 <invalid>"), std::string::npos);
+}
+
+/// @brief ポストプロセスのチェーン結果をブラックボードで渡す申告を足しても、実行順は変わらない (どの方針でも)。
+TEST_F(RenderGraphPlannerTest, PostProcessBlackboardInputsKeepTheExecutionOrder)
+{
+    for (const auto mode : { RenderGraphScheduleMode::RegistrationOrder, RenderGraphScheduleMode::MinimizeLifetimes }) {
+        RenderGraphDeclaration plain;
+        DeclarePostProcessChain(plain, false);
+        RenderGraphDeclaration withKeys;
+        DeclarePostProcessChain(withKeys, true);
+
+        RenderGraphPlanner planner;
+        planner.SetScheduleMode(mode);
+        RenderGraphExecutionReport plainReport;
+        RenderGraphExecutionReport keyedReport;
+        ASSERT_TRUE(planner.Plan(plain, plainReport));
+        ASSERT_TRUE(planner.Plan(withKeys, keyedReport));
+        EXPECT_EQ(NamesOf(withKeys, keyedReport.executionOrder), NamesOf(plain, plainReport.executionOrder));
+        EXPECT_TRUE(keyedReport.culledPasses.empty());
+    }
 }
 
 /// @brief 表示名の対応。

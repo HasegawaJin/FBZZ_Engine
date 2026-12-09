@@ -269,15 +269,15 @@ bool IsViewOcclusionCurrent(const RenderPassContext& ctx)
 {
     // PrepareViewOcclusion で作った遮蔽用の深度が、今の描画でも使ってよいかを調べる。
     // 準備のあとで、遮蔽器の初期化・描画データの差し替え・カメラや設定の変更が起きていたら偽を返す (古い深度で物を消してしまわないため)。
-    const auto& prepared = ctx.occlusionPreparedScene;
+    const auto& prepared = ctx.occlusionPrepared.scene;
     if (!ctx.occlusionCullingEnabled || !ctx.occlusionCuller || !prepared || !ctx.renderInputs) {
         return false;
     }
 
     // 遮蔽器が同じ物で、初期化の回数も変わっていないかを確かめる。
     // 初期化し直した遮蔽判定器や別のスナップショットの深度を再利用できないようにする。
-    const bool sameCuller = ctx.occlusionPreparedCuller == ctx.occlusionCuller
-        && ctx.occlusionPreparedCullerVersion == ctx.occlusionCuller->GetDepthResetCount();
+    const bool sameCuller = ctx.occlusionPrepared.culler == ctx.occlusionCuller
+        && ctx.occlusionPrepared.cullerVersion == ctx.occlusionCuller->GetDepthResetCount();
     if (!sameCuller) {
         return false;
     }
@@ -288,33 +288,22 @@ bool IsViewOcclusionCurrent(const RenderPassContext& ctx)
         return false;
     }
     // スナップショットの通し番号・シーンの世代・フレーム番号が準備時と同じかを確かめる。
-    const bool sameSnapshotVersion = ctx.renderInputs->snapshotSerial == ctx.occlusionPreparedSerial
-        && ctx.renderInputs->sceneGeneration == ctx.occlusionPreparedSceneGeneration
-        && ctx.renderInputs->frameStamp == ctx.occlusionPreparedFrame;
+    const bool sameSnapshotVersion = ctx.renderInputs->snapshotSerial == ctx.occlusionPrepared.serial
+        && ctx.renderInputs->sceneGeneration == ctx.occlusionPrepared.sceneGeneration
+        && ctx.renderInputs->frameStamp == ctx.occlusionPrepared.frame;
     if (!sameSnapshotVersion) {
         return false;
     }
     // 資源の世代と資源のフレーム番号が同じで、視点と設定の写し (CaptureOcclusionView) も変わっていないかを確かめる。
-    const bool sameResourceFrame = ctx.occlusionPreparedResourceEpoch.IsCurrent(ctx.resources)
-        && ctx.resources.Lifetime().FrameStamp() == ctx.occlusionPreparedResourceFrame;
-    if (!sameResourceFrame || CaptureOcclusionView(ctx) != ctx.occlusionPreparedView) {
+    const bool sameResourceFrame = ctx.occlusionPrepared.resourceEpoch.IsCurrent(ctx.resources)
+        && ctx.resources.Lifetime().FrameStamp() == ctx.occlusionPrepared.resourceFrame;
+    if (!sameResourceFrame || CaptureOcclusionView(ctx) != ctx.occlusionPrepared.view) {
         return false;
     }
 
     // パスごとの設定 (有効・無効、カリング可否、追加の読み取り) も、深度の内容を左右するので、準備時と同じ順序で比べる。
     // 実際に描画される遮蔽面はパス設定にも依存するため、同じ順序で設定を比較する。
-    if (ctx.settings.passOverrides.size() != ctx.occlusionPreparedPassOverrides.size()) {
-        return false;
-    }
-    for (size_t index = 0; index < ctx.settings.passOverrides.size(); ++index) {
-        const auto& current = ctx.settings.passOverrides[index];
-        const auto& prior = ctx.occlusionPreparedPassOverrides[index];
-        if (current.name != prior.name || current.enabled != prior.enabled
-            || current.allowCulling != prior.allowCulling || current.extraReads != prior.extraReads) {
-            return false;
-        }
-    }
-    return true;
+    return ctx.settings.passOverrides == ctx.occlusionPrepared.passOverrides;
 }
 
 bool IsViewOccluded(const RenderPassContext& ctx, const math::Vector3& center, float radius)
@@ -759,8 +748,8 @@ void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes)
     // 最後に「この準備は今のビューに有効」と記録する (IsViewOcclusionCurrent が参照する)。
     // 前回の準備結果を捨て、遮蔽器があって有効なときだけ続ける。
     ctx.occlusionGpuRows = {};
-    ctx.occlusionPreparedScene.reset();
-    ctx.occlusionPreparedCuller = nullptr;
+    ctx.occlusionPrepared.scene.reset();
+    ctx.occlusionPrepared.culler = nullptr;
     auto* const culler = ctx.occlusionCuller;
     if (!culler || !ctx.occlusionCullingEnabled) {
         return;
@@ -772,20 +761,20 @@ void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes)
     // 資源の取得などで待ちが入ると、その間に別のビューが同じ遮蔽器を初期化する場合がある。そのたびに、遮蔽器が準備を始めた時のままかを確かめる。
     const OcclusionCullerGuard guard{ctx, culler, cullerVersion};
     const auto sameCuller = [&guard] { return guard.Same(); };
-    ctx.occlusionPreparedCullerVersion = cullerVersion;
+    ctx.occlusionPrepared.cullerVersion = cullerVersion;
     const auto input = ctx.renderInputs;
     if (!input || ctx.settings.IsWireframe()) {
         return;
     }
     // 準備の条件 (描画データ・通し番号・視点・設定・資源の世代) を記録する。IsViewOcclusionCurrent が後で照合する。
-    ctx.occlusionPreparedScene = input;
-    ctx.occlusionPreparedSerial = input->snapshotSerial;
-    ctx.occlusionPreparedSceneGeneration = input->sceneGeneration;
-    ctx.occlusionPreparedFrame = input->frameStamp;
-    ctx.occlusionPreparedView = CaptureOcclusionView(ctx);
-    ctx.occlusionPreparedPassOverrides = ctx.settings.passOverrides;
-    ctx.occlusionPreparedResourceEpoch = ctx.resources.Lifetime().CurrentEpoch();
-    ctx.occlusionPreparedResourceFrame = ctx.resources.Lifetime().FrameStamp();
+    ctx.occlusionPrepared.scene = input;
+    ctx.occlusionPrepared.serial = input->snapshotSerial;
+    ctx.occlusionPrepared.sceneGeneration = input->sceneGeneration;
+    ctx.occlusionPrepared.frame = input->frameStamp;
+    ctx.occlusionPrepared.view = CaptureOcclusionView(ctx);
+    ctx.occlusionPrepared.passOverrides = ctx.settings.passOverrides;
+    ctx.occlusionPrepared.resourceEpoch = ctx.resources.Lifetime().CurrentEpoch();
+    ctx.occlusionPrepared.resourceFrame = ctx.resources.Lifetime().FrameStamp();
     auto& terrainRaster = ctx.resources.Lifetime().AcquireOwnedSystem<TerrainRasterResources>();
     if (!sameCuller()) {
         return;
@@ -808,9 +797,9 @@ void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes)
     if (!RegisterMeshOccluders(guard, passes, *input)) {
         return;
     }
-    if (ctx.occlusionPreparedScene == input && ctx.renderInputs == input
+    if (ctx.occlusionPrepared.scene == input && ctx.renderInputs == input
         && sameCuller()) {
-        ctx.occlusionPreparedCuller = culler;
+        ctx.occlusionPrepared.culler = culler;
     }
 }
 

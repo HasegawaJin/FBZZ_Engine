@@ -228,7 +228,6 @@ void RenderSystem(Scene& scene,
     // Reversed-Z の遠平面は z 行から直接抽出できる。通常 Z では w 行との差で遠距離の精度が落ちる。
     /// @see Docs/design/view-culling.md
     const math::Frustum cameraFrustum = math::Frustum::FromViewProjection(camera.GetGpuViewProjection());
-    const math::Frustum lightFrustum  = math::Frustum::FromViewProjection(shadows.lightVP);
     renderer::OcclusionCuller occlusionCuller;
 
     // パス文脈の組み立て: 視錐台・カリング設定・診断表示・UI 設定を 1 つの文脈へ集める。
@@ -297,7 +296,6 @@ void RenderSystem(Scene& scene,
     auto& lightingInput = static_cast<renderer::RenderLightingInput&>(lighting);
     renderer::PrepareViewLighting(passCtx, viewTargets, std::move(lightingInput), shadows, frameCount);
     passCtx.cameraFrustum = &cameraFrustum;
-    passCtx.lightFrustum = &lightFrustum;
     passCtx.occlusionCuller = &occlusionCuller;
     passCtx.physicsWorld = physicsWorld;
     profiler::Profiler::EndScope(passContextProfile);

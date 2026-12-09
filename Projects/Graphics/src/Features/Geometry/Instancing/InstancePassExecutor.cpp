@@ -38,9 +38,9 @@ bool InstancePassExecutor::ResourcesCurrent() const
 bool InstancePassExecutor::SameOcclusionPublication() const
 {
     // 遮蔽判定のデータが、パスの開始時と同じものかを調べる。途中で別のシーンや別の遮蔽データへ差し替わっていれば false。
-    return m_ctx.renderInputs.get()==m_scene.get() && m_ctx.occlusionPreparedCuller==m_preparedCuller
-        && m_ctx.occlusionPreparedCullerVersion==m_preparedCullerVersion && m_ctx.occlusionPreparedResourceFrame==m_occlusionFrame
-        && m_ctx.occlusionPreparedResourceEpoch==m_occlusionEpoch;
+    return m_ctx.renderInputs.get()==m_scene.get() && m_ctx.occlusionPrepared.culler==m_preparedCuller
+        && m_ctx.occlusionPrepared.cullerVersion==m_preparedCullerVersion && m_ctx.occlusionPrepared.resourceFrame==m_occlusionFrame
+        && m_ctx.occlusionPrepared.resourceEpoch==m_occlusionEpoch;
 }
 
 bool InstancePassExecutor::OcclusionCurrent() const
@@ -147,10 +147,10 @@ void InstancePassExecutor::Run()
     // 描画の統計 (カリングされた数など) を数えるのは、G-buffer のパスと、Forward のうち Deferred でないときだけ。同じ物を何度も数えないため。
     m_countStatistics=m_pass==InstancePass::GBUFFER || (m_pass==InstancePass::FORWARD && !ctx.isDeferred);
     // 遮蔽判定のデータの状態を記録する。途中で差し替わった (古くなった) ことを、後で検出するため。
-    m_preparedCuller=ctx.occlusionPreparedCuller;
-    m_preparedCullerVersion=ctx.occlusionPreparedCullerVersion;
-    m_occlusionFrame=ctx.occlusionPreparedResourceFrame;
-    m_occlusionEpoch=ctx.occlusionPreparedResourceEpoch;
+    m_preparedCuller=ctx.occlusionPrepared.culler;
+    m_preparedCullerVersion=ctx.occlusionPrepared.cullerVersion;
+    m_occlusionFrame=ctx.occlusionPrepared.resourceFrame;
+    m_occlusionEpoch=ctx.occlusionPrepared.resourceEpoch;
     // カメラの定数を GPU へ書く。影のパスでは、ビューごとに別の定数を使うので、ここでは書かない。
     if (m_pass!=InstancePass::SHADOW) {
         ctx.resources.Update(ctx.handles.frameCB,&m_frame,sizeof(m_frame));
