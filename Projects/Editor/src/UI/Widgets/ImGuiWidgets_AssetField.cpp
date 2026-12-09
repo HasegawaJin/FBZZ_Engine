@@ -90,11 +90,6 @@ bool AllowsSprites(const std::vector<std::string>& allowed)
 
 } // namespace internal
 
-bool FilterAcceptsSprites(const char* filterExts)
-{
-    return AllowsSprites(SplitFilterExts(filterExts));
-}
-
 bool AcceptAssetPathDrop(std::string& outPath, const char* filterExts)
 {
     bool dropped = false;

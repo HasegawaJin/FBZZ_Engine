@@ -11,9 +11,6 @@ namespace fbzz::scene {
 
 namespace {
 
-constexpr float kPi    = 3.14159265358979323846f;
-constexpr float kTwoPi = kPi * 2.0f;
-
 /// 面の向きの規約 (この規約が全形状の頂点順序を決めている):
 ///   三角形 (a, b, c) が表を向くのは、法線 N が N = Cross(c - a, b - a) を満たすとき。
 ///   PrimitiveMesh::Quad が採っている «法線側から見て時計回りが表» と同じ意味。
@@ -113,40 +110,6 @@ void MeshBuilder::AddQuad(const math::Vector3& center, const math::Vector3& righ
     }
 
     AddQuad(base, base + 1, base + 2, base + 3);
-}
-
-void MeshBuilder::AddSphere(const math::Vector3& center, float radius, int segments, int rings)
-{
-    const int seg  = (std::max)(3, segments);
-    const int ring = (std::max)(2, rings);
-    const uint32_t base = static_cast<uint32_t>(m_vertices.size());
-    const int stride = seg + 1;
-
-    // s = 経度 θ, t = 緯度 φ。Cross(∂p/∂θ, ∂p/∂φ) が外向きになる並び。
-    for (int j = 0; j <= ring; ++j) {
-        const float v   = static_cast<float>(j) / static_cast<float>(ring);
-        const float phi = v * kPi;
-        const float sinPhi = std::sin(phi);
-        const float cosPhi = std::cos(phi);
-        for (int i = 0; i <= seg; ++i) {
-            const float u = static_cast<float>(i) / static_cast<float>(seg);
-            const float theta = u * kTwoPi;
-            const math::Vector3 normal{ sinPhi * std::cos(theta), cosPhi, sinPhi * std::sin(theta) };
-            const uint32_t index = Push(center + normal * radius, normal, { u, v });
-            m_vertices[index].tangent =
-                math::Vector3{ -std::sin(theta), 0.0f, std::cos(theta) }.NormalizedOr(math::Vector3::RIGHT);
-        }
-    }
-
-    for (int j = 0; j < ring; ++j) {
-        for (int i = 0; i < seg; ++i) {
-            const uint32_t s0t0 = base + static_cast<uint32_t>(j * stride + i);
-            const uint32_t s1t0 = s0t0 + 1;
-            const uint32_t s0t1 = s0t0 + static_cast<uint32_t>(stride);
-            const uint32_t s1t1 = s0t1 + 1;
-            AddQuad(s0t1, s1t1, s1t0, s0t0);
-        }
-    }
 }
 
 /// @name 加工

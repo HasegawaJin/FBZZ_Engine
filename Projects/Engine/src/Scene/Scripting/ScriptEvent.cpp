@@ -46,11 +46,6 @@ void CompactIfIdle()
 
 namespace script_event_detail {
 
-ScriptEventBusState& CurrentScriptEventBusState()
-{
-    return Bus();
-}
-
 ScriptEventBusState* SetCurrentScriptEventBusState(ScriptEventBusState* state)
 {
     ScriptEventBusState* const previous = g_currentState;

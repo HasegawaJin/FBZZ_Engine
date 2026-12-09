@@ -40,6 +40,14 @@ protected:
         EngineFixture::TearDown();
     }
 
+    /// @brief owner が持つ script の必須設定の不足を集める。
+    static std::vector<scene::ScriptRequirementIssue> Issues(scene::GameObject& owner, const scene::Script& script)
+    {
+        std::vector<scene::ScriptRequirementIssue> issues;
+        scene::CollectScriptRequirementIssues(owner, script, issues);
+        return issues;
+    }
+
     scene::ManagedScriptAdapter* Add(scene::GameObject& owner)
     {
         auto& component = owner.AddComponent<scene::ScriptComponent>();
@@ -115,7 +123,7 @@ TEST_F(ManagedRequiredReferenceTest, InspectorDiagnosesDefaultsWithoutLatchingAn
     EXPECT_NE(issues.front().reason.find(".settings."), std::string::npos);
     EXPECT_FALSE(adapter->RequirementsBlocked());
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, Settings(target)));
-    EXPECT_TRUE(scene::ValidateSceneScriptRequirements(m_scene).empty());
+    EXPECT_TRUE(Issues(owner, *adapter).empty());
 
     Tick(m_scene);
 
@@ -137,11 +145,11 @@ TEST_F(ManagedRequiredReferenceTest, DeletedRequiredTokensBlockStartEvenWhenThei
     ASSERT_NE(adapter, nullptr);
     ASSERT_TRUE(adapter->RefreshOwnerBinding());
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, Settings(target)));
-    ASSERT_TRUE(scene::ValidateSceneScriptRequirements(m_scene).empty());
+    ASSERT_TRUE(Issues(owner, *adapter).empty());
     ASSERT_TRUE(m_scene.DestroyGameObject(targetId));
     m_scene.CreateGameObject("Replacement").instanceId = targetGuid;
 
-    const auto issues = scene::ValidateSceneScriptRequirements(m_scene);
+    const auto issues = Issues(owner, *adapter);
     Tick(m_scene);
 
     ASSERT_EQ(issues.size(), 1u);
@@ -167,7 +175,7 @@ TEST_F(ManagedRequiredReferenceTest, RechecksNestedReferencesAfterAwakeBeforeSta
     ASSERT_NE(adapter, nullptr);
     ASSERT_TRUE(adapter->RefreshOwnerBinding());
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, Settings(target, true)));
-    ASSERT_TRUE(scene::ValidateSceneScriptRequirements(m_scene).empty());
+    ASSERT_TRUE(Issues(owner, *adapter).empty());
 
     Tick(m_scene);
 
@@ -177,7 +185,7 @@ TEST_F(ManagedRequiredReferenceTest, RechecksNestedReferencesAfterAwakeBeforeSta
     EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1);
     EXPECT_EQ(Read(*adapter, "startCount").integer, 0);
     EXPECT_EQ(Read(*adapter, "updateCount").integer, 0);
-    const auto issues = scene::ValidateSceneScriptRequirements(m_scene);
+    const auto issues = Issues(owner, *adapter);
     ASSERT_EQ(issues.size(), 1u);
     EXPECT_EQ(issues.front().fieldKey, "settings");
 }

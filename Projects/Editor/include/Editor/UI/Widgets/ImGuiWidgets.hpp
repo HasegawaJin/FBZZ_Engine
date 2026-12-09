@@ -46,11 +46,6 @@ inline constexpr const char* kSpriteAssetFilter =
 /// @note Editor のピッカーが同じ集合を指す必要があるため、Editor 側では別定義せず参照する。
 inline constexpr const char* kAudioClipAssetFilter = scene::kAudioClipExtensions;
 
-/// @note この欄は Sprite サブアセット参照 (`<画像>::sprite::<ID>`) を受けるか。
-/// @note フィルターに ".sprite" があるか、フィルター自体が空 (何でも受ける欄) なら true。
-/// @note ピッカーがコマを並べるか・D&D を受理するかはこの 1 つで決まる。
-[[nodiscard]] bool FilterAcceptsSprites(const char* filterExts);
-
 /// @note std::string を直接編集する InputText。
 /// @return 値が変わったとき true。
 bool InputString(const char* label, std::string& value, std::size_t capacity = 512);

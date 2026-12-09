@@ -193,30 +193,6 @@ bool ValidateScriptRequirementsForStart(GameObject& go, Script& script)
     return !blocked;
 }
 
-std::vector<ScriptRequirementIssue> ValidateSceneScriptRequirements(Scene& scene)
-{
-    std::vector<ScriptRequirementIssue> issues;
-
-    for (EntityID id : scene.GetEntities<ScriptComponent>()) {
-        auto* sc = scene.GetComponent<ScriptComponent>(id);
-        auto* go = scene.GetGameObject(id);
-        if (!sc || !go) {
-            continue;
-        }
-
-        for (const ScriptEntry& entry : sc->scripts) {
-            // 実体が無いもの (Missing Script) は要求を宣言しようがないので飛ばす。
-            // その状態自体は Inspector が別途「Missing Script」として表示している。
-            if (!entry.script) {
-                continue;
-            }
-            CollectScriptRequirementIssues(*go, *entry.script, issues);
-        }
-    }
-
-    return issues;
-}
-
 std::string FormatScriptRequirementIssue(const ScriptRequirementIssue& issue)
 {
     std::string text = issue.objectName + " / " + issue.scriptType + ": ";

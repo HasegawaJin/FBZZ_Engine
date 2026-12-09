@@ -263,15 +263,6 @@ bool Input::GameMouseButtonDown(int button)
         core::Cursor::CanReadGameInput(), input_detail::GameInputConsumptionState().MouseBlocked(button));
     return GameMouseButton(button) && !previous;
 }
-bool Input::GameMouseButtonUp(int button)
-{
-    if (button < 0 || button >= 3) {
-        return false;
-    }
-    const bool previous = input_detail::GameInputConsumption::ResolveButton(State().mousePrevious[button], State().previousInjectedMouseButtons[button],
-        core::Cursor::CanReadGameInput(), input_detail::GameInputConsumptionState().MouseBlocked(button));
-    return !GameMouseButton(button) && previous;
-}
 math::Vector2 Input::GameMouseDelta()
 {
     if (State().hasInjectedMouseDelta) {

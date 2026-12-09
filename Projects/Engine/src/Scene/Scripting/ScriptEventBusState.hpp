@@ -35,10 +35,6 @@ struct ScriptEventBusState final {
     int publishDepth = 0;  ///< 配信中は購読の物理削除を遅延し、ネストした Publish の深さを保持する
 };
 
-/// @brief 現在の ScriptEventBusState を返す。
-/// @return SetCurrentScriptEventBusState で差し替えていなければプロセス既定のインスタンス。
-FBZZ_ENGINE_API ScriptEventBusState& CurrentScriptEventBusState();
-
 /// @brief 現在の ScriptEventBusState を差し替える。
 /// @param[in] state 新しく現在にする状態。nullptr ならプロセス既定のインスタンスへ戻す。
 /// @return 差し替え前の状態。

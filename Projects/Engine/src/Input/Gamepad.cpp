@@ -262,13 +262,6 @@ bool Gamepad::ButtonDown(GamepadButton button, int pad)
     return state && state->current[index] && !state->previous[index];
 }
 
-bool Gamepad::ButtonUp(GamepadButton button, int pad)
-{
-    const PadState* state = FindPadForButton(button, pad);
-    const size_t    index = static_cast<size_t>(button);
-    return state && !state->current[index] && state->previous[index];
-}
-
 float Gamepad::Axis(GamepadAxis axis, int pad)
 {
     if (!IsValidPad(pad) || axis >= GamepadAxis::COUNT) {

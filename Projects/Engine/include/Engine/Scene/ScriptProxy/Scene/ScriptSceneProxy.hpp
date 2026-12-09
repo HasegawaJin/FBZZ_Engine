@@ -64,8 +64,6 @@ struct ScriptSceneProxy {
     template<typename T> T* GetComponent(GameObject& go) const;
     /// @param[in] go 対象の GameObject。nullptr なら nullptr を返す。
     template<typename T> T* GetComponent(GameObject* go) const;  ///< @brief nullptr 安全なポインタ版
-    /// @brief 同じ GameObject のコンポーネント T を返し、無ければ追加する。
-    template<typename T> T& GetOrAddComponent() const;
     /// @brief 同じ GameObject のコンポーネント T を返す。必須の前提で、無いと assert で検出する。
     template<typename T> T& RequireComponent() const;
     /// @brief Scene が待機化されておらず、GameObject が階層全体で有効で、Script の実行文脈が有効か返す。

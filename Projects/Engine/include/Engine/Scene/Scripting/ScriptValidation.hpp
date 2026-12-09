@@ -44,9 +44,6 @@ FBZZ_ENGINE_API void CollectScriptRequirementIssues(GameObject& go,
 /// @brief 必須設定を実行前に解決し、不足時は当該 Script の開始を止める。
 [[nodiscard]] FBZZ_ENGINE_API bool ValidateScriptRequirementsForStart(GameObject& go, Script& script);
 
-/// @brief シーン内の全 ScriptComponent を走査して不足を集める。Play 開始前の一括検証用。
-[[nodiscard]] FBZZ_ENGINE_API std::vector<ScriptRequirementIssue> ValidateSceneScriptRequirements(Scene& scene);
-
 /// @brief 1 件を人間が読める 1 行にする。
 /// @note Console/Toast/Inspector で文面を揃えるため、整形をここに集約する。
 [[nodiscard]] FBZZ_ENGINE_API std::string FormatScriptRequirementIssue(const ScriptRequirementIssue& issue);

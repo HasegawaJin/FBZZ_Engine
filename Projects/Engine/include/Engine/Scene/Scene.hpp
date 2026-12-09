@@ -773,16 +773,6 @@ T* ScriptSceneProxy::GetComponent(GameObject* go) const
 }
 
 template<typename T>
-T& ScriptSceneProxy::GetOrAddComponent() const
-{
-    assert(script && script->m_gameObject && "Script context is not set");
-    if (auto* component = script->m_gameObject->GetComponent<T>()) {
-        return *component;
-    }
-    return script->m_gameObject->AddComponent<T>();
-}
-
-template<typename T>
 T& ScriptSceneProxy::RequireComponent() const
 {
     auto* component = GetComponent<T>();

@@ -98,7 +98,6 @@ private:
     FBZZ_ENGINE_API static bool GameKeyUp(KeyCode key);
     FBZZ_ENGINE_API static bool GameMouseButton(int button);
     FBZZ_ENGINE_API static bool GameMouseButtonDown(int button);
-    FBZZ_ENGINE_API static bool GameMouseButtonUp(int button);
     FBZZ_ENGINE_API static math::Vector2 GameMouseDelta();
     FBZZ_ENGINE_API static math::Vector2 GameMousePosition();
     FBZZ_ENGINE_API static float GameMouseScrollDelta();

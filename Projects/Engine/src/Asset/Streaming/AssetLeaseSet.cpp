@@ -49,24 +49,6 @@ void AssetLeaseSet::SetPriority(AssetPriority priority)
     }
 }
 
-std::uint32_t AssetLeaseSet::CompleteAllNow()
-{
-    if (!m_streamer) {
-        return 0;
-    }
-    std::uint32_t completed = 0;
-    for (const Held& held : m_leases) {
-        const AssetLoadState state = m_streamer->GetLeaseStatus(held.leaseId).state;
-        if (state == AssetLoadState::Ready || state == AssetLoadState::Failed) {
-            continue;
-        }
-        if (m_streamer->CompleteNowRaw(held.typeName, held.handle)) {
-            ++completed;
-        }
-    }
-    return completed;
-}
-
 AssetLeaseSet::Progress AssetLeaseSet::GetProgress() const
 {
     Progress progress;

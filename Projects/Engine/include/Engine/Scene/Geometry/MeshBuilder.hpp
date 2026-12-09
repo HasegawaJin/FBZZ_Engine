@@ -131,13 +131,6 @@ public:
     FBZZ_ENGINE_API void AddQuad(const math::Vector3& center,
                  const math::Vector3& right,
                  const math::Vector3& up);
-    /// @brief 球を足す。
-    /// @param[in] center 中心。
-    /// @param[in] radius 半径。
-    /// @param[in] segments 経度方向の分割数。
-    /// @param[in] rings 極から極までの段数。
-    /// @note 経緯度分割の球。rings は極から極までの段数。
-    FBZZ_ENGINE_API void AddSphere(const math::Vector3& center, float radius, int segments = 24, int rings = 16);
     /// @}
 
     /// @name 加工

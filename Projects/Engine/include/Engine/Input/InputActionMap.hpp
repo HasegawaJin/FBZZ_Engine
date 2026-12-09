@@ -93,9 +93,6 @@ public:
     [[nodiscard]] FBZZ_ENGINE_API static bool IsRebindTarget(std::string_view name, int slot, int bindingIndex);
 
     FBZZ_ENGINE_API static void CancelRebind();
-
-    /// @note 直近のリバインドが完了したフレームで true を返す (UI の確定演出用)。
-    [[nodiscard]] FBZZ_ENGINE_API static bool ConsumeRebindCompleted();
     /// @}
 
     /// @name デバッグ / エディタ表示

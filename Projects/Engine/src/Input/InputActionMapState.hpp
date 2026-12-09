@@ -67,7 +67,6 @@ struct MapContext {
     NameIndexMap actionIndex;                 ///< アクション名から actions の添字を引く索引。
     NameIndexMap axisIndex;                   ///< 軸名から axes の添字を引く索引。
     RebindState rebind;                       ///< 現在の入力割り当て要求と残り待機時間。
-    bool rebindCompleted = false;             ///< 今フレームに新しいバインドを取り込んだか。
     bool enabled = true;                      ///< 通常のアクションと軸をフレームごとに評価するか。
 };
 

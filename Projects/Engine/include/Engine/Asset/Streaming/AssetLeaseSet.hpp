@@ -39,9 +39,6 @@ public:
 
     /// @brief 束の全員の優先度を変える (先読みから可視へ上げる等)。
     FBZZ_ENGINE_API void SetPriority(AssetPriority priority);
-    /// @brief まだ完成していないものをこの場で同期ロードする。待機を許した箇所 (ロード画面) だけが使う。
-    /// @return 同期ロードした件数。
-    FBZZ_ENGINE_API std::uint32_t CompleteAllNow();
 
     [[nodiscard]] FBZZ_ENGINE_API Progress GetProgress() const;
     [[nodiscard]] std::size_t Size() const { return m_leases.size(); }

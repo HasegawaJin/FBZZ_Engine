@@ -41,10 +41,6 @@ public:
     /// @param[in] button 対象のボタン。
     /// @param[in] pad パッドのスロット番号。
     [[nodiscard]] FBZZ_ENGINE_API static bool ButtonDown(GamepadButton button, int pad = 0);  ///< @note 押した瞬間のみ true
-    /// @brief ボタンを離したフレームだけ true。
-    /// @param[in] button 対象のボタン。
-    /// @param[in] pad パッドのスロット番号。
-    [[nodiscard]] FBZZ_ENGINE_API static bool ButtonUp  (GamepadButton button, int pad = 0);  ///< @note 離した瞬間のみ true
 
     /// @note スティックは -1..1、トリガーは 0..1。デッドゾーン未適用の生値。
     [[nodiscard]] FBZZ_ENGINE_API static float Axis(GamepadAxis axis, int pad = 0);

@@ -57,8 +57,6 @@ public:
     FBZZ_ENGINE_API static std::unique_ptr<IScriptSerializable> Create(std::string_view typeName);
     /// @brief 登録済みの型名の一覧を返す。
     FBZZ_ENGINE_API static std::vector<std::string> RegisteredTypeNames();
-    /// @brief 登録をすべて外す。
-    FBZZ_ENGINE_API static void UnregisterAll();
 };
 
 struct ScriptSerializedReference {

@@ -343,7 +343,6 @@ void ApplyCapturedBinding(const InputBinding& binding)
 
     rebind = RebindState{};
     rebind.active = false;
-    context.rebindCompleted = true;
 }
 
 } // namespace
@@ -362,7 +361,6 @@ void InputActionMap::Clear()
     context.axisIndex.clear();
     context.rebind = RebindState{};
     context.rebind.active = false;
-    context.rebindCompleted = false;
 }
 
 void InputActionMap::Initialize()
@@ -513,7 +511,6 @@ bool InputActionMap::IsEnabled()
 void InputActionMap::Update(float dt)
 {
     MapContext& context = Ctx();
-    context.rebindCompleted = false;
 
     // 割り当てを完了したフレームも、使ったキーがゲーム操作として発火しないようにする。
     const bool wasRebinding = context.rebind.active;
@@ -830,14 +827,6 @@ void InputActionMap::CancelRebind()
     MapContext& context = Ctx();
     context.rebind = RebindState{};
     context.rebind.active = false;
-}
-
-bool InputActionMap::ConsumeRebindCompleted()
-{
-    MapContext& context = Ctx();
-    const bool completed = context.rebindCompleted;
-    context.rebindCompleted = false;
-    return completed;
 }
 
 /// @name 表示用文字列

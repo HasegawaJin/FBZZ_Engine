@@ -45,11 +45,6 @@ std::vector<std::string> ScriptSerializableFactory::RegisteredTypeNames()
     return names;
 }
 
-void ScriptSerializableFactory::UnregisterAll()
-{
-    Registry().clear();
-}
-
 bool ScriptSerializedReference::SetType(std::string_view typeName)
 {
     if (type == typeName && value) {
