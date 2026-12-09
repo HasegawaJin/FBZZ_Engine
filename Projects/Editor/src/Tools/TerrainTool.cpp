@@ -138,17 +138,6 @@ std::string TerrainTool::StatusLabel() const
     return {};
 }
 
-bool TerrainTool::SelectPaintInstance(EditorContext& context, const std::string& ownerId, uint32_t id)
-{
-    auto& editor = m_instances->Editor();
-    if (!editor.IsSelectable(context, ownerId, id)) {
-        return false;
-    }
-    SyncScene(*context.activeScene);
-    editor.BeginSelection(context, ownerId, id);
-    return true;
-}
-
 void TerrainTool::SyncScene(scene::Scene& scene)
 {
     if (!m_stroke.SyncSceneGeneration(scene.GetRenderSceneGeneration())) {

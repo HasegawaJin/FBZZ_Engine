@@ -35,6 +35,13 @@
 namespace fbzz::tests {
 namespace {
 
+/// @brief 保存と同じ読み取り経路で設定フィールドを reflector へ投影する (managed 個体へは書き戻さない)。
+void ReflectRead(scene::ManagedScriptAdapter& adapter, scene::IReflector& reflector)
+{
+    std::string diagnostic;
+    (void)adapter.ReflectForSerialization(reflector, diagnostic, false);
+}
+
 struct IgnoreFields : scene::IReflector {
     void Field(const char*, float&) override {}
     void Field(const char*, int&) override {}
@@ -1082,7 +1089,7 @@ TEST_F(ManagedCompletionTest, NestedInspectorProjectionPreservesLiveAndExpiredRe
             }
         }
     } projection;
-    adapter->ReflectReadOnly(projection);
+    ReflectRead(*adapter, projection);
     ASSERT_TRUE(projection.valid);
     ASSERT_EQ(projection.references.size(), 3u);
     for (const auto& reference : projection.references) {
@@ -1099,7 +1106,7 @@ TEST_F(ManagedCompletionTest, NestedInspectorProjectionPreservesLiveAndExpiredRe
     replacement.instanceId = guid;
     projection.references.clear();
     projection.valid = false;
-    adapter->ReflectReadOnly(projection);
+    ReflectRead(*adapter, projection);
     ASSERT_TRUE(projection.valid);
     ASSERT_EQ(projection.references.size(), 3u);
     for (const auto& reference : projection.references) {
@@ -1163,7 +1170,7 @@ TEST_F(ManagedCompletionTest, CommonConfigurePreservesExpiredSiblingsUntilExplic
     const auto projection = [&]() {
         read.valid = false;
         read.references.clear();
-        adapter->ReflectReadOnly(read);
+        ReflectRead(*adapter, read);
         editor::ManagedStructuredReferencePaths paths;
         EXPECT_TRUE(read.valid);
         EXPECT_TRUE(editor::IndexManagedStructuredReferences(read.settings, read.references, paths));
@@ -1241,7 +1248,7 @@ TEST_F(ManagedCompletionTest, CommonConfigureCollectionMovesPreserveExpiredToken
     const auto projection = [&]() {
         read.valid = false;
         read.references.clear();
-        adapter->ReflectReadOnly(read);
+        ReflectRead(*adapter, read);
         editor::ManagedStructuredReferencePaths paths;
         EXPECT_TRUE(read.valid);
         EXPECT_TRUE(editor::IndexManagedStructuredReferences(read.settings, read.references, paths));
@@ -1303,12 +1310,12 @@ TEST_F(ManagedCompletionTest, ReadOnlyManagedReflectionNeverWritesEditedTemporar
     } edit;
     auto* adapter = scene::ManagedScriptRuntime::Instance().FindAdapter(entry.script.get());
     ASSERT_NE(adapter, nullptr);
-    adapter->ReflectReadOnly(edit);
+    ReflectRead(*adapter, edit);
     struct Read final : IgnoreFields {
         int value = 0;
         void Field(const char*, int& field) override { value = field; }
     } read;
-    adapter->ReflectReadOnly(read);
+    ReflectRead(*adapter, read);
     EXPECT_EQ(read.value, 10);
 }
 
@@ -1355,7 +1362,7 @@ TEST_F(ManagedCompletionTest, QuaternionStructuredAndAssetSettingsSurviveConfigu
     } read;
     auto* adapter = scene::ManagedScriptRuntime::Instance().FindAdapter(entry.script.get());
     ASSERT_NE(adapter, nullptr);
-    adapter->ReflectReadOnly(read);
+    ReflectRead(*adapter, read);
     ASSERT_TRUE(read.valid);
     EXPECT_FLOAT_EQ(read.rotation.w, 2.0f);
     EXPECT_EQ(read.asset, "Assets/Data/Weapon.fzdata");
@@ -1365,13 +1372,13 @@ TEST_F(ManagedCompletionTest, QuaternionStructuredAndAssetSettingsSurviveConfigu
     ASSERT_NE(read.settings.Find("weights"), nullptr);
     ASSERT_EQ(read.settings.Find("weights")->AsArray().size(), 3u);
     m_undo.Undo();
-    adapter->ReflectReadOnly(read);
+    ReflectRead(*adapter, read);
     EXPECT_FLOAT_EQ(read.rotation.w, 1.0f);
     EXPECT_TRUE(read.asset.empty());
     ASSERT_NE(read.settings.Find("label"), nullptr);
     EXPECT_EQ(read.settings.Find("label")->AsString(), "default");
     m_undo.Redo();
-    adapter->ReflectReadOnly(read);
+    ReflectRead(*adapter, read);
     EXPECT_FLOAT_EQ(read.rotation.w, 2.0f);
     EXPECT_EQ(read.settings.Find("label")->AsString(), "configured");
     const std::string text = scene::SceneSerializer::SaveToText(*AttachedScene());
@@ -1388,7 +1395,7 @@ TEST_F(ManagedCompletionTest, QuaternionStructuredAndAssetSettingsSurviveConfigu
     auto* restoredAdapter = scene::ManagedScriptRuntime::Instance().FindAdapter(scripts->scripts[0].script.get());
     ASSERT_NE(restoredAdapter, nullptr);
     ASSERT_TRUE(restoredAdapter->RefreshOwnerBinding());
-    restoredAdapter->ReflectReadOnly(read);
+    ReflectRead(*restoredAdapter, read);
     ASSERT_TRUE(read.valid);
     EXPECT_FLOAT_EQ(read.rotation.w, 2.0f);
     EXPECT_EQ(read.asset, "Assets/Data/Weapon.fzdata");
@@ -1398,12 +1405,12 @@ TEST_F(ManagedCompletionTest, QuaternionStructuredAndAssetSettingsSurviveConfigu
     const auto restoredExact = editor::CaptureManagedSettingsTarget(Context(), *restoredOwner, scripts->scripts[0]);
     const auto reapplied = testkit::ApplyManagedInspectorEdit(Context(), restoredExact, followUp);
     ASSERT_TRUE(reapplied.ok) << reapplied.errorCode << ": " << reapplied.message;
-    restoredAdapter->ReflectReadOnly(read);
+    ReflectRead(*restoredAdapter, read);
     EXPECT_FLOAT_EQ(read.rotation.w, 2.0f);
     EXPECT_EQ(read.settings.Find("label")->AsString(), "configured");
     fields.Set("rotation", editor::OpData("wrong-shape"));
     EXPECT_FALSE(testkit::ApplyManagedInspectorEdit(Context(), restoredExact, fields).ok);
-    restoredAdapter->ReflectReadOnly(read);
+    ReflectRead(*restoredAdapter, read);
     EXPECT_FLOAT_EQ(read.rotation.w, 2.0f);
 }
 
@@ -1463,11 +1470,11 @@ TEST_F(ManagedCompletionTest, BatchPreparationResolvesReferencesButNeverGrantsEn
             }
         }
     } read;
-    firstAdapter->ReflectReadOnly(read);
+    ReflectRead(*firstAdapter, read);
     EXPECT_EQ(read.amount, 2);
     EXPECT_EQ(read.coupled, 4);
     EXPECT_FALSE(read.target.IsValid());
-    secondAdapter->ReflectReadOnly(read);
+    ReflectRead(*secondAdapter, read);
     EXPECT_EQ(read.amount, 2);
     EXPECT_EQ(read.coupled, 4);
     EXPECT_FALSE(read.target.IsValid());
@@ -1478,18 +1485,18 @@ TEST_F(ManagedCompletionTest, BatchPreparationResolvesReferencesButNeverGrantsEn
     commit.Set("plan", prepared.data.Find("plan")->AsString());
     const auto result = editor::InvokeOperator(Context(), "script.configure.apply", commit);
     ASSERT_TRUE(result.ok) << result.message;
-    firstAdapter->ReflectReadOnly(read);
+    ReflectRead(*firstAdapter, read);
     EXPECT_EQ(read.amount, 10);
     EXPECT_EQ(read.coupled, 20);
     EXPECT_EQ(read.target, targetObject.GetID());
-    secondAdapter->ReflectReadOnly(read);
+    ReflectRead(*secondAdapter, read);
     EXPECT_EQ(read.amount, 10);
     EXPECT_EQ(read.coupled, 20);
     EXPECT_EQ(read.target, targetObject.GetID());
     EXPECT_TRUE(runtime.IsDispatchIdle());
     EXPECT_EQ(m_undo.GetHistorySize(), 1u);
     m_undo.Undo();
-    firstAdapter->ReflectReadOnly(read);
+    ReflectRead(*firstAdapter, read);
     EXPECT_EQ(read.amount, 2);
     EXPECT_EQ(read.coupled, 4);
     EXPECT_FALSE(read.target.IsValid());
@@ -1823,7 +1830,7 @@ TEST_F(ManagedCompletionTest, SchemaSnapshotKeepsSettingWidgetsEditableAndLegacy
         int health = -1;
         void Field(const char*, int& field) override { health = field; }
     } read;
-    adapter->ReflectReadOnly(read);
+    ReflectRead(*adapter, read);
     EXPECT_EQ(read.health, 10);
     EXPECT_EQ(m_undo.GetHistorySize(), 0u);
 }

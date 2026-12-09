@@ -12,6 +12,7 @@
 #include <initializer_list>
 #include <Editor/Panels/Preview/MaterialPreviewCore.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
+#include <Tools/TerrainInstanceEditor.hpp>
 #include <Tools/TerrainInstancePaint.hpp>
 #include <Tools/TerrainTool.hpp>
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
@@ -404,7 +405,6 @@ TEST_F(MaterialPreviewShaderTest, PaintMixThumbnailsReflectWeightsAndViewportPic
     owner.AddComponent<scene::InstancedMeshComponent>().m_instanceSetRef.path = file;
     editor::TerrainTool tool;
     tool.InstancePaint().SetPalette({references[0]}, false);
-    ASSERT_TRUE(tool.SelectPaintInstance(context, owner.instanceId, 7));
     renderer::Camera camera;
     camera.m_position = {0, 2, -8};
     camera.m_aspect = 1;
@@ -423,6 +423,12 @@ TEST_F(MaterialPreviewShaderTest, PaintMixThumbnailsReflectWeightsAndViewportPic
         ImGui::Render();
         m_bundle.renderer->EndFrame();
         m_frameOpen = false;
+        // 最初のフレームでシーンの同期が済んでから、個体 7 を選ぶ (同期前に選ぶと選択が捨てられる)。
+        if (frame == 0) {
+            auto& instanceEditor = tool.InstancePaint().Editor();
+            ASSERT_TRUE(instanceEditor.IsSelectable(context, owner.instanceId, 7));
+            instanceEditor.BeginSelection(context, owner.instanceId, 7);
+        }
     }
     const auto preview = tool.InstancePaint().PreviewInputs(world);
     ASSERT_EQ(preview.size(), 1u);

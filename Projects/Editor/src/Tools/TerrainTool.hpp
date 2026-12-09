@@ -136,14 +136,6 @@ public:
     /// @return 配置ブラシ (パレット・Paint Mix・Paint アセット画面・描画プレビュー)。配置物まわりの操作はここへ届ける。
     [[nodiscard]] TerrainInstancePaint& InstancePaint();
 
-    /// @brief 配置済みの個体を選び、ツールを個体選択モードで有効にする。
-    /// @param[in,out] context Editor の共有コンテキスト。
-    /// @param[in] ownerId 個体を持つ所有者の ID。
-    /// @param[in] id 所有者内の個体 ID。
-    /// @note 描画シーンが変わっていれば、選択の前に進行中の操作を捨てる。
-    /// @return 個体が有効に存在し選択できたら true。
-    bool SelectPaintInstance(EditorContext& context, const std::string& ownerId, uint32_t id);
-
     /// @brief マウス位置からレイを飛ばして地形と交差判定する。
     /// @param[in] scene レイを飛ばすシーン。
     /// @param[in] camera レイの元になるカメラ。

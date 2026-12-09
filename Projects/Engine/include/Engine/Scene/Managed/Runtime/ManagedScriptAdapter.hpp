@@ -125,10 +125,6 @@ public:
     /// @brief 設定フィールドを Reflector へ登録する。保存と Inspector の値は managed 個体との間で受け渡す。
     /// @param[in,out] reflector 項目を登録する Reflector。
     FBZZ_ENGINE_API void Reflect(IReflector& reflector) override;
-    /// @brief 設定フィールドの値を読み取り専用で Reflector へ投影する。
-    /// @param[in,out] reflector 値を受け取る相手。
-    /// @note FieldInfo の値だけを投影し、Inspector の変更を managed 個体へ書き戻さない。
-    FBZZ_ENGINE_API void ReflectReadOnly(IReflector& reflector);
     /// @brief 保存のために設定フィールドを Reflector へ書き出す。
     /// @param[in,out] reflector 書き出し先。
     /// @param[out] diagnostic 失敗の診断。

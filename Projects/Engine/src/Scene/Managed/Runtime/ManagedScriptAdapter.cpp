@@ -542,11 +542,6 @@ void ManagedScriptAdapter::Reflect(IReflector& reflector)
     (void)ReflectFields(reflector, true);
 }
 
-void ManagedScriptAdapter::ReflectReadOnly(IReflector& reflector)
-{
-    (void)ReflectFields(reflector, false);
-}
-
 bool ManagedScriptAdapter::ReflectForSerialization(IReflector& reflector, std::string& diagnostic, bool invokeCallbacks)
 {
     diagnostic.clear();
