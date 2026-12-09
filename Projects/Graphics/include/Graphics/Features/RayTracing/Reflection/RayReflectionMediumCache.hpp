@@ -61,6 +61,14 @@ private:
     [[nodiscard]] FBZZ_GRAPHICS_API const GeometryEntry* ReadGeometry(const RaySceneGeometry& geometry,
         const RayReflectionMediumBufferLookup& lookup);
     [[nodiscard]] FBZZ_GRAPHICS_API bool WorldBounds(const GeometryEntry& geometry, const math::Matrix4& world, Bounds& bounds) const;
+    /// @brief 同じ所有者の全インスタンスの境界箱を、ワールド空間で和集合にして求める。
+    /// @param[in] scene 対象のレイシーン。
+    /// @param[in] first 所有者の最初のインスタンスの添字。
+    /// @param[in] lookup バッファの引き当て。
+    /// @param[out] owner 求めた境界箱。
+    /// @return 全部品の形状を検証でき、境界箱を作れたら true。
+    [[nodiscard]] bool AccumulateOwnerBounds(const RayScene& scene, size_t first,
+        const RayReflectionMediumBufferLookup& lookup, Bounds& owner);
     std::vector<GeometryEntry> m_geometry; ///< 内容版が一致する場合に再利用するローカル形状検証結果。
     const ResourceManager* m_resources = nullptr; ///< キャッシュの有効期間を照合する資源管理器の非所有参照。
     ResourceEpoch m_epoch; ///< キャッシュを結び付けた時点の資源管理器の世代。

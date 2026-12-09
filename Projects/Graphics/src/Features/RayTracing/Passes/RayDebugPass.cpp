@@ -13,7 +13,10 @@
 #include <cmath>
 
 namespace fbzz::renderer {
-bool MakeRayDebugCameraConstants(const Camera& camera, RayDebugConstants& output)
+namespace {
+
+/// 診断レイのクリップ距離・画面比率・視野角・正射影の高さが有限で正しい範囲かを返す。
+bool IsCameraProjectionValid(const Camera& camera)
 {
     // 診断レイのクリップ距離と、投影に使う画面比率と寸法を検査する。
     const bool validClipRange = std::isfinite(camera.m_near) && std::isfinite(camera.m_far)
@@ -22,7 +25,14 @@ bool MakeRayDebugCameraConstants(const Camera& camera, RayDebugConstants& output
         return false;
     }
     const bool validPerspectiveFov = std::isfinite(camera.m_fovY) && camera.m_fovY > 0 && camera.m_fovY < 180;
-    if (!validPerspectiveFov || !std::isfinite(camera.m_orthoHeight) || camera.m_orthoHeight <= 0) {
+    return validPerspectiveFov && std::isfinite(camera.m_orthoHeight) && camera.m_orthoHeight > 0;
+}
+
+} // namespace
+
+bool MakeRayDebugCameraConstants(const Camera& camera, RayDebugConstants& output)
+{
+    if (!IsCameraProjectionValid(camera)) {
         return false;
     }
 

@@ -74,6 +74,104 @@ void RayPathTracePass::Setup(PassBuilder& builder, const RenderViewInputs&) cons
     }
 }
 
+namespace {
+
+/// Game プロファイルの GBuffer・輸送・表面・モーションの入力を結び付け、使えるか確かめて定数を更新する。
+/// @param[in] resources パスの資源。
+/// @param[in] context 描画文脈。
+/// @param[in,out] state Path のビュー別資源。
+/// @param[in] instanceCount インスタンス数。
+/// @param[in,out] call 結び付け先。
+/// @return 入力が揃っていなければ false。
+bool BindGamePathInputs(PassResources& resources, const RenderViewInputs& context, RayPathViewResources& state,
+    uint32_t instanceCount, ComputeCall& call)
+{
+    call.constantBuffers[cb::RAY_GAME_TRACE] = state.game.traceConstants;
+    call.uavBuffers[StructuredUavIndex(uav::RAY_GAME_TRANSPORT)] = resources.StructuredBuffer(resname::RAY_GAME_TRANSPORT);
+    call.uavBuffers[StructuredUavIndex(uav::RAY_GAME_SURFACE)] = resources.StructuredBuffer(resname::RAY_GAME_SURFACE);
+    const auto target = resources.Target(resname::GBUFFER);
+    call.srvInputs[srv::RAY_PATH_ALBEDO] = context.resources.RenderTargets().GetColorTexture(target, 0);
+    call.srvInputs[srv::RAY_PATH_NORMAL] = context.resources.RenderTargets().GetColorTexture(target, 1);
+    call.srvInputs[srv::RAY_PATH_DEPTH] = context.resources.RenderTargets().GetDepthTexture(target);
+    call.srvInputs[srv::RAY_PATH_EMISSION] = context.resources.RenderTargets().GetColorTexture(target, 2);
+    if (instanceCount) {
+        call.srvBuffers[srv::RAY_GAME_MOTION] = resources.StructuredBuffer(resname::RAY_GAME_MOTION_INSTANCES);
+    }
+    if (!context.resources.Get(call.constantBuffers[cb::RAY_GAME_TRACE])) {
+        return false;
+    }
+    for (const uint32_t slot : {srv::RAY_PATH_ALBEDO, srv::RAY_PATH_NORMAL, srv::RAY_PATH_DEPTH, srv::RAY_PATH_EMISSION}) {
+        if (!context.resources.Get(call.srvInputs[slot])) {
+            return false;
+        }
+    }
+    if (instanceCount && !context.resources.Get(call.srvBuffers[srv::RAY_GAME_MOTION])) {
+        return false;
+    }
+    context.resources.Update(state.game.traceConstants, &state.game.traceData, sizeof(RayGameTraceConstants));
+    return true;
+}
+
+/// 光源・形状・環境分布の表を結び付け、必要な表がすべて取れたかを返す。
+bool BindPathLightInputs(PassResources& resources, const RenderViewInputs& context,
+    const RayPathTraceConstants& constants, ComputeCall& call)
+{
+    if (constants.emitterCount) {
+        call.srvBuffers[srv::RAY_EMITTERS] = resources.StructuredBuffer(resname::RAY_PATH_EMITTERS);
+    }
+    if (constants.deltaLightCount) {
+        call.srvBuffers[srv::RAY_PATH_LIGHTS] = resources.StructuredBuffer(resname::RAY_PATH_DELTA_LIGHTS);
+    }
+    if (constants.shapeLightCount) {
+        call.srvBuffers[srv::RAY_PATH_SHAPES] = resources.StructuredBuffer(resname::RAY_PATH_SHAPES);
+    }
+    if (constants.environmentTableCount) {
+        call.srvBuffers[srv::RAY_PATH_ENV_TABLE] = resources.StructuredBuffer(resname::RAY_PATH_ENVIRONMENT_TABLE);
+    }
+    return !((constants.emitterCount && !context.resources.Get(call.srvBuffers[srv::RAY_EMITTERS]))
+        || (constants.deltaLightCount && !context.resources.Get(call.srvBuffers[srv::RAY_PATH_LIGHTS]))
+        || (constants.shapeLightCount && !context.resources.Get(call.srvBuffers[srv::RAY_PATH_SHAPES]))
+        || (constants.environmentTableCount && !context.resources.Get(call.srvBuffers[srv::RAY_PATH_ENV_TABLE])));
+}
+
+/// TLAS・ヒット表・材質表・読み取り資源を結び付ける。
+void BindPathScene(PassResources& resources, const RaySceneGpu& gpu, ComputeCall& call)
+{
+    call.accelerationStructures[srv::RAY_SCENE] = resources.AccelerationStructure(resname::RAY_SCENE_TLAS);
+    call.srvBuffers[srv::RAY_HIT_RECORDS] = resources.StructuredBuffer(resname::RAY_HIT_RECORDS);
+    call.srvBuffers[srv::RAY_MATERIALS] = resources.StructuredBuffer(resname::RAY_SURFACE_MATERIALS);
+    for (size_t i = 0; i < gpu.readBuffers.size(); ++i) {
+        call.indirectReadBuffers.push_back(resources.Buffer(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i)));
+    }
+    for (size_t i = 0; i < gpu.readTextures.size(); ++i) {
+        call.indirectReadTextures.push_back(resources.Texture(IndexedResourceName(resname::RAY_READ_TEXTURE_PREFIX, i)));
+    }
+}
+
+/// シェーダー・定数・出力テクスチャ・UAV バッファが、ディスパッチできる状態かを返す。
+bool IsPathDispatchReady(const RenderViewInputs& context, const RayPathViewResources& state,
+    ResourceHandle<ShaderTag> shader, const ComputeCall& call)
+{
+    if (!context.width || !context.height || !context.resources.Get(shader)
+        || !context.resources.Get(state.constants)) {
+        return false;
+    }
+    for (const uint32_t slot : {uav::RAY_RESULT, uav::RAY_PATH_SURFACE, uav::RAY_PATH_MATERIAL, uav::RAY_PATH_GEOMETRY}) {
+        if (!context.resources.Get(call.uavOutputs[slot])) {
+            return false;
+        }
+    }
+    for (const auto buffer : call.uavBuffers) {
+        const auto* native = context.resources.Get(buffer);
+        if (!native || native->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
 void RayPathTracePass::Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&)
 {
     m_state.dispatchSucceeded = false;
@@ -95,29 +193,9 @@ void RayPathTracePass::Execute(PassResources& resources, const RenderViewInputs&
     call.uavOutputs[uav::RAY_PATH_MATERIAL] = resources.Texture(resname::RAY_PATH_MATERIAL);
     call.uavOutputs[uav::RAY_PATH_GEOMETRY] = resources.Texture(resname::RAY_PATH_GEOMETRY);
     if (m_state.gameProfile) {
-        call.constantBuffers[cb::RAY_GAME_TRACE] = m_state.game.traceConstants;
-        call.uavBuffers[StructuredUavIndex(uav::RAY_GAME_TRANSPORT)] = resources.StructuredBuffer(resname::RAY_GAME_TRANSPORT);
-        call.uavBuffers[StructuredUavIndex(uav::RAY_GAME_SURFACE)] = resources.StructuredBuffer(resname::RAY_GAME_SURFACE);
-        const auto target = resources.Target(resname::GBUFFER);
-        call.srvInputs[srv::RAY_PATH_ALBEDO] = context.resources.RenderTargets().GetColorTexture(target, 0);
-        call.srvInputs[srv::RAY_PATH_NORMAL] = context.resources.RenderTargets().GetColorTexture(target, 1);
-        call.srvInputs[srv::RAY_PATH_DEPTH] = context.resources.RenderTargets().GetDepthTexture(target);
-        call.srvInputs[srv::RAY_PATH_EMISSION] = context.resources.RenderTargets().GetColorTexture(target, 2);
-        if (constants.instanceCount) {
-            call.srvBuffers[srv::RAY_GAME_MOTION] = resources.StructuredBuffer(resname::RAY_GAME_MOTION_INSTANCES);
-        }
-        if (!context.resources.Get(call.constantBuffers[cb::RAY_GAME_TRACE])) {
+        if (!BindGamePathInputs(resources, context, m_state, constants.instanceCount, call)) {
             return;
         }
-        for (const uint32_t slot : {srv::RAY_PATH_ALBEDO, srv::RAY_PATH_NORMAL, srv::RAY_PATH_DEPTH, srv::RAY_PATH_EMISSION}) {
-            if (!context.resources.Get(call.srvInputs[slot])) {
-                return;
-            }
-        }
-        if (constants.instanceCount && !context.resources.Get(call.srvBuffers[srv::RAY_GAME_MOTION])) {
-            return;
-        }
-        context.resources.Update(m_state.game.traceConstants, &m_state.game.traceData, sizeof(RayGameTraceConstants));
     } else {
         call.uavBuffers[StructuredUavIndex(uav::RAY_PATH_HISTORY)] = resources.StructuredBuffer(resname::RAY_PATH_HISTORY);
         call.uavBuffers[StructuredUavIndex(uav::RAY_PATH_IDS)] = resources.StructuredBuffer(resname::RAY_PATH_IDS);
@@ -126,49 +204,14 @@ void RayPathTracePass::Execute(PassResources& resources, const RenderViewInputs&
     if (constants.environmentMode == 2 && !context.resources.Get(call.srvInputs[srv::RAY_PATH_ENVIRONMENT])) {
         return;
     }
-    if (constants.emitterCount) {
-        call.srvBuffers[srv::RAY_EMITTERS] = resources.StructuredBuffer(resname::RAY_PATH_EMITTERS);
-    }
-    if (constants.deltaLightCount) {
-        call.srvBuffers[srv::RAY_PATH_LIGHTS] = resources.StructuredBuffer(resname::RAY_PATH_DELTA_LIGHTS);
-    }
-    if (constants.shapeLightCount) {
-        call.srvBuffers[srv::RAY_PATH_SHAPES] = resources.StructuredBuffer(resname::RAY_PATH_SHAPES);
-    }
-    if (constants.environmentTableCount) {
-        call.srvBuffers[srv::RAY_PATH_ENV_TABLE] = resources.StructuredBuffer(resname::RAY_PATH_ENVIRONMENT_TABLE);
-    }
-    if ((constants.emitterCount && !context.resources.Get(call.srvBuffers[srv::RAY_EMITTERS]))
-        || (constants.deltaLightCount && !context.resources.Get(call.srvBuffers[srv::RAY_PATH_LIGHTS]))
-        || (constants.shapeLightCount && !context.resources.Get(call.srvBuffers[srv::RAY_PATH_SHAPES]))
-        || (constants.environmentTableCount && !context.resources.Get(call.srvBuffers[srv::RAY_PATH_ENV_TABLE]))) {
+    if (!BindPathLightInputs(resources, context, constants, call)) {
         return;
     }
     if (constants.instanceCount) {
-        call.accelerationStructures[srv::RAY_SCENE] = resources.AccelerationStructure(resname::RAY_SCENE_TLAS);
-        call.srvBuffers[srv::RAY_HIT_RECORDS] = resources.StructuredBuffer(resname::RAY_HIT_RECORDS);
-        call.srvBuffers[srv::RAY_MATERIALS] = resources.StructuredBuffer(resname::RAY_SURFACE_MATERIALS);
-        for (size_t i = 0; i < m_state.gpu.readBuffers.size(); ++i) {
-            call.indirectReadBuffers.push_back(resources.Buffer(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i)));
-        }
-        for (size_t i = 0; i < m_state.gpu.readTextures.size(); ++i) {
-            call.indirectReadTextures.push_back(resources.Texture(IndexedResourceName(resname::RAY_READ_TEXTURE_PREFIX, i)));
-        }
+        BindPathScene(resources, m_state.gpu, call);
     }
-    if (!context.width || !context.height || !context.resources.Get(m_shader)
-        || !context.resources.Get(m_state.constants)) {
+    if (!IsPathDispatchReady(context, m_state, m_shader, call)) {
         return;
-    }
-    for (const uint32_t slot : {uav::RAY_RESULT, uav::RAY_PATH_SURFACE, uav::RAY_PATH_MATERIAL, uav::RAY_PATH_GEOMETRY}) {
-        if (!context.resources.Get(call.uavOutputs[slot])) {
-            return;
-        }
-    }
-    for (const auto buffer : call.uavBuffers) {
-        const auto* native = context.resources.Get(buffer);
-        if (!native || native->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX) {
-            return;
-        }
     }
     context.resources.Update(m_state.constants, &constants, sizeof(constants));
     call.dispatchX = (context.width + 7) / 8;

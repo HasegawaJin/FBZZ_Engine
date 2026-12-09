@@ -23,10 +23,20 @@ double SolidAnglePrimitive(double x, double y)
 {
     return std::atan2(x * y, std::sqrt(x * x + y * y + 1));
 }
-bool DecodeRawCube(const std::string& source, RayEnvironmentPixels& output)
+/// ラジアンスの texel が有限で非負かを返す。
+bool IsValidRadiance(const std::array<float, 4>& value)
 {
-    DirectX::TexMetadata metadata;
-    DirectX::ScratchImage image;
+    for (size_t component = 0; component < 3; ++component) {
+        if (!std::isfinite(value[component]) || value[component] < 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// DDS のキューブマップを読み込み、HDR の線形キューブ (6 面・正方形) かを確かめる。
+bool LoadHdrCube(const std::string& source, DirectX::TexMetadata& metadata, DirectX::ScratchImage& image)
+{
     const auto path = std::filesystem::u8path(source).wstring();
     if (FAILED(DirectX::LoadFromDDSFile(path.c_str(), DirectX::DDS_FLAGS_NONE, &metadata, image))
         || !metadata.IsCubemap() || metadata.arraySize != 6 || metadata.width != metadata.height
@@ -37,62 +47,98 @@ bool DecodeRawCube(const std::string& source, RayEnvironmentPixels& output)
         || metadata.format == DXGI_FORMAT_R32G32B32A32_FLOAT
         || metadata.format == DXGI_FORMAT_R11G11B10_FLOAT
         || metadata.format == DXGI_FORMAT_BC6H_UF16 || metadata.format == DXGI_FORMAT_BC6H_SF16;
-    if (!hdr) {
+    return hdr;
+}
+
+/// 面の画像を RGBA32F へ展開・変換する。すでに RGBA32F なら元の画像を返す。
+/// @param[in] pixels 元の画像。
+/// @param[out] converted 変換結果の保持先。返した画像は converted が生きている間だけ有効。
+/// @return 変換後の画像。失敗したら nullptr。
+const DirectX::Image* ConvertFaceToFloat(const DirectX::Image* pixels, DirectX::ScratchImage& converted)
+{
+    if (DirectX::IsCompressed(pixels->format)) {
+        if (FAILED(DirectX::Decompress(*pixels, DXGI_FORMAT_R32G32B32A32_FLOAT, converted))) {
+            return nullptr;
+        }
+        return converted.GetImage(0, 0, 0);
+    }
+    if (pixels->format != DXGI_FORMAT_R32G32B32A32_FLOAT) {
+        if (FAILED(DirectX::Convert(*pixels, DXGI_FORMAT_R32G32B32A32_FLOAT,
+            DirectX::TEX_FILTER_DEFAULT, 0, converted))) {
+            return nullptr;
+        }
+        return converted.GetImage(0, 0, 0);
+    }
+    return pixels;
+}
+
+/// 画像の全 texel が有限で非負かを返す。
+bool AreAllTexelsValid(const DirectX::Image& pixels)
+{
+    // GPU は原 mip0 を読むため、縮小で負値や非有限値が相殺される前に全 texel を検証する。
+    for (size_t y = 0; y < pixels.height; ++y) {
+        for (size_t x = 0; x < pixels.width; ++x) {
+            std::array<float, 4> value{};
+            std::memcpy(value.data(), pixels.pixels + y * pixels.rowPitch + x * sizeof(value), sizeof(value));
+            if (!IsValidRadiance(value)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// 面 1 枚を RGBA32F へ変換して検証し、縮小して decoded の該当面へ書く。
+/// @param[in] image 読み込み済みのキューブ。
+/// @param[in] face 面の添字。
+/// @param[in,out] decoded 書き込み先。faceSize と radiance は確保済みであること。
+/// @return 成功したら true。
+bool DecodeCubeFace(const DirectX::ScratchImage& image, size_t face, RayEnvironmentPixels& decoded)
+{
+    const DirectX::Image* pixels = image.GetImage(0, face, 0);
+    if (!pixels) {
+        return false;
+    }
+    DirectX::ScratchImage converted;
+    pixels = ConvertFaceToFloat(pixels, converted);
+    if (!pixels || !AreAllTexelsValid(*pixels)) {
+        return false;
+    }
+    DirectX::ScratchImage reduced;
+    if (pixels->width != decoded.faceSize) {
+        if (FAILED(DirectX::Resize(*pixels, decoded.faceSize, decoded.faceSize,
+            DirectX::TEX_FILTER_BOX, reduced))) {
+            return false;
+        }
+        pixels = reduced.GetImage(0, 0, 0);
+    }
+    for (uint32_t y = 0; y < decoded.faceSize; ++y) {
+        for (uint32_t x = 0; x < decoded.faceSize; ++x) {
+            std::array<float, 4> value{};
+            std::memcpy(value.data(), pixels->pixels + y * pixels->rowPitch + x * sizeof(value), sizeof(value));
+            if (!IsValidRadiance(value)) {
+                return false;
+            }
+            decoded.radiance[(face * decoded.faceSize + y) * decoded.faceSize + x]
+                = {value[0], value[1], value[2]};
+        }
+    }
+    return true;
+}
+
+bool DecodeRawCube(const std::string& source, RayEnvironmentPixels& output)
+{
+    DirectX::TexMetadata metadata;
+    DirectX::ScratchImage image;
+    if (!LoadHdrCube(source, metadata, image)) {
         return false;
     }
     RayEnvironmentPixels decoded;
     decoded.faceSize = static_cast<uint32_t>(std::min<size_t>(metadata.width, kMaxFaceSize));
     decoded.radiance.resize(static_cast<size_t>(decoded.faceSize) * decoded.faceSize * 6);
     for (size_t face = 0; face < 6; ++face) {
-        const DirectX::Image* pixels = image.GetImage(0, face, 0);
-        if (!pixels) {
+        if (!DecodeCubeFace(image, face, decoded)) {
             return false;
-        }
-        DirectX::ScratchImage converted;
-        if (DirectX::IsCompressed(pixels->format)) {
-            if (FAILED(DirectX::Decompress(*pixels, DXGI_FORMAT_R32G32B32A32_FLOAT, converted))) {
-                return false;
-            }
-            pixels = converted.GetImage(0, 0, 0);
-        } else if (pixels->format != DXGI_FORMAT_R32G32B32A32_FLOAT) {
-            if (FAILED(DirectX::Convert(*pixels, DXGI_FORMAT_R32G32B32A32_FLOAT,
-                DirectX::TEX_FILTER_DEFAULT, 0, converted))) {
-                return false;
-            }
-            pixels = converted.GetImage(0, 0, 0);
-        }
-        // GPU は原 mip0 を読むため、縮小で負値や非有限値が相殺される前に全 texel を検証する。
-        for (size_t y = 0; y < pixels->height; ++y) {
-            for (size_t x = 0; x < pixels->width; ++x) {
-                std::array<float, 4> value{};
-                std::memcpy(value.data(), pixels->pixels + y * pixels->rowPitch + x * sizeof(value), sizeof(value));
-                for (size_t component = 0; component < 3; ++component) {
-                    if (!std::isfinite(value[component]) || value[component] < 0) {
-                        return false;
-                    }
-                }
-            }
-        }
-        DirectX::ScratchImage reduced;
-        if (pixels->width != decoded.faceSize) {
-            if (FAILED(DirectX::Resize(*pixels, decoded.faceSize, decoded.faceSize,
-                DirectX::TEX_FILTER_BOX, reduced))) {
-                return false;
-            }
-            pixels = reduced.GetImage(0, 0, 0);
-        }
-        for (uint32_t y = 0; y < decoded.faceSize; ++y) {
-            for (uint32_t x = 0; x < decoded.faceSize; ++x) {
-                std::array<float, 4> value{};
-                std::memcpy(value.data(), pixels->pixels + y * pixels->rowPitch + x * sizeof(value), sizeof(value));
-                for (size_t component = 0; component < 3; ++component) {
-                    if (!std::isfinite(value[component]) || value[component] < 0) {
-                        return false;
-                    }
-                }
-                decoded.radiance[(face * decoded.faceSize + y) * decoded.faceSize + x]
-                    = {value[0], value[1], value[2]};
-            }
         }
     }
     output = std::move(decoded);

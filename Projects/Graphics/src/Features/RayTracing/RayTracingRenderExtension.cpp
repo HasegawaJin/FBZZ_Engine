@@ -105,6 +105,46 @@ public:
     }
 
 private:
+    /// @brief レイ反射のパイプラインに必要な資源がそろい、結果が反射の出力を指しているかを返す。
+    /// @param[in] inputs 資源・ハンドル。
+    /// @param[in] rayView レイ追跡のビュー別の状態。
+    /// @param[in] rayShared レイ追跡の共有状態。
+    /// @return 反射を実行できる状態なら true。
+    static bool IsReflectionPipelineReady(const RenderPlanInputs& inputs, const RayTracingViewState& rayView,
+        const RayTracingSharedState& rayShared)
+    {
+        auto& resources = inputs.resources;
+        const auto& reflection = rayView.reflection;
+        return reflection.gpu.ready
+            && resources.Get(reflection.output) && resources.Get(reflection.constants)
+            && resources.Get(rayShared.reflectionShader) && inputs.handles.rayReflectionResult == reflection.output;
+    }
+
+    /// @brief パストレーシングのパイプラインに必要な資源・シェーダー・ラスタ経路がそろっているかを返す。
+    /// @param[in] inputs 資源・ビュー・共有資源。
+    /// @param[in] base 通常経路が埋めた準備状況。
+    /// @param[in] rayView レイ追跡のビュー別の状態。
+    /// @param[in] rayShared レイ追跡の共有状態。
+    /// @return パスを実行できる状態なら true。Game の追加条件は含まない。
+    static bool IsPathPipelineReady(const RenderPlanInputs& inputs, const RenderAvailability& base,
+        const RayTracingViewState& rayView, const RayTracingSharedState& rayShared)
+    {
+        auto& resources = inputs.resources;
+        const auto& view = inputs.view;
+        const auto& path = rayView.path;
+        const auto hasViewExtent = [&](ResourceHandle<RenderTargetTag> handle) {
+            const auto* target = resources.Get(handle);
+            return target && target->GetWidth() == view.width && target->GetHeight() == view.height;
+        };
+        return rayView.pathPrepared && path.gpu.ready && hasViewExtent(view.hdr)
+            && resources.Get(path.output) && resources.Get(path.firstSurface)
+            && resources.Get(path.firstMaterial) && resources.Get(path.firstGeometry)
+            && resources.Get(path.historyBuffer) && resources.Get(path.idsBuffer) && resources.Get(path.constants)
+            && resources.Get(rayShared.pathShader) && resources.Get(rayShared.pathResolveShader)
+            && resources.Get(rayShared.pathResolvePSO) && resources.Get(inputs.shared.copyColorShader)
+            && base.rasterPipelineReady;
+    }
+
     /// @brief 自分の状態 (ビュー・共有の拡張状態) から、レイ追跡の準備状況と被覆を埋める。
     /// @param[in] inputs 資源・設定・ビュー・共有資源・パスのハンドル。
     /// @param[in] base 通常経路が埋めた準備状況。ラスタ経路・深度法線の準備を読む。
@@ -120,27 +160,14 @@ private:
             return;
         }
         auto& resources = inputs.resources;
-        const auto& view = inputs.view;
-        const auto hasViewExtent = [&](ResourceHandle<RenderTargetTag> handle) {
-            const auto* target = resources.Get(handle);
-            return target && target->GetWidth() == view.width && target->GetHeight() == view.height;
-        };
         const auto& reflection = rayView->reflection;
         const auto& path = rayView->path;
 
         coverage.reflection = rayView->reflectionCovered;
         coverage.path = rayView->pathCovered;
         available.raySceneReady = reflection.gpu.ready || path.gpu.ready;
-        available.reflectionPipelineReady = reflection.gpu.ready
-            && resources.Get(reflection.output) && resources.Get(reflection.constants)
-            && resources.Get(rayShared->reflectionShader) && inputs.handles.rayReflectionResult == reflection.output;
-        available.pathPipelineReady = rayView->pathPrepared && path.gpu.ready && hasViewExtent(view.hdr)
-            && resources.Get(path.output) && resources.Get(path.firstSurface)
-            && resources.Get(path.firstMaterial) && resources.Get(path.firstGeometry)
-            && resources.Get(path.historyBuffer) && resources.Get(path.idsBuffer) && resources.Get(path.constants)
-            && resources.Get(rayShared->pathShader) && resources.Get(rayShared->pathResolveShader)
-            && resources.Get(rayShared->pathResolvePSO) && resources.Get(inputs.shared.copyColorShader)
-            && base.rasterPipelineReady;
+        available.reflectionPipelineReady = IsReflectionPipelineReady(inputs, *rayView, *rayShared);
+        available.pathPipelineReady = IsPathPipelineReady(inputs, base, *rayView, *rayShared);
         const bool gameSurfaceReady = path.game.prepared && base.opaque.depthNormal;
         if (inputs.settings.modeRequest.pathProfile == PathTracingProfile::GAME) {
             available.pathPipelineReady = available.pathPipelineReady && gameSurfaceReady

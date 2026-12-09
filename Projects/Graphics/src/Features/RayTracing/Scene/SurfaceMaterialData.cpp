@@ -83,6 +83,57 @@ SurfaceMaterialData ResolveConstantSurfaceMaterial(const std::array<uint8_t, 96>
     return result;
 }
 
+namespace {
+
+/// 材質が使うテクスチャのうち、未割り当てか内容版 0 のものがあるかを返す。
+bool HasUnavailableTexture(const std::array<RayTextureBinding, 5>& textures, uint32_t textureMask)
+{
+    for (uint32_t i = 0; i < textures.size(); ++i) {
+        if ((textureMask & (1u << i)) && (!textures[i].texture || textures[i].contentVersion == 0)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// 材質の定数 (基本色・発光・誘電体の設定) が有限で非負かを返す。
+bool AreSurfaceConstantsValid(const SurfaceMaterialData& result, const math::Vector3& emissionColor,
+    float emissionScale, const SolidDielectricSettings& dielectric)
+{
+    return FiniteSurface(result) && std::isfinite(emissionScale)
+        && std::isfinite(emissionColor.x) && std::isfinite(emissionColor.y) && std::isfinite(emissionColor.z)
+        && result.baseColor.x >= 0 && result.baseColor.y >= 0 && result.baseColor.z >= 0
+        && result.baseColor.w >= 0 && emissionColor.x >= 0 && emissionColor.y >= 0
+        && emissionColor.z >= 0 && emissionScale >= 0 && ValidDielectricSettings(dielectric);
+}
+
+/// 材質が RT で扱えない理由を、優先順位の高い順に調べて返す。扱えるなら NONE。
+SurfaceMaterialIssue ClassifySurfaceIssue(const SurfaceMaterialData& result, bool standardPbr, bool unresolvedTexture,
+    bool unavailable, bool advancedLobes, bool valid)
+{
+    if (!standardPbr) {
+        return SurfaceMaterialIssue::UNSUPPORTED_SHADER;
+    }
+    if (unresolvedTexture || (result.textureMask & ~31u) != 0) {
+        return SurfaceMaterialIssue::TEXTURE_UNSUPPORTED;
+    }
+    if (unavailable) {
+        return SurfaceMaterialIssue::TEXTURE_UNAVAILABLE;
+    }
+    if (advancedLobes) {
+        return SurfaceMaterialIssue::ADVANCED_LOBES_UNSUPPORTED;
+    }
+    if (!valid) {
+        return SurfaceMaterialIssue::INVALID_CONSTANTS;
+    }
+    if (result.dielectric.transmission != 0 && !SupportedDielectric(result)) {
+        return SurfaceMaterialIssue::SOLID_DIELECTRIC_UNSUPPORTED;
+    }
+    return SurfaceMaterialIssue::NONE;
+}
+
+} // namespace
+
 SurfaceMaterialData ResolveTexturedSurfaceMaterial(const std::array<uint8_t, 96>& params,
     bool standardPbr, const std::array<RayTextureBinding, 5>& textures, bool unresolvedTexture,
     bool advancedLobes, const SolidDielectricSettings& dielectric)
@@ -109,30 +160,15 @@ SurfaceMaterialData ResolveTexturedSurfaceMaterial(const std::array<uint8_t, 96>
     uint32_t textureMask = 0;
     std::memcpy(&textureMask, params.data() + 80, sizeof(textureMask));
     result.textureMask = textureMask;
-    bool unavailable = false;
-    for (uint32_t i = 0; i < textures.size(); ++i) {
-        if ((textureMask & (1u << i)) && (!textures[i].texture || textures[i].contentVersion == 0)) {
-            unavailable = true;
-        }
-    }
-    const bool valid = FiniteSurface(result) && std::isfinite(emissionScale)
-        && std::isfinite(emissionColor.x) && std::isfinite(emissionColor.y) && std::isfinite(emissionColor.z)
-        && result.baseColor.x >= 0 && result.baseColor.y >= 0 && result.baseColor.z >= 0
-        && result.baseColor.w >= 0 && emissionColor.x >= 0 && emissionColor.y >= 0
-        && emissionColor.z >= 0 && emissionScale >= 0 && ValidDielectricSettings(dielectric);
+    const bool unavailable = HasUnavailableTexture(textures, textureMask);
+    const bool valid = AreSurfaceConstantsValid(result, emissionColor, emissionScale, dielectric);
     // 材質 clamp のみ共有する。RT に画面微分や濡れを暗黙に適用しない。
     /// @see Assets/Shaders/Material/Surface/PBR.hlsl PSMain の metallic / roughness と emission。
     if (valid && dielectric.transmission == 0) {
         result.metallic = std::clamp(result.metallic, 0.0f, 1.0f);
         result.roughness = std::clamp(result.roughness, 0.045f, 1.0f);
     }
-    result.issue = !standardPbr ? SurfaceMaterialIssue::UNSUPPORTED_SHADER
-        : unresolvedTexture || (textureMask & ~31u) != 0 ? SurfaceMaterialIssue::TEXTURE_UNSUPPORTED
-        : unavailable ? SurfaceMaterialIssue::TEXTURE_UNAVAILABLE
-        : advancedLobes ? SurfaceMaterialIssue::ADVANCED_LOBES_UNSUPPORTED
-        : !valid ? SurfaceMaterialIssue::INVALID_CONSTANTS
-        : dielectric.transmission != 0 && !SupportedDielectric(result)
-            ? SurfaceMaterialIssue::SOLID_DIELECTRIC_UNSUPPORTED : SurfaceMaterialIssue::NONE;
+    result.issue = ClassifySurfaceIssue(result, standardPbr, unresolvedTexture, unavailable, advancedLobes, valid);
     result.standardSurfaceSupported = result.issue == SurfaceMaterialIssue::NONE && dielectric.transmission == 0;
     result.solidDielectricSupported = result.issue == SurfaceMaterialIssue::NONE && dielectric.transmission == 1;
     return result;

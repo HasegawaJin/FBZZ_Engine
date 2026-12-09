@@ -79,6 +79,29 @@ private:
         RaySceneGpu gpu; ///< このキャッシュが保持する TLAS と表の GPU 公開結果。
         uint64_t lastUse = 0; ///< この TLAS と表を最後に使用した描画フレーム番号。
     };
+    struct PrepareState; ///< Prepare 1 回分の作業状態。定義は .cpp にある。
+    /// @brief 失敗した準備の今回確保分だけを退役し、空の結果を返す。
+    /// @param[in,out] state 準備の作業状態。
+    RaySceneGpu AbandonPrepare(PrepareState& state);
+    /// @brief 形状ごとに入力を検証し、BLAS を再利用または新規作成して構築を記録する。
+    /// @param[in,out] state 準備の作業状態。
+    /// @return 失敗したら false。
+    bool PrepareBottomLevels(PrepareState& state);
+    /// @brief インスタンスごとに TLAS 入力・ヒット表・材質表の CPU レコードを組み立てる。
+    /// @param[in,out] state 準備の作業状態。
+    /// @return 失敗したら false。
+    bool BuildInstanceRecords(PrepareState& state);
+    /// @brief 既存エントリと照合し、ヒット表と材質表を再利用または新規作成する。
+    /// @param[in,out] state 準備の作業状態。
+    /// @return 表が使えなければ false。
+    bool PrepareTables(PrepareState& state);
+    /// @brief TLAS を再利用または新規作成し、必要なら準備グラフを実行して構築する。
+    /// @param[in,out] state 準備の作業状態。
+    /// @return 失敗したら false。
+    bool BuildTopLevel(PrepareState& state);
+    /// @brief 成功した準備の結果をシーンのキャッシュへ公開し、置き換えた古い資源を退役する。
+    /// @param[in,out] state 準備の作業状態。
+    void PublishScene(PrepareState& state);
     FBZZ_GRAPHICS_API void Prune(ResourceManager& resources, uint64_t frameStamp);
     std::vector<GeometryEntry> m_geometry; ///< 形状キーごとに再利用・退役する BLAS のキャッシュ。
     std::vector<SceneEntry> m_scenes; ///< 対象シーンとレイヤー集合ごとに保持する TLAS・表のキャッシュ。

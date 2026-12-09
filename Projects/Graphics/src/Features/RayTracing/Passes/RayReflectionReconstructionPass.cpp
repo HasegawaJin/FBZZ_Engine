@@ -34,6 +34,48 @@ void RayReflectionReconstructionPass::Setup(PassBuilder& builder, const RenderVi
     }
 }
 
+namespace {
+
+/// 半解像度の生反射を入力へ結び付け、解像度・GBuffer・バインドレス添字が揃っているかを返す。
+bool BindReconstructionHalfRaw(PassResources& resources, const RenderViewInputs& context,
+    const RayReflectionReconstructionConstants& constants, ComputeCall& call)
+{
+    if (constants.resolutionDivisor != 2) {
+        return true;
+    }
+    call.srvInputs[srv::REFLECTION_RAW_HALF] = resources.Texture(resname::RAY_REFLECTION_HALF_RAW);
+    const auto* halfRaw = context.resources.Get(call.srvInputs[srv::REFLECTION_RAW_HALF]);
+    return !(!halfRaw || !constants.hasGBuffer || constants.traceWidth != context.width / 2 + context.width % 2
+        || constants.traceHeight != context.height / 2 + context.height % 2
+        || halfRaw->GetWidth() != constants.traceWidth || halfRaw->GetHeight() != constants.traceHeight
+        || halfRaw->GetBindlessIndex() == INVALID_BINDLESS_INDEX);
+}
+
+/// 現フレームの GBuffer (アルベド・法線) を入力へ結び付け、取れたかを返す。GBuffer を使わないなら true。
+bool BindReconstructionGBuffer(PassResources& resources, const RenderViewInputs& context,
+    const RayReflectionReconstructionConstants& constants, ComputeCall& call)
+{
+    if (!constants.hasGBuffer) {
+        return true;
+    }
+    call.srvInputs[srv::REFLECTION_RECON_ALBEDO] = context.resources.RenderTargets().GetColorTexture(resources.Target(resname::GBUFFER), 0);
+    call.srvInputs[srv::REFLECTION_RECON_NORMAL] = context.resources.RenderTargets().GetColorTexture(resources.Target(resname::GBUFFER), 1);
+    return context.resources.Get(call.srvInputs[srv::REFLECTION_RECON_ALBEDO])
+        && context.resources.Get(call.srvInputs[srv::REFLECTION_RECON_NORMAL]);
+}
+
+/// 結び付けた入力・出力が、段階 (時間・空間) に必要な分だけ生きているかを返す。
+bool AreReconstructionBindingsValid(const RenderViewInputs& context, const ComputeCall& call, bool spatial,
+    uint32_t surfaceSlot, uint32_t previousSlot)
+{
+    return context.resources.Get(call.srvInputs[srv::REFLECTION_RAW]) && context.resources.Get(call.srvBuffers[surfaceSlot])
+        && context.resources.Get(call.srvBuffers[previousSlot])
+        && (spatial ? context.resources.Get(call.uavOutputs[uav::RAY_RESULT])
+            : context.resources.Get(call.uavBuffers[StructuredUavIndex(uav::REFLECTION_RECON_HISTORY)]) && context.resources.Get(call.srvBuffers[srv::REFLECTION_RECON_HISTORY]));
+}
+
+} // namespace
+
 void RayReflectionReconstructionPass::Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&)
 {
     auto& state = m_state.reconstruction;
@@ -56,25 +98,17 @@ void RayReflectionReconstructionPass::Execute(PassResources& resources, const Re
     call.shader = m_shader;
     call.constantBuffers[cb::RAY_REFLECTION_RECONSTRUCTION] = state.constants;
     call.srvInputs[srv::REFLECTION_RAW] = resources.Texture(resname::EXTERNAL_REFLECTION_RAW);
-    if (constants.resolutionDivisor == 2) {
-        call.srvInputs[srv::REFLECTION_RAW_HALF] = resources.Texture(resname::RAY_REFLECTION_HALF_RAW);
-        const auto* halfRaw = context.resources.Get(call.srvInputs[srv::REFLECTION_RAW_HALF]);
-        if (!halfRaw || !constants.hasGBuffer || constants.traceWidth != context.width / 2 + context.width % 2 || constants.traceHeight != context.height / 2 + context.height % 2 || halfRaw->GetWidth() != constants.traceWidth || halfRaw->GetHeight() != constants.traceHeight || halfRaw->GetBindlessIndex() == INVALID_BINDLESS_INDEX) {
-            reject();
-            return;
-        }
+    if (!BindReconstructionHalfRaw(resources, context, constants, call)) {
+        reject();
+        return;
     }
     const auto surfaceSlot = m_spatial ? srv::REFLECTION_SPATIAL_HISTORY : srv::REFLECTION_RECON_SURFACE;
     const auto previousSlot = m_spatial ? srv::REFLECTION_SPATIAL_SURFACE : srv::REFLECTION_RECON_PREVIOUS_SURFACE;
     call.srvBuffers[surfaceSlot] = resources.StructuredBuffer(m_spatial ? resname::RAY_REFLECTION_HISTORY : resname::RAY_REFLECTION_SURFACE);
     call.srvBuffers[previousSlot] = resources.StructuredBuffer(m_spatial ? resname::RAY_REFLECTION_SURFACE : resname::RAY_REFLECTION_SURFACE_PREVIOUS);
-    if (constants.hasGBuffer) {
-        call.srvInputs[srv::REFLECTION_RECON_ALBEDO] = context.resources.RenderTargets().GetColorTexture(resources.Target(resname::GBUFFER), 0);
-        call.srvInputs[srv::REFLECTION_RECON_NORMAL] = context.resources.RenderTargets().GetColorTexture(resources.Target(resname::GBUFFER), 1);
-        if (!context.resources.Get(call.srvInputs[srv::REFLECTION_RECON_ALBEDO]) || !context.resources.Get(call.srvInputs[srv::REFLECTION_RECON_NORMAL])) {
-            reject();
-            return;
-        }
+    if (!BindReconstructionGBuffer(resources, context, constants, call)) {
+        reject();
+        return;
     }
     if (m_spatial) {
         call.uavOutputs[uav::RAY_RESULT] = resources.Texture(resname::EXTERNAL_REFLECTION_RESULT);
@@ -82,10 +116,7 @@ void RayReflectionReconstructionPass::Execute(PassResources& resources, const Re
         call.srvBuffers[srv::REFLECTION_RECON_HISTORY] = resources.StructuredBuffer(resname::RAY_REFLECTION_HISTORY_PREVIOUS);
         call.uavBuffers[StructuredUavIndex(uav::REFLECTION_RECON_HISTORY)] = resources.StructuredBuffer(resname::RAY_REFLECTION_HISTORY);
     }
-    if (!context.resources.Get(call.srvInputs[srv::REFLECTION_RAW]) || !context.resources.Get(call.srvBuffers[surfaceSlot])
-        || !context.resources.Get(call.srvBuffers[previousSlot])
-        || (m_spatial ? !context.resources.Get(call.uavOutputs[uav::RAY_RESULT])
-            : !context.resources.Get(call.uavBuffers[StructuredUavIndex(uav::REFLECTION_RECON_HISTORY)]) || !context.resources.Get(call.srvBuffers[srv::REFLECTION_RECON_HISTORY]))) {
+    if (!AreReconstructionBindingsValid(context, call, m_spatial, surfaceSlot, previousSlot)) {
         reject();
         return;
     }

@@ -176,6 +176,21 @@ private:
     };
     [[nodiscard]] FBZZ_GRAPHICS_API bool ReadGeometry(const RayGeometryKey& key, const RayPathBufferLookup& lookup,
                                     std::vector<LocalTriangle>& triangles, RayPathSceneIssue& issue) const;
+    /// @brief 形状の CPU 三角形を、今回のフレームで使う列から探し、無ければ前回のキャッシュか読み出しで用意する。
+    /// @param[in] geometry 対象の形状。
+    /// @param[in] lookup バッファの引き当て。
+    /// @param[in,out] activeGeometry 今回使う形状の列。
+    /// @param[out] issue 読み出しに失敗した理由。
+    /// @return 用意した形状。読めなければ nullptr。次に activeGeometry を変更するまで有効。
+    [[nodiscard]] const CachedGeometry* ActivateGeometry(const RaySceneGeometry& geometry,
+        const RayPathBufferLookup& lookup, std::vector<CachedGeometry>& activeGeometry, RayPathSceneIssue& issue) const;
+    /// @brief 発光するインスタンスの三角形を検証して発光面レコードにし、形状キャッシュを今回の列へ入れ替える。
+    /// @param[in] scene 対象のレイシーン。
+    /// @param[in] lookup バッファの引き当て。
+    /// @param[in] areaLights Area 光源の列。
+    /// @param[in,out] result 発光面と診断の追加先。
+    void CollectEmitters(const RayScene& scene, const RayPathBufferLookup& lookup,
+        const std::vector<RayLightInput>& areaLights, RayPathScene& result);
     std::vector<CachedGeometry> m_geometries; ///< 内容版が一致する場合に読み出しを再利用する CPU 形状キャッシュ。
     std::vector<uint32_t> m_contentKey; ///< 前回構築した積分入力の実内容を照合するビット列。
     uint64_t m_contentRevision = 0; ///< 積分入力の実内容が変わるたびに更新する版。
