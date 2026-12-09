@@ -8,6 +8,7 @@
 #include <Graphics/Frame/Constants/TrailConstantsCB.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderTrailExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderViewInputs.hpp>
+#include "EffectMaterialBinding.hpp"
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -39,33 +40,7 @@ void PrepareTrailResources(TrailComponent& trail, RenderViewInputs& context)
         trail.trailCB = resources.Buffers().CreateConstant(sizeof(renderer::TrailCB));
     }
 
-    // materialPath が設定されている場合: .mat の albedo テクスチャを優先する。
-    trail.texture = resources.Textures().GetWhite();
-    if (!trail.materialPath.empty()) {
-        const bool matChanged = (trail.loadedMaterialPath != trail.materialPath);
-        if (matChanged) {
-            trail.loadedMaterialPath = trail.materialPath;
-            trail.loadedTexturePath.clear();
-        }
-        const auto matHandle = asset::AssetManager::Load<asset::MaterialAsset>(trail.materialPath);
-        if (const auto matAuthoringSnapshot = asset::ReadMaterialAuthoring(matHandle); matAuthoringSnapshot) {
-            const auto* material = &matAuthoringSnapshot->Data();
-            const auto it = material->textures.find("albedo");
-            const std::string& resolvedTex = (it != material->textures.end()) ? it->second : std::string{};
-            {
-                if (resolvedTex.empty()) {
-                    trail.texture = resources.Textures().GetWhite();
-                } else {
-                    trail.texture = asset::StreamedTextureResolver::Engine().ResolveGpu(resources, resolvedTex);
-                }
-                trail.loadedTexturePath = resolvedTex;
-            }
-        }
-    } else {
-        // 共有の 1 枚を借りる。実体ごとに作ると、その実体が畳まれたぶんだけ GPU に残る。
-        trail.texture = resources.Textures().GetWhite();
-        trail.loadedTexturePath.clear();
-    }
+    ResolveTrailMaterialTexture(trail, resources);
 }
 
 renderer::RenderTrailInput BuildTrailInput(const GameObject& owner, const TrailComponent& trail)

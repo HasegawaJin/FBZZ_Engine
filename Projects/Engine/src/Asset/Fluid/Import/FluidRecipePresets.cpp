@@ -57,6 +57,10 @@ private:
     FluidForce& AddForce(const char* name, FluidForceType type, float strength);
 
     FluidRecipe m_recipe; ///< 組み立て中のレシピ。
+    FluidGasSettings& m_gas = m_recipe.gas; ///< m_recipe の気体設定への別名。
+    FluidLiquidSettings& m_liquid = m_recipe.liquid; ///< m_recipe の液体設定への別名。
+    FluidRenderSettings& m_render = m_recipe.render; ///< m_recipe の描画設定への別名。
+    FluidOutputSettings& m_output = m_recipe.output; ///< m_recipe の出力設定への別名。
 };
 
 FluidRecipe FluidPresetBuilder::Build(FluidPreset preset)
@@ -163,10 +167,6 @@ FluidForce& FluidPresetBuilder::AddForce(const char* name, FluidForceType type, 
 
 void FluidPresetBuilder::ConfigureSmoke()
 {
-    FluidGasSettings& gasSettings = m_recipe.gas;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     // 芯・外周リング・左右の耳の 3 役で湧かせ、repulse で押し開いてタイルを埋めるまで育てる。
     // 1 つの球だけだと «小さな煙玉が中央でくすぶる» 絵にしかならない。
     FluidSource& core = AddSphericalSource("Core", { 0.0f, -0.5f, 0.0f }, 0.26f);
@@ -204,31 +204,27 @@ void FluidPresetBuilder::ConfigureSmoke()
     FluidForce& breakUp = AddForce("Break Up", FluidForceType::Noise, 1.2f);
     breakUp.noiseFrequency = 2.5f;
     breakUp.noiseSpeed = 0.8f;
-    gasSettings.buoyancy = 1.1f;
-    gasSettings.weight = 0.02f;
-    gasSettings.vorticity = 0.55f;
-    gasSettings.turbulence = 0.35f;
-    gasSettings.turbulenceScale = 3.5f;
-    gasSettings.densityDissipation = 0.14f;
-    gasSettings.temperatureDissipation = 0.9f;
-    gasSettings.velocityDamping = 0.12f;
-    renderSettings.shading = FluidShading::Smoke;
-    renderSettings.useAlbedoRamp = true;
+    m_gas.buoyancy = 1.1f;
+    m_gas.weight = 0.02f;
+    m_gas.vorticity = 0.55f;
+    m_gas.turbulence = 0.35f;
+    m_gas.turbulenceScale = 3.5f;
+    m_gas.densityDissipation = 0.14f;
+    m_gas.temperatureDissipation = 0.9f;
+    m_gas.velocityDamping = 0.12f;
+    m_render.shading = FluidShading::Smoke;
+    m_render.useAlbedoRamp = true;
     // 鍵 0 = 芯の濃い灰、鍵 1 = 外周の明るい灰。混ざる境目が «厚み» に見える。
-    renderSettings.albedoRamp = { { FluidColorStop{ { 0.16f, 0.16f, 0.17f }, 0.0f },
+    m_render.albedoRamp = { { FluidColorStop{ { 0.16f, 0.16f, 0.17f }, 0.0f },
                           FluidColorStop{ { 0.24f, 0.24f, 0.25f }, 0.33f },
                           FluidColorStop{ { 0.36f, 0.36f, 0.38f }, 0.66f },
                           FluidColorStop{ { 0.50f, 0.50f, 0.53f }, 1.0f } } };
-    outputSettings.duration = 2.5f;
-    outputSettings.substeps = 3;
+    m_output.duration = 2.5f;
+    m_output.substeps = 3;
 }
 
 void FluidPresetBuilder::ConfigureFire()
 {
-    FluidGasSettings& gasSettings = m_recipe.gas;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     // 燃料だけを流し込み、燃えた所に熱と少しの煤が生まれる。炎の長さは Cooling で決まる。
     // 口を 1 つにすると «細い蝋燭» になる。中央の柱に左右の舌と根元の輪を足して幅を作り、
     // 逆向きの渦 2 つで舌を内側へ巻き込む。煙は注がない (煤は燃焼からしか生まれない)。
@@ -263,28 +259,28 @@ void FluidPresetBuilder::ConfigureFire()
     FluidForce& flicker = AddForce("Flicker", FluidForceType::Noise, 1.4f);
     flicker.noiseFrequency = 4.0f;
     flicker.noiseSpeed = 1.5f;
-    gasSettings.buoyancy = 1.8f;
-    gasSettings.weight = 0.0f;
-    gasSettings.vorticity = 0.6f;
-    gasSettings.turbulence = 0.45f;
-    gasSettings.turbulenceScale = 4.0f;
-    gasSettings.densityDissipation = 0.5f;
-    gasSettings.temperatureDissipation = 1.8f;
-    gasSettings.ignitionTemperature = 0.2f;
-    gasSettings.burnRate = 6.0f;
-    gasSettings.burnHeat = 1.3f;
-    gasSettings.burnSmoke = 0.6f;
-    gasSettings.burnExpansion = 0.6f;
-    renderSettings.shading = FluidShading::Fire;
-    renderSettings.smokeColor = { 0.25f, 0.23f, 0.22f, 1.0f };
-    renderSettings.shadowColor = { 0.05f, 0.04f, 0.04f, 1.0f };
-    renderSettings.opacity = 2.6f;
-    renderSettings.selfShadow = 1.5f;
-    renderSettings.fireKelvin = 1400.0f;
-    outputSettings.duration = 1.5f;
-    outputSettings.warmup = 1.0f;
-    outputSettings.substeps = 4;
-    outputSettings.loop = true;
+    m_gas.buoyancy = 1.8f;
+    m_gas.weight = 0.0f;
+    m_gas.vorticity = 0.6f;
+    m_gas.turbulence = 0.45f;
+    m_gas.turbulenceScale = 4.0f;
+    m_gas.densityDissipation = 0.5f;
+    m_gas.temperatureDissipation = 1.8f;
+    m_gas.ignitionTemperature = 0.2f;
+    m_gas.burnRate = 6.0f;
+    m_gas.burnHeat = 1.3f;
+    m_gas.burnSmoke = 0.6f;
+    m_gas.burnExpansion = 0.6f;
+    m_render.shading = FluidShading::Fire;
+    m_render.smokeColor = { 0.25f, 0.23f, 0.22f, 1.0f };
+    m_render.shadowColor = { 0.05f, 0.04f, 0.04f, 1.0f };
+    m_render.opacity = 2.6f;
+    m_render.selfShadow = 1.5f;
+    m_render.fireKelvin = 1400.0f;
+    m_output.duration = 1.5f;
+    m_output.warmup = 1.0f;
+    m_output.substeps = 4;
+    m_output.loop = true;
     // 3D の黒体は温度 1 を blackbodyMaxKelvin に当てる。芯だけが白く、先端が暗い赤に落ちる幅にする。
     m_recipe.bake.blackbodyEmission = true;
     m_recipe.bake.blackbodyMinKelvin = 900.0f;
@@ -293,10 +289,6 @@ void FluidPresetBuilder::ConfigureFire()
 
 void FluidPresetBuilder::ConfigureExplosion()
 {
-    FluidGasSettings& gasSettings = m_recipe.gas;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     // 一瞬で大量の燃料を燃やす。膨張が圧力解法を押し広げて火球と爆風になる。
     FluidSource& core = AddSphericalSource("Core", { 0.0f, -0.1f, 0.0f }, 0.2f);
     core.density = 0.8f;
@@ -344,30 +336,30 @@ void FluidPresetBuilder::ConfigureExplosion()
     FluidForce& shred = AddForce("Shred", FluidForceType::Noise, 1.5f);
     shred.noiseFrequency = 3.5f;
     shred.noiseSpeed = 1.2f;
-    renderSettings.useAlbedoRamp = true;
+    m_render.useAlbedoRamp = true;
     // リニア。鍵 0 = 芯の煤 (smoke_color より一段暗い)、鍵 1 = 外側の土煙。
-    renderSettings.albedoRamp = { { FluidColorStop{ { 0.050f, 0.045f, 0.040f }, 0.0f },
+    m_render.albedoRamp = { { FluidColorStop{ { 0.050f, 0.045f, 0.040f }, 0.0f },
                           FluidColorStop{ { 0.125f, 0.105f, 0.087f }, 0.33f },
                           FluidColorStop{ { 0.200f, 0.165f, 0.133f }, 0.66f },
                           FluidColorStop{ { 0.280f, 0.230f, 0.180f }, 1.0f } } };
-    gasSettings.buoyancy = 1.2f;
-    gasSettings.weight = 0.02f;
-    gasSettings.vorticity = 0.7f;
-    gasSettings.turbulence = 0.35f;
-    gasSettings.densityDissipation = 0.25f;
-    gasSettings.temperatureDissipation = 1.5f;
-    gasSettings.ignitionTemperature = 0.2f;
-    gasSettings.burnRate = 9.0f;
-    gasSettings.burnHeat = 1.8f;
-    gasSettings.burnSmoke = 0.9f;
-    gasSettings.burnExpansion = 3.0f;
-    renderSettings.shading = FluidShading::Fire;
-    renderSettings.smokeColor = { 0.32f, 0.29f, 0.27f, 1.0f };
-    renderSettings.shadowColor = { 0.06f, 0.05f, 0.05f, 1.0f };
-    renderSettings.opacity = 5.0f;
-    renderSettings.fireKelvin = 1700.0f;
-    outputSettings.duration = 2.2f;
-    outputSettings.substeps = 4;
+    m_gas.buoyancy = 1.2f;
+    m_gas.weight = 0.02f;
+    m_gas.vorticity = 0.7f;
+    m_gas.turbulence = 0.35f;
+    m_gas.densityDissipation = 0.25f;
+    m_gas.temperatureDissipation = 1.5f;
+    m_gas.ignitionTemperature = 0.2f;
+    m_gas.burnRate = 9.0f;
+    m_gas.burnHeat = 1.8f;
+    m_gas.burnSmoke = 0.9f;
+    m_gas.burnExpansion = 3.0f;
+    m_render.shading = FluidShading::Fire;
+    m_render.smokeColor = { 0.32f, 0.29f, 0.27f, 1.0f };
+    m_render.shadowColor = { 0.06f, 0.05f, 0.05f, 1.0f };
+    m_render.opacity = 5.0f;
+    m_render.fireKelvin = 1700.0f;
+    m_output.duration = 2.2f;
+    m_output.substeps = 4;
     m_recipe.bake.blackbodyEmission = true;
     m_recipe.bake.blackbodyMinKelvin = 1000.0f;
     m_recipe.bake.blackbodyMaxKelvin = 2600.0f;
@@ -375,10 +367,6 @@ void FluidPresetBuilder::ConfigureExplosion()
 
 void FluidPresetBuilder::ConfigureSteam()
 {
-    FluidGasSettings& gasSettings = m_recipe.gas;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     // 細い口から噴き上がる蒸気。円錐は口で細く、上へ開くので «噴く» 形が球より出やすい。
     // 円錐の体積は同じ幅の球より小さい。注ぐ量が減って薄くならないよう密度を少し上げてある。
     FluidSource& steamJet = AddConeSource("Jet", { 0.0f, -1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, 0.2f, 0.55f);
@@ -407,28 +395,24 @@ void FluidPresetBuilder::ConfigureSteam()
     billow.falloffPower = 1.4f;
     FluidForce& wisps = AddForce("Wisps", FluidForceType::Noise, 1.2f);
     wisps.noiseFrequency = 3.0f;
-    gasSettings.buoyancy = 1.1f;
-    gasSettings.vorticity = 0.4f;
-    gasSettings.turbulence = 0.45f;
-    gasSettings.densityDissipation = 0.6f;
-    gasSettings.temperatureDissipation = 0.8f;
-    renderSettings.shading = FluidShading::Smoke;
-    renderSettings.smokeColor = { 0.93f, 0.94f, 0.96f, 1.0f };
-    renderSettings.shadowColor = { 0.55f, 0.58f, 0.63f, 1.0f };
-    renderSettings.opacity = 2.8f;
-    renderSettings.selfShadow = 1.2f;
-    outputSettings.duration = 2.0f;
-    outputSettings.warmup = 1.5f;
-    outputSettings.substeps = 3;
-    outputSettings.loop = true;
+    m_gas.buoyancy = 1.1f;
+    m_gas.vorticity = 0.4f;
+    m_gas.turbulence = 0.45f;
+    m_gas.densityDissipation = 0.6f;
+    m_gas.temperatureDissipation = 0.8f;
+    m_render.shading = FluidShading::Smoke;
+    m_render.smokeColor = { 0.93f, 0.94f, 0.96f, 1.0f };
+    m_render.shadowColor = { 0.55f, 0.58f, 0.63f, 1.0f };
+    m_render.opacity = 2.8f;
+    m_render.selfShadow = 1.2f;
+    m_output.duration = 2.0f;
+    m_output.warmup = 1.5f;
+    m_output.substeps = 3;
+    m_output.loop = true;
 }
 
 void FluidPresetBuilder::ConfigureDustBurst()
 {
-    FluidGasSettings& gasSettings = m_recipe.gas;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     // 床に張り付いた爆発 (着地・衝撃の土煙)。横へ這わせるだけだと床に薄い帯が残って終わるので、
     // 端をめくり上げてから浮かせ、立ち上がる壁にする。
     FluidSource& impactSource = AddSphericalSource("Impact", { 0.0f, -0.88f, 0.0f }, 0.2f);
@@ -484,39 +468,35 @@ void FluidPresetBuilder::ConfigureDustBurst()
     FluidForce& grit = AddForce("Grit", FluidForceType::Noise, 1.2f);
     grit.noiseFrequency = 3.0f;
     grit.noiseSpeed = 0.7f;
-    gasSettings.floor = true;
-    gasSettings.buoyancy = 1.35f;
-    gasSettings.weight = 0.06f;
-    gasSettings.vorticity = 0.5f;
-    gasSettings.turbulence = 0.3f;
-    gasSettings.densityDissipation = 0.06f;
-    gasSettings.temperatureDissipation = 1.2f;
-    gasSettings.ignitionTemperature = 0.1f;
-    gasSettings.burnRate = 10.0f;
-    gasSettings.burnHeat = 0.3f;
-    gasSettings.burnSmoke = 2.4f;
-    gasSettings.burnExpansion = 4.0f;
-    renderSettings.shading = FluidShading::Smoke;
-    renderSettings.smokeColor = { 0.66f, 0.56f, 0.43f, 1.0f };
-    renderSettings.shadowColor = { 0.22f, 0.17f, 0.12f, 1.0f };
-    renderSettings.opacity = 3.5f;
-    renderSettings.selfShadow = 2.0f;
-    renderSettings.useAlbedoRamp = true;
+    m_gas.floor = true;
+    m_gas.buoyancy = 1.35f;
+    m_gas.weight = 0.06f;
+    m_gas.vorticity = 0.5f;
+    m_gas.turbulence = 0.3f;
+    m_gas.densityDissipation = 0.06f;
+    m_gas.temperatureDissipation = 1.2f;
+    m_gas.ignitionTemperature = 0.1f;
+    m_gas.burnRate = 10.0f;
+    m_gas.burnHeat = 0.3f;
+    m_gas.burnSmoke = 2.4f;
+    m_gas.burnExpansion = 4.0f;
+    m_render.shading = FluidShading::Smoke;
+    m_render.smokeColor = { 0.66f, 0.56f, 0.43f, 1.0f };
+    m_render.shadowColor = { 0.22f, 0.17f, 0.12f, 1.0f };
+    m_render.opacity = 3.5f;
+    m_render.selfShadow = 2.0f;
+    m_render.useAlbedoRamp = true;
     // 鍵 0 = 焦げた芯、鍵 1 = 掃き出された乾いた土。
-    renderSettings.albedoRamp = { { FluidColorStop{ { 0.070f, 0.055f, 0.040f }, 0.0f },
+    m_render.albedoRamp = { { FluidColorStop{ { 0.070f, 0.055f, 0.040f }, 0.0f },
                           FluidColorStop{ { 0.180f, 0.140f, 0.095f }, 0.33f },
                           FluidColorStop{ { 0.320f, 0.245f, 0.160f }, 0.66f },
                           FluidColorStop{ { 0.480f, 0.370f, 0.240f }, 1.0f } } };
-    outputSettings.duration = 2.0f;
-    outputSettings.substeps = 3;
+    m_output.duration = 2.0f;
+    m_output.substeps = 3;
 }
 
 void FluidPresetBuilder::ConfigureInk()
 {
-    FluidGasSettings& gasSettings = m_recipe.gas;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     // 浮力なし・高い渦度。噴き出した勢いだけで巻き込む (水中のインク・霊気の渦)。
     // 噴き出し口を横へ振る。動く速さが流れに乗り (inherit_velocity)、筋が片側へ巻き込む。
     // 上下から逆向きに撃ち合わせるのは «ぶつかった所で巻く» ため。1 本だけだと筋が真上へ伸びて
@@ -562,35 +542,31 @@ void FluidPresetBuilder::ConfigureInk()
     FluidForce& feather = AddForce("Feather", FluidForceType::Noise, 1.0f);
     feather.noiseFrequency = 2.5f;
     feather.noiseSpeed = 0.5f;
-    gasSettings.buoyancy = 0.0f;
-    gasSettings.weight = 0.0f;
-    gasSettings.vorticity = 1.0f;
-    gasSettings.turbulence = 0.2f;
-    gasSettings.densityDissipation = 0.03f;
-    gasSettings.temperatureDissipation = 0.0f;
-    gasSettings.velocityDamping = 0.35f;
-    renderSettings.shading = FluidShading::Smoke;
-    renderSettings.smokeColor = { 0.10f, 0.12f, 0.30f, 1.0f };
-    renderSettings.shadowColor = { 0.02f, 0.02f, 0.06f, 1.0f };
-    renderSettings.opacity = 6.0f;
-    renderSettings.selfShadow = 0.6f;
-    renderSettings.detailStrength = 0.2f;
-    renderSettings.useAlbedoRamp = true;
+    m_gas.buoyancy = 0.0f;
+    m_gas.weight = 0.0f;
+    m_gas.vorticity = 1.0f;
+    m_gas.turbulence = 0.2f;
+    m_gas.densityDissipation = 0.03f;
+    m_gas.temperatureDissipation = 0.0f;
+    m_gas.velocityDamping = 0.35f;
+    m_render.shading = FluidShading::Smoke;
+    m_render.smokeColor = { 0.10f, 0.12f, 0.30f, 1.0f };
+    m_render.shadowColor = { 0.02f, 0.02f, 0.06f, 1.0f };
+    m_render.opacity = 6.0f;
+    m_render.selfShadow = 0.6f;
+    m_render.detailStrength = 0.2f;
+    m_render.useAlbedoRamp = true;
     // 鍵 0 = 下から撃つ藍、鍵 1 = 上から落ちる紫。ぶつかった所で 2 色が混ざる。
-    renderSettings.albedoRamp = { { FluidColorStop{ { 0.030f, 0.045f, 0.140f }, 0.0f },
+    m_render.albedoRamp = { { FluidColorStop{ { 0.030f, 0.045f, 0.140f }, 0.0f },
                           FluidColorStop{ { 0.070f, 0.060f, 0.180f }, 0.33f },
                           FluidColorStop{ { 0.130f, 0.055f, 0.200f }, 0.66f },
                           FluidColorStop{ { 0.210f, 0.060f, 0.190f }, 1.0f } } };
-    outputSettings.duration = 3.0f;
-    outputSettings.substeps = 3;
+    m_output.duration = 3.0f;
+    m_output.substeps = 3;
 }
 
 void FluidPresetBuilder::ConfigureMagicWisp()
 {
-    FluidGasSettings& gasSettings = m_recipe.gas;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     // 柱 + 輪 + 周回する 2 つの玉。玉は motion のキーで «湧き口ごと» 回るので、
     // 力で回すのと違って輪郭が保たれたまま動く。
     FluidSource& wisp = AddSphericalSource("Wisp", { 0.0f, -0.6f, 0.0f }, 0.16f);
@@ -627,33 +603,29 @@ void FluidPresetBuilder::ConfigureMagicWisp()
     FluidForce& shimmer = AddForce("Shimmer", FluidForceType::Noise, 1.8f);
     shimmer.noiseFrequency = 4.5f;
     shimmer.noiseSpeed = 1.2f;
-    gasSettings.buoyancy = 0.9f;
-    gasSettings.vorticity = 1.0f;
-    gasSettings.turbulence = 0.7f;
-    gasSettings.turbulenceScale = 5.0f;
-    gasSettings.densityDissipation = 0.45f;
-    gasSettings.temperatureDissipation = 0.8f;
-    renderSettings.shading = FluidShading::Glow;
-    renderSettings.smokeColor = { 0.35f, 0.7f, 1.0f, 1.0f };
-    renderSettings.opacity = 3.2f;
-    renderSettings.useEmissionRamp = true;
+    m_gas.buoyancy = 0.9f;
+    m_gas.vorticity = 1.0f;
+    m_gas.turbulence = 0.7f;
+    m_gas.turbulenceScale = 5.0f;
+    m_gas.densityDissipation = 0.45f;
+    m_gas.temperatureDissipation = 0.8f;
+    m_render.shading = FluidShading::Glow;
+    m_render.smokeColor = { 0.35f, 0.7f, 1.0f, 1.0f };
+    m_render.opacity = 3.2f;
+    m_render.useEmissionRamp = true;
     // 冷えた縁の藍から芯の白へ。HDR (1 を超える) のままにして Bloom を掛ける。
-    renderSettings.emissionRamp = { { FluidColorStop{ { 0.02f, 0.05f, 0.18f }, 0.0f },
+    m_render.emissionRamp = { { FluidColorStop{ { 0.02f, 0.05f, 0.18f }, 0.0f },
                             FluidColorStop{ { 0.10f, 0.55f, 1.60f }, 0.35f },
                             FluidColorStop{ { 0.45f, 1.60f, 2.60f }, 0.7f },
                             FluidColorStop{ { 2.40f, 3.40f, 4.20f }, 1.0f } } };
-    outputSettings.duration = 2.0f;
-    outputSettings.warmup = 1.5f;
-    outputSettings.substeps = 3;
-    outputSettings.loop = true;
+    m_output.duration = 2.0f;
+    m_output.warmup = 1.5f;
+    m_output.substeps = 3;
+    m_output.loop = true;
 }
 
 void FluidPresetBuilder::ConfigureHeatHaze()
 {
-    FluidGasSettings& gasSettings = m_recipe.gas;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     // 見えない熱気の流れを歪みマップへ。密度は «どこが揺らぐか» のマスクとしてだけ使う。
     // 歪みは色を持たないので、揺れる «面積» がそのまま効き目になる。細い柱ではなく
     // 床いっぱいの熱の床から立ち上げる。
@@ -682,26 +654,22 @@ void FluidPresetBuilder::ConfigureHeatHaze()
     spread.center = { 0.0f, -0.1f, 0.0f };
     spread.radius = 1.0f;
     spread.falloffPower = 1.4f;
-    gasSettings.buoyancy = 1.6f;
-    gasSettings.vorticity = 0.5f;
-    gasSettings.turbulence = 0.6f;
-    gasSettings.turbulenceScale = 4.0f;
-    gasSettings.densityDissipation = 0.35f;
-    renderSettings.shading = FluidShading::Distortion;
-    renderSettings.opacity = 2.5f;
-    outputSettings.duration = 2.0f;
-    outputSettings.warmup = 1.5f;
-    outputSettings.substeps = 3;
-    outputSettings.loop = true;
-    outputSettings.motionVectors = false;
+    m_gas.buoyancy = 1.6f;
+    m_gas.vorticity = 0.5f;
+    m_gas.turbulence = 0.6f;
+    m_gas.turbulenceScale = 4.0f;
+    m_gas.densityDissipation = 0.35f;
+    m_render.shading = FluidShading::Distortion;
+    m_render.opacity = 2.5f;
+    m_output.duration = 2.0f;
+    m_output.warmup = 1.5f;
+    m_output.substeps = 3;
+    m_output.loop = true;
+    m_output.motionVectors = false;
 }
 
 void FluidPresetBuilder::ConfigureWaterSplash()
 {
-    FluidLiquidSettings& liquidSettings = m_recipe.liquid;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     ConfigureLiquidDefaults();
 
     // 芯の柱 + 左右の王冠 + 上から降る霧。spread (ばらつき) は «撃ち出す速さ × spread» の
@@ -729,25 +697,21 @@ void FluidPresetBuilder::ConfigureWaterSplash()
     mist.count = 110;
     mist.startTime = 0.15f;
     mist.duration = 0.5f;
-    liquidSettings.particleRadius = 0.011f;
-    liquidSettings.gravity = 7.0f;
-    liquidSettings.viscosity = 0.02f;
-    liquidSettings.cohesion = 0.25f;
-    liquidSettings.solverIterations = 6;
-    liquidSettings.floorHeight = -0.95f;
-    liquidSettings.floorFriction = 0.95f;
-    liquidSettings.particleLifetime = 0.85f;
-    renderSettings.liquidColor = { 0.40f, 0.65f, 0.95f, 0.8f };
-    renderSettings.specular = 0.9f;
-    outputSettings.duration = 1.1f;
+    m_liquid.particleRadius = 0.011f;
+    m_liquid.gravity = 7.0f;
+    m_liquid.viscosity = 0.02f;
+    m_liquid.cohesion = 0.25f;
+    m_liquid.solverIterations = 6;
+    m_liquid.floorHeight = -0.95f;
+    m_liquid.floorFriction = 0.95f;
+    m_liquid.particleLifetime = 0.85f;
+    m_render.liquidColor = { 0.40f, 0.65f, 0.95f, 0.8f };
+    m_render.specular = 0.9f;
+    m_output.duration = 1.1f;
 }
 
 void FluidPresetBuilder::ConfigureWaterJet()
 {
-    FluidLiquidSettings& liquidSettings = m_recipe.liquid;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     ConfigureLiquidDefaults();
 
     FluidSource& jetSource = AddSphericalSource("Jet", { -0.85f, -0.3f, 0.0f }, 0.04f);
@@ -777,24 +741,20 @@ void FluidPresetBuilder::ConfigureWaterJet()
     rock.center = { 0.7f, -0.8f, 0.0f };
     rock.size = { 0.15f, 0.15f, 0.3f };
     m_recipe.colliders.push_back(std::move(rock));
-    liquidSettings.gravity = 6.0f;
-    liquidSettings.viscosity = 0.03f;
-    liquidSettings.cohesion = 0.35f;
-    liquidSettings.floorHeight = -0.95f;
-    liquidSettings.floorFriction = 0.8f;
-    renderSettings.liquidColor = { 0.40f, 0.65f, 0.95f, 0.8f };
-    renderSettings.specular = 0.9f;
-    outputSettings.duration = 0.8f;
-    outputSettings.warmup = 0.8f;
-    outputSettings.loop = true;
+    m_liquid.gravity = 6.0f;
+    m_liquid.viscosity = 0.03f;
+    m_liquid.cohesion = 0.35f;
+    m_liquid.floorHeight = -0.95f;
+    m_liquid.floorFriction = 0.8f;
+    m_render.liquidColor = { 0.40f, 0.65f, 0.95f, 0.8f };
+    m_render.specular = 0.9f;
+    m_output.duration = 0.8f;
+    m_output.warmup = 0.8f;
+    m_output.loop = true;
 }
 
 void FluidPresetBuilder::ConfigureBloodBurst()
 {
-    FluidLiquidSettings& liquidSettings = m_recipe.liquid;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     ConfigureLiquidDefaults();
 
     // 全方位へ飛ぶ粘い雫。床は置かず、寿命で細りながら消す (被弾の飛沫)。床が無いので、
@@ -820,25 +780,21 @@ void FluidPresetBuilder::ConfigureBloodBurst()
     gout.count = 160;
     gout.startTime = 0.08f;
     gout.duration = 0.3f;
-    liquidSettings.gravity = 0.8f;
-    liquidSettings.viscosity = 0.2f;
-    liquidSettings.cohesion = 0.6f;
-    liquidSettings.floor = false;
-    liquidSettings.particleLifetime = 1.1f;
-    renderSettings.liquidColor = { 0.42f, 0.02f, 0.03f, 0.95f };
-    renderSettings.specular = 0.6f;
+    m_liquid.gravity = 0.8f;
+    m_liquid.viscosity = 0.2f;
+    m_liquid.cohesion = 0.6f;
+    m_liquid.floor = false;
+    m_liquid.particleLifetime = 1.1f;
+    m_render.liquidColor = { 0.42f, 0.02f, 0.03f, 0.95f };
+    m_render.specular = 0.6f;
     // 3D の液面: 血は濃く (透けない)、艶は水より鈍い。
-    renderSettings.liquidExtinction = 120.0f;
-    renderSettings.liquidGloss = 64.0f;
-    outputSettings.duration = 0.9f;
+    m_render.liquidExtinction = 120.0f;
+    m_render.liquidGloss = 64.0f;
+    m_output.duration = 0.9f;
 }
 
 void FluidPresetBuilder::ConfigureLavaBlob()
 {
-    FluidLiquidSettings& liquidSettings = m_recipe.liquid;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     ConfigureLiquidDefaults();
 
     // 噴き上げた塊が落ちて、床いっぱいに広がる «溜まり» になる。粒子 1 つは «その面積» を
@@ -864,27 +820,23 @@ void FluidPresetBuilder::ConfigureLavaBlob()
     spatter.count = 70;
     spatter.startTime = 0.12f;
     spatter.duration = 0.3f;
-    liquidSettings.particleRadius = 0.014f;
-    liquidSettings.gravity = 5.0f;
-    liquidSettings.viscosity = 0.8f;
-    liquidSettings.cohesion = 0.9f;
-    liquidSettings.floorHeight = -0.95f;
-    liquidSettings.floorFriction = 0.95f;
-    renderSettings.liquidColor = { 1.0f, 0.38f, 0.06f, 1.0f };
-    renderSettings.specular = 0.5f;
+    m_liquid.particleRadius = 0.014f;
+    m_liquid.gravity = 5.0f;
+    m_liquid.viscosity = 0.8f;
+    m_liquid.cohesion = 0.9f;
+    m_liquid.floorHeight = -0.95f;
+    m_liquid.floorFriction = 0.95f;
+    m_render.liquidColor = { 1.0f, 0.38f, 0.06f, 1.0f };
+    m_render.specular = 0.5f;
     // 3D の液面: 溶岩は不透明で縁が柔らかい。
-    renderSettings.liquidExtinction = 160.0f;
-    renderSettings.liquidSoftness = 0.12f;
-    renderSettings.liquidGloss = 32.0f;
-    outputSettings.duration = 1.4f;
+    m_render.liquidExtinction = 160.0f;
+    m_render.liquidSoftness = 0.12f;
+    m_render.liquidGloss = 32.0f;
+    m_output.duration = 1.4f;
 }
 
 void FluidPresetBuilder::ConfigurePlasmaBurst()
 {
-    FluidGasSettings& gasSettings = m_recipe.gas;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     // 放電が弾けた «瞬間» の空気。稲妻の線そのものは VFX Line の担当で、ここは線の周りだけ。
     // 芯 → 輪 → 上下へ抜ける枝の 3 段で、0.8 秒のうちにタイルの端まで届いて消える。
     FluidSource& core = AddSphericalSource("Core", { 0.0f, 0.0f, 0.0f }, 0.14f);
@@ -926,34 +878,30 @@ void FluidPresetBuilder::ConfigurePlasmaBurst()
     // 押し切ったあとに止める。減速が無いと «弾けた» ではなく «流れ去った» に見える。
     FluidForce& settle = AddForce("Settle", FluidForceType::Drag, 4.0f);
     settle.startTime = 0.3f;
-    gasSettings.buoyancy = 0.25f;
-    gasSettings.weight = 0.0f;
-    gasSettings.vorticity = 0.8f;
-    gasSettings.turbulence = 0.5f;
-    gasSettings.turbulenceScale = 6.0f;
-    gasSettings.densityDissipation = 1.2f;
-    gasSettings.temperatureDissipation = 2.6f;
-    gasSettings.velocityDamping = 0.6f;
-    renderSettings.shading = FluidShading::Glow;
-    renderSettings.smokeColor = { 0.55f, 0.75f, 1.0f, 1.0f };
-    renderSettings.opacity = 5.0f;
-    renderSettings.useEmissionRamp = true;
+    m_gas.buoyancy = 0.25f;
+    m_gas.weight = 0.0f;
+    m_gas.vorticity = 0.8f;
+    m_gas.turbulence = 0.5f;
+    m_gas.turbulenceScale = 6.0f;
+    m_gas.densityDissipation = 1.2f;
+    m_gas.temperatureDissipation = 2.6f;
+    m_gas.velocityDamping = 0.6f;
+    m_render.shading = FluidShading::Glow;
+    m_render.smokeColor = { 0.55f, 0.75f, 1.0f, 1.0f };
+    m_render.opacity = 5.0f;
+    m_render.useEmissionRamp = true;
     // 青 → 白。白の側は 1 を大きく超える HDR にして、Bloom で «放電» の明るさを出す。
-    renderSettings.emissionRamp = { { FluidColorStop{ { 0.05f, 0.12f, 0.45f }, 0.0f },
+    m_render.emissionRamp = { { FluidColorStop{ { 0.05f, 0.12f, 0.45f }, 0.0f },
                             FluidColorStop{ { 0.35f, 0.95f, 2.60f }, 0.4f },
                             FluidColorStop{ { 1.80f, 3.20f, 5.50f }, 0.75f },
                             FluidColorStop{ { 5.50f, 6.20f, 7.00f }, 1.0f } } };
-    outputSettings.duration = 0.8f;
-    outputSettings.substeps = 4;
-    outputSettings.loop = false;
+    m_output.duration = 0.8f;
+    m_output.substeps = 4;
+    m_output.loop = false;
 }
 
 void FluidPresetBuilder::ConfigureArcHaze()
 {
-    FluidGasSettings& gasSettings = m_recipe.gas;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     // 放電の残り香。細く長く漂う靄。形を崩すのは noise の力で、位置を運ぶのは玉の motion。
     FluidSource& trailSource = AddConeSource("Trail", { 0.0f, -0.95f, 0.0f }, { 0.0f, 1.0f, 0.0f }, 0.16f, 0.7f);
     trailSource.density = 2.4f;
@@ -997,34 +945,30 @@ void FluidPresetBuilder::ConfigureArcHaze()
     creep.direction = { 0.0f, 0.0f, 1.0f };
     creep.radius = 1.0f;
     creep.falloffPower = 1.5f;
-    gasSettings.buoyancy = 0.55f;
-    gasSettings.weight = 0.0f;
-    gasSettings.vorticity = 1.2f;
-    gasSettings.turbulence = 0.8f;
-    gasSettings.turbulenceScale = 6.0f;
-    gasSettings.densityDissipation = 0.85f;
-    gasSettings.temperatureDissipation = 0.7f;
-    gasSettings.velocityDamping = 0.25f;
-    renderSettings.shading = FluidShading::Glow;
-    renderSettings.smokeColor = { 0.42f, 0.68f, 1.0f, 1.0f };
-    renderSettings.opacity = 4.5f;
-    renderSettings.useEmissionRamp = true;
-    renderSettings.emissionRamp = { { FluidColorStop{ { 0.02f, 0.06f, 0.20f }, 0.0f },
+    m_gas.buoyancy = 0.55f;
+    m_gas.weight = 0.0f;
+    m_gas.vorticity = 1.2f;
+    m_gas.turbulence = 0.8f;
+    m_gas.turbulenceScale = 6.0f;
+    m_gas.densityDissipation = 0.85f;
+    m_gas.temperatureDissipation = 0.7f;
+    m_gas.velocityDamping = 0.25f;
+    m_render.shading = FluidShading::Glow;
+    m_render.smokeColor = { 0.42f, 0.68f, 1.0f, 1.0f };
+    m_render.opacity = 4.5f;
+    m_render.useEmissionRamp = true;
+    m_render.emissionRamp = { { FluidColorStop{ { 0.02f, 0.06f, 0.20f }, 0.0f },
                             FluidColorStop{ { 0.08f, 0.35f, 1.00f }, 0.4f },
                             FluidColorStop{ { 0.35f, 1.10f, 2.20f }, 0.75f },
                             FluidColorStop{ { 1.60f, 2.40f, 3.60f }, 1.0f } } };
-    outputSettings.duration = 2.4f;
-    outputSettings.warmup = 1.5f;
-    outputSettings.substeps = 3;
-    outputSettings.loop = true;
+    m_output.duration = 2.4f;
+    m_output.warmup = 1.5f;
+    m_output.substeps = 3;
+    m_output.loop = true;
 }
 
 void FluidPresetBuilder::ConfigureGroundRing()
 {
-    FluidGasSettings& gasSettings = m_recipe.gas;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     FluidSource& ring = AddRingSource("Ground Front", { 0.0f, -0.35f, 0.0f }, 0.28f, 0.07f);
     ring.direction = { 0.0f, 0.0f, 1.0f };
     ring.density = 12.0f;
@@ -1035,20 +979,16 @@ void FluidPresetBuilder::ConfigureGroundRing()
     spread.radius = 1.5f;
     spread.duration = 0.25f;
     AddForce("Settle", FluidForceType::Drag, 2.0f).startTime = 0.3f;
-    gasSettings.buoyancy = 0.0f;
-    gasSettings.weight = 0.1f;
-    gasSettings.densityDissipation = 1.8f;
-    renderSettings.smokeColor = { 0.42f, 0.32f, 0.22f, 1.0f };
-    renderSettings.opacity = 4.0f;
-    outputSettings.duration = 1.1f;
+    m_gas.buoyancy = 0.0f;
+    m_gas.weight = 0.1f;
+    m_gas.densityDissipation = 1.8f;
+    m_render.smokeColor = { 0.42f, 0.32f, 0.22f, 1.0f };
+    m_render.opacity = 4.0f;
+    m_output.duration = 1.1f;
 }
 
 void FluidPresetBuilder::ConfigureColdMist()
 {
-    FluidGasSettings& gasSettings = m_recipe.gas;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     FluidSource& mist = AddSphericalSource("Cold Veil", { 0.0f, -0.55f, 0.0f }, 0.4f);
     mist.shape = FluidSourceShape::Box;
     mist.size = { 0.5f, 0.08f, 0.25f };
@@ -1060,21 +1000,17 @@ void FluidPresetBuilder::ConfigureColdMist()
     FluidForce& spread = AddForce("Spread", FluidForceType::Repulse, 1.0f);
     spread.center = mist.center;
     spread.radius = 1.2f;
-    gasSettings.buoyancy = 0.0f;
-    gasSettings.weight = 0.1f;
-    gasSettings.floor = true;
-    gasSettings.densityDissipation = 1.2f;
-    renderSettings.smokeColor = { 0.65f, 0.85f, 1.0f, 1.0f };
-    renderSettings.opacity = 2.5f;
-    outputSettings.duration = 2.0f;
+    m_gas.buoyancy = 0.0f;
+    m_gas.weight = 0.1f;
+    m_gas.floor = true;
+    m_gas.densityDissipation = 1.2f;
+    m_render.smokeColor = { 0.65f, 0.85f, 1.0f, 1.0f };
+    m_render.opacity = 2.5f;
+    m_output.duration = 2.0f;
 }
 
 void FluidPresetBuilder::ConfigureChargeVortex()
 {
-    FluidGasSettings& gasSettings = m_recipe.gas;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     FluidSource& ring = AddRingSource("Gathering Ring", {}, 0.65f, 0.09f);
     ring.direction = { 0.0f, 0.0f, 1.0f };
     ring.density = 6.0f;
@@ -1086,21 +1022,17 @@ void FluidPresetBuilder::ConfigureChargeVortex()
     FluidForce& spin = AddForce("Spiral", FluidForceType::Vortex, 2.5f);
     spin.direction = { 0.0f, 0.0f, 1.0f };
     spin.radius = 1.2f;
-    gasSettings.buoyancy = 0.0f;
-    gasSettings.weight = 0.0f;
-    gasSettings.densityDissipation = 1.4f;
-    renderSettings.shading = FluidShading::Glow;
-    renderSettings.smokeColor = { 0.25f, 0.55f, 1.0f, 1.0f };
-    renderSettings.opacity = 5.0f;
-    outputSettings.duration = 1.0f;
+    m_gas.buoyancy = 0.0f;
+    m_gas.weight = 0.0f;
+    m_gas.densityDissipation = 1.4f;
+    m_render.shading = FluidShading::Glow;
+    m_render.smokeColor = { 0.25f, 0.55f, 1.0f, 1.0f };
+    m_render.opacity = 5.0f;
+    m_output.duration = 1.0f;
 }
 
 void FluidPresetBuilder::ConfigureEmberBurst()
 {
-    FluidGasSettings& gasSettings = m_recipe.gas;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     for (int emberIndex = 0; emberIndex < 5; ++emberIndex) {
         const float offsetX = static_cast<float>(emberIndex - 2) * 0.16f;
         const std::string name = "Ember " + std::to_string(emberIndex);
@@ -1111,21 +1043,17 @@ void FluidPresetBuilder::ConfigureEmberBurst()
         ember.velocity = { offsetX * 3.0f, 1.2f + 0.2f * static_cast<float>(emberIndex % 2), 0.0f };
     }
     AddForce("Break Up", FluidForceType::Noise, 1.0f).noiseFrequency = 7.0f;
-    gasSettings.buoyancy = 0.2f;
-    gasSettings.weight = 0.0f;
-    gasSettings.densityDissipation = 2.2f;
-    renderSettings.shading = FluidShading::Glow;
-    renderSettings.smokeColor = { 1.0f, 0.28f, 0.03f, 1.0f };
-    renderSettings.opacity = 6.0f;
-    outputSettings.duration = 1.2f;
+    m_gas.buoyancy = 0.2f;
+    m_gas.weight = 0.0f;
+    m_gas.densityDissipation = 2.2f;
+    m_render.shading = FluidShading::Glow;
+    m_render.smokeColor = { 1.0f, 0.28f, 0.03f, 1.0f };
+    m_render.opacity = 6.0f;
+    m_output.duration = 1.2f;
 }
 
 void FluidPresetBuilder::ConfigureSigilFlare()
 {
-    FluidGasSettings& gasSettings = m_recipe.gas;
-    FluidRenderSettings& renderSettings = m_recipe.render;
-    FluidOutputSettings& outputSettings = m_recipe.output;
-
     FluidSource& outer = AddRingSource("Outer Seal", {}, 0.55f, 0.045f);
     outer.direction = { 0.0f, 0.0f, 1.0f };
     outer.density = 12.0f;
@@ -1139,13 +1067,13 @@ void FluidPresetBuilder::ConfigureSigilFlare()
     inner.duration = 0.2f;
     AddForce("Release", FluidForceType::Repulse, 2.0f).startTime = 0.25f;
     AddForce("Fray", FluidForceType::Noise, 0.6f).noiseFrequency = 6.0f;
-    gasSettings.buoyancy = 0.0f;
-    gasSettings.weight = 0.0f;
-    gasSettings.densityDissipation = 2.0f;
-    renderSettings.shading = FluidShading::Glow;
-    renderSettings.smokeColor = { 0.7f, 0.25f, 1.0f, 1.0f };
-    renderSettings.opacity = 6.0f;
-    outputSettings.duration = 1.4f;
+    m_gas.buoyancy = 0.0f;
+    m_gas.weight = 0.0f;
+    m_gas.densityDissipation = 2.0f;
+    m_render.shading = FluidShading::Glow;
+    m_render.smokeColor = { 0.7f, 0.25f, 1.0f, 1.0f };
+    m_render.opacity = 6.0f;
+    m_output.duration = 1.4f;
 }
 
 } // namespace

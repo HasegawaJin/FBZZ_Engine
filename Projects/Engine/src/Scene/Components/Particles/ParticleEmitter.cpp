@@ -54,6 +54,27 @@ FlowFieldSettings& ParticleEmitterSettings::EnsureLocalForce(FlowFieldType type)
     return localForces.back();
 }
 
+namespace {
+
+/// @brief 列挙値を int 経由で読み書きし、0 以上 maxValue 以下へ丸める。
+template <typename Enum>
+void ReflectClampedEnum(IReflector& r, const char* name, Enum& value, int maxValue)
+{
+    int raw = static_cast<int>(value);
+    r.Field(name, raw);
+    value = static_cast<Enum>(std::clamp(raw, 0, maxValue));
+}
+
+/// @brief ビットマスクを int 経由で読み書きする。IReflector は符号なし整数を扱わないが、ビットパターンは保たれる。
+void ReflectBitmask(IReflector& r, const char* name, uint32_t& value)
+{
+    int raw = static_cast<int>(value);
+    r.Field(name, raw);
+    value = static_cast<uint32_t>(raw);
+}
+
+} // namespace
+
 void ParticleEmitterSettings::Reflect(IReflector& r)
 {
     r.Field("enabled", enabled);
@@ -80,10 +101,7 @@ void ParticleEmitterSettings::Reflect(IReflector& r)
     r.Field("materialPath", materialPath);
     r.Field("meshParticlePath", meshParticlePath);
     // 発生形状と、そのサイズ・メッシュの指定。
-    int shapeValue = static_cast<int>(shape);
-    r.Field("shape", shapeValue);
-    shapeValue = shapeValue < 0 ? 0 : (shapeValue > 4 ? 4 : shapeValue);
-    shape = static_cast<ParticleEmitterShape>(shapeValue);
+    ReflectClampedEnum(r, "shape", shape, 4);
     r.Field("sphereRadius", sphereRadius);
     r.Field("coneAngleDegrees", coneAngleDegrees);
     r.Field("coneRadius", coneRadius);
@@ -95,22 +113,10 @@ void ParticleEmitterSettings::Reflect(IReflector& r)
     r.Field("meshShapeNormalVelocity", meshShapeNormalVelocity);
 
     // 並べ替え・シミュレーション方式・描画方式を、範囲内へ丸めて読み書きする。
-    int sortValue = static_cast<int>(sortMode);
-    r.Field("sortMode", sortValue);
-    sortValue = sortValue < 0 ? 0 : (sortValue > 1 ? 1 : sortValue);
-    sortMode = static_cast<ParticleSortMode>(sortValue);
-
-    int simValue = static_cast<int>(simulationMode);
-    r.Field("simulationMode", simValue);
-    simValue = simValue < 0 ? 0 : (simValue > 1 ? 1 : simValue);
-    simulationMode = static_cast<ParticleSimulationMode>(simValue);
-
-    int simulationSpaceValue = static_cast<int>(simulationSpace);
-    r.Field("simulationSpace", simulationSpaceValue);
-    simulationSpace = static_cast<ParticleSimulationSpace>(simulationSpaceValue < 0 ? 0 : (simulationSpaceValue > 1 ? 1 : simulationSpaceValue));
-    int renderModeValue = static_cast<int>(renderMode);
-    r.Field("renderMode", renderModeValue);
-    renderMode = static_cast<ParticleRenderMode>(renderModeValue < 0 ? 0 : (renderModeValue > 3 ? 3 : renderModeValue));
+    ReflectClampedEnum(r, "sortMode", sortMode, 1);
+    ReflectClampedEnum(r, "simulationMode", simulationMode, 1);
+    ReflectClampedEnum(r, "simulationSpace", simulationSpace, 1);
+    ReflectClampedEnum(r, "renderMode", renderMode, 3);
     // 伸びる描画、サイズ・色の曲線、回転、プリウォームなど見た目の設定。
     r.Field("stretchedVelocityScale", stretchedVelocityScale);
     r.Field("stretchedLengthScale", stretchedLengthScale);
@@ -128,10 +134,7 @@ void ParticleEmitterSettings::Reflect(IReflector& r)
     r.Field("useColorGradient", useColorGradient);
     r.Field("rateOverDistance", rateOverDistance);
     r.Field("prewarm", prewarm);
-    int gradientColorSpaceValue = static_cast<int>(colorGradient.colorSpace);
-    r.Field("gradientColorSpace", gradientColorSpaceValue);
-    colorGradient.colorSpace = static_cast<ParticleColorSpace>(
-        gradientColorSpaceValue < 0 ? 0 : (gradientColorSpaceValue > 2 ? 2 : gradientColorSpaceValue));
+    ReflectClampedEnum(r, "gradientColorSpace", colorGradient.colorSpace, 2);
     // カリング・LOD・フローフィールドの受け取り設定。
     r.Field("cullingEnabled", culling.cullingEnabled);
     r.Field("cullingBoundsPadding", culling.cullingBoundsPadding);
@@ -144,9 +147,7 @@ void ParticleEmitterSettings::Reflect(IReflector& r)
     r.Field("pauseWhenCulled", culling.pauseWhenCulled);
     r.Field("receiveFlowFields", receiveFlowFields);
     // IReflector は符号なし整数を扱わない。ビットパターンは int 経由でも保たれる。
-    int channelsValue = static_cast<int>(flowFieldChannels);
-    r.Field("flowFieldChannels", channelsValue);
-    flowFieldChannels = static_cast<uint32_t>(channelsValue);
+    ReflectBitmask(r, "flowFieldChannels", flowFieldChannels);
     // 粒子だけの加速度と、流れへの結合。どちらも «場» から出した値。
     r.Field("gravity", gravity);
     r.Field("flowCoupling", flowCoupling);
@@ -164,21 +165,15 @@ void ParticleEmitterSettings::Reflect(IReflector& r)
     r.Field("useEmitRateCurve", useEmitRateCurve);
 
     // 衝突
-    int collisionModeValue = static_cast<int>(collisionMode);
     // 衝突の設定。
-    r.Field("collisionMode", collisionModeValue);
-    collisionMode = static_cast<ParticleCollisionMode>(std::clamp(collisionModeValue, 0, 3));
-    int collisionResponseValue = static_cast<int>(collisionResponse);
-    r.Field("collisionResponse", collisionResponseValue);
-    collisionResponse = static_cast<ParticleCollisionResponse>(std::clamp(collisionResponseValue, 0, 2));
+    ReflectClampedEnum(r, "collisionMode", collisionMode, 3);
+    ReflectClampedEnum(r, "collisionResponse", collisionResponse, 2);
     r.Field("collisionRadius", collisionRadius);
     r.Field("collisionBounciness", collisionBounciness);
     r.Field("collisionDamping", collisionDamping);
     r.Field("collisionPlaneY", collisionPlaneY);
     // flowFieldChannels と同じ理由で int 経由 (IReflector は符号なし整数を扱わない)。
-    int collisionLayersValue = static_cast<int>(collisionLayerMask);
-    r.Field("collisionLayerMask", collisionLayersValue);
-    collisionLayerMask = static_cast<uint32_t>(collisionLayersValue);
+    ReflectBitmask(r, "collisionLayerMask", collisionLayerMask);
 
     // 黒体放射
     // 黒体放射、トレイル、パーティクルライトの設定。

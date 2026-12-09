@@ -4,7 +4,6 @@
 /// @date    2026-11-21
 
 #include "RenderTerrainExtraction.hpp"
-#include "../../../Scene/Systems/Geometry/TerrainHeightHelpers.hpp"
 #include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -15,82 +14,11 @@ namespace fbzz::scene::terrain_extraction_detail {
 
 namespace {
 
-using terrain_height_detail::TryAddTerrainHeightSample;
+using terrain_height_detail::SampleStitchedTerrainHeight;
 
 uint64_t TerrainEntityKey(EntityID entity)
 {
     return (uint64_t(entity.generation) << 32) | entity.index;
-}
-
-float SampleStitchedTerrainHeight(
-    const TerrainComponent& terrain,
-    const TerrainNeighbors& neighbors,
-    int                     columnX,
-    int                     rowZ)
-{
-    // TerrainGrid の境界では複数 Terrain が同じワールド頂点を持つ。描画用メッシュでは
-    // その共有頂点を平均し、保存データを破壊せずに隙間を隠す。角は最大 4 Terrain が
-    // 交差するため、斜め隣接も平均に含める。
-    float heightSum = 0.0f;
-    int sampleCount = 0;
-
-    TryAddTerrainHeightSample(&terrain, columnX, rowZ, heightSum, sampleCount);
-
-    if (columnX <= 0) {
-        TryAddTerrainHeightSample(neighbors.west, neighbors.west ? neighbors.west->columns - 1 + columnX : columnX, rowZ, heightSum, sampleCount);
-    }
-    if (columnX >= terrain.columns - 1) {
-        TryAddTerrainHeightSample(neighbors.east, columnX - (terrain.columns - 1), rowZ, heightSum, sampleCount);
-    }
-    if (rowZ <= 0) {
-        TryAddTerrainHeightSample(neighbors.north, columnX, neighbors.north ? neighbors.north->rows - 1 + rowZ : rowZ, heightSum, sampleCount);
-    }
-    if (rowZ >= terrain.rows - 1) {
-        TryAddTerrainHeightSample(neighbors.south, columnX, rowZ - (terrain.rows - 1), heightSum, sampleCount);
-    }
-
-    if (columnX <= 0 && rowZ <= 0) {
-        TryAddTerrainHeightSample(
-            neighbors.northWest,
-            neighbors.northWest ? neighbors.northWest->columns - 1 + columnX : columnX,
-            neighbors.northWest ? neighbors.northWest->rows - 1 + rowZ : rowZ,
-            heightSum,
-            sampleCount);
-    }
-    if (columnX >= terrain.columns - 1 && rowZ <= 0) {
-        TryAddTerrainHeightSample(
-            neighbors.northEast,
-            columnX - (terrain.columns - 1),
-            neighbors.northEast ? neighbors.northEast->rows - 1 + rowZ : rowZ,
-            heightSum,
-            sampleCount);
-    }
-    if (columnX <= 0 && rowZ >= terrain.rows - 1) {
-        TryAddTerrainHeightSample(
-            neighbors.southWest,
-            neighbors.southWest ? neighbors.southWest->columns - 1 + columnX : columnX,
-            rowZ - (terrain.rows - 1),
-            heightSum,
-            sampleCount);
-    }
-    if (columnX >= terrain.columns - 1 && rowZ >= terrain.rows - 1) {
-        TryAddTerrainHeightSample(
-            neighbors.southEast,
-            columnX - (terrain.columns - 1),
-            rowZ - (terrain.rows - 1),
-            heightSum,
-            sampleCount);
-    }
-
-    if (sampleCount > 0) {
-        return heightSum / static_cast<float>(sampleCount);
-    }
-
-    const int clampedX = std::clamp(columnX, 0, terrain.columns - 1);
-    const int clampedZ = std::clamp(rowZ, 0, terrain.rows - 1);
-    const size_t sampleIndex = static_cast<size_t>(clampedZ) * static_cast<size_t>(terrain.columns)
-                     + static_cast<size_t>(clampedX);
-    return terrain.heightData[sampleIndex] * terrain.maxHeight;
 }
 
 void InvalidatePreviewChunks(renderer::ResourceManager& resources,
@@ -216,48 +144,16 @@ const std::array<int, 2>* TerrainGridLookup::Find(EntityID entity) const
     return found == m_positions.end() ? nullptr : &found->second;
 }
 
-const TerrainGridComponent* FindActiveTerrainGrid(Scene& scene)
-{
-    // 親ごと無効化された Grid は使わない (有効な最初の 1 つ)。
-    for (const EntityID gridId : scene.GetEntities<TerrainGridComponent>()) {
-        const GameObject* gridObject = scene.GetGameObject(gridId);
-        if (!gridObject || !gridObject->activeInHierarchy()) {
-            continue;
-        }
-        return scene.GetComponent<TerrainGridComponent>(gridId);
-    }
-    return nullptr;
-}
-
 TerrainNeighbors ResolveTerrainNeighbors(
     Scene&                       scene,
     const TerrainGridLookup&     gridLookup,
     EntityID                     entity)
 {
-    TerrainNeighbors neighbors;
     const auto* position = gridLookup.Find(entity);
     if (!position) {
-        return neighbors;
+        return {};
     }
-    const auto [gridX, gridZ] = *position;
-
-    auto resolveNeighbor = [&](int neighborX, int neighborZ) -> const TerrainComponent* {
-        const EntityID neighbor = gridLookup.Grid()->GetCell(neighborX, neighborZ);
-        if (!scene.IsValid(neighbor)) {
-            return nullptr;
-        }
-        return scene.GetComponent<TerrainComponent>(neighbor);
-    };
-
-    neighbors.north     = resolveNeighbor(gridX,     gridZ - 1);
-    neighbors.south     = resolveNeighbor(gridX,     gridZ + 1);
-    neighbors.west      = resolveNeighbor(gridX - 1, gridZ);
-    neighbors.east      = resolveNeighbor(gridX + 1, gridZ);
-    neighbors.northWest = resolveNeighbor(gridX - 1, gridZ - 1);
-    neighbors.northEast = resolveNeighbor(gridX + 1, gridZ - 1);
-    neighbors.southWest = resolveNeighbor(gridX - 1, gridZ + 1);
-    neighbors.southEast = resolveNeighbor(gridX + 1, gridZ + 1);
-    return neighbors;
+    return terrain_height_detail::ResolveTerrainNeighborTiles(scene, *gridLookup.Grid(), (*position)[0], (*position)[1]);
 }
 
 /// @note 隣接タイルとの継ぎ目を含む高さを渡し、GPU の中央差分を CPU 側の計算と揃える。

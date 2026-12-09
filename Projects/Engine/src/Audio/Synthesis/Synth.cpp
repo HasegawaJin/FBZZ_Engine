@@ -8,7 +8,6 @@
 #include <cmath>
 #include <cstring>
 #include <initializer_list>
-#include <iterator>
 
 namespace fbzz::audio {
 namespace {
@@ -535,40 +534,39 @@ SynthAnalysis Analyze(const SynthSpec& spec)
     return analysis;
 }
 
-const char* WaveToString(SynthWave wave)
+namespace {
+
+/// @brief 添字が enum の値と一致する名前表から名前を引く。範囲外は fallbackIndex の名前。
+template <typename Enum, size_t COUNT>
+const char* EnumToName(Enum value, const char* const (&names)[COUNT], size_t fallbackIndex)
 {
-    const auto index = static_cast<size_t>(wave);
-    return index < std::size(kWaveNames) ? kWaveNames[index] : kWaveNames[1];
+    const auto index = static_cast<size_t>(value);
+    return index < COUNT ? names[index] : names[fallbackIndex];
 }
 
-SynthWave WaveFromString(const char* name, SynthWave fallback)
+/// @brief 名前表から enum を引く。null や未知の名前は fallback。
+template <typename Enum, size_t COUNT>
+Enum EnumFromName(const char* name, const char* const (&names)[COUNT], Enum fallback)
 {
     if (!name) {
         return fallback;
     }
-    for (size_t i = 0; i < std::size(kWaveNames); ++i)
-        if (std::strcmp(name, kWaveNames[i]) == 0) {
-            return static_cast<SynthWave>(i);
+    for (size_t i = 0; i < COUNT; ++i) {
+        if (std::strcmp(name, names[i]) == 0) {
+            return static_cast<Enum>(i);
         }
-    return fallback;
-}
-
-const char* PresetToString(SynthPreset preset)
-{
-    const auto index = static_cast<size_t>(preset);
-    return index < std::size(kPresetNames) ? kPresetNames[index] : kPresetNames[0];
-}
-
-SynthPreset PresetFromString(const char* name, SynthPreset fallback)
-{
-    if (!name) {
-        return fallback;
     }
-    for (size_t i = 0; i < std::size(kPresetNames); ++i)
-        if (std::strcmp(name, kPresetNames[i]) == 0) {
-            return static_cast<SynthPreset>(i);
-        }
     return fallback;
 }
+
+} // namespace
+
+const char* WaveToString(SynthWave wave) { return EnumToName(wave, kWaveNames, 1); }
+
+SynthWave WaveFromString(const char* name, SynthWave fallback) { return EnumFromName(name, kWaveNames, fallback); }
+
+const char* PresetToString(SynthPreset preset) { return EnumToName(preset, kPresetNames, 0); }
+
+SynthPreset PresetFromString(const char* name, SynthPreset fallback) { return EnumFromName(name, kPresetNames, fallback); }
 
 } // namespace fbzz::audio

@@ -4,6 +4,8 @@
 /// @date    2026-08-12
 #include <Engine/AI/BehaviorTreeTypes.hpp>
 
+#include <cstddef>
+
 namespace fbzz::ai {
 
 bool BTNodeIsComposite(BTNodeType type) noexcept
@@ -119,58 +121,33 @@ int BTNodeMaxChildren(BTNodeType type) noexcept
     return 0;
 }
 
+namespace {
+
+/// @brief 添字が enum の値と一致する名前表から名前を引く。範囲外は fallback。
+template <std::size_t COUNT>
+const char* NameFromTable(std::size_t index, const char* const (&names)[COUNT], const char* fallback) noexcept
+{
+    return index < COUNT ? names[index] : fallback;
+}
+
+} // namespace
+
 const char* BTStatusName(BTStatus status) noexcept
 {
-    switch (status) {
-    case BTStatus::Success:
-        return "Success";
-    case BTStatus::Failure:
-        return "Failure";
-    case BTStatus::Running:
-        return "Running";
-    default:
-        return "Unknown";
-    }
+    constexpr const char* NAMES[] = { "Success", "Failure", "Running" };
+    return NameFromTable(static_cast<std::size_t>(status), NAMES, "Unknown");
 }
 
 const char* BlackboardTypeName(BlackboardType type) noexcept
 {
-    switch (type) {
-    case BlackboardType::Bool:
-        return "Bool";
-    case BlackboardType::Int:
-        return "Int";
-    case BlackboardType::Float:
-        return "Float";
-    case BlackboardType::Vector3:
-        return "Vector3";
-    case BlackboardType::Entity:
-        return "Entity";
-    case BlackboardType::String:
-        return "String";
-    default:
-        return "Unknown";
-    }
+    constexpr const char* NAMES[] = { "Bool", "Int", "Float", "Vector3", "Entity", "String" };
+    return NameFromTable(static_cast<std::size_t>(type), NAMES, "Unknown");
 }
 
 const char* BTCompareOpName(BTCompareOp op) noexcept
 {
-    switch (op) {
-    case BTCompareOp::Equal:
-        return "==";
-    case BTCompareOp::NotEqual:
-        return "!=";
-    case BTCompareOp::Less:
-        return "<";
-    case BTCompareOp::LessEqual:
-        return "<=";
-    case BTCompareOp::Greater:
-        return ">";
-    case BTCompareOp::GreaterEqual:
-        return ">=";
-    default:
-        return "?";
-    }
+    constexpr const char* NAMES[] = { "==", "!=", "<", "<=", ">", ">=" };
+    return NameFromTable(static_cast<std::size_t>(op), NAMES, "?");
 }
 
 } // namespace fbzz::ai

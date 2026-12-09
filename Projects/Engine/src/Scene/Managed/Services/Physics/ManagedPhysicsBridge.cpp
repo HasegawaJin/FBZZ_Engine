@@ -244,30 +244,18 @@ GameObject* FindColliderOwner(Scene& scene, const physics::Collider* source)
     }
     return nullptr;
 }
+/// @note 先に見つかった形状の種類を採用する。検索の順序は型の並びのとおり。
+template<typename... T>
+GameObject* FindFirstColliderOwner(Scene& scene, const physics::Collider* source)
+{
+    GameObject* owner = nullptr;
+    ((owner = FindColliderOwner<T>(scene, source)) || ...);
+    return owner;
+}
 GameObject* FindQueryColliderOwner(Scene& scene, const physics::Collider* source)
 {
-    if (auto* object = FindColliderOwner<AabbColliderComponent>(scene,source)) {
-        return object;
-    }
-    if (auto* object = FindColliderOwner<BoxColliderComponent>(scene,source)) {
-        return object;
-    }
-    if (auto* object = FindColliderOwner<SphereColliderComponent>(scene,source)) {
-        return object;
-    }
-    if (auto* object = FindColliderOwner<CapsuleColliderComponent>(scene,source)) {
-        return object;
-    }
-    if (auto* object = FindColliderOwner<CylinderColliderComponent>(scene,source)) {
-        return object;
-    }
-    if (auto* object = FindColliderOwner<MeshColliderComponent>(scene,source)) {
-        return object;
-    }
-    if (auto* object = FindColliderOwner<ConvexHullColliderComponent>(scene,source)) {
-        return object;
-    }
-    return FindColliderOwner<TerrainColliderComponent>(scene,source);
+    return FindFirstColliderOwner<AabbColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent,
+        CylinderColliderComponent, MeshColliderComponent, ConvexHullColliderComponent, TerrainColliderComponent>(scene, source);
 }
 template<typename T>
 void CollectColliderOwners(Scene& scene, ColliderOwners& owners)

@@ -4,6 +4,7 @@
 /// @date    2026-11-21
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include "UIRendering.hpp"
+#include "../Extraction/Effects/EffectMaterialBinding.hpp"
 
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
@@ -248,40 +249,7 @@ void ApplyUIMaterialOverrides(renderer::ResourceManager& resources,
                               const UIImage& image,
                               renderer::DrawCall& drawCall)
 {
-    if (!image.materialTextureOverrides.empty()) {
-        const auto& slotNames = asset::kMaterialTextureSlotNames;
-        for (size_t slot = 0; slot < slotNames.size() && slot < drawCall.textures.size(); ++slot) {
-            const auto it = image.materialTextureOverrides.find(slotNames[slot]);
-            if (it == image.materialTextureOverrides.end() || it->second.empty()) {
-                continue;
-            }
-            if (const auto texture = asset::StreamedTextureResolver::Engine().ResolveGpu(resources, it->second); texture.IsValid()) {
-                drawCall.textures[slot] = texture;
-            }
-        }
-    }
-
-    if (image.materialParamOverrides.empty()) {
-        return;
-    }
-    if (!binding.overrideConstants.IsValid()) {
-        return;
-    }
-    if (binding.overrideScratch.size() != binding.material.paramData.size()) {
-        return;
-    }
-
-    // 共有マテリアルの値を土台に、この要素ぶんだけ重ねて別の cbuffer へ流す。
-    // 共有側の paramData は触らない (同じ .mat を使う他の要素へ波及する)。
-    std::memcpy(binding.overrideScratch.data(),
-                binding.material.paramData.data(),
-                binding.material.paramData.size());
-    asset::ApplyMaterialParamOverrides(image.materialParamOverrides,
-                                       binding.descriptor, binding.overrideScratch);
-    resources.Update(binding.overrideConstants,
-                     binding.overrideScratch.data(),
-                     static_cast<uint32_t>(binding.overrideScratch.size()));
-    drawCall.constantBuffers[renderer::cb::MATERIAL] = binding.overrideConstants;
+    ApplyMaterialOverrides(resources, binding, image.materialTextureOverrides, image.materialParamOverrides, drawCall);
 }
 
 /// @name フォントアトラス

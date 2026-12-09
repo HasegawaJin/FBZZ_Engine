@@ -418,54 +418,37 @@ void WriteAmountInto(toml::table& parent, const FluidAmount& amount)
     parent.insert("amount", std::move(table));
 }
 
-FluidSource ReadSource(NodeView view)
+/// @brief 動き (motion) と、あれば量 (amount) を持つ部品を読む。項目表 visit は部品ごとに違う。
+template <typename Part, typename Visit>
+Part ReadPart(NodeView view, Visit visit)
 {
-    FluidSource source;
-    ReadFields(view, source, VisitSource);
-    ReadMotion(view["motion"], source.motion);
-    ReadAmount(view["amount"], source.amount);
-    return source;
+    Part part;
+    ReadFields(view, part, visit);
+    ReadMotion(view["motion"], part.motion);
+    if constexpr (requires { part.amount; }) {
+        ReadAmount(view["amount"], part.amount);
+    }
+    return part;
 }
 
-toml::table WriteSource(const FluidSource& source)
+/// @brief ReadPart と同じキー・順序で部品を書く。
+template <typename Part, typename Visit>
+toml::table WritePart(const Part& part, Visit visit)
 {
-    toml::table table = WriteFields(source, VisitSource);
-    table.insert("motion", WriteMotion(source.motion));
-    WriteAmountInto(table, source.amount);
+    toml::table table = WriteFields(part, visit);
+    table.insert("motion", WriteMotion(part.motion));
+    if constexpr (requires { part.amount; }) {
+        WriteAmountInto(table, part.amount);
+    }
     return table;
 }
 
-FluidForce ReadForce(NodeView view)
-{
-    FluidForce force;
-    ReadFields(view, force, VisitForce);
-    ReadMotion(view["motion"], force.motion);
-    ReadAmount(view["amount"], force.amount);
-    return force;
-}
-
-toml::table WriteForce(const FluidForce& force)
-{
-    toml::table table = WriteFields(force, VisitForce);
-    table.insert("motion", WriteMotion(force.motion));
-    WriteAmountInto(table, force.amount);
-    return table;
-}
-
-FluidCollider ReadCollider(NodeView view)
-{
-    FluidCollider collider;
-    ReadFields(view, collider, VisitCollider);
-    ReadMotion(view["motion"], collider.motion);
-    return collider;
-}
-
-toml::table WriteCollider(const FluidCollider& collider)
-{
-    toml::table table = WriteFields(collider, VisitCollider);
-    table.insert("motion", WriteMotion(collider.motion));
-    return table;
-}
+FluidSource ReadSource(NodeView view) { return ReadPart<FluidSource>(view, VisitSource); }
+toml::table WriteSource(const FluidSource& source) { return WritePart(source, VisitSource); }
+FluidForce ReadForce(NodeView view) { return ReadPart<FluidForce>(view, VisitForce); }
+toml::table WriteForce(const FluidForce& force) { return WritePart(force, VisitForce); }
+FluidCollider ReadCollider(NodeView view) { return ReadPart<FluidCollider>(view, VisitCollider); }
+toml::table WriteCollider(const FluidCollider& collider) { return WritePart(collider, VisitCollider); }
 
 /// @name version 1 からの移行
 

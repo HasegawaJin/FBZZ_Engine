@@ -61,48 +61,6 @@ bool WarnDecalMaterialOnce(const std::string& path)
     return s_warnedDecalMaterials.insert(path).second;
 }
 
-
-void ApplyDecalMaterialOverrides(renderer::ResourceManager& resources,
-                                 DecalMaterialBinding& binding,
-                                 const DecalComponent& decal,
-                                 renderer::DrawCall& call, std::vector<uint8_t>& parameters)
-{
-    if (!decal.materialTextureOverrides.empty()) {
-        const auto& slotNames = asset::kMaterialTextureSlotNames;
-        for (size_t slot = 0; slot < slotNames.size() && slot < call.textures.size(); ++slot) {
-            const auto it = decal.materialTextureOverrides.find(slotNames[slot]);
-            if (it == decal.materialTextureOverrides.end() || it->second.empty()) {
-                continue;
-            }
-            if (const auto texture = asset::StreamedTextureResolver::Engine().ResolveGpu(resources, it->second);
-                texture.IsValid()) {
-                call.textures[slot] = texture;
-            }
-        }
-    }
-
-    if (decal.materialParamOverrides.empty()) {
-        return;
-    }
-    if (!binding.overrideConstants.IsValid()) {
-        return;
-    }
-    if (binding.overrideScratch.size() != binding.material.paramData.size()) {
-        return;
-    }
-
-    // 共有側の paramData は触らない — 触ると同じ .mat を使う他のデカールへ波及する。
-    std::memcpy(binding.overrideScratch.data(),
-                binding.material.paramData.data(),
-                binding.material.paramData.size());
-    asset::ApplyMaterialParamOverrides(decal.materialParamOverrides,
-                                       binding.descriptor, binding.overrideScratch);
-    resources.Update(binding.overrideConstants,
-                     binding.overrideScratch.data(),
-                     static_cast<uint32_t>(binding.overrideScratch.size()));
-    call.constantBuffers[renderer::cb::MATERIAL] = binding.overrideConstants;
-}
-
 } // namespace
 
 /// @note materialPath から描画に要るものを揃える。解決できない場合は組み込み経路へ落とす。
@@ -192,7 +150,7 @@ void BindCustomDecalMaterial(renderer::ResourceManager& resources, DecalMaterial
             drawCall.textures[textureSlot] = binding.material.textures[textureSlot];
         }
     input.customMaterial = true;
-    ApplyDecalMaterialOverrides(resources, binding, decal, drawCall, input.materialParameters);
+    ApplyMaterialOverrides(resources, binding, decal.materialTextureOverrides, decal.materialParamOverrides, drawCall);
 }
 
 void BindBuiltInDecalMaterial(renderer::ResourceManager& resources, const renderer::RenderPassHandles& handles,

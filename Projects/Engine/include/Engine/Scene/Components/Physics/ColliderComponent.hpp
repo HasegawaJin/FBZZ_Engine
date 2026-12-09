@@ -77,17 +77,8 @@ struct ColliderComponent {
     /// @return 自身への参照。
     ColliderComponent& operator=(const ColliderComponent& o)
     {
-        if (this != &o) {
-            collider            = nullptr;
-            colliderHandle      = {};
-            material            = o.material;
-            physicsMaterialPath = o.physicsMaterialPath;
-            center              = o.center;
-            isTrigger           = o.isTrigger;
-            enabled             = o.enabled;
-            attachToParentBody  = o.attachToParentBody;
-        }
-        return *this;
+        // コピーコンストラクターが作る «Collider と登録ハンドルを持たない複製» をムーブ代入で受ける。
+        return *this = ColliderComponent(o);
     }
     /// @brief 別のコンポーネントの内容を引き取る。
     ColliderComponent(ColliderComponent&&)            = default;

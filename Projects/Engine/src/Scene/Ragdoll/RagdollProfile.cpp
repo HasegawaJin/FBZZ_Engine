@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <initializer_list>
 
 namespace fbzz::scene {
 
@@ -78,6 +79,30 @@ RagdollServo Servo(float torqueScale, float sagDegrees, float damping)
     return servo;
 }
 
+/// @brief 骨の物理設定を 1 か所で組み立てる。
+RagdollBoneSettings MakeSettings(float radiusRatio, float radiusMin, float density,
+                                 const physics::XPBDJointLimits& limits, const RagdollServo& servo)
+{
+    RagdollBoneSettings settings;
+    settings.radiusRatio = radiusRatio;
+    settings.radiusMin   = radiusMin;
+    settings.density     = density;
+    settings.limits      = limits;
+    settings.servo       = servo;
+    return settings;
+}
+
+/// @brief patterns の名前それぞれに同じ設定の規則を追加する。
+void AddRules(RagdollProfile& profile, std::initializer_list<const char*> patterns, const RagdollBoneSettings& settings)
+{
+    for (const char* pattern : patterns) {
+        RagdollProfile::Rule rule;
+        rule.pattern  = pattern;
+        rule.settings = settings;
+        profile.rules.push_back(rule);
+    }
+}
+
 } // namespace
 
 bool RagdollProfile::IsExcluded(std::string_view boneName) const
@@ -141,91 +166,33 @@ RagdollProfile RagdollProfile::Mech()
     // 中空構造のため密度は 400: 中身の詰まった鋼材 (7800) で見積もると Boss_01 が 70 トンを
     // 超え、瓦礫を «弾く» が «消し飛ばす» になる。質量は倒れる速さには効かない (重力も同じ
     // だけ増えるため) が、接触で相手へ返す力積には効くので、見た目の大きさに対して妥当な桁へ置く。
-    profile.fallback.radiusRatio = 0.16f;
-    profile.fallback.radiusMin   = 0.04f;
-    profile.fallback.density     = 400.0f;
-    profile.fallback.limits      = Ball(18.0f, 5.0f);
-    profile.fallback.servo       = Servo(2.0f, 3.0f, 45.0f);
+    profile.fallback = MakeSettings(0.16f, 0.04f, 400.0f, Ball(18.0f, 5.0f), Servo(2.0f, 3.0f, 45.0f));
 
     // 胴は関節ではなく «塊»。ほとんど動かず、桁違いに粘る。人型の骨格は Spine、
     // 四足やロボットは Body と名付けるため両方を列挙する: Boss_01 は Body で、spine だけを
     // 見ていた頃は胴が fallback の細い棒になり、«塊» のつもりで書いた半径もトルクも
     // 1 度も使われていなかった。
-    for (const char* torso : { "spine", "body", "torso", "chest", "pelvis" }) {
-        Rule rule;
-        rule.pattern              = torso;
-        rule.settings.radiusRatio = 0.70f;
-        rule.settings.radiusMin   = 0.10f;
-        rule.settings.density     = 400.0f;
-        rule.settings.limits      = Ball(6.0f, 3.0f);
-        rule.settings.servo       = Servo(6.0f, 0.5f, 60.0f);
-        profile.rules.push_back(rule);
-    }
+    AddRules(profile, { "spine", "body", "torso", "chest", "pelvis" }, MakeSettings(0.70f, 0.10f, 400.0f, Ball(6.0f, 3.0f), Servo(6.0f, 0.5f, 60.0f)));
 
     // 胴から生えた突起 (砲身・タレット)。関節としてはほぼ動かない。
-    for (const char* mount : { "core", "muzzle", "barrel", "turret" }) {
-        Rule rule;
-        rule.pattern              = mount;
-        rule.settings.radiusRatio = 0.38f;
-        rule.settings.radiusMin   = 0.06f;
-        rule.settings.density     = 400.0f;
-        rule.settings.limits      = Ball(4.0f, 2.0f);
-        rule.settings.servo       = Servo(6.0f, 0.5f, 60.0f);
-        profile.rules.push_back(rule);
-    }
+    AddRules(profile, { "core", "muzzle", "barrel", "turret" }, MakeSettings(0.38f, 0.06f, 400.0f, Ball(4.0f, 2.0f), Servo(6.0f, 0.5f, 60.0f)));
 
     // 膝は前へしか曲がらない。逆に折れないことが «機械に見える» の中心。関節フレームの
     // Z 軸は骨の向きから作るため «前» がどちら側かは FBX のボーン軸で決まり、符号が逆だと
     // «曲がるべき方向に 0°» になって脚が棒のまま倒れる。Overlays > Ragdoll で錐を見て、
     // 開いている側が曲がるべき側か確かめ、逆なら min/max を入れ替えること。
-    for (const char* knee : { "knee", "shin", "calf" }) {
-        Rule rule;
-        rule.pattern              = knee;
-        rule.settings.radiusRatio = 0.14f;
-        rule.settings.radiusMin   = 0.04f;
-        rule.settings.density     = 450.0f;
-        rule.settings.limits      = Hinge(0.0f, 105.0f);
-        rule.settings.servo       = Servo(2.5f, 2.0f, 45.0f);
-        profile.rules.push_back(rule);
-    }
+    AddRules(profile, { "knee", "shin", "calf" }, MakeSettings(0.14f, 0.04f, 450.0f, Hinge(0.0f, 105.0f), Servo(2.5f, 2.0f, 45.0f)));
 
     // 飛節 (四足の後肢で踵にあたる関節)。膝と同じ蝶番だが**逆向きに**曲がる。
     // Hock → Foot が接地する節。ここが先に力負けすると «踏ん張り切れずに崩れる» が出る。
-    for (const char* hock : { "hock", "hough" }) {
-        Rule rule;
-        rule.pattern              = hock;
-        rule.settings.radiusRatio = 0.16f;
-        rule.settings.radiusMin   = 0.04f;
-        rule.settings.density     = 450.0f;
-        rule.settings.limits      = Hinge(-105.0f, 0.0f);
-        rule.settings.servo       = Servo(1.8f, 3.0f, 40.0f);
-        profile.rules.push_back(rule);
-    }
+    AddRules(profile, { "hock", "hough" }, MakeSettings(0.16f, 0.04f, 450.0f, Hinge(-105.0f, 0.0f), Servo(1.8f, 3.0f, 40.0f)));
 
     // 股関節。踏ん張る側なので出力を高くする。Yaw は脚の付け根のヨー軸で、
     // 節が短いぶん «付け根の球» になる。
-    for (const char* thigh : { "thigh", "hip", "upperleg", "yaw" }) {
-        Rule rule;
-        rule.pattern              = thigh;
-        rule.settings.radiusRatio = 0.25f;
-        rule.settings.radiusMin   = 0.05f;
-        rule.settings.density     = 450.0f;
-        rule.settings.limits      = Ball(35.0f, 8.0f);
-        rule.settings.servo       = Servo(3.0f, 2.0f, 50.0f);
-        profile.rules.push_back(rule);
-    }
+    AddRules(profile, { "thigh", "hip", "upperleg", "yaw" }, MakeSettings(0.25f, 0.05f, 450.0f, Ball(35.0f, 8.0f), Servo(3.0f, 2.0f, 50.0f)));
 
     // 足首。可動域が狭い。
-    for (const char* foot : { "foot", "ankle" }) {
-        Rule rule;
-        rule.pattern              = foot;
-        rule.settings.radiusRatio = 0.35f;
-        rule.settings.radiusMin   = 0.05f;
-        rule.settings.density     = 450.0f;
-        rule.settings.limits      = Ball(22.0f, 6.0f);
-        rule.settings.servo       = Servo(1.5f, 3.0f, 40.0f);
-        profile.rules.push_back(rule);
-    }
+    AddRules(profile, { "foot", "ankle" }, MakeSettings(0.35f, 0.05f, 450.0f, Ball(22.0f, 6.0f), Servo(1.5f, 3.0f, 40.0f)));
 
     return profile;
 }
@@ -244,62 +211,18 @@ RagdollProfile RagdollProfile::Humanoid()
     };
 
     // 人体の平均密度は水と同じくらい。
-    profile.fallback.radiusRatio = 0.18f;
-    profile.fallback.radiusMin   = 0.02f;
-    profile.fallback.density     = 1000.0f;
-    profile.fallback.limits      = Ball(45.0f, 25.0f);
-    profile.fallback.servo       = Servo(1.2f, 10.0f, 8.0f);
+    profile.fallback = MakeSettings(0.18f, 0.02f, 1000.0f, Ball(45.0f, 25.0f), Servo(1.2f, 10.0f, 8.0f));
 
     // Mech と同じ理由で名前を並べる。人型でも腰は Hips / Pelvis と名付けられる方が多い。
-    for (const char* torso : { "spine", "hips", "pelvis", "chest", "torso" }) {
-        Rule rule;
-        rule.pattern              = torso;
-        rule.settings.radiusRatio = 0.50f;
-        rule.settings.radiusMin   = 0.06f;
-        rule.settings.density     = 1000.0f;
-        rule.settings.limits      = Ball(25.0f, 20.0f);
-        rule.settings.servo       = Servo(2.0f, 8.0f, 10.0f);
-        profile.rules.push_back(rule);
-    }
+    AddRules(profile, { "spine", "hips", "pelvis", "chest", "torso" }, MakeSettings(0.50f, 0.06f, 1000.0f, Ball(25.0f, 20.0f), Servo(2.0f, 8.0f, 10.0f)));
 
-    for (const char* knee : { "knee", "shin", "calf", "elbow", "forearm" }) {
-        Rule rule;
-        rule.pattern              = knee;
-        rule.settings.radiusRatio = 0.18f;
-        rule.settings.radiusMin   = 0.02f;
-        rule.settings.limits      = Hinge(0.0f, 140.0f, 8.0f);
-        rule.settings.servo       = Servo(1.0f, 12.0f, 8.0f);
-        profile.rules.push_back(rule);
-    }
+    AddRules(profile, { "knee", "shin", "calf", "elbow", "forearm" }, MakeSettings(0.18f, 0.02f, 900.0f, Hinge(0.0f, 140.0f, 8.0f), Servo(1.0f, 12.0f, 8.0f)));
 
-    for (const char* ball : { "thigh", "upperleg", "shoulder", "upperarm", "arm" }) {
-        Rule rule;
-        rule.pattern              = ball;
-        rule.settings.radiusRatio = 0.20f;
-        rule.settings.radiusMin   = 0.03f;
-        rule.settings.limits      = Ball(70.0f, 40.0f);
-        rule.settings.servo       = Servo(1.2f, 10.0f, 8.0f);
-        profile.rules.push_back(rule);
-    }
+    AddRules(profile, { "thigh", "upperleg", "shoulder", "upperarm", "arm" }, MakeSettings(0.20f, 0.03f, 900.0f, Ball(70.0f, 40.0f), Servo(1.2f, 10.0f, 8.0f)));
 
-    for (const char* wrist : { "hand", "wrist" }) {
-        Rule rule;
-        rule.pattern = wrist;
-        rule.settings.radiusRatio = 0.28f;
-        rule.settings.radiusMin = 0.02f;
-        rule.settings.density = 1000.0f;
-        rule.settings.limits = Ball(35.0f, 20.0f);
-        rule.settings.servo = Servo(1.0f, 12.0f, 8.0f);
-        profile.rules.push_back(rule);
-    }
+    AddRules(profile, { "hand", "wrist" }, MakeSettings(0.28f, 0.02f, 1000.0f, Ball(35.0f, 20.0f), Servo(1.0f, 12.0f, 8.0f)));
 
-    Rule head;
-    head.pattern              = "head";
-    head.settings.radiusRatio = 0.50f;
-    head.settings.radiusMin   = 0.06f;
-    head.settings.limits      = Ball(40.0f, 45.0f);
-    head.settings.servo       = Servo(1.2f, 12.0f, 6.0f);
-    profile.rules.push_back(head);
+    AddRules(profile, { "head" }, MakeSettings(0.50f, 0.06f, 900.0f, Ball(40.0f, 45.0f), Servo(1.2f, 12.0f, 6.0f)));
 
     return profile;
 }

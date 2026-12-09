@@ -22,11 +22,10 @@
 namespace fbzz::scene::managed_detail {
 namespace {
 
-/// @brief selector が操作する widget の Component が、対象に付いているかを返す。
-/// @param[in] target 対象のオブジェクト。
+/// @brief selector が操作する 1 種類の widget の Component の種類を返す。
 /// @param[in] selector UI サービスの selector。
-/// @return 付いていれば true。特定の widget に結び付かない selector は、どれかの widget が付いていれば true。
-bool HasWidgetFor(GameObject& target, UISelector selector)
+/// @return 1 種類の widget だけを操作する selector はその種類、それ以外は 0。
+uint32_t WidgetKindOf(UISelector selector)
 {
     switch (selector) {
     // Button の selector。
@@ -38,7 +37,7 @@ bool HasWidgetFor(GameObject& target, UISelector selector)
     case UISelector::IS_INTERACTABLE:
     case UISelector::GET_BUTTON_PHASE:
     case UISelector::SET_BUTTON_INTERACTABLE:
-        return target.GetComponent<UIButton>() != nullptr;
+        return static_cast<uint32_t>(ManagedNativeComponentKind::UI_BUTTON);
     // Image の selector。
     case UISelector::IS_IMAGE_ENABLED:
     case UISelector::GET_IMAGE_FILL_AMOUNT:
@@ -48,7 +47,7 @@ bool HasWidgetFor(GameObject& target, UISelector selector)
     case UISelector::SET_IMAGE_TEXTURE:
     case UISelector::SET_IMAGE_FILL_AMOUNT:
     case UISelector::SET_IMAGE_ENABLED:
-        return target.GetComponent<UIImage>() != nullptr;
+        return static_cast<uint32_t>(ManagedNativeComponentKind::UI_IMAGE);
     // Text の selector。
     case UISelector::IS_TEXT_ENABLED:
     case UISelector::GET_TEXT:
@@ -59,33 +58,33 @@ bool HasWidgetFor(GameObject& target, UISelector selector)
     case UISelector::SET_VISIBLE_CHARACTERS:
     case UISelector::GET_VISIBLE_CHARACTERS:
     case UISelector::GET_CHARACTER_COUNT:
-        return target.GetComponent<UIText>() != nullptr;
+        return static_cast<uint32_t>(ManagedNativeComponentKind::UI_TEXT);
     // Canvas の selector。
     case UISelector::SET_CANVAS_SORT_ORDER:
     case UISelector::GET_CANVAS_DEPTH_MODE:
     case UISelector::SET_CANVAS_DEPTH_MODE:
     case UISelector::GET_CANVAS_SURFACE_OFFSET:
     case UISelector::SET_CANVAS_SURFACE_OFFSET:
-        return target.GetComponent<UICanvas>() != nullptr;
+        return static_cast<uint32_t>(ManagedNativeComponentKind::UI_CANVAS);
     // Slider の selector。
     case UISelector::GET_SLIDER_VALUE:
     case UISelector::SET_SLIDER_VALUE:
     case UISelector::WAS_SLIDER_CHANGED:
     case UISelector::SET_SLIDER_RANGE:
     case UISelector::SET_SLIDER_INTERACTABLE:
-        return target.GetComponent<UISlider>() != nullptr;
+        return static_cast<uint32_t>(ManagedNativeComponentKind::UI_SLIDER);
     // Toggle の selector。
     case UISelector::IS_TOGGLE_ON:
     case UISelector::SET_TOGGLE_ON:
     case UISelector::WAS_TOGGLE_CHANGED:
     case UISelector::SET_TOGGLE_INTERACTABLE:
-        return target.GetComponent<UIToggle>() != nullptr;
+        return static_cast<uint32_t>(ManagedNativeComponentKind::UI_TOGGLE);
     // ScrollView の selector。
     case UISelector::GET_SCROLL_POSITION:
     case UISelector::SET_SCROLL_POSITION:
     case UISelector::SET_SCROLL_CONTENT_SIZE:
     case UISelector::WAS_SCROLL_CHANGED:
-        return target.GetComponent<UIScrollView>() != nullptr;
+        return static_cast<uint32_t>(ManagedNativeComponentKind::UI_SCROLL_VIEW);
     // InputField の selector。
     case UISelector::GET_FIELD_TEXT:
     case UISelector::SET_FIELD_TEXT:
@@ -93,104 +92,19 @@ bool HasWidgetFor(GameObject& target, UISelector selector)
     case UISelector::WAS_SUBMITTED:
     case UISelector::IS_FIELD_FOCUSED:
     case UISelector::SET_FIELD_FOCUSED:
-        return target.GetComponent<UIInputField>() != nullptr;
+        return static_cast<uint32_t>(ManagedNativeComponentKind::UI_TEXT_FIELD);
     // CanvasGroup の selector。
     case UISelector::GET_GROUP_ALPHA:
     case UISelector::SET_GROUP_ALPHA:
     case UISelector::SET_GROUP_INTERACTABLE:
     case UISelector::SET_GROUP_BLOCKS_RAYCASTS:
-        return target.GetComponent<UICanvasGroup>() != nullptr;
-    // ドラッグ元の selector。
-    case UISelector::IS_DRAGGING:
-    case UISelector::WAS_DROPPED:
-    case UISelector::GET_DROP_TARGET:
-        return target.GetComponent<UIDragSource>() != nullptr;
-    // ドロップ先の selector。
-    case UISelector::WAS_RECEIVED:
-    case UISelector::GET_RECEIVED_FROM:
-    case UISelector::GET_RECEIVED_PAYLOAD:
-    case UISelector::IS_DROP_HOVERED:
-        return target.GetComponent<UIDropTarget>() != nullptr;
-    // どの widget にも結び付かない selector は、どれかの widget が付いていれば通す。
-    default:
-        return target.GetComponent<UIButton>() || target.GetComponent<UIImage>() || target.GetComponent<UIText>()
-            || target.GetComponent<UICanvas>() || target.GetComponent<UISlider>() || target.GetComponent<UIToggle>()
-            || target.GetComponent<UIScrollView>() || target.GetComponent<UIInputField>() || target.GetComponent<UICanvasGroup>()
-            || target.GetComponent<UIDragSource>() || target.GetComponent<UIDropTarget>();
-    }
-}
-
-/// @brief selector が操作する widget の Component の種類を返す。
-/// @param[in] selector UI サービスの selector。
-/// @return 1 種類の widget だけを操作する selector はその種類、それ以外は 0。
-uint32_t SingleWidgetKind(UISelector selector)
-{
-    switch (selector) {
-    case UISelector::WAS_CLICKED:
-    case UISelector::WAS_HOVER_ENTER:
-    case UISelector::WAS_HOVER_EXIT:
-    case UISelector::IS_HOVERED:
-    case UISelector::IS_PRESSED:
-    case UISelector::IS_INTERACTABLE:
-    case UISelector::GET_BUTTON_PHASE:
-    case UISelector::SET_BUTTON_INTERACTABLE:
-        return static_cast<uint32_t>(ManagedNativeComponentKind::UI_BUTTON);
-    case UISelector::IS_IMAGE_ENABLED:
-    case UISelector::GET_IMAGE_FILL_AMOUNT:
-    case UISelector::GET_IMAGE_COLOR:
-    case UISelector::SET_IMAGE_COLOR:
-    case UISelector::SET_IMAGE_SPRITE_RECT:
-    case UISelector::SET_IMAGE_TEXTURE:
-    case UISelector::SET_IMAGE_FILL_AMOUNT:
-    case UISelector::SET_IMAGE_ENABLED:
-        return static_cast<uint32_t>(ManagedNativeComponentKind::UI_IMAGE);
-    case UISelector::IS_TEXT_ENABLED:
-    case UISelector::GET_TEXT:
-    case UISelector::GET_TEXT_COLOR:
-    case UISelector::SET_TEXT:
-    case UISelector::SET_TEXT_COLOR:
-    case UISelector::SET_TEXT_ENABLED:
-    case UISelector::SET_VISIBLE_CHARACTERS:
-    case UISelector::GET_VISIBLE_CHARACTERS:
-    case UISelector::GET_CHARACTER_COUNT:
-        return static_cast<uint32_t>(ManagedNativeComponentKind::UI_TEXT);
-    case UISelector::GET_CANVAS_DEPTH_MODE:
-    case UISelector::SET_CANVAS_DEPTH_MODE:
-    case UISelector::GET_CANVAS_SURFACE_OFFSET:
-    case UISelector::SET_CANVAS_SURFACE_OFFSET:
-        return static_cast<uint32_t>(ManagedNativeComponentKind::UI_CANVAS);
-    case UISelector::GET_SLIDER_VALUE:
-    case UISelector::SET_SLIDER_VALUE:
-    case UISelector::WAS_SLIDER_CHANGED:
-    case UISelector::SET_SLIDER_RANGE:
-    case UISelector::SET_SLIDER_INTERACTABLE:
-        return static_cast<uint32_t>(ManagedNativeComponentKind::UI_SLIDER);
-    case UISelector::IS_TOGGLE_ON:
-    case UISelector::SET_TOGGLE_ON:
-    case UISelector::WAS_TOGGLE_CHANGED:
-    case UISelector::SET_TOGGLE_INTERACTABLE:
-        return static_cast<uint32_t>(ManagedNativeComponentKind::UI_TOGGLE);
-    case UISelector::GET_SCROLL_POSITION:
-    case UISelector::SET_SCROLL_POSITION:
-    case UISelector::SET_SCROLL_CONTENT_SIZE:
-    case UISelector::WAS_SCROLL_CHANGED:
-        return static_cast<uint32_t>(ManagedNativeComponentKind::UI_SCROLL_VIEW);
-    case UISelector::GET_FIELD_TEXT:
-    case UISelector::SET_FIELD_TEXT:
-    case UISelector::WAS_FIELD_CHANGED:
-    case UISelector::WAS_SUBMITTED:
-    case UISelector::IS_FIELD_FOCUSED:
-    case UISelector::SET_FIELD_FOCUSED:
-        return static_cast<uint32_t>(ManagedNativeComponentKind::UI_TEXT_FIELD);
-    case UISelector::GET_GROUP_ALPHA:
-    case UISelector::SET_GROUP_ALPHA:
-    case UISelector::SET_GROUP_INTERACTABLE:
-    case UISelector::SET_GROUP_BLOCKS_RAYCASTS:
         return static_cast<uint32_t>(ManagedNativeComponentKind::UI_CANVAS_GROUP);
+    // ドラッグ元 の selector。
     case UISelector::IS_DRAGGING:
     case UISelector::WAS_DROPPED:
     case UISelector::GET_DROP_TARGET:
         return static_cast<uint32_t>(ManagedNativeComponentKind::UI_DRAGGABLE);
+    // ドロップ先 の selector。
     case UISelector::WAS_RECEIVED:
     case UISelector::GET_RECEIVED_FROM:
     case UISelector::GET_RECEIVED_PAYLOAD:
@@ -199,6 +113,58 @@ uint32_t SingleWidgetKind(UISelector selector)
     default:
         return 0;
     }
+}
+
+/// @brief 指定した種類の widget の Component が、対象に付いているかを返す。
+/// @param[in] target 対象のオブジェクト。
+/// @param[in] kind widget の Component の種類 (UI_BUTTON など)。
+/// @return 付いていれば true。
+bool HasWidgetKind(GameObject& target, ManagedNativeComponentKind kind)
+{
+    switch (kind) {
+    case ManagedNativeComponentKind::UI_BUTTON:
+        return target.GetComponent<UIButton>() != nullptr;
+    case ManagedNativeComponentKind::UI_IMAGE:
+        return target.GetComponent<UIImage>() != nullptr;
+    case ManagedNativeComponentKind::UI_TEXT:
+        return target.GetComponent<UIText>() != nullptr;
+    case ManagedNativeComponentKind::UI_CANVAS:
+        return target.GetComponent<UICanvas>() != nullptr;
+    case ManagedNativeComponentKind::UI_SLIDER:
+        return target.GetComponent<UISlider>() != nullptr;
+    case ManagedNativeComponentKind::UI_TOGGLE:
+        return target.GetComponent<UIToggle>() != nullptr;
+    case ManagedNativeComponentKind::UI_SCROLL_VIEW:
+        return target.GetComponent<UIScrollView>() != nullptr;
+    case ManagedNativeComponentKind::UI_TEXT_FIELD:
+        return target.GetComponent<UIInputField>() != nullptr;
+    case ManagedNativeComponentKind::UI_CANVAS_GROUP:
+        return target.GetComponent<UICanvasGroup>() != nullptr;
+    case ManagedNativeComponentKind::UI_DRAGGABLE:
+        return target.GetComponent<UIDragSource>() != nullptr;
+    case ManagedNativeComponentKind::UI_DROP_TARGET:
+        return target.GetComponent<UIDropTarget>() != nullptr;
+    default:
+        return false;
+    }
+}
+
+/// @brief selector が操作する widget の Component が、対象に付いているかを返す。
+/// @param[in] target 対象のオブジェクト。
+/// @param[in] selector UI サービスの selector。
+/// @return 付いていれば true。特定の widget に結び付かない selector は、どれかの widget が付いていれば true。
+bool HasWidgetFor(GameObject& target, UISelector selector)
+{
+    const uint32_t kind = WidgetKindOf(selector);
+    if (kind) {
+        return HasWidgetKind(target, static_cast<ManagedNativeComponentKind>(kind));
+    }
+    constexpr ManagedNativeComponentKind WIDGET_KINDS[] = {ManagedNativeComponentKind::UI_BUTTON, ManagedNativeComponentKind::UI_IMAGE,
+        ManagedNativeComponentKind::UI_TEXT, ManagedNativeComponentKind::UI_CANVAS, ManagedNativeComponentKind::UI_SLIDER,
+        ManagedNativeComponentKind::UI_TOGGLE, ManagedNativeComponentKind::UI_SCROLL_VIEW, ManagedNativeComponentKind::UI_TEXT_FIELD,
+        ManagedNativeComponentKind::UI_CANVAS_GROUP, ManagedNativeComponentKind::UI_DRAGGABLE, ManagedNativeComponentKind::UI_DROP_TARGET};
+    // どの widget にも結び付かない selector は、どれかの widget が付いていれば通す。
+    return std::any_of(std::begin(WIDGET_KINDS), std::end(WIDGET_KINDS), [&](ManagedNativeComponentKind each) { return HasWidgetKind(target, each); });
 }
 
 /// @brief 親をたどって最初に見つかる UICanvas が、削除予約中かどうかを返す。
@@ -485,7 +451,7 @@ bool IsManagedUiServicePendingRemoval(Scene& scene, GameObject& target, uint32_t
 {
     const auto selector = static_cast<UISelector>(selectorNumber);
     // 1 種類の widget だけを操作する selector は、その Component の削除予約だけを見る。
-    const uint32_t kind = SingleWidgetKind(selector);
+    const uint32_t kind = selector == UISelector::SET_CANVAS_SORT_ORDER ? 0u : WidgetKindOf(selector);
     if (kind) {
         return ManagedObjectControls::IsPendingComponentRemoval(target, kind);
     }

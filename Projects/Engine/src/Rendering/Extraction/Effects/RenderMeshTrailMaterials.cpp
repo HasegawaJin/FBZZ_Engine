@@ -5,6 +5,7 @@
 
 #include "RenderMeshTrailExtraction.hpp"
 #include <Engine/Rendering/Extraction/Effects/RenderMeshTrailExtractor.hpp>
+#include "EffectMaterialBinding.hpp"
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
@@ -212,33 +213,8 @@ void PrepareMeshTrailAppearance(MeshTrailComponent& trail, renderer::ResourceMan
         trail.meshTrailCB = resources.Buffers().CreateConstant(sizeof(MeshTrailCB));
     }
 
-    // materialPath が設定されている場合: .mat の albedo テクスチャと doubleSided を優先する。
-    trail.texture = resources.Textures().GetWhite();
-    if (!trail.materialPath.empty()) {
-        const bool materialChanged = (trail.loadedMaterialPath != trail.materialPath);
-        if (materialChanged) {
-            trail.loadedMaterialPath = trail.materialPath;
-            trail.loadedTexturePath.clear();
-        }
-        const auto materialHandle = asset::AssetManager::Load<asset::MaterialAsset>(trail.materialPath);
-        if (const auto materialSnapshot = asset::ReadMaterialAuthoring(materialHandle); materialSnapshot) {
-            const auto* authoring = &materialSnapshot->Data();
-            const auto it = authoring->textures.find("albedo");
-            const std::string& albedoPath = (it != authoring->textures.end()) ? it->second : std::string{};
-            {
-                if (albedoPath.empty()) {
-                    trail.texture = resources.Textures().GetWhite();
-                } else {
-                    trail.texture = asset::StreamedTextureResolver::Engine().ResolveGpu(resources, albedoPath);
-                }
-                trail.loadedTexturePath = albedoPath;
-            }
-            trail.doubleSided = authoring->doubleSided;
-        }
-    } else {
-        // 共有の 1 枚を借りる。実体ごとに作ると、その実体が畳まれたぶんだけ GPU に残る。
-        trail.texture = resources.Textures().GetWhite();
-        trail.loadedTexturePath.clear();
+    if (const auto doubleSided = ResolveTrailMaterialTexture(trail, resources)) {
+        trail.doubleSided = *doubleSided;
     }
 }
 

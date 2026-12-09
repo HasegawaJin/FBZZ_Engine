@@ -8,7 +8,9 @@
 #include <cstdint>
 #include <span>
 
-namespace fbzz::scene::managed_detail {
+namespace fbzz::scene {
+class GameObject;
+namespace managed_detail {
 
 /// @brief selector が状態を変えるかどうか。ManagedBridgeRequest::flags の読み取りビットと一致しなければならない。
 enum class ManagedSelectorAccess : uint8_t {
@@ -77,4 +79,18 @@ FBZZ_ENGINE_API bool IsManagedSelectorScopeAllowed(ManagedSelectorScope scope, b
 /// @return 宣言が無い・読み取りの区別が違う場合は INVALID_ARGUMENT、実行条件を満たさない場合は INVALID_SCOPE、通れば OK。
 FBZZ_ENGINE_API ManagedBridgeStatus CheckManagedSelector(const ManagedBridgeRequest& request, bool read, bool fixedUpdate);
 
+
+/// @brief コンポーネント系サービスの入口を検査する。対象の Component の有無と削除予約、引数の形、selector の属性の順に調べる。
+/// @param[in] target 対象のオブジェクト。
+/// @param[in] kind 対象の Component の種類 (ManagedNativeComponentKind の値)。
+/// @param[in] hasComponent 対象に Component が付いているなら true。
+/// @param[in] badArguments 引数の形が契約に合わないなら true。
+/// @param[in] request 検査する要求。
+/// @param[in] read 要求の flags が読み取りを示すなら true。
+/// @param[in] fixedUpdate 固定更新の中の呼び出しなら true。
+/// @return Component が無いか削除予約中なら NOT_FOUND、引数の形が悪ければ INVALID_ARGUMENT、そのほかは CheckManagedSelector の結果。
+FBZZ_ENGINE_API ManagedBridgeStatus EnterManagedComponentService(const GameObject& target, uint32_t kind, bool hasComponent,
+    bool badArguments, const ManagedBridgeRequest& request, bool read, bool fixedUpdate);
+
+}
 }

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "ManagedServiceSelectors.hpp"
+#include "../Objects/ManagedObjectControls.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <iterator>
 
@@ -76,6 +77,18 @@ ManagedBridgeStatus CheckManagedSelector(const ManagedBridgeRequest& request, bo
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
     return ManagedBridgeStatus::OK;
+}
+
+ManagedBridgeStatus EnterManagedComponentService(const GameObject& target, uint32_t kind, bool hasComponent,
+    bool badArguments, const ManagedBridgeRequest& request, bool read, bool fixedUpdate)
+{
+    if (!hasComponent || ManagedObjectControls::IsPendingComponentRemoval(target, kind)) {
+        return ManagedBridgeStatus::NOT_FOUND;
+    }
+    if (badArguments) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    return CheckManagedSelector(request, read, fixedUpdate);
 }
 
 } // namespace fbzz::scene::managed_detail

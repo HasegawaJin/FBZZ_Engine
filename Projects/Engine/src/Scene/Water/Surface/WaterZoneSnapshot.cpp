@@ -302,9 +302,13 @@ bool SubtractTriangle(const Polygon2& subject, const Triangle2& clip, double eps
     return true;
 }
 
-bool SubtractByIndex(std::vector<Polygon2>& fragments, const std::vector<Triangle2>& clips,
-    const class TriangleIndex& index, double epsilon, std::size_t& work);
-bool SplitByIndex(std::vector<Polygon2>& fragments, const std::vector<Triangle2>& clips,
+/// @brief 三角形の集合で断片を切るときの扱い。
+enum class ClipMode {
+    SUBTRACT, ///< 重なる部分を捨て、外側だけを残す。
+    SPLIT, ///< 重なる部分も 1 つの断片として残す。
+};
+
+bool ClipByIndex(ClipMode mode, std::vector<Polygon2>& fragments, const std::vector<Triangle2>& clips,
     const class TriangleIndex& index, double epsilon, std::size_t& work);
 
 class TriangleIndex {
@@ -439,49 +443,7 @@ bool TriangleCoversWithinRounding(const Point2& point, const Triangle2& triangle
     return inside || nearest <= tolerance;
 }
 
-bool SubtractByIndex(std::vector<Polygon2>& fragments, const std::vector<Triangle2>& clips,
-    const TriangleIndex& index, double epsilon, std::size_t& work)
-{
-    std::vector<Polygon2> current;
-    current.swap(fragments);
-    for (const Polygon2& polygon : current) {
-        std::vector<std::uint32_t> candidates;
-        if (!index.Query(Bounds(polygon), epsilon, [&](std::uint32_t i) { candidates.push_back(i); return true; }, work)) {
-            return false;
-        }
-        std::sort(candidates.begin(), candidates.end());
-        std::vector<Polygon2> local{polygon};
-        for (const std::uint32_t clipIndex : candidates) {
-            if (clipIndex >= clips.size()) {
-                return false;
-            }
-            std::vector<Polygon2> next;
-            for (const Polygon2& fragment : local) {
-                std::vector<Polygon2> difference;
-                if (!SubtractTriangle(fragment, clips[clipIndex], epsilon, work, difference)) {
-                    return false;
-                }
-                next.insert(next.end(), std::make_move_iterator(difference.begin()),
-                    std::make_move_iterator(difference.end()));
-                if (next.size() + fragments.size() > MAX_ZONE_TRIANGLES) {
-                    return false;
-                }
-            }
-            local = std::move(next);
-            if (local.empty()) {
-                break;
-            }
-        }
-        fragments.insert(fragments.end(), std::make_move_iterator(local.begin()),
-            std::make_move_iterator(local.end()));
-        if (fragments.size() > MAX_ZONE_TRIANGLES) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool SplitByIndex(std::vector<Polygon2>& fragments, const std::vector<Triangle2>& clips,
+bool ClipByIndex(ClipMode mode, std::vector<Polygon2>& fragments, const std::vector<Triangle2>& clips,
     const TriangleIndex& index, double epsilon, std::size_t& work)
 {
     std::vector<Polygon2> current;
@@ -501,8 +463,8 @@ bool SplitByIndex(std::vector<Polygon2>& fragments, const std::vector<Triangle2>
             for (const Polygon2& fragment : local) {
                 std::vector<Polygon2> difference;
                 Polygon2 intersection;
-                if (!SubtractTriangle(fragment, clips[clipIndex], epsilon, work,
-                        difference, &intersection)) {
+                if (!SubtractTriangle(fragment, clips[clipIndex], epsilon, work, difference,
+                        mode == ClipMode::SPLIT ? &intersection : nullptr)) {
                     return false;
                 }
                 next.insert(next.end(), std::make_move_iterator(difference.begin()),
@@ -515,6 +477,9 @@ bool SplitByIndex(std::vector<Polygon2>& fragments, const std::vector<Triangle2>
                 }
             }
             local = std::move(next);
+            if (mode == ClipMode::SUBTRACT && local.empty()) {
+                break;
+            }
         }
         fragments.insert(fragments.end(), std::make_move_iterator(local.begin()),
             std::make_move_iterator(local.end()));
@@ -1125,7 +1090,7 @@ bool SubtractLakeIslands(WaterSplineSnapshot& lake, std::span<const WaterSplineS
     // 湖の三角形ごとに島の三角形を差し引き、残った断片を三角形へ分けて点プールへ登録する。
     for (const auto& triangle : source) {
         std::vector<Polygon2> fragments{{{triangle.points[0], triangle.points[1], triangle.points[2]}}};
-        if (!SubtractByIndex(fragments, clipIndex.Triangles(), clipIndex, epsilon, work)) {
+        if (!ClipByIndex(ClipMode::SUBTRACT, fragments, clipIndex.Triangles(), clipIndex, epsilon, work)) {
             return false;
         }
         for (const auto& fragment : fragments)
@@ -1398,10 +1363,10 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
         for (const Triangle2& triangle : sourceTriangles[sourceIndex]) {
             std::vector<Polygon2> fragments{{{triangle.points[0], triangle.points[1], triangle.points[2]}}};
             if (needsMouthBoundarySplit && !allMouthTriangles.empty()
-                && !SplitByIndex(fragments, mouthIndex.Triangles(), mouthIndex, epsilon, work)) {
+                && !ClipByIndex(ClipMode::SPLIT, fragments, mouthIndex.Triangles(), mouthIndex, epsilon, work)) {
                 return fail("river mouth boundary split exceeded its bounded work budget");
             }
-            if (!SubtractByIndex(fragments, coveredIndex.Triangles(), coveredIndex, epsilon, work)) {
+            if (!ClipByIndex(ClipMode::SUBTRACT, fragments, coveredIndex.Triangles(), coveredIndex, epsilon, work)) {
                 return fail("source union exceeded its bounded work budget");
             }
             accepted.insert(accepted.end(), std::make_move_iterator(fragments.begin()),

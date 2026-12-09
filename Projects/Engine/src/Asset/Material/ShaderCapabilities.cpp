@@ -9,7 +9,9 @@
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
+#include <cstddef>
 #include <filesystem>
+#include <string_view>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -100,6 +102,73 @@ PreparedShaderReference& PrepareShaderReference(std::string_view reference)
     return prepared;
 }
 
+/// @brief 宣言の文字列と契約の値の対応 1 件。
+template <typename Value>
+struct LabelEntry {
+    std::string_view label; ///< .meta に書く文字列。
+    Value value; ///< 対応する契約の値。
+};
+
+constexpr LabelEntry<renderer::ShaderVertexContract> VERTEX_LABELS[] = {
+    { "standard_surface_v1", renderer::ShaderVertexContract::STANDARD_SURFACE },
+    { "standard_skinned_v1", renderer::ShaderVertexContract::STANDARD_SKINNED },
+    { "water_surface_v1", renderer::ShaderVertexContract::WATER_SURFACE },
+    { "fiber_shell_v1", renderer::ShaderVertexContract::FIBER_SHELL },
+    { "fiber_fin_v1", renderer::ShaderVertexContract::FIBER_FIN },
+    { "fiber_blade_v1", renderer::ShaderVertexContract::FIBER_BLADE },
+};
+constexpr LabelEntry<renderer::ShaderSurfaceContract> SURFACE_LABELS[] = {
+    { "metallic_roughness_v1", renderer::ShaderSurfaceContract::STANDARD_PBR },
+    { "lambert_v1", renderer::ShaderSurfaceContract::LAMBERT },
+    { "unlit_v1", renderer::ShaderSurfaceContract::UNLIT },
+    { "water_v1", renderer::ShaderSurfaceContract::WATER },
+    { "terrain_v1", renderer::ShaderSurfaceContract::TERRAIN },
+};
+constexpr LabelEntry<renderer::ShaderOpacityContract> OPACITY_LABELS[] = {
+    { "alpha_clip_v1", renderer::ShaderOpacityContract::ALPHA_CLIP },
+    { "opaque_v1", renderer::ShaderOpacityContract::OPAQUE_OUTPUT },
+};
+constexpr LabelEntry<renderer::ShaderVariantSet> VARIANT_LABELS[] = {
+    { "standard_surface_v1", renderer::ShaderVariantSet::STANDARD_SURFACE },
+    { "standard_skinned_v1", renderer::ShaderVariantSet::STANDARD_SKINNED },
+    { "fiber_blade_instanced_v1", renderer::ShaderVariantSet::FIBER_BLADE_INSTANCED },
+    { "resident_forward_v1", renderer::ShaderVariantSet::RESIDENT_FORWARD },
+};
+constexpr LabelEntry<renderer::ShaderPreviewKind> PREVIEW_LABELS[] = {
+    { "surface", renderer::ShaderPreviewKind::SURFACE },
+    { "skinned", renderer::ShaderPreviewKind::SKINNED },
+    { "water", renderer::ShaderPreviewKind::WATER },
+    { "terrain", renderer::ShaderPreviewKind::TERRAIN },
+    { "ui", renderer::ShaderPreviewKind::UI },
+    { "particle", renderer::ShaderPreviewKind::PARTICLE },
+    { "trail", renderer::ShaderPreviewKind::TRAIL },
+    { "decal", renderer::ShaderPreviewKind::DECAL },
+    { "post_process", renderer::ShaderPreviewKind::POST_PROCESS },
+    { "mesh_trail", renderer::ShaderPreviewKind::MESH_TRAIL },
+    { "gpu_particle", renderer::ShaderPreviewKind::GPU_PARTICLE },
+    { "fiber_shell", renderer::ShaderPreviewKind::FIBER_SHELL },
+    { "fiber_fin", renderer::ShaderPreviewKind::FIBER_FIN },
+    { "fiber_blade", renderer::ShaderPreviewKind::FIBER_BLADE },
+};
+
+/// @brief 宣言の文字列を表から引いて out へ書く。
+/// @param[in] name 宣言の文字列。
+/// @param[in] entries 文字列と値の表。
+/// @param[in] defaultLabel 既定を表す文字列。これなら out を変えずに成功する (空なら既定の文字列は無い)。
+/// @param[out] out 見つかった値の書き込み先。
+/// @return 表か既定に一致したら true。知らない文字列は false。
+template <typename Value, std::size_t COUNT>
+bool ParseLabel(std::string_view name, const LabelEntry<Value> (&entries)[COUNT], std::string_view defaultLabel, Value& out)
+{
+    for (const LabelEntry<Value>& entry : entries) {
+        if (entry.label == name) {
+            out = entry.value;
+            return true;
+        }
+    }
+    return !defaultLabel.empty() && name == defaultLabel;
+}
+
 renderer::ShaderCapabilities ReadCapabilities(const std::string& path)
 {
     using namespace renderer;
@@ -127,50 +196,10 @@ renderer::ShaderCapabilities ReadCapabilities(const std::string& path)
     const std::string surface = table["surface"].value_or(std::string{});
     const std::string opacity = table["opacity"].value_or(std::string{});
     const std::string variants = table["variants"].value_or(std::string{});
-    if (vertex == "standard_surface_v1") {
-        result.vertex = ShaderVertexContract::STANDARD_SURFACE;
-    } else if (vertex == "standard_skinned_v1") {
-        result.vertex = ShaderVertexContract::STANDARD_SKINNED;
-    } else if (vertex == "water_surface_v1") {
-        result.vertex = ShaderVertexContract::WATER_SURFACE;
-    } else if (vertex == "fiber_shell_v1") {
-        result.vertex = ShaderVertexContract::FIBER_SHELL;
-    } else if (vertex == "fiber_fin_v1") {
-        result.vertex = ShaderVertexContract::FIBER_FIN;
-    } else if (vertex == "fiber_blade_v1") {
-        result.vertex = ShaderVertexContract::FIBER_BLADE;
-    } else if (vertex != "custom") {
-        return {};
-    }
-    if (surface == "metallic_roughness_v1") {
-        result.surface = ShaderSurfaceContract::STANDARD_PBR;
-    } else if (surface == "lambert_v1") {
-        result.surface = ShaderSurfaceContract::LAMBERT;
-    } else if (surface == "unlit_v1") {
-        result.surface = ShaderSurfaceContract::UNLIT;
-    } else if (surface == "water_v1") {
-        result.surface = ShaderSurfaceContract::WATER;
-    } else if (surface == "terrain_v1") {
-        result.surface = ShaderSurfaceContract::TERRAIN;
-    } else if (surface != "custom") {
-        return {};
-    }
-    if (opacity == "alpha_clip_v1") {
-        result.opacity = ShaderOpacityContract::ALPHA_CLIP;
-    } else if (opacity == "opaque_v1") {
-        result.opacity = ShaderOpacityContract::OPAQUE_OUTPUT;
-    } else if (opacity != "custom") {
-        return {};
-    }
-    if (variants == "standard_surface_v1") {
-        result.variants = ShaderVariantSet::STANDARD_SURFACE;
-    } else if (variants == "standard_skinned_v1") {
-        result.variants = ShaderVariantSet::STANDARD_SKINNED;
-    } else if (variants == "fiber_blade_instanced_v1") {
-        result.variants = ShaderVariantSet::FIBER_BLADE_INSTANCED;
-    } else if (variants == "resident_forward_v1") {
-        result.variants = ShaderVariantSet::RESIDENT_FORWARD;
-    } else if (variants != "none") {
+    if (!ParseLabel(vertex, VERTEX_LABELS, "custom", result.vertex)
+        || !ParseLabel(surface, SURFACE_LABELS, "custom", result.surface)
+        || !ParseLabel(opacity, OPACITY_LABELS, "custom", result.opacity)
+        || !ParseLabel(variants, VARIANT_LABELS, "none", result.variants)) {
         return {};
     }
     if (result.variants != ShaderVariantSet::NONE && !result.HasStandardVariants()
@@ -188,35 +217,11 @@ renderer::ShaderCapabilities ReadCapabilities(const std::string& path)
         } else if (result.vertex == ShaderVertexContract::STANDARD_SURFACE) {
             result.preview = ShaderPreviewKind::SURFACE;
         }
-    } else if (preview == "surface") result.preview = ShaderPreviewKind::SURFACE;
-    else if (preview == "skinned") {
-        result.preview = ShaderPreviewKind::SKINNED;
-    } else if (preview == "water") {
-        result.preview = ShaderPreviewKind::WATER;
-    } else if (preview == "terrain") {
-        result.preview = ShaderPreviewKind::TERRAIN;
-    } else if (preview == "ui") {
-        result.preview = ShaderPreviewKind::UI;
-    } else if (preview == "particle") {
-        result.preview = ShaderPreviewKind::PARTICLE;
-    } else if (preview == "trail") {
-        result.preview = ShaderPreviewKind::TRAIL;
-    } else if (preview == "decal") {
-        result.preview = ShaderPreviewKind::DECAL;
-    } else if (preview == "post_process") {
-        result.preview = ShaderPreviewKind::POST_PROCESS;
-    } else if (preview == "mesh_trail") {
-        result.preview = ShaderPreviewKind::MESH_TRAIL;
-    } else if (preview == "gpu_particle") {
-        result.preview = ShaderPreviewKind::GPU_PARTICLE;
-    } else if (preview == "fiber_shell") {
-        result.preview = ShaderPreviewKind::FIBER_SHELL;
-    } else if (preview == "fiber_fin") {
-        result.preview = ShaderPreviewKind::FIBER_FIN;
-    } else if (preview == "fiber_blade") {
-        result.preview = ShaderPreviewKind::FIBER_BLADE;
     } else {
-        return {};
+        const std::string_view noDefault = {};
+        if (!ParseLabel(preview, PREVIEW_LABELS, noDefault, result.preview)) {
+            return {};
+        }
     }
     return result;
 }

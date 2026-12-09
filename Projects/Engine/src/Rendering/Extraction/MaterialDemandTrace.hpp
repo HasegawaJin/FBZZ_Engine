@@ -101,6 +101,17 @@ inline bool SafeVector(const math::Vector3& value)
     return SafeScalar(value.x) && SafeScalar(value.y) && SafeScalar(value.z);
 }
 
+/// @note 入力がすべて有限でも、正の深度が極小なら小物判定の投影除算はオーバーフローし得る。
+inline bool SafeProjectionDepth(const renderer::RenderCullingView& culling, const renderer::RenderObject& object)
+{
+    const double x = static_cast<double>(object.boundsCenter.x) - culling.position.x;
+    const double y = static_cast<double>(object.boundsCenter.y) - culling.position.y;
+    const double z = static_cast<double>(object.boundsCenter.z) - culling.position.z;
+    const double distance = culling.distanceSpherical ? std::sqrt(x*x + y*y + z*z)
+        : x*culling.forward.x + y*culling.forward.y + z*culling.forward.z;
+    return distance <= 0.0 || distance >= 1.0e-10;
+}
+
 inline bool SafeCulling(const View& view, const renderer::RenderObject& object)
 {
     if (!SafeVector(object.boundsCenter) || !SafeScalar(object.boundsRadius) || !SafeScalar(view.boundsPadding)) {
@@ -128,13 +139,33 @@ inline bool SafeCulling(const View& view, const renderer::RenderObject& object)
             }
         }
     }
-    const double x = static_cast<double>(object.boundsCenter.x) - view.culling.position.x;
-    const double y = static_cast<double>(object.boundsCenter.y) - view.culling.position.y;
-    const double z = static_cast<double>(object.boundsCenter.z) - view.culling.position.z;
-    const double distance = view.culling.distanceSpherical ? std::sqrt(x*x + y*y + z*z)
-        : x*view.culling.forward.x + y*view.culling.forward.y + z*view.culling.forward.z;
-    // 入力がすべて有限でも、正の深度が極小なら小物判定の投影除算はオーバーフローし得る。
-    return distance <= 0.0 || distance >= 1.0e-10;
+    return SafeProjectionDepth(view.culling, object);
+}
+
+/// @note カメラ判定のあとに、速度・影・プローブが必要とする理由を足す。Evaluate と ObjectEvaluator が共有する。
+inline void AddSurfaceReasons(Result& result, const View& view, const renderer::RenderObject& object,
+                              bool opaqueOrUnproven, bool withinShadowDistance)
+{
+    if ((result.reasons & (COLOR | GPU_FRUSTUM_POTENTIAL)) != 0 && opaqueOrUnproven
+        && (!object.skinned || object.previousSkinningValid)) {
+        result.reasons |= VELOCITY;
+    }
+    if (object.castShadows && opaqueOrUnproven && withinShadowDistance) {
+        if (view.directionalShadowPotential) {
+            result.reasons |= DIRECTIONAL_SHADOW_POTENTIAL;
+        }
+        if (view.punctualShadowPotential) {
+            result.reasons |= PUNCTUAL_SHADOW_POTENTIAL;
+        }
+    }
+    if (!object.skinned) {
+        if (view.reflectionProbePotential) {
+            result.reasons |= REFLECTION_PROBE_POTENTIAL;
+        }
+        if (view.lightProbePotential && opaqueOrUnproven) {
+            result.reasons |= LIGHT_PROBE_POTENTIAL;
+        }
+    }
 }
 
 /// @note 資源解決も描画の除外統計の更新も行わない。省略には描画の利用先を限定できることが必要。
@@ -180,29 +211,9 @@ inline Result Evaluate(const View& view, const renderer::RenderObject& object, c
             result.reasons |= GPU_FRUSTUM_POTENTIAL;
         }
     }
-    const bool opaque = IsOpaqueBlend(item.material.capabilities.blend);
-    const bool opaqueOrUnproven = opaque || !view.materialCoverageKnown;
-    if ((result.reasons & (COLOR | GPU_FRUSTUM_POTENTIAL)) != 0 && opaqueOrUnproven
-        && (!object.skinned || object.previousSkinningValid)) {
-        result.reasons |= VELOCITY;
-    }
+    const bool opaqueOrUnproven = IsOpaqueBlend(item.material.capabilities.blend) || !view.materialCoverageKnown;
     const bool withinShadowDistance = radius <= 0.0f || renderer::IsWithinDrawDistance(view.culling, bounds);
-    if (object.castShadows && opaqueOrUnproven && withinShadowDistance) {
-        if (view.directionalShadowPotential) {
-            result.reasons |= DIRECTIONAL_SHADOW_POTENTIAL;
-        }
-        if (view.punctualShadowPotential) {
-            result.reasons |= PUNCTUAL_SHADOW_POTENTIAL;
-        }
-    }
-    if (!object.skinned) {
-        if (view.reflectionProbePotential) {
-            result.reasons |= REFLECTION_PROBE_POTENTIAL;
-        }
-        if (view.lightProbePotential && opaqueOrUnproven) {
-            result.reasons |= LIGHT_PROBE_POTENTIAL;
-        }
-    }
+    AddSurfaceReasons(result, view, object, opaqueOrUnproven, withinShadowDistance);
     return result;
 }
 
@@ -239,13 +250,7 @@ inline bool SafeObjectCulling(const PreparedView& prepared, const renderer::Rend
         || (prepared.safeLayerDistances & (uint32_t{1} << (object.layer & 31u))) == 0) {
         return false;
     }
-    const auto& view = prepared.view;
-    const double x = static_cast<double>(object.boundsCenter.x) - view.culling.position.x;
-    const double y = static_cast<double>(object.boundsCenter.y) - view.culling.position.y;
-    const double z = static_cast<double>(object.boundsCenter.z) - view.culling.position.z;
-    const double distance = view.culling.distanceSpherical ? std::sqrt(x*x + y*y + z*z)
-        : x*view.culling.forward.x + y*view.culling.forward.y + z*view.culling.forward.z;
-    return distance <= 0.0 || distance >= 1.0e-10;
+    return SafeProjectionDepth(prepared.view.culling, object);
 }
 
 /// @note 借用したオブジェクトは判定器が生存する間変更しない。スロットの可視性、形状、材質の被覆は項目ごとに判定する。
@@ -290,26 +295,7 @@ public:
         const auto& view = m_prepared.view;
         const bool opaqueOrUnproven = IsOpaqueBlend(item.material.capabilities.blend)
             || !view.materialCoverageKnown;
-        if ((result.reasons & (COLOR | GPU_FRUSTUM_POTENTIAL)) != 0 && opaqueOrUnproven
-            && (!m_object.skinned || m_object.previousSkinningValid)) {
-            result.reasons |= VELOCITY;
-        }
-        if (m_object.castShadows && opaqueOrUnproven && m_withinShadowDistance) {
-            if (view.directionalShadowPotential) {
-                result.reasons |= DIRECTIONAL_SHADOW_POTENTIAL;
-            }
-            if (view.punctualShadowPotential) {
-                result.reasons |= PUNCTUAL_SHADOW_POTENTIAL;
-            }
-        }
-        if (!m_object.skinned) {
-            if (view.reflectionProbePotential) {
-                result.reasons |= REFLECTION_PROBE_POTENTIAL;
-            }
-            if (view.lightProbePotential && opaqueOrUnproven) {
-                result.reasons |= LIGHT_PROBE_POTENTIAL;
-            }
-        }
+        AddSurfaceReasons(result, view, m_object, opaqueOrUnproven, m_withinShadowDistance);
         return result;
     }
 
@@ -374,6 +360,25 @@ struct Row {
 #undef FBZZ_MATERIAL_DEMAND_FIELD
 };
 
+/// @brief 理由のビットと、数える Row の列の対応。
+struct ReasonCounter {
+    uint32_t reason; ///< Reason のビット。
+    uint64_t Row::* counter; ///< 立っているとき 1 増やす列。
+};
+
+constexpr ReasonCounter REASON_COUNTERS[] = {
+    { UNKNOWN_CONSUMER, &Row::unknownConsumerItems },
+    { COLOR, &Row::colorPotentialItems },
+    { GPU_FRUSTUM_POTENTIAL, &Row::gpuFrustumPotentialItems },
+    { VELOCITY, &Row::velocityPotentialItems },
+    { DIRECTIONAL_SHADOW_POTENTIAL, &Row::directionalShadowPotentialItems },
+    { PUNCTUAL_SHADOW_POTENTIAL, &Row::punctualShadowPotentialItems },
+    { REFLECTION_PROBE_POTENTIAL, &Row::reflectionProbePotentialItems },
+    { LIGHT_PROBE_POTENTIAL, &Row::lightProbePotentialItems },
+    { RAY_POTENTIAL, &Row::rayPotentialItems },
+    { NUMERIC_FALLBACK, &Row::numericFallbackItems },
+};
+
 inline void CountPotential(Row& row, const Result& result)
 {
     if (result.reasons == 0) {
@@ -388,35 +393,10 @@ inline void CountPotential(Row& row, const Result& result)
     if (result.reasons != 0) {
         ++row.conservativeUnionItems;
     }
-    if ((result.reasons & UNKNOWN_CONSUMER) != 0) {
-        ++row.unknownConsumerItems;
-    }
-    if ((result.reasons & COLOR) != 0) {
-        ++row.colorPotentialItems;
-    }
-    if ((result.reasons & GPU_FRUSTUM_POTENTIAL) != 0) {
-        ++row.gpuFrustumPotentialItems;
-    }
-    if ((result.reasons & VELOCITY) != 0) {
-        ++row.velocityPotentialItems;
-    }
-    if ((result.reasons & DIRECTIONAL_SHADOW_POTENTIAL) != 0) {
-        ++row.directionalShadowPotentialItems;
-    }
-    if ((result.reasons & PUNCTUAL_SHADOW_POTENTIAL) != 0) {
-        ++row.punctualShadowPotentialItems;
-    }
-    if ((result.reasons & REFLECTION_PROBE_POTENTIAL) != 0) {
-        ++row.reflectionProbePotentialItems;
-    }
-    if ((result.reasons & LIGHT_PROBE_POTENTIAL) != 0) {
-        ++row.lightProbePotentialItems;
-    }
-    if ((result.reasons & RAY_POTENTIAL) != 0) {
-        ++row.rayPotentialItems;
-    }
-    if ((result.reasons & NUMERIC_FALLBACK) != 0) {
-        ++row.numericFallbackItems;
+    for (const ReasonCounter& entry : REASON_COUNTERS) {
+        if ((result.reasons & entry.reason) != 0) {
+            ++(row.*entry.counter);
+        }
     }
     if (!result.matchesView) {
         ++row.cameraMaskOrLodRejectedItems;

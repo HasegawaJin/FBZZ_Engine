@@ -100,6 +100,43 @@ void CopySnapshotHeader(OwnerControlPointList& list, const Snapshot& snapshot)
     list.inputSignature = snapshot.inputSignature;
 }
 
+/// @brief 点の数だけ、添字から作った点を一覧へ並べる。
+/// @param[in,out] list 追加先の一覧。
+/// @param[in] count 点の数。
+/// @param[in] pointAt 添字から OwnerControlPoint を作る関数。
+template<class PointFn>
+void AppendPoints(OwnerControlPointList& list, std::size_t count, PointFn pointAt)
+{
+    list.points.reserve(count);
+    for (std::size_t index = 0; index < count; ++index) {
+        list.points.push_back(pointAt(index));
+    }
+}
+
+/// @brief 解決結果を持つ種別 (Water / Spline / Line / Patrol) の一覧を作る共通の手順。
+/// @param[in] kind 持ち主の種類。
+/// @param[in] space 失敗時にも返す座標空間の初期値。
+/// @param[in] component 解決する部品。
+/// @param[in] intent 読み取りの目的。
+/// @param[in] authoring 元データから解決する関数。
+/// @param[in] read 文脈つきで読む関数。
+/// @param[in] fill 有効な解決結果から、座標空間と点列を一覧へ写す関数 (list, snapshot)。
+template<class Component, class AuthoringFn, class ReadFn, class FillFn>
+OwnerControlPointList ResolveSnapshotList(ControlPointOwnerKind kind, ControlPointPositionSpace space,
+    const Component& component, ControlPointResolveIntent intent, AuthoringFn authoring, ReadFn read, FillFn fill)
+{
+    OwnerControlPointList list;
+    list.kind = kind;
+    list.traits = ControlPointTraitsOf(component);
+    list.space = space;
+    const auto snapshot = SnapshotFor(intent, authoring, read);
+    CopySnapshotHeader(list, snapshot);
+    if (snapshot.valid) {
+        fill(list, snapshot);
+    }
+    return list;
+}
+
 } // namespace
 
 ControlPointSourceTraits ControlPointSourceTraits::From(ControlPointSourceMode mode)
@@ -215,103 +252,64 @@ ControlPointSourceView DescribeControlPointSource(const LODGroupComponent& compo
 OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
     WaterComponent& component, ControlPointResolveIntent intent)
 {
-    OwnerControlPointList list;
-    list.kind = ControlPointOwnerKind::WATER;
-    list.traits = ControlPointTraitsOf(component);
-    list.space = ControlPointPositionSpace::OWNER_LOCAL;
-
-    const auto snapshot = SnapshotFor(intent,
+    return ResolveSnapshotList(ControlPointOwnerKind::WATER, ControlPointPositionSpace::OWNER_LOCAL, component, intent,
         [&] { return ResolveWaterControlPointAuthoring(scene, ownerId, component, component.pointRuntimeMode); },
-        [&](ControlPointReadContext context) { return ResolveWaterControlPoints(scene, ownerId, component, context); });
-
-    CopySnapshotHeader(list, snapshot);
-    if (!snapshot.valid) {
-        return list;
-    }
-    list.points.reserve(snapshot.points.size());
-    for (std::size_t index = 0; index < snapshot.points.size(); ++index) {
-        list.points.push_back({snapshot.points[index].id, snapshot.points[index].localPosition,
-            BindingTargetAt(list.traits, component.pointBindings, index)});
-    }
-    return list;
+        [&](ControlPointReadContext context) { return ResolveWaterControlPoints(scene, ownerId, component, context); },
+        [&](OwnerControlPointList& list, const auto& snapshot) {
+            AppendPoints(list, snapshot.points.size(), [&](std::size_t index) {
+                return OwnerControlPoint{snapshot.points[index].id, snapshot.points[index].localPosition,
+                    BindingTargetAt(list.traits, component.pointBindings, index)};
+            });
+        });
 }
 
 OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
     SplineComponent& component, ControlPointResolveIntent intent)
 {
-    OwnerControlPointList list;
-    list.kind = ControlPointOwnerKind::SPLINE;
-    list.traits = ControlPointTraitsOf(component);
-    list.space = ControlPointPositionSpace::OWNER_LOCAL;
-
-    const auto snapshot = SnapshotFor(intent,
+    return ResolveSnapshotList(ControlPointOwnerKind::SPLINE, ControlPointPositionSpace::OWNER_LOCAL, component, intent,
         [&] { return ResolveSplinePointAuthoring(scene, ownerId, component, component.pointRuntimeMode); },
-        [&](ControlPointReadContext context) { return ResolveSplinePoints(scene, ownerId, component, context); });
-
-    CopySnapshotHeader(list, snapshot);
-    if (!snapshot.valid) {
-        return list;
-    }
-    list.points.reserve(snapshot.points.size());
-    for (std::size_t index = 0; index < snapshot.points.size(); ++index) {
-        list.points.push_back({snapshot.points[index].id, snapshot.points[index].localPosition,
-            BindingTargetAt(list.traits, component.pointBindings, index)});
-    }
-    return list;
+        [&](ControlPointReadContext context) { return ResolveSplinePoints(scene, ownerId, component, context); },
+        [&](OwnerControlPointList& list, const auto& snapshot) {
+            AppendPoints(list, snapshot.points.size(), [&](std::size_t index) {
+                return OwnerControlPoint{snapshot.points[index].id, snapshot.points[index].localPosition,
+                    BindingTargetAt(list.traits, component.pointBindings, index)};
+            });
+        });
 }
 
 OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
     LineRendererComponent& component, ControlPointResolveIntent intent)
 {
-    OwnerControlPointList list;
-    list.kind = ControlPointOwnerKind::LINE;
-    list.traits = ControlPointTraitsOf(component);
-
-    const auto snapshot = SnapshotFor(intent,
+    return ResolveSnapshotList(ControlPointOwnerKind::LINE, ControlPointPositionSpace::OWNER_LOCAL, component, intent,
         [&] { return ResolveLineControlPointAuthoring(scene, ownerId, component, component.pointRuntimeMode); },
-        [&](ControlPointReadContext context) { return ResolveLineControlPoints(scene, ownerId, component, context); });
-
-    CopySnapshotHeader(list, snapshot);
-    if (!snapshot.valid) {
-        return list;
-    }
-    list.space = snapshot.space == LineSpace::World
-        ? ControlPointPositionSpace::WORLD : ControlPointPositionSpace::OWNER_LOCAL;
-    list.points.reserve(snapshot.points.size());
-    for (std::size_t index = 0; index < snapshot.points.size(); ++index) {
-        // 数値指定の安定 ID は 1 始まりの並び順、参照指定は行の ID。既存の署名計算と同じ規則。
-        std::uint32_t stableId = static_cast<std::uint32_t>(index + 1);
-        if (list.traits.targetObjects && index < component.pointBindings.size()) {
-            stableId = component.pointBindings[index].id;
-        }
-        list.points.push_back({stableId, snapshot.points[index],
-            BindingTargetAt(list.traits, component.pointBindings, index)});
-    }
-    return list;
+        [&](ControlPointReadContext context) { return ResolveLineControlPoints(scene, ownerId, component, context); },
+        [&](OwnerControlPointList& list, const auto& snapshot) {
+            list.space = snapshot.space == LineSpace::World
+                ? ControlPointPositionSpace::WORLD : ControlPointPositionSpace::OWNER_LOCAL;
+            AppendPoints(list, snapshot.points.size(), [&](std::size_t index) {
+                // 数値指定の安定 ID は 1 始まりの並び順、参照指定は行の ID。既存の署名計算と同じ規則。
+                std::uint32_t stableId = static_cast<std::uint32_t>(index + 1);
+                if (list.traits.targetObjects && index < component.pointBindings.size()) {
+                    stableId = component.pointBindings[index].id;
+                }
+                return OwnerControlPoint{stableId, snapshot.points[index],
+                    BindingTargetAt(list.traits, component.pointBindings, index)};
+            });
+        });
 }
 
 OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
     const NavMeshPatrolComponent& component, ControlPointResolveIntent intent)
 {
-    OwnerControlPointList list;
-    list.kind = ControlPointOwnerKind::PATROL;
-    list.traits = ControlPointTraitsOf(component);
-    list.space = ControlPointPositionSpace::WORLD;
-
-    const auto snapshot = SnapshotFor(intent,
+    return ResolveSnapshotList(ControlPointOwnerKind::PATROL, ControlPointPositionSpace::WORLD, component, intent,
         [&] { return ResolveNavMeshPatrolPointAuthoring(scene, ownerId, component, component.pointRuntimeMode); },
-        [&](ControlPointReadContext context) { return ResolveNavMeshPatrolPoints(scene, ownerId, component, context); });
-
-    CopySnapshotHeader(list, snapshot);
-    if (!snapshot.valid) {
-        return list;
-    }
-    list.points.reserve(snapshot.points.size());
-    for (std::size_t index = 0; index < snapshot.points.size(); ++index) {
-        list.points.push_back({snapshot.points[index].stableId, snapshot.points[index].worldPosition,
-            BindingTargetAt(list.traits, component.waypointBindings, index)});
-    }
-    return list;
+        [&](ControlPointReadContext context) { return ResolveNavMeshPatrolPoints(scene, ownerId, component, context); },
+        [&](OwnerControlPointList& list, const auto& snapshot) {
+            AppendPoints(list, snapshot.points.size(), [&](std::size_t index) {
+                return OwnerControlPoint{snapshot.points[index].stableId, snapshot.points[index].worldPosition,
+                    BindingTargetAt(list.traits, component.waypointBindings, index)};
+            });
+        });
 }
 
 OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace fbzz::scene {
 namespace {
@@ -203,21 +204,9 @@ float VFXLineBrightness(const VFXLineComponent& line, float time, std::uint32_t 
 
 const char* VFXLinePresetName(VFXLinePreset preset)
 {
-    switch (preset) {
-    case VFXLinePreset::Lightning:
-        return "Lightning";
-    case VFXLinePreset::ElectricArc:
-        return "Electric Arc";
-    case VFXLinePreset::Laser:
-        return "Laser";
-    case VFXLinePreset::EnergyBeam:
-        return "Energy Beam";
-    case VFXLinePreset::Tether:
-        return "Tether";
-    case VFXLinePreset::Count:
-        break;
-    }
-    return "";
+    constexpr const char* NAMES[] = { "Lightning", "Electric Arc", "Laser", "Energy Beam", "Tether" };
+    const auto index = static_cast<std::size_t>(preset);
+    return index < std::size(NAMES) ? NAMES[index] : "";
 }
 
 void ApplyVFXLinePreset(VFXLineComponent& line, VFXLinePreset preset)

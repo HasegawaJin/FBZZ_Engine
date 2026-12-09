@@ -111,6 +111,29 @@ void PushOneShot(AudioSourceComponent& source, AudioSourceComponent::OneShotRequ
 }
 
 
+/// @brief 位置つきの再生要求へ位置・音量・3D 設定を足して予約する。
+/// @param[in] source 自 GameObject の AudioSource。あればその 3D 設定を引き継ぎ、無ければ既定値と SE バスを使う。
+/// @note «同じ銃の弾着音» を発生源の減衰カーブと揃えたい場合が普通なので設定を流用する。
+void QueuePositionalRequest(audio::AudioManager& manager, audio::AudioManager::PositionalRequest request,
+                            const math::Vector3& position, float volume, const AudioSourceComponent* source)
+{
+    request.volume = (std::max)(volume, 0.0f);
+    request.x = position.x;
+    request.y = position.y;
+    request.z = position.z;
+    if (source) {
+        request.minDistance   = source->minDistance;
+        request.maxDistance   = source->maxDistance;
+        request.rolloff       = source->rolloffFactor;
+        request.airAbsorption = source->airAbsorption;
+        request.priority      = source->priority;
+        request.bus           = manager.FindBus(source->busName);
+    } else {
+        request.bus = manager.FindBus("SE");
+    }
+    manager.QueuePositional(std::move(request));
+}
+
 } // namespace
 bool ScriptAudioProxy::Preload(std::string_view clipPath) const
 {
@@ -441,24 +464,8 @@ void ScriptAudioProxy::PlayAtPoint(std::string_view clipPath, const math::Vector
     }
 
     audio::AudioManager::PositionalRequest request;
-    request.path   = std::string(clipPath);
-    request.volume = (std::max)(volume, 0.0f);
-    request.x = position.x;
-    request.y = position.y;
-    request.z = position.z;
-    // 自 GameObject に AudioSource があれば、その 3D 設定を引き継ぐ (無ければ既定値)。
-    // «同じ銃の弾着音» を発生源の減衰カーブと揃えたい場合が普通なので設定を流用する。
-    if (const auto* source = SelfComponent<AudioSourceComponent>(script)) {
-        request.minDistance   = source->minDistance;
-        request.maxDistance   = source->maxDistance;
-        request.rolloff       = source->rolloffFactor;
-        request.airAbsorption = source->airAbsorption;
-        request.priority      = source->priority;
-        request.bus           = manager->FindBus(source->busName);
-    } else {
-        request.bus = manager->FindBus("SE");
-    }
-    manager->QueuePositional(std::move(request));
+    request.path = std::string(clipPath);
+    QueuePositionalRequest(*manager, std::move(request), position, volume, SelfComponent<AudioSourceComponent>(script));
 }
 
 
@@ -479,22 +486,8 @@ void ScriptAudioProxy::PlayClipAtPoint(SynthClip clip, const math::Vector3& posi
 
     manager->AddClipRef(clip.id);
     audio::AudioManager::PositionalRequest request;
-    request.clip   = clip.id;
-    request.volume = (std::max)(volume, 0.0f);
-    request.x = position.x;
-    request.y = position.y;
-    request.z = position.z;
-    if (const auto* source = SelfComponent<AudioSourceComponent>(script)) {
-        request.minDistance   = source->minDistance;
-        request.maxDistance   = source->maxDistance;
-        request.rolloff       = source->rolloffFactor;
-        request.airAbsorption = source->airAbsorption;
-        request.priority      = source->priority;
-        request.bus           = manager->FindBus(source->busName);
-    } else {
-        request.bus = manager->FindBus("SE");
-    }
-    manager->QueuePositional(std::move(request));
+    request.clip = clip.id;
+    QueuePositionalRequest(*manager, std::move(request), position, volume, SelfComponent<AudioSourceComponent>(script));
 }
 
 

@@ -6,6 +6,7 @@
 
 #include "TerrainRenderCache.hpp"
 #include "TerrainSurfacePatch.hpp"
+#include "../../../Scene/Systems/Geometry/TerrainHeightHelpers.hpp"
 #include <array>
 #include <unordered_map>
 #include <vector>
@@ -18,16 +19,8 @@ struct TerrainGridComponent;
 
 namespace fbzz::scene::terrain_extraction_detail {
 
-struct TerrainNeighbors {
-    const TerrainComponent* north = nullptr;
-    const TerrainComponent* south = nullptr;
-    const TerrainComponent* west  = nullptr;
-    const TerrainComponent* east  = nullptr;
-    const TerrainComponent* northWest = nullptr;
-    const TerrainComponent* northEast = nullptr;
-    const TerrainComponent* southWest = nullptr;
-    const TerrainComponent* southEast = nullptr;
-};
+using terrain_height_detail::TerrainNeighbors;
+using terrain_height_detail::FindActiveTerrainGrid;
 
 class TerrainGridLookup {
 public:
@@ -67,7 +60,6 @@ struct TerrainLayerBinding {
     bool usesAutoBlend;
 };
 
-[[nodiscard]] const TerrainGridComponent* FindActiveTerrainGrid(Scene& scene);
 [[nodiscard]] TerrainNeighbors ResolveTerrainNeighbors(Scene& scene, const TerrainGridLookup& gridLookup, EntityID entity);
 void EraseTerrainChunkCache(TerrainGpuState& gpu, renderer::ResourceManager& resources);
 void ReleaseRemovedTerrainResources(TerrainRenderCache& cache, Scene& scene, renderer::ResourceManager& resources);

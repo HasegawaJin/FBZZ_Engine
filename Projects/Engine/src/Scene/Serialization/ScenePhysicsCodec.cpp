@@ -81,7 +81,9 @@ void ReadColliderCommon(const toml::table& colTbl, ColliderComponent& col)
     col.ResolvePhysicsMaterial();
 }
 
-void ReadAabbCollider(const toml::table& colTbl, AabbColliderComponent& col)
+/// @brief AABB / OBB のように半寸法だけを持つコライダーを読む。
+template <typename PhysicsCollider, typename ColliderT>
+void ReadBoxLikeCollider(const toml::table& colTbl, ColliderT& col)
 {
     ReadColliderCommon(colTbl, col);
     math::Vector3 halfExtents = { 0.5f, 0.5f, 0.5f };
@@ -89,18 +91,7 @@ void ReadAabbCollider(const toml::table& colTbl, AabbColliderComponent& col)
         halfExtents = ArrToVec3((*shapeTbl)["halfExtents"].as_array(), halfExtents);
     }
     col.size = halfExtents * 2.0f;
-    col.collider = std::make_unique<physics::AABBCollider>(halfExtents);
-}
-
-void ReadBoxCollider(const toml::table& colTbl, BoxColliderComponent& col)
-{
-    ReadColliderCommon(colTbl, col);
-    math::Vector3 halfExtents = { 0.5f, 0.5f, 0.5f };
-    if (auto* shapeTbl = colTbl["shape"].as_table()) {
-        halfExtents = ArrToVec3((*shapeTbl)["halfExtents"].as_array(), halfExtents);
-    }
-    col.size = halfExtents * 2.0f;
-    col.collider = std::make_unique<physics::OBBCollider>(halfExtents);
+    col.collider = std::make_unique<PhysicsCollider>(halfExtents);
 }
 
 void ReadSphereCollider(const toml::table& colTbl, SphereColliderComponent& col)
@@ -114,7 +105,9 @@ void ReadSphereCollider(const toml::table& colTbl, SphereColliderComponent& col)
     col.collider = std::make_unique<physics::SphereCollider>(radius);
 }
 
-void ReadCapsuleCollider(const toml::table& colTbl, CapsuleColliderComponent& col)
+/// @brief カプセル / シリンダーのように半径と半高さを持つコライダーを読む。
+template <typename PhysicsCollider, typename ColliderT>
+void ReadRoundCollider(const toml::table& colTbl, ColliderT& col)
 {
     ReadColliderCommon(colTbl, col);
     float radius = 0.5f;
@@ -125,21 +118,7 @@ void ReadCapsuleCollider(const toml::table& colTbl, CapsuleColliderComponent& co
     }
     col.radius = radius;
     col.halfHeight = halfHeight;
-    col.collider = std::make_unique<physics::CapsuleCollider>(radius, halfHeight);
-}
-
-void ReadCylinderCollider(const toml::table& colTbl, CylinderColliderComponent& col)
-{
-    ReadColliderCommon(colTbl, col);
-    float radius = 0.5f;
-    float halfHeight = 1.0f;
-    if (auto* shapeTbl = colTbl["shape"].as_table()) {
-        radius = (float)(*shapeTbl)["radius"].value_or(0.5);
-        halfHeight = (float)(*shapeTbl)["halfHeight"].value_or(1.0);
-    }
-    col.radius = radius;
-    col.halfHeight = halfHeight;
-    col.collider = std::make_unique<physics::CylinderCollider>(radius, halfHeight);
+    col.collider = std::make_unique<PhysicsCollider>(radius, halfHeight);
 }
 
 template<typename ColliderT>
@@ -151,14 +130,43 @@ void ReadMeshColliderFields(const toml::table& colTbl, ColliderT& col)
     col.useTransformScale = colTbl["useTransformScale"].value_or(true);
 }
 
-void ReadMeshCollider(const toml::table& colTbl, MeshColliderComponent& col)
+/// @brief object[name] があればコンポーネントを作り、read で埋めて go へ追加する。
+template <typename Component, typename ReadFn>
+void ReadColliderComponent(GameObject& go, const toml::table& object, const char* name, ReadFn read)
 {
-    ReadMeshColliderFields(colTbl, col);
+    if (auto* colTbl = object[name].as_table()) {
+        Component col{};
+        read(*colTbl, col);
+        go.AddComponent<Component>(std::move(col));
+    }
 }
 
-void ReadConvexHullCollider(const toml::table& colTbl, ConvexHullColliderComponent& col)
+/// @brief go が Component を持てば共通部を書き、fillShape で形状を足して goTbl[name] へ入れる。
+template <typename Component, typename FillShape>
+void WriteColliderComponent(GameObject& go, toml::table& goTbl, const char* name, FillShape fillShape)
 {
-    ReadMeshColliderFields(colTbl, col);
+    auto* col = go.GetComponent<Component>();
+    if (!col) {
+        return;
+    }
+    toml::table colTbl = SerializeCollider(*col);
+    fillShape(*col, colTbl);
+    goTbl.insert(name, std::move(colTbl));
+}
+
+/// @brief colTbl の "shape" 表を type 付きで作り、書き足せるよう返す。
+toml::table& InsertShapeTable(toml::table& colTbl, const char* type)
+{
+    toml::table shapeTbl;
+    shapeTbl.insert("type", type);
+    return *colTbl.insert_or_assign("shape", std::move(shapeTbl)).first->second.as_table();
+}
+
+void WriteMeshFields(const auto& col, toml::table& colTbl)
+{
+    colTbl.insert("meshPath", col.meshPath);
+    colTbl.insert("meshIndex", (int64_t)col.meshIndex);
+    colTbl.insert("useTransformScale", col.useTransformScale);
 }
 
 /// @brief 廃止した VolumeType::Buoyancy (保存値 2) の VolumeComponent を無効化して知らせる。
@@ -186,73 +194,28 @@ void RetireLegacyBuoyancyVolume(const toml::table& goTbl, GameObject& go)
 
 void WritePhysicsComponents(GameObject& go, toml::table& goTbl)
 {
-    if (auto* col = go.GetComponent<AabbColliderComponent>()) {
-        toml::table colTbl = SerializeCollider(*col);
-        toml::table shapeTbl;
-        shapeTbl.insert("type", "AABB");
-        shapeTbl.insert("halfExtents", Vec3ToArr(col->size * 0.5f));
-        colTbl.insert_or_assign("shape", std::move(shapeTbl));
-        goTbl.insert("AabbColliderComponent", std::move(colTbl));
-    }
-
-    if (auto* col = go.GetComponent<BoxColliderComponent>()) {
-        toml::table colTbl = SerializeCollider(*col);
-        toml::table shapeTbl;
-        shapeTbl.insert("type", "OBB");
-        shapeTbl.insert("halfExtents", Vec3ToArr(col->size * 0.5f));
-        colTbl.insert_or_assign("shape", std::move(shapeTbl));
-        goTbl.insert("BoxColliderComponent", std::move(colTbl));
-    }
-
-    if (auto* col = go.GetComponent<SphereColliderComponent>()) {
-        toml::table colTbl = SerializeCollider(*col);
-        toml::table shapeTbl;
-        shapeTbl.insert("type", "Sphere");
-        shapeTbl.insert("radius", (double)col->radius);
-        colTbl.insert_or_assign("shape", std::move(shapeTbl));
-        goTbl.insert("SphereColliderComponent", std::move(colTbl));
-    }
-
-    if (auto* col = go.GetComponent<CapsuleColliderComponent>()) {
-        toml::table colTbl = SerializeCollider(*col);
-        toml::table shapeTbl;
-        shapeTbl.insert("type", "Capsule");
-        shapeTbl.insert("radius", (double)col->radius);
-        shapeTbl.insert("halfHeight", (double)col->halfHeight);
-        colTbl.insert_or_assign("shape", std::move(shapeTbl));
-        goTbl.insert("CapsuleColliderComponent", std::move(colTbl));
-    }
-
-    if (auto* col = go.GetComponent<CylinderColliderComponent>()) {
-        toml::table colTbl = SerializeCollider(*col);
-        toml::table shapeTbl;
-        shapeTbl.insert("type", "Cylinder");
-        shapeTbl.insert("radius", (double)col->radius);
-        shapeTbl.insert("halfHeight", (double)col->halfHeight);
-        colTbl.insert_or_assign("shape", std::move(shapeTbl));
-        goTbl.insert("CylinderColliderComponent", std::move(colTbl));
-    }
-
-    if (auto* col = go.GetComponent<MeshColliderComponent>()) {
-        toml::table colTbl = SerializeCollider(*col);
-        colTbl.insert("meshPath", col->meshPath);
-        colTbl.insert("meshIndex", (int64_t)col->meshIndex);
-        colTbl.insert("useTransformScale", col->useTransformScale);
-        goTbl.insert("MeshColliderComponent", std::move(colTbl));
-    }
-
-    if (auto* col = go.GetComponent<ConvexHullColliderComponent>()) {
-        toml::table colTbl = SerializeCollider(*col);
-        colTbl.insert("meshPath", col->meshPath);
-        colTbl.insert("meshIndex", (int64_t)col->meshIndex);
-        colTbl.insert("useTransformScale", col->useTransformScale);
-        goTbl.insert("ConvexHullColliderComponent", std::move(colTbl));
-    }
-
-    if (auto* col = go.GetComponent<TerrainColliderComponent>()) {
-        toml::table colTbl = SerializeCollider(*col);
-        goTbl.insert("TerrainColliderComponent", std::move(colTbl));
-    }
+    WriteColliderComponent<AabbColliderComponent>(go, goTbl, "AabbColliderComponent", [](auto& col, toml::table& colTbl) {
+        InsertShapeTable(colTbl, "AABB").insert("halfExtents", Vec3ToArr(col.size * 0.5f));
+    });
+    WriteColliderComponent<BoxColliderComponent>(go, goTbl, "BoxColliderComponent", [](auto& col, toml::table& colTbl) {
+        InsertShapeTable(colTbl, "OBB").insert("halfExtents", Vec3ToArr(col.size * 0.5f));
+    });
+    WriteColliderComponent<SphereColliderComponent>(go, goTbl, "SphereColliderComponent", [](auto& col, toml::table& colTbl) {
+        InsertShapeTable(colTbl, "Sphere").insert("radius", (double)col.radius);
+    });
+    WriteColliderComponent<CapsuleColliderComponent>(go, goTbl, "CapsuleColliderComponent", [](auto& col, toml::table& colTbl) {
+        toml::table& shapeTbl = InsertShapeTable(colTbl, "Capsule");
+        shapeTbl.insert("radius", (double)col.radius);
+        shapeTbl.insert("halfHeight", (double)col.halfHeight);
+    });
+    WriteColliderComponent<CylinderColliderComponent>(go, goTbl, "CylinderColliderComponent", [](auto& col, toml::table& colTbl) {
+        toml::table& shapeTbl = InsertShapeTable(colTbl, "Cylinder");
+        shapeTbl.insert("radius", (double)col.radius);
+        shapeTbl.insert("halfHeight", (double)col.halfHeight);
+    });
+    WriteColliderComponent<MeshColliderComponent>(go, goTbl, "MeshColliderComponent", WriteMeshFields<MeshColliderComponent>);
+    WriteColliderComponent<ConvexHullColliderComponent>(go, goTbl, "ConvexHullColliderComponent", WriteMeshFields<ConvexHullColliderComponent>);
+    WriteColliderComponent<TerrainColliderComponent>(go, goTbl, "TerrainColliderComponent", [](auto&, toml::table&) {});
 
     if (auto* rb = go.GetComponent<RigidBodyComponent>(); rb && rb->rigidBody) {
         auto& body = *rb->rigidBody;
@@ -297,53 +260,14 @@ void WritePhysicsComponents(GameObject& go, toml::table& goTbl)
 
 void ReadColliders(GameObject& go, const toml::table& object)
 {
-    if (auto* colTbl = object["AabbColliderComponent"].as_table()) {
-        AabbColliderComponent col{};
-        ReadAabbCollider(*colTbl, col);
-        go.AddComponent<AabbColliderComponent>(std::move(col));
-    }
-
-    if (auto* colTbl = object["BoxColliderComponent"].as_table()) {
-        BoxColliderComponent col{};
-        ReadBoxCollider(*colTbl, col);
-        go.AddComponent<BoxColliderComponent>(std::move(col));
-    }
-
-    if (auto* colTbl = object["SphereColliderComponent"].as_table()) {
-        SphereColliderComponent col{};
-        ReadSphereCollider(*colTbl, col);
-        go.AddComponent<SphereColliderComponent>(std::move(col));
-    }
-
-    if (auto* colTbl = object["CapsuleColliderComponent"].as_table()) {
-        CapsuleColliderComponent col{};
-        ReadCapsuleCollider(*colTbl, col);
-        go.AddComponent<CapsuleColliderComponent>(std::move(col));
-    }
-
-    if (auto* colTbl = object["CylinderColliderComponent"].as_table()) {
-        CylinderColliderComponent col{};
-        ReadCylinderCollider(*colTbl, col);
-        go.AddComponent<CylinderColliderComponent>(std::move(col));
-    }
-
-    if (auto* colTbl = object["MeshColliderComponent"].as_table()) {
-        MeshColliderComponent col{};
-        ReadMeshCollider(*colTbl, col);
-        go.AddComponent<MeshColliderComponent>(std::move(col));
-    }
-
-    if (auto* colTbl = object["ConvexHullColliderComponent"].as_table()) {
-        ConvexHullColliderComponent col{};
-        ReadConvexHullCollider(*colTbl, col);
-        go.AddComponent<ConvexHullColliderComponent>(std::move(col));
-    }
-
-    if (auto* colTbl = object["TerrainColliderComponent"].as_table()) {
-        TerrainColliderComponent col{};
-        ReadColliderCommon(*colTbl, col);
-        go.AddComponent<TerrainColliderComponent>(std::move(col));
-    }
+    ReadColliderComponent<AabbColliderComponent>(go, object, "AabbColliderComponent", ReadBoxLikeCollider<physics::AABBCollider, AabbColliderComponent>);
+    ReadColliderComponent<BoxColliderComponent>(go, object, "BoxColliderComponent", ReadBoxLikeCollider<physics::OBBCollider, BoxColliderComponent>);
+    ReadColliderComponent<SphereColliderComponent>(go, object, "SphereColliderComponent", ReadSphereCollider);
+    ReadColliderComponent<CapsuleColliderComponent>(go, object, "CapsuleColliderComponent", ReadRoundCollider<physics::CapsuleCollider, CapsuleColliderComponent>);
+    ReadColliderComponent<CylinderColliderComponent>(go, object, "CylinderColliderComponent", ReadRoundCollider<physics::CylinderCollider, CylinderColliderComponent>);
+    ReadColliderComponent<MeshColliderComponent>(go, object, "MeshColliderComponent", ReadMeshColliderFields<MeshColliderComponent>);
+    ReadColliderComponent<ConvexHullColliderComponent>(go, object, "ConvexHullColliderComponent", ReadMeshColliderFields<ConvexHullColliderComponent>);
+    ReadColliderComponent<TerrainColliderComponent>(go, object, "TerrainColliderComponent", ReadColliderCommon);
 }
 
 void ReadRigidBody(GameObject& go, const toml::table& object)

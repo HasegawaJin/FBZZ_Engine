@@ -263,17 +263,11 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
     }
     // Light: 色・種類・強度・範囲・スポット角・有効状態の読み書き。実行条件は契約の属性表で全て ANY。
     case ManagedBridgeOp::SERVICE_LIGHT: {
-        constexpr auto kind = static_cast<uint32_t>(ManagedNativeComponentKind::LIGHT);
         auto* light = target.GetComponent<LightComponent>();
-        if (!light || ManagedObjectControls::IsPendingComponentRemoval(target, kind)) {
-            return ManagedBridgeStatus::NOT_FOUND;
-        }
-        if (!t.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const ManagedBridgeStatus selectorStatus = CheckManagedSelector(request, read, false);
-        if (selectorStatus != ManagedBridgeStatus::OK) {
-            return selectorStatus;
+        const ManagedBridgeStatus entered = EnterManagedComponentService(target, static_cast<uint32_t>(ManagedNativeComponentKind::LIGHT),
+            light != nullptr, !t.empty(), request, read, false);
+        if (entered != ManagedBridgeStatus::OK) {
+            return entered;
         }
         const auto selector = static_cast<LightSelector>(request.index);
         // 読み取り: 色・種類・強度・範囲・スポット角・有効状態。
@@ -355,17 +349,11 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
     // Particle: 基本の再生操作 (selector 0〜12)。13 以降の設定は RunParticleServices が扱う。書き込みは契約の属性表で Play 中だけ。
     case ManagedBridgeOp::SERVICE_PARTICLE: {
         // Particle の基本操作: 対象と selector を検査する。
-        constexpr auto kind = static_cast<uint32_t>(ManagedNativeComponentKind::PARTICLE_SYSTEM);
         auto* particle = target.GetComponent<ParticleEmitter>();
-        if (!particle || ManagedObjectControls::IsPendingComponentRemoval(target, kind)) {
-            return ManagedBridgeStatus::NOT_FOUND;
-        }
-        if (!t.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const ManagedBridgeStatus selectorStatus = CheckManagedSelector(request, read, false);
-        if (selectorStatus != ManagedBridgeStatus::OK) {
-            return selectorStatus;
+        const ManagedBridgeStatus entered = EnterManagedComponentService(target, static_cast<uint32_t>(ManagedNativeComponentKind::PARTICLE_SYSTEM),
+            particle != nullptr, !t.empty(), request, read, false);
+        if (entered != ManagedBridgeStatus::OK) {
+            return entered;
         }
         const auto selector = static_cast<ParticleSelector>(request.index);
         // 読み取り: 有効状態・再生中か・粒子数・放出レート・寿命・再生時間。

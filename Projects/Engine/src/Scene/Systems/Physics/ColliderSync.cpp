@@ -28,7 +28,8 @@
 
 namespace fbzz::scene {
 
-using terrain_height_detail::TryAddTerrainHeightSample;
+using terrain_height_detail::TerrainNeighbors;
+using terrain_height_detail::SampleStitchedTerrainHeight;
 
 namespace {
 
@@ -37,123 +38,16 @@ math::Vector3 ComponentScale(const math::Vector3& a, const math::Vector3& b)
     return { a.x * b.x, a.y * b.y, a.z * b.z };
 }
 
-/// @note 境界の高さを平均するため、隣接する地形タイルを保持する。
-struct TerrainNeighbors {
-    const TerrainComponent* north = nullptr;
-    const TerrainComponent* south = nullptr;
-    const TerrainComponent* west  = nullptr;
-    const TerrainComponent* east  = nullptr;
-    const TerrainComponent* northWest = nullptr;
-    const TerrainComponent* northEast = nullptr;
-    const TerrainComponent* southWest = nullptr;
-    const TerrainComponent* southEast = nullptr;
-};
-
-float SampleStitchedTerrainHeight(const TerrainComponent& terrain,
-                                  const TerrainNeighbors& neighbors,
-                                  int                     x,
-                                  int                     z)
-{
-    // 描画と同じ境界平均を一時データへ適用し、保存データを破壊せず衝突形状を見た目へ合わせる。
-    float sum = 0.0f;
-    int count = 0;
-
-    TryAddTerrainHeightSample(&terrain, x, z, sum, count);
-
-    if (x <= 0) {
-        TryAddTerrainHeightSample(neighbors.west, neighbors.west ? neighbors.west->columns - 1 + x : x, z, sum, count);
-    }
-    if (x >= terrain.columns - 1) {
-        TryAddTerrainHeightSample(neighbors.east, x - (terrain.columns - 1), z, sum, count);
-    }
-    if (z <= 0) {
-        TryAddTerrainHeightSample(neighbors.north, x, neighbors.north ? neighbors.north->rows - 1 + z : z, sum, count);
-    }
-    if (z >= terrain.rows - 1) {
-        TryAddTerrainHeightSample(neighbors.south, x, z - (terrain.rows - 1), sum, count);
-    }
-
-    if (x <= 0 && z <= 0) {
-        TryAddTerrainHeightSample(neighbors.northWest,
-                                  neighbors.northWest ? neighbors.northWest->columns - 1 + x : x,
-                                  neighbors.northWest ? neighbors.northWest->rows - 1 + z : z,
-                                  sum,
-                                  count);
-    }
-    if (x >= terrain.columns - 1 && z <= 0) {
-        TryAddTerrainHeightSample(neighbors.northEast,
-                                  x - (terrain.columns - 1),
-                                  neighbors.northEast ? neighbors.northEast->rows - 1 + z : z,
-                                  sum,
-                                  count);
-    }
-    if (x <= 0 && z >= terrain.rows - 1) {
-        TryAddTerrainHeightSample(neighbors.southWest,
-                                  neighbors.southWest ? neighbors.southWest->columns - 1 + x : x,
-                                  z - (terrain.rows - 1),
-                                  sum,
-                                  count);
-    }
-    if (x >= terrain.columns - 1 && z >= terrain.rows - 1) {
-        TryAddTerrainHeightSample(neighbors.southEast,
-                                  x - (terrain.columns - 1),
-                                  z - (terrain.rows - 1),
-                                  sum,
-                                  count);
-    }
-
-    if (count > 0) {
-        return sum / static_cast<float>(count);
-    }
-
-    const int clampedX = std::clamp(x, 0, terrain.columns - 1);
-    const int clampedZ = std::clamp(z, 0, terrain.rows - 1);
-    const size_t idx = static_cast<size_t>(clampedZ) * static_cast<size_t>(terrain.columns)
-                     + static_cast<size_t>(clampedX);
-    return terrain.heightData[idx] * terrain.maxHeight;
-}
-
 TerrainNeighbors ResolveTerrainNeighbors(Scene& scene, EntityID eid)
 {
-    TerrainNeighbors neighbors;
-
     // 親ごと無効化された Grid は使わない (描画側の TerrainRenderPass と同じ規則)。
-    const TerrainGridComponent* terrainGrid = nullptr;
-    for (const EntityID gridId : scene.GetEntities<TerrainGridComponent>()) {
-        const GameObject* gridObject = scene.GetGameObject(gridId);
-        if (!gridObject || !gridObject->activeInHierarchy()) {
-            continue;
-        }
-        terrainGrid = scene.GetComponent<TerrainGridComponent>(gridId);
-        break;
-    }
-    if (!terrainGrid) {
-        return neighbors;
-    }
-
+    const TerrainGridComponent* terrainGrid = terrain_height_detail::FindActiveTerrainGrid(scene);
     int gx = 0;
     int gz = 0;
-    if (!terrainGrid->TryGetGridPos(eid, gx, gz)) {
-        return neighbors;
+    if (!terrainGrid || !terrainGrid->TryGetGridPos(eid, gx, gz)) {
+        return {};
     }
-
-    auto resolveNeighbor = [&](int ngx, int ngz) -> const TerrainComponent* {
-        const EntityID neid = terrainGrid->GetCell(ngx, ngz);
-        if (!scene.IsValid(neid)) {
-            return nullptr;
-        }
-        return scene.GetComponent<TerrainComponent>(neid);
-    };
-
-    neighbors.north     = resolveNeighbor(gx,     gz - 1);
-    neighbors.south     = resolveNeighbor(gx,     gz + 1);
-    neighbors.west      = resolveNeighbor(gx - 1, gz);
-    neighbors.east      = resolveNeighbor(gx + 1, gz);
-    neighbors.northWest = resolveNeighbor(gx - 1, gz - 1);
-    neighbors.northEast = resolveNeighbor(gx + 1, gz - 1);
-    neighbors.southWest = resolveNeighbor(gx - 1, gz + 1);
-    neighbors.southEast = resolveNeighbor(gx + 1, gz + 1);
-    return neighbors;
+    return terrain_height_detail::ResolveTerrainNeighborTiles(scene, *terrainGrid, gx, gz);
 }
 
 std::vector<float> BuildColliderHeightData(Scene& scene, GameObject& go, const TerrainComponent& terrain)

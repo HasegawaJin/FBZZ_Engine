@@ -83,15 +83,10 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
     // Terrain: 高さ・法線・層・穴の読み書き。格子座標は integer に詰める (gridX・gridZ)。書き込みの実行条件は契約の属性表が決める。
     case ManagedBridgeOp::SERVICE_TERRAIN: {
         auto* terrain = target.GetComponent<TerrainComponent>();
-        if (!terrain || ManagedObjectControls::IsPendingComponentRemoval(target, static_cast<uint32_t>(ManagedNativeComponentKind::TERRAIN))) {
-            return ManagedBridgeStatus::NOT_FOUND;
-        }
-        if (related) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const ManagedBridgeStatus selectorStatus = CheckManagedSelector(request, read, fixedUpdate);
-        if (selectorStatus != ManagedBridgeStatus::OK) {
-            return selectorStatus;
+        const ManagedBridgeStatus entered = EnterManagedComponentService(target, static_cast<uint32_t>(ManagedNativeComponentKind::TERRAIN),
+            terrain != nullptr, related != nullptr, request, read, fixedUpdate);
+        if (entered != ManagedBridgeStatus::OK) {
+            return entered;
         }
         const auto selector = static_cast<TerrainSelector>(request.index);
         switch (selector) {
@@ -236,15 +231,10 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
     // Water: 波・浮力・流れの読み書きと、水面の波紋・飛沫・接触演出。波紋・飛沫・接触演出は契約の属性表で Play 中だけ。
     case ManagedBridgeOp::SERVICE_WATER: {
         auto* water = target.GetComponent<WaterComponent>();
-        if (!water || ManagedObjectControls::IsPendingComponentRemoval(target, static_cast<uint32_t>(ManagedNativeComponentKind::WATER))) {
-            return ManagedBridgeStatus::NOT_FOUND;
-        }
-        if (related || !text.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const ManagedBridgeStatus selectorStatus = CheckManagedSelector(request, read, fixedUpdate);
-        if (selectorStatus != ManagedBridgeStatus::OK) {
-            return selectorStatus;
+        const ManagedBridgeStatus entered = EnterManagedComponentService(target, static_cast<uint32_t>(ManagedNativeComponentKind::WATER),
+            water != nullptr, related || !text.empty(), request, read, fixedUpdate);
+        if (entered != ManagedBridgeStatus::OK) {
+            return entered;
         }
         const auto selector = static_cast<WaterSelector>(request.index);
         switch (selector) {
@@ -345,15 +335,10 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
     // VFX: 速度・再生状態の読み書きと、再生・一時停止・再開・停止・トリガー。再生の操作は契約の属性表で Play 中だけ。
     case ManagedBridgeOp::SERVICE_VFX: {
         auto* vfx = target.GetComponent<VFXComponent>();
-        if (!vfx || ManagedObjectControls::IsPendingComponentRemoval(target, static_cast<uint32_t>(ManagedNativeComponentKind::VFX))) {
-            return ManagedBridgeStatus::NOT_FOUND;
-        }
-        if (related) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const ManagedBridgeStatus selectorStatus = CheckManagedSelector(request, read, fixedUpdate);
-        if (selectorStatus != ManagedBridgeStatus::OK) {
-            return selectorStatus;
+        const ManagedBridgeStatus entered = EnterManagedComponentService(target, static_cast<uint32_t>(ManagedNativeComponentKind::VFX),
+            vfx != nullptr, related != nullptr, request, read, fixedUpdate);
+        if (entered != ManagedBridgeStatus::OK) {
+            return entered;
         }
         const auto selector = static_cast<VFXSelector>(request.index);
         switch (selector) {
