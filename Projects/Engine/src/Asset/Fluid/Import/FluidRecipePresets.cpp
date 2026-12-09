@@ -4,7 +4,9 @@
 /// @date    2026-11-21
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 
+#include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <string>
 #include <utility>
 
@@ -68,69 +70,29 @@ FluidRecipe FluidPresetBuilder::Build(FluidPreset preset)
 
 void FluidPresetBuilder::ConfigurePreset(FluidPreset preset)
 {
-    switch (preset) {
-    case FluidPreset::Smoke:
-        ConfigureSmoke();
-        break;
-    case FluidPreset::Fire:
-        ConfigureFire();
-        break;
-    case FluidPreset::Explosion:
-        ConfigureExplosion();
-        break;
-    case FluidPreset::Steam:
-        ConfigureSteam();
-        break;
-    case FluidPreset::DustBurst:
-        ConfigureDustBurst();
-        break;
-    case FluidPreset::Ink:
-        ConfigureInk();
-        break;
-    case FluidPreset::MagicWisp:
-        ConfigureMagicWisp();
-        break;
-    case FluidPreset::HeatHaze:
-        ConfigureHeatHaze();
-        break;
-    case FluidPreset::WaterSplash:
-        ConfigureWaterSplash();
-        break;
-    case FluidPreset::WaterJet:
-        ConfigureWaterJet();
-        break;
-    case FluidPreset::BloodBurst:
-        ConfigureBloodBurst();
-        break;
-    case FluidPreset::LavaBlob:
-        ConfigureLavaBlob();
-        break;
-    case FluidPreset::PlasmaBurst:
-        ConfigurePlasmaBurst();
-        break;
-    case FluidPreset::ArcHaze:
-        ConfigureArcHaze();
-        break;
-    case FluidPreset::GroundRing:
-        ConfigureGroundRing();
-        break;
-    case FluidPreset::ColdMist:
-        ConfigureColdMist();
-        break;
-    case FluidPreset::ChargeVortex:
-        ConfigureChargeVortex();
-        break;
-    case FluidPreset::EmberBurst:
-        ConfigureEmberBurst();
-        break;
-    case FluidPreset::SigilFlare:
-        ConfigureSigilFlare();
-        break;
-    case FluidPreset::Count:
-    default:
+    // FluidPreset の宣言順と同じ並び。Count より後ろや範囲外は既定の球 1 つにする。
+    using ConfigureFunction = void (FluidPresetBuilder::*)();
+    static constexpr ConfigureFunction CONFIGURE_FUNCTIONS[] = {
+        &FluidPresetBuilder::ConfigureSmoke,        &FluidPresetBuilder::ConfigureFire,
+        &FluidPresetBuilder::ConfigureExplosion,    &FluidPresetBuilder::ConfigureSteam,
+        &FluidPresetBuilder::ConfigureDustBurst,    &FluidPresetBuilder::ConfigureInk,
+        &FluidPresetBuilder::ConfigureMagicWisp,    &FluidPresetBuilder::ConfigureHeatHaze,
+        &FluidPresetBuilder::ConfigureWaterSplash,  &FluidPresetBuilder::ConfigureWaterJet,
+        &FluidPresetBuilder::ConfigureBloodBurst,   &FluidPresetBuilder::ConfigureLavaBlob,
+        &FluidPresetBuilder::ConfigurePlasmaBurst,  &FluidPresetBuilder::ConfigureArcHaze,
+        &FluidPresetBuilder::ConfigureGroundRing,   &FluidPresetBuilder::ConfigureColdMist,
+        &FluidPresetBuilder::ConfigureChargeVortex, &FluidPresetBuilder::ConfigureEmberBurst,
+        &FluidPresetBuilder::ConfigureSigilFlare,
+    };
+    static_assert(std::size(CONFIGURE_FUNCTIONS) == static_cast<std::size_t>(FluidPreset::Count),
+                  "FluidPreset と ConfigureXxx の並びを揃える");
+
+    const auto index = static_cast<std::size_t>(preset);
+    if (index >= std::size(CONFIGURE_FUNCTIONS)) {
         AddSphericalSource("Source", { 0.0f, -0.6f, 0.0f }, 0.18f);
-        break;
+        return;
     }
+    (this->*CONFIGURE_FUNCTIONS[index])();
 }
 
 void FluidPresetBuilder::ConfigureBakeDefaults()
@@ -1190,49 +1152,17 @@ void FluidPresetBuilder::ConfigureSigilFlare()
 
 const char* FluidPresetName(FluidPreset preset)
 {
-    switch (preset) {
-    case FluidPreset::Smoke:
-        return "Smoke Puff";
-    case FluidPreset::Fire:
-        return "Fire (loop)";
-    case FluidPreset::Explosion:
-        return "Explosion";
-    case FluidPreset::Steam:
-        return "Steam (loop)";
-    case FluidPreset::DustBurst:
-        return "Dust Burst";
-    case FluidPreset::Ink:
-        return "Ink Swirl";
-    case FluidPreset::MagicWisp:
-        return "Magic Wisp (loop)";
-    case FluidPreset::HeatHaze:
-        return "Heat Haze (loop)";
-    case FluidPreset::WaterSplash:
-        return "Water Splash";
-    case FluidPreset::WaterJet:
-        return "Water Jet (loop)";
-    case FluidPreset::BloodBurst:
-        return "Blood Burst";
-    case FluidPreset::LavaBlob:
-        return "Lava Blob";
-    case FluidPreset::PlasmaBurst:
-        return "Plasma Burst";
-    case FluidPreset::ArcHaze:
-        return "Arc Haze (loop)";
-    case FluidPreset::GroundRing:
-        return "Ground Shock Ring";
-    case FluidPreset::ColdMist:
-        return "Cold Mist";
-    case FluidPreset::ChargeVortex:
-        return "Charge Vortex";
-    case FluidPreset::EmberBurst:
-        return "Ember Burst";
-    case FluidPreset::SigilFlare:
-        return "Sigil Flare";
-    case FluidPreset::Count:
-    default:
-        return "Unknown";
-    }
+    // FluidPreset の宣言順と同じ並び。
+    static constexpr const char* NAMES[] = {
+        "Smoke Puff",   "Fire (loop)",       "Explosion",          "Steam (loop)",   "Dust Burst",
+        "Ink Swirl",    "Magic Wisp (loop)", "Heat Haze (loop)",   "Water Splash",   "Water Jet (loop)",
+        "Blood Burst",  "Lava Blob",         "Plasma Burst",       "Arc Haze (loop)", "Ground Shock Ring",
+        "Cold Mist",    "Charge Vortex",     "Ember Burst",        "Sigil Flare",
+    };
+    static_assert(std::size(NAMES) == static_cast<std::size_t>(FluidPreset::Count), "FluidPreset と名前の並びを揃える");
+
+    const auto index = static_cast<std::size_t>(preset);
+    return index < std::size(NAMES) ? NAMES[index] : "Unknown";
 }
 
 fluid::FluidRecipe MakeFluidPreset(FluidPreset preset)

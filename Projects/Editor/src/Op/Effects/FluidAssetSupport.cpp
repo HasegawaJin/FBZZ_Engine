@@ -42,7 +42,7 @@ namespace {
 /// @note ドット区切りのパスで 1 箇所だけ書く。
 /// @note パスの数え方は JsonWriteReflector と同じ (入れ子は名前、配列要素は添字) にして、
 /// @note 同じキーが両方で同じ場所を指すようにする。
-class FluidPathReflector final : public scene::IReflector {
+class FluidPathReflector final : public scene::NullReflector {
 public:
     enum class Mode { ResizeList, EnumLabel };
 
@@ -57,14 +57,6 @@ public:
     [[nodiscard]] bool Applied() const { return m_applied; }
     [[nodiscard]] const std::string& Error() const { return m_error; }
 
-    void Field(const char*, float&) override {}
-    void Field(const char*, int&) override {}
-    void Field(const char*, bool&) override {}
-    void Field(const char*, math::Vector2&) override {}
-    void Field(const char*, math::Vector3&) override {}
-    void Field(const char*, math::Vector4&) override {}
-    void Field(const char*, std::string&) override {}
-    void Field(const char*, math::Quaternion&) override {}
 
     void BeginObject(const char* name) override { m_path.emplace_back(PersistentKey(name)); }
     void EndObject() override { Leave(); }

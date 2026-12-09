@@ -352,21 +352,13 @@ bool ChainMatches(const ReferencePlan& plan, scene::GameObject& owner, const Slo
 }
 
 /// @note 全登録consumerと保存Script参照を検査し、Undo対象の一つのslotだけをコピー上で除外する。
-class ReferenceProbe final : public scene::IReflector {
+class ReferenceProbe final : public scene::NullReflector {
 public:
     using scene::IReflector::Field;
     using scene::IReflector::ListField;
     std::string guid; ///< 探索する GUID。
     scene::EntityID entity = scene::EntityID::INVALID; ///< 探索するエンティティ。
     bool found = false; ///< 参照が見つかったか。
-    void Field(const char*, float&) override {}
-    void Field(const char*, int&) override {}
-    void Field(const char*, bool&) override {}
-    void Field(const char*, math::Vector2&) override {}
-    void Field(const char*, math::Vector3&) override {}
-    void Field(const char*, math::Vector4&) override {}
-    void Field(const char*, math::Quaternion&) override {}
-    void Field(const char*, std::string&) override {}
     void Field(const char*, scene::EntityID& value) override { found |= value.IsValid() && value == entity; }
     void ObjectReferenceField(const char*, scene::ObjectReference& value) override { found |= value.guid == guid; }
     void ObjectReferenceListField(const char* name, std::vector<scene::ObjectReference>& values) override

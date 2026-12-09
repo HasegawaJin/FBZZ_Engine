@@ -54,6 +54,52 @@ const ObjectReference* BindingTargetAt(const ControlPointSourceTraits& traits,
     return &bindings[index].target;
 }
 
+/// @brief 実行時モードを持つ 4 種 (Water / Spline / Line / Patrol) の入力元の記述を作る。
+/// @param[in] kind 持ち主の種類。
+/// @param[in] component 記述する部品。
+/// @param[in] bindings 参照指定のときの参照行。
+/// @param[in] inlineCount 数値指定のときの点の数。
+/// @return 入力元の記述。
+template<class Component, class Row>
+ControlPointSourceView DescribeRuntimeModeSource(ControlPointOwnerKind kind, const Component& component,
+    const std::vector<Row>& bindings, std::size_t inlineCount)
+{
+    ControlPointSourceView view;
+    view.kind = kind;
+    view.traits = ControlPointTraitsOf(component);
+    view.hasRuntimeMode = true;
+    view.runtimeMode = component.pointRuntimeMode;
+    if (view.traits.targetObjects) {
+        view.pointCount = bindings.size();
+        AppendBindingRows(bindings, view);
+    } else {
+        view.pointCount = inlineCount;
+    }
+    return view;
+}
+
+/// @brief 読み取りの目的に応じて、元データからの解決か焼き込み込みの読み取りかを選んで呼ぶ。
+/// @param[in] intent 読み取りの目的。
+/// @param[in] authoring 元データから解決する関数 () -> Snapshot。
+/// @param[in] read 文脈つきで読む関数 (ControlPointReadContext) -> Snapshot。
+template<class AuthoringFn, class ReadFn>
+auto SnapshotFor(ControlPointResolveIntent intent, AuthoringFn authoring, ReadFn read)
+{
+    if (intent == ControlPointResolveIntent::AUTHORING_INPUT) {
+        return authoring();
+    }
+    return read(ReadContextOf(intent));
+}
+
+/// @brief 解決結果の共通項目 (有効・古さ・署名) を一覧へ写す。
+template<class Snapshot>
+void CopySnapshotHeader(OwnerControlPointList& list, const Snapshot& snapshot)
+{
+    list.valid = snapshot.valid;
+    list.stale = snapshot.bakeStale;
+    list.inputSignature = snapshot.inputSignature;
+}
+
 } // namespace
 
 ControlPointSourceTraits ControlPointSourceTraits::From(ControlPointSourceMode mode)
@@ -117,66 +163,26 @@ ControlPointSourceTraits ControlPointTraitsOf(const LODGroupComponent& component
 
 ControlPointSourceView DescribeControlPointSource(const WaterComponent& component)
 {
-    ControlPointSourceView view;
-    view.kind = ControlPointOwnerKind::WATER;
-    view.traits = ControlPointTraitsOf(component);
-    view.hasRuntimeMode = true;
-    view.runtimeMode = component.pointRuntimeMode;
-    if (view.traits.targetObjects) {
-        view.pointCount = component.pointBindings.size();
-        AppendBindingRows(component.pointBindings, view);
-    } else {
-        view.pointCount = component.splinePoints.size();
-    }
-    return view;
+    return DescribeRuntimeModeSource(ControlPointOwnerKind::WATER, component, component.pointBindings,
+        component.splinePoints.size());
 }
 
 ControlPointSourceView DescribeControlPointSource(const SplineComponent& component)
 {
-    ControlPointSourceView view;
-    view.kind = ControlPointOwnerKind::SPLINE;
-    view.traits = ControlPointTraitsOf(component);
-    view.hasRuntimeMode = true;
-    view.runtimeMode = component.pointRuntimeMode;
-    if (view.traits.targetObjects) {
-        view.pointCount = component.pointBindings.size();
-        AppendBindingRows(component.pointBindings, view);
-    } else {
-        view.pointCount = component.points.size();
-    }
-    return view;
+    return DescribeRuntimeModeSource(ControlPointOwnerKind::SPLINE, component, component.pointBindings,
+        component.points.size());
 }
 
 ControlPointSourceView DescribeControlPointSource(const LineRendererComponent& component)
 {
-    ControlPointSourceView view;
-    view.kind = ControlPointOwnerKind::LINE;
-    view.traits = ControlPointTraitsOf(component);
-    view.hasRuntimeMode = true;
-    view.runtimeMode = component.pointRuntimeMode;
-    if (view.traits.targetObjects) {
-        view.pointCount = component.pointBindings.size();
-        AppendBindingRows(component.pointBindings, view);
-    } else {
-        view.pointCount = component.points.size();
-    }
-    return view;
+    return DescribeRuntimeModeSource(ControlPointOwnerKind::LINE, component, component.pointBindings,
+        component.points.size());
 }
 
 ControlPointSourceView DescribeControlPointSource(const NavMeshPatrolComponent& component)
 {
-    ControlPointSourceView view;
-    view.kind = ControlPointOwnerKind::PATROL;
-    view.traits = ControlPointTraitsOf(component);
-    view.hasRuntimeMode = true;
-    view.runtimeMode = component.pointRuntimeMode;
-    if (view.traits.targetObjects) {
-        view.pointCount = component.waypointBindings.size();
-        AppendBindingRows(component.waypointBindings, view);
-    } else {
-        view.pointCount = component.waypoints.size();
-    }
-    return view;
+    return DescribeRuntimeModeSource(ControlPointOwnerKind::PATROL, component, component.waypointBindings,
+        component.waypoints.size());
 }
 
 ControlPointSourceView DescribeControlPointSource(const NavMeshOffMeshLinkComponent& component)
@@ -214,16 +220,11 @@ OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
     list.traits = ControlPointTraitsOf(component);
     list.space = ControlPointPositionSpace::OWNER_LOCAL;
 
-    WaterControlPointSnapshot snapshot;
-    if (intent == ControlPointResolveIntent::AUTHORING_INPUT) {
-        snapshot = ResolveWaterControlPointAuthoring(scene, ownerId, component, component.pointRuntimeMode);
-    } else {
-        snapshot = ResolveWaterControlPoints(scene, ownerId, component, ReadContextOf(intent));
-    }
+    const auto snapshot = SnapshotFor(intent,
+        [&] { return ResolveWaterControlPointAuthoring(scene, ownerId, component, component.pointRuntimeMode); },
+        [&](ControlPointReadContext context) { return ResolveWaterControlPoints(scene, ownerId, component, context); });
 
-    list.valid = snapshot.valid;
-    list.stale = snapshot.bakeStale;
-    list.inputSignature = snapshot.inputSignature;
+    CopySnapshotHeader(list, snapshot);
     if (!snapshot.valid) {
         return list;
     }
@@ -243,16 +244,11 @@ OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
     list.traits = ControlPointTraitsOf(component);
     list.space = ControlPointPositionSpace::OWNER_LOCAL;
 
-    SplineControlPointSnapshot snapshot;
-    if (intent == ControlPointResolveIntent::AUTHORING_INPUT) {
-        snapshot = ResolveSplinePointAuthoring(scene, ownerId, component, component.pointRuntimeMode);
-    } else {
-        snapshot = ResolveSplinePoints(scene, ownerId, component, ReadContextOf(intent));
-    }
+    const auto snapshot = SnapshotFor(intent,
+        [&] { return ResolveSplinePointAuthoring(scene, ownerId, component, component.pointRuntimeMode); },
+        [&](ControlPointReadContext context) { return ResolveSplinePoints(scene, ownerId, component, context); });
 
-    list.valid = snapshot.valid;
-    list.stale = snapshot.bakeStale;
-    list.inputSignature = snapshot.inputSignature;
+    CopySnapshotHeader(list, snapshot);
     if (!snapshot.valid) {
         return list;
     }
@@ -271,16 +267,11 @@ OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
     list.kind = ControlPointOwnerKind::LINE;
     list.traits = ControlPointTraitsOf(component);
 
-    LineControlPointSnapshot snapshot;
-    if (intent == ControlPointResolveIntent::AUTHORING_INPUT) {
-        snapshot = ResolveLineControlPointAuthoring(scene, ownerId, component, component.pointRuntimeMode);
-    } else {
-        snapshot = ResolveLineControlPoints(scene, ownerId, component, ReadContextOf(intent));
-    }
+    const auto snapshot = SnapshotFor(intent,
+        [&] { return ResolveLineControlPointAuthoring(scene, ownerId, component, component.pointRuntimeMode); },
+        [&](ControlPointReadContext context) { return ResolveLineControlPoints(scene, ownerId, component, context); });
 
-    list.valid = snapshot.valid;
-    list.stale = snapshot.bakeStale;
-    list.inputSignature = snapshot.inputSignature;
+    CopySnapshotHeader(list, snapshot);
     if (!snapshot.valid) {
         return list;
     }
@@ -307,16 +298,11 @@ OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
     list.traits = ControlPointTraitsOf(component);
     list.space = ControlPointPositionSpace::WORLD;
 
-    NavMeshPatrolPointSnapshot snapshot;
-    if (intent == ControlPointResolveIntent::AUTHORING_INPUT) {
-        snapshot = ResolveNavMeshPatrolPointAuthoring(scene, ownerId, component, component.pointRuntimeMode);
-    } else {
-        snapshot = ResolveNavMeshPatrolPoints(scene, ownerId, component, ReadContextOf(intent));
-    }
+    const auto snapshot = SnapshotFor(intent,
+        [&] { return ResolveNavMeshPatrolPointAuthoring(scene, ownerId, component, component.pointRuntimeMode); },
+        [&](ControlPointReadContext context) { return ResolveNavMeshPatrolPoints(scene, ownerId, component, context); });
 
-    list.valid = snapshot.valid;
-    list.stale = snapshot.bakeStale;
-    list.inputSignature = snapshot.inputSignature;
+    CopySnapshotHeader(list, snapshot);
     if (!snapshot.valid) {
         return list;
     }

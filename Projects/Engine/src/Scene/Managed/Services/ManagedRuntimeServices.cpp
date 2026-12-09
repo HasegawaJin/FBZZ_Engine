@@ -32,21 +32,6 @@ bool Nonnegative(float value)
 {
     return std::isfinite(value) && value >= 0;
 }
-/// @brief Light と Particle の selector が契約の表に宣言され、読み取りの区別と実行条件が合っているかを検査する。
-/// @param[in] request 検査する要求。op と index を見る。
-/// @param[in] read 要求の flags が読み取りを示すなら true。
-/// @return 宣言が無い・読み取りの区別が違う場合は INVALID_ARGUMENT、実行条件を満たさない場合は INVALID_SCOPE、通れば OK。
-ManagedBridgeStatus CheckLightParticleSelector(const ManagedBridgeRequest& request, bool read)
-{
-    const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
-    if (!info || read != (info->access == ManagedSelectorAccess::READ)) {
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-    if (!IsManagedSelectorScopeAllowed(info->scope, false)) {
-        return ManagedBridgeStatus::INVALID_SCOPE;
-    }
-    return ManagedBridgeStatus::OK;
-}
 bool Policy(std::span<const float> values)
 {
     return values.size() == 2 && std::isfinite(values[0]) && values[0] >= 0 && values[0] <= 2
@@ -286,7 +271,7 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
         if (!t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const ManagedBridgeStatus selectorStatus = CheckLightParticleSelector(request, read);
+        const ManagedBridgeStatus selectorStatus = CheckManagedSelector(request, read, false);
         if (selectorStatus != ManagedBridgeStatus::OK) {
             return selectorStatus;
         }
@@ -378,7 +363,7 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
         if (!t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const ManagedBridgeStatus selectorStatus = CheckLightParticleSelector(request, read);
+        const ManagedBridgeStatus selectorStatus = CheckManagedSelector(request, read, false);
         if (selectorStatus != ManagedBridgeStatus::OK) {
             return selectorStatus;
         }

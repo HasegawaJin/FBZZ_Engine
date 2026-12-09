@@ -641,110 +641,79 @@ uint64_t ClothSignature(const scene::ClothComponent& cloth)
     return signature;
 }
 
+/// @brief 参照行 (id と target) を反射へ流す。Water / Spline の旧参照署名で共通。
+template <typename Row>
+void ReflectBindingRows(ReferenceSignatureReflector& reflector, const std::vector<Row>& rows)
+{
+    for (const auto& row : rows) {
+        auto id = static_cast<int>(row.id);
+        reflector.Field("id", id);
+        auto reference = row.target;
+        reflector.ObjectReferenceField("target", reference);
+    }
+}
+
 void ReflectIKChain(ReferenceSignatureReflector& reflector, const scene::IKChain& chain)
 {
-    int type = static_cast<int>(chain.type);
-    reflector.Field("type", type);
-    bool enabled = chain.enabled;
-    reflector.Field("enabled", enabled);
-    float weight = chain.weight;
-    reflector.Field("weight", weight);
-    int order = chain.order;
-    reflector.Field("order", order);
+    // Field は参照を取るので、読み取り専用の chain の値は値渡しの複製を経由して渡す。
+    const auto field = [&reflector](const char* name, auto value) { reflector.Field(name, value); };
+    field("type", static_cast<int>(chain.type));
+    field("enabled", chain.enabled);
+    field("weight", chain.weight);
+    field("order", chain.order);
     auto boneNames = chain.boneNames;
     reflector.ListField("boneNames", boneNames);
     auto targetReference = chain.targetReference;
     reflector.ObjectReferenceField("targetReference", targetReference);
     auto poleReference = chain.poleReference;
     reflector.ObjectReferenceField("poleReference", poleReference);
-    auto targetEntity = chain.targetEntity;
-    reflector.Field("targetEntity", targetEntity);
-    auto poleEntity = chain.poleEntity;
-    reflector.Field("poleEntity", poleEntity);
-    auto targetName = chain.targetName;
-    reflector.Field("targetName", targetName);
-    auto targetGuid = chain.targetGuid;
-    reflector.Field("targetGuid", targetGuid);
+    field("targetEntity", chain.targetEntity);
+    field("poleEntity", chain.poleEntity);
+    field("targetName", chain.targetName);
+    field("targetGuid", chain.targetGuid);
     scene::ObjectReference targetGuidReference;
     targetGuidReference.guid = chain.targetGuid;
     reflector.ObjectReferenceField("targetGuidReference", targetGuidReference);
-    auto poleName = chain.poleName;
-    reflector.Field("poleName", poleName);
-    auto poleGuid = chain.poleGuid;
-    reflector.Field("poleGuid", poleGuid);
+    field("poleName", chain.poleName);
+    field("poleGuid", chain.poleGuid);
     scene::ObjectReference poleGuidReference;
     poleGuidReference.guid = chain.poleGuid;
     reflector.ObjectReferenceField("poleGuidReference", poleGuidReference);
-    auto targetOffset = chain.targetOffset;
-    reflector.Field("targetOffset", targetOffset);
-    float maxExtension = chain.maxExtension;
-    reflector.Field("maxExtension", maxExtension);
-    float softness = chain.softness;
-    reflector.Field("softness", softness);
-    float minBend = chain.minBendAngleDegrees;
-    reflector.Field("minBendAngleDegrees", minBend);
-    float maxBend = chain.maxBendAngleDegrees;
-    reflector.Field("maxBendAngleDegrees", maxBend);
-    bool autoPole = chain.autoPole;
-    reflector.Field("autoPole", autoPole);
-    auto autoPoleDirection = chain.autoPoleLocalDirection;
-    reflector.Field("autoPoleLocalDirection", autoPoleDirection);
-    auto handRotation = chain.handRotationOffset;
-    reflector.Field("handRotationOffset", handRotation);
-    float handWeight = chain.handRotationWeight;
-    reflector.Field("handRotationWeight", handWeight);
-    int fullBodyIterations = chain.fullBodyIterations;
-    reflector.Field("fullBodyIterations", fullBodyIterations);
-    float fullBodyRotation = chain.fullBodyMaxRotationDegrees;
-    reflector.Field("fullBodyMaxRotationDegrees", fullBodyRotation);
-    float fullBodyTolerance = chain.fullBodyTolerance;
-    reflector.Field("fullBodyTolerance", fullBodyTolerance);
-    bool animatorWeight = chain.useAnimatorIKWeight;
-    reflector.Field("useAnimatorIKWeight", animatorWeight);
-    float rayUp = chain.rayUpRatio;
-    reflector.Field("rayUpRatio", rayUp);
-    float rayDown = chain.rayDownRatio;
-    reflector.Field("rayDownRatio", rayDown);
-    float surfaceOffset = chain.footSurfaceOffset;
-    reflector.Field("footSurfaceOffset", surfaceOffset);
-    float deadZone = chain.correctionDeadZone;
-    reflector.Field("correctionDeadZone", deadZone);
-    float maxCorrection = chain.maxCorrection;
-    reflector.Field("maxCorrection", maxCorrection);
-    float plantDistance = chain.footPlantDistance;
-    reflector.Field("footPlantDistance", plantDistance);
-    float smoothTime = chain.smoothTime;
-    reflector.Field("smoothTime", smoothTime);
-    auto footNormal = chain.footNormalAxis;
-    reflector.Field("footNormalAxis", footNormal);
-    bool adjustHip = chain.adjustHip;
-    reflector.Field("adjustHip", adjustHip);
-    auto hipName = chain.hipBoneName;
-    reflector.Field("hipBoneName", hipName);
-    float hipWeight = chain.hipWeight;
-    reflector.Field("hipWeight", hipWeight);
-    float maxLower = chain.maxHipLowering;
-    reflector.Field("maxHipLowering", maxLower);
-    float maxRaise = chain.maxHipRaising;
-    reflector.Field("maxHipRaising", maxRaise);
-    float bendReserve = chain.hipBendReserve;
-    reflector.Field("hipBendReserve", bendReserve);
-    bool physicsFeet = chain.useRagdollFootShape;
-    reflector.Field("useRagdollFootShape", physicsFeet);
-    bool spineAuto = chain.spineAutoWeight;
-    reflector.Field("spineAutoWeight", spineAuto);
-    float flatWeight = chain.spineFlatWeight;
-    reflector.Field("spineFlatWeight", flatWeight);
-    float slopeRamp = chain.spineSlopeRampMeters;
-    reflector.Field("spineSlopeRampMeters", slopeRamp);
-    auto lookAxis = chain.lookAtAxis;
-    reflector.Field("lookAtAxis", lookAxis);
-    auto lookUp = chain.lookAtUpAxis;
-    reflector.Field("lookAtUpAxis", lookUp);
-    float lookClamp = chain.lookAtClampAngle;
-    reflector.Field("lookAtClampAngle", lookClamp);
-    float lookSpeed = chain.lookAtSpeed;
-    reflector.Field("lookAtSpeed", lookSpeed);
+    field("targetOffset", chain.targetOffset);
+    field("maxExtension", chain.maxExtension);
+    field("softness", chain.softness);
+    field("minBendAngleDegrees", chain.minBendAngleDegrees);
+    field("maxBendAngleDegrees", chain.maxBendAngleDegrees);
+    field("autoPole", chain.autoPole);
+    field("autoPoleLocalDirection", chain.autoPoleLocalDirection);
+    field("handRotationOffset", chain.handRotationOffset);
+    field("handRotationWeight", chain.handRotationWeight);
+    field("fullBodyIterations", chain.fullBodyIterations);
+    field("fullBodyMaxRotationDegrees", chain.fullBodyMaxRotationDegrees);
+    field("fullBodyTolerance", chain.fullBodyTolerance);
+    field("useAnimatorIKWeight", chain.useAnimatorIKWeight);
+    field("rayUpRatio", chain.rayUpRatio);
+    field("rayDownRatio", chain.rayDownRatio);
+    field("footSurfaceOffset", chain.footSurfaceOffset);
+    field("correctionDeadZone", chain.correctionDeadZone);
+    field("maxCorrection", chain.maxCorrection);
+    field("footPlantDistance", chain.footPlantDistance);
+    field("smoothTime", chain.smoothTime);
+    field("footNormalAxis", chain.footNormalAxis);
+    field("adjustHip", chain.adjustHip);
+    field("hipBoneName", chain.hipBoneName);
+    field("hipWeight", chain.hipWeight);
+    field("maxHipLowering", chain.maxHipLowering);
+    field("maxHipRaising", chain.maxHipRaising);
+    field("hipBendReserve", chain.hipBendReserve);
+    field("useRagdollFootShape", chain.useRagdollFootShape);
+    field("spineAutoWeight", chain.spineAutoWeight);
+    field("spineFlatWeight", chain.spineFlatWeight);
+    field("spineSlopeRampMeters", chain.spineSlopeRampMeters);
+    field("lookAtAxis", chain.lookAtAxis);
+    field("lookAtUpAxis", chain.lookAtUpAxis);
+    field("lookAtClampAngle", chain.lookAtClampAngle);
+    field("lookAtSpeed", chain.lookAtSpeed);
 }
 
 bool CaptureScriptConsumers(scene::Scene& scene, scene::GameObject& owner,
@@ -890,24 +859,10 @@ bool CaptureOwner(scene::Scene& scene, scene::GameObject& owner,
     };
     if (const auto* water = owner.GetComponent<scene::WaterComponent>())
         addLegacy("WaterPointBindings", result.waterLifetime, result.waterSignature,
-            [&](ReferenceSignatureReflector& reflector) {
-                for (const auto& row : water->pointBindings) {
-                    auto id = static_cast<int>(row.id);
-                    reflector.Field("id", id);
-                    auto reference = row.target;
-                    reflector.ObjectReferenceField("target", reference);
-                }
-            });
+            [&](ReferenceSignatureReflector& reflector) { ReflectBindingRows(reflector, water->pointBindings); });
     if (const auto* spline = owner.GetComponent<scene::SplineComponent>())
         addLegacy("SplinePointBindings", result.splineLifetime, result.splineSignature,
-            [&](ReferenceSignatureReflector& reflector) {
-                for (const auto& row : spline->pointBindings) {
-                    auto id = static_cast<int>(row.id);
-                    reflector.Field("id", id);
-                    auto reference = row.target;
-                    reflector.ObjectReferenceField("target", reference);
-                }
-            });
+            [&](ReferenceSignatureReflector& reflector) { ReflectBindingRows(reflector, spline->pointBindings); });
     if (const auto* cloth = owner.GetComponent<scene::ClothComponent>())
         addLegacy("ClothAttachments", result.clothLifetime, result.clothSignature,
             [&](ReferenceSignatureReflector& reflector) {

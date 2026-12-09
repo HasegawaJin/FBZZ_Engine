@@ -312,12 +312,13 @@ bool CommitFiles(std::vector<MetadataFile>& files, std::string& diagnostic)
     return true;
 }
 
-} // namespace
-
-bool LoadManagedScriptDisplayNames(const std::filesystem::path& projectRoot, std::string& diagnostic)
+/// @brief プロジェクトの Assets 以下にあるスクリプトのメタデータファイルをすべて読む。
+/// @param[in] projectRoot プロジェクトのルート。
+/// @param[out] files 読めたメタデータ (見つけた順)。
+/// @param[out] diagnostic 失敗したときの理由。
+/// @return 最後まで走査できたら true。
+bool ScanMetadataFiles(const std::filesystem::path& projectRoot, std::vector<MetadataFile>& files, std::string& diagnostic)
 {
-    diagnostic.clear();
-    std::vector<MetadataFile> files;
     std::error_code error;
     std::filesystem::recursive_directory_iterator iterator(asset::ProjectAssetsDirPath(projectRoot), error);
     if (error) {
@@ -347,6 +348,18 @@ bool LoadManagedScriptDisplayNames(const std::filesystem::path& projectRoot, std
     }
     if (error) {
         diagnostic = "Cannot inspect project Script metadata";
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+bool LoadManagedScriptDisplayNames(const std::filesystem::path& projectRoot, std::string& diagnostic)
+{
+    diagnostic.clear();
+    std::vector<MetadataFile> files;
+    if (!ScanMetadataFiles(projectRoot, files, diagnostic)) {
         return false;
     }
     std::vector<TypeMapping> mappings;
@@ -368,37 +381,11 @@ bool PrepareManagedScriptManifest(const std::filesystem::path& projectRoot,
     }
     std::vector<MetadataFile> files;
     std::map<std::string, std::size_t> fileBySource;
-    std::error_code error;
-    std::filesystem::recursive_directory_iterator iterator(asset::ProjectAssetsDirPath(projectRoot), error);
-    if (error) {
-        diagnostic = "Cannot inspect project Script metadata";
+    if (!ScanMetadataFiles(projectRoot, files, diagnostic)) {
         return false;
     }
-    for (; iterator != std::filesystem::recursive_directory_iterator(); iterator.increment(error)) {
-        if (error) {
-            break;
-        }
-        if (iterator->is_symlink(error)) {
-            iterator.disable_recursion_pending();
-            continue;
-        }
-        if (error) {
-            break;
-        }
-        const std::filesystem::path path = iterator->path();
-        if (!iterator->is_regular_file(error) || !IsScriptMetadataPath(path)) {
-            continue;
-        }
-        MetadataFile file;
-        if (!ReadMetadata(path, projectRoot, file, diagnostic)) {
-            return false;
-        }
-        fileBySource.emplace(file.relativeSource, files.size());
-        files.push_back(std::move(file));
-    }
-    if (error) {
-        diagnostic = "Cannot inspect project Script metadata";
-        return false;
+    for (std::size_t index = 0; index < files.size(); ++index) {
+        fileBySource.emplace(files[index].relativeSource, index);
     }
     std::vector<TypeMapping> mappings;
     if (!CollectMappings(files, mappings, diagnostic)) {

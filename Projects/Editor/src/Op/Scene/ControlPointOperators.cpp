@@ -26,6 +26,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
+#include "ControlPointReferenceProbe.hpp"
 #include "../../Tools/TerrainAuthoring.hpp"
 #include "../../Tools/TerrainTool.hpp"
 #include <algorithm>
@@ -305,71 +306,11 @@ struct NewObject {
     PoseStamp stamp; ///< 作成後の姿勢の記録。
 };
 
-/// @note typed referenceだけを拾う。未実体化Scriptは保存GUIDを含む場合に削除を保守的に拒否する。
-class ReferenceProbe final : public scene::IReflector {
-public:
-    using scene::IReflector::Field;
-    using scene::IReflector::ListField;
-    explicit ReferenceProbe(const std::vector<NewObject>& objects) : m_objects(objects)
-    {
-        m_guids.reserve(objects.size());
-        m_entities.reserve(objects.size());
-        for (const auto& object : objects) {
-            m_guids.insert(object.guid);
-            if (object.stamp.entity.IsValid()) {
-                m_entities.insert(EntityKey(object.stamp.entity));
-            }
-        }
-    }
-    void Field(const char*, float&) override {}
-    void Field(const char*, int&) override {}
-    void Field(const char*, bool&) override {}
-    void Field(const char*, math::Vector2&) override {}
-    void Field(const char*, math::Vector3&) override {}
-    void Field(const char*, math::Vector4&) override {}
-    void Field(const char*, std::string&) override {}
-    void Field(const char*, math::Quaternion&) override {}
-    void Field(const char*, scene::EntityID& id) override
-    {
-        found |= id.IsValid() && m_entities.contains(EntityKey(id));
-    }
-    void ListField(const char* name, std::vector<scene::EntityRef>& values) override
-    {
-        for (auto& value : values) {
-            if (!value.guid.empty()) {
-                found |= m_guids.contains(value.guid);
-            } else {
-                Field(name, value.id);
-            }
-        }
-    }
-    void ObjectReferenceField(const char*, scene::ObjectReference& reference) override
-    {
-        found |= m_guids.contains(reference.guid);
-    }
-    void ObjectReferenceListField(const char* name, std::vector<scene::ObjectReference>& values) override
-    {
-        for (auto& value : values) {
-            ObjectReferenceField(name, value);
-        }
-    }
-    bool SavedMayReference(const std::string& fields) const
-    {
-        return std::any_of(m_objects.begin(), m_objects.end(), [&fields](const auto& object) { return fields.find(object.guid) != std::string::npos; });
-    }
-    bool found = false; ///< 参照が見つかったか。
-private:
-    static uint64_t EntityKey(scene::EntityID id) { return static_cast<uint64_t>(id.generation) << 32 | id.index; }
-    const std::vector<NewObject>& m_objects; ///< 調べる対象の新規オブジェクト。所有しない。
-    std::unordered_set<std::string> m_guids; ///< 対象の GUID の集合。
-    std::unordered_set<uint64_t> m_entities; ///< 対象のエンティティの集合。
-};
-
 /// @brief GameObject 上のスクリプトが持つ参照を probe へ集める。
 /// @param[in,out] object 調べる GameObject。
 /// @param[in,out] probe 参照の収集先。
 /// @note ランタイムのスクリプトコールバックは、レジストリの汎用ラムダの外に置く。MSVC 14.51 の C1001 を避けるため。
-void ProbeScriptReferences(scene::GameObject& object, ReferenceProbe& probe)
+void ProbeScriptReferences(scene::GameObject& object, ControlPointReferenceProbe& probe)
 {
     if (auto* scripts = object.GetComponent<scene::ScriptComponent>()) {
         for (auto& entry : scripts->scripts) {
@@ -388,7 +329,7 @@ void ProbeScriptReferences(scene::GameObject& object, ReferenceProbe& probe)
 bool HasOtherReferences(scene::Scene& scene, scene::GameObject& owner, bool waterKind,
                         const std::vector<NewObject>& objects, uint32_t ignoredClothBinding = 0)
 {
-    ReferenceProbe probe(objects);
+    ControlPointReferenceProbe probe(objects, true);
     for (auto& object : scene.GameObjects()) {
         ProbeScriptReferences(object, probe);
         if (probe.found) {

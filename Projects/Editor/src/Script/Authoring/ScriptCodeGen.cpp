@@ -73,16 +73,25 @@ std::string CurrentLocalDate()
     return text;
 }
 
+/// @brief 生成するソースの先頭 4 行ヘッダー (@file / @brief / @author / @date) を書く。
+/// @param[in,out] ss 書き込み先。
+/// @param[in] file @file に書くパス。
+/// @param[in] brief @brief に書く説明。
+void WriteFileHeader(std::ostringstream& ss, const std::string& file, const std::string& brief)
+{
+    ss << "/// @file    " << file << "\n";
+    ss << "/// @brief   " << brief << "\n";
+    ss << "/// @author  Hasegawa Jin\n";
+    ss << "/// @date    " << CurrentLocalDate() << "\n";
+}
+
 /// @brief GameObject に追加する C# Script の初期ソースを作る。
 /// @param[in] className 生成する型名。
 /// @return C# ソース。
 std::string BuildCSharpScriptTemplate(const std::string& className)
 {
     std::ostringstream ss;
-    ss << "/// @file    " << className << ".cs\n";
-    ss << "/// @brief   C# Script to add to a GameObject.\n";
-    ss << "/// @author  Hasegawa Jin\n";
-    ss << "/// @date    " << CurrentLocalDate() << "\n";
+    WriteFileHeader(ss, className + ".cs", "C# Script to add to a GameObject.");
     ss << "using Fbzz;\n\n";
     ss << "class " << className << " : global::Fbzz.Script\n";
     ss << "{\n";
@@ -99,10 +108,7 @@ std::string BuildCSharpScriptTemplate(const std::string& className)
 std::string BuildCSharpHelperTemplate(const std::string& className)
 {
     std::ostringstream ss;
-    ss << "/// @file    " << className << ".cs\n";
-    ss << "/// @brief   Helper type used from C# Scripts.\n";
-    ss << "/// @author  Hasegawa Jin\n";
-    ss << "/// @date    " << CurrentLocalDate() << "\n";
+    WriteFileHeader(ss, className + ".cs", "Helper type used from C# Scripts.");
     ss << "class " << className << "\n";
     ss << "{\n";
     ss << "}\n";
@@ -115,10 +121,7 @@ std::string BuildCSharpHelperTemplate(const std::string& className)
 std::string BuildCSharpDataAssetTemplate(const std::string& className)
 {
     std::ostringstream ss;
-    ss << "/// @file    " << className << ".cs\n";
-    ss << "/// @brief   Shared data type of a C# DataAsset.\n";
-    ss << "/// @author  Hasegawa Jin\n";
-    ss << "/// @date    " << CurrentLocalDate() << "\n";
+    WriteFileHeader(ss, className + ".cs", "Shared data type of a C# DataAsset.");
     ss << "using Fbzz;\n\n";
     ss << "class " << className << " : global::Fbzz.DataAsset\n";
     ss << "{\n";
@@ -131,10 +134,7 @@ std::string BuildCSharpDataAssetTemplate(const std::string& className)
 std::string BuildSurfaceHlslTemplate(const std::string& name)
 {
     std::ostringstream ss;
-    ss << "/// @file    Material/Custom/" << name << ".hlsl\n";
-    ss << "/// @brief   " << name << " custom material shader.\n";
-    ss << "/// @author  Hasegawa Jin\n";
-    ss << "/// @date    " << CurrentLocalDate() << "\n";
+    WriteFileHeader(ss, std::string("Material/Custom/") + name + ".hlsl", name + " custom material shader.");
     ss << "#ifndef " << name << "_HLSL\n";
     ss << "#define " << name << "_HLSL\n";
     ss << "\n";
@@ -190,10 +190,7 @@ std::string BuildSurfaceHlslTemplate(const std::string& name)
 std::string BuildParticleHlslTemplate(const std::string& name)
 {
     std::ostringstream ss;
-    ss << "/// @file    Material/Custom/" << name << ".hlsl\n";
-    ss << "/// @brief   " << name << " custom particle shader.\n";
-    ss << "/// @author  Hasegawa Jin\n";
-    ss << "/// @date    " << CurrentLocalDate() << "\n";
+    WriteFileHeader(ss, std::string("Material/Custom/") + name + ".hlsl", name + " custom particle shader.");
     ss << "/// @note Usage:\n";
     ss << "/// @note   1. Create a .mat and write render_path = \"particle\" and shader = this file\n";
     ss << "/// @note      (the engine does not use this shader unless render_path is particle)\n";
@@ -243,10 +240,7 @@ std::string BuildParticleHlslTemplate(const std::string& name)
 std::string BuildPostProcessHlslTemplate(const std::string& name)
 {
     std::ostringstream ss;
-    ss << "/// @file    PostProcess/Custom/" << name << ".hlsl\n";
-    ss << "/// @brief   " << name << " custom post-process shader.\n";
-    ss << "/// @author  Hasegawa Jin\n";
-    ss << "/// @date    " << CurrentLocalDate() << "\n";
+    WriteFileHeader(ss, std::string("PostProcess/Custom/") + name + ".hlsl", name + " custom post-process shader.");
     ss << "/// @note See PostProcess/Custom/CustomPostProcessTemplate.hlsl for the available constants, inputs and stages.\n";
     ss << "#ifndef " << name << "_HLSL\n";
     ss << "#define " << name << "_HLSL\n";
@@ -289,10 +283,7 @@ std::string BuildPostProcessHlslTemplate(const std::string& name)
 std::string BuildComputeHlslTemplate(const std::string& name)
 {
     std::ostringstream ss;
-    ss << "/// @file    PostProcess/Custom/" << name << ".cs.hlsl\n";
-    ss << "/// @brief   " << name << " custom compute shader.\n";
-    ss << "/// @author  Hasegawa Jin\n";
-    ss << "/// @date    " << CurrentLocalDate() << "\n";
+    WriteFileHeader(ss, std::string("PostProcess/Custom/") + name + ".cs.hlsl", name + " custom compute shader.");
     ss << "#ifndef " << name << "_CS_HLSL\n";
     ss << "#define " << name << "_CS_HLSL\n";
     ss << "\n";

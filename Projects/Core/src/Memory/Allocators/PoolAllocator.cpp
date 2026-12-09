@@ -189,18 +189,11 @@ void PoolAllocator::Reset()
 
 bool PoolAllocator::Owns(const void* ptr) const
 {
-    if (m_memory == nullptr || ptr == nullptr) {
+    if (!IsInsideRegion(m_memory, m_stats.capacity, ptr)) {
         return false;
     }
 
-    const auto* bytePtr = static_cast<const std::uint8_t*>(ptr);
-    const std::uint8_t* begin = m_memory;
-    const std::uint8_t* end = m_memory + m_stats.capacity;
-    if (bytePtr < begin || bytePtr >= end) {
-        return false;
-    }
-
-    const std::size_t offset = static_cast<std::size_t>(bytePtr - begin);
+    const std::size_t offset = static_cast<std::size_t>(static_cast<const std::uint8_t*>(ptr) - m_memory);
     return (offset % m_stride) == 0;
 }
 

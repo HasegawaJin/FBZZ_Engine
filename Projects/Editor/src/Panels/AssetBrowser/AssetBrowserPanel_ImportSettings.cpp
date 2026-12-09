@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-07
 #include "AssetBrowserCommon.hpp"
+#include <Editor/Import/Fbx/FbxImportPresetOptions.hpp>
 #include <Editor/Import/Fbx/FbxMetaSerializer.hpp>
 #include <Editor/Import/Settings/ImportSettingsSchema.hpp>
 #include <Editor/Import/Queue/AssetImportQueue.hpp>
@@ -50,37 +51,10 @@ std::vector<ImportPreset> LoadPresetsFromDir(const std::string& presetsDir)
             if (!util::file_io::ReadText(util::path_util::ToUtf8(entry.path()), text)) {
                 continue;
             }
-            std::istringstream ss(text);
-            const auto parsed = toml::parse(ss);
-            if (!parsed) {
-                continue;
-            }
             ImportPreset p;
             p.name = entry.path().stem().string();
-            const auto& tbl = parsed.table();
-            if (auto v = tbl["options"]["source_dcc"].value<int64_t>()) {
-                p.options.sourceDcc = static_cast<FbxSourceDcc>(*v);
-            }
-            if (auto v = tbl["options"]["up_axis"].value<int64_t>()) {
-                p.options.upAxis = static_cast<FbxUpAxis>(*v);
-            }
-            if (auto v = tbl["options"]["normal_map_convention"].value<int64_t>()) {
-                p.options.normalMapConvention = static_cast<NormalMapConvention>(*v);
-            }
-            if (auto v = tbl["options"]["unit_scale_multiplier"].value<float>()) {
-                p.options.unitScaleMultiplier = *v;
-            }
-            if (auto v = tbl["options"]["generate_normals"].value<bool>()) {
-                p.options.generateNormals = *v;
-            }
-            if (auto v = tbl["options"]["generate_tangents"].value<bool>()) {
-                p.options.generateTangents = *v;
-            }
-            if (auto v = tbl["options"]["generate_tex_descriptors"].value<bool>()) {
-                p.options.generateTexDescriptors = *v;
-            }
-            if (auto v = tbl["options"]["default_compression"].value<int64_t>()) {
-                p.options.defaultCompression = static_cast<asset::TextureCompression>(*v);
+            if (!ParseFbxImportPresetOptions(text, p.options)) {
+                continue;
             }
             result.push_back(std::move(p));
         }

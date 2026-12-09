@@ -195,13 +195,8 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
     case CameraSelector::TRY_VIEWPORT_TO_WORLD_POINT:
         return CameraProjection(target, selector, request, arguments, output);
     // メインカメラの切り替えと、レンズ・描画設定の書き込み。
-    case CameraSelector::SET_AS_MAIN: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptCameraProxy>(view).SetAsMain();
-        break;
-    }
+    case CameraSelector::SET_AS_MAIN:
+        return RunWithArguments(request, arguments, 0u, 0, 0, [&] { ScriptProxyFor<ScriptCameraProxy>(view).SetAsMain(); });
     case CameraSelector::SET_FOV: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -245,13 +240,9 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
         ScriptProxyFor<ScriptCameraProxy>(view).SetCullingMask(static_cast<uint32_t>(integer));
         break;
     }
-    case CameraSelector::SET_BACKGROUND_COLOR: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 4, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptCameraProxy>(view).SetBackgroundColor(math::Vector4{values[0], values[1], values[2], values[3]});
-        break;
-    }
+    case CameraSelector::SET_BACKGROUND_COLOR:
+        return RunWithArguments(request, arguments, 0u, 4, 0,
+            [&] { ScriptProxyFor<ScriptCameraProxy>(view).SetBackgroundColor(math::Vector4{values[0], values[1], values[2], values[3]}); });
     case CameraSelector::SET_CLEAR_MODE: {
         if (request.flags != 0u || !values.empty() || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -266,63 +257,32 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
         break;
     }
     // レンズ・描画設定の読み取りと、メインカメラかどうか。
-    case CameraSelector::GET_FOV: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.values = {ScriptProxyFor<ScriptCameraProxy>(view).GetFOV()};
-        break;
-    }
-    case CameraSelector::GET_NEAR_Z: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.values = {ScriptProxyFor<ScriptCameraProxy>(view).GetNearZ()};
-        break;
-    }
-    case CameraSelector::GET_FAR_Z: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.values = {ScriptProxyFor<ScriptCameraProxy>(view).GetFarZ()};
-        break;
-    }
-    case CameraSelector::GET_ASPECT_RATIO: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.values = {ScriptProxyFor<ScriptCameraProxy>(view).GetAspectRatio()};
-        break;
-    }
-    case CameraSelector::GET_CULLING_MASK: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptCameraProxy>(view).GetCullingMask());
-        break;
-    }
-    case CameraSelector::GET_BACKGROUND_COLOR: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const auto color = ScriptProxyFor<ScriptCameraProxy>(view).GetBackgroundColor();
-        output.values = {color.x, color.y, color.z, color.w};
-        break;
-    }
-    case CameraSelector::GET_CLEAR_MODE: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptCameraProxy>(view).GetClearMode());
-        break;
-    }
-    case CameraSelector::IS_MAIN: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptCameraProxy>(view).IsMain());
-        break;
-    }
+    case CameraSelector::GET_FOV:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.values = {ScriptProxyFor<ScriptCameraProxy>(view).GetFOV()}; });
+    case CameraSelector::GET_NEAR_Z:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.values = {ScriptProxyFor<ScriptCameraProxy>(view).GetNearZ()}; });
+    case CameraSelector::GET_FAR_Z:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.values = {ScriptProxyFor<ScriptCameraProxy>(view).GetFarZ()}; });
+    case CameraSelector::GET_ASPECT_RATIO:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.values = {ScriptProxyFor<ScriptCameraProxy>(view).GetAspectRatio()}; });
+    case CameraSelector::GET_CULLING_MASK:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptCameraProxy>(view).GetCullingMask()); });
+    case CameraSelector::GET_BACKGROUND_COLOR:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] {
+            const auto color = ScriptProxyFor<ScriptCameraProxy>(view).GetBackgroundColor();
+            output.values = {color.x, color.y, color.z, color.w};
+        });
+    case CameraSelector::GET_CLEAR_MODE:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptCameraProxy>(view).GetClearMode()); });
+    case CameraSelector::IS_MAIN:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptCameraProxy>(view).IsMain()); });
     default:
         return ManagedBridgeStatus::UNSUPPORTED;
     }

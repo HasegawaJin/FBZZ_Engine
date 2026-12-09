@@ -87,6 +87,13 @@ private:
     /// @param[in] fmt printf 形式の書式文字列。
     /// @param[in] args fmt に対応する可変引数。
     FBZZ_CORE_API static void Log(LogLevel level, const char* fmt, va_list args);
+    /// @brief 書式の前に `[file:line]` を付けて Log へ渡す。DebugAt など At 系の共通部。
+    /// @param[in] level ログの重要度。
+    /// @param[in] file 呼び出し元のファイル名。nullptr なら unknown。
+    /// @param[in] line 呼び出し元の行番号。
+    /// @param[in] fmt printf 形式の書式文字列。
+    /// @param[in] args fmt に対応する可変引数。
+    static void LogAt(LogLevel level, const char* file, int line, const char* fmt, va_list args);
 };
 
 } // namespace fbzz::core

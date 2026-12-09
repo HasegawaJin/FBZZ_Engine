@@ -90,6 +90,22 @@ struct UIAnimator {
 
     bool            enabled = true; ///< このコンポーネントが保持するトゥイーンを更新するかどうか。
 
+    /// @brief トゥイーンの共通の起こし方。色・位置・スケール・回転・塗り潰し・マテリアルが同じ規則で動く。
+    /// @tparam Tween from / to / duration / elapsed / easing / loop / pingPong / active を持つトゥイーン型。
+    template<typename Tween, typename Value>
+    static void StartTween(Tween& tween, const Value& from, const Value& to, float duration,
+                           UIEasingType easing, bool loop, bool pingPong)
+    {
+        tween.from     = from;
+        tween.to       = to;
+        tween.duration = duration;
+        tween.elapsed  = 0.0f;
+        tween.easing   = easing;
+        tween.loop     = loop;
+        tween.pingPong = pingPong;
+        tween.active   = true;
+    }
+
     /// @brief Tween 再生 API。ScriptProxy / Inspector ボタンの両方から同じ入口を使う。
     /// @note elapsed と active の初期化規則を呼び出し側へ分散させると、途中再生・ループ・
     /// @note pingPong の挙動が API ごとにずれるため、ここへ集約する。
@@ -97,14 +113,7 @@ struct UIAnimator {
                    float duration, UIEasingType easing = UIEasingType::Linear,
                    bool loop = false, bool pingPong = false)
     {
-        colorTween.from = from;
-        colorTween.to = to;
-        colorTween.duration = duration;
-        colorTween.elapsed = 0.0f;
-        colorTween.easing = easing;
-        colorTween.loop = loop;
-        colorTween.pingPong = pingPong;
-        colorTween.active = true;
+        StartTween(colorTween, from, to, duration, easing, loop, pingPong);
         enabled = true;
     }
 
@@ -119,14 +128,7 @@ struct UIAnimator {
                       float duration, UIEasingType easing = UIEasingType::Linear,
                       bool loop = false, bool pingPong = false)
     {
-        positionTween.from = from;
-        positionTween.to = to;
-        positionTween.duration = duration;
-        positionTween.elapsed = 0.0f;
-        positionTween.easing = easing;
-        positionTween.loop = loop;
-        positionTween.pingPong = pingPong;
-        positionTween.active = true;
+        StartTween(positionTween, from, to, duration, easing, loop, pingPong);
         enabled = true;
     }
 
@@ -141,29 +143,8 @@ struct UIAnimator {
                    float duration, UIEasingType easing = UIEasingType::Linear,
                    bool loop = false, bool pingPong = false)
     {
-        scaleTween.from = from;
-        scaleTween.to = to;
-        scaleTween.duration = duration;
-        scaleTween.elapsed = 0.0f;
-        scaleTween.easing = easing;
-        scaleTween.loop = loop;
-        scaleTween.pingPong = pingPong;
-        scaleTween.active = true;
+        StartTween(scaleTween, from, to, duration, easing, loop, pingPong);
         enabled = true;
-    }
-
-    /// @brief 数値トゥイーンの共通の起こし方。回転・塗り潰し・マテリアルが同じ規則で動く。
-    static void StartFloat(UIFloatTween& tween, float from, float to, float duration,
-                           UIEasingType easing, bool loop, bool pingPong)
-    {
-        tween.from     = from;
-        tween.to       = to;
-        tween.duration = duration;
-        tween.elapsed  = 0.0f;
-        tween.easing   = easing;
-        tween.loop     = loop;
-        tween.pingPong = pingPong;
-        tween.active   = true;
     }
 
     /// @brief 回転の補間を開始する。
@@ -177,7 +158,7 @@ struct UIAnimator {
                       UIEasingType easing = UIEasingType::Linear,
                       bool loop = false, bool pingPong = false)
     {
-        StartFloat(rotationTween, fromDegrees, toDegrees, duration, easing, loop, pingPong);
+        StartTween(rotationTween, fromDegrees, toDegrees, duration, easing, loop, pingPong);
         enabled = true;
     }
 
@@ -192,7 +173,7 @@ struct UIAnimator {
                   UIEasingType easing = UIEasingType::Linear,
                   bool loop = false, bool pingPong = false)
     {
-        StartFloat(fillTween, from, to, duration, easing, loop, pingPong);
+        StartTween(fillTween, from, to, duration, easing, loop, pingPong);
         enabled = true;
     }
 
@@ -209,7 +190,7 @@ struct UIAnimator {
                            bool loop = false, bool pingPong = false)
     {
         materialParam = param;
-        StartFloat(materialTween, from, to, duration, easing, loop, pingPong);
+        StartTween(materialTween, from, to, duration, easing, loop, pingPong);
         enabled = true;
     }
 
@@ -260,14 +241,19 @@ struct UIAnimator {
         // Inspector で編集する Tween パラメーター。
         static constexpr const char* kEasingLabels[] = { "Linear", "Ease In", "Ease Out", "Ease In Out" };
 
+        // イージングは範囲外の値を Linear へ丸めて列挙値へ戻す。
+        const auto reflectEasing = [&](const char* key, UIEasingType& easing) {
+            int value = static_cast<int>(easing);
+            r.Enum(key, value, kEasingLabels);
+            value = (value < 0 || value > 3) ? 0 : value;
+            easing = static_cast<UIEasingType>(value);
+        };
+
         r.Group("Color Tween");
         r.ColorField("colorFrom",        colorTween.from);
         r.ColorField("colorTo",          colorTween.to);
         r.FloatRange("colorDuration", colorTween.duration, 0.01f, 60.0f);
-        int colorEasing = static_cast<int>(colorTween.easing);
-        r.Enum("colorEasing", colorEasing, kEasingLabels);
-        colorEasing = (colorEasing < 0 || colorEasing > 3) ? 0 : colorEasing;
-        colorTween.easing = static_cast<UIEasingType>(colorEasing);
+        reflectEasing("colorEasing", colorTween.easing);
         r.Field("colorLoop",        colorTween.loop);
         r.Field("colorPingPong",    colorTween.pingPong);
         r.Field("colorActive",      colorTween.active);
@@ -276,10 +262,7 @@ struct UIAnimator {
         r.Field("posFrom",          positionTween.from);
         r.Field("posTo",            positionTween.to);
         r.FloatRange("posDuration", positionTween.duration, 0.01f, 60.0f);
-        int posEasing = static_cast<int>(positionTween.easing);
-        r.Enum("posEasing", posEasing, kEasingLabels);
-        posEasing = (posEasing < 0 || posEasing > 3) ? 0 : posEasing;
-        positionTween.easing = static_cast<UIEasingType>(posEasing);
+        reflectEasing("posEasing", positionTween.easing);
         r.Field("posLoop",          positionTween.loop);
         r.Field("posPingPong",      positionTween.pingPong);
         r.Field("posActive",        positionTween.active);
@@ -288,10 +271,7 @@ struct UIAnimator {
         r.Field("scaleFrom",        scaleTween.from);
         r.Field("scaleTo",          scaleTween.to);
         r.FloatRange("scaleDuration", scaleTween.duration, 0.01f, 60.0f);
-        int scaleEasing = static_cast<int>(scaleTween.easing);
-        r.Enum("scaleEasing", scaleEasing, kEasingLabels);
-        scaleEasing = (scaleEasing < 0 || scaleEasing > 3) ? 0 : scaleEasing;
-        scaleTween.easing = static_cast<UIEasingType>(scaleEasing);
+        reflectEasing("scaleEasing", scaleTween.easing);
         r.Field("scaleLoop",        scaleTween.loop);
         r.Field("scalePingPong",    scaleTween.pingPong);
         r.Field("scaleActive",      scaleTween.active);
@@ -308,10 +288,7 @@ struct UIAnimator {
             r.Field(name("From"), tween.from);
             r.Field(name("To"),   tween.to);
             r.FloatRange(name("Duration"), tween.duration, minDuration, maxDuration);
-            int easing = static_cast<int>(tween.easing);
-            r.Enum(name("Easing"), easing, kEasingLabels);
-            easing = (easing < 0 || easing > 3) ? 0 : easing;
-            tween.easing = static_cast<UIEasingType>(easing);
+            reflectEasing(name("Easing"), tween.easing);
             r.Field(name("Loop"),     tween.loop);
             r.Field(name("PingPong"), tween.pingPong);
             r.Field(name("Active"),   tween.active);

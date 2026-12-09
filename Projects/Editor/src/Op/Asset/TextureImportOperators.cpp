@@ -104,6 +104,78 @@ OpData Describe(const TextureImportSettings& settings)
     data.Set("sprites", std::move(sprites));
     return data;
 }
+/// @brief Sprite の整数フィールド (px) 1 つを読む。整数で 0 から 1000000 の範囲だけ受け付ける。
+/// @param[in] value 読む値。
+/// @param[out] output 読めたときの結果。
+/// @return 受け付けたら true。
+bool ReadSpriteUInt(const OpData& value, uint32_t& output)
+{
+    double number = 0;
+    if (!value.IsInt() || !ReadNumber(value, 0, 1000000, number)) {
+        return false;
+    }
+    output = static_cast<uint32_t>(number);
+    return true;
+}
+/// @brief Sprite の実数フィールド 1 つを読む。
+/// @param[in] value 読む値。
+/// @param[in] hi 上限 (下限は 0)。
+/// @param[out] output 読めたときの結果。
+/// @return 受け付けたら true。
+bool ReadSpriteFloat(const OpData& value, double hi, float& output)
+{
+    double number = 0;
+    if (!ReadNumber(value, 0, hi, number)) {
+        return false;
+    }
+    output = static_cast<float>(number);
+    return true;
+}
+/// @brief Sprite の 1 キーを読んで sprite へ書く。未知のキーと不正な値は false。
+/// @param[in,out] sprite 書き込み先。
+/// @param[in] key キー名。
+/// @param[in] value 値。
+/// @return 受け付けたら true。
+bool ReadSpriteField(asset::SpriteRect& sprite, const std::string& key, const OpData& value)
+{
+    struct UIntField {
+        const char* key; ///< キー名。
+        uint32_t asset::SpriteRect::* member; ///< 書き込み先。
+    };
+    struct FloatField {
+        const char* key; ///< キー名。
+        double hi; ///< 上限。
+        float asset::SpriteRect::* member; ///< 書き込み先。
+    };
+    static constexpr UIntField UINT_FIELDS[] = {
+        { "x", &asset::SpriteRect::x }, { "y", &asset::SpriteRect::y },
+        { "width", &asset::SpriteRect::width }, { "height", &asset::SpriteRect::height },
+    };
+    static constexpr FloatField FLOAT_FIELDS[] = {
+        { "pivotX", 1, &asset::SpriteRect::pivotX }, { "pivotY", 1, &asset::SpriteRect::pivotY },
+        { "borderLeft", 1000000, &asset::SpriteRect::borderLeft }, { "borderTop", 1000000, &asset::SpriteRect::borderTop },
+        { "borderRight", 1000000, &asset::SpriteRect::borderRight }, { "borderBottom", 1000000, &asset::SpriteRect::borderBottom },
+    };
+    if (key == "id" || key == "name") {
+        if (!value.IsString()) {
+            return false;
+        }
+        std::string& target = (key == "id") ? sprite.id : sprite.name;
+        target = value.AsString();
+        return true;
+    }
+    for (const UIntField& field : UINT_FIELDS) {
+        if (key == field.key) {
+            return ReadSpriteUInt(value, sprite.*field.member);
+        }
+    }
+    for (const FloatField& field : FLOAT_FIELDS) {
+        if (key == field.key) {
+            return ReadSpriteFloat(value, field.hi, sprite.*field.member);
+        }
+    }
+    return false;
+}
 bool ReadSprites(const OpData& data, std::vector<asset::SpriteRect>& sprites)
 {
     if (!data.IsArray() || data.AsArray().size() > 16384) {
@@ -117,77 +189,7 @@ bool ReadSprites(const OpData& data, std::vector<asset::SpriteRect>& sprites)
         }
         asset::SpriteRect sprite;
         for (const auto& [key, value] : row.AsObject()) {
-            if (key == "id") {
-                if (!value.IsString()) {
-                    return false;
-                }
-                sprite.id = value.AsString();
-            } else if (key == "name") {
-                if (!value.IsString()) {
-                    return false;
-                }
-                sprite.name = value.AsString();
-            } else if (key == "x") {
-                double number = 0;
-                if (!value.IsInt() || !ReadNumber(value, 0, 1000000, number)) {
-                    return false;
-                }
-                sprite.x = static_cast<uint32_t>(number);
-            } else if (key == "y") {
-                double number = 0;
-                if (!value.IsInt() || !ReadNumber(value, 0, 1000000, number)) {
-                    return false;
-                }
-                sprite.y = static_cast<uint32_t>(number);
-            } else if (key == "width") {
-                double number = 0;
-                if (!value.IsInt() || !ReadNumber(value, 0, 1000000, number)) {
-                    return false;
-                }
-                sprite.width = static_cast<uint32_t>(number);
-            } else if (key == "height") {
-                double number = 0;
-                if (!value.IsInt() || !ReadNumber(value, 0, 1000000, number)) {
-                    return false;
-                }
-                sprite.height = static_cast<uint32_t>(number);
-            } else if (key == "pivotX") {
-                double number = 0;
-                if (!ReadNumber(value, 0, 1, number)) {
-                    return false;
-                }
-                sprite.pivotX = static_cast<float>(number);
-            } else if (key == "pivotY") {
-                double number = 0;
-                if (!ReadNumber(value, 0, 1, number)) {
-                    return false;
-                }
-                sprite.pivotY = static_cast<float>(number);
-            } else if (key == "borderLeft") {
-                double number = 0;
-                if (!ReadNumber(value, 0, 1000000, number)) {
-                    return false;
-                }
-                sprite.borderLeft = static_cast<float>(number);
-            } else if (key == "borderTop") {
-                double number = 0;
-                if (!ReadNumber(value, 0, 1000000, number)) {
-                    return false;
-                }
-                sprite.borderTop = static_cast<float>(number);
-            } else if (key == "borderRight") {
-                double number = 0;
-                if (!ReadNumber(value, 0, 1000000, number)) {
-                    return false;
-                }
-                sprite.borderRight = static_cast<float>(number);
-            } else if (key == "borderBottom") {
-                double number = 0;
-                if (!ReadNumber(value, 0, 1000000, number)) {
-                    return false;
-                }
-                sprite.borderBottom = static_cast<float>(number);
-            } else {
+            if (!ReadSpriteField(sprite, key, value)) {
                 return false;
             }
         }

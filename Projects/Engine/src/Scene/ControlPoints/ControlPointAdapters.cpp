@@ -300,6 +300,125 @@ std::uint64_t HashSplineValues(std::uint64_t hash, std::span<const SplineControl
     return hash == 0 ? 1 : hash;
 }
 
+/// @brief 参照モードの点を解決し、失敗時は snapshot に状態と署名を書く。Water / Spline の解決で共通。
+/// @param[in] scene 解決先のシーン。
+/// @param[in] ownerId 点の持ち主。
+/// @param[in,out] pointBindings 点の参照列 (id と target を持つ)。
+/// @param[in] maxBindings 参照数の上限。
+/// @param[in] rawSignature 生の入力署名を計算する関数 () -> uint64_t。
+/// @param[in,out] snapshot 状態と署名の書き込み先。
+/// @param[out] resolved 解決した点。
+/// @return 解決できたら true。false なら snapshot はそのまま返してよい。
+template <typename Binding, typename Snapshot, typename RawSignature>
+bool ResolveBindingPoints(Scene& scene, EntityID ownerId, std::vector<Binding>& pointBindings, std::size_t maxBindings,
+    RawSignature rawSignature, Snapshot& snapshot, std::vector<ResolvedControlPoint>& resolved)
+{
+    if (pointBindings.size() > maxBindings) {
+        snapshot.status = ControlPointAdapterStatus::INVALID_NUMERIC_DATA;
+        snapshot.resolveStatus = ControlPointResolveStatus::TOO_MANY_BINDINGS;
+        return false;
+    }
+    std::vector<ControlPointBinding> bindings;
+    bindings.reserve(pointBindings.size());
+    for (Binding& binding : pointBindings) {
+        bindings.push_back({binding.id, &binding.target});
+    }
+    std::uint64_t resolverSignature = 0;
+    if (ResolveControlPointBindings(scene, ownerId, bindings, true,
+            resolved, snapshot.resolveStatus, resolverSignature)) {
+        return true;
+    }
+    snapshot.status = ControlPointAdapterStatus::RESOLUTION_FAILED;
+    snapshot.inputSignature = rawSignature();
+    HashValue(snapshot.inputSignature, snapshot.resolveStatus);
+    if (snapshot.inputSignature == 0) {
+        snapshot.inputSignature = 1;
+    }
+    return false;
+}
+
+/// @brief 焼き込み済みの点を持つ部品 (Water / Spline) の読み取り。LIVE・焼き込み欠落・古さの判定を共通にする。
+/// @param[in] component 対象の部品。
+/// @param[in] context 編集中か実行中か。
+/// @param[in] bakedPointsEmpty 焼き込んだ点が空か。
+/// @param[in] resolveAuthoring 元データから解決する関数 (ControlPointRuntimeMode) -> Snapshot。
+/// @param[in] isStale 編集中に現在の解決結果が焼き込みと食い違うか返す関数 (const Snapshot&) -> bool。
+/// @param[in] restoreBaked 焼き込んだ点・形状を snapshot へ戻して検証する関数 (Snapshot&) -> bool。失敗時は status も書く。
+/// @return 解決結果。
+template <typename Snapshot, typename Component, typename ResolveAuthoring, typename IsStale, typename RestoreBaked>
+Snapshot ResolveWithBake(Component& component, ControlPointReadContext context, bool bakedPointsEmpty,
+    ResolveAuthoring resolveAuthoring, IsStale isStale, RestoreBaked restoreBaked)
+{
+    if (component.pointRuntimeMode == ControlPointRuntimeMode::LIVE) {
+        return resolveAuthoring(ControlPointRuntimeMode::LIVE);
+    }
+
+    Snapshot current;
+    if (!IsKnownRuntimeMode(component.pointRuntimeMode)) {
+        current.status = ControlPointAdapterStatus::INVALID_RUNTIME_MODE;
+        current.valid = false;
+        return current;
+    }
+    if (context == ControlPointReadContext::AUTHORING) {
+        current = resolveAuthoring(ControlPointRuntimeMode::BAKED_STATIC);
+    }
+    else {
+        current.inputSignature = component.bakedInputSignature;
+    }
+    if (!component.bakeValid || bakedPointsEmpty) {
+        current.points.clear();
+        current.status = ControlPointAdapterStatus::MISSING_BAKE;
+        current.valid = false;
+        return current;
+    }
+
+    if (context == ControlPointReadContext::AUTHORING) {
+        current.bakeStale = isStale(current);
+    }
+    if (component.bakedInputSignature == 0 || !IsKnownSourceMode(component.bakedSourceMode)
+        || component.bakedAdapterVersion != CONTROL_POINT_ADAPTER_VERSION) {
+        current.bakeStale = true;
+        current.status = ControlPointAdapterStatus::STALE_BAKE;
+        current.valid = false;
+        return current;
+    }
+    if (!restoreBaked(current)) {
+        current.valid = false;
+        return current;
+    }
+    current.valid = true;
+    current.status = current.bakeStale ? ControlPointAdapterStatus::STALE_BAKE
+                                       : ControlPointAdapterStatus::SUCCESS;
+    return current;
+}
+
+/// @brief 焼き込み済みの点を持つ部品 (Water / Spline) の静的焼き込みが、すべて最新で有効か確かめる。
+/// @param[in] scene 検査するシーン。
+/// @param[in] label ログに出す部品名。
+/// @param[in] resolve 点を読む関数 (Scene&, EntityID, Component&) -> Snapshot。
+/// @return すべて有効なら true。
+template <typename Component, typename Resolve>
+bool ValidateStaticPointBakes(Scene& scene, const char* label, Resolve resolve)
+{
+    bool valid = true;
+    for (const EntityID id : scene.GetEntities<Component>()) {
+        Component* component = scene.GetComponent<Component>(id);
+        if (!component || component->pointRuntimeMode == ControlPointRuntimeMode::LIVE) {
+            continue;
+        }
+        const auto snapshot = resolve(scene, id, *component);
+        if (snapshot.valid && !snapshot.bakeStale
+            && snapshot.status == ControlPointAdapterStatus::SUCCESS) {
+            continue;
+        }
+        FBZZ_LOG_ERROR("ControlPointAdapters: %s static bake is not ready on entity %u:%u (status=%u, resolve=%u).",
+            label, id.index, id.generation, static_cast<unsigned>(snapshot.status),
+            static_cast<unsigned>(snapshot.resolveStatus));
+        valid = false;
+    }
+    return valid;
+}
+
 } // namespace
 
 void WaterControlPointBinding::Reflect(IReflector& reflector)
@@ -438,26 +557,9 @@ WaterControlPointSnapshot ResolveWaterControlPointAuthoring(
     if (water.pointSourceMode == ControlPointSourceMode::INLINE) {
         snapshot.points = water.splinePoints;
     } else {
-        if (water.pointBindings.size() > WATER_SPLINE_MAX_CONTROL_POINTS) {
-            snapshot.status = ControlPointAdapterStatus::INVALID_NUMERIC_DATA;
-            snapshot.resolveStatus = ControlPointResolveStatus::TOO_MANY_BINDINGS;
-            return snapshot;
-        }
-        std::vector<ControlPointBinding> bindings;
-        bindings.reserve(water.pointBindings.size());
-        for (WaterControlPointBinding& binding : water.pointBindings) {
-            bindings.push_back({binding.id, &binding.target});
-        }
         std::vector<ResolvedControlPoint> resolved;
-        std::uint64_t resolverSignature = 0;
-        if (!ResolveControlPointBindings(scene, ownerId, bindings, true,
-                resolved, snapshot.resolveStatus, resolverSignature)) {
-            snapshot.status = ControlPointAdapterStatus::RESOLUTION_FAILED;
-            snapshot.inputSignature = WaterRawSignature(water, signatureRuntimeMode);
-            HashValue(snapshot.inputSignature, snapshot.resolveStatus);
-            if (snapshot.inputSignature == 0) {
-                snapshot.inputSignature = 1;
-            }
+        if (!ResolveBindingPoints(scene, ownerId, water.pointBindings, WATER_SPLINE_MAX_CONTROL_POINTS,
+                [&] { return WaterRawSignature(water, signatureRuntimeMode); }, snapshot, resolved)) {
             return snapshot;
         }
         snapshot.points.reserve(resolved.size());
@@ -488,58 +590,27 @@ WaterControlPointSnapshot ResolveWaterControlPointAuthoring(
 WaterControlPointSnapshot ResolveWaterControlPoints(
     Scene& scene, EntityID ownerId, WaterComponent& water, ControlPointReadContext context)
 {
-    if (water.pointRuntimeMode == ControlPointRuntimeMode::LIVE) {
-        return ResolveWaterControlPointAuthoring(scene, ownerId, water, ControlPointRuntimeMode::LIVE);
-    }
-
-    WaterControlPointSnapshot current;
-    if (!IsKnownRuntimeMode(water.pointRuntimeMode)) {
-        current.status = ControlPointAdapterStatus::INVALID_RUNTIME_MODE;
-        current.valid = false;
-        return current;
-    }
-    if (context == ControlPointReadContext::AUTHORING) {
-        current = ResolveWaterControlPointAuthoring(
-            scene, ownerId, water, ControlPointRuntimeMode::BAKED_STATIC);
-    }
-    else {
-        current.inputSignature = water.bakedInputSignature;
-    }
-    if (!water.bakeValid || water.bakedSplinePoints.empty()) {
-        current.points.clear();
-        current.status = ControlPointAdapterStatus::MISSING_BAKE;
-        current.valid = false;
-        return current;
-    }
-
-    if (context == ControlPointReadContext::AUTHORING) {
-        current.bakeStale = !current.valid || current.inputSignature != water.bakedInputSignature
-            || water.bakedSourceMode != water.pointSourceMode
-            || current.points != water.bakedSplinePoints
-            || current.surfaceShape != water.bakedSurfaceShape
-            || current.lakePlaneHeight != water.bakedLakePlaneHeight;
-    }
-    if (water.bakedInputSignature == 0 || !IsKnownSourceMode(water.bakedSourceMode)
-        || water.bakedAdapterVersion != CONTROL_POINT_ADAPTER_VERSION) {
-        current.bakeStale = true;
-        current.status = ControlPointAdapterStatus::STALE_BAKE;
-        current.valid = false;
-        return current;
-    }
-    current.points = water.bakedSplinePoints;
-    ControlPointAdapterStatus bakedStatus = ControlPointAdapterStatus::SUCCESS;
-    current.surfaceShape = water.bakedSurfaceShape;
-    current.lakePlaneHeight = water.bakedLakePlaneHeight;
-    if (!ValidateWaterPoints(current.surfaceShape, current.lakePlaneHeight, true,
-            current.points, bakedStatus)) {
-        current.status = bakedStatus;
-        current.valid = false;
-        return current;
-    }
-    current.valid = true;
-    current.status = current.bakeStale ? ControlPointAdapterStatus::STALE_BAKE
-                                       : ControlPointAdapterStatus::SUCCESS;
-    return current;
+    return ResolveWithBake<WaterControlPointSnapshot>(
+        water, context, water.bakedSplinePoints.empty(),
+        [&](ControlPointRuntimeMode mode) { return ResolveWaterControlPointAuthoring(scene, ownerId, water, mode); },
+        [&](const WaterControlPointSnapshot& current) {
+            return !current.valid || current.inputSignature != water.bakedInputSignature
+                || water.bakedSourceMode != water.pointSourceMode
+                || current.points != water.bakedSplinePoints
+                || current.surfaceShape != water.bakedSurfaceShape
+                || current.lakePlaneHeight != water.bakedLakePlaneHeight;
+        },
+        [&](WaterControlPointSnapshot& current) {
+            current.points = water.bakedSplinePoints;
+            ControlPointAdapterStatus bakedStatus = ControlPointAdapterStatus::SUCCESS;
+            current.surfaceShape = water.bakedSurfaceShape;
+            current.lakePlaneHeight = water.bakedLakePlaneHeight;
+            if (!ValidateWaterPoints(current.surfaceShape, current.lakePlaneHeight, true, current.points, bakedStatus)) {
+                current.status = bakedStatus;
+                return false;
+            }
+            return true;
+        });
 }
 
 SplineControlPointSnapshot ResolveSplinePointAuthoring(
@@ -564,26 +635,9 @@ SplineControlPointSnapshot ResolveSplinePointAuthoring(
             snapshot.points.push_back({static_cast<std::uint32_t>(index + 1), spline.points[index]});
         }
     } else {
-        if (spline.pointBindings.size() > MAX_CONTROL_POINT_BINDINGS) {
-            snapshot.status = ControlPointAdapterStatus::INVALID_NUMERIC_DATA;
-            snapshot.resolveStatus = ControlPointResolveStatus::TOO_MANY_BINDINGS;
-            return snapshot;
-        }
-        std::vector<ControlPointBinding> bindings;
-        bindings.reserve(spline.pointBindings.size());
-        for (SplineControlPointBinding& binding : spline.pointBindings) {
-            bindings.push_back({binding.id, &binding.target});
-        }
         std::vector<ResolvedControlPoint> resolved;
-        std::uint64_t resolverSignature = 0;
-        if (!ResolveControlPointBindings(scene, ownerId, bindings, true,
-                resolved, snapshot.resolveStatus, resolverSignature)) {
-            snapshot.status = ControlPointAdapterStatus::RESOLUTION_FAILED;
-            snapshot.inputSignature = SplineRawSignature(spline, signatureRuntimeMode);
-            HashValue(snapshot.inputSignature, snapshot.resolveStatus);
-            if (snapshot.inputSignature == 0) {
-                snapshot.inputSignature = 1;
-            }
+        if (!ResolveBindingPoints(scene, ownerId, spline.pointBindings, MAX_CONTROL_POINT_BINDINGS,
+                [&] { return SplineRawSignature(spline, signatureRuntimeMode); }, snapshot, resolved)) {
             return snapshot;
         }
         snapshot.points.reserve(resolved.size());
@@ -607,87 +661,28 @@ SplineControlPointSnapshot ResolveSplinePointAuthoring(
 SplineControlPointSnapshot ResolveSplinePoints(
     Scene& scene, EntityID ownerId, SplineComponent& spline, ControlPointReadContext context)
 {
-    if (spline.pointRuntimeMode == ControlPointRuntimeMode::LIVE) {
-        return ResolveSplinePointAuthoring(scene, ownerId, spline, ControlPointRuntimeMode::LIVE);
-    }
-
-    SplineControlPointSnapshot current;
-    if (!IsKnownRuntimeMode(spline.pointRuntimeMode)) {
-        current.status = ControlPointAdapterStatus::INVALID_RUNTIME_MODE;
-        current.valid = false;
-        return current;
-    }
-    if (context == ControlPointReadContext::AUTHORING) {
-        current = ResolveSplinePointAuthoring(
-            scene, ownerId, spline, ControlPointRuntimeMode::BAKED_STATIC);
-    }
-    else {
-        current.inputSignature = spline.bakedInputSignature;
-    }
-    if (!spline.bakeValid || spline.bakedPoints.empty()) {
-        current.points.clear();
-        current.status = ControlPointAdapterStatus::MISSING_BAKE;
-        current.valid = false;
-        return current;
-    }
-
-    if (context == ControlPointReadContext::AUTHORING) {
-        current.bakeStale = !current.valid || current.inputSignature != spline.bakedInputSignature
-            || spline.bakedSourceMode != spline.pointSourceMode
-            || current.points != spline.bakedPoints || current.closed != spline.bakedClosed;
-    }
-    if (spline.bakedInputSignature == 0 || !IsKnownSourceMode(spline.bakedSourceMode)
-        || spline.bakedAdapterVersion != CONTROL_POINT_ADAPTER_VERSION) {
-        current.bakeStale = true;
-        current.status = ControlPointAdapterStatus::STALE_BAKE;
-        current.valid = false;
-        return current;
-    }
-    current.points = spline.bakedPoints;
-    current.closed = spline.bakedClosed;
-    if (!ValidateSplinePoints(current.points, current.status)) {
-        current.valid = false;
-        return current;
-    }
-    current.valid = true;
-    current.status = current.bakeStale ? ControlPointAdapterStatus::STALE_BAKE
-                                       : ControlPointAdapterStatus::SUCCESS;
-    return current;
+    return ResolveWithBake<SplineControlPointSnapshot>(
+        spline, context, spline.bakedPoints.empty(),
+        [&](ControlPointRuntimeMode mode) { return ResolveSplinePointAuthoring(scene, ownerId, spline, mode); },
+        [&](const SplineControlPointSnapshot& current) {
+            return !current.valid || current.inputSignature != spline.bakedInputSignature
+                || spline.bakedSourceMode != spline.pointSourceMode
+                || current.points != spline.bakedPoints || current.closed != spline.bakedClosed;
+        },
+        [&](SplineControlPointSnapshot& current) {
+            current.points = spline.bakedPoints;
+            current.closed = spline.bakedClosed;
+            return ValidateSplinePoints(current.points, current.status);
+        });
 }
 
 bool ValidateStaticControlPointBakes(Scene& scene)
 {
     bool valid = ValidateStaticNavMeshPatrolBakes(scene);
-    for (const EntityID id : scene.GetEntities<WaterComponent>()) {
-        WaterComponent* water = scene.GetComponent<WaterComponent>(id);
-        if (!water || water->pointRuntimeMode == ControlPointRuntimeMode::LIVE) {
-            continue;
-        }
-        const WaterControlPointSnapshot snapshot = ResolveWaterControlPoints(scene, id, *water);
-        if (snapshot.valid && !snapshot.bakeStale
-            && snapshot.status == ControlPointAdapterStatus::SUCCESS) {
-            continue;
-        }
-        FBZZ_LOG_ERROR("ControlPointAdapters: Water static bake is not ready on entity %u:%u (status=%u, resolve=%u).",
-            id.index, id.generation, static_cast<unsigned>(snapshot.status),
-            static_cast<unsigned>(snapshot.resolveStatus));
-        valid = false;
-    }
-    for (const EntityID id : scene.GetEntities<SplineComponent>()) {
-        SplineComponent* spline = scene.GetComponent<SplineComponent>(id);
-        if (!spline || spline->pointRuntimeMode == ControlPointRuntimeMode::LIVE) {
-            continue;
-        }
-        const SplineControlPointSnapshot snapshot = ResolveSplinePoints(scene, id, *spline);
-        if (snapshot.valid && !snapshot.bakeStale
-            && snapshot.status == ControlPointAdapterStatus::SUCCESS) {
-            continue;
-        }
-        FBZZ_LOG_ERROR("ControlPointAdapters: Spline static bake is not ready on entity %u:%u (status=%u, resolve=%u).",
-            id.index, id.generation, static_cast<unsigned>(snapshot.status),
-            static_cast<unsigned>(snapshot.resolveStatus));
-        valid = false;
-    }
+    valid &= ValidateStaticPointBakes<WaterComponent>(scene, "Water",
+        [](Scene& target, EntityID id, WaterComponent& water) { return ResolveWaterControlPoints(target, id, water); });
+    valid &= ValidateStaticPointBakes<SplineComponent>(scene, "Spline",
+        [](Scene& target, EntityID id, SplineComponent& spline) { return ResolveSplinePoints(target, id, spline); });
     for (const EntityID id : scene.GetEntities<LineRendererComponent>()) {
         auto* line = scene.GetComponent<LineRendererComponent>(id);
         if (!line || line->pointRuntimeMode == ControlPointRuntimeMode::LIVE) {

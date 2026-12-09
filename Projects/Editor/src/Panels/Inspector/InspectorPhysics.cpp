@@ -136,13 +136,16 @@ void DrawCylinderCollider(scene::CylinderColliderComponent& col, scene::GameObje
     DrawAxialCollider(col, go, ctx);
 }
 
-void DrawMeshCollider(scene::MeshColliderComponent& col, scene::GameObject& go, EditorContext& ctx)
+/// @brief Collider の再構築ボタン (Renderer から / FBX から) を描き、押されたら再構築 Operator を呼ぶ。
+/// @param[in] go 対象の GameObject。
+/// @param[in,out] ctx Editor の共有コンテキスト。
+/// @param[in] componentName 再構築する Collider のコンポーネント名。
+void DrawRebuildButtons(scene::GameObject& go, EditorContext& ctx, const char* componentName)
 {
-    DrawColliderFields(col, go, ctx);
     const auto rebuild = [&](const char* source) {
         OpArgs args;
         args.Set("node", go.instanceId);
-        args.Set("component", std::string("MeshCollider"));
+        args.Set("component", std::string(componentName));
         args.Set("source", std::string(source));
         const auto result = InvokeOperator(ctx, "component.collider.rebuild", args);
         if (!result.ok) {
@@ -156,6 +159,12 @@ void DrawMeshCollider(scene::MeshColliderComponent& col, scene::GameObject& go, 
     if (ImGui::Button("Rebuild From FBX")) {
         rebuild("model");
     }
+}
+
+void DrawMeshCollider(scene::MeshColliderComponent& col, scene::GameObject& go, EditorContext& ctx)
+{
+    DrawColliderFields(col, go, ctx);
+    DrawRebuildButtons(go, ctx, "MeshCollider");
     if (!col.collider) {
         ImGui::TextDisabled("No mesh data. Drop FBX or rebuild from renderer.");
     }
@@ -174,23 +183,7 @@ void DrawTerrainCollider(scene::TerrainColliderComponent& col, scene::GameObject
 void DrawConvexHullCollider(scene::ConvexHullColliderComponent& col, scene::GameObject& go, EditorContext& ctx)
 {
     DrawColliderFields(col, go, ctx);
-    const auto rebuild = [&](const char* source) {
-        OpArgs args;
-        args.Set("node", go.instanceId);
-        args.Set("component", std::string("ConvexHullCollider"));
-        args.Set("source", std::string(source));
-        const auto result = InvokeOperator(ctx, "component.collider.rebuild", args);
-        if (!result.ok) {
-            FBZZ_LOG_WARN("Collider rebuild failed: %s", result.message.c_str());
-        }
-    };
-    if (ImGui::Button("Rebuild From Renderer")) {
-        rebuild("renderer");
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Rebuild From FBX")) {
-        rebuild("model");
-    }
+    DrawRebuildButtons(go, ctx, "ConvexHullCollider");
     if (!col.collider) {
         ImGui::TextDisabled("No hull data. Drop FBX or rebuild from renderer.");
     }

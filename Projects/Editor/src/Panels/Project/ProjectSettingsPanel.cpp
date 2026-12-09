@@ -37,6 +37,7 @@
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
+#include <Editor/Import/Fbx/FbxImportPresetOptions.hpp>
 #include <toml++/toml.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -229,38 +230,11 @@ std::vector<ImportPresetEntry> LoadImportPresets(const std::string& presetsDir)
         if (!util::file_io::ReadText(util::path_util::ToUtf8(entry.path()), text)) {
             continue;
         }
-        std::istringstream ss(text);
-        const auto parsed = toml::parse(ss);
-        if (!parsed) {
-            continue;
-        }
         ImportPresetEntry p;
         p.name = util::path_util::ToUtf8(entry.path().stem());
         p.path = util::path_util::ToUtf8(entry.path());
-        const auto& tbl = parsed.table();
-        if (auto v = tbl["options"]["source_dcc"].value<int64_t>()) {
-            p.options.sourceDcc = static_cast<FbxSourceDcc>(*v);
-        }
-        if (auto v = tbl["options"]["up_axis"].value<int64_t>()) {
-            p.options.upAxis = static_cast<FbxUpAxis>(*v);
-        }
-        if (auto v = tbl["options"]["normal_map_convention"].value<int64_t>()) {
-            p.options.normalMapConvention = static_cast<NormalMapConvention>(*v);
-        }
-        if (auto v = tbl["options"]["unit_scale_multiplier"].value<float>()) {
-            p.options.unitScaleMultiplier = *v;
-        }
-        if (auto v = tbl["options"]["generate_normals"].value<bool>()) {
-            p.options.generateNormals = *v;
-        }
-        if (auto v = tbl["options"]["generate_tangents"].value<bool>()) {
-            p.options.generateTangents = *v;
-        }
-        if (auto v = tbl["options"]["generate_tex_descriptors"].value<bool>()) {
-            p.options.generateTexDescriptors = *v;
-        }
-        if (auto v = tbl["options"]["default_compression"].value<int64_t>()) {
-            p.options.defaultCompression = static_cast<asset::TextureCompression>(*v);
+        if (!ParseFbxImportPresetOptions(text, p.options)) {
+            continue;
         }
         result.push_back(std::move(p));
     }
@@ -347,6 +321,25 @@ std::string JoinNames(const std::vector<std::string>& names)
         joined += ' ';
     }
     return joined;
+}
+
+/// @brief 新しい名前の入力欄と追加ボタンを 1 行で描く。
+/// @param[in] inputId 入力欄の ImGui ID。
+/// @param[in] hint 入力欄が空のときに出す説明。
+/// @param[in] addLabel 追加ボタンのラベル。
+/// @param[in,out] buffer 入力中の名前。
+/// @param[in] size buffer のバイト数。
+/// @return 名前が空でなく、追加ボタンか Enter で確定されたら true。
+bool DrawNewNameInput(const char* inputId, const char* hint, const char* addLabel, char* buffer, std::size_t size)
+{
+    ImGui::Spacing();
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+    const bool submit = ImGui::InputTextWithHint(inputId, hint, buffer, size, ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(buffer[0] == '\0');
+    const bool add = (ImGui::SmallButton(addLabel) || submit) && buffer[0] != '\0';
+    ImGui::EndDisabled();
+    return add;
 }
 
 } ///< namespace
@@ -1572,13 +1565,7 @@ void ProjectSettingsPanel::DrawInputAxes(bool& dirty)
         }
 
         if (!Searching()) {
-            ImGui::Spacing();
-            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
-            const bool submit = ImGui::InputTextWithHint("##newaxis", LOCT("New axis name"), m_newAxis,
-                                                         sizeof(m_newAxis), ImGuiInputTextFlags_EnterReturnsTrue);
-            ImGui::SameLine();
-            ImGui::BeginDisabled(m_newAxis[0] == '\0');
-            if ((ImGui::SmallButton(LOC("Add Axis")) || submit) && m_newAxis[0] != '\0') {
+            if (DrawNewNameInput("##newaxis", LOCT("New axis name"), LOC("Add Axis"), m_newAxis, sizeof(m_newAxis))) {
                 input::InputAxis axis{};
                 axis.name = m_newAxis;
                 if (input::InputActionMap::AddAxis(axis)) {
@@ -1586,7 +1573,6 @@ void ProjectSettingsPanel::DrawInputAxes(bool& dirty)
                     dirty = true;
                 }
             }
-            ImGui::EndDisabled();
         }
     }
     EndGroup();
@@ -1642,13 +1628,7 @@ void ProjectSettingsPanel::DrawInputActions(bool& dirty)
         }
 
         if (!Searching()) {
-            ImGui::Spacing();
-            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
-            const bool submit = ImGui::InputTextWithHint("##newaction", LOCT("New action name"), m_newAction,
-                                                         sizeof(m_newAction), ImGuiInputTextFlags_EnterReturnsTrue);
-            ImGui::SameLine();
-            ImGui::BeginDisabled(m_newAction[0] == '\0');
-            if ((ImGui::SmallButton(LOC("Add Action")) || submit) && m_newAction[0] != '\0') {
+            if (DrawNewNameInput("##newaction", LOCT("New action name"), LOC("Add Action"), m_newAction, sizeof(m_newAction))) {
                 input::InputAction action{};
                 action.name = m_newAction;
                 if (input::InputActionMap::AddAction(action)) {
@@ -1656,7 +1636,6 @@ void ProjectSettingsPanel::DrawInputActions(bool& dirty)
                     dirty = true;
                 }
             }
-            ImGui::EndDisabled();
         }
     }
     EndGroup();

@@ -314,22 +314,14 @@ void TomlReadReflector::UInt32Field(const char* name, uint32_t& v)
 
 void TomlReadReflector::UInt32ListField(const char* name, std::vector<uint32_t>& values)
 {
-    const toml::array* array = FindArray(name);
-    if (!array) {
-        return;
-    }
-    values.clear();
-    values.reserve(array->size());
-    std::size_t index = 0;
-    for (const auto& node : *array) {
+    ReadList(name, values, [&](const toml::node& node, std::size_t index) {
         const auto value = node.value<int64_t>();
         const bool valid = value && *value >= 0 && *value <= static_cast<int64_t>((std::numeric_limits<uint32_t>::max)());
         if (!valid) {
             NoteElementMismatch(name, index, "integer in uint32 range");
         }
-        values.push_back(valid ? static_cast<uint32_t>(*value) : 0u);
-        ++index;
-    }
+        return valid ? static_cast<uint32_t>(*value) : 0u;
+    });
 }
 
 void TomlWriteReflector::ListField(const char* name, std::vector<float>& values)
@@ -513,7 +505,10 @@ void TomlReadReflector::Field(const char* name, std::string& v)
     }
 }
 
-void TomlReadReflector::ListField(const char* name, std::vector<float>& values)
+/// @brief 配列 name を 1 要素ずつ readElement で values へ読み直す。配列が無ければ values を変えない。
+/// @param[in] readElement (const toml::node&, 要素番号) を受けて要素を返す関数。型違いの記録は関数側で行う。
+template<typename T, typename ReadElement>
+void TomlReadReflector::ReadList(const char* name, std::vector<T>& values, ReadElement&& readElement)
 {
     const toml::array* array = FindArray(name);
     if (!array) {
@@ -523,127 +518,87 @@ void TomlReadReflector::ListField(const char* name, std::vector<float>& values)
     values.reserve(array->size());
     std::size_t index = 0;
     for (const auto& node : *array) {
-        double number = 0.0;
-        if (!ReadNumber(node, number)) {
-            NoteElementMismatch(name, index, "number");
-        }
-        values.push_back(ElementAsFloat(node, 0.0f));
+        values.push_back(readElement(node, index));
         ++index;
     }
 }
 
+void TomlReadReflector::ListField(const char* name, std::vector<float>& values)
+{
+    ReadList(name, values, [&](const toml::node& node, std::size_t index) {
+        double number = 0.0;
+        if (!ReadNumber(node, number)) {
+            NoteElementMismatch(name, index, "number");
+        }
+        return ElementAsFloat(node, 0.0f);
+    });
+}
+
 void TomlReadReflector::ListField(const char* name, std::vector<int>& values)
 {
-    const toml::array* array = FindArray(name);
-    if (!array) {
-        return;
-    }
-    values.clear();
-    values.reserve(array->size());
     bool outOfRange = false;
-    std::size_t index = 0;
-    for (const auto& node : *array) {
+    ReadList(name, values, [&](const toml::node& node, std::size_t index) {
         int value = 0;
         const Int32ReadResult result = ReadInt32(node, value);
         outOfRange = result == Int32ReadResult::OUT_OF_RANGE || outOfRange;
         if (result != Int32ReadResult::VALID) {
             NoteElementMismatch(name, index, "integer in int32 range");
         }
-        values.push_back(value);
-        ++index;
-    }
-    if (outOfRange)
+        return value;
+    });
+    if (outOfRange) {
         FBZZ_LOG_WARN("TOML integer list field '%s' contains values outside signed 32-bit range", name);
+    }
 }
 
 void TomlReadReflector::ListField(const char* name, std::vector<bool>& values)
 {
-    const toml::array* array = FindArray(name);
-    if (!array) {
-        return;
-    }
-    values.clear();
-    values.reserve(array->size());
-    std::size_t index = 0;
-    for (const auto& node : *array) {
+    ReadList(name, values, [&](const toml::node& node, std::size_t index) {
         if (!node.is_boolean()) {
             NoteElementMismatch(name, index, "boolean");
         }
-        values.push_back(node.value_or(false));
-        ++index;
-    }
+        return node.value_or(false);
+    });
 }
 
 void TomlReadReflector::ListField(const char* name, std::vector<std::string>& values)
 {
-    const toml::array* array = FindArray(name);
-    if (!array) {
-        return;
-    }
-    values.clear();
-    values.reserve(array->size());
-    std::size_t index = 0;
-    for (const auto& node : *array) {
+    ReadList(name, values, [&](const toml::node& node, std::size_t index) {
         if (!node.is_string()) {
             NoteElementMismatch(name, index, "string");
         }
-        values.push_back(node.value_or(std::string{}));
-        ++index;
-    }
+        return node.value_or(std::string{});
+    });
 }
 
 void TomlReadReflector::ListField(const char* name, std::vector<math::Vector2>& values)
 {
-    const toml::array* array = FindArray(name);
-    if (!array) {
-        return;
-    }
-    values.clear();
-    values.reserve(array->size());
-    std::size_t index = 0;
-    for (const auto& node : *array) {
+    ReadList(name, values, [&](const toml::node& node, std::size_t index) {
         if (!node.is_array()) {
             NoteElementMismatch(name, index, "array");
         }
-        values.push_back(ArrToVec2(node.as_array()));
-        ++index;
-    }
+        return ArrToVec2(node.as_array());
+    });
 }
 
 void TomlReadReflector::ListField(const char* name, std::vector<math::Vector3>& values)
 {
-    const toml::array* array = FindArray(name);
-    if (!array) {
-        return;
-    }
-    values.clear();
-    values.reserve(array->size());
-    std::size_t index = 0;
-    for (const auto& node : *array) {
+    ReadList(name, values, [&](const toml::node& node, std::size_t index) {
         if (!node.is_array()) {
             NoteElementMismatch(name, index, "array");
         }
-        values.push_back(ArrToVec3(node.as_array()));
-        ++index;
-    }
+        return ArrToVec3(node.as_array());
+    });
 }
 
 void TomlReadReflector::ListField(const char* name, std::vector<math::Vector4>& values)
 {
-    const toml::array* array = FindArray(name);
-    if (!array) {
-        return;
-    }
-    values.clear();
-    values.reserve(array->size());
-    std::size_t index = 0;
-    for (const auto& node : *array) {
+    ReadList(name, values, [&](const toml::node& node, std::size_t index) {
         if (!node.is_array()) {
             NoteElementMismatch(name, index, "array");
         }
-        values.push_back(ArrToVec4(node.as_array()));
-        ++index;
-    }
+        return ArrToVec4(node.as_array());
+    });
 }
 
 void TomlReadReflector::BeginObject(const char* name)

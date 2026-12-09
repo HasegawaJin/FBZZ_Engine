@@ -323,31 +323,18 @@ bool FluidGpuSolver::StepFrame(renderer::IRenderer& renderer, renderer::Resource
         const fluid::FluidGpuStepConstants cleared =
             fluid::PackFluidGpuStep(m_recipe, m_resolution, 0.0f, 0.0f, m_densityScale, m_temperatureScale);
         resources.Update(constants, &cleared, sizeof(cleared));
-        Run(renderer, resources, m_kernels[Clear], constants,
-            {}, {
-                { renderer::uav::FLUID_CLEAR_OUT0, m_velocity[0] },
-                { renderer::uav::FLUID_CLEAR_OUT1, m_velocity[1] }
-            });
-        Run(renderer, resources, m_kernels[Clear], constants,
-            {}, {
-                { renderer::uav::FLUID_CLEAR_OUT0, m_scalars[0] },
-                { renderer::uav::FLUID_CLEAR_OUT1, m_scalars[1] }
-            });
-        Run(renderer, resources, m_kernels[Clear], constants,
-            {}, {
-                { renderer::uav::FLUID_CLEAR_OUT0, m_scalars[2] },
-                { renderer::uav::FLUID_CLEAR_OUT1, m_scalars[3] }
-            });
-        Run(renderer, resources, m_kernels[Clear], constants,
-            {}, {
-                { renderer::uav::FLUID_CLEAR_OUT0, m_pressure[0] },
-                { renderer::uav::FLUID_CLEAR_OUT1, m_pressure[1] }
-            });
-        Run(renderer, resources, m_kernels[Clear], constants,
-            {}, {
-                { renderer::uav::FLUID_CLEAR_OUT0, m_fuelColor[0] },
-                { renderer::uav::FLUID_CLEAR_OUT1, m_fuelColor[1] }
-            });
+        const auto clearPair = [&](TextureHandle out0, TextureHandle out1) {
+            Run(renderer, resources, m_kernels[Clear], constants,
+                {}, {
+                    { renderer::uav::FLUID_CLEAR_OUT0, out0 },
+                    { renderer::uav::FLUID_CLEAR_OUT1, out1 }
+                });
+        };
+        clearPair(m_velocity[0], m_velocity[1]);
+        clearPair(m_scalars[0], m_scalars[1]);
+        clearPair(m_scalars[2], m_scalars[3]);
+        clearPair(m_pressure[0], m_pressure[1]);
+        clearPair(m_fuelColor[0], m_fuelColor[1]);
         Run(renderer, resources, m_kernels[Clear], constants,
             {}, {
                 { renderer::uav::FLUID_CLEAR_OUT0, m_aux }
@@ -460,65 +447,42 @@ void FluidGpuSolver::Step(renderer::IRenderer& renderer, renderer::ResourceManag
     swapVelocity();
 
     // 移流は投影後の速度で運ぶ (CPU と同じ)。スカラーは MacCormack で往復させ、補正して今の場へ戻す。
-    Run(renderer, resources, m_kernels[AdvectScalar], constants,
-        {
-            { renderer::srv::FLUID_ADVECT_SCALAR_FIELD_IN, m_scalars[1] },
-            { renderer::srv::FLUID_ADVECT_SCALAR_VELOCITY_IN, velocity }
-        }, {
-            { renderer::uav::FLUID_ADVECT_SCALAR_FIELD_OUT, m_scalars[2] }
-        },
-        m_forwardConstants);
-    if (packed.sharp != 0u) {
+    // MacCormack: original を前進 → (sharp なら) 後退へ往復させ、Correct で補正して corrected へ書く。作業場は scalars[2]/[3]。
+    const auto advectAndCorrect = [&](TextureHandle original, TextureHandle corrected) {
         Run(renderer, resources, m_kernels[AdvectScalar], constants,
             {
-                { renderer::srv::FLUID_ADVECT_SCALAR_FIELD_IN, m_scalars[2] },
+                { renderer::srv::FLUID_ADVECT_SCALAR_FIELD_IN, original },
                 { renderer::srv::FLUID_ADVECT_SCALAR_VELOCITY_IN, velocity }
             }, {
-                { renderer::uav::FLUID_ADVECT_SCALAR_FIELD_OUT, m_scalars[3] }
+                { renderer::uav::FLUID_ADVECT_SCALAR_FIELD_OUT, m_scalars[2] }
             },
+            m_forwardConstants);
+        if (packed.sharp != 0u) {
+            Run(renderer, resources, m_kernels[AdvectScalar], constants,
+                {
+                    { renderer::srv::FLUID_ADVECT_SCALAR_FIELD_IN, m_scalars[2] },
+                    { renderer::srv::FLUID_ADVECT_SCALAR_VELOCITY_IN, velocity }
+                }, {
+                    { renderer::uav::FLUID_ADVECT_SCALAR_FIELD_OUT, m_scalars[3] }
+                },
                 m_backwardConstants);
-    }
-    Run(renderer, resources, m_kernels[Correct], constants,
-        {
-            { renderer::srv::FLUID_CORRECT_ORIGINAL_IN, m_scalars[1] },
-            { renderer::srv::FLUID_CORRECT_FORWARD_IN, m_scalars[2] },
-            { renderer::srv::FLUID_CORRECT_BACKWARD_IN, packed.sharp != 0u ? m_scalars[3] : m_scalars[2] },
-            { renderer::srv::FLUID_CORRECT_VELOCITY_IN, velocity },
-            { renderer::srv::FLUID_CORRECT_SOLID_IN, m_solid }
-        }, {
-            { renderer::uav::FLUID_CORRECT_FIELD_OUT, m_scalars[0] }
-        });
+        }
+        Run(renderer, resources, m_kernels[Correct], constants,
+            {
+                { renderer::srv::FLUID_CORRECT_ORIGINAL_IN, original },
+                { renderer::srv::FLUID_CORRECT_FORWARD_IN, m_scalars[2] },
+                { renderer::srv::FLUID_CORRECT_BACKWARD_IN, packed.sharp != 0u ? m_scalars[3] : m_scalars[2] },
+                { renderer::srv::FLUID_CORRECT_VELOCITY_IN, velocity },
+                { renderer::srv::FLUID_CORRECT_SOLID_IN, m_solid }
+            }, {
+                { renderer::uav::FLUID_CORRECT_FIELD_OUT, corrected }
+            });
+    };
+    advectAndCorrect(m_scalars[1], m_scalars[0]);
 
     // 燃料の色も燃料と同じ速度・同じ往復で運ぶ (Correct の z の規則がそのまま燃料の散逸規則になる)。
     // 作業場は scalars[2]/[3] を借用する。直前の Correct で用済みで、専用に 2 枚増やすと 192³ で 100 MB 余分に要る。
-    Run(renderer, resources, m_kernels[AdvectScalar], constants,
-        {
-            { renderer::srv::FLUID_ADVECT_SCALAR_FIELD_IN, m_fuelColor[1] },
-            { renderer::srv::FLUID_ADVECT_SCALAR_VELOCITY_IN, velocity }
-        }, {
-            { renderer::uav::FLUID_ADVECT_SCALAR_FIELD_OUT, m_scalars[2] }
-        },
-        m_forwardConstants);
-    if (packed.sharp != 0u) {
-        Run(renderer, resources, m_kernels[AdvectScalar], constants,
-            {
-                { renderer::srv::FLUID_ADVECT_SCALAR_FIELD_IN, m_scalars[2] },
-                { renderer::srv::FLUID_ADVECT_SCALAR_VELOCITY_IN, velocity }
-            }, {
-                { renderer::uav::FLUID_ADVECT_SCALAR_FIELD_OUT, m_scalars[3] }
-            },
-                m_backwardConstants);
-    }
-    Run(renderer, resources, m_kernels[Correct], constants,
-        {
-            { renderer::srv::FLUID_CORRECT_ORIGINAL_IN, m_fuelColor[1] },
-            { renderer::srv::FLUID_CORRECT_FORWARD_IN, m_scalars[2] },
-            { renderer::srv::FLUID_CORRECT_BACKWARD_IN, packed.sharp != 0u ? m_scalars[3] : m_scalars[2] },
-            { renderer::srv::FLUID_CORRECT_VELOCITY_IN, velocity },
-            { renderer::srv::FLUID_CORRECT_SOLID_IN, m_solid }
-        }, {
-            { renderer::uav::FLUID_CORRECT_FIELD_OUT, m_fuelColor[0] }
-        });
+    advectAndCorrect(m_fuelColor[1], m_fuelColor[0]);
 
     Run(renderer, resources, m_kernels[AdvectVelocity], constants,
         {

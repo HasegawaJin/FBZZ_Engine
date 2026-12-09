@@ -24,7 +24,7 @@ namespace {
 
 using EntityReplacements = std::vector<std::pair<EntityID, EntityID>>;
 
-class PrefabReferenceReflector final : public IReflector {
+class PrefabReferenceReflector final : public NullReflector {
 public:
     explicit PrefabReferenceReflector(const EntityReplacements& replacements,
                                       const Scene* sourceScene = nullptr,
@@ -43,14 +43,6 @@ public:
     using IReflector::Field;
     using IReflector::ListField;
 
-    void Field(const char*, float&) override {}
-    void Field(const char*, int&) override {}
-    void Field(const char*, bool&) override {}
-    void Field(const char*, math::Vector2&) override {}
-    void Field(const char*, math::Vector3&) override {}
-    void Field(const char*, math::Vector4&) override {}
-    void Field(const char*, std::string&) override {}
-    void Field(const char*, math::Quaternion&) override {}
 
     void Field(const char*, EntityID& value) override { Remap(value); }
 

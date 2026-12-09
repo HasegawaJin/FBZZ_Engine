@@ -166,6 +166,11 @@ protected:
     [[nodiscard]] FBZZ_ENGINE_API const toml::array* FindArray(const char* fallback) const;
 
 private:
+    /// @brief 配列 name を 1 要素ずつ読み直して values へ入れる (配列が無ければ変えない)。
+    /// @param[in] readElement (const toml::node&, 要素番号) から要素を作る関数。
+    template<typename T, typename ReadElement>
+    void ReadList(const char* name, std::vector<T>& values, ReadElement&& readElement);
+
     /// @brief 記録が有効なら、現在のスコープ内の name が expected 型でないことを一覧へ足す。
     void NoteMismatch(const char* name, const char* expected) const;
     /// @brief 記録が有効なら、現在のスコープ内の配列 name の index 番目が expected 型でないことを一覧へ足す。

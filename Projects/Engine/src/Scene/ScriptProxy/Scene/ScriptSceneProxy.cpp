@@ -74,19 +74,29 @@ bool ScriptSceneProxy::IsActiveAndEnabled() const
 }
 
 
-bool ScriptSceneProxy::TryGetTerrainFloorAt(const math::Vector3& reference, float maxDistance,
-    math::Vector3& position, math::Vector3& normal) const
+namespace {
+
+/// @brief 1 つの Terrain から床または天井の候補を取り出す関数の型。
+using TerrainSurfaceSampler = bool (*)(const TerrainComponent&, const Transform&, const math::Vector3&, float, TerrainSurfaceSample&);
+
+/// @brief Scene 内のすべての有効な Terrain から、床 (最も高い面) または天井 (最も低い面) を探す。
+/// @param[in] scene 探す Scene。
+/// @param[in] sampler 1 つの Terrain から候補を取り出す関数 (床か天井)。
+/// @param[in] pickHighest 最も高い候補を選ぶなら true (床)、最も低い候補を選ぶなら false (天井)。
+/// @param[in] reference 基準点。
+/// @param[in] maxDistance 基準点からの最大距離 [ワールド m]。
+/// @param[out] position 見つかった位置。失敗時は未変更。
+/// @param[out] normal 見つかった法線。失敗時は未変更。
+/// @return 見つかれば true。
+bool FindTerrainSurface(Scene& scene, TerrainSurfaceSampler sampler, bool pickHighest, const math::Vector3& reference,
+    float maxDistance, math::Vector3& position, math::Vector3& normal)
 {
-    FBZZ_PROFILE_SCOPE("ScriptTerrain::Floor");
-    if (!script || !script->m_scene) {
-        return false;
-    }
     bool found = false;
     TerrainSurfaceSample best;
     GameObject* bestOwner = nullptr;
     // コンポーネントの密な格納順は削除や並べ替えで変わる。同じ高さの候補だけシーンの従来の順序で比較する。
     const auto earlierInScene = [&](GameObject* candidate) {
-        for (auto& object : script->m_scene->GameObjects()) {
+        for (auto& object : scene.GameObjects()) {
             if (&object == candidate) {
                 return true;
             }
@@ -96,16 +106,19 @@ bool ScriptSceneProxy::TryGetTerrainFloorAt(const math::Vector3& reference, floa
         }
         return false;
     };
-    for (EntityID id : script->m_scene->GetEntities<TerrainComponent>()) {
-        GameObject* owner = script->m_scene->GetGameObject(id);
-        const auto* terrain = script->m_scene->GetComponent<TerrainComponent>(id);
+    const auto isBetter = [&](const TerrainSurfaceSample& sample) {
+        return pickHighest ? sample.position.y > best.position.y : sample.position.y < best.position.y;
+    };
+    for (EntityID id : scene.GetEntities<TerrainComponent>()) {
+        GameObject* owner = scene.GetGameObject(id);
+        const auto* terrain = scene.GetComponent<TerrainComponent>(id);
         if (!terrain || !terrain->enabled || !owner) {
             continue;
         }
         if (owner->activeInHierarchy()) {
             TerrainSurfaceSample sample;
-            if (TrySampleTerrainFloorWorld(*terrain, owner->transform, reference, maxDistance, sample)
-                && (!found || sample.position.y > best.position.y
+            if (sampler(*terrain, owner->transform, reference, maxDistance, sample)
+                && (!found || isBetter(sample)
                     || (sample.position.y == best.position.y && earlierInScene(owner)))) {
                 best = sample;
                 bestOwner = owner;
@@ -121,6 +134,18 @@ bool ScriptSceneProxy::TryGetTerrainFloorAt(const math::Vector3& reference, floa
     return true;
 }
 
+} // namespace
+
+bool ScriptSceneProxy::TryGetTerrainFloorAt(const math::Vector3& reference, float maxDistance,
+    math::Vector3& position, math::Vector3& normal) const
+{
+    FBZZ_PROFILE_SCOPE("ScriptTerrain::Floor");
+    if (!script || !script->m_scene) {
+        return false;
+    }
+    return FindTerrainSurface(*script->m_scene, TrySampleTerrainFloorWorld, true, reference, maxDistance, position, normal);
+}
+
 bool ScriptSceneProxy::TryGetTerrainCeilingAt(const math::Vector3& reference, float maxDistance,
     math::Vector3& position, math::Vector3& normal) const
 {
@@ -128,44 +153,7 @@ bool ScriptSceneProxy::TryGetTerrainCeilingAt(const math::Vector3& reference, fl
     if (!script || !script->m_scene) {
         return false;
     }
-    bool found = false;
-    TerrainSurfaceSample best;
-    GameObject* bestOwner = nullptr;
-    // コンポーネントの密な格納順は削除や並べ替えで変わる。同じ高さの候補だけシーンの従来の順序で比較する。
-    const auto earlierInScene = [&](GameObject* candidate) {
-        for (auto& object : script->m_scene->GameObjects()) {
-            if (&object == candidate) {
-                return true;
-            }
-            if (&object == bestOwner) {
-                return false;
-            }
-        }
-        return false;
-    };
-    for (EntityID id : script->m_scene->GetEntities<TerrainComponent>()) {
-        GameObject* owner = script->m_scene->GetGameObject(id);
-        const auto* terrain = script->m_scene->GetComponent<TerrainComponent>(id);
-        if (!terrain || !terrain->enabled || !owner) {
-            continue;
-        }
-        if (owner->activeInHierarchy()) {
-            TerrainSurfaceSample sample;
-            if (TrySampleTerrainCeilingWorld(*terrain, owner->transform, reference, maxDistance, sample)
-                && (!found || sample.position.y < best.position.y
-                    || (sample.position.y == best.position.y && earlierInScene(owner)))) {
-                best = sample;
-                bestOwner = owner;
-                found = true;
-            }
-        }
-    }
-    if (!found) {
-        return false;
-    }
-    position = best.position;
-    normal = best.normal;
-    return true;
+    return FindTerrainSurface(*script->m_scene, TrySampleTerrainCeilingWorld, false, reference, maxDistance, position, normal);
 }
 
 

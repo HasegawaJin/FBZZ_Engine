@@ -207,6 +207,55 @@ scene::GameObject* NewPresetChild(EditorContext& ctx, scene::EntityID parentId, 
 
 /// @name 生成関数
 
+/// 生成済みの GameObject に既定値のコンポーネントを 1 つ付ける。
+/// @tparam T 付けるコンポーネント型
+/// @param[in,out] created 付け先。nullptr なら何もしない
+/// @return created と同じポインター
+template <typename T>
+scene::GameObject* AttachComponent(scene::GameObject* created)
+{
+    if (!created) {
+        return nullptr;
+    }
+    created->AddComponent<T>();
+    return created;
+}
+
+/// 名前を付けた GameObject に isTrigger を有効にしたコライダーを 1 つ付ける。
+/// @tparam T コライダー型
+/// @param[in] ctx エディターのコンテキスト
+/// @param[in] name 作る GameObject の名前
+/// @return 作った GameObject。作れなければ nullptr
+template <typename T>
+scene::GameObject* MakeTriggerCollider(EditorContext& ctx, const char* name)
+{
+    auto* created = ctx.activeScene->TryCreateGameObject(name);
+    if (!created) {
+        return nullptr;
+    }
+    T collider;
+    collider.isTrigger = true;
+    created->AddComponent<T>(std::move(collider));
+    return created;
+}
+
+/// 名前を付けた GameObject を作り、既定値のコンポーネントを 1 つ付ける。
+/// @tparam T 付けるコンポーネント型
+/// @param[in] ctx エディターのコンテキスト
+/// @param[in] name 作る GameObject の名前
+/// @return 作った GameObject。作れなければ nullptr
+template <typename T>
+scene::GameObject* MakeSingleComponent(EditorContext& ctx, const char* name)
+{
+    auto* created = ctx.activeScene->TryCreateGameObject(name);
+    if (!created) {
+        return nullptr;
+    }
+    auto& go = *created;
+    go.AddComponent<T>();
+    return &go;
+}
+
 scene::GameObject* MakeEmpty(EditorContext& ctx)
 {
     return ctx.activeScene->TryCreateGameObject("GameObject");
@@ -381,13 +430,7 @@ scene::GameObject* MakeFollowCamera(EditorContext& ctx)
 
 scene::GameObject* MakeSprite(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Sprite");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::SpriteRendererComponent>();
-    return &go;
+    return MakeSingleComponent<scene::SpriteRendererComponent>(ctx, "Sprite");
 }
 
 /// @brief Line Renderer のプリセットを作る。
@@ -421,81 +464,39 @@ scene::GameObject* MakeBillboard(EditorContext& ctx)
 
 scene::GameObject* MakeProjector(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Projector");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::ProjectorComponent>();
-    return &go;
+    return MakeSingleComponent<scene::ProjectorComponent>(ctx, "Projector");
 }
 
 scene::GameObject* MakeLODGroup(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("LOD Group");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::LODGroupComponent>();
-    return &go;
+    return MakeSingleComponent<scene::LODGroupComponent>(ctx, "LOD Group");
 }
 
 scene::GameObject* MakeSortingGroup(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Sorting Group");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::SortingGroupComponent>();
-    return &go;
+    return MakeSingleComponent<scene::SortingGroupComponent>(ctx, "Sorting Group");
 }
 
 /// @name Environment
 
 scene::GameObject* MakeSky(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Sky");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::SkyRenderer>();
-    return &go;
+    return MakeSingleComponent<scene::SkyRenderer>(ctx, "Sky");
 }
 
 scene::GameObject* MakeSunMoon(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Sun & Moon");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::SunMoonRenderer>();
-    return &go;
+    return MakeSingleComponent<scene::SunMoonRenderer>(ctx, "Sun & Moon");
 }
 
 scene::GameObject* MakeEnvironmentLight(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Environment Light");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::EnvironmentLightComponent>();
-    return &go;
+    return MakeSingleComponent<scene::EnvironmentLightComponent>(ctx, "Environment Light");
 }
 
 scene::GameObject* MakeVolumetricCloud(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Volumetric Cloud");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::VolumetricCloudComponent>();
-    return &go;
+    return MakeSingleComponent<scene::VolumetricCloudComponent>(ctx, "Volumetric Cloud");
 }
 
 /// @brief Post Process Volume のプリセットを作る。
@@ -516,24 +517,12 @@ scene::GameObject* MakePostProcessVolume(EditorContext& ctx)
 
 scene::GameObject* MakeReflectionProbe(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Reflection Probe");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::ReflectionProbeComponent>();
-    return &go;
+    return MakeSingleComponent<scene::ReflectionProbeComponent>(ctx, "Reflection Probe");
 }
 
 scene::GameObject* MakeLightProbeVolume(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Light Probe Volume");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::LightProbeVolumeComponent>();
-    return &go;
+    return MakeSingleComponent<scene::LightProbeVolumeComponent>(ctx, "Light Probe Volume");
 }
 
 /// @brief 環境流を有効にする。**GameObject は作らない。**
@@ -647,13 +636,7 @@ scene::GameObject* MakeTerrain(EditorContext& ctx)
 
 scene::GameObject* MakeTerrainGrid(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Terrain Grid");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::TerrainGridComponent>();
-    return &go;
+    return MakeSingleComponent<scene::TerrainGridComponent>(ctx, "Terrain Grid");
 }
 
 scene::GameObject* MakeWater(EditorContext& ctx)
@@ -686,13 +669,7 @@ scene::GameObject* MakeWater(EditorContext& ctx)
 /// @note needsBake は立てない。AddComponent 直後の自動ベイクでエディタが固まるのを防ぐ既定 (false) に従う。
 scene::GameObject* MakeNavMeshSurface(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("NavMesh Surface");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::NavMeshSurfaceComponent>();
-    return &go;
+    return MakeSingleComponent<scene::NavMeshSurfaceComponent>(ctx, "NavMesh Surface");
 }
 
 scene::GameObject* MakeNavMeshAgent(EditorContext& ctx)
@@ -721,13 +698,7 @@ scene::GameObject* MakeNavMeshModifier(EditorContext& ctx)
 
 scene::GameObject* MakeOffMeshLink(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Off-Mesh Link");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::NavMeshOffMeshLinkComponent>();
-    return &go;
+    return MakeSingleComponent<scene::NavMeshOffMeshLinkComponent>(ctx, "Off-Mesh Link");
 }
 
 /// @brief AI Agent (複数のコンポーネントを 1 セットにしたもの) のプリセットを作る。
@@ -753,46 +724,22 @@ scene::GameObject* MakeAIAgent(EditorContext& ctx)
 
 scene::GameObject* MakeParticleEmitter(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Particle Emitter");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::ParticleEmitter>();
-    return &go;
+    return MakeSingleComponent<scene::ParticleEmitter>(ctx, "Particle Emitter");
 }
 
 scene::GameObject* MakeFlowField(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Flow Field");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::FlowField>();
-    return &go;
+    return MakeSingleComponent<scene::FlowField>(ctx, "Flow Field");
 }
 
 scene::GameObject* MakeTrail(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Trail");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::TrailComponent>();
-    return &go;
+    return MakeSingleComponent<scene::TrailComponent>(ctx, "Trail");
 }
 
 scene::GameObject* MakeMeshTrail(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Mesh Trail");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::MeshTrailComponent>();
-    return &go;
+    return MakeSingleComponent<scene::MeshTrailComponent>(ctx, "Mesh Trail");
 }
 
 /// @name VFX (.vfx プレハブ) の部品
@@ -829,13 +776,7 @@ renderer::ParticleCurve MakeDecayWeightCurve()
 
 scene::GameObject* MakeVFXRoot(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("VFX");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::VFXComponent>();
-    return &go;
+    return MakeSingleComponent<scene::VFXComponent>(ctx, "VFX");
 }
 
 /// @brief 層のまとまり。Transform だけを持ち、時間には関与しない。
@@ -1133,52 +1074,22 @@ scene::GameObject* MakeRigidBodyCube(EditorContext& ctx)
 
 scene::GameObject* MakeCharacterController(EditorContext& ctx)
 {
-    auto* created = NewPrimitive(ctx, "Character", PrimitiveKind::Capsule);
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::CharacterControllerComponent>();
-    return &go;
+    return AttachComponent<scene::CharacterControllerComponent>(NewPrimitive(ctx, "Character", PrimitiveKind::Capsule));
 }
 
 scene::GameObject* MakeTriggerVolume(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Trigger");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    scene::BoxColliderComponent box;
-    box.isTrigger = true;
-    go.AddComponent<scene::BoxColliderComponent>(std::move(box));
-    return &go;
+    return MakeTriggerCollider<scene::BoxColliderComponent>(ctx, "Trigger");
 }
 
 scene::GameObject* MakeSphereTrigger(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Sphere Trigger");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    scene::SphereColliderComponent sphere;
-    sphere.isTrigger = true;
-    go.AddComponent<scene::SphereColliderComponent>(std::move(sphere));
-    return &go;
+    return MakeTriggerCollider<scene::SphereColliderComponent>(ctx, "Sphere Trigger");
 }
 
 scene::GameObject* MakeCapsuleTrigger(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Capsule Trigger");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    scene::CapsuleColliderComponent capsule;
-    capsule.isTrigger = true;
-    go.AddComponent<scene::CapsuleColliderComponent>(std::move(capsule));
-    return &go;
+    return MakeTriggerCollider<scene::CapsuleColliderComponent>(ctx, "Capsule Trigger");
 }
 
 /// @brief Mesh Collider 付きのオブジェクトのプリセットを作る。
@@ -1232,26 +1143,14 @@ scene::GameObject* MakeRopeJoint(EditorContext& ctx)
 
 scene::GameObject* MakeForceVolume(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Force Volume");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::VolumeComponent>();
-    return &go;
+    return MakeSingleComponent<scene::VolumeComponent>(ctx, "Force Volume");
 }
 
 /// @name Audio
 
 scene::GameObject* MakeAudioSource(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Audio Source");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::AudioSourceComponent>();
-    return &go;
+    return MakeSingleComponent<scene::AudioSourceComponent>(ctx, "Audio Source");
 }
 
 scene::GameObject* MakeSpatialAudioSource(EditorContext& ctx)
@@ -1295,59 +1194,29 @@ scene::GameObject* MakeMusicAudioSource(EditorContext& ctx)
 
 scene::GameObject* MakeAudioListener(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Audio Listener");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::AudioListenerComponent>();
-    return &go;
+    return MakeSingleComponent<scene::AudioListenerComponent>(ctx, "Audio Listener");
 }
 
 scene::GameObject* MakeAudioReverbZone(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Audio Reverb Zone");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::AudioReverbZoneComponent>();
-    return &go;
+    return MakeSingleComponent<scene::AudioReverbZoneComponent>(ctx, "Audio Reverb Zone");
 }
 
 /// @name Animation
 
 scene::GameObject* MakeSequencePlayer(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Sequence Player");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::SequencePlayerComponent>();
-    return &go;
+    return MakeSingleComponent<scene::SequencePlayerComponent>(ctx, "Sequence Player");
 }
 
 scene::GameObject* MakeSocketAttachment(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Socket Attachment");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::SocketAttachmentComponent>();
-    return &go;
+    return MakeSingleComponent<scene::SocketAttachmentComponent>(ctx, "Socket Attachment");
 }
 
 scene::GameObject* MakeTransformConstraint(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Transform Constraint");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::TransformConstraintComponent>();
-    return &go;
+    return MakeSingleComponent<scene::TransformConstraintComponent>(ctx, "Transform Constraint");
 }
 
 /// @name Spline
@@ -1618,13 +1487,7 @@ scene::GameObject* MakeUIGridLayout(EditorContext& ctx)
 
 scene::GameObject* MakeUICanvasGroup(EditorContext& ctx)
 {
-    auto* created = ctx.activeScene->TryCreateGameObject("Canvas Group");
-    if (!created) {
-        return nullptr;
-    }
-    auto& go = *created;
-    go.AddComponent<scene::UICanvasGroup>();
-    return &go;
+    return MakeSingleComponent<scene::UICanvasGroup>(ctx, "Canvas Group");
 }
 
 /// @name 登録表

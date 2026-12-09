@@ -51,26 +51,41 @@ ManagedBridgeStatus RunCustomPostProcessParameter(Scene& scene, const ManagedBri
     return ManagedBridgeStatus::OK;
 }
 
-/// @brief 値を 0 か 1 の真偽値として受け取る書き込みの selector かを返す。
-/// @param[in] selector 調べる selector。
-/// @return 真偽値の書き込みなら true。
-bool IsBooleanSetter(RenderSelector selector)
+/// @brief 真偽値の設定 1 件分の、読み取りと書き込みの selector および ScriptGraphicsProxy の操作。
+struct BooleanSetting {
+    RenderSelector getSelector;                          ///< 読み取りの selector。
+    RenderSelector setSelector;                          ///< 書き込みの selector。
+    bool (ScriptGraphicsProxy::*getter)() const;         ///< 現在値を返す proxy の関数。
+    void (ScriptGraphicsProxy::*setter)(bool) const;     ///< 値を設定する proxy の関数。
+};
+
+/// @brief 値を 0 か 1 の真偽値として受け取る設定の一覧。
+constexpr BooleanSetting BOOLEAN_SETTINGS[] = {
+    {RenderSelector::GET_SHADOWS_ENABLED, RenderSelector::SET_SHADOWS_ENABLED, &ScriptGraphicsProxy::GetShadowsEnabled, &ScriptGraphicsProxy::SetShadowsEnabled},
+    {RenderSelector::GET_SSR, RenderSelector::SET_SSR, &ScriptGraphicsProxy::GetSSR, &ScriptGraphicsProxy::SetSSR},
+    {RenderSelector::GET_GTAO, RenderSelector::SET_GTAO, &ScriptGraphicsProxy::GetGTAO, &ScriptGraphicsProxy::SetGTAO},
+    {RenderSelector::GET_SSAO, RenderSelector::SET_SSAO, &ScriptGraphicsProxy::GetSSAO, &ScriptGraphicsProxy::SetSSAO},
+    {RenderSelector::GET_TAA, RenderSelector::SET_TAA, &ScriptGraphicsProxy::GetTAA, &ScriptGraphicsProxy::SetTAA},
+    {RenderSelector::GET_FXAA, RenderSelector::SET_FXAA, &ScriptGraphicsProxy::GetFXAA, &ScriptGraphicsProxy::SetFXAA},
+    {RenderSelector::GET_BLOOM, RenderSelector::SET_BLOOM, &ScriptGraphicsProxy::GetBloom, &ScriptGraphicsProxy::SetBloom},
+    {RenderSelector::GET_MOTION_BLUR, RenderSelector::SET_MOTION_BLUR, &ScriptGraphicsProxy::GetMotionBlur, &ScriptGraphicsProxy::SetMotionBlur},
+    {RenderSelector::GET_VOLUMETRIC_LIGHT, RenderSelector::SET_VOLUMETRIC_LIGHT, &ScriptGraphicsProxy::GetVolumetricLight, &ScriptGraphicsProxy::SetVolumetricLight},
+    {RenderSelector::GET_CONTACT_SHADOW, RenderSelector::SET_CONTACT_SHADOW, &ScriptGraphicsProxy::GetContactShadow, &ScriptGraphicsProxy::SetContactShadow},
+};
+
+/// @brief selector に対応する真偽値の設定を探す。
+/// @param[in] selector 読み取りまたは書き込みの selector。
+/// @param[out] isSetter 書き込みの selector なら true。
+/// @return 見つかった設定。真偽値の設定でなければ nullptr。
+const BooleanSetting* FindBooleanSetting(RenderSelector selector, bool& isSetter)
 {
-    switch (selector) {
-    case RenderSelector::SET_SHADOWS_ENABLED:
-    case RenderSelector::SET_SSR:
-    case RenderSelector::SET_GTAO:
-    case RenderSelector::SET_SSAO:
-    case RenderSelector::SET_TAA:
-    case RenderSelector::SET_FXAA:
-    case RenderSelector::SET_BLOOM:
-    case RenderSelector::SET_MOTION_BLUR:
-    case RenderSelector::SET_VOLUMETRIC_LIGHT:
-    case RenderSelector::SET_CONTACT_SHADOW:
-        return true;
-    default:
-        return false;
+    for (const BooleanSetting& setting : BOOLEAN_SETTINGS) {
+        if (selector == setting.getSelector || selector == setting.setSelector) {
+            isSetter = selector == setting.setSelector;
+            return &setting;
+        }
     }
+    return nullptr;
 }
 }
 
@@ -111,7 +126,9 @@ ManagedBridgeStatus RunManagedRenderService(Scene& scene, Script& proxy, const M
     if (!read && !integerWrite && !std::isfinite(values[0])) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    if (IsBooleanSetter(selector) && values[0] != 0 && values[0] != 1) {
+    bool booleanSetter = false;
+    const BooleanSetting* booleanSetting = FindBooleanSetting(selector, booleanSetter);
+    if (booleanSetting && booleanSetter && values[0] != 0 && values[0] != 1) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     if (selector == RenderSelector::SET_QUALITY && std::trunc(values[0]) != values[0]) {
@@ -120,6 +137,16 @@ ManagedBridgeStatus RunManagedRenderService(Scene& scene, Script& proxy, const M
     // グラフィックス設定の Proxy を取り、selector ごとに値を読み書きする。
     auto graphics = ScriptProxyFor<ScriptGraphicsProxy>(proxy);
     ManagedServiceResult output;
+    // 真偽値の設定は表から引いて、読み取りと書き込みを同じ経路で扱う。
+    if (booleanSetting) {
+        if (booleanSetter) {
+            (graphics.*booleanSetting->setter)(values[0] != 0);
+        } else {
+            output.integer = (graphics.*booleanSetting->getter)();
+        }
+        result = std::move(output);
+        return ManagedBridgeStatus::OK;
+    }
     switch (selector) {
     case RenderSelector::GET_BRIGHTNESS:
         output.values = {graphics.GetBrightness()};
@@ -162,13 +189,7 @@ ManagedBridgeStatus RunManagedRenderService(Scene& scene, Script& proxy, const M
         }
         graphics.SetQualityPreset(static_cast<renderer::QualityPreset>(static_cast<int>(values[0])));
         break;
-    // 影の有効状態・解像度・カスケード数。
-    case RenderSelector::GET_SHADOWS_ENABLED:
-        output.integer = graphics.GetShadowsEnabled();
-        break;
-    case RenderSelector::SET_SHADOWS_ENABLED:
-        graphics.SetShadowsEnabled(values[0] != 0);
-        break;
+    // 影の解像度・カスケード数。
     case RenderSelector::GET_SHADOW_RESOLUTION:
         output.integer = graphics.GetShadowResolution();
         break;
@@ -186,62 +207,6 @@ ManagedBridgeStatus RunManagedRenderService(Scene& scene, Script& proxy, const M
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         graphics.SetShadowCascades(static_cast<int>(integer));
-        break;
-    // 画面空間の効果とアンチエイリアス (SSR・GTAO・SSAO・TAA・FXAA)。
-    case RenderSelector::GET_SSR:
-        output.integer = graphics.GetSSR();
-        break;
-    case RenderSelector::SET_SSR:
-        graphics.SetSSR(values[0] != 0);
-        break;
-    case RenderSelector::GET_GTAO:
-        output.integer = graphics.GetGTAO();
-        break;
-    case RenderSelector::SET_GTAO:
-        graphics.SetGTAO(values[0] != 0);
-        break;
-    case RenderSelector::GET_SSAO:
-        output.integer = graphics.GetSSAO();
-        break;
-    case RenderSelector::SET_SSAO:
-        graphics.SetSSAO(values[0] != 0);
-        break;
-    case RenderSelector::GET_TAA:
-        output.integer = graphics.GetTAA();
-        break;
-    case RenderSelector::SET_TAA:
-        graphics.SetTAA(values[0] != 0);
-        break;
-    case RenderSelector::GET_FXAA:
-        output.integer = graphics.GetFXAA();
-        break;
-    case RenderSelector::SET_FXAA:
-        graphics.SetFXAA(values[0] != 0);
-        break;
-    // ブルーム・モーションブラー・ボリュメトリックライト・コンタクトシャドウ。
-    case RenderSelector::GET_BLOOM:
-        output.integer = graphics.GetBloom();
-        break;
-    case RenderSelector::SET_BLOOM:
-        graphics.SetBloom(values[0] != 0);
-        break;
-    case RenderSelector::GET_MOTION_BLUR:
-        output.integer = graphics.GetMotionBlur();
-        break;
-    case RenderSelector::SET_MOTION_BLUR:
-        graphics.SetMotionBlur(values[0] != 0);
-        break;
-    case RenderSelector::GET_VOLUMETRIC_LIGHT:
-        output.integer = graphics.GetVolumetricLight();
-        break;
-    case RenderSelector::SET_VOLUMETRIC_LIGHT:
-        graphics.SetVolumetricLight(values[0] != 0);
-        break;
-    case RenderSelector::GET_CONTACT_SHADOW:
-        output.integer = graphics.GetContactShadow();
-        break;
-    case RenderSelector::SET_CONTACT_SHADOW:
-        graphics.SetContactShadow(values[0] != 0);
         break;
     default:
         return ManagedBridgeStatus::UNSUPPORTED;

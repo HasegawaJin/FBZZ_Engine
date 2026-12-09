@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <initializer_list>
 #include <string>
 
 namespace fbzz::editor {
@@ -53,23 +54,29 @@ constexpr float FONT_SIZE = 14.0f;
     return {};
 }
 
-/// @brief 日本語グリフを持つ Windows 標準フォントのパスを求める。
-/// @return 候補のうち最初に存在するフォントのパス。無ければ空文字列。
-[[nodiscard]] std::string ResolveJapaneseFontPath()
+/// @brief 候補のうち最初に存在するファイルのパスを返す。
+/// @param[in] candidates 優先順のパス候補。
+/// @return 最初に存在したパス。どれも無ければ空文字列。
+[[nodiscard]] std::string FirstExistingPath(std::initializer_list<const char*> candidates)
 {
-    // ImGui の bundled fonts は日本語グリフを持たないため、Windows 標準フォントをフォールバックとして merge しログや Console の UTF-8 日本語を表示可能にする。
-    static constexpr const char* CANDIDATES[] = {
-        "C:/Windows/Fonts/YuGothM.ttc",
-        "C:/Windows/Fonts/meiryo.ttc",
-        "C:/Windows/Fonts/msgothic.ttc",
-    };
-
-    for (const char* path : CANDIDATES) {
+    for (const char* path : candidates) {
         if (util::file_io::Exists(path)) {
             return path;
         }
     }
     return {};
+}
+
+/// @brief 日本語グリフを持つ Windows 標準フォントのパスを求める。
+/// @return 候補のうち最初に存在するフォントのパス。無ければ空文字列。
+[[nodiscard]] std::string ResolveJapaneseFontPath()
+{
+    // ImGui の bundled fonts は日本語グリフを持たないため、Windows 標準フォントをフォールバックとして merge しログや Console の UTF-8 日本語を表示可能にする。
+    return FirstExistingPath({
+        "C:/Windows/Fonts/YuGothM.ttc",
+        "C:/Windows/Fonts/meiryo.ttc",
+        "C:/Windows/Fonts/msgothic.ttc",
+    });
 }
 
 /// @brief アイコン用フォントのパスを求める。
@@ -79,17 +86,10 @@ constexpr float FONT_SIZE = 14.0f;
     // Windows 11 の Segoe Fluent Icons を第一候補に、10 の Segoe MDL2 Assets へ落とす。
     // どちらも PUA (U+E700〜) に同じ絵を同じ位置で持つので、EditorIcons.hpp の
     // コードポイントはそのまま通る。
-    static constexpr const char* CANDIDATES[] = {
+    return FirstExistingPath({
         "C:/Windows/Fonts/SegoeIcons.ttf",
         "C:/Windows/Fonts/segmdl2.ttf",
-    };
-
-    for (const char* path : CANDIDATES) {
-        if (util::file_io::Exists(path)) {
-            return path;
-        }
-    }
-    return {};
+    });
 }
 
 /// @brief 見出し用の欧文フォントのパスを求める。
@@ -98,34 +98,20 @@ constexpr float FONT_SIZE = 14.0f;
 {
     // 見出しは本文より «太さ» で差を付ける: 本文の Roboto-Medium に対し Segoe UI Semibold を当て、日本語は游ゴシック Bold を merge する。
     // 大きさだけで差を付けない: 拡大した Medium は «近づいた本文» にしか見えず、斜めに見たときの «ここが見出し» が立たない。
-    static constexpr const char* CANDIDATES[] = {
+    return FirstExistingPath({
         "C:/Windows/Fonts/seguisb.ttf",
         "C:/Windows/Fonts/segoeuib.ttf",
-    };
-
-    for (const char* path : CANDIDATES) {
-        if (util::file_io::Exists(path)) {
-            return path;
-        }
-    }
-    return {};
+    });
 }
 
 /// @brief 見出し用の日本語フォントのパスを求める。
 /// @return 游ゴシック Bold、無ければメイリオ Bold のパス。どちらも無ければ空文字列。
 [[nodiscard]] std::string ResolveHeadingJapaneseFontPath()
 {
-    static constexpr const char* CANDIDATES[] = {
+    return FirstExistingPath({
         "C:/Windows/Fonts/YuGothB.ttc",
         "C:/Windows/Fonts/meiryob.ttc",
-    };
-
-    for (const char* path : CANDIDATES) {
-        if (util::file_io::Exists(path)) {
-            return path;
-        }
-    }
-    return {};
+    });
 }
 
 /// FBZZ Studio: 深いネイビーの階調に、制作対象へ視線を導くエレクトリックシアンを組み合わせる。
@@ -162,45 +148,35 @@ ImFont*    s_headingFont  = nullptr;
 
 ImVec4 EditorTheme::Color(ThemeColor color)
 {
-    switch (color) {
-    case ThemeColor::Canvas:
-        return CANVAS;
-    case ThemeColor::Surface:
-        return SURFACE;
-    case ThemeColor::SurfaceRaised:
-        return SURFACE_RAISED;
-    case ThemeColor::SurfaceHover:
-        return SURFACE_HOVER;
-    case ThemeColor::Field:
-        return FIELD;
-    case ThemeColor::Border:
-        return BORDER;
-    case ThemeColor::BorderStrong:
-        return BORDER_STRONG;
-    case ThemeColor::Text:
-        return TEXT_MAIN;
-    case ThemeColor::TextMuted:
-        return TEXT_MUTED;
-    case ThemeColor::TextFaint:
-        return TEXT_FAINT;
-    case ThemeColor::Accent:
-        return ACCENT;
-    case ThemeColor::AccentHover:
-        return ACCENT_HOVER;
-    case ThemeColor::AccentActive:
-        return ACCENT_ACTIVE;
-    case ThemeColor::AccentSoft:
-        return ACCENT_SOFT;
-    case ThemeColor::Secondary:
-        return SECONDARY;
-    case ThemeColor::Success:
-        return SUCCESS;
-    case ThemeColor::Warning:
-        return WARNING;
-    case ThemeColor::Danger:
-        return DANGER;
-    case ThemeColor::Info:
-        return INFO;
+    struct Entry {
+        ThemeColor key; ///< 色の役割。
+        const ImVec4* value; ///< 対応する色。
+    };
+    static const Entry TABLE[] = {
+        { ThemeColor::Canvas, &CANVAS },
+        { ThemeColor::Surface, &SURFACE },
+        { ThemeColor::SurfaceRaised, &SURFACE_RAISED },
+        { ThemeColor::SurfaceHover, &SURFACE_HOVER },
+        { ThemeColor::Field, &FIELD },
+        { ThemeColor::Border, &BORDER },
+        { ThemeColor::BorderStrong, &BORDER_STRONG },
+        { ThemeColor::Text, &TEXT_MAIN },
+        { ThemeColor::TextMuted, &TEXT_MUTED },
+        { ThemeColor::TextFaint, &TEXT_FAINT },
+        { ThemeColor::Accent, &ACCENT },
+        { ThemeColor::AccentHover, &ACCENT_HOVER },
+        { ThemeColor::AccentActive, &ACCENT_ACTIVE },
+        { ThemeColor::AccentSoft, &ACCENT_SOFT },
+        { ThemeColor::Secondary, &SECONDARY },
+        { ThemeColor::Success, &SUCCESS },
+        { ThemeColor::Warning, &WARNING },
+        { ThemeColor::Danger, &DANGER },
+        { ThemeColor::Info, &INFO },
+    };
+    for (const Entry& entry : TABLE) {
+        if (entry.key == color) {
+            return *entry.value;
+        }
     }
     return TEXT_MAIN;
 }

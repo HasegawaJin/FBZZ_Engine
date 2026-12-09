@@ -320,163 +320,68 @@ ManagedBridgeStatus ManagedServiceAudio::Run(Scene& scene, Script& caller, Scrip
     }
     switch (static_cast<AudioSelector>(request.index)) {
     // 再生・停止・一時停止・再開。
-    case AudioSelector::PLAY: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).Play();
-        break;
-    }
-    case AudioSelector::STOP: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).Stop();
-        break;
-    }
-    case AudioSelector::PAUSE: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).Pause();
-        break;
-    }
-    case AudioSelector::RESUME: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).Resume();
-        break;
-    }
+    case AudioSelector::PLAY:
+        return RunWithArguments(request, arguments, 0u, 0, 0, [&] { ScriptProxyFor<ScriptAudioProxy>(view).Play(); });
+    case AudioSelector::STOP:
+        return RunWithArguments(request, arguments, 0u, 0, 0, [&] { ScriptProxyFor<ScriptAudioProxy>(view).Stop(); });
+    case AudioSelector::PAUSE:
+        return RunWithArguments(request, arguments, 0u, 0, 0, [&] { ScriptProxyFor<ScriptAudioProxy>(view).Pause(); });
+    case AudioSelector::RESUME:
+        return RunWithArguments(request, arguments, 0u, 0, 0, [&] { ScriptProxyFor<ScriptAudioProxy>(view).Resume(); });
     // 再生状態・音量・ピッチ・ループ・空間ブレンド・バスの読み取り。
-    case AudioSelector::IS_PLAYING: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAudioProxy>(view).IsPlaying());
-        break;
-    }
-    case AudioSelector::GET_VOLUME: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.values = {ScriptProxyFor<ScriptAudioProxy>(view).GetVolume()};
-        break;
-    }
-    case AudioSelector::GET_PITCH: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.values = {ScriptProxyFor<ScriptAudioProxy>(view).GetPitch()};
-        break;
-    }
-    case AudioSelector::GET_LOOP: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAudioProxy>(view).GetLoop());
-        break;
-    }
-    case AudioSelector::IS_PAUSED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAudioProxy>(view).IsPaused());
-        break;
-    }
-    case AudioSelector::GET_SPATIAL_BLEND: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.values = {ScriptProxyFor<ScriptAudioProxy>(view).GetSpatialBlend()};
-        break;
-    }
-    case AudioSelector::GET_BUS: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.text.emplace_back(ScriptProxyFor<ScriptAudioProxy>(view).GetBus());
-        break;
-    }
-    case AudioSelector::IS_BGM_PLAYING: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAudioProxy>(view).IsBGMPlaying());
-        break;
-    }
+    case AudioSelector::IS_PLAYING:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAudioProxy>(view).IsPlaying()); });
+    case AudioSelector::GET_VOLUME:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.values = {ScriptProxyFor<ScriptAudioProxy>(view).GetVolume()}; });
+    case AudioSelector::GET_PITCH:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.values = {ScriptProxyFor<ScriptAudioProxy>(view).GetPitch()}; });
+    case AudioSelector::GET_LOOP:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAudioProxy>(view).GetLoop()); });
+    case AudioSelector::IS_PAUSED:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAudioProxy>(view).IsPaused()); });
+    case AudioSelector::GET_SPATIAL_BLEND:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.values = {ScriptProxyFor<ScriptAudioProxy>(view).GetSpatialBlend()}; });
+    case AudioSelector::GET_BUS:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.text.emplace_back(ScriptProxyFor<ScriptAudioProxy>(view).GetBus()); });
+    case AudioSelector::IS_BGM_PLAYING:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAudioProxy>(view).IsBGMPlaying()); });
     // パス指定の再生とプリロード。
-    case AudioSelector::PLAY_PATH: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).Play(text[0]);
-        break;
-    }
-    case AudioSelector::PRELOAD: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAudioProxy>(view).Preload(text[0]));
-        break;
-    }
+    case AudioSelector::PLAY_PATH:
+        return RunWithArguments(request, arguments, 0u, 0, 1, [&] { ScriptProxyFor<ScriptAudioProxy>(view).Play(text[0]); });
+    case AudioSelector::PRELOAD:
+        return RunWithArguments(request, arguments, 0u, 0, 1,
+            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAudioProxy>(view).Preload(text[0])); });
     // 音量・ループ・ピッチ・空間ブレンド・3D 距離の設定。
-    case AudioSelector::SET_VOLUME: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).SetVolume(values[0]);
-        break;
-    }
-    case AudioSelector::SET_LOOP: {
-        if (request.flags != 0u || !values.empty() || !text.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (integer != 0 && integer != 1) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (arguments.relatedId) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).SetLoop(integer != 0);
-        break;
-    }
-    case AudioSelector::SET_PITCH: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).SetPitch(values[0]);
-        break;
-    }
-    case AudioSelector::SET_SPATIAL_BLEND: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).SetSpatialBlend(values[0]);
-        break;
-    }
-    case AudioSelector::SET_3D_DISTANCES: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 3, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).Set3DDistances(values[0], values[1], values[2]);
-        break;
-    }
+    case AudioSelector::SET_VOLUME:
+        return RunWithArguments(request, arguments, 0u, 1, 0,
+            [&] { ScriptProxyFor<ScriptAudioProxy>(view).SetVolume(values[0]); });
+    case AudioSelector::SET_LOOP:
+        return RunWithBoolArgument(request, arguments, 0, 0,
+            [&] { ScriptProxyFor<ScriptAudioProxy>(view).SetLoop(integer != 0); });
+    case AudioSelector::SET_PITCH:
+        return RunWithArguments(request, arguments, 0u, 1, 0,
+            [&] { ScriptProxyFor<ScriptAudioProxy>(view).SetPitch(values[0]); });
+    case AudioSelector::SET_SPATIAL_BLEND:
+        return RunWithArguments(request, arguments, 0u, 1, 0,
+            [&] { ScriptProxyFor<ScriptAudioProxy>(view).SetSpatialBlend(values[0]); });
+    case AudioSelector::SET_3D_DISTANCES:
+        return RunWithArguments(request, arguments, 0u, 3, 0,
+            [&] { ScriptProxyFor<ScriptAudioProxy>(view).Set3DDistances(values[0], values[1], values[2]); });
     // ワンショットと、指定位置での再生。
-    case AudioSelector::PLAY_ONE_SHOT: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).PlayOneShot(text[0], values[0]);
-        break;
-    }
-    case AudioSelector::PLAY_AT_POINT: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 4, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).PlayAtPoint(text[0], math::Vector3{values[0], values[1], values[2]}, values[3]);
-        break;
-    }
+    case AudioSelector::PLAY_ONE_SHOT:
+        return RunWithArguments(request, arguments, 0u, 1, 1,
+            [&] { ScriptProxyFor<ScriptAudioProxy>(view).PlayOneShot(text[0], values[0]); });
+    case AudioSelector::PLAY_AT_POINT:
+        return RunWithArguments(request, arguments, 0u, 4, 1,
+            [&] { ScriptProxyFor<ScriptAudioProxy>(view).PlayAtPoint(text[0], math::Vector3{values[0], values[1], values[2]}, values[3]); });
     // BGM の再生・停止と、音量のフェード。
     case AudioSelector::PLAY_BGM: {
         if (request.flags != 0u || values.size() != 1 || text.size() != 1) {
@@ -491,56 +396,27 @@ ManagedBridgeStatus ManagedServiceAudio::Run(Scene& scene, Script& caller, Scrip
         ScriptProxyFor<ScriptAudioProxy>(view).PlayBGM(text[0], integer != 0, values[0]);
         break;
     }
-    case AudioSelector::STOP_BGM: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).StopBGM(values[0]);
-        break;
-    }
-    case AudioSelector::FADE_TO: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 2, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).FadeTo(values[0], values[1]);
-        break;
-    }
-    case AudioSelector::FADE_OUT_AND_STOP: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).FadeOutAndStop(values[0]);
-        break;
-    }
+    case AudioSelector::STOP_BGM:
+        return RunWithArguments(request, arguments, 0u, 1, 0,
+            [&] { ScriptProxyFor<ScriptAudioProxy>(view).StopBGM(values[0]); });
+    case AudioSelector::FADE_TO:
+        return RunWithArguments(request, arguments, 0u, 2, 0,
+            [&] { ScriptProxyFor<ScriptAudioProxy>(view).FadeTo(values[0], values[1]); });
+    case AudioSelector::FADE_OUT_AND_STOP:
+        return RunWithArguments(request, arguments, 0u, 1, 0,
+            [&] { ScriptProxyFor<ScriptAudioProxy>(view).FadeOutAndStop(values[0]); });
     // バスの設定と、バスごとの音量・ローパス。
-    case AudioSelector::SET_BUS: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).SetBus(text[0]);
-        break;
-    }
-    case AudioSelector::SET_BUS_VOLUME: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).SetBusVolume(text[0], values[0]);
-        break;
-    }
-    case AudioSelector::GET_BUS_VOLUME: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.values = {ScriptProxyFor<ScriptAudioProxy>(view).GetBusVolume(text[0])};
-        break;
-    }
-    case AudioSelector::SET_BUS_LOW_PASS: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptAudioProxy>(view).SetBusLowPass(text[0], values[0]);
-        break;
-    }
+    case AudioSelector::SET_BUS:
+        return RunWithArguments(request, arguments, 0u, 0, 1, [&] { ScriptProxyFor<ScriptAudioProxy>(view).SetBus(text[0]); });
+    case AudioSelector::SET_BUS_VOLUME:
+        return RunWithArguments(request, arguments, 0u, 1, 1,
+            [&] { ScriptProxyFor<ScriptAudioProxy>(view).SetBusVolume(text[0], values[0]); });
+    case AudioSelector::GET_BUS_VOLUME:
+        return RunWithArguments(request, arguments, 1u, 0, 1,
+            [&] { output.values = {ScriptProxyFor<ScriptAudioProxy>(view).GetBusVolume(text[0])}; });
+    case AudioSelector::SET_BUS_LOW_PASS:
+        return RunWithArguments(request, arguments, 0u, 1, 1,
+            [&] { ScriptProxyFor<ScriptAudioProxy>(view).SetBusLowPass(text[0], values[0]); });
     default:
         return ManagedBridgeStatus::UNSUPPORTED;
     }

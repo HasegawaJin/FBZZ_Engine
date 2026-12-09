@@ -63,6 +63,7 @@
 #include <map>
 #include <memory>
 #include <numbers>
+#include <utility>
 #include <vector>
 
 namespace fbzz::editor::matpreview {
@@ -2262,42 +2263,48 @@ std::string TextureLoadPath(const std::string& path, std::string_view projectRoo
     return normalized;
 }
 
+/// @brief 列挙子と表示名の表から表示名を引く。表に無ければ fallback を返す。
+/// @tparam E 列挙型。
+/// @tparam N 表の行数。
+/// @param[in] table 列挙子と表示名の対応表。
+/// @param[in] value 引く列挙子。
+/// @param[in] fallback 表に無いときの表示名。
+/// @return 表示名。
+template <typename E, std::size_t N>
+const char* LookupLabel(const std::pair<E, const char*> (&table)[N], E value, const char* fallback)
+{
+    for (const auto& [key, label] : table) {
+        if (key == value) {
+            return label;
+        }
+    }
+    return fallback;
+}
+
 const char* ShapeLabel(Shape shape)
 {
-    switch (shape) {
-    case Shape::Cube:
-        return "Cube";
-    case Shape::Plane:
-        return "Plane";
-    case Shape::Quad:
-        return "Quad";
-    case Shape::Cylinder:
-        return "Cylinder";
-    case Shape::Cone:
-        return "Cone";
-    case Shape::Torus:
-        return "Torus";
-    case Shape::Capsule:
-        return "Capsule";
-    case Shape::Sphere:
-    default:
-        return "Sphere";
-    }
+    static constexpr std::pair<Shape, const char*> TABLE[] = {
+        { Shape::Cube, "Cube" },
+        { Shape::Plane, "Plane" },
+        { Shape::Quad, "Quad" },
+        { Shape::Cylinder, "Cylinder" },
+        { Shape::Cone, "Cone" },
+        { Shape::Torus, "Torus" },
+        { Shape::Capsule, "Capsule" },
+        { Shape::Sphere, "Sphere" },
+    };
+    return LookupLabel(TABLE, shape, "Sphere");
 }
 
 const char* FiberModeLabel(FiberMode mode)
 {
-    switch (mode) {
-    case FiberMode::Fin:
-        return "Fin";
-    case FiberMode::Hybrid:
-        return "Hybrid";
-    case FiberMode::Blade:
-        return "Blade";
-    case FiberMode::Shell:
-    default:
-        return "Shell";
-    }
+    static constexpr std::pair<FiberMode, const char*> TABLE[] = {
+        { FiberMode::Fin, "Fin" },
+        { FiberMode::Hybrid, "Hybrid" },
+        { FiberMode::Blade, "Blade" },
+        { FiberMode::Shell, "Shell" },
+    };
+    return LookupLabel(TABLE, mode, "Shell");
 }
 
 FiberMode DefaultFiberMode(const asset::MaterialAssetAuthoring& material)
@@ -2326,44 +2333,30 @@ Shape ThumbnailShape(const asset::MaterialAssetAuthoring& material, Flavor flavo
 
 const char* ChannelLabel(Channel channel)
 {
-    switch (channel) {
-    case Channel::Albedo:
-        return "Albedo";
-    case Channel::Normal:
-        return "Normal";
-    case Channel::Roughness:
-        return "Roughness";
-    case Channel::Metallic:
-        return "Metallic";
-    case Channel::Occlusion:
-        return "Occlusion";
-    case Channel::Emissive:
-        return "Emissive";
-    case Channel::Uv:
-        return "UV Checker";
-    case Channel::HeightMap:
-        return "Height Map";
-    case Channel::Wireframe:
-        return "Wireframe";
-    case Channel::Shaded:
-    default:
-        return "Shaded";
-    }
+    static constexpr std::pair<Channel, const char*> TABLE[] = {
+        { Channel::Albedo, "Albedo" },
+        { Channel::Normal, "Normal" },
+        { Channel::Roughness, "Roughness" },
+        { Channel::Metallic, "Metallic" },
+        { Channel::Occlusion, "Occlusion" },
+        { Channel::Emissive, "Emissive" },
+        { Channel::Uv, "UV Checker" },
+        { Channel::HeightMap, "Height Map" },
+        { Channel::Wireframe, "Wireframe" },
+        { Channel::Shaded, "Shaded" },
+    };
+    return LookupLabel(TABLE, channel, "Shaded");
 }
 
 const char* LightPresetLabel(LightPreset preset)
 {
-    switch (preset) {
-    case LightPreset::Outdoor:
-        return "Outdoor";
-    case LightPreset::Night:
-        return "Night";
-    case LightPreset::Flat:
-        return "Flat";
-    case LightPreset::Studio:
-    default:
-        return "Studio";
-    }
+    static constexpr std::pair<LightPreset, const char*> TABLE[] = {
+        { LightPreset::Outdoor, "Outdoor" },
+        { LightPreset::Night, "Night" },
+        { LightPreset::Flat, "Flat" },
+        { LightPreset::Studio, "Studio" },
+    };
+    return LookupLabel(TABLE, preset, "Studio");
 }
 
 bool ChannelSupported(Flavor flavor, Channel channel)

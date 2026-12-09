@@ -650,17 +650,20 @@ struct ImGuiReflector : scene::IReflector {
         return changed;
     }
 
-    void Field(const char* name, scene::PrefabRef& v) override
+    /// @brief パス文字列を持つ参照スロット (表示・ドロップ受け・ツールチップ・クリア・ピッカー起動) を描く。
+    /// @param[in] slotId ImGui の ID 文字列。
+    /// @param[in,out] path 参照先のパス。クリアやピッカーで書き換わる。
+    /// @param[in] extensions ピッカーの絞り込みに使うカンマ区切りの拡張子。
+    /// @param[in] emptyTooltip 未割り当てのときに出すツールチップ。
+    /// @param[in] acceptDrop ASSET_PATH がドロップされたとき、そのパスを受けて path へ反映するか判断する関数。
+    template<typename AcceptDrop>
+    void PathReferenceSlot(const char* slotId, std::string& path, const char* extensions,
+                           const char* emptyTooltip, AcceptDrop&& acceptDrop)
     {
-        if (!BeginRow(name)) {
-            return;
-        }
-        const std::string before = v.path;
-
-        const auto  slash   = v.path.find_last_of("/\\");
-        const char* display = v.path.empty() ? "(None)"
-                            : (slash != std::string::npos ? v.path.c_str() + slash + 1
-                                                          : v.path.c_str());
+        const auto  slash   = path.find_last_of("/\\");
+        const char* display = path.empty() ? "(None)"
+                            : (slash != std::string::npos ? path.c_str() + slash + 1
+                                                          : path.c_str());
 
         const bool hasSearch = !m_projectRoot.empty();
         const ImGuiPayload* drag = ImGui::GetDragDropPayload();
@@ -668,36 +671,42 @@ struct ImGuiReflector : scene::IReflector {
 
         const ImVec2 slotPos = ImGui::GetCursorScreenPos();
         const bool bodyClicked = widgets::BeginReferenceSlot(
-            "##prefab", display,
-            v.path.empty() ? widgets::ReferenceSlotState::Empty
-                           : widgets::ReferenceSlotState::Assigned,
+            slotId, display,
+            path.empty() ? widgets::ReferenceSlotState::Empty
+                         : widgets::ReferenceSlotState::Assigned,
             droppable, hasSearch ? 2 : 1);
 
         if (ImGui::BeginDragDropTarget()) {
             if (auto* payload = ImGui::AcceptDragDropPayload("ASSET_PATH")) {
-                v.path.assign(static_cast<const char*>(payload->Data),
-                              static_cast<size_t>(payload->DataSize - 1));
+                acceptDrop(std::string(static_cast<const char*>(payload->Data),
+                                       static_cast<size_t>(payload->DataSize - 1)));
             }
             ImGui::EndDragDropTarget();
         }
         if (ImGui::IsItemHovered()) {
-            if (v.path.empty()) {
-                ImGui::SetTooltip("Drop a .prefab here, or click to browse");
-            } else {
-                ImGui::SetTooltip("%s", v.path.c_str());
-            }
+            ImGui::SetTooltip("%s", path.empty() ? emptyTooltip : path.c_str());
         }
 
         const widgets::ReferenceSlotButtons buttons = widgets::EndReferenceSlot(hasSearch);
         if (buttons.clear) {
-            v.path.clear();
+            path.clear();
         }
         // 本体クリックでもピッカーを開く。狭い Inspector で ◎ を狙うのは
         // 当たり判定が小さく、外すたびに参照を触ってしまうため。
-        if (hasSearch && (buttons.pick || bodyClicked))
-            widgets::OpenAssetPicker(v.path, ".prefab", m_projectRoot,
+        if (hasSearch && (buttons.pick || bodyClicked)) {
+            widgets::OpenAssetPicker(path, extensions, m_projectRoot,
                                      { slotPos.x, slotPos.y + ImGui::GetFrameHeight() + 2.0f });
+        }
+    }
 
+    void Field(const char* name, scene::PrefabRef& v) override
+    {
+        if (!BeginRow(name)) {
+            return;
+        }
+        const std::string before = v.path;
+        PathReferenceSlot("##prefab", v.path, ".prefab", "Drop a .prefab here, or click to browse",
+                          [&](const std::string& dropped) { v.path = dropped; });
         m_changed |= v.path != before;
         EndRow();
     }
@@ -720,60 +729,24 @@ struct ImGuiReflector : scene::IReflector {
             return;
         }
         const std::string before = v.path;
-
-        const auto  slash   = v.path.find_last_of("/\\");
-        const char* display = v.path.empty() ? "(None)"
-                            : (slash != std::string::npos ? v.path.c_str() + slash + 1
-                                                          : v.path.c_str());
-
-        const bool hasSearch = !m_projectRoot.empty();
-        const ImGuiPayload* drag = ImGui::GetDragDropPayload();
-        const bool droppable = drag && drag->IsDataType("ASSET_PATH");
-
-        const ImVec2 slotPos = ImGui::GetCursorScreenPos();
-        const bool bodyClicked = widgets::BeginReferenceSlot(
-            "##dataasset", display,
-            v.path.empty() ? widgets::ReferenceSlotState::Empty
-                           : widgets::ReferenceSlotState::Assigned,
-            droppable, hasSearch ? 2 : 1);
-
-        if (ImGui::BeginDragDropTarget()) {
-            if (auto* payload = ImGui::AcceptDragDropPayload("ASSET_PATH")) {
-                const std::string dropped(static_cast<const char*>(payload->Data),
-                                          static_cast<size_t>(payload->DataSize - 1));
-                const bool isFzdata = dropped.size() >= 7 &&
-                    dropped.compare(dropped.size() - 7, 7, ".fzdata") == 0;
-                if (isFzdata) {
-                    bool typeOk = v.type.empty();
-                    if (!typeOk) {
-                        asset::DataAssetRegistry::Resolve(dropped);
-                        typeOk = (asset::DataAssetRegistry::TypeOf(dropped) == v.type);
-                    }
-                    if (typeOk) {
-                        v.path = dropped;
-                    }
-                }
+        const std::string emptyTooltip = v.type.empty()
+            ? std::string("Drop a .fzdata here, or click to browse")
+            : "Drop a .fzdata of type \"" + v.type + "\" here";
+        PathReferenceSlot("##dataasset", v.path, ".fzdata", emptyTooltip.c_str(), [&](const std::string& dropped) {
+            const bool isFzdata = dropped.size() >= 7 &&
+                dropped.compare(dropped.size() - 7, 7, ".fzdata") == 0;
+            if (!isFzdata) {
+                return;
             }
-            ImGui::EndDragDropTarget();
-        }
-        if (ImGui::IsItemHovered()) {
-            if (!v.path.empty()) {
-                ImGui::SetTooltip("%s", v.path.c_str());
-            } else if (!v.type.empty()) ImGui::SetTooltip("Drop a .fzdata of type \"%s\" here",
-                                                        v.type.c_str());
-            else {
-                ImGui::SetTooltip("Drop a .fzdata here, or click to browse");
+            bool typeOk = v.type.empty();
+            if (!typeOk) {
+                asset::DataAssetRegistry::Resolve(dropped);
+                typeOk = (asset::DataAssetRegistry::TypeOf(dropped) == v.type);
             }
-        }
-
-        const widgets::ReferenceSlotButtons buttons = widgets::EndReferenceSlot(hasSearch);
-        if (buttons.clear) {
-            v.path.clear();
-        }
-        if (hasSearch && (buttons.pick || bodyClicked))
-            widgets::OpenAssetPicker(v.path, ".fzdata", m_projectRoot,
-                                     { slotPos.x, slotPos.y + ImGui::GetFrameHeight() + 2.0f });
-
+            if (typeOk) {
+                v.path = dropped;
+            }
+        });
         m_changed |= v.path != before;
         EndRow();
     }

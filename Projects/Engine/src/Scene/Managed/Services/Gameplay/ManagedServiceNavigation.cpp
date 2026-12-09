@@ -26,34 +26,15 @@ ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, S
     }
     switch (static_cast<NavMeshAgentSelector>(request.index)) {
     // 目的地の設定・経路の取り消し・一時停止・再開・ワープ。
-    case NavMeshAgentSelector::SET_DESTINATION: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 3, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptNavigationProxy>(view).SetDestination(math::Vector3{values[0], values[1], values[2]});
-        break;
-    }
-    case NavMeshAgentSelector::CANCEL_PATH: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptNavigationProxy>(view).CancelPath();
-        break;
-    }
-    case NavMeshAgentSelector::PAUSE: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptNavigationProxy>(view).Pause();
-        break;
-    }
-    case NavMeshAgentSelector::RESUME: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptNavigationProxy>(view).Resume();
-        break;
-    }
+    case NavMeshAgentSelector::SET_DESTINATION:
+        return RunWithArguments(request, arguments, 0u, 3, 0,
+            [&] { ScriptProxyFor<ScriptNavigationProxy>(view).SetDestination(math::Vector3{values[0], values[1], values[2]}); });
+    case NavMeshAgentSelector::CANCEL_PATH:
+        return RunWithArguments(request, arguments, 0u, 0, 0, [&] { ScriptProxyFor<ScriptNavigationProxy>(view).CancelPath(); });
+    case NavMeshAgentSelector::PAUSE:
+        return RunWithArguments(request, arguments, 0u, 0, 0, [&] { ScriptProxyFor<ScriptNavigationProxy>(view).Pause(); });
+    case NavMeshAgentSelector::RESUME:
+        return RunWithArguments(request, arguments, 0u, 0, 0, [&] { ScriptProxyFor<ScriptNavigationProxy>(view).Resume(); });
     case NavMeshAgentSelector::WARP: {
         if (!MatchesServiceArguments(request, arguments, 0u, 3, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -79,165 +60,77 @@ ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, S
         ScriptProxyFor<ScriptNavigationProxy>(view).SetTarget(*related, values[0]);
         break;
     }
-    case NavMeshAgentSelector::CLEAR_TARGET: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptNavigationProxy>(view).ClearTarget();
-        break;
-    }
-    case NavMeshAgentSelector::IS_FOLLOWING_TARGET: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).IsFollowingTarget());
-        break;
-    }
+    case NavMeshAgentSelector::CLEAR_TARGET:
+        return RunWithArguments(request, arguments, 0u, 0, 0,
+            [&] { ScriptProxyFor<ScriptNavigationProxy>(view).ClearTarget(); });
+    case NavMeshAgentSelector::IS_FOLLOWING_TARGET:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).IsFollowingTarget()); });
     // NavMesh のベイク。
-    case NavMeshAgentSelector::BAKE_NAV_MESH: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptNavigationProxy>(view).BakeNavMesh();
-        break;
-    }
+    case NavMeshAgentSelector::BAKE_NAV_MESH:
+        return RunWithArguments(request, arguments, 0u, 0, 0,
+            [&] { ScriptProxyFor<ScriptNavigationProxy>(view).BakeNavMesh(); });
     // 移動・到達・スタック・残距離・速度の状態の読み取り。
-    case NavMeshAgentSelector::IS_PAUSED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).IsPaused());
-        break;
-    }
-    case NavMeshAgentSelector::IS_MOVING: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).IsMoving());
-        break;
-    }
-    case NavMeshAgentSelector::HAS_PATH: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).HasPath());
-        break;
-    }
-    case NavMeshAgentSelector::HAS_ARRIVED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).HasArrived());
-        break;
-    }
-    case NavMeshAgentSelector::IS_STUCK: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).IsStuck());
-        break;
-    }
-    case NavMeshAgentSelector::GET_REMAINING_DISTANCE: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.values = {ScriptProxyFor<ScriptNavigationProxy>(view).GetRemainingDistance()};
-        break;
-    }
-    case NavMeshAgentSelector::GET_VELOCITY: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const auto velocity = ScriptProxyFor<ScriptNavigationProxy>(view).GetVelocity();
-        output.values = {velocity.x, velocity.y, velocity.z};
-        break;
-    }
+    case NavMeshAgentSelector::IS_PAUSED:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).IsPaused()); });
+    case NavMeshAgentSelector::IS_MOVING:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).IsMoving()); });
+    case NavMeshAgentSelector::HAS_PATH:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).HasPath()); });
+    case NavMeshAgentSelector::HAS_ARRIVED:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).HasArrived()); });
+    case NavMeshAgentSelector::IS_STUCK:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).IsStuck()); });
+    case NavMeshAgentSelector::GET_REMAINING_DISTANCE:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.values = {ScriptProxyFor<ScriptNavigationProxy>(view).GetRemainingDistance()}; });
+    case NavMeshAgentSelector::GET_VELOCITY:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] {
+            const auto velocity = ScriptProxyFor<ScriptNavigationProxy>(view).GetVelocity();
+            output.values = {velocity.x, velocity.y, velocity.z};
+        });
     // 速度・角速度・停止距離・エリアマスクの読み書きと、目的地の読み取り。
-    case NavMeshAgentSelector::SET_SPEED: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptNavigationProxy>(view).SetSpeed(values[0]);
-        break;
-    }
-    case NavMeshAgentSelector::GET_SPEED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.values = {ScriptProxyFor<ScriptNavigationProxy>(view).GetSpeed()};
-        break;
-    }
-    case NavMeshAgentSelector::SET_ANGULAR_SPEED: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptNavigationProxy>(view).SetAngularSpeed(values[0]);
-        break;
-    }
-    case NavMeshAgentSelector::GET_ANGULAR_SPEED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.values = {ScriptProxyFor<ScriptNavigationProxy>(view).GetAngularSpeed()};
-        break;
-    }
-    case NavMeshAgentSelector::GET_DESTINATION: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const auto destination = ScriptProxyFor<ScriptNavigationProxy>(view).GetDestination();
-        output.values = {destination.x, destination.y, destination.z};
-        break;
-    }
-    case NavMeshAgentSelector::GET_STOPPING_DISTANCE: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.values = {ScriptProxyFor<ScriptNavigationProxy>(view).GetStoppingDistance()};
-        break;
-    }
-    case NavMeshAgentSelector::SET_STOPPING_DISTANCE: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptNavigationProxy>(view).SetStoppingDistance(values[0]);
-        break;
-    }
-    case NavMeshAgentSelector::GET_AREA_MASK: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).GetAreaMask());
-        break;
-    }
-    case NavMeshAgentSelector::SET_AREA_MASK: {
-        if (request.flags != 0u || !values.empty() || !text.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (!FitsInt(integer)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (arguments.relatedId) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptNavigationProxy>(view).SetAreaMask(static_cast<int>(integer));
-        break;
-    }
+    case NavMeshAgentSelector::SET_SPEED:
+        return RunWithArguments(request, arguments, 0u, 1, 0,
+            [&] { ScriptProxyFor<ScriptNavigationProxy>(view).SetSpeed(values[0]); });
+    case NavMeshAgentSelector::GET_SPEED:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.values = {ScriptProxyFor<ScriptNavigationProxy>(view).GetSpeed()}; });
+    case NavMeshAgentSelector::SET_ANGULAR_SPEED:
+        return RunWithArguments(request, arguments, 0u, 1, 0,
+            [&] { ScriptProxyFor<ScriptNavigationProxy>(view).SetAngularSpeed(values[0]); });
+    case NavMeshAgentSelector::GET_ANGULAR_SPEED:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.values = {ScriptProxyFor<ScriptNavigationProxy>(view).GetAngularSpeed()}; });
+    case NavMeshAgentSelector::GET_DESTINATION:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] {
+            const auto destination = ScriptProxyFor<ScriptNavigationProxy>(view).GetDestination();
+            output.values = {destination.x, destination.y, destination.z};
+        });
+    case NavMeshAgentSelector::GET_STOPPING_DISTANCE:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.values = {ScriptProxyFor<ScriptNavigationProxy>(view).GetStoppingDistance()}; });
+    case NavMeshAgentSelector::SET_STOPPING_DISTANCE:
+        return RunWithArguments(request, arguments, 0u, 1, 0,
+            [&] { ScriptProxyFor<ScriptNavigationProxy>(view).SetStoppingDistance(values[0]); });
+    case NavMeshAgentSelector::GET_AREA_MASK:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).GetAreaMask()); });
+    case NavMeshAgentSelector::SET_AREA_MASK:
+        return RunWithIntArgument(request, arguments, 0, 0,
+            [&] { ScriptProxyFor<ScriptNavigationProxy>(view).SetAreaMask(static_cast<int>(integer)); });
     // ターゲットの視認と検出結果。
-    case NavMeshAgentSelector::CAN_SEE_TARGET: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).CanSeeTarget());
-        break;
-    }
-    case NavMeshAgentSelector::GET_DETECTED_TARGET: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.object = ScriptProxyFor<ScriptNavigationProxy>(view).GetDetectedTarget();
-        break;
-    }
+    case NavMeshAgentSelector::CAN_SEE_TARGET:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).CanSeeTarget()); });
+    case NavMeshAgentSelector::GET_DETECTED_TARGET:
+        return RunWithArguments(request, arguments, 1u, 0, 0,
+            [&] { output.object = ScriptProxyFor<ScriptNavigationProxy>(view).GetDetectedTarget(); });
     default:
         return ManagedBridgeStatus::UNSUPPORTED;
     }

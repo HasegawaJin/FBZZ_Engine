@@ -36,11 +36,6 @@ std::recursive_mutex& LogMutex()
     return mutex;
 }
 
-void BuildLocatedFormat(char* out, size_t outSize, const char* file, int line, const char* fmt)
-{
-    snprintf(out, outSize, "[%s:%d] %s", file ? file : "unknown", line, fmt ? fmt : "");
-}
-
 std::string FormatLogMessage(const char* fmt, va_list args)
 {
     if (!fmt) {
@@ -71,6 +66,13 @@ std::string FormatLogMessage(const char* fmt, va_list args)
 void Logger::SetMinLevel(LogLevel level)
 {
     s_minLevel = level;
+}
+
+void Logger::LogAt(LogLevel level, const char* file, int line, const char* fmt, va_list args)
+{
+    char locatedFmt[1200] = {};
+    snprintf(locatedFmt, sizeof(locatedFmt), "[%s:%d] %s", file ? file : "unknown", line, fmt ? fmt : "");
+    Log(level, locatedFmt, args);
 }
 
 void Logger::Log(LogLevel level, const char* fmt, va_list args)
@@ -191,45 +193,33 @@ void Logger::Error(const char* fmt, ...)
 
 void Logger::DebugAt(const char* file, int line, const char* fmt, ...)
 {
-    char locatedFmt[1200] = {};
-    BuildLocatedFormat(locatedFmt, sizeof(locatedFmt), file, line, fmt);
-
     va_list args;
     va_start(args, fmt);
-    Log(LogLevel::DEBUG, locatedFmt, args);
+    LogAt(LogLevel::DEBUG, file, line, fmt, args);
     va_end(args);
 }
 
 void Logger::InfoAt(const char* file, int line, const char* fmt, ...)
 {
-    char locatedFmt[1200] = {};
-    BuildLocatedFormat(locatedFmt, sizeof(locatedFmt), file, line, fmt);
-
     va_list args;
     va_start(args, fmt);
-    Log(LogLevel::INFO, locatedFmt, args);
+    LogAt(LogLevel::INFO, file, line, fmt, args);
     va_end(args);
 }
 
 void Logger::WarnAt(const char* file, int line, const char* fmt, ...)
 {
-    char locatedFmt[1200] = {};
-    BuildLocatedFormat(locatedFmt, sizeof(locatedFmt), file, line, fmt);
-
     va_list args;
     va_start(args, fmt);
-    Log(LogLevel::WARNING, locatedFmt, args);
+    LogAt(LogLevel::WARNING, file, line, fmt, args);
     va_end(args);
 }
 
 void Logger::ErrorAt(const char* file, int line, const char* fmt, ...)
 {
-    char locatedFmt[1200] = {};
-    BuildLocatedFormat(locatedFmt, sizeof(locatedFmt), file, line, fmt);
-
     va_list args;
     va_start(args, fmt);
-    Log(LogLevel::LOG_ERROR, locatedFmt, args);
+    LogAt(LogLevel::LOG_ERROR, file, line, fmt, args);
     va_end(args);
 }
 

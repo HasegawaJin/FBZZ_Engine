@@ -20,6 +20,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
+#include "ControlPointReferenceProbe.hpp"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -631,66 +632,9 @@ bool ValidCreated(scene::Scene& world, const CreatedObject& created,
     return true;
 }
 
-class ReferenceProbe final : public scene::IReflector {
-public:
-    using scene::IReflector::Field;
-    using scene::IReflector::ListField;
-    explicit ReferenceProbe(const std::vector<CreatedObject>& objects)
-    {
-        for (const auto& object : objects) {
-            m_guids.insert(object.guid);
-            if (object.stamp.entity.IsValid()) {
-                m_entities.insert(EntityKey(object.stamp.entity));
-            }
-        }
-    }
-    void Field(const char*, float&) override {}
-    void Field(const char*, int&) override {}
-    void Field(const char*, bool&) override {}
-    void Field(const char*, math::Vector2&) override {}
-    void Field(const char*, math::Vector3&) override {}
-    void Field(const char*, math::Vector4&) override {}
-    void Field(const char*, std::string&) override {}
-    void Field(const char*, math::Quaternion&) override {}
-    void Field(const char*, scene::EntityID& id) override
-    {
-        found |= id.IsValid() && m_entities.contains(EntityKey(id));
-    }
-    void ListField(const char* name, std::vector<scene::EntityRef>& values) override
-    {
-        for (auto& value : values) {
-            Field(name, value.id);
-        }
-    }
-    void ObjectReferenceField(const char*, scene::ObjectReference& reference) override
-    {
-        found |= m_guids.contains(reference.guid);
-    }
-    void ObjectReferenceListField(const char* name, std::vector<scene::ObjectReference>& values) override
-    {
-        for (auto& value : values) {
-            ObjectReferenceField(name, value);
-        }
-    }
-    bool SavedMayReference(const std::string& fields) const
-    {
-        return std::any_of(m_guids.begin(), m_guids.end(), [&fields](const auto& guid) {
-            return !guid.empty() && fields.find(guid) != std::string::npos;
-        });
-    }
-    bool found = false; ///< 参照が見つかったか。
-private:
-    static std::uint64_t EntityKey(scene::EntityID id)
-    {
-        return static_cast<std::uint64_t>(id.generation) << 32 | id.index;
-    }
-    std::unordered_set<std::string> m_guids; ///< 対象の GUID の集合。
-    std::unordered_set<std::uint64_t> m_entities; ///< 対象のエンティティの集合。
-};
-
 bool HasOtherReferences(scene::Scene& world, const Plan& plan)
 {
-    ReferenceProbe probe(plan.created);
+    ControlPointReferenceProbe probe(plan.created, false);
     for (auto& object : world.GameObjects()) {
         scene::ForEachRegisteredComponent([&]<typename T, typename Registration>() {
             if constexpr (std::is_same_v<T, scene::ScriptComponent>) {

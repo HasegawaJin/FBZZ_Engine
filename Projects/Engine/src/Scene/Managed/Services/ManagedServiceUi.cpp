@@ -241,179 +241,65 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
     if (!HasWidgetFor(target, selector)) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
+    // 対象に束縛済みの UI proxy。
+    const auto ui = [&] { return ScriptProxyFor<ScriptUIProxy>(view); };
     switch (selector) {
     // Button・Image・Text・ポインターの状態を 1 つの整数で返す問い合わせ。
-    case UISelector::WAS_CLICKED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasClicked());
-        break;
-    }
-    case UISelector::WAS_HOVER_ENTER: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasHoverEnter());
-        break;
-    }
-    case UISelector::WAS_HOVER_EXIT: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasHoverExit());
-        break;
-    }
-    case UISelector::IS_HOVERED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsHovered());
-        break;
-    }
-    case UISelector::IS_PRESSED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsPressed());
-        break;
-    }
-    case UISelector::IS_INTERACTABLE: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsInteractable());
-        break;
-    }
-    case UISelector::IS_IMAGE_ENABLED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsImageEnabled());
-        break;
-    }
-    case UISelector::IS_TEXT_ENABLED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsTextEnabled());
-        break;
-    }
-    case UISelector::IS_POINTER_OVERRIDDEN: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsPointerOverridden());
-        break;
-    }
-    case UISelector::IS_POINTER_OVER_UI: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsPointerOverUI());
-        break;
-    }
-    case UISelector::GET_BUTTON_PHASE: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).GetButtonPhase());
-        break;
-    }
+    case UISelector::WAS_CLICKED:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().WasClicked()); });
+    case UISelector::WAS_HOVER_ENTER:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().WasHoverEnter()); });
+    case UISelector::WAS_HOVER_EXIT:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().WasHoverExit()); });
+    case UISelector::IS_HOVERED:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().IsHovered()); });
+    case UISelector::IS_PRESSED:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().IsPressed()); });
+    case UISelector::IS_INTERACTABLE:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().IsInteractable()); });
+    case UISelector::IS_IMAGE_ENABLED:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().IsImageEnabled()); });
+    case UISelector::IS_TEXT_ENABLED:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().IsTextEnabled()); });
+    case UISelector::IS_POINTER_OVERRIDDEN:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().IsPointerOverridden()); });
+    case UISelector::IS_POINTER_OVER_UI:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().IsPointerOverUI()); });
+    case UISelector::GET_BUTTON_PHASE:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().GetButtonPhase()); });
     // Canvas 上のマウス位置、Image と Text の色や値、フォーカスを返す問い合わせ。
-    case UISelector::GET_CANVAS_MOUSE_POSITION: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const auto value = ScriptProxyFor<ScriptUIProxy>(view).GetCanvasMousePosition();
-        output.values = {value.x, value.y};
-        break;
-    }
-    case UISelector::GET_IMAGE_FILL_AMOUNT: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.values = {ScriptProxyFor<ScriptUIProxy>(view).GetImageFillAmount()};
-        break;
-    }
-    case UISelector::GET_IMAGE_COLOR: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const auto value = ScriptProxyFor<ScriptUIProxy>(view).GetImageColor();
-        output.values = {value.x, value.y, value.z, value.w};
-        break;
-    }
-    case UISelector::GET_TEXT: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.text.emplace_back(ScriptProxyFor<ScriptUIProxy>(view).GetText());
-        break;
-    }
-    case UISelector::GET_TEXT_COLOR: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const auto value = ScriptProxyFor<ScriptUIProxy>(view).GetTextColor();
-        output.values = {value.x, value.y, value.z, value.w};
-        break;
-    }
-    case UISelector::GET_FOCUS: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.object = ScriptProxyFor<ScriptUIProxy>(view).GetFocus();
-        break;
-    }
+    case UISelector::GET_CANVAS_MOUSE_POSITION:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] {
+            const auto value = ui().GetCanvasMousePosition();
+            output.values = {value.x, value.y};
+        });
+    case UISelector::GET_IMAGE_FILL_AMOUNT:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.values = {ui().GetImageFillAmount()}; });
+    case UISelector::GET_IMAGE_COLOR:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] {
+            const auto value = ui().GetImageColor();
+            output.values = {value.x, value.y, value.z, value.w};
+        });
+    case UISelector::GET_TEXT:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.text.emplace_back(ui().GetText()); });
+    case UISelector::GET_TEXT_COLOR:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] {
+            const auto value = ui().GetTextColor();
+            output.values = {value.x, value.y, value.z, value.w};
+        });
+    case UISelector::GET_FOCUS:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.object = ui().GetFocus(); });
     // Button・Image・Text・Canvas の基本設定を書き換える。
-    case UISelector::SET_BUTTON_INTERACTABLE: {
-        if (request.flags != 0u || !values.empty() || !text.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (integer != 0 && integer != 1) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (arguments.relatedId) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetButtonInteractable(integer != 0);
-        break;
-    }
-    case UISelector::SET_IMAGE_COLOR: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 4, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetImageColor(math::Vector4{values[0], values[1], values[2], values[3]});
-        break;
-    }
-    case UISelector::SET_TEXT: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetText(text[0]);
-        break;
-    }
-    case UISelector::SET_TEXT_COLOR: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 4, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetTextColor(math::Vector4{values[0], values[1], values[2], values[3]});
-        break;
-    }
-    case UISelector::SET_CANVAS_SORT_ORDER: {
-        if (request.flags != 0u || !values.empty() || !text.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (!FitsInt(integer)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (arguments.relatedId) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetCanvasSortOrder(static_cast<int>(integer));
-        break;
-    }
+    case UISelector::SET_BUTTON_INTERACTABLE:
+        return RunWithBoolArgument(request, arguments, 0, 0, [&] { ui().SetButtonInteractable(integer != 0); });
+    case UISelector::SET_IMAGE_COLOR:
+        return RunWithArguments(request, arguments, 0u, 4, 0, [&] { ui().SetImageColor(math::Vector4{values[0], values[1], values[2], values[3]}); });
+    case UISelector::SET_TEXT:
+        return RunWithArguments(request, arguments, 0u, 0, 1, [&] { ui().SetText(text[0]); });
+    case UISelector::SET_TEXT_COLOR:
+        return RunWithArguments(request, arguments, 0u, 4, 0, [&] { ui().SetTextColor(math::Vector4{values[0], values[1], values[2], values[3]}); });
+    case UISelector::SET_CANVAS_SORT_ORDER:
+        return RunWithIntArgument(request, arguments, 0, 0, [&] { ui().SetCanvasSortOrder(static_cast<int>(integer)); });
     // ポインター入力の上書きと解除。
     case UISelector::SET_POINTER: {
         if (request.flags != 0u || values.size() != 2 || !text.empty()) {
@@ -428,448 +314,133 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         ScriptProxyFor<ScriptUIProxy>(view).SetPointer(math::Vector2{values[0], values[1]}, integer != 0);
         break;
     }
-    case UISelector::CLEAR_POINTER: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).ClearPointer();
-        break;
-    }
+    case UISelector::CLEAR_POINTER:
+        return RunWithArguments(request, arguments, 0u, 0, 0, [&] { ui().ClearPointer(); });
     // Image と Text の表示を書き換える。
-    case UISelector::SET_IMAGE_SPRITE_RECT: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 6, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetImageSpriteRect(values[0], values[1], values[2], values[3], values[4], values[5]);
-        break;
-    }
-    case UISelector::SET_IMAGE_TEXTURE: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetImageTexture(text[0]);
-        break;
-    }
-    case UISelector::SET_IMAGE_FILL_AMOUNT: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetImageFillAmount(values[0]);
-        break;
-    }
-    case UISelector::SET_IMAGE_ENABLED: {
-        if (request.flags != 0u || !values.empty() || !text.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (integer != 0 && integer != 1) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (arguments.relatedId) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetImageEnabled(&target, integer != 0);
-        break;
-    }
-    case UISelector::SET_TEXT_ENABLED: {
-        if (request.flags != 0u || !values.empty() || !text.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (integer != 0 && integer != 1) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (arguments.relatedId) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetTextEnabled(&target, integer != 0);
-        break;
-    }
+    case UISelector::SET_IMAGE_SPRITE_RECT:
+        return RunWithArguments(request, arguments, 0u, 6, 0, [&] { ui().SetImageSpriteRect(values[0], values[1], values[2], values[3], values[4], values[5]); });
+    case UISelector::SET_IMAGE_TEXTURE:
+        return RunWithArguments(request, arguments, 0u, 0, 1, [&] { ui().SetImageTexture(text[0]); });
+    case UISelector::SET_IMAGE_FILL_AMOUNT:
+        return RunWithArguments(request, arguments, 0u, 1, 0, [&] { ui().SetImageFillAmount(values[0]); });
+    case UISelector::SET_IMAGE_ENABLED:
+        return RunWithBoolArgument(request, arguments, 0, 0, [&] { ui().SetImageEnabled(&target, integer != 0); });
+    case UISelector::SET_TEXT_ENABLED:
+        return RunWithBoolArgument(request, arguments, 0, 0, [&] { ui().SetTextEnabled(&target, integer != 0); });
     // Slider の値・範囲・操作可否。
-    case UISelector::GET_SLIDER_VALUE: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.values = {ScriptProxyFor<ScriptUIProxy>(view).GetSliderValue(&target)};
-        break;
-    }
-    case UISelector::SET_SLIDER_VALUE: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetSliderValue(&target, values[0]);
-        break;
-    }
-    case UISelector::WAS_SLIDER_CHANGED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasSliderChanged(&target));
-        break;
-    }
-    case UISelector::SET_SLIDER_RANGE: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 2, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetSliderRange(&target, values[0], values[1]);
-        break;
-    }
-    case UISelector::SET_SLIDER_INTERACTABLE: {
-        if (request.flags != 0u || !values.empty() || !text.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (integer != 0 && integer != 1) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (arguments.relatedId) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetSliderInteractable(&target, integer != 0);
-        break;
-    }
+    case UISelector::GET_SLIDER_VALUE:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.values = {ui().GetSliderValue(&target)}; });
+    case UISelector::SET_SLIDER_VALUE:
+        return RunWithArguments(request, arguments, 0u, 1, 0, [&] { ui().SetSliderValue(&target, values[0]); });
+    case UISelector::WAS_SLIDER_CHANGED:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().WasSliderChanged(&target)); });
+    case UISelector::SET_SLIDER_RANGE:
+        return RunWithArguments(request, arguments, 0u, 2, 0, [&] { ui().SetSliderRange(&target, values[0], values[1]); });
+    case UISelector::SET_SLIDER_INTERACTABLE:
+        return RunWithBoolArgument(request, arguments, 0, 0, [&] { ui().SetSliderInteractable(&target, integer != 0); });
     // Toggle の状態と操作可否。
-    case UISelector::IS_TOGGLE_ON: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsToggleOn(&target));
-        break;
-    }
-    case UISelector::SET_TOGGLE_ON: {
-        if (request.flags != 0u || !values.empty() || !text.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (integer != 0 && integer != 1) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (arguments.relatedId) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetToggleOn(&target, integer != 0);
-        break;
-    }
-    case UISelector::WAS_TOGGLE_CHANGED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasToggleChanged(&target));
-        break;
-    }
-    case UISelector::SET_TOGGLE_INTERACTABLE: {
-        if (request.flags != 0u || !values.empty() || !text.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (integer != 0 && integer != 1) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (arguments.relatedId) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetToggleInteractable(&target, integer != 0);
-        break;
-    }
+    case UISelector::IS_TOGGLE_ON:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().IsToggleOn(&target)); });
+    case UISelector::SET_TOGGLE_ON:
+        return RunWithBoolArgument(request, arguments, 0, 0, [&] { ui().SetToggleOn(&target, integer != 0); });
+    case UISelector::WAS_TOGGLE_CHANGED:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().WasToggleChanged(&target)); });
+    case UISelector::SET_TOGGLE_INTERACTABLE:
+        return RunWithBoolArgument(request, arguments, 0, 0, [&] { ui().SetToggleInteractable(&target, integer != 0); });
     // ScrollView のスクロール位置と内容の大きさ。
-    case UISelector::GET_SCROLL_POSITION: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const auto value = ScriptProxyFor<ScriptUIProxy>(view).GetScrollPosition(&target);
-        output.values = {value.x, value.y};
-        break;
-    }
-    case UISelector::SET_SCROLL_POSITION: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 2, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetScrollPosition(&target, math::Vector2{values[0], values[1]});
-        break;
-    }
-    case UISelector::SET_SCROLL_CONTENT_SIZE: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 2, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetScrollContentSize(&target, math::Vector2{values[0], values[1]});
-        break;
-    }
-    case UISelector::WAS_SCROLL_CHANGED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasScrollChanged(&target));
-        break;
-    }
-    // InputField の文字列・確定・フォーカス。
-    case UISelector::GET_FIELD_TEXT: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.text.emplace_back(ScriptProxyFor<ScriptUIProxy>(view).GetFieldText(&target));
-        break;
-    }
-    case UISelector::SET_FIELD_TEXT: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetFieldText(&target, text[0]);
-        break;
-    }
-    case UISelector::WAS_FIELD_CHANGED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasFieldChanged(&target));
-        break;
-    }
-    case UISelector::WAS_SUBMITTED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasSubmitted(&target));
-        break;
-    }
-    case UISelector::IS_FIELD_FOCUSED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsFieldFocused(&target));
-        break;
-    }
-    case UISelector::SET_FIELD_FOCUSED: {
-        if (request.flags != 0u || !values.empty() || !text.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (integer != 0 && integer != 1) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (arguments.relatedId) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetFieldFocused(&target, integer != 0);
-        break;
-    }
-    // CanvasGroup の透明度・操作可否・レイキャスト遮断。
-    case UISelector::GET_GROUP_ALPHA: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.values = {ScriptProxyFor<ScriptUIProxy>(view).GetGroupAlpha(&target)};
-        break;
-    }
-    case UISelector::SET_GROUP_ALPHA: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetGroupAlpha(&target, values[0]);
-        break;
-    }
-    case UISelector::SET_GROUP_INTERACTABLE: {
-        if (request.flags != 0u || !values.empty() || !text.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (integer != 0 && integer != 1) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (arguments.relatedId) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetGroupInteractable(&target, integer != 0);
-        break;
-    }
-    case UISelector::SET_GROUP_BLOCKS_RAYCASTS: {
-        if (request.flags != 0u || !values.empty() || !text.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (integer != 0 && integer != 1) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (arguments.relatedId) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetGroupBlocksRaycasts(&target, integer != 0);
-        break;
-    }
-    // キーボード・パッドのフォーカス操作。
-    case UISelector::SET_FOCUS: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetFocus(&target);
-        break;
-    }
-    case UISelector::IS_FOCUSED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsFocused(&target));
-        break;
-    }
-    case UISelector::CLEAR_FOCUS: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).ClearFocus(&target);
-        break;
-    }
-    // ドラッグ元の状態。
-    case UISelector::IS_DRAGGING: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsDragging(&target));
-        break;
-    }
-    case UISelector::WAS_DROPPED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasDropped(&target));
-        break;
-    }
-    case UISelector::GET_DROP_TARGET: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.object = ScriptProxyFor<ScriptUIProxy>(view).GetDropTarget(&target);
-        break;
-    }
-    // ドロップ先が受け取った内容と、ドロップ中の強調状態。
-    case UISelector::WAS_RECEIVED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasReceived(&target));
-        break;
-    }
-    case UISelector::GET_RECEIVED_FROM: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.object = ScriptProxyFor<ScriptUIProxy>(view).GetReceivedFrom(&target);
-        break;
-    }
-    case UISelector::GET_RECEIVED_PAYLOAD: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.text.emplace_back(ScriptProxyFor<ScriptUIProxy>(view).GetReceivedPayload(&target));
-        break;
-    }
-    case UISelector::IS_DROP_HOVERED: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsDropHovered(&target));
-        break;
-    }
-    // Text の表示文字数 (タイプライター表示)。
-    case UISelector::SET_VISIBLE_CHARACTERS: {
-        if (request.flags != 0u || !values.empty() || !text.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (!FitsInt(integer)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (arguments.relatedId) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetVisibleCharacters(&target, static_cast<int>(integer));
-        break;
-    }
-    case UISelector::GET_VISIBLE_CHARACTERS: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).GetVisibleCharacters(&target));
-        break;
-    }
-    case UISelector::GET_CHARACTER_COUNT: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).GetCharacterCount(&target));
-        break;
-    }
-    // Image と Text へのマテリアル上書きの設定・解除・確認。
-    case UISelector::SET_MATERIAL: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetMaterial(&target, text[0]);
-        break;
-    }
-    case UISelector::SET_MATERIAL_FLOAT: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetMaterialFloat(&target, text[0], values[0]);
-        break;
-    }
-    case UISelector::SET_MATERIAL_VECTOR2: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 2, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetMaterialVector2(&target, text[0], values[0], values[1]);
-        break;
-    }
-    case UISelector::SET_MATERIAL_VECTOR4: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 4, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetMaterialVector4(&target, text[0], math::Vector4{values[0], values[1], values[2], values[3]});
-        break;
-    }
-    case UISelector::SET_MATERIAL_COLOR: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 4, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetMaterialColor(&target, text[0], math::Vector4{values[0], values[1], values[2], values[3]});
-        break;
-    }
-    case UISelector::SET_MATERIAL_TEXTURE: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 2)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).SetMaterialTexture(&target, text[0], text[1]);
-        break;
-    }
-    case UISelector::CLEAR_MATERIAL_OVERRIDE: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).ClearMaterialOverride(&target, text[0]);
-        break;
-    }
-    case UISelector::CLEAR_MATERIAL_OVERRIDES: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ScriptProxyFor<ScriptUIProxy>(view).ClearMaterialOverrides(&target);
-        break;
-    }
-    case UISelector::HAS_MATERIAL_OVERRIDE: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).HasMaterialOverride(&target, text[0]));
-        break;
-    }
-    // 子の検索と Canvas の寸法・深度モード・表面オフセット。
-    case UISelector::FIND_CHILD: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.object = ScriptProxyFor<ScriptUIProxy>(view).Find(&target, text[0]);
-        break;
-    }
-    case UISelector::TRY_GET_CANVAS_SIZE: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        math::Vector2 value;
-        output.integer = ScriptProxyFor<ScriptUIProxy>(view).TryGetCanvasSize(value, &target) ? 1 : 0;
-        if (output.integer) {
+    case UISelector::GET_SCROLL_POSITION:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] {
+            const auto value = ui().GetScrollPosition(&target);
             output.values = {value.x, value.y};
-        }
-        break;
-    }
+        });
+    case UISelector::SET_SCROLL_POSITION:
+        return RunWithArguments(request, arguments, 0u, 2, 0, [&] { ui().SetScrollPosition(&target, math::Vector2{values[0], values[1]}); });
+    case UISelector::SET_SCROLL_CONTENT_SIZE:
+        return RunWithArguments(request, arguments, 0u, 2, 0, [&] { ui().SetScrollContentSize(&target, math::Vector2{values[0], values[1]}); });
+    case UISelector::WAS_SCROLL_CHANGED:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().WasScrollChanged(&target)); });
+    // InputField の文字列・確定・フォーカス。
+    case UISelector::GET_FIELD_TEXT:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.text.emplace_back(ui().GetFieldText(&target)); });
+    case UISelector::SET_FIELD_TEXT:
+        return RunWithArguments(request, arguments, 0u, 0, 1, [&] { ui().SetFieldText(&target, text[0]); });
+    case UISelector::WAS_FIELD_CHANGED:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().WasFieldChanged(&target)); });
+    case UISelector::WAS_SUBMITTED:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().WasSubmitted(&target)); });
+    case UISelector::IS_FIELD_FOCUSED:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().IsFieldFocused(&target)); });
+    case UISelector::SET_FIELD_FOCUSED:
+        return RunWithBoolArgument(request, arguments, 0, 0, [&] { ui().SetFieldFocused(&target, integer != 0); });
+    // CanvasGroup の透明度・操作可否・レイキャスト遮断。
+    case UISelector::GET_GROUP_ALPHA:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.values = {ui().GetGroupAlpha(&target)}; });
+    case UISelector::SET_GROUP_ALPHA:
+        return RunWithArguments(request, arguments, 0u, 1, 0, [&] { ui().SetGroupAlpha(&target, values[0]); });
+    case UISelector::SET_GROUP_INTERACTABLE:
+        return RunWithBoolArgument(request, arguments, 0, 0, [&] { ui().SetGroupInteractable(&target, integer != 0); });
+    case UISelector::SET_GROUP_BLOCKS_RAYCASTS:
+        return RunWithBoolArgument(request, arguments, 0, 0, [&] { ui().SetGroupBlocksRaycasts(&target, integer != 0); });
+    // キーボード・パッドのフォーカス操作。
+    case UISelector::SET_FOCUS:
+        return RunWithArguments(request, arguments, 0u, 0, 0, [&] { ui().SetFocus(&target); });
+    case UISelector::IS_FOCUSED:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().IsFocused(&target)); });
+    case UISelector::CLEAR_FOCUS:
+        return RunWithArguments(request, arguments, 0u, 0, 0, [&] { ui().ClearFocus(&target); });
+    // ドラッグ元の状態。
+    case UISelector::IS_DRAGGING:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().IsDragging(&target)); });
+    case UISelector::WAS_DROPPED:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().WasDropped(&target)); });
+    case UISelector::GET_DROP_TARGET:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.object = ui().GetDropTarget(&target); });
+    // ドロップ先が受け取った内容と、ドロップ中の強調状態。
+    case UISelector::WAS_RECEIVED:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().WasReceived(&target)); });
+    case UISelector::GET_RECEIVED_FROM:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.object = ui().GetReceivedFrom(&target); });
+    case UISelector::GET_RECEIVED_PAYLOAD:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.text.emplace_back(ui().GetReceivedPayload(&target)); });
+    case UISelector::IS_DROP_HOVERED:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().IsDropHovered(&target)); });
+    // Text の表示文字数 (タイプライター表示)。
+    case UISelector::SET_VISIBLE_CHARACTERS:
+        return RunWithIntArgument(request, arguments, 0, 0, [&] { ui().SetVisibleCharacters(&target, static_cast<int>(integer)); });
+    case UISelector::GET_VISIBLE_CHARACTERS:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().GetVisibleCharacters(&target)); });
+    case UISelector::GET_CHARACTER_COUNT:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] { output.integer = static_cast<int64_t>(ui().GetCharacterCount(&target)); });
+    // Image と Text へのマテリアル上書きの設定・解除・確認。
+    case UISelector::SET_MATERIAL:
+        return RunWithArguments(request, arguments, 0u, 0, 1, [&] { ui().SetMaterial(&target, text[0]); });
+    case UISelector::SET_MATERIAL_FLOAT:
+        return RunWithArguments(request, arguments, 0u, 1, 1, [&] { ui().SetMaterialFloat(&target, text[0], values[0]); });
+    case UISelector::SET_MATERIAL_VECTOR2:
+        return RunWithArguments(request, arguments, 0u, 2, 1, [&] { ui().SetMaterialVector2(&target, text[0], values[0], values[1]); });
+    case UISelector::SET_MATERIAL_VECTOR4:
+        return RunWithArguments(request, arguments, 0u, 4, 1, [&] { ui().SetMaterialVector4(&target, text[0], math::Vector4{values[0], values[1], values[2], values[3]}); });
+    case UISelector::SET_MATERIAL_COLOR:
+        return RunWithArguments(request, arguments, 0u, 4, 1, [&] { ui().SetMaterialColor(&target, text[0], math::Vector4{values[0], values[1], values[2], values[3]}); });
+    case UISelector::SET_MATERIAL_TEXTURE:
+        return RunWithArguments(request, arguments, 0u, 0, 2, [&] { ui().SetMaterialTexture(&target, text[0], text[1]); });
+    case UISelector::CLEAR_MATERIAL_OVERRIDE:
+        return RunWithArguments(request, arguments, 0u, 0, 1, [&] { ui().ClearMaterialOverride(&target, text[0]); });
+    case UISelector::CLEAR_MATERIAL_OVERRIDES:
+        return RunWithArguments(request, arguments, 0u, 0, 0, [&] { ui().ClearMaterialOverrides(&target); });
+    case UISelector::HAS_MATERIAL_OVERRIDE:
+        return RunWithArguments(request, arguments, 1u, 0, 1, [&] { output.integer = static_cast<int64_t>(ui().HasMaterialOverride(&target, text[0])); });
+    // 子の検索と Canvas の寸法・深度モード・表面オフセット。
+    case UISelector::FIND_CHILD:
+        return RunWithArguments(request, arguments, 1u, 0, 1, [&] { output.object = ui().Find(&target, text[0]); });
+    case UISelector::TRY_GET_CANVAS_SIZE:
+        return RunWithArguments(request, arguments, 1u, 0, 0, [&] {
+            math::Vector2 value;
+            output.integer = ui().TryGetCanvasSize(value, &target) ? 1 : 0;
+            if (output.integer) {
+                output.values = {value.x, value.y};
+            }
+        });
     case UISelector::GET_CANVAS_DEPTH_MODE: {
         if (request.flags != 1u || integer || !values.empty() || !text.empty() || arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;

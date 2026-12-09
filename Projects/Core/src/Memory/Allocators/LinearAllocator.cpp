@@ -69,13 +69,8 @@ void LinearAllocator::Shutdown()
 void* LinearAllocator::Allocate(std::size_t size, std::size_t alignment)
 {
     assert(m_memory != nullptr);
-    assert(size > 0);
-    assert(IsPowerOfTwo(alignment));
 
-    if (m_memory == nullptr) {
-        return nullptr;
-    }
-    if (size == 0 || !IsPowerOfTwo(alignment)) {
+    if (m_memory == nullptr || !IsValidAllocateRequest(size, alignment)) {
         return nullptr;
     }
 
@@ -114,12 +109,7 @@ void LinearAllocator::Reset()
 
 bool LinearAllocator::Owns(const void* ptr) const
 {
-    if (m_memory == nullptr || ptr == nullptr) {
-        return false;
-    }
-
-    const auto* bytePtr = static_cast<const std::uint8_t*>(ptr);
-    return bytePtr >= m_memory && bytePtr < (m_memory + m_stats.capacity);
+    return IsInsideRegion(m_memory, m_stats.capacity, ptr);
 }
 
 } // namespace fbzz::core

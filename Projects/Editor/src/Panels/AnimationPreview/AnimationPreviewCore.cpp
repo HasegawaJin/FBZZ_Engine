@@ -62,9 +62,22 @@ namespace {
 /// @note AnimatorSystem.cpp と同じ規約 (tick 空間サンプル + FBX チャンネル名の正規化)。
 /// @note ランタイムは Scene の AnimatorComponent と密結合するため、プレビューは Skeleton + Clip だけで完結する軽量版をここに持つ。
 
-math::Vector3 SampleVectorKeys(const std::vector<asset::VectorKey>& keys,
-                               double ticks,
-                               const math::Vector3& fallback)
+/// @brief Vector3 キーの線形補間。
+constexpr auto VECTOR_LERP = [](const math::Vector3& x, const math::Vector3& y, float t) { return math::Vector3::Lerp(x, y, t); };
+/// @brief Quaternion キーの球面線形補間。
+constexpr auto QUATERNION_SLERP = [](const math::Quaternion& x, const math::Quaternion& y, float t) { return math::Quaternion::Slerp(x, y, t); };
+
+/// @brief キー列を ticks でサンプリングする。範囲外は端のキー、隙間は blend で補間する。
+/// @tparam Key time と value を持つキー型。
+/// @tparam Value キーの値型。
+/// @tparam Blend (a, b, t) から補間値を返す呼び出し可能オブジェクト。
+/// @param[in] keys 時刻順のキー列。
+/// @param[in] ticks サンプリングする時刻 (tick)。
+/// @param[in] fallback キーが無いときの値。
+/// @param[in] blend 補間関数。
+/// @return サンプリングした値。
+template <typename Key, typename Value, typename Blend>
+Value SampleKeys(const std::vector<Key>& keys, double ticks, const Value& fallback, Blend blend)
 {
     if (keys.empty()) {
         return fallback;
@@ -84,34 +97,7 @@ math::Vector3 SampleVectorKeys(const std::vector<asset::VectorKey>& keys,
         }
         const double span = b.time - a.time;
         const float t = span > 0.0 ? static_cast<float>((ticks - a.time) / span) : 0.0f;
-        return math::Vector3::Lerp(a.value, b.value, t);
-    }
-    return keys.back().value;
-}
-
-math::Quaternion SampleQuaternionKeys(const std::vector<asset::QuaternionKey>& keys,
-                                      double ticks,
-                                      const math::Quaternion& fallback)
-{
-    if (keys.empty()) {
-        return fallback;
-    }
-    if (keys.size() == 1 || ticks <= keys.front().time) {
-        return keys.front().value;
-    }
-    if (ticks >= keys.back().time) {
-        return keys.back().value;
-    }
-
-    for (size_t i = 0; i + 1 < keys.size(); ++i) {
-        const auto& a = keys[i];
-        const auto& b = keys[i + 1];
-        if (ticks < a.time || ticks > b.time) {
-            continue;
-        }
-        const double span = b.time - a.time;
-        const float t = span > 0.0 ? static_cast<float>((ticks - a.time) / span) : 0.0f;
-        return math::Quaternion::Slerp(a.value, b.value, t);
+        return blend(a.value, b.value, t);
     }
     return keys.back().value;
 }
@@ -124,9 +110,9 @@ LocalPose SamplePoseFromTrack(const asset::SkeletonNode& node,
         return { node.bindTranslation, node.bindRotation, node.bindScale };
     }
     return {
-        SampleVectorKeys(track->positions, ticks, node.bindTranslation),
-        SampleQuaternionKeys(track->rotations, ticks, node.bindRotation),
-        SampleVectorKeys(track->scales, ticks, node.bindScale)
+        SampleKeys(track->positions, ticks, node.bindTranslation, VECTOR_LERP),
+        SampleKeys(track->rotations, ticks, node.bindRotation, QUATERNION_SLERP),
+        SampleKeys(track->scales, ticks, node.bindScale, VECTOR_LERP)
     };
 }
 

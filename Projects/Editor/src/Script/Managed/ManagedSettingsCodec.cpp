@@ -353,16 +353,9 @@ private:
         return true;
     }
 };
-struct StructuredReader final : scene::IReflector {
+struct StructuredReader final : scene::NullReflector {
     std::string json; ///< 読み取り結果の JSON 文字列。
     std::vector<scene::ScriptObjectReference> references; ///< 読み取り中に見つけたオブジェクト参照。
-    void Field(const char*, float&) override {}
-    void Field(const char*, int&) override {}
-    void Field(const char*, bool&) override {}
-    void Field(const char*, math::Vector2&) override {}
-    void Field(const char*, math::Vector3&) override {}
-    void Field(const char*, math::Vector4&) override {}
-    void Field(const char*, math::Quaternion&) override {}
     void Field(const char* name, std::string& value) override {
         if (std::string_view(name) == "json") {
             json = value;

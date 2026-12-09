@@ -30,6 +30,20 @@ namespace fbzz::editor {
 
 namespace {
 
+/// @brief 既存のファイルと重なる間は番号を足して、未使用のパスを返す。
+/// @param[in] stem 拡張子を除いたパス (例: "Assets/New Material")。
+/// @param[in] extension ドット付きの拡張子 (例: ".mat")。無くてもよい。
+/// @return stem + extension が未使用ならそれ。使用済みなら "stem 1.ext"、"stem 2.ext" と進める。
+std::string UniqueAssetPath(const std::string& stem, const std::string& extension)
+{
+    std::string path = stem + extension;
+    int suffix = 1;
+    while (util::file_io::Exists(path)) {
+        path = stem + " " + std::to_string(suffix++) + extension;
+    }
+    return path;
+}
+
 /// @brief 生成したアセットをユーザーへ知らせる。Undo 履歴には積まない。
 /// @note 旧実装は「Undo = そのパスを RemoveAll する」を積んでいたが、ディスク上のファイルの存在自体を Undo 対象にすると壊れる: 中身を編集後に無関係な Ctrl+Z で編集ぶんごとファイルが消える、フォルダ Undo で後から追加した中身まで巻き添えで消える、パスだけで別物を消しうる。Undo スタックはシーン編集と共有のため、ファイルの生成・削除は Unity と同じく対象外にし、履歴には「メモリ上の値の編集」だけを載せる。
 void NotifyAssetCreated(const std::string& path)
@@ -204,12 +218,8 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
         m_pendingMenuAction = [this, &ctx, path] { RenameMenuAsset(ctx, path); };
     };
     if (ImGui::MenuItem(LOC("Folder"))) {
-        std::string newDir = directory + "/New Folder";
         // 重複回避
-        int suffix = 1;
-        while (util::file_io::Exists(newDir)) {
-            newDir = directory + "/New Folder " + std::to_string(suffix++);
-        }
+        std::string newDir = UniqueAssetPath(directory + "/New Folder", "");
         if (!CreateEditorAsset("folder", newDir)) {
             return;
         }
@@ -217,33 +227,21 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
     }
     ImGui::Separator();
     if (ImGui::MenuItem("Scene")) {
-        std::string newPath = directory + "/New Scene.scene";
-        int suffix = 1;
-        while (util::file_io::Exists(newPath)) {
-            newPath = directory + "/New Scene " + std::to_string(suffix++) + ".scene";
-        }
+        std::string newPath = UniqueAssetPath(directory + "/New Scene", ".scene");
         if (!CreateEditorAsset("scene", newPath)) {
             return;
         }
         finishCreate(newPath);
     }
     if (ImGui::MenuItem("Material")) {
-        std::string newPath = directory + "/New Material.mat";
-        int suffix = 1;
-        while (util::file_io::Exists(newPath)) {
-            newPath = directory + "/New Material " + std::to_string(suffix++) + ".mat";
-        }
+        std::string newPath = UniqueAssetPath(directory + "/New Material", ".mat");
         if (!CreateEditorAsset("material", newPath)) {
             return;
         }
         finishCreate(newPath);
     }
     if (ImGui::MenuItem("Vector Field")) {
-        std::string newPath = directory + "/New Vector Field.png";
-        int suffix = 1;
-        while (util::file_io::Exists(newPath)) {
-            newPath = directory + "/New Vector Field " + std::to_string(suffix++) + ".png";
-        }
+        std::string newPath = UniqueAssetPath(directory + "/New Vector Field", ".png");
         // 既定は 32³ のカールノイズ。空のグリッドを置くと «貼っても何も起きない» という
         // 最も分かりにくい状態から始まるので、開いた時点で流れが見えるものを焼く。
         if (CreateEditorAsset("vector_field", newPath)) {
@@ -251,11 +249,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
         }
     }
     if (ImGui::MenuItem("Fluid Effect")) {
-        std::string newPath = directory + "/New Fluid.fluid";
-        int suffix = 1;
-        while (util::file_io::Exists(newPath)) {
-            newPath = directory + "/New Fluid " + std::to_string(suffix++) + ".fluid";
-        }
+        std::string newPath = UniqueAssetPath(directory + "/New Fluid", ".fluid");
         // 既定は煙のプリセット。空のレシピだと焼いても何も写らず、«壊れている» のか
         // «設定が無い» のか区別できない。
         if (CreateEditorAsset("fluid", newPath)) {
@@ -263,11 +257,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
         }
     }
     if (ImGui::MenuItem("Post Process Profile")) {
-        std::string newPath = directory + "/New Post Process Profile.fzdata";
-        int suffix = 1;
-        while (util::file_io::Exists(newPath))
-            newPath = directory + "/New Post Process Profile " +
-                std::to_string(suffix++) + ".fzdata";
+        std::string newPath = UniqueAssetPath(directory + "/New Post Process Profile", ".fzdata");
 
         // DataAssetRegistry::Create は型名から実体を生成し既定値のまま保存するため、Inspector が期待する全セクションが Reflect() 経由で自動的に揃う。専用のテンプレート文字列を持たなくて済む。
         if (!CreateEditorAsset("post_process_profile", newPath)) {
@@ -277,11 +267,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
         finishCreate(newPath);
     }
     if (ImGui::MenuItem("Animator Controller")) {
-        std::string newPath = directory + "/New Animator Controller.animcontroller";
-        int suffix = 1;
-        while (util::file_io::Exists(newPath))
-            newPath = directory + "/New Animator Controller " +
-                std::to_string(suffix++) + ".animcontroller";
+        std::string newPath = UniqueAssetPath(directory + "/New Animator Controller", ".animcontroller");
         if (!CreateEditorAsset("animator_controller", newPath)) {
             FBZZ_LOG_ERROR("Animator Controller creation failed: %s", newPath.c_str());
             return;
@@ -290,11 +276,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
     }
     // 演出タイムライン。空でも「合図を並べる EventTrack 1 本」だけは入れて出す。完全に空の .sequence は SequencePlayerComponent に挿しても何も起きず、設定が足りないのかアセットが壊れているのか見分けが付かない。
     if (ImGui::MenuItem("Sequence")) {
-        std::string newPath = directory + "/New Sequence.sequence";
-        int suffix = 1;
-        while (util::file_io::Exists(newPath)) {
-            newPath = directory + "/New Sequence " + std::to_string(suffix++) + ".sequence";
-        }
+        std::string newPath = UniqueAssetPath(directory + "/New Sequence", ".sequence");
         if (!CreateEditorAsset("sequence", newPath)) {
             FBZZ_LOG_ERROR("Sequence creation failed: %s", newPath.c_str());
             return;
@@ -303,11 +285,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
     }
     // Avatar Mask: アニメーションレイヤーを「どのボーンに効かせるか」の再利用アセット。上半身だけ / 下半身だけの制御はこれが無いと毎回ボーンパスを手書きすることになる。
     if (ImGui::MenuItem("Avatar Mask")) {
-        std::string newPath = directory + "/New Avatar Mask.mask";
-        int suffix = 1;
-        while (util::file_io::Exists(newPath)) {
-            newPath = directory + "/New Avatar Mask " + std::to_string(suffix++) + ".mask";
-        }
+        std::string newPath = UniqueAssetPath(directory + "/New Avatar Mask", ".mask");
         if (!CreateEditorAsset("avatar_mask", newPath)) {
             FBZZ_LOG_ERROR("Avatar Mask creation failed: %s", newPath.c_str());
             return;
@@ -315,11 +293,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
         finishCreate(newPath);
     }
     if (ImGui::MenuItem("Behavior Tree")) {
-        std::string newPath = directory + "/New Behavior Tree.behaviortree";
-        int suffix = 1;
-        while (util::file_io::Exists(newPath))
-            newPath = directory + "/New Behavior Tree " + std::to_string(suffix++)
-                    + ".behaviortree";
+        std::string newPath = UniqueAssetPath(directory + "/New Behavior Tree", ".behaviortree");
 
         // ルート 1 個の最小構成で作る。ValidateBehaviorTreeAsset が「ルート 0 個」を拒否するため空のまま保存できず、すぐ編集を始められる形で生成する。
         if (!CreateEditorAsset("behavior_tree", newPath)) {
@@ -338,11 +312,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
                 continue;
             }
 
-            std::string newPath = directory + "/" + presetName + ".physmat";
-            int suffix = 1;
-            while (util::file_io::Exists(newPath))
-                newPath = directory + "/" + presetName + " " +
-                    std::to_string(suffix++) + ".physmat";
+            std::string newPath = UniqueAssetPath(directory + "/" + presetName, ".physmat");
 
             if (!CreateEditorAsset("physics_material", newPath, presetName)) {
                 FBZZ_LOG_ERROR("Physics Material creation failed: %s", newPath.c_str());
@@ -363,11 +333,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
                 continue;
             }
 
-            std::string newPath = directory + "/" + presetName + ".synth";
-            int suffix = 1;
-            while (util::file_io::Exists(newPath))
-                newPath = directory + "/" + presetName + " " +
-                    std::to_string(suffix++) + ".synth";
+            std::string newPath = UniqueAssetPath(directory + "/" + presetName, ".synth");
 
             if (!CreateEditorAsset("synth", newPath, presetName)) {
                 FBZZ_LOG_ERROR("Synth Clip creation failed: %s", newPath.c_str());
@@ -392,11 +358,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
         }
         for (const auto& typeName : types) {
             if (ImGui::MenuItem(typeName.c_str())) {
-                std::string newPath = directory + "/New " + typeName + ".fzdata";
-                int suffix = 1;
-                while (util::file_io::Exists(newPath))
-                    newPath = directory + "/New " + typeName + " " +
-                        std::to_string(suffix++) + ".fzdata";
+                std::string newPath = UniqueAssetPath(directory + "/New " + typeName, ".fzdata");
                 if (typeName == asset::RenderPipelineAsset::TYPE_NAME) {
                     if (!asset::CreateRenderPipelineAsset(newPath, renderer::RenderSettings{})) {
                         FBZZ_LOG_ERROR("Pipeline asset creation failed: %s", newPath.c_str());

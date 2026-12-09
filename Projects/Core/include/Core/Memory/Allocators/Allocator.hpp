@@ -10,6 +10,7 @@
 
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <utility>
 
@@ -73,6 +74,18 @@ protected:
 /// @param[in] alignment 境界のバイト数。2 の累乗であること。
 /// @return alignment の倍数へ切り上げたバイト数。
 [[nodiscard]] FBZZ_CORE_API std::size_t AlignSize(std::size_t size, std::size_t alignment);
+
+/// @brief ptr が [base, base + capacity) に入っているかを返す。各アロケータの Owns が共有する範囲判定。
+/// @param[in] base 管理領域の先頭。nullptr (未初期化) なら false。
+/// @param[in] capacity 管理領域の総バイト数。
+/// @param[in] ptr 判定するポインター。nullptr なら false。
+[[nodiscard]] FBZZ_CORE_API bool IsInsideRegion(const std::uint8_t* base, std::size_t capacity, const void* ptr);
+
+/// @brief Allocate の引数検査。size が 0 でなく alignment が 2 の累乗なら true。
+/// @param[in] size 要求バイト数。
+/// @param[in] alignment 整列境界（バイト）。
+/// @note 不正な値は assert で止め、Release では false を返して呼び出し側が nullptr を返せるようにする。
+[[nodiscard]] FBZZ_CORE_API bool IsValidAllocateRequest(std::size_t size, std::size_t alignment);
 
 /// @brief 統計のピーク使用量を更新する。
 /// @param[in,out] stats 現在の使用量を読み、ピークがそれを下回れば更新する統計。

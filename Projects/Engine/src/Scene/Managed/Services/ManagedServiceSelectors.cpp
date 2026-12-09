@@ -66,4 +66,16 @@ bool IsManagedSelectorScopeAllowed(ManagedSelectorScope scope, bool fixedUpdate)
     return false;
 }
 
+ManagedBridgeStatus CheckManagedSelector(const ManagedBridgeRequest& request, bool read, bool fixedUpdate)
+{
+    const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
+    if (!info || read != (info->access == ManagedSelectorAccess::READ)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    if (!IsManagedSelectorScopeAllowed(info->scope, fixedUpdate)) {
+        return ManagedBridgeStatus::INVALID_SCOPE;
+    }
+    return ManagedBridgeStatus::OK;
+}
+
 } // namespace fbzz::scene::managed_detail

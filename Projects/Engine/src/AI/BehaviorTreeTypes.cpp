@@ -57,64 +57,53 @@ bool BTNodeIsPureCondition(BTNodeType type) noexcept
     }
 }
 
+namespace {
+
+/// @brief BTNodeType と表示名の対応表。
+struct BTNodeTypeNameEntry {
+    BTNodeType  type; ///< ノード種別。
+    const char* name; ///< Editor に出す表示名。
+};
+
+constexpr BTNodeTypeNameEntry BT_NODE_TYPE_NAMES[] = {
+    { BTNodeType::Sequence, "Sequence" },
+    { BTNodeType::Selector, "Selector" },
+    { BTNodeType::Parallel, "Parallel" },
+    { BTNodeType::RandomSelector, "Random Selector" },
+    { BTNodeType::Inverter, "Inverter" },
+    { BTNodeType::Succeeder, "Succeeder" },
+    { BTNodeType::Repeat, "Repeat" },
+    { BTNodeType::Cooldown, "Cooldown" },
+    { BTNodeType::BlackboardCondition, "Blackboard Condition" },
+    { BTNodeType::TimeLimit, "Time Limit" },
+    { BTNodeType::MoveTo, "Move To" },
+    { BTNodeType::Patrol, "Patrol" },
+    { BTNodeType::Wait, "Wait" },
+    { BTNodeType::LookAt, "Look At" },
+    { BTNodeType::PlayAnimation, "Play Animation" },
+    { BTNodeType::PlayAudio, "Play Sound" },
+    { BTNodeType::SetBlackboard, "Set Blackboard" },
+    { BTNodeType::RunScript, "Run Script" },
+    { BTNodeType::HasTarget, "Has Target" },
+    { BTNodeType::IsTargetInRange, "Is Target In Range" },
+    { BTNodeType::IsHealthBelow, "Is Health Below" },
+    { BTNodeType::BlackboardCompare, "Blackboard Compare" },
+    { BTNodeType::HasLineOfSight, "Has Line Of Sight" },
+    { BTNodeType::AlwaysSucceed, "Always Succeed" },
+    { BTNodeType::AlwaysFail, "Always Fail" },
+    { BTNodeType::AlwaysRunning, "Always Running" },
+};
+
+} // namespace
+
 const char* BTNodeTypeName(BTNodeType type) noexcept
 {
-    switch (type) {
-    case BTNodeType::Sequence:
-        return "Sequence";
-    case BTNodeType::Selector:
-        return "Selector";
-    case BTNodeType::Parallel:
-        return "Parallel";
-    case BTNodeType::RandomSelector:
-        return "Random Selector";
-    case BTNodeType::Inverter:
-        return "Inverter";
-    case BTNodeType::Succeeder:
-        return "Succeeder";
-    case BTNodeType::Repeat:
-        return "Repeat";
-    case BTNodeType::Cooldown:
-        return "Cooldown";
-    case BTNodeType::BlackboardCondition:
-        return "Blackboard Condition";
-    case BTNodeType::TimeLimit:
-        return "Time Limit";
-    case BTNodeType::MoveTo:
-        return "Move To";
-    case BTNodeType::Patrol:
-        return "Patrol";
-    case BTNodeType::Wait:
-        return "Wait";
-    case BTNodeType::LookAt:
-        return "Look At";
-    case BTNodeType::PlayAnimation:
-        return "Play Animation";
-    case BTNodeType::PlayAudio:
-        return "Play Sound";
-    case BTNodeType::SetBlackboard:
-        return "Set Blackboard";
-    case BTNodeType::RunScript:
-        return "Run Script";
-    case BTNodeType::HasTarget:
-        return "Has Target";
-    case BTNodeType::IsTargetInRange:
-        return "Is Target In Range";
-    case BTNodeType::IsHealthBelow:
-        return "Is Health Below";
-    case BTNodeType::BlackboardCompare:
-        return "Blackboard Compare";
-    case BTNodeType::HasLineOfSight:
-        return "Has Line Of Sight";
-    case BTNodeType::AlwaysSucceed:
-        return "Always Succeed";
-    case BTNodeType::AlwaysFail:
-        return "Always Fail";
-    case BTNodeType::AlwaysRunning:
-        return "Always Running";
-    default:
-        return "Unknown";
+    for (const BTNodeTypeNameEntry& entry : BT_NODE_TYPE_NAMES) {
+        if (entry.type == type) {
+            return entry.name;
+        }
     }
+    return "Unknown";
 }
 
 int BTNodeMaxChildren(BTNodeType type) noexcept

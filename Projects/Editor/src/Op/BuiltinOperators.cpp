@@ -306,38 +306,26 @@ void EditorApp::RegisterBuiltinOperators()
     };
 
     // 排他的なギズモモードは checked を通じて現在値を公開する。
-    add("gizmo.move", "Gizmo: Move", "Gizmo",
+    const auto addGizmoMode = [&add, &gizmoEnabled](const char* id, const char* label, const char* desc, EditorContext::GizmoMode mode) {
+        add(id, label, "Gizmo", desc, OpKind::Action,
+            [mode](OpContext& c, const OpArgs&) {
+                c.ctx.gizmoMode = mode;
+                return OpResult::Ok();
+            }, gizmoEnabled,
+            [mode](const OpContext& c, const OpArgs&) {
+                return c.ctx.gizmoMode == mode;
+            });
+    };
+
+    addGizmoMode("gizmo.move", "Gizmo: Move",
         "Sets the gizmo to translate mode.",
-        OpKind::Action,
-        [](OpContext& c, const OpArgs&) {
-            c.ctx.gizmoMode = EditorContext::GizmoMode::Translate;
-            return OpResult::Ok();
-        }, gizmoEnabled,
-        [](const OpContext& c, const OpArgs&) {
-            return c.ctx.gizmoMode == EditorContext::GizmoMode::Translate;
-        });
-
-    add("gizmo.rotate", "Gizmo: Rotate", "Gizmo",
+        EditorContext::GizmoMode::Translate);
+    addGizmoMode("gizmo.rotate", "Gizmo: Rotate",
         "Sets the gizmo to rotate mode.",
-        OpKind::Action,
-        [](OpContext& c, const OpArgs&) {
-            c.ctx.gizmoMode = EditorContext::GizmoMode::Rotate;
-            return OpResult::Ok();
-        }, gizmoEnabled,
-        [](const OpContext& c, const OpArgs&) {
-            return c.ctx.gizmoMode == EditorContext::GizmoMode::Rotate;
-        });
-
-    add("gizmo.scale", "Gizmo: Scale", "Gizmo",
+        EditorContext::GizmoMode::Rotate);
+    addGizmoMode("gizmo.scale", "Gizmo: Scale",
         "Sets the gizmo to scale mode.",
-        OpKind::Action,
-        [](OpContext& c, const OpArgs&) {
-            c.ctx.gizmoMode = EditorContext::GizmoMode::Scale;
-            return OpResult::Ok();
-        }, gizmoEnabled,
-        [](const OpContext& c, const OpArgs&) {
-            return c.ctx.gizmoMode == EditorContext::GizmoMode::Scale;
-        });
+        EditorContext::GizmoMode::Scale);
 
     add("gizmo.toggle_space", "Gizmo: World / Local", "Gizmo",
         "Switches the gizmo coordinate space between World and Local.",

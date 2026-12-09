@@ -33,6 +33,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 namespace fbzz::scene::managed_detail {
 namespace {
@@ -57,21 +58,6 @@ struct RenderCall {
 bool IsPendingRemoval(GameObject& target, ManagedNativeComponentKind kind)
 {
     return ManagedObjectControls::IsPendingComponentRemoval(target, static_cast<uint32_t>(kind));
-}
-
-/// @brief selector が契約の表に宣言されていて、読み取りの区別と実行条件が合っているかを検査する。
-/// @param[in] call 呼び出しの入力。
-/// @return 宣言が無い・読み取りの区別が違う場合は INVALID_ARGUMENT、実行条件を満たさない場合は INVALID_SCOPE、通れば OK。
-Status CheckSelector(const RenderCall& call)
-{
-    const ManagedSelectorInfo* info = FindManagedSelector(call.request.op, call.request.index);
-    if (!info || call.read != (info->access == ManagedSelectorAccess::READ)) {
-        return Status::INVALID_ARGUMENT;
-    }
-    if (!IsManagedSelectorScopeAllowed(info->scope, false)) {
-        return Status::INVALID_SCOPE;
-    }
-    return Status::OK;
 }
 
 /// @brief 引数の個数と整数引数の有無を検査する。
@@ -163,6 +149,97 @@ template<class T> Status Enum(T& value, const RenderCall& call, int minimum, int
     const Status status = Int(current, call, minimum, maximum);
     if (status == Status::OK && !call.read) {
         value = static_cast<T>(current);
+    }
+    return status;
+}
+
+/// @brief 対象の Component を取り出し、削除予約中でないことと selector の宣言を確かめる。
+/// @tparam Row 取り出す Component の型。
+/// @param[in] call 呼び出しの入力。
+/// @param[in] kind Component の種類。
+/// @param[out] row 見つかった Component。
+/// @return 無い・削除予約中なら NOT_FOUND、selector の検査に落ちたらその結果、通れば OK。
+template<class Row> Status Enter(const RenderCall& call, ManagedNativeComponentKind kind, Row*& row)
+{
+    row = call.target.GetComponent<Row>();
+    if (!row || IsPendingRemoval(call.target, kind)) {
+        return Status::NOT_FOUND;
+    }
+    return CheckManagedSelector(call.request, call.read, false);
+}
+
+/// @brief 引数を取らない読み取りで、整数を 1 つ返す。
+Status ReadInteger(const RenderCall& call, int64_t value)
+{
+    if (!HasPacket(call, 0, 0)) {
+        return Status::INVALID_ARGUMENT;
+    }
+    call.out.integer = value;
+    return Status::OK;
+}
+
+/// @brief 引数を取らない読み取りで、数値の並びを返す。
+Status ReadValues(const RenderCall& call, std::initializer_list<float> values)
+{
+    if (!HasPacket(call, 0, 0)) {
+        return Status::INVALID_ARGUMENT;
+    }
+    call.out.values = values;
+    return Status::OK;
+}
+
+/// @brief 引数を取らない操作を、引数の形を確かめてから実行する。
+template<class Action> Status Command(const RenderCall& call, Action&& action)
+{
+    if (!HasPacket(call, 0, 0)) {
+        return Status::INVALID_ARGUMENT;
+    }
+    action();
+    return Status::OK;
+}
+
+/// @brief count 個の数値引数がすべて 0 以上のときだけ、書き込みの操作を実行する。
+template<class Action> Status WriteNonNegative(const RenderCall& call, size_t count, Action&& action)
+{
+    if (!HasPacket(call, count, 0) || std::any_of(call.values.begin(), call.values.end(), [](float value) { return value < 0; })) {
+        return Status::INVALID_ARGUMENT;
+    }
+    action();
+    return Status::OK;
+}
+
+/// @brief 数値引数の offset 番目から 3 つを 3 次元ベクトルにする。
+math::Vector3 V3At(const RenderCall& call, size_t offset)
+{
+    return {call.values[offset], call.values[offset + 1], call.values[offset + 2]};
+}
+
+/// @brief 数値引数の offset 番目から 4 つを 4 次元ベクトルにする。
+math::Vector4 V4At(const RenderCall& call, size_t offset)
+{
+    return {call.values[offset], call.values[offset + 1], call.values[offset + 2], call.values[offset + 3]};
+}
+
+/// @brief ページ読み出しの引数 (整数 = 開始位置、文字列 1 つ = 呼び出し側が持つ件数) が実際の件数と合うかを確かめる。
+/// @param[in] call 呼び出しの入力。HasPacket で形は確認済みであること。
+/// @param[in] count 実際の件数。
+/// @return 開始位置が [0, count] で、件数の文字列が count と一致すれば true。
+bool MatchesCountText(const RenderCall& call, size_t count)
+{
+    uint64_t expected = 0;
+    const std::string& countText = call.text[0];
+    const auto parsed = std::from_chars(countText.data(), countText.data() + countText.size(), expected);
+    return call.integer >= 0 && parsed.ec == std::errc{} && parsed.ptr == countText.data() + countText.size()
+        && expected == count && static_cast<uint64_t>(call.integer) <= count;
+}
+
+/// @brief Component の enabled を読み書きする。ビットフィールドでも使えるよう値を経由する。
+template<class Row> Status EnabledOf(Row& row, const RenderCall& call)
+{
+    bool enabled = row.enabled;
+    const Status status = Bool(enabled, call);
+    if (status == Status::OK && !call.read) {
+        row.enabled = enabled;
     }
     return status;
 }
@@ -262,13 +339,10 @@ bool ResolveSpriteAssignment(const std::string& textureReference, const std::str
 /// @brief InstancedMesh のサービス。Play 中だけの操作 (SET_TRANSFORM など) は契約の表の実行条件で制限される。
 Status RunInstancedMesh(const RenderCall& call)
 {
-    auto* row = call.target.GetComponent<InstancedMeshComponent>();
-    if (!row || IsPendingRemoval(call.target, ManagedNativeComponentKind::INSTANCED_MESH)) {
-        return Status::NOT_FOUND;
-    }
-    const Status checked = CheckSelector(call);
-    if (checked != Status::OK) {
-        return checked;
+    InstancedMeshComponent* row = nullptr;
+    const Status entered = Enter(call, ManagedNativeComponentKind::INSTANCED_MESH, row);
+    if (entered != Status::OK) {
+        return entered;
     }
     switch (static_cast<InstancedMeshSelector>(call.request.index)) {
     case InstancedMeshSelector::GET_ENABLED:
@@ -278,13 +352,9 @@ Status RunInstancedMesh(const RenderCall& call)
     case InstancedMeshSelector::SET_CAST_SHADOWS:
         return Bool(row->m_castShadows, call);
     case InstancedMeshSelector::GET_INSTANCE_COUNT: {
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
         const auto data = row->Snapshot();
         const auto isActive = [](const auto& placement) { return placement.active; };
-        call.out.integer = data ? std::count_if(data->placements.begin(), data->placements.end(), isActive) : 0;
-        return Status::OK;
+        return ReadInteger(call, data ? std::count_if(data->placements.begin(), data->placements.end(), isActive) : 0);
     }
     case InstancedMeshSelector::GET_SHARED_INSTANCES:
         if (!HasPacket(call, 0, 0)) {
@@ -307,10 +377,7 @@ Status RunInstancedMesh(const RenderCall& call)
         if (!HasPacket(call, 9, 0, true) || call.integer <= 0 || call.integer > INT32_MAX) {
             return Status::INVALID_ARGUMENT;
         }
-        call.out.integer = row->SetTransform(static_cast<uint32_t>(call.integer),
-            {call.values[0], call.values[1], call.values[2]},
-            {call.values[3], call.values[4], call.values[5]},
-            {call.values[6], call.values[7], call.values[8]});
+        call.out.integer = row->SetTransform(static_cast<uint32_t>(call.integer), V3At(call, 0), V3At(call, 3), V3At(call, 6));
         return Status::OK;
     case InstancedMeshSelector::REMOVE:
         if (!HasPacket(call, 0, 0, true) || call.integer <= 0 || call.integer > INT32_MAX) {
@@ -319,18 +386,12 @@ Status RunInstancedMesh(const RenderCall& call)
         call.out.integer = row->Remove(static_cast<uint32_t>(call.integer));
         return Status::OK;
     case InstancedMeshSelector::RESET_OVERRIDES:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        row->ResetOverrides();
-        return Status::OK;
+        return Command(call, [&] { row->ResetOverrides(); });
     case InstancedMeshSelector::ADD:
         if (!HasPacket(call, 9, 0)) {
             return Status::INVALID_ARGUMENT;
         }
-        call.out.integer = row->Add({call.values[0], call.values[1], call.values[2]},
-            {call.values[3], call.values[4], call.values[5]},
-            {call.values[6], call.values[7], call.values[8]});
+        call.out.integer = row->Add(V3At(call, 0), V3At(call, 3), V3At(call, 6));
         return Status::OK;
     default:
         return Status::INVALID_ARGUMENT;
@@ -341,13 +402,10 @@ Status RunInstancedMesh(const RenderCall& call)
 Status RunLineRenderer(const RenderCall& call)
 {
     // 対象に LineRendererComponent が付いていて削除予約中でないことと、selector の範囲を確かめる。
-    auto* row = call.target.GetComponent<LineRendererComponent>();
-    if (!row || IsPendingRemoval(call.target, ManagedNativeComponentKind::LINE_RENDERER)) {
-        return Status::NOT_FOUND;
-    }
-    const Status checked = CheckSelector(call);
-    if (checked != Status::OK) {
-        return checked;
+    LineRendererComponent* row = nullptr;
+    const Status entered = Enter(call, ManagedNativeComponentKind::LINE_RENDERER, row);
+    if (entered != Status::OK) {
+        return entered;
     }
     switch (static_cast<LineRendererSelector>(call.request.index)) {
     // 有効状態・色・幅・座標系の読み書き。
@@ -390,11 +448,7 @@ Status RunLineRenderer(const RenderCall& call)
         return Int(row->orderInLayer, call);
     // 点列の読み取り。
     case LineRendererSelector::GET_POSITION_COUNT:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.integer = static_cast<int64_t>(row->points.size());
-        return Status::OK;
+        return ReadInteger(call, static_cast<int64_t>(row->points.size()));
     case LineRendererSelector::GET_POSITION: {
         if (!HasPacket(call, 0, 0, true) || call.integer < 0 || static_cast<uint64_t>(call.integer) >= row->points.size()) {
             return Status::INVALID_ARGUMENT;
@@ -412,16 +466,13 @@ Status RunLineRenderer(const RenderCall& call)
         if (!HasPacket(call, 6, 0, true) || (call.integer != 0 && call.integer != 1)) {
             return Status::INVALID_ARGUMENT;
         }
-        call.out.integer = ScriptProxyFor<ScriptGameplayProxy>(call.view).SetLine(
-            {call.values[0], call.values[1], call.values[2]}, {call.values[3], call.values[4], call.values[5]}, call.integer != 0);
+        call.out.integer = ScriptProxyFor<ScriptGameplayProxy>(call.view).SetLine(V3At(call, 0), V3At(call, 3), call.integer != 0);
         return Status::OK;
     case LineRendererSelector::SET_COLORS:
         if (!HasPacket(call, 8, 0)) {
             return Status::INVALID_ARGUMENT;
         }
-        call.out.integer = ScriptProxyFor<ScriptGameplayProxy>(call.view).SetLineColors(
-            {call.values[0], call.values[1], call.values[2], call.values[3]},
-            {call.values[4], call.values[5], call.values[6], call.values[7]});
+        call.out.integer = ScriptProxyFor<ScriptGameplayProxy>(call.view).SetLineColors(V4At(call, 0), V4At(call, 4));
         return Status::OK;
     case LineRendererSelector::SET_WIDTHS:
         if (!HasPacket(call, 2, 0) || call.values[0] < 0 || call.values[1] < 0) {
@@ -431,14 +482,7 @@ Status RunLineRenderer(const RenderCall& call)
         return Status::OK;
     // 点列をページ単位で読む。呼び出し側が持つ点数と一致するときだけ受け付ける。
     case LineRendererSelector::GET_POSITION_PAGE: {
-        uint64_t count = 0;
-        if (!HasPacket(call, 0, 1, true) || call.integer < 0) {
-            return Status::INVALID_ARGUMENT;
-        }
-        const std::string& countText = call.text[0];
-        const auto parsed = std::from_chars(countText.data(), countText.data() + countText.size(), count);
-        if (parsed.ec != std::errc{} || parsed.ptr != countText.data() + countText.size() || count != row->points.size()
-            || static_cast<uint64_t>(call.integer) > count) {
+        if (!HasPacket(call, 0, 1, true) || !MatchesCountText(call, row->points.size())) {
             return Status::INVALID_ARGUMENT;
         }
         constexpr size_t POINTS_PER_PAGE = 42;
@@ -458,13 +502,10 @@ Status RunLineRenderer(const RenderCall& call)
 /// @brief SpriteRenderer のサービス。
 Status RunSpriteRenderer(const RenderCall& call)
 {
-    auto* row = call.target.GetComponent<SpriteRendererComponent>();
-    if (!row || IsPendingRemoval(call.target, ManagedNativeComponentKind::SPRITE_RENDERER)) {
-        return Status::NOT_FOUND;
-    }
-    const Status checked = CheckSelector(call);
-    if (checked != Status::OK) {
-        return checked;
+    SpriteRendererComponent* row = nullptr;
+    const Status entered = Enter(call, ManagedNativeComponentKind::SPRITE_RENDERER, row);
+    if (entered != Status::OK) {
+        return entered;
     }
     switch (static_cast<SpriteRendererSelector>(call.request.index)) {
     case SpriteRendererSelector::GET_ENABLED:
@@ -528,13 +569,10 @@ Status RunSpriteRenderer(const RenderCall& call)
 /// @brief SortingGroup のサービス。
 Status RunSortingGroup(const RenderCall& call)
 {
-    auto* row = call.target.GetComponent<SortingGroupComponent>();
-    if (!row || IsPendingRemoval(call.target, ManagedNativeComponentKind::SORTING_GROUP)) {
-        return Status::NOT_FOUND;
-    }
-    const Status checked = CheckSelector(call);
-    if (checked != Status::OK) {
-        return checked;
+    SortingGroupComponent* row = nullptr;
+    const Status entered = Enter(call, ManagedNativeComponentKind::SORTING_GROUP, row);
+    if (entered != Status::OK) {
+        return entered;
     }
     switch (static_cast<SortingGroupSelector>(call.request.index)) {
     case SortingGroupSelector::GET_ENABLED:
@@ -551,115 +589,97 @@ Status RunSortingGroup(const RenderCall& call)
     }
 }
 
+/// @brief TrailRenderer と MeshTrail に共通する selector (有効状態・持続時間・サンプリング・色・クリア・マテリアル) を処理する。
+/// @tparam Selector 呼び出し元の selector 列挙 (同名の GET_ENABLED などを持つこと)。
+/// @param[in] call 呼び出しの入力。
+/// @param[in,out] row 対象の Trail 系 Component。
+/// @param[in] proxy 対象に束縛済みの Script proxy。
+/// @param[out] status 処理した場合の結果。
+/// @return 共通の selector として処理したら true。false なら呼び出し元が続きを処理する。
+template<class Selector, class Row, class Proxy>
+bool RunTrailCommon(const RenderCall& call, Row& row, Proxy& proxy, Status& status)
+{
+    switch (static_cast<Selector>(call.request.index)) {
+    case Selector::GET_ENABLED:
+        status = ReadInteger(call, proxy.IsEnabled());
+        return true;
+    case Selector::SET_ENABLED:
+        if (!HasPacket(call, 1, 0, true) || (call.integer != 0 && call.integer != 1)
+            || (call.values[0] != 0 && call.values[0] != 1)) {
+            status = Status::INVALID_ARGUMENT;
+        } else {
+            proxy.SetEnabled(call.integer != 0, call.values[0] != 0);
+            status = Status::OK;
+        }
+        return true;
+    case Selector::GET_DURATION:
+        status = ReadValues(call, {row.duration});
+        return true;
+    case Selector::SET_DURATION:
+        status = WriteNonNegative(call, 1, [&] { proxy.SetDuration(call.values[0]); });
+        return true;
+    case Selector::CLEAR:
+        status = Command(call, [&] { proxy.Clear(); });
+        return true;
+    case Selector::GET_SAMPLING:
+        status = ReadValues(call, {row.sampleInterval, row.minVertexDist});
+        return true;
+    case Selector::SET_SAMPLING:
+        status = WriteNonNegative(call, 2, [&] { proxy.SetSampling(call.values[0], call.values[1]); });
+        return true;
+    case Selector::GET_COLORS:
+        status = ReadValues(call, {row.colorStart.x, row.colorStart.y, row.colorStart.z, row.colorStart.w,
+            row.colorEnd.x, row.colorEnd.y, row.colorEnd.z, row.colorEnd.w});
+        return true;
+    case Selector::SET_COLORS:
+        if (!HasPacket(call, 8, 0)) {
+            status = Status::INVALID_ARGUMENT;
+        } else {
+            proxy.SetColor(V4At(call, 0), V4At(call, 4));
+            status = Status::OK;
+        }
+        return true;
+    case Selector::GET_SHARED_MATERIAL:
+    case Selector::TRY_SET_SHARED_MATERIAL:
+        status = Material(row.materialPath, call);
+        return true;
+    default:
+        return false;
+    }
+}
+
 /// @brief TrailRenderer のサービス。書き込みは契約の表の実行条件により Play 中だけ。
 Status RunTrailRenderer(const RenderCall& call)
 {
     // 対象に TrailComponent が付いていて削除予約中でないことと、selector の範囲を確かめる。
-    auto* row = call.target.GetComponent<TrailComponent>();
-    if (!row || IsPendingRemoval(call.target, ManagedNativeComponentKind::TRAIL)) {
-        return Status::NOT_FOUND;
-    }
-    const Status checked = CheckSelector(call);
-    if (checked != Status::OK) {
-        return checked;
+    TrailComponent* row = nullptr;
+    const Status entered = Enter(call, ManagedNativeComponentKind::TRAIL, row);
+    if (entered != Status::OK) {
+        return entered;
     }
     auto proxy = ScriptProxyFor<ScriptTrailProxy>(call.view);
+    Status common = Status::OK;
+    if (RunTrailCommon<TrailRendererSelector>(call, *row, proxy, common)) {
+        return common;
+    }
     switch (static_cast<TrailRendererSelector>(call.request.index)) {
-    // 有効状態・持続時間・点数・クリア。
-    case TrailRendererSelector::GET_ENABLED:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.integer = proxy.IsEnabled();
-        return Status::OK;
-    case TrailRendererSelector::SET_ENABLED:
-        if (!HasPacket(call, 1, 0, true) || (call.integer != 0 && call.integer != 1)
-            || (call.values[0] != 0 && call.values[0] != 1)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        proxy.SetEnabled(call.integer != 0, call.values[0] != 0);
-        return Status::OK;
-    case TrailRendererSelector::GET_DURATION:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.values = {row->duration};
-        return Status::OK;
-    case TrailRendererSelector::SET_DURATION:
-        if (!HasPacket(call, 1, 0) || call.values[0] < 0) {
-            return Status::INVALID_ARGUMENT;
-        }
-        proxy.SetDuration(call.values[0]);
-        return Status::OK;
     case TrailRendererSelector::GET_POINT_COUNT:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.integer = proxy.GetPointCount();
-        return Status::OK;
-    case TrailRendererSelector::CLEAR:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        proxy.Clear();
-        return Status::OK;
+        return ReadInteger(call, proxy.GetPointCount());
     case TrailRendererSelector::CLEAR_ATTACH_BONE:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        proxy.ClearAttachBone();
-        return Status::OK;
-    // 最大点数・サンプリング間隔・幅・色。
+        return Command(call, [&] { proxy.ClearAttachBone(); });
+    // 最大点数・幅。
     case TrailRendererSelector::GET_MAX_POINTS:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.integer = row->maxPoints;
-        return Status::OK;
+        return ReadInteger(call, row->maxPoints);
     case TrailRendererSelector::SET_MAX_POINTS:
         if (!HasPacket(call, 0, 0, true) || call.integer < 2 || call.integer > (std::numeric_limits<int>::max)()) {
             return Status::INVALID_ARGUMENT;
         }
         proxy.SetMaxPoints(static_cast<int>(call.integer));
         return Status::OK;
-    case TrailRendererSelector::GET_SAMPLING:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.values = {row->sampleInterval, row->minVertexDist};
-        return Status::OK;
-    case TrailRendererSelector::SET_SAMPLING:
-        if (!HasPacket(call, 2, 0) || call.values[0] < 0 || call.values[1] < 0) {
-            return Status::INVALID_ARGUMENT;
-        }
-        proxy.SetSampling(call.values[0], call.values[1]);
-        return Status::OK;
     case TrailRendererSelector::GET_WIDTHS:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.values = {row->widthStart, row->widthEnd};
-        return Status::OK;
+        return ReadValues(call, {row->widthStart, row->widthEnd});
     case TrailRendererSelector::SET_WIDTHS:
-        if (!HasPacket(call, 2, 0) || call.values[0] < 0 || call.values[1] < 0) {
-            return Status::INVALID_ARGUMENT;
-        }
-        proxy.SetWidth(call.values[0], call.values[1]);
-        return Status::OK;
-    case TrailRendererSelector::GET_COLORS:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.values = {row->colorStart.x, row->colorStart.y, row->colorStart.z, row->colorStart.w,
-            row->colorEnd.x, row->colorEnd.y, row->colorEnd.z, row->colorEnd.w};
-        return Status::OK;
-    case TrailRendererSelector::SET_COLORS:
-        if (!HasPacket(call, 8, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        proxy.SetColor({call.values[0], call.values[1], call.values[2], call.values[3]},
-            {call.values[4], call.values[5], call.values[6], call.values[7]});
-        return Status::OK;
+        return WriteNonNegative(call, 2, [&] { proxy.SetWidth(call.values[0], call.values[1]); });
     // 補間・整列・UV・分割数の列挙値と整数値。
     case TrailRendererSelector::GET_WIDTH_EASING:
     case TrailRendererSelector::SET_WIDTH_EASING:
@@ -685,21 +705,14 @@ Status RunTrailRenderer(const RenderCall& call)
         if (!HasPacket(call, 3, 1) || call.text[0].empty()) {
             return Status::INVALID_ARGUMENT;
         }
-        proxy.SetAttachBone(call.text[0], {call.values[0], call.values[1], call.values[2]});
+        proxy.SetAttachBone(call.text[0], V3At(call, 0));
         return Status::OK;
-    // マテリアル・途切れ距離・UV。
-    case TrailRendererSelector::GET_SHARED_MATERIAL:
-    case TrailRendererSelector::TRY_SET_SHARED_MATERIAL:
-        return Material(row->materialPath, call);
+    // 途切れ距離・UV。
     case TrailRendererSelector::GET_BREAK_DISTANCE:
     case TrailRendererSelector::SET_BREAK_DISTANCE:
         return Float(row->breakDistance, call, 0);
     case TrailRendererSelector::GET_UV:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.values = {row->uvScrollSpeed, row->uvTiling};
-        return Status::OK;
+        return ReadValues(call, {row->uvScrollSpeed, row->uvTiling});
     case TrailRendererSelector::SET_UV:
         if (!HasPacket(call, 2, 0) || call.values[1] < 0) {
             return Status::INVALID_ARGUMENT;
@@ -716,100 +729,31 @@ Status RunTrailRenderer(const RenderCall& call)
 Status RunMeshTrail(const RenderCall& call)
 {
     // 対象に MeshTrailComponent が付いていて削除予約中でないことと、selector の範囲を確かめる。
-    auto* row = call.target.GetComponent<MeshTrailComponent>();
-    if (!row || IsPendingRemoval(call.target, ManagedNativeComponentKind::MESH_TRAIL)) {
-        return Status::NOT_FOUND;
-    }
-    const Status checked = CheckSelector(call);
-    if (checked != Status::OK) {
-        return checked;
+    MeshTrailComponent* row = nullptr;
+    const Status entered = Enter(call, ManagedNativeComponentKind::MESH_TRAIL, row);
+    if (entered != Status::OK) {
+        return entered;
     }
     auto proxy = ScriptProxyFor<ScriptMeshTrailProxy>(call.view);
+    Status common = Status::OK;
+    if (RunTrailCommon<MeshTrailSelector>(call, *row, proxy, common)) {
+        return common;
+    }
     switch (static_cast<MeshTrailSelector>(call.request.index)) {
-    // 有効状態・持続時間・サンプル数・クリア。
-    case MeshTrailSelector::GET_ENABLED:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.integer = proxy.IsEnabled();
-        return Status::OK;
-    case MeshTrailSelector::SET_ENABLED:
-        if (!HasPacket(call, 1, 0, true) || (call.integer != 0 && call.integer != 1)
-            || (call.values[0] != 0 && call.values[0] != 1)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        proxy.SetEnabled(call.integer != 0, call.values[0] != 0);
-        return Status::OK;
-    case MeshTrailSelector::GET_DURATION:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.values = {row->duration};
-        return Status::OK;
-    case MeshTrailSelector::SET_DURATION:
-        if (!HasPacket(call, 1, 0) || call.values[0] < 0) {
-            return Status::INVALID_ARGUMENT;
-        }
-        proxy.SetDuration(call.values[0]);
-        return Status::OK;
     case MeshTrailSelector::GET_SAMPLE_COUNT:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.integer = proxy.GetSampleCount();
-        return Status::OK;
-    case MeshTrailSelector::CLEAR:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        proxy.Clear();
-        return Status::OK;
+        return ReadInteger(call, proxy.GetSampleCount());
     case MeshTrailSelector::CLEAR_EXCLUDED_MESH_INDICES:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        proxy.ClearExcludedMeshIndices();
-        return Status::OK;
-    // 最大サンプル数・サンプリング間隔・色。
+        return Command(call, [&] { proxy.ClearExcludedMeshIndices(); });
+    // 最大サンプル数。
     case MeshTrailSelector::GET_MAX_SAMPLES:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.integer = row->maxSamples;
-        return Status::OK;
+        return ReadInteger(call, row->maxSamples);
     case MeshTrailSelector::SET_MAX_SAMPLES:
         if (!HasPacket(call, 0, 0, true) || call.integer < 1 || call.integer > (std::numeric_limits<int>::max)()) {
             return Status::INVALID_ARGUMENT;
         }
         proxy.SetMaxSamples(static_cast<int>(call.integer));
         return Status::OK;
-    case MeshTrailSelector::GET_SAMPLING:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.values = {row->sampleInterval, row->minVertexDist};
-        return Status::OK;
-    case MeshTrailSelector::SET_SAMPLING:
-        if (!HasPacket(call, 2, 0) || call.values[0] < 0 || call.values[1] < 0) {
-            return Status::INVALID_ARGUMENT;
-        }
-        proxy.SetSampling(call.values[0], call.values[1]);
-        return Status::OK;
-    case MeshTrailSelector::GET_COLORS:
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.values = {row->colorStart.x, row->colorStart.y, row->colorStart.z, row->colorStart.w,
-            row->colorEnd.x, row->colorEnd.y, row->colorEnd.z, row->colorEnd.w};
-        return Status::OK;
-    case MeshTrailSelector::SET_COLORS:
-        if (!HasPacket(call, 8, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        proxy.SetColor({call.values[0], call.values[1], call.values[2], call.values[3]},
-            {call.values[4], call.values[5], call.values[6], call.values[7]});
-        return Status::OK;
-    // 両面描画・除外メッシュ・マテリアル。
+    // 両面描画・除外メッシュ。
     case MeshTrailSelector::GET_DOUBLE_SIDED:
     case MeshTrailSelector::SET_DOUBLE_SIDED:
         return Bool(row->doubleSided, call);
@@ -819,9 +763,6 @@ Status RunMeshTrail(const RenderCall& call)
         }
         proxy.AddExcludedMeshIndex(static_cast<int>(call.integer));
         return Status::OK;
-    case MeshTrailSelector::GET_SHARED_MATERIAL:
-    case MeshTrailSelector::TRY_SET_SHARED_MATERIAL:
-        return Material(row->materialPath, call);
     default:
         return Status::INVALID_ARGUMENT;
     }
@@ -830,24 +771,15 @@ Status RunMeshTrail(const RenderCall& call)
 /// @brief SkinnedMeshRenderer のサービス。
 Status RunSkinnedMeshRenderer(const RenderCall& call)
 {
-    auto* skin = call.target.GetComponent<SkinnedMeshRenderer>();
-    if (!skin || IsPendingRemoval(call.target, ManagedNativeComponentKind::SKINNED_MESH_RENDERER)) {
-        return Status::NOT_FOUND;
-    }
-    const Status checked = CheckSelector(call);
-    if (checked != Status::OK) {
-        return checked;
+    SkinnedMeshRenderer* skin = nullptr;
+    const Status entered = Enter(call, ManagedNativeComponentKind::SKINNED_MESH_RENDERER, skin);
+    if (entered != Status::OK) {
+        return entered;
     }
     switch (static_cast<SkinnedMeshRendererSelector>(call.request.index)) {
     case SkinnedMeshRendererSelector::GET_ENABLED:
-    case SkinnedMeshRendererSelector::SET_ENABLED: {
-        bool enabled = skin->enabled;
-        const Status status = Bool(enabled, call);
-        if (status == Status::OK && !call.read) {
-            skin->enabled = enabled;
-        }
-        return status;
-    }
+    case SkinnedMeshRendererSelector::SET_ENABLED:
+        return EnabledOf(*skin, call);
     case SkinnedMeshRendererSelector::GET_CAST_SHADOWS:
     case SkinnedMeshRendererSelector::SET_CAST_SHADOWS:
         return Bool(skin->castShadows, call);
@@ -904,14 +836,7 @@ Status ReadMeshGeometry(const RenderCall& call, MeshRenderer& mesh)
         call.out.integer = static_cast<int64_t>(count);
         return Status::OK;
     }
-    uint64_t expected = 0;
-    if (!HasPacket(call, 0, 1, true) || call.integer < 0) {
-        return Status::INVALID_ARGUMENT;
-    }
-    const std::string& countText = call.text[0];
-    const auto parsed = std::from_chars(countText.data(), countText.data() + countText.size(), expected);
-    if (parsed.ec != std::errc{} || parsed.ptr != countText.data() + countText.size() || expected != count
-        || static_cast<uint64_t>(call.integer) > count) {
+    if (!HasPacket(call, 0, 1, true) || !MatchesCountText(call, count)) {
         return Status::INVALID_ARGUMENT;
     }
     constexpr size_t VERTICES_PER_PAGE = 8;
@@ -957,14 +882,8 @@ Status RunMeshSelector(const RenderCall& call, MeshRenderer& mesh)
 {
     switch (static_cast<MeshRendererSelector>(call.request.index)) {
     case MeshRendererSelector::GET_ENABLED:
-    case MeshRendererSelector::SET_ENABLED: {
-        bool enabled = mesh.enabled;
-        const Status status = Bool(enabled, call);
-        if (status == Status::OK && !call.read) {
-            mesh.enabled = enabled;
-        }
-        return status;
-    }
+    case MeshRendererSelector::SET_ENABLED:
+        return EnabledOf(mesh, call);
     case MeshRendererSelector::GET_CAST_SHADOWS:
     case MeshRendererSelector::SET_CAST_SHADOWS:
         return Bool(mesh.castShadows, call);
@@ -1018,13 +937,10 @@ Status RunMeshRenderer(const RenderCall& call)
 {
     auto* const ownerScene = call.target.GetScene();
     const auto ownerId = call.target.GetID();
-    auto* mesh = call.target.GetComponent<MeshRenderer>();
-    if (!mesh || IsPendingRemoval(call.target, ManagedNativeComponentKind::MESH_RENDERER)) {
-        return Status::NOT_FOUND;
-    }
-    const Status checked = CheckSelector(call);
-    if (checked != Status::OK) {
-        return checked;
+    MeshRenderer* mesh = nullptr;
+    const Status entered = Enter(call, ManagedNativeComponentKind::MESH_RENDERER, mesh);
+    if (entered != Status::OK) {
+        return entered;
     }
     const Status status = RunMeshSelector(call, *mesh);
     if (status == Status::OK && !call.read) {

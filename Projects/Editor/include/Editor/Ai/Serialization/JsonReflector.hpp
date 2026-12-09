@@ -105,67 +105,37 @@ public:
     }
     void ListField(const char* name, std::vector<float>& values) override
     {
-        JsonValue array = JsonValue::MakeArray();
-        for (float value : values) {
-            array.Push(JsonValue(static_cast<double>(value)));
-        }
-        Store(PersistentKey(name), std::move(array));
+        StoreList(name, values, [](float value) { return JsonValue(static_cast<double>(value)); });
     }
     void ListField(const char* name, std::vector<int>& values) override
     {
-        JsonValue array = JsonValue::MakeArray();
-        for (int value : values) {
-            array.Push(JsonValue(value));
-        }
-        Store(PersistentKey(name), std::move(array));
+        StoreList(name, values, [](int value) { return JsonValue(value); });
     }
     void ListField(const char* name, std::vector<bool>& values) override
     {
-        JsonValue array = JsonValue::MakeArray();
-        for (bool value : values) {
-            array.Push(JsonValue(value));
-        }
-        Store(PersistentKey(name), std::move(array));
+        StoreList(name, values, [](bool value) { return JsonValue(value); });
     }
     void ListField(const char* name, std::vector<std::string>& values) override
     {
-        JsonValue array = JsonValue::MakeArray();
-        for (const auto& value : values) {
-            array.Push(JsonValue(value));
-        }
-        Store(PersistentKey(name), std::move(array));
+        StoreList(name, values, [](const std::string& value) { return JsonValue(value); });
     }
     void ListField(const char* name, std::vector<math::Vector2>& values) override
     {
-        JsonValue array = JsonValue::MakeArray();
-        for (const auto& value : values) {
-            array.Push(MakeVec({ value.x, value.y }));
-        }
-        Store(PersistentKey(name), std::move(array));
+        StoreList(name, values, [](const math::Vector2& value) { return MakeVec({ value.x, value.y }); });
     }
     void ListField(const char* name, std::vector<math::Vector3>& values) override
     {
-        JsonValue array = JsonValue::MakeArray();
-        for (const auto& value : values) {
-            array.Push(MakeVec({ value.x, value.y, value.z }));
-        }
-        Store(PersistentKey(name), std::move(array));
+        StoreList(name, values, [](const math::Vector3& value) { return MakeVec({ value.x, value.y, value.z }); });
     }
     void ListField(const char* name, std::vector<math::Vector4>& values) override
     {
-        JsonValue array = JsonValue::MakeArray();
-        for (const auto& value : values) {
-            array.Push(MakeVec({ value.x, value.y, value.z, value.w }));
-        }
-        Store(PersistentKey(name), std::move(array));
+        StoreList(name, values, [](const math::Vector4& value) { return MakeVec({ value.x, value.y, value.z, value.w }); });
     }
     void ListField(const char* name, std::vector<scene::EntityRef>& values) override
     {
-        JsonValue array = JsonValue::MakeArray();
-        for (const auto& value : values) {
-            array.Push(value.guid.empty() ? ResolveEntity(value.id) : ResolveObject({value.guid, value.id, value.sceneGeneration}));
-        }
-        Store(PersistentKey(name), std::move(array));
+        StoreList(name, values, [this](const scene::EntityRef& value) {
+            return value.guid.empty() ? ResolveEntity(value.id) : ResolveObject({value.guid, value.id, value.sceneGeneration});
+        });
     }
     void AssetListField(const char* name,
                         std::vector<scene::ScriptAssetReference>& values,
@@ -272,6 +242,19 @@ public:
     /// @}
 
 private:
+    /// @brief 一覧の各要素を convert で JSON 値へ変えて、配列として現在のオブジェクトへ格納する。
+    /// @param[in] name 項目名。
+    /// @param[in] values 変換する要素。
+    /// @param[in] convert 要素 1 つを JSON 値へ変える関数。
+    template<typename Container, typename Convert>
+    void StoreList(const char* name, const Container& values, Convert&& convert)
+    {
+        JsonValue array = JsonValue::MakeArray();
+        for (const auto& value : values) {
+            array.Push(convert(value));
+        }
+        Store(PersistentKey(name), std::move(array));
+    }
     /// @brief オブジェクト参照を JSON 値へ変換する。
     /// @param[in] reference 変換する参照。
     /// @return GUID が空なら null。resolver があればその結果。なければ guid と unverified / missing の状態を持つオブジェクト。
@@ -859,112 +842,35 @@ public:
 
     void Field(const char* name, float& v) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        if (m_value.IsNumber()) {
-            v = static_cast<float>(m_value.AsNumber());
-            m_applied = true;
-        } else {
-            TypeError("number");
-        }
+        WriteChecked(name, "number", &JsonValue::IsNumber, [&](const JsonValue& json) { v = static_cast<float>(json.AsNumber()); });
     }
     void Field(const char* name, int& v) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        if (m_value.IsNumber()) {
-            v = m_value.AsInt();
-            m_applied = true;
-        } else {
-            TypeError("number");
-        }
+        WriteChecked(name, "number", &JsonValue::IsNumber, [&](const JsonValue& json) { v = json.AsInt(); });
     }
     void Field(const char* name, bool& v) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        if (m_value.IsBool()) {
-            v = m_value.AsBool();
-            m_applied = true;
-        } else {
-            TypeError("boolean");
-        }
+        WriteChecked(name, "boolean", &JsonValue::IsBool, [&](const JsonValue& json) { v = json.AsBool(); });
     }
     void Field(const char* name, math::Vector2& v) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        float c[4];
-        if (ReadNumbers(2, c)) {
-            v.x = c[0];
-            v.y = c[1];
-            m_applied = true;
-        } else {
-            TypeError("array[2]");
-        }
+        WriteVector(name, 2, [&](const float* c) { v.x = c[0]; v.y = c[1]; });
     }
     void Field(const char* name, math::Vector3& v) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        float c[4];
-        if (ReadNumbers(3, c)) {
-            v.x = c[0];
-            v.y = c[1];
-            v.z = c[2];
-            m_applied = true;
-        } else {
-            TypeError("array[3]");
-        }
+        WriteVector(name, 3, [&](const float* c) { v.x = c[0]; v.y = c[1]; v.z = c[2]; });
     }
     void Field(const char* name, math::Vector4& v) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        float c[4];
-        if (ReadNumbers(4, c)) {
-            v.x = c[0];
-            v.y = c[1];
-            v.z = c[2];
-            v.w = c[3];
-            m_applied = true;
-        } else {
-            TypeError("array[4]");
-        }
+        WriteVector(name, 4, [&](const float* c) { v.x = c[0]; v.y = c[1]; v.z = c[2]; v.w = c[3]; });
     }
     void Field(const char* name, std::string& v) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        if (m_value.IsString()) {
-            v = m_value.AsString();
-            m_applied = true;
-        } else {
-            TypeError("string");
-        }
+        WriteChecked(name, "string", &JsonValue::IsString, [&](const JsonValue& json) { v = json.AsString(); });
     }
     void Field(const char* name, math::Quaternion& v) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        float c[4];
-        if (ReadNumbers(4, c)) {
-            v.x = c[0];
-            v.y = c[1];
-            v.z = c[2];
-            v.w = c[3];
-            m_applied = true;
-        } else {
-            TypeError("array[4]");
-        }
+        WriteVector(name, 4, [&](const float* c) { v.x = c[0]; v.y = c[1]; v.z = c[2]; v.w = c[3]; });
     }
     void AssetField(const char* name,
                     scene::ScriptAssetReference& value,
@@ -973,176 +879,97 @@ public:
         if (!Match(name)) {
             return;
         }
-        if (m_value.IsString()) {
-            value.SetPath(m_value.AsString());
+        if (ReadAssetReference(m_value, value)) {
             m_applied = true;
-            return;
-        }
-        if (!m_value.IsObject()) {
+        } else {
             TypeError("asset path string or {guid,path}");
-            return;
         }
-        bool suppliedGuid = false;
-        if (const JsonValue* guid = m_value.Find("guid"); guid && guid->IsString()) {
-            value.guid = guid->AsString();
-            suppliedGuid = true;
-        }
-        if (const JsonValue* path = m_value.Find("path"); path && path->IsString()) {
-            if (suppliedGuid) {
-                value.path = path->AsString();
-            } else {
-                value.SetPath(path->AsString());
-            }
-        }
-        m_applied = true;
     }
     void ListField(const char* name, std::vector<float>& values) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        if (!ReadNumberList(values)) {
-            TypeError("number array");
-        }
+        WriteList(name, values, "number array", [](const JsonValue& item, float& out) {
+            if (!item.IsNumber()) {
+                return false;
+            }
+            out = static_cast<float>(item.AsNumber());
+            return true;
+        });
     }
     void ListField(const char* name, std::vector<int>& values) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        if (!ReadIntegerList(values)) {
-            TypeError("integer array");
-        }
+        WriteList(name, values, "integer array", [](const JsonValue& item, int& out) {
+            out = item.IsNumber() ? item.AsInt() : 0;
+            return item.IsNumber();
+        });
     }
     void ListField(const char* name, std::vector<bool>& values) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        if (!m_value.IsArray()) {
-            TypeError("boolean array");
-            return;
-        }
-        std::vector<bool> result;
-        for (const auto& item : m_value.AsArray()) {
-            if (!item.IsBool()) {
-                TypeError("boolean array");
-                return;
-            }
-            result.push_back(item.AsBool());
-        }
-        values = std::move(result);
-        m_applied = true;
+        WriteList(name, values, "boolean array", [](const JsonValue& item, bool& out) {
+            out = item.IsBool() && item.AsBool();
+            return item.IsBool();
+        });
     }
     void ListField(const char* name, std::vector<std::string>& values) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        if (!m_value.IsArray()) {
-            TypeError("string array");
-            return;
-        }
-        std::vector<std::string> result;
-        for (const auto& item : m_value.AsArray()) {
-            if (!item.IsString()) {
-                TypeError("string array");
-                return;
+        WriteList(name, values, "string array", [](const JsonValue& item, std::string& out) {
+            if (item.IsString()) {
+                out = item.AsString();
             }
-            result.push_back(item.AsString());
-        }
-        values = std::move(result);
-        m_applied = true;
+            return item.IsString();
+        });
     }
     void ListField(const char* name, std::vector<math::Vector2>& values) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        if (!ReadVectorList(values, 2)) {
-            TypeError("vector2 array");
-        }
+        WriteList(name, values, "vector2 array", [](const JsonValue& item, math::Vector2& out) {
+            float c[4];
+            if (!ReadNumbersFrom(item, 2, c)) {
+                return false;
+            }
+            out = { c[0], c[1] };
+            return true;
+        });
     }
     void ListField(const char* name, std::vector<math::Vector3>& values) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        if (!ReadVectorList(values, 3)) {
-            TypeError("vector3 array");
-        }
+        WriteList(name, values, "vector3 array", [](const JsonValue& item, math::Vector3& out) {
+            float c[4];
+            if (!ReadNumbersFrom(item, 3, c)) {
+                return false;
+            }
+            out = { c[0], c[1], c[2] };
+            return true;
+        });
     }
     void ListField(const char* name, std::vector<math::Vector4>& values) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        if (!ReadVectorList(values, 4)) {
-            TypeError("vector4 array");
-        }
+        WriteList(name, values, "vector4 array", [](const JsonValue& item, math::Vector4& out) {
+            float c[4];
+            if (!ReadNumbersFrom(item, 4, c)) {
+                return false;
+            }
+            out = { c[0], c[1], c[2], c[3] };
+            return true;
+        });
     }
     void ListField(const char* name, std::vector<scene::EntityRef>& values) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        if (!m_value.IsArray()) {
-            TypeError("entity reference array");
-            return;
-        }
-        std::vector<scene::EntityRef> result;
-        for (const auto& item : m_value.AsArray()) {
+        WriteList(name, values, "entity reference array", [](const JsonValue& item, scene::EntityRef& out) {
             if (!item.IsArray() || item.AsArray().size() < 2 ||
                 !item.AsArray()[0].IsNumber() || !item.AsArray()[1].IsNumber()) {
-                TypeError("entity reference array");
-                return;
+                return false;
             }
-            scene::EntityRef value;
-            value.id.index = static_cast<uint32_t>(item.AsArray()[0].AsNumber());
-            value.id.generation = static_cast<uint32_t>(item.AsArray()[1].AsNumber());
-            result.push_back(value);
-        }
-        values = std::move(result);
-        m_applied = true;
+            out.id.index = static_cast<uint32_t>(item.AsArray()[0].AsNumber());
+            out.id.generation = static_cast<uint32_t>(item.AsArray()[1].AsNumber());
+            return true;
+        });
     }
     void AssetListField(const char* name,
                         std::vector<scene::ScriptAssetReference>& values,
                         scene::ScriptAssetType) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        if (!m_value.IsArray()) {
-            TypeError("asset array");
-            return;
-        }
-        std::vector<scene::ScriptAssetReference> result;
-        for (const auto& item : m_value.AsArray()) {
-            scene::ScriptAssetReference asset;
-            if (item.IsString()) {
-                asset.SetPath(item.AsString());
-            } else if (item.IsObject()) {
-                bool suppliedGuid = false;
-                if (const JsonValue* guid = item.Find("guid"); guid && guid->IsString())
-                {
-                    asset.guid = guid->AsString();
-                    suppliedGuid = true;
-                }
-                if (const JsonValue* path = item.Find("path"); path && path->IsString()) {
-                    if (suppliedGuid) {
-                        asset.path = path->AsString();
-                    } else {
-                        asset.SetPath(path->AsString());
-                    }
-                }
-            } else {
-                TypeError("asset array");
-                return;
-            }
-            result.push_back(std::move(asset));
-        }
-        values = std::move(result);
-        m_applied = true;
+        WriteList(name, values, "asset array", [](const JsonValue& item, scene::ScriptAssetReference& out) {
+            return ReadAssetReference(item, out);
+        });
     }
     /// @note ObjectField は基底の既定実装 (BeginObject → Reflect → EndObject) に委ねる。
 
@@ -1196,42 +1023,21 @@ public:
 
     void FloatRange(const char* name, float& v, float min, float max) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        if (m_value.IsNumber()) {
-            v = std::clamp(static_cast<float>(m_value.AsNumber()), min, max);
-            m_applied = true;
-        } else {
-            TypeError("number");
-        }
+        WriteChecked(name, "number", &JsonValue::IsNumber,
+                     [&](const JsonValue& json) { v = std::clamp(static_cast<float>(json.AsNumber()), min, max); });
     }
 
     void IntRange(const char* name, int& v, int min, int max) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        if (m_value.IsNumber()) {
-            v = std::clamp(m_value.AsInt(), min, max);
-            m_applied = true;
-        } else {
-            TypeError("number");
-        }
+        WriteChecked(name, "number", &JsonValue::IsNumber,
+                     [&](const JsonValue& json) { v = std::clamp(json.AsInt(), min, max); });
     }
 
     void Enum(const char* name, int& v, std::span<const char* const> labels) override
     {
-        if (!Match(name)) {
-            return;
-        }
-        if (m_value.IsNumber()) {
-            const int maxValue = labels.empty() ? 0 : static_cast<int>(labels.size() - 1);
-            v = std::clamp(m_value.AsInt(), 0, maxValue);
-            m_applied = true;
-        } else {
-            TypeError("number");
-        }
+        const int maxValue = labels.empty() ? 0 : static_cast<int>(labels.size() - 1);
+        WriteChecked(name, "number", &JsonValue::IsNumber,
+                     [&](const JsonValue& json) { v = std::clamp(json.AsInt(), 0, maxValue); });
     }
     /// @}
 
@@ -1293,106 +1099,95 @@ private:
 
     std::vector<std::string> m_segmentStack; ///< 入れ子へ入る前の対象パスの積み上げ。
 
-    /// @brief 値を数値の配列として読む。
-    /// @param[out] values 読んだ数値。
-    /// @return 値が配列で読めたなら true。
-    bool ReadNumberList(std::vector<float>& values)
+    /// @brief 項目名が対象と一致したとき、値の型を is で確かめて assign で書き込む。型が違えば TypeError。
+    /// @param[in] name 走査中の項目名。
+    /// @param[in] expected 型違いのエラーに載せる期待型の説明。
+    /// @param[in] is m_value の型を確かめる JsonValue のメンバー関数。
+    /// @param[in] assign 型が合った値を受けて項目へ代入する関数。
+    template<typename Assign>
+    void WriteChecked(const char* name, const char* expected, bool (JsonValue::*is)() const, Assign&& assign)
     {
-        if (!m_value.IsArray()) {
-            return false;
+        if (!Match(name)) {
+            return;
         }
-        std::vector<float> result;
-        for (const auto& item : m_value.AsArray()) {
-            if (!item.IsNumber()) {
-                return false;
-            }
-            result.push_back(static_cast<float>(item.AsNumber()));
+        if ((m_value.*is)()) {
+            assign(m_value);
+            m_applied = true;
+        } else {
+            TypeError(expected);
         }
-        values = std::move(result);
-        m_applied = true;
-        return true;
     }
 
-    /// @brief 値を整数の配列として読む。
-    /// @param[out] values 読んだ整数。
-    /// @return 値が配列で読めたなら true。
-    bool ReadIntegerList(std::vector<int>& values)
+    /// @brief 項目名が対象と一致したとき、値を count 成分の数値配列として読んで assign へ渡す。
+    /// @param[in] count 成分数 (2 から 4)。
+    /// @param[in] assign 読んだ成分 (先頭 count 個) を項目へ代入する関数。
+    template<typename Assign>
+    void WriteVector(const char* name, int count, Assign&& assign)
     {
-        if (!m_value.IsArray()) {
-            return false;
+        if (!Match(name)) {
+            return;
         }
-        std::vector<int> result;
-        for (const auto& item : m_value.AsArray()) {
-            if (!item.IsNumber()) {
-                return false;
-            }
-            result.push_back(item.AsInt());
+        float components[4];
+        if (ReadNumbers(count, components)) {
+            assign(components);
+            m_applied = true;
+        } else {
+            static constexpr const char* EXPECTED[] = { "array[2]", "array[3]", "array[4]" };
+            TypeError(EXPECTED[count - 2]);
         }
-        values = std::move(result);
-        m_applied = true;
-        return true;
     }
 
-    /// @brief 値を 2 成分ベクトルの配列として読む。
-    /// @param[out] values 読んだベクトル。
-    /// @return 値が配列で読めたなら true。
-    bool ReadVectorList(std::vector<math::Vector2>& values, int)
+    /// @brief 項目名が対象と一致したとき、値を配列として 1 要素ずつ read で読み、全要素が読めたときだけ values を置き換える。
+    /// @param[in] expected 型違いのエラーに載せる期待型の説明。
+    /// @param[in] read (要素の JSON 値, 出力先の要素) を受けて、読めたなら true を返す関数。
+    template<typename Value, typename Read>
+    void WriteList(const char* name, std::vector<Value>& values, const char* expected, Read&& read)
     {
-        if (!m_value.IsArray()) {
-            return false;
+        if (!Match(name)) {
+            return;
         }
-        std::vector<math::Vector2> result;
+        if (!m_value.IsArray()) {
+            TypeError(expected);
+            return;
+        }
+        std::vector<Value> result;
         for (const auto& item : m_value.AsArray()) {
-            float components[4];
-            if (!ReadNumbersFrom(item, 2, components)) {
-                return false;
+            Value element{};
+            if (!read(item, element)) {
+                TypeError(expected);
+                return;
             }
-            result.push_back({ components[0], components[1] });
+            result.push_back(std::move(element));
         }
         values = std::move(result);
         m_applied = true;
-        return true;
     }
 
-    /// @brief 値を 3 成分ベクトルの配列として読む。
-    /// @param[out] values 読んだベクトル。
-    /// @return 値が配列で読めたなら true。
-    bool ReadVectorList(std::vector<math::Vector3>& values, int)
+    /// @brief アセット参照を JSON (パス文字列、または {guid, path}) から読む。guid だけ・path だけの指定は渡された項目のみ更新する。
+    /// @param[in] source 読む JSON 値。
+    /// @param[in,out] asset 更新する参照。文字列でもオブジェクトでもなければ変更しない。
+    /// @return 読めたら true。
+    static bool ReadAssetReference(const JsonValue& source, scene::ScriptAssetReference& asset)
     {
-        if (!m_value.IsArray()) {
+        if (source.IsString()) {
+            asset.SetPath(source.AsString());
+            return true;
+        }
+        if (!source.IsObject()) {
             return false;
         }
-        std::vector<math::Vector3> result;
-        for (const auto& item : m_value.AsArray()) {
-            float components[4];
-            if (!ReadNumbersFrom(item, 3, components)) {
-                return false;
+        bool suppliedGuid = false;
+        if (const JsonValue* guid = source.Find("guid"); guid && guid->IsString()) {
+            asset.guid = guid->AsString();
+            suppliedGuid = true;
+        }
+        if (const JsonValue* path = source.Find("path"); path && path->IsString()) {
+            if (suppliedGuid) {
+                asset.path = path->AsString();
+            } else {
+                asset.SetPath(path->AsString());
             }
-            result.push_back({ components[0], components[1], components[2] });
         }
-        values = std::move(result);
-        m_applied = true;
-        return true;
-    }
-
-    /// @brief 値を 4 成分ベクトルの配列として読む。
-    /// @param[out] values 読んだベクトル。
-    /// @return 値が配列で読めたなら true。
-    bool ReadVectorList(std::vector<math::Vector4>& values, int)
-    {
-        if (!m_value.IsArray()) {
-            return false;
-        }
-        std::vector<math::Vector4> result;
-        for (const auto& item : m_value.AsArray()) {
-            float components[4];
-            if (!ReadNumbersFrom(item, 4, components)) {
-                return false;
-            }
-            result.push_back({ components[0], components[1], components[2], components[3] });
-        }
-        values = std::move(result);
-        m_applied = true;
         return true;
     }
 

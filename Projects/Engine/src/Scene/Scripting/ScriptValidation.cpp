@@ -44,19 +44,11 @@ ScriptRequirementIssue MakeIssue(GameObject& go, const Script& script,
     return issue;
 }
 
-class RequirementReflector final : public IReflector {
+class RequirementReflector final : public NullReflector {
 public:
     RequirementReflector(GameObject& go, const Script& script,
                          std::vector<ScriptRequirementIssue>& issues)
         : m_go(go), m_script(script), m_issues(issues) {}
-    void Field(const char*, float&) override {}
-    void Field(const char*, int&) override {}
-    void Field(const char*, bool&) override {}
-    void Field(const char*, math::Vector2&) override {}
-    void Field(const char*, math::Vector3&) override {}
-    void Field(const char*, math::Vector4&) override {}
-    void Field(const char*, math::Quaternion&) override {}
-    void Field(const char*, std::string&) override {}
     void BeginObject(const char* name) override { m_scope.emplace_back(PersistentKey(name)); }
     void EndObject() override
     {

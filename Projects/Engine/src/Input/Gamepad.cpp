@@ -131,6 +131,17 @@ bool IsValidPad(int pad)
     return pad >= 0 && pad < Gamepad::MAX_PADS;
 }
 
+/// @brief pad と button が有効ならそのパッドの状態を返す。どちらかが範囲外なら nullptr。
+/// @param[in] button 判定するボタン。COUNT 以上は無効。
+/// @param[in] pad パッド番号。
+const PadState* FindPadForButton(GamepadButton button, int pad)
+{
+    if (!IsValidPad(pad) || button >= GamepadButton::COUNT) {
+        return nullptr;
+    }
+    return &Ctx().pads[static_cast<size_t>(pad)];
+}
+
 } // namespace
 
 void Gamepad::Update()
@@ -240,30 +251,22 @@ int Gamepad::GetFirstConnectedPad()
 
 bool Gamepad::ButtonHeld(GamepadButton button, int pad)
 {
-    if (!IsValidPad(pad) || button >= GamepadButton::COUNT) {
-        return false;
-    }
-    return Ctx().pads[static_cast<size_t>(pad)].current[static_cast<size_t>(button)];
+    const PadState* state = FindPadForButton(button, pad);
+    return state && state->current[static_cast<size_t>(button)];
 }
 
 bool Gamepad::ButtonDown(GamepadButton button, int pad)
 {
-    if (!IsValidPad(pad) || button >= GamepadButton::COUNT) {
-        return false;
-    }
-    const PadState& state = Ctx().pads[static_cast<size_t>(pad)];
+    const PadState* state = FindPadForButton(button, pad);
     const size_t    index = static_cast<size_t>(button);
-    return state.current[index] && !state.previous[index];
+    return state && state->current[index] && !state->previous[index];
 }
 
 bool Gamepad::ButtonUp(GamepadButton button, int pad)
 {
-    if (!IsValidPad(pad) || button >= GamepadButton::COUNT) {
-        return false;
-    }
-    const PadState& state = Ctx().pads[static_cast<size_t>(pad)];
+    const PadState* state = FindPadForButton(button, pad);
     const size_t    index = static_cast<size_t>(button);
-    return !state.current[index] && state.previous[index];
+    return state && !state->current[index] && state->previous[index];
 }
 
 float Gamepad::Axis(GamepadAxis axis, int pad)
@@ -331,94 +334,62 @@ void Gamepad::StopAllVibration()
 
 /// @name 文字列化
 
+namespace {
+
+/// 列挙値の並び (GamepadButton) と同じ順の表示名。
+constexpr std::array<const char*, static_cast<size_t>(GamepadButton::COUNT)> BUTTON_NAMES = {
+    "A", "B", "X", "Y",
+    "DPadUp", "DPadDown", "DPadLeft", "DPadRight",
+    "LeftShoulder", "RightShoulder", "LeftStick", "RightStick",
+    "Start", "Back", "LeftTrigger", "RightTrigger",
+};
+
+/// 列挙値の並び (GamepadAxis) と同じ順の表示名。
+constexpr std::array<const char*, static_cast<size_t>(GamepadAxis::COUNT)> AXIS_NAMES = {
+    "LeftStickX", "LeftStickY", "RightStickX", "RightStickY", "LeftTrigger", "RightTrigger",
+};
+
+/// @brief 名前表から name に一致する列挙値を探す。
+/// @param[in] names 列挙値の並びと同じ順の名前表。
+/// @param[in] name 探す名前。nullptr なら false。
+/// @param[out] out 見つかった列挙値。
+template<typename Enum, size_t N>
+bool ParseByName(const std::array<const char*, N>& names, const char* name, Enum& out)
+{
+    if (!name) {
+        return false;
+    }
+    for (size_t index = 0; index < N; ++index) {
+        if (std::strcmp(name, names[index]) == 0) {
+            out = static_cast<Enum>(index);
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 const char* ToString(GamepadButton button) noexcept
 {
-    switch (button) {
-    case GamepadButton::A:
-        return "A";
-    case GamepadButton::B:
-        return "B";
-    case GamepadButton::X:
-        return "X";
-    case GamepadButton::Y:
-        return "Y";
-    case GamepadButton::DPAD_UP:
-        return "DPadUp";
-    case GamepadButton::DPAD_DOWN:
-        return "DPadDown";
-    case GamepadButton::DPAD_LEFT:
-        return "DPadLeft";
-    case GamepadButton::DPAD_RIGHT:
-        return "DPadRight";
-    case GamepadButton::LEFT_SHOULDER:
-        return "LeftShoulder";
-    case GamepadButton::RIGHT_SHOULDER:
-        return "RightShoulder";
-    case GamepadButton::LEFT_STICK:
-        return "LeftStick";
-    case GamepadButton::RIGHT_STICK:
-        return "RightStick";
-    case GamepadButton::START:
-        return "Start";
-    case GamepadButton::BACK:
-        return "Back";
-    case GamepadButton::LEFT_TRIGGER:
-        return "LeftTrigger";
-    case GamepadButton::RIGHT_TRIGGER:
-        return "RightTrigger";
-    default:
-        return "None";
-    }
+    const size_t index = static_cast<size_t>(button);
+    return index < BUTTON_NAMES.size() ? BUTTON_NAMES[index] : "None";
 }
 
 const char* ToString(GamepadAxis axis) noexcept
 {
-    switch (axis) {
-    case GamepadAxis::LEFT_STICK_X:
-        return "LeftStickX";
-    case GamepadAxis::LEFT_STICK_Y:
-        return "LeftStickY";
-    case GamepadAxis::RIGHT_STICK_X:
-        return "RightStickX";
-    case GamepadAxis::RIGHT_STICK_Y:
-        return "RightStickY";
-    case GamepadAxis::LEFT_TRIGGER:
-        return "LeftTrigger";
-    case GamepadAxis::RIGHT_TRIGGER:
-        return "RightTrigger";
-    default:
-        return "None";
-    }
+    const size_t index = static_cast<size_t>(axis);
+    return index < AXIS_NAMES.size() ? AXIS_NAMES[index] : "None";
 }
 
 bool ParseGamepadButton(const char* name, GamepadButton& out) noexcept
 {
-    if (!name) {
-        return false;
-    }
-    for (uint16_t index = 0; index < static_cast<uint16_t>(GamepadButton::COUNT); ++index) {
-        const auto button = static_cast<GamepadButton>(index);
-        if (std::strcmp(name, ToString(button)) == 0) {
-            out = button;
-            return true;
-        }
-    }
-    return false;
+    return ParseByName(BUTTON_NAMES, name, out);
 }
 
 bool ParseGamepadAxis(const char* name, GamepadAxis& out) noexcept
 {
-    if (!name) {
-        return false;
-    }
-    for (uint8_t index = 0; index < static_cast<uint8_t>(GamepadAxis::COUNT); ++index) {
-        const auto axis = static_cast<GamepadAxis>(index);
-        if (std::strcmp(name, ToString(axis)) == 0) {
-            out = axis;
-            return true;
-        }
-    }
-    return false;
+    return ParseByName(AXIS_NAMES, name, out);
 }
 
 } // namespace fbzz::input

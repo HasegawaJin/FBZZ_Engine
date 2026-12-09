@@ -25,6 +25,24 @@ std::size_t AlignSize(std::size_t size, std::size_t alignment)
     return (size + mask) & ~mask;
 }
 
+bool IsInsideRegion(const std::uint8_t* base, std::size_t capacity, const void* ptr)
+{
+    if (base == nullptr || ptr == nullptr) {
+        return false;
+    }
+
+    const auto* bytePtr = static_cast<const std::uint8_t*>(ptr);
+    return bytePtr >= base && bytePtr < (base + capacity);
+}
+
+bool IsValidAllocateRequest(std::size_t size, std::size_t alignment)
+{
+    assert(size > 0);
+    assert(IsPowerOfTwo(alignment));
+
+    return size != 0 && IsPowerOfTwo(alignment);
+}
+
 void UpdatePeak(MemoryStats& stats)
 {
     if (stats.used > stats.peakUsed) {

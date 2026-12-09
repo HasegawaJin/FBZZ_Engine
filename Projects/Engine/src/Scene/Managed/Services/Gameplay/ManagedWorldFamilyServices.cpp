@@ -65,22 +65,6 @@ bool DoubleText(double value, std::vector<std::string>& output)
     output.emplace_back(buffer, result.ptr);
     return true;
 }
-/// @brief Terrain・Water・VFX の selector が契約の表に宣言され、読み取りの区別と実行条件が合っているかを検査する。
-/// @param[in] request 検査する要求。op と index を見る。
-/// @param[in] read 要求の flags が読み取りを示すなら true。
-/// @param[in] fixedUpdate 固定更新の中の呼び出しなら true。
-/// @return 宣言が無い・読み取りの区別が違う場合は INVALID_ARGUMENT、実行条件を満たさない場合は INVALID_SCOPE、通れば OK。
-ManagedBridgeStatus CheckTerrainWaterVfxSelector(const ManagedBridgeRequest& request, bool read, bool fixedUpdate)
-{
-    const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
-    if (!info || read != (info->access == ManagedSelectorAccess::READ)) {
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-    if (!IsManagedSelectorScopeAllowed(info->scope, fixedUpdate)) {
-        return ManagedBridgeStatus::INVALID_SCOPE;
-    }
-    return ManagedBridgeStatus::OK;
-}
 } // namespace
 ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObject& target, GameObject* related,
     const ManagedBridgeRequest& request, int64_t integer, std::span<const float> values,
@@ -105,7 +89,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
         if (related) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const ManagedBridgeStatus selectorStatus = CheckTerrainWaterVfxSelector(request, read, fixedUpdate);
+        const ManagedBridgeStatus selectorStatus = CheckManagedSelector(request, read, fixedUpdate);
         if (selectorStatus != ManagedBridgeStatus::OK) {
             return selectorStatus;
         }
@@ -258,7 +242,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
         if (related || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const ManagedBridgeStatus selectorStatus = CheckTerrainWaterVfxSelector(request, read, fixedUpdate);
+        const ManagedBridgeStatus selectorStatus = CheckManagedSelector(request, read, fixedUpdate);
         if (selectorStatus != ManagedBridgeStatus::OK) {
             return selectorStatus;
         }
@@ -367,7 +351,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
         if (related) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const ManagedBridgeStatus selectorStatus = CheckTerrainWaterVfxSelector(request, read, fixedUpdate);
+        const ManagedBridgeStatus selectorStatus = CheckManagedSelector(request, read, fixedUpdate);
         if (selectorStatus != ManagedBridgeStatus::OK) {
             return selectorStatus;
         }

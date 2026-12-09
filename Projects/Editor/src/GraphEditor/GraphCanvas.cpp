@@ -732,8 +732,9 @@ GraphInteraction GraphCanvas::Draw(const GraphView& view, const Config& config)
             ImGui::Dummy({ scaledMinWidth, 0.0f });
         }
 
-        if (node.drawDefaultInputs) {
-            for (const GraphPinView& pin : node.inputs) {
+        // 入力ピンと出力ピンは Begin / End の種類だけが違うので、同じ描画を共有する。
+        const auto drawPins = [&](const std::vector<GraphPinView>& pins, bool isInput) {
+            for (const GraphPinView& pin : pins) {
                 ImGui::SetWindowFontScale(canvasFontScale * SafeTextScale(node.pinFontScale));
                 // ピン単位の減光。ノード全体が明るくても、繋げないピンだけは沈める。
                 const float pinAlpha = pinAccepts(pin.id) ? nodeAlpha : DIMMED_ALPHA;
@@ -748,17 +749,29 @@ GraphInteraction GraphCanvas::Draw(const GraphView& view, const Config& config)
                     ImNodes::PushColorStyle(ImNodesCol_Pin, baseColor);
                     ImNodes::PushColorStyle(ImNodesCol_PinHovered, hoveredColor);
                 }
-                ImNodes::BeginInputAttribute(pin.id, ToImNodesPinShape(pin.shape));
+                if (isInput) {
+                    ImNodes::BeginInputAttribute(pin.id, ToImNodesPinShape(pin.shape));
+                } else {
+                    ImNodes::BeginOutputAttribute(pin.id, ToImNodesPinShape(pin.shape));
+                }
                 if (!pin.label.empty()) {
                     ImGui::TextUnformatted(pin.label.c_str());
                 }
-                ImNodes::EndInputAttribute();
+                if (isInput) {
+                    ImNodes::EndInputAttribute();
+                } else {
+                    ImNodes::EndOutputAttribute();
+                }
                 if (hasPinColor) {
                     ImNodes::PopColorStyle();
                     ImNodes::PopColorStyle();
                 }
                 ImGui::SetWindowFontScale(canvasFontScale);
             }
+        };
+
+        if (node.drawDefaultInputs) {
+            drawPins(node.inputs, true);
         }
 
         if (node.drawBody) {
@@ -776,32 +789,7 @@ GraphInteraction GraphCanvas::Draw(const GraphView& view, const Config& config)
         }
 
         if (node.drawDefaultOutputs) {
-            for (const GraphPinView& pin : node.outputs) {
-                ImGui::SetWindowFontScale(canvasFontScale * SafeTextScale(node.pinFontScale));
-                // ピン単位の減光。ノード全体が明るくても、繋げないピンだけは沈める。
-                const float pinAlpha = pinAccepts(pin.id) ? nodeAlpha : DIMMED_ALPHA;
-                const bool hasPinColor = pin.color != 0 || pin.hoveredColor != 0
-                                      || pinAlpha < 1.0f;
-                if (hasPinColor) {
-                    const ImU32 baseColor = WithAlphaScale(pin.color != 0
-                        ? pin.color : ImNodes::GetStyle().Colors[ImNodesCol_Pin], pinAlpha);
-                    const ImU32 hoveredColor = WithAlphaScale(pin.hoveredColor != 0
-                        ? pin.hoveredColor : (pin.color != 0
-                            ? pin.color : ImNodes::GetStyle().Colors[ImNodesCol_Pin]), pinAlpha);
-                    ImNodes::PushColorStyle(ImNodesCol_Pin, baseColor);
-                    ImNodes::PushColorStyle(ImNodesCol_PinHovered, hoveredColor);
-                }
-                ImNodes::BeginOutputAttribute(pin.id, ToImNodesPinShape(pin.shape));
-                if (!pin.label.empty()) {
-                    ImGui::TextUnformatted(pin.label.c_str());
-                }
-                ImNodes::EndOutputAttribute();
-                if (hasPinColor) {
-                    ImNodes::PopColorStyle();
-                    ImNodes::PopColorStyle();
-                }
-                ImGui::SetWindowFontScale(canvasFontScale);
-            }
+            drawPins(node.outputs, false);
         }
 
         ImNodes::EndNode();

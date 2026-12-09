@@ -236,6 +236,38 @@ bool DrawSourceControls(EditorContext& ctx, scene::GameObject& owner,
     return false;
 }
 
+/// @brief 参照行の操作ボタン (参照を外す・行を消す・上へ・下へ) を並べる。Line と Patrol の行で共通。
+/// @param[in,out] ctx エディターコンテキスト。
+/// @param[in,out] state パネルの状態。
+/// @param[in,out] args 行の Operator 引数 (owner と id を設定済み)。上下では toIndex を書き足す。
+/// @param[in] index 行の番号。
+/// @param[in] rowCount 行の数。
+/// @param[in] alreadyHandled すでに操作が行われたか。行われていれば何も押せない。
+/// @return 操作が行われたら true。
+bool DrawRowActions(EditorContext& ctx, PanelState& state, OpArgs& args, std::size_t index, std::size_t rowCount,
+    bool alreadyHandled)
+{
+    bool handled = alreadyHandled;
+    if (!handled && ImGui::SmallButton(LOC("Clear Reference"))) {
+        handled = Invoke(ctx, state, "control_points.unbind", args);
+    }
+    ImGui::SameLine();
+    if (!handled && ImGui::SmallButton(LOC("Delete Row"))) {
+        handled = Invoke(ctx, state, "control_points.remove", args);
+    }
+    ImGui::SameLine();
+    if (!handled && index > 0 && ImGui::SmallButton(LOC("Up"))) {
+        args.Set("toIndex", static_cast<int>(index - 1));
+        handled = Invoke(ctx, state, "control_points.reorder", args);
+    }
+    ImGui::SameLine();
+    if (!handled && index + 1 < rowCount && ImGui::SmallButton(LOC("Down"))) {
+        args.Set("toIndex", static_cast<int>(index + 1));
+        handled = Invoke(ctx, state, "control_points.reorder", args);
+    }
+    return handled;
+}
+
 bool DrawLineRows(EditorContext& ctx, scene::GameObject& owner,
     scene::LineRendererComponent& line, PanelState& state)
 {
@@ -249,23 +281,7 @@ bool DrawLineRows(EditorContext& ctx, scene::GameObject& owner,
         bool handled = ChooseTarget(ctx, state, ownerArgs, row.target, row.id, LOCT("Connection target"));
         auto args = ownerArgs;
         args.Set("id", static_cast<int>(row.id));
-        if (!handled && ImGui::SmallButton(LOC("Clear Reference"))) {
-            handled = Invoke(ctx, state, "control_points.unbind", args);
-        }
-        ImGui::SameLine();
-        if (!handled && ImGui::SmallButton(LOC("Delete Row"))) {
-            handled = Invoke(ctx, state, "control_points.remove", args);
-        }
-        ImGui::SameLine();
-        if (!handled && index > 0 && ImGui::SmallButton(LOC("Up"))) {
-            args.Set("toIndex", static_cast<int>(index - 1));
-            handled = Invoke(ctx, state, "control_points.reorder", args);
-        }
-        ImGui::SameLine();
-        if (!handled && index + 1 < line.pointBindings.size() && ImGui::SmallButton(LOC("Down"))) {
-            args.Set("toIndex", static_cast<int>(index + 1));
-            handled = Invoke(ctx, state, "control_points.reorder", args);
-        }
+        handled = DrawRowActions(ctx, state, args, index, line.pointBindings.size(), handled);
         ImGui::TreePop();
         if (handled) {
             return true;
@@ -287,23 +303,7 @@ bool DrawPatrolRows(EditorContext& ctx, scene::GameObject& owner,
         bool handled = ChooseTarget(ctx, state, ownerArgs, row.target, row.id, LOCT("Connection target"));
         auto args = ownerArgs;
         args.Set("id", static_cast<int>(row.id));
-        if (!handled && ImGui::SmallButton(LOC("Clear Reference"))) {
-            handled = Invoke(ctx, state, "control_points.unbind", args);
-        }
-        ImGui::SameLine();
-        if (!handled && ImGui::SmallButton(LOC("Delete Row"))) {
-            handled = Invoke(ctx, state, "control_points.remove", args);
-        }
-        ImGui::SameLine();
-        if (!handled && index > 0 && ImGui::SmallButton(LOC("Up"))) {
-            args.Set("toIndex", static_cast<int>(index - 1));
-            handled = Invoke(ctx, state, "control_points.reorder", args);
-        }
-        ImGui::SameLine();
-        if (!handled && index + 1 < patrol.waypointBindings.size() && ImGui::SmallButton(LOC("Down"))) {
-            args.Set("toIndex", static_cast<int>(index + 1));
-            handled = Invoke(ctx, state, "control_points.reorder", args);
-        }
+        handled = DrawRowActions(ctx, state, args, index, patrol.waypointBindings.size(), handled);
         if (!handled) {
             float wait = row.waitTime, speed = row.speed;
             if (property::InputFloat(LOC("Wait time (s)"), &wait, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {

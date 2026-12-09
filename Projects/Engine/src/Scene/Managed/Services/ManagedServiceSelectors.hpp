@@ -70,4 +70,11 @@ FBZZ_ENGINE_API const ManagedSelectorInfo* FindManagedSelector(ManagedBridgeOp o
 /// @return 実行してよければ true。
 FBZZ_ENGINE_API bool IsManagedSelectorScopeAllowed(ManagedSelectorScope scope, bool fixedUpdate);
 
+/// @brief selector が契約の表に宣言され、読み取りの区別と実行条件が合っているかを検査する。
+/// @param[in] request 検査する要求。op と index を見る。
+/// @param[in] read 要求の flags が読み取りを示すなら true。
+/// @param[in] fixedUpdate 固定更新の中の呼び出しなら true。
+/// @return 宣言が無い・読み取りの区別が違う場合は INVALID_ARGUMENT、実行条件を満たさない場合は INVALID_SCOPE、通れば OK。
+FBZZ_ENGINE_API ManagedBridgeStatus CheckManagedSelector(const ManagedBridgeRequest& request, bool read, bool fixedUpdate);
+
 }

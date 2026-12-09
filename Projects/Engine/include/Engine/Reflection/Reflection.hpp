@@ -696,6 +696,19 @@ private:
 };
 
 
+/// @brief どの値も読み書きしない IReflector。必要なフィールドだけを override する走査 (参照の収集・検証など) の土台。
+/// @note 純粋仮想の基本型 8 つを何もしない実装にする。EntityID / EntityRef / リスト系は IReflector の既定のままで、必要な型だけ派生で上書きする。
+struct NullReflector : IReflector {
+    void Field(const char*, float&) override {}
+    void Field(const char*, int&) override {}
+    void Field(const char*, bool&) override {}
+    void Field(const char*, math::Vector2&) override {}
+    void Field(const char*, math::Vector3&) override {}
+    void Field(const char*, math::Vector4&) override {}
+    void Field(const char*, std::string&) override {}
+    void Field(const char*, math::Quaternion&) override {}
+};
+
 namespace detail {
 
 /// @brief T が `FbzzAsType` による Script 型検索へ参加するか。

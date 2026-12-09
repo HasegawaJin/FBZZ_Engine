@@ -297,34 +297,29 @@ bool DragPair(const char* label, float& a, float& b, float speed, float min, flo
     return true;
 }
 
-/// @brief 部品の動き (時刻 → 中心からのずれ)。inheritTooltip が null なら «速さを引き継ぐ» を出さない (力には効かない)。
-bool EditMotion(fluid::FluidMotion& motion, const char* inheritTooltip)
+/// @brief 時刻つきキーの表 (時刻 + 値 1 列 + 削除ボタン) と «Add Key» を描く。動きと量のキー列で共通。
+/// @param[in,out] keys 編集するキー列。time を持つ。
+/// @param[in] tableId 表の ImGui ID。
+/// @param[in] valueHeader 値の列見出し。
+/// @param[in] addLabel «Add Key» ボタンのラベル (ID を含む)。
+/// @param[in] maxKeys キー数の上限。
+/// @param[in] drawValue 値の欄を描いて変更の有無を返す関数 (Key&) -> bool。
+/// @return 変更があれば true。
+template <typename Key, typename DrawValue>
+bool EditKeyList(std::vector<Key>& keys, const char* tableId, const char* valueHeader, const char* addLabel, int maxKeys,
+                 DrawValue drawValue)
 {
     bool changed = false;
-    std::vector<fluid::FluidMotionKey>& keys = motion.keys;
-    const bool open = ImGui::TreeNodeEx("##motion", ImGuiTreeNodeFlags_None, "Motion (%d keys)",
-                                        static_cast<int>(keys.size()));
-    Tooltip(LOCT("Time -> offset from the center. Straight lines between keys; before the first and after the last, the end key holds.\n"
-                 "Time is the recipe clock (including Warmup)."));
-    if (!open) {
-        return false;
-    }
-
-    if (inheritTooltip != nullptr) {
-        changed |= property::Checkbox("Inherit Velocity", &motion.inheritVelocity);
-        Tooltip(inheritTooltip);
-    }
-
     int removeIndex = -1;
     bool sortKeys = false;
     if (!keys.empty()
-        && ImGui::BeginTable("##keys", 3, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH)) {
+        && ImGui::BeginTable(tableId, 3, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH)) {
         ImGui::TableSetupColumn("Time", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 5.0f);
-        ImGui::TableSetupColumn("Offset", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn(valueHeader, ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn("##remove", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
         ImGui::TableHeadersRow();
         for (int k = 0; k < static_cast<int>(keys.size()); ++k) {
-            fluid::FluidMotionKey& key = keys[static_cast<std::size_t>(k)];
+            Key& key = keys[static_cast<std::size_t>(k)];
             ImGui::PushID(k);
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
@@ -336,7 +331,7 @@ bool EditMotion(fluid::FluidMotion& motion, const char* inheritTooltip)
             }
             ImGui::TableNextColumn();
             ImGui::SetNextItemWidth(-FLT_MIN);
-            changed |= widgets::DragAxes("##offset", key.offset, 0.01f, -2.0f, 2.0f);
+            changed |= drawValue(key);
             ImGui::TableNextColumn();
             if (ImGui::SmallButton("X")) {
                 removeIndex = k;
@@ -346,10 +341,10 @@ bool EditMotion(fluid::FluidMotion& motion, const char* inheritTooltip)
         ImGui::EndTable();
     }
 
-    const bool full = keys.size() >= static_cast<std::size_t>(fluid::kMaxFluidMotionKeys);
+    const bool full = keys.size() >= static_cast<std::size_t>(maxKeys);
     ImGui::BeginDisabled(full);
-    if (ImGui::SmallButton("Add Key")) {
-        fluid::FluidMotionKey key;
+    if (ImGui::SmallButton(addLabel)) {
+        Key key;
         if (!keys.empty()) {
             key = keys.back();
             key.time += 0.25f;
@@ -359,17 +354,37 @@ bool EditMotion(fluid::FluidMotion& motion, const char* inheritTooltip)
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::TextDisabled("%d / %d", static_cast<int>(keys.size()), fluid::kMaxFluidMotionKeys);
+    ImGui::TextDisabled("%d / %d", static_cast<int>(keys.size()), maxKeys);
 
     if (removeIndex >= 0) {
         keys.erase(keys.begin() + removeIndex);
         changed = true;
     }
     if (sortKeys) {
-        std::stable_sort(keys.begin(), keys.end(),
-                         [](const fluid::FluidMotionKey& a, const fluid::FluidMotionKey& b) { return a.time < b.time; });
+        std::stable_sort(keys.begin(), keys.end(), [](const Key& a, const Key& b) { return a.time < b.time; });
         changed = true;
     }
+    return changed;
+}
+
+/// @brief 部品の動き (時刻 → 中心からのずれ)。inheritTooltip が null なら «速さを引き継ぐ» を出さない (力には効かない)。
+bool EditMotion(fluid::FluidMotion& motion, const char* inheritTooltip)
+{
+    bool changed = false;
+    const bool open = ImGui::TreeNodeEx("##motion", ImGuiTreeNodeFlags_None, "Motion (%d keys)",
+                                        static_cast<int>(motion.keys.size()));
+    Tooltip(LOCT("Time -> offset from the center. Straight lines between keys; before the first and after the last, the end key holds.\n"
+                 "Time is the recipe clock (including Warmup)."));
+    if (!open) {
+        return false;
+    }
+
+    if (inheritTooltip != nullptr) {
+        changed |= property::Checkbox("Inherit Velocity", &motion.inheritVelocity);
+        Tooltip(inheritTooltip);
+    }
+    changed |= EditKeyList(motion.keys, "##keys", "Offset", "Add Key", fluid::kMaxFluidMotionKeys,
+                           [](fluid::FluidMotionKey& key) { return widgets::DragAxes("##offset", key.offset, 0.01f, -2.0f, 2.0f); });
     ImGui::TreePop();
     return changed;
 }
@@ -377,70 +392,15 @@ bool EditMotion(fluid::FluidMotion& motion, const char* inheritTooltip)
 /// @brief 部品の量のエンベロープ (時刻 → 倍率)。header は畳んだ見出しに出す «何に掛かるか»。
 bool EditAmount(fluid::FluidAmount& amount, const char* header, const char* tooltip)
 {
-    bool changed = false;
-    std::vector<fluid::FluidAmountKey>& keys = amount.keys;
     const bool open = ImGui::TreeNodeEx("##amount", ImGuiTreeNodeFlags_None, "%s (%d keys)", header,
-                                        static_cast<int>(keys.size()));
+                                        static_cast<int>(amount.keys.size()));
     Tooltip(tooltip);
     if (!open) {
         return false;
     }
 
-    int removeIndex = -1;
-    bool sortKeys = false;
-    if (!keys.empty()
-        && ImGui::BeginTable("##amountkeys", 3, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH)) {
-        ImGui::TableSetupColumn("Time", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 5.0f);
-        ImGui::TableSetupColumn("Scale", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("##remove", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
-        ImGui::TableHeadersRow();
-        for (int k = 0; k < static_cast<int>(keys.size()); ++k) {
-            fluid::FluidAmountKey& key = keys[static_cast<std::size_t>(k)];
-            ImGui::PushID(k);
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::SetNextItemWidth(-FLT_MIN);
-            changed |= ImGui::DragFloat("##time", &key.time, 0.01f, 0.0f, 60.0f, "%.2f s");
-            // 並べ替えは手を離してから (EditMotion と同じ理由: ドラッグ中に行が入れ替わると掴んだ欄がずれる)。
-            if (ImGui::IsItemDeactivatedAfterEdit()) {
-                sortKeys = true;
-            }
-            ImGui::TableNextColumn();
-            ImGui::SetNextItemWidth(-FLT_MIN);
-            changed |= ImGui::DragFloat("##scale", &key.scale, 0.01f, 0.0f, 8.0f, "x%.2f");
-            ImGui::TableNextColumn();
-            if (ImGui::SmallButton("X")) {
-                removeIndex = k;
-            }
-            ImGui::PopID();
-        }
-        ImGui::EndTable();
-    }
-
-    const bool full = keys.size() >= static_cast<std::size_t>(fluid::kMaxFluidAmountKeys);
-    ImGui::BeginDisabled(full);
-    if (ImGui::SmallButton("Add Key##amount")) {
-        fluid::FluidAmountKey key;
-        if (!keys.empty()) {
-            key = keys.back();
-            key.time += 0.25f;
-        }
-        keys.push_back(key);
-        changed = true;
-    }
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    ImGui::TextDisabled("%d / %d", static_cast<int>(keys.size()), fluid::kMaxFluidAmountKeys);
-
-    if (removeIndex >= 0) {
-        keys.erase(keys.begin() + removeIndex);
-        changed = true;
-    }
-    if (sortKeys) {
-        std::stable_sort(keys.begin(), keys.end(),
-                         [](const fluid::FluidAmountKey& a, const fluid::FluidAmountKey& b) { return a.time < b.time; });
-        changed = true;
-    }
+    const bool changed = EditKeyList(amount.keys, "##amountkeys", "Scale", "Add Key##amount", fluid::kMaxFluidAmountKeys,
+                                     [](fluid::FluidAmountKey& key) { return ImGui::DragFloat("##scale", &key.scale, 0.01f, 0.0f, 8.0f, "x%.2f"); });
     ImGui::TreePop();
     return changed;
 }
@@ -1330,58 +1290,57 @@ bool EditBake(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
 
 /// @name 追加メニュー
 
-bool AddSourceMenuItems(fluid::FluidRecipe& recipe, int& outNewIndex)
+namespace {
+
+/// @brief 追加メニューの項目を並べ、選ばれた種類の部品を 1 つ足す。発生源・力・コライダーで共通。
+/// @param[in] popupId 項目群の ImGui ID。
+/// @param[in] names 種類名の配列。
+/// @param[in] nameCount 種類の数。
+/// @param[in,out] items 足し先の部品列。
+/// @param[in] maxCount 部品数の上限。
+/// @param[in] makeItem 種類の番号から部品を作る関数 (int) -> 部品。
+/// @param[out] outNewIndex 足した部品の番号。
+/// @return 足したら true。
+template <typename Item, typename MakeItem>
+bool AddPartMenuItems(const char* popupId, const char* const* names, int nameCount, std::vector<Item>& items, int maxCount,
+                      MakeItem makeItem, int& outNewIndex)
 {
-    const bool full = recipe.sources.size() >= static_cast<std::size_t>(fluid::kMaxFluidSources);
+    const bool full = items.size() >= static_cast<std::size_t>(maxCount);
     bool added = false;
-    ImGui::PushID("fluid_add_source");
-    for (int s = 0; s < IM_ARRAYSIZE(kShapeNames); ++s) {
-        if (ImGui::MenuItem(kShapeNames[s], nullptr, false, !full) && !added && !full) {
-            recipe.sources.push_back(MakeDefaultSource(recipe.kind, static_cast<fluid::FluidSourceShape>(s)));
-            outNewIndex = static_cast<int>(recipe.sources.size()) - 1;
+    ImGui::PushID(popupId);
+    for (int kind = 0; kind < nameCount; ++kind) {
+        if (ImGui::MenuItem(names[kind], nullptr, false, !full) && !added && !full) {
+            items.push_back(makeItem(kind));
+            outNewIndex = static_cast<int>(items.size()) - 1;
             added = true;
         }
     }
     ImGui::Separator();
-    ImGui::TextDisabled("%d / %d", static_cast<int>(recipe.sources.size()), fluid::kMaxFluidSources);
+    ImGui::TextDisabled("%d / %d", static_cast<int>(items.size()), maxCount);
     ImGui::PopID();
     return added;
+}
+
+} ///< namespace
+
+bool AddSourceMenuItems(fluid::FluidRecipe& recipe, int& outNewIndex)
+{
+    return AddPartMenuItems("fluid_add_source", kShapeNames, IM_ARRAYSIZE(kShapeNames), recipe.sources, fluid::kMaxFluidSources,
+                            [&recipe](int kind) { return MakeDefaultSource(recipe.kind, static_cast<fluid::FluidSourceShape>(kind)); },
+                            outNewIndex);
 }
 
 bool AddForceMenuItems(fluid::FluidRecipe& recipe, int& outNewIndex)
 {
-    const bool full = recipe.forces.size() >= static_cast<std::size_t>(fluid::kMaxFluidForces);
-    bool added = false;
-    ImGui::PushID("fluid_add_force");
-    for (int t = 0; t < IM_ARRAYSIZE(kForceTypeNames); ++t) {
-        if (ImGui::MenuItem(kForceTypeNames[t], nullptr, false, !full) && !added && !full) {
-            recipe.forces.push_back(MakeDefaultForce(static_cast<fluid::FluidForceType>(t)));
-            outNewIndex = static_cast<int>(recipe.forces.size()) - 1;
-            added = true;
-        }
-    }
-    ImGui::Separator();
-    ImGui::TextDisabled("%d / %d", static_cast<int>(recipe.forces.size()), fluid::kMaxFluidForces);
-    ImGui::PopID();
-    return added;
+    return AddPartMenuItems("fluid_add_force", kForceTypeNames, IM_ARRAYSIZE(kForceTypeNames), recipe.forces, fluid::kMaxFluidForces,
+                            [](int kind) { return MakeDefaultForce(static_cast<fluid::FluidForceType>(kind)); }, outNewIndex);
 }
 
 bool AddColliderMenuItems(fluid::FluidRecipe& recipe, int& outNewIndex)
 {
-    const bool full = recipe.colliders.size() >= static_cast<std::size_t>(fluid::kMaxFluidColliders);
-    bool added = false;
-    ImGui::PushID("fluid_add_collider");
-    for (int s = 0; s < IM_ARRAYSIZE(kColliderShapeNames); ++s) {
-        if (ImGui::MenuItem(kColliderShapeNames[s], nullptr, false, !full) && !added && !full) {
-            recipe.colliders.push_back(MakeDefaultCollider(static_cast<fluid::FluidColliderShape>(s)));
-            outNewIndex = static_cast<int>(recipe.colliders.size()) - 1;
-            added = true;
-        }
-    }
-    ImGui::Separator();
-    ImGui::TextDisabled("%d / %d", static_cast<int>(recipe.colliders.size()), fluid::kMaxFluidColliders);
-    ImGui::PopID();
-    return added;
+    return AddPartMenuItems("fluid_add_collider", kColliderShapeNames, IM_ARRAYSIZE(kColliderShapeNames), recipe.colliders,
+                            fluid::kMaxFluidColliders,
+                            [](int kind) { return MakeDefaultCollider(static_cast<fluid::FluidColliderShape>(kind)); }, outNewIndex);
 }
 
 /// @name 部品の一覧操作

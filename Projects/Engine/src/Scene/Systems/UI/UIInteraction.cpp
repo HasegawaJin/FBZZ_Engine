@@ -1202,35 +1202,26 @@ bool UINavigationSystem(Scene& scene, UICanvas& canvas, GameObject& canvasGO,
     return true;
 }
 
+/// @brief go が Control を持っていれば、その押下・ドラッグなどの途中状態を打ち切る。
+template<class Control>
+void CancelInteractionOf(GameObject& go)
+{
+    if (auto* control = go.GetComponent<Control>()) {
+        ui_detail::CancelInteraction(*control);
+    }
+}
+
 void CancelUIInteractionsRecursive(GameObject& go)
 {
-    if (auto* control = go.GetComponent<UIButton>()) {
-        ui_detail::CancelInteraction(*control);
-    }
-    if (auto* control = go.GetComponent<UISlider>()) {
-        ui_detail::CancelInteraction(*control);
-    }
-    if (auto* control = go.GetComponent<UIToggle>()) {
-        ui_detail::CancelInteraction(*control);
-    }
-    if (auto* control = go.GetComponent<UIScrollView>()) {
-        ui_detail::CancelInteraction(*control);
-    }
-    if (auto* control = go.GetComponent<UIInputField>()) {
-        ui_detail::CancelInteraction(*control);
-    }
-    if (auto* control = go.GetComponent<UINavigation>()) {
-        ui_detail::CancelInteraction(*control);
-    }
-    if (auto* control = go.GetComponent<UIEventTrigger>()) {
-        ui_detail::CancelInteraction(*control);
-    }
-    if (auto* control = go.GetComponent<UIDragSource>()) {
-        ui_detail::CancelInteraction(*control);
-    }
-    if (auto* control = go.GetComponent<UIDropTarget>()) {
-        ui_detail::CancelInteraction(*control);
-    }
+    CancelInteractionOf<UIButton>(go);
+    CancelInteractionOf<UISlider>(go);
+    CancelInteractionOf<UIToggle>(go);
+    CancelInteractionOf<UIScrollView>(go);
+    CancelInteractionOf<UIInputField>(go);
+    CancelInteractionOf<UINavigation>(go);
+    CancelInteractionOf<UIEventTrigger>(go);
+    CancelInteractionOf<UIDragSource>(go);
+    CancelInteractionOf<UIDropTarget>(go);
     for (int child = 0; child < go.GetChildCount(); ++child)
         if (auto* next = go.GetChild(child)) {
             CancelUIInteractionsRecursive(*next);
