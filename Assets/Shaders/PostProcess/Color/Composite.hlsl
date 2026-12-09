@@ -447,23 +447,38 @@ static const float DOF_GOLDEN_ANGLE = 2.39996323f;
 static const float DOF_TARGET_SAMPLES = 64.0f;
 /// @note 標本数の上限。目安から外れても描画時間が際限なく伸びないようにする。
 static const int DOF_MAX_SAMPLES = 160;
-/// @note 自動合焦で画面中央の深度を調べる範囲 (画面の高さ・幅に対する割合)。
-static const float DOF_AUTO_FOCUS_SPREAD = 0.03f;
+/// @note 自動合焦で測距点のまわりの深度を調べる範囲 (画面の幅・高さに対する割合)。
+static const float2 DOF_AUTO_FOCUS_SPREAD = float2(0.04f, 0.03f);
+/// @note 測距点を左右へ寄せる量 (画面の幅に対する割合)。字幕やメニューを片側に置く画面で、反対側へ寄せた被写体に合わせる。
+static const float DOF_AUTO_FOCUS_SIDE_OFFSET = 0.12f;
 
-/// @brief 合焦距離 [m]。自動合焦では画面中央 3×3 点のうち最も近い面に合わせる (中継の望遠は狙う車を画面中央に置く)。
+/// @brief 自動合焦の測距点 [UV]。dofAutoFocus は 1 = 中央、2 = 右寄り、3 = 左寄り。
+float2 DofFocusPoint()
+{
+    float2 focusUv = float2(0.5f, 0.5f);
+    if (dofAutoFocus > 2.5f)
+        focusUv.x -= DOF_AUTO_FOCUS_SIDE_OFFSET;
+    else if (dofAutoFocus > 1.5f)
+        focusUv.x += DOF_AUTO_FOCUS_SIDE_OFFSET;
+    return focusUv;
+}
+
+/// @brief 合焦距離 [m]。自動合焦では測距点のまわり 5×3 点のうち最も近い面に合わせる (中継の望遠は狙う車を測距点に置く)。
+/// @note 横に 5 点取るのは、競り合いの 2 台の間を狙う構図でも、どちらかの車体に測距点が掛かるようにするため。
 float DofFocusDistance()
 {
     if (dofAutoFocus < 0.5f)
         return dofFocusDistance;
 
+    const float2 focusPoint = DofFocusPoint();
     float nearest = farZ;
     [unroll]
     for (int y = -1; y <= 1; ++y)
     {
         [unroll]
-        for (int x = -1; x <= 1; ++x)
+        for (int x = -2; x <= 2; ++x)
         {
-            const float2 probeUv = 0.5f + float2(x, y) * DOF_AUTO_FOCUS_SPREAD;
+            const float2 probeUv = focusPoint + float2(x, y) * DOF_AUTO_FOCUS_SPREAD;
             const float probeNdc = texDepth.SampleLevel(sampPointClamp, probeUv, 0.0f).r;
             if (!IsFarDepth(probeNdc))
                 nearest = min(nearest, LinearDepthFromNdc(probeNdc));
