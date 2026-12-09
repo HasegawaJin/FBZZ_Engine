@@ -24,19 +24,11 @@ void VolumetricCloudResources::CreateResources(ResourceManager& resources)
     volumetricCloudCB = resources.Buffers().CreateConstant(176);
     // PSO (パイプラインステート: ラスタライズ・ブレンド・深度の設定をまとめた物)。
     // 雲は全画面の三角形で描き、深度はシェーダー内で深度テクスチャを読んで処理するので、PSO の深度テストは使わない (DEPTH_OFF)。ブレンドは ALPHA_BLEND。
-    volumetricCloudPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::ALPHA_BLEND,
-        renderer::DepthMode::DEPTH_OFF
-    });
+    volumetricCloudPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID, renderer::BlendMode::ALPHA_BLEND, renderer::DepthMode::DEPTH_OFF});
     // こちらの PSO は雲の合成専用。PREMULTIPLIED は「色にすでに透明度を掛けてある」値を加算的に重ねるブレンド方式。
     // VolumetricCloud.hlsl は scatter.rgb に既に透過率を積分した premultiplied 値を返す。
     // Overdraw 可視化も volumetricCloudPSO を共有するため、雲の合成だけ専用 PSO に分離する。
-    volumetricCloudPremultipliedPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::PREMULTIPLIED,
-        renderer::DepthMode::DEPTH_OFF
-    });
+    volumetricCloudPremultipliedPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID, renderer::BlendMode::PREMULTIPLIED, renderer::DepthMode::DEPTH_OFF});
 
     // ボリューメトリック雲の 3D ノイズ (Shape 128³ + Detail 32³) を CPU 焼きする。
     // タイラブルなので WRAP サンプルで無限に並べられる。リセット後は SRV が無効になるため焼き直す。
@@ -54,10 +46,7 @@ void VolumetricCloudResources::ReleaseResources(ResourceManager& resources)
     // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
     volumetricCloudShader = {};
     cloudUpscaleShader = {};
-    ReleaseHandle(resources, cloudShapeTex);
-    ReleaseHandle(resources, cloudDetailTex);
-    ReleaseHandle(resources, volumetricCloudCB);
-    ReleaseHandle(resources, volumetricCloudPSO);
+    ReleaseHandle(resources, cloudShapeTex, cloudDetailTex, volumetricCloudCB, volumetricCloudPSO);
     ReleaseHandle(resources, volumetricCloudPremultipliedPSO);
 }
 

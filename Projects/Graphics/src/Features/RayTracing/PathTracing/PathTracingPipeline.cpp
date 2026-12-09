@@ -22,6 +22,7 @@
 #include <Graphics/Frame/View/RenderPassNames.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include "../../PostProcess/PostProcessGraphPasses.hpp"
+#include "../RayGraphDeclarations.hpp"
 #include <algorithm>
 #include <bit>
 #include <limits>
@@ -248,31 +249,11 @@ bool PrepareRayPathView(RenderViewInputs& context, RenderViewResources& view, Co
         return false;
     }
     const auto& environment = RayEnvironmentOf(context.Environment());
-    if (environment.requested) {
-        if (!environment.ready || !environment.pixels || !context.resources.Get(environment.rawTexture)) {
-            return false;
-        }
-        if (state.environmentDistribution.contentVersion != environment.pixels->contentVersion
-            || !context.resources.Get(state.environmentTable)) {
-            RayEnvironmentDistribution distribution;
-            if (!BuildRayEnvironmentDistribution(environment, distribution)) {
-                return false;
-            }
-            const auto table = context.resources.Buffers().CreateStructured(distribution.records.data(),
-                static_cast<uint32_t>(distribution.records.size()), sizeof(RayEnvironmentRecord));
-            if (!context.resources.Get(table)) {
-                return false;
-            }
-            context.resources.Release(state.environmentTable);
-            state.environmentTable = table;
-            state.environmentDistribution = std::move(distribution);
-        }
-        state.environment = environment.rawTexture;
-    } else {
-        context.resources.Release(state.environmentTable);
-        state.environmentTable = {};
-        state.environment = {};
-        state.environmentDistribution = {};
+    if (environment.requested && (!environment.ready || !environment.pixels || !context.resources.Get(environment.rawTexture))) {
+        return false;
+    }
+    if (!RefreshRayEnvironmentTable(context.resources, environment, state)) {
+        return false;
     }
     state.scene = BuildRayScene(*context.renderInputs, {context.cullingMask, true});
     state.pathScene = state.sceneBuilder.Build(state.scene, context.resources, MakePathLighting(context));
@@ -334,8 +315,7 @@ bool PrepareRayPathView(RenderViewInputs& context, RenderViewResources& view, Co
         rayShared.pathResolveShader = resources.Shaders().Load("Assets/Shaders/RayTracing/RayPathResolve.hlsl");
     }
     if (!resources.Get(rayShared.pathResolvePSO)) {
-        rayShared.pathResolvePSO = resources.Pipelines().Create({RasterizerMode::SOLID_NOCULL,
-            BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
+        rayShared.pathResolvePSO = resources.Pipelines().Create({RasterizerMode::SOLID_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
     }
     if (!resources.Get(rayShared.pathShader) || !resources.Get(rayShared.pathResolveShader)
         || !resources.Get(rayShared.pathResolvePSO) || !resources.Get(shared.copyColorShader)
@@ -378,30 +358,7 @@ bool PrepareRayPathView(RenderViewInputs& context, RenderViewResources& view, Co
     if (!resources.Get(state.constants)) {
         state.constants = resources.Buffers().CreateConstant(sizeof(RayPathTraceConstants));
     }
-    if (state.emitterRevision != state.pathScene.contentRevision
-        || (!state.pathScene.emitters.empty() && !resources.Get(state.emitters))
-        || (!state.pathScene.deltaLights.empty() && !resources.Get(state.deltaLights))
-        || (!state.pathScene.shapes.empty() && !resources.Get(state.shapes))) {
-        resources.Release(state.emitters);
-        resources.Release(state.deltaLights);
-        resources.Release(state.shapes);
-        state.emitters = {};
-        state.deltaLights = {};
-        state.shapes = {};
-        if (!state.pathScene.emitters.empty()) {
-            state.emitters = resources.Buffers().CreateStructured(state.pathScene.emitters.data(),
-                static_cast<uint32_t>(state.pathScene.emitters.size()), sizeof(RayPathEmitterRecord));
-        }
-        if (!state.pathScene.deltaLights.empty()) {
-            state.deltaLights = resources.Buffers().CreateStructured(state.pathScene.deltaLights.data(),
-                static_cast<uint32_t>(state.pathScene.deltaLights.size()), sizeof(RayPathDeltaRecord));
-        }
-        if (!state.pathScene.shapes.empty()) {
-            state.shapes = resources.Buffers().CreateStructured(state.pathScene.shapes.data(),
-                static_cast<uint32_t>(state.pathScene.shapes.size()), sizeof(RayPathShapeRecord));
-        }
-        state.emitterRevision = state.pathScene.contentRevision;
-    }
+    RefreshRayPathLightBuffers(resources, state);
     // 毎フレームのトレースで更新するテクスチャと履歴の書き込み先を確かめる。
     const auto* historyBuffer = resources.Get(state.historyBuffer);
     const auto* idsBuffer = resources.Get(state.idsBuffer);
@@ -522,27 +479,11 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderViewInputs& contex
             {Kind::RenderTarget, context.width, context.height, Format::RGBA16F, GBUFFER_COLOR_COUNT, true, false, false});
         pipeline.AddPass<GBufferPass>(GBufferPassMode::Deferred);
     }
-    RenderGraphResourceDesc imported;
-    imported.external = true;
-    imported.transient = false;
-    imported.allowAliasing = false;
-    imported.byteSize = static_cast<uint64_t>(context.width) * context.height * sizeof(RayPathHistoryRecord);
-    imported.stride = sizeof(RayPathHistoryRecord);
-    pipeline.DeclareStructuredBuffer(resname::RAY_PATH_HISTORY, state.historyBuffer, imported);
-    imported.stride = sizeof(RayPathIdRecord);
-    pipeline.DeclareStructuredBuffer(resname::RAY_PATH_IDS, state.idsBuffer, imported);
-    imported.byteSize = state.pathScene.emitters.size() * sizeof(RayPathEmitterRecord);
-    imported.stride = sizeof(RayPathEmitterRecord);
-    pipeline.DeclareStructuredBuffer(resname::RAY_PATH_EMITTERS, state.emitters, imported);
-    imported.byteSize = state.pathScene.deltaLights.size() * sizeof(RayPathDeltaRecord);
-    imported.stride = sizeof(RayPathDeltaRecord);
-    pipeline.DeclareStructuredBuffer(resname::RAY_PATH_DELTA_LIGHTS, state.deltaLights, imported);
-    imported.byteSize = state.pathScene.shapes.size() * sizeof(RayPathShapeRecord);
-    imported.stride = sizeof(RayPathShapeRecord);
-    pipeline.DeclareStructuredBuffer(resname::RAY_PATH_SHAPES, state.shapes, imported);
-    imported.byteSize = state.environmentDistribution.records.size() * sizeof(RayEnvironmentRecord);
-    imported.stride = sizeof(RayEnvironmentRecord);
-    pipeline.DeclareStructuredBuffer(resname::RAY_PATH_ENVIRONMENT_TABLE, state.environmentTable, imported);
+    const uint64_t pixelCount = static_cast<uint64_t>(context.width) * context.height;
+    DeclareImportedRecords(pipeline, resname::RAY_PATH_HISTORY, state.historyBuffer, pixelCount, sizeof(RayPathHistoryRecord));
+    DeclareImportedRecords(pipeline, resname::RAY_PATH_IDS, state.idsBuffer, pixelCount, sizeof(RayPathIdRecord));
+    DeclareRayPathLightBuffers(pipeline, state, {resname::RAY_PATH_EMITTERS, resname::RAY_PATH_DELTA_LIGHTS,
+        resname::RAY_PATH_SHAPES, resname::RAY_PATH_ENVIRONMENT_TABLE});
     auto environmentDesc = image;
     environmentDesc.external = true;
     const auto* environmentTexture = resources.Get(state.environment);
@@ -550,34 +491,18 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderViewInputs& contex
     environmentDesc.height = environmentTexture ? environmentTexture->GetHeight() : 0;
     pipeline.DeclareTexture(resname::RAY_PATH_ENVIRONMENT, state.environment, environmentDesc);
     if (state.gameProfile) {
-        imported.byteSize = static_cast<uint64_t>(context.width) * context.height * sizeof(RayGameTransportRecord);
-        imported.stride = sizeof(RayGameTransportRecord);
-        pipeline.DeclareStructuredBuffer(resname::RAY_GAME_TRANSPORT, state.game.transport, imported);
-        imported.byteSize = static_cast<uint64_t>(context.width) * context.height * sizeof(RayReconstructionSurface);
-        imported.stride = sizeof(RayReconstructionSurface);
-        pipeline.DeclareStructuredBuffer(resname::RAY_GAME_SURFACE, state.game.surface, imported);
-        imported.byteSize = static_cast<uint64_t>(context.width) * context.height * sizeof(RayReconstructionHistoryRecord);
-        imported.stride = sizeof(RayReconstructionHistoryRecord);
-        pipeline.DeclareStructuredBuffer(resname::RAY_GAME_HISTORY_PREVIOUS, state.game.reconstructionHistory[state.game.historyReadIndex], imported);
-        pipeline.DeclareStructuredBuffer(resname::RAY_GAME_HISTORY_NEXT, state.game.reconstructionHistory[state.game.historyReadIndex ^ 1u], imported);
-        imported.byteSize = static_cast<uint64_t>(state.scene.instances.size()) * sizeof(RayGameMotionRecord);
-        imported.stride = sizeof(RayGameMotionRecord);
-        pipeline.DeclareStructuredBuffer(resname::RAY_GAME_MOTION_INSTANCES, state.game.motionInstances, imported);
+        DeclareImportedRecords(pipeline, resname::RAY_GAME_TRANSPORT, state.game.transport, pixelCount, sizeof(RayGameTransportRecord));
+        DeclareImportedRecords(pipeline, resname::RAY_GAME_SURFACE, state.game.surface, pixelCount, sizeof(RayReconstructionSurface));
+        DeclareImportedRecords(pipeline, resname::RAY_GAME_HISTORY_PREVIOUS,
+            state.game.reconstructionHistory[state.game.historyReadIndex], pixelCount, sizeof(RayReconstructionHistoryRecord));
+        DeclareImportedRecords(pipeline, resname::RAY_GAME_HISTORY_NEXT,
+            state.game.reconstructionHistory[state.game.historyReadIndex ^ 1u], pixelCount, sizeof(RayReconstructionHistoryRecord));
+        DeclareImportedRecords(pipeline, resname::RAY_GAME_MOTION_INSTANCES, state.game.motionInstances,
+            state.scene.instances.size(), sizeof(RayGameMotionRecord));
     }
     if (state.gpu.instanceCount) {
-        pipeline.DeclareAccelerationStructure(resname::RAY_SCENE_TLAS, state.gpu.topLevel, imported);
-        imported.byteSize = static_cast<uint64_t>(state.gpu.instanceCount) * sizeof(RayHitRecord);
-        imported.stride = sizeof(RayHitRecord);
-        pipeline.DeclareStructuredBuffer(resname::RAY_HIT_RECORDS, state.gpu.hitRecords, imported);
-        imported.byteSize = static_cast<uint64_t>(state.gpu.instanceCount) * sizeof(RaySurfaceRecord);
-        imported.stride = sizeof(RaySurfaceRecord);
-        pipeline.DeclareStructuredBuffer(resname::RAY_SURFACE_MATERIALS, state.gpu.surfaceMaterials, imported);
-        for (size_t i = 0; i < state.gpu.readBuffers.size(); ++i) {
-            const auto* buffer = resources.Get(state.gpu.readBuffers[i]);
-            imported.byteSize = buffer ? buffer->GetSize() : 0;
-            imported.stride = buffer ? buffer->GetStride() : 0;
-            pipeline.DeclareBuffer(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i), state.gpu.readBuffers[i], imported);
-        }
+        DeclareRaySceneBuffers(pipeline, resources, state.gpu, {resname::RAY_SCENE_TLAS, resname::RAY_HIT_RECORDS,
+            resname::RAY_SURFACE_MATERIALS, resname::RAY_READ_BUFFER_PREFIX});
         for (size_t i = 0; i < state.gpu.readTextures.size(); ++i) {
             const auto* texture = resources.Get(state.gpu.readTextures[i]);
             auto textureDesc = image;

@@ -26,18 +26,21 @@ template<class Owner, class Handle>
     return owner->*member;
 }
 
-/// @brief 有効なハンドルだけを Manager へ返し、空に戻す。
-/// @tparam Tag 資源の種類。
+/// @brief 有効なハンドルだけを Manager へ返し、空に戻す。複数のハンドルを渡したときは、渡した順に返す。
+/// @tparam Tags 資源の種類。ハンドルごとに違ってよい。
 /// @param[in,out] resources 返却先の Manager。
-/// @param[in,out] handle 返すハンドル。返した後は空になる。
+/// @param[in,out] handles 返すハンドル。返した後はすべて空になる。
 /// @note 持ち主の ReleaseResources で使う。空のハンドルには何もしないので、何度呼んでも安全。
-template<class Tag>
-void ReleaseHandle(ResourceManager& resources, ResourceHandle<Tag>& handle)
+template<class... Tags>
+void ReleaseHandle(ResourceManager& resources, ResourceHandle<Tags>&... handles)
 {
-    if (handle.IsValid()) {
-        resources.Release(handle);
-    }
-    handle = {};
+    const auto releaseOne = [&resources](auto& handle) {
+        if (handle.IsValid()) {
+            resources.Release(handle);
+        }
+        handle = {};
+    };
+    (releaseOne(handles), ...);
 }
 
 } // namespace fbzz::renderer

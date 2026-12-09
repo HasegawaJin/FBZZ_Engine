@@ -25,11 +25,7 @@ void OutlineMaskResources::CreateResources(ResourceManager& resources)
     outlineCB = resources.Buffers().CreateConstant(sizeof(OutlineCB));
     objectMaskCB = resources.Buffers().CreateConstant(sizeof(ObjectMaskCB));
     // 選択マスク用の PSO。不透明で、深度テストを有効にして描く。手前の物に隠れた部分を塗らないため。
-    selectionMaskPso = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::OPAQUE_BLEND,
-        renderer::DepthMode::DEPTH_ON
-    });
+    selectionMaskPso = resources.Pipelines().Create({renderer::RasterizerMode::SOLID, renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
 }
 
 void OutlineMaskResources::ReleaseResources(ResourceManager& resources)
@@ -41,8 +37,7 @@ void OutlineMaskResources::ReleaseResources(ResourceManager& resources)
     selectionMaskParticleShader = {};
     selectionMaskParticleGpuShader = {};
     selectionOutlineShader = {};
-    ReleaseHandle(resources, selectionMaskPso);
-    ReleaseHandle(resources, outlineCB);
+    ReleaseHandle(resources, selectionMaskPso, outlineCB);
     objectMaskShader = {};
     objectMaskInstancedShader = {};
     objectMaskSkinnedShader = {};

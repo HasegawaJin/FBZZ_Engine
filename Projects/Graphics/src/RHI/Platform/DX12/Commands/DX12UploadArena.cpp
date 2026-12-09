@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-15
 #include "DX12UploadArena.hpp"
+#include "../DX12ResourceDescs.hpp"
 
 #include <Core/Logger/Logger.hpp>
 #include <algorithm>
@@ -55,16 +56,8 @@ bool DX12UploadArena::CreatePage(Page& page, size_t bytes) const
     // アップロード用のメモリのページを 1 つ作り、CPU から書き込める状態にする。
     // UPLOAD ヒープは CPU が書き込んで GPU が読むための専用メモリ。作った資源は Map したまま保持し、毎フレームの確保で Map し直すコストを避ける。
     // ヒープの種類を UPLOAD にする。CPU 書き込みが速く、GPU はそこから読める。
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-    D3D12_RESOURCE_DESC desc{};
-    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width = bytes;
-    desc.Height = 1;
-    desc.DepthOrArraySize = 1;
-    desc.MipLevels = 1;
-    desc.SampleDesc.Count = 1;
-    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    D3D12_HEAP_PROPERTIES heap = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
+    D3D12_RESOURCE_DESC desc = MakeBufferResourceDesc(bytes);
 
     // ドライバーやマップの失敗時に、既存ページや使用量を変更しない。
     // 1 次元のバッファ資源として作る。UPLOAD ヒープの資源は GENERIC_READ 状態で固定されており、GPU からは読み取り専用で使う。

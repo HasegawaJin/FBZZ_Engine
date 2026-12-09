@@ -36,8 +36,7 @@ void MeshletDrawResources::ReleaseResources(ResourceManager& resources)
     streamFrame = UINT64_MAX;
 
     // ジオメトリ用の定数バッファ、風の揺れ用のフレーム別バッファ、描画対象を絞り込んだ後の ID 列・引数列を返却する。
-    ReleaseHandle(resources, geometryConstants);
-    ReleaseHandle(resources, windFrame);
+    ReleaseHandle(resources, geometryConstants, windFrame);
     windFrameStamp = UINT64_MAX;
     compactIds.ReleaseAll(resources);
     compactArguments.ReleaseAll(resources);

@@ -4,6 +4,7 @@
 /// @date    2026-10-16
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include "DX12PreparedSkinning.hpp"
+#include "../DX12ResourceDescs.hpp"
 #include "../Resources/DX12Buffer.hpp"
 #include "../DX12Context.hpp"
 #include "DX12PsoCache.hpp"
@@ -82,16 +83,8 @@ struct PreparedSlot {
 // CPU から書き込める Upload ヒープのバッファを作る。ボーン行列・変形前の頂点・定数をここへ置き、コンピュートシェーダーが読む。
 bool CreateUpload(ID3D12Device* device, size_t bytes, ComPtr<ID3D12Resource>& resource)
 {
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-    D3D12_RESOURCE_DESC desc{};
-    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width = bytes;
-    desc.Height = 1;
-    desc.DepthOrArraySize = 1;
-    desc.MipLevels = 1;
-    desc.SampleDesc.Count = 1;
-    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    D3D12_HEAP_PROPERTIES heap = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
+    D3D12_RESOURCE_DESC desc = MakeBufferResourceDesc(bytes);
     return SUCCEEDED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
         D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&resource)));
 }

@@ -39,8 +39,7 @@ void SkinningComputeResources::ReleaseResources(ResourceManager& resources)
     // 作った GPU 資源をすべて手放す。描画システムの終了時やデバイス再作成の前に呼ばれる。
     // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
     skinningComputeCS = {};
-    ReleaseHandle(resources, bindPoseSkinningCB);
-    ReleaseHandle(resources, skinningCB);
+    ReleaseHandle(resources, bindPoseSkinningCB, skinningCB);
 }
 
 void SkinningComputeResources::Bind(RenderPassHandles& handles) const

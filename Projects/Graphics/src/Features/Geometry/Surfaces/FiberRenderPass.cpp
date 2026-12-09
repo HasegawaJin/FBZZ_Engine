@@ -67,10 +67,8 @@ struct FiberResources final : IGpuResourceOwner {
         m_motion = resources.Buffers().CreateConstant(sizeof(FiberMotionCB));
         // PSO (パイプライン状態。カリング・ブレンド・深度テストの設定一式) を 2 つ作る。どちらも両面描画 (SOLID_NOCULL) で不透明ブレンド。
         // ディファード用は DEPTH_SKY (GBuffer から転写した深度と等しい位置も通す) で、繊維の固有の照明で上書きする。Forward 用は通常の深度テスト (DEPTH_ON)。
-        m_deferredPipeline = resources.Pipelines().Create({ renderer::RasterizerMode::SOLID_NOCULL,
-            renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_SKY });
-        m_pipeline = resources.Pipelines().Create({ renderer::RasterizerMode::SOLID_NOCULL,
-            renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON });
+        m_deferredPipeline = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_SKY});
+        m_pipeline = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
         // 葉 (草の 1 枚) の分割数 1〜6 それぞれのインデックスバッファを作っておく。描画時は分割数で選ぶだけにして、毎フレーム作り直さない。
         for (uint32_t segments = 1; segments <= m_bladeIndices.size(); ++segments) {
             m_bladeIndices[segments - 1u] = CreateBladeIndexBuffer(resources, segments);

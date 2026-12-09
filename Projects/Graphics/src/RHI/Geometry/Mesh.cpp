@@ -141,6 +141,55 @@ float ComputeInteriorRadius(const Mesh& mesh)
     return static_cast<float>((std::max)(0.0, scan.radius - scan.margin));
 }
 
+/// @brief CPU 頂点 (スキンドメッシュを優先) の位置を、1 つずつ fn へ渡す。
+template<class Fn>
+void ForEachCpuPosition(const Mesh& mesh, Fn&& fn)
+{
+    if (!mesh.cpuSkinnedVertices.empty()) {
+        for (const auto& v : mesh.cpuSkinnedVertices) {
+            fn(v.position);
+        }
+        return;
+    }
+    for (const auto& v : mesh.cpuVertices) {
+        fn(v.position);
+    }
+}
+
+/// @brief 箱 (AABB) の最小・最大の隅。
+struct PositionBox {
+    math::Vector3 vmin; ///< 各軸の最小値。
+    math::Vector3 vmax; ///< 各軸の最大値。
+};
+
+/// @brief CPU 頂点の位置をすべて含む箱を求める。最初は「最大の float」と「最小の float」から始め、頂点ごとに更新する。頂点が無いときは呼ばないこと。
+PositionBox MeasurePositionBox(const Mesh& mesh)
+{
+    constexpr float FLOAT_MAX = std::numeric_limits<float>::max();
+    PositionBox box{{FLOAT_MAX, FLOAT_MAX, FLOAT_MAX}, {-FLOAT_MAX, -FLOAT_MAX, -FLOAT_MAX}};
+    ForEachCpuPosition(mesh, [&](const math::Vector3& p) {
+        if (p.x < box.vmin.x) {
+            box.vmin.x = p.x;
+        }
+        if (p.y < box.vmin.y) {
+            box.vmin.y = p.y;
+        }
+        if (p.z < box.vmin.z) {
+            box.vmin.z = p.z;
+        }
+        if (p.x > box.vmax.x) {
+            box.vmax.x = p.x;
+        }
+        if (p.y > box.vmax.y) {
+            box.vmax.y = p.y;
+        }
+        if (p.z > box.vmax.z) {
+            box.vmax.z = p.z;
+        }
+    });
+    return box;
+}
+
 } // namespace
 
 // 影の範囲計算の入力が変わった回数を返す。
@@ -201,79 +250,28 @@ void Mesh::ComputeBounds()
     // Frustum は外接球を使い、遮蔽物の登録には別途証明した内接球だけを使う。
     occlusionRadius = 0;
 
-    const bool hasSkinned = !cpuSkinnedVertices.empty();
-    const bool hasStatic  = !cpuVertices.empty();
-
-    if (!hasSkinned && !hasStatic) {
+    if (cpuSkinnedVertices.empty() && cpuVertices.empty()) {
         boundsCenter  = {};
         boundsRadius  = 0.0f;
         boundsExtents = {};
         return;
     }
 
-    // 箱の最小・最大の隅を求めるため、最初は「最大の float」と「最小の float」から始め、頂点ごとに更新する。
-    math::Vector3 vmin = {  std::numeric_limits<float>::max(),
-                             std::numeric_limits<float>::max(),
-                             std::numeric_limits<float>::max() };
-    math::Vector3 vmax = { -std::numeric_limits<float>::max(),
-                            -std::numeric_limits<float>::max(),
-                            -std::numeric_limits<float>::max() };
-
-    auto expand = [&](const math::Vector3& p) {
-        if (p.x < vmin.x) {
-            vmin.x = p.x;
-        }
-        if (p.y < vmin.y) {
-            vmin.y = p.y;
-        }
-        if (p.z < vmin.z) {
-            vmin.z = p.z;
-        }
-        if (p.x > vmax.x) {
-            vmax.x = p.x;
-        }
-        if (p.y > vmax.y) {
-            vmax.y = p.y;
-        }
-        if (p.z > vmax.z) {
-            vmax.z = p.z;
-        }
-    };
-
-    if (hasSkinned) {
-        for (const auto& v : cpuSkinnedVertices) {
-            expand(v.position);
-        }
-    } else {
-        for (const auto& v : cpuVertices) {
-            expand(v.position);
-        }
-    }
-
     // 箱の中心と半分の大きさ (extents) を求める。
-    boundsCenter  = (vmin + vmax) * 0.5f;
-    boundsExtents = (vmax - vmin) * 0.5f;
+    const PositionBox box = MeasurePositionBox(*this);
+    boundsCenter  = (box.vmin + box.vmax) * 0.5f;
+    boundsExtents = (box.vmax - box.vmin) * 0.5f;
 
     // AABB 中心から最遠頂点までの距離を半径とする。
     // 箱の中心から最も遠い頂点までの距離が、外接球の半径。平方根は最後に 1 回だけ取れるよう、距離の 2 乗で比べる。
     float maxR2 = 0.0f;
-    if (hasSkinned) {
-        for (const auto& v : cpuSkinnedVertices) {
-            const math::Vector3 d = v.position - boundsCenter;
-            const float r2 = d.x*d.x + d.y*d.y + d.z*d.z;
-            if (r2 > maxR2) {
-                maxR2 = r2;
-            }
+    ForEachCpuPosition(*this, [&](const math::Vector3& position) {
+        const math::Vector3 d = position - boundsCenter;
+        const float r2 = d.x*d.x + d.y*d.y + d.z*d.z;
+        if (r2 > maxR2) {
+            maxR2 = r2;
         }
-    } else {
-        for (const auto& v : cpuVertices) {
-            const math::Vector3 d = v.position - boundsCenter;
-            const float r2 = d.x*d.x + d.y*d.y + d.z*d.z;
-            if (r2 > maxR2) {
-                maxR2 = r2;
-            }
-        }
-    }
+    });
     boundsRadius = std::sqrt(maxR2);
     occlusionRadius = ComputeInteriorRadius(*this);
 }
@@ -282,50 +280,13 @@ void Mesh::ComputeBounds()
 void Mesh::ComputeBoundsExtents()
 {
     occlusionRadius = 0;
-    const bool hasSkinned = !cpuSkinnedVertices.empty();
-    const bool hasStatic  = !cpuVertices.empty();
-    if (!hasSkinned && !hasStatic) {
+    if (cpuSkinnedVertices.empty() && cpuVertices.empty()) {
         boundsExtents = {};
         return;
     }
 
-    math::Vector3 vmin = {  std::numeric_limits<float>::max(),
-                             std::numeric_limits<float>::max(),
-                             std::numeric_limits<float>::max() };
-    math::Vector3 vmax = { -std::numeric_limits<float>::max(),
-                            -std::numeric_limits<float>::max(),
-                            -std::numeric_limits<float>::max() };
-    const auto expand = [&](const math::Vector3& p) {
-        if (p.x < vmin.x) {
-            vmin.x = p.x;
-        }
-        if (p.y < vmin.y) {
-            vmin.y = p.y;
-        }
-        if (p.z < vmin.z) {
-            vmin.z = p.z;
-        }
-        if (p.x > vmax.x) {
-            vmax.x = p.x;
-        }
-        if (p.y > vmax.y) {
-            vmax.y = p.y;
-        }
-        if (p.z > vmax.z) {
-            vmax.z = p.z;
-        }
-    };
-    if (hasSkinned) {
-        for (const auto& v : cpuSkinnedVertices) {
-            expand(v.position);
-        }
-    } else {
-        for (const auto& v : cpuVertices) {
-            expand(v.position);
-        }
-    }
-
-    boundsExtents = (vmax - vmin) * 0.5f;
+    const PositionBox box = MeasurePositionBox(*this);
+    boundsExtents = (box.vmax - box.vmin) * 0.5f;
     occlusionRadius = ComputeInteriorRadius(*this);
 }
 

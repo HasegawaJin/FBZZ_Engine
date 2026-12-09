@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "DX12GpuProfiler.hpp"
+#include "DX12ResourceDescs.hpp"
 
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/HResult.hpp>
@@ -71,16 +72,8 @@ bool DX12GpuProfiler::CreateQueryResources()
     const HRESULT queryResult = m_device->CreateQueryHeap(&queryDesc, IID_PPV_ARGS(&m_queryHeap));
     FBZZ_HR_CHECK(queryResult);
     // 読み戻し用バッファを置くヒープの種類。READBACK は GPU が書いて CPU が読むためのメモリ。
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_READBACK;
-    D3D12_RESOURCE_DESC buffer{};
-    buffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    buffer.Width = static_cast<UINT64>(queryDesc.Count) * sizeof(uint64_t);
-    buffer.Height = 1;
-    buffer.DepthOrArraySize = 1;
-    buffer.MipLevels = 1;
-    buffer.SampleDesc.Count = 1;
-    buffer.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    D3D12_HEAP_PROPERTIES heap = HeapProps(D3D12_HEAP_TYPE_READBACK);
+    D3D12_RESOURCE_DESC buffer = MakeBufferResourceDesc(static_cast<UINT64>(queryDesc.Count) * sizeof(uint64_t));
     // 読み戻しバッファ (1 次元のバッファ) を作る。サイズはクエリ数 × 8 バイト (タイムスタンプは 64 ビット)。
     // コピー先 (COPY_DEST) の状態で作るのは、READBACK ヒープの資源はこの状態で固定されているため。
     const HRESULT bufferResult = m_device->CreateCommittedResource(

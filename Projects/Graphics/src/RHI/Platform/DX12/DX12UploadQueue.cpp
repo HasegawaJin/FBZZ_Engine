@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "DX12UploadQueue.hpp"
+#include "DX12ResourceDescs.hpp"
 #include "DX12CheckResult.hpp"
 #include "Commands/DX12FenceCompletion.hpp"
 #include <Core/Logger/Logger.hpp>
@@ -114,16 +115,8 @@ bool StageTextureSubresources(ID3D12Device& device, const D3D12_RESOURCE_DESC& t
     }
 
     // アップロード用ヒープ (CPU から書けて GPU が読める) に、合計サイズのバッファを作る。
-    D3D12_HEAP_PROPERTIES uploadHeap{};
-    uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
-    D3D12_RESOURCE_DESC uploadDesc{};
-    uploadDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    uploadDesc.Width = uploadSize;
-    uploadDesc.Height = 1;
-    uploadDesc.DepthOrArraySize = 1;
-    uploadDesc.MipLevels = 1;
-    uploadDesc.SampleDesc.Count = 1;
-    uploadDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    D3D12_HEAP_PROPERTIES uploadHeap = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
+    D3D12_RESOURCE_DESC uploadDesc = MakeBufferResourceDesc(uploadSize);
     if (FAILED(device.CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &uploadDesc,
             D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload)))) {
         return false;
@@ -510,8 +503,7 @@ bool DX12UploadQueue::SubmitTextureUpload(
     const D3D12_RESOURCE_STATES initialState = onCopyQueue ? D3D12_RESOURCE_STATE_COMMON : D3D12_RESOURCE_STATE_COPY_DEST;
     const UINT count = static_cast<UINT>(sources.size());
     // DEFAULT ヒープ (GPU 専用メモリ) にテクスチャを作る。GPU から最速で読めるが CPU からは直接書けないので、アップロードバッファ経由でコピーする。
-    D3D12_HEAP_PROPERTIES defaultHeap{};
-    defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_HEAP_PROPERTIES defaultHeap = HeapProps(D3D12_HEAP_TYPE_DEFAULT);
     if (FAILED(m_device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &textureDesc,
             initialState, nullptr, IID_PPV_ARGS(&texture)))) {
         return false;
@@ -574,18 +566,10 @@ bool DX12UploadQueue::CreateDefaultBuffer(
     if (sizeBytes == 0) {
         return false;
     }
-    D3D12_RESOURCE_DESC desc{};
-    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width = sizeBytes;
-    desc.Height = 1;
-    desc.DepthOrArraySize = 1;
-    desc.MipLevels = 1;
-    desc.SampleDesc.Count = 1;
-    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    D3D12_RESOURCE_DESC desc = MakeBufferResourceDesc(sizeBytes);
     // GPU が読み書きできるバッファにする。コンピュートシェーダーの入出力に使えるようにするため。
     desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-    D3D12_HEAP_PROPERTIES defaultHeap{};
-    defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_HEAP_PROPERTIES defaultHeap = HeapProps(D3D12_HEAP_TYPE_DEFAULT);
     // Buffer は COMMON で生成し、最初の CopyBufferRegion で COPY_DEST へ暗黙昇格する。
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12 Common state promotion
     if (FAILED(m_device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &desc,
@@ -595,8 +579,7 @@ bool DX12UploadQueue::CreateDefaultBuffer(
     if (!data) {
         return true;
     }
-    D3D12_HEAP_PROPERTIES uploadHeap{};
-    uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
+    D3D12_HEAP_PROPERTIES uploadHeap = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
     // アップロード用のバッファには UAV 許可は要らない。同じ設定構造体を使い回しているのでフラグだけ戻す。
     desc.Flags = D3D12_RESOURCE_FLAG_NONE;
     Microsoft::WRL::ComPtr<ID3D12Resource> upload;
@@ -658,16 +641,8 @@ bool DX12UploadQueue::StageBufferCopy(
     if (sizeBytes > destinationDesc.Width - destinationOffset) {
         return false;
     }
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-    D3D12_RESOURCE_DESC desc{};
-    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width = sizeBytes;
-    desc.Height = 1;
-    desc.DepthOrArraySize = 1;
-    desc.MipLevels = 1;
-    desc.SampleDesc.Count = 1;
-    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    D3D12_HEAP_PROPERTIES heap = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
+    D3D12_RESOURCE_DESC desc = MakeBufferResourceDesc(sizeBytes);
     Microsoft::WRL::ComPtr<ID3D12Resource> upload;
     if (FAILED(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
             D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload)))) {

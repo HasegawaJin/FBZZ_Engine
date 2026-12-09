@@ -20,10 +20,7 @@ void TerrainRasterResources::ReleaseResources(ResourceManager& resources)
     terrainShader = {};
     terrainGBufferShader = {};
     terrainDepthShader = {};
-    ReleaseHandle(resources, terrainPSO);
-    ReleaseHandle(resources, terrainWireframePSO);
-    ReleaseHandle(resources, terrainCameraCB);
-    ReleaseHandle(resources, terrainObjectCB);
+    ReleaseHandle(resources, terrainPSO, terrainWireframePSO, terrainCameraCB, terrainObjectCB);
 }
 
 } // namespace fbzz::renderer

@@ -31,29 +31,13 @@ void CommonRenderResources::CreateResources(ResourceManager& resources)
     // Manager の Reset で PSO ごと破棄し、CreateResources で作り直す。
     // これによりデバイスロスト復帰時も旧ネイティブリソースへ触らない。
     // 通常の不透明描画。面を塗りつぶし (SOLID)、ブレンドなし、深度テストあり。
-    defaultPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::OPAQUE_BLEND,
-        renderer::DepthMode::DEPTH_ON
-    });
+    defaultPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID, renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
     // ワイヤーフレーム表示用。ラスタライザーだけ WIREFRAME にして線で描く。
-    wireframePSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::WIREFRAME,
-        renderer::BlendMode::OPAQUE_BLEND,
-        renderer::DepthMode::DEPTH_ON
-    });
+    wireframePSO = resources.Pipelines().Create({renderer::RasterizerMode::WIREFRAME, renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
     // ポストプロセスなど画面全体を塗る用途。奥行きの比較は要らないので深度テストなし。
-    postprocPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::OPAQUE_BLEND,
-        renderer::DepthMode::DEPTH_OFF
-    });
+    postprocPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID, renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
     // コースティクス (水面で集まる光) 用。光を足し込むので加算ブレンド、深度テストなし。
-    causticsPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::ADDITIVE,
-        renderer::DepthMode::DEPTH_OFF
-    });
+    causticsPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID, renderer::BlendMode::ADDITIVE, renderer::DepthMode::DEPTH_OFF});
     // 作り直したことを記録する。PrepareFrame が呼び出し側へ「ハンドルが変わった」と伝えるために使う。
     m_recreated = true;
 }
@@ -64,13 +48,7 @@ void CommonRenderResources::ReleaseResources(ResourceManager& resources)
 
     // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
     // 定数バッファとパイプライン状態を解放する。
-    ReleaseHandle(resources, frameCB);
-    ReleaseHandle(resources, objectCB);
-    ReleaseHandle(resources, lightCB);
-    ReleaseHandle(resources, defaultPSO);
-    ReleaseHandle(resources, wireframePSO);
-    ReleaseHandle(resources, postprocPSO);
-    ReleaseHandle(resources, causticsPSO);
+    ReleaseHandle(resources, frameCB, objectCB, lightCB, defaultPSO, wireframePSO, postprocPSO, causticsPSO);
     // ハンドルを空に戻して、解放済みのものを使わないようにする。
     copyColorShader = {};
     depthCopyShader = {};

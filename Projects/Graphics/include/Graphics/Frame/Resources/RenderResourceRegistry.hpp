@@ -32,130 +32,90 @@ public:
     /// @param[in] name リソース名。
     /// @param[in] handle 束縛するハンドル。同名の束縛は上書きする。
     void BindTarget(std::string_view name, renderer::ResourceHandle<renderer::RenderTargetTag> handle)
-    {
-        m_targets[std::string(name)] = handle;
-    }
+    { m_targets[std::string(name)] = handle; }
 
     /// @brief 名前にテクスチャを束縛する。
     /// @param[in] name リソース名。
     /// @param[in] handle 束縛するハンドル。同名の束縛は上書きする。
     void BindTexture(std::string_view name, renderer::ResourceHandle<renderer::TextureTag> handle)
-    {
-        m_textures[std::string(name)] = handle;
-    }
+    { m_textures[std::string(name)] = handle; }
 
     /// @brief 名前にバッファを束縛する。
     /// @param[in] name リソース名。
     /// @param[in] handle 束縛するハンドル。同名の束縛は上書きする。
     void BindBuffer(std::string_view name, renderer::ResourceHandle<renderer::BufferTag> handle)
-    {
-        m_buffers[std::string(name)] = handle;
-    }
+    { m_buffers[std::string(name)] = handle; }
 
     /// @brief 名前に構造化バッファを束縛する。
     /// @param[in] name リソース名。
     /// @param[in] handle 束縛するハンドル。同名の束縛は上書きする。
     void BindStructuredBuffer(std::string_view name,
                               renderer::ResourceHandle<renderer::StructuredBufferTag> handle)
-    {
-        m_structuredBuffers[std::string(name)] = handle;
-    }
+    { m_structuredBuffers[std::string(name)] = handle; }
 
     /// @brief 名前に加速構造を束縛する。
     /// @param[in] name リソース名。
     /// @param[in] handle 束縛するハンドル。同名の束縛は上書きする。
     void BindAccelerationStructure(std::string_view name,
                                    renderer::ResourceHandle<renderer::AccelerationStructureTag> handle)
-    {
-        m_accelerationStructures[std::string(name)] = handle;
-    }
+    { m_accelerationStructures[std::string(name)] = handle; }
 
     /// @brief 名前に束縛されたレンダーターゲットを返す。
     /// @param[in] name リソース名。
     /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::RenderTargetTag>
-    Target(std::string_view name) const
-    {
-        return Lookup(m_targets, name);
-    }
+    Target(std::string_view name) const { return Lookup(m_targets, name); }
 
     /// @brief 名前に束縛されたテクスチャを返す。
     /// @param[in] name リソース名。
     /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::TextureTag>
-    Texture(std::string_view name) const
-    {
-        return Lookup(m_textures, name);
-    }
+    Texture(std::string_view name) const { return Lookup(m_textures, name); }
 
     /// @brief 名前に束縛されたバッファを返す。
     /// @param[in] name リソース名。
     /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::BufferTag>
-    Buffer(std::string_view name) const
-    {
-        return Lookup(m_buffers, name);
-    }
+    Buffer(std::string_view name) const { return Lookup(m_buffers, name); }
 
     /// @brief 名前に束縛された構造化バッファを返す。
     /// @param[in] name リソース名。
     /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::StructuredBufferTag>
-    StructuredBuffer(std::string_view name) const
-    {
-        return Lookup(m_structuredBuffers, name);
-    }
+    StructuredBuffer(std::string_view name) const { return Lookup(m_structuredBuffers, name); }
 
     /// @brief 名前に束縛された加速構造を返す。
     /// @param[in] name リソース名。
     /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::AccelerationStructureTag>
-    AccelerationStructure(std::string_view name) const
-    {
-        return Lookup(m_accelerationStructures, name);
-    }
+    AccelerationStructure(std::string_view name) const { return Lookup(m_accelerationStructures, name); }
 
     /// @note 束縛済みの名前を走査する。
     /// @note 引きだけでなく走査も要る理由: 診断側は «どの名前が差さっているか» を知る術が無く、
     /// @note 見たいリソース名を手で書き写すしかなかった (写した一覧は必ず本体と食い違う)。
     /// @note 走査順は unordered_map の内部順。表示する側が並べ替えること。
     template<typename Fn>
-    void ForEachTarget(Fn&& fn) const
-    {
-        Each(m_targets, fn);
-    }
+    void ForEachTarget(Fn&& fn) const { Each(m_targets, fn); }
 
     /// @brief 束縛済みのテクスチャを (名前, ハンドル) の組で走査する。
     /// @tparam Fn (名前, ハンドル) を受ける呼び出し可能オブジェクト。
     template<typename Fn>
-    void ForEachTexture(Fn&& fn) const
-    {
-        Each(m_textures, fn);
-    }
+    void ForEachTexture(Fn&& fn) const { Each(m_textures, fn); }
 
     /// @brief 束縛済みのバッファを (名前, ハンドル) の組で走査する。
     /// @tparam Fn (名前, ハンドル) を受ける呼び出し可能オブジェクト。
     template<typename Fn>
-    void ForEachBuffer(Fn&& fn) const
-    {
-        Each(m_buffers, fn);
-    }
+    void ForEachBuffer(Fn&& fn) const { Each(m_buffers, fn); }
 
     /// @brief 束縛済みの構造化バッファを (名前, ハンドル) の組で走査する。
     /// @tparam Fn (名前, ハンドル) を受ける呼び出し可能オブジェクト。
     template<typename Fn>
-    void ForEachStructuredBuffer(Fn&& fn) const
-    {
-        Each(m_structuredBuffers, fn);
-    }
+    void ForEachStructuredBuffer(Fn&& fn) const { Each(m_structuredBuffers, fn); }
 
     /// @brief 束縛済みの加速構造を (名前, ハンドル) の組で走査する。
     /// @tparam Fn (名前, ハンドル) を受ける呼び出し可能オブジェクト。
     template<typename Fn>
-    void ForEachAccelerationStructure(Fn&& fn) const
-    {
-        Each(m_accelerationStructures, fn);
-    }
+    void ForEachAccelerationStructure(Fn&& fn) const { Each(m_accelerationStructures, fn); }
 
 private:
     /// @brief 名前で表を引く。未束縛なら無効なハンドル。

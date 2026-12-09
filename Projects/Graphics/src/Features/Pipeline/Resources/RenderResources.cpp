@@ -41,13 +41,16 @@
 
 namespace fbzz::renderer {
 namespace {
-/// ハンドルが有効 (まだ作られている) なときだけ解放する。無効なハンドルを ResourceManager へ渡さないための小さな補助。
-template <typename Handle>
-void ReleaseIfValid(renderer::ResourceManager& resources, const Handle& handle)
+/// 渡されたハンドルのうち、有効 (まだ作られている) なものだけを順に解放する。無効なハンドルを ResourceManager へ渡さないための小さな補助。
+template <typename... Handles>
+void ReleaseIfValid(renderer::ResourceManager& resources, const Handles&... handles)
 {
-    if (handle.IsValid()) {
-        resources.Release(handle);
-    }
+    const auto releaseOne = [&resources](const auto& handle) {
+        if (handle.IsValid()) {
+            resources.Release(handle);
+        }
+    };
+    (releaseOne(handles), ...);
 }
 
 /// 解像度に依存しない資源や履歴の退避先。`targets = {}` で全部初期化したあとに書き戻す。
@@ -114,19 +117,11 @@ struct ResizeSurvivors {
 /// 画面サイズに依存する描画先 (HDR・LDR・マスク・GBuffer・速度・ブルーム・AO・SSR・体積光など) を、有効なものだけ 1 つずつ解放する。IsValid は「まだ作られている」の確認。
 void ReleaseScreenSizedTargets(RenderViewResources& targets, renderer::ResourceManager& resources)
 {
-    ReleaseIfValid(resources, targets.hdr);
-    ReleaseIfValid(resources, targets.ldr);
-    ReleaseIfValid(resources, targets.selectionMask);
-    ReleaseIfValid(resources, targets.outline);
-    ReleaseIfValid(resources, targets.objectMask);
-    ReleaseIfValid(resources, targets.customPostProcess[0]);
-    ReleaseIfValid(resources, targets.customPostProcess[1]);
-    ReleaseIfValid(resources, targets.upscaleSrc);
-    ReleaseIfValid(resources, targets.gbuffer);
-    ReleaseIfValid(resources, targets.velocity);
+    ReleaseIfValid(resources, targets.hdr, targets.ldr, targets.selectionMask, targets.outline, targets.objectMask);
+    ReleaseIfValid(resources, targets.customPostProcess[0], targets.customPostProcess[1], targets.upscaleSrc);
+    ReleaseIfValid(resources, targets.gbuffer, targets.velocity);
     targets.occluderDepth.Release(resources);
-    ReleaseIfValid(resources, targets.decalDepth);
-    ReleaseIfValid(resources, targets.decalMask);
+    ReleaseIfValid(resources, targets.decalDepth, targets.decalMask);
     // bloomHalf は bloomChain[0] の別名なので、ここでは解放しない (二重解放になる)。
     // ブルームのミップ連鎖 (縮小したテクスチャの列) を、ダウンサンプル用・足し戻し用の 2 系統とも解放する。
     for (auto& mip : targets.bloomChain) {
@@ -136,16 +131,9 @@ void ReleaseScreenSizedTargets(RenderViewResources& targets, renderer::ResourceM
         ReleaseIfValid(resources, mip);
     }
     targets.bloomHalf = {};
-    ReleaseIfValid(resources, targets.bloomFull);
-    ReleaseIfValid(resources, targets.ssaoRaw);
-    ReleaseIfValid(resources, targets.ssaoBlur);
-    ReleaseIfValid(resources, targets.ssrResult);
-    ReleaseIfValid(resources, targets.volumetricRaw);
-    ReleaseIfValid(resources, targets.volumetricResult);
-    ReleaseIfValid(resources, targets.motionBlurResult);
-    ReleaseIfValid(resources, targets.gtaoRaw);
-    ReleaseIfValid(resources, targets.gtaoBlur);
-    ReleaseIfValid(resources, targets.contactShadowResult);
+    ReleaseIfValid(resources, targets.bloomFull, targets.ssaoRaw, targets.ssaoBlur, targets.ssrResult);
+    ReleaseIfValid(resources, targets.volumetricRaw, targets.volumetricResult, targets.motionBlurResult);
+    ReleaseIfValid(resources, targets.gtaoRaw, targets.gtaoBlur, targets.contactShadowResult);
 }
 
 /// @note Resize 前のネイティブリソースを ResourceManager から確実に解放する。
@@ -332,8 +320,7 @@ void EnsureVolumetricTargets(RenderViewResources& view, renderer::ResourceManage
     uint32_t curW, uint32_t curH)
 {
     if (!settings.IsVolumetricLightActive()) {
-        ReleaseIfValid(resources, view.volumetricRaw);
-        ReleaseIfValid(resources, view.volumetricResult);
+        ReleaseIfValid(resources, view.volumetricRaw, view.volumetricResult);
         view.volumetricRaw = {};
         view.volumetricResult = {};
         return;
@@ -379,9 +366,7 @@ void EnsureFroxelVolumes(RenderViewResources& view, renderer::ResourceManager& r
     if (unchanged) {
         return;
     }
-    ReleaseIfValid(resources, view.froxelScatter);
-    ReleaseIfValid(resources, view.froxelScatterHistory);
-    ReleaseIfValid(resources, view.froxelIntegrated);
+    ReleaseIfValid(resources, view.froxelScatter, view.froxelScatterHistory, view.froxelIntegrated);
     view.froxelGrid[0] = fx;
     view.froxelGrid[1] = fy;
     view.froxelGrid[2] = fz;

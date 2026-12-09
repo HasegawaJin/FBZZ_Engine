@@ -37,9 +37,7 @@ void ClusterLightResources::ReleaseResources(ResourceManager& resources)
     // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
     clusterCullCS = {};
     punctualLightPool.ReleaseAll(resources);
-    ReleaseHandle(resources, clusterIndexBuffer);
-    ReleaseHandle(resources, clusterCB);
-    ReleaseHandle(resources, clusterLinearCB);
+    ReleaseHandle(resources, clusterIndexBuffer, clusterCB, clusterLinearCB);
 }
 
 void ClusterLightResources::Bind(ResourceManager& resources, RenderPassHandles& handles)

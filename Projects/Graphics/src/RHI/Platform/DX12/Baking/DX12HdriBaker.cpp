@@ -18,6 +18,7 @@
 
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include "DX12HdriBaker.hpp"
+#include "../DX12ResourceDescs.hpp"
 #include "../Commands/DX12FenceCompletion.hpp"
 
 #include <Graphics/RHI/Resources/BindlessIndices.hpp>
@@ -80,14 +81,6 @@ constexpr uint32_t IRRADIANCE_THETA = 50;
 /// 1 フェーズ内の Dispatch に必要な数を賄える大きさにしている (上のコメント参照)。
 constexpr uint32_t DESCRIPTOR_CAPACITY = 512;
 constexpr size_t   CONSTANT_CAPACITY   = 64u * 1024u;
-
-D3D12_HEAP_PROPERTIES HeapProps(D3D12_HEAP_TYPE type)
-{
-    // ヒープの種類だけ指定した設定を作る小さな補助関数。
-    D3D12_HEAP_PROPERTIES props{};
-    props.Type = type;
-    return props;
-}
 
 /// @brief ベイク入力と、デバイスの準備を確かめる。足りなければログを出して false。
 bool ValidateBakeInput(const IblBakeInput& input, bool deviceReady)
@@ -378,15 +371,8 @@ bool DX12HdriBaker::EnsureCommon()
     m_descriptorIncrement = m_device->GetDescriptorHandleIncrementSize(
         D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
-    D3D12_RESOURCE_DESC cbDesc{};
-    cbDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
     // 定数バッファのアップロード領域 (64 KiB)。1 フェーズ内の全 Dispatch の定数を溜められる大きさ。
-    cbDesc.Width = CONSTANT_CAPACITY;
-    cbDesc.Height = 1;
-    cbDesc.DepthOrArraySize = 1;
-    cbDesc.MipLevels = 1;
-    cbDesc.SampleDesc.Count = 1;
-    cbDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    D3D12_RESOURCE_DESC cbDesc = MakeBufferResourceDesc(CONSTANT_CAPACITY);
     const auto uploadHeap = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
     if (FAILED(m_device->CreateCommittedResource(
             &uploadHeap, D3D12_HEAP_FLAG_NONE, &cbDesc, D3D12_RESOURCE_STATE_GENERIC_READ,
@@ -647,14 +633,7 @@ bool DX12HdriBaker::RecordUpload(
     m_device->GetCopyableFootprints(&destDesc, 0, count, 0,
         layouts.data(), numRows.data(), rowSizes.data(), &totalBytes);
 
-    D3D12_RESOURCE_DESC bufDesc{};
-    bufDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    bufDesc.Width = totalBytes;
-    bufDesc.Height = 1;
-    bufDesc.DepthOrArraySize = 1;
-    bufDesc.MipLevels = 1;
-    bufDesc.SampleDesc.Count = 1;
-    bufDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    D3D12_RESOURCE_DESC bufDesc = MakeBufferResourceDesc(totalBytes);
     const auto uploadHeap = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
     if (FAILED(m_device->CreateCommittedResource(
             &uploadHeap, D3D12_HEAP_FLAG_NONE, &bufDesc, D3D12_RESOURCE_STATE_GENERIC_READ,

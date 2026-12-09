@@ -104,16 +104,8 @@ void SkyResources::CreateResources(ResourceManager& resources)
     skyCaptureFrameCB = resources.Buffers().CreateConstant(sizeof(PerFrameCB));
     atmCB = resources.Buffers().CreateConstant(sizeof(AtmosphereCB));
     // 空と太陽・月の PSO。カリングなし (球の内側から見るため両面を描く)、深度は空専用の設定 (DEPTH_SKY)。太陽・月は加算ブレンドにして、空へ光を足す。
-    skydomePSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::OPAQUE_BLEND,
-        renderer::DepthMode::DEPTH_SKY
-    });
-    sunMoonPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::ADDITIVE,
-        renderer::DepthMode::DEPTH_SKY
-    });
+    skydomePSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_SKY});
+    sunMoonPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::ADDITIVE, renderer::DepthMode::DEPTH_SKY});
 }
 
 void SkyResources::ReleaseResources(ResourceManager& resources)
@@ -123,12 +115,7 @@ void SkyResources::ReleaseResources(ResourceManager& resources)
     skydomeShader = {};
     skyCloudCaptureShader = {};
     sunMoonShader = {};
-    ReleaseHandle(resources, skydomePSO);
-    ReleaseHandle(resources, sunMoonPSO);
-    ReleaseHandle(resources, skyEnvCubeRT);
-    ReleaseHandle(resources, skyCaptureFrameCB);
-    ReleaseHandle(resources, atmCB);
-    ReleaseHandle(resources, iblBrdfLut);
+    ReleaseHandle(resources, skydomePSO, sunMoonPSO, skyEnvCubeRT, skyCaptureFrameCB, atmCB, iblBrdfLut);
     iblBrdfBakeShader = {};
     ReleaseHandle(resources, bakedBrdfTarget);
     if (skydomeMesh) {

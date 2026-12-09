@@ -308,17 +308,10 @@ void RenderPipeline::GraphFingerprint::MixResource(
 {
     // 資源の名前と、大きさ・形式などの記述を指紋へ混ぜる。画面サイズが変わったときに、指紋が変わって計画を作り直せるようにする。
     MixString(name);
-    MixBytes(&desc.kind, sizeof(desc.kind));
-    MixBytes(&desc.width, sizeof(desc.width));
-    MixBytes(&desc.height, sizeof(desc.height));
-    MixBytes(&desc.format, sizeof(desc.format));
-    MixBytes(&desc.colorCount, sizeof(desc.colorCount));
-    MixBytes(&desc.withDepth, sizeof(desc.withDepth));
-    MixBytes(&desc.external, sizeof(desc.external));
-    MixBytes(&desc.transient, sizeof(desc.transient));
-    MixBytes(&desc.byteSize, sizeof(desc.byteSize));
-    MixBytes(&desc.stride, sizeof(desc.stride));
-    MixBytes(&desc.allowAliasing, sizeof(desc.allowAliasing));
+    // 型ごとの大きさでそのまま混ぜる。順序を変えると指紋が変わるので、宣言の順に並べる。
+    const auto mix = [this](const auto&... values) { (MixBytes(&values, sizeof(values)), ...); };
+    mix(desc.kind, desc.width, desc.height, desc.format, desc.colorCount, desc.withDepth, desc.external, desc.transient,
+        desc.byteSize, desc.stride, desc.allowAliasing);
 }
 
 void RenderPipeline::GraphFingerprint::MixOutput(std::string_view name)

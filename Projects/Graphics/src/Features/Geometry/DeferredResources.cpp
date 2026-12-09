@@ -22,11 +22,7 @@ void DeferredResources::CreateResources(ResourceManager& resources)
     directLightmapShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DirectLightmap.hlsl");
     // 直接ライトマップのタイル情報を渡す定数バッファと、両面描画用の PSO を作る。PSO は加算ブレンド (HDR へ明るさを足す)・深度テスト無し・両面描画で、受光メッシュの明るさだけを足し込むために使う。
     directLightmapTileConstants.Reset(resources.Buffers().CreateConstant(DIRECT_LIGHTMAP_MAX_TILES * sizeof(math::Vector4)));
-    directLightmapTwoSided.Reset(resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::ADDITIVE,
-        renderer::DepthMode::DEPTH_OFF
-    }));
+    directLightmapTwoSided.Reset(resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::ADDITIVE, renderer::DepthMode::DEPTH_OFF}));
 }
 
 void DeferredResources::ReleaseResources(ResourceManager& /*resources*/)

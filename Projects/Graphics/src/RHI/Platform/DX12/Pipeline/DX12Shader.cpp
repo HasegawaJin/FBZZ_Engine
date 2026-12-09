@@ -380,41 +380,30 @@ std::string DX12Shader::CompiledBase(const std::string& path)
 
     // 既存アセットの互換エイリアスを DX11 と同じ CSO 名へ正規化する。
     // 以前のパスで参照されているアセットを、現在のフォルダー構成での名前へ読み替える (DX11 の CSO 名と同じにそろえる)。
-    if (relative == "Debug.hlsl") {
-        relative = "Debug/DebugDraw.hlsl";
-    }
-    else if (relative == "Material/Unlit.hlsl") {
-        relative = "Material/Surface/Unlit.hlsl";
-    }
-    else if (relative == "Material/Lit.hlsl") {
-        relative = "Material/Surface/Lit.hlsl";
-    }
-    else if (relative == "Material/Phong.hlsl") {
-        relative = "Material/Surface/Phong.hlsl";
-    }
-    else if (relative == "Material/BlinnPhong.hlsl") {
-        relative = "Material/Surface/BlinnPhong.hlsl";
-    }
-    else if (relative == "Material/PBR.hlsl") {
-        relative = "Material/Surface/PBR.hlsl";
-    }
-    else if (relative == "Material/Toon.hlsl") {
-        relative = "Material/Surface/Toon.hlsl";
-    }
-    else if (relative == "Material/SkinnedPBR.hlsl") {
-        relative = "Material/Skinned/SkinnedPBR.hlsl";
-    }
-    else if (relative == "Material/Particle.hlsl") {
-        relative = "Material/Effects/Particle.hlsl";
-    }
-    else if (relative == "Pipeline/GBuffer.hlsl") {
-        relative = "Pipeline/Deferred/GBuffer.hlsl";
-    }
-    else if (relative == "Pipeline/DeferredLighting.hlsl") {
-        relative = "Pipeline/Deferred/DeferredLighting.hlsl";
-    }
-    else if (relative == "Pipeline/ShadowMap.hlsl") {
-        relative = "Pipeline/Shadow/ShadowMap.hlsl";
+    // 旧い配置の名前で参照されているアセットを、現在の配置の名前へ読み替える表。
+    struct Alias {
+        std::string_view from; ///< 旧い相対パス。
+        std::string_view to;   ///< 現在の相対パス。
+    };
+    static constexpr Alias ALIASES[] = {
+        {"Debug.hlsl", "Debug/DebugDraw.hlsl"},
+        {"Material/Unlit.hlsl", "Material/Surface/Unlit.hlsl"},
+        {"Material/Lit.hlsl", "Material/Surface/Lit.hlsl"},
+        {"Material/Phong.hlsl", "Material/Surface/Phong.hlsl"},
+        {"Material/BlinnPhong.hlsl", "Material/Surface/BlinnPhong.hlsl"},
+        {"Material/PBR.hlsl", "Material/Surface/PBR.hlsl"},
+        {"Material/Toon.hlsl", "Material/Surface/Toon.hlsl"},
+        {"Material/SkinnedPBR.hlsl", "Material/Skinned/SkinnedPBR.hlsl"},
+        {"Material/Particle.hlsl", "Material/Effects/Particle.hlsl"},
+        {"Pipeline/GBuffer.hlsl", "Pipeline/Deferred/GBuffer.hlsl"},
+        {"Pipeline/DeferredLighting.hlsl", "Pipeline/Deferred/DeferredLighting.hlsl"},
+        {"Pipeline/ShadowMap.hlsl", "Pipeline/Shadow/ShadowMap.hlsl"},
+    };
+    for (const Alias& alias : ALIASES) {
+        if (relative == alias.from) {
+            relative = alias.to;
+            break;
+        }
     }
 
     const size_t dot = relative.find_last_of('.');

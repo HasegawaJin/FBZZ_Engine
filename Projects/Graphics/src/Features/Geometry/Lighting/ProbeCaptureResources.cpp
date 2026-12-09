@@ -36,13 +36,10 @@ void ProbeCaptureResources::ReleaseResources(ResourceManager& resources)
 {
     // 撮影用の定数バッファーとシェーダーのハンドルを解放する。
     // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
-    ReleaseHandle(resources, reflectionProbeCaptureShadowCB);
-    ReleaseHandle(resources, reflectionProbeCapturePunctualCB);
+    ReleaseHandle(resources, reflectionProbeCaptureShadowCB, reflectionProbeCapturePunctualCB);
     ReleaseHandle(resources, surfaceCaptureAdvancedCB);
     lightProbeProjectCS = {};
-    ReleaseHandle(resources, lightProbeProjectCB);
-    ReleaseHandle(resources, lightProbeCaptureFrameCB);
-    ReleaseHandle(resources, lightProbeCaptureAdvancedCB);
+    ReleaseHandle(resources, lightProbeProjectCB, lightProbeCaptureFrameCB, lightProbeCaptureAdvancedCB);
     lightProbeDilateCS = {};
     ReleaseHandle(resources, lightProbeDilateCB);
     lightProbeFacingShader = {};

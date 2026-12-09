@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-15
 #include "DX12Buffer.hpp"
+#include "../DX12ResourceDescs.hpp"
 #include "../DX12Context.hpp"
 #include "../Commands/DX12StateTracker.hpp"
 #include "../Commands/DX12UploadArena.hpp"
@@ -56,17 +57,9 @@ bool DX12Buffer::Init(DX12Context* context, const void* data, size_t sizeBytes, 
     m_dataSize = data ? sizeBytes : 0;
     m_contentVersion = 1;
     // UPLOAD ヒープは CPU が書き込めて GPU も読める領域。頂点やインデックスは一度書いたら読むだけなので、この種類で足りる。
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+    D3D12_HEAP_PROPERTIES heap = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
     // バッファはテクスチャと違い、幅 = バイト数、高さと奥行き = 1、ミップ = 1、レイアウトは行優先 (ROW_MAJOR) と決まっている。
-    D3D12_RESOURCE_DESC desc{};
-    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width = sizeBytes;
-    desc.Height = 1;
-    desc.DepthOrArraySize = 1;
-    desc.MipLevels = 1;
-    desc.SampleDesc.Count = 1;
-    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    D3D12_RESOURCE_DESC desc = MakeBufferResourceDesc(sizeBytes);
     void* mapped = nullptr;
     // CreateCommittedResource でリソースとその置き場 (ヒープ) を 1 つ作り、Map で CPU から書けるアドレスを得る。
     // Upload ヒープは GENERIC_READ 状態で作る決まりで、Map したままにしておける。
@@ -212,8 +205,7 @@ bool DX12Buffer::CreateRawReadSnapshot(size_t readableBytes,
     }
     // Update は GPU が使う元実体へ書かない。内容版ごとに新しい immutable snapshot へ公開する。
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/upload-and-readback-of-texture-data#mapping-and-unmapping D3D12 resource renaming responsibility
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+    D3D12_HEAP_PROPERTIES heap = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
     const D3D12_RESOURCE_DESC desc = m_resource->GetDesc();
     Microsoft::WRL::ComPtr<ID3D12Resource> snapshot;
     const HRESULT createResult = m_context->GetDevice()->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE,

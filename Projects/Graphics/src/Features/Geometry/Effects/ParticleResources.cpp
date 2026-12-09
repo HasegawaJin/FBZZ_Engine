@@ -35,36 +35,12 @@ void ParticleResources::CreateResources(ResourceManager& resources)
     particleSelfShadowFrameCB = resources.Buffers().CreateConstant(sizeof(PerFrameCB));
     // パーティクル用の PSO は、ブレンド方式 (加算・アルファ・乗算済みアルファ) ごとに、CPU 粒子用と GPU 粒子用を作る。
     // どれも、カリングなし (板は両面見える)、深度は読むだけ (物体の裏に隠れるが、粒子同士は深度を書かず重ねる)。
-    particlePSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::ADDITIVE,
-        renderer::DepthMode::DEPTH_READ
-    });
-    particleAlphaPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::ALPHA_BLEND,
-        renderer::DepthMode::DEPTH_READ
-    });
-    particlePremultipliedPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::PREMULTIPLIED,
-        renderer::DepthMode::DEPTH_READ
-    });
-    particleGpuPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::ADDITIVE,
-        renderer::DepthMode::DEPTH_READ
-    });
-    particleGpuAlphaPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::ALPHA_BLEND,
-        renderer::DepthMode::DEPTH_READ
-    });
-    particleGpuPremultipliedPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::PREMULTIPLIED,
-        renderer::DepthMode::DEPTH_READ
-    });
+    particlePSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::ADDITIVE, renderer::DepthMode::DEPTH_READ});
+    particleAlphaPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::ALPHA_BLEND, renderer::DepthMode::DEPTH_READ});
+    particlePremultipliedPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::PREMULTIPLIED, renderer::DepthMode::DEPTH_READ});
+    particleGpuPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::ADDITIVE, renderer::DepthMode::DEPTH_READ});
+    particleGpuAlphaPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::ALPHA_BLEND, renderer::DepthMode::DEPTH_READ});
+    particleGpuPremultipliedPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::PREMULTIPLIED, renderer::DepthMode::DEPTH_READ});
 
     // パーティクルのクワッド用インデックスバッファ (最大描画数分を事前確保)。
     // 頂点側は共有せず、描画時に DynamicVertexBufferPool から 1 エミッターぶんずつ借りる。
@@ -91,14 +67,8 @@ void ParticleResources::ReleaseResources(ResourceManager& resources)
     particleGpuMeshShader = {};
     particleSelfShadowShader = {};
     particleSelfShadowRT.Release(resources);
-    ReleaseHandle(resources, particleSelfShadowFrameCB);
-    ReleaseHandle(resources, particlePSO);
-    ReleaseHandle(resources, particleAlphaPSO);
-    ReleaseHandle(resources, particlePremultipliedPSO);
-    ReleaseHandle(resources, particleGpuPSO);
-    ReleaseHandle(resources, particleGpuAlphaPSO);
-    ReleaseHandle(resources, particleGpuPremultipliedPSO);
-    ReleaseHandle(resources, particleIB);
+    ReleaseHandle(resources, particleSelfShadowFrameCB, particlePSO, particleAlphaPSO, particlePremultipliedPSO);
+    ReleaseHandle(resources, particleGpuPSO, particleGpuAlphaPSO, particleGpuPremultipliedPSO, particleIB);
     particleReactiveShader = {};
     particleReactiveGpuShader = {};
     particleOverdrawShader = {};

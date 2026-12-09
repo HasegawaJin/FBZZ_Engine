@@ -58,16 +58,10 @@ struct DebugDrawGpu final : IGpuResourceOwner {
     {
         shader   = resources.Shaders().Load("Assets/Shaders/Debug/DebugDraw.hlsl");
         cameraCB = resources.Buffers().CreateConstant(sizeof(DebugCamCB));
-        pso      = resources.Pipelines().Create({ RasterizerMode::SOLID,
-                                             BlendMode::OPAQUE_BLEND,
-                                             DepthMode::DEPTH_OFF });
+        pso      = resources.Pipelines().Create({RasterizerMode::SOLID, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_OFF});
         // 深度は読むだけ。書くと後続の半透明パスを乱す。
-        depthPso = resources.Pipelines().Create({ RasterizerMode::SOLID,
-                                             BlendMode::OPAQUE_BLEND,
-                                             DepthMode::DEPTH_READ });
-        triPso   = resources.Pipelines().Create({ RasterizerMode::SOLID_NOCULL,
-                                             BlendMode::ALPHA_BLEND,
-                                             DepthMode::DEPTH_READ });
+        depthPso = resources.Pipelines().Create({RasterizerMode::SOLID, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_READ});
+        triPso   = resources.Pipelines().Create({RasterizerMode::SOLID_NOCULL, BlendMode::ALPHA_BLEND, DepthMode::DEPTH_READ});
 
         assert(shader.IsValid() &&
                cameraCB.IsValid() && pso.IsValid() && depthPso.IsValid() && triPso.IsValid() &&

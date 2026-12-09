@@ -33,11 +33,7 @@ struct VolumetricLightResources final : IGpuResourceOwner {
         // 体積光専用のシェーダー (拡大用 Compute と、HDR へ足すためのコピー) と、加算ブレンド・深度なしの PSO (描画設定のまとまり) を作る。
         upsampleShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Lighting/VolumetricLightUpsample.cs.hlsl");
         copyShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
-        additivePSO = resources.Pipelines().Create({
-            renderer::RasterizerMode::SOLID,
-            renderer::BlendMode::ADDITIVE,
-            renderer::DepthMode::DEPTH_OFF
-        });
+        additivePSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID, renderer::BlendMode::ADDITIVE, renderer::DepthMode::DEPTH_OFF});
     }
 
     void ReleaseResources(ResourceManager& resources) override

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-15
 #include "DX12StructuredBuffer.hpp"
+#include "../DX12ResourceDescs.hpp"
 
 #include "../DX12Context.hpp"
 #include "../Commands/DX12StateTracker.hpp"
@@ -194,17 +195,9 @@ bool DX12StructuredBuffer::Init(DX12Context* context, DX12StateTracker* tracker,
         }
     } else {
         // CPU が書き込む Upload バッファは、UPLOAD ヒープに置き、Map したままにしておく。
-        D3D12_HEAP_PROPERTIES heap{};
-        heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+        D3D12_HEAP_PROPERTIES heap = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
         // バッファの記述。幅 = バイト数、高さ・奥行き・ミップ = 1、レイアウトは行優先と決まっている。
-        D3D12_RESOURCE_DESC desc{};
-        desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-        desc.Width = sizeBytes;
-        desc.Height = 1;
-        desc.DepthOrArraySize = 1;
-        desc.MipLevels = 1;
-        desc.SampleDesc.Count = 1;
-        desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        D3D12_RESOURCE_DESC desc = MakeBufferResourceDesc(sizeBytes);
         // リソースとヒープをまとめて作る。UPLOAD ヒープのリソースは GENERIC_READ 状態で作る決まり。
         if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
                 D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_resource)))) {

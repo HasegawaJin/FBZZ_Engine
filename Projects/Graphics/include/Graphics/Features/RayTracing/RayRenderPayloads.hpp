@@ -65,6 +65,34 @@ struct RayEffectPayload {
     std::vector<RenderRayEffectSource> unsupportedEffects; ///< レイで描けないエフェクトの発生元。
 };
 
+/// @brief 拡張ペイロードの箱から RT のペイロードを読む。無ければ既定値を返す。
+/// @tparam Payload 読むペイロードの型。
+/// @tparam Payloads 拡張ペイロードの箱の型 (extensionPayloads / meshExtensionPayloads)。
+/// @param[in] payloads 読み出す箱。
+/// @return 箱にあるペイロード。抽出されていなければ既定値の共有インスタンス。
+template<class Payload, class Payloads>
+[[nodiscard]] const Payload& FindRayPayloadOrEmpty(const Payloads& payloads)
+{
+    static const Payload EMPTY;
+    const auto* payload = payloads.template Find<Payload>(RAY_TRACING_EXTENSION_ID);
+    return payload ? *payload : EMPTY;
+}
+
+/// @brief 拡張ペイロードの箱の RT のペイロードを返す。無ければ既定値で作る。
+/// @tparam Payload 書くペイロードの型。
+/// @tparam Payloads 拡張ペイロードの箱の型。
+/// @param[in,out] payloads 書き込む箱。
+/// @return 箱にあるペイロードへの参照。
+template<class Payload, class Payloads>
+[[nodiscard]] Payload& EditRayPayload(Payloads& payloads)
+{
+    if (auto* payload = payloads.template Find<Payload>(RAY_TRACING_EXTENSION_ID)) {
+        return *payload;
+    }
+    payloads.Set(RAY_TRACING_EXTENSION_ID, Payload{});
+    return *payloads.template Find<Payload>(RAY_TRACING_EXTENSION_ID);
+}
+
 /// @param[in] view 読み出すメッシュのビュー入力。
 /// @return レイ用 LOD0 を取得できなかった候補の一覧。抽出されていなければ空。
 [[nodiscard]] inline const std::vector<RenderRayLodDiagnostic>& RayLodDiagnosticsOf(const MeshViewInputs& view)
@@ -78,60 +106,42 @@ struct RayEffectPayload {
 /// @return 材質の RT 入力。抽出されていなければ既定値 (形状未対応・表面未対応)。
 [[nodiscard]] inline const RayMaterialPayload& RayMaterialOf(const RenderMaterial& material)
 {
-    static const RayMaterialPayload EMPTY;
-    const auto* payload = material.extensionPayloads.Find<RayMaterialPayload>(RAY_TRACING_EXTENSION_ID);
-    return payload ? *payload : EMPTY;
+    return FindRayPayloadOrEmpty<RayMaterialPayload>(material.extensionPayloads);
 }
 
 /// @param[in,out] material 書き込む材質。
 /// @return 材質の RT 入力への参照。無ければ既定値で作る。
 [[nodiscard]] inline RayMaterialPayload& EditRayMaterial(RenderMaterial& material)
 {
-    if (auto* payload = material.extensionPayloads.Find<RayMaterialPayload>(RAY_TRACING_EXTENSION_ID)) {
-        return *payload;
-    }
-    material.extensionPayloads.Set(RAY_TRACING_EXTENSION_ID, RayMaterialPayload{});
-    return *material.extensionPayloads.Find<RayMaterialPayload>(RAY_TRACING_EXTENSION_ID);
+    return EditRayPayload<RayMaterialPayload>(material.extensionPayloads);
 }
 
 /// @param[in] lighting 読み出す光源入力。
 /// @return 光源の RT 入力。抽出されていなければ空 (complete=false)。
 [[nodiscard]] inline const RayLightingPayload& RayLightingOf(const RenderLightingInput& lighting)
 {
-    static const RayLightingPayload EMPTY;
-    const auto* payload = lighting.extensionPayloads.Find<RayLightingPayload>(RAY_TRACING_EXTENSION_ID);
-    return payload ? *payload : EMPTY;
+    return FindRayPayloadOrEmpty<RayLightingPayload>(lighting.extensionPayloads);
 }
 
 /// @param[in,out] lighting 書き込む光源入力。
 /// @return 光源の RT 入力への参照。無ければ既定値で作る。
 [[nodiscard]] inline RayLightingPayload& EditRayLighting(RenderLightingInput& lighting)
 {
-    if (auto* payload = lighting.extensionPayloads.Find<RayLightingPayload>(RAY_TRACING_EXTENSION_ID)) {
-        return *payload;
-    }
-    lighting.extensionPayloads.Set(RAY_TRACING_EXTENSION_ID, RayLightingPayload{});
-    return *lighting.extensionPayloads.Find<RayLightingPayload>(RAY_TRACING_EXTENSION_ID);
+    return EditRayPayload<RayLightingPayload>(lighting.extensionPayloads);
 }
 
 /// @param[in] environment 読み出す環境入力。
 /// @return レイが場面外へ抜けたときに参照する環境光の入力。抽出されていなければ既定値 (requested=false)。
 [[nodiscard]] inline const RayEnvironmentInput& RayEnvironmentOf(const RenderEnvironmentInput& environment)
 {
-    static const RayEnvironmentInput EMPTY;
-    const auto* payload = environment.extensionPayloads.Find<RayEnvironmentInput>(RAY_TRACING_EXTENSION_ID);
-    return payload ? *payload : EMPTY;
+    return FindRayPayloadOrEmpty<RayEnvironmentInput>(environment.extensionPayloads);
 }
 
 /// @param[in,out] environment 書き込む環境入力。
 /// @return 環境光の RT 入力への参照。無ければ既定値で作る。
 [[nodiscard]] inline RayEnvironmentInput& EditRayEnvironment(RenderEnvironmentInput& environment)
 {
-    if (auto* payload = environment.extensionPayloads.Find<RayEnvironmentInput>(RAY_TRACING_EXTENSION_ID)) {
-        return *payload;
-    }
-    environment.extensionPayloads.Set(RAY_TRACING_EXTENSION_ID, RayEnvironmentInput{});
-    return *environment.extensionPayloads.Find<RayEnvironmentInput>(RAY_TRACING_EXTENSION_ID);
+    return EditRayPayload<RayEnvironmentInput>(environment.extensionPayloads);
 }
 
 /// @param[in] effects 読み出すエフェクト入力。
@@ -147,11 +157,7 @@ struct RayEffectPayload {
 /// @return エフェクトの RT 入力への参照。無ければ既定値で作る。
 [[nodiscard]] inline RayEffectPayload& EditRayEffects(EffectRenderInputs& effects)
 {
-    if (auto* payload = effects.extensionPayloads.Find<RayEffectPayload>(RAY_TRACING_EXTENSION_ID)) {
-        return *payload;
-    }
-    effects.extensionPayloads.Set(RAY_TRACING_EXTENSION_ID, RayEffectPayload{});
-    return *effects.extensionPayloads.Find<RayEffectPayload>(RAY_TRACING_EXTENSION_ID);
+    return EditRayPayload<RayEffectPayload>(effects.extensionPayloads);
 }
 
 } // namespace fbzz::renderer

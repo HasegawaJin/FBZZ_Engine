@@ -20,17 +20,9 @@ void DecalResources::CreateResources(ResourceManager& resources)
     decalMaterialCB = resources.Buffers().CreateConstant(sizeof(DecalMaterialCB));
     decalReceiverCB = resources.Buffers().CreateConstant(sizeof(DecalReceiverCB));
     // デカールの PSO。深度テストは使わず (深度は自分で読んで復元する)、アルファブレンドで下の色と混ぜる。
-    decalPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::ALPHA_BLEND,
-        renderer::DepthMode::DEPTH_OFF
-    });
+    decalPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID, renderer::BlendMode::ALPHA_BLEND, renderer::DepthMode::DEPTH_OFF});
     // マスク用の PSO。ブレンドせずに上書きする不透明の設定で、値を正確にそのまま書くため。
-    decalMaskPso = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::OPAQUE_BLEND,
-        renderer::DepthMode::DEPTH_OFF
-    });
+    decalMaskPso = resources.Pipelines().Create({renderer::RasterizerMode::SOLID, renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
 }
 
 void DecalResources::ReleaseResources(ResourceManager& resources)
@@ -39,11 +31,7 @@ void DecalResources::ReleaseResources(ResourceManager& resources)
     decalShader = {};
     decalMaskShader = {};
     decalMaskSkinnedShader = {};
-    ReleaseHandle(resources, decalPSO);
-    ReleaseHandle(resources, decalMaskPso);
-    ReleaseHandle(resources, decalCB);
-    ReleaseHandle(resources, decalMaterialCB);
-    ReleaseHandle(resources, decalReceiverCB);
+    ReleaseHandle(resources, decalPSO, decalMaskPso, decalCB, decalMaterialCB, decalReceiverCB);
 }
 
 void DecalResources::Bind(RenderPassHandles& handles) const

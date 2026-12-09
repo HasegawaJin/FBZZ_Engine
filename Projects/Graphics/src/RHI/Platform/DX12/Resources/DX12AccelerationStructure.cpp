@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #include "DX12AccelerationStructure.hpp"
+#include "../DX12ResourceDescs.hpp"
 #include "DX12Buffer.hpp"
 #include "../DX12Context.hpp"
 #include "../Commands/DX12StateTracker.hpp"
@@ -61,16 +62,8 @@ bool CreateRayStorage(ID3D12Device& device, uint64_t bytes, D3D12_RESOURCE_STATE
                       Microsoft::WRL::ComPtr<ID3D12Resource>& storage)
 {
     // GPU 専用 (DEFAULT) のメモリに置く。CPU からは触らない。
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-    D3D12_RESOURCE_DESC desc{};
-    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width = bytes;
-    desc.Height = 1;
-    desc.DepthOrArraySize = 1;
-    desc.MipLevels = 1;
-    desc.SampleDesc.Count = 1;
-    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    D3D12_HEAP_PROPERTIES heap = HeapProps(D3D12_HEAP_TYPE_DEFAULT);
+    D3D12_RESOURCE_DESC desc = MakeBufferResourceDesc(bytes);
     // 加速構造の構築は UAV (GPU が読み書きするビュー) として書き込むため、このフラグが必須。
     desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
     // リソースとその置き場を作る。初期状態 (state) は呼び出し側が、用途に合わせて指定する。

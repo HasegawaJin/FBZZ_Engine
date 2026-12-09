@@ -92,6 +92,58 @@ std::array<D3D12_STATIC_SAMPLER_DESC, 9> MakeStaticSamplers()
     return samplers;
 }
 
+/// @brief ルートパラメーターの先頭へ、定数バッファ b0〜b13 と bindless 添字ブロック b14 の root CBV を書く。描画用とコンピュート用で共通。
+/// @param[out] parameters 書き込み先。kBindlessIndicesRootParam + 1 個以上の枠を持つ配列。
+/// @note CBV は「定数バッファのアドレスを直接渡す」種類のルートパラメーターで、描画ごとにテーブルを組むより軽い。
+void FillConstantBufferParameters(D3D12_ROOT_PARAMETER1* parameters)
+{
+    for (UINT slot = 0; slot < bindingCount::CONSTANT_BUFFERS; ++slot) {
+        parameters[slot].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+        parameters[slot].Descriptor.ShaderRegister = slot;
+        // VOLATILE は、GPU が実行するまでの間にデータが書き換わりうることを示す設定 (毎フレーム Upload Arena の内容を差し替えるため)。
+        parameters[slot].Descriptor.Flags = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE;
+        parameters[slot].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    }
+    // bindless 添字ブロック (b14)。VS / PS / GS / MS / AS / CS のどこからでも引くため ALL 可視。
+    /// @see https://github.com/microsoft/DirectX-Specs/blob/master/d3d/MeshShader.md Mesh Shader root signature visibility.
+    parameters[kBindlessIndicesRootParam].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    parameters[kBindlessIndicesRootParam].Descriptor.ShaderRegister = kBindlessIndicesRegister;
+    parameters[kBindlessIndicesRootParam].Descriptor.Flags = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE;
+    parameters[kBindlessIndicesRootParam].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+}
+
+/// @brief ルートパラメーターと静的サンプラーからルートシグネチャを直列化して作る。
+/// @param[in] device 作成に使うデバイス。
+/// @param[in] parameters ルートパラメーターの配列。
+/// @param[in] parameterCount ルートパラメーターの数。
+/// @param[in] flags ルートシグネチャのフラグ。
+/// @param[in] label 失敗ログに出す名前 (例: "root signature")。
+/// @param[out] result 作成したルートシグネチャの受け取り先。
+/// @return 作れたら true。直列化に失敗したときはログを出して false。
+/// @note 静的サンプラーを一緒に焼き込んだバージョン 1.1 のルートシグネチャを作る。1.1 はデータが変わりうるかを細かく指定できる。
+bool CreateRootSignatureFromParameters(ID3D12Device* device, const D3D12_ROOT_PARAMETER1* parameters, UINT parameterCount,
+    D3D12_ROOT_SIGNATURE_FLAGS flags, const char* label, Microsoft::WRL::ComPtr<ID3D12RootSignature>& result)
+{
+    const auto samplers = MakeStaticSamplers();
+    D3D12_VERSIONED_ROOT_SIGNATURE_DESC desc{};
+    desc.Version = D3D_ROOT_SIGNATURE_VERSION_1_1;
+    desc.Desc_1_1.NumParameters = parameterCount;
+    desc.Desc_1_1.pParameters = parameters;
+    desc.Desc_1_1.NumStaticSamplers = static_cast<UINT>(samplers.size());
+    desc.Desc_1_1.pStaticSamplers = samplers.data();
+    desc.Desc_1_1.Flags = flags;
+    // 記述をバイト列 (blob) へ直列化する。失敗したときの原因は errors に入る。
+    Microsoft::WRL::ComPtr<ID3DBlob> blob;
+    Microsoft::WRL::ComPtr<ID3DBlob> errors;
+    if (FAILED(D3D12SerializeVersionedRootSignature(&desc, &blob, &errors))) {
+        const char* message = errors ? static_cast<const char*>(errors->GetBufferPointer()) : "unknown";
+        FBZZ_LOG_ERROR("DX12PsoCache: failed to create the %s: %s", label, message);
+        return false;
+    }
+    // 直列化したバイト列から、GPU が使うルートシグネチャを作る。
+    return SUCCEEDED(device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&result)));
+}
+
 template <D3D12_PIPELINE_STATE_SUBOBJECT_TYPE Type, typename Value>
 struct alignas(void*) MeshPipelineSubobject {
     D3D12_PIPELINE_STATE_SUBOBJECT_TYPE type = Type;
@@ -273,40 +325,10 @@ bool DX12PsoCache::CreateComputeRootSignature()
 {
     // 並びは描画側と揃える (param 14 = bindless 添字ブロック b14)。
     // SRV / UAV テーブルは撤去済み。CS も ResourceDescriptorHeap から直接引く。
-    // ルートパラメーター (シェーダーへ渡す引数の 1 枠) の配列。CBV は「定数バッファのアドレスを直接渡す」種類で、描画ごとにテーブルを組むより軽い。
     std::array<D3D12_ROOT_PARAMETER1, kBindlessIndicesRootParam + 1> parameters{};
-    for (UINT slot = 0; slot < bindingCount::CONSTANT_BUFFERS; ++slot) {
-        parameters[slot].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-        parameters[slot].Descriptor.ShaderRegister = slot;
-        // VOLATILE は、GPU が実行するまでの間にデータが書き換わりうることを示す設定 (毎フレーム Upload Arena の内容を差し替えるため)。
-        parameters[slot].Descriptor.Flags = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE;
-        parameters[slot].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-    }
-    parameters[kBindlessIndicesRootParam].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-    parameters[kBindlessIndicesRootParam].Descriptor.ShaderRegister = kBindlessIndicesRegister;
-    parameters[kBindlessIndicesRootParam].Descriptor.Flags = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE;
-    parameters[kBindlessIndicesRootParam].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-    // 静的サンプラーを一緒に焼き込む。
-    const auto samplers = MakeStaticSamplers();
-    // バージョン 1.1 のルートシグネチャ記述。1.1 はデータが変わりうるかを細かく指定できる。
-    D3D12_VERSIONED_ROOT_SIGNATURE_DESC desc{};
-    desc.Version = D3D_ROOT_SIGNATURE_VERSION_1_1;
-    desc.Desc_1_1.NumParameters = static_cast<UINT>(parameters.size());
-    desc.Desc_1_1.pParameters = parameters.data();
-    desc.Desc_1_1.NumStaticSamplers = static_cast<UINT>(samplers.size());
-    desc.Desc_1_1.pStaticSamplers = samplers.data();
-    desc.Desc_1_1.Flags = BaseRootSignatureFlags();
-    // 記述をバイト列 (blob) へ直列化する。失敗したときの原因は errors に入る。
-    Microsoft::WRL::ComPtr<ID3DBlob> blob;
-    Microsoft::WRL::ComPtr<ID3DBlob> errors;
-    if (FAILED(D3D12SerializeVersionedRootSignature(&desc, &blob, &errors))) {
-        const char* message = errors ? static_cast<const char*>(errors->GetBufferPointer()) : "unknown";
-        FBZZ_LOG_ERROR("DX12PsoCache: failed to create the compute root signature: %s", message);
-        return false;
-    }
-    // 直列化したバイト列から、GPU が使うルートシグネチャを作る。
-    return SUCCEEDED(m_device->CreateRootSignature(
-        0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&m_computeRootSignature)));
+    FillConstantBufferParameters(parameters.data());
+    return CreateRootSignatureFromParameters(m_device.Get(), parameters.data(), static_cast<UINT>(parameters.size()),
+        BaseRootSignatureFlags(), "compute root signature", m_computeRootSignature);
 }
 
 // 描画用のルートシグネチャを作る。構成は、b0〜b13 が定数バッファ、b14 が bindless 添字、b15 が間接描画の instance offset (ルート定数)。
@@ -320,18 +342,7 @@ bool DX12PsoCache::CreateRootSignature()
     // ディスクリプタテーブルが無く、ドローごとの CopyDescriptors も要らない。
     // @see Docs/design/bindless.md
     std::array<D3D12_ROOT_PARAMETER1, kIndirectInstanceOffsetRootParam + 1> parameters{};
-    for (UINT slot = 0; slot < bindingCount::CONSTANT_BUFFERS; ++slot) {
-        parameters[slot].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-        parameters[slot].Descriptor.ShaderRegister = slot;
-        parameters[slot].Descriptor.Flags = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE;
-        parameters[slot].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-    }
-    // bindless 添字ブロック (b14)。VS / PS / GS / MS / AS のどこからでも引くため ALL 可視。
-    /// @see https://github.com/microsoft/DirectX-Specs/blob/master/d3d/MeshShader.md Mesh Shader root signature visibility.
-    parameters[kBindlessIndicesRootParam].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-    parameters[kBindlessIndicesRootParam].Descriptor.ShaderRegister = kBindlessIndicesRegister;
-    parameters[kBindlessIndicesRootParam].Descriptor.Flags = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE;
-    parameters[kBindlessIndicesRootParam].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    FillConstantBufferParameters(parameters.data());
     // 間接描画でインスタンスの開始位置をルート定数 (4 バイトの値を直接渡す方式) で受け取る。コマンドシグネチャの 1 つ目の引数と対になる。
     parameters[kIndirectInstanceOffsetRootParam].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     parameters[kIndirectInstanceOffsetRootParam].Constants.ShaderRegister = cb::INSTANCE_DRAW_OFFSET;
@@ -339,27 +350,9 @@ bool DX12PsoCache::CreateRootSignature()
     parameters[kIndirectInstanceOffsetRootParam].Constants.Num32BitValues = 1;
     parameters[kIndirectInstanceOffsetRootParam].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
 
-    const auto samplers = MakeStaticSamplers();
-
-    D3D12_VERSIONED_ROOT_SIGNATURE_DESC desc{};
-    desc.Version = D3D_ROOT_SIGNATURE_VERSION_1_1;
-    desc.Desc_1_1.NumParameters = static_cast<UINT>(parameters.size());
-    desc.Desc_1_1.pParameters = parameters.data();
-    desc.Desc_1_1.NumStaticSamplers = static_cast<UINT>(samplers.size());
-    desc.Desc_1_1.pStaticSamplers = samplers.data();
-    desc.Desc_1_1.Flags = BaseRootSignatureFlags()
-        // 頂点バッファを入力アセンブラー (頂点データをシェーダーへ渡す固定機能) が読む描画に必要なフラグ。
-        | D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-    Microsoft::WRL::ComPtr<ID3DBlob> blob;
-    Microsoft::WRL::ComPtr<ID3DBlob> errors;
-    const HRESULT result = D3D12SerializeVersionedRootSignature(&desc, &blob, &errors);
-    if (FAILED(result)) {
-        const char* message = errors ? static_cast<const char*>(errors->GetBufferPointer()) : "unknown";
-        FBZZ_LOG_ERROR("DX12PsoCache: failed to create the root signature: %s", message);
-        return false;
-    }
-    return SUCCEEDED(m_device->CreateRootSignature(
-        0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&m_rootSignature)));
+    // 頂点バッファを入力アセンブラー (頂点データをシェーダーへ渡す固定機能) が読む描画に必要なフラグを足す。
+    return CreateRootSignatureFromParameters(m_device.Get(), parameters.data(), static_cast<UINT>(parameters.size()),
+        BaseRootSignatureFlags() | D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT, "root signature", m_rootSignature);
 }
 
 // 描画用の PSO (パイプラインステートオブジェクト: シェーダー・ブレンド・深度・ラスタライザーなど描画方法の設定一式をまとめて GPU 向けに作ったもの) を作る。

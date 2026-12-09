@@ -368,8 +368,7 @@ struct BakeJob {
         extract = resources.RenderTargets().Create(resolution, resolution, {1, Format::RGBA32F, false, false});
         frameCB = resources.Buffers().CreateConstant(sizeof(PerFrameCB));
         objectCB = resources.Buffers().CreateConstant(sizeof(PerObjectCB));
-        extractPipeline = resources.Pipelines().Create({RasterizerMode::SOLID_NOCULL,
-            BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_OFF});
+        extractPipeline = resources.Pipelines().Create({RasterizerMode::SOLID_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_OFF});
     }
 
     /// 作業用に作った資源をすべて解放する。

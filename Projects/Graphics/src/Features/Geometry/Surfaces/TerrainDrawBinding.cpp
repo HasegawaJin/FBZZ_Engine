@@ -44,12 +44,10 @@ void PrepareTerrainColorPipelines(ResourceManager& resources, TerrainRasterResou
         terrainRaster.terrainGBufferShader = resources.Shaders().Load("Assets/Shaders/Terrain/TerrainGBuffer.hlsl");
     }
     if (!resources.Get(terrainRaster.terrainPSO)) {
-        terrainRaster.terrainPSO = resources.Pipelines().Create({ renderer::RasterizerMode::SOLID,
-            renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON });
+        terrainRaster.terrainPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID, renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
     }
     if (!resources.Get(terrainRaster.terrainWireframePSO)) {
-        terrainRaster.terrainWireframePSO = resources.Pipelines().Create({ renderer::RasterizerMode::WIREFRAME,
-            renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON });
+        terrainRaster.terrainWireframePSO = resources.Pipelines().Create({renderer::RasterizerMode::WIREFRAME, renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
     }
 }
 

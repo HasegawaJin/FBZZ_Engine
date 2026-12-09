@@ -40,11 +40,9 @@ void ShadowResources::ReleaseResources(ResourceManager& resources)
     shadowShader = {};
     shadowInstancedShader = {};
     skinnedShadowShader = {};
-    ReleaseHandle(resources, shadowCB);
-    ReleaseHandle(resources, punctualShadowCB);
+    ReleaseHandle(resources, shadowCB, punctualShadowCB);
     stencilVolumeShader = {};
-    ReleaseHandle(resources, stencilCountPso);
-    ReleaseHandle(resources, stencilShadePso);
+    ReleaseHandle(resources, stencilCountPso, stencilShadePso);
 }
 
 void ShadowResources::Prepare(ResourceManager& resources, const RenderSettings& settings)

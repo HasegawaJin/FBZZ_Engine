@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-15
 #include "DX12Texture.hpp"
+#include "../DX12ResourceDescs.hpp"
 #include <Graphics/RHI/IRenderer.hpp>
 
 #include "../DX12Context.hpp"
@@ -18,6 +19,45 @@
 #include <vector>
 
 namespace fbzz::renderer {
+
+namespace {
+
+/// @brief バインドレスの表の枠を 1 つ借りて、CPU 側で作ったビューをそこへコピーし、枠の番号を返す。借りられなければ無効値を返す。
+uint32_t AllocateBindlessCopy(DX12Context& context, D3D12_CPU_DESCRIPTOR_HANDLE source)
+{
+    const uint32_t slot = context.GetDescriptors().AllocateBindlessSlot();
+    if (slot == DX12DescriptorHeaps::INVALID_BINDLESS_INDEX) {
+        return INVALID_BINDLESS_INDEX;
+    }
+    context.GetDevice()->CopyDescriptorsSimple(
+        1, context.GetDescriptors().GetBindlessCpu(slot), source, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    return slot;
+}
+
+/// @brief CPU 側のディスクリプターヒープ (SRV / UAV を count 個置く小さな表) を作る。コピー元は shader-visible ヒープにできないので CPU staging に置く。
+bool CreateSrvHeap(ID3D12Device* device, UINT count, Microsoft::WRL::ComPtr<ID3D12DescriptorHeap>& heap)
+{
+    D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
+    heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    heapDesc.NumDescriptors = count;
+    return SUCCEEDED(device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&heap)));
+}
+
+/// @brief ミップの各段の画素データを、アップロードキューへ渡す形に詰める。1 行の大きさ = 幅 x 4 バイト (RGBA8)。画素が無い段や大きさ 0 の段があれば false。
+bool PackMipLevels(const TextureMipData* mips, uint32_t mipCount, std::vector<DX12UploadQueue::TextureMip>& levels)
+{
+    levels.reserve(mipCount);
+    for (uint32_t level = 0; level < mipCount; ++level) {
+        if (!mips[level].rgba || mips[level].width == 0 || mips[level].height == 0) {
+            return false;
+        }
+        levels.push_back({ mips[level].rgba, mips[level].width, mips[level].height,
+                           static_cast<std::size_t>(mips[level].width) * 4u });
+    }
+    return true;
+}
+
+}
 
 // テクスチャの後始末。状態追跡から外し、GPU が使い終わってからリソースとディスクリプターを解放するよう予約する (DeferRelease)。
 DX12Texture::~DX12Texture()
@@ -51,17 +91,9 @@ uint32_t DX12Texture::GetBindlessIndex() const
         return INVALID_BINDLESS_INDEX;
     }
 
-    const uint32_t slot = m_context->GetDescriptors().AllocateBindlessSlot();
-    if (slot == DX12DescriptorHeaps::INVALID_BINDLESS_INDEX) {
-        return INVALID_BINDLESS_INDEX;
-    }
-
     // CPU 側で作った SRV を、シェーダーから見える表 (バインドレスヒープ) の枠へコピーする。
-    m_context->GetDevice()->CopyDescriptorsSimple(
-        1, m_context->GetDescriptors().GetBindlessCpu(slot), GetSrvCpu(),
-        D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-    m_bindlessIndex = slot;
-    return slot;
+    m_bindlessIndex = AllocateBindlessCopy(*m_context, GetSrvCpu());
+    return m_bindlessIndex;
 }
 
 // 書き込み用の UAV (RWTexture として使うビュー) を番号で引けるようにする。SRV 版と同じ流れで、UAV を持つテクスチャだけが対象。
@@ -76,16 +108,8 @@ uint32_t DX12Texture::GetBindlessUavIndex() const
         return INVALID_BINDLESS_INDEX;
     }
 
-    const uint32_t slot = m_context->GetDescriptors().AllocateBindlessSlot();
-    if (slot == DX12DescriptorHeaps::INVALID_BINDLESS_INDEX) {
-        return INVALID_BINDLESS_INDEX;
-    }
-
-    m_context->GetDevice()->CopyDescriptorsSimple(
-        1, m_context->GetDescriptors().GetBindlessCpu(slot), GetUavCpu(),
-        D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-    m_bindlessUavIndex = slot;
-    return slot;
+    m_bindlessUavIndex = AllocateBindlessCopy(*m_context, GetUavCpu());
+    return m_bindlessUavIndex;
 }
 
 // ファイルパスからテクスチャを読み込んで GPU へ転送する。.dds のキューブマップは専用の経路、それ以外は画像を RGBA8 に展開してミップマップ (縮小画像の列) を作ってから転送する。
@@ -202,13 +226,8 @@ bool DX12Texture::InitFromDataMipsAsync(DX12Context* context, const TextureMipDa
     }
     // ミップの各段の画素データを、アップロードキューへ渡す形に詰める。1 行の大きさ = 幅 x 4 バイト (RGBA8)。
     std::vector<DX12UploadQueue::TextureMip> levels;
-    levels.reserve(mipCount);
-    for (uint32_t level = 0; level < mipCount; ++level) {
-        if (!mips[level].rgba || mips[level].width == 0 || mips[level].height == 0) {
-            return false;
-        }
-        levels.push_back({ mips[level].rgba, mips[level].width, mips[level].height,
-                           static_cast<std::size_t>(mips[level].width) * 4u });
+    if (!PackMipLevels(mips, mipCount, levels)) {
+        return false;
     }
     // 転送をコピーキューへ投入する。完了は outUploadFence のフェンスで確認する。
     if (!context->GetUploads().UploadTexture2DMipsAsync(levels, m_resource, outUploadFence)) {
@@ -254,13 +273,8 @@ bool DX12Texture::InitFromDataMips(
         return false;
     }
     std::vector<DX12UploadQueue::TextureMip> levels;
-    levels.reserve(mipCount);
-    for (uint32_t level = 0; level < mipCount; ++level) {
-        if (!mips[level].rgba || mips[level].width == 0 || mips[level].height == 0) {
-            return false;
-        }
-        levels.push_back({ mips[level].rgba, mips[level].width, mips[level].height,
-                           static_cast<std::size_t>(mips[level].width) * 4u });
+    if (!PackMipLevels(mips, mipCount, levels)) {
+        return false;
     }
     if (!context->GetUploads().UploadTexture2DMips(levels, m_resource)) {
         FBZZ_LOG_ERROR("DX12Texture: mipmapped RGBA8 texture upload failed (%ux%u, %u mip levels)",
@@ -318,11 +332,8 @@ bool DX12Texture::InitFromData3D(
 
     // Texture3D SRV。シェーダーの Texture3D スロット (雲ノイズ / 3D LUT) と次元を一致させる。
     // SRV を 1 つ置くための小さなディスクリプターヒープ。
-    D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
-    heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-    heapDesc.NumDescriptors = 1;
     // CopyDescriptors のコピー元は shader-visible ヒープにできないため CPU staging に置く。
-    if (FAILED(device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_srvHeap)))) {
+    if (!CreateSrvHeap(device, 1, m_srvHeap)) {
         return false;
     }
     D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
@@ -363,10 +374,7 @@ bool DX12Texture::InitCubeFromResource(DX12Context* context, ID3D12Resource* res
     m_isCube = true;
     m_format = srvFormat;
     m_mipLevels = mipCount;
-    D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
-    heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-    heapDesc.NumDescriptors = 1;
-    if (FAILED(context->GetDevice()->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_srvHeap)))) {
+    if (!CreateSrvHeap(context->GetDevice(), 1, m_srvHeap)) {
         return false;
     }
     D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
@@ -381,10 +389,7 @@ bool DX12Texture::InitCubeFromResource(DX12Context* context, ID3D12Resource* res
 // 2D テクスチャの SRV を作る。SRV はシェーダーが「読むために」テクスチャをどう見るか (形式・次元・ミップ数) を記述したもの。
 bool DX12Texture::CreateSrv(DX12Context* context, DXGI_FORMAT format)
 {
-    D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
-    heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-    heapDesc.NumDescriptors = 1;
-    if (FAILED(context->GetDevice()->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_srvHeap)))) {
+    if (!CreateSrvHeap(context->GetDevice(), 1, m_srvHeap)) {
         return false;
     }
     D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
@@ -415,8 +420,7 @@ bool DX12Texture::InitForCompute(
     }
     m_context = context;
     // GPU 専用メモリに置く。
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_HEAP_PROPERTIES heap = HeapProps(D3D12_HEAP_TYPE_DEFAULT);
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     desc.Width = width;
@@ -448,10 +452,7 @@ bool DX12Texture::InitForCompute(
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, IID_PPV_ARGS(&m_resource)))) {
         return false;
     }
-    D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
-    heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-    heapDesc.NumDescriptors = 2;
-    if (FAILED(context->GetDevice()->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_srvHeap)))) {
+    if (!CreateSrvHeap(context->GetDevice(), 2, m_srvHeap)) {
         return false;
     }
     // SRV の次に UAV を置くので、ヒープ内で隣のディスクリプターへ進む間隔を覚えておく。
@@ -503,8 +504,7 @@ bool DX12Texture::InitForCompute3D(
         }
     }
 
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_HEAP_PROPERTIES heap = HeapProps(D3D12_HEAP_TYPE_DEFAULT);
     // 3D テクスチャの記述。奥行きは DepthOrArraySize で指定する。
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE3D;
@@ -522,10 +522,7 @@ bool DX12Texture::InitForCompute3D(
         return false;
     }
 
-    D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
-    heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-    heapDesc.NumDescriptors = 2;
-    if (FAILED(context->GetDevice()->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_srvHeap)))) {
+    if (!CreateSrvHeap(context->GetDevice(), 2, m_srvHeap)) {
         return false;
     }
     m_descriptorIncrement = context->GetDevice()->GetDescriptorHandleIncrementSize(
@@ -596,8 +593,7 @@ bool DX12Texture::InitDynamic(DX12Context* context, DX12StateTracker* tracker,
         ? DXGI_FORMAT_R8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
 
     // GPU 専用メモリに置く。更新は後で転送コマンドで行う。
-    D3D12_HEAP_PROPERTIES defaultHeap{};
-    defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_HEAP_PROPERTIES defaultHeap = HeapProps(D3D12_HEAP_TYPE_DEFAULT);
 
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -711,16 +707,8 @@ bool DX12Texture::UploadRegionInternal(uint32_t x, uint32_t y, uint32_t width, u
     device->GetCopyableFootprints(&regionDesc, 0, 1, 0, &footprint, &rowCount, &rowSize, &uploadSize);
 
     // CPU が書き込める Upload ヒープに、転送元のバッファを作る。
-    D3D12_HEAP_PROPERTIES uploadHeap{};
-    uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
-    D3D12_RESOURCE_DESC uploadDesc{};
-    uploadDesc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-    uploadDesc.Width            = uploadSize;
-    uploadDesc.Height           = 1;
-    uploadDesc.DepthOrArraySize = 1;
-    uploadDesc.MipLevels        = 1;
-    uploadDesc.SampleDesc.Count = 1;
-    uploadDesc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    D3D12_HEAP_PROPERTIES uploadHeap = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
+    D3D12_RESOURCE_DESC uploadDesc = MakeBufferResourceDesc(uploadSize);
 
     Microsoft::WRL::ComPtr<ID3D12Resource> upload;
     if (FAILED(device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &uploadDesc,

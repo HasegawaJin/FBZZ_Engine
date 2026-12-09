@@ -147,18 +147,10 @@ void PostProcessResources::CreateResources(ResourceManager& resources)
     postprocCB = resources.Buffers().CreateConstant(sizeof(PostProcCB));
     // taaPSO: OPAQUE — TAA は ping-pong バッファへ上書きするため α ブレンドは不要
     // PSO = 描画の設定 (ラスタライザ・ブレンド・深度) を 1 つにまとめた GPU のオブジェクト。
-    taaPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::OPAQUE_BLEND,
-        renderer::DepthMode::DEPTH_OFF
-    });
+    taaPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID, renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
     // lensFlarePSO: ADDITIVE — ゴーストはフレアを HDR バッファに加算合成する
     // レンズフレア用の PSO。深度は使わず、ブレンドは加算 (HDR に光を足す)。
-    lensFlarePSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::ADDITIVE,
-        renderer::DepthMode::DEPTH_OFF
-    });
+    lensFlarePSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID, renderer::BlendMode::ADDITIVE, renderer::DepthMode::DEPTH_OFF});
 }
 
 void PostProcessResources::ReleaseResources(ResourceManager& resources)
@@ -188,8 +180,7 @@ void PostProcessResources::ReleaseResources(ResourceManager& resources)
     ReleaseHandle(resources, lensFlarePSO);
     exposureHistogramCS = {};
     exposureAverageCS = {};
-    ReleaseHandle(resources, exposureCB);
-    ReleaseHandle(resources, postprocCB);
+    ReleaseHandle(resources, exposureCB, postprocCB);
     for (auto& state : customPassPSO) {
         ReleaseHandle(resources, state);
     }
