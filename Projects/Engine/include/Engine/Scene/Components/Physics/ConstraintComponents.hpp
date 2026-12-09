@@ -11,6 +11,7 @@
 
 namespace fbzz::scene {
 
+/// @brief 別の個体の骨・ソケットへ所有者を取り付けるコンポーネント。
 struct SocketAttachmentComponent {
     bool enabled = true; ///< 追従設定を毎フレームの ConstraintSystem で適用する。
     /// @note 追従先を含む GameObject。省略可 (無効な EntityRef のままでよい)。
@@ -73,6 +74,7 @@ enum class TransformConstraintMode : int {
     Parent = 0, Position = 1, Rotation = 2, Scale = 3, Aim = 4, LookAt = 5
 };
 
+/// @brief 所有者の Transform へ、別の Transform を基準にした拘束を掛けるコンポーネント。
 struct TransformConstraintComponent {
     bool enabled = true; ///< この Transform 制約を ConstraintSystem で適用する。
     EntityRef target; ///< 姿勢または注視位置の参照元にするオブジェクト。

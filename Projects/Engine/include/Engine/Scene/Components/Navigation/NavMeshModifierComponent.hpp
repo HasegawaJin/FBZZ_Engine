@@ -17,6 +17,7 @@ enum class NavMeshModifierMode : uint8_t {
     Walkable,     ///< @note 歩行可: Bake 時にこの GO の Collider を歩行可能面ソースとして追加
 };
 
+/// @brief ナビメッシュのベイク時に領域の種別や通行可否を上書きする領域。
 struct NavMeshModifierComponent {
     NavMeshModifierMode mode    = NavMeshModifierMode::NotWalkable; ///< ベイクで歩行禁止領域または歩行可能面として扱うモード。
     /// @note Walkable モード専用: このコライダーが生成するポリゴンに割り当てるエリアタイプ ID (0〜31)。

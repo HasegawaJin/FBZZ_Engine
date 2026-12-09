@@ -557,11 +557,13 @@ struct WorldPartitionRuntime::Impl {
     }
     bool SubmitTerrainReads(Completion& input)
     {
+        // 地形の参照を持たないセルは、ここでは何も読まない。
         if (input.terrainReferences.empty()) {
             return false;
         }
         const size_t cellIndex = input.cell;
         auto& cell = cells[cellIndex];
+        // 地形の参照を、GUID・Assets からの相対・セルからの相対のいずれでも実在のパスへ解決する。Assets の外へ出る参照は拒否する。
         std::vector<std::pair<size_t, std::string>> paths;
         paths.reserve(input.terrainReferences.size());
         for (const auto& [index, reference] : input.terrainReferences) {
@@ -591,6 +593,7 @@ struct WorldPartitionRuntime::Impl {
             }
             paths.emplace_back(index, std::move(path));
         }
+        // 読み込みジョブの券を作り、セルを READING へ移して、読み込みを非同期のジョブへ投げる。
         auto ticket = std::make_shared<Ticket>();
         cell.ticket = ticket;
         cell.state = WorldCellLoadState::READING;
@@ -599,6 +602,7 @@ struct WorldPartitionRuntime::Impl {
         ++jobs;
         executor([ticket, queue, attempt, revision, maximum, cellIndex, paths = std::move(paths),
                      text = std::move(input.text), instances = std::move(input.instanceReferences)]() mutable {
+            // ワーカー側で、セルの文書を解析して、GameObject の配列を取り出す。
             Completion result;
             result.cell = cellIndex;
             result.attempt = attempt;
@@ -610,6 +614,7 @@ struct WorldPartitionRuntime::Impl {
             if (!objects) {
                 result.diagnostic = "Cell document changed during terrain preparation";
             }
+            // セルが参照する別ファイルを読み、総バイト数の上限を確かめる。
             for (const auto& [index, path] : paths) {
                 if (!result.diagnostic.empty() || ticket->canceled.load(std::memory_order_relaxed)) {
                     break;
@@ -636,6 +641,7 @@ struct WorldPartitionRuntime::Impl {
                 }
                 terrain->insert_or_assign("inlineData", std::move(terrainDocument.table()));
             }
+            // 取り消されていなければ、結果を完了キューへ積む。
             if (result.diagnostic.empty() && !ticket->canceled.load(std::memory_order_relaxed)) {
                 std::ostringstream serialized;
                 serialized << document.table();
@@ -711,11 +717,13 @@ struct WorldPartitionRuntime::Impl {
     }
     void Drain()
     {
+        // ロックの内側で完了通知だけを取り出し、処理はロックの外で 1 件ずつ行う。
         std::vector<Completion> finished;
         {
             std::scoped_lock lock(completions->mutex);
             finished.swap(completions->pending);
         }
+        // 完了したジョブを、世代が古いものを除いて、ソースの退役とセルの読み込みへ振り分ける。
         for (auto& result : finished) {
             if (jobs > 0) {
                 --jobs;
@@ -724,6 +732,7 @@ struct WorldPartitionRuntime::Impl {
                 ++stale;
                 continue;
             }
+            // ソースの事前確認が終わったとき: 退役させるソースの閉包と ID の衝突を確かめ、問題が無ければ破棄する。
             if (result.sourcePreflight) {
                 sourcePending = false;
                 if (!sourceTicket || sourceTicket->canceled.load(std::memory_order_relaxed)) {
@@ -774,6 +783,7 @@ struct WorldPartitionRuntime::Impl {
                 diagnostic.clear();
                 continue;
             }
+            // セルの読み込みが終わったとき: 試行番号が古い結果を捨て、失敗を記録する。
             if (result.cell >= cells.size()) {
                 ++stale;
                 continue;
@@ -791,6 +801,7 @@ struct WorldPartitionRuntime::Impl {
             if (SubmitTerrainReads(result)) {
                 continue;
             }
+            // 常駐バイト数の予算を確かめてから、テキストを保持して依存アセットの取得へ進む。
             const auto resident = ResidentBytes();
             if (result.text.size() > settings.maxResidentBytes || resident - cell.bytes > settings.maxResidentBytes - result.text.size()) {
                 Fail(cell, "Cell payload exceeds resident byte budget");
@@ -802,6 +813,7 @@ struct WorldPartitionRuntime::Impl {
     }
     bool Publish(Cell& cell, renderer::ResourceManager* resources)
     {
+        // 公開の可否を確かめる: 対象が生きていて、依存アセットの取得が成功し、常駐バイト数の予算に収まること。
         if (!Live()) {
             return false;
         }
@@ -879,6 +891,7 @@ struct WorldPartitionRuntime::Impl {
             return false;
         }
         BindResidentMeshes(*scene, entities, *streamer, resources);
+        // セルの状態を新しい内容へ切り替え、古い取得を解放する。
         auto oldLeases = std::move(cell.leases);
         auto oldInstances = std::move(cell.instanceReferences);
         cell.roots = std::move(roots);
@@ -921,6 +934,7 @@ bool WorldPartitionRuntime::Configure(Scene& scene, const WorldPartitionManifest
 {
     const auto retained = RetainService(this);
     (void)retained;
+    // 更新中・リセット中の再入と、別の所有者によるシーンの使用を拒否し、マニフェストと設定を検査する。
     if (m_impl->inUpdate || m_impl->inReset) {
         diagnostic = "A partition cannot be reconfigured during its publication or retirement callbacks";
         return false;
@@ -936,6 +950,7 @@ bool WorldPartitionRuntime::Configure(Scene& scene, const WorldPartitionManifest
         diagnostic = "Authored source retirement is allowed only in an isolated Play scene";
         return false;
     }
+    // プロジェクトルートを絶対パスへ正規化し、各セルのファイルがその配下に収まることを確かめる。
     std::error_code error;
     const auto suppliedRoot = util::path_util::FromUtf8(projectRoot);
     if (!suppliedRoot.is_absolute()) {
@@ -954,6 +969,7 @@ bool WorldPartitionRuntime::Configure(Scene& scene, const WorldPartitionManifest
             return false;
         }
     }
+    // 退役させるソースオブジェクトを、シーン内から探して控える。
     std::unordered_map<std::string, EntityID> sources;
     const bool sameRetiredScene = m_impl->retiredScene == &scene && m_impl->retiredGeneration == scene.GetRenderSceneGeneration();
     for (const auto& id : manifest.sourceInstanceIds) {
@@ -985,6 +1001,7 @@ bool WorldPartitionRuntime::Configure(Scene& scene, const WorldPartitionManifest
             }
         }
     }
+    // 前の状態をリセットしてから、検査済みの内容で新しい状態を組み立てる。
     auto nextManifest = manifest;
     const auto nextSettings = settings;
     const auto expectedGeneration = scene.GetRenderSceneGeneration();
@@ -1013,6 +1030,7 @@ bool WorldPartitionRuntime::Configure(Scene& scene, const WorldPartitionManifest
     state.hostDiagnostic = false;
     state.sourcesToRetire = std::move(sources);
     state.sourcesReady = state.manifest.sourceInstanceIds.empty() || state.sourcesToRetire.empty();
+    // セルごとの状態を作る。
     for (const auto& spec : state.manifest.cells) {
         state.index.emplace(spec.id, state.cells.size());
         state.cells.emplace_back();

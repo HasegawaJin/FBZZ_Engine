@@ -14,6 +14,7 @@
 
 namespace fbzz::scene {
 
+/// @brief UI の一群をまとめて薄くする・触れなくするコンポーネント。
 struct UICanvasGroup {
     bool  enabled = true; ///< 子孫へのキャンバスグループの色と操作設定を適用するかどうか。
     /// @note この GameObject 以下の UIImage / UIText の不透明度へ掛かる係数 [0,1]。
@@ -41,12 +42,12 @@ struct UICanvasGroup {
         r.Field("enabled", enabled);
         r.FloatRange("alpha", alpha, 0.0f, 1.0f);
         r.Field("interactable", interactable);
-        r.Tooltip("false で配下の UI が入力を受け取らなくなります (見た目は変わりません)");
+        r.Tooltip("When false, the UI beneath no longer receives input (the appearance does not change)");
         r.Field("blocksRaycasts", blocksRaycasts);
-        r.Tooltip("false で配下がポインターを素通しします。"
-                  "背後を触らせたい暗幕・フェード板ではこちらを外します");
+        r.Tooltip("When false, the UI beneath lets the pointer pass through."
+                  "Turn this off for dim overlays and fade panels that should let the user touch what is behind");
         r.Field("ignoreParentGroups", ignoreParentGroups);
-        r.Tooltip("上位の Canvas Group の設定を引き継がず、この群の値から始めます");
+        r.Tooltip("Does not inherit the settings of the upper Canvas Group and starts from this group's values");
     }
 };
 

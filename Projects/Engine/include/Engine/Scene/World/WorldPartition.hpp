@@ -19,44 +19,49 @@ class Scene;
 enum class WorldCellRepresentation : uint8_t { UNLOADED, NEAR, HLOD };
 enum class WorldCellLoadState : uint8_t { UNLOADED, QUEUED, READING, WAITING_ASSETS, RESIDENT, FAILED };
 
+/// @brief セル常駐の距離・同時実行数・容量の上限。
+/// @note 距離は XZ のワールド距離 [m]。0 <= hysteresis <= nearDistance <= hlodDistance で、ヒステリシスの 2 倍が近距離と遠距離の間に収まること。
 struct WorldPartitionSettings {
-    float nearDistance = 384.0f;
-    float hlodDistance = 1536.0f;
-    float hysteresis = 64.0f;
-    uint32_t maxConcurrentLoads = 2;
-    uint32_t maxPublishesPerFrame = 1;
-    uint32_t maxResidentCells = 256;
-    uint64_t maxCellBytes = 16ull * 1024ull * 1024ull;
-    uint64_t maxResidentBytes = 512ull * 1024ull * 1024ull;
+    float nearDistance = 384.0f; ///< 近距離表現 (NEAR) へ切り替える距離 [m]。
+    float hlodDistance = 1536.0f; ///< 遠距離表現 (HLOD) を保つ距離 [m]。これより遠いセルは解放する。
+    float hysteresis = 64.0f; ///< 表現の切り替えに掛ける余裕 [m]。境界付近での読み込みと解放の往復を防ぐ。
+    uint32_t maxConcurrentLoads = 2; ///< 同時に進めてよい非同期読み込みの数。
+    uint32_t maxPublishesPerFrame = 1; ///< 1 フレームに Scene へ公開してよいセルの数。
+    uint32_t maxResidentCells = 256; ///< 同時に常駐させてよいセルの数。
+    uint64_t maxCellBytes = 16ull * 1024ull * 1024ull; ///< 1 セルあたりの読み込みデータの上限 [byte]。
+    uint64_t maxResidentBytes = 512ull * 1024ull * 1024ull; ///< 常駐セル全体のデータ量の上限 [byte]。
     bool retireSourceObjects = false; ///< 分離された Play シーンだけで有効。制作シーンが既存のベイク元を暗黙に破棄することはない。
+    /// @brief 設定の値どうしを比較する。
     bool operator==(const WorldPartitionSettings&) const = default;
 };
 
+/// @brief セル 1 つの読み込み状態の観測値。
 struct WorldPartitionCellStatus {
-    WorldCellId id;
-    WorldCellRepresentation desired = WorldCellRepresentation::UNLOADED;
-    WorldCellRepresentation resident = WorldCellRepresentation::UNLOADED;
-    WorldCellLoadState state = WorldCellLoadState::UNLOADED;
-    uint64_t revision = 0;
-    uint64_t residentBytes = 0;
-    uint32_t objectCount = 0;
-    std::string diagnostic;
+    WorldCellId id; ///< セルの座標。
+    WorldCellRepresentation desired = WorldCellRepresentation::UNLOADED; ///< 距離から求めた、あるべき表現。
+    WorldCellRepresentation resident = WorldCellRepresentation::UNLOADED; ///< 今 Scene に公開されている表現。
+    WorldCellLoadState state = WorldCellLoadState::UNLOADED; ///< 非同期読み込みの進行状態。
+    uint64_t revision = 0; ///< セルのマニフェスト上の版番号。
+    uint64_t residentBytes = 0; ///< 常駐中のデータ量 [byte]。
+    uint32_t objectCount = 0; ///< 公開したオブジェクトの数。
+    std::string diagnostic; ///< 失敗したときの診断メッセージ。成功時は空。
 };
 
+/// @brief WorldPartitionRuntime 全体の観測値。
 struct WorldPartitionStatus {
-    bool configured = false;
-    std::string manifestPath;
-    std::string diagnostic;
-    WorldCellGrid grid;
-    WorldPartitionSettings settings;
-    uint64_t revision = 0;
-    math::Vector3 source{};
-    uint32_t loadsInFlight = 0;
-    uint32_t residentNear = 0;
-    uint32_t residentHlod = 0;
-    uint64_t residentBytes = 0;
-    uint64_t staleCompletionsDropped = 0;
-    std::vector<WorldPartitionCellStatus> cells;
+    bool configured = false; ///< マニフェストを読み込んで構成済みか。
+    std::string manifestPath; ///< 読み込んだマニフェストのパス。
+    std::string diagnostic; ///< 構成の失敗など、全体の診断メッセージ。問題が無ければ空。
+    WorldCellGrid grid; ///< マニフェストが定めるセル格子。
+    WorldPartitionSettings settings; ///< 適用中の設定。
+    uint64_t revision = 0; ///< マニフェストの版番号。
+    math::Vector3 source{}; ///< 距離を測る基準位置 (ワールド空間 [m])。
+    uint32_t loadsInFlight = 0; ///< 進行中の非同期読み込みの数。
+    uint32_t residentNear = 0; ///< 近距離表現で常駐しているセルの数。
+    uint32_t residentHlod = 0; ///< HLOD 表現で常駐しているセルの数。
+    uint64_t residentBytes = 0; ///< 常駐セル全体のデータ量 [byte]。
+    uint64_t staleCompletionsDropped = 0; ///< 古い版の完了通知として破棄した件数。
+    std::vector<WorldPartitionCellStatus> cells; ///< セルごとの状態。
 };
 
 /// @brief ワールドパーティションの設定が有効な範囲か検証する。
@@ -96,6 +101,7 @@ public:
     FBZZ_ENGINE_API ~WorldPartitionRuntime();
     /// @brief コピーは禁止する。常駐セルの所有が重複するため。
     WorldPartitionRuntime(const WorldPartitionRuntime&) = delete;
+    /// @brief コピー代入は禁止する。常駐セルの所有が重複するため。
     WorldPartitionRuntime& operator=(const WorldPartitionRuntime&) = delete;
     /// @brief マニフェストと設定でランタイムを構成する。
     /// @param[in,out] scene 対象の Scene。
@@ -147,7 +153,7 @@ private:
     friend FBZZ_ENGINE_API void UpdateWorldPartitionRuntime(Scene&, renderer::ResourceManager*, bool);
     friend FBZZ_ENGINE_API void TransferWorldPartitionRuntime(Scene&, Scene&);
     struct Impl;
-    std::unique_ptr<Impl> m_impl;
+    std::unique_ptr<Impl> m_impl; ///< 非同期読み込みと常駐セルの状態。公開ヘッダーから隠す。
 };
 
 /// @brief Scene のランタイムを返す。無ければ作る。

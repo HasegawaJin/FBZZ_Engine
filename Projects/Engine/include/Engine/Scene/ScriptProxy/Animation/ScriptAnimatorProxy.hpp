@@ -17,6 +17,7 @@ namespace fbzz::scene {
 class GameObject;
 class Script;
 
+/// @brief Script から AnimatorComponent を操作するショートハンド。
 struct ScriptAnimatorProxy {
     Script* script = nullptr; ///< アニメーター操作で実行スコープを照合する、非所有の Script 参照。
 

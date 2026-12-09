@@ -99,9 +99,11 @@ public:
 
     /// @brief コピーは禁止する。ボディ・ソルバーの所有が重複するため。
     RagdollRig(const RagdollRig&)            = delete;
+    /// @brief 代入は禁止する。ボディ・ソルバーの所有が重複するため。
     RagdollRig& operator=(const RagdollRig&) = delete;
     /// @brief ムーブは禁止する。ボディがソルバーと内部参照を持つため。
     RagdollRig(RagdollRig&&)                 = delete;
+    /// @brief ムーブ代入は禁止する。ボディがソルバーと内部参照を持つため。
     RagdollRig& operator=(RagdollRig&&)      = delete;
 
     /// @note 骨の並びから剛体と関節を組む。**この姿勢が «たわみ 0» の基準になる**ので、
@@ -278,7 +280,7 @@ private:
     friend class RagdollControls;
     friend class RagdollContacts;
     friend class RagdollStandingControl;
-    std::unique_ptr<RagdollControls> m_controls;
+    std::unique_ptr<RagdollControls> m_controls; ///< 掴み・外力などの操作口。Rig の生存期間中は常に有効。
     std::unique_ptr<RagdollContacts> m_contact; ///< 接触の探索・生成と反作用。状態はすべてここが持つ。
     std::unique_ptr<RagdollStandingControl> m_standing; ///< 立位制限。目標姿勢と所有者姿勢の記憶はここが持つ。
     float m_controlSubstep = 0.0f; ///< 1 substep の時間 [s]。Step が dt / substep 数で更新し、準備コールバックで使う。
@@ -309,10 +311,16 @@ private:
         RagdollBodyDrive activeDrive; ///< 現在ソルバへ反映している有効なドライブ設定。
         std::optional<RagdollBodyDrive> profileDrive; ///< ApplyDriveProfile が与えた設定。未指定なら通常駆動。
         bool targetHistory = false; ///< ドライブ目標の履歴を持つか。false の間は速度を区間微分で求めない。
+        /// @brief ボディの中心から形状の最も遠い点までの距離 [m]。ボックスは半対角、カプセルは半長と半径の和。
         [[nodiscard]] float Reach() const { return shape == RagdollBodyShape::BOX ? halfExtents.Length() : halfHeight + radius; }
+        /// @brief 指定したボディ姿勢での形状の最下点の高さを返す。
+        /// @param[in] p ボディのワールド位置 [m]。
+        /// @param[in] q ボディのワールド回転。
+        /// @return ワールド Y 方向の最下点の高さ [m]。
         [[nodiscard]] float Bottom(const math::Vector3& p, const math::Quaternion& q) const;
     };
 
+    /// @brief ApplyDriveProfile が始めた、1 ボディ分の駆動設定の補間。
     struct DriveProfileTransition {
         std::size_t bodyIndex; ///< 対象剛体の m_bodies の添字。
         RagdollBodyDrive from; ///< 遷移開始時のドライブ設定。
@@ -321,7 +329,12 @@ private:
     std::vector<DriveProfileTransition> m_driveProfileTransitions; ///< 進行中のプロファイル遷移。
     double m_driveProfileElapsed = 0.0; ///< 遷移の経過時間 [s]。
     double m_driveProfileDuration = 0.0; ///< 遷移の所要時間 [s]。0 なら即時。
+    /// @brief ボディへ有効な駆動設定を書き込む。
+    /// @param[in,out] link 書き込み先のボディ。
+    /// @param[in] settings 有効にする駆動設定。
     static void SetEffectiveDrive(BodyLink& link, const RagdollBodyDrive& settings);
+    /// @brief プロファイル遷移を dt だけ進め、補間した駆動設定をボディへ反映する。
+    /// @param[in] dt 固定物理時間 [s]。
     void AdvanceDriveProfile(float dt);
 
     /// @note 関節と、それが繋いでいる剛体の添字。所有は m_solver 側。
@@ -343,25 +356,42 @@ private:
                           math::Vector3& outPosition, math::Quaternion& outRotation) const;
     /// @note 今の倍率を全関節のドライブへ反映する。
     FBZZ_ENGINE_API void ApplyDrive();
+    /// @brief ボディごとの駆動を、現在の倍率・減衰・プロファイルに合わせてソルバーへ反映する。
     void ApplyBodyDriveSettings();
+    /// @brief 根の繋ぎ止めの力とトルクの上限を、重力の大きさと根ごとの質量から作り直す。
+    /// @param[in] gravityMagnitude 重力加速度の大きさ [m/s^2]。
     void ApplyRootAnchorSettings(float gravityMagnitude);
+    /// @brief 関節のサーボのトルク上限を、重力の大きさと保持モーメントから作り直す。
+    /// @param[in] gravityMagnitude 重力加速度の大きさ [m/s^2]。
     void ApplyJointServoSettings(float gravityMagnitude);
+    /// @brief 描画サンプルの骨姿勢を保持し、物理 substep の時刻へ補間して駆動目標と速度を供給する履歴。
     class DriveTargetHistory {
     public:
+        /// @brief 直前と今回のサンプル間の区間。
         struct PoseInterval {
-            const std::vector<RagdollBonePose>& before;
-            const std::vector<RagdollBonePose>& after;
+            const std::vector<RagdollBonePose>& before; ///< 区間の始点のワールド姿勢。
+            const std::vector<RagdollBonePose>& after; ///< 区間の終点のワールド姿勢。
         };
+        /// @brief 物理時刻で補間した骨姿勢。
         struct SampledPose {
-            const std::vector<RagdollBonePose>& bones;
-            bool hasVelocities;
+            const std::vector<RagdollBonePose>& bones; ///< 補間したワールド姿勢。次の履歴更新まで有効。
+            bool hasVelocities; ///< 骨ごとの速度 (SampledLinearVelocity / SampledAngularVelocity) が有効か。サンプルが 1 つだけなら false。
         };
 
+        /// @brief サンプルと姿勢をすべて破棄する。
         void Clear();
+        /// @brief 履歴を捨てて、与えた姿勢を唯一のサンプルとして開始する。
+        /// @param[in] bones 開始時の骨のワールド姿勢。
+        /// @param[in] simulationTime このサンプルの物理時刻 [s]。
         void Reset(const std::vector<RagdollBonePose>& bones, double simulationTime);
+        /// @brief 未消費のサンプルの骨配列を再利用用の置き場へ移し、サンプルを空にする。
         void RecycleSamples();
+        /// @brief 未消費のサンプルがあるか。
         [[nodiscard]] bool HasSamples() const { return !m_samples.empty(); }
+        /// @brief 最新のサンプルが物理時刻に対して古く、基準を取り直す必要があるか。
+        /// @param[in] simulationTime 現在の物理時刻 [s]。
         [[nodiscard]] bool NeedsRebase(double simulationTime) const;
+        /// @brief 最後に受け取った骨のワールド姿勢を返す。
         [[nodiscard]] const std::vector<RagdollBonePose>& LatestPose() const { return m_latestPose; }
         /// @pre サンプルがあり、bones は直前のサンプルと同じ骨格で、sampleDt は正の秒数。
         /// @note 戻り値は次の履歴更新まで有効。
@@ -372,10 +402,16 @@ private:
         /// @note 待機中のワールド空間の根だけを運び、親ローカルの目標に共通移動を再加算しない。
         void TransportRoot(std::size_t rootBoneIndex, const math::Vector3& previousOrigin,
             const math::Vector3& currentOrigin, const math::Quaternion& rotationDelta);
+        /// @brief Sample が求めた骨のワールド線速度を返す。
+        /// @param[in] boneIndex 骨の添字。範囲内であること。
+        /// @return 線速度 [m/s]。
         [[nodiscard]] const math::Vector3& SampledLinearVelocity(std::size_t boneIndex) const
         {
             return m_sampledLinearVelocities[boneIndex];
         }
+        /// @brief Sample が求めた骨のワールド角速度を返す。
+        /// @param[in] boneIndex 骨の添字。範囲内であること。
+        /// @return 角速度 [rad/s]。
         [[nodiscard]] const math::Vector3& SampledAngularVelocity(std::size_t boneIndex) const
         {
             return m_sampledAngularVelocities[boneIndex];
@@ -384,33 +420,49 @@ private:
     private:
         /// @note 根はワールド空間、子は親ローカル。速度は直前サンプルからの区間微分で、始点は 0。
         struct BoneSample {
-            math::Vector3 position;
-            math::Quaternion rotation = math::Quaternion::Identity();
-            math::Vector3 velocity = math::Vector3::ZERO;
-            math::Vector3 angularVelocity = math::Vector3::ZERO;
+            math::Vector3 position; ///< 位置 [m]。根はワールド空間、子は親ローカル。
+            math::Quaternion rotation = math::Quaternion::Identity(); ///< 回転。根はワールド空間、子は親ローカル。
+            math::Vector3 velocity = math::Vector3::ZERO; ///< 直前サンプルからの区間微分で求めた線速度 [m/s]。
+            math::Vector3 angularVelocity = math::Vector3::ZERO; ///< 直前サンプルからの区間微分で求めた角速度 [rad/s]。
         };
+        /// @brief ある時刻の骨サンプル一式。
         struct TimedPose {
-            double time = 0.0;
-            std::vector<BoneSample> bones;
+            double time = 0.0; ///< このサンプルの物理時刻 [s]。
+            std::vector<BoneSample> bones; ///< 骨ごとのサンプル。骨の並びは RagdollBonePose の配列と同じ。
         };
 
+        /// @brief 骨姿勢を新しいサンプルとして末尾へ保存し、速度を直前サンプルとの差から求める。
+        /// @param[in] bones 保存する骨のワールド姿勢。
         void Store(const std::vector<RagdollBonePose>& bones);
+        /// @brief サンプルの親ローカル値を親から順に合成して、ワールド姿勢へ戻す。
+        /// @param[in] sample 合成するサンプル。
+        /// @param[out] worldPose ワールド姿勢の出力先。
         void ComposeWorldPose(const TimedPose& sample, std::vector<RagdollBonePose>& worldPose) const;
 
         std::vector<TimedPose> m_samples; ///< 未消費の描画サンプルを保持し、固定刻みの backlog で将来の姿勢へ飛ばさない。
-        std::size_t m_firstPendingSample = 0;
-        std::vector<std::vector<BoneSample>> m_recycledBoneSamples;
-        double m_latestSampleTime = 0.0;
-        std::vector<RagdollBonePose> m_latestPose;
-        std::vector<RagdollBonePose> m_sampledWorldPose;
-        std::vector<RagdollBonePose> m_intervalStartPose;
-        std::vector<RagdollBonePose> m_intervalEndPose;
-        std::vector<math::Vector3> m_sampledLinearVelocities;
-        std::vector<math::Vector3> m_sampledAngularVelocities;
+        std::size_t m_firstPendingSample = 0; ///< m_samples のうち未消費の先頭の添字。これより前は再利用待ちで、補間に使わない。
+        std::vector<std::vector<BoneSample>> m_recycledBoneSamples; ///< 消費済みサンプルの骨配列。再確保を避けて次のサンプルで使い回す。
+        double m_latestSampleTime = 0.0; ///< 最後に追加したサンプルの物理時刻 [s]。
+        std::vector<RagdollBonePose> m_latestPose; ///< 最後に受け取った骨のワールド姿勢。LatestPose が返す。
+        std::vector<RagdollBonePose> m_sampledWorldPose; ///< Sample が補間して返すワールド姿勢の作業領域。
+        std::vector<RagdollBonePose> m_intervalStartPose; ///< Append が返す区間の始点のワールド姿勢の作業領域。
+        std::vector<RagdollBonePose> m_intervalEndPose; ///< Append が返す区間の終点のワールド姿勢の作業領域。
+        std::vector<math::Vector3> m_sampledLinearVelocities; ///< Sample が求めた骨ごとのワールド線速度 [m/s]。
+        std::vector<math::Vector3> m_sampledAngularVelocities; ///< Sample が求めた骨ごとのワールド角速度 [rad/s]。
     };
 
+    /// @brief 駆動目標の履歴を捨てて、与えた姿勢から取り直す。
+    /// @param[in] bones 取り直しの基準になる骨のワールド姿勢。
     void ResetDriveTargetHistory(const std::vector<RagdollBonePose>& bones);
+    /// @brief 現在の物理時刻で履歴を補間し、駆動目標へ反映する。
+    /// @param[in] simulationTime 補間する物理時刻 [s]。
     void SampleDriveTargets(double simulationTime);
+    /// @brief 骨姿勢を、ボディの駆動・根の繋ぎ止め・関節の駆動の目標へ反映する。
+    /// @param[in] bones 目標にする骨のワールド姿勢。
+    /// @param[in] before 補間区間の始点の姿勢。null なら bones だけを使う。
+    /// @param[in] after 補間区間の終点の姿勢。null なら bones だけを使う。
+    /// @param[in] sampleDt 区間の長さ [s]。0 以下なら速度を 0 とする。
+    /// @param[in] useSampledVelocities true なら履歴が求めた骨の速度を使い、false なら区間の差から求める。
     void ApplyTargetPose(const std::vector<RagdollBonePose>& bones,
         const std::vector<RagdollBonePose>* before, const std::vector<RagdollBonePose>* after, float sampleDt,
         bool useSampledVelocities = false);
@@ -419,7 +471,11 @@ private:
     void ApplyBodyDriveTargets(const std::vector<RagdollBonePose>& bones,
         const std::vector<RagdollBonePose>* before, const std::vector<RagdollBonePose>* after, float sampleDt,
         bool useSampledVelocities);
+    /// @brief 根の繋ぎ止めの目標位置・回転を骨姿勢から更新する。
+    /// @param[in] bones 目標にする骨のワールド姿勢。
     void ApplyRootAnchorTargets(const std::vector<RagdollBonePose>& bones);
+    /// @brief 関節のサーボの目標回転を骨姿勢から更新する。
+    /// @param[in] bones 目標にする骨のワールド姿勢。
     void ApplyJointDriveTargets(const std::vector<RagdollBonePose>& bones);
 
     DriveTargetHistory m_driveTargetHistory; ///< 描画サンプルを保持し、substep 時刻へ補間する履歴。
@@ -427,43 +483,47 @@ private:
     double m_substepTargetTime = 0.0; ///< 現在の substep が目標姿勢を取る物理時間 [s]。
     /// @note この剛体は自分のものか。NarrowPhase が返した接触の «どちら側» かを判定する。
     [[nodiscard]] FBZZ_ENGINE_API int OwnBodyIndex(const physics::RigidBody* body) const;
+    /// @brief 各剛体の現在の位置と回転を、前回の姿勢として記録する。
     FBZZ_ENGINE_API void CaptureContactPoses();
+    /// @brief 接触の状況から休止の判定を進める。
+    /// @param[in] dt 経過時間 [s]。
     FBZZ_ENGINE_API void UpdateRest(float dt);
+    /// @brief 休止状態と休止までの経過時間を解除する。
     void ResetRest()
     {
         m_resting = false;
         m_restTime = 0.0f;
     }
 
-    std::vector<BodyLink>  m_bodies;
-    std::vector<JointLink> m_joints;
+    std::vector<BodyLink>  m_bodies; ///< 剛体 1 個ごとの対応表。添字が剛体の添字。
+    std::vector<JointLink> m_joints; ///< 関節ごとの対応表。添字が関節の添字。
     std::vector<physics::XPBDPlaneContact*> m_ground; ///< 接地拘束。剛体 1 個につきカプセルの両端の 2 個。所有は m_solver 側。
     /// @note 親の関節を持たない剛体を、アニメーションへ繋ぎ止める。所有は m_solver 側。
     /// @note 添字は m_anchorBody と対。
-    std::vector<physics::XPBDPoseAnchor*>   m_anchors;
-    std::vector<int>                        m_anchorBody;
+    std::vector<physics::XPBDPoseAnchor*>   m_anchors; ///< 親の関節を持たない剛体をアニメーションへ繋ぎ止める拘束。所有は m_solver 側。
+    std::vector<int>                        m_anchorBody; ///< m_anchors の各要素が繋ぐ剛体の m_bodies の添字。
     /// @brief 根 1 本ごとの «その先の» 総質量 [kg] と質量モーメント [kg·m]。繋ぎ止める力の素。添字は m_anchors と対。
     /// @note 骨の並びは 1 本の木とは限らない。繋がっていない部分木を同じソルバへ載せる構成 (壊れた脚だけを落とす等) で全身の合計を配ると、部分木 1 つの繋ぎ止めが «全部を支える力» になってしまうため、根ごとに持つ。
-    std::vector<float> m_anchorMass;
-    std::vector<float> m_anchorMoment;
-    float m_totalMass  = 0.0f;
-    bool  m_learnLimits = false;
-    float m_limitMargin = 0.09f;
-    float m_anchorScale = 3.0f;
-    float m_anchorSag   = 0.04f;
-    float m_anchorTilt  = 0.05f;
+    std::vector<float> m_anchorMass; ///< 根ごとの、その先の総質量 [kg]。添字は m_anchors と対。
+    std::vector<float> m_anchorMoment; ///< 根ごとの、その先の質量モーメント [kg·m]。添字は m_anchors と対。
+    float m_totalMass  = 0.0f; ///< 全剛体の質量の合計 [kg]。
+    bool  m_learnLimits = false; ///< SetLimitLearning が有効にした、クリップに合わせた可動域の学習が有効か。
+    float m_limitMargin = 0.09f; ///< 学習した可動域へ足す余裕 [rad]。
+    float m_anchorScale = 3.0f; ///< 根の繋ぎ止めの力に掛かる倍率。1.0 で自重をぎりぎり支える。
+    float m_anchorSag   = 0.04f; ///< 根の繋ぎ止めが上限の力を出し切るまでに沈む距離 [m]。
+    float m_anchorTilt  = 0.05f; ///< 根の繋ぎ止めが上限のトルクを出し切るまでに傾く角 [rad]。
     std::vector<int>                 m_boneToBody; ///< 骨の添字 → m_bodies の添字。-1 で剛体なし。
-    physics::XPBDSolver              m_solver;
+    physics::XPBDSolver              m_solver; ///< 剛体・関節・接触拘束を所有して解くソルバー。
 
-    bool                                  m_resting = false;
-    float                                 m_restTime = 0.0f;
+    bool                                  m_resting = false; ///< 休止中か。true の間は剛体を積分しない。
+    float                                 m_restTime = 0.0f; ///< 休止の条件を満たし続けた時間 [s]。一定時間を超えると休止する。
     std::vector<std::string>               m_unmatchedBones; ///< プロファイルのどの規則にも当たらなかった骨。Build() が集める。
     bool  m_driveEnabled  = true; ///< プロファイルが有効にした関節を «全体として» 切るための master スイッチ。
-    float m_driveScale    = 1.0f;
-    float m_driveFalloff  = 1.0f;
-    float m_driveDamping  = 1.0f;
+    float m_driveScale    = 1.0f; ///< サーボのトルク上限へ掛かる全体の倍率。SetDrive の scale。
+    float m_driveFalloff  = 1.0f; ///< 根から 1 関節ごとに m_driveScale へ掛かる倍率。SetDrive の falloff。
+    float m_driveDamping  = 1.0f; ///< 減衰へ掛かる倍率。SetDrive の damping。
     float m_groundHeight  = -1.0e9f; ///< SetGround を呼ぶまでは «届かない所» に置く。詳細は RagdollRig.cpp の kNoGround。
-    float m_groundFriction = 0.9f;
+    float m_groundFriction = 0.9f; ///< 抜け止めの接地面の摩擦係数。SetGround が設定する。
 };
 
 }

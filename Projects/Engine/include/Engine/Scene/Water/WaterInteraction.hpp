@@ -38,70 +38,75 @@ enum class WaterInteractionKind : uint8_t { SURFACE_FOAM = 0, BUBBLES = 1, SEDIM
 
 /// @brief ワールド空間の制作時インパルス。位置と半径は [m]、速度は [m/s]。
 struct WaterInteractionImpulse {
-    WaterInteractionKind kind = WaterInteractionKind::BUBBLES;
-    math::Vector3 worldPosition{};
-    math::Vector3 worldVelocity{};
-    float radius = 0.25f;
-    float strength = 0.5f;
-    float lifetime = 2.0f;
-    bool emitSurfaceRipple = true;
+    WaterInteractionKind kind = WaterInteractionKind::BUBBLES; ///< 干渉の種類。
+    math::Vector3 worldPosition{}; ///< 発生位置 (ワールド空間 [m])。
+    math::Vector3 worldVelocity{}; ///< 発生時の速度 (ワールド空間 [m/s])。
+    float radius = 0.25f; ///< 影響の半径 [m]。
+    float strength = 0.5f; ///< 強さ。散乱や泡の量に掛かる倍率。
+    float lifetime = 2.0f; ///< 効果の寿命 [s]。
+    bool emitSurfaceRipple = true; ///< 水面に波紋も出すか。
 };
 
+/// @brief 水面ごとの水との干渉 (泡・泡立ち・堆積物) の設定。
+/// @note 速度は [m/s]、間隔と寿命は [s]、帯は [m]。時間・速度・寿命は正の有限値であること。
 struct WaterInteractionSettings {
-    bool enabled = true;
-    bool bubblesEnabled = true;
-    bool foamEnabled = true;
-    bool sedimentEnabled = true;
-    float minimumMotionSpeed = 1.5f;
-    float motionInterval = 0.25f;
-    float surfaceBand = 0.6f;
-    float sedimentMinimumSpeed = 1.0f;
-    float sedimentInterval = 0.4f;
-    float bubbleLifetime = 2.0f;
-    float sedimentLifetime = 5.0f;
-    math::Vector3 sedimentScattering = {0.16f, 0.10f, 0.045f};
-    std::string bubbleMaterialPath = WATER_BUBBLE_MATERIAL;
-    std::string sedimentMaterialPath = WATER_SEDIMENT_MATERIAL;
+    bool enabled = true; ///< 干渉全体を有効にするか。
+    bool bubblesEnabled = true; ///< 泡を出すか。
+    bool foamEnabled = true; ///< 水面の泡立ちを出すか。
+    bool sedimentEnabled = true; ///< 堆積物の拡散雲を出すか。
+    float minimumMotionSpeed = 1.5f; ///< 動きを検出する最小の速度 [m/s]。
+    float motionInterval = 0.25f; ///< 同じ物体から動きの効果を出す最小の間隔 [s]。
+    float surfaceBand = 0.6f; ///< 水面から水中側へ測った、干渉を検出する深さの帯 [m]。
+    float sedimentMinimumSpeed = 1.0f; ///< 堆積物を巻き上げる最小の速度 [m/s]。
+    float sedimentInterval = 0.4f; ///< 同じ物体から堆積物を出す最小の間隔 [s]。
+    float bubbleLifetime = 2.0f; ///< 泡の寿命 [s]。
+    float sedimentLifetime = 5.0f; ///< 堆積物の拡散雲の寿命 [s]。
+    math::Vector3 sedimentScattering = {0.16f, 0.10f, 0.045f}; ///< 堆積物の散乱係数 (RGB、[1/m])。0 以上 1000 以下。
+    std::string bubbleMaterialPath = WATER_BUBBLE_MATERIAL; ///< 泡の描画に使うマテリアルの参照。
+    std::string sedimentMaterialPath = WATER_SEDIMENT_MATERIAL; ///< 堆積物の描画に使うマテリアルの参照。
+    /// @brief 保存と Inspector に使う設定項目を反射する。
+    /// @param[in,out] reflector 反射の書き込み先 / 読み込み元。
     FBZZ_ENGINE_API void Reflect(IReflector& reflector);
 };
 
 /// @brief 不変の拡散雲データ。密度は散乱係数 [1/m] に掛ける倍率。
 struct WaterInteractionPlume {
-    WaterInteractionKind kind = WaterInteractionKind::SEDIMENT;
-    math::Vector3 worldPosition{};
-    math::Vector3 worldVelocity{};
-    math::Vector3 scattering{};
-    float radius = 0.25f;
-    float density = 0.0f;
-    float age = 0.0f;
-    float lifetime = 2.0f;
+    WaterInteractionKind kind = WaterInteractionKind::SEDIMENT; ///< 干渉の種類。
+    math::Vector3 worldPosition{}; ///< 雲の中心 (ワールド空間 [m])。
+    math::Vector3 worldVelocity{}; ///< 雲の移動速度 (ワールド空間 [m/s])。
+    math::Vector3 scattering{}; ///< 散乱係数 (RGB、[1/m])。density を掛けて使う。
+    float radius = 0.25f; ///< 雲の半径 [m]。
+    float density = 0.0f; ///< 散乱係数へ掛ける密度の倍率。
+    float age = 0.0f; ///< 発生してからの経過時間 [s]。
+    float lifetime = 2.0f; ///< 寿命 [s]。age がこれに達すると消える。
 };
 
 /// @brief 描画側が保持するのは値のみ。Scene、GameObject、Physics、RHI の参照を含まない。
 struct WaterInteractionFrame {
-    uint64_t sceneGeneration = 0;
-    EntityID owner = EntityID::INVALID;
-    uint64_t ownerLifetime = 0;
-    uint64_t revision = 0;
-    std::vector<WaterInteractionPlume> plumes;
+    uint64_t sceneGeneration = 0; ///< 描画側で作り直しを検出する Scene の世代番号。
+    EntityID owner = EntityID::INVALID; ///< 水面を所有する個体。
+    uint64_t ownerLifetime = 0; ///< 所有コンポーネントの寿命識別値。ID の再利用と区別する。
+    uint64_t revision = 0; ///< 内容が変わるたびに進む版番号。
+    std::vector<WaterInteractionPlume> plumes; ///< 描画する拡散雲。
 };
 
+/// @brief 水面の発生源 1 つの追跡状態。
 struct WaterInteractionEmitterState {
-    EntityID id = EntityID::INVALID;
-    uint64_t lifetime = 0;
+    EntityID id = EntityID::INVALID; ///< 発生源の個体。
+    uint64_t lifetime = 0; ///< 発生源の寿命識別値。ID の再利用と区別する。
 };
 
 /// @brief 水面が所有する一時状態。反射、保存、複製の対象外。
 struct WaterInteractionRuntime {
-    uint64_t sceneGeneration = 0;
-    EntityID owner = EntityID::INVALID;
-    uint64_t ownerLifetime = 0;
-    uint64_t revision = 0;
-    std::vector<WaterInteractionImpulse> pending;
-    std::vector<WaterInteractionPlume> active;
-    std::array<WaterInteractionEmitterState, 2> emitters{};
-    std::shared_ptr<const WaterInteractionFrame> snapshot;
-    std::shared_ptr<WaterInteractionSceneStore> sceneStore;
+    uint64_t sceneGeneration = 0; ///< 描画側へ渡す世代を検出する Scene の世代番号。
+    EntityID owner = EntityID::INVALID; ///< 水面を所有する個体。
+    uint64_t ownerLifetime = 0; ///< 所有コンポーネントの寿命識別値。
+    uint64_t revision = 0; ///< 内容が変わるたびに進む版番号。
+    std::vector<WaterInteractionImpulse> pending; ///< 次のクリーンアップで処理する、予約済みのインパルス。
+    std::vector<WaterInteractionPlume> active; ///< 現在生きている拡散雲。
+    std::array<WaterInteractionEmitterState, 2> emitters{}; ///< 干渉を起こした 2 つの発生源の追跡状態。
+    std::shared_ptr<const WaterInteractionFrame> snapshot; ///< 描画側へ渡した最新の不変スナップショット。
+    std::shared_ptr<WaterInteractionSceneStore> sceneStore; ///< Scene 全体で共有する、所有者ごとの追跡状態の格納先。
 };
 
 /// @return 入力が無効、水面が無効または除外対象、あるいは容量不足なら false。待ち行列は未変更。

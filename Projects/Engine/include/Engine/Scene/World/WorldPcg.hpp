@@ -60,8 +60,11 @@ struct WorldPcgRule {
     bool alignDownslope = false; ///< +Y を面法線、+Z を下り方向に揃え、シードで決まるばらつき角 [度] を適用する。平地では制作時のヨーを保つ。
     float downslopeJitter = 0.0f; ///< alignDownslope のばらつき角 [度]。
 
+    /// @brief 道までの距離による絞り込みを使うか返す。
     bool UsesPathBand() const { return minPathDistance > 0.0f || maxPathDistance < 1000000.0f || pathFade > 0.0f; }
+    /// @brief 近傍の比高による絞り込みを使うか返す。
     bool UsesNearRelief() const { return minNearRelief > -1000000.0f || maxNearRelief < 1000000.0f; }
+    /// @brief 遠方の比高による絞り込みを使うか返す。
     bool UsesFarRelief() const { return minFarRelief > -1000000.0f || maxFarRelief < 1000000.0f; }
 };
 
@@ -119,15 +122,28 @@ struct WorldPcgCellGroup {
 
 /// @brief 候補が採用または棄却された理由ごとの件数。
 struct WorldPcgStats {
-    uint64_t candidates = 0, accepted = 0, noSurface = 0, biomeRejected = 0;
-    uint64_t densityRejected = 0, heightRejected = 0, slopeRejected = 0;
-    uint64_t waterRejected = 0, exclusionRejected = 0, protectedRejected = 0;
-    uint64_t cellBudgetRejected = 0;
-    uint64_t patchRejected = 0, neighborRejected = 0, spacingRejected = 0;
-    uint64_t materialRejected = 0, competitionRejected = 0;
-    uint64_t aspectRejected = 0;
-    uint64_t canopyRejected = 0;
-    uint64_t waterLevelRejected = 0, reliefRejected = 0, cliffRejected = 0, pathRejected = 0;
+    uint64_t candidates = 0; ///< 検討した候補の数。
+    uint64_t accepted = 0; ///< 採用した数。
+    uint64_t noSurface = 0; ///< 地表を取得できず棄却した数。
+    uint64_t biomeRejected = 0; ///< 生息域が合わず棄却した数。
+    uint64_t densityRejected = 0; ///< 密度の判定で棄却した数。
+    uint64_t heightRejected = 0; ///< 高度の範囲外で棄却した数。
+    uint64_t slopeRejected = 0; ///< 傾斜の範囲外で棄却した数。
+    uint64_t waterRejected = 0; ///< 水域に重なり棄却した数。
+    uint64_t exclusionRejected = 0; ///< 除外領域に入り棄却した数。
+    uint64_t protectedRejected = 0; ///< 保護領域に入り棄却した数。
+    uint64_t cellBudgetRejected = 0; ///< セルごとの配置数の予算を超えて棄却した数。
+    uint64_t patchRejected = 0; ///< パッチの判定で棄却した数。
+    uint64_t neighborRejected = 0; ///< 近傍の条件を満たさず棄却した数。
+    uint64_t spacingRejected = 0; ///< 間隔の最小値を満たさず棄却した数。
+    uint64_t materialRejected = 0; ///< 地表の材質が条件に合わず棄却した数。
+    uint64_t competitionRejected = 0; ///< 他の候補との競合に負けて棄却した数。
+    uint64_t aspectRejected = 0; ///< 地表の向きが条件に合わず棄却した数。
+    uint64_t canopyRejected = 0; ///< 樹冠の条件で棄却した数。
+    uint64_t waterLevelRejected = 0; ///< 水面の高さの条件で棄却した数。
+    uint64_t reliefRejected = 0; ///< 起伏の条件で棄却した数。
+    uint64_t cliffRejected = 0; ///< 崖の条件で棄却した数。
+    uint64_t pathRejected = 0; ///< 道の条件で棄却した数。
 };
 
 /// @brief 生成結果。セルごとの配置、統計、再現性を確かめる指紋。

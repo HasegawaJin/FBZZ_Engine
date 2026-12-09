@@ -20,15 +20,18 @@ using util::Vec3ToArr;
 
 IKSolverComponent ReadIKSolverComponent(const toml::table& ikTable)
 {
+    // 反射で読める共通の項目を先に読み込む。
     IKSolverComponent ikSolver{};
     SceneReadReflector componentReader(ikTable);
     ikSolver.Reflect(componentReader);
+    // チェーンは配列なので 1 つずつ読み、欠けた項目は既定値で補う。
     if (const auto* chains = ikTable["chains"].as_array()) {
         for (const auto& chainNode : *chains) {
             const auto* chainTable = chainNode.as_table();
             if (!chainTable) {
                 continue;
             }
+            // 種類・重み・骨の名前・ひざ (ひじ) の向きなどの基本設定。
             IKChain chain{};
             const int64_t solverType = (*chainTable)["type"].value_or(
                 static_cast<int64_t>(IKSolverType::TwoBone));
@@ -64,6 +67,7 @@ IKSolverComponent ReadIKSolverComponent(const toml::table& ikTable)
                 (*chainTable)["fullBodyMaxRotationDegrees"].value_or(75.0));
             chain.fullBodyTolerance = static_cast<float>(
                 (*chainTable)["fullBodyTolerance"].value_or(0.005));
+            // 目標とポールの参照、足の接地 (FootPlace) 用の設定。
             chain.targetName = (*chainTable)["targetName"].value_or(std::string{});
             chain.poleName = (*chainTable)["poleName"].value_or(std::string{});
             chain.autoPole = (*chainTable)["autoPole"].value_or(false);

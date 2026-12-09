@@ -16,6 +16,7 @@ namespace fbzz::scene {
 
 enum class UIEasingType { Linear, EaseIn, EaseOut, EaseInOut };
 
+/// @brief 色 (RGBA) を補間する設定と再生状態。
 struct UIColorTween {
     math::Vector4 from     = { 1, 1, 1, 1 }; ///< 補間を開始するときの RGBA 色。
     math::Vector4 to       = { 1, 1, 1, 0 }; ///< 補間を終えるときの RGBA 色。
@@ -29,6 +30,7 @@ struct UIColorTween {
     bool          active   = false; ///< false のとき UIAnimatorSystem はこのトゥイーンをスキップする
 };
 
+/// @brief ローカル位置を補間する設定と再生状態。
 struct UIPositionTween {
     math::Vector2 from     = { 0, 0 }; ///< 開始時に Transform へ書くローカル X、Y 座標。
     math::Vector2 to       = { 100, 0 }; ///< 終了時に Transform へ書くローカル X、Y 座標。
@@ -40,6 +42,7 @@ struct UIPositionTween {
     bool          active   = false; ///< 位置の補間を処理するかどうか。
 };
 
+/// @brief ローカルスケールを補間する設定と再生状態。
 struct UIScaleTween {
     math::Vector2 from     = { 1, 1 }; ///< 開始時に設定するローカル X、Y スケール倍率。
     math::Vector2 to       = { 1.2f, 1.2f }; ///< 終了時に設定するローカル X、Y スケール倍率。
@@ -66,6 +69,7 @@ struct UIFloatTween {
     bool         active   = false; ///< 対象プロパティの数値補間を処理するかどうか。
 };
 
+/// @brief UI 要素の色・位置・スケール・回転・塗りつぶし・マテリアル値を時間で補間するコンポーネント。
 struct UIAnimator {
     UIColorTween    colorTween; ///< UI の色に反映する補間設定と再生状態。
     UIPositionTween positionTween; ///< UI の位置に反映する補間設定と再生状態。
@@ -104,6 +108,13 @@ struct UIAnimator {
         enabled = true;
     }
 
+    /// @brief 位置の補間を開始する。
+    /// @param[in] from 開始時のローカル位置。
+    /// @param[in] to 終了時のローカル位置。
+    /// @param[in] duration 所要時間 [s]。
+    /// @param[in] easing 補間の緩急。
+    /// @param[in] loop true なら終了後に最初から繰り返す。
+    /// @param[in] pingPong true なら終了後に往復する。
     void PlayPosition(const math::Vector2& from, const math::Vector2& to,
                       float duration, UIEasingType easing = UIEasingType::Linear,
                       bool loop = false, bool pingPong = false)
@@ -119,6 +130,13 @@ struct UIAnimator {
         enabled = true;
     }
 
+    /// @brief スケールの補間を開始する。
+    /// @param[in] from 開始時のローカルスケール倍率。
+    /// @param[in] to 終了時のローカルスケール倍率。
+    /// @param[in] duration 所要時間 [s]。
+    /// @param[in] easing 補間の緩急。
+    /// @param[in] loop true なら終了後に最初から繰り返す。
+    /// @param[in] pingPong true なら終了後に往復する。
     void PlayScale(const math::Vector2& from, const math::Vector2& to,
                    float duration, UIEasingType easing = UIEasingType::Linear,
                    bool loop = false, bool pingPong = false)
@@ -148,6 +166,13 @@ struct UIAnimator {
         tween.active   = true;
     }
 
+    /// @brief 回転の補間を開始する。
+    /// @param[in] fromDegrees 開始時の回転角 [度]。
+    /// @param[in] toDegrees 終了時の回転角 [度]。
+    /// @param[in] duration 所要時間 [s]。
+    /// @param[in] easing 補間の緩急。
+    /// @param[in] loop true なら終了後に最初から繰り返す。
+    /// @param[in] pingPong true なら終了後に往復する。
     void PlayRotation(float fromDegrees, float toDegrees, float duration,
                       UIEasingType easing = UIEasingType::Linear,
                       bool loop = false, bool pingPong = false)
@@ -156,6 +181,13 @@ struct UIAnimator {
         enabled = true;
     }
 
+    /// @brief 塗りつぶし量の補間を開始する。
+    /// @param[in] from 開始時の塗りつぶし量。
+    /// @param[in] to 終了時の塗りつぶし量。
+    /// @param[in] duration 所要時間 [s]。
+    /// @param[in] easing 補間の緩急。
+    /// @param[in] loop true なら終了後に最初から繰り返す。
+    /// @param[in] pingPong true なら終了後に往復する。
     void PlayFill(float from, float to, float duration,
                   UIEasingType easing = UIEasingType::Linear,
                   bool loop = false, bool pingPong = false)
@@ -164,6 +196,14 @@ struct UIAnimator {
         enabled = true;
     }
 
+    /// @brief マテリアルの float パラメーターの補間を開始する。
+    /// @param[in] param 補間するパラメーター名。
+    /// @param[in] from 開始時の値。
+    /// @param[in] to 終了時の値。
+    /// @param[in] duration 所要時間 [s]。
+    /// @param[in] easing 補間の緩急。
+    /// @param[in] loop true なら終了後に最初から繰り返す。
+    /// @param[in] pingPong true なら終了後に往復する。
     void PlayMaterialFloat(const std::string& param, float from, float to, float duration,
                            UIEasingType easing = UIEasingType::Linear,
                            bool loop = false, bool pingPong = false)
@@ -180,12 +220,19 @@ struct UIAnimator {
         delayElapsed = 0.0f;
     }
 
+    /// @brief 色の補間を止める。
     void StopColor() { colorTween.active = false; }
+    /// @brief 位置の補間を止める。
     void StopPosition() { positionTween.active = false; }
+    /// @brief スケールの補間を止める。
     void StopScale() { scaleTween.active = false; }
+    /// @brief 回転の補間を止める。
     void StopRotation() { rotationTween.active = false; }
+    /// @brief 塗りつぶし量の補間を止める。
     void StopFill() { fillTween.active = false; }
+    /// @brief マテリアル値の補間を止める。
     void StopMaterial() { materialTween.active = false; }
+    /// @brief すべての補間を止める。
     void StopAll()
     {
         StopColor();
@@ -196,6 +243,7 @@ struct UIAnimator {
         StopMaterial();
     }
 
+    /// @brief 有効で、いずれかの補間が再生中か。
     bool IsPlaying() const
     {
         return enabled && (colorTween.active || positionTween.active || scaleTween.active
@@ -271,21 +319,21 @@ struct UIAnimator {
 
         r.Group("Rotation Tween");
         reflectFloatTween("rot", rotationTween, 0.01f, 60.0f);
-        r.Tooltip("度。Z 軸まわりだけを回します");
+        r.Tooltip("Degrees. Rotates only around the Z axis");
 
         r.Group("Fill Tween");
         reflectFloatTween("fill", fillTween, 0.01f, 60.0f);
-        r.Tooltip("同じ GameObject の UIImage.fillAmount を動かします");
+        r.Tooltip("Animates UIImage.fillAmount on the same GameObject");
 
         r.Group("Material Tween");
         r.Field("materialParam", materialParam);
-        r.Tooltip("動かす .mat のパラメータ名。空欄なら何もしません。"
-                  "値は要素ごとの上書きへ入るので、同じ .mat の他の要素には波及しません");
+        r.Tooltip("Parameter name of the .mat to animate. Does nothing when empty."
+                  "The value goes into a per-element override, so it does not affect other elements using the same .mat");
         reflectFloatTween("mat", materialTween, 0.01f, 60.0f);
 
         r.Group("Timing");
         r.FloatRange("delay", delay, 0.0f, 60.0f);
-        r.Tooltip("再生開始までの待ち (秒)。全トゥイーン共通");
+        r.Tooltip("Wait before playback starts (seconds). Shared by all tweens");
     }
 };
 

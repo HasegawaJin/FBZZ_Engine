@@ -100,6 +100,7 @@ enum class UIImageType {
     Tiled  = 2,
 };
 
+/// @brief UI スプライト描画コンポーネント。
 struct UIImage {
     /// @note 親のどこを基準に、自分のどこを合わせるか。既定は左上/左上で、
     /// @note アンカー導入前の挙動と同じ (UIRect.hpp 参照)。
@@ -155,10 +156,17 @@ struct UIImage {
     math::Vector2 resolvedSizePixels = { 0.0f, 0.0f }; ///< 描画サイズ換算に使う解決済みスプライト矩形の幅と高さ [ピクセル]。
     bool          hasResolvedSprite = false; ///< 描画時に使えるスプライトの情報を解決済みかどうか。
 
-    /// @note ピクセル矩形 (x,y,w,h) をテクスチャサイズ (texW, texH) で正規化した UV ペアに変換する。
-    /// @note スクリプトからスプライトシートの切り抜き範囲を設定するときに使う。
     bool overrideThemeColor = false; ///< テーマ色よりもこの画像の色を優先するかどうか。
 
+    /// @brief ピクセル矩形をテクスチャ全体に対する UV の組へ変換する。
+    /// @note スクリプトからスプライトシートの切り抜き範囲を設定するときに使う。
+    /// @param[in] x 矩形の左端 [px]。
+    /// @param[in] y 矩形の上端 [px]。
+    /// @param[in] w 矩形の幅 [px]。
+    /// @param[in] h 矩形の高さ [px]。
+    /// @param[in] texW テクスチャの幅 [px]。
+    /// @param[in] texH テクスチャの高さ [px]。
+    /// @return 左上の UV と右下の UV の組。
     static std::pair<math::Vector2, math::Vector2> PixelRectToUV(
         float x, float y, float w, float h, float texW, float texH)
     {
@@ -197,10 +205,10 @@ struct UIImage {
         r.Tooltip("Use this image's local tint instead of the Canvas theme.");
         anchoring.Reflect(r);
         r.Field("materialPath", materialPath);
-        r.Tooltip("UI マテリアル (.mat)。空欄で組み込みのスプライト描画。"
-                  "render_path = \"ui\" のものだけが使えます");
+        r.Tooltip("UI material (.mat). Empty uses the built-in sprite rendering."
+                  "Only a material with render_path = \"ui\" can be used");
         r.Field("texturePath", texturePath);
-        r.FileField("videoPath", videoPath, ".mp4", "Play 中にループ再生する背景動画");
+        r.FileField("videoPath", videoPath, ".mp4", "Background video looped during Play");
         r.ColorField("color",       color);
         r.Field("uvMin",       uvMin);
         r.Field("uvMax",       uvMax);
@@ -212,13 +220,13 @@ struct UIImage {
         imageType = static_cast<UIImageType>(type);
 
         r.FieldIf("border", border, imageType != UIImageType::Simple,
-                  "9-slice の余白 (左, 上, 右, 下 のピクセル数)。"
-                  "0 のままなら Sprite Editor で切った Border を使います。"
-                  "Tiled では余白の内側だけがタイルになります");
+                  "9-slice margins (pixels for left, top, right, bottom)."
+                  "If left at 0, the Border cut in the Sprite Editor is used."
+                  "In Tiled, only the inside of the margins is tiled");
         r.FieldIf("pixelsPerUnitMultiplier", pixelsPerUnitMultiplier,
                   imageType != UIImageType::Simple,
-                  "Border とタイルの描画寸法をこの値で割ります。"
-                  "1 で元画像のピクセル寸法どおり、2 で半分の大きさ");
+                  "Divides the drawn size of the Border and the tiles by this value."
+                  "1 keeps the original image's pixel size, 2 halves it");
         if (pixelsPerUnitMultiplier <= 0.0f) {
             pixelsPerUnitMultiplier = 1.0f;
         }
@@ -240,7 +248,7 @@ struct UIImage {
         fillOrigin = NormalizeFillOrigin(fillMethod, static_cast<UIImageFillOrigin>(fill));
         r.FieldIf("fillClockwise", fillClockwise,
                   fillMethod != UIImageFillMethod::Edge,
-                  "fillOrigin を起点にどちら回りで満たすか");
+                  "Which direction to fill in, starting from fillOrigin");
     }
     /// @}
 };

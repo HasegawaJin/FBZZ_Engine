@@ -288,6 +288,7 @@ void AudioSystem::Update(SystemContext& ctx)
         return effects;
     };
 
+    // ボイスへ音量・ピッチ・パン・センド・ローパスを反映する補助。距離減衰とパンは音源の位置とリスナーから求める。
     const float listenerVolume = listener ? (std::max)(listener->volume, 0.0f) : 1.0f;
 
     const auto applyVoiceParameters = [&](uint32_t voiceId,
@@ -321,6 +322,7 @@ void AudioSystem::Update(SystemContext& ctx)
         audioManager.SetVoiceLowPass(voiceId, (std::min)({lowPass, effects.lowPass, localCutoff}));
     };
 
+    // AudioSource ごとに、ボイスの状態の整理・有効状態の確認・ドップラー用の速度の算出を行う。
     for (EntityID id : ctx.scene.GetEntities<AudioSourceComponent>()) {
         auto* sourcePointer = ctx.scene.GetComponent<AudioSourceComponent>(id);
         GameObject* sourceObject = ctx.scene.GetGameObject(id);
@@ -373,6 +375,7 @@ void AudioSystem::Update(SystemContext& ctx)
             source.m_hasPreviousPosition = false;
         }
 
+        // 停止・一時停止・再開の要求を、ボイスと OneShot の両方へ適用する。
         if (source.m_pendingStop) {
             // 明示 Stop はまだ発火していない PlayOnAwake も取り消す。後の明示 Play は可能。
             source.m_played = true;
@@ -398,6 +401,7 @@ void AudioSystem::Update(SystemContext& ctx)
             source.m_isPlaying = source.m_voiceId != 0;
             source.m_pendingResume = false;
         }
+        // 再生の要求 (クリップ・パス・PlayOnAwake) を処理して、新しいボイスを開始する。
         const audio::BusIndex bus = audioManager.FindBus(source.busName);
         audio::AudioManager::PlayParams params;
         params.priority = source.priority;
@@ -429,6 +433,7 @@ void AudioSystem::Update(SystemContext& ctx)
             audioManager.BindVoiceLifetime(source.m_voiceId, source.m_scriptLoopLifetime);
         }
 
+        // 現在のボイスと OneShot へ、音源ごとの効果を反映する。
         const SourceEffects effects = evaluateEffects(sourceObject, transform);
 
         for (const auto& request : source.m_pendingOneShots) {

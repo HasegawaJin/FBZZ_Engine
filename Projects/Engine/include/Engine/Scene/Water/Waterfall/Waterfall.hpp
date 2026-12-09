@@ -14,18 +14,25 @@ class Scene;
 class GameObject;
 struct WaterSplineSnapshot;
 
+/// @brief 滝の流れに沿った断面 1 つ。
 struct WaterfallSection {
-    math::Vector3 left, right;
-    math::Vector3 insideLeft, insideRight;
-    math::Vector3 velocity;
-    float depth = 0.0f;
+    math::Vector3 left; ///< 断面の左端 (ワールド空間 [m])。
+    math::Vector3 right; ///< 断面の右端 (ワールド空間 [m])。
+    math::Vector3 insideLeft; ///< 断面の左端から内側へ入った点 (ワールド空間 [m])。
+    math::Vector3 insideRight; ///< 断面の右端から内側へ入った点 (ワールド空間 [m])。
+    math::Vector3 velocity; ///< 断面での流れの速度 (ワールド空間 [m/s])。
+    float depth = 0.0f; ///< 断面の水深 [m]。
+    /// @brief すべての値が同じなら等しい。
     bool operator==(const WaterfallSection&) const = default;
 };
 
+/// @brief 滝の形状。落ち口の断面と受け側の断面で表す。
 struct WaterfallGeometry {
-    WaterfallSection source, receiver;
-    float breakup = 1.0f;
-    bool rockAttached = false;
+    WaterfallSection source; ///< 落ち口 (上流側) の断面。
+    WaterfallSection receiver; ///< 受け側 (下流側) の断面。
+    float breakup = 1.0f; ///< 流れの崩れ具合 (0..1)。
+    bool rockAttached = false; ///< 受け側が岩に付いているか。
+    /// @brief すべての値が同じなら等しい。
     bool operator==(const WaterfallGeometry&) const = default;
 };
 

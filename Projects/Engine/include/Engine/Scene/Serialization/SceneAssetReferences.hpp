@@ -14,9 +14,11 @@ namespace fbzz::scene {
 
 enum class SceneAssetKind : unsigned char { Texture, Model, Material };
 
+/// @brief シーンファイルの本文から、先読みすべきアセット参照を拾う。
 struct SceneAssetReference {
-    SceneAssetKind kind = SceneAssetKind::Texture;
+    SceneAssetKind kind = SceneAssetKind::Texture; ///< 参照するアセットの種類。
     std::string    reference; ///< Load 系へそのまま渡せる参照 (guid 参照・Assets/ 起点パス)。Sprite と submesh の接尾辞は落としてある。
+    /// @brief 全項目が同じなら等しい。
     bool operator==(const SceneAssetReference&) const = default;
 };
 

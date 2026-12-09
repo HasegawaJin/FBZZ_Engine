@@ -696,6 +696,7 @@ bool AddPolygonTriangles(const Polygon2& polygon, PointPool& pool, double epsilo
     if (polygon.points.size() < 3) {
         return true;
     }
+    // 面積が 0 の多角形は捨て、極小の面積は精度の衝突として記録する。
     const double area = SignedArea(polygon.points);
     if (!std::isfinite(area)) {
         return false;
@@ -712,6 +713,7 @@ bool AddPolygonTriangles(const Polygon2& polygon, PointPool& pool, double epsilo
         pool.MarkPrecisionCollision();
         return false;
     }
+    // 頂点を共有の点プールへ登録して番号に直し、向きを反時計回りへそろえる。
     std::vector<std::uint32_t> indices;
     std::vector<Point2> inputPoints = polygon.points;
     indices.reserve(polygon.points.size());
@@ -726,6 +728,7 @@ bool AddPolygonTriangles(const Polygon2& polygon, PointPool& pool, double epsilo
         std::reverse(indices.begin(), indices.end());
         std::reverse(inputPoints.begin(), inputPoints.end());
     }
+    // 先頭の頂点を軸にした扇状に三角形へ分け、面積が 0 に潰れたものは精度の衝突として扱う。
     for (std::size_t i = 1; i + 1 < indices.size(); ++i) {
         const auto& points = pool.Points();
         const Point2& a = points[indices[0]];
@@ -826,6 +829,7 @@ bool PointOnSegment(const Point2& a, const Point2& b, const Point2& point, doubl
 bool SplitTJunctions(PointPool& pool, std::vector<std::array<std::uint32_t, 3>>& triangles,
     double epsilon, std::size_t& work, bool mergeGeneratedSlivers = false)
 {
+    // 頂点を x 座標順に並べ、三角形の x の範囲に入る点だけを二分探索で絞り込めるようにする。
     std::vector<std::uint32_t> sorted(pool.Points().size());
     std::iota(sorted.begin(), sorted.end(), 0u);
     std::sort(sorted.begin(), sorted.end(), [&](std::uint32_t a, std::uint32_t b) {
@@ -833,10 +837,12 @@ bool SplitTJunctions(PointPool& pool, std::vector<std::array<std::uint32_t, 3>>&
         const Point2& pb = pool.ExactPoints()[b];
         return pa.x < pb.x || (pa.x == pb.x && (pa.z < pb.z || (pa.z == pb.z && a < b)));
     });
+    // T 字接合を解消する。他の三角形の頂点が辺の上に載っている三角形は、載っている点で分割する。
     const std::vector<std::array<std::uint32_t, 3>> source = triangles;
     triangles.clear();
     triangles.reserve(source.size());
     for (const auto& triangle : source) {
+        // 三角形ごとに、辺の上に載る他の頂点を集める。複数の辺に載る点は、精度の衝突として記録する。
         std::vector<std::uint32_t> boundary;
         bool split = false;
         std::array<std::vector<std::pair<double, std::uint32_t>>, 3> edgePoints;
@@ -881,6 +887,7 @@ bool SplitTJunctions(PointPool& pool, std::vector<std::array<std::uint32_t, 3>>&
                 edgePoints[matchedEdge].emplace_back(matchedT, index);
             }
         }
+        // 辺ごとに点を辺上の位置 t の順に並べ、三角形を 1 周する境界の頂点列を作る。
         for (std::size_t edge = 0; edge < 3; ++edge) {
             const std::uint32_t start = triangle[edge];
             const std::uint32_t end = triangle[(edge + 1) % 3];
@@ -897,10 +904,12 @@ bool SplitTJunctions(PointPool& pool, std::vector<std::array<std::uint32_t, 3>>&
                 boundary.push_back(end);
             }
         }
+        // 分割が要らない三角形はそのまま残す。
         if (!split) {
             triangles.push_back(triangle);
             continue;
         }
+        // 分割が要る三角形は、重心を加えて、境界の各辺と重心を結ぶ扇状の三角形へ置き換える。
         const Point2& a = pool.ExactPoints()[triangle[0]];
         const Point2& b = pool.ExactPoints()[triangle[1]];
         const Point2& c = pool.ExactPoints()[triangle[2]];
@@ -993,6 +1002,7 @@ bool BuildBoundaryEdges(const std::vector<WaterSplineTriangle>& triangles,
         std::uint32_t count = 0;
         std::array<std::uint32_t, 3> incidentTriangles{};
     };
+    // 各辺が何枚の三角形に使われているかを数える。向きを揃えるため、頂点番号は小さい方を先にして辺を識別する。
     std::map<std::pair<std::uint32_t, std::uint32_t>, EdgeUse> counts;
     for (std::uint32_t triangleIndex = 0; triangleIndex < triangles.size(); ++triangleIndex) {
         const auto& triangle = triangles[triangleIndex];
@@ -1007,6 +1017,7 @@ bool BuildBoundaryEdges(const std::vector<WaterSplineTriangle>& triangles,
             ++use.count;
         }
     }
+    // 1 枚だけの辺が境界辺。2 枚は内部の辺。3 枚以上や頂点の不整合は位相の異常として、診断を出力して失敗にする。
     output.clear();
     for (const auto& [edge, use] : counts) {
         if (use.count == 1) {
@@ -1021,6 +1032,7 @@ bool BuildBoundaryEdges(const std::vector<WaterSplineTriangle>& triangles,
                 edge.first, edge.second, use.count, vertices.size());
             return false;
         }
+        // 位相が壊れた辺は、診断用に端点と接する三角形を記録する。
         const math::Vector3& a = vertices[edge.first].worldPosition;
         const math::Vector3& b = vertices[edge.second].worldPosition;
         if (edge.first >= exactPoints.size() || edge.second >= exactPoints.size()) {
@@ -1035,6 +1047,7 @@ bool BuildBoundaryEdges(const std::vector<WaterSplineTriangle>& triangles,
             exactA.x, exactA.z, exactB.x, exactB.z, epsilon, epsilon * epsilon);
         const std::uint32_t incidentCount = (std::min)(use.count,
             static_cast<std::uint32_t>(use.incidentTriangles.size()));
+        // 辺に接する三角形ごとに、頂点の添字と座標をログへ出す。
         for (std::uint32_t i = 0; i < incidentCount; ++i) {
             const std::uint32_t triangleIndex = use.incidentTriangles[i];
             const auto& triangle = triangles[triangleIndex];
@@ -1078,6 +1091,7 @@ bool BuildBoundaryEdges(const std::vector<WaterSplineTriangle>& triangles,
 bool SubtractLakeIslands(WaterSplineSnapshot& lake, std::span<const WaterSplineSnapshot> islands,
     const Transform& transform)
 {
+    // 湖の三角形と島の三角形を取り出し、それぞれ空間索引を作る。
     std::vector<Triangle2> source, clips;
     const auto collect = [](const WaterSplineSnapshot& mesh, std::vector<Triangle2>& triangles) {
         for (const auto& triangle : mesh.triangles) {
@@ -1100,6 +1114,7 @@ bool SubtractLakeIslands(WaterSplineSnapshot& lake, std::span<const WaterSplineS
     if (!sourceIndex.Build(source) || !clipIndex.Build(clips)) {
         return false;
     }
+    // 座標の大きさに応じた許容誤差を決める。
     const double coordinateScale = (std::max)({1.0, std::abs(static_cast<double>(lake.worldBoundsMin.x)),
         std::abs(static_cast<double>(lake.worldBoundsMax.x)), std::abs(static_cast<double>(lake.worldBoundsMin.z)),
         std::abs(static_cast<double>(lake.worldBoundsMax.z))});
@@ -1107,6 +1122,7 @@ bool SubtractLakeIslands(WaterSplineSnapshot& lake, std::span<const WaterSplineS
     PointPool pool;
     std::vector<std::array<std::uint32_t, 3>> triangles;
     std::size_t work = 0;
+    // 湖の三角形ごとに島の三角形を差し引き、残った断片を三角形へ分けて点プールへ登録する。
     for (const auto& triangle : source) {
         std::vector<Polygon2> fragments{{{triangle.points[0], triangle.points[1], triangle.points[2]}}};
         if (!SubtractByIndex(fragments, clipIndex.Triangles(), clipIndex, epsilon, work)) {
@@ -1117,11 +1133,13 @@ bool SubtractLakeIslands(WaterSplineSnapshot& lake, std::span<const WaterSplineS
                 return false;
             }
     }
+    // T 字接合を解消し、頂点数の上限を確かめる。
     if (!SplitTJunctions(pool, triangles, epsilon, work)
         || pool.Points().size() + lake.vertices.size() > WATER_SPLINE_MAX_VERTICES) {
         return false;
     }
 
+    // 新しい頂点ごとに、元の湖の三角形の重心座標で水深・流速・高さを補間する。
     std::vector<WaterSplineVertex> vertices;
     vertices.reserve(pool.Points().size());
     for (std::size_t i = 0; i < pool.Points().size(); ++i) {
@@ -1160,6 +1178,7 @@ bool SubtractLakeIslands(WaterSplineSnapshot& lake, std::span<const WaterSplineS
         }
         vertices.push_back(vertex);
     }
+    // 新しい頂点と三角形を湖へ追加する。三角形の頂点番号は既存の頂点数だけずらす。
     const auto offset = static_cast<std::uint32_t>(lake.vertices.size());
     lake.vertices.insert(lake.vertices.end(), vertices.begin(), vertices.end());
     lake.triangles.clear();
@@ -1181,6 +1200,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
         diagnostic = reason;
         return false;
     };
+    // 入力の個数・水深の上限・所有元の姿勢を検査する。水面が水平でないものや縮退した拡縮は合成できないので拒否する。
     if (sources.empty() || sources.size() > MAX_ZONE_SOURCES) {
         return fail("source count is outside the Zone limit");
     }
@@ -1207,6 +1227,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
         return fail("owner transform is unsupported");
     }
 
+    // 各ソースの三角形を XZ 平面へ展開し、頂点数と三角形数の上限を確かめながら全体の範囲を求める。
     std::size_t sourceTriangleCount = 0;
     std::size_t sourceVertexCount = 0;
     std::vector<std::vector<Triangle2>> sourceTriangles(sources.size());
@@ -1237,6 +1258,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
             sourceTriangles[sourceIndex].push_back(converted);
         }
     }
+    // 座標の大きさに応じた許容誤差 epsilon を決める。
     const double extentScale = (std::max)(sourceBounds.maxX - sourceBounds.minX,
         sourceBounds.maxZ - sourceBounds.minZ);
     const double coordinateScale = (std::max)({std::abs(sourceBounds.minX), std::abs(sourceBounds.minZ),
@@ -1245,6 +1267,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
         coordinateScale * std::numeric_limits<double>::epsilon() * 64.0);
     const bool followsRiver = !mouths.empty() && std::all_of(mouths.begin(), mouths.end(),
                                                      [](const WaterZoneMouthInput& mouth) { return mouth.riverEndpointDistance >= 0.0f; });
+    // ソースごとの三角形索引を作る。
     std::size_t work = 0;
     std::vector<TriangleIndex> sourceIndices(sources.size());
     for (std::size_t sourceIndex = 0; sourceIndex < sources.size(); ++sourceIndex)
@@ -1252,6 +1275,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
             return fail("source geometry index exceeds its bounded budget");
         }
 
+    // 河口の形状を作り、受け側のソースと河口数を数える。
     std::vector<MouthGeometry> mouthGeometry;
     mouthGeometry.reserve(mouths.size());
     std::vector<std::uint32_t> sourceMouthCount(sources.size(), 0);
@@ -1299,6 +1323,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
         mouthGeometry.push_back(std::move(built));
     }
 
+    // 全河口の三角形を集めて索引にする。
     std::vector<Triangle2> allMouthTriangles;
     for (std::size_t mouthIndex = 0; mouthIndex < mouthGeometry.size(); ++mouthIndex) {
         TriangleIndex previousMouths;
@@ -1340,6 +1365,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
     if (!mouthIndex.Build(allMouthTriangles)) {
         return fail("river mouth split index exceeds its budget");
     }
+    // 合成結果の頂点を共有する点プールと、和集合の三角形を用意する。
     PointPool pointPool;
     std::vector<std::array<std::uint32_t, 3>> unionTriangles;
     std::vector<Triangle2> coveredTriangles;
@@ -1353,6 +1379,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
         return unionTriangles.size() <= MAX_ZONE_TRIANGLES && coveredTriangles.size() <= MAX_ZONE_TRIANGLES;
     };
 
+    // ソースを決まった順に並べ、採用した三角形のうち既に覆われた領域を除いて和集合へ足す。
     std::vector<std::size_t> sourceOrder(sources.size());
     std::iota(sourceOrder.begin(), sourceOrder.end(), 0u);
     std::stable_sort(sourceOrder.begin(), sourceOrder.end(), [&](std::size_t a, std::size_t b) {
@@ -1388,6 +1415,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
             : "source union exceeds the bounded Zone output budget");
     }
 
+    // 和集合の頂点数を確かめ、T 字の接合を分割して隙間を無くす。
     if (unionTriangles.empty() || pointPool.Points().size() > MAX_ZONE_VERTICES) {
         return fail("Zone union has no finite output triangles");
     }
@@ -1397,6 +1425,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
             : "Zone T-junction split exceeded the bounded output budget");
     }
 
+    // 結果の形状を初期化し、各頂点の水面属性を解決する補助を用意する。
     WaterZoneSnapshot built;
     built.geometry.shape = WaterSurfaceShape::SPLINE_LAKE;
     built.geometry.worldBaseY = ownerTransform.worldPosition.y;
@@ -1407,6 +1436,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
     bool attributeWorkExceeded = false;
     const auto resolveAttributes = [&](const Point2& point, WaterSplineSample& resolved,
                                        WaterZoneMaterialSample& material) {
+        // ソースごとに点を引き、丸め誤差の範囲内で点を覆うものを候補として集める。
         std::array<WaterSplineSample, MAX_ZONE_SOURCES> samples{};
         std::array<bool, MAX_ZONE_SOURCES> hasSample{};
         std::size_t normalWinner = 0;
@@ -1441,10 +1471,12 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
             }
             anySample = true;
         }
+        // 候補が 1 つも無い点は、属性を解決できないので失敗にする。
         if (!anySample) {
             return false;
         }
 
+        // 複数のソースが点を覆うときは、優先するソースを決める。
         for (std::size_t sourceIndex = 0; !followsRiver && sourceIndex < sources.size(); ++sourceIndex) {
             if (hasSample[sourceIndex]) {
                 continue;
@@ -1484,6 +1516,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
             }
         }
 
+        // 選んだソースの高さを、所有元から見た相対値にする補助。
         const auto ownerRelativeOffset = [&](std::size_t sourceIndex, const WaterSplineSample& sample) {
             return static_cast<double>(sources[sourceIndex].geometry->worldBaseY)
                 - static_cast<double>(ownerTransform.worldPosition.y) + sample.baseHeightOffset;
@@ -1491,6 +1524,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
         resolved = samples[normalWinner];
         material.receiver = material.source = static_cast<std::uint32_t>(normalWinner);
         double baseHeightOffset = ownerRelativeOffset(normalWinner, resolved);
+        // 河口の帯に点が入るなら、その河口を選ぶ。
         const MouthGeometry* selectedMouth = nullptr;
         double mouthWeight = 0.0;
         std::size_t mouthRiver = 0;
@@ -1514,6 +1548,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
             mouthWeight = t * t * (3.0 - 2.0 * t);
             break;
         }
+        // 河口が選ばれたら、川と湖の高さ・水深・流速を河口の重みでブレンドする。
         if (selectedMouth) {
             const std::size_t receiverIndex = selectedMouth->input.receiverIndex;
             material = {static_cast<std::uint32_t>(receiverIndex), static_cast<std::uint32_t>(mouthRiver),
@@ -1533,6 +1568,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
             resolved.baseHeightGradient = receiver.baseHeightGradient * static_cast<float>(1.0 - mouthWeight)
                 + river.baseHeightGradient * static_cast<float>(mouthWeight);
         }
+        // 結果を float に丸め、有限であることと範囲内であることを確かめて確定する。
         const double worldBaseHeight = static_cast<double>(ownerTransform.worldPosition.y) + baseHeightOffset;
         if (!std::isfinite(baseHeightOffset) || std::abs(baseHeightOffset) > std::numeric_limits<float>::max()
             || !std::isfinite(worldBaseHeight) || std::abs(worldBaseHeight) > std::numeric_limits<float>::max()) {
@@ -1545,6 +1581,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
         return std::isfinite(resolved.depth) && math::IsFinite(resolved.worldVelocity)
             && math::IsFinite(resolved.baseHeightGradient);
     };
+    // 使われる頂点だけを詰め直し、各頂点の位置と属性を厳密な座標から求めて三角形を登録する。
     constexpr auto unusedVertex = std::numeric_limits<std::uint32_t>::max();
     std::vector<std::uint32_t> vertexMap(pointPool.Points().size(), unusedVertex);
     for (const auto& triangle : unionTriangles)
@@ -1553,6 +1590,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
         }
     std::vector<Point2> exactPoints;
     exactPoints.reserve(pointPool.Points().size());
+    // 頂点を 1 つずつ作り、属性を解決して登録する。
     for (std::size_t i = 0; i < pointPool.Points().size(); ++i) {
         if (followsRiver && vertexMap[i] == unusedVertex) {
             continue;
@@ -1575,6 +1613,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
         built.geometry.triangles.push_back(triangle);
         built.geometry.footprintTriangles.push_back(triangle);
     }
+    // ソース数と河口数を記録し、メッシュを分割して最終処理する。
     built.sourceCount = static_cast<std::uint32_t>(sources.size());
     built.mouthCount = static_cast<std::uint32_t>(mouths.size());
     if (!FinalizeWaterSplineSnapshot(built.geometry, maximumWorldCellSize)) {
@@ -1584,6 +1623,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
         * (1.0f + 16.0f * std::numeric_limits<float>::epsilon())) {
         return fail("Zone mesh refinement could not meet the requested cell size within budget");
     }
+    // マテリアルを混ぜる設定なら頂点へ混合結果を反映する。
     if (blendMaterials) {
         built.materials.reserve(built.geometry.vertices.size());
     }
@@ -1609,6 +1649,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
             return fail("a Zone vertex cannot be represented in owner space");
         }
     }
+    // 派生データを作り直し、範囲と境界辺を検査して結果を確定する。
     if (!RebuildWaterSplineSnapshotDerivedData(built.geometry)) {
         return fail("Zone attributes or BVH could not be rebuilt after shared refinement");
     }

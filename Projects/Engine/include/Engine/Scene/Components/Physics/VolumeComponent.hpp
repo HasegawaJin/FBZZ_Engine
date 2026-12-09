@@ -14,6 +14,7 @@
 
 namespace fbzz::scene {
 
+/// @brief トリガー領域に付与する物理効果コンポーネント。
 struct VolumeComponent {
     physics::VolumeHandle volumeHandle; ///< 物理ワールドに登録した、この効果領域のハンドル。
     physics::VolumeType type = physics::VolumeType::Gravity; ///< 領域内の剛体へ適用する重力、渦、磁場、爆風、時間倍率の種類。

@@ -119,6 +119,7 @@ struct SequencePlayerComponent {
     std::vector<SequenceTrackRuntime> trackRuntime; ///< シーケンスのトラック添字ごとの対象解決、再生と復元の実行時状態。
     bool awakeHandled = false; ///< 初回評価時の自動再生を処理済みかどうか。
 
+    /// @brief 再生を要求する。次の更新で最初から再生を始め、停止と一時停止の要求を取り消す。
     void Play()
     {
         pendingPlay = true;
@@ -126,15 +127,20 @@ struct SequencePlayerComponent {
         paused      = false;
     }
 
+    /// @brief 停止を要求する。次の更新で再生を止め、再生の要求を取り消す。
     void Stop()
     {
         pendingStop = true;
         pendingPlay = false;
     }
 
+    /// @brief 再生を一時停止する。
     void Pause()  { paused = true; }
+    /// @brief 一時停止を解除して再生を続ける。
     void Resume() { paused = false; }
 
+    /// @brief 再生位置を移す要求を出す。次の更新で反映する。
+    /// @param[in] seconds 移動先の時刻 [s]。負の値は 0 にする。
     void SetTime(double seconds) { pendingSeek = seconds < 0.0 ? 0.0 : seconds; }
 
     /// @note binding キーへ実体を割り当てる。既存キーは差し替える。
@@ -158,12 +164,12 @@ struct SequencePlayerComponent {
     {
         r.Field("enabled", enabled);
         r.FileField("sequencePath", sequencePath, ".sequence",
-                    "再生する .sequence アセット");
+                    "The .sequence asset to play");
         r.Field("playOnAwake", playOnAwake);
         r.FloatRange("speed", speed, -4.0f, 4.0f);
 
         r.Field("overrideAssetSettings", overrideAssetSettings);
-        r.Tooltip("オフのときは .sequence 側の wrapMode / timeMode を使う");
+        r.Tooltip("When off, the wrapMode / timeMode of the .sequence are used");
 
         static constexpr const char* kWrapLabels[] = { "Once", "Loop", "HoldEnd" };
         static constexpr const char* kTimeLabels[] = { "Scaled", "Unscaled" };

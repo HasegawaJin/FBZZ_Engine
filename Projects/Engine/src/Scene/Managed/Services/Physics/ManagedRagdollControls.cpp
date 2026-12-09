@@ -77,6 +77,7 @@ std::optional<ManagedBridgeStatus> RunRagdollControls(RagdollComponent& row,Game
     const auto v3 = [&](size_t i = 0) { return math::Vector3{values[i], values[i + 1], values[i + 2]}; };
     auto* c=row.runtime.rig ? &row.runtime.rig->Controls() : nullptr;
     switch(selector) {
+    // ボディの状態の読み取りと、目標姿勢の設定・解除。
     case RagdollSelector::GET_BODY_STATE: {
         if(!args(0,1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -107,6 +108,7 @@ std::optional<ManagedBridgeStatus> RunRagdollControls(RagdollComponent& row,Game
         break;
     }
     case RagdollSelector::CLEAR_BODY_TARGET:
+    // 掴みの解除と、ボディへの力・衝撃・トルクの適用。
     case RagdollSelector::RELEASE_GRAB:
         if(!args(0,1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -131,6 +133,7 @@ std::optional<ManagedBridgeStatus> RunRagdollControls(RagdollComponent& row,Game
         }
         output.integer=c&&(selector==RagdollSelector::APPLY_BODY_TORQUE ? c->Torque(text[0],v3(),values[3]) : c->AngularImpulse(text[0],v3()));
         break;
+    // バランス状態の読み取り。
     case RagdollSelector::GET_BALANCE_STATE: {
         if(!args(2)||values[0]<0||values[1]<0||values[1]>1) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -143,6 +146,7 @@ std::optional<ManagedBridgeStatus> RunRagdollControls(RagdollComponent& row,Game
             s.supportVelocity.x,s.supportVelocity.y,s.supportVelocity.z,s.capturePoint.x,s.capturePoint.y,s.capturePoint.z};
             break;
     }
+    // ワールド上の点またはボディの掴み。
     case RagdollSelector::GRAB_WORLD:
     case RagdollSelector::GRAB_BODY: {
         const bool body=selector==RagdollSelector::GRAB_BODY;
@@ -184,6 +188,7 @@ std::optional<ManagedBridgeStatus> RunRagdollControls(RagdollComponent& row,Game
         output.integer=c&&row.enabled&&target.activeInHierarchy()&&row.phase!=RagdollPhase::Idle&&c->Grab(text[0],other,v3(),s);
         break;
     }
+    // 全掴みと全目標の解除、掴み・接触・駆動・名前の読み取り。
     case RagdollSelector::RELEASE_ALL_GRABS:
     case RagdollSelector::CLEAR_BODY_TARGETS:
         if(!args(0)) {
@@ -233,6 +238,7 @@ std::optional<ManagedBridgeStatus> RunRagdollControls(RagdollComponent& row,Game
         }
         output.text={c ? c->BodyName(static_cast<int>(integer)) : std::string{}};
         break;
+    // 駆動プロファイルの適用。
     case RagdollSelector::APPLY_DRIVE_PROFILE: {
         if (text.size() > RAGDOLL_DRIVE_PROFILE_MAX_BODIES
             || !args(1 + text.size() * RAGDOLL_DRIVE_PROFILE_ENTRY_FLOATS, text.size())

@@ -115,7 +115,7 @@ constexpr uint32_t kManagedComponentKindRowKinds[] = {
 };
 constexpr uint32_t kKindsWithoutRegistryTypeCount = 2U;
 static_assert(std::size(kManagedComponentKindRowKinds) + kKindsWithoutRegistryTypeCount == static_cast<size_t>(ManagedNativeComponentKind::COUNT),
-    "ManagedNativeComponentKinds.inl の行数が ManagedNativeComponentKind::COUNT - 2 と一致しない");
+    "The row count of ManagedNativeComponentKinds.inl does not match ManagedNativeComponentKind::COUNT - 2");
 
 constexpr bool AllRowKindsBelowCount()
 {
@@ -126,7 +126,7 @@ constexpr bool AllRowKindsBelowCount()
     }
     return true;
 }
-static_assert(AllRowKindsBelowCount(), "ManagedNativeComponentKinds.inl に COUNT 以上の kind がある");
+static_assert(AllRowKindsBelowCount(), "ManagedNativeComponentKinds.inl has a kind at or above COUNT");
 } // namespace
 
 ManagedBridgeStatus ManagedObjectControls::Read(GameObject& target, uint32_t selector, ManagedBridgeReply& reply, std::string& text)

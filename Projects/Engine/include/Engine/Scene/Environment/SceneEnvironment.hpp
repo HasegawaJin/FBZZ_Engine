@@ -25,6 +25,8 @@ struct SceneEnvironment {
     float         turbulence = 0.0f; ///< 乱れの強さ [m/s]。カールノイズの振幅として効く。
     float         pulseFrequency = 1.0f; ///< 乱れの脈動の速さ [1/s]。カールノイズの時間スクロール速度。
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     FBZZ_ENGINE_API void Reflect(IReflector& r);
 };
 

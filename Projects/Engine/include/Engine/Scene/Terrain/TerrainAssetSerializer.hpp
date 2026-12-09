@@ -33,10 +33,25 @@ public:
 
     /// @note セルの受動的な準備では完全な高さサンプルが必要。通常の平坦面への代替は行わない。
     [[nodiscard]] FBZZ_ENGINE_API static bool LoadStrict(const std::string& path, TerrainComponent& component);
+    /// @brief テキストから地形編集データを厳密に読み込む。
+    /// @param[in] text 地形データの TOML テキスト。
+    /// @param[in,out] component 読み込み先。
+    /// @return 成功なら true。
     [[nodiscard]] FBZZ_ENGINE_API static bool DeserializeStrict(std::string_view text, TerrainComponent& component);
 
 private:
+    /// @brief ファイルから読み込む共通処理。
+    /// @param[in] path ファイルのパス。
+    /// @param[in,out] component 読み込み先。
+    /// @param[in] strictGeometry true なら高さが揃っていないとき失敗にする。
+    /// @param[in] pump 待機中に呼ぶ関数。null 可。
+    /// @return 成功なら true。
     static bool LoadCore(const std::string& path, TerrainComponent& component, bool strictGeometry, void (*pump)());
+    /// @brief テキストから読み込む共通処理。
+    /// @param[in] text 地形データの TOML テキスト。
+    /// @param[in,out] component 読み込み先。
+    /// @param[in] strictGeometry true なら高さが揃っていないとき失敗にする。
+    /// @return 成功なら true。
     static bool DeserializeCore(std::string_view text, TerrainComponent& component, bool strictGeometry);
 };
 

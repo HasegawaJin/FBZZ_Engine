@@ -19,7 +19,7 @@ class GameObject;
 struct ComponentOps {
     const char* typeName = ""; ///< ComponentRegistry の serializedName (= 型名そのもの)。検証キーになる。
     const char* displayName = ""; ///< Inspector / Console に出す人間向けの名前 ("Rigid Body" 等)。
-    ComponentCategory category = ComponentCategory::Misc;
+    ComponentCategory category = ComponentCategory::Misc; ///< Inspector の追加メニューで使う分類。
     /// @brief Add Component メニューに出る型か (内部型は false)。
     /// @note 要求として宣言されていても false の型はユーザーが手で足せないため、検証側は「Fix ボタンを出さない」判断にこれを使う。
     bool addable = false;

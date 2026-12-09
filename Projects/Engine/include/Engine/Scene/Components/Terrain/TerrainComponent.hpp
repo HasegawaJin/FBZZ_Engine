@@ -29,7 +29,10 @@ struct TerrainHeightRegion {
     int maxX = -1; ///< 矩形の最大 X 頂点添字。この頂点を範囲に含める。
     int maxZ = -1; ///< 矩形の最大 Z 頂点添字。この頂点を範囲に含める。
 
+    /// @brief 頂点矩形が空か。最小が最大を超えていれば空。
     [[nodiscard]] bool Empty() const { return minX > maxX || minZ > maxZ; }
+    /// @brief 矩形を取り込み、自身の範囲を広げる。空の矩形は無視する。
+    /// @param[in] region 取り込む矩形。
     void Include(const TerrainHeightRegion& region)
     {
         if (region.Empty()) {
@@ -146,10 +149,13 @@ struct TerrainComponent {
     {
         return columns > 0 && rows > 0 ? static_cast<size_t>(columns) * static_cast<size_t>(rows) : 0u;
     }
+    /// @brief 高さ格子のセル数 (頂点間の四角形の数) を返す。
+    /// @return 頂点が 2 列 2 行未満なら 0。
     [[nodiscard]] size_t CellCount() const
     {
         return columns > 1 && rows > 1 ? static_cast<size_t>(columns - 1) * static_cast<size_t>(rows - 1) : 0u;
     }
+    /// @brief 地形の層の数を返す。
     [[nodiscard]] int LayerCount() const { return static_cast<int>(layerMaterials.size()); }
     /// @}
 
@@ -204,6 +210,7 @@ struct TerrainComponent {
     FBZZ_ENGINE_API bool SetHoleCell(int cx, int cz, bool hole);
     /// @brief ローカル座標が穴のセルに入っているか。地形の外は false。
     [[nodiscard]] FBZZ_ENGINE_API bool IsHoleAtLocal(float localX, float localZ) const;
+    /// @brief 穴として抜いたセルの数を数える。
     [[nodiscard]] FBZZ_ENGINE_API size_t CountHoles() const;
     /// @}
 
@@ -226,6 +233,7 @@ struct TerrainComponent {
             RequestSurfacePreview({cells.minX, cells.minZ, cells.maxX + 1, cells.maxZ + 1}, false, true);
         }
     }
+    /// @brief スプラットマップ全体の再構築を要求し、部分更新の予約を捨てる。
     void RequestSplatRebuild()
     {
         splatDirty = true;
@@ -244,6 +252,7 @@ struct TerrainComponent {
             splatPreview = {region, vegetationRevision, 0, true};
         }
     }
+    /// @brief マテリアルのパラメーターの作り直しを要求する。
     void RequestMaterialRebuild() { materialParamDirty = true; }
     /// @note 穴は三角形の有無なので、描画メッシュとコライダーを作り直す。
     void RequestHoleRebuild() { RequestHeightRebuild(); }
@@ -251,12 +260,21 @@ struct TerrainComponent {
     /// @note 追加面の配列を直接編集した後に呼ぶ。描画、コライダーと水面境界が同じ版を参照する。
     void RequestSurfaceRebuild() { RequestHeightRebuild(); }
 
+    /// @brief 頂点 (x, z) の高さを設定する。
+    /// @param[in] x 頂点の X 添字。
+    /// @param[in] z 頂点の Z 添字。
+    /// @param[in] worldHeight 設定する高さ (ワールド Y [m])。
+    /// @return 範囲内で設定できたら true。
     FBZZ_ENGINE_API bool SetHeightAtGrid(int x, int z, float worldHeight);
     /// @brief 頂点 (x, z) の layer の重みを weight [0, 1] に置く。他の層は比率を保って残りを分け合う。
     FBZZ_ENGINE_API bool PaintLayerAtGrid(int x, int z, int layer, float weight);
     /// @}
 
 private:
+    /// @brief 高さまたは地形の形の部分更新を予約する。予約済みの範囲とは合成する。
+    /// @param[in] region 更新する頂点 XZ 矩形 (両端を含む)。
+    /// @param[in] heights true なら高さが変わる。
+    /// @param[in] topology true なら穴などの三角形の有無が変わる。
     void RequestSurfacePreview(const TerrainHeightRegion& region, bool heights, bool topology)
     {
         if (region.Empty()) {

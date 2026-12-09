@@ -15,6 +15,7 @@ namespace fbzz::scene {
 
 class Script;
 
+/// @brief 汎用 Component の native 操作をまとめ、検証済み managed dispatcher から再利用する。
 struct ScriptGameplayProxy {
     /// @brief 実行スコープを照合する Script を指定して作る。
     /// @param[in] owner 呼び出し元の Script。

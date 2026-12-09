@@ -61,7 +61,7 @@ struct AudioOcclusionComponent {
         r.Field("updateInterval", updateInterval);
         r.BeginField("transitionTime", "transitionTime");
         r.FloatRange("transitionTime", transitionTime, 0.0f, 1.0f);
-        r.Tooltip("遮蔽の切り替わりを馴染ませる秒数 (0 で即時)");
+        r.Tooltip("Seconds over which occlusion changes are smoothed (0 = instant)");
         r.EndField();
         r.Readonly("currentOcclusion", currentOcclusion);
     }

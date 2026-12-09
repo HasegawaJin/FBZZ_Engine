@@ -32,6 +32,7 @@ struct MaterialPropertyId {
     uint64_t hash = 0; ///< 名前で指定した材質プロパティを検索する際に使うハッシュ。
     std::string_view name; ///< 元のプロパティ名への非所有ビュー。
 
+    /// @brief 空の ID を作る。
     constexpr MaterialPropertyId() = default;
     /// @brief プロパティ名から ID を作る。
     /// @param[in] propertyName プロパティ名。呼び出し側が寿命を保つこと。
@@ -63,6 +64,7 @@ private:
 /// @note モデル全体を描くため、submesh ごとの見た目はこの slot で指定する。
 class MaterialInstance {
 public:
+    /// @brief 既定の状態で作る。
     MaterialInstance() = default;
     /// @brief 参照先のスロットを解決できるか返す。
     [[nodiscard]] FBZZ_ENGINE_API bool IsValid() const;
@@ -251,6 +253,7 @@ private:
     uint32_t m_slot = 0; ///< 対象オブジェクトで操作する材質スロットの番号。
 };
 
+/// @brief Scriptから共有Material参照とGameObject単位overrideを安全に操作する。
 struct ScriptMaterialProxy {
     Script* script = nullptr; ///< 材質操作で実行スコープを照合する、非所有の Script 参照。
 

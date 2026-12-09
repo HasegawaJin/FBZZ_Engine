@@ -13,16 +13,17 @@
 
 namespace fbzz::scene {
 
+/// @brief 描画の視点を定めるカメラのコンポーネント。投影・クリップ距離・描画するレイヤーを持つ。
 struct CameraComponent {
-    float fovY    = 60.0f;
+    float fovY    = 60.0f; ///< 垂直視野角 [度]。
     /// @note RenderSystem の viewport aspect と同期。Script の座標変換 API が同じ投影行列を
     /// @note 再現できるよう Scene 側にも保持する。
     float aspectRatio = 16.0f / 9.0f;
-    float nearZ   = 0.1f;
-    float farZ    = renderer::DEFAULT_CAMERA_FAR_Z;
-    bool  isMain  = true;
-    bool  enabled = true;
-    fbzz::LayerMask cullingMask = fbzz::Layer::Everything;
+    float nearZ   = 0.1f; ///< ニアクリップ距離 [m]。
+    float farZ    = renderer::DEFAULT_CAMERA_FAR_Z; ///< ファークリップ距離 [m]。
+    bool  isMain  = true; ///< メインカメラか。メインのカメラが描画に使われる。
+    bool  enabled = true; ///< このカメラを使うか。
+    fbzz::LayerMask cullingMask = fbzz::Layer::Everything; ///< 描画するレイヤーのマスク。
 
     /// @note 何も描かれていない画素に残る色 (HDR ターゲットのクリア値)。
     /// @note 空を描くシーンでは空が上書きするため見えない。RGB は 1 を超えてよい。

@@ -35,6 +35,7 @@ ManagedBatchTransfers::~ManagedBatchTransfers() = default;
 ManagedBridgeStatus ManagedBatchTransfers::Run(Scene& scene, const ManagedBridgeRequest& request, ManagedBridgeReply& reply,
     ManagedTransformBatch& transforms, ManagedTransformBatch::ObjectResolver resolver, void* context)
 {
+    // 要求の段階 (phase) とオプションを取り出す。
     reply = {};
     const uint32_t phase = request.flags >> 8, options = request.flags & 255U;
     const bool read = request.op == ManagedBridgeOp::OBJECTS_READ_WORLD_POSITIONS;
@@ -52,6 +53,7 @@ ManagedBridgeStatus ManagedBatchTransfers::Run(Scene& scene, const ManagedBridge
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
 
+    // phase 1: 転送の記録を作って開始する。
     if (phase == 1) {
         // 開始要求には転送する行を含めない。操作に応じて遅延時間または移動量を検証する。
         if (request.integer || request.inputBytes || request.outputCapacity || request.reserved0 || request.reserved1) {
@@ -83,6 +85,7 @@ ManagedBridgeStatus ManagedBatchTransfers::Run(Scene& scene, const ManagedBridge
         reply.callId = scene.GetRenderSceneGeneration();
         return ManagedBridgeStatus::OK;
     }
+    // phase 2 以降は、記録を探して呼び出し元が一致することを確かめる。
     if (request.integer <= 0) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
@@ -101,6 +104,7 @@ ManagedBridgeStatus ManagedBatchTransfers::Run(Scene& scene, const ManagedBridge
     if (phase != 4 && (request.reserved0 || request.reserved1)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
+    // phase 5: 記録を破棄して終了する。
     if (phase == 5) {
         if (request.index || request.inputBytes || request.outputCapacity) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -108,6 +112,7 @@ ManagedBridgeStatus ManagedBatchTransfers::Run(Scene& scene, const ManagedBridge
         m_impl->records.erase(found);
         return ManagedBridgeStatus::OK;
     }
+    // phase 2: 入力のページを記録へ追加する。
     if (phase == 2) {
         if (record.prepared || request.outputCapacity || request.inputBytes == 0 || request.inputBytes > kManagedBatchPacketMaxBytes
             || request.inputBytes % record.stride || request.index != record.received
@@ -120,17 +125,20 @@ ManagedBridgeStatus ManagedBatchTransfers::Run(Scene& scene, const ManagedBridge
         reply.integer = record.received;
         return ManagedBridgeStatus::OK;
     }
+    // phase 3: 集めた入力を処理して結果を用意する。phase 6: 用意した結果を公開 (反映) する。
     if (phase == 3 || phase == 6) {
         const bool publish = phase == 6;
         if ((publish ? !record.prepared || record.published : record.prepared) || record.received != original.index || request.inputBytes || request.outputCapacity || request.index) {
             m_impl->records.erase(found);
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
+        // op ごとの処理 (一括破棄・座標の読み書き) を実行し、結果と応答を記録する。
         ManagedBridgeStatus status = ManagedBridgeStatus::OK;
         std::string freshOutput;
         if (destroy) {
             std::vector<GameObject*> targets;
             targets.reserve(original.index);
+            // 入力の行から対象の参照を取り出して解決する。シーンの世代が違う行は拒否する。
             for (uint32_t index = 0; index < original.index; ++index) {
                 uint64_t token = 0, lifetime = 0;
                 const char* row = record.input.data() + static_cast<size_t>(index) * record.stride;
@@ -149,6 +157,7 @@ ManagedBridgeStatus ManagedBatchTransfers::Run(Scene& scene, const ManagedBridge
                 }
                 targets.push_back(target);
             }
+            // まず検査用に破棄を試す。公開フェーズなら、準備時と同じ結果になることを確かめてから実際に破棄する。
             if (status == ManagedBridgeStatus::OK) {
                 status = ManagedObjectLifecycle::DestroyMany(scene, targets, original.x, reply.index, reply.flags, false);
             }
@@ -159,6 +168,7 @@ ManagedBridgeStatus ManagedBatchTransfers::Run(Scene& scene, const ManagedBridge
                 status = ManagedObjectLifecycle::DestroyMany(scene, targets, original.x, reply.index, reply.flags, true);
             }
         } else {
+            // 座標の一括読み書きでは、出力の大きさを検査して領域を用意する。
             const uint64_t bytes = static_cast<uint64_t>(original.index) * record.outputStride;
             if (bytes > record.output.max_size()) {
                 m_impl->records.erase(found);
@@ -168,12 +178,14 @@ ManagedBridgeStatus ManagedBatchTransfers::Run(Scene& scene, const ManagedBridge
             if (!publish || !read) {
                 destination.resize(static_cast<size_t>(bytes));
             }
+            // 読み取りの公開は準備済みの件数を返し、それ以外は一括処理を実行する。
             if (publish && read) {
                 reply.index = record.applied;
                 reply.flags = record.skipped;
             } else {
                 status = transforms.RunAggregate(scene, original, record.input, destination, reply, resolver, context, false);
             }
+            // 公開フェーズの書き込みは、準備時と結果が一致することを確かめてから実際に反映する。
             if (publish && !read && status == ManagedBridgeStatus::OK
                 && (reply.index != record.applied || reply.flags != record.skipped || destination != record.output)) {
                 status = ManagedBridgeStatus::INVALID_SCOPE;
@@ -182,6 +194,7 @@ ManagedBridgeStatus ManagedBatchTransfers::Run(Scene& scene, const ManagedBridge
                 status = transforms.RunAggregate(scene, original, record.input, destination, reply, resolver, context, true);
             }
         }
+        // 失敗したら記録を捨てる。成功したら準備済みとして結果を残す。
         if (status != ManagedBridgeStatus::OK) {
             reply.index = reply.flags = reply.outputBytes = 0;
             m_impl->records.erase(found);
@@ -195,6 +208,7 @@ ManagedBridgeStatus ManagedBatchTransfers::Run(Scene& scene, const ManagedBridge
         reply.generation = record.output.size();
         return ManagedBridgeStatus::OK;
     }
+    // phase 4: 用意した結果を、呼び出し側のバッファへオフセットから読み出す。
     if (phase == 4) {
         const uint64_t offset = (static_cast<uint64_t>(request.reserved1) << 32) | request.reserved0;
         if (!record.prepared || record.published || request.inputBytes || !request.output || !request.outputCapacity || request.outputCapacity > kManagedBatchPacketMaxBytes

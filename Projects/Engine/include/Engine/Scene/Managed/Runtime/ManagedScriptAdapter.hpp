@@ -14,6 +14,7 @@ namespace fbzz::scene {
 
 class ManagedScriptRuntime;
 
+/// @brief managed Script のフィールド 1 つの定義 (Inspector と保存の記述)。
 struct ManagedFieldDescriptor {
     std::string name; ///< Inspector と保存データのフィールドを識別するキー。
     ManagedValueKind kind = ManagedValueKind::NONE; ///< フィールドの値を橋渡し ABI で表す型の分類。
@@ -25,49 +26,104 @@ struct ManagedFieldDescriptor {
     float maximum = 0; ///< 範囲付きのフィールドが受け付ける上限。
 };
 
+/// @brief managed Script のフィールド 1 つの現在値。
 struct ManagedFieldValue {
     std::string name; ///< Inspector と保存データのフィールドを識別するキー。
     ManagedBridgeReply value; ///< Managed Host が返したフィールドの型と値のパケット。
     std::string text; ///< ABI パケットに直接収まらないフィールドの文字列表現。
 };
 
+/// @brief managed (C#) の Script 個体を、ネイティブの Script として扱うための橋渡し。各コールバックを managed 側へ転送する。
 class ManagedScriptAdapter final : public Script {
 public:
+    /// @brief managed 個体に対応するアダプターを作る。
+    /// @param[in,out] runtime 呼び出し先のランタイム。アダプターより長く生存すること。
+    /// @param[in] typeName managed の型名。
+    /// @param[in] generation 個体を作ったときのランタイム世代。
+    /// @param[in] instanceId managed 側の個体 ID。
+    /// @param[in] ownerId 所有する GameObject の ID。
+    /// @param[in] executeAlways 編集中も OnUpdate などを呼ぶか。
+    /// @param[in] savedScriptId 保存 ID。
     FBZZ_ENGINE_API ManagedScriptAdapter(ManagedScriptRuntime& runtime, std::string typeName, uint64_t generation,
                          uint64_t instanceId, uint64_t ownerId, bool executeAlways, std::string savedScriptId);
+    /// @brief managed 個体を退役させ、アダプターを破棄する。
     FBZZ_ENGINE_API ~ManagedScriptAdapter() override;
+    /// @brief managed の型名を返す。
     const char* GetTypeName() const override { return m_typeName.c_str(); }
+    /// @brief 編集モードでも更新するかを返す。
     bool ExecuteInEditMode() const override { return m_executeAlways; }
+    /// @brief 実行順を返す。小さいほど先に実行する。
     int ExecutionOrder() const override { return m_executionOrder; }
+    /// @brief 依存するコンポーネントの型名を返す。
     std::span<const std::string> RequiredComponents() const override { return m_requiredComponents; }
+    /// @brief managed 側の OnAwake を呼ぶ。生成の直後に 1 度だけ呼ばれる。
     FBZZ_ENGINE_API void OnAwake() override;
+    /// @brief managed 側の OnStart を呼ぶ。最初の更新の前に 1 度に呼ばれる。
     FBZZ_ENGINE_API void OnStart() override;
+    /// @brief managed 側の OnEnable を呼ぶ。有効になったときに呼ばれる。
     FBZZ_ENGINE_API void OnEnable() override;
+    /// @brief managed 側の OnDisable を呼ぶ。無効になったときに呼ばれる。
     FBZZ_ENGINE_API void OnDisable() override;
+    /// @brief managed 側の OnUpdate を呼ぶ。毎フレームに呼ばれる。
     FBZZ_ENGINE_API void OnUpdate() override;
+    /// @brief managed 側の OnFixedUpdate を呼ぶ。固定刻みの物理更新ごとに呼ばれる。
     FBZZ_ENGINE_API void OnFixedUpdate() override;
+    /// @brief managed 側の OnLateUpdate を呼ぶ。通常の更新の後に呼ばれる。
     FBZZ_ENGINE_API void OnLateUpdate() override;
+    /// @brief managed 側の OnDestroy を呼ぶ。破棄されるときに呼ばれる。
     FBZZ_ENGINE_API void OnDestroy() override;
+    /// @brief managed 側の Reset を呼ぶ。リセットされたときに呼ばれる。
     FBZZ_ENGINE_API void Reset() override;
+    /// @brief managed 側の OnValidate を呼ぶ。値が検証されるときに呼ばれる。
     FBZZ_ENGINE_API void OnValidate() override;
+    /// @brief managed 側の OnBeforeSerialize を呼ぶ。保存の直前に呼ばれる。
     FBZZ_ENGINE_API void OnBeforeSerialize() override;
+    /// @brief managed 側の OnAfterDeserialize を呼ぶ。読み込みの直後に呼ばれる。
     FBZZ_ENGINE_API void OnAfterDeserialize() override;
+    /// @brief managed 側の OnDrawGizmos を呼ぶ。ギズモの描画時に呼ばれる。
     FBZZ_ENGINE_API void OnDrawGizmos() override;
+    /// @brief managed 側の OnDrawGizmosSelected を呼ぶ。選択中のギズモの描画時に呼ばれる。
     FBZZ_ENGINE_API void OnDrawGizmosSelected() override;
+    /// @brief managed 側の OnCollisionEnter を呼ぶ。
+    /// @param[in] collision 衝突の開始の情報。
     FBZZ_ENGINE_API void OnCollisionEnter(const CollisionInfo& collision) override;
+    /// @brief managed 側の OnCollisionStay を呼ぶ。
+    /// @param[in] collision 衝突の継続の情報。
     FBZZ_ENGINE_API void OnCollisionStay(const CollisionInfo& collision) override;
+    /// @brief managed 側の OnCollisionExit を呼ぶ。
+    /// @param[in] collision 衝突の終了の情報。
     FBZZ_ENGINE_API void OnCollisionExit(const CollisionInfo& collision) override;
+    /// @brief managed 側の OnTriggerEnter を呼ぶ。
+    /// @param[in] collision トリガーへの進入の情報。
     FBZZ_ENGINE_API void OnTriggerEnter(const CollisionInfo& collision) override;
+    /// @brief managed 側の OnTriggerStay を呼ぶ。
+    /// @param[in] collision トリガー内の滞在の情報。
     FBZZ_ENGINE_API void OnTriggerStay(const CollisionInfo& collision) override;
+    /// @brief managed 側の OnTriggerExit を呼ぶ。
+    /// @param[in] collision トリガーからの退出の情報。
     FBZZ_ENGINE_API void OnTriggerExit(const CollisionInfo& collision) override;
+    /// @brief managed 側の OnAnimationEvent を呼ぶ。
+    /// @param[in] info アニメーションイベントの情報。
     FBZZ_ENGINE_API void OnAnimationEvent(const AnimationEventInfo& info) override;
+    /// @brief managed 側の OnAnimatorMove を呼ぶ。
+    /// @param[in] info ルートモーションの情報。
     FBZZ_ENGINE_API void OnAnimatorMove(const RootMotionInfo& info) override;
+    /// @brief managed 側の OnSequenceEvent を呼ぶ。
+    /// @param[in] info シーケンスイベントの情報。
     FBZZ_ENGINE_API void OnSequenceEvent(const SequenceEventInfo& info) override;
+    /// @brief managed 側の OnSequenceFinished を呼ぶ。
+    /// @param[in] sequenceName 終了したシーケンスの名前。
     FBZZ_ENGINE_API void OnSequenceFinished(const char* sequenceName) override;
+    /// @brief managed 側の OnNavMeshDestinationReached を呼ぶ。目的地に着いたときに呼ばれる。
     FBZZ_ENGINE_API void OnNavMeshDestinationReached() override;
+    /// @brief managed 側の OnNavMeshPathFailed を呼ぶ。経路探索に失敗したときに呼ばれる。
     FBZZ_ENGINE_API void OnNavMeshPathFailed() override;
+    /// @brief managed 側の OnNavMeshTargetSpotted を呼ぶ。対象を見つけたときに呼ばれる。
     FBZZ_ENGINE_API void OnNavMeshTargetSpotted() override;
+    /// @brief managed 側の OnNavMeshTargetLost を呼ぶ。対象を見失ったときに呼ばれる。
     FBZZ_ENGINE_API void OnNavMeshTargetLost() override;
+    /// @brief 設定フィールドを Reflector へ登録する。保存と Inspector の値は managed 個体との間で受け渡す。
+    /// @param[in,out] reflector 項目を登録する Reflector。
     FBZZ_ENGINE_API void Reflect(IReflector& reflector) override;
     /// @brief 設定フィールドの値を読み取り専用で Reflector へ投影する。
     /// @param[in,out] reflector 値を受け取る相手。

@@ -57,6 +57,7 @@ struct AudioLoopSettings {
     float maxDistance = 22.0f; ///< 3D 音声の距離減衰を評価する最遠距離 [m]。
 };
 
+/// @brief Script から音声再生と手続き効果音の生成を行うショートハンド。
 struct ScriptAudioProxy {
     Script* script = nullptr; ///< 音声操作で実行スコープを照合する、非所有の Script 参照。
 

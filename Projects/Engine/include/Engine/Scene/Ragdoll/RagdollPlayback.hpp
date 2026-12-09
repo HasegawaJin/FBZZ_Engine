@@ -24,6 +24,8 @@ inline int AccumulateRagdollSteps(double& remaining, float dt)
     return count;
 }
 
+/// @brief BlendOut を開始する。現在の重みから 0 へ向けて落とし始める。
+/// @param[in,out] ragdoll 対象のラグドール。
 inline void BeginRagdollBlendOut(RagdollComponent& ragdoll)
 {
     ragdoll.endRequested = false;
@@ -32,6 +34,10 @@ inline void BeginRagdollBlendOut(RagdollComponent& ragdoll)
     ragdoll.phaseTimer = 0.0f;
 }
 
+/// @brief 位相を進めて重みを更新する。
+/// @param[in,out] ragdoll 対象のラグドール。
+/// @param[in] dt 経過時間 [s]。
+/// @return 更新後の重み (0..1)。
 inline float AdvanceRagdollPhase(RagdollComponent& ragdoll, float dt)
 {
     const float ceiling = math::Clamp01(ragdoll.activationWeight);

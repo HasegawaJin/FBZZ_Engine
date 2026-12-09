@@ -34,6 +34,7 @@ public:
     FBZZ_ENGINE_API ~ComponentChunkStorage();
     /// @brief コピーは禁止する。ブロックの所有が一意でなくなるため。
     ComponentChunkStorage(const ComponentChunkStorage&) = delete;
+    /// @brief コピー代入は禁止する。チャンクの所有が一意でなくなるため。
     ComponentChunkStorage& operator=(const ComponentChunkStorage&) = delete;
     /// @brief 別のディレクトリの所有物を引き取る。
     /// @param[in,out] other 移動元。
@@ -74,15 +75,23 @@ public:
         using Reference = std::conditional_t<IS_CONST, const T&, T&>;
         using Pointer = std::conditional_t<IS_CONST, const T*, T*>;
     public:
+        /// @brief dense 順の添字で進む走査子。チャンクの境界で現在のチャンクを切り替える。
         struct Iterator {
-            Owner* m_owner;
-            uint32_t m_index;
-            uint32_t m_count;
-            Pointer m_chunk;
+            Owner* m_owner; ///< 走査する配列。非所有。
+            uint32_t m_index; ///< 現在の dense 添字。
+            uint32_t m_count; ///< 走査する要素数。
+            Pointer m_chunk; ///< 現在のチャンクの先頭を指すポインター。範囲外では null。
+            /// @brief 走査子を作る。
+            /// @param[in] owner 走査する配列。
+            /// @param[in] index 開始する dense 添字。
+            /// @param[in] count 走査する要素数。
             Iterator(Owner* owner, uint32_t index, uint32_t count)
                 : m_owner(owner), m_index(index), m_count(count),
                   m_chunk(index < count ? &owner->DenseAt(index - index % CHUNK_ELEMENTS) : nullptr) {}
+            /// @brief 現在の要素の参照を返す。
             Reference operator*() const { return m_chunk[m_index % CHUNK_ELEMENTS]; }
+            /// @brief 次の要素へ進む。チャンクの境目では次のチャンクへ移る。
+            /// @return 自身への参照。
             Iterator& operator++() {
                 ++m_index;
                 if (m_index < m_count && m_index % CHUNK_ELEMENTS == 0) {
@@ -90,15 +99,26 @@ public:
                 }
                 return *this;
             }
+            /// @brief 同じ配列の同じ位置か比べる。
             bool operator==(const Iterator& other) const {
                 return m_owner == other.m_owner && m_index == other.m_index;
             }
         };
+        /// @brief 配列の先頭から count 個を走査するビューを作る。
+        /// @param[in] owner 走査する配列。
+        /// @param[in] count 走査する要素数。
         DataView(Owner* owner, uint32_t count) : m_owner(owner), m_count(count) {}
+        /// @brief 先頭の要素の位置を返す。
         Iterator begin() const { return {m_owner, 0, m_count}; }
+        /// @brief 末尾の次の位置を返す。
         Iterator end() const { return {m_owner, m_count, m_count}; }
+        /// @brief 走査する要素数を返す。
         size_t size() const { return m_count; }
+        /// @brief 要素が 1 つも無いか返す。
         bool empty() const { return m_count == 0; }
+        /// @brief 添字で要素を取り出す。
+        /// @param[in] index dense 添字。要素数未満であること。
+        /// @return 要素の参照。
         Reference operator[](size_t index) const
         {
             assert(index < m_count);
@@ -106,14 +126,15 @@ public:
         }
 
     private:
-        Owner* m_owner;
-        uint32_t m_count;
+        Owner* m_owner; ///< 走査する配列。非所有。
+        uint32_t m_count; ///< 走査する要素数。
     };
 
     /// @brief 空の配列を作る。
     ComponentArray() = default;
     /// @brief コピーは禁止する。個体の寿命識別が重複するため。
     ComponentArray(const ComponentArray&) = delete;
+    /// @brief コピー代入は禁止する。要素の所有が一意でなくなるため。
     ComponentArray& operator=(const ComponentArray&) = delete;
     /// @brief 別の配列の内容を引き取る。
     /// @param[in,out] other 移動元。移動後は空になる。
@@ -272,6 +293,7 @@ public:
     }
 
 private:
+    /// @brief dense 添字が未割り当てであることを示す値。
     static constexpr uint32_t EMPTY = 0xFFFFFFFFu;
     static constexpr size_t CHUNK_ELEMENTS = 64; ///< 確保の粒度だけを定める。必要な chunk を追加でき、Component 件数を制限しない。
 

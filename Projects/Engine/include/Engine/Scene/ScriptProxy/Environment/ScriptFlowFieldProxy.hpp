@@ -22,6 +22,7 @@ enum class ScriptFlowFieldType : uint8_t {
     CURL,
 };
 
+/// @brief Script から FlowField (流れの場) を操作するプロキシ。
 struct ScriptFlowFieldProxy {
     Script* script = nullptr; ///< 流れ場操作で実行スコープを照合する、非所有の Script 参照。
 

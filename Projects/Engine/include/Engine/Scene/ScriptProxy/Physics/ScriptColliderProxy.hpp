@@ -12,6 +12,7 @@ namespace fbzz::scene {
 class Script;
 class GameObject;
 
+/// @brief Script 向けに ColliderComponent のワールド AABB を求める。
 struct ScriptColliderProxy {
     Script* script = nullptr; ///< コライダー操作で実行スコープを照合する、非所有の Script 参照。
 

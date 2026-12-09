@@ -80,10 +80,10 @@ constexpr bool IsLakeSurface(WaterSurfaceShape shape) noexcept { return GetWater
 constexpr bool IsRiverSurface(WaterSurfaceShape shape) noexcept { return GetWaterSurfaceShapeTraits(shape).flowing; }
 
 static_assert(static_cast<int>(WaterSurfaceShape::RECTANGLE) == 0 && static_cast<int>(WaterSurfaceShape::SPLINE_LAKE) == 1
-    && static_cast<int>(WaterSurfaceShape::SPLINE_RIVER) == 2, "WaterSurfaceShape の列挙値はシーン保存値と一致させる");
+    && static_cast<int>(WaterSurfaceShape::SPLINE_RIVER) == 2, "The enumerator values of WaterSurfaceShape must match the values saved in scenes");
 static_assert(std::string_view(WATER_SURFACE_SHAPE_TRAITS[0].serializedName) == "Rectangle"
     && std::string_view(WATER_SURFACE_SHAPE_TRAITS[1].serializedName) == "Spline Lake"
-    && std::string_view(WATER_SURFACE_SHAPE_TRAITS[2].serializedName) == "Spline River", "WaterSurfaceShape の保存名はシーン形式。変えない");
+    && std::string_view(WATER_SURFACE_SHAPE_TRAITS[2].serializedName) == "Spline River", "The saved names of WaterSurfaceShape are the scene format. Do not change them");
 static_assert(!IsSplineSurface(WaterSurfaceShape::RECTANGLE) && IsSplineSurface(WaterSurfaceShape::SPLINE_LAKE)
     && IsSplineSurface(WaterSurfaceShape::SPLINE_RIVER));
 static_assert(IsLakeSurface(WaterSurfaceShape::SPLINE_LAKE) && !IsLakeSurface(WaterSurfaceShape::SPLINE_RIVER)
@@ -101,6 +101,7 @@ struct WaterSplinePoint {
 
     /// @brief 制作とシーン保存に使う安定した制御点フィールドを反射する。
     void Reflect(IReflector& reflector);
+    /// @brief 制御点の値どうしを比較する。
     bool operator==(const WaterSplinePoint& other) const = default;
 };
 
@@ -109,74 +110,75 @@ inline constexpr int WATER_LAKE_MAX_ISLANDS = 16;
 
 /// @brief 水面を除外する閉じた輪郭の頂点 [所有者ローカル m]。
 struct WaterLakeIslandPoint {
-    int ring = 0;
-    math::Vector3 localPosition = math::Vector3::ZERO;
+    int ring = 0; ///< 属する島の番号。
+    math::Vector3 localPosition = math::Vector3::ZERO; ///< 所有者ローカルの位置 [m]。
+    /// @brief 輪と位置が同じなら等しい。
     bool operator==(const WaterLakeIslandPoint&) const = default;
 };
 
 /// @brief 描画と水面照会が共有するスプラインのサンプル頂点。
 struct WaterSplineVertex {
-    math::Vector3 localPosition = math::Vector3::ZERO;
-    math::Vector3 worldPosition = math::Vector3::ZERO;
-    math::Vector3 worldVelocity = math::Vector3::ZERO;
-    float baseHeightOffset = 0.0f;
-    float depth = 0.0f;
+    math::Vector3 localPosition = math::Vector3::ZERO; ///< 所有者ローカルの位置 [m]。
+    math::Vector3 worldPosition = math::Vector3::ZERO; ///< ワールド空間の位置 [m]。
+    math::Vector3 worldVelocity = math::Vector3::ZERO; ///< 水面の移動速度 (ワールド空間 [m/s])。
+    float baseHeightOffset = 0.0f; ///< 水面の基準の高さからのずれ [ワールド m]。
+    float depth = 0.0f; ///< 水深 [ワールド m]。
     float riverDistance = 0.0f; ///< 河川中心線の始点からサンプルに沿った距離 [ワールド m]。
-    float horizonMaterialWeight = 0.0f;
+    float horizonMaterialWeight = 0.0f; ///< 水平線の材質へ切り替える重み (0..1)。
     float riverTravelTime = 0.0f; ///< 河川中心線に沿う基本波の符号付き伝播時間 [s]。
     float riverShortTravelTime = 0.0f; ///< 河川中心線に沿う短波長帯の符号付き伝播時間 [s]。
 };
 
 /// @brief 共有水面スナップショットの三角形。
 struct WaterSplineTriangle {
-    std::array<std::uint32_t, 3> indices = {};
-    math::Vector2 baseHeightGradient = math::Vector2::ZERO;
+    std::array<std::uint32_t, 3> indices = {}; ///< 三角形を作る頂点の添字。
+    math::Vector2 baseHeightGradient = math::Vector2::ZERO; ///< 基準高さ (baseHeight) の XZ 方向の勾配。
 };
 
 /// @brief スナップショット内の XZ 三角形を厳密に検索する階層のノード。
 struct WaterSplineBvhNode {
-    math::Vector2 boundsMin = math::Vector2::ZERO;
-    math::Vector2 boundsMax = math::Vector2::ZERO;
-    std::uint32_t left = 0;
-    std::uint32_t right = 0;
-    std::uint32_t first = 0;
-    std::uint32_t count = 0;
+    math::Vector2 boundsMin = math::Vector2::ZERO; ///< このノード以下の三角形を含む XZ の最小角。
+    math::Vector2 boundsMax = math::Vector2::ZERO; ///< このノード以下の三角形を含む XZ の最大角。
+    std::uint32_t left = 0; ///< 左の子ノードの添字。葉では使わない。
+    std::uint32_t right = 0; ///< 右の子ノードの添字。葉では使わない。
+    std::uint32_t first = 0; ///< 葉が持つ三角形の最初の添字 (triangleOrder 上)。
+    std::uint32_t count = 0; ///< 葉が持つ三角形の数。内部ノードでは 0。
 };
 
 /// @brief 水面描画、照会、物理が共有する不変の数値形状。
 struct WaterSplineSnapshot {
-    WaterSurfaceShape shape = WaterSurfaceShape::RECTANGLE;
-    std::vector<WaterSplineVertex> vertices;
-    std::vector<WaterSplineTriangle> triangles;
+    WaterSurfaceShape shape = WaterSurfaceShape::RECTANGLE; ///< 水面の形状。
+    std::vector<WaterSplineVertex> vertices; ///< サンプル頂点。
+    std::vector<WaterSplineTriangle> triangles; ///< 水面の三角形。
     std::vector<WaterSplineTriangle> footprintTriangles; ///< 共有辺の細分化前に保持する水面範囲の三角形分割。
     std::vector<std::uint32_t> outlineIndices; ///< BuildWaterSplineSnapshot は左岸を点順、右岸を逆順で格納する。
-    std::vector<std::vector<math::Vector3>> islandOutlines;
-    std::vector<WaterSplineBvhNode> bvhNodes;
-    std::vector<std::uint32_t> triangleOrder;
-    math::Vector3 localBoundsMin = math::Vector3::ZERO;
-    math::Vector3 localBoundsMax = math::Vector3::ZERO;
-    math::Vector3 worldBoundsMin = math::Vector3::ZERO;
-    math::Vector3 worldBoundsMax = math::Vector3::ZERO;
-    float worldBaseY = 0.0f;
-    float minimumBaseHeightOffset = 0.0f;
-    float maximumBaseHeightOffset = 0.0f;
-    float maximumDepth = 0.0f;
-    float maximumWorldEdgeLength = 0.0f;
+    std::vector<std::vector<math::Vector3>> islandOutlines; ///< 島の輪郭の頂点列 (所有者ローカル [m])。
+    std::vector<WaterSplineBvhNode> bvhNodes; ///< 三角形を検索する階層のノード。
+    std::vector<std::uint32_t> triangleOrder; ///< 階層の葉が参照する三角形の並び (triangles の添字)。
+    math::Vector3 localBoundsMin = math::Vector3::ZERO; ///< ローカル空間の境界の最小角 [m]。
+    math::Vector3 localBoundsMax = math::Vector3::ZERO; ///< ローカル空間の境界の最大角 [m]。
+    math::Vector3 worldBoundsMin = math::Vector3::ZERO; ///< ワールド空間の境界の最小角 [m]。
+    math::Vector3 worldBoundsMax = math::Vector3::ZERO; ///< ワールド空間の境界の最大角 [m]。
+    float worldBaseY = 0.0f; ///< 水面の基準のワールド Y [m]。
+    float minimumBaseHeightOffset = 0.0f; ///< 基準高さのずれの最小値 [m]。
+    float maximumBaseHeightOffset = 0.0f; ///< 基準高さのずれの最大値 [m]。
+    float maximumDepth = 0.0f; ///< 水深の最大値 [m]。
+    float maximumWorldEdgeLength = 0.0f; ///< 三角形の辺のワールド長の最大値 [m]。
     float riverWaveReferenceSpeed = 0.0f; ///< 弧長で重み付けした基本波の位相速度の大きさ [m/s]。
     math::Vector4 horizonMouth{}; ///< ワールド XZ の中心と平坦部・フェード部の半径 [m]。
-    bool meshQualityLimited = false;
-    std::uint64_t signature = 0;
+    bool meshQualityLimited = false; ///< メッシュの分割数が上限で制限されたか。
+    std::uint64_t signature = 0; ///< 形状の内容から求めた識別用のハッシュ。
 };
 
 /// @brief ワールド XZ 座標で補間したスプライン水面の値。
 struct WaterSplineSample {
-    float baseHeight = 0.0f;
-    float baseHeightOffset = 0.0f;
-    float depth = 0.0f;
-    math::Vector3 worldVelocity = math::Vector3::ZERO;
-    math::Vector2 baseHeightGradient = math::Vector2::ZERO;
-    float riverDistance = 0.0f;
-    float horizonMaterialWeight = 0.0f;
+    float baseHeight = 0.0f; ///< 補間した水面の基準の高さ [ワールド m]。
+    float baseHeightOffset = 0.0f; ///< 基準高さのずれ [ワールド m]。
+    float depth = 0.0f; ///< 水深 [ワールド m]。
+    math::Vector3 worldVelocity = math::Vector3::ZERO; ///< 水面の移動速度 (ワールド空間 [m/s])。
+    math::Vector2 baseHeightGradient = math::Vector2::ZERO; ///< 基準高さの XZ 方向の勾配。
+    float riverDistance = 0.0f; ///< 河川中心線の始点からの距離 [ワールド m]。
+    float horizonMaterialWeight = 0.0f; ///< 水平線の材質へ切り替える重み (0..1)。
 };
 
 /// @brief 水面形状と UV マッピングに使うコンポーネント中心基準のローカル XZ の広がりを返す。

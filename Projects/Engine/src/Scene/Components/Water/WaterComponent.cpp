@@ -118,6 +118,7 @@ math::Vector2 WaterComponent::HorizontalDisplacementAt(math::Vector2 undisplaced
 
 void WaterComponent::Reflect(IReflector& r)
 {
+    // 変更の有無を後で判定するため、編集前の値を控える。
     r.Field("enabled", enabled);
     const uint32_t oldResolutionX = resolutionX;
     const uint32_t oldResolutionZ = resolutionZ;
@@ -152,6 +153,7 @@ void WaterComponent::Reflect(IReflector& r)
     int patchResolution = static_cast<int>((std::clamp)(lodPatchResolution, 2u, 64u));
     int maxDepth = static_cast<int>((std::clamp)(lodMaxDepth, 0u, 10u));
     int maxPatches = static_cast<int>((std::clamp)(lodMaxPatches, 1u, 4096u));
+    // 格子の解像度・LOD・遠景の海の設定。
     r.Field("resolutionX", resX);
     r.Field("resolutionZ", resZ);
     r.Field("chunkCount", chunks);
@@ -173,6 +175,7 @@ void WaterComponent::Reflect(IReflector& r)
     r.Field("farOceanEnabled", farOceanEnabled);
     r.Field("farOceanCoverageScale", farOceanCoverageScale);
     r.Field("farOceanRippleFadeDistance", farOceanRippleFadeDistance);
+    // 水面の範囲と形状、スプラインの制御点とベイク結果の設定。
     r.Field("extentX", extentX);
     r.Field("extentZ", extentZ);
     int shapeValue = static_cast<int>(surfaceShape);
@@ -194,6 +197,7 @@ void WaterComponent::Reflect(IReflector& r)
     r.Field("bakedLakePlaneHeight", bakedLakePlaneHeight);
     ReflectControlPointVersion(r, "bakedAdapterVersion", bakedAdapterVersion);
     r.Field("bakeValid", bakeValid);
+    // 制御点がインラインのときだけ、スプラインの点と湖の島の点を読み書きする。
     if (pointSourceMode == ControlPointSourceMode::INLINE) {
         const std::size_t requestedSplinePointCount = r.BeginObjectList("splinePoints", splinePoints.size());
         if (requestedSplinePointCount <= WATER_SPLINE_MAX_CONTROL_POINTS
@@ -235,6 +239,7 @@ void WaterComponent::Reflect(IReflector& r)
     splineSamplesPerSegment = static_cast<std::uint32_t>((std::clamp)(samplesPerSegment, 1,
         static_cast<int>(WATER_SPLINE_MAX_SAMPLES_PER_SEGMENT)));
     r.FloatRange("splineMeshCellSize", splineMeshCellSize, 0.05f, 100.0f);
+    // マテリアル・波・浮力・水しぶきの設定。
     r.Field("materialPath", materialPath);
     r.Field("wavesAssetRef", wavesAssetRef);
     r.Field("enableGerstnerWaves", enableGerstnerWaves);
@@ -252,6 +257,7 @@ void WaterComponent::Reflect(IReflector& r)
     interactionSettings.Reflect(r);
     r.EndObject();
 
+    // 整数の編集値を範囲へ丸めて反映する。
     resolutionX = static_cast<uint32_t>((std::clamp)(resX, 1, 512));
     resolutionZ = static_cast<uint32_t>((std::clamp)(resZ, 1, 512));
     chunkCount  = static_cast<uint32_t>((std::clamp)(chunks, 1, 64));
@@ -280,6 +286,7 @@ void WaterComponent::Reflect(IReflector& r)
     waveAttenuationDepth = std::isfinite(waveAttenuationDepth)
         ? (std::max)(waveAttenuationDepth, 0.0f) : 0.0f;
     // 固定格子の分割と Adaptive LOD の設定は、どちらも描画メッシュと泡の再生成につながる。
+    // 編集前の値と比べ、メッシュ・テクスチャ・泡・ベイクの作り直しが要るかを判定して dirty フラグを立てる。
     const bool fixedGridChanged = resolutionX != oldResolutionX || resolutionZ != oldResolutionZ
         || chunkCount != oldChunkCount || extentX != oldExtentX || extentZ != oldExtentZ;
     const bool patchSettingsChanged = adaptivePatchLod != oldAdaptivePatchLod

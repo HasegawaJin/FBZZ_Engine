@@ -356,6 +356,7 @@ bool TryEvaluateBoneBake(AnimatorComponent& animator, const asset::Model& model,
     auto& runtime = animator.boneBake;
     runtime.active = false;
     runtime.fallback = BoneBakeFallback::INVALID_SOURCE;
+    // ベイクを使える入力か (スケルトン・メッシュ・クリップが 1 つか 2 つ) を確かめる。使えなければ理由を記録して通常の経路へ戻す。
     if (!model.skeleton || model.meshes.empty()) {
         return false;
     }
@@ -367,6 +368,7 @@ bool TryEvaluateBoneBake(AnimatorComponent& animator, const asset::Model& model,
         runtime.fallback = BoneBakeFallback::CLIP_COUNT;
         return false;
     }
+    // クリップの重みの合計が 1 であることを確かめる。
     float sum = 0.0f;
     for (const auto& input : clips) {
         if (!input.clip || !std::isfinite(input.weight) || input.weight <= 0.0f) {
@@ -387,6 +389,7 @@ bool TryEvaluateBoneBake(AnimatorComponent& animator, const asset::Model& model,
         runtime.fallback = BoneBakeFallback::CLIP_COUNT;
         return false;
     }
+    // ソースのクリップのベイク結果をキャッシュから引く。ブレンド中なら 2 つ目も引く。
     const int generation = asset::AssetManager::GetAssetGeneration();
     const auto source = FindCachedBoneBake(model, *clips[0].clip, animator.boneBakeSampleRate, generation);
     runtime.bakeStatus = source.status;
@@ -402,6 +405,7 @@ bool TryEvaluateBoneBake(AnimatorComponent& animator, const asset::Model& model,
         }
     }
     asset::BakedBoneFrame frame, targetFrame;
+    // ベイクされた骨のフレームをクリップの時刻から引く。
     // ループ・クランプ・速度は状態機械が適用済みのため、clip.loop や animator.speed を重ねて適用しない。
     if (asset::ResolveBakedBoneFrame(*source.bake, clips[0].ticks / clips[0].clip->ticksPerSecond, 1.0, 0.0, false, frame) != asset::BoneBakeStatus::OK
         || (target.bake && asset::ResolveBakedBoneFrame(*target.bake, clips[1].ticks / clips[1].clip->ticksPerSecond, 1.0, 0.0, false, targetFrame) != asset::BoneBakeStatus::OK)) {
@@ -413,11 +417,13 @@ bool TryEvaluateBoneBake(AnimatorComponent& animator, const asset::Model& model,
         || runtime.source->skeletonFingerprint != source.bake->skeletonFingerprint)) {
         animator.prevBoneMatricesValid = false;
     }
+    // CPU で FK を評価するか、GPU へ任せるかを決める。CPU で評価するときは姿勢の共有を経由する。
     const bool deferCpu = animator.boneBakeMode == static_cast<int>(BoneBakeMode::GPU_POSE_SHARED)
         && !animator.boneBakeRequireCpuBones && runtime.gpuReady && runtime.previousPoseValid
         && runtime.previous.source && runtime.generation == generation
         && runtime.previous.source->skeletonFingerprint == source.bake->skeletonFingerprint
         && animator.boneMatrices.size() == source.bake->bones.size();
+    // CPU で評価するなら、姿勢を計算して共有し、ワークの記録を残す。
     asset::BoneBakeStatus status = asset::BoneBakeStatus::OK;
     if (!deferCpu) {
     AnimationWorkScope bakedWork(AnimationWorkPart::BAKED_FK);

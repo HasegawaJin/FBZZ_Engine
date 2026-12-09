@@ -207,15 +207,18 @@ bool IncludeBounds(const WorldCellBounds& local, const math::Matrix4& world, Sta
 bool BuildWorldHlod(std::span<const WorldHlodSource> sources, const WorldHlodBuildSettings& settings,
     std::vector<WorldHlodGroup>& out, std::string& diagnostic)
 {
+    // セル格子と上限の設定を検査する。
     if (!ValidateWorldCellGrid(settings.grid, diagnostic)) {
         return false;
     }
     if (settings.maxGroups == 0 || settings.maxInstances == 0) {
         return Fail(diagnostic, "HLOD group and instance budgets must be positive");
     }
+    // 配置を (セル・レイヤー・影・メッシュ構成) ごとのグループへ振り分けるための状態を用意する。
     std::map<GroupKey, StagedGroup> groups;
     std::set<std::string> sourceKeys;
     uint64_t total = 0;
+    // HLOD の対象のソースごとに、キーの重複・メッシュ構成・所有者の姿勢・範囲を検査する。
     for (const auto& source : sources) {
         if (!source.includeHlod) {
             continue;
@@ -234,6 +237,7 @@ bool BuildWorldHlod(std::span<const WorldHlodSource> sources, const WorldHlodBui
         if (source.hasLocalBounds && !ValidBounds(source.localBounds)) {
             return Fail(diagnostic, "HLOD source bounds are invalid");
         }
+        // 有効な配置を 1 つずつワールド変換し、属するセルを求めて、セル原点を基準にした姿勢へ直す。
         std::set<uint32_t> ids;
         for (const auto& placement : source.placements) {
             if (!placement.active) {
@@ -269,6 +273,7 @@ bool BuildWorldHlod(std::span<const WorldHlodSource> sources, const WorldHlodBui
             if (!Decompose(relative, proxyPlacement)) {
                 return Fail(diagnostic, "HLOD composed transform cannot be represented by a positive-scale TRS");
             }
+            // 同じセル・レイヤー・影設定・メッシュ構成のグループへ配置を足し、グループの範囲を広げる。
             GroupKey key{cell, source.layer, source.castShadows, parts};
             auto found = groups.find(key);
             if (found == groups.end()) {
@@ -295,6 +300,7 @@ bool BuildWorldHlod(std::span<const WorldHlodSource> sources, const WorldHlodBui
             group.placements.push_back({proxyPlacement, {source.sourceKey, placement.id}});
         }
     }
+    // グループごとに配置を決まった順へ並べ、プロキシのインスタンス集合へ登録する。
     std::vector<WorldHlodGroup> result;
     result.reserve(groups.size());
     const std::array<float, 1> heights{0.0f};
@@ -328,6 +334,7 @@ bool BuildWorldHlod(std::span<const WorldHlodSource> sources, const WorldHlodBui
         }
         result.push_back(std::move(group));
     }
+    // 全グループが揃ったら結果を確定する。
     out = std::move(result);
     diagnostic.clear();
     return true;

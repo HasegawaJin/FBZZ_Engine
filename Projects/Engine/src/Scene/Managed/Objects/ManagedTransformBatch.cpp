@@ -414,6 +414,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunPose(GameObject& target,
     }
     const bool worldRotationWrite = request.op == ManagedBridgeOp::TRANSFORM_WRITE_WORLD_ROTATION;
     if (request.op == ManagedBridgeOp::TRANSFORM_WRITE_LOCAL_ROTATION || worldRotationWrite) {
+        // 回転が有限かを確かめて正規化し、ワールド回転なら親の回転を打ち消してローカルへ直す。
         math::Quaternion rotation{request.x, request.y, request.z, request.w};
         if (!FiniteNormalization(rotation)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -436,6 +437,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunPose(GameObject& target,
                 rotation = rotation.Normalized();
             }
         }
+        // ローカルの回転・拡大を書いて、サブツリーへ同期する。
         transform->rotation = rotation;
     } else if (request.op == ManagedBridgeOp::TRANSFORM_WRITE_LOCAL_SCALE) {
         transform->scale = value;
@@ -443,6 +445,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunPose(GameObject& target,
         if (!Synchronize(target, true)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
+        // 回転の加算は、加算後の値を結果へ返す。
         if (request.op == ManagedBridgeOp::TRANSFORM_ROTATE) {
             // 回転軸は親のローカル空間、角度は度単位。現在のローカル回転へ左から掛ける (新しい回転 = delta * 現在の回転)。
             const math::Quaternion delta = math::Quaternion::FromAxisAngle(value.Normalized(), request.w * math::DEG2RAD);
@@ -492,6 +495,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunAggregate(Scene& scene, const Mana
     std::span<const char> input, std::span<char> output, ManagedBridgeReply& reply,
     ObjectResolver resolver, void* resolverState, bool publish)
 {
+    // 応答を初期化し、op・入力と出力のサイズを検査する。
     reply.index = 0;
     reply.flags = 0;
     reply.outputBytes = 0;
@@ -517,6 +521,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunAggregate(Scene& scene, const Mana
         return ManagedBridgeStatus::BUFFER_TOO_SMALL;
     }
 
+    // 行ごとにオブジェクトのトークンと寿命を解決する。別のシーンのものは拒否し、失効したものは EXPIRED にする。
     m_entries.resize(request.index);
     const uint64_t lifetime = scene.GetRenderSceneGeneration();
     uint32_t applied = 0;
@@ -568,6 +573,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunAggregate(Scene& scene, const Mana
         }
     }
 
+    // 書き込んだ分があれば、ワールド変換の更新を依頼する。
     if (!read && applied) {
         if (CanStageIndependentRoots(scene)) {
             if (!StageIndependentRoots(translate, displacement)) {
@@ -589,6 +595,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunAggregate(Scene& scene, const Mana
         }
     }
 
+    // 成功が確定してから出力へ書く。
     // output の借用領域へは成功が確定してから書く。失効 slot の位置はゼロのまま残す。
     for (uint32_t i = 0; i < request.index && outputStride; ++i) {
         const Entry& entry = m_entries[i];

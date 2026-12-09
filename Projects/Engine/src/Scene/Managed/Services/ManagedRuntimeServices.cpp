@@ -99,12 +99,14 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
     const ManagedBridgeRequest& request, int64_t integer, std::span<const float> p,
     std::span<const std::string> t, ManagedServiceResult& result)
 {
+    // 読み取りか書き込みかを判定し、op ごとのサービスへ振り分ける。
     const bool read = request.flags == 1;
     if (request.flags > 1) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     ManagedServiceResult output;
     switch (request.op) {
+    // Application: 終了要求・フレーム情報・実行環境の問い合わせ。
     case ManagedBridgeOp::SERVICE_APPLICATION: {
         // 宣言された selector だけを受け付け、読み取りか書き込みかは属性表と一致しなければならない。
         const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
@@ -144,6 +146,7 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
         }
         break;
     }
+    // Scene: シーンの読み込みと遷移、現在のシーン情報。
     case ManagedBridgeOp::SERVICE_SCENE: {
         // 宣言された selector だけを受け付け、読み取りか書き込みかは属性表と一致しなければならない。
         const ManagedSelectorInfo* sceneInfo = FindManagedSelector(request.op, request.index);
@@ -187,6 +190,7 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
         }
         break;
     }
+    // Cursor: カーソルの表示・ロック・位置の読み書き。
     case ManagedBridgeOp::SERVICE_CURSOR: {
         // 宣言された selector だけを受け付け、読み取りか書き込みかは属性表と一致しなければならない。
         const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
@@ -287,10 +291,12 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
             return selectorStatus;
         }
         const auto selector = static_cast<LightSelector>(request.index);
+        // 読み取り: 色・種類・強度・範囲・スポット角・有効状態。
         if (read) {
             if (!p.empty() || integer) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
+            // ライトの値を読み取る。
             switch (selector) {
             case LightSelector::GET_COLOR:
                 output.values = {light->color.x, light->color.y, light->color.z};
@@ -317,6 +323,7 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
                 return ManagedBridgeStatus::UNSUPPORTED;
             }
         } else {
+            // ライトの値を書き込む。
             switch (selector) {
             case LightSelector::SET_COLOR:
                 if (integer || p.size() != 3 || !std::all_of(p.begin(), p.end(), Nonnegative)) {
@@ -362,6 +369,7 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
     }
     // Particle: 基本の再生操作 (selector 0〜12)。13 以降の設定は RunParticleServices が扱う。書き込みは契約の属性表で Play 中だけ。
     case ManagedBridgeOp::SERVICE_PARTICLE: {
+        // Particle の基本操作: 対象と selector を検査する。
         constexpr auto kind = static_cast<uint32_t>(ManagedNativeComponentKind::PARTICLE_SYSTEM);
         auto* particle = target.GetComponent<ParticleEmitter>();
         if (!particle || ManagedObjectControls::IsPendingComponentRemoval(target, kind)) {
@@ -375,6 +383,7 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
             return selectorStatus;
         }
         const auto selector = static_cast<ParticleSelector>(request.index);
+        // 読み取り: 有効状態・再生中か・粒子数・放出レート・寿命・再生時間。
         if (read) {
             if (!p.empty() || integer) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -402,6 +411,7 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
                 return ManagedBridgeStatus::UNSUPPORTED;
             }
         } else {
+            // 書き込み: 再生・停止・有効化・バースト・クリア・放出レートの設定。
             switch (selector) {
             case ParticleSelector::PLAY:
             case ParticleSelector::STOP:

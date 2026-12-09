@@ -79,6 +79,7 @@ void ParticleEmitterSettings::Reflect(IReflector& r)
     randomSeed = static_cast<uint32_t>(seed < 1 ? 1 : seed);
     r.Field("materialPath", materialPath);
     r.Field("meshParticlePath", meshParticlePath);
+    // 発生形状と、そのサイズ・メッシュの指定。
     int shapeValue = static_cast<int>(shape);
     r.Field("shape", shapeValue);
     shapeValue = shapeValue < 0 ? 0 : (shapeValue > 4 ? 4 : shapeValue);
@@ -93,6 +94,7 @@ void ParticleEmitterSettings::Reflect(IReflector& r)
     r.Field("meshShapeFollowSkinnedAnimation", meshShapeFollowSkinnedAnimation);
     r.Field("meshShapeNormalVelocity", meshShapeNormalVelocity);
 
+    // 並べ替え・シミュレーション方式・描画方式を、範囲内へ丸めて読み書きする。
     int sortValue = static_cast<int>(sortMode);
     r.Field("sortMode", sortValue);
     sortValue = sortValue < 0 ? 0 : (sortValue > 1 ? 1 : sortValue);
@@ -109,6 +111,7 @@ void ParticleEmitterSettings::Reflect(IReflector& r)
     int renderModeValue = static_cast<int>(renderMode);
     r.Field("renderMode", renderModeValue);
     renderMode = static_cast<ParticleRenderMode>(renderModeValue < 0 ? 0 : (renderModeValue > 3 ? 3 : renderModeValue));
+    // 伸びる描画、サイズ・色の曲線、回転、プリウォームなど見た目の設定。
     r.Field("stretchedVelocityScale", stretchedVelocityScale);
     r.Field("stretchedLengthScale", stretchedLengthScale);
     r.Field("sizeCurvePower", sizeCurvePower);
@@ -129,6 +132,7 @@ void ParticleEmitterSettings::Reflect(IReflector& r)
     r.Field("gradientColorSpace", gradientColorSpaceValue);
     colorGradient.colorSpace = static_cast<ParticleColorSpace>(
         gradientColorSpaceValue < 0 ? 0 : (gradientColorSpaceValue > 2 ? 2 : gradientColorSpaceValue));
+    // カリング・LOD・フローフィールドの受け取り設定。
     r.Field("cullingEnabled", culling.cullingEnabled);
     r.Field("cullingBoundsPadding", culling.cullingBoundsPadding);
     r.Field("lodEnabled", culling.lodEnabled);
@@ -161,6 +165,7 @@ void ParticleEmitterSettings::Reflect(IReflector& r)
 
     // 衝突
     int collisionModeValue = static_cast<int>(collisionMode);
+    // 衝突の設定。
     r.Field("collisionMode", collisionModeValue);
     collisionMode = static_cast<ParticleCollisionMode>(std::clamp(collisionModeValue, 0, 3));
     int collisionResponseValue = static_cast<int>(collisionResponse);
@@ -176,6 +181,7 @@ void ParticleEmitterSettings::Reflect(IReflector& r)
     collisionLayerMask = static_cast<uint32_t>(collisionLayersValue);
 
     // 黒体放射
+    // 黒体放射、トレイル、パーティクルライトの設定。
     r.Field("blackbodyEnabled", blackbodyEnabled);
     r.Field("blackbodyReferenceTemperature", blackbodyReferenceTemperature);
     r.Field("blackbodyIntensity", blackbodyIntensity);
@@ -202,6 +208,7 @@ void ParticleEmitterSettings::Reflect(IReflector& r)
     r.Field("lightFadeWithAlpha", light.lightFadeWithAlpha);
 
     // サブエミッター (scopeRoot はランタイム専用なので出さない)
+    // サブエミッターの設定。
     r.Field("birthSubEmitter", birthSubEmitter);
     r.Field("deathSubEmitter", deathSubEmitter);
     r.Field("collisionSubEmitter", collisionSubEmitter);
@@ -210,6 +217,7 @@ void ParticleEmitterSettings::Reflect(IReflector& r)
 
     // カーブとグラデーション。IReflector は専用の仮想関数を持っているので、
     // コーデックの手書きと同じ形をそのまま表現できる。
+    // 寿命・速度に応じたカーブとグラデーション。
     r.BeginField("sizeCurve", "Size over Lifetime");
     r.Field("sizeCurve", sizeCurve);
     r.EndField();

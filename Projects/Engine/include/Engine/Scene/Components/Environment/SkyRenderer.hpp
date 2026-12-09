@@ -12,18 +12,19 @@
 
 namespace fbzz::scene {
 
+/// @brief 大気散乱で空を描く設定。Rayleigh・Mie 散乱と太陽・夜の明るさを持つ。
 struct SkyRenderer {
     /// @brief Rayleigh 散乱係数 [m⁻¹]。波長ごとに異なり、空が青い理由となる。
     /// @note 既定値は地球の標準大気に基づく近似値。
     math::Vector3 rayleighScattering = { 5.8e-3f, 13.5e-3f, 33.1e-3f };
-    float         mieScattering      = 21.0e-4f;
+    float         mieScattering      = 21.0e-4f; ///< Mie 散乱係数 [m⁻¹]。波長によらず、太陽の周りのかすみを作る。
     float         skyScatterIntensity = 20.0f; ///< 大気散乱そのものの明るさ。太陽ディスクの明るさは SunMoonRenderer::sunDiskIntensity が別に持つ。
     float         planetRadius       = 6371.0f; ///< シェーダーは km 単位の半径を使う。地球以外のスケールでも空を調整できるよう Scene に保持する。
-    float         atmosphereRadius   = 6471.0f;
+    float         atmosphereRadius   = 6471.0f; ///< 大気の外縁の半径 [km]。planetRadius との差が大気の厚み。
     /// @brief Henyey-Greenstein 位相関数の非対称パラメーター (0=等方散乱, 1=完全前方散乱)。
     /// @note 既定 0.76 は大気中のエアロゾルに典型的な値で、太陽周辺のグローを再現する。
     float         mieG               = 0.76f;
-    bool          enabled            = true;
+    bool          enabled            = true; ///< 空の描画を使うか。
 
     /// @name 昼夜カーブ
     /// @{
@@ -51,16 +52,16 @@ struct SkyRenderer {
     /// @note irradiance キューブマップ (DIFFUSE_RADIANCE_LIMIT=4 でクランプ) を経て環境光になる。
     /// @note 低すぎると太陽の直接光がこの環境光に埋もれる。
     float         dayIntensity    = 4.0f;
-    float         sunsetIntensity = 2.0f;
-    float         nightIntensity  = 0.3f;
+    float         sunsetIntensity = 2.0f; ///< 夕方の太陽光の明るさ。
+    float         nightIntensity  = 0.3f; ///< 夜の月光の明るさ。
 
     /// @name 空の見た目の明るさ (地表ライティングとは独立)
     /// @{
     /// @note ground lighting と別軸に分離し、LightConstants.skyDimmer 経由で Skydome / SunMoon /
     /// @note VolumetricCloud / VolumetricLight / エアリアルパースへ渡す。
     float         skyDayBrightness    = 1.5f;
-    float         skySunsetBrightness = 1.0f;
-    float         skyNightBrightness  = 0.1f;
+    float         skySunsetBrightness = 1.0f; ///< 夕方の空の明るさ。
+    float         skyNightBrightness  = 0.1f; ///< 夜の空の明るさ。
     /// @}
 
     /// @name 雲シャドウ (Phase C: CloudShadow)
@@ -91,8 +92,8 @@ struct SkyRenderer {
             FieldSpec{}.Label("Mie Scattering").Step(0.0001f).Range(0.0f, 1.0f));
         SpecField(r, "skyScatterIntensity", skyScatterIntensity,
             FieldSpec{}.Label("Sky Scatter Intensity").Step(0.1f).Range(0.0f, 1000.0f)
-                .Tip("大気散乱そのものの明るさ。太陽ディスクの明るさは\n"
-                     "Sun Moon Renderer の Sun Disk Intensity です。"));
+                .Tip("Brightness of the atmospheric scattering itself. The brightness of the sun disk is\n"
+                     "Sun Disk Intensity of the Sun Moon Renderer."));
         SpecField(r, "planetRadius", planetRadius,
             FieldSpec{}.Label("Planet Radius").Step(1.0f).Range(1.0f, 100000.0f));
         SpecField(r, "atmosphereRadius", atmosphereRadius,
@@ -103,25 +104,25 @@ struct SkyRenderer {
         SpecField(r, "dayNightEnabled", dayNightEnabled, FieldSpec{}.Label("Day Night Enabled"));
         if (dayNightEnabled) {
             // DayNight 有効時の Color / Intensity は空が上書きし、ライトは向きだけを指定する。
-            r.Remark("太陽の向きは Directional Light の Transform。\n"
-                   "有効な間、そのライトの Color / Intensity はここが決めます。");
+            r.Remark("The sun direction is the Transform of the Directional Light.\n"
+                   "While enabled, this component decides that light's Color / Intensity.");
         }
         const bool dayNight = dayNightEnabled;
         SpecField(r, "dayAltitude", dayAltitude,
             FieldSpec{}.Label("Day Altitude").Step(0.5f).Range(0.1f, 90.0f).Decimals(1).Unit("\xc2\xb0")
                 .VisibleIf(dayNight)
-                .Tip("太陽がこの高度まで昇ると完全な昼になります。\n"
-                     "地平線 (0°) からここまでが夕方の帯です。"));
+                .Tip("Once the sun rises to this altitude, it is full day.\n"
+                     "The band from the horizon (0°) up to here is evening."));
         SpecField(r, "nightAltitude", nightAltitude,
             FieldSpec{}.Label("Night Altitude").Step(0.5f).Range(0.1f, 90.0f).Format("-%.1f\xc2\xb0")
                 .VisibleIf(dayNight)
-                .Tip("太陽が地平線からこの角度だけ沈むと完全な夜になります。\n"
-                     "地平線 (0°) からここまでが薄明の帯です。"));
+                .Tip("Once the sun sinks below the horizon by this angle, it is full night.\n"
+                     "The band from the horizon (0°) down to here is twilight."));
         SpecField(r, "dayColor", dayColor, FieldSpec{}.Label("Day Color").AsColor().VisibleIf(dayNight));
         SpecField(r, "sunsetColor", sunsetColor,
             FieldSpec{}.Label("Sunset Color").AsColor().VisibleIf(dayNight)
-                .Tip("太陽高度がちょうど 0° のときの色。\n"
-                     "夕方を作るには Directional Light を水平へ向けます。"));
+                .Tip("Color when the sun altitude is exactly 0°.\n"
+                     "To make an evening, point the Directional Light toward the horizon."));
         SpecField(r, "nightColor", nightColor, FieldSpec{}.Label("Night Color").AsColor().VisibleIf(dayNight));
         // Intensity=1 は白い拡散面が albedo の明るさになる単位 (LIGHT_UNIT_SCALE)。
         SpecField(r, "dayIntensity", dayIntensity,

@@ -29,6 +29,7 @@ namespace {
 bool HasWidgetFor(GameObject& target, UISelector selector)
 {
     switch (selector) {
+    // Button の selector。
     case UISelector::WAS_CLICKED:
     case UISelector::WAS_HOVER_ENTER:
     case UISelector::WAS_HOVER_EXIT:
@@ -38,6 +39,7 @@ bool HasWidgetFor(GameObject& target, UISelector selector)
     case UISelector::GET_BUTTON_PHASE:
     case UISelector::SET_BUTTON_INTERACTABLE:
         return target.GetComponent<UIButton>() != nullptr;
+    // Image の selector。
     case UISelector::IS_IMAGE_ENABLED:
     case UISelector::GET_IMAGE_FILL_AMOUNT:
     case UISelector::GET_IMAGE_COLOR:
@@ -47,6 +49,7 @@ bool HasWidgetFor(GameObject& target, UISelector selector)
     case UISelector::SET_IMAGE_FILL_AMOUNT:
     case UISelector::SET_IMAGE_ENABLED:
         return target.GetComponent<UIImage>() != nullptr;
+    // Text の selector。
     case UISelector::IS_TEXT_ENABLED:
     case UISelector::GET_TEXT:
     case UISelector::GET_TEXT_COLOR:
@@ -57,28 +60,33 @@ bool HasWidgetFor(GameObject& target, UISelector selector)
     case UISelector::GET_VISIBLE_CHARACTERS:
     case UISelector::GET_CHARACTER_COUNT:
         return target.GetComponent<UIText>() != nullptr;
+    // Canvas の selector。
     case UISelector::SET_CANVAS_SORT_ORDER:
     case UISelector::GET_CANVAS_DEPTH_MODE:
     case UISelector::SET_CANVAS_DEPTH_MODE:
     case UISelector::GET_CANVAS_SURFACE_OFFSET:
     case UISelector::SET_CANVAS_SURFACE_OFFSET:
         return target.GetComponent<UICanvas>() != nullptr;
+    // Slider の selector。
     case UISelector::GET_SLIDER_VALUE:
     case UISelector::SET_SLIDER_VALUE:
     case UISelector::WAS_SLIDER_CHANGED:
     case UISelector::SET_SLIDER_RANGE:
     case UISelector::SET_SLIDER_INTERACTABLE:
         return target.GetComponent<UISlider>() != nullptr;
+    // Toggle の selector。
     case UISelector::IS_TOGGLE_ON:
     case UISelector::SET_TOGGLE_ON:
     case UISelector::WAS_TOGGLE_CHANGED:
     case UISelector::SET_TOGGLE_INTERACTABLE:
         return target.GetComponent<UIToggle>() != nullptr;
+    // ScrollView の selector。
     case UISelector::GET_SCROLL_POSITION:
     case UISelector::SET_SCROLL_POSITION:
     case UISelector::SET_SCROLL_CONTENT_SIZE:
     case UISelector::WAS_SCROLL_CHANGED:
         return target.GetComponent<UIScrollView>() != nullptr;
+    // InputField の selector。
     case UISelector::GET_FIELD_TEXT:
     case UISelector::SET_FIELD_TEXT:
     case UISelector::WAS_FIELD_CHANGED:
@@ -86,20 +94,24 @@ bool HasWidgetFor(GameObject& target, UISelector selector)
     case UISelector::IS_FIELD_FOCUSED:
     case UISelector::SET_FIELD_FOCUSED:
         return target.GetComponent<UIInputField>() != nullptr;
+    // CanvasGroup の selector。
     case UISelector::GET_GROUP_ALPHA:
     case UISelector::SET_GROUP_ALPHA:
     case UISelector::SET_GROUP_INTERACTABLE:
     case UISelector::SET_GROUP_BLOCKS_RAYCASTS:
         return target.GetComponent<UICanvasGroup>() != nullptr;
+    // ドラッグ元の selector。
     case UISelector::IS_DRAGGING:
     case UISelector::WAS_DROPPED:
     case UISelector::GET_DROP_TARGET:
         return target.GetComponent<UIDragSource>() != nullptr;
+    // ドロップ先の selector。
     case UISelector::WAS_RECEIVED:
     case UISelector::GET_RECEIVED_FROM:
     case UISelector::GET_RECEIVED_PAYLOAD:
     case UISelector::IS_DROP_HOVERED:
         return target.GetComponent<UIDropTarget>() != nullptr;
+    // どの widget にも結び付かない selector は、どれかの widget が付いていれば通す。
     default:
         return target.GetComponent<UIButton>() || target.GetComponent<UIImage>() || target.GetComponent<UIText>()
             || target.GetComponent<UICanvas>() || target.GetComponent<UISlider>() || target.GetComponent<UIToggle>()
@@ -221,6 +233,7 @@ bool IsAnyWidgetPendingRemoval(GameObject& target, std::initializer_list<Managed
 ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const ManagedBridgeRequest& request,
     const ManagedServiceArguments& arguments, ManagedServiceResult& output)
 {
+    // 引数を取り出し、selector に対応する widget が対象に付いていなければ NOT_FOUND を返す。
     const auto& values = arguments.values;
     const auto& text = arguments.text;
     const int64_t integer = arguments.integer;
@@ -229,6 +242,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         return ManagedBridgeStatus::NOT_FOUND;
     }
     switch (selector) {
+    // Button・Image・Text・ポインターの状態を 1 つの整数で返す問い合わせ。
     case UISelector::WAS_CLICKED: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -306,6 +320,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).GetButtonPhase());
         break;
     }
+    // Canvas 上のマウス位置、Image と Text の色や値、フォーカスを返す問い合わせ。
     case UISelector::GET_CANVAS_MOUSE_POSITION: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -351,6 +366,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         output.object = ScriptProxyFor<ScriptUIProxy>(view).GetFocus();
         break;
     }
+    // Button・Image・Text・Canvas の基本設定を書き換える。
     case UISelector::SET_BUTTON_INTERACTABLE: {
         if (request.flags != 0u || !values.empty() || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -398,6 +414,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         ScriptProxyFor<ScriptUIProxy>(view).SetCanvasSortOrder(static_cast<int>(integer));
         break;
     }
+    // ポインター入力の上書きと解除。
     case UISelector::SET_POINTER: {
         if (request.flags != 0u || values.size() != 2 || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -418,6 +435,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         ScriptProxyFor<ScriptUIProxy>(view).ClearPointer();
         break;
     }
+    // Image と Text の表示を書き換える。
     case UISelector::SET_IMAGE_SPRITE_RECT: {
         if (!MatchesServiceArguments(request, arguments, 0u, 6, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -465,6 +483,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         ScriptProxyFor<ScriptUIProxy>(view).SetTextEnabled(&target, integer != 0);
         break;
     }
+    // Slider の値・範囲・操作可否。
     case UISelector::GET_SLIDER_VALUE: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -506,6 +525,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         ScriptProxyFor<ScriptUIProxy>(view).SetSliderInteractable(&target, integer != 0);
         break;
     }
+    // Toggle の状態と操作可否。
     case UISelector::IS_TOGGLE_ON: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -546,6 +566,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         ScriptProxyFor<ScriptUIProxy>(view).SetToggleInteractable(&target, integer != 0);
         break;
     }
+    // ScrollView のスクロール位置と内容の大きさ。
     case UISelector::GET_SCROLL_POSITION: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -575,6 +596,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasScrollChanged(&target));
         break;
     }
+    // InputField の文字列・確定・フォーカス。
     case UISelector::GET_FIELD_TEXT: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -623,6 +645,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         ScriptProxyFor<ScriptUIProxy>(view).SetFieldFocused(&target, integer != 0);
         break;
     }
+    // CanvasGroup の透明度・操作可否・レイキャスト遮断。
     case UISelector::GET_GROUP_ALPHA: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -663,6 +686,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         ScriptProxyFor<ScriptUIProxy>(view).SetGroupBlocksRaycasts(&target, integer != 0);
         break;
     }
+    // キーボード・パッドのフォーカス操作。
     case UISelector::SET_FOCUS: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -684,6 +708,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         ScriptProxyFor<ScriptUIProxy>(view).ClearFocus(&target);
         break;
     }
+    // ドラッグ元の状態。
     case UISelector::IS_DRAGGING: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -705,6 +730,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         output.object = ScriptProxyFor<ScriptUIProxy>(view).GetDropTarget(&target);
         break;
     }
+    // ドロップ先が受け取った内容と、ドロップ中の強調状態。
     case UISelector::WAS_RECEIVED: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -733,6 +759,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsDropHovered(&target));
         break;
     }
+    // Text の表示文字数 (タイプライター表示)。
     case UISelector::SET_VISIBLE_CHARACTERS: {
         if (request.flags != 0u || !values.empty() || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -760,6 +787,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).GetCharacterCount(&target));
         break;
     }
+    // Image と Text へのマテリアル上書きの設定・解除・確認。
     case UISelector::SET_MATERIAL: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -823,6 +851,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).HasMaterialOverride(&target, text[0]));
         break;
     }
+    // 子の検索と Canvas の寸法・深度モード・表面オフセット。
     case UISelector::FIND_CHILD: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -884,10 +913,12 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
 bool IsManagedUiServicePendingRemoval(Scene& scene, GameObject& target, uint32_t selectorNumber)
 {
     const auto selector = static_cast<UISelector>(selectorNumber);
+    // 1 種類の widget だけを操作する selector は、その Component の削除予約だけを見る。
     const uint32_t kind = SingleWidgetKind(selector);
     if (kind) {
         return ManagedObjectControls::IsPendingComponentRemoval(target, kind);
     }
+    // 複数の widget にまたがる selector は、対象になり得る widget のどれかが削除予約中かを見る。
     switch (selector) {
     case UISelector::SET_MATERIAL:
     case UISelector::SET_MATERIAL_FLOAT:

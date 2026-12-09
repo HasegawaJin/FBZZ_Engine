@@ -9,14 +9,15 @@
 
 namespace fbzz::scene {
 
+/// @brief 太陽と月のディスクと星を描く設定。大気散乱は SkyRenderer が担う。
 struct SunMoonRenderer {
     bool          enabled      = true; ///< 大気散乱 (SkyRenderer) と発光ディスクを分ける設計。空色・IBL・雲と太陽/月の責務を独立させる。
-    bool          sunEnabled   = true;
+    bool          sunEnabled   = true; ///< 太陽のディスクを描くか。
     float         sunDiskIntensity = 20.0f; ///< 太陽ディスクの明るさ。空の大気散乱の明るさは SkyRenderer::skyScatterIntensity が別に持つ。
-    bool          moonEnabled  = false;
-    float         moonSize     = 1.0f;
-    float         moonBrightness = 0.6f;
-    math::Vector3 moonColor    = { 0.85f, 0.9f, 1.0f };
+    bool          moonEnabled  = false; ///< 月を描くか。
+    float         moonSize     = 1.0f; ///< 月の見かけの大きさの倍率。
+    float         moonBrightness = 0.6f; ///< 月の明るさ。
+    math::Vector3 moonColor    = { 0.85f, 0.9f, 1.0f }; ///< 月の色 (線形 RGB)。
     float         starBrightness = 0.0f; ///< 夜空の星の輝度倍率。0 は星を描かない。
 
     /// @brief コンポーネントの表示名を返す。
@@ -31,8 +32,8 @@ struct SunMoonRenderer {
         SpecField(r, "sunEnabled", sunEnabled, FieldSpec{}.Label("Sun Enabled"));
         SpecField(r, "sunDiskIntensity", sunDiskIntensity,
             FieldSpec{}.Label("Sun Disk Intensity").Step(0.1f).Range(0.0f, 1000.0f).VisibleIf(sunEnabled)
-                .Tip("太陽ディスクの明るさ。空そのものの明るさは\n"
-                     "Sky Renderer の Sky Scatter Intensity です。"));
+                .Tip("Brightness of the sun disk. The brightness of the sky itself is\n"
+                     "Sky Scatter Intensity of the Sky Renderer."));
         r.Section("Moon");
         SpecField(r, "moonEnabled", moonEnabled, FieldSpec{}.Label("Moon Enabled"));
         SpecField(r, "moonSize", moonSize,

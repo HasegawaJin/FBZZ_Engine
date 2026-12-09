@@ -36,6 +36,7 @@ enum class CharacterGroundingMode {
     ForcedAirborne,
 };
 
+/// @brief 剛体を歩行・接地・ジャンプの状態で動かすキャラクターコントローラー。
 struct CharacterControllerComponent {
     bool enabled = true; ///< このコントローラーを歩行・接地状態の更新対象にする。
 
@@ -235,6 +236,8 @@ struct CharacterControllerComponent {
         }
     }
 
+    /// @brief 接地を強制する。自動の判定を使わず、接地中として扱う。
+    /// @param[in] normal 接地面の法線。長さ 0 なら上向きにする。
     void ForceGrounded(const math::Vector3& normal = math::Vector3::UP)
     {
         groundingMode = CharacterGroundingMode::ForcedGrounded;
@@ -243,12 +246,14 @@ struct CharacterControllerComponent {
             ? normal.Normalized() : math::Vector3::UP;
     }
 
+    /// @brief 空中を強制する。自動の判定を使わず、接地していないものとして扱う。
     void ForceAirborne()
     {
         SetGroundingMode(CharacterGroundingMode::ForcedAirborne);
         groundNormal = math::Vector3::UP;
     }
 
+    /// @brief 接地を接触から自動で判定する状態へ戻す。
     void UseAutomaticGrounding()
     {
         groundingMode = CharacterGroundingMode::Automatic;
@@ -266,6 +271,9 @@ struct CharacterControllerComponent {
         rb->SetVelocity(current);
     }
 
+    /// @brief 水平 (X、Z) の速度へ加算する。Y 速度は変えない。
+    /// @param[in,out] rb 速度を変える剛体。静的な剛体や null なら何もしない。
+    /// @param[in] velocity 加える水平の速度 [m/s]。
     void AddHorizontalVelocity(physics::RigidBody* rb, const math::Vector3& velocity) const
     {
         if (!enabled || !rb || rb->IsStatic()) {
@@ -327,11 +335,17 @@ struct CharacterControllerComponent {
         rb->SetVelocity(current);
     }
 
+    /// @brief 剛体の速度を返す。
+    /// @param[in] rb 対象の剛体。
+    /// @return ワールド空間の速度 [m/s]。
     [[nodiscard]] math::Vector3 GetVelocity(const physics::RigidBody* rb) const
     {
         return rb ? rb->GetVelocity() : math::Vector3::ZERO;
     }
 
+    /// @brief 剛体の水平 (X、Z) の速度を返す。
+    /// @param[in] rb 対象の剛体。
+    /// @return Y を 0 にした速度 [m/s]。
     [[nodiscard]] math::Vector3 GetHorizontalVelocity(const physics::RigidBody* rb) const
     {
         math::Vector3 velocity = GetVelocity(rb);
@@ -367,11 +381,14 @@ private:
     float m_intentionalJumpTimer = 0.0f; ///< 入力によるジャンプを検出してからの経過時間（秒）。
     math::Vector3 m_blockingContactNormal = math::Vector3::ZERO; ///< 直近で移動を妨げた接触面のワールド法線。
 
+    /// @brief 地面との接触が有効か返す。接触を無視するタイマーが残っている間は false。
     bool HasGroundContact() const
     {
         return m_hasGroundContact && m_ignoreGroundTimer <= 0.0f;
     }
 
+    /// @brief 接触・妨害・地面無視のタイマーを進める。
+    /// @param[in] dt 経過時間 [s]。
     void UpdateTimers(float dt)
     {
         m_groundContactTimer -= dt;

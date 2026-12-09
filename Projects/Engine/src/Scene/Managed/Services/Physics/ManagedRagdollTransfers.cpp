@@ -56,6 +56,7 @@ bool ManagedRagdollTransfers::Handles(const ManagedBridgeRequest& request)
 ManagedBridgeStatus ManagedRagdollTransfers::Run(Scene& scene, GameObject& target, const ManagedBridgeRequest& request,
     int64_t integer, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result, bool fixedUpdate)
 {
+    // この要求が Ragdoll の転送用 selector かを確かめる。
     if (!Handles(request)) {
         return ManagedBridgeStatus::UNSUPPORTED;
     }
@@ -71,6 +72,7 @@ ManagedBridgeStatus ManagedRagdollTransfers::Run(Scene& scene, GameObject& targe
     if (!row || ManagedObjectControls::IsPendingComponentRemoval(target, static_cast<uint32_t>(ManagedNativeComponentKind::RAGDOLL))) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
+    // BEGIN_ROOT_TRANSFER: 転送の記録を作る。
     if (selector == RagdollSelector::BEGIN_ROOT_TRANSFER) {
         uint64_t count = 0;
         if (integer < 0 || integer > INT32_MAX || values.size() != 1 || (values[0] != 0 && values[0] != 1) || text.size() != 1 || !util::ParseInteger(text[0], count)
@@ -91,6 +93,7 @@ ManagedBridgeStatus ManagedRagdollTransfers::Run(Scene& scene, GameObject& targe
         result.integer = static_cast<int64_t>(token);
         return ManagedBridgeStatus::OK;
     }
+    // BEGIN 以外は、記録を探して呼び出し元と Component の寿命が一致することを確かめる。
     if (integer <= 0) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
@@ -110,6 +113,7 @@ ManagedBridgeStatus ManagedRagdollTransfers::Run(Scene& scene, GameObject& targe
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
     const auto invalid = [&]() { m_impl->records.erase(found); return ManagedBridgeStatus::INVALID_ARGUMENT; };
+    // ABORT_ROOT_TRANSFER: 記録を破棄する。
     if (selector == RagdollSelector::ABORT_ROOT_TRANSFER) {
         if (!values.empty() || !text.empty()) {
             return invalid();
@@ -118,6 +122,7 @@ ManagedBridgeStatus ManagedRagdollTransfers::Run(Scene& scene, GameObject& targe
         result = {};
         return ManagedBridgeStatus::OK;
     }
+    // APPEND_ROOT_NAME_CHUNK: 根の骨の名前をチャンク単位で追加する。
     if (selector == RagdollSelector::APPEND_ROOT_NAME_CHUNK) {
         uint64_t index = 0, offset = 0;
         if (values.size() != 1 || (values[0] != 0 && values[0] != 1) || text.size() != 3 || !util::ParseInteger(text[0], index) || !util::ParseInteger(text[1], offset)
@@ -134,6 +139,7 @@ ManagedBridgeStatus ManagedRagdollTransfers::Run(Scene& scene, GameObject& targe
         result.integer = static_cast<int64_t>(record.names.size());
         return ManagedBridgeStatus::OK;
     }
+    // COMMIT_ROOT_TRANSFER: 集めた名前を、除外または追加の根の骨として Component へ反映する。
     if (selector != RagdollSelector::COMMIT_ROOT_TRANSFER || !values.empty() || !text.empty() || record.names.size() != record.expected || !record.pendingName.empty()) {
         return invalid();
     }

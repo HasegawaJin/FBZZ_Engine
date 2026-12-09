@@ -24,6 +24,7 @@ enum class VFXLineMode : int { Lightning = 0, Beam = 1 };
 /// @note Inspector と生成メニューが使う出発点。値は ApplyVFXLinePreset (VFXLineGeometry.hpp) が入れる。
 enum class VFXLinePreset : int { Lightning = 0, ElectricArc, Laser, EnergyBeam, Tether, Count };
 
+/// @brief 雷・ビームの «線» のエフェクト。形 (本流と枝) を毎フレーム作り、自前の帯で描く。
 struct VFXLineComponent {
     bool enabled = true; ///< この線エフェクトの形状更新と描画を行う。
     VFXLineMode mode = VFXLineMode::Lightning; ///< 線の形状として分岐する雷または連続ビームを選ぶ。
@@ -113,9 +114,9 @@ struct VFXLineComponent {
 
         r.Group("Endpoints");
         r.Field("fromEntity", fromEntity);
-        r.Tooltip("始点の実体。空なら自分の位置から出ます。");
+        r.Tooltip("Entity at the start point. When empty, it starts from its own position.");
         r.Field("toEntity", toEntity);
-        r.Tooltip("終点の実体。空なら To Point (自分から見たローカル座標) へ伸びます。");
+        r.Tooltip("Entity at the end point. When empty, it extends to To Point (local coordinates from itself).");
         r.Field("fromOffset", fromOffset);
         r.Field("toPoint", toPoint);
         r.Field("disableWhenEndpointMissing", disableWhenEndpointMissing);
@@ -132,39 +133,39 @@ struct VFXLineComponent {
         if (lightning) {
             r.Group("Lightning");
         }
-        r.FieldIf("detail", detail, lightning, "折れの細かさ (中点変位の段数)。本流は 2^detail 区間になります。");
-        r.FieldIf("chaos", chaos, lightning, "折れの大きさ。線の長さに対する割合です。");
+        r.FieldIf("detail", detail, lightning, "Fineness of the kinks (number of midpoint displacement levels). The main trunk has 2^detail segments.");
+        r.FieldIf("chaos", chaos, lightning, "Size of the kinks. A fraction of the line length.");
         r.FieldIf("branchCount", branchCount, lightning);
-        r.FieldIf("branchLength", branchLength, lightning, "枝の長さ。本流の長さに対する割合です。");
-        r.FieldIf("branchAngle", branchAngle, lightning, "本流からの開き [度]。");
+        r.FieldIf("branchLength", branchLength, lightning, "Branch length. A fraction of the main trunk length.");
+        r.FieldIf("branchAngle", branchAngle, lightning, "Spread from the main trunk [degrees].");
         r.FieldIf("branchWidth", branchWidth, lightning);
         r.FieldIf("branchBrightness", branchBrightness, lightning);
-        r.FieldIf("strikeRate", strikeRate, lightning, "1 秒に形を何回打ち直すか。0 で形を固定します。");
-        r.FieldIf("jitter", jitter, lightning, "打ち直しの間の震え。線の長さに対する割合です。");
+        r.FieldIf("strikeRate", strikeRate, lightning, "How many times per second the shape is redrawn. 0 fixes the shape.");
+        r.FieldIf("jitter", jitter, lightning, "Tremor between redraws. A fraction of the line length.");
 
         if (!lightning) {
             r.Group("Beam");
         }
         r.FieldIf("beamSegments", beamSegments, !lightning);
-        r.FieldIf("sag", sag, !lightning, "たるみ [m]。張った光線と «引っ張られる紐» を分けます。");
-        r.FieldIf("wobble", wobble, !lightning, "横ゆれの振幅 [m]。");
+        r.FieldIf("sag", sag, !lightning, "Sag [m]. Separates a taut beam from a 'pulled rope'.");
+        r.FieldIf("wobble", wobble, !lightning, "Amplitude of the sideways sway [m].");
         r.FieldIf("wobbleFrequency", wobbleFrequency, !lightning);
-        r.FieldIf("wobbleWaves", wobbleWaves, !lightning, "線に沿って何山できるか。");
+        r.FieldIf("wobbleWaves", wobbleWaves, !lightning, "How many humps fit along the line.");
 
         r.Group("Pattern");
         r.FloatRange("flicker", flicker, 0.0f, 1.0f);
-        r.Tooltip("明滅の強さ。雷は打った直後が最も明るく、打つたびに強さが揺れます。");
+        r.Tooltip("Strength of the flicker. Lightning is brightest right after a strike, and the strength varies with each strike.");
         r.FloatRange("breakup", breakup, 0.0f, 1.0f);
-        r.Tooltip("芯の太さのムラ。0 で均一な芯になります。");
+        r.Tooltip("Unevenness of the core thickness. 0 gives a uniform core.");
         r.Field("pulseSpeed", pulseSpeed);
-        r.Tooltip("帯を流れる輝点の速さ。負で逆向きに流れます。");
+        r.Tooltip("Speed of the bright spots flowing along the band. Negative flows in reverse.");
         r.Field("pulseDensity", pulseDensity);
-        r.Tooltip("輝点の数。0 で流しません。");
+        r.Tooltip("Number of bright spots. 0 means none flow.");
 
         r.Group("Timing");
         r.Field("fadeIn", fadeIn);
         r.Field("duration", duration);
-        r.Tooltip("0 以下はずっと出し続けます。");
+        r.Tooltip("0 or less keeps emitting forever.");
         r.Field("fadeOut", fadeOut);
         r.Field("loop", loop);
         r.Field("seed", seed);

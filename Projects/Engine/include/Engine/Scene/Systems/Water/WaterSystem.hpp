@@ -71,8 +71,8 @@ inline constexpr const char* kFlowDirection = "flowDirection";
 
 /// @note 既存の波解決 API との互換用。現在の水面は環境風から独立している。
 struct WaterWind {
-    bool          active    = false;
-    math::Vector3 direction = { 1.0f, 0.0f, 0.0f };
+    bool          active    = false; ///< 風が有効か。
+    math::Vector3 direction = { 1.0f, 0.0f, 0.0f }; ///< 風の向き (ワールド空間、正規化済み)。
     float         speed     = 0.0f; ///< 水面での流速 [m/s]
 };
 
@@ -125,53 +125,67 @@ FBZZ_ENGINE_API void ResolveWaterSurfaceFlows(WaterComponent& water, const Trans
                                                 float time,
                                                 WaterSurfaceReadView view = WaterSurfaceReadView::LIVE_QUERY);
 
+/// @brief 水面の波・着水・水との干渉を更新するシステム。
 class WaterSystem final : public ISystem {
 public:
+    /// @brief スケジューラーで使う名前を返す。
     std::string_view Name()       const override { return "WaterSystem"; }
     /// @note 物理が動かした直後の位置で着水を見る。解決した波は同じフレームの描画と、次の物理ステップが読む。
     Phase            GetPhase()   const override { return Phase::PostPhysics; }
     /// @note 編集中も走らせる。止めると .mat の波を編集している間、ビューポートの水面が動かない。
     RunMode          GetRunMode() const override { return RunMode::Always; }
+    /// @brief 読み書きするコンポーネントを宣言する。
     FBZZ_ENGINE_API ComponentAccess  GetAccess()  const override;
+    /// @brief 水面の波を解決し、剛体の着水と退水を検出して更新する。
+    /// @param[in,out] ctx 実行中の Scene と時間を持つ文脈。
     FBZZ_ENGINE_API void Update(SystemContext& ctx) override;
 
 private:
+    /// @brief 波アセットごとの、生成結果と診断を保持するキャッシュ。
     struct WaveAssetCache {
+        /// @brief 波の生成を試みた入力の記録。
         struct GenerationAttempt {
-            const asset::DataAsset* source;
-            std::uint64_t signature;
-            bool succeeded;
+            const asset::DataAsset* source; ///< 生成元のデータアセット。
+            std::uint64_t signature; ///< 設定の識別用ハッシュ。
+            bool succeeded; ///< 生成に成功したか。
         };
+        /// @brief 生成した基本波の一式。
         struct GeneratedWaves {
-            std::array<fluid::GerstnerWave, fluid::MAX_BASE_GERSTNER_WAVES> values{};
-            std::uint32_t count = 0;
-            float grouping = 0.0f;
-            float spread = 0.0f;
-            math::Vector2 directionDisplay = math::Vector2::ZERO;
+            std::array<fluid::GerstnerWave, fluid::MAX_BASE_GERSTNER_WAVES> values{}; ///< 生成した Gerstner 波。
+            std::uint32_t count = 0; ///< 有効な波の数。
+            float grouping = 0.0f; ///< 波の集まり具合 (生成の入力値)。
+            float spread = 0.0f; ///< 波の向きの広がり (生成の入力値)。
+            math::Vector2 directionDisplay = math::Vector2::ZERO; ///< 表示用の波の向き。
         };
+        /// @brief 波の生成に失敗した理由の記録。
         struct Diagnostic {
-            const asset::DataAsset* source;
-            std::uint64_t settingsSignature;
+            const asset::DataAsset* source; ///< 失敗したときの生成元のデータアセット。
+            std::uint64_t settingsSignature; ///< 失敗したときの設定の識別用ハッシュ。
             std::string_view reason; ///< 理由は静的な文字列リテラルを参照する。
         };
         std::string referencePath; ///< コンポーネントの再追加、参照変更、プリセット変更で試行と最後の正常値を破棄する。
-        WaterSeaPreset preset = WaterSeaPreset::AUTHORED;
-        std::uint64_t componentLifetime = 0;
-        std::optional<GenerationAttempt> attempt;
+        WaterSeaPreset preset = WaterSeaPreset::AUTHORED; ///< 前回の生成に使った海のプリセット。
+        std::uint64_t componentLifetime = 0; ///< 所有コンポーネントの寿命識別値。ID の再利用を検出する。
+        std::optional<GenerationAttempt> attempt; ///< 最後に試みた生成の入力。同じ入力なら再試行しない。
         std::optional<GeneratedWaves> lastGood; ///< 水面ごとの振幅倍率や現在の材質を適用する前の生成結果。
-        std::optional<Diagnostic> diagnostic;
-        bool seen = false;
+        std::optional<Diagnostic> diagnostic; ///< 最後に出した診断。同じ内容を何度も出さないために保持する。
+        bool seen = false; ///< 今回の更新で水面が存在したか。false のまま残ったものは更新の最後に捨てる。
     };
 
+    /// @brief 水面の波の基本値を、参照アセットまたはプリセットから解決して水面へ反映する。
+    /// @param[in] scene 対象の Scene。
+    /// @param[in] entity 水面の個体。
+    /// @param[in,out] water 解決した波を書き込む水面。
     void PrepareResolvedWaves(const Scene& scene, EntityID entity, WaterComponent& water);
 
+    /// @brief 剛体 1 つの水中判定の状態。
     struct BodyState {
-        bool  submerged = false;
-        float wakeTimer = 0.0f;
-        bool  seen      = false;
+        bool  submerged = false; ///< 前のフレームで水中にいたか。
+        float wakeTimer = 0.0f; ///< 着水・退水の演出を出してからの経過時間 [s]。
+        bool  seen      = false; ///< 今回の更新で観測したか。false のまま残ったものは更新の最後に捨てる。
     };
     std::unordered_map<uint64_t, BodyState> m_bodies; ///< 剛体ごとの «前のフレームで水中に居たか»。キーは EntityID (generation << 32 | index)。
-    std::unordered_map<uint64_t, WaveAssetCache> m_waveAssets;
+    std::unordered_map<uint64_t, WaveAssetCache> m_waveAssets; ///< 水面ごとの波アセットのキャッシュ。キーは EntityID (generation << 32 | index)。
     std::uint64_t m_waveAssetSceneGeneration = 0; ///< WaterSystem は Scene 切替後も生存するため、last-good の寿命を Scene に揃える。
 };
 

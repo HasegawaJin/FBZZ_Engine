@@ -128,6 +128,7 @@ bool SyncClothRuntime(ClothComponent& cloth, const Transform& t, bool force, con
     state.renderToParticle.clear();
     state.renderBindings.clear();
     std::vector<uint32_t> indices;
+    // アセットがあればその粒子・面・ピンを使い、無ければ格子から粒子を作る。
     if (source) {
         state.mesh.Vertices() = source->vertices;
         state.mesh.Indices() = source->indices;
@@ -146,6 +147,7 @@ bool SyncClothRuntime(ClothComponent& cloth, const Transform& t, bool force, con
             }
         }
     } else {
+        // アセットが無ければ、格子の粒子を並べ、三角形の添字を組む。
         for (int y = 0; y < row; ++y) {
             for (int x = 0; x < row; ++x) {
                 const float u = static_cast<float>(x) / cloth.segments;
@@ -171,6 +173,7 @@ bool SyncClothRuntime(ClothComponent& cloth, const Transform& t, bool force, con
             state.renderToParticle.push_back(i);
         }
     }
+    // ピンが個別に指定されていれば、アセットのピンを置き換え、重複を除く。
     if (cloth.overridePins) {
         state.pins.clear();
         for (int pin : cloth.pinnedParticles) {
@@ -184,6 +187,7 @@ bool SyncClothRuntime(ClothComponent& cloth, const Transform& t, bool force, con
         std::sort(state.pins.begin(), state.pins.end());
         state.pins.erase(std::unique(state.pins.begin(), state.pins.end()), state.pins.end());
     }
+    // 三角形の面積から粒子の質量を求めて逆数にする。ピンの粒子は逆質量 0 にして動かさない。
     std::vector<float> masses(positions.size(), 0.0f);
     for (size_t i = 0; i < indices.size(); i += 3) {
         const uint32_t a = indices[i], b = indices[i + 1], c = indices[i + 2];
@@ -198,6 +202,7 @@ bool SyncClothRuntime(ClothComponent& cloth, const Transform& t, bool force, con
     for (uint32_t pin : state.pins) {
         masses[pin] = 0.0f;
     }
+    // 求解器を初期化する。
     if (!state.solver.Initialize(positions, indices, masses)) {
         state.initialized = false;
         Fail(cloth);
@@ -287,6 +292,7 @@ bool MotionConstraints(Scene& scene, const ClothComponent& cloth, std::vector<ph
         return false;
     }
 
+    // 取り付けごとに、対象の姿勢が有限で正規化されていることを確かめ、取り付けの中心を求める。
     for (size_t i = 0; i < cloth.attachments.size(); ++i) {
         const auto& attachment = cloth.attachments[i];
         const ResolvedControlPoint& target = resolvedTargets[i];
@@ -311,7 +317,9 @@ bool MotionConstraints(Scene& scene, const ClothComponent& cloth, std::vector<ph
             : (attachment.maxDistance == 0.0f ? state.solver.Positions()[particle] : center);
         result.push_back({particle, previous, center, attachment.maxDistance});
     }
+    // スキニングを使う設定のときは、アセットの重みと、対象のレンダラーが使えることを確かめる。
     if (cloth.useSkinning) {
+        // スキン対象とクロスのソースが有効で、頂点数が合うことを確かめる。
         if (!source || source->skinWeights.size() != state.restLocal.size()
             || !std::isfinite(cloth.skinMaxDistance) || cloth.skinMaxDistance < 0.0f) {
             return false;
@@ -323,6 +331,7 @@ bool MotionConstraints(Scene& scene, const ClothComponent& cloth, std::vector<ph
         }
         const auto& skeleton = *renderer->model->skeleton;
         std::vector<math::Matrix4> boneWorld;
+        // ソースが使う各ボーンのワールド行列を集める。
         for (const auto& sourceBone : source->skinBones) {
             int node = -1;
             bool found = false;
@@ -352,9 +361,11 @@ bool MotionConstraints(Scene& scene, const ClothComponent& cloth, std::vector<ph
             }
             boneWorld.push_back(math::Matrix4::TRS(t.worldPosition, t.worldRotation, t.worldScale));
         }
+        // ボーン行列から、各粒子のスキン位置を求める。
         if (!asset::EvaluateClothSkinning(*source, boneWorld, skinCenters)) {
             return false;
         }
+        // 固定された粒子を記録する。
         std::vector<bool> pinned(state.restLocal.size(), false);
         for (uint32_t pin : state.pins) {
             pinned[pin] = true;
@@ -362,6 +373,7 @@ bool MotionConstraints(Scene& scene, const ClothComponent& cloth, std::vector<ph
         const bool reuseSkin = state.appliedSkinTarget == cloth.skinTarget
             && state.appliedSkinMaxDistance == cloth.skinMaxDistance && state.skinCenters.size() == skinCenters.size()
             && state.appliedMaxDistances == cloth.maxDistances;
+        // スキン位置を、粒子の目標位置と最大移動距離へ反映する。
         for (uint32_t particle = 0; particle < skinCenters.size(); ++particle) {
             if (used[particle]) {
                 continue;
@@ -373,6 +385,7 @@ bool MotionConstraints(Scene& scene, const ClothComponent& cloth, std::vector<ph
             result.push_back({particle, previous, skinCenters[particle], radius});
         }
     } else if (!cloth.maxDistances.empty()) {
+        // スキンを使わない場合は、持ち主の姿勢を基準に、最大移動距離を持つ粒子の位置を求める。
         const auto* owner = scene.GetGameObject(state.owner);
         if (!owner) {
             return false;
@@ -380,6 +393,7 @@ bool MotionConstraints(Scene& scene, const ClothComponent& cloth, std::vector<ph
         for (uint32_t pin : state.pins) {
             used[pin] = 1;
         }
+        // 固定点からの距離を、最大移動距離へ反映する。
         for (uint32_t particle = 0; particle < distances.size(); ++particle) {
             if (used[particle] || distances[particle] < 0) {
                 continue;
@@ -461,6 +475,7 @@ ClothContacts Contacts(Scene& scene, const ClothComponent& cloth, EntityID owner
         result.bodies.push_back(contact.inverseMass > 0 ? body : nullptr);
     };
     // 地面の平面、球コライダー、カプセルコライダーの順に接触形状を集める。球・カプセルは自身と無効・トリガーを除く。
+    // 地面との接触を追加する。
     if (cloth.groundEnabled) {
         physics::ClothContact contact;
         contact.type = physics::ClothContactType::PLANE;
@@ -468,6 +483,7 @@ ClothContacts Contacts(Scene& scene, const ClothComponent& cloth, EntityID owner
         result.shapes.push_back(contact);
         result.bodies.push_back(nullptr);
     }
+    // 球コライダーとの接触を追加する。
     if (cloth.collideWithSpheres) {
         for (EntityID id : scene.GetEntities<SphereColliderComponent>()) {
             auto* go = scene.GetGameObject(id);
@@ -482,6 +498,7 @@ ClothContacts Contacts(Scene& scene, const ClothComponent& cloth, EntityID owner
             append(contact,*go,col->attachToParentBody);
         }
     }
+    // カプセルコライダーとの接触を追加する。
     if (cloth.collideWithCapsules) {
         for (EntityID id : scene.GetEntities<CapsuleColliderComponent>()) {
             auto* go = scene.GetGameObject(id);

@@ -544,11 +544,13 @@ bool SolveFootLeg(const IKChain& chain,
                 ? preferredBend : fkBend;
         }
     }
+    // 曲げ方向が決まらなければ、解かずに戻る。
     if (bendRaw.LengthSq() <= math::EPSILON * math::EPSILON) {
         bendRaw = fkBend;
     }
     const math::Vector3 bend = bendRaw.LengthSq() > math::EPSILON * math::EPSILON
         ? bendRaw.Normalized() : ArbitraryPerpendicular(axis);
+    // 余弦定理で、付け根から中間関節までの位置を求める。
     const float cosine = math::Clamp(
         (leg.upperLength * leg.upperLength + distance * distance - leg.lowerLength * leg.lowerLength) /
         (2.0f * leg.upperLength * distance), -1.0f, 1.0f);
@@ -556,6 +558,7 @@ bool SolveFootLeg(const IKChain& chain,
     const math::Vector3 solvedMid = root + axis * (leg.upperLength * cosine) +
                                     bend * (leg.upperLength * sine);
 
+    // 解いた位置と FK の位置を重みで混ぜ、各骨の回転を求める。
     math::Vector3 finalMid;
     math::Vector3 finalFoot;
     BlendTwoBonePositions(root, midFk + hipDelta, footFk + hipDelta,
@@ -578,6 +581,7 @@ bool SolveFootLeg(const IKChain& chain,
         footRotation = math::Quaternion::Slerp(footRotation, aligned, effectiveWeight);
     }
 
+    // 骨とエンティティが揃っていることを確かめ、ワールドポーズとして確定する。
     if (leg.root < 0 || leg.mid < 0 || leg.foot < 0 ||
         leg.root >= static_cast<int>(skeleton.nodes.size()) ||
         leg.mid >= static_cast<int>(skeleton.nodes.size()) ||
@@ -659,6 +663,7 @@ bool SolveFootPlace(IKChain& chain,
         bodyState.terrainSlopeMetric = 0.0f;
         return false;
     }
+    // 左右の足の接地点を調べる。
     GroundHit leftHit{};
     GroundHit rightHit{};
     float leftRaw = 0.0f;
@@ -676,6 +681,7 @@ bool SolveFootPlace(IKChain& chain,
             owner = owner->GetParent();
         }
     }
+    // 平滑化の係数を求める。
     const float alpha = chain.smoothTime > 0.0f
         ? 1.0f - std::exp(-std::max(deltaTime, 0.0f) / chain.smoothTime) : 1.0f;
     const bool leftHasGround = hasLeft &&
@@ -687,6 +693,7 @@ bool SolveFootPlace(IKChain& chain,
     chain.runtimePhysicsFootShape = left.physicsShape || right.physicsShape;
     const float leftSoleY = left.footFkPosition.y - left.surfaceOffset;
     const float rightSoleY = right.footFkPosition.y - right.surfaceOffset;
+    // 足裏と地面との距離から、足を付ける重みと接地の有無を決める。
     const float plantDistance = chain.footPlantDistance;
     const float leftPoseWeight = rightHasGround ? FootPlantProximity(leftSoleY - rightSoleY, plantDistance) : 1.0f;
     const float rightPoseWeight = leftHasGround ? FootPlantProximity(rightSoleY - leftSoleY, plantDistance) : 1.0f;
@@ -709,12 +716,14 @@ bool SolveFootPlace(IKChain& chain,
     if (!rightGrounded && chain.rightPlantWeight <= math::EPSILON) {
         chain.smoothedRightSupportOffset = math::Vector3::ZERO;
     }
+    // 足の持ち上げ量を平滑化する。
     chain.smoothedLeft = std::clamp(math::Lerp(
         chain.smoothedLeft, leftGrounded ? leftRaw : 0.0f, alpha), -chain.maxCorrection, chain.maxCorrection);
     chain.smoothedRight = std::clamp(math::Lerp(
         chain.smoothedRight, rightGrounded ? rightRaw : 0.0f, alpha), -chain.maxCorrection, chain.maxCorrection);
 
     math::Vector3 hipDelta = math::Vector3::ZERO;
+    // 腰を下げる量を決めてから、左右の脚を解く。
     bool modified = false;
     chain.runtimeHipTarget = 0.0f;
     chain.runtimeHipLimited = false;
@@ -761,6 +770,7 @@ bool SolveFootPlace(IKChain& chain,
         std::abs(chain.smoothedLeft) * chain.leftPlantWeight,
         std::abs(chain.smoothedRight) * chain.rightPlantWeight);
 
+    // 左右の脚を、IK の重みと接地の重みで解く。
     if (hasLeft && (leftGrounded || chain.leftPlantWeight > math::EPSILON)) {
         modified |= SolveFootLeg(chain, scene, skeleton, renderer, animator, ownerInv, ownerRotation,
                                  left, chain.smoothedLeft,
@@ -903,6 +913,7 @@ bool SolveLookAt(IKChain& chain,
                   IKBodyState& bodyState,
                   LookAtFrameState& frameState)
 {
+    // 骨が 1 本のチェーンで、目標と骨が解決できることを確かめる。
     if (chain.boneNames.size() != 1 ||
         chain.lookAtAxis.LengthSq() <= math::EPSILON * math::EPSILON) {
         return false;
@@ -921,6 +932,7 @@ bool SolveLookAt(IKChain& chain,
         return false;
     }
 
+    // 前フレームの解決済みの姿勢があれば、それを起点にする。
     const size_t index = static_cast<size_t>(nodeIndex);
     const bool hasPriorPose = index < bodyState.hasSolvedPose.size() && bodyState.hasSolvedPose[index];
     const math::Vector3 sourcePosition = hasPriorPose
@@ -934,6 +946,7 @@ bool SolveLookAt(IKChain& chain,
         frameState.historyRotation = chain.lookAtHasState ? chain.lookAtSmoothedRotation : sourceRotation;
         frameState.initialized = true;
     }
+    // 目標へ向く方向から、骨の軸をそちらへ向ける回転を求め、角度の上限で制限する。
     const math::Vector3 desiredDirection =
         target->transform.worldPosition + chain.targetOffset - sourcePosition;
     if (desiredDirection.LengthSq() <= math::EPSILON * math::EPSILON) {
@@ -965,6 +978,7 @@ bool SolveLookAt(IKChain& chain,
         }
     }
 
+    // 重みとスムージングを掛けて、骨の姿勢へ書き込む。
     const float weight = math::Clamp01(chain.weight * stateWeight);
     const math::Quaternion weightedRotation =
         math::Quaternion::Slerp(frameState.sourceRotation, desiredRotation, weight);
@@ -996,6 +1010,7 @@ bool SolveSpine(IKChain& chain,
                 float stateWeight,
                 IKBodyState& bodyState)
 {
+    // 2 本以上の骨が親子の順に並んだチェーンで、目標と骨が解決できることを確かめる。
     if (chain.boneNames.size() < 2) {
         return false;
     }
@@ -1014,6 +1029,7 @@ bool SolveSpine(IKChain& chain,
             return false;
         }
     }
+    // 各骨の元の位置・回転・長さを集める。
     std::vector<GameObject*> bones(count, nullptr);
     std::vector<math::Vector3> sourcePositions(count);
     std::vector<math::Quaternion> sourceRotations(count);
@@ -1046,6 +1062,7 @@ bool SolveSpine(IKChain& chain,
         }
     }
 
+    // 目標に届くなら一直線に伸ばし、届かなければ反復して骨の長さを保ちながら目標へ近づける。
     std::vector<math::Vector3> solved = sourcePositions;
     const math::Vector3 rootPosition = sourcePositions.front();
     const math::Vector3 targetPosition = target->transform.worldPosition + chain.targetOffset;
@@ -1086,6 +1103,7 @@ bool SolveSpine(IKChain& chain,
             math::Lerp(chain.spineFlatWeight, chain.weight, slopeFactor);
     }
     const float weight = math::Clamp01(effectiveChainWeight * stateWeight);
+    // 解の位置と元の位置を重みで補間し、骨の回転を求めて Transform へ書き込む準備をする。
     std::vector<math::Vector3> finalPositions(count);
     std::vector<math::Quaternion> finalRotations(count);
     for (size_t i = 0; i < count; ++i) {
@@ -1353,6 +1371,7 @@ void IKSystem::Update(SystemContext& ctx)
 
             // 同じ Weight を反復回数分そのまま適用すると、0.6 を4回で実効0.974まで増幅する。
             // 1-(1-w)^(1/N) を1パス分の合成率に使い、全反復後の実効Weightを w に保つ。
+            // 全身 IK で複数回に分けて解くとき、全体の重みが合うよう 1 回あたりの重みへ配り直す。
             float chainStateWeight = solverStateWeight;
             const bool distributesWeight =
                 chain.type == IKSolverType::FABRIK ||
@@ -1368,6 +1387,7 @@ void IKSystem::Update(SystemContext& ctx)
                     : 0.0f;
             }
 
+            // ソルバーの種類ごとに、足の接地・背骨・視線を専用の関数で解く。
             if (chain.type == IKSolverType::FootPlace) {
                 if (solverPass > 0) {
                     continue;
@@ -1403,6 +1423,7 @@ void IKSystem::Update(SystemContext& ctx)
                 }
                 continue;
             }
+            // ここから先は 3 本の骨を持つ TwoBone / HandPlace のチェーンだけを扱う。
             if (chain.type != IKSolverType::TwoBone &&
                 chain.type != IKSolverType::HandPlace) {
                 continue;
@@ -1411,6 +1432,7 @@ void IKSystem::Update(SystemContext& ctx)
                 continue;
             }
 
+            // 3 本の骨をスケルトンから探し、ノード番号を求める。
             const auto itA = skeleton.nodeMap.find(chain.boneNames[0]);
             const auto itB = skeleton.nodeMap.find(chain.boneNames[1]);
             const auto itC = skeleton.nodeMap.find(chain.boneNames[2]);
@@ -1428,6 +1450,7 @@ void IKSystem::Update(SystemContext& ctx)
             const size_t nB    = static_cast<size_t>(nodeB);
             const size_t nC    = static_cast<size_t>(nodeC);
 
+            // ノード番号が、エンティティとアニメーターの配列の範囲内か確かめる。
             if (nA >= smr->nodeEntities.size()              ||
                 nB >= smr->nodeEntities.size()              ||
                 nC >= smr->nodeEntities.size()              ||

@@ -77,7 +77,7 @@ std::uint64_t ScriptAssetProxy::Request(std::string_view path, bool prefetch) co
         return asset::AssetDatabase::PathFromGuid(asset::AssetDatabase::GuidFromRef(guidRef));
     });
     if (!reference) {
-        FBZZ_LOG_WARN("assets.Request: 種類の分からない参照です (テクスチャ・.fbx・.fzasset・.mat のみ) [%.*s]",
+        FBZZ_LOG_WARN("assets.Request: unrecognized reference kind (only textures, .fbx, .fzasset and .mat are supported) [%.*s]",
                       static_cast<int>(path.size()), path.data());
         return kInvalid;
     }

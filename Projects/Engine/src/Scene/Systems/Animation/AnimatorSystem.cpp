@@ -508,6 +508,7 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
     animator.currentIKWeight = std::clamp(animator.currentIKWeight, 0.0f, 1.0f);
 
     // 遷移中は currentClips に遷移元・遷移先が weight 付きで入るので、移動量も姿勢と同じ比率で混ざる。
+    // ルートモーションを使うクリップがあれば、先に階層を同期して処理する。
     const bool rootControl = std::any_of(currentClips.begin(), currentClips.end(), [](const auto& weighted) { return weighted.rootMotion.HasTrack(); });
     if (rootControl && !syncHierarchy()) {
         UploadBindPose(animator, resources, &skeleton);
@@ -538,6 +539,7 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
         }
     }
 
+    // 階層を同期してから、ローカルポーズのワークスペースを用意する。
     if (!syncHierarchy()) {
         UploadBindPose(animator, resources, &skeleton);
         ProcessRootMotion(scene, animator, go, {}, dt, frameCount);
@@ -546,6 +548,7 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
     BlendedLocalPoseWorkspace localPoses(skeleton, currentClips, snapshot.nodes, targetWeight);
     auto& evaluationVisited = localPoses.EvaluationVisited();
     {
+    // クリップをブレンドしてノードのポーズを評価する。
     AnimationWorkScope fkWork(AnimationWorkPart::LEGACY_FK);
     EvaluateNBlendedNodeRecursive(
         skeleton, currentClips, skeleton.rootNodeIndex,
@@ -555,6 +558,7 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
         ++row->poseLegacyFkCalls;
     }
     }
+    // ベースレイヤーのマスクを読み込み、ボーンへ適用する。
     const auto& mask = animator.baseLayerMask;
     const bool maskNeedsLoad = !mask.path.empty() &&
         !((mask.loaded || mask.failed) && mask.loadedPath == mask.path);
@@ -564,6 +568,7 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
         localPoses.Invalidate();
     }
     {
+    // ブレンドしたポーズをボーンへ書き込み、スケルトンのポーズを公開する。
     AnimationWorkScope applyWork(AnimationWorkPart::BONE_APPLICATION);
     ApplyNBlendedPoseToBones(scene, skeleton, currentClips, smr,
                              animator.baseLayerMask.loaded ? &animator.baseLayerMask.asset : nullptr,
@@ -779,6 +784,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
         }
         GameObject& go = *gameObject;
 
+        // 対象の Animator を取り、バッチ評価に載せられるかを判定する。
         auto* animator = go.GetComponent<AnimatorComponent>();
         if (!animator || !animator->enabled) {
             if(actorFrame.Active()) {
@@ -831,6 +837,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
             && AreBoneBakeAssetsPrepared(*animator, *batchRenderer->model);
         compatibilityBatch.SetActorEligible(canBatch && ((requestedBatch && animator->boneBake.active) || preparedActor));
         const float dt = ctx.dt * std::clamp(animator->localTimeScale, 0.0f, 8.0f);
+        // このフレームのイベントと姿勢の評価状態を初期化する。
         animator->firedEvents.clear();
         // 姿勢を保持する間は、次の姿勢またはバインド姿勢へ切り替えるまで対応するカリング境界を使う。
         animator->poseEvaluatedThisFrame = false;
@@ -855,6 +862,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
         }
 
         // SkinnedMeshRenderer が自身に無ければ直下の子から探す (submesh 分割階層)。
+        // SkinnedMeshRenderer のモデルを読み込み、スケルトンを確かめる。
         auto* smr = go.GetComponent<SkinnedMeshRenderer>();
         if (!smr) {
             for (int ci = 0, cn = go.GetChildCount(); ci < cn; ++ci) {
@@ -902,6 +910,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // 状態機械を進めて、再生時間と状態の遷移を更新する。
         const float previousTime = animator->stateTime;
         if(actorObservation && !skeleton) {
             actorObservation->posePathStatus=2;
@@ -918,6 +927,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
         }
 
         // LOD が飛ばせるのは姿勢評価だけ。ルートモーションや補正が必要な Actor は毎回評価する。
+        // 姿勢の LOD (評価の間引き) を決め、このフレームで姿勢を評価するかを判定する。
         float interval = 0.0f;
         const AnimationState* lodState = FindState(animator->states, animator->currentStateName);
         bool poseOnlyClips = animator->ClipCount() != 0;
@@ -967,6 +977,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
                 |(animator->poseUpdateElapsed+math::EPSILON>=interval?animation_actor_detail::ELAPSED_THRESHOLD:0u);
         }
 
+        // 姿勢を評価する。ボーンベイクが使えるなら先に試し、使えなければ通常のクリップ評価に戻す。
         std::optional<PhaseRun> phaseRun;
         if(phaseEnabled) {
             phaseRun.emplace();

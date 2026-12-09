@@ -18,11 +18,11 @@ struct Transform;
 
 /// @brief 実際の CPU 粒子更新を固定 FPS で進めたループの可視性。
 struct ParticleLoopInspection {
-    int fps = 0;
-    int sampledFrames = 0;
-    int emptyFrames = 0;
-    int boundaryEmptyFrames = 0;
-    int firstEmptyFrame = -1;
+    int fps = 0; ///< 更新に使った固定 FPS。
+    int sampledFrames = 0; ///< 観測したフレーム数。
+    int emptyFrames = 0; ///< 粒子が 0 個だったフレーム数。
+    int boundaryEmptyFrames = 0; ///< 境界の位置で粒子が 0 個だったフレーム数。
+    int firstEmptyFrame = -1; ///< 最初に粒子が 0 個になったフレーム。無ければ -1。
 };
 
 /// @note CPUシミュレーション対象の全Emitterを1フレーム進める。

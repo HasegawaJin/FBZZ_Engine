@@ -14,6 +14,7 @@ namespace fbzz::scene {
 class GameObject;
 class Script;
 
+/// @brief Script から MeshRenderer / SkinnedMeshRenderer を操作するショートハンド。
 struct ScriptMeshProxy {
     Script* script = nullptr; ///< メッシュ操作で実行スコープを照合する、非所有の Script 参照。
 

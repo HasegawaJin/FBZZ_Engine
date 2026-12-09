@@ -15,10 +15,11 @@ struct AnimationClip;
 namespace fbzz::scene {
 struct AnimatorComponent;
 
+/// @brief ベイク済みのボーンアニメーションの入力 1 つ。クリップと時刻と混合率。
 struct BoneBakeClipInput {
-    const asset::AnimationClip* clip = nullptr;
-    double ticks = 0.0;
-    float weight = 0.0f;
+    const asset::AnimationClip* clip = nullptr; ///< 入力のクリップ。非所有。
+    double ticks = 0.0; ///< クリップ内の時刻 [tick]。
+    float weight = 0.0f; ///< 合成の重み (0..1)。
 };
 
 /// @note 再生前のアセット読み込み・編集準備で共有派生キャッシュを用意する。非対応のクリップは Animator の通常入力として扱う。

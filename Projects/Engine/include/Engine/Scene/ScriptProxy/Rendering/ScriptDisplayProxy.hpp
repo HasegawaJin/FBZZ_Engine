@@ -21,6 +21,7 @@ struct DisplayResolution {
     uint32_t height = 0; ///< この表示モードの解像度の高さ [px]。
 };
 
+/// @brief Script からモニターの解像度を問い合わせる。
 struct ScriptDisplayProxy {
     Script* script = nullptr; ///< 画面操作で実行スコープを照合する、非所有の Script 参照。
 

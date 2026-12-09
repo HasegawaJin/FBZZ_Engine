@@ -18,7 +18,7 @@ struct AudioListenerComponent {
 
     /// @note 前フレームのワールド座標と、それが有効かどうか。Doppler の相対速度に使う。
     /// @note AudioSystem が毎フレーム書き込む。
-    math::Vector3 m_previousPosition{};
+    math::Vector3 m_previousPosition{}; ///< 前フレームのワールド座標 [m]。
     bool          m_hasPreviousPosition = false; ///< m_previousPosition が有効か。
 
     /// @brief コンポーネントの表示名を返す。

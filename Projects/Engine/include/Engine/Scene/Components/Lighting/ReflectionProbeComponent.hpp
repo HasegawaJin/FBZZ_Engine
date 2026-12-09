@@ -35,10 +35,11 @@ struct ReflectionProbeComponentGpuState : renderer::ReflectionProbeResources {
     uint64_t surfaceDemandFrame = UINT64_MAX; ///< 投影した表示面が撮影を必要とした資源フレーム番号。
 };
 
+/// @brief 周囲の反射を取り込むプローブ。静的なキューブマップか、動的な撮影を使う。
 struct ReflectionProbeComponent : TransientGpuState<ReflectionProbeComponentGpuState> {
-    bool          enabled         = true;
+    bool          enabled         = true; ///< このプローブを使うか。
     std::string   cubemapPath; ///< 静的環境キューブマップ (.dds)
-    ReflectionProbeCaptureMode captureMode = ReflectionProbeCaptureMode::Static;
+    ReflectionProbeCaptureMode captureMode = ReflectionProbeCaptureMode::Static; ///< キューブマップの取得方法。
     uint32_t      captureResolution = 128; ///< 動的キューブマップの 1 面解像度 [px]
     int           surfaceHeight = 64; ///< SURFACE_CAMERA での画像の高さ [px]。幅は captureResolution。
     float         surfaceVerticalFov = 45.0f; ///< SURFACE_CAMERA の垂直画角 [度]。

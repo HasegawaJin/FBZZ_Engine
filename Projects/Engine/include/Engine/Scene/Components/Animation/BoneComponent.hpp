@@ -10,6 +10,7 @@
 
 namespace fbzz::scene {
 
+/// @brief モデルから生成したボーンの個体が持つ、スケルトン上の位置の情報。
 struct BoneComponent {
     std::string boneName; ///< 所属スケルトン内のボーンを照合する名前。
     int nodeIndex = -1; ///< 所属スケルトンのノード配列の添字。-1 は未解決。

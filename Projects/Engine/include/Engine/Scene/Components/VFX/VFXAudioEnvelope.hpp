@@ -14,6 +14,7 @@
 
 namespace fbzz::scene {
 
+/// @brief VFXElement の生存窓に沿って AudioSource の音量を動かす。
 struct VFXAudioEnvelope {
     bool enabled = true; ///< 音源の音量と、設定されていればピッチへ生存窓のエンベロープを掛ける。
 

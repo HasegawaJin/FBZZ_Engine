@@ -158,7 +158,7 @@ bool MigrateWindZoneComponent(toml::table& document, toml::table& object, const 
                          GetFloat(*wind, "strength", kOldWindDefaultStrength) * kAccelerationToFlowSpeed,
                          GetFloat(*wind, "turbulence", kOldWindDefaultTurbulence) * kAccelerationToFlowSpeed,
                          GetFloat(*wind, "pulseFrequency", kOldWindDefaultPulseFrequency));
-        FBZZ_LOG_INFO("SceneMigration: WindZoneComponent [%s] を [environment] へ移しました", objectName.c_str());
+        FBZZ_LOG_INFO("SceneMigration: moved WindZoneComponent [%s] to [environment]", objectName.c_str());
     }
     object.erase("WindZoneComponent");
     return true;
@@ -222,7 +222,7 @@ bool MigrateAmbientFlowFields(toml::table& document, toml::array& objects)
         if (forces->empty()) {
             object->erase("FlowField");
         }
-        FBZZ_LOG_INFO("SceneMigration: 半径なしの流れを [environment] へ移しました");
+        FBZZ_LOG_INFO("SceneMigration: moved the radius-less flow to [environment]");
         return true;
     }
     return false;

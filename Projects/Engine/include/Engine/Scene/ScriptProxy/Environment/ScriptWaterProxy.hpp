@@ -15,6 +15,7 @@ namespace fbzz::scene {
 
 class Script;
 
+/// @brief Script から自 GO の WaterComponent (水面高さ・波の倍率・波紋) を操作するショートハンド。
 struct ScriptWaterProxy {
     Script* script = nullptr; ///< 水面操作で実行スコープを照合する、非所有の Script 参照。
 

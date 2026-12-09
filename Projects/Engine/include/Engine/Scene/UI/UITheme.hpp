@@ -19,7 +19,14 @@ struct UILayoutGroup;
 
 /// @note 作業用のコピーを渡す。保存済みのコンポーネント値はテーマ解除・ランタイム切替時のフォールバックとして保持する。
 FBZZ_ENGINE_API void ApplyUIThemeToText(const asset::UIThemeStyle& style, UIText& workingCopy);
+/// @brief 作業用のコピーへテーマを適用する (レイアウト)。
+/// @param[in] style 適用するテーマ。
+/// @param[in,out] workingCopy 作業用のレイアウト。
 FBZZ_ENGINE_API void ApplyUIThemeToLayout(const asset::UIThemeStyle& style, UILayoutGroup& workingCopy);
+/// @brief テーマと状態から画像の色を決める。
+/// @param[in] image 対象の画像。
+/// @param[in] style 適用するテーマ。null なら既存の色を返す。
+/// @return 解決した色 (RGBA)。
 [[nodiscard]] FBZZ_ENGINE_API math::Vector4 ResolveUIImageColor(const UIImage& image, const asset::UIThemeStyle* style);
 
 /// @note 状態の優先順は無効、押下、フォーカス、ホバー、通常。フォーカスは同じ個体の UINavigation::focused で示す。

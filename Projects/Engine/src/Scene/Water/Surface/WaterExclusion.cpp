@@ -243,6 +243,7 @@ void PrepareWaterExclusionSnapshots(Scene& scene)
     std::unordered_map<std::uint64_t, std::shared_ptr<const WaterExclusionSnapshot>> snapshotsBySignature;
     snapshotsBySignature.reserve(ownerIDs.size());
     for (const EntityID ownerID : ownerIDs) {
+        // この水面に効く除外ソースだけを選び、その署名が前回と同じなら作り直さない。
         WaterComponent* owner = scene.GetComponent<WaterComponent>(ownerID);
         if (!owner) {
             continue;
@@ -295,6 +296,7 @@ void PrepareWaterExclusionSnapshots(Scene& scene)
     }
 
     // 持ち主以外の水面へ、持ち主の snapshot を写す。
+    // Zone に属する水面へ、持ち主のスナップショットを共有する。
     for (const EntityID waterID : scene.GetEntities<WaterComponent>()) {
         WaterComponent* water = scene.GetComponent<WaterComponent>(waterID);
         if (!water || !water->zoneOwner.IsValid()) {

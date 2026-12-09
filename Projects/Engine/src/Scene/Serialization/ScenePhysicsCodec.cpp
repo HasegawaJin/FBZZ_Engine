@@ -178,7 +178,7 @@ void RetireLegacyBuoyancyVolume(const toml::table& goTbl, GameObject& go)
         return;
     }
     volume->enabled = false;
-    core::Logger::Warn("Buoyancy Volume は廃止。水面の浮力は WaterComponent が持つ "
+    core::Logger::Warn("Buoyancy Volume is removed. Water surface buoyancy is owned by WaterComponent "
                        "(Docs/design/buoyancy.md): %s", go.name.c_str());
 }
 

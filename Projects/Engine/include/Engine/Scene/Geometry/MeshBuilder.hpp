@@ -84,6 +84,12 @@ public:
     FBZZ_ENGINE_API uint32_t AddVertex(const math::Vector3& position,
                        const math::Vector3& normal,
                        const math::Vector2& uv);
+    /// @brief 頂点を足す。頂点ごとに色を指定する。
+    /// @param[in] position 位置。
+    /// @param[in] normal 法線。
+    /// @param[in] uv UV 座標。
+    /// @param[in] color 頂点色 (RGBA)。
+    /// @return 足した頂点の添字。
     FBZZ_ENGINE_API uint32_t AddVertex(const math::Vector3& position,
                        const math::Vector3& normal,
                        const math::Vector2& uv,
@@ -165,9 +171,9 @@ private:
     /// @note 現在の色を乗せて頂点を積む内部用。
     FBZZ_ENGINE_API uint32_t Push(const math::Vector3& position, const math::Vector3& normal, const math::Vector2& uv);
 
-    std::vector<MeshVertex> m_vertices;
-    std::vector<uint32_t>   m_indices;
-    math::Vector4           m_color{ 1.0f, 1.0f, 1.0f, 1.0f };
+    std::vector<MeshVertex> m_vertices; ///< 積んだ頂点。
+    std::vector<uint32_t>   m_indices; ///< 積んだ三角形の頂点番号。
+    math::Vector4           m_color{ 1.0f, 1.0f, 1.0f, 1.0f }; ///< 以降に積む頂点へ乗せる現在の色。
 };
 
 } // namespace fbzz::scene

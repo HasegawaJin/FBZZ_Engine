@@ -146,8 +146,8 @@ void LightFlickerSystem::Update(SystemContext& ctx)
             // 基準として掴み合い、繰り返すたびに暗くなる。絵だけ見て原因に辿り着けない。
             if (ctx.scene.GetComponent<VFXLightEnvelope>(id) != nullptr) {
                 const GameObject* owner = ctx.scene.GetGameObject(id);
-                FBZZ_LOG_WARN("LightFlicker: '%s' は VFXLightEnvelope と同居しています。"
-                              "どちらも intensity を掛け直すため、繰り返すたびに暗くなります",
+                FBZZ_LOG_WARN("LightFlicker: '%s' coexists with VFXLightEnvelope. "
+                              "Both re-multiply intensity, so the light gets darker on every repeat",
                               owner != nullptr ? owner->name.c_str() : "(unnamed)");
             }
             light.flickerBaseIntensity = light.intensity;

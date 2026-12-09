@@ -10,8 +10,8 @@ namespace fbzz::scene {
 
 /// @note LifetimeComponent — エフェクトなどの一時GameObjectへ秒単位の寿命を与える。
 struct LifetimeComponent {
-    float remaining = 5.0f;
-    bool  enabled   = true;
+    float remaining = 5.0f; ///< 破棄されるまでの残り時間 [s]。
+    bool  enabled   = true; ///< 寿命の計測を行うか。
 
     /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Lifetime"; }

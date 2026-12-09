@@ -17,11 +17,11 @@ namespace fbzz::scene {
 
 /// @note 帯 1 本ぶんの折れ線。
 struct VFXLineStrand {
-    std::vector<math::Vector3> points;
+    std::vector<math::Vector3> points; ///< 折れ線の点列。
     float width = 1.0f; ///< 幅の倍率 (本流 = 1)。
-    float brightness = 1.0f;
+    float brightness = 1.0f; ///< 明るさの倍率。
     float startTaper = 1.0f; ///< 始点側・終点側の幅 (width に掛ける)。枝は先端で 0 まで細る。
-    float endTaper = 1.0f;
+    float endTaper = 1.0f; ///< 終点側の幅の倍率。
 };
 
 /// @note from → to の雷を作る。strikeSeed が同じなら同じ形。jitterTime は打ち直しの間の震えの時刻。
@@ -42,6 +42,8 @@ FBZZ_ENGINE_API void GenerateBeam(const VFXLineComponent& line, const math::Vect
 
 /// @note プリセットの値を入れる (端点・マテリアル・seed には触らない)。
 FBZZ_ENGINE_API void ApplyVFXLinePreset(VFXLineComponent& line, VFXLinePreset preset);
+/// @brief プリセットの表示名を返す。
+/// @param[in] preset 対象のプリセット。
 [[nodiscard]] FBZZ_ENGINE_API const char* VFXLinePresetName(VFXLinePreset preset);
 
 } // namespace fbzz::scene

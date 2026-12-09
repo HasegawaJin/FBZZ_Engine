@@ -890,12 +890,14 @@ void PhysicsSystem::Update(SystemContext& ctx)
         }
     }
 
+    // 剛体の状態をワールドへ送り、ホイールのサスペンションを適用する。
     {
         FBZZ_PROFILE_SCOPE("PhysicsSystem::SubmitSceneState");
         world.EndSceneSync();
     }
     ApplyWheelSuspension(scene, world, dt);
 
+    // 空間デバッグの要求を、物理ワールドへ伝える。
     const auto spatialDebugRequest = ReadSpatialDebugRequest(scene.GetRenderSceneGeneration());
     if (spatialDebugRequest) {
         auto request = spatialDebugRequest->request.physics;
@@ -905,6 +907,7 @@ void PhysicsSystem::Update(SystemContext& ctx)
     } else {
         world.SetBroadPhaseDebugRequest({});
     }
+    // 物理を 1 ステップ進め、デバッグ情報を公開する。
     {
         FBZZ_PROFILE_SCOPE("physics::World::Step");
         BeginWaterInteractionPhysicsStep(scene, dt);
@@ -914,11 +917,13 @@ void PhysicsSystem::Update(SystemContext& ctx)
         PublishSpatialDebugSnapshot(spatialDebugRequest, world.GetBroadPhaseDebugSnapshot(),
             world.GetBroadPhaseDebugWorldEpoch());
     }
+    // 衝突イベントを、各オブジェクトへ配る。
     {
         FBZZ_PROFILE_SCOPE("PhysicsSystem::DispatchCollisionEvents");
         DispatchCollisionEvents(scene, world, colliderOwners);
     }
 
+    // 物理の結果を、トランスフォームへ書き戻す。
     {
         FBZZ_PROFILE_SCOPE("PhysicsSystem::WriteBackTransforms");
         for (EntityID id : scene.GetEntities<RigidBodyComponent>()) {

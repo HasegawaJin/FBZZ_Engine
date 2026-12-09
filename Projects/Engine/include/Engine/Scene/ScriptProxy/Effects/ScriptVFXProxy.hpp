@@ -16,6 +16,7 @@ namespace fbzz::scene {
 
 class Script;
 
+/// @brief Script から同じ GameObject の VFXComponent 再生状態を制御する。
 struct ScriptVFXProxy {
     /// @brief 実行スコープを照合する Script を指定して作る。
     /// @param[in] owner 呼び出し元の Script。

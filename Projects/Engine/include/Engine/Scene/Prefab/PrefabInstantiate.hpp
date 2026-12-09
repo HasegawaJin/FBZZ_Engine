@@ -26,9 +26,14 @@ struct PrefabInstantiationContext;
 /// @pre 呼び出し間に Scene の名前・構造を変える場合、先に DisableSceneCache を呼ぶこと。
 class PrefabInstantiationBatch final {
 public:
+    /// @brief 対象 Scene に結び付けて準備する。
+    /// @param[in,out] scene 生成先の Scene。
     FBZZ_ENGINE_API explicit PrefabInstantiationBatch(Scene& scene);
+    /// @brief 準備済みの定義を解放する。
     FBZZ_ENGINE_API ~PrefabInstantiationBatch();
+    /// @brief コピーは禁止する。所有物が一意でなくなるため。
     PrefabInstantiationBatch(const PrefabInstantiationBatch&) = delete;
+    /// @brief コピー代入は禁止する。所有物が一意でなくなるため。
     PrefabInstantiationBatch& operator=(const PrefabInstantiationBatch&) = delete;
     /// @note 注入 callback などが Scene の名前・構造を変更できる場合、呼び出す直前に使う。
     FBZZ_ENGINE_API void DisableSceneCache();
@@ -36,7 +41,7 @@ public:
     [[nodiscard]] FBZZ_ENGINE_API bool CanReuseSceneCache() const;
 
 private:
-    std::unique_ptr<PrefabInstantiationContext> m_context;
+    std::unique_ptr<PrefabInstantiationContext> m_context; ///< 準備済みのプレファブ定義と名前索引を持つ内部状態。
 };
 
 /// @brief GUID と旧パスを共通のアセット解決口でディスク上のパスへ戻す。
@@ -70,12 +75,13 @@ struct PrefabOverride {
 /// @brief 1 インスタンス階層ぶんの差分と、パッチ適用に必要な現在値のスナップショット。
 struct PrefabOverrideSet {
     std::string prefabAssetPath; ///< GUID 参照。旧パスも読み取る。
-    std::vector<PrefabOverride> entries;
+    std::vector<PrefabOverride> entries; ///< 差分の一覧。
     bool hasStructuralOverrides = false; ///< 子の追加・削除・親変更は自動更新で失わないよう拒否する。
     /// @brief prefabSourceId → そのインスタンス GO の現在のシリアライズ表現。
     /// @note entries は「どのパスが違うか」しか持たないため、値の書き戻しはここから引く。
     std::unordered_map<std::string, toml::table> instanceTables;
 
+    /// @brief 差分もなく構造の変更もないか返す。
     [[nodiscard]] bool Empty() const { return entries.empty() && !hasStructuralOverrides; }
 };
 

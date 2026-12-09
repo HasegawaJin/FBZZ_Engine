@@ -13,6 +13,7 @@ namespace fbzz::renderer { class IRenderer; }
 
 namespace fbzz::scene {
 
+/// @brief Editor と Standalone で ScriptProxy が参照するサブシステムを集約するコンテキスト。
 struct ScriptRuntime {
     using QuitHandler = void (*)(void*, uint64_t);
     using DisplayHandler = bool (*)(void*, uint64_t, uint32_t, uint32_t, uint32_t);
@@ -27,7 +28,16 @@ struct ScriptRuntime {
     void*                displayContext = nullptr; ///< 表示設定のフックに渡す非所有ホストコンテキスト。
     PointerQuery         queryPointerOverUI = nullptr; ///< 現在のポインターが対象シーンの UI 上にあるか問い合わせる非所有フック。
     void*                pointerContext = nullptr; ///< ポインター照会のフックに渡す非所有ホストコンテキスト。
+    /// @brief ポインターが UI の上にあるか返す。
+    /// @param[in] sceneLifetime 対象 Scene の寿命番号。
+    /// @return UI の上なら true。
     [[nodiscard]] FBZZ_ENGINE_API static bool IsPointerOverUI(uint64_t sceneLifetime);
+    /// @brief ホストへ表示設定の変更を要求する。
+    /// @param[in] sceneLifetime 対象 Scene の寿命番号。
+    /// @param[in] operation 表示操作の種類。
+    /// @param[in] first 操作の第 1 引数。
+    /// @param[in] second 操作の第 2 引数。
+    /// @return 要求を受け付けたら true。
     FBZZ_ENGINE_API static bool RequestDisplay(uint64_t sceneLifetime, uint32_t operation, uint32_t first, uint32_t second = 0);
     /// @return 非 Play または Scene lifetime=0 は false。Standalone は終了 flag、host は次の安全な frame で処理する。
     FBZZ_ENGINE_API static bool RequestQuit(uint64_t sceneLifetime);

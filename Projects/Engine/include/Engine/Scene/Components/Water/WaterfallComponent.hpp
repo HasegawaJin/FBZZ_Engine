@@ -14,6 +14,7 @@
 #include <string>
 
 namespace fbzz::scene {
+/// @brief 滝の実行時状態。生成した子エンティティと形状を保持し、保存しない。
 struct WaterfallRuntime {
     std::array<EntityID, 6> parts{}; ///< 滝の描画と粒子演出のために生成した子エンティティの配列。
     WaterfallGeometry geometry; ///< 上流・着水点と滝の断面から解決した描画および流体用の形状。
@@ -42,6 +43,7 @@ struct WaterfallRuntime {
     std::future<asset::WaterfallFluidFrame> fluidFrameJob; ///< 要求した 1 フレームをバックグラウンドで読み込む処理とその結果。
 };
 
+/// @brief 上流と下流の水面を結ぶ滝のコンポーネント。接続は保存し、描画部品は実行時に再生成する。
 struct WaterfallComponent : TransientGpuState<WaterfallRuntime> {
     bool enabled = true; ///< 上流と下流を結ぶ滝の描画部品および演出を更新する。
     EntityRef upstream; ///< 落水を供給する WaterComponent の参照。
@@ -89,6 +91,7 @@ struct WaterfallComponent : TransientGpuState<WaterfallRuntime> {
     }
 };
 
+/// @brief 滝のメッシュ部品 1 つの、遠景用三角形の位置。
 struct WaterfallPart {
     std::size_t index = 0; ///< WaterfallRuntime::parts でこの描画部品を識別する添字。
     std::uint32_t farIndexStart = 0; ///< 公開済みメッシュで遠景用の三角形が始まるインデックスバッファ内の位置。

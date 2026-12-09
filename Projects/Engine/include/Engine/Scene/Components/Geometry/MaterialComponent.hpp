@@ -96,6 +96,9 @@ public:
         : visible(other.visible), material(other.material ? std::make_unique<renderer::Material>(other.material->CloneWithoutGpuResources()) : nullptr),
           propertyNameCache(other.propertyNameCache), m_authoring(other.m_authoring),
           m_resolvedAsset(other.GetMaterialAsset()), m_resolvedReferenceRevision(m_referenceRevision) {}
+    /// @brief 設定値をコピーする。編集とキャッシュ用の ID は新たに割り当て、GPU 資源は引き継がない。
+    /// @param[in] other コピー元。
+    /// @return 自身への参照。
     MaterialSlot& operator=(const MaterialSlot& other)
     {
         if (this != &other) {
@@ -113,6 +116,7 @@ public:
         }
         return *this;
     }
+    /// @brief 別のスロットの内容を引き取る。
     MaterialSlot(MaterialSlot&& other) noexcept
         : visible(other.visible), material(std::move(other.material)), runtimeTextureOverrides(std::move(other.runtimeTextureOverrides)), propertyNameCache(std::move(other.propertyNameCache)),
           propertyValidationCache(std::move(other.propertyValidationCache)),
@@ -122,6 +126,9 @@ public:
           m_referenceRevision(std::exchange(other.m_referenceRevision, 1u)),
           m_resolvedReferenceRevision(std::exchange(other.m_resolvedReferenceRevision, 0u)),
           m_effectiveTemplates(std::move(other.m_effectiveTemplates)) {}
+    /// @brief 内容を引き取る。
+    /// @param[in,out] other 引き取り元。
+    /// @return 自身への参照。
     MaterialSlot& operator=(MaterialSlot&& other) noexcept
     {
         if (this != &other) {
@@ -155,6 +162,7 @@ public:
     [[nodiscard]] const std::string& GetMaterialPath() const { return Authoring().materialPath; }
     /// @brief スロットが描画対象か返す。
     [[nodiscard]] bool IsVisible() const { return visible; }
+    /// @brief 材質アセットのハンドルを返す。明示した指定が無ければパスから解決する。
     [[nodiscard]] asset::AssetHandle<asset::MaterialAsset> GetMaterialAsset() const
     {
         const auto explicitAsset = Authoring().materialAsset;
@@ -206,11 +214,19 @@ public:
         edit.Draft().materialAsset = {};
         CommitSetter(edit);
     }
+    /// @brief スロットを描画するかを設定する。
+    /// @param[in] visible false なら描画しない。
     void SetVisible(bool visible)
     {
         this->visible = visible;
     }
 
+    /// @brief 演出用コンポーネントの既定のマテリアル値を設定する。ユーザーが上書き済みの項目は保つ。
+    /// @param[in] path 既定のマテリアルのパス。
+    /// @param[in] tint 既定の色 (RGBA)。
+    /// @param[in] texture 既定のテクスチャのパス。
+    /// @param[in] sortValue 既定の描画順の値。
+    /// @param[in] receiveLighting 既定でライティングを受けるか。
     void SetPresentationDefaults(const std::string& path, const math::Vector4& tint,
         const std::string& texture, int64_t sortValue, bool receiveLighting)
     {
@@ -238,6 +254,7 @@ public:
         CommitSetter(edit);
     }
 
+    /// @brief 有効なブレンドモードを返す。上書き、マテリアルアセットの順に採用する。
     renderer::BlendMode GetBlendMode() const
     {
         const auto& values = Authoring();
@@ -247,6 +264,7 @@ public:
         const auto* source = asset::AssetManager::Get<asset::MaterialAsset>(GetMaterialAsset());
         return source ? source->Authoring().blendMode : renderer::BlendMode::OPAQUE_BLEND;
     }
+    /// @brief 両面描画かを返す。上書き、演出の既定、マテリアルアセットの順に採用する。
     bool IsDoubleSided() const
     {
         const auto& values = Authoring();
@@ -259,6 +277,7 @@ public:
         const auto* source = asset::AssetManager::Get<asset::MaterialAsset>(GetMaterialAsset());
         return source && source->Authoring().doubleSided;
     }
+    /// @brief 有効な描画キューを返す。
     int32_t GetRenderQueue() const
     {
         const auto& values = Authoring();
@@ -271,6 +290,7 @@ public:
         const auto* source = asset::AssetManager::Get<asset::MaterialAsset>(GetMaterialAsset());
         return source ? source->Authoring().renderQueue : renderer::RenderQueue::GEOMETRY;
     }
+    /// @brief 有効なシェーダーのパスを返す。
     const std::string& GetShaderPath() const
     {
         static const std::string empty;
@@ -291,6 +311,9 @@ private:
         m_resolvedReferenceRevision = referenceRevision;
         return handle.IsValid();
     }
+    /// @brief 編集内容をコミットし、マテリアルの参照が変わったら実行時の上書きと解決結果を捨てる。
+    /// @param[in,out] edit コミットする編集。
+    /// @return コミットの結果。COMMITTED 以外なら何も変えない。
     asset::detail::MaterialAuthoringCommitResult CommitAuthoringEdit(AuthoringEdit& edit)
     {
         const auto previous = ReadAuthoring();
@@ -314,11 +337,11 @@ private:
         assert(result != asset::detail::MaterialAuthoringCommitResult::CONFLICT);
         (void)result;
     }
-    AuthoringState m_authoring;
-    asset::AssetHandle<asset::MaterialAsset> m_resolvedAsset;
-    uint64_t m_referenceRevision = 1;
-    uint64_t m_resolvedReferenceRevision = 0;
-    std::array<std::shared_ptr<const material_detail::EffectiveMaterialTemplate>, 2> m_effectiveTemplates;
+    AuthoringState m_authoring; ///< 制作時の設定値の保持と、編集のコミットを行う状態。
+    asset::AssetHandle<asset::MaterialAsset> m_resolvedAsset; ///< 解決済みのマテリアルアセット。参照が変わるまで使い回す。
+    uint64_t m_referenceRevision = 1; ///< 参照を変えるたびに進む版番号。
+    uint64_t m_resolvedReferenceRevision = 0; ///< m_resolvedAsset を解決したときの参照の版。m_referenceRevision と違えば再解決する。
+    std::array<std::shared_ptr<const material_detail::EffectiveMaterialTemplate>, 2> m_effectiveTemplates; ///< 有効なマテリアルのテンプレートのキャッシュ。編集のたびに破棄する。
     friend AuthoringEdit;
     friend class material_detail::EffectiveMaterialCache;
     friend struct MaterialComponent;
@@ -330,7 +353,7 @@ public:
     /// @brief 既定の値で作る。
     MaterialComponent() = default;
     bool enabled = true; ///< 公開フラグは共通リフレクションとマネージド特性から直接読み取る。テンプレートのキャッシュ照合には使わない。
-    std::vector<MaterialSlot> extraSlots;
+    std::vector<MaterialSlot> extraSlots; ///< 2 番目以降のスロット。スロット 0 は基底の MaterialSlot が担う。
     /// @brief コンポーネントが有効か返す。
     [[nodiscard]] bool IsEnabled() const { return enabled; }
     /// @brief コンポーネントの有効・無効を設定する。
@@ -338,6 +361,9 @@ public:
     void SetEnabled(bool enabled) { this->enabled = enabled; }
     /// @brief スロット数 (基本の 1 つと追加分) を返す。
     [[nodiscard]] size_t SlotCount() const { return 1u + extraSlots.size(); }
+    /// @brief 添字のスロットを返す。0 は自身で、1 以上は追加スロット。
+    /// @param[in] index スロットの添字。範囲外のときは自身を返す。
+    /// @return スロットの参照。
     [[nodiscard]] MaterialSlot& RawSlotAt(size_t index)
     {
         if (index == 0 || index > extraSlots.size()) {
@@ -345,6 +371,8 @@ public:
         }
         return extraSlots[index - 1u];
     }
+    /// @brief 生の添字でスロットを返す。範囲外は基底のスロット。
+    /// @param[in] index スロットの添字。
     [[nodiscard]] const MaterialSlot& RawSlotAt(size_t index) const
     {
         if (index == 0 || index > extraSlots.size()) {
@@ -352,11 +380,15 @@ public:
         }
         return extraSlots[index - 1u];
     }
+    /// @brief 描画に使うスロットを返す。マテリアルを持たない表示中のスロットは基底へ置き換える。
+    /// @param[in] index スロットの添字。
     [[nodiscard]] MaterialSlot& SlotAt(size_t index)
     {
         MaterialSlot& slot = RawSlotAt(index);
         return !slot.IsVisible() || !slot.GetMaterialPath().empty() ? slot : *this;
     }
+    /// @brief 描画に使うスロットを返す (const 版)。
+    /// @param[in] index スロットの添字。
     [[nodiscard]] const MaterialSlot& SlotAt(size_t index) const
     {
         const MaterialSlot& slot = RawSlotAt(index);
@@ -374,6 +406,8 @@ public:
     /// @brief スロット数を変更する。
     /// @param[in] count スロット数。基本の 1 つを含む。
     void ResizeSlots(size_t count) { extraSlots.resize(count > 0 ? count - 1u : 0u); }
+    /// @brief 指定したスロットだけを表示にする。
+    /// @param[in] index 表示するスロットの添字。負なら全スロットを表示する。
     void SetOnlyVisibleSlot(int index)
     {
         for (size_t slot = 0; slot < SlotCount(); ++slot) {

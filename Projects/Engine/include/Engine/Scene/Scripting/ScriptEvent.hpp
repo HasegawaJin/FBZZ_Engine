@@ -24,9 +24,11 @@ class Script;
 /// @note 保持しなくても Script 破棄時に自動解除される。
 struct ScriptEventToken {
     uint64_t id = 0; ///< 購読などのイベント接続を取り消すための識別子。
+    /// @brief 有効な購読か返す。
     [[nodiscard]] bool IsValid() const { return id != 0; }
 };
 
+/// @brief スクリプト間の疎結合イベント (Pub/Sub)。
 class ScriptEventBus {
 public:
     using RawHandler = std::function<void(const void*)>;
@@ -38,6 +40,8 @@ public:
     FBZZ_ENGINE_API static ScriptEventToken SubscribeRaw(Script* owner,
                                          std::string_view channel,
                                          RawHandler handler);
+    /// @brief 購読を解除する。
+    /// @param[in] token Subscribe が返したトークン。
     FBZZ_ENGINE_API static void Unsubscribe(ScriptEventToken token);
     /// @brief 指定 Script の購読をすべて解除する (~Script から呼ばれる)。
     FBZZ_ENGINE_API static void UnsubscribeOwner(Script* owner);

@@ -22,15 +22,18 @@ struct WaterComponent;
 inline constexpr uint32_t MAX_FINITE_WATER_TERRAIN_RESOLUTION = 257u;
 inline constexpr uint32_t MAX_HORIZON_WATER_TERRAIN_RESOLUTION = 513u;
 
+/// @brief 水面の下を調べる対象の地形 1 つ。
 struct WaterTerrainSource {
-    const TerrainComponent* terrain = nullptr;
-    Transform transform;
-    math::Vector3 boundsMin, boundsMax;
-    uint64_t lifetime = 0;
+    const TerrainComponent* terrain = nullptr; ///< 地形コンポーネント。Scene が所有し、ここでは借用する。
+    Transform transform; ///< 地形の変換。
+    math::Vector3 boundsMin; ///< 地形の境界の最小角 (ワールド空間 [m])。
+    math::Vector3 boundsMax; ///< 地形の境界の最大角 (ワールド空間 [m])。
+    uint64_t lifetime = 0; ///< 地形コンポーネントの寿命識別値。ID の再利用と区別する。
 };
+/// @brief 水面の底の算出に使う地形の一覧と、その識別用ハッシュ。
 struct WaterTerrainInfoInputs {
-    std::vector<WaterTerrainSource> terrains;
-    uint64_t signature = 0;
+    std::vector<WaterTerrainSource> terrains; ///< 有効な地形。
+    uint64_t signature = 0; ///< terrains の内容から求めた識別用のハッシュ。
 };
 
 /// @note Scene 抽出側が物理描画 frame に一度 Collect し、全 view と水域へ渡す。
@@ -41,34 +44,43 @@ public:
     /// @note inputs は Scene の Terrain を借用する。Collect〜query/bake の間は Scene と Terrain を編集・破棄しない。
     FBZZ_ENGINE_API bool TryCollect(const Scene& scene, WaterTerrainInfoInputs& out);
 private:
+    /// @brief 地形 1 つの検証結果のキャッシュ。
     struct Validation {
-        uint64_t signature = 0;
-        uint64_t revision = 0, layout = 0;
-        bool valid = false;
-        bool conservative = false;
-        float minHeight = 0.0f, maxHeight = 0.0f;
+        uint64_t signature = 0; ///< 検証した入力の識別用ハッシュ。
+        uint64_t revision = 0; ///< 検証した地形の更新版。
+        uint64_t layout = 0; ///< 検証した地形の配置の版。
+        bool valid = false; ///< 検証を通ったか。
+        bool conservative = false; ///< 高さの範囲を保守的に見積もったか。true なら実測ではなく粗い上下限。
+        float minHeight = 0.0f; ///< 地形の高さの最小値 [m]。
+        float maxHeight = 0.0f; ///< 地形の高さの最大値 [m]。
     };
-    uint64_t m_sceneGeneration = 0;
-    std::unordered_map<uint64_t, Validation> m_validations;
+    uint64_t m_sceneGeneration = 0; ///< 検証結果を作った Scene の世代番号。Scene が作り直されたら捨てる。
+    std::unordered_map<uint64_t, Validation> m_validations; ///< 地形の識別用ハッシュごとの検証結果。
 };
 
+/// @brief 水面の位置での底の観測値。
 struct WaterTerrainSample {
-    bool hasBottom = false;
+    bool hasBottom = false; ///< 水面の下に地形の底があるか。
     float bottomY = 0.0f; ///< hasBottom のときだけ有効な最上 Terrain 交点の world Y [m]。
     double signedDepth = 0.0; ///< 基準水位−bottomY [m]。底が水位以上なら 0 以下。noBottom は depthLimit。
     float depth = 0.0f; ///< signedDepth を [0,depthLimit] へ制限した鉛直水深 [m]。
-    bool dry = false;
-    float shoreFoam = 0.0f;
+    bool dry = false; ///< 底が水位以上にあり水が無いか。
+    float shoreFoam = 0.0f; ///< 岸の泡の強さ (0..1)。
 };
+/// @brief 地形情報アトラスの焼き込み設定。
 struct WaterTerrainBakeSettings {
-    uint32_t width = MAX_FINITE_WATER_TERRAIN_RESOLUTION, height = MAX_FINITE_WATER_TERRAIN_RESOLUTION;
-    float foamThreshold = 0.3f, foamFade = 0.5f;
+    uint32_t width = MAX_FINITE_WATER_TERRAIN_RESOLUTION; ///< アトラスの幅 [texel]。
+    uint32_t height = MAX_FINITE_WATER_TERRAIN_RESOLUTION; ///< アトラスの高さ [texel]。
+    float foamThreshold = 0.3f; ///< 岸の泡を出し始める水深 [m]。
+    float foamFade = 0.5f; ///< 泡が消えるまでの水深の幅 [m]。
     float depthRange = 0.0f; ///< 0 なら buoyancyDepth を符号化範囲に使い、正値ならワールド空間のメートルで上書きする。
 };
+/// @brief 水面の底と岸の泡をテクスチャへ焼き込んだ結果。
 struct WaterTerrainInfoAtlas {
-    uint32_t width = 0, height = 0;
-    float depthRange = 0.0f;
-    uint64_t signature = 0;
+    uint32_t width = 0; ///< アトラスの幅 [texel]。
+    uint32_t height = 0; ///< アトラスの高さ [texel]。
+    float depthRange = 0.0f; ///< 水深を符号化した範囲 [m]。
+    uint64_t signature = 0; ///< 焼き込み入力から求めた識別用ハッシュ。
     std::vector<uint8_t> rgba; ///< RGBA8: R=岸泡、GB=符号付き水深16bit（G上位/B下位）、A bit0=底あり/bit1=dry/bit2=水深範囲外。
     math::Vector4 domain{}; ///< xy=中心、zw=寸法。水域原点から符号付き Water 軸に沿った world m。0 寸法は保存済み矩形。
 };
@@ -85,12 +97,15 @@ public:
         const Transform& transform, const WaterTerrainBakeSettings& settings,
         std::shared_ptr<const WaterTerrainInfoAtlas>& out, WaterSurfaceReadView view);
 private:
+    /// @brief キャッシュした地形の版。
     struct SourceVersion {
-        uint64_t layout = 0, signature = 0, revision = 0;
+        uint64_t layout = 0; ///< 地形の配置の版。
+        uint64_t signature = 0; ///< 地形の内容の識別用ハッシュ。
+        uint64_t revision = 0; ///< 地形の更新版。
     };
-    uint64_t m_layout = 0;
-    std::vector<SourceVersion> m_sources;
-    std::shared_ptr<const WaterTerrainInfoAtlas> m_atlas;
+    uint64_t m_layout = 0; ///< 焼き込み時のアトラスの配置の版。変わったら全体を焼き直す。
+    std::vector<SourceVersion> m_sources; ///< 前回の焼き込みに使った地形の版。取りこぼしの検出に使う。
+    std::shared_ptr<const WaterTerrainInfoAtlas> m_atlas; ///< 焼き込み済みのアトラス。
 };
 
 /// @note Horizon の解像度は局所波紋の Extent から独立させる。

@@ -18,10 +18,11 @@
 
 namespace fbzz::scene {
 
+/// @brief SkinnedMeshRenderer が保持する GPU 側の状態。コピーの対象外。
 /// @note GPU 所有権と再確保用キャッシュは Component の値コピーへ含めない。
 struct SkinnedMeshRendererGpuState {
-    std::unordered_map<std::string, float> appliedMorphWeights;
-    std::vector<renderer::OwnedResource<renderer::BufferTag>> morphVertexBuffers;
+    std::unordered_map<std::string, float> appliedMorphWeights; ///< 反映済みのモーフターゲットの重み。変化が無ければ頂点バッファを作り直さない。
+    std::vector<renderer::OwnedResource<renderer::BufferTag>> morphVertexBuffers; ///< モーフを適用した頂点バッファ。メッシュの添字で引く。
 
     /// @name コンピュートスキニングの出力
     /// @{
@@ -41,7 +42,7 @@ struct SkinnedMeshRendererGpuState {
     /// @note bool だけでは 2 回目のビューでも同じポーズを Dispatch してしまう。
     uint64_t gpuSkinningFrame = (std::numeric_limits<uint64_t>::max)();
     uint64_t gpuSkinningVertexCount = 0; ///< 同フレームの別ビューでも同じパス統計を表示できるよう、実際に処理した仕事量を保持する。
-    uint32_t gpuSkinningDispatchCount = 0;
+    uint32_t gpuSkinningDispatchCount = 0; ///< 同フレームのスキニングで dispatch した回数。統計の表示用。
     std::vector<uint32_t> gpuSkinningContent; ///< 入力の完全比較で同じポーズの再 Dispatch を省く。保存せず、model / resource 世代が変われば棄却する。
     std::shared_ptr<renderer::PreparedSkinningTicket> preparedSkinning; ///< 未使用の元姿勢は GPU 未投入のまま所有する。mutable 出力とは別世代で古い snapshot も保持できる。
     std::vector<uint32_t> preparedSkinningRows; ///< model->meshes 添字から ticket の行への対応。未担当 submesh は UINT32_MAX。
@@ -50,14 +51,15 @@ struct SkinnedMeshRendererGpuState {
 
 };
 
+/// @brief ボーンに合わせて変形するメッシュを描画するコンポーネント。
 struct SkinnedMeshRenderer : TransientGpuState<SkinnedMeshRendererGpuState> {
-    bool enabled = true;
+    bool enabled = true; ///< このレンダラーを描画に使うか。
     bool lodVisible = true; ///< LODSystem 専用のランタイム可視性。Scene には保存しない。
     float lodDither = 0.0f; ///< LOD クロスフェード中のディザしきい値。MeshRenderer::lodDither と同じ意味。
     bool castShadows = true; ///< シャドウマップへ影を落とすか。MeshRenderer::castShadows と同じ意味。
-    std::string modelPath;
+    std::string modelPath; ///< 読み込むモデルのアセット参照。
 
-    asset::Model* model = nullptr;
+    asset::Model* model = nullptr; ///< 読み込んだモデル。アセットマネージャーが所有する非所有参照。
 
     /// @brief この Renderer が描く submesh の添字列 (model->meshes の添字)。空ならモデル全体を描く。
     /// @note ローカルスロット i (= MaterialComponent のスロット i) が submeshIndices[i] を描く。
@@ -106,7 +108,7 @@ struct SkinnedMeshRenderer : TransientGpuState<SkinnedMeshRendererGpuState> {
     /// @note SkeletonNode はアセット側の参照テーブルのまま。これらの EntityID はロード/実行時に
     /// @note 再構築され、実体である Bone GameObject を指す (Transform を編集・アニメ・リグの共通基盤にするため)。
     EntityID skeletonRootEntity = EntityID::INVALID;
-    std::vector<EntityID> nodeEntities;
+    std::vector<EntityID> nodeEntities; ///< スケルトンの各ノードに対応する個体。
     std::unordered_map<std::string, float> morphWeights; ///< Morph は共有 Mesh を変更せず、この Renderer インスタンス専用の頂点バッファへ反映する。
     /// @note VelocityPass だけが読み書きする。シーンへは保存しない。ボーンの動きは
     /// @note AnimatorComponent::prevBoneMatrices が持つので、ここはキャラクター自身の
@@ -114,7 +116,7 @@ struct SkinnedMeshRenderer : TransientGpuState<SkinnedMeshRendererGpuState> {
     /// @note 同じフレームで 2 回描く)。
     math::Matrix4 prevWorldMatrix     = math::Matrix4::Identity();
     math::Matrix4 worldMatrixSnapshot = math::Matrix4::Identity();
-    uint64_t      prevWorldFrame      = (std::numeric_limits<uint64_t>::max)();
+    uint64_t      prevWorldFrame      = (std::numeric_limits<uint64_t>::max)(); ///< 前フレームの値を保持するフレーム番号。未更新は最大値。
 
     /// @brief GPU スキニング済みなら変形済み頂点バッファを、そうでなければ無効ハンドルを返す。
     /// @note ResolveVertexBuffer と混同しないこと。あちらは「VS でスキニングする入力」を返す。
@@ -135,6 +137,9 @@ struct SkinnedMeshRenderer : TransientGpuState<SkinnedMeshRendererGpuState> {
         return skinnedVertexBuffers[index];
     }
 
+    /// @brief モーフを反映した頂点バッファを返す。
+    /// @param[in] index model->meshes の添字。
+    /// @param[in] fallback モーフが無いときに使うバッファ。
     renderer::ResourceHandle<renderer::BufferTag> ResolveVertexBuffer(
         size_t index,
         renderer::ResourceHandle<renderer::BufferTag> fallback) const
@@ -160,6 +165,8 @@ struct SkinnedMeshRenderer : TransientGpuState<SkinnedMeshRendererGpuState> {
         return ResolveVertexBuffer(static_cast<size_t>(meshIndex), fallback);
     }
 
+    /// @brief ローカルスロット番号で、スキニング済みの頂点バッファを返す。
+    /// @param[in] localIndex このレンダラー内のスロット番号。
     [[nodiscard]] renderer::ResourceHandle<renderer::BufferTag> ResolveSlotSkinnedVertexBuffer(
         size_t localIndex) const
     {

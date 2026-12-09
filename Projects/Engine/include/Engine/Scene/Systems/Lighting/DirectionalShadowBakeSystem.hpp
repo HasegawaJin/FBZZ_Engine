@@ -22,7 +22,11 @@ enum class DirectionalShadowBakeStatus { NOT_REQUIRED, PENDING, READY, UNAVAILAB
 /// @param[in] frameCount 要求時点のフレーム番号 (Time::frameCount)。スナップショット待ちの打ち切り判定の起点になる。
 [[nodiscard]] FBZZ_ENGINE_API DirectionalShadowBakeStatus RequestDirectionalShadowBake(
     Scene& scene, const std::filesystem::path& cacheDirectory, uint64_t frameCount);
+/// @brief ベイクの進行状態を返す。
+/// @param[in] scene 対象の Scene。
 [[nodiscard]] FBZZ_ENGINE_API DirectionalShadowBakeStatus GetDirectionalShadowBakeStatus(const Scene& scene);
+/// @brief 要求済みのベイクを取り消す。
+/// @param[in] scene 対象の Scene。
 FBZZ_ENGINE_API void CancelDirectionalShadowBake(const Scene& scene);
 
 /// @pre Application の CPU フレーム開始後、ネイティブの描画フレーム開始前。

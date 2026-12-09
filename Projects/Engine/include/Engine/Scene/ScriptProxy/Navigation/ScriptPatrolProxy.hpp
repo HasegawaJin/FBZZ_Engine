@@ -18,6 +18,7 @@ enum class ScriptPatrolMode : uint8_t {
     PING_PONG
 };
 
+/// @brief Script から NavMeshPatrolComponent の経路と実行状態を操作するプロキシ。
 struct ScriptPatrolProxy {
     Script* script = nullptr; ///< 巡回操作で実行スコープを照合する、非所有の Script 参照。
 

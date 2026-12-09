@@ -208,6 +208,7 @@ bool ManagedScriptRuntime::Dispatch(ManagedBridgeRequest request, ManagedBridgeR
         std::erase_if(m_impl->instances.ownerBindings, [&request](const auto& item) { return item.second.generation == request.generation; });
     else if (request.op == ManagedBridgeOp::SHUTDOWN || request.op == ManagedBridgeOp::INITIALIZE)
         m_impl->instances.ownerBindings.clear();
+    // 空の呼び出しを飛ばす最適化の記録を、失効させる関数。
     const auto invalidateEmptyCallbackSkip = [&] {
         const auto found = m_impl->instances.adapters.find(request.ownerId);
         if (found != m_impl->instances.adapters.end() && found->second->Generation() == request.generation
@@ -215,6 +216,7 @@ bool ManagedScriptRuntime::Dispatch(ManagedBridgeRequest request, ManagedBridgeR
             m_impl->instances.failedCallbackInstances.insert(request.instanceId);
         }
     };
+    // 出力バッファを用意し、足りなければ広げて、同じ要求をやり直す。
     std::array<char, 8192> buffer;
     std::vector<char> expanded;
     char* data = buffer.data();
@@ -230,6 +232,7 @@ bool ManagedScriptRuntime::Dispatch(ManagedBridgeRequest request, ManagedBridgeR
             m_impl->diagnostic = "Managed Host returned inconsistent status values.";
             return false;
         }
+        // 読み取り操作で出力が足りなければ、必要な大きさへ広げて再実行する。
         if (status == ManagedBridgeStatus::BUFFER_TOO_SMALL && IsReadOperation(request.op)
             && reply.outputBytes > capacity) {
             expanded.resize(reply.outputBytes);
@@ -550,6 +553,7 @@ bool ManagedScriptRuntime::RebindSceneReferences(Scene& scene)
 bool ManagedScriptRuntime::LoadCandidate(const std::filesystem::path& path, uint64_t& generation,
                                        std::vector<std::string>& types, bool internalMode)
 {
+    // 前回の収集を終了扱いにし、候補のアセンブリを絶対パスへ直して実在を確かめる。
     m_impl->loader.collectionPending = false;
     if (!m_impl->loader.dispatch) {
         m_impl->diagnostic = "Managed Host has not been initialized.";
@@ -563,6 +567,7 @@ bool ManagedScriptRuntime::LoadCandidate(const std::filesystem::path& path, uint
     }
     const auto utf8Path = absolute.u8string();
     const std::string input(utf8Path.begin(), utf8Path.end());
+    // 読み込み要求を Managed 側へ送り、世代が一致する応答だけを受け付ける。
     ManagedBridgeRequest request;
     request.op = ManagedBridgeOp::LOAD_CANDIDATE;
     request.generation = m_impl->loader.nextGeneration++;
@@ -579,6 +584,7 @@ bool ManagedScriptRuntime::LoadCandidate(const std::filesystem::path& path, uint
         m_impl->diagnostic = "Managed Host returned an invalid candidate generation.";
         return false;
     }
+    // 宣言された型を 1 つずつ問い合わせ、候補の型の表を作り直す。
     m_impl->loader.candidate.ClearTables();
     uint32_t declaredTypes = 0;
     for (uint32_t index = 0;; ++index) {
@@ -663,6 +669,7 @@ bool ManagedScriptRuntime::LoadCandidate(const std::filesystem::path& path, uint
             break;
         }
     }
+    // 診断を取得して保存し、候補のアセンブリを確定する。
     request = {};
     request.op = ManagedBridgeOp::GET_DIAGNOSTICS;
     request.generation = generation;

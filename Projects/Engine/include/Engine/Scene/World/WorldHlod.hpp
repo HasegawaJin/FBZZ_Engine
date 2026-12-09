@@ -14,39 +14,43 @@
 
 namespace fbzz::scene {
 
+/// @brief HLOD の元になる制作オブジェクト 1 件。
 /// @note span は BuildWorldHlod の呼び出し中だけ不変の制作データを借用する。sourceKey は制作時の所有者を識別する。
 struct WorldHlodSource {
-    std::string sourceKey;
-    math::Matrix4 worldTransform = math::Matrix4::Identity();
-    std::span<const asset::InstanceMeshPart> parts;
-    std::span<const float> lodHeights;
-    std::span<const renderer::InstancePlacement> placements;
-    uint32_t layer = 0;
-    bool castShadows = true;
-    bool includeHlod = true;
-    bool hasLocalBounds = false;
+    std::string sourceKey; ///< 制作時の所有者を識別するキー。
+    math::Matrix4 worldTransform = math::Matrix4::Identity(); ///< 配置のワールド変換。
+    std::span<const asset::InstanceMeshPart> parts; ///< インスタンスメッシュの部品。
+    std::span<const float> lodHeights; ///< LOD を切り替える高さのしきい値。
+    std::span<const renderer::InstancePlacement> placements; ///< 配置ごとのインスタンス情報。
+    uint32_t layer = 0; ///< 描画レイヤー。
+    bool castShadows = true; ///< 影を落とすか。
+    bool includeHlod = true; ///< HLOD へ含めるか。
+    bool hasLocalBounds = false; ///< localBounds が有効か。false なら境界は使わない。
     WorldCellBounds localBounds; ///< メッシュのローカル境界は、選択した最も粗い LOD の全パーツと材質の頂点変位を含むこと。
 };
 
+/// @brief HLOD の生成の上限と格子。
 struct WorldHlodBuildSettings {
-    WorldCellGrid grid;
-    uint32_t maxGroups = 65536;
-    uint32_t maxInstances = 1048576;
+    WorldCellGrid grid; ///< セルを分ける格子。
+    uint32_t maxGroups = 65536; ///< 生成するグループの数の上限。
+    uint32_t maxInstances = 1048576; ///< 生成するインスタンスの総数の上限。
 };
 
+/// @brief プロキシの配置 1 件がどの制作オブジェクトから来たか。
 struct WorldHlodPlacementSource {
-    std::string sourceKey;
-    uint32_t sourceId = 0;
+    std::string sourceKey; ///< 制作時の所有者のキー。
+    uint32_t sourceId = 0; ///< 元の配置を識別する ID。
 };
 
+/// @brief 同じセル・レイヤーで 1 つのプロキシへ集約した HLOD の単位。
 struct WorldHlodGroup {
-    WorldCellId cell;
-    math::Vector3 origin;
-    uint32_t layer = 0;
-    bool castShadows = true;
+    WorldCellId cell; ///< 所属するセル。
+    math::Vector3 origin; ///< プロキシ配置の基準位置 (ワールド空間 [m])。
+    uint32_t layer = 0; ///< 描画レイヤー。
+    bool castShadows = true; ///< 影を落とすか。
     WorldCellBounds worldBounds; ///< 寄与する境界が一つでも欠ける場合は hasWorldBounds=false とし、この AABB でグループを棄却しない。
-    bool hasWorldBounds = false;
-    asset::MeshInstancesAsset proxy;
+    bool hasWorldBounds = false; ///< worldBounds が有効か。
+    asset::MeshInstancesAsset proxy; ///< 最も粗い LOD で集約したインスタンスアセット。
     std::vector<WorldHlodPlacementSource> sources; ///< sources[i] は i 番目のプロキシ配置を識別する。生成 ID は正かつ一意で、走査順に依存しない。
 };
 

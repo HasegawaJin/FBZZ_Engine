@@ -574,6 +574,7 @@ std::function<std::string()> PrepareSceneDocument(Scene& scene, const std::strin
     toml::array goArr;
 
     goArr.reserve(objects.size());
+    // GameObject ごとに、基本の項目と親子関係を書き出す。
     for (EntityID id : objects) {
         auto& go = *scene.GetGameObject(id);
 
@@ -605,6 +606,7 @@ std::function<std::string()> PrepareSceneDocument(Scene& scene, const std::strin
             goTbl.insert("transform", std::move(tfTbl));
         }
 
+        // 種類ごとのコンポーネントを順に書き出す (描画・物理・空・スケルトン・リグ・地形・水・ナビゲーション・自動登録・スクリプト)。
         scene_codec::WriteVisualComponents(go, goTbl, scene);
 
         scene_codec::WritePhysicsComponents(go, goTbl);
@@ -922,8 +924,8 @@ std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer:
 
     // 旧形式は読まない。未移行の文書は旧キーが無視されて見た目が変わるので、気づけるよう知らせる。
     if (SceneDocumentNeedsMigration(doc, SceneDocumentKind::Scene)) {
-        FBZZ_LOG_ERROR("SceneSerializer: 旧形式のシーンです [%s]。旧キーは読まれません。"
-                       "Editor の asset.migrate.apply でプロジェクトを移行してください",
+        FBZZ_LOG_ERROR("SceneSerializer: legacy-format scene [%s]. Legacy keys are not read. "
+                       "Migrate the project with asset.migrate.apply in the Editor.",
                        sourcePath.c_str());
     }
 
@@ -1087,8 +1089,8 @@ bool SceneSerializer::AppendObjects(
 
     // 旧形式は読まない。追記 (Prefab / クリップボード) でも未移行の文書は旧キーが無視されるので知らせる。
     if (SceneDocumentNeedsMigration(doc, SceneDocumentKind::Fragment)) {
-        FBZZ_LOG_ERROR("SceneSerializer: 旧形式の断片です。旧キーは読まれません。"
-                       "Editor の asset.migrate.apply でプロジェクトを移行してください");
+        FBZZ_LOG_ERROR("SceneSerializer: legacy-format fragment. Legacy keys are not read. "
+                       "Migrate the project with asset.migrate.apply in the Editor.");
     }
 
     // Prefab 等の TOML 断片にも guid: 参照が含まれるため Load と同じくデコードする。
@@ -1117,6 +1119,7 @@ bool SceneSerializer::AppendObjects(
             continue;
         }
 
+        // GameObject を作り、名前・タグ・レイヤー・有効状態・Prefab の情報を設定する。
         std::string name   = (*goTbl)["name"].value_or(std::string{"GameObject"});
         std::string tag    = (*goTbl)["tag"].value_or(std::string{"Untagged"});
         bool        active = (*goTbl)["active"].value_or(true);
@@ -1143,6 +1146,7 @@ bool SceneSerializer::AppendObjects(
         go.prefabSourceId  = (*goTbl)["prefabSourceId"].value_or(std::string{});
         go.prefabSourceSnapshot = (*goTbl)["prefabSourceSnapshot"].value_or(std::string{});
 
+        // Transform とレンダリング関連 (MeshRenderer・MaterialComponent) を読む。
         if (auto* tfTbl = (*goTbl)["transform"].as_table()) {
             auto& t = go.transform;
             t.position = ArrToVec3((*tfTbl)["position"].as_array());
@@ -1169,6 +1173,7 @@ bool SceneSerializer::AppendObjects(
             go.AddComponent<MaterialComponent>(scene_codec::ReadMaterialComponent(*matTbl));
         }
 
+        // ライト・環境・リフレクション・ポストプロセス・パーティクル・流れ場・Collider など、種類ごとのコンポーネントを読む。
         scene_codec::ReadLightComponent(go, *goTbl);
 
         ReadComponentReflected<EnvironmentLightComponent>(go, *goTbl, "EnvironmentLightComponent");
@@ -1183,6 +1188,7 @@ bool SceneSerializer::AppendObjects(
 
         scene_codec::ReadColliders(go, *goTbl);
 
+        // 水・ナビゲーション・LOD・IK・巡回など、構造を持つコンポーネントを読む。
         if (const auto* waterTbl = (*goTbl)["WaterComponent"].as_table()) {
             go.AddComponent<WaterComponent>(scene_codec::ReadWaterComponent(*waterTbl));
         }
@@ -1198,6 +1204,7 @@ bool SceneSerializer::AppendObjects(
             go.AddComponent<NavMeshPatrolComponent>(scene_codec::ReadNavMeshPatrolComponent(*patrolTable));
         }
 
+        // RigidBody・リンク・自動登録のコンポーネント・保存されたスクリプトを読む。
         scene_codec::ReadRigidBody(go, *goTbl);
 
         ReadComponentReflected<NavMeshOffMeshLinkComponent>(go, *goTbl, "NavMeshOffMeshLinkComponent");

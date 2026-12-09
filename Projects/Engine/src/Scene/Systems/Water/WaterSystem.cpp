@@ -823,6 +823,7 @@ void PrepareWaterZoneSnapshots(Scene& scene)
                 if (!invalid.empty()) {
                     break;
                 }
+                // 河口の川が、Zone のメンバーかつ有効なスプライン川であることを確かめる。
                 GameObject* riverGO = authoredMouth.river.Resolve(scene);
                 if (!riverGO || riverGO->GetID() == zoneID) {
                     invalid = "a river mouth reference is missing or is not a member";
@@ -838,6 +839,7 @@ void PrepareWaterZoneSnapshots(Scene& scene)
                     invalid = "a river mouth source is not a valid spline river";
                     break;
                 }
+                // 川の制御点から端点と内向きの方向を求め、ワールド空間へ直す。
                 const WaterControlPointSnapshot controls = ResolveWaterControlPoints(
                     scene, riverGO->GetID(), *river, river->simulationReadEnabled
                         ? ControlPointReadContext::RUNTIME : ControlPointReadContext::AUTHORING);
@@ -861,6 +863,7 @@ void PrepareWaterZoneSnapshots(Scene& scene)
                     invalid = "a river mouth endpoint direction is degenerate";
                     break;
                 }
+                // 注ぎ込む先の水面があれば、Zone のメンバーであることを確かめて添字を求める。
                 const std::size_t sourceIndex = static_cast<std::size_t>(sourceIt - sourceIDs.begin());
                 std::uint32_t receiverIndex = 0;
                 if (authoredMouth.receiver.IsAssigned()) {
@@ -873,6 +876,7 @@ void PrepareWaterZoneSnapshots(Scene& scene)
                     }
                     receiverIndex = static_cast<std::uint32_t>(receiverIt - sourceIDs.begin());
                 }
+                // 河口の入力に、端点・方向・ブレンド長・始点の川距離をまとめて積む。
                 mouthInputs.push_back({static_cast<std::uint32_t>(sourceIndex), endpoint,
                     {static_cast<float>(inward.x / length), static_cast<float>(inward.z / length)},
                     authoredMouth.blendLength, receiverIndex,
@@ -1443,6 +1447,7 @@ ComponentAccess WaterSystem::GetAccess() const
 
 void WaterSystem::PrepareResolvedWaves(const Scene& scene, EntityID entity, WaterComponent& water)
 {
+    // 水のマテリアルと、波の参照 (アセットまたは内蔵プリセット) を取得する。
     const auto materialSnapshot = LoadWaterMaterialSnapshot(water);
     const auto material = PrepareWaterMaterial(materialSnapshot);
     const auto& referencePath = water.wavesAssetRef.path;
@@ -1455,6 +1460,7 @@ void WaterSystem::PrepareResolvedWaves(const Scene& scene, EntityID entity, Wate
         return;
     }
 
+    // 参照や寿命が変わったら、波のキャッシュを作り直す。
     const auto componentLifetime = scene.GetComponentLifetime<WaterComponent>(entity);
     auto& cache = m_waveAssets[entityKey];
     if (cache.componentLifetime != componentLifetime || cache.referencePath != referencePath || cache.preset != presetMode) {
@@ -1466,6 +1472,7 @@ void WaterSystem::PrepareResolvedWaves(const Scene& scene, EntityID entity, Wate
     }
     cache.seen = true;
 
+    // 波のアセットを解決し、設定から署名を計算する。失敗したら理由を記録する。
     auto* loaded = preset ? nullptr : asset::DataAssetRegistry::Resolve(referencePath);
     const asset::DataAsset* resolved = preset ? preset : loaded;
     const auto* source = preset ? preset : asset::TryAsExactDataAsset<asset::WaterWavesAsset>(loaded);
@@ -1504,6 +1511,7 @@ void WaterSystem::PrepareResolvedWaves(const Scene& scene, EntityID entity, Wate
         return ResolveWaterWaveBases(water, material, std::span(waves.values.data(), waves.count),
             waves.grouping, waves.spread, true);
     };
+    // 失敗したときは、最後に成功した波を使い続ける。
     const bool useFallback = !reason.empty();
     if (!useFallback && applyLastGood()) {
         cache.diagnostic.reset();

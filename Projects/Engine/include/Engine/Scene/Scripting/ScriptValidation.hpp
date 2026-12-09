@@ -20,6 +20,7 @@ class Script;
 /// @brief 「このスクリプトに、この GameObject では足りていないコンポーネントがある」1 件。
 enum class ScriptRequirementKind { Component, Reference };
 
+/// @brief managed RequireComponentAttribute の充足検査。
 struct ScriptRequirementIssue {
     ScriptRequirementKind kind = ScriptRequirementKind::Component; ///< 不足または不正だった前提条件の種類。
     std::string fieldKey; ///< 問題のある公開設定フィールドのキー。

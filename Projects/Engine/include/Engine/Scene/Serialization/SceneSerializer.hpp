@@ -44,6 +44,7 @@ FBZZ_ENGINE_API void PreparePassiveCopiedScripts(Scene& scene, std::span<const E
 /// @brief 全コピー先の参照解決後に Script の内部参照と OnAfterDeserialize を確定する。
 FBZZ_ENGINE_API void FinalizePassiveCopiedScripts(Scene& scene, std::span<const EntityID> owners);
 
+/// @brief TOML ベースのシーン保存・復元。
 class SceneSerializer {
 public:
     /// @brief Scene を `.fbzz` ファイルに保存する。
@@ -100,6 +101,10 @@ public:
     FBZZ_ENGINE_API static std::unique_ptr<Scene> LoadWithProgress(const std::string& path,
         renderer::ResourceManager* resources, void (*pump)());
 
+    /// @brief 参照渡しの ResourceManager で Scene を読み込む。
+    /// @param[in] path 読み込む Scene ファイルのパス。
+    /// @param[in,out] resources 描画資源の管理器。
+    /// @return 復元した Scene。失敗なら nullptr。
     static std::unique_ptr<Scene> Load(const std::string& path,
                                        renderer::ResourceManager& resources)
     {
@@ -116,6 +121,11 @@ public:
                                                renderer::ResourceManager* resources,
                                                const std::string& sourcePath);
 
+    /// @brief 参照渡しの ResourceManager で TOML テキストから復元する。
+    /// @param[in] tomlText 復元するシーンの TOML テキスト。
+    /// @param[in,out] resources 描画資源の管理器。
+    /// @param[in] sourcePath テキストの出所のパス。
+    /// @return 復元した Scene。失敗なら nullptr。
     static std::unique_ptr<Scene> LoadFromText(const std::string& tomlText,
                                                renderer::ResourceManager& resources,
                                                const std::string& sourcePath)
@@ -123,6 +133,10 @@ public:
         return LoadFromText(tomlText, &resources, sourcePath);
     }
 
+    /// @brief 描画資源を使わず、TOML テキストからデータだけ復元する。
+    /// @param[in] tomlText 復元するシーンの TOML テキスト。
+    /// @param[in] sourcePath テキストの出所のパス。
+    /// @return 復元した Scene。失敗なら nullptr。
     static std::unique_ptr<Scene> LoadDataFromText(const std::string& tomlText,
                                                    const std::string& sourcePath)
     {
@@ -150,6 +164,12 @@ public:
                               renderer::ResourceManager* resources,
                               std::vector<EntityID>& outRoots);
 
+    /// @brief 参照渡しの ResourceManager で既存 Scene へ追記する。
+    /// @param[in,out] scene 追記先の Scene。
+    /// @param[in] tomlText 追記する TOML テキスト。
+    /// @param[in,out] resources 描画資源の管理器。
+    /// @param[out] outRoots 追加した階層のルートの ID。
+    /// @return 容量不足なら false。
     static bool AppendObjects(Scene& scene, const std::string& tomlText,
                               renderer::ResourceManager& resources,
                               std::vector<EntityID>& outRoots)

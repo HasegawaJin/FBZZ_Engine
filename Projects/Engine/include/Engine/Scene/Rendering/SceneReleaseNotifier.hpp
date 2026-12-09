@@ -24,6 +24,7 @@ enum class SceneGpuEntityKind : uint8_t {
 /// @brief Scene の解放を受け取る側。通知は資源管理スレッド (Scene を操作するスレッド) から呼ばれる。
 class ISceneReleaseListener {
 public:
+    /// @brief 派生クラスを基底のポインターから破棄できるようにする。
     virtual ~ISceneReleaseListener() = default;
 
     /// @brief Scene が解放された (デストラクター・Clear)。その世代のキャッシュを捨てる。
@@ -68,8 +69,11 @@ class SceneReleaseSubscription {
 public:
     /// @param[in] listener 登録する側 (この購読を持つ持ち主自身)。
     explicit SceneReleaseSubscription(ISceneReleaseListener& listener) : m_token(SceneReleaseNotifier::Subscribe(listener)) {}
+    /// @brief 購読を解除する。
     ~SceneReleaseSubscription() { SceneReleaseNotifier::Unsubscribe(m_token); }
+    /// @brief コピーは禁止する。所有物が一意でなくなるため。
     SceneReleaseSubscription(const SceneReleaseSubscription&) = delete;
+    /// @brief コピー代入は禁止する。所有物が一意でなくなるため。
     SceneReleaseSubscription& operator=(const SceneReleaseSubscription&) = delete;
 
 private:

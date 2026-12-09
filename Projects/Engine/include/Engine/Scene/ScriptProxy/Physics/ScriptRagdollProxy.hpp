@@ -20,6 +20,7 @@ namespace fbzz::scene {
 class Script;
 enum class ScriptRagdollProfile { Mech, Humanoid };
 
+/// @brief Script から RagdollComponent を起動・停止し、衝撃を与えるプロキシ。
 struct ScriptRagdollProxy {
     Script* script = nullptr; ///< ラグドール操作で実行スコープを照合する、非所有の Script 参照。
 

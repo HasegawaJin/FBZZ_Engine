@@ -340,6 +340,7 @@ Status RunInstancedMesh(const RenderCall& call)
 /// @brief LineRenderer のサービス。点列の一括転送 (BEGIN_POSITION_TRANSFER など) は ManagedRenderTransfers が扱う。
 Status RunLineRenderer(const RenderCall& call)
 {
+    // 対象に LineRendererComponent が付いていて削除予約中でないことと、selector の範囲を確かめる。
     auto* row = call.target.GetComponent<LineRendererComponent>();
     if (!row || IsPendingRemoval(call.target, ManagedNativeComponentKind::LINE_RENDERER)) {
         return Status::NOT_FOUND;
@@ -349,6 +350,7 @@ Status RunLineRenderer(const RenderCall& call)
         return checked;
     }
     switch (static_cast<LineRendererSelector>(call.request.index)) {
+    // 有効状態・色・幅・座標系の読み書き。
     case LineRendererSelector::GET_ENABLED:
     case LineRendererSelector::SET_ENABLED:
         return Bool(row->enabled, call);
@@ -367,6 +369,7 @@ Status RunLineRenderer(const RenderCall& call)
     case LineRendererSelector::GET_SPACE:
     case LineRendererSelector::SET_SPACE:
         return Enum(row->space, call, 0, 1);
+    // ループ・ビルボード・断面形状・ソート順の読み書き。
     case LineRendererSelector::GET_LOOP:
     case LineRendererSelector::SET_LOOP:
         return Bool(row->loop, call);
@@ -385,6 +388,7 @@ Status RunLineRenderer(const RenderCall& call)
     case LineRendererSelector::GET_ORDER_IN_LAYER:
     case LineRendererSelector::SET_ORDER_IN_LAYER:
         return Int(row->orderInLayer, call);
+    // 点列の読み取り。
     case LineRendererSelector::GET_POSITION_COUNT:
         if (!HasPacket(call, 0, 0)) {
             return Status::INVALID_ARGUMENT;
@@ -399,9 +403,11 @@ Status RunLineRenderer(const RenderCall& call)
         call.out.values = {point.x, point.y, point.z};
         return Status::OK;
     }
+    // マテリアルの読み書き。
     case LineRendererSelector::GET_SHARED_MATERIAL:
     case LineRendererSelector::TRY_SET_SHARED_MATERIAL:
         return Material(row->materialPath, call);
+    // 2 点の線分・色・幅をまとめて設定する。
     case LineRendererSelector::SET_LINE:
         if (!HasPacket(call, 6, 0, true) || (call.integer != 0 && call.integer != 1)) {
             return Status::INVALID_ARGUMENT;
@@ -423,6 +429,7 @@ Status RunLineRenderer(const RenderCall& call)
         }
         call.out.integer = ScriptProxyFor<ScriptGameplayProxy>(call.view).SetLineWidth(call.values[0], call.values[1]);
         return Status::OK;
+    // 点列をページ単位で読む。呼び出し側が持つ点数と一致するときだけ受け付ける。
     case LineRendererSelector::GET_POSITION_PAGE: {
         uint64_t count = 0;
         if (!HasPacket(call, 0, 1, true) || call.integer < 0) {
@@ -547,6 +554,7 @@ Status RunSortingGroup(const RenderCall& call)
 /// @brief TrailRenderer のサービス。書き込みは契約の表の実行条件により Play 中だけ。
 Status RunTrailRenderer(const RenderCall& call)
 {
+    // 対象に TrailComponent が付いていて削除予約中でないことと、selector の範囲を確かめる。
     auto* row = call.target.GetComponent<TrailComponent>();
     if (!row || IsPendingRemoval(call.target, ManagedNativeComponentKind::TRAIL)) {
         return Status::NOT_FOUND;
@@ -557,6 +565,7 @@ Status RunTrailRenderer(const RenderCall& call)
     }
     auto proxy = ScriptProxyFor<ScriptTrailProxy>(call.view);
     switch (static_cast<TrailRendererSelector>(call.request.index)) {
+    // 有効状態・持続時間・点数・クリア。
     case TrailRendererSelector::GET_ENABLED:
         if (!HasPacket(call, 0, 0)) {
             return Status::INVALID_ARGUMENT;
@@ -600,6 +609,7 @@ Status RunTrailRenderer(const RenderCall& call)
         }
         proxy.ClearAttachBone();
         return Status::OK;
+    // 最大点数・サンプリング間隔・幅・色。
     case TrailRendererSelector::GET_MAX_POINTS:
         if (!HasPacket(call, 0, 0)) {
             return Status::INVALID_ARGUMENT;
@@ -650,6 +660,7 @@ Status RunTrailRenderer(const RenderCall& call)
         proxy.SetColor({call.values[0], call.values[1], call.values[2], call.values[3]},
             {call.values[4], call.values[5], call.values[6], call.values[7]});
         return Status::OK;
+    // 補間・整列・UV・分割数の列挙値と整数値。
     case TrailRendererSelector::GET_WIDTH_EASING:
     case TrailRendererSelector::SET_WIDTH_EASING:
         return Enum(row->widthEasing, call, 0, 3);
@@ -662,6 +673,7 @@ Status RunTrailRenderer(const RenderCall& call)
     case TrailRendererSelector::GET_SMOOTH_SUBDIVISIONS:
     case TrailRendererSelector::SET_SMOOTH_SUBDIVISIONS:
         return Int(row->smoothSubdivisions, call, 0, 8);
+    // ボーンへの取り付け。
     case TrailRendererSelector::GET_ATTACH_BONE:
         if (!HasPacket(call, 0, 0)) {
             return Status::INVALID_ARGUMENT;
@@ -675,6 +687,7 @@ Status RunTrailRenderer(const RenderCall& call)
         }
         proxy.SetAttachBone(call.text[0], {call.values[0], call.values[1], call.values[2]});
         return Status::OK;
+    // マテリアル・途切れ距離・UV。
     case TrailRendererSelector::GET_SHARED_MATERIAL:
     case TrailRendererSelector::TRY_SET_SHARED_MATERIAL:
         return Material(row->materialPath, call);
@@ -702,6 +715,7 @@ Status RunTrailRenderer(const RenderCall& call)
 /// @brief MeshTrail のサービス。書き込みは契約の表の実行条件により Play 中だけ。
 Status RunMeshTrail(const RenderCall& call)
 {
+    // 対象に MeshTrailComponent が付いていて削除予約中でないことと、selector の範囲を確かめる。
     auto* row = call.target.GetComponent<MeshTrailComponent>();
     if (!row || IsPendingRemoval(call.target, ManagedNativeComponentKind::MESH_TRAIL)) {
         return Status::NOT_FOUND;
@@ -712,6 +726,7 @@ Status RunMeshTrail(const RenderCall& call)
     }
     auto proxy = ScriptProxyFor<ScriptMeshTrailProxy>(call.view);
     switch (static_cast<MeshTrailSelector>(call.request.index)) {
+    // 有効状態・持続時間・サンプル数・クリア。
     case MeshTrailSelector::GET_ENABLED:
         if (!HasPacket(call, 0, 0)) {
             return Status::INVALID_ARGUMENT;
@@ -755,6 +770,7 @@ Status RunMeshTrail(const RenderCall& call)
         }
         proxy.ClearExcludedMeshIndices();
         return Status::OK;
+    // 最大サンプル数・サンプリング間隔・色。
     case MeshTrailSelector::GET_MAX_SAMPLES:
         if (!HasPacket(call, 0, 0)) {
             return Status::INVALID_ARGUMENT;
@@ -793,6 +809,7 @@ Status RunMeshTrail(const RenderCall& call)
         proxy.SetColor({call.values[0], call.values[1], call.values[2], call.values[3]},
             {call.values[4], call.values[5], call.values[6], call.values[7]});
         return Status::OK;
+    // 両面描画・除外メッシュ・マテリアル。
     case MeshTrailSelector::GET_DOUBLE_SIDED:
     case MeshTrailSelector::SET_DOUBLE_SIDED:
         return Bool(row->doubleSided, call);

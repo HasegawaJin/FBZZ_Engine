@@ -28,6 +28,7 @@
 
 namespace fbzz::scene {
 
+/// @brief コライダーの共通設定を持ち、物理コライダーの唯一の所有者になるコンポーネント。
 struct ColliderComponent {
     std::unique_ptr<physics::Collider> collider; ///< ColliderComponent が Collider の唯一の所有者。World には Collider* (非所有) を渡す。
     physics::ColliderHandle colliderHandle; ///< 物理ワールドへ登録したコライダーの世代付きハンドル。
@@ -71,6 +72,9 @@ struct ColliderComponent {
         , enabled(o.enabled)
         , attachToParentBody(o.attachToParentBody)
     {}
+    /// @brief 設定値をコピーし、コライダーの実体とハンドルは破棄する。
+    /// @param[in] o コピー元。
+    /// @return 自身への参照。
     ColliderComponent& operator=(const ColliderComponent& o)
     {
         if (this != &o) {
@@ -87,6 +91,7 @@ struct ColliderComponent {
     }
     /// @brief 別のコンポーネントの内容を引き取る。
     ColliderComponent(ColliderComponent&&)            = default;
+    /// @brief 別のコンポーネントの内容を引き取る。
     ColliderComponent& operator=(ColliderComponent&&) = default;
 
     /// @brief コンポーネントの表示名を返す。
@@ -159,13 +164,19 @@ struct ColliderComponent {
     FBZZ_ENGINE_API bool ResolvePhysicsMaterial();
 };
 
+/// @brief 軸平行ボックスのコライダー。回転には追従しない。
 struct AabbColliderComponent : public ColliderComponent {
     math::Vector3 size = math::Vector3::ONE; ///< 軸平行ボックスの各辺の全長（ローカル m）。
 
     /// @brief 既定の大きさで 軸平行ボックスのコライダーを作る。
     AabbColliderComponent() { collider = std::make_unique<physics::AABBCollider>(size * 0.5f); }
+    /// @brief 設定を複製し、大きさから形状を作り直す。
+    /// @param[in] o 複製元。
     AabbColliderComponent(const AabbColliderComponent& o) : ColliderComponent(o), size(o.size)
         { collider = std::make_unique<physics::AABBCollider>(size * 0.5f); }
+    /// @brief 設定を複製し、大きさから形状を作り直す。
+    /// @param[in] o 複製元。
+    /// @return 自身への参照。
     AabbColliderComponent& operator=(const AabbColliderComponent& o)
     {
         ColliderComponent::operator=(o);
@@ -175,6 +186,7 @@ struct AabbColliderComponent : public ColliderComponent {
     }
     /// @brief 別のコンポーネントの内容を引き取る。
     AabbColliderComponent(AabbColliderComponent&&)            = default;
+    /// @brief 別のコンポーネントの内容を引き取る。
     AabbColliderComponent& operator=(AabbColliderComponent&&) = default;
 
     /// @brief コンポーネントの表示名を返す。
@@ -186,6 +198,8 @@ struct AabbColliderComponent : public ColliderComponent {
         ColliderComponent::Reflect(r);
         SpecField(r, "size", size, FieldSpec{}.Label("Size").Step(0.01f).Range(0.001f, 1000.0f));
     }
+    /// @brief 大きさを設定してコライダーを作り直す。
+    /// @param[in] v 各辺の全長 [m]。
     void SetSize(const math::Vector3& v)
     {
         size = v;
@@ -193,13 +207,19 @@ struct AabbColliderComponent : public ColliderComponent {
     }
 };
 
+/// @brief 所有者の回転に追従するボックスのコライダー。
 struct BoxColliderComponent : public ColliderComponent {
     math::Vector3 size = math::Vector3::ONE; ///< オブジェクトの回転に追従するボックスの各辺の全長（ローカル m）。
 
     /// @brief 既定の大きさで ボックスのコライダーを作る。
     BoxColliderComponent() { collider = std::make_unique<physics::OBBCollider>(size * 0.5f); }
+    /// @brief 設定を複製し、大きさから形状を作り直す。
+    /// @param[in] o 複製元。
     BoxColliderComponent(const BoxColliderComponent& o) : ColliderComponent(o), size(o.size)
         { collider = std::make_unique<physics::OBBCollider>(size * 0.5f); }
+    /// @brief 設定を複製し、大きさから形状を作り直す。
+    /// @param[in] o 複製元。
+    /// @return 自身への参照。
     BoxColliderComponent& operator=(const BoxColliderComponent& o)
     {
         ColliderComponent::operator=(o);
@@ -209,6 +229,7 @@ struct BoxColliderComponent : public ColliderComponent {
     }
     /// @brief 別のコンポーネントの内容を引き取る。
     BoxColliderComponent(BoxColliderComponent&&)            = default;
+    /// @brief 別のコンポーネントの内容を引き取る。
     BoxColliderComponent& operator=(BoxColliderComponent&&) = default;
 
     /// @brief コンポーネントの表示名を返す。
@@ -220,6 +241,8 @@ struct BoxColliderComponent : public ColliderComponent {
         ColliderComponent::Reflect(r);
         SpecField(r, "size", size, FieldSpec{}.Label("Size").Step(0.01f).Range(0.001f, 1000.0f));
     }
+    /// @brief 大きさを設定してコライダーを作り直す。
+    /// @param[in] v 各辺の全長 [m]。
     void SetSize(const math::Vector3& v)
     {
         size = v;
@@ -227,13 +250,19 @@ struct BoxColliderComponent : public ColliderComponent {
     }
 };
 
+/// @brief 球のコライダー。
 struct SphereColliderComponent : public ColliderComponent {
     float radius = 0.5f; ///< 球コライダーのローカル半径（m）。
 
     /// @brief 既定の大きさで 球のコライダーを作る。
     SphereColliderComponent() { collider = std::make_unique<physics::SphereCollider>(radius); }
+    /// @brief 設定を複製し、半径から形状を作り直す。
+    /// @param[in] o 複製元。
     SphereColliderComponent(const SphereColliderComponent& o) : ColliderComponent(o), radius(o.radius)
         { collider = std::make_unique<physics::SphereCollider>(radius); }
+    /// @brief 設定を複製し、半径から形状を作り直す。
+    /// @param[in] o 複製元。
+    /// @return 自身への参照。
     SphereColliderComponent& operator=(const SphereColliderComponent& o)
     {
         ColliderComponent::operator=(o);
@@ -243,6 +272,7 @@ struct SphereColliderComponent : public ColliderComponent {
     }
     /// @brief 別のコンポーネントの内容を引き取る。
     SphereColliderComponent(SphereColliderComponent&&)            = default;
+    /// @brief 別のコンポーネントの内容を引き取る。
     SphereColliderComponent& operator=(SphereColliderComponent&&) = default;
 
     /// @brief コンポーネントの表示名を返す。
@@ -254,6 +284,8 @@ struct SphereColliderComponent : public ColliderComponent {
         ColliderComponent::Reflect(r);
         SpecField(r, "radius", radius, FieldSpec{}.Label("Radius").Step(0.01f).Range(0.001f, 1000.0f));
     }
+    /// @brief 半径を設定してコライダーを作り直す。
+    /// @param[in] v 半径 [m]。
     void SetRadius(float v)
     {
         radius = v;
@@ -261,14 +293,20 @@ struct SphereColliderComponent : public ColliderComponent {
     }
 };
 
+/// @brief カプセルのコライダー。
 struct CapsuleColliderComponent : public ColliderComponent {
     float radius     = 0.5f; ///< カプセルの端球と胴のローカル半径（m）。
     float halfHeight = 1.0f; ///< カプセルの中心から端球中心までの軸方向距離（ローカル m）。
 
     /// @brief 既定の大きさで カプセルのコライダーを作る。
     CapsuleColliderComponent() { collider = std::make_unique<physics::CapsuleCollider>(radius, halfHeight); }
+    /// @brief 設定を複製し、寸法から形状を作り直す。
+    /// @param[in] o 複製元。
     CapsuleColliderComponent(const CapsuleColliderComponent& o) : ColliderComponent(o), radius(o.radius), halfHeight(o.halfHeight)
         { collider = std::make_unique<physics::CapsuleCollider>(radius, halfHeight); }
+    /// @brief 設定を複製し、寸法から形状を作り直す。
+    /// @param[in] o 複製元。
+    /// @return 自身への参照。
     CapsuleColliderComponent& operator=(const CapsuleColliderComponent& o)
     {
         ColliderComponent::operator=(o);
@@ -279,6 +317,7 @@ struct CapsuleColliderComponent : public ColliderComponent {
     }
     /// @brief 別のコンポーネントの内容を引き取る。
     CapsuleColliderComponent(CapsuleColliderComponent&&)            = default;
+    /// @brief 別のコンポーネントの内容を引き取る。
     CapsuleColliderComponent& operator=(CapsuleColliderComponent&&) = default;
 
     /// @brief コンポーネントの表示名を返す。
@@ -291,6 +330,9 @@ struct CapsuleColliderComponent : public ColliderComponent {
         SpecField(r, "radius", radius, FieldSpec{}.Label("Radius").Step(0.01f).Range(0.001f, 1000.0f));
         SpecField(r, "halfHeight", halfHeight, FieldSpec{}.Label("Half Height").Step(0.01f).Range(0.001f, 1000.0f));
     }
+    /// @brief 半径と円柱部の半長を設定してコライダーを作り直す。
+    /// @param[in] newRadius 半径 [m]。
+    /// @param[in] newHalfHeight 円柱部の半長 [m]。
     void SetCapsule(float newRadius, float newHalfHeight)
     {
         radius = newRadius;
@@ -306,8 +348,13 @@ struct CylinderColliderComponent : public ColliderComponent {
 
     /// @brief 既定の大きさで 円柱のコライダーを作る。
     CylinderColliderComponent() { collider = std::make_unique<physics::CylinderCollider>(radius, halfHeight); }
+    /// @brief 設定を複製し、寸法から形状を作り直す。
+    /// @param[in] o 複製元。
     CylinderColliderComponent(const CylinderColliderComponent& o) : ColliderComponent(o), radius(o.radius), halfHeight(o.halfHeight)
         { collider = std::make_unique<physics::CylinderCollider>(radius, halfHeight); }
+    /// @brief 設定を複製し、寸法から形状を作り直す。
+    /// @param[in] o 複製元。
+    /// @return 自身への参照。
     CylinderColliderComponent& operator=(const CylinderColliderComponent& o)
     {
         ColliderComponent::operator=(o);
@@ -318,6 +365,7 @@ struct CylinderColliderComponent : public ColliderComponent {
     }
     /// @brief 別のコンポーネントの内容を引き取る。
     CylinderColliderComponent(CylinderColliderComponent&&)            = default;
+    /// @brief 別のコンポーネントの内容を引き取る。
     CylinderColliderComponent& operator=(CylinderColliderComponent&&) = default;
 
     /// @brief コンポーネントの表示名を返す。
@@ -330,6 +378,9 @@ struct CylinderColliderComponent : public ColliderComponent {
         SpecField(r, "radius", radius, FieldSpec{}.Label("Radius").Step(0.01f).Range(0.001f, 1000.0f));
         SpecField(r, "halfHeight", halfHeight, FieldSpec{}.Label("Half Height").Step(0.01f).Range(0.001f, 1000.0f));
     }
+    /// @brief 半径と円柱部の半長を設定してコライダーを作り直す。
+    /// @param[in] newRadius 半径 [m]。
+    /// @param[in] newHalfHeight 円柱部の半長 [m]。
     void SetCylinder(float newRadius, float newHalfHeight)
     {
         radius = newRadius;
@@ -338,6 +389,7 @@ struct CylinderColliderComponent : public ColliderComponent {
     }
 };
 
+/// @brief モデルアセットの三角形を使うコライダー。
 struct MeshColliderComponent : public ColliderComponent {
     std::string meshPath; ///< 三角形の衝突形状を読み込むモデルアセットの参照。
     int  meshIndex         = 0; ///< 三角形の衝突形状に使うモデルのサブメッシュ添字。
@@ -354,6 +406,9 @@ struct MeshColliderComponent : public ColliderComponent {
         SpecField(r, "meshIndex", meshIndex, FieldSpec{}.Label("Mesh Index").Range(0.0f, 1024.0f));
         SpecField(r, "useTransformScale", useTransformScale, FieldSpec{}.Label("Use Transform Scale"));
     }
+    /// @brief 使うメッシュを設定して、コライダーを破棄する (次の同期で作り直す)。
+    /// @param[in] path モデルアセットの参照。
+    /// @param[in] index モデル内のメッシュの添字。
     void SetMesh(std::string path, int index)
     {
         meshPath = std::move(path);
@@ -362,6 +417,7 @@ struct MeshColliderComponent : public ColliderComponent {
     }
 };
 
+/// @brief モデルアセットの頂点から作る凸包のコライダー。
 struct ConvexHullColliderComponent : public ColliderComponent {
     std::string meshPath; ///< 凸包の生成に使う頂点を読み込むモデルアセットの参照。
     int  meshIndex         = 0; ///< 凸包を生成する元のモデルのサブメッシュ添字。
@@ -378,6 +434,9 @@ struct ConvexHullColliderComponent : public ColliderComponent {
         SpecField(r, "meshIndex", meshIndex, FieldSpec{}.Label("Mesh Index").Range(0.0f, 1024.0f));
         SpecField(r, "useTransformScale", useTransformScale, FieldSpec{}.Label("Use Transform Scale"));
     }
+    /// @brief 使うメッシュを設定して、コライダーを破棄する (次の同期で作り直す)。
+    /// @param[in] path モデルアセットの参照。
+    /// @param[in] index モデル内のメッシュの添字。
     void SetMesh(std::string path, int index)
     {
         meshPath = std::move(path);
@@ -395,6 +454,9 @@ struct TerrainColliderComponent : public ColliderComponent {
     /// @brief 設定を複製する。高さフィールドの実体は複製しない。
     /// @param[in] o 複製元。
     TerrainColliderComponent(const TerrainColliderComponent& o) : ColliderComponent(o) {}
+    /// @brief 設定を複製する。高さフィールドの実体は複製しない。
+    /// @param[in] o 複製元。
+    /// @return 自身への参照。
     TerrainColliderComponent& operator=(const TerrainColliderComponent& o)
     {
         ColliderComponent::operator=(o);
@@ -402,6 +464,7 @@ struct TerrainColliderComponent : public ColliderComponent {
     }
     /// @brief 別のコンポーネントの内容を引き取る。
     TerrainColliderComponent(TerrainColliderComponent&&)            = default;
+    /// @brief 別のコンポーネントの内容を引き取る。
     TerrainColliderComponent& operator=(TerrainColliderComponent&&) = default;
 
     /// @brief コンポーネントの表示名を返す。

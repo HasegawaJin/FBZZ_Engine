@@ -35,16 +35,27 @@ struct DoubleBufferedMesh {
     bool geometryValid = false; ///< geometryInputs に対応するメッシュが焼けているか。
     std::uint32_t current = 0; ///< 今 slots のどちらを描いているか。
 
+    /// @brief 空のバッファを作る。
     DoubleBufferedMesh() = default;
+    /// @brief 保持するメッシュを破棄する。
     FBZZ_ENGINE_API ~DoubleBufferedMesh();
+    /// @brief メッシュを引き取る。
+    /// @param[in,out] other 移動元。移動後は空になる。
     FBZZ_ENGINE_API DoubleBufferedMesh(DoubleBufferedMesh&& other) noexcept;
+    /// @brief メッシュを引き取り、現在の内容を捨てる。
+    /// @param[in,out] other 移動元。移動後は空になる。
+    /// @return 自身への参照。
     FBZZ_ENGINE_API DoubleBufferedMesh& operator=(DoubleBufferedMesh&& other) noexcept;
+    /// @brief メッシュと入力の記憶を破棄して、未焼きの状態へ戻す。
     FBZZ_ENGINE_API void Reset();
 
     /// @note コピーで中身を連れていかないのは、Component の複製・プレファブ展開が値コピーのため。
     /// @note GPU バッファまで写すと 2 つの GameObject が同じバッファへ交互に書き、片方が畳まれた
     /// @note 時点でもう片方が消えたバッファを描く。複製先は «まだ焼いていない» 状態から始める。
     DoubleBufferedMesh(const DoubleBufferedMesh&) {}
+    /// @brief 自身の内容を初期状態へ戻す。コピー元の内容は引き継がない。
+    /// @param[in] other コピー元。
+    /// @return 自身への参照。
     DoubleBufferedMesh& operator=(const DoubleBufferedMesh& other)
     {
         if (this != &other) {
@@ -53,7 +64,10 @@ struct DoubleBufferedMesh {
         return *this;
     }
 
+    /// @brief 現在描画に使うメッシュを返す。
+    /// @return メッシュ。まだ無ければ nullptr。
     [[nodiscard]] renderer::Mesh* Current() const { return slots[current].get(); }
+    /// @brief 現在の面にメッシュがあるか返す。
     [[nodiscard]] bool HasMesh() const { return static_cast<bool>(slots[current]); }
 };
 
@@ -93,7 +107,7 @@ struct SpriteRendererComponent {
         r.Field("materialPath", materialPath);
         r.ColorField("color", color);
         r.Field("useSpriteNativeSize", useSpriteNativeSize);
-        r.Tooltip("Sprite の Pixels Per Unit と Pivot から size / pivot を毎フレーム求めます");
+        r.Tooltip("Obtains size / pivot every frame from the Sprite's Pixels Per Unit and Pivot");
         r.FieldIf("size", size, !useSpriteNativeSize);
         r.FieldIf("pivot", pivot, !useSpriteNativeSize);
         int mode = static_cast<int>(drawMode);
@@ -138,21 +152,23 @@ enum class LineShape : int { Ribbon = 0, Tube = 1 };
 
 /// @brief Line の一点に対応する安定 ID 付きの参照行。
 struct LineControlPointBinding {
-    std::uint32_t id = 0;
-    ObjectReference target;
+    std::uint32_t id = 0; ///< 制御点の安定 ID。順序が変わっても同じ点を指す。
+    ObjectReference target; ///< 制御点として使う個体への参照。
 
     /// @brief 安定 ID と TargetPoint 型参照を公開する。
     FBZZ_ENGINE_API void Reflect(IReflector& reflector);
+    /// @brief ID と参照が同じなら等しい。
     FBZZ_ENGINE_API bool operator==(const LineControlPointBinding& other) const;
 };
 
 /// @brief 静的ベイクで保持する Line の数値座標。
 struct LineControlPointValue {
-    std::uint32_t id = 0;
-    math::Vector3 position = math::Vector3::ZERO;
+    std::uint32_t id = 0; ///< 制御点の安定 ID。
+    math::Vector3 position = math::Vector3::ZERO; ///< 所有者ローカルの位置 [m]。
 
     /// @brief 安定 ID と取得済みの位置を公開する。
     FBZZ_ENGINE_API void Reflect(IReflector& reflector);
+    /// @brief ID と位置が同じなら等しい。
     bool operator==(const LineControlPointValue& other) const = default;
 };
 
@@ -290,8 +306,8 @@ struct ProjectorComponent {
         r.Enum("shape", value, SHAPES);
         shape = static_cast<ProjectorShape>(value < 0 || value > 1 ? 0 : value);
         r.Field("materialPath", materialPath);
-        r.Tooltip("投影するマテリアル (.mat)。render_path = \"decal\" ならシェーダーごと使い、"
-                  "それ以外は albedo / normal / emissive のテクスチャだけを取り出します");
+        r.Tooltip("Material to project (.mat). With render_path = \"decal\" the whole shader is used, and"
+                  "otherwise only the albedo / normal / emissive textures are extracted");
         r.ColorField("color", color);
         r.FloatRange("fieldOfView", fieldOfView, 1.0f, 179.0f);
         r.Field("nearClip", nearClip);

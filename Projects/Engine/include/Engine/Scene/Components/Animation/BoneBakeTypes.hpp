@@ -17,6 +17,9 @@ enum class BoneBakeFallback : uint8_t {
     ROOT_MOTION, LAYERS_OR_MASK, MORPH, MUTABLE_CLIP, CLIP_COUNT,
     INVALID_SOURCE, INVALID_CLOCK, INCOMPATIBLE_LOD, GPU_RESOURCE, GPU_DISPATCH
 };
+/// @brief ベイクを使えず通常の評価へ戻した理由の名前を返す。
+/// @param[in] reason 戻した理由。
+/// @return 理由を表す静的な文字列。
 FBZZ_ENGINE_API const char* BoneBakeFallbackName(BoneBakeFallback reason);
 
 /// @note 不変のクリップ参照により、LOD で姿勢を保持する間やクリップ遷移をまたいでも直前の表示姿勢を復元できる。
@@ -27,6 +30,7 @@ struct BoneBakePoseState {
     asset::BakedBoneFrame targetFrame; ///< 保存時点で遷移先から選んだサンプルフレーム。
     float blendWeight = 0.0f; ///< 保存した姿勢を復元するときに遷移先へ掛ける混合率。
 };
+/// @brief ベイク済みの姿勢と GPU パレットの実行時状態。保存しない。
 struct BoneBakeRuntime {
     BoneBakePoseState previous; ///< 現姿勢を選ぶ前に保存した直前のベイク姿勢。
     renderer::ResourceHandle<renderer::StructuredBufferTag> gpuPalette; ///< 現在の姿勢のスキニングに使う GPU パレットの非所有ハンドル。

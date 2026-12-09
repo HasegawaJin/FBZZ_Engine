@@ -20,6 +20,7 @@ namespace fbzz::scene {
 class Scene;
 class GameObject;
 
+/// @brief プレファブインスタンスの使い回し (オブジェクトプール)。
 class PrefabPool {
 public:
     /// @brief プールから 1 つ取り出す。空なら Instantiate して補充する。

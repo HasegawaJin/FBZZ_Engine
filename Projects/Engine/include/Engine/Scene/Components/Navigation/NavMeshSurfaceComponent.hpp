@@ -61,6 +61,7 @@ struct OffMeshConnection {
     int           agentTypeMask  = -1; ///< 通過できるエージェントの種別マスク。-1 はすべての種別。
 };
 
+/// @brief ベイクした NavMesh のポリゴンとオフメッシュリンク。経路探索と高さの照会が読む。
 class NavMesh {
 public:
     /// @brief ナビメッシュのポリゴン列を設定する。
@@ -99,6 +100,7 @@ public:
     FBZZ_ENGINE_API float SampleHeight(const math::Vector3& pos) const;
 
 private:
+    /// @brief ポリゴンを包む境界の二分木のノード。内部ノードは子を、葉はポリゴンを指す。
     struct PolygonNode {
         float minX; ///< 部分木を包む範囲のワールド X 座標の下限 [m]。
         float minZ; ///< 部分木を包む範囲のワールド Z 座標の下限 [m]。
@@ -107,6 +109,9 @@ private:
         size_t left; ///< 左の子を指す m_polygonNodes の添字。
         size_t right; ///< 右の子を指す m_polygonNodes の添字。
         size_t polygonIndex; ///< 葉が指す m_polygons の添字。
+        /// @brief 位置とノードの XZ 境界との距離の 2 乗を返す。
+        /// @param[in] pos 調べる位置 (ワールド空間 [m])。
+        /// @return 境界の内側なら 0。
         float DistanceSqXZ(const math::Vector3& pos) const;
     };
 
@@ -158,10 +163,17 @@ struct NavMeshBakeDebugGrid {
     /// @brief 格子の大きさとセルが有効か返す。
     bool IsValid() const { return columns > 0 && rows > 0 && !cells.empty(); }
 
+    /// @brief 格子のセルを返す。
+    /// @param[in] x セルの X 添字。
+    /// @param[in] z セルの Z 添字。
     NavMeshBakeCell CellAt(int x, int z) const
     {
         return static_cast<NavMeshBakeCell>(cells[static_cast<size_t>(z) * columns + x]);
     }
+    /// @brief 格子の角の高さを返す。
+    /// @param[in] cx 角の X 添字。
+    /// @param[in] cz 角の Z 添字。
+    /// @return ワールド Y [m]。面が無い角は -1e30。
     float CornerAt(int cx, int cz) const
     {
         return cornerHeights[static_cast<size_t>(cz) * (columns + 1) + cx];
@@ -200,6 +212,7 @@ enum class NavMeshBakeState : uint8_t {
     Done,    ///< @note 完了
 };
 
+/// @brief NavMesh のベイク設定・進行状態・結果のキャッシュを持つコンポーネント。
 struct NavMeshSurfaceComponent {
     /// @name 収集設定
     /// @{

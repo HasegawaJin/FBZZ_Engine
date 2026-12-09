@@ -352,6 +352,7 @@ bool TrySampleWaterSurfaceWorld(const WaterComponent& water, const Transform& tr
     const std::vector<ActiveFlowField>& fields, const math::Vector3& worldPosition, float time,
     WaterSurfaceSample& out, WaterSurfaceReadView view)
 {
+    // 水面の高さを取り、フィールドの寄与を足す。
     WaterSurfaceSample sample;
     const Transform& pose = WaterSurfaceTransform(water, transform, view);
     if (!TrySampleWaterSurfaceHeightWorld(water, pose, worldPosition, time, sample.height, view)) {
@@ -361,6 +362,7 @@ bool TrySampleWaterSurfaceWorld(const WaterComponent& water, const Transform& tr
         if (!ValidFlowField(field)) {
             return false;
         }
+    // 数値微分の刻み幅を波の設定から決める。
     float step = 0.05f;
     for (size_t i = 0; i < water.waveCount; ++i) {
         const auto& wave = water.waves[i];
@@ -369,6 +371,7 @@ bool TrySampleWaterSurfaceWorld(const WaterComponent& water, const Transform& tr
         }
     }
     step = (std::max)(step, 0.0001f);
+    // 変位前の位置を逆算し、座標軸ごとに高さの偏微分を数値で求める。
     const math::Vector2 centerOrigin = water.SolveUndisplacedXZ(worldPosition.x, worldPosition.z, time, view);
     if (!std::isfinite(centerOrigin.x) || !std::isfinite(centerOrigin.y)) {
         return false;
@@ -378,6 +381,7 @@ bool TrySampleWaterSurfaceWorld(const WaterComponent& water, const Transform& tr
     if (usesGeometry && !geometry) {
         return false;
     }
+    // 高さの偏微分を、前後の点の差から求める関数。
     const auto derivative = [&](float coordinate, bool alongX, float& result) {
         float lower = coordinate - step, upper = coordinate + step;
         if (lower == coordinate) {
@@ -427,6 +431,7 @@ bool TrySampleWaterSurfaceWorld(const WaterComponent& water, const Transform& tr
             / (static_cast<double>(upper) - lower));
         return std::isfinite(result);
     };
+    // X と Z 方向の傾きから、法線を求める。
     float dx = 0.0f, dz = 0.0f;
     if (!derivative(worldPosition.x, true, dx) || !derivative(worldPosition.z, false, dz)) {
         return false;
@@ -440,6 +445,8 @@ bool TrySampleWaterSurfaceWorld(const WaterComponent& water, const Transform& tr
     const double nx = -dx / scale, ny = 1.0 / scale, nz = -dz / scale;
     const double length = std::sqrt(nx * nx + ny * ny + nz * nz);
     sample.normal = {static_cast<float>(nx / length), static_cast<float>(ny / length), static_cast<float>(nz / length)};
+    // 流速を求め、結果がすべて有限であれば確定する。
+    // 流速を求め、値が有限なら結果を確定する。
     sample.flowVelocity = WaterFlowVelocityAt(water, fields, pose.worldPosition.y, worldPosition, time, view);
     if (!math::IsFinite(sample.normal) || !math::IsFinite(sample.flowVelocity)) {
         return false;

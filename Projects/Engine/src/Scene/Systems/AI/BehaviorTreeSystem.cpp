@@ -61,13 +61,13 @@ std::shared_ptr<const ai::BehaviorTreeRuntime> AcquireTree(const std::string& pa
     ai::BehaviorTreeAsset asset;
     std::string error;
     if (!ai::LoadBehaviorTreeAsset(path, asset, &error)) {
-        FBZZ_LOG_WARN("BehaviorTree: %s を読み込めません (%s)", path.c_str(), error.c_str());
+        FBZZ_LOG_WARN("BehaviorTree: cannot load %s (%s)", path.c_str(), error.c_str());
         return nullptr;
     }
 
     auto runtime = std::make_shared<ai::BehaviorTreeRuntime>();
     if (!ai::CompileBehaviorTree(asset, *runtime, &error)) {
-        FBZZ_LOG_ERROR("BehaviorTree: %s のコンパイルに失敗 (%s)", path.c_str(), error.c_str());
+        FBZZ_LOG_ERROR("BehaviorTree: failed to compile %s (%s)", path.c_str(), error.c_str());
         return nullptr;
     }
     runtime->sourcePath = path;

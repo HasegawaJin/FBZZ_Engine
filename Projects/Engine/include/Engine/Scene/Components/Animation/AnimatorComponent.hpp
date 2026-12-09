@@ -45,6 +45,7 @@ struct AnimatorComponentGpuState {
     renderer::OwnedResource<renderer::ConstantBufferTag> prevSkinningBuffer; ///< 速度を求めるために、前フレームのスキニング行列を渡す定数バッファの所有ハンドル。
 };
 
+/// @brief アニメーションクリップとステートマシンを持ち、スケルトンの姿勢を決めるコンポーネント。
 struct AnimatorComponent : TransientGpuState<AnimatorComponentGpuState> {
     /// @name 後方互換フィールド (states が空のとき使用)
     /// @{
@@ -100,20 +101,28 @@ struct AnimatorComponent : TransientGpuState<AnimatorComponentGpuState> {
     [[nodiscard]] std::size_t ClipCount() const { return clips.empty() ? sharedClips.size() : clips.size(); }
     /// @return 無効なハンドルは空のクリップを返す。手動で渡したクリップは値の配列として扱う。
     [[nodiscard]] FBZZ_ENGINE_API const asset::AnimationClip& ClipAt(std::size_t index) const;
+    /// @brief 登録したクリップを範囲 for で列挙するための範囲。
     struct ClipRange {
         const AnimatorComponent* owner; ///< この範囲がクリップを列挙する Animator の非所有参照。
+        /// @brief クリップを添字で進む走査子。
         struct Iterator {
             const AnimatorComponent* owner; ///< 反復中にクリップを解決する Animator の非所有参照。
             std::size_t index; ///< 現在のクリップを ClipAt で取得するための添字。
+            /// @brief 現在のクリップを返す。
             const asset::AnimationClip& operator*() const { return owner->ClipAt(index); }
+            /// @brief 次のクリップへ進む。
+            /// @return 自身への参照。
             Iterator& operator++()
             {
                 ++index;
                 return *this;
             }
+            /// @brief 同じ Animator の同じ位置か比べる。
             bool operator==(const Iterator&) const = default;
         };
+        /// @brief 先頭のクリップの位置を返す。
         Iterator begin() const { return {owner, 0}; }
+        /// @brief 末尾の次の位置を返す。
         Iterator end() const { return {owner, owner->ClipCount()}; }
     };
     /// @brief クリップの範囲を返す。
@@ -267,6 +276,9 @@ struct AnimatorComponent : TransientGpuState<AnimatorComponentGpuState> {
         return nullptr;
     }
 
+    /// @brief 名前でレイヤーを探す。
+    /// @param[in] layerName レイヤー名。
+    /// @return 見つかったレイヤー。無ければ nullptr。
     [[nodiscard]] const AnimationLayer* FindLayer(std::string_view layerName) const
     {
         for (const auto& l : layers)
@@ -281,6 +293,9 @@ struct AnimatorComponent : TransientGpuState<AnimatorComponentGpuState> {
     /// @param[in] w 重み。
     FBZZ_ENGINE_API void SetLayerWeight(std::string_view layerName, float w);
 
+    /// @brief レイヤーの重みを返す。
+    /// @param[in] layerName レイヤー名。
+    /// @return 重み (0..1)。レイヤーが無ければ 0。
     [[nodiscard]] float GetLayerWeight(std::string_view layerName) const
     {
         const AnimationLayer* l = FindLayer(layerName);
@@ -290,6 +305,9 @@ struct AnimatorComponent : TransientGpuState<AnimatorComponentGpuState> {
     /// @brief レイヤーの現在ステート名。
     [[nodiscard]] FBZZ_ENGINE_API std::string GetLayerState(std::string_view layerName) const;
 
+    /// @brief レイヤーが指定のステートにいるかを返す。
+    /// @param[in] layerName レイヤー名。
+    /// @param[in] stateName ステート名。
     [[nodiscard]] bool IsLayerInState(std::string_view layerName, std::string_view stateName) const
     {
         return GetLayerState(layerName) == stateName;
@@ -318,6 +336,8 @@ struct AnimatorComponent : TransientGpuState<AnimatorComponentGpuState> {
     /// @param[in] fadeOut 負値なら登録済みの値を使う。
     FBZZ_ENGINE_API void StopSlot(std::string_view layerName, float fadeOut = -1.0f);
 
+    /// @brief スロット (単発再生用のレイヤー) が再生中かを返す。
+    /// @param[in] layerName スロットのレイヤー名。
     [[nodiscard]] bool IsSlotPlaying(std::string_view layerName) const
     {
         const AnimationLayer* l = FindLayer(layerName);

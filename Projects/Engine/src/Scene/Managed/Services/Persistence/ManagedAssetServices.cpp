@@ -103,6 +103,7 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
     const ManagedBridgeRequest& request, int64_t integer, std::span<const float> values,
     std::span<const std::string> text, ManagedServiceResult& result)
 {
+    // テクスチャの操作かマテリアルへの束縛かを判別し、Play 中の呼び出しと所有者を検査する。
     const bool binding = request.op == ManagedBridgeOp::SERVICE_MATERIAL && request.index == SelectorNumber(MaterialSelector::TRY_SET_RUNTIME_TEXTURE);
     if ((!binding && (request.op != ManagedBridgeOp::SERVICE_ASSETS || request.index < SelectorNumber(AssetsSelector::CREATE_TEXTURE)
             || request.index > SelectorNumber(AssetsSelector::RELEASE_TEXTURE)))
@@ -115,6 +116,7 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
     ManagedServiceResult output;
+    // テクスチャの生成。
     if (request.index == SelectorNumber(AssetsSelector::CREATE_TEXTURE)) {
         if (integer || values.size() != 3 || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -143,6 +145,7 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
         result = std::move(output);
         return ManagedBridgeStatus::OK;
     }
+    // 画像データのチャンク送信と取り消し。
     if (request.index >= SelectorNumber(AssetsSelector::SEND_TEXTURE_CHUNK) && request.index <= SelectorNumber(AssetsSelector::CANCEL_TEXTURE_UPLOAD)) {
         if (request.flags || !request.input || request.inputBytes < 8 || request.inputBytes > kManagedBatchPacketMaxBytes) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -199,6 +202,7 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
         result = std::move(output);
         return ManagedBridgeStatus::OK;
     }
+    // 既存のテクスチャをトークンで引き当て、所有者が呼び出し元であることを確かめる。
     int64_t token = integer;
     if (binding) {
         if (!values.empty() || text.size() != 2 || text[0].empty() || text[0].find('\0') != std::string::npos
@@ -215,7 +219,9 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
     if (!OwnedTexture(record, scene, caller, request)) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
+    // マテリアルへの束縛は、対象の MaterialComponent とスロットを確かめて処理する。
     if (binding) {
+        // 対象のマテリアルとスロットが有効かを確かめ、テクスチャの状態を調べる。
         auto* component = target.GetComponent<MaterialComponent>();
         if (!component || ManagedObjectControls::IsPendingComponentRemoval(target, static_cast<uint32_t>(ManagedNativeComponentKind::MATERIAL))) {
             return ManagedBridgeStatus::NOT_FOUND;
@@ -230,6 +236,7 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
                 MaterialPropertyId(text[0]), record.texture, record.resourceEpoch) ? 1 : 0;
         }
     } else if (request.index == SelectorNumber(AssetsSelector::BEGIN_TEXTURE_UPLOAD)) {
+        // テクスチャの受信を始める。位置・大きさ・行ピッチの引数を検査して、必要な大きさを求める。
         if (!values.empty() || text.size() != 5) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
@@ -257,6 +264,7 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
             output.integer = receptionToken;
         }
     } else if (request.index == SelectorNumber(AssetsSelector::IS_TEXTURE_VALID) || request.index == SelectorNumber(AssetsSelector::RELEASE_TEXTURE)) {
+        // テクスチャの有効確認や状態の取得など、引数の無い操作を処理する。
         if (!values.empty() || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
@@ -272,6 +280,7 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
     } else {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
+    // 結果を確定する。
     result = std::move(output);
     return ManagedBridgeStatus::OK;
 }
@@ -298,6 +307,7 @@ ManagedBridgeStatus ManagedAssetServices::Run(Scene& scene, Script& caller, Game
     }
     const auto selector = static_cast<AssetsSelector>(request.index);
     ManagedServiceResult output;
+    // アセットの貸し出しを要求する。種類と GUID を検査してから要求を登録する。
     if (selector == AssetsSelector::REQUEST_LEASE) {
         if (integer < 0 || integer > 2 || values.size() != 1 || (values[0] != 0 && values[0] != 1) || text.size() != 1
             || !text[0].starts_with("guid:") || text[0].find('\0') != std::string::npos) {
@@ -313,11 +323,13 @@ ManagedBridgeStatus ManagedAssetServices::Run(Scene& scene, Script& caller, Game
             m_impl->leases.emplace(token, Impl::Lease{&caller, request.ownerId, request.generation, request.instanceId, scene.GetRenderSceneGeneration(), target.GetID()});
         }
         output.integer = std::bit_cast<int64_t>(token);
+    // シーンの先読みを開始する。
     } else if (selector == AssetsSelector::PREFETCH_SCENE) {
         if (integer || !values.empty() || text.size() != 1 || text[0].empty() || text[0].find('\0') != std::string::npos) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.integer = caller.assets.PrefetchScene(text[0]) ? 1 : 0;
+    // シーンの先読みの進み具合を返す。
     } else if (selector == AssetsSelector::GET_SCENE_PREFETCH_PROGRESS) {
         if (integer || !values.empty() || text.size() != 1 || text[0].empty() || text[0].find('\0') != std::string::npos) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -327,6 +339,7 @@ ManagedBridgeStatus ManagedAssetServices::Run(Scene& scene, Script& caller, Game
         if (!values.empty() || text.size() != (selector == AssetsSelector::SET_LEASE_QUALITY ? 1U : 0U)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
+        // 貸し出しの操作では、トークンから貸し出しを探し、呼び出し元と所有者の世代が一致することを確かめる。
         const uint64_t token = std::bit_cast<uint64_t>(integer);
         const auto found = m_impl->leases.find(token);
         if (found == m_impl->leases.end()) {
@@ -337,12 +350,14 @@ ManagedBridgeStatus ManagedAssetServices::Run(Scene& scene, Script& caller, Game
             || owned.scene != scene.GetRenderSceneGeneration() || owned.entity != target.GetID()) {
             return ManagedBridgeStatus::INVALID_SCOPE;
         }
+        // 貸し出しの状態を返す。
         if (selector == AssetsSelector::GET_LEASE_STATUS) {
             const auto status = asset::AssetStreamer::Engine().GetLeaseStatus(token);
             output.integer = status.publishedRevision;
             output.values = {static_cast<float>(status.state), static_cast<float>(status.error), status.updateFailed ? 1.f : 0.f,
                 static_cast<float>(status.residentQuality), static_cast<float>(status.desiredQuality)};
             output.text = {std::to_string(status.residentBytes), status.message};
+        // 貸し出しの品質を変更する。
         } else if (selector == AssetsSelector::SET_LEASE_QUALITY) {
             int quality = 0;
             const auto parsed = std::from_chars(text[0].data(), text[0].data() + text[0].size(), quality);
@@ -350,6 +365,7 @@ ManagedBridgeStatus ManagedAssetServices::Run(Scene& scene, Script& caller, Game
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             caller.assets.SetQuality(token, quality);
+        // 失敗した貸し出しをやり直す。
         } else if (selector == AssetsSelector::RETRY_LEASE) {
             output.integer = caller.assets.Retry(token);
         } else {

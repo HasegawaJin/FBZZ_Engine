@@ -17,6 +17,7 @@
 
 namespace fbzz::scene {
 
+/// @brief ポストプロセス / 高度グラフィクス設定を、シーン内で領域・優先度つきに適用するボリューム。
 struct PostProcessVolumeComponent {
     bool enabled = true; ///< このボリュームをビューのポストプロセス合成に含める。
 

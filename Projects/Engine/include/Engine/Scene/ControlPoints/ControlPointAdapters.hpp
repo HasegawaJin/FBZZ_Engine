@@ -26,31 +26,34 @@ inline constexpr std::uint32_t CONTROL_POINT_ADAPTER_VERSION = 1;
 
 /// @brief 水面用の安定 ID 付きバインド行と点ごとの水面属性。
 struct WaterControlPointBinding {
-    std::uint32_t id = 0;
-    ObjectReference target;
-    float width = 0.0f;
-    float depth = 0.0f;
-    float flowSpeed = 0.0f;
+    std::uint32_t id = 0; ///< 制御点の安定 ID。順序が変わっても同じ点を指す。
+    ObjectReference target; ///< 制御点として使う個体への参照。
+    float width = 0.0f; ///< 河川の全幅 [ローカル m]。
+    float depth = 0.0f; ///< 水柱の深さ [ワールド m]。
+    float flowSpeed = 0.0f; ///< スプライン接線方向の符号付き流速 [ワールド m/s]。
 
     /// @brief 安定 ID 付きバインド行を、順序と属性を保ったまま反射する。
     FBZZ_ENGINE_API void Reflect(IReflector& reflector);
+    /// @brief ID・参照・属性が同じなら等しい。
     FBZZ_ENGINE_API bool operator==(const WaterControlPointBinding& other) const;
 };
 
 /// @brief スプライン用の安定 ID 付きバインド行。
 struct SplineControlPointBinding {
-    std::uint32_t id = 0;
-    ObjectReference target;
+    std::uint32_t id = 0; ///< 制御点の安定 ID。
+    ObjectReference target; ///< 制御点として使う個体への参照。
 
     /// @brief 安定 ID 付きバインド行を、順序を保ったまま反射する。
     FBZZ_ENGINE_API void Reflect(IReflector& reflector);
+    /// @brief ID と参照が同じなら等しい。
     FBZZ_ENGINE_API bool operator==(const SplineControlPointBinding& other) const;
 };
 
 /// @brief 静的ベイクに保存する所有者ローカル空間の数値スプライン点。
 struct SplineControlPointValue {
-    std::uint32_t id = 0;
-    math::Vector3 localPosition = math::Vector3::ZERO;
+    std::uint32_t id = 0; ///< 制御点の安定 ID。
+    math::Vector3 localPosition = math::Vector3::ZERO; ///< 所有者ローカルの位置 [m]。
+    /// @brief ID と位置が同じなら等しい。
     bool operator==(const SplineControlPointValue& other) const = default;
 };
 
@@ -68,25 +71,25 @@ enum class ControlPointAdapterStatus : std::uint8_t {
 
 /// @brief 平面形状の生成前に水面の入力行を解決した結果。
 struct WaterControlPointSnapshot {
-    std::vector<WaterSplinePoint> points;
-    WaterSurfaceShape surfaceShape = WaterSurfaceShape::RECTANGLE;
-    float lakePlaneHeight = 0.0f;
-    ControlPointAdapterStatus status = ControlPointAdapterStatus::SUCCESS;
-    ControlPointResolveStatus resolveStatus = ControlPointResolveStatus::SUCCESS;
-    std::uint64_t inputSignature = 0;
-    bool bakeStale = false;
-    bool valid = false;
+    std::vector<WaterSplinePoint> points; ///< 解決した水面の制御点。
+    WaterSurfaceShape surfaceShape = WaterSurfaceShape::RECTANGLE; ///< 水面の形状。
+    float lakePlaneHeight = 0.0f; ///< 湖の水面の高さ。形状が湖のときだけ使う。
+    ControlPointAdapterStatus status = ControlPointAdapterStatus::SUCCESS; ///< アダプターの結果。SUCCESS 以外のとき points は使わない。
+    ControlPointResolveStatus resolveStatus = ControlPointResolveStatus::SUCCESS; ///< 参照の解決結果。
+    std::uint64_t inputSignature = 0; ///< 入力の内容から求めた識別用ハッシュ。ベイクの古さの判定に使う。
+    bool bakeStale = false; ///< 保存済みのベイクが入力と食い違っているか。
+    bool valid = false; ///< スナップショットが利用できるか。
 };
 
 /// @brief 追従点のサンプリング前にスプラインの入力行を解決した結果。
 struct SplineControlPointSnapshot {
-    std::vector<SplineControlPointValue> points;
+    std::vector<SplineControlPointValue> points; ///< 解決したスプラインの制御点。
     bool closed = false; ///< 解決した点列に適用する開曲線または閉曲線の扱い。
-    ControlPointAdapterStatus status = ControlPointAdapterStatus::SUCCESS;
-    ControlPointResolveStatus resolveStatus = ControlPointResolveStatus::SUCCESS;
-    std::uint64_t inputSignature = 0;
-    bool bakeStale = false;
-    bool valid = false;
+    ControlPointAdapterStatus status = ControlPointAdapterStatus::SUCCESS; ///< アダプターの結果。SUCCESS 以外のとき points は使わない。
+    ControlPointResolveStatus resolveStatus = ControlPointResolveStatus::SUCCESS; ///< 参照の解決結果。
+    std::uint64_t inputSignature = 0; ///< 入力の内容から求めた識別用ハッシュ。ベイクの古さの判定に使う。
+    bool bakeStale = false; ///< 保存済みのベイクが入力と食い違っているか。
+    bool valid = false; ///< スナップショットが利用できるか。
 };
 
 /// @brief 水面のバインド行を順に反射し、上限超過を示す番兵行を保持する。

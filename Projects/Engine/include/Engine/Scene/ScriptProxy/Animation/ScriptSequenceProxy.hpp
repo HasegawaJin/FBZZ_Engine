@@ -14,6 +14,8 @@ class GameObject;
 
 /// @note 対象は同じ GameObject の SequencePlayerComponent。
 struct ScriptSequenceProxy {
+    /// @brief 所有する Script を結び付ける。
+    /// @param[in] owner 所有する Script。
     explicit ScriptSequenceProxy(Script* owner) : script(owner) {}
     Script* script = nullptr; ///< シーケンス操作で実行スコープを照合する、非所有の Script 参照。
 

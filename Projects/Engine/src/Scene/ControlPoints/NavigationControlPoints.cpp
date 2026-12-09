@@ -185,6 +185,7 @@ NavMeshPatrolPointSnapshot ResolveNavMeshPatrolPointAuthoring(
     Scene& scene, EntityID ownerId, const NavMeshPatrolComponent& patrol,
     ControlPointRuntimeMode signatureRuntimeMode)
 {
+    // 入力の署名を記録し、実行モードと点の供給元が既知であることを確かめる。
     NavMeshPatrolPointSnapshot snapshot;
     snapshot.inputSignature = RawPatrolSignature(patrol, signatureRuntimeMode);
     if (!IsKnownRuntimeMode(signatureRuntimeMode)) {
@@ -201,7 +202,9 @@ NavMeshPatrolPointSnapshot ResolveNavMeshPatrolPointAuthoring(
         return snapshot;
     }
 
+    // 点の供給元 (インライン・点オブジェクト) ごとに点列を解決して検査する。
     std::uint64_t resolverSignature = 0;
+    // インラインの点は、数と各点の値を検査してそのまま使う。
     if (patrol.pointSourceMode == ControlPointSourceMode::INLINE) {
         if (patrol.waypoints.size() > MAX_NAV_MESH_PATROL_WAYPOINTS) {
             snapshot.status = NavigationControlPointStatus::TOO_MANY_POINTS;
@@ -217,6 +220,7 @@ NavMeshPatrolPointSnapshot ResolveNavMeshPatrolPointAuthoring(
             snapshot.points.push_back({stableId, patrol.waypoints[index], wait, speed});
         }
     } else {
+        // 点オブジェクトの参照は、解決して点列を作る。
         if (patrol.waypointBindings.size() > MAX_NAV_MESH_PATROL_WAYPOINTS) {
             snapshot.status = NavigationControlPointStatus::TOO_MANY_POINTS;
             snapshot.resolveStatus = ControlPointResolveStatus::TOO_MANY_BINDINGS;
@@ -237,6 +241,7 @@ NavMeshPatrolPointSnapshot ResolveNavMeshPatrolPointAuthoring(
             }
             return snapshot;
         }
+        // 実行中の参照は、解決した点の署名も入力署名へ加える。
         if (signatureRuntimeMode == ControlPointRuntimeMode::LIVE) {
             GameObject* owner = scene.GetGameObject(ownerId);
             if (!owner) {
@@ -257,6 +262,7 @@ NavMeshPatrolPointSnapshot ResolveNavMeshPatrolPointAuthoring(
                 }
             }
         }
+        // 解決した点を、巡回点のスナップショットへ写す。
         snapshot.points.reserve(resolved.size());
         for (std::size_t index = 0; index < resolved.size(); ++index) {
             const NavMeshPatrolWaypointBinding& binding = patrol.waypointBindings[index];
@@ -265,6 +271,7 @@ NavMeshPatrolPointSnapshot ResolveNavMeshPatrolPointAuthoring(
         }
     }
 
+    // 待ち時間などの設定が有限であることを確かめる。
     const bool needsGlobalWait = patrol.pointSourceMode == ControlPointSourceMode::INLINE
         && patrol.waypointWaitTimes.size() < patrol.waypoints.size();
     const bool needsLiveRepath = patrol.pointSourceMode == ControlPointSourceMode::POINT_OBJECTS
@@ -277,6 +284,7 @@ NavMeshPatrolPointSnapshot ResolveNavMeshPatrolPointAuthoring(
         HashResolvedPoints(snapshot.inputSignature, snapshot.points);
         return snapshot;
     }
+    // 正規化した署名を記録し、成功として確定する。
     snapshot.inputSignature = CanonicalPatrolSignature(
         patrol, signatureRuntimeMode, snapshot.points);
     snapshot.status = NavigationControlPointStatus::SUCCESS;

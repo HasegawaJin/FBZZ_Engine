@@ -70,6 +70,7 @@ bool RegisteredGuid(const std::string& path, std::string& reference)
 ManagedBridgeStatus MaterialOperation(Script& proxy, GameObject& target, const ManagedBridgeRequest& request,
     int64_t integer, std::span<const float> p, std::span<const std::string> t, ManagedServiceResult& out)
 {
+    // フラグと selector の属性表を照合し、対象に MaterialComponent が付いていることを確かめる。
     if (request.flags > 1) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
@@ -83,6 +84,7 @@ ManagedBridgeStatus MaterialOperation(Script& proxy, GameObject& target, const M
     if (!component || ManagedObjectControls::IsPendingComponentRemoval(target, static_cast<uint32_t>(ManagedNativeComponentKind::MATERIAL))) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
+    // スロット数と有効状態の読み書き (スロットを指定しない selector)。
     if (selector == MaterialSelector::GET_SLOT_COUNT || selector == MaterialSelector::GET_ENABLED
         || selector == MaterialSelector::SET_ENABLED) {
         const bool settingEnabled = selector == MaterialSelector::SET_ENABLED;
@@ -105,6 +107,7 @@ ManagedBridgeStatus MaterialOperation(Script& proxy, GameObject& target, const M
     const uint32_t slot = static_cast<uint32_t>(integer);
     auto& row = component->RawSlotAt(slot);
     const MaterialInstance instance = ScriptProxyFor<ScriptMaterialProxy>(proxy).Instance(slot);
+    // ブレンドモード・両面描画・レンダーキューの読み書き。必要なら共有マテリアルを同期してから扱う。
     if (selector == MaterialSelector::SET_BLEND_MODE || selector == MaterialSelector::GET_BLEND_MODE
         || selector == MaterialSelector::SET_DOUBLE_SIDED || selector == MaterialSelector::IS_DOUBLE_SIDED
         || selector == MaterialSelector::SET_RENDER_QUEUE || selector == MaterialSelector::GET_RENDER_QUEUE) {
@@ -154,6 +157,7 @@ ManagedBridgeStatus MaterialOperation(Script& proxy, GameObject& target, const M
         }
         return ManagedBridgeStatus::OK;
     }
+    // スロットの表示状態の読み書き。
     if (selector == MaterialSelector::IS_SLOT_VISIBLE || selector == MaterialSelector::SET_SLOT_VISIBLE) {
         if (!t.empty() || p.size() != (read ? 0U : 1U) || (!read && p[0] != 0 && p[0] != 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -165,6 +169,7 @@ ManagedBridgeStatus MaterialOperation(Script& proxy, GameObject& target, const M
         }
         return ManagedBridgeStatus::OK;
     }
+    // 上書きの全解除と、共有マテリアルの取得。
     if (selector == MaterialSelector::CLEAR_ALL_OVERRIDES || selector == MaterialSelector::TRY_GET_SHARED_MATERIAL) {
         if (!p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -180,6 +185,7 @@ ManagedBridgeStatus MaterialOperation(Script& proxy, GameObject& target, const M
         }
         return ManagedBridgeStatus::OK;
     }
+    // 共有マテリアルの差し替え。
     if (selector == MaterialSelector::TRY_SET_SHARED_MATERIAL) {
         if (!p.empty() || t.size() != 1) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -230,10 +236,12 @@ ManagedBridgeStatus MaterialOperation(Script& proxy, GameObject& target, const M
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     const MaterialPropertyId property(t[0]);
+    // property 名に対する値の読み書きを selector ごとに行う。
     switch (selector) {
     case MaterialSelector::HAS_PROPERTY:
         out.integer = instance.HasProperty(property);
         break;
+    // 浮動小数・整数・真偽値の読み書き。
     case MaterialSelector::TRY_GET_FLOAT: {
         float value = 0;
         out.integer = instance.TryGetFloat(property, value);
@@ -289,6 +297,7 @@ ManagedBridgeStatus MaterialOperation(Script& proxy, GameObject& target, const M
         }
         out.integer = instance.SetBool(property, p[0] != 0);
         break;
+    // ベクトルと色の読み書き。
     case MaterialSelector::TRY_GET_VECTOR2: {
         math::Vector2 value;
         out.integer = instance.TryGetVector2(property, value);
@@ -326,6 +335,7 @@ ManagedBridgeStatus MaterialOperation(Script& proxy, GameObject& target, const M
     case MaterialSelector::TRY_SET_COLOR:
         out.integer = instance.SetColor(property, {p[0], p[1], p[2], p[3]});
         break;
+    // 上書きの解除と、テクスチャ・行列の読み書き。
     case MaterialSelector::CLEAR_OVERRIDE:
         out.integer = instance.ClearOverride(property);
         break;

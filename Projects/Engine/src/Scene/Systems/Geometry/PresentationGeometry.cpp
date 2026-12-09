@@ -122,6 +122,7 @@ bool BuildLineGeometry(const LineGeometryView& geometry, const Transform& transf
         return false;
     }
 
+    // 座標系 (ワールドかローカルか) とビルボードの有無を決め、変換に必要な姿勢が有限であることを確かめる。
     const bool worldSpace = geometry.space == LineSpace::World;
     const bool cameraFacing = line.shape == LineShape::Ribbon && line.billboard && cameraWorldPosition;
     const auto& scale = transform.worldScale;
@@ -135,6 +136,7 @@ bool BuildLineGeometry(const LineGeometryView& geometry, const Transform& transf
     if (cameraFacing && !math::IsFinite(*cameraWorldPosition)) {
         return false;
     }
+    // ワールド座標の点・法線・方向をローカルへ写す補助を用意する。
     const auto inverse = (worldSpace || cameraFacing) ? rotation.Inverse() : math::Quaternion::Identity();
     const auto toLocal = [&](const math::Vector3& position) {
         return worldSpace ? Divide(inverse * (position - transform.worldPosition), scale) : position;
@@ -153,6 +155,7 @@ bool BuildLineGeometry(const LineGeometryView& geometry, const Transform& transf
     if (cameraFacing) {
         camera = worldSpace ? *cameraWorldPosition : Divide(inverse * (*cameraWorldPosition - transform.worldPosition), scale);
     }
+    // 各点までの累積距離を求め、全長を 0 から 1 の位置に直せるようにする。色は位置に沿って補間する。
     const size_t count = points.size();
     const size_t spans = line.loop ? count : count - 1;
     std::vector<float> distances(spans + 1, 0.0f);
@@ -167,6 +170,7 @@ bool BuildLineGeometry(const LineGeometryView& geometry, const Transform& transf
         return math::Vector4{std::lerp(line.startColor.x, line.endColor.x, t), std::lerp(line.startColor.y, line.endColor.y, t),
             std::lerp(line.startColor.z, line.endColor.z, t), std::lerp(line.startColor.w, line.endColor.w, t)};
     };
+    // Tube: 点ごとに円周上の頂点を置いて筒にする。法線の基準は前の点から引き継ぎ、ねじれを抑える。
     if (line.shape == LineShape::Tube) {
         const int radial = std::clamp(line.radialSegments, 3, 32);
         const auto firstAxis = (points[1] - points[0]).NormalizedOr(math::Vector3::FORWARD);
@@ -194,6 +198,7 @@ bool BuildLineGeometry(const LineGeometryView& geometry, const Transform& transf
                     localDirection(axis), {t, static_cast<float>(step) / static_cast<float>(radial)}, colorAt(t)});
             }
         }
+        // 隣り合う輪の頂点をつないで三角形の添字を作る。
         const uint32_t stride = static_cast<uint32_t>(radial + 1);
         for (size_t span = 0; span < spans; ++span) {
             if (distances[span + 1] == distances[span]) {
@@ -207,6 +212,7 @@ bool BuildLineGeometry(const LineGeometryView& geometry, const Transform& transf
             }
         }
     } else {
+        // Ribbon: 区間ごとに帯の四角形を作る。ビルボードならカメラへ向ける。
         for (size_t span = 0; span < spans; ++span) {
             const auto& a = points[span];
             const auto& b = points[(span + 1) % count];
@@ -230,6 +236,7 @@ bool BuildLineGeometry(const LineGeometryView& geometry, const Transform& transf
             indices.insert(indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
         }
     }
+    // 生成した頂点がすべて有限であることを確かめる。そうでなければ出力を空にして失敗にする。
     if (!std::all_of(vertices.begin(), vertices.end(), [](const auto& vertex) {
             return math::IsFinite(vertex.position) && math::IsFinite(vertex.normal) && math::IsFinite(vertex.tangent) && math::IsFinite(vertex.color);
         })) {

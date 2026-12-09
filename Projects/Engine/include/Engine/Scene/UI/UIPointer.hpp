@@ -13,6 +13,7 @@
 
 namespace fbzz::scene {
 
+/// @brief UI のヒット判定に使うポインター位置の差し替え口。
 class UIPointer {
 public:
     /// @note このフレームの UI ポインターを宣言する。毎フレーム呼ぶこと。
@@ -26,12 +27,15 @@ public:
     /// @note 差し替えが生きているか。最後の Set から 1 フレームを過ぎると false になる。
     [[nodiscard]] FBZZ_ENGINE_API static bool IsActive();
 
+    /// @brief 差し替えたポインター位置を返す。
+    /// @return Canvas 空間の座標。
     [[nodiscard]] FBZZ_ENGINE_API static math::Vector2 Position();
+    /// @brief 差し替えたポインターが押されているか返す。
     [[nodiscard]] FBZZ_ENGINE_API static bool Pressed();
 
 private:
-    FBZZ_ENGINE_API static math::Vector2 s_position;
-    FBZZ_ENGINE_API static bool          s_pressed;
+    FBZZ_ENGINE_API static math::Vector2 s_position; ///< 差し替えたポインターの位置。
+    FBZZ_ENGINE_API static bool          s_pressed; ///< 差し替えたポインターが押されているか。
     FBZZ_ENGINE_API static uint64_t      s_frame; ///< 最後に Set したフレーム。0 = 未設定
 };
 

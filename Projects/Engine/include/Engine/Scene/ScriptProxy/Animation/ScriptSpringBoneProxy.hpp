@@ -15,6 +15,7 @@ namespace fbzz::scene {
 
 class Script;
 
+/// @brief Script から SpringBoneComponent のチェーンを組み、外力を与えるプロキシ。
 struct ScriptSpringBoneProxy {
     Script* script = nullptr; ///< スプリングボーン操作で実行スコープを照合する、非所有の Script 参照。
 

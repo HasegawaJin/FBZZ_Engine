@@ -28,6 +28,7 @@ inline constexpr const char* kSpriteFieldExtensions =
 inline constexpr const char* kUISoundFieldExtensions =
     ".wav,.mp3,.ogg,.flac,.synth";
 
+/// @brief ランタイム UI ボタンの状態コンポーネント。
 struct UIButton {
     math::Vector4 normalColor   = { 1.0f, 1.0f, 1.0f, 1.0f }; ///< 通常状態でボタンのグラフィックに適用する RGBA 色。
     math::Vector4 hoverColor    = { 0.85f, 0.85f, 0.85f, 1.0f }; ///< ポインターが上にあるときにボタンのグラフィックへ適用する RGBA 色。
@@ -84,15 +85,15 @@ struct UIButton {
         r.ColorField("pressedColor",   pressedColor);
         r.ColorField("disabledColor",  disabledColor);
         r.FileField("normalSprite",   normalSprite,   kSpriteFieldExtensions,
-                    "状態ごとに UIImage の絵を差し替えます。空欄なら差し替えません");
+                    "Swaps the UIImage picture per state. Does not swap when empty");
         r.FileField("hoveredSprite",  hoveredSprite,  kSpriteFieldExtensions);
         r.FileField("pressedSprite",  pressedSprite,  kSpriteFieldExtensions);
         r.FileField("disabledSprite", disabledSprite, kSpriteFieldExtensions);
         r.Group("Sound");
         r.FileField("hoverSound", hoverSound, kUISoundFieldExtensions,
-                    "カーソルが乗った瞬間に鳴らします。空欄で無音");
+                    "Plays the moment the cursor moves over it. Silent when empty");
         r.FileField("clickSound", clickSound, kUISoundFieldExtensions,
-                    "クリックが成立した瞬間に鳴らします。空欄で無音");
+                    "Plays the moment a click is registered. Silent when empty");
         static constexpr const char* kStateLabels[] = { "Normal", "Hovered", "Pressed" };
         const int stateIndex = static_cast<int>(state);
         r.Readonly("state", isInteractable && stateIndex >= 0 && stateIndex < 3

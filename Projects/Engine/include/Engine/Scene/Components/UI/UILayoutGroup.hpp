@@ -19,6 +19,7 @@ enum class UILayoutAxis { Horizontal, Vertical, Grid };
 /// @note 無いと子ごとに position を手で入れることになり、文字数が変わるたびに崩れる。
 enum class UILayoutAlign { Start, Center, End };
 
+/// @brief 子 UI 要素の自動レイアウト設定と、中身に合わせて箱を縮めるフィッター。
 struct UILayoutGroup {
     UILayoutAxis axis    = UILayoutAxis::Horizontal; ///< 子要素を並べるレイアウトの主軸。
     float spacing        = 8.0f; ///< 子要素間の余白 (px)
@@ -64,7 +65,7 @@ struct UILayoutGroup {
 
         r.FloatRange("spacing", spacing, 0.0f, 1024.0f);
         r.FieldIf("spacingCross", spacingCross, axis == UILayoutAxis::Grid,
-                  "Grid の行間");
+                  "Grid row spacing");
         r.FloatRange("paddingLeft", paddingLeft, 0.0f, 512.0f);
         r.FloatRange("paddingRight", paddingRight, 0.0f, 512.0f);
         r.FloatRange("paddingTop", paddingTop, 0.0f, 512.0f);
@@ -77,22 +78,22 @@ struct UILayoutGroup {
         r.Enum("alignMain", mainInt, kAlignLabels);
         mainInt = (mainInt < 0 || mainInt > 2) ? 0 : mainInt;
         alignMain = static_cast<UILayoutAlign>(mainInt);
-        r.Tooltip("送り方向の揃え。余りがあるとき束をどちらへ寄せるか");
+        r.Tooltip("Alignment along the flow direction. Which way to push the bundle when there is leftover space");
         int crossInt = static_cast<int>(alignCross);
         r.Enum("alignCross", crossInt, kAlignLabels);
         crossInt = (crossInt < 0 || crossInt > 2) ? 0 : crossInt;
         alignCross = static_cast<UILayoutAlign>(crossInt);
-        r.Tooltip("交差方向の揃え。各子を行 (列) の中でどこへ置くか");
+        r.Tooltip("Alignment along the cross direction. Where to place each child within its row (column)");
 
         r.Group("Sizing");
         r.Field("expandChildren", expandChildren);
-        r.Tooltip("余りを子へ配り、送り方向いっぱいに広げます。文字だけの要素は対象外です");
+        r.Tooltip("Distributes leftover space to the children and spreads them along the whole flow direction. Text-only elements are excluded");
         r.Field("stretchCross", stretchCross);
-        r.Tooltip("交差方向のサイズをコンテナへ合わせます");
+        r.Tooltip("Fits the cross-direction size to the container");
         r.FieldIf("cellSize", cellSize, axis == UILayoutAxis::Grid,
-                  "Grid の 1 マスの大きさ。0 の軸は子の実サイズを使います");
+                  "Size of one Grid cell. An axis of 0 uses the child's actual size");
         r.FieldIf("gridColumns", gridColumns, axis == UILayoutAxis::Grid,
-                  "折り返すまでの個数。0 なら幅に入るだけ詰めます");
+                  "Number of items before wrapping. 0 packs as many as fit in the width");
     }
 };
 
@@ -130,10 +131,10 @@ struct UIContentSizeFitter {
         v = (v < 0 || v > 1) ? 0 : v;
         verticalFit = static_cast<UISizeFitMode>(v);
         r.Field("padding", padding);
-        r.Tooltip("子の外接矩形へ足す余白 (左, 上, 右, 下)");
+        r.Tooltip("Margin added to the children's bounding rectangle (left, top, right, bottom)");
         r.Field("minSize", minSize);
         r.Field("maxSize", maxSize);
-        r.Tooltip("0 で無制限");
+        r.Tooltip("0 means unlimited");
     }
 };
 

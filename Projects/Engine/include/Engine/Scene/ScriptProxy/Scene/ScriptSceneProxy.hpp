@@ -21,6 +21,7 @@ class GameObject;
 class Script;
 struct EntityRef;
 
+/// @brief Script から Scene / GameObject 操作へ転送するショートハンド。
 struct ScriptSceneProxy {
     Script* script = nullptr; ///< シーン操作で実行スコープを照合する、非所有の Script 参照。
 

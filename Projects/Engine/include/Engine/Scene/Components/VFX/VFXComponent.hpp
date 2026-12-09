@@ -21,6 +21,7 @@ namespace fbzz::scene {
 class Scene;
 class GameObject;
 
+/// @brief `.vfx` プレハブのルートに載る再生ヘッド。配下の VFXElement へ時刻を配る。
 struct VFXComponent {
     bool  enabled     = true; ///< この VFX インスタンスの再生と配下の効果の更新を有効にする。
     bool  playOnAwake = true; ///< 初回の設定反映時に再生を自動で開始する。
@@ -65,9 +66,13 @@ struct VFXComponent {
         r.Field("autoDestroy", autoDestroy);
     }
 
+    /// @brief 再生を始める。
     void Play()    { playing = true; }
+    /// @brief 再生を一時停止する。
     void Pause()   { playing = false; }
+    /// @brief 一時停止を解除して再生を続ける。
     void Resume()  { playing = true; }
+    /// @brief 再生を止め、時刻を 0 に戻して頭出しを要求する。
     void Stop()
     {
         playing = false;

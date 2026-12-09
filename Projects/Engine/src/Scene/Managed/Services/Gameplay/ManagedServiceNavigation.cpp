@@ -17,6 +17,7 @@ ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, S
     GameObject* related, const ManagedBridgeRequest& request, const ManagedServiceArguments& arguments,
     ManagedServiceResult& output, bool fixedUpdate)
 {
+    // 引数を取り出し、対象に NavMeshAgentComponent が付いていることを確かめる。
     const auto& values = arguments.values;
     const auto& text = arguments.text;
     const int64_t integer = arguments.integer;
@@ -24,6 +25,7 @@ ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, S
         return ManagedBridgeStatus::NOT_FOUND;
     }
     switch (static_cast<NavMeshAgentSelector>(request.index)) {
+    // 目的地の設定・経路の取り消し・一時停止・再開・ワープ。
     case NavMeshAgentSelector::SET_DESTINATION: {
         if (!MatchesServiceArguments(request, arguments, 0u, 3, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -63,6 +65,7 @@ ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, S
         target.GetComponent<NavMeshAgentComponent>()->Stop();
         break;
     }
+    // 追従ターゲットの設定と解除。
     case NavMeshAgentSelector::SET_TARGET: {
         if (request.flags != 0u || values.size() != 1 || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -90,6 +93,7 @@ ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, S
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).IsFollowingTarget());
         break;
     }
+    // NavMesh のベイク。
     case NavMeshAgentSelector::BAKE_NAV_MESH: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -97,6 +101,7 @@ ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, S
         ScriptProxyFor<ScriptNavigationProxy>(view).BakeNavMesh();
         break;
     }
+    // 移動・到達・スタック・残距離・速度の状態の読み取り。
     case NavMeshAgentSelector::IS_PAUSED: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -147,6 +152,7 @@ ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, S
         output.values = {velocity.x, velocity.y, velocity.z};
         break;
     }
+    // 速度・角速度・停止距離・エリアマスクの読み書きと、目的地の読み取り。
     case NavMeshAgentSelector::SET_SPEED: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -217,6 +223,7 @@ ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, S
         ScriptProxyFor<ScriptNavigationProxy>(view).SetAreaMask(static_cast<int>(integer));
         break;
     }
+    // ターゲットの視認と検出結果。
     case NavMeshAgentSelector::CAN_SEE_TARGET: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;

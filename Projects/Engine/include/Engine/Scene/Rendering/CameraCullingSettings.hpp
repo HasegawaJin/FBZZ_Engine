@@ -13,6 +13,7 @@ namespace fbzz::scene {
 /// @note Physics/Collision/Filtering/Layer.hpp への依存を避けるためここで独立に持つ。値がずれると層ごとの距離が 1 つずつずれるが、静的検査は SceneUtils.cpp 側で行う。
 inline constexpr int kCullLayerCount = 32;
 
+/// @brief CameraComponent のカリング設定を、値だけ抜き出した受け渡し用 POD。
 struct CameraCullingSettings {
     bool  frustumCulling       = true; ///< バウンディング球の視錐台テストを行うか。
 

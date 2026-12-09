@@ -229,8 +229,11 @@ private:
     /// @param[in] entity 破棄する個体。
     FBZZ_ENGINE_API static void RetireObject(Scene& scene, EntityID entity);
     static ManagedScriptRuntime* m_liveRuntime; ///< ネイティブ入口が現在使うランタイムの非所有参照。
+    /// @brief ランタイムを作る。managed ホストの読み込みは別に行う。
     FBZZ_ENGINE_API ManagedScriptRuntime();
+    /// @brief コピーは禁止する。ホストと個体表の所有が重複するため。
     ManagedScriptRuntime(const ManagedScriptRuntime&) = delete;
+    /// @brief コピー代入は禁止する。ホストと個体表の所有が重複するため。
     ManagedScriptRuntime& operator=(const ManagedScriptRuntime&) = delete;
     /// @brief 型名から Managed スクリプトの Adapter を作る。
     /// @param[in] typeName スクリプトの型名。

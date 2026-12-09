@@ -26,6 +26,7 @@ struct ClothAttachment {
     std::uint32_t bindingId = 0; ///< 取り付けを並べ替えても保持する識別子。
     ObjectReference targetReference; ///< 保存したシーンから取り付け先を再解決するためのオブジェクト参照。
     std::uint64_t topologySignature = 0; ///< 取り付け時の布トポロジーの署名。異なる布の質点番号の誤適用を防ぐ。
+    /// @brief 取り付けの内容が同じか比べる。
     bool operator==(const ClothAttachment& other) const
     {
         return bindingId == other.bindingId && particle == other.particle && target == other.target
@@ -41,14 +42,17 @@ struct ClothAttachment {
 struct ClothMaxDistance {
     int particle = 0; ///< 移動距離を上書きする質点の添字。
     float distance = 0.1f; ///< 拘束中心からこの質点が離れられる最大距離（ワールド m）。
+    /// @brief 質点と拘束中心の距離が同じなら等しい。
     bool operator==(const ClothMaxDistance&) const = default;
 };
+/// @brief 前回の固定更新でのコライダーの姿勢。接触の連続性の判定に使う。
 struct ClothColliderPose {
     EntityID entity{}; ///< 前回の固定更新と照合する接触コライダーのエンティティ ID。
     math::Vector3 position{}; ///< 接触の連続性を評価するために保持するコライダーのワールド位置。
     math::Quaternion rotation{}; ///< 接触の連続性を評価するために保持するコライダーのワールド回転。
 };
 
+/// @brief 布の実行時状態。ソルバーと描画用メッシュを持ち、保存・複製の対象外。
 struct ClothRuntime {
     physics::ClothSolver solver; ///< この布の実行時質点と接触を所有するソルバー。
     MeshBuilder mesh; ///< 現在の布の描画位置から頂点と添字を組み立てる CPU メッシュ。
@@ -75,15 +79,20 @@ struct ClothRuntime {
     bool initialized = false; ///< 現在の形状でソルバーの初期化に成功した場合に true。
     bool failed = false; ///< ソルバーや描画用変換の失敗状態。再初期化に成功すると解消する。
     std::string appliedMaterial; ///< ランタイムメッシュに最後に反映した材質アセットの参照。
+    /// @brief 空の実行時状態を作る。
     ClothRuntime() = default;
     /// @note 複製先は質点・Scene 参照を継承せず、自分の Transform で初期化する。
     ClothRuntime(const ClothRuntime&) {}
+    /// @brief 初期状態へ戻す。コピー元の内容は引き継がない。
+    /// @return 自身への参照。
     ClothRuntime& operator=(const ClothRuntime&)
     {
         *this = ClothRuntime{};
         return *this;
     }
+    /// @brief 実行時状態を引き取る。
     ClothRuntime(ClothRuntime&&) noexcept = default;
+    /// @brief 実行時状態を引き取り、現在の内容を捨てる。
     ClothRuntime& operator=(ClothRuntime&&) noexcept = default;
 };
 
@@ -122,6 +131,7 @@ struct ClothComponent {
     ClothRuntime runtime; ///< 個体ごとに所有する未保存の布ソルバーと準備状態。
     DoubleBufferedMesh runtimeMesh; ///< 布の描画メッシュの更新と公開を入れ替える二重バッファ。
 
+    /// @brief GPU 側の描画用メッシュを破棄して、次の更新で作り直す。
     void ResetGpuRuntime()
     {
         runtimeMesh.Reset();

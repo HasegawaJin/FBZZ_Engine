@@ -96,6 +96,7 @@ bool ValidateArray(const toml::table& table, const char* key, size_t count)
 
 bool ValidateObjectFields(const toml::table& table, std::string& error)
 {
+    // オブジェクトのキーを 1 つずつ検査し、未知のキーや型の違う値を拒否する。
     for (const auto& [key, value] : table) {
         const auto name = key.str();
         if (!ObjectKeys().contains(std::string(name))) {
@@ -148,6 +149,7 @@ bool ValidateObjectFields(const toml::table& table, std::string& error)
             return false;
         }
     }
+    // 地形と地形グリッドは、読み込み前に大きさの上限を検査する。
     if (const auto* terrain = table["TerrainComponent"].as_table()) {
         if (const auto* inlineData = terrain->get("inlineData"); inlineData && !inlineData->is_table()) {
             error = "Inline Terrain data must be a table.";
@@ -218,6 +220,7 @@ bool ValidateDocument(toml::table& document,
     std::unordered_map<std::string, size_t> ids;
     objects.reserve(entries->size());
     for (const auto& entry : *entries) {
+        // 各オブジェクトが表で、有限の数値だけを持ち、入れ子のワールドパーティションを含まないことを確かめる。
         const auto* table = entry.as_table();
         if (!table || !FiniteValues(entry)) {
             error = "Forest objects must be tables containing finite numeric values.";
@@ -230,6 +233,7 @@ bool ValidateDocument(toml::table& document,
         if (!ValidateObjectFields(*table, error)) {
             return false;
         }
+        // 保存された ID が空でなく一意であることと、名前の形式を検査して登録する。
         const auto id = (*table)["instanceId"].value<std::string>();
         if (!id || id->empty() || !ids.emplace(*id, objects.size()).second) {
             error = "Every forest object requires a unique nonempty saved identity.";
@@ -244,6 +248,7 @@ bool ValidateDocument(toml::table& document,
             error = "Reserved runtime-only object names cannot be persisted in a forest.";
             return false;
         }
+        // 親の指定が文字列であることと、トランスフォームの配列の形を検査する。
         for (const char* key : {"parent", "parentInstanceId"}) {
             if (const auto* field = table->get(key); field && !field->is_string()) {
                 error = "Forest parent identities and names must be strings.";
@@ -341,6 +346,7 @@ bool AppendSceneForest(Scene& destination, const std::string& document, const st
     renderer::ResourceManager* resources, std::vector<EntityID>& outRoots,
     std::vector<EntityID>& outEntities, std::string& error)
 {
+    // 出力を初期化し、文書を検査して正規化する。目的の親が追加を受け付けることも確かめる。
     outRoots.clear();
     outEntities.clear();
     error.clear();
@@ -350,6 +356,7 @@ bool AppendSceneForest(Scene& destination, const std::string& document, const st
         || !DestinationAccepts(destination, objects, error)) {
         return false;
     }
+    // 正規化した内容から、Scene に結び付けない受動データを準備する。
     std::ostringstream encoded;
     encoded << normalized;
     auto prepared = SceneSerializer::LoadPassiveDataFromText(encoded.str(), sourcePath);
@@ -361,6 +368,7 @@ bool AppendSceneForest(Scene& destination, const std::string& document, const st
         return false;
     }
 
+    // 準備したオブジェクトを ID で引けるようにする。
     std::unordered_map<std::string, EntityID> preparedIds;
     for (const auto& object : prepared->GameObjects()) {
         preparedIds.emplace(object.instanceId, object.GetID());
@@ -368,11 +376,13 @@ bool AppendSceneForest(Scene& destination, const std::string& document, const st
     std::unordered_map<std::string, EntityID> publishedIds;
     std::vector<std::pair<EntityID, EntityID>> replacements;
     replacements.reserve(objects.size());
+    // 途中で失敗したときは、作ったオブジェクトを破棄して元に戻す。
     const auto rollback = [&] {
         destination.DestroyGameObjects(outEntities);
         outEntities.clear();
         outRoots.clear();
     };
+    // オブジェクトを 1 つずつ作り、名前・タグ・変換・有効状態などを準備した側から写す。
     for (const auto& identity : objects) {
         auto* source = prepared->GetGameObject(preparedIds.at(identity.id));
         auto* target = destination.TryCreateGameObject(source->name);
@@ -395,6 +405,7 @@ bool AppendSceneForest(Scene& destination, const std::string& document, const st
         target->transform.scale = source->transform.scale;
         target->SetActive(source->activeSelf());
     }
+    // 親子関係を結ぶ。
     for (const auto& identity : objects) {
         auto* target = destination.GetGameObject(publishedIds.at(identity.id));
         if (identity.parent.empty()) {
@@ -406,10 +417,12 @@ bool AppendSceneForest(Scene& destination, const std::string& document, const st
             return false;
         }
     }
+    // コンポーネントを写し、オブジェクトへの参照を作成後の ID へ付け替える。
     for (const auto& [source, target] : replacements) {
         destination.CopyComponentsFromPassive(*prepared, source, target);
     }
     RemapCopiedObjectReferences(*prepared, destination, replacements, outEntities);
+    // 地形グリッドとリソースの後処理をしてから、ワールド変換を確定してスクリプトを初期化する。
     for (const auto entity : outEntities) {
         auto* object = destination.GetGameObject(entity);
         if (auto* grid = object->GetComponent<TerrainGridComponent>()) {

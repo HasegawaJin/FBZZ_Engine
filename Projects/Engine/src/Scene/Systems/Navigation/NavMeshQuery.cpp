@@ -146,6 +146,7 @@ std::vector<math::Vector3> BuildFunnelPath(const NavMesh& navMesh, const std::ve
     std::vector<math::Vector3> result;
     result.push_back(startPos);
 
+    // 経路のポリゴンが 1 つ以下なら、境界を通らないので始点と終点を直接結ぶ。
     if (polyPath.size() <= 1) {
         result.push_back(goalPos);
         return result;
@@ -186,6 +187,8 @@ std::vector<math::Vector3> BuildFunnelPath(const NavMesh& navMesh, const std::ve
     }
     channel.push_back({ goalPos, goalPos });
 
+    // 漏斗法で、ポータルの左右の端点を絞り込みながら、最短の折れ線の角を求める。
+    /// @see http://digestingduck.blogspot.com/2010/03/simple-stupid-funnel-algorithm.html Mikko Mononen, "Simple Stupid Funnel Algorithm"
     math::Vector3 apex  = channel[0].left;
     math::Vector3 left  = channel[0].left;
     math::Vector3 right = channel[0].right;

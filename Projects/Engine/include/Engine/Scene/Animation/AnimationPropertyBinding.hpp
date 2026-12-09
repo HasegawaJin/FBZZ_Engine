@@ -18,10 +18,10 @@ class GameObject;
 
 /// @brief スナップショット 1 件。停止時に元の値へ戻すために持つ。
 struct AnimationPropertySample {
-    asset::AnimValueType type = asset::AnimValueType::Float;
-    float                floats[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-    int32_t              intValue  = 0;
-    bool                 boolValue = false;
+    asset::AnimValueType type = asset::AnimValueType::Float; ///< 値の型。floats・intValue・boolValue のどれが有効かを決める。
+    float                floats[4] = { 0.0f, 0.0f, 0.0f, 0.0f }; ///< float・ベクトル・色などの値 (成分は先頭から使う)。
+    int32_t              intValue  = 0; ///< 整数の値。
+    bool                 boolValue = false; ///< bool の値。
     bool                 found = false; ///< 一致するフィールドが見つかったか。false のスナップショットは復帰に使わない。
 };
 

@@ -17,6 +17,7 @@ namespace fbzz::scene {
 
 class Script;
 
+/// @brief Script から ParticleEmitter を操作するショートハンド。
 struct ScriptParticleProxy {
     Script* script = nullptr; ///< 粒子操作で実行スコープを照合する、非所有の Script 参照。
 

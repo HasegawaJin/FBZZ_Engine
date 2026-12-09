@@ -16,6 +16,7 @@ namespace fbzz::scene::managed_detail {
 ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, const ManagedBridgeRequest& request,
     const ManagedServiceArguments& arguments, ManagedServiceResult& output)
 {
+    // 引数を取り出し、対象に AnimatorComponent が付いていることを確かめる。
     const auto& values = arguments.values;
     const auto& text = arguments.text;
     const int64_t integer = arguments.integer;
@@ -23,6 +24,7 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         return ManagedBridgeStatus::NOT_FOUND;
     }
     switch (static_cast<AnimatorSelector>(request.index)) {
+    // パラメーター (Float・Int・Bool・Trigger) の書き込みと読み取り。
     case AnimatorSelector::SET_FLOAT: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -84,6 +86,7 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         ScriptProxyFor<ScriptAnimatorProxy>(view).SetTrigger(text[0]);
         break;
     }
+    // 再生中の状態・ブレンド・速度の読み取り。
     case AnimatorSelector::IS_IN_STATE: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -133,6 +136,7 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAnimatorProxy>(view).IsPlaying());
         break;
     }
+    // ルートモーションの結果と設定の読み取り。
     case AnimatorSelector::GET_ROOT_MOTION_DELTA_POSITION: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -207,6 +211,7 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         output.text.emplace_back(ScriptProxyFor<ScriptAnimatorProxy>(view).GetRootMotionNodeName());
         break;
     }
+    // ブレンドの重みの読み取りと、再生速度・再生状態の書き込み。
     case AnimatorSelector::GET_CURRENT_BLEND_WEIGHTS: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -251,6 +256,7 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         ScriptProxyFor<ScriptAnimatorProxy>(view).SetPlaying(integer != 0);
         break;
     }
+    // レイヤーの重み・状態・マスク。
     case AnimatorSelector::SET_LAYER_WEIGHT: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -300,6 +306,7 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         output.text.emplace_back(ScriptProxyFor<ScriptAnimatorProxy>(view).GetLayerMask(text[0]));
         break;
     }
+    // スロットの再生・停止・状態の読み取り。
     case AnimatorSelector::PLAY_SLOT: {
         if (request.flags != 0u || values.size() != 3 || text.size() != 3) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -348,6 +355,7 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetSlotTime(text[0])};
         break;
     }
+    // 状態ごとの速度と、モーフの重み。
     case AnimatorSelector::SET_STATE_SPEED: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -376,6 +384,7 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetMorphWeight(text[0])};
         break;
     }
+    // ルートモーションの設定と、更新 LOD。
     case AnimatorSelector::SET_ROOT_MOTION_MODE: {
         if (request.flags != 0u || !values.empty() || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;

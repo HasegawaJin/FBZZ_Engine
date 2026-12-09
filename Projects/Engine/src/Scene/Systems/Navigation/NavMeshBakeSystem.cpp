@@ -419,8 +419,8 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
     const auto& obstacles    = inp.obstacles;
 
     if (terrains.empty() && walkableSurfs.empty()) {
-        return fail("ベイクソースがありません。Terrain を持つ GameObject へ NavMesh Surface を"
-                    "付けるか、床に Walkable の NavMesh Modifier を置いてください");
+        return fail("No bake source. Attach a NavMesh Surface to a GameObject with a Terrain, "
+                    "or place a Walkable NavMesh Modifier on the floor.");
     }
 
     const float cellSize = std::max(0.1f, inp.cellSize);
@@ -439,8 +439,8 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
             ab.Expand(surf.center + surf.halfExtents);
         }
         if (!ab.valid) {
-            return fail("ベイクソースの範囲が求まりませんでした。Terrain の解像度と "
-                        "NavMesh Modifier の大きさを確認してください");
+            return fail("Could not determine the bake source bounds. Check the Terrain resolution and "
+                        "the NavMesh Modifier size.");
         }
         constexpr float kXZMargin = 0.5f;
         boundsMin = { ab.mn.x - kXZMargin, ab.mn.y - 1.0f,                       ab.mn.z - kXZMargin };
@@ -458,8 +458,8 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
     // 数 GB を要求してエディタごと落ちる。落ちる前に理由を返す。
     constexpr int64_t kMaxBakeCells = 4000000;
     if (static_cast<int64_t>(gridW) * gridD > kMaxBakeCells) {
-        return fail("格子が大きすぎます (" + std::to_string(gridW) + " x " + std::to_string(gridD) +
-                    " セル)。Cell Size を上げるか、Volume でベイク範囲を絞ってください");
+        return fail("Grid is too large (" + std::to_string(gridW) + " x " + std::to_string(gridD) +
+                    " cells). Increase Cell Size or narrow the bake range with a Volume.");
     }
 
     std::vector<float> cornerHeight(static_cast<size_t>(cornerCols) * (gridD + 1), kNoSurface);
@@ -867,8 +867,8 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
 
     if (result.navMesh.Polygons().empty()) {
         result.stats.failReason =
-            "歩行可能なセルが残りませんでした。Max Slope を上げる / Agent Radius を下げる / "
-            "NotWalkable の NavMesh Modifier がベイク範囲を覆っていないか確認してください";
+            "No walkable cells remain. Increase Max Slope, decrease Agent Radius, or check that "
+            "a NotWalkable NavMesh Modifier does not cover the bake range.";
     }
 
     result.stats.bakeSeconds = std::chrono::duration<float>(
@@ -1042,11 +1042,13 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
     }
     // Phase 1: 完了した Future を適用する
     for (EntityID eid : scene.GetEntities<NavMeshSurfaceComponent>()) {
+        // この Surface に対するベイクジョブがあるか調べる。
         auto it = m_jobs.find(eid.index);
         if (it == m_jobs.end()) {
             continue;
         }
 
+        // エンティティ ID が別の Surface に再利用されていたら、完了済みの古いジョブだけ捨てる。
         if (it->second.surfaceEntity != eid) {
             if (it->second.future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
                 it->second.future.get();
@@ -1055,12 +1057,14 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // シーンが作り直された、またはコンポーネントが作り直された場合は、古い結果を適用しない。
         if (it->second.sceneGeneration != scene.GetRenderSceneGeneration()
             || it->second.surfaceComponentLifetime
                 != scene.GetComponentLifetime<NavMeshSurfaceComponent>(eid)) {
             continue;
         }
 
+        // 進捗を Surface に反映し、完了していなければ次の Surface へ進む。
         auto* surface = scene.GetComponent<NavMeshSurfaceComponent>(eid);
         if (surface) {
             surface->bakeProgress = it->second.progress->load(std::memory_order_relaxed);
@@ -1070,11 +1074,13 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // 完了したジョブを取り出して、結果を Surface へ適用する。
         BakeJob completedJob = std::move(it->second);
         m_jobs.erase(it);
         if (surface) {
             NavMeshBakeResult baked = completedJob.future.get();
             const std::uint64_t currentSignature = HashNavMeshBakeSources(scene, eid);
+            // ベイク中にソースが変わっていたら結果を捨てて、再ベイクを要求する。
             if (currentSignature == 0 || currentSignature != completedJob.sourceSignature) {
                 surface->navMesh = {};
                 surface->bakeStats = {};
@@ -1085,12 +1091,14 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
                 surface->needsBake = true;
                 continue;
             }
+            // ベイク結果を Surface に書き込む。
             surface->navMesh      = std::move(baked.navMesh);
             surface->bakeStats    = std::move(baked.stats);
             surface->bakeDebug    = std::move(baked.debug);
             surface->bakeState    = NavMeshBakeState::Done;
             surface->bakeProgress = 1.0f;
 
+            // Off-Mesh Link をベイク済みナビメッシュへ登録する。
             NavMesh& nm = surface->navMesh;
             std::vector<OffMeshConnection> links;
             links.reserve(completedJob.offMeshLinks.size());
@@ -1132,6 +1140,7 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
 
                 // モディファイアの AABB をワールド空間で簡易取得する。
                 // Collider がなければ position ± (scale/2) を使う。
+                // モディファイアの中心と半サイズを求め、範囲内のポリゴンへ areaType を書く。
                 const math::Vector3& wp = modGo->transform.worldPosition;
                 const math::Vector3& ws = modGo->transform.worldScale;
                 const float hx = std::abs(ws.x) * 0.5f + 0.05f;
@@ -1166,6 +1175,7 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
         std::vector<NavMeshBakeOffMeshLinkInput> capturedLinks;
         bool validLinks = true;
         for (const EntityID linkId : scene.GetEntities<NavMeshOffMeshLinkComponent>()) {
+            // 有効な Off-Mesh Link の端点を解決して、ジョブへ渡す入力に写す。
             const auto* link = scene.GetComponent<NavMeshOffMeshLinkComponent>(linkId);
             const auto* linkGo = scene.GetGameObject(linkId);
             if (!link || !linkGo || !linkGo->activeInHierarchy()
@@ -1177,6 +1187,7 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
             if (!endpoints.valid) {
                 surface->needsBake = false;
                 surface->bakeState = NavMeshBakeState::Idle;
+                // 端点を解決できないリンクがあれば、失敗として Surface へ記録する。
                 surface->bakeProgress = 0.0f;
                 surface->navMesh = {};
                 surface->bakeStats = {};
@@ -1185,6 +1196,7 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
                 validLinks = false;
                 break;
             }
+            // ワーカースレッドへ渡せるように、リンクの値をコピーする。
             NavMeshBakeOffMeshLinkInput captured;
             captured.entity = linkId;
             captured.inputSignature = endpoints.inputSignature;
@@ -1199,6 +1211,7 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // ベイク開始の状態へ Surface を切り替える。
         surface->needsBake       = false;
         surface->bakeState       = NavMeshBakeState::Baking;
         surface->bakeProgress    = 0.0f;
@@ -1208,6 +1221,7 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
         surface->bakedSourceHash = HashNavMeshBakeSources(scene, eid);
 
         // シーンデータをコピーして BakeInput を構築する
+        // ワーカースレッドへ渡す入力に、ボリュームとエージェントの設定を写す。
         BakeInput input;
         input.collectObjects   = surface->collectObjects;
         input.volumeCenter     = go->transform.worldPosition;
@@ -1218,6 +1232,7 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
         input.agentHeight      = surface->agentHeight;
         input.maxClimb         = surface->maxClimb;
 
+        // 収集対象に応じて、地形の高さデータをコピーする。
         if (surface->collectObjects == NavMeshCollectObjects::ThisObject) {
             if (auto* t = scene.GetComponent<TerrainComponent>(eid)) {
                 TerrainBakeData tbd;
@@ -1233,6 +1248,7 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
                 input.terrains.push_back(std::move(tbd));
             }
         } else {
+            // シーン内の有効な地形をすべてコピーする。
             for (EntityID teid : scene.GetEntities<TerrainComponent>()) {
                 auto* t  = scene.GetComponent<TerrainComponent>(teid);
                 auto* tg = scene.GetGameObject(teid);
@@ -1253,6 +1269,7 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
             }
         }
 
+        // モディファイアを、通行不可の障害物と歩行可能面に分けて入力へ加える。
         for (EntityID meid : scene.GetEntities<NavMeshModifierComponent>()) {
             auto* mod   = scene.GetComponent<NavMeshModifierComponent>(meid);
             auto* modGo = scene.GetGameObject(meid);
@@ -1274,6 +1291,7 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
             }
         }
 
+        // ベイクジョブを登録し、ワーカーへ投入する。
         auto bakeProgress = std::make_shared<std::atomic<float>>(0.0f);
         BakeJob job;
         job.surfaceEntity = eid;

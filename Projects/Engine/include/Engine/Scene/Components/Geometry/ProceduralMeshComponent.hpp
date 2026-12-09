@@ -14,14 +14,15 @@ namespace fbzz::scene {
 
 /// @note シーンへ保存しない個体専用メッシュ。コピー先は RuntimeMeshSystem が LateUpdate で全体を再作成する。
 struct ProceduralMeshComponentGpuState {
-    MeshDirty dirty = MeshDirty::None;
-    DoubleBufferedMesh runtimeMesh;
+    MeshDirty dirty = MeshDirty::None; ///< GPU へ再転送が要る範囲。
+    DoubleBufferedMesh runtimeMesh; ///< 描画用の二重バッファのメッシュ。
     /// @note builder の値は残り、GPU だけが空になるので、次の更新で全体を再転送する。
     void OnResetGpuRuntime() { dirty = MeshDirty::All; }
 };
 
+/// @brief スクリプトが組み立てた MeshBuilder の形を描画するコンポーネント。
 struct ProceduralMeshComponent : TransientGpuState<ProceduralMeshComponentGpuState> {
-    bool enabled = true;
+    bool enabled = true; ///< このコンポーネントを使うか。
 
     MeshBuilder builder; ///< 形の正本。スクリプトが直接書き換えてよい。
 

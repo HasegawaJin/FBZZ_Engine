@@ -21,13 +21,13 @@ enum class IblSource : uint8_t {
 
 /// @note シーンの最初の有効な環境光を採用する。
 struct EnvironmentLightComponent {
-    bool        enabled       = true;
+    bool        enabled       = true; ///< 環境光を使うか。
     IblSource   source        = IblSource::StaticDDS; ///< DynamicSky は RenderSystem の空連動ベイク経路を使う。
     std::string irradiancePath; ///< 拡散 IBL cube、StaticDDS のみ。
     std::string prefilterPath; ///< 鏡面畳み込み IBL cube、StaticDDS のみ。
-    float       intensity     = 1.0f;
-    float       diffuseScale  = 1.0f;
-    float       specularScale = 1.0f;
+    float       intensity     = 1.0f; ///< 環境光全体の強さの倍率。
+    float       diffuseScale  = 1.0f; ///< 拡散成分に掛かる倍率。
+    float       specularScale = 1.0f; ///< 鏡面成分に掛かる倍率。
     int         maxMipLevel   = 4; ///< prefilter の最大 mip インデックス。
     std::string rawEnvironmentPath; ///< Ray transport の未畳み込み線形 HDR DDS cube。irradiance/prefilter を代用しない。
     float rotationY = 0.0f; ///< Raw cube の右手系 Y 回転 [deg]。

@@ -45,8 +45,12 @@ struct RigidBodyComponent {
     bool hasPhysicsPoseHistory = false; ///< 描画補間が参照できる確定姿勢の履歴があるか。
     bool hasPhysicsSyncState = false; ///< 剛体と Scene のワールド姿勢に同期基準が設定済みか。
 
+    /// @brief 既定の状態で作る。
     RigidBodyComponent() = default;
+    /// @brief 破棄する。
     ~RigidBodyComponent() = default;
+    /// @brief 設定と剛体の状態を複製する。ハンドルは引き継がない。
+    /// @param[in] o 複製元。
     RigidBodyComponent(const RigidBodyComponent& o)
         : rigidBody(o.rigidBody ? std::make_unique<physics::RigidBody>(*o.rigidBody) : nullptr)
         , bodyHandle{}
@@ -60,6 +64,9 @@ struct RigidBodyComponent {
             ResetPhysicsSyncState(rigidBody->GetPosition(), rigidBody->GetRotation());
         }
     }
+    /// @brief 設定と剛体の状態を複製する。ハンドルは引き継がない。
+    /// @param[in] o 複製元。
+    /// @return 自身への参照。
     RigidBodyComponent& operator=(const RigidBodyComponent& o)
     {
         if (this != &o) {
@@ -77,7 +84,9 @@ struct RigidBodyComponent {
         }
         return *this;
     }
+    /// @brief 別のオブジェクトの内容を引き取る。
     RigidBodyComponent(RigidBodyComponent&&)            = default;
+    /// @brief 別のオブジェクトの内容を引き取り、現在の内容を捨てる。
     RigidBodyComponent& operator=(RigidBodyComponent&&) = default;
 
     /// @brief コンポーネントの表示名を返す。

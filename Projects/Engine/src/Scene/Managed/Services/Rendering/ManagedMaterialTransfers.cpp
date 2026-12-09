@@ -130,6 +130,7 @@ ManagedBridgeStatus ManagedMaterialTransfers::Open(Scene& scene, GameObject& tar
 ManagedBridgeStatus ManagedMaterialTransfers::Run(Scene& scene, GameObject& target, Script& proxy,
     const ManagedBridgeRequest& request, ManagedServiceResult& result, ManagedBridgeReply* rawReply)
 {
+    // 入力の先頭 8 バイトの転送トークンから記録を引き、呼び出し元が一致することを確かめる。
     if (!request.input || request.inputBytes < 8) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
@@ -148,12 +149,14 @@ ManagedBridgeStatus ManagedMaterialTransfers::Run(Scene& scene, GameObject& targ
         || record.scene != scene.GetRenderSceneGeneration() || record.entity != target.GetID() || request.flags != (record.read ? 1U : 0U)) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
+    // 対象のマテリアルが転送の開始時と同じ個体であることを確かめる。
     MaterialComponent* material = nullptr;
     const auto ownerStatus = Impl::ValidateOwner(scene, record, material);
     if (ownerStatus != ManagedBridgeStatus::OK) {
         m_impl->records.erase(found);
         return ownerStatus;
     }
+    // selector 35: 転送の取り消し。記録を破棄する。
     if (request.index == 35) {
         if (bytes.size() != 8) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -162,6 +165,7 @@ ManagedBridgeStatus ManagedMaterialTransfers::Run(Scene& scene, GameObject& targ
         result = {};
         return ManagedBridgeStatus::OK;
     }
+    // selector 31 と 33: 値のチャンクを、オフセットと個数を検査して記録へ追加する (読み出しなら記録から返す)。
     if (request.index == 31 || request.index == 33) {
         uint64_t offset = 0;
         uint32_t count = 0, reserved = 0;
@@ -237,6 +241,8 @@ ManagedBridgeStatus ManagedMaterialTransfers::Run(Scene& scene, GameObject& targ
         result.integer = static_cast<int64_t>(record.values.size());
         return ManagedBridgeStatus::OK;
     }
+    // selector 34: 集めた値をまとめてマテリアルへ書き込み、記録を破棄する。
+    // スロット書き込みの要求を検査し、記録を複製して実行する。
     if (request.index != 34 || record.read || bytes.size() != 8 || record.values.size() != record.expected) {
         m_impl->records.erase(found);
         return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -247,6 +253,7 @@ ManagedBridgeStatus ManagedMaterialTransfers::Run(Scene& scene, GameObject& targ
     if (current == m_impl->records.end()) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
+    // 実行後に所有者を確かめ、記録を消して結果を返す。
     const auto status = Impl::ValidateOwner(scene, ownedRecord, material);
     m_impl->records.erase(current);
     if (status != ManagedBridgeStatus::OK) {

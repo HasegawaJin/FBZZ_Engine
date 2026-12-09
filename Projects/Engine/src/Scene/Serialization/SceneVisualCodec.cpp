@@ -153,10 +153,12 @@ void ReadVisualComponents(GameObject& go, const toml::table& object, renderer::R
         go.AddComponent<MeshRenderer>(std::move(mr));
     }
 
+    // マテリアルは専用の読み取り関数へ渡す。
     if (auto* matTbl = object["MaterialComponent"].as_table()) {
         go.AddComponent<MaterialComponent>(ReadMaterialComponent(*matTbl));
     }
 
+    // デコールの参照パスと色を読む。
     if (auto* decalTbl = object["DecalComponent"].as_table()) {
         DecalComponent decal{};
         decal.enabled         = (*decalTbl)["enabled"].value_or(true);
@@ -165,6 +167,7 @@ void ReadVisualComponents(GameObject& go, const toml::table& object, renderer::R
         decal.normalTexPath   = (*decalTbl)["normalTex"].value_or(std::string{});
         decal.emissiveTexPath = (*decalTbl)["emissiveTex"].value_or(std::string{});
 
+        // 色の配列を読み、欠けた値は既定値で補う。
         const math::Vector4 albedo = ArrToVec4(
             (*decalTbl)["albedo"].as_array(),
             { 1.0f, 1.0f, 1.0f, 1.0f });
@@ -185,6 +188,7 @@ void ReadVisualComponents(GameObject& go, const toml::table& object, renderer::R
         decal.emissiveColor[2] = emissive.z;
         decal.emissiveScale    = (float)(*decalTbl)["emissiveScale"].value_or(0.0);
 
+        // 寿命・フェード・フレームアニメーションの設定を読む。
         decal.lifetime          = (float)(*decalTbl)["lifetime"].value_or(-1.0);
         decal.fadeTime          = (float)(*decalTbl)["fadeTime"].value_or(1.0);
         decal.fadeInTime        = (float)(*decalTbl)["fadeInTime"].value_or(0.0);
@@ -199,6 +203,7 @@ void ReadVisualComponents(GameObject& go, const toml::table& object, renderer::R
         go.AddComponent<DecalComponent>(std::move(decal));
     }
 
+    // ライトを読む。続けてカメラを読む。
     ReadLightComponent(go, object);
 
     if (auto* ccTbl = object["CameraComponent"].as_table()) {
@@ -295,6 +300,7 @@ void WriteVisualComponents(GameObject& go, toml::table& goTbl, Scene& scene)
         goTbl.insert("MaterialComponent", std::move(matTbl));
     }
 
+    // デコールの参照パスと色を表へ書く。
     if (auto* decal = go.GetComponent<DecalComponent>()) {
         toml::table decalTbl;
         decalTbl.insert("enabled",           decal->enabled);
@@ -308,6 +314,7 @@ void WriteVisualComponents(GameObject& go, toml::table& goTbl, Scene& scene)
             decal->albedoColor[2],
             decal->albedoColor[3]
         }));
+        // 法線・角度フェード・発光の設定を書く。
         decalTbl.insert("normalStrength",    (double)decal->normalStrength);
         decalTbl.insert("angleFadeStrength", (double)decal->angleFadeStrength);
         decalTbl.insert("angleFadeDegrees",  (double)decal->angleFadeDegrees);
@@ -317,6 +324,7 @@ void WriteVisualComponents(GameObject& go, toml::table& goTbl, Scene& scene)
             decal->emissiveColor[2]
         }));
         decalTbl.insert("emissiveScale",     (double)decal->emissiveScale);
+        // 寿命・フェード・フレームアニメーションの設定を書く。
         decalTbl.insert("lifetime",          (double)decal->lifetime);
         decalTbl.insert("fadeTime",          (double)decal->fadeTime);
         decalTbl.insert("fadeInTime",        (double)decal->fadeInTime);
@@ -332,6 +340,7 @@ void WriteVisualComponents(GameObject& go, toml::table& goTbl, Scene& scene)
 
     WriteComponentReflected<LightComponent>(go, goTbl, "LightComponent");
 
+    // カメラのレンズ設定を表へ書く。
     if (auto* cc = go.GetComponent<CameraComponent>()) {
         toml::table ccTbl;
         ccTbl.insert("fovY",    (double)cc->fovY);
@@ -369,6 +378,7 @@ void WriteVisualComponents(GameObject& go, toml::table& goTbl, Scene& scene)
         goTbl.insert("CameraComponent", std::move(ccTbl));
     }
 
+    // LOD グループの設定と、各レベルの描画対象を書く。
     if (auto* lodGroup = go.GetComponent<LODGroupComponent>()) {
         toml::table lodTbl;
         SceneWriteReflector lodWriter(lodTbl, &scene);

@@ -11,8 +11,13 @@ namespace fbzz::scene {
 /// @note コピーは空の状態を作り、移動だけが所有権を渡す。OwnedResource の破棄は各作成元へ返却する。
 template<class State>
 struct TransientGpuState : State {
+    /// @brief 既定の状態で作る。
     TransientGpuState() = default;
+    /// @brief 空の状態を作る。コピー元の GPU 資源は引き継がない。
     TransientGpuState(const TransientGpuState&) : State{} { InvalidateDependentState(); }
+    /// @brief 空の状態へ戻す。コピー元の GPU 資源は引き継がない。
+    /// @param[in] other コピー元。
+    /// @return 自身への参照。
     TransientGpuState& operator=(const TransientGpuState& other)
     {
         if (this != &other) {
@@ -20,8 +25,13 @@ struct TransientGpuState : State {
         }
         return *this;
     }
+    /// @brief 状態を引き取り、引き取り元を空にする。
+    /// @param[in,out] other 引き取り元。
     TransientGpuState(TransientGpuState&& other) noexcept : State(std::move(other))
     { static_cast<State&>(other) = State{}; }
+    /// @brief 状態を引き取り、引き取り元を空にする。
+    /// @param[in,out] other 引き取り元。
+    /// @return 自身への参照。
     TransientGpuState& operator=(TransientGpuState&& other) noexcept
     {
         if (this != &other) {
@@ -30,6 +40,7 @@ struct TransientGpuState : State {
         }
         return *this;
     }
+    /// @brief GPU 資源を捨てて空の状態へ戻す。
     void ResetGpuRuntime()
     {
         static_cast<State&>(*this) = State{};

@@ -17,6 +17,7 @@ namespace fbzz::scene::scene_codec {
 
 WaterComponent ReadWaterComponent(const toml::table& waterTable)
 {
+    // 基本の項目 (有効・マテリアル・範囲・解像度) を読み、範囲を超える値は丸める。
     WaterComponent water{};
     water.enabled = waterTable["enabled"].value_or(true);
     water.materialPath = waterTable["materialPath"].value_or(std::string{});
@@ -33,6 +34,7 @@ WaterComponent ReadWaterComponent(const toml::table& waterTable)
     const float nearCellSize = static_cast<float>(waterTable["nearCellSize"].value_or(2.0));
     water.nearCellSize = std::isfinite(nearCellSize)
         ? std::clamp(nearCellSize, 0.25f, 10.0f) : 2.0f;
+    // LOD の値を、範囲へ丸めて読む補助。
     const auto lodInteger = [&waterTable](const char* key, int64_t fallback, int64_t minimum, int64_t maximum) {
         const auto* node = waterTable[key].as_integer();
         return static_cast<uint32_t>((std::clamp)(node ? node->get() : fallback, minimum, maximum));
@@ -41,6 +43,7 @@ WaterComponent ReadWaterComponent(const toml::table& waterTable)
         const double value = waterTable[key].value_or(static_cast<double>(fallback));
         return std::isfinite(value) ? static_cast<float>((std::clamp)(value, minimum, maximum)) : fallback;
     };
+    // 適応パッチ LOD の設定。パッチの解像度は 2 の累乗に切り上げる。
     water.adaptivePatchLod = waterTable["adaptivePatchLod"].value_or(false);
     const uint32_t patchResolution = lodInteger("lodPatchResolution", 16, 2, 64);
     water.lodPatchResolution = 2;
@@ -54,11 +57,13 @@ WaterComponent ReadWaterComponent(const toml::table& waterTable)
     water.lodNearCellSize = lodFloat("lodNearCellSize", 2.0f, 0.25, 100.0);
     water.lodMorphEnabled = waterTable["lodMorphEnabled"].value_or(false);
     water.lodMorphTransitionWidth = lodFloat("lodMorphTransitionWidth", 0.25f, 0.05, 1.0);
+    // 水面の形状とスプラインの設定。
     water.surfaceShape = static_cast<WaterSurfaceShape>(lodInteger("surfaceShape", 0, 0, 2));
     water.bakedSurfaceShape = static_cast<WaterSurfaceShape>(lodInteger(
         "bakedSurfaceShape", static_cast<int64_t>(water.surfaceShape), 0, 2));
     water.splineSamplesPerSegment = lodInteger("splineSamplesPerSegment", 8, 1, 64);
     water.splineMeshCellSize = lodFloat("splineMeshCellSize", 2.0f, 0.05, 100.0);
+    // 制御点の設定と、ベイク済みのスプライン点を読む。
     SceneReadReflector pointReader(waterTable);
     ReflectControlPointSourceMode(pointReader, "pointSourceMode", water.pointSourceMode);
     ReflectControlPointRuntimeMode(pointReader, "pointRuntimeMode", water.pointRuntimeMode);
@@ -74,6 +79,7 @@ WaterComponent ReadWaterComponent(const toml::table& waterTable)
         ReflectWaterControlPointValues(pointReader, "splinePoints", water.splinePoints);
     }
     ReflectWaterLakeIslandPoints(pointReader, water.lakeIslandPoints);
+    // 遠景の海・水平線・波の設定。
     water.farOceanEnabled = waterTable["farOceanEnabled"].value_or(false);
     water.farOceanCoverageScale = lodFloat("farOceanCoverageScale", 1.05f, 1.0, 2.0);
     water.farOceanRippleFadeDistance = lodFloat("farOceanRippleFadeDistance", 4.0f, 0.1, 1000.0);
@@ -91,6 +97,7 @@ WaterComponent ReadWaterComponent(const toml::table& waterTable)
         water.waveAuthoring.preset = water.farOceanEnabled ? WaterSeaPreset::OFFSHORE : WaterSeaPreset::CALM;
     }
     water.buoyancyEnabled = waterTable["buoyancyEnabled"].value_or(true);
+    // 浮力・水しぶき・泡の設定。
     water.buoyancy = static_cast<float>(waterTable["buoyancy"].value_or(15.0));
     water.waterDrag = static_cast<float>(waterTable["waterDrag"].value_or(2.0));
     water.buoyancyDepth = static_cast<float>(waterTable["buoyancyDepth"].value_or(10.0));
@@ -101,6 +108,7 @@ WaterComponent ReadWaterComponent(const toml::table& waterTable)
         water.interactionSettings.Reflect(interactionReader);
     }
     water.meshDirty = true;
+    // 読み込み後に泡を作り直す。
     water.foamDirty = true;
     water.texDirty = true;
     return water;

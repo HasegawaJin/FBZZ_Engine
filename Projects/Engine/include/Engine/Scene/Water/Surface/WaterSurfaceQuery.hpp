@@ -14,10 +14,11 @@ struct ActiveFlowField;
 struct Transform;
 struct WaterComponent;
 
+/// @brief 水面の高さに関する照会結果。深さ・水中か・基準高さの情報を持つ。
 struct WaterSurfaceHeightSample {
-    math::Vector3 position;
+    math::Vector3 position; ///< 照会した位置 (ワールド空間 [m])。
     float depth = 0.0f; ///< 表面から入力位置までの鉛直距離 [m]。水面より上なら負。
-    bool insideSurface = false;
+    bool insideSurface = false; ///< 位置が水面の範囲内か。
     bool underwater = false; ///< footprint 内かつ 0 < depth <= waterDepthLimit。
     float displacement = 0.0f; ///< Component の worldY に加える基準高さ差と表面変位 [world m]。
     float waterDepthLimit = 0.0f; ///< この XZ で浮力が届く表面下の深さ [world m]。
@@ -26,10 +27,11 @@ struct WaterSurfaceHeightSample {
     bool excluded = false; ///< 除外ボックスがワールド座標を含むか、スナップショットが無効。
 };
 
+/// @brief 水面の照会結果。高さの情報に法線と流速を加える。
 struct WaterSurfaceSample {
-    WaterSurfaceHeightSample height;
-    math::Vector3 normal;
-    math::Vector3 flowVelocity;
+    WaterSurfaceHeightSample height; ///< 高さに関する照会結果。
+    math::Vector3 normal; ///< 水面の単位法線 (ワールド空間)。
+    math::Vector3 flowVelocity; ///< 水面の流速 (ワールド空間 [m/s])。
 };
 
 /// @return 合成形状を持たない Rectangle の Horizon 指定なら true。

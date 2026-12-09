@@ -475,10 +475,13 @@ void ConstraintSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // 拘束の種類ごとに、位置・回転・拡縮の次の値を求める。
+        // 入力の姿勢を同期して、有効な姿勢と逆行列かを確かめる。
         transforms.SynchronizeInputs();
         if (!ValidWorldPose(go->transform) || !ValidWorldPose(target->transform) || !ValidInverseParent(*go)) {
             continue;
         }
+        // 重みと、オフセットを保つ場合の差分を求める。
         const float weight = math::Clamp01(constraint->weight);
         const math::Quaternion rotationOffset = constraint->maintainOffset
             ? math::Quaternion::FromEuler(constraint->rotationOffsetDegrees * DEG_TO_RAD)
@@ -487,10 +490,12 @@ void ConstraintSystem::Update(SystemContext& ctx)
             ? constraint->positionOffset : math::Vector3::ZERO;
         const math::Vector3 scaleMultiplier = constraint->maintainOffset
             ? constraint->scaleMultiplier : math::Vector3::ONE;
+        // モードごとに、書き込む位置・回転・拡大を計算する。
         math::Vector3 nextPosition = go->transform.worldPosition;
         math::Quaternion nextRotation = go->transform.worldRotation;
         math::Vector3 nextScale = go->transform.worldScale;
         bool writePosition = false, writeRotation = false, writeScale = false;
+        // 位置・回転・拡大を、それぞれ軸と重みを考慮して目標へ寄せる。
         if (constraint->mode == TransformConstraintMode::Parent
             || constraint->mode == TransformConstraintMode::Position) {
             const math::Vector3 desired = target->transform.worldPosition
@@ -510,6 +515,7 @@ void ConstraintSystem::Update(SystemContext& ctx)
             nextScale = math::Vector3::Lerp(go->transform.worldScale, desired, weight);
             writeScale = true;
         }
+        // 目標の方向へ向ける (Aim)。
         if (constraint->mode == TransformConstraintMode::Aim
             || constraint->mode == TransformConstraintMode::LookAt) {
             if (!math::IsFinite(constraint->aimAxis) || !math::IsFinite(constraint->upAxis)) {
@@ -530,9 +536,11 @@ void ConstraintSystem::Update(SystemContext& ctx)
                 writeRotation = true;
             }
         }
+        // 結果が有限であることを確かめ、書き込む要素だけを反映する。
         if (!math::IsFinite(nextPosition) || !math::IsFinite(nextScale) || !FiniteRotation(nextRotation)) {
             continue;
         }
+        // 求めた値を書き込む。
         if (writePosition) {
             transforms.MarkChanged(SetWorldPosition(*go, nextPosition));
         }
@@ -861,6 +869,7 @@ void PresentationSystem::Update(SystemContext& ctx)
         return result;
     };
 
+    // SpriteRenderer: スプライトを解決して、入力が変わったときだけメッシュを作り直し、MeshRenderer とマテリアルへ反映する。
     for (EntityID id : ctx.scene.GetEntities<SpriteRendererComponent>()) {
         GameObject* go = ctx.scene.GetGameObject(id);
         auto* sprite = ctx.scene.GetComponent<SpriteRendererComponent>(id);
@@ -906,6 +915,7 @@ void PresentationSystem::Update(SystemContext& ctx)
             inheritedSort(*go) + static_cast<int64_t>(sprite->sortingLayer) * 1000 + sprite->orderInLayer, sprite->receiveLighting);
     }
 
+    // LineRenderer: 点列から帯または筒のメッシュを作り、MeshRenderer とマテリアルへ反映する。
     for (EntityID id : ctx.scene.GetEntities<LineRendererComponent>()) {
         GameObject* go = ctx.scene.GetGameObject(id);
         auto* line = ctx.scene.GetComponent<LineRendererComponent>(id);
@@ -945,6 +955,7 @@ void PresentationSystem::Update(SystemContext& ctx)
             inheritedSort(*go) + static_cast<int64_t>(line->sortingLayer) * 1000 + line->orderInLayer, false);
     }
 
+    // Projector: 投影の設定を DecalComponent へ反映する。無ければ追加する。
     for (EntityID id : ctx.scene.GetEntities<ProjectorComponent>()) {
         GameObject* go = ctx.scene.GetGameObject(id);
         auto* projector = ctx.scene.GetComponent<ProjectorComponent>(id);

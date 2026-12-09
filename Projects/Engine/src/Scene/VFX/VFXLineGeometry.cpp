@@ -235,6 +235,7 @@ void ApplyVFXLinePreset(VFXLineComponent& line, VFXLinePreset preset)
     line.materialPath = keep.materialPath;
     line.seed = keep.seed;
 
+    // プリセットごとに、形状・色・幅・ノイズの値を設定する。
     switch (preset) {
     case VFXLinePreset::Lightning:
         line.mode = VFXLineMode::Lightning;

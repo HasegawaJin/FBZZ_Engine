@@ -81,6 +81,8 @@ struct WaterWaveAuthoring {
     WaterRippleDirectionMode rippleMode = WaterRippleDirectionMode::MATERIAL; ///< シェーディングのさざ波方向を材質・流れまたは手動角度から選ぶ。
     float rippleHeadingDegrees = 0.0f; ///< 手動指定のさざ波の進行方向（ワールド XZ、度）。
 
+    /// @brief 水面の設定項目を反射する。
+    /// @param[in,out] r 項目を登録する Reflector。
     FBZZ_ENGINE_API void Reflect(IReflector& r);
 };
 
@@ -309,12 +311,16 @@ struct WaterComponent {
         return waveAttenuationDepth;
     }
 
+    /// @brief 読み取り先に応じた、滝の継ぎ目の円を返す。
+    /// @param[in] view 読み取り先 (シミュレーション用か現在の値)。
     [[nodiscard]] const std::array<math::Vector4, 4>& EffectiveWaterfallSeams(WaterSurfaceReadView view) const
     {
         return view == WaterSurfaceReadView::SIMULATION && simulationReadEnabled && simulationSurfacePublished
             ? simulationWaterfallSeams : waterfallSeams;
     }
 
+    /// @brief 読み取り先に応じた、水平線の波の継ぎ目の円を返す。
+    /// @param[in] view 読み取り先 (シミュレーション用か現在の値)。
     [[nodiscard]] const std::array<math::Vector4, 4>& EffectiveHorizonWaveSeams(WaterSurfaceReadView view) const
     {
         return view == WaterSurfaceReadView::SIMULATION && simulationReadEnabled && simulationSurfacePublished
@@ -522,6 +528,7 @@ struct WaterComponent {
     /// @note なり、4 回で残差が mm 台へ入る。
     static constexpr int SURFACE_SOLVE_ITERATIONS = 4;
 
+    /// @brief 解決済みの波成分 1 つ。
     struct ResolvedWave {
         math::Vector2 direction; ///< 方向広がりを適用した波成分の正規化済みワールド XZ 方向。
         float k = 0.0f; ///< 波数。2π を波長（m）で割った値（rad/m）。
@@ -665,6 +672,11 @@ private:
     mutable float m_horizontalContraction = 0.0f; ///< 水深減衰と水平変位倍率を反映した逆写像の収縮率の上限。
     mutable float m_waveHeightBound = 0.0f; ///< 波群・方向広がり込みの波頂補正前の鉛直変位上限（m）。
 
+    /// @brief 水深による波の減衰係数を返す。
+    /// @param[in] point 評価するワールド XZ 位置 [m]。
+    /// @param[in] view 読み取り先。
+    /// @param[in] axis 水平方向か鉛直方向かの軸。
+    /// @return 減衰係数 (0..1)。水深場が無ければ 1。
     float AttenuationFactorAt(math::Vector2 point, WaterSurfaceReadView view, WaterDepthAxis axis) const
     {
         const WaterDepthField* depth = EffectiveDepthField(view);
@@ -677,6 +689,10 @@ private:
         return TrySampleWaterDepthField(*depth, point, sample, axis) ? sample.factor : 1.0f;
     }
 
+    /// @brief 滝や水平線の継ぎ目の近くで波を弱める重みを返す。
+    /// @param[in] point 評価するワールド XZ 位置 [m]。
+    /// @param[in] view 読み取り先。
+    /// @return 重み (0..1)。継ぎ目の中心で 0、外側で 1。
     float WaterfallWaveWeight(math::Vector2 point, WaterSurfaceReadView view) const
     {
         const auto& seams = EffectiveWaterfallSeams(view);
@@ -703,6 +719,11 @@ private:
         return weight;
     }
 
+    /// @brief 解決済みの波が位置を水平に動かす量を返す。
+    /// @param[in] point 評価するワールド XZ 位置 [m]。
+    /// @param[in] time 評価時刻 [s]。
+    /// @param[in] view 読み取り先。
+    /// @return ワールド XZ の変位 [m]。
     math::Vector2 ResolvedHorizontalDisplacementAt(math::Vector2 point, float time,
         WaterSurfaceReadView view) const
     {
@@ -851,6 +872,8 @@ public:
         return weight < 1.0f ? std::lerp(baseHeight, height, weight) : height;
     }
 
+    /// @brief 水面の設定項目を反射する。
+    /// @param[in,out] r 項目を登録する Reflector。
     FBZZ_ENGINE_API void Reflect(IReflector& r);
     /// @}
 };

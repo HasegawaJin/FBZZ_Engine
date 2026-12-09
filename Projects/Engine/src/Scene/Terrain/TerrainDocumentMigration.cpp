@@ -105,7 +105,7 @@ bool MigrateTerrainDocument(toml::table& document)
     }
     if (!terrain.contains("splatIndices")) {
         if (!ConvertRgbaSplat(terrain, SplatSlotCount(terrain))) {
-            FBZZ_LOG_WARN("TerrainMigration: splatData の長さが頂点数 x 4 と合わないため捨てました (スプラットは既定になります)");
+            FBZZ_LOG_WARN("TerrainMigration: discarded splatData because its length does not match vertex count x 4 (splat falls back to the default)");
         }
     }
     terrain.erase("splatData");

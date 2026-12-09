@@ -17,6 +17,7 @@ namespace fbzz::scene {
 
 class Scene;
 
+/// @brief cellCountX × cellCountZ のグリッドで TerrainComponent エンティティを管理する。
 struct TerrainGridComponent {
     bool enabled   = true; ///< 地形グリッドの有効状態。
     int cellCountX = 4; ///< グリッドの X 方向のセル数。cells の 1 行の長さ。
@@ -62,6 +63,10 @@ struct TerrainGridComponent {
         return idx < cells.size() ? cells[idx] : EntityID::INVALID;
     }
 
+    /// @brief 格子のセルへ個体を割り当てる。範囲外は何もしない。
+    /// @param[in] gx セルの X 添字。
+    /// @param[in] gz セルの Z 添字。
+    /// @param[in] id 割り当てる個体。
     void SetCell(int gx, int gz, EntityID id) {
         if (gx < 0 || gx >= cellCountX || gz < 0 || gz >= cellCountZ) {
             return;
@@ -71,6 +76,9 @@ struct TerrainGridComponent {
             + static_cast<size_t>(gx)] = id;
     }
 
+    /// @brief 格子のセルの割り当てを外す。
+    /// @param[in] gx セルの X 添字。
+    /// @param[in] gz セルの Z 添字。
     void ClearCell(int gx, int gz) { SetCell(gx, gz, EntityID::INVALID); }
 
     /// @brief entityId → グリッド座標の逆引き。
@@ -86,6 +94,7 @@ struct TerrainGridComponent {
         return false;
     }
 
+    /// @brief セルの配列を格子の大きさまで確保する。
     void EnsureSize() {
         const size_t need = static_cast<size_t>(cellCountX) * static_cast<size_t>(cellCountZ);
         if (cells.size() < need) {

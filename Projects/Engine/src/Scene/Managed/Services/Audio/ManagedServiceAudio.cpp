@@ -98,6 +98,7 @@ ManagedBridgeStatus ManagedServiceAudio::RunAdvanced(Scene& scene, Script& calle
     const auto& values = arguments.values;
     const auto& text = arguments.text;
     const int64_t integer = arguments.integer;
+    // 関連オブジェクトは受け付けない。
     if (arguments.relatedId) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
@@ -124,6 +125,7 @@ ManagedBridgeStatus ManagedServiceAudio::RunAdvanced(Scene& scene, Script& calle
     const uint64_t packed = std::bit_cast<uint64_t>(integer);
     const uint32_t seed = static_cast<uint32_t>(packed);
     const uint32_t preset = static_cast<uint32_t>(packed >> 32);
+    // Spec の生成・変更・読み込み・合成を処理する。
     switch (selector) {
     case AudioSelector::MAKE_SPEC:
         if (!values.empty() || !text.empty() || preset > 6) {
@@ -170,6 +172,7 @@ ManagedBridgeStatus ManagedServiceAudio::RunAdvanced(Scene& scene, Script& calle
         m_clips.emplace(output.integer, ClipRecord{request.generation, request.ownerId, sceneId, clip});
         return ManagedBridgeStatus::OK;
     }
+    // クリップの解放と、クリップ・合成音の再生。
     case AudioSelector::RELEASE_CLIP:
         if (!values.empty() || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -237,6 +240,7 @@ ManagedBridgeStatus ManagedServiceAudio::RunAdvanced(Scene& scene, Script& calle
         }
         return ManagedBridgeStatus::OK;
     }
+    // ループ音の更新・停止・解放・有効確認。
     case AudioSelector::UPDATE_LOOP: {
         if (values.size() != 5 || text.size() != 3 || (integer && !requireLoop())) {
             return integer ? ManagedBridgeStatus::NOT_FOUND : ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -303,6 +307,7 @@ ManagedBridgeStatus ManagedServiceAudio::Run(Scene& scene, Script& caller, Scrip
     const auto& values = arguments.values;
     const auto& text = arguments.text;
     const int64_t integer = arguments.integer;
+    // selector の範囲ごとに、AudioSource の設定・高度な操作 (Spec とクリップ) の処理へ回す。
     if (request.index >= SelectorNumber(AudioSelector::GET_PRIORITY)) {
         return RunAudioSourceSettings(target, request, integer, values, text, arguments.relatedId, output);
     }
@@ -314,6 +319,7 @@ ManagedBridgeStatus ManagedServiceAudio::Run(Scene& scene, Script& caller, Scrip
         return ManagedBridgeStatus::NOT_FOUND;
     }
     switch (static_cast<AudioSelector>(request.index)) {
+    // 再生・停止・一時停止・再開。
     case AudioSelector::PLAY: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -342,6 +348,7 @@ ManagedBridgeStatus ManagedServiceAudio::Run(Scene& scene, Script& caller, Scrip
         ScriptProxyFor<ScriptAudioProxy>(view).Resume();
         break;
     }
+    // 再生状態・音量・ピッチ・ループ・空間ブレンド・バスの読み取り。
     case AudioSelector::IS_PLAYING: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -398,6 +405,7 @@ ManagedBridgeStatus ManagedServiceAudio::Run(Scene& scene, Script& caller, Scrip
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAudioProxy>(view).IsBGMPlaying());
         break;
     }
+    // パス指定の再生とプリロード。
     case AudioSelector::PLAY_PATH: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -412,6 +420,7 @@ ManagedBridgeStatus ManagedServiceAudio::Run(Scene& scene, Script& caller, Scrip
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAudioProxy>(view).Preload(text[0]));
         break;
     }
+    // 音量・ループ・ピッチ・空間ブレンド・3D 距離の設定。
     case AudioSelector::SET_VOLUME: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -453,6 +462,7 @@ ManagedBridgeStatus ManagedServiceAudio::Run(Scene& scene, Script& caller, Scrip
         ScriptProxyFor<ScriptAudioProxy>(view).Set3DDistances(values[0], values[1], values[2]);
         break;
     }
+    // ワンショットと、指定位置での再生。
     case AudioSelector::PLAY_ONE_SHOT: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -467,6 +477,7 @@ ManagedBridgeStatus ManagedServiceAudio::Run(Scene& scene, Script& caller, Scrip
         ScriptProxyFor<ScriptAudioProxy>(view).PlayAtPoint(text[0], math::Vector3{values[0], values[1], values[2]}, values[3]);
         break;
     }
+    // BGM の再生・停止と、音量のフェード。
     case AudioSelector::PLAY_BGM: {
         if (request.flags != 0u || values.size() != 1 || text.size() != 1) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -501,6 +512,7 @@ ManagedBridgeStatus ManagedServiceAudio::Run(Scene& scene, Script& caller, Scrip
         ScriptProxyFor<ScriptAudioProxy>(view).FadeOutAndStop(values[0]);
         break;
     }
+    // バスの設定と、バスごとの音量・ローパス。
     case AudioSelector::SET_BUS: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;

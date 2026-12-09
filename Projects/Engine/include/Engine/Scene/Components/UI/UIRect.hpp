@@ -36,6 +36,7 @@ struct UIRect {
     math::Vector2 position = math::Vector2::ZERO; ///< 左上
     math::Vector2 size     = math::Vector2::ZERO; ///< UI のレイアウトに使う矩形の幅と高さ。
 
+    /// @brief 矩形の中心を返す。
     [[nodiscard]] math::Vector2 Center() const
     {
         return { position.x + size.x * 0.5f, position.y + size.y * 0.5f };
@@ -45,6 +46,8 @@ struct UIRect {
     {
         return { position.x + size.x * normalized.x, position.y + size.y * normalized.y };
     }
+    /// @brief 点が矩形の内側にあるか返す。境界を含む。
+    /// @param[in] point 調べる点。
     [[nodiscard]] bool Contains(const math::Vector2& point) const
     {
         return point.x >= position.x && point.x <= position.x + size.x
@@ -73,21 +76,21 @@ struct UIAnchor {
     void Reflect(IReflector& r)
     {
         r.Field("anchor", anchor);
-        r.Tooltip("親のどこを基準にするか。(0,0)=左上 (0.5,0.5)=中央 (1,1)=右下。"
-                  "Canvas の解像度が変わっても位置関係が保たれます。"
-                  "ストレッチする軸では下限側のアンカーになります");
+        r.Tooltip("What of the parent to use as the reference. (0,0)=top-left (0.5,0.5)=center (1,1)=bottom-right."
+                  "The positional relationship is kept even when the Canvas resolution changes."
+                  "On a stretched axis this becomes the lower-bound anchor");
         r.Field("pivot", pivot);
-        r.Tooltip("自分のどこを基準点へ合わせるか。(0,0)=左上 (0.5,0.5)=中央。"
-                  "回転と拡縮の中心でもあります。ストレッチする軸では使いません");
+        r.Tooltip("What of itself to align to the reference point. (0,0)=top-left (0.5,0.5)=center."
+                  "Also the center of rotation and scaling. Not used on a stretched axis");
         r.Field("stretchX", stretchX);
-        r.Tooltip("横幅を親に追従させます。幅は scale.x ではなく "
-                  "anchor.x 〜 anchorMax.x の範囲から決まります");
+        r.Tooltip("Makes the width follow the parent. The width is determined not by scale.x but by "
+                  "the range anchor.x to anchorMax.x");
         r.Field("stretchY", stretchY);
-        r.Tooltip("高さを親に追従させます");
+        r.Tooltip("Makes the height follow the parent");
         r.FieldIf("anchorMax", anchorMax, stretchX || stretchY,
-                  "ストレッチの上限アンカー。(1,1) で親の右下まで");
+                  "Upper-bound anchor of the stretch. (1,1) reaches the parent's bottom-right");
         r.FieldIf("offsetMax", offsetMax, stretchX || stretchY,
-                  "上限側の余白 (px)。下限側の余白は position が担います");
+                  "Margin on the upper side (px). The margin on the lower side is handled by position");
     }
 };
 

@@ -12,6 +12,7 @@
 
 namespace fbzz::scene {
 
+/// @brief 値の範囲から 1 つを選ぶスライダーの状態。
 struct UISlider {
     bool enabled = true; ///< スライダーを入力処理の対象にするかどうか。
     bool interactable = true; ///< スライダーをユーザーが操作できるかどうか。
@@ -40,6 +41,7 @@ struct UISlider {
     }
 };
 
+/// @brief オンとオフを切り替えるトグルの状態。
 struct UIToggle {
     bool enabled = true; ///< トグルを入力処理の対象にするかどうか。
     bool interactable = true; ///< トグルをユーザーが操作できるかどうか。
@@ -60,6 +62,7 @@ struct UIToggle {
     }
 };
 
+/// @brief 内容をスクロールして表示する領域の状態。
 struct UIScrollView {
     bool enabled = true; ///< スクロール領域を入力とスクロール更新の対象にするかどうか。
     bool horizontal = false; ///< スクロール領域を X 方向へ移動できるかどうか。
@@ -89,6 +92,7 @@ struct UIScrollView {
     }
 };
 
+/// @brief 子の描画を自身の矩形で切り抜くマスクの設定。
 struct UIMask {
     bool enabled = true; ///< この UI 要素をマスク領域として処理するかどうか。
     bool showMaskGraphic = true; ///< 子をクリップするマスク自身のグラフィックも描画するかどうか。
@@ -108,6 +112,7 @@ struct UIMask {
 
 enum class UIInputContentType : int { Standard = 0, Integer = 1, Decimal = 2, Password = 3 };
 
+/// @brief 文字列を入力するテキスト入力欄の状態。
 struct UIInputField {
     bool enabled = true; ///< テキスト入力を処理するかどうか。
     bool interactable = true; ///< テキスト入力欄にフォーカスして編集できるかどうか。
@@ -153,6 +158,7 @@ enum class UINavigationMode {
     None,      ///< @note 移動先にならない (この要素で行き止まり)
 };
 
+/// @brief 方向入力によるフォーカス移動の設定。
 struct UINavigation {
     bool enabled = true; ///< この要素を方向入力によるフォーカス移動の対象にするかどうか。
     UINavigationMode mode = UINavigationMode::Automatic; ///< フォーカス移動先を自動で探すか、明示参照を使うか。
@@ -212,11 +218,11 @@ struct UIDragSource {
     {
         r.Field("enabled", enabled);
         r.Field("moveWithPointer", moveWithPointer);
-        r.Tooltip("ドラッグ中に要素自身をポインターへ追従させます");
+        r.Tooltip("Makes the element itself follow the pointer while dragging");
         r.Field("returnOnDrop", returnOnDrop);
-        r.Tooltip("受け皿が無かったとき、掴む前の位置へ戻します");
+        r.Tooltip("Returns to the position before it was grabbed when there was no drop target");
         r.Field("payload", payload);
-        r.Tooltip("受け皿の accepts と突き合わせる識別子。空なら種類なし");
+        r.Tooltip("Identifier matched against the target's accepts. Empty means no kind");
     }
 };
 
@@ -240,11 +246,12 @@ struct UIDropTarget {
     {
         r.Field("enabled", enabled);
         r.Field("accepts", accepts);
-        r.Tooltip("受け付ける payload。空なら何でも受けます");
+        r.Tooltip("Accepted payload. Empty accepts anything");
         r.Readonly("hovered", std::string(hovered ? "yes" : "no"));
     }
 };
 
+/// @brief ポインターイベントの発生を、スクリプトが読めるよう記録するコンポーネント。
 struct UIEventTrigger {
     bool enabled = true; ///< この要素でポインターイベントの状態を更新するかどうか。
     bool pointerEnter = false; ///< 今回の入力処理でポインターが要素内に入ったかどうか。

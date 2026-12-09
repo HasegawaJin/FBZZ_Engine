@@ -174,7 +174,7 @@ void BuildBoneList(RagdollComponent& ragdoll,
         }
         const int node = FindNode(skeleton, name);
         if (node < 0 || node >= static_cast<int>(skeleton.nodes.size())) {
-            FBZZ_LOG_WARN("RagdollSystem: 除外ボーン '%s' が見つかりません", name.c_str());
+            FBZZ_LOG_WARN("RagdollSystem: excluded bone '%s' not found", name.c_str());
             continue;
         }
         std::vector<int> pending{ node };
@@ -368,6 +368,7 @@ void RagdollSystem::Update(SystemContext& ctx)
 
     Scene& scene = ctx.scene;
 
+    // Ragdoll を持つ全オブジェクトを、1 体ずつ判定・シミュレーション・姿勢の書き戻しの順に更新する。
     const auto span     = scene.GetEntities<RagdollComponent>();
     const auto entities = std::vector<EntityID>(span.begin(), span.end());
 
@@ -384,6 +385,7 @@ void RagdollSystem::Update(SystemContext& ctx)
         if (!ragdoll) {
             continue;
         }
+        // 無効なオブジェクトと、停止中 (無効化・編集中で未実行) の Ragdoll は、状態を初期化して先へ進める。
         if (!go->activeInHierarchy()) {
             if (ragdoll->runtime.rig) {
                 ragdoll->runtime.rig->Controls().ReleaseAll();
@@ -444,6 +446,7 @@ void RagdollSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // Animator とスキンメッシュのスケルトンが揃っていなければ、状態を記録して何もしない。
         auto* animator = go->GetComponent<AnimatorComponent>();
         if (!animator) {
             ragdoll->runtimeStatus  = RagdollStatus::NoAnimator;
@@ -462,6 +465,7 @@ void RagdollSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // 物理アセットの参照または世代が変わったら読み直す。
         const int assetGeneration = asset::AssetManager::GetAssetGeneration();
         if (runtime.loadedReference != ragdoll->physicsAssetPath || runtime.loadedAssetGeneration != assetGeneration) {
             runtime.loadedReference = ragdoll->physicsAssetPath;
@@ -527,12 +531,13 @@ void RagdollSystem::Update(SystemContext& ctx)
                     }
                     names += bone;
                 }
-                FBZZ_LOG_WARN("RagdollSystem: '%s' のプロファイルが %d 本の骨に当たって"
-                              "いません。可動域が fallback の球関節になります: %s",
+                FBZZ_LOG_WARN("RagdollSystem: the profile for '%s' did not match %d "
+                              "bone(s). Their range of motion falls back to a ball joint: %s",
                               go->name.c_str(), ragdoll->runtimeUnmatched, names.c_str());
             }
         }
 
+        // Rig が組めていることを確かめ、FK 姿勢をサンプルする。
         if (!runtime.rig->IsBuilt()) {
             ragdoll->runtimeStatus     = RagdollStatus::NoParticles;
             ragdoll->runtimeBodyCount  = 0;
@@ -562,6 +567,7 @@ void RagdollSystem::Update(SystemContext& ctx)
             }
         }
 
+        // 開始要求の処理。BlendIn へ移り、目標と無視するコライダーを用意する。
         if (ragdoll->beginRequested) {
             const bool needsCapture = rebuilding || ragdoll->phase == RagdollPhase::Idle;
             ragdoll->phaseStartWeight = ragdoll->phase == RagdollPhase::Idle
@@ -608,6 +614,7 @@ void RagdollSystem::Update(SystemContext& ctx)
             BeginRagdollBlendOut(*ragdoll);
         }
 
+        // 固定刻みで進める回数を求める。
         const float elapsed = (ctx.simulating || (!ctx.playing && ragdoll->simulateInEditor))
             ? ctx.dt : 0.0f;
         const int steps = elapsed > 0.0f ? AccumulateRagdollSteps(runtime.remainingTime, elapsed) : 0;
@@ -619,6 +626,7 @@ void RagdollSystem::Update(SystemContext& ctx)
             ragdoll->recoveryRemaining = std::max(ragdoll->recoverySeconds, 0.0f);
         }
 
+        // コンポーネントの設定を Rig へ反映する。
         rig.SetSubsteps(ragdoll->substeps);
         rig.SetDrag(ragdoll->linearDrag, ragdoll->angularDrag);
         if (ragdoll->groundPlane) {
@@ -659,6 +667,7 @@ void RagdollSystem::Update(SystemContext& ctx)
         contacts.surface.restitution     = ragdoll->restitution;
         rig.SetContactSettings(contacts);
 
+        // 溜まった衝撃を Rig へ適用して空にする。
         for (const RagdollImpulse& impulse : ragdoll->pendingImpulses) {
             rig.ApplyImpulse(impulse.origin, impulse.velocity, impulse.radius);
             rig.ApplyAngularVelocity(impulse.origin, impulse.angularVelocity, impulse.radius);
@@ -666,6 +675,7 @@ void RagdollSystem::Update(SystemContext& ctx)
         ragdoll->pendingImpulses.clear();
 
         // 世界への参照を固定刻みごとに渡し、接触は Rig が各 substep の積分後に更新する。
+        // 固定刻みを進める。
         for (int step = 0; step < steps; ++step) {
             if (ragdoll->endRequested && ragdoll->phase != RagdollPhase::BlendOut) {
                 BeginRagdollBlendOut(*ragdoll);
@@ -687,6 +697,7 @@ void RagdollSystem::Update(SystemContext& ctx)
             }
         }
 
+        // 目標姿勢からのずれを測り、Rig の姿勢を取り出す。
         ragdoll->runtimeDeviation = rig.MeasureDeviation(runtime.bones);
 
         // 支え切れないときは現在姿勢から崩し、再 Begin で衝撃を失わないようサーボだけを捨てる。
@@ -699,6 +710,7 @@ void RagdollSystem::Update(SystemContext& ctx)
 
         rig.WritePose(runtime.bones, solvedPositions, solvedRotations);
 
+        // 統計を記録し、重みに応じて Rig の姿勢を Animator のノード行列へ書き戻す。
         const float weight = math::Clamp01(ragdoll->weight);
         ragdoll->runtimeBodyCount  = rig.GetBodyCount();
         ragdoll->runtimeJointCount = rig.GetJointCount();
@@ -711,6 +723,7 @@ void RagdollSystem::Update(SystemContext& ctx)
         }
 
         FBZZ_PROFILE_SCOPE("RagdollSystem::CommitPose");
+        // Rig の姿勢を重みでブレンドし、選ばれた骨のノード行列を差し替えて、残りの子孫へ変化を伝える。
         const math::Matrix4 ownerInv =
             math::Matrix4::Inverse(go->transform.GetWorldMatrix());
         const auto originalGlobals = animator->nodeGlobalTransforms;
@@ -729,6 +742,7 @@ void RagdollSystem::Update(SystemContext& ctx)
                 math::Matrix4::TRS(solvedPositions[i], solvedRotations[i], runtime.boneScales[i]);
         }
         PropagateRagdollDescendants(skeleton, originalGlobals, selected, animator->nodeGlobalTransforms);
+        // 全ノードのワールド姿勢をボーンのオブジェクトへ反映する。
         const auto toWorld = go->transform.GetWorldMatrix() * skeleton.rootInverseTransform;
         std::vector<int> pending;
         for (std::size_t i = 0; i < skeleton.nodes.size(); ++i)
@@ -756,6 +770,7 @@ void RagdollSystem::Update(SystemContext& ctx)
                 pending.push_back(child);
             }
         }
+        // 姿勢の境界を更新し、スキニング用の骨行列を GPU へ送る。
         UpdateSkinnedPoseBounds(*animator, skeleton);
 
         if (ctx.resources && animator->skinningBuffer.IsValid()) {

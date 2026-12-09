@@ -19,10 +19,12 @@ namespace fbzz::scene {
 /// @note VFX グラフのノードでも、Inspector が焼き込み後の色を出せる。
 FBZZ_ENGINE_API void RefreshParticleRuntimeGradient(const ParticleEmitterSettings& settings, ParticleRuntime& runtime);
 
+/// @brief パーティクルを放出するエミッターのコンポーネント。
 struct ParticleEmitter {
     ParticleEmitterSettings settings; ///< オーサリング設定。VFXGraphNode などが持つ塊と同じ型。
     ParticleRuntime runtime; ///< 実行中にしか意味を持たない状態。シーンにも .particle にも保存しない。
 
+    /// @brief 設定のグラデーションから実行時の参照値を作り直す。
     void RefreshRuntimeGradient() { RefreshParticleRuntimeGradient(settings, runtime); }
 
     /// @brief 実効プレビュー速度。エディターからの書き込みが 2 フレーム以上途絶えていたら 1.0 に戻す。
@@ -38,13 +40,17 @@ struct ParticleEmitter {
     /// @note 対象漏れが経路ごとに発生する。エミッター自身に責務を集め、AI も同じ挙動を使う。
     FBZZ_ENGINE_API void Play(bool restart = false);
 
+    /// @brief 放出を一時停止する。粒子は残る。
     void Pause() { settings.playing = false; }
 
+    /// @brief 放出を止める。
+    /// @param[in] clear true なら既存の粒子も消す。
     FBZZ_ENGINE_API void Stop(bool clear = false);
 
     /// @note 生成要求は設定済みプール容量まで受け付ける。超過分はそのフレームで破棄する。
     FBZZ_ENGINE_API void Burst(int count);
 
+    /// @brief 生存しているパーティクルをすべて消す。
     FBZZ_ENGINE_API void ClearParticles();
 
     /// @brief コンポーネントの表示名を返す。

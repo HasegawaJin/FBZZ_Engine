@@ -116,6 +116,7 @@ struct ParticleRuntimeGpuState {
     uint64_t lastGpuSimulationFrame = UINT64_MAX; ///< GPU シミュレーションを最後に登録したリソースフレームの番号。未処理は UINT64_MAX。
 };
 
+/// @brief パーティクルの CPU・GPU 実行時状態。保存・複製の対象外。
 struct ParticleRuntime : TransientGpuState<ParticleRuntimeGpuState> {
     std::vector<Particle> particles; ///< CPU シミュレーションで生存している粒子の状態。
     /// @brief emitRate * dt の累積値。1.0 を超えるたびに 1 粒子を発生させる。
@@ -196,12 +197,17 @@ struct ParticleRuntime : TransientGpuState<ParticleRuntimeGpuState> {
 
     int collisionCountThisFrame = 0; ///< 当たり・死亡の「今フレームぶん」の計数。VFX Graph の OnCollision / OnDeath が消費する。
     int deathCountThisFrame = 0; ///< VFX GraphのOnDeath eventがフレーム単位で消費する。
+    /// @brief 空の実行時状態を作る。
     ParticleRuntime() = default;
+    /// @brief 実行時状態を引き取る。
     ParticleRuntime(ParticleRuntime&&) noexcept = default;
+    /// @brief 実行時状態を引き取り、現在の内容を捨てる。
     ParticleRuntime& operator=(ParticleRuntime&&) noexcept = default;
 
     /// @brief コピーは「初期状態」を作る。GPU ハンドルや粒子列を引き継がせないための規則。
     ParticleRuntime(const ParticleRuntime&) {}
+    /// @brief 初期状態へ戻す。コピー元の内容は引き継がない。
+    /// @return 自身への参照。
     ParticleRuntime& operator=(const ParticleRuntime&)
     {
         // 一時からの move 代入。常に初期状態へ戻す

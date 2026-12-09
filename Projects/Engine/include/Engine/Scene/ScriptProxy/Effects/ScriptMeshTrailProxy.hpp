@@ -12,6 +12,7 @@ namespace fbzz::scene {
 
 class Script;
 
+/// @brief Script から MeshTrailComponent を操作するショートハンド。
 struct ScriptMeshTrailProxy {
     Script* script = nullptr; ///< メッシュ残像操作で実行スコープを照合する、非所有の Script 参照。
 

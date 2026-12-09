@@ -504,6 +504,7 @@ void ManagedPhysicsBridge::CommitTransforms()
 ManagedBridgeStatus ManagedPhysicsBridge::RunBody(GameObject& target, const ManagedBridgeRequest& request,
     ManagedBridgeReply& reply, bool fixedUpdate)
 {
+    // op から読み取り・書き込み・コマンドを判別し、対象と flags を検査する。
     const bool reading = request.op == ManagedBridgeOp::PHYSICS_BODY_READ;
     const bool writing = request.op == ManagedBridgeOp::PHYSICS_BODY_WRITE;
     const bool command = request.op == ManagedBridgeOp::PHYSICS_BODY_COMMAND;
@@ -521,8 +522,10 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunBody(GameObject& target, const Mana
         || (atPoint ? request.inputBytes != 12 || !request.input : request.inputBytes != 0)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
+    // 対象の RigidBody を取り出す。
     RigidBodyComponent* component = target.GetComponent<RigidBodyComponent>();
     physics::RigidBody* body = component ? component->rigidBody.get() : nullptr;
+    // 読み取りは、ボディの値を結果へ詰める。
     if (reading) {
         const auto selector = static_cast<ManagedPhysicsBodyValue>(request.index);
         if (selector == ManagedPhysicsBodyValue::EXISTS) {
@@ -569,12 +572,14 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunBody(GameObject& target, const Mana
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
     }
+    // 書き込みとコマンドは、固定更新中の有効なボディだけを対象にする。
     if (!fixedUpdate) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
     if (!body || !component->enabled) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
+    // コピーに先に適用して有限性を検証し、妥当なときだけ実体へ反映する。
     physics::RigidBody candidate = *body;
     const bool refreshInertia = writing && (request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::MASS)
         || request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::IS_STATIC));
@@ -739,6 +744,7 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunCollider(GameObject& target, uint32
     if (!target.IsValid() || !target.GetScene()) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
+    // WheelCollider は専用の設定として扱う。
     if (kind == static_cast<uint32_t>(ManagedNativeComponentKind::WHEEL_COLLIDER)) {
         auto* wheel = target.GetComponent<WheelColliderComponent>();
         if (!wheel) {
@@ -749,10 +755,12 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunCollider(GameObject& target, uint32
         }
         return WheelSettings(*wheel, property, writing, values, result, fixedUpdate);
     }
+    // それ以外の Collider は種類から対象を選ぶ。
     ColliderComponent* component = SelectCollider(target, kind);
     if (!component) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
+    // 読み取りは値を結果へ詰め、書き込みは検証してから反映する。
     if (!writing) {
         if (!values.empty() || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -836,6 +844,7 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunCollider(GameObject& target, uint32
         }
         return ManagedBridgeStatus::OK;
     }
+    // 書き込みは固定更新中だけ許し、値が有限であることを確かめてから反映する。
     if (!fixedUpdate) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
@@ -1037,6 +1046,7 @@ ManagedBridgeStatus ManagedPhysicsBridge::MoveWorld(GameObject& target, const ma
 ManagedBridgeStatus ManagedPhysicsBridge::Query(Scene& scene, const physics::World& world,
     const ManagedBridgeRequest& request, std::vector<ManagedPhysicsHit>& hits, GameObject* ignored)
 {
+    // op から問い合わせの種類 (レイ・球・全ヒット・オーバーラップ) とフィルターの有無を判別し、入力のサイズを検査する。
     const bool filtered = request.op >= ManagedBridgeOp::PHYSICS_RAYCAST_FILTERED && request.op <= ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED;
     const bool ray = request.op == ManagedBridgeOp::PHYSICS_RAYCAST || request.op == ManagedBridgeOp::PHYSICS_RAYCAST_FILTERED;
     const bool all = request.op == ManagedBridgeOp::PHYSICS_RAYCAST_ALL || request.op == ManagedBridgeOp::PHYSICS_RAYCAST_ALL_FILTERED;
@@ -1051,6 +1061,7 @@ ManagedBridgeStatus ManagedPhysicsBridge::Query(Scene& scene, const physics::Wor
         || !IsFinite(Vector(request)) || !std::isfinite(request.w) || request.w < 0) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
+    // 方向と半径が有限であることを確かめ、フィルター付きならレイヤーマスクとトリガーの扱いを読む。
     const math::Vector3 direction = overlap ? math::Vector3::ZERO : InputVector(request);
     float radius = overlap ? request.w : 0.0f;
     if (sphere) {
@@ -1074,6 +1085,7 @@ ManagedBridgeStatus ManagedPhysicsBridge::Query(Scene& scene, const physics::Wor
         : all ? "ManagedPhysicsBridge::Query.RaycastAll" : sphere ? "ManagedPhysicsBridge::Query.SphereCast"
         : "ManagedPhysicsBridge::Query.Raycast";
     const profiler::ProfileScope queryScope(profiler::ProfilerMarker{queryName,"PhysicsQuery"});
+    // Collider から所有するオブジェクトを引くための表と補助を用意する。
     ColliderOwners owners;
     bool completeOwners = all || overlap;
     if (completeOwners) {

@@ -137,6 +137,7 @@ void StampSettings(InputStamp& stamp, const WaterfallComponent& waterfall)
 bool Capture(Scene& scene, const WaterfallComponent& waterfall, const WaterfallGeometry& geometry,
     asset::WaterfallFluidBakeInput& out, std::string& error)
 {
+    // 滝の落差と格子・粒子・フレーム数を、許容範囲へ丸めて決める。落差が範囲外なら失敗にする。
     asset::WaterfallFluidBakeInput input;
     const float half = HalfSize(waterfall);
     const Vector3 lip = Center(geometry.source.left, geometry.source.right);
@@ -153,6 +154,7 @@ bool Capture(Scene& scene, const WaterfallComponent& waterfall, const WaterfallG
     input.frameCount = std::clamp(waterfall.fluidFrames, 8, 120);
     input.gravity = GRAVITY / half;
     input.receiverHeight = (foot.y - origin.y) / half;
+    // 流入口の位置を、水の落下時間と向きから決める。位置は流体領域の半幅を 1 とする座標へ直す。
     const float sourceHeight = (std::min)(height * 0.83f, half * 0.94f);
     const float approach = std::sqrt(1.0f - sourceHeight / height);
     const auto heading = Vector3{foot.x - lip.x, 0.0f, foot.z - lip.z};
@@ -176,6 +178,7 @@ bool Capture(Scene& scene, const WaterfallComponent& waterfall, const WaterfallG
         error = "The incoming curtain is outside the fluid region. Increase its size.";
         return false;
     }
+    // 流入の速度・向き・幅を決める。速度は、落ちる前の水平方向と、落下による鉛直方向を合わせたもの。
     input.inletVelocity = (heading * (6.0f * t * left) + from * (left * (1.0f - 3.0f * t))
         + to * (t * (3.0f * t - 2.0f))) / (travel * half);
     input.inletVelocity.y = -std::sqrt(2.0f * GRAVITY * (height - sourceHeight)) / half;
@@ -185,11 +188,13 @@ bool Capture(Scene& scene, const WaterfallComponent& waterfall, const WaterfallG
     const float width = std::lerp((geometry.source.right - geometry.source.left).Length(),
         (geometry.receiver.right - geometry.receiver.left).Length(), blend);
     input.inletHalfWidth = std::clamp(width * 0.5f / half, 0.025f, (std::max)(edge, 0.025f));
+    // 障害物の岩を集める。
     if (!CaptureObstacles(scene, waterfall, origin, half, input.obstacles)) {
         error = "Assign up to 16 active rocks with an enabled Sphere, Box, or AABB collider.";
         return false;
     }
 
+    // 入力の内容から署名 (stamp) を作り、ベイク結果が古くなったかを判定できるようにする。
     InputStamp stamp;
     StampSettings(stamp, waterfall);
     stamp.AddVector(origin);
@@ -198,6 +203,7 @@ bool Capture(Scene& scene, const WaterfallComponent& waterfall, const WaterfallG
     stamp.AddVector(input.inletAxis);
     stamp.AddFloat(input.inletHalfWidth);
     StampObstacles(stamp, input.obstacles);
+    // 領域の格子点ごとに地形の高さを標本化して、流体の地面として使う。
     const auto terrains = scene.GetEntities<TerrainComponent>();
     input.ground.reserve(static_cast<std::size_t>(input.grid * input.grid));
     for (int z = 0; z < input.grid; ++z)
@@ -254,6 +260,7 @@ bool CaptureWaterfallFluidBake(Scene& scene, GameObject& owner, asset::Waterfall
 void UpdateWaterfallFluid(Scene& scene, GameObject& owner, WaterfallComponent& waterfall,
     std::uint64_t terrainRevision, bool waterChanged, float dt)
 {
+    // 流体の表示用のパーツを取り、要求が無いか、クリップが未設定のときは非表示にする。
     auto* part = scene.GetGameObject(waterfall.parts[FLUID_PART]);
     const auto hide = [&] { if (part){ part->SetActive(false);
 } };
@@ -272,6 +279,7 @@ void UpdateWaterfallFluid(Scene& scene, GameObject& owner, WaterfallComponent& w
         }
         return;
     }
+    // 入力の署名 (地形・設定・障害物) を作り、変わっていれば再生中のクリップを読み直す。
     const float half = HalfSize(waterfall);
     const auto origin = PatchOrigin(waterfall.geometry, half);
     InputStamp revision;
@@ -308,13 +316,16 @@ void UpdateWaterfallFluid(Scene& scene, GameObject& owner, WaterfallComponent& w
     if (waterfall.fluidLoadFailed) {
         return;
     }
+    // 読み込み済みのフレームがあれば、表示用のパーツを有効にする。
     if (part && waterfall.fluidFrame >= 0) {
         part->SetActive(true);
     }
+    // 再生時間を進め、クリップの長さでループさせる。
     if (waterfall.fluidFrameCount > 0 && std::isfinite(dt) && dt > 0.0f) {
         waterfall.fluidTime = std::fmod(waterfall.fluidTime + dt,
             static_cast<float>(waterfall.fluidFrameCount) / waterfall.fluidFps);
     }
+    // フレームの読み込みジョブが完了していれば結果を受け取り、まだなら待たずに戻る。
     if (waterfall.fluidFrameJob.valid()) {
         if (waterfall.fluidFrameJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             return;

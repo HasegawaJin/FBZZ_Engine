@@ -23,28 +23,29 @@ struct LightProbeVolumeComponentGpuState {
     renderer::OwnedResource<renderer::TextureTag> runtimeVolume; ///< 描画が読む (無効プローブを埋めた後)
     renderer::OwnedResource<renderer::TextureTag> runtimeRawVolume; ///< 射影 CS が書く生の値
     renderer::OwnedResource<renderer::TextureTag> runtimeVisibility; ///< プローブごとの 8x8 octahedral 距離モーメントと有効度。SH と同じ寿命で破棄する。
-    std::array<renderer::OwnedResource<renderer::RenderTargetTag>, 6> runtimeFaces{};
+    std::array<renderer::OwnedResource<renderer::RenderTargetTag>, 6> runtimeFaces{}; ///< 面ごとの描画先。1 プローブを 6 方向から焼くのに使う。
     std::array<renderer::OwnedResource<renderer::RenderTargetTag>, 6> runtimeFacing{}; ///< 表裏判定の面
     uint64_t runtimeSettingsKey = 0; ///< 焼き結果を左右する設定の要約。変わったら焼き直す
     std::array<int, 3> runtimeGrid{}; ///< runtimeVolume を作ったときの格子
     math::Vector3 runtimeBoxMin{}; ///< 焼いたときの箱。動いたら焼き直す
-    math::Vector3 runtimeBoxSize{};
-    int      runtimeFaceSize  = 0;
+    math::Vector3 runtimeBoxSize{}; ///< 焼いたときの箱の大きさ [m]。
+    int      runtimeFaceSize  = 0; ///< 焼きの面の解像度 [texel]。
     int      runtimeCursor    = 0; ///< 次に焼くプローブの通し番号
     int      runtimePass      = 0; ///< 何回目の焼き (0 始まり)
-    bool     runtimeBaking    = false;
+    bool     runtimeBaking    = false; ///< 焼きの途中か。
     bool     runtimeForceBake = false; ///< 明示要求は距離制限の外でも全バウンスを完了する。
     bool     runtimeReady     = false; ///< 1 回目の焼きが全プローブ終わったか (それまでは描画に使わない)
     /// @}
 
 };
 
+/// @brief 箱の範囲にプローブを格子状に置き、間接光を焼いて保持するコンポーネント。
 struct LightProbeVolumeComponent : TransientGpuState<LightProbeVolumeComponentGpuState> {
-    bool          enabled         = true;
+    bool          enabled         = true; ///< このコンポーネントを使うか。
     math::Vector3 boxExtents      = { 5.0f, 2.5f, 5.0f }; ///< 箱の半分の大きさ [m]
-    int           probeCountX     = 8;
-    int           probeCountY     = 4;
-    int           probeCountZ     = 8;
+    int           probeCountX     = 8; ///< X 方向のプローブ数。
+    int           probeCountY     = 4; ///< Y 方向のプローブ数。
+    int           probeCountZ     = 8; ///< Z 方向のプローブ数。
     float         intensity       = 1.0f; ///< 拡散 GI の倍率
     float         normalBias      = 0.25f; ///< 引く点を法線方向へずらす距離 [m]。壁に埋まったプローブの暗さが漏れるのを弱める
     float         edgeFade        = 1.0f; ///< 箱の縁で IBL へ戻していく幅 [m]。0 で境目が段になる
@@ -58,10 +59,12 @@ struct LightProbeVolumeComponent : TransientGpuState<LightProbeVolumeComponentGp
     bool          realtimeUpdate  = false; ///< 焼き終えたら最初から焼き直し続ける (昼夜や動く光源に追従)
     bool          bakeRequested   = false; ///< Inspector / Script が立てる。次フレームから焼き直す
 
+    /// @brief 各軸のプローブ数を上限へ丸めた格子を返す。
     [[nodiscard]] std::array<int, 3> ClampedGrid() const
     {
         return { std::clamp(probeCountX, 1, 64), std::clamp(probeCountY, 1, 32), std::clamp(probeCountZ, 1, 64) };
     }
+    /// @brief 丸めた格子のプローブの総数を返す。
     [[nodiscard]] int ProbeCount() const
     {
         const auto grid = ClampedGrid();

@@ -16,36 +16,63 @@ class World;
 }
 namespace fbzz::scene {
 class RagdollRig;
+/// @brief ボディへ与える目標姿勢と目標速度。位置・回転は重み 0 で無効、1 で完全に追従する。
 struct RagdollBodyTarget {
-    RagdollDriveSpace space=RagdollDriveSpace::WORLD;
-    math::Vector3 position,velocity,angularVelocity;
-    math::Quaternion rotation=math::Quaternion::Identity();
-    float positionWeight=1.0f,rotationWeight=1.0f;
+    RagdollDriveSpace space=RagdollDriveSpace::WORLD; ///< 目標の参照空間。PARENT は親ボディ基準、WORLD はワールド空間。
+    math::Vector3 position; ///< 目標の重心位置 [m]。
+    math::Vector3 velocity; ///< 目標の線速度 [m/s]。
+    math::Vector3 angularVelocity; ///< 目標の角速度 [rad/s]。
+    math::Quaternion rotation=math::Quaternion::Identity(); ///< 目標の回転。
+    float positionWeight=1.0f; ///< 位置・速度の混合率 (0..1)。
+    float rotationWeight=1.0f; ///< 回転の混合率 (0..1)。
 };
+/// @brief ボディの現在の運動状態と支持の有無。ボーンが無ければ valid=false の既定値。
 struct RagdollBodyState {
-    bool valid=false,supported=false;
-    float mass=0;
-    int contacts=0;
-    math::Vector3 position,velocity,angularVelocity;
-    math::Quaternion rotation=math::Quaternion::Identity();
+    bool valid=false; ///< ボーンに対応するボディが存在すれば true。
+    bool supported=false; ///< 自分以外の接触が上向き (内積 0.5 以上) か、地面に触れていれば true。
+    float mass=0; ///< ボディの質量 [kg]。
+    int contacts=0; ///< 現在の接触の数。
+    math::Vector3 position; ///< 重心位置 (ワールド空間 [m])。
+    math::Vector3 velocity; ///< 線速度 (ワールド空間 [m/s])。
+    math::Vector3 angularVelocity; ///< 角速度 (ワールド空間 [rad/s])。
+    math::Quaternion rotation=math::Quaternion::Identity(); ///< 姿勢 (ワールド空間)。
 };
+/// @brief ボディと別の形状との接触 1 件。接触が無ければ valid=false の既定値。
 struct RagdollBodyContact {
-    bool valid=false,self=false,dynamic=false;
-    math::Vector3 point,normal,otherVelocity;
-    float penetration=0;
-    std::string otherBone;
+    bool valid=false; ///< 指定した添字の接触が存在すれば true。
+    bool self=false; ///< 相手が同じ Rig のボディなら true。
+    bool dynamic=false; ///< 相手が静的でない剛体なら true。
+    math::Vector3 point; ///< 接触点 (ワールド空間 [m])。
+    math::Vector3 normal; ///< 接触法線。要求したボディから見て相手側へ向く。
+    math::Vector3 otherVelocity; ///< 接触点での相手の速度 [m/s]。
+    float penetration=0; ///< 貫入量 [m]。
+    std::string otherBone; ///< 相手が同じ Rig のボディのとき、そのボーン名。それ以外は空。
 };
+/// @brief 重心と支持面から求める釣り合いの観測値。
 /// @note CapturePointは一定重心高さの倒立振子による近似。捕捉可能性や自立の保証ではない。
 struct RagdollBalanceState {
-    bool valid=false,hasSupport=false,captureValid=false;
-    float mass=0,centerMargin=0,captureMargin=0,gravity=0,height=0;
-    int contacts=0;
-    math::Vector3 center,velocity,supportPoint,supportNormal,supportVelocity,capturePoint;
+    bool valid=false; ///< ボディ質量があり、重心を計算できたら true。
+    bool hasSupport=false; ///< 支持接触または地面があるとき true。
+    bool captureValid=false; ///< CapturePoint を計算できたとき true (重心高さが十分あり重力が有効)。
+    float mass=0; ///< 全ボディの質量の合計 [kg]。
+    float centerMargin=0; ///< 重心を支持領域へ投影した点の余白 [m]。正なら内側、負なら外側。
+    float captureMargin=0; ///< CapturePoint を支持領域へ投影した点の余白 [m]。符号は centerMargin と同じ。
+    float gravity=0; ///< 重力加速度の大きさ [m/s^2]。
+    float height=0; ///< 支持点から重心までの、上方向に沿った高さ [m]。
+    int contacts=0; ///< 支持とみなした接触 (または地面) の数。
+    math::Vector3 center; ///< 質量加重の重心 (ワールド空間 [m])。
+    math::Vector3 velocity; ///< 質量加重の重心速度 (ワールド空間 [m/s])。
+    math::Vector3 supportPoint; ///< 支持接触点の平均 (ワールド空間 [m])。
+    math::Vector3 supportNormal; ///< 支持面の法線の平均 (正規化済み)。
+    math::Vector3 supportVelocity; ///< 支持している相手の接触点速度の平均 [m/s]。
+    math::Vector3 capturePoint; ///< 倒立振子で近似した捕捉点 (ワールド空間 [m])。
 };
+/// @brief 把持の現在状態。ボディに把持が無ければ既定値 (NONE) を返す。
 struct RagdollGrabState {
-    physics::XPBDGripStatus status=physics::XPBDGripStatus::NONE;
-    math::Vector3 anchor,target;
-    float force=0;
+    physics::XPBDGripStatus status=physics::XPBDGripStatus::NONE; ///< 把持の状態。HOLDING のとき把持中。
+    math::Vector3 anchor; ///< ボディ側の把持点 (ワールド空間 [m])。
+    math::Vector3 target; ///< 相手の剛体側の把持点 (ワールド空間 [m])。
+    float force=0; ///< 把持が保持のために発生している力の大きさ [N]。
 };
 
 /// @brief Ragdoll の各ボディへの目標・力・把持を扱う操作の窓口。
@@ -59,6 +86,7 @@ public:
     FBZZ_ENGINE_API ~RagdollControls();
     /// @brief コピーは禁止する。把持や継続力の状態が重複するため。
     RagdollControls(const RagdollControls&)=delete;
+    /// @brief 代入は禁止する。把持や継続力の状態が重複するため。
     RagdollControls& operator=(const RagdollControls&)=delete;
     /// @brief 目標・継続力・把持を破棄する。
     FBZZ_ENGINE_API void Reset();
@@ -165,6 +193,6 @@ public:
         math::Vector3& velocity,math::Vector3& angular) const;
 private:
     struct Impl;
-    std::unique_ptr<Impl> m_impl;
+    std::unique_ptr<Impl> m_impl; ///< Impl の実体。Rig への参照・目標・継続力・把持・接触除外を保持し、公開ヘッダーから隠す。
 };
 }

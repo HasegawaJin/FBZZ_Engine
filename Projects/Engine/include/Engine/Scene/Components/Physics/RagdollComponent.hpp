@@ -75,6 +75,7 @@ struct RagdollDriveOverride {
     RagdollBodyDrive settings; ///< 指定した骨のサーボへ適用する駆動設定。
 };
 
+/// @brief RagdollComponent の実行時状態。Rig・定義・構築に使った入力を保持し、保存・複製の対象外。
 struct RagdollRuntime {
     /// @note 剛体・関節・接地拘束。組めるまで null。
     ///
@@ -103,12 +104,19 @@ struct RagdollRuntime {
     RagdollProfileKind     builtProfile  = RagdollProfileKind::Mech; ///< rig の構築に使った骨格の物理特性プリセット。
     std::vector<std::string> builtExcludedRoots; ///< rig の構築から除外したボーン部分木のルート名。
 
+    /// @brief 空の実行時状態を作る。
     RagdollRuntime()  = default;
+    /// @brief 実行時状態を破棄する。
     ~RagdollRuntime() = default;
+    /// @brief 実行時状態を引き取る。
     RagdollRuntime(RagdollRuntime&&)            = default;
+    /// @brief 実行時状態を引き取り、現在の内容を捨てる。
     RagdollRuntime& operator=(RagdollRuntime&&) = default;
 
+    /// @brief コピーは空の状態を作る。Rig は複製せず、複製先で組み直す。
     RagdollRuntime(const RagdollRuntime&) {}
+    /// @brief Rig と読み込み状態を捨てて空に戻す。コピー元の内容は引き継がない。
+    /// @return 自身への参照。
     RagdollRuntime& operator=(const RagdollRuntime&)
     {
         rig.reset();
@@ -284,6 +292,7 @@ struct RagdollComponent {
     /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Ragdoll"; }
 
+    /// @brief Idle 以外の位相にあるか返す。
     [[nodiscard]] bool IsActive() const { return phase != RagdollPhase::Idle; }
     /// @note サーボで支えている最中か。
     [[nodiscard]] bool IsStanding() const
@@ -291,6 +300,7 @@ struct RagdollComponent {
         return mode == RagdollMode::Active && phase != RagdollPhase::Idle;
     }
 
+    /// @brief 選択中のプリセットに対応する骨格の物理プロファイルを返す。
     [[nodiscard]] RagdollProfile ResolveProfile() const
     {
         return profile == RagdollProfileKind::Humanoid ? RagdollProfile::Humanoid()

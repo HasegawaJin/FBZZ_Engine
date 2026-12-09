@@ -153,6 +153,7 @@ bool LoadRagdollDefinition(const std::string& reference, RagdollDefinition& out,
     if (!bodies) {
         return Fail(error,"Missing bodies");
     }
+    // ボディ定義を 1 件ずつ読む。ボーン名と、数値の型を検査する。
     for (const auto& node:*bodies) {
         const auto* t=node.as_table();
         if (!t) {
@@ -170,6 +171,7 @@ bool LoadRagdollDefinition(const std::string& reference, RagdollDefinition& out,
             if ((*t)[key] && !(*t)[key].is_boolean()) {
                 return Fail(error,std::string("Expected boolean: ")+key);
             }
+        // 形状 (球・箱・カプセル) ごとのサイズを読む。
         const auto shape=(*t)["shape"].value_or(std::string{"capsule"});
         if (shape=="sphere") {
             b.shape=RagdollBodyShape::SPHERE;
@@ -183,6 +185,7 @@ bool LoadRagdollDefinition(const std::string& reference, RagdollDefinition& out,
             || !ReadRotation(*t,"rotation",b.rotation) || !ReadRotation(*t,"joint_rotation",b.jointRotation)) {
             return Fail(error,"Invalid vector/quaternion: "+b.bone);
         }
+        // 質量・密度と、角度制限 (度からラジアンへ換算) を読む。
         b.radius=(*t)["radius"].value_or(b.radius);
         b.halfHeight=(*t)["half_height"].value_or(b.halfHeight);
         b.mass=(*t)["mass"].value_or(b.mass);
@@ -196,10 +199,12 @@ bool LoadRagdollDefinition(const std::string& reference, RagdollDefinition& out,
         l.swingMaxY=(*t)["swing_y_max"].value_or(l.swingMaxY*math::RAD2DEG)*math::DEG2RAD;
         l.swingMinZ=(*t)["swing_z_min"].value_or(l.swingMinZ*math::RAD2DEG)*math::DEG2RAD;
         l.swingMaxZ=(*t)["swing_z_max"].value_or(l.swingMaxZ*math::RAD2DEG)*math::DEG2RAD;
+        // サーボの設定を読む。
         b.settings.servo.enabled=(*t)["servo_enabled"].value_or(false);
         b.settings.servo.torqueScale=(*t)["servo_torque_scale"].value_or(b.settings.servo.torqueScale);
         b.settings.servo.holdSag=(*t)["servo_hold_sag"].value_or(b.settings.servo.holdSag);
         b.settings.servo.damping=(*t)["servo_damping"].value_or(b.settings.servo.damping);
+        // 目標姿勢への駆動 (空間・周波数・減衰・最大力) を読む。
         auto& d=b.drive;
         d.enabled=(*t)["drive_enabled"].value_or(false);
         const auto space=(*t)["drive_space"].value_or(std::string{"parent"});

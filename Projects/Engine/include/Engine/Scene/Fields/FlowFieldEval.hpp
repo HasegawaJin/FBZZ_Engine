@@ -29,25 +29,25 @@ struct FlowFieldFrame;
 /// @brief 1 フレーム分に解決した流れ 1 本 (ワールド空間へ解決済み)。
 /// @brief シーンに置いた FlowField と、エミッターが内蔵する流れの両方がこの形になる。
 struct ActiveFlowField {
-    math::Vector3 position;
-    float         radius;
+    math::Vector3 position; ///< 場の中心 (ワールド空間 [m])。
+    float         radius; ///< 影響の半径 [m]。
     math::Vector3 direction; ///< Uniform: 流向 / Vortex: 回転軸 (正規化済み)
     float         strength; ///< 流速 [m/s] (Baked のみ無次元の倍率)
-    FlowFieldType type;
-    float         falloffPower;
-    float         noiseFrequency;
-    float         noiseSpeed;
+    FlowFieldType type; ///< 場の種類。
+    float         falloffPower; ///< 距離による減衰の冪。
+    float         noiseFrequency; ///< ノイズの空間周波数 [1/m]。
+    float         noiseSpeed; ///< ノイズが時間で進む速さ。
     uint32_t      channels; ///< ParticleEmitter::flowFieldChannels と AND を取る
 
     /// @name Baked 型のときだけ使う
     /// @{
     const fluid::VectorFieldAsset* vectorField = nullptr;
     math::Quaternion inverseRotation{}; ///< ワールド → 場のローカルへ戻す逆回転。場を回して置けるようにするため。
-    math::Vector3    extents = { 1.0f, 1.0f, 1.0f };
+    math::Vector3    extents = { 1.0f, 1.0f, 1.0f }; ///< 場のローカル空間での半寸法 [m]。
     /// @}
 
     float waterSwellAmplitude = 0.0f; ///< 水面専用の振幅と波長 [m]。媒質速度の評価には使わない。
-    float waterSwellWavelength = 32.0f;
+    float waterSwellWavelength = 32.0f; ///< 水面専用の波長 [m]。
 };
 
 /// @brief 流れがこのエミッターに作用するか。
@@ -59,11 +59,19 @@ struct ActiveFlowField {
 /// @note CPU 評価と GPU 転送の受信条件。力・変形への変換は各消費者が行う。
 /// @see Docs/design/flow-field.md
 struct FlowReceiver {
-    bool enabled = true;
-    uint32_t channels = 0xffffffffu;
+    bool enabled = true; ///< この受信者が流れを受けるか。
+    uint32_t channels = 0xffffffffu; ///< 受け付ける流れのチャンネルのビットマスク。
+    /// @brief 流れを受け付けるか。有効で、チャンネルが一致するときだけ受ける。
+    /// @param[in] field 判定する流れ。
     [[nodiscard]] FBZZ_ENGINE_API bool Accepts(const ActiveFlowField& field) const;
     /// @note radius < 0 は境界不明として空間カリングを省略する。
     [[nodiscard]] FBZZ_ENGINE_API bool Intersects(const ActiveFlowField& field, const math::Vector3& center, float radius) const;
+    /// @brief 位置での流れの合計 (媒質の速度) を求める。
+    /// @param[in] position 評価するワールド位置 [m]。
+    /// @param[in] fields そのフレームに有効な流れ。
+    /// @param[in] time 評価時刻 [s]。
+    /// @param[out] covered null でなければ、どれかの場が位置を覆ったか。
+    /// @return 受け付けた流れの合計速度 [m/s]。
     [[nodiscard]] FBZZ_ENGINE_API math::Vector3 Sample(const math::Vector3& position, std::span<const ActiveFlowField> fields,
                                      float time, bool* covered = nullptr) const;
 };

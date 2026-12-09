@@ -111,6 +111,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
         }
         const auto selector = static_cast<TerrainSelector>(request.index);
         switch (selector) {
+        // 読み取り: 有効状態・格子の大きさ・最大の高さ・層数。
         case TerrainSelector::GET_ENABLED:
         case TerrainSelector::GET_COLUMNS:
         case TerrainSelector::GET_ROWS:
@@ -141,12 +142,14 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
                 break;
             }
             break;
+        // 書き込み: 有効状態。
         case TerrainSelector::SET_ENABLED:
             if (!Flag(integer) || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             terrain->enabled = integer != 0;
             break;
+        // 高さと法線の標本化。ローカルとワールド、床と天井を扱う。
         case TerrainSelector::GET_HEIGHT_LOCAL:
         case TerrainSelector::GET_NORMAL_LOCAL:
         case TerrainSelector::TRY_SAMPLE_WORLD: {
@@ -189,6 +192,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             }
             break;
         }
+        // 格子単位の高さ・層の重み・穴・層のマテリアルの読み書き。
         case TerrainSelector::SET_HEIGHT_AT_GRID:
             if (values.size() != 1 || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -260,6 +264,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
         }
         const auto selector = static_cast<WaterSelector>(request.index);
         switch (selector) {
+        // 読み取り: 有効状態・波の振幅・Gerstner 波・浮力・流れ。
         case WaterSelector::GET_ENABLED:
         case WaterSelector::GET_WAVE_AMPLITUDE_SCALE:
         case WaterSelector::GET_GERSTNER_ENABLED:
@@ -286,6 +291,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
                 break;
             }
             break;
+        // 書き込み: 有効状態・Gerstner 波・浮力・波の振幅。
         case WaterSelector::SET_ENABLED:
         case WaterSelector::SET_GERSTNER_ENABLED:
         case WaterSelector::SET_BUOYANCY_ENABLED:
@@ -306,6 +312,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             }
             ScriptProxyFor<ScriptWaterProxy>(view).SetWaveAmplitudeScale(values[0]);
             break;
+        // 水面の高さと変位の問い合わせ。
         case WaterSelector::GET_SURFACE_HEIGHT_WORLD:
         case WaterSelector::GET_SURFACE_DISPLACEMENT_LOCAL:
             if (integer || values.size() != 3) {
@@ -315,6 +322,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
                 ? ScriptProxyFor<ScriptWaterProxy>(view).GetSurfaceHeightWorld(values[0], values[1], values[2])
                 : ScriptProxyFor<ScriptWaterProxy>(view).GetSurfaceHeightLocal(values[0], values[1], values[2])};
             break;
+        // 波紋・水しぶき・相互作用の発生。
         case WaterSelector::ADD_RIPPLE:
         case WaterSelector::SPLASH:
             if (integer || values.size() != 4 || values[3] < 0 || values[3] > 1) {
@@ -365,6 +373,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
         }
         const auto selector = static_cast<VFXSelector>(request.index);
         switch (selector) {
+        // 読み取り: 有効状態・速度・再生状態・時間・長さ。
         case VFXSelector::GET_ENABLED:
         case VFXSelector::GET_SPEED:
         case VFXSelector::GET_IS_PLAYING:
@@ -391,6 +400,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
                 break;
             }
             break;
+        // 書き込み: 有効化と速度。
         case VFXSelector::SET_ENABLED:
             if (!Flag(integer) || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -403,6 +413,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             }
             ScriptProxyFor<ScriptVFXProxy>(view).SetSpeed(values[0]);
             break;
+        // 再生・一時停止・再開・停止・トリガー。
         case VFXSelector::PLAY:
             if (!Flag(integer) || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -450,6 +461,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             return ManagedBridgeStatus::INVALID_SCOPE;
         }
         switch (selector) {
+        // 読み取り: 有効状態・速度・再生状態・位置・長さ。
         case SequencePlayerSelector::GET_ENABLED:
         case SequencePlayerSelector::GET_SPEED:
         case SequencePlayerSelector::GET_IS_PLAYING:
@@ -490,6 +502,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
                 }
             }
             break;
+        // 書き込み: 有効状態と速度。
         case SequencePlayerSelector::SET_ENABLED:
             if (!Flag(integer) || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -502,6 +515,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             }
             sequence->speed = values[0];
             break;
+        // 再生・停止・一時停止・再開と、バインドの消去。
         case SequencePlayerSelector::PLAY:
         case SequencePlayerSelector::STOP:
         case SequencePlayerSelector::PAUSE:
@@ -526,6 +540,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
                 sequence->bindings.clear();
             }
             break;
+        // 再生位置の移動と、バインドの設定。
         case SequencePlayerSelector::SEEK: {
             if (integer || !values.empty() || text.size() != 1) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;

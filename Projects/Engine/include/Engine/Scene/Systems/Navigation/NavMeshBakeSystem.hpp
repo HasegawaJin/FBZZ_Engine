@@ -22,13 +22,13 @@ class Scene;
 
 /// @brief バックグラウンドの NavMesh ベイク開始前に確定した数値リンク入力。
 struct NavMeshBakeOffMeshLinkInput {
-    EntityID entity = EntityID::INVALID;
-    std::uint64_t inputSignature = 0;
-    math::Vector3 startPoint = math::Vector3::ZERO;
-    math::Vector3 endPoint = math::Vector3::ZERO;
-    bool bidirectional = true;
-    float traversalTime = 0.3f;
-    int agentTypeMask = -1;
+    EntityID entity = EntityID::INVALID; ///< リンクの個体。
+    std::uint64_t inputSignature = 0; ///< リンクの入力から求めた識別用ハッシュ。
+    math::Vector3 startPoint = math::Vector3::ZERO; ///< リンクの始点 (ワールド空間 [m])。
+    math::Vector3 endPoint = math::Vector3::ZERO; ///< リンクの終点 (ワールド空間 [m])。
+    bool bidirectional = true; ///< 双方向に通れるか。
+    float traversalTime = 0.3f; ///< 通過に掛かる時間 [s]。
+    int agentTypeMask = -1; ///< 通れるエージェント種別のビットマスク。-1 は全種別。
 };
 
 /// @brief 現在のサーフェス、地形、モディファイアー、Off-Mesh Link 入力をハッシュする。
@@ -53,17 +53,18 @@ public:
     FBZZ_ENGINE_API void Update(SystemContext& ctx) override;
 
 private:
+    /// @brief 進行中のベイク 1 件。
     struct BakeJob {
-        EntityID surfaceEntity = EntityID::INVALID;
-        std::uint64_t sceneGeneration = 0;
-        std::uint64_t surfaceComponentLifetime = 0;
-        std::uint64_t sourceSignature = 0;
-        std::vector<NavMeshBakeOffMeshLinkInput> offMeshLinks;
-        std::future<NavMeshBakeResult> future;
-        std::shared_ptr<std::atomic<float>> progress;
+        EntityID surfaceEntity = EntityID::INVALID; ///< ベイク対象の NavMeshSurface を持つ個体。
+        std::uint64_t sceneGeneration = 0; ///< ベイク開始時の Scene の世代。変わったら結果を捨てる。
+        std::uint64_t surfaceComponentLifetime = 0; ///< ベイク開始時のコンポーネントの寿命識別値。ID の再利用を検出する。
+        std::uint64_t sourceSignature = 0; ///< ベイク開始時の入力から求めた識別用ハッシュ。
+        std::vector<NavMeshBakeOffMeshLinkInput> offMeshLinks; ///< ベイク開始前に確定したオフメッシュリンクの入力。
+        std::future<NavMeshBakeResult> future; ///< 非同期ベイクの結果。
+        std::shared_ptr<std::atomic<float>> progress; ///< ベイクの進捗 (0..1)。ワーカーが書き、UI が読む。
     };
 
-    std::unordered_map<std::uint32_t, BakeJob> m_jobs;
+    std::unordered_map<std::uint32_t, BakeJob> m_jobs; ///< 進行中のベイク。キーはサーフェスの個体の添字。
 };
 
 }

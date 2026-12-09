@@ -90,6 +90,7 @@ ManagedBridgeStatus CameraProjection(GameObject& target, CameraSelector selector
     if (!std::isfinite(xScale) || !std::isfinite(yScale) || xScale == 0 || yScale == 0 || !std::isfinite(q) || !std::isfinite(zBias)) {
         return ManagedBridgeStatus::OK;
     }
+    // ビューポートの大きさから、画面座標を逆投影する関数を用意する。
     const auto runtime = ScriptRuntime::GetCurrent();
     const float width = static_cast<float>(std::max(runtime.viewportWidth, 1u));
     const float height = static_cast<float>(std::max(runtime.viewportHeight, 1u));
@@ -109,16 +110,19 @@ ManagedBridgeStatus CameraProjection(GameObject& target, CameraSelector selector
         return true;
     };
     math::Vector3 value;
+    // 画面座標からワールド座標への変換。
     if (selector == CameraSelector::SCREEN_TO_WORLD_POINT) {
         if (unproject(values[0], values[1], values[2], value)) {
             output.values = {value.x, value.y, value.z};
         }
+    // 近い面と遠い面の 2 点から、光線の始点と方向を作る。
     } else if (selector == CameraSelector::SCREEN_POINT_TO_RAY) {
         math::Vector3 near = math::Vector3::ZERO, far = math::Vector3::ZERO, direction = math::Vector3::ZERO;
         if (unproject(values[0], values[1], 0, near) && unproject(values[0], values[1], 1, far)) {
             (void)NormalizeVector(far - near, direction);
         }
         output.values = {near.x, near.y, near.z, direction.x, direction.y, direction.z};
+    // ビューポート座標と距離から、ワールド座標を求める。
     } else if (selector == CameraSelector::TRY_VIEWPORT_TO_WORLD_POINT) {
         if (values[2] <= 0) {
             return ManagedBridgeStatus::OK;
@@ -140,6 +144,7 @@ ManagedBridgeStatus CameraProjection(GameObject& target, CameraSelector selector
         camera.m_aspect = component->aspectRatio;
         camera.m_near = component->nearZ;
         camera.m_far = component->farZ;
+        // ワールド座標をクリップ空間へ投影し、画面・ビューポート座標へ直す。
         const math::Vector4 clip = camera.GetViewProjection() * math::Vector4(values[0], values[1], values[2], 1);
         if (!std::isfinite(clip.w) || clip.w <= 0.000001f) {
             return ManagedBridgeStatus::OK;
@@ -148,6 +153,7 @@ ManagedBridgeStatus CameraProjection(GameObject& target, CameraSelector selector
         if (!math::IsFinite(value)) {
             return ManagedBridgeStatus::OK;
         }
+        // セレクターごとに、可視判定・ビューポート座標・画面座標のどれかを書き出す。
         if (selector == CameraSelector::IS_VISIBLE) {
             output.integer = value.x >= 0 && value.x <= 1 && value.y >= 0 && value.y <= 1 && value.z >= 0 && value.z <= 1 ? 1 : 0;
         }
@@ -171,6 +177,7 @@ ManagedBridgeStatus CameraProjection(GameObject& target, CameraSelector selector
 ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, const ManagedBridgeRequest& request,
     const ManagedServiceArguments& arguments, ManagedServiceResult& output)
 {
+    // 引数を取り出し、対象に CameraComponent が付いていることを確かめる。
     const auto& values = arguments.values;
     const auto& text = arguments.text;
     const int64_t integer = arguments.integer;
@@ -187,6 +194,7 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
     case CameraSelector::TRY_WORLD_TO_VIEWPORT_POINT:
     case CameraSelector::TRY_VIEWPORT_TO_WORLD_POINT:
         return CameraProjection(target, selector, request, arguments, output);
+    // メインカメラの切り替えと、レンズ・描画設定の書き込み。
     case CameraSelector::SET_AS_MAIN: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -257,6 +265,7 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
         ScriptProxyFor<ScriptCameraProxy>(view).SetClearMode(static_cast<renderer::CameraClearMode>(integer));
         break;
     }
+    // レンズ・描画設定の読み取りと、メインカメラかどうか。
     case CameraSelector::GET_FOV: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;

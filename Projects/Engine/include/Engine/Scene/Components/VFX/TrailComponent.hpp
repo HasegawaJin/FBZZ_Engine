@@ -34,6 +34,7 @@ struct TrailComponentGpuState {
 
 };
 
+/// @brief 移動体の軌跡をリボン状メッシュとして描画するための制御点・外観パラメータ。
 struct TrailComponent : TransientGpuState<TrailComponentGpuState> {
     bool enabled = true; ///< リボン描画に向けて新しい軌跡サンプルを取得する。
 

@@ -130,6 +130,7 @@ bool PrepareJointChain(Scene& scene, GameObject& owner, std::span<GameObject* co
 ManagedBridgeStatus RunManagedJointService(Scene& scene, Script& proxy, GameObject& owner, GameObject* related,
     const ManagedBridgeRequest& request, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result, bool fixed)
 {
+    // selector の属性表と引数の形を検査する。
     const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
     const auto selector = static_cast<JointSelector>(request.index);
     // 鎖の転送 (BEGIN_CHAIN〜COMMIT_CHAIN) は ManagedJointTransfers が扱うので、この入口には届かない。
@@ -146,11 +147,13 @@ ManagedBridgeStatus RunManagedJointService(Scene& scene, Script& proxy, GameObje
     if (!IsManagedSelectorScopeAllowed(info->scope, fixed)) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
+    // 対象の JointComponent を取り出す。削除予約中なら NOT_FOUND にする。
     auto* row = owner.GetComponent<JointComponent>();
     if (!row || ManagedObjectControls::IsPendingComponentRemoval(owner, static_cast<uint32_t>(ManagedNativeComponentKind::JOINT))) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
     ManagedServiceResult output;
+    // 読み取りは設定値を結果へ詰め、書き込みは検証してから反映する。
     if (read) {
         switch (selector) {
         case JointSelector::IS_CONNECTED:
@@ -173,16 +176,19 @@ ManagedBridgeStatus RunManagedJointService(Scene& scene, Script& proxy, GameObje
             break;
         }
     } else {
+        // 書き込み: 入力値が有限であることを確かめる。
         for (float value : values) {
             if (!std::isfinite(value)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
         }
+        // 接続系の selector は、両方のオブジェクトに剛体があり、相手が自分でないことを確かめる。
         if (connect && (!Body(scene, owner) || !Body(scene, *related) || related == &owner)) {
             output.integer = 0;
             result = std::move(output);
             return ManagedBridgeStatus::OK;
         }
+        // 候補のコピーへ設定を反映し、検証できたときだけ実体へ書く。
         JointComponent candidate = *row;
         if (connect) {
             candidate.enabled = true;
@@ -242,6 +248,7 @@ ManagedBridgeStatus RunManagedJointService(Scene& scene, Script& proxy, GameObje
         }
         *row = std::move(candidate);
     }
+    // 結果を確定する。
     result = std::move(output);
     return ManagedBridgeStatus::OK;
 }

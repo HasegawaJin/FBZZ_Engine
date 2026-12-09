@@ -23,6 +23,7 @@ enum class UIButtonPhase {
     Disabled,   ///< @note enabled == false または isInteractable == false
 };
 
+/// @brief Script から UI コンポーネントを操作するショートハンド。
 struct ScriptUIProxy {
     Script* script = nullptr; ///< UI操作で実行スコープを照合する、非所有の Script 参照。
 

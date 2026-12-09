@@ -10,8 +10,9 @@
 
 namespace fbzz::scene {
 
+/// @brief 雨・濡れ・風などの天候の設定を持つコンポーネント。
 struct WeatherComponent {
-    bool enabled = true;
+    bool enabled = true; ///< 天候を使うか。
 
     float rainIntensity = 0.0f; ///< 降雨量 [0, 1]。雨パーティクルの発生量と、下の wetness の到達点を決める。
 
@@ -45,19 +46,19 @@ struct WeatherComponent {
 
         r.Group("Rain");
         r.FloatRange("rainIntensity", rainIntensity, 0.0f, 1.0f);
-        r.Tooltip("降雨量。0 では雨も濡れも出ない。\n"
-                  "この GameObject と子の Particle Emitter の発生量を決める");
+        r.Tooltip("Rain amount. At 0 there is neither rain nor wetness.\n"
+                  "Determines the emission amount of the Particle Emitters on this GameObject and its children");
         r.Field("rainEmitRate", rainEmitRate);
-        r.Tooltip("rainIntensity = 1 のときの雨粒の発生量 [個/秒]");
+        r.Tooltip("Raindrop emission amount at rainIntensity = 1 [particles/s]");
 
         r.Group("Wetness");
         r.Field("autoWetness", autoWetness);
-        r.Tooltip("rainIntensity から wetness を時間積分する。\n"
-                  "手付けでカーブを作るときは切る");
+        r.Tooltip("Integrates wetness over time from rainIntensity.\n"
+                  "Turn it off when authoring the curve by hand");
         r.Field("wetDuration", wetDuration);
         r.Field("dryDuration", dryDuration);
         r.FloatRange("wetness", wetness, 0.0f, 1.0f);
-        r.Tooltip("autoWetness が有効な間は毎フレーム上書きされる");
+        r.Tooltip("Overwritten every frame while autoWetness is enabled");
         r.FloatRange("darkening", darkening, 0.0f, 1.0f);
         r.FloatRange("puddleAmount", puddleAmount, 0.0f, 1.0f);
     }

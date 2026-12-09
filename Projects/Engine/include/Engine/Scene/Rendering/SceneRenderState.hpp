@@ -26,10 +26,15 @@ namespace fbzz::scene {
 /// @note Scene の移動代入はこの状態を引き継がない。
 class SceneRenderState {
 public:
+    /// @brief 既定の状態で作る。
     SceneRenderState() = default;
+    /// @brief コピーは禁止する。所有物が一意でなくなるため。
     SceneRenderState(const SceneRenderState&) = delete;
+    /// @brief コピー代入は禁止する。所有物が一意でなくなるため。
     SceneRenderState& operator=(const SceneRenderState&) = delete;
+    /// @brief ムーブは禁止する。
     SceneRenderState(SceneRenderState&&) = delete;
+    /// @brief ムーブ代入は禁止する。
     SceneRenderState& operator=(SceneRenderState&&) = delete;
 
     /// @brief 実行時の描画状態を空へ戻す。静的な影の変更番号は戻さない。
@@ -49,6 +54,7 @@ public:
 
     /// @note 個体の姿勢、表示状態、レイヤーなど、静的な影の境界の入力が変わると進む。Clear・移動では変えない。
     [[nodiscard]] uint64_t GetStaticShadowRevision() const { return m_staticShadowRevision.load(std::memory_order_relaxed); }
+    /// @brief 静的な影の入力が変わったことを知らせて版を進める。
     void NotifyStaticShadowInputsChanged() { m_staticShadowRevision.fetch_add(1, std::memory_order_relaxed); }
 
 private:

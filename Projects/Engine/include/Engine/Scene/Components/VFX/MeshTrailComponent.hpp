@@ -27,6 +27,7 @@ struct MeshTrailSampleGpuState {
     bool skinningCBDirty = true; ///< 保存した骨行列を残像用定数バッファへ転送する必要がある。
 };
 
+/// @brief 残像の 1 サンプル。取得時点の位置・ワールド行列・ボーン行列を保持する。
 struct MeshTrailSample : TransientGpuState<MeshTrailSampleGpuState> {
     float timestamp = 0.0f; ///< 残像の寿命を計算するために保持するサンプル取得時刻（秒）。
     math::Vector3 position = math::Vector3::ZERO; ///< 次回のサンプリングで移動距離を測る取得時点のワールド位置。
@@ -56,6 +57,7 @@ struct MeshTrailComponentGpuState {
 
 };
 
+/// @brief MeshRenderer / SkinnedMeshRenderer の形状を過去の姿勢で半透明に描く残像トレイルのコンポーネント。
 struct MeshTrailComponent : TransientGpuState<MeshTrailComponentGpuState> {
     bool enabled = true; ///< メッシュの過去姿勢を残像として取得する。
 

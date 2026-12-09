@@ -374,8 +374,8 @@ bool PreparePrefabObjects(toml::array& objects)
         const std::string id = object["instanceId"].value_or(std::string{});
         const std::string parent = object["parentInstanceId"].value_or(std::string{});
         if (id.empty() || (parent.empty() && !object["parent"].value_or(std::string{}).empty())) {
-            FBZZ_LOG_ERROR("Prefab: 旧形式のプレハブです (instanceId または parentInstanceId がありません)。"
-                           "Editor の asset.migrate.apply でプロジェクトを移行してください");
+            FBZZ_LOG_ERROR("Prefab: legacy-format prefab (instanceId or parentInstanceId is missing). "
+                           "Migrate the project with asset.migrate.apply in the Editor.");
             return false;
         }
         parents.emplace(id, parent);
@@ -473,6 +473,7 @@ bool InstantiatePrefabAssetImpl(Scene& scene,
     // 復元 callback が別の Prefab を再入生成しても、この呼び出しの定義を生かす。
     const auto retainedDefinition = batch ? batch->prepared : nullptr;
     const auto* prefabObjects = (*preparedDoc)["gameobjects"].as_array();
+    // 置き換えでは、アセットのルートが 1 つだけであることを確かめる。
     if (replacingRoot.IsValid()) {
         std::size_t rootCount = 0;
         for (const auto& item : *prefabObjects)
@@ -484,11 +485,13 @@ bool InstantiatePrefabAssetImpl(Scene& scene,
             return false;
         }
     }
+    // 生成するオブジェクトの分だけ、空きエンティティがあることを確かめる。
     if (!scene.CanCreateGameObjects(prefabObjects->size())) {
         FBZZ_LOG_ERROR("Prefab needs %zu free entities before replacing the old hierarchy: %s",
                        prefabObjects->size(), diskPath.c_str());
         return false;
     }
+    // 置き換える旧階層の識別子を集める。
     std::vector<SavedPrefabIdentity> replacedIdentities;
     if (replacingRoot.IsValid()) {
         auto* oldRoot = scene.GetGameObject(replacingRoot);
@@ -504,6 +507,7 @@ bool InstantiatePrefabAssetImpl(Scene& scene,
     }
     const std::string& sourceSnapshot = retainedDefinition ? retainedDefinition->sourceSnapshot : localSnapshot;
 
+    // 既存のエンティティと名前の集合を用意する。バッチなら、前の結果を使い回す。
     auto* resources = scene.GetResourceManager();
     std::unordered_set<std::string> localUsedNames;
     const bool reuseScene = batch && batch->sceneReuseAllowed && !retainedDefinition->hasScripts;

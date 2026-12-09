@@ -20,6 +20,7 @@ struct ScriptAssetProxy {
     /// @note 要求台帳と AssetStreamer は、このプロキシを持つ Script より先に構築して長く生存させる。
     FBZZ_ENGINE_API explicit ScriptAssetProxy(Script* owner = nullptr);
     Script* script = nullptr; ///< アセット操作で実行スコープを照合する、非所有の Script 参照。
+    /// @brief このスクリプトが出した要求をすべて手放す。
     FBZZ_ENGINE_API ~ScriptAssetProxy();
 
     static constexpr std::uint64_t kInvalid = 0; ///< 無効な要求 ID。
@@ -30,6 +31,9 @@ struct ScriptAssetProxy {
     FBZZ_ENGINE_API std::uint64_t Request(std::string_view path, bool prefetch = false) const;
     /// @brief 希望品質 (0 が最高、1 段ごとにテクスチャは mip・モデルは LOD を 1 段落とす)。
     FBZZ_ENGINE_API void SetQuality(std::uint64_t request, int quality) const;
+    /// @brief 失敗した要求をもう一度試す。
+    /// @param[in] request 要求 ID。
+    /// @return 再試行を受け付けたら true。
     FBZZ_ENGINE_API bool Retry(std::uint64_t request) const;
     /// @brief 自分の要求だけを手放す。他の利用者が居れば読み込みは続く。
     FBZZ_ENGINE_API void Release(std::uint64_t request) const;

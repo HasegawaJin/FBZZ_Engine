@@ -9,6 +9,9 @@
 
 namespace fbzz::scene {
 
+/// @brief 現在のスケルトン姿勢から、スキンドメッシュの境界を更新する。
+/// @param[in,out] animator 境界を書き込む Animator。
+/// @param[in] skeleton 姿勢を計算するスケルトン。
 inline void UpdateSkinnedPoseBounds(AnimatorComponent& animator, const asset::Skeleton& skeleton)
 {
     math::Vector3 lo{ 1.0e18f, 1.0e18f, 1.0e18f };

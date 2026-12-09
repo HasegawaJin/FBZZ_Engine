@@ -268,8 +268,8 @@ bool DecodeTerrainDocument(std::string_view text, TerrainComponent& next, bool s
     const auto& doc = result.table();
     // 旧形式は読まない。未移行の文書は旧キーが無視されて地形のペイントが失われるので、気づけるよう知らせる。
     if (TerrainDocumentNeedsMigration(doc)) {
-        FBZZ_LOG_ERROR("TerrainAssetSerializer: 旧形式の .terrain です。旧キー (splatData) は読まれません。"
-                       "Editor の asset.migrate.apply でプロジェクトを移行してください");
+        FBZZ_LOG_ERROR("TerrainAssetSerializer: legacy-format .terrain. The legacy key (splatData) is not read. "
+                       "Migrate the project with asset.migrate.apply in the Editor.");
     }
     const toml::table* terrain = doc["terrain"].as_table();
     if (!terrain) {

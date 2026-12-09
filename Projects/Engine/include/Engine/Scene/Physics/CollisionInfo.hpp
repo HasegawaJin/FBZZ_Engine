@@ -7,14 +7,15 @@
 namespace fbzz::scene {
 class GameObject;
 struct ColliderComponent;
+/// @brief 衝突またはトリガーのイベントで Script へ渡す接触の情報。
 struct CollisionInfo {
-    GameObject* self = nullptr;
-    GameObject* other = nullptr;
-    const ColliderComponent* selfCollider = nullptr;
-    const ColliderComponent* otherCollider = nullptr;
-    math::Vector3 contactNormal = math::Vector3::UP;
-    math::Vector3 contactPoint = math::Vector3::ZERO;
-    float contactDepth = 0.0f;
+    GameObject* self = nullptr; ///< 受け取る側の個体。
+    GameObject* other = nullptr; ///< 接触した相手の個体。
+    const ColliderComponent* selfCollider = nullptr; ///< 受け取る側のコライダー。
+    const ColliderComponent* otherCollider = nullptr; ///< 相手のコライダー。
+    math::Vector3 contactNormal = math::Vector3::UP; ///< 接触面の法線 (ワールド空間、受け取る側から相手へ向く)。
+    math::Vector3 contactPoint = math::Vector3::ZERO; ///< 接触点 (ワールド空間 [m])。
+    float contactDepth = 0.0f; ///< 貫入の深さ [m]。
 
     /// @name 衝突の強さ
     /// @note コールバックは速度解決後に呼ばれるため、GetVelocity() は衝突後の値しか返さない。解決前の勢いはここに記録する。

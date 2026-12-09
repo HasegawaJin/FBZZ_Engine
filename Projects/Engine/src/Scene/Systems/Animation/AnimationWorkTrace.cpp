@@ -935,12 +935,15 @@ AnimationActorFrame::~AnimationActorFrame()
     }
     auto& c = *m_capture;
     auto& f = c.current;
+    // フレームの重なりが拒否されていれば、このフレームの記録は不完全として扱う。
     if(c.rejectedOverlapFrames.load()!=c.overlapAtBegin) {
         f.sourceComplete=false;
         for(uint32_t index=0;index<c.pendingCount;++index) {
             c.pending[index].sourceComplete=false;
         }
     }
+    // 保留中のアクターの履歴を引き当て、同じフレーム内で重複したものは履歴を無効にする。
+    // 保留中のアクター行を履歴と突き合わせ、同じフレーム内の重複を検出する。
     f.pendingActors=c.pendingCount;
     for(uint32_t index=0;index<c.pendingCount;++index) {
         auto& r=c.pending[index];
@@ -957,11 +960,13 @@ AnimationActorFrame::~AnimationActorFrame()
             }
         }
     }
+    // アクター行を 1 つずつ履歴へ観測し、フレームの集計へ加算する。
     for(uint32_t index=0;index<c.pendingCount;++index) {
         auto& r=c.pending[index];
         if(r.historyIndex!=NO_HISTORY) {
             c.histories[r.historyIndex].history.Observe(r);
         }
+        // 観測が揃った行と、揃わなかった行 (欠けた段階別) を数える。
         if(r.Complete()) {
             ++f.completeActors;
         } else {
@@ -973,9 +978,11 @@ AnimationActorFrame::~AnimationActorFrame()
                 ++f.missingAtFrameEnd;
             }
         }
+        // 重複したアクターを数える。
         if(r.duplicateActor) {
             ++f.duplicateActors;
         }
+        // 実際に更新した数と、保持した数を数える。
         if (r.Complete() && r.actualDecisionAvailable) {
             if (r.actualRefresh) {
                 ++f.refreshActors;
@@ -983,12 +990,14 @@ AnimationActorFrame::~AnimationActorFrame()
                 ++f.heldActors;
             }
         }
+        // LOD が更新期限と判定した数と、強制更新の数を数える。
         if(r.Complete() && r.lodDecisionAvailable && r.dueArgument) {
             ++f.dueActors;
         }
         if(r.Complete() && r.actualRefresh && r.forceReasonsAvailable && r.forceReasons) {
             ++f.forcedRefreshActors;
         }
+        // 同じ目標を繰り返す可能性のある数と、連続して保持した数を数える。
         if (r.cpuSameDesiredPotentialAvailable) {
             ++f.sameDesiredAvailable;
             if (r.cpuSameDesiredPotential) {
@@ -1004,6 +1013,7 @@ AnimationActorFrame::~AnimationActorFrame()
         if(r.consecutiveHeldAtLeast2 && r.cpuSameDesiredPotential) {
             ++f.heldSameDesiredActors;
         }
+        // 比較引数のバイト数を足し、標本フレームならアクター行を保存する。
         f.compareArgumentBytes+=r.compareArgumentBytes;
         if(c.sampled) {
             uint32_t slot=0;
@@ -1016,11 +1026,13 @@ AnimationActorFrame::~AnimationActorFrame()
             }
         }
     }
+    // アクター数の最大値を更新し、観測の漏れが無いかを検査する。
     c.actorHighWater=(std::max)(c.actorHighWater,c.actorCount);
     uint64_t accounted=f.observedActors; for(uint64_t excluded:f.excludedActors)accounted+=excluded;
     if(!f.sourceComplete || f.completeActors!=f.observedActors || accounted!=f.animatorEntityPopulation) {
         ++c.incompleteFrames;
     }
+    // 計測対象のフレームなら記録を残し、必要な数がそろったら書き出して、取得を終える。
     if(c.sampled) {
         c.frames[c.sampleCount++]=f;
     } else ++c.warmed;

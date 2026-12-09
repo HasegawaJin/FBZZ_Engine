@@ -13,6 +13,7 @@ namespace fbzz::scene {
 class Script;
 class GameObject;
 
+/// @brief Script から NavMeshAgentComponent へ転送するショートハンド。
 struct ScriptNavigationProxy {
     Script* script = nullptr; ///< ナビゲーション操作で実行スコープを照合する、非所有の Script 参照。
 

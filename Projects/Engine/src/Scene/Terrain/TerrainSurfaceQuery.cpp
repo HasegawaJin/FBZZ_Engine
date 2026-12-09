@@ -132,11 +132,13 @@ static bool TrySampleHeightfieldWorld(const TerrainComponent& terrain, const Tra
         return false;
     }
     const auto inverseRotation = transform.worldRotation.Inverse();
+    // ワールドの照会位置と下向きの方向を、地形のローカル空間へ変換する。
     const auto origin = Divide(inverseRotation * (math::Vector3{worldX, 0, worldZ} - transform.worldPosition), scale);
     const auto direction = Divide(inverseRotation * math::Vector3{0, -1, 0}, scale);
     if (!math::IsFinite(origin) || !math::IsFinite(direction)) {
         return false;
     }
+    // セル番号の算出、境界上の判定、穴を除くセルの可否、高さの取得を行う補助関数。
     const auto cellAt = [&](double value, int cells) { return (std::clamp)(static_cast<int>(std::floor(value / terrain.cellSize)), 0, cells - 1); };
     const auto edge = [&](double value) { return std::abs(value / terrain.cellSize - std::round(value / terrain.cellSize)) <= 0.000001; };
     const auto availableCell = [&](int x, int z) {
@@ -151,12 +153,14 @@ static bool TrySampleHeightfieldWorld(const TerrainComponent& terrain, const Tra
             [](const auto& value, std::size_t target) { return value.index < target; });
         return (edit != overrides.end() && edit->index == index ? edit->normalizedHeight : terrain.heightData[index]) * terrain.maxHeight;
     };
+    // 方向が真下なら、位置の 1 セルだけを調べて高さを補間する。
     if (direction.x == 0 && direction.z == 0) {
         if (origin.x < 0 || origin.z < 0 || origin.x > width || origin.z > depth) {
             return false;
         }
         const int x = cellAt(origin.x, terrain.columns - 1), z = cellAt(origin.z, terrain.rows - 1);
         bool present = availableCell(x, z);
+        // 位置がセル境界上なら、隣のセルも含めて 1 つでも有効なセルがあるかを調べる。
         if (edge(origin.x)) {
             present |= availableCell(x - 1, z);
         }
@@ -170,6 +174,7 @@ static bool TrySampleHeightfieldWorld(const TerrainComponent& terrain, const Tra
             return false;
         }
         float localHeight;
+        // 編集差分が無ければ基本の高さデータで、あればそれを反映した高さで補間する。
         if (overrides.empty()) {
             localHeight = terrain.GetHeightAt(origin.x, origin.z);
         } else {
@@ -183,11 +188,13 @@ static bool TrySampleHeightfieldWorld(const TerrainComponent& terrain, const Tra
                 localHeight = h10 * (1.0f - fz) + h01 * (1.0f - fx) + height(x + 1, z + 1) * (fx + fz - 1.0f);
             }
         }
+        // ローカルの交点をワールドへ戻して、結果を確定する。
         const math::Vector3 local{origin.x, localHeight, origin.z};
         const auto world = transform.worldPosition + transform.worldRotation * math::Vector3{
             local.x * scale.x, local.y * scale.y, local.z * scale.z};
         return Finish(terrain, transform, local, worldX, worldZ, world.y, out);
     }
+    // 傾いた方向では、直線を高さ場の範囲で切り取って入口と出口を求める。
     double entry = -std::numeric_limits<double>::infinity(), exit = std::numeric_limits<double>::infinity();
     if (!ClipAxis(origin.x, direction.x, width, entry, exit)
         || !ClipAxis(origin.z, direction.z, depth, entry, exit) || !std::isfinite(entry) || !std::isfinite(exit)) {
@@ -200,6 +207,7 @@ static bool TrySampleHeightfieldWorld(const TerrainComponent& terrain, const Tra
     const double directionLength = std::sqrt(static_cast<double>(direction.x) * direction.x
         + static_cast<double>(direction.y) * direction.y + static_cast<double>(direction.z) * direction.z);
     // 正逆2本の重なる ray で無限鉛直線を表す。surface が基準 worldY=0 と一致しても Ray の t>epsilon 条件を満たす。
+    // 切り取った区間の始点セルと、セル境界を進む歩幅を決める。
     const math::Ray down{origin - unitDirection, unitDirection}, up{origin + unitDirection, -unitDirection};
     int x = cellAt((std::clamp)(origin.x + direction.x * entry, 0.0, width), terrain.columns - 1);
     int z = cellAt((std::clamp)(origin.z + direction.z * entry, 0.0, depth), terrain.rows - 1);
@@ -215,6 +223,7 @@ static bool TrySampleHeightfieldWorld(const TerrainComponent& terrain, const Tra
         const double crossX = nextX(), crossZ = nextZ(), next = (std::min)({crossX, crossZ, exit});
         const double tolerance = 0.00001 * (1 + (std::max)(std::abs(current), std::abs(next)));
         double nearest = std::numeric_limits<double>::infinity();
+        // 1 セルの 2 枚の三角形と下向きの線を交差させ、最も上の交点を残す。
         const auto visit = [&](int cellX, int cellZ) {
             if (!availableCell(cellX, cellZ)) {
                 return;
@@ -245,6 +254,7 @@ static bool TrySampleHeightfieldWorld(const TerrainComponent& terrain, const Tra
             triangle(v00, v01, v10);
             triangle(v10, v01, v11);
         };
+        // 現在のセルと、境界に接している隣のセルを調べる。
         visit(x, z);
         if (direction.x == 0 && edge(origin.x)) {
             visit(x - 1, z);
@@ -256,6 +266,7 @@ static bool TrySampleHeightfieldWorld(const TerrainComponent& terrain, const Tra
             visit(x + stepX, z);
             visit(x, z + stepZ);
         }
+        // 交点が見つかったら、ワールド座標へ戻して終了する。
         if (std::isfinite(nearest)) {
             const math::Vector3 local{static_cast<float>((std::clamp)(origin.x + direction.x * nearest, 0.0, width)),
                 static_cast<float>(origin.y + direction.y * nearest), static_cast<float>((std::clamp)(origin.z + direction.z * nearest, 0.0, depth))};
@@ -264,6 +275,7 @@ static bool TrySampleHeightfieldWorld(const TerrainComponent& terrain, const Tra
         if (next >= exit) {
             break;
         }
+        // 次の境界を越える側へセルを 1 つ進める。
         const bool advanceX = crossX <= crossZ, advanceZ = crossZ <= crossX;
         if (advanceX) {
             x += stepX;

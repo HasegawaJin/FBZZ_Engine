@@ -112,6 +112,7 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
     std::span<const std::string> text, ManagedServiceResult& result)
 {
     (void)view;
+    // 転送の段階 (開始・ページ追加・コミットなど) を判別し、呼び出し元の識別子を検査する。
     const TransferStep step = ClassifyStep(request);
     if (step == TransferStep::NONE) {
         return ManagedBridgeStatus::UNSUPPORTED;
@@ -125,12 +126,14 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
     if (!info || info->access != ManagedSelectorAccess::WRITE || request.flags) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
+    // 転送の対象を決め、対象の Component の寿命を確かめる。
     const bool line = request.op == ManagedBridgeOp::SERVICE_LINE;
     const uint32_t kind = Kind(request.op);
     const uint64_t birth = Birth(scene, target, request.op);
     if (!birth || ManagedObjectControls::IsPendingComponentRemoval(target, kind)) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
+    // BEGIN: 転送の記録を作る。
     if (step == TransferStep::BEGIN) {
         if (values.size() != 1 || (values[0] != 0 && values[0] != 1) || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -179,6 +182,7 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
         result.integer = static_cast<int64_t>(token);
         return ManagedBridgeStatus::OK;
     }
+    // BEGIN 以外は、記録を探して呼び出し元・操作・Component の寿命が一致することを確かめる。
     if (integer <= 0) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
@@ -197,6 +201,7 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
         return ManagedBridgeStatus::NOT_FOUND;
     }
     const auto invalid = [&] { m_impl->records.erase(found); return ManagedBridgeStatus::INVALID_ARGUMENT; };
+    // ABORT: 記録を破棄する。
     if (step == TransferStep::ABORT) {
         if (!values.empty() || !text.empty()) {
             return invalid();
@@ -205,6 +210,7 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
         result = {};
         return ManagedBridgeStatus::OK;
     }
+    // APPEND_PAGE: 点列のページを記録へ追加する。
     if (step == TransferStep::APPEND_PAGE) {
         uint64_t offset = 0;
         const size_t stride = line ? 3U : 15U;
@@ -233,6 +239,7 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
         result.integer = static_cast<int64_t>(line ? record.points.size() : record.vertices.size());
         return ManagedBridgeStatus::OK;
     }
+    // APPEND_INDEX_PAGE: 添字のページを記録へ追加する。
     if (step == TransferStep::APPEND_INDEX_PAGE) {
         uint64_t offset = 0;
         if (record.verticesOnly || !values.empty() || text.size() < 2 || text.size() > 128 || !Offset(text[0], offset)
@@ -253,6 +260,7 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
         result.integer = static_cast<int64_t>(record.indices.size());
         return ManagedBridgeStatus::OK;
     }
+    // COMMIT: 集めたデータを Component へ反映し、記録を破棄する。
     if (step != TransferStep::COMMIT || !values.empty() || !text.empty()) {
         return invalid();
     }

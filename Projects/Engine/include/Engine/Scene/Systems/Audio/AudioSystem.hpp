@@ -14,23 +14,32 @@
 
 namespace fbzz::scene {
 
+/// @brief AudioSource の再生と、リスナーの更新を行うシステム。
 class AudioSystem final : public ISystem {
 public:
+    /// @brief スケジューラーで使う名前を返す。
     std::string_view Name()       const override { return "AudioSystem"; }
+    /// @brief 実行するフェーズを返す。
     Phase            GetPhase()   const override { return Phase::LateScript; }
+    /// @brief 実行モードを返す。
     RunMode          GetRunMode() const override { return RunMode::SimOnly; }
+    /// @brief 読み書きするコンポーネントを宣言する。
     FBZZ_ENGINE_API ComponentAccess  GetAccess()  const override;
+    /// @brief 実行順の制約を返す。
     FBZZ_ENGINE_API OrderingHints    GetOrder()   const override;
+    /// @brief 音源の再生・停止とリスナーを更新する。
+    /// @param[in,out] ctx 実行中の Scene と時間を持つ文脈。
     FBZZ_ENGINE_API void Update(SystemContext& ctx) override;
 private:
+    /// @brief このシステムが開始した音声 1 つ。
     /// @note Scene から消えた音源の voice を次の Update で退役させる。生存 voice だけを保持する。
     struct OwnedVoice {
-        EntityID owner;
-        uint32_t voiceId;
-        bool oneShot;
+        EntityID owner; ///< 音声を所有する AudioSource の個体。
+        uint32_t voiceId; ///< 音声エンジンが発行した音声 ID。
+        bool oneShot; ///< 1 回だけ鳴らす音声か。
     };
-    std::vector<OwnedVoice> m_ownedVoices;
-    uint64_t m_sceneGeneration = 0;
+    std::vector<OwnedVoice> m_ownedVoices; ///< このシステムが開始して、まだ終わっていない音声。個体が破棄されたら止める。
+    uint64_t m_sceneGeneration = 0; ///< 音声を開始したときの Scene の世代。変わったら音声をすべて止める。
 };
 
 } // namespace fbzz::scene

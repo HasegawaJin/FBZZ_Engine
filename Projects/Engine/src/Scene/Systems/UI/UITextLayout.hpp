@@ -100,6 +100,7 @@ inline bool ApplyRichTag(std::string_view tag, float baseFontSize, UIRichTextSta
                   bool& outLineBreak)
 {
     outLineBreak = false;
+    // 引数の無いタグ (改行・太字・斜体) を処理する。
     if (tag.empty()) {
         return false;
     }
@@ -125,6 +126,7 @@ inline bool ApplyRichTag(std::string_view tag, float baseFontSize, UIRichTextSta
         return true;
     }
 
+    // 閉じタグ (色・大きさ) で、直前の値へ戻す。
     if (tag == "/color") {
         if (state.colorDepth > 0) {
             state.color = state.colorStack[--state.colorDepth];
@@ -144,6 +146,7 @@ inline bool ApplyRichTag(std::string_view tag, float baseFontSize, UIRichTextSta
         return true;
     }
 
+    // 引数付きのタグを、名前と値に分けて処理する。
     const std::size_t equals = tag.find('=');
     if (equals == std::string_view::npos) {
         return false;
@@ -151,6 +154,7 @@ inline bool ApplyRichTag(std::string_view tag, float baseFontSize, UIRichTextSta
     const std::string_view name  = tag.substr(0, equals);
     const std::string_view value = tag.substr(equals + 1);
 
+    // 色・不透明度・大きさの値を解釈して、書式の状態へ積む。
     if (name == "color") {
         math::Vector4 parsed{};
         if (!ParseRichColor(value, parsed)) {

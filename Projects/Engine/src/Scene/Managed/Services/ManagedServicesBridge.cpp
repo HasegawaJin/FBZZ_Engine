@@ -169,9 +169,11 @@ void ManagedServicesBridge::RetireGeneration(uint64_t generation)
 ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, GameObject& target, GameObject* related,
     const ManagedBridgeRequest& request, ManagedServiceResult& result, bool fixedUpdate, bool collisionCallback)
 {
+    // 対象と関連オブジェクトが、同じシーンの有効なものであることを確かめる。
     if (!target.IsValid() || target.GetScene() != &scene || (related && (!related->IsValid() || related->GetScene() != &scene))) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
+    // op と selector の組から、引数の形式を検査する経路を選ぶ。
     const bool store = request.op == ManagedBridgeOp::SERVICE_SAVE || request.op == ManagedBridgeOp::SERVICE_CONFIG;
     if (request.op == ManagedBridgeOp::SERVICE_ASSETS && request.index >= SelectorNumber(AssetsSelector::SEND_TEXTURE_CHUNK)
         && request.index <= SelectorNumber(AssetsSelector::CANCEL_TEXTURE_UPLOAD)) {
@@ -194,6 +196,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         }
         return m_impl->storeTransfers.Run(scene, target, request, result);
     }
+    // 引数を共通の形式へ解釈する。
     ManagedServiceArguments arguments;
     if (!Parse(request, arguments)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -201,6 +204,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
     const auto& p = arguments.values;
     const auto& t = arguments.text;
     const int64_t integer = arguments.integer;
+    // op の範囲ごとに、対応するサービスの実装へ振り分ける。
     if (request.op >= ManagedBridgeOp::SERVICE_LINE && request.op <= ManagedBridgeOp::SERVICE_INSTANCES) {
         if ((arguments.relatedId != 0) != (related != nullptr)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -223,18 +227,21 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         }
         return RunComponentServices(scene, m_impl->view, target, related, request, integer, p, t, result, fixedUpdate);
     }
+    // Assets のサービスは、関連オブジェクトを取らない専用の経路。
     if (request.op == ManagedBridgeOp::SERVICE_ASSETS || (request.op == ManagedBridgeOp::SERVICE_MATERIAL && request.index == SelectorNumber(MaterialSelector::TRY_SET_RUNTIME_TEXTURE))) {
         if (related || arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         return m_impl->assetServices.Run(scene, caller, target, request, integer, p, t, result);
     }
+    // Joint の鎖の転送。
     if (request.op == ManagedBridgeOp::SERVICE_JOINT && request.index == SelectorNumber(JointSelector::BEGIN_CHAIN)) {
         if (related || arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         return m_impl->jointTransfers.Begin(scene, target, request, integer, p, t, result, fixedUpdate);
     }
+    // Joint のその他の操作。
     if (request.op == ManagedBridgeOp::SERVICE_JOINT) {
         if (integer) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -242,6 +249,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         const ManagedServiceBindingScope binding(m_impl->view, scene, target);
         return RunManagedJointService(scene, m_impl->view, target, related, request, p, t, result, fixedUpdate);
     }
+    // Render は、呼び出し元自身を対象にした場合だけ受け付ける。
     if (request.op == ManagedBridgeOp::SERVICE_RENDER) {
         if (related || arguments.relatedId || ScriptProxyFor<ScriptSceneProxy>(caller).Self() != &target) {
             return ManagedBridgeStatus::INVALID_SCOPE;
@@ -249,6 +257,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         const ManagedServiceBindingScope binding(m_impl->view, scene, target);
         return RunManagedRenderService(scene, m_impl->view, request, integer, p, t, result);
     }
+    // Display も、呼び出し元自身を対象にした場合だけ受け付ける。
     if (request.op == ManagedBridgeOp::SERVICE_DISPLAY) {
         if (related || arguments.relatedId || ScriptProxyFor<ScriptSceneProxy>(caller).Self() != &target) {
             return ManagedBridgeStatus::INVALID_SCOPE;
@@ -256,6 +265,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         const ManagedServiceBindingScope binding(m_impl->view, scene, target);
         return RunManagedDisplayService(scene, m_impl->view, request, integer, p, t, result);
     }
+    // Material の値の転送。
     if (request.op == ManagedBridgeOp::SERVICE_MATERIAL && (request.index == 30 || request.index == 32)) {
         if (arguments.relatedId || related) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -263,12 +273,14 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         const ManagedServiceBindingScope binding(m_impl->view, scene, target);
         return m_impl->materialTransfers.Open(scene, target, m_impl->view, request, integer, p, t, result);
     }
+    // Save と Config の文字列の転送。
     if (store && (request.index == SelectorNumber(SaveSelector::BEGIN_STRING_TRANSFER) || request.index == SelectorNumber(SaveSelector::BEGIN_DOCUMENT_TRANSFER))) {
         if (arguments.relatedId || related) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         return m_impl->storeTransfers.Begin(scene, target, request, integer, p, t, result);
     }
+    // Material から Config までのサービス。
     if (request.op >= ManagedBridgeOp::SERVICE_MATERIAL && request.op <= ManagedBridgeOp::SERVICE_CONFIG) {
         if (arguments.relatedId || related) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -279,6 +291,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         }
         return RunManagedStoreService(request, integer, p, t, result);
     }
+    // Cursor から Scene までのサービス。
     if (request.op >= ManagedBridgeOp::SERVICE_CURSOR && request.op <= ManagedBridgeOp::SERVICE_SCENE) {
         if (arguments.relatedId || related) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -289,6 +302,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         }
         return m_impl->runtimeServices.Run(scene, caller, target, request, integer, p, t, result);
     }
+    // Terrain から Sequence までのサービス。
     if (request.op >= ManagedBridgeOp::SERVICE_TERRAIN && request.op <= ManagedBridgeOp::SERVICE_SEQUENCE) {
         if ((arguments.relatedId != 0) != (related != nullptr)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -335,11 +349,14 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
     default:
         break;
     }
+    // 対象の Component が削除予約中なら NOT_FOUND にする。
     if (componentKind && ManagedObjectControls::IsPendingComponentRemoval(target, componentKind)) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
+    // op ごとにサービスを呼び出し、結果を output へ集める。
     ManagedServiceResult output;
     if (request.op == ManagedBridgeOp::COLLIDER_READ || request.op == ManagedBridgeOp::COLLIDER_WRITE) {
+        // コライダーの読み書きは、引数を検査してから物理サービスへ渡す。
         const bool writing = request.op == ManagedBridgeOp::COLLIDER_WRITE;
         if (request.flags != (writing ? 0u : 1u) || integer < 0 || integer > UINT32_MAX || arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -349,6 +366,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
             return status;
         }
     } else if (request.op == ManagedBridgeOp::COLLIDER_COMMAND) {
+        // コライダーへの命令も、引数を検査してから物理サービスへ渡す。
         if (request.flags || integer < 0 || integer > UINT32_MAX || arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
@@ -357,6 +375,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
             return status;
         }
     } else if (request.op == ManagedBridgeOp::PHYSICS_BODY_READ_ROTATION || request.op == ManagedBridgeOp::PHYSICS_BODY_WRITE_ROTATION) {
+        // 物理ボディの回転の読み書きは、引数を検査してから物理サービスへ渡す。
         const bool writing = request.op == ManagedBridgeOp::PHYSICS_BODY_WRITE_ROTATION;
         if (request.flags != (writing ? 0u : 1u) || request.index || integer || arguments.relatedId || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -366,6 +385,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
             return status;
         }
     } else {
+        // それ以外は、サービスの種類ごとの実装へ振り分ける。
         const ManagedServiceBindingScope binding(m_impl->view, scene, target);
         ManagedBridgeStatus status;
         switch (request.op) {
@@ -395,6 +415,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
             return status;
         }
     }
+    // 出力に非有限値が混ざっていないことと、返すオブジェクトが同じシーンのものであることを確かめてから結果を確定する。
     for (float value : output.values) if (!std::isfinite(value)) return ManagedBridgeStatus::INVALID_ARGUMENT;
     if (output.object && (!output.object->IsValid() || output.object->GetScene() != &scene)) {
         return ManagedBridgeStatus::NOT_FOUND;

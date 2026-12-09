@@ -23,6 +23,7 @@ namespace fbzz::renderer { class ResourceManager; }
 
 namespace fbzz::scene {
 
+/// @brief シーン遷移とアクティブ Scene 管理。
 class SceneManager {
 public:
     /// @brief シーンを持たない状態で作る。

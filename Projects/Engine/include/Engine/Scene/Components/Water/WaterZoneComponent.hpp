@@ -20,6 +20,7 @@ struct WaterZoneSnapshot;
 inline constexpr std::size_t WATER_ZONE_MAX_BODIES = 32;
 inline constexpr std::size_t WATER_ZONE_MAX_MOUTHS = 32;
 
+/// @brief ゾーンへ加える水面 1 つと、その優先順位。
 struct WaterZoneMember {
     EntityRef water; ///< この Zone の共有水面に追加する WaterComponent の参照。
     int priority = 0; ///< 水面が重なる箇所でこの水面を選ぶための優先順位。
@@ -32,6 +33,7 @@ struct WaterZoneMember {
     }
 };
 
+/// @brief ゾーンに接続する川の河口 1 つの設定。
 struct WaterZoneRiverMouth {
     EntityRef river; ///< Zone に接続するスプライン川の WaterComponent の参照。
     bool atStart = false; ///< 接続する川の端点を先頭にする。false は末尾。
@@ -49,6 +51,7 @@ struct WaterZoneRiverMouth {
     }
 };
 
+/// @brief 複数の水面を 1 つの共有水面として扱う接続水域のコンポーネント。
 struct WaterZoneComponent {
     bool enabled = true; ///< 所属する水面の共通形状・波・浮力をこの Zone で準備する。
     int ownerPriority = 0; ///< 所有者自身の水面を、重なる他の所属水面と比較する優先順位。
@@ -101,6 +104,11 @@ struct WaterZoneComponent {
     }
 
 private:
+    /// @brief 配列の項目を上限つきで反射する。
+    /// @param[in,out] reflector 項目を登録する Reflector。
+    /// @param[in] name 配列のフィールド名。
+    /// @param[in,out] values 反射する配列。
+    /// @param[in] maximum 受け付ける項目数の上限。
     template<typename T>
     static void ReflectList(IReflector& reflector, const char* name, std::vector<T>& values, std::size_t maximum)
     {

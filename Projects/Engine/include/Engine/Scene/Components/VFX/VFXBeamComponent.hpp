@@ -14,6 +14,7 @@
 
 namespace fbzz::scene {
 
+/// @brief 2 つの実体 (または任意のワールド 2 点) を結ぶビーム。経路だけを決める。
 struct VFXBeamComponent {
     bool enabled = true; ///< このオブジェクトの Trail をビームとして毎フレーム更新する。
 

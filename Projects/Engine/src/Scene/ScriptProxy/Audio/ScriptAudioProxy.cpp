@@ -80,7 +80,7 @@ void WarnMissingAudioSource(const Script* script, const char* api)
     if (!reported.insert(key).second) {
         return;
     }
-    FBZZ_LOG_WARN("audio.%s: '%s' に AudioSourceComponent がありません — この呼び出しは無視されます",
+    FBZZ_LOG_WARN("audio.%s: '%s' has no AudioSourceComponent; this call is ignored",
                   api, go ? go->name.c_str() : "<no object>");
 }
 
@@ -136,8 +136,8 @@ void ScriptAudioProxy::Play() const
         return;
     }
     if (audio->clipPath.empty()) {
-        FBZZ_LOG_WARN("audio.Play(): Clip Path が未設定です (Inspector で指定するか "
-                      "Play(path) を使ってください)");
+        FBZZ_LOG_WARN("audio.Play(): Clip Path is not set (set it in the Inspector or "
+                      "use Play(path)))");
         return;
     }
     audio->enabled        = true;

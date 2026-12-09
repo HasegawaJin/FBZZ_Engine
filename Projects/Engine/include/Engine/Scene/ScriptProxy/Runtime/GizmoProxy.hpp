@@ -25,12 +25,24 @@ struct GizmoProxy {
     /// @note 以降の線をシーン深度で遮蔽させるか。
     FBZZ_ENGINE_API void SetDepthTest(bool enabled) const;
 
+    /// @brief 線を描く。
+    /// @param[in] from 始点 (ワールド空間 [m])。
+    /// @param[in] to 終点 (ワールド空間 [m])。
+    /// @param[in] color 色 (RGBA)。
     FBZZ_ENGINE_API void DrawLine(const math::Vector3& from, const math::Vector3& to,
                   const math::Vector4& color = { 1.0f, 1.0f, 1.0f, 1.0f }) const;
 
+    /// @brief 球のワイヤーを描く。
+    /// @param[in] center 中心 (ワールド空間 [m])。
+    /// @param[in] radius 半径 [m]。
+    /// @param[in] color 色 (RGBA)。
     FBZZ_ENGINE_API void DrawSphere(const math::Vector3& center, float radius,
                     const math::Vector4& color = { 0.0f, 1.0f, 0.0f, 1.0f }) const;
 
+    /// @brief ボックスのワイヤーを描く。
+    /// @param[in] center 中心 (ワールド空間 [m])。
+    /// @param[in] halfExtents 各軸の半サイズ [m]。
+    /// @param[in] color 色 (RGBA)。
     FBZZ_ENGINE_API void DrawBox(const math::Vector3& center, const math::Vector3& halfExtents,
                  const math::Vector4& color = { 0.0f, 1.0f, 0.0f, 1.0f }) const;
 };

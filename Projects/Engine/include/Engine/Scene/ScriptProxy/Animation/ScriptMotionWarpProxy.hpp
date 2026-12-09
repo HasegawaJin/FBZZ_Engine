@@ -16,6 +16,7 @@ class Script;
 class GameObject;
 enum class MotionWarpPointMode : std::uint8_t;
 
+/// @brief Script から MotionWarpComponent へ寄せ先を渡すショートハンド。
 struct ScriptMotionWarpProxy {
     Script* script = nullptr; ///< モーションワープ操作で実行スコープを照合する、非所有の Script 参照。
 

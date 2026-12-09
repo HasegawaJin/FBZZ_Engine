@@ -675,6 +675,7 @@ bool ManagedScriptAdapter::ReflectFields(IReflector& reflector, bool write, std:
             break;
         }
         case ManagedValueKind::STRUCTURED: {
+            // 構造体は JSON として扱う。含まれるオブジェクト参照の識別子を Managed 側へ問い合わせ、Reflector で編集してから参照を解決する。
             managed_detail::StructuredValue edited{text};
             if (!edited.Valid()) {
                 if (diagnostic && setting) {
@@ -742,6 +743,7 @@ bool ManagedScriptAdapter::ReflectFields(IReflector& reflector, bool write, std:
             }
             break;
         case ManagedValueKind::GAME_OBJECT_ARRAY: {
+            // オブジェクト参照の配列も同様に、識別子を問い合わせてから Reflector で編集し、参照を解決する。
             std::vector<ScriptObjectReference> values;
             if (!managed_detail::DecodeArray(text, values)) {
                 if (diagnostic && setting) {

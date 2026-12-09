@@ -20,6 +20,7 @@ namespace fbzz::scene {
 class Scene;
 namespace managed_detail { class ManagedObjectControls; }
 
+/// @brief EntityID を包み、コンポーネント・階層・検索・遅延破棄を提供する OOP ラッパー。
 class GameObject {
 public:
     std::string name = "GameObject"; ///< 階層表示と名前検索に使う表示名。複数の個体で同じ名前を持てる。
@@ -31,6 +32,7 @@ public:
     /// @see Docs/design/prefab-safety.md
     std::string prefabSourceSnapshot; ///< ルートが最後に適用したプレファブ定義の TOML。個別差分を測る基準。
     __declspec(property(get=GetLayer, put=SetLayer)) int layer; ///< 描画・照会のレイヤーマスクに使うレイヤー番号。
+    /// @brief レイヤー番号を返す。
     int GetLayer() const { return m_layer; }
     /// @brief レイヤー番号を設定する。変更時は静的な影の入力を失効させる。
     /// @param[in] layer 新しいレイヤー番号。

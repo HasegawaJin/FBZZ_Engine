@@ -177,6 +177,7 @@ bool PointInTriangle(const Point2& p, const Point2& a, const Point2& b, const Po
 bool TriangulatePolygon(const std::vector<Point2>& polygon, double epsilon,
     std::vector<std::array<std::uint32_t, 3>>& triangles)
 {
+    // 多角形の符号付き面積から向きを決める。面積が 0 に近いものは拒否する。
     double signedArea = 0.0;
     for (std::size_t i = 0; i < polygon.size(); ++i) {
         const Point2& a = polygon[i];
@@ -188,6 +189,7 @@ bool TriangulatePolygon(const std::vector<Point2>& polygon, double epsilon,
     }
     const double orientation = signedArea > 0.0 ? 1.0 : -1.0;
     const auto count = static_cast<std::uint32_t>(polygon.size());
+    // 耳切り法のため、頂点ごとに前後の頂点と、耳かどうかの判定結果を持つ。
     struct Corner {
         std::uint32_t previous, next;
         std::uint32_t blockers = 0;
@@ -206,6 +208,7 @@ bool TriangulatePolygon(const std::vector<Point2>& polygon, double epsilon,
             && PointInTriangle(polygon[candidate], polygon[corner.previous], polygon[current],
                 polygon[corner.next], orientation, epsilon);
     };
+    // 頂点が耳 (凸で、内側に他の頂点を含まない三角形) かどうかを、結果を保持しながら判定する。
     const auto isEar = [&](std::uint32_t current) {
         auto& corner = corners[current];
         if (!corner.checked) {
@@ -229,6 +232,7 @@ bool TriangulatePolygon(const std::vector<Point2>& polygon, double epsilon,
     };
     triangles.clear();
     triangles.reserve(count - 2);
+    // 耳を 1 つずつ切り取って三角形にし、残りの頂点が 3 つになるまで繰り返す。
     for (std::uint32_t remaining = count; remaining > 3; --remaining) {
         std::uint32_t ear = first;
         while (!isEar(ear)) {
@@ -617,6 +621,7 @@ bool IsConvexQuad(const Point2& a, const Point2& b, const Point2& c, const Point
 bool BuildRiver(WaterSplineSnapshot& snapshot, std::span<const WaterSplinePoint> points,
     std::uint32_t samplesPerSegment, const Transform& transform, float maximumWaterDepth)
 {
+    // スプラインの区間ごとに等間隔でサンプルを取り、左右の岸の頂点列を作る。頂点数が上限を超える入力は拒否する。
     const std::size_t segmentCount = points.size() - 1;
     const std::size_t sampleCount = segmentCount * samplesPerSegment + 1;
     if (sampleCount * 2 > WATER_SPLINE_MAX_RIVER_BOUNDARY_VERTICES) {
@@ -635,6 +640,7 @@ bool BuildRiver(WaterSplineSnapshot& snapshot, std::span<const WaterSplinePoint>
         return (std::min)(std::abs(current), 5.0f) + std::sqrt((9.81f / waveNumber)
             * std::tanh((std::min)(depth * waveNumber, 8.0f)));
     };
+    // 各サンプルで中心線の接線に直交する向きへ川幅の半分だけ離し、左右の頂点を追加する。
     for (std::size_t segment = 0; segment < segmentCount; ++segment) {
         for (std::uint32_t sample = 0; sample < samplesPerSegment; ++sample) {
             const float t = static_cast<float>(sample) / static_cast<float>(samplesPerSegment);
@@ -663,6 +669,7 @@ bool BuildRiver(WaterSplineSnapshot& snapshot, std::span<const WaterSplinePoint>
             travelSpeeds.push_back(value.flowSpeed);
         }
     }
+    // 終点にも左右の頂点を追加する。
     const SplineValue end = EvaluateSpline(points, segmentCount - 1, 1.0f, false);
     const double endTangentLength = std::hypot(static_cast<double>(end.tangent.x),
         static_cast<double>(end.tangent.z));
@@ -685,6 +692,7 @@ bool BuildRiver(WaterSplineSnapshot& snapshot, std::span<const WaterSplinePoint>
     right.push_back(endRight);
     travelSpeeds.push_back(end.flowSpeed);
 
+    // 流れに沿った距離・移動時間・位相速度を先頭から積算して、各頂点へ書き込む。
     float distance = 0.0f;
     double travelTime = 0.0;
     double shortTravelTime = 0.0;
@@ -706,6 +714,7 @@ bool BuildRiver(WaterSplineSnapshot& snapshot, std::span<const WaterSplinePoint>
         const float direction = std::copysign((std::min)(std::abs(current) / 0.4f, 1.0f), current);
         const math::Vector2 inverseSpeed{direction / (std::max)(fundamentalSpeed, 0.25f),
             direction / (std::max)(shortSpeed, 0.25f)};
+        // 台形則で、距離・通過時間・位相速度の積算を進める。
         const double halfStep = 0.5 * static_cast<double>(step);
         distance += step;
         travelTime += halfStep * (previousInverseSpeed.x + inverseSpeed.x);
@@ -723,10 +732,12 @@ bool BuildRiver(WaterSplineSnapshot& snapshot, std::span<const WaterSplinePoint>
         previousPhaseSpeed = fundamentalSpeed;
         previousInverseSpeed = inverseSpeed;
     }
+    // 区間全体の平均位相速度を、波の基準速度として記録する。
     if (distance > 0.0f) {
         snapshot.riverWaveReferenceSpeed = static_cast<float>(weightedPhaseSpeed / distance);
     }
 
+    // 左岸と右岸の頂点から外周を作り、自己交差しない単純多角形かを検査する。
     std::vector<Point2> outline;
     outline.reserve(left.size() + right.size());
     snapshot.outlineIndices.reserve(left.size() + right.size());
@@ -744,6 +755,7 @@ bool BuildRiver(WaterSplineSnapshot& snapshot, std::span<const WaterSplinePoint>
     if (!IsSimplePolygon(outline, std::sqrt(epsilon))) {
         return false;
     }
+    // 帯の四角形が全て凸で、同じ向きに並んでいるかを検査する。
     double stripOrientation = 0.0;
     for (std::size_t i = 0; i + 1 < left.size(); ++i) {
         const auto& leftA = snapshot.vertices[left[i]].worldPosition;
@@ -1142,6 +1154,7 @@ bool RebuildWaterSplineSnapshotDerivedData(WaterSplineSnapshot& snapshot)
 bool TrySampleWaterSpline(const WaterSplineSnapshot& snapshot, float worldX, float worldZ,
     WaterSplineSample& out)
 {
+    // 入力が有限で、スナップショットに BVH があることを確かめ、点が全体の範囲の外なら早期に失敗にする。
     if (!std::isfinite(worldX) || !std::isfinite(worldZ) || snapshot.vertices.empty()
         || snapshot.triangles.empty() || snapshot.bvhNodes.empty() || !std::isfinite(snapshot.worldBaseY)) {
         return false;
@@ -1153,6 +1166,7 @@ bool TrySampleWaterSpline(const WaterSplineSnapshot& snapshot, float worldX, flo
         || worldZ < snapshot.worldBoundsMin.z - boundsTolerance || worldZ > snapshot.worldBoundsMax.z + boundsTolerance) {
         return false;
     }
+    // BVH を固定長のスタックで深さ優先に降り、点を含む範囲のノードだけを調べる。
     std::array<std::uint32_t, 64> stack{};
     std::size_t stackSize = 1;
     stack[0] = 0;
@@ -1177,6 +1191,7 @@ bool TrySampleWaterSpline(const WaterSplineSnapshot& snapshot, float worldX, flo
         if (static_cast<std::size_t>(node.first) + node.count > snapshot.triangleOrder.size()) {
             return false;
         }
+        // 葉の三角形ごとに重心座標を求め、点を含むものが見つかったら、頂点の値を重心座標で補間して返す。
         for (std::uint32_t candidate = node.first; candidate < node.first + node.count; ++candidate) {
             const std::uint32_t triangleIndex = snapshot.triangleOrder[candidate];
             if (triangleIndex >= snapshot.triangles.size()) {
@@ -1193,6 +1208,7 @@ bool TrySampleWaterSpline(const WaterSplineSnapshot& snapshot, float worldX, flo
             const auto& a = snapshot.vertices[ia].worldPosition;
             const auto& b = snapshot.vertices[ib].worldPosition;
             const auto& c = snapshot.vertices[ic].worldPosition;
+            // 2 次元の重心座標。分母が 0 に近い (面積が潰れた) 三角形は不正として失敗にする。
             const double denominator = (static_cast<double>(b.z) - c.z)
                     * (static_cast<double>(a.x) - c.x)
                 + (static_cast<double>(c.x) - b.x) * (static_cast<double>(a.z) - c.z);
@@ -1211,6 +1227,7 @@ bool TrySampleWaterSpline(const WaterSplineSnapshot& snapshot, float worldX, flo
                 || wc < -BARYCENTRIC_TOLERANCE) {
                 continue;
             }
+            // 頂点の高さ・水深・流速・川からの距離・水平線の素材の重みを、重心座標で補間する。
             const auto& va = snapshot.vertices[ia];
             const auto& vb = snapshot.vertices[ib];
             const auto& vc = snapshot.vertices[ic];

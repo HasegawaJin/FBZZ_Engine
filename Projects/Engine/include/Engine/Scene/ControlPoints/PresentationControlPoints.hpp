@@ -34,13 +34,13 @@ enum class LineControlPointStatus : std::uint8_t {
 
 /// @brief Line 形状の生成に使う実効の順序付き点列。
 struct LineControlPointSnapshot {
-    std::vector<math::Vector3> points;
-    LineSpace space = static_cast<LineSpace>(0);
-    LineControlPointStatus status = LineControlPointStatus::SUCCESS;
-    ControlPointResolveStatus resolveStatus = ControlPointResolveStatus::SUCCESS;
-    std::uint64_t inputSignature = 0;
-    bool bakeStale = false;
-    bool valid = false;
+    std::vector<math::Vector3> points; ///< 解決した点列。
+    LineSpace space = static_cast<LineSpace>(0); ///< 点列が属する座標空間。
+    LineControlPointStatus status = LineControlPointStatus::SUCCESS; ///< アダプターの結果。SUCCESS 以外のとき points は使わない。
+    ControlPointResolveStatus resolveStatus = ControlPointResolveStatus::SUCCESS; ///< 参照の解決結果。
+    std::uint64_t inputSignature = 0; ///< 入力の内容から求めた識別用ハッシュ。ベイクの古さの判定に使う。
+    bool bakeStale = false; ///< 保存済みのベイクが入力と食い違っているか。
+    bool valid = false; ///< スナップショットが利用できるか。
 };
 
 /// @brief 現在の制作時の入力元を解決し、正規化した数値署名を取得する。

@@ -117,6 +117,7 @@ ManagedBridgeStatus RunManagedRenderService(Scene& scene, Script& proxy, const M
     if (selector == RenderSelector::SET_QUALITY && std::trunc(values[0]) != values[0]) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
+    // グラフィックス設定の Proxy を取り、selector ごとに値を読み書きする。
     auto graphics = ScriptProxyFor<ScriptGraphicsProxy>(proxy);
     ManagedServiceResult output;
     switch (selector) {
@@ -138,6 +139,7 @@ ManagedBridgeStatus RunManagedRenderService(Scene& scene, Script& proxy, const M
     case RenderSelector::SET_RENDER_SCALE:
         graphics.SetRenderScale(values[0]);
         break;
+    // レンダースケールと描画解像度。
     case RenderSelector::GET_RENDER_WIDTH:
     case RenderSelector::GET_RENDER_HEIGHT: {
         const auto runtime = ScriptRuntime::GetCurrent();
@@ -150,6 +152,7 @@ ManagedBridgeStatus RunManagedRenderService(Scene& scene, Script& proxy, const M
         output.integer = selector == RenderSelector::GET_RENDER_WIDTH ? width : height;
         break;
     }
+    // 画質のプリセット。
     case RenderSelector::GET_QUALITY:
         output.integer = static_cast<int>(graphics.GetQualityPreset());
         break;
@@ -159,6 +162,7 @@ ManagedBridgeStatus RunManagedRenderService(Scene& scene, Script& proxy, const M
         }
         graphics.SetQualityPreset(static_cast<renderer::QualityPreset>(static_cast<int>(values[0])));
         break;
+    // 影の有効状態・解像度・カスケード数。
     case RenderSelector::GET_SHADOWS_ENABLED:
         output.integer = graphics.GetShadowsEnabled();
         break;
@@ -183,6 +187,7 @@ ManagedBridgeStatus RunManagedRenderService(Scene& scene, Script& proxy, const M
         }
         graphics.SetShadowCascades(static_cast<int>(integer));
         break;
+    // 画面空間の効果とアンチエイリアス (SSR・GTAO・SSAO・TAA・FXAA)。
     case RenderSelector::GET_SSR:
         output.integer = graphics.GetSSR();
         break;
@@ -213,6 +218,7 @@ ManagedBridgeStatus RunManagedRenderService(Scene& scene, Script& proxy, const M
     case RenderSelector::SET_FXAA:
         graphics.SetFXAA(values[0] != 0);
         break;
+    // ブルーム・モーションブラー・ボリュメトリックライト・コンタクトシャドウ。
     case RenderSelector::GET_BLOOM:
         output.integer = graphics.GetBloom();
         break;

@@ -306,11 +306,13 @@ void NavigationSystem::Update(SystemContext& ctx)
     // 占有率を半分以下に保つ flat hash と入力順の連結添字で、セルごとの確保と再ソートを避ける。
     const float bucketSize = std::max(0.5f, minCellSize * 2.0f);
     m_avoidanceEntries.clear();
+    // バケットの数を、エージェント数の 2 倍以上の 2 のべき乗にする。
     size_t bucketCount = 8;
     while (bucketCount / 2 < agentEntities.size()) {
         bucketCount *= 2;
     }
     m_avoidanceBuckets.assign(bucketCount, {});
+    // 有効なエージェントを、位置のバケットごとの連結リストへ登録する。
     for (size_t order = 0; order < agentEntities.size(); ++order) {
         const EntityID id = agentEntities[order];
         auto* a = scene.GetComponent<NavMeshAgentComponent>(id);
@@ -332,6 +334,7 @@ void NavigationSystem::Update(SystemContext& ctx)
         bucket.last = entryIndex;
     }
 
+    // エージェントごとに、目標・Surface・経路・移動を更新する。
     for (EntityID eid : agentEntities) {
         auto* agent = scene.GetComponent<NavMeshAgentComponent>(eid);
         auto* go    = scene.GetGameObject(eid);
@@ -339,6 +342,7 @@ void NavigationSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // 目標が割り当てられていれば解決し、無効 (未解決・自分の子孫・非アクティブ) なら停止して診断を出す。
         const bool hasAssignedTarget = agent->target.IsAssigned();
         GameObject* targetGo = nullptr;
         if (hasAssignedTarget) {

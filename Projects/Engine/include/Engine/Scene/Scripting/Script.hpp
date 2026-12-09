@@ -149,10 +149,14 @@ struct ScriptInspectionIdentity {
     FBZZ_ENGINE_API ScriptInspectionIdentity();
     /// @brief コピー先には元の ID を引き継がず、新しい ID を発行する。
     FBZZ_ENGINE_API ScriptInspectionIdentity(const ScriptInspectionIdentity&);
+    /// @brief 何もコピーしない。自身の観測 ID を保つ。
+    /// @return 自身への参照。
     ScriptInspectionIdentity& operator=(const ScriptInspectionIdentity&) { return *this; }
     std::string value; ///< この Script 個体の生存期間にだけ有効な観測識別子。
 };
 
+/// @brief ゲームスクリプトの基底クラス。GameObject に取り付けられ、ライフサイクルとイベントのコールバックを受ける。
+/// @note スレッド制約: Scene を所有するスレッドからだけ呼ぶ。
 class Script {
 public:
     /// @brief Inspector や診断が Script 個体を識別する観測 ID。個体の生存期間だけ有効。
@@ -433,6 +437,7 @@ protected:
     bool        m_runtimeFaulted = false; ///< アクセス違反後は同じ Script を毎フレーム呼ばず、Play を継続できるようにする。
 
 private:
+    /// @brief この Script が開始した音声のループを停止して解放する。
     FBZZ_ENGINE_API void ReleaseOwnedAudioLoops();
     /// @brief ScriptEventBus の購読をこの Script 単位で一括解除する。
     void CancelEventSubscriptions();
@@ -483,10 +488,19 @@ private:
 /// @{
 template<typename Proxy>
 [[nodiscard]] inline Proxy ScriptProxyFor(Script& script) { return Proxy{&script}; }
+/// @brief const な Script からプロキシを作る。
+/// @tparam Proxy 作るプロキシの型。
+/// @param[in] script 対象の Script。
 template<typename Proxy>
 [[nodiscard]] inline Proxy ScriptProxyFor(const Script& script) { return Proxy{const_cast<Script*>(&script)}; }
+/// @brief ポインターからプロキシを作る。
+/// @tparam Proxy 作るプロキシの型。
+/// @param[in] script 対象の Script。
 template<typename Proxy>
 [[nodiscard]] inline Proxy ScriptProxyFor(Script* script) { return Proxy{script}; }
+/// @brief const なポインターからプロキシを作る。
+/// @tparam Proxy 作るプロキシの型。
+/// @param[in] script 対象の Script。
 template<typename Proxy>
 [[nodiscard]] inline Proxy ScriptProxyFor(const Script* script) { return Proxy{const_cast<Script*>(script)}; }
 /// @}

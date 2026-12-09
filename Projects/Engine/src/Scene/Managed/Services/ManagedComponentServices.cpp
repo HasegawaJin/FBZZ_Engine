@@ -115,11 +115,13 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
     if (!IsManagedSelectorScopeAllowed(info->scope, fixedUpdate)) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
+    // 引数の個数・整数の形式・関連オブジェクトの所属を一括で検査する補助ラムダ。
     const auto args = [&](size_t floats, size_t strings = 0, IntegerMode mode = IntegerMode::ZERO, bool allowRelated = false) {
         return values.size() == floats && (strings == ANY_TEXT || text.size() == strings) && Integer(integer, mode)
             && (!related || (allowRelated && related->GetScene() == &scene && scene.GetGameObject(related->GetID()) == related));
     };
     const auto v3 = [&](size_t offset = 0) { return math::Vector3{values[offset], values[offset + 1], values[offset + 2]}; };
+    // 出力を用意し、op ごとの対象コンポーネントへ振り分ける。
     ManagedServiceResult output;
     switch (request.op) {
     // MotionWarp: 目標点への補正移動の開始・取消と、軸補正・最大速度・目標点の設定。
@@ -246,6 +248,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
                 ScriptProxyFor<ScriptIKProxy>(view).SetAllEnabled(integer != 0);
             }
         } else if (selector == IKSolverSelector::HAS_CHAIN || selector == IKSolverSelector::GET_CHAIN_ENABLED || selector == IKSolverSelector::GET_CHAIN_WEIGHT) {
+            // チェーンごとの有無・有効状態・重み・目標の読み書き。
             if (!args(0, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
@@ -279,6 +282,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
         } else if (selector == IKSolverSelector::GET_FOOT_SETTINGS || selector == IKSolverSelector::SET_FOOT_SETTINGS
             || selector == IKSolverSelector::GET_FOOT_STATE) {
+            // 足の接地 (FootPlace) の設定と状態の読み書き。
             const bool writeSettings = selector == IKSolverSelector::SET_FOOT_SETTINGS;
             if (!args(writeSettings ? 11 : 0, 1, writeSettings ? IntegerMode::MASK : IntegerMode::ZERO)
                 || text[0].empty() || (writeSettings && integer > 7)) {
@@ -357,6 +361,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             break;
         }
+        // Ragdoll の読み取り: 状態と各種の数を結果へ詰める。
         if (read) {
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -406,6 +411,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             break;
         }
+        // Ragdoll の書き込み: 有効化・開始・終了・外力・各種設定。
         switch (selector) {
         case RagdollSelector::SET_ENABLED:
             if (!args(0, 0, IntegerMode::FLAG)) {
@@ -431,6 +437,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             ScriptProxyFor<ScriptRagdollProxy>(view).End();
             break;
+        // 外力と衝撃を与える。
         case RagdollSelector::PUSH:
         case RagdollSelector::PUSH_ANGULAR:
             if (!args(3)) {
@@ -453,6 +460,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
                 ScriptProxyFor<ScriptRagdollProxy>(view).PushAngularAt(v3(), v3(3), values[6]);
             }
             break;
+        // 根の骨と、重力・崩壊・ブレンド・回復・筋力の設定。
         case RagdollSelector::SET_ROOT:
             if (!args(0, 1, IntegerMode::INDEX) || text[0].find('\0') != std::string::npos) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -499,6 +507,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             ScriptProxyFor<ScriptRagdollProxy>(view).SetStandingGuard(integer != 0, values[0], values[1]);
             break;
+        // プロファイル・除外ブランチ・根の固定・接触・地面・物理アセットの設定。
         case RagdollSelector::SET_PROFILE:
             if (!args(0, 0, IntegerMode::INDEX) || integer > 1) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -535,6 +544,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             row->physicsAssetPath=text[0];
             break;
+        // ボディごとの駆動の設定と解除。
         case RagdollSelector::SET_BODY_DRIVE: {
             if (!args(7,1,IntegerMode::MASK) || integer>3 || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -576,6 +586,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             break;
         }
+        // 表面の摩擦と反発の設定。
         case RagdollSelector::SET_SURFACE:
             if (!args(3) || values[0]<0 || values[1]<0 || values[2]<0 || values[2]>1) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -597,6 +608,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             return ManagedBridgeStatus::NOT_FOUND;
         }
         switch (selector) {
+        // 有効状態の読み書き。
         case SpringBoneSelector::GET_ENABLED:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -609,6 +621,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             ScriptProxyFor<ScriptSpringBoneProxy>(view).SetEnabled(integer != 0);
             break;
+        // チェーンの生成と、チェーンごとの有効状態・重みの読み書き。
         case SpringBoneSelector::ENSURE_CHAIN:
             if (!args(0, 1, IntegerMode::INDEX) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -639,6 +652,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             break;
         case SpringBoneSelector::SET_WEIGHT:
         case SpringBoneSelector::SET_LIMIT_ANGLE:
+        // 半径・ばね・外力・全リセットの設定。
         case SpringBoneSelector::SET_RADIUS:
             if (!args(1, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -689,6 +703,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
         if (!row) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
+        // 読み取り: 有効状態と再生中かどうか。
         if (selector == UIAnimatorSelector::GET_ENABLED || selector == UIAnimatorSelector::GET_IS_PLAYING) {
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -700,6 +715,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             row->enabled = integer != 0;
         } else if (IsUIAnimatorPlay(selector)) {
+            // Tween の再生。チャンネルごとに、イージング・ループ・往復の指定を取り出して開始する。
             const size_t count = UIAnimatorPlayFloatCount(selector);
             if (!args(count, selector == UIAnimatorSelector::PLAY_MATERIAL_FLOAT ? 1 : 0, IntegerMode::MASK) || integer > 15 || values.back() < 0
                 || (selector == UIAnimatorSelector::PLAY_MATERIAL_FLOAT && text[0].empty())) {
@@ -727,11 +743,13 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
                 row->PlayMaterialFloat(text[0], values[0], values[1], values[2], easing, loop, pingPong);
             }
         } else if (selector == UIAnimatorSelector::SET_DELAY) {
+            // 開始までの遅延の設定。
             if (!args(1) || values[0] < 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             row->SetDelay(values[0]);
         } else if (selector == UIAnimatorSelector::STOP_ALL) {
+            // 全 Tween の停止。
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
@@ -774,6 +792,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             return ManagedBridgeStatus::NOT_FOUND;
         }
         switch (selector) {
+        // 巡回の状態の読み取り。
         case NavMeshPatrolSelector::GET_ENABLED:
         case NavMeshPatrolSelector::GET_CURRENT_INDEX:
         case NavMeshPatrolSelector::GET_WAYPOINT_COUNT:
@@ -802,6 +821,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
                 output.values = {row->waitTime};
             }
             break;
+        // 巡回の設定の書き込み。
         case NavMeshPatrolSelector::SET_ENABLED:
             if (!args(0, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -826,6 +846,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             ScriptProxyFor<ScriptPatrolProxy>(view).ClearWaypoints();
             break;
+        // 経由点の追加・更新と、巡回の再開。
         case NavMeshPatrolSelector::ADD_WAYPOINT:
             if (!args(5)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -844,6 +865,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             ScriptProxyFor<ScriptPatrolProxy>(view).Restart(static_cast<size_t>(integer));
             break;
+        // 経由点の読み取り。
         case NavMeshPatrolSelector::GET_WAYPOINT: {
             if (!args(0, 0, IntegerMode::INDEX)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -867,6 +889,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
         if (!row) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
+        // 読み取り: 有効状態・再生・速度・位置・巻き戻し・向き・逆走・対象のスプライン。
         if (selector == SplineFollowerSelector::GET_ENABLED || selector == SplineFollowerSelector::GET_IS_PLAYING || selector == SplineFollowerSelector::GET_SPEED || selector == SplineFollowerSelector::GET_NORMALIZED_POSITION || selector == SplineFollowerSelector::GET_WRAP_MODE
             || selector == SplineFollowerSelector::GET_ORIENT_TO_PATH || selector == SplineFollowerSelector::GET_REVERSE || selector == SplineFollowerSelector::GET_SPLINE_OBJECT) {
             if (!args(0)) {
@@ -901,6 +924,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
                 output.object = row->spline.Resolve(scene);
             }
         } else if (selector == SplineFollowerSelector::SET_ENABLED || selector == SplineFollowerSelector::PLAY || selector == SplineFollowerSelector::SET_ORIENT_TO_PATH || selector == SplineFollowerSelector::SET_REVERSE) {
+            // 有効化・再生・向き・逆走の切り替え。
             if (!args(0, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
@@ -917,6 +941,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
                 row->reverse = integer != 0;
             }
         } else if (selector == SplineFollowerSelector::SET_SPEED || selector == SplineFollowerSelector::SET_NORMALIZED_POSITION) {
+            // 速度の設定。
             if (!args(1)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
@@ -931,11 +956,13 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).PauseSpline();
         } else if (selector == SplineFollowerSelector::SET_WRAP_MODE) {
+            // 巻き戻しの動作 (WrapMode) の設定。
             if (!args(0, 0, IntegerMode::INDEX) || integer > 2) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             row->wrapMode = static_cast<SplineWrapMode>(integer);
         } else if (selector == SplineFollowerSelector::BIND_SPLINE) {
+            // 追従するスプラインのオブジェクトの設定。
             if (!args(0, 0, IntegerMode::ZERO, true) || (related && !related->GetComponent<SplineComponent>())) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
@@ -953,6 +980,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             return ManagedBridgeStatus::NOT_FOUND;
         }
         switch (selector) {
+        // 読み取り: 有効状態・再生中・経過時間・設定・シード。
         case CameraShakeSelector::GET_ENABLED:
         case CameraShakeSelector::GET_IS_PLAYING:
         case CameraShakeSelector::GET_ELAPSED:
@@ -977,6 +1005,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
                 output.integer = row->seed;
             }
             break;
+        // 書き込み: 有効化・再生・停止・設定。
         case CameraShakeSelector::SET_ENABLED:
             if (!args(0, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -1016,6 +1045,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             return ManagedBridgeStatus::NOT_FOUND;
         }
         switch (selector) {
+        // 読み取り: 有効状態・アクティブか・優先度・視野角。
         case VirtualCameraSelector::GET_ENABLED:
         case VirtualCameraSelector::GET_IS_ACTIVE:
         case VirtualCameraSelector::GET_PRIORITY:
@@ -1036,6 +1066,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
                 output.values = {row->fovY};
             }
             break;
+        // 書き込み: 有効化・優先度・視野角。
         case VirtualCameraSelector::SET_ENABLED:
             if (!args(0, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -1067,6 +1098,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             return ManagedBridgeStatus::NOT_FOUND;
         }
         switch (selector) {
+        // 読み取り: 有効状態・送り先のバス・送り量。
         case AudioMixerSendSelector::GET_ENABLED:
         case AudioMixerSendSelector::GET_BUS:
         case AudioMixerSendSelector::GET_LEVEL:
@@ -1083,6 +1115,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
                 output.values = {row->sendLevel};
             }
             break;
+        // 書き込み: 有効化と送り先・送り量。
         case AudioMixerSendSelector::SET_ENABLED:
             if (!args(0, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -1107,6 +1140,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
         if (!row) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
+        // 力場の数の読み取り。
         if (selector == FlowFieldSelector::GET_FORCE_COUNT) {
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -1117,12 +1151,14 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
         if (row->forces.empty()) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
+        // 先頭の力場を対象に、読み取りと書き込みを行う。
         auto& force = row->forces.front();
         if (read) {
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             switch (selector) {
+            // 読み取り: 有効状態・種類・強さ・範囲・方向・乱流・チャンネル。
             case FlowFieldSelector::GET_ENABLED:
                 output.integer = force.enabled;
                 break;
@@ -1153,6 +1189,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
                 return ManagedBridgeStatus::UNSUPPORTED;
             }
         } else switch (selector) {
+            // 書き込み: 各項目を検査してから反映する。
             case FlowFieldSelector::SET_ENABLED:
                 if (!args(0, 0, IntegerMode::FLAG)) {
                     return ManagedBridgeStatus::INVALID_ARGUMENT;

@@ -14,6 +14,7 @@ namespace fbzz::scene {
 class Script;
 class GameObject;
 
+/// @brief Script から IKSolverComponent のチェーンを操作するショートハンド。
 struct ScriptIKProxy {
     Script* script = nullptr; ///< 逆運動学操作で実行スコープを照合する、非所有の Script 参照。
 
@@ -35,9 +36,15 @@ struct ScriptIKProxy {
 
     /// @brief IK ターゲット GameObject を動的に差し替える。
     FBZZ_ENGINE_API void SetChainTarget(std::string_view targetName, EntityID target) const;
+    /// @brief IK ターゲットを GameObject で差し替える。
+    /// @param[in] targetName 連鎖の名前。
+    /// @param[in] target 新しいターゲット。
     FBZZ_ENGINE_API void SetChainTarget(std::string_view targetName, const GameObject& target) const;
     /// @brief Poleを同じSceneのGOへ接続する。INVALIDは明示解除。
     FBZZ_ENGINE_API void SetChainPole(std::string_view targetName, EntityID target) const;
+    /// @brief Pole を GameObject で差し替える。
+    /// @param[in] targetName 連鎖の名前。
+    /// @param[in] target 新しい Pole。
     FBZZ_ENGINE_API void SetChainPole(std::string_view targetName, const GameObject& target) const;
 
     /// @brief IKSolverComponent 自体の有効/無効。

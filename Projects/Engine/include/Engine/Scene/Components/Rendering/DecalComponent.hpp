@@ -16,6 +16,7 @@
 
 namespace fbzz::scene {
 
+/// @brief デカール投影コンポーネント。
 struct DecalComponent {
     bool enabled = true; ///< このデカールをビューの描画抽出対象に含める。
     uint64_t lastExtractionFrame = UINT64_MAX; ///< 最後に age を更新したリソースフレームの番号。未抽出は UINT64_MAX。
@@ -134,8 +135,8 @@ struct DecalComponent {
         r.Section("Material");
         SpecField(r, "materialPath", materialPath,
             FieldSpec{}.Label("Material (.mat)").Files(".mat")
-                .Tip("render_path = \"decal\" の .mat だけが使えます。\n"
-                     "空欄のときは下のテクスチャと色で組み込みシェーダーが描きます。"));
+                .Tip("Only a .mat with render_path = \"decal\" can be used.\n"
+                     "When empty, the built-in shader draws it with the texture and color below."));
 
         // .mat 指定時は組み込みの値が渡らない。Inspector はこの先 (Textures から Normal Strength まで) を灰色にする。
         // 拡張子は Editor の widgets::kTextureAssetFilter と同じ並びにすること (ReflectedInspectorParityTests が突き合わせる)。
@@ -156,13 +157,13 @@ struct DecalComponent {
         r.Section("Angle Fade");
         SpecField(r, "angleFadeStrength", angleFadeStrength,
             FieldSpec{}.Label("Angle Fade").Gauge(0.0f, 1.0f)
-                .Tip("受け面が投影軸から傾くほどデカールを薄くします (0 で無効)。\n"
-                     "OBB 投影は斜めな面へ当てるとテクスチャが引き伸ばされ、長い筋になります。\n"
-                     "着弾痕や血痕が壁と床の角をまたいだ瞬間に「伸びた汚れ」として露見する、\n"
-                     "デカールで最も目立つ破綻がこれです。"));
+                .Tip("Fades the decal the more the receiving surface tilts away from the projection axis (0 = disabled).\n"
+                     "OBB projection onto a slanted surface stretches the texture into long streaks.\n"
+                     "This is the most conspicuous decal artifact: bullet marks and blood stains show up as \"stretched smears\"\n"
+                     "the moment they cross the corner of a wall and floor."));
         SpecField(r, "angleFadeDegrees", angleFadeDegrees,
             FieldSpec{}.Label("Fade Limit (deg)").Gauge(0.0f, 89.0f).Format("%.0f\xc2\xb0")
-                .Tip("これ以上寝た面ではデカールが完全に消えます。"));
+                .Tip("On surfaces lying flatter than this, the decal vanishes completely."));
 
         r.Section("Emissive");
         r.Field("emissiveR",       emissiveColor[0]);
@@ -177,13 +178,13 @@ struct DecalComponent {
                 .Format(lifetime < 0.0f ? "Permanent" : "%.1f s"));
         SpecField(r, "fadeTime", fadeTime,
             FieldSpec{}.Label("Fade Time (s)").Step(0.05f).Range(0.0f, 60.0f)
-                .Tip("消える前のフェード時間。Lifetime が Permanent のときは効きません。"));
+                .Tip("Fade time before it disappears. Has no effect when Lifetime is Permanent."));
         SpecField(r, "fadeInTime", fadeInTime,
             FieldSpec{}.Label("Fade In (s)").Step(0.05f).Range(0.0f, 60.0f)
                 .Format(fadeInTime <= 0.0f ? "Instant" : "%.2f s")
-                .Tip("出現時に濃くなっていく時間。0 でいきなり全濃度 (従来の挙動)。\n"
-                     "血だまりが広がる・焦げが焼き付く、といった «痕が付く» 過程を作ります。\n"
-                     "Permanent なデカールでも効きます。"));
+                .Tip("Time over which it darkens on appearance. 0 jumps straight to full density (old behavior).\n"
+                     "Creates the process of a 'mark being made', such as a pool of blood spreading or scorching burning in.\n"
+                     "Also works on Permanent decals."));
         // 経過時間は DecalPass が進める値で、編集は止める。
         SpecField(r, "age", age, FieldSpec{}.Label("Age (s)").Decimals(2).Unit(" s").Disabled());
 
@@ -191,32 +192,32 @@ struct DecalComponent {
         SpecField(r, "frameCount", frameCount,
             FieldSpec{}.Label("Frame Count").Step(1.0f).Range(0.0f, 4096.0f)
                 .Format(frameCount > 1 ? "%d" : "Off")
-                .Tip("アトラスに詰めたコマ数。0 または 1 で無効 (UV は素通し)。\n"
-                     "焦げの広がり・血の乾き・亀裂の進行をテクスチャだけで作れます。\n"
-                     "コマの境界はバイリニアが隣を拾うので、各コマの周囲に余白を作ってください。"));
+                .Tip("Number of frames packed into the atlas. 0 or 1 disables it (UV passes through).\n"
+                     "Spreading scorch, drying blood, and progressing cracks can be made with textures alone.\n"
+                     "Bilinear filtering picks up the neighboring frame at frame borders, so leave a margin around each frame."));
         // コマ送りが有効 (2 コマ以上) のときだけ、残りの行を出す。
         const bool flipbook = frameCount > 1;
         SpecField(r, "framesPerRow", framesPerRow,
             FieldSpec{}.Label("Frames Per Row").Step(1.0f).Range(1.0f, static_cast<float>(std::max(frameCount, 1)))
                 .VisibleIf(flipbook)
-                .Tip("横方向のコマ数。縦の段数は Frame Count から切り上げで決まります。"));
+                .Tip("Number of frames horizontally. The number of rows is the Frame Count rounded up."));
         SpecField(r, "frameRate", frameRate,
             FieldSpec{}.Label("Frame Rate").Step(0.5f).Range(0.0f, 240.0f)
                 .Format(frameRate > 0.0f ? "%.1f fps" : "Fit lifetime")
                 .VisibleIf(flipbook)
-                .Tip("0 なら Lifetime いっぱいで 1 周します (Permanent では進みません)。\n"
-                     ">0 なら秒あたりのコマ数。"));
+                .Tip("At 0 it plays one loop over the full Lifetime (it does not advance for Permanent).\n"
+                     "If > 0, frames per second."));
         SpecField(r, "frameLoop", frameLoop,
             FieldSpec{}.Label("Frame Loop").VisibleIf(flipbook)
-                .Tip("OFF: 最後のコマで止まる (焦げ・傷が «進んで残る»)\n"
-                     "ON : 先頭へ戻って繰り返す (電気の走る痕)"));
+                .Tip("OFF: Stops at the last frame (scorches and scratches 'progress and remain')\n"
+                     "ON : Returns to the first frame and repeats (marks of running electricity)"));
 
         r.Section("Sorting");
         SpecField(r, "sortOrder", sortOrder,
             FieldSpec{}.Label("Sort Order").Step(1.0f).Range(-1024.0f, 1024.0f)
-                .Tip("小さいほど先に描く = 後ろになります。\n"
-                     "デカールは深度を書かないので、合成する順番だけが重なりの前後を決めます。\n"
-                     "同じ値のデカールは Hierarchy の並び順のままです。"));
+                .Tip("Smaller values are drawn earlier = end up behind.\n"
+                     "Decals do not write depth, so only the compositing order decides which is in front.\n"
+                     "Decals with the same value keep the Hierarchy order."));
 
         r.Section("Receiver Layer Mask");
         // IReflector は uint32_t 非対応のため int 経由でシリアライズする。

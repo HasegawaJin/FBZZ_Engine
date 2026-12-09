@@ -71,9 +71,11 @@ ManagedBridgeStatus ManagedJointTransfers::Begin(Scene& scene, GameObject& targe
 ManagedBridgeStatus ManagedJointTransfers::Run(Scene& scene, GameObject& target, const ManagedBridgeRequest& request,
     ManagedServiceResult& result, Resolver resolver, void* context, bool fixed)
 {
+    // 呼び出しの範囲と入力の大きさを検査する。
     if (!IsTransferScopeAllowed(request, fixed) || request.flags || !request.input || request.inputBytes < 8) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
+    // 先頭 8 バイトの転送トークンから記録を引き、呼び出し元と対象が一致することを確かめる。
     uint64_t token = 0;
     std::memcpy(&token, request.input, 8);
     const auto found = m_impl->records.find(token);
@@ -85,11 +87,13 @@ ManagedBridgeStatus ManagedJointTransfers::Run(Scene& scene, GameObject& target,
         || record.scene != scene.GetRenderSceneGeneration() || record.entity != target.GetID()) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
+    // 対象の JointComponent を確かめる。
     auto* row = target.GetComponent<JointComponent>();
     if (!row || ManagedObjectControls::IsPendingComponentRemoval(target, static_cast<uint32_t>(ManagedNativeComponentKind::JOINT)) || scene.GetComponentLifetime<JointComponent>(target.GetID()) != record.birth) {
         m_impl->records.erase(found);
         return ManagedBridgeStatus::NOT_FOUND;
     }
+    // CANCEL_CHAIN: 記録を破棄する。
     if (request.index == SelectorNumber(JointSelector::CANCEL_CHAIN)) {
         if (request.inputBytes != 8) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -98,6 +102,7 @@ ManagedBridgeStatus ManagedJointTransfers::Run(Scene& scene, GameObject& target,
         result = {};
         return ManagedBridgeStatus::OK;
     }
+    // SEND_CHAIN_CHUNK: 鎖に使う対象をチャンク単位で記録へ追加する。
     if (request.index == SelectorNumber(JointSelector::SEND_CHAIN_CHUNK)) {
         uint64_t offset = 0;
         uint32_t count = 0, reserved = 0;
@@ -129,6 +134,7 @@ ManagedBridgeStatus ManagedJointTransfers::Run(Scene& scene, GameObject& target,
         result.integer = static_cast<int64_t>(record.targets.size());
         return ManagedBridgeStatus::OK;
     }
+    // COMMIT_CHAIN: 集めた対象から鎖を組み、検証できたときだけ Component へ反映する。
     if (request.index != SelectorNumber(JointSelector::COMMIT_CHAIN) || request.inputBytes != 8 || record.targets.size() != record.expected || !resolver) {
         m_impl->records.erase(found);
         return ManagedBridgeStatus::INVALID_ARGUMENT;

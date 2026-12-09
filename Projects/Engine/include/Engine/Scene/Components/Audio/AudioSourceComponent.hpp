@@ -89,14 +89,14 @@ struct AudioSourceComponent {
 
     /// @note 前フレームのワールド座標と、それが有効かどうか。Doppler の相対速度に使う。
     /// @note 物理の速度を見ないのは、音源が RigidBody を持たない飾りであることが多いため。
-    math::Vector3 m_previousPosition{};
+    math::Vector3 m_previousPosition{}; ///< 前フレームのワールド座標 [m]。
     bool          m_hasPreviousPosition = false; ///< m_previousPosition が有効か。
 
     /// @note 手続き生成クリップを主 voice として鳴らす要求。clipPath より優先する。
     /// @note 参照カウントを 1 つ持った状態で積まれ、AudioSystem が再生後に手放す。
     /// @note PCM の実体は AudioManager が抱え、誰も参照しなくなった瞬間に解放される。
     /// @note 積んでから鳴るまでの 1 フレームで解放されないよう、要求自身が参照を握る。
-    uint32_t    m_pendingClipId = 0;
+    uint32_t    m_pendingClipId = 0; ///< 鳴らす手続き生成クリップの ID。0 なら要求なし。
 
     /// @note 主 voice に重ねて 1 度だけ鳴らす要求。
     struct OneShotRequest {
@@ -136,7 +136,7 @@ struct AudioSourceComponent {
         r.BeginField("busName", "busName");
         r.SetFieldHint(IReflector::FieldHint::AudioBus);
         r.Field("busName", busName);
-        r.Tooltip("出力先ミキサーバス (Project Settings > Audio で定義)");
+        r.Tooltip("Output mixer bus (defined in Project Settings > Audio)");
         r.EndField();
         r.FloatRange("spatialBlend", spatialBlend, 0.0f, 1.0f);
         r.FloatRange("minDistance", minDistance, 0.0f, 100000.0f);
@@ -144,16 +144,16 @@ struct AudioSourceComponent {
         r.FloatRange("rolloffFactor", rolloffFactor, 0.01f, 8.0f);
         r.BeginField("airAbsorption", "airAbsorption");
         r.FloatRange("airAbsorption", airAbsorption, 0.0f, 1.0f);
-        r.Tooltip("遠ざかるほど高域を吸わせる量 (0 で無加工)");
+        r.Tooltip("How much high frequency is absorbed with distance (0 = unprocessed)");
         r.EndField();
         r.BeginField("dopplerLevel", "dopplerLevel");
         r.FloatRange("dopplerLevel", dopplerLevel, 0.0f, 1.0f);
-        r.Tooltip("相対速度によるピッチ変化 (0 で無効、1 で物理どおり)");
+        r.Tooltip("Pitch shift from relative velocity (0 = off, 1 = physically accurate)");
         r.EndField();
         r.FloatRange("lowPassCutoff", lowPassCutoff, 0.0f, 1.0f);
         r.BeginField("priority", "priority");
         r.Field("priority", priority);
-        r.Tooltip("同時発音数が上限に達したとき、低い音から畳まれる");
+        r.Tooltip("When the simultaneous voice limit is reached, the quietest voices are dropped first");
         r.EndField();
     }
 };

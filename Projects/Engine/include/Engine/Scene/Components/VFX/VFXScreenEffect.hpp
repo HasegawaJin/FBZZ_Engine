@@ -15,6 +15,7 @@
 
 namespace fbzz::scene {
 
+/// @brief VFX グラフの ScreenEffect ノードが生成する、画面演出の一時的な「上乗せ」成分。
 struct VFXScreenEffect {
     bool enabled = true; ///< この演出の有効な成分をビューのポストプロセス設定に加える。
 

@@ -349,6 +349,8 @@ bool ArrayFromToml(const toml::node& node, std::string& bytes)
 
 inline bool ReadSavedField(const toml::node& node, ManagedFieldValue& field)
 {
+    // 値の種類ごとに、保存された値を Managed 側のフィールドへ読み戻す。型や範囲が合わなければ失敗にする。
+    // 保存された値の種類ごとに、型を検査して値を読む。
     switch (field.value.valueKind) {
     case ManagedValueKind::FLOAT:
         return FloatFromToml(node, field.value.x);
@@ -368,6 +370,7 @@ inline bool ReadSavedField(const toml::node& node, ManagedFieldValue& field)
         field.value.integer = *value ? 1 : 0;
         return true;
     }
+    // 文字列・アセット参照・GameObject は、文字列として読む。
     case ManagedValueKind::STRING:
     case ManagedValueKind::ASSET_REFERENCE:
     case ManagedValueKind::GAME_OBJECT: {
@@ -397,6 +400,7 @@ inline bool ReadSavedField(const toml::node& node, ManagedFieldValue& field)
             && FloatFromToml((*values)[1], field.value.y) && FloatFromToml((*values)[2], field.value.z)
             && FloatFromToml((*values)[3], field.value.w);
     }
+    // 構造体は、名前付きのフィールドへ分けて再帰的に読む。
     case ManagedValueKind::STRUCTURED: {
         const auto* table = node.as_table();
         if (!table) {
@@ -435,6 +439,8 @@ inline bool ReadSavedField(const toml::node& node, ManagedFieldValue& field)
         field.text = std::move(value.json);
         return true;
     }
+    // 配列は、要素の種類ごとの読み出しへ回す。
+    // 配列は、要素の種類ごとに読む。
     case ManagedValueKind::FLOAT_ARRAY:
         return ArrayFromToml<float>(node, field.text);
     case ManagedValueKind::INT_ARRAY:

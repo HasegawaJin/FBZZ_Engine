@@ -79,11 +79,16 @@ struct JointComponent {
     bool  connected = false; ///< 実際に物理へ張れているか。相手が見つからない・剛体が無いときは false。
     float resolvedDistance = 0.0f; ///< autoDistance で採った実効距離。Inspector が «結局いくつで張ったか» を出す。
 
+    /// @brief 既定の状態で作る。
     JointComponent() = default;
+    /// @brief 破棄する。
     ~JointComponent() = default;
     /// @note 複製 (Copy Component / GameObject の複製) でハンドルを引き継ぐと、同じスロットを
     /// @note 2 つのコンポーネントが指し、片方を消すともう片方の関節が黙って消える。
     JointComponent(const JointComponent& o) { CopyAuthoredFrom(o); }
+    /// @brief 設定値をコピーする。関節のハンドルは引き継がない。
+    /// @param[in] o コピー元。
+    /// @return 自身への参照。
     JointComponent& operator=(const JointComponent& o)
     {
         if (this != &o) {
@@ -91,7 +96,9 @@ struct JointComponent {
         }
         return *this;
     }
+    /// @brief 別のオブジェクトの内容を引き取る。
     JointComponent(JointComponent&&)            = default;
+    /// @brief 別のオブジェクトの内容を引き取り、現在の内容を捨てる。
     JointComponent& operator=(JointComponent&&) = default;
 
     /// @brief コンポーネントの表示名を返す。
@@ -135,7 +142,7 @@ struct JointComponent {
         r.RefField("connectedBody", connectedBody, "RigidBodyComponent");
         r.EndField();
         r.FieldIf("connectToParent", connectToParent, pair,
-                  "空のとき祖先をたどって最初の剛体を相手にする");
+                  "When empty, walks up the ancestors and uses the first rigid body as the partner");
 
         r.BeginField("chainBodies", "chainBodies");
         r.SetFieldVisible(chain);
@@ -144,7 +151,7 @@ struct JointComponent {
         r.FieldIf("solverIterations", solverIterations, chain);
 
         r.FieldIf("autoDistance", autoDistance, UsesDistance(),
-                  "張った瞬間の間隔を距離にする");
+                  "Uses the spacing at the moment of connection as the distance");
         r.FieldIf("distance", distance, UsesDistance());
         r.FieldIf("spring", spring, type == JointType::Spring);
         r.FieldIf("damping", damping, type == JointType::Spring);
@@ -164,6 +171,8 @@ struct JointComponent {
     /// @}
 
 private:
+    /// @brief 保存対象の設定値だけをコピーする。実行時のハンドルは引き継がない。
+    /// @param[in] o コピー元。
     void CopyAuthoredFrom(const JointComponent& o)
     {
         enabled          = o.enabled;

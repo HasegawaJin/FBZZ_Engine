@@ -22,16 +22,26 @@ namespace fbzz::scene {
 
 struct DirectLightmapRuntime;
 
+/// @brief メッシュを描画する Component。メッシュと有効状態の参照を持ち、描画側が参照する。
 struct MeshRenderer {
     __declspec(property(get=GetMesh, put=SetMesh)) renderer::Mesh* mesh; ///< 現在使うメッシュへの非所有参照。
     __declspec(property(get=IsEnabled, put=SetEnabled)) bool enabled; ///< このレンダラーを描画に使うか。
+    /// @brief 現在使うメッシュを返す。
     renderer::Mesh* GetMesh() const { return m_binding.mesh; }
+    /// @brief 描画が有効か返す。
     bool IsEnabled() const { return m_binding.enabled; }
+    /// @brief メッシュを差し替える。観測済みで値が変わるなら影の境界の版を進める。
+    /// @param[in] value 新しいメッシュ。
+    /// @return 設定後のメッシュ。
     renderer::Mesh* SetMesh(renderer::Mesh* value) { return m_binding.Assign(m_binding.mesh, value); }
+    /// @brief 描画の有効状態を設定する。観測済みで値が変わるなら影の境界の版を進める。
+    /// @param[in] value 有効にするなら true。
+    /// @return 設定後の値。
     bool SetEnabled(bool value) { return m_binding.Assign(m_binding.enabled, value); }
 
     /// @note このレンダラーのメッシュ参照と有効状態を影の境界に使った後は変更を通知する。
     void ObserveShadowBounds() { m_binding.observed = true; }
+    /// @brief 影の境界に使うメッシュ参照と有効状態の変更の版を返す。
     [[nodiscard]] static FBZZ_ENGINE_API uint64_t ShadowBindingRevision();
     bool lodVisible = true; ///< LODSystem 専用のランタイム可視性。enabled と分離してユーザー設定を保持する。
     /// @note LOD クロスフェード中のディザしきい値。LODSystem が毎フレーム書き、
@@ -61,7 +71,7 @@ struct MeshRenderer {
     /// @note エンジンフレームが変わったときだけ snapshot を prev へ送る。
     math::Matrix4 prevWorldMatrix     = math::Matrix4::Identity(); ///< 今フレームが「前」として使う値
     math::Matrix4 worldMatrixSnapshot = math::Matrix4::Identity(); ///< 次フレームの prevWorldMatrix
-    std::uint64_t prevWorldFrame      = (std::numeric_limits<std::uint64_t>::max)();
+    std::uint64_t prevWorldFrame      = (std::numeric_limits<std::uint64_t>::max)(); ///< prevWorldMatrix を最後に更新したエンジンフレーム番号。未更新は最大値。
 
     /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Mesh Renderer"; }
@@ -79,9 +89,16 @@ struct MeshRenderer {
     }
 
 private:
+    /// @brief 描画の有効状態とメッシュ参照の束。変更を影の境界計算へ知らせる。
     struct Binding {
+        /// @brief 既定の状態で作る。
         Binding() = default;
+        /// @brief 値をコピーする。観測済みの印は引き継がない。
+        /// @param[in] other コピー元。
         Binding(const Binding& other) : mesh(other.mesh), enabled(other.enabled) {}
+        /// @brief 値をコピーする。観測済みの印は引き継がず、変更は版に反映する。
+        /// @param[in] other コピー元。
+        /// @return 自身への参照。
         Binding& operator=(const Binding& other)
         {
             Assign(mesh, other.mesh);
@@ -89,6 +106,10 @@ private:
             return *this;
         }
 
+        /// @brief 値を書き換え、観測済みで値が変わるなら影の境界の版を進める。
+        /// @param[in,out] destination 書き換える値。
+        /// @param[in] value 新しい値。
+        /// @return 書き換え後の値。
         template<typename T>
         T Assign(T& destination, T value)
         {
@@ -103,6 +124,7 @@ private:
         bool enabled = true; ///< このレンダラーを描画に使うか。
         bool observed = false; ///< このレンダラーを影の境界計算に使ったか。
     };
+    /// @brief 影の境界計算へ使われた描画の変更を知らせる版番号を進める。
     static FBZZ_ENGINE_API void AdvanceShadowBindingRevision();
     Binding m_binding; ///< 描画の有効状態とメッシュ参照。
 };

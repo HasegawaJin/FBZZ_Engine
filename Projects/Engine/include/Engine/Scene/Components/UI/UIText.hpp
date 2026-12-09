@@ -124,27 +124,27 @@ struct UIText {
         alignInt = (alignInt < 0 || alignInt > 2) ? 0 : alignInt;
         align = static_cast<TextAlign>(alignInt);
         r.Field("fontPath",      fontPath);
-        r.Tooltip(".ttf / .ttc / .otf を直接指定するか、静的アトラスのベースパス "
-                  "(拡張子なし) を指定します。空欄ではプロジェクトの既定フォントを使用します");
+        r.Tooltip("Specify a .ttf / .ttc / .otf directly, or the base path of a static atlas "
+                  "(without extension). When empty, the project's default font is used");
         r.Field("materialPath",  materialPath);
-        r.Tooltip("UI マテリアル (.mat)。空欄で組み込みのテキスト描画。"
-                  "render_path = \"ui\" のものだけが使えます");
+        r.Tooltip("UI material (.mat). Empty uses the built-in text rendering."
+                  "Only a material with render_path = \"ui\" can be used");
         r.FloatRange("maxWidth", maxWidth, 0.0f, 4096.0f);
-        r.Tooltip("この幅 (Canvas px) で折り返します。0 で折り返さない。"
-                  "指定するとこの幅が矩形の幅になり、align はその中での行揃えになります");
+        r.Tooltip("Wraps at this width (Canvas px). 0 disables wrapping."
+                  "When specified, this width becomes the rectangle width, and align is the line alignment within it");
         r.FloatRange("maxHeight", maxHeight, 0.0f, 4096.0f);
-        r.Tooltip("箱の高さ (Canvas px)。0 で行の束の高さがそのまま矩形になります。"
-                  "縦揃え・省略・自動縮小はこの高さを基準にします");
+        r.Tooltip("Box height (Canvas px). At 0 the height of the line block becomes the rectangle as is."
+                  "Vertical alignment, truncation, and auto-shrink are based on this height");
 
         r.Group("Layout");
         r.FloatRange("lineSpacing", lineSpacing, 0.1f, 4.0f);
-        r.Tooltip("行送りの倍率。1 で fontSize ぶん");
+        r.Tooltip("Line spacing multiplier. 1 equals fontSize");
         static constexpr const char* kVAlignLabels[] = { "Top", "Middle", "Bottom" };
         int vAlignInt = static_cast<int>(verticalAlign);
         r.Enum("verticalAlign", vAlignInt, kVAlignLabels);
         vAlignInt = (vAlignInt < 0 || vAlignInt > 2) ? 0 : vAlignInt;
         verticalAlign = static_cast<TextVerticalAlign>(vAlignInt);
-        r.Tooltip("maxHeight を指定したときだけ効きます");
+        r.Tooltip("Takes effect only when maxHeight is specified");
         static constexpr const char* kOverflowLabels[] = { "Overflow", "Truncate", "Ellipsis" };
         int overflowInt = static_cast<int>(overflow);
         r.Enum("overflow", overflowInt, kOverflowLabels);
@@ -153,19 +153,19 @@ struct UIText {
 
         r.Group("Fitting");
         r.Field("autoSize", autoSize);
-        r.Tooltip("maxWidth / maxHeight に収まる範囲でいちばん大きい文字サイズを選びます");
-        r.FieldIf("autoSizeMin", autoSizeMin, autoSize, "これ以上は縮めません");
+        r.Tooltip("Chooses the largest font size that fits within maxWidth / maxHeight");
+        r.FieldIf("autoSizeMin", autoSizeMin, autoSize, "Will not shrink below this");
         r.FieldIf("autoSizeMax", autoSizeMax, autoSize,
-                  "上限。0 で fontSize を上限にします (縮むだけ)");
+                  "Upper limit. 0 uses fontSize as the limit (it can only shrink)");
         r.Readonly("resolvedFontSize", resolvedFontSize);
 
         r.Group("Rich Text");
         r.Field("richText", richText);
         r.Tooltip("<color=#RRGGBB> </color> / <alpha=#AA> / <size=32> </size> / "
-                  "<b> </b> / <i> </i> / <br> を解釈します");
+                  "<b> </b> / <i> </i> / <br> are interpreted");
         r.Field("visibleCharacters", visibleCharacters);
-        r.Tooltip("先頭から何文字まで描くか。-1 で全部。"
-                  "1 文字ずつ出す演出はこの値を進めます (タグは数えません)");
+        r.Tooltip("How many characters from the start to draw. -1 draws all."
+                  "For a typewriter effect, advance this value (tags are not counted)");
     }
 };
 

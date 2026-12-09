@@ -78,18 +78,38 @@ struct ControlPointSourceView {
 /// @param[in] component 記述するコンポーネント。
 /// @return rows は参照指定のときだけ埋まる。
 [[nodiscard]] FBZZ_ENGINE_API ControlPointSourceView DescribeControlPointSource(const WaterComponent& component);
+/// @brief スプラインの点の持ち方を記述する。
+/// @param[in] component 記述するコンポーネント。
 [[nodiscard]] FBZZ_ENGINE_API ControlPointSourceView DescribeControlPointSource(const SplineComponent& component);
+/// @brief ライン描画の点の持ち方を記述する。
+/// @param[in] component 記述するコンポーネント。
 [[nodiscard]] FBZZ_ENGINE_API ControlPointSourceView DescribeControlPointSource(const LineRendererComponent& component);
+/// @brief ナビメッシュ巡回の点の持ち方を記述する。
+/// @param[in] component 記述するコンポーネント。
 [[nodiscard]] FBZZ_ENGINE_API ControlPointSourceView DescribeControlPointSource(const NavMeshPatrolComponent& component);
+/// @brief ナビメッシュのオフメッシュリンクの点の持ち方を記述する。
+/// @param[in] component 記述するコンポーネント。
 [[nodiscard]] FBZZ_ENGINE_API ControlPointSourceView DescribeControlPointSource(const NavMeshOffMeshLinkComponent& component);
+/// @brief LOD グループの点の持ち方を記述する。
+/// @param[in] component 記述するコンポーネント。
 [[nodiscard]] FBZZ_ENGINE_API ControlPointSourceView DescribeControlPointSource(const LODGroupComponent& component);
 
 /// @brief 入力元モードだけが要る呼び出し向けの短縮。参照行は作らない。
 [[nodiscard]] FBZZ_ENGINE_API ControlPointSourceTraits ControlPointTraitsOf(const WaterComponent& component);
+/// @brief スプラインの入力元モードを返す。参照行は作らない。
+/// @param[in] component 対象のコンポーネント。
 [[nodiscard]] FBZZ_ENGINE_API ControlPointSourceTraits ControlPointTraitsOf(const SplineComponent& component);
+/// @brief ライン描画の入力元モードを返す。参照行は作らない。
+/// @param[in] component 対象のコンポーネント。
 [[nodiscard]] FBZZ_ENGINE_API ControlPointSourceTraits ControlPointTraitsOf(const LineRendererComponent& component);
+/// @brief ナビメッシュ巡回の入力元モードを返す。参照行は作らない。
+/// @param[in] component 対象のコンポーネント。
 [[nodiscard]] FBZZ_ENGINE_API ControlPointSourceTraits ControlPointTraitsOf(const NavMeshPatrolComponent& component);
+/// @brief オフメッシュリンクの入力元モードを返す。参照行は作らない。
+/// @param[in] component 対象のコンポーネント。
 [[nodiscard]] FBZZ_ENGINE_API ControlPointSourceTraits ControlPointTraitsOf(const NavMeshOffMeshLinkComponent& component);
+/// @brief LOD グループの入力元モードを返す。参照行は作らない。
+/// @param[in] component 対象のコンポーネント。
 [[nodiscard]] FBZZ_ENGINE_API ControlPointSourceTraits ControlPointTraitsOf(const LODGroupComponent& component);
 
 /// @brief 点列の座標がどの空間か。
@@ -135,10 +155,25 @@ struct OwnerControlPointList {
 /// @return 失敗は valid=false。points は空。
 [[nodiscard]] FBZZ_ENGINE_API OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
     WaterComponent& component, ControlPointResolveIntent intent);
+/// @brief スプラインの点を解決する。契約は水面の ResolveOwnerControlPoints と同じ。
+/// @param[in,out] scene 所有者と参照先を探す Scene。
+/// @param[in] ownerId 点を持つ GameObject。
+/// @param[in,out] component 解決するコンポーネント。
+/// @param[in] intent 読み取り境界。
 [[nodiscard]] FBZZ_ENGINE_API OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
     SplineComponent& component, ControlPointResolveIntent intent);
+/// @brief ライン描画の点を解決する。契約は水面の ResolveOwnerControlPoints と同じ。
+/// @param[in,out] scene 所有者と参照先を探す Scene。
+/// @param[in] ownerId 点を持つ GameObject。
+/// @param[in,out] component 解決するコンポーネント。
+/// @param[in] intent 読み取り境界。
 [[nodiscard]] FBZZ_ENGINE_API OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
     LineRendererComponent& component, ControlPointResolveIntent intent);
+/// @brief ナビメッシュ巡回の点を解決する。契約は水面の ResolveOwnerControlPoints と同じ。
+/// @param[in,out] scene 所有者と参照先を探す Scene。
+/// @param[in] ownerId 点を持つ GameObject。
+/// @param[in] component 解決するコンポーネント。
+/// @param[in] intent 読み取り境界。
 [[nodiscard]] FBZZ_ENGINE_API OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
     const NavMeshPatrolComponent& component, ControlPointResolveIntent intent);
 

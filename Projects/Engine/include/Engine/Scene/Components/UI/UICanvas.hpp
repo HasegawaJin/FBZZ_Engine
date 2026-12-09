@@ -30,6 +30,7 @@ enum class UICanvasDepthMode {
     ALWAYS_ON_TOP = 1 ///< @note 3D 空間の位置・大きさを保ったままメッシュの手前へ描く。
 };
 
+/// @brief ランタイム UI の座標空間設定コンポーネント。
 struct UICanvas {
     float        canvasWidth  = 1920.0f; ///< UI 配置に使うキャンバス座標系の幅。
     float        canvasHeight = 1080.0f; ///< UI 配置に使うキャンバス座標系の高さ。
@@ -105,8 +106,8 @@ struct UICanvas {
         r.FloatRange("matchWidthOrHeight", matchWidthOrHeight, 0.0f, 1.0f);
 
         r.Field("safeArea", safeArea);
-        r.Tooltip("表示を保証したい領域から外す余白 (左, 上, 右, 下 / Canvas px)。"
-                  "Canvas の広さは変えず、直下の子から見た親の矩形だけを内側へ寄せます");
+        r.Tooltip("Margin pulled in from the area that must stay visible (left, top, right, bottom / Canvas px)."
+                  "Does not change the size of the Canvas; only the parent rectangle seen by the direct children is moved inward");
 
         r.Group("World & Camera Space");
         r.FloatRange("worldScale", worldScale, 0.00001f, 1.0f);
@@ -122,12 +123,12 @@ struct UICanvas {
 
         r.Group("Navigation");
         r.Field("navigationEnabled", navigationEnabled);
-        r.Tooltip("方向キー / パッドでフォーカスを移動させます。"
-                  "移動先には UI Navigation コンポーネントが要ります");
+        r.Tooltip("Moves focus with the arrow keys / gamepad."
+                  "The destination needs a UI Navigation component");
         r.FieldIf("navigationRepeatDelay", navigationRepeatDelay, navigationEnabled,
-                  "倒しっぱなしで次へ進むまでの初回待ち (秒)");
+                  "Initial wait (seconds) before advancing to the next while the stick is held");
         r.FieldIf("navigationRepeatInterval", navigationRepeatInterval, navigationEnabled,
-                  "以降の移動間隔 (秒)");
+                  "Movement interval afterwards (seconds)");
     }
 };
 

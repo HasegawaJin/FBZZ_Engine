@@ -16,6 +16,7 @@ namespace fbzz::scene {
 class GameObject;
 class Script;
 
+/// @brief Script から剛体の関節 (ロープ・鎖・ヒンジ等) の距離を読むプロキシ。
 struct ScriptJointProxy {
     Script* script = nullptr; ///< 物理ジョイント操作で実行スコープを照合する、非所有の Script 参照。
 

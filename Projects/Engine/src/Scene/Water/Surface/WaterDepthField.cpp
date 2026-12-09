@@ -288,6 +288,7 @@ bool TrySampleWaterDepthField(const WaterDepthField& field, math::Vector2 worldX
 bool TrySampleWaterDepthField(const WaterDepthField& field, math::Vector2 worldXZ, WaterDepthSample& out,
     WaterDepthAxis axis)
 {
+    // 減衰深度が有効で、深度場の UV へ写せる点だけを扱う。
     if (!std::isfinite(field.attenuationDepth) || field.attenuationDepth <= 0.0f
         || !std::isfinite(field.outsideFadeWidth) || field.outsideFadeWidth <= 0.0f
         || !std::isfinite(field.maximumAttenuationGradient) || field.maximumAttenuationGradient < 0.0f) {
@@ -298,6 +299,7 @@ bool TrySampleWaterDepthField(const WaterDepthField& field, math::Vector2 worldX
         return false;
     }
     const auto [u, v] = uv;
+    // 範囲の外にある点は、はみ出した距離に応じてフェードさせ、フェード幅以上離れたものは対象外にする。
     WaterDepthSample sample;
     const float outsideUvX = u < 0.0f ? -u : (u > 1.0f ? u - 1.0f : 0.0f);
     const float outsideUvZ = v < 0.0f ? -v : (v > 1.0f ? v - 1.0f : 0.0f);
@@ -312,6 +314,7 @@ bool TrySampleWaterDepthField(const WaterDepthField& field, math::Vector2 worldX
         return false;
     }
 
+    // UV を端へ丸め、テクセル中心を基準にした座標へ直して、4 つの近傍テクセルを求める。
     const float clampedU = std::clamp(u, 0.0f, 1.0f);
     const float clampedV = std::clamp(v, 0.0f, 1.0f);
     const float x = clampedU * static_cast<float>(field.width) - 0.5f;
@@ -327,6 +330,7 @@ bool TrySampleWaterDepthField(const WaterDepthField& field, math::Vector2 worldX
     const auto pixel = [&field](int px, int pz) {
         return (static_cast<size_t>(pz) * field.width + static_cast<size_t>(px)) * 4u;
     };
+    // 4 つのテクセルから値を読み、双一次補間で深さと向きを求める。
     const float landFadeDepth = axis == WaterDepthAxis::VERTICAL && field.domain.z > 0.0f && field.domain.w > 0.0f
         ? (std::min)(field.depthRange, std::clamp(0.35f * field.attenuationDepth, 0.25f, 2.0f)) : 0.0f;
     float f00 = 0.0f, f10 = 0.0f, f01 = 0.0f, f11 = 0.0f;
@@ -421,6 +425,7 @@ bool TrySampleWaterTerrainColumn(const WaterDepthField& field, math::Vector2 wor
 
 void PrepareWaterDepthFields(Scene& scene, WaterSurfaceReadView view)
 {
+    // シーンごとのキャッシュを引き、地形情報の入力を集める。
     auto& cache = DepthCacheFor(scene);
     WaterTerrainInfoInputs inputs;
     if (!cache.terrain.TryCollect(scene, inputs)) {
@@ -436,6 +441,7 @@ void PrepareWaterDepthFields(Scene& scene, WaterSurfaceReadView view)
         return;
     }
 
+    // 水のコンポーネントごとに、深度場を作り直すかキャッシュを再利用するかを決める。
     std::unordered_map<std::string, asset::MaterialAsset::AuthoringSnapshotPtr> materials;
     std::unordered_set<uint64_t> liveAtlases;
     for (EntityID id : scene.GetEntities<WaterComponent>()) {
@@ -470,6 +476,7 @@ void PrepareWaterDepthFields(Scene& scene, WaterSurfaceReadView view)
             continue;
         }
 
+        // マテリアルの泡・減衰の設定から、ベイクの解像度と範囲を決める。
         asset::MaterialAsset::AuthoringSnapshotPtr materialSnapshot;
         if (!water->materialPath.empty()) {
             const auto found = materials.find(water->materialPath);
@@ -497,6 +504,7 @@ void PrepareWaterDepthFields(Scene& scene, WaterSurfaceReadView view)
             water->depthField.reset();
             continue;
         }
+        // 生きているアトラスを記録し、署名と減衰深度が前回と同じなら再ベイクしない。
         const auto lifetime = scene.GetComponentLifetime<WaterComponent>(id);
         if (lifetime != 0) {
             liveAtlases.insert(lifetime);
@@ -518,6 +526,7 @@ void PrepareWaterDepthFields(Scene& scene, WaterSurfaceReadView view)
         }
         water->depthField = std::make_shared<const WaterDepthField>(std::move(field));
     }
+    // もう使われないアトラスをキャッシュから捨てる。
     std::erase_if(cache.atlases, [&](const auto& entry) { return !liveAtlases.contains(entry.first); });
 }
 } // namespace fbzz::scene

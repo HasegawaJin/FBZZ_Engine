@@ -9,6 +9,7 @@
 
 namespace fbzz::scene {
 
+/// @brief オブジェクトを遠景 HLOD のベイク対象にするかを指定するコンポーネント。
 struct WorldHlodSourceComponent {
     bool includeHlod = true; ///< このオブジェクトをセルの遠景 HLOD のベイク対象に含める。
     bool farOnlyMesh = false; ///< このメッシュを遠景用の代替形状にし、近景ロードでは非表示にする。
@@ -26,6 +27,7 @@ struct WorldHlodSourceComponent {
     }
 };
 
+/// @brief 手続き生成で選ぶバイオームの範囲と密度を指定するボリューム。
 struct WorldBiomeVolumeComponent {
     bool enabled = true; ///< このバイオーム領域を環境物の手続き生成の選択対象にする。
     std::string biome = "forest"; ///< 生成プロファイルのルールと照合するバイオーム名。
@@ -48,6 +50,7 @@ struct WorldBiomeVolumeComponent {
     }
 };
 
+/// @brief 手続き生成を行う範囲とプロファイルを指定するボリューム。
 struct WorldPcgVolumeComponent {
     bool enabled = true; ///< この領域の設定を手続き生成処理に使用する。
     std::string profilePath; ///< 生成ルールや対象領域の既定値を定義する生成プロファイルへの参照。
@@ -74,6 +77,7 @@ struct WorldPcgVolumeComponent {
     }
 };
 
+/// @brief 手続き生成で作ったオブジェクトに付く、生成元の記録。再生成時に同じ生成物か照合する。
 struct WorldPcgGeneratedComponent {
     std::string volumeId; ///< このオブジェクトを生成した手続き生成領域の識別子。
     std::string ruleKey; ///< このオブジェクトの生成時に適用したプロファイルのルール名。

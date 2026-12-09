@@ -43,6 +43,7 @@ ManagedBridgeStatus RunAudioSourceSettings(GameObject& target, const ManagedBrid
     if (!IsManagedSelectorScopeAllowed(info->scope, false)) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
+    // selector ごとの引数の個数と値の範囲を検査する。
     const auto selector = static_cast<AudioSelector>(request.index);
     size_t expectedValueCount = 1;
     if (read || selector == AudioSelector::SET_PRIORITY || selector == AudioSelector::SET_STREAMING) {
@@ -67,6 +68,7 @@ ManagedBridgeStatus RunAudioSourceSettings(GameObject& target, const ManagedBrid
     if (expectedValueCount != 0 && (values[0] < 0.0f || values[0] > 1.0f || (expectedValueCount == 2 && values[1] < 0.0f))) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
+    // 対象の AudioSourceComponent を確かめ、selector ごとに設定を読み書きする。
     constexpr auto audioSourceKind = static_cast<uint32_t>(ManagedNativeComponentKind::AUDIO_SOURCE);
     if (ManagedObjectControls::IsPendingComponentRemoval(target, audioSourceKind)) {
         return ManagedBridgeStatus::NOT_FOUND;

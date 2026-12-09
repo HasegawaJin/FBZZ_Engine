@@ -21,34 +21,34 @@ struct WaterTerrainInfoAtlas;
 
 /// @brief 水域 UV と world XZ を結ぶ値だけの写像。
 struct WaterDepthWorldMapping {
-    math::Vector3 worldPosition = math::Vector3::ZERO;
-    math::Quaternion worldToLocalRotation = math::Quaternion::Identity();
-    float signedScaleX = 1.0f;
-    float signedScaleZ = 1.0f;
-    float extentX = 1.0f;
-    float extentZ = 1.0f;
+    math::Vector3 worldPosition = math::Vector3::ZERO; ///< 水域原点のワールド位置 [m]。
+    math::Quaternion worldToLocalRotation = math::Quaternion::Identity(); ///< ワールドから水域ローカルへの回転。
+    float signedScaleX = 1.0f; ///< 水域ローカル X 軸の符号付きスケール。負なら反転する。
+    float signedScaleZ = 1.0f; ///< 水域ローカル Z 軸の符号付きスケール。負なら反転する。
+    float extentX = 1.0f; ///< 水域の X 方向の寸法 [ローカル m]。
+    float extentZ = 1.0f; ///< 水域の Z 方向の寸法 [ローカル m]。
 };
 
 /// @brief 4 texel の復号後係数と world XZ 勾配。
 struct WaterDepthSample {
-    float factor = 1.0f;
-    math::Vector2 gradient = math::Vector2::ZERO;
+    float factor = 1.0f; ///< 水深から求めた減衰係数 (0..1)。
+    math::Vector2 gradient = math::Vector2::ZERO; ///< 係数の world XZ 方向の勾配 [1/m]。
 };
 
 enum class WaterDepthAxis { HORIZONTAL, VERTICAL };
 
 /// @brief Scene・Terrain・RHI を参照しない RGBA8 水深 snapshot。
 struct WaterDepthField {
-    uint32_t width = 0;
-    uint32_t height = 0;
-    float depthRange = 0.0f;
-    float attenuationDepth = 0.0f;
+    uint32_t width = 0; ///< テクスチャの幅 [texel]。
+    uint32_t height = 0; ///< テクスチャの高さ [texel]。
+    float depthRange = 0.0f; ///< 水深を符号化した範囲 [world m]。
+    float attenuationDepth = 0.0f; ///< 光の減衰を測る水深 [world m]。
     float outsideFadeWidth = 1.0f; ///< 水域の外はこの距離 [world m] で境界係数から1へ滑らかに戻す。
-    uint64_t signature = 0;
-    float maximumAttenuationGradient = 0.0f;
-    WaterDepthWorldMapping mapping;
-    std::vector<uint8_t> rgba;
-    math::Vector4 domain{};
+    uint64_t signature = 0; ///< 内容の識別用ハッシュ。
+    float maximumAttenuationGradient = 0.0f; ///< 減衰係数の勾配の最大値 [1/m]。
+    WaterDepthWorldMapping mapping; ///< テクスチャと world XZ の写像。
+    std::vector<uint8_t> rgba; ///< RGBA8 の texel 列 (行優先)。
+    math::Vector4 domain{}; ///< 水域の中心と寸法。xy が中心、zw が寸法 (world m)。
 };
 
 /// @brief 地形水深アトラスから、水面の減衰と水深照会に使うスナップショットを構築する。

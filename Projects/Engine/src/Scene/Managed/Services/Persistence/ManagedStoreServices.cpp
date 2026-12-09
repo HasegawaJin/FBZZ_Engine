@@ -69,6 +69,7 @@ ManagedBridgeStatus StoreOperation(const ManagedBridgeRequest& request, int64_t 
     if (request.flags > 1 || !info || transfer) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
+    // 読み取りか書き込みかを属性表と照合し、引数の個数を検査する。
     const bool read = request.flags == 1;
     if (read != (info->access == ManagedSelectorAccess::READ)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -89,9 +90,11 @@ ManagedBridgeStatus StoreOperation(const ManagedBridgeRequest& request, int64_t 
     } else if (integer) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
+    // 対象のストア (Save または Config) を選び、selector ごとに操作する。
     auto& app = core::Application::Get();
     auto& store = request.op == ManagedBridgeOp::SERVICE_CONFIG ? app.GetConfigStore() : app.GetSaveStore();
     switch (selector) {
+    // パス・変更の有無・キーの有無と削除・全消去・ディスクへの保存と読み込み。
     case StoreSelector::GET_PATH:
         out.text = {store.GetPath()};
         break;
@@ -116,6 +119,7 @@ ManagedBridgeStatus StoreOperation(const ManagedBridgeRequest& request, int64_t 
     case StoreSelector::LOAD_FROM_DISK:
         out.integer = store.Load();
         break;
+    // 型ごとの値の読み書き (真偽値・整数・浮動小数・文字列)。
     case StoreSelector::GET_BOOL:
         out.integer = store.GetBool(text[0], integer != 0);
         break;

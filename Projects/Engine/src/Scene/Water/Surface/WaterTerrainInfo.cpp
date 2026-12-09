@@ -428,6 +428,7 @@ bool BakeWaterTerrainAtlasRegion(const WaterTerrainInfoInputs& inputs, const Wat
     if (region.Empty()) {
         return true;
     }
+    // 水面のワールド行列と形状を取り、アトラスの格子点をワールド座標へ写す補助を用意する。
     const auto world = transform.GetWorldMatrix();
     const bool usesGeometry = UsesWaterSurfaceGeometry(water, view);
     const WaterSplineSnapshot* geometry = WaterSurfaceGeometry(water, view);
@@ -438,6 +439,7 @@ bool BakeWaterTerrainAtlasRegion(const WaterTerrainInfoInputs& inputs, const Wat
     };
     const bool validSources = std::all_of(inputs.terrains.begin(), inputs.terrains.end(), ValidWaterTerrainSource);
     using SourceList = std::vector<const WaterTerrainSource*>;
+    // 指定した領域を、与えられた地形ソースだけで焼く関数。
     const auto bake = [&](const TerrainHeightRegion& area, std::span<const WaterTerrainSource* const> sources) {
         for (int z = area.minZ; z <= area.maxZ; ++z) for (int x = area.minX; x <= area.maxX; ++x) {
             const auto point = worldAt(x, z);
@@ -483,6 +485,7 @@ bool BakeWaterTerrainAtlasRegion(const WaterTerrainInfoInputs& inputs, const Wat
         }
         return true;
     };
+    // 地形ソースが 1 つならそのまま焼く。複数なら領域をタイルへ分け、各タイルに重なるソースだけで焼く。
     if (!validSources || inputs.terrains.empty()) {
         return bake(region, {});
     }
@@ -496,6 +499,7 @@ bool BakeWaterTerrainAtlasRegion(const WaterTerrainInfoInputs& inputs, const Wat
     for (const auto& source : inputs.terrains) {
         sources.push_back(&source);
     }
+    // タイルを再帰的に分割する。ソースが重ならないタイルは飛ばす。
     constexpr int TILE_SIZE = 16;
     constexpr size_t MAX_TILE_DEPTH = std::bit_width(MAX_HORIZON_WATER_TERRAIN_RESOLUTION);
     std::array<SourceList, MAX_TILE_DEPTH> candidatesAtDepth;

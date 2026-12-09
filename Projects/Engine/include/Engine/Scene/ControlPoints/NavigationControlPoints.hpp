@@ -32,31 +32,32 @@ enum class NavigationControlPointStatus : std::uint8_t {
 
 /// @brief Scene の個体から切り離した、順序付きの数値巡回経由点。
 struct NavMeshPatrolPointValue {
-    std::uint32_t stableId = 0;
-    math::Vector3 worldPosition = math::Vector3::ZERO;
-    float waitTime = 0.0f;
-    float speed = 0.0f;
+    std::uint32_t stableId = 0; ///< 巡回点の安定 ID。
+    math::Vector3 worldPosition = math::Vector3::ZERO; ///< 巡回点の位置 (ワールド空間 [m])。
+    float waitTime = 0.0f; ///< 到着後に待つ時間 [s]。
+    float speed = 0.0f; ///< この点へ向かう速度 [m/s]。
+    /// @brief 全項目が同じなら等しい。
     bool operator==(const NavMeshPatrolPointValue&) const = default;
 };
 
 /// @brief 一つの読み取り境界向けに全点をまとめて解決した巡回入力。
 struct NavMeshPatrolPointSnapshot {
-    std::vector<NavMeshPatrolPointValue> points;
-    NavigationControlPointStatus status = NavigationControlPointStatus::SUCCESS;
-    ControlPointResolveStatus resolveStatus = ControlPointResolveStatus::SUCCESS;
-    std::uint64_t inputSignature = 0;
-    bool bakeStale = false;
-    bool valid = false;
+    std::vector<NavMeshPatrolPointValue> points; ///< 解決した巡回点。
+    NavigationControlPointStatus status = NavigationControlPointStatus::SUCCESS; ///< アダプターの結果。SUCCESS 以外のとき points は使わない。
+    ControlPointResolveStatus resolveStatus = ControlPointResolveStatus::SUCCESS; ///< 参照の解決結果。
+    std::uint64_t inputSignature = 0; ///< 入力の内容から求めた識別用ハッシュ。ベイクの古さの判定に使う。
+    bool bakeStale = false; ///< 保存済みのベイクが入力と食い違っているか。
+    bool valid = false; ///< スナップショットが利用できるか。
 };
 
 /// @brief Off-Mesh Link のベイク用に採取した数値ワールド端点。
 struct NavMeshOffMeshLinkSnapshot {
-    math::Vector3 startPoint = math::Vector3::ZERO;
-    math::Vector3 endPoint = math::Vector3::ZERO;
-    NavigationControlPointStatus status = NavigationControlPointStatus::SUCCESS;
-    ControlPointResolveStatus resolveStatus = ControlPointResolveStatus::SUCCESS;
-    std::uint64_t inputSignature = 0;
-    bool valid = false;
+    math::Vector3 startPoint = math::Vector3::ZERO; ///< リンクの始点 (ワールド空間 [m])。
+    math::Vector3 endPoint = math::Vector3::ZERO; ///< リンクの終点 (ワールド空間 [m])。
+    NavigationControlPointStatus status = NavigationControlPointStatus::SUCCESS; ///< アダプターの結果。SUCCESS 以外のとき points は使わない。
+    ControlPointResolveStatus resolveStatus = ControlPointResolveStatus::SUCCESS; ///< 参照の解決結果。
+    std::uint64_t inputSignature = 0; ///< 入力の内容から求めた識別用ハッシュ。ベイクの古さの判定に使う。
+    bool valid = false; ///< スナップショットが利用できるか。
 };
 
 /// @brief 選択中のランタイムポリシーにかかわらず、制作時の入力値を解決する。

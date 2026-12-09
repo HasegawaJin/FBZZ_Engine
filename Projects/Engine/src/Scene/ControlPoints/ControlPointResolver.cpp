@@ -270,6 +270,7 @@ bool ResolveControlPointBindings(Scene& scene,
             status = ControlPointResolveStatus::NULL_REFERENCE;
             return false;
         }
+        // 対象のオブジェクトを、参照の ID から引く。世代が古ければ GUID で引き直す。
         GameObject* target = nullptr;
         if (reference.sceneGeneration == sceneGeneration && scene.IsValid(reference.id)) {
             GameObject* cached = scene.GetGameObject(reference.id);
@@ -291,6 +292,7 @@ bool ResolveControlPointBindings(Scene& scene,
         }
         reference.id = target->GetID();
         reference.sceneGeneration = sceneGeneration;
+        // 無効なオブジェクトと、点のマーカーが無いものを拒否する。
         if (!target->activeInHierarchy()) {
             status = ControlPointResolveStatus::INACTIVE_TARGET;
             return false;
@@ -308,6 +310,7 @@ bool ResolveControlPointBindings(Scene& scene,
             return false;
         }
 
+        // 変換が有限であることを確かめ、点のマーカーの寿命を取得する。
         uint64_t targetLifetime = 0;
         if (requireTargetPointMarker) {
             if (!target->GetComponent<TargetPointComponent>()) {
@@ -321,6 +324,7 @@ bool ResolveControlPointBindings(Scene& scene,
             }
         }
 
+        // 位置・姿勢・所有者から見たローカル座標を記録する。
         ResolvedControlPoint point;
         point.stableId = binding.stableId;
         point.targetId = target->GetID();
@@ -334,6 +338,7 @@ bool ResolveControlPointBindings(Scene& scene,
         }
         resolved.push_back(point);
 
+        // 点の内容を署名へ混ぜる。
         HashValue(currentSignature, binding.stableId);
         HashString(currentSignature, reference.guid);
         HashValue(currentSignature, point.targetId.index);

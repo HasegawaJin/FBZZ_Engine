@@ -552,6 +552,7 @@ bool ProcessUIEventsRecursive(GameObject& go,
         }
     }
 
+    // ここから先の widget は、矩形に入ったかどうかを判定してから、種類ごとに反応させる。
     const Rect rect = RectFromTransform(go, resolved);
     const bool hit = mouseInCanvasSpace.x >= rect.pos.x
         && mouseInCanvasSpace.x <= rect.pos.x + rect.size.x
@@ -559,6 +560,7 @@ bool ProcessUIEventsRecursive(GameObject& go,
         && mouseInCanvasSpace.y <= rect.pos.y + rect.size.y;
     const bool canReceive = inputAvailable && !consumed;
 
+    // Slider: 押した瞬間にドラッグを始め、押している間はマウス位置から値を決める。
     if (auto* slider = go.GetComponent<UISlider>()) {
         slider->onValueChanged = false;
         const bool justPressed = mousePressed && !slider->runtimeLastMouse;
@@ -599,6 +601,7 @@ bool ProcessUIEventsRecursive(GameObject& go,
         slider->runtimeLastMouse = mousePressed;
     }
 
+    // Toggle: 押下と解放から、値の切り替えを判定する。
     if (auto* toggle = go.GetComponent<UIToggle>()) {
         toggle->onValueChanged = false;
         const bool justPressed = mousePressed && !toggle->runtimeLastMouse;
@@ -617,6 +620,7 @@ bool ProcessUIEventsRecursive(GameObject& go,
         toggle->runtimeLastMouse = mousePressed;
     }
 
+    // ScrollView: ドラッグとホイールによるスクロール。
     if (auto* scroll = go.GetComponent<UIScrollView>()) {
         scroll->onValueChanged = false;
         const float wheel = ctx.gameplayInput ? input::input_detail::GameInputAccess::MouseScrollDelta()
@@ -637,6 +641,7 @@ bool ProcessUIEventsRecursive(GameObject& go,
         }
     }
 
+    // InputField: フォーカスと文字入力。
     if (auto* field = go.GetComponent<UIInputField>()) {
         field->onValueChanged = false;
         field->onSubmit = false;
@@ -693,6 +698,7 @@ bool ProcessUIEventsRecursive(GameObject& go,
         }
     }
 
+    // UIEventTrigger: ポインターの動きをイベントへ変換する。
     if (auto* trigger = go.GetComponent<UIEventTrigger>()) {
         trigger->pointerEnter = trigger->pointerExit = false;
         trigger->pointerDown = trigger->pointerUp = trigger->pointerClick = false;

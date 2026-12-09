@@ -13,12 +13,13 @@
 
 namespace fbzz::scene {
 
+/// @brief 光源のコンポーネント。種類・色・強さ・影・明滅の設定を持つ。
 struct LightComponent {
     enum class Type { Directional, Point, Spot, Area, Sphere, Tube };
     enum class ShadowMode : std::uint8_t { REALTIME, AUTO_BAKE, CACHED_FAR_CASCADE, STENCIL_VOLUME, CACHED_STATIC };
 
-    Type          type      = Type::Directional;
-    math::Vector3 color     = { 1.0f, 1.0f, 1.0f };
+    Type          type      = Type::Directional; ///< 光源の種類。
+    math::Vector3 color     = { 1.0f, 1.0f, 1.0f }; ///< 光の色 (線形 RGB)。
     /// @note 色を色温度から作る。true のとき color は無視され、colorTemperature が正本になる。
     /// @note 温度で決めた色を Inspector の color 欄へ焼き戻すと温度を動かすたびに
     /// @note オーサリング値が失われるため、どちらが正本かをフラグで分離する。
@@ -36,7 +37,7 @@ struct LightComponent {
     float         range     = 10.0f; ///< Directional 以外。Area では打ち切り距離のみ
     float         innerCone = 15.0f; ///< Spot のみ (degrees)
     float         outerCone = 30.0f; ///< Spot のみ (degrees)
-    bool          enabled   = true;
+    bool          enabled   = true; ///< このライトを使うか。
 
     /// @name 発光体の大きさ
     /// @{
@@ -67,9 +68,9 @@ struct LightComponent {
     /// @note カメラに近い順で、あふれたライトは黙って影を落とさなくなる。sourceRadius は
     /// @note 深度ではなく半影の広さとして効く。
     bool  castShadows    = true; ///< false のとき影を無効化 (shadowStrength=0 と等価)
-    ShadowMode shadowMode = ShadowMode::REALTIME;
+    ShadowMode shadowMode = ShadowMode::REALTIME; ///< 影の更新方法。
     math::Vector3 shadowBakeDayDirection{}; ///< ワールド空間の光線方向。ゼロの場合は Sequence またはライトの初期姿勢から解決する。
-    math::Vector3 shadowBakeEveningDirection{};
+    math::Vector3 shadowBakeEveningDirection{}; ///< 夕方の影を焼くときのワールド空間の光線方向。ゼロなら昼の方向を使う。
     float shadowBias     = 1.0f; ///< 基本バイアスへのスケール係数 (大きいほど Peter Panning が出やすい)
     float shadowStrength = 1.0f; ///< 影の濃さ: 0=影なし, 1=完全な影
     /// @note Directional はカメラ前方の最大距離 [m]。局所ライトは照射範囲の外側で影を描く距離の個別上限 [m]。
@@ -106,7 +107,7 @@ struct LightComponent {
         Noise,     ///< @note value noise。たいまつ・不安定な蛍光灯
         Curve,     ///< @note flickerCurve を 1 周期として繰り返す。作り込んだ放電の形
     };
-    FlickerMode flickerMode = FlickerMode::Off;
+    FlickerMode flickerMode = FlickerMode::Off; ///< 明滅の方式。
     /// @note 倍率の振れ幅。倍率 = 1 - flickerAmplitude * (1 - wave)、wave は [0, 1]。
     /// @note 0 で «常に 1 倍» = 無効、1 で消灯まで振れる。
     /// @note 上へ振ると白飛びの閾値を越えた瞬間から Bloom が別物になり、オーサリングした
@@ -129,8 +130,8 @@ struct LightComponent {
     /// @note System 側の別テーブルで持つと GameObject の破棄と寿命が合わず、使い回した
     /// @note ID で前の値が蘇るためコンポーネント側に持つ。
     float flickerBaseIntensity = 0.0f;
-    float flickerTime          = 0.0f;
-    bool  flickerCaptured      = false;
+    float flickerTime          = 0.0f; ///< 明滅の経過時間 [s]。
+    bool  flickerCaptured      = false; ///< 明滅の基準の強さを取得済みか。
 
     /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Light"; }
@@ -177,7 +178,7 @@ struct LightComponent {
             FieldSpec{}.Label("Height").Step(0.05f).Range(0.01f, 100.0f).Decimals(2).Unit(" m").VisibleIf(isArea));
         SpecField(r, "areaTwoSided", areaTwoSided, FieldSpec{}.Label("Two Sided").VisibleIf(isArea));
         if (isArea) {
-            r.Remark("面の向きは Transform の Forward。板の裏は Two Sided で照らす");
+            r.Remark("The surface faces along the Transform's Forward. The back of the panel is lit with Two Sided");
         }
 
         r.Section("Shadow");
@@ -202,22 +203,22 @@ struct LightComponent {
         SpecField(r, "shadowDistance", shadowDistance,
             FieldSpec{}.Label("Shadow Distance Override").Step(5.0f).Range(0.0f, 2000.0f)
                 .Format(shadowDistance <= 0.0f ? "Render Settings" : "%.1f m")
-                .Tip("カメラ前方への影の最大距離 [m]。正の値は描画設定より優先されます。\n"
-                     "0 にすると描画設定の Shadow Distance を使います。")
+                .Tip("Maximum shadow distance ahead of the camera [m]. A positive value takes precedence over the render settings.\n"
+                     "At 0, the Shadow Distance of the render settings is used.")
                 .VisibleIf(shadowed && isDirectional));
         SpecField(r, "shadowNearPlane", shadowNearPlane,
             FieldSpec{}.Label("Shadow Near Plane").Step(0.01f).Range(0.01f, 10.0f).Decimals(2).Unit(" m")
                 .VisibleIf(shadowed && !isDirectional));
         if (shadowed && !isDirectional) {
             // タイルの取り合いは «置いたのに影が出ない» の唯一の原因なので、この型が何枚使うかをその場で出す。
-            r.Remark(isCube ? "アトラスのタイルは 16 枚。この型は全方位なのでキューブ 6 面 = 6 枚"
-                            : "アトラスのタイルは 16 枚。この型は 1 枚");
-            r.Remark("割り当てはカメラに近い順。あふれた光源は影を落とさない");
+            r.Remark(isCube ? "The atlas has 16 tiles. This type is omnidirectional, so a cube uses 6 faces = 6 tiles"
+                            : "The atlas has 16 tiles. This type uses 1 tile");
+            r.Remark("Assigned in order of closeness to the camera. Lights that overflow cast no shadows");
             if (isArea) {
-                r.Remark("Area は法線方向 75 度ぶんだけ。真横へは影が出ない");
+                r.Remark("Area covers only 75 degrees around the normal. No shadow appears directly sideways");
             }
             if (isTube) {
-                r.Remark("管の長さは影の形に効かない (中心から焼く)。ぼけ幅は Source Radius");
+                r.Remark("The tube length does not affect the shadow shape (baked from the center). The blur width is Source Radius");
             }
         }
 
@@ -238,45 +239,45 @@ struct LightComponent {
         static constexpr const char* kFlickerModeNames[]{ "Off", "Sine", "Noise", "Curve" };
         SpecEnum(r, "flickerMode", flickerMode, std::span<const char* const>(kFlickerModeNames),
             FieldSpec{}.Label("Flicker Mode")
-                .Tip("Off   : 無効 (既定)。intensity はそのまま\n"
-                     "Sine  : 滑らかな脈動。呼吸する光・ボスの目\n"
-                     "Noise : 不規則な揺らぎ。たいまつ・壊れた蛍光灯\n"
-                     "Curve : 下のカーブを 1 周期として繰り返す。放電のような作り込んだ形"));
+                .Tip("Off   : Disabled (default). intensity is used as is\n"
+                     "Sine  : Smooth pulsing. A breathing light, a boss's eye\n"
+                     "Noise : Irregular flicker. Torches, a broken fluorescent lamp\n"
+                     "Curve : Repeats the curve below as one cycle. A crafted shape such as an electrical discharge"));
         const bool flickering = flickerMode != FlickerMode::Off;
         if (!flickering) {
-            r.Remark("intensity は揺れません");
+            r.Remark("intensity does not flicker");
         }
         SpecField(r, "flickerAmplitude", flickerAmplitude,
             FieldSpec{}.Label("Flicker Amplitude").Gauge(0.0f, 1.0f).VisibleIf(flickering)
-                .Tip("揺れの深さ。倍率 = 1 - Amplitude * (1 - 波形)。\n"
-                     "0 で無効 (常に 1 倍)、1 で消灯まで落ちます。\n"
-                     "オーサリングした Intensity は «ピーク» として扱われ、上へは振れません。"));
+                .Tip("Depth of the flicker. Multiplier = 1 - Amplitude * (1 - waveform).\n"
+                     "0 disables it (always 1x); 1 drops all the way to off.\n"
+                     "The authored Intensity is treated as the 'peak' and never swings above it."));
         SpecField(r, "flickerFrequency", flickerFrequency,
             FieldSpec{}.Label("Flicker Frequency").Step(0.05f).Range(0.0f, 60.0f).Decimals(2).Unit(" Hz")
                 .VisibleIf(flickering)
-                .Tip("1 秒あたりの周期数。Curve モードではカーブ 1 周の速さです。"));
+                .Tip("Cycles per second. In Curve mode, the speed of one pass of the curve."));
         SpecField(r, "flickerNoise", flickerNoise,
             FieldSpec{}.Label("Flicker Noise").Gauge(0.0f, 1.0f)
                 .VisibleIf(flickering && flickerMode != FlickerMode::Noise)
-                .Tip("波形へ混ぜるノイズの量。0 で純粋な波形、1 で完全にノイズ。\n"
-                     "きれいな脈動に «不安定さ» を足すのに使います。"));
+                .Tip("Amount of noise mixed into the waveform. 0 is a pure waveform, 1 is pure noise.\n"
+                     "Use it to add 'instability' to a clean pulse."));
         SpecField(r, "flickerPhase", flickerPhase,
             FieldSpec{}.Label("Flicker Phase").Gauge(0.0f, 1.0f).VisibleIf(flickering)
-                .Tip("位相オフセット。同じ設定のライトを並べたとき、揃って光らないようずらします。"));
+                .Tip("Phase offset. Staggers lights with identical settings so they do not glow in unison."));
         {
             // IReflector は uint32_t 非対応のため int 経由で往復させる。
             int seed = static_cast<int>(flickerSeed);
             SpecField(r, "flickerSeed", seed,
                 FieldSpec{}.Label("Flicker Seed").Step(1.0f).Range(0.0f, 65535.0f).VisibleIf(flickering)
-                    .Tip("ノイズ列の種。同じ Seed と同じ Phase なら、何度走らせても同じ揺れになります。\n"
-                         "隣のたいまつと «違う揺れ» にしたいときだけ変えてください。"));
+                    .Tip("Seed of the noise sequence. The same Seed and the same Phase give the same flicker on every run.\n"
+                         "Change it only when you want a flicker 'different from' the neighboring torch."));
             flickerSeed = static_cast<std::uint32_t>(seed < 0 ? 0 : seed);
         }
         // 縦軸は倍率。1 を超えると増幅になるので、上限は 2 まで取る (Range の上限がカーブの縦軸になる)。
         SpecField(r, "flickerCurve", flickerCurve,
             FieldSpec{}.Label("Flicker Curve").Range(0.0f, 2.0f).VisibleIf(flickerMode == FlickerMode::Curve));
         if (flickering) {
-            r.Remark("揺れるのは Play 中だけです (保存値は Intensity のまま)");
+            r.Remark("Flickers only during Play (the saved value stays at Intensity)");
         }
     }
     /// @note Directional / Spot / Area の方向 → Transform::Forward()

@@ -12,11 +12,16 @@
 
 namespace fbzz::scene {
 
+/// @brief Scene と physics::World の同期 System。
 class PhysicsSystem final : public ISystem {
 public:
+    /// @brief スケジューラーで使う名前を返す。
     std::string_view Name()       const override { return "PhysicsSystem"; }
+    /// @brief 実行するフェーズを返す。
     Phase            GetPhase()   const override { return Phase::Physics; }
+    /// @brief 実行モードを返す。
     RunMode          GetRunMode() const override { return RunMode::SimOnly; }
+    /// @brief 読み書きするコンポーネントを宣言する。
     FBZZ_ENGINE_API ComponentAccess  GetAccess()  const override;
     /// @note ctx.fixedDt を使う。固定ステップループは SystemScheduler::RunPhase が担う。
     FBZZ_ENGINE_API void Update(SystemContext& ctx) override;
@@ -34,7 +39,7 @@ private:
     /// @brief 流れの場を配る physics::FlowVolume の枠。
     /// @note コンポーネントではなく System が持つ理由: 場はシーン全体に 1 つで、
     /// @note どの GameObject にも属さない (WaterComponent::volumeHandle は水面 1 枚ごと)。
-    physics::VolumeHandle m_flowVolumeHandle;
+    physics::VolumeHandle m_flowVolumeHandle; ///< 流れの場の枠。Scene 全体で 1 つ。
 };
 
 }

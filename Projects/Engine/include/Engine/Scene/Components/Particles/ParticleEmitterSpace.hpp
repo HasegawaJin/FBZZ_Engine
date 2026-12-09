@@ -14,6 +14,9 @@
 
 namespace fbzz::scene {
 
+/// @brief エミッターのローカル位置をワールド位置へ変換する。
+/// @param[in] transform エミッターの変換。
+/// @param[in] localPoint エミッターローカルの位置 [m]。
 inline math::Vector3 TransformEmitterPoint(const Transform& transform, const math::Vector3& localPoint)
 {
     // Transform::position は親基準のローカル座標なので、子 GO に置くと親の移動が乗らない。
@@ -26,12 +29,18 @@ inline math::Vector3 TransformEmitterPoint(const Transform& transform, const mat
     return transform.worldPosition + transform.worldRotation * scaledLocal;
 }
 
+/// @brief エミッターのローカルのベクトルをワールドのベクトルへ変換する。
+/// @param[in] transform エミッターの変換。
+/// @param[in] localVector エミッターローカルのベクトル。
 inline math::Vector3 TransformEmitterVector(const Transform& transform, const math::Vector3& localVector)
 {
     // 速度は位置ではないため平行移動を含めず、Emitter のワールド回転だけを適用する。
     return transform.worldRotation * localVector;
 }
 
+/// @brief ワールド位置をエミッターのローカル位置へ変換する。
+/// @param[in] transform エミッターの変換。
+/// @param[in] worldPoint ワールド位置 [m]。
 inline math::Vector3 InverseTransformEmitterPoint(const Transform& transform, const math::Vector3& worldPoint)
 {
     const math::Vector3 rotated = transform.worldRotation.Inverse() * (worldPoint - transform.worldPosition);
@@ -42,6 +51,9 @@ inline math::Vector3 InverseTransformEmitterPoint(const Transform& transform, co
     };
 }
 
+/// @brief ワールドのベクトルをエミッターのローカルのベクトルへ変換する。
+/// @param[in] transform エミッターの変換。
+/// @param[in] worldVector ワールドのベクトル。
 inline math::Vector3 InverseTransformEmitterVector(const Transform& transform, const math::Vector3& worldVector)
 {
     return transform.worldRotation.Inverse() * worldVector;

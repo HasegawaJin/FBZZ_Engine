@@ -12,6 +12,7 @@
 
 namespace fbzz::scene {
 
+/// @brief 視界と聴覚で対象を検知するセンサー。
 struct NavMeshSensorComponent {
     float viewDistance = 10.0f; ///< この距離を超えると検知しない [m]
     float viewAngleDeg = 90.0f; ///< 視野角 (左右合計) [deg]。360 で全方位

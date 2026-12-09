@@ -17,6 +17,7 @@ namespace fbzz::asset { struct Model; }
 
 namespace fbzz::scene {
 
+/// @brief ノード 1 つの親基準のローカル姿勢。
 struct AnimatorNodeLocalPose {
     math::Vector3 translation = math::Vector3::ZERO; ///< 親ノードを基準にしたこのノードの平行移動 [m]。
     math::Quaternion rotation = math::Quaternion::Identity(); ///< 親ノードを基準にしたこのノードの回転。
@@ -169,6 +170,7 @@ struct AnimationSlotPlayback {
     /// @}
 };
 
+/// @brief ベースレイヤーの上に重ねる追加レイヤー。名前・重み・合成方式を持つ。
 struct AnimationLayer {
     std::string name = "Layer"; ///< スロットやステート制御 API がこの追加レイヤーを特定する名前。
     float weight = 1.0f; ///< 既に合成したレイヤーへこのレイヤーを重ねる割合。
@@ -230,6 +232,7 @@ enum class RootMotionPoseMode : int {
     Keep  = 1, ///< @note クリップのまま残す。旧実装は抽出オフで除去だけが残り前進成分が消滅したため、DCC そのままの見た目を選べるようにする
 };
 
+/// @brief ルートモーションの抽出と適用の設定。
 struct RootMotionSettings {
     RootMotionMode         mode        = RootMotionMode::ApplyToTransform; ///< ルートモーションを抽出するか、抽出した値をどこへ適用するか。
     RootMotionSource       source      = RootMotionSource::ClipDefined; ///< ルートモーションとして評価するトラックの解決方式。

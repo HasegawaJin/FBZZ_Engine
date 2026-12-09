@@ -10,13 +10,15 @@
 namespace fbzz::scene {
 struct TerrainComponent;
 struct Transform;
+/// @brief 地形の表面を照会した結果。
 struct TerrainSurfaceSample {
-    math::Vector3 position;
-    math::Vector3 normal;
+    math::Vector3 position; ///< 表面の位置 (ワールド空間 [m])。
+    math::Vector3 normal; ///< 表面の単位法線 (ワールド空間)。
 };
+/// @brief 一時的に上書きする地形の高さ 1 つ。
 struct TerrainHeightOverride {
-    std::size_t index;
-    float normalizedHeight;
+    std::size_t index; ///< 高さ格子の頂点の添字 (行優先)。
+    float normalizedHeight; ///< 上書きする正規化した高さ (0..1)。
 };
 /// @return TRS の逆転置による単位法線。非可逆 scale・非有限法線では false、out 未変更。
 /// @see https://pbr-book.org/4ed/Geometry_and_Transformations/Applying_Transformations#Normals PBRT 3.10.3 Normals。

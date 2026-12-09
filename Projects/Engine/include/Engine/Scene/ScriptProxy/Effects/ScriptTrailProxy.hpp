@@ -14,6 +14,7 @@ namespace fbzz::scene {
 
 class Script;
 
+/// @brief Script から TrailComponent を操作するショートハンド。
 struct ScriptTrailProxy {
     Script* script = nullptr; ///< 軌跡操作で実行スコープを照合する、非所有の Script 参照。
 

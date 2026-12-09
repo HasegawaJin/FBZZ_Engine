@@ -8,6 +8,7 @@
 #include <string>
 
 namespace fbzz::scene {
+/// @brief 保存対象のワールドマニフェスト、ストリーミング距離、予算と取得元の選択。
 struct WorldPartitionComponent {
     bool enabled = true; ///< このワールドのセルを距離に応じてストリーミングする。
     std::string manifestPath; ///< セルの範囲と近景・遠景アセットを列挙するマニフェストの参照。

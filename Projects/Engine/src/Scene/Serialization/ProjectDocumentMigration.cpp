@@ -127,7 +127,7 @@ std::optional<DocumentMigrationEntry> MigrateOne(const std::filesystem::path& fi
 
     std::string text;
     if (!util::file_io::ReadText(file, text)) {
-        entry.error = "読み込めません";
+        entry.error = "Cannot read the file.";
         return entry;
     }
     // .meta と .mat は数が多い。旧形式の目印の語を含まないものは TOML として読むまでもない。
@@ -139,7 +139,7 @@ std::optional<DocumentMigrationEntry> MigrateOne(const std::filesystem::path& fi
     }
     toml::parse_result parsed = toml::parse(text);
     if (!parsed) {
-        entry.error = "TOML として読めません: " + std::string(parsed.error().description());
+        entry.error = "Cannot parse as TOML: " + std::string(parsed.error().description());
         return entry;
     }
     toml::table& document = parsed.table();
@@ -152,7 +152,7 @@ std::optional<DocumentMigrationEntry> MigrateOne(const std::filesystem::path& fi
 
     Migrate(document, format);
     if (NeedsMigration(document, format)) {
-        entry.error = "移行後も旧形式のキーが残るため書き込みません";
+        entry.error = "Not written because legacy keys remain after migration.";
         return entry;
     }
     std::ostringstream stream;
@@ -160,11 +160,11 @@ std::optional<DocumentMigrationEntry> MigrateOne(const std::filesystem::path& fi
     const std::string migrated = stream.str();
     // 書く前に読み直す。壊れた文書を保存してしまうと元へ戻せない。
     if (!toml::parse(migrated)) {
-        entry.error = "移行結果が TOML として読めないため書き込みません";
+        entry.error = "Not written because the migrated result cannot be parsed as TOML.";
         return entry;
     }
     if (!util::file_io::WriteTextAtomic(entry.path, migrated)) {
-        entry.error = "書き込めません";
+        entry.error = "Cannot write the file.";
         return entry;
     }
     entry.rewritten = true;
@@ -188,7 +188,7 @@ std::optional<DocumentMigrationEntry> MigrateBinaryTerrain(const std::filesystem
 
     std::vector<std::uint8_t> bytes;
     if (!util::file_io::ReadBinary(file, bytes)) {
-        entry.error = "読み込めません";
+        entry.error = "Cannot read the file.";
         return entry;
     }
     if (!asset::FzTerrainNeedsMigration(bytes)) {
@@ -200,15 +200,15 @@ std::optional<DocumentMigrationEntry> MigrateBinaryTerrain(const std::filesystem
 
     std::vector<std::uint8_t> migrated;
     if (!asset::MigrateFzTerrain(bytes, migrated)) {
-        entry.error = "FZTN v1 として読み切れないため書き込みません";
+        entry.error = "Not written because the data cannot be fully read as FZTN v1.";
         return entry;
     }
     if (asset::FzTerrainNeedsMigration(migrated) || !asset::IsFzTerrainBinary(migrated)) {
-        entry.error = "移行後も旧版のままのため書き込みません";
+        entry.error = "Not written because the data is still the old version after migration.";
         return entry;
     }
     if (!util::file_io::WriteBinaryAtomic(file, migrated.data(), migrated.size())) {
-        entry.error = "書き込めません";
+        entry.error = "Cannot write the file.";
         return entry;
     }
     entry.rewritten = true;
@@ -230,17 +230,17 @@ DocumentMigrationEntry MigrateOldController(const std::filesystem::path& file, b
     const std::filesystem::path sidecar = asset::MetaSidecarFsPath(file);
     const std::filesystem::path targetSidecar = asset::MetaSidecarFsPath(target);
     if (util::file_io::Exists(target) || util::file_io::Exists(targetSidecar)) {
-        entry.error = "移行先 (.animcontroller) が既にあるため改名しません";
+        entry.error = "Not renamed because the destination (.animcontroller) already exists.";
         return entry;
     }
     if (!util::file_io::Rename(file, target)) {
-        entry.error = "改名できません";
+        entry.error = "Cannot rename the file.";
         return entry;
     }
     if (util::file_io::Exists(sidecar) && !util::file_io::Rename(sidecar, targetSidecar)) {
         // GUID を失わないよう、本体も元へ戻す。
         (void)util::file_io::Rename(target, file);
-        entry.error = ".meta を改名できないため元へ戻しました";
+        entry.error = "Reverted because the .meta file cannot be renamed.";
         return entry;
     }
     entry.rewritten = true;

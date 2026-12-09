@@ -18,7 +18,7 @@ namespace fbzz::scene {
 
 /// @note VolumetricCloudComponent — 画面空間レイマーチで描く大域的な雲レイヤー。
 struct VolumetricCloudComponent {
-    bool enabled = true;
+    bool enabled = true; ///< 雲を描くか。
 
     /// @name 雲層
     /// @{
@@ -51,7 +51,7 @@ struct VolumetricCloudComponent {
     /// @note シーンの環境流 (SceneEnvironment) が有効なときは windResponse だけが効き、
     /// @note 向きと速さは環境流から来る。無効なときだけこの 2 つが雲固有の風になる。
     float windSpeed    = 18.0f; ///< 雲の流速 [m/s]
-    math::Vector2 windDirection = { 1.0f, 0.25f };
+    math::Vector2 windDirection = { 1.0f, 0.25f }; ///< 雲が流れる水平の向き (ワールド XZ)。環境流が無効なときだけ使う。
     /// @note 環境流にどれだけ乗るか [0,1]。1 で環境流の速さそのまま、0 で雲が止まる。
     /// @note 倍率ではなく «乗り具合»。雲は高いところに居るので、地表の風と同じ速さで
     /// @note 流れる必然は無い ─ そこを 1 本の数字で決められるようにする。
@@ -85,12 +85,12 @@ struct VolumetricCloudComponent {
     /// @note 雲層の高さまでカメラを上げると視線が雲の内部から始まり、1 ステップ目で透過率が
     /// @note 飽和して画面が真っ白になる。手前を抜くことで内部を通り抜けられる。
     float minDistance  = 0.0f;
-    float fadeDistance = 250.0f;
+    float fadeDistance = 250.0f; ///< 手前から雲を濃くしていく距離の幅 [m]。
     /// @note 水平線ぎわのフェード幅。maxDistance に対する割合 [0,1]。0 で無効。
     /// @note 視線を水平へ倒すと雲層に入る距離が伸び、maxDistance を越えた瞬間に雲が消え、
     /// @note 地平線に沿って硬い切れ目が出るため。
     float horizonFade  = 0.25f;
-    float maxDistance  = 6000.0f;
+    float maxDistance  = 6000.0f; ///< 雲を描く最大距離 [m]。
     /// @}
 
     /// @name 品質 / 負荷
@@ -118,35 +118,35 @@ struct VolumetricCloudComponent {
         // world-to-noise の逆数をワールド寸法 [m] として編集する。
         SpecField(r, "cloudSize", cloudSize,
             FieldSpec{}.Label("Cloud Size").Step(5.0f).Range(50.0f, 100000.0f).Decimals(0).Unit(" m")
-                .Tip("雲塊 1 周期の大きさ。大きいほど雄大な雲になります。\n"
-                     "Shape ノイズはタイラブルな 3D テクスチャなので、\n"
-                     "この距離ごとにまったく同じ雲が並びます。小さくすると\n"
-                     "雲は細かくなりますが、繰り返しが視界内で目立ちます。"));
+                .Tip("Size of one cycle of the cloud mass. Larger values give grander clouds.\n"
+                     "The Shape noise is a tileable 3D texture,\n"
+                     "so the exact same cloud repeats at this distance. Smaller values\n"
+                     "make clouds finer, but the repetition becomes noticeable within view."));
         SpecField(r, "weatherSize", weatherSize,
             FieldSpec{}.Label("Weather Size").Step(25.0f).Range(100.0f, 1000000.0f).Decimals(0).Unit(" m")
-                .Tip("晴れ間と厚い塊が入れ替わる周期。Cloud Size の 5〜10 倍にしてください。\n"
-                     "Shape のタイル周期と十分ずらすことで、同じ雲が格子状に\n"
-                     "並んで見える繰り返しを視覚的に解きます。"));
+                .Tip("Cycle at which clear gaps and thick masses swap. Set it to 5 to 10 times Cloud Size.\n"
+                     "Offsetting it enough from the Shape tile cycle visually breaks up\n"
+                     "the repetition in which the same clouds appear in a grid."));
         SpecField(r, "weatherAmount", weatherAmount,
             FieldSpec{}.Label("Weather Amount").Gauge(0.0f, 1.0f).Decimals(2)
-                .Tip("雲量ムラの強さ。0 で空一面が同じ雲量になり (旧挙動)、\n"
-                     "タイリングがそのまま見えます。上げるほど晴れ間と\n"
-                     "厚い塊の差が大きくなります。"));
+                .Tip("Strength of the coverage variation. At 0 the whole sky has the same coverage (old behavior),\n"
+                     "so the tiling is plainly visible. Raising it increases the difference between\n"
+                     "clear gaps and thick masses."));
         SpecField(r, "detailSize", detailSize,
             FieldSpec{}.Label("Detail Size").Step(1.0f).Range(1.0f, cloudSize).Decimals(0).Unit(" m")
-                .Tip("雲の縁を侵食する細部ノイズの大きさ。Cloud Size より小さくします。"));
+                .Tip("Size of the detail noise that erodes cloud edges. Make it smaller than Cloud Size."));
         SpecField(r, "detailStrength", detailStrength,
             FieldSpec{}.Label("Detail Strength").Gauge(0.0f, 1.0f).Decimals(2)
-                .Tip("高周波ノイズで雲の縁を侵食する量。上げるとちぎれた綿状になります。"));
+                .Tip("Amount by which high-frequency noise erodes cloud edges. Raising it makes clouds ragged and wispy."));
         SpecField(r, "bottomSoftness", bottomSoftness,
             FieldSpec{}.Label("Bottom Softness").Gauge(0.01f, 0.9f).Decimals(2)
-                .Tip("雲底の丸み。小さいほど平らな底になります。"));
+                .Tip("Roundness of the cloud base. Smaller values give a flatter base."));
         SpecField(r, "topSoftness", topSoftness,
             FieldSpec{}.Label("Top Softness").Gauge(0.01f, 0.9f).Decimals(2)
-                .Tip("雲頂の散り方。大きいほど上へふわりと消えます。"));
+                .Tip("How the cloud top disperses. Larger values fade softly upward."));
         SpecField(r, "evolutionSpeed", evolutionSpeed,
             FieldSpec{}.Label("Evolution Speed").Step(0.05f).Range(0.0f, 20.0f)
-                .Tip("流れとは別に、雲の形そのものが変化する速さ。0 で形が固定されます。"));
+                .Tip("Speed at which the cloud shape itself changes, separate from the drift. 0 freezes the shape."));
 
         r.Section("Wind");
         SpecField(r, "windSpeed", windSpeed, FieldSpec{}.Label("Wind Speed").Step(0.5f).Range(0.0f, 300.0f));
@@ -157,81 +157,81 @@ struct VolumetricCloudComponent {
         r.Section("Lighting");
         SpecField(r, "sunIntensity", sunIntensity,
             FieldSpec{}.Label("Sun Intensity").Step(0.05f).Range(0.0f, 20.0f)
-                .Tip("太陽散乱の倍率。雲が暗くて見えないときはまずここを上げます。\n"
-                     "空の明るさ (Sky Renderer の Sky Day Brightness) に対する相対値です。"));
+                .Tip("Multiplier for sun scattering. Raise this first when clouds look too dark.\n"
+                     "Relative to the sky brightness (Sky Day Brightness of the Sky Renderer)."));
         SpecField(r, "extinction", extinction,
             FieldSpec{}.Label("Extinction").Step(0.001f).Range(0.001f, 0.5f).Decimals(4)
-                .Tip("密度 → 消散係数のスケール。上げるほど不透明で締まった雲、\n"
-                     "下げるほど薄く光を通す雲になります。Density と合わせて詰めます。"));
+                .Tip("Scale from density to extinction coefficient. Higher values give opaque, dense clouds,\n"
+                     "lower values give thin clouds that let light through. Tune it together with Density."));
         SpecField(r, "lightAbsorption", lightAbsorption,
             FieldSpec{}.Label("Light Absorption").Step(0.01f).Range(0.0f, 8.0f)
-                .Tip("雲内部のセルフシャドウの濃さ。大きいほど陰影が強く暗い雲になります。"));
+                .Tip("Strength of the self-shadowing inside the cloud. Larger values give stronger shading and darker clouds."));
         SpecField(r, "ambientStrength", ambientStrength,
             FieldSpec{}.Label("Ambient Strength").Step(0.01f).Range(0.0f, 4.0f)
-                .Tip("空から回り込む間接光の強さ。影側が黒く潰れるときに上げます。"));
+                .Tip("Strength of the indirect light wrapping in from the sky. Raise it when the shadow side crushes to black."));
         SpecField(r, "ambientGradient", ambientGradient,
             FieldSpec{}.Label("Ambient Gradient").Gauge(0.0f, 1.0f).Decimals(2)
-                .Tip("雲底に届く間接光の割合。間接光は雲の天面から入るので、\n"
-                     "0 にすると底が真っ黒に、1 にすると上下均一になります。"));
+                .Tip("Fraction of indirect light that reaches the cloud base. Indirect light enters from the top of the cloud,\n"
+                     "so 0 makes the base pitch black and 1 makes top and bottom uniform."));
         SpecField(r, "multiScatter", multiScatter,
             FieldSpec{}.Label("Multi Scatter").Gauge(0.0f, 1.0f).Decimals(2)
-                .Tip("多重散乱オクターブの寄与。0 だと単散乱のみで雲の内側が\n"
-                     "真っ黒に落ちます。上げるほど内部まで光が回ります。"));
+                .Tip("Contribution of the multiple-scattering octaves. At 0 only single scattering is used and the inside of the cloud\n"
+                     "goes pitch black. Raising it lets light reach deeper inside."));
         SpecField(r, "powderStrength", powderStrength,
             FieldSpec{}.Label("Powder Strength").Gauge(0.0f, 1.0f).Decimals(2)
-                .Tip("Beer-Powder。太陽側の縁を暗く落として立体感を出します。"));
+                .Tip("Beer-Powder. Darkens the sun-facing edge to add depth."));
         SpecField(r, "anisotropy", anisotropy,
             FieldSpec{}.Label("Anisotropy").Gauge(0.0f, 0.95f).Decimals(2)
-                .Tip("位相関数の前方散乱の鋭さ。上げるほど太陽の周りだけが強く光ります。"));
+                .Tip("Sharpness of the forward scattering of the phase function. Raising it makes only the area around the sun glow strongly."));
         SpecField(r, "silverLining", silverLining, FieldSpec{}.Label("Silver Lining").Step(0.01f).Range(0.0f, 4.0f));
 
         r.Section("Color");
         SpecField(r, "albedo", albedo,
-            FieldSpec{}.Label("Albedo").AsColor().Tip("雲そのものの色。ふつうは白のままにします。"));
+            FieldSpec{}.Label("Albedo").AsColor().Tip("Color of the cloud itself. Usually left white."));
         SpecField(r, "sunTint", sunTint,
             FieldSpec{}.Label("Sun Tint").AsColor()
-                .Tip("太陽に照らされた側へ掛ける色。夕焼けの雲を暖色へ寄せるときに使います。"));
+                .Tip("Color multiplied on the sunlit side. Use it to push sunset clouds toward warm tones."));
         SpecField(r, "ambientTint", ambientTint,
             FieldSpec{}.Label("Ambient Tint").AsColor()
-                .Tip("影側 (空からの間接光) へ掛ける色。空の色に合わせると雲が空になじみます。"));
+                .Tip("Color multiplied on the shadow side (indirect light from the sky). Matching the sky color blends the clouds into the sky."));
 
         r.Section("Range");
         SpecField(r, "minDistance", minDistance,
             FieldSpec{}.Label("Min Distance").Step(1.0f).Range(0.0f, maxDistance).Decimals(0).Unit(" m")
-                .Tip("この距離までは雲を出しません。"));
+                .Tip("No clouds are drawn up to this distance."));
         SpecField(r, "fadeDistance", fadeDistance,
             FieldSpec{}.Label("Fade Distance").Step(1.0f).Range(1.0f, 5000.0f).Decimals(0).Unit(" m")
-                .Tip("Min Distance からこの距離をかけて雲を濃くしていきます。\n"
-                     "カメラが雲層の高さまで上がると視線が雲の内部から始まり、\n"
-                     "手前が濃すぎて画面が真っ白になります。ここを広げると\n"
-                     "雲の中を通り抜けられるようになります。"));
+                .Tip("Clouds thicken over this distance starting from Min Distance.\n"
+                     "When the camera rises to the height of the cloud layer, the view ray starts inside the cloud,\n"
+                     "the foreground is too dense, and the screen turns pure white. Widening this\n"
+                     "lets you pass through the clouds."));
         SpecField(r, "horizonFade", horizonFade,
             FieldSpec{}.Label("Horizon Fade").Gauge(0.0f, 1.0f).Decimals(2)
-                .Tip("水平線ぎわのフェード幅 (Max Distance に対する割合)。\n"
-                     "視線を水平へ倒すと雲層に入る距離が伸び、Max Distance を\n"
-                     "越えた瞬間に雲が消えます。その直前まで不透明なので、\n"
-                     "地平線に硬い切れ目が出ます。ここを広げると溶けます。"));
+                .Tip("Fade width near the horizon (as a fraction of Max Distance).\n"
+                     "Tilting the view toward the horizon lengthens the distance through the cloud layer, and the clouds vanish\n"
+                     "the moment Max Distance is exceeded. They stay opaque until just before that,\n"
+                     "so a hard seam appears on the horizon. Widening this melts it."));
         SpecField(r, "maxDistance", maxDistance,
             FieldSpec{}.Label("Max Distance").Step(50.0f).Range(100.0f, 50000.0f).Decimals(0).Unit(" m"));
 
         r.Section("Light Shafts");
         SpecField(r, "lightShaftStrength", lightShaftStrength,
             FieldSpec{}.Label("Light Shaft Strength").Gauge(0.0f, 1.0f).Decimals(2)
-                .Tip("雲の切れ間から差す光の線 (ゴッドレイ) の濃さ。\n"
-                     "体積光パスがこの雲の密度を直接引いて光芒を遮ります。\n"
-                     "Post Process Volume の Volumetric Light を有効にし、\n"
-                     "Max Distance を光芒を伸ばしたい距離まで上げてください。\n"
-                     "0 で遮蔽をやめ、光芒は一様な靄に戻ります。"));
+                .Tip("Density of the light shafts (god rays) through gaps in the clouds.\n"
+                     "The volumetric light pass reads this cloud's density directly to block the shafts.\n"
+                     "Enable Volumetric Light in the Post Process Volume and raise\n"
+                     "Max Distance to the distance you want the shafts to reach.\n"
+                     "At 0 the occlusion stops and the shafts return to a uniform haze."));
 
         r.Section("Quality");
         SpecField(r, "stepCount", stepCount, FieldSpec{}.Label("Step Count").Slider(8.0f, 96.0f));
         SpecField(r, "lightStepCount", lightStepCount,
             FieldSpec{}.Label("Light Step Count").Slider(1.0f, 8.0f)
-                .Tip("太陽方向セルフシャドウのステップ数。上げると陰影が正確になりますが重くなります。"));
+                .Tip("Number of steps for sun-direction self-shadowing. Raising it makes shading more accurate but heavier."));
         SpecField(r, "halfResolution", halfResolution,
             FieldSpec{}.Label("Half Resolution")
-                .Tip("半解像度でレイマーチしてから拡大合成します。\n"
-                     "描画ピクセルが 1/4 になる代わりに輪郭が甘くなります。"));
+                .Tip("Ray-marches at half resolution and then upscales and composites.\n"
+                     "Drawn pixels drop to 1/4, at the cost of softer outlines."));
 
         coverage = math::Clamp01(coverage);
         density = (std::max)(density, 0.0f);

@@ -65,6 +65,7 @@ void WriteSkeletonAndAnimator(GameObject& go, toml::table& goTbl, Scene& scene)
     }
 
     if (auto* anim = go.GetComponent<AnimatorComponent>()) {
+        // アニメーターの再生・ベイク・LOD・ルートモーションの設定を書く。
         toml::table animTbl;
         animTbl.insert("speed",     (double)anim->speed);
         animTbl.insert("enabled",   anim->enabled);
@@ -92,17 +93,20 @@ void WriteSkeletonAndAnimator(GameObject& go, toml::table& goTbl, Scene& scene)
                        (double)anim->rootMotion.positionScale);
         animTbl.insert("rootMotionRotationScale",
                        (double)anim->rootMotion.rotationScale);
+        // コントローラーの参照と、既定の状態を書く。
         animTbl.insert("controllerPath", anim->controllerPath);
 
         animTbl.insert("defaultStateName", anim->defaultStateName);
 
         toml::array statesArr;
+        // 状態を 1 つずつ書く。
         for (const auto& state : anim->states) {
             statesArr.push_back(asset::animator_toml::WriteState(state));
         }
         animTbl.insert("states", std::move(statesArr));
         animTbl.insert("anyStateTransitions", asset::animator_toml::WriteTransitions(anim->anyStateTransitions));
 
+        // パラメーターとレイヤーを書き、ベースレイヤーのマスクを書く。
         toml::array paramsArr;
         for (const auto& p : anim->parameters) {
             toml::table pTbl;

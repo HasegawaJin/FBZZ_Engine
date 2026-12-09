@@ -73,7 +73,7 @@ GameObject* ResolveTrackTarget(Scene& scene,
     }
     if (!runtime.warnedUnresolved) {
         runtime.warnedUnresolved = true;
-        FBZZ_LOG_WARN("SequenceSystem: binding '%s' の実体が見つかりません "
+        FBZZ_LOG_WARN("SequenceSystem: target of binding '%s' not found "
                       "(track '%s' / player '%s')",
                       track.binding.c_str(), track.name.c_str(), owner.name.c_str());
     }
@@ -258,7 +258,7 @@ void ApplyAnimationTrack(const asset::SequenceTrack& track,
             runtime.warnedContract = true;
             // Base Layer は animator.layers に入らない。Slot はレイヤーごとの機構なので、
             // 演出でクリップを差し込むレイヤーは Controller 側に用意しておく必要がある。
-            FBZZ_LOG_WARN("SequenceSystem: Animator にレイヤー '%s' がありません "
+            FBZZ_LOG_WARN("SequenceSystem: Animator has no layer '%s' "
                           "(track '%s')", track.layerName.c_str(), track.name.c_str());
         }
         return;
@@ -379,8 +379,8 @@ void SnapshotTrack(const asset::SequenceTrack& track,
         // 同じフレームのうちに上書きされる。黙って効かないより言う。
         if (target->GetComponent<BoneComponent>() && !runtime.warnedContract) {
             runtime.warnedContract = true;
-            FBZZ_LOG_WARN("SequenceSystem: TransformTrack '%s' の対象 '%s' はボーンです。"
-                          "AnimatorSystem が同フレームで上書きするため効きません",
+            FBZZ_LOG_WARN("SequenceSystem: TransformTrack '%s': target '%s' is a bone. "
+                          "It has no effect because AnimatorSystem overwrites it in the same frame",
                           track.name.c_str(), target->name.c_str());
         }
         runtime.position     = target->transform.position;

@@ -40,10 +40,25 @@ class GameObject;
 /// @note スケール済みのため、寸法側を省くと Transform 倍率ぶん当たり判定が小さくなる。
 /// @note メッシュ系コライダーは UpdateColliderPose の UpdateWithScale 経由のためここには来ない。
 FBZZ_ENGINE_API void SyncColliderShape(ColliderComponent& col, const math::Vector3& worldScale);
+/// @brief 軸平行ボックスの形状を反映する。
+/// @param[in,out] col 対象のコライダー。
+/// @param[in] worldScale ワールドスケール。
 FBZZ_ENGINE_API void SyncColliderShape(AabbColliderComponent& col, const math::Vector3& worldScale);
+/// @brief ボックスの形状を反映する。
+/// @param[in,out] col 対象のコライダー。
+/// @param[in] worldScale ワールドスケール。
 FBZZ_ENGINE_API void SyncColliderShape(BoxColliderComponent& col, const math::Vector3& worldScale);
+/// @brief 球の形状を反映する。
+/// @param[in,out] col 対象のコライダー。
+/// @param[in] worldScale ワールドスケール。
 FBZZ_ENGINE_API void SyncColliderShape(SphereColliderComponent& col, const math::Vector3& worldScale);
+/// @brief カプセルの形状を反映する。
+/// @param[in,out] col 対象のコライダー。
+/// @param[in] worldScale ワールドスケール。
 FBZZ_ENGINE_API void SyncColliderShape(CapsuleColliderComponent& col, const math::Vector3& worldScale);
+/// @brief 円柱の形状を反映する。
+/// @param[in,out] col 対象のコライダー。
+/// @param[in] worldScale ワールドスケール。
 FBZZ_ENGINE_API void SyncColliderShape(CylinderColliderComponent& col, const math::Vector3& worldScale);
 
 /// @note メッシュ由来コライダーの遅延構築。MeshRenderer / SkinnedMeshRenderer / meshPath の
@@ -52,6 +67,9 @@ FBZZ_ENGINE_API void SyncColliderShape(CylinderColliderComponent& col, const mat
 /// @note 構築済みなら meshPath / meshIndex が変わっても作り直さない。変更後に反映するには collider を reset する。
 /// @note 呼び出しは更新の同期段 (PrepareCollider、NavMeshBakeSystem の障害物収集の前) に限り、取得関数からは呼ばない。
 FBZZ_ENGINE_API void SyncMeshCollider(GameObject& go, MeshColliderComponent& col);
+/// @brief 凸包コライダーを遅延構築する。
+/// @param[in,out] go 対象の GameObject。
+/// @param[in,out] col 対象のコライダー。
 FBZZ_ENGINE_API void SyncConvexHullCollider(GameObject& go, ConvexHullColliderComponent& col);
 
 /// @note 同一 GameObject の TerrainComponent から HeightFieldCollider を構築 / 再構築する。

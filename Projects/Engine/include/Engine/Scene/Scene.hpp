@@ -39,6 +39,8 @@ namespace fbzz::scene {
 template<typename... Ts> class SceneView;
 class SceneRenderState;
 
+/// @brief Scene が所有する GameObject 配列を、空スロットを飛ばして走査する範囲。
+/// @note 配列を借用するので、走査中に個体を作成・破棄しないこと。
 class GameObjectRange {
     using VecT = std::vector<std::unique_ptr<GameObject>>;
     VecT::iterator m_begin; ///< Scene の個体所有配列を借用する走査範囲の先頭。
@@ -48,9 +50,13 @@ public:
     /// @param[in] b 範囲の先頭。
     /// @param[in] e 範囲の末尾の次。
     GameObjectRange(VecT::iterator b, VecT::iterator e) : m_begin(b), m_end(e) {}
+    /// @brief 空スロットを飛ばして GameObject を進む走査子。
     struct Iterator {
         VecT::iterator it; ///< Scene の個体所有配列内で現在参照できる個体の位置。
         VecT::iterator end; ///< 走査範囲の末尾の次。ここに達したら読み出しを終える。
+        /// @brief 走査子を作り、最初の生存個体へ進む。
+        /// @param[in] current 開始位置。
+        /// @param[in] last 範囲の末尾の次。
         Iterator(VecT::iterator current, VecT::iterator last) : it(current), end(last) { Advance(); }
         /// @brief 空スロットを飛ばして次の生存個体へ進む。
         void Advance()
@@ -60,13 +66,16 @@ public:
                 ++it;
             }
         }
+        /// @brief 現在の GameObject を返す。
         GameObject& operator*() const { return **it; }
+        /// @brief 次の生存個体へ進む。
         Iterator& operator++()
         {
             ++it;
             Advance();
             return *this;
         }
+        /// @brief 位置が違えば true。
         bool operator!=(const Iterator& other) const { return it != other.it; }
     };
     /// @brief 走査の先頭。空スロットは飛ばす。
@@ -75,6 +84,8 @@ public:
     Iterator end() { return {m_end, m_end}; }
 };
 
+/// @brief GameObject とコンポーネントの所有者。個体の作成・破棄・階層・コンポーネント配列を管理する。
+/// @note スレッド制約: 所有するスレッドからだけ操作する。コピーは禁止で、移動すると所有物が移る。
 class Scene {
 public:
     static constexpr uint32_t MAX_ENTITIES = EntityID::INVALID_INDEX; ///< EntityID の数値表現限界。保存領域は実際の slot 数に応じて拡張する。
@@ -86,6 +97,7 @@ public:
     FBZZ_ENGINE_API ~Scene();
     /// @brief コピーは禁止する。個体と ID の所有が一意でなくなるため。
     Scene(const Scene&) = delete;
+    /// @brief コピー代入は禁止する。個体と ID の所有が一意でなくなるため。
     Scene& operator=(const Scene&) = delete;
     /// @brief 別の Scene の所有物を引き取る。
     /// @param[in,out] other 移動元。移動後は空の Scene として扱う。
@@ -218,6 +230,7 @@ public:
     /// @brief シーン全体の環境設定を返す。
     /// @note SceneSerializer の [environment] に保存する。同一フレーム内の変更は InvalidateFlowFrame が必要。
     [[nodiscard]] SceneEnvironment&       Environment()       { return m_environment; }
+    /// @brief 保存対象のシーン全体の環境設定を返す。
     [[nodiscard]] const SceneEnvironment& Environment() const { return m_environment; }
 
     /// @brief このフレームの流れ場を返す。必要なら再収集する。
@@ -278,6 +291,8 @@ public:
     /// @param[in] callback チャンクごとに呼ぶ関数。
     template<typename T, typename Fn>
     void ForEachComponentChunk(Fn&& callback) { GetArray<T>().ForEachChunk(std::forward<Fn>(callback)); }
+    /// @brief T のコンポーネント配列をチャンクごとに走査する。
+    /// @param[in] callback チャンクごとに呼ぶ関数。
     template<typename T, typename Fn>
     void ForEachComponentChunk(Fn&& callback) const { GetArray<T>().ForEachChunk(std::forward<Fn>(callback)); }
 
@@ -331,6 +346,7 @@ private:
     std::unique_ptr<ComponentStorage> m_components; ///< コンポーネントの型別配列を所有する。配置を実装側に閉じて利用側のヘッダー依存を減らす。
     template<typename T> friend struct detail::ComponentStorageAccess;
 
+    /// @brief 遅延破棄の予約 1 件。
     struct DestroyEntry {
         EntityID id; ///< 破棄を予約した個体の世代付き ID。
         float delay; ///< 破棄までの残り時間 [s]。
@@ -342,7 +358,13 @@ private:
     SceneEnvironment m_environment; ///< 保存対象となるシーン全体の環境設定。
     FlowFieldFrame m_flowFrame; ///< このフレームの流れ場を物理や演出に渡す実行時キャッシュ。
 
+    /// @brief 空きの EntityID を確保する。
+    /// @return 確保した世代付き ID。数値表現の限界なら EntityID::INVALID。
     FBZZ_ENGINE_API EntityID TryAllocateEntity();
+    /// @brief 個体と子孫を即座に破棄する。
+    /// @param[in] id 破棄する個体。
+    /// @param[in] ownership 破棄を許す個体の一覧。null なら制限しない。
+    /// @return 破棄できた (または既に破棄中・存在しない) なら true。ownership の範囲外の個体や子を含むなら false で何も変えない。
     FBZZ_ENGINE_API bool     DestroyImmediate(EntityID id, const std::vector<EntityID>* ownership = nullptr);
     /// @brief 予約済みの個体をまとめて破棄する。
     /// @param[in] pending 破棄する個体の ID。
@@ -361,12 +383,18 @@ private:
     /// @note 生存個体の相対順を保って空位置を詰め、所有位置を更新する。
     /// @see Docs/design/ecs-bulk-processing.md
     FBZZ_ENGINE_API void     CompactGameObjects();
+    /// @brief 移動後に GameObject の所属 Scene・逆引き表・Script の文脈を、この Scene へ付け替える。
     FBZZ_ENGINE_API void     FixupOwnership();
+    /// @brief 個体が持つすべてのコンポーネントを型を問わず外す。
+    /// @param[in] id 対象の個体。
     FBZZ_ENGINE_API void     RemoveAllComponents(EntityID id);
 
+    /// @brief T が ComponentList に登録済みの型かを表す。
     template<typename T>
     static constexpr bool IsRegistered = detail::IS_REGISTERED_COMPONENT<T>;
 
+    /// @brief T の ComponentArray を返す。
+    /// @return T が ComponentList に無ければコンパイルエラー。
     template<typename T>
     ComponentArray<T>& GetArray() {
         static_assert(IsRegistered<T>,
@@ -374,6 +402,8 @@ private:
         return detail::ComponentStorageAccess<T>::Get(*this);
     }
 
+    /// @brief T の ComponentArray を返す (const 版)。
+    /// @return T が ComponentList に無ければコンパイルエラー。
     template<typename T>
     const ComponentArray<T>& GetArray() const {
         static_assert(IsRegistered<T>,
@@ -383,7 +413,17 @@ private:
 
     /// @note 型の登録順に値をコピーし、水面の実行時状態とメッシュの借用をスクリプトの複製前に整理する。
     void CopyComponentValues(const Scene& source, EntityID src, EntityID dst);
+    /// @brief ScriptComponent を別の Scene から複製して取り付ける。
+    /// @param[in] srcScene 複製元の Scene。
+    /// @param[in] src 複製元の個体。
+    /// @param[in] dst 取り付け先の個体。
+    /// @note 複製元に ScriptComponent が無い、または取り付け先に既にある場合は何もしない。
     FBZZ_ENGINE_API void CopyScriptComponentFrom(const Scene& srcScene, EntityID src, EntityID dst);
+    /// @brief ScriptComponent を、開始処理を走らせない待機状態で複製して取り付ける。
+    /// @param[in] srcScene 複製元の Scene。
+    /// @param[in] src 複製元の個体。
+    /// @param[in] dst 取り付け先の個体。
+    /// @note 複製元に ScriptComponent が無い、または取り付け先に既にある場合は何もしない。
     FBZZ_ENGINE_API void CopyScriptComponentPassive(const Scene& srcScene, EntityID src, EntityID dst);
 
     template<typename... Ts> friend class SceneView;
@@ -394,44 +434,61 @@ private:
 template<typename... Ts>
 class SceneView {
 public:
+    /// @brief 指定した Scene のコンポーネントを走査するビューを作る。
+    /// @param[in,out] scene 走査対象。ビューより長く生存すること。
     explicit SceneView(Scene& scene) : m_scene(&scene) {}
 
+    /// @brief 条件を満たす個体だけを進む走査子。要求した型をすべて持つ個体を返す。
     struct Iterator {
         Scene* m_scene; ///< 必要なコンポーネントを引く対象 Scene の非所有参照。
         const EntityID* m_ids; ///< 走査の基準となる最小のコンポーネント配列が所有する Entity ID 列。
         size_t m_count; ///< m_ids の要素数。m_index がこの値に達したら走査を終える。
         size_t m_index; ///< m_ids 内の、全要求型を持つ現在の Entity の添字。
 
+        /// @brief 走査子を作り、最初の条件を満たす個体へ進む。
+        /// @param[in] s 対象の Scene。
+        /// @param[in] ids 基準にした最小配列の ID 列。
+        /// @param[in] count 基準の配列の要素数。
+        /// @param[in] idx 開始位置。
         Iterator(Scene* s, const EntityID* ids, size_t count, size_t idx)
             : m_scene(s), m_ids(ids), m_count(count), m_index(idx)
         {
             Advance();
         }
 
+        /// @brief 条件を満たす次の個体へ進む。
         void Advance() {
             while (m_index < m_count && !HasAll(m_ids[m_index])) {
                 ++m_index;
             }
         }
 
+        /// @brief 個体が要求した型をすべて持つか返す。
+        /// @param[in] id 調べる個体。
         bool HasAll(EntityID id) const {
             return (... && HasOne<Ts>(*m_scene, id));
         }
 
+        /// @brief 現在の個体のコンポーネントの参照の組を返す。
         std::tuple<Ts&...> operator*() const {
             EntityID id = m_ids[m_index];
             return std::tuple<Ts&...>(GetRef<Ts>(*m_scene, id)...);
         }
 
+        /// @brief 次の条件を満たす個体へ進む。
         Iterator& operator++()
         {
             ++m_index;
             Advance();
             return *this;
         }
+        /// @brief 位置が違えば true。
         bool operator!=(const Iterator& o) const { return m_index != o.m_index; }
 
     private:
+        /// @brief 個体が T を持つか返す。
+        /// @param[in] scene 対象の Scene。
+        /// @param[in] id 調べる個体。
         template<typename T>
         static bool HasOne(Scene& scene, EntityID id) {
             if constexpr (std::is_same_v<T, Transform>) {
@@ -442,6 +499,9 @@ public:
             }
         }
 
+        /// @brief 個体の T の参照を返す。
+        /// @param[in,out] scene 対象の Scene。
+        /// @param[in] id 対象の個体。
         template<typename T>
         static T& GetRef(Scene& scene, EntityID id) {
             if constexpr (std::is_same_v<T, Transform>) {
@@ -453,11 +513,13 @@ public:
         }
     };
 
+    /// @brief 走査の先頭。最小の ComponentArray を基準にし、条件を満たさない個体は飛ばす。
     Iterator begin() const {
         auto [ptr, count] = GetBase();
         return Iterator(m_scene, ptr, count, 0);
     }
 
+    /// @brief 走査の終端。
     Iterator end() const {
         auto [ptr, count] = GetBase();
         return Iterator(m_scene, ptr, count, count);
@@ -477,6 +539,9 @@ private:
         return { bestPtr, bestCount };
     }
 
+    /// @brief 最小の ComponentArray を探して基準にする再帰ヘルパー。Transform は配列を持たないので除く。
+    /// @param[in,out] ptr 現在の最小配列の ID 列。より小さい配列が見つかれば更新する。
+    /// @param[in,out] count 現在の最小配列の要素数。更新あり。
     template<typename Head, typename... Tail>
     void UpdateBase(const EntityID*& ptr, size_t& count) const {
         if constexpr (!std::is_same_v<Head, Transform>) {

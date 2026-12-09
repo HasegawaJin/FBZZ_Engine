@@ -16,6 +16,7 @@ namespace fbzz::scene {
 
 class GameObject;
 
+/// @brief 全 GameObject が持つ位置・回転・スケールと、階層から計算したワールドの姿勢。
 struct Transform {
     /// @name ローカル空間
     /// @note スクリプト・エディタから直接変更する。
@@ -31,8 +32,14 @@ struct Transform {
     __declspec(property(get=GetWorldPosition, put=SetWorldPosition)) math::Vector3 worldPosition; ///< 確定したワールド位置 [m]。
     __declspec(property(get=GetWorldRotation, put=SetWorldRotation)) math::Quaternion worldRotation; ///< 確定したワールド回転。
     __declspec(property(get=GetWorldScale, put=SetWorldScale)) math::Vector3 worldScale; ///< 確定したワールド軸ごとの倍率。
+    /// @brief ワールド位置を返す。
+    /// @return ワールド空間の位置 [m]。
     const math::Vector3& GetWorldPosition() const { return m_world.position; }
+    /// @brief ワールド回転を返す。
+    /// @return ワールド空間の回転。
     const math::Quaternion& GetWorldRotation() const { return m_world.rotation; }
+    /// @brief ワールドスケールを返す。
+    /// @return ワールド空間のスケール。
     const math::Vector3& GetWorldScale() const { return m_world.scale; }
     /// @brief ワールド位置を設定する。変化時は静的な影の入力を失効させる。
     /// @param[in] value 新しいワールド位置 [m]。
@@ -81,9 +88,16 @@ struct Transform {
     void ObserveShadowBounds(const GameObject& owner) { m_world.owner = &owner; }
 
 private:
+    /// @brief ワールドの位置・回転・スケール。値が変わったときだけ変更の版を進める。
     struct WorldPose {
+        /// @brief 既定の状態で作る。
         WorldPose() = default;
+        /// @brief 値をコピーする。変更の版は引き継がない。
+        /// @param[in] other コピー元。
         WorldPose(const WorldPose& other) : position(other.position), rotation(other.rotation), scale(other.scale) {}
+        /// @brief 値をコピーし、変わった項目だけ版を進める。
+        /// @param[in] other コピー元。
+        /// @return 自身への参照。
         WorldPose& operator=(const WorldPose& other)
         {
             Assign(position, other.position);

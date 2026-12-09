@@ -77,6 +77,7 @@ bool Enum(int64_t value, int maximum)
 ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const ManagedBridgeRequest& request,
     int64_t integer, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result)
 {
+    // 要求の種別と入力値を検査し、対象に ParticleEmitter が付いていることを確かめる。
     if (request.op != ManagedBridgeOp::SERVICE_PARTICLE) {
         return ManagedBridgeStatus::UNSUPPORTED;
     }
@@ -100,6 +101,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
     if (!IsManagedSelectorScopeAllowed(info->scope, false)) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
+    // selector の引数検査と、設定値を読み書きする補助を用意する。
     const auto selector = static_cast<ParticleSelector>(request.index);
     const auto args = [&](size_t floats, size_t strings = 0, bool hasInteger = false) {
         return values.size() == floats && text.size() == strings && (hasInteger || integer == 0);
@@ -108,12 +110,14 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
     auto& settings = row->settings;
     auto proxy = ScriptProxyFor<ScriptParticleProxy>(view);
     ManagedServiceResult output;
+    // 読み取りは、設定値を出力へ詰める。
     if (read) {
         if (!args(0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         const auto v3 = [&](const math::Vector3& value) { output.values = {value.x, value.y, value.z}; };
         switch (selector) {
+        // 発生位置・初速・重力・色・サイズ。
         case ParticleSelector::GET_EMIT_POSITION:
             v3(settings.emitPosition);
             break;
@@ -149,6 +153,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             break;
+        // 発生形状の読み取り。
         case ParticleSelector::GET_SPHERE_RADIUS:
             output.values = {settings.sphereRadius};
             break;
@@ -170,6 +175,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
         case ParticleSelector::GET_MESH_SHAPE_NORMAL_VELOCITY:
             output.values = {settings.meshShapeNormalVelocity};
             break;
+        // ソート・シミュレーション・描画の設定の読み取り。
         case ParticleSelector::GET_SORT_MODE:
             output.integer = static_cast<int>(settings.sortMode);
             if (!Enum(output.integer, 1)) {
@@ -195,6 +201,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
             }
             output.values = {settings.stretchedVelocityScale};
             break;
+        // 衝突・Prewarm・サブエミッター・乱流・フローの読み取り。
         case ParticleSelector::GET_COLLISION_SETTINGS: {
             const auto mode = static_cast<int>(settings.collisionMode);
             const auto response = static_cast<int>(settings.collisionResponse);
@@ -235,6 +242,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
         case ParticleSelector::GET_FLOW_FIELD_CHANNELS:
             output.integer = proxy.GetFlowFieldChannels();
             break;
+        // GPU シミュレーションの可否とフォールバック理由の読み取り。
         case ParticleSelector::GET_IS_GPU_SIMULATED:
             output.integer = proxy.IsGpuSimulated();
             break;
@@ -250,6 +258,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
         case ParticleSelector::GET_GPU_FALLBACK_DESCRIPTION:
             output.text = {proxy.GetGpuFallbackDescription()};
             break;
+        // マテリアルの読み取り。
         case ParticleSelector::GET_MATERIAL: {
             const auto status = Reference(settings.materialPath, output.text);
             if (status != ManagedBridgeStatus::OK) {
@@ -261,7 +270,9 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
             return ManagedBridgeStatus::UNSUPPORTED;
         }
     } else {
+        // 書き込みは、引数を検査してから Proxy 経由で設定へ反映する。
         switch (selector) {
+        // 発生位置・初速・重力・拡散・形状・流れ連動の書き込み。
         case ParticleSelector::SET_EMIT_POSITION:
         case ParticleSelector::SET_EMIT_VELOCITY:
         case ParticleSelector::SET_GRAVITY:
@@ -296,6 +307,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
                 proxy.SetVelocityDamping(values[0]);
             }
             break;
+        // 色・サイズ・形状・角速度の書き込み。
         case ParticleSelector::SET_COLOR:
             if (!args(8)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -316,6 +328,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
                 proxy.SetAngularVelocity(values[0], values[1]);
             }
             break;
+        // 最大粒子数・再生・ソート・シミュレーションの書き込み。
         case ParticleSelector::SET_MAX_PARTICLES:
             if (!args(0, 0, true) || integer < INT32_MIN || integer > INT32_MAX) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -345,6 +358,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
                 proxy.SetSimulationSpace(static_cast<ParticleSimulationSpace>(integer));
             }
             break;
+        // Box とメッシュの発生形状の書き込み。
         case ParticleSelector::SET_BOX_SHAPE:
             if (!args(3)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -369,6 +383,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
             }
             break;
         }
+        // 描画・衝突・Prewarm・サブエミッター・乱流・フローの書き込み。
         case ParticleSelector::SET_RENDER_MODE:
             if (!args(1, 0, true) || !Enum(integer, 3)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -413,6 +428,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
             }
             proxy.SetFlowFieldChannels(static_cast<uint32_t>(integer));
             break;
+        // マテリアルの書き込み。
         case ParticleSelector::TRY_SET_MATERIAL: {
             if (!args(0, 1)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -428,6 +444,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
             return ManagedBridgeStatus::UNSUPPORTED;
         }
     }
+    // 出力に非有限値が混ざっていないことを確かめてから結果を確定する。
     if (!std::all_of(output.values.begin(), output.values.end(), [](float value) { return std::isfinite(value); })) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }

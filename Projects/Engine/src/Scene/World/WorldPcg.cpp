@@ -989,6 +989,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
 bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& sample,std::span<const math::Vector3> protectedPositions,
     WorldPcgResult& out,std::string& diagnostic,const WorldPcgHabitatSampler& sampleHabitat, WorldPcgDiagnostics* diagnostics)
 {
+    // プロファイルと入力を検査し、規則に配置物の定義が揃っていることを確かめる。
     using namespace world_pcg_detail;
     if(!ValidateWorldPcgProfile(profile,diagnostic)) {
         return false;
@@ -1000,6 +1001,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
     if(protectedPositions.size()>1048576) {
         return Fail(diagnostic,"PCG protected-placement budget exceeded");
     }
+    // 規則をキー順に並べ、規則同士の依存から生成の段階を求める。
     PlacementSiteIndex protectedIndex;
     std::vector<const WorldPcgRule*> rules;
     for (const auto& rule : profile.rules) {
@@ -1011,9 +1013,11 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
     if (!BuildRuleStages(profile, stages, diagnostic)) {
         return false;
     }
+    // 近傍・競合・樹冠のグループごとに、距離判定用の索引を用意する。
     std::map<std::string_view, PlacementSiteIndex> neighborSources;
     std::map<std::string_view, PlacementSiteIndex> competition;
     std::map<std::string_view, PlacementSiteIndex> canopy;
+    // 索引の格子幅は、グループ内の規則が必要とする最大距離に合わせる。
     for (const auto* rule : rules) {
         if (!rule->competitionGroup.empty()) {
             auto& index = competition[rule->competitionGroup];
@@ -1029,6 +1033,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
         auto& index = neighborSources[rule->neighborRule];
         index.size = (std::max)({index.size, rule->minNeighborDistance, rule->maxNeighborDistance});
     }
+    // 保護位置が有限であることを確かめ、距離判定用の索引へ登録する。
     for(const auto& position:protectedPositions){if(!math::IsFinite(position))return Fail(diagnostic,"PCG protected positions must be finite");
         if (protectedIndex.size > 0) {
             const auto x = static_cast<double>(position.x) / protectedIndex.size, z = static_cast<double>(position.z) / protectedIndex.size;
@@ -1038,6 +1043,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
             protectedIndex.Insert(position);
         }
     }
+    // 格子点の総数を見積もり、上限を超える入力を生成前に拒否する。
     uint64_t estimated=0;
     for(const auto* rule:rules){int32_t x0,x1,z0,z1;(void)LatticeRange(profile,*rule,x0,x1,z0,z1);
         const auto nx=static_cast<uint64_t>(static_cast<int64_t>(x1)-x0),nz=static_cast<uint64_t>(static_cast<int64_t>(z1)-z0);
@@ -1046,6 +1052,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
         }
         estimated += nx * nz;
     }
+    // 除外領域と、棄却サンプルの記録先を用意する。
     const PlacementExclusions exclusions(profile.exclusions);
     WorldPcgResult staged;
     const std::size_t sampleLimit = diagnostics ? diagnostics->maxSamples : 0;
@@ -1079,6 +1086,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
         }
         std::push_heap(rejected.begin(), rejected.end(), rankLess);
     };
+    // 採用地点を、セルと規則ごとのグループにまとめて出力する。
     using GroupKey = std::pair<WorldCellId, std::string_view>;
     struct OutputGroup {
         WorldPcgCellGroup data;
@@ -1133,6 +1141,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
         ++staged.stats.accepted;
         return true;
     };
+    // セルごとの配置数の上限と、距離判定の試行回数の予算を管理する状態を用意する。
     const WorldCellGrid budgetGrid{profile.grid.origin, VEGETATION_BUDGET_CELL_SIZE};
     std::map<WorldCellId, std::vector<RankedPlacement>> placementCells;
     std::map<WorldCellId, std::size_t> usedCellSlots;
@@ -1140,6 +1149,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
     uint64_t competitionSites = 0;
     uint64_t remainingCompetitionTests = MAX_COMPETITION_DISTANCE_TESTS;
     uint64_t remainingCanopyTests = MAX_CANOPY_DISTANCE_TESTS;
+    // 1 つの規則について、格子点ごとに地表を調べ、条件を順に通った地点だけを採用する。
     const auto generateRule = [&](const WorldPcgRule* rule) {
         uint64_t ruleSeed = HASH_OFFSET;
         Hash(ruleSeed, profile.key);
@@ -1168,11 +1178,13 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
         std::size_t spacingReservations = 0;
         int32_t x0, x1, z0, z1;
         (void)LatticeRange(profile, *rule, x0, x1, z0, z1);
+        // 格子の各点を、乱数でずらした候補位置として判定する。
         for (int64_t iz = z0; iz < z1; ++iz) {
             for (int64_t ix = x0; ix < x1; ++ix) {
                 const uint64_t candidate = WorldCellSeed(ruleSeed, {static_cast<int32_t>(ix), static_cast<int32_t>(iz)}, 17);
                 const float x = static_cast<float>((static_cast<double>(ix) + 0.15 + 0.7 * Unit(candidate, 1)) * rule->spacing);
                 const float z = static_cast<float>((static_cast<double>(iz) + 0.15 + 0.7 * Unit(candidate, 2)) * rule->spacing);
+                // 地表を取得し、無効な地表や生成範囲外の候補を捨てる。
                 WorldPcgSurfaceSample surface;
                 if (!sample(x, z, surface) || !math::IsFinite(surface.position) || !math::IsFinite(surface.normal) || !std::isfinite(surface.normal.LengthSq()) || surface.normal.LengthSq() < 0.000001f || !Range(surface.biomeDensity, 0, 1) || !Range(surface.waterDistance, 0, 1000000)) {
                     if (x >= profile.bounds.min.x && x < profile.bounds.max.x && z >= profile.bounds.min.z && z < profile.bounds.max.z) {
@@ -1187,6 +1199,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
                 if (authoredPosition.x < profile.bounds.min.x || authoredPosition.x >= profile.bounds.max.x || authoredPosition.z < profile.bounds.min.z || authoredPosition.z >= profile.bounds.max.z) {
                     continue;
                 }
+                // 地表の条件 (群系・除外・水・高さ・傾斜) を判定し、棄却した理由ごとに数える。
                 ++staged.stats.candidates;
                 if (!rule->biome.empty() && surface.biome != rule->biome) {
                     reject(staged.stats.biomeRejected, "biome", *rule, candidate, position);
@@ -1209,6 +1222,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
                     reject(staged.stats.slopeRejected, "slope", *rule, candidate, position);
                     continue;
                 }
+                // 斜面の向き・素材の重み・パッチ・近傍・生息条件を判定する。
                 float aspectWeight = 1.0f;
                 if (filterAspect && slope >= rule->aspectMinSlope) {
                     const float horizontal = std::hypot(normal.x, normal.z);
@@ -1257,6 +1271,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
                     reject(staged.stats.reliefRejected, "relief", *rule, candidate, position);
                     continue;
                 }
+                // 水位や崖までの距離から、密度とサイズの補正量を求める。
                 float habitatWeight = 1.0f;
                 if (rule->useWaterLevel && rule->waterLevelFade > 0.0f) {
                     habitatWeight *= FadeFromEdge(surface.waterOffset - rule->minWaterOffset, rule->waterLevelFade) * FadeFromEdge(rule->maxWaterOffset - surface.waterOffset, rule->waterLevelFade);
@@ -1282,6 +1297,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
                         habitatWeight *= FadeFromEdge(rule->maxPathDistance - surface.pathDistance, rule->pathFade);
                     }
                 }
+                // 密度と偏りから採用確率を決め、保護位置・樹冠・間隔・競合との距離を判定する。
                 const float clusterWeight = rule->clusterStrength == 0.0f ? 1.0f
                                                                           : std::lerp(1.0f, Noise(ruleSeed, x, z, rule->noiseScale), rule->clusterStrength);
                 const float chance = rule->density * surface.biomeDensity * clusterWeight * WaterDensity(*rule, surface.waterDistance) * material * ReliefDensity(*rule, position.y, slope) * aspectWeight * habitatWeight;
@@ -1336,6 +1352,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
                     spacing.Insert(position);
                     ++spacingReservations;
                 }
+                // 採用が確定した候補を、セルごとの上限を考慮して順位つきで保持する。
                 const PlacementCandidate placement{rule, {static_cast<int32_t>(ix), static_cast<int32_t>(iz)}, candidate, position, normal, sizeMultiplier};
                 if (!profile.maxPlacementsPerCell) {
                     if (!emit(placement)) {
@@ -1377,6 +1394,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
         }
         return true;
     };
+    // 段階ごとに規則を生成し、セルの上限を適用した配置を順位順に出力へ追加する。
     for (const auto& stage : stages) {
         for (const auto* rule : stage)
             if (!generateRule(rule)) {
@@ -1395,6 +1413,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
         }
         placementCells.clear();
     }
+    // グループを結果へ移し、統計と設定から再現性の確認用フィンガープリントを計算する。
     uint64_t fingerprint=ProfileHash(profile,rules);
     staged.groups.reserve(groups.size());
     for (auto& [key, output] : groups) {
@@ -1410,6 +1429,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
         }
         staged.groups.push_back(std::move(group));
     }
+    // 棄却数などの統計も、フィンガープリントへ混ぜる。
     Hash(fingerprint, staged.stats.candidates);
     Hash(fingerprint, staged.stats.noSurface);
     Hash(fingerprint, staged.stats.biomeRejected);
@@ -1450,6 +1470,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
         Hash(fingerprint, "canopyRejected");
         Hash(fingerprint, staged.stats.canopyRejected);
     }
+    // 数えた配置の内訳を名前ごとにフィンガープリントへ混ぜる。
     for (const auto& [name, count] : std::array{
             std::pair{"waterLevelRejected", staged.stats.waterLevelRejected},
             std::pair{"reliefRejected", staged.stats.reliefRejected},
@@ -1460,6 +1481,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
             Hash(fingerprint, count);
         }
     }
+    // 診断を求められていれば、棄却したサンプルを順位順に並べて返す。
     if (diagnostics) {
         std::sort_heap(rejected.begin(), rejected.end(), rankLess);
         std::vector<WorldPcgRejectedSample> samples;
@@ -1469,6 +1491,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
         }
         diagnostics->rejected = std::move(samples);
     }
+    // フィンガープリントを 16 進文字列にして結果を確定する。
     std::ostringstream text;
     text << std::hex << fingerprint;
     staged.fingerprint = text.str();
@@ -1548,6 +1571,7 @@ bool SerializeWorldPcgProfile(const WorldPcgProfile& profile,std::string& outTex
 
 bool DeserializeWorldPcgProfile(std::string_view text,WorldPcgProfile& out,std::string& diagnostic)
 {
+    // 入力の大きさを制限し、TOML として読めることと形式名・版を確かめる。
     using namespace world_pcg_detail;
     if(text.size()>8*1024*1024) {
         return Fail(diagnostic,"PCG profile exceeds 8 MiB");
@@ -1556,6 +1580,7 @@ bool DeserializeWorldPcgProfile(std::string_view text,WorldPcgProfile& out,std::
     if(!parsed||parsed["format"].value<std::string>()!="fbzz.pcg"||parsed["version"].value<int64_t>()!=1) {
         return Fail(diagnostic,"Unsupported or malformed PCG profile");
     }
+    // 必須の項目を取り出し、欠けていれば拒否する。途中で失敗しても out は変更しない。
     WorldPcgProfile staged;
     const auto key=parsed["key"].value<std::string>(),name=parsed["name"].value<std::string>(),seed=parsed["seed"].value<std::string>();
     const auto maxInstances=parsed["maxInstances"].value<int64_t>(),maxCandidates=parsed["maxCandidates"].value<int64_t>();
@@ -1566,6 +1591,7 @@ bool DeserializeWorldPcgProfile(std::string_view text,WorldPcgProfile& out,std::
         ||*maxInstances<1||*maxInstances>MAX_PCG_PLACEMENTS||*maxCandidates<1||*maxCandidates>10000000) {
         return Fail(diagnostic,"PCG profile fields are incomplete");
     }
+    // 任意の項目 (道の素材・セルごとの配置上限) を読む。
     if (const auto material = parsed["pathMaterial"]; material) {
         const auto value = material.value<std::string>();
         if (!value) {
@@ -1580,10 +1606,12 @@ bool DeserializeWorldPcgProfile(std::string_view text,WorldPcgProfile& out,std::
         }
         staged.maxPlacementsPerCell = static_cast<uint32_t>(*value);
     }
+    // seed は 64 ビット値を文字列で保存しているので整数へ戻す。
     const auto conversion=std::from_chars(seed->data(),seed->data()+seed->size(),staged.seed);
     if(conversion.ec!=std::errc{}||conversion.ptr!=seed->data()+seed->size()) {
         return Fail(diagnostic,"PCG seed is not an unsigned 64-bit decimal value");
     }
+    // 基本の値と、格子・範囲を設定する。
     staged.key = *key;
     staged.name = *name;
     staged.maxInstances = static_cast<uint32_t>(*maxInstances);
@@ -1593,11 +1621,13 @@ bool DeserializeWorldPcgProfile(std::string_view text,WorldPcgProfile& out,std::
         return Fail(diagnostic,"PCG grid or bounds are incomplete");
     }
     staged.grid.cellSize=*cellSize;
+    // 規則を 1 つずつ読み、条件の範囲や列挙値を検査しながら内部形式へ移す。
     for(const auto& node:*rules){
         const auto* row = node.as_table();
         if (!row) {
             return Fail(diagnostic, "PCG rule must be a table");
         }
+        // 規則の必須項目を取り出し、欠けていれば拒否する。
         WorldPcgRule rule;
         const auto ruleKey=(*row)["key"].value<std::string>(),ruleName=(*row)["name"].value<std::string>(),biome=(*row)["biome"].value<std::string>(),prototype=(*row)["prototypeRef"].value<std::string>();
         const auto align = (*row)["alignToSurface"].value<bool>();
@@ -1612,6 +1642,7 @@ bool DeserializeWorldPcgProfile(std::string_view text,WorldPcgProfile& out,std::
         rule.prototypeRef = *prototype;
         rule.alignToSurface = *align;
         rule.includeHlod = (*row)["includeHlod"].value_or(true);
+        // 数値の項目を、範囲を確かめながら読む。
         for (const auto& [field, member] : RULE_NUMBERS) {
             const auto value = (*row)[field].value<float>();
             if (!value) {
@@ -1631,6 +1662,7 @@ bool DeserializeWorldPcgProfile(std::string_view text,WorldPcgProfile& out,std::
             }
             rule.*member = *value;
         }
+        // 文字列の任意項目を読む。
         for (const auto& [field, member] : OPTIONAL_RULE_STRINGS) {
             const auto fieldNode = (*row)[field];
             if (!fieldNode) {
@@ -1654,6 +1686,7 @@ bool DeserializeWorldPcgProfile(std::string_view text,WorldPcgProfile& out,std::
             }
             rule.*member = static_cast<int>(*value);
         }
+        // 真偽値や数値の任意項目 (水位・競合半径など) を、あれば型を確かめて読む。
         if (const auto fieldNode = (*row)["useWaterLevel"]; fieldNode) {
             const auto value = fieldNode.value<bool>();
             if (!value) {
@@ -1683,6 +1716,7 @@ bool DeserializeWorldPcgProfile(std::string_view text,WorldPcgProfile& out,std::
             }
             rule.parts.push_back({*mesh, *material, static_cast<uint32_t>(*lod)});
         }
+        // LOD ごとの高さを読む。
         rule.lodHeights.clear();
         for (const auto& lod : *lods) {
             const auto value = lod.value<float>();
@@ -1693,6 +1727,7 @@ bool DeserializeWorldPcgProfile(std::string_view text,WorldPcgProfile& out,std::
         }
         staged.rules.push_back(std::move(rule));
     }
+    // 除外領域を読む。
     if(const auto* exclusions=parsed["exclusions"].as_array()){
         if(exclusions->size()>4096) {
             return Fail(diagnostic,"PCG exclusion budget exceeded");
@@ -1706,6 +1741,7 @@ bool DeserializeWorldPcgProfile(std::string_view text,WorldPcgProfile& out,std::
             staged.exclusions.push_back(box);
         }
     }else return Fail(diagnostic,"PCG exclusions array is missing");
+    // 読み込んだ内容全体を検査してから、結果を確定する。
     if(!ValidateWorldPcgProfile(staged,diagnostic)) {
         return false;
     }

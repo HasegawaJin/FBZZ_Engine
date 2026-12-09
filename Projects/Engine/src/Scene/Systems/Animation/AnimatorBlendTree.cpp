@@ -153,17 +153,21 @@ std::vector<WeightedMotion> Compute2DWeights(const AnimatorComponent& animator,
         return result;
     }
 
+    // 入力の値は、減衰が有効なら減衰済みの値、無効なら Animator のパラメーターから取る。
     const bool damped = tree.dampTime > math::EPSILON && tree.dampedValueInitialized;
     float px = damped ? tree.dampedX : animator.GetFloat(tree.paramX);
     float py = damped ? tree.dampedY : animator.GetFloat(tree.paramY);
+    // 有効なモーションだけを集める。
     std::vector<const BlendTreeMotion*> motions;
     motions.reserve(tree.motions.size());
     for (const auto& motion : tree.motions) {
         motions.push_back(&motion);
     }
 
+    // ブレンドの種類ごとに、入力点に対する各モーションの重みを求める。
     std::vector<float> weights;
     if (tree.type == BlendTree2DType::SimpleDirectional) {
+        // 原点に最も近いモーションを探す。入力が原点付近なら、そのモーションだけを使う。
         size_t origin = motions.size();
         float originDistance = std::numeric_limits<float>::max();
         for (size_t i = 0; i < motions.size(); ++i) {
@@ -180,6 +184,7 @@ std::vector<WeightedMotion> Compute2DWeights(const AnimatorComponent& animator,
             weights.assign(motions.size(), 0.0f);
             weights[origin] = 1.0f;
         } else {
+            // 原点以外のモーションを、方向だけの単位位置に直して集める。
             std::vector<const BlendTreeMotion*> directional;
             std::vector<BlendTreeMotion> normalizedDirectional;
             std::vector<size_t> directionalIndices;
@@ -204,6 +209,7 @@ std::vector<WeightedMotion> Compute2DWeights(const AnimatorComponent& animator,
                 directional.push_back(&motion);
             }
 
+            // 方向のモーションの重みを求めて、入力の大きさの分だけ配分する。残りは原点のモーションへ回す。
             weights.assign(motions.size(), 0.0f);
             const float directionAmount = std::clamp(magnitude, 0.0f, 1.0f);
             if (directional.empty()) {
@@ -225,6 +231,7 @@ std::vector<WeightedMotion> Compute2DWeights(const AnimatorComponent& animator,
         weights = ComputeGradientBandWeights(motions, px, py);
     }
 
+    // 重みを持つモーションだけを結果へ移す。
     for (size_t i = 0; i < motions.size(); ++i)
         if (weights[i] > math::EPSILON) {
             result.push_back({ motions[i], weights[i] });

@@ -92,8 +92,10 @@ namespace fbzz::scene {
 /// @brief C++20 の文字列 NTTP。型名と表示名を登録型そのものへ保持する。
 template<size_t N>
 struct ComponentString {
-    char value[N]{};
+    char value[N]{}; ///< 文字列の本体 (終端の NUL を含む)。
 
+    /// @brief 文字列リテラルから作る。
+    /// @param[in] text 型名または表示名の文字列リテラル。
     constexpr ComponentString(const char (&text)[N])
     {
         for (size_t i = 0; i < N; ++i) {
@@ -112,7 +114,7 @@ template<typename T,
          bool AddableValue = true>
 struct ComponentRegistration {
     using Type = T;
-    static constexpr bool hasReflect = requires(T& component, IReflector& reflector) {
+    static constexpr bool hasReflect = requires(T& component, IReflector& reflector) { ///< T が Reflect(IReflector&) を持つか。
         component.Reflect(reflector);
     };
     static_assert(InspectorModeValue != ComponentInspectorMode::Automatic
@@ -121,12 +123,12 @@ struct ComponentRegistration {
     static_assert(SerializationModeValue != ComponentSerializationMode::Automatic
                   || (hasReflect && std::is_default_constructible_v<T> && std::is_move_constructible_v<T>),
                   "Automatic serialization requires Reflect(), default construction, and move construction");
-    static constexpr ComponentCategory category = CategoryValue;
-    static constexpr ComponentInspectorMode inspectorMode = InspectorModeValue;
-    static constexpr ComponentSerializationMode serializationMode = SerializationModeValue;
-    static constexpr bool addable = AddableValue;
-    static constexpr const char* serializedName = SerializedName.value;
-    static constexpr const char* displayName = DisplayName.value;
+    static constexpr ComponentCategory category = CategoryValue; ///< 登録するコンポーネントの分類。
+    static constexpr ComponentInspectorMode inspectorMode = InspectorModeValue; ///< Inspector の描画の方式。
+    static constexpr ComponentSerializationMode serializationMode = SerializationModeValue; ///< 保存と読み込みの方式。
+    static constexpr bool addable = AddableValue; ///< Inspector から追加できるか。
+    static constexpr const char* serializedName = SerializedName.value; ///< 保存に使う型名。
+    static constexpr const char* displayName = DisplayName.value; ///< Inspector に表示する名前。
 };
 
 #define FBZZ_COMPONENT(Type, Category, DisplayName) \
@@ -157,6 +159,7 @@ using ComponentRegistry = std::tuple<
 template<typename Registry>
 struct ComponentTypeList;
 
+/// @brief 登録情報の tuple から、型だけの tuple を取り出す。
 template<typename... Registrations>
 struct ComponentTypeList<std::tuple<Registrations...>> {
     using Type = std::tuple<typename Registrations::Type...>;
@@ -165,6 +168,8 @@ struct ComponentTypeList<std::tuple<Registrations...>> {
 /// @brief Scene ストレージと既存 API が参照する純粋な型リストは Registry から自動生成する。
 using ComponentList = typename ComponentTypeList<ComponentRegistry>::Type;
 
+/// @brief 登録されたコンポーネントを順に処理する。
+/// @param[in] fn 型と登録情報をテンプレート引数で受け取る呼び出し可能オブジェクト。
 template<typename Fn, typename... Registrations>
 constexpr void ForEachRegisteredComponentImpl(Fn&& fn, std::tuple<Registrations...>*)
 {

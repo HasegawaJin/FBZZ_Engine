@@ -44,6 +44,7 @@ struct NavMeshPatrolWaypointValue {
     math::Vector3 worldPosition = math::Vector3::ZERO; ///< ベイク時に確定した経由点のワールド位置 [m]。
     float waitTime = 0.0f; ///< ベイクで確定した経由点での待機時間 [秒]。
     float speed = 0.0f; ///< ベイクで確定した経由点への移動速度の指定 [m/s]。
+    /// @brief 全項目が同じなら等しい。
     bool operator==(const NavMeshPatrolWaypointValue&) const = default;
 };
 

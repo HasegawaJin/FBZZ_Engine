@@ -101,48 +101,48 @@ const char* ParticleGpuFallbackDescription(ParticleGpuFallbackReason reason)
 {
     switch (reason) {
     case ParticleGpuFallbackReason::None:
-        return "GPU シミュレーションで実行されます。";
+        return "Runs as a GPU simulation.";
     case ParticleGpuFallbackReason::NotRequested:
-        return "simulationMode が Cpu です (縮退ではありません)。"
-               "1 万粒子を超えるなら Gpu を検討してください。";
+        return "simulationMode is Cpu (this is not a fallback). "
+               "Consider Gpu if you exceed 10,000 particles.";
     case ParticleGpuFallbackReason::LocalSpace:
-        return "simulationSpace = Local のため CPU で実行されます。"
-               "GPU 経路はワールド座標でしか積分しません。"
-               "エミッターに追従させる必要が無ければ World にすると GPU に載ります。";
+        return "Runs on the CPU because simulationSpace = Local. "
+               "The GPU path only integrates in world space. "
+               "If particles do not need to follow the emitter, set World to run on the GPU.";
     case ParticleGpuFallbackReason::Collision:
-        return "collisionMode がシーン形状との判定のため CPU で実行されます。"
-               "画面内の見た目だけで足りるなら Depth (深度バッファ衝突) にすると GPU に載ります。";
+        return "Runs on the CPU because collisionMode tests against scene geometry. "
+               "If on-screen appearance is enough, set Depth (depth-buffer collision) to run on the GPU.";
     case ParticleGpuFallbackReason::Prewarm:
-        return "prewarm のため CPU で実行されます。"
-               "「最初から定常状態で存在する」表現は GPU の逐次積分では作れません。";
+        return "Runs on the CPU because of prewarm. "
+               "The GPU incremental integration cannot produce particles that already exist in a steady state at start.";
     // 予約値を維持する。GPU 経路でも補間・Motion Vector を描けるので返らない。
     case ParticleGpuFallbackReason::FlipbookFrameBlending:
     case ParticleGpuFallbackReason::MotionVectorFlipbook:
-        return "GPU シミュレーションで実行されます。";
+        return "Runs as a GPU simulation.";
     case ParticleGpuFallbackReason::Trail:
-        return "trailEnabled のため CPU で実行されます。"
-               "GPU 側の粒子は位置履歴を持てません。"
-               "太い帯が欲しいだけなら Trail ノードを併用し、本体は GPU に載せられます。";
+        return "Runs on the CPU because of trailEnabled. "
+               "GPU particles cannot keep a position history. "
+               "If you only need a thick ribbon, add a Trail node and keep the particles themselves on the GPU.";
     case ParticleGpuFallbackReason::SubEmitter:
-        return "birth / death / collision SubEmitter が設定されているため CPU で実行されます。"
-               "発火判定は CPU 側にしかありません。";
+        return "Runs on the CPU because a birth / death / collision SubEmitter is set. "
+               "Trigger detection exists only on the CPU.";
     case ParticleGpuFallbackReason::SelfShadow:
-        return ".mat の selfShadowStrength > 0 のため CPU で実行されます。"
-               "自己影は CPU が組んだ頂点バッファを光源視点で描き直して密度を測るため、"
-               "頂点バッファを持たない GPU 経路では測れません。"
-               "厚みより粒子数が要る場面では selfShadowStrength を 0 にしてください。";
+        return "Runs on the CPU because the .mat has selfShadowStrength > 0. "
+               "Self-shadowing measures density by redrawing the vertex buffer built on the CPU from the light, "
+               "so it cannot be measured on the GPU path, which has no vertex buffer. "
+               "Set selfShadowStrength to 0 when particle count matters more than thickness.";
     case ParticleGpuFallbackReason::SpeedModule:
-        return "useSpeedSizeCurve / useSpeedColorGradient のため CPU で実行されます。"
-               "速さで大きさと色を変える処理は CPU 側にしかありません。"
-               "粒子数が要る場面では、寿命カーブ (useSizeCurve / useColorGradient) で"
-               "近い絵を作れないか先に試してください。";
+        return "Runs on the CPU because of useSpeedSizeCurve / useSpeedColorGradient. "
+               "Changing size and color by speed exists only on the CPU. "
+               "When particle count matters, first try whether the lifetime curves (useSizeCurve / useColorGradient) "
+               "can produce a similar look.";
     case ParticleGpuFallbackReason::ReservedVectorField:
         return "";
     case ParticleGpuFallbackReason::Light:
-        return "Lights モジュール (lightEnabled) のため CPU で実行されます。"
-               "粒子を点光源にするには CPU 側に位置が必要で、GPU の粒子は位置が GPU にしか"
-               "ありません。粒子数が要る場面では Lights を切り、代わりに LightComponent を"
-               "1 つ置いて全体を照らしてください。";
+        return "Runs on the CPU because of the Lights module (lightEnabled). "
+               "Turning particles into point lights needs their positions on the CPU, but GPU particle positions exist only on the GPU. "
+               "When particle count matters, turn Lights off and place one LightComponent "
+               "to light the whole effect instead.";
     }
     return "";
 }
