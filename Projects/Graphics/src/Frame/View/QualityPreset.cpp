@@ -44,12 +44,14 @@ constexpr PresetSpec kPresets[] = {
 
 [[nodiscard]] const PresetSpec& SpecOf(QualityPreset preset)
 {
+    // プリセットの種類から表の行を返す。範囲外の値が来たら既定の High を返す (配列の範囲外アクセスを防ぐ)。
     const auto index = static_cast<size_t>(preset);
     return kPresets[index < std::size(kPresets) ? index : static_cast<size_t>(QualityPreset::High)];
 }
 
 [[nodiscard]] bool Matches(const RenderSettings& s, const PresetSpec& spec)
 {
+    // 現在の設定が、あるプリセットの全項目と完全に一致するかを返す。プリセットの逆引き (DetectQualityPreset) で使う。
     return s.shadow.mapResolution              == spec.shadowMapResolution
         && s.shadow.cascadeCount               == spec.shadowCascades
         && s.shadow.pcfRadius                  == spec.shadowPcfRadius
@@ -70,18 +72,24 @@ constexpr PresetSpec kPresets[] = {
 
 void ApplyQualityPreset(RenderSettings& settings, QualityPreset preset)
 {
+    // オプション画面で画質プリセット (Low〜Ultra) が選ばれたときに呼ばれ、表の内容を描画設定へ書き込む。
+    // 画質に関係する項目 (影・AO・AA・反射・体積光など) だけを変え、それ以外の設定には触らない。
     const PresetSpec& spec = SpecOf(preset);
 
+    // 影: 解像度が高いほど鮮明で重い。カスケード (カメラからの距離で分けた複数枚の影マップ) の数、
+    // PCF (周囲を平均して縁をぼかす) の半径、PCSS (遮蔽物からの距離で柔らかさを変える影) の有無。
     settings.shadow.mapResolution = spec.shadowMapResolution;
     settings.shadow.cascadeCount  = spec.shadowCascades;
     settings.shadow.pcfRadius     = spec.shadowPcfRadius;
     settings.shadow.pcssEnabled   = spec.shadowPcss;
 
+    // AO (周囲の遮蔽による陰影) と AA (ギザギザの軽減)。それぞれ軽い方式と高品質な方式があり、同時には使えない。
     settings.postProcess.ambientOcclusion.enabled = spec.ssao;
     settings.gtao.enabled                         = spec.gtao;
     settings.postProcess.fxaaEnabled              = spec.fxaa;
     settings.taa.enabled                          = spec.taa;
 
+    // 追加の効果 (画面内の反射、体積光、接触影、モーションブラー、レンズフレア、ブルーム)。
     settings.ssr.enabled             = spec.ssr;
     settings.volumetricLight.enabled = spec.volumetricLight;
     settings.contactShadow.enabled   = spec.contactShadow;
@@ -97,6 +105,9 @@ void ApplyQualityPreset(RenderSettings& settings, QualityPreset preset)
 
 QualityPreset DetectQualityPreset(const RenderSettings& settings)
 {
+    // 現在の設定がどのプリセットに当たるかを返す (オプション画面の表示用)。
+
+    // まず、全項目が完全一致するプリセットを探す。
     for (size_t i = 0; i < std::size(kPresets); ++i) {
         if (Matches(settings, kPresets[i])) {
             return static_cast<QualityPreset>(i);

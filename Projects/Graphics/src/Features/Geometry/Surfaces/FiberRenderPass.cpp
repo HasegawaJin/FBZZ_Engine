@@ -57,14 +57,20 @@ struct FiberResources final : IGpuResourceOwner {
 
     void CreateResources(ResourceManager& resources) override
     {
+        // 定数バッファ (CPU から毎フレーム書き換えられる、シェーダーへ渡す小さな値の塊) を 4 種類作る。材質・フレーム・接触・モーションで、サイズは各構造体と同じ。
+        // 繊維描画に使う GPU 資源を作る。定数バッファ 4 つ、PSO 2 つ、葉用インデックスバッファ 6 本。
+        // 描画システムの初期化時とデバイス再作成の後に呼ばれる。
         m_material = resources.Buffers().CreateConstant(sizeof(FiberMaterialSettings));
         m_frame = resources.Buffers().CreateConstant(sizeof(FiberFrameCB));
         m_contacts = resources.Buffers().CreateConstant(sizeof(FiberContactCB));
         m_motion = resources.Buffers().CreateConstant(sizeof(FiberMotionCB));
+        // PSO (パイプライン状態。カリング・ブレンド・深度テストの設定一式) を 2 つ作る。どちらも両面描画 (SOLID_NOCULL) で不透明ブレンド。
+        // ディファード用は DEPTH_SKY (GBuffer から転写した深度と等しい位置も通す) で、繊維の固有の照明で上書きする。Forward 用は通常の深度テスト (DEPTH_ON)。
         m_deferredPipeline = resources.Pipelines().Create({ renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_SKY });
         m_pipeline = resources.Pipelines().Create({ renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON });
+        // 葉 (草の 1 枚) の分割数 1〜6 それぞれのインデックスバッファを作っておく。描画時は分割数で選ぶだけにして、毎フレーム作り直さない。
         for (uint32_t segments = 1; segments <= m_bladeIndices.size(); ++segments) {
             m_bladeIndices[segments - 1u] = CreateBladeIndexBuffer(resources, segments);
         }
@@ -72,6 +78,8 @@ struct FiberResources final : IGpuResourceOwner {
 
     void ReleaseResources(ResourceManager& resources) override
     {
+        // GPU 側の資源を解放する。以降の行で CPU 側のハンドルを空にし、解放済みの資源を誤って使わないようにする。
+        // CreateResources で作った資源をすべて手放し、ハンドルや前回アップロードの記録も空に戻す。終了時やデバイス再作成の前に呼ばれる。
         for (auto handle : {m_material, m_frame, m_motion, m_contacts, m_appearanceMaterial}) {
             resources.Release(handle);
         }
@@ -80,6 +88,7 @@ struct FiberResources final : IGpuResourceOwner {
         for (auto handle : m_bladeIndices) {
             resources.Release(handle);
         }
+        // ハンドルと「前回アップロードした値」の記録を空に戻す。記録が残ると、再作成後に「変更なし」と誤判定して書き込みを飛ばしてしまう。
         m_material = {};
         m_frame = {};
         m_motion = {};
@@ -94,6 +103,7 @@ struct FiberResources final : IGpuResourceOwner {
         m_uploadedMotion = {};
         m_uploadedContacts = {};
         m_appearanceBytes.clear();
+        // 前フレームの変形履歴も捨てる。履歴は資源とは無関係だが、再作成後は前フレームの値が信用できないため。
         histories.clear();
     }
 
@@ -101,9 +111,14 @@ private:
     /// @note 高さ段ごとに左右を並べ、ストリップと同じ対角線と表裏を使う。
     static ResourceHandle<BufferTag> CreateBladeIndexBuffer(ResourceManager& resources, uint32_t segments)
     {
+        // 最大 6 段 × 6 インデックス = 36 個ぶんの置き場。分割数の上限が 6 であることに対応する。
+        // 葉 1 枚を高さ方向に segments 段へ分けたときの三角形のインデックス列を作り、GPU のインデックスバッファにして返す。
+        // 頂点は段ごとに左右 2 つずつ並ぶ前提で、1 段は 2 つの三角形 (6 インデックス) になる。
         std::array<uint32_t, 36> indices{};
         for (uint32_t segment = 0; segment < segments; ++segment) {
+            // この段の左下頂点の番号。1 段ごとに頂点が 2 つ増えるので 2 倍になる。
             const uint32_t left = segment * 2u;
+            // 1 段ぶんの四角形を 2 つの三角形に分ける。上の @note のとおり、ストリップ描画と同じ対角線・表裏にそろえている。
             const std::array corners{left, left + 1u, left + 2u, left + 2u, left + 1u, left + 3u};
             std::copy(corners.begin(), corners.end(), indices.begin() + segment * 6u);
         }
@@ -113,13 +128,16 @@ private:
 
 FiberResources& GetFiberResources(ResourceManager& resources)
 {
+    // 繊維描画の共有資源 (FiberResources) を取り出して返す。初回は作られる。ついでに古い変形履歴を掃除する。
     auto& cache = resources.Lifetime().AcquireOwnedSystem<FiberResources>();
+    // 120 フレーム以上更新されていない履歴を消す。画面に出なくなった繊維の履歴が溜まり続けないようにするため。
     std::erase_if(cache.histories, [&](const auto& item) { return resources.Lifetime().FrameStamp() > item.second.m_frame && resources.Lifetime().FrameStamp() - item.second.m_frame > 120; });
     return cache;
 }
 
 ResourceHandle<BufferTag> GetFiberBladeIndexBuffer(FiberResources& cache, uint32_t segments)
 {
+    // 分割数 segments (1〜6) に対応する葉のインデックスバッファを返す。配列は 0 始まりなので 1 引く。
     return cache.m_bladeIndices[segments - 1u];
 }
 
@@ -127,9 +145,13 @@ template<typename T>
 void UploadIfChanged(renderer::ResourceManager& resources, renderer::ResourceHandle<renderer::ConstantBufferTag> handle,
                      FiberUpload<T>& last, const T& value)
 {
+    // 前回の記録があり、バイト列が完全に一致するなら書き込み不要。
+    // 定数バッファの中身が前回と同じなら GPU への書き込みを省き、違うときだけ書き込む。
+    // 同じ値の転送を毎フレーム繰り返す無駄を避けるための小さな最適化。
     if (last.m_valid && std::memcmp(&last.m_value, &value, sizeof(T)) == 0) {
         return;
     }
+    // 変化があったので GPU 側の定数バッファを更新し、次回の比較用に今回の値を覚える。
     resources.Update(handle, &value, sizeof(T));
     last.m_value = value;
     last.m_valid = true;
@@ -140,6 +162,9 @@ renderer::ResourceHandle<renderer::ShaderTag> GetFiberShader(FiberResources& cac
                                                              FiberPassMode mode, FiberShape shape, bool skinned,
                                                              const FiberAppearance* appearance = nullptr)
 {
+    // 素材が専用シェーダーを持っていれば優先する。ひれは「殻用の素材がハイブリッド対応のとき」だけ専用のひれ用組を使う。
+    // モード (色・GBuffer など)・形 (殻・ひれ・葉)・スキニングの有無に合うシェーダーを返す。
+    // 素材 (appearance) が専用シェーダーを持てばそれを優先し、なければ Assets/Shaders/Fiber の標準シェーダーを読み込んで使い回す。
     if (appearance) {
         const auto& family = shape == FiberShape::FIN && appearance->geometry == ShaderVertexContract::FIBER_SHELL
             && appearance->supportsHybrid ? appearance->finShaders : appearance->shaders;
@@ -148,15 +173,19 @@ renderer::ResourceHandle<renderer::ShaderTag> GetFiberShader(FiberResources& cac
             return handle;
         }
     }
+    // 標準シェーダーのファイル名は「Fiber + 形 + Skinned + モード名.hlsl」で組み立てる。ここは名前の部品の表。
     constexpr const char* SHAPES[]{"Shell", "Fin", "Blade"};
     constexpr const char* SUFFIXES[]{"", "GBuffer", "Velocity", "Shadow", "Selection"};
+    // モード × 形 × スキニング有無ごとに 1 つ、読み込み結果を覚えておくスロット。毎フレーム読み込み直さないための表。
     auto& slot = cache.m_shaders[(static_cast<size_t>(mode) * 3 + static_cast<size_t>(shape)) * 2 + (skinned ? 1 : 0)];
     if (slot.m_handle.IsValid() && resources.Get(slot.m_handle)) {
         return slot.m_handle;
     }
+    // 同じフレームで一度失敗していれば再試行しない。上の @note のとおり、ログの連打を防ぐ。
     if (slot.m_attempt == resources.Lifetime().FrameStamp()) {
         return {};
     }
+    // 今フレームで読み込みを試したことを記録してから読み込む。
     slot.m_attempt = resources.Lifetime().FrameStamp();
     slot.m_handle = resources.Shaders().Load(std::string("Assets/Shaders/Fiber/Fiber") + SHAPES[static_cast<int>(shape)]
         + (skinned ? "Skinned" : "") + SUFFIXES[static_cast<int>(mode)] + ".hlsl");
@@ -164,11 +193,16 @@ renderer::ResourceHandle<renderer::ShaderTag> GetFiberShader(FiberResources& cac
 }
 FiberMotionHistory& AdvanceFiberHistory(FiberResources& cache, const RenderFiberInput& input, RenderPassContext& ctx,
     const math::Matrix4& world, const FiberFrameCB& frame, const FiberMaterialSettings& settings, uint64_t surfaceKey) {
+    // 履歴はビュー (描画先の速度ターゲット) ごとに分ける。同じ繊維が複数のカメラから描かれても、前フレームの値が混ざらないようにする。
+        // 速度パス用に、繊維の「前フレームの変形状態」を保管した履歴を 1 フレーム進めて返す。
+        // 風・時刻・長さなど変形を決める値を今フレームぶんとして渡し、履歴側が前フレームの値を内部に保持する。
     const auto target = ctx.Res().Target(resname::VELOCITY);
     const uint64_t key = (static_cast<uint64_t>(target.gen) << 32) | target.id;
     const uint64_t stamp = ctx.frameStamp;
+    // 繊維の識別子・ビュー・表面の 3 つ組をキーに履歴を探し、無ければ新しく作る。
     auto it = cache.histories.try_emplace({input.identity, key, surfaceKey}).first;
     auto& history = it->second;
+    // 今フレームの変形に効く値 (ワールド行列・風・時刻・乱流・長さ・曲がり方・層数) を詰める。履歴側はこれと前回分を比べて速度を作る。
     renderer::FiberDeformationState state;
     state.m_world = world;
     state.m_wind = frame.m_wind;
@@ -181,17 +215,23 @@ FiberMotionHistory& AdvanceFiberHistory(FiberResources& cache, const RenderFiber
     state.m_gravityBend = settings.m_gravityBend;
     state.m_mode = static_cast<int>(input.settings.m_mode);
     state.m_shellCount = static_cast<int>(frame.m_shellCount);
+    // 今フレームの状態を履歴へ渡す。これ以前の状態が「前フレーム」として残る。
     history.Advance(stamp, state);
     return history;
 }
 void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
     const PerFrameCB* lightFrame = nullptr, const math::Frustum* lightFrustum = nullptr)
 {
+    // 繊維 (毛・草・ひれ状の描画物) を 1 モードぶん描く本体。色・GBuffer・速度・影・選択マスクの全モードがここを通る。
+    // 可視判定 (レイヤー・距離・視錐台・オクルージョン) と LOD を決めたうえで、殻 (shell)・ひれ (fin)・葉 (blade) を描画コマンドとして提出する。
+    // lightFrame / lightFrustum は影モードのとき、光源から見たカメラと視錐台として渡される。
+    // 描く繊維が 1 つも無ければ何もしない。
     if (!ctx.renderInputs || ctx.renderInputs->View().fibers.empty()) {
         return;
     }
     auto& resources = ctx.resources;
     auto& cache = GetFiberResources(resources);
+    // 資源がまだ作られていない (初期化前やデバイス再作成直後) 場合は描かずに戻る。モードごとに必要な資源も以降で確認する。
     if (!cache.m_material.IsValid() || !cache.m_frame.IsValid() || !cache.m_pipeline.IsValid()) {
         return;
     }
@@ -201,13 +241,16 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
     if (mode == FiberPassMode::COLOR && ctx.isDeferred && !cache.m_deferredPipeline.IsValid()) {
         return;
     }
+    // ワイヤーフレーム表示は色パスのときだけ。専用の PSO に差し替える。
     const bool wireframe = mode == FiberPassMode::COLOR && ctx.settings.IsWireframe();
     const auto colorPipeline = wireframe
         ? GetOrCreateMaterialPSO(resources, BlendMode::OPAQUE_BLEND, true, 0, 0.0f, true)
         : (ctx.isDeferred ? cache.m_deferredPipeline : cache.m_pipeline);
+    // カメラ定数 (ビュー・射影行列など) を作って GPU へ書く。影モードでは光源から見た値、それ以外は TAA のジッターを含む通常カメラの値を使う。
     const auto cameraData = lightFrame ? *lightFrame
         : MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     resources.Update(ctx.handles.frameCB, &cameraData, sizeof(cameraData));
+    // 描画先をモードごとに決めて設定する。GBuffer・速度・HDR の 3 つで、影と選択マスクは呼び出し側がすでに描画先を設定済み。
     if (mode != FiberPassMode::SHADOW && mode != FiberPassMode::SELECTION) {
         std::string_view target = mode == FiberPassMode::GBUFFER ? resname::GBUFFER
             : mode == FiberPassMode::VELOCITY ? resname::VELOCITY : resname::HDR;
@@ -216,7 +259,9 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
         }
         ctx.commands.SetRenderTarget(ctx.Res().Target(target), resources);
     }
+    // ここから繊維 1 つごとの処理。可視判定を通ったものだけが、最後の描画提出まで進む。
     for (const auto& surface : ctx.renderInputs->View().fibers) {
+        // カメラが見るレイヤー (ビットマスク) に含まれない繊維は描かない。レイヤーは 0〜31 の 32 個。
         if (surface.layer >= 32 || (ctx.cullingMask & (1u << surface.layer)) == 0) {
             continue;
         }
@@ -225,11 +270,13 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
         }
         const auto& fiber = surface.settings;
         const auto& settings = surface.material;
+        // 接触 (踏まれて倒れる表現などの入力) の定数を、変化があるときだけ送る。
         UploadIfChanged(resources, cache.m_contacts, cache.m_uploadedContacts, surface.contacts);
         const bool drawFins = fiber.m_mode == FiberRenderMode::FIN
             || (fiber.m_mode == FiberRenderMode::HYBRID && mode != FiberPassMode::SHADOW);
         const bool drawShells = fiber.m_mode == FiberRenderMode::SHELL || fiber.m_mode == FiberRenderMode::HYBRID;
         const bool drawBlades = fiber.m_mode == FiberRenderMode::BLADE;
+        // オブジェクト定数 (ワールド行列など) はコピーして使う。ワイヤーフレームのときは照明の扱いだけ書き換える。
         auto object = surface.object;
         if (wireframe) {
             object.objectParams.y = ctx.settings.IsUnlit() ? 2.0f : 1.0f;
@@ -238,16 +285,21 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
             continue;
         }
         const bool skinned = surface.skinned;
+        // 統計用に、色パスのときだけ描画対象数を数える。他のモードで数えると同じ物を何度も数えてしまう。
         if (mode == FiberPassMode::COLOR) {
             ++ctx.statsTotalObjects;
         }
+        // 境界球 (中心と半径) があるものは、ここで見えるかどうかを判定して、見えなければ描かずに次へ進む。
         if (surface.hasBounds) {
             const WorldBounds bounds{surface.boundsCenter, surface.boundsRadius};
+            // 影モードは光源の視錐台との交差だけを見る。距離・オクルージョンの判定は行わない。
             if (lightFrustum) {
                 if (!lightFrustum->IntersectsSphere(bounds.center, bounds.radius)) {
                     continue;
                 }
             } else {
+                // 通常モードの判定を順に行う。遠すぎる物 (距離カリング) → カメラの視錐台の外 (視錐台カリング) → 他の物に隠れている物 (オクルージョンカリング)。
+                // 統計は色パスのときだけ加算する。
                 if (!IsWithinDrawDistance(CullingView(ctx), {bounds.center, bounds.radius, ctx.hasLayerCullDistances && ctx.cullLayerDistances[surface.layer] > 0 ? ctx.cullLayerDistances[surface.layer] : ctx.cullMaxDistance})) {
                     if (mode == FiberPassMode::COLOR) {
                         ++ctx.statsDistanceCulled;
@@ -271,12 +323,15 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
                 }
             }
         }
+        // フレーム定数をコピーし、層数と LOD (遠いほど軽くする設定) を今フレームの距離に合わせて書き換える。
         FiberFrameCB frame = surface.frame;
         frame.m_shellCount = static_cast<float>(std::clamp(fiber.m_shellCount, 1, 64));
         const auto& lodCenter = surface.lodCenter;
+        // LOD の基準点とカメラの距離。以降の LOD の計算はこの距離を使う。
         const float distance=(lodCenter-ctx.camera.m_position).Length();
         const float sparseStart = fiber.m_terrainSparseLodStart;
         const bool sparseTerrain = sparseStart > 0.0f && distance >= sparseStart;
+        // 距離 LOD が有効なとき、近距離から遠距離にかけて層数と根元数を減らし、遠距離を超えたら描かない。
         if (fiber.m_distanceLod) {
             const float nearDistance=std::max(fiber.m_lodNear,0.0f);
             const float farDistance=std::max(fiber.m_lodFar,nearDistance+0.1f);
@@ -285,8 +340,10 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
             }
             frame.m_shellCount=static_cast<float>(renderer::FiberLodShellCount(fiber.m_shellCount,fiber.m_minShellCount,distance,nearDistance,farDistance));
             const float t=std::clamp((distance-nearDistance)/(farDistance-nearDistance),0.0f,1.0f);
+            // lod.x は葉の「提出する割合」で、遠距離で 1.0 から 0.25 まで減らす。lod.y は遠距離の手前 10% の区間で 1 から 0 へ落とす係数で、端で急に消えないようにする。
             frame.m_lod.x=1.0f-0.75f*t;
             frame.m_lod.y=std::clamp((farDistance-distance)/(0.1f*(farDistance-nearDistance)),0.0f,1.0f);
+            // 地形の疎なバッファへ切り替わる距離がある場合は、切り替え前後で密度が揃うように割合を上書きする。
             if (sparseStart > 0.0f) {
                 // 生成済み根元の先頭を使い、疎なバッファへ切り替わる前後で同じ密度にする。
                 const float start = sparseTerrain ? sparseStart : nearDistance;
@@ -295,6 +352,7 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
                 frame.m_lod.x = std::lerp(1.0f, fraction, std::clamp((distance - start) / (end - start), 0.0f, 1.0f));
             }
         }
+        // 葉の分割数。影は専用の設定があればそれを使い、1〜6 の範囲に収める (インデックスバッファが 6 本のため)。疎な地形の遠景では 1 に固定する。
         if (drawBlades) {
             const int segments = mode == FiberPassMode::SHADOW && fiber.m_shadowBladeSegments > 0
                 ? fiber.m_shadowBladeSegments : fiber.m_bladeSegments;
@@ -304,25 +362,31 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
         if (mode == FiberPassMode::SHADOW) {
             frame.m_shellCount = std::min(frame.m_shellCount, static_cast<float>(std::clamp(fiber.m_shadowShellCount, 1, 64)));
         }
+        // 殻とひれを併用するモードかどうかをシェーダーへ伝える。
         frame.m_hybrid = fiber.m_mode == FiberRenderMode::HYBRID ? 1.0f : 0.0f;
+        // スキニング (骨による変形) 済みの頂点が準備できていれば、殻はそれを使う。準備できていない場合は描かずに次へ進む。速度モードは前フレームとの比較のため常にシェーダー側で変形する。
         auto skinnedVertices = surface.skinnedVertices;
         if (skinned && drawShells && surface.preparedSkinning && mode != FiberPassMode::VELOCITY
             && !ResolvePreparedSkinningOutput(surface.preparedSkinning, surface.preparedSkinningWrite, skinnedVertices)) {
             continue;
         }
         const bool shellPreSkinned = skinned && skinnedVertices.IsValid() && mode != FiberPassMode::VELOCITY;
+        // 今回使う 3 種類 (殻・ひれ・葉) のシェーダーを取得する。葉はスキニング非対応なので、スキンドなら使わない。
         const auto shellShader = drawShells ? GetFiberShader(cache, resources, mode, FiberShape::SHELL, skinned && !shellPreSkinned, surface.appearance.get())
                                             : renderer::ResourceHandle<renderer::ShaderTag>{};
         const auto finShader = drawFins ? GetFiberShader(cache, resources, mode, FiberShape::FIN, skinned, surface.appearance.get())
                                         : renderer::ResourceHandle<renderer::ShaderTag>{};
         const auto bladeShader = drawBlades && !skinned ? GetFiberShader(cache, resources, mode, FiberShape::BLADE, false, surface.appearance.get())
                                                         : renderer::ResourceHandle<renderer::ShaderTag>{};
+        // どのシェーダーも使えない (読み込み失敗など) ならこの繊維は描けないので飛ばす。
         if (!shellShader.IsValid() && !finShader.IsValid() && !bladeShader.IsValid()) {
             continue;
         }
 
+        // 葉の描き方を決める。三角形リスト・ストリップ・インデックス付きのどれかで、lod.w=1 はインスタンス描画の方式を使うことを表す。
         ResourceHandle<BufferTag> bladeIndices;
         bool bladeStrip = false;
+        // 葉を描く。頂点バッファは持たず、葉の根元データから頂点シェーダーが形を作る。
         if (bladeShader.IsValid()) {
             frame.m_lod.w = 0.0f;
             const auto geometryMode = ctx.settings.rasterGeometryMode;
@@ -340,9 +404,11 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
                 }
             }
         }
+        // ここまでで決めた値を定数バッファへ書き込む。以降は描画コマンド (DrawCall) に、使うシェーダー・バッファ・テクスチャを順に詰めて提出する。
         resources.Update(ctx.handles.objectCB, &object, sizeof(object));
         UploadIfChanged(resources, cache.m_material, cache.m_uploadedMaterial, settings);
         UploadIfChanged(resources, cache.m_frame, cache.m_uploadedFrame, frame);
+        // 描画コマンドを組み立てる。PSO と定数バッファの割り当て (カメラ・オブジェクト・材質など) を最初に決める。
         renderer::DrawCall call;
         call.pipelineState = cache.m_pipeline;
         if (mode == FiberPassMode::COLOR) {
@@ -352,6 +418,7 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
         call.constantBuffers[cb::CAMERA] = ctx.handles.frameCB;
         call.constantBuffers[cb::OBJECT] = ctx.handles.objectCB;
         call.constantBuffers[cb::MATERIAL] = cache.m_material;
+        // 素材が独自の材質パラメーターを持つ場合は、その定数バッファを使う。先頭の標準部分だけ今回の設定で上書きし、変化があるときだけ送る。
         if (surface.appearance && surface.appearance->params.size() >= sizeof(settings)) {
             const auto& appearance = *surface.appearance;
             if (appearance.materialCB.IsValid()
@@ -378,8 +445,10 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
         call.constantBuffers[cb::FIBER_FRAME] = cache.m_frame;
         call.constantBuffers[cb::FIBER_CONTACT] = cache.m_contacts;
         // 局所 FlowField は VS の t2 (vsBuffers[1])、Baked の速度場アトラスは t26。GPU 粒子と同じ組。
+        // 局所フローフィールド (風などの流れ) と、ベイクした速度場アトラスをシェーダーへ渡す。
         call.vsBuffers[VertexBufferIndex(vsSlot::BUFFER1)] = surface.flows;
         call.textures[srv::VELOCITY_FIELD] = surface.velocityField;
+        // スキニング用の骨行列 (今フレームと前フレーム) を渡す。
         if (skinned) {
             call.constantBuffers[cb::SKINNING]=surface.skin;
             call.constantBuffers[cb::FIBER_PREVIOUS_SKINNING]=surface.previousSkin;
@@ -387,6 +456,7 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
         if (mode==FiberPassMode::SELECTION) {
             call.pipelineState=cache.m_pipeline;
         }
+        // 色パスは光源・影・IBL (環境光) などの照明用の資源をまとめて渡す。
         if (mode == FiberPassMode::COLOR) {
             call.constantBuffers[cb::LIGHT] = ctx.handles.lightCB;
             call.constantBuffers[cb::SHADOW] = ctx.handles.shadowCB;
@@ -397,6 +467,7 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
             call.textures[srv::IBL_PREFILTER] = ctx.handles.iblPrefilter;
             call.textures[srv::IBL_BRDF_LUT] = ctx.handles.iblBrdfLut;
         }
+        // 速度モードは前フレームとの差から動きベクトルを作る。履歴を進めて前フレームの変形を取り出し、モーション定数へ詰める。
         if (mode == FiberPassMode::VELOCITY) {
             const uint64_t geometryIdentity = drawBlades
                 ? (static_cast<uint64_t>(surface.blades.m_blades.gen)<<32)|surface.blades.m_blades.id
@@ -409,12 +480,14 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
             motion.m_previousWindTime = {prev.m_wind.x, prev.m_wind.y, prev.m_wind.z, prev.m_time};
             motion.m_previousShape = {prev.m_length, prev.m_windResponse, prev.m_maxBend, prev.m_gravityBend};
             motion.m_previousGust = {prev.m_turbulence, prev.m_pulseFrequency, 0.0f, 0.0f};
+            // 履歴が有効で、スキンドなら前フレームの骨行列も有効なときだけ 1 を立てる。無効なら速度は 0 として扱う。TAA のジッターも渡す。
             motion.m_motion = {ctx.taaJitterNdcX, ctx.taaJitterNdcY, history.m_valid && (!skinned || surface.validPreviousSkin) ? 1.0f : 0.0f, 0.0f};
             UploadIfChanged(resources, cache.m_motion, cache.m_uploadedMotion, motion);
             call.constantBuffers[cb::FIBER_MOTION] = cache.m_motion;
             call.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
             call.textures[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
         }
+        // ひれ (薄い板状の描画物) を、専用の頂点・インデックスバッファで描く。影モードは影用の提出関数を使う。
         if (finShader.IsValid()) {
             const auto& fins = surface.fins;
             if (fins.m_vertices.IsValid() && fins.m_indices.IsValid()) {
@@ -430,6 +503,7 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
                 }
             }
         }
+        // 殻を描く。元メッシュを層の数だけインスタンス描画して重ねる。スキニング済みなら頂点バッファを差し替える。
         if (shellShader.IsValid()) {
             call.shader = shellShader;
             call.vertexBuffer = shellPreSkinned ? skinnedVertices : surface.vertices;
@@ -453,6 +527,7 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
             const auto& blades=surface.blades;
             if (blades.m_blades.IsValid() && blades.m_bladeCount > 0) {
                 // 頂点バッファなし。距離 LOD は先頭から提出する根元数を減らす。
+                // 距離 LOD の割合ぶんだけ先頭から根元を提出する。0 になったらこの繊維は描かない。
                 const auto bladeCount = static_cast<uint32_t>(static_cast<float>(blades.m_bladeCount) * frame.m_lod.x);
                 if (bladeCount == 0) {
                     continue;
@@ -466,6 +541,7 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
                 if (bladeStrip) {
                     call.topology = PrimitiveTopology::TRIANGLE_STRIP;
                 }
+                // インスタンス方式は 1 本を左右 2 インスタンスで描く。そうでない方式は根元ごとに 12 頂点 × 分割数を並べる。
                 if (frame.m_lod.w != 0.0f) {
                     call.vertexCount = 2u * (segments + 1u);
                     call.instanceCount = 2u * bladeCount;
@@ -490,6 +566,8 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
 void RequestFiberGeometry(PipelineRequestSink& sink, const RenderPassContext& ctx, FiberPassMode mode,
                           std::span<const ResourceHandle<RenderTargetTag>> targets)
 {
+    // 描画の前に必要な PSO を先に作っておくための要求を集める。ExecuteFiberGeometry と同じ条件で、どのシェーダーとトポロジーの組が使われるかを調べて sink へ登録する。
+    // 繊維が無ければ要求することも無い。
     if (!ctx.renderInputs || ctx.renderInputs->View().fibers.empty()) {
         return;
     }
@@ -498,6 +576,7 @@ void RequestFiberGeometry(PipelineRequestSink& sink, const RenderPassContext& ct
     const bool wireframe = mode == FiberPassMode::COLOR && ctx.settings.IsWireframe();
     const auto pipeline = wireframe ? GetOrCreateMaterialPSO(resources, BlendMode::OPAQUE_BLEND, true, 0, 0.0f, true)
         : mode == FiberPassMode::COLOR && ctx.isDeferred ? cache.m_deferredPipeline : cache.m_pipeline;
+    // シェーダーと描画先ごとの要求を登録する小さな関数。無効なシェーダーや描画先は飛ばす。
     const auto request = [&](ResourceHandle<ShaderTag> shader, PrimitiveTopology topology) {
         for (const auto target : targets) {
             if (!shader.IsValid() || !target.IsValid()) {
@@ -511,6 +590,7 @@ void RequestFiberGeometry(PipelineRequestSink& sink, const RenderPassContext& ct
             sink.Add(item);
         }
     };
+    // 繊維ごとに、描画時と同じ規則で使うシェーダーを割り出す。
     for (const auto& surface : ctx.renderInputs->View().fibers) {
         if (surface.layer >= 32 || (ctx.cullingMask & (1u << surface.layer)) == 0) {
             continue;
@@ -535,6 +615,7 @@ void RequestFiberGeometry(PipelineRequestSink& sink, const RenderPassContext& ct
         if (drawFins) {
             request(GetFiberShader(cache, resources, mode, FiberShape::FIN, skinned, appearance), PrimitiveTopology::TRIANGLE_LIST);
         }
+        // 葉は三角形リストに加え、ストリップ設定のときはストリップ用の要求も出す。
         if (drawBlades && !skinned) {
             const auto blade = GetFiberShader(cache, resources, mode, FiberShape::BLADE, false, appearance);
             request(blade, PrimitiveTopology::TRIANGLE_LIST);
@@ -547,30 +628,37 @@ void RequestFiberGeometry(PipelineRequestSink& sink, const RenderPassContext& ct
 }
 void RequestFiberGBufferPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx)
 {
+    // GBuffer 描画先に対する繊維の PSO 要求を出す。
     const std::array targets{ctx.resourceRegistry.Target(resname::GBUFFER)};
     RequestFiberGeometry(sink, ctx, FiberPassMode::GBUFFER, targets);
 }
 void RequestFiberColorPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx)
 {
+    // HDR (色) 描画先に対する繊維の PSO 要求を出す。
     const std::array targets{ctx.resourceRegistry.Target(resname::HDR)};
     RequestFiberGeometry(sink, ctx, FiberPassMode::COLOR, targets);
 }
 void RequestFiberVelocityPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx)
 {
+    // 速度バッファに対する繊維の PSO 要求を出す。
     const std::array targets{ctx.resourceRegistry.Target(resname::VELOCITY)};
     RequestFiberGeometry(sink, ctx, FiberPassMode::VELOCITY, targets);
 }
 void RequestFiberShadowPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx,
                                  std::span<const ResourceHandle<RenderTargetTag>> targets)
 {
+    // 影用の描画先 (複数) に対する繊維の PSO 要求を出す。
     RequestFiberGeometry(sink, ctx, FiberPassMode::SHADOW, targets);
 }
 void FiberRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
+    // Forward の色パスで使う PSO の事前要求を出す。
     RequestFiberColorPipelines(sink, ctx);
 }
 void FiberRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
+    // フレームグラフへ、このパスが読み書きする資源を宣言する。HDR は読み書き、影・点光源影・ライトクッキーは読み取り。
+    // 水媒質が計画されていれば水のアトラスも読み、画面空間のオクルージョン (AO) の読み取りも宣言する。
     builder.ReadWrite(resname::HDR).Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
     if (ctx.waterMediumPlanned) {
         builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
@@ -580,26 +668,32 @@ void FiberRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) 
 
 bool FiberRenderPass::IsEnabled(const RenderPassContext& ctx) const
 {
+    // 描く繊維があるときだけこのパスを有効にする。
     return ctx.renderInputs && !ctx.renderInputs->View().fibers.empty();
 }
 void ExecuteFiberSelectionMask(RenderPassContext& ctx)
 {
+    // エディターの選択アウトライン用マスクへ、選択中の繊維を描く。
     ExecuteFiberGeometry(ctx, FiberPassMode::SELECTION);
 }
 void ExecuteFiberPass(RenderPassContext& ctx)
 {
+    // Forward / Deferred の色パスとして繊維を HDR へ描く。
     ExecuteFiberGeometry(ctx, FiberPassMode::COLOR);
 }
 void ExecuteFiberGBufferPass(RenderPassContext& ctx)
 {
+    // GBuffer パスとして繊維を描く。
     ExecuteFiberGeometry(ctx, FiberPassMode::GBUFFER);
 }
 void ExecuteFiberVelocityPass(RenderPassContext& ctx)
 {
+    // 速度パスとして繊維の動きベクトルを描く。TAA やモーションブラーが使う。
     ExecuteFiberGeometry(ctx, FiberPassMode::VELOCITY);
 }
 void SubmitFiberShadowCasters(RenderPassContext& ctx, const PerFrameCB& frame, const math::Frustum& frustum)
 {
+    // 影のパスから呼ばれ、繊維を影マップへ描く。frame と frustum は光源側のカメラと視錐台。
     ExecuteFiberGeometry(ctx, FiberPassMode::SHADOW, &frame, &frustum);
 }
 }

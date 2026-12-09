@@ -74,7 +74,7 @@ constexpr bool IsOrthographicProjection(ProjectionMode mode) noexcept
 }
 
 static_assert(static_cast<int>(ProjectionMode::Perspective) == 0 && static_cast<int>(ProjectionMode::Orthographic) == 1,
-    "ProjectionMode の列挙値は保存値と一致させる");
+    "ProjectionMode enumerator values must match the saved values");
 static_assert(!IsOrthographicProjection(ProjectionMode::Perspective) && IsOrthographicProjection(ProjectionMode::Orthographic));
 static_assert(GetProjectionModeTraits(ProjectionMode::Perspective).shaderFlag == 0.0f
     && GetProjectionModeTraits(ProjectionMode::Orthographic).shaderFlag == 1.0f);

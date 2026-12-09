@@ -31,21 +31,24 @@ namespace fbzz::renderer::instancing {
 void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSource& source,const InstanceView& view,
     const InstanceSetSelection* selection,OcclusionCuller* occlusion) const
 {
+    // 配置物 1 セットの描画を送る関数。GPU カリングの結果があればそれを使い、無ければ CPU で見える配置を選ぶ。そのあと、部品ごとに描画命令を作って送る。
     RenderPassContext& ctx = m_ctx;
     const InstancePassPlan& plan = m_plan;
     const bool countStatistics = m_countStatistics;
     const auto pass = plan.pass;
+    // ワイヤーフレーム表示のときの、板状 (カード) の部品の表示の指定。Forward のパスだけで使い、ライティングなし (Unlit) の表示かで値を変える。
     float cardWireframe = 0.0f;
     if (pass == InstancePass::FORWARD && ctx.settings.IsWireframe()) {
         cardWireframe = ctx.settings.IsUnlit() ? 2.0f : 1.0f;
     }
     const bool gpu=selection!=nullptr;
+    // 影のとき、配置元の最も大きい球でも小さすぎて影を落とさないなら、何も描かない。
     const auto sourceMinimumLod=SourceShadowMinimumLod(source,view.forward.w);
     if (sourceMinimumLod==SHADOW_CASTER_CULLED) {
         return;
     }
     const auto firstPossibleLod=std::min(sourceMinimumLod,input.lodCount-1u);
-    // GPU visibility stays on the GPU; unresolved candidates must not be reported as visible CPU objects.
+    // GPU カリングの結果は GPU の中にあり、CPU は見える数を知らない。確定していない候補を、見える物として数えないよう、「可視かどうか不明な数」として別に数える。
     /// @see Docs/design/instanced-mesh.md カリング統計の完全性。
     if (gpu && countStatistics) {
         const auto& candidates=selection->vegetation;
@@ -56,9 +59,11 @@ void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSourc
     }
     InstanceCpuSelector::VisibleSlots visible;
     std::array<ResourceHandle<StructuredBufferTag>,4> cpuIds{};
+    // GPU カリングを使わない場合は、CPU で見える配置を選ぶ。
     if (!gpu) {
         visible = InstanceCpuSelector(ctx,input,source,view,m_frustum,occlusion,countStatistics).Select();
     }
+    // GPU のインスタンスバッファーがあるなら、LOD ごとの見える配置の番号を、バッファーにして GPU へ書く。シェーダーが、この番号の表で配置を引く。
     if (!gpu && ctx.settings.gpuInstancing && ctx.resources.Get(source.gpu)) {
         for (uint32_t lod=0;lod<input.lodCount;++lod) {
             if (!visible[lod].empty()) {
@@ -68,6 +73,7 @@ void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSourc
         }
     }
     const SetDraw set{input,source,view,selection,visible,cpuIds,firstPossibleLod,cardWireframe};
+    // 部品ごとに描画を送る。
     for (uint32_t partIndex=0;partIndex<input.parts.size();++partIndex) {
         DrawPart(set,partIndex);
     }
@@ -75,6 +81,7 @@ void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSourc
 
 void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
 {
+    // 部品 1 つ (1 つのメッシュの 1 つの LOD) の描画命令を組み立てて送る関数。インスタンス描画 (同じメッシュを 1 回の命令で多数描く) ができるなら、GPU 側の配置データを使う。できなければ、配置ごとに 1 回ずつ描く。
     RenderPassContext& ctx = m_ctx;
     InstanceResources& cache = m_cache;
     const InstancePassPlan& plan = m_plan;
@@ -92,6 +99,7 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
     const bool gpu = selection != nullptr;
     const auto& part=input.parts[partIndex];
     const auto& material=part.mesh.material;
+    // このパスで描かない部品は飛ばす。Forward と G-buffer は不透明のみ。G-buffer は標準の材質のみ。Deferred のときの Forward は、標準でない材質のみ。GPU カリングのときは、影の最小 LOD より細かい LOD は描かない。CPU のときは、見える配置が無い LOD は描かない。
     if ((pass == InstancePass::FORWARD || pass == InstancePass::GBUFFER)
         && !IsOpaqueBlend(material.capabilities.blend)) {
         return;
@@ -109,11 +117,13 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
     if (!gpu && visible[part.lod].empty()) {
         return;
     }
+    // 基本の描画命令を作る。メッシュの頂点とインデックス、PSO、カメラ・物体・拡張グラフィックス・風の定数、材質のテクスチャを設定する。
     DrawCall draw;
     draw.vertexBuffer=part.mesh.Geometry().vertexBuffer;
     draw.indexBuffer=part.mesh.Geometry().indexBuffer;
     draw.indexCount=part.mesh.Geometry().indexCount;
     draw.vertexCount=part.mesh.Geometry().vertexCount;
+    // PSO。影と撮影は不透明で固定、他は材質から決める。
     draw.pipelineState=pass==InstancePass::SHADOW || pass==InstancePass::CAPTURE
         ? GetOrCreateMaterialPSO(ctx.resources,BlendMode::OPAQUE_BLEND,material.doubleSided,material.depthBias,material.depthBiasSlope,false)
         : MaterialPipeline(ctx,material);
@@ -121,6 +131,7 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
     draw.constantBuffers[cb::OBJECT]=ctx.handles.objectCB;
     draw.constantBuffers[cb::ADVANCED_GRAPHICS]=ctx.handles.advancedGraphicsCB;
     draw.constantBuffers[cb::POSTPROC]=cache.windFrame;
+    // インスタンス描画では、位置は配置のバッファーから読むので、物体の定数は単位 (何もしない) にする。ワイヤーフレームの指定だけを入れる。
     PerObjectCB identity{};
     identity.objectParams.y = cardWireframe;
     ctx.resources.Update(ctx.handles.objectCB,&identity,sizeof(identity));
@@ -129,7 +140,9 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
     }
     ctx.resources.Update(cache.material,material.gbufferParams.data(),material.gbufferParams.size());
     draw.constantBuffers[cb::MATERIAL]=cache.material;
+    // 常駐データを読んで描くシェーダー。
     draw.shader = cache.shaders[ResidentShaderSlot(pass, material)];
+    // Forward 系のパスでは、材質専用のシェーダーと、ライト・影・IBL (空の光) の束縛を足す。標準でない材質で、常駐のシェーダーが用意できなければ、個別描画になるので、一度だけ警告を出す。
     if (forwardPass) {
         draw.shader = cache.ForwardShader(ctx.resources, material);
         if (!standard && !ctx.resources.Get(draw.shader)
@@ -148,6 +161,7 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
         draw.textures[srv::IBL_IRRADIANCE]=ctx.handles.iblIrradiance;
         draw.textures[srv::IBL_PREFILTER]=ctx.handles.iblPrefilter;
         draw.textures[srv::IBL_BRDF_LUT]=ctx.handles.iblBrdfLut;
+        // 撮影のパスでは、撮影用の影の定数を使い、メインビューの影・画面空間の効果に使うテクスチャを外す。メインビューの影のテクスチャを読むと、撮影の絵が、メインの画面に依存してしまうため。
         if (pass==InstancePass::CAPTURE) {
             draw.constantBuffers[cb::SHADOW]=ctx.handles.reflectionProbeCaptureShadowCB;
             BindForwardShadingResources(draw,ctx,true);
@@ -167,8 +181,10 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
     if (pass==InstancePass::VELOCITY) {
         draw.textures[srv::DEPTH]=ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
     }
+    // インスタンス描画ができるか。GPU 側の配置のバッファーとシェーダーがそろい、CPU で選んだときは、見える配置の番号のバッファーもあること。
     const bool instanced=ctx.resources.Get(source.gpu) && ctx.resources.Get(draw.shader)
         && (gpu || ctx.resources.Get(cpuIds[part.lod]));
+    // インスタンス描画の設定。配置のバッファーと、見える配置の番号を渡す。GPU カリングのときは、間接描画の引数 (描く個数を GPU が書き込んだバッファー) の位置も指定する。
     if (instanced) {
         draw.instanceBuffer=source.gpu;
         draw.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)]=gpu ? selection->ids : cpuIds[part.lod];
@@ -179,10 +195,13 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
             draw.indirectInstanceOffset=true;
         }
     }
+    // クラスター LOD (メッシュを小さな塊に分けて、塊ごとに細かさを選ぶ方式) で描くか。メッシュシェーダーのモード、G-buffer または影のパス、葉が揺れる材質、クラスター LOD のあるメッシュのときだけ。
     const bool clustered = ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER
         && !ctx.settings.IsWireframe() && ctx.info.SupportsMeshShaders() && LeafAnimated(material)
         && part.mesh.Geometry().clusterLod && (pass == InstancePass::GBUFFER || (pass == InstancePass::SHADOW && shadowView));
+    // クラスター LOD の描画は、インスタンス描画の場合と、配置が 32 個以下の場合に限る。
     if (clustered && (instanced || source.activeCount <= 32u)) {
+        // クラスターの選択に使うビューの行列と大きさ。影ならライトの行列と影の大きさ、そうでなければカメラのものを使う。
         const auto jittered = pass == InstancePass::SHADOW ? shadowView->viewProjection
             : MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY).viewProjection;
         const auto clusterVp = pass == InstancePass::SHADOW ? jittered : ctx.camera.GetGpuViewProjection();
@@ -199,6 +218,7 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
                 return;
             }
         } else {
+            // インスタンス描画が使えない場合は、配置ごとに、物体の定数を書いて、クラスターのメッシュを 1 つずつ描く。クラスターで描けなかったら、通常の描画を送る。
             auto prototype = draw;
             if (pass == InstancePass::GBUFFER) {
                 prototype.shader = ctx.handles.gbufferShader;
@@ -254,6 +274,7 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
             draw.shader = cache.shaders[DRAW_ALPHA_SELECTION_SHADER];
             break;
         }
+        // 見える配置を 1 つずつ、物体の定数 (ワールド行列と、法線用の行列。速度のパスでは前フレームの行列) を書いて、描く。
         for (uint32_t slot : visible[part.lod]) {
             PerObjectCB object{};
             object.world = source.rows[slot].world;

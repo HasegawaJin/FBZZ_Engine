@@ -36,8 +36,10 @@ void SubmitTerrainShadowCastersImpl(
     const PreparedTerrainShadowBatch* batch, size_t viewIndex, std::span<const uint8_t> receipts,
     const math::Matrix4* lightViewProjection, bool usesBakedStaticDepth, TerrainShadowCasterFilter filter)
 {
+    // 影を落とす地形の区画を、指定されたライトの視錐台に対して描く (影の深度テクスチャへ書く) 共通処理。
+    // GPU で LOD を選んだ結果 (batch) があればそれを使い、無ければ CPU で LOD を選び、メッシュシェーダーが使えるときはそれで描く。
     // ライト種別・shadow atlas・cascade の選択は ShadowPass 側に閉じ込め、
-    // こちらは「指定されたライト視錐台へ描けるチャンクを提出する」だけにする。
+    // 影のシェーダーと PSO が無ければ描けない。描画データも必要。
     if (!shadowShader.IsValid() || !pipelineState.IsValid()) {
         return;
     }
@@ -47,6 +49,7 @@ void SubmitTerrainShadowCastersImpl(
         return;
     }
     auto& resources = ctx.resources;
+    // メッシュシェーダーで描けるか (対応していて、PSO が SOLID であるか) を調べ、使えるならメッシュシェーダー用のシェーダーを用意する。
     const bool terrainMeshlets = lightViewProjection && TerrainMeshletView::IsSupported(ctx);
     const auto* pipeline = terrainMeshlets ? resources.Get(pipelineState) : nullptr;
     const auto meshShader = pipeline && pipeline->GetDesc().rasterizer == RasterizerMode::SOLID
@@ -56,6 +59,7 @@ void SubmitTerrainShadowCastersImpl(
         if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
             continue;
         }
+        // 焼き込み済みの静的な深度を使うときは、その地形を描かない (二重に描かないため)。フィルターで、静的か動的かの一方だけに絞ることもある。
         if (usesBakedStaticDepth && IsDirectionalShadowBakeTerrain(input)) {
             continue;
         }
@@ -64,6 +68,7 @@ void SubmitTerrainShadowCastersImpl(
             continue;
         }
         const auto& world = input.constants.worldMatrix;
+        // 地形のワールド行列と、法線用の逆転置行列を、オブジェクト定数として書き込む。
         PerObjectCB object{};
         object.world = world;
         object.worldInvTranspose = math::Matrix4::InverseTransposeAffine(world);
@@ -72,6 +77,7 @@ void SubmitTerrainShadowCastersImpl(
         if (meshShader.IsValid()) {
             meshView = TerrainMeshletView::Make(meshShader, lightFrustum, world, *lightViewProjection);
         }
+        // GPU で LOD を選ぶ描画を使う場合の準備。事前に準備された結果 (batch) があれば、世代とフレームが今のものか確かめて使い、無ければここで GPU の選択を準備する。
         ResourceHandle<ShaderTag> gpuShader;
         GpuGeometryDispatch gpuDispatch;
         bool gpu = false;
@@ -94,6 +100,7 @@ void SubmitTerrainShadowCastersImpl(
             }
         }
         size_t patchIndex = 0;
+        // 区画ごとに描く。GPU が選ぶ方式でなければ、ライトの視錐台の外の区画は描かず、LOD は CPU で選ぶ。
         for (const auto& chunk : input.patches) {
                 const size_t currentPatch = patchIndex++;
                 if (!gpu && !IsTerrainChunkVisible(lightFrustum, world, chunk.aabbMin, chunk.aabbMax)) {
@@ -105,6 +112,7 @@ void SubmitTerrainShadowCastersImpl(
                     continue;
                 }
 
+                // 影用の描画コールを組み立てる。メッシュシェーダーで描けるならそれで、そうでなければ GPU 間接描画かトライアングルストリップで描く。
                 renderer::DrawCall dc;
                 dc.vertexBuffer       = chunk.vertexBuffer;
                 dc.indexBuffer        = chunk.indexBufferLOD[lod];
@@ -139,6 +147,7 @@ void SubmitTerrainShadowBatchView(RenderPassContext& ctx, const math::Frustum& f
     const PreparedTerrainShadowBatch& batch, size_t viewIndex, std::span<const uint8_t> receipts,
     bool usesBakedStaticDepth, TerrainShadowCasterFilter filter)
 {
+    // 事前に準備された GPU の選択結果 (batch) を使って、1 つのビュー (カスケードなど) に対する地形の影を描く。
     SubmitTerrainShadowCastersImpl(ctx, frustum, shadowShader, pipelineState, frameCB, objectCB, &batch, viewIndex,
         receipts, &lightViewProjection, usesBakedStaticDepth, filter);
 }
@@ -147,6 +156,7 @@ void SubmitTerrainShadowCasters(RenderPassContext& ctx, const math::Frustum& lig
     ResourceHandle<ShaderTag> shadowShader, ResourceHandle<PipelineStateTag> pipelineState,
     ResourceHandle<ConstantBufferTag> frameCB, ResourceHandle<ConstantBufferTag> objectCB)
 {
+    // 準備なしで、地形の影を直接描く。ライトの視錐台だけを渡す簡易な入口。
     SubmitTerrainShadowCastersImpl(ctx, lightFrustum, shadowShader, pipelineState, frameCB, objectCB,
         nullptr, 0, {}, nullptr, false, TerrainShadowCasterFilter::ALL);
 }
@@ -154,6 +164,7 @@ void SubmitTerrainShadowCasters(RenderPassContext& ctx, const math::Frustum& lig
 void RequestTerrainShadowPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx,
     ResourceHandle<PipelineStateTag> pipelineState, std::span<const ResourceHandle<RenderTargetTag>> targets)
 {
+    // 地形の影の描画で使う PSO を、影の描き込み先ごとに要求する。メッシュシェーダー経路は、PSO が SOLID のときだけ使う。
     if (!ctx.renderInputs || ctx.renderInputs->View().terrains.empty()) {
         return;
     }

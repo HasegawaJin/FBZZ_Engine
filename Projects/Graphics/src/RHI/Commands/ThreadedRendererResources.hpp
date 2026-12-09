@@ -32,7 +32,7 @@ private:
     template<RendererCall CallId, typename Method, typename... Args>
     std::invoke_result_t<Method, IRenderer&, Args&...> Call(Method method, Where caller, Args&... args) const
     {
-        static_assert(KindOf(CallId) == RendererCallKind::SYNC, "表で SYNC と宣言された呼び出しだけが Call を使える");
+        static_assert(KindOf(CallId) == RendererCallKind::SYNC, "Only calls declared SYNC in the table may use Call");
         return m_transport.Sync([this, method, &args...] {
             return std::invoke(method, *m_native, args...);
         }, caller);

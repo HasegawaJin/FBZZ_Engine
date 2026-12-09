@@ -39,6 +39,8 @@ namespace fbzz::renderer {
 
 namespace {
 
+// シェーダーごとに重ならない番号 (識別子) を発行する。PSO キャッシュのキーに使うため、同じ内容を読み直した新しいシェーダーとも区別できる。
+// 複数スレッドから呼ばれても番号が重ならないよう atomic で数える。0 は「未設定」の意味に取っておく。
 uint64_t NextShaderCacheIdentity()
 {
     static std::atomic<uint64_t> next{1};
@@ -49,6 +51,7 @@ uint64_t NextShaderCacheIdentity()
 
 /// @note 相対Assetsパスを実ファイルへ解決する。CWD探索とSDKのEngine assetルート探索は
 /// @note ResolveShaderFilePath に集約している。
+// アセット相対のパスを、ディスク上の実際のファイルの位置へ変換する。
 std::wstring ResolveShaderPath(const std::string& path)
 {
     return ResolveShaderFilePath(util::StringUtils::ToWide(path)).wstring();
@@ -56,8 +59,11 @@ std::wstring ResolveShaderPath(const std::string& path)
 
 /// @note 配布物の欠落を PATH / 環境変数で補わず、EXE 基準の検証済み一式だけをロードする。
 /// @see https://learn.microsoft.com/windows/win32/api/libloaderapi/nf-libloaderapi-loadlibraryexw LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR.
+// DXC (DirectX Shader Compiler: HLSL を GPU 向けの DXIL へ変換するコンパイラ) の DLL を読み込み、そのファクトリー関数 DxcCreateInstance を返す。
+// 最初の 1 回だけ読み込む。失敗したら nullptr を返し、シェーダーのコンパイルはできなくなる。
 DxcCreateInstanceProc GetDxcCreateInstance()
 {
+    // 実行ファイルと同じフォルダーの dxcompiler.dll だけを読み込む。PATH 上の別バージョンを拾うと、検証済みの版と違う挙動になるため。
     static HMODULE module = [] {
         wchar_t hostPath[32768]{};
         const DWORD length = GetModuleFileNameW(nullptr, hostPath, static_cast<DWORD>(std::size(hostPath)));
@@ -65,8 +71,11 @@ DxcCreateInstanceProc GetDxcCreateInstance()
             return static_cast<HMODULE>(nullptr);
         }
         const auto dllPath = std::filesystem::path(hostPath).parent_path() / "dxcompiler.dll";
+        // LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR は、指定した DLL のフォルダーを依存 DLL (dxil.dll) の探索先にする指定。SYSTEM32 は OS 標準の DLL の探索先。
+        // @see https://learn.microsoft.com/windows/win32/api/libloaderapi/nf-libloaderapi-loadlibraryexw LoadLibraryExW
         HMODULE loaded = LoadLibraryExW(dllPath.c_str(), nullptr,
             LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+        // すでに別の場所の dxcompiler.dll が読み込まれていると、LoadLibrary はそれを返してしまう。実際に読み込まれた DLL の場所が期待どおりか確かめる。
         wchar_t actualPath[32768]{};
         if (loaded && (!GetModuleFileNameW(loaded, actualPath, static_cast<DWORD>(std::size(actualPath)))
             || _wcsicmp(actualPath, dllPath.c_str()) != 0)) {
@@ -85,9 +94,11 @@ DxcCreateInstanceProc GetDxcCreateInstance()
     if (!module) {
         return nullptr;
     }
+    // DLL から関数 DxcCreateInstance のアドレスを取り出す。
     return std::bit_cast<DxcCreateInstanceProc>(GetProcAddress(module, "DxcCreateInstance"));
 }
 
+// DXC のユーティリティー (ファイル読み込みなど) と、必要ならコンパイラー本体を作る。
 bool CreateDxcServices(Microsoft::WRL::ComPtr<IDxcUtils>& utils,
                        Microsoft::WRL::ComPtr<IDxcCompiler3>* compiler = nullptr)
 {
@@ -103,6 +114,8 @@ bool CreateDxcServices(Microsoft::WRL::ComPtr<IDxcUtils>& utils,
 }
 
 /// @note 初期導入・DXC 一式更新時は時刻が新しい CSO でも再生成する。
+// 保存済みの CSO (コンパイル済みシェーダー) が、今のコンパイラーと設定で作られたものかを調べる。
+// CSO の隣に書いた .compiler ファイルの 1 行目 (コンパイラーの版 + エントリー名 + プロファイル + 定義) を、期待値と比べる。
 bool HasCompilerSignature(const std::string& csoPath, const char* entry, const char* profile)
 {
     std::ifstream stamp(ResolveShaderPath(csoPath) + L".compiler", std::ios::binary);
@@ -114,10 +127,12 @@ bool HasCompilerSignature(const std::string& csoPath, const char* entry, const c
 }
 
 /// @note DXBC は D3DReflect、DXIL は DXC の container reflection で同じ D3D12 API に正規化する。
+// シェーダーの中身 (定数バッファや入力の宣言) を読み取るリフレクションを作る。
 Microsoft::WRL::ComPtr<ID3D12ShaderReflection> CreateShaderReflection(
     const std::vector<uint8_t>& blob)
 {
     Microsoft::WRL::ComPtr<ID3D12ShaderReflection> reflection;
+    // 古い形式 (DXBC) なら D3DReflect で読める。読めなければ DXIL なので、DXC のリフレクションを試す。
     if (SUCCEEDED(D3DReflect(blob.data(), blob.size(), IID_PPV_ARGS(&reflection)))) {
         return reflection;
     }
@@ -138,14 +153,17 @@ Microsoft::WRL::ComPtr<ID3D12ShaderReflection> CreateShaderReflection(
 
 /// @note DXC の通常探索に失敗した include は、ホストの同じ論理パス探索へ戻して共有 SDK を参照する。
 /// @see https://github.com/microsoft/DirectXShaderCompiler/blob/main/include/dxc/dxcapi.h IDxcIncludeHandler::LoadSource.
+// HLSL の #include を解決するクラス。DXC は #include されたファイルが必要になると、このクラスの LoadSource を呼ぶ。
 class ShaderIncludeHandler final : public Microsoft::WRL::RuntimeClass<
     Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IDxcIncludeHandler> {
 public:
+    // 標準の include 処理 (DXC が持つもの) を先に試すために作っておく。
     explicit ShaderIncludeHandler(IDxcUtils* utils) : m_utils(utils)
     {
         m_utils->CreateDefaultIncludeHandler(&m_default);
     }
 
+    // include されたファイルの中身を読む。標準の探索で見つからなければ、パスの中の "shaders" 以降を取り出して、エンジンの Assets/Shaders からの相対パスとして探し直す。
     HRESULT STDMETHODCALLTYPE LoadSource(LPCWSTR filename, IDxcBlob** source) override
     {
         if (!filename || !source) {
@@ -176,6 +194,7 @@ public:
             }
             logical = requested;
         }
+        // 論理パス (Assets/Shaders からの相対) を、共有 SDK も含めた実際の場所へ解決して読み込む。
         const auto resolved = ResolveShaderFilePath(std::filesystem::path(L"Assets/Shaders") / logical);
         Microsoft::WRL::ComPtr<IDxcBlobEncoding> blob;
         const HRESULT result = m_utils->LoadFile(resolved.c_str(), nullptr, &blob);
@@ -191,10 +210,13 @@ private:
 };
 
 /// @note HLSLをDX12定義付きで SM 6.8 DXIL へコンパイルし、次回起動用に保存する。
+// HLSL ソースを DXC で SM 6.8 (シェーダーモデル 6.8) の DXIL へコンパイルし、バイト列を返す。成功したら CSO ファイルへ保存して、次回起動時のコンパイルを省く。
+// 失敗したら空の配列を返し、診断を ReportShaderCompileDiagnostic へ送る。
 std::vector<uint8_t> CompileShader(
     const std::string& path, const char* entryPoint, const char* target,
     const std::string& csoSavePath)
 {
+    // 前回のコンパイルの診断 (エラー表示) を消してから始める。
     ClearShaderCompileDiagnosticsFor(path, entryPoint, target);
     const std::wstring resolved = ResolveShaderPath(path);
     const auto shaderRoot = shader_dependency::FindShaderRoot(std::filesystem::path(resolved));
@@ -202,15 +224,16 @@ std::vector<uint8_t> CompileShader(
     Microsoft::WRL::ComPtr<IDxcCompiler3> compiler;
     if (!CreateDxcServices(utils, &compiler)) {
         const std::string message =
-            "検証済み dxcompiler.dll / dxil.dll 一式を実行ファイルの隣へ配置してください";
+            "Place the verified dxcompiler.dll and dxil.dll set next to the executable";
         FBZZ_LOG_ERROR("DX12Shader: %s", message.c_str());
         ReportShaderCompileDiagnostic(path, entryPoint, target, message, true);
         return {};
     }
 
+    // HLSL ファイルをメモリへ読み込む。
     Microsoft::WRL::ComPtr<IDxcBlobEncoding> source;
     if (FAILED(utils->LoadFile(resolved.c_str(), nullptr, &source))) {
-        const std::string message = "HLSLを読み込めません";
+        const std::string message = "Cannot read the HLSL file";
         FBZZ_LOG_ERROR("DX12Shader: %s: %s", message.c_str(), path.c_str());
         ReportShaderCompileDiagnostic(path, entryPoint, target, message, true);
         return {};
@@ -218,33 +241,39 @@ std::vector<uint8_t> CompileShader(
     const std::wstring wideEntry = util::StringUtils::ToWide(entryPoint);
     const std::wstring wideTarget = util::StringUtils::ToWide(target);
     const std::wstring includePath = shaderRoot.wstring();
+    // DXC に渡すコマンドライン引数。-E はエントリーポイント名、-T はターゲットプロファイル (例: ps_6_8)、-D は DX12 用の定義、-I は include の探索先、-HV 2021 は HLSL 2021 の言語バージョン。
     std::vector<LPCWSTR> arguments = {
         resolved.c_str(), L"-E", wideEntry.c_str(), L"-T", wideTarget.c_str(),
         L"-D", L"FBZZ_BACKEND_DX12=1", L"-I", includePath.c_str(), L"-HV", L"2021"
     };
 #if defined(_DEBUG)
+    // Debug ビルドは、デバッグ情報を埋め込み (-Zi, -Qembed_debug)、最適化なし (-Od) にして、デバッガーで追いやすくする。Release では -O3 (最大の最適化)。
     arguments.insert(arguments.end(), {L"-Zi", L"-Qembed_debug", L"-Od"});
 #else
     arguments.push_back(L"-O3");
 #endif
+    // 上の include ハンドラーを作って、コンパイラーへ渡す。
     const auto includeHandler = Microsoft::WRL::Make<ShaderIncludeHandler>(utils.Get());
     if (!includeHandler) {
         return {};
     }
+    // ソースを渡す入れ物。HLSL は UTF-8 で読む。
     DxcBuffer sourceBuffer{};
     sourceBuffer.Ptr = source->GetBufferPointer();
     sourceBuffer.Size = source->GetBufferSize();
     sourceBuffer.Encoding = DXC_CP_UTF8;
     Microsoft::WRL::ComPtr<IDxcResult> result;
+    // 実際のコンパイルを実行する。ここでの失敗は呼び出し自体の失敗で、HLSL の文法エラーは下の status に入る。
     if (FAILED(compiler->Compile(&sourceBuffer, arguments.data(),
                                  static_cast<uint32_t>(arguments.size()), includeHandler.Get(),
                                  IID_PPV_ARGS(&result)))) {
-        const std::string message = "DXCコンパイラの呼び出しに失敗しました";
+        const std::string message = "Failed to invoke the DXC compiler";
         FBZZ_LOG_ERROR("DX12Shader: %s: %s", message.c_str(), path.c_str());
         ReportShaderCompileDiagnostic(path, entryPoint, target, message, true);
         return {};
     }
 
+    // コンパイラーのメッセージ (エラーと警告) を取り出す。エラーならログと診断へ、警告ならログへ出す。
     Microsoft::WRL::ComPtr<IDxcBlobUtf8> errors;
     result->GetOutput(DXC_OUT_ERRORS, IID_PPV_ARGS(&errors), nullptr);
     HRESULT status = E_FAIL;
@@ -252,15 +281,16 @@ std::vector<uint8_t> CompileShader(
     if (errors && errors->GetStringLength() > 0) {
         const std::string message(errors->GetStringPointer(), errors->GetStringLength());
         if (FAILED(status)) {
-            FBZZ_LOG_ERROR("DX12Shader: DXCコンパイル失敗 %s (%s/%s)\n%s",
+            FBZZ_LOG_ERROR("DX12Shader: DXC compile failed %s (%s/%s)\n%s",
                            path.c_str(), entryPoint, target, message.c_str());
         }
         else {
-            FBZZ_LOG_WARN("DX12Shader: DXCコンパイル警告 %s\n%s",
+            FBZZ_LOG_WARN("DX12Shader: DXC compile warning %s\n%s",
                           path.c_str(), message.c_str());
         }
         ReportShaderCompileDiagnostic(path, entryPoint, target, message, FAILED(status));
     }
+    // コンパイルが成功していれば、成果物 (DXIL のバイト列) を取り出す。
     Microsoft::WRL::ComPtr<IDxcBlob> code;
     if (FAILED(status) || FAILED(result->GetOutput(DXC_OUT_OBJECT, IID_PPV_ARGS(&code), nullptr)) || !code) {
         return {};
@@ -268,6 +298,7 @@ std::vector<uint8_t> CompileShader(
 
     // 再コンパイル結果を保存し、次回起動時のコンパイルを避ける。
     if (!csoSavePath.empty()) {
+        // 保存先の CSO のパスを決める。すでにファイルがあればその場所へ、なければ HLSL のあるシェーダーのルート配下の同じ相対位置へ作る。
         std::filesystem::path output = shader_dependency::ResolveExistingPath(
             util::StringUtils::ToWide(csoSavePath));
         std::error_code error;
@@ -288,12 +319,13 @@ std::vector<uint8_t> CompileShader(
                     normalized.substr(anchorIndex + anchor.size()));
         }
         error.clear();
-        // A resolver may map an asset identity back to its source; cache writes must never target HLSL.
+        // リゾルバーは資産の識別子を元のソースへ戻すことがある。キャッシュの書き込み先が HLSL になってはならないので、拡張子 .cso 以外は拒否する。
         if (output.extension() != L".cso") {
             FBZZ_LOG_WARN("DX12Shader: rejected non-CSO cache destination: %s", csoSavePath.c_str());
             const auto* begin = static_cast<const uint8_t*>(code->GetBufferPointer());
             return {begin, begin + code->GetBufferSize()};
         }
+        // CSO を書き出す。書き込みが完全に成功したときだけ、コンパイラーの版を記録する .compiler ファイルも書く。途中で失敗した CSO を新しいものとして扱わないため。
         std::filesystem::create_directories(output.parent_path(), error);
         std::ofstream binary(output, std::ios::binary);
         if (binary.is_open()) {
@@ -310,9 +342,9 @@ std::vector<uint8_t> CompileShader(
                 stamp << "-O3";
 #endif
             }
-            FBZZ_LOG_INFO("DX12Shader: CSOを更新しました: %s", csoSavePath.c_str());
+            FBZZ_LOG_INFO("DX12Shader: updated CSO: %s", csoSavePath.c_str());
         } else {
-            FBZZ_LOG_WARN("DX12Shader: CSOを保存できません: %s", csoSavePath.c_str());
+            FBZZ_LOG_WARN("DX12Shader: cannot save CSO: %s", csoSavePath.c_str());
         }
     }
     const auto* begin = static_cast<const uint8_t*>(code->GetBufferPointer());
@@ -321,6 +353,8 @@ std::vector<uint8_t> CompileShader(
 
 } // namespace
 
+// HLSL のパスから、コンパイル済み CSO の置き場所 (拡張子なしのパス) を決める。
+// "shaders/" 以降の相対パスのフォルダー区切りを "." に変えて、compiled_dx12 フォルダーの下に平らに置く。
 std::string DX12Shader::CompiledBase(const std::string& path)
 {
     std::string normalized = path;
@@ -332,6 +366,7 @@ std::string DX12Shader::CompiledBase(const std::string& path)
     std::string lower = normalized;
     std::transform(lower.begin(), lower.end(), lower.begin(),
         [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    // パスの中の "shaders/" を目印にして、その前 (ルート) と後ろ (相対パス) に分ける。
     const std::string anchor = "shaders/";
     const size_t anchorIndex = lower.find(anchor);
     if (anchorIndex == std::string::npos) {
@@ -344,6 +379,7 @@ std::string DX12Shader::CompiledBase(const std::string& path)
     std::string relative = normalized.substr(anchorIndex + anchor.size());
 
     // 既存アセットの互換エイリアスを DX11 と同じ CSO 名へ正規化する。
+    // 以前のパスで参照されているアセットを、現在のフォルダー構成での名前へ読み替える (DX11 の CSO 名と同じにそろえる)。
     if (relative == "Debug.hlsl") {
         relative = "Debug/DebugDraw.hlsl";
     }
@@ -396,6 +432,7 @@ std::string DX12Shader::CompiledBase(const std::string& path)
 namespace {
 
 /// @note 添字フィールド名 → マテリアルのテクスチャ枠番号。該当しなければ UINT32_MAX。
+// マテリアルの定数バッファのフィールド名から、マテリアルのテクスチャ枠 (アルベド・法線など) の番号を求める。枠でないフィールドなら UINT32_MAX。
 uint32_t MaterialTextureSlotOf(std::string_view field)
 {
     for (uint32_t slot = 0; slot < kMaterialTextureSlotCount; ++slot) {
@@ -409,6 +446,8 @@ uint32_t MaterialTextureSlotOf(std::string_view field)
 
 /// @note legacy cbuffer の配列は 16 byte 境界、行列は格納方向のベクトルごとに 16 byte 境界。
 /// @see https://github.com/microsoft/DirectXShaderCompiler/wiki/Buffer-Packing Legacy layout
+// リフレクションで得た型が、定数バッファの中で占めるバイト数を求める。
+// 定数バッファは 16 バイト境界で詰められる決まりで、配列の要素は 16 バイトごと、行列は列 (または行) ごとに 16 バイトに揃う。
 uint32_t ReflectedExtent(ID3D12ShaderReflectionType* type, bool array = true)
 {
     D3D12_SHADER_TYPE_DESC desc{};
@@ -425,6 +464,7 @@ uint32_t ReflectedExtent(ID3D12ShaderReflectionType* type, bool array = true)
             }
         }
     } else {
+        // スカラー 1 つの大きさ。double と 64 ビット整数は 8 バイト、それ以外 (float, int, uint, bool) は 4 バイト。
         const uint32_t scalarSize = desc.Type == D3D_SVT_DOUBLE
             || desc.Type == D3D_SVT_INT64 || desc.Type == D3D_SVT_UINT64 ? 8u : 4u;
         if (desc.Class == D3D_SVC_MATRIX_ROWS || desc.Class == D3D_SVC_MATRIX_COLUMNS) {
@@ -443,6 +483,8 @@ uint32_t ReflectedExtent(ID3D12ShaderReflectionType* type, bool array = true)
     return size;
 }
 
+// 定数バッファの変数 1 つを、Inspector で編集できる形 (ShaderVarDesc) にして一覧へ加える。
+// 構造体なら中のメンバーへ再帰して、"名前.メンバー名" の形で 1 つずつ展開する。
 void AppendReflectedVariables(ID3D12ShaderReflectionType* type, const std::string& name,
                               uint32_t offset, uint32_t size, std::vector<ShaderVarDesc>& variables)
 {
@@ -451,6 +493,7 @@ void AppendReflectedVariables(ID3D12ShaderReflectionType* type, const std::strin
         return;
     }
     if (desc.Class == D3D_SVC_STRUCT) {
+        // 構造体の配列の要素間隔。1 要素の大きさを 16 バイトの倍数へ切り上げる。
         const uint32_t stride = (ReflectedExtent(type, false) + 15u) & ~15u;
         for (uint32_t element = 0; element < (desc.Elements ? desc.Elements : 1u); ++element) {
             const std::string prefix = name + (desc.Elements ? "[" + std::to_string(element) + "]" : "");
@@ -467,6 +510,7 @@ void AppendReflectedVariables(ID3D12ShaderReflectionType* type, const std::strin
         }
         return;
     }
+    // 葉 (スカラー・ベクトル・行列) の変数の情報を埋める。位置 (offset)、大きさ、行列の向きなど。
     ShaderVarDesc value;
     value.name = name;
     value.offset = offset;
@@ -476,6 +520,7 @@ void AppendReflectedVariables(ID3D12ShaderReflectionType* type, const std::strin
     value.elements = desc.Elements;
     value.arrayStride = desc.Elements ? (ReflectedExtent(type, false) + 15u) & ~15u : 0u;
     value.rowMajor = desc.Class == D3D_SVC_MATRIX_ROWS;
+    // 型の種類 (スカラー・ベクトル・行列) を、エンジン側の分類へ変換する。
     switch (desc.Class) {
     case D3D_SVC_SCALAR:
         value.varClass = ShaderVarClass::Scalar;
@@ -491,6 +536,7 @@ void AppendReflectedVariables(ID3D12ShaderReflectionType* type, const std::strin
         value.varClass = ShaderVarClass::UNSUPPORTED;
         break;
     }
+    // 要素の型 (float・int・uint・bool) を、エンジン側の分類へ変換する。ほかは未対応。
     switch (desc.Type) {
     case D3D_SVT_FLOAT:
         value.varType = ShaderVarType::Float;
@@ -508,6 +554,7 @@ void AppendReflectedVariables(ID3D12ShaderReflectionType* type, const std::strin
         value.varType = ShaderVarType::UNSUPPORTED;
         break;
     }
+    // Inspector から書き込めない型は、理由を残して警告を出す (一覧には入れる)。
     if (!value.IsWritable()) {
         value.unsupportedReason = "Only 32-bit float/int/uint/bool scalar, vector and matrix leaves are writable";
         FBZZ_LOG_WARN("Shader reflection: %s: %s", name.c_str(), value.unsupportedReason.c_str());
@@ -517,6 +564,7 @@ void AppendReflectedVariables(ID3D12ShaderReflectionType* type, const std::strin
 
 } // namespace
 
+// ピクセルシェーダーの中身を調べて、マテリアルの Inspector が使う情報 (編集できる変数・テクスチャ枠・定数バッファの大きさ) をまとめる。
 ShaderDescriptor DX12Shader::BuildDescriptor(const std::vector<uint8_t>& psBlob)
 {
     // DXBC / DXIL の PS reflection を共通化し、DX11 と同じ descriptor を構築する。
@@ -529,6 +577,7 @@ ShaderDescriptor DX12Shader::BuildDescriptor(const std::vector<uint8_t>& psBlob)
     }
 
     // MaterialConstants (b2) から編集可能変数を列挙
+    // MaterialConstants という定数バッファの変数を 1 つずつ調べる。
     auto* cb = refl->GetConstantBufferByName("MaterialConstants");
     if (cb)
     {
@@ -566,6 +615,7 @@ ShaderDescriptor DX12Shader::BuildDescriptor(const std::vector<uint8_t>& psBlob)
                 }
                 // テクスチャ添字フィールドは «編集可能変数» ではなくテクスチャ枠。
                 // Inspector の数値欄に uint が並ぶのを避け、代わりにテクスチャ枠として出す。
+                // テクスチャ枠の添字フィールドは、変数ではなくテクスチャ枠として登録する。
                 if (const uint32_t slot = MaterialTextureSlotOf(n); slot != UINT32_MAX) {
                     ShaderTexBindDesc bind;
                     bind.name = vDesc.Name;
@@ -582,6 +632,7 @@ ShaderDescriptor DX12Shader::BuildDescriptor(const std::vector<uint8_t>& psBlob)
 
     // PostProcConstants (b5) から custom* 変数を列挙
     // 共通 PostProcess Inspector が実際にシェーダーで使用される入力だけを表示するため。
+    // PostProcConstants からは、名前が custom で始まる変数だけを列挙する (共通のポストプロセス Inspector が、シェーダーが実際に使う入力だけを出すため)。
     if (auto* postCb = refl->GetConstantBufferByName("PostProcConstants"))
     {
             D3D12_SHADER_BUFFER_DESC cbDesc{};
@@ -609,12 +660,14 @@ ShaderDescriptor DX12Shader::BuildDescriptor(const std::vector<uint8_t>& psBlob)
         // ResourceDescriptorHeap から引くテクスチャが DXIL に束縛情報を残さないため、
         // この経路は «どのシェーダーでもテクスチャ 0 件» になる。枠の正本は
         // MaterialConstants の添字フィールドが持つ (上のループ)。
+    // テクスチャ枠を番号順に並べる。
     std::sort(desc.textures.begin(), desc.textures.end(),
         [](const auto& a, const auto& b) { return a.slot < b.slot; });
 
     return desc;
 }
 
+// CSO ファイルを丸ごとバイト列として読み込む。見つからなければ空の配列。
 std::vector<uint8_t> DX12Shader::LoadBinary(const std::string& path)
 {
     // CSO も HLSL と同じ解決規則に通す (SDK の共有 asset だけが実体を持つ構成があるため)。
@@ -629,8 +682,11 @@ std::vector<uint8_t> DX12Shader::LoadBinary(const std::string& path)
     return bytes;
 }
 
+// シェーダーを使える状態にする。前回のコンパイル結果 (CSO) が新しければそれを読み、古いか無ければ HLSL からコンパイルし直す。
+// ファイル名で種類が分かれる。.ms.hlsl はメッシュシェーダー + ピクセル、.cs.hlsl はコンピュート、それ以外は頂点 + ピクセル。
 bool DX12Shader::Init(const std::string& path)
 {
+    // 読み込みのたびに新しい識別子にして、古い PSO を使い回さないようにする。
     m_cacheIdentity = NextShaderCacheIdentity();
     m_path = path;
     m_vertexBlob.clear();
@@ -638,6 +694,7 @@ bool DX12Shader::Init(const std::string& path)
     m_pixelBlob.clear();
     m_computeBlob.clear();
     m_descriptor.reset();
+    // エラー表示用のシェーダー (マゼンタなどで「壊れている」と見せるもの) は、あらかじめ埋め込んだバイトコードを使う。コンパイルもリフレクションもしないので、DXC が無くても動く。
     if (IsErrorShader(path)) {
         // 固定入力の offset は CPU 頂点型から取得し、DXC DLL の reflection を呼ばない。
         /// @see https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_input_element_desc AlignedByteOffset.
@@ -660,12 +717,14 @@ bool DX12Shader::Init(const std::string& path)
         m_reflectedStride = skinned ? sizeof(SkinnedVertex) : sizeof(Vertex);
         return true;
     }
+    // ここから先は通常のシェーダー。CSO の置き場所を決める。
     const std::string base = CompiledBase(path);
     if (path.ends_with(".ms.hlsl")) {
         const std::string msPath = base + ".cso";
         const std::string psPath = base + ".ps.cso";
         // ジオメトリ処理とピクセル処理の両方で ResourceDescriptorHeap を使えるよう、MS も VS・PS・CS と同じ SM 6.8 でコンパイルする。
         /// @see https://github.com/microsoft/DirectX-Specs/blob/master/d3d/MeshShader.md Mesh Shader DXIL pipeline.
+        // CSO が古い (HLSL や include より古い、またはコンパイラーの署名が違う) と判定したら、読み込まずコンパイルし直す。
         const bool msStale = shader_dependency::IsBinaryStale(path, msPath)
             || !HasCompilerSignature(msPath, "MSMain", "ms_6_8");
         const bool psStale = shader_dependency::IsBinaryStale(path, psPath)
@@ -685,7 +744,7 @@ bool DX12Shader::Init(const std::string& path)
         m_semanticNames.clear();
         m_inputElements.clear();
         m_reflectedStride = 0;
-        FBZZ_LOG_DEBUG("DX12Shader: MS/PS準備完了 [%s] ms=%zu ps=%zu",
+        FBZZ_LOG_DEBUG("DX12Shader: MS/PS ready [%s] ms=%zu ps=%zu",
                       path.c_str(), m_meshBlob.size(), m_pixelBlob.size());
         return true;
     }
@@ -696,15 +755,16 @@ bool DX12Shader::Init(const std::string& path)
         m_computeBlob = stale ? std::vector<uint8_t>{} : LoadBinary(csoPath);
         const bool loadedCso = !m_computeBlob.empty();
         if (m_computeBlob.empty()) {
-            FBZZ_LOG_WARN("DX12Shader: CSO欠落/期限切れ、HLSLからコンパイル: %s", path.c_str());
+            FBZZ_LOG_WARN("DX12Shader: CSO missing or stale, compiling from HLSL: %s", path.c_str());
             m_computeBlob = CompileShader(path, "CSMain", "cs_6_8", csoPath);
         }
         if (!m_computeBlob.empty()) {
-            FBZZ_LOG_DEBUG("DX12Shader: CS準備完了 [%s] source=%s bytes=%zu",
+            FBZZ_LOG_DEBUG("DX12Shader: CS ready [%s] source=%s bytes=%zu",
                           path.c_str(), loadedCso ? "compiled_dx12" : "runtime", m_computeBlob.size());
         }
         return !m_computeBlob.empty();
     }
+    // 頂点 + ピクセルシェーダー: CSO の場所を決める。
     const std::string vsPath = base + ".vs.cso";
     const std::string psPath = base + ".ps.cso";
     const bool vsStale = shader_dependency::IsBinaryStale(path, vsPath)
@@ -723,22 +783,26 @@ bool DX12Shader::Init(const std::string& path)
     if (m_vertexBlob.empty() || m_pixelBlob.empty()) {
         return false;
     }
-    FBZZ_LOG_DEBUG("DX12Shader: VS/PS準備完了 [%s] source=%s vs=%zu ps=%zu",
+    FBZZ_LOG_DEBUG("DX12Shader: VS/PS ready [%s] source=%s vs=%zu ps=%zu",
                   path.c_str(), loadedCso ? "compiled_dx12" : "runtime",
                   m_vertexBlob.size(), m_pixelBlob.size());
     // PS バイトコードから MaterialConstants とテクスチャバインドを取得する。Material Inspector・
     // SyncMaterialSlotPrepared・AssetBrowser サムネイルは ShaderDescriptor を頼りに Material CB を構築するため、
     // 省くとマテリアル値が反映されずプレビューも生成できない (DX11 と同じ処理が必須)。
+    // 頂点シェーダーのバイトコードから、入力レイアウト (頂点バッファの並び) を読み取る。
     if (!ReflectVertexInput()) {
-        FBZZ_LOG_ERROR("DX12Shader: Vertex Input Reflection失敗 [%s]", path.c_str());
+        FBZZ_LOG_ERROR("DX12Shader: vertex input reflection failed [%s]", path.c_str());
         return false;
     }
+    // ピクセルシェーダーのバイトコードから、マテリアルの情報を作る。
     m_descriptor = std::make_shared<const ShaderDescriptor>(BuildDescriptor(m_pixelBlob));
-    FBZZ_LOG_DEBUG("DX12Shader: Vertex Input Reflection完了 [%s] elements=%zu",
+    FBZZ_LOG_DEBUG("DX12Shader: vertex input reflection done [%s] elements=%zu",
                   path.c_str(), m_inputElements.size());
     return true;
 }
 
+// 頂点シェーダーの入力宣言を読み取り、D3D12 の入力レイアウト (どの位置にどの型のデータがあるか) を作る。
+// 頂点バッファは詰めて並んでいる前提で、要素の大きさを足して位置 (byteOffset) を決める。
 bool DX12Shader::ReflectVertexInput()
 {
     Microsoft::WRL::ComPtr<ID3D12ShaderReflection> reflection =
@@ -750,12 +814,14 @@ bool DX12Shader::ReflectVertexInput()
     if (FAILED(reflection->GetDesc(&shaderDesc))) {
         return false;
     }
+    // セマンティクス名 (POSITION, NORMAL など) の文字列は、入力要素が指すので、再確保で移動しないよう先に領域を確保しておく。
     m_semanticNames.reserve(shaderDesc.InputParameters);
     m_inputElements.reserve(shaderDesc.InputParameters);
     UINT byteOffset = 0;
     for (UINT index = 0; index < shaderDesc.InputParameters; ++index) {
         D3D12_SIGNATURE_PARAMETER_DESC parameter{};
         if (FAILED(reflection->GetInputParameterDesc(index, &parameter))
+            // SV_VertexID のようなシステム値は頂点バッファの要素ではないので飛ばす。
             || parameter.SystemValueType != D3D_NAME_UNDEFINED) {
             continue;
         }
@@ -766,6 +832,7 @@ bool DX12Shader::ReflectVertexInput()
         element.InputSlot = 0;
         element.AlignedByteOffset = byteOffset;
         element.InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
+        // Mask は使う成分 (x, y, z, w) のビット。1 成分なら 4 バイト、2 成分なら 8 バイト、…のように、成分数から形式 (R32 / R32G32 / ...) と大きさを決める。
         const bool isUInt = parameter.ComponentType == D3D_REGISTER_COMPONENT_UINT32;
         if (parameter.Mask <= 0x1) {
             element.Format = isUInt ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R32_FLOAT;
@@ -791,6 +858,7 @@ bool DX12Shader::ReflectVertexInput()
     return true;
 }
 
+// PSO を作るためのバイトコード (ポインターと大きさ) を返す。以下の 4 つは種類ごとで同じ形。
 D3D12_SHADER_BYTECODE DX12Shader::GetVertexBytecode() const
 {
     return {m_vertexBlob.data(), m_vertexBlob.size()};

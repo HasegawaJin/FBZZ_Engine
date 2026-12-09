@@ -17,7 +17,7 @@ inline bool CheckResult(HRESULT result, const char* operation)
     if (SUCCEEDED(result)) {
         return true;
     }
-    FBZZ_LOG_ERROR("DX12Context: %s に失敗しました (HRESULT=0x%08X)", operation,
+    FBZZ_LOG_ERROR("DX12Context: %s failed (HRESULT=0x%08X)", operation,
                    static_cast<unsigned int>(result));
     return false;
 }

@@ -18,8 +18,10 @@
 
 namespace fbzz::renderer {
 
+// バッファの後始末。GPU がまだ使っているかもしれないので、リソースやディスクリプターは「今すぐ」ではなくフェンス (GPU の進行を知らせる番号) が追いついてから解放する (DeferRelease) 予約をする。
 DX12Buffer::~DX12Buffer()
 {
+    // Map したメモリは Unmap で CPU からの参照を解除する。
     if (m_resource && m_mapped) {
         m_resource->Unmap(0, nullptr);
     }
@@ -28,6 +30,7 @@ DX12Buffer::~DX12Buffer()
     if (m_tracker && (!m_preparedWriteVersion || m_preparedWriteVersion.use_count() == 1)) {
         m_tracker->Remove(m_resource.Get());
     }
+    // ディスクリプター (GPU にリソースの見方を教える小さな記述子) の枠を返す。
     if (m_context) {
         m_context->GetDescriptors().FreeCpuResourceDescriptor(m_uavCpuIndex);
         // リソース本体と同じフェンスで守る (DX12Texture のデストラクタと同じ理由)。
@@ -38,6 +41,8 @@ DX12Buffer::~DX12Buffer()
     }
 }
 
+// 頂点バッファまたはインデックスバッファを作る。CPU から書ける Upload ヒープに置き、最初のデータを書き込んでおく。
+// モデルの読み込み時や動的メッシュ (UI など) の作成時に呼ばれる。
 bool DX12Buffer::Init(DX12Context* context, const void* data, size_t sizeBytes, uint32_t stride, Kind kind)
 {
     if (!context || sizeBytes == 0) {
@@ -50,8 +55,10 @@ bool DX12Buffer::Init(DX12Context* context, const void* data, size_t sizeBytes, 
     m_kind = kind;
     m_dataSize = data ? sizeBytes : 0;
     m_contentVersion = 1;
+    // UPLOAD ヒープは CPU が書き込めて GPU も読める領域。頂点やインデックスは一度書いたら読むだけなので、この種類で足りる。
     D3D12_HEAP_PROPERTIES heap{};
     heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+    // バッファはテクスチャと違い、幅 = バイト数、高さと奥行き = 1、ミップ = 1、レイアウトは行優先 (ROW_MAJOR) と決まっている。
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
     desc.Width = sizeBytes;
@@ -61,10 +68,12 @@ bool DX12Buffer::Init(DX12Context* context, const void* data, size_t sizeBytes, 
     desc.SampleDesc.Count = 1;
     desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     void* mapped = nullptr;
+    // CreateCommittedResource でリソースとその置き場 (ヒープ) を 1 つ作り、Map で CPU から書けるアドレスを得る。
+    // Upload ヒープは GENERIC_READ 状態で作る決まりで、Map したままにしておける。
     if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
             D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_resource)))
         || FAILED(m_resource->Map(0, nullptr, &mapped))) {
-        FBZZ_LOG_ERROR("DX12Buffer: %zu byte のバッファ生成に失敗しました", sizeBytes);
+        FBZZ_LOG_ERROR("DX12Buffer: failed to create a %zu byte buffer", sizeBytes);
         return false;
     }
     m_mapped = static_cast<uint8_t*>(mapped);
@@ -74,6 +83,8 @@ bool DX12Buffer::Init(DX12Context* context, const void* data, size_t sizeBytes, 
     return true;
 }
 
+// コンピュートシェーダー (GPU 上の汎用計算) が書き込む頂点バッファを作る。スキニング (骨の動きで頂点を変形する処理) の出力先などに使う。
+// CPU からは触らず、DEFAULT ヒープ (GPU 専用で最も速い) に置いて UAV (シェーダーから読み書きできるビュー) を用意する。
 bool DX12Buffer::InitGpuWritableVertex(DX12Context* context, DX12StateTracker* tracker,
                                        size_t sizeBytes, uint32_t stride)
 {
@@ -92,29 +103,36 @@ bool DX12Buffer::InitGpuWritableVertex(DX12Context* context, DX12StateTracker* t
     if (!context->GetUploads().CreateDefaultBuffer(nullptr, sizeBytes, m_resource)) {
         return false;
     }
+    // 状態追跡 (リソースが今どの用途の状態かの記録) に登録する。以後のバリア (状態切り替え命令) を自動で出せるようにするため。
     tracker->Register(m_resource.Get(), D3D12_RESOURCE_STATE_COMMON);
 
     ID3D12Device* device = context->GetDevice();
+    // UAV を作る先のディスクリプターを 1 つ借りる。
     m_uavCpuIndex = context->GetDescriptors().AllocateCpuResourceDescriptor();
     if (m_uavCpuIndex == INVALID_BINDLESS_INDEX) {
         return false;
     }
 
+    // UAV の記述。頂点は構造体の配列として扱うので、要素数 = 全体の大きさ / 1 要素の大きさ、要素 1 つの大きさ = stride と指定する。
     D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
     // Structured は UNKNOWN 固定
     uav.Format                      = DXGI_FORMAT_UNKNOWN;
     uav.ViewDimension               = D3D12_UAV_DIMENSION_BUFFER;
     uav.Buffer.NumElements          = static_cast<UINT>(sizeBytes / stride);
     uav.Buffer.StructureByteStride  = stride;
+    // バッファの見方 (UAV) を確保したディスクリプターへ書き込む。
     device->CreateUnorderedAccessView(m_resource.Get(), nullptr, &uav, GetUav());
     return true;
 }
 
+// CPU 側のディスクリプターのハンドルを返す。まだ作っていなければ空のハンドルになる。
 D3D12_CPU_DESCRIPTOR_HANDLE DX12Buffer::GetUav() const
 {
     return m_context ? m_context->GetDescriptors().GetCpuResourceDescriptor(m_uavCpuIndex) : D3D12_CPU_DESCRIPTOR_HANDLE{};
 }
 
+// シェーダーが「番号」でこのバッファの UAV を引けるようにする (バインドレス: 描画ごとにテーブルを組み替えず、大きな表の番号で参照する方式)。
+// 初回だけ表の枠を借りて UAV をコピーし、以後は同じ番号を返す。使えない場合は INVALID_BINDLESS_INDEX を返す。
 uint32_t DX12Buffer::GetBindlessUavIndex() const
 {
     if (m_bindlessUavIndex != INVALID_BINDLESS_INDEX) {
@@ -129,6 +147,7 @@ uint32_t DX12Buffer::GetBindlessUavIndex() const
         return INVALID_BINDLESS_INDEX;
     }
 
+    // CPU 側で作った UAV を、シェーダーから見える大きな表 (バインドレスヒープ) の枠へコピーする。
     m_context->GetDevice()->CopyDescriptorsSimple(
         1, m_context->GetDescriptors().GetBindlessCpu(slot), GetUav(),
         D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -136,6 +155,8 @@ uint32_t DX12Buffer::GetBindlessUavIndex() const
     return slot;
 }
 
+// シェーダーがこのバッファを読む (SRV) ための番号を返す。内容が更新されていれば、更新後の内容を指す SRV を作り直す。
+// バイト単位で読む (Raw) ビューにするので、要素の型を問わず 4 バイト単位でシェーダーから読める。
 uint32_t DX12Buffer::GetBindlessSrvIndex() const
 {
     // GPU 出力の descriptor は同じ実体を指す。再 Dispatch の内容版だけで枠を再確保しない。
@@ -145,6 +166,7 @@ uint32_t DX12Buffer::GetBindlessSrvIndex() const
     if (m_bindlessSrvIndex != INVALID_BINDLESS_INDEX && m_srvContentVersion == m_contentVersion) {
         return m_bindlessSrvIndex;
     }
+    // Raw SRV は 4 バイト単位の要素なので、大きさが 4 の倍数でなければ作れない。
     const size_t readableBytes = GetDataSize();
     if (!m_context || !m_resource || !m_context->SupportsBindless() || readableBytes == 0
         || readableBytes % sizeof(uint32_t) != 0
@@ -152,6 +174,7 @@ uint32_t DX12Buffer::GetBindlessSrvIndex() const
         return INVALID_BINDLESS_INDEX;
     }
 
+    // CPU 更新後の内容を GPU が安全に読めるよう、読み取り専用のコピー (スナップショット) を用意する。
     Microsoft::WRL::ComPtr<ID3D12Resource> readable;
     if (!CreateRawReadSnapshot(readableBytes, readable)) {
         return INVALID_BINDLESS_INDEX;
@@ -160,6 +183,7 @@ uint32_t DX12Buffer::GetBindlessSrvIndex() const
     if (slot == INVALID_BINDLESS_INDEX) {
         return INVALID_BINDLESS_INDEX;
     }
+    // SRV (シェーダーが読むためのビュー) の記述。R32_TYPELESS + RAW フラグで「型なしの 4 バイト列」として見せる。
     D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
     srv.Format = DXGI_FORMAT_R32_TYPELESS;
     srv.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
@@ -168,6 +192,7 @@ uint32_t DX12Buffer::GetBindlessSrvIndex() const
     srv.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_buffer_srv Raw buffer SRV layout
     m_context->GetDevice()->CreateShaderResourceView(readable.Get(), &srv, m_context->GetDescriptors().GetBindlessCpu(slot));
+    // 古いスナップショットとその枠は、GPU の使用が終わってから解放する。
     m_context->GetDescriptors().FreeBindlessSlot(m_bindlessSrvIndex);
     m_context->GetFrameSync().DeferRelease(m_srvResource);
     m_srvResource = std::move(readable);
@@ -176,6 +201,8 @@ uint32_t DX12Buffer::GetBindlessSrvIndex() const
     return slot;
 }
 
+// CPU 側の最新内容を、新しい Upload リソースへコピーして返す。
+// 描画中の GPU が読んでいる旧データを上書きしないよう、更新のたびに別のリソースへ公開する。
 bool DX12Buffer::CreateRawReadSnapshot(size_t readableBytes,
                                       Microsoft::WRL::ComPtr<ID3D12Resource>& readable) const
 {
@@ -201,6 +228,7 @@ bool DX12Buffer::CreateRawReadSnapshot(size_t readableBytes,
     return true;
 }
 
+// CPU から見える最新の内容を output へコピーする (テストやデバッグの読み出し用)。範囲外や GPU 専用バッファでは false。
 bool DX12Buffer::CopyData(size_t offset, size_t sizeBytes, void* output) const
 {
     if (!m_mapped || !m_contentVersion || !output || !sizeBytes
@@ -212,6 +240,7 @@ bool DX12Buffer::CopyData(size_t offset, size_t sizeBytes, void* output) const
     return true;
 }
 
+// GPU が内容を書き換えたことを「内容の版番号」へ反映する。版番号が変わると、この内容を元にした SRV やキャッシュが古いと判断できる。
 void DX12Buffer::NotifyGpuWrite()
 {
     if (!IsGpuWritable()) {
@@ -226,11 +255,13 @@ void DX12Buffer::NotifyGpuWrite()
     }
 }
 
+// 内容の版番号を返す。スキニングと共有している場合は共有側の番号を読む。
 uint64_t DX12Buffer::GetContentVersion() const
 {
     return m_preparedWriteVersion ? m_preparedWriteVersion->value.load(std::memory_order_acquire) : m_contentVersion;
 }
 
+// スキニング処理と版番号を共有するための入れ物を (無ければ作って) 返す。現在の版番号を初期値にする。
 std::shared_ptr<prepared_skinning_detail::BufferWriteVersion> DX12Buffer::RetainPreparedWriteVersion()
 {
     if (!m_preparedWriteVersion) {
@@ -240,15 +271,17 @@ std::shared_ptr<prepared_skinning_detail::BufferWriteVersion> DX12Buffer::Retain
     return m_preparedWriteVersion;
 }
 
+// CPU 側から新しいデータを書き込む。Upload ヒープ上の元データには書かず、CPU 側のコピーへ書いて版番号を進める。
+// GPU が前フレームの描画で元データを読んでいる最中でも壊さないためで、実際の転送は PrepareForSubmit で行う。
 void DX12Buffer::Update(const void* data, size_t sizeBytes)
 {
     // GPU 書き込み専用バッファは CPU から更新しない (m_mapped が null)。
     if (!m_mapped) {
-        FBZZ_LOG_ERROR("DX12Buffer: GPU 書き込み専用バッファは CPU から更新できません");
+        FBZZ_LOG_ERROR("DX12Buffer: a GPU-write-only buffer cannot be updated from the CPU");
         return;
     }
     if (!data || sizeBytes == 0 || sizeBytes > m_size) {
-        FBZZ_LOG_ERROR("DX12Buffer: 無効な更新サイズです (%zu / %zu)", sizeBytes, m_size);
+        FBZZ_LOG_ERROR("DX12Buffer: invalid update size (%zu / %zu)", sizeBytes, m_size);
         return;
     }
     // 同じバッファを UI が次フレームで借りても、GPU が読む旧頂点を上書きしない。
@@ -264,6 +297,7 @@ void DX12Buffer::Update(const void* data, size_t sizeBytes)
     ++m_contentVersion;
 }
 
+// 描画コマンドの提出直前に、このバッファの GPU アドレスを返す。更新がなければ元のリソースのアドレス、更新があれば Upload Arena (毎フレーム使い回す転送用メモリ) へコピーした先のアドレス。
 D3D12_GPU_VIRTUAL_ADDRESS DX12Buffer::PrepareForSubmit(DX12UploadArena& arena)
 {
     if (m_cpuData.empty()) {
@@ -272,6 +306,7 @@ D3D12_GPU_VIRTUAL_ADDRESS DX12Buffer::PrepareForSubmit(DX12UploadArena& arena)
     if (!m_dirty && m_cachedAddress != 0 && m_cachedEpoch == arena.GetEpoch()) {
         return m_cachedAddress;
     }
+    // 16 バイト境界で領域を借りる (頂点データを GPU が読むときの最小限の整列)。
     const auto allocation = arena.Allocate(m_dataSize, 16);
     if (!allocation) {
         return 0;
@@ -283,18 +318,21 @@ D3D12_GPU_VIRTUAL_ADDRESS DX12Buffer::PrepareForSubmit(DX12UploadArena& arena)
     return m_cachedAddress;
 }
 
+// 描画で使う頂点バッファビュー (アドレス・全体の大きさ・1 頂点の大きさ) を作って返す。
 D3D12_VERTEX_BUFFER_VIEW DX12Buffer::GetVertexView(DX12UploadArena& arena)
 {
     return {PrepareForSubmit(arena),
             static_cast<UINT>(m_cpuData.empty() ? m_size : m_dataSize), m_stride};
 }
 
+// インデックスバッファビューを作って返す。インデックスは 32 ビット整数 (R32_UINT) で固定。
 D3D12_INDEX_BUFFER_VIEW DX12Buffer::GetIndexView(DX12UploadArena& arena)
 {
     return {PrepareForSubmit(arena),
             static_cast<UINT>(m_cpuData.empty() ? m_size : m_dataSize), DXGI_FORMAT_R32_UINT};
 }
 
+// 描画前の安全確認。指定範囲のインデックスがすべて頂点数未満かを CPU 側で調べる。範囲外を GPU に渡すと不正なメモリを読んでしまうため。
 bool DX12Buffer::ValidateIndexRange(uint32_t firstIndex, uint32_t indexCount, uint32_t vertexCount) const
 {
     if (m_kind != Kind::Index || (static_cast<uint64_t>(firstIndex) + indexCount) * sizeof(uint32_t) > GetDataSize()) {

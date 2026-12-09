@@ -17,8 +17,13 @@
 namespace fbzz::renderer::instancing {
 InstanceCpuSelector::VisibleSlots InstanceCpuSelector::Select()
 {
+    // 配置物 (木や草など、同じメッシュを大量に並べたもの) 1 セットのうち、このビューから見える配置を CPU で選び出す関数。
+    // 結果は LOD (距離に応じた細かさの段階) ごとの、配置スロット番号の一覧。
+    // 配置が多いときは、区画 (セル) や空間分割 (BVH) でまとめて判定して、配置 1 つずつの判定を減らす。
     FBZZ_PROFILE_SCOPE("InstanceVisibility::CpuSelection");
+    // 植生の区画 (セル) 単位の判定を使うか。植生の予算が有効、または遮蔽判定があり区画が 2 つ以上あるとき。
     const bool useCells = m_input.vegetationBudget.enabled || (m_occlusion && m_source.vegetationCells.size() > 1);
+    // 判定の方法を 3 つから選ぶ。区画ごとにまとめて判定する方法、512 個以上で境界が有限なときの空間分割を使う方法、それ以外は配置を 1 つずつ判定する方法。
     if (useCells && !m_source.vegetationCells.empty()) {
         SelectFromVegetationCells();
     } else if (m_occlusion && m_source.activeCount >= 512 && m_source.hasBounds && m_source.finiteBounds) {
@@ -33,31 +38,42 @@ InstanceCpuSelector::VisibleSlots InstanceCpuSelector::Select()
 
 void InstanceCpuSelector::AcceptPlacement(uint32_t slot, uint32_t rank)
 {
+    // 配置 1 つが見えるかを調べ、見えるなら LOD を決めて、LOD ごとの一覧へ追加する関数。
+    // 判定は、影の最小 LOD → 視錐台 → 距離 → 小さすぎるか → 遮蔽の順に、軽いものから行い、どれかで外れたら統計へ数えて戻る。
+    // 配置の境界球 (xyz は中心、w は半径)。半径が負のスロットは有効な配置ではないので飛ばす。
     const auto& sphere=m_source.rows[slot].bounds;
     if (sphere.w<0) {
         return;
     }
+    // 影のときの、投影サイズから決まる最小の LOD。小さすぎて影を落とさない配置は、ここで除く。
     const uint32_t minimumLod=ShadowCasterMinimumLod(m_view.forward.w,sphere);
     if (minimumLod==SHADOW_CASTER_CULLED) {
         return;
     }
+    // カリング用の余白 (culling.x) を足した半径。
     const float radius=sphere.w+m_view.culling.x;
+    // 視錐台 (カメラに映る範囲) の外にある配置を除く。視錐台の判定が有効なときだけ行う。
     if (m_view.counts[3] && !m_frustum.IntersectsSphere({sphere.x,sphere.y,sphere.z},radius)) {
         if (m_countStatistics) {
             CountRejected(m_ctx,VisibilityResult::FRUSTUM_CULLED,1);
         }
         return;
     }
+    // 距離による除外と、小さすぎるものの除外。
     if (m_view.metrics.z>0 || m_view.culling.y>0) {
         const auto delta=math::Vector3{sphere.x-m_view.cameraProjection.x,sphere.y-m_view.cameraProjection.y,sphere.z-m_view.cameraProjection.z};
+        // カメラからの距離。前方向への距離で測る設定ならカメラの前方向への射影、そうでなければ球状 (直線距離) で測る。
         const float distance=m_view.culling.z>0.5f ? math::Vector3::Dot(delta,{m_view.forward.x,m_view.forward.y,m_view.forward.z}) : delta.Length();
+        // 描画距離の上限を超えた配置を除く。境界球の半径ぶん手前から判定する。
         if (m_view.metrics.z>0 && distance-radius>m_view.metrics.z) {
             if (m_countStatistics) {
                 CountRejected(m_ctx,VisibilityResult::DISTANCE_CULLED,1);
             }
             return;
         }
+        // 画面での高さの割合 (ビューの高さに対する割合) を計算する。大きさを、カメラからの距離で割り、平行投影のときは距離で割らない。
         const float screenHeight=2*radius*m_view.cameraProjection.w/m_view.metrics.x/(m_view.metrics.w>0.5f ? 1.0f : std::max(distance,m_view.metrics.y));
+        // 画面での高さが閾値より小さい配置は、見えても貢献が小さいので描かない (小物カリング)。
         if (m_view.culling.y>0 && distance>0 && screenHeight<m_view.culling.y) {
             if (m_countStatistics) {
                 CountRejected(m_ctx,VisibilityResult::SMALL_OBJECT_CULLED,1);
@@ -65,17 +81,20 @@ void InstanceCpuSelector::AcceptPlacement(uint32_t slot, uint32_t rank)
             return;
         }
     }
+    // 遮蔽 (手前の物体に隠れていないか) を CPU の遮蔽深度で調べる。隠れていなければ、深度へも描き込む (TestAndRaster)。
     if (m_occlusion && !m_occlusion->TestAndRaster({sphere.x,sphere.y,sphere.z}, radius)) {
         if (m_countStatistics) {
             ++m_ctx.statsOcclusionCulled;
         }
         return;
     }
+    // LOD を決めて、その LOD の一覧に追加する。LOD は、画面での高さと、植生の区画内の順位と、影の最小 LOD から決める。
     m_visible[VegetationLod(m_view,CpuLod(m_view,sphere),rank,minimumLod)].push_back(slot);
 }
 
 void InstanceCpuSelector::SelectFromVegetationCells()
 {
+    // 植生の区画 (セル) ごとに、まとめて判定する方法。区画全体が視錐台・距離・遮蔽で外れれば、区画の配置を 1 つずつ見ずにまとめて除く。
     FBZZ_PROFILE_SCOPE("InstanceVisibility::VegetationCells");
     for (const auto& cell : m_source.vegetationCells) {
         const auto result=BoundsVisibility(cell.low,cell.high,m_view,m_frustum);
@@ -91,10 +110,12 @@ void InstanceCpuSelector::SelectFromVegetationCells()
             }
             continue;
         }
+        // 見える区画の配置を 1 つずつ判定する。区画内の順位 (rank) は、LOD の詳細度の上限に使う。
         for (uint32_t rank=0;rank<cell.count;++rank) {
             AcceptPlacement(m_source.vegetationSlots[cell.first+rank],rank);
         }
     }
+    // 一覧を昇順にそろえる。描画順や処理が毎回同じになるようにするため。
     for (auto& ids : m_visible) {
         std::sort(ids.begin(),ids.end());
     }
@@ -102,8 +123,10 @@ void InstanceCpuSelector::SelectFromVegetationCells()
 
 void InstanceCpuSelector::SelectFromSpatialBounds()
 {
+    // 空間分割 (BVH: 境界の箱を木構造にしたもの) をたどって判定する方法。木の枝ごとに箱が見えるかを調べ、外れた枝は中身を調べない。
     m_source.PrepareSpatialBounds();
     const math::Vector3 padding{m_view.culling.x,m_view.culling.x,m_view.culling.x};
+    // 枝 (ノード) を 1 つ調べる関数 (自分自身を呼ぶ再帰)。視錐台・距離で外れれば戻り、遮蔽されていても戻る。子があれば子を調べ、葉なら、含まれる配置を 1 つずつ判定する。
     const auto visit = [&](auto&& self,uint32_t index) -> void {
         const auto& node = m_source.spatialNodes[index];
         const auto result = BoundsVisibility(node.low,node.high,m_view,m_frustum);
@@ -132,6 +155,7 @@ void InstanceCpuSelector::SelectFromSpatialBounds()
     visit(visit,0);
     constexpr uint32_t BITS_PER_WORD = std::numeric_limits<uint64_t>::digits;
     const size_t wordCount = (m_source.rows.size() + BITS_PER_WORD - 1) / BITS_PER_WORD;
+    // 葉をたどった順は昇順ではないので、LOD ごとの一覧を昇順に直す。見える配置が少なければ普通に並べ替え、多ければ、スロット番号をビット列に立てて、立っているビットを小さい方から読み出す方が速い。
     for (auto& ids : m_visible) {
         // 少数の可視個体に対して全スロットのビット列を走査するコストを避ける。
         if (ids.size() < BITS_PER_WORD || ids.size() < wordCount) {

@@ -17,12 +17,16 @@ namespace {
 void ReplayParticleReactiveDraws(RenderPassContext& context,
     ResourceHandle<ShaderTag> cpuShader, ResourceHandle<ShaderTag> gpuShader)
 {
+    // 粒子の描画記録 (ブラックボード) をもとに、反応マスクを描き直す関数。マスクは、粒子がある画素で TAA (過去の絵との混ぜ合わせ) の影響を弱めるのに使う。
+    // 本番描画と同じ板・同じ形を、マスク用のシェーダーへ差し替えて描く。
+    // 記録が今のシーン・フレームのものでなければ、描き直さない。
     if (!particle_draw::HasCurrentParticleDraws(context)) {
         return;
     }
     const auto& handles = context.handles;
     const auto instanceShader = context.resources.Lifetime().AcquireOwnedSystem<ParticleResources>().particleCpuInstanceReactiveShader;
     const auto sceneDepth = context.resources.RenderTargets().GetDepthTexture(context.Res().Target(resname::DECAL_DEPTH));
+    // マスクの描画命令に、速度のテクスチャと深度を足して提出する小さな関数 (ラムダ)。
     const auto submitMask = [&](DrawCall draw, const ParticleViewDraws::Bindings& bindings) {
         draw.textures[srv::PARTICLE_MOTION] = bindings.motionVectorTexture;
         draw.textures[srv::DEPTH] = sceneDepth;
@@ -53,6 +57,8 @@ void ReplayParticleReactiveDraws(RenderPassContext& context,
 
 void ExecuteParticleReactivePass(RenderPassContext& ctx)
 {
+    // 粒子の反応マスク (TAA のための補助画像) を作るパス。TAA が有効なときだけ動く。
+    // マスク用のレンダーターゲットを用意し、クリアしてから、描画記録を描き直す。作れたら h.particleReactiveValid を true にして、TAA に使ってよいと知らせる。
     auto& renderer = ctx.commands;
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
@@ -64,6 +70,7 @@ void ExecuteParticleReactivePass(RenderPassContext& ctx)
     auto& particles = resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
     auto& cpuShader = particles.particleReactiveShader;
     auto& gpuShader = particles.particleReactiveGpuShader;
+    // CPU 粒子用と GPU 粒子用のマスクシェーダーを、無ければ読み込む。
     if (!resources.Get(cpuShader)) {
         cpuShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleReactive.hlsl");
     }
@@ -89,11 +96,13 @@ void ExecuteParticleReactivePass(RenderPassContext& ctx)
 
 void ParticleReactivePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
+    // 反応マスクのパスは、デカール用の深度を読み、HDR バッファーを読み書きし、粒子の描画記録 (あれば) を読むことを宣言する。
     builder.Read(resname::DECAL_DEPTH).ReadWrite(resname::HDR).ReadBlackboardIfWritten(bbkey::PARTICLE_VIEW_DRAWS);
 }
 
 void ParticleReactivePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
+    // 反応マスクのパスで使う PSO を、描画前に作らせる。粒子が無ければ何もしない。
     if (!ctx.renderInputs || ctx.renderInputs->View().particles.empty()) {
         return;
     }
@@ -115,11 +124,13 @@ void ParticleReactivePass::RequestPipelines(PipelineRequestSink& sink, const Ren
 
 bool ParticleReactivePass::IsEnabled(const RenderPassContext& ctx) const
 {
+    // TAA が有効なときだけ、このパスを動かす。
     return ctx.settings.IsTaaActive();
 }
 
 void ParticleReactivePass::Execute(PassResources&, RenderPassContext& ctx)
 {
+    // パス実行の入口。実処理は ExecuteParticleReactivePass に任せる。
     ExecuteParticleReactivePass(ctx);
 }
 }

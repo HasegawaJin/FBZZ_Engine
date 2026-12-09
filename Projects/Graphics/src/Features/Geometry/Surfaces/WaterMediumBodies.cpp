@@ -12,6 +12,7 @@ namespace {
                                               float& outMinimumY,
                                               float& outMaximumY)
 {
+    // 水面の箱 (ローカル空間) の 8 つの角をワールド空間へ変換し、水面の高さ (Y) の最小・最大を求める。媒質の水面の高さも含める。数値が不正なら偽を返す。
     outMinimumY = std::numeric_limits<float>::infinity();
     outMaximumY = -std::numeric_limits<float>::infinity();
     for (uint32_t corner = 0u; corner < 8u; ++corner) {
@@ -38,6 +39,8 @@ namespace {
 
 [[nodiscard]] bool ComputeWorldAabb(const WaterMediumExclusionInput& exclusion, Bounds3& outBounds)
 {
+    // 水に入らない領域 (排除ボックス: 水の中でも水が無い乾いた空間) を、ワールド空間でその領域を囲む、軸に平行な箱へ変換する。
+    // 領域はワールドからローカルへの変換 (3×3 の行列と平行移動) で表されているので、逆行列を求めて、ローカルの箱の半径とともにワールドの範囲を計算する。行列式が小さすぎる (逆行列が無い) ときは偽を返す。
     if (!IsFinite(exclusion.worldToLocalRows) || !IsFinite(exclusion.halfExtent)
         || exclusion.halfExtent.x < 0.0f || exclusion.halfExtent.y < 0.0f
         || exclusion.halfExtent.z < 0.0f) {
@@ -52,6 +55,7 @@ namespace {
     const double translation[3] = { exclusion.worldToLocalRows[0].w,
                                     exclusion.worldToLocalRows[1].w,
                                     exclusion.worldToLocalRows[2].w };
+    // 3×3 行列の行列式を求める。0 に近いと逆行列が作れず、箱がつぶれているので使えない。
     const double determinant = matrix[0][0] * (matrix[1][1] * matrix[2][2] - matrix[1][2] * matrix[2][1])
         - matrix[0][1] * (matrix[1][0] * matrix[2][2] - matrix[1][2] * matrix[2][0])
         + matrix[0][2] * (matrix[1][0] * matrix[2][1] - matrix[1][1] * matrix[2][0]);
@@ -60,6 +64,7 @@ namespace {
     }
 
     const double inverseDeterminant = 1.0 / determinant;
+    // 逆行列を、余因子 (小行列の行列式) の転置を行列式で割って求める。
     const double inverse[3][3] = {
         { (matrix[1][1] * matrix[2][2] - matrix[1][2] * matrix[2][1]) * inverseDeterminant,
           (matrix[0][2] * matrix[2][1] - matrix[0][1] * matrix[2][2]) * inverseDeterminant,
@@ -74,6 +79,7 @@ namespace {
     const double halfExtent[3] = { exclusion.halfExtent.x, exclusion.halfExtent.y, exclusion.halfExtent.z };
     double minimum[3] = {};
     double maximum[3] = {};
+    // 軸ごとに、箱の中心 (逆変換の平行移動) と、半径 (逆行列の各成分の絶対値 × ローカルの半径の合計) を求める。回転しても漏れなく囲える。
     for (uint32_t axis = 0; axis < 3u; ++axis) {
         double center = 0.0;
         double extent = 0.0;
@@ -95,6 +101,7 @@ namespace {
 [[nodiscard]] bool Intersects(const Bounds3& left, const math::Vector3& rightMinimum,
                               const math::Vector3& rightMaximum)
 {
+    // 2 つの軸に平行な箱が重なるかを返す。
     return left.maximum.x >= rightMinimum.x && left.minimum.x <= rightMaximum.x
         && left.maximum.y >= rightMinimum.y && left.minimum.y <= rightMaximum.y
         && left.maximum.z >= rightMinimum.z && left.minimum.z <= rightMaximum.z;
@@ -103,6 +110,7 @@ namespace {
 [[nodiscard]] bool Intersects(const math::Vector4& sphere, const math::Vector3& minimum,
                               const math::Vector3& maximum)
 {
+    // 球 (xyz が中心、w が半径) と、軸に平行な箱が重なるかを返す。球の数値が不正なとき (半径が負など) は偽を返す。
     if (!IsFinite(sphere) || sphere.w < 0.0f) {
         return false;
     }
@@ -118,7 +126,9 @@ namespace {
 /// @return パックに使う値が有限で、境界と距離の範囲が成立する場合は true。
 [[nodiscard]] bool HasValidSource(const RenderWaterInput& input)
 {
+    // 水域の情報が、水中の描画のための検索範囲と、GPU の定数を作れる内容かを確かめる。数値がすべて有限で、範囲や距離が成り立つときだけ真を返す。
     const WaterMediumInput& medium = input.medium;
+    // 空間グリッド (検索用の格子) に登録するため、ワールドの XZ の両方向に幅が要る。
     // 空間グリッドに登録するには、ワールド XZ の両方向に幅が必要になる。
     const auto& worldBounds = medium.worldBoundsXZ;
     const bool validWorldBounds = IsFinite(worldBounds)
@@ -127,6 +137,7 @@ namespace {
         return false;
     }
 
+    // GPU の表に入れる、光の吸収・散乱の係数と、水深の値が有限かを確かめる。
     // GPU テーブルに格納する光学係数と水深の値が有限か確かめる。
     if (!IsFinite(medium.absorptionPhaseG) || !IsFinite(medium.scatteringLight)) {
         return false;
@@ -137,6 +148,7 @@ namespace {
         return false;
     }
 
+    // 水面の形から検索範囲を作るので、変換・ローカルの箱・波による変位の余白が正しいかを確かめる。
     // 水面形状から検索境界を作るため、変換とローカル境界、変位の余白を確認する。
     const bool finiteSurfaceGeometry = IsFinite(medium.localHalfExtent) && IsFinite(input.constants.worldMatrix)
         && IsFinite(input.aabbMin) && IsFinite(input.aabbMax);
@@ -160,12 +172,15 @@ namespace {
         return false;
     }
 
+    // 端の値が有限でも、その差 (格子のセルの幅を求めるのに使う) が桁あふれして無限になることがある。差も確かめる。
     // 端点が有限でも、グリッドのセル幅を求める差分がオーバーフローする場合がある。
     return IsFinite(worldBounds.z - worldBounds.x) && IsFinite(worldBounds.w - worldBounds.y);
 }
 
 bool BodyCandidate::BuildQueryBounds(const RenderWaterInput& input)
 {
+    // 水域 1 つについて、水中の検索範囲 (ほかの物がこの水域の影響を受けるかを調べる範囲) と、物理的な高さの範囲を作る。範囲が成り立てば真を返す。
+    // 範囲は、水面の高さの最小・最大、水深の限界、底の高さ、光が届く最大距離から決める。波による高さの変化も、余白として加える。
     float surfaceMinimumY = 0.0f;
     float surfaceMaximumY = 0.0f;
     if (!ComputeWorldSurfaceYBounds(input, surfaceMinimumY, surfaceMaximumY)) {
@@ -195,6 +210,7 @@ bool BodyCandidate::BuildQueryBounds(const RenderWaterInput& input)
 
 bool BodyCandidate::GatherRelevantFeatures()
 {
+    // 水域の検索範囲に入る、排除ボックス (水の無い領域) と、プルーム (濁りなどが広がる球状の領域) だけを集める。1 つの水域が持てる数には上限があり、超えたら偽を返す。
     const WaterMediumInput& mediumInput = *this->medium;
     this->exclusionIndices.clear();
     this->plumeIndices.clear();
@@ -230,6 +246,7 @@ bool BodyCandidate::GatherRelevantFeatures()
 
 [[nodiscard]] bool ComputeCameraXZBounds(const Camera& camera, math::Vector4& outBounds)
 {
+    // カメラに映る範囲 (視錐台の 8 つの角) を、ワールド空間へ戻して、水平面 (XZ) での範囲を求める。数値が不正なとき、または範囲の幅が 0 のときは偽を返す。
     const math::Matrix4 inverseViewProjection = math::Matrix4::Inverse(camera.GetViewProjection());
     float minimumX = std::numeric_limits<float>::infinity();
     float minimumZ = std::numeric_limits<float>::infinity();
@@ -264,6 +281,7 @@ bool BodyCandidate::GatherRelevantFeatures()
 
 [[nodiscard]] bool IsVisibleInFrustum(const RenderWaterInput& input, const math::Frustum& frustum)
 {
+    // 水域の範囲 (波と水深の余白を含む) が、視錐台と交差するかを返す。
     const WaterMediumInput& medium = input.medium;
     const float verticalMargin = input.margin.vertical;
     const float horizontalMargin = input.margin.horizontal;
@@ -296,6 +314,7 @@ bool BodyCandidate::GatherRelevantFeatures()
                                            float horizontalMargin,
                                            math::Vector4& outBounds)
 {
+    // 水域の範囲を、カメラから見える範囲と、光が届く距離で絞り込む。絞り込んだ範囲が小さすぎれば、描く必要がないので偽を返す。
     const double expansion = static_cast<double>((std::max)(medium.maxDistance, 0.0f))
         + static_cast<double>((std::max)(horizontalMargin, 0.0f));
     const double minX = (std::max)(static_cast<double>(medium.worldBoundsXZ.x) - horizontalMargin,

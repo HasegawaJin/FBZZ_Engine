@@ -59,6 +59,8 @@ constexpr float LINE_HEIGHT_PER_EM = 1.2f;
 
 /// @note ラスタライズ解像度からページの一辺を決める。DX12 のリージョン転送が行頭を
 /// @note 256B 境界で扱うため、一辺も 256 の倍数へ丸める。
+// 文字の高さ (px) から、アトラス 1 ページの一辺を決める。
+// 1 文字ぶんの枠 (文字の高さ + 両側の余白) を一辺に ATLAS_GLYPHS_PER_SIDE 個並べられる大きさにし、256 の倍数へ切り上げて最小値〜最大値に収める。
 int ResolveAtlasSize(float pixelHeight)
 {
     const int cell    = static_cast<int>(pixelHeight) + 2 * SDF_PADDING;
@@ -71,6 +73,7 @@ int ResolveAtlasSize(float pixelHeight)
 /// @name 内部実装
 /// @note stb_truetype/stb_rect_pack の型をヘッダーへ露出させないための pimpl。FontAtlas.hpp は
 /// @note       UISystem からも include されるため、20 万行のシングルヘッダーを持ち込みたくない。
+// アトラス (多数の文字の画像を 1 枚の大きな画像にまとめたもの。描画時に 1 枚だけ読めば済む) のページと、フォントの情報を持つ。
 struct DynamicFontSource::Impl {
     /// @note アトラス 1 ページぶんの CPU 実体と GPU ハンドル。
     /// @note unique_ptr で持つ理由: stbrp_context は nodes 配列への生ポインタを内部に握るため、
@@ -85,6 +88,7 @@ struct DynamicFontSource::Impl {
         std::uint32_t dirtyX0 = 0, dirtyY0 = 0, dirtyX1 = 0, dirtyY1 = 0;
         bool          dirty   = false;
 
+        // アトラスのこのフレームで書き換えた範囲 (ダーティ矩形) を広げる。範囲を記録しておき、あとで GPU へ必要な部分だけ転送する。幅か高さが 0 なら何もしない。
         void MarkDirty(std::uint32_t x, std::uint32_t y, std::uint32_t w, std::uint32_t h)
         {
             if (w == 0 || h == 0) {
@@ -131,11 +135,14 @@ struct DynamicFontSource::Impl {
     }
 };
 
+// 内部状態 (Impl) を作る。ムーブはポインターの付け替えだけで済ませ、デストラクターは Impl が完全型になるこの .cpp で定義する (pimpl の定石)。
 DynamicFontSource::DynamicFontSource() : m_impl(std::make_unique<Impl>()) {}
 DynamicFontSource::~DynamicFontSource() = default;
 DynamicFontSource::DynamicFontSource(DynamicFontSource&&) noexcept = default;
 DynamicFontSource& DynamicFontSource::operator=(DynamicFontSource&&) noexcept = default;
 
+// フォントファイルを読み込み、指定の文字の高さ (px) で文字を描く準備をする。成功すれば true。
+// 行の高さ・ベースラインの位置・文字ごとの送り幅の基準を、ここで求めて保持する。
 bool DynamicFontSource::Load(const std::string& fontPath, float pixelHeight)
 {
     if (pixelHeight <= 0.0f) {
@@ -146,15 +153,16 @@ bool DynamicFontSource::Load(const std::string& fontPath, float pixelHeight)
     // コードページとして解釈するため、日本語パスは直接渡すと開けない。
     const std::filesystem::path fsPath = util::path_util::FromUtf8(fontPath);
     if (!util::file_io::ReadBinary(fsPath, m_impl->fontData) || m_impl->fontData.empty()) {
-        FBZZ_LOG_ERROR("DynamicFontSource: フォントファイルを読めません: %s", fontPath.c_str());
+        FBZZ_LOG_ERROR("DynamicFontSource: cannot read font file: %s", fontPath.c_str());
         return false;
     }
 
     // .ttc (TrueType Collection) は複数フォントを内包するため、先頭フォントのオフセットを引く。
     // 単体 .ttf/.otf でも 0 が返るので分岐は不要。
+    // フォントデータの解析を始める。
     const int offset = stbtt_GetFontOffsetForIndex(m_impl->fontData.data(), 0);
     if (offset < 0 || !stbtt_InitFont(&m_impl->font, m_impl->fontData.data(), offset)) {
-        FBZZ_LOG_ERROR("DynamicFontSource: フォントを解釈できません: %s", fontPath.c_str());
+        FBZZ_LOG_ERROR("DynamicFontSource: cannot parse font: %s", fontPath.c_str());
         m_impl->fontData.clear();
         return false;
     }
@@ -165,6 +173,7 @@ bool DynamicFontSource::Load(const std::string& fontPath, float pixelHeight)
     m_impl->scale     = stbtt_ScaleForMappingEmToPixels(&m_impl->font, pixelHeight);
     m_impl->atlasSize = ResolveAtlasSize(pixelHeight);
 
+    // フォント全体の縦方向の寸法 (ベースラインより上の高さ ascent など) を取得する。ここではベースライン位置の計算にだけ使う。
     int ascent = 0, descent = 0, lineGap = 0;
     stbtt_GetFontVMetrics(&m_impl->font, &ascent, &descent, &lineGap);
 
@@ -175,6 +184,7 @@ bool DynamicFontSource::Load(const std::string& fontPath, float pixelHeight)
     m_impl->base       = static_cast<float>(ascent) * m_impl->scale;
 
     // 未登録グリフ用の送り幅は半角スペースを基準にする。
+    // 画像を持たない文字などの代わりの送り幅 (次の文字までの距離)。半角スペースの幅を使い、無ければ行高さの 1/4 にする。
     int spaceAdvance = 0, spaceLsb = 0;
     stbtt_GetCodepointHMetrics(&m_impl->font, ' ', &spaceAdvance, &spaceLsb);
     m_impl->fallbackAdvance = (spaceAdvance > 0)
@@ -183,11 +193,12 @@ bool DynamicFontSource::Load(const std::string& fontPath, float pixelHeight)
 
     m_impl->valid = (m_impl->lineHeight > 0.0f);
     if (!m_impl->valid) {
-        FBZZ_LOG_ERROR("DynamicFontSource: 行高さを決定できません: %s", fontPath.c_str());
+        FBZZ_LOG_ERROR("DynamicFontSource: cannot determine line height: %s", fontPath.c_str());
     }
     return m_impl->valid;
 }
 
+// 以下の取得関数は、Load で求めた値をそのまま返す。IsValid は読み込みが成功しているか。
 bool DynamicFontSource::IsValid() const
 {
     return m_impl->valid;
@@ -205,6 +216,7 @@ float DynamicFontSource::GetFallbackAdvance() const
     return m_impl->fallbackAdvance;
 }
 
+// 隣り合う 2 文字の字詰め量 (カーニング: 「AV」のように、組み合わせで間隔を詰める調整) を px で返す。
 float DynamicFontSource::GetKerning(char32_t previous, char32_t next) const
 {
     if (!m_impl->valid) {
@@ -216,6 +228,7 @@ float DynamicFontSource::GetKerning(char32_t previous, char32_t next) const
 }
 
 /// @see https://github.com/nothings/stb/blob/master/stb_truetype.h stbtt_GetCodepointHMetrics: advance はフォント単位で取得する。
+// 文字を 1 つ描いたあと、次の文字の位置へ進める距離 (px)。
 float DynamicFontSource::GetAdvance(char32_t code) const
 {
     if (!m_impl->valid) {
@@ -226,6 +239,9 @@ float DynamicFontSource::GetAdvance(char32_t code) const
     return static_cast<float>(advance) * m_impl->scale;
 }
 
+// 指定された文字 (コードポイント) のうち、まだ無いものの SDF 画像を作ってアトラスに追加する。何か追加できれば true。
+// SDF (符号付き距離場: 各画素に輪郭までの距離を記録した画像) は、拡大しても輪郭がぼやけにくいので、サイズを変えて描く文字に向く。
+// 処理の順: 文字ごとにアトラスへ配置 → ページごとに GPU テクスチャを用意 → 書き換えた範囲だけをページごとに 1 回転送する。
 bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codePoints,
                                   std::unordered_map<char32_t, FontGlyph>& glyphTable,
                                   std::vector<ResourceHandle<TextureTag>>& pages,
@@ -237,6 +253,7 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
 
     bool addedAny = false;
 
+    // 文字を 1 つずつ処理する。登録済みならスキップ。
     for (const char32_t code : codePoints) {
         if (glyphTable.contains(code)) {
             continue;
@@ -267,6 +284,7 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
         }
 
         // 空きのあるページを探す。どこにも入らなければ新しいページを足す。
+        // stb_rect_pack に、この画像が入る空き矩形を探させるための要求。was_packed が立てば配置できた。
         stbrp_rect rect{};
         rect.w = static_cast<stbrp_coord>(width);
         rect.h = static_cast<stbrp_coord>(height);
@@ -283,7 +301,7 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
         if (!target) {
             if (width > m_impl->atlasSize || height > m_impl->atlasSize) {
                 // 1 ページに収まらない巨大グリフ。ラスタライズ解像度の設定ミス。
-                FBZZ_LOG_ERROR("DynamicFontSource: グリフ U+%04X (%dx%d) がアトラス %d を超えています",
+                FBZZ_LOG_ERROR("DynamicFontSource: glyph U+%04X (%dx%d) exceeds atlas size %d",
                                static_cast<unsigned>(code), width, height, m_impl->atlasSize);
                 stbtt_FreeSDF(sdf, nullptr);
                 // 空グリフとして登録し、毎フレームの再試行を防ぐ
@@ -295,7 +313,7 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
             rect.was_packed = 0;
             stbrp_pack_rects(&fresh.packer, &rect, 1);
             if (!rect.was_packed) {
-                FBZZ_LOG_ERROR("DynamicFontSource: 新規ページにもグリフ U+%04X を配置できません",
+                FBZZ_LOG_ERROR("DynamicFontSource: cannot place glyph U+%04X even on a new page",
                                static_cast<unsigned>(code));
                 stbtt_FreeSDF(sdf, nullptr);
                 glyphTable[code] = glyph;
@@ -306,6 +324,7 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
         }
 
         // CPU バッファへ 1 行ずつ転写する。
+        // 配置された位置へ、SDF 画像を 1 行ずつコピーする (アトラスの横幅と SDF の横幅が違うため、行ごとにずらす)。書き換えた範囲は記録する。
         const auto destX = static_cast<std::uint32_t>(rect.x);
         const auto destY = static_cast<std::uint32_t>(rect.y);
         for (int row = 0; row < height; ++row) {
@@ -327,6 +346,7 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
             }
         }
 
+        // 文字画像の位置を、アトラス全体を 0〜1 とした UV 座標へ変換する。シェーダーがテクスチャを引くときの座標。
         const float atlasSizeF = static_cast<float>(m_impl->atlasSize);
         glyph.u0 = static_cast<float>(destX) / atlasSizeF;
         glyph.v0 = static_cast<float>(destY) / atlasSizeF;
@@ -355,8 +375,8 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
             const auto side = static_cast<std::uint32_t>(m_impl->atlasSize);
             page.texture = resources.RenderTargets().CreateDynamicTexture(side, side, DynamicTextureFormat::R8);
             if (!page.texture.IsValid()) {
-                FBZZ_LOG_ERROR("DynamicFontSource: 動的テクスチャを生成できません "
-                               "(バックエンドが未対応の可能性)");
+                FBZZ_LOG_ERROR("DynamicFontSource: cannot create a dynamic texture "
+                               "(the backend may not support it)");
                 return false;
             }
         }
@@ -367,6 +387,7 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
     }
 
     // ダーティ矩形をページごとに 1 回だけ転送する。
+    // 書き換えたページだけ、変更した矩形の範囲を GPU へ転送する。
     for (auto& pagePtr : m_impl->pages) {
         Impl::Page& page = *pagePtr;
         if (!page.dirty) {

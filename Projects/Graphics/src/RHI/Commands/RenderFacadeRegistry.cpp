@@ -21,6 +21,7 @@ struct RendererRegistry {
     std::array<RendererRegistryEntry, 16> entries{}; ///< 登録は最大 16 件。
 };
 
+// 登録簿の唯一のインスタンスを返す。初めて呼ばれたときに作られる (関数内 static)。
 RendererRegistry& Registry()
 {
     static RendererRegistry registry;
@@ -29,10 +30,14 @@ RendererRegistry& Registry()
 
 } // namespace
 
+// 描画の窓口 (facade: 呼び出し側が使う IRenderer) と、その実体を担当する ThreadedRenderer の組を登録する。
+// 窓口から担当の ThreadedRenderer を後で逆引きできるようにするための表で、複数スレッドから触られるので mutex で守る。
+// 空きが無い (16 件を超える) 場合は何も登録しない。
 void RenderFacadeRegistry::Register(IRenderer& facade, ThreadedRenderer& owner)
 {
     auto& registry = Registry();
     std::lock_guard lock(registry.mutex);
+    // 先頭から空き (facade が nullptr の行) を探して書き込む。
     for (auto& entry : registry.entries) {
         if (!entry.facade) {
             entry = {static_cast<const IRenderContext*>(&facade), &owner};
@@ -41,6 +46,7 @@ void RenderFacadeRegistry::Register(IRenderer& facade, ThreadedRenderer& owner)
     }
 }
 
+// 窓口の登録を外す。窓口が壊れる前に呼び、古いポインターが表に残らないようにする。
 void RenderFacadeRegistry::Unregister(const IRenderer& facade)
 {
     auto& registry = Registry();
@@ -53,6 +59,7 @@ void RenderFacadeRegistry::Unregister(const IRenderer& facade)
     }
 }
 
+// 窓口から、担当の ThreadedRenderer を探す。ロックが取れるまで待つ。見つからなければ nullptr。
 ThreadedRenderer* RenderFacadeRegistry::Find(const IRenderContext& facade)
 {
     auto& registry = Registry();
@@ -65,6 +72,9 @@ ThreadedRenderer* RenderFacadeRegistry::Find(const IRenderContext& facade)
     return nullptr;
 }
 
+// Find の待たない版。ロックが取れなければ待たずに「取れなかった」結果を返す。
+// 取れたときはロックを結果に持たせたまま返すので、呼び出し側が使い終わるまで登録が消されない。
+// 他スレッドが登録を更新中でも、こちらが固まらないようにするために使う。
 RenderFacadeRegistry::TryLookup RenderFacadeRegistry::TryFind(const IRenderContext& facade)
 {
     auto& registry = Registry();

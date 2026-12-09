@@ -21,10 +21,12 @@ namespace fbzz::renderer::instancing {
 namespace {
 bool SameMatrix(const math::Matrix4& a, const math::Matrix4& b)
 {
+    // 2 つの行列が、メモリ上でまったく同じかを比べる (誤差を許さない)。行列が変わったかの検出に使う。
     return std::memcmp(&a, &b, sizeof(a)) == 0;
 }
 bool SameVector(math::Vector3 a, math::Vector3 b)
 {
+    // 2 つのベクトルが、各成分とも完全に同じかを比べる (誤差を許さない)。
     return a.x == b.x && a.y == b.y && a.z == b.z;
 }
 constexpr float POSITIVE_INFINITY=std::numeric_limits<float>::infinity();
@@ -33,6 +35,8 @@ constexpr double MAX_FLOAT=static_cast<double>((std::numeric_limits<float>::max)
 /// @see https://nhigham.com/2021/10/12/what-is-a-matrix-norm/ Higham, spectral-radius bound (1) and the A* A norm bound.
 float Stretch(const math::Matrix4& world)
 {
+    // ワールド行列の左上 3x3 (回転・拡大縮小の部分) が、ベクトルを最大でどれだけ伸ばすかの上限を返す関数。配置の境界球の半径に掛けて、拡大縮小のある配置の外接球を求めるのに使う。
+    // 行列の AᵀA の、各行の絶対値の和の最大値の平方根が、最大の伸びの上限になる。計算は double で行い、float へ戻すときは必ず大きい方へ丸める (境界を小さく見積もらないため)。値が有限でなければ無限大を返す。
     for (int row=0;row<3;++row) {
         for (int col=0;col<3;++col) {
             if (!std::isfinite(world.m[row][col])) {
@@ -62,6 +66,7 @@ float Stretch(const math::Matrix4& world)
 
 void InstanceResources::CreateResources(ResourceManager& resources)
 {
+    // 配置物の描画に使うシェーダーと定数バッファーを作る。シェーダーは、G-buffer・Forward・影・選択・速度などの常駐描画用と、GPU カリング用、個別描画用がある。
     constexpr std::array<const char*, INSTANCE_SHADER_COUNT> paths{"Assets/Shaders/Pipeline/Deferred/GBufferResident.hlsl",
         "Assets/Shaders/Material/Surface/PBRResident.hlsl","Assets/Shaders/Pipeline/Shadow/ShadowResident.hlsl",
         "Assets/Shaders/Pipeline/Shadow/AlphaShadowResident.hlsl","Assets/Shaders/Pipeline/InstanceSelection.hlsl",
@@ -70,12 +75,14 @@ void InstanceResources::CreateResources(ResourceManager& resources)
     for (size_t i=0;i<paths.size();++i) {
         shaders[i]=resources.Shaders().Load(paths[i]);
     }
+    // 材質のパラメーター (96 バイト) と、風の時刻の定数バッファー。
     material=resources.Buffers().CreateConstant(96);
     windFrame=resources.Buffers().CreateConstant(sizeof(PostProcCB));
 }
 
 void InstanceResources::ReleaseResources(ResourceManager& resources)
 {
+    // 作った GPU のバッファーを解放し、保持している状態 (常駐の配置元・予算の記録・風の時刻など) を初期状態に戻す。世代番号 (generation) を進めて、古いデータを使う側が、無効になったことに気づけるようにする。
     for (const auto& [identity, source] : sources) {
         resources.Release(source.gpu);
         resources.Release(source.vegetationGpu);
@@ -108,6 +115,7 @@ void InstanceResources::ReleaseResources(ResourceManager& resources)
 
 void InstanceResources::ReleaseResidentGpu(ResourceManager& resources,InstanceSource& source)
 {
+    // 配置元 1 つの GPU 常駐バッファーを解放し、使用量の合計から引く。
     const auto buffer=source.gpu;
     source.gpu={};
     residentGpuBytes-=source.gpuBytes;
@@ -117,12 +125,13 @@ void InstanceResources::ReleaseResidentGpu(ResourceManager& resources,InstanceSo
 
 bool InstanceResources::MakeResidentGpuRoom(ResourceManager& resources,uint64_t requiredBytes,uint64_t frame)
 {
+    // 常駐バッファーの合計が予算 (256 MiB) を超えないよう、必要なバイト数の空きを作る関数。足りなければ、最近見られていない配置元から順に追い出す。それでも足りなければ false。
     constexpr uint64_t RESIDENT_GPU_BUDGET=256ull*1024*1024;
     if (residentGpuBytes+requiredBytes<=RESIDENT_GPU_BUDGET) {
         return true;
     }
 
-    // During this resource frame, newly resident or prepared sources only leave the eviction candidates.
+    // 追い出す候補を、このフレームの最初の 1 回だけ作る。このフレームに準備した配置元や、新しく常駐した配置元は、使っている最中なので、候補に入れない。
     if (evictionFrame!=frame) {
         evictionFrame=frame;
         evictionOrder.clear();
@@ -131,6 +140,7 @@ bool InstanceResources::MakeResidentGpuRoom(ResourceManager& resources,uint64_t 
                 evictionOrder.push_back(it);
             }
         }
+        // 最後に見られたフレームが古いものを、配列の末尾に並べる。末尾から取り出すので、古いものから追い出される。
         std::sort(evictionOrder.begin(),evictionOrder.end(),[](const auto& a,const auto& b) {
             if (a->second.lastSeen!=b->second.lastSeen) {
                 return a->second.lastSeen>b->second.lastSeen;
@@ -138,6 +148,7 @@ bool InstanceResources::MakeResidentGpuRoom(ResourceManager& resources,uint64_t 
             return a->first>b->first;
         });
     }
+    // 古いものから 1 つずつ追い出し、空きができたら終わる。
     while (!evictionOrder.empty()) {
         auto& oldest=evictionOrder.back()->second;
         evictionOrder.pop_back();
@@ -156,6 +167,7 @@ bool InstanceResources::MakeResidentGpuRoom(ResourceManager& resources,uint64_t 
 
 InstanceResources& InstanceResources::Acquire(ResourceManager& manager)
 {
+    // 配置物の資源を取り出す入口の関数。フレームごとに 1 回、120 フレーム以上見られていない配置元を捨てて、常駐データの肥大化を防ぐ。
     auto& cache=manager.Lifetime().AcquireOwnedSystem<InstanceResources>();
     const uint64_t frame=manager.Lifetime().FrameStamp();
     if (cache.lastSweepFrame!=frame) {
@@ -176,12 +188,14 @@ InstanceResources& InstanceResources::Acquire(ResourceManager& manager)
 }
 bool InstanceSource::Matches(const RenderInstanceInput& input) const
 {
+    // 入力が、保存している配置元と同じ (同じデータ・同じ版・同じ行列と境界) かを調べる。同じなら、位置データを更新し直さなくてよい。
     return data && data.get()==input.data.get() && data->revision==input.data->revision
         && SameMatrix(world,input.world)
         && SameVector(center,input.localBoundsCenter) && radius==input.localBoundsRadius;
 }
 void InstanceResources::UpdateWindFrame(RenderPassContext& ctx)
 {
+    // 風の時刻の定数 (今の時刻と前フレームの時刻) を GPU へ書く。
     // 風の時刻はフレームごとに 1 度だけ進める。前フレームの時刻は、初回なら今の時刻で代用する。
     if (windStamp != ctx.resources.Lifetime().FrameStamp()) {
         previousWindTime = windStamp == UINT64_MAX ? ctx.time : windTime;
@@ -196,6 +210,7 @@ void InstanceResources::UpdateWindFrame(RenderPassContext& ctx)
 
 ResourceHandle<ShaderTag> InstanceResources::ForwardShader(ResourceManager& resources, const RenderMaterial& material)
 {
+    // Forward 描画で使う常駐シェーダーを返す。標準の材質は共通のもの、カスタムシェーダーの材質は、シェーダーのファイル名の拡張子の前に ".Resident" を足した専用のファイルを読み込んで使う。使えなければ空のハンドル。
     if (material.shaderCapabilities.SupportsGBuffer()) {
         return shaders[RESIDENT_FORWARD_SHADER];
     }
@@ -220,10 +235,12 @@ ResourceHandle<ShaderTag> InstanceResources::ForwardShader(ResourceManager& reso
 InstanceSource* InstanceResources::PrepareSource(RenderPassContext& ctx,const RenderInstanceInput& input,
     const SubmitPendingFunction& submitPending)
 {
+    // 配置元 (1 セットの全配置の位置・境界) を準備し、変わった配置だけ GPU の常駐バッファーへ書き込む関数。1 フレームに同じ配置元を何度も準備しても、1 回しか更新しない。
     const uint64_t frame=ctx.resources.Lifetime().FrameStamp();
     auto& source=sources[input.identity];
     source.lastSeen=frame;
     const bool unchanged=source.Matches(input);
+    // このフレームですでに準備済みなら、変わっていなければそのまま返す。変わっていたら、先に今までの描画を提出してから、作り直す。
     if (source.preparedFrame==frame) {
         if (unchanged) {
             if (input.vegetationBudget.enabled && !source.vegetationPrepared) {
@@ -231,19 +248,22 @@ InstanceSource* InstanceResources::PrepareSource(RenderPassContext& ctx,const Re
             }
             return &source;
         }
-        // Finish any same-frame use before replacing the resident data for this identity.
+        // 同じフレームですでに使った分の描画を先に済ませてから、この配置元のデータを置き換える。
         if (!submitPending(source)) {
             return nullptr;
         }
     }
+    // 前フレームに動いたスロットは、前フレームの行列 (previousWorld) を今の行列へそろえ、更新が必要なスロットとして加える。速度 (モーションベクター) の計算で、動いていないものを動いたと誤判定しないため。
     std::vector<uint32_t> changed=source.motionSlots;
     source.motionSlots.clear();
     source.moved=false;
     for (uint32_t slot : changed) {
         source.rows[slot].previousWorld=source.rows[slot].world;
     }
+    // 部分更新か (編集された配置だけを更新できる状態か)。親の版が一致し、行列と境界が同じ場合は、変わった配置だけを更新し、そうでなければ全配置を更新する。
     const bool partial=source.data && input.data->parentRevision==source.data->revision && source.rows.size()<=input.data->placements.size()
         && SameMatrix(source.world,input.world) && SameVector(source.center,input.localBoundsCenter) && source.radius==input.localBoundsRadius;
+    // 変わっていれば、空間分割や植生の区画などの派生データを捨てて、作り直す準備をする。
     if (!unchanged) {
         source.spatialSlots.clear();
         source.spatialNodes.clear();
@@ -270,6 +290,7 @@ InstanceSource* InstanceResources::PrepareSource(RenderPassContext& ctx,const Re
             source.finiteBounds=true;
             source.maxActiveRadius=0;
         }
+        // 配置 (スロット) ごとに、ワールド行列・法線用の行列・前フレームの行列・境界球を計算して、行 (rows) に保存する。
         source.rows.resize(input.data->placements.size());
         for (uint32_t slot : changed) {
             const auto& placement=input.data->placements[slot];
@@ -285,13 +306,16 @@ InstanceSource* InstanceResources::PrepareSource(RenderPassContext& ctx,const Re
                     --source.activeCount;
                 }
             }
+            // 配置のワールド行列。配置セットの行列に、配置ごとの位置・回転・拡大縮小を掛ける。
             const auto world=input.world*math::Matrix4::TRS(placement.position,math::Quaternion::FromEuler(placement.eulerRadians),placement.scale);
+            // 前のデータと同じ ID の配置なら、前フレームの行列として前のものを使う (速度のため)。新しい配置なら、今の行列を使い、動いていない扱いにする。
             const bool sameId=slot<previousCount && source.data && source.data->placements[slot].id==placement.id;
             const auto old=sameId ? row.world : world;
             row.world=world;
             row.normal=math::Matrix4::InverseTransposeAffine(world);
             row.previousWorld=old;
             const auto center=world*math::Vector4{input.localBoundsCenter,1};
+            // 境界球の半径。有効でない配置は -1 にする。有効な配置は、元のモデルの境界球の半径に、拡大縮小の上限を掛けて求め、丸めで小さくならないよう大きい方へ丸める。
             float radius=-1;
             if (placement.active) {
                 // float 同士の積も外接境界を縮めないよう double で求め、格納時だけ外向きへ丸める。
@@ -309,7 +333,7 @@ InstanceSource* InstanceResources::PrepareSource(RenderPassContext& ctx,const Re
                     source.finiteBounds=false;
                 }
                 else {
-                    // A partial edit only grows the aggregate radius and cannot hide another active row.
+                    // 部分的な編集は全体の最大半径を大きくするだけで、他の有効な配置を隠すことはない。
                     source.maxActiveRadius=std::max(source.maxActiveRadius,radius);
                     const math::Vector3 low{center.x-row.bounds.w,center.y-row.bounds.w,center.z-row.bounds.w};
                     const math::Vector3 high{center.x+row.bounds.w,center.y+row.bounds.w,center.z+row.bounds.w};
@@ -324,6 +348,7 @@ InstanceSource* InstanceResources::PrepareSource(RenderPassContext& ctx,const Re
                     }
                 }
             }
+            // 有効な配置で、行列が前と違えば、動いた配置として記録する。
             if (placement.active && !SameMatrix(old,world)) {
                 source.motionSlots.push_back(slot);
                 source.moved=true;
@@ -338,6 +363,7 @@ InstanceSource* InstanceResources::PrepareSource(RenderPassContext& ctx,const Re
         source.PrepareVegetationCells();
     }
     source.preparedFrame=frame;
+    // GPU の常駐バッファーが無い、または要素数が足りなければ、作り直す。要素数は 64 から 2 倍ずつ増やして、配置数以上にする。予算に空きが作れなければ、警告を出して CPU で描く (GPU は使わない)。
     const auto* buffer=ctx.resources.Get(source.gpu);
     if (!source.rows.empty() && (!buffer || buffer->GetElementCount()<source.rows.size())) {
         ReleaseResidentGpu(ctx.resources,source);
@@ -360,11 +386,13 @@ InstanceSource* InstanceResources::PrepareSource(RenderPassContext& ctx,const Re
             changed[i]=static_cast<uint32_t>(i);
         }
     }
+    // 更新するスロット番号を、昇順に並べて、重複を除く。
     std::sort(changed.begin(),changed.end());
     changed.erase(std::unique(changed.begin(),changed.end()),changed.end());
     if (!ctx.resources.Get(source.gpu)) {
         return &source;
     }
+    // 連続したスロットを 1 つの範囲にまとめて、GPU のバッファーへ書き込む。転送の回数を減らすため。書き込みに失敗したら、GPU の常駐バッファーを捨てる。
     for (size_t i=0;i<changed.size();) {
         size_t end=i+1;
         while (end<changed.size() && changed[end]==changed[end-1]+1) {

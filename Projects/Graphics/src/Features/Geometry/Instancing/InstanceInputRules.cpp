@@ -13,6 +13,7 @@
 namespace fbzz::renderer::instancing {
 bool HasValidInput(const RenderPassContext& ctx,const RenderInstanceInput& input)
 {
+    // 配置物の入力が、描画できる条件を満たすかを調べる関数。LOD 数が 1 から 4、レイヤーが 0 から 31 でビューに含まれる、部品数が 1 から 64、配置数が 1048576 以下、各 LOD に部品が 1 つ以上ある、ことを調べる。
     if (!input.data) {
         return false;
     }
@@ -49,6 +50,7 @@ bool HasValidInput(const RenderPassContext& ctx,const RenderInstanceInput& input
 }
 bool HasHiZMaterials(const RenderInstanceInput& input)
 {
+    // Hi-Z (深度の階層) による遮蔽判定を使ってよい材質かを調べる関数。不透明の部品が 1 つ以上あり、標準の材質で、深度バイアスや葉の揺れの値が正しい (有限の) ことが条件。
     bool hasOpaque=false;
     for (const auto& part : input.parts) {
         const auto& material=part.mesh.material;
@@ -58,7 +60,7 @@ bool HasHiZMaterials(const RenderInstanceInput& input)
         if (!IsOpaqueBlend(material.capabilities.blend)) {
             continue;
         }
-        // A depth-biased receiver may rasterize nearer than its geometric bounds.
+        // 深度バイアスのある材質は、境界から求めた位置より手前に描かれることがあり、Hi-Z での判定が誤るので使わない。
         if (material.depthBias!=0 || material.depthBiasSlope!=0.0f || !std::isfinite(LeafWindStrength(material))) {
             return false;
         }
@@ -68,10 +70,12 @@ bool HasHiZMaterials(const RenderInstanceInput& input)
 }
 bool IsTerrainHiZCandidate(const RenderInstanceInput& input)
 {
+    // 地形の Hi-Z を使って遮蔽判定できる配置物かを調べる。選択だけの入力ではなく、配置数が GPU 判定の下限以上で、材質が条件を満たすもの。
     return !input.selectionOnly && input.data->placements.size()>=MIN_GPU_PLACEMENTS && HasHiZMaterials(input);
 }
 bool SupportsTerrainHiZMode(const RenderPassContext& ctx)
 {
+    // 現在の設定が、地形 Hi-Z による遮蔽判定に対応するかを調べる。遮蔽カリングと GPU インスタンシング、GPU 一括カリングが有効で、ワイヤーフレームでなく、GPU が間接描画に対応し、描画モードが GPU 間接かメッシュシェーダーのときだけ true。
     const auto mode=ctx.settings.geometryDrawMode;
     return ctx.occlusionCullingEnabled && ctx.settings.bulkInstanceGpuCulling && ctx.settings.gpuInstancing
         && !ctx.settings.IsWireframe() && ctx.info.SupportsIndirectDraw()
@@ -80,7 +84,8 @@ bool SupportsTerrainHiZMode(const RenderPassContext& ctx)
 
 bool HasShadowHiZBounds(const RenderInstanceInput& input)
 {
-    // A raster depth bias can move a caster nearer than its projected geometric bounds.
+    // 影の Hi-Z による判定に使ってよいかを調べる。
+    // ラスタライズの深度バイアスで、影を落とす物体が、投影した境界より手前に出ることがあるので、バイアスのある材質は使わない。
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d11/d3d10-graphics-programming-guide-output-merger-stage-depth-bias Depth Bias.
     return std::all_of(input.parts.begin(),input.parts.end(),[](const auto& part) {
         const auto& material=part.mesh.material;

@@ -15,6 +15,7 @@
 namespace fbzz::renderer {
 void ParticleResources::CreateResources(ResourceManager& resources)
 {
+    // パーティクルに使うシェーダー・PSO・定数バッファー・インデックスバッファーを作る。初期化時に呼ばれる。
     particleShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/Particle.hlsl");
     particleCpuInstanceShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleCpuInstances.hlsl");
     particleCpuInstanceReactiveShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleReactiveCpuInstances.hlsl");
@@ -32,6 +33,8 @@ void ParticleResources::CreateResources(ResourceManager& resources)
     // RenderPassHandles は毎フレーム作り直される値型なので、パス側で遅延生成すると RT を漏らす。
     // 解像度が固定なのは、拾うのが「煙の内部で光がどれだけ減るか」という低周波の情報だから。
     particleSelfShadowFrameCB = resources.Buffers().CreateConstant(sizeof(PerFrameCB));
+    // パーティクル用の PSO は、ブレンド方式 (加算・アルファ・乗算済みアルファ) ごとに、CPU 粒子用と GPU 粒子用を作る。
+    // どれも、カリングなし (板は両面見える)、深度は読むだけ (物体の裏に隠れるが、粒子同士は深度を書かず重ねる)。
     particlePSO = resources.Pipelines().Create({
         renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::ADDITIVE,
@@ -65,6 +68,8 @@ void ParticleResources::CreateResources(ResourceManager& resources)
 
     // パーティクルのクワッド用インデックスバッファ (最大描画数分を事前確保)。
     // 頂点側は共有せず、描画時に DynamicVertexBufferPool から 1 エミッターぶんずつ借りる。
+    // 板 (四角形) 1 枚は頂点 4 つ。三角形 2 つで描くので、インデックスは 6 個 (0,1,2 と 1,3,2)。
+    // 全粒子で共通に使えるよう、最大描画数ぶんを最初に作っておく。
     std::vector<uint32_t> indices;
     indices.reserve(kMaxParticleDraw * 6);
     for (int i = 0; i < kMaxParticleDraw; ++i) {
@@ -108,12 +113,14 @@ void ParticleResources::ReleaseResources(ResourceManager& resources)
 
 void ParticleResources::Prepare(ResourceManager& resources)
 {
+    // 自己影の密度を積むテクスチャを、決まった大きさで用意する。毎フレーム呼ばれる。
     (void)particleSelfShadowRT.Ensure(resources, RenderPassHandles::kSelfShadowResolution,
                                       RenderPassHandles::kSelfShadowResolution, 1);
 }
 
 void ParticleResources::Bind(RenderPassHandles& handles) const
 {
+    // 描画パスが使うハンドルの置き場へ、ここで持っているシェーダー・PSO・自己影のテクスチャ・インデックスバッファーを渡す。
     handles.particleShader = particleShader;
     handles.particleGpuSimCS = particleGpuSimCS;
     handles.particleGpuShader = particleGpuShader;

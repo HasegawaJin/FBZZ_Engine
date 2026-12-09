@@ -17,18 +17,28 @@ namespace fbzz::renderer {
 
 void ExecuteContactShadowsPass(RenderPassContext& ctx)
 {
+    // 接触影 (コンタクトシャドウ) パスの本体。シャドウマップでは出せない、物が地面や壁に触れる付近の細かい影を足す。
+    // 画面にどう効くか: 小物の足元や隙間に鋭い影が付き、物が宙に浮いて見えるのを防ぐ。
+    // 読むもの: 深度バッファ (各画素のカメラからの距離)、カメラ・ライト・拡張グラフィックスの定数バッファ。
+    // 書くもの: 接触影の結果テクスチャ (CONTACT_SHADOW_RESULT)。値は 1 = 照らされている、0 = 遮られている。ライティングが影の係数に掛ける。
+    // 呼ばれる時期: 不透明物の深度が確定したあと、ライティングより前。
+    // Compute Shader (GPU で画面を格子状のスレッドに分けて並列計算するプログラム) で実行する。
+    // 長い名前を短くするための別名。r: GPU 命令の記録先、resources: GPU 資源の管理、h: 共有ハンドル表、cs: 接触影の設定。
     auto& r         = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
     const auto& cs  = ctx.settings.contactShadow;
 
+    // 設定で無効、シェーダーが無い、結果の書き込み先が無い、のいずれかなら何もしない。
     if (!cs.enabled ||
         !h.contactShadowShader.IsValid() || !ctx.Res().Texture(resname::CONTACT_SHADOW_RESULT).IsValid()) {
         return;
     }
 
+    // 深度を読む元を選ぶ。
     // Forward でもプリパス後は GBuffer に深度がある。描画方式だけで選ぶと未描画の HDR 深度を読む。
     const auto depthTarget = ctx.gbufferDepthReady ? ctx.Res().Target(resname::GBUFFER) : ctx.Res().Target(resname::HDR);
+    // Compute Shader 呼び出しの設定をまとめる。定数バッファ (b)・読み取りテクスチャ (SRV)・書き込みテクスチャ (UAV) の順に結び付ける。UAV は GPU から書き込めるテクスチャのこと。
     ComputeCall csDC;
     csDC.shader = h.contactShadowShader;
     csDC.constantBuffers[cb::CAMERA] = h.frameCB;
@@ -36,33 +46,41 @@ void ExecuteContactShadowsPass(RenderPassContext& ctx)
     csDC.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
     csDC.srvInputs[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(depthTarget);
     csDC.uavOutputs[uav::CONTACT_SHADOW] = ctx.Res().Texture(resname::CONTACT_SHADOW_RESULT);
+    // 結果テクスチャは縦横半分の解像度 (ContactShadows.cs.hlsl の出力が半解像度) なので、グループ数も画面の縦横を 2 で割って求める。
+    // 1 グループは 8x8 スレッドなので、切り上げ割り算 (n + 7) / 8 で全体を覆うグループ数を求める。
     csDC.dispatchX          = (ctx.width  / 2 + 7) / 8;
     csDC.dispatchY          = (ctx.height / 2 + 7) / 8;
     csDC.dispatchZ          = 1;
+    // 設定した Compute Shader を GPU に実行させる (Dispatch = スレッドグループの数を指定して起動する命令)。
     r.Dispatch(csDC, resources);
 }
 
 
 std::string_view ContactShadowsPass::Name() const
 {
+    // レンダーグラフ (パス同士の読み書きの関係から実行順を決める仕組み) や診断表示で使うパスの名前。
     return "ContactShadows";
 }
 
 void ContactShadowsPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
+    // レンダーグラフへ「このパスは何を読み、何を書くか」を申告する。申告をもとに実行順やリソースの寿命が決まる。
     // HDR は申告しない。本体は gbufferDepthReady が false のときだけ HDR の
     // 深度へ落ちるが、このパスが載るのは «GBuffer が揃う» 経路だけ。申告すると
     // 本描画前の HDR へ偽の依存が張られる。
+    // GBuffer (深度を含む) を読み、接触影の結果を書く、と申告する。
     builder.Read(resname::GBUFFER).Write(resname::CONTACT_SHADOW_RESULT);
 }
 
 bool ContactShadowsPass::IsEnabled(const RenderPassContext& ctx) const
 {
+    // 設定の接触影が有効なときだけパスを実行する。
     return ctx.settings.contactShadow.enabled;
 }
 
 void ContactShadowsPass::Execute(PassResources&, RenderPassContext& ctx)
 {
+    // レンダーグラフから呼ばれる実行本体。上の関数へ処理を渡す。
     ExecuteContactShadowsPass(ctx);
 }
 

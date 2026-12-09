@@ -20,10 +20,13 @@ namespace {
 
 void DrawParticleEmitter(const RenderParticleInput& emitter, RenderPassContext& context, particle_draw::ParticlePassScratch& scratch)
 {
+    // エミッター (粒子の発生源) 1 つを描く関数。レイヤー・カリング・描画数を確かめ、定数を更新して、GPU 粒子なら GPU 経路へ、CPU 粒子なら CPU 経路へ振り分ける。
+    // このビューのカリングマスクに含まれないレイヤーのエミッターは描かない。
     constexpr auto LAYER_MASK_BITS = std::numeric_limits<uint32_t>::digits;
     if (emitter.layer >= LAYER_MASK_BITS || (context.cullingMask & (uint32_t{1} << emitter.layer)) == 0) {
         return;
     }
+    // 描く粒子が無くても、GPU 粒子は動きだけ進める。
     if (emitter.drawCount <= 0) {
         if (emitter.gpu && emitter.simulate) {
             particle_draw::TickGpuEmitter(emitter, {}, context, false);
@@ -32,6 +35,7 @@ void DrawParticleEmitter(const RenderParticleInput& emitter, RenderPassContext& 
     }
 
     ++context.statsTotalObjects;
+    // エミッターの境界球が、他の物体に隠れて見えない (遮蔽カリング) なら描かない。ただし GPU 粒子は動きだけ進める。
     const float boundsRadius = emitter.boundsRadius > 0.0f
         ? emitter.boundsRadius + (std::max)(context.cullingBoundsPadding, 0.0f) : 0.0f;
     if (IsViewOccluded(context, emitter.boundsCenter, boundsRadius)) {
@@ -43,6 +47,7 @@ void DrawParticleEmitter(const RenderParticleInput& emitter, RenderPassContext& 
         return;
     }
 
+    // エミッターの描画用定数に画面の大きさを入れて、GPU の定数バッファーを更新する。
     auto constants = emitter.constants;
     constants.screenWidth = static_cast<float>(context.width);
     constants.screenHeight = static_cast<float>(context.height);
@@ -60,6 +65,8 @@ void DrawParticleEmitter(const RenderParticleInput& emitter, RenderPassContext& 
 
 void ExecuteParticlePass(RenderPassContext& context)
 {
+    // パーティクル (粒子) を HDR バッファーへ描くパス。不透明な物体の後、透明物として描かれる。
+    // 最初に、後続のパス (反応マスクや重なり表示) が同じ描画を再現できるよう、描画記録の置き場 (ブラックボード) を初期化する。
     auto& draws = context.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS);
     draws.billboards.clear();
     draws.gpu.clear();
@@ -67,12 +74,14 @@ void ExecuteParticlePass(RenderPassContext& context)
     draws.snapshot = snapshot;
     draws.frame = context.resources.Lifetime().FrameStamp();
     draws.resourceEpoch = context.resources.Lifetime().CurrentEpoch();
+    // 粒子用のシェーダーかインデックスバッファーが無ければ、何も描かない。
     if (!snapshot || !context.handles.particleShader.IsValid() || !context.handles.particleIB.IsValid()) {
         return;
     }
 
     const auto& emitters = snapshot->View().particles;
     particle_draw::ParticlePassScratch scratch;
+    // 屈折 (背景を歪める) 材質のエミッターがあれば、先に画面の色をコピーしておく。
     const bool needsSceneColor = std::any_of(emitters.begin(), emitters.end(), [](const auto& emitter) {
         return emitter.drawCount > 0 && emitter.runtime.material.distortion;
     });
@@ -81,6 +90,7 @@ void ExecuteParticlePass(RenderPassContext& context)
     }
 
     // 現カメラでも順序が正しければ直接描く。別カメラで再生するときも同順位の入力順は保つ。
+    // 描画順を決める比較関数。優先度が低い方から、同じ優先度ならカメラから遠い方から先に描く。透明物は奥から描くため。
     const auto cameraPosition = context.camera.m_position;
     const auto emitterBefore = [cameraPosition](const RenderParticleInput& left, const RenderParticleInput& right) {
         if (left.priority != right.priority) {
@@ -88,6 +98,7 @@ void ExecuteParticlePass(RenderPassContext& context)
         }
         return (left.position - cameraPosition).LengthSq() > (right.position - cameraPosition).LengthSq();
     };
+    // すでにこの順に並んでいれば、並べ替えずにそのまま描く。
     if (std::is_sorted(emitters.begin(), emitters.end(), emitterBefore)) {
         for (const auto& emitter : emitters) {
             DrawParticleEmitter(emitter, context, scratch);
@@ -95,6 +106,7 @@ void ExecuteParticlePass(RenderPassContext& context)
         return;
     }
 
+    // 並んでいなければ、入力の配列は動かさずに、ポインターの表を並べ替えて描く。同じ順位は元の順序を保つ (stable_sort)。
     std::vector<const RenderParticleInput*> order;
     order.reserve(emitters.size());
     for (const auto& emitter : emitters) {
@@ -110,6 +122,7 @@ void ExecuteParticlePass(RenderPassContext& context)
 
 void ParticlePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
+    // パーティクルで使う PSO を、描画前に作らせる関数。エミッターごとに使うシェーダーと PSO の組み合わせを調べて依頼する。
     if (!ctx.renderInputs || ctx.renderInputs->View().particles.empty()) {
         return;
     }
@@ -130,6 +143,7 @@ void ParticlePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassC
         }
         distortion = distortion || emitter.runtime.material.distortion;
         const auto& custom = emitter.runtime.customShader;
+        // GPU 粒子は、メッシュ粒子ならメッシュ用、そうでなければ GPU 用のシェーダーを依頼する。
         if (emitter.gpu) {
             if (emitter.settings.meshParticle) {
                 request(h.particleGpuMeshShader, h.meshTrailPSO);
@@ -139,6 +153,7 @@ void ParticlePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassC
                     particle_draw::SelectParticlePSO(emitter, h.particleGpuPSO, h.particleGpuAlphaPSO, h.particleGpuPremultipliedPSO));
             continue;
         }
+        // CPU 粒子の PSO を選び、シェーダーと組み合わせて依頼する。
         const auto state = particle_draw::SelectParticlePSO(emitter, h.particlePSO, h.particleAlphaPSO, h.particlePremultipliedPSO);
         request(custom.IsValid() ? custom : h.particleShader, state);
         // インスタンス描画用のレコードを借りられたときだけ使う専用シェーダー。借りられなければ頂点バッファの描画へ戻る。
@@ -165,6 +180,7 @@ void ParticlePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassC
 
 void ParticlePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
+    // パーティクルが読むもの (デカールの深度・影・ライト Cookie) と、読み書きするもの (HDR)、描画記録の書き込みを宣言する。
     builder.Read(resname::DECAL_DEPTH).Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP)
            .Read(resname::LIGHT_COOKIE_ATLAS).ReadWrite(resname::HDR)
            .WriteBlackboard(bbkey::PARTICLE_VIEW_DRAWS);
@@ -172,6 +188,7 @@ void ParticlePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 
 void ParticlePass::Execute(PassResources&, RenderPassContext& ctx)
 {
+    // パス実行の入口。実処理は ExecuteParticlePass に任せる。
     ExecuteParticlePass(ctx);
 }
 }

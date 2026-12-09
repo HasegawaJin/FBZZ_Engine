@@ -30,6 +30,7 @@ struct VolumetricLightResources final : IGpuResourceOwner {
 
     void CreateResources(ResourceManager& resources) override
     {
+        // 体積光専用のシェーダー (拡大用 Compute と、HDR へ足すためのコピー) と、加算ブレンド・深度なしの PSO (描画設定のまとまり) を作る。
         upsampleShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Lighting/VolumetricLightUpsample.cs.hlsl");
         copyShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
         additivePSO = resources.Pipelines().Create({
@@ -41,6 +42,7 @@ struct VolumetricLightResources final : IGpuResourceOwner {
 
     void ReleaseResources(ResourceManager& resources) override
     {
+        // 作った PSO を解放し、シェーダーのハンドルを捨てる。
         resources.Release(additivePSO);
         // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
         upsampleShader = {};
@@ -53,14 +55,24 @@ struct VolumetricLightResources final : IGpuResourceOwner {
 
 void ExecuteVolumetricLightPass(RenderPassContext& ctx)
 {
+    // 体積光 (ゴッドレイ・光柱。光が空気中のちりに散乱して筋として見える効果) パスの本体。空気中の光と、水中の光の 2 種類を扱う。
+    // 画面にどう効くか: 窓や木の隙間から差し込む光の筋が見え、空気の厚みが表現される。水中では水中に差す光の筋になる。
+    // 読むもの: 深度、シャドウマップ (光が遮られているか)、カメラ・ライト・影の定数、雲の 3D ノイズ、水域のテクスチャ。
+    // 書くもの: 低解像度の積分結果 (VOLUMETRIC_RAW)、拡大した結果 (VOLUMETRIC_RESULT)。空気の光はここで HDR へ加算し、水中の光は Composite が使う。
+    // 呼ばれる時期: 不透明物とシャドウマップが出来たあと、Composite より前。
+    // 手順: (1) レイマーチで低解像度の raw を作る Compute、(2) 深度を見ながら全解像度へ拡大する Compute、(3) 空気の光を HDR へ足す全画面描画。
+    // 水中の光を書いたかの合図を、いったん「書いていない」に戻す。実際に書けたときだけ true にする。
     ctx.Res().Blackboard(bbkey::UNDERWATER_LIGHT_ACTIVE) = false;
+    // 別名。r: GPU 命令の記録先、resources: GPU 資源の管理、h: 共有ハンドル表、vol: 体積光の設定。
     auto& r           = ctx.commands;
     auto& resources   = ctx.resources;
     auto& h           = ctx.handles;
     const auto& vol   = ctx.settings.volumetricLight;
+    // レイトレーシング経路のビュー、または体積光が無効なときは何もしない。
     if (ctx.rayPathViewActive || !ctx.settings.IsVolumetricLightActive()) {
         return;
     }
+    // 光の種類を判定する。airLight: 空気中の光 (シャドウマップが使えるとき)。waterLight: 水中の光 (水域の媒質が有効なとき)。
     const auto raw    = ctx.Res().Texture(resname::VOLUMETRIC_RAW);
     const bool sharedPlanned = ctx.renderInputs && HasOpticalWaterMedium(*ctx.renderInputs);
     const bool submerged = UsesOpticalUnderwater(ctx.Environment().underwater);
@@ -70,11 +82,13 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
         && (sharedPlanned ? HasOpticalWaterMedium(*ctx.renderInputs, true)
                           : submerged && ctx.Environment().underwater.lightStrength > 0.0f);
 
+    // どちらの光も無い、または必要なシェーダーやテクスチャが無いときは何もしない。
     if ((!airLight && !waterLight) || !h.volumetricShader.IsValid() || !h.volumetricResult.IsValid()
         || !raw.IsValid() || ctx.width == 0u || ctx.height == 0u) {
         return;
     }
 
+    // 体積光専用の資源 (ResourceManager ごとに 1 つ) を取り出す。
     const auto& owned = resources.Lifetime().AcquireOwnedSystem<VolumetricLightResources>();
     const auto upsampleShader = owned.upsampleShader;
     const auto copyShader = owned.copyShader;
@@ -86,10 +100,12 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
     // 雲の切れ間から差す光の線は、シャドウマップに写らない頭上の雲で光芒を遮って作る。雲は画面空間
     // レイマーチで描くためシャドウマップに入らず、同じ密度場 (CloudVolume.hlsli) を引かないと
     // 光芒は一様な靄のままで «雲の隙間» の形が出ない。
+    // 雲の定数を更新し、雲が有効かを得る。
     const bool cloudActive = UpdateVolumetricCloudConstants(ctx);
 
     // 深度バッファ(t7)とシャドウマップ(t8)をサンプルしてレイマーチ。Henyey-Greenstein 散乱で
     // 積分解像度は実リソースから求める。モード切替と奇数寸法でも全画素を記録する。
+    // 1 回目の Compute Shader (レイマーチ) の設定。各画素について、カメラからシーンへ向かう線を少しずつ進み、シャドウマップで光が届くかを確かめて散乱光を足し合わせる。
     renderer::ComputeCall volDC;
     volDC.shader             = h.volumetricShader;
     // b0: CameraConstants
@@ -103,7 +119,7 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
     volDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
     // b8: volSteps, volScattering, volMaxDist
     volDC.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
-    // Reuse the current view's existing light list and per-sample cluster Z; water volume never builds another Scene light scan.
+    // 現在のビューで作り済みのライト一覧とクラスタ (画面を小さな領域に分けたライトの管理) の Z 値を再利用する。水の体積光のために、シーンのライトをもう一度走査することはしない。
     if (ctx.Lighting().clusterLightMode != ClusterLightMode::Legacy) {
         volDC.constantBuffers[cb::CLUSTER] = h.clusterCB;
         volDC.srvBuffers[srv::PUNCTUAL_LIGHTS] = h.punctualLightBuffer;
@@ -111,11 +127,13 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
             volDC.srvBuffers[srv::CLUSTER_INDICES] = h.clusterIndexBuffer;
         }
     }
+    // 点光源・スポットライトの影とライトクッキー (光の形を決めるテクスチャ) があれば結び付ける。
     if (h.punctualShadowCB.IsValid()) {
         volDC.constantBuffers[cb::PUNCTUAL_SHADOW] = h.punctualShadowCB;
         volDC.srvInputs[srv::PUNCTUAL_SHADOW] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
         volDC.srvInputs[srv::LIGHT_COOKIE] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
     }
+    // 水域の媒質 (水の濃さなどの表) と、水面の情報があれば結び付ける。水中の光の計算に使う。
     if (IsWaterMediumActive(ctx) && IsWaterInterfaceActive(ctx)) {
         volDC.srvBuffers[srv::WATER_MEDIUM_TABLE] = h.waterMediumTable;
         volDC.srvInputs[srv::WATER_MEDIUM_ATLAS] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
@@ -127,18 +145,22 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
     volDC.srvInputs[srv::DEPTH]       = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
     // t8: Shadow map
     volDC.srvInputs[srv::SHADOW]       = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
+    // 雲が有効なら、雲の形のテクスチャも結び付ける。雲の隙間から差す光の形を作るため。
     if (cloudActive)
         // t26: TEX_CLOUD_SHAPE
         volDC.srvInputs[srv::CLOUD_SHAPE]  = h.cloudShapeTex;
     // u4: UAV_VOLUMETRIC
     volDC.uavOutputs[uav::VOLUMETRIC]      = raw;
+    // 結果 (raw) の実際の大きさから、必要なグループ数を求める。
     const auto* rawTexture = resources.Get(raw);
     if (!rawTexture) {
         return;
     }
+    // 8x8 スレッドのグループで覆う数。(n + 7) / 8 は切り上げ割り算。
     volDC.dispatchX          = (rawTexture->GetWidth() + 7u) / 8u;
     volDC.dispatchY          = (rawTexture->GetHeight() + 7u) / 8u;
     volDC.dispatchZ          = 1;
+    // 必須の定数バッファと入出力が揃っているか確かめ、1 つでも無ければ何もせず終了する。
     for (const auto slot : {cb::CAMERA, cb::LIGHT, cb::SHADOW, cb::POSTPROC, cb::ADVANCED_GRAPHICS}) {
         if (!resources.Get(volDC.constantBuffers[slot])) {
             return;
@@ -150,6 +172,7 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
     // HDR の DSV と同じ深度を読むため、再構成は描画先を束縛しない Compute で行う。
     // 深度差の大きい隣接画素を除き、手前の地形へ奥の光芒がにじむのを抑える。
     /// @see https://developer.download.nvidia.com/assets/gameworks/papers/Fast_Flexible_Physically-Based_Volumetric_Light_Scattering.pdf Apply Lighting / Composite Results
+    // 2 回目の Compute Shader (拡大) の設定。低解像度の raw を、深度を見ながら全解像度の結果へ拡大する。
     renderer::ComputeCall upsampleDC;
     upsampleDC.shader = upsampleShader;
     upsampleDC.constantBuffers[cb::CAMERA] = h.frameCB;
@@ -159,7 +182,10 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
     upsampleDC.dispatchX = (ctx.width + 7u) / 8u;
     upsampleDC.dispatchY = (ctx.height + 7u) / 8u;
     upsampleDC.dispatchZ = 1;
+    // 2 つの Compute を GPU へ送るラムダ。bindless (テクスチャを番号で参照する仕組み) が使えないバックエンドでは普通に 2 回送る。
+    // 使えるバックエンドでは、1 回のスレッド間の引き渡しの中でまとめて記録し、記録できたかを返す。
     const auto dispatchLight = [&](const PostProcCB& data) {
+        // 今回の設定値 (空気用か水用か) を定数バッファへ書く。
         resources.Update(h.postprocCB, &data, sizeof(data));
         if (!ctx.info.GetCapabilities().bindless) {
             r.Dispatch(volDC, resources);
@@ -169,7 +195,7 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
         // 両段の実記録を一回の引渡しで確認する。下段失敗でも初段はrollbackせず、合成へ公開しない。
         /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/threaded-rendering-in-unreal-engine Inter-thread communication.
         bool dispatchesRecorded = false;
-        // Both dispatches share one synchronous render-resource handoff on threaded backends.
+        // 2 つの Compute は、スレッド化されたバックエンドでは 1 回の同期した引き渡しを共有する。
         ctx.resourceOps.ExecuteResourceOperation([&] {
             dispatchesRecorded = r.TryDispatch(volDC, resources)
                 && r.TryDispatch(upsampleDC, resources);
@@ -177,10 +203,12 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
         return dispatchesRecorded;
     };
 
+    // 空気中の光: raw を作って拡大し、HDR へ加算する。
     if (airLight && copyShader.IsValid() && additivePSO.IsValid() && resources.Get(volDC.srvInputs[srv::SHADOW])) {
         PostProcCB airData{};
+        // 時間をシェーダーへ渡す (サンプル位置の揺らぎなどに使う)。
         airData.time = ctx.time;
-        // Negative mode enables the first-water-interface distance cap in the air dispatch.
+        // 負のモード値は、空気用の計算で「最初の水面までの距離で打ち切る」ことを有効にする (水面の下に空気の光を描かないため)。
         if (sharedPlanned && resources.Get(volDC.srvInputs[srv::WATER_INTERFACE])) {
             airData.underwaterOpticalMode = -1.0f;
         }
@@ -192,21 +220,25 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
             // Dispatch は OM の RTV/DSV を外すので、描く前に張り直す。
             r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
 
+            // 拡大した結果を、色をそのまま読む全画面三角形で HDR に加算する。
             renderer::DrawCall applyDC;
             applyDC.shader        = copyShader;
             applyDC.pipelineState = additivePSO;
             applyDC.vertexCount   = 3;
             // TEX_GBUFFER0: CopyColor の入力スロット
             applyDC.textures[srv::POST_COLOR]   = h.volumetricResult;
+            // 加算の描画を GPU に送る。
             r.Submit(applyDC, resources);
         }
     }
 
+    // 水中の光が無い、または水域のテクスチャが無いときはここで終了する。
     if (!waterLight || !resources.Get(volDC.srvBuffers[srv::WATER_MEDIUM_TABLE])
         || !resources.Get(volDC.srvInputs[srv::WATER_MEDIUM_ATLAS]) || !resources.Get(volDC.srvInputs[srv::WATER_INTERFACE])) {
         return;
     }
 
+    // 水中の光用の設定を作る。水中のパラメーターを詰め、共有水域がある場合は全水域の最大距離とステップ数のうち最大のものを採用する。
     PostProcCB waterData{};
     FillUnderwaterConstants(waterData, ctx.Environment().underwater);
     if (sharedPlanned) {
@@ -227,18 +259,20 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
         }
     }
     // 材質の光学距離・ステップは媒体側の上限。PostProcess の品質予算と強度を迂回しない。
+    // 水の媒質が決める距離とステップ数の上限を、ポストプロセスの品質設定 (vol.maxDist、vol.steps) で制限する。ステップは 16〜64 に収める。
     waterData.underwaterMaxDistance = (std::min)(waterData.underwaterMaxDistance, vol.maxDist);
     waterData.underwaterLightSteps = (std::min)(waterData.underwaterLightSteps,
         static_cast<float>(std::clamp(vol.steps, 16, 64)));
     waterData.underwaterLightStrength *= vol.intensity;
     waterData.time = ctx.time;
-    // Composite consumes the water result after applying Beer transmittance to the background.
+    // 水中の光の結果は、Composite が背景に水の透過 (Beer の法則による減衰) をかけたあとに使う。計算が記録できたかを合図に残す。
     ctx.Res().Blackboard(bbkey::UNDERWATER_LIGHT_ACTIVE) = dispatchLight(waterData);
 }
 
 
 void VolumetricLightPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
+    // レンダーグラフへの申告: シャドウマップ・各種テクスチャを読み、raw と結果を書き、HDR は読み書きする。
     builder.Read(resname::SHADOW_MAP).Write(resname::VOLUMETRIC_RAW).Write(resname::VOLUMETRIC_RESULT)
            .WriteBlackboard(bbkey::UNDERWATER_LIGHT_ACTIVE);
     if (ctx.resourceRegistry.Target(resname::PUNCTUAL_SHADOW_MAP).IsValid()) {
@@ -258,6 +292,7 @@ void VolumetricLightPass::Setup(PassBuilder& builder, const RenderPassContext& c
 
 bool VolumetricLightPass::IsEnabled(const RenderPassContext& ctx) const
 {
+    // 体積光を実行するか。レイトレーシング経路や無効設定では実行せず、水中表現の設定や水域の有無に応じて判定する。
     if (ctx.rayPathViewActive || !ctx.settings.IsVolumetricLightActive()) {
         return false;
     }
@@ -273,6 +308,7 @@ bool VolumetricLightPass::IsEnabled(const RenderPassContext& ctx) const
 
 void VolumetricLightPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
+    // 描画の前に必要な PSO を要求する。空気の光を HDR へ足す全画面コピー (加算ブレンド) が対象。
     // 空気の体積光は積分結果を HDR へ加算する全画面コピーで書き足す。
     const auto& owned = ctx.resources.Lifetime().AcquireOwnedSystem<VolumetricLightResources>();
     RequestDrawPipeline(sink, owned.copyShader, owned.additivePSO, ctx.resourceRegistry.Target(resname::HDR));
@@ -280,6 +316,7 @@ void VolumetricLightPass::RequestPipelines(PipelineRequestSink& sink, const Rend
 
 void VolumetricLightPass::Execute(PassResources&, RenderPassContext& ctx)
 {
+    // レンダーグラフから呼ばれる実行本体。
     ExecuteVolumetricLightPass(ctx);
 }
 } // namespace fbzz::renderer

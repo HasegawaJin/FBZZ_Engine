@@ -17,6 +17,7 @@ namespace fbzz::renderer {
 
 uint32_t GetGpuParticleSortCapacity(ParticleSortMode mode, int particleCapacity, const RenderPassHandles& handles)
 {
+    // GPU でソートするときの、ソート配列の要素数を返す関数。ソートしない設定、粒子が 0 個、ソート用シェーダーが無いときは 0 を返す。
     if (mode == ParticleSortMode::None || particleCapacity <= 0) {
         return 0;
     }
@@ -28,6 +29,7 @@ uint32_t GetGpuParticleSortCapacity(ParticleSortMode mode, int particleCapacity,
     }
 
     // Bitonic ソートは 2 のべき乗で動き、ローカルソートは常に 1 グループを処理する。
+    // 2 のべき乗に切り上げる (最低でもソートの 1 ブロック分)。ソートの方式 (バイトニックソート) が、要素数が 2 のべき乗のときに動くため。
     return std::bit_ceil((std::max)(PARTICLE_SORT_BLOCK, static_cast<uint32_t>(particleCapacity)));
 }
 
@@ -37,6 +39,8 @@ namespace {
 /// @brief 描画予算にかかわらず、GPU 上の粒子プールを進める。
 void DispatchGpuParticleSimulation(const RenderParticleInput& emitter, uint32_t particleCapacity, RenderPassContext& ctx)
 {
+    // GPU 上の粒子の動き (生成・移動・寿命など) を、コンピュートシェーダーで 1 回進める関数。描画する・しないに関係なく、毎フレーム進める。
+    // エミッターのシミュレーション用の定数 (行列・画面の大きさなど) を更新する。
     auto& resources = ctx.resources;
     auto constants = emitter.simulation;
     constants.viewProjection = MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
@@ -46,6 +50,7 @@ void DispatchGpuParticleSimulation(const RenderParticleInput& emitter, uint32_t 
 
     // HLSL 側の ParticleGpuSim.cs.hlsl とスレッドグループ幅を揃える。
     constexpr uint32_t SIMULATION_THREADS_PER_GROUP = 64;
+    // コンピュート呼び出しを組み立てる。入力は、新しく生む粒子の情報・力・深度 (衝突判定用)・速度場。出力は粒子のバッファー (UAV: シェーダーが書き込める)。
     ComputeCall call;
     call.shader = ctx.handles.particleGpuSimCS;
     call.constantBuffers[cb::PARTICLE_EMITTER] = emitter.runtime.gpuEmitterCB;
@@ -55,9 +60,11 @@ void DispatchGpuParticleSimulation(const RenderParticleInput& emitter, uint32_t 
     // 速度場の Texture3D を束縛し、Texture2D の null ディスクリプタが入るのを防ぐ。
     call.srvInputs[srv::VELOCITY_FIELD] = emitter.velocityField;
     call.uavBuffers[StructuredUavIndex(uav::GPU_PARTICLES)] = emitter.runtime.gpuParticleBuffer;
+    // 粒子の容量を 64 で割って切り上げた数のグループを起動し、全粒子を処理する。
     call.dispatchX = (particleCapacity + SIMULATION_THREADS_PER_GROUP - 1u) / SIMULATION_THREADS_PER_GROUP;
     call.dispatchY = 1;
     call.dispatchZ = 1;
+    // コンピュート呼び出しを提出する。その後、描画先が外れてしまうので、HDR バッファーへ戻す。
     ctx.commands.Dispatch(call, resources);
     // Dispatch が解除した描画先を復元し、後続の Draw を HDR に出す。
     ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
@@ -67,6 +74,8 @@ void DispatchGpuParticleSimulation(const RenderParticleInput& emitter, uint32_t 
 /// @return ソート用の結果バッファが必要だが存在しない場合は false。
 bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCapacity, RenderPassContext& ctx)
 {
+    // GPU 上で、粒子をカメラからの距離順に並べ替える関数。粒子のデータは動かさず、ソート用のバッファーに距離のキーと番号を並べ替える。
+    // バイトニックソート (比較の組み合わせを段階ごとに固定する、GPU で並列に動かしやすいソート) を使う。ソートが不要なときは何もせず true。
     const auto& handles = ctx.handles;
     const uint32_t paddedCount = GetGpuParticleSortCapacity(emitter.settings.sortMode, particleCapacity, handles);
     if (paddedCount == 0) {
@@ -87,6 +96,7 @@ bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCap
     sortConstants.paddedCount = paddedCount;
     sortConstants.backToFront = emitter.settings.sortMode == ParticleSortMode::BackToFront ? 1u : 0u;
     const uint32_t groupCount = paddedCount / PARTICLE_SORT_BLOCK;
+    // ソートの 1 段階を実行する小さな関数 (ラムダ)。段の定数 (stageK / stageJ) を書いて、指定のシェーダーを起動する。
     const auto dispatchSortStage = [&](ResourceHandle<ShaderTag> shader,
                                        uint32_t stageWidth, uint32_t comparisonDistance, bool bindParticles) {
         sortConstants.stageK = stageWidth;
@@ -103,7 +113,9 @@ bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCap
         ctx.commands.Dispatch(call, resources);
     };
 
+    // まず、粒子ごとのソートキー (カメラまでの距離) を作る。
     dispatchSortStage(handles.particleGpuSortKeysCS, 0u, 0u, true);
+    // 比較の幅 (stageWidth) を 2 倍ずつ広げ、各幅で、比較距離を半分ずつ縮めながら比較・交換する。
     for (uint32_t stageWidth = 2u;; stageWidth <<= 1) {
         for (uint32_t distance = stageWidth >> 1; distance > 0u; distance >>= 1) {
             if (distance <= PARTICLE_SORT_BLOCK / 2u) {
@@ -126,6 +138,7 @@ bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCap
 void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTag> sceneColor,
     RenderPassContext& ctx, bool drawVisible)
 {
+    // GPU エミッター 1 つを進めて描く関数。シミュレーション → 並べ替え → 描画の順に行う。drawVisible が false なら、粒子を進めるだけで描かない。
     const int particleCapacity = (std::max)(emitter.settings.maxParticles, 1);
     if (emitter.simulate) {
         DispatchGpuParticleSimulation(emitter, static_cast<uint32_t>(particleCapacity), ctx);

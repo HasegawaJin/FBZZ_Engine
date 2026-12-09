@@ -21,8 +21,12 @@ namespace fbzz::renderer {
 
 namespace {
 /// @note 表面宣言だけで標準 PBR と認定せず、実際にロードした PS に正規化可能な定数を要求する。
+// 読み込んだシェーダーが「何ができるか」(頂点の形式・表面の種類・不透明かどうか等) の情報を作る。
+// エラー用シェーダーなら固定の情報を返し、標準 PBR (物理ベースの質感表現) を名乗るシェーダーなら、必要な定数が本当に存在するかも確かめる。
 ShaderCapabilities LoadedShaderCapabilities(const IShader& shader, const std::string& path)
 {
+    // エラー用の代替シェーダー (読み込み失敗時にピンク色などで目立たせるもの) は、光を計算しない (UNLIT)・不透明と決まっている。
+    // スキニング版かどうかで頂点の形式とプレビューの種類だけが変わる。
     if (IsErrorShader(path)) {
         ShaderCapabilities result;
         const bool skinned = path == ERROR_SKINNED_SHADER;
@@ -32,10 +36,13 @@ ShaderCapabilities LoadedShaderCapabilities(const IShader& shader, const std::st
         result.preview = skinned ? ShaderPreviewKind::SKINNED : ShaderPreviewKind::SURFACE;
         return result;
     }
+    // アセット側が宣言した情報を引く。標準 PBR でなければ、定数の確認は要らないのでそのまま返す。
     auto capabilities = ResolveShaderCapabilities(path);
     if (!capabilities.IsStandardPbr()) {
         return capabilities;
     }
+    // シェーダーの定数バッファー (CPU から渡す値の表) の記述を取り出す。
+    // 下のラムダは「名前が name で、float が columns 個、書き込み可能で、バッファーの範囲内にある変数」があるかを確かめる。
     const auto& descriptor = shader.GetDescriptor();
     const auto matches = [&](std::string_view name, uint8_t columns) {
         const auto* variable = descriptor.FindVar(name);
@@ -46,6 +53,8 @@ ShaderCapabilities LoadedShaderCapabilities(const IShader& shader, const std::st
             && variable->offset <= descriptor.cbufferSize
             && static_cast<uint32_t>(columns) * sizeof(float) <= descriptor.cbufferSize - variable->offset;
     };
+    // 標準 PBR が使う 6 つの定数 (基本色・金属度・粗さ・UV の拡大率と移動量・アルファ切り抜き閾値) が揃っていなければ、
+    // 宣言を信用せず空の情報を返す。マテリアルが存在しない定数へ書き込むのを防ぐ。
     if (!matches("albedo", 4) || !matches("metallic", 1) || !matches("roughness", 1)
         || !matches("uvTiling", 2) || !matches("uvOffset", 2) || !matches("alphaCutoff", 1)) {
         FBZZ_LOG_WARN("Shader capability contract does not match loaded constants: %s", path.c_str());
@@ -56,7 +65,9 @@ ShaderCapabilities LoadedShaderCapabilities(const IShader& shader, const std::st
 } // namespace
 
 namespace {
-/// @note Resolve an asset identity before the backend derives cache filenames; a derived GUID still identifies the original HLSL.
+/// @note バックエンドがキャッシュのファイル名を決める前に、アセットの識別子を実パスへ解決する。GUID から導いた名前でも、元の HLSL を指す。
+// シェーダー参照を、ファイルとして開けるパスに変換する。"guid:" で始まる参照はアセット管理に問い合わせ、
+// 解決できなければ空文字列を返す。ほかはそのまま返す。
 std::string ResolveShaderSource(const std::string& reference)
 {
     if (!reference.starts_with("guid:")) {
@@ -71,6 +82,7 @@ std::string ResolveShaderSource(const std::string& reference)
 }
 } // namespace
 
+// シェーダーの読み込み窓口を、リソース管理に結び付ける。
 ShaderLibrary::ShaderLibrary(ResourceManager& manager)
     : m_registry(manager)
 {
@@ -78,10 +90,12 @@ ShaderLibrary::ShaderLibrary(ResourceManager& manager)
 
 ShaderLibrary::~ShaderLibrary() = default;
 
+// シェーダーを読み込んでハンドルを返す。同じパスを読み込み済みなら、作り直さずに同じハンドルを返す。失敗時は null ハンドル。
 ResourceHandle<ShaderTag> ShaderLibrary::Load(std::string_view path)
 {
     // TextureStore::Load と同様にパス区切りを統一し、大文字小文字の違いによる同一シェーダーの
     // 二重ロードを防ぐ。バックエンドの IShader 内部も同様に正規化する。
+    // 区切り文字を "/" にそろえ、「同じファイルを別の書き方で指した」二重読み込みを防ぐキーにする。
     std::string key(path);
     std::replace(key.begin(), key.end(), '\\', '/');
     auto it = m_registry.m_shaderCache.find(key);
@@ -89,6 +103,7 @@ ResourceHandle<ShaderTag> ShaderLibrary::Load(std::string_view path)
         return it->second;
     }
 
+    // 参照を実際のファイルに変換し、描画 API にコンパイル済みシェーダーを作らせる。
     const std::string source = ResolveShaderSource(key);
     if (source.empty()) {
         return ResourceHandle<ShaderTag>::Null();
@@ -101,6 +116,9 @@ ResourceHandle<ShaderTag> ShaderLibrary::Load(std::string_view path)
 
     // 0 バイトとして登録: シェーダーバイトコードの実サイズはバックエンドの内側にあり、
     // ITexture/IBuffer のように寸法から復元することもできない。
+    // 作ったシェーダーの能力情報を確定し、登録簿のプールへ入れる。
+    // 0 バイトとして登録: シェーダーバイトコードの実サイズはバックエンドの内側にあり、ITexture/IBuffer のように寸法から復元することもできない。
+    // 最後に、パスからの検索表と、ハンドルから能力を引く表を更新する。
     const auto capabilities = LoadedShaderCapabilities(*shader, key);
     ResourceHandle<ShaderTag> handle = m_registry.m_shaders.Insert(std::move(shader), 0, "Shader", __FILE__, __LINE__);
     m_registry.m_shaderCache[key] = handle;
@@ -108,11 +126,14 @@ ResourceHandle<ShaderTag> ShaderLibrary::Load(std::string_view path)
     return handle;
 }
 
+// 読み込み済みのシェーダーを、ファイルの最新の内容で作り直す (ホットリロード)。ハンドルは変えず、中身だけ差し替える。
+// 新しいシェーダーを作れなかったときは、古いものを使い続ける。
 ResourceHandle<ShaderTag> ShaderLibrary::Reload(std::string_view path)
 {
     std::string key(path);
     std::replace(key.begin(), key.end(), '\\', '/');
     auto it = m_registry.m_shaderCache.find(key);
+    // まだ読み込んでいなければ、再読み込みではなく通常の読み込みにする。
     if (it == m_registry.m_shaderCache.end()) {
         return Load(path);
     }
@@ -127,21 +148,27 @@ ResourceHandle<ShaderTag> ShaderLibrary::Reload(std::string_view path)
         return it->second;
     }
     const auto capabilities = LoadedShaderCapabilities(*newShader, key);
+    // 差し替えの前に、描画器へ準備させる (GPU が使用中の旧シェーダーを触らないようにするため)。拒否されたら差し替えない。
     if (!m_registry.m_renderer.PrepareShaderReload()) {
         FBZZ_LOG_WARN("ShaderLibrary::Reload: renderer rejected reload of %s", key.c_str());
         return it->second;
     }
+    // 同じハンドルのまま中身を新しいシェーダーに入れ替え、能力情報も更新する。
+    // バージョンを進めて、シェーダーに依存するキャッシュ (PSO など) が作り直しの必要を知れるようにする。
     m_registry.m_shaders.Replace(it->second, std::move(newShader));
     m_registry.m_shaderCapabilities[(static_cast<uint64_t>(it->second.gen) << 32) | it->second.id] = capabilities;
     ++m_shaderVersion;
     return it->second;
 }
 
+// 読み込み済みのすべてのシェーダーを、まとめて作り直す。
+// 1 つでも失敗したら何も差し替えず、全部古いまま使い続ける (一部だけ新しい中途半端な状態を避けるため)。
 bool ShaderLibrary::ReloadAll()
 {
     std::vector<std::pair<ResourceHandle<ShaderTag>, std::unique_ptr<IShader>>> pending;
     std::vector<ShaderCapabilities> capabilities;
     pending.reserve(m_registry.m_shaderCache.size());
+    // まず全部を新しく作る。この間は古いものに一切触れない。
     for (const auto& [path, handle] : m_registry.m_shaderCache) {
         const std::string source = ResolveShaderSource(path);
         if (source.empty()) {
@@ -162,6 +189,7 @@ bool ShaderLibrary::ReloadAll()
         FBZZ_LOG_WARN("ShaderLibrary::ReloadAll: renderer rejected reload; keeping all previous shaders");
         return false;
     }
+    // すべて作れたので、まとめて差し替える。
     std::size_t index = 0;
     for (auto& [handle, shader] : pending) {
         m_registry.m_shaders.Replace(handle, std::move(shader));
@@ -172,6 +200,7 @@ bool ShaderLibrary::ReloadAll()
     return true;
 }
 
+// ハンドルのシェーダーの能力情報を返す。このリソース管理のものでなければ、何も要求しない既定値を返す。
 ShaderCapabilities ShaderLibrary::GetCapabilities(ResourceHandle<ShaderTag> handle) const
 {
     if (!m_registry.OwnsHandle(handle)) {
@@ -181,6 +210,8 @@ ShaderCapabilities ShaderLibrary::GetCapabilities(ResourceHandle<ShaderTag> hand
     return found != m_registry.m_shaderCapabilities.end() ? found->second : ShaderCapabilities{};
 }
 
+// シェーダーが読み込めなかったときに使う代替マテリアルを返す。通常用とスキニング用の 2 種類があり、初回に作って使い回す。
+// エラー用シェーダーさえ読めなければ nullptr。
 Material* ShaderLibrary::GetErrorMaterial(bool skinned)
 {
     auto& material = skinned ? m_skinnedErrorMaterial : m_surfaceErrorMaterial;

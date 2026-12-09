@@ -16,11 +16,13 @@
 namespace fbzz::renderer {
 void ShadowResources::CreateResources(ResourceManager& resources)
 {
+    // 影とライト Cookie に使うシェーダーと定数バッファーを作る。初期化時に呼ばれる。シャドウマップなどの描画先 (RT) は Prepare で作る。
     cookieBlitShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Lighting/CookieBlit.hlsl");
     shadowShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
     // 束ねた caster 用の変種。@see Docs/design/gpu-instancing.md
     shadowInstancedShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMapInstanced.hlsl");
     skinnedShadowShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/SkinnedShadowMap.hlsl");
+    // 方向光の影・点光源の影・Cookie 転写の定数 (行列や強さなど) をシェーダーへ渡す定数バッファー。
     shadowCB = resources.Buffers().CreateConstant(sizeof(ShadowConstantsCB));
     punctualShadowCB = resources.Buffers().CreateConstant(sizeof(PunctualShadowConstantsCB));
     cookieBlitCB = resources.Buffers().CreateConstant(sizeof(CookieBlitCB));
@@ -28,6 +30,7 @@ void ShadowResources::CreateResources(ResourceManager& resources)
 
 void ShadowResources::ReleaseResources(ResourceManager& resources)
 {
+    // 影のレンダーターゲットと定数バッファーを解放する。
     // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
     shadowMapRT.Release(resources);
     punctualShadowRT.Release(resources);
@@ -46,6 +49,7 @@ void ShadowResources::ReleaseResources(ResourceManager& resources)
 
 void ShadowResources::Prepare(ResourceManager& resources, const RenderSettings& settings)
 {
+    // 影用のレンダーターゲットが、設定の解像度になっているかを確認し、必要なら作り直す。毎フレーム、描画の前に呼ばれる。
     // 解像度は CSM と punctual で別設定なので、それぞれ独立に作り直す。
     const uint32_t punctualShadowRes = (std::max)(settings.shadow.punctualMapResolution, 64u);
     (void)punctualShadowRT.Ensure(resources, punctualShadowRes, punctualShadowRes, 0);
@@ -64,6 +68,7 @@ void ShadowResources::Prepare(ResourceManager& resources, const RenderSettings& 
 
 void ShadowResources::Bind(RenderPassHandles& handles) const
 {
+    // 描画パスが使うハンドルの置き場 (RenderPassHandles) へ、ここで持っているシェーダーと定数バッファーを渡す。
     handles.cookieBlitShader = cookieBlitShader;
     handles.cookieBlitCB = cookieBlitCB;
     handles.shadowShader = shadowShader;

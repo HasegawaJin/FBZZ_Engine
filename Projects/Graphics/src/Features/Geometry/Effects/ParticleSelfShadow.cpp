@@ -12,6 +12,8 @@ namespace fbzz::renderer::particle_draw {
 
 bool PrepareParticleSelfShadowTarget(RenderPassContext& ctx, bool& inoutClearedThisPass)
 {
+    // 自己影 (粒子の塊が、自分自身に落とす影) の準備をする関数。光源から見た粒子の密度を積むテクスチャを、そのパスで 1 回だけクリアし、光源側のカメラ定数を書く。
+    // 必要なシェーダー・テクスチャ・定数バッファーがそろっていれば true。
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
     if (!h.particleSelfShadowShader.IsValid()) {
@@ -21,6 +23,7 @@ bool PrepareParticleSelfShadowTarget(RenderPassContext& ctx, bool& inoutClearedT
         return false;
     }
 
+    // まだこのパスで準備していなければ、密度のテクスチャを 0 でクリアし、光源視点の定数を書く。2 回目以降は、前のエミッターの密度の上に積み重ねるため、クリアしない。
     if (!inoutClearedThisPass) {
         ctx.commands.SetRenderTarget(h.particleSelfShadowRT, resources);
         // 密度 0 でクリア。alpha=1 は積算へ影響しないが、他所で読み違えないよう明示する。
@@ -52,6 +55,7 @@ void AccumulateParticleSelfShadowDensity(const RenderParticleInput& emitter, int
                                          renderer::ResourceHandle<renderer::BufferTag> vertexBuffer,
                                          RenderPassContext& ctx)
 {
+    // エミッター 1 つぶんの粒子を、光源から見た密度のテクスチャへ描き足す (加算) 関数。粒子が重なるほど値が大きくなり、光が通りにくい (影が濃い) 部分を表す。
     auto& resources = ctx.resources;
     auto& renderer = ctx.commands;
     auto& h = ctx.handles;
@@ -61,6 +65,7 @@ void AccumulateParticleSelfShadowDensity(const RenderParticleInput& emitter, int
     }
 
     renderer.SetRenderTarget(h.particleSelfShadowRT, resources);
+    // 密度の描画命令。頂点バッファーと共通のインデックスバッファーを使い、専用のシェーダーで粒子のテクスチャのアルファなどから密度を書く。
     renderer::DrawCall dc;
     dc.vertexBuffer = vertexBuffer;
     dc.indexBuffer  = h.particleIB;

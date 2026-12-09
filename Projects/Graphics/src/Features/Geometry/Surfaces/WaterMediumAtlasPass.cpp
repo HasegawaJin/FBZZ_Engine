@@ -19,6 +19,7 @@
 namespace fbzz::renderer {
 void WaterMediumAtlasPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
+    // 水中の媒質のアトラス (水域ごとの水中の情報を、1 枚のテクスチャへ区画に分けて並べた物) を書くことを宣言する。
     if (ctx.waterMediumPlanned) {
         builder.Write(resname::WATER_MEDIUM_ATLAS)
                .WriteBlackboard(bbkey::WATER_MEDIUM_INVALIDATED)
@@ -28,6 +29,7 @@ void WaterMediumAtlasPass::Setup(PassBuilder& builder, const RenderPassContext& 
 
 void WaterMediumAtlasPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
+    // アトラスを描く PSO を要求する。
     if (!ctx.waterMediumPlanned || !ctx.handles.waterMediumAtlasRT) {
         return;
     }
@@ -38,11 +40,14 @@ void WaterMediumAtlasPass::RequestPipelines(PipelineRequestSink& sink, const Ren
 
 void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
 {
+    // 資源の取得や提出のコールバックが、描画データを差し替えることがある。この呼び出しの入力が消えないよう、持ち主を手元で握っておく。
+    // 後のパスが、アトラスを読んで、水中を通る光の吸収や濁りを求める。
     // Resource and Submit callbacks may replace the context publication; keep this invocation's immutable inputs alive.
     const auto sceneOwner = ctx.renderInputs;
     if (!ctx.waterMediumPlanned || !sceneOwner) {
         return;
     }
+    // 必要な資源 (水域の一覧・アトラス・媒質の表・シェーダー) が無ければ、媒質の状態を「無効」にして終わる。
     if (ctx.handles.waterMediumBodies.empty() || !ctx.handles.waterMediumAtlasRT
         || !ctx.handles.waterMediumAtlasRT->IsValid() || !ctx.handles.waterMediumTable.IsValid()
         || !ctx.resources.Get(ctx.handles.waterMediumTable))
@@ -57,6 +62,7 @@ void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
         return;
     }
 
+    // 描き込み先をアトラスにして、色と深度を消去する。
     ctx.commands.SetRenderTarget(*ctx.handles.waterMediumAtlasRT, ctx.resources);
     ctx.commands.Clear({0.0f, 0.0f, 0.0f, 0.0f});
     ctx.commands.ClearDepth();
@@ -66,6 +72,7 @@ void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
         return;
     }
 
+    // 水域ごとに処理する。水域の XZ の範囲が小さすぎる場合は、描かない。
     for (uint32_t bodyIndex = 0; bodyIndex < ctx.handles.waterMediumBodies.size(); ++bodyIndex) {
         const auto& body = ctx.handles.waterMediumBodies[bodyIndex];
         if (body.waterInputIndex >= sceneOwner->View().water.size()) {
@@ -80,6 +87,7 @@ void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
             continue;
         }
 
+        // 水域の箱の 8 つの角をワールド空間へ変換し、高さ (Y) の最小・最大を求める。アトラス用のカメラの位置と奥行きを決めるため。
         float worldMinY = std::numeric_limits<float>::max();
         float worldMaxY = std::numeric_limits<float>::lowest();
         for (uint32_t corner = 0u; corner < 8u; ++corner) {
@@ -97,6 +105,7 @@ void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
             continue;
         }
         const float verticalPadding = (std::max)(input.margin.vertical, 0.0f) + 1.0f;
+        // アトラス用のカメラを作る。水域の中央の、水面より少し下に置き、真上を向けた平行投影 (遠近感の無い投影) にする。水域の XZ の範囲がちょうど画面になるように、高さと縦横比を決める。
         Camera atlasCamera;
         atlasCamera.m_position = {
             0.5f * (body.worldBoundsXZ.x + body.worldBoundsXZ.z),
@@ -111,6 +120,7 @@ void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
         atlasCamera.m_near = 0.01f;
         atlasCamera.m_far = (worldMaxY - worldMinY) + verticalPadding * 2.0f + 0.1f;
         handles.UpdateCamera(ctx, &atlasCamera);
+        // アトラスの書き込みの設定 (水域の番号と、水深の上限) を定数バッファへ書き、描画範囲 (ビューポート) をその水域のタイルに絞る。
         const math::Vector4 capture{static_cast<float>(bodyIndex + 1u),
             (std::max)(input.medium.depthLimit, 0.0f), 0.0f, 0.0f};
         ctx.resources.Update(handles.mediumCaptureCB, &capture, sizeof(capture));
@@ -118,6 +128,7 @@ void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
             tileResolution, tileResolution);
 
         const bool connectedOcean = input.farOceanEnabled && input.constants.horizonWaveSeams.front().w > 0.0f;
+        // 水面のパッチ (区画) ごとの描画を受け取り、描画コールを組み立てて提出する。カメラはアトラス用のものを使う。
         VisitWaterPatchDraws(input, ctx, connectedOcean, true,
             [&](auto vertexBuffer, const WaterRasterIndices& indices, const WaterCB& cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw&) {
                 ctx.resources.Update(handles.waterCB, &cb, sizeof(cb));
@@ -138,6 +149,7 @@ void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
                 ctx.commands.Submit(call, ctx.resources);
             }, &atlasCamera, ctx.height, true, &ctx.camera);
     }
+    // ビューポートを元の画面全体へ戻す。
     ctx.commands.SetViewport(0, 0, ctx.width, ctx.height);
 }
 }

@@ -21,35 +21,49 @@ namespace {
 /// @note bool でなく世代にするのは、順応の状態がビュー単位 (SceneView/GameView) のため。
 /// @note 1 本の bool だと先に走ったビューが消費し、もう片方が古い順応を引きずる。初期値 0 は
 /// @note 世代 1 と食い違うので初回フレームは必ずリセットになる。
+/// 現在のリセット世代の数。RequestAutoExposureReset が増やす。
 uint32_t s_resetGeneration = 1u;
 } // namespace
 
 void RequestAutoExposureReset()
 {
+    // 自動露出の順応状態を破棄するよう要求する。カット切り替えやシーン読み込みの直後など、前の明るさへ引きずられたくないときに呼ぶ。
+    // 世代の数を 1 つ増やすだけで、各ビューは次の実行で食い違いに気づいて順応を捨てる。
     ++s_resetGeneration;
 }
 
 void ExecuteAutoExposurePass(RenderPassContext& ctx)
 {
+    // 自動露出 (画面全体の明るさに合わせて明るさの基準を自動調整する、カメラの機能) パスの本体。
+    // 画面にどう効くか: 暗い場所から明るい場所へ出たとき、少し遅れて目が慣れるように全体の明るさが自然に調整される。
+    // 読むもの: HDR カラー。書くもの: 輝度ヒストグラム (明るさごとの画素数の表) と、露出の結果 (1 要素のバッファ)。Composite が結果を読んで明るさを決める。
+    // 呼ばれる時期: HDR の描画が終わったあと、合成 (Composite) より前。
+    // 2 回の Compute Shader: (1) ヒストグラムを作る、(2) その平均から目標の露出を求め、現在値を近づける (順応)。
+    // 別名。renderer: GPU 命令の記録先、resources: GPU 資源の管理、h: 共有ハンドル表、ae: 自動露出の設定。
     auto& renderer  = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
     const auto& ae  = ctx.settings.autoExposure;
 
+    // 設定が無効なときの処理。
     if (!ae.enabled) {
         // 無効な間は順応の状態を捨てる。次に有効化したとき、前回の値から
         // ゆっくり動き出すのではなく、その場の明るさへ即座に合う。
         h.exposureResetGeneration = 0u;
         return;
     }
+    // 必要なシェーダー、バッファ、HDR の入力のどれかが無ければ何もしない。
     if (!h.exposureHistogramCS.IsValid() || !h.exposureAverageCS.IsValid()
         || !h.exposureHistogram.IsValid() || !h.exposureResult.IsValid()
         || !h.exposureCB.IsValid() || !ctx.Res().Target(resname::HDR).IsValid()) {
         return;
     }
 
+    // シェーダーへ渡す設定を作る。EV は露出の単位 (1 増えると明るさが 2 倍)。
+    // 範囲が逆転したり 0 になったりしてシェーダー内の割り算が壊れないよう、各値を下限・上限で挟んでいる。
     AutoExposureCB data{};
     data.minEV        = ae.minEV;
+    // 評価する EV の範囲の幅。最小 0.1 を保証して、割り算で 0 割りにならないようにする。
     data.evRange      = (std::max)(ae.maxEV - ae.minEV, 0.1f);
     // 下側の切り捨て率が上側を追い越すと、採用される帯が消えて露出が固まる。
     data.lowPercent   = std::clamp(ae.lowPercent, 0.0f, 0.99f);
@@ -62,10 +76,14 @@ void ExecuteAutoExposurePass(RenderPassContext& ctx)
     data.compensation = ae.compensation;
     data.minEVClamp   = ae.minExposureEV;
     data.maxEVClamp   = (std::max)(ae.maxExposureEV, ae.minExposureEV);
+    // 世代が食い違っていれば 1 を渡し、シェーダーが過去の順応を捨ててその場の明るさへ合わせる。
     data.reset        = (h.exposureResetGeneration != s_resetGeneration) ? 1u : 0u;
+    // 設定を定数バッファへ書き込む (CPU から GPU へ値を渡す)。
     resources.Update(h.exposureCB, &data, sizeof(AutoExposureCB));
 
     // 1. ヒストグラム
+    // 1 回目: ヒストグラム。HDR 画像の全画素の輝度を読み、明るさの段階ごとに画素数を数えて exposureHistogram (UAV) に書く。
+    // 平均値だけだと一部の極端に明るい点に引きずられるため、分布 (ヒストグラム) から外れ値を除いて平均を取る。
     renderer::ComputeCall histogram;
     histogram.shader             = h.exposureHistogramCS;
     histogram.constantBuffers[cb::MATERIAL] = h.exposureCB;
@@ -73,14 +91,17 @@ void ExecuteAutoExposurePass(RenderPassContext& ctx)
     histogram.srvInputs[srv::POST_COLOR]       = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0);
     // u2
     histogram.uavBuffers[StructuredUavIndex(uav::EXPOSURE_HISTOGRAM)]      = h.exposureHistogram;
+    // 画面を 16x16 のタイルで覆うグループ数。(n + 15) / 16 は切り上げ割り算。
     histogram.dispatchX          = (ctx.width  + 15) / 16;
     histogram.dispatchY          = (ctx.height + 15) / 16;
     histogram.dispatchZ          = 1;
+    // ヒストグラム作成を GPU に実行させる。
     renderer.Dispatch(histogram, resources);
 
     // 2. 平均と順応
     // 1 グループにするのはビン数 = スレッド数でグループ間の同期が不要なため。
     // 複数グループへ割ると累積和のためにもう 1 パス増える。
+    // 2 回目: ヒストグラムから低い側・高い側の割合を除いた平均輝度を求め、現在の露出を目標へ近づけて exposureResult (UAV) に書く。
     renderer::ComputeCall average;
     average.shader             = h.exposureAverageCS;
     average.constantBuffers[cb::MATERIAL] = h.exposureCB;
@@ -93,22 +114,26 @@ void ExecuteAutoExposurePass(RenderPassContext& ctx)
     average.dispatchZ          = 1;
     renderer.Dispatch(average, resources);
 
+    // このビューが最新のリセット世代を受け取ったと記録する。次のフレームからはリセットされない。
     h.exposureResetGeneration = s_resetGeneration;
 }
 
 
 void AutoExposurePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
+    // レンダーグラフへの申告: HDR を読む。結果のバッファは Composite が直接参照する。
     builder.Read(resname::HDR);
 }
 
 bool AutoExposurePass::IsEnabled(const RenderPassContext& ctx) const
 {
+    // 設定で自動露出が有効なときだけ実行する。
     return ctx.settings.autoExposure.enabled;
 }
 
 void AutoExposurePass::Execute(PassResources&, RenderPassContext& ctx)
 {
+    // レンダーグラフから呼ばれる実行本体。
     ExecuteAutoExposurePass(ctx);
 }
 } // namespace fbzz::renderer

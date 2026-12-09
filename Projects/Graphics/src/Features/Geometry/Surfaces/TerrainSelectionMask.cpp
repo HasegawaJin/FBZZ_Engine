@@ -13,6 +13,7 @@ namespace fbzz::renderer {
 
 void TerrainSelectionMaskSystem(RenderPassContext& ctx)
 {
+    // 選択された地形を、選択マスク (エディターで選んだ物の輪郭を描くためのマスク画像) へ描く。選択の輪郭が有効なときだけ実行される。
     if (!ctx.selectionOutlineEnabled) {
         return;
     }
@@ -24,15 +25,18 @@ void TerrainSelectionMaskSystem(RenderPassContext& ctx)
     if (!ctx.renderInputs) {
         return;
     }
+    // 選択されていて、現在のビューのレイヤーに入っている地形だけを描く。
     for (const auto& input : ctx.renderInputs->View().terrains) {
         if (!input.selected || input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
             continue;
         }
         const auto& world = input.constants.worldMatrix;
+        // 地形のワールド行列と、法線用の逆転置行列を、オブジェクト定数として書き込む。
         PerObjectCB objData{};
         objData.world             = world;
         objData.worldInvTranspose = math::Matrix4::InverseTransposeAffine(world);
         ctx.resources.Update(h.objectCB, &objData, sizeof(PerObjectCB));
+        // 地形の区画ごとに、最も細かい LOD (LOD0) で描く。インデックスの無い区画は飛ばす。
         for (const auto& chunk : input.patches) {
             if (chunk.indexCountLOD[0] == 0) {
                 continue;

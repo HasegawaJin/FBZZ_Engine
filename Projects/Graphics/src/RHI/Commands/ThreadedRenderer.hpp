@@ -38,7 +38,7 @@ public:
         VertexBufferAccess bufferAccess = VertexBufferAccess::UNKNOWN, bool cpuShadowTransfer = false)
     {
         static_assert(KindOf(CallId) == RendererCallKind::RECORD || KindOf(CallId) == RendererCallKind::RECORD_AND_PUBLISH,
-            "表で RECORD と宣言された呼び出しだけが RecordCall を使える");
+            "Only calls declared RECORD in the table may use RecordCall");
         m_transport.Record(std::move(command), cpuShadowTransfer, origin, bufferAccess);
     }
 
@@ -47,7 +47,7 @@ public:
     void RecordBufferPreservingCall(std::function<void()> command, OpaqueQueueOrigin origin = OpaqueQueueOrigin::OTHER)
     {
         static_assert(KindOf(CallId) == RendererCallKind::RECORD_BUFFER_PRESERVING,
-            "表で RECORD_BUFFER_PRESERVING と宣言された呼び出しだけが RecordBufferPreservingCall を使える");
+            "Only calls declared RECORD_BUFFER_PRESERVING in the table may use RecordBufferPreservingCall");
         m_transport.RecordBufferStatePreserving(std::move(command), origin);
     }
 
@@ -56,7 +56,7 @@ public:
     auto SyncCall(Function&& function, std::source_location caller = std::source_location::current())
         -> decltype(function())
     {
-        static_assert(KindOf(CallId) == RendererCallKind::SYNC, "表で SYNC と宣言された呼び出しだけが SyncCall を使える");
+        static_assert(KindOf(CallId) == RendererCallKind::SYNC, "Only calls declared SYNC in the table may use SyncCall");
         return m_transport.Sync(std::forward<Function>(function), caller);
     }
 

@@ -17,6 +17,8 @@ namespace fbzz::renderer {
 namespace {
 
 /// @note 作成元が終了済みなら返却せず、別の Manager を経由しない。
+// マテリアルが持つ定数バッファー (シェーダーへ渡すパラメーターの置き場) を解放して、ハンドルを空にする。
+// 作成元のリソース管理が既に終了していれば、解放せずハンドルだけ捨てる。
 void ReleaseParamsBuffer(ResourceHandle<ConstantBufferTag>& buffer)
 {
     if (!buffer.IsValid()) {
@@ -32,8 +34,11 @@ void ReleaseParamsBuffer(ResourceHandle<ConstantBufferTag>& buffer)
 
 namespace material_transfer_detail {
 namespace {
+// 今このスレッドで有効な「材質データ転送の範囲」。入れ子の範囲を辿るために、現在のものを覚える。
 thread_local MaterialTransferPayloadScope* s_currentMaterialTransfer = nullptr;
 
+// バイト列の FNV-1a ハッシュ (内容を 64 ビットの数 1 つにまとめる単純な方法) を求める。
+// 同じ内容のデータをすばやく見つけるための目印で、一致したら続けて実際のバイト比較をする。
 uint64_t PayloadHash(std::span<const uint8_t> bytes)
 {
     uint64_t hash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
@@ -43,7 +48,8 @@ uint64_t PayloadHash(std::span<const uint8_t> bytes)
     return hash;
 }
 
-/// @note Hash, comparison, allocation and entry publication are one reentry-protected interval.
+/// @note ハッシュ計算・比較・確保・登録までを 1 つの区間として扱い、その間は再入を許さない。
+// 範囲の間だけ「処理中」の旗を立て、再入を検出できるようにする。
 class MaterialTransferBusyScope final {
 public:
     explicit MaterialTransferBusyScope(bool& busy) : m_busy(busy) { m_busy = true; }
@@ -54,6 +60,8 @@ private:
 };
 } // namespace
 
+// 材質データ転送の範囲を開始する。同じ範囲内で同じ内容の定数データが何度も出てきたら、コピーを共有して無駄を省く。
+// 入れ子の深さを数え、上限を超えるか、記録側のスレッドでなければ共有の対象にしない (m_eligible を false にする)。
 MaterialTransferPayloadScope::MaterialTransferPayloadScope(ResourceManager& resources) noexcept
     : m_previous(s_currentMaterialTransfer), m_resources(&resources), m_facade(&resources.Buffers().MaterialTransferRenderer())
     , m_resourceInstance(resources.GetInstanceId())
@@ -66,14 +74,18 @@ MaterialTransferPayloadScope::MaterialTransferPayloadScope(ResourceManager& reso
     s_currentMaterialTransfer = this;
 }
 
+// 範囲を終え、ひとつ外側の範囲を現在のものに戻す。
 MaterialTransferPayloadScope::~MaterialTransferPayloadScope()
 {
     s_currentMaterialTransfer = m_previous;
 }
 
+// 定数バッファーへ書くバイト列を、共有可能なコピーにして返す。同じ内容が既にあれば、それを使い回す。
+// 共有の条件を満たさない (範囲外・空・大きすぎる・上限に達した) 場合は空を返し、呼び出し側が通常の経路で書き込む。
 std::shared_ptr<const OwnedConstantBufferData> MaterialTransferPayloadScope::CopyOrReuse(
     ResourceManager& resources, std::span<const uint8_t> bytes)
 {
+    // 現在の範囲が無い、対象外、処理中 (再入)、別のリソース管理、サイズ範囲外のどれかなら、共有せず空を返す。
     auto* scope = s_currentMaterialTransfer;
     if (!scope || !scope->m_eligible || scope->m_busy || scope->m_resources != &resources
         || scope->m_resourceInstance != resources.GetInstanceId()
@@ -81,6 +93,7 @@ std::shared_ptr<const OwnedConstantBufferData> MaterialTransferPayloadScope::Cop
         || bytes.empty() || bytes.size() > MAX_PAYLOAD_BYTES) {
         return {};
     }
+    // ここから先は再入しないよう印を立て、同じ内容が既にあるか順に探す。ハッシュが一致し、さらにバイト列も一致すれば同じ内容。
     const MaterialTransferBusyScope busy(scope->m_busy);
     const uint64_t hash = PayloadHash(bytes);
     for (size_t i = 0; i < scope->m_count; ++i) {
@@ -91,11 +104,13 @@ std::shared_ptr<const OwnedConstantBufferData> MaterialTransferPayloadScope::Cop
             return entry.payload;
         }
     }
+    // 記録できる件数や合計サイズの上限を超えるなら、新しいコピーは作らない。
     if (scope->m_count == MAX_ENTRIES || bytes.size() > MAX_SCOPE_BYTES - scope->m_ownedBytes) {
         return {};
     }
+    // 新しい内容として所有コピーを作り、記録に加える。
     auto payload = std::make_shared<const OwnedConstantBufferData>(bytes);
-    // Hash the owned copy itself; no raw input or entry reference leaves the helper.
+    // 持ち主が確保したコピー自身からハッシュを求める。元の入力や登録済みエントリーへの参照を、外へ漏らさないため。
     scope->m_entries[scope->m_count] = {PayloadHash(payload->Bytes()), payload};
     ++scope->m_count;
     scope->m_ownedBytes += payload->Bytes().size();
@@ -104,11 +119,13 @@ std::shared_ptr<const OwnedConstantBufferData> MaterialTransferPayloadScope::Cop
 
 } // namespace material_transfer_detail
 
+// マテリアルを壊すとき、持っている定数バッファーも解放する。
 Material::~Material()
 {
     ReleaseParamsBuffer(paramsBuffer);
 }
 
+// ムーブ構築。中身を移し、移し元が同じバッファーを二重に解放しないよう、移し元のハンドルを空にする。
 Material::Material(Material&& other) noexcept
     : shader(other.shader)
     , textures(std::move(other.textures))
@@ -120,6 +137,7 @@ Material::Material(Material&& other) noexcept
     other.paramsBuffer = {};
 }
 
+// ムーブ代入。自分の古い定数バッファーを先に解放してから中身を移し、移し元のハンドルを空にする。
 Material& Material::operator=(Material&& other) noexcept
 {
     if (this == &other) {
@@ -136,6 +154,7 @@ Material& Material::operator=(Material&& other) noexcept
     return *this;
 }
 
+// GPU 上のリソース (定数バッファー) を除いて、マテリアルの設定だけを複製する。複製側は使うときに自分のバッファーを作る。
 Material Material::CloneWithoutGpuResources() const
 {
     Material clone;
@@ -147,10 +166,13 @@ Material Material::CloneWithoutGpuResources() const
     return clone;
 }
 
+// シェーダーの定数バッファーのサイズに合わせて、CPU 側の配列と GPU 側の定数バッファーを用意する。
+// 既に十分な大きさの GPU バッファーがあれば作り直さず再利用する。
 void Material::Init(ResourceManager& resources, uint32_t cbufferSize, Where where)
 {
     // 呼び出し側が CPU 配列を先に組み直すため、容量は GPU 実体で判定する。
     // DX12 は 256 byte 単位で確保するので、必要量以上なら再利用できる。
+    // CPU 側の配列を必要なサイズへそろえ、0 で埋める。
     if (paramData.size() != cbufferSize) {
         paramData.assign(cbufferSize, 0u);
     }
@@ -158,6 +180,7 @@ void Material::Init(ResourceManager& resources, uint32_t cbufferSize, Where wher
     if (buffer && cbufferSize > 0 && buffer->GetSize() >= cbufferSize) {
         return;
     }
+    // 足りない (または大きさが合わない) ので、古いバッファーを解放してから作り直す。
     if (paramsBuffer.IsValid()) {
         // ハンドルの上書きだけでは旧 ConstantBuffer が ResourceManager に残るため、
         // シェーダー変更でレイアウトが変わる前に明示的に解放する。
@@ -169,6 +192,8 @@ void Material::Init(ResourceManager& resources, uint32_t cbufferSize, Where wher
     }
 }
 
+// マテリアルのパラメーターを GPU の定数バッファーへ送る。毎フレーム、描画の直前に呼ばれる。
+// テクスチャの有無を表すビット列と、bindless の番号を CPU 側の配列へ書き込み、まとめて GPU へコピーする。
 void Material::Upload(ResourceManager& resources, const ShaderDescriptor& desc, Where where)
 {
     Init(resources, desc.cbufferSize, where);
@@ -211,6 +236,7 @@ void Material::Upload(ResourceManager& resources, const ShaderDescriptor& desc, 
         std::memcpy(paramData.data() + bind.constantOffset, &index, sizeof(uint32_t));
     }
 
+    // 転送の範囲内で同じ内容を共有できるならそのコピーを渡し、そうでなければ通常の更新で書き込む。
     if (auto payload = material_transfer_detail::MaterialTransferPayloadScope::CopyOrReuse(resources, paramData)) {
         resources.Buffers().UpdateOwnedMaterialBytes(paramsBuffer, std::move(payload));
     }

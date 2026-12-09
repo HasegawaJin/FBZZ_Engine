@@ -15,14 +15,20 @@ namespace fbzz::renderer {
 
 DX12UploadArena::~DX12UploadArena()
 {
+    // 破棄時に確保済みのバッファをすべて解放する。
     Shutdown();
 }
 
 bool DX12UploadArena::Initialize(ID3D12Device* device, size_t bytesPerFrame, size_t maxBytesPerFrame)
 {
+    // アップロードアリーナを初期化する。
+    // アリーナとは、CPU が書いたデータ (定数バッファ・頂点・テクスチャの元データなど) を GPU へ渡すための、大きなメモリ領域から先頭順に切り出して配る仕組み。
+    // 毎フレーム別の領域を持ち (フレームスロット)、GPU が前のフレームを読み終えるまで上書きしない。
+    // デバイスが無い、すでに初期化済み、サイズが 0 のときは初期化できない。
     if (!device || m_device || bytesPerFrame == 0) {
         return false;
     }
+    // 上限が最初の大きさより小さい、またはこのクラスの絶対上限を超える指定は受け付けない。
     if (maxBytesPerFrame < bytesPerFrame || maxBytesPerFrame > MAX_BYTES_PER_FRAME) {
         return false;
     }
@@ -31,9 +37,10 @@ bool DX12UploadArena::Initialize(ID3D12Device* device, size_t bytesPerFrame, siz
     m_device = device;
     m_pageBytes = bytesPerFrame;
     m_maxBytesPerFrame = maxBytesPerFrame;
+    // 各フレームスロットに最初のページ (メモリのひとかたまり) を確保する。足りなくなったらあとで追加ページを足す。
     for (FrameArena& frame : m_frames) {
         if (!CreatePage(frame.pages.front(), bytesPerFrame)) {
-            FBZZ_LOG_ERROR("DX12UploadArena: %zu byte の初期ページの確保に失敗しました", bytesPerFrame);
+            FBZZ_LOG_ERROR("DX12UploadArena: failed to allocate the initial page of %zu bytes", bytesPerFrame);
             Shutdown();
             return false;
         }
@@ -45,6 +52,9 @@ bool DX12UploadArena::Initialize(ID3D12Device* device, size_t bytesPerFrame, siz
 
 bool DX12UploadArena::CreatePage(Page& page, size_t bytes) const
 {
+    // アップロード用のメモリのページを 1 つ作り、CPU から書き込める状態にする。
+    // UPLOAD ヒープは CPU が書き込んで GPU が読むための専用メモリ。作った資源は Map したまま保持し、毎フレームの確保で Map し直すコストを避ける。
+    // ヒープの種類を UPLOAD にする。CPU 書き込みが速く、GPU はそこから読める。
     D3D12_HEAP_PROPERTIES heap{};
     heap.Type = D3D12_HEAP_TYPE_UPLOAD;
     D3D12_RESOURCE_DESC desc{};
@@ -57,15 +67,18 @@ bool DX12UploadArena::CreatePage(Page& page, size_t bytes) const
     desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 
     // ドライバーやマップの失敗時に、既存ページや使用量を変更しない。
+    // 1 次元のバッファ資源として作る。UPLOAD ヒープの資源は GENERIC_READ 状態で固定されており、GPU からは読み取り専用で使う。
     Microsoft::WRL::ComPtr<ID3D12Resource> resource;
     if (FAILED(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
             D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&resource)))) {
         return false;
     }
+    // GPU から見たこのバッファの先頭アドレス。0 や、サイズを足すと溢れる値は異常として失敗にする。
     const D3D12_GPU_VIRTUAL_ADDRESS gpu = resource->GetGPUVirtualAddress();
     if (gpu == 0 || bytes > (std::numeric_limits<D3D12_GPU_VIRTUAL_ADDRESS>::max)() - gpu) {
         return false;
     }
+    // CPU から読まないことを宣言する範囲 (空)。書き込み専用で使うことをドライバーへ伝える。
     const D3D12_RANGE cpuReadRange{0, 0};
     void* mapped = nullptr;
     if (FAILED(resource->Map(0, &cpuReadRange, &mapped))) {
@@ -76,18 +89,21 @@ bool DX12UploadArena::CreatePage(Page& page, size_t bytes) const
         return false;
     }
 
+    // 作ったページの情報 (資源・CPU ポインター・GPU アドレス・容量・使用済み位置) を保存する。
     page = {std::move(resource), static_cast<uint8_t*>(mapped), gpu, bytes, 0};
     return true;
 }
 
 void DX12UploadArena::ReleasePage(Page& page)
 {
+    // ページの Map を解除して解放する。
     page.resource->Unmap(0, nullptr);
     page = {};
 }
 
 void DX12UploadArena::Shutdown()
 {
+    // 全フレームスロットのページを解放し、状態を初期値へ戻す。世代 (epoch) を進め、古い確保結果を無効にする。
     for (FrameArena& frame : m_frames) {
         for (size_t pageIndex = 0; pageIndex < frame.usage.residentPages; ++pageIndex) {
             ReleasePage(frame.pages[pageIndex]);
@@ -106,6 +122,7 @@ void DX12UploadArena::Shutdown()
 
 void DX12UploadArena::BeginFrame(uint32_t frameIndex)
 {
+    // フレームの開始。指定スロットのページの使用位置を先頭へ戻して再利用し、使用量の統計をリセットする。
     m_currentFrame = frameIndex % FRAME_COUNT;
     FrameArena& frame = m_frames[m_currentFrame];
     // 呼び出し元がこのスロットのフェンスを待っているため、すべてのページを再利用できる。
@@ -123,11 +140,14 @@ void DX12UploadArena::BeginFrame(uint32_t frameIndex)
 
 DX12UploadArena::Allocation DX12UploadArena::Allocate(size_t sizeBytes, size_t alignment)
 {
+    // 失敗時にログを出す既定の確保。
     return Allocate(sizeBytes, alignment, true);
 }
 
 DX12UploadArena::Allocation DX12UploadArena::Allocate(size_t sizeBytes, size_t alignment, bool logFailure)
 {
+    // 現在のフレームのアリーナから sizeBytes バイトを切り出す。
+    // 失敗しても止まらず、空の結果 (false になる) を返し、失敗回数とサイズを統計に残す。
     if (!m_device) {
         return {};
     }
@@ -147,7 +167,7 @@ DX12UploadArena::Allocation DX12UploadArena::Allocate(size_t sizeBytes, size_t a
     frame.usage.largestFailedRequestBytes = (std::max)(frame.usage.largestFailedRequestBytes, sizeBytes);
     if (logFailure && !frame.failureLogged) {
         frame.failureLogged = true;
-        FBZZ_LOG_ERROR("DX12UploadArena: %zu byte の要求に失敗しました (使用 %zu / 保持 %zu / 上限 %zu byte)",
+        FBZZ_LOG_ERROR("DX12UploadArena: allocation of %zu bytes failed (used %zu / committed %zu / limit %zu bytes)",
             sizeBytes, frame.usage.usedBytes, frame.usage.committedBytes, m_maxBytesPerFrame);
     }
     return {};
@@ -156,6 +176,8 @@ DX12UploadArena::Allocation DX12UploadArena::Allocate(size_t sizeBytes, size_t a
 DX12UploadArena::Allocation DX12UploadArena::AllocateFromPage(FrameArena& frame, Page& page,
     size_t sizeBytes, size_t alignment)
 {
+    // 1 つのページの空き領域から、alignment に揃えた位置で sizeBytes を切り出す。
+    // GPU の定数バッファは 256 バイト境界 (D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT) など、資源ごとに先頭位置の揃えが決まっているため、その分のすき間 (パディング) を空ける。
     // ページ先頭からの差分を先に検査して、整列と端位置の加算をページ内に収める。
     const size_t alignmentMask = alignment - 1;
     const size_t misalignment = (page.gpu + page.offset) & alignmentMask;
@@ -177,6 +199,8 @@ DX12UploadArena::Allocation DX12UploadArena::AllocateFromPage(FrameArena& frame,
 
 bool DX12UploadArena::FreeUnusedPages(FrameArena& frame, size_t sizeBytes)
 {
+    // 上限に収めるため、今フレームで使っていない追加ページを解放して空きを作る。
+    // 解放しても要求が入らないときは何も変えず false を返す。
     size_t available = m_maxBytesPerFrame - frame.usage.committedBytes;
     if (available >= sizeBytes) {
         return true;
@@ -215,6 +239,8 @@ bool DX12UploadArena::FreeUnusedPages(FrameArena& frame, size_t sizeBytes)
 
 DX12UploadArena::Allocation DX12UploadArena::TryAllocate(FrameArena& frame, size_t sizeBytes, size_t alignment)
 {
+    // 確保を試みる。まず既存ページの空きを探し、無ければ不要ページを解放し、それでも足りなければ追加ページを作る。
+    // サイズ 0 や上限超え、2 のべき乗でない揃えは受け付けない。
     if (sizeBytes == 0 || sizeBytes > m_maxBytesPerFrame) {
         return {};
     }
@@ -253,6 +279,8 @@ DX12UploadArena::Allocation DX12UploadArena::TryAllocate(FrameArena& frame, size
 bool DX12UploadArena::TryStageCopy(ID3D12GraphicsCommandList& commands, ID3D12Resource& destination,
     size_t destinationOffset, const void* data, size_t sizeBytes)
 {
+    // CPU のデータを、いったんアリーナに書き、GPU のコピー命令 (CopyBufferRegion) で目的のバッファへ転送する。
+    // 目的のバッファが GPU 専用メモリ (CPU から直接書けない) のときの標準的なやり方。
     if (!data || sizeBytes == 0) {
         return false;
     }
@@ -268,13 +296,16 @@ bool DX12UploadArena::TryStageCopy(ID3D12GraphicsCommandList& commands, ID3D12Re
         return false;
     }
 
+    // CPU 側で、アリーナのメモリへデータを書き込む。
     std::memcpy(allocation.cpu, data, sizeBytes);
+    // GPU に、アリーナから目的のバッファへのコピーを命じる。実際のコピーはコマンドリストが実行されるときに行われる。
     commands.CopyBufferRegion(&destination, destinationOffset, allocation.resource, allocation.offset, sizeBytes);
     return true;
 }
 
 DX12UploadArena::FrameUsage DX12UploadArena::GetFrameUsage(uint32_t frameIndex) const
 {
+    // 指定フレームスロットの使用量の統計を返す (診断用)。
     if (frameIndex >= FRAME_COUNT) {
         return {};
     }

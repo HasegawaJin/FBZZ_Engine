@@ -31,7 +31,9 @@
 #include <vector>
 
 namespace fbzz::renderer {
+/// 準備した影のバッチの中身。全ての影ビュー (カスケード・点光源) について、配置物の可視判定を先に GPU で行った結果と、それを再生 (描画) するのに必要な情報を持つ。
 struct PreparedInstanceShadowBatch::State {
+    /// 準備したときのカメラ・カリングの設定を記録する構造体。描画のときに設定が変わっていたら、結果が古いので使わない。
     struct ViewPolicy {
         std::array<float,46> values{};
         uint32_t height=0,mask=0;
@@ -41,6 +43,7 @@ struct PreparedInstanceShadowBatch::State {
     };
     static ViewPolicy CapturePolicy(const RenderPassContext& ctx)
     {
+        // 今のカメラとカリングの設定を記録する。
         const auto& camera=ctx.camera;
         ViewPolicy result{{camera.m_position.x,camera.m_position.y,camera.m_position.z,
             camera.m_rotation.x,camera.m_rotation.y,camera.m_rotation.z,camera.m_rotation.w,
@@ -75,6 +78,7 @@ struct PreparedInstanceShadowBatch::State {
 
     bool ResourcesCurrent(const ResourceManager& resources) const
     {
+        // 準備した後に、リソースが作り直された、またはフレームが進んでいないかを調べる。
         return cache->generation==generation && resources.Lifetime().FrameStamp()==frame;
     }
 };
@@ -86,12 +90,15 @@ PreparedInstanceShadowBatch& PreparedInstanceShadowBatch::operator=(PreparedInst
 
 uint32_t InstanceShadowOcclusionViewMask(RenderPassContext& context,std::span<const InstanceShadowView> views)
 {
+    // 影のビューのうち、配置物の Hi-Z による遮蔽判定を使えるビューを、ビットマスクで返す関数。使えるかは、配置物ごとに、そのビューで見えるかの粗い判定で決める。
     using namespace instancing;
     const auto scene=context.renderInputs;
     if (!scene || !SupportsTerrainHiZMode(context)) {
         return 0;
     }
+    // ビットマスクに収まる数 (32) までに絞る。
     views=views.first(std::min<size_t>(views.size(),std::numeric_limits<uint32_t>::digits));
+    // 影の大きさが 0 でないビューが、対象になれる。
     uint32_t eligible=0;
     for (size_t i=0;i<views.size();++i) {
         if (views[i].viewportSize>0) {
@@ -108,13 +115,14 @@ uint32_t InstanceShadowOcclusionViewMask(RenderPassContext& context,std::span<co
     const auto& sources=ownedCache ? ownedCache->sources : NO_SOURCES;
     const uint64_t frame=context.resources.Lifetime().FrameStamp();
     uint32_t mask=0;
+    // 影を落とす配置物を 1 つずつ調べ、見えるビューを mask へ足す。
     for (const auto& input : scene->View().instances) {
         if (!input.castShadows || input.selectionOnly || !HasValidInput(context,input)
             || input.data->placements.size()<MIN_GPU_PLACEMENTS || !HasShadowHiZBounds(input)) {
             continue;
         }
         const auto entry=sources.find(input.identity);
-        // Cold and edited sets may enter any light view. The batch prepares their rows and GPU buffers once.
+        // まだ準備していない配置物や、編集された配置物は、どのビューにも入り得るので、すべての対象ビューを返す。バッチの準備が、一度に配置と GPU のバッファーを用意する。
         if (entry==sources.end() || entry->second.preparedFrame>frame || !entry->second.Matches(input)) {
             return eligible;
         }
@@ -123,6 +131,7 @@ uint32_t InstanceShadowOcclusionViewMask(RenderPassContext& context,std::span<co
             continue;
         }
         const auto commonView=MakeInstanceView(context,input,views.front().frustum,true);
+        // まだ見えると分かっていないビューだけを調べる。立っているビットを小さい方から取り出して処理する。
         for (uint32_t pending=eligible & ~mask;pending!=0;pending&=pending-1) {
             const auto i=std::countr_zero(pending);
             const float shadowLodScale=ShadowLodScale(views[i],input.vegetationBudget.enabled);
@@ -143,6 +152,8 @@ uint32_t InstanceShadowOcclusionViewMask(RenderPassContext& context,std::span<co
 PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,std::span<const InstanceShadowView> views,
     std::vector<ComputeCall>& commands)
 {
+    // 全ての影ビューについて、配置物の GPU カリングを先に用意し、コンピュート呼び出しを commands へ貯める関数。実際の起動は呼び出し側が行い、結果を使った描画は SubmitInstanceShadowBatchView で行う。
+    // 方向光のカスケードが複数あるときは、1 回のコンピュート呼び出しで、全カスケードをまとめて処理する。
     using namespace instancing;
     PreparedInstanceShadowBatch result;
     const auto scene=ctx.renderInputs;
@@ -168,6 +179,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
 
     // 同一フレームの配置差し替え時だけ、提出待ちの参照を索引化する。
     std::optional<std::unordered_set<const InstanceSource*>> admittedSources;
+    // 配置物を 1 つずつ準備する。影を落とす配置物だけが対象。
     for (const auto& input : scene->View().instances) {
         if (!state.ResourcesCurrent(ctx.resources)) {
             break;
@@ -186,7 +198,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
             return !admittedSources->contains(&currentSource);
         });
         if (!source) {
-            // A duplicate identity with different resident data needs ordered CPU replay before its rows are replaced.
+            // 同じ識別子で、別のデータを持つ配置が同じフレームに現れたときは、順序どおりに CPU で描く必要があるので、このバッチは諦める。ここまでに貯めた GPU カリングも取り消す (cpuReplay)。
             state.cpuReplay=true;
             commands.resize(firstCommand);
             return result;
@@ -199,6 +211,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
         }
         const auto commonView=MakeInstanceView(ctx,input,views.front().frustum,true);
         const size_t sourceIndex=state.sources.size();
+        // この配置元が見える影ビューを調べる。小さすぎて影を落とさない、または視錐台や距離で外れるビューは除く。方向光のビューは、まとめて処理する候補の一覧にも記録する。
         std::array<size_t,kMaxShadowCascades> cascadeIndices{};
         uint32_t cascadeCount=0;
         bool admitted=false;
@@ -222,6 +235,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
         if (admittedSources) {
             admittedSources->insert(source);
         }
+        // GPU カリングを使えない配置元は、描画のときに CPU で選ぶので、ここでは用意しない。常駐のシェーダーがそろっていない場合も同じ。
         if (!gpuCuller.CanPrepare(input,*source,commonView.counts[0])) {
             continue;
         }
@@ -234,6 +248,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
         }
         const bool useHiZ=hasHiZ && HasShadowHiZBounds(input);
 
+        // カスケードが複数ある方向光は、専用のシェーダー (InstanceCascadeLodCull) で、全カスケードをまとめて 1 回で処理する。
         if (cascadeCount>1) {
             if (!ctx.resources.Get(cache.cascadeCullShader)) {
                 cache.cascadeCullShader=ctx.resources.Shaders().Load("Assets/Shaders/Pipeline/InstanceCascadeLodCull.cs.hlsl");
@@ -249,6 +264,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
                 if (compute) {
                     std::array<InstanceView,kMaxShadowCascades> cascadeViews;
                     uint32_t preserveDetailMask=0;
+                    // カスケードごとに、視錐台・LOD・Hi-Z を設定したビュー入力を作る。
                     for (uint32_t i=0;i<cascadeCount;++i) {
                         auto& light=state.views[cascadeIndices[i]];
                         cascadeViews[i]=gpuView;
@@ -257,17 +273,18 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
                         if (useHiZ) {
                             instancing::InstanceGpuCuller::BindShadowHiZ(cascadeViews[i],light.input,*compute);
                         }
-                        // The grouped kernel reads the shared cell budget from view zero and masks out near tiles itself.
+                        // まとめて処理するシェーダーは、区画あたりの予算を最初のビュー (0 番) から読み、近いカスケードを自分で除く。
                         cascadeViews[i].vegetation[2] = gpuView.vegetation[2];
                         if (light.input.preserveVegetationDetail) {
                             preserveDetailMask|=1u<<i;
                         }
+                        // 各カスケードの結果の位置 (どの引数の並びを使うか) を記録する。
                         auto& set=light.sets.back();
                         set.receipt=commands.size();
                         set.selection={compute->uavBuffers[StructuredUavIndex(uav::CULL_VISIBLE)],compute->uavBuffers[StructuredUavIndex(uav::CULL_ARGUMENTS)],i*commonView.counts[2]};
                         set.firstGroupedCascade=i==0;
                     }
-                    // The directional variant reads one resident sphere and loops over the compacted light views.
+                    // 方向光用のシェーダーは、常駐の球を 1 度だけ読み、まとめたビューを順に処理する。詳細を保つカスケードの印と、カスケード数を、先頭のビュー入力に入れる。
                     cascadeViews[0].terrainDepth[2]=preserveDetailMask;
                     cascadeViews[0].terrainDepth[3]=cascadeCount;
                     ctx.resources.Update(compute->srvBuffers[srv::CULL_VIEW],cascadeViews.data(),cascadeCount*sizeof(InstanceView));
@@ -275,6 +292,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
                 }
             }
         }
+        // まとめて処理できなかったビュー (点光源など) は、ビューごとに GPU カリングを用意する。
         for (auto& light : state.views) {
             if (light.sets.empty() || light.sets.back().sourceIndex!=sourceIndex || light.sets.back().receipt!=SIZE_MAX) {
                 continue;
@@ -296,6 +314,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
             commands.push_back(std::move(*compute));
         }
     }
+    // 準備している間に、リソースやシーンやカメラの設定が変わっていたら、結果は古くて使えない。GPU カリングを取り消して、CPU で描く (cpuReplay)。
     if (!state.ResourcesCurrent(ctx.resources) || ctx.renderInputs.get()!=scene.get()
         || state.policy!=PreparedInstanceShadowBatch::State::CapturePolicy(ctx)) {
         state.cpuReplay=true;
@@ -307,6 +326,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
 void SubmitInstanceShadowBatchView(RenderPassContext& ctx,const PreparedInstanceShadowBatch& batch,size_t viewIndex,
     std::span<const uint8_t> receipts,ResourceHandle<ConstantBufferTag> lightFrame)
 {
+    // 準備したバッチのうち、1 つの影ビューぶんの描画を提出する関数。GPU カリングを起動できた配置元は、その結果で描き、できなかった配置元は、CPU で選んで描く。
     using namespace instancing;
     if (!batch.m_state || !batch.m_state->ResourcesCurrent(ctx.resources) || viewIndex>=batch.m_state->views.size()) {
         return;
@@ -315,6 +335,7 @@ void SubmitInstanceShadowBatchView(RenderPassContext& ctx,const PreparedInstance
     const auto& view=state.views[viewIndex];
     auto plan = instancing::InstancePassPlan::Shadow(view.input.frustum, lightFrame);
     plan.shadowView = &view.input;
+    // バッチを使えない (取り消された、またはシーンや設定が変わった) ときは、GPU カリングなしで、通常のパス実行で描く。
     if (state.cpuReplay || ctx.renderInputs.get()!=state.scene.get()
         || state.policy!=PreparedInstanceShadowBatch::State::CapturePolicy(ctx)) {
         plan.enableGpu = false;
@@ -322,6 +343,7 @@ void SubmitInstanceShadowBatchView(RenderPassContext& ctx,const PreparedInstance
         return;
     }
     const instancing::InstanceSetSubmitter submitter(ctx, *state.cache, plan, view.input.frustum, false);
+    // このビューに見える配置元を 1 つずつ描く。
     for (const auto& work : view.sets) {
         if (!state.ResourcesCurrent(ctx.resources)) {
             return;

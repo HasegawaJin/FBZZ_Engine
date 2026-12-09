@@ -15,6 +15,7 @@ namespace fbzz::renderer::particle_draw {
 
 void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, RenderPassContext& ctx)
 {
+    // 粒子の描画命令へ、ライティングに必要なものを割り当てる関数。ライトの定数、six-way ライティング (6 方向の照明をテクスチャで持つ方式) のテクスチャ、IBL、フロクセル霧、点光源とその影を束縛する。
     auto& h = ctx.handles;
     auto& resources = ctx.resources;
     dc.constantBuffers[cb::LIGHT] = h.lightCB;
@@ -31,9 +32,11 @@ void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, Rend
             dc.textures[srv::FROXEL_FOG] = h.froxelIntegrated;
         }
     }
+    // 点光源のライティングを使わない材質は、ここで終わる。
     if (!emitter.runtime.material.punctualLighting) {
         return;
     }
+    // クラスタライト方式のときは、クラスタの定数と点光源の配列、(必要なら) クラスタごとのライト番号の表を渡す。
     if (ctx.Lighting().clusterLightMode != ClusterLightMode::Legacy) {
         dc.constantBuffers[cb::CLUSTER] = h.clusterCB;
         // t29
@@ -43,6 +46,7 @@ void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, Rend
             dc.psBuffers[PixelBufferIndex(srv::CLUSTER_INDICES)]   = h.clusterIndexBuffer;
         }
     }
+    // 点光源の影の定数と、影のテクスチャ、ライト Cookie のアトラスを渡す。
     if (h.punctualShadowCB.IsValid()) {
         dc.constantBuffers[cb::PUNCTUAL_SHADOW] = h.punctualShadowCB;
         dc.textures[srv::PUNCTUAL_SHADOW]        = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
@@ -52,6 +56,7 @@ void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, Rend
 
 ParticleViewDraws::Bindings ReadParticleBindings(const RenderParticleInput& emitter)
 {
+    // 粒子の描画に必要なバインディング (描画用の定数バッファー・テクスチャ・速度のテクスチャ) を、エミッターから取り出す。後続のパスが同じ内容で描き直せるよう、描画記録に残す形にする。
     return {emitter.runtime.renderCB, emitter.runtime.texture, emitter.runtime.motionVectorTexture};
 }
 
@@ -59,6 +64,7 @@ namespace {
 
 void BindParticleInputs(DrawCall& draw, const ParticleViewDraws::Bindings& bindings, const RenderPassHandles& handles)
 {
+    // 全粒子の描画に共通する束縛 (カメラ定数・粒子の描画定数・テクスチャ) を割り当てる。
     draw.constantBuffers[cb::CAMERA] = handles.frameCB;
     draw.constantBuffers[kParticleConstantSlot] = bindings.renderCB;
     draw.textures[srv::ALBEDO] = bindings.texture;
@@ -69,6 +75,8 @@ void BindParticleInputs(DrawCall& draw, const ParticleViewDraws::Bindings& bindi
 DrawCall MakeParticleBillboardDraw(const ParticleViewDraws::Billboard& record, const RenderPassHandles& handles,
     ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> pipelineState)
 {
+    // CPU 粒子の板の描画命令を作る。インスタンスならインスタンスのバッファー、頂点なら頂点バッファーを使う。
+    // インデックスバッファーは全粒子で共通で、板 1 枚につき 6 個のインデックス (三角形 2 つ) で描く。
     DrawCall draw;
     if (record.instances.IsValid()) {
         draw.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)] = record.instances;
@@ -86,6 +94,8 @@ DrawCall MakeParticleBillboardDraw(const ParticleViewDraws::Billboard& record, c
 DrawCall MakeGpuParticleBillboardDraw(const ParticleViewDraws::Gpu& record, const RenderPassHandles& handles,
     ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> pipelineState)
 {
+    // GPU 粒子の描画命令を作る。頂点バッファーは使わず、粒子のバッファーとソート結果のバッファーをシェーダーが直接読み、頂点番号から板の角を割り出す。
+    // 頂点数は 粒子数 x 6。
     DrawCall draw;
     draw.shader = shader;
     draw.pipelineState = pipelineState;
@@ -99,6 +109,7 @@ DrawCall MakeGpuParticleBillboardDraw(const ParticleViewDraws::Gpu& record, cons
 void BindParticleColorInputs(DrawCall& draw, const RenderParticleInput& emitter,
     ResourceHandle<TextureTag> sceneColor, RenderPassContext& context)
 {
+    // 色を描くパス専用の束縛を足す。材質の定数、影、屈折用の法線、画面の色 (HDR の退避)、速度、深度、影のテクスチャを渡し、ライティングも束縛する。
     const auto& runtime = emitter.runtime;
     auto& resources = context.resources;
     draw.constantBuffers[cb::MATERIAL] = runtime.materialParamsCB;
@@ -113,6 +124,7 @@ void BindParticleColorInputs(DrawCall& draw, const RenderParticleInput& emitter,
 
 bool HasCurrentParticleDraws(const RenderPassContext& ctx)
 {
+    // ブラックボードの粒子描画記録が、今のシーン・フレーム・リソースの世代のものかを調べる。古い記録を使わないための確認。
     const auto& draws = ctx.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS);
     return ctx.renderInputs && draws.snapshot.lock() == ctx.renderInputs
         && draws.frame == ctx.resources.Lifetime().FrameStamp()
@@ -128,6 +140,7 @@ renderer::ResourceHandle<renderer::PipelineStateTag> SelectParticlePSO(
     renderer::ResourceHandle<renderer::PipelineStateTag> alphaPSO,
     renderer::ResourceHandle<renderer::PipelineStateTag> premultipliedPSO)
 {
+    // 屈折 (背景を歪める) する材質は、背景の色を差し替えるので、加算では絵が破綻する。そのためアルファブレンドにする。それ以外は、材質のブレンド方式に従う。CPU と GPU の描画経路で同じ判定を使うため、この関数にまとめている。
     if (emitter.runtime.material.distortion) {
         return alphaPSO;
     }
@@ -144,6 +157,7 @@ renderer::ResourceHandle<renderer::PipelineStateTag> SelectParticlePSO(
 
 ResourceHandle<TextureTag> CaptureParticleSceneColor(RenderPassContext& context)
 {
+    // 屈折する粒子のために、今までに描いた HDR の色を別のテクスチャへコピーする関数。粒子が背景を歪めて見せる際に、同じテクスチャを読みながら書くことはできないためコピーが要る。
     auto& handles = context.handles;
     if (!handles.particleSceneColorRT) {
         return {};
@@ -154,6 +168,7 @@ ResourceHandle<TextureTag> CaptureParticleSceneColor(RenderPassContext& context)
     if (!resources.Get(shader)) {
         shader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
     }
+    // コピー先のレンダーターゲットを、画面と同じ大きさで用意する。
     (void)target.Ensure(resources, context.width, context.height, 1);
     if (!target.IsValid() || !shader.IsValid()) {
         return {};
@@ -161,6 +176,7 @@ ResourceHandle<TextureTag> CaptureParticleSceneColor(RenderPassContext& context)
 
     const auto hdrTarget = context.Res().Target(resname::HDR);
     context.commands.SetRenderTarget(target, resources);
+    // 全画面三角形 (頂点 3 つ) でコピーする。コピー後は描画先を HDR に戻す。
     DrawCall copy;
     copy.shader = shader;
     copy.pipelineState = handles.postprocPSO;
@@ -174,6 +190,7 @@ ResourceHandle<TextureTag> CaptureParticleSceneColor(RenderPassContext& context)
 
 void RecaptureDistortionSource(const RenderParticleInput& emitter, RenderPassContext& context, ParticlePassScratch& scratch)
 {
+    // 屈折する材質のときに、HDR のコピーを取り直す関数。全画面のコピーは重いので、回数の上限を 3 回にしている。
     // 屈折元は描画直前までの HDR。全画面コピーの回数を制限して描画負荷を抑える。
     constexpr int MAX_DISTORTION_RECAPTURES = 3;
     if (!emitter.runtime.material.distortion || scratch.recaptureCount >= MAX_DISTORTION_RECAPTURES) {
@@ -187,6 +204,7 @@ void RecaptureDistortionSource(const RenderParticleInput& emitter, RenderPassCon
 /// @note 粒子の屈折元・反応マスク・重なり計数の描画先は、初回フレームでは Execute の中で初めて作られる。
 PipelineTargetLayout DefaultColorTargetLayout()
 {
+    // 粒子の屈折元・反応マスク・重なり計数の描画先と同じ構成 (既定の色形式、深度付き、色 1 枚) を返す。これらの描画先は最初のフレームでは Execute の中で作られるので、PSO の事前要求では構成だけを値で渡す。
     return PipelineTargetLayout::FromDesc(RenderTargetDesc{});
 }
 

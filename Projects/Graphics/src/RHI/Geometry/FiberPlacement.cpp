@@ -12,16 +12,20 @@
 
 namespace fbzz::renderer {
 namespace {
+// 4x4 行列で、位置 (w=1: 平行移動も効く) を変換する。
 math::Vector3 Point(const math::Matrix4& m, const math::Vector3& p)
 {
     const auto v = m * math::Vector4{p.x,p.y,p.z,1};
     return {v.x,v.y,v.z};
 }
+// 4x4 行列で、方向 (w=0: 平行移動は効かない) を変換する。
 math::Vector3 Vector(const math::Matrix4& m, const math::Vector3& p)
 {
     const auto v = m * math::Vector4{p.x,p.y,p.z,0};
     return {v.x,v.y,v.z};
 }
+// 行列が、正常なアフィン変換 (回転・拡大縮小・平行移動の組み合わせ) かを返す。
+// 要素がすべて有限で、最下行が (0,0,0,1) で、3 軸が作る体積 (行列式) が 0 でない (空間が潰れていない) ことを確かめる。
 bool Affine(const math::Matrix4& m)
 {
     for (const auto& row : m.m) {
@@ -37,29 +41,35 @@ bool Affine(const math::Matrix4& m)
     return m.m[3][0] == 0 && m.m[3][1] == 0 && m.m[3][2] == 0 && m.m[3][3] == 1
         && std::abs(math::Vector3::Dot(x, math::Vector3::Cross(y,z))) > 1.0e-12f;
 }
+// 64 ビットの数をかき混ぜる (SplitMix64 という乱数生成で使われる混合)。入力が少し違うだけで、出力が大きく変わる。毛の位置を決める乱数と、設定のハッシュに使う。
 uint64_t Mix(uint64_t x)
 {
     x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull;
     x = (x ^ (x >> 27)) * 0x94d049bb133111ebull;
     return x ^ (x >> 31);
 }
+// ハッシュ値に、数 1 つを混ぜ込む。
 void Hash(uint64_t& hash, uint64_t value)
 {
     hash = Mix(hash ^ Mix(value + 0x9e3779b97f4a7c15ull));
 }
+// 小数のビット列をそのままハッシュへ混ぜる。見た目が同じでもビットが違えば別の設定として扱う。
 void HashFloat(uint64_t& hash, float value)
 {
     Hash(hash, std::bit_cast<uint32_t>(value));
 }
+// key と lane (用途の番号) から、0 以上 1 未満の乱数を決定的に作る。同じ入力なら必ず同じ値になるので、再生成しても毛の位置が変わらない。上位 24 ビットを使う (float の精度に合わせる)。
 float Random(uint64_t key, uint32_t lane)
 {
     return static_cast<float>(Mix(key + static_cast<uint64_t>(lane) * 0x9e3779b97f4a7c15ull) >> 40) / 16777216.0f;
 }
+// セルのペイント値 (密度・長さ) を返す。ペイントされていないセルは既定値。
 FiberPaintValue Value(const FiberPaintData& paint, uint64_t key)
 {
     const auto it = paint.cells.find(key);
     return it == paint.cells.end() ? paint.defaults : it->second;
 }
+// 密度と長さが、有限で 0〜1 の範囲か。
 bool ValidValue(const FiberPaintValue& value)
 {
     return std::isfinite(value.density) && value.density >= 0 && value.density <= 1
@@ -67,9 +77,12 @@ bool ValidValue(const FiberPaintValue& value)
 }
 /// @note 格子は材質 UV を使わない。長辺が非常に大きい面でも最大 512 分割に限定する。
 template<typename Visitor>
+// メッシュの各三角形を、格子状の小さな三角形・平行四辺形のタイル (ペイントの 1 マス) に分けて、1 つずつ visitor に渡す。
+// タイルの数は三角形の最長辺 / cellSize で決まる。world と stroke があれば、ブラシが届く範囲のタイルだけに絞る。数が上限を超えたら false。
 bool VisitTiles(const Mesh& mesh, float cellSize, Visitor&& visitor,
                 const math::Matrix4* world = nullptr, const FiberPaintStroke* stroke = nullptr)
 {
+    // 三角形ごとに、頂点 a を原点とした 2 辺 (ab, ac) を軸にして分割する。面積がほぼ 0 の三角形は飛ばす。
     uint64_t tiles = 0;
     for (size_t index = 0; index < mesh.cpuIndices.size(); index += 3) {
         const auto& a = mesh.cpuVertices[mesh.cpuIndices[index]];
@@ -86,6 +99,8 @@ bool VisitTiles(const Mesh& mesh, float cellSize, Visitor&& visitor,
         const auto normal = cross.Normalized();
         int firstU = 0, lastU = divisions-1, firstV = 0, lastV = divisions-1;
         if (world && stroke) {
+            // ブラシの範囲を、三角形の 2 辺を軸にした座標 (重心座標に近い値) に直し、ブラシが触れうるタイルの範囲 (firstU〜lastU など) だけを調べる。
+            // ワールド空間で円を測るため、軸の長さと角度 (uu, uv, vv) を使って座標を求める。
             const auto wa = Point(*world,a.position), u = Vector(*world,ab), v = Vector(*world,ac);
             const float uu = math::Vector3::Dot(u,u), uv = math::Vector3::Dot(u,v), vv = math::Vector3::Dot(v,v);
             const float determinant = uu*vv-uv*uv;
@@ -107,6 +122,7 @@ bool VisitTiles(const Mesh& mesh, float cellSize, Visitor&& visitor,
             firstV = std::max(0, bound(std::min(p.y, q.y) - rv));
             lastV = std::min(divisions - 1, bound(std::max(p.y, q.y) + rv));
         }
+        // u+v が分割数未満のタイルは上向きの平行四辺形、ちょうど分割数 - 1 の列は三角形 (half)。タイルに一意なキー (三角形番号・u・v) を付けて渡す。
         for (int u = firstU; u <= lastU; ++u) {
             for (int v = firstV; v <= lastV && u+v < divisions; ++v) {
                 if (++tiles > FIBER_MAX_PAINT_CELLS) {
@@ -132,10 +148,12 @@ bool VisitTiles(const Mesh& mesh, float cellSize, Visitor&& visitor,
     }
     return true;
 }
+// タイルの中心を返す。三角形のタイル (half) は重心 (1/3)、平行四辺形は中心 (1/2)。
 math::Vector3 TileCenter(const FiberPlacementTile& tile)
 {
     return tile.origin + (tile.edgeU+tile.edgeV)*(tile.half ? 1.0f/3.0f : 0.5f);
 }
+// 点 p から線分 ab までの最短距離。ブラシの軌跡 (線分) と各タイルの距離に使う。t は線分上の最も近い位置の割合 (0〜1)。
 float SegmentDistance(const math::Vector3& p, const math::Vector3& a, const math::Vector3& b)
 {
     const auto ab = b-a;
@@ -143,6 +161,7 @@ float SegmentDistance(const math::Vector3& p, const math::Vector3& a, const math
     const float t = length > 1.0e-12f ? std::clamp(math::Vector3::Dot(p-a,ab)/length,0.0f,1.0f) : 0;
     return (p-(a+ab*t)).Length();
 }
+// 生成設定のハッシュ (署名)。変わったチャンクだけを作り直すための目印。
 uint64_t OptionsSignature(const FiberPlacementOptions& options)
 {
     uint64_t hash = 1;
@@ -159,10 +178,13 @@ uint64_t OptionsSignature(const FiberPlacementOptions& options)
     }
     return hash;
 }
+// チャンク (空間の区画) 1 つぶんの毛の根元を生成する。タイルごとに、ペイント値・傾斜・面積から本数を決め、乱数で位置・向き・長さを決める。
+// 本数の上限を超えたら false。
 bool GenerateChunk(FiberPlacementChunk& chunk, const FiberPaintData& paint,
                    const FiberPlacementOptions& options, uint64_t content)
 {
     std::vector<FiberBladeRoot> roots;
+    // 法線をワールド空間へ変換するための行列 (逆転置行列: 非一様なスケールでも向きが歪まないようにする)。傾斜の上限は、法線の Y 成分 (上向きの度合い) と cos で比べる。
     const auto normalMatrix = math::Matrix4::InverseTransposeAffine(options.world);
     const float slope = std::cos(options.maxSlope*0.017453292519943295f);
     for (const auto& tile : chunk.tiles) {
@@ -174,22 +196,27 @@ bool GenerateChunk(FiberPlacementChunk& chunk, const FiberPaintData& paint,
             continue;
         }
         const auto uWorld = Vector(options.world,tile.edgeU), vWorld = Vector(options.world,tile.edgeV);
+        // このタイルの期待本数 = ワールド上の面積 x 密度。三角形のタイルは面積が半分。
         const double expected = static_cast<double>(math::Vector3::Cross(uWorld,vWorld).Length())
             * (tile.half ? 0.5 : 1.0) * options.density;
         if (!std::isfinite(expected) || expected > FIBER_MAX_PLACEMENT_BLADES) {
             return false;
         }
         const uint64_t tileSeed = Mix(tile.key ^ (static_cast<uint64_t>(options.seed)<<32));
+        // 期待本数の整数部は必ず作り、小数部は乱数で 1 本足すか決める (平均が期待本数に一致する)。
         const uint32_t count = static_cast<uint32_t>(expected) + (Random(tileSeed,0) < expected-std::floor(expected) ? 1u : 0u);
+        // 毛の向きの基準となる、法線と直角な 2 軸を作る。法線が真上に近いときは補助軸を X にして外積が潰れるのを避ける。
         const auto axis = std::abs(tile.normal.y) < 0.9f ? math::Vector3{0,1,0} : math::Vector3{1,0,0};
         const auto tangent = math::Vector3::Cross(tile.normal,axis).Normalized();
         const auto bitangent = math::Vector3::Cross(tile.normal,tangent);
+        // 1 本ずつ、乱数で採用・位置・高さ・順位・向きを決める。密度のペイント値が低いほど採用されにくい。
         for (uint32_t i = 0; i < count; ++i) {
             const uint64_t key = Mix(tileSeed ^ (static_cast<uint64_t>(i)+1)*0x9e3779b97f4a7c15ull);
             if (Random(key,1) >= value.density) {
                 continue;
             }
             float u = Random(key,2), v = Random(key,3);
+            // 三角形のタイルでは、平行四辺形の中で選んだ点が三角形の外なら、反対側へ折り返して三角形の中に入れる。
             if (tile.half && u + v > 1) {
                 u = 1 - u;
                 v = 1 - v;
@@ -203,6 +230,7 @@ bool GenerateChunk(FiberPlacementChunk& chunk, const FiberPaintData& paint,
             root.m_u = uv.x;
             root.m_v = uv.y;
             const float angle = Random(key,6)*6.283185307179586f;
+            // 毛は 2 枚の帯 (リボン) を 90 度ずらして十字にする。幅は、ワールドでの長さが width になるよう補正する。
             for (uint32_t ribbon = 0; ribbon < 2; ++ribbon) {
                 const float turn = angle + static_cast<float>(ribbon)*1.570796326794897f;
                 const auto side = tangent*std::cos(turn)+bitangent*std::sin(turn);
@@ -217,6 +245,7 @@ bool GenerateChunk(FiberPlacementChunk& chunk, const FiberPaintData& paint,
     }
     // 先頭から減らす既存 LOD が特定のセルを丸ごと消さないよう、独立した決定的順位で混ぜる。
     std::stable_sort(roots.begin(), roots.end(), [](const auto& a, const auto& b) { return a.m_rank < b.m_rank; });
+    // チャンクの中心と半径 (カリングに使う球) を、毛の根元の箱から求める。
     chunk.center = {};
     chunk.radius = 0;
     if (!roots.empty()) {
@@ -239,6 +268,7 @@ bool GenerateChunk(FiberPlacementChunk& chunk, const FiberPaintData& paint,
 }
 } // namespace
 
+// メッシュの形 (頂点位置とインデックス) のハッシュを返す。ペイントデータが、どのメッシュ用かを確かめる目印。スキニング・不正なメッシュは 0。
 uint64_t FiberMeshSignature(const Mesh& mesh)
 {
     if (mesh.isSkinned || mesh.cpuVertices.empty() || mesh.cpuIndices.empty() || mesh.cpuIndices.size()%3 != 0
@@ -264,6 +294,7 @@ uint64_t FiberMeshSignature(const Mesh& mesh)
     }
     return hash == 0 ? 1 : hash;
 }
+// ペイントデータが正しいか確かめる。メッシュの署名・セルの大きさ・既定値が正しく、セルのキー (三角形番号・u・v) が範囲内であること。
 bool ValidateFiberPaintData(const FiberPaintData& data)
 {
     if (data.meshSignature == 0 || !std::isfinite(data.cellSize) || data.cellSize < 0.0001f || data.cellSize > 16
@@ -277,6 +308,7 @@ bool ValidateFiberPaintData(const FiberPaintData& data)
     }
     return true;
 }
+// メッシュから新しいペイントデータを作る。全体を既定の密度で埋めた状態で、タイルの数が上限以内かも確かめる。
 bool CreateFiberPaintData(const Mesh& mesh, float cellSize, float density, FiberPaintData& out)
 {
     FiberPaintData result;
@@ -289,6 +321,8 @@ bool CreateFiberPaintData(const Mesh& mesh, float cellSize, float density, Fiber
     out = std::move(result);
     return true;
 }
+// ペイントデータと設定から、毛の配置のキャッシュを更新する。ペイントや設定が変わったチャンクだけを作り直す。
+// 途中で失敗しても、呼び出し元の配置 (cache) は壊さない。
 bool UpdateFiberPlacement(const Mesh& mesh, const FiberPaintData& paint, const FiberPlacementOptions& options, FiberPlacementCache& cache)
 {
     // ペイント済みの重心座標を元の三角形に対応付けられることを確かめる。
@@ -320,6 +354,7 @@ bool UpdateFiberPlacement(const Mesh& mesh, const FiberPaintData& paint, const F
         return false;
     }
 
+    // チャンクへの分け方 (レイアウト) の署名。メッシュ・セルの大きさ・チャンクの大きさ・UV で決まり、変わったらチャンクを組み直す。
     uint64_t layout = paint.meshSignature;
     HashFloat(layout, paint.cellSize);
     HashFloat(layout, options.chunkSize);
@@ -336,6 +371,7 @@ bool UpdateFiberPlacement(const Mesh& mesh, const FiberPaintData& paint, const F
     const bool rebuild = cache.layoutSignature != layout;
     auto* working = rebuild ? &replacement : &cache;
     if (rebuild) {
+        // タイルの中心が入る区画 (チャンクの大きさで割った整数座標) ごとに、タイルをまとめる。
         std::map<std::array<int,3>,size_t> lookup;
         if (!VisitTiles(mesh,paint.cellSize,[&](const auto& tile) {
             const auto center = TileCenter(tile);
@@ -362,6 +398,7 @@ bool UpdateFiberPlacement(const Mesh& mesh, const FiberPaintData& paint, const F
         replacement.layoutSignature = layout;
     }
     // ペイント値か生成設定が変わったチャンクを再生成し、全体の本数を数える。
+    // チャンクごとに内容の署名 (設定 + 各タイルのペイント値) を計算し、前回と違うか、まだ作っていないものだけを再生成する。
     const uint64_t settings = OptionsSignature(options);
     std::vector<std::pair<size_t,FiberPlacementChunk>> changes;
     uint64_t total = 0;
@@ -404,6 +441,8 @@ bool UpdateFiberPlacement(const Mesh& mesh, const FiberPaintData& paint, const F
     }
     return true;
 }
+// ブラシを表面に塗る。ブラシの軌跡 (from → to) の半径内のタイルの密度か長さを、モードに応じて target へ近づけ、変わったタイル数を changed に入れる。
+// すべて成功してから反映するので、失敗時はデータが変わらない。
 bool PaintFiberSurface(const Mesh& mesh, const math::Matrix4& world, const FiberPaintStroke& stroke,
                        FiberPaintData& data, uint32_t& changed,
                        const std::function<bool(const math::Vector3&,uint32_t)>& visible)
@@ -417,6 +456,7 @@ bool PaintFiberSurface(const Mesh& mesh, const math::Matrix4& world, const Fiber
         return false;
     }
 
+    // ブラシの寸法・重み・傾斜の上限・モードが、正しい範囲かを順に確かめる。
     const bool validBrushVolume = math::IsFinite(stroke.from) && math::IsFinite(stroke.to)
         && std::isfinite(stroke.radius) && stroke.radius > 0 && stroke.radius <= 128;
     if (!validBrushVolume) {
@@ -437,6 +477,7 @@ bool PaintFiberSurface(const Mesh& mesh, const math::Matrix4& world, const Fiber
     }
 
     // ブラシと交差する可視セルの更新を集めてから、保存するセル数を確認する。
+    // ブラシに触れるタイルを集める。距離・傾斜・見えているか (visible: 隠れた面を塗らないための判定) を満たすものだけを対象にする。
     const auto normalMatrix = math::Matrix4::InverseTransposeAffine(world);
     const float slope = std::cos(stroke.maxSlope*0.017453292519943295f);
     std::vector<std::pair<uint64_t,FiberPaintValue>> changes;
@@ -446,9 +487,12 @@ bool PaintFiberSurface(const Mesh& mesh, const math::Matrix4& world, const Fiber
         if (distance >= stroke.radius || Vector(normalMatrix,tile.normal).Normalized().y < slope || (visible && !visible(center,tile.triangle))) {
             return true;
         }
+        // ブラシの縁をなめらかにする重み。中心で 1、縁 (softness の範囲) で 0 に近づく。
         const float weight = stroke.softness > 0 ? std::clamp((1-distance/stroke.radius)/stroke.softness,0.0f,1.0f) : 1;
         auto value = Value(data,tile.key);
         const auto before = value;
+        // なめらかモード: 隣のタイル 4 つと自分の平均へ、重みの分だけ近づける。
+        // それ以外: 密度か長さを target へ近づける。増やすときは大きい方を、減らすときは小さい方を採るので、重ね塗りしても行き過ぎない。
         if (stroke.mode == FiberPaintMode::SMOOTH) {
             float density = value.density, length = value.length;
             int count = 1;
@@ -477,6 +521,7 @@ bool PaintFiberSurface(const Mesh& mesh, const math::Matrix4& world, const Fiber
     },&world,&stroke)) {
         return false;
     }
+    // 保存するセルの数を数える。既定値と同じになったセルは削除し、既定値と違うセルは新しく保存するので、上限を超えないか先に確かめる。
     size_t size = data.cells.size();
     for (const auto& [key,value] : changes) {
         const bool present = data.cells.contains(key);
@@ -500,6 +545,8 @@ bool PaintFiberSurface(const Mesh& mesh, const math::Matrix4& world, const Fiber
     changed = static_cast<uint32_t>(changes.size());
     return true;
 }
+// 光線 (origin から direction) が最初に当たる三角形を探し、距離と三角形番号を返す。ブラシを当てる位置を求めるのに使う。
+// distance には入力時点の最大距離を渡し、それより近い交点だけを採る。
 bool RaycastFiberSurface(const Mesh& mesh, const math::Matrix4& world, const math::Vector3& origin,
                          const math::Vector3& direction, float& distance, uint32_t& triangle)
 {

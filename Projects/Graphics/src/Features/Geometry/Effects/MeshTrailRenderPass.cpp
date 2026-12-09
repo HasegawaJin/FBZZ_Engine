@@ -13,16 +13,19 @@ namespace fbzz::renderer {
 
 std::string_view MeshTrailRenderPass::Name() const
 {
+    // パスの名前。レンダーグラフとプロファイラーの表示に使われる。
     return "MeshTrail";
 }
 
 void MeshTrailRenderPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
+    // メッシュの残像 (動く物体の軌跡のコピー) は HDR バッファーへ重ねて描く。
     builder.ReadWrite(resname::HDR).SetAutoTarget(resname::HDR);
 }
 
 void MeshTrailRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
+    // 残像に使う PSO を、描画前に作らせる。
     if (!ctx.renderInputs || ctx.renderInputs->View().meshTrails.empty()) {
         return;
     }
@@ -44,6 +47,7 @@ void MeshTrailRenderPass::RequestPipelines(PipelineRequestSink& sink, const Rend
 
 void MeshTrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
 {
+    // メッシュの残像を 1 つずつ HDR バッファーへ描くパス。
     auto& resources = ctx.resources;
     const auto& handles = ctx.handles;
     if (!ctx.renderInputs) {

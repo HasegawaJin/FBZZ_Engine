@@ -3,10 +3,10 @@
 /// @author  Hasegawa Jin
 /// @date    2026-05-28
 /// @note 呼び出しタイミングの分離について:
-/// @note GetImTextureID は DX11 の SRV バインド状態を変化させる可能性があるため、
-/// @note GPU レンダリング中 (RenderSystem 内) から直接呼ぶと DrawIndexed でクラッシュする。
+/// @note DX12 の GetImTextureID は、開いているフレームのコマンドリストへ「読み取り状態への遷移バリア」を記録し、ImGui 用ヒープへディスクリプターをコピーする。
+/// @note 描画パスの記録中に呼ぶと、そのパスが書き込み中の RT の状態を変えてしまう。
 /// @note そのため RenderSystem では UpdateSnapshot() でハンドルだけ保存し、
-/// @note GPU レンダリング完了後の ImGui フレーム内で DrawIfEnabled() を呼ぶ 2 ステップ構成にしている。
+/// @note 描画の記録が終わった後の ImGui フレーム内で DrawIfEnabled() を呼ぶ 2 ステップ構成にしている。
 #include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
 #include <bit>
 #include <cmath>
@@ -32,6 +32,7 @@ namespace fbzz::renderer {
 
 namespace {
 
+// 描画デバッグオーバーレイが表示するデータの保管場所 (最新の統計と、表示するかどうか)。
 struct StoredState {
     RenderDebugOverlay::Snapshot snap;  ///< 最新の統計スナップショット。
     bool enabled = false;  ///< オーバーレイを表示するか。
@@ -40,17 +41,21 @@ StoredState s_state;
 
 } // namespace (closed after Draw impl)
 
+// 描画側が、最新の統計と表示の有無を保存する。描画中に呼ばれ、画面への実際の描画は DrawIfEnabled が後で行う。
 void RenderDebugOverlay::UpdateSnapshot(const Snapshot& snapshot, bool enabled)
 {
     s_state.snap    = snapshot;
     s_state.enabled = enabled;
 }
 
+// 最後に保存された統計を返す。
 const RenderDebugOverlay::Snapshot& RenderDebugOverlay::GetLastSnapshot()
 {
     return s_state.snap;
 }
 
+// 表示が有効なら、保存された統計をウィンドウとして描く。ImGui のフレームの中で呼ぶ。無効なら何もしない。
+// デバッグウィンドウを描く。上段に HDR・LDR・GBuffer のサムネイル、下段にパスごとの CPU / GPU 時間の棒グラフを並べる。
 void RenderDebugOverlay::DrawIfEnabled(IImGuiRenderer& imguiRenderer, ResourceManager& resources)
 {
     if (!s_state.enabled) {
@@ -62,6 +67,7 @@ void RenderDebugOverlay::DrawIfEnabled(IImGuiRenderer& imguiRenderer, ResourceMa
 namespace {
 
 /// @note サムネイルの幅 (px)。高さはスクリーンのアスペクト比から算出する。
+// 以下の 3 つはウィンドウ内の寸法 (ピクセル)。サムネイルの幅、棒グラフの最大幅、棒の高さ。
 constexpr float THUMB_W = 200.0f;
 
 /// @note タイミングバーチャートの最大幅 (px)。最長パスがこの幅になるよう正規化する。
@@ -72,6 +78,7 @@ constexpr float BAR_H = 12.0f;
 
 /// @note ImTextureID へ変換するヘルパー。GetImTextureID が返す void* を ImGui が要求する型に合わせる。
 /// @note reinterpret_cast を uintptr_t 経由で行うことで、ポインタ幅の差異を吸収する。
+// 描画器が返す void* のテクスチャ ID を、ImGui が受け取る型へ変換する。
 ImTextureID ToImTexID(void* ptr)
 {
     // ImTextureID はこのプロジェクトでは整数型として定義されているため static_cast を使う。
@@ -85,13 +92,14 @@ void RenderDebugOverlay::Draw(IImGuiRenderer& imguiRenderer, ResourceManager& re
                               const Snapshot& snapshot)
 {
     // アスペクト比を元に高さを決める。解像度が未設定なら 16:9 をフォールバックとする。
+    // サムネイルの高さを、画面の縦横比から決める。
     const float thumbH = (snapshot.width > 0 && snapshot.height > 0)
         ? THUMB_W * (static_cast<float>(snapshot.height) / static_cast<float>(snapshot.width))
         : THUMB_W * 9.0f / 16.0f;
 
-    // GetImTextureID は DX11 の SRV バインド状態を変化させる可能性があるため、
-    // ループを 2 回回すと SRV が交互に切り替わり表示がちらつく。
-    // 1 回だけ呼んで ImTextureID をキャッシュしてから ImGui に渡す。
+    // GetImTextureID は呼ぶたびに遷移バリアの記録とディスクリプターの引き当てを行うため、
+    // 表示ループの中で繰り返し呼ばず、1 回だけ呼んで ImTextureID を控えてから ImGui に渡す。
+    // テクスチャ ID の取得は 1 回だけにして、結果を配列に溜めてから描く。
     struct ResolvedSlot {
         const char* label;  ///< 表示ラベル。
         ImTextureID texID = 0;  ///< ImGui のテクスチャ ID。
@@ -99,6 +107,7 @@ void RenderDebugOverlay::Draw(IImGuiRenderer& imguiRenderer, ResourceManager& re
     ResolvedSlot resolved[3];
     int validSlotCount = 0;
 
+    // 描画先が有効で、ImGui 用のテクスチャ ID が取れたときだけ、表示する枠として追加する。
     auto tryResolve = [&](const char* label, const ResourceHandle<RenderTargetTag>& rt) {
         if (!rt.IsValid()) {
             return;
@@ -113,6 +122,7 @@ void RenderDebugOverlay::Draw(IImGuiRenderer& imguiRenderer, ResourceManager& re
     tryResolve("LDR",     snapshot.ldrRT);
     tryResolve("GBuffer", snapshot.gbufferRT);
 
+    // ウィンドウの初期サイズを、サムネイルの数と棒グラフの行数から求める。以降はユーザーが変えられる (初回だけ設定)。
     const float timingH = snapshot.passTimings.empty()
         ? 0.0f
         : static_cast<float>(snapshot.passTimings.size()) * (BAR_H + 4.0f) + 30.0f;
@@ -121,11 +131,13 @@ void RenderDebugOverlay::Draw(IImGuiRenderer& imguiRenderer, ResourceManager& re
         : 300.0f;
     const float initH = thumbH + 36.0f + timingH;
 
+    // ウィンドウの大きさと背景の透け具合を決めて、ウィンドウを開く。
     ImGui::SetNextWindowSize({ initW, initH }, ImGuiCond_Once);
     ImGui::SetNextWindowBgAlpha(0.90f);
     ImGui::Begin("Render Debug##passvwr", nullptr, ImGuiWindowFlags_NoScrollbar);
 
     // 上段: RT サムネイルタイル
+    // 上段: 取得できたサムネイルを横に並べる。無ければ代わりに文言を出す。
     if (validSlotCount > 0) {
         for (int i = 0; i < validSlotCount; ++i) {
             if (i > 0) {
@@ -165,6 +177,7 @@ void RenderDebugOverlay::Draw(IImGuiRenderer& imguiRenderer, ResourceManager& re
         ImGui::Spacing();
 
         // GPU 時間を名前引きできるよう map に変換する。
+        // GPU 時間は名前が 1 つだけのパスに限り、名前から引ける表にする (同名が複数あると、どれの時間か決められない)。
         std::unordered_map<std::string, double> gpuMap;
         std::unordered_map<std::string, int> gpuNameCount;
         for (const auto& [name, ms] : snapshot.gpuPassTimings) {
@@ -177,6 +190,7 @@ void RenderDebugOverlay::Draw(IImGuiRenderer& imguiRenderer, ResourceManager& re
         }
 
         // 最長パスを 1.0 として正規化する。
+        // 棒の長さを揃えるため、一番長い CPU 時間を基準 (1.0) にする。すべて 0 以下なら 1 にして 0 での割り算を避ける。
         double maxMs = 0.0;
         for (const auto& [name, ms] : snapshot.passTimings) {
             maxMs = std::max(maxMs, ms);
@@ -191,6 +205,7 @@ void RenderDebugOverlay::Draw(IImGuiRenderer& imguiRenderer, ResourceManager& re
             ++nameCount[name];
         }
 
+        // パスごとに 1 行ずつ、CPU 時間の棒と数値を描く。同名のパスが複数あれば、赤い棒と [DUP] で目立たせる。
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         for (const auto& [name, ms] : snapshot.passTimings) {
             const bool isDup = nameCount[name] > 1;

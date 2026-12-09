@@ -9,51 +9,60 @@ namespace fbzz::renderer {
 
 const char* DescribeRenderPlanReason(RenderPlanReason reason)
 {
+    // 描画構成の判定理由 (RenderPlanReason) を、画面やログに出せる説明文へ変換する。
+    // 描画方式が希望どおりにならず Raster へ戻ったときや、描画を準備できなかったときに、利用者が原因を知るために使う。
+    // 呼ばれる時期: エディタの設定画面の表示や、レンダラーの初期化に失敗したときのログ。
     switch (reason) {
     case RenderPlanReason::NONE:
         return "";
     case RenderPlanReason::INVALID_REQUEST:
-        return "描画モードまたは Path のプロファイルが不正です";
+        return "The render mode or the Path profile is invalid.";
     case RenderPlanReason::NO_RAY_EFFECT_REQUESTED:
-        return "RT 効果が選択されていません";
+        return "No RT effect is selected.";
     case RenderPlanReason::INLINE_RAY_QUERY_UNAVAILABLE:
-        return "GPU が Inline RayQuery に対応していません";
+        return "The GPU does not support Inline RayQuery.";
     case RenderPlanReason::BINDLESS_UNAVAILABLE:
-        return "GPU が必要な Bindless 機能に対応していません";
+        return "The GPU does not support the required Bindless features.";
     case RenderPlanReason::RAY_SCENE_UNAVAILABLE:
-        return "レイトレーシング用のシーンを準備できていません";
+        return "The scene for ray tracing is not ready.";
     case RenderPlanReason::RAY_COVERAGE_INCOMPLETE:
-        return "必要な形状・材質・光源に未対応の表現があります";
+        return "Some required geometry, materials, or lights use unsupported representations.";
     case RenderPlanReason::RAY_PIPELINE_UNAVAILABLE:
-        return "要求された RT / Path の描画パスを準備できていません";
+        return "The render passes for the requested RT / Path mode are not ready.";
     case RenderPlanReason::RASTER_SURFACE_UNAVAILABLE:
-        return "Game Path に必要な Deferred の表面入力がありません";
+        return "The Deferred surface inputs required for Game Path are missing.";
     case RenderPlanReason::RASTER_PIPELINE_UNAVAILABLE:
-        return "Raster の描画経路を準備できていません";
+        return "The Raster render path is not ready.";
     case RenderPlanReason::REQUIRED_OUTPUT_UNAVAILABLE:
-        return "出力先を準備できていません";
+        return "The output target is not ready.";
     case RenderPlanReason::DEVELOPER_MODE_REQUIRED:
-        return "RT / Path Tracing の実験機能には DeveloperMode が必要です";
+        return "DeveloperMode is required for the experimental RT / Path Tracing features.";
     case RenderPlanReason::RENDER_MODE_EXTENSION_UNAVAILABLE:
-        return "この描画方式を担う拡張が登録されていません";
+        return "No extension that handles this render mode is registered.";
     }
-    return "不明な描画構成の診断です";
+    return "Unknown render plan diagnostic.";
 }
 
 ResolvedRenderPlan ResolveRenderPlan(
     const RenderSettings& settings, const RenderModeRequest& request,
     const RenderAvailability& availability, const IRenderModeResolver* resolver)
 {
+    // 利用者の描画方式の希望 (request) と、今の準備状況 (availability) から、実際に使う描画構成を決める。副作用は無く、同じ入力なら同じ結果になる。
+    // 方針: Raster は通常の経路だけで決め、Hybrid (ラスタとレイトレーシングの併用) と Path Tracing は拡張 (resolver) に任せる。誰も引き受けなければ Raster へ戻す。
+    // 呼ばれる時期: ビューの描画構成を準備するたび (PrepareViewRenderPlan から)。
     ResolvedRenderPlan plan;
     plan.requestedMode = request.mode;
     plan.pathProfile = request.pathProfile;
+    // 不透明物の描画方式 (Forward か Deferred か、必要なシェーダーが揃っているか) を決めて計画へ入れる。
     plan.rasterPlan = ResolveOpaqueRenderPlan(settings, availability.opaque);
     plan.clusteredLighting = settings.UsesClusteredLighting() && availability.clusteredLightingReady;
+    // 出力先が準備できていなければ、これ以上決められないので途中の計画のまま返す。
     if (!availability.outputsReady) {
         return plan;
     }
 
     // RASTER と不正な要求は通常経路だけで決める。
+    // 拡張に任せる描画方式かどうか。Hybrid と Path Tracing だけが対象。
     const bool extensionMode = request.mode == RenderMode::HYBRID || request.mode == RenderMode::PATH_TRACING;
     if (!extensionMode) {
         const auto reason = request.mode == RenderMode::RASTER ? RenderPlanReason::NONE : RenderPlanReason::INVALID_REQUEST;
@@ -71,6 +80,7 @@ ResolvedRenderPlan ResolveRenderPlan(
 
 void ApplyRasterFallback(ResolvedRenderPlan& plan, const RenderAvailability& availability, RenderPlanReason reason)
 {
+    // 計画を Raster へ戻し、戻した理由 (fallbackReason) と、Raster も準備できていない場合の失敗理由 (failureReason) を記録する。
     plan.fallbackReason = reason;
     plan.failureReason = availability.rasterPipelineReady
         ? RenderPlanReason::NONE : RenderPlanReason::RASTER_PIPELINE_UNAVAILABLE;

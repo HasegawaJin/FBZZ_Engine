@@ -13,6 +13,7 @@
 #include <vector>
 namespace fbzz::renderer {
 namespace {
+/// @brief 水面のパッチ (区画) 1 つぶんの、インスタンスごとに変わる情報。GPU のインスタンスバッファに並べて、同じ形のパッチをまとめて 1 回の描画で描くために使う。Water.hlsl の WaterPatchInstance と同じ並びで、192 バイト固定。水域ごと・ビューごとに共通の定数は、共有の WaterCB に残す。
 /// @note Water.hlsl の WaterPatchInstance と192 byte単位で同期する。body/viewの定数は共有WaterCBに残す。
 struct WaterPatchInstance {
     math::Vector4 rect, cellSize;  ///< パッチの UV 矩形とセル幅。
@@ -35,7 +36,7 @@ public:
         : m_input(input), m_ctx(ctx), m_enableInstances(enableInstances), m_enableGpuGeometry(enableGpuGeometry)
         , m_submit(submit)
     {
-        // Keep balanced invisible leaves as candidates only for the GPU-frustum path; other passes and custom shaders retain CPU visibility.
+        // 視錐台の外にあるパッチも、GPU の視錐台カリングを使う経路でだけ候補に残す。ほかの経路やカスタムシェーダーでは、CPU の可視判定を使う。
         m_gpuCulling = enableGpuGeometry && enableInstances && input.adaptivePatchLod
             && ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INDIRECT
             && ctx.frustumCullingEnabled && ctx.info.SupportsIndirectDraw();
@@ -57,10 +58,12 @@ public:
         const math::Vector3& low, const math::Vector3& high)
     {
         if (!m_enableInstances || cb.patchCellSize.z <= 0.5f) {
+            // 束ねない設定のとき、またはカスタムシェーダー用のパッチ (cellSize.z が 0.5 以下) のときは、溜まっている束を先に出して、このパッチを単独で提出する。
             Flush();
             m_submit(vertexBuffer, patchIndices, cb, ResourceHandle<StructuredBufferTag>{}, 1u, WaterGpuDraw{});
             return;
         }
+        // 頂点バッファかインデックス範囲が、溜まっている束と違うときは、束を先に出す。同じ形のパッチだけを 1 つの束にできるため。
         if (!m_instances.empty() && (m_vertices != vertexBuffer || m_indices != patchIndices)) {
             Flush();
         }
@@ -69,6 +72,7 @@ public:
             m_indices = patchIndices;
             m_base = cb;
         }
+        // パッチの情報を束に追加する。GPU カリングのときは、パッチのローカルの境界も記録する。
         m_instances.push_back(MakeInstance(cb));
         if (m_gpuCulling) {
             m_bounds.push_back({low, high});
@@ -97,14 +101,16 @@ private:
     std::vector<std::array<math::Vector3, 2>> m_bounds; ///< GPU カリング用の、束のパッチごとのローカル境界。
 };
 
-/// @note A single LOD retains the balanced/stitch topology. The generic service can choose multiple LOD ranges for independent meshes.
+/// @note LOD は 1 段に固定して、隣のパッチとのつなぎ (バランス・ステッチ) の形をそのまま残す。独立したメッシュなら、汎用の選択サービスが複数の LOD 範囲から選べる。
 /// @see Docs/design/gpu-driven-geometry.md
 WaterGpuDraw WaterPatchBatcher::PrepareGpuDraw(const WaterCB& cb, std::span<const WaterPatchInstance> instances,
     std::span<const std::array<math::Vector3, 2>> bounds, uint32_t indexCount) const
 {
+    // パッチの束を、GPU に視錐台カリングさせるための準備をする。結果は、GPU が書く描画引数 (間接描画) と、それを作るコンピュートの呼び出し。使えない設定のときは、空の結果を返す。
     const RenderWaterInput& input = m_input;
     RenderPassContext& ctx = m_ctx;
     WaterGpuDraw result;
+    // パッチの LOD の自動調整が無効、インデックス数が三角形の数にならない、などのときは、準備しない。
     if (instances.empty() || !input.adaptivePatchLod
         || indexCount == 0 || indexCount % 3u != 0) {
         return result;
@@ -115,6 +121,7 @@ WaterGpuDraw WaterPatchBatcher::PrepareGpuDraw(const WaterCB& cb, std::span<cons
         || !ctx.frustumCullingEnabled || !handles.geometrySelection) {
         return result;
     }
+    // 視錐台を取り出し、6 平面とカメラの位置、射影の縮尺、1 セルの目標の大きさ (ピクセル) を、GPU の選択処理へ渡す形に詰める。
     const auto frustum = ctx.cameraFrustum ? *ctx.cameraFrustum
         : math::Frustum::FromViewProjection(ctx.camera.GetGpuViewProjection());
     GpuGeometrySelectionView view;
@@ -130,26 +137,29 @@ WaterGpuDraw WaterPatchBatcher::PrepareGpuDraw(const WaterCB& cb, std::span<cons
         (std::max)(ctx.camera.m_near, 0.001f), GetProjectionModeTraits(ctx.camera.m_projection).shaderFlag};
     const auto& world = cb.worldMatrix;
     const uint32_t cells = input.patchLod.cellsPerPatch;
+    // パッチの 1 辺のセル数が範囲外なら使わない。頂点数は、セル数 + 1 の 2 乗。
     if (cells < 2u || cells > 256u) {
         return result;
     }
     const uint32_t vertexCount = (cells + 1u) * (cells + 1u);
     std::vector<GpuGeometryCandidate> candidates;
     candidates.reserve(instances.size());
+    // パッチごとに、GPU へ渡す候補 (ワールド空間の境界の箱・LOD の数・インデックス数) を作る。
     for (size_t patchIndex = 0; patchIndex < instances.size(); ++patchIndex) {
         const auto& patch = instances[patchIndex];
-        // Reuse the selector's displacement and morph bounds. Reconstructing from UV loses the morph safety margin.
+        // 境界は、パッチの選択処理が、波による高さの変化と LOD の切り替え (モーフ) の余裕を含めて求めた物をそのまま使う。UV から作り直すと、その余裕が失われる。
         const auto& low = bounds[patchIndex][0];
         const auto& high = bounds[patchIndex][1];
         const auto localCenter = (low + high) * 0.5f;
         const auto localExtents = (high - low) * 0.5f;
         const auto center = world * math::Vector4{localCenter, 1.0f};
+        // ローカルの箱を、ワールド行列で変換しても漏れなく囲えるよう、各軸の半径を行列の絶対値から求める (回転しても大きめに囲う)。
         const auto projectRow = [&](uint32_t row) {
             return std::abs(world.m[row][0]) * localExtents.x
                 + std::abs(world.m[row][1]) * localExtents.y + std::abs(world.m[row][2]) * localExtents.z;
         };
         const math::Vector3 safeExtents{projectRow(0), projectRow(1), projectRow(2)};
-        // Keep the old CPU visibility counters as a diagnostic estimate; GPU argument generation still owns the actual draw decision.
+        // 従来の統計 (CPU の可視判定の数) は、診断用の目安として残す。実際に描くかどうかは、GPU が描画引数を作るときに決まる。
         if (frustum.IntersectsAABB({center.x, center.y, center.z}, safeExtents)) {
             ++result.visibleInstancesForStatistics;
         }
@@ -161,6 +171,7 @@ WaterGpuDraw WaterPatchBatcher::PrepareGpuDraw(const WaterCB& cb, std::span<cons
             (std::max)(patch.cellSize.x, patch.cellSize.y), {}};
         candidates.push_back(candidate);
     }
+    // GPU のカリング (視錐台との交差判定と LOD 選択) のコンピュートの呼び出しを組み立てる。実行は、後でまとめて行われる。最初の 1 回だけ、使った経路をログに出す。
     (void)handles.geometrySelection->PrepareDispatch(ctx.commands, ctx.info, ctx.resources, view, candidates,
         indexCount, vertexCount, result.compute, result.indirect);
     if (result.indirect.indirectArguments.IsValid() && !handles.indirectPathReported) {
@@ -172,6 +183,7 @@ WaterGpuDraw WaterPatchBatcher::PrepareGpuDraw(const WaterCB& cb, std::span<cons
 
 WaterPatchInstance WaterPatchBatcher::MakeInstance(const WaterCB& cb)
 {
+    // 定数 (WaterCB) から、パッチ 1 つぶんのインスタンス情報を取り出す。
     WaterPatchInstance instance{cb.patchRect, cb.patchCellSize, {}, {}, cb.patchMorphParams, cb.patchMorphCellSize};
     for (size_t edge = 0; edge < 4; ++edge) {
         instance.edgeCellSize[edge] = cb.patchEdgeCellSize[edge];
@@ -182,6 +194,7 @@ WaterPatchInstance WaterPatchBatcher::MakeInstance(const WaterCB& cb)
 
 void WaterPatchBatcher::ApplyInstance(WaterCB& cb, const WaterPatchInstance& instance)
 {
+    // インスタンス情報を、定数 (WaterCB) へ書き戻す。束ねずに 1 つずつ描くときに使う。
     cb.patchRect = instance.rect;
     cb.patchCellSize = instance.cellSize;
     cb.patchMorphParams = instance.morphParams;
@@ -194,6 +207,7 @@ void WaterPatchBatcher::ApplyInstance(WaterCB& cb, const WaterPatchInstance& ins
 
 void WaterPatchBatcher::Flush()
 {
+    // 溜まっているパッチの束を提出する。複数あるとき (または GPU 間接描画のとき) は、インスタンスのバッファに書き込み、まとめて 1 回で描く。1 つだけなら、通常の定数のまま描く。
     if (m_instances.empty()) {
         return;
     }
@@ -201,6 +215,7 @@ void WaterPatchBatcher::Flush()
         && m_ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INDIRECT))
         ? GetWaterDrawResources(m_ctx.resources).patchInstances.Acquire(m_ctx.resources, m_instances.size(), sizeof(WaterPatchInstance))
         : ResourceHandle<StructuredBufferTag>{};
+    // インスタンスのバッファが借りられたときは、束全体を 1 回の描画コールバックで提出する。借りられなければ、パッチごとに提出する。
     if (buffer.IsValid()) {
         m_ctx.resources.Update(buffer, m_instances.data(), m_instances.size() * sizeof(WaterPatchInstance));
         auto cb = m_base;
@@ -225,6 +240,7 @@ void VisitWaterPatchDraws(const RenderWaterInput& input, RenderPassContext& ctx,
     uint32_t viewportHeight, bool allowFarOcean, const Camera* lodCameraOverride,
     bool enableGpuGeometry, bool allowStrip)
 {
+    // 水面のパッチを選んで (WaterPatchVisitor)、同じ形のパッチを束ね (WaterPatchBatcher)、束ごとに描画コールバック (submit) を呼ぶ。色の描画・媒質のアトラス・選択マスクなど、水面を描くすべてのパスが共通で使う入口。
     WaterPatchBatcher batcher(input, ctx, enableInstances, enableGpuGeometry, submit);
     WaterPatchVisitOptions options;
     options.countStatistics = countStatistics;

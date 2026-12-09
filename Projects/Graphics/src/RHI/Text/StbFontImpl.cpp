@@ -6,6 +6,9 @@
 /// @note Editor 側の `StbImage.cpp` と同じ形にして「実装を持つ .cpp はここ」という所在を明確にする。
 /// @note 他の .cpp はマクロ無しで `<stb_truetype.h>` を include すれば宣言だけを得る。
 
+// stb_truetype (TrueType フォントから文字の形を取り出す) と stb_rect_pack (小さな矩形を大きな画像へ敷き詰める) は、
+// 1 つのヘッダーに宣言と実装が両方入っている。下の 2 つのマクロを定義した状態で include した .cpp にだけ実装が展開される。
+// 実装が複数の .cpp に入ると二重定義でリンクできなくなるので、ここだけに置く。
 #define STB_TRUETYPE_IMPLEMENTATION
 #define STB_RECT_PACK_IMPLEMENTATION
 

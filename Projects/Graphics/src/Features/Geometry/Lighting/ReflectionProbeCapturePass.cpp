@@ -32,6 +32,7 @@
 #include <vector>
 namespace fbzz::renderer {
 namespace {
+/// キューブマップの 6 面を撮影するカメラのニアクリップ (これより近い物は描かない距離) とファークリップ (これより遠い物は描かない距離) [m]。
 constexpr float CAPTURE_NEAR = 0.1f;
 constexpr float CAPTURE_FAR = 500.0f;
 
@@ -62,18 +63,24 @@ struct CaptureCommandCache {
 
 std::vector<CaptureCandidate> CollectCaptureCandidates(const RenderPassContext& context, bool auxiliary)
 {
+    // 撮影で描き得る物体とメッシュ項目の一覧 (候補) を、シーン入力から集める関数。視錐台での絞り込みは、面ごとに後で行う。
+    // auxiliary が true のときはスキンメッシュ (骨で変形するメッシュ) も候補に入れる。
     const auto& scene = SceneInput(context);
     std::vector<CaptureCandidate> candidates;
     for (const auto& object : scene.Objects()) {
+        // 色を描けない物体、このビューに映らない物体、(補助ビューでないときの) スキンメッシュは候補にしない。
         if ((!auxiliary && object.skinned) || !object.colorEligible || !MatchesView(context, object)) {
             continue;
         }
+        // 物体が持つメッシュ項目 (サブメッシュと材質の組) を 1 つずつ調べる。
         for (uint32_t index = object.firstItem; index < object.firstItem + object.itemCount; ++index) {
             const auto& item = scene.items[index];
             const auto& material = item.material;
+            // 非表示・色ジオメトリ無し・材質が無効・シェーダー無しの項目は描けないので候補にしない。
             if (!item.slotVisible || !HasColorGeometry(item) || !material.valid || !material.shader.IsValid()) {
                 continue;
             }
+            // スキンメッシュは、スキニング済みの頂点バッファーが用意されていなければ描けない。
             if (object.skinned && !item.Geometry().skinningVertexBuffer.IsValid()) {
                 continue;
             }
@@ -91,6 +98,9 @@ std::vector<CaptureCandidate> CollectCaptureCandidates(const RenderPassContext& 
 void RequestCaptureScenePipelines(PipelineRequestSink& sink, const RenderPassContext& context,
                                   ResourceHandle<RenderTargetTag> target, std::span<const CaptureCandidate> candidates)
 {
+    // 撮影で使う PSO (描画設定の一式) を、描画の前にまとめて作らせる依頼を積む関数。
+    // 初めて描く瞬間に PSO を作ると処理が止まるので、撮影の入口で先に作っておく。
+    // 候補ごとに、実際の描画 (PrepareCaptureDrawBindings) と同じ引数で PSO を取得し、シェーダー・描画先とセットで依頼する。
     for (const auto& candidate : candidates) {
         const auto& material = *candidate.material;
         PipelineRequest request;
@@ -108,27 +118,36 @@ void SelectVisibleCaptureItems(std::span<const CaptureCandidate> candidates, con
     const PerFrameCB& frame, const CubemapFaceBasis& basis, bool useFrustum,
     std::span<const uint32_t> excludedIndices, std::vector<VisibleCaptureItem>& visible)
 {
+    // 1 つの面 (1 方向のカメラ) から実際に見える候補を選び、描く順に並べる関数。面ごとに呼ばれる。
     visible.clear();
+    // この面のカメラの視錐台 (見える範囲の台形の箱) を、ビュー射影行列から作る。
     const auto frustum = math::Frustum::FromViewProjection(frame.viewProjection);
     for (const auto& candidate : candidates) {
         const auto& object = *candidate.object;
+        // 撮影するプローブ自身の物体は映さない。自分自身が映ると、自分の反射に自分が写ってしまう。
         if (object.sourceIndex == owner.sourceIndex && object.sourceGeneration == owner.sourceGeneration) {
             continue;
         }
+        // 呼び出し側が除外を指定した物体も映さない。excludedIndices は昇順に並んでいる前提で二分探索する。
         if (std::binary_search(excludedIndices.begin(), excludedIndices.end(), object.sourceIndex)) {
             continue;
         }
         const auto& item = *candidate.mesh;
+        // 視錐台を使う場合、境界球が視錐台の外にある物体は描かない。スキンメッシュはこの境界球での判定を行わず、常に描く対象とする。
         if (useFrustum && !object.skinned && item.Geometry().boundsRadius > 0.0f
             && !frustum.IntersectsSphere(item.Geometry().boundsCenter, item.Geometry().boundsRadius)) {
             continue;
         }
+        // カメラから境界球中心へのベクトルを視線方向へ射影して、カメラの前方への距離 (奥行き) を求める。透明物を奥から並べるのに使う。
         const auto offset = item.Geometry().boundsCenter - frame.cameraPos;
         const auto& forward = basis.forward;
         visible.push_back({&candidate, offset.x * forward.x + offset.y * forward.y + offset.z * forward.z});
     }
 
     // 各カメラの視線で透明物を奥から並べる。同値の順序は実体とスロット番号で固定する。
+    // 描画順に並べる。1) 不透明が先、透明が後 2) 材質の renderQueue が小さい順 3) 奥行き (不透明は手前から、透明は奥から)
+    // 4) 物体の識別子、サブメッシュの順。不透明は手前から描くと隠れる画素の処理を省ける (早期 Z)。透明は奥から描かないと色の混ざりが正しくならない。
+    // 最後の識別子での比較は、同じ値のときも並びが毎フレーム同じになるようにするため。
     std::stable_sort(visible.begin(), visible.end(), [](const VisibleCaptureItem& first, const VisibleCaptureItem& second) {
         const auto& a = *first.candidate;
         const auto& b = *second.candidate;
@@ -177,12 +196,14 @@ struct CachedCaptureDraw {
 
 DrawCall PrepareCaptureDrawBindings(RenderPassContext& context, const CaptureDrawInputs& input)
 {
+    // ビューに依存しない描画命令 (DrawCall) の部分を作る関数。頂点・インデックス・シェーダー・PSO・材質定数・テクスチャを束ねる。
     DrawCall draw;
     draw.vertexBuffer = input.vertices;
     draw.indexBuffer = input.indices;
     draw.vertexCount = input.vertexCount;
     draw.indexCount = input.indexCount;
     draw.shader = input.shader;
+    // 材質のブレンド方式・両面・深度バイアスから PSO を取得する (すでにあれば再利用、無ければ作る)。
     draw.pipelineState = GetOrCreateMaterialPSO(context.resources, input.blend,
         input.doubleSided, input.depthBias, input.depthBiasSlope, false);
     draw.constantBuffers[cb::MATERIAL] = input.material;
@@ -208,7 +229,11 @@ struct CaptureDrawCache final : IGpuResourceOwner {
 DrawCall ResolveStaticCaptureDraw(RenderPassContext& context, const CaptureDrawInputs& input,
     const RenderObject& object, const RenderMeshGeometry& geometry)
 {
+    // スキンしない物体 (静的) の描画命令を、キャッシュから取り出す、無ければ作ってキャッシュする関数。
+    // 毎回作り直す手間を省くためのキャッシュで、材質の内容などが変わったら (入力が違えば) 作り直す。
+    // キャッシュ本体は ResourceManager の寿命管理から取得する (ResourceManager が消えるとキャッシュも一緒に消える)。
     auto& cache = context.resources.Lifetime().AcquireOwnedSystem<CaptureDrawCache>();
+    // シェーダーのバージョンとシーンの世代が変わったら、古い命令はもう使えない可能性があるのでキャッシュを空にする。
     const std::array revisions{context.resources.Shaders().Version(), SceneInput(context).sceneGeneration};
     if (cache.revisions != revisions) {
         cache.draws.clear();
@@ -216,6 +241,7 @@ DrawCall ResolveStaticCaptureDraw(RenderPassContext& context, const CaptureDrawI
     }
 
     // Entity の世代を含める。キー衝突時も、入力が一致したコマンドだけを再利用する。
+    // 物体の識別子 (世代と番号) とサブメッシュ番号から、キャッシュのキーを作る。世代を含めるのは、同じ番号が再利用された別の物体と区別するため。
     const uint64_t entity = (static_cast<uint64_t>(object.sourceGeneration) << 32u) | object.sourceIndex;
     const uint64_t key = (entity * ::fbzz::util::FNV1A_64_PRIME) ^ geometry.sourceSubmesh;
     const auto found = cache.draws.find(key);
@@ -224,7 +250,9 @@ DrawCall ResolveStaticCaptureDraw(RenderPassContext& context, const CaptureDrawI
         return found->second.draw;
     }
 
+    // キャッシュに無い、または入力が変わっていた場合は新しく作る。
     auto draw = PrepareCaptureDrawBindings(context, input);
+    // キャッシュが際限なく増えないよう、上限 (8192) を超えたら新規は登録しない。すでにあるキーの更新は許す。
     constexpr size_t MAX_CACHED_DRAWS = 8192;
     if (found != cache.draws.end() || cache.draws.size() < MAX_CACHED_DRAWS) {
         cache.draws.insert_or_assign(key, CachedCaptureDraw{input, draw});
@@ -234,6 +262,7 @@ DrawCall ResolveStaticCaptureDraw(RenderPassContext& context, const CaptureDrawI
 
 PreparedCaptureDraw PrepareCaptureDraw(RenderPassContext& ctx, const CaptureCandidate& candidate)
 {
+    // 1 つの候補の描画命令とオブジェクト定数を準備する関数。可視になった候補について、最初の 1 回だけ呼ばれる。
     const auto& object = *candidate.object;
     const auto& item = *candidate.mesh;
     const auto& material = *candidate.material;
@@ -249,11 +278,14 @@ PreparedCaptureDraw PrepareCaptureDraw(RenderPassContext& ctx, const CaptureCand
         material.paramsBuffer, material.textures, material.capabilities.blend, material.doubleSided,
         material.depthBias, material.depthBiasSlope};
     auto& draw = prepared.draw;
+    // スキンメッシュは骨の動きで毎フレーム頂点が変わるのでキャッシュせず作り、静的な物体はキャッシュを使う。
     draw = object.skinned ? PrepareCaptureDrawBindings(ctx, input) : ResolveStaticCaptureDraw(ctx, input, object, geometry);
 
+    // カメラ・物体・ライトの定数バッファーを割り当てる。中身は面ごと・物体ごとに書き換えて使い回す。
     draw.constantBuffers[cb::CAMERA] = h.frameCB;
     draw.constantBuffers[cb::OBJECT] = h.objectCB;
     draw.constantBuffers[cb::LIGHT] = h.lightCB;
+    // スキンメッシュには、骨の行列 (スキニングパレット) も渡す。
     if (object.skinned) {
         draw.constantBuffers[cb::SKINNING] = object.skinningPalette;
         BindGpuBonePalette(draw, object);
@@ -268,15 +300,20 @@ void RenderSceneFace(RenderPassContext& ctx, const RenderReflectionProbeInput& p
                      CaptureCommandCache* cache, const Camera* surfaceCamera = nullptr,
                      std::span<const uint32_t> excludedIndices = {})
 {
+    // 1 つの面ぶんの周辺メッシュを描く関数。見える物を選んで並べ、1 つずつ描く。インスタンス描画 (同じメッシュをまとめて描く方式) も、
+    // 不透明の後・透明の前の位置で 1 回だけ差し込む。
     auto& h = ctx.handles;
     auto& resources = ctx.resources;
     const auto& position = frame.cameraPos;
+    // この面のカメラ情報 (行列など) を定数バッファーへ書く。
     resources.Update(h.frameCB, &frame, sizeof(frame));
     SelectVisibleCaptureItems(candidates, probeObject, frame, faceBasis, surfaceCamera != nullptr, excludedIndices, items);
     if (cache && cache->commands.empty()) {
         cache->commands.reserve(items.size());
     }
     bool instancesDrawn = false;
+    // インスタンス描画を行う小さな関数 (ラムダ)。この面と同じカメラ設定を作って ExecuteInstanceCapture に渡す。
+    // インスタンス描画がカメラ定数を上書きするため、終わったあとにもう一度この面の定数を書き戻す。
     const auto captureInstances = [&] {
         Camera camera;
         camera.m_position = position;
@@ -290,11 +327,14 @@ void RenderSceneFace(RenderPassContext& ctx, const RenderReflectionProbeInput& p
         resources.Update(h.frameCB, &frame, sizeof(frame));
         instancesDrawn = true;
     };
+    // 並べ終えた順に 1 つずつ描く。
     for (const auto& entry : items) {
         const auto& material = *entry.candidate->material;
+        // 最初の透明物の直前で、インスタンス描画を済ませる。インスタンス描画を透明物より先に済ませるのは、不透明を先・透明を後に描く順序を保つため。
         if (!instancesDrawn && !IsOpaqueBlend(material.capabilities.blend)) {
             captureInstances();
         }
+        // キャッシュが無いときは、毎回準備して描く。
         if (!cache) {
             const auto prepared = PrepareCaptureDraw(ctx, *entry.candidate);
             resources.Update(h.objectCB, &prepared.constants, sizeof(prepared.constants));
@@ -303,6 +343,7 @@ void RenderSceneFace(RenderPassContext& ctx, const RenderReflectionProbeInput& p
         }
 
         // 可視選別とソートは各カメラで行い、同じ候補の束縛だけ再利用する。
+        // 同じ候補が別の面でも見える場合に備え、準備済みの命令を再利用する。物体ごとの定数 (行列) は面に依らないので、命令ごとキャッシュする。
         auto& row = cache->rows[static_cast<size_t>(entry.candidate - candidates.data())];
         if (row == SIZE_MAX) {
             row = cache->commands.size();
@@ -312,6 +353,7 @@ void RenderSceneFace(RenderPassContext& ctx, const RenderReflectionProbeInput& p
         resources.Update(h.objectCB, &prepared.constants, sizeof(prepared.constants));
         ctx.commands.Submit(prepared.draw, resources);
     }
+    // 透明物が 1 つも無かったときも、インスタンス描画を最後に 1 回行う。
     if (!instancesDrawn) {
         captureInstances();
     }
@@ -320,6 +362,8 @@ void RenderSceneFace(RenderPassContext& ctx, const RenderReflectionProbeInput& p
 }
 bool PrepareProbeCaptureShadowConstants(RenderPassContext& ctx)
 {
+    // 撮影用の影の定数バッファーを用意する関数。撮影はメインカメラの影 (カスケードなど) を使えないので、影を無効にした値を書く。
+    // バッファーが無い・小さい場合は false を返して撮影を諦める。
     const auto& h = ctx.handles;
     auto& resources = ctx.resources;
     const auto* shadowBuffer = resources.Get(h.reflectionProbeCaptureShadowCB);
@@ -332,16 +376,19 @@ bool PrepareProbeCaptureShadowConstants(RenderPassContext& ctx)
     }
 
     // ワールド空間の雲影と光源の形状を保持し、メインビューのアトラスを参照する設定を外す。
+    // 通常の影定数を作り、メインビューの影アトラス (影をまとめたテクスチャ) に依存する部分だけを無効化する。
     auto shadow = MakeShadowConstants(ctx);
     shadow.shadowStrength = 0.0f;
     shadow.cascadeDebugView = 0;
     auto punctual = MakePunctualShadowConstants(ctx);
     punctual.punctualShadowCount = 0;
     punctual.lightCookieCount = 0;
+    // 点光源・スポットライトの影スロット番号を -1 (影なし) にする。
     for (auto& slots : punctual.legacyPunctualSlots) {
         slots.x = -1.0f;
         slots.y = -1.0f;
     }
+    // 形状付きライトの影を指す値も -1 にする。
     for (int i = 0; i < punctual.legacyShapedLightCount; ++i) {
         punctual.legacyShapedLight[i * kLegacyShapedLightStride + 5].z = -1.0f;
     }
@@ -353,11 +400,14 @@ bool PrepareProbeCaptureShadowConstants(RenderPassContext& ctx)
 
 bool CaptureReflectionProbe(RenderPassContext& ctx, const RenderReflectionProbeInput& input, RenderReflectionProbeResult& output)
 {
+    // リフレクションプローブ 1 つぶんを撮影する関数。空 (と、必要なら周辺メッシュ) を 6 面へ描き、拡散用・鏡面用の IBL テクスチャへ畳み込む。
+    // IBL は、空や周囲の光を事前に処理したテクスチャを使い、環境光と反射を安く計算する方式。
     auto& h = ctx.handles;
     auto& resources = ctx.resources;
     if (input.captureScene && !PrepareProbeCaptureShadowConstants(ctx)) {
         return false;
     }
+    // 撮影で使う定数 (ライト・ポストプロセス・大気) を書く。露出 (exposure) は 1 に固定する。
     resources.Update(h.lightCB, &ctx.Lighting().lightData, sizeof(ctx.Lighting().lightData));
     PostProcCB post{};
     post.exposure = 1;
@@ -378,6 +428,7 @@ bool CaptureReflectionProbe(RenderPassContext& ctx, const RenderReflectionProbeI
     RequestCaptureSkyPipeline(requests, h, input.target);
     RequestCaptureScenePipelines(requests, ctx, input.target, candidates);
     SubmitPipelineRequests(ctx.commands, resources, requests);
+    // キューブの 6 面を順に描く。空を先に描き、周辺メッシュを撮る設定ならその上へ重ねる。
     for (uint32_t face = 0; face < CUBEMAP_FACE_BASES.size(); ++face) {
         const auto frame = MakeCubemapFaceFrame(input.position, face, projection, CAPTURE_NEAR, CAPTURE_FAR);
         DrawSkyCubemapFace(ctx, input.target, face, frame);
@@ -386,11 +437,14 @@ bool CaptureReflectionProbe(RenderPassContext& ctx, const RenderReflectionProbeI
         }
     }
     ctx.commands.SetRenderTarget({}, resources);
+    // 描いたキューブを、拡散用 (irradiance) と鏡面反射用 (prefilter) のテクスチャへ畳み込む。畳み込みの引数は順に、
+    // irradiance の一辺 32 px、prefilter の一辺 (撮影解像度)、prefilter の mip 数 5、サンプル数 128。
     std::unique_ptr<ITexture> irradiance, prefilter;
     if (!ctx.resourceOps.BakeSkyLight(input.target, resources, 32, input.resolution, 5, 128, irradiance, prefilter)
         || !irradiance || !prefilter) {
         return false;
     }
+    // できたテクスチャをテクスチャストアへ登録する。OwnedResource は破棄時に自動で解放される持ち主。成功したら Release で所有を結果へ渡す。
     OwnedResource<TextureTag> diffuse(resources.Textures().Register(std::move(irradiance)));
     OwnedResource<TextureTag> specular(resources.Textures().Register(std::move(prefilter)));
     if (!resources.Get(diffuse.Get()) || !resources.Get(specular.Get())) {
@@ -404,6 +458,7 @@ namespace {
 
 bool PrepareSurfaceCaptureLighting(RenderPassContext& context, const AtmosphereCB& atmosphere)
 {
+    // 補助ビューの撮影用に、ライト・ポストプロセス・大気の定数を書いて準備する関数。
     if (!context.renderInputs || !PrepareProbeCaptureShadowConstants(context)) {
         return false;
     }
@@ -423,7 +478,9 @@ void DrawSurfaceCapture(RenderPassContext& context, const RenderReflectionProbeI
     std::span<const uint32_t> excludedIndices, std::span<const CaptureCandidate> candidates,
     std::vector<VisibleCaptureItem>& visible, CaptureCommandCache* cache)
 {
+    // カメラ 1 台ぶんの撮影を行う関数。描画先をクリアし、空 (あれば) と周辺メッシュを描く。
     // 各描画先に通常 Z 用の行列を渡し、色と深度をそのビューだけで初期化する。
+    // カメラの行列などを、PerFrameCB (フレーム定数) へ詰める。
     PerFrameCB frame{};
     frame.view = camera.GetViewMatrix();
     frame.projection = camera.GetProjectionMatrix();
@@ -436,6 +493,7 @@ void DrawSurfaceCapture(RenderPassContext& context, const RenderReflectionProbeI
     context.commands.Clear(camera.m_backgroundColor);
     context.commands.ClearDepth();
     const auto& handles = context.handles;
+    // 空を描く資源がそろっていて、空を描く設定のときだけ空を描く。
     const bool skyReady = handles.skyShader.IsValid() && handles.skyVB.IsValid() && handles.skyIB.IsValid();
     if (context.Environment().sky && skyReady) {
         DrawCaptureSky(context, frame);
@@ -444,6 +502,7 @@ void DrawSurfaceCapture(RenderPassContext& context, const RenderReflectionProbeI
         excludedIndices);
 }
 
+/// メインのカメラとは別の視点 (補助ビュー) を描くレンダーグラフのパス。別視点の映像を別の描画先へ撮る。
 class AuxiliaryViewPass final : public IRenderPass {
 public:
     AuxiliaryViewPass(std::string name, std::vector<AuxiliaryRenderView> views,
@@ -456,6 +515,7 @@ public:
 
     void Setup(PassBuilder& builder, const RenderPassContext&) const override
     {
+        // どの描画先へ書くかを、レンダーグラフ (パスの実行順を決める仕組み) へ宣言する。
         for (const auto& view : m_views) {
             builder.Write(view.targetName);
         }
@@ -463,6 +523,7 @@ public:
 
     void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& context) const override
     {
+        // 補助ビューの描画に必要な PSO を、描画前に作らせる。
         const auto candidates = CollectCaptureCandidates(context, true);
         const auto& handles = context.handles;
         const bool skyReady = handles.skyVB.IsValid() && handles.skyIB.IsValid();
@@ -480,12 +541,14 @@ public:
 
     void Execute(PassResources& resources, RenderPassContext& context) override
     {
+        // パスの実行。ビューを 1 つずつ、それぞれの描画先へ撮影する。
         if (!PrepareSurfaceCaptureLighting(context, m_atmosphere)) {
             return;
         }
         const auto candidates = CollectCaptureCandidates(context, true);
         std::vector<VisibleCaptureItem> visible;
         std::optional<CaptureCommandCache> cache;
+        // ビューが複数ある場合だけ、準備した描画命令を共有するためのキャッシュを作る。
         if (m_views.size() > 1) {
             cache.emplace(candidates.size());
         }
@@ -496,6 +559,7 @@ public:
                 continue;
             }
 
+            // 描画先とその高さ (解像度) だけを持つ入力を作る。sourceIndex は UINT32_MAX にして、除外される物体が無いことを示す。
             RenderReflectionProbeInput input;
             input.sourceIndex = UINT32_MAX;
             input.target = targetHandle;
@@ -518,6 +582,7 @@ private:
 bool CaptureSurfaceView(RenderPassContext& context, const RenderReflectionProbeInput& input,
                         const Camera& camera, std::span<const uint32_t> excludedIndices)
 {
+    // 1 つのカメラの視点から、指定の描画先へ周辺を撮影する関数。補助ビューの 1 回だけの撮影で使われる。
     if (!context.resources.Get(input.target) || !PrepareSurfaceCaptureLighting(context, input.atmosphere)) {
         return false;
     }
@@ -539,6 +604,7 @@ bool CaptureSurfaceView(RenderPassContext& context, const RenderReflectionProbeI
 
 bool PrepareSurfaceCaptureShading(RenderPassContext& context, const AdvancedGraphicsCB* viewShading)
 {
+    // 撮影用の拡張グラフィックス定数を、主ビューの値を元に作る関数。画面の画素に依存する効果は、撮影では意味を持たないので切る。
     context.surfaceCaptureAdvancedCB = {};
     if (!viewShading) {
         return false;
@@ -568,9 +634,11 @@ bool PrepareSurfaceCaptureShading(RenderPassContext& context, const AdvancedGrap
 bool AddAuxiliaryViewPass(RenderPipeline& pipeline, ResourceManager& resources, std::string passName,
     std::vector<AuxiliaryRenderView> views, const AtmosphereCB& atmosphere, bool allowCulling)
 {
+    // 補助ビューのパスをパイプラインへ追加する関数。入力 (描画先・カメラの値) をすべて検証してから登録する。1 つでも不正なら何も登録しない。
     if (passName.empty() || views.empty()) {
         return false;
     }
+    // 同じ名前・同じ描画先の重複を検出するための集合。
     std::unordered_set<std::string_view> names;
     std::unordered_set<uint32_t> targets;
     std::vector<RenderGraphResourceDesc> descriptions;
@@ -578,6 +646,7 @@ bool AddAuxiliaryViewPass(RenderPipeline& pipeline, ResourceManager& resources, 
 
     // すべての入力を確かめてから宣言する。無効なビューがあっても名前の一部を登録しない。
     for (auto& view : views) {
+        // 描画先は、通常の Z (奥が 1) の、色 1 枚と深度を持つレンダーターゲットに限る。
         const auto* target = resources.Get(view.target);
         if (!target || target->IsReversedZ() || target->GetColorCount() != 1
             || !resources.RenderTargets().GetDepthTexture(view.target).IsValid()) {
@@ -587,11 +656,13 @@ bool AddAuxiliaryViewPass(RenderPipeline& pipeline, ResourceManager& resources, 
             return false;
         }
         const auto& camera = view.camera;
+        // カメラのクリップ距離 (近・遠) と縦横比が、有限で正しい値か確かめる。
         const bool validClipRange = std::isfinite(camera.m_near) && std::isfinite(camera.m_far)
             && camera.m_near > 0.0f && camera.m_far > camera.m_near;
         if (!validClipRange || !std::isfinite(camera.m_aspect) || camera.m_aspect <= 0.0f) {
             return false;
         }
+        // 正射影なら高さ、透視なら視野角 (0 から 180 度の間) が正しい値か確かめる。
         const bool validProjection = IsOrthographicProjection(camera.m_projection)
             ? std::isfinite(camera.m_orthoHeight) && camera.m_orthoHeight > 0.0f
             : std::isfinite(camera.m_fovY) && camera.m_fovY > 0.0f && camera.m_fovY < 180.0f;
@@ -600,6 +671,8 @@ bool AddAuxiliaryViewPass(RenderPipeline& pipeline, ResourceManager& resources, 
         }
         std::sort(view.excludedIndices.begin(), view.excludedIndices.end());
 
+        // レンダーグラフに登録する描画先の説明。RGBA16F (16 ビット浮動小数) は、明るさが 1 を超える HDR の値を持てるため。
+        // transient (フレーム内だけの一時リソース) にせず、エイリアシング (他のパスとメモリを共有すること) も許さない設定にしている。
         RenderGraphResourceDesc description;
         description.format = Format::RGBA16F;
         description.width = target->GetWidth();
@@ -611,6 +684,7 @@ bool AddAuxiliaryViewPass(RenderPipeline& pipeline, ResourceManager& resources, 
         descriptions.push_back(description);
     }
 
+    // 検証が全部通ってから、描画先を宣言し、パスを追加する。
     for (size_t index = 0; index < views.size(); ++index) {
         pipeline.DeclareTarget(views[index].targetName, views[index].target, descriptions[index]);
     }
@@ -620,6 +694,7 @@ bool AddAuxiliaryViewPass(RenderPipeline& pipeline, ResourceManager& resources, 
 
 bool ReflectionProbeResources::Update(RenderPassContext& context, RenderReflectionProbeInput input)
 {
+    // プローブ 1 つの撮影結果で、保持している IBL テクスチャを更新する関数。
     // 解像度や所有者が変わったら候補を仮確保し、失敗時はこのスコープで返す。
     OwnedResource<RenderTargetTag> replacement;
     input.target = runtimeCubeRT.Get();

@@ -28,58 +28,78 @@ ShadowCasterCollector::ShadowCasterCollector(RenderPassContext& ctx, uint32_t up
     , m_candidates(candidates)
     , m_bakedCascadeBit(bakedCascadeBit)
 {
+    // 収集器のコンストラクター。収集に必要な文脈 (コンテキスト・更新するカスケード・ソート用ビュー・候補・焼き済みカスケード) を保存するだけで、収集自体は Collect で行う。
+    // カスケードは、方向光の影を距離ごとに分けた領域 (近い所は細かく、遠い所は粗く描く)。
 }
 
 void ShadowCasterCollector::CollectStatic(std::vector<ShadowCaster>& outCasters) const
 {
+    // 静的 (スキンしない) メッシュの影 caster を集める。焼き済みのカスケードがあれば、それを考慮して集める。
     Collect(outCasters, false, m_bakedCascadeBit);
 }
 
 void ShadowCasterCollector::CollectSkinned(std::vector<ShadowCaster>& outCasters) const
 {
+    // スキンメッシュ (骨で変形するメッシュ) の影 caster を集める。焼き済みカスケードの扱いは無い (0)。
     Collect(outCasters, true, 0);
 }
 
 void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool skinned, uint32_t bakedCascadeBit) const
 {
+    // 影を落とす物体 (caster) を、影の描画パスの前に集める本体。物体ごとに、どのカスケード・どの点光源の影に映るかをビットマスクで調べ、
+    // 映るものだけを outCasters へ追加する。skinned で静的/スキンの別を指定する。
+    // 保存しておいた値を、短い名前で取り出す。
     RenderPassContext& ctx = m_ctx;
     const uint32_t updateMask = m_updateMask;
     const math::Matrix4& sortView = m_sortView;
     const spatial_detail::CandidateBatch* candidates = m_candidates;
+    // 候補が指定されていればその一覧、無ければシーン全体を調べる。
     const auto& input = candidates ? *candidates->snapshot : SceneInput(ctx);
     const auto& h = ctx.handles;
+    // スキンメッシュ用の影シェーダーが無ければ描けないので、何も集めない。
     if (skinned && !h.shadowSkinnedShader.IsValid()) {
         return;
     }
+    // 物体 1 つを調べて、影を落とすメッシュ項目を outCasters へ足す関数 (ラムダ)。
     const auto collectObject = [&](const RenderObject& object) {
+        // 指定した種類 (静的/スキン) と違う物体、このビューに映らない物体、影を落とさない設定の物体、色を描けない物体は対象外。
         if (object.skinned != skinned || !MatchesView(ctx, object) || !object.castShadows || !object.colorEligible) {
             return;
         }
+        // 物体を囲む境界球。半径が 0 以下なら境界が分からないとして扱う (hasBounds が false)。
         const auto bounds = RenderBounds(ctx, object);
         const bool hasBounds = bounds.radius > 0.0f;
+        // 描画距離の外にある物体は、影も落とさない。
         if (hasBounds && !renderer::IsWithinDrawDistance(CullingView(ctx),
             { bounds.center, bounds.radius, DrawDistance(ctx, object) })) {
             return;
         }
+        // どのカスケード (方向光) と、どの点光源・スポットライトの影の範囲に入るかを、ビットマスクで求める。
+        // どちらも 0 なら、どの影にも映らないので物体ごと対象外。
         const uint32_t cascadeMask = shadow_visibility_detail::ComputeCascadeMask(ctx, updateMask, bounds, hasBounds);
         const uint32_t punctualMask = shadow_visibility_detail::ComputePunctualMask(ctx, bounds, hasBounds);
         if (cascadeMask == 0 && punctualMask == 0) {
             return;
         }
         const math::Vector3 worldPosition{ object.world.m[0][3], object.world.m[1][3], object.world.m[2][3] };
+        // 光源から見た奥行きのキー。描画順 (手前から奥) の並べ替えに使う。境界があれば境界球の中心、無ければ物体の位置で計算する。
         const float depthKey = ComputeLightDepthKey(sortView, hasBounds ? bounds.center : worldPosition);
+        // 物体が持つメッシュ項目を 1 つずつ見る。影を落とすのは、色ジオメトリを持つ不透明なものだけ。
         for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
             const auto& item = input.items[i];
             if (!HasColorGeometry(item) || !IsOpaqueBlend(item.material.capabilities.blend)) {
                 continue;
             }
+            // 焼き済み (ベイク済み) の静的な影が使えるカスケードなら、そのカスケードはこの項目のマスクから外し、毎フレーム描く対象にしない。
             const uint32_t itemCascadeMask = (cascadeMask & bakedCascadeBit) && IsDirectionalShadowBakeMesh(object, item)
                 ? cascadeMask & ~bakedCascadeBit : cascadeMask;
             if (itemCascadeMask == 0 && punctualMask == 0) {
                 continue;
             }
+            // 影の描画 1 件ぶんの情報を集める。
             ShadowCaster caster;
-            // Skinned item bounds describe the bind pose; only the object's current-pose bounds can reject its shadow.
+            // スキンメッシュの項目の境界は、初期姿勢 (バインドポーズ) の大きさを表している。
+            // 影を落とすかどうかの判定には、物体の現在の姿勢の境界だけを使う。
             /// @see Docs/design/gpu-skinning-demand.md directional / punctual shadow の現在姿勢契約。
             caster.cascadeMask = itemCascadeMask;
             caster.punctualMask = punctualMask;
@@ -89,12 +109,14 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
             caster.indexCount = item.Geometry().indexCount;
             caster.item = &item;
             caster.skinned = skinned;
-            // A marked mesh that moves this frame must appear only in the live depth.
+            // 影キャッシュ (静的な影を再利用する仕組み) の対象になるメッシュでも、このフレームに動いたものは、キャッシュではなく毎回描く影にだけ出す。
+            // そのため、ワールド行列が前フレームと同じ (動いていない) ことを canCache の条件にしている。
             const bool cacheDirectional = ctx.staticShadowCache.cascadeMask != 0;
             const bool cachePunctual = punctualMask != 0 && ctx.staticPunctualShadowCache.atlas.IsValid();
             const bool canCache = (cacheDirectional || cachePunctual)
                 && IsDirectionalShadowBakeMesh(object, item)
                 && std::memcmp(&object.world, &object.previousWorld, sizeof(object.world)) == 0;
+            // 頂点とインデックスの内容のバージョンが 0 でない (内容が確定している) ときだけ、方向光の静的キャッシュの対象にできる。
             caster.staticCache = cacheDirectional && canCache && item.Geometry().vertexContentVersion != 0 && item.Geometry().indexContentVersion != 0;
             caster.punctualCache = cachePunctual && canCache;
             caster.world = object.world;
@@ -103,12 +125,15 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
             }
             caster.lodDither = object.lodDither;
             caster.skinClusterDisplacement = object.skinClusterDisplacement;
+            // 頂点シェーダーでスキニングする項目か。準備済みのスキニング結果も変形済みの頂点バッファーも無いときだけ、頂点シェーダー側で骨の変形を行う。
             const bool vertexSkinning = skinned && !item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid();
+            // 使う頂点バッファーを決める。スキンメッシュなら、頂点シェーダーで変形する元の頂点か、変形済みの頂点を使う。
             caster.vertexBuffer = item.Geometry().vertexBuffer;
             if (skinned) {
                 caster.vertexBuffer = vertexSkinning ? item.Geometry().skinningVertexBuffer
                     : item.Geometry().deformedVertexBuffer;
             }
+            // 頂点シェーダースキニングなら専用の影シェーダー、それ以外は通常の影シェーダー。
             caster.shader = vertexSkinning ? h.shadowSkinnedShader : h.shadowShader;
             if (vertexSkinning) {
                 caster.skinningCB = object.skinningPalette;
@@ -117,6 +142,7 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
             outCasters.push_back(caster);
         }
     };
+    // 候補が指定されていれば候補だけ、無ければシーン内のすべての物体を調べる。
     if (candidates) {
         for (size_t position = 0; position < candidates->Size(); ++position) {
             collectObject(input.Objects()[candidates->ObjectIndex(position)]);
@@ -131,18 +157,22 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
 void PrepareDirectionalShadowBatchOrder(std::vector<ShadowCaster>& casters,
     std::vector<DirectionalShadowBatchEntry>& batchOrder)
 {
+    // 方向光の影を描くときに、同じメッシュをまとめて描く (バッチ) ための並び順を作る関数。まとめられる caster を選び、バッチ用のキー順に並べた表を batchOrder へ作る。
     FBZZ_PROFILE_SCOPE("ShadowVisibility::OrderDirectionalMeshes");
     batchOrder.reserve(casters.size());
     for (size_t casterIndex = 0; casterIndex < casters.size(); ++casterIndex) {
         auto& caster = casters[casterIndex];
+        // まとめられない caster は飛ばす。カスケードに映らない・項目が無い・スキン・静的キャッシュ対象・LOD ディザ中・深度キーが不正 (非有限) のもの。
         if (caster.cascadeMask == 0 || !caster.item || caster.skinned || caster.staticCache || caster.lodDither != 0.0f
             || !std::isfinite(caster.depthKey)) {
             continue;
         }
         const auto& material = caster.item->material;
+        // アルファで切り抜く材質は、材質ごとに専用の処理が要るので、まとめない。
         if (material.alphaCutoff > 0.0f) {
             continue;
         }
+        // 風で揺れる材質も、同様にまとめない。
         if (ReadShadowWindStrength(material) > 0.0f) {
             continue;
         }

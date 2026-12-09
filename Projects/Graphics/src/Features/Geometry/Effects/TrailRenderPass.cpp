@@ -37,6 +37,7 @@ struct TrailDrawResources final : renderer::IGpuResourceOwner {
 };
 float NearestTrailDistanceSq(const RenderTrailInput& trail, const math::Vector3& cameraPos)
 {
+    // 軌跡の点のうち、カメラに最も近い点までの距離の 2 乗を返す。描画順 (奥から) の並べ替えに使う。
     float nearest = 0.0f;
     for (int i = 0; i < static_cast<int>(trail.points.size()); ++i) {
         const float d = DistanceSq(trail.points[static_cast<size_t>(i)].position, cameraPos);
@@ -47,6 +48,7 @@ float NearestTrailDistanceSq(const RenderTrailInput& trail, const math::Vector3&
 
 math::Vector3 SafeNormalize(const math::Vector3& v, const math::Vector3& fallback)
 {
+    // ベクトルを正規化する。長さがほぼ 0 で正規化できない場合は、代わりの向き (fallback) を返す。
     return v.LengthSq() > math::EPSILON * math::EPSILON ? v.Normalized() : fallback;
 }
 
@@ -56,6 +58,8 @@ math::Vector3 ComputeRibbonNormal(
     const math::Vector3& cameraPos,
     const math::Vector3& pointPos)
 {
+    // 帯の幅方向 (線分の向きに直交する向き) を求める。カメラ向きの設定なら、カメラの方へ向く向きを基準にして、帯が常にカメラへ正面を向くようにする。
+    // 線分の向きと基準の向きがほぼ同じ (内積の絶対値が 0.99 より大きい) と外積が不安定になるので、別の基準へ切り替える。
     math::Vector3 up = math::Vector3::UP;
     if (alignment == TrailAlignment::CameraFacing) {
         up = SafeNormalize(cameraPos - pointPos, math::Vector3::UP);
@@ -71,6 +75,7 @@ math::Vector3 ComputeRibbonNormal(
 
 float ApplyWidthEasing(TrailWidthEasing easing, float t)
 {
+    // 幅の変化のしかたを決める関数 (イージング)。t は 0 から 1 の値で、設定に応じて、緩やかに始まる・緩やかに終わる・両方、のいずれかの曲線に変換する。
     t = math::Clamp01(t);
     switch (easing) {
     case TrailWidthEasing::EaseIn:
@@ -87,6 +92,7 @@ float ApplyWidthEasing(TrailWidthEasing easing, float t)
 
 TrailPoint CatmullRom(const TrailPoint& p0, const TrailPoint& p1, const TrailPoint& p2, const TrailPoint& p3, float t)
 {
+    // 4 つの点 p0 から p3 を通る滑らかな曲線 (Catmull-Rom スプライン) のうち、p1 と p2 の間の位置を、t (0 から 1) で求める。位置も時刻も補間する。
     const float t2 = t * t;
     const float t3 = t2 * t;
 
@@ -102,6 +108,7 @@ TrailPoint CatmullRom(const TrailPoint& p0, const TrailPoint& p1, const TrailPoi
 
 std::vector<TrailPoint> BuildRenderPoints(const RenderTrailInput& trail)
 {
+    // 軌跡の点を滑らかにつなぐ関数。設定の分割数だけ、隣り合う点の間に Catmull-Rom で補間した点を足す。分割数が 0、または点が 2 つ未満ならそのまま返す。
     std::vector<TrailPoint> points;
     points.reserve(static_cast<size_t>(static_cast<int>(trail.points.size())));
     for (int i = 0; i < static_cast<int>(trail.points.size()); ++i) {
@@ -116,6 +123,7 @@ std::vector<TrailPoint> BuildRenderPoints(const RenderTrailInput& trail)
     std::vector<TrailPoint> smooth;
     smooth.reserve((points.size() - 1u) * static_cast<size_t>(subdivisions + 1) + 1u);
 
+    // 隣り合う 2 点 (p1, p2) ごとに補間する。両端は、前後の点が無いので、直線上に延ばした仮の点 (p0, p3) を使う。
     for (size_t i = 0; i + 1u < points.size(); ++i) {
         const TrailPoint& p1 = points[i];
         const TrailPoint& p2 = points[i + 1u];
@@ -140,6 +148,7 @@ void BuildTrailVertices(
     float currentTime,
     std::vector<TrailVertex>& outVertices)
 {
+    // 軌跡の点列から、帯を描く頂点の並び (三角形のリスト) を作る関数。
     outVertices.clear();
     if (points.size() < 2) {
         return;
@@ -147,6 +156,7 @@ void BuildTrailVertices(
 
     // 各点の幅方向はマイター接合が粒子リボンと共通、alignment (View/Local/Velocity) だけ Trail 固有。
     // 長さ 0 の線分は前後の向きだけで決まる (minVertexDist で間引かれ実データでは出ない)。
+    // 各点の幅方向を求める。つなぎ目 (マイター接合) の計算は粒子のリボンと共通で、向きの決め方 (alignment) だけがトレイル固有。
     std::vector<math::Vector3> positions;
     positions.reserve(points.size());
     for (const TrailPoint& point : points) {
@@ -160,9 +170,11 @@ void BuildTrailVertices(
         },
         normals);
 
+    // 軌跡の寿命。age (0 は寿命が尽きた点、1 は最新の点) を、点の時刻から求めるのに使う。
     const float duration = (std::max)(trail.duration, math::EPSILON);
     const float birthTime = currentTime - duration;
     const float segmentDenom = static_cast<float>(points.size() - 1u);
+    // UV をタイル方式にする場合は、各点までの累積の長さを求める (長さ方向へテクスチャを繰り返すため)。
     std::vector<float> cumulativeLengths(points.size(), 0.0f);
     if (trail.uvMode == TrailUVMode::Tile) {
         for (size_t i = 1; i < points.size(); ++i) {
@@ -175,6 +187,7 @@ void BuildTrailVertices(
         return math::Clamp01((p.timestamp - birthTime) / duration);
     };
 
+    // 線分ごとに、四角形 (三角形 2 つ) を作る。両端の点の age から幅を決め、幅方向に ±半分ずつ広げた 4 頂点を作る。
     for (size_t i = 0; i + 1u < points.size(); ++i) {
         const TrailPoint& p0 = points[i];
         const TrailPoint& p1 = points[i + 1u];
@@ -200,6 +213,7 @@ void BuildTrailVertices(
 /// @note colorStart / colorEnd の 2 点へ落ちる (既存シーンの見た目を変えないため)。
 void FillTrailGradient(const RenderTrailInput& trail, TrailCB& cb)
 {
+    // 複数のキーを持つ色のグラデーションを、定数バッファーへ詰める関数。キーが足りなければ何もしない。
     if (!TrailUsesColorGradient(trail)) {
         return;
     }
@@ -231,16 +245,19 @@ void FillTrailGradient(const RenderTrailInput& trail, TrailCB& cb)
 }
 std::string_view TrailRenderPass::Name() const
 {
+    // パスの名前。レンダーグラフとプロファイラーの表示に使われる。
     return "Trail";
 }
 
 void TrailRenderPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
+    // 軌跡のパスが、HDR バッファーを読み書き (重ねて描く) することを宣言する。
     builder.ReadWrite(resname::HDR).SetAutoTarget(resname::HDR);
 }
 
 void TrailRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
+    // 軌跡の PSO を、描画前に作らせる。軌跡が無ければ何もしない。
     if (!ctx.renderInputs || ctx.renderInputs->View().trails.empty()) {
         return;
     }
@@ -252,6 +269,7 @@ void TrailRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPa
 
 void TrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
 {
+    // 軌跡 (トレイル) を HDR バッファーへ描くパス。軌跡ごとに頂点を作ってバッファーへ転送し、遠い順に並べ替えてから、まとめて提出する。透明物は奥から描かないと色が正しく混ざらないため。
     auto& renderer = ctx.commands;
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
@@ -269,6 +287,7 @@ void TrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     if (!ctx.renderInputs) {
         return;
     }
+    // 軌跡を 1 つずつ処理する。カリングマスクに無いレイヤーのものは飛ばす。
     for (const auto& input : ctx.renderInputs->View().trails) {
         if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
             continue;
@@ -280,6 +299,7 @@ void TrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
             continue;
         }
 
+        // 頂点をすべて含む箱 (AABB) を求め、他の物体に隠れていれば描かない。
         math::Vector3 low = vertices.front().position, high = low;
         for (const auto& vertex : vertices) {
             low = {std::min(low.x, vertex.position.x), std::min(low.y, vertex.position.y), std::min(low.z, vertex.position.z)};
@@ -291,10 +311,12 @@ void TrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
             continue;
         }
 
+        // バッファーに書き込む頂点数の上限。点の数と分割数から計算した最大数を超えないようにする。
         const size_t maxVertices =
             static_cast<size_t>(trail->points.size() - 1) *
             static_cast<size_t>(trail->smoothSubdivisions + 1) * 6u;
         const size_t uploadVertices = (std::min)(vertices.size(), maxVertices);
+        // 頂点バッファーをプールから借りて、頂点を書き込む。
         const auto vertexBuffer = resources.Lifetime().AcquireOwnedSystem<TrailDrawResources>().vertexPool.Acquire(
             resources, uploadVertices, static_cast<uint32_t>(sizeof(TrailVertex)));
         if (!vertexBuffer.IsValid()) {
@@ -302,6 +324,7 @@ void TrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
         }
         resources.Update(vertexBuffer, vertices.data(), uploadVertices * sizeof(TrailVertex));
 
+        // 軌跡の色・UV のスクロール・タイリング・時間などの定数を作り、GPU へ書き込む。
         TrailCB cb{};
         // オーサリング値 (sRGB) → リニア。素材のリニア化はシェーダー側が行う。
         cb.colorStart = ParticleSrgbToLinear(trail->colorStart);
@@ -326,6 +349,7 @@ void TrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
         drawItems.push_back({ dc, NearestTrailDistanceSq(*trail, ctx.camera.m_position) });
     }
 
+    // カメラからの距離の 2 乗が大きい (遠い) 順に並べる。
     std::sort(drawItems.begin(), drawItems.end(), [](const TrailDrawItem& a, const TrailDrawItem& b) {
         return a.distanceSq > b.distanceSq;
     });

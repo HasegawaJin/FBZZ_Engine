@@ -9,13 +9,15 @@
 #include <limits>
 namespace fbzz::renderer::water_medium {
 namespace {
-/// @brief Project the part of a conservative box in the forward half-space.
-/// @note Clip only at W=0 because the optical march may begin in front of the near plane.
+/// @brief 余裕を持たせた箱 (視線が通りうる範囲) が、画面のどのタイル (区画) に重なるかを求める。前方の半空間にある部分だけを使う。
+/// @note 光を進める計算は近クリップ面より手前から始まることがあるので、クリップは W=0 の面でだけ行う。
 [[nodiscard]] std::array<uint16_t, 2> ProjectScreenTiles(const Bounds3& bounds,
                                                          const math::Matrix4& viewProjection)
 {
+    // 箱の 8 つの角をクリップ空間へ変換して、画面上の X・Y の範囲 (NDC: -1 から 1 に正規化した画面座標) を求め、重なるタイルを、軸ごとのビットの集合 (masks) として返す。
     constexpr double infinity = std::numeric_limits<double>::infinity();
     std::array<double, 2> minimum{infinity, infinity}, maximum{-infinity, -infinity};
+    // 1 つの点の画面上の位置を、範囲へ含める。W が 0 以下 (カメラの後ろか真横) のときは有限に決まらないので、その方向は無限まで広げる。
     const auto include = [&](uint32_t axis, double numerator, double w) {
         if (w > 0.0) {
             const double ndc = numerator / w;
@@ -35,6 +37,7 @@ namespace {
         double x, y, w;
     };
     std::array<ClipCorner, 8> corners;
+    // 箱の 8 つの角を、行列で変換する。
     for (uint32_t i = 0; i < corners.size(); ++i) {
         const double x = (i & 1u) ? bounds.maximum.x : bounds.minimum.x;
         const double y = (i & 2u) ? bounds.maximum.y : bounds.minimum.y;
@@ -51,6 +54,7 @@ namespace {
         }
     }
     for (uint32_t i = 0; i < corners.size(); ++i) {
+        // 箱の 12 本の辺のうち、W=0 の面をまたぐものについて、面との交点を求め、範囲へ含める。
         for (uint32_t edge : {1u, 2u, 4u}) {
             if (i & edge) {
                 continue;
@@ -66,6 +70,7 @@ namespace {
         }
     }
     std::array<uint16_t, 2> masks{};
+    // 画面 (-1 から 1) を SCREEN_TILE_COUNT 個に分けたタイルの幅。重なりの判定では、投影や逆投影の丸め誤差を吸収するため、範囲を半タイルぶん広げる。
     constexpr double tileStep = 2.0 / SCREEN_TILE_COUNT;
     // Expand by half a tile to cover projection and inverse-projection roundoff.
     for (uint32_t axis = 0; axis < masks.size(); ++axis) {
@@ -84,11 +89,13 @@ namespace {
 bool BuildScreenTileRows(const RenderPassContext& ctx, const std::vector<BodyCandidate>& bodies,
     ScreenTileRows& rows)
 {
+    // 水中の媒質が影響する画面上のタイルを、行ごとのビットの集合 (rows) として作る。後のシェーダーが、影響の無いタイルでは媒質の計算を省くために使う。作れなかったときは偽を返す。
     const auto viewProjection = MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     if (!IsFinite(viewProjection) || !IsFinite(ctx.camera.m_position)
         || !(ctx.camera.m_near > 0.0f && ctx.camera.m_far > ctx.camera.m_near)) {
         return false;
     }
+    // 光学的な計算 (水中の光の通り方) を行う水域のうち、最も長い距離を求める。シェーダーは、全水域のうち最長の距離を使うため。
     float reach = 0.0f;
     for (const auto& body : bodies) {
         if (body.medium->opticalEnabled) {
@@ -98,7 +105,7 @@ bool BuildScreenTileRows(const RenderPassContext& ctx, const std::vector<BodyCan
     if (reach <= 0.0f) {
         return false;
     }
-    // The shader uses the longest optical distance among all packed owners.
+    // カメラの位置の大きさと距離に応じた余白 (padding) を作る。数値の誤差で範囲が足りなくならないようにするため。
     const auto& origin = ctx.camera.m_position;
     const float padding = 0.1f + 2.0e-5f * (std::max)({
         std::abs(origin.x), std::abs(origin.y), std::abs(origin.z), reach});
@@ -107,6 +114,7 @@ bool BuildScreenTileRows(const RenderPassContext& ctx, const std::vector<BodyCan
         if (!body.medium->opticalEnabled) {
             continue;
         }
+        // 水域ごとに、物理的な範囲の箱を余白つきで作る。透視投影なら、カメラから届く距離の範囲にも絞る。
         Bounds3 bounds{{body.bounds.x, body.physicalMinimumY, body.bounds.y},
                        {body.bounds.z, body.physicalMaximumY, body.bounds.w}};
         if (!(bounds.minimum.y < bounds.maximum.y)) {
@@ -130,6 +138,7 @@ bool BuildScreenTileRows(const RenderPassContext& ctx, const std::vector<BodyCan
             || bounds.minimum.z > bounds.maximum.z) {
             continue;
         }
+        // 箱が重なるタイルを求め、行ごとの集合へ足し込む。画面の Y は上が大きいので、行番号の向きを反転する。
         const auto [horizontal, vertical] = ProjectScreenTiles(bounds, viewProjection);
         for (uint32_t y = 0; y < SCREEN_TILE_COUNT; ++y) {
             if ((vertical & (1u << y)) != 0u) {

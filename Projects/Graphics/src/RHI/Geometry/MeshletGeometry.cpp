@@ -1,5 +1,5 @@
 /// @file    MeshletGeometry.cpp
-/// @brief   Static geometry meshlet partitioning and cache lifetime.
+/// @brief   静的な形状を meshlet (小さな三角形の束) に分け、その結果のキャッシュの寿命を管理する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 #include <Graphics/RHI/Geometry/MeshletGeometry.hpp>
@@ -23,16 +23,26 @@ namespace fbzz::renderer {
 
 namespace {
 
+// meshlet とキャッシュの上限値。
+// 1 meshlet が持てる頂点数・三角形数。局所番号を uint8 で持ち、1 つのグループとして GPU の 1 スレッドグループで処理するための小さな単位。
+// 64 頂点・126 三角形は NVIDIA が推奨する上限。三角形の索引は 128 バイト単位で確保され、先頭 4 バイトを三角形の数に使うので、
+// 3 x 126 + 4 = 382 バイトがちょうど 3 ブロック (384 バイト) に収まる。127 個にすると次のブロックへはみ出す。
+// @see https://developer.nvidia.com/blog/introduction-turing-mesh-shaders/ Introduction to Turing Mesh Shaders
 constexpr uint32_t kMaximumMeshletVertices = 64;
 constexpr uint32_t kMaximumMeshletPrimitives = 126;
+// 1 つのジオメトリが持てる meshlet 数の上限。
 constexpr uint32_t kMaximumMeshletCount = 65535;
+// 1 つのブロブ (記述子 + 頂点参照 + 三角形の表) の最大バイト数と、キャッシュ全体の最大バイト数・最大件数。メモリの使いすぎを防ぐ。
 constexpr size_t kMaximumBlobBytes = 256u * 1024u * 1024u;
 constexpr size_t kMaximumCacheBytes = 512u * 1024u * 1024u;
 constexpr size_t kMaximumCacheEntries = 2048;
+// 「まだ meshlet 内の番号が決まっていない頂点」の印。局所番号は uint8 なので、その最大値 (255) を使う (上限は 64 頂点なので本物の番号とは重ならない)。
 constexpr uint8_t kUnassignedLocalIndex = (std::numeric_limits<uint8_t>::max)();
+// 地形の頂点 1 つぶんのバイト数。地形はバッファの大きさから頂点数を逆算する。
 constexpr uint32_t kTerrainVertexStride = 44;
 static_assert(sizeof(std::array<uint32_t, 3>) == 12);
 
+// 組み立て中の meshlet。三角形を 1 つずつ足し、上限に達したら確定させて次の meshlet を始める。
 struct WorkingMeshlet {
     std::vector<uint32_t> vertices;  ///< meshlet が参照する頂点番号。
     std::vector<std::array<uint32_t, 3>> primitives;  ///< meshlet の三角形 (meshlet 内の頂点番号の組)。
@@ -46,17 +56,21 @@ struct WorkingMeshlet {
         (std::numeric_limits<float>::lowest)() };
 };
 
+// 確定した meshlet の記述子と、頂点参照・三角形の表の中での位置 (要素単位)。
+// 最後に表の大きさが決まってからバイト位置へ直すので、それまでは要素番号で持つ。
 struct StagedDescriptor {
     MeshletDescriptor descriptor{};
     uint32_t vertexLookupElementOffset = 0;
     uint32_t primitiveElementOffset = 0;
 };
 
+// 地形の meshlet の「法線の円錐」。軸と cutoff を 8 ビットずつ詰めた値 + 頂点までの距離。GPU 側で、裏向きの meshlet を捨てる判定 (cone culling) に使う。
 struct TerrainNormalCone {
     uint32_t packedAxisCutoff;
     float apexDistance;
 };
 
+// 掛け算が size_t であふれないか確かめてから計算する。あふれるなら false。サイズ計算の安全のため。
 [[nodiscard]] bool CheckedMultiply(size_t left, size_t right, size_t& out)
 {
     if (left != 0 && right > (std::numeric_limits<size_t>::max)() / left) {
@@ -66,6 +80,7 @@ struct TerrainNormalCone {
     return true;
 }
 
+// 足し算が size_t であふれないか確かめてから計算する。あふれるなら false。
 [[nodiscard]] bool CheckedAdd(size_t left, size_t right, size_t& out)
 {
     if (right > (std::numeric_limits<size_t>::max)() - left) {
@@ -75,6 +90,7 @@ struct TerrainNormalCone {
     return true;
 }
 
+// meshlet の境界ボックス (AABB) を、この頂点の位置を含むように広げる。
 void IncludePosition(WorkingMeshlet& meshlet, const float position[3])
 {
     for (size_t axis = 0; axis < 3; ++axis) {
@@ -83,6 +99,7 @@ void IncludePosition(WorkingMeshlet& meshlet, const float position[3])
     }
 }
 
+// 組み立て中の meshlet を空に戻す (境界ボックスも「何も含まない」状態へ)。
 void ResetWorkingMeshlet(WorkingMeshlet& meshlet)
 {
     meshlet.vertices.clear();
@@ -97,6 +114,7 @@ void ResetWorkingMeshlet(WorkingMeshlet& meshlet)
         (std::numeric_limits<float>::lowest)() };
 }
 
+// 頂点バッファから、頂点番号の位置 (先頭の float 3 つ) を読む。NaN や無限大が混じっていれば false (壊れた頂点を meshlet に入れないため)。
 [[nodiscard]] bool ReadPosition(const uint8_t* vertexData, uint32_t vertexStride,
                                 uint32_t vertexIndex, float position[3])
 {
@@ -106,8 +124,11 @@ void ResetWorkingMeshlet(WorkingMeshlet& meshlet)
            std::isfinite(position[2]);
 }
 
-/// @note The apex lies behind every contributing triangle plane, allowing a single perspective rejection.
+/// @note 頂点 (apex) は、集めたすべての三角形の面の「裏側」に置く。こうすると、視点が頂点より手前から見て全部裏向きなら、meshlet 丸ごとを 1 回の判定で捨てられる (透視投影でも成り立つ)。
 /// @see https://github.com/zeux/meshoptimizer/blob/master/src/meshoptimizer.h meshopt_Bounds cone culling contract.
+// 地形の meshlet の法線の円錐を作る。流れは、(1) 頂点の位置を読む、(2) 三角形ごとの法線を求めて平均を軸にする、
+// (3) 軸と各法線の角度の広がりから cutoff を決める、(4) 頂点 (apex) が全三角形の裏側にあることを確かめる。
+// どこかで安全に決められなければ false を返し、その meshlet は円錐による判定を受けない (常に描く)。
 [[nodiscard]] bool BuildTerrainNormalCone(const WorkingMeshlet& meshlet, const uint8_t* vertexData,
                                          uint32_t vertexStride, TerrainNormalCone& out)
 {
@@ -133,7 +154,7 @@ void ResetWorkingMeshlet(WorkingMeshlet& meshlet)
         const auto p0 = positions[indices[0]];
         const auto p1 = positions[indices[1]];
         const auto p2 = positions[indices[2]];
-        // Compute oriented normals in double so nearly parallel edges cannot narrow the cone through float cancellation.
+        // 向き付きの法線は double で求める。float だと、ほぼ平行な辺どうしの外積で桁落ちして、円錐が不正に狭くなることがあるため。
         const double ax = static_cast<double>(p1.x) - p0.x;
         const double ay = static_cast<double>(p1.y) - p0.y;
         const double az = static_cast<double>(p1.z) - p0.z;
@@ -145,7 +166,7 @@ void ResetWorkingMeshlet(WorkingMeshlet& meshlet)
         const double nz = ax * by - ay * bx;
         const double length = std::sqrt(nx * nx + ny * ny + nz * nz);
         const double edgeScale = std::max(ax * ax + ay * ay + az * az, bx * bx + by * by + bz * bz);
-        // Fail open for tiny or degenerate triangles whose winding may be unstable after transform.
+        // 小さすぎる三角形や潰れた三角形は、変換後に表裏が不安定になりうる。そのときは円錐を作らず (return false)、常に描く側へ倒す。
         if (!std::isfinite(length) || length <= guard * edgeScale) {
             return false;
         }
@@ -159,6 +180,7 @@ void ResetWorkingMeshlet(WorkingMeshlet& meshlet)
     if (!std::isfinite(sumLength) || sumLength <= guard) {
         return false;
     }
+    // 平均の向きを軸にし、1 バイト (-127〜127) に量子化する。GPU 側ではこれを戻して使うので、以降の計算も量子化後の軸で行う。
     const auto unitAxis = sum / sumLength;
     const auto quantizeAxis = [](float component) {
         return static_cast<int32_t>(std::lround(std::clamp(component, -1.0f, 1.0f) * 127.0f));
@@ -171,6 +193,7 @@ void ResetWorkingMeshlet(WorkingMeshlet& meshlet)
         static_cast<float>(axisZ) * axisScale};
     const Vector3 low{meshlet.boundsMin[0], meshlet.boundsMin[1], meshlet.boundsMin[2]};
     const Vector3 high{meshlet.boundsMax[0], meshlet.boundsMax[1], meshlet.boundsMax[2]};
+    // meshlet の境界ボックスの中心。ここから軸の逆向きへ apexDistance だけ進んだ点を頂点 (apex) とする。
     const auto center = low * 0.5f + high * 0.5f;
     const float planeGuard = guard * coordinateMagnitude;
     float maxCross = 0.0f;
@@ -182,7 +205,7 @@ void ResetWorkingMeshlet(WorkingMeshlet& meshlet)
         if (!std::isfinite(facing) || facing <= 0.1f) {
             return false;
         }
-        // The decoded axis need not be unit length. Its cross magnitude already scales the cutoff to match its dot product.
+        // 量子化して戻した軸は長さが 1 とは限らない。ただし外積の大きさが内積と同じ尺度で出るので、cutoff はそのまま整合する。
         maxCross = std::max(maxCross, Vector3::Cross(axis, normal).Length());
         const float distance = (Vector3::Dot(center - point, normal) + planeGuard) / facing;
         if (!std::isfinite(distance)) {
@@ -192,7 +215,7 @@ void ResetWorkingMeshlet(WorkingMeshlet& meshlet)
     }
 
     const auto apex = center - axis * apexDistance;
-    // Preserve the half-space proof whether the shader contracts the multiply and subtract or keeps them separate.
+    // シェーダーが「掛け算と引き算」を FMA (融合積和) にまとめても、別々に計算しても、頂点が全三角形の裏側にある証明が崩れないよう、両方の計算で確かめる。
     const Vector3 fusedApex{std::fma(-axis.x, apexDistance, center.x), std::fma(-axis.y, apexDistance, center.y),
         std::fma(-axis.z, apexDistance, center.z)};
     for (size_t primitive = 0; primitive < meshlet.primitives.size(); ++primitive) {
@@ -204,15 +227,18 @@ void ResetWorkingMeshlet(WorkingMeshlet& meshlet)
             return false;
         }
     }
+    // cutoff を 0〜255 に量子化する (切り上げて、判定が緩い側に倒れるようにする)。255 以上は円錐が広すぎて役に立たないので使わない。
     const uint32_t cutoff = static_cast<uint32_t>(std::ceil((maxCross + guard) * 255.0f));
     if (cutoff >= 255u) {
         return false;
     }
+    // 符号付きの成分を、下位 8 ビットだけ取り出して詰める (軸 x/y/z と cutoff を 1 つの uint32 にまとめる)。
     const auto axisByte = [](int32_t component) { return static_cast<uint32_t>(component) & 0xffu; };
     out = {axisByte(axisX) | (axisByte(axisY) << 8u) | (axisByte(axisZ) << 16u) | (cutoff << 24u), apexDistance};
     return true;
 }
 
+// ブロブ用のバッファをまとめて解放する。キャッシュのロックを外した後で呼ぶ (解放がロックの中で他の処理を呼ばないように)。
 void ReleaseBlobs(ResourceRegistry& resources,
                   const std::vector<ResourceHandle<BufferTag>>& handles)
 {
@@ -223,6 +249,7 @@ void ReleaseBlobs(ResourceRegistry& resources,
     }
 }
 
+// 頂点・インデックスバッファの中身が、構築を始めたときの版 (contentVersion) のままかを確かめる。構築中に書き換えられていたら false。
 [[nodiscard]] bool SameInputVersions(const BufferResourceMetadata& vertexMetadata,
                                      const BufferResourceMetadata& indexMetadata,
                                      uint64_t vertexVersion, uint64_t indexVersion)
@@ -231,12 +258,13 @@ void ReleaseBlobs(ResourceRegistry& resources,
            indexMetadata.contentVersion == indexVersion;
 }
 
+// すべての meshlet の記述子から、ジオメトリ全体の境界ボックスを求める。値が壊れている (NaN、最小が最大より大きい) と false。
 [[nodiscard]] bool CalculateAggregateBounds(const std::vector<uint8_t>& blob,
                                             uint32_t meshletCount,
                                             std::array<float, 3>& outMin,
                                             std::array<float, 3>& outMax)
 {
-    // GPU へ送る各表のサイズを求め、連結後もオフセットを 32 ビットで表せることを確認する。
+    // 先頭に meshlet の記述子 (descriptor) が meshletCount 個ならんでいる。その分のバイト数がブロブに収まっているかを確かめる。
     size_t descriptorBytes = 0;
     if (meshletCount == 0 ||
         !CheckedMultiply(meshletCount, sizeof(MeshletDescriptor), descriptorBytes) ||
@@ -271,6 +299,10 @@ void ReleaseBlobs(ResourceRegistry& resources,
     return true;
 }
 
+// 頂点・インデックスの配列から meshlet のブロブを作る (このファイルの中心の処理)。
+// 三角形を順に見て、頂点数 64・三角形数 126 の上限に達するたびに meshlet を確定する。
+// ブロブの並びは [記述子 x N][頂点参照表 (uint32)][三角形表 (局所番号 3 つ)]。cluster 指定があるときは、クラスター (LOD の単位) の境目でも meshlet を切る。
+// 呼び出しは、メッシュを初めて描くとき (キャッシュに無いとき) などで、描画前の準備として CPU で行う。
 bool BuildMeshlets(const uint8_t* vertexData, size_t vertexDataBytes,
                                    uint32_t vertexCount, uint32_t vertexStride,
                                    const uint8_t* indexData, size_t indexDataBytes,
@@ -299,6 +331,7 @@ bool BuildMeshlets(const uint8_t* vertexData, size_t vertexDataBytes,
         return false;
     }
 
+    // 入力の大きさを確かめた後、作業用の表を用意する。localIndex は「元の頂点番号 → 現在の meshlet 内の番号」の対応で、未割り当ては kUnassignedLocalIndex。
     std::vector<StagedDescriptor> stagedDescriptors;
     std::vector<uint32_t> vertexLookup;
     std::vector<std::array<uint32_t, 3>> primitives;
@@ -312,6 +345,7 @@ bool BuildMeshlets(const uint8_t* vertexData, size_t vertexDataBytes,
     stagedDescriptors.reserve((std::min)(estimatedMeshletCount,
                                          static_cast<size_t>(kMaximumMeshletCount)));
 
+    // 組み立て中の meshlet を確定して表へ追加し、作業用の状態を空に戻す。上限を超える・サイズがあふれるなら false。
     auto flushMeshlet = [&]() -> bool {
         if (current.primitives.empty()) {
             return true;
@@ -334,7 +368,7 @@ bool BuildMeshlets(const uint8_t* vertexData, size_t vertexDataBytes,
         if (terrainCones) {
             TerrainNormalCone cone;
             if (BuildTerrainNormalCone(current, vertexData, vertexStride, cone)) {
-                // Terrain uses the non-geometric bound lanes; flat static meshlets leave both lanes zero.
+                // 地形は、バウンディングボックスの 4 つ目の要素 (w、幾何の境界には使わない余白) に円錐の情報を詰める。円錐を使わない通常の静的 meshlet では 0 のまま。
                 staged.descriptor.boundsMin[3] = std::bit_cast<float>(cone.packedAxisCutoff);
                 staged.descriptor.boundsMax[3] = cone.apexDistance;
             }
@@ -364,6 +398,7 @@ bool BuildMeshlets(const uint8_t* vertexData, size_t vertexDataBytes,
         return true;
     };
 
+    // 三角形を 1 つずつ見る。まず、クラスターの境目なら今の meshlet を確定する (別のクラスターの三角形を混ぜないため)。
     for (size_t firstIndex = 0; firstIndex < indexCount; firstIndex += 3) {
         if (!clusterRanges.empty() && firstIndex == clusterRanges[clusterRangeIndex].endIndex) {
             if (!flushMeshlet()) {
@@ -380,6 +415,7 @@ bool BuildMeshlets(const uint8_t* vertexData, size_t vertexDataBytes,
             }
         }
 
+        // この三角形を足すと、meshlet に何個新しい頂点が増えるかを数える。同じ三角形の中で同じ頂点が重なる場合は 1 回だけ数える。
         uint32_t additionalVertices = 0;
         for (size_t corner = 0; corner < 3; ++corner) {
             const uint32_t candidate = triangle[corner];
@@ -395,6 +431,7 @@ bool BuildMeshlets(const uint8_t* vertexData, size_t vertexDataBytes,
             }
         }
 
+        // 三角形数か頂点数が上限を超えるなら、先に今の meshlet を確定して新しく始める。
         if (current.primitives.size() == kMaximumMeshletPrimitives ||
             current.vertices.size() + additionalVertices > kMaximumMeshletVertices) {
             if (!flushMeshlet()) {
@@ -402,6 +439,7 @@ bool BuildMeshlets(const uint8_t* vertexData, size_t vertexDataBytes,
             }
         }
 
+        // 三角形の 3 つの頂点を meshlet 内の番号に直して追加する。初めて出てきた頂点は、位置を読んで番号を振り、境界ボックスも広げる。
         std::array<uint32_t, 3> localTriangle{};
         for (size_t corner = 0; corner < 3; ++corner) {
             const uint32_t vertexIndex = triangle[corner];
@@ -421,6 +459,7 @@ bool BuildMeshlets(const uint8_t* vertexData, size_t vertexDataBytes,
         current.primitives.push_back(localTriangle);
     }
 
+    // 最後の meshlet を確定し、全体の大きさ (記述子 + 頂点参照 + 三角形表) を検査する。32 ビットで表せて、4 の倍数であることも確認する。
     if (!flushMeshlet() || stagedDescriptors.empty() ||
         stagedDescriptors.size() > kMaximumMeshletCount) {
         return false;
@@ -445,6 +484,7 @@ bool BuildMeshlets(const uint8_t* vertexData, size_t vertexDataBytes,
         return false;
     }
 
+    // 記述子に、頂点参照表と三角形表の先頭位置 (ブロブの先頭からのバイト数) を書き込む。表の大きさが決まった今、初めて計算できる。
     std::vector<MeshletDescriptor> descriptors;
     descriptors.reserve(stagedDescriptors.size());
     for (const StagedDescriptor& staged : stagedDescriptors) {
@@ -462,6 +502,7 @@ bool BuildMeshlets(const uint8_t* vertexData, size_t vertexDataBytes,
         descriptors.push_back(descriptor);
     }
 
+    // 記述子・頂点参照・三角形表を、この順に 1 つのブロブへ詰める。
     std::vector<uint8_t> blob(totalBytes);
     std::memcpy(blob.data(), descriptors.data(), descriptorBytes);
     std::memcpy(blob.data() + descriptorBytes, vertexLookup.data(), vertexLookupBytes);
@@ -473,8 +514,12 @@ bool BuildMeshlets(const uint8_t* vertexData, size_t vertexDataBytes,
 }
 
 /// @see https://dev.epicgames.com/documentation/unreal-engine/nanite-technical-details Streaming geometry and always-resident detail.
+// クラスター (LOD の単位) の meshlet を、深さごとのページ (64 KiB) に分けて、ストリーミング用の表を作る。
+// ページは「同じ深さの meshlet をまとめた塊」で、深さの順に GPU へ読み込めるようにする。
+// 手順は、(1) ノードの深さと全体の境界を求める、(2) meshlet を深さごとに分ける、(3) ページへ頂点参照と三角形表を詰め、表に位置を記録する。
 void BuildClusterStream(MeshletClusterData& data, std::span<const StaticClusterNode> nodes)
 {
+    // 1 ページの大きさ。uint32 の個数で数える。
     constexpr size_t PAGE_WORDS = (64u * 1024u) / sizeof(uint32_t);
     std::vector<uint32_t> depths(nodes.size());
     uint32_t maxDepth = 0;
@@ -536,6 +581,8 @@ void BuildClusterStream(MeshletClusterData& data, std::span<const StaticClusterN
     }
 }
 
+// クラスター LOD の階層を作り、その三角形の並びで meshlet のブロブを作って、結果をまとめる。
+// 通常の頂点 (Vertex) のときは、ストリーミング用の表も作る。スキン付き頂点では、ボーンの重みの合計が 1 からどれだけずれているかも記録する。
 template<class VertexType>
 bool PackClusters(std::span<const VertexType> vertices,
     std::span<const uint32_t> indices, MeshletClusterData& output)
@@ -575,18 +622,21 @@ bool PackClusters(std::span<const VertexType> vertices,
 
 } // namespace
 
+// 通常の頂点用のクラスター構築。実体は PackClusters。
 bool MeshletGeometryBuilder::BuildClusters(std::span<const Vertex> vertices,
     std::span<const uint32_t> indices, MeshletClusterData& output)
 {
     return PackClusters(vertices, indices, output);
 }
 
+// スキン付き頂点用のクラスター構築。実体は PackClusters。
 bool MeshletGeometryBuilder::BuildClusters(std::span<const SkinnedVertex> vertices,
     std::span<const uint32_t> indices, MeshletClusterData& output)
 {
     return PackClusters(vertices, indices, output);
 }
 
+// クラスターなし・地形の円錐なしの、通常の meshlet ブロブを作る入口。実体は BuildMeshlets。
 bool MeshletGeometryBuilder::Build(const uint8_t* vertexData, size_t vertexDataBytes,
                                    uint32_t vertexCount, uint32_t vertexStride,
                                    const uint8_t* indexData, size_t indexDataBytes,
@@ -598,6 +648,7 @@ bool MeshletGeometryBuilder::Build(const uint8_t* vertexData, size_t vertexDataB
         indexDataBytes, indexCount, false, outBlob, outMeshletCount);
 }
 
+// キャッシュのキー (どのバッファの、どの形のデータか) のハッシュ値を作る。boost の hash_combine と同じ混ぜ方 (黄金比由来の定数を足してずらす)。
 size_t MeshletGeometryCache::InputKeyHash::operator()(const InputKey& key) const
 {
     size_t hash = static_cast<size_t>(key.vertexBuffer.id);
@@ -617,6 +668,7 @@ size_t MeshletGeometryCache::InputKeyHash::operator()(const InputKey& key) const
     return hash;
 }
 
+// 通常のメッシュ用に、meshlet のブロブを用意する (すでにキャッシュにあればそれを返す)。描画の準備段階で呼ぶ。
 bool MeshletGeometryCache::Prepare(ResourceManager& resources,
                                    ResourceHandle<BufferTag> vertexBuffer,
                                    ResourceHandle<BufferTag> indexBuffer,
@@ -628,6 +680,7 @@ bool MeshletGeometryCache::Prepare(ResourceManager& resources,
         indexCount, false, outGeometry, clusters, paged);
 }
 
+// 地形用に meshlet を用意する。頂点数はバッファの大きさと固定のストライドから逆算し、法線の円錐も作る。
 bool MeshletGeometryCache::PrepareTerrain(ResourceManager& resources,
     ResourceHandle<BufferTag> vertexBuffer, ResourceHandle<BufferTag> indexBuffer,
     uint32_t indexCount, MeshletGeometry& outGeometry)
@@ -636,6 +689,9 @@ bool MeshletGeometryCache::PrepareTerrain(ResourceManager& resources,
         indexCount, true, outGeometry, nullptr, false);
 }
 
+// meshlet の準備の本体。流れは、(1) 引数とバッファの性質を検査、(2) キャッシュを探す (内容の版が同じなら再利用)、
+// (3) CPU で meshlet を構築 (またはクラスターの結果を使う)、(4) 構築中にバッファが書き換わっていないか確認、(5) GPU 用のブロブバッファを作ってキャッシュへ登録、の順。
+// 構築のような重い処理は、キャッシュのロックの外で行う (他のスレッドを待たせないため)。ロックを取り直したときは、状態が変わっていないかをもう一度確かめる。
 bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
     ResourceHandle<BufferTag> vertexBuffer, ResourceHandle<BufferTag> indexBuffer,
     uint32_t vertexCount, uint32_t vertexStride, uint32_t indexCount,
@@ -677,7 +733,7 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
         }
         vertexCount = static_cast<uint32_t>(count);
     }
-    // A packed import hierarchy indexes the original VB/IB contents. Updated buffers use the legacy path.
+    // 取り込み時に作った階層 (クラスター) は、元の頂点・インデックスバッファの中身を指している。更新されたバッファでは番号が合わなくなるので、その場合は使わず従来の経路で作る。
     if (clusters && (vertexMetadata.contentVersion != 1 || indexMetadata.contentVersion != 1)) {
         return false;
     }
@@ -697,6 +753,7 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
     if (paged && (!clusters || clusters->streamMetadata.empty())) {
         return false;
     }
+    // キャッシュの検索キー。バッファ・サイズ・種類 (地形・クラスター・ページ) の組み合わせ。
     const InputKey key{ vertexBuffer, indexBuffer, vertexCount, vertexStride, indexCount, terrainCones, clusters != nullptr, paged };
     std::vector<ResourceHandle<BufferTag>> releaseHandles;
     {
@@ -712,6 +769,7 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
             return false;
         }
 
+        // 同じキーで、しかも頂点・インデックスの版も同じなら、前回の結果をそのまま返す。版が違う古いエントリは捨てる (ブロブの解放はロックの外で行う)。
         auto found = m_entries.find(key);
         if (found != m_entries.end() &&
             found->second.vertexVersion == vertexMetadata.contentVersion &&
@@ -733,11 +791,13 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
     }
     ReleaseBlobs(resources, releaseHandles);
 
+    // 構築に進む。GPU から読める (bindless の SRV 番号を持つ) 頂点バッファでなければ使えない。
     IBuffer* sourceVertexBuffer = resources.Get(vertexBuffer);
     if (!sourceVertexBuffer || sourceVertexBuffer->GetBindlessSrvIndex() == INVALID_BINDLESS_INDEX) {
         return false;
     }
 
+    // meshlet の中身を作る。クラスターの結果があればそれを使い、無ければバッファの中身を CPU に読み戻して構築する。
     std::vector<uint8_t> generated;
     uint32_t meshletCount = 0;
     bool validBlob = true;
@@ -756,6 +816,7 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
     }
     const auto& blobBytes = clusters ? (paged ? clusters->streamMetadata : clusters->bytes) : generated;
 
+    // 構築に時間がかかっている間に、元のバッファが書き換えられていないかを再確認する。
     BufferResourceMetadata verifiedVertexMetadata{};
     BufferResourceMetadata verifiedIndexMetadata{};
     if (!resources.Buffers().GetMetadata(vertexBuffer, verifiedVertexMetadata) ||
@@ -765,6 +826,8 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
         return false;
     }
 
+    // 構築に失敗した場合は、失敗した事実もキャッシュに残す (rejected)。同じ入力で何度も重い構築をやり直さないため。
+        // ただし別のスレッドが先に成功結果を登録していたら、それを使う。
     if (!validBlob) {
         std::vector<ResourceHandle<BufferTag>> evictedHandles;
         bool reusedGeometry = false;
@@ -827,6 +890,7 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
         return false;
     }
 
+    // 全体の境界ボックスを求め、記述子の値が壊れていないかも兼ねて検査する。
     std::array<float, 3> aggregateBoundsMin{};
     std::array<float, 3> aggregateBoundsMax{};
     if (!CalculateAggregateBounds(blobBytes, meshletCount,
@@ -838,6 +902,7 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
     if (blobBytes.size() > kMaximumCacheBytes) {
         return false;
     }
+    // ブロブを GPU のバッファとして作る (シェーダーが meshlet の情報を読む)。作れなかった・SRV が無いなら、解放して失敗とする。
     ResourceHandle<BufferTag> blob = resources.Buffers().CreateVertex(
         blobBytes.data(), blobBytes.size(), sizeof(uint32_t));
     if (!blob.IsValid()) {
@@ -851,6 +916,7 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
         return false;
     }
 
+    // 登録の直前にも版を確かめる。バッファ作成の間に書き換えられていたら、作ったブロブは捨てる。
     BufferResourceMetadata finalVertexMetadata{};
     BufferResourceMetadata finalIndexMetadata{};
     if (!resources.Buffers().GetMetadata(vertexBuffer, finalVertexMetadata) ||
@@ -861,6 +927,7 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
         return false;
     }
 
+    // 結果をまとめ、キャッシュへ登録する。入れる余地がなければ、使用時刻 (lastUseStamp) が一番古いエントリから順に追い出す (LRU 方式)。
     MeshletGeometry geometry{ blob, meshletCount, vertexCount, vertexStride, indexCount };
     geometry.boundsMin = aggregateBoundsMin;
     geometry.boundsMax = aggregateBoundsMax;
@@ -926,6 +993,7 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
     return accepted;
 }
 
+// 指定したバッファを使っているエントリ (またはそのバッファ自身がブロブのエントリ) を、キャッシュから取り除く。バッファが解放・更新されるときに呼ばれる。
 void MeshletGeometryCache::Invalidate(ResourceRegistry& resources,
                                       ResourceHandle<BufferTag> buffer)
 {
@@ -955,6 +1023,8 @@ void MeshletGeometryCache::Invalidate(ResourceRegistry& resources,
     ReleaseBlobs(resources, releaseHandles);
 }
 
+// キャッシュの全エントリを解放して空にする。ResourceManager の終了・作り直しのときに呼ぶ。
+// 解放中に別のスレッドが登録しないよう、m_releasing の旗を立てておく。
 void MeshletGeometryCache::Release(ResourceRegistry& resources)
 {
     std::vector<ResourceHandle<BufferTag>> releaseHandles;

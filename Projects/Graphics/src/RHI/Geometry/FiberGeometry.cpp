@@ -11,6 +11,7 @@
 
 namespace fbzz::renderer {
 namespace {
+// メッシュの辺 1 本の情報。輪郭 (シルエット) の判定に、辺を共有する 2 面の法線を使う。
 struct FiberEdge {
     uint32_t m_first = 0;  ///< 辺の 1 つ目の頂点番号。
     uint32_t m_second = 0;  ///< 辺の 2 つ目の頂点番号。
@@ -20,8 +21,11 @@ struct FiberEdge {
 
 } // namespace
 
+// メッシュの辺に沿って、細い板 (フィン: 毛の輪郭を描くための帯状の面) を作る。成功すれば out に入れて true。
+// 見る角度で輪郭になる辺に毛の厚みを出すための下準備。入力が不正 (非有限の値・範囲外のインデックス・3 面以上が共有する辺) なら false。
 bool BuildFiberFins(const Mesh& mesh, FiberFinMesh& out)
 {
+    // スキニング (骨で変形する) メッシュは、いったん通常の頂点へ移して同じ処理で板を作り、あとで骨の番号と重みを元の頂点から写す。
     if (mesh.isSkinned) {
         if (mesh.cpuSkinnedVertices.empty()) {
             return false;
@@ -49,11 +53,13 @@ bool BuildFiberFins(const Mesh& mesh, FiberFinMesh& out)
     }
     // 生成量の上限。巨大メッシュへの誤設定で Editor がメモリを使い切らないよう拒否する。
     constexpr size_t MAX_INPUT_INDICES = 600000;
+    // 板 1 枚を縦に FIN_SEGMENTS (4) 分割して、根元から先端へ向けて曲げやすくする。
     constexpr uint32_t FIN_SEGMENTS = 4;
     if (mesh.isSkinned || mesh.cpuIndices.size() % 3 != 0 || mesh.cpuIndices.size() > MAX_INPUT_INDICES) {
         return false;
     }
 
+    // 位置・法線・UV に NaN や無限大が含まれていたら、以降の計算が壊れるので拒否する。
     for (const auto& vertex : mesh.cpuVertices) {
         if (!math::IsFinite(vertex.position) || !math::IsFinite(vertex.normal)
             || !std::isfinite(vertex.uv.x) || !std::isfinite(vertex.uv.y)) {
@@ -61,6 +67,7 @@ bool BuildFiberFins(const Mesh& mesh, FiberFinMesh& out)
         }
     }
     // 溶接番号は同じ位置の頂点群が最初に現れた順。木構造の map を使わず整列した配列で一括に求める。
+    // 位置が同じ頂点を 1 つのグループ (溶接) にまとめる。UV や法線の継ぎ目で頂点が分かれていても、同じ辺として扱うため。
     const auto positionKey = [&mesh](uint32_t vertex) {
         const auto& p = mesh.cpuVertices[vertex].position;
         return std::array{ p.x, p.y, p.z };
@@ -95,6 +102,7 @@ bool BuildFiberFins(const Mesh& mesh, FiberFinMesh& out)
         vertexIds[i] = groupId[groupOf[i]];
     }
 
+    // 三角形の辺 1 本の使用記録。溶接後の頂点番号の組をキーにして、同じ辺を共有する面を集める。
     struct EdgeUse {
         std::pair<uint32_t, uint32_t> m_key;  ///< 辺の頂点の組をキーにした識別子。
         uint32_t m_first = 0;  ///< 辺の 1 つ目の頂点番号。
@@ -103,6 +111,7 @@ bool BuildFiberFins(const Mesh& mesh, FiberFinMesh& out)
     };
     std::vector<EdgeUse> uses;
     uses.reserve(mesh.cpuIndices.size());
+    // 三角形ごとに法線を求め、3 本の辺を記録する。面積がほぼ 0 の三角形 (潰れている) は法線が定まらないので飛ばす。
     for (size_t i = 0; i < mesh.cpuIndices.size(); i += 3) {
         const uint32_t indices[] = { mesh.cpuIndices[i], mesh.cpuIndices[i + 1], mesh.cpuIndices[i + 2] };
         for (auto index : indices) {
@@ -128,6 +137,7 @@ bool BuildFiberFins(const Mesh& mesh, FiberFinMesh& out)
     }
     // 安定整列で面の出現順を保ち、1 本目の面の頂点と法線を辺の代表にする。3 面以上は非多様体として拒否する。
     std::stable_sort(uses.begin(), uses.end(), [](const EdgeUse& a, const EdgeUse& b) { return a.m_key < b.m_key; });
+    // 同じ辺を共有する面を束ね、1 辺 1 件にする。3 面以上が共有する辺 (非多様体) は形が定まらないので拒否する。
     std::vector<FiberEdge> edges;
     for (size_t i = 0; i < uses.size();) {
         size_t end = i + 1;
@@ -148,10 +158,12 @@ bool BuildFiberFins(const Mesh& mesh, FiberFinMesh& out)
     }
 
     FiberFinMesh result;
+    // 辺ごとに、2 端点 x (分割数 + 1) 段の頂点を作り、各段の間を三角形 2 枚 (6 インデックス) でつなぐ。
     result.m_vertices.reserve(edges.size() * (FIN_SEGMENTS + 1) * 2);
     result.m_indices.reserve(edges.size() * FIN_SEGMENTS * 6);
     for (const auto& edge : edges) {
         const Vertex* vertices[] = { &mesh.cpuVertices[edge.m_first], &mesh.cpuVertices[edge.m_second] };
+        // 辺の UV 上の長さを求める。UV が潰れている辺では、代わりに 3D の辺の長さを使い、板に付けるテクスチャの幅を保つ。
         const auto uvDelta = vertices[1]->uv - vertices[0]->uv;
         const float uvLength = std::sqrt(uvDelta.x * uvDelta.x + uvDelta.y * uvDelta.y);
         const float edgeLength = (vertices[1]->position - vertices[0]->position).Length();
@@ -159,6 +171,7 @@ bool BuildFiberFins(const Mesh& mesh, FiberFinMesh& out)
             return false;
         }
         const auto base = static_cast<uint32_t>(result.m_vertices.size());
+        // h は根元 (0) から先端 (1) までの高さ方向の位置。各段に両端点の頂点を 1 つずつ置く。
         for (uint32_t h = 0; h <= FIN_SEGMENTS; ++h) {
             for (uint32_t side = 0; side < 2; ++side) {
                 const auto& source = *vertices[side];
@@ -180,6 +193,8 @@ bool BuildFiberFins(const Mesh& mesh, FiberFinMesh& out)
     return true;
 }
 
+// 距離に応じて、毛の層 (シェル: 面を少しずつ膨らませて重ねる描き方) の枚数を決める。
+// 近い (nearDistance 以下) ほど maximum、遠い (farDistance 以上) ほど minimum とし、間は 3 段階 (最大・中間・最小) に切り替える。
 int FiberLodShellCount(int maximum, int minimum, float distance, float nearDistance, float farDistance)
 {
     maximum = std::clamp(maximum, 1, 64);
@@ -187,11 +202,14 @@ int FiberLodShellCount(int maximum, int minimum, float distance, float nearDista
     if (!std::isfinite(distance) || !std::isfinite(nearDistance) || !std::isfinite(farDistance)) {
         return maximum;
     }
+    // 距離を 0 (近い) 〜 1 (遠い) に正規化する。分母は 0 割りを避けるため下限を付ける。
     const float t = std::clamp((distance - nearDistance) / std::max(farDistance - nearDistance, 0.01f), 0.0f, 1.0f);
     const int level = t < 0.33f ? maximum : t < 0.66f ? (maximum + minimum) / 2 : minimum;
     return std::max(level, 1);
 }
 
+// メッシュ表面に、草のような毛 (ブレード) の根元を乱数で散らす。density は 1 面積あたりの本数、width は 1 本の幅。
+// 面積に比例して三角形を選び、その中の位置を一様に選ぶので、大きな面ほど多く、場所による偏りがない。
 bool BuildFiberBlades(const Mesh& mesh, float density, float width, uint32_t seed, std::vector<FiberBladeRoot>& out,
                       bool densityFromVertexAlpha)
 {
@@ -199,6 +217,7 @@ bool BuildFiberBlades(const Mesh& mesh, float density, float width, uint32_t see
         || !std::isfinite(density) || density <= 0 || !std::isfinite(width) || width <= 0) {
         return false;
     }
+    // 三角形の面積を累積して並べる (累積和)。乱数で選んだ値が、どの三角形の区間に入るかで、面積に比例した確率で三角形を選べる。
     std::vector<float> areas;
     float total = 0;
     for (size_t i = 0; i < mesh.cpuIndices.size(); i += 3) {
@@ -223,11 +242,13 @@ bool BuildFiberBlades(const Mesh& mesh, float density, float width, uint32_t see
     std::vector<FiberBladeRoot> result;
     const auto count = static_cast<uint32_t>(total * density);
     result.reserve(count);
+    // 簡単な乱数生成 (線形合同法)。同じ seed なら毎回同じ毛が生えるので、再現性がある。上位 24 ビットを使って 0〜1 未満の値にする。
     auto random = [&seed]() {
         seed = seed * 1664525u + 1013904223u;
         return static_cast<float>(seed >> 8) / 16777216.0f;
     };
     for (uint32_t blade = 0; blade < count; ++blade) {
+        // 面積に比例した確率で三角形を選ぶ。累積面積の中で target を超える最初の位置が、選ばれた三角形。
         const float target = random() * total;
         const size_t triangle = static_cast<size_t>(std::upper_bound(areas.begin(), areas.end(), target) - areas.begin());
         if (triangle >= areas.size()) {
@@ -236,15 +257,17 @@ bool BuildFiberBlades(const Mesh& mesh, float density, float width, uint32_t see
         const auto& a = mesh.cpuVertices[mesh.cpuIndices[triangle*3]];
         const auto& b = mesh.cpuVertices[mesh.cpuIndices[triangle*3+1]];
         const auto& c = mesh.cpuVertices[mesh.cpuIndices[triangle*3+2]];
+        // 三角形の中の位置を、重心座標 (3 頂点への重み) で一様にばらまく。u の平方根を使うのは、そのままだと頂点付近に偏るのを補正するため。
         const float u = std::sqrt(random()), v = random();
         const float wa = 1-u, wb = u*(1-v), wc = u*v;
         if (densityFromVertexAlpha) {
-            // A がほぼ 1 なら乱数を引かない。全面 1 のメッシュでは flag false と同じ根元になる。
+            // 頂点カラーの A がほぼ 1 なら乱数を引かない。全面 1 のメッシュでは、フラグ無効のときと同じ根元になる (乱数列がずれないため)。
             const float alpha = a.color.w*wa + b.color.w*wb + c.color.w*wc;
             if (alpha < 0.999f && random() >= alpha) {
                 continue;
             }
         }
+        // 位置・法線・UV を重みで補間し、毛の向き (接線・従接線) を法線から作る。補助軸は、法線が真上に近いとき X 軸に切り替えて外積が潰れないようにする。
         const auto root = a.position*wa + b.position*wb + c.position*wc;
         auto normal = a.normal*wa + b.normal*wb + c.normal*wc;
         normal = normal.LengthSq() > 1.0e-12f ? normal.Normalized() : math::Vector3{0,1,0};

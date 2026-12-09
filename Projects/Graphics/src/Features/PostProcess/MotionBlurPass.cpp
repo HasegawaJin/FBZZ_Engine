@@ -23,11 +23,19 @@ constexpr uint32_t MOTION_BLUR_TILE_SIZE = 16;
 
 void ExecuteMotionBlurPass(RenderPassContext& ctx)
 {
+    // モーションブラー (動きのぼかし) パスの本体。
+    // 画面にどう効くか: カメラや物体が速く動いたとき、動いた向きに画像が流れるようにぼやけて、動きがなめらかで速く見える。
+    // 読むもの: HDR カラー (t5)、深度 (t7)、モーションベクター (t26。画素ごとの移動量)、カメラ関連の定数。
+    // 書くもの: motionBlurResult (UAV u5)。あとの合成処理がこれを読む。
+    // 呼ばれる時期: HDR の描画が終わったあと、トーンマップ (明るさを画面向けに整える処理) より前。
+    // UAV は GPU から書き込めるテクスチャ、SRV は読み取り専用のテクスチャ。
+    // 別名。r: GPU 命令の記録先、resources: GPU 資源の管理、h: 共有ハンドル表、mb: モーションブラーの設定。
     auto& r       = ctx.commands;
     auto& resources = ctx.resources;
     auto& h       = ctx.handles;
     const auto& mb = ctx.settings.motionBlur;
 
+    // 設定で無効、またはシェーダー・結果の書き込み先が無いときは何もしない。
     if (!mb.enabled ||
         !h.motionBlurShader.IsValid() || !h.motionBlurResult.IsValid()) {
         return;
@@ -38,6 +46,7 @@ void ExecuteMotionBlurPass(RenderPassContext& ctx)
     // 速度の無い画素は深度バッファ(t7)からワールド位置を復元し、前フレームの ViewProjection 行列で再投影する。
     // @see https://casual-effects.com/research/McGuire2012Blur/index.html
     //      McGuire et al., "A Reconstruction Filter for Plausible Motion Blur", I3D 2012
+    // Compute Shader 呼び出しの設定。b は定数バッファ、t は読み取りテクスチャ、u は書き込みテクスチャの番号 (スロット)。
     renderer::ComputeCall mbDC;
     mbDC.shader             = h.motionBlurShader;
     // b0: CameraConstants (invViewProjection)
@@ -56,17 +65,21 @@ void ExecuteMotionBlurPass(RenderPassContext& ctx)
         mbDC.srvInputs[srv::VELOCITY]  = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::VELOCITY), 0);
     }
     // u5: UAV_MOTION_BLUR
+    // 結果の書き込み先。dispatch の数は、画面全体を 16x16 のタイルで覆う切り上げ割り算 (n + 15) / 16 で求める。
     mbDC.uavOutputs[uav::MOTION_BLUR]      = h.motionBlurResult;
     mbDC.dispatchX          = (ctx.width  + MOTION_BLUR_TILE_SIZE - 1) / MOTION_BLUR_TILE_SIZE;
     mbDC.dispatchY          = (ctx.height + MOTION_BLUR_TILE_SIZE - 1) / MOTION_BLUR_TILE_SIZE;
     mbDC.dispatchZ          = 1;
+    // Compute Shader を実行する。
     r.Dispatch(mbDC, resources);
 }
 
 void MotionBlurPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
+    // レンダーグラフへの申告。結果テクスチャへ書き、HDR は読み書き両方 (ブラーを重ねた結果を戻すため)。
     builder.Write(resname::MOTION_BLUR_RESULT).ReadWrite(resname::HDR).ReadBlackboardIfWritten(bbkey::VELOCITY_WRITTEN);
     // 速度の生成を省くビューでは深度再投影を使う。
+    // 速度テクスチャを生成するビューでだけ、それを読むと申告する。
     if (m_readsVelocity) {
         builder.Read(resname::VELOCITY);
     }
@@ -74,6 +87,7 @@ void MotionBlurPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 
 void MotionBlurPass::Execute(PassResources&, RenderPassContext& context)
 {
+    // レンダーグラフから呼ばれる実行本体。
     ExecuteMotionBlurPass(context);
 }
 

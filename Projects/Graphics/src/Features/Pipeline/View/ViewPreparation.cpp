@@ -21,6 +21,7 @@
 
 namespace fbzz::renderer {
 namespace {
+/// キャッシュして使い回す遠景カスケードの範囲を広げる割合 (12.5%)。使い回している間にカメラが少し動いても、影の範囲から外れないための余白。
 constexpr float CACHED_SHADOW_PADDING = 0.125f;
 constexpr float MOTION_BLUR_REFERENCE_SECONDS = 1.0f / 60.0f; ///< モーションブラーの強さ (シャッターの開く割合) を定義するフレーム時間 [s]。
 constexpr float MOTION_BLUR_MIN_FRAME_SCALE = 0.25f; ///< 15 Hz 未満の長いフレームでぶれを縮めすぎない下限。
@@ -31,6 +32,7 @@ constexpr float MOTION_BLUR_MAX_FRAME_SCALE = 4.0f; ///< 240 Hz を超える短�
 /// @return 60 Hz 基準のフレーム時間 ÷ 実際のフレーム時間。フレームレートが変わってもぶれの長さが変わらない。
 float MotionBlurFrameScale(float frameSeconds)
 {
+    // フレーム時間に応じてモーションブラーの強さを補正する倍率を返す。フレームが長い (FPS が低い) ほど 1 フレームの移動量が増えるので、倍率を下げて、見た目のぶれの長さをそろえる。
     if (frameSeconds <= 0.0f) {
         return 1.0f;
     }
@@ -39,6 +41,8 @@ float MotionBlurFrameScale(float frameSeconds)
 
 float HaltonRadicalInverse(uint32_t index, uint32_t base)
 {
+    // Halton 列 (指定した基数で index の桁を小数点の右へ反転して得る、0 以上 1 未満の値の列) の index 番目を返す。
+    // 乱数より偏りが少なく、少ない回数で空間を均等に埋めるので、TAA のジッター (カメラの小さなずらし) に使う。
     const float inverseBase = 1.0f / static_cast<float>(base);
     float result = 0.0f;
     float fraction = inverseBase;
@@ -53,6 +57,9 @@ float HaltonRadicalInverse(uint32_t index, uint32_t base)
 ClusterLightMode ResolvePunctualLightMode(const RenderPassContext& context, const ResolvedRenderPlan& plan,
     bool buffersReady)
 {
+    // 点光源・スポットライトなどの扱い方を決める。
+    // バッファが無い、または Unlit なら Legacy (古い固定長配列)、クラスターなしなら Linear (全部を順に走査)、
+    // クラスターありなら多数ライト用の SAMPLED か通常の Clustered。
     if (!buffersReady || context.settings.IsUnlit()) {
         return ClusterLightMode::Legacy;
     }
@@ -72,12 +79,16 @@ struct FrustumSliceSphere {
 FrustumSliceSphere ComputeFrustumSliceSphere(const renderer::Camera& camera,
                                              float nearZ, float farZ)
 {
+    // 視錐台の一部 (nearZ〜farZ の区間) を包む球 (中心までの距離と半径) を求める。カスケードシャドウの範囲を決めるのに使う。
+    // 球を使うのは、カメラが回っても球の大きさが変わらないため。箱を使うと回転で影の細かさが脈動する。
+    // 度からラジアンへの変換係数 (円周率 / 180)。
     constexpr float DEG_TO_RAD = 0.01745329251994329577f;
     nearZ = (std::max)(nearZ, 0.01f);
     farZ  = (std::max)(farZ, nearZ + 0.01f);
 
     // 平行投影は錐台ではなく直方体なので、対角の傾きという概念が無い。
     // スライスの外接球は「中央 + 半対角」でそのまま求まる。
+    // 正射影の場合は、区間の直方体の中心と、中心から角までの距離 (半対角) で求まる。
     if (IsOrthographicProjection(camera.m_projection)) {
         const float halfH = (std::max)(camera.m_orthoHeight, 0.01f) * 0.5f;
         const float halfW = halfH * camera.m_aspect;
@@ -89,6 +100,7 @@ FrustumSliceSphere ComputeFrustumSliceSphere(const renderer::Camera& camera,
     }
 
     // 視錐台の対角方向の傾き。k = |(±aspect*t, ±t, 1)| の xy 成分の長さ。
+    // 透視投影の場合、視野角から視錐台の対角方向の広がり k を求め、球の中心と半径を式で出す。
     const float tanHalfFov = std::tan(camera.m_fovY * 0.5f * DEG_TO_RAD);
     const float k  = tanHalfFov * std::sqrt(1.0f + camera.m_aspect * camera.m_aspect);
     const float k2 = k * k;
@@ -117,9 +129,13 @@ FrustumSliceSphere ComputeFrustumSliceSphere(const renderer::Camera& camera,
 void ComputeCascadeSplits(float nearZ, float shadowDistance, int cascadeCount,
                           float lambda, float* outSplits)
 {
+    // カスケードの境目の距離を求める。手前を細かくする対数分割と、均等な分割を、lambda (0〜1) で混ぜる実用的な方式 (practical split scheme)。
+    // 結果は outSplits に書く。
+    // lambda を 0〜1 に収め、各カスケードについて、対数分割と均等分割の値を混ぜた境目を計算する。
     const float clampedLambda = std::clamp(lambda, 0.0f, 1.0f);
     const float range         = shadowDistance - nearZ;
 
+    // カスケードを 1 つずつ作る。担当する区間の球を求め、範囲を決め、ライトから見た正射影行列を作る。
     for (int i = 0; i < cascadeCount; ++i) {
         const float ratio = static_cast<float>(i + 1) / static_cast<float>(cascadeCount);
         const float logSplit     = nearZ * std::pow(shadowDistance / nearZ, ratio);
@@ -132,6 +148,9 @@ void ComputeCascadeSplits(float nearZ, float shadowDistance, int cascadeCount,
 }
 void PrepareViewJitter(RenderPassContext& context, RenderViewResources& view)
 {
+    // TAA のジッター (カメラの射影を毎フレーム 1 画素未満ずらす量) を決める。履歴と混ぜるときに、画素の内側のいろいろな位置を使えるので、輪郭が滑らかに収束する。
+    // TAA が無効なら、ずれを 0 にして履歴も無効にする。
+    // 呼ばれる時期: ビューの描画の準備で、毎フレーム。
     if (!context.settings.IsTaaActive() || view.width == 0u || view.height == 0u) {
         context.taaJitterNdcX = 0.0f;
         context.taaJitterNdcY = 0.0f;
@@ -141,6 +160,7 @@ void PrepareViewJitter(RenderPassContext& context, RenderViewResources& view)
     }
 
     // 8 フレーム周期の Halton(2, 3) を ±0.5 ピクセルに写し、上向きの NDC へ変換する。
+    // ずらし方は 8 フレームで 1 周する Halton 列 (基数 2 と 3) を使い、±0.5 画素の範囲を NDC (-1〜1 の正規化された画面座標) に直す。Y は上向きにそろえるため符号を反転する。
     constexpr uint32_t JITTER_PERIOD = 8;
     constexpr uint32_t VERTICAL_HALTON_BASE = 3;
     constexpr float PIXEL_CENTER_OFFSET = 0.5f;
@@ -156,25 +176,27 @@ void PrepareViewJitter(RenderPassContext& context, RenderViewResources& view)
 const char* ObjectMaskDisabledReason(const RenderViewResources& view,
     ResourceManager& resources, const RenderSettings& settings, uint64_t frame)
 {
+    // 物体マスク (特定の物体だけを別の画像に描く仕組み) が使えない理由を文字列で返す。使えるなら nullptr。
+    // 資源が作れていない、シェーダーが読めない、有効な要求が届いていない、のどれかをログで見分けるために使う。
     if (!view.objectMask.IsValid()) {
-        return "objectMaskRT 未作成";
+        return "objectMaskRT is not created.";
     }
     if (!OwnedHandle(resources, &OutlineMaskResources::selectionMaskPso).IsValid()) {
-        return "selectionMaskPso 未作成";
+        return "selectionMaskPso is not created.";
     }
     if (!OwnedHandle(resources, &OutlineMaskResources::objectMaskShader).IsValid()
         && !OwnedHandle(resources, &OutlineMaskResources::objectMaskSkinnedShader).IsValid()) {
-        return "Pipeline/Mask のシェーダーが両方とも読めない";
+        return "Neither of the Pipeline/Mask shaders could be loaded.";
     }
     if (settings.objectMaskRequests.empty()) {
-        return "申告が 1 件も届いていない (RenderSettings の実体違い)";
+        return "No requests have arrived (a different RenderSettings instance?).";
     }
     for (const auto& request : settings.objectMaskRequests) {
         if (IsObjectMaskRequestLive(request, frame)) {
             return nullptr;
         }
     }
-    return "申告はあるが全部フレーム落ち (提出が描画より後)";
+    return "Requests exist, but all of them are stale (submitted after rendering).";
 }
 
 StaticShadowCacheView PrepareViewDirectionalShadowCache(ResourceManager& resources,
@@ -182,6 +204,8 @@ StaticShadowCacheView PrepareViewDirectionalShadowCache(ResourceManager& resourc
     const ShadowBounds& bounds, const math::Vector3& lightDirection, float shadowDistance, float shadowBias,
     PreparedShadows& shadows, const FarShadowCacheKey* key, uint64_t frame)
 {
+    // 方向ライトの影 (遠景カスケード) のキャッシュを準備する。遠くのカスケードは毎フレーム描き直さず、前の結果を数フレームに 1 回の頻度で使い回して、負荷を下げる。
+    // キーが無ければキャッシュを使わず、アトラス (複数のテクスチャを 1 枚にまとめたもの) を解放する。使えるカスケードごとに、使い回してよいかを判定する。
     StaticShadowCacheView result;
     auto& atlas = view.staticShadowAtlas;
     auto& cascades = view.shadowCascadeCaches;
@@ -220,6 +244,8 @@ StaticShadowCacheView PrepareViewDirectionalShadowCache(ResourceManager& resourc
 ScreenSpaceViewEffects PrepareScreenSpaceViewEffects(RenderPassContext& context,
     const RenderViewResources& view, bool previewSelection, uint64_t frame)
 {
+    // 画面空間の効果 (SSAO・GTAO・接触影・選択の輪郭・物体マスク) が、このビューで使えるかを判定して、描画コンテキストへ反映する。
+    // 資源 (シェーダー・テクスチャ) が揃っていない効果は無効にし、強さの値 (AO や接触影の強さ) を結果にまとめて返す。
     const auto& settings = context.settings;
     ResourceManager& resources = context.resources;
     const auto& opaque = view.renderPlan.rasterPlan;
@@ -238,6 +264,7 @@ ScreenSpaceViewEffects PrepareScreenSpaceViewEffects(RenderPassContext& context,
     ScreenSpaceViewEffects effects;
     effects.objectMaskDisabledReason = ObjectMaskDisabledReason(view, resources, settings, frame);
     context.objectMaskEnabled = effects.objectMaskDisabledReason == nullptr;
+    // AO は GTAO が使えれば GTAO を優先し、無ければ SSAO を使う。
     if (screenSpaceReady && settings.IsGtaoActive() && view.gtaoBlur.IsValid()) {
         context.screenAoTexture = view.gtaoBlur;
         effects.ambientOcclusionStrength = 1.0f;
@@ -254,6 +281,8 @@ ScreenSpaceViewEffects PrepareScreenSpaceViewEffects(RenderPassContext& context,
 
 void PrepareViewPunctualShadowCache(RenderPassContext& context, RenderViewResources& view)
 {
+    // 点光源・スポットライトの静的な影 (動かない物だけの影) のキャッシュ用アトラスを用意する。静的な影は毎フレーム描き直さずに済む。
+    // 必要な機能が使えない設定では、キャッシュを持たずに解放する。
     auto& atlas = view.staticPunctualShadowAtlas;
     const auto& lighting = context.Lighting();
     const auto shadows = std::span{lighting.punctualShadowViews}.first(lighting.punctualShadowViewCount);
@@ -274,7 +303,10 @@ void PrepareViewPunctualShadowCache(RenderPassContext& context, RenderViewResour
 
 void PrepareViewPunctualLighting(RenderPassContext& context, const ResolvedRenderPlan& plan, uint64_t applicationFrame)
 {
+    // 点光源・スポットライトなどの GPU 用データを準備する。ライトの配列を GPU へ送り、クラスター (画面を小さな領域に分けた、ライトの管理) の定数を作る。
+    // 呼ばれる時期: ビューの描画の準備で、毎フレーム。
     // 構造化バッファを使えないパスは固定長配列から形状ライトを読む。
+    // 古い方式 (固定長の配列) は、面光源・球光源・チューブ光源を別の配列から読む。ここで、その配列を作る。
     context.Lighting().legacyShapedLightCount = 0;
     for (const auto& light : context.Lighting().punctualLights) {
         if (context.Lighting().legacyShapedLightCount >= kMaxLegacyShapedLights) {
@@ -296,6 +328,7 @@ void PrepareViewPunctualLighting(RenderPassContext& context, const ResolvedRende
         return;
     }
 
+    // ライトの配列を GPU のバッファへ送る。
     FBZZ_PROFILE_SCOPE("RenderSystem::LightBufferUpload");
     auto& resources = context.resources;
     const auto& lights = context.Lighting().punctualLights;
@@ -303,6 +336,8 @@ void PrepareViewPunctualLighting(RenderPassContext& context, const ResolvedRende
         resources.Update(handles.punctualLightBuffer, lights.data(), lights.size() * sizeof(PunctualLightGPU));
     }
 
+    // クラスターの奥行き (Z) の分け方は、視点からの距離の対数に比例する (手前を細かく、奥を粗く)。
+    // 近い面から遠い面までの距離の対数を、0〜GridZ (奥行きの分割数) に対応づける定数を求める。
     // log(viewZ) を線形変換し、近面を 0、クラスタ遠面を GridZ へ写す。
     constexpr float MIN_CLUSTER_NEAR_Z = 0.01f;
     constexpr float MIN_FAR_TO_NEAR_RATIO = 2.0f;
@@ -310,6 +345,7 @@ void PrepareViewPunctualLighting(RenderPassContext& context, const ResolvedRende
     const float farZ = (std::max)((std::min)(context.camera.m_far, settings.clustered.maxDistance),
         nearZ * MIN_FAR_TO_NEAR_RATIO);
     const float logRatio = std::log(farZ / nearZ);
+    // クラスターの定数を作る: 1 タイルの画素数、奥行きの対応づけ、ライトの扱い方、ライトの数、デバッグ表示の有無。
     ClusterConstantsCB constants{};
     constants.clusterTilePx[0] = static_cast<float>(context.width) / static_cast<float>(kClusterGridX);
     constants.clusterTilePx[1] = static_cast<float>(context.height) / static_cast<float>(kClusterGridY);
@@ -318,6 +354,7 @@ void PrepareViewPunctualLighting(RenderPassContext& context, const ResolvedRende
     constants.clusterLightMode = static_cast<uint32_t>(mode);
     constants.punctualLightCount = static_cast<uint32_t>(lights.size());
     constants.clusterDebugMode = context.Lighting().clusterDebugHeatmap ? 1u : 0u;
+    // 多数ライト (SAMPLED) のときは、毎フレーム一部のライトだけをランダムに選んで計算する。下位 6 ビットにサンプル数、残りに、TAA のとき毎フレーム変えるシードを入れる。
     if (mode == ClusterLightMode::SAMPLED) {
         // HLSL は下位 6 ビットをサンプル数、残りをフレームシードとして読む。
         constexpr uint32_t SAMPLE_COUNT_BITS = 6;
@@ -327,9 +364,11 @@ void PrepareViewPunctualLighting(RenderPassContext& context, const ResolvedRende
         const auto samples = static_cast<uint32_t>(std::clamp(settings.clustered.manyLightSamples, 1, MAX_LIGHT_SAMPLES));
         constants.manyLightControl = (phase << SAMPLE_COUNT_BITS) | samples;
     }
+    // 定数を GPU へ書き込む。
     resources.Update(handles.clusterCB, &constants, sizeof(constants));
 
     // 反射や捕捉の別視点には、メインカメラのクラスタ割り当てを使わず全数を走査する。
+    // 反射やプローブの撮影のような別の視点では、メインカメラ用のクラスター割り当てが合わないので、全部のライトを順に走査する設定を別に作って渡す。
     ClusterConstantsCB linearConstants = constants;
     linearConstants.clusterLightMode = static_cast<uint32_t>(
         mode == ClusterLightMode::Legacy ? ClusterLightMode::Legacy : ClusterLightMode::Linear);
@@ -342,6 +381,8 @@ PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& setti
     const ShadowBounds& bounds, const math::Vector3& lightDirection,
     float dirShadowDistance, float shadowBias)
 {
+    // カスケードシャドウ (カメラからの距離で区切った複数の影の領域) を計算する。padCachedCascades を省略したときは false。
+    // 呼ばれる時期: 影を描く準備で、ビューごと。
     return PrepareShadows(camera, settings, bounds, lightDirection, dirShadowDistance, shadowBias, false);
 }
 
@@ -349,6 +390,9 @@ PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& setti
     const ShadowBounds& bounds, const math::Vector3& lightDirection,
     float dirShadowDistance, float shadowBias, bool padCachedCascades)
 {
+    // カスケードシャドウ (CSM) の領域をすべて計算して返す。
+    // 1 枚の影の画像で遠くまで覆うと足元が粗くなるので、視錐台を距離で区切り、手前ほど狭い範囲に 1 枚ずつ割り当てて、足元の精細さを保つ。
+    // 結果: 各カスケードのビュー・射影行列、アトラス内の位置、1 画素の大きさ、バイアスなど。
     PreparedShadows result;
     // カスケードシャドウ (CSM) のフィッティング
     // 精細さを決めるのは解像度ではなく「1 テクセルが覆うワールド距離」。単一マップでは
@@ -359,6 +403,7 @@ PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& setti
     cascadeCount =
         std::clamp(settings.shadow.cascadeCount, 1, fbzz::renderer::kMaxShadowCascades);
 
+    // アトラス (複数の影を 1 枚のテクスチャに並べたもの) の配置を決める。1 分割なら全面、2 分割以上なら 2x2 のタイルで、タイル 1 枚の大きさを求める。
     // アトラス配置: 1 分割なら全面、2 分割以上なら 2x2 タイル。
     // 1 枚に収めれば影を読む 20 以上のシェーダーがバインドもサンプラーも変えずに済む。
     // 解像度とメモリは分割数によらず一定で、変わるのは面積の配分だけ。
@@ -367,14 +412,17 @@ PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& setti
     const uint32_t tileSize        = (std::max)(atlasResolution / tilesPerSide, 1u);
 
     // 影の最大到達距離。LightComponent::shadowDistance > 0 は従来どおり手動指定を優先する。
+    // 影が届く最大距離。ライトに手動の指定があればそれを、無ければ設定の自動値を使う。
     const float shadowDistance = (dirShadowDistance > 0.0f)
         ? (std::max)(dirShadowDistance, 1.0f)
         : (std::max)(settings.shadow.autoFitDistance, 1.0f);
 
     float cascadeSplits[fbzz::renderer::kMaxShadowCascades] = {};
+    // カスケードの境目の距離を求める。
     ComputeCascadeSplits((std::max)(camera.m_near, 0.01f), shadowDistance,
                          cascadeCount, settings.shadow.cascadeSplitLambda, cascadeSplits);
 
+    // ライトから見たときの上方向。光が真上・真下に近いと通常の上方向と平行になるので、そのときだけ別の軸を使う。
     const math::Vector3 up = (std::abs(lightDirection.y) > 0.99f)
                              ? math::Vector3{ 1.0f, 0.0f, 0.0f }
                              : math::Vector3{ 0.0f, 1.0f, 0.0f };
@@ -408,6 +456,7 @@ PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& setti
             center = bounds.center;
         }
 
+        // キャッシュして使い回す遠景のカスケードは、範囲に余白を足す。
         if (padCachedCascades && i >= std::min(2, cascadeCount - 1)) {
             radius *= 1.0f + CACHED_SHADOW_PADDING;
         }
@@ -436,6 +485,7 @@ PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& setti
                                                                1.0f, depthRange);
 
         ShadowCascade& cascade = cascades[i];
+        // 結果をカスケードの構造体へ書く。ビュー・射影、視錐台、1 画素の大きさ、分割の遠端、バイアス (自己影を避ける補正)。
         cascade.viewProjection = proj * view;
         cascade.view           = view;
         cascade.eyePos         = eye;
@@ -477,6 +527,9 @@ PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& setti
 bool PrepareShadowCascadeCache(ShadowCascadeCache& cache, PreparedShadows& shadows,
     const Camera& camera, const math::Vector3& lightDirection, const FarShadowCacheKey& key, uint64_t frame, int index)
 {
+    // 遠景のカスケードを前フレームの結果で使い回せるかを判定する。
+    // 条件: キーが同じ、次のフレームである、更新の周期 (遠いほど長い) に達していない、カメラとライトの向きの変化が小さい、位置のずれが余白に収まる、など。
+    // 使い回せるなら、前のカスケードの内容へ差し替えて true を返し、そうでなければ今回のカスケードを新しい基準として保存する。
     constexpr float MIN_CAMERA_FORWARD_DOT = 0.966f;
     constexpr float MIN_LIGHT_DIRECTION_DOT = 0.9999905f;
     if (index <= 0 || index >= shadows.count) {
@@ -525,7 +578,10 @@ bool PrepareShadowCascadeCache(ShadowCascadeCache& cache, PreparedShadows& shado
 void PrepareAdvancedConstants(RenderPassContext& passCtx, RenderViewResources& viewTargets,
     const AdvancedViewInput& input, const std::function<void(AdvancedGraphicsCB&)>& prepareProbes)
 {
+    // 拡張グラフィックスの定数 (IBL・SSR・体積光・露出・TAA・モーションブラー・GTAO・接触影・レンズフレア・天候・前フレームの行列など) をまとめて作り、GPU へ書く。
+    // 呼ばれる時期: ビューの描画の準備で、毎フレーム。TAA の feedback だけは、実際の履歴が決まる直前に別に更新する。
     // 対応判定は定数バッファの到着前から固定し、ビュー間で共有する Probe の bake 完了と Reference を切り離す。
+    // レイトレーシングで使えるライティングかを判定する (雨や水たまりがあると対象外)。
     passCtx.rayPathLightingSupported = input.weatherWetness == 0.0f && input.weatherPuddle == 0.0f;
     passCtx.rayHitLightingSupported = passCtx.rayPathLightingSupported && !input.reflectionProbeSelected;
     const auto& rs = passCtx.settings;
@@ -543,6 +599,7 @@ void PrepareAdvancedConstants(RenderPassContext& passCtx, RenderViewResources& v
         // 動的 IBL は .dds を持たないので input.dynamicIblReady を別経路として許可する。
         // Unlit は白の ambientColor を使う。キューブを有効にすると PBR の IBL 分岐がその白を置き換える。
         /// @see Assets/Shaders/Pipeline/Deferred/DeferredLighting.hlsl PSMain の IBL 分岐。
+        // IBL (環境光を事前に計算したテクスチャ) が使えるかを判定する。使えないのにテクスチャを読むと壊れるので、使えないときは強さを 0 にして、周囲の単色へ戻す。
         const bool iblResourcesReady = !rs.IsUnlit() &&
             (input.dynamicIblReady || (rs.ibl.enabled && rs.HasValidIblAssets())) &&
             passHandles.iblIrradiance.IsValid() && passHandles.iblPrefilter.IsValid();
@@ -553,10 +610,12 @@ void PrepareAdvancedConstants(RenderPassContext& passCtx, RenderViewResources& v
         agData.iblMaxMipLevel        = input.dynamicIblReady
             ? input.dynamicIblMipCount - 1
             : rs.ibl.maxMipLevel;
+        // SSR (画面空間の反射) の設定。
         agData.ssrMaxDistance        = rs.ssr.maxDistance;
         agData.ssrThickness          = rs.ssr.thickness;
         agData.ssrSteps              = rs.ssr.steps;
         agData.ssrIntensity          = rs.ssr.enabled ? rs.ssr.intensity : 0.0f;
+    // 体積光の設定。
     agData.volLightIntensity     = rs.IsVolumetricLightActive() ? rs.volumetricLight.intensity : 0.0f;
         agData.volScattering         = rs.volumetricLight.scattering;
         agData.volSteps              = rs.volumetricLight.steps;
@@ -586,6 +645,7 @@ void PrepareAdvancedConstants(RenderPassContext& passCtx, RenderViewResources& v
     agData.autoExposureMinEV        = rs.autoExposure.minExposureEV;
     agData.autoExposureMaxEV        = (std::max)(rs.autoExposure.maxExposureEV,
                                                  rs.autoExposure.minExposureEV);
+        // TAA・モーションブラー・GTAO・接触影・レンズフレア・PCSS (影の端をやわらかくする設定)・LUT・天候の設定。
         agData.taaFeedback           = viewTargets.taa.valid ? rs.taa.feedback : 0.0f;
         agData.taaJitterX            = passCtx.taaJitterNdcX;
         agData.taaJitterY            = passCtx.taaJitterNdcY;
@@ -614,6 +674,7 @@ void PrepareAdvancedConstants(RenderPassContext& passCtx, RenderViewResources& v
         agData.weatherDarkening = input.weatherDarkening;
         agData.weatherPuddle = input.weatherPuddle;
         // 前フレームの VP 行列 — TAA / Motion Blur が深度再投影で使う。ビュー別に持つ。
+        // 前フレームの射影行列と近・遠面。TAA とモーションブラーが、深度から前フレームでの位置を求めるのに使う。
         agData.prevViewProjection    = viewTargets.prevViewProjection;
         agData.invPrevViewProjection = viewTargets.invPrevViewProjection;
         agData.taaPreviousNearZ = viewTargets.previousNearZ;
@@ -621,11 +682,13 @@ void PrepareAdvancedConstants(RenderPassContext& passCtx, RenderViewResources& v
         agData.taaPreviousOrthographic = viewTargets.previousOrthographic ? 1.0f : 0.0f;
         // Light Probe Volume: 焼きを進め、焼き上がったボリュームの拡散 GI を IBL キューブに差し替える。
         // 拡散 GI は IBL の拡散項の置き換えなので、IBL が引けないフレームでは効かせない (マテリアルが IBL 分岐に入らない)。
+        // ライトプローブ (空間に埋めた間接光のデータ) を準備する。
         if (iblResourcesReady && prepareProbes) {
             prepareProbes(agData);
         }
         passCtx.rayHitLightingSupported = passCtx.rayHitLightingSupported
             && agData.probeVolumes[0].intensity <= 0.0f && agData.probeVolumes[1].intensity <= 0.0f;
+        // 作った定数を GPU へ書き、後で TAA が使うため控えも保存する。
         resources.Update(viewTargets.advancedGraphicsCB, &agData, sizeof(AdvancedGraphicsCB));
         viewTargets.advancedGraphicsSnapshot = agData;
         viewTargets.advancedGraphicsSnapshotValid = true;
@@ -633,6 +696,7 @@ void PrepareAdvancedConstants(RenderPassContext& passCtx, RenderViewResources& v
         // 現れ、履歴が毎フレームずれて収束しない。履歴はピクセル中心で収束した絵なので、
         // 引く座標もピクセル中心でなければならない。
         // シェーダーが今フレームの深度 (Reversed-Z) と並べて使うので GPU 用の行列で持つ。
+        // 次のフレームのために、今フレームの行列を保存する。
         viewTargets.prevViewProjection    = camera.GetGpuViewProjection();
         viewTargets.invPrevViewProjection = math::Matrix4::Inverse(viewTargets.prevViewProjection);
         viewTargets.previousNearZ = camera.m_near;
@@ -643,6 +707,8 @@ void PrepareAdvancedConstants(RenderPassContext& passCtx, RenderViewResources& v
 
 void PrepareTaaProviderHistory(RenderPassContext& context, RenderViewResources& view)
 {
+    // TAA の履歴が、前フレームから連続しているかを判定する。連続していなければ (描画方式・反射の有無・フレーム番号が飛んだ等) 履歴を捨てて、世代 (epoch) を進める。
+    // 履歴を使う前に呼ばれる。連続していれば TAA の feedback (履歴をどれだけ混ぜるか) を設定に合わせて GPU へ書く。
     auto& history = view.taa.provider;
     // レイ反射と SSR の寄与は前段のパスの実行結果。TAA はそれらの後に走るので、ブラックボードから読む。
     const bool rayReflectionActive = context.Res().Blackboard(bbkey::RAY_REFLECTION_DISPATCHED);
@@ -670,6 +736,7 @@ void PrepareTaaProviderHistory(RenderPassContext& context, RenderViewResources& 
 
 void PrepareViewPassContext(RenderPassContext& context, RenderViewResources& view)
 {
+    // ビューの大きさやカメラの向き、出力先などを、描画パスが見る共有の状態 (RenderPassContext) へ書く。TAA のジッターもここで決める。
     const auto& camera = context.camera;
     context.cullProjScaleY = camera.GetProjectionMatrix().m[1][1];
     context.cullOrthographic = IsOrthographicProjection(camera.m_projection);
@@ -687,6 +754,7 @@ void PrepareViewPassContext(RenderPassContext& context, RenderViewResources& vie
 void PrepareViewLighting(RenderPassContext& context, RenderViewResources& view,
     RenderLightingInput&& lighting, const PreparedShadows& shadows, uint64_t frame)
 {
+    // ビューのライティングの入力 (ライト・影) を共有の状態へ設定し、静的な影のキャッシュと、点光源の準備を行う。
     lighting.lightVP = shadows.lightVP;
     lighting.lightView = shadows.lightView;
     lighting.lightEyePos = shadows.lightPos;
@@ -700,7 +768,9 @@ void PrepareViewLighting(RenderPassContext& context, RenderViewResources& view,
 
 PunctualShadowTileHistory* ViewPunctualShadowHistory(RenderViewResources& view)
 {
+    // 点光源の影のタイル履歴を返す。計測用の環境変数が legacy のときは、使わないので nullptr を返す。
     // 比較計測の legacy 設定では固定タイル履歴を提供しない。
+    // 環境変数 FBZZ_PUNCTUAL_SHADOW_TILE_MODE が legacy のときだけ旧方式にする。比較計測用で、起動後に最初の 1 回だけ読む。
     static const bool useStableTiles = [] {
         const char* mode = std::getenv("FBZZ_PUNCTUAL_SHADOW_TILE_MODE");
         return !mode || std::string_view{mode} != "legacy";
@@ -710,6 +780,8 @@ PunctualShadowTileHistory* ViewPunctualShadowHistory(RenderViewResources& view)
 
 void CommitViewRenderState(const RenderPassContext& context, RenderViewResources& view, bool graphExecuted)
 {
+    // 描画の結果を、次のフレームへ引き継ぐ。静的な影のキャッシュの状態、TAA のピンポン向き、露出のリセット世代を保存する。
+    // graphExecuted が false (描画グラフが実行されなかった) のときは、影のキャッシュを使えない状態にする。
     if (view.staticPunctualShadowAtlas.IsValid()) {
         view.staticPunctualShadowReady = graphExecuted ? context.staticPunctualShadowCache.publishedTileMask : 0;
         view.staticPunctualShadowKeys = context.staticPunctualShadowCache.contentKeys;

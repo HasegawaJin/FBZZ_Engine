@@ -43,6 +43,7 @@ public:
 
     void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override
     {
+        // 描画の前に必要な PSO (描画設定のまとまり) を要求する。遮蔽用の深度は、地形と不透明メッシュの 2 種類だけを描く。
         // 遮蔽用の深度は地形と不透明メッシュだけを描く。描画先は Setup の SetAutoTarget が束縛する。
         const auto target = ctx.resourceRegistry.Target(OCCLUDER_DEPTH);
         RequestTerrainOccluderPipelines(sink, ctx, target);
@@ -51,13 +52,17 @@ public:
 
     void Execute(PassResources& resources, RenderPassContext& ctx) override
     {
+        // 遮蔽用の深度 (オクルーダー深度) を作る。後の「隠れている物を描かない」判定 (オクルージョンカリング) で使う、簡易な深度画像。
+        // 描画先が無い、またはビューの状態が古いときは何もしない。
         const auto target = resources.Target(OCCLUDER_DEPTH);
         if (!ctx.resources.Get(target) || !IsViewOcclusionCurrent(ctx)) {
             return;
         }
+        // 深度を最も遠い値で塗りつぶしてから、地形と不透明メッシュの深度だけを描く (色は描かない)。
         ctx.commands.ClearDepth();
         const bool terrainSubmitted = DrawTerrainOccluderDepth(ctx);
         const bool meshSubmitted = DrawOpaqueOccluderDepth(ctx);
+        // 何か描けたときだけ「深度が使える」という合図 (ブラックボード) を立てる。後続のパスはこの合図を見て実行を決める。
         resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) = (terrainSubmitted || meshSubmitted) && IsViewOcclusionCurrent(ctx);
     }
 };
@@ -77,6 +82,8 @@ public:
         if (!resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) || !IsViewOcclusionCurrent(ctx)) {
             return;
         }
+        // Hi-Z (階層的な深度) を作る。深度画像を縮小しながら各階層に「その領域で最も手前の距離」を持たせた表で、物体が隠れているかを素早く判定できる。
+        // 画面サイズが一致しているときだけ、結果を OCCLUSION_HIZ として登録する。
         const auto hierarchy = BuildGpuHiZ(ctx.commands, ctx.info, ctx.resources, resources.Target(OCCLUDER_DEPTH));
         if (hierarchy.reversedZ && hierarchy.width == ctx.width && hierarchy.height == ctx.height
             && hierarchy.depths.IsValid() && IsViewOcclusionCurrent(ctx)) {
@@ -102,6 +109,7 @@ public:
 
 void BuildScreenSpaceOcclusion(RenderPipeline& pipeline)
 {
+    // 画面空間の遮蔽系パス (GTAO・接触影・SSAO) を、描画グラフへ登録する。どれを実際に実行するかは各パスの IsEnabled が決める。
     pipeline.AddPass<GTAOPass>();
     pipeline.AddPass<ContactShadowsPass>();
     pipeline.AddPass<SSAOPass>();
@@ -109,18 +117,22 @@ void BuildScreenSpaceOcclusion(RenderPipeline& pipeline)
 
 void BuildSkyBackground(RenderPipeline& pipeline)
 {
+    // 空と太陽・月のパスを登録する。
     pipeline.AddPass<SkyPass>();
     pipeline.AddPass<SunMoonPass>();
 }
 
 void BuildSkyComposition(RenderPipeline& pipeline)
 {
+    // 空の背景に加えて、ボリューメトリッククラウド (立体的な雲) のパスを登録する。
     BuildSkyBackground(pipeline);
     pipeline.AddPass<VolumetricCloudPass>();
 }
 
 void BuildForwardOpaque(RenderPipeline& pipeline, bool depthNormalPrepass)
 {
+    // フォワード方式 (物を描くとき同時にライティングも計算する方式) の不透明物パスを登録する。
+    // depthNormalPrepass が true のときは、先に深度と法線だけを描いて AO などの画面空間の結果を用意し、本描画で読めるようにする。
     if (depthNormalPrepass) {
         pipeline.AddPass<GBufferPass>(GBufferPassMode::DepthNormalPrepass);
         // 地形も AO の遮蔽者・受け手になるためプリパスへ含める。
@@ -129,6 +141,7 @@ void BuildForwardOpaque(RenderPipeline& pipeline, bool depthNormalPrepass)
         BuildScreenSpaceOcclusion(pipeline);
     }
 
+    // 本描画: 不透明メッシュと地形を描き、空と雲を重ねる。
     pipeline.AddPass<ForwardOpaquePass>();
     pipeline.AddPass<TerrainRenderPass>(TerrainDrawMode::Forward);
     BuildSkyComposition(pipeline);
@@ -142,6 +155,9 @@ void BuildForwardOpaque(RenderPipeline& pipeline, bool depthNormalPrepass)
 void BuildDeferredOpaque(RenderPipeline& pipeline, const std::function<void()>& deferredSurfaceReady,
     bool hybridScreenFirst)
 {
+    // ディファード方式 (まず法線・色などを GBuffer に書き、あとで画面単位でまとめてライティングする方式) の不透明物パスを登録する。
+    // 流れ: GBuffer 描画 -> 深度コピー -> 画面空間の遮蔽 -> ライティング -> 空と雲 -> フォワードで描く不透明物 -> 反射 (SSR)。
+    // hybridScreenFirst が true のときは、レイトレーシング併用のため、先に基準の照明と SSR を済ませてから最終のライティングを行う。
     pipeline.AddPass<GBufferPass>(GBufferPassMode::Deferred);
     pipeline.AddPass<TerrainRenderPass>(TerrainDrawMode::GBuffer);
     pipeline.AddPass<DeferredDepthCopyPass>();
@@ -176,6 +192,8 @@ void BuildDeferredOpaque(RenderPipeline& pipeline, const std::function<void()>& 
 
 void BuildGeometryPreparation(RenderPipeline& pipeline, bool clusteredEnabled)
 {
+    // ジオメトリ描画の前に必要な準備パス (スキニング・ライトのクラスタ分け・ライトクッキー・影・水の媒質アトラス) を登録する。
+    // 呼ばれる時期: 描画グラフの組み立て時 (ビューごと)。
     // スキニング出力は現在グラフの論理資源でないため、影より先の登録を保つ。
     pipeline.AddPass<SkinningComputePass>();
     if (clusteredEnabled) {
@@ -189,6 +207,7 @@ void BuildGeometryPreparation(RenderPipeline& pipeline, bool clusteredEnabled)
 void BuildGeometryPipeline(RenderPipeline& pipeline, const renderer::OpaqueRenderPlan& plan,
     const std::function<void()>& deferredSurfaceReady, bool hybridScreenFirst)
 {
+    // 不透明物の描画パスを組み立てる。最初にオクルージョンカリング用のパス (遮蔽深度 -> Hi-Z -> メッシュの除外) を置き、そのあと描画方式 (Deferred か Forward) に合わせたパスを登録する。
     pipeline.AddPass<OccluderDepthPass>();
     pipeline.AddPass<OcclusionHiZPass>();
     pipeline.AddPass<MeshOcclusionPass>();
@@ -202,11 +221,14 @@ void BuildGeometryPipeline(RenderPipeline& pipeline, const renderer::OpaqueRende
 
 void BuildGeometryTransparency(RenderPipeline& pipeline, const renderer::OpaqueRenderPlan& plan)
 {
+    // 半透明物 (ガラス・パーティクルなど) の描画パスを登録する。ディファードかどうかで描き方が少し変わる。
     pipeline.AddPass<ForwardTransparentPass>(plan.UsesDeferredLighting());
 }
 
 void BuildWaterComposition(RenderPipeline& pipeline)
 {
+    // 水の合成に関するパスを登録する。水面 -> 体積光 -> コースティクス (水面で曲がった光が水底に作る揺らぐ模様) -> 水の描画 -> 水中の半透明物の順。
+    // 水面の後に光芒・コースティクスを足すと、水底への効果が水面を覆ってしまうため、順序が決まっている。
     pipeline.AddPass<WaterInterfacePass>();
     // 水面の後で光芒・コースティクスを足すと、水底への効果が水面を覆う。
     pipeline.AddPass<VolumetricLightPass>();

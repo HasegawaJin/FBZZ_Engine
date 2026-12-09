@@ -20,8 +20,11 @@ namespace {
 void UpdateStaticShadowCascade(RenderPassContext& ctx, const ShadowCascade& cascade, int cascadeIndex,
     const std::vector<ShadowCaster>& casters)
 {
+    // 静的キャッシュ用のアトラスで、カスケード 1 枚ぶんのタイルを描き直す関数。動かない物体だけを描く。
+    // このカスケードのタイルにビューポートを絞り、そのタイルの深度だけをクリアする (アトラスの他のタイルの内容は残す)。
     ctx.commands.SetViewport(cascade.viewportX, cascade.viewportY, cascade.viewportSize, cascade.viewportSize);
     ctx.commands.ClearDepthRegion(cascade.viewportX, cascade.viewportY, cascade.viewportSize, cascade.viewportSize);
+    // カスケードを「カメラ」として扱うための定数 (行列・視点・平行投影・静止形状フラグ) を書く。
     PerFrameCB frame{};
     frame.viewProjection = cascade.viewProjection;
     frame.view = cascade.view;
@@ -39,17 +42,22 @@ void UpdateStaticShadowCascade(RenderPassContext& ctx, const ShadowCascade& casc
 std::array<uint64_t, kMaxShadowCascades> StaticShadowContentKeys(RenderPassContext& ctx,
     const std::vector<ShadowCaster>& casters, uint32_t mask)
 {
+    // カスケードごとの「内容の署名 (ハッシュ値)」を作る関数。静的な物体の頂点・材質・位置などを混ぜ合わせた数値で、前フレームと同じなら描き直さなくてよい、という判断に使う。
+    // まず地形の署名から始め、シェーダーのバージョンと描画モード (変わると見た目が変わる設定) を混ぜる。
     auto keys = TerrainShadowCacheContentKeys(ctx, mask);
     for (auto& key : keys) {
         AppendContentHash(key, ctx.resources.Shaders().Version());
         AppendContentHash(key, static_cast<uint64_t>(ctx.settings.rasterGeometryMode));
         AppendContentHash(key, static_cast<uint64_t>(ctx.settings.geometryDrawMode));
     }
+    // 静的キャッシュ対象の caster を 1 つずつ署名へ混ぜる。
     for (const auto& caster : casters) {
         if (!caster.staticCache || (caster.cascadeMask & mask) == 0) {
             continue;
         }
         const auto& item = *caster.item;
+        // メッシュ 1 つぶんの署名。頂点・インデックスのバッファー (番号と世代)、内容のバージョン、インデックス数、材質の両面・深度バイアス、ワールド行列を混ぜる。
+        // どれか 1 つでも変わると署名が変わり、そのカスケードの静的な影が描き直される。
         uint64_t meshKey = CONTENT_HASH_OFFSET;
         for (const auto handle : {item.Geometry().vertexBuffer, item.Geometry().indexBuffer}) {
             AppendContentHash(meshKey, handle.id);
@@ -62,6 +70,7 @@ std::array<uint64_t, kMaxShadowCascades> StaticShadowContentKeys(RenderPassConte
         AppendContentHash(meshKey, static_cast<uint32_t>(item.material.depthBias));
         AppendContentHash(meshKey, std::bit_cast<uint32_t>(item.material.depthBiasSlope));
         AppendMatrixContentHash(meshKey, caster.world);
+        // このメッシュが映るカスケードの署名へ、メッシュの署名を足す。
         for (int index = 0; index < kMaxShadowCascades; ++index) {
             if ((caster.cascadeMask & mask) & (1u << index)) {
                 AppendContentHash(keys[index], meshKey);
@@ -76,6 +85,8 @@ std::array<uint64_t, kMaxShadowCascades> StaticShadowContentKeys(RenderPassConte
 ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
     std::span<const PunctualShadowView> views, std::vector<ShadowCaster>& casters)
 {
+    // 点光源・スポットライトの静的な影を準備する関数。タイルごとに署名を作り、前回と同じなら前回の深度をそのまま使い、変わったタイルだけ描き直す。
+    // 使える静的深度のテクスチャを返す。使えないときは空のハンドルを返す。
     auto& cache = ctx.staticPunctualShadowCache;
     if (!cache.atlas.IsValid() || views.empty()) {
         return {};
@@ -84,6 +95,7 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
     auto& resources = ctx.resources;
     const bool dedicatedAtlas = atlas == cache.atlas && atlas != ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP);
     const auto depth = dedicatedAtlas ? resources.RenderTargets().GetDepthTexture(atlas) : ResourceHandle<TextureTag>{};
+    // 必要なテクスチャ・シェーダー・定数バッファーがそろい、GPU が深度の領域クリアに対応しているときだけキャッシュを使える。
     if (!resources.Get(depth) || !resources.Get(ctx.handles.depthCopyShader) || !resources.Get(ctx.handles.defaultPSO)
         || !resources.Get(ctx.handles.shadowShader) || !resources.Get(ctx.handles.frameCB)
         || !resources.Get(ctx.handles.objectCB) || !ctx.info.GetCapabilities().depthRegionClear) {
@@ -107,15 +119,18 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
             buffers.push_back(caster.indexBuffer);
         }
     }
+    // 候補メッシュのバッファーの状態 (内容のバージョン) を、まとめて 1 回で問い合わせる。1 つずつ聞くより RHI との同期が少なくて済む。
     std::vector<BufferResourceState> states(buffers.size());
     resources.Buffers().GetStates(buffers, states);
 
     std::array<uint64_t, kMaxPunctualShadows> meshKeys{};
     std::array<uint32_t, kMaxPunctualShadows> meshCounts{};
+    // 候補の署名をビューごとに集計する。
     for (size_t candidateIndex = 0; candidateIndex < candidates.size(); ++candidateIndex) {
         auto& caster = *candidates[candidateIndex];
         const uint64_t vertexVersion = states[candidateIndex * 2].contentVersion;
         const uint64_t indexVersion = states[candidateIndex * 2 + 1].contentVersion;
+        // 内容のバージョンが 0 のバッファーは、内容が確定していないので、キャッシュ対象から外す。
         if (vertexVersion == 0 || indexVersion == 0) {
             caster.punctualCache = false;
             continue;
@@ -134,6 +149,7 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
         AppendContentHash(key, static_cast<uint32_t>(item.material.depthBias));
         AppendContentHash(key, std::bit_cast<uint32_t>(item.material.depthBiasSlope));
         AppendMatrixContentHash(key, caster.world);
+        // この caster が映る各ビューへ署名と個数を足す。署名は足し算なので、並び順が変わっても結果は変わらない。最下位の立っているビットを順に取り出して処理する。
         while (mask != 0) {
             const auto index = std::countr_zero(mask);
             meshKeys[index] += key;
@@ -144,6 +160,7 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
 
     // タイル再割当・資源の更新・キャスター変更を検知した場合は先に静的深度を描き直す。
     for (size_t index = 0; index < views.size(); ++index) {
+        // 静的な物体が 1 つも映らないビューは、キャッシュを作る意味が無い。
         if (meshCounts[index] == 0) {
             continue;
         }
@@ -155,6 +172,7 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
         }
         const uint32_t physicalTile = tileY * PUNCTUAL_SHADOW_TILES_PER_SIDE + tileX;
         const uint32_t tileBit = 1u << physicalTile;
+        // タイルの署名。シーンの世代・シェーダーのバージョン・タイルの位置と大きさ・光の行列・映る静的メッシュの署名をすべて混ぜる。
         uint64_t key = CONTENT_HASH_OFFSET;
         AppendContentHash(key, ctx.renderInputs ? ctx.renderInputs->sceneGeneration : 0);
         AppendContentHash(key, resources.Shaders().Version());
@@ -165,6 +183,7 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
         AppendMatrixContentHash(key, view.viewProjection);
         AppendContentHash(key, meshKeys[index]);
         AppendContentHash(key, meshCounts[index]);
+        // 前回再利用してよい状態でない、または署名が前回と違うタイルは、静的な深度を描き直す。
         if ((cache.reuseMask & tileBit) == 0 || cache.contentKeys[physicalTile] != key) {
             FBZZ_PROFILE_SCOPE("PunctualStaticShadowCache::Update");
             ctx.commands.SetRenderTarget(atlas, resources);
@@ -180,6 +199,7 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
             cache.updateMask |= tileBit;
             cache.contentKeys[physicalTile] = key;
         }
+        // このビューの静的深度が使える状態になったことを記録する。
         cache.readyMask |= 1u << index;
         cache.publishedTileMask |= tileBit;
     }
@@ -189,11 +209,13 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
 void UpdateStaticDirectionalShadowDepth(RenderPassContext& ctx, const std::vector<ShadowCaster>& casters,
     ResourceHandle<RenderTargetTag> cacheAtlas, int cascadeCount)
 {
+    // 方向光の静的キャッシュを更新する関数。署名を作り、前回と違うカスケード (または再利用できない状態) のカスケードだけ描き直す。
     auto& renderer = ctx.commands;
     auto& resources = ctx.resources;
     auto& cache = ctx.staticShadowCache;
     if (cache.cascadeMask != 0) {
         const auto keys = StaticShadowContentKeys(ctx, casters, cache.cascadeMask);
+        // 描き直すカスケードのビットマスク。再利用できない状態のものと、署名が前回と違うものを入れる。
         uint32_t updates = cache.cascadeMask & ~cache.reuseMask;
         for (int index = 0; index < cascadeCount; ++index) {
             const uint32_t bit = 1u << index;
@@ -210,6 +232,7 @@ void UpdateStaticDirectionalShadowDepth(RenderPassContext& ctx, const std::vecto
                 }
             }
         }
+        // 今回の署名を保存する。次のフレームは、これと比べて変化を判断する。
         cache.contentKeys = keys;
         cache.updateMask = updates;
         cache.readyMask = cache.cascadeMask;

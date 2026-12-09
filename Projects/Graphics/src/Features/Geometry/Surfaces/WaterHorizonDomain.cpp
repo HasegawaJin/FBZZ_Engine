@@ -13,6 +13,8 @@ namespace fbzz::renderer {
 bool ResolveWaterHorizonRectangle(const RenderWaterInput& input, const Camera& camera,
     math::Vector2& outMin, math::Vector2& outMax)
 {
+    // 遠くの海 (水平線の向こうまで続く海面) を描く範囲を、水面のローカル XZ 座標の矩形として求める。求められたら真を返す。
+    // カメラの周囲と、視錐台 (カメラに見える空間) の角を包む範囲が、描く必要のある領域になる。遠方の海が無効・数値が不正なときは偽を返す。
     if (!input.farOceanEnabled || !input.adaptivePatchLod || !std::isfinite(input.farOceanCoverageScale)) {
         return false;
     }
@@ -25,6 +27,7 @@ bool ResolveWaterHorizonRectangle(const RenderWaterInput& input, const Camera& c
         return false;
     }
     // Water は水平 TRS。軸への投影で local XZ を求め、小さい scale の行列式に依存しない。
+    // ワールド空間の点を、水面のローカル XZ へ変換する関数。水面の軸への射影で求めるので、スケールが小さくても行列式に頼らず安定する。
     auto localAt = [&](const math::Vector3& point) {
         const auto relative = point - origin;
         return math::Vector2{math::Vector3::Dot(relative, axisX) / axisXSquare,
@@ -38,6 +41,7 @@ bool ResolveWaterHorizonRectangle(const RenderWaterInput& input, const Camera& c
         return false;
     }
     const auto forward = camera.GetForward(), right = camera.GetRight(), up = camera.GetUp();
+    // カメラの周りの余白。水中の媒質の最大距離とカメラの近クリップ距離の大きいほう。カメラの足元の水面が必ず含まれるようにする。
     const float cameraMargin = (std::max)(input.medium.maxDistance, camera.m_near);
     if (!std::isfinite(cameraMargin) || cameraMargin <= 0.0f) {
         return false;
@@ -45,8 +49,9 @@ bool ResolveWaterHorizonRectangle(const RenderWaterInput& input, const Camera& c
     const math::Vector2 localMargin{cameraMargin / std::sqrt(axisXSquare), cameraMargin / std::sqrt(axisZSquare)};
     math::Vector2 minimum = localCamera - localMargin;
     math::Vector2 maximum = localCamera + localMargin;
+    // 遠方の海が覆う範囲の倍率。1 から 2 の範囲に収める。
     const float coverage = (std::clamp)(input.farOceanCoverageScale, 1.0f, 2.0f);
-    // near/far の全 corner を包む。大きな平行投影でも逆行列の行列式下限を踏まない。
+    // 近クリップ面と遠クリップ面の 8 つの角 (視錐台の頂点) をすべて包む。平行投影でも、逆行列の行列式に頼らずに求まる。
     for (float depth : {camera.m_near, camera.m_far}) {
         for (float y : {-1.0f, 1.0f}) {
             for (float x : {-1.0f, 1.0f}) {
@@ -74,6 +79,8 @@ bool ResolveWaterHorizonRectangle(const RenderWaterInput& input, const Camera& c
 bool ResolveHorizonPatchDomain(math::Vector2 minimum, math::Vector2 maximum,
     math::Vector2 axisScale, SurfacePatchSurface& surface, math::Vector4& domain)
 {
+    // 1 つの軸について、範囲の幅を 2 のべき乗の大きさに切り上げ、位置を幅の 1/4 の刻みに丸める。範囲が少しずれても、区画の位置が毎フレーム変わらないようにするため。
+    // 遠方の海を描く範囲の矩形を、四分木 (領域を縦横に半分ずつ分けていく構造) の区画の大きさに揃えて、サーフェスの範囲として設定する。設定できたら真を返す。
     const auto snapAxis = [](float low, float high, float scale) {
         const double span = (static_cast<double>(high) - low) * scale;
         const double width = std::exp2(std::ceil(std::log2(span * (4.0 / 3.0))));
@@ -83,7 +90,7 @@ bool ResolveHorizonPatchDomain(math::Vector2 minimum, math::Vector2 maximum,
         return math::Vector2{static_cast<float>((snapped - width * 0.5) / scale),
             static_cast<float>(width / scale)};
     };
-    // 四分木の起点を丸めても、描画が必要な元の矩形を全体で覆うことを確認する。
+    // 丸めた後でも、描画が必要な元の矩形をすべて覆えているかを確認する。覆えなければ使わない。
     const auto snappedX = snapAxis(minimum.x, maximum.x, axisScale.x);
     const auto snappedZ = snapAxis(minimum.y, maximum.y, axisScale.y);
     const math::Vector2 low{snappedX.x, snappedZ.x};

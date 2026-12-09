@@ -53,6 +53,7 @@ private:
 
 void InstancePipelineRequester::RequestShaderPipeline(ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> state) const
 {
+    // 指定の (シェーダー, PSO) の組を、有効な描画先すべてに対して依頼する。
     for (const auto target : m_targets) {
         if (target.IsValid()) {
             RequestDrawPipeline(m_sink, shader, state, target);
@@ -62,6 +63,7 @@ void InstancePipelineRequester::RequestShaderPipeline(ResourceHandle<ShaderTag> 
 
 void InstancePipelineRequester::Collect() const
 {
+    // 配置物の全入力・全部品について、必要な PSO の依頼を集める。配置物が無ければ何もしない。入力が不正なもの、このパスで描かないものは飛ばす。
     const RenderPassContext& ctx = m_ctx;
     const InstancePass pass = m_pass;
     if (!ctx.renderInputs || ctx.renderInputs->View().instances.empty()) {
@@ -86,6 +88,7 @@ void InstancePipelineRequester::Collect() const
 
 void InstancePipelineRequester::CollectPart(InstanceResources& cache, const RenderInstancePart& part) const
 {
+    // 部品 1 つぶんの PSO の依頼を集める。描画側 (InstanceSetSubmitter) が部品ごとに選ぶシェーダーと PSO と同じ条件で選ぶ。違うと、描画のときに PSO が無く、実行時に作られて処理が止まる。
     const RenderPassContext& ctx = m_ctx;
     PipelineRequestSink& sink = m_sink;
     const auto targets = m_targets;
@@ -93,23 +96,28 @@ void InstancePipelineRequester::CollectPart(InstanceResources& cache, const Rend
     const bool forwardPass = pass == InstancePass::FORWARD;
     const bool shadowPass = pass == InstancePass::SHADOW;
     const bool capturePass = pass == InstancePass::CAPTURE;
+    // メッシュシェーダー (メッシュを小さな塊に分けて GPU で処理する方式) で描くか。
     const bool meshlets = ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER && !ctx.settings.IsWireframe()
         && ctx.info.SupportsMeshShaders();
     const auto& material = part.mesh.material;
+    // Forward や G-buffer のパスは不透明の部品だけを描く。
     if ((pass == InstancePass::FORWARD || pass == InstancePass::GBUFFER)
         && !IsOpaqueBlend(material.capabilities.blend)) {
         return;
     }
+    // 標準の (G-buffer に描ける) 材質かで、G-buffer と Forward のどちらで描くかが分かれる。このパスで描かない部品は依頼しない。
     const bool standard = material.shaderCapabilities.SupportsGBuffer();
     if ((pass == InstancePass::GBUFFER && !standard) || (forwardPass && ctx.isDeferred && standard)) {
         return;
     }
     // 撮影は専用の文脈 (Forward 経路) で描くので、要求側の経路には依らず全部品を上位集合として要求する。
+    // PSO の記述。影と撮影は不透明で固定、その他は材質から決める。
     const auto state = shadowPass || capturePass
         ? GetOrCreateMaterialPSO(ctx.resources, BlendMode::OPAQUE_BLEND, material.doubleSided, material.depthBias,
                                  material.depthBiasSlope, false)
         : MaterialPipeline(ctx, material);
     // 常駐データで描くシェーダーと、インスタンシングが使えないときの個別描画のシェーダー。
+    // パスごとに、常駐データで描くシェーダー (resident) と、個別に描くシェーダー (individual) を選ぶ。
     ResourceHandle<ShaderTag> resident = cache.shaders[ResidentShaderSlot(pass, material)];
     ResourceHandle<ShaderTag> individual;
     switch (pass) {
@@ -147,27 +155,32 @@ void InstancePipelineRequester::CollectPart(InstanceResources& cache, const Rend
 namespace fbzz::renderer {
 void RequestInstanceGBufferPipelines(PipelineRequestSink& sink, const RenderPassContext& context)
 {
+    // G-buffer パスで使う配置物の PSO を依頼する。描画先は G-buffer。
     const std::array targets{context.resourceRegistry.Target(resname::GBUFFER)};
     instancing::InstancePipelineRequester(sink, context, instancing::InstancePass::GBUFFER, targets).Collect();
 }
 void RequestInstanceForwardPipelines(PipelineRequestSink& sink, const RenderPassContext& context)
 {
+    // Forward パスで使う配置物の PSO を依頼する。描画先は HDR バッファー。
     const std::array targets{context.resourceRegistry.Target(resname::HDR)};
     instancing::InstancePipelineRequester(sink, context, instancing::InstancePass::FORWARD, targets).Collect();
 }
 void RequestInstanceVelocityPipelines(PipelineRequestSink& sink, const RenderPassContext& context)
 {
+    // 速度 (モーションベクター) のパスで使う配置物の PSO を依頼する。
     const std::array targets{context.resourceRegistry.Target(resname::VELOCITY)};
     instancing::InstancePipelineRequester(sink, context, instancing::InstancePass::VELOCITY, targets).Collect();
 }
 void RequestInstanceShadowPipelines(PipelineRequestSink& sink, const RenderPassContext& context,
     std::span<const ResourceHandle<RenderTargetTag>> targets)
 {
+    // 影のパスで使う配置物の PSO を依頼する。描画先は、呼び出し側が渡す影のテクスチャ。
     instancing::InstancePipelineRequester(sink, context, instancing::InstancePass::SHADOW, targets).Collect();
 }
 void RequestInstanceCapturePipelines(PipelineRequestSink& sink, const RenderPassContext& context,
     ResourceHandle<RenderTargetTag> target)
 {
+    // キューブマップなどの撮影で使う配置物の PSO を依頼する。
     const std::array targets{target};
     instancing::InstancePipelineRequester(sink, context, instancing::InstancePass::CAPTURE, targets).Collect();
 }

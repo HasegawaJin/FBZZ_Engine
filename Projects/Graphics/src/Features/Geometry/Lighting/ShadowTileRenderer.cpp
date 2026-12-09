@@ -29,11 +29,15 @@ static_assert(sizeof(BakedDepthRestoreConstants) == 80 && sizeof(BakedDepthResto
 
 void RestoreCachedShadowDepth(RenderPassContext& ctx, ResourceHandle<TextureTag> depth)
 {
+    // 静的キャッシュの深度を、今描いているシャドウマップのタイルへ全画面三角形で書き戻す関数。
+    // 動かない物体は事前に別テクスチャへ描いてあり、ここで写してから動く物体だけを描き足すと、毎フレーム全物体を描かずに済む。
     DrawCall restore;
+    // 頂点バッファーを使わない全画面三角形 (頂点 3 つ) で、タイル全体を覆う。
     restore.vertexCount = 3;
     restore.shader = ctx.handles.depthCopyShader;
     restore.pipelineState = ctx.handles.defaultPSO;
     restore.textures[srv::DEPTH] = depth;
+    // 描画命令を提出する。影の描画命令数の統計 (statsShadowDrawCalls) も増やす版の関数。
     SubmitCountedShadow(ctx, restore);
 }
 
@@ -42,6 +46,9 @@ void RestoreCachedShadowDepth(RenderPassContext& ctx, ResourceHandle<TextureTag>
 void ShadowTileRenderer::PrepareAtlasHiZ(RenderPassContext& ctx, ResourceHandle<RenderTargetTag> atlas,
     std::span<InstanceShadowView> views, uint32_t viewMask)
 {
+    // 影アトラスのうち、描いたタイルを含む長方形範囲について、Hi-Z (深度の階層 mip) を作る関数。
+    // Hi-Z は、物体が既に描いた深度の裏に隠れているかを素早く判定するのに使う。
+    // 対象ビューのタイルをすべて含む外接長方形 (left, top, right, bottom) を求める。最初は逆の極値から始めて、min と max で広げる。
     uint32_t left = UINT32_MAX, top = UINT32_MAX, right = 0, bottom = 0;
     for (size_t index = 0; index < views.size(); ++index) {
         if ((viewMask & (1u << index)) == 0) {
@@ -53,10 +60,12 @@ void ShadowTileRenderer::PrepareAtlasHiZ(RenderPassContext& ctx, ResourceHandle<
         right = (std::max)(right, view.viewportX + view.viewportSize);
         bottom = (std::max)(bottom, view.viewportY + view.viewportSize);
     }
+    // 対象のビューが 1 つも無ければ、作るものが無いので戻る。
     if (left >= right || top >= bottom) {
         return;
     }
     FBZZ_PROFILE_SCOPE("ShadowVisibility::BuildHiZ");
+    // GPU で、外接長方形の範囲の Hi-Z を作る。
     const auto hierarchy = BuildGpuHiZ(ctx.commands, ctx.info, ctx.resources, atlas, left, top, right - left, bottom - top);
     if (!hierarchy.depths.IsValid()) {
         return;
@@ -66,6 +75,7 @@ void ShadowTileRenderer::PrepareAtlasHiZ(RenderPassContext& ctx, ResourceHandle<
             continue;
         }
         auto& view = views[index];
+        // 各ビューへ作った Hi-Z を渡す。Hi-Z は長方形の左上を原点にしているので、ビューポートの位置も同じだけずらす。
         view.hierarchy = hierarchy;
         view.viewportX -= left;
         view.viewportY -= top;
@@ -78,12 +88,15 @@ ShadowTileRenderer::ShadowTileRenderer(RenderPassContext& ctx, const std::vector
     , m_casters(casters)
     , m_selections(selections)
 {
+    // タイル描画係のコンストラクター。収集済みの caster と、GPU 可視判定の結果 (selections) への参照を保存する。
 }
 
 /// @note casters は全カスケード共通のソート済み配列。ここでは cascadeMask で絞って投げるだけ。
 void ShadowTileRenderer::DrawCascade(const ShadowCascade& cascade, int cascadeIndex, size_t selectionIndex,
     bool usesBakedStaticDepth, ResourceHandle<TextureTag> staticDepth, ShadowTilePhase phase) const
 {
+    // 方向光のカスケード 1 枚ぶんのタイルを描く関数。ビューポートの設定、ベイク済み・静的キャッシュの深度の復元、物体・地形・インスタンス・繊維の影の提出を行う。
+    // phase が OCCLUDERS ならまず遮蔽物だけ、INSTANCES ならインスタンス描画の残り、ALL なら全部を描く。
     RenderPassContext& ctx = m_ctx;
     const auto& casters = m_casters;
     const auto& selections = m_selections;
@@ -92,6 +105,8 @@ void ShadowTileRenderer::DrawCascade(const ShadowCascade& cascade, int cascadeIn
     ctx.commands.SetViewport(cascade.viewportX, cascade.viewportY,
                              cascade.viewportSize, cascade.viewportSize);
 
+    // ベイク済みの静的な深度がこのカスケードに使えるなら、まずそれをタイルへ書き戻す。
+    // カスケード空間からベイク先のクリップ空間への変換などを定数で渡し、専用の復元シェーダーが全画面三角形で書く。
     if (usesBakedStaticDepth && phase != ShadowTilePhase::INSTANCES) {
         FBZZ_PROFILE_SCOPE("DirectionalShadowBake::Restore");
         const auto& baked = ctx.directionalShadowBake;
@@ -106,6 +121,7 @@ void ShadowTileRenderer::DrawCascade(const ShadowCascade& cascade, int cascadeIn
         restore.constantBuffers[cb::OBJECT] = ctx.handles.objectCB;
         SubmitCountedShadow(ctx, restore);
     }
+    // 静的キャッシュの深度があるなら、それも書き戻す。
     if (staticDepth.IsValid() && phase != ShadowTilePhase::INSTANCES) {
         // 同じアトラス座標の深度を復元し、後続の動的キャスターと同じ深度テストに通す。
         RestoreCachedShadowDepth(ctx, staticDepth);
@@ -113,16 +129,20 @@ void ShadowTileRenderer::DrawCascade(const ShadowCascade& cascade, int cascadeIn
 
     // Auto Bake の代替描画と中・遠景のタイルでは葉を静止形状で描く。
     /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine#disabling-mesh-deformation-at-a-distance Disabling Mesh Deformation at a Distance.
+    // このカスケードを「カメラ」として扱うための定数を作る。方向光は平行投影 (isOrthographic) で、視点の位置は光側に置く。
     PerFrameCB lightFrameData{};
     lightFrameData.viewProjection = cascade.viewProjection;
     lightFrameData.view = cascade.view;
     lightFrameData.cameraPos = cascade.eyePos;
     lightFrameData.isOrthographic = 1.0f;
+    // 遠いカスケード (近景の枝・葉の LOD を保つ範囲の外) かを判定する。タイルの大きさ (1 テクセルのワールドでの大きさ) が不正な値のときは遠いと見なさない。
     const bool farCascade = cascadeIndex >= NEAR_VEGETATION_SHADOW_CASCADES
         && cascade.texelWorldSize > 0.0f && std::isfinite(cascade.texelWorldSize);
+    // ベイクを使う場合、または遠いカスケードのときは、葉などの変形を止めた静止形状で描かせるフラグを立てる (上の @see 参照)。
     lightFrameData.cameraPassFlag = (ctx.directionalShadowBakeEnabled || farCascade) ? 1.0f : 0.0f;
     ctx.resources.Update(ctx.handles.frameCB, &lightFrameData, sizeof(PerFrameCB));
 
+    // 物体と地形の影を提出する。静的キャッシュを使うときは、動く物体 (DYNAMIC_ONLY) だけを描く。
     if (phase != ShadowTilePhase::INSTANCES) {
         EmitShadowCasters(ctx, casters, cascadeIndex, false, cascade.viewProjection, cascade.viewportSize,
             staticDepth.IsValid() ? ShadowCasterFilter::DYNAMIC_ONLY : ShadowCasterFilter::ALL,
@@ -131,6 +151,7 @@ void ShadowTileRenderer::DrawCascade(const ShadowCascade& cascade, int cascadeIn
             ctx.handles.frameCB, ctx.handles.objectCB, selections.terrain, selectionIndex, selections.receipts, usesBakedStaticDepth,
             staticDepth.IsValid() ? TerrainShadowCasterFilter::DYNAMIC_ONLY : TerrainShadowCasterFilter::ALL);
     }
+    // インスタンス描画のバッチと、繊維 (草などの細い物) の影を提出する。
     if (phase != ShadowTilePhase::OCCLUDERS) {
         SubmitInstanceShadowBatchView(ctx, selections.instances, selectionIndex, selections.receipts, ctx.handles.frameCB);
         SubmitFiberShadowCasters(ctx, lightFrameData, cascade.frustum);
@@ -141,6 +162,7 @@ void ShadowTileRenderer::DrawCascade(const ShadowCascade& cascade, int cascadeIn
 void ShadowTileRenderer::DrawPunctualView(const PunctualShadowView& view, int viewIndex, size_t selectionIndex,
     ResourceHandle<TextureTag> staticDepth, ShadowTilePhase phase) const
 {
+    // 点光源・スポットライトの 1 ビューぶんのタイルを描く関数。カスケードと違うのは、ビューポートと行列の出どころ、ベイク深度の復元が無いことだけ。
     RenderPassContext& ctx = m_ctx;
     const auto& casters = m_casters;
     const auto& selections = m_selections;

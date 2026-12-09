@@ -21,6 +21,8 @@ namespace fbzz::renderer::instancing {
 VegetationCandidates InstanceGpuCuller::PrepareVegetationDispatch(const InstanceSource& source,const InstanceView& view,
     std::span<const math::Frustum> frusta,std::vector<uint32_t>& parameters,const OcclusionCuller* occlusion)
 {
+    // 植生の区画ごとに、GPU のカリング (見える配置の選別) へ渡す起動パラメーターを作る関数。区画が視錐台・距離・遮蔽で外れたら、起動させずに統計だけを数える。
+    // 見える区画は、64 個 (INSTANCE_GROUP_SIZE) ずつの組 (最初の番号、個数、区画内の順位) に分けて parameters へ足す。
     FBZZ_PROFILE_SCOPE("InstanceVisibility::VegetationCells");
     VegetationCandidates result;
     result.partitioned=true;
@@ -51,6 +53,7 @@ VegetationCandidates InstanceGpuCuller::PrepareVegetationDispatch(const Instance
 
 void InstanceGpuCuller::BindShadowHiZ(InstanceView& view,const InstanceShadowView& light,ComputeCall& compute)
 {
+    // 影のカリングで使う Hi-Z (深度の階層。奥の物体が隠れているかの判定用) を、コンピュート呼び出しへ束縛する関数。Hi-Z が無ければ何もしない。
     if (!light.hierarchy.depths.IsValid()) {
         return;
     }
@@ -62,11 +65,12 @@ void InstanceGpuCuller::BindShadowHiZ(InstanceView& view,const InstanceShadowVie
 }
 bool InstanceGpuCuller::CanPrepare(const RenderInstanceInput& input,const InstanceSource& source,uint32_t slotCount) const
 {
+    // GPU カリングを使ってよい条件を調べる関数。設定が有効で、GPU が間接描画 (GPU が決めた個数で描く命令) に対応し、必要なバッファーとシェーダーがあり、配置数が下限以上で、全部品が標準の材質であること。
     if (!m_ctx.settings.bulkInstanceGpuCulling || !m_ctx.settings.gpuInstancing || !m_ctx.info.SupportsIndirectDraw()
         || !m_ctx.resources.Get(source.gpu) || slotCount<MIN_GPU_PLACEMENTS || !m_ctx.resources.Get(m_cache.shaders[INSTANCE_CULL_SHADER])) {
         return false;
     }
-    // Native Profiler measurements favor CPU-visible-ID instancing for small sets; explicit Indirect/Mesh mode keeps the GPU comparison available.
+    // 配置が少ないセットは、CPU で可視の ID を選ぶ方が速いという計測結果 (Native Profiler での測定) があるので、描画モードが CPU か GPU_INSTANCE_INDIRECT のときは、32768 個未満で GPU カリングを使わない。それ以外のモード (GPU_INDIRECT・メッシュシェーダーなど) では、下限を超えていれば使える。
     if ((m_ctx.settings.geometryDrawMode==GeometryDrawMode::CPU
         || m_ctx.settings.geometryDrawMode==GeometryDrawMode::GPU_INSTANCE_INDIRECT) && slotCount<32768) {
         return false;
@@ -79,7 +83,9 @@ std::optional<ComputeCall> InstanceGpuCuller::PrepareBuffers(const RenderInstanc
     InstanceView& view,std::span<const math::Frustum> frusta,ResourceHandle<ShaderTag> shader,
     VegetationCandidates* candidateCounts,const OcclusionCuller* occlusion)
 {
+    // GPU カリング用のバッファー (可視 ID・間接描画の引数・ビュー入力・LOD の表) を用意し、コンピュート呼び出しを組み立てる関数。準備できなければ空を返す。
     const uint32_t viewCount=static_cast<uint32_t>(frusta.size());
+    // LOD の表。部品ごとの LOD 番号を並べる。植生の区画を使う場合は、後ろに区画の起動パラメーターを足す。
     std::vector<uint32_t> parameters;
     parameters.reserve(input.parts.size());
     for (const auto& part : input.parts) {
@@ -104,7 +110,9 @@ std::optional<ComputeCall> InstanceGpuCuller::PrepareBuffers(const RenderInstanc
         view.vegetation[3]=static_cast<uint32_t>((parameters.size()-input.parts.size())/3);
         view.counts[0]=candidates.active;
     }
+    // 1 ビューあたりの可視 ID の数は、配置数 x LOD 数。
     const uint32_t idsPerView=view.counts[0]*view.counts[1];
+    // 間接描画の引数の初期値。部品ごとに、描くインデックス数と、可視 ID の読み出し開始位置を持つ。GPU がカリングで、描く個数 (インスタンス数) を書き込む。
     std::vector<GpuGeometryIndexedArguments> initial;
     initial.reserve(input.parts.size()*viewCount);
     for (uint32_t viewIndex=0;viewIndex<viewCount;++viewIndex) {
@@ -113,6 +121,7 @@ std::optional<ComputeCall> InstanceGpuCuller::PrepareBuffers(const RenderInstanc
             initial.push_back({firstId+part.lod*view.counts[0],part.mesh.Geometry().indexCount,0,0,0,0});
         }
     }
+    // バッファーをキャッシュ (プール) から借りる。借りられないものがあれば、準備を中止する。
     const auto ids=m_cache.ids.Acquire(m_ctx.resources,static_cast<size_t>(idsPerView)*viewCount,sizeof(uint32_t));
     const auto args=m_cache.arguments.Acquire(m_ctx.resources,initial.size(),sizeof(GpuGeometryIndexedArguments));
     const auto viewBuffer=m_cache.views.Acquire(m_ctx.resources,viewCount,sizeof(InstanceView));
@@ -120,8 +129,10 @@ std::optional<ComputeCall> InstanceGpuCuller::PrepareBuffers(const RenderInstanc
     if (!m_ctx.resources.Get(ids)||!m_ctx.resources.Get(args)||!m_ctx.resources.Get(viewBuffer)||!m_ctx.resources.Get(partsBuffer)) {
         return {};
     }
+    // LOD の表と、間接描画の引数の初期値を GPU のバッファーへ書く。
     m_ctx.resources.Update(partsBuffer,parameters.data(),parameters.size()*sizeof(uint32_t));
     m_ctx.resources.Update(args,initial.data(),initial.size()*sizeof(GpuGeometryIndexedArguments));
+    // コンピュート呼び出しを組み立てる。入力 (SRV) は、配置の候補・ビュー・LOD の表。出力 (UAV) は、可視 ID と間接描画の引数。
     ComputeCall compute;
     compute.shader=shader;
     compute.srvBuffers[srv::CULL_CANDIDATES]=source.gpu;
@@ -129,7 +140,9 @@ std::optional<ComputeCall> InstanceGpuCuller::PrepareBuffers(const RenderInstanc
     compute.srvBuffers[srv::INSTANCE_PART_LODS]=partsBuffer;
     compute.uavBuffers[StructuredUavIndex(uav::CULL_VISIBLE)] = ids;
     compute.uavBuffers[StructuredUavIndex(uav::CULL_ARGUMENTS)] = args;
+    // 64 スレッドで 1 グループ。配置数を 64 で割って切り上げた数のグループを起動する。
     compute.dispatchX=(view.counts[0]+63)/64;
+    // 植生の区画を使うときは、区画のスロット表を渡し、グループ数を区画のパラメーターの数にする。X 方向の上限を超える分は Y 方向へ折り返す。
     if (view.vegetation[3]!=0) {
         compute.srvBuffers[VEGETATION_SLOTS]=source.vegetationGpu;
         compute.dispatchX=std::min(view.vegetation[3],MAX_DISPATCH_X);
@@ -141,6 +154,7 @@ std::optional<ComputeCall> InstanceGpuCuller::Prepare(const RenderInstanceInput&
     InstanceView view,const math::Frustum& frustum,const GpuHiZ* hierarchy,const RenderInputs* scene,
     const math::Matrix4& viewProjection,VegetationCandidates& candidateCounts)
 {
+    // GPU カリングを実行する準備をする入口の関数。バッファーを作り、遮蔽の方法 (Hi-Z か CPU の遮蔽データ) を選んで束縛し、ビュー入力を書き込む。使えなければ空を返し、呼び出し側は CPU で選ぶ。
     if (!CanPrepare(input,source,view.counts[0])) {
         return {};
     }
@@ -149,17 +163,20 @@ std::optional<ComputeCall> InstanceGpuCuller::Prepare(const RenderInstanceInput&
     if (!compute) {
         return {};
     }
+    // Hi-Z がまだ使えるか (画面サイズが同じ、シーンが同じなど) を調べる小さな関数 (ラムダ)。
     const auto currentHiZ=[&] {
         return hierarchy && hierarchy->reversedZ && hierarchy->width==m_ctx.width && hierarchy->height==m_ctx.height
             && hierarchy->width!=0 && hierarchy->height!=0 && SupportsTerrainHiZMode(m_ctx)
             && m_ctx.resources.Get(hierarchy->depths) && m_ctx.renderInputs.get()==scene && IsViewOcclusionCurrent(m_ctx);
     };
     const bool useHiZ=hierarchy && HasHiZMaterials(input) && currentHiZ();
+    // Hi-Z を使う場合は、Hi-Z を作ったビューの行列と大きさをビュー入力へ書き、CPU の遮蔽判定は切る。
     if (useHiZ) {
         view.terrainViewProjection=viewProjection;
         view.terrainDepth={hierarchy->width,hierarchy->height,0,0};
         view.culling.w=0.0f;
         compute->srvBuffers[TERRAIN_HIZ_SLOT]=hierarchy->depths;
+    // Hi-Z を使わず、CPU の遮蔽データがあるときは、それを GPU へ送って使う。送るバッファーが無ければ作る。
     } else if (view.culling.w > 0) {
         if (!IsViewOcclusionCurrent(m_ctx)) {
             return {};
@@ -176,7 +193,7 @@ std::optional<ComputeCall> InstanceGpuCuller::Prepare(const RenderInstanceInput&
         compute->srvBuffers[srv::INSTANCE_OCCLUSION]=m_ctx.occlusionGpuRows;
     }
     m_ctx.resources.Update(compute->srvBuffers[srv::CULL_VIEW],&view,sizeof(view));
-    // Buffer allocation/update may pump a callback that retires the prepared snapshot or view.
+    // バッファーの確保や更新の途中でコールバックが走り、準備したシーンやビューが無効になることがある。Hi-Z や遮蔽データが、まだ使えるかを、最後にもう一度確かめる。
     if (useHiZ ? !currentHiZ() : view.culling.w>0 && !IsViewOcclusionCurrent(m_ctx)) {
         return {};
     }

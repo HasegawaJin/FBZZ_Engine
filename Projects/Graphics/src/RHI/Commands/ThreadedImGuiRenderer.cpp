@@ -16,6 +16,10 @@ namespace {
 /// @brief data に、描画スレッドへ渡せない任意のコールバック (描画状態のリセット以外) が含まれるか。
 bool HasUserCallbacks(const ImDrawData& data)
 {
+    // 描画データに、ユーザーが仕込んだ任意のコールバック (描画状態のリセット以外) が含まれるかを調べる。
+    // コールバックは何を触るか分からないので、含まれていれば描画スレッドへ渡せない。
+    // 描画コマンドリスト (ウィンドウなどの単位の描画命令の束) を順に見て、各命令のコールバック指定を確かめる。
+    // ImDrawCallback_ResetRenderState は描画状態を初期に戻すだけの定番のコールバックなので許す。
     for (const auto* list : data.CmdLists) {
         for (const auto& command : list->CmdBuffer) {
             if (command.UserCallback && command.UserCallback != ImDrawCallback_ResetRenderState) {
@@ -28,19 +32,25 @@ bool HasUserCallbacks(const ImDrawData& data)
 
 } // namespace
 
+/// ImGui (デバッグ UI ライブラリ) の描画を、別スレッドで動く描画器へ橋渡しする部品を作る。
+/// UI を組み立てるスレッドと、GPU へ描画するスレッドを分けるための中継役。
 ThreadedImGuiRenderer::ThreadedImGuiRenderer(RenderCommandTransport& transport, std::unique_ptr<IImGuiRenderer> native)
     : m_transport(transport), m_native(std::move(native)) {}
 
 ThreadedImGuiRenderer::~ThreadedImGuiRenderer()
 {
+    // 壊れる前に、ImGui の後片付けを確実に済ませる。
     ImGuiShutdown();
 }
 
 void ThreadedImGuiRenderer::ImGuiInit(void* window)
 {
+    // ImGui の描画側を初期化する。UI を作る側のコンテキスト (状態の入れ物) とは別に、描画スレッド専用のコンテキストを作る。
+    // 描画スレッドが UI を作る側の状態を同時に触ると壊れるため、描画側には複製した別コンテキストを持たせる。
     if (m_initialized) {
         return;
     }
+    // UI を作る側 (フロントエンド) のコンテキストを覚え、描画器の初期化で ImGui に設定される値 (描画器の内部データ・機能フラグ・コールバック) を控える。
     m_frontendContext = ImGui::GetCurrentContext();
     m_native->ImGuiInit(window);
     void* backend = ImGui::GetIO().BackendRendererUserData;
@@ -48,11 +58,13 @@ void ThreadedImGuiRenderer::ImGuiInit(void* window)
     const auto config = ImGui::GetIO().ConfigFlags;
     const auto reset = ImGui::GetPlatformIO().DrawCallback_ResetRenderState;
     auto& platform = ImGui::GetPlatformIO();
+    // マルチビューポート (UI を別の OS ウィンドウへ引き出す機能) 用の、ウィンドウの作成・破棄・サイズ変更・描画・表示の元の関数を控える。
     m_createWindow = platform.Renderer_CreateWindow;
     m_destroyWindow = platform.Renderer_DestroyWindow;
     m_resizeWindow = platform.Renderer_SetWindowSize;
     m_renderWindow = platform.Renderer_RenderWindow;
     m_swapBuffers = platform.Renderer_SwapBuffers;
+    // 描画スレッド上で、控えた設定を引き継いだ描画専用のコンテキストを作る。Sync は処理が終わるまで待つ。
     m_transport.Sync([&] {
         const ImGuiContextScope scope(nullptr);
         m_renderContext.reset(ImGui::CreateContext());
@@ -62,6 +74,7 @@ void ThreadedImGuiRenderer::ImGuiInit(void* window)
         ImGui::GetIO().ConfigFlags = config;
         ImGui::GetPlatformIO().DrawCallback_ResetRenderState = reset;
     });
+    // ウィンドウ関連の関数を、描画スレッドへ処理を転送する版に差し替える。どの描画器の持ち物かを、コンテキストから引けるよう登録する。
     PlatformOwners().emplace(m_frontendContext, this);
     if (m_createWindow) {
         platform.Renderer_CreateWindow = &CreatePlatformWindow;
@@ -77,6 +90,7 @@ void ThreadedImGuiRenderer::ImGuiInit(void* window)
 
 void ThreadedImGuiRenderer::ImGuiShutdown()
 {
+    // ImGui の描画側を終了する。GPU の処理が終わるのを待ち、差し替えた関数を元に戻して、描画専用のコンテキストと保持中のデータを捨てる。
     if (!m_initialized) {
         return;
     }
@@ -107,6 +121,7 @@ void ThreadedImGuiRenderer::ImGuiShutdown()
 
 void ThreadedImGuiRenderer::ImGuiNewFrame()
 {
+    // 新しいフレームの開始。GPU 側のフレーム準備を描画スレッドへ依頼し、OS ウィンドウ側の準備はその場で行う。
     if (!m_initialized) {
         return;
     }
@@ -119,10 +134,13 @@ void ThreadedImGuiRenderer::ImGuiNewFrame()
 
 void ThreadedImGuiRenderer::ImGuiRenderDrawData()
 {
+    // 組み立て終わった UI の描画データを GPU へ描かせる。
+    // データのコピーを作って描画スレッドへ渡す。コピーするのは、UI を作る側が次のフレームで元のデータを書き換えるため。
     ImDrawData* source = ImGui::GetDrawData();
     if (!m_initialized || !source) {
         return;
     }
+    // フォントなどのテクスチャに更新がある (状態が OK でない) 場合、先に描画スレッドで GPU へ反映して完了を待つ。
     if (source->Textures) {
         bool dirty = false;
         for (const auto* texture : *source->Textures) {
@@ -135,12 +153,14 @@ void ThreadedImGuiRenderer::ImGuiRenderDrawData()
             });
         }
     }
-    // 任意の callback の Scene 参照や引数寿命は一般化できないため、既存 callback は producer で同期実行する。
+    // 任意のコールバックが参照するシーンや引数の寿命は一般的には保証できない。
+    // そのため、コールバックを含む描画データは描画スレッドへ渡さず、記録する側のスレッドで同期して実行する。
     if (HasUserCallbacks(*source)) {
         m_transport.WaitForCpuFrame();
         m_native->ImGuiRenderDrawData();
         return;
     }
+    // 再利用できるコピー先を取り、描画データを複製して、描画スレッドの命令列に積む。実際の描画は後で描画スレッドが行う。
     auto data = AcquireGuiSnapshot(m_drawDataPool);
     data->Copy(*source);
     m_transport.Record([this, data = std::move(data)] {
@@ -152,6 +172,8 @@ void ThreadedImGuiRenderer::ImGuiRenderDrawData()
 
 void ThreadedImGuiRenderer::ImGuiRenderPlatformWindows()
 {
+    // OS ウィンドウへ引き出された UI (マルチビューポート) を描く。メインウィンドウ以外のビューポートが対象。
+    // コールバックを含む場合は同期実行し、そうでなければ各ビューポートの描画データを複製して描画スレッドへ渡す。
     if (!m_initialized || (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) == 0) {
         return;
     }
@@ -161,6 +183,7 @@ void ThreadedImGuiRenderer::ImGuiRenderPlatformWindows()
     if (platform.Viewports.Size <= 1) {
         return;
     }
+    // ウィンドウ側のコールバックや、描画データ内のユーザーコールバックがあるかを調べる。ひとつでもあれば同期実行にする。
     bool producerCallbacks = platform.Platform_RenderWindow || platform.Platform_SwapBuffers;
     for (int index = 1; index < platform.Viewports.Size; ++index) {
         const auto* viewport = platform.Viewports[index];
@@ -173,6 +196,7 @@ void ThreadedImGuiRenderer::ImGuiRenderPlatformWindows()
         m_native->ImGuiRenderPreparedPlatformWindows();
         return;
     }
+    // 最小化されたウィンドウを除き、ビューポートごとに描画データを複製する。1 番目 (メイン) は別の経路で描くので飛ばす。
     auto frame = AcquireGuiSnapshot(m_platformDataPool);
     frame->count = 0;
     for (int index = 1; index < platform.Viewports.Size; ++index) {
@@ -185,6 +209,7 @@ void ThreadedImGuiRenderer::ImGuiRenderPlatformWindows()
         }
         frame->viewports[frame->count++]->Copy(*viewport->DrawData);
     }
+    // 描画スレッドで、全ウィンドウの描画 → 画面への表示 (SwapBuffers: 描き終えた画像を見せる操作) の順に実行する。
     m_transport.Record([this, frame = std::move(frame)] {
         const ImGuiContextScope scope(m_renderContext.get());
         for (size_t index = 0; index < frame->count; ++index) {
@@ -203,6 +228,8 @@ void ThreadedImGuiRenderer::ImGuiRenderPlatformWindows()
 
 void* ThreadedImGuiRenderer::GetImTextureID(ResourceHandle<RenderTargetTag> handle, ResourceManager& resources, int slot)
 {
+    // レンダーターゲットを ImGui の画像として表示するための ID を返す。
+    // 初回は描画スレッドに作らせて待ち、2 回目以降は覚えた ID を返す (描画スレッドへは更新の依頼だけ積む)。無効なハンドルなら nullptr。
     const TextureKey key{&resources, handle.id, handle.gen, slot, true};
     if (!resources.Get(handle)) {
         m_textureIds.erase(key);
@@ -221,6 +248,7 @@ void* ThreadedImGuiRenderer::GetImTextureID(ResourceHandle<RenderTargetTag> hand
 
 void* ThreadedImGuiRenderer::GetImTextureID(ResourceHandle<TextureTag> handle, ResourceManager& resources)
 {
+    // テクスチャを ImGui の画像として表示するための ID を返す。動作はレンダーターゲット版と同じ。
     const TextureKey key{&resources, handle.id, handle.gen, 0, false};
     if (!resources.Get(handle)) {
         m_textureIds.erase(key);
@@ -239,12 +267,15 @@ void* ThreadedImGuiRenderer::GetImTextureID(ResourceHandle<TextureTag> handle, R
 
 std::unordered_map<ImGuiContext*, ThreadedImGuiRenderer*>& ThreadedImGuiRenderer::PlatformOwners()
 {
+    // ImGui のコンテキストから、それを持つ描画器を引く表。ImGui のウィンドウ用コールバックは引数に持ち主を取れないため、この表で逆引きする。
+    // thread_local: スレッドごとに別の表を持つ。ImGui のコンテキストの状態もスレッドごとなので、それに合わせる。
     static thread_local std::unordered_map<ImGuiContext*, ThreadedImGuiRenderer*> owners;
     return owners;
 }
 
 ThreadedImGuiRenderer& ThreadedImGuiRenderer::PlatformOwner()
 {
+    // 現在のコンテキストに対応する描画器を返す。登録されていなければ assert で検出する。
     const auto found = PlatformOwners().find(ImGui::GetCurrentContext());
     assert(found != PlatformOwners().end());
     return *found->second;
@@ -252,6 +283,7 @@ ThreadedImGuiRenderer& ThreadedImGuiRenderer::PlatformOwner()
 
 void ThreadedImGuiRenderer::CreatePlatformWindow(ImGuiViewport* viewport)
 {
+    // ImGui が OS ウィンドウ用の描画資源を作ろうとしたとき、処理を描画スレッドへ転送して完了を待つ。以下 2 つ (破棄・サイズ変更) も同じ形。
     auto& owner = PlatformOwner();
     owner.m_transport.Sync([&] {
         const ImGuiContextScope scope(owner.m_renderContext.get());
@@ -261,6 +293,7 @@ void ThreadedImGuiRenderer::CreatePlatformWindow(ImGuiViewport* viewport)
 
 void ThreadedImGuiRenderer::DestroyPlatformWindow(ImGuiViewport* viewport)
 {
+    // OS ウィンドウ用の描画資源の破棄を、描画スレッドへ転送して完了を待つ。作成と同じ形。
     auto& owner = PlatformOwner();
     owner.m_transport.Sync([&] {
         const ImGuiContextScope scope(owner.m_renderContext.get());
@@ -270,6 +303,7 @@ void ThreadedImGuiRenderer::DestroyPlatformWindow(ImGuiViewport* viewport)
 
 void ThreadedImGuiRenderer::ResizePlatformWindow(ImGuiViewport* viewport, ImVec2 size)
 {
+    // OS ウィンドウの大きさの変更を、描画スレッドへ転送して完了を待つ。作成と同じ形。
     auto& owner = PlatformOwner();
     owner.m_transport.Sync([&] {
         const ImGuiContextScope scope(owner.m_renderContext.get());
@@ -279,6 +313,7 @@ void ThreadedImGuiRenderer::ResizePlatformWindow(ImGuiViewport* viewport, ImVec2
 
 size_t ThreadedImGuiRenderer::TextureKeyHash::operator()(const TextureKey& key) const
 {
+    // テクスチャ ID の検索キーのハッシュ。各項目を別のビット位置にずらして混ぜ、似たキーが同じ値になりにくくする。
     return std::hash<const void*>{}(key.resources) ^ static_cast<size_t>(key.id)
         ^ (static_cast<size_t>(key.generation) << 1) ^ (static_cast<size_t>(key.slot) << 17)
         ^ (static_cast<size_t>(key.target) << 25);

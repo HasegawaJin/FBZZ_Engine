@@ -22,12 +22,15 @@
 
 namespace fbzz::renderer {
 
+// バッファー (頂点・インデックス・定数・構造化) を作る窓口を、リソース管理に結び付ける。
 BufferStore::BufferStore(ResourceManager& manager)
     : m_registry(manager)
     , m_manager(manager)
 {
 }
 
+// 頂点バッファー (頂点の位置などを GPU に置く領域) を作る。data が null なら中身は未初期化で、後から書き込む。
+// 描画 API に実体を作らせて登録し、サイズ・ストライド (1 頂点あたりのバイト数) などの情報を併せて記録する。
 ResourceHandle<BufferTag> BufferStore::CreateVertex(const void* data, size_t bytes, uint32_t stride,
                                                               Where where)
 {
@@ -38,6 +41,7 @@ ResourceHandle<BufferTag> BufferStore::CreateVertex(const void* data, size_t byt
     return handle;
 }
 
+// GPU の計算シェーダーが書き込める頂点バッファーを作る (スキニングなど、GPU で頂点を作り出す用途)。
 ResourceHandle<BufferTag> BufferStore::CreateGpuWritableVertex(size_t bytes, uint32_t stride,
                                                                          Where where)
 {
@@ -48,6 +52,7 @@ ResourceHandle<BufferTag> BufferStore::CreateGpuWritableVertex(size_t bytes, uin
     return handle;
 }
 
+// インデックスバッファー (頂点を何番目の順で結ぶかの番号の配列) を作る。1 つの番号は 32 ビット (4 バイト)。
 ResourceHandle<BufferTag> BufferStore::CreateIndex(const void* data, uint32_t count, Where where)
 {
     const size_t sizeBytes = static_cast<size_t>(count) * sizeof(uint32_t);
@@ -59,12 +64,14 @@ ResourceHandle<BufferTag> BufferStore::CreateIndex(const void* data, uint32_t co
     return handle;
 }
 
+// 定数バッファー (シェーダーへ渡す小さなパラメーターの置き場) を作る。
 ResourceHandle<ConstantBufferTag> BufferStore::CreateConstant(size_t sizeBytes, Where where)
 {
     return m_registry.m_constantBuffers.Insert(m_registry.m_renderer.CreateNativeConstantBuffer(sizeBytes), sizeBytes,
                                     "ConstantBuffer", where.file_name(), static_cast<int>(where.line()));
 }
 
+// 構造化バッファー (同じ形の要素を並べた配列。シェーダーから添字で読む) を作る。失敗したらログを出して null ハンドルを返す。
 ResourceHandle<StructuredBufferTag> BufferStore::CreateStructured(const void* data, uint32_t elementCount, uint32_t stride,
                                                                             Where where)
 {
@@ -77,6 +84,7 @@ ResourceHandle<StructuredBufferTag> BufferStore::CreateStructured(const void* da
                                       "StructuredBuffer", where.file_name(), static_cast<int>(where.line()));
 }
 
+// GPU 専用メモリに置く構造化バッファーを作る。CPU からは直接書けない代わりに、GPU からの読み出しが速い。
 ResourceHandle<StructuredBufferTag> BufferStore::CreateGpuLocalStructured(
     const void* data, uint32_t elementCount, uint32_t stride, Where where)
 {
@@ -90,6 +98,7 @@ ResourceHandle<StructuredBufferTag> BufferStore::CreateGpuLocalStructured(
                                       "GpuLocalStructuredBuffer", where.file_name(), static_cast<int>(where.line()));
 }
 
+// 読み書き両方ができる構造化バッファー (UAV: 計算シェーダーが書き込める見え方) を作る。
 ResourceHandle<StructuredBufferTag> BufferStore::CreateRWStructured(const void* data, uint32_t elementCount, uint32_t stride,
                                                                               Where where)
 {
@@ -102,6 +111,7 @@ ResourceHandle<StructuredBufferTag> BufferStore::CreateRWStructured(const void* 
                                       "RWStructuredBuffer", where.file_name(), static_cast<int>(where.line()));
 }
 
+// レイトレーシング用の加速構造 (光線と形状の交差を速く調べるためのデータ構造) を作る。サイズは作った実体から取得する。
 ResourceHandle<AccelerationStructureTag> BufferStore::CreateAccelerationStructure(
     const AccelerationStructureDesc& desc, Where where)
 {
@@ -115,12 +125,15 @@ ResourceHandle<AccelerationStructureTag> BufferStore::CreateAccelerationStructur
         "AccelerationStructure", where.file_name(), static_cast<int>(where.line()));
 }
 
+// 複数のバッファーの現在の状態 (サイズ・ストライド・内容の版など) をまとめて読む。
 void BufferStore::GetStates(std::span<const ResourceHandle<BufferTag>> handles,
                                       std::span<BufferResourceState> out)
 {
     ReadStates(handles, out, nullptr);
 }
 
+// 状態を読む前に、GPU 側の書き込み・コピーが済むのを待ち (SynchronizeBufferAccess)、そのうえで読む。
+// scope があれば、その時点を「読み取りの境界」として記録し、次回以降の読み取りを軽くできるようにする。
 void BufferStore::ReadStates(std::span<const ResourceHandle<BufferTag>> handles,
                                       std::span<BufferResourceState> out,
                                       buffer_state_detail::BufferStateReadScope* scope)
@@ -140,6 +153,8 @@ void BufferStore::ReadStates(std::span<const ResourceHandle<BufferTag>> handles,
     ReadNativeStates(handles, out);
 }
 
+// 待たずに、描画 API の実体からバッファーの状態を読む。
+// 読んでいる最中に世代やフレームが変わった場合は、古い情報を返さないよう「無効」にする。
 void BufferStore::ReadNativeStates(std::span<const ResourceHandle<BufferTag>> handles,
                                              std::span<BufferResourceState> out)
 {
@@ -168,6 +183,7 @@ void BufferStore::ReadNativeStates(std::span<const ResourceHandle<BufferTag>> ha
             value = (buffer->*getter)();
             return true;
         };
+        // 各項目を読むたびにバッファーを引き直す。読み取りの途中で資源が差し替わっていたら、その項目は失敗として扱い、最後まで成功した場合だけ生存 (live) と記録する。
         BufferResourceState state;
         if (read(&IBuffer::GetSize, state.sizeBytes) && read(&IBuffer::GetStride, state.stride)
             && read(&IBuffer::GetBindlessUavIndex, state.bindlessUavIndex)
@@ -178,6 +194,7 @@ void BufferStore::ReadNativeStates(std::span<const ResourceHandle<BufferTag>> ha
     }
 }
 
+// メッシュレット (メッシュを小さな塊に分けたもの。GPU でまとめてカリングしやすい) の生成結果のキャッシュを返す。初回に作る。
 MeshletGeometryCache& BufferStore::Meshlets()
 {
     if (!m_registry.m_meshletGeometryCache) {
@@ -186,11 +203,14 @@ MeshletGeometryCache& BufferStore::Meshlets()
     return *m_registry.m_meshletGeometryCache;
 }
 
+// 描画スレッド以外から呼ばれていれば、リソースの更新は後回しにされる (描画スレッドで実行される) ので true。
 bool BufferStore::DefersResourceUpdates() const
 {
     return !m_registry.m_renderer.IsRenderThread();
 }
 
+// 複数の定数バッファーの中身を、まとめて更新する。バッチの範囲がバイト列の外にはみ出していたら、何も更新しない。
+// 描画スレッド以外から呼ばれたときは、更新自体を描画スレッドの命令列へ積んで、そこで実行させる。
 void BufferStore::UpdateConstantBuffers(std::shared_ptr<const ConstantBufferUpdateBatch> batch)
 {
     if (!batch || batch->entries.empty()) {
@@ -215,16 +235,20 @@ void BufferStore::UpdateConstantBuffers(std::shared_ptr<const ConstantBufferUpda
     }
 }
 
+// マテリアルの転送が使う描画器を返す。
 IRenderer& BufferStore::MaterialTransferRenderer() const noexcept
 {
     return m_registry.m_renderer;
 }
 
+// 渡された描画器がこの管理のもので、かつ描画スレッド以外 (命令を記録する側) から呼ばれているかを返す。
 bool BufferStore::IsMaterialTransferProducer(const IRenderer* expectedFacade) const
 {
     return expectedFacade == &m_registry.m_renderer && !m_registry.m_renderer.IsRenderThread();
 }
 
+// マテリアルの定数バッファーを、所有コピーのバイト列で更新する。
+// 描画スレッド以外なら、更新を命令列へ積む。積めなければその場で直接書き込む。
 void BufferStore::UpdateOwnedMaterialBytes(ResourceHandle<ConstantBufferTag> handle,
     std::shared_ptr<const material_transfer_detail::OwnedConstantBufferData> payload)
 {
@@ -233,7 +257,7 @@ void BufferStore::UpdateOwnedMaterialBytes(ResourceHandle<ConstantBufferTag> han
     }
     const auto bytes = payload->Bytes();
     if (!m_registry.m_renderer.IsRenderThread() && !bytes.empty()) {
-        // Retain this strong owner even if recording unexpectedly rejects; the direct fallback never borrows a dead closure.
+        // 記録が予期せず拒否されても、payload を強い参照で保持し続ける。直接書き込む代替経路が、破棄済みのクロージャーを借りないようにするため。
         std::function<void()> transfer = [this, handle, payload] {
             const auto ownedBytes = payload->Bytes();
             m_registry.Update(handle, ownedBytes.data(), ownedBytes.size());
@@ -248,6 +272,7 @@ void BufferStore::UpdateOwnedMaterialBytes(ResourceHandle<ConstantBufferTag> han
     }
 }
 
+// メッシュの頂点・インデックスバッファーを解放し、メッシュのハンドルを空にする。解放した個数を返す。
 std::size_t BufferStore::ReleaseMeshBuffers(Mesh& mesh)
 {
     std::size_t released = 0;
@@ -264,6 +289,7 @@ std::size_t BufferStore::ReleaseMeshBuffers(Mesh& mesh)
     return released;
 }
 
+// バッファーの付随情報 (サイズなど) を取得する。ハンドルが古い (世代が違う) 場合は false。複数スレッドから読まれるのでロックする。
 bool BufferStore::GetMetadata(ResourceHandle<BufferTag> handle, BufferResourceMetadata& out) const
 {
     if (!handle.IsValid() || !m_registry.OwnsHandle(handle)) {
@@ -281,11 +307,13 @@ bool BufferStore::GetMetadata(ResourceHandle<BufferTag> handle, BufferResourceMe
     return true;
 }
 
+// バッファーへのアクセスを同期する (GPU の書き込みが済むまで待つ)。nativeRead は描画 API の実体を読む場合。
 void BufferStore::SynchronizeAccess(bool nativeRead)
 {
     m_registry.SynchronizeBufferAccess(nativeRead);
 }
 
+// 読み取りの境界が有効な間に使う軽い取得。同期せず、そのままプールから引く。
 IBuffer* BufferStore::GetAtReadBoundary(ResourceHandle<BufferTag> handle)
 {
     return m_registry.m_buffers.Get(handle);

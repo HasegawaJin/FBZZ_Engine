@@ -22,7 +22,9 @@
 #include <Core/Logger/Logger.hpp>
 namespace fbzz::renderer {
 namespace {
+/// 1 つのカスタム効果を繰り返し実行できる回数の上限。値が大きすぎて 1 フレームが極端に重くなるのを防ぐ。
 constexpr int kMaxCustomIterations = 8;
+/// 縮小倍率の上限。縮小しすぎると画素が 1 つ未満になり計算が壊れるのを防ぐ。
 constexpr int kMaxCustomDownscale = 8;
 /// @name 共通の組み立て
 
@@ -31,14 +33,19 @@ PostProcCB MakeCustomPostProcCB(const renderer::CustomPostProcessSettings& custo
                                 float time, uint32_t width, uint32_t height,
                                 float uvScaleX, float uvScaleY, int iteration, int iterationCount)
 {
+    // カスタム効果のシェーダーに渡す定数 (PostProcCB) を作る。強さ・ブレンド量・利用者のパラメーター 8 個・何回目の反復かの情報を詰める。
+    // どの段 (HDR か LDR か) から呼んでも「同じ名前で同じ意味」の値になるよう、ここに集約している。
+    // まず画面サイズ由来の値 (1 画素の大きさなど) を埋めて、そのうえにカスタム効果の値を重ねる。
     PostProcCB postData = MakeScreenPostProcCB(width, height);
     postData.time = time;
     postData.customIntensity = custom.intensity;
     postData.customBlend = custom.blend;
+    // 利用者のパラメーター 8 個を、シェーダー側の 4 成分ベクトル 2 本に振り分ける。
     for (int i = 0; i < 4; ++i) {
         postData.customParameters[i]  = custom.parameters[i];
         postData.customParameters2[i] = custom.parameters[i + 4];
     }
+    // customPassInfo にはパスの情報を詰める: UV の拡縮 (縮小描画の有効範囲)、反復の番号、反復の総数。
     postData.customPassInfo[0] = uvScaleX;
     postData.customPassInfo[1] = static_cast<float>(iteration);
     postData.customPassInfo[2] = static_cast<float>(iterationCount);
@@ -51,6 +58,7 @@ PostProcCB MakeCustomPostProcCB(const renderer::CustomPostProcessSettings& custo
 /// @note 速度の生成より前に走る段 (HDR のカスタム効果) は速度を申告しないので、未更新として扱う。グラフの外では申告の有無を問わず値を読む。
 bool IsVelocityWritten(RenderPassContext& ctx)
 {
+    // 今回のビューで速度バッファ (画素ごとの動きの量) が書かれているかを返す。書かれていない速度を読むと古い絵や 0 を読むので、使う前に確かめる。
     if (ctx.passResources && !ctx.passResources->IsBlackboardDeclared(bbkey::VELOCITY_WRITTEN.name)) {
         return false;
     }
@@ -67,9 +75,12 @@ bool IsVelocityWritten(RenderPassContext& ctx)
 void BindDeclaredInputs(renderer::DrawCall& dc, RenderPassContext& ctx,
                         uint32_t inputs, bool allowDepth)
 {
+    // カスタム効果が「使う」と宣言した追加の入力テクスチャ (物体マスク・深度・SSAO・ブルーム・速度・法線) だけを、描画命令へ結び付ける。
+    // allowDepth は深度を渡してよいかの指定 (HDR 段では描画先が深度を持つので false)。
     auto& h = ctx.handles;
     auto& resources = ctx.resources;
 
+    // 宣言されたビットごとに、対応するテクスチャが実際にあるときだけ結び付ける (ビット演算 & で「この入力を使うか」を調べている)。
     if ((inputs & renderer::CUSTOM_PASS_INPUT_OBJECT_MASK) != 0u
         && ctx.objectMaskEnabled && ctx.Res().Target(resname::OBJECT_MASK).IsValid()) {
         dc.textures[srv::MASK_COLOR] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::OBJECT_MASK), 0);
@@ -98,15 +109,19 @@ void BindDeclaredInputs(renderer::DrawCall& dc, RenderPassContext& ctx,
 renderer::ResourceHandle<renderer::PipelineStateTag> CustomPassPSO(
     const RenderPassContext& ctx, renderer::BlendMode blend)
 {
+    // カスタム効果が使う PSO (描画設定のまとまり) を、ブレンド方式ごとに返す。
+    // 置き換え (OPAQUE) は共通の PSO を使い、加算などは初めて使うときに作って保存しておく (2 回目以降は作り直さない)。
     if (IsOpaqueBlend(blend)) {
         return ctx.handles.postprocPSO;
     }
 
     auto& states = ctx.resources.Lifetime().AcquireOwnedSystem<PostProcessResources>().customPassPSO;
+    // ブレンド方式の番号を保存先の配列の添字にする。範囲外なら共通の PSO を返して安全側に倒す。
     const auto slot = static_cast<std::size_t>(blend);
     if (slot >= 4) {
         return ctx.handles.postprocPSO;
     }
+    // まだ作っていない (または解放された) ブレンド方式の PSO をここで作る。深度は使わない全画面描画用。
     if (!ctx.resources.Get(states[slot])) {
         states[slot] = ctx.resources.Pipelines().Create(
             { renderer::RasterizerMode::SOLID, blend, renderer::DepthMode::DEPTH_OFF });
@@ -117,6 +132,7 @@ renderer::ResourceHandle<renderer::PipelineStateTag> CustomPassPSO(
 using ResolvedCustomPass = RenderCustomPostInput;
 ResolvedCustomPass ResolveCustomPass(const RenderPassContext& ctx, uint32_t index)
 {
+    // 番号からカスタム効果の入力 (シェーダー・材質のパラメーター・テクスチャ) をビューの描画入力から取り出す。範囲外なら空の値を返す。
     if (!ctx.renderInputs || index >= ctx.renderInputs->View().customPost.size()) {
         return {};
     }
@@ -124,6 +140,8 @@ ResolvedCustomPass ResolveCustomPass(const RenderPassContext& ctx, uint32_t inde
 }
 void BindMaterial(DrawCall& dc, const ResolvedCustomPass& input, ResourceManager& resources)
 {
+    // カスタム効果の材質 (.mat) のパラメーターとテクスチャを、描画命令へ結び付ける。
+    // パラメーターは定数バッファへ書き込み、テクスチャは順に番号を振って渡す。
     dc.constantBuffers[cb::MATERIAL] = input.paramsBuffer;
     if (input.paramsBuffer.IsValid() && !input.parameters.empty()) {
         resources.Update(input.paramsBuffer, input.parameters.data(), input.parameters.size());
@@ -137,8 +155,11 @@ void RequestCustomPostProcessPipelines(PipelineRequestSink& sink, const RenderPa
     ResourceHandle<RenderTargetTag> hdr, std::span<const uint32_t> hdrEffectIndices,
     std::span<const uint32_t> postProcessIndices)
 {
+    // 描画の前に、カスタム効果が使う PSO と描画先の組み合わせを要求する。実際の描画 (ExecuteCustomHdrPass など) の分岐と同じ条件で作らないと、
+    // 初回フレームで PSO が間に合わずに描けなくなるため、条件を揃えている。
     const auto& h = ctx.handles;
     const auto& effects = ctx.settings.postProcess.customEffects;
+    // 要求を 1 件登録するラムダ。
     const auto add = [&sink](ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> state,
                              ResourceHandle<RenderTargetTag> target) {
         PipelineRequest request;
@@ -148,17 +169,20 @@ void RequestCustomPostProcessPipelines(PipelineRequestSink& sink, const RenderPa
         sink.Add(request);
     };
 
+    // HDR 段 (トーンマップより前) の要求。分岐 (置き換え・縮小) ごとに、描画先と PSO の組み合わせが違う。
     // HDR 段。ExecuteCustomHdrPass の分岐 (置き換え・縮小) ごとに、描画先と PSO の組み合わせが変わる。
     for (const uint32_t index : hdrEffectIndices) {
         if (index >= effects.size()) {
             continue;
         }
         const ResolvedCustomPass resolved = ResolveCustomPass(ctx, index);
+        // シェーダーを解決できないときは、効果が出ない原因を分かるように警告を 1 回だけ出す (同じ効果の警告を毎フレーム出さない)。
         if (!resolved.IsValid()) {
             continue;
         }
         const bool replaces = IsOpaqueBlend(resolved.blendMode);
         const bool reduced = effects[index].downscale > 1;
+        // 作業用の描画先を借りる。専用のテクスチャを新しく持たず、LDR チェーン用の 2 枚を借りるので、使わないプロジェクトで VRAM が増えない。
         const auto scratchA = h.customPostProcessRT[0];
         const auto scratchB = h.customPostProcessRT[1];
         // Execute が資源の不足で描かない組み合わせは要求しない (無効なハンドルはバックバッファを意味してしまう)。
@@ -168,6 +192,7 @@ void RequestCustomPostProcessPipelines(PipelineRequestSink& sink, const RenderPa
         if (reduced && (!scratchB.IsValid() || !h.customComposeShader.IsValid())) {
             continue;
         }
+        // 縮小しない場合: 反復の回数ぶん、実寸の HDR へ直接描く。
         if (!reduced) {
             if (replaces) {
                 add(h.copyColorShader, h.postprocPSO, scratchA);
@@ -181,6 +206,7 @@ void RequestCustomPostProcessPipelines(PipelineRequestSink& sink, const RenderPa
         add(h.customComposeShader, CustomPassPSO(ctx, resolved.blendMode), hdr);
     }
 
+    // LDR 段 (トーンマップ後) の要求。
     // LDR 段。描画先は中間の 2 枚かチェーンの出力で、位置で決まるので 3 つとも要求する。
     for (const uint32_t index : postProcessIndices) {
         if (index >= effects.size()) {
@@ -201,12 +227,17 @@ void RequestCustomPostProcessPipelines(PipelineRequestSink& sink, const RenderPa
 
 void ExecuteCustomPostProcessPass(RenderPassContext& ctx, uint32_t customIndex, uint32_t outputIndex)
 {
+    // LDR 段 (トーンマップ後の画像) のカスタム効果を 1 つ実行する。
+    // 画面にどう効くか: 利用者が書いたシェーダーが、直前までの画像を読んで新しい画像を作る (例: 色のスタイル化、輪郭線)。
+    // 読むもの: 直前のポストプロセス結果 (postProcessInput) と、効果が宣言した追加入力。書くもの: 中間の作業用テクスチャ、またはチェーンの出力。
+    // 呼ばれる時期: ポストプロセスのチェーンの中で、設定された順に 1 つずつ。outputIndex が 0・1 なら中間の 2 枚を交互に使い、それ以外は最終出力へ書く。
     auto& h = ctx.handles;
     const auto& pp = ctx.settings.postProcess;
     if (customIndex >= pp.customEffects.size()) {
         return;
     }
 
+    // 設定と、解決済みの入力 (シェーダー・材質) を取り出す。
     const auto& custom = pp.customEffects[customIndex];
     const ResolvedCustomPass resolved = ResolveCustomPass(ctx, customIndex);
     if (!resolved.IsValid()) {
@@ -215,7 +246,7 @@ void ExecuteCustomPostProcessPass(RenderPassContext& ctx, uint32_t customIndex, 
         static std::string sLastUnresolved;
         if (sLastUnresolved != custom.name) {
             sLastUnresolved = custom.name;
-            FBZZ_LOG_WARN("CustomPostProcess: '%s' のシェーダーを解決できません "
+            FBZZ_LOG_WARN("CustomPostProcess: cannot resolve the shader for '%s' "
                           "(shaderPath='%s' materialPath='%s')",
                           custom.name.c_str(), custom.shaderPath.c_str(),
                           custom.materialPath.c_str());
@@ -223,6 +254,7 @@ void ExecuteCustomPostProcessPass(RenderPassContext& ctx, uint32_t customIndex, 
         return;
     }
 
+    // 中間の作業用テクスチャへ書く場合は、それが用意されているか確かめる。
     const bool needsIntermediate = outputIndex < 2;
     if (needsIntermediate && !h.customPostProcessRT[outputIndex].IsValid()) {
         return;
@@ -230,12 +262,15 @@ void ExecuteCustomPostProcessPass(RenderPassContext& ctx, uint32_t customIndex, 
 
     auto& r = ctx.commands;
     auto& resources = ctx.resources;
+    // 描画先を切り替える。中間なら作業用テクスチャ、最終ならチェーンの出力。
     r.SetRenderTarget(needsIntermediate ? h.customPostProcessRT[outputIndex] : ctx.chainOutputRT, resources);
 
     // 縮小も反復もこの段では効かない (理由はファイル冒頭を参照)。uvScale は常に 1。
+    // 設定値から定数を作って書き込む。
     const PostProcCB postData = MakeCustomPostProcCB(custom, ctx.time, ctx.width, ctx.height, 1.0f, 1.0f, 0, 1);
     resources.Update(h.postprocCB, &postData, sizeof(PostProcCB));
 
+    // 全画面三角形 (頂点 3 つ) を描く。利用者のシェーダーが直前の画像 (POST_COLOR) を読み、材質のパラメーターと宣言した追加入力を使って新しい画像を作る。
     renderer::DrawCall customDC;
     customDC.shader = resolved.shader;
     customDC.pipelineState = h.postprocPSO;
@@ -248,6 +283,7 @@ void ExecuteCustomPostProcessPass(RenderPassContext& ctx, uint32_t customIndex, 
     BindDeclaredInputs(customDC, ctx, custom.inputs, true);
     r.Submit(customDC, resources);
 
+    // 中間に書いた場合は、それを次の効果の入力として公開する。
     if (needsIntermediate) {
         h.postProcessInput = resources.RenderTargets().GetColorTexture(h.customPostProcessRT[outputIndex], 0);
         h.fxaaInput = h.postProcessInput;
@@ -256,6 +292,10 @@ void ExecuteCustomPostProcessPass(RenderPassContext& ctx, uint32_t customIndex, 
 
 void ExecuteCustomHdrPass(RenderPassContext& ctx, uint32_t customIndex)
 {
+    // HDR 段 (トーンマップより前) のカスタム効果を 1 つ実行する。書いた値はそのままブルームや露出に流れる。
+    // 画面にどう効くか: 光る・歪むなどの効果を HDR のまま作れるので、明るい値がブルームへ自然に影響する。
+    // 読むもの: HDR 画像、効果が宣言した追加入力。書くもの: HDR 画像。
+    // 3 つの流れがある: (1) 加算: 入力を読まずに 1 パスで足す、(2) 置き換え: 今の HDR を作業用へ退避してから描き戻す、(3) 縮小: 小さくして反復し、実寸へ拡大合成する。
     auto& h = ctx.handles;
     const auto& pp = ctx.settings.postProcess;
     if (customIndex >= pp.customEffects.size() || !ctx.Res().Target(resname::HDR).IsValid()) {
@@ -271,6 +311,7 @@ void ExecuteCustomHdrPass(RenderPassContext& ctx, uint32_t customIndex)
     auto& r = ctx.commands;
     auto& resources = ctx.resources;
 
+    // 置き換え (OPAQUE ブレンド) か、反復回数、縮小倍率を決める。上限と下限で挟んで、極端な値でも壊れないようにする。
     const bool replaces   = IsOpaqueBlend(resolved.blendMode);
     const int  iterations = std::clamp(custom.iterations, 1, kMaxCustomIterations);
     const int  downscale  = std::clamp(custom.downscale, 1, kMaxCustomDownscale);
@@ -290,13 +331,16 @@ void ExecuteCustomHdrPass(RenderPassContext& ctx, uint32_t customIndex)
         return;
     }
 
+    // 縮小後の大きさ (最小 1)。
     const uint32_t reducedW = (std::max)(1u, ctx.width  / static_cast<uint32_t>(downscale));
     const uint32_t reducedH = (std::max)(1u, ctx.height / static_cast<uint32_t>(downscale));
     // 倍率は «縮小後の画素数 / 実寸の画素数» で縦横別に出す。1/downscale だと割り切れない解像度で
     // 有効範囲の外 (クリアした 0) まで読み、右端と下端が暗くなる。
+    // 縮小後の有効範囲の割合 (縮小した画素数 / 実寸の画素数)。縦横を別々に出す。
     const float    uvScaleX = static_cast<float>(reducedW) / static_cast<float>((std::max)(ctx.width, 1u));
     const float    uvScaleY = static_cast<float>(reducedH) / static_cast<float>((std::max)(ctx.height, 1u));
 
+    // 色をそのままコピーする全画面描画を送るラムダ (退避や縮小コピーに使う)。
     const auto drawCopy = [&](renderer::ResourceHandle<renderer::TextureTag> source) {
         renderer::DrawCall copyDC;
         copyDC.shader = h.copyColorShader;
@@ -312,6 +356,7 @@ void ExecuteCustomHdrPass(RenderPassContext& ctx, uint32_t customIndex)
                 MakeCustomPostProcCB(custom, ctx.time, ctx.width, ctx.height, 1.0f, 1.0f, i, iterations);
             resources.Update(h.postprocCB, &postData, sizeof(PostProcCB));
 
+            // 置き換えのときは、今の HDR を作業用テクスチャへコピーして退避し、それを読みながら HDR へ書き戻す (同じテクスチャを読みながら書けないため)。
             // 置き換えるなら «今の HDR» を退避してから描き戻す。
             if (replaces) {
                 r.SetRenderTarget(scratchA, resources);
@@ -334,6 +379,7 @@ void ExecuteCustomHdrPass(RenderPassContext& ctx, uint32_t customIndex)
         return;
     }
 
+    // 縮小する場合: 作業用 2 枚を透明な黒で消してから、(1) 縮小コピー、(2) 縮小した画像で反復、(3) 実寸へ拡大合成、の順に行う。
     // 縮小して走る。入力を縮小コピー → 反復 → 実寸へ拡大合成。縮小側を先に消すのは、
     // 加算合成で書かれていない画素は「足さない」でなければならず、前フレームの残りが
     // 入っているとその分がそのまま光ってしまうため。
@@ -343,6 +389,7 @@ void ExecuteCustomHdrPass(RenderPassContext& ctx, uint32_t customIndex)
     r.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
 
     {
+        // (1) 入力の縮小コピー。ビューポート (描画する範囲) を縮小後の大きさに設定し、全画面を読んで小さく書く。
         // 入力の縮小コピー。UV は 0..1 のまま全画面を読み、小さいビューポートへ書く。
         const PostProcCB postData =
             MakeCustomPostProcCB(custom, ctx.time, reducedW, reducedH, uvScaleX, uvScaleY, 0, iterations);
@@ -352,6 +399,7 @@ void ExecuteCustomHdrPass(RenderPassContext& ctx, uint32_t customIndex)
         drawCopy(resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0));
     }
 
+    // (2) 反復。毎回、前の結果 (source) を読み、もう片方 (target) へ書く。2 枚を交互に使う。
     auto source = scratchA;
     for (int i = 0; i < iterations; ++i) {
         const auto target = (source == scratchA) ? scratchB : scratchA;
@@ -376,6 +424,7 @@ void ExecuteCustomHdrPass(RenderPassContext& ctx, uint32_t customIndex)
         source = target;
     }
 
+    // (3) 実寸の HDR へ拡大して合成する。ここで初めて blendMode が効く。
     // 実寸へ戻す。ここで初めて blendMode が効く (加算ならこの 1 枚を足す)。
     r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
     renderer::DrawCall composeDC;

@@ -29,6 +29,8 @@ constexpr RenderTargetDesc CAUSTICS_DEPTH_DESC = CameraDepthTargetDesc(0);
 
 renderer::ResourceHandle<renderer::TextureTag> CreateProceduralCaustics(renderer::ResourceManager& resources)
 {
+    // コースティクス (水面で屈折した光が、水底などに作る明るい網目模様) のテクスチャを、プログラムで計算して作る。模様のテクスチャが指定されていないときの代わりに使う。
+    // 256 × 256 の画像を作り、ミップマップ (解像度を半分ずつにした縮小画像の列) を付けて GPU へ送る。
     constexpr uint32_t size = 256;
     std::vector<uint8_t> pixels(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u, 255u);
 
@@ -36,15 +38,17 @@ renderer::ResourceHandle<renderer::TextureTag> CreateProceduralCaustics(renderer
         for (uint32_t x = 0; x < size; ++x) {
             const float u = static_cast<float>(x) / static_cast<float>(size);
             const float v = static_cast<float>(y) / static_cast<float>(size);
-            // A periodic cellular ridge mask concentrates additive light into thin connected lines rather than broad moving bands.
+            // 周期的なセル模様 (ワーリーノイズ: 格子の各セルに乱数で点を置き、画素から最も近い点までの距離で作る模様) の「境目」を明るくすると、加算する光が、広い帯ではなく、細くつながった線に集まる。
             /// @see https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-2-rendering-water-caustics GPU Gems, additive projected caustic textures.
             constexpr int CELL_COUNT = 6;
+            // 画素の位置を、6 × 6 のセルの格子へ写す。正弦波で位置を少しゆがめて、セルの形が規則的になりすぎないようにする。
             const float gridX = u * static_cast<float>(CELL_COUNT)
                 + 0.3f * std::sin((2.0f * u + v) * math::TWO_PI)
                 + 0.15f * std::sin((3.0f * v - u) * math::TWO_PI);
             const float gridY = v * static_cast<float>(CELL_COUNT)
                 + 0.3f * std::sin((2.0f * v - u) * math::TWO_PI)
                 + 0.15f * std::cos((3.0f * u + v) * math::TWO_PI);
+            // 画素の周りの 3 × 3 のセルを調べ、セルごとに、ハッシュ (番号から作る擬似乱数) で点の位置を決め、画素から最も近い点 (first) と 2 番目に近い点 (second) までの距離を求める。セル番号を CELL_COUNT で折り返すので、画像の端がつながる (タイルとして並べても継ぎ目が出ない)。
             const int originX = static_cast<int>(std::floor(gridX));
             const int originY = static_cast<int>(std::floor(gridY));
             float first = 100.0f, second = 100.0f;
@@ -58,6 +62,7 @@ renderer::ResourceHandle<renderer::TextureTag> CreateProceduralCaustics(renderer
                     hash ^= hash >> 16u;
                     hash *= 2246822519u;
                     hash ^= hash >> 13u;
+                    // 点の位置は、セルの端から 0.2 の余白を取って 0.2 から 0.8 の範囲に置く。点同士が極端に近づくのを防ぐため。
                     const float jitterX = 0.2f + 0.6f * static_cast<float>(hash & 65535u) / 65535.0f;
                     const float jitterY = 0.2f + 0.6f * static_cast<float>(hash >> 16u) / 65535.0f;
                     const float dx = static_cast<float>(cellX) + jitterX - gridX;
@@ -71,6 +76,7 @@ renderer::ResourceHandle<renderer::TextureTag> CreateProceduralCaustics(renderer
                     }
                 }
             }
+            // 2 番目と 1 番目の距離の差が小さい場所が、セルの境目。差が小さいほど明るくなるように、指数関数 (exp) で変換する。係数 22 が大きいほど、線は細くなる。
             const float edgeDistance = std::sqrt(second) - std::sqrt(first);
             const float line = std::exp(-edgeDistance * 22.0f);
             const uint8_t value = static_cast<uint8_t>(math::Clamp01(line) * 255.0f);
@@ -82,8 +88,9 @@ renderer::ResourceHandle<renderer::TextureTag> CreateProceduralCaustics(renderer
         }
     }
 
-    // Minified caustic lines need a complete mip pyramid to avoid moire on distant and oblique receivers.
+    // 縮小されて見えるコースティクスの細い線は、ミップマップを最後まで作らないと、遠くや斜めの面でモアレ (しま模様のちらつき) が出る。
     /// @see https://www.pbr-book.org/4ed/Textures_and_Materials/Image_Texture PBRT v4, Image Texture Evaluation.
+    // 元の画像から、箱型フィルター (2 × 2 の平均) で縮小した画像を、1 × 1 になるまで作り、GPU へ送る形式に直す。
     DecodedTextureRGBA8 texture;
     texture.sourceWidth = texture.sourceHeight = size;
     texture.mips.push_back({size, size, std::move(pixels)});
@@ -126,11 +133,13 @@ struct CausticsResources final : IGpuResourceOwner {
 
 void ExecuteCausticsPass(RenderPassContext& ctx)
 {
+    // コースティクスのパス。水中の光の模様を、HDR バッファへ加算して描く。全画面の三角形で描き、画素ごとに、深度からワールド座標を復元して、水面を通った光が当たるかを計算する。
     const auto& owned = ctx.resources.Lifetime().AcquireOwnedSystem<CausticsResources>();
     if (!owned.causticsShader.IsValid() || !ctx.handles.causticsPSO.IsValid()) {
         return;
     }
 
+    // コースティクスが有効 (環境の設定、または水中の媒質のどちらか) でなければ、何もしない。
     const auto& source = ctx.Environment().caustics;
     bool hasMediumCaustics = false;
     if (IsWaterMediumActive(ctx) && ctx.renderInputs) {
@@ -145,7 +154,7 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
         return;
     }
 
-    // 深度のコピー先はビューが持つ (理由は WaterPassHandles::causticsDepthRT を参照)。
+    // 深度の複製先は、ビューが持つ作業用のテクスチャ。無ければ描かない。
     if (!ctx.handles.causticsDepthRT) {
         return;
     }
@@ -157,6 +166,7 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
         return;
     }
 
+    // 複製先のテクスチャを、画面と同じ大きさに用意する。使う模様は、環境で指定されたものがあればそれを、無ければ代わりの模様を使う。
     (void)s_causticsDepthRT.Ensure(ctx.resources, ctx.width, ctx.height, CAUSTICS_DEPTH_DESC);
 
     renderer::ResourceHandle<renderer::TextureTag> causticsTex = fallbackCaustics;
@@ -164,6 +174,7 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
         causticsTex = source.texture;
     }
 
+    // コースティクスの設定 (強さ・繰り返し・水面の高さ・範囲・波・水中の光の吸収と散乱) を、シェーダーの定数へ詰めて書き込む。光学の設定が無いときは、吸収を 0.45 の一定値にし、散乱は無しにする。
     PostProcCB postData{};
     postData.customParameters[0] = source.intensity;
     postData.customParameters[1] = source.tiling;
@@ -201,7 +212,7 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
     postData.underwaterWaveSpeed = source.waveSpeed;
     ctx.resources.Update(ctx.handles.postprocCB, &postData, sizeof(PostProcCB));
 
-    // HDR の depth を専用 RT へコピーし、PS ではコピー後の SRV(t7) からワールド座標を復元する。hdrRT を RTV/DSV として加算先にしながら同じ depth を SRV で読むと DX11 の read/write 競合になる。
+    // HDR の深度を、専用のテクスチャへ複製し、ピクセルシェーダーは複製を読んで、ワールド座標を復元する。HDR を書き込み先 (加算先) にしながら、同じ深度を読むと、読み取りと書き込みが競合するため。
     ctx.commands.SetRenderTarget(s_causticsDepthRT, ctx.resources);
     ctx.commands.ClearDepth();
     if (depthCopyShader.IsValid()) {
@@ -213,6 +224,7 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
         ctx.commands.Submit(depthDC, ctx.resources);
     }
 
+    // 描き込み先を HDR へ戻し、コースティクスの描画コールを組み立てる。カメラ・ライト・影の定数と、水の媒質・境界・模様・深度・影のテクスチャを結び付けて提出する。
     ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
 
     renderer::DrawCall dc;
@@ -242,6 +254,7 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
 
 void WaterCausticsPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
+    // HDR を読み書きし、影を読むことを宣言する。水の媒質や境界が計画されているときは、そのテクスチャの読み取りも宣言する。
     builder.ReadWrite(resname::HDR).Read(resname::SHADOW_MAP);
     if (ctx.waterMediumPlanned) {
         builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
@@ -253,12 +266,12 @@ void WaterCausticsPass::Setup(PassBuilder& builder, const RenderPassContext& ctx
 
 void WaterCausticsPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
+    // コースティクスの描画と、深度の複製で使う PSO を要求する。
     const auto& h = ctx.handles;
     const auto& owned = ctx.resources.Lifetime().AcquireOwnedSystem<CausticsResources>();
     RequestDrawPipeline(sink, owned.causticsShader, h.causticsPSO, ctx.resourceRegistry.Target(resname::HDR));
 
-    // 深度のコピー先はビューが持つ描画ターゲットで、最初の Execute の Ensure まで存在しない。
-    // 資源を引かず、Ensure と同じ記述子から描画先の構成を明示して、初回フレームから要求する。
+    // 深度の複製先は、ビューが持つ描画ターゲットで、最初の Execute の Ensure まで存在しない。資源を引かず、同じ記述子から描画先の構成を指定して、最初のフレームから要求する。
     PipelineRequest depthCopy;
     depthCopy.shader = owned.depthCopyShader;
     depthCopy.pipelineState = h.defaultPSO;
@@ -268,6 +281,7 @@ void WaterCausticsPass::RequestPipelines(PipelineRequestSink& sink, const Render
 
 void WaterCausticsPass::Execute(PassResources&, RenderPassContext& ctx)
 {
+    // コースティクスの描画を実行する。
     ExecuteCausticsPass(ctx);
 }
 } // namespace fbzz::renderer

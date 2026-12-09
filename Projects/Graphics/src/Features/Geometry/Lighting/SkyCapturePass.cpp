@@ -25,10 +25,14 @@ namespace fbzz::renderer {
 
 void ExecuteSkyCapturePass(RenderPassContext& ctx, bool animateCloudSettings)
 {
+    // 空を 6 面のキューブマップへ描き込む (撮影する) パス。空連動 IBL の最初の段階で、描いた結果は後段の SkyLightBake が畳み込む。
+    // 空や雲が前回の撮影から変わっていなければ、何も描かずに戻って前回のキューブを使い回す。
+    // animateCloudSettings は、雲の設定の時間変化に合わせて撮り直してよいかを表す。
     auto& renderer  = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
 
+    // 空のドームや撮影先がまだ作られていなければ、描けないので戻る。
     if (!h.skyShader.IsValid() || !h.skyVB.IsValid() || !h.skyIB.IsValid()) {
         return;
     }
@@ -46,12 +50,14 @@ void ExecuteSkyCapturePass(RenderPassContext& ctx, bool animateCloudSettings)
     }
     const auto* sky = &*environment.sky;
     // 捕捉用シェーダーやノイズが欠けたら大気のみへ戻し、未束縛の Texture3D を読まない。
+    // 雲も撮影に含めるか。雲が有効で、必要なシェーダー・PSO・定数・ノイズテクスチャがそろっているときだけ true。
     const bool captureClouds = environment.cloudEnabled
         && resources.Get(h.skyCloudCaptureShader) && resources.Get(h.volumetricCloudPremultipliedPSO)
         && resources.Get(h.volumetricCloudCB) && resources.Get(h.cloudShapeTex) && resources.Get(h.cloudDetailTex);
     const math::Vector3 capturePosition = ctx.camera.m_position;
 
     // 大気・照明・雲設定の変更と、間引いた雲時刻・捕捉位置だけを EnvironmentResources が消費する。
+    // 空の見た目を決める値 (太陽の向き・大気の散乱係数・ライトの色・雲の設定・撮影位置) を署名 (SkySignature) にまとめ、前回との違いを調べてもらう。
     if (ctx.environmentResources) {
         EnvironmentResources::SkySignature sig;
         sig.sunDirection     = ctx.Lighting().lightData.lightDir.Normalized();
@@ -71,6 +77,7 @@ void ExecuteSkyCapturePass(RenderPassContext& ctx, bool animateCloudSettings)
         // 小さな間隔を float で保てるよう、steady_clock の絶対 epoch ではなく起点からの秒を使う。
         static const auto clockOrigin = std::chrono::steady_clock::now();
         const float captureTime = std::chrono::duration<float>(std::chrono::steady_clock::now() - clockOrigin).count();
+        // 変化が無い、または雲の更新を間引いている最中なら、前回のキューブをそのまま使うため戻る。
         if (!ctx.environmentResources->ConsumeDirty(sig, captureTime, ctx.frameStamp, animateCloudSettings))
             // 変化なし / 間引き中 → キャッシュ済みキューブを再利用
             return;
@@ -87,6 +94,7 @@ void ExecuteSkyCapturePass(RenderPassContext& ctx, bool animateCloudSettings)
     skyPostData.time     = ctx.time;
     resources.Update(h.postprocCB, &skyPostData, sizeof(PostProcCB));
 
+    // 大気 (空の色を決める散乱の係数など) の定数を作って書き込む。雲が有効なら雲の定数も書く。
     const AtmosphereCB atmosphere = MakeSkyAtmosphereConstants(sky);
     resources.Update(h.atmosphereCB, &atmosphere, sizeof(atmosphere));
     if (captureClouds) {
@@ -106,16 +114,19 @@ void ExecuteSkyCapturePass(RenderPassContext& ctx, bool animateCloudSettings)
     SubmitPipelineRequests(renderer, resources, requests);
 
     // 雲の視線復元も行うため、90°・アスペクト 1 の Reversed-Z 射影と雲の最大距離を使う。
+    // 撮影カメラのファー (遠い側の打ち切り距離)。雲を含めるときは雲の最大距離を使う。雲を含めないときは 10 とする。
     const float captureFar = captureClouds ? (std::max)(environment.cloud.cloudNoise.w, 10.0f) : 10.0f;
     constexpr float CAPTURE_NEAR = 0.1f;
     const auto projection = math::Matrix4::PerspectiveReversedZ(
         math::ToRad(CUBEMAP_FACE_FOV_DEGREES), 1.0f, CAPTURE_NEAR, captureFar);
 
+    // 6 面を 1 つずつ描く。各面で、面の向きに合わせたカメラ定数を作り、空のドームを描き、雲があればその上へ全画面三角形で雲を重ねる。
     for (uint32_t face = 0; face < CUBEMAP_FACE_BASES.size(); ++face) {
         // 大気ドームと雲に同じ捕捉面の定数を渡す。雲は実カメラの位置も使う。
         const auto faceFrame = MakeCubemapFaceFrame(capturePosition, face, projection, CAPTURE_NEAR, captureFar);
         DrawSkyCubemapFace(ctx, h.skyEnvCubeRT, face, faceFrame);
         if (captureClouds) {
+            // 雲の描画命令。頂点 3 つの全画面三角形で、雲のシェーダーが各画素の視線方向から雲の濃さを計算する。形状とディテールのノイズ (3D テクスチャ) を読む。
             renderer::DrawCall cloudDraw;
             cloudDraw.shader = h.skyCloudCaptureShader;
             cloudDraw.pipelineState = h.volumetricCloudPremultipliedPSO;
@@ -135,6 +146,7 @@ void ExecuteSkyCapturePass(RenderPassContext& ctx, bool animateCloudSettings)
     renderer.SetRenderTarget({}, resources);
 
     // 焼いたキューブを EnvironmentResources へ公開し、後段 SkyLightBake に畳み込みを要求する。
+    // 焼いたキューブを環境リソースへ登録し、畳み込み (IBL 用の拡散・鏡面テクスチャの生成) が必要だという印を立てる。
     if (ctx.environmentResources) {
         ctx.environmentResources->skyEnvCube       = resources.RenderTargets().GetCubemapTexture(h.skyEnvCubeRT);
         ctx.environmentResources->needsConvolution = true;

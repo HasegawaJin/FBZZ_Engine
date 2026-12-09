@@ -12,6 +12,7 @@
 namespace fbzz::renderer {
 void OutlineMaskResources::CreateResources(ResourceManager& resources)
 {
+    // 選択の輪郭 (Selection Outline) とオブジェクトマスクに使うシェーダー・定数バッファ・PSO を作る。描画システムの初期化時に 1 回呼ばれる。
     selectionMaskShader = resources.Shaders().Load("Assets/Shaders/Debug/SelectionMask.hlsl");
     selectionMaskSkinnedShader = resources.Shaders().Load("Assets/Shaders/Debug/SelectionMaskSkinnedMesh.hlsl");
     selectionMaskParticleShader = resources.Shaders().Load("Assets/Shaders/Debug/SelectionMaskParticle.hlsl");
@@ -23,6 +24,7 @@ void OutlineMaskResources::CreateResources(ResourceManager& resources)
     objectMaskSkinnedShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Mask/ObjectMaskSkinned.hlsl");
     outlineCB = resources.Buffers().CreateConstant(sizeof(OutlineCB));
     objectMaskCB = resources.Buffers().CreateConstant(sizeof(ObjectMaskCB));
+    // 選択マスク用の PSO。不透明で、深度テストを有効にして描く。手前の物に隠れた部分を塗らないため。
     selectionMaskPso = resources.Pipelines().Create({
         renderer::RasterizerMode::SOLID,
         renderer::BlendMode::OPAQUE_BLEND,
@@ -32,6 +34,7 @@ void OutlineMaskResources::CreateResources(ResourceManager& resources)
 
 void OutlineMaskResources::ReleaseResources(ResourceManager& resources)
 {
+    // 作った資源を手放す。描画システムの終了時やデバイス再作成の前に呼ばれる。
     // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
     selectionMaskShader = {};
     selectionMaskSkinnedShader = {};
@@ -48,6 +51,7 @@ void OutlineMaskResources::ReleaseResources(ResourceManager& resources)
 
 void OutlineMaskResources::Bind(RenderPassHandles& handles) const
 {
+    // 描画パスが使う共有のハンドル表へ、輪郭・オブジェクトマスク用の資源を渡す。
     handles.selectionMaskShader = selectionMaskShader;
     handles.selectionMaskSkinnedShader = selectionMaskSkinnedShader;
     handles.selectionMaskParticleShader = selectionMaskParticleShader;

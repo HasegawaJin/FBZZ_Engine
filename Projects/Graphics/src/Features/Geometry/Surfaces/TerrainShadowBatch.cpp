@@ -22,12 +22,16 @@ namespace fbzz::renderer {
 
 bool IsStaticShadowTerrain(const RenderPassContext& ctx, const RenderTerrainInput& input)
 {
+    // 静的な地形の影 (ライトと地形が動かないので、結果を保存して使い回せる影) として扱ってよい地形かを返す。形状のハッシュがあり、GPU 間接描画ではない (またはメッシュシェーダー描画の) ときに真。
     return IsDirectionalShadowBakeTerrain(input) && input.shadowBakeGeometryHash != 0
         && (!UsesGpuIndirectTerrain(ctx) || TerrainMeshletView::IsSupported(ctx));
 }
 
 std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const RenderPassContext& ctx, uint32_t mask)
 {
+    // ハッシュには FNV-1a (値を 1 つずつ混ぜて 64 ビットにまとめる簡単な方式) を使う。
+    // カスケードごとに、地形の影の「内容を表す鍵」(ハッシュ値) を求める。鍵が前回と同じなら、保存した影をそのまま使える。
+    // 地形の形状・ワールド行列・そのカスケードに入る区画と LOD から鍵を作るので、どれかが変わると鍵も変わる。
     constexpr uint64_t HASH_OFFSET = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     std::array<uint64_t, kMaxShadowCascades> keys;
     keys.fill(HASH_OFFSET);
@@ -35,6 +39,7 @@ std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const Ren
     if (!ctx.renderInputs || mask == 0) {
         return keys;
     }
+    // 鍵に値を 1 つ混ぜる関数。
     const auto append = [](uint64_t& key, uint64_t value) { key = (key ^ value) * ::fbzz::util::FNV1A_64_PRIME; };
     for (const auto& input : ctx.renderInputs->View().terrains) {
         if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0
@@ -49,6 +54,7 @@ std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const Ren
             const auto& patch = input.patches[patchIndex];
             const auto bounds = ComputeTerrainChunkCullBounds(world, patch.aabbMin, patch.aabbMax);
             uint32_t patchMask = 0;
+            // 区画 (パッチ) ごとに、その区画がどのカスケード (視点からの距離で分けた影の範囲) の視錐台に入るかを、ビットの集合として求める。
             for (uint32_t candidates = mask; candidates != 0; candidates &= candidates - 1u) {
                 const auto cascade = std::countr_zero(candidates);
                 if (ctx.Lighting().shadowCascades[cascade].frustum.IntersectsAABB(bounds.center, bounds.halfExtents)) {
@@ -58,6 +64,7 @@ std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const Ren
             if (patchMask == 0) {
                 continue;
             }
+            // どのカスケードにも入る区画だけ、LOD を選び、鍵へ区画の番号と LOD を混ぜる。
             const int lod = terrain_lod_detail::SelectTerrainLOD(input, patch, ctx.camera.m_position);
             if (patch.indexCountLOD[lod] == 0) {
                 continue;
@@ -72,6 +79,7 @@ std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const Ren
         if (terrainMask == 0) {
             continue;
         }
+        // 地形全体の鍵。形状のハッシュにワールド行列の全要素を混ぜて作り、地形を動かすと鍵が変わるようにする。
         uint64_t terrainKey = input.shadowBakeGeometryHash;
         for (const auto& row : world.m) {
             for (const float value : row) {
@@ -90,10 +98,13 @@ std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const Ren
 PreparedTerrainShadowBatch PrepareTerrainShadowBatch(RenderPassContext& ctx,
     std::span<const InstanceShadowView> views, std::vector<ComputeCall>& commands, size_t bakedViewIndex)
 {
+    // 影のためのビュー (カスケードなど) ごと・地形ごとに、GPU の LOD 選択と視錐台カリングの呼び出しを、まとめて前もって準備する。
+    // 呼び出しは commands へ積み、後でまとめて実行される。実行結果は、影の描画 (SubmitTerrainShadowBatchView) が使う。
     PreparedTerrainShadowBatch batch;
     batch.scene = ctx.renderInputs;
     batch.resourceEpoch = ctx.resources.Lifetime().CurrentEpoch();
     batch.resourceFrame = ctx.resources.Lifetime().FrameStamp();
+    // 地形が無い、GPU 間接描画ではない、メッシュシェーダー描画を使う、影のシェーダーが無い場合は、準備しない (空の結果を返す)。
     if (!batch.scene || batch.scene->View().terrains.empty() || !UsesGpuIndirectTerrain(ctx)
         || TerrainMeshletView::IsSupported(ctx)
         || !ctx.handles.shadowShader.IsValid() || !ctx.handles.defaultPSO.IsValid()) {
@@ -104,6 +115,7 @@ PreparedTerrainShadowBatch PrepareTerrainShadowBatch(RenderPassContext& ctx,
         return batch;
     }
     const auto& terrains = batch.scene->View().terrains;
+    // ビューと地形の組み合わせごとに準備する。焼き込み済みの静的な影のビューで、焼き込み対象の地形は飛ばす。
     batch.sets.resize(views.size() * terrains.size());
     for (size_t view = 0; view < views.size(); ++view) {
         for (size_t index = 0; index < terrains.size(); ++index) {

@@ -19,6 +19,9 @@
 namespace fbzz::renderer {
 namespace {
 
+// 四分木 (正方形を 4 つに分ける操作を繰り返す構造) の深さの上限は 10、パッチ数の上限は 16384。
+// ALL_EDGES は 4 辺ぶんのビット (0b1111)。STRIP_CUT は三角形ストリップ (1 つ前の 2 頂点を使い回す三角形列) を切るための特別な値。
+// 選択結果のキャッシュは 8 件・合計 16384 パッチまで。署名 (キャッシュの一致判定に使う数値列) は 80 語まで。
 constexpr uint32_t MAX_DEPTH = 10;
 constexpr uint32_t MAX_PATCHES = 16384;
 constexpr uint8_t ALL_EDGES = 15;
@@ -27,27 +30,31 @@ constexpr size_t MAX_CACHED_SELECTIONS = 8;
 constexpr size_t MAX_CACHED_PATCHES = 16384;
 constexpr size_t SELECTION_SIGNATURE_CAPACITY = 80;
 
+// パッチ選択の入力 (面・設定・ビュー) をすべて数値の並びにした「署名」。同じ署名なら、同じ選択結果を再利用できる。
 struct SelectionSignature {
     std::array<uint32_t, SELECTION_SIGNATURE_CAPACITY> words{};
     uint32_t size = 0;  ///< 使用中のワード数。
 };
 
+// 署名に 1 語を足す。容量を超えるのは実装のバグなので assert で検出する。
 void Append(SelectionSignature& signature, uint32_t value)
 {
     assert(signature.size < signature.words.size());
     signature.words[signature.size++] = value;
 }
 
+// 小数はビット列をそのまま足す (値の比較ではなく完全一致で見るため)。
 void Append(SelectionSignature& signature, float value)
 {
     Append(signature, std::bit_cast<uint32_t>(value));
 }
 
+// 選択結果を決める入力値を、すべて署名にまとめる。視錐台 (カメラに見える範囲) の 6 平面も含める。
 SelectionSignature MakeSelectionSignature(const SurfacePatchSurface& surface,
     const SurfacePatchLodSettings& settings, const SurfacePatchView& view)
 {
     SelectionSignature signature;
-    // Ignore sticky exception flags; rounding, exception masks, DAZ and FTZ change arithmetic behavior across invocations.
+    // 浮動小数点の「例外が起きた」記録のビット (sticky exception flags) は無視する。丸めの向き・例外マスク・DAZ/FTZ (極小値を 0 として扱う設定) は計算結果を変えるので、署名に含める。
     Append(signature, static_cast<uint32_t>(std::fegetround()));
     Append(signature, static_cast<uint32_t>(_mm_getcsr()) & 0x0000ffc0u);
     Append(signature, surface.localMin.x);
@@ -92,14 +99,17 @@ SelectionSignature MakeSelectionSignature(const SurfacePatchSurface& surface,
     return signature;
 }
 
+// 四分木の 1 ノード (正方形の区画)。深度と、その深度の格子内での位置で表す。
 struct Node {
     uint32_t depth = 0; ///< 基準矩形を 0 とした四分木の深度。
     uint32_t x = 0; ///< この深度の格子内での X 方向の位置。
     uint32_t z = 0; ///< この深度の格子内での Z 方向の位置。
 };
 
+// 葉 (これ以上分けない区画) の表。ノードのキーから引く。
 using LeafMap = std::unordered_map<uint64_t, Node>;
 
+// 選択の途中で何度も使う値をまとめた入れ物。深度ごとのセル幅は、基準のセル幅を 1/2 ずつ細かくして先に計算しておく。
 struct SelectionContext {
     const SurfacePatchSurface& surface; ///< 選択中だけ参照する基準矩形と変位範囲。
     const SurfacePatchLodSettings& settings; ///< 選択中だけ参照する分割設定。
@@ -109,22 +119,26 @@ struct SelectionContext {
     std::array<math::Vector2, MAX_DEPTH + 1u> cellSizes{}; ///< 四分木深度ごとのワールド空間のセル幅 [m]。
 };
 
+// ノードを 1 つの 64 ビット数にする (深度・X・Z をビットで並べる)。表の検索キーに使う。
 uint64_t NodeKey(const Node& node)
 {
     return (static_cast<uint64_t>(node.depth) << 40)
          | (static_cast<uint64_t>(node.x) << 20) | node.z;
 }
 
+// 1 パッチあたりのセル数が、2 以上 256 以下の 2 のべき乗かを返す (2 のべき乗なら、隣のパッチと辺を揃えやすい)。
 bool ValidResolution(uint32_t cells)
 {
     return cells >= 2 && cells <= 256 && (cells & (cells - 1)) == 0;
 }
 
+// 2 つのベクトルを、成分ごとの大きい方でまとめる。
 math::Vector2 Maximum(math::Vector2 a, math::Vector2 b)
 {
     return { (std::max)(a.x, b.x), (std::max)(a.y, b.y) };
 }
 
+// 行列の column 列目 (ローカルの軸が、ワールドでどちらを向き、どれだけ伸びているか) を取り出す。
 math::Vector3 Axis(const math::Matrix4& matrix, int column)
 {
     return { matrix.m[0][column], matrix.m[1][column], matrix.m[2][column] };
@@ -207,6 +221,7 @@ bool ValidInput(const SurfacePatchSurface& surface, const SurfacePatchLodSetting
     return true;
 }
 
+// 選択結果をキャッシュしてよい入力か。入力が正しく、丸めモードが有効で、視錐台の平面が有限であること。
 bool CacheableInput(const SurfacePatchSurface& surface, const SurfacePatchLodSettings& settings,
     const SurfacePatchView& view)
 {
@@ -224,6 +239,8 @@ bool CacheableInput(const SurfacePatchSurface& surface, const SurfacePatchLodSet
     return true;
 }
 
+// ノードから、パッチの情報 (UV 範囲・ローカル矩形・境界の箱・セル幅) を作る。
+// 境界の箱は、変位 (波の動きなど) の範囲とモーフの余白ぶん外へ広げる。カリングで「少しでも見えるかも」を落とさないため。
 SurfacePatch MakePatch(const SelectionContext& context, const Node& node)
 {
     const auto& surface = context.surface;
@@ -251,11 +268,13 @@ SurfacePatch MakePatch(const SelectionContext& context, const Node& node)
                       patch.localMin.y - surface.horizontalDisplacement - morphPaddingZ };
     patch.aabbMax = { patch.localMax.x + surface.horizontalDisplacement + morphPaddingX, surface.maxHeight,
                       patch.localMax.y + surface.horizontalDisplacement + morphPaddingZ };
+    // 隣との境界のセル幅は、いったん自分と同じにしておく。隣との比較は ResolveBoundaries が後で行う。
     patch.edgeCellSize.fill(patch.cellSize);
     patch.cornerCellSize.fill(patch.cellSize);
     return patch;
 }
 
+// ローカル空間の箱を、ワールド変換して、ワールド空間の軸に平行な箱 (中心と半分の大きさ) にする。回転しても全体を含むよう、各軸の成分の絶対値で広げる。
 void WorldBounds(const SurfacePatchSurface& surface, math::Vector3 localMin, math::Vector3 localMax,
                  math::Vector3& center, math::Vector3& halfExtents)
 {
@@ -272,6 +291,7 @@ void WorldBounds(const SurfacePatchSurface& surface, math::Vector3 localMin, mat
     halfExtents = { projectedExtent(0), projectedExtent(1), projectedExtent(2) };
 }
 
+// パッチがカメラの視錐台に入るかを返す。視錐台が無ければ常に見える。
 bool Visible(const SurfacePatchSurface& surface, const SurfacePatch& patch, const SurfacePatchView& view)
 {
     if (!view.frustum) {
@@ -282,6 +302,8 @@ bool Visible(const SurfacePatchSurface& surface, const SurfacePatch& patch, cons
     return view.frustum->IntersectsAABB(center, halfExtents);
 }
 
+// パッチをもっと細かく分ける必要があるかを表す点数 (score) を求める。1 を超えたら細かく分ける。
+// 画面上で 1 セルが目標の大きさ (targetCellPixels) より大きく見えるほど点数が高い。近距離の基準 (nearDistance・nearCellSize) も加味する。
 bool RefinementScore(const SelectionContext& context, const SurfacePatch& patch, double& score)
 {
     const auto& surface = context.surface;
@@ -290,6 +312,7 @@ bool RefinementScore(const SelectionContext& context, const SurfacePatch& patch,
     if (!math::IsFinite(patch.aabbMin) || !math::IsFinite(patch.aabbMax) || !math::IsFinite(patch.cellSize)) {
         return false;
     }
+    // まず、視錐台に入らないパッチは点数 0 (分けない)。
     math::Vector3 cullingCenter, cullingHalfExtents;
     WorldBounds(surface, patch.aabbMin, patch.aabbMax, cullingCenter, cullingHalfExtents);
     if (!math::IsFinite(cullingCenter) || !math::IsFinite(cullingHalfExtents)
@@ -300,7 +323,7 @@ bool RefinementScore(const SelectionContext& context, const SurfacePatch& patch,
         score = 0.0;
         return true;
     }
-    // Keep morph-expanded bounds for visibility, but score density from the displaced base tile.
+    // モーフで広げた範囲は「見えるか」の判定にだけ使い、細かさの評価は、変位を含めた元のタイルの範囲で行う。
     /// @see Docs/design/surface-patch-lod.md Morph bounds are a conservative culling envelope, not the source tile's view distance.
     const math::Vector3 lodMin{ patch.localMin.x - surface.horizontalDisplacement, surface.minHeight,
                                 patch.localMin.y - surface.horizontalDisplacement };
@@ -315,6 +338,7 @@ bool RefinementScore(const SelectionContext& context, const SurfacePatch& patch,
         return false;
     }
     // 巨大な投影要求は無効な幾何ではない。float の積が溢れても予算で縮退できるよう倍精度で測る。
+    // カメラからの相対位置と、視線方向への最も近い奥行きを求める。
     const double dx = static_cast<double>(center.x) - view.cameraPosition.x;
     const double dy = static_cast<double>(center.y) - view.cameraPosition.y;
     const double dz = static_cast<double>(center.z) - view.cameraPosition.z;
@@ -323,15 +347,19 @@ bool RefinementScore(const SelectionContext& context, const SurfacePatch& patch,
         - std::abs(forward.x) * static_cast<double>(halfExtents.x)
         - std::abs(forward.y) * static_cast<double>(halfExtents.y)
         - std::abs(forward.z) * static_cast<double>(halfExtents.z);
+    // 1 セルの辺の長さ (大きい方) から、画面上の大きさ (ピクセル) を見積もる。
     const double cell = (std::max)(patch.cellSize.x, patch.cellSize.y);
     // 分割後の 1 セルが画面で占めるピクセル数を見積もる。透視投影では奥行きが倍なら見かけの幅は半分になり、平行投影では変わらない。
     const double projected = cell * view.projectionScalePixels / (view.orthographic
         ? 1.0 : (std::max)(nearestDepth, static_cast<double>(view.minProjectionDistance)));
     score = projected / settings.targetCellPixels;
+    // 箱とカメラの最短距離。近距離の基準で使う。
     const double nearX = (std::max)(std::abs(dx) - halfExtents.x, 0.0);
     const double nearY = (std::max)(std::abs(dy) - halfExtents.y, 0.0);
     const double nearZ = (std::max)(std::abs(dz) - halfExtents.z, 0.0);
     const double nearestDistance = std::sqrt(nearX * nearX + nearY * nearY + nearZ * nearZ);
+    // モーフ有効: 近距離の影響を、距離に応じてなめらかに 0〜1 で変える (3t²-2t³ の補間)。段差があると、カメラを動かしたときにパッチが急に切り替わるため。
+    // モーフ無効: 近距離の中なら、そのまま基準を使う。
     if (settings.morphEnabled) {
         /// @see Docs/design/surface-patch-lod.md Continuous near metric for morph-enabled selection.
         double nearWeight = 0.0;
@@ -353,6 +381,7 @@ bool RefinementScore(const SelectionContext& context, const SurfacePatch& patch,
     return std::isfinite(score);
 }
 
+// 格子の座標 (x, z) を含む葉を探す。最も細かい深度から粗い深度へ、順に調べる。範囲外なら nullptr。
 const Node* FindLeaf(const LeafMap& leaves, uint32_t maxDepth, int x, int z)
 {
     const int side = static_cast<int>(1u << maxDepth);
@@ -371,6 +400,7 @@ const Node* FindLeaf(const LeafMap& leaves, uint32_t maxDepth, int x, int z)
     return nullptr;
 }
 
+// ノードの 4 辺 (0: -X, 1: +X, 2: -Z, 3: +Z) の外側に接する葉を返す。
 const Node* Neighbor(const LeafMap& leaves, uint32_t maxDepth, const Node& node, uint32_t edge)
 {
     const int span = static_cast<int>(1u << (maxDepth - node.depth));
@@ -390,6 +420,8 @@ const Node* Neighbor(const LeafMap& leaves, uint32_t maxDepth, const Node& node,
     }
 }
 
+// ノードを分けるとき、隣り合う葉の深さの差が 2 以上にならないよう、粗い隣も先に分ける計画を立てる (2:1 バランス)。
+// 深さの差が大きいと、境界の継ぎ目の処理が複雑になる。
 void PlanBalancedSplit(const LeafMap& leaves, uint32_t maxDepth, const Node& node,
                        std::unordered_set<uint64_t>& planned)
 {
@@ -405,6 +437,8 @@ void PlanBalancedSplit(const LeafMap& leaves, uint32_t maxDepth, const Node& nod
     }
 }
 
+// パッチの 4 辺と 4 角について、接する葉のうち最も粗いセル幅を調べて記録する。
+// 粗い隣がある辺は coarseEdgeMask に記録され、境界の頂点をずらして隙間 (T 字の継ぎ目) が出ないようにするのに使う。
 void ResolveBoundaries(const SelectionContext& context, const LeafMap& leaves,
                        const Node& node, SurfacePatch& patch)
 {
@@ -443,6 +477,7 @@ void ResolveBoundaries(const SelectionContext& context, const LeafMap& leaves,
     }
 }
 
+// 分割の候補。点数の高い (最も粗すぎる) ものから分けたいので、点数で比べる。同点ならキーで順序を決めて結果を安定させる。
 struct Candidate {
     double score = 0.0;  ///< 選択の評価値。
     uint64_t key = 0;  ///< 選択を識別するキー。
@@ -454,18 +489,22 @@ struct Candidate {
 
 }
 
+// パッチが視錐台に入るかを返す (外から使うための窓口)。
 bool IsSurfacePatchVisible(const SurfacePatchSurface& surface, const SurfacePatch& patch,
                            const SurfacePatchView& view)
 {
     return Visible(surface, patch, view);
 }
 
+// カメラから見て、面をどの細かさのパッチに分けるかを決める。
+// 全体を 1 枚の区画から始め、点数 (細かさの不足) の高い順に 4 分割していく。パッチ数の上限に達したら、粗いまま残して qualityLimited を立てる。
 bool SelectSurfacePatches(const SurfacePatchSurface& surface, const SurfacePatchLodSettings& settings,
                           const SurfacePatchView& view, SurfacePatchSelection& out)
 {
     if (!ValidInput(surface, settings, view)) {
         return false;
     }
+    // 選択に使う値をそろえる。深度ごとのセル幅は、ワールドでの長さ (軸の拡大率を含む) で求める。
     SelectionContext context{ surface, settings, view, surface.localMax - surface.localMin,
         view.cameraForward.Normalized() };
     const float cells = static_cast<float>(settings.cellsPerPatch);
@@ -484,7 +523,9 @@ bool SelectSurfacePatches(const SurfacePatchSurface& surface, const SurfacePatch
     LeafMap leaves;
     leaves.reserve(settings.maxPatches);
     leaves.emplace(NodeKey(root), root);
+    // 分割の候補を、点数の高い順に取り出せる優先度つきキューに入れる。
     std::priority_queue<Candidate> candidates;
+    // ノードの点数を調べ、細かくする必要があれば候補に入れる。最大深度に達していたら、これ以上分けられないので品質制限の印だけ立てる。
     auto schedule = [&](const Node& node) {
         double score = 0.0;
         if (!RefinementScore(context, MakePatch(context, node), score)) {
@@ -505,6 +546,7 @@ bool SelectSurfacePatches(const SurfacePatchSurface& surface, const SurfacePatch
     }
     std::unordered_set<uint64_t> planned;
     std::vector<Node> parents;
+    // 候補を点数の高い順に分割していく。バランスのために粗い隣も一緒に分けるので、予算 (パッチ数) に収まるかを先にまとめて判定する。
     while (!candidates.empty()) {
         const Candidate candidate = candidates.top();
         candidates.pop();
@@ -537,6 +579,7 @@ bool SelectSurfacePatches(const SurfacePatchSurface& surface, const SurfacePatch
             }
         }
     }
+    // 残った葉を、見えるものだけパッチにし、境界の情報を付けて出力する。最後にキー順に並べ、毎回同じ順序にする。
     result.patches.reserve(leaves.size());
     for (const auto& [key, node] : leaves) {
         SurfacePatch patch = MakePatch(context, node);
@@ -553,12 +596,14 @@ bool SelectSurfacePatches(const SurfacePatchSurface& surface, const SurfacePatch
     return true;
 }
 
+// キャッシュから、同じ入力の選択結果を探す (所有権は渡さず、ポインターで返す)。
 const SurfacePatchSelection* SurfacePatchSelectionCache::Find(const SurfacePatchSurface& surface,
     const SurfacePatchLodSettings& settings, const SurfacePatchView& view)
 {
     return FindOwned(surface, settings, view).get();
 }
 
+// キャッシュから同じ入力の選択結果を探し、共有ポインターで返す。見つかったら、最近使ったことを記録する。入力がキャッシュ不可なら、キャッシュを空にして何も返さない。
 std::shared_ptr<const SurfacePatchSelection> SurfacePatchSelectionCache::FindOwned(const SurfacePatchSurface& surface,
     const SurfacePatchLodSettings& settings, const SurfacePatchView& view)
 {
@@ -577,6 +622,7 @@ std::shared_ptr<const SurfacePatchSelection> SurfacePatchSelectionCache::FindOwn
     return nullptr;
 }
 
+// 選択結果をコピーしてキャッシュに保存する。大きすぎるものは保存しない。
 void SurfacePatchSelectionCache::Store(const SurfacePatchSurface& surface,
     const SurfacePatchLodSettings& settings, const SurfacePatchView& view,
     const SurfacePatchSelection& selection)
@@ -591,6 +637,7 @@ void SurfacePatchSelectionCache::Store(const SurfacePatchSurface& surface,
     (void)Store(surface, settings, view, SurfacePatchSelection(selection));
 }
 
+// 選択結果をキャッシュに保存する (ムーブ版)。同じ署名の古いものは置き換え、件数やパッチ数が上限を超えるなら、最も古く使われたものから捨てる。
 std::shared_ptr<const SurfacePatchSelection> SurfacePatchSelectionCache::Store(const SurfacePatchSurface& surface,
     const SurfacePatchLodSettings& settings, const SurfacePatchView& view, SurfacePatchSelection&& selection)
 {
@@ -629,6 +676,7 @@ std::shared_ptr<const SurfacePatchSelection> SurfacePatchSelectionCache::Store(c
     return owned;
 }
 
+// キャッシュをすべて空にする。
 void SurfacePatchSelectionCache::Clear()
 {
     m_entries.clear();
@@ -636,6 +684,7 @@ void SurfacePatchSelectionCache::Clear()
     m_useClock = 0;
 }
 
+// 別のキャッシュと中身を入れ替える。借りた間だけ実行側のキャッシュへ中身を移し、返すときに戻すのに使う。
 void SurfacePatchSelectionCache::Swap(SurfacePatchSelectionCache& other) noexcept
 {
     m_entries.swap(other.m_entries);
@@ -643,6 +692,8 @@ void SurfacePatchSelectionCache::Swap(SurfacePatchSelectionCache& other) noexcep
     std::swap(m_useClock, other.m_useClock);
 }
 
+// ビューごとのキャッシュを借りる。同じ所有者・世代の古いスロットは破棄し、同じビューが使用中なら借りられない (空の Lease になる)。
+// 空きの中から、同じキーのスロットか、最も長く使われていないスロットを選んで、実行側のキャッシュへ中身を入れ替える。
 SurfacePatchSelectionCacheOwner::Lease::Lease(SurfacePatchSelectionCacheOwner& owner, const ViewKey& key,
     SurfacePatchSelectionCache& execution)
 {
@@ -696,6 +747,7 @@ SurfacePatchSelectionCacheOwner::Lease::Lease(SurfacePatchSelectionCacheOwner& o
     m_execution = &execution;
 }
 
+// 借りたキャッシュを返す。中身を元のスロットへ戻し、破棄の印があればそのスロットを空にする。
 SurfacePatchSelectionCacheOwner::Lease::~Lease()
 {
     if (!m_slot) {
@@ -710,12 +762,14 @@ SurfacePatchSelectionCacheOwner::Lease::~Lease()
     m_slot->inUse = false;
 }
 
+// キャッシュを借りる窓口。
 SurfacePatchSelectionCacheOwner::Lease SurfacePatchSelectionCacheOwner::Borrow(
     const ViewKey& key, SurfacePatchSelectionCache& execution)
 {
     return Lease(*this, key, execution);
 }
 
+// すべてのスロットを空にする。使用中のものは、返されたときに破棄する。
 void SurfacePatchSelectionCacheOwner::Clear()
 {
     for (auto& slot : m_slots) {
@@ -731,8 +785,11 @@ void SurfacePatchSelectionCacheOwner::Clear()
 namespace {
 
 template<class Visitor>
+// パッチの格子を 2x2 セルごとの「扇」に分けて、扇ごとに中心と外周の頂点番号を visit へ渡す。
+// 外周 8 点のうち、粗い隣に接する辺の途中の頂点は省く。省くことで、細かいパッチと粗い隣パッチの境界に隙間ができない。
 void VisitSurfacePatchFans(uint32_t cellsPerPatch, uint8_t coarseEdgeMask, Visitor&& visit)
 {
+    // 頂点の列数はセル数 + 1。頂点番号は「行 x 列数 + 列」。
     const uint32_t columns = cellsPerPatch + 1u;
     constexpr std::array<std::array<uint32_t, 2>, 8> perimeterOffsets = {{
         {0, 0}, {0, 1}, {0, 2}, {1, 2}, {2, 2}, {2, 1}, {2, 0}, {1, 0}
@@ -760,6 +817,8 @@ void VisitSurfacePatchFans(uint32_t cellsPerPatch, uint8_t coarseEdgeMask, Visit
 
 } // namespace
 
+// パッチ 1 枚ぶんの三角形リストのインデックスを作る。粗い辺のマスクごとに 16 通りあり、共有して使う。
+// 扇ごとに、中心と外周の隣り合う 2 点で三角形を作る。
 bool BuildSurfacePatchIndices(uint32_t cellsPerPatch, uint8_t coarseEdgeMask,
                              std::vector<uint32_t>& outIndices)
 {
@@ -777,6 +836,8 @@ bool BuildSurfacePatchIndices(uint32_t cellsPerPatch, uint8_t coarseEdgeMask,
     return true;
 }
 
+// 三角形ストリップ形式のインデックスを作る (リスト形式と同じ面を、より少ないインデックスで)。
+// 扇の 8 面を最大 3 面ずつの帯に分け、帯の間を STRIP_CUT で区切る。
 bool BuildSurfacePatchStripIndices(uint32_t cellsPerPatch, uint8_t coarseEdgeMask,
     std::vector<uint32_t>& outIndices)
 {
@@ -808,6 +869,7 @@ bool BuildSurfacePatchStripIndices(uint32_t cellsPerPatch, uint8_t coarseEdgeMas
     return true;
 }
 
+// 欠けのない規則的な格子を、1 本の三角形ストリップで作る。行ごとに STRIP_CUT で区切り、列ごとに上下の頂点を交互に並べる。
 bool BuildRegularSurfaceStripIndices(uint32_t cellsX, uint32_t cellsZ, std::vector<uint32_t>& outIndices)
 {
     if (cellsX == 0 || cellsZ == 0 || cellsX > 512 || cellsZ > 512) {

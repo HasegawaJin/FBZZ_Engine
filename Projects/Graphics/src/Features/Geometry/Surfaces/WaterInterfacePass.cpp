@@ -15,6 +15,7 @@
 namespace fbzz::renderer {
 void WaterInterfacePass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
+    // 水面と水中の境界 (水面を下から見たときの面) を描くパスの、読む資源と書く資源を宣言する。水の媒質と境界の描画が計画されているときだけ有効。
     if (!ctx.waterMediumPlanned || !ctx.waterInterfacePlanned) {
         return;
     }
@@ -25,6 +26,7 @@ void WaterInterfacePass::Setup(PassBuilder& builder, const RenderPassContext& ct
 
 void WaterInterfacePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
+    // 境界の描画に使う PSO を要求する。
     if (!ctx.waterMediumPlanned || !ctx.waterInterfacePlanned || !ctx.handles.waterInterfaceRT) {
         return;
     }
@@ -35,6 +37,7 @@ void WaterInterfacePass::RequestPipelines(PipelineRequestSink& sink, const Rende
 
 void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
 {
+    // 入れ子で描画データが差し替えられても、このパスが使っている入力が無効にならないよう、持ち主を手元で握っておく。
     // A nested publication must not retire inputs still consumed by this invocation.
     const auto sceneOwner = ctx.renderInputs;
     if (!IsWaterMediumActive(ctx) || !IsWaterInterfaceActive(ctx) || !sceneOwner
@@ -44,6 +47,7 @@ void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
     }
 
     const auto& handles = GetWaterDrawResources(ctx.resources);
+    // 必要なシェーダー・PSO・媒質の表・アトラス・シーン深度が無ければ、描けないので、結果を「無効」として記録して終わる。
     if (!handles.interfaceShader.IsValid() || !handles.interfacePSO.IsValid()) {
         ctx.Res().Blackboard(bbkey::WATER_INTERFACE_INVALIDATED) = true;
         return;
@@ -56,11 +60,13 @@ void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
         return;
     }
 
+    // 描き込み先を境界のテクスチャにして、色と深度を消去する。続いて、水面用のカメラ定数を書く。
     ctx.commands.SetRenderTarget(*ctx.handles.waterInterfaceRT, ctx.resources);
     ctx.commands.SetViewport(0, 0, ctx.width, ctx.height);
     ctx.commands.Clear({0.0f, 0.0f, 0.0f, 0.0f});
     ctx.commands.ClearDepth();
     handles.UpdateCamera(ctx);
+    // 水の領域 (body) ごとに描く。現在のビューのレイヤーに入っていない水は飛ばす。
     for (uint32_t bodyIndex = 0; bodyIndex < ctx.handles.waterMediumBodies.size(); ++bodyIndex) {
         const auto& body = ctx.handles.waterMediumBodies[bodyIndex];
         if (body.waterInputIndex >= sceneOwner->View().water.size()) {
@@ -71,13 +77,16 @@ void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
             continue;
         }
 
+        // この水域に水平線でつながる川の媒質の情報を求める。
         const auto linkedRivers = WaterMediumViewState(ctx).ResolveHorizonRiverMedia(input, *sceneOwner);
         const bool connectedOcean = input.farOceanEnabled && input.constants.horizonWaveSeams.front().w > 0.0f;
+        // 水面のパッチ (区画) ごとの描画を、コールバックで受け取る。定数に領域の番号 (1 から始まる) を入れて、シェーダーが、どの領域の境界かを区別できるようにする。
         VisitWaterPatchDraws(input, ctx, connectedOcean, true,
             [&](auto vertexBuffer, const WaterRasterIndices& indices, WaterCB cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw&) {
                 cb.farOceanParams.w = static_cast<float>(bodyIndex + 1u);
                 cb.horizonLinkedRiverMedia = linkedRivers;
                 ctx.resources.Update(handles.waterCB, &cb, sizeof(cb));
+                // 描画コールを組み立てる。頂点・インデックス・インスタンス、PSO、カメラと水の定数、媒質の表、泡・ノイズ・シーン深度・さざ波・媒質のアトラス・流速場のテクスチャを結び付けて提出する。
                 renderer::DrawCall call;
                 call.vertexBuffer = vertexBuffer;
                 indices.Apply(call);

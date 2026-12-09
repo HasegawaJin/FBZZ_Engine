@@ -26,15 +26,18 @@ namespace fbzz::renderer::instancing {
 InstancePassExecutor::InstancePassExecutor(RenderPassContext& ctx, const InstancePassPlan& plan)
     : m_ctx(ctx), m_plan(plan), m_pass(plan.pass), m_scene(ctx.renderInputs)
 {
+    // 1 パスぶんの配置物の描画を行う係のコンストラクター。文脈・描画の計画 (どのパスか、どの入力を描くか) と、描くシーンを保存する。
 }
 
 bool InstancePassExecutor::ResourcesCurrent() const
 {
+    // 配置物のリソースが、今のフレームのものかを調べる。リソースが作り直された、またはフレームが進んだ後は、古いバッファーを使えないので false。
     return m_cache->generation==m_resourceGeneration && m_ctx.resources.Lifetime().FrameStamp()==m_resourceFrame;
 }
 
 bool InstancePassExecutor::SameOcclusionPublication() const
 {
+    // 遮蔽判定のデータが、パスの開始時と同じものかを調べる。途中で別のシーンや別の遮蔽データへ差し替わっていれば false。
     return m_ctx.renderInputs.get()==m_scene.get() && m_ctx.occlusionPreparedCuller==m_preparedCuller
         && m_ctx.occlusionPreparedCullerVersion==m_preparedCullerVersion && m_ctx.occlusionPreparedResourceFrame==m_occlusionFrame
         && m_ctx.occlusionPreparedResourceEpoch==m_occlusionEpoch;
@@ -42,22 +45,27 @@ bool InstancePassExecutor::SameOcclusionPublication() const
 
 bool InstancePassExecutor::OcclusionCurrent() const
 {
+    // 遮蔽判定のデータが、パスの開始時と同じで、かつ今のビューで使えるかを調べる。
     return SameOcclusionPublication() && IsViewOcclusionCurrent(m_ctx);
 }
 
 bool InstancePassExecutor::UsesOcclusion(const ComputeCall& call)
 {
+    // コンピュート呼び出しが、遮蔽判定のデータ (地形の Hi-Z か、CPU の遮蔽データ) を使うかを調べる。
     return call.srvBuffers[TERRAIN_HIZ_SLOT].IsValid() || call.srvBuffers[srv::INSTANCE_OCCLUSION].IsValid();
 }
 
 void InstancePassExecutor::SubmitSet(const RenderInstanceInput& input,InstanceSource& source,const InstanceView& view,
     const ComputeCall* selection,const VegetationCandidates& vegetation) const
 {
+    // 配置物 1 セットの描画を提出する。GPU カリングの結果 (selection) があればそれを使って、無ければ CPU で選んで描く。
     const InstanceSetSubmitter submitter(m_ctx,*m_cache,m_plan,*m_frustum,m_countStatistics);
+    // GPU カリングの結果を使う場合は、可視 ID と間接描画の引数のバッファーを渡して描く。
     if (selection) {
         const InstanceSetSelection selected{selection->uavBuffers[StructuredUavIndex(uav::CULL_VISIBLE)],selection->uavBuffers[StructuredUavIndex(uav::CULL_ARGUMENTS)],0,vegetation};
         submitter.Submit(input,source,view,&selected,nullptr);
     } else {
+        // GPU の結果が無い場合は、CPU の遮蔽データを (有効で、まだ使えるなら) 渡して、CPU で選びながら描く。
         auto* occlusion=view.culling.w>0 && OcclusionCurrent() ? m_ctx.occlusionCuller : nullptr;
         submitter.Submit(input,source,view,nullptr,occlusion);
     }
@@ -65,14 +73,19 @@ void InstancePassExecutor::SubmitSet(const RenderInstanceInput& input,InstanceSo
 
 bool InstancePassExecutor::SubmitPending()
 {
+    // 貯めておいた GPU カリングのコンピュート呼び出しを、まとめて実行し、そのあとで、各セットの描画を提出する関数。
+    // GPU カリングは、先に全セットぶんを起動し、後で結果を使って描く方が、GPU の待ち時間が少ない。
+    // リソースが古ければ何もできないので false。
     if (!ResourcesCurrent()) {
         return false;
     }
     if (m_dispatches.empty()) {
         return true;
     }
+    // 遮蔽のデータを使うカリングは、実行の前に、そのデータがまだ有効か確かめる。
     const bool needsProof=std::any_of(m_dispatches.begin(),m_dispatches.end(),&InstancePassExecutor::UsesOcclusion);
     std::vector<uint8_t> recorded(m_dispatches.size());
+    // 起動の条件を満たしたら、貯めたコンピュート呼び出しを順に起動する。recorded には、起動できたかどうかを記録する。
     if (!needsProof || OcclusionCurrent()) {
         const bool hasHiZ=std::any_of(m_dispatches.begin(),m_dispatches.end(),[](const auto& call) {
             return call.srvBuffers[TERRAIN_HIZ_SLOT].IsValid();
@@ -84,15 +97,16 @@ bool InstancePassExecutor::SubmitPending()
             gpu_cull_detail::TryDispatchSequence(m_ctx.commands,m_ctx.resources,m_dispatches,recorded);
         }
     }
+    // セットごとに描画を提出する。GPU カリングを起動できたセットは、その結果を使う。起動できなかった、または遮蔽データが古くなったセットは、CPU で選んで描く (フォールバック)。
     for (const auto& set : m_pending) {
-        // A retired resource frame cannot receive either the indirect draw or its fallback.
+        // リソースのフレームが無効になった後は、間接描画も、その代わりの描画も受け付けない。
         if (!ResourcesCurrent()) {
             return false;
         }
         const ComputeCall* selection=nullptr;
         if (set.selection!=NO_SELECTION && recorded[set.selection]) {
             const auto& call=m_dispatches[set.selection];
-            // The dispatch wait and earlier draw setup can pump callbacks that retire the view proof.
+            // 起動の待ちや、前のセットの描画の準備でコールバックが走り、遮蔽データが無効になることがあるので、使う直前にもう一度確かめる。
             if (!UsesOcclusion(call) || OcclusionCurrent()) {
                 selection=&call;
             }
@@ -109,6 +123,7 @@ bool InstancePassExecutor::SubmitPending()
 
 void InstancePassExecutor::Run()
 {
+    // 配置物の 1 パスぶんを実行する入口の関数。パスの準備 (カメラの定数・視錐台・統計の有無・遮蔽データの記録) をし、入力を 1 つずつ処理し、最後に貯めた描画を提出する。
     if (!m_scene || m_scene->View().instances.empty()) {
         return;
     }
@@ -117,20 +132,26 @@ void InstancePassExecutor::Run()
     m_cache=&cache;
     m_resourceGeneration=cache.generation;
     m_resourceFrame=ctx.resources.Lifetime().FrameStamp();
+    // 風の動きのデータをフレームごとに更新する。
     cache.UpdateWindFrame(ctx);
+    // カメラの定数を作る。撮影では、TAA のジッター (微小な揺らし) なしの射影行列で作り直す。
     m_frame=MakeCameraFrameCB(ctx.camera,ctx.taaJitterNdcX,ctx.taaJitterNdcY);
     if (m_pass==InstancePass::CAPTURE) {
         m_frame.projection=ctx.camera.GetProjectionMatrix();
         m_frame.viewProjection=m_frame.projection*m_frame.view;
         m_frame.invViewProjection=math::Matrix4::Inverse(m_frame.viewProjection);
     }
+    // 視錐台 (カメラに映る範囲) を作る。影のときは、光源の視錐台を使う。
     m_cameraFrustum=math::Frustum::FromViewProjection(ctx.camera.GetGpuViewProjection());
     m_frustum=m_plan.lightFrustum ? m_plan.lightFrustum : &m_cameraFrustum;
+    // 描画の統計 (カリングされた数など) を数えるのは、G-buffer のパスと、Forward のうち Deferred でないときだけ。同じ物を何度も数えないため。
     m_countStatistics=m_pass==InstancePass::GBUFFER || (m_pass==InstancePass::FORWARD && !ctx.isDeferred);
+    // 遮蔽判定のデータの状態を記録する。途中で差し替わった (古くなった) ことを、後で検出するため。
     m_preparedCuller=ctx.occlusionPreparedCuller;
     m_preparedCullerVersion=ctx.occlusionPreparedCullerVersion;
     m_occlusionFrame=ctx.occlusionPreparedResourceFrame;
     m_occlusionEpoch=ctx.occlusionPreparedResourceEpoch;
+    // カメラの定数を GPU へ書く。影のパスでは、ビューごとに別の定数を使うので、ここでは書かない。
     if (m_pass!=InstancePass::SHADOW) {
         ctx.resources.Update(ctx.handles.frameCB,&m_frame,sizeof(m_frame));
     }
@@ -144,6 +165,8 @@ void InstancePassExecutor::Run()
 
 bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
 {
+    // 配置物の入力 (1 セット) を 1 つ処理する関数。描く条件の確認、配置元の準備、粗いカリング、GPU カリングを使うかの判断を行う。
+    // false を返すと、リソースが古くなったので、パス全体を中止する。
     RenderPassContext& ctx = m_ctx;
     InstanceResources& cache = *m_cache;
     const InstancePassPlan& plan = m_plan;
@@ -154,6 +177,7 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
     const bool countStatistics = m_countStatistics;
     const bool forwardPass = plan.UsesForwardShader();
     InstanceGpuCuller gpuCuller(ctx,cache);
+    // このパスで描かない入力は、飛ばす。選択専用の入力は選択のパスだけで描く。不正な入力、パスの計画が受け付けない入力、除外指定の入力も飛ばす。
     if (input.selectionOnly && pass != InstancePass::SELECTION) {
         return true;
     }
@@ -170,6 +194,7 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
     if (!ResourcesCurrent()) {
         return false;
     }
+    // 配置元 (配置の位置や境界を持つデータ) を準備する。準備の途中で、貯めた描画を先に提出する必要が出ることがある。
     auto* preparedSource = cache.PrepareSource(ctx, input, [this](const InstanceSource&) { return SubmitPending(); });
     if (!preparedSource || !ResourcesCurrent()) {
         return false;
@@ -181,10 +206,12 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
     if (source.activeCount==0) {
         return true;
     }
+    // 速度のパスでは、動いていない配置物は、速度が 0 なので描かない。ただし、葉が揺れる材質は、動いているものとして描く。
     if (pass==InstancePass::VELOCITY && !source.moved && std::none_of(input.parts.begin(),input.parts.end(),
         [](const auto& part) { return LeafAnimated(part.mesh.material); })) {
         return true;
     }
+    // カリングと LOD のためのビュー入力を作る。影なら、影のビューに合わせた LOD の設定を足す。選択のパスでは遮蔽判定を使わない。
     auto view=MakeInstanceView(ctx,input,frustum,pass==InstancePass::SHADOW);
     if (plan.shadowView) {
         ConfigureShadowLod(view, *plan.shadowView, input.vegetationBudget.enabled);
@@ -192,9 +219,11 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
     if (pass==InstancePass::SELECTION) {
         view.culling.w=0;
     }
+    // 配置元の最も大きい球でも、影として小さすぎて描かないなら、この入力は描かない。
     if (SourceShadowMinimumLod(source,view.forward.w)==SHADOW_CASTER_CULLED) {
         return true;
     }
+    // 配置元全体を、視錐台と距離で粗く判定する。外れたら、配置の数を統計へ加えて、描かない。
     const auto sourceVisibility=SourceVisibility(source,view,frustum);
     if (sourceVisibility!=VisibilityResult::VISIBLE) {
         if (countStatistics) {
@@ -202,6 +231,7 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
         }
         return true;
     }
+    // 配置元全体が、CPU の遮蔽データで隠れていれば、描かない。
     if (view.culling.w>0 && source.hasBounds && source.finiteBounds && SameOcclusionPublication()
         && IsViewAabbOccluded(ctx,math::Matrix4::Identity(),source.boundsMin,source.boundsMax)) {
         if (countStatistics) {
@@ -218,6 +248,7 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
         }
     }
 
+    // 常駐データで描くためのシェーダーが、部品ごとにそろっているかを調べる。Forward 系のパスの条件では、ここで部品の描画条件を確かめた時点で戻り、以降の GPU カリングと描画の処理には進まない。
     bool residentShaders=true;
     for (const auto& part : input.parts) {
         const auto& material = part.mesh.material;
@@ -232,16 +263,20 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
         const InstanceShaderSlot shaderSlot = ResidentShaderSlot(pass, material);
         residentShaders = residentShaders && ctx.resources.Get(cache.shaders[shaderSlot]);
     }
+    // GPU カリングが使える (計画で有効、シェーダーがそろう、条件を満たす) なら、準備して、コンピュート呼び出しを貯める。この時点では実行せず、SubmitPending でまとめて実行する。
     VegetationCandidates vegetation;
     auto selection=plan.enableGpu && residentShaders
         ? gpuCuller.Prepare(input,source,view,frustum,plan.hierarchy,scene.get(),frame.viewProjection,vegetation) : std::nullopt;
+    // GPU カリングを貯めた場合は、あとで描く予定として、セットの情報を保存する。
     if (selection) {
         m_pending.push_back({&input,&source,view,m_dispatches.size(),vegetation});
         m_dispatches.push_back(std::move(*selection));
+    // 他のセットの GPU カリングが貯まっている場合は、順序を守るため、このセットも予定として貯める。
     } else if (!m_dispatches.empty()) {
         m_pending.push_back({&input,&source,view,NO_SELECTION});
     }
     else {
+        // 何も貯まっていなければ、すぐに CPU で選んで描く。
         SubmitSet(input,source,view,nullptr,{});
     }
     return true;

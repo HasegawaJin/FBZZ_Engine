@@ -17,6 +17,7 @@ namespace fbzz::renderer {
 namespace {
 
 /// @brief 記録の由来ごとの診断ラベル。
+// 命令列に積まれた「リソース更新以外の命令」の由来ごとに付ける診断ラベル。計測ツールで、どの種類の命令が早期送信を妨げたかを見分けるために使う。
 struct OpaqueQueueLabels {
     const char* atFront; ///< 未送信列の先頭に積むときのラベル。
     const char* afterPending; ///< 未送信列の途中へ積むときのラベル。
@@ -29,6 +30,7 @@ constexpr std::array<OpaqueQueueLabels, 5> OPAQUE_QUEUE_LABELS{{
     {"OpaqueQueue::GpuProfiler::AtFront", "OpaqueQueue::GpuProfiler::AfterPending"}}};
 
 /// @brief 同期処理の実行中を示す旗を、スコープの間だけ立てる。入れ子では元の値へ戻す。
+// 同期処理 (描画スレッドの完了を待つ処理) の最中だけ、旗を立てる。同期の中から早期送信などが呼ばれたときに、再入を見分けられる。
 class TransportSynchronousScope final {
 public:
     explicit TransportSynchronousScope(bool& active) : m_active(active), m_previous(std::exchange(active, true)) {}
@@ -40,6 +42,8 @@ private:
 };
 
 /// @brief 1 パケット分のコマンド列を描画スレッドで実行する入力。破棄も描画スレッドで行い、容量だけを再貸出しする。
+// 1 パケット (まとまって描画スレッドへ渡す命令の束) を表す。描画スレッドで順に実行され、破棄も描画スレッドで行う。
+// 空になった命令列のメモリ (容量) だけを、次の記録で使い回せるよう返す。
 class RenderCommands final : public IRenderFrame {
 public:
     RenderCommands(CommandList commands, CommandStoragePool& storage) : m_commands(std::move(commands)), m_storage(storage) {}
@@ -62,6 +66,7 @@ private:
 
 } // namespace
 
+// 命令の受け渡し役を作る。CPU 時間の計測 (cpu_trace) を環境変数の設定から初期化し、描画スレッドを計測に登録する。
 RenderCommandTransport::RenderCommandTransport()
 {
     cpu_trace::InitializeFromEnvironment();
@@ -70,6 +75,8 @@ RenderCommandTransport::RenderCommandTransport()
 
 RenderCommandTransport::~RenderCommandTransport() = default;
 
+// 処理を描画スレッドで実行し、終わるまで待つ。描画スレッド自身から呼ばれたら、その場で実行する。
+// 待つ前に、積まれていた命令もすべて一緒に流して順序を保つ。待ち時間を計測に記録し、原因となった呼び出し元の名前も残す。
 void RenderCommandTransport::RunSynchronously(const std::function<void()>& operation, std::source_location caller)
 {
     m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
@@ -91,6 +98,9 @@ void RenderCommandTransport::RunSynchronously(const std::function<void()>& opera
     ExecuteAndWait(operation);
 }
 
+// 命令を描画スレッドの命令列に積む。描画スレッド自身ならその場で実行する。
+// CPU フレームが開いていなければ積んでも流れていかないので、同期実行に切り替える。
+// 「リソース更新だけか」「頂点バッファーを書き換えうるか」を記録し、早期送信の可否の判断に使う。
 void RenderCommandTransport::Record(std::function<void()> command, bool cpuShadowTransfer,
     OpaqueQueueOrigin opaqueOrigin, VertexBufferAccess bufferAccess)
 {
@@ -102,7 +112,7 @@ void RenderCommandTransport::Record(std::function<void()> command, bool cpuShado
     {
         std::lock_guard lock(m_commandsMutex);
         if (m_cpuFrameOpen) {
-            // Count only the first opaque entry in this pending vector; labels classify diagnostics, never eligibility.
+            // 未送信の列の中で、最初の「リソース更新だけではない」命令だけを計測に記録する。ラベルは診断用の分類で、早期送信の可否には影響しない。
             if (!cpuShadowTransfer && m_resourceUpdatesOnly && cpu_trace::HasSelectedFrame()) {
                 const auto& labels = OPAQUE_QUEUE_LABELS[static_cast<size_t>(opaqueOrigin)];
                 const cpu_trace::SourceScope traceOpaque(cpu_trace::Source::UNKNOWN,
@@ -117,11 +127,13 @@ void RenderCommandTransport::Record(std::function<void()> command, bool cpuShado
     Sync(std::move(command));
 }
 
+// バッファーの状態を変えないと分かっている命令を積む (頂点バッファーの読み取りを止めずに済む)。
 void RenderCommandTransport::RecordBufferStatePreserving(std::function<void()> command, OpaqueQueueOrigin origin)
 {
     Record(std::move(command), false, origin, VertexBufferAccess::PRESERVING);
 }
 
+// CPU 側 1 フレームの記録を始める。前フレームの命令が残っていないことを確かめ、状態を初期化する。
 void RenderCommandTransport::BeginCpuFrame(uint64_t serial)
 {
     m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
@@ -135,6 +147,7 @@ void RenderCommandTransport::BeginCpuFrame(uint64_t serial)
     m_cpuFrameOpen = true;
 }
 
+// 積んだ命令をすべて描画スレッドへ流し、実行が終わるまで待つ。すでに何も無ければ待たずに戻る。
 void RenderCommandTransport::WaitForCpuFrame()
 {
     m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
@@ -150,7 +163,7 @@ void RenderCommandTransport::WaitForCpuFrame()
     traceAcquire.Acquired();
     const TransportSynchronousScope synchronousScope(m_synchronousActive);
     {
-        // Keep the queue locked through the idle witness; in-flight work, input destruction and reserved submissions retain the full pump/drain path.
+        // 「列が空かつ描画スレッドが待機中」の確認が済むまで、列をロックし続ける。実行中の処理・入力の破棄・予約済みの提出がある場合は、通常の待ち (ポンプ・排出) の経路に進む。
         std::lock_guard commandsLock(m_commandsMutex);
         if (m_commands.empty() && m_thread.TryIsIdle()) {
             return;
@@ -159,6 +172,7 @@ void RenderCommandTransport::WaitForCpuFrame()
     Flush();
 }
 
+// 記録中のフレームを取りやめ、積んだ命令を捨てる。
 void RenderCommandTransport::CancelCpuFrame()
 {
     m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
@@ -170,6 +184,7 @@ void RenderCommandTransport::CancelCpuFrame()
     m_cpuFrameOpen = false;
 }
 
+// フレーム末尾用の命令 (結果を待たない処理) を列に移し、フレーム終了の命令を積んで、まとめて描画スレッドへ送る。
 void RenderCommandTransport::EndCpuFrame(std::function<void()> frameEnd)
 {
     {
@@ -195,6 +210,7 @@ void RenderCommandTransport::EndCpuFrame(std::function<void()> frameEnd)
     }
 }
 
+// 記録中のフレームがあれば、いまある命令を区切りとして描画スレッドへ公開する。
 void RenderCommandTransport::PublishPendingCommands()
 {
     if (IsRenderThread()) {
@@ -205,12 +221,13 @@ void RenderCommandTransport::PublishPendingCommands()
         std::lock_guard lock(m_commandsMutex);
         frameOpen = m_cpuFrameOpen;
     }
-    // Publish at the original dispatch boundary so removing the receipt does not postpone the frame's native work until EndFrame.
+    // 本来のディスパッチの区切りで公開する。結果の確認を省いても、native の処理が EndFrame まで遅れないようにするため。
     if (frameOpen) {
         SubmitCommands();
     }
 }
 
+// 描画スレッドを停止する。一度だけ実行する。
 void RenderCommandTransport::Shutdown(std::function<void()> workerTeardown)
 {
     if (m_shutdown) {
@@ -225,6 +242,8 @@ void RenderCommandTransport::Shutdown(std::function<void()> workerTeardown)
 }
 
 
+// 描画スレッドが待機中で、未送信の命令もないとき、その時点の提出番号と更新番号を取得する。
+// 呼び出しが記録側のスレッドで、鍵が取れ、同期処理中でないときだけ成功する。バッファー読み取りの再利用判断に使う。
 bool RenderCommandTransport::TryObserveIdleReadBoundary(uint64_t& submission, uint64_t& revision)
 {
     if (std::this_thread::get_id() != m_producerThread || IsRenderThread()) {
@@ -243,6 +262,8 @@ bool RenderCommandTransport::TryObserveIdleReadBoundary(uint64_t& submission, ui
     return true;
 }
 
+// 頂点バッファーを書き換えうる命令がすべて完了しているときだけ、read を実行する。
+// 実行の前後で更新番号が同じなら、読んでいる間に状態が変わっていないと言える。条件を満たさなければ false。
 bool RenderCommandTransport::TryWithStableBufferStates(void (*read)(void*), void* context)
 {
     if (std::this_thread::get_id() != m_producerThread) {
@@ -270,6 +291,7 @@ bool RenderCommandTransport::TryWithStableBufferStates(void (*read)(void*), void
         && m_bufferReadRevision.load(std::memory_order_relaxed) == revision;
 }
 
+// フレームの終わりにまとめて実行したい処理 (結果が要らないもの) を溜める。フレームが開いていなければ false。
 bool RenderCommandTransport::RecordFrameTail(std::function<void()> operation)
 {
     if (IsRenderThread()) {
@@ -283,6 +305,9 @@ bool RenderCommandTransport::RecordFrameTail(std::function<void()> operation)
     return true;
 }
 
+// 溜まっている命令を、待たずに早めに描画スレッドへ送ってみる (早期送信)。結果を種類で返す。
+// 鍵が取れない・描画スレッドが忙しい・リソース更新以外が混じっている (通常の早期送信のとき)・番号が尽きた、などは送らない。
+// スキニング先読みのときは、1 フレームに 1 回だけ、記録側のスレッドからだけ送れる。
 ResourceSubmitOutcome RenderCommandTransport::TrySubmitPendingCommands(EarlySubmitKind kind)
 {
     const bool skinning = kind == EarlySubmitKind::SKINNING_READ_AHEAD;
@@ -312,6 +337,7 @@ ResourceSubmitOutcome RenderCommandTransport::TrySubmitPendingCommands(EarlySubm
     if (m_submissionSerial == std::numeric_limits<uint64_t>::max()) {
         return ResourceSubmitOutcome::SERIAL_EXHAUSTED;
     }
+    // 描画スレッドへ渡す権利 (予約) を先に取る。取れなければ忙しいので諦める。取れてから、命令列を包んで渡す。
     const uint64_t serial = m_submissionSerial + 1;
     auto reservation = m_thread.TryReserveSubmission(serial);
     if (!reservation.IsValid()) {
@@ -324,7 +350,7 @@ ResourceSubmitOutcome RenderCommandTransport::TrySubmitPendingCommands(EarlySubm
     auto frame = std::make_unique<RenderCommands>(std::move(m_commands), m_commandStorage);
     m_commands = m_commandStorage.Acquire();
     cpu_trace::BindPacket(&m_thread, serial, commandCount);
-    // Commit before publication because the worker may finish immediately after notification.
+    // 通知の直後に描画スレッドが終わることがあるので、番号などの状態は公開より前に確定させる。
     m_submissionSerial = serial;
     m_resourceUpdatesOnly = true;
     if (std::exchange(m_pendingBufferMutation, false)) {
@@ -339,6 +365,7 @@ ResourceSubmitOutcome RenderCommandTransport::TrySubmitPendingCommands(EarlySubm
     return ResourceSubmitOutcome::SUCCESS;
 }
 
+// 積まれた命令の最後に operation を足して送り、それが終わるまで待つ。描画スレッドが前のパケットを終えるのを待ってから送る。
 void RenderCommandTransport::ExecuteAndWait(std::function<void()> operation)
 {
     WaitForSubmissionSlot();
@@ -379,6 +406,8 @@ void RenderCommandTransport::ExecuteAndWait(std::function<void()> operation)
     }
 }
 
+// 積まれた命令を 1 パケットにして描画スレッドへ送る。空なら何もせず false。
+// 前のパケットが実行中なら、終わるまで待ってから送る (命令が無制限に溜まらないようにするため)。
 bool RenderCommandTransport::SubmitCommands()
 {
     cpu_trace::AcquireScope traceAcquire(cpu_trace::AcquireKind::EXECUTION_MUTEX);
@@ -420,6 +449,7 @@ bool RenderCommandTransport::SubmitCommands()
     return accepted;
 }
 
+// 描画スレッドが前のパケットを終えるまで待つ (バックプレッシャー: 受け取り側が遅いとき、送る側も待たせる仕組み)。
 void RenderCommandTransport::WaitForSubmissionSlot()
 {
     FBZZ_PROFILE_SCOPE("ThreadedRenderer::SubmitCommandsBackpressure");
@@ -430,6 +460,7 @@ void RenderCommandTransport::WaitForSubmissionSlot()
     m_thread.WaitIdle();
 }
 
+// 積まれた命令がなくなるまで、送って完了を待つことを繰り返す。
 void RenderCommandTransport::Flush()
 {
     FBZZ_PROFILE_SCOPE("ThreadedRenderer::Flush");

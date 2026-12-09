@@ -12,6 +12,8 @@
 namespace fbzz::renderer {
 bool WaterSceneCapture::Capture(RenderPassContext& ctx, const WaterDrawResources& handles)
 {
+    // 水面より後ろの景色 (色と深度) を、水専用のテクスチャへ複写する。水面のシェーダーが、屈折・水深・泡などを求めるために、背後の景色を読むため。
+    // 水面を描く直前に呼ばれる。複写できたら真を返す。
     // 作業 RT はビューが持つ (理由は WaterPassHandles::waterSceneColorRT を参照)。
     if (!ctx.handles.waterSceneColorRT || !ctx.handles.waterSceneDepthRT) {
         return false;
@@ -19,9 +21,11 @@ bool WaterSceneCapture::Capture(RenderPassContext& ctx, const WaterDrawResources
     renderer::SizedRenderTarget& sceneColorRT = *ctx.handles.waterSceneColorRT;
     renderer::SizedRenderTarget& sceneDepthRT = *ctx.handles.waterSceneDepthRT;
 
+    // 画面と同じ大きさの色と深度のテクスチャを、無ければ作る (大きさが変わったときは作り直す)。
     (void)sceneColorRT.Ensure(ctx.resources, ctx.width, ctx.height, 1);
     (void)sceneDepthRT.Ensure(ctx.resources, ctx.width, ctx.height, renderer::CameraDepthTargetDesc(0));
     ctx.commands.SetRenderTarget(sceneColorRT, ctx.resources);
+    // HDR の色を、全画面の三角形 (頂点 3 つで画面を覆う) で、水専用の色テクスチャへ写す。
     if (handles.copyColorShader.IsValid()) {
         renderer::DrawCall copyDC;
         copyDC.shader = handles.copyColorShader;
@@ -32,7 +36,7 @@ bool WaterSceneCapture::Capture(RenderPassContext& ctx, const WaterDrawResources
     }
     m_color = ctx.resources.RenderTargets().GetColorTexture(sceneColorRT, 0);
 
-    // HDR の depth を Water 専用の深度 RT へコピーし、PS ではその SRV (t5) を読む。
+    // 深度は、HDR の深度を水専用の深度テクスチャへ複写して、ピクセルシェーダーはその SRV を読む。同じ深度を、書き込み先として使いながら、読み取りも同時に行うと、競合して読み取りが解除され、背景の判定・水深・泡が壊れるため。
     // hdrRT を RTV/DSV として使いながら同じ depth を SRV(t5) で読むと DX11 の
     // read/write 競合で SRV が解除され、背景判定・水深・泡が破綻する。
     ctx.commands.SetRenderTarget(sceneDepthRT, ctx.resources);

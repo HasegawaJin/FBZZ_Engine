@@ -18,6 +18,7 @@
 namespace fbzz::renderer {
 
 namespace {
+/// @brief パッチ (地形の区画) の境界上の頂点 1 つを指す印。どのパッチの何番目の頂点かを持つ。隣り合うパッチの継ぎ目を調べるのに使う。
 struct TerrainSeamVertex {
     size_t patch = 0;  ///< パッチの番号。
     uint32_t vertex = 0;  ///< パッチ内の頂点番号。
@@ -26,6 +27,7 @@ struct TerrainSeamVertex {
 template<class Visit>
 void VisitTerrainPatchBorder(uint32_t columns, uint32_t rows, Visit&& visit)
 {
+    // パッチの格子の外周 (上辺・左右の辺・下辺) の頂点を、順に visit へ渡す。角の頂点を二重に数えないよう、左右の辺は上下の端を除く。
     for (uint32_t x = 0; x < columns; ++x) {
         visit(x, 0);
     }
@@ -40,6 +42,8 @@ void VisitTerrainPatchBorder(uint32_t columns, uint32_t rows, Visit&& visit)
 
 bool ProveTerrainPatchTopology(const RenderTerrainPatch& patch, size_t lodCount, TerrainPatchTopologyProof& proof)
 {
+    // パッチの形状が、遮蔽に使える「欠けのない格子」であることを証明する。証明した内容は proof に記録し、同じパッチなら次回は再計算しない。
+    // 調べるのは、高さがすべて有限であること、各 LOD のインデックスが欠けのない格子になっていること、LOD0 が決まった並び (1 セルを 2 つの三角形に分ける) であること。外周の最低・最高の高さも記録する。
     const auto& grid = patch.gpuPatch;
     if (proof.owner == patch.occlusion && proof.columns == grid.columns && proof.rows == grid.rows
         && proof.lodCount == lodCount && proof.indexBuffers == patch.indexBufferLOD) {
@@ -58,7 +62,7 @@ bool ProveTerrainPatchTopology(const RenderTerrainPatch& patch, size_t lodCount,
             return false;
         }
     }
-    // Exact row-major LOD0 quads prove coverage and connectivity without sorting triangle edges.
+    // LOD0 のインデックスが、セルごとに決まった並びで、完全に一致することを確かめる。一致すれば、辺を並べ替えて調べなくても、全面を隙間なく覆っており、つながっていると言える。近クリップ面の判定も、この並びを前提に、セルの位置からインデックスを引く。
     // The near-plane test indexes this order by cell offset.
     const auto& levelZero = patch.occlusion->indices[0];
     for (uint32_t z = 0; z + 1 < grid.rows; ++z) {
@@ -84,12 +88,15 @@ bool ProveTerrainPatchTopology(const RenderTerrainPatch& patch, size_t lodCount,
 
 bool TerrainHeightFieldProof::ValidateSeams()
 {
+    // 隣り合うパッチの継ぎ目 (境界の頂点) で、ワールド空間での高さが一致していることを確かめる。ずれていると地形に亀裂ができ、そこから見える物を隠し損ねるので、遮蔽に使えない。
+    // 前回から変わったパッチだけを調べ、隣との対応表は、レイアウトが変わったときだけ作り直す。
     FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainSeams");
     if (m_currentLayout != m_seamLayout) {
         FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainSeamLayout");
         m_seamLayout = m_currentLayout;
         m_seamPatches.clear();
         m_seamPatches.resize(m_seamLayout.size());
+        // 境界の頂点を、ワールドの格子上の位置 (X と Z を 1 つの整数にまとめた値) で記録する。同じ位置に 2 つ目の頂点が来たら、隣り合う頂点として互いに登録する。
         std::unordered_map<uint64_t, TerrainSeamVertex> border;
         border.reserve(16384);
         for (size_t i = 0; i < m_seamLayout.size(); ++i) {
@@ -111,6 +118,7 @@ bool TerrainHeightFieldProof::ValidateSeams()
     }
     for (size_t i = 0; i < m_seamPatches.size(); ++i) {
         auto& patch = m_seamPatches[i];
+        // 前回の検証から、パッチのデータまたは高さのオフセットが変わったかを記録する。
         patch.changed = patch.validatedOwner != m_owners[i]
             || patch.validatedWorldY != std::bit_cast<uint32_t>(m_worldHeights[i]);
     }
@@ -134,7 +142,7 @@ bool TerrainHeightFieldProof::ValidateSeams()
             }
         }
     }
-    // A failed check leaves the last proven owners intact, so another edit cannot hide an unresolved crack.
+    // 検証が失敗したときは、前回の検証済みの情報を残す。そうしないと、次の編集で、直っていない亀裂が隠れてしまうため。
     for (size_t i = 0; i < m_seamPatches.size(); ++i) {
         auto& patch = m_seamPatches[i];
         if (!patch.changed) {
@@ -148,10 +156,11 @@ bool TerrainHeightFieldProof::ValidateSeams()
 
 bool TerrainHeightFieldProof::TryRefitVolumeTree()
 {
+    // 列 (高さの柱) の木構造を、作り直さずに、高さだけ更新して使えるか試す。水平方向の位置が変わっていなければ、木の形はそのままで、箱の高さだけを更新すればよい。更新できたら真を返す。
     if (m_nodes.empty() || m_volumes.size() != m_currentVolumes.size()) {
         return false;
     }
-    // The original partition depends only on XZ and source order, including equal-center ties.
+    // 木の分け方は、XZ の位置と元の並び順だけで決まる。そのため、すべての列で XZ が前回と同じ (ビット単位で一致) かを確かめる。
     const auto equalCoordinate = [](float a, float b) {
         return std::isfinite(a) && std::bit_cast<uint32_t>(a) == std::bit_cast<uint32_t>(b);
     };
@@ -169,7 +178,7 @@ bool TerrainHeightFieldProof::TryRefitVolumeTree()
         volume.bounds.low.y = m_low.y;
         volume.bounds.high.y = m_currentVolumes[volume.sourceIndex].bounds.high.y;
     }
-    // Parents precede both children. Finite Y maxima without negative zero are independent of reduction order.
+    // 子より親の節が先に並んでいるので、後ろから順に処理すれば、子の高さが先に決まる。高さの最大・最小は、計算の順序によらず同じ値になる。
     for (auto it = m_nodes.rbegin(); it != m_nodes.rend(); ++it) {
         auto& node = *it;
         node.bounds.low.y = m_low.y;
@@ -190,13 +199,16 @@ bool TerrainHeightFieldProof::TryRefitVolumeTree()
 
 void TerrainHeightFieldProof::RebuildVolumeTree()
 {
+    // 列の木構造 (BVH: 範囲を二分していく入れ子の箱) を、最初から作り直す。
+    // 各節の箱は、配下の列すべてを包む大きさ。列が一定数 (TERRAIN_VOLUME_LEAF_CAPACITY) 以下になるまで、長い方の軸 (X か Z) について、列を個数で半分に分け続ける。
     m_volumes.swap(m_currentVolumes);
     m_nodes.clear();
     for (auto& volume : m_volumes) {
         volume.bounds.low.y = m_low.y;
     }
-    // 節の箱は検査対象の和集合を包むだけ。形状の証明と同時に作り、隠れた山裏の列を一括で省く。
+    // 節の箱は、検査する対象の和集合を包むだけ。形状の証明と同時に作るので、山の裏に隠れた列をまとめて省ける。
     m_nodes.reserve(m_volumes.size() * 2);
+    // 節を再帰で作る関数。節ごとに、箱・最も低い上面の高さ (lowestRoof) を求め、列が多ければ二分する。
     const auto build = [&](auto&& self, uint32_t first, uint32_t count) -> uint32_t {
         const uint32_t index = uint32_t(m_nodes.size());
         TerrainVolumeNode node;
@@ -214,6 +226,7 @@ void TerrainHeightFieldProof::RebuildVolumeTree()
         if (count > TERRAIN_VOLUME_LEAF_CAPACITY) {
             const bool splitX = node.bounds.high.x - node.bounds.low.x > node.bounds.high.z - node.bounds.low.z;
             const uint32_t half = count / 2;
+            // 列を、箱の中心の X か Z の順に、半分ずつに分ける (完全に並べ替えず、真ん中だけが正しい位置に来るよう分ける)。
             std::nth_element(m_volumes.begin() + first,m_volumes.begin() + first + half,m_volumes.begin() + first + count,
                 [=](const auto& a,const auto& b) {
                     const auto& left = a.bounds;
@@ -225,6 +238,7 @@ void TerrainHeightFieldProof::RebuildVolumeTree()
             m_nodes[index].left = left;
             m_nodes[index].right = right;
             m_nodes[index].count = 0;
+            // 節が、XZ の範囲を隙間なく覆うか (fillsFootprint) を求める。遠くの起伏の小さい地形を 1 つの箱として使えるかの判定に使われる。
             if (m_nodes[left].fillsFootprint && m_nodes[right].fillsFootprint) {
                 const std::array children{m_nodes[left].bounds, m_nodes[right].bounds};
                 m_nodes[index].fillsFootprint = TerrainColumnsCoverFootprint(children, node.bounds);
@@ -243,11 +257,13 @@ void TerrainHeightFieldProof::RebuildVolumeTree()
 
 bool TerrainHeightFieldProof::Build(RenderPassContext& ctx)
 {
+    // 現在のビューの地形から、列の木構造と、「この地形は連続した高さの場として使える」という証明を作る。使えるなら真を返す。
+    // 入力 (地形の形状・行列・LOD・バッファ) から鍵を作り、前回と同じなら前回の結果をそのまま返す。違うときだけ作り直す。
     FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainProof");
     auto& key = m_currentKey;
     size_t ownerCount = 0;
     bool sameOwners = true;
-    // The filtered terrain inputs and all LOD geometry define this proof; view-only choices must not rebuild it.
+    // 鍵には、対象の地形と、すべての LOD の形状を含める。ビューだけで決まる選択 (カメラの位置など) は、鍵に含めず、作り直しにならないようにする。
     key.clear();
     {
         const ResourceEpoch epoch = ctx.resources.Lifetime().CurrentEpoch();
@@ -272,14 +288,15 @@ bool TerrainHeightFieldProof::Build(RenderPassContext& ctx)
             sameOwners = sameOwners && ownerCount < m_owners.size()
                 && m_owners[ownerCount].get() == patch.occlusion.get();
             ++ownerCount;
+            // パッチごとに、頂点バッファ・格子の位置と大きさ・LOD ごとのインデックスバッファの情報を、鍵へ入れる。
             key.push_back(patch.vertexBuffer.id);
             key.push_back(patch.vertexBuffer.gen);
             const auto& g = patch.gpuPatch;
             key.insert(key.end(), {g.originX,g.originZ,g.columns,g.rows,g.terrainColumns,g.terrainRows,std::bit_cast<uint32_t>(g.cellSize)});
             const int selectedLod = terrain_lod_detail::SelectTerrainLOD(input, patch, ctx.camera.m_position);
             const auto& selectedIndices = patch.occlusion->indices[selectedLod];
-            // LOD の閾値やカメラが変わっても、実際に描かない level の列を cache hit で復活させない。
-            // Only the selected GPU LOD must remain live; the cached column proof still covers every CPU LOD.
+            // 今のカメラで選ばれる LOD は、GPU のバッファと CPU の三角形が一致している必要がある。そうでない物を、鍵が同じだからと再利用しない。
+            // GPU のバッファが生きていなければならないのは、選ばれた LOD だけ。CPU の列の証明は、すべての LOD を覆うので、そのまま使える。
             if (!HasTerrainBuffer(ctx.resources, patch.indexBufferLOD[selectedLod])
                 || selectedIndices.empty() || selectedIndices.size() % 3 != 0
                 || selectedIndices.size() != patch.indexCountLOD[selectedLod]) {
@@ -296,15 +313,16 @@ bool TerrainHeightFieldProof::Build(RenderPassContext& ctx)
             }
         }
     }
-    // A view with no terrain must not evict the proof another view uses in the same frame.
+    // 地形が無いビューが、同じフレームの別のビューの証明を消さないよう、地形が無いときは何も変えずに終わる。
     if (ownerCount == 0) {
         return false;
     }
+    // 鍵も形状の持ち主も前回と同じなら、前回の証明結果 (成否) をそのまま返す。
     if (sameOwners && ownerCount == m_owners.size() && key == m_key) {
         return m_valid;
     }
     FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainProofBuild");
-    // Pin new geometry only on a miss, including negative proofs; old owners prevent address reuse while comparing.
+    // 鍵が一致しなかったときだけ、新しい形状を保持し、成功でも失敗でも結果を覚える。比較している間、古い持ち主を保持して、アドレスの再利用による誤判定を防ぐ。
     if (m_key.empty() || m_key[0] != key[0] || m_key[1] != key[1]) {
         m_seamLayout.clear();
         m_nodes.clear();
@@ -328,6 +346,7 @@ bool TerrainHeightFieldProof::Build(RenderPassContext& ctx)
     m_currentLayout.reserve(ownerCount);
     m_worldHeights.clear();
     m_worldHeights.reserve(ownerCount);
+    // ここからは、地形全体が 1 枚の連続した高さの場になっているかの検証。地形ごとに、ワールド行列が平行移動だけであること、セルの大きさが共通の 2 のべき乗であること、位置が格子に揃っていること、パッチが隙間なく順に並んでいることを確かめる。
     float commonCell = 0;
     double area = 0;
     size_t patchIndex = 0;
@@ -375,6 +394,7 @@ bool TerrainHeightFieldProof::Build(RenderPassContext& ctx)
             if (g.columns < 2 || g.rows < 2) {
                 return false;
             }
+            // 粗い LOD でもパッチの境界が揃うよう、パッチの原点が最も粗い LOD の間隔の倍数で、順に並んでいることを確かめる。
             const bool alignedOrigin = g.originX == nextX && g.originZ == nextZ
                 && g.originX % largestStep == 0 && g.originZ % largestStep == 0;
             if (!alignedOrigin) {
@@ -387,6 +407,7 @@ bool TerrainHeightFieldProof::Build(RenderPassContext& ctx)
             }
 
             // 最細 LOD が全面を覆い、CPU 側の頂点高さとインデックスが揃っている場合だけ連結を証明する。
+            // 最も細かい LOD が全面を覆い、CPU 側の頂点の高さとインデックスが一致している場合だけ、つながっていると証明する。
             const bool completeFinestGrid = patch.indexCountLOD[0] == (g.columns - 1) * (g.rows - 1) * 6u
                 && patch.occlusion->indices[0].size() == patch.indexCountLOD[0]
                 && patch.occlusion->heights.size() == size_t(g.columns) * g.rows;
@@ -428,7 +449,7 @@ bool TerrainHeightFieldProof::Build(RenderPassContext& ctx)
             }
             m_low.y = std::min(m_low.y,minimum);
             m_high.y = std::max(m_high.y,maximum);
-            // Shared samples are indexed by the integer XZ lattice. Boundary extrema prove every sample remains finite in world Y.
+            // 共有する点は、整数の XZ 格子の位置で対応付ける。外周の最低・最高の高さが有限なら、ワールドの高さもすべて有限だと証明できる。
             if (!std::isfinite(topology.borderMin + world.m[1][3])
                 || !std::isfinite(topology.borderMax + world.m[1][3])) {
                 return false;
@@ -436,6 +457,7 @@ bool TerrainHeightFieldProof::Build(RenderPassContext& ctx)
             m_currentLayout.push_back({static_cast<int32_t>(int64_t(rootX) + g.originX),
                 static_cast<int32_t>(int64_t(rootZ) + g.originZ), g.columns, g.rows});
             m_worldHeights.push_back(world.m[1][3]);
+            // パッチが持つ列 (高さの柱) を、箱として記録する。箱の上面は、列内で最も低い高さから 0.01 [m] 下げた位置にする。
             for (const auto& column : patch.occlusion->columns) {
                 const auto& r = column.rectangle;
                 if (!std::isfinite(column.minimumHeight)) {
@@ -455,6 +477,7 @@ bool TerrainHeightFieldProof::Build(RenderPassContext& ctx)
         m_high.x = std::max(m_high.x,tile.high.x);
         m_high.z = std::max(m_high.z,tile.high.z);
     }
+    // 地形全体の XZ の範囲が、地形の面積の合計と一致する (隙間も重なりも無い) ことを確かめる。続いて、継ぎ目の検証を行い、木構造を更新または作り直す。
     if (tiles.empty() || area != double(m_high.x - m_low.x) * (m_high.z - m_low.z)
         || !TerrainTilesDisjoint(tiles)) {
         return false;

@@ -16,6 +16,7 @@
 namespace fbzz::renderer {
 void WaterSelectionMaskSystem(RenderPassContext& ctx)
 {
+    // 選択の描画は、水面すべてに対して同じ描画データを使う。提出のコールバックの間に差し替えられても壊れないよう、持ち主を手元で握っておく。
     // Selection consumes the same immutable publication for all water inputs, including across Submit callbacks.
     const auto sceneOwner = ctx.renderInputs;
     if (!ctx.selectionOutlineEnabled) {
@@ -33,10 +34,12 @@ void WaterSelectionMaskSystem(RenderPassContext& ctx)
     if (!handles.selectionShader.IsValid() || !handles.selectionPSO.IsValid()) {
         return;
     }
+    // 水の媒質の資源を取り出す。切り取り領域を持つ水面を描くときに、媒質のアトラスを読んで切り取るため。
     const WaterMediumBindings mediumBindings = WaterMediumBindings::Resolve(ctx);
     const bool mediumBindingsReady = mediumBindings.ready;
     const auto mediumAtlasTexture = mediumBindings.atlasTexture;
     handles.UpdateCamera(ctx);
+    // 水面ごとに、選択されていて、現在のレイヤーに入っているものだけを描く。無効にされた水域は飛ばす。
     for (uint32_t inputIndex = 0u; inputIndex < sceneOwner->View().water.size(); ++inputIndex) {
         const auto& input = sceneOwner->View().water[inputIndex];
         if (WaterMediumViewState(ctx).IsOwnerDisabled(input.medium.stableOwnerKey)) {
@@ -45,6 +48,7 @@ void WaterSelectionMaskSystem(RenderPassContext& ctx)
         if (!input.selected || input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
             continue;
         }
+        // この水面の水域の番号を探す。切り取りを持つのに、媒質の資源がそろっていない水面は、正しく描けないので、描かない。
         const auto body = std::find_if(h.waterMediumBodies.begin(), h.waterMediumBodies.end(),
             [inputIndex](const auto& candidate) { return candidate.waterInputIndex == inputIndex; });
         const bool clipExclusions = mediumBindingsReady && !input.medium.exclusions.empty()
@@ -54,11 +58,13 @@ void WaterSelectionMaskSystem(RenderPassContext& ctx)
         }
         const uint32_t bodyIndex = clipExclusions
             ? static_cast<uint32_t>(body - h.waterMediumBodies.begin()) : 0u;
+        // 水面のパッチごとの描画を受け取り、選択マスク用の定数に直して提出する。泡の設定は 0 にして、マスクに泡を出さない。
         VisitWaterPatchDraws(input, ctx, false, true, [&](auto vertexBuffer, const WaterRasterIndices& indices, const WaterCB& cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw&) {
             auto selectionCB = cb;
             selectionCB.crestFoamParams.z = 0.0f;
             selectionCB.farOceanParams.w = clipExclusions ? static_cast<float>(bodyIndex + 1u) : 0.0f;
             ctx.resources.Update(handles.waterCB, &selectionCB, sizeof(selectionCB));
+            // 描画コールを組み立てる。切り取りがあるときだけ、媒質の表とアトラスも結び付ける。
             renderer::DrawCall dc;
             dc.vertexBuffer       = vertexBuffer;
             indices.Apply(dc);

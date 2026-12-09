@@ -27,6 +27,8 @@ struct WaterDetailNoiseOwner final : IGpuResourceOwner {
 
 void WaterDetailNoiseOwner::CreateResources(ResourceManager& resources)
 {
+    // さざ波のタイル (繰り返し貼れる小さな画像) をプログラムで焼き (計算して作り)、ミップマップ付きのテクスチャとして GPU へ送る。
+    // ミップマップは、解像度を半分ずつにした縮小画像の列。遠くの水面で、ちらつかずに滑らかに見えるようにする。
     const waternoise::Tile tile = waternoise::BakeDetailTile();
     std::vector<renderer::TextureMipData> mips;
     mips.reserve(tile.mips.size());
@@ -34,6 +36,7 @@ void WaterDetailNoiseOwner::CreateResources(ResourceManager& resources)
         mips.push_back({ tile.mips[level].data(), tile.sizes[level], tile.sizes[level] });
     }
 
+    // 作ったテクスチャと、シェーダーが法線を求めるときに使う倍率 (derivativeScale)、タイルの大きさの逆数を記録する。
     noise.texture = resources.Textures().CreateWithMips(mips.data(), static_cast<uint32_t>(mips.size()));
     noise.derivativeScale = tile.derivativeScale;
     noise.invTileCells = 1.0f / static_cast<float>(waternoise::kTileCells);
@@ -42,6 +45,7 @@ void WaterDetailNoiseOwner::CreateResources(ResourceManager& resources)
 
 const WaterDetailNoise& GetWaterDetailNoise(renderer::ResourceManager& resources)
 {
+    // さざ波のテクスチャを返す。持ち主が無ければ、ここで作られる。
     return resources.Lifetime().AcquireOwnedSystem<WaterDetailNoiseOwner>().noise;
 }
 }

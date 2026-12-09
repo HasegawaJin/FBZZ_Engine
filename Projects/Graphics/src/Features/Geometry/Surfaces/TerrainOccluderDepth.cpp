@@ -23,12 +23,15 @@ namespace fbzz::renderer {
 
 bool DrawTerrainOccluderDepth(RenderPassContext& ctx)
 {
+    // GPU の遮蔽判定に使う深度として、地形を深度だけ描く。地形は大きな遮蔽物になるので、他の物を隠すかの判定の元になる。
+    // 1 つでも描けたら真を返す。
     const auto scene = ctx.renderInputs;
     if (!ctx.gpuOcclusionTerrain || !scene || scene->View().terrains.empty()) {
         return false;
     }
     auto& resources = ctx.resources;
     auto& terrainRaster = resources.Lifetime().AcquireOwnedSystem<TerrainRasterResources>();
+    // 地形の色用のシェーダー (Deferred なら GBuffer 用)・深度用のシェーダー・PSO・オブジェクト定数バッファを、無ければここで作る。1 つでも欠けたら描かない。
     auto& colorShader = ctx.isDeferred ? terrainRaster.terrainGBufferShader : terrainRaster.terrainShader;
     if (!resources.Get(colorShader)) {
         colorShader = resources.Shaders().Load(ctx.isDeferred ? "Assets/Shaders/Terrain/TerrainGBuffer.hlsl"
@@ -48,10 +51,12 @@ bool DrawTerrainOccluderDepth(RenderPassContext& ctx)
         return false;
     }
 
+    // 本描画と同じジッター (TAA のための微小なずれ) を含むビュー射影行列を作る。深度が本描画とずれないようにするため。続いて視錐台を作る。
     const auto viewProjection = MakeJitteredProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY)
         * ctx.camera.GetViewMatrix();
     const auto frustum = math::Frustum::FromViewProjection(viewProjection);
     bool submitted = false;
+    // 地形ごとに、WVP 行列 (ワールド・ビュー・射影の合成) を定数バッファへ書き込み、区画 (パッチ) ごとに描く。
     for (const auto& input : scene->View().terrains) {
         if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
             continue;
@@ -61,19 +66,23 @@ bool DrawTerrainOccluderDepth(RenderPassContext& ctx)
         constants.wvpMatrix = viewProjection * world;
         resources.Update(terrainRaster.terrainObjectCB, &constants, sizeof(constants));
         for (const auto& patch : input.patches) {
+            // 遮蔽用の深度の準備が古くなったら、続けても意味がないので、途中でやめる。
             if (!IsViewOcclusionCurrent(ctx)) {
                 return false;
             }
+            // 視錐台の外の区画と、すでに手前の物に隠れている区画は描かない。
             if (ctx.frustumCullingEnabled && !IsTerrainChunkVisible(frustum, world, patch.aabbMin, patch.aabbMax)) {
                 continue;
             }
             if (IsViewAabbOccluded(ctx, world, patch.aabbMin, patch.aabbMax)) {
                 continue;
             }
+            // カメラとの距離から、区画の LOD (詳細度) を選ぶ。インデックスの無い LOD は飛ばす。
             const int lod = terrain_lod_detail::SelectTerrainLOD(input, patch, ctx.camera.m_position);
             if (patch.indexCountLOD[lod] == 0) {
                 continue;
             }
+            // 深度専用の描画コールを組み立てて提出する。バッファが有効なときだけ提出する (解放済みを描かないため)。
             DrawCall draw;
             draw.vertexBuffer = patch.vertexBuffer;
             draw.indexBuffer = patch.indexBufferLOD[lod];
@@ -94,6 +103,7 @@ bool DrawTerrainOccluderDepth(RenderPassContext& ctx)
 void RequestTerrainOccluderPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx,
     ResourceHandle<RenderTargetTag> target)
 {
+    // 地形の遮蔽用の深度を描く PSO を要求する。ストリップ描画のときは、トライアングルストリップ用の PSO も要求する。
     if (!target.IsValid() || !ctx.gpuOcclusionTerrain || !ctx.renderInputs || ctx.renderInputs->View().terrains.empty()) {
         return;
     }

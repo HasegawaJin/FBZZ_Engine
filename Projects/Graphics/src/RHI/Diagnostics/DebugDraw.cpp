@@ -22,10 +22,13 @@ namespace fbzz::renderer {
 
 namespace {
 
+// シェーダーへ渡すカメラの定数。頂点をワールド座標から画面上の位置へ変える行列 1 つだけ。
 struct DebugCamCB {
     math::Matrix4 viewProjection;  ///< ビュー射影行列。
 };
 
+// 1 回に GPU へ送る頂点数の上限。超えそうになったら、いったん描画して (Flush) から続きを溜める。
+// 円は 24 本の線分で近似する (CIRCLE_SEGMENTS)。細かすぎると頂点が増え、粗すぎると円が角ばる。
 constexpr uint32_t MAX_DEBUG_VERTICES = 65536;
 constexpr int      CIRCLE_SEGMENTS    = 24;
 constexpr float    PI                 = 3.14159265358979f;
@@ -49,6 +52,8 @@ struct DebugDrawGpu final : IGpuResourceOwner {
     DynamicVertexBufferPool           depthLinePool; ///< 深度テストする線のプール。
     DynamicVertexBufferPool           triPool;       ///< 三角形のプール。
 
+    // シェーダーを読み込み、カメラ用の定数バッファーと、3 種類の PSO (線: 深度なし / 線: 深度あり / 三角形) を作る。
+    // PSO はシェーダーや描画設定をひとまとめにして GPU に渡す設定の束。ここでは、塗りつぶし・カリングなし・ブレンドの有無・深度の使い方だけが違う。
     void CreateResources(ResourceManager& resources) override
     {
         shader   = resources.Shaders().Load("Assets/Shaders/Debug/DebugDraw.hlsl");
@@ -69,6 +74,7 @@ struct DebugDrawGpu final : IGpuResourceOwner {
                "DebugDraw initialization failed");
     }
 
+    // 作ったリソースをすべて返し、ハンドルを空にする。頂点バッファーのプールも返す。
     void ReleaseResources(ResourceManager& resources) override
     {
         resources.Release(cameraCB);
@@ -88,6 +94,8 @@ struct DebugDrawGpu final : IGpuResourceOwner {
 
 namespace {
 
+// 溜めた頂点を 1 つの頂点バッファーに書き込み、1 回の描画命令で送る。頂点がなければ何もしない。
+// 頂点バッファーはプールから借りる。GPU がまだ前のフレームで使っているバッファーを上書きしないため。送ったら溜めた頂点は空にする。
 void SubmitBatch(IRenderContext& renderer, ResourceManager& resources, const DebugDrawGpu& gpu,
                  std::vector<DebugDrawVertex>& batch,
                  DynamicVertexBufferPool& pool,
@@ -103,6 +111,7 @@ void SubmitBatch(IRenderContext& renderer, ResourceManager& resources, const Deb
     if (vb.IsValid()) {
         resources.Update(vb, batch.data(), batch.size() * sizeof(DebugDrawVertex));
 
+        // 描画の指定: 頂点・シェーダー・PSO・カメラの定数・頂点数・つなぎ方 (線の組か三角形の組か) を詰めて送る。
         DrawCall call;
         call.vertexBuffer       = vb;
         call.shader             = gpu.shader;
@@ -118,6 +127,7 @@ void SubmitBatch(IRenderContext& renderer, ResourceManager& resources, const Deb
 
 /// @note AddArcと同じstep * indexを保ち、25点はthread-safeなlocal-static初期化後に不変となる。
 /// @see Microsoft Learn, Thread-safe local static initialization, https://learn.microsoft.com/en-us/cpp/build/reference/zc-threadsafeinit-thread-safe-local-static-initialization?view=msvc-170
+// 円の頂点の cos / sin を、起動後に 1 回だけ計算して使い回す (円は何度も描くため)。25 個 = 24 分割の端点 + 閉じるための先頭の再掲。
 const std::array<std::pair<float, float>, CIRCLE_SEGMENTS + 1>& CircleTrigonometry()
 {
     static const std::array<std::pair<float, float>, CIRCLE_SEGMENTS + 1> points = [] {
@@ -133,6 +143,7 @@ const std::array<std::pair<float, float>, CIRCLE_SEGMENTS + 1>& CircleTrigonomet
 }
 
 /// @brief n に直交する正規直交 2 軸。n は正規化済みであること。
+// 法線 n と直角な 2 本の軸 (右と上) を作る。円を描く平面の向きを決める。補助軸は、n が真上に近いとき X 軸へ切り替えて、外積が 0 に潰れるのを避ける。
 void BuildBasis(const math::Vector3& n, math::Vector3& outRight, math::Vector3& outUp)
 {
     outRight = (std::abs(n.y) < 0.99f)
@@ -143,6 +154,8 @@ void BuildBasis(const math::Vector3& n, math::Vector3& outRight, math::Vector3& 
 
 } // namespace
 
+// 線・三角形 1 つぶんの頂点を、溜め場所 (batch) に追加する。上限を超えるなら、先に Flush して描画してから追加する。
+// 描画先が無く Flush できない場合 (記録だけの状態) は、警告を出して捨てる。
 void DebugDraw::PushPrimitive(std::vector<DebugDrawVertex>& batch, const DebugDrawVertex* vertices, size_t count)
 {
     const bool appended = AppendDebugPrimitive(batch, MAX_DEBUG_VERTICES, vertices, count,
@@ -152,6 +165,7 @@ void DebugDraw::PushPrimitive(std::vector<DebugDrawVertex>& batch, const DebugDr
     }
 }
 
+// 線分 1 本を、深度テストの有無に合わせた溜め場所へ追加する。キャプチャ中なら、描画せず記録用の入れ物へ入れる。
 void DebugDraw::AddSegmentTo(bool depthTested, const math::Vector3& a, const math::Vector3& b, const math::Vector4& color)
 {
     const DebugDrawVertex vertices[2] = { { a, color }, { b, color } };
@@ -163,12 +177,14 @@ void DebugDraw::AddSegmentTo(bool depthTested, const math::Vector3& a, const mat
     }
 }
 
+// 線分 1 本を、現在の深度テスト設定で追加する。
 void DebugDraw::AddSegment(const math::Vector3& a, const math::Vector3& b, const math::Vector4& color)
 {
     AddSegmentTo(m_depthTest, a, b, color);
 }
 
 /// @brief axis1 / axis2 が張る平面に円弧を積む。
+// 円弧 (円の一部) を、短い線分の並びで描く。fromAngle から toAngle (ラジアン) まで segments 本に等分する。
 void DebugDraw::AddArc(const math::Vector3& center,
                        const math::Vector3& axis1,
                        const math::Vector3& axis2,
@@ -185,6 +201,7 @@ void DebugDraw::AddArc(const math::Vector3& center,
     }
 }
 
+// 円を 24 本の線分で描く。cos/sin は計算済みの表から引く。
 void DebugDraw::AddCircle(const math::Vector3& center,
                           const math::Vector3& axis1,
                           const math::Vector3& axis2,
@@ -202,6 +219,7 @@ void DebugDraw::AddCircle(const math::Vector3& center,
     }
 }
 
+// 塗りつぶし三角形を 1 枚追加する。
 void DebugDraw::AddFilledTriangle(const math::Vector3& a, const math::Vector3& b, const math::Vector3& c,
                                   const math::Vector4& color)
 {
@@ -209,6 +227,8 @@ void DebugDraw::AddFilledTriangle(const math::Vector3& a, const math::Vector3& b
     PushPrimitive(m_capture ? m_capture->triangles : m_triBatch, vertices, 3);
 }
 
+// 記録した頂点を、stride 個 (線 2 個・三角形 3 個) ずつ区切って溜め場所へ再投入する。
+// 記録した内容を、指定したレイヤー (深度あり / 重ね描き) だけ溜め場所へ戻す。BeginFrame と Flush の間で呼ぶ。
 void DebugDraw::ReplayInto(std::vector<DebugDrawVertex>& batch, const std::vector<DebugDrawVertex>& source,
                            size_t stride)
 {
@@ -217,6 +237,7 @@ void DebugDraw::ReplayInto(std::vector<DebugDrawVertex>& batch, const std::vecto
     }
 }
 
+// フレームの開始。描画先・リソース管理と GPU 側の持ち物を設定し、ビュー射影行列を定数バッファーへ書く。溜め場所は空にする。
 void DebugDraw::BeginFrame(IRenderContext& renderer, ResourceManager& resources, const math::Matrix4& viewProjection)
 {
     m_renderer  = &renderer;
@@ -232,6 +253,7 @@ void DebugDraw::BeginFrame(IRenderContext& renderer, ResourceManager& resources,
     m_depthTest = false;
 }
 
+// 溜めた線・三角形を GPU へ描かせる。深度ありの線 → 深度なしの線 (ギズモ) → 三角形の順。描画先が無ければ捨てる。
 void DebugDraw::Flush()
 {
     if (!m_renderer) {
@@ -247,6 +269,7 @@ void DebugDraw::Flush()
     SubmitBatch(*m_renderer, *m_resources, *m_gpu, m_triBatch,   m_gpu->triPool,       m_gpu->triPso,   PrimitiveTopology::TRIANGLE_LIST);
 }
 
+// 描画せずに、以降の線・三角形を out へ記録する状態にする。入れ子にはできない。後で Replay で再生する。
 void DebugDraw::BeginCapture(DebugDrawCapture& out)
 {
     assert(!m_capture && "DebugDraw::BeginCapture does not nest");
@@ -254,6 +277,7 @@ void DebugDraw::BeginCapture(DebugDrawCapture& out)
     m_depthTest = false;
 }
 
+// 記録を終える。
 void DebugDraw::EndCapture()
 {
     m_capture   = nullptr;
@@ -275,31 +299,37 @@ void DebugDraw::Replay(const DebugDrawCapture& capture, DebugDrawLayer layers)
     }
 }
 
+// 以降の線を、深度テストする (物の後ろで隠れる) かを切り替える。
 void DebugDraw::SetDepthTest(bool enabled)
 {
     m_depthTest = enabled;
 }
 
+// 深度テストが有効かを返す。
 bool DebugDraw::IsDepthTest() const
 {
     return m_depthTest;
 }
 
+// 溜まっている線の頂点数を返す。
 size_t DebugDraw::PendingLineVertices() const
 {
     return m_batch.size();
 }
 
+// 溜まっている三角形の頂点数を返す。
 size_t DebugDraw::PendingTriangleVertices() const
 {
     return m_triBatch.size();
 }
 
+// 1 回に溜められる頂点数の上限を返す。
 size_t DebugDraw::MaxBatchVertices()
 {
     return MAX_DEBUG_VERTICES;
 }
 
+// 線を 1 本描く。以下の描画関数はどれも BeginFrame の後で呼ぶ必要がある。
 void DebugDraw::Line(const math::Vector3& from, const math::Vector3& to,
                      const math::Vector4& color)
 {
@@ -307,6 +337,7 @@ void DebugDraw::Line(const math::Vector3& from, const math::Vector3& to,
     AddSegment(from, to, color);
 }
 
+// 深度テストあり (手前の物に隠れる) の線を描く。
 void DebugDraw::LineDepthTested(const math::Vector3& from, const math::Vector3& to,
                                 const math::Vector4& color)
 {
@@ -314,6 +345,7 @@ void DebugDraw::LineDepthTested(const math::Vector3& from, const math::Vector3& 
     AddSegmentTo(true, from, to, color);
 }
 
+// 破線を描く。1 周期を「実線の部分 (DASH_DUTY = 55%) + すき間」とし、周期の数は線の長さと希望の長さから決める (最大 maxDashes)。
 void DebugDraw::LineDashed(const math::Vector3& from, const math::Vector3& to,
                            const math::Vector4& color,
                            float dashLength, int maxDashes)
@@ -337,11 +369,13 @@ void DebugDraw::LineDashed(const math::Vector3& from, const math::Vector3& to,
     }
 }
 
+// 破線が使う頂点数の最大値 (1 本あたり 2 頂点)。
 size_t DebugDraw::DashedLineMaxVertices(int maxDashes)
 {
     return static_cast<size_t>((std::max)(maxDashes, 1)) * 2u;
 }
 
+// 点の並びを順に線で結ぶ。closed が true なら、最後の点から最初の点へも結ぶ。
 void DebugDraw::Polyline(std::span<const math::Vector3> points, bool closed,
                          const math::Vector4& color)
 {
@@ -357,12 +391,14 @@ void DebugDraw::Polyline(std::span<const math::Vector3> points, bool closed,
     }
 }
 
+// 軸に平行な箱 (半分の大きさ h) を描く。回転つきの版に、回転なしで渡す。
 void DebugDraw::Box(const math::Vector3& center, const math::Vector3& h,
                     const math::Vector4& color)
 {
     Box(center, h, math::Quaternion::Identity(), color);
 }
 
+// 回転した箱を描く。8 つの角を求め、底面・上面の 4 辺ずつと、上下をつなぐ 4 辺の、合計 12 本の線で描く。
 void DebugDraw::Box(const math::Vector3& center, const math::Vector3& h,
                     const math::Quaternion& rotation,
                     const math::Vector4& color)
@@ -394,6 +430,7 @@ void DebugDraw::Box(const math::Vector3& center, const math::Vector3& h,
     AddSegment(c[3], c[7], color);
 }
 
+// 球を、直交する 3 枚の円 (XY・XZ・YZ) で描く。
 void DebugDraw::Sphere(const math::Vector3& center, float radius,
                        const math::Vector4& color)
 {
@@ -405,12 +442,14 @@ void DebugDraw::Sphere(const math::Vector3& center, float radius,
     AddCircle(center, Y, Z, radius, color);
 }
 
+// カプセル (円柱の両端が半球) を描く。回転なしで、回転つきの版に渡す。
 void DebugDraw::Capsule(const math::Vector3& center, float radius, float halfHeight,
                         const math::Vector4& color)
 {
     Capsule(center, radius, halfHeight, math::Quaternion::Identity(), color);
 }
 
+// 回転したカプセルを描く。上端と下端に円、それぞれの外側に半円 2 本ずつ、上下をつなぐ縦線 4 本で表す。
 void DebugDraw::Capsule(const math::Vector3& center, float radius, float halfHeight,
                         const math::Quaternion& rotation,
                         const math::Vector4& color)
@@ -438,6 +477,7 @@ void DebugDraw::Capsule(const math::Vector3& center, float radius, float halfHei
     AddSegment(top + Z * -radius, bottom + Z * -radius, color);
 }
 
+// 法線の向きを持つ平面上に円を描く。法線がほぼ 0、または半径が 0 以下なら何もしない。
 void DebugDraw::Circle(const math::Vector3& center, const math::Vector3& normal,
                        float radius, const math::Vector4& color)
 {
@@ -451,6 +491,7 @@ void DebugDraw::Circle(const math::Vector3& center, const math::Vector3& normal,
     AddCircle(center, right, up, radius, color);
 }
 
+// 公転の表示。円 (軌道)・中心から対象への線・対象の位置の球を描く。
 void DebugDraw::Orbit(const DebugOrbit& orbit)
 {
     Circle(orbit.center, orbit.normal, orbit.radius, orbit.guideColor);
@@ -460,6 +501,7 @@ void DebugDraw::Orbit(const DebugOrbit& orbit)
     }
 }
 
+// 平面上に、fromDirection から angleRadians だけ回した円弧を描く。向きを平面へ射影して軸にする。角度が大きいほど線分を増やす (最大 24)。
 void DebugDraw::Arc(const math::Vector3& center, const math::Vector3& normal,
                     const math::Vector3& fromDirection, float radius, float angleRadians,
                     const math::Vector4& color)
@@ -483,6 +525,7 @@ void DebugDraw::Arc(const math::Vector3& center, const math::Vector3& normal,
     AddArc(center, axis1, axis2, radius, color, 0.0f, angleRadians, segments);
 }
 
+// 矢印を描く。軸線、矢じりの付け根の円、矢じり先端から付け根の 4 点への線で表す。
 void DebugDraw::Arrow(const math::Vector3& from, const math::Vector3& to,
                       float headLength, float headRadius,
                       const math::Vector4& color)
@@ -510,6 +553,7 @@ void DebugDraw::Arrow(const math::Vector3& from, const math::Vector3& to,
     AddSegment(to, shaftTip - up    * headRadius, color);
 }
 
+// 円錐を描く。底面の円と、頂点から底面の 4 点への線で表す。
 void DebugDraw::Cone(const math::Vector3& apex, const math::Vector3& direction,
                      float height, float baseRadius,
                      const math::Vector4& color)
@@ -533,6 +577,7 @@ void DebugDraw::Cone(const math::Vector3& apex, const math::Vector3& direction,
     AddSegment(apex, baseCenter - up    * baseRadius, color);
 }
 
+// 凸な多角形を塗りつぶす。先頭の頂点を共有する三角形の扇に分けて描く。
 void DebugDraw::FilledPolygon(const math::Vector3* verts, size_t count,
                               const math::Vector4& color)
 {

@@ -20,13 +20,19 @@ namespace fbzz::renderer::detail {
 
 /// @note S_FALSE も解除が必要。既存の STA でも WIC は使用できる。
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/combaseapi/nf-combaseapi-coinitializeex Return value
+// COM (Windows の部品呼び出しの仕組み) をこのスレッドで使えるようにする。
+// WIC (Windows の画像コーデック) は COM 経由で動くため、PNG 変換の前に初期化が要る。
+// オブジェクトが生きている間だけ有効で、寿命はスコープに従う (RAII)。
 ScopedComApartment::ScopedComApartment()
 {
+    // COINIT_MULTITHREADED で初期化する。成功なら「自分が初期化した」ので、デストラクターで解除する責任を持つ。
     const HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     m_ownsApartment = SUCCEEDED(result);
+    // すでに別のモード (STA) で初期化済みの場合 (RPC_E_CHANGED_MODE) は、自分では解除しないが WIC は使えるので利用可能とみなす。
     m_usable = m_ownsApartment || result == RPC_E_CHANGED_MODE;
 }
 
+// 自分が初期化した場合だけ COM を解除する。CoInitializeEx と CoUninitialize の呼び出し回数を対にするため。
 ScopedComApartment::~ScopedComApartment()
 {
     if (m_ownsApartment) {
@@ -34,14 +40,18 @@ ScopedComApartment::~ScopedComApartment()
     }
 }
 
+// GPU から読み戻した画像 (ScratchImage) を PNG のバイト列へ変換する。
+// スクリーンショットや AI へのプレビュー画像を作るときに呼ばれる。成功したときだけ out 引数を書き換える。
 bool EncodeCapturedImageToPng(const DirectX::ScratchImage& captured,
                               std::vector<std::uint8_t>& outPng,
                               std::uint32_t& outWidth, std::uint32_t& outHeight)
 {
+    // 先頭の画像 (ミップ 0・配列 0・スライス 0) を取り出す。無ければ変換できないので失敗を返す。
     const DirectX::Image* source = captured.GetImage(0, 0, 0);
     if (source == nullptr) {
         return false;
     }
+    // WIC を呼ぶ間だけ COM を有効にする。関数を抜けると自動で解除される。
     const ScopedComApartment apartment;
     if (!apartment.IsUsable()) {
         return false;
@@ -68,6 +78,7 @@ bool EncodeCapturedImageToPng(const DirectX::ScratchImage& captured,
     }
 
     DirectX::Blob blob;
+    // WIC の PNG エンコーダーでメモリ上へ PNG を書き出す (ファイルは作らない)。
     const HRESULT hr = DirectX::SaveToWICMemory(*toSave, DirectX::WIC_FLAGS_NONE,
                                                 DirectX::GetWICCodec(DirectX::WIC_CODEC_PNG), blob);
     if (FAILED(hr)) {
@@ -75,6 +86,7 @@ bool EncodeCapturedImageToPng(const DirectX::ScratchImage& captured,
         return false;
     }
 
+    // エンコード結果のバッファーを呼び出し側の配列へコピーする。blob はこの関数を出ると破棄されるため。
     const auto* bytes = static_cast<const std::uint8_t*>(blob.GetBufferPointer());
     outPng.assign(bytes, bytes + blob.GetBufferSize());
     outWidth  = static_cast<std::uint32_t>(toSave->width);
@@ -82,6 +94,8 @@ bool EncodeCapturedImageToPng(const DirectX::ScratchImage& captured,
     return true;
 }
 
+// 読み戻した画像を「線形の float RGBA」の配列として取り出す。
+// 画像の比較 (回帰テストの指標計算) で、元の形式に依存せず同じ意味の数値を得るために使う。成功したときだけ out 引数を書き換える。
 bool ReadCapturedImageAsLinearRGBA(const DirectX::ScratchImage& captured,
                                    std::vector<float>& outRgba,
                                    std::uint32_t& outWidth, std::uint32_t& outHeight)
@@ -107,6 +121,7 @@ bool ReadCapturedImageAsLinearRGBA(const DirectX::ScratchImage& captured,
         }
     }
 
+    // 幅・高さ・ピクセル本体のどれかが無効なら読めないので失敗を返す。
     const auto width  = static_cast<std::uint32_t>(toRead->width);
     const auto height = static_cast<std::uint32_t>(toRead->height);
     if (width == 0 || height == 0 || toRead->pixels == nullptr) {

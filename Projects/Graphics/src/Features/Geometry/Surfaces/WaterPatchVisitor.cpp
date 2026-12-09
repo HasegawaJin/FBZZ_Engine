@@ -19,6 +19,7 @@ namespace fbzz::renderer {
 bool WaterPatchVisitor::IsAabbVisible(const math::Frustum& frustum, const math::Matrix4& world,
     const math::Vector3& localMin, const math::Vector3& localMax, const WaterWaveMargin& margin)
 {
+    // 水面のパッチの箱 (ローカル空間の AABB) が、視錐台 (カメラに見える空間) と交差するかを返す。波で水面が動く分の余白 (margin) を足して判定する。
     const math::Vector3 localCenter = {
         (localMin.x + localMax.x) * 0.5f,
         (localMin.y + localMax.y) * 0.5f,
@@ -32,30 +33,32 @@ bool WaterPatchVisitor::IsAabbVisible(const math::Frustum& frustum, const math::
 
     const math::Vector4 center =
         world * math::Vector4{ localCenter.x, localCenter.y, localCenter.z, 1.0f };
-    // 回転した箱を軸並行で包み直す = |M| を half-extent に掛ける。
+    // 回転した箱を、ワールド軸に平行な箱で包み直す。行列の各行の絶対値を、箱の半径に掛けると求まる。
     auto projectRow = [&](int row) {
         return std::abs(world.m[row][0]) * localExtents.x
              + std::abs(world.m[row][1]) * localExtents.y
              + std::abs(world.m[row][2]) * localExtents.z;
     };
-    // 波は world m の変位なので、Transform 後の箱に安全域を加える。
+    // 波による動きは、ワールド空間の変位として加わるので、変換後の箱に、水平方向と垂直方向の余白を足す。
     const math::Vector3 extents = { projectRow(0) + margin.horizontal,
         projectRow(1) + margin.vertical, projectRow(2) + margin.horizontal };
     return frustum.IntersectsAABB({ center.x, center.y, center.z }, extents);
 }
 
-/// @brief 頂点シェーダーと同じ有限格子の写像をチャンクの境界へ適用する。
-/// @note 格子の集中はビューごとに異なる。抽出時の等間隔 AABB では近景チャンクを誤って捨てる。
+/// @brief 頂点シェーダーが行う「カメラの周りに格子を集める」写像を、チャンクの境界の箱へ同じように適用する。
+/// @note 格子の集まり方はビューごとに違う。抽出時の等間隔の箱で判定すると、近くのチャンクを誤って捨ててしまう。
 /// @see https://developer.nvidia.com/gpugems/gpugems2/part-ii-shading-lighting-and-shadows/chapter-18-using-vertex-texture-displacement GPU Gems 2 Chapter 18, camera-centered grid
 void WaterPatchVisitor::FocusChunkBounds(const RenderWaterInput& input, const math::Vector2& focus,
     math::Vector3& outMin, math::Vector3& outMax)
 {
+    // 有限格子 (水面を、カメラの近くで細かく、遠くで粗くした格子) で、チャンクの箱がどこへ動くかを求め、箱の範囲を書き換える。格子を使わない設定のときは何もしない。
     if (input.constants.gridParams.x <= 0.5f) {
         return;
     }
     const auto& world = input.constants.worldMatrix;
     const math::Vector3 axisX = { world.m[0][0], world.m[1][0], world.m[2][0] };
     const math::Vector3 axisZ = { world.m[0][2], world.m[1][2], world.m[2][2] };
+    // 1 つの軸について、箱の両端の位置を、格子の写像で変換する。変換後は、1 セルぶん外へ広げる。CPU と GPU の丸めで、中心の量子化が 1 セルずれても、見えるチャンクを捨てないため。
     auto mapAxis = [&](float minimum, float maximum, float extent, const math::Vector3& axis,
                        uint32_t resolution, float axisFocus) {
         const float axisScale = (std::max)(axis.Length(), 1.0e-4f);
@@ -78,6 +81,7 @@ void WaterPatchVisitor::FocusChunkBounds(const RenderWaterInput& input, const ma
 
 void WaterPatchVisitor::SetPatchConstants(WaterCB& cb, const SurfacePatch& patch, uint32_t cellsPerPatch)
 {
+    // パッチの情報 (UV の範囲・セルの大きさ・辺と角のセルの大きさ) を、シェーダーに渡す定数 (WaterCB) へ書く。辺と角のセルの大きさは、隣のパッチと粗さが違うときに、つなぎ目を合わせるために使う。
     cb.patchRect = {patch.uvMin.x, patch.uvMin.y, patch.uvMax.x, patch.uvMax.y};
     cb.patchCellSize = {patch.cellSize.x, patch.cellSize.y, 1.0f, static_cast<float>(cellsPerPatch)};
     for (size_t edge = 0; edge < 4; ++edge) {
@@ -89,6 +93,7 @@ void WaterPatchVisitor::SetPatchConstants(WaterCB& cb, const SurfacePatch& patch
 void WaterPatchVisitor::SetPatchMorphConstants(WaterCB& cb, const SurfacePatch& patch,
     const SurfacePatchLodSettings& settings, bool enabled, uint8_t axisMask)
 {
+    // パッチのモーフ (LOD の切り替わりで、頂点を少しずつ動かして滑らかにつなぐ処理) の設定を、定数へ書く。
     cb.patchMorphParams = {enabled ? 1.0f : 0.0f, settings.morphTransitionWidth,
         static_cast<float>(patch.depth), static_cast<float>(axisMask)};
     cb.patchMorphCellSize = {patch.morphCellSize.x, patch.morphCellSize.y, 0.0f, 0.0f};
@@ -97,6 +102,7 @@ void WaterPatchVisitor::SetPatchMorphConstants(WaterCB& cb, const SurfacePatch& 
 WaterRasterIndices WaterPatchVisitor::SelectRasterIndices(ResourceHandle<BufferTag> list, uint32_t listCount,
     const WaterStripIndices& strip, bool useStrip)
 {
+    // 描画に使うインデックスを選ぶ。ストリップが使えるときはトライアングルストリップ用を、そうでなければ通常の三角形リスト用を返す。
     if (useStrip && strip.buffer.IsValid() && strip.count >= 3u) {
         return {strip.buffer, strip.count, listCount / 3u};
     }
@@ -104,11 +110,13 @@ WaterRasterIndices WaterPatchVisitor::SelectRasterIndices(ResourceHandle<BufferT
 }
 
 /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/water-meshing-system-and-surface-rendering-in-unreal-engine View-dependent water mesh density.
-/// @note The error includes both samples of the shader displacement. A near-plane crossing always retains the fine cut.
+/// @note 誤差には、シェーダーの変位の 2 つのサンプルの両方を含める。近クリップ面をまたぐクラスターは、必ず細かい分割を残す。
 bool WaterPatchVisitor::ClusterErrorFits(const WaterSurfaceCluster& cluster, const math::Matrix4& localToClip,
     const math::Matrix4& worldToClip, const WaterWaveMargin& margin, uint32_t width, uint32_t height,
     float maximumErrorPixels)
 {
+    // 水面のクラスター (三角形のまとまり) を、画面上の誤差 (ピクセル) が許容内で、粗い形のまま描いてよいかを返す。
+    // クリップ空間で、クラスターの箱・形状の誤差・波の余白を、行ごとに求め、画面上の最大の誤差を計算する。
     const auto center = (cluster.boundsMin + cluster.boundsMax) * 0.5f;
     const auto extent = (cluster.boundsMax - cluster.boundsMin) * 0.5f;
     std::array<float, 4> clipCenter{}, clipExtent{}, clipError{};
@@ -122,11 +130,13 @@ bool WaterPatchVisitor::ClusterErrorFits(const WaterSurfaceCluster& cluster, con
             + std::abs(local[2]) * extent.z;
         clipError[row] = math::Vector3{local[0], local[1], local[2]}.Length() * cluster.error + 2.0f * wave;
     }
+    // カメラに近すぎる (近クリップ面をまたぐ) と、誤差を正しく見積もれないので、偽を返す。
     const float minW = clipCenter[3] - clipExtent[3];
     if (!(minW > clipError[3] + 1.0e-6f)
         || !(minW - clipCenter[2] > clipExtent[2] + clipError[2] + clipError[3])) {
         return false;
     }
+    // クリップ空間の誤差を、画面のピクセル数に直す。
     const auto pixelError = [&](size_t row, uint32_t size) {
         const float maxNdc = (std::abs(clipCenter[row]) + clipExtent[row]) / minW;
         return (clipError[row] + maxNdc * clipError[3]) * (0.5f * static_cast<float>(size))
@@ -145,6 +155,8 @@ WaterPatchVisitor::WaterPatchVisitor(const RenderWaterInput& input, RenderPassCo
         : (options.cameraOverride ? *options.cameraOverride : ctx.camera))
     , m_cb(input.constants)
 {
+    // 水面のパッチを選ぶ処理を準備する。使うカメラ (別カメラの指定があればそれ) と視錐台を決め、WVP 行列 (ワールド・ビュー・射影の合成) を作る。
+    // 別カメラのときは、TAA のジッターを付けない。
     const Camera* cameraOverride = options.cameraOverride;
     const Camera& camera = cameraOverride ? *cameraOverride : ctx.camera;
     m_frustumEnabled = cameraOverride != nullptr || ctx.frustumCullingEnabled;
@@ -161,6 +173,7 @@ WaterPatchVisitor::WaterPatchVisitor(const RenderWaterInput& input, RenderPassCo
 bool WaterPatchVisitor::IsOccluded(const math::Vector3& low, const math::Vector3& high, float margin,
     bool includedInStatistics)
 {
+    // パッチの箱が、手前の不透明な物に隠れているかを返す。別カメラのときは遮蔽判定を使わない。隠れているときは、統計に数える。
     if (m_options.cameraOverride || !IsViewAabbOccluded(m_ctx, m_cb.worldMatrix, low, high, margin)) {
         return false;
     }
@@ -172,6 +185,7 @@ bool WaterPatchVisitor::IsOccluded(const math::Vector3& low, const math::Vector3
 
 void WaterPatchVisitor::Visit(const WaterPatchSink& submit)
 {
+    // 水面のパッチを選んで、sink に渡す。クラスター方式が使えれば使い、無ければ、パッチ自動調整 (LOD) の方式、さらに無ければ固定のチャンク方式で選ぶ。
     if (VisitClusters(submit)) {
         return;
     }
@@ -184,6 +198,7 @@ void WaterPatchVisitor::Visit(const WaterPatchSink& submit)
 
 bool WaterPatchVisitor::VisitClusters(const WaterPatchSink& submit)
 {
+    // クラスター (三角形のまとまりの階層) を使う方式。画面上の誤差が許容内になる最も粗いクラスターを選び、連続する範囲をまとめて sink へ渡す。使えない水面のときは偽を返す。
     const RenderWaterInput& input = m_input;
     RenderPassContext& ctx = m_ctx;
     WaterCB& cb = m_cb;
@@ -192,6 +207,7 @@ bool WaterPatchVisitor::VisitClusters(const WaterPatchSink& submit)
     const math::Frustum* frustum = m_frustum;
     const Camera& lodCamera = m_lodCamera;
     const uint32_t lodViewportHeight = m_lodViewportHeight;
+    // クラスターの情報があり、パッチが 1 つで、画面の大きさが有効なときだけ使う。
     const bool hasClusters = input.surfaceClusters
         && !input.surfaceClusters->empty() && input.surfaceClusterIndices.IsValid()
         && input.patches.size() == 1u && ctx.width > 0 && lodViewportHeight > 0;
@@ -210,6 +226,7 @@ bool WaterPatchVisitor::VisitClusters(const WaterPatchSink& submit)
     std::vector<const WaterSurfaceCluster*> selected;
     selected.reserve(clusters.size() / 2 + 1);
     uint32_t selectedFineIndices = 0;
+    // クラスターは、子孫が親の前に並んでいる。後ろから順に見て、視錐台の外・手前の物に隠れた物は、その子孫ごと飛ばす。葉 (最も細かい) か、誤差が許容内なら、そのクラスターを選び、その子孫を飛ばす。
     for (size_t end = clusters.size(); end > 0;) {
         const auto& cluster = clusters[end - 1];
         if (countStatistics) {
@@ -235,15 +252,16 @@ bool WaterPatchVisitor::VisitClusters(const WaterPatchSink& submit)
             --end;
             continue;
         }
-        // A rejected parent also encloses every finer candidate.
+        // 親が不採用なら、その子孫も含めて不採用 (親は子孫をすべて包んでいる)。
         end = cluster.firstDescendant;
     }
+    // 最も細かい分割がすべて選ばれたときは、元の三角形の並びのまま 1 回で描く。波で重なる水面で、描く順序を元と変えないため。
     if (selectedFineIndices == patch.indexCount) {
-        // The complete fine cut uses the original triangle order for overlapping displaced water.
         submit(patch.vertexBuffer, WaterRasterIndices{patch.indexBuffer, patch.indexCount},
             cb, patch.aabbMin, patch.aabbMax);
         return true;
     }
+    // 選んだクラスターを、インデックスの位置の順に並べ、隣り合うものを 1 つの範囲にまとめて提出する。描画の回数を減らすため。
     std::sort(selected.begin(), selected.end(), [](const auto* a, const auto* b) {
         return a->startIndex < b->startIndex;
     });
@@ -266,6 +284,7 @@ bool WaterPatchVisitor::VisitClusters(const WaterPatchSink& submit)
 
 void WaterPatchVisitor::VisitAdaptivePatches(const WaterPatchSink& submit)
 {
+    // パッチ自動調整 (LOD) の方式。カメラからの距離や画面上の大きさに合わせて、パッチの細かさを決め、視錐台・遮蔽でカリングしながら、sink へ渡す。遠方の海がある場合は、その範囲も含めて選ぶ。
     const RenderWaterInput& input = m_input;
     RenderPassContext& ctx = m_ctx;
     WaterCB& cb = m_cb;
@@ -282,6 +301,7 @@ void WaterPatchVisitor::VisitAdaptivePatches(const WaterPatchSink& submit)
     if (!input.patchVertexBuffer.IsValid()) {
         return;
     }
+    // パッチの選択に渡す、水面の情報 (ローカルの範囲・ワールド行列・高さの範囲・水平方向の変位) を作る。
     SurfacePatchSurface surface;
     surface.localMin = {input.aabbMin.x, input.aabbMin.z};
     surface.localMax = {input.aabbMax.x, input.aabbMax.z};
@@ -300,6 +320,7 @@ void WaterPatchVisitor::VisitAdaptivePatches(const WaterPatchSink& submit)
     if (horizon && !ResolveHorizonPatchDomain(outerMin, outerMax, axisScale, surface, cb.horizonPatchDomain)) {
         return;
     }
+    // パッチの選択に渡す、視点の情報 (カメラの位置・向き・射影の縮尺・画面の高さ・視錐台) を作る。
     SurfacePatchView view;
     view.cameraPosition = lodCamera.m_position;
     view.cameraForward = lodCamera.GetForward().Normalized();
@@ -320,6 +341,7 @@ void WaterPatchVisitor::VisitAdaptivePatches(const WaterPatchSink& submit)
     }
     SurfacePatchLodSettings patchLod = input.patchLod;
     patchLod.morphEnabled = input.patchMorphEnabled;
+    // 選択の結果は、同じ条件のものがあれば、キャッシュから使い回す。無ければ計算して保存する。
     auto selection = ctx.surfacePatchSelectionCache.FindOwned(surface, patchLod, selectionView);
     SurfacePatchSelection computedSelection;
     if (!selection) {
@@ -328,6 +350,7 @@ void WaterPatchVisitor::VisitAdaptivePatches(const WaterPatchSink& submit)
         }
         selection = ctx.surfacePatchSelectionCache.Store(surface, patchLod, selectionView, std::move(computedSelection));
     }
+    // シェーダーに渡す定数 (遠方の海・モーフ用のカメラ情報・LOD の指標) を書く。
     cb.gridParams.x = 0.0f;
     cb.farOceanParams = {horizon ? 1.0f : 0.0f, horizon ? 1.0f : 0.0f,
         input.farOceanRippleFadeDistance, 0.0f};
@@ -337,6 +360,7 @@ void WaterPatchVisitor::VisitAdaptivePatches(const WaterPatchSink& submit)
         view.orthographic ? 1.0f : 0.0f};
     cb.patchMorphMetric = {view.minProjectionDistance, patchLod.targetCellPixels,
         patchLod.nearDistance, patchLod.nearCellSize};
+    // 選ばれたパッチごとに、視錐台・遮蔽で可視判定し、見えるものだけ、定数とインデックスを設定して sink へ渡す。GPU カリングの経路では、視錐台の外のパッチも、GPU が決めるので、残して渡す。
     for (const auto& patch : selection->patches) {
         // 選択と描画は変位・モーフ込みの同じ保守的な境界を使う。
         const bool frustumRejected = !IsSurfacePatchVisible(surface, patch, view);
@@ -372,6 +396,7 @@ void WaterPatchVisitor::VisitAdaptivePatches(const WaterPatchSink& submit)
 
 void WaterPatchVisitor::VisitChunks(const WaterPatchSink& submit)
 {
+    // 固定のチャンク方式。パッチ自動調整を使わない水面で、あらかじめ作ったチャンクごとに、視錐台・遮蔽で可視判定して sink へ渡す。
     const RenderWaterInput& input = m_input;
     RenderPassContext& ctx = m_ctx;
     WaterCB& cb = m_cb;
@@ -381,6 +406,7 @@ void WaterPatchVisitor::VisitChunks(const WaterPatchSink& submit)
     const math::Frustum* frustum = m_frustum;
     const Camera& lodCamera = m_lodCamera;
     math::Vector2 focus{};
+    // 有限格子を使う水面は、格子をカメラの周りに集めるための中心 (focus) を求め、定数に書く。
     if (cb.gridParams.x > 0.5f) {
         focus = ResolveWaterGridFocus(cb.worldMatrix, lodCamera.m_position, lodCamera.GetForward(),
             {cb.gridParams.z, cb.gridParams.w}, cb.gridParams.y);

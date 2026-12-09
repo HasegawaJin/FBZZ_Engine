@@ -9,16 +9,19 @@
 #include <algorithm>
 #include <array>
 namespace fbzz::renderer {
-/// @brief Tests whether this view has disabled a water owner after resource preparation.
+/// @brief このビューが、資源の準備後に、指定の水域を無効にしているかを返す。
 bool WaterMediumViewState::IsOwnerDisabled(uint64_t ownerKey) const
 {
+    // 無効にした水域の鍵の一覧から、指定の鍵を探す。
     const auto& disabled = m_ctx.handles.waterMediumDisabledOwnerKeys;
     return std::find(disabled.begin(), disabled.end(), ownerKey) != disabled.end();
 }
 
-/// @note Color and interface consume the same immutable atlas owner indices for the current view.
+/// @note 色の描画と境界の描画は、同じビューの同じアトラスの水域の番号を読む。
 math::Vector4 WaterMediumViewState::ResolveHorizonRiverMedia(const RenderWaterInput& ocean, const RenderInputs& scene) const
 {
+    // 遠方の海に水平線でつながる川の媒質が、アトラスの何番目の水域かを、継ぎ目 (最大 4 か所) ごとに求める。番号は 1 から始まり、0 はつながる川が無いことを表す。
+    // 海の継ぎ目の位置と、川の河口の位置が一致するものを探す。
     if (!ocean.farOceanEnabled || ocean.constants.horizonWaveSeams.front().w <= 0.0f) {
         return {};
     }
@@ -44,7 +47,7 @@ math::Vector4 WaterMediumViewState::ResolveHorizonRiverMedia(const RenderWaterIn
     return {indices[0], indices[1], indices[2], indices[3]};
 }
 
-/// @brief Adds one owner to the view's fail-closed water list without duplicating its key.
+/// @brief 水域 1 つを、このビューの「安全側で無効にする水域」の一覧へ、重複なく加える。
 void WaterMediumViewState::DisableOwner(uint64_t ownerKey)
 {
     auto& disabled = m_ctx.handles.waterMediumDisabledOwnerKeys;
@@ -53,9 +56,10 @@ void WaterMediumViewState::DisableOwner(uint64_t ownerKey)
     }
 }
 
-/// @brief Disables every owner whose dry-volume clipping cannot be evaluated this frame.
+/// @brief このフレームで、水に入らない領域 (乾いた空間) による切り取りが評価できない水域を、すべて無効にする。
 void WaterMediumViewState::DisableExclusionOwners()
 {
+    // 切り取り領域 (exclusions) を持つ水域を、すべて無効にする。
     if (!m_ctx.renderInputs) {
         return;
     }
@@ -66,7 +70,7 @@ void WaterMediumViewState::DisableExclusionOwners()
     }
 }
 
-/// @brief Disables one captured input when its view-local atlas tile cannot be produced.
+/// @brief アトラスのタイルが作れなかった水域 1 つを無効にする。水域の番号が範囲外なら、切り取りを持つ水域をすべて無効にする。
 void WaterMediumViewState::DisableExclusionOwner(uint32_t waterInputIndex)
 {
     if (!m_ctx.renderInputs || waterInputIndex >= m_ctx.renderInputs->View().water.size())
@@ -80,9 +84,10 @@ void WaterMediumViewState::DisableExclusionOwner(uint32_t waterInputIndex)
     }
 }
 
-/// @brief Clears stale atlas receipts and hides exclusion owners if atlas capture failed.
+/// @brief 古いアトラスの結果を捨てる。アトラスの作成に失敗したときは、切り取りを持つ水域も隠す。
 void WaterMediumViewState::Invalidate()
 {
+    // 媒質の描画を、このフレームでは使えない状態にする。無効の印を残し、媒質の表・水域の数・タイルの大きさ・水域の一覧を空にする。
     DisableExclusionOwners();
     // 計画 (waterMediumPlanned) は変えず、このフレームの失敗として記録する。読み手は IsWaterMediumActive() で読む。
     m_ctx.Res().Blackboard(bbkey::WATER_MEDIUM_INVALIDATED) = true;
@@ -95,6 +100,7 @@ void WaterMediumViewState::Invalidate()
 
 WaterMediumBindings WaterMediumBindings::Resolve(RenderPassContext& ctx)
 {
+    // 水の媒質を描画で使うのに必要な資源 (媒質の表とアトラスのテクスチャ) を取り出す。すべてそろっていれば ready を真にする。
     WaterMediumBindings bindings;
     bindings.ready = IsWaterMediumActive(ctx) && ctx.handles.waterMediumTable.IsValid()
         && ctx.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()

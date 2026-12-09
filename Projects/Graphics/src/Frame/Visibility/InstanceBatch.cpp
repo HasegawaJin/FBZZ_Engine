@@ -4,6 +4,9 @@
 /// @date    2026-09-20
 ///
 /// @see Docs/design/gpu-instancing.md
+/// @note インスタンシング = 同じメッシュ・同じマテリアルの物体を、物体ごとの行列 (位置・回転・拡大) の配列と一緒に 1 回の描画命令でまとめて描く方式。
+/// @note 描画命令の数 (ドローコール) が減るので CPU の負荷が下がる。1 フレームの流れでは、描画物を 1 つずつ登録 (Add) していき、
+/// @note 連続して同じ描画が続く間は貯め、違う描画が来たら (または終わりで) まとめて 1 回の描画として出す (Flush)。
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/Visibility/InstanceBatch.hpp>
 #include <Graphics/RHI/Diagnostics/RenderCpuTrace.hpp>
@@ -35,11 +38,13 @@ struct InstanceBatchGpu final : IGpuResourceOwner {
 
     void CreateResources(ResourceManager&) override
     {
+        // バッファは使う時に確保するので、ここでは何もしない。
         // 使う時に作る。ReleaseResources 後は空の状態から始まる。
     }
 
     void ReleaseResources(ResourceManager& resources) override
     {
+        // 借りていたバッファとカリングの資源を返し、読み込み済みのシェーダー情報も忘れる (次の使用で読み直す)。
         instancePool.ReleaseAll(resources);
         instanceCulling.Release(resources);
         deformedShaders = {};
@@ -47,6 +52,7 @@ struct InstanceBatchGpu final : IGpuResourceOwner {
     }
 };
 
+/// 変形メッシュ (スキニングなどで頂点が動くもの) のインスタンス 1 つぶんの GPU 向けデータ。
 struct DeformedInstanceData {
     math::Matrix4 world;  ///< ワールド行列。
     math::Matrix4 normal;  ///< 法線行列。
@@ -57,9 +63,12 @@ static_assert(sizeof(DeformedInstanceData) == 144);
 
 ResourceHandle<ShaderTag> DeformedShader(RenderPassContext& ctx, ResourceHandle<ShaderTag> base)
 {
+    // 通常のシェーダー (GBuffer・シャドウ・オブジェクトマスク用) に対応する、変形メッシュのインスタンス描画用シェーダーを返す。
+    // 対応するものが無い、または GPU インスタンシングや bindless (リソースを番号で参照する仕組み) が使えない環境では無効なハンドルを返す。
     if (!ctx.settings.gpuInstancing || !ctx.info.GetCapabilities().bindless) {
         return {};
     }
+    // 3 種類のうちどれに当たるかを探す。3 は「該当なし」。
     size_t index = 3;
     if (base == ctx.handles.gbufferShader) {
         index = 0;
@@ -73,6 +82,7 @@ ResourceHandle<ShaderTag> DeformedShader(RenderPassContext& ctx, ResourceHandle<
     if (index == 3) {
         return {};
     }
+    // 変形用シェーダー 3 種を初回だけまとめて読み込む。
     InstanceBatchGpu& cache = ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>();
     if (!cache.deformedShadersLoaded) {
         const char* paths[] = {"Assets/Shaders/Pipeline/Deferred/GBufferDeformedInstanced.hlsl",
@@ -93,8 +103,10 @@ constexpr std::size_t kMinInstanceCount = 3;
 
 RenderSkinningWriteReceipt* FindDeformedWrite(RenderPassContext& ctx, ResourceHandle<BufferTag> output)
 {
+    // スキニング (骨の動きで頂点を変形する処理) の GPU 書き込みの記録 (レシート) から、この出力バッファ (変形後の頂点) への書き込みを探す。
+    // 見つかれば、すでに GPU で変形済みであることが確認できているので、描画側が毎回確認し直さずに済む。
     auto& receipt = ctx.skinningBatchReceipt;
-    // Keep the draw-side lookup bounded; larger skinning batches use their usual native validation.
+    // 描画側の検索は小さな範囲に限る。書き込み数が多い大きなスキニングバッチは、通常のネイティブ側の検証に任せる。
     constexpr size_t MAX_MEMOIZED_OUTPUTS = 2;
     if (!receipt.ownedPath || receipt.writes.size() > MAX_MEMOIZED_OUTPUTS
         || receipt.resourceInstance != ctx.resources.GetInstanceId()
@@ -102,6 +114,7 @@ RenderSkinningWriteReceipt* FindDeformedWrite(RenderPassContext& ctx, ResourceHa
         || receipt.resourceFrame != ctx.resources.Lifetime().FrameStamp()) {
         return nullptr;
     }
+    // 記録された書き込みのうち、この出力に対するもので、実際に記録され版が進んでいるものを返す。
     for (auto& write : receipt.writes) {
         if (write.output == output && write.recorded && write.resultingVersion > write.previousVersion) {
             return &write;
@@ -114,6 +127,8 @@ RenderSkinningWriteReceipt* FindDeformedWrite(RenderPassContext& ctx, ResourceHa
 
 bool IsSameInstanceBatch(const renderer::DrawCall& a, const renderer::DrawCall& b)
 {
+    // 2 つの描画命令 (DrawCall) が、行列以外はすべて同じ (= 1 回のインスタンス描画にまとめられる) かを返す。
+    // メッシュ・シェーダー・パイプライン状態・テクスチャ・定数バッファなど、描画の中身を決めるものを 1 つずつ比べる。
     if (a.preparedSkinning != b.preparedSkinning || a.preparedSkinningRow != b.preparedSkinningRow) {
         return false;
     }
@@ -163,6 +178,7 @@ bool IsSameInstanceBatch(const renderer::DrawCall& a, const renderer::DrawCall& 
         return false;
     }
 
+    // 定数バッファ・テクスチャ・頂点シェーダーのバッファ・ピクセルシェーダーのバッファの束縛を、スロットごとに比べる。
     for (std::size_t i = 0; i < a.constantBuffers.size(); ++i) {
         // b1 (ObjectConstants) だけは中身が物体ごとに違って当然なので見ない。
         if (i == 1) {
@@ -199,7 +215,10 @@ InstanceBatcher::InstanceBatcher(RenderPassContext& ctx,
     , m_instancedShader(instancedShader)
     , m_shadow(shadow)
 {
+    // 1 つの描画パス (メインの不透明描画や影など) の間だけ生きる束ね役。baseShader は束ねる前のシェーダー、instancedShader は束ねた後に使うシェーダー。
+    // shadow は影の描画か (統計の数え方が変わる)。gpuFrustum が与えられるとき、GPU 側で視錐台カリングも行える。
     m_gpuFrustum = gpuFrustum;
+    // 変形メッシュ用のシェーダーがあれば、環境変数 FBZZ_DEFORMED_BATCH_READINESS_REUSE で「準備済みの確認結果の再利用」を切り替えられる (既定は有効、0 で無効)。
     m_deformedShader = DeformedShader(ctx, baseShader);
     if (m_deformedShader.IsValid()) {
         const char* mode = std::getenv("FBZZ_DEFORMED_BATCH_READINESS_REUSE");
@@ -209,29 +228,37 @@ InstanceBatcher::InstanceBatcher(RenderPassContext& ctx,
 
 InstanceBatcher::~InstanceBatcher()
 {
+    // 破棄の前に、貯めたままの描画をすべて出す。
     Flush();
 }
 
 bool InstanceBatcher::CheckDeformedReadiness(ResourceHandle<BufferTag> output)
 {
+    // 変形メッシュの変形後の頂点バッファ (output) が、描画に使える状態か (GPU が書き終えて内容があり、SRV 番号を持つか) を返す。
+    // 確認済みなら結果を使い回して、毎回の確認の手間を省く。
+
+    // GPU から書き込める生きたバッファかを調べる小さな関数。
     const auto liveGpuOutput = [&] {
         BufferResourceMetadata metadata;
         return m_ctx.resources.Buffers().GetMetadata(output, metadata) && metadata.gpuWritable;
     };
+    // 以前に「準備済み」と確認した記録があれば、バッファアクセスの同期だけして、それを再利用する。
     if (const auto* write = m_reuseDeformedReadiness ? FindDeformedWrite(m_ctx, output) : nullptr; write && write->deformedInstancingReady) {
         const cpu_trace::SourceScope retainedWait(cpu_trace::Source::BATCH_DEFORMED,
             "InstanceBatcher::DeformedReadinessRetainedWait", true);
         m_ctx.resources.Buffers().SynchronizeAccess(false);
-        // The wait may pump scene or resource changes. A live GPU-writable output keeps its SRV and nonzero version across writes.
+        // 待っている間にシーンやリソースの変更が処理されることがあるので、再度記録を確かめる。GPU から書ける生きた出力は、書き込みをまたいでも SRV 番号と 0 でない版を保つ。
         const auto* current = FindDeformedWrite(m_ctx, output);
         if (current && current->deformedInstancingReady && liveGpuOutput()) {
             const cpu_trace::SourceScope cacheHit(cpu_trace::Source::BATCH_DEFORMED, "InstanceBatcher::DeformedReadinessCacheHit");
             return true;
         }
     }
+    // 記録が無い場合は、バッファそのものを調べる (内容の版が 0 でなく、SRV 番号がある = GPU が一度は書いている)。
     const auto* deformed = m_ctx.resources.Get(output);
     const bool ready = deformed && deformed->GetContentVersion()
         && deformed->GetBindlessSrvIndex() != INVALID_BINDLESS_INDEX;
+    // 準備済みと分かったら、次回から再利用できるよう記録に印を付ける。
     if (m_reuseDeformedReadiness && ready) {
         if (auto* write = FindDeformedWrite(m_ctx, output); write && liveGpuOutput()) {
             write->deformedInstancingReady = true;
@@ -243,10 +270,13 @@ bool InstanceBatcher::CheckDeformedReadiness(ResourceHandle<BufferTag> output)
 void InstanceBatcher::Add(const renderer::DrawCall& prototype, const PerObjectCB& object,
     const math::Vector4& worldSphere)
 {
+    // 描画物を 1 つ登録する。束ねられる描画なら貯め、束ねられないものや、直前の貯めたものと違う描画が来たら、貯めたぶんを先に出してから処理する。
+    // prototype は描画命令の見本 (行列以外の内容)、object はその物体の行列などの定数、worldSphere はワールド空間の境界球 (GPU カリング用)。
     const cpu_trace::SourceScope traceSource(prototype.deformationSource.IsValid()
         ? cpu_trace::Source::BATCH_DEFORMED : cpu_trace::Source::BATCH_STATIC, "InstanceBatcher::Add");
     // LOD 遷移中は objectParams.x を PS が読む。per-instance に運べないので束ねない
     // (Docs/design/gpu-instancing.md §2.1)。
+    // 束ねられる条件: 通常のインスタンス 1 つの単純な描画で、束ね後のシェーダーがあること。
     bool batchable = !prototype.preparedSkinning && m_instancedShader.IsValid()
         && prototype.shader == m_baseShader && object.objectParams.x == 0.0f
         && !prototype.instanceBuffer.IsValid() && prototype.instanceCount == 1
@@ -256,6 +286,7 @@ void InstanceBatcher::Add(const renderer::DrawCall& prototype, const PerObjectCB
         batchable = m_deformedShader.IsValid() && CheckDeformedReadiness(prototype.vertexBuffer);
     }
 
+    // 束ねられないものは、順序を保つため貯めたものを先に出し、この描画を 1 つだけ出す。
     if (!batchable) {
         Flush();
         renderer::DrawCall call = prototype;
@@ -264,10 +295,12 @@ void InstanceBatcher::Add(const renderer::DrawCall& prototype, const PerObjectCB
         return;
     }
 
+    // 貯めているものと別の描画なら、貯めたものを先に出す。
     if (!m_pending.empty() && !IsSameInstanceBatch(m_prototype, prototype)) {
         Flush();
     }
 
+    // 先頭の描画の見本を覚え、物体の行列・変形後の頂点・境界球を貯める。
     if (m_pending.empty()) {
         m_prototype = prototype;
     }
@@ -278,6 +311,8 @@ void InstanceBatcher::Add(const renderer::DrawCall& prototype, const PerObjectCB
 
 void InstanceBatcher::Flush()
 {
+    // 貯めた描画をまとめて出す。
+    // 試す順: (1) GPU カリング付き間接描画 (束が十分大きいとき) → (2) CPU で視錐台の外を省いた上での通常のインスタンス描画 → (3) 束ねる価値が無い・確保失敗なら 1 件ずつ描画。
     const cpu_trace::SourceScope traceSource(cpu_trace::Source::BATCH_FLUSH, "InstanceBatcher::Flush");
     if (m_pending.empty()) {
         return;
@@ -285,6 +320,7 @@ void InstanceBatcher::Flush()
 
     // 吐き出す前に空にするのは、確保に失敗した経路が SubmitOne を呼ぶため。
     // 残したままだと Flush が再入して同じ束を二重に描く。
+    // 貯めた内容を手元へ移す。
     std::vector<PerObjectCB> pending;
     pending.swap(m_pending);
     std::vector<math::Vector4> bounds;
@@ -293,9 +329,11 @@ void InstanceBatcher::Flush()
     vertices.swap(m_deformedVertices);
     const bool deformedBatch = m_prototype.deformationSource.IsValid();
 
+    // GPU カリングを使うか: 視錐台が渡され、視錐台カリングが有効で、描画モードが GPU 間接描画のとき。
     const bool gpuCulling = m_gpuFrustum && m_ctx.frustumCullingEnabled
         && (m_ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INDIRECT
             || m_ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INSTANCE_INDIRECT);
+    // (1a) 静的メッシュの束 (64 個以上): GPU で視錐台の外を省いて間接描画する。
     if (gpuCulling && !deformedBatch && pending.size() >= 64) {
         std::vector<GpuCullInstance> gpuInstances;
         gpuInstances.reserve(pending.size());
@@ -306,7 +344,7 @@ void InstanceBatcher::Flush()
         gpuCall.shader = m_instancedShader;
         BindObjectConstants(gpuCall, PerObjectCB{});
         if (m_ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitStatic(m_ctx.commands, m_ctx.info, m_ctx.resources, *m_gpuFrustum, gpuInstances, gpuCall)) {
-            // SubmitStatic already enqueued the draw; only publish candidate statistics here.
+            // SubmitStatic が描画を積み終えているので、ここでは統計 (描画数・三角形数) だけを加算する。
             if (m_shadow) {
                 ++m_ctx.statsShadowDrawCalls;
                 m_ctx.statsShadowTriangleCount += DrawCallTriangleCount(gpuCall);
@@ -318,6 +356,7 @@ void InstanceBatcher::Flush()
             return;
         }
     }
+    // (1b) 変形メッシュの束 (32 個以上): 変形後の頂点バッファがすべて使える状態なら、同様に GPU カリング付きで描く。
     if (gpuCulling && deformedBatch && pending.size() >= 32) {
         std::vector<GpuDeformedInstance> instances;
         instances.reserve(pending.size());
@@ -349,7 +388,8 @@ void InstanceBatcher::Flush()
             }
         }
     }
-    // Deferred candidates also include offscreen objects; failed and small GPU batches must cull on the CPU.
+    // (2) GPU カリングを使えなかった (失敗や小さな束) 場合は、CPU で境界球を視錐台と比べ、画面の外の物体を取り除く。
+    // 候補には画面の外の物体も含まれているので、このまま描くと無駄になる。
     if (gpuCulling) {
         size_t write = 0;
         for (size_t i = 0; i < pending.size(); ++i) {
@@ -367,6 +407,7 @@ void InstanceBatcher::Flush()
         }
     }
 
+    // 束ねて描けるか (3 個以上、変形メッシュなら全員の頂点バッファが使える状態) を調べ、行列を入れるバッファを借りる。
     renderer::ResourceHandle<renderer::StructuredBufferTag> instanceBuffer;
     const bool canUploadBatch = pending.size() >= kMinInstanceCount
         && (!deformedBatch || std::all_of(vertices.begin(), vertices.end(), [&](const auto handle) {
@@ -389,6 +430,8 @@ void InstanceBatcher::Flush()
         return;
     }
 
+    // 束ねて 1 回の描画命令にする。まず物体ごとの行列 (変形メッシュなら頂点番号も) を配列にして GPU バッファへ書き込み、
+    // シェーダーを束ね用に差し替える。
     renderer::DrawCall call = m_prototype;
     if (deformedBatch) {
         std::vector<DeformedInstanceData> instances;
@@ -410,12 +453,14 @@ void InstanceBatcher::Flush()
         m_ctx.resources.Update(instanceBuffer, instances.data(), instances.size() * sizeof(PerInstanceData));
         call.shader = m_instancedShader;
     }
+    // 行列のバッファとインスタンス数を設定する。
     call.instanceBuffer = instanceBuffer;
     call.instanceCount = static_cast<std::uint32_t>(pending.size());
     // b1 は PS の objectParams (LOD ディザ) のためだけに束縛する。world / worldInvTranspose の
     // 枠は変種 VS が読まない (読むと束の全員が同じ場所に描かれるので、絵で即座に分かる)。
     BindObjectConstants(call, PerObjectCB{});
 
+    // 描画命令を提出し、統計を加算する。インスタンス描画で減ったドローコール数 (束の数 - 1) も数える。
     m_ctx.commands.Submit(call, m_ctx.resources);
     if (m_shadow) {
         ++m_ctx.statsShadowDrawCalls;
@@ -433,6 +478,7 @@ void InstanceBatcher::Flush()
 
 void InstanceBatcher::SubmitOne(const renderer::DrawCall& call)
 {
+    // 束ねずに 1 つの描画を出す。影の描画か通常の描画かで、統計の数え方が違う。
     if (m_shadow) {
         SubmitCountedShadow(m_ctx, call);
     }
@@ -443,6 +489,8 @@ void InstanceBatcher::SubmitOne(const renderer::DrawCall& call)
 
 void InstanceBatcher::BindObjectConstants(renderer::DrawCall& call, const PerObjectCB& object)
 {
+    // 物体ごとの定数 (ワールド行列など) を定数バッファへ書き込み、描画命令の b1 スロットに結び付ける。
+
     // 同じ内容の載せ直しを飛ばす。同じ物体の submesh が連続する影の列で効く。
     if (!m_hasLastObject || std::memcmp(&m_lastObject, &object, sizeof(PerObjectCB)) != 0) {
         m_ctx.resources.Update(m_ctx.handles.objectCB, &object, sizeof(PerObjectCB));
@@ -454,6 +502,8 @@ void InstanceBatcher::BindObjectConstants(renderer::DrawCall& call, const PerObj
 
 void ReleaseInstanceBatchCaches(renderer::ResourceManager& resources)
 {
+    // インスタンス束ねが持つ GPU リソースを返す入口。
+
     // 終了処理など、持ち主を新しく作らずに返したい呼び出し側のための入口。Reset では持ち主のフックが返す。
     if (auto* gpu = resources.Lifetime().TryGetOwnedSystem<InstanceBatchGpu>()) {
         gpu->ReleaseResources(resources);

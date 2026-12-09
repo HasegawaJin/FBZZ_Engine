@@ -18,15 +18,18 @@ namespace fbzz::renderer {
 
 bool UsesGpuIndirectTerrain(const RenderPassContext& ctx)
 {
+    // 地形を、GPU が選んだ描画引数による間接描画で描くべきかを返す。視錐台カリングが有効で、CPU の遮蔽判定は使わず、描画モードが GPU 間接かメッシュシェーダーのときに真。
     return ctx.frustumCullingEnabled && !ctx.occlusionCullingEnabled
         && (ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INDIRECT
             || ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER);
 }
 
-/// @note The viewing camera controls LOD in color and shadow passes; only visibility uses the light frustum.
+/// @note LOD (遠いほど粗くする詳細度の段階) は色と影のどちらでも見ているカメラで決める。ライトの視錐台は可視判定にだけ使う。
 bool PrepareTerrainGpu(RenderPassContext& ctx, const RenderTerrainInput& input,
     const math::Frustum& frustum, GpuGeometryDispatch& output, bool selection, ComputeCall* deferred)
 {
+    // GPU に、地形の各区画 (パッチ) の LOD 選択と視錐台カリングを実行させる準備をする。結果は output に入り、後の間接描画が引数として使う。
+    // selection が真のときは選択マスク用で、LOD を最も細かいものに固定する。必要な GPU バッファやシェーダーがそろっていなければ偽を返す。
     if ((ctx.settings.geometryDrawMode != GeometryDrawMode::GPU_INDIRECT
         && ctx.settings.geometryDrawMode != GeometryDrawMode::MESH_SHADER) || !ctx.info.SupportsIndirectDraw()
         || input.patches.empty() || !ctx.resources.Get(input.gpuHeights)
@@ -34,12 +37,14 @@ bool PrepareTerrainGpu(RenderPassContext& ctx, const RenderTerrainInput& input,
         || (deferred ? !HasTerrainBuffer(ctx.resources, input.gpuIndices) : !ctx.resources.Get(input.gpuIndices))) {
         return false;
     }
+    // 色・GBuffer・影のすべてのシェーダーがそろってから LOD を選ぶ。一部だけ欠けた状態で選ぶと、選択結果が使われないまま無駄になるため。
     // All visible and shadow variants must be ready before selecting a GPU LOD for either pass.
     for (const auto variant : {TerrainShaderVariant::COLOR, TerrainShaderVariant::GBUFFER, TerrainShaderVariant::SHADOW}) {
         if (!ctx.resources.Get(TerrainGpuResources::GpuShader(ctx.resources, variant))) {
             return false;
         }
     }
+    // 視錐台の 6 平面とカメラ位置・射影の縮尺を、GPU の選択処理へ渡す形に詰める。縮尺は、画面上の大きさ (ピクセル) から LOD を決めるために使う。
     GpuGeometrySelectionView view;
     for (int i = 0; i < math::Frustum::PLANE_COUNT; ++i) {
         const auto& plane = frustum.GetPlane(i);
@@ -52,10 +57,11 @@ bool PrepareTerrainGpu(RenderPassContext& ctx, const RenderTerrainInput& input,
     view.projectionMetrics = {projectionScale, 16.0f, std::max(ctx.camera.m_near, 0.001f),
         GetProjectionModeTraits(ctx.camera.m_projection).shaderFlag};
     const auto& world = input.constants.worldMatrix;
-    // The Frobenius norm bounds stretch under nonuniform scale, negative scale and shear.
+    // ワールド行列の XZ 方向の成分のフロベニウスノルム (全要素の 2 乗和の平方根) を、伸び率の上限として使う。拡大が非均一・負の拡大・せん断でも、伸び率を小さく見積もらない。
     const float stretch = std::sqrt(world.m[0][0]*world.m[0][0] + world.m[0][2]*world.m[0][2]
         + world.m[1][0]*world.m[1][0] + world.m[1][2]*world.m[1][2]
         + world.m[2][0]*world.m[2][0] + world.m[2][2]*world.m[2][2]);
+    // 区画ごとに、GPU へ渡す候補 (境界の箱・使える LOD の数・LOD ごとのインデックス数と大きさ) を作る。
     std::vector<GpuGeometryCandidate> candidates;
     candidates.reserve(input.patches.size());
     static_assert(TERRAIN_LOD_STEPS.size() <= kGpuGeometryMaxLods);
@@ -65,6 +71,7 @@ bool PrepareTerrainGpu(RenderPassContext& ctx, const RenderTerrainInput& input,
         candidate.boundsMin = {bounds[0].x, bounds[0].y, bounds[0].z, 0};
         candidate.boundsMax = {bounds[1].x, bounds[1].y, bounds[1].z, 0};
         candidate.lodCount = 1;
+        // 選択マスク用でない通常の描画では、遠くの区画が粗い LOD も使えるようにする。ただし繊維 (草など) を載せる区画は、細かさを保つために粗い LOD を使わない。
         if (!selection && !terrain_lod_detail::PreserveFiberTerrainDetail(input, patch, ctx.camera.m_position)) {
             candidate.lodCount = static_cast<uint32_t>(TERRAIN_FAR_LOD_INDEX);
             if (input.farLodDistance > 0.0f && terrain_lod_detail::UseFarTerrainLOD(input, patch,
@@ -79,6 +86,7 @@ bool PrepareTerrainGpu(RenderPassContext& ctx, const RenderTerrainInput& input,
         }
         candidates.push_back(candidate);
     }
+    // 選択処理を実行する。deferred が渡されたときは、すぐ実行せずに、後で実行する呼び出しとして組み立てる。
     auto& service = TerrainGpuResources::Selection(ctx.resources);
     if (deferred) {
         return service.PrepareDispatch(ctx.commands, ctx.info, ctx.resources, view, candidates,
@@ -91,6 +99,7 @@ bool PrepareTerrainGpu(RenderPassContext& ctx, const RenderTerrainInput& input,
 void BindTerrainGpu(DrawCall& call, const RenderTerrainInput& input,
     const GpuGeometryDispatch& dispatch, size_t patchIndex, ResourceHandle<ShaderTag> shader)
 {
+    // GPU が決めた描画引数 (どの区画をどの LOD で何個描くか) を、地形の描画コールへ結び付ける。頂点は持たず、高さとパッチの情報を頂点シェーダーが読む。
     call.vertexBuffer = {};
     call.indexBuffer = input.gpuIndices;
     call.shader = shader;

@@ -8,6 +8,9 @@ namespace fbzz::renderer {
 
 void DX12StateTracker::Register(ID3D12Resource* resource, D3D12_RESOURCE_STATES initialState)
 {
+    // リソースを追跡対象に加え、現在の状態を記録する。
+    // D3D12 のリソースには「状態」(例: 書き込み先・シェーダーで読む) があり、用途を切り替えるたびにバリアを入れる必要がある。
+    // このクラスは各リソースの今の状態を覚えておき、必要なバリアだけを作る。
     if (resource) {
         m_states[resource] = initialState;
     }
@@ -15,6 +18,7 @@ void DX12StateTracker::Register(ID3D12Resource* resource, D3D12_RESOURCE_STATES 
 
 void DX12StateTracker::Remove(ID3D12Resource* resource)
 {
+    // リソースが解放されるときに追跡をやめる。
     m_states.erase(resource);
     // 未発行の遷移も破棄し、同じアドレスに再登録された資源へ適用しない。
     std::erase_if(m_pendingBarriers, [resource](const D3D12_RESOURCE_BARRIER& barrier) {
@@ -26,21 +30,28 @@ void DX12StateTracker::Remove(ID3D12Resource* resource)
 void DX12StateTracker::Transition(ID3D12GraphicsCommandList* commands, ID3D12Resource* resource,
                                   D3D12_RESOURCE_STATES requiredState)
 {
+    // リソースを requiredState へ切り替え、その場でバリアをコマンドリストへ発行する。
+    // 溜めずにすぐ切り替えたいとき用。
     if (!commands || !resource) {
         return;
     }
+    // まず必要なバリアを保留リストへ積み、直後にまとめて発行する。
     QueueTransition(resource, requiredState);
     FlushBarriers(commands);
 }
 
 void DX12StateTracker::QueueTransition(ID3D12Resource* resource, D3D12_RESOURCE_STATES requiredState)
 {
+    // リソースを requiredState へ切り替えるバリアを保留リストへ積む (まだ GPU へは出さない)。
+    // 複数の切り替えを溜めてから 1 回の ResourceBarrier で出すと GPU への命令が減る。
     if (!resource) {
         return;
     }
+    // 現在の状態を調べる。未登録なら COMMON (どの用途にも使える初期状態) とみなす。
     const auto found = m_states.find(resource);
     const D3D12_RESOURCE_STATES current = found != m_states.end()
         ? found->second : D3D12_RESOURCE_STATE_COMMON;
+    // すでに目的の状態ならバリアは要らない。
     if (current == requiredState) {
         return;
     }
@@ -64,6 +75,7 @@ void DX12StateTracker::QueueTransition(ID3D12Resource* resource, D3D12_RESOURCE_
         return;
     }
 
+    // 新しい遷移バリアを作る。ALL_SUBRESOURCES は、ミップや配列スライスを含む全部をまとめて切り替える指定。
     D3D12_RESOURCE_BARRIER barrier{};
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
     barrier.Transition.pResource = resource;
@@ -78,7 +90,11 @@ void DX12StateTracker::QueueTransition(ID3D12Resource* resource, D3D12_RESOURCE_
 
 void DX12StateTracker::QueueTransitionAllToCommon()
 {
+    // 追跡中のすべてのリソースを COMMON 状態へ戻すバリアを積む。
+    // 別のキュー (非同期コンピュートなど) へ資源を渡す前に使い、どちらのキューからも触れる状態にそろえる。
     // 先に既存の遷移を確定し、元から保留されていた資源の記録順を維持する。
+    // 保留中のバリアのうち、行き先が COMMON になるものを書き換え、不要になったもの (COMMON から COMMON) を取り除く。
+    // 残すものを配列の前へ詰めていく。
     size_t retained = 0;
     for (auto& barrier : m_pendingBarriers) {
         auto& transition = barrier.Transition;
@@ -94,6 +110,7 @@ void DX12StateTracker::QueueTransitionAllToCommon()
         m_pendingBarriers[retained++] = barrier;
     }
     m_pendingBarriers.resize(retained);
+    // 保留バリアに載っていなかったリソースも、COMMON でなければ COMMON へ戻すバリアを足す。
     for (auto& [resource, state] : m_states) {
         // AS storage must never leave AS state, including across the async-compute handoff.
         /// @see https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#acceleration-structure-memory-restrictions AS state restrictions
@@ -112,6 +129,9 @@ void DX12StateTracker::QueueTransitionAllToCommon()
 
 void DX12StateTracker::FlushBarriers(ID3D12GraphicsCommandList* commands)
 {
+    // 溜めたバリアを 1 回の ResourceBarrier でコマンドリストへ記録し、保留リストを空にする。
+    // バリアは GPU に「この資源の用途を切り替えるので、前の作業が終わってから次を始めて」と伝える命令。
+    // 描画や転送など、資源を使う命令の直前に呼ぶ。
     if (!commands || m_pendingBarriers.empty()) {
         return;
     }
@@ -121,6 +141,7 @@ void DX12StateTracker::FlushBarriers(ID3D12GraphicsCommandList* commands)
 
 void DX12StateTracker::Clear()
 {
+    // 追跡中の状態と保留バリアをすべて捨てる。
     m_states.clear();
     m_pendingBarriers.clear();
 }

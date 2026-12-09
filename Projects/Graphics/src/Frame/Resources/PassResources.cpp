@@ -2,6 +2,8 @@
 /// @brief   未申告アクセスの検出と報告。
 /// @author  Hasegawa Jin
 /// @date    2026-09-10
+/// @note PassResources は、描画パスがレンダーグラフのリソースを取り出す窓口。パスは Setup 時に「読む・書くリソース」を申告し (m_accesses)、
+/// @note 実際に取り出すときに申告と食い違っていれば警告する。申告が漏れるとレンダーグラフが依存を知らず、実行順が偶然に頼ってしまうため。
 #include <Graphics/Frame/Resources/PassResources.hpp>
 
 #include <Core/Logger/Logger.hpp>
@@ -22,15 +24,19 @@ namespace {
 /// @brief 未申告アクセスを «落ちる» 側に倒すか。環境変数 `FBZZ_RENDER_STRICT_DECLARATIONS`。
 /// @note 既定で落とさない理由: 申告漏れを見つけた時点で全部塞げているとは限らず、塞ぎ切る前に落とすとエディタが起動しなくなり直す作業自体ができない。
 /// @note 警告止まりにしない理由: 依存辺の無いパスは順序が偶然に依存する状態で、ログは流れて読まれなくなるため、塞ぎ終えた後に落ちる側へ倒せる口を用意する。
+
 bool StrictDeclarations()
 {
+    // 厳格モードかどうかを返す。初回に環境変数を読み、以降は結果を使い回す (static 初期化は 1 度だけ実行される)。
     static const bool strict = [] {
+        // Win32 API で環境変数を読む。値は短い ("0" / "1") ので 8 文字の入れ物で足りる。
         wchar_t     value[8]{};
         const DWORD length = GetEnvironmentVariableW(L"FBZZ_RENDER_STRICT_DECLARATIONS", value, 8);
+        // 設定されていて、先頭が '0' 以外なら有効。
         const bool  on     = (length > 0 && length < 8) && value[0] != L'0';
         if (on) {
-            FBZZ_LOG_WARN("PassResources: 未申告アクセスで停止します "
-                          "(切るには FBZZ_RENDER_STRICT_DECLARATIONS=0)");
+            FBZZ_LOG_WARN("PassResources: will stop on undeclared access "
+                          "(set FBZZ_RENDER_STRICT_DECLARATIONS=0 to turn this off)");
         }
         return on;
     }();
@@ -41,6 +47,7 @@ bool StrictDeclarations()
 
 bool PassResources::IsDeclared(std::string_view name) const
 {
+    // 名前のリソースを、このパスが申告済み (読む・書くのどちらかで) かを返す。
     for (const auto& access : m_accesses) {
         if (access.name == name) {
             return true;
@@ -51,7 +58,10 @@ bool PassResources::IsDeclared(std::string_view name) const
 
 bool PassResources::IsBlackboardDeclared(std::string_view keyName) const
 {
+    // ブラックボードのキー名を、このパスが申告済みかを返す。
+    // 申告は "bb:" を前置した名前で保存されているので、文字列を作らずに接頭辞とキー名を直接比べる (毎回の割り当てを避けるため)。
     for (const auto& access : m_accesses) {
+        // 長さが違えば一致しないので、安い比較で先に除外する。
         if (access.name.size() != BLACKBOARD_RESOURCE_PREFIX.size() + keyName.size()) {
             continue;
         }
@@ -65,6 +75,7 @@ bool PassResources::IsBlackboardDeclared(std::string_view keyName) const
 
 void PassResources::WarnIfUndeclaredBlackboard(std::string_view keyName) const
 {
+    // ブラックボードの値を取り出すときに呼ばれ、申告漏れなら警告する。
     if (IsBlackboardDeclared(keyName)) {
         return;
     }
@@ -73,6 +84,8 @@ void PassResources::WarnIfUndeclaredBlackboard(std::string_view keyName) const
 
 RenderBlackboard& PassResources::OutsideGraphBlackboard()
 {
+    // レンダーグラフの外 (反射プローブの撮影など) で使うブラックボードの代わりの入れ物を返す。
+
     // 使い捨ての領域。グラフの外ではパス間の連絡が無いので、値は保証しない。
     static thread_local RenderBlackboard scratch;
     return scratch;
@@ -80,6 +93,9 @@ RenderBlackboard& PassResources::OutsideGraphBlackboard()
 
 void PassResources::WarnIfUndeclared(std::string_view name) const
 {
+    // パスがリソースを取り出すたびに呼ばれ、申告していないリソースなら警告 (厳格モードなら停止) する。
+
+    // 申告済みなら問題なし。
     if (IsDeclared(name)) {
         return;
     }
@@ -89,28 +105,32 @@ void PassResources::WarnIfUndeclared(std::string_view name) const
         return;
     }
 
+    // printf 系の %.*s に渡すため、文字列の長さを int にしておく (string_view は終端文字がないので長さ指定が必要)。
     const int passLen = static_cast<int>(m_passName.size());
     const int nameLen = static_cast<int>(name.size());
 
+    // 厳格モード: エラーを出し、assert で止めて開発者にすぐ気づかせる。
     if (StrictDeclarations()) {
-        FBZZ_LOG_ERROR("PassResources: pass \"%.*s\" が申告していない \"%.*s\" を引きました。"
-                       "Setup へ Read/Write を足すこと",
+        FBZZ_LOG_ERROR("PassResources: pass \"%.*s\" fetched \"%.*s\" without declaring it. "
+                       "Add Read/Write to Setup.",
                        passLen, m_passName.data(), nameLen, name.data());
         assert(false && "undeclared render resource access (FBZZ_RENDER_STRICT_DECLARATIONS)");
         return;
     }
 
     // 同じ組み合わせで毎フレーム出すとログが読めなくなるので 1 回だけ。static は診断の «もう言ったか» だけを持ち、GPU の状態は持たない。
+    // 通常モード: 同じ「パス → リソース」の組は 1 回だけ警告する。
     static std::unordered_set<std::string> reported;
     std::string key(m_passName);
     key += " -> ";
     key += name;
+    // insert の second は「新規に入ったか」。すでに報告済みなら何もしない。
     if (!reported.insert(key).second) {
         return;
     }
 
-    FBZZ_LOG_WARN("PassResources: pass \"%.*s\" が申告していない \"%.*s\" を引きました。"
-                  "Setup へ Read/Write を足すこと (依存辺が張られず、順序が偶然に依存します)",
+    FBZZ_LOG_WARN("PassResources: pass \"%.*s\" fetched \"%.*s\" without declaring it. "
+                  "Add Read/Write to Setup (no dependency edge is created, so the order depends on chance).",
                   passLen, m_passName.data(), nameLen, name.data());
 }
 

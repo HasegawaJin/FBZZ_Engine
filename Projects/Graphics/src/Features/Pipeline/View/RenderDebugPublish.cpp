@@ -18,8 +18,12 @@ namespace fbzz::renderer {
 void PublishRenderDebugView(const RenderPassContext& context, const IGpuProfiler& profiler,
     const RenderViewResources& view, bool graphExecuted)
 {
+    // このビューの描画結果の統計 (パスごとの時間・描画数・カリング数など) をまとめて、デバッグ表示 (オーバーレイ) へ渡す。
+    // 画面にどう効くか: 開発中にフレームの負荷や、どのパスに時間がかかっているかを画面上で見られる。ゲームの絵には影響しない。
+    // 呼ばれる時期: ビューの描画が終わった後、1 ビューにつき 1 回。graphExecuted は描画グラフが実際に実行されたかどうか。
     const auto& pipeline = view.pipeline;
     FBZZ_PROFILE_SCOPE("RenderSystem::DebugSnapshot");
+    // スナップショット (ある瞬間の状態の写し) を作り、描画先テクスチャ・画面サイズ・描画計画の説明を入れる。
     RenderDebugOverlay::Snapshot dbgSnap;
     dbgSnap.hdrRT           = view.hdr;
     dbgSnap.ldrRT           = view.ldr;
@@ -29,13 +33,16 @@ void PublishRenderDebugView(const RenderPassContext& context, const IGpuProfiler
     dbgSnap.width           = view.width;
     dbgSnap.height          = view.height;
     dbgSnap.planDescription = pipeline.LastPlanDescription();
+    // CPU 側のパスごとの所要時間 (ミリ秒) を詰める。
     for (const auto& profile : pipeline.LastReport().profiles) {
         dbgSnap.passTimings.push_back({ profile.name, profile.cpuMilliseconds });
     }
 
     // 遅延値は出自を保持し、別ビュー・旧 Plan・再生成前の資源へ帰属させない。
+    // GPU の計測は数フレーム遅れて届くため、どのビュー・どの世代の計測かを一緒に持たせ、別のビューの値と混ざらないようにする。
     dbgSnap.gpuCurrentView = graphExecuted ? pipeline.LastGpuProfilerView() : GpuProfilerViewMetadata{};
     dbgSnap.gpuProfiler = profiler.GpuProfGetSnapshot();
+    // 取得できなかった値・異常な値 (非数や負の値)・別のフレームやデバイス世代の値・別のビューの値を取り除く。
     std::erase_if(dbgSnap.gpuProfiler.passes, [&](const auto& gp) {
         return !gp.available || !std::isfinite(gp.gpuMs) || gp.gpuMs < 0.0
             || gp.physicalFrameSerial != dbgSnap.gpuProfiler.physicalFrameSerial
@@ -47,6 +54,7 @@ void PublishRenderDebugView(const RenderPassContext& context, const IGpuProfiler
         dbgSnap.gpuPassTimings.push_back({ gp.name, gp.gpuMs });
     }
 
+    // 描画統計: オブジェクト数、カリング (見えないものを描かない処理) で除いた数、描画命令の数、頂点数・三角形数、スキニング (骨でメッシュを変形する処理) や影、インスタンシング (同じ物をまとめて描く) の統計をコピーする。
     dbgSnap.renderStats.totalObjects    = context.statsTotalObjects;
     dbgSnap.renderStats.frustumCulled   = context.statsFrustumCulled;
     dbgSnap.renderStats.occlusionCulled = context.statsOcclusionCulled;
@@ -75,6 +83,7 @@ void PublishRenderDebugView(const RenderPassContext& context, const IGpuProfiler
     dbgSnap.renderStats.instancedBatches    = context.statsInstancedBatches;
     dbgSnap.renderStats.instancedDrawsSaved = context.statsInstancedDrawsSaved;
 
+    // 完成したスナップショットを、デバッグ表示へ渡す。パスビューアが有効かどうかも伝える。
     RenderDebugOverlay::UpdateSnapshot(dbgSnap, context.settings.passViewerEnabled);
 }
 

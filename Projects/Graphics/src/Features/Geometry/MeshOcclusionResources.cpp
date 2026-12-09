@@ -9,11 +9,13 @@
 namespace fbzz::renderer {
 void MeshOcclusionResources::CreateResources(ResourceManager& /*resources*/)
 {
+    // 遮蔽判定用の資源は使う直前に作るので、ここでは何もしない。
     // 遮蔽用のシェーダー・定数バッファは、使う直前に作る。ここでは何もしない。
 }
 
 void MeshOcclusionResources::ReleaseResources(ResourceManager& resources)
 {
+    // 遮蔽判定で使ったシェーダー・定数バッファ・動的バッファのプールを手放す。
     // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
     opaqueOccluderDepthShader = {};
     ReleaseHandle(resources, opaqueOccluderMaterialCB);

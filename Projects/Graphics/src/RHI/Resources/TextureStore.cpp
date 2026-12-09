@@ -23,6 +23,7 @@ namespace fbzz::renderer {
 
 namespace {
 /// @note Windows の '\\' とアセット記述で使う '/' を同一キーにし、同じ実ファイルの二重キャッシュを防ぐ。
+// パスから、テクスチャのキャッシュ用のキー (元画像を一意に表す文字列) を作る。区切りは "/" にそろえる。
 std::string TextureSourceKey(std::string_view path)
 {
     // Sprite参照はGPU上では親Textureを共有する。サブアセット名をキャッシュキーへ
@@ -32,7 +33,8 @@ std::string TextureSourceKey(std::string_view path)
     return key;
 }
 
-/// @note Source resolver へ渡す表記は従来のまま保ち、検索 identity の casefold と区別する。
+/// @note ソースの解決処理へ渡す表記は従来のまま保ち、検索用の識別子 (大文字小文字を畳んだもの) とは区別する。
+// キャッシュの検索キーを作る。Windows では大文字小文字を同一視するため小文字にそろえ、法線の緑反転を使うものは別の画像として区別する。
 std::string TextureCacheKey(std::string_view path, bool flipGreen = false)
 {
     std::string key = TextureSourceKey(path);
@@ -52,11 +54,13 @@ std::string TextureCacheKey(std::string_view path, bool flipGreen = false)
 }
 } // namespace
 
+// テクスチャを作る窓口を、リソース管理に結び付ける。
 TextureStore::TextureStore(ResourceManager& manager)
     : m_registry(manager)
 {
 }
 
+// テクスチャのメモリ使用量の見積もり (幅 x 高さ x 奥行き x 1 画素のバイト数)。ミップ分は含まない簡易値で、診断用。
 std::size_t TextureStore::EstimateBytes(const ITexture& texture, std::size_t bytesPerTexel)
 {
     return static_cast<std::size_t>(texture.GetWidth())
@@ -65,16 +69,21 @@ std::size_t TextureStore::EstimateBytes(const ITexture& texture, std::size_t byt
          * bytesPerTexel;
 }
 
+// テクスチャファイルを読み込む。同じファイルは 1 度だけ読み、以降は同じハンドルを返す。
+// 「固定」して読むので、非同期ストリーミング側の都合で破棄されない。flipGreen は法線マップの緑チャンネル反転。
 ResourceHandle<TextureTag> TextureStore::Load(std::string_view path, bool flipGreen)
 {
     return LoadThroughCache(path, true, flipGreen);
 }
 
+// Load と同じだが、固定しない。ストリーミングが不要と判断したときに破棄してよい。
 ResourceHandle<TextureTag> TextureStore::LoadUnpinned(std::string_view path, bool flipGreen)
 {
     return LoadThroughCache(path, false, flipGreen);
 }
 
+// キャッシュを通してテクスチャを読み込む共通処理。キャッシュにあればそれを返し、なければファイルを読んで登録する。
+// 読み込み時間の統計 (試行・成功・失敗回数と所要時間) も、同期読み込みの分だけ記録する。
 ResourceHandle<TextureTag> TextureStore::LoadThroughCache(std::string_view path, bool pin,
                                                              bool flipGreen)
 {
@@ -89,6 +98,7 @@ ResourceHandle<TextureTag> TextureStore::LoadThroughCache(std::string_view path,
         return it->second;
     }
 
+    // 所要時間の計測を始める。結果は成功・失敗のどちらでも記録する。
     const auto loadBegin = std::chrono::steady_clock::now();
     const auto recordSynchronousLoad = [&](bool succeeded) {
         const double elapsedMs = std::chrono::duration<double, std::milli>(
@@ -109,6 +119,7 @@ ResourceHandle<TextureTag> TextureStore::LoadThroughCache(std::string_view path,
     // `.meta` サイドカー表記と生画像パスを同じ公開 API で扱う (ResolveTextureSource が
     // 元画像へ解決)。.mat/Scene は Assets/ 起点の相対パスを保存するがテクスチャ実装は
     // 実ファイルパスを要求するため、AssetManager と同じ解決規則を通して cwd 依存をなくす。
+    // 実際に読むファイルのパスを決める。
     std::string sourcePath;
     if (!ResolveTextureSource(ResolveAssetPath(sourceKey), sourcePath)) {
         recordSynchronousLoad(false);
@@ -122,6 +133,7 @@ ResourceHandle<TextureTag> TextureStore::LoadThroughCache(std::string_view path,
         return ResourceHandle<TextureTag>::Null();
     }
 
+    // 読み込めたので、メモリ使用量を見積もってプールへ登録し、キャッシュに記録する。
     const std::size_t textureBytes = EstimateBytes(*texture);
     ResourceHandle<TextureTag> handle =
         m_registry.m_textures.Insert(std::move(texture), textureBytes, "Texture", __FILE__, __LINE__);
@@ -130,6 +142,8 @@ ResourceHandle<TextureTag> TextureStore::LoadThroughCache(std::string_view path,
     return handle;
 }
 
+// 読み込み済みのテクスチャを、ファイルの最新の内容で作り直す (ホットリロード)。ハンドルは変えず、中身だけ差し替える。
+// 未読み込みなら通常の読み込み、失敗なら古い内容のまま。
 ResourceHandle<TextureTag> TextureStore::Reload(std::string_view path, bool flipGreen)
 {
     const std::string key = TextureCacheKey(path, flipGreen);
@@ -157,6 +171,7 @@ ResourceHandle<TextureTag> TextureStore::Reload(std::string_view path, bool flip
     return it->second;
 }
 
+// 指定パス (ファイル、またはフォルダー以下すべて) のキャッシュを破棄して、その数を返す。アセットが削除・移動されたときに呼ばれる。
 std::size_t TextureStore::Evict(std::string_view path)
 {
     const std::string key = TextureCacheKey(path);
@@ -179,6 +194,7 @@ std::size_t TextureStore::Evict(std::string_view path)
     return evicted;
 }
 
+// キャッシュにあるテクスチャのハンドルを返す。無ければ null ハンドル。読み込みはしない。
 ResourceHandle<TextureTag> TextureStore::FindCached(std::string_view path,
                                                                bool flipGreen) const
 {
@@ -186,6 +202,8 @@ ResourceHandle<TextureTag> TextureStore::FindCached(std::string_view path,
     return it != m_entries.end() ? it->second : ResourceHandle<TextureTag>::Null();
 }
 
+// ストリーミング (非同期読み込み) で作ったテクスチャを、キャッシュへ公開する。
+// すでに同期読み込みで同じ画像が配られていれば、そちらを正として、今回のものは解放する。
 ResourceHandle<TextureTag> TextureStore::Publish(std::string_view path,
                                                             ResourceHandle<TextureTag> uploaded,
                                                             bool flipGreen)
@@ -206,6 +224,7 @@ ResourceHandle<TextureTag> TextureStore::Publish(std::string_view path,
     return uploaded;
 }
 
+// ストリーミングで作ったテクスチャをキャッシュから外す。固定されているものは外さず false を返す。
 bool TextureStore::EvictStreamed(std::string_view path, bool flipGreen)
 {
     const std::string key = TextureCacheKey(path, flipGreen);
@@ -221,6 +240,7 @@ bool TextureStore::EvictStreamed(std::string_view path, bool flipGreen)
     return true;
 }
 
+// パスのキャッシュと固定の記録をすべて消す。リソースの一括解放の前に呼ぶ。
 void TextureStore::ClearPathCache()
 {
     m_entries.clear();
@@ -228,12 +248,15 @@ void TextureStore::ClearPathCache()
 }
 
 /// @brief 法線の G 反転は元画像を変更せず、全ミップへ同じ変換を適用する。
+// 画像ファイルから、GPU のテクスチャの実体を作る。
+// 特別な処理 (ミップの自動生成・緑反転) が要らなければ描画 API に読ませ、要るなら CPU で展開して加工してから渡す。
 std::unique_ptr<ITexture> TextureStore::CreateForPath(const std::string& sourcePath,
                                                                  bool flipGreen)
 {
     if (!flipGreen && !SupportsAutomaticTextureMips(sourcePath)) {
         return m_registry.m_renderer.CreateNativeTexture(sourcePath);
     }
+    // CPU で画像を展開し、必要ならミップを生成する。失敗したら理由をログに出す。
     DecodedTextureRGBA8 decoded;
     std::string error;
     if (!DecodeTextureFileRGBA8(sourcePath, decoded, &error)
@@ -244,6 +267,7 @@ std::unique_ptr<ITexture> TextureStore::CreateForPath(const std::string& sourceP
     if (flipGreen) {
         FlipTextureGreen(decoded);
     }
+    // 展開した各ミップを、描画 API へ渡す形に直して、テクスチャを作る。
     std::vector<TextureMipData> mips;
     if (!decoded.ToMipData(mips)) {
         return nullptr;
@@ -251,6 +275,7 @@ std::unique_ptr<ITexture> TextureStore::CreateForPath(const std::string& sourceP
     return m_registry.m_renderer.CreateNativeTextureFromDataMips(mips.data(), static_cast<uint32_t>(mips.size()));
 }
 
+// RGBA8 (1 画素 4 バイト) の画素データから、テクスチャを作る。
 ResourceHandle<TextureTag> TextureStore::Create(const uint8_t* rgba, uint32_t width, uint32_t height,
                                                           Where where)
 {
@@ -265,25 +290,28 @@ ResourceHandle<TextureTag> TextureStore::Create(const uint8_t* rgba, uint32_t wi
     return m_registry.m_textures.Insert(std::move(texture), bytes, "TextureFromData", where.file_name(), static_cast<int>(where.line()));
 }
 
+// あらかじめ用意したミップの並びから、テクスチャを作る。
 ResourceHandle<TextureTag> TextureStore::CreateWithMips(
     const TextureMipData* mips, uint32_t mipCount, Where where)
 {
     auto texture = m_registry.m_renderer.CreateNativeTextureFromDataMips(mips, mipCount);
     if (!texture) {
-        FBZZ_LOG_ERROR("TextureStore::CreateWithMips failed (%u 段)", mipCount);
+        FBZZ_LOG_ERROR("TextureStore::CreateWithMips failed (%u levels)", mipCount);
         return ResourceHandle<TextureTag>::Null();
     }
     const std::size_t bytes = EstimateBytes(*texture);
     return m_registry.m_textures.Insert(std::move(texture), bytes, "TextureFromDataMips", where.file_name(), static_cast<int>(where.line()));
 }
 
+// 非同期アップロードを開始する。テクスチャの実体はすぐ作られるが、中身の転送は GPU 側で進む。
+// outUploadToken に「転送の完了を問い合わせる番号」を返す。
 ResourceHandle<TextureTag> TextureStore::BeginUpload(
     const TextureMipData* mips, uint32_t mipCount, uint64_t& outUploadToken, Where where)
 {
     outUploadToken = 0;
     auto texture = m_registry.m_renderer.CreateNativeTextureFromDataMipsAsync(mips, mipCount, outUploadToken);
     if (!texture) {
-        FBZZ_LOG_ERROR("TextureStore::BeginUpload failed (%u 段)", mipCount);
+        FBZZ_LOG_ERROR("TextureStore::BeginUpload failed (%u levels)", mipCount);
         outUploadToken = 0;
         return ResourceHandle<TextureTag>::Null();
     }
@@ -291,16 +319,20 @@ ResourceHandle<TextureTag> TextureStore::BeginUpload(
     return m_registry.m_textures.Insert(std::move(texture), bytes, "TextureStreamed", where.file_name(), static_cast<int>(where.line()));
 }
 
+// 転送が完了したかを返す。
 bool TextureStore::IsUploadComplete(uint64_t uploadToken) const
 {
     return GetUploadStatus(uploadToken) == UploadStatus::COMPLETE;
 }
 
+// 転送の状況を返す。番号 0 (転送なし) は完了扱い。
 UploadStatus TextureStore::GetUploadStatus(uint64_t uploadToken) const
 {
     return uploadToken == 0 ? UploadStatus::COMPLETE : m_registry.m_renderer.GetUploadStatus(uploadToken);
 }
 
+// target のテクスチャの中身を、uploaded の中身で入れ替える。ストリーミングで高解像度版が届いたとき、使っている側のハンドルを変えずに差し替える。
+// uploaded のハンドルはこの処理で消費される。
 bool TextureStore::ReplaceContents(ResourceHandle<TextureTag> target, ResourceHandle<TextureTag> uploaded)
 {
     if (target == uploaded || m_registry.Get(target) == nullptr || m_registry.Get(uploaded) == nullptr) {
@@ -318,6 +350,7 @@ bool TextureStore::ReplaceContents(ResourceHandle<TextureTag> target, ResourceHa
     return true;
 }
 
+// 3D テクスチャ (幅 x 高さ x 奥行きの画素の並び。体積データ用) を作る。
 ResourceHandle<TextureTag> TextureStore::Create3D(
     const uint8_t* rgba, uint32_t width, uint32_t height, uint32_t depth, Where where)
 {
@@ -330,6 +363,7 @@ ResourceHandle<TextureTag> TextureStore::Create3D(
     return m_registry.m_textures.Insert(std::move(texture), bytes, "Texture3DFromData", where.file_name(), static_cast<int>(where.line()));
 }
 
+// 他の場所で作られたテクスチャの実体を、管理下に引き取って登録する。登録の前に、GPU が使用中の処理が終わるのを待つ。
 ResourceHandle<TextureTag> TextureStore::Register(std::unique_ptr<ITexture> texture, Where where)
 {
     m_registry.m_renderer.WaitForCpuFrame();
@@ -340,6 +374,8 @@ ResourceHandle<TextureTag> TextureStore::Register(std::unique_ptr<ITexture> text
     return m_registry.m_textures.Insert(std::move(texture), bytes, "AdoptedTexture", where.file_name(), static_cast<int>(where.line()));
 }
 
+// 空のライティング (環境光) 用のキューブテクスチャを登録する。通常のテクスチャと区別するため、ハンドルの id に専用のビットを立てる。
+// キューブは 6 面あるので、メモリ使用量は 1 面の 6 倍で見積もる。
 ResourceHandle<TextureTag> TextureStore::RegisterSkyLighting(std::unique_ptr<ITexture> texture, Where where)
 {
     assert(m_registry.m_renderer.IsRenderThread());
@@ -355,6 +391,7 @@ ResourceHandle<TextureTag> TextureStore::RegisterSkyLighting(std::unique_ptr<ITe
     return handle;
 }
 
+// テクスチャのメモリ使用量の見積もりを返す。空のライティング用は 6 面ぶん。
 std::size_t TextureStore::GetBytes(ResourceHandle<TextureTag> handle) const
 {
     if ((handle.id & SKY_LIGHTING_TEXTURE_BIT) != 0) {
@@ -367,6 +404,8 @@ std::size_t TextureStore::GetBytes(ResourceHandle<TextureTag> handle) const
     return texture ? EstimateBytes(*texture) : 0;
 }
 
+// 1x1 の白いテクスチャを返す。テクスチャ未指定のマテリアルが、掛け算しても色を変えない「何も無い」代わりに使う。
+// リセットで無効になっていたら、作り直す。
 ResourceHandle<TextureTag> TextureStore::GetWhite()
 {
     // Reset() はスロットの世代を進めるため、控えたハンドルの生死で作り直しを判断する。

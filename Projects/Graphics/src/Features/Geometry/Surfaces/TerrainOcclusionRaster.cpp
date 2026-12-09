@@ -30,6 +30,10 @@ bool RasterTerrainKernel(RenderPassContext& ctx, const RenderTerrainPatch& patch
     std::span<const uint16_t> indices, const math::Matrix4& view, const math::Matrix4& projection,
     const math::Matrix4& inverseView)
 {
+    // 区画が規則正しい格子 (列と行) で、LOD0 のインデックス数が格子と一致するかを確かめる。高さの数も格子と一致する必要がある。
+    // 地形の区画 (パッチ) を、CPU の遮蔽用の深度画像へ「大きな 1 枚の四角形」として書き込む。成功したら真を返す。
+    // 区画の三角形をすべて書くより速く済むが、地形の継ぎ目に隙間が出る恐れがあるので、画面に投影した区画の内側に収まる矩形だけを、全体より遠い深度で書く。
+    // そのため、隠れていない物を隠してしまう (遮蔽漏れ) ことは起きない。穴のない、すべて正面を向く区画にだけ使える。
     const auto& grid = patch.gpuPatch;
     if (grid.columns < 2 || grid.rows < 2 || patch.indexCountLOD[0] != (grid.columns - 1) * (grid.rows - 1) * 6u) {
         return false;
@@ -41,16 +45,19 @@ bool RasterTerrainKernel(RenderPassContext& ctx, const RenderTerrainPatch& patch
     if (!HasFullTerrainTopology(*patch.occlusion, grid, indices)) {
         return false;
     }
+    // 画面 (深度画像) 上の 1 点。誤差を減らすために double で持つ。
     struct Point {
         double x, y;
     };
     // CPU 作業領域は容量だけを再利用し、ビューや LOD の投影結果は毎回捨てる。
+    // 作業用の配列。スレッドごとに持ち、容量だけを使い回す (毎回メモリを確保し直さない)。中身は毎回捨てる。
     thread_local std::vector<Point> points;
     thread_local std::vector<uint8_t> projected;
     points.resize(heights.size());
     projected.assign(heights.size(), 0);
     float farthest = 0;
     const auto worldView = view * world;
+    // 格子の点 i を、ワールド空間→ビュー空間→クリップ空間へ変換し、深度画像上の位置へ投影する。カメラの手前側や後ろ側にある点は、投影できないので失敗にする。
     const auto project = [&](size_t i) {
         if (i >= heights.size()) {
             return false;
@@ -73,18 +80,21 @@ bool RasterTerrainKernel(RenderPassContext& ctx, const RenderTerrainPatch& patch
         projected[i] = 1;
         return true;
     };
+    // 辺 ab に対する点 p の位置を表す値 (外積)。符号で、辺の左右のどちら側かが分かる。三角形の面積の符号にも使う。
     const auto edge = [](const Point& a, const Point& b, const Point& p) {
         return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
     };
     if (indices.empty() || indices.size() % 3) {
         return false;
     }
+    // 区画の三角形がすべて、画面上で同じ向き (正面向き) であることを確かめる。裏向きや潰れた三角形があれば、安全のために使わない。
     for (size_t i = 0; i < indices.size(); i += 3) {
         if (!project(indices[i]) || !project(indices[i + 1]) || !project(indices[i + 2])
             || edge(points[indices[i]], points[indices[i + 1]], points[indices[i + 2]]) <= 1.0e-8) {
             return false;
         }
     }
+    // 格子の外周の点を、一周する順に並べる。
     thread_local std::vector<uint32_t> boundary;
     boundary.clear();
     for (uint32_t z = 0; z < grid.rows; ++z) {
@@ -99,6 +109,7 @@ bool RasterTerrainKernel(RenderPassContext& ctx, const RenderTerrainPatch& patch
     for (uint32_t x = grid.columns - 1; x > 1; --x) {
         boundary.push_back(x - 1);
     }
+    // 画面全体の矩形から出発し、外周の各辺で順に切り取っていくと、区画の内側の凸な多角形が残る。切り取る線は、辺の長さの 1% だけ内側へずらし、境界ぎりぎりの未被覆セルを避ける。
     thread_local std::vector<Point> polygon, clipped;
     polygon = {{0,0},{double(OcclusionCuller::kWidth),0},
         {double(OcclusionCuller::kWidth),double(OcclusionCuller::kHeight)},{0,double(OcclusionCuller::kHeight)}};
@@ -125,6 +136,7 @@ bool RasterTerrainKernel(RenderPassContext& ctx, const RenderTerrainPatch& patch
             return false;
         }
     }
+    // 残った多角形の重心と外接矩形を求め、その中心を保ったまま多角形に収まる最大の矩形の大きさ (scale) を、各辺との距離から求める。
     Point center{};
     double minX = polygon[0].x, maxX = minX, minY = polygon[0].y, maxY = minY;
     for (const auto& p : polygon) {
@@ -145,13 +157,16 @@ bool RasterTerrainKernel(RenderPassContext& ctx, const RenderTerrainPatch& patch
             scale = std::min(scale, std::max(0.0, edge(a, b, center) / reach));
         }
     }
+    // 矩形を少し (2%) 小さくして、境界との誤差を避ける。小さすぎる (1 セル未満) 矩形は使わない。
     halfX *= scale * 0.98;
     halfY *= scale * 0.98;
     if (halfX < 1 || halfY < 1) {
         return false;
     }
+    // 矩形を置く深度。区画のどの点よりも遠くにして、手前の面を隠さないようにする。0.05 と距離の 1/100000 は、数値誤差の余裕。
     const double planeZ = farthest + 0.05 + farthest * 0.00001;
     const double planeW = projection.m[3][2] * planeZ + projection.m[3][3];
+    // 深度画像上の点を、決めた深度の平面上のワールド座標へ戻す。
     const auto unproject = [&](double x, double y) {
         // far の NDC 深度を逆投影すると精度を失うため、既知の view-Z の平面を直接解く。
         const double px = ((x * 2 / OcclusionCuller::kWidth - 1) * planeW
@@ -161,6 +176,7 @@ bool RasterTerrainKernel(RenderPassContext& ctx, const RenderTerrainPatch& patch
         const auto p = inverseView * math::Vector4{float(px), float(py), float(planeZ), 1};
         return math::Vector3{p.x, p.y, p.z};
     };
+    // 求めた矩形の 4 隅をワールド座標へ戻し、遮蔽器へ四角形として書き込む。
     ctx.occlusionCuller->RasterQuad(unproject(center.x - halfX, center.y + halfY), unproject(center.x - halfX, center.y - halfY),
         unproject(center.x + halfX, center.y - halfY), unproject(center.x + halfX, center.y + halfY));
     return true;
@@ -169,13 +185,16 @@ bool RasterTerrainKernel(RenderPassContext& ctx, const RenderTerrainPatch& patch
 
 void RasterTerrainOccluders(RenderPassContext& ctx)
 {
+    // 地形を、CPU の遮蔽用の深度画像へ書き込む。後でメッシュが手前の地形に隠れているかの判定に使われる。ビューの準備 (PrepareViewOcclusion) の中で呼ばれる。
     if (!ctx.renderInputs || !ctx.occlusionCuller || !ctx.occlusionCullingEnabled || ctx.settings.IsWireframe()) {
         return;
     }
     FBZZ_PROFILE_SCOPE("ViewOcclusion::Terrain");
+    // 高さの場 (HeightField) として一括で書き込めたら、ここで終わる。書けない場合は、区画ごとの方式へ進む。
     if (RasterTerrainHeightField(ctx)) {
         return;
     }
+    // 区画ごとに、描く LOD と、その元の地形を記録する。LOD ごとの配列へ分けて入れる。
     struct Candidate {
         const RenderTerrainInput* input; ///< 候補のパッチを持つ地形。
         const RenderTerrainPatch* patch; ///< 候補のパッチ。
@@ -187,6 +206,7 @@ void RasterTerrainOccluders(RenderPassContext& ctx)
             continue;
         }
         const auto& world = input.constants.worldMatrix;
+        // 地形のワールド行列が、平行移動・回転・拡大だけで、数値が有限であるものだけを扱う。
         bool affine = world.m[3][0] == 0 && world.m[3][1] == 0 && world.m[3][2] == 0 && world.m[3][3] == 1;
         for (int row = 0; row < 4; ++row) {
             for (int col = 0; col < 4; ++col) {
@@ -202,21 +222,25 @@ void RasterTerrainOccluders(RenderPassContext& ctx)
                     world, patch.aabbMin, patch.aabbMax))) {
                 continue;
             }
+            // 視錐台の外の区画や、遮蔽に使えない区画を除き、カメラの距離から LOD を選ぶ。
             const int lod = terrain_lod_detail::SelectTerrainLOD(input, patch, ctx.camera.m_position);
             const auto& indices = patch.occlusion->indices[lod];
             const auto& grid = patch.gpuPatch;
             // 実際に描画する LOD の GPU バッファと CPU 側の三角形が揃う場合だけ遮蔽に使う。
+            // 実際に描画する LOD の GPU バッファと、CPU 側の三角形 (遮蔽用) が、一致するときだけ候補にする。一致しないと、実際の描画と深度がずれる。
             const bool drawableLod = HasTerrainBuffer(ctx.resources, patch.indexBufferLOD[lod])
                 && !indices.empty() && indices.size() % 3 == 0 && indices.size() == patch.indexCountLOD[lod];
             if (!drawableLod) {
                 continue;
             }
+            // 高さの格子が完全で、1 セルの大きさが有効かを確かめる。
             const bool completeHeightGrid = grid.columns != 0 && grid.rows != 0
                 && uint64_t(grid.columns) * grid.rows == patch.occlusion->heights.size();
             if (!completeHeightGrid || !std::isfinite(grid.cellSize) || grid.cellSize <= 0) {
                 continue;
             }
 
+            // 格子の端のセル番号を原点に足しても、整数が桁あふれしないことを確かめる。
             // 行列の端のセル番号を原点へ加えてもオーバーフローしないことを確認する。
             if (grid.originX > UINT32_MAX - (grid.columns - 1) || grid.originZ > UINT32_MAX - (grid.rows - 1)) {
                 continue;
@@ -225,8 +249,9 @@ void RasterTerrainOccluders(RenderPassContext& ctx)
         }
     }
     // 遠方の粗い実形状を先に処理する。予算超過は遮蔽不足になるだけで可視物を消さない。
-    // Fixed LOD buckets retain insertion order within each priority.
+    // 書き込む三角形の上限。遠くて粗い LOD の物から先に書き、上限に達したら打ち切る。足りなくなるのは遮蔽が弱くなるだけで、見える物を消すことはない。
     size_t triangleBudget = 100000;
+    // カメラの行列を用意する。続いて、候補を順に、まず矩形 1 枚で書く方式 (RasterTerrainKernel) を試し、使えなければ三角形を 1 つずつ書く。
     const auto view = ctx.camera.GetViewMatrix();
     const auto projection = MakeJitteredProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     const auto inverseView = math::Matrix4::Inverse(view);
@@ -248,11 +273,13 @@ void RasterTerrainOccluders(RenderPassContext& ctx)
                 }
                 continue;
             }
+            // 格子の点の番号から、ワールド空間の位置を求める関数。
             const auto position = [&](uint16_t index) {
                 const auto point = world * math::Vector4{float(grid.originX + index % grid.columns) * grid.cellSize,
                     geometry.heights[index], float(grid.originZ + index / grid.columns) * grid.cellSize, 1};
                 return math::Vector3{point.x, point.y, point.z};
             };
+            // 三角形を 1 つずつ書く。隣り合う 2 つの三角形が、同じ四角形を構成しているときは、まとめて四角形として書き、予算を節約する。
             for (size_t i = 0; i + 2 < indices.size() && triangleBudget; i += 3, --triangleBudget) {
                 if (indices[i] >= geometry.heights.size() || indices[i + 1] >= geometry.heights.size()
                     || indices[i + 2] >= geometry.heights.size()) {

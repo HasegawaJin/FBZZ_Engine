@@ -43,12 +43,15 @@ namespace fs = std::filesystem;
 namespace {
 
 /// @note 定数バッファ構造体 (HLSL 側 cbuffer と 1:1 でレイアウトを合わせる)
+/// コンピュートシェーダーの定数バッファ (HLSL 側と並びを合わせる)。拡散光の畳み込みと、正距円筒からキューブへの変換で共用する。
+/// 定数バッファは 16 バイト境界が必要なので alignas(16)。
 struct alignas(16) CbIblFace {
     uint32_t faceIndex;
     uint32_t textureSize;
     uint32_t phiSteps;   ///< IrradianceConvolution の半球積分分割数 (Equirect は 0)
     uint32_t thetaSteps;
 };
+/// 鏡面反射のプリフィルター用の定数バッファ。pad は 16 バイトの倍数にそろえる詰め物。
 struct alignas(16) CbPrefilter {
     uint32_t faceIndex;
     uint32_t outputSize;
@@ -63,6 +66,8 @@ static_assert(cb::IBL_FACE == cb::IBL_PREFILTER);
 /// @note SRV / UAV テーブルは bindless 移行で撤去済み。添字は b14 (kBindlessIndicesRootParam) で配る。
 
 
+/// キューブマップと LUT は 16 ビット浮動小数の RGBA。HDR の明るさを保て、32 ビットより容量が半分になる。
+/// 正距円筒の元画像は 32 ビット浮動小数のまま GPU へ渡す (精度を落とさずに読み込むため)。
 constexpr DXGI_FORMAT CUBE_FORMAT     = DXGI_FORMAT_R16G16B16A16_FLOAT;
 constexpr DXGI_FORMAT EQUIRECT_FORMAT = DXGI_FORMAT_R32G32B32A32_FLOAT;
 
@@ -72,11 +77,13 @@ constexpr uint32_t IRRADIANCE_THETA = 50;
 
 /// @note shader-visible ヒープと CB リングの容量。1 フェーズ内の全 Dispatch 分を賄えれば十分
 /// @note (BeginRecording でリセットするため、最大フェーズ = irradiance6 + prefilter(6×最大8) + brdf1)。
+/// 1 フェーズ内の Dispatch に必要な数を賄える大きさにしている (上のコメント参照)。
 constexpr uint32_t DESCRIPTOR_CAPACITY = 512;
 constexpr size_t   CONSTANT_CAPACITY   = 64u * 1024u;
 
 D3D12_HEAP_PROPERTIES HeapProps(D3D12_HEAP_TYPE type)
 {
+    // ヒープの種類だけ指定した設定を作る小さな補助関数。
     D3D12_HEAP_PROPERTIES props{};
     props.Type = type;
     return props;
@@ -87,10 +94,12 @@ D3D12_HEAP_PROPERTIES HeapProps(D3D12_HEAP_TYPE type)
 DX12HdriBaker::DX12HdriBaker(ID3D12Device* device, ID3D12RootSignature* rootSignature)
     : m_device(device), m_rootSignature(rootSignature)
 {
+    // ベイクに使う GPU デバイスと、コンピュート用ルートシグネチャ (シェーダーへ渡す引数の表) を借りて保持する。
 }
 
 DX12HdriBaker::~DX12HdriBaker()
 {
+    // 定数バッファは Map したままなので、破棄時に Unmap する。
     if (m_constantUpload && m_constantMapped) {
         m_constantUpload->Unmap(0, nullptr);
     }
@@ -102,22 +111,27 @@ bool DX12HdriBaker::Bake(
     const IblBakeInput& input, const std::string& outputDir,
     const std::string& baseName, IblBakeOutput& output)
 {
+    // HDRI (広い明るさの範囲を持つ全天球画像) から環境ライティング用のファイルを焼く (ベイク) 入口。
+    // 手順は、(1) 正距円筒画像をキューブマップへ変換 (2) CPU でミップ連鎖を作る (3) 拡散光・鏡面反射・BRDF LUT を GPU で計算 (4) DDS ファイルへ保存。
+    // フレーム描画とは独立した専用のキューで実行し、各段階で GPU の完了を待つ。
     if (!input.pixels || input.equirectW == 0 || input.equirectH == 0) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: ピクセルデータが空です");
+        FBZZ_LOG_ERROR("DX12HdriBaker: pixel data is empty");
         return false;
     }
     if (input.compiledShadersDir.empty()) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: compiledShadersDir が未設定です");
+        FBZZ_LOG_ERROR("DX12HdriBaker: compiledShadersDir is not set");
         return false;
     }
     if (!m_device || !m_rootSignature) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: DX12 デバイスまたはルート署名が無効です");
+        FBZZ_LOG_ERROR("DX12HdriBaker: DX12 device or root signature is invalid");
         return false;
     }
+    // ベイク用の共通資源 (キュー・アロケーター・フェンス・ヒープ) と、4 本のコンピュート PSO を準備する。
     if (!EnsureCommon() || !EnsurePipelines(input.compiledShadersDir)) {
         return false;
     }
 
+    // 進捗を呼び出し側へ知らせる。false が返ったらユーザーによる中止なので、処理を打ち切る。
     const auto report = [&](int percent) { return !input.reportProgress || input.reportProgress(percent); };
     if (!report(25)) {
         return false;
@@ -127,6 +141,7 @@ bool DX12HdriBaker::Bake(
     Resource equirectTex;
     // GPU 完了まで生存させる upload バッファ
     Resource equirectUpload;
+    // 正距円筒 (地球儀の地図のように全方位を 1 枚の長方形に広げた画像) を、キューブマップの mip 0 へ変換する準備。
     Resource envMip0 = CreateCubemap(input.envCubemapSize, 1);
     if (!envMip0) {
         return false;
@@ -135,12 +150,15 @@ bool DX12HdriBaker::Bake(
     if (!BeginRecording()) {
         return false;
     }
+    // CPU の画像を GPU のテクスチャへコピーする命令を記録する。
     if (!UploadEquirect(input.pixels, input.equirectW, input.equirectH, equirectTex, equirectUpload)) {
         return false;
     }
     {
+        // 入力画像を読むためのビュー (SRV) を作る。
         const uint32_t equirectSrv = CreateEquirectSrv(equirectTex.Get());
         for (uint32_t face = 0; face < 6; ++face) {
+            // キューブの 6 面それぞれについて、コンピュートシェーダーで面のピクセルごとに正距円筒画像から色を引いて書き込む。
             const CbIblFace cb{face, input.envCubemapSize, 0, 0};
             const auto cbVA = PushConstants(&cb, sizeof(cb));
             const auto uav  = CreateFaceUav(envMip0.Get(), face, 0);
@@ -150,24 +168,28 @@ bool DX12HdriBaker::Bake(
             Dispatch(m_psoEquirect.Get(), cbVA, equirectSrv, uav, input.envCubemapSize);
         }
     }
+    // ここまで記録した命令を GPU で実行して、完了まで待つ。
     if (!ExecuteAndWait()) {
         return false;
     }
 
     // env mip0 を読み戻し、CPU で mip 連鎖を生成する (DX12 は GenerateMips が無いため)。
+    // mip 0 を CPU へ読み戻す。GPU のミップ自動生成 (GenerateMips) が D3D12 には無いので、ミップ連鎖は CPU のライブラリ (DirectXTex) で作る。
     DirectX::ScratchImage envMip0Image;
     if (FAILED(DirectX::CaptureTexture(
             m_queue.Get(), envMip0.Get(), /*isCubeMap*/ true, envMip0Image,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: Env Cubemap の CaptureTexture に失敗しました");
+        FBZZ_LOG_ERROR("DX12HdriBaker: CaptureTexture failed for the env cubemap");
         return false;
     }
     // 大きい HDRI では equirect / mip0 で数百 MB になり得るため、Phase 2 の割当前に解放する
     // (CaptureTexture は同期完了済みなので GPU が触り終えている)。
+    // 大きい HDRI では数百 MB になり得るため、不要になったものを先に手放す。
     equirectTex.Reset();
     equirectUpload.Reset();
     envMip0.Reset();
 
+    // 縮小画像 (ミップ) を 1×1 まで生成する。ミップは遠くや粗い反射を読むときのちらつきを抑える。
     DirectX::ScratchImage envChain;
     // FANT(=box) の非 WIC パスを強制する。WIC/COM 初期化状態に依存せず、FP16 cube を確実に処理する。
     const auto mipFilter = static_cast<DirectX::TEX_FILTER_FLAGS>(
@@ -175,11 +197,13 @@ bool DX12HdriBaker::Bake(
     if (FAILED(DirectX::GenerateMipMaps(
             envMip0Image.GetImages(), envMip0Image.GetImageCount(), envMip0Image.GetMetadata(),
             mipFilter, /*levels=*/0, envChain))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: Env Cubemap の GenerateMipMaps に失敗しました");
+        FBZZ_LOG_ERROR("DX12HdriBaker: GenerateMipMaps failed for the env cubemap");
         return false;
     }
+    // 生成されたミップの段数。
     const uint32_t envMipCount = static_cast<uint32_t>(envChain.GetMetadata().mipLevels);
 
+    // 出力ファイル名を作る。env・irr・prefilter・brdf の 4 つの DDS (GPU がそのまま読める形式のテクスチャファイル)。
     auto makePath = [&](const char* suffix) {
         return outputDir + "/" + baseName + suffix + ".dds";
     };
@@ -193,6 +217,7 @@ bool DX12HdriBaker::Bake(
     }
 
     // 畳み込み用に mip 連鎖付き env cube を GPU へ再アップロードする。
+    // ミップ付きの環境キューブマップを GPU に作り直し、CPU のミップ連鎖をアップロードする。畳み込みはこのミップを使うため。
     Resource envCube = CreateCubemap(input.envCubemapSize, envMipCount);
     if (!envCube) {
         return false;
@@ -201,11 +226,12 @@ bool DX12HdriBaker::Bake(
     if (FAILED(DirectX::PrepareUpload(
             m_device.Get(), envChain.GetImages(), envChain.GetImageCount(),
             envChain.GetMetadata(), envSubresources))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: Env Cubemap の PrepareUpload に失敗しました");
+        FBZZ_LOG_ERROR("DX12HdriBaker: PrepareUpload failed for the env cubemap");
         return false;
     }
 
     // 環境キューブから拡散照度、粗さ別の反射マップ、BRDF LUT を作る。
+    // 計算結果の出力先を作る。拡散光 (イラディアンス)・粗さ別の反射 (プリフィルター)・BRDF LUT (視線角と粗さから反射率を引く表)。
     Resource irradianceCube = CreateCubemap(input.irradianceSize, 1);
     Resource prefilterCube  = CreateCubemap(input.prefilteredSize, input.prefilteredMipCount);
     Resource brdfLut        = CreateLut(input.brdfLutSize);
@@ -219,14 +245,18 @@ bool DX12HdriBaker::Bake(
         return false;
     }
     // env cube は CreateCubemap が UAV 状態で作るので、アップロードのため COPY_DEST へ戻す。
+    // env cube は CreateCubemap が UAV 状態で作るので、アップロードのため COPY_DEST へ戻す。
+    // リソースバリアは、資源の用途の切り替えを GPU に伝える命令。
     Transition(envCube.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_DEST);
     if (!RecordUpload(envCube.Get(), envSubresources.data(),
                       static_cast<uint32_t>(envSubresources.size()), envUpload)) {
         return false;
     }
+    // アップロード後は、コンピュートシェーダーが読む状態へ切り替える。
     Transition(envCube.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 
+    // 畳み込みの入力として環境キューブを読むためのビュー (SRV) を作る。
     const uint32_t envSrv = CreateCubeSrv(envCube.Get(), envMipCount);
     if (envSrv == INVALID_BINDLESS_INDEX) {
         return false;
@@ -234,6 +264,7 @@ bool DX12HdriBaker::Bake(
 
     // Irradiance (6 面)
     for (uint32_t face = 0; face < 6; ++face) {
+        // 拡散光: 6 面それぞれについて、半球を φ 200 × θ 50 の格子で積分する。
         const CbIblFace cb{face, input.irradianceSize, IRRADIANCE_PHI, IRRADIANCE_THETA};
         const auto cbVA = PushConstants(&cb, sizeof(cb));
         const auto uav  = CreateFaceUav(irradianceCube.Get(), face, 0);
@@ -263,6 +294,7 @@ bool DX12HdriBaker::Bake(
         if (uav == INVALID_BINDLESS_INDEX) {
             return false;
         }
+        // BRDF LUT を 1 回で計算する。定数・入力ビューは不要。
         Dispatch(m_psoBrdf.Get(), 0, INVALID_BINDLESS_INDEX, uav, input.brdfLutSize);
     }
     if (!ExecuteAndWait()) {
@@ -270,10 +302,12 @@ bool DX12HdriBaker::Bake(
     }
 
     // ここまでを中止可能とする。書き出し開始後は最後まで一連の出力を確定させる。
+    // ここまでを中止可能とする。書き出し開始後は最後まで一連の出力を確定させる。
     if (!report(90)) {
         return false;
     }
     std::error_code ec;
+    // 出力先フォルダが無ければ作る。
     fs::create_directories(util::StringUtils::ToWide(outputDir), ec);
     if (ec) {
         return false;
@@ -282,7 +316,7 @@ bool DX12HdriBaker::Bake(
     if (FAILED(DirectX::SaveToDDSFile(
             envChain.GetImages(), envChain.GetImageCount(), envChain.GetMetadata(),
             DirectX::DDS_FLAGS_NONE, util::StringUtils::ToWide(envPath).c_str()))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: *_env.dds の保存に失敗しました [%s]", envPath.c_str());
+        FBZZ_LOG_ERROR("DX12HdriBaker: failed to save *_env.dds [%s]", envPath.c_str());
         return false;
     }
 
@@ -297,6 +331,7 @@ bool DX12HdriBaker::Bake(
         return false;
     }
 
+    // 呼び出し側へ、書き出したファイルのパスを返す。
     output.envCubemapPath      = envPath;
     output.irradiancePath      = irrPath;
     output.prefilteredPath     = prefilterPath;
@@ -309,6 +344,8 @@ bool DX12HdriBaker::Bake(
 
 bool DX12HdriBaker::EnsureCommon()
 {
+    // ベイク専用の GPU 資源を 1 回だけ作る。描画用のキューとは別に専用のキューを持つので、描画を止めずにベイクできる。
+    // 作る物は、コマンドキュー・アロケーター・フェンス・シェーダーから見えるヒープ・定数バッファ用のアップロード領域。
     // 構築済み
     if (m_constantMapped) {
         return true;
@@ -317,6 +354,7 @@ bool DX12HdriBaker::EnsureCommon()
     // 描画用のキュー・コンテキストを待たせず、ベイク所有のコマンドとリソースだけを実行する。
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/user-mode-heap-synchronization Multi-engine synchronization
     D3D12_COMMAND_QUEUE_DESC queueDesc{};
+    // 描画・コンピュートの両方を実行できる万能の種類のキューにする。
     queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     if (FAILED(m_device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&m_queue)))) {
         return false;
@@ -324,19 +362,20 @@ bool DX12HdriBaker::EnsureCommon()
 
     if (FAILED(m_device->CreateCommandAllocator(
             D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_allocator)))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: コマンドアロケーター生成失敗");
+        FBZZ_LOG_ERROR("DX12HdriBaker: failed to create the command allocator");
         return false;
     }
     if (FAILED(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: フェンス生成失敗");
+        FBZZ_LOG_ERROR("DX12HdriBaker: failed to create the fence");
         return false;
     }
+    // シェーダーから見えるディスクリプターヒープ。bindless の添字はこの中の位置。
     D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
     heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     heapDesc.NumDescriptors = DESCRIPTOR_CAPACITY;
     heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     if (FAILED(m_device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_descriptorHeap)))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: ディスクリプタヒープ生成失敗");
+        FBZZ_LOG_ERROR("DX12HdriBaker: failed to create the descriptor heap");
         return false;
     }
     m_descriptorIncrement = m_device->GetDescriptorHandleIncrementSize(
@@ -344,6 +383,7 @@ bool DX12HdriBaker::EnsureCommon()
 
     D3D12_RESOURCE_DESC cbDesc{};
     cbDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    // 定数バッファのアップロード領域 (64 KiB)。1 フェーズ内の全 Dispatch の定数を溜められる大きさ。
     cbDesc.Width = CONSTANT_CAPACITY;
     cbDesc.Height = 1;
     cbDesc.DepthOrArraySize = 1;
@@ -354,12 +394,13 @@ bool DX12HdriBaker::EnsureCommon()
     if (FAILED(m_device->CreateCommittedResource(
             &uploadHeap, D3D12_HEAP_FLAG_NONE, &cbDesc, D3D12_RESOURCE_STATE_GENERIC_READ,
             nullptr, IID_PPV_ARGS(&m_constantUpload)))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: 定数バッファアップロード生成失敗");
+        FBZZ_LOG_ERROR("DX12HdriBaker: failed to create the constant buffer upload resource");
         return false;
     }
+    // CPU から読まないことを宣言して Map する。書き込み専用なのでドライバーが余計な処理を省ける。
     const D3D12_RANGE noRead{0, 0};
     if (FAILED(m_constantUpload->Map(0, &noRead, reinterpret_cast<void**>(&m_constantMapped)))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: 定数バッファ Map 失敗");
+        FBZZ_LOG_ERROR("DX12HdriBaker: failed to map the constant buffer");
         return false;
     }
     return true;
@@ -367,6 +408,7 @@ bool DX12HdriBaker::EnsureCommon()
 
 bool DX12HdriBaker::EnsurePipelines(const std::string& compiledShadersDir)
 {
+    // 4 本のコンピュートシェーダーをコンパイル済みファイル (CSO) から読み込んで PSO にする。フォルダが変わらなければ再利用する。
     if (m_psoEquirect && m_loadedCompiledDir == compiledShadersDir)
         // 同じディレクトリで構築済み
         return true;
@@ -385,9 +427,10 @@ bool DX12HdriBaker::EnsurePipelines(const std::string& compiledShadersDir)
 
 ComPtr<ID3D12PipelineState> DX12HdriBaker::LoadComputePso(const std::string& csoPath)
 {
+    // コンパイル済みシェーダー (CSO) のファイルを読み、コンピュート PSO を作る。
     const auto blob = LoadBinary(csoPath);
     if (blob.empty()) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: CSO を読み込めません [%s]", csoPath.c_str());
+        FBZZ_LOG_ERROR("DX12HdriBaker: cannot load CSO [%s]", csoPath.c_str());
         return nullptr;
     }
     D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
@@ -395,7 +438,7 @@ ComPtr<ID3D12PipelineState> DX12HdriBaker::LoadComputePso(const std::string& cso
     desc.CS = {blob.data(), blob.size()};
     ComPtr<ID3D12PipelineState> pso;
     if (FAILED(m_device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&pso)))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: Compute PSO 生成失敗 [%s]", csoPath.c_str());
+        FBZZ_LOG_ERROR("DX12HdriBaker: failed to create compute PSO [%s]", csoPath.c_str());
         return nullptr;
     }
     return pso;
@@ -405,6 +448,8 @@ ComPtr<ID3D12PipelineState> DX12HdriBaker::LoadComputePso(const std::string& cso
 
 bool DX12HdriBaker::BeginRecording()
 {
+    // 命令の記録を開始する。コマンドリストを作り直し、ヒープとルートシグネチャを設定する。
+    // 定数とディスクリプターの使用位置も先頭に戻す (1 フェーズごとに使い切りで再利用する)。
     // 前回のベイクが記録途中で中断していても、未提出のリストを破棄して新しく記録できる。
     m_commandList.Reset();
     if (FAILED(m_allocator->Reset())) {
@@ -424,8 +469,9 @@ bool DX12HdriBaker::BeginRecording()
 
 bool DX12HdriBaker::ExecuteAndWait()
 {
+    // 記録した命令を閉じて専用キューへ投入し、フェンスで完了を待つ。完全に同期するので、結果をすぐ CPU から読める。
     if (FAILED(m_commandList->Close())) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: コマンドリスト Close 失敗");
+        FBZZ_LOG_ERROR("DX12HdriBaker: command list Close failed");
         return false;
     }
     ID3D12CommandList* lists[] = {m_commandList.Get()};
@@ -433,7 +479,7 @@ bool DX12HdriBaker::ExecuteAndWait()
     queue->ExecuteCommandLists(1, lists);
     const uint64_t value = ++m_fenceValue;
     if (FAILED(queue->Signal(m_fence.Get(), value))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: フェンス Signal 失敗");
+        FBZZ_LOG_ERROR("DX12HdriBaker: fence Signal failed");
         return false;
     }
     return WaitForSubmittedFence(*m_fence.Get(), value);
@@ -443,9 +489,10 @@ bool DX12HdriBaker::ExecuteAndWait()
 
 DX12HdriBaker::Descriptor DX12HdriBaker::AllocateDescriptor()
 {
+    // ベイク用ヒープの次の空き枠を 1 つ返す。CPU 側 (書き込み) と GPU 側 (参照) のハンドルと添字を持つ。
     Descriptor result;
     if (m_descriptorOffset >= DESCRIPTOR_CAPACITY) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: ディスクリプタヒープ枯渇");
+        FBZZ_LOG_ERROR("DX12HdriBaker: descriptor heap exhausted");
         // ptr == 0 で失敗を伝える
         return result;
     }
@@ -461,11 +508,12 @@ DX12HdriBaker::Descriptor DX12HdriBaker::AllocateDescriptor()
 
 D3D12_GPU_VIRTUAL_ADDRESS DX12HdriBaker::PushConstants(const void* data, size_t size)
 {
+    // 定数を定数バッファの領域へ追記して、その GPU アドレスを返す。先頭位置は 256 バイト境界に揃える。
     // root CBV は 256B アラインが必須。
     constexpr size_t kAlign = D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT;
     const size_t offset = (m_constantOffset + kAlign - 1) & ~(kAlign - 1);
     if (offset + size > CONSTANT_CAPACITY) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: 定数バッファリング枯渇");
+        FBZZ_LOG_ERROR("DX12HdriBaker: constant buffer ring exhausted");
         return 0;
     }
     std::memcpy(m_constantMapped + offset, data, size);
@@ -475,6 +523,8 @@ D3D12_GPU_VIRTUAL_ADDRESS DX12HdriBaker::PushConstants(const void* data, size_t 
 
 DX12HdriBaker::Resource DX12HdriBaker::CreateCubemap(uint32_t size, uint32_t mipCount)
 {
+    // キューブマップ (6 面 × ミップ) を GPU 専用メモリに作る。
+    // コンピュートシェーダーが書き込めるよう UAV を許可し、初期状態も UAV にする。
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     desc.Width = size;
@@ -489,7 +539,7 @@ DX12HdriBaker::Resource DX12HdriBaker::CreateCubemap(uint32_t size, uint32_t mip
     if (FAILED(m_device->CreateCommittedResource(
             &heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
             nullptr, IID_PPV_ARGS(&resource)))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: Cubemap 生成失敗 (size=%u mip=%u)", size, mipCount);
+        FBZZ_LOG_ERROR("DX12HdriBaker: failed to create cubemap (size=%u mip=%u)", size, mipCount);
         return nullptr;
     }
     return resource;
@@ -497,6 +547,7 @@ DX12HdriBaker::Resource DX12HdriBaker::CreateCubemap(uint32_t size, uint32_t mip
 
 DX12HdriBaker::Resource DX12HdriBaker::CreateLut(uint32_t size)
 {
+    // BRDF LUT 用の 2D テクスチャを作る。
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     desc.Width = size;
@@ -512,7 +563,7 @@ DX12HdriBaker::Resource DX12HdriBaker::CreateLut(uint32_t size)
     if (FAILED(m_device->CreateCommittedResource(
             &heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
             nullptr, IID_PPV_ARGS(&resource)))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: BRDF LUT 生成失敗 (size=%u)", size);
+        FBZZ_LOG_ERROR("DX12HdriBaker: failed to create BRDF LUT (size=%u)", size);
         return nullptr;
     }
     return resource;
@@ -520,6 +571,7 @@ DX12HdriBaker::Resource DX12HdriBaker::CreateLut(uint32_t size)
 
 uint32_t DX12HdriBaker::CreateEquirectSrv(ID3D12Resource* equirect)
 {
+    // 入力の正距円筒画像を読むための SRV (シェーダー用の読み取りビュー) を、ヒープの空き枠に作って添字を返す。
     const Descriptor slot = AllocateDescriptor();
     if (!slot.cpu.ptr) {
         return INVALID_BINDLESS_INDEX;
@@ -535,6 +587,7 @@ uint32_t DX12HdriBaker::CreateEquirectSrv(ID3D12Resource* equirect)
 
 uint32_t DX12HdriBaker::CreateCubeSrv(ID3D12Resource* cube, uint32_t mipCount)
 {
+    // キューブマップをキューブとして読む SRV を作る。全ミップを見える範囲にする。
     const Descriptor slot = AllocateDescriptor();
     if (!slot.cpu.ptr) {
         return INVALID_BINDLESS_INDEX;
@@ -552,6 +605,7 @@ uint32_t DX12HdriBaker::CreateCubeSrv(ID3D12Resource* cube, uint32_t mipCount)
 uint32_t DX12HdriBaker::CreateFaceUav(
     ID3D12Resource* cube, uint32_t face, uint32_t mip)
 {
+    // キューブの 1 面・1 ミップへ書き込むための UAV を作る。
     const Descriptor slot = AllocateDescriptor();
     if (!slot.cpu.ptr) {
         return INVALID_BINDLESS_INDEX;
@@ -570,6 +624,7 @@ uint32_t DX12HdriBaker::CreateFaceUav(
 
 uint32_t DX12HdriBaker::CreateLutUav(ID3D12Resource* lut)
 {
+    // BRDF LUT へ書き込むための UAV を作る。
     const Descriptor slot = AllocateDescriptor();
     if (!slot.cpu.ptr) {
         return INVALID_BINDLESS_INDEX;
@@ -585,6 +640,8 @@ bool DX12HdriBaker::RecordUpload(
     ID3D12Resource* dest, const D3D12_SUBRESOURCE_DATA* subs,
     uint32_t count, Resource& uploadKeepAlive)
 {
+    // CPU のデータを、アップロードバッファ経由で GPU のテクスチャへコピーする命令を記録する。
+    // GetCopyableFootprints でバッファ内の配置を問い合わせ、その行ピッチに合わせて 1 行ずつ書き込む。
     const D3D12_RESOURCE_DESC destDesc = dest->GetDesc();
     std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts(count);
     std::vector<UINT> numRows(count);
@@ -605,14 +662,14 @@ bool DX12HdriBaker::RecordUpload(
     if (FAILED(m_device->CreateCommittedResource(
             &uploadHeap, D3D12_HEAP_FLAG_NONE, &bufDesc, D3D12_RESOURCE_STATE_GENERIC_READ,
             nullptr, IID_PPV_ARGS(&uploadKeepAlive)))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: アップロードバッファ生成失敗 (%llu bytes)",
+        FBZZ_LOG_ERROR("DX12HdriBaker: failed to create upload buffer (%llu bytes)",
                        static_cast<unsigned long long>(totalBytes));
         return false;
     }
     void* mappedData = nullptr;
     const D3D12_RANGE noRead{0, 0};
     if (FAILED(uploadKeepAlive->Map(0, &noRead, &mappedData))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: アップロードバッファ Map 失敗");
+        FBZZ_LOG_ERROR("DX12HdriBaker: failed to map upload buffer");
         return false;
     }
     auto* mapped = static_cast<uint8_t*>(mappedData);
@@ -647,6 +704,7 @@ bool DX12HdriBaker::UploadEquirect(
     const float* pixels, uint32_t width, uint32_t height,
     Resource& out, Resource& uploadKeepAlive)
 {
+    // 正距円筒画像を GPU のテクスチャへアップロードして、シェーダーが読める状態にする。
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     desc.Width = width;
@@ -659,12 +717,13 @@ bool DX12HdriBaker::UploadEquirect(
     if (FAILED(m_device->CreateCommittedResource(
             &heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST,
             nullptr, IID_PPV_ARGS(&out)))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: Equirect テクスチャ生成失敗 (%ux%u)", width, height);
+        FBZZ_LOG_ERROR("DX12HdriBaker: failed to create equirect texture (%ux%u)", width, height);
         return false;
     }
     D3D12_SUBRESOURCE_DATA data{};
     data.pData = pixels;
     // RGBA float
+    // 1 行のバイト数 = 幅 × 4 チャンネル (RGBA) × float のサイズ。
     data.RowPitch = static_cast<LONG_PTR>(width) * 4 * sizeof(float);
     data.SlicePitch = data.RowPitch * height;
     if (!RecordUpload(out.Get(), &data, 1, uploadKeepAlive)) {
@@ -678,6 +737,7 @@ bool DX12HdriBaker::UploadEquirect(
 void DX12HdriBaker::Transition(
     ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
 {
+    // リソースバリア (状態の切り替え) を 1 つ記録する。
     D3D12_RESOURCE_BARRIER barrier{};
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
     barrier.Transition.pResource = resource;
@@ -691,6 +751,8 @@ void DX12HdriBaker::Dispatch(
     ID3D12PipelineState* pso, D3D12_GPU_VIRTUAL_ADDRESS cb,
     uint32_t srvIndex, uint32_t uavIndex, uint32_t size)
 {
+    // コンピュートシェーダーを 1 回実行する命令を記録する。
+    // PSO・定数・入力と出力の添字を設定して、size×size の領域を 8×8 のグループで処理する。
     m_commandList->SetPipelineState(pso);
     if (cb) {
         m_commandList->SetComputeRootConstantBufferView(cb::IBL_FACE, cb);
@@ -705,24 +767,26 @@ void DX12HdriBaker::Dispatch(
     if (indexBlock) {
         m_commandList->SetComputeRootConstantBufferView(kBindlessIndicesRootParam, indexBlock);
     }
+    // シェーダーの 1 グループは 8×8 スレッド。size を 8 で切り上げて割った数のグループが要る。
     const uint32_t groups = (size + 7u) / 8u;
     m_commandList->Dispatch(groups, groups, 1);
 }
 
 bool DX12HdriBaker::SaveDds(ID3D12Resource* resource, bool isCubeMap, const std::string& absPath)
 {
+    // GPU のテクスチャを CPU へ読み戻して DDS ファイルへ保存する。
     // 直前の Dispatch 出力先。ExecuteAndWait 済みでアイドルかつ UAV 状態のまま読み戻す。
     DirectX::ScratchImage image;
     if (FAILED(DirectX::CaptureTexture(
             m_queue.Get(), resource, isCubeMap, image,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: CaptureTexture 失敗 [%s]", absPath.c_str());
+        FBZZ_LOG_ERROR("DX12HdriBaker: CaptureTexture failed [%s]", absPath.c_str());
         return false;
     }
     if (FAILED(DirectX::SaveToDDSFile(
             image.GetImages(), image.GetImageCount(), image.GetMetadata(),
             DirectX::DDS_FLAGS_NONE, util::StringUtils::ToWide(absPath).c_str()))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: SaveToDDSFile 失敗 [%s]", absPath.c_str());
+        FBZZ_LOG_ERROR("DX12HdriBaker: SaveToDDSFile failed [%s]", absPath.c_str());
         return false;
     }
     return true;
@@ -730,6 +794,7 @@ bool DX12HdriBaker::SaveDds(ID3D12Resource* resource, bool isCubeMap, const std:
 
 std::vector<uint8_t> DX12HdriBaker::LoadBinary(const std::string& path)
 {
+    // ファイルの中身をバイト列としてすべて読み込む。開けなければ空を返す。
     std::ifstream file(util::StringUtils::ToWide(path), std::ios::binary | std::ios::ate);
     if (!file.is_open()) {
         return {};

@@ -26,15 +26,18 @@
 namespace fbzz::renderer {
 
 namespace {
+// 登録簿ごとに別の ID を配るための、増える一方の番号。ハンドルが「どの登録簿のものか」を見分けるのに使う。
 std::atomic<uint64_t> s_resourceRegistryInstanceId{0}; ///< 登録簿のインスタンス ID を割り当てる単調増加の番号。
 } // namespace
 
+// この登録簿が、渡された描画器の窓口を使っているかを返す。
 bool ResourceRegistry::UsesRenderer(const IRenderContext& renderer) const
 {
     // IRenderer から IRenderContext への変換は同じ実体を指すので、番地の比較で同一性を確かめられる。
     return static_cast<const IRenderContext*>(&m_renderer) == &renderer;
 }
 
+// 登録簿を作り、固有の ID を割り当てる。各プールにその ID を持ち主として教え、ハンドルから持ち主を逆引きできるようにする。
 ResourceRegistry::ResourceRegistry(IRenderer& renderer)
     : m_renderer(renderer)
 {
@@ -51,17 +54,21 @@ ResourceRegistry::ResourceRegistry(IRenderer& renderer)
     m_accelerationStructures.SetOwner(m_instanceId);
 }
 
+// 実体の解放は、ResourceLifetime が決まった順序で済ませるので、ここでは何もしない。
 ResourceRegistry::~ResourceRegistry() = default;
 
+// レンダーターゲットのハンドルを、付随表の検索キーに変換する (番号を上位 32 ビット、世代を下位 32 ビットに詰める)。
 uint64_t ResourceRegistry::Key(ResourceHandle<RenderTargetTag> handle)
 {
     return (static_cast<uint64_t>(handle.id) << 32) | static_cast<uint64_t>(handle.gen);
 }
 
+// バッファーを読む前に、CPU が積んだ転送が終わるのを待つ。描画スレッド上や切り離し済みの場合は待たない。
+// どの経路を通ったかを、計測のカウンターに残す。
 void ResourceRegistry::SynchronizeBufferAccess(bool nativeRead)
 {
     const bool rendererDetached = m_rendererDetached;
-    // CPU shadow と内容版は転送要求の完了後に読む。Render Thread の再入では待たない。
+    // CPU 側の控え (shadow) と内容の版番号は、転送要求が完了してから読む。描画スレッド自身からの再入では、自分を待つことになるので待たない。
     if (!rendererDetached && !m_renderer.IsRenderThread()) {
         if (nativeRead) {
             cpu_trace::Count(cpu_trace::Counter::BUFFER_PRODUCER);
@@ -72,27 +79,33 @@ void ResourceRegistry::SynchronizeBufferAccess(bool nativeRead)
     }
 }
 
+// CPU 側の控えと一緒に更新する転送を、描画スレッドの命令列へ積む。積めたら true。分類の目印はこの範囲の間だけ立てる。
 bool ResourceRegistry::RecordCpuShadowTransfer(std::function<void()>&& transfer)
 {
     const CpuShadowTransferScope classification(m_renderer);
     return m_renderer.RecordResourceUpdate(std::move(transfer));
 }
 
+// この登録簿が作ったハンドルで、かつ描画器につながっている間だけ解放できる。
 bool ResourceRegistry::CanReleaseHandleOwnedBy(uint64_t owner) const
 {
     return owner == m_instanceId && !m_rendererDetached;
 }
 
+// 今のスレッドが描画スレッドかを返す。
 bool ResourceRegistry::IsOnRenderThread() const
 {
     return m_renderer.IsRenderThread();
 }
 
+// 処理を描画スレッドで実行する。すでに描画スレッドならその場で実行される。
 void ResourceRegistry::RunOnRenderThread(const std::function<void()>& operation)
 {
     m_renderer.ExecuteResourceOperation(operation);
 }
 
+// バッファーの付随情報 (サイズ・ストライド・CPU から読めるか・GPU が書くか・インデックスか) を記録する。
+// ハンドルの番号を添字にした表に入れ、世代も記録して、古いハンドルでの問い合わせを見分けられるようにする。内容の版番号は 1 から始まる。
 void ResourceRegistry::RegisterBufferMetadata(ResourceHandle<BufferTag> handle,
                                               size_t sizeBytes, uint32_t stride,
                                               bool cpuReadable, bool gpuWritable,
@@ -116,6 +129,8 @@ void ResourceRegistry::RegisterBufferMetadata(ResourceHandle<BufferTag> handle,
     metadata.live = true;
 }
 
+// バッファーの内容を CPU から更新したので、版番号を 1 進める。版番号が変わると、内容に依存するキャッシュが作り直しの必要を知れる。
+// GPU が書き込むバッファーや、サイズを超える更新は対象外で false。
 bool ResourceRegistry::AdvanceBufferContentVersion(ResourceHandle<BufferTag> handle, size_t updateSizeBytes)
 {
     if (!handle.IsValid() || updateSizeBytes == 0) {
@@ -135,6 +150,7 @@ bool ResourceRegistry::AdvanceBufferContentVersion(ResourceHandle<BufferTag> han
     return true;
 }
 
+// バッファーが解放されたので、付随情報を「生存していない」にする。世代が違えば (すでに別のものに再利用済みなら) 何もしない。
 void ResourceRegistry::RemoveBufferMetadata(ResourceHandle<BufferTag> handle)
 {
     if (!handle.IsValid()) {
@@ -150,6 +166,8 @@ void ResourceRegistry::RemoveBufferMetadata(ResourceHandle<BufferTag> handle)
     }
 }
 
+// 構造化バッファーの一部分 (offset から sizeBytes) だけを更新する。範囲がバッファーの外にはみ出すなら何もしない。
+// 描画スレッドで実行し、成功したかを返す。
 bool ResourceRegistry::UpdateRegion(ResourceHandle<StructuredBufferTag> handle, const void* data,
                                     size_t sizeBytes, size_t offsetBytes)
 {
@@ -165,6 +183,7 @@ bool ResourceRegistry::UpdateRegion(ResourceHandle<StructuredBufferTag> handle, 
     return result;
 }
 
+// 終了時の解放の前半: プールの外にある付随情報 (メッシュレットのキャッシュ・レンダーターゲットの色/深度の表・シェーダーのキャッシュ) を空にする。
 void ResourceRegistry::ReleaseSideTablesForShutdown()
 {
     if (m_meshletGeometryCache) {
@@ -179,6 +198,7 @@ void ResourceRegistry::ReleaseSideTablesForShutdown()
     m_shaderCapabilities.clear();
 }
 
+// 終了時の解放の後半: すべてのプールの実体を解放する。レンダーターゲットが参照するテクスチャを先に解放し、シェーダーは最後に回す。
 void ResourceRegistry::ReleasePoolsForShutdown()
 {
     m_renderTargets.ReleaseOwnedForShutdown();
@@ -200,6 +220,9 @@ void ResourceRegistry::ReleasePoolsForShutdown()
     }
 }
 
+// 以下は、リソースの種類 (タグ) ごとの「取得 (Get)・生存確認 (IsLive)・解放 (Release)・更新 (Update)」の実装。
+// どれも、対応するプールへ処理を渡すだけの薄い窓口で、種類ごとに必要な追加処理だけが違う。
+// シェーダーを取得する。
 IShader* ResourceTraits<ShaderTag>::Get(ResourceRegistry& registry, ResourceHandle<ShaderTag> handle)
 {
     return registry.m_shaders.Get(handle);
@@ -210,16 +233,18 @@ bool ResourceTraits<ShaderTag>::IsLive(const ResourceRegistry& registry, Resourc
     return registry.m_shaders.IsLive(handle);
 }
 
+// シェーダーを解放する。解放は描画スレッドで行い、パスのキャッシュと能力情報の表からも取り除く。
 void ResourceTraits<ShaderTag>::Release(ResourceRegistry& registry, ResourceHandle<ShaderTag> handle)
 {
     registry.ReleaseOnRenderThread(handle, [&] {
-        // Released generations must not survive in the path cache; a later Load/Reload creates a new live handle.
+        // 解放した世代のハンドルをパスのキャッシュに残さない。以後の Load / Reload は、新しい有効なハンドルを作る。
         std::erase_if(registry.m_shaderCache, [handle](const auto& entry) { return entry.second == handle; });
         registry.m_shaders.Remove(handle);
         registry.m_shaderCapabilities.erase((static_cast<uint64_t>(handle.gen) << 32) | handle.id);
     });
 }
 
+// テクスチャを取得する。空のライティング用は、別のプールに置かれているので専用のビットで見分け、ロックしてから引く。
 ITexture* ResourceTraits<TextureTag>::Get(ResourceRegistry& registry, ResourceHandle<TextureTag> handle)
 {
     if ((handle.id & SKY_LIGHTING_TEXTURE_BIT) == 0) {
@@ -242,6 +267,7 @@ bool ResourceTraits<TextureTag>::IsLive(const ResourceRegistry& registry, Resour
     return registry.m_skyLightingTextures.IsLive(handle);
 }
 
+// テクスチャを解放する。空のライティング用は、ロックの中ではハンドルを外すだけにし、実体の破棄はロックの外で行う (破棄に時間がかかってもロックを塞がないため)。
 void ResourceTraits<TextureTag>::Release(ResourceRegistry& registry, ResourceHandle<TextureTag> handle)
 {
     if ((handle.id & SKY_LIGHTING_TEXTURE_BIT) != 0) {
@@ -259,10 +285,11 @@ void ResourceTraits<TextureTag>::Release(ResourceRegistry& registry, ResourceHan
     registry.ReleaseOnRenderThread(handle, [&] { registry.m_textures.Remove(handle); });
 }
 
+// バッファーを取得する。中身を読む可能性があるので、先に CPU が積んだ転送の完了を待つ。
 IBuffer* ResourceTraits<BufferTag>::Get(ResourceRegistry& registry, ResourceHandle<BufferTag> handle)
 {
     const cpu_trace::SourceScope traceSource(cpu_trace::Source::BUFFER_GET, "ResourceRegistry::Get(Buffer)", true);
-    // Static meshes have no deformed buffer; a null lookup has no shadow/version to synchronize and must not flush the CPU command frame.
+    // 静的メッシュには変形後のバッファーが無い。無効なハンドルの引き当てには同期すべき控えも版も無く、CPU のコマンドフレームを待たせてはいけない。
     if (!handle.IsValid()) {
         cpu_trace::Count(cpu_trace::Counter::BUFFER_INVALID);
         return nullptr;
@@ -276,6 +303,7 @@ bool ResourceTraits<BufferTag>::IsLive(const ResourceRegistry& registry, Resourc
     return registry.m_buffers.IsLive(handle);
 }
 
+// バッファーを解放する。メッシュレットのキャッシュと付随情報も、実体より先に片付ける。
 void ResourceTraits<BufferTag>::Release(ResourceRegistry& registry, ResourceHandle<BufferTag> handle)
 {
     registry.ReleaseOnRenderThread(handle, [&] {
@@ -287,6 +315,8 @@ void ResourceTraits<BufferTag>::Release(ResourceRegistry& registry, ResourceHand
     });
 }
 
+// バッファーの内容を更新する。描画スレッド以外からなら、書き込む内容のコピーを取って命令列に積む (元のメモリは呼び出し直後に無効になりうるため)。
+// 積めなければその場で直接書く。どちらの場合も内容の版番号を進める。
 void ResourceTraits<BufferTag>::Update(ResourceRegistry& registry, ResourceHandle<BufferTag> handle,
                                        const void* data, size_t sizeBytes)
 {
@@ -321,11 +351,13 @@ bool ResourceTraits<ConstantBufferTag>::IsLive(const ResourceRegistry& registry,
     return registry.m_constantBuffers.IsLive(handle);
 }
 
+// 定数バッファーを解放する (描画スレッドで)。
 void ResourceTraits<ConstantBufferTag>::Release(ResourceRegistry& registry, ResourceHandle<ConstantBufferTag> handle)
 {
     registry.ReleaseOnRenderThread(handle, [&] { registry.m_constantBuffers.Remove(handle); });
 }
 
+// 定数バッファーの内容を更新する。バッファーと同じく、描画スレッド以外ならコピーを取って命令列に積む。
 void ResourceTraits<ConstantBufferTag>::Update(ResourceRegistry& registry, ResourceHandle<ConstantBufferTag> handle,
                                                const void* data, size_t sizeBytes)
 {
@@ -356,6 +388,7 @@ bool ResourceTraits<PipelineStateTag>::IsLive(const ResourceRegistry& registry, 
     return registry.m_pipelineStates.IsLive(handle);
 }
 
+// PSO を解放する (描画スレッドで)。
 void ResourceTraits<PipelineStateTag>::Release(ResourceRegistry& registry, ResourceHandle<PipelineStateTag> handle)
 {
     registry.ReleaseOnRenderThread(handle, [&] { registry.m_pipelineStates.Remove(handle); });
@@ -371,6 +404,7 @@ bool ResourceTraits<RenderTargetTag>::IsLive(const ResourceRegistry& registry, R
     return registry.m_renderTargets.IsLive(handle);
 }
 
+// レンダーターゲットを解放する。実体が消える前に、それを出力先にしている持ち主へ通知し、紐づく色・深度のテクスチャも一緒に解放する。
 void ResourceTraits<RenderTargetTag>::Release(ResourceRegistry& registry, ResourceHandle<RenderTargetTag> handle)
 {
     registry.ReleaseOnRenderThread(handle, [&] {
@@ -403,11 +437,13 @@ bool ResourceTraits<StructuredBufferTag>::IsLive(const ResourceRegistry& registr
     return registry.m_structuredBuffers.IsLive(handle);
 }
 
+// 構造化バッファーを解放する (描画スレッドで)。
 void ResourceTraits<StructuredBufferTag>::Release(ResourceRegistry& registry, ResourceHandle<StructuredBufferTag> handle)
 {
     registry.ReleaseOnRenderThread(handle, [&] { registry.m_structuredBuffers.Remove(handle); });
 }
 
+// 構造化バッファーの内容を更新する。描画スレッド以外ならコピーを取って命令列に積み、積めなければその場で書く。
 void ResourceTraits<StructuredBufferTag>::Update(ResourceRegistry& registry, ResourceHandle<StructuredBufferTag> handle,
                                                  const void* data, size_t sizeBytes)
 {
@@ -439,6 +475,7 @@ bool ResourceTraits<AccelerationStructureTag>::IsLive(const ResourceRegistry& re
     return registry.m_accelerationStructures.IsLive(handle);
 }
 
+// 加速構造を解放する (描画スレッドで)。
 void ResourceTraits<AccelerationStructureTag>::Release(ResourceRegistry& registry,
                                                        ResourceHandle<AccelerationStructureTag> handle)
 {

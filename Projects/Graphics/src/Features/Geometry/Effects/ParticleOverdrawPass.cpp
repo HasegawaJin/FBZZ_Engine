@@ -19,6 +19,7 @@ namespace {
 
 ParticleOverdrawStats ReadParticleOverdrawStats(RenderPassContext& context, ResourceHandle<RenderTargetTag> target)
 {
+    // 重なり枚数を数えたレンダーターゲットを CPU へ読み戻し、統計 (被覆率・平均枚数など) を計算する関数。読み戻しを伴うので、診断のときだけ使う。
     std::vector<float> counts;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
@@ -32,6 +33,8 @@ ParticleOverdrawStats ReadParticleOverdrawStats(RenderPassContext& context, Reso
 
 void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
 {
+    // パーティクルのオーバードロー (同じ画素に何枚の粒子が重なっているか) を可視化するパス。診断のための機能で、設定で有効にしたときだけ動く。
+    // 粒子を数える専用のシェーダーで 1 枚ずつ加算して枚数を数え、結果を色 (ヒートマップ) にして HDR バッファーへ出す。
     if (!ctx.settings.particleOverdrawView) {
         return;
     }
@@ -53,6 +56,7 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
     auto& particles = resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
     auto& countShader = particles.particleOverdrawShader;
     auto& heatmapShader = particles.particleHeatmapShader;
+    // 計数用とヒートマップ用のシェーダーを、無ければ読み込む。
     if (!resources.Get(countShader)) {
         countShader = resources.Shaders().Load("Assets/Shaders/Debug/ParticleOverdraw.hlsl");
     }
@@ -62,6 +66,7 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
     if (!countShader.IsValid() || !heatmapShader.IsValid()) {
         return;
     }
+    // 計数先を画面と同じ大きさで用意する。
     (void)overdrawRT.Ensure(resources, ctx.width, ctx.height, 1);
     if (!overdrawRT.IsValid()) {
         return;
@@ -74,9 +79,11 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
     // Particle パスが本番描画に使ったバッファとクワッド数をそのまま数え直す
     // (作り直すと「実際に描いた形」とずれて測る意味がなくなる)。
     // GPU シミュレーションとメッシュパーティクルは対象外。
+    // 本番の粒子描画で記録した内容 (ブラックボード) が今のものであれば、それを取り出す。古ければ空にして何も数えない。
     const auto billboardDraws = particle_draw::HasCurrentParticleDraws(ctx)
         ? std::span<const ParticleViewDraws::Billboard>{ctx.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS).billboards}
         : std::span<const ParticleViewDraws::Billboard>{};
+    // 記録した板の描画を、計数用のシェーダーに差し替えて、同じ形で描き直す。
     for (const auto& record : billboardDraws) {
         const auto shader = record.instances.IsValid() ? particles.particleCpuInstanceOverdrawShader : countShader;
         if (!shader.IsValid()) {
@@ -95,10 +102,12 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
         SetLastParticleOverdrawStats(ReadParticleOverdrawStats(ctx, overdrawRT));
     }
 
+    // 計数の結果を、全画面三角形で色分けして HDR バッファーへ描く。
     renderer::DrawCall heatmap;
     heatmap.shader = heatmapShader;
     // Alpha Blendではlayers=0の透明ピクセルに元のモデル描画を残せる。
     // 計数対象はParticleのままなので、モデル自身をOverdraw枚数へ加算はしない。
+    // モデルも重ねて見せる設定のときは、アルファブレンドの PSO で、枚数が 0 の画素は元の画を残す。そうでなければ上書きする PSO を使う。
     heatmap.pipelineState = ctx.settings.particleOverdrawIncludeModels
         ? h.volumetricCloudPSO : h.postprocPSO;
     heatmap.vertexCount = 3;
@@ -108,11 +117,13 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
 
 void ParticleOverdrawPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
+    // 重なり表示のパスは、HDR バッファーを読み書きし、粒子の描画記録 (あれば) を読むことを宣言する。
     builder.ReadWrite(resname::HDR).ReadBlackboardIfWritten(bbkey::PARTICLE_VIEW_DRAWS);
 }
 
 void ParticleOverdrawPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
+    // 重なり表示のパスで使う PSO を、描画前に作らせる。シェーダーが未読み込みなら読み込む。
     const auto& h = ctx.handles;
     auto& resources = ctx.resources;
     auto& particles = resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
@@ -135,11 +146,13 @@ void ParticleOverdrawPass::RequestPipelines(PipelineRequestSink& sink, const Ren
 
 bool ParticleOverdrawPass::IsEnabled(const RenderPassContext& ctx) const
 {
+    // 重なり表示の設定が有効なときだけ、このパスを動かす。
     return ctx.settings.particleOverdrawView;
 }
 
 void ParticleOverdrawPass::Execute(PassResources&, RenderPassContext& ctx)
 {
+    // パス実行の入口。実処理は ExecuteParticleOverdrawPass に任せる。
     ExecuteParticleOverdrawPass(ctx);
 }
 }

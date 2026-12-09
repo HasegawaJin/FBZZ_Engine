@@ -22,12 +22,14 @@ namespace fbzz::renderer {
 
 void ShadowPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
+    // 影パスで使う PSO (描画設定の一式) を、実際に描く前にまとめて作らせる関数。初めて描く瞬間の PSO 生成による処理落ちを避けるため。
     using namespace shadow_detail;
     if (!ctx.settings.shadowEnabled) {
         return;
     }
     const auto& h = ctx.handles;
     const auto& registry = ctx.resourceRegistry;
+    // 影を描く可能性のある描画先 (シャドウマップと静的キャッシュのアトラス) を集める。PSO は描画先の形式と組み合わせて作るので、描画先ごとに依頼する。
     std::vector<ResourceHandle<RenderTargetTag>> targets;
     for (const auto name : {resname::SHADOW_MAP, resname::PUNCTUAL_SHADOW_MAP, resname::STATIC_SHADOW_MAP,
                             resname::STATIC_PUNCTUAL_SHADOW_MAP}) {
@@ -36,6 +38,7 @@ void ShadowPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassCon
             targets.push_back(target);
         }
     }
+    // (シェーダー, PSO) の組を、すべての描画先に対して依頼する小さな関数 (ラムダ)。
     const auto request = [&](ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> state) {
         for (const auto target : targets) {
             RequestDrawPipeline(sink, shader, state, target);
@@ -60,7 +63,9 @@ void ShadowPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassCon
     using VariantKey = std::tuple<bool, int32_t, float, bool, bool>;
     std::set<VariantKey> variants;
     const auto& input = *ctx.renderInputs;
+    // 全物体を見て、必要な変種 (両面・深度バイアス・切り抜き・スキンの組み合わせ) を集める。set に入れて重複を消す。
     for (const auto& object : input.Objects()) {
+        // 影を落とさない物体は対象外。
         if (!MatchesView(ctx, object) || !object.castShadows || !object.colorEligible) {
             continue;
         }
@@ -74,6 +79,7 @@ void ShadowPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassCon
                              masked, object.skinned);
         }
     }
+    // 集めた変種ごとに、必要な PSO を依頼する。
     for (const auto& [doubleSided, depthBias, depthBiasSlope, masked, skinned] : variants) {
         const auto materialState = GetOrCreateMaterialPSO(ctx.resources, BlendMode::OPAQUE_BLEND, doubleSided,
             depthBias, depthBiasSlope, false);
@@ -84,6 +90,7 @@ void ShadowPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassCon
                                        materialState, target);
             }
         }
+        // 切り抜き・風の材質は、専用シェーダー (通常・インスタンス・スキン) で描く。
         if (masked) {
             const auto& maskedShadow = MaskedShadows(ctx.resources);
             request(skinned ? maskedShadow.shaders[2] : maskedShadow.shaders[0], materialState);

@@ -1,5 +1,5 @@
 /// @file    RenderCpuTrace.cpp
-/// @brief   Bounded opt-in CSV capture separating elapsed waits, OS CPU execution, and worker packets.
+/// @brief   有効にしたときだけ、描画スレッドの待ち時間・OS 上の CPU 実行時間・ワーカーの処理単位を分けて CSV に記録する (件数に上限あり)。
 /// @author  Hasegawa Jin
 /// @date    2026-10-13
 #include <Graphics/RHI/Diagnostics/RenderCpuTrace.hpp>
@@ -30,26 +30,32 @@
 namespace fbzz::renderer::cpu_trace {
 namespace {
 
+// このファイルは、描画の CPU 側の処理時間を、一部のフレームだけ抜き出して記録し、CSV へ書き出す計測ツール (環境変数で有効化する)。
+// 「どの待ち (同期・排出など) に、どれだけ時間を使ったか」を、スレッド・ビュー・段階ごとに集計する。
 constexpr uint32_t INVALID_ROW = UINT32_MAX, DOMAIN_TABLE_SIZE = MAX_DOMAINS * 2;
 constexpr size_t COUNTER_COUNT = static_cast<size_t>(Counter::COUNT);
 using Context = detail::Context;
 using Stamp = detail::Stamp;
 
+// 計測対象のスレッドの記録。何フレーム見たか、いま受け取り待ちのパケットはどれか、など。
 struct ThreadEntry {
     const void* address = nullptr;
     uint64_t id = 0, framesSeen = 0, serial = 0;
     uint32_t pendingPacket = INVALID_ROW;
     bool stopped = false;
 };
+// 時間の区間 1 つ分。壁時計の時間 (wall)・カーネル時間・ユーザー時間・CPU サイクル数。取得できなかった項目は available の旗が false。
 struct Interval {
     uint64_t wall = 0, kernel = 0, user = 0, cycles = 0;
     bool cpu = false, cyclesAvailable = false;
 };
+// 段階 (準備・グラフ実行など) ごとの区間の行。
 struct PhaseRow {
     Context context{};
     Interval interval{};
     bool complete = false;
 };
+// 同じ文脈 (スレッド・ビュー・段階・待ちの種類など) ごとの集計の行。待ちの回数・時間・カウンターを持つ。
 struct DomainRow {
     Context context{};
     std::array<uint64_t, COUNTER_COUNT> counters{};
@@ -58,12 +64,15 @@ struct DomainRow {
     uint64_t maxWaitDepth = 0, reentrantWaits = 0;
     bool leafAvailable = true;
 };
+// 描画スレッドが受け取ったパケット 1 つの記録。実行にかかった時間と、破棄にかかった時間。
 struct PacketRow {
     Context context{};
     uint64_t serial = 0, commands = 0;
     Interval execute{}, destroy{};
     bool accepted = false, started = false, executeFinished = false, destroyFinished = false, complete = false;
 };
+// 計測全体の状態。warmup (最初に捨てるフレーム数)・stride (何フレームおきに計測するか)・samples (計測するフレーム数) と、集計の表を持つ。
+// 表はすべて固定サイズの配列で、足りなくなったら Drop で「不完全」の印を付ける (計測のために動的にメモリを確保して、計測対象を乱さないため)。
 struct Capture {
     uint32_t warmup = 210, stride = 15, samples = 12, packetLimit = MAX_PACKETS;
     std::string output;
@@ -77,6 +86,7 @@ struct Capture {
     uint64_t dropped = 0, activeScopes = 0, activeWorkers = 0;
     bool incomplete = false, exported = false, exporting = false, timeMutex = false;
 };
+// 計測のグローバルな状態。ミューテックスで守り、有効かどうかの旗は、軽く読めるよう atomic にする。
 struct Global {
     std::mutex mutex;
     std::unique_ptr<Capture> capture;
@@ -85,16 +95,19 @@ struct Global {
     bool environmentInitialized = false;
 };
 
+// 計測の状態の唯一のインスタンスを返す。
 Global& State()
 {
     static Global state;
     return state;
 }
+// いま実行中のスレッドの文脈 (どのフレーム・ビュー・段階の中か)。スレッドごとに別の値を持つ。
 thread_local Context s_context{};
 thread_local WaitScope* s_wait = nullptr;
 
-/// @note The collector mutex never calls RHI, acquires render/execution mutexes, or waits on a worker.
-/// @note Every shared row write/read uses this mutex. Packet completion is published before the existing worker notification.
+/// @note 収集用のミューテックスの中では、RHI を呼ばず、描画・実行用のミューテックスを取らず、描画スレッドを待たない (デッドロックを避けるため)。
+/// @note 共有された行の読み書きはすべてこのミューテックスで守る。パケットの完了は、既存の描画スレッドへの通知より前に公開する。
+// 記録しきれなかった (表が満杯など) ことを記録する。出力に「不完全」の印が付く。
 void Drop(Capture& capture)
 {
     capture.incomplete = true;
@@ -103,6 +116,7 @@ void Drop(Capture& capture)
     }
 }
 
+// 値に足す。あふれる場合は最大値で止め、不完全の印を付ける。
 void Add(Capture& capture, uint64_t& value, uint64_t amount)
 {
     if (amount > std::numeric_limits<uint64_t>::max() - value) {
@@ -113,6 +127,7 @@ void Add(Capture& capture, uint64_t& value, uint64_t amount)
     }
 }
 
+// いまの壁時計の時間 (ナノ秒)。単調に進む時計 (steady_clock) を使い、呼んだ回数も数える。
 uint64_t WallNow()
 {
     State().wallQueries.fetch_add(1, std::memory_order_relaxed);
@@ -120,6 +135,7 @@ uint64_t WallNow()
         std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
+// いまのスレッドを区別する番号。
 uint64_t CurrentThreadIdentity()
 {
 #if defined(_WIN32)
@@ -129,6 +145,7 @@ uint64_t CurrentThreadIdentity()
 #endif
 }
 
+// 時刻の記録 (壁時計・スレッドの CPU 時間・サイクル数) をまとめて読む。Windows の GetThreadTimes と QueryThreadCycleTime を使う。
 Stamp ReadStamp()
 {
     Stamp stamp;
@@ -144,7 +161,7 @@ Stamp ReadStamp()
         stamp.user = (static_cast<uint64_t>(user.dwHighDateTime) << 32) | user.dwLowDateTime;
         stamp.cpuAvailable = true;
     }
-    // Query only at the existing coarse boundaries. Cycles are independent of GetThreadTimes' quantization.
+    // 計測は、既存の粗い区切りでだけ呼ぶ。サイクル数は、GetThreadTimes の刻み (粗い分解能) とは独立した値。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/realtimeapiset/nf-realtimeapiset-querythreadcycletime
     ULONG64 cycles = 0;
     if (QueryThreadCycleTime(GetCurrentThread(), &cycles)) {
@@ -155,6 +172,7 @@ Stamp ReadStamp()
     return stamp;
 }
 
+// 2 つの記録の差を区間にする。別のスレッドで読んだ、または値が戻っていた場合は、CPU 時間・サイクルを「使えない」とする。
 Interval Difference(const Stamp& before, const Stamp& after)
 {
     Interval result;
@@ -173,6 +191,7 @@ Interval Difference(const Stamp& before, const Stamp& after)
     return result;
 }
 
+// スレッドの記録を、識別用のアドレスから探す。
 ThreadEntry* FindThread(Capture& capture, const void* address)
 {
     for (auto& entry : capture.threads) {
@@ -183,6 +202,7 @@ ThreadEntry* FindThread(Capture& capture, const void* address)
     return nullptr;
 }
 
+// スレッドを登録する。登録済みならそれを返し、空きがなければ記録を諦めて nullptr。
 ThreadEntry* Register(Capture& capture, const void* address)
 {
     if (auto* entry = FindThread(capture, address)) {
@@ -201,6 +221,7 @@ ThreadEntry* Register(Capture& capture, const void* address)
     return nullptr;
 }
 
+// API の名前 (文字列) を表に登録して、番号で扱えるようにする。同じ名前なら同じ番号。長すぎる・表が満杯なら 0。
 uint16_t InternApi(Capture& capture, const char* api)
 {
     if (!api) {
@@ -228,16 +249,19 @@ uint16_t InternApi(Capture& capture, const char* api)
     return static_cast<uint16_t>(index);
 }
 
+// FNV-1a (簡単なハッシュ方式) で、ハッシュ値に 1 つ混ぜる。
 uint64_t Mix(uint64_t hash, uint64_t value)
 {
     return (hash ^ value) * ::fbzz::util::FNV1A_64_PRIME;
 }
+// 2 つの文脈が、集計上同じ区分かを返す。
 bool SameDomain(const Context& a, const Context& b)
 {
     return a.threadId == b.threadId && a.token == b.token && a.viewOrdinal == b.viewOrdinal
         && a.phase == b.phase && a.source == b.source && a.api == b.api && a.waitKind == b.waitKind && a.worker == b.worker;
 }
 
+// 文脈に対応する集計の行を探し、なければ作る。ハッシュ表 (オープンアドレス法: 衝突したら次の空きを順に探す) で引く。満杯なら INVALID_ROW。
 uint32_t Domain(Capture& capture, const Context& context)
 {
     uint64_t hash = Mix(Mix(Mix(::fbzz::util::FNV1A_64_OFFSET_BASIS, context.threadId), context.token), context.viewOrdinal);
@@ -264,6 +288,7 @@ uint32_t Domain(Capture& capture, const Context& context)
     return INVALID_ROW;
 }
 
+// いまの文脈に対応する集計の行を、ロックして取得する。
 uint32_t CurrentDomain()
 {
     auto& state = State();
@@ -271,6 +296,7 @@ uint32_t CurrentDomain()
     return Domain(*state.capture, s_context);
 }
 
+// 新しい段階の行を作る。
 uint32_t NewPhase(Capture& capture, Phase phase)
 {
     if (capture.phaseCount == MAX_PHASES) {
@@ -283,6 +309,7 @@ uint32_t NewPhase(Capture& capture, Phase phase)
     return row;
 }
 
+// 段階の行に、終了時刻との差を書き込んで、完了とする。
 void EndPhase(uint32_t row, const Stamp& start, const Stamp& end)
 {
     if (row == INVALID_ROW) {
@@ -296,6 +323,7 @@ void EndPhase(uint32_t row, const Stamp& start, const Stamp& end)
     phase.complete = true;
 }
 
+// 環境変数の値を返す。無ければ空文字列。MSVC では、安全版 (_dupenv_s) を使う。
 std::string Environment(const char* name)
 {
 #if defined(_MSC_VER)
@@ -313,6 +341,7 @@ std::string Environment(const char* name)
 #endif
 }
 
+// 環境変数から、範囲 [minimum, maximum] の整数設定を読む。数字以外・範囲外・未設定なら fallback。
 uint32_t BoundedSetting(const char* name, uint32_t fallback, uint32_t minimum, uint32_t maximum)
 {
     const auto value = Environment(name);
@@ -332,6 +361,7 @@ uint32_t BoundedSetting(const char* name, uint32_t fallback, uint32_t minimum, u
     return parsed >= minimum ? static_cast<uint32_t>(parsed) : fallback;
 }
 
+// 以下の 3 つ (PhaseName / SourceName / WaitName) は、CSV に書く名前。列挙値をそのまま配列の添字にしているので、列挙の並びと一致させておく。
 const char* PhaseName(Phase phase)
 {
     constexpr std::array names{"outside", "setup", "skin", "extract", "environment-pipeline", "graph", "post-cleanup", "view-inclusive"};
@@ -348,6 +378,7 @@ const char* WaitName(WaitKind kind)
     return names[static_cast<size_t>(kind)];
 }
 
+// CSV 用に、文字列を引用符で囲む (中の " は "" にする)。
 std::string Quote(const char* text)
 {
     std::string result = "\"";
@@ -360,6 +391,7 @@ std::string Quote(const char* text)
     return result + '"';
 }
 
+// CSV の行の先頭の共通の列 (種類・スレッド・フレーム・ビュー・段階・待ちの種類など) を書く。
 void Prefix(std::ostringstream& output, const Capture& capture, const char* type, const Context& context)
 {
     output << type << ',' << context.threadId << ',' << context.applicationFrame << ',' << context.resourceFrame << ','
@@ -369,7 +401,8 @@ void Prefix(std::ostringstream& output, const Capture& capture, const char* type
         << SourceName(context.source) << ',' << Quote(capture.apis[context.api].data()) << ',' << WaitName(context.waitKind) << ',';
 }
 
-/// @note Rows share one schema. Generic value columns are named by metric; packet execute/destruction remain separate rows.
+/// @note すべての行は同じ列の構成 (スキーマ) を共有する。汎用の値の列は指標名で区別し、パケットの実行と破棄は別の行にする。
+// CSV に指標 1 行を書く。metric は指標名、value が値、available が「測れたか」。
 void Metric(std::ostringstream& output, const Capture& capture, const char* type, const Context& context,
     const char* metric, uint64_t value, uint64_t auxiliary = 0, bool available = true,
     uint64_t serial = 0, uint64_t commands = 0, bool accepted = false, bool complete = true)
@@ -379,6 +412,7 @@ void Metric(std::ostringstream& output, const Capture& capture, const char* type
         << accepted << ',' << complete << ',' << capture.incomplete << ',' << capture.dropped << '\n';
 }
 
+// 区間 1 つを、壁時計・カーネル・ユーザー・サイクルの 4 行に分けて書く。
 void IntervalRows(std::ostringstream& output, const Capture& capture, const char* type, const Context& context,
     const Interval& interval, bool complete, uint64_t serial = 0, uint64_t commands = 0, bool accepted = false,
     bool elapsedAvailable = true)
@@ -392,15 +426,19 @@ void IntervalRows(std::ostringstream& output, const Capture& capture, const char
 
 } // namespace
 
+// 計測が有効か。
 bool IsEnabled()
 {
     return State().enabled.load(std::memory_order_acquire);
 }
+// いまのスレッドが、計測対象に選ばれたフレームの中かを返す。
 bool HasSelectedFrame()
 {
     return IsEnabled() && s_context.token != 0;
 }
 
+// 環境変数から計測の設定を読み、有効にする。FBZZ_RENDER_CPU_TRACE_OUTPUT (出力先) が無ければ無効のまま。1 回だけ実行する。
+// 最初の 210 フレームは捨て (起動直後の不安定な期間)、15 フレームおきに 12 フレームを計測するのが既定。
 void InitializeFromEnvironment()
 {
     auto& state = State();
@@ -423,6 +461,7 @@ void InitializeFromEnvironment()
     state.enabled.store(true, std::memory_order_release);
 }
 
+// 計測対象のスレッドを登録する。
 void RegisterThread(const void* thread)
 {
     if (!IsEnabled()) {
@@ -435,6 +474,7 @@ void RegisterThread(const void* thread)
     }
 }
 
+// スレッドの登録を外す。停止の記録なしで外れた場合は、不完全とする。
 void UnregisterThread(const void* thread)
 {
     if (!IsEnabled()) {
@@ -450,6 +490,7 @@ void UnregisterThread(const void* thread)
     }
 }
 
+// スレッドが停止したことを記録する。CSV の書き出しは、全スレッドが止まってから行う。
 void ThreadStopped(const void* thread)
 {
     if (!IsEnabled()) {
@@ -462,6 +503,7 @@ void ThreadStopped(const void* thread)
     }
 }
 
+// 1 フレームの開始。このフレームを計測するかを決める (warmup を過ぎ、stride おきで、まだ samples に達していないとき)。選ばれたらスレッドの文脈に番号を付ける。
 void BeginFrame(const void* thread, uint64_t applicationFrame)
 {
     if (!IsEnabled()) {
@@ -487,6 +529,7 @@ void BeginFrame(const void* thread, uint64_t applicationFrame)
     s_context.token = ++capture.frames;
 }
 
+// 現在の文脈の集計に、カウンター (同期の回数など) を足す。
 void Count(Counter counter, uint64_t amount)
 {
     if (!HasSelectedFrame()) {
@@ -500,6 +543,7 @@ void Count(Counter counter, uint64_t amount)
     }
 }
 
+// 範囲の間だけ、操作の由来 (source) と API 名を文脈に設定する。preserveSource なら、すでに由来が決まっていれば上書きしない。
 SourceScope::SourceScope(Source source, const char* api, bool preserveSource)
 {
     if (!HasSelectedFrame()) {
@@ -525,6 +569,7 @@ SourceScope::SourceScope(Source source, const char* api, bool preserveSource)
         Count(Counter::SOURCE_OPERATIONS);
     }
 }
+// 文脈を元に戻す。
 SourceScope::~SourceScope()
 {
     if (!m_active) {
@@ -536,6 +581,7 @@ SourceScope::~SourceScope()
     std::lock_guard lock(state.mutex);
     --state.capture->activeScopes;
 }
+// 範囲の間だけ、待ちの種類を文脈に設定する。
 WaitKindScope::WaitKindScope(WaitKind kind)
 {
     if (!HasSelectedFrame()) {
@@ -548,6 +594,7 @@ WaitKindScope::WaitKindScope(WaitKind kind)
     std::lock_guard lock(state.mutex);
     ++state.capture->activeScopes;
 }
+// 待ちの種類を元に戻す。
 WaitKindScope::~WaitKindScope()
 {
     if (!m_active) {
@@ -559,6 +606,7 @@ WaitKindScope::~WaitKindScope()
     --state.capture->activeScopes;
 }
 
+// ビュー (カメラ 1 つぶんの描画) の範囲を開始する。ビューの順番号を振り、「ビュー全体」と最初の段階 (準備) の行を作る。数の上限や入れ子の深さの上限を超えたら記録しない。
 ViewScope::ViewScope(uint64_t resourceInstance, uint64_t resourceEpoch, uint64_t resourceFrame,
     uint64_t sceneGeneration, uint32_t outputId, uint32_t outputGeneration)
 {
@@ -592,12 +640,14 @@ ViewScope::ViewScope(uint64_t resourceInstance, uint64_t resourceEpoch, uint64_t
     m_viewStart = m_phaseStart = ReadStamp();
 }
 
+// ビューの ID を設定する。
 void ViewScope::SetViewId(uint32_t viewId)
 {
     if (m_active) {
         s_context.viewId = viewId;
     }
 }
+// 段階を切り替える。前の段階の区間を確定し、新しい段階の行を作る。
 void ViewScope::SetPhase(Phase phase)
 {
     if (!m_active || s_context.phase == phase) {
@@ -612,6 +662,7 @@ void ViewScope::SetPhase(Phase phase)
     m_phaseStart = end;
 }
 
+// ビューの範囲を終える。段階とビュー全体の区間を確定し、文脈を元に戻す。
 ViewScope::~ViewScope()
 {
     if (!m_active) {
@@ -626,6 +677,8 @@ ViewScope::~ViewScope()
     s_context = m_previous;
 }
 
+// 待ちの範囲を開始する。待ちが始まっていれば (initiallyNotReady)、入れ子の深さを数え、時間の計測を始める。
+// 入れ子の待ちでは、内側の時間を引いた「その待ち自身の時間 (leaf)」も求められるようにする。
 WaitScope::WaitScope(bool initiallyNotReady)
 {
     if (!HasSelectedFrame()) {
@@ -668,6 +721,7 @@ WaitScope::WaitScope(bool initiallyNotReady)
     s_wait = this;
 }
 
+// 待ちの範囲を終える。待った時間を集計し、親の待ちには「内側の時間」として足す。
 WaitScope::~WaitScope()
 {
     if (!m_timed) {
@@ -695,6 +749,7 @@ WaitScope::~WaitScope()
     --capture.activeScopes;
 }
 
+// 待ちの間に、メッセージ処理 (ポンプ) を回した時間を測り始める。待ちの中でなければ何もしない。
 PumpScope::PumpScope()
 {
     if (!s_wait) {
@@ -703,6 +758,7 @@ PumpScope::PumpScope()
     m_cell = s_wait->m_cell;
     m_start = WallNow();
 }
+// ポンプの回数と時間を、待ちの集計へ足す。
 PumpScope::~PumpScope()
 {
     if (m_cell == INVALID_ROW) {
@@ -716,6 +772,7 @@ PumpScope::~PumpScope()
     Add(capture, capture.domains[m_cell].pump, elapsed);
 }
 
+// ミューテックスを取るまでの待ち時間を測り始める (FBZZ_RENDER_CPU_TRACE_MUTEX_TIMING=1 のときだけ)。
 AcquireScope::AcquireScope(AcquireKind kind) : m_kind(kind)
 {
     if (!HasSelectedFrame()) {
@@ -732,10 +789,12 @@ AcquireScope::AcquireScope(AcquireKind kind) : m_kind(kind)
         m_start = WallNow();
     }
 }
+// 取得済みとして記録する。
 AcquireScope::~AcquireScope()
 {
     Acquired();
 }
+// 鍵を取れた時点で呼び、待ち時間を集計に足す。
 void AcquireScope::Acquired()
 {
     if (m_cell == INVALID_ROW) {
@@ -750,6 +809,7 @@ void AcquireScope::Acquired()
     m_cell = INVALID_ROW;
 }
 
+// 描画スレッドへ渡すパケットを、記録側が提出するときに呼ぶ。パケットの行を作り、数とコマンド数を数える。
 void BindPacket(const void* thread, uint64_t serial, uint64_t commands)
 {
     if (!HasSelectedFrame()) {
@@ -786,6 +846,7 @@ void BindPacket(const void* thread, uint64_t serial, uint64_t commands)
     packet.commands = commands;
 }
 
+// パケットを描画スレッドが受け付けたかを記録する。拒否されたら、その時点で完了とする。
 void PacketAccepted(const void* thread, uint64_t serial, bool accepted)
 {
     if (!IsEnabled()) {
@@ -806,6 +867,7 @@ void PacketAccepted(const void* thread, uint64_t serial, bool accepted)
     }
 }
 
+// 描画スレッドが、パケットの実行を始める。パケットを作ったときの文脈を、描画スレッド側に引き継いで、実行の時間を測り始める。
 PacketScope::PacketScope(const void* thread, uint64_t serial)
 {
     if (!IsEnabled()) {
@@ -829,6 +891,7 @@ PacketScope::PacketScope(const void* thread, uint64_t serial)
     m_start = ReadStamp();
 }
 
+// 実行が終わり、パケットの破棄を始めるときに呼ぶ。実行の時間を確定して、破棄の時間を測り始める。
 void PacketScope::BeginDestruction()
 {
     if (m_row == INVALID_ROW) {
@@ -842,6 +905,7 @@ void PacketScope::BeginDestruction()
     m_start = end;
     m_destroying = true;
 }
+// 破棄が終わったときに呼ぶ。破棄の時間を確定して、パケットを完了とする。
 void PacketScope::FinishedDestruction()
 {
     if (m_row == INVALID_ROW) {
@@ -862,6 +926,7 @@ void PacketScope::FinishedDestruction()
     s_context = m_previous;
     m_finished = true;
 }
+// 最後まで終わらないうちに破棄された場合は、不完全として記録する。
 PacketScope::~PacketScope()
 {
     if (m_row == INVALID_ROW || m_finished) {
@@ -874,6 +939,8 @@ PacketScope::~PacketScope()
     s_context = m_previous;
 }
 
+// 計測結果を CSV に書き出す。描画スレッドが止まり、実行中の範囲が無いときだけ書く。書けたら計測を無効にする。
+// 欠けやあふれがあれば「不完全」の列に印を付ける。ファイルは途中状態が残らないよう、一時ファイル経由で書く (WriteTextAtomic)。
 bool WriteCsvAfterStop()
 {
     if (!IsEnabled()) {
@@ -902,6 +969,7 @@ bool WriteCsvAfterStop()
         }
         std::ostringstream output;
         output << "rowType,threadLifetimeId,applicationFrame,resourceFrame,token,viewOrdinal,parentViewOrdinal,viewId,resourceInstance,resourceEpoch,sceneGeneration,outputId,outputGeneration,role,depth,phase,source,api,waitKind,metric,value,auxiliary,available,packetSerial,commandCount,accepted,rowComplete,captureIncomplete,dropped\n";
+        // 最初に、設定値 (計測フレーム数・warmup・stride・時計を読んだ回数など) を書く。
         const Context meta{};
         Metric(output, capture, "meta", meta, "selected-frames", capture.frames, capture.samples);
         Metric(output, capture, "meta", meta, "warmup", capture.warmup);
@@ -915,6 +983,7 @@ bool WriteCsvAfterStop()
         for (uint32_t i = 0; i < capture.phaseCount; ++i) {
             IntervalRows(output, capture, "phase", capture.phases[i].context, capture.phases[i].interval, capture.phases[i].complete);
         }
+        // 集計ごとに、待ち・ミューテックスの待ち・カウンターの行を書く。名前は Counter 列挙の並びと同じ順。
         constexpr std::array counterNames{"sync-calls", "cpu-frame-wait-calls", "buffer-producer", "buffer-worker", "buffer-invalid",
             "buffer-detached", "empty-submit", "packets", "commands", "source-operations"};
         for (uint32_t i = 0; i < capture.domainCount; ++i) {
@@ -943,6 +1012,7 @@ bool WriteCsvAfterStop()
         contents = output.str();
         capture.exporting = true;
     }
+    // ロックの外で、ファイルへ書く。時間がかかる処理の間に、他のスレッドを待たせないため。
     const bool written = util::file_io::WriteTextAtomic(outputPath, contents);
     {
         std::lock_guard lock(state.mutex);

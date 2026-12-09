@@ -2,6 +2,9 @@
 /// @brief   候補とビューを検査し、GPU選択・間接引数生成をビュー別バッファで実行する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
+/// @note 同じ頂点・インデックスバッファを共有するメッシュ候補ごとに、GPU が「視錐台に入るか」と「画面上の大きさに合う LOD (詳細度) はどれか」を決め、
+/// @note 描画用の間接引数 (ExecuteIndirect の引数) まで作る。CPU は候補の一覧とビュー情報を渡すだけで、結果は CPU に戻さず GPU 上で描画に使う。
+/// @note 1 フレームの流れでは、描画物を集めた後・描画コマンドを出す前に、ビュー (メインカメラ・影など) ごとに 1 度呼ばれる。
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/Visibility/GpuGeometrySelection.hpp>
 
@@ -20,15 +23,26 @@
 namespace fbzz::renderer {
 namespace {
 
+/// Dispatch の 1 軸あたりのグループ数の上限 (D3D12 の制限)。
 constexpr uint32_t kMaximumDispatchGroups = 65535;
+/// 1 回で扱える候補数の上限 (1 グループのスレッド数 × グループ数の上限)。候補 1 つに 1 スレッドを割り当てる。
 constexpr uint32_t kMaximumCandidates = kGpuGeometrySelectionGroupSize * kMaximumDispatchGroups;
+/// 選択結果 1 件のバイト数。
 constexpr uint32_t kDecisionStride = sizeof(GpuGeometryDecision);
+/// フレームインフライト数。CPU が GPU より先に進められるフレーム数で、GPU がまだ前のフレームのバッファを読んでいる間に
+/// 同じバッファへ書き込まないよう、フレームごとに別のバッファ列 (レーン) を使うために数える。
 constexpr uint32_t kFramesInFlight = 3;
+/// 視錐台の平面の法線が「長さ 1」からどれだけずれてよいか。シェーダーは法線が単位長である前提で距離を比べる。
 constexpr float kPlaneLengthTolerance = 0.01f;
+/// 選択用コンピュートシェーダーのパス。
 constexpr const char* kSelectionShaderPath = "Assets/Shaders/Pipeline/GpuGeometrySelection.cs.hlsl";
 
 bool ValidateView(const GpuGeometrySelectionView& view)
 {
+    // ビュー情報を GPU に渡す前に検証する。NaN や、法線が単位長でない平面などの不正な値があれば false を返す
+    // (壊れた値のまま渡すと、可視判定や LOD 選択が不定になる)。
+
+    // 視錐台の 6 平面: 全成分が有限で、法線 (xyz) の長さがほぼ 1 であること。
     for (const auto& plane : view.frustumPlanes) {
         float lengthSquared = 0.0f;
         for (float component : plane) {
@@ -44,6 +58,7 @@ bool ValidateView(const GpuGeometrySelectionView& view)
         }
     }
 
+    // カメラ位置と投影の係数、投影に関する補助値が有限であること。
     for (float component : view.cameraAndProjectionScale) {
         if (!math::IsFinite(component)) {
             return false;
@@ -55,11 +70,14 @@ bool ValidateView(const GpuGeometrySelectionView& view)
         }
     }
 
+    // 投影の値の意味 (GpuGeometrySelectionView の説明を参照): 透視は「ワールドの 1m が距離 1 で何ピクセルか」の係数、
+    // 平行投影は距離に依存しない px/m。targetCellPixels は LOD を選ぶときの目標とするセルの画面上の大きさ [px]。
     const float projectionScale = view.cameraAndProjectionScale[3];
     const float orthographicPixelsPerWorld = view.projectionMetrics[0];
     const float targetCellPixels = view.projectionMetrics[1];
     const float minPerspectiveDepth = view.projectionMetrics[2];
     const float orthographicFlag = view.projectionMetrics[3];
+    // 係数はどれも正で、平行投影フラグは 0 か 1、平行投影のときは px/m も正であること。
     return projectionScale > 0.0f
         && targetCellPixels > 0.0f
         && minPerspectiveDepth > 0.0f
@@ -70,11 +88,16 @@ bool ValidateView(const GpuGeometrySelectionView& view)
 bool ValidateCandidates(std::span<const GpuGeometryCandidate> candidates,
     uint32_t indexCapacityElements, uint32_t vertexCapacityElements)
 {
+    // 候補の一覧を GPU に渡す前に検証する。件数がシェーダーで扱える範囲か、LOD の範囲が実在するインデックス/頂点バッファに収まるか、
+    // LOD がセル幅の昇順に並んでいるかを確かめる。1 つでも不正なら false (範囲外のバッファ読み取りで GPU が不正な動作をするのを防ぐ)。
+
+    // 候補が 0 件、多すぎる、またはバッファが空なら選択できない。
     if (candidates.empty() || candidates.size() > kMaximumCandidates
         || indexCapacityElements == 0 || vertexCapacityElements == 0) {
         return false;
     }
 
+    // 必要なグループ数 (切り上げ) が Dispatch の上限内かを 64 ビットで確かめる。
     const uint64_t groupCount =
         (static_cast<uint64_t>(candidates.size()) + kGpuGeometrySelectionGroupSize - 1u)
         / kGpuGeometrySelectionGroupSize;
@@ -82,10 +105,13 @@ bool ValidateCandidates(std::span<const GpuGeometryCandidate> candidates,
         return false;
     }
 
+    // 候補を 1 つずつ検証する。
     for (const GpuGeometryCandidate& candidate : candidates) {
+        // LOD 数は 1 以上で、固定長の配列の大きさ以内。
         if (candidate.lodCount == 0 || candidate.lodCount > kGpuGeometryMaxLods) {
             return false;
         }
+        // ワールド空間の AABB (軸並行の箱) が有限で、最小点が最大点を超えていないこと。
         for (uint32_t axis = 0; axis < 3; ++axis) {
             if (!math::IsFinite(candidate.boundsMin[axis]) || !math::IsFinite(candidate.boundsMax[axis])
                 || candidate.boundsMin[axis] > candidate.boundsMax[axis]) {
@@ -93,9 +119,11 @@ bool ValidateCandidates(std::span<const GpuGeometryCandidate> candidates,
             }
         }
 
+        // 各 LOD の範囲を検証する。LOD は細かいもの (0) から粗いものの順に並ぶ。
         float previousCellSize = 0.0f;
         for (uint32_t lodIndex = 0; lodIndex < candidate.lodCount; ++lodIndex) {
             const GpuGeometryLodRange& lod = candidate.lods[lodIndex];
+            // 32 ビットの足し算が溢れないよう、終端は 64 ビットで計算する。
             const uint64_t indexEnd = static_cast<uint64_t>(lod.startIndex) + lod.indexCount;
             const uint64_t vertexEnd = static_cast<uint64_t>(static_cast<uint32_t>(lod.baseVertex))
                 + lod.vertexCount;
@@ -124,16 +152,23 @@ bool ValidateCandidates(std::span<const GpuGeometryCandidate> candidates,
     return true;
 }
 
+/// GPU が書き込める (UAV を持つ) 構造化バッファの貸し出し置き場。
+/// 要素数は 2 の累乗に切り上げ (似た大きさを同じバッファで使い回すため)、フレームごとのレーン (kFramesInFlight 本) に分けて、
+/// GPU がまだ使っているかもしれない過去フレームのバッファを現在のフレームが上書きしないようにする。
+/// 1 フレームの間は借りるたびに次のバッファを返し、フレームが変わると借り始めの位置に戻る。
 class WritableStructuredBufferPool {
 public:
+    /// 要素数 elementCount・要素の大きさ stride のバッファを 1 つ借りる。確保できなければ無効なハンドルを返す。
     ResourceHandle<StructuredBufferTag> Acquire(ResourceManager& resources,
         uint32_t elementCount, uint32_t stride)
     {
         if (elementCount == 0 || stride == 0) {
             return {};
         }
+        // フレームが変わっていれば、借り始めの位置を戻す。
         ResetForResources(resources);
 
+        // 要素数を 2 の累乗へ切り上げる (32 ビットを超える場合は失敗)。
         uint32_t capacity = 1;
         while (capacity < elementCount) {
             if (capacity > std::numeric_limits<uint32_t>::max() / 2u) {
@@ -142,6 +177,7 @@ public:
             capacity *= 2u;
         }
 
+        // 大きさが同じバッファのまとまり (バケット) のうち、現在のフレームのレーンを選ぶ。借りられるバッファが残っていなければ新しく作る。
         Bucket& bucket = BucketFor(capacity, stride);
         auto& lane = bucket.lanes[m_lane];
         if (bucket.next >= lane.size()) {
@@ -150,7 +186,8 @@ public:
             if (!handle.IsValid() || !buffer || buffer->GetElementCount() < capacity
                 || buffer->GetStride() != stride || buffer->GetSize() < static_cast<size_t>(capacity) * stride
                 || buffer->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX) {
-                // Rejected buffers have no pool owner and must not accumulate after descriptor exhaustion.
+                // 作ったバッファが条件 (大きさ・要素幅・書き込み用の番号) を満たさなければ、プールの持ち物にならないので、ここで解放する。
+                // 解放しないと、ディスクリプター (GPU がバッファを参照するための番号) が尽きた後に不良バッファが溜まり続ける。
                 if (handle.IsValid()) {
                     resources.Release(handle);
                 }
@@ -161,6 +198,7 @@ public:
         return lane[bucket.next++];
     }
 
+    /// プールの全バッファを GPU へ返し、初期状態に戻す。
     void ReleaseAll(ResourceManager& resources)
     {
         for (Bucket& bucket : m_buckets) {
@@ -185,6 +223,7 @@ private:
         std::array<std::vector<ResourceHandle<StructuredBufferTag>>, kFramesInFlight> lanes;  ///< フレームインフライトごとのバッファの列。
     };
 
+    /// フレーム番号が前回と違えば、新しいフレームの最初の貸し出しなので、使うレーンを切り替えて借り始めの位置を戻す。
     void ResetForResources(ResourceManager& resources)
     {
         if (m_frame != resources.Lifetime().FrameStamp()) {
@@ -196,6 +235,7 @@ private:
         }
     }
 
+    /// 要素数と要素幅が同じバケットを探し、無ければ作る。
     Bucket& BucketFor(uint32_t capacity, uint32_t stride)
     {
         for (Bucket& bucket : m_buckets) {
@@ -214,6 +254,7 @@ private:
 
 } // namespace
 
+/// GPU 選択が使う GPU リソース (入力・出力バッファのプールとシェーダー) の入れ物。
 struct GpuGeometrySelection::State {
     DynamicStructuredBufferPool candidateInputs{1};  ///< 候補入力の動的バッファプール。
     DynamicStructuredBufferPool viewInputs{1};  ///< ビュー入力の動的バッファプール。
@@ -224,6 +265,7 @@ struct GpuGeometrySelection::State {
     /// @brief 持ち主の ReleaseResources から呼ぶ。プールの GPU バッファを返し、シェーダーの控えを空にする。
     void ReleaseAll(ResourceManager& resources)
     {
+        // 入力・出力のバッファプールを返し、シェーダーも読み直せるよう空にする。
         candidateInputs.ReleaseAll(resources);
         viewInputs.ReleaseAll(resources);
         decisions.ReleaseAll(resources);
@@ -235,6 +277,7 @@ struct GpuGeometrySelection::State {
 GpuGeometrySelection::GpuGeometrySelection()
     : m_state(std::make_unique<State>())
 {
+    // 生成時は GPU リソースを持たず、空の State だけ作る。
 }
 
 GpuGeometrySelection::~GpuGeometrySelection()
@@ -250,6 +293,7 @@ void GpuGeometrySelection::CreateResources(ResourceManager&)
 
 void GpuGeometrySelection::ReleaseResources(ResourceManager& resources)
 {
+    // ResourceManager のリセットや終了の通知で呼ばれ、借りていた GPU バッファを返す。
     if (m_state) {
         m_state->ReleaseAll(resources);
     }
@@ -259,6 +303,8 @@ bool GpuGeometrySelection::Prepare(IRenderContext& commands, const IRendererInfo
     const GpuGeometrySelectionView& view, std::span<const GpuGeometryCandidate> candidates,
     uint32_t indexCapacityElements, uint32_t vertexCapacityElements, GpuGeometryDispatch& out)
 {
+    // 選択処理を準備してすぐに Dispatch (コンピュートシェーダーの実行を GPU に依頼) する。成功すると out に結果バッファの情報が入る。
+    // 準備 (PrepareDispatch) と実行 (TryDispatch) のどちらかが失敗したら false を返し、out は変えない。
     ComputeCall compute;
     GpuGeometryDispatch prepared;
     if (!PrepareDispatch(commands, info, resources, view, candidates, indexCapacityElements, vertexCapacityElements,
@@ -273,14 +319,20 @@ bool GpuGeometrySelection::PrepareDispatch(IRenderContext& commands, const IRend
     const GpuGeometrySelectionView& view, std::span<const GpuGeometryCandidate> candidates,
     uint32_t indexCapacityElements, uint32_t vertexCapacityElements, ComputeCall& compute, GpuGeometryDispatch& out)
 {
+    // 選択処理の準備だけ行い、実行内容 (ComputeCall) を compute に返す。実行は呼び出し側 (別の Dispatch とまとめて出したいとき) に任せる。
+    // 流れ: 入力の検証 → シェーダーの読み込み → 4 つのバッファを借りる → 大きさの確認 → 候補とビューを GPU バッファへコピー → ComputeCall の組み立て。
+
+    // 間接描画に対応していない GPU、または入力が不正なときは何もしない。
     if (!m_state || !info.SupportsIndirectDraw() || !ValidateView(view)
         || !ValidateCandidates(candidates, indexCapacityElements, vertexCapacityElements)) {
         return false;
     }
 
     // 寿命は持ち主のフックが持つ。Reset や Manager の付け替えでは ReleaseResources が先に呼ばれる。
+    // この持ち主を ResourceManager に登録 (リセット時に GPU バッファを返してもらうため)。
     m_binding.Bind(resources, *this);
     State& state = *m_state;
+    // シェーダーは初回だけ読み込み、以降は使い回す。
     if (!resources.Get(state.computeShader)) {
         state.computeShader = resources.Shaders().Load(kSelectionShaderPath);
     }
@@ -288,6 +340,7 @@ bool GpuGeometrySelection::PrepareDispatch(IRenderContext& commands, const IRend
         return false;
     }
 
+    // 4 つのバッファを借りる: 候補 (入力)、ビュー (入力)、候補ごとの選択結果 (出力)、候補ごとの間接引数 (出力)。
     const uint32_t candidateCount = static_cast<uint32_t>(candidates.size());
     const auto candidateInput = state.candidateInputs.Acquire(
         resources, candidateCount, sizeof(GpuGeometryCandidate));
@@ -300,6 +353,7 @@ bool GpuGeometrySelection::PrepareDispatch(IRenderContext& commands, const IRend
         return false;
     }
 
+    // ハンドルから実際のバッファを引く (無効なら失敗)。
     const auto* candidateBuffer = resources.Get(candidateInput);
     const auto* viewBuffer = resources.Get(viewInput);
     const auto* decisionBuffer = resources.Get(decisionOutput);
@@ -323,20 +377,24 @@ bool GpuGeometrySelection::PrepareDispatch(IRenderContext& commands, const IRend
     }
 
     // ビューに実際の件数を添えて転送し、同じ件数で書き込み先と dispatch を設定する。
+    // 候補をコピーし、ビュー情報は実際の候補数を書き足してコピーする (シェーダーは候補数を超えるスレッドを無視する)。
     resources.Update(candidateInput, candidates.data(), candidateBytes);
     GpuGeometrySelectionView viewWithCount = view;
     viewWithCount.candidateCount = candidateCount;
     resources.Update(viewInput, &viewWithCount, sizeof(viewWithCount));
 
+    // コンピュートシェーダーの実行内容を組み立てる: 使うシェーダーと、読み取り (SRV)・書き込み (UAV) のバッファを結び付ける。
     ComputeCall call;
     call.shader = state.computeShader;
     call.srvBuffers[srv::CULL_CANDIDATES] = candidateInput;
     call.srvBuffers[srv::CULL_VIEW] = viewInput;
     call.uavBuffers[StructuredUavIndex(uav::CULL_VISIBLE)] = decisionOutput;
     call.uavBuffers[StructuredUavIndex(uav::CULL_ARGUMENTS)] = argumentOutput;
+    // 候補 1 つにスレッド 1 つ。必要なグループ数 (切り上げ) を X 方向に並べる。Y・Z は使わない。
     call.dispatchX = (candidateCount - 1u) / kGpuGeometrySelectionGroupSize + 1u;
     call.dispatchY = 1;
     call.dispatchZ = 1;
+    // 呼び出し側が後で結果を読むための情報 (選択結果と間接引数のバッファ、候補数)。
     GpuGeometryDispatch prepared;
     prepared.decisions = decisionOutput;
     prepared.indirectArguments = argumentOutput;
@@ -349,6 +407,7 @@ bool GpuGeometrySelection::PrepareDispatch(IRenderContext& commands, const IRend
 
 void GpuGeometrySelection::Release(ResourceManager& resources)
 {
+    // 呼び出し側が GPU バッファを明示的に返すための入口。登録先と同じ ResourceManager のときだけ解放する。
     if (!m_state) {
         return;
     }

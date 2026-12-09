@@ -21,6 +21,7 @@ namespace {
 /// @brief CPU 側の形状から、この管理者で使う GPU バッファを作る。
 /// @param[in] resources バッファを登録する管理者。
 /// @param[in,out] mesh CPU 頂点と添字を保持し、作成結果のハンドルを受け取るメッシュ。
+// CPU 側の頂点とインデックスを、GPU のバッファーとして作って、メッシュにハンドルを持たせる。
 void UploadPrimitiveMesh(ResourceManager& resources, Mesh& mesh)
 {
     mesh.vertexBuffer = resources.Buffers().CreateVertex(
@@ -30,6 +31,7 @@ void UploadPrimitiveMesh(ResourceManager& resources, Mesh& mesh)
 }
 
 /// @brief キャッシュする形状の種類。Sphere 以降は分割数ごとに別のメッシュを持つ。
+// (種類を数値にして、分割数と合わせてキャッシュのキーにする。)
 enum class PrimitiveKind : uint32_t {
     CUBE,
     SPHERE,
@@ -50,12 +52,14 @@ public:
     /// @param[in] kind 形状の種類。
     /// @param[in] segments 分割数。分割数を持たない形状は 0。
     /// @return 生成済みなら Mesh を持つ格納先。未生成なら空。
+    // キーは「種類を上位 32 ビット、分割数を下位 32 ビット」に詰めた数。同じ形・同じ分割数なら同じメッシュを使い回す。
     std::unique_ptr<Mesh>& Slot(PrimitiveKind kind, int segments)
     {
         const uint64_t key = (static_cast<uint64_t>(kind) << 32) | static_cast<uint32_t>(segments);
         return m_meshes[key];
     }
 
+    // GPU バッファーを作り直す。リセット後、すでに生成済みの CPU 形状を、新しいデバイスのバッファーとして再作成する。
     void CreateResources(ResourceManager& resources) override
     {
         for (auto& [key, mesh] : m_meshes) {
@@ -66,6 +70,7 @@ public:
         }
     }
 
+    // GPU バッファーを返す。CPU の形状とメッシュのアドレスは残し、あとで同じメッシュへ作り直せるようにする。
     void ReleaseResources(ResourceManager& resources) override
     {
         for (auto& [key, mesh] : m_meshes) {
@@ -86,6 +91,7 @@ private:
 /// @param[in] vertices ローカル座標の頂点列。
 /// @param[in] indices 頂点列に対する三角形の添字列。
 /// @return キャッシュ所有のメッシュを指す借用ポインター。CPU メッシュを確保できなければ null。
+// 頂点とインデックスをメッシュにまとめ、GPU へ送って、境界 (外接球など) を計算し、キャッシュへ入れる。
 Mesh* StorePrimitiveMesh(std::unique_ptr<Mesh>& cachedMesh, ResourceManager& resources,
                          std::span<const Vertex> vertices, std::span<const uint32_t> indices)
 {
@@ -107,6 +113,7 @@ Mesh* StorePrimitiveMesh(std::unique_ptr<Mesh>& cachedMesh, ResourceManager& res
 } // namespace
 
 
+// 立方体 (一辺 1、中心が原点)。キャッシュにあればそれを返し、なければ作る。以下の形状も同じ。
 Mesh* PrimitiveMesh::Cube(ResourceManager& resources)
 {
     auto& cachedMesh = resources.Lifetime().AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::CUBE, 0);
@@ -148,7 +155,7 @@ Mesh* PrimitiveMesh::Cube(ResourceManager& resources)
         { .position={ -0.5f,  0.5f, -0.5f }, .normal={-1, 0, 0 }, .tangent={ 0,0, 1 }, .uv={ 0, 0 }},
     };
 
-    // 面ごとに 2 三角形 (DX11: CW = 表面, FrontCounterClockwise=FALSE)
+    // 面ごとに 2 三角形。DX12 の PSO は FrontCounterClockwise=FALSE なので、時計回りの三角形が表面になる。
     // +Y/-Y は RHR が逆になるため巻き順を反転する
     const uint32_t idx[] = {
          // +Y (RHR=(0,+1,0) ✓)
@@ -168,6 +175,7 @@ Mesh* PrimitiveMesh::Cube(ResourceManager& resources)
     return StorePrimitiveMesh(cachedMesh, resources, verts, idx);
 }
 
+// 球 (直径 1)。緯度方向 segments/2 段 x 経度方向 segments 分割の格子状に頂点を並べ、四角形ごとに三角形 2 枚でつなぐ。
 Mesh* PrimitiveMesh::Sphere(ResourceManager& resources, int segments)
 {
     auto& cachedMesh = resources.Lifetime().AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::SPHERE, segments);
@@ -178,6 +186,7 @@ Mesh* PrimitiveMesh::Sphere(ResourceManager& resources, int segments)
     std::vector<Vertex>   verts;
     std::vector<uint32_t> idx;
 
+    // rings は緯度方向の分割数。r は北極 (0) から南極 (rings) への段で、角度 phi は 0〜π。
     int rings = segments / 2;
 
     for (int r = 0; r <= rings; ++r) {
@@ -207,6 +216,7 @@ Mesh* PrimitiveMesh::Sphere(ResourceManager& resources, int segments)
         }
     }
 
+    // 隣り合う 2 段・2 列の 4 頂点から、三角形 2 枚を作る。
     for (int r = 0; r < rings; ++r) {
         for (int s = 0; s < segments; ++s) {
             uint32_t a = r       * (segments + 1) + s;
@@ -223,6 +233,7 @@ Mesh* PrimitiveMesh::Sphere(ResourceManager& resources, int segments)
     return StorePrimitiveMesh(cachedMesh, resources, verts, idx);
 }
 
+// 平面 (XZ 平面上の一辺 1 の正方形、上向き)。
 Mesh* PrimitiveMesh::Plane(ResourceManager& resources)
 {
     auto& cachedMesh = resources.Lifetime().AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::PLANE, 0);
@@ -241,6 +252,7 @@ Mesh* PrimitiveMesh::Plane(ResourceManager& resources)
     return StorePrimitiveMesh(cachedMesh, resources, verts, idx);
 }
 
+// クアッド (XY 平面上の一辺 1 の正方形、手前向き)。ビルボードや画面全体の描画などに使う。
 Mesh* PrimitiveMesh::Quad(ResourceManager& resources)
 {
     auto& cachedMesh = resources.Lifetime().AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::QUAD, 0);
@@ -259,6 +271,7 @@ Mesh* PrimitiveMesh::Quad(ResourceManager& resources)
     return StorePrimitiveMesh(cachedMesh, resources, verts, idx);
 }
 
+// 円柱 (高さ 1・直径 1)。上面・下面の円盤と、側面の 3 つの部分で作る。面ごとに法線が違うので、頂点は共有しない。
 Mesh* PrimitiveMesh::Cylinder(ResourceManager& resources, int segments)
 {
     auto& cachedMesh = resources.Lifetime().AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::CYLINDER, segments);
@@ -270,6 +283,7 @@ Mesh* PrimitiveMesh::Cylinder(ResourceManager& resources, int segments)
     std::vector<Vertex>   verts;
     std::vector<uint32_t> idx;
 
+    // 半径。直径 1 に合わせて 0.5。
     constexpr float r = 0.5f;
 
     // Top cap (normal (0,1,0))
@@ -334,6 +348,7 @@ Mesh* PrimitiveMesh::Cylinder(ResourceManager& resources, int segments)
     return StorePrimitiveMesh(cachedMesh, resources, verts, idx);
 }
 
+// 円錐 (高さ 1・底面の直径 1)。側面は segments 枚の三角形、底面は円盤で作る。
 Mesh* PrimitiveMesh::Cone(ResourceManager& resources, int segments)
 {
     auto& cachedMesh = resources.Lifetime().AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::CONE, segments);
@@ -347,8 +362,9 @@ Mesh* PrimitiveMesh::Cone(ResourceManager& resources, int segments)
 
     constexpr float r = 0.5f;
     // Slope normal at angle t: normalize(cos(t)*h, r, sin(t)*h) with h=1.0
-    // |N| = sqrt(1 + rﾂｲ) = sqrt(1.25)
+    // 斜面の法線の長さ |N| = sqrt(1 + r^2) = sqrt(1.25)
     // 1/sqrt(1.25)
+    // 斜面の法線を正規化するための係数 (1 / 1.118...)。
     constexpr float invSlopeLen = 1.0f / 1.118033989f;
 
     // Side: per-segment triangle (apex, ring[s+1], ring[s])
@@ -393,6 +409,7 @@ Mesh* PrimitiveMesh::Cone(ResourceManager& resources, int segments)
     return StorePrimitiveMesh(cachedMesh, resources, verts, idx);
 }
 
+// トーラス (ドーナツ形)。大きな円 (N 分割) の周りに、細い円 (M 分割) を並べる。
 Mesh* PrimitiveMesh::Torus(ResourceManager& resources, int segments)
 {
     auto& cachedMesh = resources.Lifetime().AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::TORUS, segments);
@@ -449,6 +466,7 @@ Mesh* PrimitiveMesh::Torus(ResourceManager& resources, int segments)
     return StorePrimitiveMesh(cachedMesh, resources, verts, idx);
 }
 
+// カプセル (半球 + 円柱 + 半球)。分割数が少なすぎると丸く見えないので、最低 6 にそろえる。
 Mesh* PrimitiveMesh::Capsule(ResourceManager& resources, int segments)
 {
     auto& cachedMesh = resources.Lifetime().AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::CAPSULE, segments);

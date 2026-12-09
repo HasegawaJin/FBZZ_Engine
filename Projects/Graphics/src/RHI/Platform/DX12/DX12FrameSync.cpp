@@ -24,6 +24,8 @@ namespace {
 /// @see https://devblogs.microsoft.com/pix/winpixeventruntime/ Official CPU/GPU event pairing.
 auto MakeFrameSyncPixEmitter(ID3D12GraphicsCommandList* commands)
 {
+    // PIX (Microsoft の GPU デバッグ・解析ツール) は、コマンドリストに「ここから○○の区間」という印 (イベント) を入れると、
+    // キャプチャ画面で GPU の処理を名前付きで見られる。その印を記録する小さな関数 (ラムダ) を返す。begin なら開始、そうでなければ終了。
     return [commands](bool begin, uint64_t color, const std::string& name) {
         if (begin) {
             PIXBeginEvent(commands, color, "%s", name.c_str());
@@ -38,42 +40,54 @@ auto MakeFrameSyncPixEmitter(ID3D12GraphicsCommandList* commands)
 
 DX12FrameSync::~DX12FrameSync()
 {
+    // 破棄時に GPU 資源とイベントを解放する。
     Shutdown();
 }
 
 bool DX12FrameSync::Initialize(ID3D12Device* device)
 {
+    // フレームの同期に必要な GPU 資源を作る。
+    // ・描画キュー (GPU へ命令を送る窓口) ・フレームごとのコマンドアロケーター (命令を溜めるメモリ)
+    // ・コマンドリスト (命令の帳面) ・フェンス (GPU の進み具合を知るための番号) と、待機に使う Windows のイベント。
     m_device = device;
 
+    // DIRECT は、描画・コンピュート・コピーのすべてを実行できる万能のキュー種別。
     D3D12_COMMAND_QUEUE_DESC queueDesc{};
     queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     if (!CheckResult(m_device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&m_commandQueue)),
-                     "Direct Queue の生成")) {
+                     "Create direct queue")) {
         return false;
     }
 
+    // フレームスロットごとにコマンドアロケーターを作る。
+    // アロケーターは、GPU がそのフレームを実行し終えるまで Reset できないので、スロットごとに分けて持つ。
     for (FrameResource& frame : m_frames) {
         if (!CheckResult(m_device->CreateCommandAllocator(
-                D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&frame.allocator)), "CommandAllocator の生成")) {
+                D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&frame.allocator)), "Create command allocator")) {
             return false;
         }
     }
+    // コマンドリストを作る。リストは 1 つを使い回し、毎フレーム Reset して記録し直す。
+    // 作った直後は記録中の状態なので、いったん Close して「記録していない」状態にそろえる。
     if (!CheckResult(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
-            m_frames[0].allocator.Get(), nullptr, IID_PPV_ARGS(&m_commandList)), "CommandList の生成")) {
+            m_frames[0].allocator.Get(), nullptr, IID_PPV_ARGS(&m_commandList)), "Create command list")) {
         return false;
     }
-    if (!CheckResult(m_commandList->Close(), "CommandList::Close (初期化)")) {
+    if (!CheckResult(m_commandList->Close(), "CommandList::Close (init)")) {
         return false;
     }
-    if (!CheckResult(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)), "Fence の生成")) {
+    // フェンスを作る。GPU が処理を終えるたびに、この番号が増えていく。CPU は番号を見て完了を知る。
+    if (!CheckResult(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)), "Create fence")) {
         return false;
     }
+    // フェンスが指定の値に達したら立つ Windows のイベントを作る。CPU がスレッドを眠らせて GPU の完了を待つのに使う。
     m_fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (m_fenceEvent == nullptr) {
         return false;
     }
+    // 同期転送 (CPU が結果をその場で待つ転送) 専用のフェンスを別に持つ。描画フェンスの番号と混ざらないようにするため。
     if (!CheckResult(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE,
-            IID_PPV_ARGS(&m_synchronousFence)), "Synchronous Fence の生成")) {
+            IID_PPV_ARGS(&m_synchronousFence)), "Create synchronous fence")) {
         return false;
     }
     m_synchronousFenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -82,16 +96,21 @@ bool DX12FrameSync::Initialize(ID3D12Device* device)
     }
     m_nextSynchronousFenceValue = 1;
 
+    // 描画と並行して動かせる非同期コンピュート用のキューを作る (作れなくても起動は続ける)。
     CreateComputeQueue();
     return true;
 }
 
 void DX12FrameSync::CreateComputeQueue()
 {
+    // 非同期コンピュート用のキュー・フェンス・アロケーター・リストを作る。
+    // GPU は描画キューとは別のコンピュートキューを同時に動かせる。画面空間の計算処理をジオメトリ描画と重ねて、GPU の空き時間を減らすのが目的。
+    // どれか 1 つでも作れなければ全部を捨て、計算も描画キューで行う。
     // 画面空間 Compute をジオメトリ描画と重ねるためのキュー。使うかどうかを決めるのは
     // RenderSettings::asyncCompute (既定 false) で、ここは «機械が持っているか» だけを見る。
     // `FBZZ_ASYNC_COMPUTE=0` は機械側の強制停止 (検証レイヤーでの切り分け用)。
     /// @see Docs/design/async-compute.md
+    // COMPUTE 種別のキューは、描画はできないが計算 (ディスパッチ) とコピーを実行できる。
     D3D12_COMMAND_QUEUE_DESC computeDesc{};
     computeDesc.Type = D3D12_COMMAND_LIST_TYPE_COMPUTE;
     bool computeReady = SUCCEEDED(m_device->CreateCommandQueue(&computeDesc, IID_PPV_ARGS(&m_computeQueue)))
@@ -111,34 +130,38 @@ void DX12FrameSync::CreateComputeQueue()
             IID_PPV_ARGS(&m_computeList)));
     }
     if (computeReady) {
-        computeReady = CheckResult(m_computeList->Close(), "ComputeList::Close (初期化)");
+        computeReady = CheckResult(m_computeList->Close(), "ComputeList::Close (init)");
     }
     if (computeReady) {
+        // 環境変数で非同期コンピュートを強制的に止められるようにする。検証レイヤーなどで問題の切り分けをするため。
         wchar_t value[8]{};
         if (GetEnvironmentVariableW(L"FBZZ_ASYNC_COMPUTE", value, 8) > 0 && value[0] == L'0') {
             m_useAsyncCompute = false;
         }
-        FBZZ_LOG_INFO("DX12Context: コンピュートキュー %s",
-                      m_useAsyncCompute ? "利用可" : "無効 (FBZZ_ASYNC_COMPUTE=0)");
+        FBZZ_LOG_INFO("DX12Context: compute queue %s",
+                      m_useAsyncCompute ? "available" : "disabled (FBZZ_ASYNC_COMPUTE=0)");
     } else {
+        // 作れなかったので、半端に作ったものを全部手放す。
         m_computeQueue.Reset();
         m_computeFence.Reset();
         m_computeList.Reset();
         for (auto& allocator : m_computeAllocators) {
             allocator.Reset();
         }
-        FBZZ_LOG_WARN("DX12Context: コンピュートキューを作れません。Compute は描画キューで行います");
+        FBZZ_LOG_WARN("DX12Context: cannot create the compute queue. Compute runs on the graphics queue");
     }
 }
 
 void DX12FrameSync::DiscardPixEvents()
 {
+    // 記録中のコマンドリストに開いたままの PIX イベントを、閉じずに捨てる (論理スコープの記録だけを破棄する)。
     m_computePixEvents.Discard(MakeFrameSyncPixEmitter(m_computeList.Get()));
     m_graphicsPixEvents.Discard(MakeFrameSyncPixEmitter(m_commandList.Get()));
 }
 
 void DX12FrameSync::Shutdown()
 {
+    // 終了処理。Windows のイベントを閉じ、コンピュート側 → 描画側の順に GPU 資源を手放す。
     if (m_fenceEvent) {
         CloseHandle(m_fenceEvent);
         m_fenceEvent = nullptr;
@@ -172,12 +195,16 @@ void DX12FrameSync::Shutdown()
 
 bool DX12FrameSync::WaitForFrameSlot()
 {
+    // 今のフレームスロットを前回使った GPU の作業が終わるまで待つ。
+    // フレームを 2 つ重ねて先行させる (FRAME_COUNT) ため、2 フレーム前の作業が終わっていればすぐ戻る。
     FBZZ_PROFILE_SCOPE("DX12Frame::WaitForFence");
     return WaitForFence(m_frames[m_frameIndex].fenceValue);
 }
 
 bool DX12FrameSync::BeginRecording()
 {
+    // 今のフレームのコマンドアロケーターとコマンドリストをリセットして、命令を記録できる状態にする。
+    // アロケーターの Reset は、GPU がそのメモリを使い終わった後でなければ行えない (WaitForFrameSlot の後)。
     FrameResource& frame = m_frames[m_frameIndex];
     // 描画フェンスがコンピュートの完了も含むので、両方のアロケーターを再利用できる。
     if (auto* computeAllocator = m_computeAllocators[m_frameIndex].Get();
@@ -196,12 +223,15 @@ bool DX12FrameSync::BeginRecording()
 
 void DX12FrameSync::EnterGraphicsPhase()
 {
+    // 記録の段階を「描画」にし、PIX の描画イベントを開き直す。
     m_recordingPhase = RecordingPhase::GRAPHICS;
     m_graphicsPixEvents.Resume(MakeFrameSyncPixEmitter(m_commandList.Get()));
 }
 
 uint64_t DX12FrameSync::SubmitFrame()
 {
+    // 記録したコマンドリストを Close して GPU のキューへ提出し、完了を知らせるフェンスの値を予約する。
+    // 失敗したときは記録を放棄して 0 を返す。
     m_graphicsPixEvents.Discard(MakeFrameSyncPixEmitter(m_commandList.Get()));
     if (!CheckResult(m_commandList->Close(), "CommandList::Close")) {
         AbortFrameRecording();
@@ -209,6 +239,7 @@ uint64_t DX12FrameSync::SubmitFrame()
         (void)SignalFrameFence();
         return 0;
     }
+    // ExecuteCommandLists は「このコマンドリストを GPU で実行して」という依頼。実行は GPU 側で非同期に進む。
     ID3D12CommandList* lists[] = {m_commandList.Get()};
     {
         const profiler::frame_timeline::Scope timelineSubmit(profiler::frame_timeline::Event::QUEUE_SUBMIT);
@@ -225,13 +256,16 @@ uint64_t DX12FrameSync::SubmitFrame()
 
 void DX12FrameSync::AbortUnfinishedCompute()
 {
-    FBZZ_LOG_ERROR("DX12Context: コンピュートの記録を閉じる前にフレームが終了しました");
+    // コンピュート用リストを閉じ忘れたままフレームが終わったときの後始末。記録を放棄し、フェンスだけは進めて整合を保つ。
+    FBZZ_LOG_ERROR("DX12Context: frame ended before the compute recording was closed");
     AbortFrameRecording();
     (void)SignalFrameFence();
 }
 
 uint64_t DX12FrameSync::SignalFrameFence()
 {
+    // 描画キューに「ここまで終わったらフェンスをこの値にして」と頼み、今のフレームスロットにその値を覚えさせる。
+    // 後でこの値まで進んだかを見れば、このフレームの完了が分かる。
     const uint64_t value = m_nextFenceValue++;
     if (!CheckResult(m_commandQueue->Signal(m_fence.Get(), value), "CommandQueue::Signal (frame)")) {
         return 0;
@@ -242,6 +276,7 @@ uint64_t DX12FrameSync::SignalFrameFence()
 
 void DX12FrameSync::AbortFrameRecording()
 {
+    // 記録中のフレームを放棄し、状態を失敗にする。PIX イベントの記録も捨てる。
     m_graphicsPixEvents.Discard(MakeFrameSyncPixEmitter(m_commandList.Get()));
     if (IsComputeListOpen()) {
         m_computePixEvents.Discard(MakeFrameSyncPixEmitter(m_computeList.Get()));
@@ -253,11 +288,14 @@ void DX12FrameSync::AbortFrameRecording()
 
 void DX12FrameSync::Flush()
 {
+    // GPU の作業がすべて終わるまで待つ (失敗は無視)。資源を解放する前などに使う。
     (void)TryFlush();
 }
 
 bool DX12FrameSync::TryFlush()
 {
+    // GPU の作業がすべて終わるまで待つ。成功したかを返す。
+    // フレームを記録中かどうかで待ち方が変わる (記録中のリストはまだ GPU に出していないため)。
     if (!m_commandQueue || !m_fence) {
         return false;
     }
@@ -274,6 +312,7 @@ bool DX12FrameSync::TryFlush()
         const uint64_t value = SignalFrameFence();
         return value != 0 && WaitForFence(value);
     }
+    // 通常の待機: 新しいフェンス値を予約し、キューに Signal を頼んで、その値まで進むのを待つ。
     const uint64_t value = m_nextFenceValue++;
     return CheckResult(m_commandQueue->Signal(m_fence.Get(), value), "CommandQueue::Signal (flush)")
         && WaitForFence(value);
@@ -281,20 +320,24 @@ bool DX12FrameSync::TryFlush()
 
 bool DX12FrameSync::SignalNextFence(uint64_t& outValue, const char* operation)
 {
+    // 新しいフェンス値を割り当てて、描画キューに Signal を頼む。operation は失敗時のログに出す操作名。
     outValue = m_nextFenceValue++;
     return CheckResult(m_commandQueue->Signal(m_fence.Get(), outValue), operation);
 }
 
 bool DX12FrameSync::WaitForFence(uint64_t value)
 {
+    // フェンスが value まで進む (GPU がそこまで終わる) のを待つ。
+    // まず今の値を見て、終わっていればすぐ戻る。未完了ならイベントを登録して、CPU のスレッドを眠らせて待つ。
     if (!m_fence || !m_fenceEvent) {
         return false;
     }
     // デバイス削除の通知は、フェンスが要求値に到達したという意味ではない。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12fence-getcompletedvalue ID3D12Fence::GetCompletedValue の戻り値。
     uint64_t completed = m_fence->GetCompletedValue();
+    // フェンスの値が UINT64_MAX になるのはデバイスが削除された (GPU のリセット・ドライバー障害など) とき。待っても進まないので失敗にする。
     if (completed == UINT64_MAX) {
-        FBZZ_LOG_ERROR("DX12Context: 描画フェンスの確認中にデバイスが削除されました");
+        FBZZ_LOG_ERROR("DX12Context: device removed while checking the graphics fence");
         return false;
     }
     if (completed >= value) {
@@ -304,15 +347,17 @@ bool DX12FrameSync::WaitForFence(uint64_t value)
     auto context = profiler::frame_timeline::CurrentContext();
     context.targetSerial = value;
     const profiler::frame_timeline::Scope timelineWait(profiler::frame_timeline::Event::FENCE_WAIT, context);
+    // フェンスが value に達したときに fenceEvent が立つよう登録する。
     if (!CheckResult(m_fence->SetEventOnCompletion(value, m_fenceEvent), "Fence::SetEventOnCompletion")) {
         return false;
     }
+    // イベントが立つまで眠って待つ。INFINITE は時間制限なし (GPU が止まった場合の検出はデバイス削除側が担う)。
     const DWORD waitResult = WaitForSingleObject(m_fenceEvent, INFINITE);
     completed = m_fence->GetCompletedValue();
     if (waitResult == WAIT_OBJECT_0 && completed != UINT64_MAX && completed >= value) {
         return true;
     }
-    FBZZ_LOG_ERROR("DX12Context: 描画フェンスの完了待機に失敗しました (wait=0x%08X, completed=%llu, target=%llu)",
+    FBZZ_LOG_ERROR("DX12Context: failed to wait for graphics fence completion (wait=0x%08X, completed=%llu, target=%llu)",
         static_cast<unsigned int>(waitResult), static_cast<unsigned long long>(completed),
         static_cast<unsigned long long>(value));
     return false;
@@ -320,6 +365,8 @@ bool DX12FrameSync::WaitForFence(uint64_t value)
 
 bool DX12FrameSync::WaitForSynchronousQueue()
 {
+    // 描画キューに提出済みの作業 (アップロード用のコピーなど) がすべて終わるまで待つ。
+    // フレーム記録中でも使えるよう、描画フェンスとは別の同期専用フェンスで待つ。
     if (!m_commandQueue || !m_synchronousFence || !m_synchronousFenceEvent) {
         return false;
     }
@@ -335,7 +382,7 @@ bool DX12FrameSync::WaitForSynchronousQueue()
         return true;
     }
     if (completed == UINT64_MAX) {
-        FBZZ_LOG_ERROR("DX12Context: 同期転送の待機中にデバイスが削除されました");
+        FBZZ_LOG_ERROR("DX12Context: device removed while waiting for the synchronous transfer");
         return false;
     }
     auto context = profiler::frame_timeline::CurrentContext();
@@ -350,13 +397,14 @@ bool DX12FrameSync::WaitForSynchronousQueue()
     if (waitResult == WAIT_OBJECT_0 && completed != UINT64_MAX && completed >= value) {
         return true;
     }
-    FBZZ_LOG_ERROR("DX12Context: 同期転送の完了待機に失敗しました (wait=0x%08X)",
+    FBZZ_LOG_ERROR("DX12Context: failed to wait for synchronous transfer completion (wait=0x%08X)",
         static_cast<unsigned int>(waitResult));
     return false;
 }
 
 void DX12FrameSync::RetainPreparedSkinning(std::shared_ptr<const PreparedSkinningTicket> ticket)
 {
+    // 変形済み頂点 (スキニング結果) の持ち主を、このフレームの GPU 作業が終わるまで保持しておく。同じものを続けて登録しない。
     if (IsFrameOpen() && ticket) {
         auto& owners = m_frames[m_frameIndex].preparedSkinning;
         if (owners.empty() || owners.back() != ticket) {
@@ -367,6 +415,8 @@ void DX12FrameSync::RetainPreparedSkinning(std::shared_ptr<const PreparedSkinnin
 
 void DX12FrameSync::DeferRelease(Microsoft::WRL::ComPtr<ID3D12Resource>& resource)
 {
+    // GPU が使い終わるまで資源の解放を遅らせる。
+    // すぐに解放すると、すでに提出済みの命令が参照していた場合に GPU が壊れたメモリを読む。完了フェンス値を付けて保留リストへ入れる。
     if (!resource) {
         return;
     }
@@ -377,6 +427,7 @@ void DX12FrameSync::DeferRelease(Microsoft::WRL::ComPtr<ID3D12Resource>& resourc
 
 void DX12FrameSync::CollectDeferredReleases()
 {
+    // 保留リストのうち、GPU の完了が確認できたものを実際に解放する。毎フレーム呼ばれる。
     const uint64_t completed = GetCompletedFenceValue();
     const auto firstPending = std::remove_if(
         m_deferredResources.begin(), m_deferredResources.end(),
@@ -386,19 +437,23 @@ void DX12FrameSync::CollectDeferredReleases()
 
 uint64_t DX12FrameSync::SplitGraphicsList()
 {
+    // 記録中の描画リストをいったん閉じて GPU へ提出し、同じリストを Reset して続きを記録できるようにする。
+    // 非同期コンピュートへ処理を渡す前に、ここまでの描画を先に出して完了を示すフェンス値を得るために使う。
     if (m_recordingPhase != RecordingPhase::GRAPHICS) {
         return 0;
     }
+    // PIX の GPU スコープはコマンドリストをまたげないため、閉じる前に論理スコープを一時停止し、Reset 後に開き直す。
     const auto emit = MakeFrameSyncPixEmitter(m_commandList.Get());
     // PIX の GPU スコープはリストをまたげないため、Reset 後は論理名からスコープを開き直す。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-close Command-list recording boundary.
     m_graphicsPixEvents.Suspend(emit);
-    if (!CheckResult(m_commandList->Close(), "CommandList::Close (分割)")) {
+    if (!CheckResult(m_commandList->Close(), "CommandList::Close (split)")) {
         AbortFrameRecording();
         (void)SignalFrameFence();
         return 0;
     }
 
+    // ここまで記録した分を GPU へ提出する。
     ID3D12CommandList* lists[] = { m_commandList.Get() };
     m_commandQueue->ExecuteCommandLists(1, lists);
     // 次の Reset が失敗しても、投入済みの描画と先行するコンピュートの待機を回収できるようにする。
@@ -410,7 +465,7 @@ uint64_t DX12FrameSync::SplitGraphicsList()
 
     // アロケーターは Reset しない。投入したリストがまだその記録メモリを読んでいる。
     if (!CheckResult(m_commandList->Reset(m_frames[m_frameIndex].allocator.Get(), nullptr),
-                     "CommandList::Reset (分割)")) {
+                     "CommandList::Reset (split)")) {
         AbortFrameRecording();
         return 0;
     }
@@ -423,6 +478,8 @@ uint64_t DX12FrameSync::SplitGraphicsList()
 
 ID3D12GraphicsCommandList* DX12FrameSync::BeginComputeList(uint64_t waitGraphicsFenceValue)
 {
+    // 非同期コンピュート用のコマンドリストを開いて返す。使えない環境や段階では nullptr。
+    // 描画キューのフェンス値 (waitGraphicsFenceValue) を待ってから始めるよう予約し、描画側の結果をコンピュートが読めるようにする。
     if (!SupportsAsyncCompute() || m_recordingPhase != RecordingPhase::GRAPHICS) {
         return nullptr;
     }
@@ -430,6 +487,7 @@ ID3D12GraphicsCommandList* DX12FrameSync::BeginComputeList(uint64_t waitGraphics
                      "ComputeList::Reset")) {
         return nullptr;
     }
+    // コンピュートキューに「描画フェンスがこの値になるまで実行を始めないで」と依頼する。GPU 側で順序を付ける待機で、CPU は止まらない。
     if (waitGraphicsFenceValue != 0 && !CheckResult(m_computeQueue->Wait(m_fence.Get(), waitGraphicsFenceValue),
             "ComputeQueue::Wait (graphics)")) {
         // 投入前なので、この区間は描画キューで記録し直せる。
@@ -443,6 +501,7 @@ ID3D12GraphicsCommandList* DX12FrameSync::BeginComputeList(uint64_t waitGraphics
 
 void DX12FrameSync::EndComputeList()
 {
+    // コンピュート用リストを閉じて、コンピュートキューへ提出し、描画キューが結果を待つよう手配する。
     if (!IsComputeListOpen()) {
         return;
     }
@@ -465,6 +524,8 @@ void DX12FrameSync::EndComputeList()
 
 bool DX12FrameSync::JoinSubmittedCompute()
 {
+    // 提出済みのコンピュートに、描画キューを合流させる。
+    // コンピュートキューにフェンスを Signal させ、描画キューにその値を Wait させる。以降の描画はコンピュートの結果を使える。
     if (!m_computeSubmissionPending) {
         return true;
     }
@@ -484,6 +545,7 @@ bool DX12FrameSync::JoinSubmittedCompute()
 uint64_t DX12FrameSync::BeginPixEvent(ID3D12GraphicsCommandList* commands,
                                       std::string_view name, uint64_t color)
 {
+    // 指定したコマンドリストに PIX イベントを開始する。戻り値は終了時に渡すトークン。記録中でないリストには何もせず 0 を返す。
     if (!commands) {
         return 0;
     }
@@ -499,6 +561,7 @@ uint64_t DX12FrameSync::BeginPixEvent(ID3D12GraphicsCommandList* commands,
 
 void DX12FrameSync::EndPixEvent(ID3D12GraphicsCommandList* commands, uint64_t token)
 {
+    // BeginPixEvent で開いたイベントを閉じる。トークン 0 (開いていない) は無視する。
     if (!commands || token == 0) {
         return;
     }

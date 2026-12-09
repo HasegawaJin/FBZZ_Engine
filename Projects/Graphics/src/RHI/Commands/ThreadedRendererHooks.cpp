@@ -23,11 +23,15 @@
 namespace fbzz::renderer {
 namespace {
 
-/// @note Classification is private to this Graphics DLL; a consumed token cannot classify reentrant closures.
+/// @note この分類は Graphics DLL の内部専用。一度消費した印では、再入した処理を分類できない。
+// 「いま実行中の転送が、CPU 側の影コピーを伴うか / バッファーの状態を保つか」を、スレッドごとに覚える目印。
+// どの描画器向けの転送かを、ポインターで区別する。thread_local なので他のスレッドに影響しない。
 thread_local IRenderer* s_cpuShadowTransfer = nullptr;
 thread_local IRenderer* s_bufferStatePreservingTransfer = nullptr;
+// 早期送信や状態観測の最中かを示す旗。処理の途中で同じ入口へ再入して、鍵を二重に取ろうとするのを防ぐ。
 thread_local bool s_resourceSubmitActive = false;
 
+// 早期送信の結果の種類ごとの計測ラベル。ResourceSubmitOutcome の値をそのまま添字に使うので、並びを変えてはいけない。
 constexpr std::array<const char*, 8> RESOURCE_SUBMIT_LABELS{
     "AsyncResourceSubmit::Unknown", "AsyncResourceSubmit::Success", "AsyncResourceSubmit::Mixed",
     "AsyncResourceSubmit::Reentry", "AsyncResourceSubmit::NoQueued", "AsyncResourceSubmit::Worker",
@@ -46,16 +50,19 @@ private:
 
 } // namespace
 
+// 「CPU の影コピー転送が予告されていたか」を調べて、予告を消す (1 回限り)。この描画器向けの予告だったときだけ true。
 bool threaded_renderer_hooks::ConsumeCpuShadowTransfer(const IRenderer& renderer)
 {
     return std::exchange(s_cpuShadowTransfer, nullptr) == &renderer;
 }
 
+// 「バッファーの状態を保つ転送が予告されていたか」を調べて、予告を消す (1 回限り)。
 bool threaded_renderer_hooks::ConsumeBufferStatePreservingTransfer(const IRenderer& renderer)
 {
     return std::exchange(s_bufferStatePreservingTransfer, nullptr) == &renderer;
 }
 
+// GPU カリング付きの描画を提出する。描画スレッドへ渡す構成なら窓口経由で記録し、そうでなければその場で直接実行する。
 void gpu_cull_detail::SubmitCullDraw(IRenderContext& renderer, ResourceManager& resources,
     const ComputeCall& compute, const DrawCall& indirect, const DrawCall& fallback, const ComputeCall* setup)
 {
@@ -66,6 +73,8 @@ void gpu_cull_detail::SubmitCullDraw(IRenderContext& renderer, ResourceManager& 
     native_command_execution::CullDraw(renderer, resources, compute, indirect, fallback, setup);
 }
 
+// 計算シェーダーの起動を順に記録する。結果は receipts へ書く。数が合わないときは全件を失敗にする。
+// 描画スレッド構成なら窓口経由、そうでなければその場で実行する。
 void gpu_cull_detail::TryDispatchSequence(IRenderContext& renderer, ResourceManager& resources,
     std::span<const ComputeCall> calls, std::span<uint8_t> receipts, bool stopOnFailure)
 {
@@ -84,6 +93,8 @@ void gpu_cull_detail::TryDispatchSequence(IRenderContext& renderer, ResourceMana
     }
 }
 
+// 計算シェーダーで描いた結果を、描画先へ合成する一連の処理を提出する。
+// 描画スレッド構成なら窓口経由。そうでなければ、計算の起動 → 描画先の切り替え → 合成の描画を順に直接実行する。
 void compute_composite_detail::Submit(IRenderContext& renderer, ResourceManager& resources,
     const ComputeCall& compute, ResourceHandle<RenderTargetTag> target, const DrawCall& composite)
 {
@@ -97,9 +108,12 @@ void compute_composite_detail::Submit(IRenderContext& renderer, ResourceManager&
     }
 }
 
+// 呼び出し元が、描画スレッドとは別のスレッドで描画命令を記録する側 (producer) かを返す。
+// 鍵が取れない・登録されていない場合は false。
 bool material_transfer_detail::IsRegisteredOwnedTransferProducer(IRenderer& renderer)
 {
-    // Optional submit holds this same registry through allocations; nested queries must fail before self try_lock.
+    // 任意の早期送信は、確保の間このレジストリを保持している。入れ子の問い合わせは、自分自身への try_lock に入る前に失敗させる。
+    // 再入 (送信の最中にもう一度ここへ来た) は、鍵の二重取得になるので何もしない。
     if (s_resourceSubmitActive) {
         return false;
     }
@@ -111,6 +125,8 @@ bool material_transfer_detail::IsRegisteredOwnedTransferProducer(IRenderer& rend
     return !lookup.owner->Transport().IsRenderThread();
 }
 
+// 描画スレッドが待機中なら、その時点の提出数と更新番号を取得する。観測できたら true。
+// バッファーの読み取りを再利用できるかの判断材料になる。
 bool buffer_state_detail::TryObserveIdleReadBoundary(IRenderContext& renderer, uint64_t& submission, uint64_t& revision)
 {
     if (s_resourceSubmitActive) {
@@ -124,6 +140,7 @@ bool buffer_state_detail::TryObserveIdleReadBoundary(IRenderContext& renderer, u
     return lookup.owner->Transport().TryObserveIdleReadBoundary(submission, revision);
 }
 
+// 描画スレッドが落ち着いている間に関数 read を実行する。実行できたら true。
 bool buffer_state_detail::TryWithStableBufferStates(IRenderContext& renderer, void (*read)(void*), void* context)
 {
     if (s_resourceSubmitActive) {
@@ -135,19 +152,23 @@ bool buffer_state_detail::TryWithStableBufferStates(IRenderContext& renderer, vo
         return false;
     }
     // read は登録簿のミューテックスを保持したまま呼ばない。
+    // 登録簿の鍵を先に手放す。read の中でまた登録簿を引くと、同じ鍵を二重に取ってしまうため。
     auto* owner = lookup.owner;
     lookup.lock.unlock();
     return owner->Transport().TryWithStableBufferStates(read, context);
 }
 
+// 範囲の間だけ「この描画器のバッファー状態を保つ転送」という目印を立てる。前の値は覚えておく。
 buffer_state_detail::BufferStatePreservingTransferScope::BufferStatePreservingTransferScope(IRenderer& renderer) noexcept
     : m_previous(std::exchange(s_bufferStatePreservingTransfer, &renderer)) {}
 
+// 目印を元の値に戻す。
 buffer_state_detail::BufferStatePreservingTransferScope::~BufferStatePreservingTransferScope()
 {
     s_bufferStatePreservingTransfer = m_previous;
 }
 
+// スキニングの準備を、窓口 (facade) 経由で行う。描画スレッド構成なら担当の ThreadedRenderer に任せ、そうでなければ描画器へ直接頼む。
 std::unique_ptr<prepared_skinning_detail::NativeWork> prepared_skinning_detail::PrepareViaFacade(
     IRenderer& facade, ResourceManager& resources, ResourceHandle<ShaderTag> shader,
     std::span<const CapturedSkinningRequest> requests, std::span<const math::Matrix4> matrices)
@@ -157,21 +178,27 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> prepared_skinning_detail::
                  : PrepareExactNative(facade, resources, shader, requests, matrices);
 }
 
+// スキニングの事前準備が使えるかを、窓口の構成に合わせて確かめる。
 bool prepared_skinning_detail::SupportsViaFacade(const IRenderer& facade) noexcept
 {
     auto* owner = RenderFacadeRegistry::Find(facade);
     return owner ? owner->SupportsPreparedSkinning() : HasRegisteredBackend(facade);
 }
 
+// 範囲の間だけ「CPU 影コピーを伴う転送」という目印を立てる。
 CpuShadowTransferScope::CpuShadowTransferScope(IRenderer& renderer) noexcept
     : m_previous(std::exchange(s_cpuShadowTransfer, &renderer)) {}
+// 目印を元の値に戻す。
 CpuShadowTransferScope::~CpuShadowTransferScope()
 {
     s_cpuShadowTransfer = m_previous;
 }
 
+// 溜まっているリソース更新 (CPU から GPU へのコピー) を、待たずに早めに提出してみる。提出できたら true。
+// 描画スレッドを待たせたくないので、鍵が取れなければ諦める。結果の種類は計測ラベルに残す。
 bool TrySubmitPendingResourceUpdates(IRenderer& renderer)
 {
+    // 計測用。試行したこと自体を記録する。
     const cpu_trace::SourceScope traceAttempt(cpu_trace::Source::UNKNOWN, "AsyncResourceSubmit::Attempt");
     if (s_resourceSubmitActive) {
         const cpu_trace::SourceScope traceOutcome(cpu_trace::Source::UNKNOWN, "AsyncResourceSubmit::Reentry");
@@ -179,6 +206,7 @@ bool TrySubmitPendingResourceUpdates(IRenderer& renderer)
     }
     const ResourceSubmitScope attemptScope(s_resourceSubmitActive);
     const auto lookup = RenderFacadeRegistry::TryFind(renderer);
+    // 登録簿の鍵が取れなければ「混雑」、取れて担当が分かれば実際に送信を試み、その結果を記録する。
     auto outcome = ResourceSubmitOutcome::UNKNOWN;
     if (!lookup.lock.owns_lock()) {
         outcome = ResourceSubmitOutcome::BUSY;
@@ -191,6 +219,7 @@ bool TrySubmitPendingResourceUpdates(IRenderer& renderer)
     return outcome == ResourceSubmitOutcome::SUCCESS;
 }
 
+// スキニング結果の先読み (後で CPU が読む結果を先に GPU から取り出す) の提出を、待たずに試みる。提出できたら true。
 bool TryStartOwnedSkinningReadAhead(IRenderer& renderer)
 {
     if (s_resourceSubmitActive) {
@@ -205,6 +234,7 @@ bool TryStartOwnedSkinningReadAhead(IRenderer& renderer)
     return lookup.owner->Transport().TrySubmitPendingCommands(EarlySubmitKind::SKINNING_READ_AHEAD) == ResourceSubmitOutcome::SUCCESS;
 }
 
+// フレームの終わりに実行したい処理を記録する。担当の描画スレッドが見つからなければ false。
 bool RecordFrameTailOperation(IRenderContext& renderer, std::function<void()> operation)
 {
     auto* owner = RenderFacadeRegistry::Find(renderer);

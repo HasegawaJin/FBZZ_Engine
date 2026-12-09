@@ -31,7 +31,7 @@ inline bool WaitForSubmittedFence(ID3D12Fence& fence, uint64_t target)
     // null イベントの同期呼び出しなら、登録失敗後に未通知のイベントを待つ経路がない。
     const HRESULT result = fence.SetEventOnCompletion(target, nullptr);
     if (FAILED(result)) {
-        FBZZ_LOG_ERROR("DX12: 提出済みフェンスの待機に失敗しました (HRESULT=0x%08X)", static_cast<unsigned>(result));
+        FBZZ_LOG_ERROR("DX12: failed to wait for the submitted fence (HRESULT=0x%08X)", static_cast<unsigned>(result));
         // カーネルのイベント割り当て失敗時も、投入済みの仕事が資源に触れなくなるまで所有を保つ。
         while (ClassifyFenceValue(fence.GetCompletedValue(), target) == UploadStatus::PENDING) {
             Sleep(1);

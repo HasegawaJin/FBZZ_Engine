@@ -314,7 +314,7 @@ PSO (`ID3D12PipelineState`) のコンパイルは数十 ms かかり得るため
 1. **要求** — `RenderPipeline::CollectEnabledSetups` が、`Setup` の後に有効なパスの `IRenderPass::RequestPipelines(PipelineRequestSink&, ctx)` を呼ぶ。パスは (シェーダー, PSO 記述, 描画先) を `PipelineRequest` として出す。重複は `PipelineRequestSink` が除く。
 2. **まとめて作成** — `RenderPipeline` が要求を `IRenderer::RequestPipeline` で描画スレッドへ送り、続けて `FlushPipelineRequests` を送る。描画スレッドは `DX12PsoCache::Flush` で作成待ちをすべて作る。グラフの Execute より前なので、描画の記録中には作らない。
 3. **探す** — `DX12PipelineResolver::ResolveDraw` (`DX12Renderer` の部品) は `DX12PsoCache::Find` で作成済みの PSO を引く。無いときだけ旧経路 (`GetOrCreate` / `GetOrCreateMesh`) でその場で作る。
-4. **検出** — 旧経路で作ると `DX12PsoCache::GetLateBuildCount` が増え、パス名別 (`GetLateBuildsByPass`) に数えられる。初めて作ったパスごとに警告 `パス X が描画中に PSO を作成しました` を 1 回出す。警告が出るパスは `RequestPipelines` が未実装か、要求が実際の描画と食い違っている。`IRenderer::GetLatePipelineBuildCount` で件数を読める (診断・テスト専用)。
+4. **検出** — 旧経路で作ると `DX12PsoCache::GetLateBuildCount` が増え、パス名別 (`GetLateBuildsByPass`) に数えられる。初めて作ったパスごとに警告 `pass X created a PSO during rendering` (英語のログ) を 1 回出す。警告が出るパスは `RequestPipelines` が未実装か、要求が実際の描画と食い違っている。`IRenderer::GetLatePipelineBuildCount` で件数を読める (診断・テスト専用)。
 5. **失敗** — 作成に失敗した鍵は 1 回だけログへ出し、再試行しない (`Find` は nullptr、その PSO を使う描画は捨てられる)。シェーダー再読み込み (`ClearPipelines`) で記録を捨てる。
 
 - 要求から Flush までの状態 (作成待ち・作成済み・失敗・遅延作成の計数) は `src/RHI/State/PipelineRequestBook.hpp` の台帳が持ち、GPU 無しで単体テストできる (`PipelineRequestTests`)。

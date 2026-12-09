@@ -32,6 +32,7 @@ bool IsSpace(char c)
 }
 
 /// @note 行頭の空白を読み飛ばしつつ、次のトークン (空白まで) を返す。
+// (読み方) string_view は文字列をコピーせず「どこからどこまで」だけを指す軽い参照。offset は読み進めた位置で、呼ぶたびに更新される。
 std::string_view NextToken(std::string_view line, std::size_t& offset)
 {
     while (offset < line.size() && IsSpace(line[offset])) {
@@ -47,6 +48,8 @@ std::string_view NextToken(std::string_view line, std::size_t& offset)
 /// @note BMFont の `key=value` を 1 組取り出す。
 /// @note value がダブルクォートで囲まれている場合は、内部の空白を含めて 1 つの値として扱う
 /// @note (例: face="Noto Sans JP")。取り出せなければ false。
+// 1 行の中から、次の「キー=値」を 1 組読み取る。読み取った分だけ offset を進める。
+// 値が "..." で囲まれていれば、中の空白も含めて 1 つの値とする。
 bool NextAttribute(std::string_view line,
                    std::size_t&     offset,
                    std::string_view& key,
@@ -98,12 +101,14 @@ bool NextAttribute(std::string_view line,
 /// @note 例外を投げない数値変換。
 /// @note std::stoi/std::stof は不正入力で例外を投げるが、AGENTS.md で throw は禁止。
 /// @note       strtol/strtof は失敗時に 0 を返すだけで済む。
+// 文字列を整数に変換する。string_view は終端の '\0' が保証されないため、いったん std::string にコピーしてから変換する。
 long ToLong(std::string_view s)
 {
     const std::string buffer(s);
     return std::strtol(buffer.c_str(), nullptr, 10);
 }
 
+// 文字列を小数に変換する。理由と方法は ToLong と同じ。
 float ToFloat(std::string_view s)
 {
     const std::string buffer(s);
@@ -112,6 +117,7 @@ float ToFloat(std::string_view s)
 
 /// @note パスからディレクトリ部分 (末尾の区切りを含まない) を取り出す。
 /// @note 区切りが無ければ空文字列を返す。
+// ページ画像は .fnt からの相対パスで書かれているので、.fnt のあるフォルダーを取り出すのに使う。
 std::string DirectoryOf(const std::string& path)
 {
     const std::size_t slash = path.find_last_of("/\\");
@@ -122,8 +128,10 @@ std::string DirectoryOf(const std::string& path)
 }
 
 /// @note .fnt の最初の意味のある行の先頭トークンで形式を判別する。
+// 最初の意味のある行 (空行と # で始まるコメントを除く) の先頭の語を見て、BMFont 形式かを判定する。
 bool LooksLikeBMFont(const std::string& fntText)
 {
+    // 1 行ずつ読み、先頭の語 (common / page / char / kerning) ごとに処理を分ける。
     std::istringstream stream(fntText);
     std::string        line;
     while (std::getline(stream, line)) {
@@ -149,6 +157,7 @@ bool LooksLikeBMFont(const std::string& fntText)
 /// @note       既定サイズ (fontSize 36〜48) が等倍でここへ落ちる。
 /// @note 段の粗さ: 細かいほど要求解像度に近づくがアトラス実体も増える。1 段の差は最大 1.5 倍で、
 /// @note       SDF の縮小耐性 (padding 4px ぶん) に十分収まる。
+// 解像度の候補 (昇順)。要求サイズを、これらのうち以上で最小の値へ丸める。
 constexpr float RASTER_PIXEL_HEIGHT_STEPS[] = {
     24.0f, 32.0f, 48.0f, 64.0f, 96.0f, 128.0f, 192.0f, 256.0f
 };
@@ -156,6 +165,7 @@ constexpr float RASTER_PIXEL_HEIGHT_STEPS[] = {
 } // namespace
 
 namespace {
+// アトラスのページ (テクスチャ) を、それぞれの持ち主のリソース管理へ返して、一覧を空にする。持ち主がすでに終了していれば返さない。
 void ReleaseAtlasPages(std::vector<ResourceHandle<TextureTag>>& pages)
 {
     for (const auto page : pages) {
@@ -167,9 +177,11 @@ void ReleaseAtlasPages(std::vector<ResourceHandle<TextureTag>>& pages)
 }
 } // namespace
 
+// 既定の構築・ムーブ構築。
 FontAtlas::FontAtlas()                                  = default;
 FontAtlas::FontAtlas(FontAtlas&&) noexcept              = default;
 
+// 壊れるとき、持っているページを解放する。
 FontAtlas::~FontAtlas()
 {
     ReleaseAtlasPages(m_pages);
@@ -177,6 +189,7 @@ FontAtlas::~FontAtlas()
 
 /// @note メンバーを足したらここにも足すこと (既定のムーブに任せられないのは、
 /// @note       上書きされる側のページを先に返す必要があるため)。
+// ムーブ代入。自分の古いページを先に解放してから、相手の中身を引き継ぐ。
 FontAtlas& FontAtlas::operator=(FontAtlas&& other) noexcept
 {
     if (this == &other) {
@@ -197,11 +210,13 @@ FontAtlas& FontAtlas::operator=(FontAtlas&& other) noexcept
     return *this;
 }
 
+// GPU 上のページ (テクスチャ) だけを解放する。グリフの情報などは残す。
 void FontAtlas::ReleaseGpuResources(ResourceManager&)
 {
     ReleaseAtlasPages(m_pages);
 }
 
+// パスの拡張子が .ttf / .ttc / .otf (フォントそのもの) か。大文字小文字は区別しない。
 bool FontAtlas::IsDynamicFontPath(const std::string& path)
 {
     const std::size_t dot = path.find_last_of('.');
@@ -216,6 +231,7 @@ bool FontAtlas::IsDynamicFontPath(const std::string& path)
     return ext == ".ttf" || ext == ".ttc" || ext == ".otf";
 }
 
+// 希望の文字の高さ (px) を、用意した解像度の段のうち、それ以上で最小のものへ丸める。最大を超えるときは最大の段にする。
 float FontAtlas::ResolveRasterPixelHeight(float desiredPixelHeight)
 {
     float largest = RASTER_PIXEL_HEIGHT_STEPS[0];
@@ -228,16 +244,20 @@ float FontAtlas::ResolveRasterPixelHeight(float desiredPixelHeight)
     return largest;
 }
 
+// フォントを読み込み、GPU のテクスチャも作る。成功すれば true。
 bool FontAtlas::Load(const std::string& path, ResourceManager& resources, float rasterPixelHeight)
 {
     return LoadImpl(path, &resources, rasterPixelHeight);
 }
 
+// 文字の寸法の情報だけを読み込む (GPU のテクスチャは作らない)。画面に出さず、レイアウトの計算だけが要るときに使う。
 bool FontAtlas::LoadMetrics(const std::string& path, float rasterPixelHeight)
 {
     return LoadImpl(path, nullptr, rasterPixelHeight);
 }
 
+// 動的フォントで、文字列に含まれる文字の送り幅だけを先に登録する (画像は作らない)。レイアウト計算用。
+// 文字列に含まれる、まだ無い文字の画像をアトラスへ追加する。描画の前に毎回呼んでよい (登録済みなら何もしない)。
 void FontAtlas::PrepareTextMetrics(std::string_view utf8Text)
 {
     if (!m_dynamic) {
@@ -255,6 +275,8 @@ void FontAtlas::PrepareTextMetrics(std::string_view utf8Text)
     }
 }
 
+// 読み込みの本体。resources が null なら GPU のテクスチャを作らない。
+// フォントファイルなら動的モード、そうでなければ .fnt (BMFont か旧形式) を読む。
 bool FontAtlas::LoadImpl(const std::string& path, ResourceManager* resources, float rasterPixelHeight)
 {
     // TTF/TTC/OTF を直接指定された場合は動的モード。日本語フォントは字種が多く
@@ -263,6 +285,7 @@ bool FontAtlas::LoadImpl(const std::string& path, ResourceManager* resources, fl
         return LoadDynamic(path, rasterPixelHeight);
     }
 
+    // .fnt を先に読み、BMFont か旧形式かを判別して解析する。最後に、行の高さとグリフの有無を確かめる (どちらかが無ければ使えない)。
     const std::string basePath = path;
     const std::string fntPath  = basePath + ".fnt";
 
@@ -293,6 +316,7 @@ bool FontAtlas::LoadImpl(const std::string& path, ResourceManager* resources, fl
     return true;
 }
 
+// BMFont 形式の .fnt を解析して、共通情報・ページ・グリフ・カーニングを登録し、ページ画像を読み込む。
 bool FontAtlas::ParseBMFont(const std::string& fntText,
                             const std::string& fntPath,
                             ResourceManager*   resources)
@@ -453,6 +477,7 @@ bool FontAtlas::ParseBMFont(const std::string& fntText,
     return true;
 }
 
+// 旧独自形式の .fnt を解析する。単一ページで、すべてのグリフが同じ大きさのセルを持つ形式。
 bool FontAtlas::ParseLegacy(const std::string& fntText,
                             const std::string& basePath,
                             ResourceManager*   resources)
@@ -525,11 +550,12 @@ bool FontAtlas::ParseLegacy(const std::string& fntText,
     return true;
 }
 
+// フォントファイルを直接読む動的モードの準備をする。文字の画像は、PrepareText で必要になったときに作る。
 bool FontAtlas::LoadDynamic(const std::string& fontPath, float rasterPixelHeight)
 {
     auto source = std::make_unique<DynamicFontSource>();
     if (!source->Load(fontPath, rasterPixelHeight)) {
-        FBZZ_LOG_ERROR("FontAtlas: 動的フォントを開けません: %s", fontPath.c_str());
+        FBZZ_LOG_ERROR("FontAtlas: cannot open dynamic font: %s", fontPath.c_str());
         return false;
     }
 
@@ -571,6 +597,7 @@ void FontAtlas::PrepareText(std::string_view utf8Text, ResourceManager& resource
     m_dynamic->AddGlyphs(missing, m_glyphs, m_pages, resources);
 }
 
+// 使える状態かを返す。
 bool FontAtlas::IsValid() const
 {
     // 動的モードは最初の PrepareText までページを持たないため、
@@ -587,12 +614,14 @@ bool FontAtlas::IsValid() const
     return false;
 }
 
+// 文字のグリフ情報を返す。未登録なら nullptr。
 const FontGlyph* FontAtlas::GetGlyph(char32_t codePoint) const
 {
     const auto it = m_glyphs.find(codePoint);
     return it == m_glyphs.end() ? nullptr : &it->second;
 }
 
+// 隣り合う 2 文字の字詰め量を返す。
 float FontAtlas::GetKerning(char32_t previous, char32_t next) const
 {
     // 動的モードはフォントの kern テーブルを直接引く (.fnt のカーニング表を持たない)。
@@ -607,6 +636,7 @@ float FontAtlas::GetKerning(char32_t previous, char32_t next) const
     return it == m_kernings.end() ? 0.0f : it->second;
 }
 
+// ページ番号のテクスチャを返す。範囲外なら null ハンドル。
 ResourceHandle<TextureTag> FontAtlas::GetTexture(int page) const
 {
     if (page < 0 || static_cast<std::size_t>(page) >= m_pages.size()) {

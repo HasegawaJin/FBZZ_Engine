@@ -16,13 +16,16 @@ namespace fbzz::renderer {
 
 void ExecuteSkyPass(RenderPassContext& ctx)
 {
+    // スカイドーム (空を描いた半球) をメインの画面へ描くパス。不透明な物体を描いた後に呼ばれ、物体が描かれていない画素だけに空を描く。
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
 
+    // 空のシェーダーかメッシュが無ければ何もしない。
     if (!h.skyShader.IsValid() || !h.skyVB.IsValid() || !h.skyIB.IsValid()) {
         return;
     }
 
+    // 空の設定があるときだけ描く。まず露出・時間のポストプロセス定数と、大気の定数を更新する。
     if (const auto& sky = ctx.Environment().sky) {
         PostProcCB skyPostData{};
         skyPostData.exposure = 1.0f;
@@ -32,6 +35,7 @@ void ExecuteSkyPass(RenderPassContext& ctx)
         const auto atmData = MakeSkyAtmosphereConstants(&*sky);
         resources.Update(h.atmosphereCB, &atmData, sizeof(AtmosphereCB));
 
+        // ドームの描画命令。球のメッシュ・空のシェーダー・PSO と、カメラ・ライト・ポストプロセス・大気の定数を指定する。
         renderer::DrawCall dc;
         dc.vertexBuffer       = h.skyVB;
         dc.indexBuffer        = h.skyIB;
@@ -48,6 +52,7 @@ void ExecuteSkyPass(RenderPassContext& ctx)
 
 void ExecuteSunMoonPass(RenderPassContext& ctx)
 {
+    // 太陽・月・星を空へ重ねて描くパス。加算ブレンド (今ある色へ足す) で描く。
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
 
@@ -56,6 +61,7 @@ void ExecuteSunMoonPass(RenderPassContext& ctx)
     }
 
     const auto& environment = ctx.Environment();
+    // 太陽と月の設定があるときだけ描く。通常の空の大気定数を元に、太陽の円盤の強さ・月の有無や大きさ・明るさ・星の明るさ・月の色を上書きして書き込む。
     if (const auto& sunMoon = environment.sunMoon) {
         const auto skyData = MakeSkyAtmosphereConstants(environment.sky ? &*environment.sky : nullptr);
         auto atmData = skyData;
@@ -87,6 +93,7 @@ void ExecuteSunMoonPass(RenderPassContext& ctx)
 
 std::string_view SkyPass::Name() const
 {
+    // パスの名前。レンダーグラフとプロファイラーの表示に使われる。
     return "Sky";
 }
 
@@ -98,31 +105,37 @@ void SkyPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 
 void SkyPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
+    // 空の PSO を描画前に作らせる。描画先は HDR バッファー。
     RequestDrawPipeline(sink, ctx.handles.skyShader, ctx.handles.skyPSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
 void SkyPass::Execute(PassResources&, RenderPassContext& ctx)
 {
+    // パス実行の入口。実処理は ExecuteSkyPass に任せる。
     ExecuteSkyPass(ctx);
 }
 
 std::string_view SunMoonPass::Name() const
 {
+    // パスの名前。レンダーグラフとプロファイラーの表示に使われる。
     return "SunMoon";
 }
 
 void SunMoonPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
+    // 太陽・月の描画は HDR バッファーを読み書きする。
     builder.ReadWrite(resname::HDR);
 }
 
 void SunMoonPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
+    // 太陽・月の PSO を、描画前に作らせる。描画先は HDR バッファー。
     RequestDrawPipeline(sink, ctx.handles.sunMoonShader, ctx.handles.sunMoonPSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
 void SunMoonPass::Execute(PassResources&, RenderPassContext& ctx)
 {
+    // パス実行の入口。実処理は ExecuteSunMoonPass に任せる。
     ExecuteSunMoonPass(ctx);
 }
 
