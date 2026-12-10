@@ -148,13 +148,21 @@ bool IsInCaptureWindow(const Capture& capture, const Context& context)
 /// 「いま書き込み中のスレッドがいる」ことを数える入退場の印 (RAII)。停止側 (WriteAfterStop) は、この数が 0 になって初めて表を読み出せる。
 /// 書く側: 入るときに activeWriters を増やし、そのあと closing を見る。停止側: 先に closing を立て、そのあと activeWriters を見る。
 /// どちらも「自分の印を立ててから相手の印を見る」順序にして、書き込み中の表を停止側が読み始める事故を防ぐ握手になっている。
+/// 握手の順序指定 (seq_cst) の理由は、入場の処理 (コンストラクター) に書いた。
 /// 退場は release: 表への書き込みが、activeWriters の減少より先に見えることを保証する (停止側の acquire と対)。
 class CaptureWriter final {
 public:
     explicit CaptureWriter(Capture& capture) : m_capture(capture)
     {
-        m_capture.activeWriters.fetch_add(1, std::memory_order_acquire);
-        m_valid = !m_capture.closing.load(std::memory_order_acquire);
+        // 握手は、入場の「activeWriters の増加 → closing の読み取り」と、停止側の「closing の書き込み → activeWriters の読み取り」が、別々の変数への操作の組になっている。
+        // acquire / release だけでは、別々の変数への操作の順序は保証されない。ARM などでは、書き込み側が closing の古い値 (false) を見て、同時に停止側が activeWriters の古い値 (0) を見て、双方とも「相手はまだ来ていない」と判断しうる。
+        // すると停止側が表を読み出している最中に書き込み側が表を書き、データ競合になる。
+        // そこで 4 つの操作 (入場の増加と読み取り、停止側の書き込みと読み取り) をすべて seq_cst にする。seq_cst はすべてのスレッドから見て同じ 1 本の全順序を持つので、どちらか一方は必ず相手の印を見る。
+        // 費用は入場ごとの全バリア 1 回 (x86 では fetch_add が元から全バリアなので変わらない)。
+        // @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order (Sequentially-consistent ordering)
+        // 先に印 (activeWriters) を立ててから closing を見る。
+        m_capture.activeWriters.fetch_add(1, std::memory_order_seq_cst);
+        m_valid = !m_capture.closing.load(std::memory_order_seq_cst);
     }
     ~CaptureWriter() { m_capture.activeWriters.fetch_sub(1, std::memory_order_release); }
     [[nodiscard]] bool Valid() const { return m_valid; }
@@ -212,9 +220,22 @@ void EndAt(Capture& capture, uint64_t ticket, uint64_t value, uint64_t qpc)
 
     // 発行元のスレッドと開始行を照合してから、終了済みの印を一度だけ付ける。
     auto& begin = capture.events[ticket - 1];
+    if (begin.edge != Edge::BEGIN) {
+        capture.invalidBoundaries.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    if (begin.osThreadId != OsThreadId()) {
+        // 開始したのとは別のスレッドで終了された (不正な使い方)。終了行は書かず、不正な境界として数える。
+        // ただし開いている区間の数 (activeScopes) は、ここで 1 度だけ戻す。戻さないと、この区間は誰にも閉じられず、停止側 (WriteAfterStop) が「まだ開いている区間がある」と見て永遠に出力できなくなる。
+        // 「1 度だけ」は ended の exchange で保証する。先に立てた 1 回だけが減らすので、後から開始側が正しく End しても (ended が立っているので) 二重に減らない。
+        capture.invalidBoundaries.fetch_add(1, std::memory_order_relaxed);
+        if (!begin.ended.exchange(true)) {
+            capture.activeScopes.fetch_sub(1, std::memory_order_relaxed);
+        }
+        return;
+    }
     // 終了済みの印 (ended) は atomic の exchange で立てる。二重に終了しようとしても、先に立てた 1 回だけが成功するので、終了行が二重に書かれない。
-    const bool startedOnThisThread = begin.edge == Edge::BEGIN && begin.osThreadId == OsThreadId();
-    if (!startedOnThisThread || begin.ended.exchange(true)) {
+    if (begin.ended.exchange(true)) {
         capture.invalidBoundaries.fetch_add(1, std::memory_order_relaxed);
         return;
     }
@@ -254,7 +275,11 @@ void EndFineSpan(Capture& capture, uint64_t ticket, uint64_t value, uint64_t qpc
     // 保留していた区間を終える。長さがしきい値未満なら表へ何も書かず、種別ごとの集計だけを増やす。しきい値以上なら、保留していた元の開始時刻で開始行・終了行を表へ書く。呼ばれるスレッド: 区間を開始したスレッド。
     auto& slot = s_pendingFineSpans[ticket & (MAX_PENDING_FINE_SPANS - 1)];
     if (slot.ticket != ticket || slot.capture != &capture) {
+        // この枠は開始したスレッドの thread_local にあり、別のスレッドからは触れない。ここへ来るのは、別のスレッドで End された場合 (または二重の End)。
+        // 開始側の枠には保留が残ったままで、activeScopes も戻らない。そこで「見捨てられた区間」として別に数え、WriteAfterStop が差し引いて判定する。
+        // 二重の End でも数えてしまうが、その場合は出力が早まるだけ (開いている区間は表へ書かれず、出力を止めるのは書き込み中のスレッドの数が担う) で、表が壊れることはない。
         capture.invalidBoundaries.fetch_add(1, std::memory_order_relaxed);
+        capture.abandonedScopes.fetch_add(1, std::memory_order_relaxed);
         return;
     }
     const auto pending = slot;
@@ -566,12 +591,19 @@ bool WriteAfterStop()
         return false;
     }
     // exchange で closing を立てる。すでに立っていれば、別の呼び出しが出力中なので何もしない。acq_rel は、書き込み側 (CaptureWriter) の読み取りと握手するため。
-    if (capture.closing.exchange(true, std::memory_order_acq_rel)) {
+    // seq_cst にする理由は CaptureWriter の説明を参照 (書き込み側の「activeWriters の増加 → closing の読み取り」と、ここの「closing の書き込み → activeWriters の読み取り」を、全スレッドから同じ順に見せるため)。
+    if (capture.closing.exchange(true, std::memory_order_seq_cst)) {
         return false;
     }
-    // activeWriters の減少 (release) と対の acquire。0 を見たなら、そのスレッドたちの表への書き込みはここから見える。表を読むのはこの後に限る。
-    if (capture.activeWriters.load(std::memory_order_acquire) != 0
-        || capture.activeScopes.load(std::memory_order_acquire) != 0) {
+    // activeWriters の減少 (release) と対の acquire (seq_cst は acquire を含む)。0 を見たなら、そのスレッドたちの表への書き込みはここから見える。表を読むのはこの後に限る。
+    // activeScopes は、別のスレッドで End されて閉じられなくなった保留区間 (abandonedScopes) を引いて見る。書き込み中のスレッドが 0 になった後なので、abandonedScopes の更新はもう済んでいる。
+    if (capture.activeWriters.load(std::memory_order_seq_cst) != 0) {
+        capture.closing.store(false, std::memory_order_release);
+        return false;
+    }
+    const uint64_t openScopes = capture.activeScopes.load(std::memory_order_acquire);
+    const uint64_t abandonedScopes = capture.abandonedScopes.load(std::memory_order_acquire);
+    if (openScopes > abandonedScopes) {
         capture.closing.store(false, std::memory_order_release);
         return false;
     }

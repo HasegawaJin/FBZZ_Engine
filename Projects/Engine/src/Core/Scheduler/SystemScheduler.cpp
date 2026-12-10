@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cassert>
 #include <chrono>
+#include <exception>
 #include <future>
 #include <queue>
 #include <typeindex>
@@ -232,22 +233,30 @@ void RunParallelBatch(const SystemBatch& systems, SystemContext& context)
     std::vector<double> elapsedMs(systems.size(), 0.0);
     std::vector<double> queueWaitMs(systems.size(), 0.0);
     tasks.reserve(systems.size());
-    for (size_t index = 0; index < systems.size(); ++index) {
-        ISystem* system = systems[index];
-        // このタスク専用の書き込み先。reserve / 初期化済みでベクターは大きさが変わらないため、ポインターは無効にならない。
-        double* elapsed = &elapsedMs[index];
-        double* queueWait = &queueWaitMs[index];
-        const auto submittedAt = std::chrono::steady_clock::now();
-        tasks.push_back(TaskSystem::Submit([system, &context, elapsed, queueWait, submittedAt] {
-            // ワーカーへ投入する。ラムダはメインスレッドのスタック上の context と配列を参照するので、下の task.get() ですべての完了を待つまで、この関数を抜けてはならない。
-            // ここからワーカー上。投入から実行開始までの待ち時間 (ワーカーの空きを待った時間) を測る。
-            const auto startedAt = std::chrono::steady_clock::now();
-            *queueWait = std::chrono::duration<double, std::milli>(startedAt - submittedAt).count();
-            // システム本体。ほかのワーカーが同じバッチの別システムを同時に実行しているが、コンポーネントの競合がない組み合わせだけが同じバッチになっている。
-            system->Update(context);
-            *elapsed = std::chrono::duration<double, std::milli>(
-                std::chrono::steady_clock::now() - startedAt).count();
-        }));
+    // 最初に起きた例外。システムの Update が投げた例外と、投入そのものの失敗 (メモリ不足など) をここへ預け、全タスクの完了を待ってから投げ直す。
+    // 待たずに例外で関数を抜けると、まだ動いているワーカーが、破棄されたこの関数のスタック上の elapsedMs / queueWaitMs (と呼び出し元の context) を書き・読んでしまう (解放後使用 = 未定義動作)。
+    std::exception_ptr firstError;
+    try {
+        for (size_t index = 0; index < systems.size(); ++index) {
+            ISystem* system = systems[index];
+            // このタスク専用の書き込み先。reserve / 初期化済みでベクターは大きさが変わらないため、ポインターは無効にならない。
+            double* elapsed = &elapsedMs[index];
+            double* queueWait = &queueWaitMs[index];
+            const auto submittedAt = std::chrono::steady_clock::now();
+            tasks.push_back(TaskSystem::Submit([system, &context, elapsed, queueWait, submittedAt] {
+                // ワーカーへ投入する。ラムダはメインスレッドのスタック上の context と配列を参照するので、下の task.get() ですべての完了を待つまで、この関数を抜けてはならない。
+                // ここからワーカー上。投入から実行開始までの待ち時間 (ワーカーの空きを待った時間) を測る。
+                const auto startedAt = std::chrono::steady_clock::now();
+                *queueWait = std::chrono::duration<double, std::milli>(startedAt - submittedAt).count();
+                // システム本体。ほかのワーカーが同じバッチの別システムを同時に実行しているが、コンポーネントの競合がない組み合わせだけが同じバッチになっている。
+                system->Update(context);
+                *elapsed = std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - startedAt).count();
+            }));
+        }
+    } catch (...) {
+        // 投入の途中で失敗した。ここまでに投入したタスクはもう走っているので、抜ける前に下の待ちで必ず終わらせる。
+        firstError = std::current_exception();
     }
 
     // 後続バッチはこのバッチの書き込みを読む。全タスクの完了と書き込みの可視化をここで待つ。
@@ -255,9 +264,22 @@ void RunParallelBatch(const SystemBatch& systems, SystemContext& context)
     // 誰が待つか: メインスレッドが各 future の get() で待つ。誰が起こすか: ワーカーが packaged_task を終えて future を ready にする。
     // get() は結果の書き込みより後に返るので (future の完了と get() が同期する)、elapsedMs などのワーカーの書き込みと、システムが書いたコンポーネントの更新は、この後メインスレッドから見える。
     // 待つ間、メインスレッドは遊んでいる (ここがバッチの同期点)。
+    // Update が例外を投げると、その例外は future に預けられ、get() がここで再送出する。
+    // そこで get() を try で囲み、例外が出ても残りの future を最後まで待つ。最初の 1 件だけを覚えておき、全員の完了後に投げ直す (2 件目以降は捨てる)。
     // @see https://en.cppreference.com/w/cpp/thread/future/get std::future::get
     for (auto& task : tasks) {
-        task.get();
+        try {
+            task.get();
+        } catch (...) {
+            if (!firstError) {
+                firstError = std::current_exception();
+            }
+        }
+    }
+    // ここに来た時点で全ワーカーはラムダを抜けており、スタック上の変数を触るものはもう無い。投げ直してよい。
+    // 例外のときは下の計測の記録を行わない (途中で止まったバッチの時間は意味を持たないため)。
+    if (firstError) {
+        std::rethrow_exception(firstError);
     }
     const double mainWaitMs = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - waitBegin).count();

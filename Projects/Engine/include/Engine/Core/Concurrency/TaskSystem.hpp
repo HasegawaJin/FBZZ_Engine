@@ -52,7 +52,7 @@ public:
     /// @brief エンジン起動時に一度だけ呼ぶ。numWorkers=0 で hw_concurrency を使用。
     FBZZ_ENGINE_API static void Init(int numWorkers = 0);
     /// @brief プールを止める。投入済みのタスクをすべて実行し終えてから全ワーカーを join する。
-    /// @note メインスレッドから 1 回だけ呼ぶ。Init / Shutdown と Submit を別スレッドで同時に呼んではならない。
+    /// @note メインスレッドから呼ぶ。Submit / GetStats と同時に呼んでもよい。Shutdown の最中や後に投入されたタスクは、ワーカーが残っていれば消化に加わり、残っていなければ呼び出し元のスレッドで実行される (future は必ず完了する)。
     FBZZ_ENGINE_API static void Shutdown();
 
     /// @brief 関数を共有プールのワーカーで非同期に実行し、結果を受け取る future を返す。

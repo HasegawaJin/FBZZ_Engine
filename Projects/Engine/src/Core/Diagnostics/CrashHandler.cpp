@@ -420,7 +420,17 @@ LONG WINAPI CrashUnhandledFilter(EXCEPTION_POINTERS* exception)
     // 例外を伴わない落ち方 (abort・純粋仮想関数・不正引数) の入口。呼ばれるスレッド: 落ちたスレッド。
     // CRT は SEH 経由でなく直接 WER (Windows エラー報告) へ渡すので、フィルターに来ない。そこで専用ハンドラーを差して、ここへ集める。
     // static にするのは、落ちたスレッドのスタックが危ない場合でも、書き出しスレッドが読むまで生きているため。
-    // 注意: 複数のスレッドが同時にここへ来ると、handling で弾かれる前に Capture が走るので、後から来たスレッドが先のスレッドの内容を上書きしうる (レアケース)。
+    // 複数のスレッドが同時にここへ来ると、CrashHandleFatal の handling で弾かれるのは Capture の後になる。
+    // そのままだと、後から来たスレッドが static の captured を上書きし、先に来たスレッドの書き出しが読むコンテキストが、別のスレッドのものや書きかけの値になる。
+    // そこで Capture の前に専用の印 (s_capturing) で排他を取る。exchange は「読んで true を書く」を 1 命令で行うので、同時に呼んでも最初の 1 スレッドだけが false を受け取る。
+    // 2 つ目以降は CrashHandleFatal と同じく、プロセスが終わるまで眠る (先のスレッドが書き出して TerminateProcess で終わらせる)。
+    // 順序指定は既定の seq_cst。落下処理は 1 回きりで性能は関係なく、他に受け渡すデータも無い (排他の勝者だけが captured を書く) ので、最も単純な指定にしている。
+    static std::atomic<bool> s_capturing{false};
+    if (s_capturing.exchange(true)) {
+        for (;;) {
+            Sleep(INFINITE);
+        }
+    }
     static CrashCapturedContext captured;
     captured.Capture();
     CrashHandleFatal(&captured.pointers, reason, kCrashAbortExitCode);

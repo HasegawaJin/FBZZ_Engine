@@ -89,6 +89,7 @@ struct Capture {
     std::atomic<uint64_t> droppedCpu{0}; ///< 容量不足で保存できなかった CPU カウンターの件数。
     std::atomic<uint64_t> activeWriters{0}; ///< イベントの書き込み処理に入っている数。停止後の出力可否の判定に使う。
     std::atomic<uint64_t> activeScopes{0}; ///< 終了を待っている計測区間の数。スレッド内で保留中の区間も含む。
+    std::atomic<uint64_t> abandonedScopes{0}; ///< 別のスレッドで End されたため閉じられなくなった保留区間の数。activeScopes から引いて、停止後の出力可否を判定する。
     std::atomic<uint64_t> wallQueries{0}; ///< イベントやフレーム境界で QPC の読み取りを試みた回数。
     std::atomic<uint64_t> cpuQueries{0}; ///< 予約した記録枠へスレッドの CPU カウンターを取得しようとした回数。
     std::atomic<uint64_t> invalidBoundaries{0}; ///< 時刻やフレーム番号の不整合、不正な区間終了などを検出した回数。

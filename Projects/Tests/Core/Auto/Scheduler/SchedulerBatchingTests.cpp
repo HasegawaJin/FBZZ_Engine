@@ -23,7 +23,12 @@
 #include <Physics/World/World.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <exception>
 #include <mutex>
+#include <stdexcept>
+#include <thread>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -191,6 +196,32 @@ struct CyclicSecond final : ISystem {
     OrderingHints GetOrder() const override { return OrderingHints{}.After<CyclicFirst>(); }
 };
 OrderingHints CyclicFirst::GetOrder() const { return OrderingHints{}.After<CyclicSecond>(); }
+
+/// @note 例外を投げる System と、遅れて終わる System。Read だけ宣言して競合させず、同じバッチ (= 別々のワーカー) で走らせる。
+/// @note 遅いほうは終了を atomic に記録する。例外が出た時点でこれが立っていなければ、ワーカーを待たずに抜けたことになる。
+std::atomic<bool>& SlowSystemFinished()
+{
+    static std::atomic<bool> finished{ false };
+    return finished;
+}
+
+struct ThrowingReader final : ISystem {
+    void Update(SystemContext&) override { std::rethrow_exception(std::make_exception_ptr(std::runtime_error("system failure"))); }
+    std::string_view Name() const override { return "ThrowingReader"; }
+    Phase GetPhase() const override { return Phase::Script; }
+    ComponentAccess  GetAccess() const override { return ComponentAccess{}.Reads<Position>(); }
+};
+
+struct SlowReader final : ISystem {
+    void Update(SystemContext&) override
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        SlowSystemFinished().store(true, std::memory_order_release);
+    }
+    std::string_view Name() const override { return "SlowReader"; }
+    Phase GetPhase() const override { return Phase::Script; }
+    ComponentAccess  GetAccess() const override { return ComponentAccess{}.Reads<Velocity>(); }
+};
 
 } /// @note namespace
 
@@ -429,6 +460,21 @@ TEST_F(SchedulerBatchingTest, LateUpdateReportsHowFarTheFixedStepHasProgressed)
     // 描画はこの係数で «前回の確定姿勢と次の姿勢» を補間する。0 に固定すると
     // 60Hz 固定の物理が 144Hz の画面でカクつく。
     EXPECT_NEAR(lateSystem->observedAlpha, 0.5f, testkit::kLooseTolerance);
+}
+
+/// @brief Waits for every worker of a batch before rethrowing a system exception.
+TEST_F(SchedulerBatchingTest, WaitsForEveryWorkerBeforeRethrowingASystemException)
+{
+    // 以前は、1 本が例外を投げると get() で関数を抜け、残りのワーカーが破棄済みのスタック上の計測配列を書いた。
+    // 例外が出た時点で遅いほうの System がもう終わっていること (= 全員を待ってから投げ直したこと) を確かめる。
+    SlowSystemFinished().store(false, std::memory_order_release);
+    scheduler.AddSystem<ThrowingReader>();
+    scheduler.AddSystem<SlowReader>();
+    ASSERT_TRUE(scheduler.Build());
+
+    EXPECT_THROW(scheduler.Update(Context(testkit::kFixedDeltaTime)), std::runtime_error);
+
+    EXPECT_TRUE(SlowSystemFinished().load(std::memory_order_acquire));
 }
 
 } /// @note namespace fbzz::tests
