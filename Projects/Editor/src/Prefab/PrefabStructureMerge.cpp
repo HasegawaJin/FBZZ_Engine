@@ -661,7 +661,7 @@ bool ApplyPrefabStructureMerge(scene::Scene& scene, const PrefabStructureMergePl
     }
     const auto parent = root->GetParent() ? root->GetParent()->GetID() : scene::EntityID::INVALID;
     if (!scene::ReplacePrefabInstanceDocument(scene, root->GetID(), current.diskPath,
-        current.merge.document, current.sourceText, current.preserveGuids, outRoots)) {
+        {current.merge.document, current.sourceText}, current.preserveGuids, outRoots)) {
         reason = "Prefab preparation or replacement failed; original hierarchy retained";
         return false;
     }

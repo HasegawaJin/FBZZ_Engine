@@ -72,7 +72,7 @@ TEST_F(WorldPcgTest, RejectionSamplesTrackActualGroundFailuresAndCellQuotaEvicti
     ASSERT_TRUE(scene::GenerateWorldPcg(m_profile, sampler, {}, baseline, m_diagnostic));
     scene::WorldPcgDiagnostics diagnostics;
     diagnostics.maxSamples = scene::MAX_WORLD_PCG_DEBUG_SAMPLES;
-    ASSERT_TRUE(scene::GenerateWorldPcg(m_profile, sampler, {}, captured, m_diagnostic, {}, &diagnostics)) << m_diagnostic;
+    ASSERT_TRUE(scene::GenerateWorldPcg(m_profile, sampler, {}, captured, m_diagnostic, {{}, &diagnostics})) << m_diagnostic;
     EXPECT_EQ(captured.fingerprint, baseline.fingerprint);
     ASSERT_GT(captured.stats.cellBudgetRejected, 0u);
     const auto accepted = LocatedResults(captured);
@@ -90,7 +90,7 @@ TEST_F(WorldPcgTest, RejectionSamplesTrackActualGroundFailuresAndCellQuotaEvicti
 
     scene::WorldPcgDiagnostics limited;
     limited.maxSamples = 8;
-    ASSERT_TRUE(scene::GenerateWorldPcg(m_profile, sampler, {}, captured, m_diagnostic, {}, &limited));
+    ASSERT_TRUE(scene::GenerateWorldPcg(m_profile, sampler, {}, captured, m_diagnostic, {{}, &limited}));
     ASSERT_EQ(limited.rejected.size(), 8u);
     for (std::size_t index = 0; index < limited.rejected.size(); ++index)
         EXPECT_VEC3_NEAR(limited.rejected[index].position, diagnostics.rejected[index].position, 0.0f);
@@ -413,7 +413,7 @@ TEST_F(WorldPcgTest, ManyExclusionsMatchDirectClosedBoundsChecks)
     scene::WorldPcgDiagnostics indexedDiagnostics, directDiagnostics;
     indexedDiagnostics.maxSamples = directDiagnostics.maxSamples = 64;
     scene::WorldPcgResult indexed, direct;
-    ASSERT_TRUE(scene::GenerateWorldPcg(m_profile, sample, {}, indexed, m_diagnostic, {}, &indexedDiagnostics))
+    ASSERT_TRUE(scene::GenerateWorldPcg(m_profile, sample, {}, indexed, m_diagnostic, {{}, &indexedDiagnostics}))
         << m_diagnostic;
     const auto boxes = m_profile.exclusions;
     m_profile.exclusions.clear();
@@ -426,7 +426,7 @@ TEST_F(WorldPcgTest, ManyExclusionsMatchDirectClosedBoundsChecks)
         });
         return true;
     };
-    ASSERT_TRUE(scene::GenerateWorldPcg(m_profile, directSample, {}, direct, m_diagnostic, {}, &directDiagnostics))
+    ASSERT_TRUE(scene::GenerateWorldPcg(m_profile, directSample, {}, direct, m_diagnostic, {{}, &directDiagnostics}))
         << m_diagnostic;
     EXPECT_GT(indexed.stats.exclusionRejected, uncapped.stats.exclusionRejected);
     EXPECT_EQ(indexed.stats.exclusionRejected, direct.stats.exclusionRejected);

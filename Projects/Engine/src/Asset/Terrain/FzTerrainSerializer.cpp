@@ -50,6 +50,165 @@ std::vector<uint32_t> SanitizeHoles(const std::vector<uint32_t>& holes, size_t c
     return result;
 }
 
+/// @brief 読み込んだバイト列を、位置を進めながら読み出す。
+class ByteReader {
+public:
+    explicit ByteReader(const std::vector<uint8_t>& data) : m_data(data) {}
+
+    /// @brief 壊れたヘッダーの巨大な寸法で確保しないよう、確保の前に残りバイト数で弾く。
+    /// @return 残りに count 個の要素が収まるなら true。
+    bool Fits(size_t count, size_t elementSize) const
+    {
+        return elementSize == 0 || count <= (m_data.size() - m_pos) / elementSize;
+    }
+
+    /// @brief 現在の位置から bytes バイトを dst へ写して位置を進める。
+    /// @return 残りが足りなければ false。
+    bool Read(void* dst, size_t bytes)
+    {
+        if (bytes > m_data.size() - m_pos) {
+            return false;
+        }
+        if (bytes != 0) {
+            std::memcpy(dst, m_data.data() + m_pos, bytes);
+        }
+        m_pos += bytes;
+        return true;
+    }
+
+private:
+    const std::vector<uint8_t>& m_data; ///< 読み出し元のバイト列。
+    size_t m_pos = 0;                   ///< 次に読むバイトの位置。
+};
+
+/// @brief ファイルを丸ごと読む。開けない・読めない場合はログを出して false を返す。
+bool ReadFileBytes(const std::string& absPath, std::vector<uint8_t>& data)
+{
+    std::ifstream f(util::path_util::FromUtf8(absPath), std::ios::binary | std::ios::ate);
+    if (!f) {
+        FBZZ_LOG_ERROR("FzTerrainSerializer: cannot open [%s]", absPath.c_str());
+        return false;
+    }
+
+    const auto fileSize = static_cast<size_t>(f.tellg());
+    data.resize(fileSize);
+    f.seekg(0);
+    f.read(static_cast<char*>(static_cast<void*>(data.data())), static_cast<std::streamsize>(fileSize));
+    if (!f.good() && !f.eof()) {
+        FBZZ_LOG_ERROR("FzTerrainSerializer: read failed [%s]", absPath.c_str());
+        return false;
+    }
+    return true;
+}
+
+/// @brief ヘッダーを読み、マジックと版を確かめる。v1 (旧形式) と未対応の版は拒否する。
+bool ReadHeader(ByteReader& reader, FzTerrainHeader& hdr, const std::string& absPath)
+{
+    if (!reader.Read(&hdr, sizeof(hdr)) ||
+        hdr.magic[0] != 'F' || hdr.magic[1] != 'Z' ||
+        hdr.magic[2] != 'T' || hdr.magic[3] != 'N') {
+        FBZZ_LOG_ERROR("FzTerrainSerializer: bad magic [%s]", absPath.c_str());
+        return false;
+    }
+    if (hdr.version == 1) {
+        FBZZ_LOG_ERROR("FzTerrainSerializer: legacy (v1) terrain. Migrate the project with asset.migrate.apply in the Editor [%s]",
+                       absPath.c_str());
+        return false;
+    }
+    if (hdr.version < 2 || hdr.version > FZTERRAIN_VERSION) {
+        FBZZ_LOG_ERROR("FzTerrainSerializer: unsupported version %u [%s]", hdr.version, absPath.c_str());
+        return false;
+    }
+    return true;
+}
+
+/// @brief 層の材質パスを読む。上限を超える層は読み捨てる。
+bool ReadLayerPaths(ByteReader& reader, const FzTerrainHeader& hdr, TerrainAsset& candidate, const std::string& absPath)
+{
+    if (!reader.Fits(hdr.layerCount, FZTERRAIN_PATH_LEN)) {
+        FBZZ_LOG_ERROR("FzTerrainSerializer: truncated layer paths [%s]", absPath.c_str());
+        return false;
+    }
+    const uint32_t keptLayers = (std::min)(hdr.layerCount, static_cast<uint32_t>(scene::TERRAIN_MAX_LAYERS));
+    candidate.layerMaterialPaths.assign(keptLayers, std::string{});
+    for (uint32_t li = 0; li < hdr.layerCount; ++li) {
+        char pathBuf[FZTERRAIN_PATH_LEN + 1]{};
+        if (!reader.Read(pathBuf, FZTERRAIN_PATH_LEN)) {
+            return false;
+        }
+        if (li < keptLayers) {
+            candidate.layerMaterialPaths[li] = pathBuf;
+        }
+    }
+    return true;
+}
+
+/// @brief 高さデータを読む。
+bool ReadHeights(ByteReader& reader, const FzTerrainHeader& hdr, TerrainAsset& candidate, const std::string& absPath)
+{
+    const size_t heightCount = static_cast<size_t>(hdr.columns) * hdr.rows;
+    if (!reader.Fits(heightCount, sizeof(float))) {
+        FBZZ_LOG_ERROR("FzTerrainSerializer: truncated height data [%s]", absPath.c_str());
+        return false;
+    }
+    candidate.heightData.resize(heightCount);
+    return reader.Read(candidate.heightData.data(), heightCount * sizeof(float));
+}
+
+/// @brief スプラット (層の番号と重み) を読み、全頂点を正準形へ直す。
+bool ReadSplat(ByteReader& reader, const FzTerrainHeader& hdr, TerrainAsset& candidate, const std::string& absPath)
+{
+    const size_t slotCount = static_cast<size_t>(hdr.columns) * hdr.rows * SLOTS;
+    if (!reader.Fits(slotCount, 2u)) {
+        FBZZ_LOG_ERROR("FzTerrainSerializer: truncated splat data [%s]", absPath.c_str());
+        return false;
+    }
+    candidate.splatIndices.resize(slotCount);
+    candidate.splatWeights.resize(slotCount);
+    if (!reader.Read(candidate.splatIndices.data(), slotCount) ||
+        !reader.Read(candidate.splatWeights.data(), slotCount)) {
+        return false;
+    }
+    // 読んだ値を信用せず正準形へ直す。番号が層数以上でも残す (描画が既定層で補う)。
+    for (size_t base = 0; base < slotCount; base += SLOTS) {
+        scene::terrain_splat::Canonicalize(&candidate.splatIndices[base], &candidate.splatWeights[base]);
+    }
+    return true;
+}
+
+/// @brief 穴のセル列を読み、範囲外と重複を除いて昇順に揃える。
+bool ReadHoles(ByteReader& reader, const FzTerrainHeader& hdr, TerrainAsset& candidate, const std::string& absPath)
+{
+    if (!reader.Fits(hdr.holeCount, sizeof(uint32_t))) {
+        FBZZ_LOG_ERROR("FzTerrainSerializer: truncated hole data [%s]", absPath.c_str());
+        return false;
+    }
+    std::vector<uint32_t> holes(hdr.holeCount);
+    if (!holes.empty() && !reader.Read(holes.data(), holes.size() * sizeof(uint32_t))) {
+        return false;
+    }
+    candidate.holeCells = SanitizeHoles(holes, CellCountOf(hdr.columns, hdr.rows));
+    return true;
+}
+
+/// @brief 地表メッシュ (材質・位置・添字、v3 以降) を読み、形状として有効かを確かめる。
+bool ReadSurface(ByteReader& reader, const FzTerrainHeader& hdr, TerrainAsset& candidate)
+{
+    char surfacePath[FZTERRAIN_PATH_LEN + 1]{};
+    if (!reader.Read(surfacePath, FZTERRAIN_PATH_LEN) || !reader.Fits(hdr.surfaceVertexCount, sizeof(math::Vector3))) {
+        return false;
+    }
+    candidate.surfaceMaterial = surfacePath;
+    candidate.surfacePositions.resize(hdr.surfaceVertexCount);
+    if (!reader.Read(candidate.surfacePositions.data(), candidate.surfacePositions.size() * sizeof(math::Vector3))
+        || !reader.Fits(hdr.surfaceIndexCount, sizeof(uint32_t))) {
+        return false;
+    }
+    candidate.surfaceIndices.resize(hdr.surfaceIndexCount);
+    return reader.Read(candidate.surfaceIndices.data(), candidate.surfaceIndices.size() * sizeof(uint32_t))
+        && scene::IsValidTerrainSurfaceGeometry(candidate.surfacePositions, candidate.surfaceIndices);
+}
+
 } // namespace
 
 bool FzTerrainSerializer::Save(const TerrainAsset& asset, const std::string& absPath) const
@@ -136,55 +295,17 @@ bool FzTerrainSerializer::Save(const TerrainAsset& asset, const std::string& abs
 
 bool FzTerrainSerializer::Load(const std::string& absPath, TerrainAsset& outAsset) const
 {
-    TerrainAsset candidate;
-    std::ifstream f(util::path_util::FromUtf8(absPath), std::ios::binary | std::ios::ate);
-    if (!f) {
-        FBZZ_LOG_ERROR("FzTerrainSerializer: cannot open [%s]", absPath.c_str());
+    std::vector<uint8_t> data;
+    if (!ReadFileBytes(absPath, data)) {
         return false;
     }
-
-    const auto fileSize = static_cast<size_t>(f.tellg());
-    std::vector<uint8_t> data(fileSize);
-    f.seekg(0);
-    f.read(static_cast<char*>(static_cast<void*>(data.data())), static_cast<std::streamsize>(fileSize));
-    if (!f.good() && !f.eof()) {
-        FBZZ_LOG_ERROR("FzTerrainSerializer: read failed [%s]", absPath.c_str());
-        return false;
-    }
-
-    size_t pos = 0;
-    // 壊れたヘッダーの巨大な寸法で確保しないよう、確保の前に残りバイト数で弾く。
-    const auto fits = [&](size_t count, size_t elementSize) {
-        return elementSize == 0 || count <= (data.size() - pos) / elementSize;
-    };
-    const auto readBytes = [&](void* dst, size_t bytes) -> bool {
-        if (bytes > data.size() - pos) {
-            return false;
-        }
-        if (bytes != 0) {
-            std::memcpy(dst, data.data() + pos, bytes);
-        }
-        pos += bytes;
-        return true;
-    };
-
+    ByteReader reader(data);
     FzTerrainHeader hdr{};
-    if (!readBytes(&hdr, sizeof(hdr)) ||
-        hdr.magic[0] != 'F' || hdr.magic[1] != 'Z' ||
-        hdr.magic[2] != 'T' || hdr.magic[3] != 'N') {
-        FBZZ_LOG_ERROR("FzTerrainSerializer: bad magic [%s]", absPath.c_str());
-        return false;
-    }
-    if (hdr.version == 1) {
-        FBZZ_LOG_ERROR("FzTerrainSerializer: legacy (v1) terrain. Migrate the project with asset.migrate.apply in the Editor [%s]",
-                       absPath.c_str());
-        return false;
-    }
-    if (hdr.version < 2 || hdr.version > FZTERRAIN_VERSION) {
-        FBZZ_LOG_ERROR("FzTerrainSerializer: unsupported version %u [%s]", hdr.version, absPath.c_str());
+    if (!ReadHeader(reader, hdr, absPath)) {
         return false;
     }
 
+    TerrainAsset candidate;
     candidate.columns          = hdr.columns;
     candidate.rows             = hdr.rows;
     candidate.cellSize         = hdr.cellSize;
@@ -192,77 +313,19 @@ bool FzTerrainSerializer::Load(const std::string& absPath, TerrainAsset& outAsse
     candidate.chunkSize        = hdr.chunkSize;
     candidate.heightBlendDepth = hdr.heightBlendDepth;
 
-    if (!fits(hdr.layerCount, FZTERRAIN_PATH_LEN)) {
-        FBZZ_LOG_ERROR("FzTerrainSerializer: truncated layer paths [%s]", absPath.c_str());
+    // 層・高さ・スプラット・穴・地表メッシュ (v3 以降) を順に読む。
+    if (!ReadLayerPaths(reader, hdr, candidate, absPath) || !ReadHeights(reader, hdr, candidate, absPath)) {
         return false;
     }
-    const uint32_t keptLayers = (std::min)(hdr.layerCount, static_cast<uint32_t>(scene::TERRAIN_MAX_LAYERS));
-    candidate.layerMaterialPaths.assign(keptLayers, std::string{});
-    for (uint32_t li = 0; li < hdr.layerCount; ++li) {
-        char pathBuf[FZTERRAIN_PATH_LEN + 1]{};
-        if (!readBytes(pathBuf, FZTERRAIN_PATH_LEN)) {
-            return false;
-        }
-        if (li < keptLayers) {
-            candidate.layerMaterialPaths[li] = pathBuf;
-        }
-    }
-
-    const size_t heightCount = static_cast<size_t>(hdr.columns) * hdr.rows;
-    if (!fits(heightCount, sizeof(float))) {
-        FBZZ_LOG_ERROR("FzTerrainSerializer: truncated height data [%s]", absPath.c_str());
-        return false;
-    }
-    candidate.heightData.resize(heightCount);
-    if (!readBytes(candidate.heightData.data(), heightCount * sizeof(float))) {
-        return false;
-    }
-
     candidate.holeCells.clear();
     candidate.surfacePositions.clear();
     candidate.surfaceIndices.clear();
     candidate.surfaceMaterial.clear();
-    const size_t slotCount = heightCount * SLOTS;
-    if (!fits(slotCount, 2u)) {
-        FBZZ_LOG_ERROR("FzTerrainSerializer: truncated splat data [%s]", absPath.c_str());
+    if (!ReadSplat(reader, hdr, candidate, absPath) || !ReadHoles(reader, hdr, candidate, absPath)) {
         return false;
     }
-    candidate.splatIndices.resize(slotCount);
-    candidate.splatWeights.resize(slotCount);
-    if (!readBytes(candidate.splatIndices.data(), slotCount) ||
-        !readBytes(candidate.splatWeights.data(), slotCount)) {
+    if (hdr.version >= 3 && !ReadSurface(reader, hdr, candidate)) {
         return false;
-    }
-    // 読んだ値を信用せず正準形へ直す。番号が層数以上でも残す (描画が既定層で補う)。
-    for (size_t base = 0; base < slotCount; base += SLOTS) {
-        scene::terrain_splat::Canonicalize(&candidate.splatIndices[base], &candidate.splatWeights[base]);
-    }
-
-    if (!fits(hdr.holeCount, sizeof(uint32_t))) {
-        FBZZ_LOG_ERROR("FzTerrainSerializer: truncated hole data [%s]", absPath.c_str());
-        return false;
-    }
-    std::vector<uint32_t> holes(hdr.holeCount);
-    if (!holes.empty() && !readBytes(holes.data(), holes.size() * sizeof(uint32_t))) {
-        return false;
-    }
-    candidate.holeCells = SanitizeHoles(holes, CellCountOf(hdr.columns, hdr.rows));
-    if (hdr.version >= 3) {
-        char surfacePath[FZTERRAIN_PATH_LEN + 1]{};
-        if (!readBytes(surfacePath, FZTERRAIN_PATH_LEN) || !fits(hdr.surfaceVertexCount, sizeof(math::Vector3))) {
-            return false;
-        }
-        candidate.surfaceMaterial = surfacePath;
-        candidate.surfacePositions.resize(hdr.surfaceVertexCount);
-        if (!readBytes(candidate.surfacePositions.data(), candidate.surfacePositions.size() * sizeof(math::Vector3))
-            || !fits(hdr.surfaceIndexCount, sizeof(uint32_t))) {
-            return false;
-        }
-        candidate.surfaceIndices.resize(hdr.surfaceIndexCount);
-        if (!readBytes(candidate.surfaceIndices.data(), candidate.surfaceIndices.size() * sizeof(uint32_t))
-            || !scene::IsValidTerrainSurfaceGeometry(candidate.surfacePositions, candidate.surfaceIndices)) {
-            return false;
-        }
     }
     outAsset = std::move(candidate);
     return true;

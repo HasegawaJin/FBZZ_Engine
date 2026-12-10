@@ -151,12 +151,12 @@ protected:
     {
         const auto count = destination.GameObjectCount();
         auto* existing = destination.FindByGuid("existing");
-        std::vector<scene::EntityID> roots{{1, 99}}, entities{{2, 99}};
+        scene::SceneForestResult forest{{{1, 99}}, {{2, 99}}};
         std::string error;
-        EXPECT_FALSE(scene::AppendSceneForest(destination, document, {}, nullptr, roots, entities, error));
+        EXPECT_FALSE(scene::AppendSceneForest(destination, document, {}, nullptr, forest, error));
         EXPECT_FALSE(error.empty());
-        EXPECT_TRUE(roots.empty());
-        EXPECT_TRUE(entities.empty());
+        EXPECT_TRUE(forest.roots.empty());
+        EXPECT_TRUE(forest.entities.empty());
         EXPECT_EQ(destination.GameObjectCount(), count);
         EXPECT_EQ(destination.FindByGuid("existing"), existing);
         EXPECT_EQ(SceneForestLifecycleScript::constructors, 0);
@@ -213,12 +213,12 @@ TEST_F(SceneForestTest, ScriptsAreConstructedOnceAfterAllOwnersAndWorldTransform
 {
     scene::Scene destination;
     AddExisting(destination);
-    std::vector<scene::EntityID> roots, entities;
+    scene::SceneForestResult forest;
     std::string error;
-    ASSERT_TRUE(scene::AppendSceneForest(destination, ScriptedForest(), {}, nullptr, roots, entities, error)) << error;
+    ASSERT_TRUE(scene::AppendSceneForest(destination, ScriptedForest(), {}, nullptr, forest, error)) << error;
     EXPECT_TRUE(error.empty());
-    ASSERT_EQ(roots.size(), 1u);
-    ASSERT_EQ(entities.size(), 2u);
+    ASSERT_EQ(forest.roots.size(), 1u);
+    ASSERT_EQ(forest.entities.size(), 2u);
     EXPECT_EQ(SceneForestLifecycleScript::constructors, 2);
     EXPECT_EQ(SceneForestLifecycleScript::afterDeserialize, 2);
     EXPECT_EQ(SceneForestLifecycleScript::completeForests, 2);
@@ -227,7 +227,7 @@ TEST_F(SceneForestTest, ScriptsAreConstructedOnceAfterAllOwnersAndWorldTransform
     auto* child = destination.FindByGuid("forest-child");
     ASSERT_NE(root, nullptr);
     ASSERT_NE(child, nullptr);
-    EXPECT_EQ(roots.front(), root->GetID());
+    EXPECT_EQ(forest.roots.front(), root->GetID());
     EXPECT_EQ(child->GetParent(), root);
     EXPECT_VEC3_NEAR(child->transform.worldPosition, math::Vector3(12.0f, 0.0f, 0.0f), testkit::kTolerance);
     EXPECT_EQ(destination.FindByGuid("existing")->tag, "Preserved");
@@ -269,11 +269,11 @@ TEST_F(SceneForestTest, InlineTerrainAndGridReferencesSurvivePublicationAndOwned
     scene::Scene destination;
     AddExisting(destination);
     auto* existing = destination.FindByGuid("existing");
-    std::vector<scene::EntityID> roots, entities;
+    scene::SceneForestResult forest;
     std::string error;
-    ASSERT_TRUE(scene::AppendSceneForest(destination, document, {}, nullptr, roots, entities, error)) << error;
-    ASSERT_EQ(roots.size(), 1u);
-    ASSERT_EQ(entities.size(), 2u);
+    ASSERT_TRUE(scene::AppendSceneForest(destination, document, {}, nullptr, forest, error)) << error;
+    ASSERT_EQ(forest.roots.size(), 1u);
+    ASSERT_EQ(forest.entities.size(), 2u);
     auto* restoredOwner = destination.FindByGuid("terrain");
     auto* restoredGridOwner = destination.FindByGuid("grid");
     ASSERT_NE(restoredOwner, nullptr);
@@ -296,7 +296,7 @@ TEST_F(SceneForestTest, InlineTerrainAndGridReferencesSurvivePublicationAndOwned
     EXPECT_EQ(restoredGridOwner->prefabAssetPath, gridOwner.prefabAssetPath);
     EXPECT_EQ(restoredGridOwner->prefabSourceId, gridOwner.prefabSourceId);
     EXPECT_VEC3_NEAR(restoredOwner->transform.worldPosition, math::Vector3(12.0f, 3.0f, -1.0f), testkit::kTolerance);
-    destination.DestroyGameObjects(roots);
+    destination.DestroyGameObjects(forest.roots);
     EXPECT_EQ(destination.GameObjectCount(), 1u);
     EXPECT_EQ(destination.FindByGuid("existing"), existing);
     EXPECT_EQ(existing->tag, "Preserved");
@@ -391,11 +391,11 @@ TEST_F(SceneForestTest, NameOnlyParentIsRejectedUntilMigratedAndThenKeepsTheSame
     std::ostringstream migrated;
     migrated << document;
 
-    std::vector<scene::EntityID> roots, entities;
+    scene::SceneForestResult forest;
     std::string error;
-    ASSERT_TRUE(scene::AppendSceneForest(destination, migrated.str(), {}, nullptr, roots, entities, error)) << error;
+    ASSERT_TRUE(scene::AppendSceneForest(destination, migrated.str(), {}, nullptr, forest, error)) << error;
     EXPECT_EQ(destination.FindByGuid("child")->GetParent(), destination.FindByGuid("root"));
-    destination.DestroyGameObjects(roots);
+    destination.DestroyGameObjects(forest.roots);
 }
 
 /// @brief A name-only parent that is not unique stays in the old format and is not guessed.
@@ -427,10 +427,10 @@ TEST_F(SceneForestTest, ProjectRelativeTerrainAssetsUseTheCellSourcePath)
         + "[gameobjects.TerrainComponent]\nterrainAssetPath=\"Assets/Terrain/Cell.terrain\"\n";
     scene::Scene destination;
     AddExisting(destination);
-    std::vector<scene::EntityID> roots, entities;
+    scene::SceneForestResult forest;
     std::string error;
     ASSERT_TRUE(scene::AppendSceneForest(destination, document, m_temp.File("Assets/World/Cells/Cell.scene").generic_string(),
-        nullptr, roots, entities, error)) << error;
+        nullptr, forest, error)) << error;
     const auto* loaded = destination.FindByGuid("ground")->GetComponent<scene::TerrainComponent>();
     ASSERT_NE(loaded, nullptr);
     EXPECT_EQ(loaded->columns, 2);
@@ -474,9 +474,9 @@ TEST_F(SceneForestTest, EmbeddedTerrainSnapshotPublishesWithoutReadingExternalAs
     ASSERT_FALSE(document.empty());
     scene::Scene destination;
     AddExisting(destination);
-    std::vector<scene::EntityID> roots, entities;
+    scene::SceneForestResult forest;
     std::string error;
-    ASSERT_TRUE(scene::AppendSceneForest(destination, document, {}, nullptr, roots, entities, error)) << error;
+    ASSERT_TRUE(scene::AppendSceneForest(destination, document, {}, nullptr, forest, error)) << error;
     const auto* restored = destination.FindByGuid("ground")->GetComponent<scene::TerrainComponent>();
     ASSERT_NE(restored, nullptr);
     EXPECT_EQ(restored->heightData, terrain.heightData);
@@ -491,9 +491,9 @@ TEST_F(SceneForestTest, LegacyAmbientFlowRemainsOwnedByItsForestObject)
         + "[[gameobjects.FlowField.forces]]\nfieldType=0\nradius=0.0\nstrength=3.0\ndirection=[1.0,0.0,0.0]\n";
     scene::Scene destination;
     AddExisting(destination);
-    std::vector<scene::EntityID> roots, entities;
+    scene::SceneForestResult forest;
     std::string error;
-    ASSERT_TRUE(scene::AppendSceneForest(destination, document, {}, nullptr, roots, entities, error)) << error;
+    ASSERT_TRUE(scene::AppendSceneForest(destination, document, {}, nullptr, forest, error)) << error;
     const auto* field = destination.FindByGuid("wind")->GetComponent<scene::FlowField>();
     ASSERT_NE(field, nullptr);
     ASSERT_EQ(field->forces.size(), 1u);
@@ -510,9 +510,9 @@ TEST_F(SceneForestTest, DataOnlyPublicationRetainsRenderReferencesWithoutResolvi
           "[gameobjects.SkinnedMeshRenderer]\nmodelPath=\"Assets/Models/Unloaded.fzasset\"\n";
     scene::Scene destination;
     AddExisting(destination);
-    std::vector<scene::EntityID> roots, entities;
+    scene::SceneForestResult forest;
     std::string error;
-    ASSERT_TRUE(scene::AppendSceneForest(destination, document, {}, nullptr, roots, entities, error)) << error;
+    ASSERT_TRUE(scene::AppendSceneForest(destination, document, {}, nullptr, forest, error)) << error;
     const auto* mesh = destination.FindByGuid("render")->GetComponent<scene::MeshRenderer>();
     const auto* skin = destination.FindByGuid("render")->GetComponent<scene::SkinnedMeshRenderer>();
     ASSERT_NE(mesh, nullptr);

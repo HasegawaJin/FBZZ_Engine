@@ -418,13 +418,29 @@ struct TerrainSaveSink {
     std::unordered_set<std::string> resolvedLayerMaterials; ///< 処理済みの層の材質参照。同じ参照は 1 回だけ集める。
 };
 
+/// @brief 1 回の文書作成で共有する、入力・保存先・出力先。
+struct SceneWriteContext {
+    Scene& scene; ///< 保存するシーン。
+    const std::string& path; ///< 保存先のシーンのパス。空なら保存先を持たない採取。
+    const SceneDocumentOptions& options; ///< 文書の作り方の指定。
+    ScriptSaveSnapshots& scriptSnapshots; ///< スクリプトの保存値の取得状態。
+    std::optional<GuidIndex>& ikReferenceGuids; ///< IK の参照を保存するための GUID 索引。必要になったときに作る。
+    TerrainSaveSink& terrainSink; ///< TOML の外へ出す地形・材質の集め先。
+    std::string& diagnostic; ///< 失敗の理由の出力先。
+};
+
 /// @brief 1 個体分の TerrainComponent を goTbl へ書き、TOML の外へ出す配列や資産を sink へ集める。
 /// @param[in] objectIndex 文書内の個体番号。Play 用の表や、後から差し込む埋め込み地形の位置に使う。
+/// @param[in,out] context 保存先と出力先。terrainSink と diagnostic を更新する。
 /// @return 地形の表面形状が不正で保存できないとき false。理由は diagnostic へ書く。TerrainComponent がなければ何もせず true。
-bool WriteTerrainComponent(GameObject& go, toml::table& goTbl, size_t objectIndex, const std::string& path,
-    PlayTerrainSnapshots* playTerrains, bool validatePlay, std::function<bool()>* writeAssets,
-    TerrainSaveSink& sink, std::string& diagnostic)
+bool WriteTerrainComponent(GameObject& go, toml::table& goTbl, size_t objectIndex, SceneWriteContext& context)
 {
+    const std::string& path = context.path;
+    PlayTerrainSnapshots* playTerrains = context.options.playTerrains;
+    const bool validatePlay = context.options.validatePlay;
+    std::function<bool()>* writeAssets = context.options.writeAssets;
+    TerrainSaveSink& sink = context.terrainSink;
+    std::string& diagnostic = context.diagnostic;
     if (auto* tc = go.GetComponent<TerrainComponent>()) {
         toml::table terrainTbl;
         terrainTbl.insert("enabled",          tc->enabled);
@@ -535,27 +551,85 @@ std::function<std::string()> MakeSceneFormatter(toml::table doc, std::vector<Inl
     };
 }
 
+/// @brief GameObject の名前・親子・Prefab の出どころ・Transform を TOML の表へ書く。
+toml::table WriteObjectHeader(GameObject& go)
+{
+    toml::table goTbl;
+    goTbl.insert("name",            go.name);
+    goTbl.insert("instanceId",      go.instanceId);
+    goTbl.insert("tag",             go.tag);
+    goTbl.insert("layer",           (int64_t)go.layer);
+    goTbl.insert("active",          go.activeSelf());
+    goTbl.insert("prefabAssetPath", go.prefabAssetPath);
+    goTbl.insert("prefabSourceId",  go.prefabSourceId);
+    if (!go.prefabSourceSnapshot.empty()) {
+        goTbl.insert("prefabSourceSnapshot", go.prefabSourceSnapshot);
+    }
+    if (auto* parent = go.GetParent()) {
+        goTbl.insert("parent", parent->name);
+        goTbl.insert("parentInstanceId", parent->instanceId);
+    } else {
+        goTbl.insert("parent", std::string{});
+        goTbl.insert("parentInstanceId", std::string{});
+    }
+
+    auto& t = go.transform;
+    toml::table tfTbl;
+    tfTbl.insert("position", Vec3ToArr(t.position));
+    tfTbl.insert("rotation", QuatToArr(t.rotation));
+    tfTbl.insert("scale",    Vec3ToArr(t.scale));
+    goTbl.insert("transform", std::move(tfTbl));
+    return goTbl;
+}
+
+/// @brief 種類ごとのコンポーネントを順に書き出す (描画・物理・空・スケルトン・リグ・地形・水・ナビゲーション・自動登録・スクリプト)。
+/// @param[in] objectIndex 文書内の個体番号。
+/// @return 地形かスクリプトの保存に失敗したら false。理由は context.diagnostic へ書く。
+bool WriteObjectComponents(SceneWriteContext& context, GameObject& go, toml::table& goTbl, size_t objectIndex)
+{
+    Scene& scene = context.scene;
+    scene_codec::WriteVisualComponents(go, goTbl, scene);
+    scene_codec::WritePhysicsComponents(go, goTbl);
+    scene_codec::WriteSkyComponents(go, goTbl);
+    scene_codec::WriteSkeletonAndAnimator(go, goTbl, scene);
+    scene_codec::WriteRigComponents(go, goTbl, scene, context.ikReferenceGuids);
+    if (!WriteTerrainComponent(go, goTbl, objectIndex, context)) {
+        return false;
+    }
+    scene_codec::WriteTerrainGridComponent(go, goTbl, scene);
+    scene_codec::WriteWaterComponent(go, goTbl, scene);
+    scene_codec::WriteNavigationComponents(go, goTbl, scene);
+    WriteAutomaticComponents(go, goTbl, &scene);
+    return context.scriptSnapshots.WriteScriptComponents(go, goTbl, context.diagnostic);
+}
+
+/// @brief 文書に含める個体を、Scene の並び順で集める。subtree があればそれをそのまま使う。
+std::vector<EntityID> CollectSceneObjects(Scene& scene)
+{
+    std::vector<EntityID> sceneObjects;
+    sceneObjects.reserve(scene.GameObjectCount());
+    for (auto& object : scene.GameObjects())
+        if (!object.IsRuntimeGenerated()) {
+            sceneObjects.push_back(object.GetID());
+        }
+    return sceneObjects;
+}
+
 std::function<std::string()> PrepareSceneDocument(Scene& scene, const std::string& path,
     std::string& diagnostic, const SceneDocumentOptions& options)
 {
-    const auto [passiveClone, writeAssets, subtree, playTerrains, validatePlay] = options;
     diagnostic.clear();
-    std::vector<EntityID> sceneObjects;
-    if (!subtree) {
-        sceneObjects.reserve(scene.GameObjectCount());
-        for (auto& object : scene.GameObjects())
-            if (!object.IsRuntimeGenerated()) {
-                sceneObjects.push_back(object.GetID());
-            }
-    }
+    const auto subtree = options.subtree;
+    const std::vector<EntityID> sceneObjects = subtree ? std::vector<EntityID>{} : CollectSceneObjects(scene);
     const auto& objects = subtree ? *subtree : sceneObjects;
     // Script の全取得を外部 Terrain 等の書き出しより前に終え、途中失敗で旧設定やディスクを変更しない。
     ScriptSaveSnapshots scriptSnapshots(scene, objects, subtree != nullptr);
-    if (!scriptSnapshots.Collect(diagnostic) || !scriptSnapshots.Capture(passiveClone, diagnostic)) {
+    if (!scriptSnapshots.Collect(diagnostic) || !scriptSnapshots.Capture(options.passiveClone, diagnostic)) {
         return {};
     }
     TerrainSaveSink terrainSink;
     std::optional<GuidIndex> ikReferenceGuids;
+    SceneWriteContext context{scene, path, options, scriptSnapshots, ikReferenceGuids, terrainSink, diagnostic};
     toml::table doc;
 
     toml::table sceneTbl;
@@ -572,78 +646,23 @@ std::function<std::string()> PrepareSceneDocument(Scene& scene, const std::strin
     }
 
     toml::array goArr;
-
     goArr.reserve(objects.size());
-    // GameObject ごとに、基本の項目と親子関係を書き出す。
+    // GameObject ごとに、基本の項目と親子関係とコンポーネントを書き出す。
     for (EntityID id : objects) {
         auto& go = *scene.GetGameObject(id);
-
-        toml::table goTbl;
-        goTbl.insert("name",            go.name);
-        goTbl.insert("instanceId",      go.instanceId);
-        goTbl.insert("tag",             go.tag);
-        goTbl.insert("layer",           (int64_t)go.layer);
-        goTbl.insert("active",          go.activeSelf());
-        goTbl.insert("prefabAssetPath", go.prefabAssetPath);
-        goTbl.insert("prefabSourceId",  go.prefabSourceId);
-        if (!go.prefabSourceSnapshot.empty()) {
-            goTbl.insert("prefabSourceSnapshot", go.prefabSourceSnapshot);
-        }
-        if (auto* parent = go.GetParent()) {
-            goTbl.insert("parent", parent->name);
-            goTbl.insert("parentInstanceId", parent->instanceId);
-        } else {
-            goTbl.insert("parent", std::string{});
-            goTbl.insert("parentInstanceId", std::string{});
-        }
-
-        {
-            auto& t = go.transform;
-            toml::table tfTbl;
-            tfTbl.insert("position", Vec3ToArr(t.position));
-            tfTbl.insert("rotation", QuatToArr(t.rotation));
-            tfTbl.insert("scale",    Vec3ToArr(t.scale));
-            goTbl.insert("transform", std::move(tfTbl));
-        }
-
-        // 種類ごとのコンポーネントを順に書き出す (描画・物理・空・スケルトン・リグ・地形・水・ナビゲーション・自動登録・スクリプト)。
-        scene_codec::WriteVisualComponents(go, goTbl, scene);
-
-        scene_codec::WritePhysicsComponents(go, goTbl);
-
-        scene_codec::WriteSkyComponents(go, goTbl);
-
-        scene_codec::WriteSkeletonAndAnimator(go, goTbl, scene);
-
-        scene_codec::WriteRigComponents(go, goTbl, scene, ikReferenceGuids);
-
-        if (!WriteTerrainComponent(go, goTbl, goArr.size(), path, playTerrains, validatePlay, writeAssets,
-                                   terrainSink, diagnostic)) {
+        toml::table goTbl = WriteObjectHeader(go);
+        if (!WriteObjectComponents(context, go, goTbl, goArr.size())) {
             return {};
         }
-
-        scene_codec::WriteTerrainGridComponent(go, goTbl, scene);
-
-        scene_codec::WriteWaterComponent(go, goTbl, scene);
-
-        scene_codec::WriteNavigationComponents(go, goTbl, scene);
-
-        WriteAutomaticComponents(go, goTbl, &scene);
-
-        if (!scriptSnapshots.WriteScriptComponents(go, goTbl, diagnostic)) {
-            return {};
-        }
-
         goArr.push_back(std::move(goTbl));
     }
-
     doc.insert("gameobjects", std::move(goArr));
 
-    if (!scriptSnapshots.Commit(passiveClone, diagnostic)) {
+    if (!scriptSnapshots.Commit(options.passiveClone, diagnostic)) {
         return {};
     }
-    if (writeAssets && (!terrainSink.externalTerrains.empty() || !terrainSink.externalMaterials.empty())) {
-        *writeAssets = MakeAssetWriter(std::move(terrainSink.externalTerrains), std::move(terrainSink.externalMaterials));
+    if (options.writeAssets && (!terrainSink.externalTerrains.empty() || !terrainSink.externalMaterials.empty())) {
+        *options.writeAssets = MakeAssetWriter(std::move(terrainSink.externalTerrains), std::move(terrainSink.externalMaterials));
     }
 
     return MakeSceneFormatter(std::move(doc), std::move(terrainSink.inlineTerrains));
@@ -786,6 +805,22 @@ std::unique_ptr<Scene> LoadSceneFromText(
     return RestoreSceneDocument(toml::parse(tomlText), resources, sourcePath, passiveScripts, playTerrains, nullptr);
 }
 
+/// @brief 保存値から、名前以外の基本の項目 (タグ・レイヤー・有効状態・instanceId・Prefab の出どころ) を GameObject へ復元する。
+/// @note 古いシーンファイルには instanceId がないため、その場合は CreateGameObject が生成した UUID をそのまま使う (後方互換)。
+void ApplyObjectHeader(GameObject& go, const toml::table& saved)
+{
+    go.tag   = saved["tag"].value_or(std::string{"Untagged"});
+    go.layer = (int)saved["layer"].value_or((int64_t)0);
+    go.SetActive(saved["active"].value_or(true));
+    std::string id = saved["instanceId"].value_or(std::string{});
+    if (!id.empty()) {
+        go.instanceId = std::move(id);
+    }
+    go.prefabAssetPath = saved["prefabAssetPath"].value_or(std::string{});
+    go.prefabSourceId  = saved["prefabSourceId"].value_or(std::string{});
+    go.prefabSourceSnapshot = saved["prefabSourceSnapshot"].value_or(std::string{});
+}
+
 void RestoreParentLinks(const toml::array& objects, const GuidIndex& guids, void (*pump)())
 {
     // 親が子より後に保存される場合もあるため、全個体が揃った索引を使う。
@@ -816,11 +851,10 @@ void RestoreParentLinks(const toml::array& objects, const GuidIndex& guids, void
     }
 }
 
-void RestoreComponentLinks(Scene& scene, const toml::array& objects, const GuidIndex& guids, void (*pump)())
+/// @brief Reflect() を通る全コンポーネント / スクリプトの GameObject 参照を、GUID 索引から解決する。
+/// @param[in] pump 読み込み中の UI 更新。不要なら null。
+void ResolveObjectEntityReferences(const toml::array& objects, const GuidIndex& guids, void (*pump)())
 {
-    // EntityID は実行ごとに変わるので識別子で保存し、全 GameObject を揃えてから解決する。
-
-    // Reflect() を通る全コンポーネント / スクリプトの GameObject 参照。
     for (auto& item : objects) {
         if (pump) {
             pump();
@@ -837,18 +871,13 @@ void RestoreComponentLinks(Scene& scene, const toml::array& objects, const GuidI
             ResolveEntityReferences(*go, *goTbl, guids);
         }
     }
+}
 
-    // IK の参照先には他のコンポーネントも使えるので、全員の参照を結んだ後で初期化する。
-    for (GameObject& go : scene.GameObjects())
-        if (IKSolverComponent* solver = go.GetComponent<IKSolverComponent>()) {
-            ResolveIKTargetReferences(scene, *solver);
-        }
-
-    // nodeEntities は Animator が nodeIndex から再構築するため、ここではボーンの所有先だけを復元する。
-    scene_codec::ResolveBoneOwners(scene, objects, guids);
-
-    // 起点のボーンは Pass 1 では未生成のことがあるので、全 GO を揃えてから変換する。
-    // 解決できていれば AnimatorSystem は子孫を探さずに共有スケルトンへ束縛できる。
+/// @brief SkinnedMeshRenderer の共有スケルトンの起点を、GUID か名前から解決する。
+/// @note 起点のボーンは Pass 1 では未生成のことがあるので、全 GO を揃えてから変換する。
+///       解決できていれば AnimatorSystem は子孫を探さずに共有スケルトンへ束縛できる。
+void ResolveSkeletonRoots(Scene& scene, const toml::array& objects, const GuidIndex& guids)
+{
     for (size_t i = 0; i < objects.size(); ++i) {
         auto* goTbl = objects[i].as_table();
         if (!goTbl) {
@@ -886,6 +915,26 @@ void RestoreComponentLinks(Scene& scene, const toml::array& objects, const GuidI
             smr->skeletonRootEntity = skeletonRoot->GetID();
         }
     }
+}
+
+void RestoreComponentLinks(Scene& scene, const toml::array& objects, const GuidIndex& guids, void (*pump)())
+{
+    // EntityID は実行ごとに変わるので識別子で保存し、全 GameObject を揃えてから解決する。
+
+    // Reflect() を通る全コンポーネント / スクリプトの GameObject 参照。
+    ResolveObjectEntityReferences(objects, guids, pump);
+
+    // IK の参照先には他のコンポーネントも使えるので、全員の参照を結んだ後で初期化する。
+    for (GameObject& go : scene.GameObjects())
+        if (IKSolverComponent* solver = go.GetComponent<IKSolverComponent>()) {
+            ResolveIKTargetReferences(scene, *solver);
+        }
+
+    // nodeEntities は Animator が nodeIndex から再構築するため、ここではボーンの所有先だけを復元する。
+    scene_codec::ResolveBoneOwners(scene, objects, guids);
+
+    // 起点のボーンは Pass 1 では未生成のことがあるので、全 GO を揃えてから変換する。
+    ResolveSkeletonRoots(scene, objects, guids);
 
     // TerrainGridComponent の cellInstanceIds → cells を全 GO ロード後に解決する。Grid が
     // 参照する Terrain GO はシリアライズ順で後に来る可能性があるため、全 GO を追加してから
@@ -900,18 +949,101 @@ void RestoreComponentLinks(Scene& scene, const toml::array& objects, const GuidI
     }
 }
 
+/// @brief シーンの読み込み中に共有する入力と、読み終わりにまとめて使う記録。
+struct SceneRestoreState {
+    Scene& scene; ///< 復元先のシーン。
+    renderer::ResourceManager* resources; ///< メッシュなどの読み込み先。無ければ null。
+    const std::string& sourcePath; ///< 読み込み元のパス。診断と相対参照の解決に使う。
+    bool passiveScripts; ///< スクリプトを実行せず保存値だけを保つか。
+    PlayTerrainSnapshots* playTerrains; ///< Play 用の地形配列。無ければ null。
+    void (*pump)(); ///< 読み込み中の UI 更新。不要なら null。
+    std::vector<Script*> pendingDeserializedScripts; ///< 読み終わりに保存参照とコールバックを処理するスクリプト。
+    std::vector<std::string> unresolvedScriptTypes; ///< ファクトリに居なかったスクリプト型。読み終わりに 1 度だけまとめて告げる。
+};
+
+/// @brief TOML の構文エラーを、壊れたシーンを目視で探せるよう行と列まで出して記録する。
+void LogSceneParseError(const toml::parse_result& result, const std::string& sourcePath)
+{
+    const auto& err = result.error();
+    FBZZ_LOG_ERROR("SceneSerializer: TOML parse error in [%s]\n  line %u, column %u: %s",
+                   sourcePath.c_str(),
+                   static_cast<unsigned>(err.source().begin.line),
+                   static_cast<unsigned>(err.source().begin.column),
+                   std::string(err.description()).c_str());
+}
+
+/// @brief 未登録のスクリプト型を、保存値を保ったまま型名をまとめて報告する。登録が空ならスクリプトの初回読み込みを待つ。
+void ReportUnresolvedScriptTypes(const std::vector<std::string>& unresolvedScriptTypes)
+{
+    if (unresolvedScriptTypes.empty()) {
+        return;
+    }
+    std::string joined;
+    for (const std::string& type : unresolvedScriptTypes) {
+        if (!joined.empty()) {
+            joined += ", ";
+        }
+        joined += type;
+    }
+    if (ScriptFactory::RegisteredTypeNames().empty()) {
+        FBZZ_LOG_INFO("SceneSerializer: no script types are registered yet; %zu type(s) kept as "
+                      "serialized data and restored when the scripts load: %s",
+                      unresolvedScriptTypes.size(), joined.c_str());
+    } else {
+        FBZZ_LOG_WARN("SceneSerializer: %zu script type(s) are not registered in the loaded scripts "
+                      "and stay dormant (data kept): %s "
+                      "(rebuild the C# project and check the script catalog)",
+                      unresolvedScriptTypes.size(), joined.c_str());
+    }
+}
+
+/// @brief 保存値から、1 個体のコンポーネントを種類ごとに順に復元する。
+/// @param[in] objectIndex 文書内の個体番号。Play 用の地形配列の引き当てに使う。
+/// @return 地形の復元に失敗したら false。
+bool ReadSavedObjectComponents(SceneRestoreState& st, GameObject& go, const toml::table& saved, size_t objectIndex)
+{
+    scene_codec::ReadVisualComponents(go, saved, st.resources);
+    scene_codec::ReadPhysicsComponents(go, saved);
+    ReadComponentReflected<SkyRenderer>(go, saved, "SkyRenderer");
+    ReadComponentReflected<SunMoonRenderer>(go, saved, "SunMoonRenderer");
+    ReadComponentReflected<VolumetricCloudComponent>(go, saved, "VolumetricCloudComponent");
+    scene_codec::ReadSkeletonComponents(go, saved, st.passiveScripts);
+    scene_codec::ReadAnimatorComponent(go, saved);
+    scene_codec::ReadRigComponents(go, saved);
+    if (!scene_codec::ReadTerrainAndWaterComponents(go, saved, st.sourcePath, st.passiveScripts, st.playTerrains, objectIndex, st.pump)) {
+        return false;
+    }
+    scene_codec::ReadNavigationComponents(go, saved);
+    ReadAutomaticComponents(go, saved);
+
+    scene_codec::ReadSavedScriptComponents(st.scene, go, saved, st.pendingDeserializedScripts,
+        { .logSource = "SceneSerializer", .passive = st.passiveScripts, .unresolvedTypes = &st.unresolvedScriptTypes });
+    return true;
+}
+
+/// @brief 保存された 1 個体を作り、基本の項目とコンポーネントを復元する。ランタイム専用の個体は作らない。
+/// @return 個体を作れない、または地形の復元に失敗したら false。
+bool RestoreSavedObject(SceneRestoreState& st, const toml::table& saved, size_t objectIndex)
+{
+    const std::string name = saved["name"].value_or(std::string{"GameObject"});
+    // 古いシーンファイルにランタイム専用 GO が保存されていた場合もスキップする。
+    if (name.size() >= 2 && name[0] == '_' && name[1] == '_') {
+        return true;
+    }
+    auto* created = st.scene.TryCreateGameObject(name);
+    if (!created) {
+        return false;
+    }
+    ApplyObjectHeader(*created, saved);
+    return ReadSavedObjectComponents(st, *created, saved, objectIndex);
+}
+
 std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer::ResourceManager* resources,
     const std::string& sourcePath, bool passiveScripts, PlayTerrainSnapshots* playTerrains, void (*pump)())
 {
     // アセット参照を復号し、全 GO と Component を生成してから、階層・保存参照・Script の順に復元する。
     if (!result) {
-        // 行と列まで出す。壊れたシーンは目視で原因を探すのが難しい。
-        const auto& err = result.error();
-        FBZZ_LOG_ERROR("SceneSerializer: TOML parse error in [%s]\n  line %u, column %u: %s",
-                       sourcePath.c_str(),
-                       static_cast<unsigned>(err.source().begin.line),
-                       static_cast<unsigned>(err.source().begin.column),
-                       std::string(err.description()).c_str());
+        LogSceneParseError(result, sourcePath);
         return nullptr;
     }
     auto& doc = result.table();
@@ -945,9 +1077,7 @@ std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer:
         FBZZ_LOG_ERROR("SceneSerializer: entity capacity exceeded in [%s]", sourcePath.c_str());
         return nullptr;
     }
-    std::vector<Script*> pendingDeserializedScripts;
-    // ファクトリに居なかったスクリプト型。読み終わりに 1 度だけまとめて告げる。
-    std::vector<std::string> unresolvedScriptTypes;
+    SceneRestoreState state{*scene, resources, sourcePath, passiveScripts, playTerrains, pump, {}, {}};
 
     // まず保存値から全個体を作る。ここで親や骨を検索すると、ファイルの後ろにある個体を取りこぼす。
     for (size_t objectIndex = 0; objectIndex < savedObjects->size(); ++objectIndex) {
@@ -955,58 +1085,9 @@ std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer:
             pump();
         }
         auto* savedObject = (*savedObjects)[objectIndex].as_table();
-        if (!savedObject) {
-            continue;
-        }
-
-        std::string name   = (*savedObject)["name"].value_or(std::string{"GameObject"});
-        // 古いシーンファイルにランタイム専用 GO が保存されていた場合もスキップする。
-        if (name.size() >= 2 && name[0] == '_' && name[1] == '_') {
-            continue;
-        }
-        std::string tag    = (*savedObject)["tag"].value_or(std::string{"Untagged"});
-        bool        active = (*savedObject)["active"].value_or(true);
-
-        auto* created = scene->TryCreateGameObject(name);
-        if (!created) {
+        if (savedObject && !RestoreSavedObject(state, *savedObject, objectIndex)) {
             return nullptr;
         }
-        auto& go = *created;
-        go.tag   = tag;
-        go.layer = (int)(*savedObject)["layer"].value_or((int64_t)0);
-        go.SetActive(active);
-        // instanceId: ファイルに保存された UUID を復元する。
-        // 古いシーンファイルには instanceId がないため、その場合は CreateGameObject が
-        // 生成した UUID をそのまま使う (後方互換)。
-        {
-            std::string id = (*savedObject)["instanceId"].value_or(std::string{});
-            if (!id.empty()) {
-                go.instanceId = std::move(id);
-            }
-        }
-        go.prefabAssetPath = (*savedObject)["prefabAssetPath"].value_or(std::string{});
-        go.prefabSourceId  = (*savedObject)["prefabSourceId"].value_or(std::string{});
-        go.prefabSourceSnapshot = (*savedObject)["prefabSourceSnapshot"].value_or(std::string{});
-
-        scene_codec::ReadVisualComponents(go, *savedObject, resources);
-        scene_codec::ReadPhysicsComponents(go, *savedObject);
-        ReadComponentReflected<SkyRenderer>(go, *savedObject, "SkyRenderer");
-
-        ReadComponentReflected<SunMoonRenderer>(go, *savedObject, "SunMoonRenderer");
-
-        ReadComponentReflected<VolumetricCloudComponent>(go, *savedObject, "VolumetricCloudComponent");
-
-        scene_codec::ReadSkeletonComponents(go, *savedObject, passiveScripts);
-        scene_codec::ReadAnimatorComponent(go, *savedObject);
-        scene_codec::ReadRigComponents(go, *savedObject);
-        if (!scene_codec::ReadTerrainAndWaterComponents(go, *savedObject, sourcePath, passiveScripts, playTerrains, objectIndex, pump)) {
-            return nullptr;
-        }
-        scene_codec::ReadNavigationComponents(go, *savedObject);
-        ReadAutomaticComponents(go, *savedObject);
-
-        scene_codec::ReadSavedScriptComponents(*scene, go, *savedObject, pendingDeserializedScripts,
-            { .logSource = "SceneSerializer", .passive = passiveScripts, .unresolvedTypes = &unresolvedScriptTypes });
     }
 
     // 以降の解決パスはすべてこの索引を引く。全 GameObject 生成後に一度だけ作る。
@@ -1017,29 +1098,9 @@ std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer:
 
     // GameObject 配列の最終位置へ Script を接続してから、保存参照とコールバックを処理する。
     scene_codec::RebindScriptContexts(*scene);
-    scene_codec::FinalizeDeserializedScripts(pendingDeserializedScripts, pump);
+    scene_codec::FinalizeDeserializedScripts(state.pendingDeserializedScripts, pump);
 
-    // 未登録の型は保存値を保ったまま型名をまとめて報告する。登録が空ならスクリプトの初回読み込みを待つ。
-    if (!unresolvedScriptTypes.empty()) {
-        std::string joined;
-        for (const std::string& type : unresolvedScriptTypes) {
-            if (!joined.empty()) {
-                joined += ", ";
-            }
-            joined += type;
-        }
-        if (ScriptFactory::RegisteredTypeNames().empty()) {
-            FBZZ_LOG_INFO("SceneSerializer: no script types are registered yet; %zu type(s) kept as "
-                          "serialized data and restored when the scripts load: %s",
-                          unresolvedScriptTypes.size(), joined.c_str());
-        } else {
-            FBZZ_LOG_WARN("SceneSerializer: %zu script type(s) are not registered in the loaded scripts "
-                          "and stay dormant (data kept): %s "
-                          "(rebuild the C# project and check the script catalog)",
-                          unresolvedScriptTypes.size(), joined.c_str());
-        }
-    }
-
+    ReportUnresolvedScriptTypes(state.unresolvedScriptTypes);
     return scene;
 }
 
@@ -1066,6 +1127,145 @@ int SceneSerializer::ResolveMeshes(Scene& scene, renderer::ResourceManager& reso
     }
     return resolved;
 }
+
+namespace {
+
+/// @brief 追記する 1 個体の Transform と描画 (MeshRenderer・MaterialComponent) を読む。
+void ReadAppendedRenderComponents(GameObject& go, const toml::table& goTbl, renderer::ResourceManager* resources)
+{
+    if (auto* tfTbl = goTbl["transform"].as_table()) {
+        auto& t = go.transform;
+        t.position = ArrToVec3((*tfTbl)["position"].as_array());
+        t.rotation = ArrToQuat((*tfTbl)["rotation"].as_array());
+        t.scale    = ArrToVec3((*tfTbl)["scale"].as_array(), { 1.0f, 1.0f, 1.0f });
+    }
+
+    if (auto* mrTbl = goTbl["MeshRenderer"].as_table()) {
+        MeshRenderer mr{};
+        mr.meshPath = (*mrTbl)["mesh"].value_or(std::string{});
+        mr.enabled  = (*mrTbl)["enabled"].value_or(true);
+        mr.castShadows = (*mrTbl)["castShadows"].value_or(true);
+        mr.bakeStaticShadow = (*mrTbl)["bakeStaticShadow"].value_or(false);
+        mr.directLightmap = (*mrTbl)["directLightmap"].value_or(std::string{});
+        if (!mr.meshPath.empty()) {
+            mr.mesh = ResolveMesh(mr.meshPath, resources);
+            if (!mr.mesh)
+                FBZZ_LOG_WARN("AppendObjects: failed to resolve mesh '%s'", mr.meshPath.c_str());
+        }
+        go.AddComponent<MeshRenderer>(std::move(mr));
+    }
+
+    if (auto* matTbl = goTbl["MaterialComponent"].as_table()) {
+        go.AddComponent<MaterialComponent>(scene_codec::ReadMaterialComponent(*matTbl));
+    }
+}
+
+/// @brief 追記する 1 個体のライト・環境・リフレクション・ポストプロセス・パーティクル・流れ場・Collider を読む。
+void ReadAppendedEffectComponents(GameObject& go, const toml::table& goTbl)
+{
+    scene_codec::ReadLightComponent(go, goTbl);
+    ReadComponentReflected<EnvironmentLightComponent>(go, goTbl, "EnvironmentLightComponent");
+    ReadComponentReflected<ReflectionProbeComponent>(go, goTbl, "ReflectionProbeComponent");
+    ReadComponentReflected<PostProcessVolumeComponent>(go, goTbl, "PostProcessVolumeComponent");
+    scene_codec::ReadParticleEmitter(go, goTbl);
+    scene_codec::ReadFlowFieldComponent(go, goTbl);
+    scene_codec::ReadColliders(go, goTbl);
+}
+
+/// @brief 追記する 1 個体の水・ナビゲーション・LOD・IK・巡回・RigidBody・リンク・自動登録のコンポーネントを読む。
+void ReadAppendedStructureComponents(GameObject& go, const toml::table& goTbl)
+{
+    if (const auto* waterTbl = goTbl["WaterComponent"].as_table()) {
+        go.AddComponent<WaterComponent>(scene_codec::ReadWaterComponent(*waterTbl));
+    }
+
+    ReadComponentReflected<NavMeshAgentComponent>(go, goTbl, "NavMeshAgentComponent");
+    if (const auto* lodTable = goTbl["LODGroupComponent"].as_table()) {
+        go.AddComponent<LODGroupComponent>(scene_codec::ReadLODGroupComponent(*lodTable));
+    }
+    if (const auto* ikTable = goTbl["IKSolverComponent"].as_table()) {
+        go.AddComponent<IKSolverComponent>(scene_codec::ReadIKSolverComponent(*ikTable));
+    }
+    if (const auto* patrolTable = goTbl["NavMeshPatrolComponent"].as_table()) {
+        go.AddComponent<NavMeshPatrolComponent>(scene_codec::ReadNavMeshPatrolComponent(*patrolTable));
+    }
+
+    scene_codec::ReadRigidBody(go, goTbl);
+    ReadComponentReflected<NavMeshOffMeshLinkComponent>(go, goTbl, "NavMeshOffMeshLinkComponent");
+    ReadAutomaticComponents(go, goTbl);
+}
+
+/// @brief Pass 1: 追記する GameObject を作り、Component をアタッチする。
+/// @param[out] createdEntities 作成した個体。途中で作れなければ全て破棄する。
+/// @param[in,out] pendingScripts 後で保存参照を処理するスクリプト。
+/// @return 個体を作れなかったら、作成済みを破棄して false。
+bool CreateAppendedObjects(Scene& scene, const toml::array& goArr, renderer::ResourceManager* resources,
+    std::vector<EntityID>& createdEntities, std::vector<Script*>& pendingScripts)
+{
+    for (auto& item : goArr) {
+        auto* goTbl = item.as_table();
+        if (!goTbl) {
+            continue;
+        }
+        auto* created = scene.TryCreateGameObject((*goTbl)["name"].value_or(std::string{"GameObject"}));
+        if (!created) {
+            for (const EntityID id : createdEntities) {
+                scene.DestroyGameObject(id);
+            }
+            return false;
+        }
+        auto& go = *created;
+        createdEntities.push_back(go.GetID());
+        ApplyObjectHeader(go, *goTbl);
+        ReadAppendedRenderComponents(go, *goTbl, resources);
+        ReadAppendedEffectComponents(go, *goTbl);
+        ReadAppendedStructureComponents(go, *goTbl);
+        scene_codec::ReadSavedScriptComponents(scene, go, *goTbl, pendingScripts, { .logSource = "AppendObjects" });
+    }
+    return true;
+}
+
+/// @brief 追加したオブジェクトの IK を、参照先をすべて解決してから初期化する。
+void ResolveAppendedIK(Scene& scene, const toml::array& goArr, const GuidIndex& guids)
+{
+    for (const auto& item : goArr) {
+        const auto* goTable = item.as_table();
+        if (!goTable) {
+            continue;
+        }
+        const std::string guid = (*goTable)["instanceId"].value_or(std::string{});
+        GameObject* go = guid.empty() ? nullptr : guids.Find(guid);
+        IKSolverComponent* solver = go ? go->GetComponent<IKSolverComponent>() : nullptr;
+        if (solver) {
+            ResolveIKTargetReferences(scene, *solver);
+        }
+    }
+}
+
+/// @brief 追記した個体のうち親を持たないルートを集める。guid を正とし、フォールバックだけ名前引きにする。
+/// @note Find(name) だと同名ルートが並んだとき常に先頭の 1 体しか拾えない。
+void CollectAppendedRoots(Scene& scene, const toml::array& goArr, const GuidIndex& guids, std::vector<EntityID>& outRoots)
+{
+    for (const auto& item : goArr) {
+        const auto* tbl = item.as_table();
+        if (!tbl) {
+            continue;
+        }
+        if (!(*tbl)["parent"].value_or(std::string{}).empty()) {
+            continue;
+        }
+        const std::string guid = (*tbl)["instanceId"].value_or(std::string{});
+        GameObject* go = !guid.empty() ? guids.Find(guid) : nullptr;
+        if (!go) {
+            go = scene.Find((*tbl)["name"].value_or(std::string{}));
+        }
+        if (go) {
+            outRoots.push_back(go->GetID());
+        }
+    }
+}
+
+} // namespace
 
 /// @note AppendObjects — シーンを破棄せず新規 GO の追記だけを行う。
 /// @note OnUpdate 内の Instantiate() でシーン全体を再構築すると呼び出し元 Script が
@@ -1113,184 +1313,22 @@ bool SceneSerializer::AppendObjects(
     std::vector<Script*> pendingDeserializedScripts;
 
     // Pass 1: GameObject 生成 + Component アタッチ
-    for (auto& item : *goArr) {
-        auto* goTbl = item.as_table();
-        if (!goTbl) {
-            continue;
-        }
-
-        // GameObject を作り、名前・タグ・レイヤー・有効状態・Prefab の情報を設定する。
-        std::string name   = (*goTbl)["name"].value_or(std::string{"GameObject"});
-        std::string tag    = (*goTbl)["tag"].value_or(std::string{"Untagged"});
-        bool        active = (*goTbl)["active"].value_or(true);
-
-        auto* created = scene.TryCreateGameObject(name);
-        if (!created) {
-            for (const EntityID id : createdEntities) {
-                scene.DestroyGameObject(id);
-            }
-            return false;
-        }
-        auto& go = *created;
-        createdEntities.push_back(go.GetID());
-        go.tag   = tag;
-        go.layer = (int)(*goTbl)["layer"].value_or((int64_t)0);
-        go.SetActive(active);
-        {
-            std::string id = (*goTbl)["instanceId"].value_or(std::string{});
-            if (!id.empty()) {
-                go.instanceId = std::move(id);
-            }
-        }
-        go.prefabAssetPath = (*goTbl)["prefabAssetPath"].value_or(std::string{});
-        go.prefabSourceId  = (*goTbl)["prefabSourceId"].value_or(std::string{});
-        go.prefabSourceSnapshot = (*goTbl)["prefabSourceSnapshot"].value_or(std::string{});
-
-        // Transform とレンダリング関連 (MeshRenderer・MaterialComponent) を読む。
-        if (auto* tfTbl = (*goTbl)["transform"].as_table()) {
-            auto& t = go.transform;
-            t.position = ArrToVec3((*tfTbl)["position"].as_array());
-            t.rotation = ArrToQuat((*tfTbl)["rotation"].as_array());
-            t.scale    = ArrToVec3((*tfTbl)["scale"].as_array(), { 1.0f, 1.0f, 1.0f });
-        }
-
-        if (auto* mrTbl = (*goTbl)["MeshRenderer"].as_table()) {
-            MeshRenderer mr{};
-            mr.meshPath = (*mrTbl)["mesh"].value_or(std::string{});
-            mr.enabled  = (*mrTbl)["enabled"].value_or(true);
-            mr.castShadows = (*mrTbl)["castShadows"].value_or(true);
-            mr.bakeStaticShadow = (*mrTbl)["bakeStaticShadow"].value_or(false);
-            mr.directLightmap = (*mrTbl)["directLightmap"].value_or(std::string{});
-            if (!mr.meshPath.empty()) {
-                mr.mesh = ResolveMesh(mr.meshPath, resources);
-                if (!mr.mesh)
-                    FBZZ_LOG_WARN("AppendObjects: failed to resolve mesh '%s'", mr.meshPath.c_str());
-            }
-            go.AddComponent<MeshRenderer>(std::move(mr));
-        }
-
-        if (auto* matTbl = (*goTbl)["MaterialComponent"].as_table()) {
-            go.AddComponent<MaterialComponent>(scene_codec::ReadMaterialComponent(*matTbl));
-        }
-
-        // ライト・環境・リフレクション・ポストプロセス・パーティクル・流れ場・Collider など、種類ごとのコンポーネントを読む。
-        scene_codec::ReadLightComponent(go, *goTbl);
-
-        ReadComponentReflected<EnvironmentLightComponent>(go, *goTbl, "EnvironmentLightComponent");
-
-        ReadComponentReflected<ReflectionProbeComponent>(go, *goTbl, "ReflectionProbeComponent");
-
-        ReadComponentReflected<PostProcessVolumeComponent>(go, *goTbl, "PostProcessVolumeComponent");
-
-        scene_codec::ReadParticleEmitter(go, *goTbl);
-
-        scene_codec::ReadFlowFieldComponent(go, *goTbl);
-
-        scene_codec::ReadColliders(go, *goTbl);
-
-        // 水・ナビゲーション・LOD・IK・巡回など、構造を持つコンポーネントを読む。
-        if (const auto* waterTbl = (*goTbl)["WaterComponent"].as_table()) {
-            go.AddComponent<WaterComponent>(scene_codec::ReadWaterComponent(*waterTbl));
-        }
-
-        ReadComponentReflected<NavMeshAgentComponent>(go, *goTbl, "NavMeshAgentComponent");
-        if (const auto* lodTable = (*goTbl)["LODGroupComponent"].as_table()) {
-            go.AddComponent<LODGroupComponent>(scene_codec::ReadLODGroupComponent(*lodTable));
-        }
-        if (const auto* ikTable = (*goTbl)["IKSolverComponent"].as_table()) {
-            go.AddComponent<IKSolverComponent>(scene_codec::ReadIKSolverComponent(*ikTable));
-        }
-        if (const auto* patrolTable = (*goTbl)["NavMeshPatrolComponent"].as_table()) {
-            go.AddComponent<NavMeshPatrolComponent>(scene_codec::ReadNavMeshPatrolComponent(*patrolTable));
-        }
-
-        // RigidBody・リンク・自動登録のコンポーネント・保存されたスクリプトを読む。
-        scene_codec::ReadRigidBody(go, *goTbl);
-
-        ReadComponentReflected<NavMeshOffMeshLinkComponent>(go, *goTbl, "NavMeshOffMeshLinkComponent");
-
-        ReadAutomaticComponents(go, *goTbl);
-
-        scene_codec::ReadSavedScriptComponents(scene, go, *goTbl, pendingDeserializedScripts, { .logSource = "AppendObjects" });
+    if (!CreateAppendedObjects(scene, *goArr, resources, createdEntities, pendingDeserializedScripts)) {
+        return false;
     }
 
     // 以降の解決パスはすべてこの索引を引く。全 GameObject 生成後に一度だけ作る。
     const GuidIndex guids(scene);
 
-    // Pass 2: 親子関係の解決
-    for (auto& item : *goArr) {
-        auto* goTbl = item.as_table();
-        if (!goTbl) {
-            continue;
-        }
-        std::string parentGuid = (*goTbl)["parentInstanceId"].value_or(std::string{});
-        if (parentGuid.empty()) {
-            continue;
-        }
-
-        std::string childGuid = (*goTbl)["instanceId"].value_or(std::string{});
-        if (childGuid.empty()) {
-            continue;
-        }
-
-        auto* child = guids.Find(childGuid);
-        auto* parent = guids.Find(parentGuid);
-        if (child && parent) {
-            child->SetParent(*parent);
-        }
-    }
-
-    // Pass 3: EntityID 参照の解決
-    for (auto& item : *goArr) {
-        const auto* goTbl = item.as_table();
-        if (!goTbl) {
-            continue;
-        }
-        const std::string guid = (*goTbl)["instanceId"].value_or(std::string{});
-        if (guid.empty()) {
-            continue;
-        }
-        if (GameObject* go = guids.Find(guid)) {
-            ResolveEntityReferences(*go, *goTbl, guids);
-        }
-    }
-
-    // 追加したオブジェクトの IK は、参照先をすべて解決してから初期化する。
-    for (const auto& item : *goArr) {
-        const auto* goTable = item.as_table();
-        if (!goTable) {
-            continue;
-        }
-        const std::string guid = (*goTable)["instanceId"].value_or(std::string{});
-        GameObject* go = guid.empty() ? nullptr : guids.Find(guid);
-        IKSolverComponent* solver = go ? go->GetComponent<IKSolverComponent>() : nullptr;
-        if (solver) {
-            ResolveIKTargetReferences(scene, *solver);
-        }
-    }
+    // Pass 2: 親子関係の解決。Pass 3: EntityID 参照の解決。
+    RestoreParentLinks(*goArr, guids, nullptr);
+    ResolveObjectEntityReferences(*goArr, guids, nullptr);
+    ResolveAppendedIK(scene, *goArr, guids);
 
     scene_codec::ResolveBoneOwners(scene, *goArr, guids);
     scene_codec::FinalizeDeserializedScripts(pendingDeserializedScripts);
 
-    // root 収集。guid を正とし、フォールバックだけ名前引きにする。
-    // Find(name) だと同名ルートが並んだとき常に先頭の 1 体しか拾えない。
-    for (const auto& item : *goArr) {
-        const auto* tbl = item.as_table();
-        if (!tbl) {
-            continue;
-        }
-        if (!(*tbl)["parent"].value_or(std::string{}).empty()) {
-            continue;
-        }
-        const std::string guid = (*tbl)["instanceId"].value_or(std::string{});
-        GameObject* go = !guid.empty() ? guids.Find(guid) : nullptr;
-        if (!go) {
-            go = scene.Find((*tbl)["name"].value_or(std::string{}));
-        }
-        if (go) {
-            outRoots.push_back(go->GetID());
-        }
-    }
+    CollectAppendedRoots(scene, *goArr, guids, outRoots);
     return !outRoots.empty();
 }
 

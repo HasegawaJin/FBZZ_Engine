@@ -36,12 +36,9 @@ bool SameSlots(const std::uint8_t* ia, const std::uint8_t* wa, const std::uint8_
     return true;
 }
 
-} // namespace
-
-void Canonicalize(const int* layers, const float* weights, int count,
-                  std::uint8_t* outIndices, std::uint8_t* outWeights, int keepLayer)
+/// 同じ層の重みを合算した (層, 重み) の並びを作り、返り値で個数を返す。範囲外の層と正でない重みは捨てる。
+int MergeEntries(const int* layers, const float* weights, int count, std::array<Entry, kMaxEntries>& merged)
 {
-    std::array<Entry, kMaxEntries> merged{};
     int mergedCount = 0;
     for (int i = 0; i < count; ++i) {
         const int layer = layers[i];
@@ -61,38 +58,32 @@ void Canonicalize(const int* layers, const float* weights, int count,
             merged[mergedCount++] = {layer, weight};
         }
     }
-    std::sort(merged.begin(), merged.begin() + mergedCount, Before);
+    return mergedCount;
+}
 
-    // 5 番目以下に落ちた keepLayer を 4 枠目へ引き上げる。塗っている層が捨てられ続けると
-    //       4 層が埋まった頂点へ新しい層を塗れない。
-    if (keepLayer >= 0 && mergedCount > TERRAIN_SPLAT_SLOTS) {
-        for (int j = TERRAIN_SPLAT_SLOTS; j < mergedCount; ++j) {
-            if (merged[j].layer != keepLayer) {
-                continue;
-            }
-            std::swap(merged[TERRAIN_SPLAT_SLOTS - 1], merged[j]);
-            std::sort(merged.begin(), merged.begin() + TERRAIN_SPLAT_SLOTS, Before);
-            break;
-        }
-    }
-
-    const int kept = (std::min)(mergedCount, TERRAIN_SPLAT_SLOTS);
-    float total = 0.0f;
-    for (int j = 0; j < kept; ++j) {
-        total += merged[j].weight;
-    }
-
-    for (int i = 0; i < TERRAIN_SPLAT_SLOTS; ++i) {
-        outIndices[i] = 0;
-        outWeights[i] = 0;
-    }
-    if (kept == 0 || !(total > 0.0f)) {
-        outWeights[0] = 255;
+/// 5 番目以下に落ちた keepLayer を 4 枠目へ引き上げる。塗っている層が捨てられ続けると
+///       4 層が埋まった頂点へ新しい層を塗れない。
+void PromoteKeepLayer(std::array<Entry, kMaxEntries>& merged, int mergedCount, int keepLayer)
+{
+    if (keepLayer < 0 || mergedCount <= TERRAIN_SPLAT_SLOTS) {
         return;
     }
+    for (int j = TERRAIN_SPLAT_SLOTS; j < mergedCount; ++j) {
+        if (merged[j].layer != keepLayer) {
+            continue;
+        }
+        std::swap(merged[TERRAIN_SPLAT_SLOTS - 1], merged[j]);
+        std::sort(merged.begin(), merged.begin() + TERRAIN_SPLAT_SLOTS, Before);
+        break;
+    }
+}
 
-    // 最大剰余法で合計をちょうど 255 にする。切り捨てだけだと合計が 252 などに落ち、
-    //       シェーダー側の «合計 1» の前提が崩れて地面がわずかに暗くなる。
+/// 上位 kept 層の重みを、最大剰余法で合計がちょうど 255 になるよう量子化して出力へ書く。
+/// 切り捨てだけだと合計が 252 などに落ち、
+///       シェーダー側の «合計 1» の前提が崩れて地面がわずかに暗くなる。
+void QuantizeToOutput(const std::array<Entry, kMaxEntries>& merged, int kept, float total,
+                      std::uint8_t* outIndices, std::uint8_t* outWeights)
+{
     std::array<int, TERRAIN_SPLAT_SLOTS> quantized{};
     std::array<float, TERRAIN_SPLAT_SLOTS> remainder{};
     int assigned = 0;
@@ -124,6 +115,33 @@ void Canonicalize(const int* layers, const float* weights, int count,
         outIndices[j] = static_cast<std::uint8_t>(result[j].layer);
         outWeights[j] = static_cast<std::uint8_t>(result[j].weight);
     }
+}
+
+} // namespace
+
+void Canonicalize(const int* layers, const float* weights, int count,
+                  std::uint8_t* outIndices, std::uint8_t* outWeights, int keepLayer)
+{
+    std::array<Entry, kMaxEntries> merged{};
+    const int mergedCount = MergeEntries(layers, weights, count, merged);
+    std::sort(merged.begin(), merged.begin() + mergedCount, Before);
+    PromoteKeepLayer(merged, mergedCount, keepLayer);
+
+    const int kept = (std::min)(mergedCount, TERRAIN_SPLAT_SLOTS);
+    float total = 0.0f;
+    for (int j = 0; j < kept; ++j) {
+        total += merged[j].weight;
+    }
+
+    for (int i = 0; i < TERRAIN_SPLAT_SLOTS; ++i) {
+        outIndices[i] = 0;
+        outWeights[i] = 0;
+    }
+    if (kept == 0 || !(total > 0.0f)) {
+        outWeights[0] = 255;
+        return;
+    }
+    QuantizeToOutput(merged, kept, total, outIndices, outWeights);
 }
 
 void Canonicalize(std::uint8_t* indices, std::uint8_t* weights)

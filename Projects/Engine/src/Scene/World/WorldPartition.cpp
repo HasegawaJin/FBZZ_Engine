@@ -480,12 +480,7 @@ struct WorldPartitionRuntime::Impl {
                     result.objectIds.assign(all.begin(), all.end());
                 }
             }
-            std::scoped_lock lock(queue->mutex);
-            if (ticket->canceled.load(std::memory_order_relaxed)) {
-                std::string{}.swap(result.text);
-                std::vector<std::string>{}.swap(result.objectIds);
-            }
-            queue->pending.push_back(std::move(result));
+            PushCompletion(*queue, *ticket, std::move(result));
         });
     }
     /// @note 参照はワーカーで取り出す。パスの解決は所有スレッドが現在のアセットデータベースに対して行う。
@@ -541,12 +536,7 @@ struct WorldPartitionRuntime::Impl {
                 && ValidateDocument(result.text, result.objectIds, result.diagnostic)) {
                 CollectCellInputs(result);
             }
-            std::scoped_lock lock(queue->mutex);
-            if (ticket->canceled.load(std::memory_order_relaxed)) {
-                std::string{}.swap(result.text);
-                std::vector<std::string>{}.swap(result.objectIds);
-            }
-            queue->pending.push_back(std::move(result));
+            PushCompletion(*queue, *ticket, std::move(result));
         });
     }
     void Fail(Cell& cell, std::string error)
@@ -554,6 +544,131 @@ struct WorldPartitionRuntime::Impl {
         Cancel(cell);
         cell.state = WorldCellLoadState::FAILED;
         cell.diagnostic = std::move(error);
+    }
+    /// 地形読み込みジョブ 1 件の入力。ワーカーへ値で渡す。
+    struct TerrainJob {
+        std::shared_ptr<Ticket> ticket; ///< 取り消しの券。
+        std::shared_ptr<Completions> queue; ///< 結果を積む完了キュー。
+        uint64_t attempt = 0; ///< セルの試行番号。
+        uint64_t epoch = 0; ///< 構成の世代。
+        uint64_t maximum = 0; ///< セル 1 つの最大バイト数。
+        size_t cell = 0; ///< セルの番号。
+        std::vector<std::pair<size_t, std::string>> paths; ///< GameObject の番号と地形ファイルのパス。
+        std::string text; ///< セルの文書。
+        std::vector<std::string> instances; ///< 配置アセットの参照。
+    };
+    /// ワーカーが作った結果を完了キューへ積む。取り消し済みなら重い中身を捨てる。
+    static void PushCompletion(Completions& queue, const Ticket& ticket, Completion&& result)
+    {
+        std::scoped_lock lock(queue.mutex);
+        if (ticket.canceled.load(std::memory_order_relaxed)) {
+            std::string{}.swap(result.text);
+            std::vector<std::string>{}.swap(result.objectIds);
+        }
+        queue.pending.push_back(std::move(result));
+    }
+    /// 地形の参照 1 件を実在のパスへ解決する。GUID・Assets からの相対・セルからの相対を受け付け、失敗したらセルを失敗にして false を返す。
+    bool ResolveTerrainReference(Cell& cell, const std::string& reference, std::string& path)
+    {
+        if (asset::AssetDatabase::IsGuidRef(reference)) {
+            path = asset::AssetManager::ResolveAssetPath(reference);
+        }
+        else if (reference.starts_with("Assets/")) {
+            if (!ResolvePayload(projectRoot, reference, path, cell.diagnostic)) {
+                Fail(cell, cell.diagnostic);
+                return false;
+            }
+        } else {
+            std::error_code error;
+            const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(projectRoot)), error);
+            const auto source = util::path_util::FromUtf8(cell.pendingPath).parent_path();
+            const auto resolved = std::filesystem::weakly_canonical(source / util::path_util::FromUtf8(reference), error);
+            if (error || !Inside(assets, resolved)) {
+                Fail(cell, "Terrain reference escapes project Assets");
+                return false;
+            }
+            path = util::path_util::ToUtf8(resolved);
+        }
+        if (path.empty()) {
+            Fail(cell, "Terrain reference cannot be resolved: " + reference);
+            return false;
+        }
+        return true;
+    }
+    /// セルが持つ地形の参照をすべてパスへ解決する。Assets の外へ出る参照や解決できない参照があれば、セルを失敗にして false を返す。
+    bool ResolveTerrainPaths(Cell& cell, const Completion& input, std::vector<std::pair<size_t, std::string>>& paths)
+    {
+        paths.reserve(input.terrainReferences.size());
+        for (const auto& [index, reference] : input.terrainReferences) {
+            std::string path;
+            if (!ResolveTerrainReference(cell, reference, path)) {
+                return false;
+            }
+            paths.emplace_back(index, std::move(path));
+        }
+        return true;
+    }
+    /// ワーカー側で、参照先の地形ファイルを読み、総バイト数の上限を確かめて、セルの文書へ inlineData として埋め込む。
+    static void InlineTerrainFiles(const TerrainJob& job, toml::array* objects, uint64_t total, Completion& result)
+    {
+        for (const auto& [index, path] : job.paths) {
+            if (!result.diagnostic.empty() || job.ticket->canceled.load(std::memory_order_relaxed)) {
+                break;
+            }
+            std::string terrainText;
+            if (total >= job.maximum) {
+                result.diagnostic = "Combined terrain cell exceeds maxCellBytes";
+                break;
+            }
+            if (!ReadBounded(path, job.maximum - total, job.ticket->canceled, terrainText, result.diagnostic)) {
+                break;
+            }
+            total += terrainText.size();
+            auto terrainDocument = toml::parse(terrainText);
+            if (!terrainDocument || !terrainDocument.table()["terrain"].is_table()) {
+                result.diagnostic = "Referenced terrain is not a complete terrain document: " + path;
+                break;
+            }
+            auto* owner = (*objects)[index].as_table();
+            auto* terrain = owner ? (*owner)["TerrainComponent"].as_table() : nullptr;
+            if (!terrain) {
+                result.diagnostic = "Terrain owner changed during preparation";
+                break;
+            }
+            terrain->insert_or_assign("inlineData", std::move(terrainDocument.table()));
+        }
+    }
+    /// 地形を埋め込んだ文書を文字列へ直し、上限と文書の整合を確かめて結果へ入れる。
+    static void SerializePreparedCell(toml::parse_result& document, uint64_t maximum, Completion& result)
+    {
+        std::ostringstream serialized;
+        serialized << document.table();
+        result.text = serialized.str();
+        if (result.text.size() > maximum) {
+            result.diagnostic = "Prepared terrain cell exceeds maxCellBytes";
+        }
+        else {
+            (void)ValidateDocument(result.text, result.objectIds, result.diagnostic);
+        }
+    }
+    /// ワーカー側の本体。セルの文書を解析し、地形を埋め込み、取り消されていなければ文書を直して結果を作る。
+    static Completion BuildTerrainCompletion(TerrainJob& job)
+    {
+        Completion result;
+        result.cell = job.cell;
+        result.attempt = job.attempt;
+        result.epoch = job.epoch;
+        result.instanceReferences = std::move(job.instances);
+        auto document = toml::parse(job.text);
+        auto* objects = document ? document.table()["gameobjects"].as_array() : nullptr;
+        if (!objects) {
+            result.diagnostic = "Cell document changed during terrain preparation";
+        }
+        InlineTerrainFiles(job, objects, job.text.size(), result);
+        if (result.diagnostic.empty() && !job.ticket->canceled.load(std::memory_order_relaxed)) {
+            SerializePreparedCell(document, job.maximum, result);
+        }
+        return result;
     }
     bool SubmitTerrainReads(Completion& input)
     {
@@ -563,102 +678,25 @@ struct WorldPartitionRuntime::Impl {
         }
         const size_t cellIndex = input.cell;
         auto& cell = cells[cellIndex];
-        // 地形の参照を、GUID・Assets からの相対・セルからの相対のいずれでも実在のパスへ解決する。Assets の外へ出る参照は拒否する。
-        std::vector<std::pair<size_t, std::string>> paths;
-        paths.reserve(input.terrainReferences.size());
-        for (const auto& [index, reference] : input.terrainReferences) {
-            std::string path;
-            if (asset::AssetDatabase::IsGuidRef(reference)) {
-                path = asset::AssetManager::ResolveAssetPath(reference);
-            }
-            else if (reference.starts_with("Assets/")) {
-                if (!ResolvePayload(projectRoot, reference, path, cell.diagnostic)) {
-                    Fail(cell, cell.diagnostic);
-                    return true;
-                }
-            } else {
-                std::error_code error;
-                const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(projectRoot)), error);
-                const auto source = util::path_util::FromUtf8(cell.pendingPath).parent_path();
-                const auto resolved = std::filesystem::weakly_canonical(source / util::path_util::FromUtf8(reference), error);
-                if (error || !Inside(assets, resolved)) {
-                    Fail(cell, "Terrain reference escapes project Assets");
-                    return true;
-                }
-                path = util::path_util::ToUtf8(resolved);
-            }
-            if (path.empty()) {
-                Fail(cell, "Terrain reference cannot be resolved: " + reference);
-                return true;
-            }
-            paths.emplace_back(index, std::move(path));
+        // 地形の参照を実在のパスへ解決する。失敗したらセルは失敗になっており、このセルの処理は済んでいる。
+        TerrainJob job;
+        if (!ResolveTerrainPaths(cell, input, job.paths)) {
+            return true;
         }
         // 読み込みジョブの券を作り、セルを READING へ移して、読み込みを非同期のジョブへ投げる。
-        auto ticket = std::make_shared<Ticket>();
-        cell.ticket = ticket;
+        job.ticket = std::make_shared<Ticket>();
+        cell.ticket = job.ticket;
         cell.state = WorldCellLoadState::READING;
-        const auto attempt = cell.attempt, revision = epoch, maximum = settings.maxCellBytes;
-        auto queue = completions;
+        job.attempt = cell.attempt;
+        job.epoch = epoch;
+        job.maximum = settings.maxCellBytes;
+        job.queue = completions;
+        job.cell = cellIndex;
+        job.text = std::move(input.text);
+        job.instances = std::move(input.instanceReferences);
         ++jobs;
-        executor([ticket, queue, attempt, revision, maximum, cellIndex, paths = std::move(paths),
-                     text = std::move(input.text), instances = std::move(input.instanceReferences)]() mutable {
-            // ワーカー側で、セルの文書を解析して、GameObject の配列を取り出す。
-            Completion result;
-            result.cell = cellIndex;
-            result.attempt = attempt;
-            result.epoch = revision;
-            result.instanceReferences = std::move(instances);
-            auto document = toml::parse(text);
-            auto* objects = document ? document.table()["gameobjects"].as_array() : nullptr;
-            uint64_t total = text.size();
-            if (!objects) {
-                result.diagnostic = "Cell document changed during terrain preparation";
-            }
-            // セルが参照する別ファイルを読み、総バイト数の上限を確かめる。
-            for (const auto& [index, path] : paths) {
-                if (!result.diagnostic.empty() || ticket->canceled.load(std::memory_order_relaxed)) {
-                    break;
-                }
-                std::string terrainText;
-                if (total >= maximum) {
-                    result.diagnostic = "Combined terrain cell exceeds maxCellBytes";
-                    break;
-                }
-                if (!ReadBounded(path, maximum - total, ticket->canceled, terrainText, result.diagnostic)) {
-                    break;
-                }
-                total += terrainText.size();
-                auto terrainDocument = toml::parse(terrainText);
-                if (!terrainDocument || !terrainDocument.table()["terrain"].is_table()) {
-                    result.diagnostic = "Referenced terrain is not a complete terrain document: " + path;
-                    break;
-                }
-                auto* owner = (*objects)[index].as_table();
-                auto* terrain = owner ? (*owner)["TerrainComponent"].as_table() : nullptr;
-                if (!terrain) {
-                    result.diagnostic = "Terrain owner changed during preparation";
-                    break;
-                }
-                terrain->insert_or_assign("inlineData", std::move(terrainDocument.table()));
-            }
-            // 取り消されていなければ、結果を完了キューへ積む。
-            if (result.diagnostic.empty() && !ticket->canceled.load(std::memory_order_relaxed)) {
-                std::ostringstream serialized;
-                serialized << document.table();
-                result.text = serialized.str();
-                if (result.text.size() > maximum) {
-                    result.diagnostic = "Prepared terrain cell exceeds maxCellBytes";
-                }
-                else {
-                    (void)ValidateDocument(result.text, result.objectIds, result.diagnostic);
-                }
-            }
-            std::scoped_lock lock(queue->mutex);
-            if (ticket->canceled.load(std::memory_order_relaxed)) {
-                std::string{}.swap(result.text);
-                std::vector<std::string>{}.swap(result.objectIds);
-            }
-            queue->pending.push_back(std::move(result));
+        executor([job = std::move(job)]() mutable {
+            PushCompletion(*job.queue, *job.ticket, BuildTerrainCompletion(job));
         });
         return true;
     }
@@ -715,6 +753,97 @@ struct WorldPartitionRuntime::Impl {
         cell.state = WorldCellLoadState::WAITING_ASSETS;
         return true;
     }
+    /// ソースの事前確認が通ったあと、退役させるソース以外の永続オブジェクトとセルの ID が衝突するかを確かめる。衝突したら診断を残して true を返す。
+    bool HasPersistentIdCollision(const std::vector<std::string>& objectIds)
+    {
+        std::unordered_set<std::string> allowed(manifest.sourceInstanceIds.begin(), manifest.sourceInstanceIds.end());
+        std::unordered_set<std::string_view> persistentIds;
+        for (const auto& object : scene->GameObjects()) {
+            if (!allowed.contains(object.instanceId)) {
+                persistentIds.insert(object.instanceId);
+            }
+        }
+        for (const auto& id : objectIds) {
+            if (persistentIds.contains(id)) {
+                diagnostic = "Cell ID collides with a persistent object: " + id;
+                return true;
+            }
+        }
+        return false;
+    }
+    /// 退役させるソースのうち、親が退役対象でないものをルートとして集めて破棄し、ソースの準備完了を記録する。
+    void RetireAuthoredSources()
+    {
+        std::vector<EntityID> roots;
+        for (const auto& [id, entity] : sourcesToRetire) {
+            auto* object = scene->GetGameObject(entity);
+            const auto* parent = object ? object->GetParent() : nullptr;
+            if (!parent || !sourcesToRetire.contains(parent->instanceId)) {
+                roots.push_back(entity);
+            }
+            retiredSources.insert(id);
+        }
+        scene->DestroyGameObjects(roots);
+        if (!Live()) {
+            ++stale;
+            return;
+        }
+        sourcesToRetire.clear();
+        sourcesReady = true;
+        diagnostic.clear();
+    }
+    /// ソースの事前確認が終わったときの処理。古い結果は捨て、閉包と ID の衝突を確かめて、問題が無ければソースを破棄する。
+    void CompleteSourcePreflight(Completion& result)
+    {
+        sourcePending = false;
+        // 古い、または取り消された事前確認の結果は捨てる。
+        if (!sourceTicket || sourceTicket->canceled.load(std::memory_order_relaxed)) {
+            ++stale;
+            return;
+        }
+        sourceTicket.reset();
+        // 診断があれば記録して止まる。なければ、ソースの閉包を確かめる。
+        if (!result.diagnostic.empty()) {
+            diagnostic = std::move(result.diagnostic);
+            return;
+        }
+        if (!SourceClosure(diagnostic)) {
+            return;
+        }
+        if (HasPersistentIdCollision(result.objectIds)) {
+            return;
+        }
+        RetireAuthoredSources();
+    }
+    /// セルの読み込みが終わったときの処理。試行番号が古い結果を捨て、失敗を記録し、地形の読み込みか依存アセットの取得へ進む。
+    void CompleteCellRead(Completion& result)
+    {
+        if (result.cell >= cells.size()) {
+            ++stale;
+            return;
+        }
+        auto& cell = cells[result.cell];
+        if (result.attempt != cell.attempt || !cell.ticket || cell.ticket->canceled.load(std::memory_order_relaxed)) {
+            ++stale;
+            return;
+        }
+        cell.ticket.reset();
+        if (!result.diagnostic.empty() || result.text.empty()) {
+            Fail(cell, result.diagnostic.empty() ? "Cell read was canceled" : std::move(result.diagnostic));
+            return;
+        }
+        if (SubmitTerrainReads(result)) {
+            return;
+        }
+        // 常駐バイト数の予算を確かめてから、テキストを保持して依存アセットの取得へ進む。
+        const auto resident = ResidentBytes();
+        if (result.text.size() > settings.maxResidentBytes || resident - cell.bytes > settings.maxResidentBytes - result.text.size()) {
+            Fail(cell, "Cell payload exceeds resident byte budget");
+            return;
+        }
+        cell.pendingText = std::move(result.text);
+        (void)Acquire(cell, result.instanceReferences);
+    }
     void Drain()
     {
         // ロックの内側で完了通知だけを取り出し、処理はロックの外で 1 件ずつ行う。
@@ -732,92 +861,17 @@ struct WorldPartitionRuntime::Impl {
                 ++stale;
                 continue;
             }
-            // ソースの事前確認が終わったとき: 退役させるソースの閉包と ID の衝突を確かめ、問題が無ければ破棄する。
             if (result.sourcePreflight) {
-                sourcePending = false;
-                // 古い、または取り消された事前確認の結果は捨てる。
-                if (!sourceTicket || sourceTicket->canceled.load(std::memory_order_relaxed)) {
-                    ++stale;
-                    continue;
-                }
-                sourceTicket.reset();
-                // 診断があれば記録して止まる。なければ、ソースの閉包を確かめる。
-                if (!result.diagnostic.empty()) {
-                    diagnostic = std::move(result.diagnostic);
-                    continue;
-                }
-                if (!SourceClosure(diagnostic)) {
-                    continue;
-                }
-                // 退役させるソース以外の永続オブジェクトと、セルの ID が衝突しないか確かめる。
-                std::unordered_set<std::string> allowed(manifest.sourceInstanceIds.begin(), manifest.sourceInstanceIds.end());
-                bool collision = false;
-                std::unordered_set<std::string_view> persistentIds;
-                for (const auto& object : scene->GameObjects())
-                    if (!allowed.contains(object.instanceId)) {
-                        persistentIds.insert(object.instanceId);
-                    }
-                for (const auto& id : result.objectIds) {
-                    if (persistentIds.contains(id)) {
-                        diagnostic = "Cell ID collides with a persistent object: " + id;
-                        collision = true;
-                        break;
-                    }
-                }
-                if (collision) {
-                    continue;
-                }
-                // 退役させるソースのうち、親が退役対象でないものをルートとして集めて破棄する。
-                std::vector<EntityID> roots;
-                for (const auto& [id, entity] : sourcesToRetire) {
-                    auto* object = scene->GetGameObject(entity);
-                    const auto* parent = object ? object->GetParent() : nullptr;
-                    if (!parent || !sourcesToRetire.contains(parent->instanceId)) {
-                        roots.push_back(entity);
-                    }
-                    retiredSources.insert(id);
-                }
-                scene->DestroyGameObjects(roots);
-                if (!Live()) {
-                    ++stale;
-                    continue;
-                }
-                sourcesToRetire.clear();
-                sourcesReady = true;
-                diagnostic.clear();
-                continue;
+                CompleteSourcePreflight(result);
             }
-            // セルの読み込みが終わったとき: 試行番号が古い結果を捨て、失敗を記録する。
-            if (result.cell >= cells.size()) {
-                ++stale;
-                continue;
+            else {
+                CompleteCellRead(result);
             }
-            auto& cell = cells[result.cell];
-            if (result.attempt != cell.attempt || !cell.ticket || cell.ticket->canceled.load(std::memory_order_relaxed)) {
-                ++stale;
-                continue;
-            }
-            cell.ticket.reset();
-            if (!result.diagnostic.empty() || result.text.empty()) {
-                Fail(cell, result.diagnostic.empty() ? "Cell read was canceled" : std::move(result.diagnostic));
-                continue;
-            }
-            if (SubmitTerrainReads(result)) {
-                continue;
-            }
-            // 常駐バイト数の予算を確かめてから、テキストを保持して依存アセットの取得へ進む。
-            const auto resident = ResidentBytes();
-            if (result.text.size() > settings.maxResidentBytes || resident - cell.bytes > settings.maxResidentBytes - result.text.size()) {
-                Fail(cell, "Cell payload exceeds resident byte budget");
-                continue;
-            }
-            cell.pendingText = std::move(result.text);
-            (void)Acquire(cell, result.instanceReferences);
         }
     }
-    bool Publish(Cell& cell, renderer::ResourceManager* resources)
+    /// 公開の可否を確かめる。対象が生きていて、依存アセットの取得が成功し、常駐バイト数の予算に収まるなら true を返し、公開するバイト数を bytes へ入れる。
+    bool CheckPublishable(Cell& cell, uint64_t& bytes)
     {
-        // 公開の可否を確かめる: 対象が生きていて、依存アセットの取得が成功し、常駐バイト数の予算に収まること。
         if (!Live()) {
             return false;
         }
@@ -833,7 +887,7 @@ struct WorldPartitionRuntime::Impl {
             Fail(cell, "A required cell dependency failed to load");
             return false;
         }
-        uint64_t bytes = cell.pendingText.size();
+        bytes = cell.pendingText.size();
         for (const auto& reference : cell.pendingInstanceReferences) {
             const auto placements = asset::MeshInstancesResidentBytes(reference);
             if (placements > settings.maxResidentBytes || bytes > settings.maxResidentBytes - placements) {
@@ -847,63 +901,62 @@ struct WorldPartitionRuntime::Impl {
             Fail(cell, "Cell publication exceeds resident byte budget");
             return false;
         }
-
-        // 置換先の検証と追加が完了するまで元の表現を保持する。再利用する保存済み ID を隠すのはこの処理中だけ。
-        // 置き換える旧セルのオブジェクトを、仮の ID へ退避して、新しい内容の ID と衝突しないようにする。
+        return true;
+    }
+    /// 置き換える旧セルのオブジェクトを、仮の ID へ退避して、新しい内容の ID と衝突しないようにする。退避前の ID を返す。
+    std::vector<std::pair<EntityID, std::string>> HideCellInstanceIds(const Cell& cell)
+    {
         std::vector<std::pair<EntityID, std::string>> hidden;
-        for (const auto id : cell.entities) if (auto* object = scene->GetGameObject(id)) {
-            hidden.emplace_back(id, object->instanceId);
-            object->instanceId = "__world_partition_retiring_" + std::to_string(epoch) + "_" + std::to_string(cell.attempt) + "_" + std::to_string(id.index);
-        }
-        // 新しい内容を読み込んで追加する。失敗したら、退避した ID を戻して終わる。
-        std::vector<EntityID> roots, entities;
-        std::string error;
-        const bool appended = AppendSceneForest(*scene, cell.pendingText, cell.pendingPath, nullptr, roots, entities, error);
-        if (!appended || !Live()) {
-            if (Live()) {
-                for (const auto& [id, guid] : hidden) {
-                    if (auto* object = scene->GetGameObject(id)) {
-                        object->instanceId = guid;
-                    }
-                }
+        for (const auto id : cell.entities) {
+            if (auto* object = scene->GetGameObject(id)) {
+                hidden.emplace_back(id, object->instanceId);
+                object->instanceId = "__world_partition_retiring_" + std::to_string(epoch) + "_" + std::to_string(cell.attempt) + "_" + std::to_string(id.index);
             }
-            Fail(cell, error.empty() ? "Scene changed while publishing a cell" : std::move(error));
-            return false;
         }
-        // 旧セルのオブジェクトを破棄する。失敗したら、新しい内容を取り消して元へ戻す。
-        if (!scene->DestroyOwnedGameObjects(cell.entities)) {
-            if (!Live()) {
-                Fail(cell, "Scene retired during cell replacement");
-                return false;
+        return hidden;
+    }
+    /// 退避したオブジェクトの ID を元へ戻す。
+    void RestoreInstanceIds(const std::vector<std::pair<EntityID, std::string>>& hidden)
+    {
+        for (const auto& [id, guid] : hidden) {
+            if (auto* object = scene->GetGameObject(id)) {
+                object->instanceId = guid;
             }
-            if (scene->DestroyOwnedGameObjects(entities)) {
-                for (const auto& [id, guid] : hidden) if (auto* object = scene->GetGameObject(id)) object->instanceId = guid;
-                Fail(cell, "Cell replacement refused because a callback attached a nonowned descendant");
-            } else {
-                for (const auto id : entities) if (auto* object = scene->GetGameObject(id)) {
-                    object->instanceId = "__world_partition_quarantine_" + std::to_string(id.index) + "_" + std::to_string(id.generation);
-                    object->SetActive(false);
-                }
-                for (const auto& [id, guid] : hidden) if (auto* object = scene->GetGameObject(id)) object->instanceId = guid;
-                cell.entities.insert(cell.entities.end(), entities.begin(), entities.end());
-                cell.roots.insert(cell.roots.end(), roots.begin(), roots.end());
-                cell.quarantined = true;
-                cell.state = WorldCellLoadState::FAILED;
-                cell.diagnostic = "Publication rollback retained an edited forest; detach foreign descendants before retrying";
-                std::string{}.swap(cell.pendingText);
-            }
-            return false;
         }
-        // シーンが退役済みなら、何もせず終わる。
+    }
+    /// 旧セルの破棄に失敗したときの巻き戻し。新しい内容を取り消せれば元へ戻し、取り消せなければ新しい内容を隔離して失敗にする。
+    void RollbackReplacement(Cell& cell, SceneForestResult& forest, const std::vector<std::pair<EntityID, std::string>>& hidden)
+    {
         if (!Live()) {
-            return false;
+            Fail(cell, "Scene retired during cell replacement");
+            return;
         }
-        BindResidentMeshes(*scene, entities, *streamer, resources);
-        // セルの状態を新しい内容へ切り替え、古い取得を解放する。
+        if (scene->DestroyOwnedGameObjects(forest.entities)) {
+            RestoreInstanceIds(hidden);
+            Fail(cell, "Cell replacement refused because a callback attached a nonowned descendant");
+            return;
+        }
+        for (const auto id : forest.entities) {
+            if (auto* object = scene->GetGameObject(id)) {
+                object->instanceId = "__world_partition_quarantine_" + std::to_string(id.index) + "_" + std::to_string(id.generation);
+                object->SetActive(false);
+            }
+        }
+        RestoreInstanceIds(hidden);
+        cell.entities.insert(cell.entities.end(), forest.entities.begin(), forest.entities.end());
+        cell.roots.insert(cell.roots.end(), forest.roots.begin(), forest.roots.end());
+        cell.quarantined = true;
+        cell.state = WorldCellLoadState::FAILED;
+        cell.diagnostic = "Publication rollback retained an edited forest; detach foreign descendants before retrying";
+        std::string{}.swap(cell.pendingText);
+    }
+    /// 公開に成功したセルの状態を新しい内容へ切り替え、古い取得と配置を解放する。
+    void CommitPublishedCell(Cell& cell, SceneForestResult& forest, uint64_t bytes)
+    {
         auto oldLeases = std::move(cell.leases);
         auto oldInstances = std::move(cell.instanceReferences);
-        cell.roots = std::move(roots);
-        cell.entities = std::move(entities);
+        cell.roots = std::move(forest.roots);
+        cell.entities = std::move(forest.entities);
         cell.bytes = bytes;
         cell.resident = cell.pendingRepresentation;
         cell.state = WorldCellLoadState::RESIDENT;
@@ -919,6 +972,391 @@ struct WorldPartitionRuntime::Impl {
         }
         if (Live()) {
             FlushWorldTransforms(*scene);
+        }
+    }
+    bool Publish(Cell& cell, renderer::ResourceManager* resources)
+    {
+        uint64_t bytes = 0;
+        if (!CheckPublishable(cell, bytes)) {
+            return false;
+        }
+        // 置換先の検証と追加が完了するまで元の表現を保持する。再利用する保存済み ID を隠すのはこの処理中だけ。
+        const auto hidden = HideCellInstanceIds(cell);
+        // 新しい内容を読み込んで追加する。失敗したら、退避した ID を戻して終わる。
+        SceneForestResult forest;
+        std::string error;
+        const bool appended = AppendSceneForest(*scene, cell.pendingText, cell.pendingPath, nullptr, forest, error);
+        if (!appended || !Live()) {
+            if (Live()) {
+                RestoreInstanceIds(hidden);
+            }
+            Fail(cell, error.empty() ? "Scene changed while publishing a cell" : std::move(error));
+            return false;
+        }
+        // 旧セルのオブジェクトを破棄する。失敗したら、新しい内容を取り消して元へ戻す。
+        if (!scene->DestroyOwnedGameObjects(cell.entities)) {
+            RollbackReplacement(cell, forest, hidden);
+            return false;
+        }
+        // シーンが退役済みなら、何もせず終わる。
+        if (!Live()) {
+            return false;
+        }
+        BindResidentMeshes(*scene, forest.entities, *streamer, resources);
+        CommitPublishedCell(cell, forest, bytes);
+        return true;
+    }
+    /// Configure が状態を壊す前にまとめる、検査済みの入力。
+    struct ConfigurePlan {
+        WorldPartitionManifest manifest; ///< 採用するマニフェスト。
+        WorldPartitionSettings settings; ///< 採用する設定。
+        std::string projectRoot; ///< 正規化した絶対のプロジェクトルート。
+        std::unordered_map<std::string, EntityID> sources; ///< 退役させるソースオブジェクト。
+        bool sameRetiredScene = false; ///< 同じ Scene 世代で退役済みのソースを引き継ぐか。
+    };
+    /// 1 フレームに公開できる数と、同時に準備できる数の消費状況。
+    struct StreamingBudget {
+        uint32_t published = 0; ///< このフレームで公開したセルの数。
+        uint32_t preparing = 0; ///< 読み込み中または取得待ちのセルの数。
+    };
+    /// 更新中・リセット中の再入、別の所有者による Scene の使用、マニフェストと設定の不正を拒否する。
+    bool CheckConfigurable(const WorldPartitionRuntime* self, const Scene& scene, const WorldPartitionManifest& manifestIn,
+        const WorldPartitionSettings& settingsIn, std::string& error) const
+    {
+        if (inUpdate || inReset) {
+            error = "A partition cannot be reconfigured during its publication or retirement callbacks";
+            return false;
+        }
+        if (const auto found = Owners().find(&scene); found != Owners().end() && found->second != self) {
+            error = "Another runtime already owns this Scene partition";
+            return false;
+        }
+        if (!ValidateWorldPartitionManifest(manifestIn, error) || !ValidateWorldPartitionSettings(settingsIn, error)) {
+            return false;
+        }
+        if (!manifestIn.sourceInstanceIds.empty() && !settingsIn.retireSourceObjects) {
+            error = "Authored source retirement is allowed only in an isolated Play scene";
+            return false;
+        }
+        return true;
+    }
+    /// プロジェクトルートを絶対パスへ正規化し、各セルのファイルがその配下に収まることを確かめる。
+    static bool ResolveProjectRoot(const std::string& projectRoot, const WorldPartitionManifest& manifestIn, std::string& rootText, std::string& error)
+    {
+        std::error_code code;
+        const auto suppliedRoot = util::path_util::FromUtf8(projectRoot);
+        if (!suppliedRoot.is_absolute()) {
+            error = "World partition requires an absolute projectRoot";
+            return false;
+        }
+        const auto root = std::filesystem::weakly_canonical(suppliedRoot, code);
+        if (code || root.empty() || !root.is_absolute()) {
+            error = "World partition requires an absolute projectRoot";
+            return false;
+        }
+        rootText = util::path_util::ToUtf8(root);
+        for (const auto& cell : manifestIn.cells) {
+            std::string resolved;
+            if (!ResolvePayload(rootText, cell.nearPath, resolved, error) || (!cell.hlodPath.empty() && !ResolvePayload(rootText, cell.hlodPath, resolved, error))) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /// 退役させるソースが、退役してよい物で、子孫まで閉じた森になっているかを確かめる。
+    static bool ValidateSourceForest(Scene& target, const std::unordered_map<std::string, EntityID>& sources, std::string& error)
+    {
+        for (const auto& [id, entity] : sources) {
+            auto* object = target.GetGameObject(entity);
+            if (!object) {
+                error = "Missing authored source object: " + id;
+                return false;
+            }
+            if (!CanRetireAuthoredSource(*object)) {
+                error = "Source whitelist includes an always-loaded or scripted object";
+                return false;
+            }
+            for (int i = 0; i < object->GetChildCount(); ++i) {
+                const auto* value = object->GetChild(i);
+                if (value && !sources.contains(value->instanceId)) {
+                    error = "Source whitelist is not a closed descendant forest";
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+    /// 退役させるソースオブジェクトを、シーン内から探して控え、検査する。
+    bool CollectSources(Scene& target, const WorldPartitionManifest& manifestIn, bool sameRetiredScene,
+        std::unordered_map<std::string, EntityID>& sources, std::string& error) const
+    {
+        for (const auto& id : manifestIn.sourceInstanceIds) {
+            if (sameRetiredScene && retiredSources.contains(id)) {
+                continue;
+            }
+            sources.emplace(id, EntityID::INVALID);
+        }
+        if (!sources.empty()) {
+            for (const auto& object : target.GameObjects()) {
+                if (const auto source = sources.find(object.instanceId); source != sources.end() && !source->second.IsValid()) {
+                    source->second = object.GetID();
+                }
+            }
+        }
+        return ValidateSourceForest(target, sources, error);
+    }
+    /// 検査済みの内容で新しい状態を組み立て、必要ならソースの事前確認を依頼する。
+    void Install(WorldPartitionRuntime* owner, Scene& target, ConfigurePlan&& plan)
+    {
+        if (!plan.sameRetiredScene) {
+            retiredSources.clear();
+        }
+        scene = &target;
+        generation = target.GetRenderSceneGeneration();
+        retiredScene = &target;
+        retiredGeneration = generation;
+        Owners()[&target] = owner;
+        manifest = std::move(plan.manifest);
+        settings = plan.settings;
+        projectRoot = plan.projectRoot;
+        diagnostic.clear();
+        hostDiagnostic = false;
+        sourcesToRetire = std::move(plan.sources);
+        sourcesReady = manifest.sourceInstanceIds.empty() || sourcesToRetire.empty();
+        // セルごとの状態を作る。
+        for (const auto& spec : manifest.cells) {
+            index.emplace(spec.id, cells.size());
+            cells.emplace_back();
+            cells.back().spec = spec;
+        }
+        if (!sourcesReady && jobs < settings.maxConcurrentLoads) {
+            SubmitSourcePreflight();
+        }
+    }
+    /// セルの基準位置からの距離。グリッド上の距離と、セルの境界までの水平距離の小さいほうを使う。
+    float CellDistance(const Cell& cell, const math::Vector3& position) const
+    {
+        const float dx = (std::max)({cell.spec.bounds.min.x - position.x, position.x - cell.spec.bounds.max.x, 0.0f});
+        const float dz = (std::max)({cell.spec.bounds.min.z - position.z, position.z - cell.spec.bounds.max.z, 0.0f});
+        return (std::min)(WorldCellDistanceXZ(manifest.grid, cell.spec.id, position), std::hypot(dx, dz));
+    }
+    /// 距離から目標の表現 (NEAR / HLOD / UNLOADED) を決める。現在の状態に応じてヒステリシスを足し引きし、境界付近で読み込みと破棄が繰り返されるのを防ぐ。
+    WorldCellRepresentation ChooseTarget(const Cell& cell, float distance) const
+    {
+        if (cell.overrideRepresentation) {
+            return *cell.overrideRepresentation;
+        }
+        float nearBias = 0.0f;
+        if (cell.resident == WorldCellRepresentation::NEAR) {
+            nearBias = settings.hysteresis;
+        }
+        else if (cell.resident == WorldCellRepresentation::HLOD) {
+            nearBias = -settings.hysteresis;
+        }
+        const float nearThreshold = settings.nearDistance + nearBias;
+        const float farThreshold = settings.hlodDistance + (cell.resident != WorldCellRepresentation::UNLOADED ? settings.hysteresis : 0.0f);
+        if (distance <= nearThreshold) {
+            return WorldCellRepresentation::NEAR;
+        }
+        if (distance <= farThreshold && !cell.spec.hlodPath.empty()) {
+            return WorldCellRepresentation::HLOD;
+        }
+        return WorldCellRepresentation::UNLOADED;
+    }
+    /// 全セルの目標の表現を更新し、読み込みたいセルを (距離, セル番号) の組で返す。
+    /// 目標が変わったセルは、進行中の読み込みを取り消して状態を戻す。隔離中のセルは失敗扱いにする。
+    std::vector<std::pair<float, size_t>> UpdateCellTargets(const math::Vector3& position)
+    {
+        std::vector<std::pair<float, size_t>> wanted;
+        for (size_t i = 0; i < cells.size(); ++i) {
+            auto& cell = cells[i];
+            const float distance = CellDistance(cell, position);
+            const auto target = ChooseTarget(cell, distance);
+            if (target != cell.desired) {
+                Cancel(cell);
+                cell.desired = target;
+                cell.diagnostic.clear();
+                cell.state = cell.resident == WorldCellRepresentation::UNLOADED ? WorldCellLoadState::UNLOADED : WorldCellLoadState::RESIDENT;
+            }
+            if (cell.quarantined) {
+                cell.state = WorldCellLoadState::FAILED;
+                cell.diagnostic = "Detach foreign descendants from the retained forest before retrying";
+            }
+            if (target != WorldCellRepresentation::UNLOADED) {
+                wanted.emplace_back(distance, i);
+            }
+        }
+        return wanted;
+    }
+    /// 常駐できるセル数の上限内で、近いセルから採用する。上限を超えたセルは目標を UNLOADED にする。
+    void AdmitNearestCells(std::vector<std::pair<float, size_t>>& wanted)
+    {
+        const size_t admitted = (std::min)(wanted.size(), static_cast<size_t>(settings.maxResidentCells));
+        // 距離が同じときはマニフェスト順のセルインデックスで比較し、従来の安定順序を保つ。
+        std::partial_sort(wanted.begin(), wanted.begin() + admitted, wanted.end());
+        for (size_t i = admitted; i < wanted.size(); ++i) {
+            cells[wanted[i].second].desired = WorldCellRepresentation::UNLOADED;
+        }
+        wanted.resize(admitted);
+    }
+    /// 不要になったセルを破棄する。Scene が退役したら false を返す。
+    bool UnloadUnwantedCells()
+    {
+        for (auto& cell : cells) {
+            if (cell.desired == WorldCellRepresentation::UNLOADED && (cell.resident != WorldCellRepresentation::UNLOADED || cell.ticket || !cell.pendingText.empty())) {
+                Unload(cell);
+            }
+            if (!Live()) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /// 採用したセル 1 つを、公開 (Publish) と読み込みの依頼 (SubmitCell) へ進める。Scene が退役したら false を返す。
+    bool AdvanceCell(Cell& cell, size_t cellIndex, StreamingBudget& budget, renderer::ResourceManager* resources)
+    {
+        if (cell.desired == WorldCellRepresentation::UNLOADED) {
+            return true;
+        }
+        if (cell.state == WorldCellLoadState::WAITING_ASSETS && budget.published < settings.maxPublishesPerFrame) {
+            if (Publish(cell, resources)) {
+                ++budget.published;
+            }
+            if (!Live()) {
+                return false;
+            }
+            if (cell.state != WorldCellLoadState::WAITING_ASSETS && budget.preparing > 0) {
+                --budget.preparing;
+            }
+        }
+        if (cell.resident != cell.desired && cell.state != WorldCellLoadState::FAILED && cell.state != WorldCellLoadState::READING && cell.state != WorldCellLoadState::WAITING_ASSETS) {
+            cell.state = WorldCellLoadState::QUEUED;
+            if (jobs < settings.maxConcurrentLoads && budget.preparing < settings.maxConcurrentLoads) {
+                SubmitCell(cellIndex);
+                if (cell.state == WorldCellLoadState::READING) {
+                    ++budget.preparing;
+                }
+            }
+        }
+        if (cell.resident != WorldCellRepresentation::UNLOADED) {
+            BindResidentMeshes(*scene, cell.entities, *streamer, resources);
+        }
+        return true;
+    }
+    /// 採用したセルを近い順に進める。1 フレームに公開する数と、同時に準備する数には上限を設ける。
+    void AdvanceWantedCells(const std::vector<std::pair<float, size_t>>& wanted, renderer::ResourceManager* resources)
+    {
+        StreamingBudget budget;
+        budget.preparing = static_cast<uint32_t>(std::count_if(cells.begin(), cells.end(), [](const auto& entry) {
+            return entry.state == WorldCellLoadState::READING || entry.state == WorldCellLoadState::WAITING_ASSETS;
+        }));
+        for (const auto& [distance, cellIndex] : wanted) {
+            (void)distance;
+            if (!AdvanceCell(cells[cellIndex], cellIndex, budget, resources)) {
+                return;
+            }
+        }
+    }
+    /// ホスト (コンポーネントの設定) 由来の診断を残す。次に設定が正しくなれば自動で消える。
+    void ReportHostDiagnostic(std::string text)
+    {
+        diagnostic = std::move(text);
+        hostDiagnostic = true;
+    }
+    /// 有効な制御コンポーネントを探す。複数あると制御元が決まらないため false を返す。無ければ component は null のまま true を返す。
+    static bool FindController(Scene& target, WorldPartitionComponent*& component)
+    {
+        for (const auto id : target.GetEntities<WorldPartitionComponent>()) {
+            auto* owner = target.GetGameObject(id);
+            auto* candidate = target.GetComponent<WorldPartitionComponent>(id);
+            if (!owner || !owner->activeInHierarchy() || !candidate || !candidate->enabled) {
+                continue;
+            }
+            if (component) {
+                return false;
+            }
+            component = candidate;
+        }
+        return true;
+    }
+    /// コンポーネントの設定をランタイムの設定へ写す。メガバイトの指定はバイトへ換算し、0 以下は無制限にする。
+    static WorldPartitionSettings SettingsFromComponent(const WorldPartitionComponent& component, bool playing)
+    {
+        WorldPartitionSettings result;
+        result.nearDistance = component.nearDistance;
+        result.hlodDistance = component.hlodDistance;
+        result.hysteresis = component.hysteresis;
+        result.maxConcurrentLoads = static_cast<uint32_t>(component.maxConcurrentLoads);
+        result.maxPublishesPerFrame = static_cast<uint32_t>(component.maxPublishesPerFrame);
+        result.maxResidentCells = static_cast<uint32_t>(component.maxResidentCells);
+        result.maxCellBytes = component.maxCellMegabytes > 0 ? static_cast<uint64_t>(component.maxCellMegabytes) * 1024ull * 1024ull : 0;
+        result.maxResidentBytes = component.maxResidentMegabytes > 0 ? static_cast<uint64_t>(component.maxResidentMegabytes) * 1024ull * 1024ull : 0;
+        result.retireSourceObjects = playing;
+        return result;
+    }
+    /// マニフェストのグリッドが、コンポーネントのオーサリング用グリッドと一致するか。
+    static bool MatchesAuthoringGrid(const WorldCellGrid& grid, const WorldPartitionComponent& component)
+    {
+        return grid.cellSize == component.cellSize && grid.origin.x == component.gridOrigin.x
+            && grid.origin.y == component.gridOrigin.y && grid.origin.z == component.gridOrigin.z;
+    }
+    /// 実行中のマニフェスト・設定・グリッドが変わったときだけ、マニフェストを読み直して構成し直す。失敗したら診断を残して false を返す。
+    static bool ReconfigureIfChanged(WorldPartitionRuntime& runtime, Scene& target, const WorldPartitionComponent& component, const WorldPartitionSettings& wantedSettings)
+    {
+        const auto& current = *runtime.m_impl;
+        if (current.Live() && current.manifestPath == component.manifestPath && current.settings == wantedSettings && MatchesAuthoringGrid(current.manifest.grid, component)) {
+            return true;
+        }
+        std::string error;
+        const auto path = asset::AssetManager::ResolveAssetPath(component.manifestPath);
+        WorldPartitionManifest loaded;
+        if (path.empty() || !LoadWorldPartitionManifest(path, loaded, error)) {
+            runtime.m_impl->ReportHostDiagnostic(error.empty() ? "Cannot resolve world partition manifest" : error);
+            return false;
+        }
+        if (!MatchesAuthoringGrid(loaded.grid, component)) {
+            runtime.m_impl->ReportHostDiagnostic("World manifest grid differs from the authoring grid; rebake world cells before streaming");
+            return false;
+        }
+        if (!runtime.Configure(target, loaded, asset::AssetDatabase::ProjectRoot(), wantedSettings, error)) {
+            runtime.m_impl->ReportHostDiagnostic(error);
+            return false;
+        }
+        runtime.m_impl->manifestPath = component.manifestPath;
+        return true;
+    }
+    /// 有効な isMain のカメラを持つ GameObject を探す。
+    static GameObject* FindMainCameraObject(Scene& target)
+    {
+        for (const auto id : target.GetEntities<CameraComponent>()) {
+            auto* owner = target.GetGameObject(id);
+            const auto* camera = target.GetComponent<CameraComponent>(id);
+            if (owner && owner->activeInHierarchy() && camera && camera->enabled && camera->isMain) {
+                return owner;
+            }
+        }
+        return nullptr;
+    }
+    /// ストリーミングの基準位置を決める。カメラ使用時は指定カメラ、未指定なら isMain のカメラの位置を使う。指定したカメラが無効なら診断を残して false を返す。
+    bool ResolveStreamingSource(Scene& target, const WorldPartitionComponent& component, math::Vector3& position)
+    {
+        position = component.sourcePosition;
+        if (!component.useMainCamera) {
+            return true;
+        }
+        GameObject* sourceObject = component.sourceCamera.guid.empty() ? nullptr : target.FindByGuid(component.sourceCamera.guid);
+        if (!component.sourceCamera.guid.empty()) {
+            const auto* camera = sourceObject ? sourceObject->GetComponent<CameraComponent>() : nullptr;
+            if (!sourceObject || !sourceObject->activeInHierarchy() || !camera || !camera->enabled) {
+                ReportHostDiagnostic("Configured streaming source must be an active CameraComponent");
+                return false;
+            }
+        }
+        if (!sourceObject) {
+            sourceObject = FindMainCameraObject(target);
+        }
+        if (sourceObject) {
+            position = sourceObject->transform.worldPosition;
         }
         return true;
     }
@@ -943,75 +1381,21 @@ bool WorldPartitionRuntime::Configure(Scene& scene, const WorldPartitionManifest
     const auto retained = RetainService(this);
     (void)retained;
     // 更新中・リセット中の再入と、別の所有者によるシーンの使用を拒否し、マニフェストと設定を検査する。
-    if (m_impl->inUpdate || m_impl->inReset) {
-        diagnostic = "A partition cannot be reconfigured during its publication or retirement callbacks";
+    if (!m_impl->CheckConfigurable(this, scene, manifest, settings, diagnostic)) {
         return false;
     }
-    if (const auto found = Owners().find(&scene); found != Owners().end() && found->second != this) {
-        diagnostic = "Another runtime already owns this Scene partition";
+    // プロジェクトルートを正規化し、退役させるソースオブジェクトをシーン内から探して控える。
+    Impl::ConfigurePlan plan;
+    if (!Impl::ResolveProjectRoot(projectRoot, manifest, plan.projectRoot, diagnostic)) {
         return false;
     }
-    if (!ValidateWorldPartitionManifest(manifest, diagnostic) || !ValidateWorldPartitionSettings(settings, diagnostic)) {
+    plan.sameRetiredScene = m_impl->retiredScene == &scene && m_impl->retiredGeneration == scene.GetRenderSceneGeneration();
+    if (!m_impl->CollectSources(scene, manifest, plan.sameRetiredScene, plan.sources, diagnostic)) {
         return false;
-    }
-    if (!manifest.sourceInstanceIds.empty() && !settings.retireSourceObjects) {
-        diagnostic = "Authored source retirement is allowed only in an isolated Play scene";
-        return false;
-    }
-    // プロジェクトルートを絶対パスへ正規化し、各セルのファイルがその配下に収まることを確かめる。
-    std::error_code error;
-    const auto suppliedRoot = util::path_util::FromUtf8(projectRoot);
-    if (!suppliedRoot.is_absolute()) {
-        diagnostic = "World partition requires an absolute projectRoot";
-        return false;
-    }
-    const auto root = std::filesystem::weakly_canonical(suppliedRoot, error);
-    if (error || root.empty() || !root.is_absolute()) {
-        diagnostic = "World partition requires an absolute projectRoot";
-        return false;
-    }
-    const auto rootText = util::path_util::ToUtf8(root);
-    for (const auto& cell : manifest.cells) {
-        std::string resolved;
-        if (!ResolvePayload(rootText, cell.nearPath, resolved, diagnostic) || (!cell.hlodPath.empty() && !ResolvePayload(rootText, cell.hlodPath, resolved, diagnostic))) {
-            return false;
-        }
-    }
-    // 退役させるソースオブジェクトを、シーン内から探して控える。
-    std::unordered_map<std::string, EntityID> sources;
-    const bool sameRetiredScene = m_impl->retiredScene == &scene && m_impl->retiredGeneration == scene.GetRenderSceneGeneration();
-    for (const auto& id : manifest.sourceInstanceIds) {
-        if (sameRetiredScene && m_impl->retiredSources.contains(id)) {
-            continue;
-        }
-        sources.emplace(id, EntityID::INVALID);
-    }
-    if (!sources.empty()) for (const auto& object : scene.GameObjects()) {
-        if (const auto source = sources.find(object.instanceId); source != sources.end() && !source->second.IsValid()) {
-            source->second = object.GetID();
-        }
-    }
-    for (const auto& [id, entity] : sources) {
-        auto* object = scene.GetGameObject(entity);
-        if (!object) {
-            diagnostic = "Missing authored source object: " + id;
-            return false;
-        }
-        if (!CanRetireAuthoredSource(*object)) {
-            diagnostic = "Source whitelist includes an always-loaded or scripted object";
-            return false;
-        }
-        for (int i = 0; i < object->GetChildCount(); ++i) {
-            const auto* value = object->GetChild(i);
-            if (value && !sources.contains(value->instanceId)) {
-                diagnostic = "Source whitelist is not a closed descendant forest";
-                return false;
-            }
-        }
     }
     // 前の状態をリセットしてから、検査済みの内容で新しい状態を組み立てる。
-    auto nextManifest = manifest;
-    const auto nextSettings = settings;
+    plan.manifest = manifest;
+    plan.settings = settings;
     const auto expectedGeneration = scene.GetRenderSceneGeneration();
     Reset();
     if (m_impl->scene || !m_impl->cells.empty()) {
@@ -1022,31 +1406,7 @@ bool WorldPartitionRuntime::Configure(Scene& scene, const WorldPartitionManifest
         diagnostic = "Scene changed while retiring the previous partition";
         return false;
     }
-    auto& state = *m_impl;
-    if (!sameRetiredScene) {
-        state.retiredSources.clear();
-    }
-    state.scene = &scene;
-    state.generation = scene.GetRenderSceneGeneration();
-    state.retiredScene = &scene;
-    state.retiredGeneration = state.generation;
-    Owners()[&scene] = this;
-    state.manifest = std::move(nextManifest);
-    state.settings = nextSettings;
-    state.projectRoot = rootText;
-    state.diagnostic.clear();
-    state.hostDiagnostic = false;
-    state.sourcesToRetire = std::move(sources);
-    state.sourcesReady = state.manifest.sourceInstanceIds.empty() || state.sourcesToRetire.empty();
-    // セルごとの状態を作る。
-    for (const auto& spec : state.manifest.cells) {
-        state.index.emplace(spec.id, state.cells.size());
-        state.cells.emplace_back();
-        state.cells.back().spec = spec;
-    }
-    if (!state.sourcesReady && state.jobs < state.settings.maxConcurrentLoads) {
-        state.SubmitSourcePreflight();
-    }
+    m_impl->Install(this, scene, std::move(plan));
     diagnostic.clear();
     return true;
 }
@@ -1121,95 +1481,13 @@ void WorldPartitionRuntime::Update(const math::Vector3& source, renderer::Resour
         }
         return;
     }
-    // セルごとに、基準位置からの距離で目標の表現 (NEAR / HLOD / UNLOADED) を決める。
-    // 現在の状態に応じてヒステリシスを足し引きし、境界付近で読み込みと破棄が繰り返されるのを防ぐ。
-    std::vector<std::pair<float, size_t>> wanted;
-    for (size_t i = 0; i < state.cells.size(); ++i) {
-        auto& cell = state.cells[i];
-        const float dx = (std::max)({cell.spec.bounds.min.x - source.x, source.x - cell.spec.bounds.max.x, 0.0f});
-        const float dz = (std::max)({cell.spec.bounds.min.z - source.z, source.z - cell.spec.bounds.max.z, 0.0f});
-        const float distance = (std::min)(WorldCellDistanceXZ(state.manifest.grid, cell.spec.id, source), std::hypot(dx, dz));
-        auto target = WorldCellRepresentation::UNLOADED;
-        if (cell.overrideRepresentation) {
-            target = *cell.overrideRepresentation;
-        }
-        else {
-            const float nearThreshold = state.settings.nearDistance + (cell.resident == WorldCellRepresentation::NEAR ? state.settings.hysteresis : cell.resident == WorldCellRepresentation::HLOD ? -state.settings.hysteresis : 0.0f);
-            const float farThreshold = state.settings.hlodDistance + (cell.resident != WorldCellRepresentation::UNLOADED ? state.settings.hysteresis : 0.0f);
-            if (distance <= nearThreshold) {
-                target = WorldCellRepresentation::NEAR;
-            } else if (distance <= farThreshold && !cell.spec.hlodPath.empty()) {
-                target = WorldCellRepresentation::HLOD;
-            }
-        }
-        // 目標が変わったセルは、進行中の読み込みを取り消して状態を戻す。隔離中のセルは失敗扱いにする。
-        if (target != cell.desired) {
-            state.Cancel(cell);
-            cell.desired = target;
-            cell.diagnostic.clear();
-            cell.state = cell.resident == WorldCellRepresentation::UNLOADED ? WorldCellLoadState::UNLOADED : WorldCellLoadState::RESIDENT;
-        }
-        if (cell.quarantined) {
-            cell.state = WorldCellLoadState::FAILED;
-            cell.diagnostic = "Detach foreign descendants from the retained forest before retrying";
-        }
-        if (target != WorldCellRepresentation::UNLOADED) {
-            wanted.emplace_back(distance, i);
-        }
+    // 基準位置からの距離で目標の表現を決め、上限内で近いセルを採用して、不要なセルを破棄し、採用したセルを進める。
+    auto wanted = state.UpdateCellTargets(source);
+    state.AdmitNearestCells(wanted);
+    if (!state.UnloadUnwantedCells()) {
+        return;
     }
-    // 常駐できるセル数の上限内で、近いセルから採用する。上限を超えたセルは目標を UNLOADED にする。
-    const size_t admitted = (std::min)(wanted.size(), static_cast<size_t>(state.settings.maxResidentCells));
-    // 距離が同じときはマニフェスト順のセルインデックスで比較し、従来の安定順序を保つ。
-    std::partial_sort(wanted.begin(), wanted.begin() + admitted, wanted.end());
-    for (size_t i = admitted; i < wanted.size(); ++i) {
-        state.cells[wanted[i].second].desired = WorldCellRepresentation::UNLOADED;
-    }
-    wanted.resize(admitted);
-    // 不要になったセルを破棄する。
-    for (auto& cell : state.cells) {
-        if (cell.desired == WorldCellRepresentation::UNLOADED && (cell.resident != WorldCellRepresentation::UNLOADED || cell.ticket || !cell.pendingText.empty())) {
-            state.Unload(cell);
-        }
-        if (!state.Live()) {
-            return;
-        }
-    }
-    // 採用したセルを近い順に、公開 (Publish) と読み込みの依頼 (SubmitCell) へ進める。
-    // 1 フレームに公開する数と、同時に準備する数には上限を設ける。
-    uint32_t published = 0;
-    auto preparing = static_cast<uint32_t>(std::count_if(state.cells.begin(), state.cells.end(), [](const auto& entry) {
-        return entry.state == WorldCellLoadState::READING || entry.state == WorldCellLoadState::WAITING_ASSETS;
-    }));
-    for (const auto& [distance, cellIndex] : wanted) {
-        (void)distance;
-        auto& cell = state.cells[cellIndex];
-        if (cell.desired == WorldCellRepresentation::UNLOADED) {
-            continue;
-        }
-        if (cell.state == WorldCellLoadState::WAITING_ASSETS && published < state.settings.maxPublishesPerFrame) {
-            if (state.Publish(cell, resources)) {
-                ++published;
-            }
-            if (!state.Live()) {
-                return;
-            }
-            if (cell.state != WorldCellLoadState::WAITING_ASSETS && preparing > 0) {
-                --preparing;
-            }
-        }
-        if (cell.resident != cell.desired && cell.state != WorldCellLoadState::FAILED && cell.state != WorldCellLoadState::READING && cell.state != WorldCellLoadState::WAITING_ASSETS) {
-            cell.state = WorldCellLoadState::QUEUED;
-            if (state.jobs < state.settings.maxConcurrentLoads && preparing < state.settings.maxConcurrentLoads) {
-                state.SubmitCell(cellIndex);
-                if (cell.state == WorldCellLoadState::READING) {
-                    ++preparing;
-                }
-            }
-        }
-        if (cell.resident != WorldCellRepresentation::UNLOADED) {
-            BindResidentMeshes(*state.scene, cell.entities, *state.streamer, resources);
-        }
-    }
+    state.AdvanceWantedCells(wanted, resources);
 }
 
 bool WorldPartitionRuntime::RequestCell(WorldCellId id, WorldCellRepresentation representation, std::string& diagnostic)
@@ -1480,19 +1758,9 @@ void UpdateWorldPartitionRuntime(Scene& scene, renderer::ResourceManager* resour
 {
     // 有効な制御コンポーネントを 1 つだけ探す。複数あると制御元が決まらないため、診断を残して何もしない。
     WorldPartitionComponent* component = nullptr;
-    for (const auto id : scene.GetEntities<WorldPartitionComponent>()) {
-        auto* owner = scene.GetGameObject(id);
-        auto* candidate = scene.GetComponent<WorldPartitionComponent>(id);
-        if (!owner || !owner->activeInHierarchy() || !candidate || !candidate->enabled) {
-            continue;
-        }
-        if (component) {
-            auto& state = *GetWorldPartitionRuntime(scene).m_impl;
-            state.diagnostic = "Only one active WorldPartitionComponent may control a Scene";
-            state.hostDiagnostic = true;
-            return;
-        }
-        component = candidate;
+    if (!WorldPartitionRuntime::Impl::FindController(scene, component)) {
+        GetWorldPartitionRuntime(scene).m_impl->ReportHostDiagnostic("Only one active WorldPartitionComponent may control a Scene");
+        return;
     }
     // 制御コンポーネントが無い、マニフェスト未指定、またはエディターでストリーミングしない設定なら、実行状態を初期化して終える。
     if (!component || component->manifestPath.empty() || (!playing && !component->streamInEditor)) {
@@ -1503,8 +1771,7 @@ void UpdateWorldPartitionRuntime(Scene& scene, renderer::ResourceManager* resour
         return;
     }
     // 以降で Scene が変わってもコンポーネントの値が変わらないよう、コピーを使う。
-    auto componentSnapshot = *component;
-    component = &componentSnapshot;
+    const auto componentSnapshot = *component;
     auto& runtime = GetWorldPartitionRuntime(scene);
     const auto retained = RetainService(&runtime);
     (void)retained;
@@ -1512,69 +1779,14 @@ void UpdateWorldPartitionRuntime(Scene& scene, renderer::ResourceManager* resour
         runtime.m_impl->diagnostic.clear();
         runtime.m_impl->hostDiagnostic = false;
     }
-    // コンポーネントの設定をランタイムの設定へ写す。メガバイトの指定はバイトへ換算し、0 以下は無制限にする。
-    WorldPartitionSettings settings;
-    settings.nearDistance = component->nearDistance;
-    settings.hlodDistance = component->hlodDistance;
-    settings.hysteresis = component->hysteresis;
-    settings.maxConcurrentLoads = static_cast<uint32_t>(component->maxConcurrentLoads);
-    settings.maxPublishesPerFrame = static_cast<uint32_t>(component->maxPublishesPerFrame);
-    settings.maxResidentCells = static_cast<uint32_t>(component->maxResidentCells);
-    settings.maxCellBytes = component->maxCellMegabytes > 0 ? static_cast<uint64_t>(component->maxCellMegabytes) * 1024ull * 1024ull : 0;
-    settings.maxResidentBytes = component->maxResidentMegabytes > 0 ? static_cast<uint64_t>(component->maxResidentMegabytes) * 1024ull * 1024ull : 0;
-    settings.retireSourceObjects = playing;
-    const auto& current = *runtime.m_impl;
-    std::string error;
-    // 実行中のマニフェスト・設定・グリッドが変わったときだけ、マニフェストを読み直して構成し直す。
-    const auto matchesGrid = [&](const WorldCellGrid& grid) {
-        return grid.cellSize == component->cellSize && grid.origin.x == component->gridOrigin.x
-            && grid.origin.y == component->gridOrigin.y && grid.origin.z == component->gridOrigin.z;
-    };
-    if (!current.Live() || current.manifestPath != component->manifestPath || !(current.settings == settings) || !matchesGrid(current.manifest.grid)) {
-        const auto path = asset::AssetManager::ResolveAssetPath(component->manifestPath);
-        WorldPartitionManifest manifest;
-        if (path.empty() || !LoadWorldPartitionManifest(path, manifest, error)) {
-            runtime.m_impl->diagnostic = error.empty() ? "Cannot resolve world partition manifest" : error;
-            runtime.m_impl->hostDiagnostic = true;
-            return;
-        }
-        if (!matchesGrid(manifest.grid)) {
-            runtime.m_impl->diagnostic = "World manifest grid differs from the authoring grid; rebake world cells before streaming";
-            runtime.m_impl->hostDiagnostic = true;
-            return;
-        }
-        if (!runtime.Configure(scene, manifest, asset::AssetDatabase::ProjectRoot(), settings, error)) {
-            runtime.m_impl->diagnostic = error;
-            runtime.m_impl->hostDiagnostic = true;
-            return;
-        }
-        runtime.m_impl->manifestPath = component->manifestPath;
+    const auto settings = WorldPartitionRuntime::Impl::SettingsFromComponent(componentSnapshot, playing);
+    if (!WorldPartitionRuntime::Impl::ReconfigureIfChanged(runtime, scene, componentSnapshot, settings)) {
+        return;
     }
     FlushWorldTransforms(scene);
-    // ストリーミングの基準位置を決める。カメラ使用時は指定カメラ、未指定なら isMain のカメラの位置を使う。
-    // 指定したカメラが無効なら診断を残して中断する。
-    auto source = component->sourcePosition;
-    if (component->useMainCamera) {
-        GameObject* sourceObject = component->sourceCamera.guid.empty() ? nullptr : scene.FindByGuid(component->sourceCamera.guid);
-        if (!component->sourceCamera.guid.empty()) {
-            const auto* camera = sourceObject ? sourceObject->GetComponent<CameraComponent>() : nullptr;
-            if (!sourceObject || !sourceObject->activeInHierarchy() || !camera || !camera->enabled) {
-                runtime.m_impl->diagnostic = "Configured streaming source must be an active CameraComponent";
-                runtime.m_impl->hostDiagnostic = true;
-                return;
-            }
-        }
-        if (!sourceObject) for (const auto id : scene.GetEntities<CameraComponent>()) {
-                auto* owner = scene.GetGameObject(id);
-                const auto* camera = scene.GetComponent<CameraComponent>(id);
-                if (owner && owner->activeInHierarchy() && camera && camera->enabled && camera->isMain) {
-                    sourceObject = owner;
-                    break;
-                }
-        }
-        if (sourceObject) {
-            source = sourceObject->transform.worldPosition;
-        }
+    math::Vector3 source{};
+    if (!runtime.m_impl->ResolveStreamingSource(scene, componentSnapshot, source)) {
+        return;
     }
     runtime.Update(source, resources);
 }

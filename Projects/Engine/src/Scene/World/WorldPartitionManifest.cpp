@@ -217,16 +217,16 @@ bool ReadCellId(const toml::node* node, WorldCellId& out)
     return true;
 }
 
-}
+/// セルの検証で、セルをまたいで引き継ぐ状態。
+struct CellValidationState {
+    std::set<WorldCellId> ids; ///< これまでに見たセルの座標。重複の検出に使う。
+    std::set<std::string> payloads; ///< これまでに見たペイロードのパス (大文字小文字を無視)。
+    std::size_t totalDependencies = 0; ///< これまでの依存の総数。
+};
 
-bool ValidateWorldPartitionManifest(const WorldPartitionManifest& manifest, std::string& diagnostic)
+/// 元になった個体の ID が、空でなく、長すぎず、重複していないかを確かめる。
+bool ValidateSourceIds(const WorldPartitionManifest& manifest, std::string& diagnostic)
 {
-    if (!ValidateWorldCellGrid(manifest.grid, diagnostic)) {
-        return false;
-    }
-    if (manifest.revision == 0 || manifest.cells.size() > MAX_CELLS) {
-        return Fail(diagnostic, "Manifest revision must be positive and cell count must not exceed 65536.");
-    }
     if (manifest.sourceInstanceIds.size() > MAX_SOURCE_IDS) {
         return Fail(diagnostic, "Source identity count exceeds 1048576.");
     }
@@ -239,48 +239,164 @@ bool ValidateWorldPartitionManifest(const WorldPartitionManifest& manifest, std:
             return Fail(diagnostic, "Duplicate source instance identity.");
         }
     }
-    std::set<WorldCellId> ids;
-    std::set<std::string> payloads;
-    std::size_t totalDependencies = 0;
+    return true;
+}
+
+/// セルの座標が格子に収まり、範囲が有限で整列し、版が正かを確かめる。
+bool ValidateCellGeometry(const WorldCellGrid& grid, const WorldPartitionCell& cell, const std::string& label, std::string& diagnostic)
+{
+    const auto footprint = WorldCellFootprint(grid, cell.id);
+    if (!math::IsFinite(footprint.min) || !math::IsFinite(footprint.max) || footprint.min.x >= footprint.max.x || footprint.min.z >= footprint.max.z) {
+        return Fail(diagnostic, label + "coordinates exceed the representable world grid.");
+    }
+    if (!math::IsFinite(cell.bounds.min) || !math::IsFinite(cell.bounds.max) || cell.bounds.min.x >= cell.bounds.max.x
+        || cell.bounds.min.y > cell.bounds.max.y || cell.bounds.min.z >= cell.bounds.max.z
+        || !math::IsFinite(cell.bounds.max - cell.bounds.min)) {
+        return Fail(diagnostic, label + "bounds must be finite and ordered, with positive XZ extent.");
+    }
+    if (cell.revision == 0) {
+        return Fail(diagnostic, label + "revision must be positive.");
+    }
+    return true;
+}
+
+/// ペイロードのパスが正規化された Assets 配下の相対パスで、複数の表現に割り当てられていないかを確かめる。
+bool ValidateCellPayloads(const WorldPartitionCell& cell, const std::string& label, std::set<std::string>& payloads, std::string& diagnostic)
+{
+    if (!RelativeAssetPath(cell.nearPath, true) || (!cell.hlodPath.empty() && !RelativeAssetPath(cell.hlodPath, true))) {
+        return Fail(diagnostic, label + "payloads must be normalized project-relative Assets/... paths without traversal.");
+    }
+    if (!payloads.insert(FoldAscii(cell.nearPath)).second
+        || (!cell.hlodPath.empty() && !payloads.insert(FoldAscii(cell.hlodPath)).second)) {
+        return Fail(diagnostic, label + "a payload path is assigned to multiple representations.");
+    }
+    return true;
+}
+
+/// 依存の数が上限内で、種別と参照が有効で、重複していないかを確かめる。
+bool ValidateCellDependencies(const WorldPartitionCell& cell, const std::string& label, std::size_t& totalDependencies, std::string& diagnostic)
+{
+    if (cell.dependencies.size() > MAX_DEPENDENCIES_PER_CELL) {
+        return Fail(diagnostic, label + "dependency count exceeds 1024.");
+    }
+    totalDependencies += cell.dependencies.size();
+    if (totalDependencies > MAX_TOTAL_DEPENDENCIES) {
+        return Fail(diagnostic, "Manifest dependency count exceeds 1048576.");
+    }
+    std::set<std::pair<std::string, std::string>> dependencies;
+    for (const auto& dependency : cell.dependencies) {
+        if (!DependencyType(dependency.typeName) || !DependencyReference(dependency.reference)) {
+            return Fail(diagnostic, label + "dependency type or asset reference is invalid.");
+        }
+        if (!dependencies.emplace(dependency.typeName, DependencyKey(dependency.reference)).second) {
+            return Fail(diagnostic, label + "duplicate dependency.");
+        }
+    }
+    return true;
+}
+
+/// セル 1 つを、座標の重複・範囲・ペイロード・依存の順に検証する。
+bool ValidateCell(const WorldCellGrid& grid, const WorldPartitionCell& cell, CellValidationState& state, std::string& diagnostic)
+{
+    const std::string label = "Cell " + WorldCellName(cell.id) + ": ";
+    if (!state.ids.insert(cell.id).second) {
+        return Fail(diagnostic, label + "duplicate coordinates.");
+    }
+    return ValidateCellGeometry(grid, cell, label, diagnostic)
+        && ValidateCellPayloads(cell, label, state.payloads, diagnostic)
+        && ValidateCellDependencies(cell, label, state.totalDependencies, diagnostic);
+}
+
+/// 元になった個体の ID 一覧 (任意) を読む。
+bool ReadSourceIds(const toml::table& table, WorldPartitionManifest& candidate, std::string& diagnostic)
+{
+    const auto* sourceNode = table.get("sourceInstanceIds");
+    if (!sourceNode) {
+        return true;
+    }
+    const auto* sources = sourceNode->as_array();
+    if (!sources || sources->size() > MAX_SOURCE_IDS) {
+        return Fail(diagnostic, "Invalid source instance identity array.");
+    }
+    candidate.sourceInstanceIds.reserve(sources->size());
+    for (const auto& item : *sources) {
+        const auto id = item.value<std::string>();
+        if (!id) {
+            return Fail(diagnostic, "Source instance identity must be a string.");
+        }
+        candidate.sourceInstanceIds.push_back(*id);
+    }
+    return true;
+}
+
+/// セルの依存の配列を読む。
+bool ReadDependencies(const toml::array& dependencies, WorldPartitionCell& cell, std::string& diagnostic)
+{
+    cell.dependencies.reserve(dependencies.size());
+    for (const auto& dependencyEntry : dependencies) {
+        const auto* dependencyRow = dependencyEntry.as_table();
+        if (!dependencyRow || !Keys(*dependencyRow, {"typeName", "reference"})) {
+            return Fail(diagnostic, "Invalid dependency row.");
+        }
+        const auto typeName = (*dependencyRow)["typeName"].value<std::string>(), reference = (*dependencyRow)["reference"].value<std::string>();
+        if (!typeName || !reference) {
+            return Fail(diagnostic, "Dependency type or reference is missing.");
+        }
+        cell.dependencies.push_back({*typeName, *reference});
+    }
+    return true;
+}
+
+/// セル 1 つの ID・範囲・版・ペイロードのパス・依存を読む。依存の総数にも上限を掛ける。
+bool ReadCell(const toml::node& entry, WorldPartitionCell& cell, std::size_t& totalDependencies, std::string& diagnostic)
+{
+    const auto* row = entry.as_table();
+    if (!row || !Keys(*row, {"id", "boundsMin", "boundsMax", "revision", "nearPath", "hlodPath", "dependencies"})
+        || !ReadCellId(row->get("id"), cell.id) || !ReadVector(row->get("boundsMin"), cell.bounds.min)
+        || !ReadVector(row->get("boundsMax"), cell.bounds.max) || !ReadRevision(row->get("revision"), cell.revision)) {
+        return Fail(diagnostic, "Invalid cell coordinates, bounds or revision.");
+    }
+    const auto nearPath = (*row)["nearPath"].value<std::string>(), hlodPath = (*row)["hlodPath"].value<std::string>();
+    const auto* dependencies = (*row)["dependencies"].as_array();
+    if (!nearPath || !hlodPath || !dependencies || dependencies->size() > MAX_DEPENDENCIES_PER_CELL) {
+        return Fail(diagnostic, "Cell payload paths or dependency array are missing or invalid.");
+    }
+    totalDependencies += dependencies->size();
+    if (totalDependencies > MAX_TOTAL_DEPENDENCIES) {
+        return Fail(diagnostic, "Manifest dependency count exceeds 1048576.");
+    }
+    cell.nearPath = *nearPath;
+    cell.hlodPath = *hlodPath;
+    return ReadDependencies(*dependencies, cell, diagnostic);
+}
+
+/// 格子のセルの大きさを読む。
+bool ReadCellSize(const toml::table& grid, WorldPartitionManifest& candidate, std::string& diagnostic)
+{
+    const auto cellSize = grid["cellSize"].value<float>();
+    if (!cellSize) {
+        return Fail(diagnostic, "Grid cellSize is missing or invalid.");
+    }
+    candidate.grid.cellSize = *cellSize;
+    return true;
+}
+}
+
+bool ValidateWorldPartitionManifest(const WorldPartitionManifest& manifest, std::string& diagnostic)
+{
+    if (!ValidateWorldCellGrid(manifest.grid, diagnostic)) {
+        return false;
+    }
+    if (manifest.revision == 0 || manifest.cells.size() > MAX_CELLS) {
+        return Fail(diagnostic, "Manifest revision must be positive and cell count must not exceed 65536.");
+    }
+    if (!ValidateSourceIds(manifest, diagnostic)) {
+        return false;
+    }
+    CellValidationState state;
     for (const auto& cell : manifest.cells) {
-        const std::string label = "Cell " + WorldCellName(cell.id) + ": ";
-        if (!ids.insert(cell.id).second) {
-            return Fail(diagnostic, label + "duplicate coordinates.");
-        }
-        const auto footprint = WorldCellFootprint(manifest.grid, cell.id);
-        if (!math::IsFinite(footprint.min) || !math::IsFinite(footprint.max) || footprint.min.x >= footprint.max.x || footprint.min.z >= footprint.max.z) {
-            return Fail(diagnostic, label + "coordinates exceed the representable world grid.");
-        }
-        if (!math::IsFinite(cell.bounds.min) || !math::IsFinite(cell.bounds.max) || cell.bounds.min.x >= cell.bounds.max.x
-            || cell.bounds.min.y > cell.bounds.max.y || cell.bounds.min.z >= cell.bounds.max.z
-            || !math::IsFinite(cell.bounds.max - cell.bounds.min)) {
-            return Fail(diagnostic, label + "bounds must be finite and ordered, with positive XZ extent.");
-        }
-        if (cell.revision == 0) {
-            return Fail(diagnostic, label + "revision must be positive.");
-        }
-        if (!RelativeAssetPath(cell.nearPath, true) || (!cell.hlodPath.empty() && !RelativeAssetPath(cell.hlodPath, true))) {
-            return Fail(diagnostic, label + "payloads must be normalized project-relative Assets/... paths without traversal.");
-        }
-        if (!payloads.insert(FoldAscii(cell.nearPath)).second
-            || (!cell.hlodPath.empty() && !payloads.insert(FoldAscii(cell.hlodPath)).second)) {
-            return Fail(diagnostic, label + "a payload path is assigned to multiple representations.");
-        }
-        if (cell.dependencies.size() > MAX_DEPENDENCIES_PER_CELL) {
-            return Fail(diagnostic, label + "dependency count exceeds 1024.");
-        }
-        totalDependencies += cell.dependencies.size();
-        if (totalDependencies > MAX_TOTAL_DEPENDENCIES) {
-            return Fail(diagnostic, "Manifest dependency count exceeds 1048576.");
-        }
-        std::set<std::pair<std::string, std::string>> dependencies;
-        for (const auto& dependency : cell.dependencies) {
-            if (!DependencyType(dependency.typeName) || !DependencyReference(dependency.reference)) {
-                return Fail(diagnostic, label + "dependency type or asset reference is invalid.");
-            }
-            if (!dependencies.emplace(dependency.typeName, DependencyKey(dependency.reference)).second) {
-                return Fail(diagnostic, label + "duplicate dependency.");
-            }
+        if (!ValidateCell(manifest.grid, cell, state, diagnostic)) {
+            return false;
         }
     }
     diagnostic.clear();
@@ -361,59 +477,16 @@ bool DeserializeWorldPartitionManifest(std::string_view text, WorldPartitionMani
         || !ReadVector(grid->get("origin"), candidate.grid.origin) || !cells || cells->size() > MAX_CELLS) {
         return Fail(diagnostic, "Invalid manifest revision, grid, or cell array.");
     }
-    const auto cellSize = (*grid)["cellSize"].value<float>();
-    if (!cellSize) {
-        return Fail(diagnostic, "Grid cellSize is missing or invalid.");
+    if (!ReadCellSize(*grid, candidate, diagnostic) || !ReadSourceIds(table, candidate, diagnostic)) {
+        return false;
     }
-    candidate.grid.cellSize = *cellSize;
-    // 元になった個体の ID 一覧 (任意) を読む。
-    if (const auto* sourceNode = table.get("sourceInstanceIds")) {
-        const auto* sources = sourceNode->as_array();
-        if (!sources || sources->size() > MAX_SOURCE_IDS) {
-            return Fail(diagnostic, "Invalid source instance identity array.");
-        }
-        candidate.sourceInstanceIds.reserve(sources->size());
-        for (const auto& item : *sources) {
-            const auto id = item.value<std::string>();
-            if (!id) {
-                return Fail(diagnostic, "Source instance identity must be a string.");
-            }
-            candidate.sourceInstanceIds.push_back(*id);
-        }
-    }
-    // セルごとに ID・範囲・版・ペイロードのパス・依存を読む。依存の総数にも上限を掛ける。
+    // セルごとに読む。依存の総数にも上限を掛ける。
     candidate.cells.reserve(cells->size());
     std::size_t totalDependencies = 0;
     for (const auto& entry : *cells) {
-        const auto* row = entry.as_table();
         WorldPartitionCell cell;
-        if (!row || !Keys(*row, {"id", "boundsMin", "boundsMax", "revision", "nearPath", "hlodPath", "dependencies"})
-            || !ReadCellId(row->get("id"), cell.id) || !ReadVector(row->get("boundsMin"), cell.bounds.min)
-            || !ReadVector(row->get("boundsMax"), cell.bounds.max) || !ReadRevision(row->get("revision"), cell.revision)) {
-            return Fail(diagnostic, "Invalid cell coordinates, bounds or revision.");
-        }
-        const auto nearPath = (*row)["nearPath"].value<std::string>(), hlodPath = (*row)["hlodPath"].value<std::string>();
-        const auto* dependencies = (*row)["dependencies"].as_array();
-        if (!nearPath || !hlodPath || !dependencies || dependencies->size() > MAX_DEPENDENCIES_PER_CELL) {
-            return Fail(diagnostic, "Cell payload paths or dependency array are missing or invalid.");
-        }
-        totalDependencies += dependencies->size();
-        if (totalDependencies > MAX_TOTAL_DEPENDENCIES) {
-            return Fail(diagnostic, "Manifest dependency count exceeds 1048576.");
-        }
-        cell.nearPath = *nearPath;
-        cell.hlodPath = *hlodPath;
-        cell.dependencies.reserve(dependencies->size());
-        for (const auto& dependencyEntry : *dependencies) {
-            const auto* dependencyRow = dependencyEntry.as_table();
-            if (!dependencyRow || !Keys(*dependencyRow, {"typeName", "reference"})) {
-                return Fail(diagnostic, "Invalid dependency row.");
-            }
-            const auto typeName = (*dependencyRow)["typeName"].value<std::string>(), reference = (*dependencyRow)["reference"].value<std::string>();
-            if (!typeName || !reference) {
-                return Fail(diagnostic, "Dependency type or reference is missing.");
-            }
-            cell.dependencies.push_back({*typeName, *reference});
+        if (!ReadCell(entry, cell, totalDependencies, diagnostic)) {
+            return false;
         }
         candidate.cells.push_back(std::move(cell));
     }

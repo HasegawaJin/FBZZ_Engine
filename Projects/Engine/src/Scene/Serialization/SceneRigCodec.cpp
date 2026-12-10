@@ -18,6 +18,100 @@ using util::ArrToVec3;
 using util::QuatToArr;
 using util::Vec3ToArr;
 
+namespace {
+
+/// @brief IK のチェーンの目標とポールの参照、足の接地 (FootPlace)・腰・背骨・視線の設定を読む。
+void ReadIKFootAndLookAtSettings(IKChain& chain, const toml::table& chainTable)
+{
+    // 目標とポールの参照、足の接地 (FootPlace) 用の設定。
+    chain.targetName = chainTable["targetName"].value_or(std::string{});
+    chain.poleName = chainTable["poleName"].value_or(std::string{});
+    chain.autoPole = chainTable["autoPole"].value_or(false);
+    chain.useAnimatorIKWeight = chainTable["useAnimatorIKWeight"].value_or(true);
+    chain.rayUpRatio = static_cast<float>(chainTable["rayUpRatio"].value_or(0.5));
+    chain.rayDownRatio = static_cast<float>(chainTable["rayDownRatio"].value_or(1.2));
+    chain.footSurfaceOffset = static_cast<float>(
+        chainTable["footSurfaceOffset"].value_or(0.05));
+    chain.correctionDeadZone = static_cast<float>(
+        chainTable["correctionDeadZone"].value_or(0.025));
+    chain.maxCorrection = static_cast<float>(chainTable["maxCorrection"].value_or(0.12));
+    chain.footPlantDistance = static_cast<float>(
+        chainTable["footPlantDistance"].value_or(0.06));
+    chain.smoothTime = static_cast<float>(chainTable["smoothTime"].value_or(0.10));
+    chain.footNormalAxis = ArrToVec3(
+        chainTable["footNormalAxis"].as_array(), math::Vector3::ZERO);
+    chain.adjustHip = chainTable["adjustHip"].value_or(true);
+    chain.hipBoneName = chainTable["hipBoneName"].value_or(std::string{"Hips"});
+    chain.hipWeight = static_cast<float>(chainTable["hipWeight"].value_or(1.0));
+    chain.maxHipLowering = static_cast<float>(chainTable["maxHipLowering"].value_or(0.10));
+    chain.maxHipRaising = static_cast<float>(chainTable["maxHipRaising"].value_or(0.0));
+    chain.hipBendReserve = static_cast<float>(chainTable["hipBendReserve"].value_or(0.0));
+    chain.useRagdollFootShape = chainTable["useRagdollFootShape"].value_or(true);
+    chain.spineAutoWeight = chainTable["spineAutoWeight"].value_or(false);
+    chain.spineFlatWeight = static_cast<float>(
+        chainTable["spineFlatWeight"].value_or(0.05));
+    chain.spineSlopeRampMeters = static_cast<float>(
+        chainTable["spineSlopeRampMeters"].value_or(0.10));
+    chain.lookAtAxis = ArrToVec3(
+        chainTable["lookAtAxis"].as_array(), math::Vector3::FORWARD);
+    chain.lookAtUpAxis = ArrToVec3(
+        chainTable["lookAtUpAxis"].as_array(), math::Vector3::UP);
+    chain.lookAtClampAngle = static_cast<float>(
+        chainTable["lookAtClampAngle"].value_or(90.0));
+    chain.lookAtSpeed = static_cast<float>(chainTable["lookAtSpeed"].value_or(10.0));
+
+}
+
+/// @brief IK のチェーン 1 つを読み、欠けた項目は既定値で補う。
+IKChain ReadIKChain(const toml::table& chainTable)
+{
+    // 種類・重み・骨の名前・ひざ (ひじ) の向きなどの基本設定。
+    IKChain chain{};
+    const int64_t solverType = chainTable["type"].value_or(
+        static_cast<int64_t>(IKSolverType::TwoBone));
+    chain.type = solverType >= static_cast<int64_t>(IKSolverType::TwoBone) &&
+                 solverType <= static_cast<int64_t>(IKSolverType::FullBodyBiped)
+        ? static_cast<IKSolverType>(solverType) : IKSolverType::TwoBone;
+    chain.order = static_cast<int>(chainTable["order"].value_or(int64_t{0}));
+    chain.weight = static_cast<float>(chainTable["weight"].value_or(1.0));
+    chain.enabled = chainTable["enabled"].value_or(true);
+    if (const auto* boneNames = chainTable["boneNames"].as_array()) {
+        for (const auto& boneName : *boneNames)
+            if (auto value = boneName.value<std::string>()) {
+                chain.boneNames.push_back(*value);
+            }
+}
+chain.maxExtension = static_cast<float>(chainTable["maxExtension"].value_or(0.98));
+chain.softness = static_cast<float>(chainTable["softness"].value_or(0.05));
+chain.minBendAngleDegrees = static_cast<float>(
+    chainTable["minBendAngleDegrees"].value_or(0.0));
+chain.maxBendAngleDegrees = static_cast<float>(
+    chainTable["maxBendAngleDegrees"].value_or(175.0));
+chain.targetOffset = ArrToVec3(chainTable["targetOffset"].as_array(), math::Vector3::ZERO);
+chain.autoPoleLocalDirection = ArrToVec3(
+    chainTable["autoPoleLocalDirection"].as_array(), math::Vector3::ZERO);
+if (const auto* rotation = chainTable["handRotationOffset"].as_array()) {
+    chain.handRotationOffset = ArrToQuat(rotation);
+}
+chain.handRotationWeight = static_cast<float>(
+    chainTable["handRotationWeight"].value_or(1.0));
+chain.fullBodyIterations = static_cast<int>(
+    chainTable["fullBodyIterations"].value_or(int64_t{4}));
+chain.fullBodyMaxRotationDegrees = static_cast<float>(
+    chainTable["fullBodyMaxRotationDegrees"].value_or(75.0));
+chain.fullBodyTolerance = static_cast<float>(
+    chainTable["fullBodyTolerance"].value_or(0.005));
+ReadIKFootAndLookAtSettings(chain, chainTable);
+
+SceneReadReflector chainReader(chainTable);
+chainReader.ObjectReferenceField("targetReference", chain.targetReference);
+chainReader.ObjectReferenceField("poleReference", chain.poleReference);
+    return chain;
+
+}
+
+} // namespace
+
 IKSolverComponent ReadIKSolverComponent(const toml::table& ikTable)
 {
     // 反射で読める共通の項目を先に読み込む。
@@ -31,82 +125,7 @@ IKSolverComponent ReadIKSolverComponent(const toml::table& ikTable)
             if (!chainTable) {
                 continue;
             }
-            // 種類・重み・骨の名前・ひざ (ひじ) の向きなどの基本設定。
-            IKChain chain{};
-            const int64_t solverType = (*chainTable)["type"].value_or(
-                static_cast<int64_t>(IKSolverType::TwoBone));
-            chain.type = solverType >= static_cast<int64_t>(IKSolverType::TwoBone) &&
-                         solverType <= static_cast<int64_t>(IKSolverType::FullBodyBiped)
-                ? static_cast<IKSolverType>(solverType) : IKSolverType::TwoBone;
-            chain.order = static_cast<int>((*chainTable)["order"].value_or(int64_t{0}));
-            chain.weight = static_cast<float>((*chainTable)["weight"].value_or(1.0));
-            chain.enabled = (*chainTable)["enabled"].value_or(true);
-            if (const auto* boneNames = (*chainTable)["boneNames"].as_array()) {
-                for (const auto& boneName : *boneNames)
-                    if (auto value = boneName.value<std::string>()) {
-                        chain.boneNames.push_back(*value);
-                    }
-            }
-            chain.maxExtension = static_cast<float>((*chainTable)["maxExtension"].value_or(0.98));
-            chain.softness = static_cast<float>((*chainTable)["softness"].value_or(0.05));
-            chain.minBendAngleDegrees = static_cast<float>(
-                (*chainTable)["minBendAngleDegrees"].value_or(0.0));
-            chain.maxBendAngleDegrees = static_cast<float>(
-                (*chainTable)["maxBendAngleDegrees"].value_or(175.0));
-            chain.targetOffset = ArrToVec3((*chainTable)["targetOffset"].as_array(), math::Vector3::ZERO);
-            chain.autoPoleLocalDirection = ArrToVec3(
-                (*chainTable)["autoPoleLocalDirection"].as_array(), math::Vector3::ZERO);
-            if (const auto* rotation = (*chainTable)["handRotationOffset"].as_array()) {
-                chain.handRotationOffset = ArrToQuat(rotation);
-            }
-            chain.handRotationWeight = static_cast<float>(
-                (*chainTable)["handRotationWeight"].value_or(1.0));
-            chain.fullBodyIterations = static_cast<int>(
-                (*chainTable)["fullBodyIterations"].value_or(int64_t{4}));
-            chain.fullBodyMaxRotationDegrees = static_cast<float>(
-                (*chainTable)["fullBodyMaxRotationDegrees"].value_or(75.0));
-            chain.fullBodyTolerance = static_cast<float>(
-                (*chainTable)["fullBodyTolerance"].value_or(0.005));
-            // 目標とポールの参照、足の接地 (FootPlace) 用の設定。
-            chain.targetName = (*chainTable)["targetName"].value_or(std::string{});
-            chain.poleName = (*chainTable)["poleName"].value_or(std::string{});
-            chain.autoPole = (*chainTable)["autoPole"].value_or(false);
-            chain.useAnimatorIKWeight = (*chainTable)["useAnimatorIKWeight"].value_or(true);
-            chain.rayUpRatio = static_cast<float>((*chainTable)["rayUpRatio"].value_or(0.5));
-            chain.rayDownRatio = static_cast<float>((*chainTable)["rayDownRatio"].value_or(1.2));
-            chain.footSurfaceOffset = static_cast<float>(
-                (*chainTable)["footSurfaceOffset"].value_or(0.05));
-            chain.correctionDeadZone = static_cast<float>(
-                (*chainTable)["correctionDeadZone"].value_or(0.025));
-            chain.maxCorrection = static_cast<float>((*chainTable)["maxCorrection"].value_or(0.12));
-            chain.footPlantDistance = static_cast<float>(
-                (*chainTable)["footPlantDistance"].value_or(0.06));
-            chain.smoothTime = static_cast<float>((*chainTable)["smoothTime"].value_or(0.10));
-            chain.footNormalAxis = ArrToVec3(
-                (*chainTable)["footNormalAxis"].as_array(), math::Vector3::ZERO);
-            chain.adjustHip = (*chainTable)["adjustHip"].value_or(true);
-            chain.hipBoneName = (*chainTable)["hipBoneName"].value_or(std::string{"Hips"});
-            chain.hipWeight = static_cast<float>((*chainTable)["hipWeight"].value_or(1.0));
-            chain.maxHipLowering = static_cast<float>((*chainTable)["maxHipLowering"].value_or(0.10));
-            chain.maxHipRaising = static_cast<float>((*chainTable)["maxHipRaising"].value_or(0.0));
-            chain.hipBendReserve = static_cast<float>((*chainTable)["hipBendReserve"].value_or(0.0));
-            chain.useRagdollFootShape = (*chainTable)["useRagdollFootShape"].value_or(true);
-            chain.spineAutoWeight = (*chainTable)["spineAutoWeight"].value_or(false);
-            chain.spineFlatWeight = static_cast<float>(
-                (*chainTable)["spineFlatWeight"].value_or(0.05));
-            chain.spineSlopeRampMeters = static_cast<float>(
-                (*chainTable)["spineSlopeRampMeters"].value_or(0.10));
-            chain.lookAtAxis = ArrToVec3(
-                (*chainTable)["lookAtAxis"].as_array(), math::Vector3::FORWARD);
-            chain.lookAtUpAxis = ArrToVec3(
-                (*chainTable)["lookAtUpAxis"].as_array(), math::Vector3::UP);
-            chain.lookAtClampAngle = static_cast<float>(
-                (*chainTable)["lookAtClampAngle"].value_or(90.0));
-            chain.lookAtSpeed = static_cast<float>((*chainTable)["lookAtSpeed"].value_or(10.0));
-
-            SceneReadReflector chainReader(*chainTable);
-            chainReader.ObjectReferenceField("targetReference", chain.targetReference);
-            chainReader.ObjectReferenceField("poleReference", chain.poleReference);
+            IKChain chain = ReadIKChain(*chainTable);
             ikSolver.chains.push_back(std::move(chain));
         }
     }
@@ -244,83 +263,74 @@ std::string SavedIKReferenceName(const std::string& guid,
     return target ? target->name : label;
 }
 
-} // namespace
-
-void WriteRigComponents(GameObject& go, toml::table& goTbl, Scene& scene,
-                     std::optional<GuidIndex>& ikReferenceGuids)
+/// @brief IK のチェーン 1 つを、参照先の GUID と旧形式用のラベルつきで表へ書く。
+toml::table WriteIKChain(const IKChain& chain, Scene& scene, std::optional<GuidIndex>& ikReferenceGuids)
 {
-    // IKSolverComponent: targetEntity / poleEntity は EntityID (実行ごとに変わる) ため、
-    // 参照先 GameObject の名前として保存し、ロード後の Pass 3 で解決する。
-    if (auto* ikSolver = go.GetComponent<IKSolverComponent>()) {
-        toml::table ikTbl;
-        SceneWriteReflector ikWriter(ikTbl, &scene);
-        ikSolver->Reflect(ikWriter);
-        toml::array chainsArr;
-        for (const auto& chain : ikSolver->chains) {
-            toml::table chainTbl;
-            chainTbl.insert("type",          static_cast<int64_t>(chain.type));
-            chainTbl.insert("order",         (int64_t)chain.order);
-            chainTbl.insert("weight",        (double)chain.weight);
-            chainTbl.insert("enabled",       chain.enabled);
-            toml::array boneNames;
-            for (const auto& boneName : chain.boneNames) {
-                boneNames.push_back(boneName);
-            }
-            chainTbl.insert("boneNames",      std::move(boneNames));
-            chainTbl.insert("maxExtension",   (double)chain.maxExtension);
-            chainTbl.insert("softness",       (double)chain.softness);
-            chainTbl.insert("minBendAngleDegrees", (double)chain.minBendAngleDegrees);
-            chainTbl.insert("maxBendAngleDegrees", (double)chain.maxBendAngleDegrees);
-            chainTbl.insert("targetOffset",   Vec3ToArr(chain.targetOffset));
-            chainTbl.insert("autoPoleLocalDirection", Vec3ToArr(chain.autoPoleLocalDirection));
-            chainTbl.insert("handRotationOffset", QuatToArr(chain.handRotationOffset));
-            chainTbl.insert("handRotationWeight", (double)chain.handRotationWeight);
-            chainTbl.insert("fullBodyIterations", (int64_t)chain.fullBodyIterations);
-            chainTbl.insert("fullBodyMaxRotationDegrees",
-                            (double)chain.fullBodyMaxRotationDegrees);
-            chainTbl.insert("fullBodyTolerance", (double)chain.fullBodyTolerance);
-            chainTbl.insert("useAnimatorIKWeight", chain.useAnimatorIKWeight);
-            chainTbl.insert("rayUpRatio",          (double)chain.rayUpRatio);
-            chainTbl.insert("rayDownRatio",        (double)chain.rayDownRatio);
-            chainTbl.insert("footSurfaceOffset",   (double)chain.footSurfaceOffset);
-            chainTbl.insert("correctionDeadZone",  (double)chain.correctionDeadZone);
-            chainTbl.insert("maxCorrection",       (double)chain.maxCorrection);
-            chainTbl.insert("footPlantDistance",   (double)chain.footPlantDistance);
-            chainTbl.insert("smoothTime",          (double)chain.smoothTime);
-            chainTbl.insert("footNormalAxis",      Vec3ToArr(chain.footNormalAxis));
-            chainTbl.insert("adjustHip",           chain.adjustHip);
-            chainTbl.insert("hipBoneName",         chain.hipBoneName);
-            chainTbl.insert("hipWeight",           (double)chain.hipWeight);
-            chainTbl.insert("maxHipLowering",      (double)chain.maxHipLowering);
-            chainTbl.insert("maxHipRaising",       (double)chain.maxHipRaising);
-            chainTbl.insert("hipBendReserve",      (double)chain.hipBendReserve);
-            chainTbl.insert("useRagdollFootShape", chain.useRagdollFootShape);
-            chainTbl.insert("spineAutoWeight",      chain.spineAutoWeight);
-            chainTbl.insert("spineFlatWeight",     (double)chain.spineFlatWeight);
-            chainTbl.insert("spineSlopeRampMeters",(double)chain.spineSlopeRampMeters);
-            chainTbl.insert("lookAtAxis",          Vec3ToArr(chain.lookAtAxis));
-            chainTbl.insert("lookAtUpAxis",        Vec3ToArr(chain.lookAtUpAxis));
-            chainTbl.insert("lookAtClampAngle",    (double)chain.lookAtClampAngle);
-            chainTbl.insert("lookAtSpeed",         (double)chain.lookAtSpeed);
-            // 参照は GUID が正本。未接続でもキーを書き、旧形式 (キー無し) と区別する。
-            {
-                SceneWriteReflector chainWriter(chainTbl, &scene);
-                ObjectReference targetReference = chain.targetReference;
-                ObjectReference poleReference = chain.poleReference;
-                chainWriter.ObjectReferenceField("targetReference", targetReference);
-                chainWriter.ObjectReferenceField("poleReference", poleReference);
-            }
-            chainTbl.insert("targetName", SavedIKReferenceName(
-                chain.targetReference.guid, chain.targetName, scene, ikReferenceGuids));
-            chainTbl.insert("poleName", SavedIKReferenceName(
-                chain.poleReference.guid, chain.poleName, scene, ikReferenceGuids));
-            chainTbl.insert("autoPole", chain.autoPole);
-            chainsArr.push_back(std::move(chainTbl));
-        }
-        ikTbl.insert("chains",      std::move(chainsArr));
-        goTbl.insert("IKSolverComponent", std::move(ikTbl));
+    toml::table chainTbl;
+    chainTbl.insert("type",          static_cast<int64_t>(chain.type));
+    chainTbl.insert("order",         (int64_t)chain.order);
+    chainTbl.insert("weight",        (double)chain.weight);
+    chainTbl.insert("enabled",       chain.enabled);
+    toml::array boneNames;
+    for (const auto& boneName : chain.boneNames) {
+        boneNames.push_back(boneName);
     }
+    chainTbl.insert("boneNames",      std::move(boneNames));
+    chainTbl.insert("maxExtension",   (double)chain.maxExtension);
+    chainTbl.insert("softness",       (double)chain.softness);
+    chainTbl.insert("minBendAngleDegrees", (double)chain.minBendAngleDegrees);
+    chainTbl.insert("maxBendAngleDegrees", (double)chain.maxBendAngleDegrees);
+    chainTbl.insert("targetOffset",   Vec3ToArr(chain.targetOffset));
+    chainTbl.insert("autoPoleLocalDirection", Vec3ToArr(chain.autoPoleLocalDirection));
+    chainTbl.insert("handRotationOffset", QuatToArr(chain.handRotationOffset));
+    chainTbl.insert("handRotationWeight", (double)chain.handRotationWeight);
+    chainTbl.insert("fullBodyIterations", (int64_t)chain.fullBodyIterations);
+    chainTbl.insert("fullBodyMaxRotationDegrees",
+                    (double)chain.fullBodyMaxRotationDegrees);
+    chainTbl.insert("fullBodyTolerance", (double)chain.fullBodyTolerance);
+    chainTbl.insert("useAnimatorIKWeight", chain.useAnimatorIKWeight);
+    chainTbl.insert("rayUpRatio",          (double)chain.rayUpRatio);
+    chainTbl.insert("rayDownRatio",        (double)chain.rayDownRatio);
+    chainTbl.insert("footSurfaceOffset",   (double)chain.footSurfaceOffset);
+    chainTbl.insert("correctionDeadZone",  (double)chain.correctionDeadZone);
+    chainTbl.insert("maxCorrection",       (double)chain.maxCorrection);
+    chainTbl.insert("footPlantDistance",   (double)chain.footPlantDistance);
+    chainTbl.insert("smoothTime",          (double)chain.smoothTime);
+    chainTbl.insert("footNormalAxis",      Vec3ToArr(chain.footNormalAxis));
+    chainTbl.insert("adjustHip",           chain.adjustHip);
+    chainTbl.insert("hipBoneName",         chain.hipBoneName);
+    chainTbl.insert("hipWeight",           (double)chain.hipWeight);
+    chainTbl.insert("maxHipLowering",      (double)chain.maxHipLowering);
+    chainTbl.insert("maxHipRaising",       (double)chain.maxHipRaising);
+    chainTbl.insert("hipBendReserve",      (double)chain.hipBendReserve);
+    chainTbl.insert("useRagdollFootShape", chain.useRagdollFootShape);
+    chainTbl.insert("spineAutoWeight",      chain.spineAutoWeight);
+    chainTbl.insert("spineFlatWeight",     (double)chain.spineFlatWeight);
+    chainTbl.insert("spineSlopeRampMeters",(double)chain.spineSlopeRampMeters);
+    chainTbl.insert("lookAtAxis",          Vec3ToArr(chain.lookAtAxis));
+    chainTbl.insert("lookAtUpAxis",        Vec3ToArr(chain.lookAtUpAxis));
+    chainTbl.insert("lookAtClampAngle",    (double)chain.lookAtClampAngle);
+    chainTbl.insert("lookAtSpeed",         (double)chain.lookAtSpeed);
+    // 参照は GUID が正本。未接続でもキーを書き、旧形式 (キー無し) と区別する。
+    {
+        SceneWriteReflector chainWriter(chainTbl, &scene);
+        ObjectReference targetReference = chain.targetReference;
+        ObjectReference poleReference = chain.poleReference;
+        chainWriter.ObjectReferenceField("targetReference", targetReference);
+        chainWriter.ObjectReferenceField("poleReference", poleReference);
+    }
+    chainTbl.insert("targetName", SavedIKReferenceName(
+        chain.targetReference.guid, chain.targetName, scene, ikReferenceGuids));
+    chainTbl.insert("poleName", SavedIKReferenceName(
+        chain.poleReference.guid, chain.poleName, scene, ikReferenceGuids));
+    chainTbl.insert("autoPole", chain.autoPole);
+    return chainTbl;
 
+}
+
+/// @brief SpringBoneComponent のチェーンとコライダーを表へ書く。
+void WriteSpringBoneComponent(GameObject& go, toml::table& goTbl)
+{
     if (auto* spring = go.GetComponent<SpringBoneComponent>()) {
         toml::table springTbl;
         springTbl.insert("enabled",               spring->enabled);
@@ -360,6 +370,30 @@ void WriteRigComponents(GameObject& go, toml::table& goTbl, Scene& scene,
 
         goTbl.insert("SpringBoneComponent", std::move(springTbl));
     }
+
+}
+
+} // namespace
+
+void WriteRigComponents(GameObject& go, toml::table& goTbl, Scene& scene,
+                     std::optional<GuidIndex>& ikReferenceGuids)
+{
+    // IKSolverComponent: targetEntity / poleEntity は EntityID (実行ごとに変わる) ため、
+    // 参照先 GameObject の名前として保存し、ロード後の Pass 3 で解決する。
+    if (auto* ikSolver = go.GetComponent<IKSolverComponent>()) {
+        toml::table ikTbl;
+        SceneWriteReflector ikWriter(ikTbl, &scene);
+        ikSolver->Reflect(ikWriter);
+        toml::array chainsArr;
+        for (const auto& chain : ikSolver->chains) {
+            toml::table chainTbl = WriteIKChain(chain, scene, ikReferenceGuids);
+            chainsArr.push_back(std::move(chainTbl));
+        }
+        ikTbl.insert("chains",      std::move(chainsArr));
+        goTbl.insert("IKSolverComponent", std::move(ikTbl));
+    }
+
+    WriteSpringBoneComponent(go, goTbl);
 
     WriteComponentReflected<RagdollComponent>(go, goTbl, "RagdollComponent");
 }

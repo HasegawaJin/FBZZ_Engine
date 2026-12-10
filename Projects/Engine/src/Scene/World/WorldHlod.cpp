@@ -202,6 +202,175 @@ bool IncludeBounds(const WorldCellBounds& local, const math::Matrix4& world, Sta
     }
     return true;
 }
+
+/// 配置をグループへ振り分けている途中の状態。
+struct HlodStaging {
+    std::map<GroupKey, StagedGroup> groups; ///< (セル・レイヤー・影・メッシュ構成) ごとのグループ。
+    std::set<std::string> sourceKeys; ///< 登録済みのソースのキー。重複の検出に使う。
+    uint64_t total = 0; ///< これまでに数えた有効な配置の総数。
+    size_t maxGroups = 0; ///< グループ数の上限。
+};
+
+/// 配置をワールドへ変換し、セル原点を基準にした姿勢へ直した結果。
+struct CellRelativePlacement {
+    math::Matrix4 world; ///< ワールド変換。
+    WorldCellId cell; ///< 属するセル。
+    math::Vector3 origin; ///< セルの原点。
+    renderer::InstancePlacement proxy; ///< セル原点を基準にした代理の姿勢。
+};
+
+/// ソース 1 件のキー・メッシュ構成・所有者の姿勢・範囲を検査し、最低 LOD のメッシュ構成を parts へ入れる。
+bool ValidateHlodSource(const WorldHlodSource& source, std::set<std::string>& sourceKeys, std::vector<PartKey>& parts, std::string& diagnostic)
+{
+    if (source.sourceKey.empty() || !sourceKeys.insert(source.sourceKey).second) {
+        return Fail(diagnostic, "HLOD source keys must be nonempty and unique");
+    }
+    if (!LowestParts(source, parts)) {
+        return Fail(diagnostic, "HLOD source has invalid mesh parts or LOD thresholds");
+    }
+    renderer::InstancePlacement owner;
+    if (!Decompose(source.worldTransform, owner)) {
+        return Fail(diagnostic, "HLOD owner transform must be a finite positive-scale affine TRS without shear");
+    }
+    if (source.hasLocalBounds && !ValidBounds(source.localBounds)) {
+        return Fail(diagnostic, "HLOD source bounds are invalid");
+    }
+    return true;
+}
+
+/// 配置の ID が正で一意か、変換の値が有限で正の拡大率かを確かめる。
+bool IsValidPlacement(const renderer::InstancePlacement& placement, std::set<uint32_t>& ids)
+{
+    return placement.id != 0 && placement.id <= static_cast<uint32_t>(std::numeric_limits<int32_t>::max())
+        && ids.insert(placement.id).second && IsFinite(placement.position)
+        && IsFinite(placement.eulerRadians) && PositiveScale(placement.scale);
+}
+
+/// 配置をワールドへ変換し、属するセルを求めて、セル原点を基準にした姿勢へ直す。
+bool ToCellRelative(const WorldHlodSource& source, const renderer::InstancePlacement& placement, const WorldCellGrid& grid,
+    CellRelativePlacement& out, std::string& diagnostic)
+{
+    out.world = source.worldTransform * math::Matrix4::TRS(placement.position,
+        math::Quaternion::FromEuler(placement.eulerRadians), placement.scale);
+    if (!IsFinite(out.world)) {
+        return Fail(diagnostic, "HLOD composed transform is not finite");
+    }
+    const math::Vector3 position{out.world.m[0][3], out.world.m[1][3], out.world.m[2][3]};
+    if (!TryLocateWorldCell(grid, position, out.cell)) {
+        return Fail(diagnostic, "HLOD placement lies outside the representable world grid");
+    }
+    out.origin = WorldCellOrigin(grid, out.cell);
+    if (!IsFinite(out.origin)) {
+        return Fail(diagnostic, "HLOD cell origin is not finite");
+    }
+    auto relative = out.world;
+    relative.m[0][3] = static_cast<float>(static_cast<double>(position.x) - out.origin.x);
+    relative.m[1][3] = static_cast<float>(static_cast<double>(position.y) - out.origin.y);
+    relative.m[2][3] = static_cast<float>(static_cast<double>(position.z) - out.origin.z);
+    if (!Decompose(relative, out.proxy)) {
+        return Fail(diagnostic, "HLOD composed transform cannot be represented by a positive-scale TRS");
+    }
+    return true;
+}
+
+/// 配置の元の形状と代理の形状の両方の境界を、グループの範囲へ含める。境界を持たないソースなら範囲を未完成にする。
+bool UpdateGroupBounds(const WorldHlodSource& source, const CellRelativePlacement& frame, StagedGroup& group, std::string& diagnostic)
+{
+    if (!source.hasLocalBounds) {
+        group.completeBounds = false;
+        return true;
+    }
+    const auto proxyWorld = math::Matrix4::Translate(frame.origin) * math::Matrix4::TRS(frame.proxy.position,
+        math::Quaternion::FromEuler(frame.proxy.eulerRadians), frame.proxy.scale);
+    if (!IsFinite(proxyWorld) || !IncludeBounds(source.localBounds, frame.world, group)
+        || !IncludeBounds(source.localBounds, proxyWorld, group)) {
+        return Fail(diagnostic, "HLOD world bounds exceed the supported finite range");
+    }
+    return true;
+}
+
+/// 配置を同じセル・レイヤー・影設定・メッシュ構成のグループへ足し、グループの範囲を広げる。
+bool AddToGroup(const WorldHlodSource& source, uint32_t placementId, const std::vector<PartKey>& parts,
+    const CellRelativePlacement& frame, HlodStaging& staging, std::string& diagnostic)
+{
+    GroupKey key{frame.cell, source.layer, source.castShadows, parts};
+    auto found = staging.groups.find(key);
+    if (found == staging.groups.end()) {
+        if (staging.groups.size() >= staging.maxGroups) {
+            return Fail(diagnostic, "HLOD group budget exceeded");
+        }
+        found = staging.groups.emplace(std::move(key), StagedGroup{}).first;
+        found->second.origin = frame.origin;
+    }
+    auto& group = found->second;
+    if (group.placements.size() >= MAX_ASSET_INSTANCES) {
+        return Fail(diagnostic, "HLOD proxy asset instance capacity exceeded");
+    }
+    if (!UpdateGroupBounds(source, frame, group, diagnostic)) {
+        return false;
+    }
+    group.placements.push_back({frame.proxy, {source.sourceKey, placementId}});
+    return true;
+}
+
+/// ソース 1 件の有効な配置を 1 つずつ検査・ワールド変換し、属するセルのグループへ振り分ける。
+bool StageSourcePlacements(const WorldHlodSource& source, const std::vector<PartKey>& parts, const WorldHlodBuildSettings& settings,
+    HlodStaging& staging, std::string& diagnostic)
+{
+    std::set<uint32_t> ids;
+    for (const auto& placement : source.placements) {
+        if (!placement.active) {
+            continue;
+        }
+        if (!IsValidPlacement(placement, ids)) {
+            return Fail(diagnostic, "HLOD source has invalid placement IDs or transforms");
+        }
+        if (++staging.total > settings.maxInstances) {
+            return Fail(diagnostic, "HLOD instance budget exceeded");
+        }
+        CellRelativePlacement frame;
+        if (!ToCellRelative(source, placement, settings.grid, frame, diagnostic)) {
+            return false;
+        }
+        if (!AddToGroup(source, placement.id, parts, frame, staging, diagnostic)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// 振り分けたグループ 1 つの配置を決まった順へ並べ、プロキシのインスタンス集合へ登録する。
+bool BuildProxyGroup(const GroupKey& key, StagedGroup& staged, WorldHlodGroup& group, std::string& diagnostic)
+{
+    const std::array<float, 1> heights{0.0f};
+    std::sort(staged.placements.begin(), staged.placements.end(), [](const auto& first, const auto& second) {
+        return std::tie(first.source.sourceKey, first.source.sourceId)
+            < std::tie(second.source.sourceKey, second.source.sourceId);
+    });
+    group.cell = key.cell;
+    group.origin = staged.origin;
+    group.layer = key.layer;
+    group.castShadows = key.castShadows;
+    group.worldBounds = staged.bounds;
+    group.hasWorldBounds = staged.completeBounds && staged.initializedBounds;
+    std::vector<asset::InstanceMeshPart> definition;
+    definition.reserve(key.parts.size());
+    for (const auto& part : key.parts) {
+        definition.push_back({part.first, part.second, 0});
+    }
+    std::vector<renderer::InstancePlacement> placements;
+    placements.reserve(staged.placements.size());
+    group.sources.reserve(staged.placements.size());
+    for (auto& value : staged.placements) {
+        value.placement.id = static_cast<uint32_t>(placements.size() + 1);
+        placements.push_back(value.placement);
+        group.sources.push_back(std::move(value.source));
+    }
+    if (!group.proxy.instances.Replace(definition, heights, placements)) {
+        return Fail(diagnostic, "HLOD proxy definition failed instance asset validation");
+    }
+    return true;
+}
 }
 
 bool BuildWorldHlod(std::span<const WorldHlodSource> sources, const WorldHlodBuildSettings& settings,
@@ -214,123 +383,26 @@ bool BuildWorldHlod(std::span<const WorldHlodSource> sources, const WorldHlodBui
     if (settings.maxGroups == 0 || settings.maxInstances == 0) {
         return Fail(diagnostic, "HLOD group and instance budgets must be positive");
     }
-    // 配置を (セル・レイヤー・影・メッシュ構成) ごとのグループへ振り分けるための状態を用意する。
-    std::map<GroupKey, StagedGroup> groups;
-    std::set<std::string> sourceKeys;
-    uint64_t total = 0;
-    // HLOD の対象のソースごとに、キーの重複・メッシュ構成・所有者の姿勢・範囲を検査する。
+    // HLOD の対象のソースごとに検査し、配置を (セル・レイヤー・影・メッシュ構成) ごとのグループへ振り分ける。
+    HlodStaging staging;
+    staging.maxGroups = settings.maxGroups;
     for (const auto& source : sources) {
         if (!source.includeHlod) {
             continue;
         }
-        if (source.sourceKey.empty() || !sourceKeys.insert(source.sourceKey).second) {
-            return Fail(diagnostic, "HLOD source keys must be nonempty and unique");
-        }
         std::vector<PartKey> parts;
-        if (!LowestParts(source, parts)) {
-            return Fail(diagnostic, "HLOD source has invalid mesh parts or LOD thresholds");
-        }
-        renderer::InstancePlacement owner;
-        if (!Decompose(source.worldTransform, owner)) {
-            return Fail(diagnostic, "HLOD owner transform must be a finite positive-scale affine TRS without shear");
-        }
-        if (source.hasLocalBounds && !ValidBounds(source.localBounds)) {
-            return Fail(diagnostic, "HLOD source bounds are invalid");
-        }
-        // 有効な配置を 1 つずつワールド変換し、属するセルを求めて、セル原点を基準にした姿勢へ直す。
-        std::set<uint32_t> ids;
-        for (const auto& placement : source.placements) {
-            if (!placement.active) {
-                continue;
-            }
-            if (placement.id == 0 || placement.id > static_cast<uint32_t>(std::numeric_limits<int32_t>::max())
-                || !ids.insert(placement.id).second || !IsFinite(placement.position)
-                || !IsFinite(placement.eulerRadians) || !PositiveScale(placement.scale)) {
-                return Fail(diagnostic, "HLOD source has invalid placement IDs or transforms");
-            }
-            if (++total > settings.maxInstances) {
-                return Fail(diagnostic, "HLOD instance budget exceeded");
-            }
-            const auto world = source.worldTransform * math::Matrix4::TRS(placement.position,
-                math::Quaternion::FromEuler(placement.eulerRadians), placement.scale);
-            if (!IsFinite(world)) {
-                return Fail(diagnostic, "HLOD composed transform is not finite");
-            }
-            const math::Vector3 position{world.m[0][3], world.m[1][3], world.m[2][3]};
-            WorldCellId cell;
-            if (!TryLocateWorldCell(settings.grid, position, cell)) {
-                return Fail(diagnostic, "HLOD placement lies outside the representable world grid");
-            }
-            const auto origin = WorldCellOrigin(settings.grid, cell);
-            if (!IsFinite(origin)) {
-                return Fail(diagnostic, "HLOD cell origin is not finite");
-            }
-            auto relative = world;
-            relative.m[0][3] = static_cast<float>(static_cast<double>(position.x) - origin.x);
-            relative.m[1][3] = static_cast<float>(static_cast<double>(position.y) - origin.y);
-            relative.m[2][3] = static_cast<float>(static_cast<double>(position.z) - origin.z);
-            renderer::InstancePlacement proxyPlacement;
-            if (!Decompose(relative, proxyPlacement)) {
-                return Fail(diagnostic, "HLOD composed transform cannot be represented by a positive-scale TRS");
-            }
-            // 同じセル・レイヤー・影設定・メッシュ構成のグループへ配置を足し、グループの範囲を広げる。
-            GroupKey key{cell, source.layer, source.castShadows, parts};
-            auto found = groups.find(key);
-            if (found == groups.end()) {
-                if (groups.size() >= settings.maxGroups) {
-                    return Fail(diagnostic, "HLOD group budget exceeded");
-                }
-                found = groups.emplace(std::move(key), StagedGroup{}).first;
-                found->second.origin = origin;
-            }
-            auto& group = found->second;
-            if (group.placements.size() >= MAX_ASSET_INSTANCES) {
-                return Fail(diagnostic, "HLOD proxy asset instance capacity exceeded");
-            }
-            if (source.hasLocalBounds) {
-                const auto proxyWorld = math::Matrix4::Translate(origin) * math::Matrix4::TRS(proxyPlacement.position,
-                    math::Quaternion::FromEuler(proxyPlacement.eulerRadians), proxyPlacement.scale);
-                if (!IsFinite(proxyWorld) || !IncludeBounds(source.localBounds, world, group)
-                    || !IncludeBounds(source.localBounds, proxyWorld, group)) {
-                    return Fail(diagnostic, "HLOD world bounds exceed the supported finite range");
-                }
-            } else {
-                group.completeBounds = false;
-            }
-            group.placements.push_back({proxyPlacement, {source.sourceKey, placement.id}});
+        if (!ValidateHlodSource(source, staging.sourceKeys, parts, diagnostic)
+            || !StageSourcePlacements(source, parts, settings, staging, diagnostic)) {
+            return false;
         }
     }
     // グループごとに配置を決まった順へ並べ、プロキシのインスタンス集合へ登録する。
     std::vector<WorldHlodGroup> result;
-    result.reserve(groups.size());
-    const std::array<float, 1> heights{0.0f};
-    for (auto& [key, staged] : groups) {
-        std::sort(staged.placements.begin(), staged.placements.end(), [](const auto& first, const auto& second) {
-            return std::tie(first.source.sourceKey, first.source.sourceId)
-                < std::tie(second.source.sourceKey, second.source.sourceId);
-        });
+    result.reserve(staging.groups.size());
+    for (auto& [key, staged] : staging.groups) {
         WorldHlodGroup group;
-        group.cell = key.cell;
-        group.origin = staged.origin;
-        group.layer = key.layer;
-        group.castShadows = key.castShadows;
-        group.worldBounds = staged.bounds;
-        group.hasWorldBounds = staged.completeBounds && staged.initializedBounds;
-        std::vector<asset::InstanceMeshPart> definition;
-        definition.reserve(key.parts.size());
-        for (const auto& part : key.parts) {
-            definition.push_back({part.first, part.second, 0});
-        }
-        std::vector<renderer::InstancePlacement> placements;
-        placements.reserve(staged.placements.size());
-        group.sources.reserve(staged.placements.size());
-        for (auto& value : staged.placements) {
-            value.placement.id = static_cast<uint32_t>(placements.size() + 1);
-            placements.push_back(value.placement);
-            group.sources.push_back(std::move(value.source));
-        }
-        if (!group.proxy.instances.Replace(definition, heights, placements)) {
-            return Fail(diagnostic, "HLOD proxy definition failed instance asset validation");
+        if (!BuildProxyGroup(key, staged, group, diagnostic)) {
+            return false;
         }
         result.push_back(std::move(group));
     }

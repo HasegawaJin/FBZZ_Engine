@@ -54,6 +54,57 @@ bool TerrainPaintAssetsEqual(const TerrainPaintAsset& first, const TerrainPaintA
         && MeshInstanceDefinitionsEqual(first.definition, second.definition);
 }
 
+namespace {
+
+/// カテゴリ名 ("grass" / "tree" / "rock" / "other") を列挙値へ直す。未知の名前なら false を返す。
+bool ParseCategory(const std::string& name, TerrainPaintCategory& out)
+{
+    if (name == "grass") {
+        out = TerrainPaintCategory::GRASS;
+    } else if (name == "tree") {
+        out = TerrainPaintCategory::TREE;
+    } else if (name == "rock") {
+        out = TerrainPaintCategory::ROCK;
+    } else if (name != "other") {
+        return false;
+    }
+    return true;
+}
+
+/// 配置規則を読む。版 1 には水面や道からの離隔がないため、版 2 のときだけ読み、それ以外は候補の既定値を使う。
+bool ReadPlacementRules(const toml::table& placementTable, int64_t version, TerrainPaintPlacement& placement)
+{
+    const auto readNumber = [&placementTable](const char* key, float& value) {
+        const auto item = placementTable[key].value<float>();
+        if (!item) {
+            return false;
+        }
+        value = *item;
+        return true;
+    };
+    const auto alignToNormal = placementTable["alignToNormal"].value<bool>();
+    const auto alignDownslope = placementTable["alignDownslope"].value<bool>();
+    if (!readNumber("spacing", placement.spacing) || !readNumber("density", placement.density)) {
+        return false;
+    }
+    if (!readNumber("minScale", placement.minScale) || !readNumber("maxScale", placement.maxScale)
+        || !readNumber("minYaw", placement.minYaw) || !readNumber("maxYaw", placement.maxYaw)) {
+        return false;
+    }
+    if (!readNumber("minSlope", placement.minSlope) || !readNumber("maxSlope", placement.maxSlope)
+        || !readNumber("downslopeJitter", placement.downslopeJitter) || !readNumber("embedDepth", placement.embedDepth)) {
+        return false;
+    }
+    if (!alignToNormal || !alignDownslope) {
+        return false;
+    }
+    placement.alignToNormal = *alignToNormal;
+    placement.alignDownslope = *alignDownslope;
+    return version != 2 || (readNumber("waterClearance", placement.waterClearance) && readNumber("pathClearance", placement.pathClearance));
+}
+
+} // namespace
+
 bool LoadTerrainPaintAsset(std::string_view path, TerrainPaintAsset& out)
 {
     using namespace mesh_instances_serialization;
@@ -76,13 +127,7 @@ bool LoadTerrainPaintAsset(std::string_view path, TerrainPaintAsset& out)
     }
     candidate.name = *name;
     // 素材のモデルと配置規則を候補へ読み、検証が完了してから出力に渡す。
-    if (*category == "grass") {
-        candidate.category = TerrainPaintCategory::GRASS;
-    } else if (*category == "tree") {
-        candidate.category = TerrainPaintCategory::TREE;
-    } else if (*category == "rock") {
-        candidate.category = TerrainPaintCategory::ROCK;
-    } else if (*category != "other") {
+    if (!ParseCategory(*category, candidate.category)) {
         return false;
     }
 
@@ -96,39 +141,7 @@ bool LoadTerrainPaintAsset(std::string_view path, TerrainPaintAsset& out)
     }
 
     const auto* placementTable = parsed["placement"].as_table();
-    if (!placementTable) {
-        return false;
-    }
-    auto& placement = candidate.placement;
-    const auto readNumber = [placementTable](const char* key, float& value) {
-        const auto item = (*placementTable)[key].value<float>();
-        if (!item) {
-            return false;
-        }
-        value = *item;
-        return true;
-    };
-    const auto alignToNormal = (*placementTable)["alignToNormal"].value<bool>();
-    const auto alignDownslope = (*placementTable)["alignDownslope"].value<bool>();
-    if (!readNumber("spacing", placement.spacing) || !readNumber("density", placement.density)) {
-        return false;
-    }
-    if (!readNumber("minScale", placement.minScale) || !readNumber("maxScale", placement.maxScale)
-        || !readNumber("minYaw", placement.minYaw) || !readNumber("maxYaw", placement.maxYaw)) {
-        return false;
-    }
-    if (!readNumber("minSlope", placement.minSlope) || !readNumber("maxSlope", placement.maxSlope)
-        || !readNumber("downslopeJitter", placement.downslopeJitter) || !readNumber("embedDepth", placement.embedDepth)) {
-        return false;
-    }
-    if (!alignToNormal || !alignDownslope) {
-        return false;
-    }
-    placement.alignToNormal = *alignToNormal;
-    placement.alignDownslope = *alignDownslope;
-
-    // 版 1 には水面や道からの離隔がないため、候補の既定値を使う。
-    if (*version == 2 && (!readNumber("waterClearance", placement.waterClearance) || !readNumber("pathClearance", placement.pathClearance))) {
+    if (!placementTable || !ReadPlacementRules(*placementTable, *version, candidate.placement)) {
         return false;
     }
     if (!ValidateTerrainPaintAsset(candidate)) {

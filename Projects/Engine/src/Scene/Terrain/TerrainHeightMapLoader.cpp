@@ -39,6 +39,60 @@ bool HeightMapEnsureCom()
     return SUCCEEDED(hr) || hr == RPC_E_CHANGED_MODE;
 }
 
+/// @brief 拡張子で DDS / TGA / WIC のローダーを選び、画像ファイルを読み込む。
+/// @param[in] sourcePath 画像ファイルのパス (UTF-8)。
+/// @param[out] image 読み込んだ画像。
+/// @return 読み込みの HRESULT。
+HRESULT LoadHeightMapImage(const std::string& sourcePath, DirectX::ScratchImage& image)
+{
+    const std::wstring wpath = util::StringUtils::ToWide(sourcePath);
+    if (sourcePath.ends_with(".dds") || sourcePath.ends_with(".DDS")) {
+        return DirectX::LoadFromDDSFile(wpath.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, image);
+    }
+    if (sourcePath.ends_with(".tga") || sourcePath.ends_with(".TGA")) {
+        return DirectX::LoadFromTGAFile(wpath.c_str(), nullptr, image);
+    }
+    return DirectX::LoadFromWICFile(wpath.c_str(), DirectX::WIC_FLAGS_IGNORE_SRGB, nullptr, image);
+}
+
+/// @brief 画像が地形の大きさと違えば三次補間でリサイズし、src をリサイズ後の画像へ差し替える。
+/// @param[in,out] src 元の画像。リサイズしたら resized の画像を指す。
+/// @param[out] resized リサイズ後の画像の保持先。src が指す間は生かしておくこと。
+/// @return リサイズに失敗したら false。
+bool ResizeToTerrain(const DirectX::Image*& src, size_t targetW, size_t targetH, DirectX::ScratchImage& resized)
+{
+    if (src->width == targetW && src->height == targetH) {
+        return true;
+    }
+    const HRESULT hr = DirectX::Resize(*src, targetW, targetH, DirectX::TEX_FILTER_CUBIC, resized);
+    if (FAILED(hr)) {
+        return false;
+    }
+    src = resized.GetImage(0, 0, 0);
+    return true;
+}
+
+/// @brief R32_FLOAT の画素を [0,1] へ切り詰めて heights へ写す。
+/// @param[in] unipolar true なら [0,1] のまま、false なら [-1,1] へ写す。
+/// @return 非有限の画素があれば false。
+bool ReadHeightPixels(const DirectX::Image& src, size_t targetW, size_t targetH, bool unipolar, std::vector<float>& heights)
+{
+    heights.resize(targetW * targetH);
+    for (size_t z = 0; z < targetH; ++z) {
+        const std::uint8_t* row = src.pixels + z * src.rowPitch;
+        for (size_t x = 0; x < targetW; ++x) {
+            float value = 0.0f;
+            std::memcpy(&value, row + x * sizeof(float), sizeof(float));
+            if (!std::isfinite(value)) {
+                return false;
+            }
+            const float p = std::clamp(value, 0.0f, 1.0f);
+            heights[z * targetW + x] = unipolar ? p : (p * 2.0f - 1.0f);
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 bool LoadHeightMapFromFile(
@@ -55,24 +109,13 @@ bool LoadHeightMapFromFile(
     if (!asset::TexDescSerializer::ResolveSourcePath(path, sourcePath)) {
         return false;
     }
-    const std::wstring wpath = util::StringUtils::ToWide(sourcePath);
 
     if (!HeightMapEnsureCom()) {
         return false;
     }
 
     DirectX::ScratchImage image;
-    HRESULT hr;
-    if (sourcePath.ends_with(".dds") || sourcePath.ends_with(".DDS")) {
-        hr = DirectX::LoadFromDDSFile(wpath.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, image);
-    }
-    else if (sourcePath.ends_with(".tga") || sourcePath.ends_with(".TGA"))
-        hr = DirectX::LoadFromTGAFile(wpath.c_str(), nullptr, image);
-    else {
-        hr = DirectX::LoadFromWICFile(wpath.c_str(), DirectX::WIC_FLAGS_IGNORE_SRGB, nullptr, image);
-    }
-
-    if (FAILED(hr)) {
+    if (FAILED(LoadHeightMapImage(sourcePath, image))) {
         return false;
     }
 
@@ -87,7 +130,7 @@ bool LoadHeightMapFromFile(
     linear.format = DirectX::MakeLinear(linear.format);
     const DirectX::Image* src = &linear;
     if (linear.format != DXGI_FORMAT_R32_FLOAT) {
-        hr = DirectX::Convert(linear, DXGI_FORMAT_R32_FLOAT, DirectX::TEX_FILTER_DEFAULT,
+        const HRESULT hr = DirectX::Convert(linear, DXGI_FORMAT_R32_FLOAT, DirectX::TEX_FILTER_DEFAULT,
             DirectX::TEX_THRESHOLD_DEFAULT, converted);
         if (FAILED(hr)) {
             return false;
@@ -100,27 +143,13 @@ bool LoadHeightMapFromFile(
     DirectX::ScratchImage resized;
     const size_t targetW = static_cast<size_t>(terrain.columns);
     const size_t targetH = static_cast<size_t>(terrain.rows);
-    if (src->width != targetW || src->height != targetH) {
-        hr = DirectX::Resize(*src, targetW, targetH, DirectX::TEX_FILTER_CUBIC, resized);
-        if (FAILED(hr)) {
-            return false;
-        }
-        src = resized.GetImage(0, 0, 0);
+    if (!ResizeToTerrain(src, targetW, targetH, resized)) {
+        return false;
     }
 
-    const size_t count = targetW * targetH;
-    std::vector<float> heights(count);
-    for (size_t z = 0; z < targetH; ++z) {
-        const std::uint8_t* row = src->pixels + z * src->rowPitch;
-        for (size_t x = 0; x < targetW; ++x) {
-            float value = 0.0f;
-            std::memcpy(&value, row + x * sizeof(float), sizeof(float));
-            if (!std::isfinite(value)) {
-                return false;
-            }
-            const float p = std::clamp(value, 0.0f, 1.0f);
-            heights[z * targetW + x] = unipolar ? p : (p * 2.0f - 1.0f);
-        }
+    std::vector<float> heights;
+    if (!ReadHeightPixels(*src, targetW, targetH, unipolar, heights)) {
+        return false;
     }
 
     terrain.heightData.swap(heights);

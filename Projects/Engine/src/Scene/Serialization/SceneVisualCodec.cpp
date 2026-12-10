@@ -127,37 +127,11 @@ void ReadParticleEmitter(GameObject& go, const toml::table& object)
     go.AddComponent<ParticleEmitter>(std::move(emitter));
 }
 
-void ReadVisualComponents(GameObject& go, const toml::table& object, renderer::ResourceManager* resources)
+namespace {
+
+/// @brief DecalComponent の参照パス・色・寿命・フレームアニメーションを読む。
+void ReadDecalComponent(GameObject& go, const toml::table& object)
 {
-    if (auto* tfTbl = object["transform"].as_table()) {
-        auto& t = go.transform;
-        t.position = ArrToVec3((*tfTbl)["position"].as_array());
-        t.rotation = ArrToQuat((*tfTbl)["rotation"].as_array());
-        t.scale    = ArrToVec3((*tfTbl)["scale"].as_array(), { 1.0f, 1.0f, 1.0f });
-    }
-
-    if (auto* mrTbl = object["MeshRenderer"].as_table()) {
-        MeshRenderer mr{};
-        mr.meshPath = (*mrTbl)["mesh"].value_or(std::string{});
-        mr.enabled  = (*mrTbl)["enabled"].value_or(true);
-        // 既存シーンにキーが無い場合は true (従来どおり全メッシュが影を落とす)。
-        mr.castShadows = (*mrTbl)["castShadows"].value_or(true);
-        mr.bakeStaticShadow = (*mrTbl)["bakeStaticShadow"].value_or(false);
-        mr.directLightmap = (*mrTbl)["directLightmap"].value_or(std::string{});
-
-        if (!mr.meshPath.empty()) {
-            mr.mesh = ResolveMesh(mr.meshPath, resources);
-            if (resources && !mr.mesh)
-                FBZZ_LOG_WARN("SceneSerializer: failed to resolve mesh '%s'", mr.meshPath.c_str());
-        }
-        go.AddComponent<MeshRenderer>(std::move(mr));
-    }
-
-    // マテリアルは専用の読み取り関数へ渡す。
-    if (auto* matTbl = object["MaterialComponent"].as_table()) {
-        go.AddComponent<MaterialComponent>(ReadMaterialComponent(*matTbl));
-    }
-
     // デコールの参照パスと色を読む。
     if (auto* decalTbl = object["DecalComponent"].as_table()) {
         DecalComponent decal{};
@@ -203,9 +177,11 @@ void ReadVisualComponents(GameObject& go, const toml::table& object, renderer::R
         go.AddComponent<DecalComponent>(std::move(decal));
     }
 
-    // ライトを読む。続けてカメラを読む。
-    ReadLightComponent(go, object);
+}
 
+/// @brief CameraComponent のレンズ・カリング・背景・レイヤー別距離を読む。
+void ReadCameraComponent(GameObject& go, const toml::table& object)
+{
     if (auto* ccTbl = object["CameraComponent"].as_table()) {
         CameraComponent cc{};
         cc.fovY    = (float)(*ccTbl)["fovY"].value_or(60.0);
@@ -242,6 +218,48 @@ void ReadVisualComponents(GameObject& go, const toml::table& object, renderer::R
         go.AddComponent<CameraComponent>(cc);
     }
 
+}
+
+} // namespace
+
+void ReadVisualComponents(GameObject& go, const toml::table& object, renderer::ResourceManager* resources)
+{
+    if (auto* tfTbl = object["transform"].as_table()) {
+        auto& t = go.transform;
+        t.position = ArrToVec3((*tfTbl)["position"].as_array());
+        t.rotation = ArrToQuat((*tfTbl)["rotation"].as_array());
+        t.scale    = ArrToVec3((*tfTbl)["scale"].as_array(), { 1.0f, 1.0f, 1.0f });
+    }
+
+    if (auto* mrTbl = object["MeshRenderer"].as_table()) {
+        MeshRenderer mr{};
+        mr.meshPath = (*mrTbl)["mesh"].value_or(std::string{});
+        mr.enabled  = (*mrTbl)["enabled"].value_or(true);
+        // 既存シーンにキーが無い場合は true (従来どおり全メッシュが影を落とす)。
+        mr.castShadows = (*mrTbl)["castShadows"].value_or(true);
+        mr.bakeStaticShadow = (*mrTbl)["bakeStaticShadow"].value_or(false);
+        mr.directLightmap = (*mrTbl)["directLightmap"].value_or(std::string{});
+
+        if (!mr.meshPath.empty()) {
+            mr.mesh = ResolveMesh(mr.meshPath, resources);
+            if (resources && !mr.mesh)
+                FBZZ_LOG_WARN("SceneSerializer: failed to resolve mesh '%s'", mr.meshPath.c_str());
+        }
+        go.AddComponent<MeshRenderer>(std::move(mr));
+    }
+
+    // マテリアルは専用の読み取り関数へ渡す。
+    if (auto* matTbl = object["MaterialComponent"].as_table()) {
+        go.AddComponent<MaterialComponent>(ReadMaterialComponent(*matTbl));
+    }
+
+    ReadDecalComponent(go, object);
+
+    // ライトを読む。続けてカメラを読む。
+    ReadLightComponent(go, object);
+
+    ReadCameraComponent(go, object);
+
     // LOD の切替距離は専用形式で読み、中心となる個体の参照は全個体の生成後に復元する。
     if (const auto* lodTable = object["LODGroupComponent"].as_table()) {
         go.AddComponent<LODGroupComponent>(ReadLODGroupComponent(*lodTable));
@@ -263,43 +281,11 @@ void ReadVisualComponents(GameObject& go, const toml::table& object, renderer::R
     ReadComponentReflected<MeshTrailComponent>(go, object, "MeshTrailComponent");
 }
 
-void WriteVisualComponents(GameObject& go, toml::table& goTbl, Scene& scene)
+namespace {
+
+/// @brief DecalComponent の参照パス・色・寿命・フレームアニメーションを表へ書く。
+void WriteDecalComponent(GameObject& go, toml::table& goTbl)
 {
-    if (auto* mr = go.GetComponent<MeshRenderer>(); mr) {
-        if (mr->mesh && mr->meshPath.empty())
-            FBZZ_LOG_WARN("SceneSerializer: MeshRenderer '%s' has mesh but no meshPath; it cannot be restored", go.name.c_str());
-        toml::table mrTbl;
-        mrTbl.insert("mesh",        mr->meshPath);
-        mrTbl.insert("enabled",     mr->enabled);
-        mrTbl.insert("castShadows", mr->castShadows);
-        mrTbl.insert("bakeStaticShadow", mr->bakeStaticShadow);
-        if (!mr->directLightmap.empty()) {
-            mrTbl.insert("directLightmap", mr->directLightmap);
-        }
-        goTbl.insert("MeshRenderer", std::move(mrTbl));
-    }
-
-    if (auto* mc = go.GetComponent<MaterialComponent>(); mc) {
-        toml::table matTbl;
-        matTbl.insert("material", mc->GetMaterialPath());
-        matTbl.insert("enabled",  mc->IsEnabled());
-        matTbl.insert("visible",  mc->IsVisible());
-        // submesh 1 以降のマテリアルスロット。単一マテリアルのオブジェクトでは
-        // 空配列を書かず、既存シーンの diff を増やさない。
-        if (mc->SlotCount() > 1u) {
-            toml::array slotArr;
-            for (size_t index = 1; index < mc->SlotCount(); ++index) {
-                const auto& slot = mc->RawSlotAt(index);
-                toml::table slotTbl;
-                slotTbl.insert("material", slot.GetMaterialPath());
-                slotTbl.insert("visible",  slot.IsVisible());
-                slotArr.push_back(std::move(slotTbl));
-            }
-            matTbl.insert("slots", std::move(slotArr));
-        }
-        goTbl.insert("MaterialComponent", std::move(matTbl));
-    }
-
     // デコールの参照パスと色を表へ書く。
     if (auto* decal = go.GetComponent<DecalComponent>()) {
         toml::table decalTbl;
@@ -338,8 +324,11 @@ void WriteVisualComponents(GameObject& go, toml::table& goTbl, Scene& scene)
         goTbl.insert("DecalComponent", std::move(decalTbl));
     }
 
-    WriteComponentReflected<LightComponent>(go, goTbl, "LightComponent");
+}
 
+/// @brief CameraComponent のレンズ・カリング・背景・レイヤー別距離を表へ書く。
+void WriteCameraComponent(GameObject& go, toml::table& goTbl)
+{
     // カメラのレンズ設定を表へ書く。
     if (auto* cc = go.GetComponent<CameraComponent>()) {
         toml::table ccTbl;
@@ -378,6 +367,11 @@ void WriteVisualComponents(GameObject& go, toml::table& goTbl, Scene& scene)
         goTbl.insert("CameraComponent", std::move(ccTbl));
     }
 
+}
+
+/// @brief LODGroupComponent の設定と、各レベルの描画対象を表へ書く。
+void WriteLODGroupComponent(GameObject& go, toml::table& goTbl, Scene& scene)
+{
     // LOD グループの設定と、各レベルの描画対象を書く。
     if (auto* lodGroup = go.GetComponent<LODGroupComponent>()) {
         toml::table lodTbl;
@@ -402,6 +396,55 @@ void WriteVisualComponents(GameObject& go, toml::table& goTbl, Scene& scene)
         lodTbl.insert("levels", std::move(levelsArr));
         goTbl.insert("LODGroupComponent", std::move(lodTbl));
     }
+
+}
+
+} // namespace
+
+void WriteVisualComponents(GameObject& go, toml::table& goTbl, Scene& scene)
+{
+    if (auto* mr = go.GetComponent<MeshRenderer>(); mr) {
+        if (mr->mesh && mr->meshPath.empty())
+            FBZZ_LOG_WARN("SceneSerializer: MeshRenderer '%s' has mesh but no meshPath; it cannot be restored", go.name.c_str());
+        toml::table mrTbl;
+        mrTbl.insert("mesh",        mr->meshPath);
+        mrTbl.insert("enabled",     mr->enabled);
+        mrTbl.insert("castShadows", mr->castShadows);
+        mrTbl.insert("bakeStaticShadow", mr->bakeStaticShadow);
+        if (!mr->directLightmap.empty()) {
+            mrTbl.insert("directLightmap", mr->directLightmap);
+        }
+        goTbl.insert("MeshRenderer", std::move(mrTbl));
+    }
+
+    if (auto* mc = go.GetComponent<MaterialComponent>(); mc) {
+        toml::table matTbl;
+        matTbl.insert("material", mc->GetMaterialPath());
+        matTbl.insert("enabled",  mc->IsEnabled());
+        matTbl.insert("visible",  mc->IsVisible());
+        // submesh 1 以降のマテリアルスロット。単一マテリアルのオブジェクトでは
+        // 空配列を書かず、既存シーンの diff を増やさない。
+        if (mc->SlotCount() > 1u) {
+            toml::array slotArr;
+            for (size_t index = 1; index < mc->SlotCount(); ++index) {
+                const auto& slot = mc->RawSlotAt(index);
+                toml::table slotTbl;
+                slotTbl.insert("material", slot.GetMaterialPath());
+                slotTbl.insert("visible",  slot.IsVisible());
+                slotArr.push_back(std::move(slotTbl));
+            }
+            matTbl.insert("slots", std::move(slotArr));
+        }
+        goTbl.insert("MaterialComponent", std::move(matTbl));
+    }
+
+    WriteDecalComponent(go, goTbl);
+
+    WriteComponentReflected<LightComponent>(go, goTbl, "LightComponent");
+
+    WriteCameraComponent(go, goTbl);
+
+    WriteLODGroupComponent(go, goTbl, scene);
 
     WriteComponentReflected<EnvironmentLightComponent>(go, goTbl, "EnvironmentLightComponent");
 

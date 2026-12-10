@@ -19,6 +19,7 @@
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <limits>
+#include <optional>
 #include <sstream>
 
 namespace fbzz::scene {
@@ -151,48 +152,67 @@ void ReadHoles(const toml::table& terrainTbl, TerrainComponent& tc)
     }
 }
 
-bool ReadTerrainData(const toml::table& terrainTbl, TerrainComponent& tc, bool strictGeometry)
-{
-    // strictGeometry のときは、格子の大きさと高さデータの数が一致し、値がすべて有限であることを検証して、不正なら false で終える。
-    const auto columns = terrainTbl["columns"].value<int64_t>();
-    const auto rows = terrainTbl["rows"].value<int64_t>();
-    const auto columnCount = columns.value_or(int64_t{129});
-    const auto rowCount = rows.value_or(int64_t{129});
-    const auto* heightArr = terrainTbl["heightData"].as_array();
-    if (strictGeometry) {
-        constexpr auto maxDimension = (std::numeric_limits<int>::max)();
-        if ((terrainTbl.contains("columns") && !columns) || (terrainTbl.contains("rows") && !rows)
-            || columnCount <= 0 || rowCount <= 0 || columnCount > maxDimension || rowCount > maxDimension) {
-            return false;
-        }
-        const auto vertices = static_cast<uint64_t>(columnCount) * static_cast<uint64_t>(rowCount);
-        if (!heightArr || heightArr->size() != vertices
-            || vertices > (std::numeric_limits<size_t>::max)() / TERRAIN_SPLAT_SLOTS) {
-            return false;
-        }
-    }
+/// 地形文書の格子の大きさ (columns / rows) の指定。省略時は 129 を使う。
+struct GridDimensions {
+    std::optional<int64_t> columns; ///< 文書の columns。無い、または整数でなければ空。
+    std::optional<int64_t> rows; ///< 文書の rows。無い、または整数でなければ空。
+    int64_t columnCount = 129; ///< 採用する columns。
+    int64_t rowCount = 129; ///< 採用する rows。
+};
 
-    // 格子の大きさ・セル幅・最大高さなどの基本設定を読む。
-    tc.columns          = static_cast<int>(columnCount);
-    tc.rows             = static_cast<int>(rowCount);
+GridDimensions ReadGridDimensions(const toml::table& terrainTbl)
+{
+    GridDimensions dims;
+    dims.columns = terrainTbl["columns"].value<int64_t>();
+    dims.rows = terrainTbl["rows"].value<int64_t>();
+    dims.columnCount = dims.columns.value_or(int64_t{129});
+    dims.rowCount = dims.rows.value_or(int64_t{129});
+    return dims;
+}
+
+/// 格子の大きさと高さデータの数が一致し、頂点数がスプラットの確保に収まることを検証する。
+bool ValidateStrictGrid(const toml::table& terrainTbl, const GridDimensions& dims, const toml::array* heightArr)
+{
+    constexpr auto maxDimension = (std::numeric_limits<int>::max)();
+    if ((terrainTbl.contains("columns") && !dims.columns) || (terrainTbl.contains("rows") && !dims.rows)
+        || dims.columnCount <= 0 || dims.rowCount <= 0 || dims.columnCount > maxDimension || dims.rowCount > maxDimension) {
+        return false;
+    }
+    const auto vertices = static_cast<uint64_t>(dims.columnCount) * static_cast<uint64_t>(dims.rowCount);
+    return heightArr && heightArr->size() == vertices
+        && vertices <= (std::numeric_limits<size_t>::max)() / TERRAIN_SPLAT_SLOTS;
+}
+
+/// 格子の大きさ・セル幅・最大高さなどの基本設定を読む。strictGeometry のときは値が有限かも確かめる。
+bool ReadBasicSettings(const toml::table& terrainTbl, TerrainComponent& tc, const GridDimensions& dims, bool strictGeometry)
+{
+    tc.columns          = static_cast<int>(dims.columnCount);
+    tc.rows             = static_cast<int>(dims.rowCount);
     tc.cellSize         = static_cast<float>(terrainTbl["cellSize"].value_or(1.0));
     tc.maxHeight        = static_cast<float>(terrainTbl["maxHeight"].value_or(30.0));
     tc.chunkSize        = static_cast<int>(terrainTbl["chunkSize"].value_or(int64_t{32}));
     tc.heightBlendDepth = static_cast<float>(terrainTbl["heightBlendDepth"].value_or(0.2));
-    if (strictGeometry && (!std::isfinite(tc.cellSize) || tc.cellSize <= 0.0f
-        || !std::isfinite(tc.maxHeight) || !std::isfinite(tc.heightBlendDepth))) {
-        return false;
-    }
-    // 地形レイヤーの材質のパスを、上限までの数だけ読む。
-    if (const auto* layerArr = terrainTbl["layerMaterials"].as_array()) {
-        const size_t layerCount = (std::min)(layerArr->size(), static_cast<size_t>(TERRAIN_MAX_LAYERS));
-        tc.layerMaterials.resize(layerCount);
-        for (size_t li = 0; li < layerCount; ++li) {
-            tc.layerMaterials[li] = (*layerArr)[li].value_or(std::string{});
-        }
-    }
+    return !(strictGeometry && (!std::isfinite(tc.cellSize) || tc.cellSize <= 0.0f
+        || !std::isfinite(tc.maxHeight) || !std::isfinite(tc.heightBlendDepth)));
+}
 
-    // 高さデータを読む。頂点数と合わなければ警告して平らに戻す。
+/// 地形レイヤーの材質のパスを、上限までの数だけ読む。
+void ReadLayerMaterials(const toml::table& terrainTbl, TerrainComponent& tc)
+{
+    const auto* layerArr = terrainTbl["layerMaterials"].as_array();
+    if (!layerArr) {
+        return;
+    }
+    const size_t layerCount = (std::min)(layerArr->size(), static_cast<size_t>(TERRAIN_MAX_LAYERS));
+    tc.layerMaterials.resize(layerCount);
+    for (size_t li = 0; li < layerCount; ++li) {
+        tc.layerMaterials[li] = (*layerArr)[li].value_or(std::string{});
+    }
+}
+
+/// 高さデータを読む。頂点数と合わなければ警告して平らに戻す。strictGeometry のときは不正な値で false を返す。
+bool ReadHeightData(const toml::array* heightArr, TerrainComponent& tc, bool strictGeometry)
+{
     tc.heightData.clear();
     if (heightArr) {
         tc.heightData.reserve(heightArr->size());
@@ -206,49 +226,84 @@ bool ReadTerrainData(const toml::table& terrainTbl, TerrainComponent& tc, bool s
         }
     }
     if (tc.heightData.size() != tc.VertexCount()) {
-        if (!tc.heightData.empty())
+        if (!tc.heightData.empty()) {
             FBZZ_LOG_WARN("TerrainAssetSerializer: heightData size %zu != %zu, reset to flat",
                           tc.heightData.size(), tc.VertexCount());
+        }
         tc.heightData.assign(tc.VertexCount(), 0.0f);
     }
+    return true;
+}
 
-    // splatData (旧形式の RGBA 4 層) は読まない。MigrateTerrainDocument が splatIndices / splatWeights へ直す。
-    // 材質のブレンド (splat) と穴を読む。旧形式 (RGBA 4 層) の splatData は読まず、読めなければ既定値にする。
-    if (!ReadSplat(terrainTbl, tc)) {
-        tc.InitDefaultSplat();
+/// 地表メッシュの位置 (x, y, z の並び) を読む。
+bool ReadSurfacePositions(const toml::array& positions, TerrainComponent& tc)
+{
+    for (size_t i = 0; i < positions.size(); i += 3) {
+        const auto x = positions[i].value<double>(), y = positions[i + 1].value<double>();
+        const auto z = positions[i + 2].value<double>();
+        if (!x || !y || !z) {
+            return false;
+        }
+        tc.surfacePositions.push_back({static_cast<float>(*x), static_cast<float>(*y), static_cast<float>(*z)});
     }
+    return true;
+}
 
-    ReadHoles(terrainTbl, tc);
-    // 任意の地表メッシュ (位置と添字) を読む。位置と添字が揃っていて、形状として有効なときだけ受け付ける。
+/// 地表メッシュの添字を読む。値は 0 以上 UINT32_MAX 以下の整数でなければならない。
+bool ReadSurfaceIndices(const toml::array& indices, TerrainComponent& tc)
+{
+    for (const auto& node : indices) {
+        const auto index = node.value<int64_t>();
+        if (!index || *index < 0 || static_cast<uint64_t>(*index) > UINT32_MAX) {
+            return false;
+        }
+        tc.surfaceIndices.push_back(static_cast<uint32_t>(*index));
+    }
+    return true;
+}
+
+/// 任意の地表メッシュ (位置と添字) を読む。位置と添字が揃っていて、形状として有効なときだけ受け付ける。
+bool ReadSurfaceMesh(const toml::table& terrainTbl, TerrainComponent& tc)
+{
     tc.surfacePositions.clear();
     tc.surfaceIndices.clear();
     tc.surfaceMaterial = terrainTbl["surfaceMaterial"].value_or(std::string{});
     const auto* positions = terrainTbl["surfacePositions"].as_array();
     const auto* indices = terrainTbl["surfaceIndices"].as_array();
-    if (positions || indices) {
-        if (!positions || !indices || positions->size() % 3 != 0) {
-            return false;
-        }
-        for (size_t i = 0; i < positions->size(); i += 3) {
-            const auto x = (*positions)[i].value<double>(), y = (*positions)[i + 1].value<double>();
-            const auto z = (*positions)[i + 2].value<double>();
-            if (!x || !y || !z) {
-                return false;
-            }
-            tc.surfacePositions.push_back({static_cast<float>(*x), static_cast<float>(*y), static_cast<float>(*z)});
-        }
-        for (const auto& node : *indices) {
-            const auto index = node.value<int64_t>();
-            if (!index || *index < 0 || static_cast<uint64_t>(*index) > UINT32_MAX) {
-                return false;
-            }
-            tc.surfaceIndices.push_back(static_cast<uint32_t>(*index));
-        }
-        if (!IsValidTerrainSurfaceGeometry(tc.surfacePositions, tc.surfaceIndices)) {
-            return false;
-        }
+    if (!positions && !indices) {
+        return true;
     }
+    if (!positions || !indices || positions->size() % 3 != 0) {
+        return false;
+    }
+    return ReadSurfacePositions(*positions, tc) && ReadSurfaceIndices(*indices, tc)
+        && IsValidTerrainSurfaceGeometry(tc.surfacePositions, tc.surfaceIndices);
+}
 
+bool ReadTerrainData(const toml::table& terrainTbl, TerrainComponent& tc, bool strictGeometry)
+{
+    // strictGeometry のときは、格子の大きさと高さデータの数が一致し、値がすべて有限であることを検証して、不正なら false で終える。
+    const auto dims = ReadGridDimensions(terrainTbl);
+    const auto* heightArr = terrainTbl["heightData"].as_array();
+    if (strictGeometry && !ValidateStrictGrid(terrainTbl, dims, heightArr)) {
+        return false;
+    }
+    if (!ReadBasicSettings(terrainTbl, tc, dims, strictGeometry)) {
+        return false;
+    }
+    ReadLayerMaterials(terrainTbl, tc);
+    if (!ReadHeightData(heightArr, tc, strictGeometry)) {
+        return false;
+    }
+    // 材質のブレンド (splat) と穴を読む。旧形式 (RGBA 4 層) の splatData は読まず、読めなければ既定値にする。
+    // 旧形式は MigrateTerrainDocument が splatIndices / splatWeights へ直す。
+    if (!ReadSplat(terrainTbl, tc)) {
+        tc.InitDefaultSplat();
+    }
+    ReadHoles(terrainTbl, tc);
+    if (!ReadSurfaceMesh(terrainTbl, tc)) {
+        return false;
+    }
     // 読み込んだ内容を描画・衝突へ反映させるため、各更新フラグを立てる。
     tc.heightDirty = true;
     tc.splatDirty = true;

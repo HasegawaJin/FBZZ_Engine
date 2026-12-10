@@ -133,15 +133,20 @@ FBZZ_ENGINE_API bool ReplacePrefabInstanceAsset(Scene& scene,
                                  std::vector<EntityID>& outRootEntities,
                                  const PrefabOverrideSet* overrides = nullptr);
 
+/// @brief レビュー済みのメモリ上の文書と、その元になった実際のテンプレート基準。
+struct ReviewedPrefabDocument {
+    const toml::table& document; ///< 置き換えに使う階層の文書。安定したソース ID を持つ単一ルート。
+    const std::string& sourceSnapshot; ///< document 内のローカル上書きを含まない、実際のテンプレート基準。
+};
+
 /// @brief レビュー済みのメモリ上の階層を、アセットと同じ準備、追加、参照再割り当て、破棄のトランザクションで置き換える。
-/// @note sourceSnapshot は document 内のローカル上書きを含まない、実際のテンプレート基準。
+/// @note reviewed.sourceSnapshot は reviewed.document 内のローカル上書きを含まない、実際のテンプレート基準。
 /// @note preserveGuids にインスタンス固有のキーを含め、保持するローカル個体の保存 ID を保つ。
-/// @pre document は安定したソース ID を持つ単一ルート。公開前に呼び出し側でレビュー結果とソースを再検証する。
+/// @pre reviewed.document は安定したソース ID を持つ単一ルート。公開前に呼び出し側でレビュー結果とソースを再検証する。
 FBZZ_ENGINE_API bool ReplacePrefabInstanceDocument(Scene& scene,
                                     EntityID rootEntity,
                                     const std::string& reference,
-                                    const toml::table& document,
-                                    const std::string& sourceSnapshot,
+                                    const ReviewedPrefabDocument& reviewed,
                                     const std::unordered_map<std::string, std::string>& preserveGuids,
                                     std::vector<EntityID>& outRootEntities);
 

@@ -177,19 +177,21 @@ struct WorldPcgDiagnostics {
 /// @param[in] profile 生成に使う設定。配置範囲と距離はワールド空間の [m]。
 /// @param[out] diagnostic 最初の検証エラー。全項目が有効なら空にする。
 [[nodiscard]] FBZZ_ENGINE_API bool ValidateWorldPcgProfile(const WorldPcgProfile& profile, std::string& diagnostic);
+/// @brief 生成の任意の入力。生息地の標本化関数と、棄却サンプルの出力先。
+struct WorldPcgGenerateOptions {
+    WorldPcgHabitatSampler sampleHabitat; ///< 生息地フィールドを埋める関数。空なら使わない。
+    WorldPcgDiagnostics* diagnostics = nullptr; ///< 棄却地点の出力先。null なら集めない。
+};
+
 /// @return 候補やインスタンスの上限超過、ID 衝突を含め、失敗時は out を変更しない。
 /// @note ワールド空間に固定したジッター格子により、範囲やセル寸法を変えても既存候補の位置は変わらない。
 /// @note 任意の配置上限はフィルター後の候補を決定的に選び、ストリーミングセルは変えない。
 /// @note 結果は生成した個体だけを所有し、保護済み配置と手動配置は読み取り専用入力とする。
+/// @note options.diagnostics には棄却した地表地点を件数制限付きで決定的に抜き出す。地面のない地点は件数だけを記録し、失敗時は変更しない。採取サンプルは配置や指紋に影響しない。
 /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/using-pcg-generation-modes-in-unreal-engine Epic PCG partitioned generation concepts.
 [[nodiscard]] FBZZ_ENGINE_API bool GenerateWorldPcg(const WorldPcgProfile& profile, const WorldPcgSampler& sample,
     std::span<const math::Vector3> protectedPositions, WorldPcgResult& out, std::string& diagnostic,
-    const WorldPcgHabitatSampler& sampleHabitat = {});
-/// @note 棄却した地表地点を件数制限付きで決定的に抜き出す。地面のない地点は件数だけを記録する。
-/// @return 失敗時は out と diagnostics を変更しない。採取サンプルは配置や指紋に影響しない。
-[[nodiscard]] FBZZ_ENGINE_API bool GenerateWorldPcg(const WorldPcgProfile& profile, const WorldPcgSampler& sample,
-    std::span<const math::Vector3> protectedPositions, WorldPcgResult& out, std::string& diagnostic,
-    const WorldPcgHabitatSampler& sampleHabitat, WorldPcgDiagnostics* diagnostics);
+    const WorldPcgGenerateOptions& options = {});
 /// @return 検証済みの UTF-8 TOML。失敗時は outText を変更しない。ファイル I/O は行わない。
 [[nodiscard]] FBZZ_ENGINE_API bool SerializeWorldPcgProfile(const WorldPcgProfile& profile, std::string& outText, std::string& diagnostic);
 /// @return 不正なテキストや未知の版では out を変更しない。ファイル I/O は行わない。

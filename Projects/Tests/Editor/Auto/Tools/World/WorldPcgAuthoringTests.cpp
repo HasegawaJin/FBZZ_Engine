@@ -1041,7 +1041,7 @@ TEST_F(WorldPcgAuthoringTest, IndexedSurfaceSamplingMatchesFullSceneQueries)
         return true;
     };
     ASSERT_TRUE(scene::GenerateWorldPcg(m_profile, fullSampler, {}, full, diagnostic,
-        [&](const auto&, auto& out) { sampleWater(out, true); }))
+        {[&](const auto&, auto& out) { sampleWater(out, true); }}))
         << diagnostic;
     EXPECT_GT(full.stats.waterRejected, 0u);
     EXPECT_GT(full.stats.waterLevelRejected, 0u);
