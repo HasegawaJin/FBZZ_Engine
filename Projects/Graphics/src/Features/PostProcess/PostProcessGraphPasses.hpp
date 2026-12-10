@@ -13,14 +13,6 @@ namespace fbzz::renderer {
 
 struct RenderViewResources;
 
-/// @brief 全画面三角形で描くポストプロセスの PSO を要求する。PSO の記述は共通の postprocPSO を使う。
-/// @param[in,out] sink 要求の受け取り口。
-/// @param[in] context ハンドルを持つ文脈。
-/// @param[in] shader 描画に使うシェーダー。無効なら何もしない。
-/// @param[in] target 描画先。無効ならバックバッファ。
-void RequestFullscreenPipeline(PipelineRequestSink& sink, const RenderViewInputs& context,
-                               ResourceHandle<ShaderTag> shader, ResourceHandle<RenderTargetTag> target);
-
 /// @return 指定した TAA サンプル位相の履歴を登録・参照する論理名。
 [[nodiscard]] inline std::string TaaRawHistoryName(uint32_t phase)
 {
@@ -45,7 +37,6 @@ public:
 
     std::string_view Name() const override { return passname::COMPOSITE; }
     void Setup(PassBuilder& builder, const RenderViewInputs& context) const override;
-    void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const override;
     void Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&) override;
 
 private:
@@ -62,7 +53,6 @@ public:
 
     std::string_view Name() const override { return "TAA"; }
     void Setup(PassBuilder& builder, const RenderViewInputs& context) const override;
-    void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const override;
     void Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&) override;
 
 private:
@@ -75,7 +65,6 @@ class UpscalePass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "Upscale"; }
     void Setup(PassBuilder& builder, const RenderViewInputs& context) const override;
-    void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const override;
     void Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&) override;
 };
 
@@ -92,7 +81,6 @@ public:
 
     std::string_view Name() const override { return m_filter == Filter::FXAA ? "FXAA" : "TAA_Blit"; }
     void Setup(PassBuilder& builder, const RenderViewInputs& context) const override;
-    void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const override;
     void Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&) override;
 
 private:

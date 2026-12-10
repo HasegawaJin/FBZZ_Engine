@@ -10,12 +10,14 @@
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
-#include <Graphics/RHI/State/PipelineRequest.hpp>
+#include <Graphics/RHI/Resources/Format.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/State/RenderState.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Shaders/IShader.hpp>
 #include <Graphics/RHI/State/IPipelineState.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
-#include "../GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include "TerrainChunkCulling.hpp"
 #include "TerrainDrawBinding.hpp"
 #include "TerrainGpuResources.hpp"
@@ -185,41 +187,6 @@ void SubmitTerrainShadowBatchView(const RenderViewInputs& ctx, RenderPassOutputs
 {
     // 事前に準備された GPU の選択結果 (selection.batch) を使って、1 つのビュー (カスケードなど) に対する地形の影を描く。
     SubmitTerrainShadowCastersImpl(ctx, out, frustum, handles, selection);
-}
-
-void RequestTerrainShadowPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx,
-    ResourceHandle<PipelineStateTag> pipelineState, std::span<const ResourceHandle<RenderTargetTag>> targets)
-{
-    // 地形の影の描画で使う PSO を、影の描き込み先ごとに要求する。メッシュシェーダー経路は、PSO が SOLID のときだけ使う。
-    if (!ctx.renderInputs || ctx.renderInputs->View().terrains.empty()) {
-        return;
-    }
-    auto& resources = ctx.resources;
-    // メッシュシェーダー経路は SOLID の PSO 記述のときだけ使う (SubmitTerrainShadowCastersImpl の選択と同じ)。
-    const auto* pipeline = resources.Get(pipelineState);
-    const bool solid = pipeline && pipeline->GetDesc().rasterizer == RasterizerMode::SOLID;
-    ResourceHandle<ShaderTag> meshletShader;
-    ResourceHandle<ShaderTag> gpuShader;
-    if (TerrainMeshletView::IsSupported(ctx) && solid) {
-        meshletShader = TerrainGpuResources::MeshletShader(resources, TerrainShaderVariant::SHADOW);
-    }
-    if (UsesGpuIndirectTerrain(ctx)) {
-        gpuShader = TerrainGpuResources::GpuShader(resources, TerrainShaderVariant::SHADOW);
-    }
-    for (const auto target : targets) {
-        if (!target.IsValid()) {
-            continue;
-        }
-        RequestDrawPipeline(sink, gpuShader, pipelineState, target);
-        if (meshletShader.IsValid()) {
-            PipelineRequest meshlet;
-            meshlet.shader = meshletShader;
-            meshlet.pipelineState = pipelineState;
-            meshlet.target = target;
-            meshlet.meshShader = true;
-            sink.Add(meshlet);
-        }
-    }
 }
 
 } // namespace fbzz::renderer

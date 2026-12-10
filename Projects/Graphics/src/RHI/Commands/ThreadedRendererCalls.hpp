@@ -27,7 +27,7 @@ enum class RendererCallKind : uint8_t {
 
 /// @brief 呼び出しがどのインターフェースの宣言か。IRenderer を分けた 5 つと、IRenderer の外にある入口 (IRayTracingDevice・ThreadedRenderer・RenderCommandTransport)。
 enum class RendererInterface : uint8_t {
-    RENDER_CONTEXT, ///< IRenderContext。描画・コンピュートの記録、描画先の束縛、PSO の要求。
+    RENDER_CONTEXT, ///< IRenderContext。描画・コンピュートの記録、描画先の束縛、PSO の先回りの作成。
     RESOURCE_FACTORY, ///< IRenderResourceFactory。資源の生成・読み戻し・資源更新の直列化。
     GPU_PROFILER, ///< IGpuProfiler。GpuProf で始まる計測。
     FRAME_CONTROL, ///< IRenderFrameControl。フレームの開始・終了・同期、寸法・垂直同期の設定。
@@ -53,8 +53,6 @@ enum class RendererInterface : uint8_t {
     X(BeginComputeBatch, RECORD, RENDER_CONTEXT) \
     X(EndComputeBatch, RECORD, RENDER_CONTEXT) \
     X(EndAsyncCompute, RECORD, RENDER_CONTEXT) \
-    X(RequestPipeline, RECORD, RENDER_CONTEXT) \
-    X(FlushPipelineRequests, RECORD, RENDER_CONTEXT) \
     X(SetVSync, RECORD, FRAME_CONTROL) \
     X(ClearDepth, RECORD, RENDER_CONTEXT) \
     X(ClearDepthRegion, RECORD, RENDER_CONTEXT) \
@@ -124,6 +122,8 @@ enum class RendererInterface : uint8_t {
     X(GpuProfGetSnapshot, LOCAL, GPU_PROFILER) \
     X(IsRenderThread, LOCAL, RENDERER_INFO) \
     X(SetRenderWaitPump, LOCAL, FRAME_CONTROL) \
+    X(PrecompileDraw, LOCAL, RENDER_CONTEXT) \
+    X(SetPipelineCacheFile, LOCAL, FRAME_CONTROL) \
     X(TryObserveIdleReadBoundary, LOCAL, TRANSPORT_ONLY) \
     X(TryWithStableBufferStates, LOCAL, TRANSPORT_ONLY) \
     X(TrySubmitPendingCommands, LOCAL, TRANSPORT_ONLY) \

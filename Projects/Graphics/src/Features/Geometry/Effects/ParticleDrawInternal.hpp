@@ -12,7 +12,9 @@
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderParticleInput.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
-#include <Graphics/RHI/State/PipelineRequest.hpp>
+#include <Graphics/RHI/Resources/Format.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/State/RenderState.hpp>
 #include <cstdint>
 #include <vector>
 
@@ -88,9 +90,6 @@ ResourceHandle<TextureTag> CaptureParticleSceneColor(const RenderViewInputs& con
 /// @param[in,out] context ビューの文脈。
 /// @param[in,out] scratch 取り直し回数と退避画像を保持する作業領域。
 void RecaptureDistortionSource(const RenderParticleInput& emitter, const RenderViewInputs& context, ParticlePassScratch& scratch);
-
-/// @brief SizedRenderTarget::Ensure(..., 1) が作る描画先と同じ構成。描画先が後から作られるパスの PSO 要求に使う。
-[[nodiscard]] PipelineTargetLayout DefaultColorTargetLayout();
 
 /// @brief 自己影の密度 RT を、このパスで最初の 1 回だけクリアし、光源視点の CB を書く。
 /// @param[in,out] ctx ビューの文脈。

@@ -17,6 +17,7 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include "EffectMaterialBinding.hpp"
 #include <Core/Logger/Logger.hpp>
+#include <Core/Logger/LogOnceFilter.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
@@ -25,7 +26,6 @@
 #include <cstddef>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace fbzz::scene {
 
@@ -50,14 +50,14 @@ public:
 private:
     bool WarnOnce(const std::string& path);
     std::unordered_map<std::string, CustomMaterialBinding> m_materials;
-    std::unordered_set<std::string> m_warnedMaterials;
+    core::LogOnceFilter m_warnedMaterials; ///< 警告済みの .mat パス。
 };
 
 CustomPostMaterialCache s_materials;
 
 bool CustomPostMaterialCache::WarnOnce(const std::string& path)
 {
-    return m_warnedMaterials.insert(path).second;
+    return m_warnedMaterials.First(path);
 }
 
 /// @note materialPath から «シェーダー + テクスチャ + b2» を揃える。解決できなければ nullptr
@@ -118,7 +118,7 @@ CustomMaterialBinding* CustomPostMaterialCache::Resolve(renderer::ResourceManage
 void CustomPostMaterialCache::Clear()
 {
     m_materials.clear();
-    m_warnedMaterials.clear();
+    m_warnedMaterials.Clear();
 }
 
 void BindCustomPostMaterial(renderer::RenderCustomPostInput& input, const CustomMaterialBinding& binding)

@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "InstanceSetSubmitter.hpp"
-#include "../GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include "../RenderScenePassHelpers.hpp"
 #include "InstanceLodRules.hpp"
 #include "InstanceMaterialRules.hpp"

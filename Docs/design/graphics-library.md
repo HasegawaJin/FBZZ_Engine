@@ -275,7 +275,7 @@ ResourceManager は持ち主の登録簿を持ち、次の順で通知する。�
 
 `ReleaseResources` は何度呼んでも安全にする。パスは毎フレーム `AddPass` で作り直されるため、フレームをまたぐ資源はパスのメンバーではなく `ResourceManager::Lifetime().AcquireOwnedSystem<T>()` で得る持ち主 `T` に置き、パスは `T` を使うだけにする。`T` は Manager ごとに 1 つで、初回の取得時に作られて登録され、Reset をまたいで同じ実体を返す。複数 Manager があっても持ち主は別々になる。
 
-PSO のキャッシュはこの仕組みの対象外で、要求を集めてまとめて作る別の仕組みに従う。
+PSO のキャッシュはこの仕組みの対象外で、6.1.2 の先回りの仕組みに従う。
 
 **使い分け: 作り直しは持ち主、照合は `ResourceEpoch`。**
 
@@ -307,26 +307,45 @@ PSO のキャッシュはこの仕組みの対象外で、要求を集めてま�
 - パスへの渡し方: 毎フレームの `RenderPassHandles` へ、各持ち主の `Bind` が自分の分だけを書く。持ち主が無いとき (まだ Acquire していない) は、ビュー準備側は `TryGetOwnedSystem` で空として扱う。
 - 互換用の窓口 (旧 `Shared()` など) は置かない。テストは `renderer_test::AcquireEmptyOwner<T>` (`Tests/Graphics/Fixtures/EmptyOwnerFixture.hpp`) で空の持ち主を取り、偽のハンドルを差し込む。
 
-### 6.1.2 PSO の流れ（準備で要求し、切れ目でまとめて作り、Execute では探すだけ）
+### 6.1.2 PSO の流れ（描画を積んだ時点で先回りして並列に作り、記録では引くだけ）
 
-PSO (`ID3D12PipelineState`) のコンパイルは数十 ms かかり得るため、描画の記録中に作らない。決定 (2026-12-07): 準備段階で要求を集め、フレームの切れ目でまとめて作る。
+PSO (`ID3D12PipelineState`) のコンパイルは数十 ms かかり得る。決定 (2026-12-10): パスは PSO を意識しない。描画器が実際に積まれた描画から鍵を作り、ワーカーで先回りして並列に作る。
 
-1. **要求** — `RenderPipeline::CollectEnabledSetups` が、`Setup` の後に有効なパスの `IRenderPass::RequestPipelines(PipelineRequestSink&, ctx)` を呼ぶ。パスは (シェーダー, PSO 記述, 描画先) を `PipelineRequest` として出す。重複は `PipelineRequestSink` が除く。
-2. **まとめて作成** — `RenderPipeline` が要求を `IRenderer::RequestPipeline` で描画スレッドへ送り、続けて `FlushPipelineRequests` を送る。描画スレッドは `DX12PsoCache::Flush` で作成待ちをすべて作る。グラフの Execute より前なので、描画の記録中には作らない。
-3. **探す** — `DX12PipelineResolver::ResolveDraw` (`DX12Renderer` の部品) は `DX12PsoCache::Find` で作成済みの PSO を引く。無いときだけ旧経路 (`GetOrCreate` / `GetOrCreateMesh`) でその場で作る。
-4. **検出** — 旧経路で作ると `DX12PsoCache::GetLateBuildCount` が増え、パス名別 (`GetLateBuildsByPass`) に数えられる。初めて作ったパスごとに警告 `pass X created a PSO during rendering` (英語のログ) を 1 回出す。警告が出るパスは `RequestPipelines` が未実装か、要求が実際の描画と食い違っている。`IRenderer::GetLatePipelineBuildCount` で件数を読める (診断・テスト専用)。
-5. **失敗** — 作成に失敗した鍵は 1 回だけログへ出し、再試行しない (`Find` は nullptr、その PSO を使う描画は捨てられる)。シェーダー再読み込み (`ClearPipelines`) で記録を捨てる。
+2026-12-07 の «準備段階でパスが要求を書き、切れ目でまとめて作る» 方式は廃止した。理由は 3 つある。
 
-- 要求から Flush までの状態 (作成待ち・作成済み・失敗・遅延作成の計数) は `src/RHI/State/PipelineRequestBook.hpp` の台帳が持ち、GPU 無しで単体テストできる (`PipelineRequestTests`)。
-- スレッド: 台帳と `DX12PsoCache` は描画スレッドだけが触る。パスは生産側スレッドで要求を集め、描画コマンドの順序が「要求 → Flush → 描画」を保証するためロックは持たない。
-- 要求は実際の描画の上位集合でよい (視錐台や遮蔽の判定はしない)。
-- **描画先の構成 (色の形式・枚数・Reversed-Z・ステンシル)** は、PSO の鍵に入る 4 つの値で、要求 (`DX12Renderer::RequestPipeline` → `DX12PipelineResolver::Request` → `DX12PsoCache::Request`) と描画 (`DX12PipelineResolver::ResolveDraw` → `Find`) が `src/RHI/Platform/DX12/Pipeline/DX12PipelineTargetKey.hpp` の `MakeTargetKey` で同じ規則から作る (値だけの関数で、GPU 無しで一致をテストする: `PipelineTargetLayoutTests`。入力の決定 `DX12PipelineResolver::MakeRequestInputs` / `MakeDrawInputs` の一致は `DX12PipelineResolverTests`)。
-  - `PipelineRequest::layout` (`PipelineTargetLayout`) を指定すると、資源を引かずその構成を使う。指定が無ければ従来どおり `target` (無効ならバックバッファ) から決める。
-  - layout が要るのは、(1) MRT の枚数が `target` と違う描画 (TAA の cycleReady は `SetRenderTargetColors` で履歴 2 枚 + 位相 1 枚の 3 枚を束縛する。MRT を明示した描画は深度を束縛しないので Reversed-Z・ステンシルは常に false)、(2) 初回フレームに描画先がまだ無い描画 (雲の作業用 RT・雲と集光の深度コピー先)。
-  - layout は資源を作る記述子から `PipelineTargetLayout::FromDesc(desc)` / `ColorOnly(format, count)` で作り、資源の作成と要求が同じ定数 (`TAA_HISTORY_DESC` など) を使う。深度の形式は固定 (ステンシル無しは D32_FLOAT、有りは D32_FLOAT_S8X24_UINT) なので `withStencil` だけを持つ。
-- **グラフの外で描く撮影**は、撮影の入口で `PipelineRequestSink` に要求を集め、最初の描画の前に `SubmitPipelineRequests` (`Features/Pipeline/PipelineRequestSubmission.hpp`) で `RequestPipeline` + `FlushPipelineRequests` を送る (フレームの切れ目の代わりに撮影の切れ目でまとめて作る)。対象: `CaptureReflectionProbe`・`CaptureSurfaceView`・`BakeLightProbe`・`ExecuteSkyCapturePass`・`BakeDirectionalStaticShadow`。補助ビューのパス (`AuxiliaryViewPass`) はグラフのパスなので `RequestPipelines` で出す。
-- **カスタムポストプロセス**は lambda で登録される生のパスで `RequestPipelines` を持たないので、要求を出す関数 `RequestCustomPostProcessPipelines` を lambda の外へ出し、ViewPipeline の準備段階 (`BuildViewPipeline` の末尾、描画先はビューが持つハンドルで決まる) から送る。
-- 新しいパスは `RequestPipelines` を実装し、Execute が引くのと同じ (シェーダー, PSO 記述, 描画先) を要求する。移行状況は `Scratch/ReadabilityAudit` の 4-1b 報告を参照。
+- 要求 (`RequestPipelines`) と描画 (`Execute`) の二重管理になり、37 のパスで描画の条件を書き写す必要があった。食い違うと描画中の作成に落ちる。
+- まとめて作る `Flush` は描画スレッドで直列に実行していた。描画中に作る場合と同じフレーム・同じスレッドなので、カクつきはほとんど減っていなかった。
+- 描画中の作成の経路で、`ComPtr` の単項 `&` によって PSO が null になる不具合 (2026-12-10) が出た。選択輪郭を有効にするとタイヤ・UI・SceneView・Render Pass Viewer が消えた。
+
+流れ:
+
+1. **先回り** — パスが `IRenderContext::Submit` (または `CullDraw`) で描画を積むと、`ThreadedRenderer` が生産側スレッドでハンドルの組 (シェーダー, PSO 記述, トポロジー, メッシュシェーダー経路, 束縛中の描画先 `DrawTargetBinding`) を見る。初めて見る組なら `IRenderContext::PrecompileDraw` を実デバイスへ直接渡す (表の分類は LOCAL)。束縛中の描画先は `SetRenderTarget` / `SetRenderTargetFace` / `SetRenderTargetColors` / `BeginFrame` で生産側でも追う。
+2. **鍵と作成** — `DX12Renderer::PrecompileDraw` は資源を引き、描画時と同じ `DX12PipelineResolver::MakeDrawInputs` で鍵を作って `DX12PsoCache::Precompile` へ渡す。キャッシュは鍵を表 (`PipelineTable`) に «作成中» として予約し、シェーダーのバイトコードと入力レイアウトの複製 (`DX12ShaderSnapshot`) を持たせたジョブを `PipelineCompileWorkers` (既定 1〜4 本) で実行する。`ID3D12Device` の作成関数は複数スレッドから同時に呼べる。
+3. **引く** — 描画スレッドが記録するとき、`DX12PipelineResolver::ResolveDraw` → `DX12PsoCache::GetOrCreate` が表を引く。完成していれば返し、作成中なら終わるまで待ち、誰も作っていなければその場で作る。PSO は値 (`ComPtr` のコピー) で受け取り、表の要素のアドレスは外へ出さない。
+4. **検出** — その場で作った件数を `GetLateBuildCount` / パス名別の `GetLateBuildsByPass` で数え、パスと鍵の組ごとに 1 回だけ警告 `pass X compiled a PSO on the render thread in N ms (shader=... 鍵の中身)` を出す。先回りの経路を通らない描画 (描画スレッド上で同期実行される `RenderDebugPreview` など) が対象になる。`IRenderer::GetLatePipelineBuildCount` は診断・テスト専用。
+5. **失敗** — 作成に失敗した鍵は 1 回だけログへ出し、再試行しない (`GetOrCreate` は nullptr を返し、描画は `DX12Renderer::RejectDraw` が段とシェーダーを 1 回だけ警告して捨てる)。シェーダー再読み込み (`ClearPipelines`) は作成中が無くなるまで待ってから記録を捨てる。`ThreadedRenderer` のふるいはシェーダーの版 (`ShaderLibrary::Version`) が変わると空にする。
+
+- 表 `src/RHI/State/PipelineTable.hpp` とワーカー `src/RHI/State/PipelineCompileWorkers.hpp` は GPU 無しで単体テストする (`PipelineTableTests`)。先回りの振り分けは `ThreadedRendererCallKindTests`、鍵の規則は `DX12PipelineResolverTests`。
+- スレッド: `Precompile` と `PrecompileDraw` は任意のスレッドから呼べる。表は錠で守る。その場での作成の計数と警告は描画スレッドだけが触る。
+- 停止: `DX12PsoCache::Shutdown` は積まれたジョブを最後まで実行してからワーカーを止める。予約した鍵を作らずに捨てると、待っている描画が進まなくなるため。
+- 先回りは «ふるい» なので、外れても描画は正しい (描画スレッドがその場で作る)。パスや撮影の入口に PSO の要求を書く必要は無い。
+- 鍵のシェーダーは中身のハッシュ (`DX12Shader::GetContentHash`: 各段のバイトコードと入力レイアウトの FNV-1a 64) で指す。起動をまたいでも同じ値になり、次の «記録» の鍵と描画の鍵が一致する。
+
+#### PSO の記録 (決定 2026-12-10: 前回作った PSO を次の起動で先に作る)
+
+先回りは描画を積んだ時点からなので、起動直後・シーンを開いた直後の最初の 1 フレームは作成が間に合わない。そこで、作った PSO の作り方を次の起動へ持ち越す。
+
+- 何を残すか: PSO の作り方 (シェーダーのバイトコード・入力レイアウトと、鍵の描画状態) だけを残す。ドライバーがコンパイルした PSO そのもの (`GetCachedBlob` / `ID3D12PipelineLibrary`) は残さない。ドライバーや GPU が変わると使えず、ドライバー自身も PSO をディスクへキャッシュするため、作り方さえ早く流せば 2 回目以降の作成は速い。
+- 置き場所: `<ProjectRoot>/Library/PipelineCache/<バックエンド名>.psocache` (DX12 なら `DirectX12.psocache`)。`Library/` はプロジェクトの生成物なので、消しても次の起動で作り直される。形式は `src/RHI/Platform/DX12/Pipeline/DX12PipelineCacheFile.hpp` (先頭の印 `FBZZPSO`・版・bindless の有無・シェーダーの表・PSO の鍵)。版・bindless が今と違うか、途中で切れた・余りがあるファイルは読まずに捨てる。
+- 流れ:
+  1. `core::Application::SyncPipelineCacheFile` が毎フレームの開始 (と Editor の起動時の先行描画の前) にプロジェクトのルートを見て、変わったときだけ `IRenderFrameControl::SetPipelineCacheFile` を呼ぶ (表の分類は LOCAL。`ThreadedRenderer` は実デバイスへそのまま渡す)。
+  2. `DX12PsoCache::SetPersistentFile` は今のファイルへ記録を書いてから、新しいファイルを錠の外で読み、記録へ足す。まだ表に無い PSO は急がない列 (`PipelineCompileWorkers::EnqueueBackground`) へ積む。
+  3. 急がない列のジョブは、実行が始まってから鍵を予約する。描画の先回り (`Enqueue`) は常に急がない列より先に取られるので、描画スレッドが待つのは実際に作成中の 1 件だけで、記録の数百件の後ろに並ぶことはない。先に描画が予約した鍵はそちらに任せる。
+  4. 作れた PSO (先回り・描画スレッドでのその場の作成) は記録へ足し、この起動で使った印を付ける。記録から先に作った PSO は、描画の先回りで同じ鍵が来たとき (`Precompile` の予約が外れたとき) と、描画スレッドが作成中を待ったときに印が付く。
+  5. `DX12PsoCache::Shutdown` は、記録から読んでまだ始まっていない作成を飛ばし、ワーカーを止めてから記録を書く。
+- 掃除: 書くとき、使った PSO は «使われなかった起動の回数» を 0 に戻し、使わなかった PSO は 1 進める。`MAX_UNUSED_SESSIONS` (8) を超えたもの (消えた・書き換えたシェーダーの PSO など) は残さない。プロジェクトを切り替えても記録は捨てない (エンジンのシェーダーはプロジェクトをまたいで同じなので、次のファイルにも役立つ)。
+- 制約: 先回りの経路の外の描画が、記録から作った PSO を作成完了後に引いた場合は印が付かない (毎描画で記録の錠を取らないため)。その PSO は 8 回の起動の後に記録から落ち、次にその場で作ったとき再び記録される。記録は起動中、残すシェーダーの中身の複製をメモリに持つ (シェーダー数百本で数 MB〜十数 MB)。
+- テスト: 形式の往復と壊れたファイルの拒否は `DX12PipelineCacheFileTests` (GPU 無し)。急がない列の順序は `PipelineTableTests`。
 
 ### 6.1.3 DX12 バックエンドの部品構成 (DX12Context / DX12Renderer の分割)
 

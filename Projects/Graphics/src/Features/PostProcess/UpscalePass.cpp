@@ -86,15 +86,6 @@ void UpscalePass::Setup(PassBuilder& builder, const RenderViewInputs&) const
     builder.Read(resname::UPSCALE_SRC).Write(resname::OUTPUT);
 }
 
-void UpscalePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const
-{
-    // 描画前に必要な PSO を要求する。解像度変換が不要なときは要求しない。
-    if (!context.chainOutputRT.IsValid() || context.chainOutputRT == context.outputRT) {
-        return;
-    }
-    RequestFullscreenPipeline(sink, context, SelectUpscaleShader(context), context.outputRT);
-}
-
 void UpscalePass::Execute(PassResources&, const RenderViewInputs& context, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。

@@ -23,6 +23,8 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/RHI/Resources/ResourceLifetime.hpp>
+#include <functional>
+#include <string>
 /// @note RT → PNG エンコードは AI 連携用の共通処理。
 #include "../RenderTargetCapture.hpp"
 #include <cstring>
@@ -194,13 +196,13 @@ bool DX12Renderer::TrySubmitDraw(const DrawCall& call, ResourceManager& resource
     // 手順は、(1) 入力の検証 (2) PSO の取得 (3) 定数・添字・頂点入力の束縛 (4) 描画命令の記録。
     // コマンドリストを変更する前に検証をすべて済ませ、失敗しても中途半端な状態を残さない。
     if (!m_context.GetFrameSync().IsFrameOpen()) {
-        return false;
+        return RejectDraw("frame closed", call, resources);
     }
 
     // スキニング (骨の動きで頂点を変形する処理) をあらかじめ GPU で済ませた結果を使う描画なら、その出力を解決する。
     PreparedDraw skinning;
     if (!ResolvePreparedDraw(call, skinning)) {
-        return false;
+        return RejectDraw("prepared skinning", call, resources);
     }
 
     // シェーダーと描画設定 (ブレンド・深度・カリングなど) のハンドルを実体へ引く。無ければ描けない。同じ警告を毎フレーム出さないよう 1 回だけ出す。
@@ -221,35 +223,35 @@ bool DX12Renderer::TrySubmitDraw(const DrawCall& call, ResourceManager& resource
     // メッシュシェーダー (頂点シェーダーの代わりに頂点とプリミティブをまとめて生成する新しい方式) で描くかを判定する。
     const bool meshDispatch = call.meshGroupCountX > 0;
     if (!ValidateDrawTopology(call, *shader)) {
-        return false;
+        return RejectDraw("topology", call, resources);
     }
     if (!ValidateDrawReads(call, resources, skinning, meshDispatch)) {
-        return false;
+        return RejectDraw("buffer reads", call, resources);
     }
     // 間接描画のときは、GPU のバッファの引数をどう解釈するか示すコマンドシグネチャを選び、その検証もする。
     ID3D12CommandSignature* indirectSignature = nullptr;
     if (call.indirectArguments.IsValid()) {
         indirectSignature = ResolveIndirectSignature(call, meshDispatch);
         if (!ValidateIndirectDraw(call, resources, meshDispatch, indirectSignature)) {
-            return false;
+            return RejectDraw("indirect arguments", call, resources);
         }
     }
     // 描画先がリサイズなどで解放済みになっていないか確認する。解放済みへ描くと GPU エラーになるため。
     if (m_recording.IsRenderTargetLost(&resources)) {
         m_recording.ReportLostRenderTarget("Submit");
-        return false;
+        return RejectDraw("render target lost", call, resources);
     }
     // 現在の描画先を取り出す。PSO は描画先の色フォーマットなどに合わせて作るので、PSO の選択に使う。
     const auto* currentTarget = m_recording.ResolveRenderTarget(&resources);
     if (!ValidateDrawColorReads(call, resources)) {
-        return false;
+        return RejectDraw("color attachment read", call, resources);
     }
 
     // 描画先の形式に合う PSO と、要求されたコマンドを記録できるリストを選ぶ。
     // 描画先の形式に合う PSO を取得する (事前に作ってあれば再利用し、無ければ作る)。
     auto* pipeline = m_pipelines.ResolveDraw(call, *shader, *state, currentTarget, m_recording.GetColorAttachmentCount());
     if (!pipeline) {
-        return false;
+        return RejectDraw("pipeline state object", call, resources);
     }
     ID3D12GraphicsCommandList* commands = m_context.GetFrameSync().GetCommandList();
     if (!commands) {
@@ -281,15 +283,32 @@ bool DX12Renderer::TrySubmitDraw(const DrawCall& call, ResourceManager& resource
     const DrawRecordRequest request{call, resources, skinning};
     if (!PrepareDrawBindings(*commands, *pipeline, request, *shader, meshDispatch)) {
         ++m_rejectedDrawPreparations;
-        return false;
+        return RejectDraw("bindings", call, resources);
     }
 
     // 実際の描画命令を記録する。
-    const bool recorded = RecordDraw(*commands, meshCommands.Get(), indirectSignature, request, currentTarget == nullptr);
-    if (recorded) {
-        ++m_recordedDraws;
+    if (!RecordDraw(*commands, meshCommands.Get(), indirectSignature, request, currentTarget == nullptr)) {
+        return RejectDraw("record", call, resources);
     }
-    return recorded;
+    ++m_recordedDraws;
+    return true;
+}
+
+bool DX12Renderer::RejectDraw(const char* stage, const DrawCall& call, ResourceManager& resources)
+{
+    // 描画を記録せずに捨てる。理由を言わずに捨てると、画面から物が消える (や真っ黒になる) だけで原因の段が分からないため、
+    // 段とシェーダーの組ごとに 1 回だけ警告する。同じ描画が毎フレーム捨てられても、ログは 1 行で止まる。
+    // 段は文字列リテラルなのでアドレスで区別できる。シェーダーはハンドルで区別し、パスは初回の警告にだけ引く。
+    const uint64_t handle = (uint64_t(call.shader.id) << 32) | call.shader.gen;
+    const uint64_t key = (std::hash<const char*>{}(stage) * 1099511628211ull) ^ handle;
+    if (m_dropWarnings.insert(key).second) {
+        const auto* shader = static_cast<const DX12Shader*>(resources.Get(call.shader));
+        const std::string shaderPath = shader ? shader->GetPath() : std::string("<no shader>");
+        const auto target = m_recording.GetRenderTargetHandle();
+        FBZZ_LOG_WARN("DX12Renderer: draw dropped at %s (shader=%s target=%u:%u)",
+                      stage, shaderPath.c_str(), target.id, target.gen);
+    }
+    return false;
 }
 
 bool DX12Renderer::PrepareDrawBindings(ID3D12GraphicsCommandList& commands, ID3D12PipelineState& pipeline,
@@ -943,19 +962,19 @@ bool DX12Renderer::RenderDebugPreview(const DrawCall& call, ResourceHandle<Rende
 {
     // デバッグ用に、DrawCall を別の描画先へ一時的に描く。描いた後は元の描画先・ビューポート・シザーへ戻す。
     if (!m_context.GetFrameSync().IsFrameOpen()) {
-        return false;
+        return RejectDraw("preview: frame closed", call, resources);
     }
     auto* previewTarget = static_cast<DX12RenderTarget*>(resources.Get(target));
     auto* previewShader = static_cast<DX12Shader*>(resources.Get(call.shader));
     auto* previewState = static_cast<DX12PipelineState*>(resources.Get(call.pipelineState));
     if (!previewTarget || !previewShader || !previewState) {
-        return false;
+        return RejectDraw("preview: missing target, shader or pipeline state", call, resources);
     }
     const DX12PsoCache::GraphicsPipelineInputs previewInputs{
         previewShader, previewState->GetDesc(), call.topology, previewTarget->GetColorFormat(),
         previewTarget->GetColorCount(), previewTarget->IsReversedZ(), previewTarget->HasStencil(), false};
     if (!m_pipelines.GetCache().GetOrCreate(previewInputs)) {
-        return false;
+        return RejectDraw("preview: pipeline state object", call, resources);
     }
     // 元の束縛状態 (描画先・ビューポート・キューブの面など) を保存しておく。
     const auto previous = m_recording.GetRenderTargetHandle();

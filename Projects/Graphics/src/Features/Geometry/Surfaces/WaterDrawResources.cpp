@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "WaterDrawResources.hpp"
-#include "../GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterMediumResources.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Constants/WaterConstantsCB.hpp>
@@ -162,24 +162,6 @@ void WaterDrawResources::UpdateCamera(const RenderViewInputs& ctx, const Camera*
     }
 
     ctx.resources.Update(cameraCB, &data, sizeof(data));
-}
-
-void WaterDrawResources::RequestSurfacePipeline(PipelineRequestSink& sink, const RenderViewInputs& ctx,
-    ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> state, ResourceHandle<RenderTargetTag> target)
-{
-    // 水面を描く PSO を要求する。ストリップ描画の設定のときは、トライアングルストリップ用の PSO も要求する。
-    if (!target.IsValid()) {
-        return;
-    }
-    RequestDrawPipeline(sink, shader, state, target);
-    if (ctx.settings.rasterGeometryMode == RasterGeometryMode::TRIANGLE_STRIP) {
-        PipelineRequest strip;
-        strip.shader = shader;
-        strip.pipelineState = state;
-        strip.target = target;
-        strip.topology = PrimitiveTopology::TRIANGLE_STRIP;
-        sink.Add(strip);
-    }
 }
 
 bool WaterMediumPipelineResourcesReady(renderer::ResourceManager& resources)

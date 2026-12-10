@@ -11,11 +11,13 @@
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
-#include <Graphics/RHI/State/PipelineRequest.hpp>
+#include <Graphics/RHI/Resources/Format.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/State/RenderState.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Shaders/IShader.hpp>
 #include <Graphics/RHI/State/IPipelineState.hpp>
-#include "../GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include "TerrainChunkCulling.hpp"
 #include "TerrainDrawBinding.hpp"
 #include "TerrainLodSelection.hpp"
@@ -118,30 +120,6 @@ bool DrawTerrainOccluderDepth(const RenderViewInputs& ctx, RenderPassOutputs& ou
         }
     }
     return submitted;
-}
-
-void RequestTerrainOccluderPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx,
-    ResourceHandle<RenderTargetTag> target)
-{
-    // 地形の遮蔽用の深度を描く PSO を要求する。ストリップ描画のときは、トライアングルストリップ用の PSO も要求する。
-    if (!target.IsValid() || !ctx.gpuOcclusionTerrain || !ctx.renderInputs || ctx.renderInputs->View().terrains.empty()) {
-        return;
-    }
-    auto& resources = ctx.resources;
-    auto& terrainRaster = resources.Lifetime().AcquireOwnedSystem<TerrainRasterResources>();
-    PrepareTerrainColorPipelines(resources, terrainRaster);
-    if (!resources.Get(terrainRaster.terrainDepthShader)) {
-        terrainRaster.terrainDepthShader = resources.Shaders().Load("Assets/Shaders/Terrain/TerrainDepth.hlsl");
-    }
-    RequestDrawPipeline(sink, terrainRaster.terrainDepthShader, terrainRaster.terrainPSO, target);
-    if (ctx.settings.rasterGeometryMode == RasterGeometryMode::TRIANGLE_STRIP) {
-        PipelineRequest strip;
-        strip.shader = terrainRaster.terrainDepthShader;
-        strip.pipelineState = terrainRaster.terrainPSO;
-        strip.target = target;
-        strip.topology = PrimitiveTopology::TRIANGLE_STRIP;
-        sink.Add(strip);
-    }
 }
 
 } // namespace fbzz::renderer

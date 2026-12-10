@@ -712,10 +712,9 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Lighting/ProbeCaptureBudgetTests.cpp
         Graphics/Auto/Lighting/ShadowCasterKeysTests.cpp
         Graphics/Auto/Pipeline/ConstantBufferLayoutTests.cpp
+        Graphics/Auto/Pipeline/DX12PipelineCacheFileTests.cpp
         Graphics/Auto/Pipeline/DX12PipelineResolverTests.cpp
-        Graphics/Auto/Pipeline/PipelineRequestTests.cpp
-        Graphics/Auto/Pipeline/PipelineTargetLayoutTests.cpp
-        Graphics/Auto/Pipeline/PassPipelineRequestTests.cpp
+        Graphics/Auto/Pipeline/PipelineTableTests.cpp
         Graphics/Auto/Pipeline/RenderViewInputsNarrowingTests.cpp
         Graphics/Auto/Pipeline/ResolvedRenderPlanTests.cpp
         Graphics/Auto/RayTracing/RayEnvironmentTests.cpp

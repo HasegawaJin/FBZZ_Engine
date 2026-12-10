@@ -11,7 +11,7 @@
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Resources/Textures/TextureFileDecoder.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
-#include "../GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>
@@ -285,21 +285,6 @@ void WaterCausticsPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx)
     if (ctx.waterInterfacePlanned) {
         builder.Read(resname::WATER_INTERFACE).ReadBlackboardIfWritten(bbkey::WATER_INTERFACE_INVALIDATED);
     }
-}
-
-void WaterCausticsPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // コースティクスの描画と、深度の複製で使う PSO を要求する。
-    const auto& h = ctx.handles;
-    const auto& owned = ctx.resources.Lifetime().AcquireOwnedSystem<CausticsResources>();
-    RequestDrawPipeline(sink, owned.causticsShader, h.causticsPSO, ctx.resourceRegistry.Target(resname::HDR));
-
-    // 深度の複製先は、ビューが持つ描画ターゲットで、最初の Execute の Ensure まで存在しない。資源を引かず、同じ記述子から描画先の構成を指定して、最初のフレームから要求する。
-    PipelineRequest depthCopy;
-    depthCopy.shader = owned.depthCopyShader;
-    depthCopy.pipelineState = h.defaultPSO;
-    depthCopy.layout = PipelineTargetLayout::FromDesc(CAUSTICS_DEPTH_DESC);
-    sink.Add(depthCopy);
 }
 
 void WaterCausticsPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)

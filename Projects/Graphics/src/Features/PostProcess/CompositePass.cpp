@@ -52,7 +52,7 @@ bool CanUseWaterRectangleComposite(const RenderViewInputs& ctx)
 {
     // 水域の中に「矩形で水深が一定」の水があるかを調べ、あれば専用の速いシェーダー (CompositeWaterRectangle) を使えると判断する。
     // 条件に合わない画素は、通常のシェーダーがもう一度描いて補う (Execute の末尾を参照)。
-    // 呼ばれる時期: Execute と RequestPipelines が、使うシェーダーを選ぶとき。
+    // 呼ばれる時期: Execute が、使うシェーダーを選ぶとき。
     if (!ctx.renderInputs) {
         return false;
     }
@@ -137,24 +137,6 @@ void CompositePass::Setup(PassBuilder& builder, const RenderViewInputs& context)
     }
     if (context.rayReflectionReconstructionPrepared) {
         builder.Read(resname::EXTERNAL_REFLECTION_RAW);
-    }
-}
-
-void CompositePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const
-{
-    // 描画の前に必要な PSO (描画設定のまとまり) を要求する。通常の合成と、条件が合えば水域専用の合成の 2 つ。
-    const auto target = context.resourceRegistry.Target(m_output);
-    RequestFullscreenPipeline(sink, context, context.handles.compositeShader, target);
-
-    // 水域の矩形合成シェーダー (CompositeWaterRectangle) は、Execute と同じ条件のときだけ使う。
-    const bool sceneHasOpticalWater = !context.rayPathViewActive && context.renderInputs
-        && HasOpticalWaterMedium(*context.renderInputs);
-    const bool sharedWaterOptics = sceneHasOpticalWater && context.waterMediumPlanned
-        && context.waterInterfacePlanned && context.handles.waterMediumTable.IsValid()
-        && context.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
-        && context.resourceRegistry.Target(resname::WATER_INTERFACE).IsValid();
-    if (sharedWaterOptics && CanUseWaterRectangleComposite(context)) {
-        RequestFullscreenPipeline(sink, context, context.resources.Shaders().Load(WATER_RECTANGLE_COMPOSITE_SHADER), target);
     }
 }
 

@@ -15,6 +15,7 @@
 #include "Engine/Scene/SceneManager.hpp"
 #include <cstdint>
 #include <memory>
+#include <string>
 
 namespace fbzz::audio {
 class AudioManager;
@@ -88,6 +89,10 @@ public:
     void SetEditorHosted(bool hosted) { m_editorHosted = hosted; }
     /// @brief Editor が Application を内包して動かしているか。
     [[nodiscard]] bool IsEditorHosted() const { return m_editorHosted; }
+    /// @brief 描画器の PSO 記録のファイルを、今のプロジェクトの `<ProjectRoot>/Library/PipelineCache/` へ合わせる。
+    /// @note 毎フレームの開始で呼ばれる。プロジェクトが変わったときだけ描画器へ渡す。起動時の先行描画の前にも呼んでよい。
+    /// @note 記録を読み戻すと、前回の起動で作った PSO を描画より先にワーカーで作り始める (Docs/design/graphics-library.md 6.1.2)。
+    FBZZ_ENGINE_API void SyncPipelineCacheFile();
     /// @brief メモリ使用量の追跡を返す。
     MemorySystem&           GetMemorySystem() { return m_memorySystem; }
     /// @brief メモリ使用量の追跡を返す (const)。
@@ -116,6 +121,8 @@ private:
     std::unique_ptr<util::SaveStore>          m_configStore; ///< エンジン設定の保存先。
     renderer::RenderSettings*                 m_activeRenderSettings = nullptr; ///< 描画設定への参照。所有はしない。未設定なら null。
     bool                                      m_editorHosted = false; ///< Editor が Application を内包して動かしているか。
+    std::string                               m_pipelineCacheRoot; ///< 最後に PSO 記録のファイルを決めたプロジェクトのルート。
+    uint64_t                                  m_pipelineCacheRootVersion = 0; ///< 最後に見た AssetDatabase::ProjectRootVersion。0 は未確認。
     MemorySystem                         m_memorySystem; ///< メモリ使用量の追跡。
 };
 

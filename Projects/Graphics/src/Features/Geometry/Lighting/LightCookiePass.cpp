@@ -10,7 +10,7 @@
 #include "Graphics/RHI/Commands/DrawCall.hpp"
 #include "Graphics/RHI/Resources/ResourceManager.hpp"
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
-#include "../GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -155,20 +155,6 @@ void LightCookiePass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // パスが使うリソースの宣言。アトラスへ書き込むことを登録し、パスの実行順の決定 (依存関係) に使われる。
     builder.Write(resname::LIGHT_COOKIE_ATLAS);
-}
-
-void LightCookiePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // PSO (描画設定の一式) を、描画が始まる前に先行して作るよう依頼する。初回描画での処理落ち (PSO 生成待ち) を避けるため。
-    // Cookie が 1 つも無ければ、PSO を作る必要は無い。
-    if (ctx.Lighting().lightCookieViewCount <= 0) {
-        return;
-    }
-    // 転写は頂点バッファの無い全画面三角形。描画先はビューが持つ Cookie のアトラス。
-    const auto atlas = ctx.resourceRegistry.Target(resname::LIGHT_COOKIE_ATLAS);
-    if (atlas.IsValid()) {
-        RequestDrawPipeline(sink, ctx.handles.cookieBlitShader, ctx.handles.cookieBlitPSO, atlas);
-    }
 }
 
 void LightCookiePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)

@@ -314,7 +314,6 @@ private:
         bool                                               allowCulling = true; ///< このフレームの上書きまで反映したカリング可否。
     };
     std::vector<PassSetup> m_setups; ///< m_entries と同じ添字で保持する、そのフレームの確定済み申告。
-    renderer::PipelineRequestSink m_pipelineRequests; ///< このフレームに有効なパスが出した PSO の要求。毎フレーム空にして再利用する。
 
     /// @note ここには «aliasGroup ごとに物理リソースを確保して貸し回す» プールがあった。
     /// @note 貸出先が 1 つも無いまま alias グループの数だけ実体を確保しており、実測では

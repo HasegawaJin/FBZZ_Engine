@@ -1,12 +1,13 @@
 /// @file    DX12PipelineTargetKey.hpp
-/// @brief   PSO の鍵に入る描画先の部分 (色の形式・枚数・Reversed-Z・ステンシル) を、要求と描画で同じ規則で作る。
+/// @brief   PSO の鍵に入る描画先の部分 (色の形式・枚数・Reversed-Z・ステンシル) を、先回りと描画で同じ規則で作る。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 ///
-/// @note 資源も GPU も引かない値だけの関数なので、単体テストで「要求の鍵 == 描画の鍵」を確かめられる。
+/// @note 資源も GPU も引かない値だけの関数なので、単体テストで鍵の規則を確かめられる。
 #pragma once
 #include <Graphics/RHI/Resources/Format.hpp>
-#include <Graphics/RHI/State/PipelineRequest.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/State/RenderState.hpp>
 
 #include <cstdint>
 #include <dxgiformat.h>
@@ -54,7 +55,7 @@ struct DX12TargetObservation {
     bool withStencil = false; ///< 資源の深度面が S8 を持つか。
 };
 
-/// @brief 描画先の資源から鍵を作る。描画時 (ResolveDrawPipeline) と、layout の無い要求が同じ規則を使う。
+/// @brief 描画先の資源から鍵を作る。描画時 (ResolveDraw) と先回り (PrecompileDraw) が同じ規則を使う。
 /// @param[in] explicitColorCount SetRenderTargetColors で束縛した色面の数。0 なら通常の描画先かバックバッファ。
 /// @param[in] target 束縛中の描画先 (MRT では先頭の面の資源)。nullptr ならバックバッファ。
 /// @param[in] backBufferFormat バックバッファの形式。
@@ -70,18 +71,6 @@ struct DX12TargetObservation {
     }
     key.reversedZ = explicitColorCount == 0 && target && target->reversedZ;
     key.withStencil = explicitColorCount == 0 && target && target->withStencil;
-    return key;
-}
-
-/// @brief 要求の明示構成 (PipelineTargetLayout) から鍵を作る。資源を引かないので描画先が未作成でも使える。
-/// @param[in] layout 要求が明示した描画先の構成。
-[[nodiscard]] inline DX12PipelineTargetKey MakeTargetKey(const PipelineTargetLayout& layout)
-{
-    DX12PipelineTargetKey key;
-    key.colorFormat = ToDxgiFormat(layout.colorFormats[0]);
-    key.colorCount = layout.colorCount;
-    key.reversedZ = layout.reversedZ;
-    key.withStencil = layout.withStencil;
     return key;
 }
 

@@ -41,15 +41,6 @@ public:
                .WriteBlackboard(bbkey::OCCLUDER_DEPTH_READY).WriteBlackboard(bbkey::OCCLUDER_ITEMS);
     }
 
-    void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override
-    {
-        // 描画の前に必要な PSO (描画設定のまとまり) を要求する。遮蔽用の深度は、地形と不透明メッシュの 2 種類だけを描く。
-        // 遮蔽用の深度は地形と不透明メッシュだけを描く。描画先は Setup の SetAutoTarget が束縛する。
-        const auto target = ctx.resourceRegistry.Target(OCCLUDER_DEPTH);
-        RequestTerrainOccluderPipelines(sink, ctx, target);
-        RequestOpaqueOccluderPipelines(sink, ctx, target);
-    }
-
     void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs& out) override
     {
         // 遮蔽用の深度 (オクルーダー深度) を作る。後の「隠れている物を描かない」判定 (オクルージョンカリング) で使う、簡易な深度画像。

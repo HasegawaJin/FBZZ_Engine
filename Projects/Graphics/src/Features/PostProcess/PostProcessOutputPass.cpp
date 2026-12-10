@@ -72,13 +72,6 @@ void PostProcessOutputPass::Setup(PassBuilder& builder, const RenderViewInputs&)
     builder.Read(m_input).Write(m_output).ReadBlackboardIfWritten(bbkey::FXAA_INPUT);
 }
 
-void PostProcessOutputPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const
-{
-    // 描画の前に必要な PSO を要求する。FXAA なら FXAA 用、それ以外ならコピー用のシェーダーを使う。
-    const auto shader = m_filter == Filter::FXAA ? context.handles.fxaaShader : context.handles.copyColorShader;
-    RequestFullscreenPipeline(sink, context, shader, context.resourceRegistry.Target(m_output));
-}
-
 void PostProcessOutputPass::Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。Request したものと同じシェーダーの組み合わせで描く。

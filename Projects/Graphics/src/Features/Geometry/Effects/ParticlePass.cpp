@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include "ParticleDrawInternal.hpp"
-#include "../GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticlePass.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
@@ -118,64 +118,6 @@ void ExecuteParticlePass(const RenderViewInputs& context, RenderPassOutputs& out
     });
     for (const auto* emitter : order) {
         DrawParticleEmitter(*emitter, context, out, scratch);
-    }
-}
-
-void ParticlePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // パーティクルで使う PSO を、描画前に作らせる関数。エミッターごとに使うシェーダーと PSO の組み合わせを調べて依頼する。
-    if (!ctx.renderInputs || ctx.renderInputs->View().particles.empty()) {
-        return;
-    }
-    const auto& h = ctx.handles;
-    auto& particles = ctx.resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
-    const auto hdr = ctx.resourceRegistry.Target(resname::HDR);
-    const auto request = [&](ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> state) {
-        if (hdr.IsValid()) {
-            RequestDrawPipeline(sink, shader, state, hdr);
-        }
-    };
-    constexpr auto LAYER_MASK_BITS = std::numeric_limits<uint32_t>::digits;
-    bool distortion = false;
-    for (const auto& emitter : ctx.renderInputs->View().particles) {
-        if (emitter.layer >= LAYER_MASK_BITS || (ctx.cullingMask & (uint32_t{1} << emitter.layer)) == 0
-            || emitter.drawCount <= 0) {
-            continue;
-        }
-        distortion = distortion || emitter.runtime.material.distortion;
-        const auto& custom = emitter.runtime.customShader;
-        // GPU 粒子は、メッシュ粒子ならメッシュ用、そうでなければ GPU 用のシェーダーを依頼する。
-        if (emitter.gpu) {
-            if (emitter.settings.meshParticle) {
-                request(h.particleGpuMeshShader, h.meshTrailPSO);
-                continue;
-            }
-            request(custom.IsValid() ? custom : h.particleGpuShader,
-                    particle_draw::SelectParticlePSO(emitter, h.particleGpuPSO, h.particleGpuAlphaPSO, h.particleGpuPremultipliedPSO));
-            continue;
-        }
-        // CPU 粒子の PSO を選び、シェーダーと組み合わせて依頼する。
-        const auto state = particle_draw::SelectParticlePSO(emitter, h.particlePSO, h.particleAlphaPSO, h.particlePremultipliedPSO);
-        request(custom.IsValid() ? custom : h.particleShader, state);
-        // インスタンス描画用のレコードを借りられたときだけ使う専用シェーダー。借りられなければ頂点バッファの描画へ戻る。
-        if (!custom.IsValid() && emitter.runtime.material.selfShadowStrength <= 0.0f) {
-            request(particles.particleCpuInstanceShader, state);
-        }
-        if (emitter.runtime.material.selfShadowStrength > 0.0f && h.particleSelfShadowRT.IsValid()) {
-            RequestDrawPipeline(sink, h.particleSelfShadowShader, h.particlePSO, h.particleSelfShadowRT);
-        }
-        const auto& trail = emitter.settings.trail;
-        if (trail.trailEnabled && trail.trailRibbon) {
-            request(h.trailShader, h.trailPSO);
-        }
-    }
-    if (distortion) {
-        // 屈折元の退避 (CaptureParticleSceneColor)。退避先は Execute の中で初めて作られる。
-        auto& copyShader = ctx.resources.Lifetime().AcquireOwnedSystem<CommonRenderResources>().copyColorShader;
-        if (!ctx.resources.Get(copyShader)) {
-            copyShader = ctx.resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
-        }
-        RequestDrawPipelineWithLayout(sink, copyShader, h.postprocPSO, particle_draw::DefaultColorTargetLayout());
     }
 }
 

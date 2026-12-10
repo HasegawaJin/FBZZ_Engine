@@ -1,5 +1,5 @@
 /// @file    DX12PsoCache.cpp
-/// @brief   固定スロット Root Signature と描画状態別 PSO の遅延構築。
+/// @brief   固定スロット Root Signature と描画状態別 PSO の作成 (ワーカーでの先回りと描画スレッドでの引き当て)。
 /// @author  Hasegawa Jin
 /// @date    2026-07-15
 #include "DX12PsoCache.hpp"
@@ -9,11 +9,22 @@
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/RHI/Resources/BindlessIndices.hpp>
 #include <array>
+#include <chrono>
+#include <cstdio>
 #include <d3dcompiler.h>
+#include <initializer_list>
+#include <optional>
+#include <utility>
 
 namespace fbzz::renderer {
 
 namespace {
+
+/// @brief 複製したバイトコードを D3D12 の記述へ渡す形にする。空なら未指定 (nullptr, 0)。
+D3D12_SHADER_BYTECODE Bytecode(const std::vector<uint8_t>& blob)
+{
+    return D3D12_SHADER_BYTECODE{blob.empty() ? nullptr : blob.data(), blob.size()};
+}
 
 /// @brief BlendFactor を D3D12_BLEND へ翻訳する。ブレンド係数の一覧はここ以外に持たない。
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_blend (D3D12_BLEND)
@@ -261,6 +272,9 @@ bool DX12PsoCache::Initialize(ID3D12Device* device, bool bindlessEnabled)
         return false;
     }
     CreateIndexedInstanceOffsetCommandSignature();
+    m_cancelPrewarm = false;
+    // 先回りの作成を受け持つワーカーを起こす。ルートシグネチャが揃ってからでないと、ジョブが空のシグネチャで作ってしまう。
+    m_workers.Start(PipelineCompileWorkers::DefaultThreadCount());
     return true;
 }
 
@@ -305,6 +319,11 @@ D3D12_ROOT_SIGNATURE_FLAGS DX12PsoCache::BaseRootSignatureFlags() const
 // 作った PSO・ルートシグネチャ・デバイス参照をすべて手放す。
 void DX12PsoCache::Shutdown()
 {
+    // ファイルから読んだまま始まっていない作成は飛ばし、積まれた作成を済ませてからワーカーを止める。ジョブはデバイスとルートシグネチャを使うので、それらより先に止める。
+    m_cancelPrewarm = true;
+    m_workers.Stop();
+    // ワーカーが作り終えた分まで記録に入ってから書く。
+    SavePersistentFile();
     ClearPipelines();
     m_indexedInstanceOffsetCommandSignature.Reset();
     m_computeRootSignature.Reset();
@@ -315,8 +334,11 @@ void DX12PsoCache::Shutdown()
 // 作成済みの PSO (描画・メッシュ・コンピュート) をすべて捨てる。シェーダーを読み込み直したときなどに呼ぶ。
 void DX12PsoCache::ClearPipelines()
 {
-    m_graphicsBook.Clear();
-    m_meshBook.Clear();
+    // 表の Clear は作成中が無くなるまで待つ。ワーカーが作り終える前に捨てると、待っている描画が古い PSO を受け取る。
+    m_graphicsTable.Clear();
+    m_meshTable.Clear();
+    m_readyGraphics.clear();
+    m_readyMesh.clear();
     m_computeCache.clear();
 }
 
@@ -355,11 +377,11 @@ bool DX12PsoCache::CreateRootSignature()
         BaseRootSignatureFlags() | D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT, "root signature", m_rootSignature);
 }
 
-// 描画用の PSO (パイプラインステートオブジェクト: シェーダー・ブレンド・深度・ラスタライザーなど描画方法の設定一式をまとめて GPU 向けに作ったもの) を作る。
-// 作成は重い処理なので、描画の準備段階で呼ばれ、できたものはキャッシュされる。
-Microsoft::WRL::ComPtr<ID3D12PipelineState> DX12PsoCache::BuildGraphicsPipeline(const GraphicsPipelineInputs& inputs)
+/// 描画用の PSO (パイプラインステートオブジェクト: シェーダー・ブレンド・深度・ラスタライザーなど描画方法の設定一式をまとめて GPU 向けに作ったもの) を作る。
+/// 作成は重い処理なので、多くはワーカーが先回りで呼び (Precompile)、できたものはキャッシュされる。任意のスレッドから呼べる。
+DX12PsoCache::PipelineHandle DX12PsoCache::BuildGraphicsPipeline(const DX12ShaderSnapshot& shader,
+                                                                  const GraphicsPipelineInputs& inputs) const
 {
-    const DX12Shader& shader = *inputs.shader;
     const PipelineStateDesc& state = inputs.state;
     const PrimitiveTopology topology = inputs.topology;
     const DXGI_FORMAT renderTargetFormat = inputs.renderTargetFormat;
@@ -370,12 +392,15 @@ Microsoft::WRL::ComPtr<ID3D12PipelineState> DX12PsoCache::BuildGraphicsPipeline(
     // どのルートシグネチャとシェーダーで描くかを指定する。深度だけを書く描画 (レンダーターゲット無し) ではピクセルシェーダーは要らない。
     D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
     desc.pRootSignature = m_rootSignature.Get();
-    desc.VS = shader.GetVertexBytecode();
+    desc.VS = Bytecode(shader.vertex);
     if (state.depth != DepthMode::DEPTH_WRITE_NO_PS || renderTargetCount != 0) {
-        desc.PS = shader.GetPixelBytecode();
+        desc.PS = Bytecode(shader.pixel);
     }
-    // 頂点の並び (位置・法線・UV など) をシェーダー側の宣言から得て、入力レイアウトとして渡す。
-    const auto& input = shader.GetInputLayout();
+    // 頂点の並び (位置・法線・UV など) をシェーダー側の宣言から得て、入力レイアウトとして渡す。意味名は複製の文字列を指し直す。
+    std::vector<D3D12_INPUT_ELEMENT_DESC> input = shader.inputLayout;
+    for (size_t index = 0; index < input.size(); ++index) {
+        input[index].SemanticName = shader.semanticNames[index].c_str();
+    }
     desc.InputLayout = {input.data(), static_cast<UINT>(input.size())};
     // MSAA (ギザギザを減らすための複数サンプル) は使わない (サンプル数 1) ので、マスクは全ビット有効にする。
     desc.SampleMask = UINT_MAX;
@@ -429,27 +454,27 @@ Microsoft::WRL::ComPtr<ID3D12PipelineState> DX12PsoCache::BuildGraphicsPipeline(
     const HRESULT createResult = m_device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&pso));
     if (FAILED(createResult)) {
         FBZZ_LOG_ERROR("DX12PsoCache: failed to create the PSO: %s (HRESULT=0x%08X, removed=0x%08X)",
-                       shader.GetPath().c_str(), static_cast<unsigned>(createResult),
+                       shader.path.c_str(), static_cast<unsigned>(createResult),
                        static_cast<unsigned>(m_device->GetDeviceRemovedReason()));
         return nullptr;
     }
     FBZZ_LOG_DEBUG("DX12PsoCache: created graphics PSO [%s] rtCount=%u format=%u topology=%u",
-                  shader.GetPath().c_str(), renderTargetCount,
+                  shader.path.c_str(), renderTargetCount,
                   static_cast<unsigned>(renderTargetFormat), static_cast<unsigned>(topology));
     return pso;
 }
 
 // メッシュシェーダー版の PSO を作る。頂点シェーダーと入力レイアウトを持たないので、記述の形が通常版と違うが、ブレンド・深度・ラスタライザーの決め方は同じ。
-Microsoft::WRL::ComPtr<ID3D12PipelineState> DX12PsoCache::BuildMeshPipeline(const GraphicsPipelineInputs& inputs)
+DX12PsoCache::PipelineHandle DX12PsoCache::BuildMeshPipeline(const DX12ShaderSnapshot& shader,
+                                                              const GraphicsPipelineInputs& inputs) const
 {
-    const DX12Shader& shader = *inputs.shader;
     const PipelineStateDesc& state = inputs.state;
     const PrimitiveTopology topology = inputs.topology;
     const DXGI_FORMAT renderTargetFormat = inputs.renderTargetFormat;
     const uint32_t renderTargetCount = inputs.renderTargetCount;
     const bool reversedZ = inputs.reversedZ;
     const bool withStencil = inputs.withStencil;
-    if (!shader.IsMeshShader() || renderTargetCount > D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT) {
+    if (shader.mesh.empty() || renderTargetCount > D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT) {
         FBZZ_LOG_ERROR("DX12PsoCache: invalid Mesh Shader stage or render target count (%u)",
                        renderTargetCount);
         return nullptr;
@@ -460,9 +485,9 @@ Microsoft::WRL::ComPtr<ID3D12PipelineState> DX12PsoCache::BuildMeshPipeline(cons
     // ストリームの各部品へ、ルートシグネチャ・メッシュシェーダー・ピクセルシェーダーなどを順に入れる。
     MeshPipelineStream stream{};
     stream.rootSignature.value = m_rootSignature.Get();
-    stream.meshShader.value = shader.GetMeshBytecode();
+    stream.meshShader.value = Bytecode(shader.mesh);
     if (state.depth != DepthMode::DEPTH_WRITE_NO_PS || renderTargetCount != 0) {
-        stream.pixelShader.value = shader.GetPixelBytecode();
+        stream.pixelShader.value = Bytecode(shader.pixel);
     }
     stream.sampleMask.value = UINT_MAX;
     stream.primitiveTopology.value = topology == PrimitiveTopology::LINE_LIST
@@ -517,117 +542,153 @@ Microsoft::WRL::ComPtr<ID3D12PipelineState> DX12PsoCache::BuildMeshPipeline(cons
     const HRESULT createResult = device->CreatePipelineState(&desc, IID_PPV_ARGS(&pso));
     if (FAILED(createResult)) {
         FBZZ_LOG_ERROR("DX12PsoCache: failed to create the mesh PSO: %s (HRESULT=0x%08X, removed=0x%08X)",
-                       shader.GetPath().c_str(), static_cast<unsigned>(createResult),
+                       shader.path.c_str(), static_cast<unsigned>(createResult),
                        static_cast<unsigned>(m_device->GetDeviceRemovedReason()));
         return nullptr;
     }
     FBZZ_LOG_DEBUG("DX12PsoCache: created mesh PSO [%s] rtCount=%u format=%u topology=%u",
-                   shader.GetPath().c_str(), renderTargetCount,
+                   shader.path.c_str(), renderTargetCount,
                    static_cast<unsigned>(renderTargetFormat), static_cast<unsigned>(topology));
     return pso;
 }
 
-// PSO を探すためのキーを作る。シェーダー・描画状態・出力形式など、PSO の中身が変わる要素をすべて含める。
-DX12PsoCache::Key DX12PsoCache::MakeKey(const GraphicsPipelineInputs& inputs)
+/// @brief PSO を探すためのキーを作る。シェーダー・描画状態・出力形式など、PSO の中身が変わる要素をすべて含める。
+/// @note シェーダーは中身のハッシュで指す。起動をまたいでも同じ値になるので、ファイルから作った PSO と描画の鍵が一致する。
+DX12PsoCache::Key DX12PsoCache::MakeKey(uint64_t shaderHash, const GraphicsPipelineInputs& inputs)
 {
     const PipelineStateDesc& state = inputs.state;
-    return Key{inputs.shader->GetCacheIdentity(), state.rasterizer, state.blend, state.depth, inputs.topology,
+    return Key{shaderHash, state.rasterizer, state.blend, state.depth, inputs.topology,
                inputs.renderTargetFormat, inputs.renderTargetCount, inputs.reversedZ,
                state.depthBias, state.depthBiasSlope, inputs.withStencil, state.stencil};
 }
 
-// メッシュシェーダー用か通常用かで、PSO を記録する台帳を切り替える。
-DX12PsoCache::PipelineBook& DX12PsoCache::BookFor(const GraphicsPipelineInputs& inputs)
+/// メッシュシェーダー用か通常用かで、PSO を記録する表を切り替える。
+DX12PsoCache::Table& DX12PsoCache::TableFor(bool meshShader)
 {
-    return inputs.meshShader ? m_meshBook : m_graphicsBook;
+    return meshShader ? m_meshTable : m_graphicsTable;
 }
 
-const DX12PsoCache::PipelineBook& DX12PsoCache::BookFor(const GraphicsPipelineInputs& inputs) const
+/// 入力に応じて、メッシュ版か通常版の PSO を作る。
+bool DX12PsoCache::BuildPipeline(const DX12ShaderSnapshot& shader, const GraphicsPipelineInputs& inputs, PipelineHandle& out) const
 {
-    return inputs.meshShader ? m_meshBook : m_graphicsBook;
-}
-
-// 入力に応じて、メッシュ版か通常版の PSO を作る。
-bool DX12PsoCache::BuildPipeline(const GraphicsPipelineInputs& inputs, Microsoft::WRL::ComPtr<ID3D12PipelineState>& out)
-{
-    out = inputs.meshShader ? BuildMeshPipeline(inputs) : BuildGraphicsPipeline(inputs);
+    out = inputs.meshShader ? BuildMeshPipeline(shader, inputs) : BuildGraphicsPipeline(shader, inputs);
     return out.Get() != nullptr;
 }
 
-// これから使う PSO の作成を依頼する。ここでは作らず台帳へ記録だけして、あとで Flush がまとめて作る。
-void DX12PsoCache::Request(const GraphicsPipelineInputs& inputs)
+/// これから描く PSO の作成をワーカーで始める。描画スレッドが引くころには作り終えていることを狙う。
+void DX12PsoCache::Precompile(const GraphicsPipelineInputs& inputs)
 {
     if (!inputs.shader || !m_device) {
         return;
     }
-    BookFor(inputs).Request(MakeKey(inputs), inputs);
-}
 
-// 依頼された PSO をまとめて作る。描画が始まる前の準備段階で呼び、作った件数を返す。
-uint32_t DX12PsoCache::Flush()
-{
-    // 通常 PSO とメッシュ PSO を続けて作る。失敗は BuildPipeline がログへ出し、台帳が再試行を止める。
-    const auto build = [this](const Key&, const GraphicsPipelineInputs& inputs,
-                              Microsoft::WRL::ComPtr<ID3D12PipelineState>& out) {
-        return BuildPipeline(inputs, out);
-    };
-    const auto graphics = m_graphicsBook.Flush(build);
-    const auto mesh = m_meshBook.Flush(build);
-    return graphics.built + mesh.built;
-}
-
-// 作成済みの PSO を探して返す。なければ nullptr (作成はしない)。
-ID3D12PipelineState* DX12PsoCache::Find(const GraphicsPipelineInputs& inputs) const
-{
-    if (!inputs.shader) {
-        return nullptr;
+    // 鍵を予約できたときだけ作る。作成中・作成済み・失敗済みの鍵は、使った印だけ付ける (ファイルから先に作った PSO もここで印が付く)。
+    const Key key = MakeKey(inputs.shader->GetContentHash(), inputs);
+    Table& table = TableFor(inputs.meshShader);
+    if (!table.Reserve(key)) {
+        MarkUsed(key, inputs.meshShader);
+        return;
     }
-    const auto* found = BookFor(inputs).Find(MakeKey(inputs));
-    return found ? found->Get() : nullptr;
+
+    // ワーカーへはシェーダーの中身の複製を渡す。呼び出し元が戻った後にシェーダーが差し替わっても、作成は壊れない。
+    GraphicsPipelineInputs job = inputs;
+    job.shader = nullptr;
+    auto shader = std::make_shared<const DX12ShaderSnapshot>(DX12ShaderSnapshot::From(*inputs.shader));
+    m_workers.Enqueue([this, &table, key, job, shader = std::move(shader)] {
+        PipelineHandle created;
+        const bool succeeded = BuildPipeline(*shader, job, created);
+        if (succeeded) {
+            Remember(key, job, shader);
+        }
+        table.Complete(key, succeeded, std::move(created));
+    });
 }
 
-// 今どのパスを実行中かを覚えておく (描画中に PSO を作ってしまったときの警告にパス名を出すため)。
+/// 今どのパスを実行中かを覚えておく (描画スレッドでその場で作ったときの警告にパス名を出すため)。
 void DX12PsoCache::SetDiagnosticPassName(std::string_view name)
 {
     m_diagnosticPassName.assign(name);
 }
 
-// 描画中に (準備段階を過ぎてから) 作った PSO の総数を返す。0 でなければ、準備段階での要求の漏れがある。
+/// 先回りが間に合わず、描画スレッドでその場で作った PSO の総数を返す。
 uint64_t DX12PsoCache::GetLateBuildCount() const
 {
-    return m_graphicsBook.LateBuildTotal() + m_meshBook.LateBuildTotal();
+    return m_lateBuildTotal;
 }
 
 const std::map<std::string, uint32_t>& DX12PsoCache::GetLateBuildsByPass() const
 {
-    // 通常とメッシュの内訳は台帳が別々に持つため、見る側へは 1 つにまとめた表を返す。
-    m_lateBuildMerged = m_graphicsBook.LateBuildByLabel();
-    for (const auto& [label, count] : m_meshBook.LateBuildByLabel()) {
-        m_lateBuildMerged[label] += count;
-    }
-    return m_lateBuildMerged;
+    return m_lateBuildsByPass;
 }
 
 void DX12PsoCache::ResetLateBuildStats()
 {
-    m_graphicsBook.ResetLateBuildStats();
-    m_meshBook.ResetLateBuildStats();
+    m_lateBuildTotal = 0;
+    m_lateBuildsByPass.clear();
 }
 
-// 探して、なければその場で作る。描画中に作ると処理が一瞬止まるので、作ったパスは数えて警告を出す。
+/// 描画スレッドで PSO を引く。完成済みは描画スレッドの写しから錠なしで引き、無ければ表を引く (作成中なら待ち、誰も作っていなければその場で作る)。
+/// @note 使った印は、その場で作ったときと待ったときだけ付ける。毎描画で記録の錠を取らないため。
+/// @note 先回りの経路を通る描画は Precompile で印が付くので、ここで漏れるのは経路の外の描画が先に作られた PSO を引いた場合だけ。
 ID3D12PipelineState* DX12PsoCache::GetOrCreate(const GraphicsPipelineInputs& inputs)
 {
-    // 旧経路: 探して無ければその場で作る。作ったパスを数えて、移行の残りを見つけられるようにする。
-    const auto build = [this](const Key&, const GraphicsPipelineInputs& request,
-                              Microsoft::WRL::ComPtr<ID3D12PipelineState>& out) {
-        return BuildPipeline(request, out);
-    };
-    const auto result = BookFor(inputs).FindOrBuildNow(MakeKey(inputs), inputs, build, m_diagnosticPassName);
-    if (result.firstLateBuildForLabel && !m_diagnosticPassName.empty()) {
-        FBZZ_LOG_WARN("DX12PsoCache: pass %s created a PSO during rendering. Request it in the preparation stage (Docs/design/graphics-library.md)",
-                      m_diagnosticPassName.c_str());
+    if (!inputs.shader || !m_device) {
+        return nullptr;
     }
-    return result.pipeline ? result.pipeline->Get() : nullptr;
+    const Key key = MakeKey(inputs.shader->GetContentHash(), inputs);
+    auto& ready = inputs.meshShader ? m_readyMesh : m_readyGraphics;
+    if (const auto found = ready.find(key); found != ready.end()) {
+        return found->second;
+    }
+
+    double buildMilliseconds = 0.0;
+    SharedShader builtShader;
+    const auto result = TableFor(inputs.meshShader).Acquire(key, [this, &inputs, &builtShader, &buildMilliseconds](PipelineHandle& out) {
+        const auto started = std::chrono::steady_clock::now();
+        builtShader = std::make_shared<const DX12ShaderSnapshot>(DX12ShaderSnapshot::From(*inputs.shader));
+        const bool succeeded = BuildPipeline(*builtShader, inputs, out);
+        buildMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+        return succeeded;
+    });
+    if (result.builtHere) {
+        ReportLateBuild(inputs, buildMilliseconds);
+        if (result.ready) {
+            Remember(key, inputs, builtShader);
+        }
+    } else if (result.waited && result.ready) {
+        MarkUsed(key, inputs.meshShader);
+    }
+    if (!result.ready) {
+        return nullptr;
+    }
+    // 表が参照を持ち続けるので、写しに置く生のポインターは ClearPipelines まで有効。
+    ready.emplace(key, result.pipeline.Get());
+    return result.pipeline.Get();
+}
+
+void DX12PsoCache::ReportLateBuild(const GraphicsPipelineInputs& inputs, double milliseconds)
+{
+    // 先回りの作成が届かなかった描画を数える。パスの外 (撮影・プレビューなど) で作った分は数えない。
+    if (m_diagnosticPassName.empty()) {
+        return;
+    }
+    ++m_lateBuildTotal;
+    ++m_lateBuildsByPass[m_diagnosticPassName];
+
+    // 鍵の中身をパスと鍵の組ごとに 1 回だけ出す。先回りの経路 (ThreadedRenderer::Submit) を通らない描画を探す手がかりにする。
+    const std::string shaderPath = inputs.shader->GetPath();
+    std::array<char, 192> state{};
+    std::snprintf(state.data(), state.size(),
+                  "raster=%d blend=%d depth=%d bias=%d/%g stencil=%d topology=%d rtFormat=%u rtCount=%u reversedZ=%d withStencil=%d mesh=%d",
+                  static_cast<int>(inputs.state.rasterizer), static_cast<int>(inputs.state.blend),
+                  static_cast<int>(inputs.state.depth), inputs.state.depthBias, inputs.state.depthBiasSlope,
+                  static_cast<int>(inputs.state.stencil), static_cast<int>(inputs.topology),
+                  static_cast<unsigned>(inputs.renderTargetFormat), inputs.renderTargetCount,
+                  inputs.reversedZ ? 1 : 0, inputs.withStencil ? 1 : 0, inputs.meshShader ? 1 : 0);
+    if (m_lateBuildWarnings.First(m_diagnosticPassName + "|" + shaderPath + "|" + state.data())) {
+        FBZZ_LOG_WARN("DX12PsoCache: pass %s compiled a PSO on the render thread in %.1f ms (shader=%s %s). It was not precompiled (Docs/design/graphics-library.md)",
+                      m_diagnosticPassName.c_str(), milliseconds, shaderPath.c_str(), state.data());
+    }
 }
 
 // コンピュートシェーダー用の PSO を取得 (なければ作成) する。コンピュートは描画状態を持たないので、キーはシェーダーだけ。
@@ -649,6 +710,158 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreateCompute(const DX12Shader& shader)
     m_computeCache.emplace(identity, std::move(pso));
     FBZZ_LOG_DEBUG("DX12PsoCache: created compute PSO [%s]", shader.GetPath().c_str());
     return result;
+}
+
+/// 作れた PSO の作り方を記録へ残す。次の起動でファイルから読み戻し、描画より先に作る。
+void DX12PsoCache::Remember(const Key& key, const GraphicsPipelineInputs& inputs, const SharedShader& shader)
+{
+    if (!shader) {
+        return;
+    }
+    std::lock_guard lock(m_persistMutex);
+    m_persistShaders.try_emplace(key.shaderIdentity, shader);
+    PersistEntry& entry = (inputs.meshShader ? m_persistMesh : m_persistGraphics)[key];
+    entry.record = DX12PersistedPipeline{key.shaderIdentity, inputs.state, inputs.topology, inputs.renderTargetFormat,
+                                         inputs.renderTargetCount, inputs.reversedZ, inputs.withStencil,
+                                         inputs.meshShader, 0};
+    entry.used = true;
+}
+
+/// 記録にある PSO を、この起動で使ったことにする。
+void DX12PsoCache::MarkUsed(const Key& key, bool meshShader)
+{
+    std::lock_guard lock(m_persistMutex);
+    PersistMap& map = meshShader ? m_persistMesh : m_persistGraphics;
+    if (const auto found = map.find(key); found != map.end()) {
+        found->second.used = true;
+    }
+}
+
+/// 記録のファイルを切り替える。今のファイルへ書いてから、新しいファイルを読み、載っている PSO を先に作り始める。
+/// @note 記録は切り替えで捨てない。エンジンのシェーダーはプロジェクトをまたいで同じなので、この起動で作った PSO は次のファイルにも役立つ。
+void DX12PsoCache::SetPersistentFile(const std::filesystem::path& path)
+{
+    {
+        std::lock_guard lock(m_persistMutex);
+        if (path == m_persistPath) {
+            return;
+        }
+    }
+    SavePersistentFile();
+
+    // 読むのは錠の外で行う。ファイルは数 MB になり得る。
+    std::optional<DX12PipelineCacheFile> file;
+    if (!path.empty() && m_device) {
+        file = DX12PipelineCacheFile::Read(path, m_bindlessEnabled);
+    }
+    std::vector<PrewarmJob> jobs;
+    {
+        std::lock_guard lock(m_persistMutex);
+        m_persistPath = path;
+        if (file) {
+            jobs = MergePersistentFileLocked(*file);
+        }
+    }
+    if (!jobs.empty()) {
+        FBZZ_LOG_INFO("DX12PsoCache: precompiling %zu PSOs recorded in %s", jobs.size(),
+                      path.generic_string().c_str());
+    }
+    Prewarm(std::move(jobs));
+}
+
+std::vector<DX12PsoCache::PrewarmJob> DX12PsoCache::MergePersistentFileLocked(const DX12PipelineCacheFile& file)
+{
+    // 同じ中身のシェーダーは 1 つの複製を共有する。
+    for (const auto& [hash, snapshot] : file.shaders) {
+        if (!m_persistShaders.contains(hash)) {
+            m_persistShaders.emplace(hash, std::make_shared<const DX12ShaderSnapshot>(snapshot));
+        }
+    }
+    std::vector<PrewarmJob> jobs;
+    jobs.reserve(file.pipelines.size());
+    for (const DX12PersistedPipeline& record : file.pipelines) {
+        const auto shader = m_persistShaders.find(record.shaderHash);
+        if (shader == m_persistShaders.end()) {
+            continue;
+        }
+        GraphicsPipelineInputs inputs;
+        inputs.state = record.state;
+        inputs.topology = record.topology;
+        inputs.renderTargetFormat = record.renderTargetFormat;
+        inputs.renderTargetCount = record.renderTargetCount;
+        inputs.reversedZ = record.reversedZ;
+        inputs.withStencil = record.withStencil;
+        inputs.meshShader = record.meshShader;
+        const Key key = MakeKey(record.shaderHash, inputs);
+        PersistMap& map = record.meshShader ? m_persistMesh : m_persistGraphics;
+        // この起動で既に知っている鍵は、今の記録 (使った印) を残す。
+        if (!map.try_emplace(key, PersistEntry{record, false}).second) {
+            continue;
+        }
+        jobs.push_back(PrewarmJob{key, inputs, shader->second});
+    }
+    return jobs;
+}
+
+void DX12PsoCache::Prewarm(std::vector<PrewarmJob> jobs)
+{
+    for (PrewarmJob& job : jobs) {
+        m_workers.EnqueueBackground([this, job = std::move(job)] {
+            // 予約は実行が始まってから取る。先に描画が同じ鍵を予約していれば、そちらに任せる。
+            Table& table = TableFor(job.inputs.meshShader);
+            if (m_cancelPrewarm || !table.Reserve(job.key)) {
+                return;
+            }
+            PipelineHandle created;
+            const bool succeeded = BuildPipeline(*job.shader, job.inputs, created);
+            table.Complete(job.key, succeeded, std::move(created));
+        });
+    }
+}
+
+/// 記録をファイルへ書く。シェーダーの中身の複製は錠の中で写し、書き出しは錠の外で行う。
+bool DX12PsoCache::SavePersistentFile()
+{
+    std::filesystem::path path;
+    DX12PipelineCacheFile file;
+    {
+        std::lock_guard lock(m_persistMutex);
+        if (m_persistPath.empty()) {
+            return false;
+        }
+        path = m_persistPath;
+        file = BuildPersistentFileLocked();
+    }
+    if (!file.Write(path)) {
+        FBZZ_LOG_WARN("DX12PsoCache: cannot write the PSO record to %s", path.generic_string().c_str());
+        return false;
+    }
+    FBZZ_LOG_DEBUG("DX12PsoCache: wrote %zu PSOs (%zu shaders) to %s", file.pipelines.size(), file.shaders.size(),
+                   path.generic_string().c_str());
+    return true;
+}
+
+DX12PipelineCacheFile DX12PsoCache::BuildPersistentFileLocked() const
+{
+    DX12PipelineCacheFile file;
+    file.bindlessEnabled = m_bindlessEnabled;
+    for (const PersistMap* map : {&m_persistGraphics, &m_persistMesh}) {
+        for (const auto& [key, entry] : *map) {
+            // 使われた PSO は数え直し、使われなかった PSO は 1 進める。上限を超えたもの (消えたシェーダーなど) は残さない。
+            DX12PersistedPipeline record = entry.record;
+            record.unusedSessions = entry.used ? 0 : record.unusedSessions + 1;
+            if (record.unusedSessions > DX12PipelineCacheFile::MAX_UNUSED_SESSIONS) {
+                continue;
+            }
+            const auto shader = m_persistShaders.find(record.shaderHash);
+            if (shader == m_persistShaders.end()) {
+                continue;
+            }
+            file.shaders.try_emplace(record.shaderHash, *shader->second);
+            file.pipelines.push_back(record);
+        }
+    }
+    return file;
 }
 
 }

@@ -27,17 +27,6 @@ void WaterMediumAtlasPass::Setup(PassBuilder& builder, const RenderViewInputs& c
     }
 }
 
-void WaterMediumAtlasPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // アトラスを描く PSO を要求する。
-    if (!ctx.waterMediumPlanned || !ctx.handles.waterMediumAtlasRT) {
-        return;
-    }
-    const auto& handles = GetWaterDrawResources(ctx.resources);
-    WaterDrawResources::RequestSurfacePipeline(sink, ctx, handles.mediumAtlasShader, handles.mediumAtlasPSO,
-        ctx.handles.waterMediumAtlasRT->Handle());
-}
-
 namespace {
 
 // 水域の箱の 8 つの角をワールド空間へ変換し、高さ (Y) の最小・最大を求める。アトラス用のカメラの位置と奥行きを決めるため。

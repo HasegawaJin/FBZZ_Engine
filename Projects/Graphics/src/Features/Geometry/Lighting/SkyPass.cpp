@@ -11,7 +11,7 @@
 #include "Graphics/RHI/Commands/DrawCall.hpp"
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include "../../SkyAtmosphereConstants.hpp"
-#include "../GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 
 namespace fbzz::renderer {
 
@@ -104,12 +104,6 @@ void SkyPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
     builder.ReadWrite(resname::HDR);
 }
 
-void SkyPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 空の PSO を描画前に作らせる。描画先は HDR バッファー。
-    RequestDrawPipeline(sink, ctx.handles.skyShader, ctx.handles.skyPSO, ctx.resourceRegistry.Target(resname::HDR));
-}
-
 void SkyPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // パス実行の入口。実処理は ExecuteSkyPass に任せる。
@@ -126,12 +120,6 @@ void SunMoonPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // 太陽・月の描画は HDR バッファーを読み書きする。
     builder.ReadWrite(resname::HDR);
-}
-
-void SunMoonPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 太陽・月の PSO を、描画前に作らせる。描画先は HDR バッファー。
-    RequestDrawPipeline(sink, ctx.handles.sunMoonShader, ctx.handles.sunMoonPSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
 void SunMoonPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)

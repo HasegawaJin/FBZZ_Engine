@@ -271,16 +271,6 @@ std::vector<size_t> RenderPipeline::CollectEnabledSetups(RenderViewInputs& ctx)
         }
     }
 
-    // 有効なパスの PSO 要求を集め、描画の記録前にまとめて作らせる。Execute 中は作成済みの PSO を探すだけになる。
-    // 有効なパスの PSO の要求を集め、まとめて作らせる。描画の途中で PSO を作ると処理が止まるので、先に作っておく。
-    m_pipelineRequests.Clear();
-    for (const size_t entryIndex : enabled) {
-        m_entries[entryIndex]->RequestPipelines(m_pipelineRequests, ctx);
-    }
-    for (const auto& request : m_pipelineRequests.Requests()) {
-        ctx.commands.RequestPipeline(request, ctx.resources);
-    }
-    ctx.commands.FlushPipelineRequests();
     return enabled;
 }
 

@@ -15,6 +15,7 @@
 #include <mutex>
 #include <source_location>
 #include <span>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -75,6 +76,10 @@ public:
     const GpuProfilerSnapshot& GpuProfGetSnapshot() const override;
     bool IsRenderThread() const override { return m_transport.IsRenderThread(); }
     void SetRenderWaitPump(void (*pump)()) override { m_transport.SetWaitPump(pump); }
+    /// @note 実デバイスの PrecompileDraw を生産側スレッドでそのまま呼ぶ (実デバイスが生産側からの呼び出しを許す唯一の入口)。
+    void PrecompileDraw(const DrawCall& call, const DrawTargetBinding& target, ResourceManager& resources) override;
+    /// @note 実デバイスへそのまま渡す。読み書きと作成の開始は実デバイスの PSO キャッシュが錠の下で行うので、生産側から呼んでよい。
+    void SetPipelineCacheFile(const std::filesystem::path& path) override { m_native->SetPipelineCacheFile(path); }
 
     /// 【記録 (RECORD): コマンド列へ積んで即座に返る。戻り値が要るものは固定値を返す】
 
@@ -86,8 +91,6 @@ public:
     void BeginComputeBatch() override;
     void EndComputeBatch() override;
     void EndAsyncCompute() override;
-    void RequestPipeline(const PipelineRequest& request, ResourceManager& resources) override;
-    void FlushPipelineRequests() override;
     void SetVSync(bool enabled) override;
     void ClearDepth() override;
     void ClearDepthRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override;
@@ -142,6 +145,35 @@ public:
 
 private:
     void CloseRecordedGpuViews();
+    /// @brief 積む描画の組み合わせを初めて見たときだけ、実デバイスに PSO の作成を先回りさせる。描画スレッド上では何もしない。
+    /// @param[in] call これから積む描画。
+    /// @param[in] target その描画のときに束縛されている描画先。
+    /// @param[in] resources call のハンドルを解決する管理器。
+    void PrecompileSubmittedDraw(const DrawCall& call, const DrawTargetBinding& target, ResourceManager& resources);
+
+    /// @brief 先回りの作成を始めた描画の組み合わせ。ハンドルの値だけで比べ、資源は引かない。
+    struct PrecompiledDraw {
+        ResourceHandle<ShaderTag> shader; ///< 描画のシェーダー。
+        ResourceHandle<PipelineStateTag> state; ///< 描画の PSO 記述。
+        DrawTargetBinding target; ///< 描画のときに束縛されている描画先。
+        PrimitiveTopology topology = PrimitiveTopology::TRIANGLE_LIST; ///< 頂点列の組み立て方式。
+        bool meshShader = false; ///< メッシュシェーダー経路か。
+        const ResourceManager* resources = nullptr; ///< ハンドルを解決する管理器。
+        /// @brief 全項目が等しいかを比較する。
+        bool operator==(const PrecompiledDraw& other) const
+        {
+            return shader.id == other.shader.id && shader.gen == other.shader.gen && shader.owner == other.shader.owner
+                && state.id == other.state.id && state.gen == other.state.gen && state.owner == other.state.owner
+                && target.target.id == other.target.target.id && target.target.gen == other.target.target.gen
+                && target.target.owner == other.target.target.owner
+                && target.explicitColorCount == other.target.explicitColorCount
+                && topology == other.topology && meshShader == other.meshShader && resources == other.resources;
+        }
+    };
+    /// @brief PrecompiledDraw のハンドルの値を混ぜたハッシュ。
+    struct PrecompiledDrawHash {
+        size_t operator()(const PrecompiledDraw& draw) const;
+    };
 
     /// @note 宣言順により、描画スレッドの停止 (m_transport の破棄) が以降のメンバーの破棄より後になる。
     RenderCommandTransport m_transport; ///< コマンドの記録・公開・描画スレッド・同期。ThreadedRendererResources の同期もここを通る。
@@ -155,6 +187,10 @@ private:
     uint32_t m_height = 0; ///< 生産側から見た高さ。
     bool m_vsync = false; ///< 生産側から見た垂直同期の設定。
     bool m_resizePending = false; ///< 次のフレーム開始で Resize を記録する必要があるか。
+    DrawTargetBinding m_boundTarget; ///< 生産側から見た、いま束縛している描画先。生産側スレッドだけが触る。
+    /// @note ふるいなので、外れても描画は正しい (描画スレッドがその場で作る)。シェーダーの再読み込みで版が変わったら空にする。
+    std::unordered_set<PrecompiledDraw, PrecompiledDrawHash> m_precompiledDraws; ///< 先回りの作成を始めた組み合わせ。生産側スレッドだけが触る。
+    uint64_t m_precompiledShaderVersion = 0; ///< m_precompiledDraws を作ったときのシェーダーの版。
     mutable std::mutex m_snapshotMutex; ///< GPU プロファイルの完了結果を守る。
     GpuProfilerSnapshot m_completedGpuSnapshot; ///< 描画スレッドが完了時に保存した GPU スナップショット。
     std::vector<GpuPassProfile> m_completedGpuResults; ///< 描画スレッドが完了時に保存した GPU パス結果。

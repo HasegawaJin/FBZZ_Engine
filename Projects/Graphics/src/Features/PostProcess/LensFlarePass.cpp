@@ -9,7 +9,7 @@
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
-#include "../Geometry/GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <algorithm>
 
 namespace fbzz::renderer {
@@ -101,12 +101,6 @@ bool LensFlarePass::IsEnabled(const RenderViewInputs& ctx) const
 {
     // 設定でレンズフレアが有効なときだけ実行する。
     return ctx.settings.lensFlare.enabled;
-}
-
-void LensFlarePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 描画前に、フレア描画用の PSO (描画設定のまとまり) を要求する。描画先は HDR。
-    RequestDrawPipeline(sink, ctx.handles.lensFlareShader, ctx.handles.lensFlarePSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
 void LensFlarePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)

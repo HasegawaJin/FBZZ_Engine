@@ -13,7 +13,9 @@
 #pragma once
 #include "Graphics/Frame/Resources/PassResources.hpp"
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
-#include <Graphics/RHI/State/PipelineRequest.hpp>
+#include <Graphics/RHI/Resources/Format.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/State/RenderState.hpp>
 
 #include <string_view>
 
@@ -63,17 +65,6 @@ public:
 
     /// @note 遮蔽カリングの深度をどの段階で書くパスかを宣言する。既定は書かない。
     virtual OcclusionDepthRole GetOcclusionDepthRole() const { return OcclusionDepthRole::NONE; }
-
-    /// @brief このフレームの Execute で引く PSO を要求する。作成は全パスの要求が揃った後、描画の記録前にまとめて行う。
-    /// @param[in,out] sink 要求の受け取り口。同じ要求は 1 つにまとまる。
-    /// @param[in] ctx このフレームの文脈。描画先は ctx.resourceRegistry から名前で引く。
-    /// @note IsEnabled が true のパスだけ呼ばれる。Execute 中に PSO を作る旧経路は件数が数えられ、警告が出る。
-    /// @see Docs/design/graphics-library.md PSO の流れ
-    virtual void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-    {
-        (void)sink;
-        (void)ctx;
-    }
 
     /// @brief Setup で申告した名前からだけ資源を引いて描画を記録する。
     /// @param[in,out] resources 申告済みの資源の窓口。

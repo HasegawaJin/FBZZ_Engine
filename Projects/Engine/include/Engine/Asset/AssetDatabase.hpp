@@ -82,6 +82,9 @@ public:
     /// @brief Init に渡された Assets ルートの 1 つ上 (末尾 '/' 付き)。
     /// @note パスヒントと索引ファイルをプロジェクト相対で書くために使う。
     [[nodiscard]] FBZZ_ENGINE_API static std::string ProjectRoot();
+    /// @brief Init でプロジェクトのルートを決め直すたびに 1 進む番号。錠を取らずに読める。
+    /// @note 毎フレーム「ルートが変わったか」を見たい呼び手用。ProjectRoot は索引の錠を取り文字列を複製するので、番号が変わったときだけ呼ぶ。
+    [[nodiscard]] FBZZ_ENGINE_API static uint64_t ProjectRootVersion();
 
     /// @brief guid → パスの索引を `Library/AssetIndex.toml` へ書き出す。
     /// @note メモリ上だけだとエディター未起動時に guid を解決できない。1 ファイルで全部引ける形にする。

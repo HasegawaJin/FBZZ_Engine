@@ -16,6 +16,7 @@
 #include <Core/Util/StringUtils.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <exception>
@@ -43,6 +44,9 @@ AssetDatabaseState& GetAssetDatabaseState() noexcept
 } // namespace detail
 
 namespace {
+
+/// @brief ルートを決め直した回数。ProjectRootVersion が錠なしで返す。書くのは ResetIndexLocked (索引の錠の中) だけ。
+std::atomic<uint64_t> g_projectRootVersion{0};
 
 /// @brief 全状態への短縮入口。状態の実体と各フィールドの意味は AssetDatabaseState.hpp にある。
 inline detail::AssetDatabaseState& Db() noexcept
@@ -826,6 +830,7 @@ void ResetIndexLocked(const std::string& assetsRoot, const std::string& sharedAs
         Db().assetsRoot.push_back('/');
     }
     Db().sharedAssetsRoot = NormalizeSharedAssetsRoot(sharedAssetsRoot);
+    g_projectRootVersion.fetch_add(1, std::memory_order_release);
 }
 
 /// @brief .meta を持つべき対象を 1 件索引する (ファイル / フォルダ共通)。GUID が無ければ新規発行する。
@@ -1571,6 +1576,11 @@ std::string AssetDatabase::ProjectRoot()
 {
     std::lock_guard lock(Db().mutex);
     return ProjectRootLocked();
+}
+
+uint64_t AssetDatabase::ProjectRootVersion()
+{
+    return g_projectRootVersion.load(std::memory_order_acquire);
 }
 
 std::string AssetDatabase::GuidFromRef(std::string_view ref)

@@ -13,18 +13,6 @@ namespace fbzz::renderer {
 FBZZ_GRAPHICS_API void ExecuteCustomPostProcessPass(const RenderViewInputs&, uint32_t, uint32_t);
 FBZZ_GRAPHICS_API void ExecuteCustomHdrPass(const RenderViewInputs&, uint32_t);
 
-/// @brief カスタムポストプロセスの描画 (HDR 段と LDR 段) が引く PSO を要求に足す。
-/// @param[in,out] sink 要求の受け取り口。
-/// @param[in] ctx 描画入力 (解決済みのシェーダー) と設定を持つ文脈。描画入力が未抽出なら何もしない。
-/// @param[in] hdr HDR 段の描画先 (ビューの HDR)。
-/// @param[in] hdrEffectIndices HDR 段 (AfterOpaque / SceneHDR) で走る効果の添字。
-/// @param[in] postProcessIndices LDR 段 (PostProcess) で走る効果の添字。
-/// @note ExecuteCustomHdrPass / ExecuteCustomPostProcessPass と同じ条件でシェーダーと PSO を選ぶ。
-/// @note グラフのパスではなく lambda で登録されるので、ViewPipeline の準備段階が呼んで送る。
-FBZZ_GRAPHICS_API void RequestCustomPostProcessPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx,
-    ResourceHandle<RenderTargetTag> hdr, std::span<const uint32_t> hdrEffectIndices,
-    std::span<const uint32_t> postProcessIndices);
-
 struct RenderViewInputs;
 
 struct RenderPassOutputs;
@@ -137,7 +125,6 @@ public:
     FBZZ_GRAPHICS_API std::string_view Name() const override;
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
     FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
@@ -147,7 +134,6 @@ public:
     FBZZ_GRAPHICS_API std::string_view Name() const override;
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
     FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
@@ -155,7 +141,6 @@ class VolumetricCloudPass final : public IRenderPass {
 public:
     FBZZ_GRAPHICS_API std::string_view Name() const override;
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
@@ -175,7 +160,6 @@ public:
     std::string_view Name() const override { return "VolumetricLight"; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
     FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
@@ -206,7 +190,6 @@ class LensFlarePass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "LensFlare"; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
     FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override;
 };

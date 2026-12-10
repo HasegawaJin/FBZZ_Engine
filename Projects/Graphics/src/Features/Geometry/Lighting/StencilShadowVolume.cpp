@@ -93,37 +93,6 @@ bool DrawCaster(const RenderViewInputs& context, const RenderObject& object, con
 }
 }
 
-void RequestStencilShadowVolumePipelines(PipelineRequestSink& sink, const RenderViewInputs& context,
-                                         ResourceHandle<ShaderTag> lightingShader)
-{
-    // ステンシル影ボリュームで使う PSO を、描画前に作らせる依頼を積む関数。
-    // 照射半径が 0 以下 (影をつける光が無い)、またはシーンが無ければ何もしない。
-    if (context.Lighting().stencilLight.w <= 0.0f || !context.renderInputs) {
-        return;
-    }
-    // 描画先は HDR バッファー。ステンシルを持っていなければ使えない。
-    const auto hdr = context.resourceRegistry.Target(resname::HDR);
-    const auto* target = context.resources.Get(hdr);
-    if (!target || !target->HasStencil()) {
-        return;
-    }
-    auto& shadow = context.resources.Lifetime().AcquireOwnedSystem<ShadowResources>();
-    if (!PrepareVolumeResources(context.resources, shadow)) {
-        return;
-    }
-    // 数える PSO と、影をつける PSO を依頼する。
-    PipelineRequest count;
-    count.shader = shadow.stencilVolumeShader;
-    count.pipelineState = shadow.stencilCountPso;
-    count.target = hdr;
-    sink.Add(count);
-    PipelineRequest shade;
-    shade.shader = lightingShader;
-    shade.pipelineState = shadow.stencilShadePso;
-    shade.target = hdr;
-    sink.Add(shade);
-}
-
 bool DrawStencilShadowVolumes(const RenderViewInputs& context)
 {
     // 点光源のステンシル影ボリュームを描く関数。HDR バッファーのステンシルへ、影の内側の画素を数える。1 つでも描いたら true。

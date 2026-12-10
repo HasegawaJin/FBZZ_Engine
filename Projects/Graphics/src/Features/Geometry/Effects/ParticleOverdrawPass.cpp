@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "ParticleDrawInternal.hpp"
-#include "../GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticleOverdrawPass.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticleOverdrawStats.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
@@ -119,29 +119,6 @@ void ParticleOverdrawPass::Setup(PassBuilder& builder, const RenderViewInputs&) 
 {
     // 重なり表示のパスは、HDR バッファーを読み書きし、粒子の描画記録 (あれば) を読むことを宣言する。
     builder.ReadWrite(resname::HDR).ReadBlackboardIfWritten(bbkey::PARTICLE_VIEW_DRAWS);
-}
-
-void ParticleOverdrawPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 重なり表示のパスで使う PSO を、描画前に作らせる。シェーダーが未読み込みなら読み込む。
-    const auto& h = ctx.handles;
-    auto& resources = ctx.resources;
-    auto& particles = resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
-    if (!resources.Get(particles.particleOverdrawShader)) {
-        particles.particleOverdrawShader = resources.Shaders().Load("Assets/Shaders/Debug/ParticleOverdraw.hlsl");
-    }
-    if (!resources.Get(particles.particleHeatmapShader)) {
-        particles.particleHeatmapShader = resources.Shaders().Load("Assets/Shaders/Debug/OverdrawHeatmap.hlsl");
-    }
-    // 計数先は Execute の中で初めて作られるので、構成を値で渡す。
-    const auto layout = particle_draw::DefaultColorTargetLayout();
-    RequestDrawPipelineWithLayout(sink, particles.particleOverdrawShader, h.particlePSO, layout);
-    RequestDrawPipelineWithLayout(sink, particles.particleCpuInstanceOverdrawShader, h.particlePSO, layout);
-    const auto hdr = ctx.resourceRegistry.Target(resname::HDR);
-    if (hdr.IsValid()) {
-        RequestDrawPipeline(sink, particles.particleHeatmapShader,
-            ctx.settings.particleOverdrawIncludeModels ? h.volumetricCloudPSO : h.postprocPSO, hdr);
-    }
 }
 
 bool ParticleOverdrawPass::IsEnabled(const RenderViewInputs& ctx) const

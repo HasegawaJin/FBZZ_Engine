@@ -51,12 +51,11 @@ sequenceDiagram
     RS->>VP: BuildViewPipeline (使うパスを並べる)
     VP->>RG: パスを登録
     RG->>P: Setup (読む/書く資源の申告)
-    RG->>P: RequestPipelines (使う PSO を申告)
-    RG->>IR: PSO をまとめて作る (FlushPipelineRequests)
     RG->>RG: Plan (依存・順序・資源の寿命。構成が変わらなければ前回の結果を使う)
-    RG->>P: Execute (計画の順に実行。PSO は探すだけ)
+    RG->>P: Execute (計画の順に実行)
     P->>IR: DrawCall / Dispatch を記録
-    IR->>RT: コマンドを積んで描画スレッドへ渡す
+    IR->>IR: 初めて見る描画の組なら PSO をワーカーで先回りして作る (PrecompileDraw)
+    IR->>RT: コマンドを積んで描画スレッドへ渡す (記録時は PSO を引くだけ)
 ```
 
 | 段 | 何をするか | 主な型・関数 |
@@ -65,19 +64,19 @@ sequenceDiagram
 | 抽出 | シーンから描画入力を作る。結果は不変のスナップショットで、パスは読むだけ | `RenderInputs`、`PrepareViewRenderInputs` |
 | 計画 | ラスター / ハイブリッド / パストレースのどれで、どの効果を使うかを決める | `PrepareViewRenderPlan`、`ResolvedRenderPlan` |
 | 組み立て | 計画に合わせてパスを並べる。拡張 (RT) はここでパスを足す | `BuildViewPipeline`、`IRenderExtension` |
-| グラフ | `RenderPipeline` がパスの申告と PSO の要求を集め、`RenderGraph` が宣言 → 計画 → 実行する。資源の確保と解放の時期もここで決まる | `RenderPipeline`、`RenderGraph` (`RenderGraphDeclaration` / `RenderGraphPlanner` / `RenderGraphExecutor`) |
-| パス | `Setup` で申告、`RequestPipelines` で PSO を申告、`Execute` で描く (記録中に PSO を作らない)。`Execute` は入力 `RenderViewInputs` と結果の書き先 `RenderPassOutputs` (統計・スキニングの受領票・静的影キャッシュの結果) を別の引数で受ける | `IRenderPass`、`RenderViewInputs`、`RenderPassOutputs`、`PassBuilder` |
-| 記録 | DrawCall を IRenderer に渡す。描画スレッドが有効なら積むだけで戻る | `IRenderer`、`ThreadedRenderer`、`RenderCommandTransport` |
+| グラフ | `RenderPipeline` がパスの申告を集め、`RenderGraph` が宣言 → 計画 → 実行する。資源の確保と解放の時期もここで決まる | `RenderPipeline`、`RenderGraph` (`RenderGraphDeclaration` / `RenderGraphPlanner` / `RenderGraphExecutor`) |
+| パス | `Setup` で申告、`Execute` で描く。PSO は描画器が描画から先回りして作るので、パスは意識しない。`Execute` は入力 `RenderViewInputs` と結果の書き先 `RenderPassOutputs` (統計・スキニングの受領票・静的影キャッシュの結果) を別の引数で受ける | `IRenderPass`、`RenderViewInputs`、`RenderPassOutputs`、`PassBuilder` |
+| 記録 | DrawCall を IRenderer に渡す。描画スレッドが有効なら積むだけで戻る。初めて見る描画の組は PSO をワーカーで先回りして作る | `IRenderer`、`ThreadedRenderer`、`RenderCommandTransport`、`DX12PsoCache` |
 | GPU | 描画スレッドが DX12 のコマンドリストに記録して提出する | `DX12Renderer`、`DX12Context` |
 
 ## 3. Features — 何を描くか
 
-- **パス**: `IRenderPass` を実装する。`Setup` (読み書きする資源の申告) → `RequestPipelines` (使う PSO の要求) → `Execute` (描画) の 3 段。パスはフレームごとに作られるので、状態を持たない。
+- **パス**: `IRenderPass` を実装する。`Setup` (読み書きする資源の申告) → `Execute` (描画) の 2 段。PSO の作成は描画器の仕事 (graphics-library.md 6.1.2)。パスはフレームごとに作られるので、状態を持たない。
 - **機能ごとの資源の持ち主**: 影なら `ShadowResources`、粒子なら `ParticleResources` のように、機能ごとに 1 つ。`resources.Lifetime().AcquireOwnedSystem<ShadowResources>()` で引く。初めて引いたときと Reset のときに資源を作り、Reset・終了のときに返す。
-- **パスが触れるデバイス**: `RenderViewInputs` は `IRenderer` 全体を持たない。`commands` (`IRenderContext`: 描画・コンピュートの記録、描画先の束縛、PSO の要求)、`info` (`IRendererInfo`: 寸法・能力の読み取り)、`resourceOps` (`IRenderResourceFactory`: 読み戻し・空の畳み込み・資源更新の記録)、`rayTracing` (`IRayTracingDevice`: 加速構造の構築) の 4 つの窓口だけを持ち、4 つとも構築に渡した 1 つのデバイス (描画スレッドが有効なら `ThreadedRenderer`) を指す。フレームの開始・終了、GPU 計測のビュー設定、PSO の一括作成は組み立て側 (`RenderSystem`・`ViewPipeline`・`RenderPipeline`) が `IRenderer` / `IGpuProfiler` を明示的に受け取って行い、パスには渡さない。パスの計測区間だけは `gpuScopes` (開始・終了のフック) で渡す。
+- **パスが触れるデバイス**: `RenderViewInputs` は `IRenderer` 全体を持たない。`commands` (`IRenderContext`: 描画・コンピュートの記録、描画先の束縛)、`info` (`IRendererInfo`: 寸法・能力の読み取り)、`resourceOps` (`IRenderResourceFactory`: 読み戻し・空の畳み込み・資源更新の記録)、`rayTracing` (`IRayTracingDevice`: 加速構造の構築) の 4 つの窓口だけを持ち、4 つとも構築に渡した 1 つのデバイス (描画スレッドが有効なら `ThreadedRenderer`) を指す。フレームの開始・終了、GPU 計測のビュー設定は組み立て側 (`RenderSystem`・`ViewPipeline`・`RenderPipeline`) が `IRenderer` / `IGpuProfiler` を明示的に受け取って行い、パスには渡さない。パスの計測区間だけは `gpuScopes` (開始・終了のフック) で渡す。
 - **パスの間の受け渡し**: 計画時に決まる値は `RenderViewInputs` に、実行結果 (前のパスが作った深度ピラミッドなど) は RenderGraph のブラックボードに型付きのキー (`BlackboardKey<T>`) で置く。
 - **大きい機能はクラスに分けてある**: 地形 (`TerrainHeightFieldProof`・`TerrainGpuResources`…)、インスタンス (`InstancePassExecutor`・`InstanceSetSubmitter`・`InstanceCpuSelector`・`InstanceGpuCuller`)、水 (`WaterPatchVisitor`・`WaterMediumViewState`・`WaterSceneCapture`)。
-- **組み立て** (`Features/Pipeline/`): `ViewPipeline` が計画 (`ResolvedRenderPlan`) を見て使うパスを並べ、`RenderPipeline` がパスの申告と PSO の要求を集めて `RenderGraph` に渡す。「どの機能をどの順で使うか」は機能側の知識なので、ここ (Features の最上段) に置いている。描画方式の計画 (`ResolvedRenderPlan`) と、拡張点 `IRenderExtension` (`Features/Pipeline/View/`。フックの引数がすべて Features の型なので、ここに置く) もここ。
+- **組み立て** (`Features/Pipeline/`): `ViewPipeline` が計画 (`ResolvedRenderPlan`) を見て使うパスを並べ、`RenderPipeline` がパスの申告を集めて `RenderGraph` に渡す。「どの機能をどの順で使うか」は機能側の知識なので、ここ (Features の最上段) に置いている。描画方式の計画 (`ResolvedRenderPlan`) と、拡張点 `IRenderExtension` (`Features/Pipeline/View/`。フックの引数がすべて Features の型なので、ここに置く) もここ。
 - **ビューごとの描画状態**: `RenderResources` (`Features/Pipeline/Resources/`) が、ビューごとの中間ターゲット・履歴を持つ。他の機能の持ち主と同じく `resources.Lifetime().AcquireOwnedSystem<RenderResources>()` で引く `IGpuResourceOwner` で、ビューの解放 (`ReleaseView`)・出力先の返却 (`OnRenderTargetReleased`)・Reset と終了 (`ReleaseResources`) で資源を返す。
 
 ## 4. Frame — 1 フレームの土台
@@ -166,7 +165,7 @@ flowchart TB
 |---|---|---|
 | 1 | `Engine/src/Rendering/RenderSystem.cpp` | 1 フレームの段の並び (同期 → 抽出 → 計画 → 組み立て → 実行) |
 | 2 | `Graphics/src/Features/Pipeline/View/ViewPipeline.cpp` の `BuildViewPipeline` | どのパスをどう並べるか |
-| 3 | `Graphics/src/Features/Pipeline/RenderPipeline.cpp` | Setup → RequestPipelines → Plan → Execute の順序 |
+| 3 | `Graphics/src/Features/Pipeline/RenderPipeline.cpp` | Setup → Plan → Execute の順序 |
 | 4 | `Graphics/include/Graphics/Frame/RenderGraph/RenderGraph.hpp` → `Graphics/src/Frame/RenderGraph/RenderGraphPlanner.cpp` | 依存の解析と資源の寿命 |
 | 5 | `Graphics/include/Graphics/Frame/Passes/IRenderPass.hpp` と `RenderViewInputs.hpp` | パスの契約と、パスに渡されるもの |
 | 6 | パスを 1 つ: `Graphics/src/Features/Geometry/Lighting/ShadowPass.cpp` か `Graphics/src/Features/Geometry/Surfaces/TerrainRenderPass.cpp` | 実際のパスの形 |
@@ -219,7 +218,7 @@ flowchart TB
 | RT の型と分岐が通常経路の 26 ファイルに散る | `IRenderExtension` の向こうへ。通常経路の RT の include は 0 (DX12 の実装 1 つを除く) |
 | `TerrainRenderPass.cpp` 2111 行、`InstanceRenderPasses.cpp` 2043 行、`WaterRenderPass.cpp` 1625 行 | 描き方ごとのクラスとファイル (地形 13・インスタンス 21・水 20) |
 | パスの間の受け渡しが `RenderViewInputs` の可変フラグ | 実行結果は型付きのブラックボード、計画値は ctx |
-| PSO を記録中に遅延作成 | `RequestPipelines` で申告し、記録の前にまとめて作る |
+| PSO を記録中に遅延作成 | 描画を積んだ時点でワーカーが先回りして並列に作り、記録では引くだけ (2026-12-07 の手書きの事前要求は 2026-12-10 に廃止) |
 | `RenderViewInputs::renderer` (`IRenderer` 全体) | `commands`・`info`・`resourceOps`・`rayTracing` の 4 つの狭い窓口。フレーム制御・計測のビュー設定は組み立て側の引数 |
 
 主なコミット (feature/csharp-script): RenderGraph 分割 `16fd1f19`、RT の拡張化 `016d214d`・`38acf0bd`・`d94f8310`、ResourceManager `f2c56283`・`bb4716f1`、DX12 `a8480b24`、描画スレッド `9bfc5be0`、共有資源の解体 `33954e8b`、大きいパス `29787ad8`・`3d90a4dd`・`e839b1e9`、3 層 (このガイドと同じコミット)。

@@ -78,7 +78,7 @@ struct CaptureInputsOptions
 /// @brief Execute 中に、水域の媒質 (テーブルと世界 XZ アトラス) を使えるかどうか。
 /// @param[in] ctx 当該ビューの文脈。
 /// @return 計画で使える見込みで、かつ WaterMediumAtlasPass が失敗を記録していなければ true。
-/// @note 計画時 (Setup / RequestPipelines) は ctx.waterMediumPlanned を直接読むこと。失敗の記録は申告したパスだけが読める。
+/// @note 計画時 (Setup) は ctx.waterMediumPlanned を直接読むこと。失敗の記録は申告したパスだけが読める。
 /// @note 失敗の記録を申告していないパスは、計画の値をそのまま使う。
 [[nodiscard]] inline bool IsWaterMediumActive(const RenderViewInputs& ctx)
 {

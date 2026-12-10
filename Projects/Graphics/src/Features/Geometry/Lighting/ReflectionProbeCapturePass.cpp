@@ -14,7 +14,6 @@
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #include <Graphics/Frame/RenderData/RenderProbeInput.hpp>
-#include <Graphics/Features/Pipeline/PipelineRequestSubmission.hpp>
 #include <Graphics/Frame/Capture/RenderProbeCapture.hpp>
 #include <Graphics/Features/Pipeline/Resources/ReflectionProbeResources.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
@@ -88,30 +87,6 @@ std::vector<CaptureCandidate> CollectCaptureCandidates(const RenderViewInputs& c
         }
     }
     return candidates;
-}
-
-/// @brief 候補の材質メッシュが引く PSO (PrepareCaptureDrawBindings と同じ PSO 記述) を要求に足す。
-/// @param[in,out] sink 撮影の入口で集める要求の受け取り口。
-/// @param[in] context 材質の PSO を引く資源管理器を持つ文脈。
-/// @param[in] target 撮影先。作成済みであること。
-/// @param[in] candidates 全面で描き得る候補。面ごとの視錐台では絞らず、上位集合を要求する。
-void RequestCaptureScenePipelines(PipelineRequestSink& sink, const RenderViewInputs& context,
-                                  ResourceHandle<RenderTargetTag> target, std::span<const CaptureCandidate> candidates)
-{
-    // 撮影で使う PSO (描画設定の一式) を、描画の前にまとめて作らせる依頼を積む関数。
-    // 初めて描く瞬間に PSO を作ると処理が止まるので、撮影の入口で先に作っておく。
-    // 候補ごとに、実際の描画 (PrepareCaptureDrawBindings) と同じ引数で PSO を取得し、シェーダー・描画先とセットで依頼する。
-    for (const auto& candidate : candidates) {
-        const auto& material = *candidate.material;
-        PipelineRequest request;
-        request.shader = material.shader;
-        request.pipelineState = GetOrCreateMaterialPSO(context.resources, material.capabilities.blend,
-            material.doubleSided, material.depthBias, material.depthBiasSlope, renderer::MaterialFillMode::SOLID);
-        request.target = target;
-        sink.Add(request);
-    }
-    // 6 面ごとのインスタンス描画 (ExecuteInstanceCapture) も同じ撮影先へ描く。
-    RequestInstanceCapturePipelines(sink, context, target);
 }
 
 /// @brief 1 面ぶんの周辺メッシュ描画の入力。
@@ -445,11 +420,6 @@ bool CaptureReflectionProbe(const RenderViewInputs& ctx, const RenderReflectionP
     }
     CaptureCommandCache cache(candidates.size());
 
-    // 撮影の入口で、6 面の描画が引く PSO (空のドームと周辺メッシュ) を作らせる。
-    PipelineRequestSink requests;
-    RequestCaptureSkyPipeline(requests, h, input.target);
-    RequestCaptureScenePipelines(requests, ctx, input.target, candidates);
-    SubmitPipelineRequests(ctx.commands, resources, requests);
     // キューブの 6 面を順に描く。空を先に描き、周辺メッシュを撮る設定ならその上へ重ねる。
     for (uint32_t face = 0; face < CUBEMAP_FACE_BASES.size(); ++face) {
         const auto frame = MakeCubemapFaceFrame(input.position, face, projection, CAPTURE_NEAR, CAPTURE_FAR);
@@ -554,24 +524,6 @@ public:
         }
     }
 
-    void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& context) const override
-    {
-        // 補助ビューの描画に必要な PSO を、描画前に作らせる。
-        const auto candidates = CollectCaptureCandidates(context, true);
-        const auto& handles = context.handles;
-        const bool skyReady = handles.skyVB.IsValid() && handles.skyIB.IsValid();
-        for (const auto& view : m_views) {
-            const auto target = context.resourceRegistry.Target(view.targetName);
-            if (!target.IsValid()) {
-                continue;
-            }
-            if (context.Environment().sky && skyReady) {
-                RequestCaptureSkyPipeline(sink, handles, target);
-            }
-            RequestCaptureScenePipelines(sink, context, target, candidates);
-        }
-    }
-
     void Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&) override
     {
         // パスの実行。ビューを 1 つずつ、それぞれの描画先へ撮影する。
@@ -620,14 +572,6 @@ bool CaptureSurfaceView(const RenderViewInputs& context, const RenderReflectionP
         return false;
     }
     const auto candidates = CollectCaptureCandidates(context, false);
-
-    // 撮影の入口で、空のドーム (描くとき) と周辺メッシュが引く PSO を作らせる。
-    PipelineRequestSink requests;
-    if (context.Environment().sky && context.handles.skyVB.IsValid() && context.handles.skyIB.IsValid()) {
-        RequestCaptureSkyPipeline(requests, context.handles, input.target);
-    }
-    RequestCaptureScenePipelines(requests, context, input.target, candidates);
-    SubmitPipelineRequests(context.commands, context.resources, requests);
 
     std::vector<VisibleCaptureItem> visible;
     DrawSurfaceCapture(context, input, camera, {excludedIndices, candidates, visible, nullptr});

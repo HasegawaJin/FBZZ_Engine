@@ -10,6 +10,7 @@
 #include "ErrorPixelBytecode.inl"
 
 #include <Core/Logger/Logger.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include "GraphicsRuntimeContract.hpp"
 #include <Graphics/RHI/Shaders/ShaderCompileDiagnostics.hpp>
 #include <Graphics/RHI/Shaders/ShaderDependencyTracker.hpp>
@@ -17,6 +18,7 @@
 #include <Core/Util/StringUtils.hpp>
 #include <algorithm>
 #include <atomic>
+#include <string_view>
 #include <bit>
 #include <cassert>
 #include <cctype>
@@ -803,6 +805,46 @@ bool DX12Shader::InitVertexPixelShader(const std::string& path, const std::strin
 // シェーダーを使える状態にする。前回のコンパイル結果 (CSO) が新しければそれを読み、古いか無ければ HLSL からコンパイルし直す。
 // ファイル名で種類が分かれる。.ms.hlsl はメッシュシェーダー + ピクセル、.cs.hlsl はコンピュート、それ以外は頂点 + ピクセル。
 bool DX12Shader::Init(const std::string& path)
+{
+    // 読み込みの成否に関わらず、残った中身からハッシュを作り直す。古い中身のハッシュが残ると、別の中身の PSO を引いてしまう。
+    const bool loaded = LoadStages(path);
+    ComputeContentHash();
+    return loaded;
+}
+
+void DX12Shader::ComputeContentHash()
+{
+    // FNV-1a 64 で、ステージごとの長さと中身、入力レイアウトの各要素を順に混ぜる。長さを混ぜるのは、境界のずれで同じ列にならないようにするため。
+    /// @see http://www.isthe.com/chongo/tech/comp/fnv/index.html FNV-1a
+    uint64_t hash = util::FNV1A_64_OFFSET_BASIS;
+    const auto mixBytes = [&hash](const void* data, size_t size) {
+        const auto* bytes = static_cast<const uint8_t*>(data);
+        for (size_t index = 0; index < size; ++index) {
+            hash ^= bytes[index];
+            hash *= util::FNV1A_64_PRIME;
+        }
+    };
+    const auto mixValue = [&mixBytes](uint64_t value) { mixBytes(&value, sizeof(value)); };
+    for (const auto* blob : {&m_vertexBlob, &m_pixelBlob, &m_meshBlob}) {
+        mixValue(blob->size());
+        mixBytes(blob->data(), blob->size());
+    }
+    mixValue(m_inputElements.size());
+    for (const auto& element : m_inputElements) {
+        const std::string_view name = element.SemanticName ? element.SemanticName : "";
+        mixValue(name.size());
+        mixBytes(name.data(), name.size());
+        mixValue(element.SemanticIndex);
+        mixValue(static_cast<uint64_t>(element.Format));
+        mixValue(element.InputSlot);
+        mixValue(element.AlignedByteOffset);
+        mixValue(static_cast<uint64_t>(element.InputSlotClass));
+        mixValue(element.InstanceDataStepRate);
+    }
+    m_contentHash = hash;
+}
+
+bool DX12Shader::LoadStages(const std::string& path)
 {
     // 読み込みのたびに新しい識別子にして、古い PSO を使い回さないようにする。
     m_cacheIdentity = NextShaderCacheIdentity();

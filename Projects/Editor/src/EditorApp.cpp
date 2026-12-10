@@ -1954,6 +1954,8 @@ void EditorApp::WarmupRenderResources()
     // する。その負荷を最初の可視フレームに乗せると起動直後だけ FPS が大きく落ちるため、
     // メインループ開始前に 1 回描画してリソースを先行生成する。
     // 起動時も通常フレームと同じ単位で描画命令を記録し、準備の完了を待ってから表示へ進む。
+    // 先に前回の PSO 記録を読ませ、この先行描画と並行してワーカーで作らせる。
+    core::Application::Get().SyncPipelineCacheFile();
     m_renderer->BeginCpuFrame(Time::frameCount);
     m_renderer->BeginFrame();
 

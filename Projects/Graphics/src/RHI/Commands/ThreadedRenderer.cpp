@@ -14,6 +14,7 @@
 #include <Core/Profiler/FrameTimeline.hpp>
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <cassert>
 #include <mutex>
 #include <optional>
@@ -132,6 +133,8 @@ void ThreadedRenderer::Shutdown()
 // プロファイラーの有効状態も一緒に渡し、描画スレッド側の計測を呼び出し側と合わせる。
 void ThreadedRenderer::BeginFrame()
 {
+    // 実デバイスはフレームの開始でバックバッファを束縛し直すので、覚えている描画先も合わせる。
+    m_boundTarget = {};
     if (m_resizePending) {
         const auto width = m_width, height = m_height;
         m_transport.Record([this, width, height] { m_native->Resize(width, height); });
@@ -173,13 +176,68 @@ void ThreadedRenderer::Clear(const math::Vector4& color)
 // 描画 1 回ぶんの命令を積む。引数は SubmitCommand がコピーして持つ。
 void ThreadedRenderer::Submit(const DrawCall& call, ResourceManager& resources)
 {
+    // 描画を積む前に PSO の作成を先回りさせる。描画スレッドがこの描画を記録するころには、たいてい作り終えている。
+    PrecompileSubmittedDraw(call, m_boundTarget, resources);
     RecordCall<RendererCall::Submit>(SubmitCommand{*m_native, resources, call});
+}
+
+void ThreadedRenderer::PrecompileDraw(const DrawCall& call, const DrawTargetBinding& target, ResourceManager& resources)
+{
+    m_native->PrecompileDraw(call, target, resources);
+}
+
+size_t ThreadedRenderer::PrecompiledDrawHash::operator()(const PrecompiledDraw& draw) const
+{
+    // ハンドルの値を FNV-1a で混ぜる。ふるいなので衝突しても先回りを 1 回逃すだけで、描画は正しい。
+    uint64_t hash = 14695981039346656037ull;
+    const auto mix = [&hash](uint64_t value) {
+        hash ^= value;
+        hash *= 1099511628211ull;
+    };
+    mix((uint64_t(draw.shader.id) << 32) | draw.shader.gen);
+    mix(draw.shader.owner);
+    mix((uint64_t(draw.state.id) << 32) | draw.state.gen);
+    mix((uint64_t(draw.target.target.id) << 32) | draw.target.target.gen);
+    mix(draw.target.target.owner);
+    mix((uint64_t(draw.target.explicitColorCount) << 8) | (uint64_t(draw.topology) << 1) | (draw.meshShader ? 1u : 0u));
+    mix(std::hash<const ResourceManager*>{}(draw.resources));
+    return static_cast<size_t>(hash);
+}
+
+void ThreadedRenderer::PrecompileSubmittedDraw(const DrawCall& call, const DrawTargetBinding& target, ResourceManager& resources)
+{
+    // 描画スレッド上の Submit はその場で記録されるので、先回りしても間に合わない。
+    if (m_transport.IsRenderThread()) {
+        return;
+    }
+
+    // シェーダーを読み直すと同じハンドルの中身が変わるので、版が変わったらふるいを空にして先回りし直す。
+    // 一時的なハンドル (毎フレーム作り直す描画先など) で組み合わせが増え続けないよう、上限を超えたら空にする。
+    // 空にしても実デバイスの PSO キャッシュは残るので、作り直しは起きず、鍵を作り直す手間が増えるだけ。
+    constexpr size_t MAX_REMEMBERED_DRAWS = 65536;
+    const uint64_t shaderVersion = resources.Shaders().Version();
+    if (shaderVersion != m_precompiledShaderVersion || m_precompiledDraws.size() >= MAX_REMEMBERED_DRAWS) {
+        m_precompiledDraws.clear();
+        m_precompiledShaderVersion = shaderVersion;
+    }
+
+    // 初めて見る組み合わせだけを実デバイスへ渡す。鍵を作るのも資源を引くのも実デバイスの仕事で、ここはハンドルを比べるだけ。
+    const PrecompiledDraw draw{call.shader, call.pipelineState, target, call.topology,
+                               call.meshGroupCountX > 0, &resources};
+    if (m_precompiledDraws.insert(draw).second) {
+        // 定常状態ではここに来ない。プロファイラーにこの区間が毎フレーム出るなら、ハンドルの組が毎フレーム変わっている。
+        FBZZ_PROFILE_SCOPE("Renderer::PrecompileDraw");
+        m_native->PrecompileDraw(call, target, resources);
+    }
 }
 
 // GPU カリング付きの描画を積む。任意の初期化 (setup) は、参照が消える前にコピーしておく。
 void ThreadedRenderer::CullDraw(const ComputeCall& compute, const DrawCall& indirect, const DrawCall& fallback,
     ResourceManager& resources, const ComputeCall* setup)
 {
+    // 間接描画と、GPU のカリングが使えないときの代わりの描画の両方を先回りさせる。
+    PrecompileSubmittedDraw(indirect, m_boundTarget, resources);
+    PrecompileSubmittedDraw(fallback, m_boundTarget, resources);
     RecordCall<RendererCall::CullDraw>([this, compute, indirect, fallback, &resources,
             setup = setup ? std::optional<ComputeCall>(*setup) : std::nullopt] {
         native_command_execution::CullDraw(*m_native, resources, compute, indirect, fallback, setup ? &*setup : nullptr);
@@ -196,6 +254,10 @@ void ThreadedRenderer::Dispatch(const ComputeCall& call, ResourceManager& resour
 void ThreadedRenderer::ComputeComposite(const ComputeCall& compute, ResourceHandle<RenderTargetTag> target,
     const DrawCall& composite, ResourceManager& resources)
 {
+    // 合成は target を束縛して描くので、その描画先で先回りし、以後の束縛としても覚える。
+    const DrawTargetBinding binding{target, 0};
+    PrecompileSubmittedDraw(composite, binding, resources);
+    m_boundTarget = binding;
     RecordCall<RendererCall::ComputeComposite>([this, compute, target, composite, &resources] {
         FBZZ_PROFILE_SCOPE("Render::ComputeComposite");
         if (!m_native->TryDispatch(compute, resources)) {
@@ -276,6 +338,8 @@ void ThreadedRenderer::SetVSync(bool enabled)
 // 描画先 (レンダーターゲット) の切り替えを積む。
 void ThreadedRenderer::SetRenderTarget(ResourceHandle<RenderTargetTag> target, ResourceManager& resources)
 {
+    // 先回りの鍵に使うため、生産側でも束縛中の描画先を覚える。
+    m_boundTarget = DrawTargetBinding{target, 0};
     RecordBufferPreservingCall<RendererCall::SetRenderTarget>([this, target, &resources] { m_native->SetRenderTarget(target, resources); });
 }
 
@@ -287,21 +351,14 @@ bool ThreadedRenderer::SetRenderTargetColors(std::span<const RenderTargetColorAt
     }
     std::array<RenderTargetColorAttachment, 8> owned{};
     std::copy(colors.begin(), colors.end(), owned.begin());
-    return SyncCall<RendererCall::SetRenderTargetColors>([this, owned, count = colors.size(), &resources] {
+    const bool bound = SyncCall<RendererCall::SetRenderTargetColors>([this, owned, count = colors.size(), &resources] {
         return m_native->SetRenderTargetColors(std::span{owned.data(), count}, resources);
     });
-}
-
-// PSO の先行コンパイル (描画で必要になる前に準備しておく) の要求を積む。
-void ThreadedRenderer::RequestPipeline(const PipelineRequest& request, ResourceManager& resources)
-{
-    RecordCall<RendererCall::RequestPipeline>([this, request, &resources] { m_native->RequestPipeline(request, resources); });
-}
-
-// 溜まった先行コンパイルの要求を実行に移す命令を積む。
-void ThreadedRenderer::FlushPipelineRequests()
-{
-    RecordCall<RendererCall::FlushPipelineRequests>([this] { m_native->FlushPipelineRequests(); });
+    // 失敗したときは実デバイスの描画先も変わらないので、覚えている描画先もそのままにする。
+    if (bound) {
+        m_boundTarget = DrawTargetBinding{colors.front().target, static_cast<uint32_t>(colors.size())};
+    }
+    return bound;
 }
 
 // 描画中に慌ててコンパイルした PSO の数 (先行コンパイルが間に合わなかった回数) を、描画スレッドで読んで返す。
@@ -331,6 +388,7 @@ void ThreadedRenderer::SetViewport(uint32_t x, uint32_t y, uint32_t width, uint3
 // キューブマップの面 (face) とミップを描画先に設定する命令を積む。
 void ThreadedRenderer::SetRenderTargetFace(ResourceHandle<RenderTargetTag> target, uint32_t face, uint32_t mip, ResourceManager& resources)
 {
+    m_boundTarget = DrawTargetBinding{target, 0};
     RecordCall<RendererCall::SetRenderTargetFace>([this, target, face, mip, &resources] { m_native->SetRenderTargetFace(target, face, mip, resources); });
 }
 

@@ -9,7 +9,7 @@
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include "RenderScenePassHelpers.hpp"
 #include "Lighting/StencilShadowVolume.hpp"
-#include "GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <Graphics/Frame/Passes/Blackboard/OcclusionBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
@@ -927,14 +927,6 @@ void GBufferPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
     builder.Write(resname::GBUFFER);
 }
 
-void GBufferPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // このパスが使う PSO を、描画の前に要求する。通常メッシュ・インスタンシング・繊維 (Fiber) の GBuffer 描画の分を要求する。
-    RequestGBufferPipelines(sink, ctx);
-    RequestInstanceGBufferPipelines(sink, ctx);
-    RequestFiberGBufferPipelines(sink, ctx);
-}
-
 void GBufferPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // パスの実行。通常メッシュを描いたあと、繊維 (Fiber) の描画も行う。
@@ -951,12 +943,6 @@ void DeferredDepthCopyPass::Setup(PassBuilder& builder, const RenderViewInputs&)
 {
     // GBuffer を読み、HDR へ書くことを宣言する。
     builder.Read(resname::GBUFFER).Write(resname::HDR);
-}
-
-void DeferredDepthCopyPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 深度複写の全画面描画に使う PSO を要求する。
-    RequestDrawPipeline(sink, ctx.handles.depthCopyShader, ctx.handles.defaultPSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
 void DeferredDepthCopyPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
@@ -979,13 +965,6 @@ void DeferredForwardOpaquePass::Setup(PassBuilder& builder, const RenderViewInpu
     }
 }
 
-void DeferredForwardOpaquePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 不透明の Forward 描画とインスタンシング描画の PSO を要求する。
-    RequestForwardRoutePipelines(sink, ctx, GeometryRoute::ForwardOpaque, false);
-    RequestInstanceForwardPipelines(sink, ctx);
-}
-
 void DeferredForwardOpaquePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 不透明の Forward 描画を実行する。
@@ -1006,18 +985,6 @@ void ForwardTransparentPass::Setup(PassBuilder& builder, const RenderViewInputs&
     if (ctx.waterMediumPlanned) {
         builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
-}
-
-void ForwardTransparentPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 透明の Forward 描画の PSO を要求する。屈折用の複写 (CaptureForwardRefractionSource) が使う PSO も、複写先があれば要求する。
-    RequestForwardRoutePipelines(sink, ctx, GeometryRoute::ForwardTransparent, m_waterfalls);
-    if (m_waterfalls || !ctx.handles.particleSceneColorRT || !ctx.handles.particleSceneColorRT->IsValid()) {
-        return;
-    }
-    // 屈折面の直前に HDR を退避するコピー (CaptureForwardRefractionSource)。退避先はビューが持ち、作成済みのときだけ引ける。
-    RequestDrawPipeline(sink, ctx.resources.Lifetime().AcquireOwnedSystem<CommonRenderResources>().copyColorShader, ctx.handles.postprocPSO,
-                        ctx.handles.particleSceneColorRT->Handle());
 }
 
 void ForwardTransparentPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
@@ -1047,22 +1014,6 @@ void DeferredLightingPass::Setup(PassBuilder& builder, const RenderViewInputs& c
         builder.Read(resname::SSR_RESULT, RenderResourceAccessPurpose::SHADER_READ)
                .ReadBlackboardIfWritten(bbkey::SSR_DISPATCH_RECORDED)
                .WriteBlackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED);
-    }
-}
-
-void DeferredLightingPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // ライティングの全画面描画・ステンシルシャドウ・直接ライトマップが使う PSO を要求する。
-    const auto& h = ctx.handles;
-    const auto hdr = ctx.resourceRegistry.Target(resname::HDR);
-    RequestDrawPipeline(sink, h.deferredLightingShader, h.postprocPSO, hdr);
-    RequestStencilShadowVolumePipelines(sink, ctx, h.deferredLightingShader);
-    // 直接ライトマップの加算 (ApplyDirectLightmaps)。受光メッシュは両面の有無で 2 種類の PSO を引く。
-    const auto& deferred = ctx.resources.Lifetime().AcquireOwnedSystem<DeferredResources>();
-    const auto& common = ctx.resources.Lifetime().AcquireOwnedSystem<CommonRenderResources>();
-    if (ctx.renderInputs && !ctx.renderInputs->View().directLightmaps.empty()) {
-        RequestDrawPipeline(sink, deferred.directLightmapShader, common.causticsPSO, hdr);
-        RequestDrawPipeline(sink, deferred.directLightmapShader, deferred.directLightmapTwoSided.Get(), hdr);
     }
 }
 

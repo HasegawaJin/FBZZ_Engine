@@ -14,7 +14,7 @@
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
-#include "../Geometry/GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <algorithm>
 
@@ -152,34 +152,6 @@ void VolumetricCloudPass::Setup(PassBuilder& builder, const RenderViewInputs&) c
 {
     // レンダーグラフへの申告: HDR を読み書きする (空の色を読み、雲を重ねて書く)。
     builder.ReadWrite(resname::HDR);
-}
-
-void VolumetricCloudPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 描画の前に必要な PSO を要求する。PSO は描画先の形式ごとに作る必要があるので、初回フレームから必要なものを先に伝える。
-    const auto& h = ctx.handles;
-    // フル解像度 HDR へのアップスケール合成。描画先は常にグラフの HDR。
-    RequestDrawPipeline(sink, h.cloudUpscaleShader, h.volumetricCloudPremultipliedPSO, ctx.resourceRegistry.Target(resname::HDR));
-
-    // 作業用の 2 枚はビューが持つ描画ターゲットで、最初の Execute の Ensure まで存在しない。
-    // 資源を引かず、Ensure と同じ記述子から描画先の構成を明示して、初回フレームから要求する。
-    auto& depthCopyShader = ctx.resources.Lifetime().AcquireOwnedSystem<CommonRenderResources>().depthCopyShader;
-    if (!ctx.resources.Get(depthCopyShader)) {
-        depthCopyShader = ctx.resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
-    }
-    // 深度コピー用の PSO の要求。
-    PipelineRequest depthCopy;
-    depthCopy.shader = depthCopyShader;
-    depthCopy.pipelineState = h.defaultPSO;
-    depthCopy.layout = PipelineTargetLayout::FromDesc(CLOUD_DEPTH_DESC);
-    sink.Add(depthCopy);
-
-    // 雲のレイマーチ用の PSO の要求。
-    PipelineRequest march;
-    march.shader = h.volumetricCloudShader;
-    march.pipelineState = h.postprocPSO;
-    march.layout = PipelineTargetLayout::FromDesc(CLOUD_COLOR_DESC);
-    sink.Add(march);
 }
 
 void VolumetricCloudPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)

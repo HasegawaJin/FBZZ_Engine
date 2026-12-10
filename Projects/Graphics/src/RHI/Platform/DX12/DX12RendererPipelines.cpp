@@ -4,7 +4,11 @@
 /// @date    2026-12-07
 #include "DX12Renderer.hpp"
 
+#include "Pipeline/DX12PipelineState.hpp"
+#include "Pipeline/DX12Shader.hpp"
+#include "Resources/DX12RenderTarget.hpp"
 #include <Core/Logger/Logger.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 namespace fbzz::renderer {
 
@@ -30,17 +34,28 @@ bool DX12Renderer::PrepareShaderReload()
     return true;
 }
 
-void DX12Renderer::RequestPipeline(const PipelineRequest& request, ResourceManager& resources)
+void DX12Renderer::PrecompileDraw(const DrawCall& call, const DrawTargetBinding& target, ResourceManager& resources)
 {
-    // 描画で使いたい PSO を「作ってほしい」と登録する。実際の生成は FlushPipelineRequests でまとめて行う。
-    // PSO の生成は重いので、描画の最中ではなく事前にまとめて行いたい。
-    m_pipelines.Request(request, resources);
+    // 生産側スレッドで、描画のときと同じ規則で PSO の鍵を作り、作成をワーカーで始める。
+    // 引けない資源があれば何もしない (描画のときに改めて判定され、必要ならその場で作る)。
+    auto* shader = static_cast<DX12Shader*>(resources.Get(call.shader));
+    auto* state = static_cast<DX12PipelineState*>(resources.Get(call.pipelineState));
+    if (!shader || !state) {
+        return;
+    }
+    const DX12RenderTarget* bound = nullptr;
+    if (target.target.IsValid()) {
+        bound = static_cast<const DX12RenderTarget*>(resources.Get(target.target));
+        if (!bound) {
+            return;
+        }
+    }
+    m_pipelines.PrecompileDraw(call, *shader, *state, bound, target.explicitColorCount);
 }
 
-void DX12Renderer::FlushPipelineRequests()
+void DX12Renderer::SetPipelineCacheFile(const std::filesystem::path& path)
 {
-    // 登録済みの PSO 要求をまとめて作る (解決は DX12PipelineResolver が行う)。
-    m_pipelines.Flush();
+    m_pipelines.GetCache().SetPersistentFile(path);
 }
 
 uint64_t DX12Renderer::GetLatePipelineBuildCount() const

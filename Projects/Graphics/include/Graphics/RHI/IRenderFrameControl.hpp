@@ -5,6 +5,7 @@
 /// @note IRenderer を 5 つに分けた 1 つ。フレームの境界と同期の契約だけを置く。描画の記録は IRenderContext。
 #pragma once
 #include <cstdint>
+#include <filesystem>
 
 namespace fbzz::renderer {
 
@@ -51,6 +52,11 @@ public:
     virtual void SetCpuExecutor(IRenderer*) {}
     /// @note 起動時に host が設定する。描画完了待ち中のプラットフォーム送信メッセージを処理する。
     virtual void SetRenderWaitPump(void (*)()) {}
+    /// @brief 作った PSO の作り方を残すファイルを決める。今のファイルへ書いてから切り替え、新しいファイルに載っている PSO を先に作り始める。
+    /// @param[in] path 記録のファイル (例: `<ProjectRoot>/Library/PipelineCache/DirectX12.psocache`)。空なら残さない。
+    /// @note 生産側スレッドから呼ぶ。同じパスなら何もしない。終了時には自動で書く。PSO を持たないバックエンドは no-op。
+    /// @note 流れは Docs/design/graphics-library.md 6.1.2。
+    virtual void SetPipelineCacheFile(const std::filesystem::path&) {}
 };
 
 } // namespace fbzz::renderer

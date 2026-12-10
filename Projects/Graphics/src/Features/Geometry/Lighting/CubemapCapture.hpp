@@ -5,7 +5,9 @@
 #pragma once
 
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
-#include <Graphics/RHI/State/PipelineRequest.hpp>
+#include <Graphics/RHI/Resources/Format.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/State/RenderState.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/View/CubemapFaces.hpp>
@@ -33,20 +35,6 @@ namespace fbzz::renderer {
     frame.nearZ = nearDepth;
     frame.farZ = farDepth;
     return frame;
-}
-
-/// @brief 捕捉先へ空を描く PSO (DrawCaptureSky が引く組み合わせ) を要求に足す。
-/// @param[in,out] sink 撮影の入口で集める要求の受け取り口。
-/// @param[in] handles スカイドームのシェーダーと PSO を持つハンドル群。
-/// @param[in] target 空を描く捕捉先 (キューブまたは 2D)。作成済みであること。
-inline void RequestCaptureSkyPipeline(PipelineRequestSink& sink, const RenderPassHandles& handles,
-                                      ResourceHandle<RenderTargetTag> target)
-{
-    PipelineRequest request;
-    request.shader = handles.skyShader;
-    request.pipelineState = handles.skyPSO;
-    request.target = target;
-    sink.Add(request);
 }
 
 /// @brief 既に束縛した捕捉先へ、このカメラから見える空を描く。

@@ -12,6 +12,7 @@
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Core/Logger/Logger.hpp>
+#include <Core/Logger/LogOnceFilter.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Resources/OwnedResource.hpp>
 #include "../SceneScopedGpuOwner.hpp"
@@ -19,7 +20,6 @@
 #include <algorithm>
 #include <memory>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace fbzz::scene::mesh_trail_extraction_detail {
 
@@ -46,7 +46,7 @@ struct TrailMaterialCache {
     TrailMaterialCache& operator=(const TrailMaterialCache&) = delete;
     uint64_t m_passSerial = 0; ///< パス呼び出しごとに増やす通番。同じパス内の再解決を省く。
     std::unordered_map<std::string, TrailMaterialBinding> m_materials; ///< .mat パスごとの解決結果。
-    std::unordered_set<std::string> m_warnedMaterials; ///< 警告済みの .mat パス。
+    core::LogOnceFilter m_warnedMaterials; ///< 警告済みの .mat パス。
 
     /// @brief 定数バッファを持ち主の ResourceManager へ返し、キャッシュを空にする。
     /// @param[in] resources 返却先。
@@ -83,7 +83,7 @@ class TrailMaterialOwner final : public SceneScopedGpuOwner<TrailMaterialCache> 
 
 bool WarnTrailMaterialOnce(TrailMaterialCache& cache, const std::string& path)
 {
-    return cache.m_warnedMaterials.insert(path).second;
+    return cache.m_warnedMaterials.First(path);
 }
 
 /// @brief `.mat` の shader と [params] を解決する。

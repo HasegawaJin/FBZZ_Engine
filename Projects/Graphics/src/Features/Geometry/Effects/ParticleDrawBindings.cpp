@@ -200,12 +200,4 @@ void RecaptureDistortionSource(const RenderParticleInput& emitter, const RenderV
     scratch.sceneColor = CaptureParticleSceneColor(context);
 }
 
-/// @brief SizedRenderTarget::Ensure(..., 1) が作る描画先 (RGBA16F・深度付き・色面 1) と同じ構成。
-/// @note 粒子の屈折元・反応マスク・重なり計数の描画先は、初回フレームでは Execute の中で初めて作られる。
-PipelineTargetLayout DefaultColorTargetLayout()
-{
-    // 粒子の屈折元・反応マスク・重なり計数の描画先と同じ構成 (既定の色形式、深度付き、色 1 枚) を返す。これらの描画先は最初のフレームでは Execute の中で作られるので、PSO の事前要求では構成だけを値で渡す。
-    return PipelineTargetLayout::FromDesc(RenderTargetDesc{});
-}
-
 } // namespace fbzz::renderer::particle_draw

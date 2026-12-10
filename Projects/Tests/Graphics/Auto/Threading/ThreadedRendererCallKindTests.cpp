@@ -54,11 +54,11 @@ public:
     void BeginComputeBatch() override { m_hits.Hit(RendererCall::BeginComputeBatch); }
     void EndComputeBatch() override { m_hits.Hit(RendererCall::EndComputeBatch); }
     void EndAsyncCompute() override { m_hits.Hit(RendererCall::EndAsyncCompute); }
-    void RequestPipeline(const renderer::PipelineRequest&, renderer::ResourceManager&) override
+    void PrecompileDraw(const renderer::DrawCall&, const renderer::DrawTargetBinding& target, renderer::ResourceManager&) override
     {
-        m_hits.Hit(RendererCall::RequestPipeline);
+        m_hits.Hit(RendererCall::PrecompileDraw);
+        lastPrecompileTarget = target;
     }
-    void FlushPipelineRequests() override { m_hits.Hit(RendererCall::FlushPipelineRequests); }
     void SetVSync(bool) override { m_hits.Hit(RendererCall::SetVSync); }
     void ClearDepthRegion(uint32_t, uint32_t, uint32_t, uint32_t) override { m_hits.Hit(RendererCall::ClearDepthRegion); }
     void SetRenderTargetFace(renderer::ResourceHandle<renderer::RenderTargetTag>, uint32_t, uint32_t,
@@ -109,6 +109,8 @@ public:
         m_hits.Hit(RendererCall::SetRenderTargetColors);
         return true;
     }
+    renderer::DrawTargetBinding lastPrecompileTarget; ///< 最後に PrecompileDraw へ渡った描画先。生産側スレッドで書く。
+
 private:
     std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void*, size_t, uint32_t) override { return {}; }
     std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void*, uint32_t) override { return {}; }
@@ -158,8 +160,6 @@ std::vector<CallProbe> MakeProbes()
         {RendererCall::BeginComputeBatch, RECORD, [](R& r, M&) { r.BeginComputeBatch(); }},
         {RendererCall::EndComputeBatch, RECORD, [](R& r, M&) { r.EndComputeBatch(); }},
         {RendererCall::EndAsyncCompute, RECORD, [](R& r, M&) { r.EndAsyncCompute(); }},
-        {RendererCall::RequestPipeline, RECORD, [](R& r, M& m) { r.RequestPipeline(renderer::PipelineRequest{}, m); }},
-        {RendererCall::FlushPipelineRequests, RECORD, [](R& r, M&) { r.FlushPipelineRequests(); }},
         {RendererCall::SetVSync, RECORD, [](R& r, M&) { r.SetVSync(true); }},
         {RendererCall::ClearDepth, RECORD, [](R& r, M&) { r.ClearDepth(); }},
         {RendererCall::ClearDepthRegion, RECORD, [](R& r, M&) { r.ClearDepthRegion(0, 0, 1, 1); }},
@@ -191,7 +191,9 @@ protected:
     void SetUp() override
     {
         testkit::Fixture::SetUp();
-        renderer::RendererBundle native{std::make_unique<CountingRhi>(m_hits), std::make_unique<StubGui>()};
+        auto rhi = std::make_unique<CountingRhi>(m_hits);
+        m_rhi = rhi.get();
+        renderer::RendererBundle native{std::move(rhi), std::make_unique<StubGui>()};
         m_bundle = renderer::EnableRenderThread(std::move(native));
         ASSERT_TRUE(m_bundle.renderer != nullptr);
         m_resources = std::make_unique<renderer::ResourceManager>(*m_bundle.renderer);
@@ -207,6 +209,7 @@ protected:
         testkit::Fixture::TearDown();
     }
     CallHits m_hits; ///< 実デバイスへ届いた呼び出しの回数。
+    CountingRhi* m_rhi = nullptr; ///< 描画スレッド付きの描画器が所有する実デバイス。先回りの描画先を読む。
     renderer::RendererBundle m_bundle; ///< 描画スレッド付きの描画器。
     std::unique_ptr<renderer::ResourceManager> m_resources; ///< 描画器へ紐づく資源管理者。
 };
@@ -262,6 +265,54 @@ TEST_F(ThreadedRendererCallKindTest, ProbedCallsFollowTheirDeclaredKind)
         renderer.WaitForCpuFrame();
         EXPECT_EQ(m_hits.Get(probe.call), before + 1) << name << " は送信後に 1 回だけ実行される";
     }
+}
+
+TEST_F(ThreadedRendererCallKindTest, SubmitPrecompilesEachDrawCombinationOnceBeforeRecording)
+{
+    auto& renderer = *m_bundle.renderer;
+    renderer.BeginCpuFrame(1);
+    renderer.BeginFrame();
+    const int before = m_hits.Get(RendererCall::PrecompileDraw);
+
+    renderer::DrawCall draw;
+    draw.shader.id = 1;
+    draw.shader.gen = 1;
+    draw.pipelineState.id = 2;
+    draw.pipelineState.gen = 1;
+
+    // 先回りは積む時点 (生産側) で起き、同じ組み合わせは 2 回目から回さない。描画そのものは送信まで届かない。
+    renderer.Submit(draw, *m_resources);
+    renderer.Submit(draw, *m_resources);
+    EXPECT_EQ(m_hits.Get(RendererCall::PrecompileDraw), before + 1);
+    EXPECT_TRUE(m_rhi->lastPrecompileTarget == renderer::DrawTargetBinding{});
+
+    // 描画先が変われば鍵も変わるので、もう一度先回りする。束縛した描画先を一緒に渡す。
+    renderer::ResourceHandle<renderer::RenderTargetTag> target;
+    target.id = 3;
+    target.gen = 1;
+    renderer.SetRenderTarget(target, *m_resources);
+    renderer.Submit(draw, *m_resources);
+    EXPECT_EQ(m_hits.Get(RendererCall::PrecompileDraw), before + 2);
+    EXPECT_EQ(m_rhi->lastPrecompileTarget.target.id, 3u);
+    EXPECT_EQ(m_rhi->lastPrecompileTarget.explicitColorCount, 0u);
+
+    // MRT を束縛したら、色面の枚数も鍵に入る。
+    std::array<renderer::RenderTargetColorAttachment, 2> colors{};
+    colors[0].target = target;
+    colors[1].target = target;
+    colors[1].colorIndex = 1;
+    ASSERT_TRUE(renderer.SetRenderTargetColors(colors, *m_resources));
+    renderer.Submit(draw, *m_resources);
+    EXPECT_EQ(m_hits.Get(RendererCall::PrecompileDraw), before + 3);
+    EXPECT_EQ(m_rhi->lastPrecompileTarget.explicitColorCount, 2u);
+
+    // トポロジーが違えば別の PSO。
+    draw.topology = renderer::PrimitiveTopology::LINE_LIST;
+    renderer.Submit(draw, *m_resources);
+    EXPECT_EQ(m_hits.Get(RendererCall::PrecompileDraw), before + 4);
+
+    renderer.EndFrame();
+    renderer.WaitForCpuFrame();
 }
 
 } // namespace

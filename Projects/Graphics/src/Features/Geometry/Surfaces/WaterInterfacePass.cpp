@@ -24,17 +24,6 @@ void WaterInterfacePass::Setup(PassBuilder& builder, const RenderViewInputs& ctx
            .WriteBlackboard(bbkey::WATER_INTERFACE_INVALIDATED);
 }
 
-void WaterInterfacePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 境界の描画に使う PSO を要求する。
-    if (!ctx.waterMediumPlanned || !ctx.waterInterfacePlanned || !ctx.handles.waterInterfaceRT) {
-        return;
-    }
-    const auto& handles = GetWaterDrawResources(ctx.resources);
-    WaterDrawResources::RequestSurfacePipeline(sink, ctx, handles.interfaceShader, handles.interfacePSO,
-        ctx.handles.waterInterfaceRT->Handle());
-}
-
 void WaterInterfacePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 入れ子で描画データが差し替えられても、このパスが使っている入力が無効にならないよう、持ち主を手元で握っておく。

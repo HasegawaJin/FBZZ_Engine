@@ -23,7 +23,6 @@ public:
         return m_deferred ? "DeferredForwardTransparent" : "ForwardTransparent";
     }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override;
 private:
     bool m_deferred;  ///< ディファード経路の透明パスか

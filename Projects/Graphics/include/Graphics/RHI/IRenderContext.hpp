@@ -8,7 +8,8 @@
 #include "Graphics/RHI/Commands/DrawCall.hpp"
 #include "Graphics/RHI/Resources/ResourceHandle.hpp"
 #include "Graphics/RHI/Resources/Textures/IRenderTarget.hpp"
-#include "Graphics/RHI/State/PipelineRequest.hpp"
+#include <Graphics/RHI/Resources/Format.hpp>
+#include <Graphics/RHI/State/RenderState.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <cstdint>
 #include <span>
@@ -21,6 +22,16 @@ class ResourceManager;
 struct RenderTargetColorAttachment {
     ResourceHandle<RenderTargetTag> target; ///< MRT へ束縛するカラー面の所有元を指す非所有ハンドル。
     uint32_t colorIndex = 0; ///< target 内のカラー面の添字。MRT 上の位置は呼び出し元の配列順で決まる。
+};
+
+/// @brief 描画のときに束縛されている描画先。PrecompileDraw が PSO の鍵のうち描画先の部分を決めるのに使う。
+struct DrawTargetBinding {
+    /// @note SetRenderTarget / SetRenderTargetFace の描画先、または SetRenderTargetColors の先頭の面の持ち主。無効ならバックバッファ。
+    ResourceHandle<RenderTargetTag> target;
+    uint32_t explicitColorCount = 0; ///< SetRenderTargetColors で束縛した色面の数。0 なら通常の描画先かバックバッファ。
+
+    /// @brief 全項目が等しいかを比較する。
+    bool operator==(const DrawTargetBinding&) const = default;
 };
 
 class IRenderContext {
@@ -67,15 +78,14 @@ public:
     /// @note BeginAsyncCompute が false を返した場合も呼んでよい (no-op)。
     virtual void EndAsyncCompute() {}
 
-    /// @brief 描画パイプライン (PSO) の作成を要求する。作成は FlushPipelineRequests まで行わない。
-    /// @param[in] request 作る PSO の入力。重複や作成済みの要求は無視する。
-    /// @param[in] resources request のハンドルを解決する管理器。
-    /// @note 描画の記録順に処理される。描画命令が引く PSO は、Flush 済みなら探すだけで得られる。
-    virtual void RequestPipeline(const PipelineRequest&, ResourceManager&) {}
-    /// @brief 要求済みの PSO をまとめて作る。パスの準備を終えた後、描画の記録前に呼ぶ。
-    /// @note 作成に失敗した PSO は再試行せず、その PSO を使う描画は捨てられる。
-    virtual void FlushPipelineRequests() {}
-    /// @return 描画の記録中に (準備段階を経ずに) 作られた PSO の累計数。移行が済んだパスだけなら増えない。
+    /// @brief 描画が引く PSO の作成を先回りして始める。待たない。生産側スレッドから呼べる。
+    /// @param[in] call これから記録する描画。シェーダー・PSO 記述・トポロジー・メッシュシェーダー経路を使う。
+    /// @param[in] target 描画のときに束縛されている描画先。
+    /// @param[in] resources call と target のハンドルを解決する管理器。
+    /// @note ThreadedRenderer が Submit のたびに、初めて見る組み合わせで呼ぶ。パスが呼ぶ必要は無い。
+    /// @note 呼ばなくても描画は正しく動く (描画スレッドがその場で作る)。未対応のバックエンドは既定の no-op でよい。
+    virtual void PrecompileDraw(const DrawCall&, const DrawTargetBinding&, ResourceManager&) {}
+    /// @return 先回りの作成が間に合わず、描画の記録中に描画スレッドで作った PSO の累計数。
     /// @note 描画スレッドと同期するため診断・テスト専用。フレームの記録中には呼ばない。
     [[nodiscard]] virtual uint64_t GetLatePipelineBuildCount() const { return 0; }
 

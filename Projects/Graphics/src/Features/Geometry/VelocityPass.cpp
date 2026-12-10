@@ -8,7 +8,7 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include "RenderScenePassHelpers.hpp"
-#include "GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Frame/Visibility/InstanceBatch.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
@@ -269,50 +269,6 @@ void VelocityPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // HDR を読み、速度テクスチャへ書くことを宣言する。
     builder.Read(resname::HDR).Write(resname::VELOCITY).WriteBlackboard(bbkey::VELOCITY_WRITTEN);
-}
-
-void VelocityPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 速度パスが使う PSO を要求する。通常・インスタンシング・スキンドは、同じ不透明の PSO の記述を共有する。
-    const auto& h = ctx.handles;
-    const auto target = ctx.resourceRegistry.Target(resname::VELOCITY);
-    if (!target.IsValid() || !h.velocityShader.IsValid()) {
-        return;
-    }
-    // 通常・束ね描き・スキンドは同じ不透明 PSO 記述を使う。
-    const auto opaquePSO = GetOrCreateMaterialPSO(ctx.resources, renderer::BlendMode::OPAQUE_BLEND, false);
-    RequestDrawPipeline(sink, h.velocityShader, opaquePSO, target);
-    if (ctx.settings.gpuInstancing) {
-        RequestDrawPipeline(sink, h.velocityInstancedShader, opaquePSO, target);
-    }
-    RequestDrawPipeline(sink, h.velocitySkinnedShader, opaquePSO, target);
-    RequestInstanceVelocityPipelines(sink, ctx);
-    RequestFiberVelocityPipelines(sink, ctx);
-    if (!ctx.renderInputs) {
-        return;
-    }
-
-    // アルファカットアウト材質は専用のシェーダーを使い、PSO も材質の両面設定や深度バイアスごとに違うので、材質ごとに要求する。
-    // 切り抜き材質は専用のシェーダーと、材質ごとの PSO 記述で描く。
-    auto& velocity = ctx.resources.Lifetime().AcquireOwnedSystem<VelocityResources>();
-    const auto& input = *ctx.renderInputs;
-    for (const auto& object : input.Objects()) {
-        if (object.skinned || !MatchesView(ctx, object)) {
-            continue;
-        }
-        for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
-            const auto& material = input.items[i].material;
-            if (!IsOpaqueBlend(material.capabilities.blend) || material.alphaCutoff <= 0.0f) {
-                continue;
-            }
-            if (!ctx.resources.Get(velocity.velocityAlphaShader)) {
-                velocity.velocityAlphaShader = ctx.resources.Shaders().Load("Assets/Shaders/Motion/VelocityAlpha.hlsl");
-            }
-            const auto alphaPSO = GetOrCreateMaterialPSO(ctx.resources, renderer::BlendMode::OPAQUE_BLEND,
-                material.doubleSided, material.depthBias, material.depthBiasSlope);
-            RequestDrawPipeline(sink, velocity.velocityAlphaShader, alphaPSO, target);
-        }
-    }
 }
 
 void VelocityPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)

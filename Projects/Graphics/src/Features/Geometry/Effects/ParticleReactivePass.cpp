@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "ParticleDrawInternal.hpp"
-#include "../GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticleReactivePass.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
@@ -100,28 +100,6 @@ void ParticleReactivePass::Setup(PassBuilder& builder, const RenderViewInputs&) 
     // 反応マスクのパスは、デカール用の深度を読み、HDR バッファーを読み書きし、粒子の描画記録 (あれば) を読むことを宣言する。
     builder.Read(resname::DECAL_DEPTH).ReadWrite(resname::HDR).ReadBlackboardIfWritten(bbkey::PARTICLE_VIEW_DRAWS)
            .WriteBlackboard(bbkey::PARTICLE_REACTIVE_VALID);
-}
-
-void ParticleReactivePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 反応マスクのパスで使う PSO を、描画前に作らせる。粒子が無ければ何もしない。
-    if (!ctx.renderInputs || ctx.renderInputs->View().particles.empty()) {
-        return;
-    }
-    const auto& h = ctx.handles;
-    auto& resources = ctx.resources;
-    auto& particles = resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
-    if (!resources.Get(particles.particleReactiveShader)) {
-        particles.particleReactiveShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleReactive.hlsl");
-    }
-    if (!resources.Get(particles.particleReactiveGpuShader)) {
-        particles.particleReactiveGpuShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleReactiveGPU.hlsl");
-    }
-    // 反応マスクは本番描画と同じ形を数え直す。描画先は Execute の中で初めて作られるので、構成を値で渡す。
-    const auto layout = particle_draw::DefaultColorTargetLayout();
-    RequestDrawPipelineWithLayout(sink, particles.particleReactiveShader, h.particlePSO, layout);
-    RequestDrawPipelineWithLayout(sink, particles.particleCpuInstanceReactiveShader, h.particlePSO, layout);
-    RequestDrawPipelineWithLayout(sink, particles.particleReactiveGpuShader, h.particleGpuPSO, layout);
 }
 
 bool ParticleReactivePass::IsEnabled(const RenderViewInputs& ctx) const

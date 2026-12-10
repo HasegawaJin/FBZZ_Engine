@@ -9,7 +9,6 @@
 #include "CubemapCapture.hpp"
 #include "../RenderScenePassHelpers.hpp"
 #include <Graphics/Frame/RenderData/RenderProbeInput.hpp>
-#include <Graphics/Features/Pipeline/PipelineRequestSubmission.hpp>
 #include <Graphics/Frame/Capture/RenderProbeCapture.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
@@ -229,36 +228,6 @@ math::Matrix4 RenderFace(const RenderViewInputs& ctx, const RenderLightProbeInpu
     return frame.invViewProjection;
 }
 
-/// @brief 6 面の描画 (材質メッシュと、有効判定の表裏の面) が引く PSO を作らせる。
-/// @note 面ごとの視錐台は使わず、全面で描き得る物体の上位集合を要求する。面の描画先はすべて同じ形なので 1 枚目で代表させる。
-void RequestProbeCapturePipelines(const RenderViewInputs& ctx, const RenderLightProbeInput& volume, std::vector<CaptureItem>& items)
-{
-    // PSO を描画前にまとめて作らせる関数。初めて描くときに PSO 生成で処理が止まるのを避けるため、焼きの前に呼ぶ。
-    const auto& h = ctx.handles;
-    // 依頼を貯める入れ物。最後に SubmitPipelineRequests でまとめて送る。
-    PipelineRequestSink requests;
-    // 材質メッシュ用の PSO を依頼する。
-    if (volume.runtimeFaces[0].IsValid()) {
-        CollectCaptureItems(ctx, volume, nullptr, items);
-        for (const CaptureItem& item : items) {
-            PipelineRequest request;
-            request.shader = item.material->shader;
-            request.pipelineState = item.pso;
-            request.target = volume.runtimeFaces[0];
-            requests.Add(request);
-        }
-    }
-    // 表裏の面用の PSO も依頼する。
-    if (volume.rejectInsideGeometry && h.lightProbeFacingShader.IsValid() && volume.runtimeFacing[0].IsValid()) {
-        PipelineRequest facing;
-        facing.shader = h.lightProbeFacingShader;
-        facing.pipelineState = GetOrCreateMaterialPSO(ctx.resources, renderer::BlendMode::OPAQUE_BLEND, true);
-        facing.target = volume.runtimeFacing[0];
-        requests.Add(facing);
-    }
-    SubmitPipelineRequests(ctx.commands, ctx.resources, requests);
-}
-
 void BakeProbe(const RenderViewInputs& ctx, const RenderLightProbeInput& volume, int index,
                renderer::ResourceHandle<renderer::TextureTag> probeInput, std::vector<CaptureItem>& items)
 {
@@ -349,13 +318,12 @@ void DilateVolume(const RenderViewInputs& ctx, const RenderLightProbeInput& volu
 }
 void BakeLightProbe(const RenderViewInputs& ctx, const RenderLightProbeInput& input, int index, ResourceHandle<TextureTag> probeInput)
 {
-    // 外部から呼ばれる入口。影用の定数を用意できなければ何もせず、できたら PSO を依頼して 1 プローブを焼く。
+    // 外部から呼ばれる入口。影用の定数を用意できなければ何もせず、できたら 1 プローブを焼く。
     if (!PrepareProbeCaptureShadowConstants(ctx)) {
         return;
     }
 
     std::vector<CaptureItem> items;
-    RequestProbeCapturePipelines(ctx, input, items);
     BakeProbe(ctx, input, index, probeInput, items);
 }
 void DilateLightProbeVolume(const RenderViewInputs& ctx, const RenderLightProbeInput& input)

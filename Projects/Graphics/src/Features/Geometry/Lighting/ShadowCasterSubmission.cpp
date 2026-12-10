@@ -6,7 +6,7 @@
 #include "ShadowCaster.hpp"
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include "../RenderScenePassHelpers.hpp"
-#include "../GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <Graphics/Features/Geometry/Animation/ComputedSkinningOutput.hpp>
 #include <Graphics/Features/Pipeline/Geometry/MeshletDrawHelpers.hpp>
 #include <Graphics/Frame/Visibility/InstanceBatch.hpp>

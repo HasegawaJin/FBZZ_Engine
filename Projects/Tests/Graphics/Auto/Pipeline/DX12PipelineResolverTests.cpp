@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 ///
-/// @note 要求 (MakeRequestInputs) と描画 (MakeDrawInputs) が同じ鍵になることが、準備済み PSO が描画で見つかる条件。
+/// @note 先回り (PrecompileDraw) と描画 (ResolveDraw) はどちらも MakeDrawInputs を通るので、同じ描画先なら同じ鍵になる。
 /// @note PSO の作成・キャッシュ命中そのものはデバイスが要るため GraphicsStandalone 側の範囲 (ここでは検証しない)。
 #include <TestKit/TestKit.hpp>
 #include "RHI/Platform/DX12/DX12PipelineResolver.hpp"
@@ -39,7 +39,6 @@ TEST_F(DX12PipelineResolverTest, StencilRequestWithoutStencilTargetIsRejected)
     m_state.stencil = r::StencilMode::SHADE_NONZERO;
     const r::DX12TargetObservation noStencil{DXGI_FORMAT_R16G16B16A16_FLOAT, 1, true, false};
     EXPECT_FALSE(DX12PipelineResolver::MakeDrawInputs(nullptr, m_state, r::PrimitiveTopology::TRIANGLE_LIST, false, 0, &noStencil));
-    EXPECT_FALSE(DX12PipelineResolver::MakeRequestInputs(nullptr, m_state, r::PrimitiveTopology::TRIANGLE_LIST, false, nullptr, &noStencil));
 
     const r::DX12TargetObservation withStencil{DXGI_FORMAT_R16G16B16A16_FLOAT, 1, true, true};
     const auto inputs = DX12PipelineResolver::MakeDrawInputs(nullptr, m_state, r::PrimitiveTopology::TRIANGLE_LIST, false, 0, &withStencil);
@@ -47,31 +46,25 @@ TEST_F(DX12PipelineResolverTest, StencilRequestWithoutStencilTargetIsRejected)
     EXPECT_TRUE(inputs->withStencil);
 }
 
-/// @brief layout の無い要求は、同じ描画先から作った描画と同じ入力になる。
-TEST_F(DX12PipelineResolverTest, RequestWithoutLayoutMatchesDrawForTheSameTarget)
+/// @brief 束縛した描画先の資源から、形式・枚数・Reversed-Z・ステンシルを鍵へ写す。
+TEST_F(DX12PipelineResolverTest, BoundTargetDecidesTheKey)
 {
-    const r::DX12TargetObservation target{DXGI_FORMAT_R11G11B10_FLOAT, 1, true, false};
-    const auto drawn = DX12PipelineResolver::MakeDrawInputs(nullptr, m_state, r::PrimitiveTopology::TRIANGLE_LIST, false, 0, &target);
-    const auto requested = DX12PipelineResolver::MakeRequestInputs(nullptr, m_state, r::PrimitiveTopology::TRIANGLE_LIST, false, nullptr, &target);
-    ASSERT_TRUE(drawn.has_value());
-    ASSERT_TRUE(requested.has_value());
-    EXPECT_EQ(requested->renderTargetFormat, drawn->renderTargetFormat);
-    EXPECT_EQ(requested->renderTargetCount, drawn->renderTargetCount);
-    EXPECT_EQ(requested->reversedZ, drawn->reversedZ);
-    EXPECT_EQ(requested->withStencil, drawn->withStencil);
+    const r::DX12TargetObservation hdr{DXGI_FORMAT_R11G11B10_FLOAT, 2, true, true};
+    const auto inputs = DX12PipelineResolver::MakeDrawInputs(nullptr, m_state, r::PrimitiveTopology::TRIANGLE_LIST, false, 0, &hdr);
+    ASSERT_TRUE(inputs.has_value());
+    EXPECT_EQ(inputs->renderTargetFormat, DXGI_FORMAT_R11G11B10_FLOAT);
+    EXPECT_EQ(inputs->renderTargetCount, 2u);
+    EXPECT_TRUE(inputs->reversedZ);
+    EXPECT_TRUE(inputs->withStencil);
 }
 
-/// @brief layout を明示した MRT の要求は、明示 MRT の描画と同じ入力になる (資源を引かない)。
-TEST_F(DX12PipelineResolverTest, ExplicitMrtLayoutMatchesBoundMrtDraw)
+/// @brief MRT を明示した描画は深度を束縛しないので、枚数は明示した数、Reversed-Z とステンシルは先頭の面に依らず false。
+TEST_F(DX12PipelineResolverTest, ExplicitMrtUsesTheBoundCountAndIgnoresDepth)
 {
-    const auto layout = r::PipelineTargetLayout::ColorOnly(r::Format::RGBA16F, 3);
-    const r::DX12TargetObservation first{DXGI_FORMAT_R16G16B16A16_FLOAT, 1, true, true}; ///< 先頭の面の資源 (深度の性質は無視される)。
-    const auto requested = DX12PipelineResolver::MakeRequestInputs(nullptr, m_state, r::PrimitiveTopology::TRIANGLE_LIST, false, &layout, nullptr);
+    const r::DX12TargetObservation first{DXGI_FORMAT_R16G16B16A16_FLOAT, 1, true, true}; ///< 先頭の面の資源。
     const auto drawn = DX12PipelineResolver::MakeDrawInputs(nullptr, m_state, r::PrimitiveTopology::TRIANGLE_LIST, false, 3, &first);
-    ASSERT_TRUE(requested.has_value());
     ASSERT_TRUE(drawn.has_value());
-    EXPECT_EQ(requested->renderTargetFormat, drawn->renderTargetFormat);
-    EXPECT_EQ(requested->renderTargetCount, 3u);
+    EXPECT_EQ(drawn->renderTargetFormat, DXGI_FORMAT_R16G16B16A16_FLOAT);
     EXPECT_EQ(drawn->renderTargetCount, 3u);
     EXPECT_FALSE(drawn->reversedZ);
     EXPECT_FALSE(drawn->withStencil);

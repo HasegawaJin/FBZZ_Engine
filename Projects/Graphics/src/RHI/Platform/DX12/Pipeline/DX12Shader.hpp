@@ -18,6 +18,9 @@ public:
     FBZZ_GRAPHICS_API bool Init(const std::string& path);
     /// @note Process-unique bytecode generation; allocator address reuse and reinitialization must never select a previous shader's PSO.
     uint64_t GetCacheIdentity() const { return m_cacheIdentity; }
+    /// @brief 頂点・ピクセル・メッシュのバイトコードと入力レイアウトから作る、起動をまたいで変わらないハッシュ。
+    /// @note 中身が同じなら同じ値になるので、PSO の鍵とディスクの PSO 記録 (DX12PipelineCacheFile) の両方に使う。中身が変われば鍵も変わる。
+    uint64_t GetContentHash() const { return m_contentHash; }
     const std::string& GetPath() const override { return m_path; }
     const ShaderDescriptor& GetDescriptor() const override
     {
@@ -47,6 +50,10 @@ private:
     /// @brief CSO が新しければ読み、古いか無ければ HLSL からコンパイルし直す。compiled にコンパイルしたかを返す。
     FBZZ_GRAPHICS_API static std::vector<uint8_t> LoadOrCompile(const std::string& path, const std::string& csoPath,
         const char* entry, const char* profile, bool warnWhenCompiling, bool& compiled);
+    /// @brief 種類 (メッシュ・コンピュート・頂点 + ピクセル・エラー表示) ごとの読み込みを振り分ける。Init の本体。
+    bool LoadStages(const std::string& path);
+    /// @brief 読み込んだバイトコードと入力レイアウトから m_contentHash を作る。
+    void ComputeContentHash();
     /// @brief エラー表示用シェーダー (埋め込みバイトコード) を設定する。
     void InitErrorShader(const std::string& path);
     /// @brief メッシュシェーダー + ピクセルシェーダー (.ms.hlsl) を用意する。
@@ -65,7 +72,8 @@ private:
     std::vector<std::string> m_semanticNames;  ///< 入力レイアウトのセマンティクス名。m_inputElements が文字列を借りるため保持する。
     std::vector<D3D12_INPUT_ELEMENT_DESC> m_inputElements;  ///< 頂点シェーダーのリフレクションから得た入力レイアウト。
     uint32_t m_reflectedStride = 0;  ///< リフレクションから得た頂点ストライド [byte]。
-    uint64_t m_cacheIdentity = 0;  ///< バイトコードの世代の識別子。PSO キャッシュのキーに使う。
+    uint64_t m_cacheIdentity = 0;  ///< バイトコードの世代の識別子。Compute PSO のキャッシュのキーに使う。
+    uint64_t m_contentHash = 0;  ///< バイトコードと入力レイアウトの中身のハッシュ。Graphics PSO の鍵に使う。
 };
 
 } // namespace fbzz::renderer

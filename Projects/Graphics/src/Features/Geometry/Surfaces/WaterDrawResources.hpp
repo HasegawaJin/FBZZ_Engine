@@ -60,15 +60,6 @@ struct WaterDrawResources final : IGpuResourceOwner {
     /// @note GUID 経由とパス経由の読み込みでは、同じ標準シェーダーでもハンドルが異なりうる。
     [[nodiscard]] bool IsDefaultAppearance(ResourceManager& resources, ResourceHandle<ShaderTag> appearance);
 
-    /// @brief 水面の面ストリップと三角形リストの両方を、描画先ごとに要求する。
-    /// @param[in,out] sink 要求の受け取り口。
-    /// @param[in] ctx 描画設定。ストリップは rasterGeometryMode が TRIANGLE_STRIP のときだけ使われる。
-    /// @param[in] shader 描画に使うシェーダー。
-    /// @param[in] state 描画に使う PSO 記述。
-    /// @param[in] target 描画先。無効なら何もしない。
-    static void RequestSurfacePipeline(PipelineRequestSink& sink, const RenderViewInputs& ctx,
-        ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> state,
-        ResourceHandle<RenderTargetTag> target);
 };
 
 /// @brief ResourceManager ごとの WaterDrawResources を返す (初回に作る)。

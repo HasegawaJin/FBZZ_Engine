@@ -36,7 +36,9 @@
 #include "Graphics/RHI/Shaders/IShader.hpp"
 #include "Graphics/RHI/Resources/Textures/ITexture.hpp"
 #include "Graphics/RHI/State/RenderState.hpp"
-#include "Graphics/RHI/State/PipelineRequest.hpp"
+#include <Graphics/RHI/Resources/Format.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/State/RenderState.hpp>
 #include "Graphics/RHI/Resources/ResourceHandle.hpp"
 #include "Graphics/RHI/Resources/Textures/SamplerMode.hpp"
 #include <Math/LinearAlgebra/Vector4.hpp>

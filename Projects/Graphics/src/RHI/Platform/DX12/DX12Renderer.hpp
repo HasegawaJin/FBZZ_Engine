@@ -52,9 +52,11 @@ public:
     FBZZ_GRAPHICS_API void Shutdown() override;
     FBZZ_GRAPHICS_API void BeginFrame() override;
     FBZZ_GRAPHICS_API void EndFrame() override;
-    FBZZ_GRAPHICS_API void RequestPipeline(const PipelineRequest& request, ResourceManager& resources) override;
-    FBZZ_GRAPHICS_API void FlushPipelineRequests() override;
+    /// @note 生産側スレッドから呼ばれる。資源を引いて鍵を作り、作成を PSO キャッシュのワーカーへ渡すだけで、記録状態には触れない。
+    FBZZ_GRAPHICS_API void PrecompileDraw(const DrawCall& call, const DrawTargetBinding& target, ResourceManager& resources) override;
     [[nodiscard]] FBZZ_GRAPHICS_API uint64_t GetLatePipelineBuildCount() const override;
+    /// @note 生産側スレッドから呼ばれる。PSO キャッシュの記録だけに触れ、記録状態には触れない。
+    FBZZ_GRAPHICS_API void SetPipelineCacheFile(const std::filesystem::path& path) override;
     void SetRenderWhenOccluded(bool enabled) override { m_context.GetSwapChain().SetRenderWhenOccluded(enabled); }
     FBZZ_GRAPHICS_API void Clear(const math::Vector4& color) override;
     FBZZ_GRAPHICS_API void ClearDepth() override;
@@ -123,6 +125,13 @@ private:
     void ReportFrameDiagnostics(uint32_t frameIndex);
     /// @brief 指定されたリソースの準備を含め、描画命令を実際に記録できたかを返す。
     [[nodiscard]] bool TrySubmitDraw(const DrawCall& call, ResourceManager& resources);
+    /// @brief 描画を記録せずに捨てるとき、捨てた段とシェーダーを、段とシェーダーの組ごとに 1 回だけ警告する。
+    /// @param[in] stage 捨てた段の名前 (ログにそのまま出す)。
+    /// @param[in] call 捨てる描画。シェーダーのパスをログに出すために使う。
+    /// @param[in] resources call のハンドルを引く資源管理器。
+    /// @return 常に false。呼び出し側は return RejectDraw(...) と書く。
+    /// @note 黙って捨てると画面から物が消えるだけで、どの段で落ちたか分からない。毎フレーム同じ描画が落ちてもログは増えない。
+    bool RejectDraw(const char* stage, const DrawCall& call, ResourceManager& resources);
     /// @brief チケットの出力を照合し、Draw が使用する変形済み頂点を解決する。
     /// @param[in] call チケットと出力行を含む描画要求。
     /// @param[out] skinning 描画中に借用する出力。チケットの指定がなければ初期値を保つ。
@@ -270,6 +279,8 @@ private:
 
     std::unordered_set<const void*> m_strideWarned; ///< 頂点ストライドの不一致を警告済みのシェーダーのアドレス。
     bool m_reportedMissingDrawResource = false; ///< 描画用シェーダーまたは PSO の不足を警告済みか。
+    /// @note m_dropWarnings は文字列ではなく整数で持つ。同じ描画が毎フレーム捨てられても、2 回目以降は確保なしで判定する。
+    std::unordered_set<uint64_t> m_dropWarnings; ///< RejectDraw で警告済みの (段, シェーダーのハンドル) の組。描画スレッドだけが触る。
 
     bool m_bindingFusionEnabled = false; ///< 一度の走査で描画用資源の遷移と添字取得を行うか。
     bool m_bindingDiagnostics = false; ///< 描画用ディスクリプタ束縛の計測とログ出力を有効にするか。

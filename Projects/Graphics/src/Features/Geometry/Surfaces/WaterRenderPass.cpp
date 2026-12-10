@@ -6,7 +6,7 @@
 #include "WaterMediumViewState.hpp"
 #include "WaterPatchDraw.hpp"
 #include "WaterSceneCapture.hpp"
-#include "../GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include "../../../RHI/Commands/GpuCullDrawQueue.hpp"
 #include <Graphics/Features/Geometry/Surfaces/WaterRenderPass.hpp>
 #include <Graphics/Features/Geometry/ForwardShadingBindings.hpp>
@@ -425,36 +425,6 @@ void WaterRenderPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) c
     if (ctx.waterMediumPlanned) {
         builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
-}
-void WaterRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 水面の描画で使う PSO を要求する。標準の水面シェーダー、材質が指定した外観のシェーダー (水面の頂点の取り決めを満たす物だけ)、波頭のしぶき、屈折用の複製の描画が対象。
-    if (!ctx.renderInputs || ctx.renderInputs->View().water.empty()) {
-        return;
-    }
-    auto& resources = ctx.resources;
-    const auto& handles = GetWaterDrawResources(resources);
-    const auto hdr = ctx.resourceRegistry.Target(resname::HDR);
-    // ワイヤーフレーム表示かどうかで、PSO を切り替える。
-    const auto surfaceState = ctx.settings.IsWireframe() ? handles.wireframePSO : handles.waterPSO;
-    WaterDrawResources::RequestSurfacePipeline(sink, ctx, handles.waterShader, surfaceState, hdr);
-    for (const auto& input : ctx.renderInputs->View().water) {
-        if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0 || !input.shader.IsValid()) {
-            continue;
-        }
-        // 外観のシェーダーは、水面の頂点契約を満たすものだけが使われる。満たさなければ標準の水面シェーダーへ戻る。
-        if (resources.Shaders().GetCapabilities(input.shader).SupportsWaterGeometry()) {
-            WaterDrawResources::RequestSurfacePipeline(sink, ctx, input.shader, surfaceState, hdr);
-        }
-    }
-    if (!ctx.settings.IsWireframe() && hdr.IsValid()) {
-        RequestDrawPipeline(sink, handles.crestSprayShader, handles.crestSprayPSO, hdr);
-    }
-    // 屈折用のシーン色・深度のコピー先は、ビューが持つ作業 RT として Execute の中で初めて作られる。
-    RequestDrawPipelineWithLayout(sink, handles.copyColorShader, ctx.handles.postprocPSO,
-        PipelineTargetLayout::FromDesc(RenderTargetDesc{}));
-    RequestDrawPipelineWithLayout(sink, handles.depthCopyShader, ctx.handles.defaultPSO,
-        PipelineTargetLayout::FromDesc(CameraDepthTargetDesc(0)));
 }
 
 void WaterRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)

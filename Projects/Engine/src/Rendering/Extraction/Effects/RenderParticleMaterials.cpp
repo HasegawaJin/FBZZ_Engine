@@ -16,6 +16,7 @@
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Core/Logger/Logger.hpp>
+#include <Core/Logger/LogOnceFilter.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Resources/OwnedResource.hpp>
 #include "../SceneScopedGpuOwner.hpp"
@@ -23,7 +24,6 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace fbzz::scene::particle_extraction_detail {
 
@@ -74,10 +74,10 @@ public:
     /// @brief 同じ警告を 1 回だけ出すための確認。警告は GPU 資源ではないので Reset では消さない。
     /// @param[in] key 警告の識別子。
     /// @return 初めての識別子なら true。
-    [[nodiscard]] bool WarnOnce(const std::string& key) { return m_warned.insert(key).second; }
+    [[nodiscard]] bool WarnOnce(const std::string& key) { return m_warned.First(key); }
 
 private:
-    std::unordered_set<std::string> m_warned; ///< 警告済みの識別子。ResourceManager ごと。
+    core::LogOnceFilter m_warned; ///< 警告済みの識別子。ResourceManager ごと。
 };
 
 /// @brief 同じ警告を ResourceManager ごとに 1 回だけ出すための確認。

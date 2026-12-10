@@ -826,22 +826,6 @@ ResourceHandle<ConstantBufferTag> MeshletWindFrame(const RenderViewInputs& ctx)
     return state.windFrame;
 }
 
-void RequestMeshletPipeline(PipelineRequestSink& sink, ResourceManager& resources, MeshletDrawPass pass,
-                            ResourceHandle<PipelineStateTag> pipelineState, ResourceHandle<RenderTargetTag> target)
-{
-    // メッシュシェーダーを使う描画の PSO を要求する。シェーダーを読み込めない、または描画先が無いときは何もしない。
-    const ResourceHandle<ShaderTag> meshShader = MeshletShader(resources, StateFor(resources), pass);
-    if (!meshShader.IsValid() || !target.IsValid()) {
-        return;
-    }
-    PipelineRequest request;
-    request.shader = meshShader;
-    request.pipelineState = pipelineState;
-    request.target = target;
-    request.meshShader = true;
-    sink.Add(request);
-}
-
 void SubmitMeshletDraw(const RenderViewInputs& ctx, RenderPassOutputs& out, const DrawCall& draw, MeshletDrawPass pass)
 {
     // メッシュレットの描画を送る。GPU 側の選別が使えればそれを積み、使えなければ通常の描画として送る (GBuffer か影かで統計の数え方が異なる)。

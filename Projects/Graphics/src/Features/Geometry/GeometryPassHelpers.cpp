@@ -12,7 +12,7 @@
 #include <Graphics/Frame/Passes/Blackboard/OcclusionBlackboardKeys.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
-#include "GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include "RenderScenePassHelpers.hpp"
 #include <Graphics/Frame/Culling/OcclusionCuller.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
@@ -480,34 +480,6 @@ bool DrawOpaqueOccluderDepth(const RenderViewInputs& ctx, RenderPassOutputs& out
         }
     }
     return submitted;
-}
-
-void RequestOpaqueOccluderPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx,
-    ResourceHandle<RenderTargetTag> target)
-{
-    // DrawOpaqueOccluderDepth が使う PSO を、描画の前に要求しておく。対象の絞り込みは描画側と同じ条件にそろえてある。
-    const auto scene = ctx.renderInputs;
-    if (!target.IsValid() || !scene || scene->items.empty()) {
-        return;
-    }
-    auto& resources = ctx.resources;
-    auto& occlusion = resources.Lifetime().AcquireOwnedSystem<MeshOcclusionResources>();
-    if (!resources.Get(occlusion.opaqueOccluderDepthShader)) {
-        occlusion.opaqueOccluderDepthShader = resources.Shaders().Load("Assets/Shaders/Pipeline/OpaqueOccluderDepth.hlsl");
-    }
-    for (const auto& object : scene->Objects()) {
-        if (!IsOpaqueOccluderObject(ctx, *scene, object)) {
-            continue;
-        }
-        for (uint32_t index = object.firstItem; index < object.firstItem + object.itemCount; ++index) {
-            const auto& item = scene->items[index];
-            const auto* material = MeshOcclusionMaterial(ctx, item);
-            if (!material || UsesClusteredDepth(ctx, object, item) || !material->shaderCapabilities.SupportsGBuffer()) {
-                continue;
-            }
-            RequestDrawPipeline(sink, occlusion.opaqueOccluderDepthShader, MaterialPipeline(ctx, item.material), target);
-        }
-    }
 }
 
 GpuHiZ ReadViewGpuHiZ(const RenderViewInputs& ctx)

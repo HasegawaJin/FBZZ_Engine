@@ -9,7 +9,6 @@
 #include <Graphics/Features/Pipeline/Geometry/GeometryPipeline.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
-#include <Graphics/Features/Pipeline/PipelineRequestSubmission.hpp>
 #include <Graphics/Features/Geometry/Effects/DecalDepthCopyPass.hpp>
 #include <Graphics/Features/Geometry/Effects/DecalPass.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticleOverdrawPass.hpp>
@@ -569,22 +568,6 @@ std::string_view AddCustomLdrPasses(RenderPipeline& pipeline, const RenderViewIn
     return current;
 }
 
-/// @brief カスタムポストプロセスの PSO を、グラフの実行前に作らせる。
-/// @note 各効果は lambda で登録される生のパスで IRenderPass::RequestPipelines を持たないので、準備段階のここで送る。
-/// @note 描画先はビューが持つハンドルで決まり、グラフの実行前に分かる。
-void RequestCustomPipelines(const RenderViewInputs& context, const RenderViewResources& view, const ViewPipelineOptions& options)
-{
-    // カスタム効果の PSO を、グラフの実行前に作らせる。各効果は生のパスで、PSO を要求する関数を持たないので、ここでまとめて要求する。
-    std::vector<uint32_t> hdrEffects = options.customAfterOpaqueIndices;
-    hdrEffects.insert(hdrEffects.end(), options.customSceneHdrIndices.begin(), options.customSceneHdrIndices.end());
-    if (hdrEffects.empty() && options.customPostProcessIndices.empty()) {
-        return;
-    }
-    PipelineRequestSink requests;
-    RequestCustomPostProcessPipelines(requests, context, view.hdr, hdrEffects, options.customPostProcessIndices);
-    SubmitPipelineRequests(context.commands, context.resources, requests);
-}
-
 /// @brief AddPostProcessPasses が、ポストプロセスの連なりの出力先と TAA の履歴の状態を受け取るための束。
 struct PostProcessChainTarget {
     std::string_view output; ///< ポストプロセスの最終出力の資源名。
@@ -1024,8 +1007,6 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& passCtx,
     // アップスケールが必要なら、ポストプロセスの出力は内部解像度の中継先に書き、あとで拡大する。
     const std::string_view chainOutRes = upscaleActive ? resname::UPSCALE_SRC : resname::OUTPUT;
     AddPostProcessPasses(pipeline, passCtx, viewTargets, options, extensions, {chainOutRes, taaPhaseHistoryRegistered});
-
-    RequestCustomPipelines(passCtx, viewTargets, options);
 
     AddPresentationPasses(pipeline, passCtx, viewTargets, shared, extensions, chainOutRes);
 }

@@ -55,48 +55,20 @@ ID3D12PipelineState* DX12PipelineResolver::ResolveDraw(const DrawCall& call, con
     if (!inputs) {
         return nullptr;
     }
-    // 準備段階で作った PSO を探す。無いときだけ旧経路で作り、作ったパスは台帳が数える。
-    if (auto* prepared = m_cache.Find(*inputs)) {
-        return prepared;
-    }
-    // 事前に作られていなかった場合の旧経路。メッシュシェーダー用か通常用かは inputs->meshShader で決まる。
+    // 先回りで作った PSO を引く。作成中なら待ち、誰も作っていなければその場で作る (作ったパスはキャッシュが数える)。
     return m_cache.GetOrCreate(*inputs);
 }
 
-void DX12PipelineResolver::Request(const PipelineRequest& request, ResourceManager& resources)
+void DX12PipelineResolver::PrecompileDraw(const DrawCall& call, const DX12Shader& shader,
+    const DX12PipelineState& state, const DX12RenderTarget* target, uint32_t explicitColorCount)
 {
-    // 「この条件の PSO が後で要る」という要求を受けて、生成の予約をする。ロード中などの描画前に呼ばれる。
-    // 要求に書かれたハンドルから、シェーダーと描画設定の実体を引く。引けなければ何もしない。
-    auto* shader = static_cast<DX12Shader*>(resources.Get(request.shader));
-    auto* state = static_cast<DX12PipelineState*>(resources.Get(request.pipelineState));
-    if (!shader || !state) {
-        return;
+    // ResolveDraw と同じ規則で鍵を作り、作成をワーカーで始める。鍵が同じなので、描画のときはこの作成を待つか、完成品を引く。
+    const auto observation = target ? std::optional<DX12TargetObservation>{ObserveTarget(*target)} : std::nullopt;
+    const auto inputs = MakeDrawInputs(&shader, state.GetDesc(), call.topology, call.meshGroupCountX > 0,
+                                       explicitColorCount, observation ? &*observation : nullptr);
+    if (inputs) {
+        m_cache.Precompile(*inputs);
     }
-
-    // layout があれば資源を引かない。無ければ target から決め、描画先が解決できない要求は捨てる。
-    // 描画先の情報の出どころは 2 通りある。layout が明示されていればそれを使い、無ければ描画先の資源から読む。
-    std::optional<DX12TargetObservation> observation;
-    if (!request.layout && request.target.IsValid()) {
-        const auto* target = static_cast<const DX12RenderTarget*>(resources.Get(request.target));
-        if (!target) {
-            return;
-        }
-        observation = ObserveTarget(*target);
-    }
-    // 要求から PSO の鍵を作る。
-    const auto inputs = MakeRequestInputs(shader, state->GetDesc(), request.topology, request.meshShader,
-        request.layout ? &*request.layout : nullptr, observation ? &*observation : nullptr);
-    if (!inputs) {
-        return;
-    }
-    // 鍵をキャッシュへ登録する。実際の生成は Flush でまとめて行われる。
-    m_cache.Request(*inputs);
-}
-
-void DX12PipelineResolver::Flush()
-{
-    // 登録済みの要求をまとめて PSO として生成する。
-    m_cache.Flush();
 }
 
 uint64_t DX12PipelineResolver::GetLateBuildCount() const

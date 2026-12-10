@@ -33,7 +33,7 @@ namespace fbzz::renderer {
 /// @note   rayTracing: 加速構造の構築 (IRayTracingDevice)。レイトレーシングの拡張だけが使う。
 /// @note フレームの開始・終了と GPU 計測のビュー設定はここに無い。組み立て側 (RenderSystem・ViewPipeline・抽出) が IRenderer を別に受け取る。
 /// @note パスの GPU 計測の区間だけは gpuScopes (開始・終了のフック) で渡す。入れ子のパイプラインを持つ処理がそのまま引き継ぐ。
-/// @note PSO の申告の集約と作成 (FlushPipelineRequests) は RenderPipeline の仕事で、パスは RequestPipelines で申告するだけにする。
+/// @note PSO はパスが描画を積むたびに描画器 (ThreadedRenderer) が先回りで作る。パスは PSO の作成を意識しない。
 /// @note 構築は 2 通り。組み立て側は IRenderer& から作り、パスの文脈を複製する側 (別ビューの撮影など) は元の文脈のデバイスを引き継ぐ。
 /// @note 先頭の {} は RenderPassInputs、2 つ目の { device, resources, camera, settings, outputRT, cullingMask, handles } がこの型。
 /// @see Docs/design/graphics-library.md

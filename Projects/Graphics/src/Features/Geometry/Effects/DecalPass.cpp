@@ -18,7 +18,7 @@
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include "../RenderScenePassHelpers.hpp"
-#include "../GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <algorithm>
 namespace fbzz::renderer {
 namespace {
@@ -228,13 +228,6 @@ void DecalDepthCopyPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx
     builder.Read(ctx.isDeferred ? resname::GBUFFER : resname::HDR).Write(resname::DECAL_DEPTH);
 }
 
-void DecalDepthCopyPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // デカール用の深度コピーに使う PSO を、描画前に作らせる。描画先はデカール用の深度。
-    RequestDrawPipeline(sink, ctx.handles.depthCopyShader, ctx.handles.defaultPSO,
-                        ctx.resourceRegistry.Target(resname::DECAL_DEPTH));
-}
-
 void DecalDepthCopyPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // パス実行の入口。実処理は ExecuteDecalDepthCopyPass に任せる。
@@ -245,25 +238,6 @@ void DecalPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // デカールのパスが、デカール用の深度を読み、HDR バッファーを読み書き (重ねて描く) することを宣言する。
     builder.Read(resname::DECAL_DEPTH).ReadWrite(resname::HDR);
-}
-
-void DecalPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // デカールの PSO を、描画前に作らせる。デカールごとの描画設定と、受けるレイヤーのマスク用の PSO が対象。
-    if (!ctx.renderInputs) {
-        return;
-    }
-    // 各デカールは自分の束縛 (組み込み Decal.hlsl または .mat のシェーダー) をそのまま描く。
-    const auto hdr = ctx.resourceRegistry.Target(resname::HDR);
-    for (const auto& input : ctx.renderInputs->View().decals) {
-        RequestDrawPipeline(sink, input.binding.shader, input.binding.pipelineState, hdr);
-    }
-    // 受光レイヤーの絞り込みに使うマスクの書き込み (RenderDecalReceiverLayers)。
-    const auto& h = ctx.handles;
-    if (h.decalMaskRT.IsValid()) {
-        RequestDrawPipeline(sink, h.decalMaskShader, h.decalMaskPSO, h.decalMaskRT);
-        RequestDrawPipeline(sink, h.decalMaskSkinnedShader, h.decalMaskPSO, h.decalMaskRT);
-    }
 }
 
 void DecalPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)

@@ -4,7 +4,6 @@
 /// @date    2026-11-07
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/Pipeline/Capture/DirectionalShadowBake.hpp>
-#include <Graphics/Features/Pipeline/PipelineRequestSubmission.hpp>
 
 #include <Graphics/Features/Geometry/MaterialPipelines.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
@@ -399,26 +398,6 @@ struct BakeReadback {
     uint32_t height = 0;      ///< 画像の高さ。
 };
 
-/// 使う PSO を先に集め、最初の描画の前にまとめて作らせる (ベイクの深度描画と抽出に使う PSO が対象)。
-void RequestBakePipelines(IRenderer& renderer, ResourceManager& resources, const BakeJob& job,
-    const std::vector<StaticDepthDraw>& draws)
-{
-    PipelineRequestSink requests;
-    for (const auto& input : draws) {
-        PipelineRequest depthRequest;
-        depthRequest.shader = job.shadowShader;
-        depthRequest.pipelineState = input.pipeline;
-        depthRequest.target = job.depth;
-        requests.Add(depthRequest);
-    }
-    PipelineRequest extractRequest;
-    extractRequest.shader = job.extractShader;
-    extractRequest.pipelineState = job.extractPipeline;
-    extractRequest.target = job.extract;
-    requests.Add(extractRequest);
-    SubmitPipelineRequests(renderer, resources, requests);
-}
-
 /// 描画先を深度用の資源に切り替えて深度を最も遠い値にリセットし、カメラの定数を書いてから、集めた描画を順に実行する。
 /// 1 件ごとにワールド行列を更新して、頂点・インデックスを設定して描く。
 void RecordDepthDraws(IRenderer& renderer, ResourceManager& resources, const BakeJob& job,
@@ -456,7 +435,6 @@ bool CaptureBakeDepth(IRenderer& renderer, ResourceManager& resources, const Bak
     const auto depthTexture = resources.RenderTargets().GetDepthTexture(job.depth);
     // 描画フレームを始める (この関数だけで完結する、小さなオフスクリーンの描画)。
     renderer.BeginFrame();
-    RequestBakePipelines(renderer, resources, job, draws);
     RecordDepthDraws(renderer, resources, job, cascade, draws);
     // 深度テクスチャは、そのままでは CPU へ読み戻せないので、深度を読んで色として書き出す全画面描画で別のテクスチャへ写す。
     /// @see D3D12 CopyTextureRegion の深度コピー制約 https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-copytextureregion

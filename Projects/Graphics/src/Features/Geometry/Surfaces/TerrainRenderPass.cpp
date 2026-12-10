@@ -14,14 +14,16 @@
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
-#include <Graphics/RHI/State/PipelineRequest.hpp>
+#include <Graphics/RHI/Resources/Format.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/State/RenderState.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Shaders/IShader.hpp>
 #include <Graphics/RHI/State/IPipelineState.hpp>
 #include <Graphics/Frame/View/RenderPassNames.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <optional>
-#include "../GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include "TerrainChunkCulling.hpp"
 #include "TerrainDrawBinding.hpp"
 #include "TerrainGpuResources.hpp"
@@ -53,46 +55,6 @@ void TerrainRenderPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx)
     builder.ReadWrite(target).SetAutoTarget(target);
     if (m_mode == TerrainDrawMode::Forward && ctx.waterMediumPlanned) {
         builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
-    }
-}
-
-void TerrainRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 地形の描画で使う PSO を、描画の前に要求する。通常描画・トライアングルストリップ・メッシュシェーダー・GPU 間接描画の 4 つの経路のうち、Execute で選ばれうる物すべてを要求する。
-    if (!ctx.renderInputs || ctx.renderInputs->View().terrains.empty()) {
-        return;
-    }
-    auto& resources = ctx.resources;
-    // 地形のシェーダー・PSO・定数バッファを、無ければここで用意する。
-    auto& terrainRaster = resources.Lifetime().AcquireOwnedSystem<TerrainRasterResources>();
-    PrepareTerrainColorPipelines(resources, terrainRaster);
-    const bool gbuffer = m_mode == TerrainDrawMode::GBuffer;
-    const auto target = ctx.resourceRegistry.Target(gbuffer ? resname::GBUFFER : resname::HDR);
-    const auto shader = gbuffer ? terrainRaster.terrainGBufferShader : terrainRaster.terrainShader;
-    const auto state = ctx.settings.IsWireframe() ? terrainRaster.terrainWireframePSO : terrainRaster.terrainPSO;
-    // 通常の索引描画。最も細かい LOD だけストリップで描く設定もある。
-    RequestDrawPipeline(sink, shader, state, target);
-    if (ctx.settings.rasterGeometryMode == RasterGeometryMode::TRIANGLE_STRIP) {
-        PipelineRequest strip;
-        strip.shader = shader;
-        strip.pipelineState = state;
-        strip.target = target;
-        strip.topology = PrimitiveTopology::TRIANGLE_STRIP;
-        sink.Add(strip);
-    }
-
-    // メッシュシェーダー経路と GPU 間接描画経路 (Execute の選択と同じ条件)。
-    const auto variant = gbuffer ? TerrainShaderVariant::GBUFFER : TerrainShaderVariant::COLOR;
-    if (TerrainMeshletView::IsSupported(ctx)) {
-        PipelineRequest meshlet;
-        meshlet.shader = TerrainGpuResources::MeshletShader(resources, variant);
-        meshlet.pipelineState = state;
-        meshlet.target = target;
-        meshlet.meshShader = true;
-        sink.Add(meshlet);
-    }
-    else if (UsesGpuIndirectTerrain(ctx)) {
-        RequestDrawPipeline(sink, TerrainGpuResources::GpuShader(resources, variant), state, target);
     }
 }
 

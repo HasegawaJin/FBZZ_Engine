@@ -12,7 +12,7 @@
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
-#include "../GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <Graphics/Frame/Constants/TrailConstantsCB.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -254,18 +254,6 @@ void TrailRenderPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {
     // 軌跡のパスが、HDR バッファーを読み書き (重ねて描く) することを宣言する。
     builder.ReadWrite(resname::HDR).SetAutoTarget(resname::HDR);
-}
-
-void TrailRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 軌跡の PSO を、描画前に作らせる。軌跡が無ければ何もしない。
-    if (!ctx.renderInputs || ctx.renderInputs->View().trails.empty()) {
-        return;
-    }
-    const auto hdr = ctx.resourceRegistry.Target(resname::HDR);
-    if (hdr.IsValid()) {
-        RequestDrawPipeline(sink, ctx.handles.trailShader, ctx.handles.trailPSO, hdr);
-    }
 }
 
 void TrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)

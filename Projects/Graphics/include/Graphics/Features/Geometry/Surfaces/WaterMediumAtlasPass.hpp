@@ -15,7 +15,6 @@ class WaterMediumAtlasPass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "WaterMediumAtlas"; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 

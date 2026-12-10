@@ -13,7 +13,7 @@
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include "../../RHI/Commands/QueuedComputeComposite.hpp"
-#include "../Geometry/GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <cstdlib>
 
 namespace fbzz::renderer {
@@ -33,13 +33,6 @@ bool QueueRasterComposite(const RenderViewInputs& ctx)
     // bindless (テクスチャを番号で自由に参照できる仕組み) が使え、ほかの反射処理と順序を合わせる必要が無いときだけ true。
     return !forceSynchronous && ctx.info.GetCapabilities().bindless && !ctx.externalReflectionResolvePlanned
         && !ctx.settings.taa.enabled && ctx.settings.passOverrides.empty();
-}
-
-/// @brief 反射を HDR へ加算する全画面描画の PSO を要求する。CompositeDraw と同じシェーダーと PSO 記述を使う。
-void RequestCompositePipeline(PipelineRequestSink& sink, const RenderViewInputs& ctx)
-{
-    // SSR の結果を HDR へ足すための PSO (描画設定のまとまり) を要求する。描画の前に用意させておくための関数。
-    RequestDrawPipeline(sink, ctx.handles.ssrResolveShader, ctx.handles.causticsPSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
 DrawCall CompositeDraw(const RenderViewInputs& ctx)
@@ -183,15 +176,6 @@ bool SSRPass::IsEnabled(const RenderViewInputs& ctx) const
     return ctx.ssrPassPlanned;
 }
 
-void SSRPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 描画の前に必要な PSO を要求する。このパス自身が全画面描画を出すのはキュー内合成のときだけ。
-    // 非同期キュー内で合成する構成 (QueueRasterComposite) だけが、このパスの中で全画面描画を出す。
-    if (QueueRasterComposite(ctx)) {
-        RequestCompositePipeline(sink, ctx);
-    }
-}
-
 void SSRPass::Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。結果テクスチャがこのパスで想定したものと違うときは何もしない。
@@ -217,11 +201,6 @@ bool SSRResolvePass::IsEnabled(const RenderViewInputs& ctx) const
 {
     // キュー内合成を使わず、外部反射も無いときだけ、この独立した合成パスを実行する。
     return ctx.ssrPassPlanned && !ctx.externalReflectionResolvePlanned && !QueueRasterComposite(ctx);
-}
-void SSRResolvePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 合成用の PSO を要求する。
-    RequestCompositePipeline(sink, ctx);
 }
 void SSRResolvePass::Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&)
 {

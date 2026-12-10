@@ -26,7 +26,6 @@ public:
         return m_mode == GBufferPassMode::Deferred ? OcclusionDepthRole::MESH_GBUFFER : OcclusionDepthRole::NONE;
     }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override;
 
 private:

@@ -31,6 +31,9 @@
 #include <Graphics/RHI/Shaders/ShaderPathResolver.hpp>
 #include <Engine/Util/Files/EngineAssetPath.hpp>
 #include "Engine/Util/Files/SaveStore.hpp"
+#include <Engine/Asset/AssetDatabase.hpp>
+#include <Core/Util/PathUtil.hpp>
+#include <string>
 #include "Math/Scalar/MathContract.hpp"
 
 namespace fbzz::core {
@@ -258,6 +261,33 @@ void Application::Shutdown() {
     timeEndPeriod(1);
 }
 
+void Application::SyncPipelineCacheFile()
+{
+    if (!m_renderer) {
+        return;
+    }
+    // ルートが変わったかは錠なしの番号で見る。ProjectRoot は索引の錠を取るので、毎フレームは呼ばない (取り込み中に待たされる)。
+    const uint64_t version = asset::AssetDatabase::ProjectRootVersion();
+    if (version == m_pipelineCacheRootVersion) {
+        return;
+    }
+    m_pipelineCacheRootVersion = version;
+    std::string root = asset::AssetDatabase::ProjectRoot();
+    if (root == m_pipelineCacheRoot) {
+        return;
+    }
+    m_pipelineCacheRoot = root;
+    if (root.empty()) {
+        m_renderer->SetPipelineCacheFile({});
+        return;
+    }
+    // バックエンドごとに別のファイルにする。名前の空白はファイル名から落とす ("DirectX 12" → "DirectX12")。
+    std::string backend = m_renderer->GetBackendName();
+    std::erase(backend, ' ');
+    m_renderer->SetPipelineCacheFile(
+        util::path_util::FromUtf8(root + "Library/PipelineCache/" + backend + ".psocache"));
+}
+
 bool Application::BeginInputFrame(IModule* module)
 {
     Time::Tick();
@@ -266,6 +296,7 @@ bool Application::BeginInputFrame(IModule* module)
         timelineContext.detail = 1;
         const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::FRAME_TAIL, timelineContext);
         m_renderer->BeginCpuFrame(Time::frameCount);
+        SyncPipelineCacheFile();
         if (auto* resources = GetResourceManager()) {
             resources->Lifetime().AdvanceFrame();
         }

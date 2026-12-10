@@ -13,7 +13,7 @@
 #include <Graphics/RHI/State/RenderState.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include "UnderwaterPassHelpers.hpp"
-#include "../Geometry/GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <algorithm>
 
 namespace fbzz::renderer {
@@ -361,14 +361,6 @@ bool VolumetricLightPass::IsEnabled(const RenderViewInputs& ctx) const
         return HasOpticalWaterMedium(*ctx.renderInputs, true);
     }
     return water.lightStrength > 0.0f;
-}
-
-void VolumetricLightPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 描画の前に必要な PSO を要求する。空気の光を HDR へ足す全画面コピー (加算ブレンド) が対象。
-    // 空気の体積光は積分結果を HDR へ加算する全画面コピーで書き足す。
-    const auto& owned = ctx.resources.Lifetime().AcquireOwnedSystem<VolumetricLightResources>();
-    RequestDrawPipeline(sink, owned.copyShader, owned.additivePSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
 void VolumetricLightPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)

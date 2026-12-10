@@ -10,7 +10,6 @@
 /// @note ドームを画面のどこに置くかにしか使わない。面ごとの view (回転) + 90° 射影を差し替えるだけで
 /// @note 各面の大気へ SkyCloudCapture が同じワールド空間の雲を重ねる。
 #include "CubemapCapture.hpp"
-#include <Graphics/Features/Pipeline/PipelineRequestSubmission.hpp>
 #include "../../SkyAtmosphereConstants.hpp"
 #include <Graphics/Features/Geometry/Lighting/SkyCapture.hpp>
 #include "Graphics/RHI/Commands/DrawCall.hpp"
@@ -90,22 +89,6 @@ void UpdateSkyCaptureConstants(const RenderViewInputs& ctx, const RenderEnvironm
     }
 }
 
-// 撮影の入口で、6 面の描画が引く PSO (空のドームと、雲を重ねるときの雲) を作らせる。
-void RequestSkyCapturePipelines(const RenderViewInputs& ctx, bool captureClouds)
-{
-    auto& h = ctx.handles;
-    PipelineRequestSink requests;
-    RequestCaptureSkyPipeline(requests, h, h.skyEnvCubeRT);
-    if (captureClouds) {
-        PipelineRequest cloudRequest;
-        cloudRequest.shader = h.skyCloudCaptureShader;
-        cloudRequest.pipelineState = h.volumetricCloudPremultipliedPSO;
-        cloudRequest.target = h.skyEnvCubeRT;
-        requests.Add(cloudRequest);
-    }
-    SubmitPipelineRequests(ctx.commands, ctx.resources, requests);
-}
-
 // 雲の描画命令を提出する。頂点 3 つの全画面三角形で、雲のシェーダーが各画素の視線方向から雲の濃さを計算する。形状とディテールのノイズ (3D テクスチャ) を読む。
 void DrawSkyCaptureClouds(const RenderViewInputs& ctx)
 {
@@ -160,7 +143,6 @@ void ExecuteSkyCapturePass(const RenderViewInputs& ctx, bool animateCloudSetting
     }
 
     UpdateSkyCaptureConstants(ctx, environment, captureClouds);
-    RequestSkyCapturePipelines(ctx, captureClouds);
 
     // 雲の視線復元も行うため、90°・アスペクト 1 の Reversed-Z 射影と雲の最大距離を使う。
     // 撮影カメラのファー (遠い側の打ち切り距離)。雲を含めるときは雲の最大距離を使う。雲を含めないときは 10 とする。

@@ -8,7 +8,7 @@
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
-#include "../GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 
 namespace fbzz::renderer {
 
@@ -22,28 +22,6 @@ void MeshTrailRenderPass::Setup(PassBuilder& builder, const RenderViewInputs&) c
 {
     // メッシュの残像 (動く物体の軌跡のコピー) は HDR バッファーへ重ねて描く。
     builder.ReadWrite(resname::HDR).SetAutoTarget(resname::HDR);
-}
-
-void MeshTrailRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 残像に使う PSO を、描画前に作らせる。
-    if (!ctx.renderInputs || ctx.renderInputs->View().meshTrails.empty()) {
-        return;
-    }
-    const auto& handles = ctx.handles;
-    const auto hdr = ctx.resourceRegistry.Target(resname::HDR);
-    if (!hdr.IsValid()) {
-        return;
-    }
-    // 材質が専用のシェーダーを持つ残像は、その組み合わせを個別に要求する。
-    for (const auto& input : ctx.renderInputs->View().meshTrails) {
-        if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
-            continue;
-        }
-        const auto shader = input.shader.IsValid() ? input.shader
-            : input.skinned ? handles.skinnedMeshTrailShader : handles.meshTrailShader;
-        RequestDrawPipeline(sink, shader, input.doubleSided ? handles.meshTrailDoubleSidedPSO : handles.meshTrailPSO, hdr);
-    }
 }
 
 void MeshTrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)

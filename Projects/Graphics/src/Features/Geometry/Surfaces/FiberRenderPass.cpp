@@ -6,7 +6,7 @@
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Features/Geometry/Animation/ComputedSkinningOutput.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
-#include "../GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include "../RenderScenePassHelpers.hpp"
 #include <Graphics/RHI/Geometry/FiberGeometry.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -738,102 +738,6 @@ void ExecuteFiberGeometry(const RenderViewInputs& ctx, RenderPassOutputs& out, F
         DrawFiberSurface(scope, surface);
     }
 }
-/// @brief 繊維の 1 モードぶんの PSO 要求を、ExecuteFiberGeometry の分岐と同じ規則で集める。
-/// @param[in,out] sink 要求の受け取り口。
-/// @param[in] ctx 描画対象の RenderInputs と設定。
-/// @param[in] mode 要求する描画モード。
-/// @param[in] targets 描画先。無効なハンドルは読み飛ばす。
-void RequestFiberGeometry(PipelineRequestSink& sink, const RenderViewInputs& ctx, FiberPassMode mode,
-                          std::span<const ResourceHandle<RenderTargetTag>> targets)
-{
-    // 描画の前に必要な PSO を先に作っておくための要求を集める。ExecuteFiberGeometry と同じ条件で、どのシェーダーとトポロジーの組が使われるかを調べて sink へ登録する。
-    // 繊維が無ければ要求することも無い。
-    if (!ctx.renderInputs || ctx.renderInputs->View().fibers.empty()) {
-        return;
-    }
-    auto& resources = ctx.resources;
-    auto& cache = resources.Lifetime().AcquireOwnedSystem<FiberResources>();
-    const bool wireframe = mode == FiberPassMode::COLOR && ctx.settings.IsWireframe();
-    const auto pipeline = wireframe ? GetOrCreateMaterialPSO(resources, BlendMode::OPAQUE_BLEND, true, 0, 0.0f, renderer::MaterialFillMode::WIREFRAME)
-        : mode == FiberPassMode::COLOR && ctx.isDeferred ? cache.m_deferredPipeline : cache.m_pipeline;
-    // シェーダーと描画先ごとの要求を登録する小さな関数。無効なシェーダーや描画先は飛ばす。
-    const auto request = [&](ResourceHandle<ShaderTag> shader, PrimitiveTopology topology) {
-        for (const auto target : targets) {
-            if (!shader.IsValid() || !target.IsValid()) {
-                continue;
-            }
-            PipelineRequest item;
-            item.shader = shader;
-            item.pipelineState = pipeline;
-            item.topology = topology;
-            item.target = target;
-            sink.Add(item);
-        }
-    };
-    // 繊維ごとに、描画時と同じ規則で使うシェーダーを割り出す。
-    for (const auto& surface : ctx.renderInputs->View().fibers) {
-        if (surface.layer >= 32 || (ctx.cullingMask & (1u << surface.layer)) == 0) {
-            continue;
-        }
-        if (mode == FiberPassMode::SHADOW && !surface.cast) {
-            continue;
-        }
-        const auto& fiber = surface.settings;
-        const bool drawFins = fiber.m_mode == FiberRenderMode::FIN
-            || (fiber.m_mode == FiberRenderMode::HYBRID && mode != FiberPassMode::SHADOW);
-        const bool drawShells = fiber.m_mode == FiberRenderMode::SHELL || fiber.m_mode == FiberRenderMode::HYBRID;
-        const bool drawBlades = fiber.m_mode == FiberRenderMode::BLADE;
-        const bool skinned = surface.skinned;
-        const auto* appearance = surface.appearance.get();
-        if (drawShells) {
-            // スキニング済みの頂点が準備できているかは描画時に決まるので、変形をシェーダーで行う版と行わない版の両方を要求する。
-            request(GetFiberShader(cache, resources, mode, FiberShape::SHELL, false, appearance), PrimitiveTopology::TRIANGLE_LIST);
-            if (skinned) {
-                request(GetFiberShader(cache, resources, mode, FiberShape::SHELL, true, appearance), PrimitiveTopology::TRIANGLE_LIST);
-            }
-        }
-        if (drawFins) {
-            request(GetFiberShader(cache, resources, mode, FiberShape::FIN, skinned, appearance), PrimitiveTopology::TRIANGLE_LIST);
-        }
-        // 葉は三角形リストに加え、ストリップ設定のときはストリップ用の要求も出す。
-        if (drawBlades && !skinned) {
-            const auto blade = GetFiberShader(cache, resources, mode, FiberShape::BLADE, false, appearance);
-            request(blade, PrimitiveTopology::TRIANGLE_LIST);
-            if (ctx.settings.rasterGeometryMode == RasterGeometryMode::TRIANGLE_STRIP) {
-                request(blade, PrimitiveTopology::TRIANGLE_STRIP);
-            }
-        }
-    }
-}
-}
-void RequestFiberGBufferPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx)
-{
-    // GBuffer 描画先に対する繊維の PSO 要求を出す。
-    const std::array targets{ctx.resourceRegistry.Target(resname::GBUFFER)};
-    RequestFiberGeometry(sink, ctx, FiberPassMode::GBUFFER, targets);
-}
-void RequestFiberColorPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx)
-{
-    // HDR (色) 描画先に対する繊維の PSO 要求を出す。
-    const std::array targets{ctx.resourceRegistry.Target(resname::HDR)};
-    RequestFiberGeometry(sink, ctx, FiberPassMode::COLOR, targets);
-}
-void RequestFiberVelocityPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx)
-{
-    // 速度バッファに対する繊維の PSO 要求を出す。
-    const std::array targets{ctx.resourceRegistry.Target(resname::VELOCITY)};
-    RequestFiberGeometry(sink, ctx, FiberPassMode::VELOCITY, targets);
-}
-void RequestFiberShadowPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx,
-                                 std::span<const ResourceHandle<RenderTargetTag>> targets)
-{
-    // 影用の描画先 (複数) に対する繊維の PSO 要求を出す。
-    RequestFiberGeometry(sink, ctx, FiberPassMode::SHADOW, targets);
-}
-void FiberRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // Forward の色パスで使う PSO の事前要求を出す。
-    RequestFiberColorPipelines(sink, ctx);
 }
 void FiberRenderPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
 {

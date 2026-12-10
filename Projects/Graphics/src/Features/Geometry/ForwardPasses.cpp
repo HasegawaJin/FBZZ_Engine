@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include "RenderScenePassHelpers.hpp"
-#include "GeometryPipelineRequests.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <Graphics/Frame/Passes/Blackboard/OcclusionBlackboardKeys.hpp>
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Features/Geometry/Instancing/InstanceRenderPasses.hpp>
@@ -243,14 +243,6 @@ void ForwardOpaquePass::Setup(PassBuilder& builder, const RenderViewInputs& ctx)
     if (ctx.waterMediumPlanned) {
         builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
-}
-
-void ForwardOpaquePass::RequestPipelines(PipelineRequestSink& sink, const RenderViewInputs& ctx) const
-{
-    // 不透明メッシュ・インスタンシング・繊維の描画で使う PSO を要求する。
-    RequestForwardOpaquePipelines(sink, ctx);
-    RequestInstanceForwardPipelines(sink, ctx);
-    RequestFiberColorPipelines(sink, ctx);
 }
 
 void ForwardOpaquePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
