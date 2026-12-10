@@ -51,11 +51,6 @@ constexpr float kGlobalGlyphRadius = 1.0f;
 /// @note 減衰の目安に描く影響度。(1 - d/r)^p = 0.5 となる d の球。
 constexpr float kFalloffGuideInfluence = 0.5f;
 
-math::Vector4 WithAlpha(const math::Vector4& color, float alpha)
-{
-    return { color.x, color.y, color.z, color.w * alpha };
-}
-
 void DrawWireBox(renderer::DebugDraw& draw, const math::Vector3& center, const math::Vector3& halfExtents,
                  const math::Quaternion& rotation, const math::Vector4& color, bool dashed)
 {
@@ -107,7 +102,7 @@ void DrawField(renderer::DebugDraw& draw, const ActiveFlowField& field, const ma
         const bool missing = field.vectorField == nullptr || field.vectorField->Empty();
         DrawWireBox(draw, center, field.extents, rotation, baseColor, dashed);
         if (missing) {
-            const math::Vector4 warn = WithAlpha(kMissingFieldColor, baseColor.w);
+            const math::Vector4 warn = DebugColorWithAlpha(kMissingFieldColor, baseColor.w);
             draw.Line(center + rotation * -field.extents, center + rotation * field.extents, warn);
             draw.Line(center + rotation * math::Vector3{ -field.extents.x, field.extents.y, -field.extents.z },
                 center + rotation * math::Vector3{ field.extents.x, -field.extents.y, field.extents.z }, warn);
@@ -126,12 +121,12 @@ void DrawField(renderer::DebugDraw& draw, const ActiveFlowField& field, const ma
         const float guide = field.radius
             * (1.0f - std::pow(kFalloffGuideInfluence, 1.0f / field.falloffPower));
         if (guide > field.radius * 0.02f) {
-            DrawDebugSphere(draw, center, guide, WithAlpha(baseColor, 0.4f), true);
+            DrawDebugSphere(draw, center, guide, DebugColorWithAlpha(baseColor, 0.4f), true);
         }
     }
 
     const float sign = field.strength >= 0.0f ? 1.0f : -1.0f;
-    const math::Vector4 glyphColor = WithAlpha(baseColor, field.strength == 0.0f ? 0.35f : 1.0f);
+    const math::Vector4 glyphColor = DebugColorWithAlpha(baseColor, field.strength == 0.0f ? 0.35f : 1.0f);
     switch (field.type) {
     case FlowFieldType::Uniform: {
         const float length = (std::max)(glyphRadius * 0.6f, 0.3f);
@@ -149,7 +144,7 @@ void DrawField(renderer::DebugDraw& draw, const ActiveFlowField& field, const ma
     case FlowFieldType::Vortex: {
         const float length = (std::max)(glyphRadius * 0.6f, 0.3f);
         draw.Line(center - field.direction * length, center + field.direction * length,
-                                  WithAlpha(baseColor, 0.6f));
+                                  DebugColorWithAlpha(baseColor, 0.6f));
         DrawDebugSwirl(draw, center, field.direction, glyphRadius * 0.5f, sign, glyphColor);
         break;
     }
@@ -196,7 +191,7 @@ void FlowFieldDebugPass::Execute(renderer::PassResources&, const RenderViewInput
             const ActiveFlowField field = ResolveFlowField(settings, go->transform.worldPosition, rotation);
             // channels を絞った場は一部のエミッターにしか効かないので破線にする。
             const bool restricted = settings.channels != 0xFFFFFFFFu;
-            DrawField(*ctx.debugDraw, field, rotation, WithAlpha(FlowFieldColor(settings.fieldType), alpha),
+            DrawField(*ctx.debugDraw, field, rotation, DebugColorWithAlpha(FlowFieldColor(settings.fieldType), alpha),
                       restricted);
         }
     }

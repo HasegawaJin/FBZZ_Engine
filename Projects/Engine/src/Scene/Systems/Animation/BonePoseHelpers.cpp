@@ -74,6 +74,22 @@ std::string CanonicalBoneName(std::string name)
     return name;
 }
 
+int FindBoneNode(const asset::Skeleton& skeleton, const std::string& boneName)
+{
+    if (boneName.empty()) {
+        return -1;
+    }
+    if (const auto exact = skeleton.nodeMap.find(boneName); exact != skeleton.nodeMap.end()) {
+        return exact->second;
+    }
+    for (std::size_t i = 0; i < skeleton.nodes.size(); ++i) {
+        if (CanonicalBoneName(skeleton.nodes[i].name) == boneName) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
 GameObject* BoneObject(Scene& scene, const SkinnedMeshRenderer& renderer, int nodeIndex)
 {
     if (nodeIndex < 0 || nodeIndex >= static_cast<int>(renderer.nodeEntities.size())) {

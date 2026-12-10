@@ -7,6 +7,7 @@
 #include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
+#include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Scene/Water/Surface/WaterDepthField.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -117,14 +118,10 @@ struct WaterMaterialView {
 };
 
 /// @brief 水面が指す材質を読む。パスが空なら材質なし。
-WaterMaterialView LoadWaterMaterial(const WaterComponent& water)
+WaterMaterialView LoadWaterMaterialView(const WaterComponent& water)
 {
     WaterMaterialView view;
-    if (water.materialPath.empty()) {
-        return view;
-    }
-    const auto handle = asset::AssetManager::Load<asset::MaterialAsset>(water.materialPath);
-    view.snapshot = asset::ReadMaterialAuthoring(handle);
+    view.snapshot = LoadWaterMaterialSnapshot(water.materialPath);
     view.material = view.snapshot ? &view.snapshot->Data() : nullptr;
     return view;
 }
@@ -248,7 +245,7 @@ void ConsiderUnderwaterSurface(const RenderViewInputs& context, const WaterCandi
     const float depth = sample.depth;
 
     // 視覚パラメータは fzmat から読む。未設定時は WaterComponent のデフォルト値と揃えた定数を使う。
-    const WaterMaterialView materialView = LoadWaterMaterial(water);
+    const WaterMaterialView materialView = LoadWaterMaterialView(water);
     const asset::MaterialAssetAuthoring* material = materialView.material;
 
     // 光学設定が有効な矩形水面は、水域の中心・大きさ・向きも必要になる。
@@ -363,7 +360,7 @@ void ConsiderCausticsSurface(const RenderViewInputs& context, const WaterCandida
         return;
     }
 
-    const WaterMaterialView materialView = LoadWaterMaterial(water);
+    const WaterMaterialView materialView = LoadWaterMaterialView(water);
     const asset::MaterialAssetAuthoring* material = materialView.material;
 
     // コースティクスの有効判定: 材質で有効かつ強度が正の水面だけを残す。
@@ -388,31 +385,35 @@ void ConsiderCausticsSurface(const RenderViewInputs& context, const WaterCandida
     FillCausticsInput(result, context, { water, transform, material, intensity, cosYaw, sinYaw });
 }
 
+/// @brief 選べる水 (有効で姿勢が使えるもの) を 1 つずつ fn へ渡す。
+template <typename Fn>
+void ForEachSelectableWater(const RenderViewInputs& context, Fn&& fn)
+{
+    for (const EntityID waterId : context.scene.GetEntities<WaterComponent>()) {
+        const WaterCandidate candidate = FindSelectableWater(context, waterId);
+        if (candidate.water) {
+            fn(candidate);
+        }
+    }
+}
+
 }
 
 renderer::RenderUnderwaterInput EvaluateUnderwaterInfo(const RenderViewInputs& context)
 {
     renderer::RenderUnderwaterInput best{};
-    for (const EntityID waterId : context.scene.GetEntities<WaterComponent>()) {
-        const WaterCandidate candidate = FindSelectableWater(context, waterId);
-        if (!candidate.water) {
-            continue;
-        }
+    ForEachSelectableWater(context, [&](const WaterCandidate& candidate) {
         ConsiderUnderwaterSurface(context, candidate, best);
-    }
+    });
     return best;
 }
 
 renderer::RenderCausticsInput FindCausticsSource(const RenderViewInputs& context)
 {
     renderer::RenderCausticsInput result{};
-    for (const EntityID waterId : context.scene.GetEntities<WaterComponent>()) {
-        const WaterCandidate candidate = FindSelectableWater(context, waterId);
-        if (!candidate.water) {
-            continue;
-        }
+    ForEachSelectableWater(context, [&](const WaterCandidate& candidate) {
         ConsiderCausticsSurface(context, candidate, result);
-    }
+    });
     return result;
 }
 

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-06
 #include "ManagedComponentServices.hpp"
+#include "ManagedFinishedOutput.hpp"
 #include "ManagedServiceCall.hpp"
 #include "ManagedServicesBridge.hpp"
 #include "ManagedServiceSelectors.hpp"
@@ -75,10 +76,10 @@ bool NoneNegative(std::span<const float> values)
 
 /// @brief 1 回のコンポーネントサービス呼び出しの入力と出力。
 /// 各サービスは「引数の検査 → 処理 → 出力の有限チェック → result への移動」を Finish で同じ順に行う。
-struct ComponentCall {
+struct ComponentCall : ManagedFinishedOutput {
     ComponentCall(const ManagedServiceCall& call, ManagedServiceResult& out)
-        : scene(call.scene), view(call.view), target(call.target), related(call.related), index(call.request.index),
-          integer(call.integer), values(call.values), text(call.text), read(call.request.flags == 1), result(out)
+        : ManagedFinishedOutput(out), scene(call.scene), view(call.view), target(call.target), related(call.related), index(call.request.index),
+          integer(call.integer), values(call.values), text(call.text), read(call.request.flags == 1)
     {
     }
     Scene& scene;                      ///< 呼び出しの対象のシーン。
@@ -90,8 +91,6 @@ struct ComponentCall {
     std::span<const float> values;     ///< パケットの数値引数 (すべて有限)。
     std::span<const std::string> text; ///< パケットの文字列引数。
     bool read;                         ///< 読み取り要求なら true。
-    ManagedServiceResult output;       ///< 処理中の出力。成功したときだけ result へ移す。
-    ManagedServiceResult& result;      ///< 呼び出し元へ返す出力。
 
     /// @brief 引数の個数・整数の形式・関連オブジェクトの所属を一括で検査する。
     bool Args(size_t floats, size_t strings = 0, IntegerMode mode = IntegerMode::ZERO, bool allowRelated = false) const
@@ -108,31 +107,6 @@ struct ComponentCall {
     EntityID RelatedId() const { return related ? related->GetID() : EntityID::INVALID; }
     template<typename Proxy>
     Proxy Proxied() const { return ScriptProxyFor<Proxy>(view); }
-    /// @brief 出力の値が有限か確かめて result へ移す。有限でなければ INVALID_ARGUMENT。
-    ManagedBridgeStatus Complete()
-    {
-        if (!AllFinite(output.values)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        result = std::move(output);
-        return ManagedBridgeStatus::OK;
-    }
-    /// @brief 引数の検証が通れば body を実行して Complete する。検証に落ちるか body が false を返せば INVALID_ARGUMENT。
-    template<typename Body>
-    ManagedBridgeStatus Finish(bool valid, Body&& body)
-    {
-        if (!valid) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if constexpr (std::is_same_v<std::invoke_result_t<Body&>, bool>) {
-            if (!body()) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-        } else {
-            body();
-        }
-        return Complete();
-    }
 };
 
 /// @brief selector の row を引き、無ければ NOT_FOUND を返してから Handler を呼ぶ。

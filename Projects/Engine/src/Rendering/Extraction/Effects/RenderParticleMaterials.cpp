@@ -89,11 +89,6 @@ bool WarnParticleMaterialOnce(renderer::ResourceManager& resources, const std::s
     return resources.Lifetime().AcquireOwnedSystem<ParticleMaterialOwner>().WarnOnce(key);
 }
 
-ParticleMaterialCache& AcquireParticleCache(Scene& scene, renderer::ResourceManager& resources)
-{
-    return resources.Lifetime().AcquireOwnedSystem<ParticleMaterialOwner>().Acquire(scene.GetRenderSceneGeneration());
-}
-
 /// @brief .mat の [params] をカスタムシェーダーの MaterialConstants へ束縛し、b2 へ流す定数バッファを返す。
 /// @brief 組み込みシェーダー (MaterialConstants を宣言しない) では無効ハンドルを返す。
 /// @brief 束縛規則そのものは asset::MaterialParamBinding が持つ — メッシュ / UI / デカールと同じ経路。
@@ -287,7 +282,7 @@ void ResetParticleAppearanceToFallback(ParticleEmitter& emitter, renderer::Resou
 
 ParticleMaterialCache& BeginParticleMaterialPass(Scene& scene, renderer::ResourceManager& resources)
 {
-    auto& cache = AcquireParticleCache(scene, resources);
+    auto& cache = resources.Lifetime().AcquireOwnedSystem<ParticleMaterialOwner>().Acquire(scene.GetRenderSceneGeneration());
     ++cache.m_passSerial;
     return cache;
 }

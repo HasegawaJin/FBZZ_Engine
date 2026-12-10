@@ -459,11 +459,10 @@ std::string ScriptAnimatorProxy::GetLayerMask(std::string_view layerName) const
 void ScriptAnimatorProxy::PlaySlot(std::string_view layerName,
                                    std::string_view sourcePath,
                                    std::string_view clipName,
-                                   float fadeIn, float fadeOut,
-                                   float speed, bool loop) const
+                                   const AnimationSlotPlayOptions& options) const
 {
     if (auto* animator = SelfComponent<AnimatorComponent>(script)) {
-        animator->PlaySlot(layerName, sourcePath, clipName, fadeIn, fadeOut, speed, loop);
+        animator->PlaySlot(layerName, sourcePath, clipName, options);
     }
 }
 

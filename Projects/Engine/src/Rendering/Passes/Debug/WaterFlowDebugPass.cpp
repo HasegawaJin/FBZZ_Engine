@@ -36,11 +36,6 @@ constexpr float kMinArrowSpacing  = 1.0f;
 /// @note 流速 1 m/s を何秒ぶんの長さで描くか。間隔の 8 割で頭打ちにする。
 constexpr float kSecondsPerArrow  = 1.0f;
 
-math::Vector4 WithAlpha(const math::Vector4& color, float alpha)
-{
-    return { color.x, color.y, color.z, color.w * alpha };
-}
-
 void DrawRect(renderer::DebugDraw& draw, const math::Vector3& center, float halfX, float halfZ,
               const math::Vector4& color, bool dashed)
 {
@@ -77,7 +72,7 @@ void DrawGeometryWater(const RenderViewInputs& ctx, const WaterComponent& water,
     const auto& vertices = geometry->vertices;
     const auto drawEdge = [&](size_t a, size_t b) {
         ctx.debugDraw->Line(vertices[a].worldPosition, vertices[b].worldPosition,
-            WithAlpha(kOutlineColor, alpha));
+            DebugColorWithAlpha(kOutlineColor, alpha));
     };
     const WaterZoneSnapshot* zoneSnapshot = water.simulationReadEnabled
         && water.simulationSurfacePublished
@@ -99,11 +94,11 @@ void DrawGeometryWater(const RenderViewInputs& ctx, const WaterComponent& water,
         if (speed > 1.0e-3f) {
             const auto offset = vertex.worldVelocity * ((std::min)(speed, 4.0f) / speed);
             ctx.debugDraw->Arrow(vertex.worldPosition, vertex.worldPosition + offset,
-                offset.Length() * 0.3f, offset.Length() * 0.1f, WithAlpha(kCurrentColor, alpha));
+                offset.Length() * 0.3f, offset.Length() * 0.1f, DebugColorWithAlpha(kCurrentColor, alpha));
         }
         if (water.buoyancyEnabled) {
             ctx.debugDraw->Line(vertex.worldPosition,
-                vertex.worldPosition - math::Vector3{0.0f, vertex.depth, 0.0f}, WithAlpha(kDepthColor, alpha));
+                vertex.worldPosition - math::Vector3{0.0f, vertex.depth, 0.0f}, DebugColorWithAlpha(kDepthColor, alpha));
         }
     }
 }
@@ -124,7 +119,7 @@ void DrawWaterCurrentArrows(const RenderViewInputs& ctx, const WaterComponent& w
     const math::Vector3 dir = { water.current.x / speed, 0.0f, water.current.y / speed };
     const float length = (std::min)(speed * kSecondsPerArrow, spacing * 0.8f);
     const float head   = length * 0.3f;
-    const math::Vector4 color = WithAlpha(kCurrentColor, rect.alpha);
+    const math::Vector4 color = DebugColorWithAlpha(kCurrentColor, rect.alpha);
     for (int ix = 0; ix < nx; ++ix) {
         for (int iz = 0; iz < nz; ++iz) {
             const float x = center.x - halfX + halfX * 2.0f * (static_cast<float>(ix) + 0.5f) / nx;
@@ -143,7 +138,7 @@ void DrawWaterCurrentArrows(const RenderViewInputs& ctx, const WaterComponent& w
 void DrawSurfaceFlows(const RenderViewInputs& ctx, const WaterComponent& water, const WaterRect& rect)
 {
     const math::Vector3& center = rect.center;
-    const math::Vector4 flowColor = WithAlpha(kSurfaceFlowColor, rect.alpha);
+    const math::Vector4 flowColor = DebugColorWithAlpha(kSurfaceFlowColor, rect.alpha);
     const int liveFlows = (std::min)(water.surfaceFlowCount,
                                      static_cast<int>(water.surfaceFlows.size()));
     for (int i = 0; i < liveFlows; ++i) {
@@ -153,7 +148,7 @@ void DrawSurfaceFlows(const RenderViewInputs& ctx, const WaterComponent& water, 
             continue;
         }
         const math::Vector3 c = { flow.center.x, center.y, flow.center.y };
-        DrawDebugCircle(*ctx.debugDraw, c, math::Vector3::UP, flow.radius, WithAlpha(flowColor, 0.5f), true);
+        DrawDebugCircle(*ctx.debugDraw, c, math::Vector3::UP, flow.radius, DebugColorWithAlpha(flowColor, 0.5f), true);
         // 渦の speed は回転軸 y の符号つき。SampleFlow と同じ «軸まわり右回り» で描く。
         if (flow.kind == FlowFieldType::Vortex) {
             DrawDebugSwirl(*ctx.debugDraw, c, math::Vector3::UP, flow.radius * 0.5f,
@@ -171,11 +166,11 @@ void DrawSurfaceFlows(const RenderViewInputs& ctx, const WaterComponent& water, 
 /// @brief 矩形水面: 範囲を描き、浮力が有効なら深さの下限の矩形も描く。続けて流れの矢印と局所的な流れを描く。
 void DrawRectangularWater(const RenderViewInputs& ctx, const WaterComponent& water, const WaterRect& rect)
 {
-    DrawRect(*ctx.debugDraw, rect.center, rect.halfX, rect.halfZ, WithAlpha(kOutlineColor, rect.alpha), false);
+    DrawRect(*ctx.debugDraw, rect.center, rect.halfX, rect.halfZ, DebugColorWithAlpha(kOutlineColor, rect.alpha), false);
     if (water.buoyancyEnabled && water.buoyancyDepth > 0.0f) {
         // 浮力はここより深くへ届かない。水面の下に洞窟を置いたときの切り分け用。
         DrawRect(*ctx.debugDraw, rect.center - math::Vector3{ 0.0f, water.buoyancyDepth, 0.0f },
-                 rect.halfX, rect.halfZ, WithAlpha(kDepthColor, rect.alpha), true);
+                 rect.halfX, rect.halfZ, DebugColorWithAlpha(kDepthColor, rect.alpha), true);
     }
     DrawWaterCurrentArrows(ctx, water, rect);
     DrawSurfaceFlows(ctx, water, rect);
@@ -238,7 +233,7 @@ void DrawWaterExclusion(const RenderViewInputs& ctx, EntityID id)
     };
     const float alpha = exclusion->enabled ? 1.0f : 0.35f;
     ctx.debugDraw->Box(transform.worldPosition, halfExtent,
-        transform.worldRotation, WithAlpha(kExclusionColor, alpha));
+        transform.worldRotation, DebugColorWithAlpha(kExclusionColor, alpha));
 }
 
 } // namespace

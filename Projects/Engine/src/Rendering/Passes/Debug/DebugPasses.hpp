@@ -53,6 +53,12 @@ protected:
     FBZZ_ENGINE_API bool IsEnabled(const RenderViewInputs& ctx) const override; \
     FBZZ_ENGINE_API void Execute(renderer::PassResources& resources, const RenderViewInputs& ctx, renderer::RenderPassOutputs&) override;
 
+/// @brief 色のアルファだけを alpha 倍する。選択外の線を薄くするのに使う。
+inline math::Vector4 DebugColorWithAlpha(const math::Vector4& color, float alpha)
+{
+    return { color.x, color.y, color.z, color.w * alpha };
+}
+
 /// @brief 選択判定。選択の子孫も選択扱い (エディターが selectedObjects へ子孫を展開する)。
 [[nodiscard]] FBZZ_ENGINE_API bool IsSelectedForDebug(const GameObject& go, const RenderViewInputs& ctx);
 

@@ -202,19 +202,14 @@ void BeginDecalMaterialPass()
     ++s_decalPassSerial;
 }
 
-void ClearDecalMaterialCache()
-{
-    s_decalMaterials.clear();
-    s_warnedDecalMaterials.clear();
-}
-
 } // namespace fbzz::scene::decal_extraction_detail
 
 namespace fbzz::scene {
 
 void ReleaseDecalMaterialCache()
 {
-    decal_extraction_detail::ClearDecalMaterialCache();
+    decal_extraction_detail::s_decalMaterials.clear();
+    decal_extraction_detail::s_warnedDecalMaterials.clear();
 }
 
 } // namespace fbzz::scene

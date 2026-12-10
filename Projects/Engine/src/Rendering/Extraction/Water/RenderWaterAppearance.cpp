@@ -7,6 +7,7 @@
 #include "RenderWaterResources.hpp"
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
@@ -151,14 +152,6 @@ void WriteGerstnerWaveConstants(const WaterComponent& water, renderer::WaterCB& 
     }
 }
 
-}
-
-asset::MaterialAsset::AuthoringSnapshotPtr LoadWaterMaterial(const std::string& materialPath)
-{
-    if (materialPath.empty()) {
-        return {};
-    }
-    return asset::ReadMaterialAuthoring(asset::AssetManager::Load<asset::MaterialAsset>(materialPath));
 }
 
 float ReadWaterMaterialFloat(const asset::MaterialAssetAuthoring* material, const char* name, float fallback)
@@ -388,7 +381,7 @@ void ResolveZoneWaterMaterials(Scene& scene, EntityID owner, const WaterComponen
                 input.zoneMaterials.push_back(ownerProfile);
                 continue;
             }
-            const auto sourceAuthoringSnapshot = LoadWaterMaterial(sourceWater->materialPath);
+            const auto sourceAuthoringSnapshot = LoadWaterMaterialSnapshot(sourceWater->materialPath);
             const auto* sourceMaterial = sourceAuthoringSnapshot ? &sourceAuthoringSnapshot->Data() : nullptr;
             const auto sourceConstants = BuildWaterConstants(*sourceWater, sourceMaterial, transform, sourceContext);
             input.zoneMaterials.push_back(MakeWaterMaterialBlendTarget(sourceConstants,

@@ -1386,25 +1386,21 @@ bool UINavigationSystem(const NavigationInput& in, UIInteractionContext& ctx, Na
 }
 
 /// @brief go が Control を持っていれば、その押下・ドラッグなどの途中状態を打ち切る。
-template<class Control>
-void CancelInteractionOf(GameObject& go)
+template<class... Controls>
+void CancelInteractionsOf(GameObject& go)
 {
-    if (auto* control = go.GetComponent<Control>()) {
-        ui_detail::CancelInteraction(*control);
-    }
+    const auto cancel = [](auto* control) {
+        if (control) {
+            ui_detail::CancelInteraction(*control);
+        }
+    };
+    (cancel(go.GetComponent<Controls>()), ...);
 }
 
 void CancelUIInteractionsRecursive(GameObject& go)
 {
-    CancelInteractionOf<UIButton>(go);
-    CancelInteractionOf<UISlider>(go);
-    CancelInteractionOf<UIToggle>(go);
-    CancelInteractionOf<UIScrollView>(go);
-    CancelInteractionOf<UIInputField>(go);
-    CancelInteractionOf<UINavigation>(go);
-    CancelInteractionOf<UIEventTrigger>(go);
-    CancelInteractionOf<UIDragSource>(go);
-    CancelInteractionOf<UIDropTarget>(go);
+    CancelInteractionsOf<UIButton, UISlider, UIToggle, UIScrollView, UIInputField, UINavigation,
+                         UIEventTrigger, UIDragSource, UIDropTarget>(go);
     for (int child = 0; child < go.GetChildCount(); ++child)
         if (auto* next = go.GetChild(child)) {
             CancelUIInteractionsRecursive(*next);

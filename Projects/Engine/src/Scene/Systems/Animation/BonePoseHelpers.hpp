@@ -32,6 +32,10 @@ FBZZ_ENGINE_API SkinnedMeshRenderer* FindSkinnedMeshRenderer(GameObject& owner);
 /// @note Assimp FBX の補助接尾辞とパスだけを除去し、namespace と '|' は保持する。
 FBZZ_ENGINE_API std::string CanonicalBoneName(std::string name);
 
+/// @brief 骨名からスケルトンのノード番号を引く。完全一致を先に試し、無ければ CanonicalBoneName で比べる。
+/// @return 見つからない、または名前が空なら -1。
+FBZZ_ENGINE_API int FindBoneNode(const asset::Skeleton& skeleton, const std::string& boneName);
+
 /// @return 範囲外・削除済みのノードなら nullptr。返す参照は Scene が所有する。
 FBZZ_ENGINE_API GameObject* BoneObject(Scene& scene, const SkinnedMeshRenderer& renderer, int nodeIndex);
 

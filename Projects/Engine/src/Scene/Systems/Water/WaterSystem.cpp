@@ -12,6 +12,7 @@
 #include <Engine/Asset/Water/WaterWavesAsset.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/Fnv1a.hpp>
+#include "../../Water/Surface/WaterSignatureHash.hpp"
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -41,6 +42,8 @@
 #include <vector>
 
 namespace fbzz::scene {
+
+using namespace water_signature;
 
 namespace {
 
@@ -144,25 +147,12 @@ WaterMaterialPreparation PrepareWaterMaterial(const asset::MaterialAsset::Author
     return values;
 }
 
-std::uint64_t HashByte(std::uint64_t hash, std::uint8_t value)
-{
-    return (hash ^ value) * ::fbzz::util::FNV1A_64_PRIME;
-}
-
-std::uint64_t HashU32(std::uint64_t hash, std::uint32_t value)
-{
-    for (unsigned shift = 0; shift < 32; shift += 8) {
-        hash = HashByte(hash, static_cast<std::uint8_t>(value >> shift));
-    }
-    return hash;
-}
-
 std::uint64_t HashString(std::uint64_t hash, std::string_view value)
 {
     for (const char byte : value) {
-        hash = HashByte(hash, static_cast<std::uint8_t>(static_cast<unsigned char>(byte)));
+        hash = ::fbzz::util::Fnv1aMixByte(hash, static_cast<std::uint8_t>(static_cast<unsigned char>(byte)));
     }
-    return HashByte(hash, static_cast<std::uint8_t>(0xffu));
+    return ::fbzz::util::Fnv1aMixByte(hash, static_cast<std::uint8_t>(0xffu));
 }
 
 std::uint64_t WaveSettingsSignature(std::string_view path,
@@ -189,7 +179,7 @@ std::uint64_t WaveSettingsSignature(std::string_view path,
 
 std::uint64_t WaveAuthoringSignature(std::uint64_t hash, const WaterWaveAuthoring& authoring)
 {
-    hash = HashByte(hash, authoring.overrideHeading ? 1u : 0u);
+    hash = ::fbzz::util::Fnv1aMixByte(hash, authoring.overrideHeading ? 1u : 0u);
     hash = HashU32(hash, std::bit_cast<std::uint32_t>(authoring.headingDegrees));
     hash = HashU32(hash, std::bit_cast<std::uint32_t>(authoring.spreadDegrees));
     hash = HashU32(hash, std::bit_cast<std::uint32_t>(authoring.secondaryHeadingDegrees));
@@ -334,12 +324,12 @@ const asset::MaterialAsset* LoadWaterMaterial(const WaterComponent& water)
     return asset::AssetManager::Get<asset::MaterialAsset>(asset::AssetManager::Load<asset::MaterialAsset>(water.materialPath));
 }
 
-static asset::MaterialAsset::AuthoringSnapshotPtr LoadWaterMaterialSnapshot(const WaterComponent& water)
+asset::MaterialAsset::AuthoringSnapshotPtr LoadWaterMaterialSnapshot(const std::string& materialPath)
 {
-    if (water.materialPath.empty()) {
+    if (materialPath.empty()) {
         return nullptr;
     }
-    return asset::ReadMaterialAuthoring(asset::AssetManager::Load<asset::MaterialAsset>(water.materialPath));
+    return asset::ReadMaterialAuthoring(asset::AssetManager::Load<asset::MaterialAsset>(materialPath));
 }
 
 namespace {
@@ -486,52 +476,29 @@ void PrepareWaterSplineSnapshots(Scene& scene)
 
 namespace {
 
-std::uint64_t HashZoneU32(std::uint64_t hash, std::uint32_t value)
-{
-    return HashU32(hash, value);
-}
-
-std::uint64_t HashZoneU64(std::uint64_t hash, std::uint64_t value)
-{
-    hash = HashU32(hash, static_cast<std::uint32_t>(value));
-    return HashU32(hash, static_cast<std::uint32_t>(value >> 32));
-}
-
-std::uint64_t HashZoneFloat(std::uint64_t hash, float value)
-{
-    return HashU32(hash, std::bit_cast<std::uint32_t>(value));
-}
-
-std::uint64_t HashZoneVector(std::uint64_t hash, const math::Vector3& value)
-{
-    hash = HashZoneFloat(hash, value.x);
-    hash = HashZoneFloat(hash, value.y);
-    return HashZoneFloat(hash, value.z);
-}
-
 std::uint64_t HashZoneTransform(std::uint64_t hash, const Transform& transform)
 {
-    hash = HashZoneVector(hash, transform.worldPosition);
-    hash = HashZoneVector(hash, transform.worldScale);
-    hash = HashZoneFloat(hash, transform.worldRotation.x);
-    hash = HashZoneFloat(hash, transform.worldRotation.y);
-    hash = HashZoneFloat(hash, transform.worldRotation.z);
-    return HashZoneFloat(hash, transform.worldRotation.w);
+    hash = HashVector(hash, transform.worldPosition);
+    hash = HashVector(hash, transform.worldScale);
+    hash = HashFloat(hash, transform.worldRotation.x);
+    hash = HashFloat(hash, transform.worldRotation.y);
+    hash = HashFloat(hash, transform.worldRotation.z);
+    return HashFloat(hash, transform.worldRotation.w);
 }
 
 std::uint64_t HashZoneWater(std::uint64_t hash, const WaterComponent& water,
     const Transform& transform)
 {
-    hash = HashZoneU32(hash, static_cast<std::uint32_t>(water.surfaceShape));
-    hash = HashZoneFloat(hash, water.extentX);
-    hash = HashZoneFloat(hash, water.extentZ);
-    hash = HashZoneFloat(hash, water.buoyancyDepth);
-    hash = HashZoneFloat(hash, water.current.x);
-    hash = HashZoneFloat(hash, water.current.y);
-    hash = HashZoneFloat(hash, water.splineMeshCellSize);
-    hash = HashZoneU64(hash, water.splineSnapshot ? water.splineSnapshot->signature
+    hash = HashU32(hash, static_cast<std::uint32_t>(water.surfaceShape));
+    hash = HashFloat(hash, water.extentX);
+    hash = HashFloat(hash, water.extentZ);
+    hash = HashFloat(hash, water.buoyancyDepth);
+    hash = HashFloat(hash, water.current.x);
+    hash = HashFloat(hash, water.current.y);
+    hash = HashFloat(hash, water.splineMeshCellSize);
+    hash = HashU64(hash, water.splineSnapshot ? water.splineSnapshot->signature
         : water.splineSnapshotAttemptSignature);
-    hash = HashZoneU32(hash, water.enabled ? 1u : 0u);
+    hash = HashU32(hash, water.enabled ? 1u : 0u);
     return HashZoneTransform(hash, transform);
 }
 
@@ -539,37 +506,34 @@ std::uint64_t WaterZoneInputSignature(const WaterZoneComponent& zone, EntityID o
     const WaterComponent& owner, const Transform& ownerTransform, Scene& scene)
 {
     std::uint64_t hash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
-    hash = HashZoneU64(hash, (static_cast<std::uint64_t>(ownerID.generation) << 32) | ownerID.index);
-    hash = HashZoneU32(hash, zone.enabled ? 1u : 0u);
-    hash = HashZoneU32(hash, zone.blendMaterials ? 1u : 0u);
-    hash = HashZoneU32(hash, static_cast<std::uint32_t>(zone.ownerPriority));
-    hash = HashZoneFloat(hash, zone.meshCellSize);
+    hash = HashU64(hash, BodyKey(ownerID));
+    hash = HashU32(hash, zone.enabled ? 1u : 0u);
+    hash = HashU32(hash, zone.blendMaterials ? 1u : 0u);
+    hash = HashU32(hash, static_cast<std::uint32_t>(zone.ownerPriority));
+    hash = HashFloat(hash, zone.meshCellSize);
     hash = HashZoneWater(hash, owner, ownerTransform);
-    hash = HashZoneU64(hash, zone.members.size());
+    hash = HashU64(hash, zone.members.size());
     const std::size_t memberCount = (std::min)(zone.members.size(), WATER_ZONE_MAX_BODIES);
     for (std::size_t i = 0; i < memberCount; ++i) {
         const auto& member = zone.members[i];
-        hash = HashZoneU64(hash, (static_cast<std::uint64_t>(member.water.id.generation) << 32)
-            | member.water.id.index);
-        hash = HashZoneU32(hash, static_cast<std::uint32_t>(member.priority));
+        hash = HashU64(hash, BodyKey(member.water.id));
+        hash = HashU32(hash, static_cast<std::uint32_t>(member.priority));
         if (GameObject* go = member.water.Resolve(scene)) {
             if (WaterComponent* water = scene.GetComponent<WaterComponent>(go->GetID())) {
                 hash = HashZoneWater(hash, *water, go->transform);
             }
         }
     }
-    hash = HashZoneU64(hash, zone.riverMouths.size());
+    hash = HashU64(hash, zone.riverMouths.size());
     const std::size_t mouthCount = (std::min)(zone.riverMouths.size(), WATER_ZONE_MAX_MOUTHS + 1);
     for (std::size_t i = 0; i < mouthCount; ++i) {
         const auto& mouth = zone.riverMouths[i];
-        hash = HashZoneU64(hash, (static_cast<std::uint64_t>(mouth.river.id.generation) << 32)
-            | mouth.river.id.index);
-        hash = HashZoneU32(hash, mouth.atStart ? 1u : 0u);
-        hash = HashZoneFloat(hash, mouth.blendLength);
-        hash = HashZoneU32(hash, mouth.receiver.IsAssigned() ? 1u : 0u);
+        hash = HashU64(hash, BodyKey(mouth.river.id));
+        hash = HashU32(hash, mouth.atStart ? 1u : 0u);
+        hash = HashFloat(hash, mouth.blendLength);
+        hash = HashU32(hash, mouth.receiver.IsAssigned() ? 1u : 0u);
         if (const GameObject* receiver = mouth.receiver.Resolve(scene)) {
-            const EntityID receiverId = receiver->GetID();
-            hash = HashZoneU64(hash, (static_cast<std::uint64_t>(receiverId.generation) << 32) | receiverId.index);
+            hash = HashU64(hash, BodyKey(receiver->GetID()));
         }
     }
     return hash == 0 ? 1 : hash;
@@ -958,7 +922,7 @@ void PrepareWaterSceneSurfaces(Scene& scene)
         if (!water || IsSplineSurface(water->surfaceShape)) {
             continue;
         }
-        const auto materialSnapshot = LoadWaterMaterialSnapshot(*water);
+        const auto materialSnapshot = LoadWaterMaterialSnapshot(water->materialPath);
         water->current = PrepareWaterMaterial(materialSnapshot).sceneCurrent;
     }
     PrepareWaterZoneSnapshots(scene);
@@ -1665,7 +1629,7 @@ const WaterSystem::SplashTarget* WaterSystem::FindSplashTarget(const std::vector
 void WaterSystem::PrepareResolvedWaves(const Scene& scene, EntityID entity, WaterComponent& water)
 {
     // 水のマテリアルと、波の参照 (アセットまたは内蔵プリセット) を取得する。
-    const auto materialSnapshot = LoadWaterMaterialSnapshot(water);
+    const auto materialSnapshot = LoadWaterMaterialSnapshot(water.materialPath);
     const auto material = PrepareWaterMaterial(materialSnapshot);
     const auto& referencePath = water.wavesAssetRef.path;
     const auto* preset = BuiltInSeaPreset(water.waveAuthoring.preset);

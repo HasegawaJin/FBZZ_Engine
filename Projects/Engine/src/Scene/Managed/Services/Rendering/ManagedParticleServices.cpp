@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-06
 #include "ManagedParticleServices.hpp"
+#include "../ManagedFinishedOutput.hpp"
 #include "../ManagedServiceCall.hpp"
 #include "../ManagedServiceSelectors.hpp"
 #include "../ManagedServicesBridge.hpp"
@@ -73,10 +74,10 @@ bool Enum(int64_t value, int maximum)
 }
 /// @brief 粒子サービスの 1 回の呼び出しの入力と出力。
 /// 各 selector は「引数の検査 → 処理 → 出力の有限チェック → result への移動」を Finish で同じ順に行う。
-struct ParticleCall {
+struct ParticleCall : ManagedFinishedOutput {
     ParticleCall(const ManagedServiceCall& call, ParticleEmitter& row, ManagedServiceResult& out)
-        : integer(call.integer), values(call.values), text(call.text), settings(row.settings),
-          proxy(ScriptProxyFor<ScriptParticleProxy>(call.view)), result(out)
+        : ManagedFinishedOutput(out), integer(call.integer), values(call.values), text(call.text), settings(row.settings),
+          proxy(ScriptProxyFor<ScriptParticleProxy>(call.view))
     {
     }
     int64_t integer;                   ///< パケットの整数引数。
@@ -84,8 +85,6 @@ struct ParticleCall {
     std::span<const std::string> text; ///< パケットの文字列引数。
     decltype(ParticleEmitter::settings)& settings; ///< 対象の粒子設定。
     ScriptParticleProxy proxy;         ///< 設定を書き換える Proxy。
-    ManagedServiceResult output;       ///< 処理中の出力。成功したときだけ result へ移す。
-    ManagedServiceResult& result;      ///< 呼び出し元へ返す出力。
 
     /// @brief 数値・文字列の個数と、整数引数の有無 (無ければ 0) を検査する。
     bool Args(size_t floats, size_t strings = 0, bool hasInteger = false) const
@@ -96,30 +95,11 @@ struct ParticleCall {
     math::Vector3 V3() const { return math::Vector3{values[0], values[1], values[2]}; }
     /// @brief Vector3 を output.values へ詰める。
     void SetVector(const math::Vector3& value) { output.values = {value.x, value.y, value.z}; }
-    /// @brief 出力の値が有限か確かめて result へ移す。有限でなければ INVALID_ARGUMENT。
-    ManagedBridgeStatus Complete()
-    {
-        if (!std::all_of(output.values.begin(), output.values.end(), [](float value) { return std::isfinite(value); })) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        result = std::move(output);
-        return ManagedBridgeStatus::OK;
-    }
     /// @brief 列挙値を output.integer へ入れ、0 以上 maximum 以下でなければ INVALID_ARGUMENT。
     ManagedBridgeStatus Enumerated(int64_t value, int maximum)
     {
         output.integer = value;
         return Enum(value, maximum) ? Complete() : ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-    /// @brief 引数の検証が通れば body を実行して Complete する。検証に落ちれば INVALID_ARGUMENT。
-    template<typename Body>
-    ManagedBridgeStatus Finish(bool valid, Body&& body)
-    {
-        if (!valid) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        body();
-        return Complete();
     }
 };
 

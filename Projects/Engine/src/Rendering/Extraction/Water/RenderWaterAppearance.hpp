@@ -31,7 +31,6 @@ struct HorizonMaterialLink {
     math::Vector4 mouth;
 };
 
-[[nodiscard]] asset::MaterialAsset::AuthoringSnapshotPtr LoadWaterMaterial(const std::string& materialPath);
 [[nodiscard]] float ReadWaterMaterialFloat(const asset::MaterialAssetAuthoring* material, const char* name, float fallback);
 /// @brief 水の描画定数を作るための、フレームごとの入力。
 struct WaterConstantsContext {

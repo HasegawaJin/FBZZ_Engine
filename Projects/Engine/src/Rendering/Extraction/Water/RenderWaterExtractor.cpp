@@ -179,7 +179,7 @@ private:
     {
         WaterComponent& water = *c.water;
         c.margin = ComputeWaveMargin(water, c.horizonSurface);
-        c.materialSnapshot = LoadWaterMaterial(water.materialPath);
+        c.materialSnapshot = LoadWaterMaterialSnapshot(water.materialPath);
         c.material = c.materialSnapshot ? &c.materialSnapshot->Data() : nullptr;
         const auto textureRequest = ResolveWaterTextureRequest(water, *c.surfaceTransform, m_terrainInputs,
             m_validTerrainInputs, c.material);

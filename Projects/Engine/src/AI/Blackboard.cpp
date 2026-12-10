@@ -114,6 +114,31 @@ const Blackboard::Entry* Blackboard::Peek(BlackboardKey key, BlackboardType expe
     return &entry;
 }
 
+namespace {
+
+/// @brief 値を書き込み、元の値と異なっていたかを返す。
+template <typename T>
+bool AssignChanged(T& destination, const T& value)
+{
+    const bool changed = destination != value;
+    destination = value;
+    return changed;
+}
+
+/// @brief 型が一致した Entry からフィールドを読み出す。Entry が無ければ false。
+/// @note Entry は Blackboard の private 型なので、型は引数から推論する。
+template <typename EntryType, typename T>
+bool ReadEntryValue(const EntryType* entry, T EntryType::* field, T& out)
+{
+    if (!entry) {
+        return false;
+    }
+    out = entry->*field;
+    return true;
+}
+
+} // namespace
+
 /// @name 書き込み
 
 bool Blackboard::SetBool(BlackboardKey key, bool value)
@@ -122,9 +147,7 @@ bool Blackboard::SetBool(BlackboardKey key, bool value)
     if (!entry) {
         return false;
     }
-    const bool changed = entry->b != value;
-    entry->b = value;
-    RecordWrite(*entry, changed);
+    RecordWrite(*entry, AssignChanged(entry->b, value));
     return true;
 }
 
@@ -134,9 +157,7 @@ bool Blackboard::SetInt(BlackboardKey key, int value)
     if (!entry) {
         return false;
     }
-    const bool changed = entry->i != value;
-    entry->i = value;
-    RecordWrite(*entry, changed);
+    RecordWrite(*entry, AssignChanged(entry->i, value));
     return true;
 }
 
@@ -146,9 +167,7 @@ bool Blackboard::SetFloat(BlackboardKey key, float value)
     if (!entry) {
         return false;
     }
-    const bool changed = entry->f != value;
-    entry->f = value;
-    RecordWrite(*entry, changed);
+    RecordWrite(*entry, AssignChanged(entry->f, value));
     return true;
 }
 
@@ -170,9 +189,7 @@ bool Blackboard::SetEntity(BlackboardKey key, scene::EntityID value)
     if (!entry) {
         return false;
     }
-    const bool changed = entry->e != value;
-    entry->e = value;
-    RecordWrite(*entry, changed);
+    RecordWrite(*entry, AssignChanged(entry->e, value));
     return true;
 }
 
@@ -194,62 +211,32 @@ bool Blackboard::SetString(BlackboardKey key, std::string_view value)
 
 bool Blackboard::GetBool(BlackboardKey key, bool& out) const
 {
-    const Entry* entry = Peek(key, BlackboardType::Bool);
-    if (!entry) {
-        return false;
-    }
-    out = entry->b;
-    return true;
+    return ReadEntryValue(Peek(key, BlackboardType::Bool), &Entry::b, out);
 }
 
 bool Blackboard::GetInt(BlackboardKey key, int& out) const
 {
-    const Entry* entry = Peek(key, BlackboardType::Int);
-    if (!entry) {
-        return false;
-    }
-    out = entry->i;
-    return true;
+    return ReadEntryValue(Peek(key, BlackboardType::Int), &Entry::i, out);
 }
 
 bool Blackboard::GetFloat(BlackboardKey key, float& out) const
 {
-    const Entry* entry = Peek(key, BlackboardType::Float);
-    if (!entry) {
-        return false;
-    }
-    out = entry->f;
-    return true;
+    return ReadEntryValue(Peek(key, BlackboardType::Float), &Entry::f, out);
 }
 
 bool Blackboard::GetVector3(BlackboardKey key, math::Vector3& out) const
 {
-    const Entry* entry = Peek(key, BlackboardType::Vector3);
-    if (!entry) {
-        return false;
-    }
-    out = entry->v;
-    return true;
+    return ReadEntryValue(Peek(key, BlackboardType::Vector3), &Entry::v, out);
 }
 
 bool Blackboard::GetEntity(BlackboardKey key, scene::EntityID& out) const
 {
-    const Entry* entry = Peek(key, BlackboardType::Entity);
-    if (!entry) {
-        return false;
-    }
-    out = entry->e;
-    return true;
+    return ReadEntryValue(Peek(key, BlackboardType::Entity), &Entry::e, out);
 }
 
 bool Blackboard::GetString(BlackboardKey key, std::string& out) const
 {
-    const Entry* entry = Peek(key, BlackboardType::String);
-    if (!entry) {
-        return false;
-    }
-    out = entry->s;
-    return true;
+    return ReadEntryValue(Peek(key, BlackboardType::String), &Entry::s, out);
 }
 
 /// @name 書き込み履歴

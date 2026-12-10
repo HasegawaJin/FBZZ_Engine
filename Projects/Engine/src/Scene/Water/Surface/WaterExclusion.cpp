@@ -4,6 +4,7 @@
 /// @date    2026-10-09
 #include <Engine/Scene/Water/Surface/WaterExclusion.hpp>
 #include <Core/Util/Fnv1a.hpp>
+#include "WaterSignatureHash.hpp"
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterExclusionComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -19,6 +20,8 @@
 #include <utility>
 
 namespace fbzz::scene {
+
+using namespace water_signature;
 namespace {
 
 constexpr std::uint64_t kFnvOffset = ::fbzz::util::FBZZ_STABLE_HASH_BASIS;
@@ -32,46 +35,20 @@ struct ExclusionSource {
     bool valid = true;
 };
 
-void HashU32(std::uint64_t& hash, std::uint32_t value)
+std::uint64_t HashTransform(std::uint64_t hash, const Transform& transform)
 {
-    for (int i = 0; i < 4; ++i) {
-        hash ^= static_cast<std::uint8_t>(value >> (i * 8));
-        hash *= kFnvPrime;
-    }
+    hash = HashVector(hash, transform.worldPosition);
+    hash = HashFloat(hash, transform.worldRotation.x);
+    hash = HashFloat(hash, transform.worldRotation.y);
+    hash = HashFloat(hash, transform.worldRotation.z);
+    hash = HashFloat(hash, transform.worldRotation.w);
+    return HashVector(hash, transform.worldScale);
 }
 
-void HashU64(std::uint64_t& hash, std::uint64_t value)
+std::uint64_t HashEntity(std::uint64_t hash, EntityID entity)
 {
-    HashU32(hash, static_cast<std::uint32_t>(value));
-    HashU32(hash, static_cast<std::uint32_t>(value >> 32));
-}
-
-void HashFloat(std::uint64_t& hash, float value)
-{
-    HashU32(hash, std::bit_cast<std::uint32_t>(value));
-}
-
-void HashVector(std::uint64_t& hash, const math::Vector3& value)
-{
-    HashFloat(hash, value.x);
-    HashFloat(hash, value.y);
-    HashFloat(hash, value.z);
-}
-
-void HashTransform(std::uint64_t& hash, const Transform& transform)
-{
-    HashVector(hash, transform.worldPosition);
-    HashFloat(hash, transform.worldRotation.x);
-    HashFloat(hash, transform.worldRotation.y);
-    HashFloat(hash, transform.worldRotation.z);
-    HashFloat(hash, transform.worldRotation.w);
-    HashVector(hash, transform.worldScale);
-}
-
-void HashEntity(std::uint64_t& hash, EntityID entity)
-{
-    HashU32(hash, entity.index);
-    HashU32(hash, entity.generation);
+    hash = HashU32(hash, entity.index);
+    return HashU32(hash, entity.generation);
 }
 
 bool ValidTransform(const Transform& transform)
@@ -104,7 +81,7 @@ void ResolveSourceWaterOwners(Scene& scene, WaterExclusionComponent& component,
         if (!reference.IsAssigned()) {
             continue;
         }
-        HashU64(source.signature, reference.guid.size());
+        source.signature = HashU64(source.signature, reference.guid.size());
         GameObject* target = reference.Resolve(scene);
         if (!target) {
             continue;
@@ -123,16 +100,16 @@ void ResolveSourceWaterOwners(Scene& scene, WaterExclusionComponent& component,
             source.signature ^= character;
             source.signature *= kFnvPrime;
         }
-        HashEntity(source.signature, ownerID);
+        source.signature = HashEntity(source.signature, ownerID);
     }
 }
 
 std::uint64_t SnapshotSignature(const std::vector<const ExclusionSource*>& sources)
 {
     std::uint64_t signature = kFnvOffset;
-    HashU64(signature, sources.size());
+    signature = HashU64(signature, sources.size());
     for (const ExclusionSource* source : sources) {
-        HashU64(signature, source->signature);
+        signature = HashU64(signature, source->signature);
     }
     return signature == 0 ? 1 : signature;
 }
@@ -144,11 +121,11 @@ ExclusionSource BuildExclusionSource(const WaterExclusionComponent& component, c
     ExclusionSource source;
     source.excludeAll = component.excludeAll;
     source.signature = kFnvOffset;
-    HashEntity(source.signature, sourceID);
-    HashU32(source.signature, component.enabled ? 1u : 0u);
-    HashU32(source.signature, component.excludeAll ? 1u : 0u);
-    HashVector(source.signature, component.size);
-    HashTransform(source.signature, go.transform);
+    source.signature = HashEntity(source.signature, sourceID);
+    source.signature = HashU32(source.signature, component.enabled ? 1u : 0u);
+    source.signature = HashU32(source.signature, component.excludeAll ? 1u : 0u);
+    source.signature = HashVector(source.signature, component.size);
+    source.signature = HashTransform(source.signature, go.transform);
 
     source.valid = ValidTransform(go.transform) && ValidSize(component.size);
     if (source.valid) {

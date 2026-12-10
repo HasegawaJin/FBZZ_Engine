@@ -162,11 +162,14 @@ void GrowFlowBoundsWithSpawns(ParticleEmitter& emitter, const Transform& transfo
     }
 }
 
-/// @brief スポーンバッファを借りて CPU → GPU 転送する。
-void UploadGpuParticleSpawns(ParticleEmitter& emitter, const std::vector<GpuSpawnEntry>& spawns,
-    renderer::ResourceManager& resources)
+void StageGpuParticleSpawns(const GpuEmitterRequest& request, int particleCapacity, renderer::ResourceManager& resources)
 {
-    // 0 件でも 1 要素は借りる (t15 を空にしない)。
+    ParticleEmitter& emitter = request.emitter;
+    const auto spawns = CollectGpuParticleSpawns(emitter, request.transform, request.animator,
+        request.canEmit, request.deltaTime, particleCapacity);
+    GrowFlowBoundsWithSpawns(emitter, request.transform, spawns);
+    emitter.runtime.gpuSpawnCount = static_cast<uint32_t>(spawns.size());
+    // スポーンバッファを借りて CPU → GPU 転送する。0 件でも 1 要素は借りる (t15 を空にしない)。
     ParticleSimulationBuffers& buffers = resources.Lifetime().AcquireOwnedSystem<ParticleSimulationBuffers>();
     emitter.runtime.gpuSpawnBuffer = buffers.spawnBuffers.Acquire(
         resources, (std::max)(spawns.size(), size_t{ 1 }), static_cast<uint32_t>(sizeof(GpuSpawnEntry)));
@@ -179,30 +182,20 @@ void UploadGpuParticleSpawns(ParticleEmitter& emitter, const std::vector<GpuSpaw
     }
 }
 
-void StageGpuParticleSpawns(const GpuEmitterRequest& request, int particleCapacity, renderer::ResourceManager& resources)
+/// @brief カーブを 4 本の GPU 定数ベクトルへ詰める。有効キーより先は最終キーの時刻と値で埋める。
+void PackParticleSimulationCurve(const renderer::ParticleCurve& curve, math::Vector4& keys01, math::Vector4& keys23,
+    math::Vector4& keys45, math::Vector4& keys67)
 {
-    ParticleEmitter& emitter = request.emitter;
-    const auto spawns = CollectGpuParticleSpawns(emitter, request.transform, request.animator,
-        request.canEmit, request.deltaTime, particleCapacity);
-    GrowFlowBoundsWithSpawns(emitter, request.transform, spawns);
-    emitter.runtime.gpuSpawnCount = static_cast<uint32_t>(spawns.size());
-    UploadGpuParticleSpawns(emitter, spawns, resources);
-}
-
-/// @brief カーブを GPU 定数へ詰める。有効キーより先は最終キーの時刻と値で埋める。
-auto PackParticleSimulationCurve(const renderer::ParticleCurve& curve)
-{
+    math::Vector4* const packed[] = {&keys01, &keys23, &keys45, &keys67};
     constexpr size_t KEYS_PER_VECTOR = 2;
-    std::array<math::Vector4, renderer::kMaxParticleCurveKeys / KEYS_PER_VECTOR> packed;
     const size_t last = static_cast<size_t>(
         (std::max)(1u, (std::min)(curve.keyCount, renderer::kMaxParticleCurveKeys)) - 1u);
-    for (size_t group = 0; group < packed.size(); ++group) {
+    for (size_t group = 0; group < std::size(packed); ++group) {
         const size_t first = group * KEYS_PER_VECTOR;
         const auto& firstKey = curve.keys[(std::min)(first, last)];
         const auto& secondKey = curve.keys[(std::min)(first + 1u, last)];
-        packed[group] = {firstKey.time, firstKey.value, secondKey.time, secondKey.value};
+        *packed[group] = {firstKey.time, firstKey.value, secondKey.time, secondKey.value};
     }
-    return packed;
 }
 
 /// @brief フリップブックのフレーム範囲を CPU 経路・Inspector プレビューと同じ関数で丸めて詰める。
@@ -339,32 +332,20 @@ void FillCurveConstants(renderer::GpuParticleEmitterCB& constants, const Particl
         emitter.settings.useColorGradient ? 1.0f : 0.0f,
         emitter.runtime.material.flipbook.flipbookFrameBlending ? 1.0f : 0.0f
     };
-    const auto sizeKeys = PackParticleSimulationCurve(emitter.settings.sizeCurve);
-    constants.sizeCurveKeys01 = sizeKeys[0];
-    constants.sizeCurveKeys23 = sizeKeys[1];
-    constants.sizeCurveKeys45 = sizeKeys[2];
-    constants.sizeCurveKeys67 = sizeKeys[3];
-    const auto velocityKeys = PackParticleSimulationCurve(emitter.settings.velocityCurve);
-    constants.velocityCurveKeys01 = velocityKeys[0];
-    constants.velocityCurveKeys23 = velocityKeys[1];
-    constants.velocityCurveKeys45 = velocityKeys[2];
-    constants.velocityCurveKeys67 = velocityKeys[3];
+    PackParticleSimulationCurve(emitter.settings.sizeCurve, constants.sizeCurveKeys01, constants.sizeCurveKeys23,
+        constants.sizeCurveKeys45, constants.sizeCurveKeys67);
+    PackParticleSimulationCurve(emitter.settings.velocityCurve, constants.velocityCurveKeys01, constants.velocityCurveKeys23,
+        constants.velocityCurveKeys45, constants.velocityCurveKeys67);
     // over-lifetime モジュール (回転カーブ / drag カーブ / 周回・放射)
     constants.curveFlags2 = {
         emitter.settings.useRotationCurve ? 1.0f : 0.0f,
         emitter.settings.useDragCurve ? 1.0f : 0.0f,
         0.0f, 0.0f
     };
-    const auto rotationKeys = PackParticleSimulationCurve(emitter.settings.rotationCurve);
-    constants.rotationCurveKeys01 = rotationKeys[0];
-    constants.rotationCurveKeys23 = rotationKeys[1];
-    constants.rotationCurveKeys45 = rotationKeys[2];
-    constants.rotationCurveKeys67 = rotationKeys[3];
-    const auto dragKeys = PackParticleSimulationCurve(emitter.settings.dragCurve);
-    constants.dragCurveKeys01 = dragKeys[0];
-    constants.dragCurveKeys23 = dragKeys[1];
-    constants.dragCurveKeys45 = dragKeys[2];
-    constants.dragCurveKeys67 = dragKeys[3];
+    PackParticleSimulationCurve(emitter.settings.rotationCurve, constants.rotationCurveKeys01, constants.rotationCurveKeys23,
+        constants.rotationCurveKeys45, constants.rotationCurveKeys67);
+    PackParticleSimulationCurve(emitter.settings.dragCurve, constants.dragCurveKeys01, constants.dragCurveKeys23,
+        constants.dragCurveKeys45, constants.dragCurveKeys67);
     // 4 本のカーブの有効キー数と補間モード。GPU 側はこれを見て CPU と同じ区間を選ぶ。
     constants.curveKeyCounts = {
         CurveKeyCount(emitter.settings.sizeCurve), CurveKeyCount(emitter.settings.velocityCurve),

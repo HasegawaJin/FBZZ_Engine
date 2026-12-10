@@ -245,10 +245,7 @@ void AnimatorComponent::PlayLayerState(std::string_view layerName, std::string_v
 void AnimatorComponent::PlaySlot(std::string_view layerName,
                                  std::string_view sourcePath,
                                  std::string_view clipName,
-                                 float fadeIn,
-                                 float fadeOut,
-                                 float slotSpeed,
-                                 bool  slotLoop)
+                                 const AnimationSlotPlayOptions& options)
 {
     // レイヤーの「スロット」(状態機械とは別に、一時的に重ねて再生する単発のクリップ。攻撃の動作など) の再生を要求する。
     // フェード時間は負にならないよう 0 以上へ丸める。時間 (time) を 0 に戻し、stopping を解いて、最初から再生させる。
@@ -259,10 +256,10 @@ void AnimatorComponent::PlaySlot(std::string_view layerName,
     }
     l->slot.sourcePath      = std::string(sourcePath);
     l->slot.clipName        = std::string(clipName);
-    l->slot.fadeInDuration  = (std::max)(fadeIn, 0.0f);
-    l->slot.fadeOutDuration = (std::max)(fadeOut, 0.0f);
-    l->slot.speed           = slotSpeed;
-    l->slot.loop            = slotLoop;
+    l->slot.fadeInDuration  = (std::max)(options.fadeIn, 0.0f);
+    l->slot.fadeOutDuration = (std::max)(options.fadeOut, 0.0f);
+    l->slot.speed           = options.speed;
+    l->slot.loop            = options.loop;
     l->slot.time            = 0.0f;
     l->slot.stopping        = false;
     l->slot.active          = true;
@@ -298,6 +295,57 @@ float AnimatorComponent::GetBlendToNormalizedTime() const
     return NormalizedTimeForState(blendToState, blendToTime);
 }
 
+const asset::AnimationClip* AnimatorComponent::FindClipForState(const AnimationState& st) const
+{
+    // 状態が再生するクリップを探す。見つからなければ nullptr。
+    // 再生側と同じく、名前の完全一致 → 大文字小文字無視部分一致 → index で解決する。
+    const asset::AnimationClip* clip = nullptr;
+    if (!st.sourcePath.empty()) {
+        for (size_t i = 0; i < ClipCount(); ++i) {
+            if (i >= clipSourcePaths.size() ||
+                clipSourcePaths[i] != st.sourcePath) {
+                continue;
+            }
+            if (!clip) {
+                clip = &ClipAt(i);
+            }
+            if (!st.clipName.empty() && ClipAt(i).name == st.clipName) {
+                clip = &ClipAt(i);
+                break;
+            }
+        }
+    }
+    // 名前が完全一致するクリップを探す (クリップ単位の読み込み元が分からない場合)。
+    if (!clip && !st.clipName.empty()) {
+        for (const auto& c : Clips())
+            if (c.name == st.clipName) {
+                clip = &c;
+                break;
+            }
+    }
+    // それでも無ければ、大文字小文字を無視した部分一致で探す。FBX の書き出しでクリップ名に接頭辞が付くことがあるため。
+    if (!clip && !st.clipName.empty()) {
+        auto toLower = [](std::string value) {
+            for (char& ch : value) {
+                ch = static_cast<char>(
+                    std::tolower(static_cast<unsigned char>(ch)));
+            }
+            return value;
+        };
+        const std::string target = toLower(st.clipName);
+        for (const auto& c : Clips())
+            if (toLower(c.name).find(target) != std::string::npos) {
+                clip = &c;
+                break;
+            }
+    }
+    if (!clip && st.clipIndex >= 0 &&
+        st.clipIndex < static_cast<int>(ClipCount())) {
+        clip = &ClipAt(static_cast<size_t>(st.clipIndex));
+    }
+    return clip;
+}
+
 float AnimatorComponent::NormalizedTimeForState(const std::string& stateName, float time) const
 {
     // 状態名と経過時間から、クリップの長さに対する割合 (0〜1) を求める。クリップを持たない状態 (ブレンドツリーなど) は、ブレンドの長さに対する割合で代用する。
@@ -318,51 +366,7 @@ float AnimatorComponent::NormalizedTimeForState(const std::string& stateName, fl
             ? std::clamp(time / currentBlendDuration, 0.0f, 1.0f)
             : 0.0f;
     }
-    // 再生側と同じく、名前の完全一致 → 大文字小文字無視部分一致 → index で解決する。
-    const asset::AnimationClip* clip = nullptr;
-    if (!st->sourcePath.empty()) {
-        for (size_t i = 0; i < ClipCount(); ++i) {
-            if (i >= clipSourcePaths.size() ||
-                clipSourcePaths[i] != st->sourcePath) {
-                continue;
-            }
-            if (!clip) {
-                clip = &ClipAt(i);
-            }
-            if (!st->clipName.empty() && ClipAt(i).name == st->clipName) {
-                clip = &ClipAt(i);
-                break;
-            }
-        }
-    }
-    // 名前が完全一致するクリップを探す (クリップ単位の読み込み元が分からない場合)。
-    if (!clip && !st->clipName.empty()) {
-        for (const auto& c : Clips())
-            if (c.name == st->clipName) {
-                clip = &c;
-                break;
-            }
-    }
-    // それでも無ければ、大文字小文字を無視した部分一致で探す。FBX の書き出しでクリップ名に接頭辞が付くことがあるため。
-    if (!clip && !st->clipName.empty()) {
-        auto toLower = [](std::string value) {
-            for (char& ch : value) {
-                ch = static_cast<char>(
-                    std::tolower(static_cast<unsigned char>(ch)));
-            }
-            return value;
-        };
-        const std::string target = toLower(st->clipName);
-        for (const auto& c : Clips())
-            if (toLower(c.name).find(target) != std::string::npos) {
-                clip = &c;
-                break;
-            }
-    }
-    if (!clip && st->clipIndex >= 0 &&
-        st->clipIndex < static_cast<int>(ClipCount())) {
-        clip = &ClipAt(static_cast<size_t>(st->clipIndex));
-    }
+    const asset::AnimationClip* clip = FindClipForState(*st);
     if (!clip) {
         return 0.0f;
     }

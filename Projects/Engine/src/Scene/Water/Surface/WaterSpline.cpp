@@ -4,6 +4,7 @@
 /// @date    2026-10-07
 #include <Engine/Scene/Water/Surface/WaterSpline.hpp>
 #include <Core/Util/Fnv1a.hpp>
+#include "WaterSignatureHash.hpp"
 #include <Engine/Scene/Water/Surface/WaterSplineMesh.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
@@ -19,6 +20,8 @@
 
 namespace fbzz::scene {
 
+using namespace water_signature;
+
 /// @brief 水域ゾーンと同じ上限付きテッセレーションで湖の平面領域を切り抜く。
 bool SubtractLakeIslands(WaterSplineSnapshot& lake, std::span<const WaterSplineSnapshot> islands,
     const Transform& transform);
@@ -29,7 +32,6 @@ constexpr std::uint32_t MAXIMUM_SAMPLES_PER_SEGMENT = WATER_SPLINE_MAX_SAMPLES_P
 constexpr std::size_t MAXIMUM_CONTROL_POINTS = WATER_SPLINE_MAX_CONTROL_POINTS;
 constexpr std::size_t MAXIMUM_SNAPSHOT_VERTICES = WATER_SPLINE_MAX_VERTICES;
 constexpr std::uint64_t HASH_OFFSET = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
-constexpr std::uint64_t HASH_PRIME = ::fbzz::util::FNV1A_64_PRIME;
 constexpr std::size_t BVH_LEAF_TRIANGLE_COUNT = 8;
 
 struct Point2 {
@@ -55,31 +57,6 @@ bool SupportedTransform(const Transform& transform)
         && std::isfinite(rotationLength) && std::abs(rotationLength - 1.0) <= 0.001
         && math::IsFinite(up) && std::abs(up.x) <= 0.00001f && std::abs(up.z) <= 0.00001f
         && std::abs(std::abs(up.y) - 1.0f) <= 0.00001f;
-}
-
-std::uint64_t HashByte(std::uint64_t hash, std::uint8_t value)
-{
-    return (hash ^ value) * HASH_PRIME;
-}
-
-std::uint64_t HashU32(std::uint64_t hash, std::uint32_t value)
-{
-    for (unsigned shift = 0; shift < 32; shift += 8) {
-        hash = HashByte(hash, static_cast<std::uint8_t>(value >> shift));
-    }
-    return hash;
-}
-
-std::uint64_t HashFloat(std::uint64_t hash, float value)
-{
-    return HashU32(hash, std::bit_cast<std::uint32_t>(value));
-}
-
-std::uint64_t HashVector(std::uint64_t hash, const math::Vector3& value)
-{
-    hash = HashFloat(hash, value.x);
-    hash = HashFloat(hash, value.y);
-    return HashFloat(hash, value.z);
 }
 
 double Cross(const Point2& a, const Point2& b, const Point2& c)

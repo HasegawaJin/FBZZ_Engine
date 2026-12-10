@@ -36,8 +36,8 @@ CanvasRuntimeState BuildCanvasRuntimeState(const UICanvas& canvas,
 {
     CanvasRuntimeState state{};
 
-    // ワールド空間のキャンバス。
-    if (canvas.renderMode == UIRenderMode::WorldSpace) {
+    // ワールド空間と、指定カメラへ投影するスクリーン空間 (ScreenSpaceCamera) のキャンバス。
+    if (canvas.renderMode == UIRenderMode::WorldSpace || canvas.renderMode == UIRenderMode::ScreenSpaceCamera) {
         const float worldUnitsPerPixel = canvas.worldScale;
 
         math::Matrix4 pixelToLocal = math::Matrix4::Identity();
@@ -46,39 +46,25 @@ CanvasRuntimeState BuildCanvasRuntimeState(const UICanvas& canvas,
         pixelToLocal.m[0][3] = -canvas.canvasWidth  * 0.5f * worldUnitsPerPixel;
         pixelToLocal.m[1][3] =  canvas.canvasHeight * 0.5f * worldUnitsPerPixel;
 
-        // Canvas が子 GO に置かれることがあるので worldPosition を使う。
-        // faceCamera は向きだけカメラ姿勢で上書きする (位置は追従したまま正対する)。
-        const math::Quaternion canvasRotation =
-            canvas.faceCamera ? view.cameraWorldRot : canvasObject.transform.worldRotation;
-        const math::Matrix4 worldMatrix = math::Matrix4::TRS(
-            canvasObject.transform.worldPosition - canvasRotation * math::Vector3::FORWARD * canvas.surfaceOffset,
-            canvasRotation,
-            math::Vector3::ONE
-        );
-
-        state.canvasToClip = view.viewProjection * worldMatrix * pixelToLocal;
-        state.pipelineState = canvas.depthMode == UICanvasDepthMode::ALWAYS_ON_TOP ? context.pso : context.worldPso;
-        state.layer = renderer::RenderLayer::TRANSPARENT_LAYER;
-        return state;
-    }
-
-    // 指定カメラへ投影するスクリーン空間のキャンバス。
-    if (canvas.renderMode == UIRenderMode::ScreenSpaceCamera) {
-        // Canvas をカメラ前方 planeDistance に置いてカメラ向きで固定する。
-        // Overlay と同じスクリーン UI に深度テストを足す用途。マウス座標系は Overlay と同じ。
-        const float worldUnitsPerPixel = canvas.worldScale;
-
-        math::Matrix4 pixelToLocal = math::Matrix4::Identity();
-        pixelToLocal.m[0][0] =  worldUnitsPerPixel;
-        pixelToLocal.m[1][1] = -worldUnitsPerPixel;
-        pixelToLocal.m[0][3] = -canvas.canvasWidth  * 0.5f * worldUnitsPerPixel;
-        pixelToLocal.m[1][3] =  canvas.canvasHeight * 0.5f * worldUnitsPerPixel;
-
-        // カメラ前方ベクトル: worldRot * (0, 0, 1)
-        const math::Vector3 cameraForward = view.cameraWorldRot * math::Vector3{ 0.0f, 0.0f, 1.0f };
-        const math::Vector3 canvasWorldPosition = view.cameraWorldPos + cameraForward * (canvas.planeDistance - canvas.surfaceOffset);
-        const math::Matrix4 worldMatrix = math::Matrix4::TRS(
-            canvasWorldPosition, view.cameraWorldRot, math::Vector3::ONE);
+        math::Matrix4 worldMatrix;
+        if (canvas.renderMode == UIRenderMode::WorldSpace) {
+            // Canvas が子 GO に置かれることがあるので worldPosition を使う。
+            // faceCamera は向きだけカメラ姿勢で上書きする (位置は追従したまま正対する)。
+            const math::Quaternion canvasRotation =
+                canvas.faceCamera ? view.cameraWorldRot : canvasObject.transform.worldRotation;
+            worldMatrix = math::Matrix4::TRS(
+                canvasObject.transform.worldPosition - canvasRotation * math::Vector3::FORWARD * canvas.surfaceOffset,
+                canvasRotation,
+                math::Vector3::ONE
+            );
+        } else {
+            // Canvas をカメラ前方 planeDistance に置いてカメラ向きで固定する。
+            // Overlay と同じスクリーン UI に深度テストを足す用途。マウス座標系は Overlay と同じ。
+            // カメラ前方ベクトル: worldRot * (0, 0, 1)
+            const math::Vector3 cameraForward = view.cameraWorldRot * math::Vector3{ 0.0f, 0.0f, 1.0f };
+            const math::Vector3 canvasWorldPosition = view.cameraWorldPos + cameraForward * (canvas.planeDistance - canvas.surfaceOffset);
+            worldMatrix = math::Matrix4::TRS(canvasWorldPosition, view.cameraWorldRot, math::Vector3::ONE);
+        }
 
         state.canvasToClip = view.viewProjection * worldMatrix * pixelToLocal;
         // 深度テストあり (3D オブジェクトに遮蔽可)

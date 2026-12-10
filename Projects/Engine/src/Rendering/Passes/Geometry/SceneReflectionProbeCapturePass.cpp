@@ -184,18 +184,25 @@ private:
     RenderViewInputs& m_context; ///< 撮影するビューの文脈。撮影用の b8 を載せ、破棄時に外す。
 };
 
+/// @brief 空の大気パラメーター (SkyRenderer / 環境の空に共通) を撮影用の定数へ写す。
+template <typename Sky>
+void FillCaptureAtmosphere(renderer::AtmosphereCB& atmosphere, const Sky& sky)
+{
+    atmosphere.rayleighScattering[0] = sky.rayleighScattering.x;
+    atmosphere.rayleighScattering[1] = sky.rayleighScattering.y;
+    atmosphere.rayleighScattering[2] = sky.rayleighScattering.z;
+    atmosphere.mieScattering = sky.mieScattering;
+    atmosphere.planetRadius = sky.planetRadius;
+    atmosphere.atmosphereRadius = sky.atmosphereRadius;
+    atmosphere.sunIntensity = sky.skyScatterIntensity;
+    atmosphere.mieG = sky.mieG;
+}
+
 renderer::AtmosphereCB ExtractCaptureAtmosphere(const renderer::RenderInputs& scene)
 {
     renderer::AtmosphereCB atmosphere;
     if (const auto& sky = scene.View().environment.sky) {
-        atmosphere.rayleighScattering[0] = sky->rayleighScattering.x;
-        atmosphere.rayleighScattering[1] = sky->rayleighScattering.y;
-        atmosphere.rayleighScattering[2] = sky->rayleighScattering.z;
-        atmosphere.mieScattering = sky->mieScattering;
-        atmosphere.planetRadius = sky->planetRadius;
-        atmosphere.atmosphereRadius = sky->atmosphereRadius;
-        atmosphere.sunIntensity = sky->skyScatterIntensity;
-        atmosphere.mieG = sky->mieG;
+        FillCaptureAtmosphere(atmosphere, *sky);
     }
     return atmosphere;
 }
@@ -228,14 +235,7 @@ bool CaptureAndBake(const RenderViewInputs& ctx, GameObject& owner, ReflectionPr
     }
 
     renderer::AtmosphereCB atmosphere{};
-    atmosphere.rayleighScattering[0] = sky->rayleighScattering.x;
-    atmosphere.rayleighScattering[1] = sky->rayleighScattering.y;
-    atmosphere.rayleighScattering[2] = sky->rayleighScattering.z;
-    atmosphere.mieScattering = sky->mieScattering;
-    atmosphere.planetRadius = sky->planetRadius;
-    atmosphere.atmosphereRadius = sky->atmosphereRadius;
-    atmosphere.sunIntensity = sky->skyScatterIntensity;
-    atmosphere.mieG = sky->mieG;
+    FillCaptureAtmosphere(atmosphere, *sky);
     renderer::RenderReflectionProbeInput input;
     input.position = owner.transform.worldPosition;
     input.sourceIndex = owner.GetID().index;

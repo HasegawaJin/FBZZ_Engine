@@ -192,80 +192,58 @@ bool TryGetPrimitiveColliderBounds(GameObject& go, physics::AABB& outBounds)
 
 void SyncColliderShape(ColliderComponent&, const math::Vector3&) {}
 
+/// @brief 既存の Collider が同じ種類ならそれを返し、違えば引数から作り直して返す。
+/// @param[in,out] col  Collider を所有するコンポーネント
+/// @param[in]     type Shape に対応する Collider の種類
+/// @param[in]     args Shape の生成に使う寸法
+/// @return col.collider が指す Shape
+template <typename Shape, typename... Args>
+Shape& EnsureShape(ColliderComponent& col, physics::ColliderType type, const Args&... args)
+{
+    if (!col.collider || col.collider->GetType() != type) {
+        col.collider = std::make_unique<Shape>(args...);
+    }
+    return static_cast<Shape&>(*col.collider);
+}
+
 void SyncColliderShape(AabbColliderComponent& col, const math::Vector3& worldScale)
 {
     const math::Vector3 half = MakePrimitiveShape(col, worldScale).m_halfExtents;
-    auto* shape = col.collider && col.collider->GetType() == physics::ColliderType::AABB
-        ? static_cast<physics::AABBCollider*>(col.collider.get())
-        : nullptr;
-    if (!shape) {
-        col.collider = std::make_unique<physics::AABBCollider>(half);
-        shape = static_cast<physics::AABBCollider*>(col.collider.get());
-    }
-    shape->m_halfExtents = half;
+    EnsureShape<physics::AABBCollider>(col, physics::ColliderType::AABB, half).m_halfExtents = half;
 }
 
 void SyncColliderShape(BoxColliderComponent& col, const math::Vector3& worldScale)
 {
     const math::Vector3 half = MakePrimitiveShape(col, worldScale).m_halfExtents;
-    auto* shape = col.collider && col.collider->GetType() == physics::ColliderType::OBB
-        ? static_cast<physics::OBBCollider*>(col.collider.get())
-        : nullptr;
-    if (!shape) {
-        col.collider = std::make_unique<physics::OBBCollider>(half);
-        shape = static_cast<physics::OBBCollider*>(col.collider.get());
-    }
-    shape->m_halfExtents = half;
+    EnsureShape<physics::OBBCollider>(col, physics::ColliderType::OBB, half).m_halfExtents = half;
 }
 
 void SyncColliderShape(SphereColliderComponent& col, const math::Vector3& worldScale)
 {
     // 球は半径 1 つしか持てない。非一様スケールでは最大軸に合わせて包む。
     const float radius = MakePrimitiveShape(col, worldScale).m_radius;
-    auto* shape = col.collider && col.collider->GetType() == physics::ColliderType::SPHERE
-        ? static_cast<physics::SphereCollider*>(col.collider.get())
-        : nullptr;
-    if (!shape) {
-        col.collider = std::make_unique<physics::SphereCollider>(radius);
-        shape = static_cast<physics::SphereCollider*>(col.collider.get());
-    }
-    shape->m_radius = radius;
+    EnsureShape<physics::SphereCollider>(col, physics::ColliderType::SPHERE, radius).m_radius = radius;
+}
+
+/// @brief Y 軸のカプセル / 円柱の半径と半長を反映する。
+/// @note 半径は水平 2 軸の大きい方、円柱部の半長は Y。
+template <typename Shape, typename Component>
+void SyncYAxisShape(Component& col, physics::ColliderType type, const math::Vector3& worldScale)
+{
+    const auto scaled = MakePrimitiveShape(col, worldScale);
+    Shape& shape = EnsureShape<Shape>(col, type, scaled.m_radius, scaled.m_halfHeight);
+    shape.m_radius = scaled.m_radius;
+    shape.m_halfHeight = scaled.m_halfHeight;
 }
 
 void SyncColliderShape(CapsuleColliderComponent& col, const math::Vector3& worldScale)
 {
-    // Y 軸カプセル。半径は水平 2 軸の大きい方、円柱半長は Y。
-    const auto scaled = MakePrimitiveShape(col, worldScale);
-    const float radius = scaled.m_radius;
-    const float halfHeight = scaled.m_halfHeight;
-
-    auto* shape = col.collider && col.collider->GetType() == physics::ColliderType::CAPSULE
-        ? static_cast<physics::CapsuleCollider*>(col.collider.get())
-        : nullptr;
-    if (!shape) {
-        col.collider = std::make_unique<physics::CapsuleCollider>(radius, halfHeight);
-        shape = static_cast<physics::CapsuleCollider*>(col.collider.get());
-    }
-    shape->m_radius = radius;
-    shape->m_halfHeight = halfHeight;
+    SyncYAxisShape<physics::CapsuleCollider>(col, physics::ColliderType::CAPSULE, worldScale);
 }
 
 void SyncColliderShape(CylinderColliderComponent& col, const math::Vector3& worldScale)
 {
-    // Y 軸円柱。半径は水平 2 軸の大きい方、半長は Y。
-    const auto scaled = MakePrimitiveShape(col, worldScale);
-    const float radius = scaled.m_radius;
-    const float halfHeight = scaled.m_halfHeight;
-
-    auto* shape = col.collider && col.collider->GetType() == physics::ColliderType::CYLINDER
-        ? static_cast<physics::CylinderCollider*>(col.collider.get())
-        : nullptr;
-    if (!shape) {
-        col.collider = std::make_unique<physics::CylinderCollider>(radius, halfHeight);
-        shape = static_cast<physics::CylinderCollider*>(col.collider.get());
-    }
-    shape->m_radius = radius;
-    shape->m_halfHeight = halfHeight;
+    SyncYAxisShape<physics::CylinderCollider>(col, physics::ColliderType::CYLINDER, worldScale);
 }
 
 void SyncMeshCollider(GameObject& go, MeshColliderComponent& col)

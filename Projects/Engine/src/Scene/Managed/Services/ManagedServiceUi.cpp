@@ -2,6 +2,7 @@
 /// @brief   UI コンポーネントとポインター操作のサービス経路。
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
+#include "ManagedProxyTable.hpp"
 #include "ManagedServiceRoutes.hpp"
 #include "ManagedServiceSelectors.hpp"
 #include "../Objects/ManagedObjectControls.hpp"
@@ -193,53 +194,12 @@ bool IsAnyWidgetPendingRemoval(GameObject& target, std::initializer_list<Managed
     });
 }
 
-/// UI サービス 1 回分の実行文脈。表の各項目が使う入出力と Proxy を束ねる。
-struct UiCall {
-    ScriptUIProxy proxy;
-    GameObject& target;
-    const ManagedServiceArguments& arguments;
-    ManagedServiceResult& output;
+/// UI サービス 1 回分の実行文脈と、表の項目の型。
+using UiCall = ProxyCall<ScriptUIProxy>;
+using UiArgs = ProxyArgs;
+using UiEntry = ProxyEntry<UISelector, UiCall>;
 
-    GameObject* Self() const { return &target; }
-    const std::string& Text(std::size_t index) const { return arguments.text[index]; }
-    float Value(std::size_t index) const { return arguments.values[index]; }
-    int64_t Integer() const { return arguments.integer; }
-    math::Vector2 Vec2() const { return math::Vector2{arguments.values[0], arguments.values[1]}; }
-    math::Vector4 Vec4() const { return math::Vector4{arguments.values[0], arguments.values[1], arguments.values[2], arguments.values[3]}; }
-    void OutFloat(float value) { output.values = {value}; }
-    template<class T>
-    void OutInt(T value) { output.integer = static_cast<int64_t>(value); }
-    template<class T>
-    void OutText(T&& value) { output.text.emplace_back(std::forward<T>(value)); }
-    template<class Vec>
-    void OutVec(const Vec& value)
-    {
-        output.values.clear();
-        output.values.push_back(value.x);
-        output.values.push_back(value.y);
-        if constexpr (requires { value.z; }) {
-            output.values.push_back(value.z);
-        }
-        if constexpr (requires { value.w; }) {
-            output.values.push_back(value.w);
-        }
-    }
-};
-
-/// 整数引数の検証方式。PLAIN は整数 0 を要求し、INT は int に収まる値、BOOL は 0 か 1 を受ける。
-enum class UiArgs : uint8_t { PLAIN, INT, BOOL };
-
-/// selector ごとの引数の形と処理。flags は読み取りなら 1、書き込みなら 0 (INT / BOOL は常に 0)。
-struct UiEntry {
-    UISelector selector;
-    UiArgs args;
-    uint32_t flags;
-    uint8_t floatCount;
-    uint8_t stringCount;
-    void (*run)(UiCall&);
-};
-
-/// 引数の形が合うだけで実行できる selector の表。形の検証と実行は RunUiEntry が行う。
+/// 引数の形が合うだけで実行できる selector の表。形の検証と実行は RunProxyEntry が行う。
 constexpr UiEntry kUiEntries[] = {
     // Button・Image・Text・ポインターの状態を 1 つの整数で返す問い合わせ。
     {UISelector::WAS_CLICKED, UiArgs::PLAIN, 1u, 0, 0, [](UiCall& c) { c.OutInt(c.proxy.WasClicked()); }},
@@ -344,19 +304,6 @@ constexpr UiEntry kUiEntries[] = {
     {UISelector::GET_CANVAS_SURFACE_OFFSET, UiArgs::PLAIN, 1u, 0, 0, [](UiCall& c) { c.OutFloat(c.target.GetComponent<UICanvas>()->surfaceOffset); }},
 };
 
-/// 表の 1 項目について、整数引数の検証方式に合わせて引数の形を確かめてから実行する。
-ManagedBridgeStatus RunUiEntry(const UiEntry& entry, UiCall& call, const ManagedBridgeRequest& request)
-{
-    const auto action = [&] { entry.run(call); };
-    if (entry.args == UiArgs::INT) {
-        return RunWithIntArgument(request, call.arguments, entry.floatCount, entry.stringCount, action);
-    }
-    if (entry.args == UiArgs::BOOL) {
-        return RunWithBoolArgument(request, call.arguments, entry.floatCount, entry.stringCount, action);
-    }
-    return RunWithArguments(request, call.arguments, entry.flags, entry.floatCount, entry.stringCount, action);
-}
-
 /// Canvas の表面オフセットを設定する。形が合い、値が有限で -1 から 1 のときだけ書き込む。
 ManagedBridgeStatus RunSetCanvasSurfaceOffset(UiCall& call, const ManagedBridgeRequest& request)
 {
@@ -383,15 +330,10 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         return ManagedBridgeStatus::NOT_FOUND;
     }
     UiCall call{ScriptProxyFor<ScriptUIProxy>(view), target, arguments, output};
-    for (const UiEntry& entry : kUiEntries) {
-        if (entry.selector == selector) {
-            return RunUiEntry(entry, call, request);
-        }
-    }
     if (selector == UISelector::SET_CANVAS_SURFACE_OFFSET) {
         return RunSetCanvasSurfaceOffset(call, request);
     }
-    return ManagedBridgeStatus::UNSUPPORTED;
+    return RunProxyEntry(kUiEntries, call, request);
 }
 
 /// @brief UI の selector が操作する widget の Component (または所属する UICanvas) が削除予約中かどうかを返す。

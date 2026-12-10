@@ -216,14 +216,15 @@ OpResult ExecPlaySlot(OpContext& context, const OpArgs& args)
     if (sourcePath.empty() && clipName.empty()) {
         return OpResult::Err("BAD_ARG", "sourcePath or clipName is required.");
     }
-    const float fadeIn    = ArgFloat(args, "fadeIn").value_or(0.15f);
-    const float fadeOut   = ArgFloat(args, "fadeOut").value_or(0.15f);
-    const float slotSpeed = ArgFloat(args, "speed").value_or(1.0f);
-    const bool  slotLoop  = ArgBool(args, "loop").value_or(false);
+    scene::AnimationSlotPlayOptions options;
+    options.fadeIn  = ArgFloat(args, "fadeIn").value_or(0.15f);
+    options.fadeOut = ArgFloat(args, "fadeOut").value_or(0.15f);
+    options.speed   = ArgFloat(args, "speed").value_or(1.0f);
+    options.loop    = ArgBool(args, "loop").value_or(false);
     return DeferredResult(MakeAnimatorEditCommand(context, target.instanceId,
         HistoryLabel(context, "Play Animator Slot"),
-        [layerName, sourcePath, clipName, fadeIn, fadeOut, slotSpeed, slotLoop](scene::AnimatorComponent& a) {
-            a.PlaySlot(layerName, sourcePath, clipName, fadeIn, fadeOut, slotSpeed, slotLoop);
+        [layerName, sourcePath, clipName, options](scene::AnimatorComponent& a) {
+            a.PlaySlot(layerName, sourcePath, clipName, options);
         }));
 }
 

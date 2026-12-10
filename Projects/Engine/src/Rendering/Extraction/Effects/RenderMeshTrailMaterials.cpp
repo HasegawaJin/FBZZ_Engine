@@ -81,11 +81,6 @@ void ReleaseOwnedBuffer(renderer::ResourceHandle<renderer::ConstantBufferTag>& h
 /// @brief 残像材質キャッシュの持ち主。Scene の解放は SceneReleaseNotifier の通知、リセットは ReleaseResources で返す。
 class TrailMaterialOwner final : public SceneScopedGpuOwner<TrailMaterialCache> {};
 
-TrailMaterialCache& AcquireTrailCache(Scene& scene, renderer::ResourceManager& resources)
-{
-    return resources.Lifetime().AcquireOwnedSystem<TrailMaterialOwner>().Acquire(scene.GetRenderSceneGeneration());
-}
-
 bool WarnTrailMaterialOnce(TrailMaterialCache& cache, const std::string& path)
 {
     return cache.m_warnedMaterials.insert(path).second;
@@ -201,7 +196,7 @@ const TrailMaterialBinding* ResolveTrailMaterialBinding(
 
 TrailMaterialCache& BeginMeshTrailMaterialPass(Scene& scene, renderer::ResourceManager& resources)
 {
-    auto& cache = AcquireTrailCache(scene, resources);
+    auto& cache = resources.Lifetime().AcquireOwnedSystem<TrailMaterialOwner>().Acquire(scene.GetRenderSceneGeneration());
     ++cache.m_passSerial;
     return cache;
 }

@@ -149,6 +149,14 @@ struct AnimatorStateMachineRuntime {
 };
 
 
+/// @brief スロット再生 (PlaySlot) のオプション。引数の数を抑えるため、再生のしかたをまとめる。
+struct AnimationSlotPlayOptions {
+    float fadeIn  = 0.15f; ///< フェードインの秒数 [s]。負なら 0 に丸める。
+    float fadeOut = 0.15f; ///< フェードアウトの秒数 [s]。負なら 0 に丸める。
+    float speed   = 1.0f; ///< 再生速度の倍率。
+    bool  loop    = false; ///< true ならクリップをループ再生する。
+};
+
 /// @brief レイヤーへ一時的に差し込むワンショット再生 (ステートマシンの外から差し込むスロット再生)。
 /// @note ステートマシンに専用ステートと復帰遷移を足さずに、スクリプトから1行で
 /// @note       差し込み・復帰を済ませるための機構。

@@ -5,6 +5,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 
+#include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Core/Scheduler/ISystem.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Reflection/References/Entity.hpp>
@@ -86,6 +87,8 @@ FBZZ_ENGINE_API void ResolveWaterWaves(WaterComponent& water, const asset::Mater
 
 /// @note water.materialPath の .mat を引く。未設定・読込失敗なら nullptr。
 [[nodiscard]] FBZZ_ENGINE_API const asset::MaterialAsset* LoadWaterMaterial(const WaterComponent& water);
+/// @note 材質パスの .mat のオーサリングの読み取り用スナップショットを引く。パスが空なら nullptr。
+[[nodiscard]] FBZZ_ENGINE_API asset::MaterialAsset::AuthoringSnapshotPtr LoadWaterMaterialSnapshot(const std::string& materialPath);
 
 /// @brief 物理の波と近景描画が使う最密区間の頂点間隔 [ワールド m]。
 /// @note 集中格子では nearCellSize と均一格子の間隔の小さい方を使い、カメラへ依存させない。

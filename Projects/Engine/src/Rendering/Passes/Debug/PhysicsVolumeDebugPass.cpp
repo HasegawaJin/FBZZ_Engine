@@ -44,11 +44,6 @@ math::Vector4 VolumeColor(physics::VolumeType type)
     return { 1.0f, 1.0f, 1.0f, 1.0f };
 }
 
-math::Vector4 WithAlpha(const math::Vector4& color, float alpha)
-{
-    return { color.x, color.y, color.z, color.w * alpha };
-}
-
 /// @brief ColliderVolume::Contains が正しく判定できる形状か。
 /// @note それ以外 (OBB / Mesh / 凸包 / HeightField) は Capsule として読まれ、範囲が壊れる。
 bool IsVolumeShapeSupported(physics::ColliderType type)
@@ -135,7 +130,7 @@ void DrawRemainingTime(renderer::DebugDraw& draw, const VolumeComponent& volume,
     }
     const math::Vector3 center = { (bounds.min.x + bounds.max.x) * 0.5f, bounds.max.y,
                                    (bounds.min.z + bounds.max.z) * 0.5f };
-    DrawDebugCircle(draw, center, math::Vector3::UP, ringRadius, WithAlpha(color, 0.3f));
+    DrawDebugCircle(draw, center, math::Vector3::UP, ringRadius, DebugColorWithAlpha(color, 0.3f));
     const float remaining = volume.duration > 0.0f
         ? std::clamp(1.0f - volume.elapsed / volume.duration, 0.0f, 1.0f) : 0.0f;
     if (remaining <= 0.0f) {
@@ -210,7 +205,7 @@ void DrawEffect(renderer::DebugDraw& draw, const VolumeComponent& volume, const 
     case physics::VolumeType::TimeDilation: {
         // 破線 = 等速 (1x)、実線 = この Volume の timeScale。内側なら遅く、外側なら速い。
         const float reference = horizontal * 0.4f;
-        DrawDebugCircle(draw, center, math::Vector3::UP, reference, WithAlpha(color, 0.5f), true);
+        DrawDebugCircle(draw, center, math::Vector3::UP, reference, DebugColorWithAlpha(color, 0.5f), true);
         DrawDebugCircle(draw, center, math::Vector3::UP, reference * std::clamp(volume.timeScale, 0.02f, 2.0f), color);
         break;
     }
@@ -257,7 +252,7 @@ void PhysicsVolumeDebugPass::Execute(renderer::PassResources&, const RenderViewI
         const bool expired = volume->duration >= 0.0f && volume->elapsed >= volume->duration;
         const bool active  = volume->enabled && !expired;
         const float alpha  = IsSelectedForDebug(*go, ctx) ? 1.0f : kUnselectedAlpha;
-        const math::Vector4 color = WithAlpha(active ? VolumeColor(volume->type) : kInactiveColor, alpha);
+        const math::Vector4 color = DebugColorWithAlpha(active ? VolumeColor(volume->type) : kInactiveColor, alpha);
 
         const TriggerShape shape = DrawTriggers(ctx, *go, color);
         if (!shape.found) {

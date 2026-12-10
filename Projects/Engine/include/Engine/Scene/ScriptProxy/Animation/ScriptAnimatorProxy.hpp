@@ -5,6 +5,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 
+#include <Engine/Scene/Components/Animation/AnimatorTypes.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <string>
@@ -163,18 +164,14 @@ struct ScriptAnimatorProxy {
     /// @param[in] layerName 割り込ませるレイヤー名。
     /// @param[in] sourcePath クリップを含むソースのパス。
     /// @param[in] clipName クリップ名。
-    /// @param[in] fadeIn フェードインの秒数 [s]。
-    /// @param[in] fadeOut フェードアウトの秒数 [s]。
-    /// @param[in] speed 再生速度の倍率。
-    /// @param[in] loop true ならループ再生する。
+    /// @param[in] options フェード・速度・ループの指定。
     /// @name スロットへのクリップ差し込み
     /// @note 指定レイヤーへクリップを割り込ませる。終端に達すると自動でフェードアウトする。
     /// @note 例: 移動を流したまま上半身レイヤーへ攻撃モーションを差し込む。
     /// @{
     FBZZ_ENGINE_API void  PlaySlot(std::string_view layerName, std::string_view sourcePath,
                    std::string_view clipName,
-                   float fadeIn = 0.15f, float fadeOut = 0.15f,
-                   float speed = 1.0f, bool loop = false) const;
+                   const AnimationSlotPlayOptions& options = {}) const;
     /// @brief レイヤーの Slot 再生を止める。
     /// @param[in] layerName レイヤー名。
     /// @param[in] fadeOut フェードアウトの秒数 [s]。負なら PlaySlot 時の値を使う。

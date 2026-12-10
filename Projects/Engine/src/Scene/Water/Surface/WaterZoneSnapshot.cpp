@@ -105,22 +105,12 @@ bool FloatRoundoffEquivalent(const Point2& a, const Point2& b)
         <= FloatRoundingRadius(a) + FloatRoundingRadius(b);
 }
 
-Bounds2 Bounds(const Triangle2& triangle)
+/// @brief 三角形・多角形など points を持つ図形の外接矩形を返す。
+template <typename Shape>
+Bounds2 Bounds(const Shape& shape)
 {
     Bounds2 bounds;
-    for (const Point2& point : triangle.points) {
-        bounds.minX = (std::min)(bounds.minX, point.x);
-        bounds.minZ = (std::min)(bounds.minZ, point.z);
-        bounds.maxX = (std::max)(bounds.maxX, point.x);
-        bounds.maxZ = (std::max)(bounds.maxZ, point.z);
-    }
-    return bounds;
-}
-
-Bounds2 Bounds(const Polygon2& polygon)
-{
-    Bounds2 bounds;
-    for (const Point2& point : polygon.points) {
+    for (const Point2& point : shape.points) {
         bounds.minX = (std::min)(bounds.minX, point.x);
         bounds.minZ = (std::min)(bounds.minZ, point.z);
         bounds.maxX = (std::max)(bounds.maxX, point.x);

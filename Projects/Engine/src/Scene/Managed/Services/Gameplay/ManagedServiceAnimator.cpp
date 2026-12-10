@@ -2,6 +2,7 @@
 /// @brief   Animator の要求を既存のスクリプト操作へ転送する。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
+#include "../ManagedProxyTable.hpp"
 #include "../ManagedServiceRoutes.hpp"
 #include "../ManagedServiceSelectors.hpp"
 
@@ -14,47 +15,12 @@ namespace fbzz::scene::managed_detail {
 
 namespace {
 
-/// Animator サービス 1 回分の実行文脈。表の各項目が使う入出力と Proxy を束ねる。
-struct AnimatorCall {
-    ScriptAnimatorProxy proxy;
-    GameObject& target;
-    const ManagedServiceArguments& arguments;
-    ManagedServiceResult& output;
+/// Animator サービス 1 回分の実行文脈と、表の項目の型。
+using AnimatorCall = ProxyCall<ScriptAnimatorProxy>;
+using AnimatorArgs = ProxyArgs;
+using AnimatorEntry = ProxyEntry<AnimatorSelector, AnimatorCall>;
 
-    const std::string& Text(std::size_t index) const { return arguments.text[index]; }
-    float Value(std::size_t index) const { return arguments.values[index]; }
-    int64_t Integer() const { return arguments.integer; }
-    void OutFloat(float value) { output.values = {value}; }
-    void OutInt(int64_t value) { output.integer = value; }
-    template<class T>
-    void OutText(T&& value) { output.text.emplace_back(std::forward<T>(value)); }
-    template<class Vec>
-    void OutVec(const Vec& value)
-    {
-        output.values.clear();
-        output.values.push_back(value.x);
-        output.values.push_back(value.y);
-        output.values.push_back(value.z);
-        if constexpr (requires { value.w; }) {
-            output.values.push_back(value.w);
-        }
-    }
-};
-
-/// 整数引数の検証方式。PLAIN は整数 0 を要求し、INT は int に収まる値、BOOL は 0 か 1 を受ける。
-enum class AnimatorArgs : uint8_t { PLAIN, INT, BOOL };
-
-/// selector ごとの引数の形と処理。flags は読み取りなら 1、書き込みなら 0 (INT / BOOL は常に 0)。
-struct AnimatorEntry {
-    AnimatorSelector selector;
-    AnimatorArgs args;
-    uint32_t flags;
-    uint8_t floatCount;
-    uint8_t stringCount;
-    void (*run)(AnimatorCall&);
-};
-
-/// 引数の形が合うだけで実行できる selector の表。形の検証と実行は RunAnimatorEntry が行う。
+/// 引数の形が合うだけで実行できる selector の表。形の検証と実行は RunProxyEntry が行う。
 constexpr AnimatorEntry kAnimatorEntries[] = {
     // パラメーター (Float・Int・Bool・Trigger) の書き込みと読み取り。
     {AnimatorSelector::SET_FLOAT, AnimatorArgs::PLAIN, 0u, 1, 1, [](AnimatorCall& c) { c.proxy.SetFloat(c.Text(0), c.Value(0)); }},
@@ -97,7 +63,7 @@ constexpr AnimatorEntry kAnimatorEntries[] = {
     {AnimatorSelector::SET_LAYER_MASK, AnimatorArgs::PLAIN, 0u, 0, 2, [](AnimatorCall& c) { c.proxy.SetLayerMask(c.Text(0), c.Text(1)); }},
     {AnimatorSelector::GET_LAYER_MASK, AnimatorArgs::PLAIN, 1u, 0, 1, [](AnimatorCall& c) { c.OutText(c.proxy.GetLayerMask(c.Text(0))); }},
     // スロットの再生・停止・状態の読み取り。
-    {AnimatorSelector::PLAY_SLOT, AnimatorArgs::BOOL, 0u, 3, 3, [](AnimatorCall& c) { c.proxy.PlaySlot(c.Text(0), c.Text(1), c.Text(2), c.Value(0), c.Value(1), c.Value(2), c.Integer() != 0); }},
+    {AnimatorSelector::PLAY_SLOT, AnimatorArgs::BOOL, 0u, 3, 3, [](AnimatorCall& c) { c.proxy.PlaySlot(c.Text(0), c.Text(1), c.Text(2), {c.Value(0), c.Value(1), c.Value(2), c.Integer() != 0}); }},
     {AnimatorSelector::STOP_SLOT, AnimatorArgs::PLAIN, 0u, 1, 1, [](AnimatorCall& c) { c.proxy.StopSlot(c.Text(0), c.Value(0)); }},
     {AnimatorSelector::IS_SLOT_PLAYING, AnimatorArgs::PLAIN, 1u, 0, 1, [](AnimatorCall& c) { c.OutInt(static_cast<int64_t>(c.proxy.IsSlotPlaying(c.Text(0)))); }},
     {AnimatorSelector::GET_SLOT_WEIGHT, AnimatorArgs::PLAIN, 1u, 0, 1, [](AnimatorCall& c) { c.OutFloat(c.proxy.GetSlotWeight(c.Text(0))); }},
@@ -114,19 +80,6 @@ constexpr AnimatorEntry kAnimatorEntries[] = {
     {AnimatorSelector::SET_ROOT_MOTION_ROTATION_SCALE, AnimatorArgs::PLAIN, 0u, 1, 0, [](AnimatorCall& c) { c.proxy.SetRootMotionRotationScale(c.Value(0)); }},
     {AnimatorSelector::SET_ROOT_MOTION_NODE_NAME, AnimatorArgs::PLAIN, 0u, 0, 1, [](AnimatorCall& c) { c.proxy.SetRootMotionNodeName(c.Text(0)); }},
 };
-
-/// 表の 1 項目について、整数引数の検証方式に合わせて引数の形を確かめてから実行する。
-ManagedBridgeStatus RunAnimatorEntry(const AnimatorEntry& entry, AnimatorCall& call, const ManagedBridgeRequest& request)
-{
-    const auto action = [&] { entry.run(call); };
-    if (entry.args == AnimatorArgs::INT) {
-        return RunWithIntArgument(request, call.arguments, entry.floatCount, entry.stringCount, action);
-    }
-    if (entry.args == AnimatorArgs::BOOL) {
-        return RunWithBoolArgument(request, call.arguments, entry.floatCount, entry.stringCount, action);
-    }
-    return RunWithArguments(request, call.arguments, entry.flags, entry.floatCount, entry.stringCount, action);
-}
 
 /// 範囲の確認が要る SetLocalTimeScale。形が合い、値が 0 から 8 のときだけ設定する。
 ManagedBridgeStatus RunSetLocalTimeScale(AnimatorCall& call, const ManagedBridgeRequest& request)
@@ -167,18 +120,13 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
     }
     AnimatorCall call{ScriptProxyFor<ScriptAnimatorProxy>(view), target, arguments, output};
     const auto selector = static_cast<AnimatorSelector>(request.index);
-    for (const AnimatorEntry& entry : kAnimatorEntries) {
-        if (entry.selector == selector) {
-            return RunAnimatorEntry(entry, call, request);
-        }
-    }
     if (selector == AnimatorSelector::SET_LOCAL_TIME_SCALE) {
         return RunSetLocalTimeScale(call, request);
     }
     if (selector == AnimatorSelector::SET_UPDATE_LOD) {
         return RunSetUpdateLod(call, request);
     }
-    return ManagedBridgeStatus::UNSUPPORTED;
+    return RunProxyEntry(kAnimatorEntries, call, request);
 }
 
 }

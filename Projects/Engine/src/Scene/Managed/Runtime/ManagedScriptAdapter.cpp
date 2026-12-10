@@ -467,42 +467,43 @@ void ManagedScriptAdapter::RecordFault()
     m_runtime.CancelOwned(*this);
 }
 
+namespace {
+
+/// @brief C# が積んだデバッグ描画の命令を、ギズモへ順に描く。深度テストは命令ごとに合わせ、最後に切る。
+/// @param[in] drawer 描画先のギズモ。
+/// @param[in] commands 描く命令。
+template<class Drawer>
+void DrawGizmoCommands(Drawer& drawer, const std::vector<ScriptDebugDrawCommand>& commands)
+{
+    for (const auto& command : commands) {
+        drawer.SetDepthTest(command.depthTest);
+        if (command.type == ScriptDebugDrawType::Line) {
+            drawer.DrawLine(command.a, command.b, command.color);
+        } else if (command.type == ScriptDebugDrawType::Sphere) {
+            drawer.DrawSphere(command.a, command.radius, command.color);
+        } else if (command.type == ScriptDebugDrawType::Box) {
+            drawer.DrawBox(command.a, command.halfExtents, command.color);
+        }
+    }
+    drawer.SetDepthTest(false);
+}
+
+} // namespace
+
 void ManagedScriptAdapter::OnDrawGizmos()
 {
     std::vector<ScriptDebugDrawCommand> commands;
-    if (!m_runtime.CaptureGizmos(*this, false, commands)) {
-        return;
+    if (m_runtime.CaptureGizmos(*this, false, commands)) {
+        DrawGizmoCommands(gizmo, commands);
     }
-    for (const auto& command : commands) {
-        gizmo.SetDepthTest(command.depthTest);
-        if (command.type == ScriptDebugDrawType::Line) {
-            gizmo.DrawLine(command.a, command.b, command.color);
-        } else if (command.type == ScriptDebugDrawType::Sphere) {
-            gizmo.DrawSphere(command.a, command.radius, command.color);
-        } else if (command.type == ScriptDebugDrawType::Box) {
-            gizmo.DrawBox(command.a, command.halfExtents, command.color);
-        }
-    }
-    gizmo.SetDepthTest(false);
 }
 
 void ManagedScriptAdapter::OnDrawGizmosSelected()
 {
     std::vector<ScriptDebugDrawCommand> commands;
-    if (!m_runtime.CaptureGizmos(*this, true, commands)) {
-        return;
+    if (m_runtime.CaptureGizmos(*this, true, commands)) {
+        DrawGizmoCommands(gizmo, commands);
     }
-    for (const auto& command : commands) {
-        gizmo.SetDepthTest(command.depthTest);
-        if (command.type == ScriptDebugDrawType::Line) {
-            gizmo.DrawLine(command.a, command.b, command.color);
-        } else if (command.type == ScriptDebugDrawType::Sphere) {
-            gizmo.DrawSphere(command.a, command.radius, command.color);
-        } else if (command.type == ScriptDebugDrawType::Box) {
-            gizmo.DrawBox(command.a, command.halfExtents, command.color);
-        }
-    }
-    gizmo.SetDepthTest(false);
 }
 
 void ManagedScriptAdapter::OnAwake()

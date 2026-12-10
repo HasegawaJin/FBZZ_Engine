@@ -458,6 +458,142 @@ OrderingHints BehaviorTreeSystem::GetOrder() const
         .Before<NavMeshPatrolSystem>();
 }
 
+namespace {
+
+/// @brief 実行中の行動木を中断し、巡回の要求と直近の結果を初期化する。
+/// @note 無効化・再読み込み・再起動・停止の前に呼ぶ。
+/// @param[in]     scene   対象の Scene
+/// @param[in]     world   物理ワールド
+/// @param[in]     actions アクション実行器
+/// @param[in]     eid     対象の個体
+/// @param[in,out] bt      中断する行動木コンポーネント
+void AbortEntityTree(Scene& scene, physics::World& world, SceneActionHandler& actions,
+                     EntityID eid, BehaviorTreeComponent& bt)
+{
+    bt.patrolRequested = false;
+    if (!bt.runtime) {
+        return;
+    }
+    ai::BTTickContext abortCtx;
+    abortCtx.scene = &scene;
+    abortCtx.world = &world;
+    abortCtx.self = eid;
+    abortCtx.actions = &actions;
+    ai::AbortBehaviorTree(*bt.runtime, bt.state, abortCtx);
+    bt.lastRootStatus = ai::BTStatus::Failure;
+    std::fill(bt.lastNodeStatus.begin(), bt.lastNodeStatus.end(), static_cast<std::uint8_t>(0));
+}
+
+/// @brief 評価の間隔を決める。全カメラから遠い個体は farTickRate まで頻度を落とす。
+/// @note カメラの位置は 1 フレームに 1 度だけ集める。
+/// @param[in]     scene            対象の Scene
+/// @param[in]     bt               行動木コンポーネント
+/// @param[in]     go               個体の GameObject
+/// @param[in,out] cameraPositions  カメラ位置の一時バッファー
+/// @param[in,out] collectedCameras このフレームで集め済みか
+/// @return 評価の間隔 (秒)
+float ResolveTickRate(Scene& scene, const BehaviorTreeComponent& bt, const GameObject& go,
+                      std::vector<math::Vector3>& cameraPositions, bool& collectedCameras)
+{
+    const float tickRate = bt.tickRate;
+    if (!(std::isfinite(bt.farTickDistance) && bt.farTickDistance > 0.0f
+          && std::isfinite(bt.farTickRate) && bt.farTickRate > tickRate)) {
+        return tickRate;
+    }
+    if (!collectedCameras) {
+        cameraPositions.clear();
+        for (EntityID cameraID : scene.GetEntities<CameraComponent>()) {
+            const auto* camera = scene.GetComponent<CameraComponent>(cameraID);
+            const auto* owner = scene.GetGameObject(cameraID);
+            if (camera && camera->enabled && owner && owner->activeInHierarchy()) {
+                cameraPositions.push_back(owner->transform.worldPosition);
+            }
+        }
+        collectedCameras = true;
+    }
+    const float farDistanceSquared = bt.farTickDistance * bt.farTickDistance;
+    const auto isFar = [&](const math::Vector3& cameraPosition) {
+        return (cameraPosition - go.transform.worldPosition).LengthSq() > farDistanceSquared;
+    };
+    if (!cameraPositions.empty() && std::all_of(cameraPositions.begin(), cameraPositions.end(), isFar)) {
+        return bt.farTickRate;
+    }
+    return tickRate;
+}
+
+/// @brief 木を (再) ロードして実行状態を初期化する。
+/// @param[in,out] bt       行動木コンポーネント
+/// @param[in]     eid      対象の個体 (RNG の種と評価位相の分散に使う)
+/// @param[in]     tickRate 評価の間隔 (秒)
+void ReloadTree(BehaviorTreeComponent& bt, EntityID eid, float tickRate)
+{
+    if (bt.reloadRequested) {
+        TreeCache().erase(bt.treePath);
+    }
+    bt.runtime         = AcquireTree(bt.treePath);
+    bt.loadedTreePath  = bt.treePath;
+    bt.initialized     = true;
+    bt.reloadRequested = false;
+    bt.tickCount       = 0;
+    bt.elapsedTime     = 0.0f;
+    bt.tickElapsed     = 0.0f;
+
+    if (!bt.runtime) {
+        bt.state.Clear();
+        bt.lastNodeStatus.clear();
+        return;
+    }
+    bt.state.Resize(bt.runtime->NodeCount());
+    bt.blackboard.Reset(bt.runtime->blackboard);
+    bt.evaluatedRevision = bt.blackboard.GetRevision();
+    bt.lastNodeStatus.assign(bt.runtime->NodeCount(), 0);
+
+    // 個体ごとに RNG の種を変える (同じ木でも選択がばらける)。
+    bt.state.rngState = 0x9E3779B9u ^ (eid.index * 2654435761u);
+
+    // 評価位相の分散。黄金比の小数部 (低食い違い列) を使う。
+    // index % N は連番スポーンで同じ剰余に落ち、同一フレームに集中するため。
+    const float phase = std::fmod(static_cast<float>(eid.index) * 0.6180339887f, 1.0f);
+    bt.tickTimer = tickRate * phase;
+}
+
+/// @brief 間引き中でも評価を起こす理由があるかを調べる。
+/// @note 要求・センサーの検知対象の変化・Blackboard の更新のいずれかで起こす。
+bool ShouldWake(Scene& scene, EntityID eid, const BehaviorTreeComponent& bt)
+{
+    bool sensorWake = false;
+    if (const auto* sensor = scene.GetComponent<NavMeshSensorComponent>(eid)) {
+        bool hadTarget = false;
+        EntityID previousTarget = EntityID::INVALID;
+        (void)bt.blackboard.GetBool(ai::bb::HasTarget, hadTarget);
+        (void)bt.blackboard.GetEntity(ai::bb::TargetEntity, previousTarget);
+        sensorWake = hadTarget != sensor->targetVisible
+            || (sensor->targetVisible && sensor->detectedTarget != previousTarget);
+    }
+    return bt.evaluationRequested || sensorWake
+        || bt.blackboard.GetRevision() != bt.evaluatedRevision;
+}
+
+/// @brief tickRate による間引きを行う。
+/// @return 今回は評価せず次のフレームへ送るなら true
+bool ThrottleTick(BehaviorTreeComponent& bt, float tickRate, float dt, bool wake)
+{
+    if (tickRate <= 0.0f) {
+        return false;
+    }
+    bt.tickTimer = (std::min)(bt.tickTimer, tickRate) - dt;
+    if (bt.tickTimer > 0.0f && !wake) {
+        return true;
+    }
+    // 起床後も通常の期限を維持し、期限超過分は 1 回だけ実行する。
+    if (bt.tickTimer <= 0.0f) {
+        bt.tickTimer = tickRate;
+    }
+    return false;
+}
+
+} // namespace
+
 void BehaviorTreeSystem::Update(SystemContext& ctx)
 {
     Scene& scene = ctx.scene;
@@ -470,83 +606,19 @@ void BehaviorTreeSystem::Update(SystemContext& ctx)
         if (!bt || !go) {
             continue;
         }
-        // 実行中の行動木を中断して、巡回の要求と直近の結果を初期化する。無効化・再読み込み・再起動・停止の前に呼ぶ。
-        const auto abort = [&] {
-            bt->patrolRequested = false;
-            if (!bt->runtime) {
-                return;
-            }
-            ai::BTTickContext abortCtx;
-            abortCtx.scene = &scene;
-            abortCtx.world = &ctx.world;
-            abortCtx.self = eid;
-            abortCtx.actions = &actions;
-            ai::AbortBehaviorTree(*bt->runtime, bt->state, abortCtx);
-            bt->lastRootStatus = ai::BTStatus::Failure;
-            std::fill(bt->lastNodeStatus.begin(), bt->lastNodeStatus.end(), static_cast<std::uint8_t>(0));
-        };
+        const auto abort = [&] { AbortEntityTree(scene, ctx.world, actions, eid, *bt); };
         if (!go->activeInHierarchy() || !bt->enabled) {
             abort();
             bt->tickElapsed = 0;
             continue;
         }
 
-        // 全カメラから遠い個体は、評価の頻度を落とす (farTickRate)。カメラの位置は 1 フレームに 1 度だけ集める。
-        float tickRate = bt->tickRate;
-        if (std::isfinite(bt->farTickDistance) && bt->farTickDistance > 0.0f
-            && std::isfinite(bt->farTickRate) && bt->farTickRate > tickRate) {
-            if (!collectedCameras) {
-                m_cameraPositions.clear();
-                for (EntityID cameraID : scene.GetEntities<CameraComponent>()) {
-                    const auto* camera = scene.GetComponent<CameraComponent>(cameraID);
-                    const auto* owner = scene.GetGameObject(cameraID);
-                    if (camera && camera->enabled && owner && owner->activeInHierarchy()) {
-                        m_cameraPositions.push_back(owner->transform.worldPosition);
-                    }
-                }
-                collectedCameras = true;
-            }
-            const float farDistanceSquared = bt->farTickDistance * bt->farTickDistance;
-            const auto isFar = [&](const math::Vector3& cameraPosition) {
-                return (cameraPosition - go->transform.worldPosition).LengthSq() > farDistanceSquared;
-            };
-            if (!m_cameraPositions.empty() && std::all_of(m_cameraPositions.begin(), m_cameraPositions.end(), isFar)) {
-                tickRate = bt->farTickRate;
-            }
-        }
+        const float tickRate = ResolveTickRate(scene, *bt, *go, m_cameraPositions, collectedCameras);
 
         // ロード / 再ロード
         if (!bt->initialized || bt->reloadRequested || bt->loadedTreePath != bt->treePath) {
             abort();
-            if (bt->reloadRequested) {
-                TreeCache().erase(bt->treePath);
-            }
-            bt->runtime         = AcquireTree(bt->treePath);
-            bt->loadedTreePath  = bt->treePath;
-            bt->initialized     = true;
-            bt->reloadRequested = false;
-            bt->tickCount       = 0;
-            bt->elapsedTime     = 0.0f;
-            bt->tickElapsed     = 0.0f;
-
-            if (bt->runtime) {
-                bt->state.Resize(bt->runtime->NodeCount());
-                bt->blackboard.Reset(bt->runtime->blackboard);
-                bt->evaluatedRevision = bt->blackboard.GetRevision();
-                bt->lastNodeStatus.assign(bt->runtime->NodeCount(), 0);
-
-                // 個体ごとに RNG の種を変える (同じ木でも選択がばらける)。
-                bt->state.rngState = 0x9E3779B9u ^ (eid.index * 2654435761u);
-
-                // 評価位相の分散
-                // 黄金比の小数部 (低食い違い列) を使う。index % N は連番スポーンで
-                // 同じ剰余に落ち、同一フレームに集中するため。
-                const float phase = std::fmod(static_cast<float>(eid.index) * 0.6180339887f, 1.0f);
-                bt->tickTimer = tickRate * phase;
-            } else {
-                bt->state.Clear();
-                bt->lastNodeStatus.clear();
-            }
+            ReloadTree(*bt, eid, tickRate);
         }
 
         if (!bt->runtime) {
@@ -566,33 +638,10 @@ void BehaviorTreeSystem::Update(SystemContext& ctx)
             bt->evaluationRequested = true;
         }
 
-        // tickRate による間引き
         bt->elapsedTime += ctx.dt;
         bt->tickElapsed += ctx.dt;
-        // 評価を間引く前に、評価を起こす理由を調べる。要求・センサーの検知対象の変化・Blackboard の更新があれば、間引き中でも評価する。
-        bool sensorWake = false;
-        if (const auto* sensor = scene.GetComponent<NavMeshSensorComponent>(eid)) {
-            bool hadTarget = false;
-            EntityID previousTarget = EntityID::INVALID;
-            (void)bt->blackboard.GetBool(ai::bb::HasTarget, hadTarget);
-            (void)bt->blackboard.GetEntity(ai::bb::TargetEntity, previousTarget);
-            sensorWake = hadTarget != sensor->targetVisible
-                || (sensor->targetVisible && sensor->detectedTarget != previousTarget);
-        }
-        const bool wake = bt->evaluationRequested || sensorWake
-            || bt->blackboard.GetRevision() != bt->evaluatedRevision;
-        if (tickRate > 0.0f) {
-            bt->tickTimer = (std::min)(bt->tickTimer, tickRate) - ctx.dt;
-            if (bt->tickTimer > 0.0f && !wake) {
-                continue;
-            }
-
-            // 実際に経過した時間を木へ渡す。1 フレーム分の dt を渡すと、
-            // tickRate 間隔で呼ばれる Wait/Cooldown の待ち時間が tickRate/dt 倍に伸びる。
-            // 起床後も通常の期限を維持し、期限超過分は 1 回だけ実行する。
-            if (bt->tickTimer <= 0.0f) {
-                bt->tickTimer = tickRate;
-            }
+        if (ThrottleTick(*bt, tickRate, ctx.dt, ShouldWake(scene, eid, *bt))) {
+            continue;
         }
 
         const float tickDt = bt->tickElapsed;

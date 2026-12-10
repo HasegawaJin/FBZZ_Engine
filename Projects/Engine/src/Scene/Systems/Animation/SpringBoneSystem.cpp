@@ -76,22 +76,6 @@ math::Quaternion FromToRotation(const math::Vector3& from, const math::Vector3& 
     return math::Quaternion{ axis.x, axis.y, axis.z, 1.0f + d }.Normalized();
 }
 
-int FindNode(const asset::Skeleton& skeleton, const std::string& boneName)
-{
-    if (boneName.empty()) {
-        return -1;
-    }
-    if (const auto exact = skeleton.nodeMap.find(boneName); exact != skeleton.nodeMap.end()) {
-        return exact->second;
-    }
-    for (std::size_t i = 0; i < skeleton.nodes.size(); ++i) {
-        if (bone_pose_detail::CanonicalBoneName(skeleton.nodes[i].name) == boneName) {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
-}
-
 void UploadBoneMatrices(AnimatorComponent& animator, renderer::ResourceManager& resources)
 {
     SkinningCB cb{};
@@ -129,7 +113,7 @@ void BuildChain(SpringBoneChain& chain,
     chain.nodes.clear();
     chain.builtSkeleton = &skeleton;
 
-    const int rootNode = FindNode(skeleton, chain.rootBoneName);
+    const int rootNode = bone_pose_detail::FindBoneNode(skeleton, chain.rootBoneName);
     if (rootNode < 0) {
         return;
     }
@@ -389,7 +373,7 @@ bool ResolveSpringCollider(Scene& scene,
     math::Quaternion baseRotation = go.transform.worldRotation;
     math::Vector3    baseScale    = go.transform.worldScale;
     if (!collider.boneName.empty()) {
-        const int node = FindNode(skeleton, collider.boneName);
+        const int node = bone_pose_detail::FindBoneNode(skeleton, collider.boneName);
         GameObject* bone = bone_pose_detail::BoneObject(scene, smr, node);
         if (!bone) {
             return false;

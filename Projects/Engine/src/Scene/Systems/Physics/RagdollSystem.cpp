@@ -50,15 +50,7 @@ int FindNode(const asset::Skeleton& skeleton, const std::string& boneName)
     if (boneName.empty()) {
         return skeleton.rootNodeIndex;
     }
-    if (const auto exact = skeleton.nodeMap.find(boneName); exact != skeleton.nodeMap.end()) {
-        return exact->second;
-    }
-    for (std::size_t i = 0; i < skeleton.nodes.size(); ++i) {
-        if (bone_pose_detail::CanonicalBoneName(skeleton.nodes[i].name) == boneName) {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
+    return bone_pose_detail::FindBoneNode(skeleton, boneName);
 }
 
 void UploadBoneMatrices(AnimatorComponent& animator, renderer::ResourceManager& resources)

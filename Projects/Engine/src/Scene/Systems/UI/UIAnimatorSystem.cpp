@@ -65,26 +65,6 @@ void AdvanceTween(float& elapsed, float duration, bool loop, float dt, bool& act
     }
 }
 
-/// @note 数値トゥイーンを 1 段進め、この瞬間の値を返す。active でなければ書かない。
-bool EvaluateFloatTween(UIFloatTween& tween, float dt, float& out)
-{
-    if (!tween.active) {
-        return false;
-    }
-    bool didWrap = false;
-    AdvanceTween(tween.elapsed, tween.duration, tween.loop, dt, tween.active, didWrap);
-    float t = (tween.duration > 0.0f)
-        ? std::clamp(tween.elapsed / tween.duration, 0.0f, 1.0f) : 1.0f;
-    t = ApplyEasing(t, tween.easing);
-    out = tween.from + (tween.to - tween.from) * t;
-    if (tween.loop && tween.pingPong && didWrap) {
-        std::swap(tween.from, tween.to);
-    }
-    return true;
-}
-
-void ProcessGO(GameObject& go, float dt);
-
 /// @brief トゥイーンを 1 段進め、イージング適用後の進行度 (0..1) を返す。
 template<class Tween>
 float AdvanceTweenProgress(Tween& tween, float dt, bool& didWrap)
@@ -102,6 +82,35 @@ void SwapOnPingPong(Tween& tween, bool didWrap)
         std::swap(tween.from, tween.to);
     }
 }
+
+/// @note 数値トゥイーンを 1 段進め、この瞬間の値を返す。active でなければ書かない。
+bool EvaluateFloatTween(UIFloatTween& tween, float dt, float& out)
+{
+    if (!tween.active) {
+        return false;
+    }
+    bool didWrap = false;
+    const float t = AdvanceTweenProgress(tween, dt, didWrap);
+    out = tween.from + (tween.to - tween.from) * t;
+    SwapOnPingPong(tween, didWrap);
+    return true;
+}
+
+/// @note 2 次元トゥイーンを 1 段進め、この瞬間の値を返す。active でなければ書かない。
+template<class Tween>
+bool EvaluateVec2Tween(Tween& tween, float dt, math::Vector2& out)
+{
+    if (!tween.active) {
+        return false;
+    }
+    bool didWrap = false;
+    const float t = AdvanceTweenProgress(tween, dt, didWrap);
+    out = LerpV2(tween.from, tween.to, t);
+    SwapOnPingPong(tween, didWrap);
+    return true;
+}
+
+void ProcessGO(GameObject& go, float dt);
 
 /// @brief 子 GameObject を順に処理する。
 void ProcessChildren(GameObject& go, float dt)
@@ -156,31 +165,21 @@ void StepColorTween(const GameObject& go, UIAnimator& anim, UIImage* image, UITe
 /// @brief 位置 Tween: UIImage の有無に依存しない。
 void StepPositionTween(GameObject& go, UIAnimator& anim, float dt)
 {
-    UIPositionTween& pt = anim.positionTween;
-    if (!pt.active) {
-        return;
+    math::Vector2 value;
+    if (EvaluateVec2Tween(anim.positionTween, dt, value)) {
+        go.transform.position.x = value.x;
+        go.transform.position.y = value.y;
     }
-    bool didWrap = false;
-    const float t = AdvanceTweenProgress(pt, dt, didWrap);
-    const math::Vector2 posVal = LerpV2(pt.from, pt.to, t);
-    go.transform.position.x = posVal.x;
-    go.transform.position.y = posVal.y;
-    SwapOnPingPong(pt, didWrap);
 }
 
 /// @brief スケール Tween。
 void StepScaleTween(GameObject& go, UIAnimator& anim, float dt)
 {
-    UIScaleTween& st = anim.scaleTween;
-    if (!st.active) {
-        return;
+    math::Vector2 value;
+    if (EvaluateVec2Tween(anim.scaleTween, dt, value)) {
+        go.transform.scale.x = value.x;
+        go.transform.scale.y = value.y;
     }
-    bool didWrap = false;
-    const float t = AdvanceTweenProgress(st, dt, didWrap);
-    const math::Vector2 scaleVal = LerpV2(st.from, st.to, t);
-    go.transform.scale.x = scaleVal.x;
-    go.transform.scale.y = scaleVal.y;
-    SwapOnPingPong(st, didWrap);
 }
 
 /// @brief 数値トゥイーン (回転・塗り潰し・マテリアル) を進める。

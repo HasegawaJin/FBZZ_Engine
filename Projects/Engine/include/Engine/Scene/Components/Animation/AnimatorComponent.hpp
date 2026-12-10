@@ -324,13 +324,14 @@ struct AnimatorComponent : TransientGpuState<AnimatorComponentGpuState> {
     /// @brief 指定レイヤーへワンショットのクリップを差し込む。既に再生中なら差し替える。
     /// @note 「上半身だけ攻撃を割り込ませて終わったら元に戻す」を1呼び出しで済ませるための API。
     /// @note weight は 0 から立ち上げない。差し替え時は現在の被せ量から続けるため保持する。
+    /// @param[in] layerName 差し込み先のレイヤー名。
+    /// @param[in] sourcePath クリップの参照パス。
+    /// @param[in] clipName クリップ名。
+    /// @param[in] options フェード・速度・ループの指定。
     FBZZ_ENGINE_API void PlaySlot(std::string_view layerName,
                                   std::string_view sourcePath,
                                   std::string_view clipName,
-                                  float fadeIn  = 0.15f,
-                                  float fadeOut = 0.15f,
-                                  float slotSpeed = 1.0f,
-                                  bool  slotLoop = false);
+                                  const AnimationSlotPlayOptions& options = {});
 
     /// @brief Slot をフェードアウトさせる。
     /// @param[in] fadeOut 負値なら登録済みの値を使う。
@@ -376,6 +377,11 @@ private:
     /// @brief 指定ステート名・再生秒数から正規化時間 0..1 を求める。
     /// @note GetNormalizedTime/GetBlendToNormalizedTime が現ステート・遷移先それぞれに使う。
     [[nodiscard]] float NormalizedTimeForState(const std::string& stateName, float time) const;
+
+    /// @brief ステートが再生するクリップを、再生側と同じ順 (参照パス+名前 → 名前一致 → 大文字小文字無視の部分一致 → index) で解決する。
+    /// @param[in] st 解決するステート。
+    /// @return 見つかったクリップ。無ければ nullptr。
+    [[nodiscard]] const asset::AnimationClip* FindClipForState(const AnimationState& st) const;
 };
 
 }
