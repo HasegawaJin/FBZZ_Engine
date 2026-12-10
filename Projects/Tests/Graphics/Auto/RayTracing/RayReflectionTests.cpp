@@ -671,7 +671,7 @@ struct Surface {
                 .shader = renderer::RayTracingShared(shared).reflectionShader, .lighting = lighting, .reconstruction = &reconstruction});
             renderer::PassBuilder builder;
             trace.Setup(builder, context);
-            renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), trace.Name(), &context.outsideGraphBlackboard);
+            renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), trace.Name(), context.outsideGraphBlackboard.get());
             context.passResources = &passResources;
             trace.Execute(passResources, context, outputs);
             context.passResources = nullptr;

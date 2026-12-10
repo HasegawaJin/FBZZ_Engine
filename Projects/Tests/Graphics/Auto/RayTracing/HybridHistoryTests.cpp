@@ -136,7 +136,7 @@ protected:
         context.experimentalFeaturesEnabled = true;
         context.frameStamp = frameStamp;
         context.width = context.height = 3;
-        context.rayReflectionPlanned = reflectionActive;
+        context.externalReflectionPlanned = reflectionActive;
         context.Res().Blackboard(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED) = reflectionActive;
         context.externalReflectionResolvePlanned = reflectionResolveActive;
         context.Res().Blackboard(fbzz::renderer::bbkey::SSR_CONTRIBUTION_SUBMITTED) = screenReflectionActive;
@@ -174,7 +174,7 @@ protected:
         using Usage = renderer::RenderResourceUsage;
         const std::vector<renderer::RenderResourceAccess> accesses{
             {"LDR", Usage::Read}, {"HDR", Usage::Read}, {"Velocity", Usage::Read}};
-        renderer::PassResources passResources(context.resourceRegistry, accesses, "TAA");
+        renderer::PassResources passResources(context.resourceRegistry, accesses, "TAA", context.outsideGraphBlackboard.get());
         context.passResources = &passResources;
         renderer::ExecuteTAAPass(context);
         context.passResources = nullptr;

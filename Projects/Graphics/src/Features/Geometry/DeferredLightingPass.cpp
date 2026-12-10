@@ -150,9 +150,9 @@ struct LightingReflectionState {
 LightingReflectionState ResolveLightingReflection(const RenderViewInputs& ctx, bool reflectionSource)
 {
     LightingReflectionState state;
-    const bool rayReflectionDispatched = !reflectionSource && ctx.rayReflectionPlanned
+    const bool rayReflectionDispatched = !reflectionSource && ctx.externalReflectionPlanned
         && ctx.Res().Blackboard(bbkey::RAY_REFLECTION_DISPATCHED);
-    state.rayRecorded = reflectionSource ? ctx.rayReflectionPlanned : rayReflectionDispatched;
+    state.rayRecorded = reflectionSource ? ctx.externalReflectionPlanned : rayReflectionDispatched;
     if (rayReflectionDispatched) {
         // 記録に成功したときは RayReflectionPass が結果を書いている。
         state.rayResult = ctx.Res().Blackboard(bbkey::RAY_REFLECTION_RESULT);

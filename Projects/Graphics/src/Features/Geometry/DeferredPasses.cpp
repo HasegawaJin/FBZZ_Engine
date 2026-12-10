@@ -145,12 +145,12 @@ void DeferredLightingPass::Setup(PassBuilder& builder, const RenderViewInputs& c
         builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
     DeclareScreenSpaceOcclusionReads(builder, ctx);
-    if (!m_reflectionSource && ctx.rayReflectionPlanned) {
+    if (!m_reflectionSource && ctx.externalReflectionPlanned) {
         builder.Read(resname::EXTERNAL_REFLECTION_RESULT, RenderResourceAccessPurpose::SHADER_READ)
                .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED)
                .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_RESULT);
     }
-    if (!m_reflectionSource && ctx.rayReflectionReconstructionPrepared) {
+    if (!m_reflectionSource && ctx.externalReflectionReconstructionPrepared) {
         builder.Read(resname::EXTERNAL_REFLECTION_RAW, RenderResourceAccessPurpose::SHADER_READ);
     }
     if (!m_reflectionSource && ctx.IsScreenFirstReflectionPlanned()) {

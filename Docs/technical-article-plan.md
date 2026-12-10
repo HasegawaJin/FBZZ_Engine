@@ -123,7 +123,7 @@ Deferred では、面の材質情報を GBuffer に保存して後段で照明�
 
 ### #12　FBZZEngineのHi-Zカリング！（FBZZGraphics・前提 #11）
 
-壁と、その奥に完全に隠れる静的メッシュを置く。Hi-Z は深度を粗い解像度までまとめた階層で、候補の投影範囲がすべて隠れているかを調べられる。`CullOccludedMeshes` と計算シェーダーを追い、遮蔽が確定した候補の間接描画引数 `instanceCount` が0になる箇所を読む。GPU が作った引数を描画に使えば、可視判定を CPU へ読み戻す往復を省ける。 [深度階層とパスの設計](design/occlusion-culling.md) · [呼び出し側](../Projects/Graphics/src/Features/Geometry/GeometryPassHelpers.cpp#L231) · [0 または 1 を書く箇所](../Assets/Shaders/Pipeline/MeshOcclusionCull.cs.hlsl#L45)
+壁と、その奥に完全に隠れる静的メッシュを置く。Hi-Z は深度を粗い解像度までまとめた階層で、候補の投影範囲がすべて隠れているかを調べられる。`CullOccludedMeshes` と計算シェーダーを追い、遮蔽が確定した候補の間接描画引数 `instanceCount` が0になる箇所を読む。GPU が作った引数を描画に使えば、可視判定を CPU へ読み戻す往復を省ける。 [深度階層とパスの設計](design/occlusion-culling.md) · [呼び出し側](../Projects/Graphics/src/Features/Pipeline/Geometry/GeometryPipeline.cpp#L108) · [CullOccludedMeshes の定義](../Projects/Graphics/src/Features/Geometry/ViewOcclusion.cpp#L322) · [0 または 1 を書く箇所](../Assets/Shaders/Pipeline/MeshOcclusionCull.cs.hlsl#L45)
 
 **記事の比較**では「壁で隠れる」と「視錐台からはみ出す」を別々に描く。後者では、高密度な静的メッシュを小さな三角形のまとまり（Meshlet）に分ける経路を読む。対象全体が見える場合と十分にはみ出す場合で経路が変わる。Bindless はシェーダーが番号で資源を参照する仕組みで、この例では頂点と Meshlet データの参照を担う。 [Meshlet の選択条件](../Projects/Graphics/src/Features/Pipeline/Geometry/MeshletDrawHelpers.cpp) · [GPU 駆動描画の比較条件](design/gpu-driven-geometry.md) · [Bindless の設計](design/bindless.md)
 

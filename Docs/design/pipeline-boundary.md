@@ -20,9 +20,11 @@
 `if (!IsForwardOnly) continue`、スキンドは無条件 Forward、と別々に書いている。
 **互いに補集合であることを保証する仕組みが無い。** 片方に条件を足すと、物が二重に描かれるか黙って消える。
 
+> 現在の置き場所: 判定は Graphics の `renderer::ResolveGeometryRoute` (`Projects/Graphics/include/Graphics/RHI/Geometry/GeometryRoute.hpp`) の 1 か所に集まった。Engine 側の `scene::ResolveGeometryRoute` (`Projects/Engine/src/Rendering/Passes/GeometryRoute.cpp`) が材質スロットから `GeometryMaterialInput` (ブレンド・GBuffer 相当のシェーダーか・拡張ローブ) を抽出して渡す。`IsForwardOnly` は削除済みで、下の `DeferredPasses.cpp` の行番号も導入前のもの。
+
 ### 1.2 判定の根拠が「パラメーターの有無」になっている
 
-`IsForwardOnly` (`GeometryPassHelpers.cpp:354`) が見ているのは clearcoat / sheen / anisotropy /
+旧 `IsForwardOnly` (導入前の `GeometryPassHelpers.cpp:354`。今は存在しない) が見ていたのは clearcoat / sheen / anisotropy /
 clothSheenColor の値と、`shaderPath` が空かどうか。ここから 2 つの取りこぼしが出る。
 
 - **`shader = ""` が Forward へ落ちる** — 空欄は Fallback (標準 PBR 相当) で描かれるので GBuffer に

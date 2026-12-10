@@ -1106,7 +1106,7 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
             occlusionCuller.Reset(camera);
         }
         const std::vector<renderer::RenderResourceAccess> accesses;
-        renderer::PassResources passResources(ctx.resourceRegistry, accesses, terrainPass.Name());
+        renderer::PassResources passResources(ctx.resourceRegistry, accesses, terrainPass.Name(), ctx.outsideGraphBlackboard.get());
         const auto begin = Clock::now();
         switch (pass) {
         case LandscapePass::VEGETATION:

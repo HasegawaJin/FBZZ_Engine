@@ -1001,12 +1001,12 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     BeginFrame();
     const auto prepare = [&]() { return renderer::PrepareRayReflectionView(context, view, shared, deferred); };
     ASSERT_TRUE(prepare());
-    EXPECT_TRUE(context.rayReflectionPlanned && renderer::RayTracingView(view).reflectionCovered);
+    EXPECT_TRUE(context.externalReflectionPlanned && renderer::RayTracingView(view).reflectionCovered);
     const auto originalTop = renderer::RayTracingView(view).reflection.gpu.topLevel;
     renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = false;
     renderer::EditRayMaterial(item.material).surface.issue = renderer::SurfaceMaterialIssue::TEXTURE_UNSUPPORTED;
     EXPECT_FALSE(prepare());
-    EXPECT_FALSE(context.rayReflectionPlanned || renderer::RayTracingView(view).reflectionCovered);
+    EXPECT_FALSE(context.externalReflectionPlanned || renderer::RayTracingView(view).reflectionCovered);
     renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = true;
     renderer::EditRayMaterial(item.material).surface.issue = renderer::SurfaceMaterialIssue::NONE;
     context.rayHitLightingSupported = false;

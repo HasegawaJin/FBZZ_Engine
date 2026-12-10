@@ -356,7 +356,7 @@ bool PrepareRayReflectionReconstruction(RenderViewInputs& context, RenderViewRes
     auto& state = rayView.reflection.reconstruction;
     auto& resources = context.resources;
     state.prepared = state.rawSucceeded = state.temporalSucceeded = false;
-    context.rayReflectionReconstructionPrepared = false;
+    context.externalReflectionReconstructionPrepared = false;
     const auto reject = [&]() { state.historyValid = false; return false; };
     if (!context.experimentalFeaturesEnabled || IsReconstructionPassDisabled(context)) {
         return reject();
@@ -414,7 +414,7 @@ bool PrepareRayReflectionReconstruction(RenderViewInputs& context, RenderViewRes
     state.cameraKey = std::move(cameraKey);
     FillReconstructionConstants(state, context, rayView.reflection, input, resources.Get(view.gbuffer) != nullptr);
     state.prepared = true;
-    context.rayReflectionReconstructionPrepared = true;
+    context.externalReflectionReconstructionPrepared = true;
     return true;
 }
 } // namespace fbzz::renderer

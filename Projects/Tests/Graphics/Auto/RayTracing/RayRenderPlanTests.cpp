@@ -200,9 +200,9 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                     for (const auto& name : view.pipeline.RegisteredPassNames()) {
                         EXPECT_NE(std::string(name).rfind("Ray", 0), 0u) << name;
                     }
-                    EXPECT_FALSE(context.rayReflectionPlanned);
+                    EXPECT_FALSE(context.externalReflectionPlanned);
                     EXPECT_FALSE(context.externalReflectionResolvePlanned);
-                    EXPECT_FALSE(context.rayPathViewActive);
+                    EXPECT_FALSE(context.dedicatedViewActive);
                 }
                 renderer::BuildViewPipeline(view.pipeline, context, view, shared, {}, WithRayTracing());
                 ASSERT_EQ(view.renderPlan.effectiveMode, expectedRay
@@ -217,7 +217,7 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                 if (gbufferDisabled) {
                     // RAW や保存領域が残っていても、停止した生成処理は新しい RT・SSR 結果や履歴を公開しない。
                     EXPECT_NE(resources.Get(renderer::RayTracingView(view).reflection.output), nullptr);
-                    EXPECT_FALSE(context.rayReflectionReconstructionPrepared);
+                    EXPECT_FALSE(context.externalReflectionReconstructionPrepared);
                     EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.historyValid);
                     EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.rawSucceeded);
                     EXPECT_EQ(renderer::RayTracingView(view).reflection.reconstruction.lastFrameStamp, previousReflectionFrame);
@@ -426,7 +426,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         renderer::PrepareAdvancedConstants(context, gameView, input);
         EXPECT_TRUE(renderer::PrepareRayReflectionView(context, gameView, shared,
             {renderer::OpaqueRenderPath::DEFERRED}));
-        EXPECT_TRUE(context.rayReflectionPlanned);
+        EXPECT_TRUE(context.externalReflectionPlanned);
         input.reflectionProbeSelected = false;
         renderer::PrepareAdvancedConstants(context, gameView, input, [](renderer::AdvancedGraphicsCB& data) {
             data.probeVolumes[0].intensity = 1;

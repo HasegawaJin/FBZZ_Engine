@@ -28,7 +28,7 @@ public:
 
     void BeginViewBuild(RenderViewInputs& context) override
     {
-        context.rayPathViewActive = false;
+        context.dedicatedViewActive = false;
         m_build = {};
     }
 
@@ -63,15 +63,15 @@ public:
         const auto& settings = context.settings;
 
         // レイ反射が縮退した場合も、Deferred 表面で使える SSR と IBL は残す。
-        context.rayReflectionPlanned = m_build.reflectionReady && plan.reflection.enabled;
+        context.externalReflectionPlanned = m_build.reflectionReady && plan.reflection.enabled;
         context.externalReflectionResolvePlanned = context.experimentalFeaturesEnabled
             && settings.modeRequest.mode == RenderMode::HYBRID && plan.rasterPlan.UsesDeferredLighting()
             && !settings.IsUnlit() && !settings.IsWireframe() && !IsRayDebugView(settings.viewMode);
-        if (!context.rayReflectionPlanned) {
+        if (!context.externalReflectionPlanned) {
             auto& rayView = RayTracingView(view);
             rayView.reflection.reconstruction.historyValid = false;
             rayView.reflection.reconstruction.prepared = false;
-            context.rayReflectionReconstructionPrepared = false;
+            context.externalReflectionReconstructionPrepared = false;
         }
     }
 
@@ -91,7 +91,7 @@ public:
     void AddAfterGBufferPasses(RenderPipeline& pipeline, RenderViewInputs& context, RenderViewResources& view,
         CommonRenderResources& shared) override
     {
-        if (context.rayReflectionPlanned) {
+        if (context.externalReflectionPlanned) {
             BuildRayReflectionPipeline(pipeline, view, shared, context);
         }
     }

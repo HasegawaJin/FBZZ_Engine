@@ -113,13 +113,13 @@ void CompositePass::Setup(PassBuilder& builder, const RenderViewInputs& context)
         builder.Read(resname::BLOOM);
     }
     // レイトレーシング経路のビューは、以降の水域・体積光・反射の読み込みを使わない。
-    if (context.rayPathViewActive) {
+    if (context.dedicatedViewActive) {
         return;
     }
 
     // 光学的な水の有無と、複数の水域で共有する合成 (共有水域合成) が使えるかを判定する。
     // 水域と体積光は、生成されるグラフ資源だけを読み取る。
-    const bool sceneHasOpticalWater = !context.rayPathViewActive && context.renderInputs
+    const bool sceneHasOpticalWater = !context.dedicatedViewActive && context.renderInputs
         && HasOpticalWaterMedium(*context.renderInputs);
     const bool sharedWaterOptics = sceneHasOpticalWater && context.waterMediumPlanned
         && context.waterInterfacePlanned && context.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
@@ -132,10 +132,10 @@ void CompositePass::Setup(PassBuilder& builder, const RenderViewInputs& context)
     if (ReadsVolumetricResult(context, sceneHasOpticalWater, sharedWaterOptics)) {
         builder.Read(resname::VOLUMETRIC_RESULT);
     }
-    if (context.rayReflectionPlanned) {
+    if (context.externalReflectionPlanned) {
         builder.Read(resname::EXTERNAL_REFLECTION_RESULT);
     }
-    if (context.rayReflectionReconstructionPrepared) {
+    if (context.externalReflectionReconstructionPrepared) {
         builder.Read(resname::EXTERNAL_REFLECTION_RAW);
     }
 }
@@ -225,7 +225,7 @@ void FillGradingConstants(PostProcCB& postData, const RenderViewInputs& ctx)
     // 被写界深度 (ピントの合う範囲以外をぼかす効果) の設定。レイトレーシング経路のビューでは使わない。
     postData.dofFocusDistance = pp.depthOfField.focusDistance;
     postData.dofFocusRange = pp.depthOfField.focusRange;
-    postData.dofBlurRadius = pp.depthOfField.enabled && !ctx.rayPathViewActive ? pp.depthOfField.blurRadius : 0.0f;
+    postData.dofBlurRadius = pp.depthOfField.enabled && !ctx.dedicatedViewActive ? pp.depthOfField.blurRadius : 0.0f;
     postData.dofAperture = pp.depthOfField.aperture;
     // 0 = 固定距離、1 = 画面中央、2 = 右寄り、3 = 左寄り。測距点の位置はシェーダーが決める。
     postData.dofAutoFocus = static_cast<float>(pp.depthOfField.autoFocus);
@@ -272,7 +272,7 @@ CompositeWaterState ResolveSharedWaterOptics(const RenderViewInputs& ctx)
     auto& resources = ctx.resources;
     const auto& h = ctx.handles;
     CompositeWaterState water;
-    water.sceneHasOpticalWater = !ctx.rayPathViewActive && ctx.renderInputs
+    water.sceneHasOpticalWater = !ctx.dedicatedViewActive && ctx.renderInputs
         && HasOpticalWaterMedium(*ctx.renderInputs);
     water.sharedWaterOptics = water.sceneHasOpticalWater && IsWaterMediumActive(ctx)
         && IsWaterInterfaceActive(ctx) && h.waterMediumTable.IsValid()
@@ -313,7 +313,7 @@ void FillWaterConstants(PostProcCB& postData, const RenderViewInputs& ctx, Compo
 {
     const auto& underwater = ctx.Environment().underwater;
     // 共有水域合成を使わない場面では、水中の設定をそのまま定数へ詰める。
-    if (!ctx.rayPathViewActive && !water.sceneHasOpticalWater) {
+    if (!ctx.dedicatedViewActive && !water.sceneHasOpticalWater) {
         FillUnderwaterConstants(postData, underwater);
     }
     if (water.sharedWaterOptics) {
@@ -328,7 +328,7 @@ void FillWaterConstants(PostProcCB& postData, const RenderViewInputs& ctx, Compo
     }
     // 共有水域の準備失敗は縮退させるが、従来の解決済み水中入力の当該フレームの光は保持する。
     // 共有水域の準備が失敗した場合も、従来の水中入力による光があれば使い続ける。
-    const bool legacyWaterOptics = !ctx.rayPathViewActive && !water.sceneHasOpticalWater
+    const bool legacyWaterOptics = !ctx.dedicatedViewActive && !water.sceneHasOpticalWater
         && UsesOpticalUnderwater(underwater);
     water.underwaterLightWritten = ctx.settings.IsVolumetricLightActive()
         && (water.sharedWaterOptics || legacyWaterOptics) && ctx.Res().Blackboard(bbkey::UNDERWATER_LIGHT_ACTIVE)
@@ -352,7 +352,7 @@ void BindCompositeBuffers(renderer::DrawCall& compositeDC, const RenderViewInput
     auto& resources = ctx.resources;
     const auto& h = ctx.handles;
     // ラスタのジオメトリパスを通らないビューでも、合成用のカメラと照明を設定する。
-    if (ctx.rayPathViewActive) {
+    if (ctx.dedicatedViewActive) {
         const auto frame = MakeCameraFrameCB(ctx.camera, 0.0f, 0.0f);
         resources.Update(h.frameCB, &frame, sizeof(frame));
         resources.Update(h.lightCB, &ctx.Lighting().lightData, sizeof(ctx.Lighting().lightData));
@@ -387,12 +387,12 @@ void BindCompositeBuffers(renderer::DrawCall& compositeDC, const RenderViewInput
     // フロクセル霧 (視錐台を 3D ブロックに分けて計算した霧) の定数と、積分済みテクスチャを結び付ける。
     if (h.froxelFogCB.IsValid()) {
         // Reference Path は FroxelFogPass を登録しないので、以前の Raster の有効 CB を明示的に無効化する。
-        if (ctx.rayPathViewActive) {
+        if (ctx.dedicatedViewActive) {
             const FroxelFogCB disabled{};
             resources.Update(h.froxelFogCB, &disabled, sizeof(disabled));
         }
         compositeDC.constantBuffers[cb::FROXEL_FOG] = h.froxelFogCB;
-        if (!ctx.rayPathViewActive && h.froxelIntegrated.IsValid()) {
+        if (!ctx.dedicatedViewActive && h.froxelIntegrated.IsValid()) {
             compositeDC.textures[srv::FROXEL_FOG] = h.froxelIntegrated;
         }
     }
@@ -413,7 +413,7 @@ void BindCompositeTextures(renderer::DrawCall& compositeDC, const RenderViewInpu
     // 条件は ExecuteMotionBlurPass の早期 return と同じにする。シェーダーが読めずパスが走らなかった
     // フレームに結果テクスチャを読むと、前のフレーム (または未初期化) の絵が出る。
     // モーションブラーが今フレーム実際に書いたかを判定する。
-    const bool motionBlurWritten = !ctx.rayPathViewActive && rs.motionBlur.enabled
+    const bool motionBlurWritten = !ctx.dedicatedViewActive && rs.motionBlur.enabled
         && h.motionBlurShader.IsValid() && h.motionBlurResult.IsValid();
     // 合成の元になる画像。モーションブラー結果があればそれ、なければ HDR の色。
     compositeDC.textures[srv::POST_COLOR] = motionBlurWritten
@@ -487,7 +487,7 @@ void ExecuteCompositePass(const RenderViewInputs& ctx, renderer::ResourceHandle<
 
     // シェーダーへ渡す定数 (PostProcCB) を組み立てる。
     PostProcCB postData{};
-    const bool rayReflectionDispatched = ctx.rayReflectionPlanned && ctx.Res().Blackboard(bbkey::RAY_REFLECTION_DISPATCHED);
+    const bool rayReflectionDispatched = ctx.externalReflectionPlanned && ctx.Res().Blackboard(bbkey::RAY_REFLECTION_DISPATCHED);
     const bool rayReflectionActive = rayReflectionDispatched && resources.Get(ctx.Res().Blackboard(bbkey::RAY_REFLECTION_RESULT));
     // レイトレーシングによる反射と、外部の反射解決が今フレーム使えるかのフラグ。
     postData.rayReflectionEnabled = rayReflectionActive ? 1.0f : 0.0f;

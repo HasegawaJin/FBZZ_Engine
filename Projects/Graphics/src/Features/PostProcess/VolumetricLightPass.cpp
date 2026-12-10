@@ -233,7 +233,7 @@ void ExecuteVolumetricLightPass(const RenderViewInputs& ctx)
     auto& h           = ctx.handles;
     const auto& vol   = ctx.settings.volumetricLight;
     // レイトレーシング経路のビュー、または体積光が無効なときは何もしない。
-    if (ctx.rayPathViewActive || !ctx.settings.IsVolumetricLightActive()) {
+    if (ctx.dedicatedViewActive || !ctx.settings.IsVolumetricLightActive()) {
         return;
     }
     // 光の種類を判定する。airLight: 空気中の光 (シャドウマップが使えるとき)。waterLight: 水中の光 (水域の媒質が有効なとき)。
@@ -350,7 +350,7 @@ void VolumetricLightPass::Setup(PassBuilder& builder, const RenderViewInputs& ct
 bool VolumetricLightPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     // 体積光を実行するか。レイトレーシング経路や無効設定では実行せず、水中表現の設定や水域の有無に応じて判定する。
-    if (ctx.rayPathViewActive || !ctx.settings.IsVolumetricLightActive()) {
+    if (ctx.dedicatedViewActive || !ctx.settings.IsVolumetricLightActive()) {
         return false;
     }
     const auto& water = ctx.Environment().underwater;

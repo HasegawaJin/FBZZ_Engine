@@ -513,7 +513,7 @@ TEST_F(GraphicsQualityShaderTest, GBufferGroupsEqualValuesWithoutMutatingInstanc
         r::GBufferPass pass(r::GBufferPassMode::Deferred);
         r::PassBuilder builder;
         pass.Setup(builder, context);
-        r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
+        r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
         Begin();
         if (frame <= 1) for (const auto& item : scene->items)
             m_resources->Update(item.material.paramsBuffer, item.material.gbufferParams.data(), 96);
@@ -710,7 +710,7 @@ TEST_F(GraphicsQualityShaderTest, TerrainRendersWhenManagersAlternateAndOneReset
         r::TerrainRenderPass pass(r::TerrainDrawMode::GBuffer);
         r::PassBuilder builder;
         pass.Setup(builder, context);
-        r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
+        r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
         resources.Lifetime().AdvanceFrame();
         m_bundle.renderer->BeginFrame();
         m_open = true;
@@ -924,7 +924,7 @@ TEST_F(GraphicsQualityShaderTest, MovingCutoutVelocityPreservesTextureAndMateria
         r::VelocityPass pass;
         r::PassBuilder builder;
         pass.Setup(builder, context);
-        r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
+        r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
         pass.Execute(access, context, outputs);
         End();
         std::vector<float> pixels;

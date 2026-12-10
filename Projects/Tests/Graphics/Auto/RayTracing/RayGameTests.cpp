@@ -364,7 +364,7 @@ protected:
                 renderer::RayPathTracePass trace(renderer::RayTracingView(view).path, renderer::RayTracingShared(shared).pathShader);
                 renderer::PassBuilder builder;
                 trace.Setup(builder, context);
-                renderer::PassResources pass(context.resourceRegistry, builder.Accesses(), trace.Name(), &context.outsideGraphBlackboard);
+                renderer::PassResources pass(context.resourceRegistry, builder.Accesses(), trace.Name(), context.outsideGraphBlackboard.get());
                 trace.Execute(pass, context, outputs);
                 EXPECT_TRUE(renderer::RayTracingView(view).path.dispatchSucceeded);
                 m_resources->Release(depthCopy);

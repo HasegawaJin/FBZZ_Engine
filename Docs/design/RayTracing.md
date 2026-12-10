@@ -66,7 +66,7 @@ RayTracing / PathTracing は開発保留中の実験機能である。削除は�
 - 材質の RT 表面入力 (`ResolveRaySurface`) は、`Material` の持ち物ではなく RT 側の変換 (`Graphics/Features/RayTracing/Scene/MaterialRaySurface.hpp`)。誘電体設定 (`SolidDielectricSettings`) は材質データなので `Renderer/Materials/` にある。加速構造の資源の型 (`IAccelerationStructure`) は `Renderer/Resources/` の汎用の資源インターフェース、構築入力 (`AccelerationStructureDesc`) は RT 側。
 - メッシュ抽出の LOD0 未解決の診断は、`IRenderExtractionExtension::ExtractMeshView` が `MeshViewInputs::extensionPayloads` へ載せる (`RayLodDiagnosticsOf`)。材質の変形の検証 (`VerifyRayDeformation` / `RefreshRayGeometryVersions`) は RT 抽出拡張の中で行う。
 - 登録: `scene::RegisterRayTracingRenderExtensions()` を、ホストが起動時に呼ぶ (EditorLauncher の main、`StandaloneProjectModule::OnInit`)。テストは RT を使うものだけが登録する (`Tests/Graphics/Fixtures/RayTracingViewExtensions.hpp`、`Tests/Engine/Fixtures/RayTracingRenderExtensions.hpp`)。登録の有無の振る舞いは `GraphicsQualityLifetimeTests`・`RayRenderPlanTests`・`RaySkinningTests` が確かめる。
-- 通常パスへの結果: 合成などが読むのは、ブラックボードのキー (`RayTracingBlackboardKeys.hpp`) と、RT の名前を持たない汎用の計画値 `externalReflectionResolvePlanned` (旧 `hybridReflectionResolveActive`) だけにする。RT 専用の計画値 (`rayReflectionPlanned` など) は RT 拡張が持つ状態へ移す。
+- 通常パスへの結果: 合成などが読むのは、ブラックボードのキー (`RayTracingBlackboardKeys.hpp`) と、RT の名前を持たない汎用の計画値 `externalReflectionResolvePlanned` (旧 `hybridReflectionResolveActive`) だけにする。RT 専用の計画値は RT の名前を持たない中立名へ改名済み (`externalReflectionPlanned` `externalReflectionReconstructionPrepared` は RenderScreenSpaceState、`dedicatedViewActive` は RenderViewLayout。旧 `rayReflectionPlanned` `rayReflectionReconstructionPrepared` `rayPathViewActive`)。
 - RT のデバイス機能 (加速構造の生成・構築) は `IRayTracingDevice` に切り出した。
 - 形は `Docs/design/graphics-library.md` の「拡張点 (IRenderExtension)」に従う。
 
@@ -84,7 +84,7 @@ RayTracing / PathTracing は開発保留中の実験機能である。削除は�
 | `Features/Pipeline/View/ViewPipeline.cpp` | ビューの資源宣言・ジオメトリ・水・ポスト処理・UI を構成する | 最終 Plan を受け取り、モード別の HDR 生産者を選ぶ |
 | `Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl` | 3 枚に albedo / roughness、shading normal / metallic、線形 HDR emission を保存。材質 ID・幾何法線は出力しない | emission の欠落は修正。GAME Path の SurfaceInputs には依然として追加出力または検証済みの再構築が必要 |
 | `Frame/Resources/PassResources.hpp` | RenderTarget / Texture / Buffer / StructuredBuffer / AccelerationStructure の型付き登録・取得を持つ | Ray Scene の共有準備と追跡パスから同じ名前で宣言・取得する |
-| `RHI/Platform/DX12/DX12Context.hpp` | DXR Tier、Inline RayQuery、Ray Pipeline の能力を検出済み | 能力をバックエンド非依存の値として `IRenderer` から公開 |
+| `RHI/Platform/DX12/DX12DeviceFeatures.hpp` | DXR Tier、Inline RayQuery、Ray Pipeline の能力を検出済み | 能力をバックエンド非依存の値として `IRenderer` から公開 |
 | `Frame/View/RenderSettings.hpp` / `Frame/View/QualityPreset.cpp` | 手動 `renderScale` と Low / Medium / High / Ultra がある。倍率は 0.5–2.0、内部寸法に床がある | 既存の要求値とプリセットを維持し、自動調整の実効値を別に持つ |
 | `Features/Pipeline/Resources/RenderResources.cpp` | 内部寸法の変更でビューの中間資源と TAA 履歴を作り直す。露出・霧など一部は維持 | 資源を解像度の領域と用途で分け、効果別の変更を局所化する |
 | `Features/PostProcess/UpscalePass.cpp` / `Features/Pipeline/View/ViewPipeline.cpp` | 内部解像度で仕上げた LDR を Catmull-Rom 等で拡大し、UI は出力実寸で描く。現行 TAA は内部解像度の LDR | 既存の空間拡大を互換経路として残す。HDR の Temporal Upscale は別契約・別の検証段で追加 |
@@ -212,7 +212,7 @@ flowchart TD
 
 `IRenderer::GetCapabilities()` で実機の機能を公開する。初回の `GraphicsCapabilities` は bindless / inlineRayQuery / rayTracingPipeline の bool を持ち、D3D の型を Engine やパスへ露出しない。未初期化・終了済みの backend は全項目を false とする。実機能力と描画パス・シェーダー・資源の準備成功は別に解決する。
 
-初期 RT の実行条件は、既存起動条件に加えて DXR Tier 1.1 以上の Inline 対応と、必要なシェーダー・資源の準備成功とする。現行 `DX12Context::SupportsInlineRaytracing()` の判定を公開契約へ接続する。SM の高さだけで DXR 対応を認定しない。DXR Tier は [OPTIONS5 の能力照会](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_feature_data_d3d12_options5) で取得する。
+初期 RT の実行条件は、既存起動条件に加えて DXR Tier 1.1 以上の Inline 対応と、必要なシェーダー・資源の準備成功とする。現行 `DX12DeviceFeatures::SupportsInlineRaytracing()` の判定を公開契約へ接続する。SM の高さだけで DXR 対応を認定しない。DXR Tier は [OPTIONS5 の能力照会](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_feature_data_d3d12_options5) で取得する。
 
 Inline RT は Compute 内で実行でき、Ray Pipeline と同じ加速構造を利用する。既存 `Dispatch` と bindless に接続しやすいので、初期方式として選ぶ。Path Tracing もまずループ型の Inline 実装を使える。DispatchRays / Shader Binding Table の導入は Path Tracing の前提条件にしない。[Microsoft の Inline RT 説明](https://devblogs.microsoft.com/directx/dxr-1-1/)
 

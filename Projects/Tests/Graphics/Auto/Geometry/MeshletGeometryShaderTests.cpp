@@ -563,7 +563,7 @@ protected:
             r::TerrainRenderPass pass(r::TerrainDrawMode::GBuffer);
             r::PassBuilder builder;
             pass.Setup(builder, ctx);
-            r::PassResources access(ctx.resourceRegistry, builder.Accesses(), pass.Name());
+            r::PassResources access(ctx.resourceRegistry, builder.Accesses(), pass.Name(), ctx.outsideGraphBlackboard.get());
             ctx.passResources = &access;
             device.SetRenderTarget(target, resources);
             device.Clear({0, 0, 0, 0});

@@ -60,6 +60,9 @@ struct RenderViewLayout {
     /// @note AO は GTAO / SSAO のうち実際に走った方が入る (シェーダーからは区別しない)。
     renderer::ResourceHandle<renderer::TextureTag> screenAoTexture; ///< 前方描画に渡す SSAO または GTAO の出力。無効なら束縛しない。
     renderer::ResourceHandle<renderer::TextureTag> screenContactShadowTexture; ///< 前方描画に渡す画面空間接触影。無効なら束縛しない。
+    /// @note 拡張が足す専用の表示経路 (現状はレイトレーシングの参照パス) が結果を直接出すビューで true。dispatch 失敗でも true のまま。
+    /// @note true の間、合成などの通常経路はラスターの履歴・画面空間効果・水の光学・ボリューメトリックを束縛しない。
+    bool dedicatedViewActive = false; ///< ラスター履歴と画面空間効果を束縛しない専用の表示経路かどうか。
     const math::Frustum* cameraFrustum = nullptr; ///< カメラのワールド空間の視錐台を指す借用ポインター。
 };
 

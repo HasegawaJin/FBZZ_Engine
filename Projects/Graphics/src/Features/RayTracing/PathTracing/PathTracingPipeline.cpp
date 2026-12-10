@@ -491,8 +491,8 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderViewInputs& contex
     using Kind = RenderGraphResourceKind;
     pipeline.SetPassOverrides(context.settings.passOverrides);
     pipeline.SetSchedulePolicy(context.settings.schedulePolicy);
-    context.rayReflectionPlanned = false;
-    context.rayPathViewActive = true;
+    context.externalReflectionPlanned = false;
+    context.dedicatedViewActive = true;
     context.ssrPassPlanned = false;
     context.taaJitterNdcX = 0;
     context.taaJitterNdcY = 0;

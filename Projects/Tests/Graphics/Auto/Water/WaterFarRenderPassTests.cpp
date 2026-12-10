@@ -925,7 +925,7 @@ void ExecuteUnderwaterComposite(renderer::ResourceManager& resources, renderer::
 {
     renderer::PassBuilder builder;
     builder.Read("HDR").Read("VolumetricResult");
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), "Composite", &context.outsideGraphBlackboard);
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), "Composite", context.outsideGraphBlackboard.get());
     context.passResources = &passResources;
     // 合成の出力先は呼び出し側が渡す (以前は ctx.compositeOutputRT に置いていた)。
     const auto compositeOutput = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
@@ -940,7 +940,7 @@ void ExecuteVolumetricLight(renderer::RenderViewInputs& context)
     renderer::VolumetricLightPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
     context.passResources = &passResources;
     pass.Execute(passResources, context, outputs);
     context.passResources = nullptr;
@@ -1003,7 +1003,7 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
     context.passResources = &passResources;
     renderer::SurfacePatchSurface surface;
     surface.minHeight = -water.margin.vertical;
@@ -1179,7 +1179,7 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         if (mode == 2) {
             builder.Read("WaterMediumAtlas");
         }
-        renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), "WaterSnapshotLifetime", &context.outsideGraphBlackboard);
+        renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), "WaterSnapshotLifetime", context.outsideGraphBlackboard.get());
         context.passResources = &passResources;
         if (mode == 0) {
             atlasPass.Execute(passResources, context, outputs);
@@ -2059,7 +2059,7 @@ TEST_F(WaterFarRenderPassTest, RiverHandoffUsesTheOceanOnlyWhenItsViewDrawsIt)
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
     context.passResources = &passResources;
     pass.Execute(passResources, context, outputs);
     ASSERT_EQ(backend.draws.size(), 2u);
@@ -2118,7 +2118,7 @@ TEST_F(WaterFarRenderPassTest, OccludedRiverPatchesSkipSubmissionAndKeepDisplace
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
     context.passResources = &passResources;
     pass.Execute(passResources, context, outputs);
     ASSERT_FALSE(backend.draws.empty());
@@ -2189,7 +2189,7 @@ TEST_F(WaterFarRenderPassTest, AdaptiveOceanAndHorizonPatchesUseOcclusionAndReap
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry,builder.Accesses(),pass.Name(), &context.outsideGraphBlackboard);
+    renderer::PassResources passResources(context.resourceRegistry,builder.Accesses(),pass.Name(), context.outsideGraphBlackboard.get());
     context.passResources = &passResources;
     renderer::OcclusionCuller culler;
     context.occlusionCuller = &culler;
@@ -2276,7 +2276,7 @@ TEST_F(WaterFarRenderPassTest, GpuCandidatesOutsideTheCpuViewDoNotIncreaseOcclus
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry,builder.Accesses(),pass.Name(), &context.outsideGraphBlackboard);
+    renderer::PassResources passResources(context.resourceRegistry,builder.Accesses(),pass.Name(), context.outsideGraphBlackboard.get());
     context.passResources=&passResources;
     pass.Execute(passResources,context, outputs);
     EXPECT_TRUE(backend.draws.empty());
@@ -2334,7 +2334,7 @@ TEST_F(WaterFarRenderPassTest, RejectedWaterCullDrawKeepsTheOriginalDrawAndFollo
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
     context.passResources = &passResources;
     pass.Execute(passResources, context, outputs);
 
@@ -2409,7 +2409,7 @@ TEST_F(WaterFarRenderPassTest, CrestSprayReadsDepthAfterEveryStandardHorizonSurf
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
     context.passResources = &passResources;
 
     const auto isSpray = [](const FarPassDrawSnapshot& draw) {
@@ -2505,7 +2505,7 @@ TEST_F(WaterFarRenderPassTest, AVisibleFarOceanIsSubmittedWhenTheFiniteWaterBody
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
     context.passResources = &passResources;
     pass.Execute(passResources, context, outputs);
     EXPECT_TRUE(backend.draws.empty());
@@ -2682,7 +2682,7 @@ TEST_F(WaterFarRenderPassTest, SplineClustersReduceDistantTrianglesAndMatchTheSe
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
     context.passResources = &passResources;
     const auto colorRanges = [&] {
         backend.submittedCalls.clear();

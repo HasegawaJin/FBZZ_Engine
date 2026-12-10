@@ -369,8 +369,8 @@ bool PrepareRayReflectionView(RenderViewInputs& context, RenderViewResources& vi
     state.traceWidth = context.width;
     state.traceHeight = context.height;
     rayView.reflectionCovered = false;
-    context.rayReflectionPlanned = false;
-    context.rayReflectionReconstructionPrepared = false;
+    context.externalReflectionPlanned = false;
+    context.externalReflectionReconstructionPrepared = false;
     state.reconstruction.prepared = state.reconstruction.rawSucceeded = state.reconstruction.temporalSucceeded = false;
     const auto reject = [&]() {
         state.reconstruction.historyValid = false;
@@ -411,7 +411,7 @@ bool PrepareRayReflectionView(RenderViewInputs& context, RenderViewResources& vi
     if (!PrepareReflectionOutput(context, state, rayShared)) {
         return reject();
     }
-    context.rayReflectionPlanned = true;
+    context.externalReflectionPlanned = true;
     PrepareReflectionResolution(context, view, shared);
     return true;
 }

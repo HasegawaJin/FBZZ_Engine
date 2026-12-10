@@ -34,11 +34,11 @@ namespace fbzz::renderer {
 /// @note なるため。ログが空になってから assert へ昇格させる (計画 Phase 4.4)。
 class PassResources {
 public:
-    /// @param[in] blackboard パス間の値を保持するブラックボード。null のときは Blackboard() が使い捨ての領域を返す。
+    /// @param[in] blackboard パス間の値を保持するブラックボード。null 不可で、持ち主は呼び出し側 (グラフ内は RenderPipeline、グラフ外は RenderPassResourceAccess::outsideGraphBlackboard)。
     PassResources(const RenderResourceRegistry& registry,
                   const std::vector<RenderResourceAccess>& accesses,
                   std::string_view passName,
-                  RenderBlackboard* blackboard = nullptr)
+                  RenderBlackboard* blackboard)
         : m_registry(registry), m_accesses(accesses), m_passName(passName), m_blackboard(blackboard) {}
 
     /// @brief 申告済みのレンダーターゲットのハンドルを名前で引く。未申告なら警告する。
@@ -98,7 +98,7 @@ public:
     [[nodiscard]] T& Blackboard(BlackboardKey<T> key) const
     {
         WarnIfUndeclaredBlackboard(key.name);
-        return (m_blackboard ? *m_blackboard : OutsideGraphBlackboard()).Get(key);
+        return m_blackboard->Get(key);
     }
 
     /// @brief リソース名をこのパスが申告しているかを調べる。
@@ -114,13 +114,10 @@ private:
     FBZZ_GRAPHICS_API void WarnIfUndeclared(std::string_view name) const;
     FBZZ_GRAPHICS_API void WarnIfUndeclaredBlackboard(std::string_view keyName) const;
 
-    /// @note パイプラインの外 (ブラックボードを渡されない呼び出し) で使う、スレッドごとの使い捨ての領域。
-    FBZZ_GRAPHICS_API static RenderBlackboard& OutsideGraphBlackboard();
-
     const RenderResourceRegistry&                              m_registry; ///< 論理名から、このフレームで束縛されている実リソースを探す登録表。
     const std::vector<RenderResourceAccess>&  m_accesses; ///< パスが構築時に宣言した読み書きの一覧。
     std::string_view                                           m_passName; ///< 宣言と異なるリソースを参照したとき診断に載せるパス名。
-    RenderBlackboard*                                          m_blackboard = nullptr; ///< パス間の値を保持する借用ブラックボード。null ならグラフの外。
+    RenderBlackboard*                                          m_blackboard = nullptr; ///< パス間の値を保持する借用ブラックボード。null にならない。持ち主は呼び出し側。
 };
 
 } // namespace fbzz::renderer

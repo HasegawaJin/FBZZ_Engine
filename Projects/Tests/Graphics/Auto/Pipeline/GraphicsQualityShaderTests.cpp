@@ -396,7 +396,7 @@ TEST_F(GraphicsQualityShaderTest, EditorDepthGridSharesModelJitterWhileOverlayRe
     const auto execute = [&](scene::IRenderPass& pass) {
         renderer::PassBuilder builder;
         pass.Setup(builder, context);
-        renderer::PassResources accesses(context.resourceRegistry, builder.Accesses(), pass.Name());
+        renderer::PassResources accesses(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
         pass.Execute(accesses, context, outputs);
     };
     r::DebugDraw contextDraw;
@@ -859,7 +859,7 @@ TEST_F(GraphicsQualityShaderTest, MovingLaterSubmeshWritesVelocityWhenFirstSlotI
     r::VelocityPass pass;
     r::PassBuilder builder;
     pass.Setup(builder, context);
-    r::PassResources passResources(context.resourceRegistry, builder.Accesses(), "Velocity");
+    r::PassResources passResources(context.resourceRegistry, builder.Accesses(), "Velocity", context.outsideGraphBlackboard.get());
     r::RenderPassOutputs outputs;
     pass.Execute(passResources, context, outputs);
     End();

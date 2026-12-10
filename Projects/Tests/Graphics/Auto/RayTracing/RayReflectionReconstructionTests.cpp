@@ -334,7 +334,7 @@ protected:
         const auto execute = [&](renderer::RayReflectionReconstructionPass& pass) {
             renderer::PassBuilder builder;
             pass.Setup(builder, context);
-            renderer::PassResources resources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
+            renderer::PassResources resources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
             context.passResources = &resources;
             pass.Execute(resources, context, outputs);
             context.passResources = nullptr;
@@ -670,7 +670,7 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     context.frameStamp = m_resources->Lifetime().FrameStamp();
     ASSERT_TRUE(renderer::PrepareRayReflectionView(context, view, shared, deferred));
     EXPECT_TRUE(renderer::RayTracingView(view).reflectionCovered);
-    EXPECT_TRUE(context.rayReflectionPlanned);
+    EXPECT_TRUE(context.externalReflectionPlanned);
     EXPECT_TRUE(renderer::RayTracingView(view).reflection.reconstruction.prepared);
     // The closed-solid authoring precondition belongs to transport; this case isolates resource planning and an intentional no-op receipt.
     renderer::RayTracingShared(shared).reflectionShader = m_copyShader;
@@ -692,18 +692,18 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
 
     // A live old GBuffer is not a current surface when its named producer is disabled.
     renderer::RayTracingView(view).reflection.reconstruction.historyValid = true;
-    context.rayReflectionPlanned = true;
+    context.externalReflectionPlanned = true;
     m_settings.passOverrides.push_back({"DeferredGBuffer", false});
     EXPECT_FALSE(renderer::PrepareRayReflectionView(context, view, shared, deferred));
     EXPECT_FALSE(renderer::RayTracingView(view).reflectionCovered);
-    EXPECT_FALSE(context.rayReflectionPlanned);
-    EXPECT_FALSE(context.rayReflectionReconstructionPrepared);
+    EXPECT_FALSE(context.externalReflectionPlanned);
+    EXPECT_FALSE(context.externalReflectionReconstructionPrepared);
     EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.historyValid);
     EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.rawSucceeded);
     m_settings.passOverrides.clear();
     ASSERT_TRUE(renderer::PrepareRayReflectionView(context, view, shared, deferred));
     EXPECT_TRUE(renderer::RayTracingView(view).reflectionCovered);
-    EXPECT_TRUE(context.rayReflectionReconstructionPrepared);
+    EXPECT_TRUE(context.externalReflectionReconstructionPrepared);
     EXPECT_EQ(renderer::RayTracingView(view).reflection.reconstruction.constantsData.resetHistory, 1u);
 
     auto& surface = renderer::EditRayMaterial(scene->items[0].material).surface;
@@ -713,10 +713,10 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
         surface.dielectric.thinWalled = unsupported == 2;
         surface.dielectric.attenuationColor = unsupported == 2 ? math::Vector3{0.5f, 1, 1} : math::Vector3{1, 1, 1};
         renderer::RayTracingView(view).reflection.reconstruction.historyValid = true;
-        context.rayReflectionPlanned = true;
+        context.externalReflectionPlanned = true;
         EXPECT_FALSE(renderer::PrepareRayReflectionView(context, view, shared, deferred));
         EXPECT_FALSE(renderer::RayTracingView(view).reflectionCovered);
-        EXPECT_FALSE(context.rayReflectionPlanned);
+        EXPECT_FALSE(context.externalReflectionPlanned);
         EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.historyValid);
         EXPECT_FALSE(renderer::RayTracingView(view).reflection.scene.surfaceDiagnostics.empty());
     }
@@ -1332,7 +1332,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
     m_settings.passOverrides.push_back({"RayReflectionTemporal", false});
     EXPECT_FALSE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_FALSE(state.historyValid);
-    EXPECT_FALSE(context.rayReflectionReconstructionPrepared);
+    EXPECT_FALSE(context.externalReflectionReconstructionPrepared);
 }
 
 /// @brief Camera motion uses actual terminal correspondence for opaque and thin glass.

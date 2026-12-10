@@ -8,7 +8,7 @@
 
 namespace fbzz::renderer::bbkey {
 
-/// @note 計画時の「反射を記録できる見込み」は RenderViewInputs::rayReflectionPlanned が持つ。こちらは Execute の結果。
+/// @note 計画時の「反射を記録できる見込み」は RenderViewInputs::externalReflectionPlanned (RenderScreenSpaceState) が持つ。こちらは Execute の結果。
 /// @note 書き手は RayReflectionPass。読み手は DeferredLightingPass・CompositePass・RayReflectionReconstructionPass・TaaPass。
 inline constexpr BlackboardKey<bool> RAY_REFLECTION_DISPATCHED{ "rayReflectionDispatched" }; ///< レイ反射のディスパッチが記録に成功したかどうか。
 /// @note 書き手は RayReflectionPass (生の結果) と RayReflectionReconstructionPass (成功時は再構成後の結果、失敗時は反射の出力)。複数の書き手はグラフ上で登録順に直列化される。

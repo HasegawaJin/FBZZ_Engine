@@ -274,7 +274,8 @@ TEST_F(RenderPassResourcesTest, ExecuteResolvesDeclaredBuffersAndAccelerationStr
         { "Table", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::SHADER_READ },
         { "TLAS", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::TRACE_READ }
     };
-    renderer::PassResources resources(registry, accesses, "Trace");
+    renderer::RenderBlackboard board;
+    renderer::PassResources resources(registry, accesses, "Trace", &board);
 
     EXPECT_EQ(resources.Buffer("Vertices"), vertices);
     EXPECT_EQ(resources.StructuredBuffer("Table"), table);

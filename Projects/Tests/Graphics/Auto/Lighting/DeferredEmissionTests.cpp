@@ -1418,7 +1418,7 @@ TEST_F(DeferredEmissionTest, RejectsStaleSsrReceiptBeforePublishingAnOldResult)
         renderer::SSRPass pass;
         renderer::PassBuilder builder;
         pass.Setup(builder, context);
-        renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
+        renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
         context.passResources = &passResources;
         // 入力はすべて有効だが、閉じた物理フレームではディスパッチの実行記録を生成できない。
         context.Res().Blackboard(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED) = true;

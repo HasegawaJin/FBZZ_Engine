@@ -83,15 +83,6 @@ void PassResources::WarnIfUndeclaredBlackboard(std::string_view keyName) const
     WarnIfUndeclared(BlackboardResourceName(keyName));
 }
 
-RenderBlackboard& PassResources::OutsideGraphBlackboard()
-{
-    // レンダーグラフの外 (反射プローブの撮影など) で使うブラックボードの代わりの入れ物を返す。
-
-    // 使い捨ての領域。グラフの外ではパス間の連絡が無いので、値は保証しない。
-    static thread_local RenderBlackboard scratch;
-    return scratch;
-}
-
 void PassResources::WarnIfUndeclared(std::string_view name) const
 {
     // パスがリソースを取り出すたびに呼ばれ、申告していないリソースなら警告 (厳格モードなら停止) する。

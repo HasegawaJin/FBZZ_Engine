@@ -24,15 +24,24 @@ namespace fbzz::renderer {
 /// @see Docs/design/graphics-library.md
 struct RenderPassInputs {
     std::shared_ptr<RenderLightingInput> lighting; ///< このビューと派生ビューが共有する照明入力。
+    /// @brief 書き込み用の照明入力を返す。
+    /// @return 照明入力への参照。未設定なら既定値で作って保持する (以後は const 版も同じ実体を返す)。
+    /// @note const 版と同じ内容 (未設定は既定値) から始まる。違うのは「未設定のとき実体を作って持つか」だけ。
+    /// @note 作る前にコピーされたコンテキストとは共有されない。派生ビューと共有したい側は、先にこの関数を呼んでからコピーする。
     [[nodiscard]] RenderLightingInput& Lighting()
     {
+        // 未設定なら既定値の照明入力を作る。作った後は shared_ptr 経由で派生ビューにも渡る。
         if (!lighting) {
             lighting = std::make_shared<RenderLightingInput>();
         }
         return *lighting;
     }
+    /// @brief 読み取り用の照明入力を返す。
+    /// @return 照明入力への参照。未設定なら既定値の共有の空入力 (実体は作らず、書き換えもできない)。
+    /// @note 非 const 版と同じ内容から始まる。この版は lighting を変更しない。
     [[nodiscard]] const RenderLightingInput& Lighting() const
     {
+        // 未設定のときに使う、既定値だけの読み取り専用の入力。
         static const RenderLightingInput empty{};
         return lighting ? *lighting : empty;
     }
