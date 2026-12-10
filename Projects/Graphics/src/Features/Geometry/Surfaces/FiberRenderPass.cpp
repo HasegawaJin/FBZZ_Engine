@@ -18,6 +18,9 @@
 #include <cstring>
 #include <map>
 #include <limits>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 namespace fbzz::renderer {
 
 using fiber_detail::AdvanceFiberHistory;
@@ -321,13 +324,13 @@ void BindFiberMaterial(renderer::DrawCall& call, const FiberPassScope& scope, co
 void BindFiberColorResources(renderer::DrawCall& call, const RenderViewInputs& ctx)
 {
     call.constantBuffers[cb::LIGHT] = ctx.handles.lightCB;
-    call.constantBuffers[cb::SHADOW] = ctx.handles.shadowCB;
+    call.constantBuffers[cb::SHADOW] = ReadPart<ShadowResources>(ctx).shadowCB;
     call.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
     BindForwardShadingResources(call, ctx);
     call.textures[srv::SHADOW] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
-    call.textures[srv::IBL_IRRADIANCE] = ctx.handles.iblIrradiance;
-    call.textures[srv::IBL_PREFILTER] = ctx.handles.iblPrefilter;
-    call.textures[srv::IBL_BRDF_LUT] = ctx.handles.iblBrdfLut;
+    call.textures[srv::IBL_IRRADIANCE] = ctx.iblIrradiance;
+    call.textures[srv::IBL_PREFILTER] = ctx.iblPrefilter;
+    call.textures[srv::IBL_BRDF_LUT] = ReadPart<SkyResources>(ctx).iblBrdfLut;
 }
 
 /// @brief 速度モードの定数 (前フレームの変形・TAA ジッター) を送り、深度などを結び付ける。

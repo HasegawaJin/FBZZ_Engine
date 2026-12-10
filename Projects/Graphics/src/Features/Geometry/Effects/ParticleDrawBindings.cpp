@@ -10,6 +10,12 @@
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/ClusterLightResources.hpp>
+#include <Graphics/Features/PostProcess/FroxelFogResources.hpp>
 
 namespace fbzz::renderer::particle_draw {
 
@@ -24,12 +30,14 @@ void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, cons
     dc.textures[kParticleSixWayEmissionColorSlot] = emitter.runtime.sixWayEmissionColorTexture;
     // b8 + t16: 空の照度 (IBL)。iblIntensity が 0 なら PS は読まずに ambientColor を使う。
     dc.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
-    dc.textures[srv::IBL_IRRADIANCE]       = h.iblIrradiance;
+    dc.textures[srv::IBL_IRRADIANCE]       = ctx.iblIrradiance;
     // b13 + t23: フロクセル霧。粒子の奥行きの霧を逆算するのに使う (無効なら froxelGridZ = 0 で素通り)。
-    if (h.froxelFogCB.IsValid()) {
-        dc.constantBuffers[cb::FROXEL_FOG] = h.froxelFogCB;
-        if (h.froxelIntegrated.IsValid()) {
-            dc.textures[srv::FROXEL_FOG] = h.froxelIntegrated;
+    const auto froxelFogCB = ReadPart<FroxelFogResources>(ctx).froxelFogCB;
+    if (froxelFogCB.IsValid()) {
+        dc.constantBuffers[cb::FROXEL_FOG] = froxelFogCB;
+        const auto froxelIntegrated = ReadPart<RenderViewResources>(ctx).froxelIntegrated;
+        if (froxelIntegrated.IsValid()) {
+            dc.textures[srv::FROXEL_FOG] = froxelIntegrated;
         }
     }
     // 点光源のライティングを使わない材質は、ここで終わる。
@@ -38,17 +46,18 @@ void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, cons
     }
     // クラスタライト方式のときは、クラスタの定数と点光源の配列、(必要なら) クラスタごとのライト番号の表を渡す。
     if (ctx.Lighting().clusterLightMode != ClusterLightMode::Legacy) {
-        dc.constantBuffers[cb::CLUSTER] = h.clusterCB;
+        dc.constantBuffers[cb::CLUSTER] = ReadPart<ClusterLightResources>(ctx).clusterCB;
         // t29
-        dc.psBuffers[PixelBufferIndex(srv::PUNCTUAL_LIGHTS)]       = h.punctualLightBuffer;
+        dc.psBuffers[PixelBufferIndex(srv::PUNCTUAL_LIGHTS)]       = ReadPart<RenderViewResources>(ctx).punctualLightBuffer;
         if (UsesClusterLightIndices(ctx.Lighting().clusterLightMode)) {
             // t30
-            dc.psBuffers[PixelBufferIndex(srv::CLUSTER_INDICES)]   = h.clusterIndexBuffer;
+            dc.psBuffers[PixelBufferIndex(srv::CLUSTER_INDICES)]   = ReadPart<ClusterLightResources>(ctx).clusterIndexBuffer;
         }
     }
     // 点光源の影の定数と、影のテクスチャ、ライト Cookie のアトラスを渡す。
-    if (h.punctualShadowCB.IsValid()) {
-        dc.constantBuffers[cb::PUNCTUAL_SHADOW] = h.punctualShadowCB;
+    const auto& shadow = ReadPart<ShadowResources>(ctx);
+    if (shadow.punctualShadowCB.IsValid()) {
+        dc.constantBuffers[cb::PUNCTUAL_SHADOW] = shadow.punctualShadowCB;
         dc.textures[srv::PUNCTUAL_SHADOW]        = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
         dc.textures[srv::LIGHT_COOKIE]        = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
     }
@@ -62,17 +71,17 @@ ParticleViewDraws::Bindings ReadParticleBindings(const RenderParticleInput& emit
 
 namespace {
 
-void BindParticleInputs(DrawCall& draw, const ParticleViewDraws::Bindings& bindings, const RenderPassHandles& handles)
+void BindParticleInputs(DrawCall& draw, const ParticleViewDraws::Bindings& bindings, const RenderViewInputs& ctx)
 {
     // 全粒子の描画に共通する束縛 (カメラ定数・粒子の描画定数・テクスチャ) を割り当てる。
-    draw.constantBuffers[cb::CAMERA] = handles.frameCB;
+    draw.constantBuffers[cb::CAMERA] = ctx.handles.frameCB;
     draw.constantBuffers[kParticleConstantSlot] = bindings.renderCB;
     draw.textures[srv::ALBEDO] = bindings.texture;
 }
 
 } // namespace
 
-DrawCall MakeParticleBillboardDraw(const ParticleViewDraws::Billboard& record, const RenderPassHandles& handles,
+DrawCall MakeParticleBillboardDraw(const ParticleViewDraws::Billboard& record, const RenderViewInputs& ctx,
     ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> pipelineState)
 {
     // CPU 粒子の板の描画命令を作る。インスタンスならインスタンスのバッファー、頂点なら頂点バッファーを使う。
@@ -83,15 +92,15 @@ DrawCall MakeParticleBillboardDraw(const ParticleViewDraws::Billboard& record, c
     } else {
         draw.vertexBuffer = record.vertexBuffer;
     }
-    draw.indexBuffer = handles.particleIB;
+    draw.indexBuffer = ReadPart<ParticleResources>(ctx).particleIB;
     draw.indexCount = static_cast<uint32_t>(record.quadCount) * BILLBOARD_TRIANGLE_VERTICES;
     draw.shader = shader;
     draw.pipelineState = pipelineState;
-    BindParticleInputs(draw, record.bindings, handles);
+    BindParticleInputs(draw, record.bindings, ctx);
     return draw;
 }
 
-DrawCall MakeGpuParticleBillboardDraw(const ParticleViewDraws::Gpu& record, const RenderPassHandles& handles,
+DrawCall MakeGpuParticleBillboardDraw(const ParticleViewDraws::Gpu& record, const RenderViewInputs& ctx,
     ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> pipelineState)
 {
     // GPU 粒子の描画命令を作る。頂点バッファーは使わず、粒子のバッファーとソート結果のバッファーをシェーダーが直接読み、頂点番号から板の角を割り出す。
@@ -102,7 +111,7 @@ DrawCall MakeGpuParticleBillboardDraw(const ParticleViewDraws::Gpu& record, cons
     draw.vertexCount = static_cast<uint32_t>(record.drawCount) * BILLBOARD_TRIANGLE_VERTICES;
     draw.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)] = record.particleBuffer;
     draw.vsBuffers[VertexBufferIndex(vsSlot::BUFFER1)] = record.sortBuffer;
-    BindParticleInputs(draw, record.bindings, handles);
+    BindParticleInputs(draw, record.bindings, ctx);
     return draw;
 }
 
@@ -113,7 +122,7 @@ void BindParticleColorInputs(DrawCall& draw, const RenderParticleInput& emitter,
     const auto& runtime = emitter.runtime;
     auto& resources = context.resources;
     draw.constantBuffers[cb::MATERIAL] = runtime.materialParamsCB;
-    draw.constantBuffers[cb::SHADOW] = context.handles.shadowCB;
+    draw.constantBuffers[cb::SHADOW] = ReadPart<ShadowResources>(context).shadowCB;
     draw.textures[srv::NORMAL] = runtime.distortionTexture;
     draw.textures[srv::PARTICLE_SCENE_COLOR] = sceneColor;
     draw.textures[srv::PARTICLE_MOTION] = runtime.motionVectorTexture;
@@ -158,12 +167,11 @@ renderer::ResourceHandle<renderer::PipelineStateTag> SelectParticlePSO(
 ResourceHandle<TextureTag> CaptureParticleSceneColor(const RenderViewInputs& context)
 {
     // 屈折する粒子のために、今までに描いた HDR の色を別のテクスチャへコピーする関数。粒子が背景を歪めて見せる際に、同じテクスチャを読みながら書くことはできないためコピーが要る。
-    auto& handles = context.handles;
-    if (!handles.particleSceneColorRT) {
+    if (!context.viewResources) {
         return {};
     }
     auto& resources = context.resources;
-    auto& target = *handles.particleSceneColorRT;
+    auto& target = context.viewResources->particleSceneColorRT;
     auto& shader = resources.Lifetime().AcquireOwnedSystem<CommonRenderResources>().copyColorShader;
     if (!resources.Get(shader)) {
         shader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
@@ -179,7 +187,7 @@ ResourceHandle<TextureTag> CaptureParticleSceneColor(const RenderViewInputs& con
     // 全画面三角形 (頂点 3 つ) でコピーする。コピー後は描画先を HDR に戻す。
     DrawCall copy;
     copy.shader = shader;
-    copy.pipelineState = handles.postprocPSO;
+    copy.pipelineState = ReadPart<CommonRenderResources>(context).postprocPSO;
     constexpr uint32_t FULLSCREEN_TRIANGLE_VERTICES = 3u;
     copy.vertexCount = FULLSCREEN_TRIANGLE_VERTICES;
     copy.textures[srv::PARTICLE_SCENE_COLOR] = resources.RenderTargets().GetColorTexture(hdrTarget, 0);

@@ -1,11 +1,10 @@
 /// @file    SkinningComputeResources.cpp
-/// @brief   SkinningComputeResources の作成・解放と、描画パスへのハンドルの受け渡し。
+/// @brief   SkinningComputeResources の作成・解放。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 
@@ -40,14 +39,6 @@ void SkinningComputeResources::ReleaseResources(ResourceManager& resources)
     // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
     skinningComputeCS = {};
     ReleaseHandle(resources, bindPoseSkinningCB, skinningCB);
-}
-
-void SkinningComputeResources::Bind(RenderPassHandles& handles) const
-{
-    // 描画パスが使う共有のハンドル表へ、ここで持つ資源を渡す。各パスはこの表経由でスキニング用資源を参照する。
-    handles.skinningComputeCS = skinningComputeCS;
-    handles.bindPoseSkinningCB = bindPoseSkinningCB;
-    handles.skinningCB = skinningCB;
 }
 
 } // namespace fbzz::renderer

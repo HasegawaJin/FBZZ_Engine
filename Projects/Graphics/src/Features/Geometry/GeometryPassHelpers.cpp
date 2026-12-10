@@ -28,6 +28,8 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 namespace fbzz::renderer {
 
 
@@ -178,7 +180,7 @@ void UpdateShadowConstants(const RenderViewInputs& ctx)
 {
     // 作った影の定数を GPU の定数バッファへ書き込む。
     const auto data = MakeShadowConstants(ctx);
-    ctx.resources.Update(ctx.handles.shadowCB, &data, sizeof(data));
+    ctx.resources.Update(ReadPart<ShadowResources>(ctx).shadowCB, &data, sizeof(data));
 }
 
 PunctualShadowConstantsCB MakePunctualShadowConstants(const RenderViewInputs& ctx)
@@ -253,11 +255,12 @@ PunctualShadowConstantsCB MakePunctualShadowConstants(const RenderViewInputs& ct
 void UpdatePunctualShadowConstants(const RenderViewInputs& ctx)
 {
     // 点光源の影の定数を GPU へ書き込む。定数バッファが作られていないなら何もしない。
-    if (!ctx.handles.punctualShadowCB.IsValid()) {
+    const auto& shadow = ReadPart<ShadowResources>(ctx);
+    if (!shadow.punctualShadowCB.IsValid()) {
         return;
     }
     const auto data = MakePunctualShadowConstants(ctx);
-    ctx.resources.Update(ctx.handles.punctualShadowCB, &data, sizeof(data));
+    ctx.resources.Update(shadow.punctualShadowCB, &data, sizeof(data));
 }
 
 

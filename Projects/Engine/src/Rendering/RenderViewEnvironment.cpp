@@ -18,14 +18,14 @@
 namespace fbzz::scene::render_view_detail {
 
 void ResolveViewIblTextures(renderer::ResourceManager& resources, const renderer::RenderSettings& settings,
-    renderer::RenderPassHandles& handles)
+    renderer::RenderEnvironmentState& environment)
 {
     FBZZ_PROFILE_SCOPE("RenderSystem::ResolveIblTextures");
     if (!settings.ibl.irradiancePath.empty()) {
-        handles.iblIrradiance = asset::StreamedTextureResolver::Engine().ResolveGpu(resources, settings.ibl.irradiancePath);
+        environment.iblIrradiance = asset::StreamedTextureResolver::Engine().ResolveGpu(resources, settings.ibl.irradiancePath);
     }
     if (!settings.ibl.prefilterPath.empty()) {
-        handles.iblPrefilter = asset::StreamedTextureResolver::Engine().ResolveGpu(resources, settings.ibl.prefilterPath);
+        environment.iblPrefilter = asset::StreamedTextureResolver::Engine().ResolveGpu(resources, settings.ibl.prefilterPath);
     }
 }
 
@@ -42,7 +42,6 @@ struct ViewIblState {
 /// @brief 動的な空を捕捉して焼き、共有の IBL を採用する。
 void CaptureDynamicSkyIbl(RenderViewInputs& context, IblSource iblSource, ViewIblState& ibl)
 {
-    auto& passHandles = context.handles;
     auto& environmentResources = *context.environmentResources;
     // Unlit の消灯済み skyDimmer を共有キューブへ焼くと、別の Lit ビューも黒い照明を読む。
     /// @see Assets/Shaders/Material/Sky/Skydome.hlsl PSMain の skyDimmer。
@@ -54,8 +53,8 @@ void CaptureDynamicSkyIbl(RenderViewInputs& context, IblSource iblSource, ViewIb
     if (!environmentResources.HasBakedTextures()) {
         return;
     }
-    passHandles.iblIrradiance = environmentResources.skyIrradiance;
-    passHandles.iblPrefilter  = environmentResources.skyPrefilter;
+    context.iblIrradiance = environmentResources.skyIrradiance;
+    context.iblPrefilter  = environmentResources.skyPrefilter;
     ibl.dynamicIblReady = true;
     ibl.dynamicIblMipCount = static_cast<int>(environmentResources.prefilteredMipCount);
     context.iblIrradiancePublication = {environmentResources.immutableIrradiance, environmentResources.immutableIblOwner,
@@ -67,14 +66,13 @@ void CaptureDynamicSkyIbl(RenderViewInputs& context, IblSource iblSource, ViewIb
 /// @brief カメラが影響範囲内にある局所 Reflection Probe を撮影し、グローバル IBL より優先して採用する。
 void SelectLocalReflectionProbe(RenderViewInputs& context, ViewIblState& ibl)
 {
-    auto& passHandles = context.handles;
     auto* localProbe = context.settings.IsUnlit() ? nullptr : ExecuteReflectionProbeCapturePass(context);
     if (!localProbe) {
         return;
     }
     ibl.reflectionProbeSelected = true;
-    passHandles.iblIrradiance = localProbe->runtimeIrradiance;
-    passHandles.iblPrefilter  = localProbe->runtimePrefilter;
+    context.iblIrradiance = localProbe->runtimeIrradiance;
+    context.iblPrefilter  = localProbe->runtimePrefilter;
     ibl.dynamicIblReady = true;
     ibl.reflectionProbeIntensity = localProbe->intensity;
     ibl.dynamicIblMipCount = static_cast<int>(localProbe->runtimePrefilterMipCount);
@@ -91,7 +89,6 @@ void SelectLocalReflectionProbe(RenderViewInputs& context, ViewIblState& ibl)
 /// @brief ライトプローブを焼き、選ばれた内側・外側のボリュームを定数とバインドへ反映する。
 void BakeLightProbeVolumes(RenderViewInputs& context, renderer::AdvancedGraphicsCB& agData)
 {
-    auto& passHandles = context.handles;
     FBZZ_PROFILE_SCOPE("RenderSystem::LightProbeBake");
     material_demand_detail::CompleteBindings(context);
     const LightProbeVolumeSelection gi = ExecuteLightProbeBakePass(context, agData);
@@ -101,9 +98,9 @@ void BakeLightProbeVolumes(RenderViewInputs& context, renderer::AdvancedGraphics
             continue;
         }
         FillLightProbeVolumeConstants(*slots[slot]->owner, *slots[slot]->volume, agData.probeVolumes[slot]);
-        passHandles.lightProbeSH[slot] = slots[slot]->volume->runtimeVolume;
-        passHandles.lightProbeVisibility[slot] = slots[slot]->volume->runtimeVisibility;
-        if (const auto* visibility = context.resources.Get(passHandles.lightProbeVisibility[slot])) {
+        context.lightProbeSH[slot] = slots[slot]->volume->runtimeVolume;
+        context.lightProbeVisibility[slot] = slots[slot]->volume->runtimeVisibility;
+        if (const auto* visibility = context.resources.Get(context.lightProbeVisibility[slot])) {
             agData.probeVisibilityIndices[slot] = visibility->GetBindlessIndex();
         }
     }

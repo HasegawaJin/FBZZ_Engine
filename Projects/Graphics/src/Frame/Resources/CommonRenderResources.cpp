@@ -78,9 +78,6 @@ void CommonRenderResources::Bind(RenderPassHandles& handles) const
     handles.lightCB = lightCB;
     handles.defaultPSO = defaultPSO;
     handles.wireframePSO = wireframePSO;
-    handles.postprocPSO = postprocPSO;
-    // クッキー (ライトに貼る模様テクスチャ) の転送は、画面全体を塗る設定と同じものを使い回す。
-    handles.cookieBlitPSO = postprocPSO;
     handles.copyColorShader = copyColorShader;
     handles.depthCopyShader = depthCopyShader;
 }

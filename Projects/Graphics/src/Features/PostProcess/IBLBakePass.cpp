@@ -15,19 +15,20 @@
 
 namespace fbzz::renderer {
 
-void ExecuteIBLBakeBrdfLutPass(const RenderViewInputs& ctx)
+void IBLBrdfBakePass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
 {
     // 環境光 (IBL: 空からの間接照明) の BRDF 積分 LUT (ルックアップテーブル) を、Compute Shader で 1 回だけ焼く。
     // 画面にはこのパス自体は映らないが、PBR や反射の環境光の計算が、ここで作った表を読んで鏡面反射の強さを求める。
     // 読むバッファ: なし (シェーダー内で計算する)。書くバッファ: iblBrdfLut (512x512 の UAV)。
-    // 呼ばれる時期: IBLBrdfBakePass::Execute から、フレームの描画グラフ実行中に毎フレーム呼ばれるが、焼き済みなら即 return する。
-    // コマンド記録先 (r)・リソース管理 (resources)・パスで共有するハンドル群 (h) を、短い名前で取り出す。
-    auto& r         = ctx.commands;
-    auto& resources = ctx.resources;
-    auto& h         = ctx.handles;
+    // 呼ばれる時期: フレームの描画グラフ実行中に毎フレーム呼ばれるが、焼き済みなら即 return する。
+    // このパスは外部のテクスチャに書くため、グラフ上は出力なしに見える。AllowCulling が false なのはそのため。
+    // コマンド記録先 (r)・リソース管理 (resources)・SkyResources (sky) を、短い名前で取り出す。
+    auto& r         = in.core.Commands();
+    auto& resources = in.core.Resources();
+    const auto& sky = in.sky;
 
     // シェーダーか出力テクスチャがまだ作られていなければ何もしない。無効なハンドルで Dispatch すると失敗するため。
-    if (!h.iblBrdfBakeShader.IsValid() || !h.iblBrdfLut.IsValid()) {
+    if (!sky.iblBrdfBakeShader.IsValid() || !sky.iblBrdfLut.IsValid()) {
         return;
     }
 
@@ -35,7 +36,7 @@ void ExecuteIBLBakeBrdfLutPass(const RenderViewInputs& ctx)
     // 同じ LUT リソースに焼き済みの場合だけスキップする。bool だけだとデバイス
     // リセット後に再生成された未初期化テクスチャも焼き済み扱いになってしまう。
     auto& bakedTarget = resources.Lifetime().AcquireOwnedSystem<SkyResources>().bakedBrdfTarget;
-    if (bakedTarget == h.iblBrdfLut) {
+    if (bakedTarget == sky.iblBrdfLut) {
         return;
     }
 
@@ -43,24 +44,18 @@ void ExecuteIBLBakeBrdfLutPass(const RenderViewInputs& ctx)
     // 512x512 の BRDF LUT を 8x8 スレッドグループで Dispatch。
     // UAV_BRDF_LUT (u0) の RG に scale/bias を書き込む (B は 0、A は 1 で埋める。BRDFIntegration.cs.hlsl で確認)。
     renderer::ComputeCall bakeCS;
-    bakeCS.shader       = h.iblBrdfBakeShader;
+    bakeCS.shader       = sky.iblBrdfBakeShader;
     // u0: UAV_BRDF_LUT (起動時 1 回のみ。UAV_OUTPUT スロットを時分割で再利用)
-    bakeCS.uavOutputs[uav::BRDF_LUT] = h.iblBrdfLut;
+    bakeCS.uavOutputs[uav::BRDF_LUT] = sky.iblBrdfLut;
     // 64 グループ × 64 グループ = 512×512 スレッド
     bakeCS.dispatchX    = (512 + 7) / 8;
     bakeCS.dispatchY    = (512 + 7) / 8;
     bakeCS.dispatchZ    = 1;
     // GPU へ Dispatch (Compute Shader の起動) を依頼する。成功した時だけ焼き済みと記録し、失敗したら次フレームでやり直す。
     if (r.TryDispatch(bakeCS, resources)) {
-        bakedTarget = h.iblBrdfLut;
+        bakedTarget = sky.iblBrdfLut;
     }
 }
 
-
-void IBLBrdfBakePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
-{
-    // 描画グラフ (パスの実行順を管理する仕組み) から呼ばれる入口。実処理は ExecuteIBLBakeBrdfLutPass に任せる。
-    // このパスは外部のテクスチャに書くため、グラフ上は出力なしに見える。ヘッダーの AllowCulling が false なのはそのため。
-    ExecuteIBLBakeBrdfLutPass(ctx);
-}
+FBZZ_DEFINE_PASS_WITH(IBLBrdfBakePass, FBZZ_GRAPHICS_API);
 } // namespace fbzz::renderer

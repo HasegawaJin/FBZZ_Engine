@@ -14,8 +14,8 @@
 
 | パス | 物体ループ | 使うシェーダー | 1 物体あたりの発行数 |
 |------|-----------|--------------|-------------------|
-| GBuffer (Deferred 不透明) | `DeferredPasses.cpp:192` | `handles.gbufferShader` 1 本 | 1 |
-| Shadow | `EmitShadowCasters` (`ShadowCasterSubmission.cpp`) | `handles.shadowShader` 1 本 | カスケード数 + Spot/Point の面数 |
+| GBuffer (Deferred 不透明) | `DeferredPasses.cpp:192` | `DeferredResources::gbufferShader` 1 本 | 1 |
+| Shadow | `EmitShadowCasters` (`ShadowCasterSubmission.cpp`) | `ShadowResources::shadowShader` 1 本 | カスケード数 + Spot/Point の面数 |
 | Velocity | `VelocityPass.cpp` | `Motion/Velocity.hlsl` 1 本 | 1 (TAA / Motion Blur 有効時) |
 | ObjectMask | `ObjectMaskPass.cpp` | `Pipeline/Mask/ObjectMask.hlsl` 1 本 | 要求のある物体だけ |
 | Forward 不透明 | `ForwardPasses.cpp` | **マテリアルごとに違う** (`material->shader`) | 1 |

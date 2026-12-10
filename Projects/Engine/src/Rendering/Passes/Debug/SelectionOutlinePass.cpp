@@ -7,6 +7,10 @@
 #include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Constants/SelectionConstantsCB.hpp>
 #include "SelectionPasses.hpp"
+#include <Graphics/Features/Geometry/OutlineMaskResources.hpp>
+#include <Graphics/Features/PostProcess/PostProcessResources.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -21,7 +25,8 @@ void ExecuteSelectionOutlinePass(renderer::PassResources& res, const RenderViewI
 
     auto& r = ctx.commands;
     auto& resources = ctx.resources;
-    auto& h = ctx.handles;
+    const auto& post = renderer::ReadPart<renderer::PostProcessResources>(ctx);
+    const auto& outline = renderer::ReadPart<renderer::OutlineMaskResources>(ctx);
     const auto& rs = ctx.settings;
     // FXAA がグラフ上でも有効な場合だけ中継へ描く。
     const bool writesIntermediate = rs.postProcess.fxaaEnabled && rs.IsPassEnabled("FXAA");
@@ -42,20 +47,20 @@ void ExecuteSelectionOutlinePass(renderer::PassResources& res, const RenderViewI
     const float renderToOutput = ctx.outputWidth > 0u
         ? static_cast<float>(ctx.width) / static_cast<float>(ctx.outputWidth) : 1.0f;
     outlineData.width = rs.selection.outlineWidth * renderToOutput;
-    resources.Update(h.outlineCB, &outlineData, sizeof(renderer::OutlineCB));
+    resources.Update(outline.outlineCB, &outlineData, sizeof(renderer::OutlineCB));
 
     // `SelectionOutline.hlsl` はマスク探索の 1 タップ幅を b5 の texelSize で決める。直前に b5 を書いたパス頼みだと、ポストプロセスチェーンの構成次第で輪郭幅が変わる。
     const renderer::PostProcCB outlinePostData = renderer::MakeScreenPostProcCB(ctx.width, ctx.height);
-    resources.Update(h.postprocCB, &outlinePostData, sizeof(renderer::PostProcCB));
+    resources.Update(post.postprocCB, &outlinePostData, sizeof(renderer::PostProcCB));
 
     r.SetRenderTarget(output, resources);
 
     renderer::DrawCall outlineDC;
-    outlineDC.shader = h.selectionOutlineShader;
-    outlineDC.pipelineState = h.postprocPSO;
+    outlineDC.shader = outline.selectionOutlineShader;
+    outlineDC.pipelineState = renderer::ReadPart<renderer::CommonRenderResources>(ctx).postprocPSO;
     outlineDC.vertexCount = 3;
-    outlineDC.constantBuffers[renderer::cb::MATERIAL] = h.outlineCB;
-    outlineDC.constantBuffers[renderer::cb::POSTPROC] = h.postprocCB;
+    outlineDC.constantBuffers[renderer::cb::MATERIAL] = outline.outlineCB;
+    outlineDC.constantBuffers[renderer::cb::POSTPROC] = post.postprocCB;
     const auto previousResult = res.Blackboard(renderer::bbkey::POST_PROCESS_INPUT);
     outlineDC.textures[renderer::srv::POST_COLOR] = previousResult.IsValid()
         ? previousResult

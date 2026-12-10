@@ -6,7 +6,6 @@
 #include <Core/Util/Fnv1a.hpp>
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Graphics/RHI/State/RenderState.hpp>
@@ -210,37 +209,6 @@ void PostProcessResources::Prepare(ResourceManager& resources, const RenderSetti
     proceduralColorLut = resources.Textures().Create3D(
         pixels.data(), PROCEDURAL_LUT_SIZE, PROCEDURAL_LUT_SIZE, PROCEDURAL_LUT_SIZE);
     proceduralColorLutHash = lutHash;
-}
-
-void PostProcessResources::Bind(RenderPassHandles& handles) const
-{
-    // 描画パスが使うハンドル (資源への参照番号) の共有表へ、このクラスが持つ資源を登録する。
-    // パスは所有者を知らなくても、表から必要なシェーダーやバッファを取り出せる。
-    handles.compositeShader = compositeShader;
-    handles.ssaoShader = ssaoShader;
-    handles.ssaoBlurShader = ssaoBlurShader;
-    handles.bloomDownShader = bloomDownShader;
-    handles.bloomUpShader = bloomUpShader;
-    handles.customComposeShader = customComposeShader;
-    handles.fxaaShader = fxaaShader;
-    handles.upscaleShader = upscaleShader;
-    handles.downscaleShader = downscaleShader;
-    handles.gtaoShader = gtaoShader;
-    handles.gtaoBlurShader = gtaoBlurShader;
-    handles.ssrShader = ssrShader;
-    handles.ssrResolveShader = ssrResolveShader;
-    handles.volumetricShader = volumetricShader;
-    handles.contactShadowShader = contactShadowShader;
-    handles.taaShader = taaShader;
-    handles.taaPSO = taaPSO;
-    handles.motionBlurShader = motionBlurShader;
-    handles.lensFlareShader = lensFlareShader;
-    handles.lensFlarePSO = lensFlarePSO;
-    handles.exposureHistogramCS = exposureHistogramCS;
-    handles.exposureAverageCS = exposureAverageCS;
-    handles.exposureCB = exposureCB;
-    handles.postprocCB = postprocCB;
-    handles.proceduralColorLut = proceduralColorLut;
 }
 
 } // namespace fbzz::renderer

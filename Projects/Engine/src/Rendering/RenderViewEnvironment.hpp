@@ -8,7 +8,7 @@
 namespace fbzz::renderer {
 class ResourceManager;
 struct RenderSettings;
-struct RenderPassHandles;
+struct RenderEnvironmentState;
 struct RenderViewResources;
 }
 namespace fbzz::scene { struct RenderViewInputs; }
@@ -17,7 +17,7 @@ namespace fbzz::scene { struct RenderViewInputs; }
 namespace fbzz::scene::render_view_detail {
 
 void ResolveViewIblTextures(renderer::ResourceManager& resources, const renderer::RenderSettings& settings,
-    renderer::RenderPassHandles& handles);
+    renderer::RenderEnvironmentState& environment);
 void PrepareViewEnvironment(RenderViewInputs& context, renderer::RenderViewResources& view,
     IblSource iblSource, float screenAoStrength, float screenContactShadowStrength);
 

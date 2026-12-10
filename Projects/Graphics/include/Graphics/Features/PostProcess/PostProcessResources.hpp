@@ -11,7 +11,6 @@
 namespace fbzz::renderer {
 
 class ResourceManager;
-struct RenderPassHandles;
 struct RenderSettings;
 
 /// @brief ポストプロセス (合成・AO・Bloom・AA・SSR・露出・レンズフレア・LUT カラーグレーディングなど) のシェーダー・PSO・定数バッファ。
@@ -58,9 +57,6 @@ struct PostProcessResources final : IGpuResourceOwner {
     /// @param[in] settings LUT カラーグレーディングの設定を持つ描画設定。
     /// @note 無効な設定では何もしない。設定のハッシュが変わったときだけ作り直す。
     FBZZ_GRAPHICS_API void Prepare(ResourceManager& resources, const RenderSettings& settings);
-    /// @brief 描画パスへ渡す非所有ハンドルを書く。
-    /// @param[in,out] handles このビューの描画パスのハンドル。この持ち主が持つ分だけを書く。
-    FBZZ_GRAPHICS_API void Bind(RenderPassHandles& handles) const;
 };
 
 } // namespace fbzz::renderer

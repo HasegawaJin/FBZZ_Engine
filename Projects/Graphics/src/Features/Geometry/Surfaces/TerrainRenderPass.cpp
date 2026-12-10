@@ -30,6 +30,9 @@
 #include "TerrainGpuSelection.hpp"
 #include "TerrainLodSelection.hpp"
 #include "TerrainMeshletView.hpp"
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 
 namespace fbzz::renderer {
 
@@ -86,14 +89,14 @@ renderer::DrawCall MakeTerrainDrawCall(const RenderViewInputs& ctx, TerrainDrawM
     call.constantBuffers[cb::CAMERA] = bindings.cameraCB;
     call.constantBuffers[cb::OBJECT] = bindings.objectCB;
     call.constantBuffers[cb::LIGHT] = ctx.handles.lightCB;
-    call.constantBuffers[cb::SHADOW] = ctx.handles.shadowCB;
+    call.constantBuffers[cb::SHADOW] = ReadPart<ShadowResources>(ctx).shadowCB;
     // b8: 画面空間 AO / 接触影の強度。Forward の地形がこれを読む。
     call.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
     BindForwardShadingResources(call, ctx);
     if (mode == TerrainDrawMode::Forward) {
-        call.textures[srv::IBL_IRRADIANCE] = ctx.handles.iblIrradiance;
-        call.textures[srv::IBL_PREFILTER] = ctx.handles.iblPrefilter;
-        call.textures[srv::IBL_BRDF_LUT] = ctx.handles.iblBrdfLut;
+        call.textures[srv::IBL_IRRADIANCE] = ctx.iblIrradiance;
+        call.textures[srv::IBL_PREFILTER] = ctx.iblPrefilter;
+        call.textures[srv::IBL_BRDF_LUT] = ReadPart<SkyResources>(ctx).iblBrdfLut;
     }
 
     // 地形の質感の混ぜ方 (スプラット: 場所ごとに複数のテクスチャをどれだけ混ぜるか) の情報と、影の深度テクスチャを結び付ける。

@@ -5,6 +5,7 @@
 #pragma once
 #include <Graphics/Frame/Passes/Context/RenderFrameStats.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderSkinningInput.hpp>
 #include <Graphics/Frame/Constants/PunctualShadowConstantsCB.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
@@ -106,6 +107,15 @@ inline void SeedStaticShadowKeys(const RenderViewInputs& in, RenderPassOutputs& 
 inline void SubmitCounted(const RenderViewInputs& in, RenderPassOutputs& out, const renderer::DrawCall& call)
 {
     in.commands.Submit(call, in.resources);
+    ++out.statsDrawCalls;
+    out.statsVertexCount   += DrawCallVertexCount(call);
+    out.statsTriangleCount += DrawCallTriangleCount(call);
+}
+
+/// @note RenderPassWith のパス用の SubmitCounted。ViewCore (全パス共通の窓口) だけで描画と統計の加算を行う。
+inline void SubmitCounted(const ViewCore& core, RenderPassOutputs& out, const renderer::DrawCall& call)
+{
+    core.Commands().Submit(call, core.Resources());
     ++out.statsDrawCalls;
     out.statsVertexCount   += DrawCallVertexCount(call);
     out.statsTriangleCount += DrawCallTriangleCount(call);

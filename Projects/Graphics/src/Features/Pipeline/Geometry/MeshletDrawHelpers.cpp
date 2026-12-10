@@ -2,6 +2,7 @@
 /// @brief   メッシュレット描画のシェーダー状態 (所有者ごと) と、メッシュシェーダーの描画命令の準備・提出。
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
+#include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include "MeshletDrawInternal.hpp"
 #include <Graphics/Features/Pipeline/Geometry/MeshletDrawHelpers.hpp>

@@ -8,9 +8,12 @@
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
+#include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include <Graphics/RHI/Geometry/SkinningPolicy.hpp>
 #include <Graphics/Features/Geometry/Animation/SkinningComputePass.hpp>
 #include <Graphics/Features/Geometry/Lighting/SkyCapture.hpp>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/Frame/Visibility/InstanceBatch.hpp>
 #include "../../../../Graphics/src/RHI/Geometry/OwnedSkinningBatch.hpp"
@@ -737,7 +740,7 @@ TEST_F(ThreadedRhiTest, SkyLightBakeDoesNotWaitForPacketCompletion)
     renderer::Camera camera{};
     renderer::RenderSettings settings{};
     renderer::RenderPassHandles handles{};
-    handles.skyEnvCubeRT = {1, 1};
+    m_resources->Lifetime().AcquireOwnedSystem<renderer::SkyResources>().skyEnvCubeRT = {1, 1};
     renderer::EnvironmentResources environment{};
     renderer::RenderViewInputs context{{}, {renderer, *m_resources, camera, settings, {}, ~0u, handles}};
     context.environmentResources = &environment;
@@ -794,7 +797,7 @@ TEST_F(ThreadedRhiTest, CancelledSkyLightBakeCanCaptureAgain)
     renderer::Camera camera{};
     renderer::RenderSettings settings{};
     renderer::RenderPassHandles handles{};
-    handles.skyEnvCubeRT = {1, 1};
+    m_resources->Lifetime().AcquireOwnedSystem<renderer::SkyResources>().skyEnvCubeRT = {1, 1};
     renderer::EnvironmentResources environment{};
     renderer::RenderViewInputs context{{}, {render, *m_resources, camera, settings, {}, ~0u, handles}};
     context.environmentResources = &environment;
@@ -1097,9 +1100,10 @@ protected:
         m_resources = std::make_unique<renderer::ResourceManager>(*m_rhi);
         const auto shaderPath = m_temp.File("OwnedSkinning.hlsl");
         std::ofstream(shaderPath) << "float4 main() : SV_Target { return 0; }";
-        m_handles.skinningComputeCS = m_resources->Shaders().Load(shaderPath.generic_string());
-        m_handles.skinningCB = m_resources->Buffers().CreateConstant(16);
-        ASSERT_TRUE(m_handles.skinningComputeCS.IsValid());
+        auto& skinning = renderer_test::AcquireEmptyOwner<renderer::SkinningComputeResources>(*m_resources);
+        skinning.skinningComputeCS = m_resources->Shaders().Load(shaderPath.generic_string());
+        skinning.skinningCB = m_resources->Buffers().CreateConstant(16);
+        ASSERT_TRUE(skinning.skinningComputeCS.IsValid());
     }
     void TearDown() override
     {
@@ -1139,7 +1143,6 @@ TEST_F(OwnedSkinningOperationTest, DeformedReadinessReusesLookupWithoutMovingCom
     const SkinningBatchEnvironment environment("1", "0", "1");
     m_probe.bindless = true;
     m_settings.geometry.gpuInstancing = true;
-    m_handles.gbufferShader = m_handles.skinningComputeCS;
     m_handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     renderer::RenderViewInputs skinning{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     renderer::RenderPassOutputs skinningOutputs;
@@ -1163,7 +1166,9 @@ TEST_F(OwnedSkinningOperationTest, DeformedReadinessReusesLookupWithoutMovingCom
 
     const renderer::SkinnedVertex source{};
     renderer::DrawCall call;
-    call.shader = m_handles.gbufferShader;
+    // 束ね役は「束ねる前の GBuffer シェーダー」をパスで引いて変形用との対応を決める。テストも同じパスから引いた実物を使う。
+    call.shader = m_resources->Shaders().Load(renderer::GBUFFER_SHADER_PATH);
+    ASSERT_TRUE(call.shader.IsValid());
     call.vertexCount = 3;
     call.deformationSource = m_resources->Buffers().CreateVertex(&source, sizeof(source), sizeof(source));
     const renderer::PerObjectCB object{};

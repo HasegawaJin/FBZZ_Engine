@@ -2,6 +2,7 @@
 /// @brief   標準 GBuffer と DeferredLighting の発光を実 GPU の HDR 読み戻しで検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
+#include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
 #include "Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
@@ -50,6 +51,7 @@
 #include <string>
 #include <vector>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Features/Geometry/DeferredResources.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -128,11 +130,11 @@ TEST_F(DeferredEmissionTest, StencilVolumeMovesAcrossReceiverWhenPointLightMoves
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
     r::RenderPassHandles handles;
     handles.depthCopyShader = resources.Shaders().Load((root / "Pipeline/Deferred/DepthCopy.hlsl").generic_string());
-    handles.deferredLightingShader = resources.Shaders().Load((root / "Pipeline/Deferred/DeferredLighting.hlsl").generic_string());
+    resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>().deferredLightingShader = resources.Shaders().Load((root / "Pipeline/Deferred/DeferredLighting.hlsl").generic_string());
     resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().stencilVolumeShader = resources.Shaders().Load((root / "Pipeline/Shadow/StencilVolume.hlsl").generic_string());
     const auto geometryShader = resources.Shaders().Load((root / "Pipeline/Deferred/GBuffer.hlsl").generic_string());
     handles.defaultPSO = resources.Pipelines().Create({.rasterizer = r::RasterizerMode::SOLID_NOCULL});
-    handles.postprocPSO = resources.Pipelines().Create({.rasterizer = r::RasterizerMode::SOLID_NOCULL, .depth = r::DepthMode::DEPTH_OFF});
+    resources.Lifetime().AcquireOwnedSystem<r::CommonRenderResources>().postprocPSO = resources.Pipelines().Create({.rasterizer = r::RasterizerMode::SOLID_NOCULL, .depth = r::DepthMode::DEPTH_OFF});
     auto hdrDesc = r::CameraDepthTargetDesc(1);
     hdrDesc.withStencil = true;
     const auto hdr = resources.RenderTargets().Create(EXTENT, EXTENT, hdrDesc);
@@ -176,10 +178,10 @@ TEST_F(DeferredEmissionTest, StencilVolumeMovesAcrossReceiverWhenPointLightMoves
     handles.frameCB = resources.Buffers().CreateConstant(sizeof(frame));
     handles.objectCB = resources.Buffers().CreateConstant(sizeof(object));
     handles.lightCB = resources.Buffers().CreateConstant(sizeof(lights));
-    handles.shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+    resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
     handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
-    handles.punctualShadowCB = resources.Buffers().CreateConstant(sizeof(slots));
-    handles.postprocCB = resources.Buffers().CreateConstant(sizeof(r::PostProcCB));
+    resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().punctualShadowCB = resources.Buffers().CreateConstant(sizeof(slots));
+    resources.Lifetime().AcquireOwnedSystem<r::PostProcessResources>().postprocCB = resources.Buffers().CreateConstant(sizeof(r::PostProcCB));
     const auto surface = resources.Buffers().CreateConstant(sizeof(material));
     auto scene = std::make_shared<r::RenderInputs>();
     scene->geometry.EditObjects().emplace_back().colorEligible = true;
@@ -207,11 +209,11 @@ TEST_F(DeferredEmissionTest, StencilVolumeMovesAcrossReceiverWhenPointLightMoves
         device.BeginFrame();
         resources.Update(handles.frameCB, &frame, sizeof(frame));
         resources.Update(handles.objectCB, &object, sizeof(object));
-        resources.Update(handles.punctualShadowCB, &slots, sizeof(slots));
+        resources.Update(resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().punctualShadowCB, &slots, sizeof(slots));
         resources.Update(handles.lightCB, &lights, sizeof(lights));
         const r::ShadowConstantsCB shadow{};
         const r::AdvancedGraphicsCB advanced{};
-        resources.Update(handles.shadowCB, &shadow, sizeof(shadow));
+        resources.Update(resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB, &shadow, sizeof(shadow));
         resources.Update(handles.advancedGraphicsCB, &advanced, sizeof(advanced));
         resources.Update(surface, &material, sizeof(material));
         device.SetRenderTarget(gbuffer, resources);
@@ -286,10 +288,10 @@ TEST_F(DeferredEmissionTest, ForwardOnlyBackgroundIsCompositedBeforeTransparentF
         handles.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
         handles.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
         handles.lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
-        handles.shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
+        resources.Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
         handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
         ASSERT_TRUE(shader && hdr && vertexBuffer && indexBuffer && opaqueCB && transparentCB && farTransparentCB
-            && handles.frameCB && handles.objectCB && handles.lightCB && handles.shadowCB && handles.advancedGraphicsCB);
+            && handles.frameCB && handles.objectCB && handles.lightCB && resources.Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowCB && handles.advancedGraphicsCB);
         renderer::Camera camera;
         camera.m_position = {};
         camera.LookAt({0, 0, 1});
@@ -358,7 +360,7 @@ TEST_F(DeferredEmissionTest, ForwardOnlyBackgroundIsCompositedBeforeTransparentF
                 device.BeginFrame();
                 resources.Update(handles.frameCB, &frame, sizeof(frame));
                 resources.Update(handles.lightCB, &light, sizeof(light));
-                resources.Update(handles.shadowCB, &shadow, sizeof(shadow));
+                resources.Update(resources.Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowCB, &shadow, sizeof(shadow));
                 resources.Update(handles.advancedGraphicsCB, &advanced, sizeof(advanced));
                 resources.Update(opaqueCB, &opaque, sizeof(opaque));
                 resources.Update(transparentCB, &transparent, sizeof(transparent));
@@ -403,17 +405,18 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
     {
         renderer::ResourceManager resources(device);
         renderer::RenderPassHandles handles;
-        handles.particleShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+        auto& particles = resources.Lifetime().AcquireOwnedSystem<renderer::ParticleResources>();
+        particles.particleShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
             / "Material/Effects/Particle.hlsl").generic_string());
         const uint32_t quadIndices[]{0, 1, 2, 2, 1, 3};
-        handles.particleIB = resources.Buffers().CreateIndex(quadIndices, 6);
-        handles.particlePSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
+        particles.particleIB = resources.Buffers().CreateIndex(quadIndices, 6);
+        particles.particlePSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::ADDITIVE, renderer::DepthMode::DEPTH_READ});
-        handles.particleAlphaPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
+        particles.particleAlphaPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::ALPHA_BLEND, renderer::DepthMode::DEPTH_READ});
         handles.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
         handles.lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
-        handles.shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
+        resources.Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
         handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
         const auto particleCB = resources.Buffers().CreateConstant(sizeof(renderer::ParticleRenderCB));
         const auto hdr = resources.RenderTargets().Create(extent, extent,
@@ -421,8 +424,8 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
         const auto depth = resources.RenderTargets().Create(extent, extent, renderer::CameraDepthTargetDesc(0));
         const uint8_t whiteRgba[]{255, 255, 255, 255};
         const auto white = resources.Textures().Create(whiteRgba, 1, 1);
-        ASSERT_TRUE(handles.particleShader && handles.particleIB && handles.particlePSO && handles.particleAlphaPSO
-            && handles.frameCB && handles.lightCB && handles.shadowCB && handles.advancedGraphicsCB
+        ASSERT_TRUE(particles.particleShader && particles.particleIB && particles.particlePSO && particles.particleAlphaPSO
+            && handles.frameCB && handles.lightCB && resources.Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowCB && handles.advancedGraphicsCB
             && particleCB && hdr && depth && white);
         renderer::Camera camera;
         camera.m_position = {};
@@ -480,7 +483,7 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
             device.BeginFrame();
             resources.Update(handles.frameCB, &frame, sizeof(frame));
             resources.Update(handles.lightCB, &light, sizeof(light));
-            resources.Update(handles.shadowCB, &shadow, sizeof(shadow));
+            resources.Update(resources.Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowCB, &shadow, sizeof(shadow));
             resources.Update(handles.advancedGraphicsCB, &advanced, sizeof(advanced));
             device.SetRenderTarget(depth, resources);
             device.ClearDepth();
@@ -1396,25 +1399,29 @@ TEST_F(DeferredEmissionTest, RejectsStaleSsrReceiptBeforePublishingAnOldResult)
     {
         renderer::ResourceManager resources(device);
         renderer::RenderPassHandles handles;
-        handles.ssrShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+        auto& postProcessRes = resources.Lifetime().AcquireOwnedSystem<renderer::PostProcessResources>();
+        auto& commonRes = resources.Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>();
+        renderer::RenderViewResources view;
+        postProcessRes.ssrShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
             / "PostProcess/Reflections/SSR.cs.hlsl").generic_string());
-        handles.ssrResult = resources.RenderTargets().CreateComputeTexture(1, 1);
-        handles.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
-        handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
-        handles.postprocCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
+        view.ssrResult = resources.RenderTargets().CreateComputeTexture(1, 1);
+        commonRes.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+        view.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+        postProcessRes.postprocCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
         const auto gbuffer = resources.RenderTargets().Create(1, 1, renderer::CameraDepthTargetDesc(2));
         const auto hdr = resources.RenderTargets().Create(1, 1, renderer::CameraDepthTargetDesc(1));
-        ASSERT_TRUE(handles.ssrShader && handles.ssrResult && handles.frameCB
-            && handles.advancedGraphicsCB && handles.postprocCB && gbuffer && hdr);
+        ASSERT_TRUE(postProcessRes.ssrShader && view.ssrResult && commonRes.frameCB
+            && view.advancedGraphicsCB && postProcessRes.postprocCB && gbuffer && hdr);
         renderer::Camera camera;
         renderer::RenderSettings settings;
         settings.ssr.enabled = true;
         renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
         context.width = context.height = 1;
+        context.viewResources = &view;
         context.externalReflectionResolvePlanned = context.ssrPassPlanned = true;
         context.resourceRegistry.BindTarget("GBuffer", gbuffer);
         context.resourceRegistry.BindTarget("HDR", hdr);
-        context.resourceRegistry.BindTexture("SSRResult", handles.ssrResult);
+        context.resourceRegistry.BindTexture("SSRResult", view.ssrResult);
         renderer::SSRPass pass;
         renderer::PassBuilder builder;
         pass.Setup(builder, context);
@@ -1429,7 +1436,7 @@ TEST_F(DeferredEmissionTest, RejectsStaleSsrReceiptBeforePublishingAnOldResult)
         renderer::ExecuteSSRPass(context);
         EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED));
         context.resourceRegistry.BindTarget("HDR", hdr);
-        resources.Release(handles.frameCB);
+        resources.Release(commonRes.frameCB);
         context.Res().Blackboard(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED) = true;
         renderer::ExecuteSSRPass(context);
         EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED));

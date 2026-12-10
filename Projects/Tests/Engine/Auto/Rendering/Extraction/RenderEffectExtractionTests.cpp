@@ -14,6 +14,7 @@
 #include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderTrailExtractor.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 namespace fbzz::tests {
@@ -27,6 +28,7 @@ protected:
         renderer::Camera camera;
         scene::RenderViewInputs context(m_scene, {m_device, m_resources, camera, m_settings, {}, UINT32_MAX, m_handles});
         renderer::EffectRenderInputs output;
+        context.viewResources = &m_view;
         context.time = m_time;
         context.deltaTime = m_deltaTime;
         extractor(context, output);
@@ -38,6 +40,7 @@ protected:
     scene::Scene m_scene;
     renderer::RenderSettings m_settings;
     renderer::RenderPassHandles m_handles;
+    renderer::RenderViewResources m_view; ///< 抽出文脈へ渡すビューごとの資源。カスタムポストのシェーダー表を持つ。
     float m_time = 1.0f; ///< 抽出文脈へ渡すシミュレーション経過時間 [s]。
     float m_deltaTime = 0.25f; ///< 抽出文脈へ渡すゲーム時間のフレーム秒 [s]。
 };
@@ -121,7 +124,7 @@ TEST_F(RenderEffectExtractionTest, CustomPostKeepsEnabledEffectsAtTheirConfigure
     const auto fallback = m_resources.Shaders().Load("FallbackPost.hlsl");
     ASSERT_TRUE(skipped.IsValid());
     ASSERT_TRUE(fallback.IsValid());
-    m_handles.customPostProcessShaders = {skipped, fallback};
+    m_view.customPostProcessShaders = {skipped, fallback};
     auto& effects = m_settings.postProcess.customEffects;
     effects.resize(2);
     effects[1].enabled = true;

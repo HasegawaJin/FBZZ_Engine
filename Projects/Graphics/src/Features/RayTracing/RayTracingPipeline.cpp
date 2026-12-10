@@ -21,6 +21,8 @@
 #include <algorithm>
 #include <cmath>
 #include "RayGraphDeclarations.hpp"
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 
 namespace fbzz::renderer {
 namespace {
@@ -57,7 +59,7 @@ bool IsProbeVolumeReady(const RenderViewInputs& context, const RenderViewResourc
     if (volume.intensity <= 0) {
         return true;
     }
-    const auto* texture = resources.Get(context.handles.lightProbeSH[slot]);
+    const auto* texture = resources.Get(context.lightProbeSH[slot]);
     if (!texture || texture->GetBindlessIndex() == INVALID_BINDLESS_INDEX) {
         return false;
     }
@@ -79,7 +81,7 @@ bool IsProbeVolumeReady(const RenderViewInputs& context, const RenderViewResourc
 bool IsRayDiffuseIndirectReady(const RenderViewInputs& context, const RenderViewResources& view)
 {
     auto& resources = context.resources;
-    const auto* irradiance = resources.Get(context.handles.iblIrradiance);
+    const auto* irradiance = resources.Get(context.iblIrradiance);
     const auto& data = view.advancedGraphicsSnapshot;
     if (!view.advancedGraphicsSnapshotValid || !resources.Get(context.handles.advancedGraphicsCB)
         || !irradiance || irradiance->GetBindlessIndex() == INVALID_BINDLESS_INDEX
@@ -464,18 +466,18 @@ void DeclareReflectionLightingTextures(RenderPipeline& pipeline, const RenderVie
         }
         pipeline.DeclareTexture(std::string(name), handle, description);
     };
-    declareLightingTexture(resname::RAY_REFLECTION_IRRADIANCE, context.handles.iblIrradiance);
-    declareLightingTexture(resname::RAY_REFLECTION_PREFILTER, context.handles.iblPrefilter);
-    declareLightingTexture(resname::RAY_REFLECTION_BRDF_LUT, context.handles.iblBrdfLut);
+    declareLightingTexture(resname::RAY_REFLECTION_IRRADIANCE, context.iblIrradiance);
+    declareLightingTexture(resname::RAY_REFLECTION_PREFILTER, context.iblPrefilter);
+    declareLightingTexture(resname::RAY_REFLECTION_BRDF_LUT, ReadPart<SkyResources>(context).iblBrdfLut);
     for (size_t slot = 0; slot < 2; ++slot) {
         declareLightingTexture(IndexedResourceName(resname::RAY_REFLECTION_LIGHT_PROBE_PREFIX, slot),
             state.diffuseIndirectEnabled && view.advancedGraphicsSnapshot.probeVolumes[slot].intensity > 0
-                ? context.handles.lightProbeSH[slot] : ResourceHandle<TextureTag>{});
+                ? context.lightProbeSH[slot] : ResourceHandle<TextureTag>{});
     }
     for (size_t slot = 0; slot < 2; ++slot) {
         declareLightingTexture(IndexedResourceName(resname::RAY_REFLECTION_PROBE_VISIBILITY_PREFIX, slot),
             state.diffuseIndirectEnabled && view.advancedGraphicsSnapshot.probeVolumes[slot].intensity > 0
-                ? context.handles.lightProbeVisibility[slot] : ResourceHandle<TextureTag>{});
+                ? context.lightProbeVisibility[slot] : ResourceHandle<TextureTag>{});
     }
 }
 

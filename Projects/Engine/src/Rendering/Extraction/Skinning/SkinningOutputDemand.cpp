@@ -28,6 +28,8 @@
 #include <limits>
 #include <utility>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Features/Geometry/Lighting/ProbeCaptureResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 
 namespace fbzz::scene {
 
@@ -268,8 +270,9 @@ void ObserveProbeDemand(const RenderViewInputs& context, SceneDemandSnapshot& re
             }
         }
     }
-    const bool canBake=context.handles.lightProbeProjectCS.IsValid() && context.handles.lightProbeProjectCB.IsValid()
-        && context.handles.lightProbeCaptureFrameCB.IsValid() && context.handles.lightProbeCaptureAdvancedCB.IsValid();
+    const auto& capture=renderer::ReadPart<renderer::ProbeCaptureResources>(context);
+    const bool canBake=capture.lightProbeProjectCS.IsValid() && capture.lightProbeProjectCB.IsValid()
+        && capture.lightProbeCaptureFrameCB.IsValid() && capture.lightProbeCaptureAdvancedCB.IsValid();
     for(EntityID id:scene.GetEntities<LightProbeVolumeComponent>()) {
         const auto* object = scene.GetGameObject(id);
         const auto* volume = scene.GetComponent<LightProbeVolumeComponent>(id);

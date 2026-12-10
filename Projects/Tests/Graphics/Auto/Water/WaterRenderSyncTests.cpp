@@ -43,6 +43,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -284,8 +286,8 @@ protected:
         auto& sceneDepth = viewTargets.waterSceneDepthRT;
         m_handles.lightCB = m_lightCB;
         m_handles.defaultPSO = m_state;
-        m_handles.postprocPSO = m_state;
-        m_handles.shadowCB = m_shadowCB;
+        resources.Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().postprocPSO = m_state;
+        resources.Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowCB = m_shadowCB;
         m_handles.advancedGraphicsCB = m_advancedCB;
         renderer::RenderViewInputs context{{}, {device, resources, camera, m_settings,
             m_rasterTarget, UINT32_MAX, m_handles}};

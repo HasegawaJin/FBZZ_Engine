@@ -14,6 +14,7 @@
 #include <Graphics/Features/Pipeline/View/AuxiliaryViews.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/Geometry/Frustum.hpp>
+#include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/Frame/RenderData/RenderProbeInput.hpp>
 #include <Graphics/Frame/Capture/RenderProbeCapture.hpp>
 #include <Graphics/Features/Pipeline/Resources/ReflectionProbeResources.hpp>
@@ -30,6 +31,10 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <Graphics/Features/Geometry/Lighting/ProbeCaptureResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
+#include <Graphics/Features/PostProcess/PostProcessResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 namespace fbzz::renderer {
 
 using probe_capture_detail::CaptureCandidate;
@@ -344,13 +349,13 @@ bool PrepareProbeCaptureShadowConstants(const RenderViewInputs& ctx)
 {
     // 撮影用の影の定数バッファーを用意する関数。撮影はメインカメラの影 (カスケードなど) を使えないので、影を無効にした値を書く。
     // バッファーが無い・小さい場合は false を返して撮影を諦める。
-    const auto& h = ctx.handles;
+    const auto& probe = ReadPart<ProbeCaptureResources>(ctx);
     auto& resources = ctx.resources;
-    const auto* shadowBuffer = resources.Get(h.reflectionProbeCaptureShadowCB);
+    const auto* shadowBuffer = resources.Get(probe.reflectionProbeCaptureShadowCB);
     if (!shadowBuffer || shadowBuffer->GetSize() < sizeof(ShadowConstantsCB)) {
         return false;
     }
-    const auto* punctualBuffer = resources.Get(h.reflectionProbeCapturePunctualCB);
+    const auto* punctualBuffer = resources.Get(probe.reflectionProbeCapturePunctualCB);
     if (!punctualBuffer || punctualBuffer->GetSize() < sizeof(PunctualShadowConstantsCB)) {
         return false;
     }
@@ -373,8 +378,8 @@ bool PrepareProbeCaptureShadowConstants(const RenderViewInputs& ctx)
         punctual.legacyShapedLight[i * kLegacyShapedLightStride + 5].z = -1.0f;
     }
 
-    resources.Update(h.reflectionProbeCaptureShadowCB, &shadow, sizeof(shadow));
-    resources.Update(h.reflectionProbeCapturePunctualCB, &punctual, sizeof(punctual));
+    resources.Update(probe.reflectionProbeCaptureShadowCB, &shadow, sizeof(shadow));
+    resources.Update(probe.reflectionProbeCapturePunctualCB, &punctual, sizeof(punctual));
     return true;
 }
 
@@ -392,8 +397,8 @@ bool CaptureReflectionProbe(const RenderViewInputs& ctx, const RenderReflectionP
     PostProcCB post{};
     post.exposure = 1;
     post.time = ctx.time;
-    resources.Update(h.postprocCB, &post, sizeof(post));
-    resources.Update(h.atmosphereCB, &input.atmosphere, sizeof(input.atmosphere));
+    resources.Update(ReadPart<PostProcessResources>(ctx).postprocCB, &post, sizeof(post));
+    resources.Update(ReadPart<SkyResources>(ctx).atmCB, &input.atmosphere, sizeof(input.atmosphere));
     const auto projection = math::Matrix4::Perspective(
         math::ToRad(CUBEMAP_FACE_FOV_DEGREES), 1.0f, CAPTURE_NEAR, CAPTURE_FAR);
     std::vector<CaptureCandidate> candidates;

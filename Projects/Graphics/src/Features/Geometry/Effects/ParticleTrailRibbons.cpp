@@ -5,6 +5,8 @@
 #include "ParticleDrawInternal.hpp"
 #include "ParticleTrailRibbonBuilder.hpp"
 #include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
+#include <Graphics/Features/Geometry/Effects/TrailResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/RenderData/Effects/ParticleColorSpace.hpp>
 #include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
@@ -24,8 +26,9 @@ void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRa
     // 粒子ごとの履歴の点から、連続した帯 (リボン) を作って描く。ビルボードを点に並べる方式では、太くすると粒の連なりが目立つため、折れ線として帯を張る。色は帯の長さ方向に colorStart から colorEnd へ変わる。粒子ごとの色のばらつきは、1 回の描画命令にまとめる都合で反映されない。
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
+    const auto& trailResources = ReadPart<TrailResources>(ctx);
     // 帯を描くシェーダー・PSO・テクスチャが無ければ描けないので戻る。粒子が 0 個のときも描くものが無い。
-    if (!h.trailShader.IsValid() || !h.trailPSO.IsValid() || !emitter.runtime.texture.IsValid()) {
+    if (!trailResources.trailShader.IsValid() || !trailResources.trailPSO.IsValid() || !emitter.runtime.texture.IsValid()) {
         return;
     }
     if (particles.Size() == 0) {
@@ -75,8 +78,8 @@ void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRa
     renderer::DrawCall dc;
     dc.vertexBuffer = ribbonVB;
     dc.vertexCount  = static_cast<uint32_t>(vertices.size());
-    dc.shader       = h.trailShader;
-    dc.pipelineState = h.trailPSO;
+    dc.shader       = trailResources.trailShader;
+    dc.pipelineState = trailResources.trailPSO;
     dc.layer        = renderer::RenderLayer::TRANSPARENT_LAYER;
     dc.constantBuffers[cb::CAMERA] = h.frameCB;
     dc.constantBuffers[cb::MATERIAL] = ribbonCB;

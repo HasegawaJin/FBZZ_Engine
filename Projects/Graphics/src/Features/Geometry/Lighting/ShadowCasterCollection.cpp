@@ -17,6 +17,8 @@
 #include <cstring>
 #include <tuple>
 #include <vector>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 
 namespace fbzz::renderer::shadow_detail {
 
@@ -96,7 +98,8 @@ ShadowCaster MakeShadowCaster(const RenderViewInputs& ctx, const RenderObject& o
             : item.Geometry().deformedVertexBuffer;
     }
     // 頂点シェーダースキニングなら専用の影シェーダー、それ以外は通常の影シェーダー。
-    caster.shader = vertexSkinning ? ctx.handles.shadowSkinnedShader : ctx.handles.shadowShader;
+    const auto& shadow = ReadPart<ShadowResources>(ctx);
+    caster.shader = vertexSkinning ? shadow.skinnedShadowShader : shadow.shadowShader;
     if (vertexSkinning) {
         caster.skinningCB = object.skinningPalette;
         caster.gpuBones = object.gpuBones;
@@ -117,9 +120,8 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
     const spatial_detail::CandidateBatch* candidates = m_candidates;
     // 候補が指定されていればその一覧、無ければシーン全体を調べる。
     const auto& input = candidates ? *candidates->snapshot : SceneInput(ctx);
-    const auto& h = ctx.handles;
     // スキンメッシュ用の影シェーダーが無ければ描けないので、何も集めない。
-    if (skinned && !h.shadowSkinnedShader.IsValid()) {
+    if (skinned && !ReadPart<ShadowResources>(ctx).skinnedShadowShader.IsValid()) {
         return;
     }
     // 物体 1 つを調べて、影を落とすメッシュ項目を outCasters へ足す関数 (ラムダ)。

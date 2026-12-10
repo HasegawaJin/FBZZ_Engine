@@ -6,7 +6,9 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ParticleBlackboardKeys.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
+#include <Graphics/Features/Geometry/Effects/TrailResources.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticleGpuSort.hpp>
@@ -16,15 +18,15 @@
 
 namespace fbzz::renderer {
 
-uint32_t GetGpuParticleSortCapacity(ParticleSortMode mode, int particleCapacity, const RenderPassHandles& handles)
+uint32_t GetGpuParticleSortCapacity(ParticleSortMode mode, int particleCapacity, const ParticleResources& particles)
 {
     // GPU でソートするときの、ソート配列の要素数を返す関数。ソートしない設定、粒子が 0 個、ソート用シェーダーが無いときは 0 を返す。
     if (mode == ParticleSortMode::None || particleCapacity <= 0) {
         return 0;
     }
-    const bool hasSortShaders = handles.particleGpuSortKeysCS.IsValid()
-        && handles.particleGpuSortStepCS.IsValid()
-        && handles.particleGpuSortLocalCS.IsValid();
+    const bool hasSortShaders = particles.particleGpuSortKeysCS.IsValid()
+        && particles.particleGpuSortStepCS.IsValid()
+        && particles.particleGpuSortLocalCS.IsValid();
     if (!hasSortShaders) {
         return 0;
     }
@@ -53,7 +55,7 @@ void DispatchGpuParticleSimulation(const RenderParticleInput& emitter, uint32_t 
     constexpr uint32_t SIMULATION_THREADS_PER_GROUP = 64;
     // コンピュート呼び出しを組み立てる。入力は、新しく生む粒子の情報・力・深度 (衝突判定用)・速度場。出力は粒子のバッファー (UAV: シェーダーが書き込める)。
     ComputeCall call;
-    call.shader = ctx.handles.particleGpuSimCS;
+    call.shader = ReadPart<ParticleResources>(ctx).particleGpuSimCS;
     call.constantBuffers[cb::PARTICLE_EMITTER] = emitter.runtime.gpuEmitterCB;
     call.srvBuffers[srv::GPU_SPAWN] = emitter.runtime.gpuSpawnBuffer;
     call.srvBuffers[srv::PARTICLE_FORCES] = emitter.runtime.gpuForceBuffer;
@@ -77,8 +79,8 @@ bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCap
 {
     // GPU 上で、粒子をカメラからの距離順に並べ替える関数。粒子のデータは動かさず、ソート用のバッファーに距離のキーと番号を並べ替える。
     // バイトニックソート (比較の組み合わせを段階ごとに固定する、GPU で並列に動かしやすいソート) を使う。ソートが不要なときは何もせず true。
-    const auto& handles = ctx.handles;
-    const uint32_t paddedCount = GetGpuParticleSortCapacity(emitter.settings.sortMode, particleCapacity, handles);
+    const auto& particles = ReadPart<ParticleResources>(ctx);
+    const uint32_t paddedCount = GetGpuParticleSortCapacity(emitter.settings.sortMode, particleCapacity, particles);
     if (paddedCount == 0) {
         return true;
     }
@@ -115,16 +117,16 @@ bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCap
     };
 
     // まず、粒子ごとのソートキー (カメラまでの距離) を作る。
-    dispatchSortStage(handles.particleGpuSortKeysCS, 0u, 0u, true);
+    dispatchSortStage(particles.particleGpuSortKeysCS, 0u, 0u, true);
     // 比較の幅 (stageWidth) を 2 倍ずつ広げ、各幅で、比較距離を半分ずつ縮めながら比較・交換する。
     for (uint32_t stageWidth = 2u;; stageWidth <<= 1) {
         for (uint32_t distance = stageWidth >> 1; distance > 0u; distance >>= 1) {
             if (distance <= PARTICLE_SORT_BLOCK / 2u) {
                 // 比較対象が同じグループ内に収まったら、残った段をグループ共有メモリで処理する。
-                dispatchSortStage(handles.particleGpuSortLocalCS, stageWidth, distance, false);
+                dispatchSortStage(particles.particleGpuSortLocalCS, stageWidth, distance, false);
                 break;
             }
-            dispatchSortStage(handles.particleGpuSortStepCS, stageWidth, distance, false);
+            dispatchSortStage(particles.particleGpuSortStepCS, stageWidth, distance, false);
         }
         if (stageWidth == paddedCount) {
             break;
@@ -153,13 +155,14 @@ void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTa
     }
 
     const int drawCount = (std::min)(emitter.drawCount, particleCapacity);
-    const auto& h = ctx.handles;
+    const auto& particles = ReadPart<ParticleResources>(ctx);
+    const auto& trails = ReadPart<TrailResources>(ctx);
 
     // メッシュパーティクル (インスタンス描画)
     // CPU 経路は粒子 1 個につき DrawCall 1 本だが、GPU では粒子データが既に
     // StructuredBuffer を参照し、予算内の粒子を 1 回のインスタンス描画で提出する。
     if (emitter.settings.meshParticle) {
-        if (!h.particleGpuMeshShader.IsValid() || !h.meshTrailPSO.IsValid() || !emitter.meshVertices.IsValid() || !emitter.meshIndices.IsValid()) {
+        if (!particles.particleGpuMeshShader.IsValid() || !trails.meshTrailPSO.IsValid() || !emitter.meshVertices.IsValid() || !emitter.meshIndices.IsValid()) {
             return;
         }
         renderer::DrawCall meshDc;
@@ -167,12 +170,12 @@ void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTa
         meshDc.indexBuffer  = emitter.meshIndices;
         meshDc.indexCount   = emitter.meshIndexCount;
         meshDc.vertexCount  = emitter.meshVertexCount;
-        meshDc.shader       = h.particleGpuMeshShader;
+        meshDc.shader       = particles.particleGpuMeshShader;
         // ビルボード用 PSO は頂点レイアウトを持たない。メッシュ残像と同じ
         // (標準頂点レイアウト + ALPHA_BLEND + DEPTH_READ) を流用する。
-        meshDc.pipelineState = h.meshTrailPSO;
+        meshDc.pipelineState = trails.meshTrailPSO;
         meshDc.layer = renderer::RenderLayer::TRANSPARENT_LAYER;
-        meshDc.constantBuffers[cb::CAMERA] = h.frameCB;
+        meshDc.constantBuffers[cb::CAMERA] = ctx.handles.frameCB;
         meshDc.constantBuffers[kParticleConstantSlot] = emitter.runtime.renderCB;
         meshDc.textures[srv::ALBEDO]  = emitter.runtime.texture;
         // t14
@@ -190,9 +193,9 @@ void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTa
     // ParticleMaterial.hlsli を include していること (CPU 用を差すと何も出ない)。
     const auto gpuShader = emitter.runtime.customShader.IsValid()
         ? emitter.runtime.customShader
-        : h.particleGpuShader;
-    const auto gpuPSO = SelectParticlePSO(emitter, h.particleGpuPSO, h.particleGpuAlphaPSO,
-                                          h.particleGpuPremultipliedPSO);
+        : particles.particleGpuShader;
+    const auto gpuPSO = SelectParticlePSO(emitter, particles.particleGpuPSO, particles.particleGpuAlphaPSO,
+                                          particles.particleGpuPremultipliedPSO);
     if (!gpuShader.IsValid() || !gpuPSO.IsValid() || !emitter.runtime.texture.IsValid()) {
         return;
     }
@@ -200,7 +203,7 @@ void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTa
     const ParticleViewDraws::Gpu record{
         ReadParticleBindings(emitter), emitter.runtime.gpuParticleBuffer, emitter.runtime.gpuSortBuffer, drawCount,
     };
-    auto draw = MakeGpuParticleBillboardDraw(record, h, gpuShader, gpuPSO);
+    auto draw = MakeGpuParticleBillboardDraw(record, ctx, gpuShader, gpuPSO);
     BindParticleColorInputs(draw, emitter, sceneColor, ctx);
     SubmitCounted(ctx, out, draw);
     ctx.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS).gpu.push_back(record);

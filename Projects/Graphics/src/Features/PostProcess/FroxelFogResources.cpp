@@ -5,7 +5,6 @@
 #include <Graphics/Features/PostProcess/FroxelFogResources.hpp>
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Constants/FroxelFogConstantsCB.hpp>
 
 namespace fbzz::renderer {
@@ -31,16 +30,6 @@ void FroxelFogResources::ReleaseResources(ResourceManager& resources)
     froxelInjectCS = {};
     froxelIntegrateCS = {};
     ReleaseHandle(resources, froxelFogCB);
-}
-
-void FroxelFogResources::Bind(RenderPassHandles& handles) const
-{
-    // 描画パスが使うハンドル (資源への参照番号) の共有表に、このクラスが持つ資源を登録する。
-    // パスは所有者を知らなくても、表を見るだけでシェーダーやバッファを取り出せる。
-    // 呼ばれる時期: 各フレームの描画パスを組み立てる前。
-    handles.froxelInjectCS = froxelInjectCS;
-    handles.froxelIntegrateCS = froxelIntegrateCS;
-    handles.froxelFogCB = froxelFogCB;
 }
 
 } // namespace fbzz::renderer

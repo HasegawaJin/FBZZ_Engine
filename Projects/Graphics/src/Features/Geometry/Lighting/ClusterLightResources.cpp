@@ -1,11 +1,10 @@
 /// @file    ClusterLightResources.cpp
-/// @brief   ClusterLightResources の作成・解放と、描画パスへのハンドルの受け渡し。
+/// @brief   ClusterLightResources の作成・解放と、局所光源の配列バッファの貸し出し。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Features/Geometry/Lighting/ClusterLightResources.hpp>
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Constants/ClusterLightConstantsCB.hpp>
 
 namespace fbzz::renderer {
@@ -40,16 +39,10 @@ void ClusterLightResources::ReleaseResources(ResourceManager& resources)
     ReleaseHandle(resources, clusterIndexBuffer, clusterCB, clusterLinearCB);
 }
 
-void ClusterLightResources::Bind(ResourceManager& resources, RenderPassHandles& handles)
+ResourceHandle<StructuredBufferTag> ClusterLightResources::AcquirePunctualLightBuffer(ResourceManager& resources)
 {
-    // 描画パスが使うハンドルの置き場 (RenderPassHandles) へ、ここで持っているリソースを渡す。毎フレーム呼ばれる。
-    handles.clusterCullCS = clusterCullCS;
-    handles.clusterIndexBuffer = clusterIndexBuffer;
-    handles.clusterCB = clusterCB;
-    handles.clusterLinearCB = clusterLinearCB;
-    // ライト配列用のバッファーはプールから 1 枚借りる (理由は CreateResources 内のコメント参照)。
-    handles.punctualLightBuffer = punctualLightPool.Acquire(
-        resources, kMaxPunctualLights, static_cast<uint32_t>(sizeof(PunctualLightGPU)));
+    // ライト配列用のバッファーはプールから 1 枚借りる (理由は CreateResources 内のコメント参照)。毎フレーム呼ばれる。
+    return punctualLightPool.Acquire(resources, kMaxPunctualLights, static_cast<uint32_t>(sizeof(PunctualLightGPU)));
 }
 
 } // namespace fbzz::renderer

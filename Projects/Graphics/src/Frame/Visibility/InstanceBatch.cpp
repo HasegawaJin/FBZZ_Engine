@@ -37,6 +37,10 @@ struct InstanceBatchGpu final : IGpuResourceOwner {
     GpuInstanceCulling instanceCulling; ///< 自分自身も持ち主として登録される。
     std::array<ResourceHandle<ShaderTag>, 3> deformedShaders{}; ///< GBuffer・Shadow・ObjectMask の変形インスタンス用シェーダー。
     bool deformedShadersLoaded = false; ///< deformedShaders を読み込み済みか。
+    ResourceHandle<ShaderTag> objectMaskBase{}; ///< オブジェクトマスクの束ねる前のシェーダー (OBJECT_MASK_SHADER_PATH)。変種を選ぶときの照合に使う。
+    bool objectMaskBaseLoaded = false; ///< objectMaskBase を読み込み済みか。
+    std::array<ResourceHandle<ShaderTag>, 2> sceneBases{}; ///< GBuffer・Shadow の束ねる前のシェーダー (GBUFFER_SHADER_PATH・SHADOW_SHADER_PATH)。
+    bool sceneBasesLoaded = false; ///< sceneBases を読み込み済みか。
 
     void CreateResources(ResourceManager&) override
     {
@@ -51,6 +55,10 @@ struct InstanceBatchGpu final : IGpuResourceOwner {
         instanceCulling.Release(resources);
         deformedShaders = {};
         deformedShadersLoaded = false;
+        objectMaskBase = {};
+        objectMaskBaseLoaded = false;
+        sceneBases = {};
+        sceneBasesLoaded = false;
     }
 };
 
@@ -63,6 +71,28 @@ struct DeformedInstanceData {
 };
 static_assert(sizeof(DeformedInstanceData) == 144);
 
+/// @brief オブジェクトマスクの束ねる前のシェーダーを返す。パスからの読み込みは初回だけ。
+ResourceHandle<ShaderTag> ObjectMaskBaseShader(ResourceManager& resources)
+{
+    InstanceBatchGpu& cache = resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>();
+    if (!cache.objectMaskBaseLoaded) {
+        cache.objectMaskBase = resources.Shaders().Load(OBJECT_MASK_SHADER_PATH);
+        cache.objectMaskBaseLoaded = true;
+    }
+    return cache.objectMaskBase;
+}
+
+/// @brief GBuffer・Shadow の束ねる前のシェーダーを返す。パスからの読み込みは初回だけ。ResourceManager::Shaders().Load は同じパスなら同じハンドルを返す。
+const std::array<ResourceHandle<ShaderTag>, 2>& SceneBaseShaders(ResourceManager& resources)
+{
+    InstanceBatchGpu& cache = resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>();
+    if (!cache.sceneBasesLoaded) {
+        cache.sceneBases = {resources.Shaders().Load(GBUFFER_SHADER_PATH), resources.Shaders().Load(SHADOW_SHADER_PATH)};
+        cache.sceneBasesLoaded = true;
+    }
+    return cache.sceneBases;
+}
+
 ResourceHandle<ShaderTag> DeformedShader(const RenderViewInputs& ctx, ResourceHandle<ShaderTag> base)
 {
     // 通常のシェーダー (GBuffer・シャドウ・オブジェクトマスク用) に対応する、変形メッシュのインスタンス描画用シェーダーを返す。
@@ -72,13 +102,14 @@ ResourceHandle<ShaderTag> DeformedShader(const RenderViewInputs& ctx, ResourceHa
     }
     // 3 種類のうちどれに当たるかを探す。3 は「該当なし」。
     size_t index = 3;
-    if (base == ctx.handles.gbufferShader) {
+    const auto& sceneBases = SceneBaseShaders(ctx.resources);
+    if (base == sceneBases[0]) {
         index = 0;
     }
-    if (base == ctx.handles.shadowShader) {
+    if (base == sceneBases[1]) {
         index = 1;
     }
-    if (base == ctx.handles.objectMaskShader) {
+    if (base == ObjectMaskBaseShader(ctx.resources)) {
         index = 2;
     }
     if (index == 3) {

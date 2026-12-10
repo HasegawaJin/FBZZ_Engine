@@ -17,7 +17,10 @@
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Features/Geometry/MaterialPipelines.hpp>
+#include <Graphics/Features/Geometry/DeferredResources.hpp>
 #include <Graphics/Features/Geometry/ForwardShadingBindings.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
@@ -196,14 +199,14 @@ void InstanceSetSubmitter::BindForwardInputs(DrawCall& draw,const RenderInstance
     }
     draw.constantBuffers[cb::MATERIAL]=material.paramsBuffer;
     draw.constantBuffers[cb::LIGHT]=ctx.handles.lightCB;
-    draw.constantBuffers[cb::SHADOW]=ctx.handles.shadowCB;
+    draw.constantBuffers[cb::SHADOW]=ReadPart<ShadowResources>(ctx).shadowCB;
     if (m_plan.pass != InstancePass::CAPTURE) {
         BindForwardShadingResources(draw, ctx);
         draw.textures[srv::SHADOW] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     }
-    draw.textures[srv::IBL_IRRADIANCE]=ctx.handles.iblIrradiance;
-    draw.textures[srv::IBL_PREFILTER]=ctx.handles.iblPrefilter;
-    draw.textures[srv::IBL_BRDF_LUT]=ctx.handles.iblBrdfLut;
+    draw.textures[srv::IBL_IRRADIANCE]=ctx.iblIrradiance;
+    draw.textures[srv::IBL_PREFILTER]=ctx.iblPrefilter;
+    draw.textures[srv::IBL_BRDF_LUT]=ReadPart<SkyResources>(ctx).iblBrdfLut;
     if (m_plan.pass==InstancePass::CAPTURE) {
         BindCaptureInputs(draw);
     }
@@ -213,18 +216,19 @@ void InstanceSetSubmitter::BindCaptureInputs(DrawCall& draw) const
 {
     // 撮影のパスでは、撮影用の影の定数を使い、メインビューの影・画面空間の効果に使うテクスチャを外す。メインビューの影のテクスチャを読むと、撮影の絵が、メインの画面に依存してしまうため。
     const RenderViewInputs& ctx = m_ctx;
-    draw.constantBuffers[cb::SHADOW]=ctx.handles.reflectionProbeCaptureShadowCB;
+    const auto& probeCapture = ReadPart<ProbeCaptureResources>(ctx);
+    draw.constantBuffers[cb::SHADOW]=probeCapture.reflectionProbeCaptureShadowCB;
     BindForwardShadingResources(draw,ctx,true);
-    draw.constantBuffers[cb::PUNCTUAL_SHADOW]=ctx.handles.reflectionProbeCapturePunctualCB;
+    draw.constantBuffers[cb::PUNCTUAL_SHADOW]=probeCapture.reflectionProbeCapturePunctualCB;
     for (uint32_t slot : {8u,16u,17u,18u,23u,24u,28u,31u}) {
         draw.textures[slot]={};
     }
     // 鏡などの面撮影は、通常のメッシュと同じく主ビューの IBL と画面空間の項を切った b8 で照らす。
     if (ctx.surfaceCaptureAdvancedCB.IsValid()) {
         draw.constantBuffers[cb::ADVANCED_GRAPHICS]=ctx.surfaceCaptureAdvancedCB;
-        draw.textures[srv::IBL_IRRADIANCE]=ctx.handles.iblIrradiance;
-        draw.textures[srv::IBL_PREFILTER]=ctx.handles.iblPrefilter;
-        draw.textures[srv::IBL_BRDF_LUT]=ctx.handles.iblBrdfLut;
+        draw.textures[srv::IBL_IRRADIANCE]=ctx.iblIrradiance;
+        draw.textures[srv::IBL_PREFILTER]=ctx.iblPrefilter;
+        draw.textures[srv::IBL_BRDF_LUT]=ReadPart<SkyResources>(ctx).iblBrdfLut;
     }
 }
 
@@ -291,9 +295,9 @@ bool InstanceSetSubmitter::TrySubmitClusterPart(const SetDraw& set,const RenderI
     // インスタンス描画が使えない場合は、配置ごとに、物体の定数を書いて、クラスターのメッシュを 1 つずつ描く。クラスターで描けなかったら、通常の描画を送る。
     auto prototype = draw;
     if (pass == InstancePass::GBUFFER) {
-        prototype.shader = ctx.handles.gbufferShader;
+        prototype.shader = ReadPart<DeferredResources>(ctx).gbufferShader;
     } else {
-        prototype.shader = UsesAlphaShadow(material) ? cache.shaders[DRAW_ALPHA_SHADOW_SHADER] : ctx.handles.shadowShader;
+        prototype.shader = UsesAlphaShadow(material) ? cache.shaders[DRAW_ALPHA_SHADOW_SHADER] : ReadPart<ShadowResources>(ctx).shadowShader;
     }
     for (uint32_t slot : set.visible[part.lod]) {
         PerObjectCB object{};
@@ -325,7 +329,7 @@ void InstanceSetSubmitter::SubmitIndividually(const SetDraw& set,const RenderIns
     // インスタンシングが使えないときは、同じパスの個別描画用シェーダーを選ぶ。
     switch (pass) {
     case InstancePass::GBUFFER:
-        draw.shader = ctx.handles.gbufferShader;
+        draw.shader = ReadPart<DeferredResources>(ctx).gbufferShader;
         break;
     case InstancePass::FORWARD:
     case InstancePass::CAPTURE:
@@ -335,7 +339,7 @@ void InstanceSetSubmitter::SubmitIndividually(const SetDraw& set,const RenderIns
         draw.shader = m_cache.shaders[DRAW_VELOCITY_SHADER];
         break;
     case InstancePass::SHADOW:
-        draw.shader = UsesAlphaShadow(material) ? m_cache.shaders[DRAW_ALPHA_SHADOW_SHADER] : ctx.handles.shadowShader;
+        draw.shader = UsesAlphaShadow(material) ? m_cache.shaders[DRAW_ALPHA_SHADOW_SHADER] : ReadPart<ShadowResources>(ctx).shadowShader;
         break;
     default:
         draw.shader = m_cache.shaders[DRAW_ALPHA_SELECTION_SHADER];

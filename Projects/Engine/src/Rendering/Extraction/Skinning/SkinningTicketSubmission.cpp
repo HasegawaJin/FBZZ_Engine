@@ -266,7 +266,7 @@ void SubmitDemandCapturedTicket(SkinningPassState& pass)
         std::vector<math::Matrix4> capturedMatrices;
         CaptureDemandRequests(pass, captured, capturedMatrices);
         if (!captured.empty() && !gpuDemand->cancelled) {
-            auto ticket = renderer::PrepareCapturedSkinning(inputs.renderer, inputs.resources, inputs.handles.skinningComputeCS, captured, capturedMatrices);
+            auto ticket = renderer::PrepareCapturedSkinning(inputs.renderer, inputs.resources, inputs.skinning.skinningComputeCS, captured, capturedMatrices);
             if (IsCapturedTicketCurrent(pass, ticket, captured.size())) {
                 inputs.statsDemandPrepared += captured.size();
                 inputs.statsDemandSkipped += captured.size();

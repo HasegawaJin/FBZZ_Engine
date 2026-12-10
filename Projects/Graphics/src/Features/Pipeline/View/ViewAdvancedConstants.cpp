@@ -124,7 +124,7 @@ void FillPostEffectConstants(AdvancedGraphicsCB& agData, const RenderViewInputs&
     agData.lensFlareDistort      = rs.lensFlare.distortion;
     agData.pcssLightRadius       = rs.shadow.pcssLightRadius;
     agData.pcssEnabled           = rs.shadow.pcssEnabled ? 1 : 0;
-    agData.lutBlend              = (rs.lutColorGrading.enabled && passCtx.resources.Get(passCtx.handles.proceduralColorLut) != nullptr)
+    agData.lutBlend              = (rs.lutColorGrading.enabled && passCtx.resources.Get(OwnedHandle(passCtx.resources, &PostProcessResources::proceduralColorLut)) != nullptr)
         ? rs.lutColorGrading.blend : 0.0f;
     agData.weatherWetness = input.weatherWetness;
     agData.weatherDarkening = input.weatherDarkening;
@@ -161,7 +161,7 @@ void PrepareAdvancedConstants(RenderViewInputs& passCtx, RenderViewResources& vi
     /// @see Assets/Shaders/Pipeline/Deferred/DeferredLighting.hlsl PSMain の IBL 分岐。
     const bool iblResourcesReady = !rs.IsUnlit() &&
         (input.dynamicIblReady || (rs.ibl.enabled && rs.HasValidIblAssets())) &&
-        passHandles.iblIrradiance.IsValid() && passHandles.iblPrefilter.IsValid();
+        passCtx.iblIrradiance.IsValid() && passCtx.iblPrefilter.IsValid();
     FillIblConstants(agData, rs, input, iblResourcesReady);
     FillReflectionAndVolumeConstants(agData, rs);
     FillScreenAndExposureConstants(agData, rs, input, viewTargets);

@@ -53,7 +53,7 @@ ResourceHandle<TextureTag> CaptureForwardRefractionSource(const RenderViewInputs
 {
     // 透明な物が屈折 (背後の景色を歪めて見せる効果) で背後の色を読めるように、今の HDR の内容を別のテクスチャへ複写して返す。
     // 複写先が作れない・シェーダーが無いときは、空のハンドルを返す。
-    if (!ctx.handles.particleSceneColorRT) {
+    if (!ctx.viewResources) {
         return {};
     }
 
@@ -63,11 +63,12 @@ ResourceHandle<TextureTag> CaptureForwardRefractionSource(const RenderViewInputs
     if (!source.IsValid()) {
         return {};
     }
-    const auto shader = ctx.resources.Lifetime().AcquireOwnedSystem<CommonRenderResources>().copyColorShader;
-    if (!shader.IsValid() || !ctx.handles.postprocPSO.IsValid()) {
+    const auto& common = ctx.resources.Lifetime().AcquireOwnedSystem<CommonRenderResources>();
+    const auto shader = common.copyColorShader;
+    if (!shader.IsValid() || !common.postprocPSO.IsValid()) {
         return {};
     }
-    auto& target = *ctx.handles.particleSceneColorRT;
+    auto& target = ctx.viewResources->particleSceneColorRT;
     (void)target.Ensure(ctx.resources, ctx.width, ctx.height, 1);
     if (!target.IsValid()) {
         return {};
@@ -76,7 +77,7 @@ ResourceHandle<TextureTag> CaptureForwardRefractionSource(const RenderViewInputs
     // 全画面の三角形で色を写すだけの描画コールを組み立てて実行し、描き込み先を HDR へ戻す。読み取りと書き込みを同じテクスチャにしないため、複写が必要になる。
     DrawCall copy;
     copy.shader = shader;
-    copy.pipelineState = ctx.handles.postprocPSO;
+    copy.pipelineState = common.postprocPSO;
     constexpr uint32_t FULLSCREEN_TRIANGLE_VERTICES = 3u;
     copy.vertexCount = FULLSCREEN_TRIANGLE_VERTICES;
     copy.textures[srv::POST_COLOR] = source;

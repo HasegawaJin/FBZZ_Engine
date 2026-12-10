@@ -15,6 +15,8 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
+#include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <atomic>
 #include <cstdio>
@@ -339,7 +341,7 @@ void CacheMeshInputsForLaterViews(RenderFrameGeometryCache& cache, const RenderV
     cache.resourceEpoch = info.resourceEpoch;
     cache.staticGeometryRevision = info.staticGeometryRevision;
     cache.rayTracingInputs = info.rayTracingInputs;
-    cache.identityPalette = context.handles.bindPoseSkinningCB;
+    cache.identityPalette = renderer::ReadPart<renderer::SkinningComputeResources>(context).bindPoseSkinningCB;
     auto geometry = PublishObjectGeometry(*snapshot);
     const auto& snapshotView = snapshot->View();
     if (!snapshotView.shadowBakeMeshObjects.empty() || !snapshotView.meshExtensionPayloads.Empty()) {
@@ -490,7 +492,7 @@ FrameGeometryView GetOrBuildViewMeshInputs(const RenderViewInputs& context, Rend
         const bool matchesGeometryInputs = matchesFrame
             && frameCache->staticGeometryRevision == staticGeometryRevision
             && frameCache->rayTracingInputs == rayTracingInputs
-            && frameCache->identityPalette == context.handles.bindPoseSkinningCB;
+            && frameCache->identityPalette == renderer::ReadPart<renderer::SkinningComputeResources>(context).bindPoseSkinningCB;
         // 同じ候補 ID のまま Renderer の種類や Component の寿命が変わる場合もある。
         const auto objects = frameCache->geometry->Objects();
         const size_t itemCount = objects.empty() ? 0 : static_cast<size_t>(objects.back().firstItem) + objects.back().itemCount;
@@ -514,7 +516,7 @@ FrameGeometryView GetOrBuildViewMeshInputs(const RenderViewInputs& context, Rend
         .rayTracingInputs = rayTracingInputs,
         .extractItemMaterialState = false,
         .fuseColorEligibility = fusedScans,
-        .identityPalette = context.handles.bindPoseSkinningCB,
+        .identityPalette = renderer::ReadPart<renderer::SkinningComputeResources>(context).bindPoseSkinningCB,
     };
     BuildSceneMeshInputs(*snapshot, context.scene, context.frameCount,
         options, &builtStaticRevision, skinnedObjects ? &*skinnedObjects : nullptr);

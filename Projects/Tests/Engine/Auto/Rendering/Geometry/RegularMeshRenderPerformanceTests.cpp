@@ -62,6 +62,10 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <Graphics/Features/Geometry/DeferredResources.hpp>
+#include <Graphics/Features/PostProcess/PostProcessResources.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -360,7 +364,7 @@ protected:
         handles.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
         handles.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
         handles.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-        handles.shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+        resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
         handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
         r::LightConstantsCB light{};
         light.lightDir = {0.3f, -1, 0.2f};
@@ -369,7 +373,7 @@ protected:
         light.ambientColor = {0.3f, 0.3f, 0.3f};
         resources.Update(handles.lightCB, &light, sizeof(light));
         r::ShadowConstantsCB shadowSettings{};
-        resources.Update(handles.shadowCB, &shadowSettings, sizeof(shadowSettings));
+        resources.Update(resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB, &shadowSettings, sizeof(shadowSettings));
         r::AdvancedGraphicsCB advanced{};
         resources.Update(handles.advancedGraphicsCB, &advanced, sizeof(advanced));
         const auto extract = [&](const std::string& label, const asset::MaterialAssetAuthoring& values) {
@@ -613,15 +617,15 @@ protected:
         handles.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
         handles.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
         handles.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-        handles.shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+        resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
         handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
-        handles.postprocCB = resources.Buffers().CreateConstant(sizeof(r::PostProcCB));
+        resources.Lifetime().AcquireOwnedSystem<r::PostProcessResources>().postprocCB = resources.Buffers().CreateConstant(sizeof(r::PostProcCB));
         handles.defaultPSO = resources.Pipelines().Create({r::RasterizerMode::SOLID_NOCULL, r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
-        handles.postprocPSO = readState;
+        resources.Lifetime().AcquireOwnedSystem<r::CommonRenderResources>().postprocPSO = readState;
         handles.depthCopyShader = resources.Shaders().Load((shaderRoot / "Pipeline/Deferred/DepthCopy.hlsl").generic_string());
-        handles.deferredLightingShader = resources.Shaders().Load((shaderRoot / "Pipeline/Deferred/DeferredLighting.hlsl").generic_string());
-        ASSERT_TRUE(depthReader && readState && handles.frameCB && handles.objectCB && handles.lightCB && handles.shadowCB
-            && handles.advancedGraphicsCB && handles.postprocCB && handles.defaultPSO && handles.depthCopyShader && handles.deferredLightingShader);
+        resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>().deferredLightingShader = resources.Shaders().Load((shaderRoot / "Pipeline/Deferred/DeferredLighting.hlsl").generic_string());
+        ASSERT_TRUE(depthReader && readState && handles.frameCB && handles.objectCB && handles.lightCB && resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB
+            && handles.advancedGraphicsCB && resources.Lifetime().AcquireOwnedSystem<r::PostProcessResources>().postprocCB && handles.defaultPSO && handles.depthCopyShader && resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>().deferredLightingShader);
         r::LightConstantsCB light{};
         light.lightDir = {0.3f, -1, 0.2f};
         light.lightColor = {1, 1, 1};
@@ -629,7 +633,7 @@ protected:
         light.ambientColor = {0.3f, 0.3f, 0.3f};
         resources.Update(handles.lightCB, &light, sizeof(light));
         r::ShadowConstantsCB shadowSettings{};
-        resources.Update(handles.shadowCB, &shadowSettings, sizeof(shadowSettings));
+        resources.Update(resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB, &shadowSettings, sizeof(shadowSettings));
         r::AdvancedGraphicsCB advanced{};
         advanced.prevViewProjection = camera.GetGpuProjectionMatrix() * camera.GetViewMatrix();
         advanced.invPrevViewProjection = math::Matrix4::Inverse(advanced.prevViewProjection);

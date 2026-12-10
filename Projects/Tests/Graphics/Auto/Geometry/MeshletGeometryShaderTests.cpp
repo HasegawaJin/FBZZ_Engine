@@ -56,6 +56,7 @@
 #include <string_view>
 #include <vector>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -530,11 +531,11 @@ protected:
         r::RenderPassHandles handles;
         handles.frameCB = m_frameCB;
         handles.objectCB = m_objectCB;
-        handles.shadowShader = m_shadowShader;
+        resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowShader = m_shadowShader;
         handles.defaultPSO = resources.Pipelines().Create({r::RasterizerMode::SOLID,
             r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
         handles.advancedGraphicsCB = m_advancedCB;
-        handles.shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+        resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
         handles.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
         return handles;
     }
@@ -556,7 +557,7 @@ protected:
         ctx.occlusionCullingEnabled = false;
 
         resources.Update(handles.advancedGraphicsCB, &advanced, sizeof(advanced));
-        resources.Update(handles.shadowCB, &shadowConstants, sizeof(shadowConstants));
+        resources.Update(resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB, &shadowConstants, sizeof(shadowConstants));
         resources.Update(handles.lightCB, &light, sizeof(light));
         if (!shadowView) {
             ctx.resourceRegistry.BindTarget("GBuffer", target);
@@ -1653,7 +1654,7 @@ TEST_F(MeshletGeometryShaderTest, DirectionalShadowBakeRestoresStaticTerrainAndK
     r::RenderPassHandles handles;
     handles.frameCB = m_frameCB;
     handles.objectCB = m_objectCB;
-    handles.shadowShader = m_shadowShader;
+    resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowShader = m_shadowShader;
     handles.defaultPSO = resources.Pipelines().Create({r::RasterizerMode::SOLID,
         r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
     ASSERT_TRUE(handles.defaultPSO);

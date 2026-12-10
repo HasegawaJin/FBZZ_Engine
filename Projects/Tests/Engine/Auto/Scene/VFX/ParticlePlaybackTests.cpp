@@ -2,6 +2,8 @@
 /// @brief   実行時と編集スクラブで粒子の時刻と発生契約が一致することを検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-31
+#include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
+#include "../../../../Graphics/Fixtures/EmptyOwnerFixture.hpp"
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
@@ -241,9 +243,10 @@ TEST_F(ParticlePlaybackTest, RenderExtractionConsumesCpuSnapshotWithoutAdvancing
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    handles.particleShader = resources.Shaders().Load("Particle.hlsl");
+    auto& particles = renderer_test::AcquireEmptyOwner<renderer::ParticleResources>(resources);
+    particles.particleShader = resources.Shaders().Load("Particle.hlsl");
     const uint32_t indices[]{0, 1, 2};
-    handles.particleIB = resources.Buffers().CreateIndex(indices, 3);
+    particles.particleIB = resources.Buffers().CreateIndex(indices, 3);
     scene::RenderViewInputs render(m_scene, {device, resources, camera, settings, {}, UINT32_MAX, handles});
     renderer::RenderPassOutputs renderOutputs;
     render.frameCount = m_frame;
@@ -259,6 +262,7 @@ TEST_F(ParticlePlaybackTest, RenderExtractionConsumesCpuSnapshotWithoutAdvancing
     EXPECT_NEAR(emitter.runtime.playTime, playTime, testkit::kTolerance);
     EXPECT_NEAR(emitter.runtime.particles.front().age, particle.age, testkit::kTolerance);
     m_scene.Clear();
-    resources.Release(handles.particleIB);
+    resources.Release(particles.particleIB);
+    particles.particleIB = {};
 }
 } /// @note namespace fbzz::tests

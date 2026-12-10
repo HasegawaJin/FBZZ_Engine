@@ -72,7 +72,7 @@ bool MakeRayDebugCameraConstants(const Camera& camera, RayDebugConstants& output
     return true;
 }
 
-void RayDebugPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
+void RayDebugPass::Setup(PassBuilder& builder) const
 {
     using Purpose = RenderResourceAccessPurpose;
     builder.Write(resname::RAY_DEBUG_RESULT, Purpose::UAV);
@@ -85,25 +85,25 @@ void RayDebugPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
     }
 }
 
-void RayDebugPass::Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&)
+void RayDebugPass::Run(PassResources& resources, const Inputs& in, RenderPassOutputs&)
 {
     RayDebugConstants constants{};
-    if (!MakeRayDebugCameraConstants(context.camera, constants)) {
+    if (!MakeRayDebugCameraConstants(in.core.GetCamera(), constants)) {
         return;
     }
-    constants.width = context.width;
-    constants.height = context.height;
-    constants.mode = context.settings.plan.viewMode == ViewMode::RayGeometricNormal ? 1u
-        : context.settings.plan.viewMode == ViewMode::RayInstanceId ? 2u : 0u;
+    constants.width = in.layout.width;
+    constants.height = in.layout.height;
+    constants.mode = in.plan.viewMode == ViewMode::RayGeometricNormal ? 1u
+        : in.plan.viewMode == ViewMode::RayInstanceId ? 2u : 0u;
     constants.instanceCount = m_scene.instanceCount;
     constants.incomplete = m_incomplete;
-    context.resources.Update(m_constants, &constants, sizeof(constants));
+    in.core.Resources().Update(m_constants, &constants, sizeof(constants));
     ComputeCall call;
     call.shader = m_shader;
     call.constantBuffers[cb::RAY_DEBUG] = m_constants;
     call.uavOutputs[uav::RAY_RESULT] = resources.Texture(resname::RAY_DEBUG_RESULT);
-    call.dispatchX = (context.width + 7) / 8;
-    call.dispatchY = (context.height + 7) / 8;
+    call.dispatchX = (in.layout.width + 7) / 8;
+    call.dispatchY = (in.layout.height + 7) / 8;
     if (m_scene.instanceCount) {
         call.accelerationStructures[srv::RAY_SCENE] = resources.AccelerationStructure(resname::RAY_SCENE_TLAS);
         call.srvBuffers[srv::RAY_HIT_RECORDS] = resources.StructuredBuffer(resname::RAY_HIT_RECORDS);
@@ -111,23 +111,27 @@ void RayDebugPass::Execute(PassResources& resources, const RenderViewInputs& con
             call.indirectReadBuffers.push_back(resources.Buffer(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i)));
         }
     }
-    context.commands.Dispatch(call, context.resources);
+    in.core.Commands().Dispatch(call, in.core.Resources());
 }
 
-void RayDebugCopyPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
+FBZZ_DEFINE_PASS_WITH(RayDebugPass, FBZZ_GRAPHICS_API);
+
+void RayDebugCopyPass::Setup(PassBuilder& builder) const
 {
     builder.Read(resname::RAY_DEBUG_RESULT, RenderResourceAccessPurpose::SHADER_READ);
     builder.ReadWrite(m_outputName);
 }
-void RayDebugCopyPass::Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&)
+void RayDebugCopyPass::Run(PassResources& resources, const Inputs& in, RenderPassOutputs&)
 {
-    context.commands.SetRenderTarget(resources.Target(m_outputName), context.resources);
-    context.commands.SetViewport(0, 0, static_cast<float>(context.width), static_cast<float>(context.height));
+    in.core.Commands().SetRenderTarget(resources.Target(m_outputName), in.core.Resources());
+    in.core.Commands().SetViewport(0, 0, static_cast<float>(in.layout.width), static_cast<float>(in.layout.height));
     DrawCall draw;
     draw.shader = m_shader;
     draw.pipelineState = m_state;
     draw.textures[srv::POST_COLOR] = resources.Texture(resname::RAY_DEBUG_RESULT);
     draw.vertexCount = 3;
-    context.commands.Submit(draw, context.resources);
+    in.core.Commands().Submit(draw, in.core.Resources());
 }
+
+FBZZ_DEFINE_PASS_WITH(RayDebugCopyPass, FBZZ_GRAPHICS_API);
 } // namespace fbzz::renderer

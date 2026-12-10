@@ -2,6 +2,8 @@
 /// @brief   水面の波・水深・光学・LODを実 GPU の読み戻しで検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-07
+#include <Graphics/Features/Geometry/OutlineMaskResources.hpp>
+#include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Graphics/ShaderPath.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
@@ -17,6 +19,7 @@
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterRenderPass.hpp>
@@ -59,6 +62,7 @@
 #include <utility>
 #include <vector>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -578,10 +582,10 @@ protected:
         auto& sceneColor = viewTargets.waterSceneColorRT;
         auto& sceneDepth = viewTargets.waterSceneDepthRT;
         handles.lightCB = m_lightCB;
-        handles.shadowCB = m_shadowCB;
+        resources.Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowCB = m_shadowCB;
         handles.advancedGraphicsCB = m_advancedCB;
         handles.defaultPSO = m_depthState;
-        handles.postprocPSO = m_colorState;
+        resources.Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().postprocPSO = m_colorState;
         auto light = MakeDarkLight();
         light.lightColor = {1, 1, 1};
         light.lightIntensity = 0.75f;
@@ -952,10 +956,11 @@ protected:
         auto& device = *m_bundle.renderer;
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles{};
+        auto& outlineMask = renderer_test::AcquireEmptyOwner<renderer::OutlineMaskResources>(resources);
         // 共通の背面カリング状態を渡し、Water が自身の両面 PSO を選ぶ統合契約を検証する。
-        handles.selectionMaskPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
+        outlineMask.selectionMaskPso = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
-        EXPECT_TRUE(handles.selectionMaskPSO.IsValid());
+        EXPECT_TRUE(outlineMask.selectionMaskPso.IsValid());
         auto scene = std::make_shared<renderer::RenderInputs>();
         renderer::RenderWaterInput input;
         input.selected = true;
@@ -1009,7 +1014,8 @@ protected:
         auto& device = *m_bundle.renderer;
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles{};
-        handles.selectionMaskPSO = m_depthState;
+        auto& outlineMask = renderer_test::AcquireEmptyOwner<renderer::OutlineMaskResources>(resources);
+        outlineMask.selectionMaskPso = m_depthState;
         auto scene = std::make_shared<renderer::RenderInputs>();
         renderer::RenderWaterInput input;
         input.selected = true;
@@ -1118,6 +1124,7 @@ protected:
         camera.m_far = 100;
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles{};
+        auto& outlineMask = renderer_test::AcquireEmptyOwner<renderer::OutlineMaskResources>(resources);
         renderer::RenderViewResources viewTargets;
         auto scene = std::make_shared<renderer::RenderInputs>();
         renderer::RenderWaterInput input;
@@ -1192,9 +1199,9 @@ protected:
                 device.ClearDepth();
                 renderer::WaterInterfacePass interfacePass;
                 interfacePass.Execute(passResources, context, outputs);
-                handles.selectionMaskPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
+                outlineMask.selectionMaskPso = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
                     renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
-                EXPECT_TRUE(handles.selectionMaskPSO.IsValid());
+                EXPECT_TRUE(outlineMask.selectionMaskPso.IsValid());
                 device.SetRenderTarget(m_selectionTarget, resources);
                 device.Clear({0, 0, 0, 0});
                 device.ClearDepth();

@@ -10,7 +10,6 @@
 namespace fbzz::renderer {
 
 class ResourceManager;
-struct RenderPassHandles;
 
 /// @brief デカールの投影・受け取りマスクが使うシェーダー・PSO・定数バッファ。
 /// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
@@ -32,9 +31,6 @@ struct DecalResources final : IGpuResourceOwner {
     /// @brief この持ち主が持つ GPU 資源とハンドルをすべて返し、空に戻す。何度呼んでも安全。
     /// @param[in,out] resources 資源の返却先。
     FBZZ_GRAPHICS_API void ReleaseResources(ResourceManager& resources) override;
-    /// @brief 描画パスへ渡す非所有ハンドルを書く。
-    /// @param[in,out] handles このビューの描画パスのハンドル。この持ち主が持つ分だけを書く。
-    FBZZ_GRAPHICS_API void Bind(RenderPassHandles& handles) const;
 };
 
 } // namespace fbzz::renderer

@@ -1,11 +1,10 @@
 /// @file    ParticleResources.cpp
-/// @brief   ParticleResources の作成・解放と、描画パスへのハンドルの受け渡し。
+/// @brief   ParticleResources の作成・解放。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticlePass.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
@@ -30,7 +29,7 @@ void ParticleResources::CreateResources(ResourceManager& resources)
     // 自己影: 光源から見た密度を積む。selfShadowStrength > 0 のエミッターがあるときだけ走る。
     particleSelfShadowShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleSelfShadowDensity.hlsl");
     // パーティクル自己影: 光源側の密度 RT と、光源行列を入れる専用 frame CB。
-    // RenderPassHandles は毎フレーム作り直される値型なので、パス側で遅延生成すると RT を漏らす。
+    // パス側で遅延生成するとビューごとに RT が作られて漏れるので、持ち主が 1 つだけ持つ。
     // 解像度が固定なのは、拾うのが「煙の内部で光がどれだけ減るか」という低周波の情報だから。
     particleSelfShadowFrameCB = resources.Buffers().CreateConstant(sizeof(PerFrameCB));
     // パーティクル用の PSO は、ブレンド方式 (加算・アルファ・乗算済みアルファ) ごとに、CPU 粒子用と GPU 粒子用を作る。
@@ -84,30 +83,7 @@ void ParticleResources::ReleaseResources(ResourceManager& resources)
 void ParticleResources::Prepare(ResourceManager& resources)
 {
     // 自己影の密度を積むテクスチャを、決まった大きさで用意する。毎フレーム呼ばれる。
-    (void)particleSelfShadowRT.Ensure(resources, RenderPassHandles::kSelfShadowResolution,
-                                      RenderPassHandles::kSelfShadowResolution, 1);
-}
-
-void ParticleResources::Bind(RenderPassHandles& handles) const
-{
-    // 描画パスが使うハンドルの置き場へ、ここで持っているシェーダー・PSO・自己影のテクスチャ・インデックスバッファーを渡す。
-    handles.particleShader = particleShader;
-    handles.particleGpuSimCS = particleGpuSimCS;
-    handles.particleGpuShader = particleGpuShader;
-    handles.particleGpuSortKeysCS = particleGpuSortKeysCS;
-    handles.particleGpuSortStepCS = particleGpuSortStepCS;
-    handles.particleGpuSortLocalCS = particleGpuSortLocalCS;
-    handles.particleGpuMeshShader = particleGpuMeshShader;
-    handles.particleSelfShadowShader = particleSelfShadowShader;
-    handles.particleSelfShadowRT = particleSelfShadowRT;
-    handles.particleSelfShadowFrameCB = particleSelfShadowFrameCB;
-    handles.particlePSO = particlePSO;
-    handles.particleAlphaPSO = particleAlphaPSO;
-    handles.particlePremultipliedPSO = particlePremultipliedPSO;
-    handles.particleGpuPSO = particleGpuPSO;
-    handles.particleGpuAlphaPSO = particleGpuAlphaPSO;
-    handles.particleGpuPremultipliedPSO = particleGpuPremultipliedPSO;
-    handles.particleIB = particleIB;
+    (void)particleSelfShadowRT.Ensure(resources, kSelfShadowResolution, kSelfShadowResolution, 1);
 }
 
 } // namespace fbzz::renderer

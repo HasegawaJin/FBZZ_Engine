@@ -17,6 +17,8 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <bit>
 #include <cstdint>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 
 namespace fbzz::renderer {
 
@@ -107,7 +109,7 @@ PreparedTerrainShadowBatch PrepareTerrainShadowBatch(const RenderViewInputs& ctx
     // 地形が無い、GPU 間接描画ではない、メッシュシェーダー描画を使う、影のシェーダーが無い場合は、準備しない (空の結果を返す)。
     if (!batch.scene || batch.scene->View().terrains.empty() || !UsesGpuIndirectTerrain(ctx)
         || TerrainMeshletView::IsSupported(ctx)
-        || !ctx.handles.shadowShader.IsValid() || !ctx.handles.defaultPSO.IsValid()) {
+        || !ReadPart<ShadowResources>(ctx).shadowShader.IsValid() || !ctx.handles.defaultPSO.IsValid()) {
         return batch;
     }
     const auto shader = TerrainGpuResources::GpuShader(ctx.resources, TerrainShaderVariant::SHADOW);

@@ -41,6 +41,7 @@
 #include <string>
 #include <vector>
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
+#include <Graphics/Features/Geometry/Lighting/ProbeCaptureResources.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -122,15 +123,17 @@ protected:
         const uint32_t indices[] = {0, 1, 2, 0, 2, 3};
         m_vertex = m_resources->Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(r::Vertex));
         m_index = m_resources->Buffers().CreateIndex(indices, 6);
-        m_handles.skyVB = m_vertex;
-        m_handles.skyIB = m_index;
-        m_handles.skyIndexCount = 3;
-        m_handles.skyShader = m_inspector;
+        // スカイドームの描画資源は SkyResources が持つ。頂点・インデックスは三角形 1 枚分だけ使う。
+        skyRes.skydomeMesh = std::make_unique<r::Mesh>();
+        skyRes.skydomeMesh->vertexBuffer = m_vertex;
+        skyRes.skydomeMesh->indexBuffer = m_index;
+        skyRes.skydomeMesh->indexCount = 3;
+        skyRes.skydomeShader = m_inspector;
         m_noDepth = m_resources->Pipelines().Create({r::RasterizerMode::SOLID_NOCULL,
             r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_OFF});
         m_depth = m_resources->Pipelines().Create({r::RasterizerMode::SOLID_NOCULL,
             r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
-        m_handles.skyPSO = m_noDepth;
+        skyRes.skydomePSO = m_noDepth;
         m_material = m_resources->Buffers().CreateConstant(sizeof(ProbeMaterialConstants));
         m_readConstants = m_resources->Buffers().CreateConstant(sizeof(ReadConstants));
         m_cubeReadConstants = m_resources->Buffers().CreateConstant(sizeof(math::Vector4) * 2);
@@ -195,6 +198,8 @@ protected:
     {
         r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera,
             m_settings, m_output, ~0u, m_handles}};
+        context.InheritLightingTextures(m_environment);
+        context.viewResources = &m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().View(0);
         context.renderInputs = m_scene;
         context.resourceRegistry.BindTarget("ShadowMap", m_shadow);
         context.resourceRegistry.BindTarget("PunctualShadowMap", m_punctual);
@@ -309,8 +314,8 @@ protected:
         auto punctual = r::MakePunctualShadowConstants(context);
         punctual.legacyShapedLightCount = 0;
         punctual.punctualShadowCount = punctual.lightCookieCount = enabled ? 1 : 0;
-        m_resources->Update(m_handles.shadowCB, &shadow, sizeof(shadow));
-        m_resources->Update(m_handles.punctualShadowCB, &punctual, sizeof(punctual));
+        m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB, &shadow, sizeof(shadow));
+        m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().punctualShadowCB, &punctual, sizeof(punctual));
         const ReadConstants data{enabled ? 3u : 4u};
         m_resources->Update(m_readConstants, &data, sizeof(data));
         r::DrawCall draw;
@@ -338,6 +343,7 @@ protected:
     r::Camera m_camera;
     r::RenderSettings m_settings;
     r::RenderPassHandles m_handles;
+    r::RenderEnvironmentState m_environment;  ///< ビューの環境の状態。IBL とライトプローブのテクスチャを置き、文脈へ引き継ぐ。
     std::shared_ptr<r::RenderInputs> m_scene;
     r::ResourceHandle<r::ShaderTag> m_inspector, m_reader, m_pbr;
     r::ResourceHandle<r::BufferTag> m_vertex, m_index;
@@ -382,6 +388,8 @@ TEST_F(ReflectionProbeCaptureTest, FailedResizePreservesPublishedProbe)
     m_camera.m_position = {};
     scene::RenderViewInputs context(world, {*m_bundle.renderer, *m_resources, m_camera,
         m_settings, m_output, ~0u, m_handles});
+    context.InheritLightingTextures(m_environment);
+    context.viewResources = &m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().View(0);
     EXPECT_EQ(scene::ExecuteReflectionProbeCapturePass(context), &probe);
     EXPECT_EQ(probe.runtimeResolution, INITIAL_PROBE_SIZE);
     EXPECT_EQ(probe.runtimeCubeRT.Get(), target);
@@ -407,7 +415,7 @@ TEST_F(ReflectionProbeCaptureTest, PublishesReplacementOnlyAfterSuccessfulRetry)
     // シーン捕捉に必要な定数を外し、仮確保と公開の間で失敗させる。
     input.resolution = RESIZED_PROBE_SIZE;
     input.captureScene = true;
-    m_handles.reflectionProbeCaptureShadowCB = {};
+    m_resources->Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>().reflectionProbeCaptureShadowCB = {};
     Begin();
     EXPECT_FALSE(published.Update(context, input));
     End();
@@ -435,7 +443,7 @@ TEST_F(ReflectionProbeCaptureTest, IgnoresPreviousCameraProvidersAndKeepsMainCon
     for (bool enabled : {false, true}) {
         SCOPED_TRACE(enabled);
         Poison(context, enabled);
-        const auto before = ConstantBytes(m_handles.shadowCB, m_handles.punctualShadowCB);
+        const auto before = ConstantBytes(m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB, m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().punctualShadowCB);
         ProbeMaterialConstants material;
         Begin();
         m_resources->Update(m_material, &material, sizeof(material));
@@ -448,7 +456,7 @@ TEST_F(ReflectionProbeCaptureTest, IgnoresPreviousCameraProvidersAndKeepsMainCon
         } else {
             reference = color;
         }
-        EXPECT_EQ(ConstantBytes(m_handles.shadowCB, m_handles.punctualShadowCB), before);
+        EXPECT_EQ(ConstantBytes(m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB, m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().punctualShadowCB), before);
     }
     context.Lighting().legacyShapedLightCount = 0;
     Begin();
@@ -489,12 +497,12 @@ TEST_F(ReflectionProbeCaptureTest, ResidentInstancesMatchOrdinaryCaptureAcrossCa
         m_settings.geometry.drawMode=gpu ? r::GeometryDrawMode::GPU_INDIRECT : r::GeometryDrawMode::CPU;
         m_settings.geometry.bulkInstanceGpuCulling = gpu;
         Poison(context, true);
-        const auto before=ConstantBytes(m_handles.shadowCB,m_handles.punctualShadowCB);
+        const auto before=ConstantBytes(m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB,m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().punctualShadowCB);
         Begin();
         ASSERT_TRUE(Capture(context));
         End();
         EXPECT_VEC3_NEAR(CubeColor(),reference,0.003f);
-        EXPECT_EQ(ConstantBytes(m_handles.shadowCB,m_handles.punctualShadowCB),before);
+        EXPECT_EQ(ConstantBytes(m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB,m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().punctualShadowCB),before);
     }
 }
 /// @brief 常駐プローブの所有者は自分自身を捕捉しない。
@@ -550,13 +558,13 @@ TEST_F(ReflectionProbeCaptureTest, KeepsCurrentCloudAndLightShapeWhileUnbindingC
     linear.clusterLightMode = static_cast<uint32_t>(r::ClusterLightMode::Linear);
     linear.punctualLightCount = 1;
     Begin();
-    m_resources->Update(m_handles.clusterLinearCB, &linear, sizeof(linear));
-    m_resources->Update(m_handles.punctualLightBuffer, context.Lighting().legacyShapedLights, sizeof(r::PunctualLightGPU));
+    m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<r::ClusterLightResources>().clusterLinearCB, &linear, sizeof(linear));
+    m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().View(0).punctualLightBuffer, context.Lighting().legacyShapedLights, sizeof(r::PunctualLightGPU));
     ASSERT_TRUE(Capture(context));
     End();
     EXPECT_VEC3_NEAR(CubeColor(), (math::Vector3{1, 1, 1}), 0.001f);
-    const auto bytes = ConstantBytes(m_handles.reflectionProbeCaptureShadowCB,
-        m_handles.reflectionProbeCapturePunctualCB);
+    const auto bytes = ConstantBytes(m_resources->Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>().reflectionProbeCaptureShadowCB,
+        m_resources->Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>().reflectionProbeCapturePunctualCB);
     ASSERT_EQ(bytes.size(), sizeof(r::ShadowConstantsCB) + sizeof(r::PunctualShadowConstantsCB));
     r::ShadowConstantsCB shadow{};
     r::PunctualShadowConstantsCB punctual{};
@@ -646,10 +654,10 @@ TEST_F(ReflectionProbeCaptureTest, SurfaceViewShadesWithMainViewIblWhileCubeCapt
     // 撮影先と別のキューブを IBL に使い、束縛の誤りが描画先との競合で隠れないようにする。
     const auto iblCube = m_resources->RenderTargets().CreateCubemap(8);
     ASSERT_TRUE(iblCube);
-    m_handles.iblIrradiance = m_resources->RenderTargets().GetCubemapTexture(iblCube);
-    m_handles.iblPrefilter = m_handles.iblIrradiance;
-    m_handles.iblBrdfLut = m_screen;
-    ASSERT_TRUE(m_handles.surfaceCaptureAdvancedCB.IsValid());
+    m_environment.iblIrradiance = m_resources->RenderTargets().GetCubemapTexture(iblCube);
+    m_environment.iblPrefilter = m_environment.iblIrradiance;
+    m_resources->Lifetime().AcquireOwnedSystem<r::SkyResources>().iblBrdfLut = m_screen;
+    ASSERT_TRUE(m_resources->Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>().surfaceCaptureAdvancedCB.IsValid());
     auto context = Context();
     context.Lighting().legacyShapedLightCount = 0;
     m_scene->items[0].material.shader = m_inspector;
@@ -688,9 +696,9 @@ TEST_F(ReflectionProbeCaptureTest, SurfaceViewShadesWithMainViewIblWhileCubeCapt
     EXPECT_VEC4_NEAR(captureCenter(), (math::Vector4{1.0f, 0.75f, 0.0f, 0.25f}), 0.001f);
 
     // 撮影時に IBL のキューブが欠けていれば、主ビューが IBL を使っていても面撮影では切る。
-    m_handles.iblPrefilter = {};
+    m_environment.iblPrefilter = {};
     EXPECT_VEC4_NEAR(captureCenter(), (math::Vector4{0.0f, 0.0f, 0.0f, 0.25f}), 0.001f);
-    m_handles.iblPrefilter = m_handles.iblIrradiance;
+    m_environment.iblPrefilter = m_environment.iblIrradiance;
 
     // 面撮影の b8 を外したキューブ撮影は IBL を束縛しない (自分が IBL の元になるため)。
     context.surfaceCaptureAdvancedCB = {};
@@ -767,6 +775,8 @@ TEST_F(ReflectionProbeCaptureTest, BatchedSurfaceCamerasFollowProjectedSizeAndSk
     r::Camera camera;
     camera.m_position = {};
     scene::RenderViewInputs context(world, {*m_bundle.renderer, *m_resources, camera, m_settings, m_output, ~0u, m_handles});
+    context.viewResources = &m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().View(0);
+    context.InheritLightingTextures(m_environment);
     context.renderInputs = m_scene;
     context.outputWidth = 640;
     context.outputHeight = 360;
@@ -833,6 +843,8 @@ TEST_F(ReflectionProbeCaptureTest, SurfaceCamerasSampleIndependentMovingViewsAnd
     }
     world.GetGameObject(eyes[1])->transform.worldRotation = math::Quaternion::LookRotation({0,0,-1}, {0,1,0});
     scene::RenderViewInputs context(world, {*m_bundle.renderer, *m_resources, m_camera, m_settings, m_output, ~0u, m_handles});
+    context.viewResources = &m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().View(0);
+    context.InheritLightingTextures(m_environment);
     context.renderInputs = m_scene;
     const std::array outputs{m_output, m_resources->RenderTargets().Create(8,8,1)};
     for (int tick = 0; tick < 2; ++tick) {
@@ -985,11 +997,11 @@ TEST_F(ReflectionProbeCaptureTest, LightProbeCaptureIncludesLaterOpaqueSlotsAndR
     auto context = Context();
     context.Lighting().legacyShapedLightCount = 0;
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-    m_handles.lightProbeCaptureFrameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
-    m_handles.lightProbeCaptureAdvancedCB = m_resources->Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
-    m_handles.lightProbeProjectCB = m_resources->Buffers().CreateConstant(r::kLightProbeProjectCBSize);
-    m_handles.lightProbeProjectCS = m_resources->Shaders().Load((root / "IBL/LightProbeProject.cs.hlsl").generic_string());
-    ASSERT_TRUE(m_handles.lightProbeProjectCS.IsValid());
+    m_resources->Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>().lightProbeCaptureFrameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
+    m_resources->Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>().lightProbeCaptureAdvancedCB = m_resources->Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
+    m_resources->Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>().lightProbeProjectCB = m_resources->Buffers().CreateConstant(r::kLightProbeProjectCBSize);
+    m_resources->Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>().lightProbeProjectCS = m_resources->Shaders().Load((root / "IBL/LightProbeProject.cs.hlsl").generic_string());
+    ASSERT_TRUE(m_resources->Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>().lightProbeProjectCS.IsValid());
     r::RenderLightProbeInput volume;
     volume.sourceIndex = 99;
     volume.boxMin = {-1, -1, -1};
@@ -1017,7 +1029,7 @@ TEST_F(ReflectionProbeCaptureTest, LightProbeCaptureIncludesLaterOpaqueSlotsAndR
         material.emission = {0, 2, 0};
         m_resources->Update(laterParams, &material, sizeof(material));
         const r::AdvancedGraphicsCB advanced{};
-        m_resources->Update(m_handles.lightProbeCaptureAdvancedCB, &advanced, sizeof(advanced));
+        m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>().lightProbeCaptureAdvancedCB, &advanced, sizeof(advanced));
         m_resources->Update(m_handles.lightCB, &context.Lighting().lightData, sizeof(context.Lighting().lightData));
         r::BakeLightProbe(context, volume, 0, {});
         End();
@@ -1036,18 +1048,18 @@ TEST_F(ReflectionProbeCaptureTest, LightProbeCaptureIncludesLaterOpaqueSlotsAndR
 TEST_F(ReflectionProbeCaptureTest, CaptureBuffersAreManagerOwnedAndRecreatedAfterReset)
 {
     r::ResourceManager other(*m_bundle.renderer);
-    r::RenderPassHandles second;
     auto& secondStorage = other.Lifetime().AcquireOwnedSystem<r::RenderResources>();
-    secondStorage.BindPassHandles(secondStorage.View(0), second);
-    ASSERT_NE(other.Get(second.reflectionProbeCaptureShadowCB), nullptr);
-    ASSERT_NE(other.Get(second.reflectionProbeCapturePunctualCB), nullptr);
-    EXPECT_NE(m_resources->Get(m_handles.reflectionProbeCaptureShadowCB), other.Get(second.reflectionProbeCaptureShadowCB));
-    EXPECT_NE(m_resources->Get(m_handles.reflectionProbeCapturePunctualCB), other.Get(second.reflectionProbeCapturePunctualCB));
-    const auto oldShadow = second.reflectionProbeCaptureShadowCB;
-    const auto oldPunctual = second.reflectionProbeCapturePunctualCB;
-    secondStorage.BindPassHandles(secondStorage.View(1), second);
-    EXPECT_EQ(second.reflectionProbeCaptureShadowCB, oldShadow);
-    EXPECT_EQ(second.reflectionProbeCapturePunctualCB, oldPunctual);
+    secondStorage.View(0);
+    const auto& secondCapture = other.Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>();
+    ASSERT_NE(other.Get(secondCapture.reflectionProbeCaptureShadowCB), nullptr);
+    ASSERT_NE(other.Get(secondCapture.reflectionProbeCapturePunctualCB), nullptr);
+    EXPECT_NE(m_resources->Get(m_resources->Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>().reflectionProbeCaptureShadowCB), other.Get(secondCapture.reflectionProbeCaptureShadowCB));
+    EXPECT_NE(m_resources->Get(m_resources->Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>().reflectionProbeCapturePunctualCB), other.Get(secondCapture.reflectionProbeCapturePunctualCB));
+    const auto oldShadow = secondCapture.reflectionProbeCaptureShadowCB;
+    const auto oldPunctual = secondCapture.reflectionProbeCapturePunctualCB;
+    secondStorage.View(1);
+    EXPECT_EQ(secondCapture.reflectionProbeCaptureShadowCB, oldShadow);
+    EXPECT_EQ(secondCapture.reflectionProbeCapturePunctualCB, oldPunctual);
     secondStorage.ReleaseView(0);
     EXPECT_NE(other.Get(oldShadow), nullptr);
     EXPECT_NE(other.Get(oldPunctual), nullptr);
@@ -1055,13 +1067,14 @@ TEST_F(ReflectionProbeCaptureTest, CaptureBuffersAreManagerOwnedAndRecreatedAfte
     EXPECT_EQ(other.Get(oldShadow), nullptr);
     EXPECT_EQ(other.Get(oldPunctual), nullptr);
     auto& freshStorage = other.Lifetime().AcquireOwnedSystem<r::RenderResources>();
-    freshStorage.BindPassHandles(freshStorage.View(0), second);
-    EXPECT_NE(other.Get(second.reflectionProbeCaptureShadowCB), nullptr);
-    EXPECT_NE(other.Get(second.reflectionProbeCapturePunctualCB), nullptr);
-    EXPECT_NE(second.reflectionProbeCaptureShadowCB, oldShadow);
-    EXPECT_NE(second.reflectionProbeCapturePunctualCB, oldPunctual);
-    EXPECT_NE(m_resources->Get(m_handles.reflectionProbeCaptureShadowCB), nullptr);
-    EXPECT_NE(m_resources->Get(m_handles.reflectionProbeCapturePunctualCB), nullptr);
+    freshStorage.View(0);
+    const auto& freshCapture = other.Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>();
+    EXPECT_NE(other.Get(freshCapture.reflectionProbeCaptureShadowCB), nullptr);
+    EXPECT_NE(other.Get(freshCapture.reflectionProbeCapturePunctualCB), nullptr);
+    EXPECT_NE(freshCapture.reflectionProbeCaptureShadowCB, oldShadow);
+    EXPECT_NE(freshCapture.reflectionProbeCapturePunctualCB, oldPunctual);
+    EXPECT_NE(m_resources->Get(m_resources->Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>().reflectionProbeCaptureShadowCB), nullptr);
+    EXPECT_NE(m_resources->Get(m_resources->Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>().reflectionProbeCapturePunctualCB), nullptr);
 }
 }
 }

@@ -68,15 +68,15 @@ bool CanCullFrustumOnGpu(const RenderViewInputs& ctx, const RenderObject& object
     return !hasOcclusionArguments && !skinned && object.boundsRadius > 0 && object.lodDither == 0
         && (ctx.settings.geometry.drawMode == GeometryDrawMode::GPU_INDIRECT
             || ctx.settings.geometry.drawMode == GeometryDrawMode::GPU_INSTANCE_INDIRECT) && ctx.settings.geometry.gpuInstancing
-        && ctx.info.SupportsIndirectDraw() && ctx.resources.Get(ctx.handles.gbufferInstancedShader);
+        && ctx.info.SupportsIndirectDraw() && ctx.resources.Get(ReadPart<DeferredResources>(ctx).gbufferInstancedShader);
 }
 
 /// スキンド (骨で変形する) 項目が描けるか。材質が有効で、変形済み・準備済みの頂点か、頂点シェーダーでスキニングできる頂点が要る。
-bool CanDrawSkinnedItem(const RenderPassHandles& h, const RenderMeshItem& item)
+bool CanDrawSkinnedItem(const DeferredResources& deferred, const RenderMeshItem& item)
 {
     const auto& geometry = item.Geometry();
     return item.material.valid && (geometry.preparedSkinning || geometry.deformedVertexBuffer.IsValid()
-        || (geometry.skinningVertexBuffer.IsValid() && h.gbufferSkinnedShader.IsValid()));
+        || (geometry.skinningVertexBuffer.IsValid() && deferred.gbufferSkinnedShader.IsValid()));
 }
 
 /// GBuffer へ描くメッシュ項目を集める。見えない物 (カリングで外れる物)、GBuffer の経路ではない材質は除く。
@@ -106,7 +106,7 @@ std::vector<MeshEntry> CollectGBufferQueue(const GBufferPassState& s, bool skinn
                 renderer::ResolveGeometryRoute(item.material.capabilities, true) != renderer::GeometryRoute::GBuffer) {
                 continue;
             }
-            if (skinned && !CanDrawSkinnedItem(ctx.handles, item)) {
+            if (skinned && !CanDrawSkinnedItem(ReadPart<DeferredResources>(ctx), item)) {
                 continue;
             }
             queue.push_back({ &object, &item, (object.sortPosition - ctx.camera.m_position).LengthSq(),
@@ -141,7 +141,7 @@ bool UsesVertexSkinning(const RenderMeshItem& item, bool skinned)
 }
 
 /// 描画コールの頂点・インデックス・シェーダーを決める。スキンドの準備済み出力を束縛できなければ false。
-bool BindGBufferGeometry(const RenderPassHandles& h, const MeshEntry& entry, bool skinned, DrawCall& dc)
+bool BindGBufferGeometry(const DeferredResources& deferred, const MeshEntry& entry, bool skinned, DrawCall& dc)
 {
     const auto& item = *entry.item;
     // 頂点バッファを決める。スキンドで変形済みの頂点があればそれを使う。骨のパレットを GPU の頂点シェーダーで適用する場合は、元の頂点を使う。
@@ -153,7 +153,7 @@ bool BindGBufferGeometry(const RenderPassHandles& h, const MeshEntry& entry, boo
     dc.indexBuffer = item.Geometry().indexBuffer;
     dc.indexCount = item.Geometry().indexCount;
     dc.vertexCount = item.Geometry().vertexCount;
-    dc.shader = UsesVertexSkinning(item, skinned) ? h.gbufferSkinnedShader : h.gbufferShader;
+    dc.shader = UsesVertexSkinning(item, skinned) ? deferred.gbufferSkinnedShader : deferred.gbufferShader;
     if (skinned && item.Geometry().deformedVertexBuffer.IsValid()) {
         dc.deformationSource = item.Geometry().skinningVertexBuffer;
     }
@@ -259,7 +259,7 @@ bool TrySubmitGBufferMeshlet(GBufferPassState& s, InstanceBatcher& batcher, cons
 void SubmitGBufferEntry(GBufferPassState& s, InstanceBatcher& batcher, const MeshEntry& entry, bool skinned)
 {
     renderer::DrawCall dc;
-    if (!BindGBufferGeometry(s.ctx.handles, entry, skinned, dc)) {
+    if (!BindGBufferGeometry(ReadPart<DeferredResources>(s.ctx), entry, skinned, dc)) {
         return;
     }
     BindGBufferMaterial(s, batcher, entry, dc);
@@ -283,6 +283,7 @@ void ExecuteGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     // 後のライティングパスが GBuffer を読み、画素ごとに光を計算する。フレームの描画の前半で 1 回実行される。
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
+    const auto& deferred = ReadPart<DeferredResources>(ctx);
     const auto sceneOwner = ctx.renderInputs;
     const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
     // GPU の遮蔽判定を使うビューでは、判定結果の描画引数と、遮蔽物を描いた項目の表を取り出しておく。使わないビューでは空の表を使う。
@@ -312,10 +313,10 @@ void ExecuteGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     UpdateShadowConstants(ctx);
     UpdatePunctualShadowConstants(ctx);
     // GBuffer シェーダーが無ければ描けない。材質定数用の 96 バイトの定数バッファも無ければ作る。
-    if (!h.gbufferShader.IsValid()) {
+    if (!deferred.gbufferShader.IsValid()) {
         return;
     }
-    auto& materialCB = h.gbufferMaterialCB;
+    auto& materialCB = WritePart<RenderViewResources>(ctx).gbufferMaterialCB;
     if (!resources.Get(materialCB)) {
         materialCB = resources.Buffers().CreateConstant(96);
     }
@@ -333,8 +334,8 @@ void ExecuteGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
         SortGBufferQueue(queue, skinned);
         // インスタンシングのバッチ処理器を用意する。同じ設定の描画を溜めて、まとめて 1 回で描く。
         const auto gpuFrustum = math::Frustum::FromViewProjection(state.frame.viewProjection);
-        InstanceBatcher batcher(ctx, out, h.gbufferShader,
-            ctx.settings.geometry.gpuInstancing ? h.gbufferInstancedShader : renderer::ResourceHandle<renderer::ShaderTag>{}, false, &gpuFrustum);
+        InstanceBatcher batcher(ctx, out, deferred.gbufferShader,
+            ctx.settings.geometry.gpuInstancing ? deferred.gbufferInstancedShader : renderer::ResourceHandle<renderer::ShaderTag>{}, false, &gpuFrustum);
         // 並べたメッシュ項目ごとに、描画コールを組み立てて提出する。
         for (const auto& entry : queue) {
             SubmitGBufferEntry(state, batcher, entry, skinned);

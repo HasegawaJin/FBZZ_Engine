@@ -10,9 +10,11 @@
 /// @note ドームを画面のどこに置くかにしか使わない。面ごとの view (回転) + 90° 射影を差し替えるだけで
 /// @note 各面の大気へ SkyCloudCapture が同じワールド空間の雲を重ねる。
 #include "CubemapCapture.hpp"
+#include <Graphics/Features/PostProcess/VolumetricCloudResources.hpp>
 #include "../../SkyAtmosphereConstants.hpp"
 #include <Graphics/Features/Geometry/Lighting/SkyCapture.hpp>
 #include "Graphics/RHI/Commands/DrawCall.hpp"
+#include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -25,12 +27,9 @@ namespace fbzz::renderer {
 namespace {
 
 // 空のドームや撮影先の資源がそろっているか。まだ作られていなければ描けない。
-bool SkyCaptureResourcesReady(const RenderPassHandles& h)
+bool SkyCaptureResourcesReady(const SkyResources& sky)
 {
-    if (!h.skyShader.IsValid() || !h.skyVB.IsValid() || !h.skyIB.IsValid()) {
-        return false;
-    }
-    return h.skyEnvCubeRT.IsValid() && h.skyCaptureFrameCB.IsValid();
+    return sky.HasSkydome() && sky.skyEnvCubeRT.IsValid() && sky.skyCaptureFrameCB.IsValid();
 }
 
 // 空の見た目が前回の撮影から変わったか (撮り直す必要があるか) を返す。環境リソースが無いときは、常に撮り直す。
@@ -69,39 +68,40 @@ bool SkyCaptureNeedsRedraw(const RenderViewInputs& ctx, const RenderEnvironmentI
 void UpdateSkyCaptureConstants(const RenderViewInputs& ctx, const RenderEnvironmentInput& environment, bool captureClouds)
 {
     auto& resources = ctx.resources;
-    auto& h         = ctx.handles;
+    const auto& sky = ReadPart<SkyResources>(ctx);
     // ライト CB (b3) を更新する。SkyCapture はグラフ実行前に走るため、ForwardPasses が
     // lightCB を更新するより前になる。Skydome は b3 の太陽方向/色/強度を読むため、
     // ここで ctx.Lighting().lightData から確定させておく。
-    resources.Update(h.lightCB, &ctx.Lighting().lightData, sizeof(ctx.Lighting().lightData));
+    resources.Update(ReadPart<CommonRenderResources>(ctx).lightCB, &ctx.Lighting().lightData, sizeof(ctx.Lighting().lightData));
 
     // 大気 / ポスト CB を SkyPass と同じ値で更新する (b5 / b6)。
     PostProcCB skyPostData{};
     skyPostData.exposure = 1.0f;
     skyPostData.time     = ctx.time;
-    resources.Update(h.postprocCB, &skyPostData, sizeof(PostProcCB));
+    resources.Update(ReadPart<PostProcessResources>(ctx).postprocCB, &skyPostData, sizeof(PostProcCB));
 
     // 大気 (空の色を決める散乱の係数など) の定数を作って書き込む。雲が有効なら雲の定数も書く。
     const AtmosphereCB atmosphere = MakeSkyAtmosphereConstants(&*environment.sky);
-    resources.Update(h.atmosphereCB, &atmosphere, sizeof(atmosphere));
+    resources.Update(sky.atmCB, &atmosphere, sizeof(atmosphere));
     if (captureClouds) {
-        resources.Update(h.volumetricCloudCB, &environment.cloud, sizeof(environment.cloud));
+        resources.Update(ReadPart<VolumetricCloudResources>(ctx).volumetricCloudCB, &environment.cloud, sizeof(environment.cloud));
     }
 }
 
 // 雲の描画命令を提出する。頂点 3 つの全画面三角形で、雲のシェーダーが各画素の視線方向から雲の濃さを計算する。形状とディテールのノイズ (3D テクスチャ) を読む。
 void DrawSkyCaptureClouds(const RenderViewInputs& ctx)
 {
-    auto& h = ctx.handles;
+    const auto& sky = ReadPart<SkyResources>(ctx);
+    const auto& clouds = ReadPart<VolumetricCloudResources>(ctx);
     renderer::DrawCall cloudDraw;
-    cloudDraw.shader = h.skyCloudCaptureShader;
-    cloudDraw.pipelineState = h.volumetricCloudPremultipliedPSO;
+    cloudDraw.shader = sky.skyCloudCaptureShader;
+    cloudDraw.pipelineState = clouds.volumetricCloudPremultipliedPSO;
     cloudDraw.vertexCount = 3;
-    cloudDraw.constantBuffers[cb::CAMERA] = h.skyCaptureFrameCB;
-    cloudDraw.constantBuffers[cb::VOLUMETRIC_CLOUD] = h.volumetricCloudCB;
-    cloudDraw.constantBuffers[cb::LIGHT] = h.lightCB;
-    cloudDraw.textures[srv::CLOUD_SHAPE] = h.cloudShapeTex;
-    cloudDraw.textures[srv::CLOUD_DETAIL] = h.cloudDetailTex;
+    cloudDraw.constantBuffers[cb::CAMERA] = sky.skyCaptureFrameCB;
+    cloudDraw.constantBuffers[cb::VOLUMETRIC_CLOUD] = clouds.volumetricCloudCB;
+    cloudDraw.constantBuffers[cb::LIGHT] = ReadPart<CommonRenderResources>(ctx).lightCB;
+    cloudDraw.textures[srv::CLOUD_SHAPE] = clouds.cloudShapeTex;
+    cloudDraw.textures[srv::CLOUD_DETAIL] = clouds.cloudDetailTex;
     ctx.commands.Submit(cloudDraw, ctx.resources);
 }
 
@@ -114,10 +114,11 @@ void ExecuteSkyCapturePass(const RenderViewInputs& ctx, bool animateCloudSetting
     // animateCloudSettings は、雲の設定の時間変化に合わせて撮り直してよいかを表す。
     auto& renderer  = ctx.commands;
     auto& resources = ctx.resources;
-    auto& h         = ctx.handles;
+    const auto& sky = ReadPart<SkyResources>(ctx);
+    const auto& clouds = ReadPart<VolumetricCloudResources>(ctx);
 
     // 空のドームや撮影先がまだ作られていなければ、描けないので戻る。
-    if (!SkyCaptureResourcesReady(h)) {
+    if (!SkyCaptureResourcesReady(sky)) {
         return;
     }
     if (ctx.environmentResources && ctx.environmentResources->pendingSkyLighting) {
@@ -132,8 +133,8 @@ void ExecuteSkyCapturePass(const RenderViewInputs& ctx, bool animateCloudSetting
     // 捕捉用シェーダーやノイズが欠けたら大気のみへ戻し、未束縛の Texture3D を読まない。
     // 雲も撮影に含めるか。雲が有効で、必要なシェーダー・PSO・定数・ノイズテクスチャがそろっているときだけ true。
     const bool captureClouds = environment.cloudEnabled
-        && resources.Get(h.skyCloudCaptureShader) && resources.Get(h.volumetricCloudPremultipliedPSO)
-        && resources.Get(h.volumetricCloudCB) && resources.Get(h.cloudShapeTex) && resources.Get(h.cloudDetailTex);
+        && resources.Get(sky.skyCloudCaptureShader) && resources.Get(clouds.volumetricCloudPremultipliedPSO)
+        && resources.Get(clouds.volumetricCloudCB) && resources.Get(clouds.cloudShapeTex) && resources.Get(clouds.cloudDetailTex);
     const math::Vector3 capturePosition = ctx.camera.m_position;
 
     // 変化が無い、または雲の更新を間引いている最中なら、前回のキューブをそのまま使うため戻る。
@@ -155,7 +156,7 @@ void ExecuteSkyCapturePass(const RenderViewInputs& ctx, bool animateCloudSetting
     for (uint32_t face = 0; face < CUBEMAP_FACE_BASES.size(); ++face) {
         // 大気ドームと雲に同じ捕捉面の定数を渡す。雲は実カメラの位置も使う。
         const auto faceFrame = MakeCubemapFaceFrame(capturePosition, face, projection, CAPTURE_NEAR, captureFar);
-        DrawSkyCubemapFace(ctx, h.skyEnvCubeRT, face, faceFrame);
+        DrawSkyCubemapFace(ctx, sky.skyEnvCubeRT, face, faceFrame);
         if (captureClouds) {
             DrawSkyCaptureClouds(ctx);
         }
@@ -169,7 +170,7 @@ void ExecuteSkyCapturePass(const RenderViewInputs& ctx, bool animateCloudSetting
     // 焼いたキューブを EnvironmentResources へ公開し、後段 SkyLightBake に畳み込みを要求する。
     // 焼いたキューブを環境リソースへ登録し、畳み込み (IBL 用の拡散・鏡面テクスチャの生成) が必要だという印を立てる。
     if (ctx.environmentResources) {
-        ctx.environmentResources->skyEnvCube       = resources.RenderTargets().GetCubemapTexture(h.skyEnvCubeRT);
+        ctx.environmentResources->skyEnvCube       = resources.RenderTargets().GetCubemapTexture(sky.skyEnvCubeRT);
         ctx.environmentResources->needsConvolution = true;
     }
 }

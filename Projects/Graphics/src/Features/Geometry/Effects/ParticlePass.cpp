@@ -9,7 +9,7 @@
 #include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ParticleBlackboardKeys.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <algorithm>
 #include <limits>
@@ -76,7 +76,8 @@ void ExecuteParticlePass(const RenderViewInputs& context, RenderPassOutputs& out
     draws.frame = context.resources.Lifetime().FrameStamp();
     draws.resourceEpoch = context.resources.Lifetime().CurrentEpoch();
     // 粒子用のシェーダーかインデックスバッファーが無ければ、何も描かない。
-    if (!snapshot || !context.handles.particleShader.IsValid() || !context.handles.particleIB.IsValid()) {
+    if (!snapshot || !ReadPart<ParticleResources>(context).particleShader.IsValid()
+        || !ReadPart<ParticleResources>(context).particleIB.IsValid()) {
         return;
     }
 

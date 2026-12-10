@@ -11,6 +11,7 @@
 #include <Graphics/Features/Pipeline/View/AuxiliaryViews.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/Geometry/Frustum.hpp>
+#include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/Frame/RenderData/RenderProbeInput.hpp>
 #include <Graphics/Frame/Capture/RenderProbeCapture.hpp>
 #include <Graphics/Features/Pipeline/Resources/ReflectionProbeResources.hpp>
@@ -27,6 +28,10 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <Graphics/Features/Geometry/Lighting/ProbeCaptureResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
+#include <Graphics/Features/PostProcess/PostProcessResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 namespace fbzz::renderer {
 
 using probe_capture_detail::CaptureCandidate;
@@ -52,8 +57,8 @@ bool PrepareSurfaceCaptureLighting(const RenderViewInputs& context, const Atmosp
     PostProcCB post{};
     post.exposure = 1.0f;
     post.time = context.time;
-    resources.Update(handles.postprocCB, &post, sizeof(post));
-    resources.Update(handles.atmosphereCB, &atmosphere, sizeof(atmosphere));
+    resources.Update(ReadPart<PostProcessResources>(context).postprocCB, &post, sizeof(post));
+    resources.Update(ReadPart<SkyResources>(context).atmCB, &atmosphere, sizeof(atmosphere));
     return true;
 }
 
@@ -86,9 +91,8 @@ void DrawSurfaceCapture(const RenderViewInputs& context, const RenderReflectionP
     context.commands.SetRenderTarget(input.target, context.resources);
     context.commands.Clear(camera.m_backgroundColor);
     context.commands.ClearDepth();
-    const auto& handles = context.handles;
     // 空を描く資源がそろっていて、空を描く設定のときだけ空を描く。
-    const bool skyReady = handles.skyShader.IsValid() && handles.skyVB.IsValid() && handles.skyIB.IsValid();
+    const bool skyReady = ReadPart<SkyResources>(context).HasSkydome();
     if (context.Environment().sky && skyReady) {
         DrawCaptureSky(context, frame);
     }
@@ -177,9 +181,9 @@ bool PrepareSurfaceCaptureShading(RenderViewInputs& context, const AdvancedGraph
     if (!viewShading) {
         return false;
     }
-    const auto& handles = context.handles;
     auto& resources = context.resources;
-    const auto* buffer = resources.Get(handles.surfaceCaptureAdvancedCB);
+    const auto surfaceCaptureCB = ReadPart<ProbeCaptureResources>(context).surfaceCaptureAdvancedCB;
+    const auto* buffer = resources.Get(surfaceCaptureCB);
     if (!buffer || buffer->GetSize() < sizeof(AdvancedGraphicsCB)) {
         return false;
     }
@@ -189,13 +193,14 @@ bool PrepareSurfaceCaptureShading(RenderViewInputs& context, const AdvancedGraph
     shading.screenAoStrength = 0.0f;
     shading.screenContactShadowStrength = 0.0f;
     // 撮影の時点でキューブが揃っていなければ、未束縛の SRV を引かせず環境光の代替へ戻す。
-    const bool iblBound = handles.iblIrradiance.IsValid() && handles.iblPrefilter.IsValid() && handles.iblBrdfLut.IsValid();
+    const bool iblBound = context.iblIrradiance.IsValid() && context.iblPrefilter.IsValid()
+        && ReadPart<SkyResources>(context).iblBrdfLut.IsValid();
     if (!iblBound) {
         shading.iblIntensity = 0.0f;
     }
 
-    resources.Update(handles.surfaceCaptureAdvancedCB, &shading, sizeof(shading));
-    context.surfaceCaptureAdvancedCB = handles.surfaceCaptureAdvancedCB;
+    resources.Update(surfaceCaptureCB, &shading, sizeof(shading));
+    context.surfaceCaptureAdvancedCB = surfaceCaptureCB;
     return true;
 }
 

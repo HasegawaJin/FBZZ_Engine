@@ -1,11 +1,10 @@
 /// @file    TrailResources.cpp
-/// @brief   TrailResources の作成・解放と、描画パスへのハンドルの受け渡し。
+/// @brief   TrailResources の作成・解放。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Features/Geometry/Effects/TrailResources.hpp>
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/RHI/State/RenderState.hpp>
 
 namespace fbzz::renderer {
@@ -29,17 +28,6 @@ void TrailResources::ReleaseResources(ResourceManager& resources)
     meshTrailShader = {};
     skinnedMeshTrailShader = {};
     ReleaseHandle(resources, trailPSO, meshTrailPSO, meshTrailDoubleSidedPSO);
-}
-
-void TrailResources::Bind(RenderPassHandles& handles) const
-{
-    // 描画パスが使うハンドルの置き場へ、ここで持っているシェーダーと PSO を渡す。
-    handles.trailShader = trailShader;
-    handles.meshTrailShader = meshTrailShader;
-    handles.skinnedMeshTrailShader = skinnedMeshTrailShader;
-    handles.trailPSO = trailPSO;
-    handles.meshTrailPSO = meshTrailPSO;
-    handles.meshTrailDoubleSidedPSO = meshTrailDoubleSidedPSO;
 }
 
 } // namespace fbzz::renderer

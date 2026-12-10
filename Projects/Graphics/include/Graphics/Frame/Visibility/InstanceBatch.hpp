@@ -17,6 +17,14 @@
 
 namespace fbzz::renderer {
 
+/// @brief オブジェクトマスクの束ねる前のシェーダーのパス。
+/// @note 持ち主 (OutlineMaskResources) は Features 層にあり、Frame 層の束ね役は読めない。そのため、束ね役は同じパスから引いて、変形メッシュ用の変種を選ぶ。
+inline constexpr const char* OBJECT_MASK_SHADER_PATH = "Assets/Shaders/Pipeline/Mask/ObjectMask.hlsl";
+/// @brief GBuffer の束ねる前のシェーダーのパス。DeferredResources が読み、InstanceBatcher が変形用との対応づけに照合する。
+inline constexpr const char* GBUFFER_SHADER_PATH = "Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl";
+/// @brief 影の深度描きの束ねる前のシェーダーのパス。ShadowResources が読み、InstanceBatcher が変形用との対応づけに照合する。
+inline constexpr const char* SHADOW_SHADER_PATH = "Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl";
+
 /// @brief インスタンス 1 個ぶんの可変データ。
 /// @note LAYOUT: Assets/Shaders/Common/ObjectInstance.hlsli の ObjectInstance と一致させること。
 /// @note ずらすと VS が別の行列を読み、物体が原点や無限遠へ飛ぶ。

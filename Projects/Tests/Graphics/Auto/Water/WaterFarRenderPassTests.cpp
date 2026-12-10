@@ -2,11 +2,14 @@
 /// @brief   水面と遮蔽準備の本番描画経路・資源同期の境界を検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-07
+#include <Graphics/Features/Geometry/OutlineMaskResources.hpp>
 #include "Graphics/Frame/Passes/Blackboard/WaterBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <Graphics/Features/Geometry/Surfaces/TerrainRasterResources.hpp>
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
+#include <Graphics/Features/PostProcess/VolumetricCloudResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
@@ -54,6 +57,8 @@
 #include <vector>
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Features/Geometry/DeferredResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -401,7 +406,7 @@ protected:
         m_handles.frameCB = m_resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
         m_handles.objectCB = m_resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
         m_handles.lightCB = m_resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
-        m_handles.shadowCB = m_resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
+        m_resources.Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowCB = m_resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
         m_handles.advancedGraphicsCB = m_resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
         m_output = m_resources.RenderTargets().Create(8, 8, renderer::CameraDepthTargetDesc(1));
         const renderer::Vertex vertices[3]{};
@@ -608,9 +613,9 @@ TEST_F(WaterFarRenderPassTest, RejectsUnprovenOccludersBeforeResolvingNativeMesh
     const auto vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
     const auto indexBuffer = resources.Buffers().CreateIndex(indices, uint32_t(std::size(indices)));
     renderer::RenderPassHandles handles;
-    handles.gbufferShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
+    resources.Lifetime().AcquireOwnedSystem<renderer::DeferredResources>().gbufferShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
     const auto materialBuffer = resources.Buffers().CreateConstant(96);
-    ASSERT_TRUE(vertexBuffer && indexBuffer && handles.gbufferShader && materialBuffer);
+    ASSERT_TRUE(vertexBuffer && indexBuffer && resources.Lifetime().AcquireOwnedSystem<renderer::DeferredResources>().gbufferShader && materialBuffer);
     renderer::Camera camera;
     camera.m_position = {};
     camera.LookAt({0, 0, 1});
@@ -651,7 +656,7 @@ TEST_F(WaterFarRenderPassTest, RejectsUnprovenOccludersBeforeResolvingNativeMesh
         item.EditGeometry().vertexCount = uint32_t(vertices.size());
         item.EditGeometry().occluderRadius = 1;
         item.material.valid = true;
-        item.material.shader = handles.gbufferShader;
+        item.material.shader = resources.Lifetime().AcquireOwnedSystem<renderer::DeferredResources>().gbufferShader;
         item.material.paramsBuffer = materialBuffer;
         item.material.capabilities.gbufferEquivalentShader = true;
         item.material.shaderCapabilities = {renderer::ShaderVertexContract::STANDARD_SURFACE,
@@ -755,8 +760,8 @@ TEST_F(WaterFarRenderPassTest, RejectsSameVersionCullerReplacementDuringNativePr
     const auto indexBuffer = resources.Buffers().CreateIndex(indices, uint32_t(std::size(indices)));
     const auto materialBuffer = resources.Buffers().CreateConstant(96);
     renderer::RenderPassHandles handles;
-    handles.gbufferShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
-    ASSERT_TRUE(vertexBuffer && indexBuffer && materialBuffer && handles.gbufferShader);
+    resources.Lifetime().AcquireOwnedSystem<renderer::DeferredResources>().gbufferShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
+    ASSERT_TRUE(vertexBuffer && indexBuffer && materialBuffer && resources.Lifetime().AcquireOwnedSystem<renderer::DeferredResources>().gbufferShader);
     renderer::Camera camera;
     camera.m_position = {};
     camera.LookAt({0, 0, 1});
@@ -789,7 +794,7 @@ TEST_F(WaterFarRenderPassTest, RejectsSameVersionCullerReplacementDuringNativePr
     item.EditGeometry().indexCount = uint32_t(std::size(indices));
     item.EditGeometry().occluderRadius = 0.2f;
     item.material.valid = true;
-    item.material.shader = handles.gbufferShader;
+    item.material.shader = resources.Lifetime().AcquireOwnedSystem<renderer::DeferredResources>().gbufferShader;
     item.material.paramsBuffer = materialBuffer;
     item.material.capabilities.gbufferEquivalentShader = true;
     item.material.shaderCapabilities = {renderer::ShaderVertexContract::STANDARD_SURFACE,
@@ -871,17 +876,18 @@ TEST_F(WaterFarRenderPassTest, LateReleaseAfterRendererDetachNeverCallsTheExpire
 void ConfigureUnderwaterPassContext(renderer::ResourceManager& resources, renderer::RenderViewInputs& context,
                                     bool optical, float lightStrength)
 {
-    auto& handles = context.handles;
-    handles.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
-    handles.lightCB = resources.Buffers().CreateConstant(256);
-    handles.shadowCB = resources.Buffers().CreateConstant(256);
-    handles.postprocCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
-    handles.advancedGraphicsCB = resources.Buffers().CreateConstant(256);
-    handles.volumetricCloudCB = resources.Buffers().CreateConstant(sizeof(renderer::RenderCloudConstants));
-    handles.volumetricShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Lighting/VolumetricLight.cs.hlsl");
-    handles.volumetricResult = resources.RenderTargets().CreateComputeTexture(64, 64);
-    handles.compositeShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/Composite.hlsl");
-    handles.postprocPSO = resources.Pipelines().Create({
+    // 各パスが読む資源は、持ち主 (共通・ポスト・雲・影) とビューごとの資源へ分かれて置かれている。
+    auto& shared = fbzz::renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(resources);
+    auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::PostProcessResources>(resources);
+    shared.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+    shared.lightCB = resources.Buffers().CreateConstant(256);
+    resources.Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(256);
+    postProcessRes.postprocCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
+    fbzz::renderer_test::AcquireEmptyOwner<renderer::VolumetricCloudResources>(resources).volumetricCloudCB
+        = resources.Buffers().CreateConstant(sizeof(renderer::RenderCloudConstants));
+    postProcessRes.volumetricShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Lighting/VolumetricLight.cs.hlsl");
+    postProcessRes.compositeShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/Composite.hlsl");
+    shared.postprocPSO = resources.Pipelines().Create({
         renderer::RasterizerMode::SOLID,
         renderer::BlendMode::OPAQUE_BLEND,
         renderer::DepthMode::DEPTH_OFF
@@ -893,7 +899,6 @@ void ConfigureUnderwaterPassContext(renderer::ResourceManager& resources, render
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("ShadowMap", shadow);
     context.resourceRegistry.BindTexture("VolumetricRaw", raw);
-    context.resourceRegistry.BindTexture("VolumetricResult", handles.volumetricResult);
     const auto atlas = resources.RenderTargets().Create(64, 64,
         renderer::RenderTargetDesc{1, renderer::Format::RGBA32F, false});
     const auto interfaceMask = resources.RenderTargets().Create(64, 64,
@@ -905,6 +910,9 @@ void ConfigureUnderwaterPassContext(renderer::ResourceManager& resources, render
         fallbackView.waterMedium.ClearAll();
         context.viewResources = &fallbackView;
     }
+    context.viewResources->advancedGraphicsCB = resources.Buffers().CreateConstant(256);
+    context.viewResources->volumetricResult = resources.RenderTargets().CreateComputeTexture(64, 64);
+    context.resourceRegistry.BindTexture("VolumetricResult", context.viewResources->volumetricResult);
     context.viewResources->waterMedium.table = resources.Buffers().CreateStructured(mediumRows, 5, sizeof(math::Vector4));
     context.resourceRegistry.BindTarget("WaterMediumAtlas", atlas);
     context.resourceRegistry.BindTarget("WaterInterface", interfaceMask);
@@ -1120,6 +1128,7 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         renderer::RenderSettings settings;
         settings.geometry.drawMode = renderer::GeometryDrawMode::CPU;
         renderer::RenderPassHandles handles;
+        auto& outlineMask = renderer_test::AcquireEmptyOwner<renderer::OutlineMaskResources>(resources);
         renderer::RenderViewResources viewTargets;
         auto& atlas = viewTargets.waterMediumAtlasRT;
         auto& interfaceMask = viewTargets.waterInterfaceRT;
@@ -1131,9 +1140,9 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         viewTargets.waterMedium.bodyCount = 2;
         const std::array<math::Vector4, 5> rows{};
         viewTargets.waterMedium.table = resources.Buffers().CreateStructured(rows.data(), rows.size(), sizeof(math::Vector4));
-        handles.selectionMaskPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
+        outlineMask.selectionMaskPso = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
-        ASSERT_TRUE(viewTargets.waterMedium.table.IsValid() && handles.selectionMaskPSO.IsValid());
+        ASSERT_TRUE(viewTargets.waterMedium.table.IsValid() && outlineMask.selectionMaskPso.IsValid());
         auto scene = std::make_shared<renderer::RenderInputs>();
         renderer::RenderWaterInput water;
         water.aabbMin = {-50, 0, -50};
@@ -2652,10 +2661,11 @@ TEST_F(WaterFarRenderPassTest, SplineClustersReduceDistantTrianglesAndMatchTheSe
     camera.m_far = 20000.0f;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
+    auto& outlineMask = renderer_test::AcquireEmptyOwner<renderer::OutlineMaskResources>(resources);
     renderer::RenderViewResources viewTargets;
     auto& colorCopy = viewTargets.waterSceneColorRT;
     auto& depthCopy = viewTargets.waterSceneDepthRT;
-    handles.selectionMaskPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
+    outlineMask.selectionMaskPso = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
     auto scene = std::make_shared<renderer::RenderInputs>();
     auto& water = scene->EditView().water.emplace_back();
@@ -2746,9 +2756,11 @@ TEST_F(WaterFarRenderPassTest, CompositeInitializesAtmosphereOnlyForAtmosphericF
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
-    handles.postprocCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
-    handles.atmosphereCB = resources.Buffers().CreateConstant(sizeof(renderer::AtmosphereCB));
-    handles.compositeShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/Composite.hlsl");
+    auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::PostProcessResources>(resources);
+    auto& skyRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::SkyResources>(resources);
+    postProcessRes.postprocCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
+    skyRes.atmCB = resources.Buffers().CreateConstant(sizeof(renderer::AtmosphereCB));
+    postProcessRes.compositeShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/Composite.hlsl");
     context.width = context.height = 64;
     context.resourceRegistry.BindTarget("HDR",
         resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1)));
@@ -2758,7 +2770,7 @@ TEST_F(WaterFarRenderPassTest, CompositeInitializesAtmosphereOnlyForAtmosphericF
     ExecuteUnderwaterComposite(resources, context);
     ASSERT_EQ(backend.submittedCalls.size(), 1u);
     EXPECT_FALSE(backend.submittedCalls.back().constantBuffers[renderer::cb::ATMOSPHERE].IsValid());
-    EXPECT_FALSE(backend.constants.at(resources.Get(handles.atmosphereCB))->hasAtmosphere);
+    EXPECT_FALSE(backend.constants.at(resources.Get(skyRes.atmCB))->hasAtmosphere);
 
     // SkyPass を実行できないビューでも、解決済みの空の係数が Composite に届く。
     settings.postProcess.fog.source = 1;
@@ -2829,7 +2841,7 @@ TEST_F(WaterFarRenderPassTest, UnderwaterVolumeIsRecordedBeforeCompositeAndBound
     EXPECT_NE(composite.shaderPath.find("Composite.hlsl"), std::string::npos);
     ASSERT_TRUE(composite.hasPostproc);
     EXPECT_FLOAT_EQ(composite.postproc.underwaterLightReady, 1.0f);
-    EXPECT_EQ(composite.texture21, context.handles.volumetricResult);
+    EXPECT_EQ(composite.texture21, context.viewResources->volumetricResult);
 }
 
 /// @brief Missing directional shadow does not stop optical local light dispatch.
@@ -2967,7 +2979,7 @@ TEST_F(WaterFarRenderPassTest, NumericOpticalMediumRunsFromADryCameraAndRequires
     ASSERT_EQ(backend.dispatchSnapshots.size(), 4u);
     ASSERT_EQ(backend.drawSnapshots.size(), 1u);
     EXPECT_NE(backend.drawSnapshots.front().shaderPath.find("CopyColor.hlsl"), std::string::npos);
-    EXPECT_EQ(backend.drawSnapshots.front().texture5, handles.volumetricResult);
+    EXPECT_EQ(backend.drawSnapshots.front().texture5, context.viewResources->volumetricResult);
     const auto& air = backend.dispatchSnapshots[0];
     const auto& water = backend.dispatchSnapshots[2];
     ASSERT_TRUE(air.hasPostproc);
@@ -3040,7 +3052,7 @@ TEST_F(WaterFarRenderPassTest, DisabledOrFailedUnderwaterLightNeverPublishesTheP
         ASSERT_EQ(backend.drawSnapshots.size(), 1u);
         ASSERT_TRUE(backend.drawSnapshots.back().texture21.IsValid());
         EXPECT_FLOAT_EQ(backend.drawSnapshots.back().postproc.underwaterLightReady, 1.0f);
-        EXPECT_NE(resources.Get(context.handles.volumetricResult), nullptr);
+        EXPECT_NE(resources.Get(context.viewResources->volumetricResult), nullptr);
 
         backend.drawSnapshots.clear();
         backend.failDispatchIndex = 3;
@@ -3217,7 +3229,7 @@ TEST_F(WaterFarRenderPassTest, LegacyUnderwaterModeKeepsTheAirVolumetricHdrAddit
             return draw.shaderPath.find("CopyColor.hlsl") != std::string::npos;
         });
     ASSERT_NE(copy, backend.drawSnapshots.end());
-    EXPECT_EQ(copy->texture5, context.handles.volumetricResult);
+    EXPECT_EQ(copy->texture5, context.viewResources->volumetricResult);
 
     ExecuteUnderwaterComposite(resources, context);
     const auto composite = std::find_if(backend.drawSnapshots.begin(), backend.drawSnapshots.end(),

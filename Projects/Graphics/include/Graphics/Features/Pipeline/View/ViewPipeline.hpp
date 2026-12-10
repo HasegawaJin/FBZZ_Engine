@@ -32,9 +32,10 @@ struct ViewPipelineOptions {
     std::vector<uint32_t> customPostProcessIndices; ///< ポストプロセス段階に挿入するカスタム効果の添字列。
 };
 /// @brief ビュー設定から実行可能なカスタムポストパスとシェーダーを準備する。
+/// @param[in,out] customShaders 効果と同じ添字で並べる、読み込んだカスタムシェーダー (RenderViewResources::customPostProcessShaders)。
 FBZZ_GRAPHICS_API void PrepareCustomPostProcessing(ResourceManager& resources,
     const std::vector<CustomPostProcessSettings>& effects,
-    RenderPassHandles& passHandles, ViewPipelineOptions& options, CustomPostProcessLogState& log);
+    std::vector<ResourceHandle<ShaderTag>>& customShaders, ViewPipelineOptions& options, CustomPostProcessLogState& log);
 
 /// @note 登録中だけ同期的に呼ぶ。ホストは Scene の参照を自身のパスに閉じ込める。
 /// @note AfterOpaque は不透明合成後・半透明と水の前、AfterTransparent は VFX の合成後。

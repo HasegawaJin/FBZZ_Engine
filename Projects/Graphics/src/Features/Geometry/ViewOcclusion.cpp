@@ -29,6 +29,8 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <Graphics/Features/Geometry/DeferredResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 
 namespace fbzz::renderer {
 
@@ -149,7 +151,7 @@ bool PrepareOccluderDepthResources(const RenderViewInputs& ctx, MeshOcclusionRes
     }
     return resources.Get(occlusion.opaqueOccluderDepthShader) && resources.Get(ctx.handles.frameCB)
         && resources.Get(ctx.handles.objectCB)
-        && !(ctx.isDeferred && (!resources.Get(ctx.handles.gbufferShader)
+        && !(ctx.isDeferred && (!resources.Get(ReadPart<DeferredResources>(ctx).gbufferShader)
             || !resources.Get(occlusion.opaqueOccluderMaterialCB)));
 }
 
@@ -453,7 +455,7 @@ bool RegisterMeshOccluder(const OcclusionCullerGuard& guard, const OcclusionPass
         return true;
     }
     // 内接球の半径が無い (0 以下) 形状は、三角形を直接書き込む。内接球がある形状は、下で球として登録する。
-    const auto shader = gbuffer ? ctx.handles.gbufferShader : material.shader;
+    const auto shader = gbuffer ? ReadPart<DeferredResources>(ctx).gbufferShader : material.shader;
     const float interior = item.Geometry().occluderRadius;
     if (interior <= 0) {
         RasterMeshOccluder(ctx, object, item, bounds, shader, meshScratch);

@@ -1,11 +1,11 @@
 /// @file    ShadowResources.cpp
-/// @brief   ShadowResources の作成・解放と、描画パスへのハンドルの受け渡し。
+/// @brief   ShadowResources の作成・解放。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
+#include <Graphics/Frame/Visibility/InstanceBatch.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Constants/ShadowConstantsCB.hpp>
 #include <Graphics/Frame/Constants/PunctualShadowConstantsCB.hpp>
 #include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
@@ -18,7 +18,7 @@ void ShadowResources::CreateResources(ResourceManager& resources)
 {
     // 影とライト Cookie に使うシェーダーと定数バッファーを作る。初期化時に呼ばれる。シャドウマップなどの描画先 (RT) は Prepare で作る。
     cookieBlitShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Lighting/CookieBlit.hlsl");
-    shadowShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
+    shadowShader = resources.Shaders().Load(SHADOW_SHADER_PATH);
     // 束ねた caster 用の変種。@see Docs/design/gpu-instancing.md
     shadowInstancedShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMapInstanced.hlsl");
     skinnedShadowShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/SkinnedShadowMap.hlsl");
@@ -62,18 +62,6 @@ void ShadowResources::Prepare(ResourceManager& resources, const RenderSettings& 
 
     // シェーダーとは別に確保する。同居させると影解像度が 1 段変わるだけでシェーダー・定数バッファ・PSO まで作り直し、旧ハンドルが漏れる。
     (void)shadowMapRT.Ensure(resources, settings.shadow.mapResolution, settings.shadow.mapResolution, 0);
-}
-
-void ShadowResources::Bind(RenderPassHandles& handles) const
-{
-    // 描画パスが使うハンドルの置き場 (RenderPassHandles) へ、ここで持っているシェーダーと定数バッファーを渡す。
-    handles.cookieBlitShader = cookieBlitShader;
-    handles.cookieBlitCB = cookieBlitCB;
-    handles.shadowShader = shadowShader;
-    handles.shadowInstancedShader = shadowInstancedShader;
-    handles.shadowSkinnedShader = skinnedShadowShader;
-    handles.shadowCB = shadowCB;
-    handles.punctualShadowCB = punctualShadowCB;
 }
 
 } // namespace fbzz::renderer

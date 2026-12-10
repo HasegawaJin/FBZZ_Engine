@@ -37,6 +37,8 @@
 #include <string_view>
 #include <utility>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -125,7 +127,7 @@ protected:
         m_handles.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
         m_handles.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
         m_handles.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-        m_handles.shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+        resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
         m_handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
         r::LightConstantsCB light{};
         light.lightDir = {0.3f, -1.0f, 0.2f};
@@ -141,7 +143,7 @@ protected:
         m_light.m_position = {25, 65, -15};
         m_light.LookAt({25, 0, 25});
         ASSERT_TRUE(m_color && m_shadow && m_handles.frameCB && m_handles.objectCB && m_handles.lightCB
-            && m_handles.shadowCB && m_handles.advancedGraphicsCB);
+            && resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB && m_handles.advancedGraphicsCB);
     }
     void TearDown() override
     {
@@ -345,9 +347,10 @@ protected:
         shadow.cascadeCount = 1;
         shadow.shadowMapTexelSize[0] = shadow.shadowMapTexelSize[1] = 1.0f / 2048;
         shadow.shadowStrength = shadows ? 0.7f : 0.0f;
-        resources.Update(m_handles.shadowCB, &shadow, sizeof(shadow));
+        resources.Update(resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB, &shadow, sizeof(shadow));
         Begin();
         r::RenderViewInputs context{{}, {device, resources, camera, m_settings, m_color, UINT32_MAX, m_handles}};
+        context.InheritLightingTextures(m_environment);
         r::RenderPassOutputs outputs;
         context.renderInputs = scene;
         context.width = WIDTH;
@@ -582,7 +585,7 @@ protected:
         shadow.cascadeCount = 1;
         shadow.shadowMapTexelSize[0] = shadow.shadowMapTexelSize[1] = 1.0f / 2048;
         shadow.shadowStrength = configuration.shadow ? 0.7f : 0.0f;
-        m_resources->Update(m_handles.shadowCB, &shadow, sizeof(shadow));
+        m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB, &shadow, sizeof(shadow));
         uint64_t firstFrame = 0, lastFrame = 0, lastPhysical = 0;
         const auto collect = [&] {
             m_bundle.renderer->GpuProfCollect();
@@ -648,6 +651,7 @@ protected:
             metadata.outputGeneration = m_color.gen;
             EXPECT_TRUE(m_bundle.renderer->GpuProfBeginView(metadata));
             r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, camera, m_settings, m_color, UINT32_MAX, m_handles}};
+            context.InheritLightingTextures(m_environment);
             r::RenderPassOutputs outputs;
             context.renderInputs = prepared.scene;
             context.width = WIDTH;
@@ -737,6 +741,7 @@ protected:
     r::ResourceHandle<r::RenderTargetTag> m_color, m_shadow;
     r::ResourceHandle<r::TextureTag> m_cardAlbedo;
     r::RenderPassHandles m_handles{};
+    r::RenderEnvironmentState m_environment;  ///< ビューの環境の状態。IBL とライトプローブのテクスチャを置き、文脈へ引き継ぐ。
     r::RenderSettings m_settings{};
     r::Camera m_light;
     std::map<uint32_t, PreparedFiberScene> m_scenes;
@@ -799,8 +804,8 @@ TEST_F(FiberRenderPerfTest, ShadedBladesReceiveEnvironmentLightWithoutDirectLigh
         m_bundle.renderer->Clear({0.1f, 0.3f, 0.7f, 1});
     }
     End();
-    m_handles.iblIrradiance = m_handles.iblPrefilter = m_resources->RenderTargets().GetCubemapTexture(environment);
-    m_handles.iblBrdfLut = m_resources->Textures().GetWhite();
+    m_environment.iblIrradiance = m_environment.iblPrefilter = m_resources->RenderTargets().GetCubemapTexture(environment);
+    m_resources->Lifetime().AcquireOwnedSystem<r::SkyResources>().iblBrdfLut = m_resources->Textures().GetWhite();
     const auto shaded = RenderOnce(prepared.scene, camera);
     EXPECT_GT(ExpectFiniteImage(shaded, true), 100u);
     double red = 0, green = 0, blue = 0;

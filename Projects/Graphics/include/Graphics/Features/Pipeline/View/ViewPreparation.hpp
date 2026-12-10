@@ -140,5 +140,5 @@ FBZZ_GRAPHICS_API void PrepareViewLighting(RenderViewInputs& context, RenderView
 [[nodiscard]] FBZZ_GRAPHICS_API PunctualShadowTileHistory* ViewPunctualShadowHistory(RenderViewResources& view);
 
 /// @brief ビューの履歴と影キャッシュを今回の描画結果で確定する。
-FBZZ_GRAPHICS_API void CommitViewRenderState(const RenderViewInputs& context, const RenderPassOutputs& out, RenderViewResources& view, bool graphExecuted);
+FBZZ_GRAPHICS_API void CommitViewRenderState(const RenderPassOutputs& out, RenderViewResources& view, bool graphExecuted);
 }

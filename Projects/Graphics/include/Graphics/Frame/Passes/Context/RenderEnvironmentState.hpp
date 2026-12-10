@@ -42,6 +42,25 @@ struct RenderEnvironmentState {
     EnvironmentResources* environmentResources = nullptr; ///< 空に連動する IBL のビュー間・フレーム間状態への借用参照。
     /// @note 鏡などの面撮影 (SURFACE_CAMERA) を記録する間だけ有効。空ならキューブ撮影と同じく、材質は IBL を使わずに照らされる。
     ResourceHandle<ConstantBufferTag> surfaceCaptureAdvancedCB; ///< 面撮影の材質が読む b8。主ビューの写しから画面空間の項を切ったもの。
+    /// @note 画像ベース照明 (IBL)。ビューの環境の準備 (PrepareViewEnvironment) が、空の捕捉・反射プローブ・設定のパスから決めて書く。
+    /// @note テクスチャは ResourceManager から取得した静的リソースで、シーンのスカイドームが変わるまで再ロード不要。
+    ResourceHandle<TextureTag> iblIrradiance;  ///< 拡散の放射照度キューブマップ (Diffuse irradiance cubemap)。無効なら環境光の代替で照らす。
+    ResourceHandle<TextureTag> iblPrefilter;   ///< 鏡面のプリフィルターキューブマップ (Specular prefiltered cubemap)。無効なら環境光の代替で照らす。
+    /// @note 照明プローブボリューム。[0] = 内側 (t22)、[1] = 外側 (t21)。無効ハンドルなら束縛しない。
+    ResourceHandle<TextureTag> lightProbeSH[2];  ///< このフレームのライティングが引く SH ボリューム。
+    ResourceHandle<TextureTag> lightProbeVisibility[2];  ///< ライトプローブ可視性テクスチャ (2 枚)。
+
+    /// @brief 別のビューの IBL とライトプローブのテクスチャ (上の 4 項目) を、そのまま引き継ぐ。
+    /// @note 撮影用の文脈 (MakeCaptureInputs) と、テストが文脈へ環境を渡すときに使う。公開記録や面撮影の定数バッファーは引き継がない。
+    void InheritLightingTextures(const RenderEnvironmentState& source)
+    {
+        iblIrradiance = source.iblIrradiance;
+        iblPrefilter = source.iblPrefilter;
+        for (int slot = 0; slot < 2; ++slot) {
+            lightProbeSH[slot] = source.lightProbeSH[slot];
+            lightProbeVisibility[slot] = source.lightProbeVisibility[slot];
+        }
+    }
 };
 
 }

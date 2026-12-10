@@ -84,6 +84,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 
 namespace fbzz::bench {
 namespace {
@@ -1036,7 +1037,7 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
     handles.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
     handles.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     if (pass == LandscapePass::TERRAIN_SHADOW) {
-        handles.shadowShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
+        resources.Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
         handles.defaultPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
     }

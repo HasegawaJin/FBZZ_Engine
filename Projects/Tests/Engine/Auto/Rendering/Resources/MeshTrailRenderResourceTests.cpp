@@ -18,6 +18,7 @@
 #include <Engine/Rendering/Extraction/Effects/RenderMeshTrailExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <cstring>
 
@@ -72,6 +73,14 @@ protected:
         } else {
             m_object->GetComponent<scene::MeshRenderer>()->mesh = m_model->meshes.front().get();
         }
+    }
+    /// @brief スキニングの持ち主 (SkinningComputeResources) が作る定数バッファの数を返す。
+    /// @param[in,out] resources 持ち主を持つ資源管理者。無ければここで作られる。
+    /// @return 持ち主が今持つ有効な定数バッファの数。持ち主は ResourceManager の終了まで残るので、シーンを空にした後に生きている数の下限になる。
+    static uint32_t OwnerConstants(renderer::ResourceManager& resources)
+    {
+        const auto& owner = resources.Lifetime().AcquireOwnedSystem<renderer::SkinningComputeResources>();
+        return (resources.Get(owner.bindPoseSkinningCB) != nullptr ? 1u : 0u) + (resources.Get(owner.skinningCB) != nullptr ? 1u : 0u);
     }
     renderer::RenderMeshTrailInput Extract(testkit::ResourceTrackingRenderer& device, renderer::ResourceManager& resources)
     {
@@ -157,7 +166,8 @@ TEST_F(MeshTrailRenderResourceTest, ResetRecreatesColorMaterialAndCleanSkinningB
     EXPECT_EQ(m_resources->Get(recreated.colorBuffer), nullptr);
     EXPECT_EQ(m_resources->Get(recreated.skin), nullptr);
     m_scene.Clear();
-    EXPECT_EQ(m_device.m_constantsAlive, 0u);
+    // 残るのは持ち主 (スキニングの恒等パレット・既定の定数バッファ) の分だけ。残像のものはすべて返っている。
+    EXPECT_EQ(m_device.m_constantsAlive, OwnerConstants(*m_resources));
 }
 
 /// @brief Shader reload without parameters returns the old material buffer.
@@ -199,7 +209,8 @@ TEST_F(MeshTrailRenderResourceTest, SwitchingManagersReuploadsTheCapturedSkinAnd
     EXPECT_EQ(m_resources->Get(initial.skin), nullptr);
     m_scene.Clear();
     EXPECT_EQ(other.Get(switched.skin), nullptr);
-    EXPECT_EQ(otherDevice.m_constantsAlive, 0u);
+    // 残るのは持ち主 (スキニングの恒等パレット・既定の定数バッファ) の分だけ。残像のものはすべて返っている。
+    EXPECT_EQ(otherDevice.m_constantsAlive, OwnerConstants(other));
 }
 
 /// @brief Early owner destruction rebuilds for the remaining manager.

@@ -33,6 +33,7 @@
 #include <fstream>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -439,20 +440,21 @@ protected:
         advanced.ssrIntensity = testCase.ssrIntensity;
         if (testCase.bindIbl || testCase.reflectionResolveEnabled)
             handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(advanced));
+        renderer::ResourceHandle<renderer::TextureTag> iblIrradiance;
         if (testCase.bindIbl) {
             const uint8_t brdfScale[] = {255, 0, 0, 255};
-            handles.iblIrradiance = resources.RenderTargets().GetCubemapTexture(environment);
-            handles.iblPrefilter = handles.iblIrradiance;
-            handles.iblBrdfLut = resources.Textures().Create(brdfScale, 1, 1);
+            iblIrradiance = resources.RenderTargets().GetCubemapTexture(environment);
+            resources.Lifetime().AcquireOwnedSystem<renderer::SkyResources>().iblBrdfLut = resources.Textures().Create(brdfScale, 1, 1);
             advanced.iblIntensity = testCase.iblIntensity;
             advanced.iblDiffuseScale = testCase.iblDiffuseScale;
             advanced.iblSpecularScale = testCase.iblSpecularScale;
             advanced.iblMaxMipLevel = 0;
-            EXPECT_TRUE(environment.IsValid() && handles.iblIrradiance.IsValid()
-                && handles.iblBrdfLut.IsValid() && handles.advancedGraphicsCB.IsValid());
+            EXPECT_TRUE(environment.IsValid() && iblIrradiance.IsValid()
+                && resources.Lifetime().AcquireOwnedSystem<renderer::SkyResources>().iblBrdfLut.IsValid() && handles.advancedGraphicsCB.IsValid());
         }
         renderer::RenderViewInputs context{{}, {device, resources, camera, settings, target, ~0u, handles}};
         renderer::RenderPassOutputs outputs;
+        context.iblIrradiance = context.iblPrefilter = iblIrradiance;
         context.experimentalFeaturesEnabled = true;
         context.width = context.height = renderSize;
         context.externalReflectionResolvePlanned = testCase.reflectionResolveEnabled;

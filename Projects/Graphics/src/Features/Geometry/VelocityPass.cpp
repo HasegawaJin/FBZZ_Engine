@@ -5,6 +5,7 @@
 /// @note Forward / Deferred で共通の専用 RT を使い、物体とカメラの移動を同じ UV 差分で渡す。
 
 #include <Graphics/Features/Geometry/VelocityResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include "RenderScenePassHelpers.hpp"
@@ -127,7 +128,7 @@ void DrawStaticVelocityItems(const VelocityScope& scope, InstanceBatcher& batche
         dc.indexBuffer = item.Geometry().indexBuffer;
         dc.indexCount = item.Geometry().indexCount;
         dc.vertexCount = item.Geometry().vertexCount;
-        dc.shader = h.velocityShader;
+        dc.shader = ReadPart<VelocityResources>(scope.ctx).velocityShader;
         dc.pipelineState = scope.opaquePSO;
         // 描画コールを組み立てる。深度テクスチャを渡すのは、シェーダーが画面の深度を読むため。
         dc.layer = renderer::RenderLayer::OPAQUE_LAYER;
@@ -167,7 +168,7 @@ void DrawSkinnedVelocityItems(const VelocityScope& scope, const RenderObject& ob
         dc.indexBuffer = item.Geometry().indexBuffer;
         dc.indexCount = item.Geometry().indexCount;
         dc.vertexCount = item.Geometry().vertexCount;
-        dc.shader = h.velocitySkinnedShader;
+        dc.shader = ReadPart<VelocityResources>(scope.ctx).velocitySkinnedShader;
         dc.pipelineState = scope.opaquePSO;
         dc.layer = renderer::RenderLayer::OPAQUE_LAYER;
         dc.constantBuffers[cb::CAMERA] = h.frameCB;
@@ -193,10 +194,11 @@ void ExecuteVelocityPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     auto& renderer  = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
+    const auto& velocity = ReadPart<VelocityResources>(ctx);
 
     // 速度テクスチャとシェーダーが無ければ何もしない。使えるなら、描き込み先を速度テクスチャにして 0 で消去する。
     ctx.Res().Blackboard(bbkey::VELOCITY_WRITTEN) = false;
-    if (!resources.Get(ctx.Res().Target(resname::VELOCITY)) || !resources.Get(h.velocityShader)) {
+    if (!resources.Get(ctx.Res().Target(resname::VELOCITY)) || !resources.Get(velocity.velocityShader)) {
         return;
     }
 
@@ -224,9 +226,9 @@ void ExecuteVelocityPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     // いるとき (回る歯車・同じ動きの群れ) に限られる。
     /// @see Docs/design/gpu-instancing.md
     // インスタンシング (同じメッシュをまとめて 1 回の命令で描く) のバッチ処理器。動いた物体だけを描くので、まとまるのは同じメッシュが揃って動くときだけ。
-    InstanceBatcher batcher(ctx, out, h.velocityShader,
+    InstanceBatcher batcher(ctx, out, velocity.velocityShader,
                             ctx.settings.geometry.gpuInstancing
-                                ? h.velocityInstancedShader
+                                ? velocity.velocityInstancedShader
                                 : renderer::ResourceHandle<renderer::ShaderTag>{},
                             false);
 
@@ -252,7 +254,7 @@ void ExecuteVelocityPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     resources.Update(h.frameCB, &frameData, sizeof(frameData));
 
     // スキンドメッシュの速度を描く。前フレームの骨の位置が必要なので、前フレームのスキニング情報が有効な物体だけが対象。
-    if (!h.velocitySkinnedShader.IsValid()) {
+    if (!velocity.velocitySkinnedShader.IsValid()) {
         return;
     }
 

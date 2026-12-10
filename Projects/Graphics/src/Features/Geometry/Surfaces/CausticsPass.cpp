@@ -2,6 +2,7 @@
 /// @brief   水面越しの投影コースティクスを HDR バッファへ加算合成するポストプロセスパス。
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
+#include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Features/Geometry/Surfaces/CausticsResources.hpp>

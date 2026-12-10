@@ -8,7 +8,10 @@
 /// @note だとぼけ半径が全解像度で ±4px 程度しかなく、光らせるには発光を強くして白クリップ
 /// @note させるしかないため。段を積み面積でにじませると彩度を保ったまま光って見せられる。
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Features/PostProcess/PostProcessResources.hpp>
+#include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -30,9 +33,9 @@ struct BloomImage {
 /// @note (dst を読むと RGBA16F の typed UAV load になり D3D11 で未定義動作)。
 /// ブルーム 1 段ぶんの処理。src のテクスチャを読み、dst のテクスチャへ書く Compute Shader を 1 回実行する。
 /// 段ごとに「どのテクスチャから読み、どの大きさのテクスチャへ書くか」だけが違うので、共通の処理をここに集めている。
-/// 呼ばれる時期: ExecuteBloomPass の中で、ダウンサンプル・アップサンプル・全解像度化の各段から呼ばれる。
+/// 呼ばれる時期: BloomPass::Run の中で、ダウンサンプル・アップサンプル・全解像度化の各段から呼ばれる。
 /// 引数: applyThreshold は「輝度の閾値を掛けるか」(最初の 1 段だけ true)、add が有効なら読み込んだ値を結果に足す。
-void BloomStep(const RenderViewInputs& ctx,
+void BloomStep(const BloomPass::Inputs& in,
                renderer::ResourceHandle<renderer::ShaderTag> shader,
                const BloomImage& src,
                const BloomImage& dst,
@@ -42,29 +45,29 @@ void BloomStep(const RenderViewInputs& ctx,
     const uint32_t srcW = src.width, srcH = src.height, dstW = dst.width, dstH = dst.height;
     // add に有効なテクスチャが渡されたときだけ「足し合わせモード」にする。
     const bool additive = add.IsValid();
-    const auto& rs = ctx.settings;
+    const auto& bloom = in.postProcess.bloom;
 
     // シェーダーへ渡す定数を作る。texelSize は書き込み先の 1 画素の大きさ、bloomSrcTexel は読み込み元の 1 画素の大きさ。
     PostProcCB data = MakeScreenPostProcCB(dstW, dstH);
-    data.screenSize[0] = static_cast<float>(ctx.width);
-    data.screenSize[1] = static_cast<float>(ctx.height);
+    data.screenSize[0] = static_cast<float>(in.layout.width);
+    data.screenSize[1] = static_cast<float>(in.layout.height);
     data.bloomSrcTexel[0] = 1.0f / static_cast<float>((std::max)(1u, srcW));
     data.bloomSrcTexel[1] = 1.0f / static_cast<float>((std::max)(1u, srcH));
     // 閾値 (これより明るい部分だけを光らせる) と、閾値の境目をなめらかにするソフトニーの設定値。
-    data.bloomThreshold   = rs.postProcess.bloom.threshold;
-    data.bloomSoftKnee    = rs.postProcess.bloom.softKnee;
+    data.bloomThreshold   = bloom.threshold;
+    data.bloomSoftKnee    = bloom.softKnee;
     // BloomDownsample は bloomIntensity <= 0 を「無効」と見なして出力をゼロ埋めする。
     // 合成側の強度は Composite が別途 b5 に載せるため、ここでは有効フラグとしてのみ使う。
-    data.bloomIntensity      = rs.postProcess.bloom.intensity;
+    data.bloomIntensity      = bloom.intensity;
     data.bloomApplyThreshold = applyThreshold ? 1.0f : 0.0f;
     data.bloomAdditive       = additive ? 1.0f : 0.0f;
     // 作った定数を定数バッファ (CPU から GPU へ値を渡す領域) に書き込む。
-    ctx.resources.Update(ctx.handles.postprocCB, &data, sizeof(PostProcCB));
+    in.core.Resources().Update(in.postProcessResources.postprocCB, &data, sizeof(PostProcCB));
 
     // Compute Shader (GPU で画面を並列計算するプログラム) の呼び出し設定。定数バッファ・読み取りテクスチャ (SRV)・書き込みテクスチャ (UAV) を結び付ける。
     renderer::ComputeCall dc;
     dc.shader = shader;
-    dc.constantBuffers[cb::POSTPROC] = ctx.handles.postprocCB;
+    dc.constantBuffers[cb::POSTPROC] = in.postProcessResources.postprocCB;
     dc.srvInputs[srv::BLOOM]      = src.texture;
     // t9 = TEX_BLOOM_ADD
     if (additive) {
@@ -76,12 +79,31 @@ void BloomStep(const RenderViewInputs& ctx,
     dc.dispatchY = (dstH + 7) / 8;
     dc.dispatchZ = 1;
     // GPU に実行させる。
-    ctx.commands.Dispatch(dc, ctx.resources);
+    in.core.Commands().Dispatch(dc, in.core.Resources());
+}
+
+/// @brief ミップ連鎖のうち、実際に使える段数を数える。
+/// @param[in] view ブルームのミップ連鎖を持つビュー専用資源。
+/// @param[in] layout ビューの内部解像度。
+/// @return 使える段数。解像度が小さいと下の段が 1px に潰れるので、潰れた段は積まない。
+uint32_t CountUsableBloomMips(const RenderViewResources& view, const RenderViewLayout& layout)
+{
+    uint32_t mips = 0;
+    for (uint32_t i = 0; i < kBloomMipCount; ++i) {
+        if (!view.bloomChain[i].IsValid() || !view.bloomUpChain[i].IsValid()) {
+            break;
+        }
+        if (i > 0 && BloomMipExtent(layout.width, i) <= 1 && BloomMipExtent(layout.height, i) <= 1) {
+            break;
+        }
+        ++mips;
+    }
+    return mips;
 }
 
 } // namespace
 
-void ExecuteBloomPass(const RenderViewInputs& ctx)
+void BloomPass::Run(PassResources& res, const Inputs& in, RenderPassOutputs&)
 {
     // ブルーム (明るい部分が周囲ににじんで光って見える効果) パスの本体。
     // 画面にどう効くか: 太陽・発光する物・ハイライトなど、明るい部分のまわりにやわらかい光のにじみが広がる。
@@ -89,50 +111,40 @@ void ExecuteBloomPass(const RenderViewInputs& ctx)
     // 呼ばれる時期: HDR の描画が終わったあと、合成 (Composite) より前。
     // 手順: (1) 縮小しながら小さなテクスチャの連鎖 (ミップ連鎖) を作る、(2) 小さい方から順に拡大して足し戻す、(3) 全解像度へ拡大して書く。
     // 小さくしてからぼかすと、広い範囲のにじみが少ない計算で作れる。
-    // h: 共有ハンドル表、rs: 全設定。
-    auto& h = ctx.handles;
-    const auto& rs = ctx.settings;
+    // post: ポストプロセスのシェーダー、view: ビュー専用のブルーム連鎖、layout: ビューの内部解像度。
+    // 設定の有効・無効は、このパスをグラフへ載せるかどうかで決まる (登録する側が見る)。
+    const auto& post = in.postProcessResources;
+    const auto& view = in.view;
+    const auto& layout = in.layout;
 
-    // 設定で無効、シェーダーや結果テクスチャが無いときは何もしない。
-    if (!rs.postProcess.bloom.enabled
-        || !h.bloomDownShader.IsValid() || !h.bloomUpShader.IsValid()
-        || !ctx.Res().Texture(resname::BLOOM).IsValid()) {
+    // シェーダーや結果テクスチャが無いときは何もしない。
+    if (!post.bloomDownShader.IsValid() || !post.bloomUpShader.IsValid()
+        || !res.Texture(resname::BLOOM).IsValid()) {
         return;
     }
 
     // 使える段数 mips を数える。ダウンサンプル用とアップサンプル用の両方のテクスチャが有効な段まで進む。
-    // 連鎖のうち実際に使える段数。解像度が小さいと下の段が 1px に潰れるので、
-    // 潰れた段は積まない (同じ寸法へ縮小し続けても情報が増えず、無駄なだけ)。
-    uint32_t mips = 0;
-    for (uint32_t i = 0; i < kBloomMipCount; ++i) {
-        if (!h.bloomChain[i].IsValid() || !h.bloomUpChain[i].IsValid()) {
-            break;
-        }
-        if (i > 0 && h.bloomChainWidth[i] <= 1 && h.bloomChainHeight[i] <= 1) {
-            break;
-        }
-        ++mips;
-    }
+    const uint32_t mips = CountUsableBloomMips(view, layout);
     // 1 段も使えないなら何もしない。
     if (mips == 0) {
         return;
     }
 
     // ダウンサンプルの連鎖の i 段目を、テクスチャと寸法の組として返す。
-    const auto bloomLevel = [&h](uint32_t i) {
-        return BloomImage{h.bloomChain[i], h.bloomChainWidth[i], h.bloomChainHeight[i]};
+    const auto bloomLevel = [&view, &layout](uint32_t i) {
+        return BloomImage{view.bloomChain[i], BloomMipExtent(layout.width, i), BloomMipExtent(layout.height, i)};
     };
 
     // ダウンサンプル = 画像を縮小すること。縮めるたびに 1 画素が広い範囲を代表するので、後で拡大すると広くにじむ。
     // 1. ダウンサンプル
     // 1 段目だけ HDR から読み、輝度閾値で「何を光らせるか」を選別する。
-    BloomStep(ctx, h.bloomDownShader,
-              {ctx.resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0), ctx.width, ctx.height},
+    BloomStep(in, post.bloomDownShader,
+              {in.core.Resources().RenderTargets().GetColorTexture(res.Target(resname::HDR), 0), layout.width, layout.height},
               bloomLevel(0), /*applyThreshold=*/true);
 
     // 2 段目以降は 1 つ前の段を読み、さらに小さな段へ縮小する。閾値はもう掛けない。
     for (uint32_t i = 1; i < mips; ++i) {
-        BloomStep(ctx, h.bloomDownShader, bloomLevel(i - 1), bloomLevel(i), false);
+        BloomStep(in, post.bloomDownShader, bloomLevel(i - 1), bloomLevel(i), false);
     }
 
     // アップサンプル = 拡大すること。小さい段から順に拡大し、同じ大きさのダウンサンプル結果を足していく。
@@ -142,16 +154,16 @@ void ExecuteBloomPass(const RenderViewInputs& ctx)
     // 読むのは up[i+1] と chain[i]、書くのは up[i] で、すべて別のテクスチャ。
     uint32_t srcIdx = mips - 1;
     // 最小段はダウンサンプル結果そのもの
-    auto     srcTex = h.bloomChain[mips - 1];
+    auto     srcTex = view.bloomChain[mips - 1];
     // 最小段の 1 つ上から最大段 (添字 0) まで順に拡大・加算する。
     for (int i = static_cast<int>(mips) - 2; i >= 0; --i) {
         const uint32_t u = static_cast<uint32_t>(i);
-        BloomStep(ctx, h.bloomUpShader,
-                  {srcTex, h.bloomChainWidth[srcIdx], h.bloomChainHeight[srcIdx]},
-                  {h.bloomUpChain[u], h.bloomChainWidth[u], h.bloomChainHeight[u]},
-                  false, /*add=*/h.bloomChain[u]);
+        BloomStep(in, post.bloomUpShader,
+                  {srcTex, BloomMipExtent(layout.width, srcIdx), BloomMipExtent(layout.height, srcIdx)},
+                  {view.bloomUpChain[u], BloomMipExtent(layout.width, u), BloomMipExtent(layout.height, u)},
+                  false, /*add=*/view.bloomChain[u]);
         // 今書いた段を、次のループで読み込む元にする。
-        srcTex = h.bloomUpChain[u];
+        srcTex = view.bloomUpChain[u];
         srcIdx = u;
     }
 
@@ -159,28 +171,18 @@ void ExecuteBloomPass(const RenderViewInputs& ctx)
     // 3. 全解像度へ
     // ここは足さずにそのまま書く。bloomFull は前フレームの内容を持っているので、
     // 加算にすると毎フレーム明るさが積み上がって発散する。
-    BloomStep(ctx, h.bloomUpShader,
-              {srcTex, h.bloomChainWidth[srcIdx], h.bloomChainHeight[srcIdx]},
-              {ctx.Res().Texture(resname::BLOOM), ctx.width, ctx.height},
+    BloomStep(in, post.bloomUpShader,
+              {srcTex, BloomMipExtent(layout.width, srcIdx), BloomMipExtent(layout.height, srcIdx)},
+              {res.Texture(resname::BLOOM), layout.width, layout.height},
               false);
 }
 
 
-void BloomPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
+void BloomPass::Setup(PassBuilder& builder) const
 {
     // レンダーグラフ (パスの読み書きから実行順を決める仕組み) への申告: HDR を読み、BLOOM へ書く。
     builder.Read(resname::HDR).Write(resname::BLOOM);
 }
 
-bool BloomPass::IsEnabled(const RenderViewInputs& ctx) const
-{
-    // 設定でブルームが有効なときだけ実行する。
-    return ctx.settings.postProcess.bloom.enabled;
-}
-
-void BloomPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
-{
-    // レンダーグラフから呼ばれる実行本体。
-    ExecuteBloomPass(ctx);
-}
+FBZZ_DEFINE_PASS_WITH(BloomPass, FBZZ_GRAPHICS_API);
 } // namespace fbzz::renderer

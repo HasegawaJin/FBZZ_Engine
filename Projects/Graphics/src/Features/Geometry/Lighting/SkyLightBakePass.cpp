@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-01
 #include <Graphics/Features/Geometry/Lighting/SkyCapture.hpp>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
@@ -77,7 +79,7 @@ void ExecuteSkyLightBakePass(const RenderViewInputs& ctx)
     if (!PublishCompletedBake(*env, ctx.resources)) {
         return;
     }
-    const auto target = ctx.handles.skyEnvCubeRT;
+    const auto target = ReadPart<SkyResources>(ctx).skyEnvCubeRT;
     if (!env->needsConvolution || !target) {
         return;
     }

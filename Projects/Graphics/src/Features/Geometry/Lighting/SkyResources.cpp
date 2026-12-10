@@ -5,7 +5,6 @@
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Constants/AtmosphereConstantsCB.hpp>
 #include <Graphics/RHI/State/RenderState.hpp>
@@ -125,26 +124,6 @@ void SkyResources::ReleaseResources(ResourceManager& resources)
     skydomeMesh.reset();
     // 動的 IBL のハンドルと dirty の状態を既定値へ戻す。次の描画で焼き直す。
     environmentResources = EnvironmentResources{};
-}
-
-void SkyResources::Bind(RenderPassHandles& handles) const
-{
-    // 描画パスが使うハンドルの置き場へ、ここで持っているリソースを渡す。
-    handles.skyShader = skydomeShader;
-    handles.skyCloudCaptureShader = skyCloudCaptureShader;
-    handles.sunMoonShader = sunMoonShader;
-    handles.skyPSO = skydomePSO;
-    handles.sunMoonPSO = sunMoonPSO;
-    handles.skyEnvCubeRT = skyEnvCubeRT;
-    handles.skyCaptureFrameCB = skyCaptureFrameCB;
-    handles.atmosphereCB = atmCB;
-    handles.iblBrdfLut = iblBrdfLut;
-    handles.iblBrdfBakeShader = iblBrdfBakeShader;
-    if (skydomeMesh) {
-        handles.skyVB         = skydomeMesh->vertexBuffer;
-        handles.skyIB         = skydomeMesh->indexBuffer;
-        handles.skyIndexCount = skydomeMesh->indexCount;
-    }
 }
 
 } // namespace fbzz::renderer

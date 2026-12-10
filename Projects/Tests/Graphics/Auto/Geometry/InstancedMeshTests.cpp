@@ -39,6 +39,8 @@
 #include <fstream>
 #include <functional>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Features/Geometry/DeferredResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -100,8 +102,8 @@ protected:
         m_handles.advancedGraphicsCB=resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
         r::AdvancedGraphicsCB advanced{};
         resources.Update(m_handles.advancedGraphicsCB, &advanced, sizeof(advanced));
-        m_handles.gbufferShader=resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
-        m_handles.shadowShader=resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
+        resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader=resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
+        resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowShader=resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
         m_copy=resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
         m_copyState=resources.Pipelines().Create({r::RasterizerMode::SOLID_NOCULL,r::BlendMode::OPAQUE_BLEND,r::DepthMode::DEPTH_OFF});
         const auto root=std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT), shaderRoot=m_temp.File("Shaders");
@@ -123,7 +125,7 @@ protected:
         }
         m_checker=resources.Textures().Create(checker.data(),4,4);
         Resize(128,128);
-        ASSERT_TRUE(m_target && m_shadow && m_readback && m_handles.gbufferShader && m_handles.shadowShader && m_copy && m_readDepth && m_checker);
+        ASSERT_TRUE(m_target && m_shadow && m_readback && resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader && resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowShader && m_copy && m_readDepth && m_checker);
         m_camera.m_projection = r::ProjectionMode::Orthographic;
         m_camera.m_orthoHeight = 10;
         m_camera.m_aspect = 1;

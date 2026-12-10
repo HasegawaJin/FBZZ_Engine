@@ -1,11 +1,11 @@
 /// @file    OutlineMaskResources.cpp
-/// @brief   OutlineMaskResources の作成・解放と、描画パスへのハンドルの受け渡し。
+/// @brief   OutlineMaskResources の作成・解放。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Features/Geometry/OutlineMaskResources.hpp>
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
+#include <Graphics/Frame/Visibility/InstanceBatch.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Constants/SelectionConstantsCB.hpp>
 #include <Graphics/RHI/State/RenderState.hpp>
 
@@ -18,7 +18,7 @@ void OutlineMaskResources::CreateResources(ResourceManager& resources)
     selectionMaskParticleShader = resources.Shaders().Load("Assets/Shaders/Debug/SelectionMaskParticle.hlsl");
     selectionMaskParticleGpuShader = resources.Shaders().Load("Assets/Shaders/Debug/SelectionMaskParticleGPU.hlsl");
     selectionOutlineShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Outline/SelectionOutline.hlsl");
-    objectMaskShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Mask/ObjectMask.hlsl");
+    objectMaskShader = resources.Shaders().Load(OBJECT_MASK_SHADER_PATH);
     // 束ねたシルエット用の変種。@see Docs/design/gpu-instancing.md
     objectMaskInstancedShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Mask/ObjectMaskInstanced.hlsl");
     objectMaskSkinnedShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Mask/ObjectMaskSkinned.hlsl");
@@ -42,22 +42,6 @@ void OutlineMaskResources::ReleaseResources(ResourceManager& resources)
     objectMaskInstancedShader = {};
     objectMaskSkinnedShader = {};
     ReleaseHandle(resources, objectMaskCB);
-}
-
-void OutlineMaskResources::Bind(RenderPassHandles& handles) const
-{
-    // 描画パスが使う共有のハンドル表へ、輪郭・オブジェクトマスク用の資源を渡す。
-    handles.selectionMaskShader = selectionMaskShader;
-    handles.selectionMaskSkinnedShader = selectionMaskSkinnedShader;
-    handles.selectionMaskParticleShader = selectionMaskParticleShader;
-    handles.selectionMaskParticleGpuShader = selectionMaskParticleGpuShader;
-    handles.selectionOutlineShader = selectionOutlineShader;
-    handles.selectionMaskPSO = selectionMaskPso;
-    handles.outlineCB = outlineCB;
-    handles.objectMaskShader = objectMaskShader;
-    handles.objectMaskInstancedShader = objectMaskInstancedShader;
-    handles.objectMaskSkinnedShader = objectMaskSkinnedShader;
-    handles.objectMaskCB = objectMaskCB;
 }
 
 } // namespace fbzz::renderer

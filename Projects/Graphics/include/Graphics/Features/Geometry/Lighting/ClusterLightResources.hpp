@@ -11,7 +11,6 @@
 namespace fbzz::renderer {
 
 class ResourceManager;
-struct RenderPassHandles;
 
 /// @brief クラスターライトカリング (Forward+ / Deferred+) が使うシェーダー・定数バッファ・光源バッファ。
 /// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
@@ -30,10 +29,11 @@ struct ClusterLightResources final : IGpuResourceOwner {
     /// @brief この持ち主が持つ GPU 資源とハンドルをすべて返し、空に戻す。何度呼んでも安全。
     /// @param[in,out] resources 資源の返却先。
     FBZZ_GRAPHICS_API void ReleaseResources(ResourceManager& resources) override;
-    /// @brief 描画パスへ渡す非所有ハンドルを書く。
+    /// @brief 局所光源の配列のバッファを、プールから 1 枚借りる。
     /// @param[in,out] resources 光源バッファの貸し出し元。
-    /// @param[in,out] handles このビューの描画パスのハンドル。この持ち主が持つ分だけを書く。
-    FBZZ_GRAPHICS_API void Bind(ResourceManager& resources, RenderPassHandles& handles);
+    /// @return このフレームのこのビューが使うバッファ。ビューごとに別の 1 枚を返す (理由は CreateResources のコメント)。
+    /// @note 毎フレーム・ビューごとに呼ばれる。返したハンドルは RenderViewResources::punctualLightBuffer へ置く。
+    [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<StructuredBufferTag> AcquirePunctualLightBuffer(ResourceManager& resources);
 };
 
 } // namespace fbzz::renderer

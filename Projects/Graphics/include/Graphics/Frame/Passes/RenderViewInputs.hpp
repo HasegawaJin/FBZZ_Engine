@@ -65,6 +65,8 @@ struct CaptureInputsOptions
         {src, camera, src.settings, options.inheritTargets ? src.outputRT : ResourceHandle<RenderTargetTag>{}, src.cullingMask, src.handles}};
     capture.renderInputs = src.renderInputs;
     capture.viewResources = src.viewResources;
+    // 撮影は主ビューと同じ環境の照明 (IBL・ライトプローブ) を引き継ぐ。以前は同じハンドル表を共有していたので同じ値が見えていた。
+    capture.InheritLightingTextures(src);
     capture.time = src.time;
     capture.frameStamp = src.frameStamp;
     if (options.inheritTargets) {

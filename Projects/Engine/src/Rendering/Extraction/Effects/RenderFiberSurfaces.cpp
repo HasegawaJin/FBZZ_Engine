@@ -6,6 +6,8 @@
 #include "RenderFiberExtraction.hpp"
 #include "../RenderSceneSkinningGeometry.hpp"
 #include <Engine/Rendering/Passes/RenderViewInputs.hpp>
+#include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
@@ -47,7 +49,7 @@ void CollectFiberSurfaces(GameObject& owner, const FiberComponent& fiber, float 
     if (auto* skinnedRenderer=owner.GetComponent<SkinnedMeshRenderer>(); skinnedRenderer && skinnedRenderer->enabled && skinnedRenderer->lodVisible && skinnedRenderer->model) {
         auto* animator=FindAnimator(owner);
         const auto skin=render_extraction_detail::ResolveSkinningCB(animator ? animator->skinningBuffer.Get() : renderer::ResourceHandle<renderer::ConstantBufferTag>{},
-            skinnedRenderer->model,context.handles.bindPoseSkinningCB);
+            skinnedRenderer->model,renderer::ReadPart<renderer::SkinningComputeResources>(context).bindPoseSkinningCB);
         const bool hasPreviousSkin=animator && animator->prevBoneMatricesValid && animator->prevSkinningBuffer.IsValid();
         const auto previousSkin=hasPreviousSkin ? animator->prevSkinningBuffer.Get() : skin;
         const auto* baseMaterial=owner.GetComponent<MaterialComponent>();

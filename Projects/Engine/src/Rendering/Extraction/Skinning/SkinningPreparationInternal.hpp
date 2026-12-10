@@ -20,7 +20,7 @@
 #include <Engine/Reflection/References/Entity.hpp>
 #include <Graphics/RHI/Geometry/PreparedSkinning.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderSkinningInput.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/Buffers/BufferReadScope.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -47,7 +47,7 @@ struct SkinningPreparationInputs {
     Scene& scene; ///< スキン付き Renderer と Animator を列挙する Scene の非所有参照。
     renderer::IRenderer& renderer; ///< GPU 計測の記録先・準備済みスキニングの backend 照合に使う描画デバイスの非所有参照。パス文脈ではなく ExecuteSkinningComputePass の引数から渡る。
     renderer::ResourceManager& resources; ///< 出力バッファの確保・照会を行う資源管理者の非所有参照。
-    renderer::RenderPassHandles& handles; ///< スキニング用シェーダーと定数バッファのハンドルを読むための、パス資源の非所有参照。
+    const renderer::SkinningComputeResources& skinning; ///< スキニング用シェーダーと定数バッファを持つ持ち主の非所有参照。
     std::vector<renderer::RenderSkinningInput>& requests; ///< Graphics が実行するスキニング要求の出力先。準備の開始時に空にする。
     std::vector<math::Matrix4>& matrices; ///< 要求の boneOffset から読むボーン行列列の出力先。準備の開始時に空にする。
     bool& executed; ///< このコンテキストでスキニングを実行済みかどうかの出力先。準備の開始時に false へ戻す。

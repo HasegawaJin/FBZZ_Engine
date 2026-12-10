@@ -5,6 +5,8 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/Geometry/Effects/TrailRenderPass.hpp>
 #include <Graphics/Features/Geometry/Effects/RibbonGeometry.hpp>
+#include <Graphics/Features/Geometry/Effects/TrailResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderTrailInput.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -262,8 +264,9 @@ void TrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, Rende
     auto& renderer = ctx.commands;
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
+    const auto& trailResources = ReadPart<TrailResources>(ctx);
 
-    if (!h.trailShader.IsValid() || !h.trailPSO.IsValid()) {
+    if (!trailResources.trailShader.IsValid() || !trailResources.trailPSO.IsValid()) {
         return;
     }
 
@@ -327,8 +330,8 @@ void TrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, Rende
 
         renderer::DrawCall dc;
         dc.vertexBuffer = vertexBuffer;
-        dc.shader = h.trailShader;
-        dc.pipelineState = h.trailPSO;
+        dc.shader = trailResources.trailShader;
+        dc.pipelineState = trailResources.trailPSO;
         dc.constantBuffers[cb::CAMERA] = h.frameCB;
         dc.constantBuffers[cb::MATERIAL] = trail->trailCB;
         dc.textures[srv::ALBEDO] = trail->texture;

@@ -11,6 +11,8 @@
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Graphics/Features/Geometry/VelocityPass.hpp>
+#include <Graphics/Features/Geometry/VelocityResources.hpp>
+#include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
 #include <algorithm>
 namespace fbzz::tests {
@@ -846,7 +848,7 @@ TEST_F(GraphicsQualityShaderTest, MovingLaterSubmeshWritesVelocityWhenFirstSlotI
     handles.frameCB = m_frame;
     handles.objectCB = objectCB;
     handles.advancedGraphicsCB = m_advanced;
-    handles.velocityShader = shader;
+    fbzz::renderer_test::AcquireEmptyOwner<r::VelocityResources>(*m_resources).velocityShader = shader;
     r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, velocity, ~0u, handles}};
     context.renderInputs = scene;
     context.frustumCullingEnabled = false;

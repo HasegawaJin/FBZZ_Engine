@@ -11,6 +11,8 @@
 #include <Engine/Scene/Components/Rendering/DecalComponent.hpp>
 #include <Graphics/Frame/RenderData/EffectRenderInputs.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Features/Geometry/Effects/DecalResources.hpp>
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -116,7 +118,7 @@ void SetDecalProjection(const GameObject& owner, const DecalComponent& decal,
 void CollectDecalInputs(const RenderViewInputs& context, renderer::EffectRenderInputs& output)
 {
     auto& resources = context.resources;
-    auto& handles = context.handles;
+    const auto& decalResources = renderer::ReadPart<renderer::DecalResources>(context);
     BeginDecalMaterialPass();
     const float deltaTime = context.deltaTime;
     std::vector<EntityID> expiredDecals;
@@ -147,7 +149,7 @@ void CollectDecalInputs(const RenderViewInputs& context, renderer::EffectRenderI
             BindCustomDecalMaterial(resources, *binding, decal, input);
         }
         else {
-            BindBuiltInDecalMaterial(resources, handles, decal, input);
+            BindBuiltInDecalMaterial(resources, decalResources, decal, input);
         }
         output.decals.push_back(std::move(input));
     }

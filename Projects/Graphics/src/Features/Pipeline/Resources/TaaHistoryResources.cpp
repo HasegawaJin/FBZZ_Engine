@@ -1,8 +1,9 @@
 /// @file    TaaHistoryResources.cpp
-/// @brief   TAA (時間方向のアンチエイリアス) の履歴テクスチャの用意・無効化・ハンドル表への束縛。
+/// @brief   TAA (時間方向のアンチエイリアス) の履歴テクスチャの用意と無効化。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Pipeline/Geometry/MeshletDrawResources.hpp>
 #include <Graphics/Features/Geometry/DeferredResources.hpp>
@@ -39,8 +40,16 @@
 #include <bit>
 #include <cmath>
 
-
 namespace fbzz::renderer {
+
+namespace {
+
+/// @brief TAA の色と深度の履歴 (ping-pong の 1 組) の記述子。2 枚の履歴の作成が同じ値を使う。
+inline constexpr RenderTargetDesc TAA_HISTORY_DESC{2, Format::RGBA16F, false};
+/// @brief TAA の位相別の未蓄積色の記述子。全位相の履歴の作成が同じ値を使う。
+inline constexpr RenderTargetDesc TAA_PHASE_DESC{1, Format::RGBA16F, false};
+
+} // namespace
 
 void TaaHistoryResources::Prepare(ResourceManager& resources, uint32_t width, uint32_t height)
 {
@@ -138,18 +147,6 @@ void TaaHistoryResources::Disable()
     Invalidate();
     previousDepthInputs.clear();
     currentDepthInputs.clear();
-}
-
-void TaaHistoryResources::Bind(RenderPassHandles& handles) const
-{
-    // 履歴テクスチャのハンドルと、ピンポンの向きを、描画パスが使う共有ハンドル表へ書く。
-    handles.taaHistoryA = m_colorA.Get();
-    handles.taaHistoryB = m_colorB.Get();
-    for (size_t phase = 0; phase < m_phases.size(); ++phase) {
-        handles.taaRawHistory[phase] = m_phases[phase].Get();
-    }
-    handles.taaCycleCB = m_cycle.Get();
-    handles.taaFlip = flip;
 }
 
 } // namespace fbzz::renderer

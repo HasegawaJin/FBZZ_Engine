@@ -5,8 +5,10 @@
 
 /// @note SSR が使えるのは現在のカメラで見える表面だけ。欠落と交差の不確かさは別 provider へ委ねる。
 /// @note GBuffer の法線・深度・金属度が要るため GBuffer 経路でのみ有効。
+#include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Features/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
@@ -18,6 +20,7 @@
 #include "../../RHI/Commands/QueuedComputeComposite.hpp"
 #include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <cstdlib>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 
 namespace fbzz::renderer {
 namespace {
@@ -43,11 +46,12 @@ DrawCall CompositeDraw(const RenderViewInputs& ctx)
     // SSR の結果を HDR へ加算する全画面三角形 (頂点 3 つ) の描画命令を組み立てて返す。
     // 読むもの: SSR の結果テクスチャ (ssrResult)。ピクセルシェーダーがそれを HDR に重ねる。
     DrawCall draw;
-    draw.shader = ctx.handles.ssrResolveShader;
+    const auto& view = ReadPart<RenderViewResources>(ctx);
+    draw.shader = ReadPart<PostProcessResources>(ctx).ssrResolveShader;
     draw.pipelineState = ReadPart<CommonRenderResources>(ctx).causticsPSO;
     draw.vertexCount = 3;
-    draw.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
-    draw.textures[srv::SSR] = ctx.handles.ssrResult;
+    draw.constantBuffers[cb::ADVANCED_GRAPHICS] = view.advancedGraphicsCB;
+    draw.textures[srv::SSR] = view.ssrResult;
     return draw;
 }
 }
@@ -60,10 +64,12 @@ void ExecuteSSRPass(const RenderViewInputs& ctx)
     // 書くもの: 映り込みの色 (ssrResult, UAV)。あとで SSRResolvePass が HDR へ加算する (キュー内合成の構成ではこのパスの中で加算まで行う)。
     // 呼ばれる時期: ライティングが終わって HDR が出来たあと。
     // Compute Shader が画素ごとに視線の反射方向へ画面上を進み (レイマーチ)、反射先の色を探す。
-    // 別名。r: GPU 命令の記録先、resources: GPU 資源の管理、h: 共有ハンドル表、ssr: SSR の設定。
+    // 別名。r: GPU 命令の記録先、resources: GPU 資源の管理、post: ポストプロセスの資源、view: ビュー専用の結果テクスチャ、frameCB: カメラの定数バッファ、ssr: SSR の設定。
     auto& r         = ctx.commands;
     auto& resources = ctx.resources;
-    auto& h         = ctx.handles;
+    const auto& post = ReadPart<PostProcessResources>(ctx);
+    const auto& view = ReadPart<RenderViewResources>(ctx);
+    const auto frameCB = ReadPart<CommonRenderResources>(ctx).frameCB;
     const auto& ssr = ctx.settings.ssr;
     // 他のパスと共有する合図 (ブラックボード) を一旦「何もしていない」状態に戻す。実際に記録できたときだけ true にする。
     ctx.Res().Blackboard(bbkey::SSR_DISPATCH_RECORDED) = false;
@@ -73,8 +79,8 @@ void ExecuteSSRPass(const RenderViewInputs& ctx)
     // GBuffer 経由になるため、反射の見た目を Deferred と揃えられる。
     // 設定で無効、または必要なシェーダー・バッファ・描画先のどれかが無いときは何もしない。
     if (!ssr.enabled ||
-        !resources.Get(h.ssrShader) || !resources.Get(h.ssrResult)
-        || !resources.Get(h.frameCB) || !resources.Get(h.advancedGraphicsCB) || !resources.Get(h.postprocCB)
+        !resources.Get(post.ssrShader) || !resources.Get(view.ssrResult)
+        || !resources.Get(frameCB) || !resources.Get(view.advancedGraphicsCB) || !resources.Get(post.postprocCB)
         || !resources.Get(ctx.Res().Target(resname::GBUFFER)) || !resources.Get(ctx.Res().Target(resname::HDR))) {
         return;
     }
@@ -84,15 +90,15 @@ void ExecuteSSRPass(const RenderViewInputs& ctx)
     // トレースして映り込み色を UAV_SSR(u3) に書く。
     // Compute Shader の呼び出し設定を作る。
     renderer::ComputeCall ssrDC;
-    ssrDC.shader             = h.ssrShader;
+    ssrDC.shader             = post.ssrShader;
     // 外部の反射解決 (別の方式の反射) を使うかどうかを、定数バッファでシェーダーへ伝える。
     PostProcCB reflectionData{};
     reflectionData.reflectionResolveEnabled = ctx.externalReflectionResolvePlanned ? 1.0f : 0.0f;
-    resources.Update(h.postprocCB, &reflectionData, sizeof(reflectionData));
+    resources.Update(post.postprocCB, &reflectionData, sizeof(reflectionData));
     // 定数バッファ (カメラ・ポストプロセス・拡張グラフィックス) と、読み取りテクスチャ (GBuffer・HDR・深度) を結び付ける。
-    ssrDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
-    ssrDC.constantBuffers[cb::CAMERA] = h.frameCB;
-    ssrDC.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
+    ssrDC.constantBuffers[cb::POSTPROC] = post.postprocCB;
+    ssrDC.constantBuffers[cb::CAMERA] = frameCB;
+    ssrDC.constantBuffers[cb::ADVANCED_GRAPHICS] = view.advancedGraphicsCB;
     ssrDC.srvInputs[srv::SSR_GBUFFER0]       = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::GBUFFER), 0);
     // SSR では TEX_GBUFFER0 スロット (t5) を照明済み HDR 色の入力に使う。
     ssrDC.srvInputs[srv::POST_COLOR]       = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0);
@@ -107,18 +113,17 @@ void ExecuteSSRPass(const RenderViewInputs& ctx)
             return;
         }
     } else {
-        ssrDC.srvInputs[srv::IBL_IRRADIANCE] = h.iblIrradiance;
-        ssrDC.srvInputs[srv::IBL_PREFILTER] = h.iblPrefilter;
-        ssrDC.srvInputs[srv::IBL_BRDF_LUT] = h.iblBrdfLut;
-        ssrDC.srvInputs[srv::LIGHT_PROBE_SH_OUTER] = h.lightProbeSH[1];
-        ssrDC.srvInputs[srv::LIGHT_PROBE_SH] = h.lightProbeSH[0];
-        for (const auto texture : h.lightProbeVisibility) {
+        ssrDC.srvInputs[srv::IBL_IRRADIANCE] = ctx.iblIrradiance;
+        ssrDC.srvInputs[srv::IBL_PREFILTER] = ctx.iblPrefilter;
+        ssrDC.srvInputs[srv::IBL_BRDF_LUT] = ReadPart<SkyResources>(ctx).iblBrdfLut;
+        ssrDC.srvInputs[srv::LIGHT_PROBE_SH_OUTER] = ctx.lightProbeSH[1];
+        ssrDC.srvInputs[srv::LIGHT_PROBE_SH] = ctx.lightProbeSH[0];
+        for (const auto texture : ctx.lightProbeVisibility) {
             if (texture.IsValid()) {
                 ssrDC.indirectReadTextures.push_back(texture);
             }
         }
         // 水中の環境鏡面を差し引くときも、本描画と同じ媒質と光路を評価する。
-        const auto& view = ReadPart<RenderViewResources>(ctx);
         if (IsWaterMediumActive(ctx) && view.waterMedium.table.IsValid() && view.waterMediumAtlasRT.IsValid()) {
             ssrDC.srvBuffers[srv::WATER_MEDIUM_TABLE] = view.waterMedium.table;
             ssrDC.srvInputs[srv::WATER_MEDIUM_ATLAS] = resources.RenderTargets().GetColorTexture(view.waterMediumAtlasRT, 0);
@@ -131,12 +136,12 @@ void ExecuteSSRPass(const RenderViewInputs& ctx)
         }
     }
     // 結果の書き込み先。8x8 スレッドのグループで画面全体を覆う (n + 7) / 8 は切り上げ割り算。
-    ssrDC.uavOutputs[uav::SSR]      = h.ssrResult;
+    ssrDC.uavOutputs[uav::SSR]      = view.ssrResult;
     ssrDC.dispatchX          = (ctx.width  + 7) / 8;
     ssrDC.dispatchY          = (ctx.height + 7) / 8;
     ssrDC.dispatchZ          = 1;
     if (QueueRasterComposite(ctx)) {
-        if (!resources.Get(h.ssrResolveShader) || !resources.Get(ReadPart<CommonRenderResources>(ctx).causticsPSO)) {
+        if (!resources.Get(post.ssrResolveShader) || !resources.Get(ReadPart<CommonRenderResources>(ctx).causticsPSO)) {
             return;
         }
         // キュー内の合成は記録に成功した場合だけ行い、CPU へ成功状態を公開しない。
@@ -182,7 +187,7 @@ bool SSRPass::IsEnabled(const RenderViewInputs& ctx) const
 void SSRPass::Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&)
 {
     // レンダーグラフから呼ばれる実行本体。結果テクスチャがこのパスで想定したものと違うときは何もしない。
-    if (resources.Texture(resname::SSR_RESULT) != ctx.handles.ssrResult) {
+    if (resources.Texture(resname::SSR_RESULT) != ReadPart<RenderViewResources>(ctx).ssrResult) {
         return;
     }
     ExecuteSSRPass(ctx);
@@ -210,11 +215,11 @@ void SSRResolvePass::Execute(PassResources& resources, const RenderViewInputs& c
     // SSR の結果を HDR へ加算する。画素ごとの反射色を、すでにある明るさに足して映り込みを重ねる。
     // 合図が「SSR の計算は記録されていない」なら足さない (古い結果を重ねないため)。
     resources.Blackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED) = false;
-    auto& h = ctx.handles;
+    const auto& view = ReadPart<RenderViewResources>(ctx);
     const auto hdr = resources.Target(resname::HDR);
-    if (!resources.Blackboard(bbkey::SSR_DISPATCH_RECORDED) || resources.Texture(resname::SSR_RESULT) != h.ssrResult
-        || !ctx.resources.Get(h.ssrResult) || !ctx.resources.Get(h.advancedGraphicsCB)
-        || !ctx.resources.Get(h.ssrResolveShader) || !ctx.resources.Get(ReadPart<CommonRenderResources>(ctx).causticsPSO)
+    if (!resources.Blackboard(bbkey::SSR_DISPATCH_RECORDED) || resources.Texture(resname::SSR_RESULT) != view.ssrResult
+        || !ctx.resources.Get(view.ssrResult) || !ctx.resources.Get(view.advancedGraphicsCB)
+        || !ctx.resources.Get(ReadPart<PostProcessResources>(ctx).ssrResolveShader) || !ctx.resources.Get(ReadPart<CommonRenderResources>(ctx).causticsPSO)
         || !ctx.resources.Get(hdr)) {
         return;
     }

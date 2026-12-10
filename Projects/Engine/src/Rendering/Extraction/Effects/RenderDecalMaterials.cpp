@@ -153,7 +153,7 @@ void BindCustomDecalMaterial(renderer::ResourceManager& resources, DecalMaterial
     ApplyMaterialOverrides(resources, binding, decal.materialTextureOverrides, decal.materialParamOverrides, drawCall);
 }
 
-void BindBuiltInDecalMaterial(renderer::ResourceManager& resources, const renderer::RenderPassHandles& handles,
+void BindBuiltInDecalMaterial(renderer::ResourceManager& resources, const renderer::DecalResources& decalResources,
     const DecalComponent& decal, renderer::RenderDecalInput& input)
 {
     auto& drawCall = input.binding;
@@ -183,9 +183,9 @@ void BindBuiltInDecalMaterial(renderer::ResourceManager& resources, const render
                         | (emissiveTexture.IsValid() ? 8u : 0u);
 
 
-    drawCall.shader             = handles.decalShader;
-    drawCall.pipelineState      = handles.decalPSO;
-    drawCall.constantBuffers[renderer::cb::MATERIAL] = handles.decalMaterialCB;
+    drawCall.shader             = decalResources.decalShader;
+    drawCall.pipelineState      = decalResources.decalPSO;
+    drawCall.constantBuffers[renderer::cb::MATERIAL] = decalResources.decalMaterialCB;
     if (albedoTexture.IsValid()) {
         drawCall.textures[renderer::srv::ALBEDO] = albedoTexture;
     }

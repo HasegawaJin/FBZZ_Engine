@@ -4,8 +4,12 @@
 /// @date    2026-09-30
 #pragma once
 #include <Graphics/Api.hpp>
-#include <Graphics/Frame/Passes/IRenderPass.hpp>
 #include <Graphics/Features/RayTracing/Scene/RayGeometryCache.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassWith.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
+#include <Graphics/Frame/View/Settings/RenderPlanSettings.hpp>
 
 namespace fbzz::renderer {
 class Camera;
@@ -29,14 +33,23 @@ static_assert(sizeof(RayDebugConstants) == 96);
 /// @see https://pbr-book.org/4ed/Cameras_and_Film/Projective_Camera_Models §5.2 Orthographic / Perspective cameras
 [[nodiscard]] FBZZ_GRAPHICS_API bool MakeRayDebugCameraConstants(const Camera& camera, RayDebugConstants& output);
 
-class RayDebugPass final : public IRenderPass {
+/// @brief カメラレイの距離・幾何法線・object ID を診断として描くパス。
+/// @note RenderPassWith で書いたパス。Setup が自身のメンバー (シーンの有無) を読むので、Plan を持たず計画は省かない。
+class RayDebugPass final : public RenderPassWith<RayDebugPass> {
 public:
+    /// @brief 記録 (Run) が読む部品。
+    struct Inputs {
+        const ViewCore& core; ///< 描画の記録・資源の更新・カメラ。
+        const RenderViewLayout& layout; ///< ビューの解像度。
+        const RenderPlanSettings& plan; ///< 表示モード (どの診断を描くか)。
+    };
+
     RayDebugPass(const RaySceneGpu& scene, ResourceHandle<ConstantBufferTag> constants,
         ResourceHandle<ShaderTag> shader, bool incomplete)
         : m_scene(scene), m_constants(constants), m_shader(shader), m_incomplete(incomplete) {}
     std::string_view Name() const override { return "RayDebug"; }
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs&) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&) override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder) const;
+    FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 private:
     RaySceneGpu m_scene;  ///< GPU 側のシーン。
     ResourceHandle<ConstantBufferTag> m_constants;  ///< 定数バッファ。
@@ -44,16 +57,27 @@ private:
     bool m_incomplete = false;  ///< シーンが不完全か。
 };
 
-class RayDebugCopyPass final : public IRenderPass {
+FBZZ_DECLARE_PASS_WITH(RayDebugPass, FBZZ_GRAPHICS_API);
+
+/// @brief 診断の結果を LDR の出力へ重ねるコピーのパス。
+/// @note RenderPassWith で書いたパス。Setup が自身のメンバー (出力名) を読むので、Plan を持たず計画は省かない。
+class RayDebugCopyPass final : public RenderPassWith<RayDebugCopyPass> {
 public:
+    /// @brief 記録 (Run) が読む部品。
+    struct Inputs {
+        const ViewCore& core; ///< 描画の記録・資源の更新。
+        const RenderViewLayout& layout; ///< ビューの解像度。
+    };
+
     RayDebugCopyPass(std::string outputName, ResourceHandle<ShaderTag> shader,
         ResourceHandle<PipelineStateTag> state) : m_outputName(std::move(outputName)), m_shader(shader), m_state(state) {}
     std::string_view Name() const override { return "RayDebugCopy"; }
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs&) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&) override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder) const;
+    FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 private:
     std::string m_outputName;  ///< 出力するリソース名。
     ResourceHandle<ShaderTag> m_shader;  ///< 合成用シェーダー。
     ResourceHandle<PipelineStateTag> m_state;  ///< 合成用パイプライン状態。
 };
+FBZZ_DECLARE_PASS_WITH(RayDebugCopyPass, FBZZ_GRAPHICS_API);
 } // namespace fbzz::renderer

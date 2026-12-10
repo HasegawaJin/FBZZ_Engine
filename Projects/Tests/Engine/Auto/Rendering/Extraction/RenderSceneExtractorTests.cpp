@@ -2,6 +2,9 @@
 /// @brief   Scene から独立したメッシュ資源・姿勢・submesh 対応の抽出を検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
+#include <Graphics/Features/Geometry/OutlineMaskResources.hpp>
+#include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
+#include "../../../../Graphics/Fixtures/EmptyOwnerFixture.hpp"
 #include <TestKit/TestKit.hpp>
 #include "../../../Fixtures/RayTracingRenderExtensions.hpp"
 #include <TestKit/Engine/MaterialAuthoring.hpp>
@@ -1730,13 +1733,15 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    handles.selectionMaskShader = resources.Shaders().Load("MeshMask.hlsl");
-    handles.selectionMaskSkinnedShader = resources.Shaders().Load("SkinnedMask.hlsl");
-    handles.selectionMaskParticleShader = resources.Shaders().Load("ParticleMask.hlsl");
-    handles.selectionMaskPSO = resources.Pipelines().Create({});
+    auto& outlineMask = renderer_test::AcquireEmptyOwner<renderer::OutlineMaskResources>(resources);
+    auto& particles = renderer_test::AcquireEmptyOwner<renderer::ParticleResources>(resources);
+    outlineMask.selectionMaskShader = resources.Shaders().Load("MeshMask.hlsl");
+    outlineMask.selectionMaskSkinnedShader = resources.Shaders().Load("SkinnedMask.hlsl");
+    outlineMask.selectionMaskParticleShader = resources.Shaders().Load("ParticleMask.hlsl");
+    outlineMask.selectionMaskPso = resources.Pipelines().Create({});
     handles.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     const uint32_t indices[]{0, 1, 2, 2, 1, 3};
-    handles.particleIB = resources.Buffers().CreateIndex(indices, 6);
+    particles.particleIB = resources.Buffers().CreateIndex(indices, 6);
     const uint8_t white[]{255, 255, 255, 255};
     const auto texture = resources.Textures().Create(white, 1, 1);
     const auto createParticle = [&](const char* name) -> scene::GameObject& {
@@ -1778,7 +1783,7 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
         snapshot->geometry.EditObjects()[index].itemCount = 1;
         snapshot->items[index].EditGeometry().vertexBuffer = meshVertices;
         snapshot->items[index].EditGeometry().skinningVertexBuffer = meshVertices;
-        snapshot->items[index].EditGeometry().indexBuffer = handles.particleIB;
+        snapshot->items[index].EditGeometry().indexBuffer = particles.particleIB;
     }
     snapshot->geometry.EditObjects()[1].skinned = true;
     scene::RenderViewInputs context(sourceScene, {device, resources, camera, settings, {}, 1u, handles});
@@ -1804,9 +1809,9 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
         const size_t meshCount = route == 2 ? 1u : 2u;
         ASSERT_EQ(draws.size(), meshCount + 2);
         if (meshCount == 2) {
-            EXPECT_EQ(draws[0].shader, handles.selectionMaskShader);
+            EXPECT_EQ(draws[0].shader, outlineMask.selectionMaskShader);
         }
-        EXPECT_EQ(draws[meshCount - 1].shader, handles.selectionMaskSkinnedShader);
+        EXPECT_EQ(draws[meshCount - 1].shader, outlineMask.selectionMaskSkinnedShader);
         EXPECT_EQ(draws[meshCount].constantBuffers[renderer::kParticleConstantSlot],
             first.GetComponent<scene::ParticleEmitter>()->runtime.renderCB.Get());
         EXPECT_EQ(draws[meshCount + 1].constantBuffers[renderer::kParticleConstantSlot],

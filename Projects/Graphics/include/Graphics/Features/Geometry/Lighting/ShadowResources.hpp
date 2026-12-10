@@ -11,7 +11,6 @@
 namespace fbzz::renderer {
 
 class ResourceManager;
-struct RenderPassHandles;
 struct RenderSettings;
 
 /// @brief 影 (方向光のカスケード・局所光のアトラス・ライトクッキー・ステンシルボリューム) が使う描画ターゲット・シェーダー・定数バッファ。
@@ -45,9 +44,6 @@ struct ShadowResources final : IGpuResourceOwner {
     /// @note 解像度は «動く» ─ 画質プリセットの適用とエディタの Play / Stop による設定の差し替えで、1 回の試遊につき数回作り直される。
     /// @note 作り直しと解放は SizedRenderTarget に任せる。1 枚で数十 MB あるので、返し忘れると数回の Play で数百 MB 漏れる。
     FBZZ_GRAPHICS_API void Prepare(ResourceManager& resources, const RenderSettings& settings);
-    /// @brief 描画パスへ渡す非所有ハンドルを書く。
-    /// @param[in,out] handles このビューの描画パスのハンドル。この持ち主が持つ分だけを書く。
-    FBZZ_GRAPHICS_API void Bind(RenderPassHandles& handles) const;
 };
 
 } // namespace fbzz::renderer

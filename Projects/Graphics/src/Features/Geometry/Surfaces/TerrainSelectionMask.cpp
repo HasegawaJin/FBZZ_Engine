@@ -2,7 +2,9 @@
 /// @brief   選択中の地形を、選択アウトライン用のマスクへ描く。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
+#include <Graphics/Features/Geometry/OutlineMaskResources.hpp>
 #include <Graphics/Features/Geometry/Surfaces/TerrainRenderPass.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -18,7 +20,8 @@ void TerrainSelectionMaskSystem(const RenderViewInputs& ctx)
         return;
     }
     auto& h = ctx.handles;
-    if (!h.selectionMaskShader.IsValid() || !h.selectionMaskPSO.IsValid()) {
+    const auto& outline = ReadPart<OutlineMaskResources>(ctx);
+    if (!outline.selectionMaskShader.IsValid() || !outline.selectionMaskPso.IsValid()) {
         return;
     }
 
@@ -45,8 +48,8 @@ void TerrainSelectionMaskSystem(const RenderViewInputs& ctx)
             dc.vertexBuffer       = chunk.vertexBuffer;
             dc.indexBuffer        = chunk.indexBufferLOD[0];
             dc.indexCount         = chunk.indexCountLOD[0];
-            dc.shader             = h.selectionMaskShader;
-            dc.pipelineState      = h.selectionMaskPSO;
+            dc.shader             = outline.selectionMaskShader;
+            dc.pipelineState      = outline.selectionMaskPso;
             dc.constantBuffers[cb::CAMERA] = h.frameCB;
             dc.constantBuffers[cb::OBJECT] = h.objectCB;
             ctx.commands.Submit(dc, ctx.resources);

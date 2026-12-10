@@ -2,6 +2,7 @@
 /// @brief   Deferred GBuffer を入力に Screen Space Ambient Occlusion を生成する。
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
+#include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>

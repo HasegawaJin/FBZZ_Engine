@@ -31,6 +31,7 @@
 #include <filesystem>
 #include <memory>
 #include <vector>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -308,6 +309,7 @@ protected:
         m_resources->Update(currentSurface, surfaces.data(), sizeof(surfaces));
         renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources,
             m_camera, m_settings, {}, ~0u, m_handles}};
+        context.InheritLightingTextures(m_environment);
         renderer::RenderPassOutputs outputs;
         context.experimentalFeaturesEnabled = true;
         context.width = context.height = kExtent;
@@ -356,6 +358,7 @@ protected:
     renderer::Camera m_camera;
     renderer::RenderSettings m_settings;
     renderer::RenderPassHandles m_handles;
+    renderer::RenderEnvironmentState m_environment;  ///< ビューの環境の状態。IBL とライトプローブのテクスチャを置き、文脈へ引き継ぐ。
     renderer::ResourceHandle<renderer::ShaderTag> m_copyShader;
     renderer::ResourceHandle<renderer::ShaderTag> m_reconstructionShader;
     renderer::ResourceHandle<renderer::RenderTargetTag> m_raw;
@@ -660,6 +663,7 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     m_settings.modeRequest.rayReflection = true;
     renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources,
         m_camera, m_settings, {}, ~0u, m_handles}};
+    context.InheritLightingTextures(m_environment);
     renderer::RenderPassOutputs outputs;
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;
@@ -734,8 +738,8 @@ TEST_F(RayReflectionReconstructionTest, NormalizedGBufferSnapshotsBelongToTheirV
     auto& secondView = second.View(11);
     first.BindPassHandles(firstView, firstHandles);
     second.BindPassHandles(secondView, secondHandles);
-    const auto firstBuffer = firstHandles.gbufferMaterialCB;
-    const auto secondBuffer = secondHandles.gbufferMaterialCB;
+    const auto firstBuffer = firstView.gbufferMaterialCB;
+    const auto secondBuffer = secondView.gbufferMaterialCB;
     ASSERT_TRUE(firstBuffer && secondBuffer);
 
     // スロット番号と世代が衝突しても、作成元の ResourceManager が異なれば別のハンドルになる。
@@ -747,18 +751,20 @@ TEST_F(RayReflectionReconstructionTest, NormalizedGBufferSnapshotsBelongToTheirV
     EXPECT_NE(firstBuffer, secondBuffer);
     EXPECT_NE(firstManager.Get(firstBuffer), secondManager.Get(secondBuffer));
     first.BindPassHandles(firstView, firstHandles);
-    EXPECT_EQ(firstHandles.gbufferMaterialCB, firstBuffer);
-    second.BindPassHandles(second.View(12), otherViewHandles);
-    EXPECT_NE(otherViewHandles.gbufferMaterialCB, secondBuffer);
+    EXPECT_EQ(firstView.gbufferMaterialCB, firstBuffer);
+    auto& otherView = second.View(12);
+    second.BindPassHandles(otherView, otherViewHandles);
+    EXPECT_NE(otherView.gbufferMaterialCB, secondBuffer);
     first.ReleaseView(11);
     EXPECT_EQ(firstManager.Get(firstBuffer), nullptr);
     EXPECT_NE(secondManager.Get(secondBuffer), nullptr);
-    EXPECT_NE(secondManager.Get(otherViewHandles.gbufferMaterialCB), nullptr);
-    first.BindPassHandles(first.View(11), firstHandles);
-    EXPECT_NE(firstHandles.gbufferMaterialCB, firstBuffer);
-    EXPECT_NE(firstManager.Get(firstHandles.gbufferMaterialCB), nullptr);
+    EXPECT_NE(secondManager.Get(otherView.gbufferMaterialCB), nullptr);
+    auto& rebuiltView = first.View(11);
+    first.BindPassHandles(rebuiltView, firstHandles);
+    EXPECT_NE(rebuiltView.gbufferMaterialCB, firstBuffer);
+    EXPECT_NE(firstManager.Get(rebuiltView.gbufferMaterialCB), nullptr);
     second.BindPassHandles(secondView, secondHandles);
-    EXPECT_EQ(secondHandles.gbufferMaterialCB, secondBuffer);
+    EXPECT_EQ(secondView.gbufferMaterialCB, secondBuffer);
     first.ReleaseView(11);
     second.ReleaseView(11);
     second.ReleaseView(12);
@@ -1072,6 +1078,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationReusesExactSizedSplitResource
     renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;
     renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources,
         m_camera, m_settings, {}, ~0u, m_handles}};
+    context.InheritLightingTextures(m_environment);
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;
     context.frameStamp = 1;
@@ -1201,6 +1208,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
     renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;
     renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources,
         m_camera, m_settings, {}, ~0u, m_handles}};
+    context.InheritLightingTextures(m_environment);
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;
     context.frameStamp = 1;
@@ -1268,9 +1276,11 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
     state.lastFrameStamp = context.frameStamp++;
     const auto iblCube = m_resources->RenderTargets().CreateCubemap(2);
     ASSERT_TRUE(iblCube);
-    m_handles.iblPrefilter = m_resources->RenderTargets().GetCubemapTexture(iblCube);
-    m_handles.iblIrradiance = m_handles.iblPrefilter;
-    m_handles.iblBrdfLut = m_resources->RenderTargets().GetColorTexture(m_raw, 0);
+    m_environment.iblPrefilter = m_resources->RenderTargets().GetCubemapTexture(iblCube);
+    context.InheritLightingTextures(m_environment);
+    m_environment.iblIrradiance = m_environment.iblPrefilter;
+    context.InheritLightingTextures(m_environment);
+    m_resources->Lifetime().AcquireOwnedSystem<renderer::SkyResources>().iblBrdfLut = m_resources->RenderTargets().GetColorTexture(m_raw, 0);
     m_handles.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
     view.advancedGraphicsSnapshotValid = true;
     view.advancedGraphicsSnapshot.iblIntensity = 1;
@@ -1307,7 +1317,8 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
             context.Lighting().lightData.ambientColor = {3, 4, 5};
             break;
         case 2:
-            m_handles.iblPrefilter = m_resources->RenderTargets().GetCubemapTexture(unrelatedCube);
+            m_environment.iblPrefilter = m_resources->RenderTargets().GetCubemapTexture(unrelatedCube);
+            context.InheritLightingTextures(m_environment);
             break;
         default:
             view.advancedGraphicsSnapshotValid = false;
@@ -1455,6 +1466,7 @@ TEST_F(RayReflectionReconstructionTest, HistoryBudgetRetiresAnAllocatedGroupAndQ
     renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;
     renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources,
         m_camera, m_settings, {}, ~0u, m_handles}};
+    context.InheritLightingTextures(m_environment);
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;
     context.frameStamp = 1;
@@ -1503,15 +1515,16 @@ TEST_F(RayReflectionReconstructionTest, ConsumedGiRequiresLiveImmutablePublicati
     m_handles.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
     const auto cube = m_resources->RenderTargets().CreateCubemap(2);
     ASSERT_TRUE(cube && m_handles.advancedGraphicsCB);
-    m_handles.iblIrradiance = m_resources->RenderTargets().GetCubemapTexture(cube);
-    ASSERT_NE(m_resources->Get(m_handles.iblIrradiance), nullptr);
-    EXPECT_EQ(m_resources->Get(m_handles.iblIrradiance)->GetContentVersion(), 0u);
+    m_environment.iblIrradiance = m_resources->RenderTargets().GetCubemapTexture(cube);
+    ASSERT_NE(m_resources->Get(m_environment.iblIrradiance), nullptr);
+    EXPECT_EQ(m_resources->Get(m_environment.iblIrradiance)->GetContentVersion(), 0u);
     renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources,
         m_camera, m_settings, {}, ~0u, m_handles}};
+    context.InheritLightingTextures(m_environment);
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;
     context.frameStamp = 1;
-    context.iblIrradiancePublication = {m_handles.iblIrradiance, m_resources.get(), m_resources->Lifetime().CurrentEpoch()};
+    context.iblIrradiancePublication = {m_environment.iblIrradiance, m_resources.get(), m_resources->Lifetime().CurrentEpoch()};
     auto& state = renderer::RayTracingView(view).reflection.reconstruction;
     const auto next = [&]() {
         state.historyValid = true;
@@ -1535,7 +1548,8 @@ TEST_F(RayReflectionReconstructionTest, ConsumedGiRequiresLiveImmutablePublicati
     context.iblIrradiancePublication.owner = m_resources.get();
     next();
     view.advancedGraphicsSnapshot.probeVolumes[0].intensity = 1;
-    m_handles.lightProbeSH[0] = m_handles.iblIrradiance;
+    m_environment.lightProbeSH[0] = m_environment.iblIrradiance;
+    context.InheritLightingTextures(m_environment);
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     // Writable SH is not made immutable by an unrelated cube publication, even under a known black environment.
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
@@ -1543,7 +1557,8 @@ TEST_F(RayReflectionReconstructionTest, ConsumedGiRequiresLiveImmutablePublicati
     const std::array<uint8_t, 4> immutablePixel{255, 255, 255, 255};
     const auto immutableProbe = m_resources->Textures().Create(immutablePixel.data(), 1, 1);
     ASSERT_TRUE(immutableProbe);
-    m_handles.lightProbeSH[0] = immutableProbe;
+    m_environment.lightProbeSH[0] = immutableProbe;
+    context.InheritLightingTextures(m_environment);
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_EQ(state.constantsData.temporalAllowed, 1u);
     next();
@@ -1551,7 +1566,7 @@ TEST_F(RayReflectionReconstructionTest, ConsumedGiRequiresLiveImmutablePublicati
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     next();
-    m_resources->Release(m_handles.iblIrradiance);
+    m_resources->Release(m_environment.iblIrradiance);
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);

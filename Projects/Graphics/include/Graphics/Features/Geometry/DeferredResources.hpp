@@ -12,7 +12,6 @@
 namespace fbzz::renderer {
 
 class ResourceManager;
-struct RenderPassHandles;
 
 /// @note 同じ受光メッシュに束縛できるライトの上限。
 inline constexpr uint32_t DIRECT_LIGHTMAP_MAX_TILES = 64;
@@ -36,9 +35,6 @@ struct DeferredResources final : IGpuResourceOwner {
     /// @brief この持ち主が持つ GPU 資源とハンドルをすべて返し、空に戻す。何度呼んでも安全。
     /// @param[in,out] resources 資源の返却先。
     FBZZ_GRAPHICS_API void ReleaseResources(ResourceManager& resources) override;
-    /// @brief 描画パスへ渡す非所有ハンドルを書く。
-    /// @param[in,out] handles このビューの描画パスのハンドル。この持ち主が持つ分だけを書く。
-    FBZZ_GRAPHICS_API void Bind(RenderPassHandles& handles) const;
 };
 
 } // namespace fbzz::renderer

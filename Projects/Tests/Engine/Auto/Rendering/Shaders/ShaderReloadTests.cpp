@@ -2,6 +2,10 @@
 /// @brief   シェーダーの一括差し替え・失敗時保持と定数バッファ容量の契約を検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-09-15
+#include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
+#include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include "../../../../Graphics/Fixtures/EmptyOwnerFixture.hpp"
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <TestKit/TestKit.hpp>
@@ -84,6 +88,8 @@
 #include "../../../../../Engine/src/Rendering/Extraction/Lighting/RenderShadowPreparation.hpp"
 #include <Engine/Scene/Rendering/SceneRenderState.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Features/Geometry/DeferredResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -1218,8 +1224,9 @@ TEST_F(MaterialScriptIntegrationTest, MissingParticleMaterialClearsPreviousShade
     r::Camera camera;
     r::RenderSettings settings;
     r::RenderPassHandles handles;
-    handles.particleShader = m_resources->Shaders().Load("Particle.hlsl");
-    handles.particleIB = {1, 1};
+    auto& particles = renderer_test::AcquireEmptyOwner<r::ParticleResources>(*m_resources);
+    particles.particleShader = m_resources->Shaders().Load("Particle.hlsl");
+    particles.particleIB = {1, 1};
     scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
     renderer::RenderPassOutputs outputs;
     r::EffectRenderInputs output;
@@ -1251,8 +1258,9 @@ TEST_F(MaterialScriptIntegrationTest, ParticleShaderRetriesFailedLoadWithAnUncha
     r::Camera camera;
     r::RenderSettings settings;
     r::RenderPassHandles handles;
-    handles.particleShader = m_resources->Shaders().Load("Particle.hlsl");
-    handles.particleIB = {1, 1};
+    auto& particles = renderer_test::AcquireEmptyOwner<r::ParticleResources>(*m_resources);
+    particles.particleShader = m_resources->Shaders().Load("Particle.hlsl");
+    particles.particleIB = {1, 1};
     scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
     renderer::RenderPassOutputs outputs;
     r::EffectRenderInputs output;
@@ -1785,8 +1793,8 @@ TEST_F(ShadowPreparationRenderTest, UsesCurrentPoseBoundsForSkinnedDirectionalAn
     r::RenderPassHandles handles;
     handles.frameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
     handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
-    handles.shadowShader = m_resources->Shaders().Load(ShaderPath("Shared.hlsl"));
-    handles.shadowSkinnedShader = handles.shadowShader;
+    m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowShader = m_resources->Shaders().Load(ShaderPath("Shared.hlsl"));
+    m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().skinnedShadowShader = m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowShader;
     const auto palette = m_resources->Buffers().CreateConstant(sizeof(math::Matrix4) * 128);
     const auto atlas = m_resources->RenderTargets().Create(16, 16);
     const std::array<r::SkinnedVertex, 3> vertices{};
@@ -1795,7 +1803,7 @@ TEST_F(ShadowPreparationRenderTest, UsesCurrentPoseBoundsForSkinnedDirectionalAn
     const auto source = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(r::SkinnedVertex));
     const auto deformed = m_resources->Buffers().CreateVertex(deformedVertices.data(), sizeof(deformedVertices), sizeof(r::Vertex));
     const auto indexBuffer = m_resources->Buffers().CreateIndex(indices, 3);
-    ASSERT_TRUE(handles.frameCB && handles.objectCB && handles.shadowShader && palette && atlas && source && deformed && indexBuffer);
+    ASSERT_TRUE(handles.frameCB && handles.objectCB && m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowShader && palette && atlas && source && deformed && indexBuffer);
     const auto lightFrustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
 
     for (bool punctual : {false, true}) {
@@ -1851,14 +1859,16 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
 {
     m_backend.allowRenderTargets = true;
     r::RenderPassHandles handles;
+    // GBuffer パスは材質用の定数バッファをビューごとの資源 (RenderViewResources) へ作る。ViewPipeline を通らないので、ここで用意して渡す。
+    r::RenderViewResources viewResources;
     handles.frameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
     handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
     handles.lightCB = m_resources->Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-    handles.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
-    handles.punctualShadowCB = m_resources->Buffers().CreateConstant(sizeof(r::PunctualShadowConstantsCB));
+    m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+    m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().punctualShadowCB = m_resources->Buffers().CreateConstant(sizeof(r::PunctualShadowConstantsCB));
     handles.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
-    handles.gbufferShader = m_resources->Shaders().Load(ShaderPath("Shared.hlsl"));
-    handles.gbufferSkinnedShader = handles.gbufferShader;
+    m_resources->Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader = m_resources->Shaders().Load(ShaderPath("Shared.hlsl"));
+    m_resources->Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferSkinnedShader = m_resources->Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader;
     const auto palette = m_resources->Buffers().CreateConstant(sizeof(math::Matrix4) * 128);
     const auto target = m_resources->RenderTargets().Create(16, 16);
     const uint8_t albedoPixel[]{255, 255, 255, 255};
@@ -1873,8 +1883,8 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
         0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2};
     const auto vertexBuffer = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
     const auto indexBuffer = m_resources->Buffers().CreateIndex(indices, 36);
-    ASSERT_TRUE(handles.frameCB && handles.objectCB && handles.lightCB && handles.shadowCB && handles.punctualShadowCB
-        && handles.advancedGraphicsCB && handles.gbufferShader && palette && target && albedoTexture && vertexBuffer && indexBuffer);
+    ASSERT_TRUE(handles.frameCB && handles.objectCB && handles.lightCB && m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB && m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().punctualShadowCB
+        && handles.advancedGraphicsCB && m_resources->Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader && palette && target && albedoTexture && vertexBuffer && indexBuffer);
     r::Camera camera;
     camera.m_position = {};
     camera.LookAt({0, 0, 1});
@@ -1914,7 +1924,7 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
                 item.EditGeometry().vertexCount = 8;
                 item.EditGeometry().occluderRadius = i == 0 ? 1.0f : 0.0f;
                 item.material.valid = true;
-                item.material.shader = handles.gbufferShader;
+                item.material.shader = m_resources->Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader;
                 item.material.paramsBuffer = m_resources->Buffers().CreateConstant(96);
                 ASSERT_TRUE(item.material.paramsBuffer);
                 item.material.capabilities.gbufferEquivalentShader = true;
@@ -2018,6 +2028,7 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
             renderer::OcclusionCuller culler;
             scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, target, UINT32_MAX, handles});
             renderer::RenderPassOutputs outputs;
+            context.viewResources = &viewResources;
             context.renderInputs = snapshot;
             context.occlusionCuller = &culler;
             context.occlusionCullingEnabled = true;
@@ -2499,8 +2510,9 @@ protected:
     {
         r::Camera camera;
         r::RenderPassHandles handles;
+        auto& skinning = renderer_test::AcquireEmptyOwner<r::SkinningComputeResources>(*m_resources);
         if (cache) {
-            handles.bindPoseSkinningCB = cache->identityPalette;
+            skinning.bindPoseSkinningCB = cache->identityPalette;
         }
         scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
         context.isDeferred = true;
@@ -3205,10 +3217,12 @@ TEST_F(MaterialExtractionSharingTest, ShaderReloadAndResourceResetCannotReusePre
     EXPECT_EQ(m_backend.constantBufferUpdates, 2u);
     EXPECT_FLOAT_EQ(Roughness(reloaded->items[0].material), 0.65f);
     m_resources->Lifetime().Reset();
+    // Reset は生きている持ち主 (粒子・デカール・スキニング) の資源も作り直し、その初期転送も数に入る。抽出が足す分だけを数えるため、Reset 直後を基準にする。
+    const auto updatesAfterReset = m_backend.constantBufferUpdates;
 
     const auto reset = Extract();
 
-    EXPECT_EQ(m_backend.constantBufferUpdates, 3u);
+    EXPECT_EQ(m_backend.constantBufferUpdates, updatesAfterReset + 1u);
     ASSERT_NE(m_resources->Get(reset->items[0].material.paramsBuffer), nullptr);
     EXPECT_FLOAT_EQ(Roughness(first->items[0].material), 0.65f);
     EXPECT_FLOAT_EQ(Roughness(reset->items[0].material), 0.65f);
@@ -3440,6 +3454,8 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandSkipsMaskedBindingsAndRestor
     const auto resourceFrame = m_resources->Lifetime().FrameStamp();
     m_frame = resourceFrame + 17;
     ASSERT_NE(m_frame, resourceFrame);
+    // フィクスチャの準備の抽出で、持ち主 (粒子・デカール・スキニング) のシェーダーが作られている。材質のシェーダーだけを数えるため、ここを基準にする。
+    const auto shaderCreatesBefore = m_backend.shaderCreates;
     auto& object = AddObject(10);
     auto* component = object.GetComponent<scene::MaterialComponent>();
     const auto authoring = component->SlotAt(0).ReadAuthoring();
@@ -3452,7 +3468,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandSkipsMaskedBindingsAndRestor
     EXPECT_EQ(m_resources->Lifetime().FrameStamp(), resourceFrame);
     EXPECT_TRUE(skipped->items[0].visible);
     EXPECT_FALSE(skipped->items[0].material.valid);
-    EXPECT_EQ(m_backend.shaderCreates, 0);
+    EXPECT_EQ(m_backend.shaderCreates, shaderCreatesBefore);
     EXPECT_EQ(m_backend.constantBufferUpdates, 0u);
     EXPECT_EQ(component->SlotAt(0).ReadAuthoring(), authoring);
     const auto visible = ExtractDemand(settings);

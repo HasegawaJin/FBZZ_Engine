@@ -107,10 +107,10 @@ struct PlanProbe {
     }
 
     /// クラスタードライティング (画面を小さな領域に分け、領域ごとに影響するライトだけを計算する方式) の資源が揃っているか。
-    bool ClusteredLightingReady(const RenderPassHandles& handles) const
+    bool ClusteredLightingReady() const
     {
         return !settings.IsUnlit() && !settings.clustered.forceAllLights
-            && resources.Get(handles.punctualLightBuffer) && resources.Get(Owned(&ClusterLightResources::clusterCB))
+            && resources.Get(view.punctualLightBuffer) && resources.Get(Owned(&ClusterLightResources::clusterCB))
             && resources.Get(Owned(&ClusterLightResources::clusterIndexBuffer))
             && resources.Get(Owned(&ClusterLightResources::clusterCullCS));
     }
@@ -131,7 +131,7 @@ const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources, cons
     available.outputsReady = probe.OutputsReady(info);
     available.opaque = probe.Opaque();
     available.rasterPipelineReady = probe.RasterPipelineReady();
-    available.clusteredLightingReady = probe.ClusteredLightingReady(shared.handles);
+    available.clusteredLightingReady = probe.ClusteredLightingReady();
 
     // RASTER 以外の方式 (レイトレーシングなど) は、拡張が自分の状態から準備状況と被覆を決めて解決する。
     // 拡張に渡す入力をまとめ、拡張が方式を解決できるようにしてから、最終の描画計画を決める。

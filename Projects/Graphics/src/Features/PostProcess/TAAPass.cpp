@@ -3,8 +3,12 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-23
 
+#include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Features/PostProcess/PostProcessResources.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ParticleBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
@@ -21,6 +25,8 @@
 #include "PostProcessGraphPasses.hpp"
 #include <array>
 #include <span>
+#include <Graphics/Features/Geometry/Lighting/ClusterLightResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 
 namespace fbzz::renderer {
 namespace {
@@ -29,7 +35,7 @@ uint32_t TaaHistoryPhase(const RenderViewInputs& context)
 {
     // 履歴の「位相」(何フレームで 1 周する履歴のうち、今フレームが何番目か) を返す。
     // 位相は frameStamp (フレーム通し番号) を履歴の枚数で割った余りで決まり、毎フレーム 0, 1, 2, ... と巡る。
-    return static_cast<uint32_t>(context.frameStamp % std::size(context.handles.taaRawHistory));
+    return static_cast<uint32_t>(context.frameStamp % TaaCycleCB::PHASE_COUNT);
 }
 
 bool SameTaaCamera(const math::Matrix4& previous, const math::Matrix4& current)
@@ -77,15 +83,15 @@ bool PrepareTaaStaticView(const RenderViewInputs& context, RenderViewResources& 
 void BindOptionalTaaInputs(const RenderViewInputs& ctx, renderer::DrawCall& taaDC)
 {
     auto& resources = ctx.resources;
-    auto& h = ctx.handles;
     const auto* composite = resources.Get(ctx.Res().Target(resname::LDR));
     // 合成の出力に 2 枚目の色があれば、それも読み取り用に結び付ける。
     if (composite && composite->GetColorCount() > 1u) {
         taaDC.textures[srv::TAA_RADIANCE] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LDR), 1);
     }
     // LUT (色の対応表) による色調整が有効なら結び付ける (履歴を混ぜたあとも同じ色調整を適用するため)。
-    if (ctx.settings.lutColorGrading.enabled && h.proceduralColorLut.IsValid()) {
-        taaDC.textures[srv::LUT_COLOR_GRADE] = h.proceduralColorLut;
+    const auto lut = ReadPart<PostProcessResources>(ctx).proceduralColorLut;
+    if (ctx.settings.lutColorGrading.enabled && lut.IsValid()) {
+        taaDC.textures[srv::LUT_COLOR_GRADE] = lut;
     }
     // GBuffer を使う描画方式なら、材質・法線・深度を結び付ける。TAA が表面の違いを見分けて、履歴を混ぜるか判断するために使う。
     if (ctx.settings.UsesGBuffer() && !ctx.settings.IsUnlit() && !ctx.settings.IsWireframe()) {
@@ -102,8 +108,8 @@ void BindOptionalTaaInputs(const RenderViewInputs& ctx, renderer::DrawCall& taaD
         taaDC.textures[srv::VELOCITY]   = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::VELOCITY), 0);
     }
     // t9: 粒子の反応マスク。粒子は速度を書かないので、覆われた画素は履歴を信じる割合を下げる。
-    if (ctx.Res().Blackboard(bbkey::PARTICLE_REACTIVE_VALID) && h.particleReactiveRT != nullptr && h.particleReactiveRT->IsValid()) {
-        taaDC.textures[srv::TAA_REACTIVE]    = resources.RenderTargets().GetColorTexture(*h.particleReactiveRT, 0);
+    if (ctx.Res().Blackboard(bbkey::PARTICLE_REACTIVE_VALID) && ctx.viewResources && ctx.viewResources->particleReactiveRT.IsValid()) {
+        taaDC.textures[srv::TAA_REACTIVE]    = resources.RenderTargets().GetColorTexture(ctx.viewResources->particleReactiveRT, 0);
     }
 }
 
@@ -132,7 +138,7 @@ void TaaPass::Setup(PassBuilder& builder, const RenderViewInputs& context) const
     // 位相ごとの履歴テクスチャのうち、今フレームが書く 1 枚は「書く」、残りは「読む」と申告する。
     if (m_phaseHistoryRegistered) {
         const uint32_t writePhase = TaaHistoryPhase(context);
-        for (uint32_t phase = 0; phase < std::size(context.handles.taaRawHistory); ++phase) {
+        for (uint32_t phase = 0; phase < TaaCycleCB::PHASE_COUNT; ++phase) {
             const auto name = TaaRawHistoryName(phase);
             if (phase == writePhase) {
                 builder.Write(name);
@@ -148,58 +154,59 @@ void TaaPass::Execute(PassResources& resources, const RenderViewInputs& context,
     // レンダーグラフから呼ばれる実行本体。履歴を準備し、画面の静止判定をして TAA を実行し、成功したら結果を最新の LDR として公開する。
     PrepareTaaProviderHistory(context, m_view);
     const bool staticView = PrepareTaaStaticView(context, m_view);
-    m_view.taa.valid = ExecuteTAAPass(context, staticView);
+    m_view.taa.valid = ExecuteTAAPass(context, m_view, staticView);
     if (!m_view.taa.valid) {
         m_view.taa.previousDepthInputs.clear();
         m_view.taa.currentDepthInputs.clear();
         return;
     }
 
-    // ExecuteTAAPass が反転したフラグから、今書いた履歴を最新の結果として公開する。
-    auto& handles = context.handles;
-    const auto output = handles.taaFlip ? handles.taaHistoryB : handles.taaHistoryA;
+    // ExecuteTAAPass が反転したフラグから、今書いた履歴を最新の結果として公開する (反転後の読み側が、今書いた履歴)。
+    const auto output = m_view.taa.ReadTarget();
     // 次のパス (FXAA など) が読む入力として、今書いた履歴テクスチャを登録する。
     const auto latest = context.resources.RenderTargets().GetColorTexture(output, 0);
     resources.Blackboard(bbkey::FXAA_INPUT) = latest;
     resources.Blackboard(bbkey::POST_PROCESS_INPUT) = latest;
 }
 
-bool ExecuteTAAPass(const RenderViewInputs& ctx, bool staticView)
+bool ExecuteTAAPass(const RenderViewInputs& ctx, RenderViewResources& view, bool staticView)
 {
     // TAA (Temporal Anti-Aliasing。時間方向のアンチエイリアス) パスの本体。
     // 画面にどう効くか: 毎フレームカメラをわずかにずらして描き (ジッター)、過去の絵と混ぜ合わせることで、輪郭のギザギザやちらつきを抑える。
     // 読むもの: 現フレームの LDR、前フレームの履歴 (色と深度)、速度 (モーションベクター)、深度、GBuffer、粒子の反応マスク。
     // 書くもの: 今フレームの履歴 (色と深度の 2 枚)。位相履歴が使える場合は、位相ごとの未蓄積の色も 1 枚書く。
     // 呼ばれる時期: ポストプロセスの合成 (Composite) の後。成功したら true。
-    // 別名。r: GPU 命令の記録先、resources: GPU 資源の管理、h: 共有ハンドル表。
+    // 別名。r: GPU 命令の記録先、resources: GPU 資源の管理、post: ポストプロセスの資源、taa: ビューが持つ TAA の履歴。
     auto& r         = ctx.commands;
     auto& resources = ctx.resources;
-    auto& h         = ctx.handles;
+    const auto& post = ReadPart<PostProcessResources>(ctx);
+    auto& taa       = view.taa;
     // TAA が無効、またはシェーダー・PSO・履歴が無いときは何もしない (false)。
     if (!ctx.settings.IsTaaActive() ||
-        !h.taaShader.IsValid()    || !h.taaPSO.IsValid()    ||
-        !h.taaHistoryA.IsValid()  || !h.taaHistoryB.IsValid()) {
+        !post.taaShader.IsValid()    || !post.taaPSO.IsValid()    ||
+        !taa.ColorA().IsValid()  || !taa.ColorB().IsValid()) {
         return false;
     }
 
     // ping-pong: taaFlip=false → A が前フレーム履歴、B に書く。true ならその逆。
     // 同一リソースを SRV/RTV に同時束縛できないため毎フレーム入れ替える。
     // 履歴は 2 枚 (A, B) を交互に使うピンポン方式。1 つの資源を読み取りと書き込みに同時には使えないため、前フレームのものを読み、もう片方へ書く。
-    auto& historyRead  = h.taaFlip ? h.taaHistoryB : h.taaHistoryA;
-    auto& historyWrite = h.taaFlip ? h.taaHistoryA : h.taaHistoryB;
+    const auto historyRead  = taa.ReadTarget();
+    const auto historyWrite = taa.WriteTarget();
+    const auto cycleCB = taa.CycleCB();
 
     // 位相履歴 (数フレームぶんの未蓄積の色を位相別に持つ仕組み) のための定数を準備する。
     TaaCycleCB cycle;
     cycle.phaseIndex = TaaHistoryPhase(ctx);
     // 位相履歴を使えるか。定数バッファと、すべての位相の履歴テクスチャが生きていれば使える。
-    bool cycleReady = h.taaCycleCB.IsValid();
-    for (const auto target : h.taaRawHistory) {
-        cycleReady = cycleReady && resources.Get(target) != nullptr;
+    bool cycleReady = cycleCB.IsValid();
+    for (uint32_t phase = 0; phase < TaaCycleCB::PHASE_COUNT; ++phase) {
+        cycleReady = cycleReady && resources.Get(taa.PhaseHistory(phase)) != nullptr;
     }
     // 描画先を 3 枚 (履歴の色・履歴の深度・今位相の色) にまとめて設定する。設定できなければ位相履歴は使わない。
     if (cycleReady) {
         const std::array<RenderTargetColorAttachment, 3> attachments{{
-            {historyWrite, 0u}, {historyWrite, 1u}, {h.taaRawHistory[cycle.phaseIndex], 0u}
+            {historyWrite, 0u}, {historyWrite, 1u}, {taa.PhaseHistory(cycle.phaseIndex), 0u}
         }};
         cycleReady = r.SetRenderTargetColors(attachments, resources);
     }
@@ -210,30 +217,31 @@ bool ExecuteTAAPass(const RenderViewInputs& ctx, bool staticView)
     // 位相履歴の有効フラグと、画面が静止しているかのフラグをシェーダーへ渡す。
     cycle.enabled = cycleReady ? 1u : 0u;
     cycle.reserved[0] = cycleReady && staticView ? 1u : 0u;
-    if (h.taaCycleCB.IsValid()) {
-        resources.Update(h.taaCycleCB, &cycle, sizeof(cycle));
+    if (cycleCB.IsValid()) {
+        resources.Update(cycleCB, &cycle, sizeof(cycle));
     }
 
     // Composite が確定した b5 を保ち、HDR 平均後も同じ色調整・明るさ・フェードを適用する。
     // カメラの定数を、ジッター (カメラを小さくずらす量。NDC = 正規化された画面座標) 込みで作って書き込む。
     const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
-    resources.Update(h.frameCB, &frame, sizeof(frame));
+    const auto frameCB = ReadPart<CommonRenderResources>(ctx).frameCB;
+    resources.Update(frameCB, &frame, sizeof(frame));
 
     // t5 は LDR、t8 は確率照明専用の露出済み HDR。画面出力は常に LDR のまま。
     // 全画面三角形 (頂点 3 つ) を描き、ピクセルシェーダーが現フレームと履歴を混ぜる。
     renderer::DrawCall taaDC;
-    taaDC.shader          = h.taaShader;
-    taaDC.pipelineState   = h.taaPSO;
+    taaDC.shader          = post.taaShader;
+    taaDC.pipelineState   = post.taaPSO;
     // フルスクリーントライアングル
     taaDC.vertexCount     = 3;
     // b0: CameraConstants (inv matrices)
-    taaDC.constantBuffers[cb::CAMERA] = h.frameCB;
-    taaDC.constantBuffers[cb::TAA_CYCLE] = h.taaCycleCB;
+    taaDC.constantBuffers[cb::CAMERA] = frameCB;
+    taaDC.constantBuffers[cb::TAA_CYCLE] = cycleCB;
     // b5: Composite と共有する画面寸法と色調整。
-    taaDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
+    taaDC.constantBuffers[cb::POSTPROC] = post.postprocCB;
     // b8: taaFeedback, prevViewProjection
-    taaDC.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
-    taaDC.constantBuffers[cb::CLUSTER] = h.clusterCB;
+    taaDC.constantBuffers[cb::ADVANCED_GRAPHICS] = view.advancedGraphicsCB;
+    taaDC.constantBuffers[cb::CLUSTER] = ReadPart<ClusterLightResources>(ctx).clusterCB;
     // t5: 現フレーム LDR (Composite 出力)
     taaDC.textures[srv::POST_COLOR]        = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LDR), 0);
     // 合成の出力の 2 枚目・LUT・GBuffer・速度・粒子の反応マスクのうち、使えるものを結び付ける。
@@ -252,7 +260,7 @@ bool ExecuteTAAPass(const RenderViewInputs& ctx, bool staticView)
         srv::TAA_PHASE4, srv::TAA_PHASE5, srv::TAA_PHASE6, srv::TAA_PHASE7 };
         for (uint32_t phase = 0; phase < PHASE_SLOTS.size(); ++phase) {
             if (phase != cycle.phaseIndex) {
-                taaDC.textures[PHASE_SLOTS[phase]] = resources.RenderTargets().GetColorTexture(h.taaRawHistory[phase], 0u);
+                taaDC.textures[PHASE_SLOTS[phase]] = resources.RenderTargets().GetColorTexture(taa.PhaseHistory(phase), 0u);
             }
         }
     }
@@ -260,7 +268,7 @@ bool ExecuteTAAPass(const RenderViewInputs& ctx, bool staticView)
     r.Submit(taaDC, resources);
 
     // フレーム終了後に ping-pong フラグを反転
-    h.taaFlip = !h.taaFlip;
+    taa.flip = !taa.flip;
     return true;
 }
 

@@ -4,6 +4,7 @@
 /// @date    2026-09-21
 #pragma once
 #include <Graphics/Api.hpp>
+#include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/RHI/Resources/OwnedResource.hpp>
 #include <array>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
@@ -56,11 +57,17 @@ struct TaaHistoryResources {
         valid = false;
         provider.valid = false;
     }
-    /// @param[in,out] handles このフレームの TAA スロットに非所有ハンドルを設定する。
-    FBZZ_GRAPHICS_API void Bind(RenderPassHandles& handles) const;
-
     ResourceHandle<RenderTargetTag> ColorA() const { return m_colorA.Get(); }
     ResourceHandle<RenderTargetTag> ColorB() const { return m_colorB.Get(); }
+    /// @return 位相 phase の未蓄積の色の履歴。確保していなければ無効なハンドル。
+    /// @param[in] phase 位相の番号。TaaCycleCB::PHASE_COUNT 未満。
+    ResourceHandle<RenderTargetTag> PhaseHistory(size_t phase) const { return m_phases[phase].Get(); }
+    /// @return シェーダーに位相を渡す定数バッファ。確保していなければ無効なハンドル。
+    ResourceHandle<ConstantBufferTag> CycleCB() const { return m_cycle.Get(); }
+    /// @return 今フレームの描画が書く側の履歴 (flip が false なら B、true なら A)。読む側は反対の履歴。
+    ResourceHandle<RenderTargetTag> WriteTarget() const { return flip ? ColorA() : ColorB(); }
+    /// @return 今フレームの描画が読む側 (前フレームの出力) の履歴。
+    ResourceHandle<RenderTargetTag> ReadTarget() const { return flip ? ColorB() : ColorA(); }
 
     bool flip = false; ///< 次の描画で履歴 B を読み取るか。
     bool valid = false; ///< 前フレームの色・深度にフィードバックを適用できるか。
@@ -137,6 +144,8 @@ struct RenderViewResources {
     /// @note ランタイム輪郭のシルエット (RGB=色 / A=太さ)。エディタ選択のマスクとは別物。
     renderer::ResourceHandle<renderer::RenderTargetTag> objectMask;
     renderer::ResourceHandle<renderer::RenderTargetTag> customPostProcess[2];  ///< カスタムポストプロセス用の ping-pong 描画先。
+    /// @note カスタムポストプロセスのシェーダー。効果 (設定の customEffects) と同じ添字で並ぶ。PrepareCustomPostProcessing が毎フレーム読み込み直し、Engine の抽出も読む。
+    std::vector<ResourceHandle<ShaderTag>> customPostProcessShaders;
     /// @note ポストプロセスチェーンの終着点。描画スケールが等倍でないフレームだけ持ち、
     /// @note UpscalePass がここから出力先の実寸へ解像する。等倍なら確保しない。
     renderer::ResourceHandle<renderer::RenderTargetTag> upscaleSrc;
@@ -207,6 +216,10 @@ struct RenderViewResources {
     renderer::ResourceHandle<renderer::TextureTag> froxelIntegrated;  ///< Z 方向へ積分した後のフロクセル霧。
     uint32_t                     froxelGrid[3] = { 0u, 0u, 0u };  ///< フロクセルのグリッド寸法 (X, Y, Z)。
     FroxelFogViewState           froxelState;  ///< フロクセル霧のビュー別の状態。
+    /// @return 今フレームの Inject が書く側の散乱ボリューム。froxelScatter と froxelScatterHistory の役割は froxelState.ping で毎フレーム入れ替わる。
+    [[nodiscard]] ResourceHandle<TextureTag> FroxelScatter() const { return froxelState.ping ? froxelScatter : froxelScatterHistory; }
+    /// @return 前フレームの履歴として Inject が読む側の散乱ボリューム。
+    [[nodiscard]] ResourceHandle<TextureTag> FroxelScatterHistory() const { return froxelState.ping ? froxelScatterHistory : froxelScatter; }
     math::Matrix4 prevViewProjection    = math::Matrix4::Identity(); ///< 現フレームのワールド位置を履歴画像上の位置へ投影する前フレームの行列。
     math::Matrix4 invPrevViewProjection = math::Matrix4::Identity(); ///< 前フレームのクリップ座標をワールド座標に戻す逆変換。
     /// @note 前回の VP と同じ射影の深度復元条件。
@@ -223,6 +236,9 @@ struct RenderViewResources {
     RenderExtensionState extensionState;
     /// @note Canonical material bytes plus the typed glass marker. Survives resize, retires with this view and ResourceManager.
     ResourceHandle<ConstantBufferTag> gbufferMaterialCB; ///< G-buffer に格納する材質の指定に使う定数バッファのハンドル。
+    /// @note ライト配列は CPU が書いて GPU が読むだけなので、1 枚を共有せず ClusterLightResources のプールから描くたびに借りる。
+    /// @note ビューの準備 (BindPassHandles) が毎フレーム借り直す。借りた 1 枚はそのフレームのこのビューだけが使う。
+    ResourceHandle<StructuredBufferTag> punctualLightBuffer; ///< このフレームのこのビューが引く、局所光源 (点・スポット・エリア) の配列。
 };
 
 /// @note 描画スレッド専用。返したビュー参照は ReleaseView・出力先の返却・Reset・終了のいずれかまで有効。

@@ -7,6 +7,8 @@
 #include "RenderMeshTrailExtraction.hpp"
 #include <Engine/Rendering/Extraction/Effects/RenderMeshTrailExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderViewInputs.hpp>
+#include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Engine/Asset/Model/Model.hpp>
@@ -156,7 +158,7 @@ void ExtractSkinnedSample(MeshTrailComponent& trail, MeshTrailSample& sample, Sk
     if (!skinnedRenderer.enabled || !skinnedRenderer.lodVisible || !skinnedRenderer.model) {
         return;
     }
-    const auto skin = EnsureSampleSkinningCB(sample, context.resources, context.handles.bindPoseSkinningCB);
+    const auto skin = EnsureSampleSkinningCB(sample, context.resources, renderer::ReadPart<renderer::SkinningComputeResources>(context).bindPoseSkinningCB);
     for (size_t meshIndex = 0; meshIndex < skinnedRenderer.SubmeshCount(); ++meshIndex) {
         if (IsMeshIndexExcluded(trail, static_cast<int>(meshIndex))) {
             continue;

@@ -17,6 +17,8 @@
 #include <cstdint>
 #include <span>
 #include <vector>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 
 namespace fbzz::renderer::shadow_detail {
 
@@ -150,7 +152,7 @@ void ShadowTileRenderer::DrawCascade(const ShadowCascade& cascade, int cascadeIn
         EmitShadowCasters(ctx, out, casters, {cascadeIndex, false, cascade.viewProjection, cascade.viewportSize,
             staticDepth.IsValid() ? ShadowCasterFilter::DYNAMIC_ONLY : ShadowCasterFilter::ALL,
             selections.directionalBatchOrder});
-        const TerrainShadowHandles terrainHandles{ctx.handles.shadowShader, ctx.handles.defaultPSO, ctx.handles.frameCB, ctx.handles.objectCB};
+        const TerrainShadowHandles terrainHandles{ReadPart<ShadowResources>(ctx).shadowShader, ctx.handles.defaultPSO, ctx.handles.frameCB, ctx.handles.objectCB};
         const TerrainShadowSelection terrainSelection{&selections.terrain, selectionIndex, selections.receipts, &cascade.viewProjection,
             usesBakedStaticDepth, staticDepth.IsValid() ? TerrainShadowCasterFilter::DYNAMIC_ONLY : TerrainShadowCasterFilter::ALL};
         SubmitTerrainShadowBatchView(ctx, out, cascade.frustum, terrainHandles, terrainSelection);
@@ -186,7 +188,7 @@ void ShadowTileRenderer::DrawPunctualView(const PunctualShadowView& view, int vi
         }
         EmitShadowCasters(ctx, out, casters, {viewIndex, true, view.viewProjection, view.viewportSize,
             staticDepth.IsValid() ? ShadowCasterFilter::DYNAMIC_ONLY : ShadowCasterFilter::ALL});
-        const TerrainShadowHandles terrainHandles{ctx.handles.shadowShader, ctx.handles.defaultPSO, ctx.handles.frameCB, ctx.handles.objectCB};
+        const TerrainShadowHandles terrainHandles{ReadPart<ShadowResources>(ctx).shadowShader, ctx.handles.defaultPSO, ctx.handles.frameCB, ctx.handles.objectCB};
         const TerrainShadowSelection terrainSelection{&selections.terrain, selectionIndex, selections.receipts, &view.viewProjection, false};
         SubmitTerrainShadowBatchView(ctx, out, view.frustum, terrainHandles, terrainSelection);
     }

@@ -19,6 +19,9 @@
 #include <cstdlib>
 #include <string_view>
 #include <utility>
+#include <Graphics/Features/Geometry/Lighting/ClusterLightResources.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 
 namespace fbzz::renderer {
 
@@ -161,6 +164,7 @@ ScreenSpaceViewEffects PrepareScreenSpaceViewEffects(RenderViewInputs& context,
     const bool screenSpaceReady = opaque.HasScreenSpaceInputs();
     context.isDeferred = opaque.UsesDeferredLighting();
     context.gbufferDepthReady = screenSpaceReady;
+    context.gtaoActive = settings.IsGtaoActive();
     context.ssaoEnabled = screenSpaceReady && settings.postProcess.ambientOcclusion.enabled
         && OwnedHandle(resources, &PostProcessResources::ssaoShader).IsValid()
         && OwnedHandle(resources, &PostProcessResources::ssaoBlurShader).IsValid()
@@ -227,8 +231,9 @@ void PrepareViewPunctualLighting(RenderViewInputs& context, const ResolvedRender
         }
     }
 
-    const auto& handles = context.handles;
-    const bool buffersReady = handles.punctualLightBuffer.IsValid() && handles.clusterCB.IsValid();
+    const auto& cluster = ReadPart<ClusterLightResources>(context);
+    const auto punctualLightBuffer = ReadPart<RenderViewResources>(context).punctualLightBuffer;
+    const bool buffersReady = punctualLightBuffer.IsValid() && cluster.clusterCB.IsValid();
     const auto mode = ResolvePunctualLightMode(context, plan, buffersReady);
     const auto& settings = context.settings;
     context.Lighting().clusterLightMode = mode;
@@ -242,7 +247,7 @@ void PrepareViewPunctualLighting(RenderViewInputs& context, const ResolvedRender
     auto& resources = context.resources;
     const auto& lights = context.Lighting().punctualLights;
     if (!lights.empty()) {
-        resources.Update(handles.punctualLightBuffer, lights.data(), lights.size() * sizeof(PunctualLightGPU));
+        resources.Update(punctualLightBuffer, lights.data(), lights.size() * sizeof(PunctualLightGPU));
     }
 
     // クラスターの奥行き (Z) の分け方は、視点からの距離の対数に比例する (手前を細かく、奥を粗く)。
@@ -274,7 +279,7 @@ void PrepareViewPunctualLighting(RenderViewInputs& context, const ResolvedRender
         constants.manyLightControl = (phase << SAMPLE_COUNT_BITS) | samples;
     }
     // 定数を GPU へ書き込む。
-    resources.Update(handles.clusterCB, &constants, sizeof(constants));
+    resources.Update(cluster.clusterCB, &constants, sizeof(constants));
 
     // 反射や捕捉の別視点には、メインカメラのクラスタ割り当てを使わず全数を走査する。
     // 反射やプローブの撮影のような別の視点では、メインカメラ用のクラスター割り当てが合わないので、全部のライトを順に走査する設定を別に作って渡す。
@@ -283,7 +288,7 @@ void PrepareViewPunctualLighting(RenderViewInputs& context, const ResolvedRender
         mode == ClusterLightMode::Legacy ? ClusterLightMode::Legacy : ClusterLightMode::Linear);
     linearConstants.clusterDebugMode = 0u;
     linearConstants.manyLightControl = 0u;
-    resources.Update(handles.clusterLinearCB, &linearConstants, sizeof(linearConstants));
+    resources.Update(cluster.clusterLinearCB, &linearConstants, sizeof(linearConstants));
 }
 
 
@@ -360,9 +365,10 @@ PunctualShadowTileHistory* ViewPunctualShadowHistory(RenderViewResources& view)
     return useStableTiles ? &view.punctualShadowTiles : nullptr;
 }
 
-void CommitViewRenderState(const RenderViewInputs& context, const RenderPassOutputs& out, RenderViewResources& view, bool graphExecuted)
+void CommitViewRenderState(const RenderPassOutputs& out, RenderViewResources& view, bool graphExecuted)
 {
-    // 描画の結果を、次のフレームへ引き継ぐ。静的な影のキャッシュの状態、TAA のピンポン向き、露出のリセット世代を保存する。
+    // 描画の結果を、次のフレームへ引き継ぐ。静的な影のキャッシュの状態を保存する。
+    // TAA のピンポン向きと露出のリセット世代は、各パスが RenderViewResources へ直接書くので、ここでは扱わない。
     // graphExecuted が false (描画グラフが実行されなかった) のときは、影のキャッシュを使えない状態にする。
     if (view.staticPunctualShadowAtlas.IsValid()) {
         view.staticPunctualShadowReady = graphExecuted ? out.staticPunctualShadowCache.publishedTileMask : 0;
@@ -374,9 +380,5 @@ void CommitViewRenderState(const RenderViewInputs& context, const RenderPassOutp
             view.shadowCascadeCaches[index].contentKey = out.staticShadowCache.contentKeys[index];
         }
     }
-
-    // 今回の TAA 履歴と露出リセット世代を次のフレームへ引き継ぐ。
-    view.taa.flip = context.handles.taaFlip;
-    view.exposureResetGeneration = context.handles.exposureResetGeneration;
 }
 }

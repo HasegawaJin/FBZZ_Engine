@@ -358,18 +358,16 @@ bool ExecuteViewGraph(RenderViewInputs& passCtx, renderer::RenderPassOutputs& ou
     return env.viewTargets.pipeline.Execute(passCtx, out, call.options.capture, &gpuRecording);
 }
 
-/// @brief ログ出力・カスタムポストプロセス・参照ポーズ・IBL テクスチャなど、パス文脈の前に必要な資源を整える。
+/// @brief ログ出力・カスタムポストプロセス・参照ポーズなど、パス文脈の前に必要な資源を整える。
 void PrepareViewPassResources(const ViewEnv& env, ViewPrepared& prepared)
 {
     // 要求のないビューでは全画面クリアを省き、無効化の理由を診断に残す。
     if (env.call.target.settings != nullptr) {
         LogInertSettings(env.rs, env.viewKey);
     }
-    renderer::PrepareCustomPostProcessing(env.call.resources, env.rs.postProcess.customEffects, prepared.passHandles,
-        prepared.pipelineOptions, env.viewTargets.customPostProcessLog);
+    renderer::PrepareCustomPostProcessing(env.call.resources, env.rs.postProcess.customEffects,
+        env.viewTargets.customPostProcessShaders, prepared.pipelineOptions, env.viewTargets.customPostProcessLog);
     PrepareReferencePoseBuffers(env.call.scene, env.call.resources);
-    // Textures().Load が IBL テクスチャをキャッシュするため、ビューごとの参照解決で再読込しない。
-    render_view_detail::ResolveViewIblTextures(env.call.resources, env.rs, prepared.passHandles);
 }
 
 /// @brief パイプラインを構築して実行し、後始末 (取り込み・状態の確定・診断ビューの公開) まで行う。
@@ -398,7 +396,7 @@ void ExecuteViewPipeline(RenderViewInputs& passCtx, renderer::RenderPassOutputs&
     renderer::FinishViewPassCapture(call.renderer, env.viewTargets, call.options.capture);
     assert(graphExecuted);
     (void)graphExecuted;
-    renderer::CommitViewRenderState(passCtx, out, env.viewTargets, graphExecuted);
+    renderer::CommitViewRenderState(out, env.viewTargets, graphExecuted);
 
     renderer::PublishRenderDebugView(passCtx, out, call.renderer, env.viewTargets, graphExecuted);
     scopes.cleanupProfile.emplace(profiler::ProfilerMarker("RenderSystem::Cleanup", "Rendering"));
@@ -425,6 +423,9 @@ void RenderViewPasses(const ViewEnv& env, ViewPrepared& prepared, ViewScopes& sc
     RenderViewInputs passCtx{
         call.scene, {call.renderer, call.resources, env.camera, env.rs,
         outputRT, call.target.cullingMask, prepared.passHandles
+    // Textures().Load が IBL テクスチャをキャッシュするため、ビューごとの参照解決で再読込しない。
+    // IBL のテクスチャはビューごとの環境の状態 (passCtx) が持つので、文脈を組んだ直後に解決する。
+    render_view_detail::ResolveViewIblTextures(call.resources, env.rs, passCtx);
     }};
     // このビュー 1 回の実行結果 (統計・スキニングの受領票・静的影キャッシュの結果)。パスの入力 (passCtx) とは分けて持つ。
     renderer::RenderPassOutputs out;

@@ -5,6 +5,9 @@
 #pragma once
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/Geometry/ForwardShadingBindings.hpp>
+#include <Graphics/Features/Geometry/Lighting/ProbeCaptureResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Features/Geometry/MaterialPipelines.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
@@ -154,8 +157,9 @@ inline auto MaterialPipeline(const RenderViewInputs& ctx, const renderer::Render
 inline void BindProbeCaptureLightingResources(DrawCall& draw, const RenderViewInputs& ctx)
 {
     BindForwardShadingResources(draw, ctx, true);
-    draw.constantBuffers[cb::SHADOW] = ctx.handles.reflectionProbeCaptureShadowCB;
-    draw.constantBuffers[cb::PUNCTUAL_SHADOW] = ctx.handles.reflectionProbeCapturePunctualCB;
+    const auto& probeCapture = ReadPart<ProbeCaptureResources>(ctx);
+    draw.constantBuffers[cb::SHADOW] = probeCapture.reflectionProbeCaptureShadowCB;
+    draw.constantBuffers[cb::PUNCTUAL_SHADOW] = probeCapture.reflectionProbeCapturePunctualCB;
 
     // メインビュー用のアトラスと画面空間テクスチャは、描画前のプローブ撮影では参照できない。
     for (const uint32_t slot : {srv::SHADOW, srv::SCREEN_AO, srv::CONTACT_SHADOW, srv::PUNCTUAL_SHADOW, srv::LIGHT_COOKIE}) {
@@ -166,9 +170,9 @@ inline void BindProbeCaptureLightingResources(DrawCall& draw, const RenderViewIn
     // キューブ撮影は自分が IBL の元になるため、面撮影の b8 が無いときは従来どおり IBL を使わない。
     if (ctx.surfaceCaptureAdvancedCB.IsValid()) {
         draw.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.surfaceCaptureAdvancedCB;
-        draw.textures[srv::IBL_IRRADIANCE] = ctx.handles.iblIrradiance;
-        draw.textures[srv::IBL_PREFILTER] = ctx.handles.iblPrefilter;
-        draw.textures[srv::IBL_BRDF_LUT] = ctx.handles.iblBrdfLut;
+        draw.textures[srv::IBL_IRRADIANCE] = ctx.iblIrradiance;
+        draw.textures[srv::IBL_PREFILTER] = ctx.iblPrefilter;
+        draw.textures[srv::IBL_BRDF_LUT] = ReadPart<SkyResources>(ctx).iblBrdfLut;
     }
 }
 
@@ -187,14 +191,14 @@ inline DrawCall ForwardPassBindings(const RenderViewInputs& ctx, bool bindIbl = 
     draw.constantBuffers[cb::CAMERA] = h.frameCB;
     draw.constantBuffers[cb::OBJECT] = h.objectCB;
     draw.constantBuffers[cb::LIGHT] = h.lightCB;
-    draw.constantBuffers[cb::SHADOW] = h.shadowCB;
+    draw.constantBuffers[cb::SHADOW] = ReadPart<ShadowResources>(ctx).shadowCB;
     draw.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
     BindForwardShadingResources(draw, ctx);
     draw.textures[srv::SHADOW] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     if (bindIbl) {
-        draw.textures[srv::IBL_IRRADIANCE] = h.iblIrradiance;
-        draw.textures[srv::IBL_PREFILTER] = h.iblPrefilter;
-        draw.textures[srv::IBL_BRDF_LUT] = h.iblBrdfLut;
+        draw.textures[srv::IBL_IRRADIANCE] = ctx.iblIrradiance;
+        draw.textures[srv::IBL_PREFILTER] = ctx.iblPrefilter;
+        draw.textures[srv::IBL_BRDF_LUT] = ReadPart<SkyResources>(ctx).iblBrdfLut;
     }
     return draw;
 }

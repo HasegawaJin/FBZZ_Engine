@@ -13,6 +13,8 @@
 #include <Graphics/Frame/RenderData/RenderProbeInput.hpp>
 #include <Graphics/Frame/Capture/RenderProbeCapture.hpp>
 #include <Graphics/Frame/Resources/EnvironmentResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Pipeline/View/AuxiliaryViews.hpp>
@@ -216,8 +218,8 @@ void MarkSurfaceCaptured(ReflectionProbeComponent& probe, uint64_t frame, float 
 
 bool CaptureAndBake(const RenderViewInputs& ctx, GameObject& owner, ReflectionProbeComponent& probe)
 {
-    auto& h = ctx.handles;
-    if (!h.skyShader.IsValid() || !h.skyVB.IsValid() || !h.skyIB.IsValid() || !h.skyCaptureFrameCB.IsValid()) {
+    const auto& skyResources = renderer::ReadPart<renderer::SkyResources>(ctx);
+    if (!skyResources.HasSkydome() || !skyResources.skyCaptureFrameCB.IsValid()) {
         return false;
     }
     SkyRenderer* sky = nullptr;

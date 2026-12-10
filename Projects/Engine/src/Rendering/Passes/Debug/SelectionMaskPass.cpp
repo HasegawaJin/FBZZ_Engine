@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
+#include <Graphics/Features/Geometry/OutlineMaskResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Frame/Constants/ParticleConstantsCB.hpp>
@@ -36,11 +38,11 @@ namespace fbzz::scene {
 
 namespace {
 
-renderer::DrawCall MakeParticleMaskDraw(const ParticleEmitter& emitter, const renderer::RenderPassHandles& handles)
+renderer::DrawCall MakeParticleMaskDraw(const ParticleEmitter& emitter, const RenderViewInputs& ctx)
 {
     renderer::DrawCall draw;
-    draw.pipelineState = handles.selectionMaskPSO;
-    draw.constantBuffers[renderer::cb::CAMERA] = handles.frameCB;
+    draw.pipelineState = renderer::ReadPart<renderer::OutlineMaskResources>(ctx).selectionMaskPso;
+    draw.constantBuffers[renderer::cb::CAMERA] = ctx.handles.frameCB;
     draw.constantBuffers[renderer::kParticleConstantSlot] = emitter.runtime.renderCB;
     draw.textures[renderer::srv::ALBEDO] = emitter.runtime.texture;
     return draw;
@@ -50,12 +52,13 @@ renderer::DrawCall MakeParticleMaskDraw(const ParticleEmitter& emitter, const re
 /// @note GameObject の Bounds 矩形では炎・煙の透明部分まで囲まれ、シルエット輪郭にならない。
 void DrawCpuParticleMask(const GameObject& go, const ParticleEmitter& emitter, const RenderViewInputs& ctx)
 {
-    auto& h = ctx.handles;
+    const auto& outline = renderer::ReadPart<renderer::OutlineMaskResources>(ctx);
+    const auto& particles = renderer::ReadPart<renderer::ParticleResources>(ctx);
     if (!emitter.settings.enabled || emitter.runtime.particles.empty()) {
         return;
     }
 
-    if (!h.selectionMaskParticleShader.IsValid() || !h.particleIB.IsValid()) {
+    if (!outline.selectionMaskParticleShader.IsValid() || !particles.particleIB.IsValid()) {
         return;
     }
 
@@ -80,23 +83,23 @@ void DrawCpuParticleMask(const GameObject& go, const ParticleEmitter& emitter, c
     }
     ctx.resources.Update(vertexBuffer, vertices.data(),
                          static_cast<std::uint32_t>(vertices.size() * sizeof(renderer::ParticleVertex)));
-    auto draw = MakeParticleMaskDraw(emitter, h);
+    auto draw = MakeParticleMaskDraw(emitter, ctx);
     draw.vertexBuffer = vertexBuffer;
-    draw.indexBuffer = h.particleIB;
+    draw.indexBuffer = particles.particleIB;
     draw.indexCount = static_cast<std::uint32_t>(quadCount * 6);
-    draw.shader = h.selectionMaskParticleShader;
+    draw.shader = outline.selectionMaskParticleShader;
     ctx.commands.Submit(draw, ctx.resources);
 }
 
 /// @note GPU 粒子は CPU 配列を持たないため StructuredBuffer を読む。
 void DrawGpuParticleMask(const ParticleEmitter& emitter, const RenderViewInputs& ctx)
 {
-    auto& h = ctx.handles;
+    const auto& outline = renderer::ReadPart<renderer::OutlineMaskResources>(ctx);
     if (!CanUseGpuSimulation(emitter.settings, &emitter.runtime.material) || !emitter.runtime.gpuParticleBuffer.IsValid()) {
         return;
     }
 
-    if (!h.selectionMaskParticleGpuShader.IsValid()) {
+    if (!outline.selectionMaskParticleGpuShader.IsValid()) {
         return;
     }
 
@@ -104,8 +107,8 @@ void DrawGpuParticleMask(const ParticleEmitter& emitter, const RenderViewInputs&
     if (maximumParticles == 0) {
         return;
     }
-    auto draw = MakeParticleMaskDraw(emitter, h);
-    draw.shader = h.selectionMaskParticleGpuShader;
+    auto draw = MakeParticleMaskDraw(emitter, ctx);
+    draw.shader = outline.selectionMaskParticleGpuShader;
     draw.vertexCount = static_cast<std::uint32_t>(maximumParticles) * 6u;
     draw.vsBuffers[renderer::VertexBufferIndex(renderer::vsSlot::BUFFER0)] = emitter.runtime.gpuParticleBuffer;
     draw.vsBuffers[renderer::VertexBufferIndex(renderer::vsSlot::BUFFER1)] = emitter.runtime.gpuSortBuffer;
@@ -118,7 +121,7 @@ void DrawSelectedParticleMasks(const GameObject& go, const ParticleEmitter& emit
         return;
     }
     const bool maskResourcesReady = emitter.runtime.texture.IsValid() && emitter.runtime.renderCB.IsValid()
-        && ctx.handles.selectionMaskPSO.IsValid();
+        && renderer::ReadPart<renderer::OutlineMaskResources>(ctx).selectionMaskPso.IsValid();
     if (!maskResourcesReady) {
         return;
     }
@@ -131,8 +134,8 @@ void DrawMeshMask(const renderer::RenderObject& object, const renderer::RenderIn
     if (!object.lodVisible || !fbzz::Layer::Contains(ctx.cullingMask, object.layer)) {
         return;
     }
-    const auto& handles = ctx.handles;
-    const auto shader = object.skinned ? handles.selectionMaskSkinnedShader : handles.selectionMaskShader;
+    const auto& outline = renderer::ReadPart<renderer::OutlineMaskResources>(ctx);
+    const auto shader = object.skinned ? outline.selectionMaskSkinnedShader : outline.selectionMaskShader;
     if (!shader.IsValid()) {
         return;
     }
@@ -140,12 +143,12 @@ void DrawMeshMask(const renderer::RenderObject& object, const renderer::RenderIn
     // 同じ物体のサブメッシュは、シェーダーとオブジェクト・骨パレットの束縛を共有する。
     auto constants = renderer::ObjectConstants(object);
     constants.objectParams.x = 0.0f;
-    ctx.resources.Update(handles.objectCB, &constants, sizeof(constants));
+    ctx.resources.Update(ctx.handles.objectCB, &constants, sizeof(constants));
     renderer::DrawCall draw;
     draw.shader = shader;
-    draw.pipelineState = handles.selectionMaskPSO;
-    draw.constantBuffers[renderer::cb::CAMERA] = handles.frameCB;
-    draw.constantBuffers[renderer::cb::OBJECT] = handles.objectCB;
+    draw.pipelineState = outline.selectionMaskPso;
+    draw.constantBuffers[renderer::cb::CAMERA] = ctx.handles.frameCB;
+    draw.constantBuffers[renderer::cb::OBJECT] = ctx.handles.objectCB;
     if (object.skinned && object.gpuBones.current.IsValid()) {
         draw.vsBuffers[renderer::VertexBufferIndex(renderer::vsSlot::BUFFER0)] = object.gpuBones.current;
     } else if (object.skinned) {

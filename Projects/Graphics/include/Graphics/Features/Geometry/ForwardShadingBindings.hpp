@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
+#include <Graphics/Features/Geometry/Lighting/ClusterLightResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
@@ -19,6 +21,8 @@ inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const Rend
                                         bool forceLinearLights = false)
 {
     const auto& view = ReadPart<RenderViewResources>(ctx);
+    const auto& shadow = ReadPart<ShadowResources>(ctx);
+    const auto& cluster = ReadPart<ClusterLightResources>(ctx);
     const auto mediumAtlas = IsWaterMediumActive(ctx) && view.waterMediumAtlasRT.IsValid()
         ? ctx.resources.RenderTargets().GetColorTexture(view.waterMediumAtlasRT, 0)
         : renderer::ResourceHandle<renderer::TextureTag>{};
@@ -39,17 +43,17 @@ inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const Rend
         drawCall.textures[srv::CONTACT_SHADOW] = ctx.screenContactShadowTexture;
     }
     // t22 / t21: Light Probe Volume の SH (内側 / 外側)。引くかどうかは b8 の probeVolumes[i].intensity が決める。
-    if (ctx.handles.lightProbeSH[0].IsValid()) {
-        drawCall.textures[srv::LIGHT_PROBE_SH] = ctx.handles.lightProbeSH[0];
+    if (ctx.lightProbeSH[0].IsValid()) {
+        drawCall.textures[srv::LIGHT_PROBE_SH] = ctx.lightProbeSH[0];
     }
-    if (ctx.handles.lightProbeSH[1].IsValid()) {
-        drawCall.textures[srv::LIGHT_PROBE_SH_OUTER] = ctx.handles.lightProbeSH[1];
+    if (ctx.lightProbeSH[1].IsValid()) {
+        drawCall.textures[srv::LIGHT_PROBE_SH_OUTER] = ctx.lightProbeSH[1];
     }
-    drawCall.indirectReadTextures = { ctx.handles.lightProbeVisibility[0], ctx.handles.lightProbeVisibility[1] };
+    drawCall.indirectReadTextures = { ctx.lightProbeVisibility[0], ctx.lightProbeVisibility[1] };
 
-    if (!forceLinearLights && ctx.handles.punctualShadowCB.IsValid()) {
+    if (!forceLinearLights && shadow.punctualShadowCB.IsValid()) {
         // b12
-        drawCall.constantBuffers[cb::PUNCTUAL_SHADOW] = ctx.handles.punctualShadowCB;
+        drawCall.constantBuffers[cb::PUNCTUAL_SHADOW] = shadow.punctualShadowCB;
         drawCall.textures[srv::PUNCTUAL_SHADOW] =
             // t28
             ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
@@ -63,16 +67,16 @@ inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const Rend
     }
 
     if (forceLinearLights) {
-        drawCall.constantBuffers[cb::CLUSTER] = ctx.handles.clusterLinearCB;
-        drawCall.psBuffers[PixelBufferIndex(srv::PUNCTUAL_LIGHTS)]       = ctx.handles.punctualLightBuffer;
+        drawCall.constantBuffers[cb::CLUSTER] = cluster.clusterLinearCB;
+        drawCall.psBuffers[PixelBufferIndex(srv::PUNCTUAL_LIGHTS)]       = view.punctualLightBuffer;
         // t30 は束縛しない。Linear では読まれない
         return;
     }
 
-    drawCall.constantBuffers[cb::CLUSTER] = ctx.handles.clusterCB;
-    drawCall.psBuffers[PixelBufferIndex(srv::PUNCTUAL_LIGHTS)]       = ctx.handles.punctualLightBuffer;
+    drawCall.constantBuffers[cb::CLUSTER] = cluster.clusterCB;
+    drawCall.psBuffers[PixelBufferIndex(srv::PUNCTUAL_LIGHTS)]       = view.punctualLightBuffer;
     if (UsesClusterLightIndices(ctx.Lighting().clusterLightMode)) {
-        drawCall.psBuffers[PixelBufferIndex(srv::CLUSTER_INDICES)]   = ctx.handles.clusterIndexBuffer;
+        drawCall.psBuffers[PixelBufferIndex(srv::CLUSTER_INDICES)]   = cluster.clusterIndexBuffer;
     }
 }
 }

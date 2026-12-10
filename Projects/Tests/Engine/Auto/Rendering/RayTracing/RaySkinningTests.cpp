@@ -5,6 +5,8 @@
 #include <TestKit/TestKit.hpp>
 #include "../../../Fixtures/RayTracingRenderExtensions.hpp"
 #include <TestKit/Engine/OwnedResources.hpp>
+#include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
+#include "../../../../Graphics/Fixtures/EmptyOwnerFixture.hpp"
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Format/FzAssetFormat.hpp>
@@ -68,6 +70,9 @@
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Core/Util/ExternalCallbackBoundary.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Features/Geometry/DeferredResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/ProbeCaptureResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -266,13 +271,14 @@ protected:
         if (reverseComputeShaderOrder) {
             m_read = resources.Shaders().Load(readPath);
         }
-        m_handles.skinningComputeCS = resources.Shaders().Load((root / "Pipeline/Skinning/SkinningCompute.cs.hlsl").generic_string());
-        m_handles.skinningCB = resources.Buffers().CreateConstant(16);
+        auto& skinning = renderer_test::AcquireEmptyOwner<renderer::SkinningComputeResources>(resources);
+        skinning.skinningComputeCS = resources.Shaders().Load((root / "Pipeline/Skinning/SkinningCompute.cs.hlsl").generic_string());
+        skinning.skinningCB = resources.Buffers().CreateConstant(16);
         if (!reverseComputeShaderOrder) {
             m_read = resources.Shaders().Load(readPath);
         }
         m_copy = resources.Shaders().Load((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
-        ASSERT_TRUE(m_handles.skinningComputeCS.IsValid() && m_handles.skinningCB.IsValid() && m_read.IsValid() && m_copy.IsValid());
+        ASSERT_TRUE(skinning.skinningComputeCS.IsValid() && skinning.skinningCB.IsValid() && m_read.IsValid() && m_copy.IsValid());
         m_output = resources.RenderTargets().CreateComputeTexture(1, 1);
         m_target = resources.RenderTargets().Create(1, 1, {1, renderer::Format::RGBA16F, false});
         m_copyState = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
@@ -497,6 +503,11 @@ protected:
     renderer::RenderSettings m_settings;
     renderer::Camera m_camera;
     renderer::RenderPassHandles m_handles;
+    /// @brief スキニング用シェーダーと定数バッファの持ち主。
+    renderer::SkinningComputeResources& Skinning()
+    {
+        return m_resources->Lifetime().AcquireOwnedSystem<renderer::SkinningComputeResources>();
+    }
     renderer::RendererBundle m_bundle;
     std::unique_ptr<renderer::ResourceManager> m_resources;
     std::shared_ptr<const renderer::RenderInputs> m_snapshot;
@@ -1214,9 +1225,9 @@ TEST_F(RaySkinningTest, DeformedMaskBatchMatchesIndependentDrawsAndDitherFallsBa
         go.AddComponent<scene::AnimatorComponent>().boneMatrices = {math::Matrix4::Translate({0, static_cast<float>(i) * 0.12f, 0})};
     }
     const auto root = std::filesystem::path(FBZZ_ENGINE_SHADER_ROOT);
-    m_handles.objectMaskShader = m_resources->Shaders().Load((root / "Pipeline/Mask/ObjectMask.hlsl").generic_string());
+    const auto objectMaskShader = m_resources->Shaders().Load((root / "Pipeline/Mask/ObjectMask.hlsl").generic_string());
     const auto instanced = m_resources->Shaders().Load((root / "Pipeline/Mask/ObjectMaskInstanced.hlsl").generic_string());
-    ASSERT_TRUE(m_handles.objectMaskShader.IsValid() && instanced.IsValid());
+    ASSERT_TRUE(objectMaskShader.IsValid() && instanced.IsValid());
     m_handles.frameCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
     m_handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     const auto payloadBuffer = m_resources->Buffers().CreateConstant(32);
@@ -1237,14 +1248,14 @@ TEST_F(RaySkinningTest, DeformedMaskBatchMatchesIndependentDrawsAndDitherFallsBa
         renderer::RenderViewInputs ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, maskTarget, ~0u, m_handles}};
         renderer::RenderPassOutputs ctxOutputs;
         {
-            renderer::InstanceBatcher batch(ctx, ctxOutputs, m_handles.objectMaskShader, enable ? instanced : renderer::ResourceHandle<renderer::ShaderTag>{}, false);
+            renderer::InstanceBatcher batch(ctx, ctxOutputs, objectMaskShader, enable ? instanced : renderer::ResourceHandle<renderer::ShaderTag>{}, false);
             for (size_t i = 0; i < entities.size(); ++i) {
                 auto* smr = m_scene.GetComponent<scene::SkinnedMeshRenderer>(entities[i]);
                 renderer::DrawCall call;
                 call.vertexBuffer = smr->ResolveSlotSkinnedVertexBuffer(0);
                 call.deformationSource = m_model->meshes[0]->vertexBuffer;
                 call.vertexCount = 3;
-                call.shader = m_handles.objectMaskShader;
+                call.shader = objectMaskShader;
                 call.pipelineState = state;
                 call.constantBuffers[0] = m_handles.frameCB;
                 call.constantBuffers[2] = payloadBuffer;
@@ -1284,11 +1295,11 @@ TEST_F(RaySkinningTest, DeformedIndexedShadowAndAllGbufferTargetsMatchAfterFrust
         go.AddComponent<scene::AnimatorComponent>().boneMatrices = {math::Matrix4::Translate({0, static_cast<float>(i) * 0.12f, 0})};
     }
     const auto root = std::filesystem::path(FBZZ_ENGINE_SHADER_ROOT);
-    m_handles.shadowShader = m_resources->Shaders().Load((root / "Pipeline/Shadow/ShadowMap.hlsl").generic_string());
-    m_handles.gbufferShader = m_resources->Shaders().Load((root / "Pipeline/Deferred/GBuffer.hlsl").generic_string());
+    m_resources->Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowShader = m_resources->Shaders().Load((root / "Pipeline/Shadow/ShadowMap.hlsl").generic_string());
+    m_resources->Lifetime().AcquireOwnedSystem<renderer::DeferredResources>().gbufferShader = m_resources->Shaders().Load((root / "Pipeline/Deferred/GBuffer.hlsl").generic_string());
     const auto shadowInstanced = m_resources->Shaders().Load((root / "Pipeline/Shadow/ShadowMapInstanced.hlsl").generic_string());
     const auto gbufferInstanced = m_resources->Shaders().Load((root / "Pipeline/Deferred/GBufferInstanced.hlsl").generic_string());
-    ASSERT_TRUE(m_handles.shadowShader.IsValid() && m_handles.gbufferShader.IsValid()
+    ASSERT_TRUE(m_resources->Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowShader.IsValid() && m_resources->Lifetime().AcquireOwnedSystem<renderer::DeferredResources>().gbufferShader.IsValid()
         && shadowInstanced.IsValid() && gbufferInstanced.IsValid());
     m_handles.frameCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
     m_handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
@@ -1318,7 +1329,7 @@ TEST_F(RaySkinningTest, DeformedIndexedShadowAndAllGbufferTargetsMatchAfterFrust
         renderer::RenderViewInputs ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, target, ~0u, m_handles}};
         renderer::RenderPassOutputs ctxOutputs;
         ctx.frustumCullingEnabled = true;
-        const auto shader = shadow ? m_handles.shadowShader : m_handles.gbufferShader;
+        const auto shader = shadow ? m_resources->Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowShader : m_resources->Lifetime().AcquireOwnedSystem<renderer::DeferredResources>().gbufferShader;
         {
             renderer::InstanceBatcher batch(ctx, ctxOutputs, shader, enable ? (shadow ? shadowInstanced : gbufferInstanced)
                 : renderer::ResourceHandle<renderer::ShaderTag>{}, shadow, &frustum);
@@ -1624,7 +1635,7 @@ TEST_F(RaySkinningTest, MissingProgramInvalidatesInactiveAndDisabledRendererPubl
     EndFrameWithoutRead();
     inactive.SetActive(false);
     m_scene.GetComponent<scene::SkinnedMeshRenderer>(disabledId)->enabled = false;
-    m_resources->Release(m_handles.skinningComputeCS);
+    m_resources->Release(Skinning().skinningComputeCS);
     BeginFrame();
 
     EXPECT_EQ(ExecuteView(), 0u);
@@ -2035,9 +2046,9 @@ TEST_F(RaySkinningTest, ReleasedSkinningShaderOrConstantsNeverPublishesOldOutput
     ASSERT_EQ(pixels.size(), 4u);
     EXPECT_NEAR(pixels[2], 1, 0.001f);
 
-    m_resources->Release(m_handles.skinningComputeCS);
-    ASSERT_TRUE(m_handles.skinningComputeCS.IsValid());
-    ASSERT_EQ(m_resources->Get(m_handles.skinningComputeCS), nullptr);
+    m_resources->Release(Skinning().skinningComputeCS);
+    ASSERT_TRUE(Skinning().skinningComputeCS.IsValid());
+    ASSERT_EQ(m_resources->Get(Skinning().skinningComputeCS), nullptr);
     Animator().boneMatrices[0] = math::Matrix4::Translate({0, 0, 3});
     BeginFrame();
     EXPECT_EQ(ExecuteView(), 0u);
@@ -2047,8 +2058,8 @@ TEST_F(RaySkinningTest, ReleasedSkinningShaderOrConstantsNeverPublishesOldOutput
     EndFrameWithoutRead();
 
     const auto root = std::filesystem::path(FBZZ_ENGINE_SHADER_ROOT);
-    m_handles.skinningComputeCS = m_resources->Shaders().Load((root / "Pipeline/Skinning/SkinningCompute.cs.hlsl").generic_string());
-    ASSERT_NE(m_resources->Get(m_handles.skinningComputeCS), nullptr);
+    Skinning().skinningComputeCS = m_resources->Shaders().Load((root / "Pipeline/Skinning/SkinningCompute.cs.hlsl").generic_string());
+    ASSERT_NE(m_resources->Get(Skinning().skinningComputeCS), nullptr);
     BeginFrame();
     EXPECT_EQ(ExecuteView(), 1u);
     EXPECT_EQ(Skinned().ResolveSlotSkinnedVertexBuffer(0), output);
@@ -2058,9 +2069,9 @@ TEST_F(RaySkinningTest, ReleasedSkinningShaderOrConstantsNeverPublishesOldOutput
     ASSERT_EQ(pixels.size(), 4u);
     EXPECT_NEAR(pixels[2], 4, 0.001f);
 
-    m_resources->Release(m_handles.skinningCB);
-    ASSERT_TRUE(m_handles.skinningCB.IsValid());
-    ASSERT_EQ(m_resources->Get(m_handles.skinningCB), nullptr);
+    m_resources->Release(Skinning().skinningCB);
+    ASSERT_TRUE(Skinning().skinningCB.IsValid());
+    ASSERT_EQ(m_resources->Get(Skinning().skinningCB), nullptr);
     Animator().boneMatrices[0] = math::Matrix4::Translate({0, 0, 5});
     BeginFrame();
     EXPECT_EQ(ExecuteView(), 0u);
@@ -2069,8 +2080,8 @@ TEST_F(RaySkinningTest, ReleasedSkinningShaderOrConstantsNeverPublishesOldOutput
     EXPECT_EQ(m_resources->Get(output)->GetContentVersion(), previousVersion);
     EndFrameWithoutRead();
 
-    m_handles.skinningCB = m_resources->Buffers().CreateConstant(16);
-    ASSERT_NE(m_resources->Get(m_handles.skinningCB), nullptr);
+    Skinning().skinningCB = m_resources->Buffers().CreateConstant(16);
+    ASSERT_NE(m_resources->Get(Skinning().skinningCB), nullptr);
     BeginFrame();
     EXPECT_EQ(ExecuteView(), 1u);
     EXPECT_EQ(Skinned().ResolveSlotSkinnedVertexBuffer(0), output);
@@ -2211,7 +2222,7 @@ TEST_F(RaySkinningTest, NativePreparedTicketDefersWritesAndOwnsOriginalSourceAnd
     std::vector<math::Matrix4> pose{math::Matrix4::Translate({0, 0, 2})};
     const renderer::CapturedSkinningRequest request{source, {}, sourceVersion, 3, 0, 1};
     auto ticket = renderer::PrepareCapturedSkinning(*m_bundle.renderer, *m_resources,
-        m_handles.skinningComputeCS, std::span(&request, 1), pose);
+        Skinning().skinningComputeCS, std::span(&request, 1), pose);
     ASSERT_NE(ticket, nullptr);
     ASSERT_EQ(ticket->Writes().size(), 1u);
     const auto output = ticket->Writes()[0].output;
@@ -2245,7 +2256,7 @@ TEST_F(ThreadedRaySkinningTest, NativePreparedSourceSnapshotTracksDirectUpdatesA
     renderer::CapturedSkinningRequest request{source, {}, borrowedSource->GetContentVersion(), 3, 0, 1};
     std::vector<math::Matrix4> pose{math::Matrix4::Translate({0, 0, 2})};
     auto ticket = renderer::PrepareCapturedSkinning(*m_bundle.renderer, *m_resources,
-        m_handles.skinningComputeCS, std::span(&request, 1), pose);
+        Skinning().skinningComputeCS, std::span(&request, 1), pose);
     ASSERT_NE(ticket, nullptr);
     ASSERT_TRUE(renderer::SubmitPreparedSkinning(ticket));
     const auto output = ticket->Writes()[0].output;
@@ -2258,7 +2269,7 @@ TEST_F(ThreadedRaySkinningTest, NativePreparedSourceSnapshotTracksDirectUpdatesA
     BeginFrame();
     pose[0] = math::Matrix4::Translate({0, 0, 3});
     ticket = renderer::PrepareCapturedSkinning(*m_bundle.renderer, *m_resources,
-        m_handles.skinningComputeCS, std::span(&request, 1), pose);
+        Skinning().skinningComputeCS, std::span(&request, 1), pose);
     ASSERT_NE(ticket, nullptr);
     ASSERT_EQ(ticket->Writes()[0].output, output);
     ASSERT_TRUE(renderer::SubmitPreparedSkinning(ticket));
@@ -2276,7 +2287,7 @@ TEST_F(ThreadedRaySkinningTest, NativePreparedSourceSnapshotTracksDirectUpdatesA
     BeginFrame();
     pose[0] = math::Matrix4::Translate({0, 0, 5});
     ticket = renderer::PrepareCapturedSkinning(*m_bundle.renderer, *m_resources,
-        m_handles.skinningComputeCS, std::span(&request, 1), pose);
+        Skinning().skinningComputeCS, std::span(&request, 1), pose);
     ASSERT_NE(ticket, nullptr);
     ASSERT_EQ(ticket->Writes()[0].output, output);
     ASSERT_TRUE(renderer::SubmitPreparedSkinning(ticket));
@@ -2301,7 +2312,7 @@ TEST_F(ThreadedRaySkinningTest, NativePreparedSourceSnapshotTracksDirectUpdatesA
     BeginFrame();
     pose[0] = math::Matrix4::Translate({0, 0, 6});
     ticket = renderer::PrepareCapturedSkinning(*m_bundle.renderer, *m_resources,
-        m_handles.skinningComputeCS, std::span(&request, 1), pose);
+        Skinning().skinningComputeCS, std::span(&request, 1), pose);
     ASSERT_NE(ticket, nullptr);
     ASSERT_EQ(ticket->Writes()[0].output, output);
     ASSERT_TRUE(renderer::SubmitPreparedSkinning(ticket));
@@ -2321,7 +2332,7 @@ TEST_F(ThreadedRaySkinningTest, NativePreparedReusePinsRawBorrowUntilTheNewFrame
     const renderer::CapturedSkinningRequest request{source, {}, sourceBuffer->GetContentVersion(), 3, 0, 1};
     std::vector<math::Matrix4> pose{math::Matrix4::Translate({0, 0, 2})};
     auto first = renderer::PrepareCapturedSkinning(*m_bundle.renderer, *m_resources,
-        m_handles.skinningComputeCS, std::span(&request, 1), pose);
+        Skinning().skinningComputeCS, std::span(&request, 1), pose);
     ASSERT_NE(first, nullptr);
     ASSERT_TRUE(renderer::SubmitPreparedSkinning(first));
     const auto borrowedOutput = first->Writes()[0].output;
@@ -2336,7 +2347,7 @@ TEST_F(ThreadedRaySkinningTest, NativePreparedReusePinsRawBorrowUntilTheNewFrame
     first.reset();
     pose[0] = math::Matrix4::Translate({0, 0, 9});
     auto second = renderer::PrepareCapturedSkinning(*m_bundle.renderer, *m_resources,
-        m_handles.skinningComputeCS, std::span(&request, 1), pose);
+        Skinning().skinningComputeCS, std::span(&request, 1), pose);
     ASSERT_NE(second, nullptr);
     ASSERT_EQ(second->Writes().size(), 1u);
     // 旧 ticket の最後の owner を外しても、この frame の裸 handle 消費より前に再利用しない。
@@ -2629,10 +2640,10 @@ TEST_F(RaySkinningTest, NativePreparedTicketRejectsResetWithoutPublishingReceipt
     const renderer::CapturedSkinningRequest request{source, {}, sourceBuffer->GetContentVersion(), 3, 0, 1};
     const std::array pose{math::Matrix4::Identity()};
     auto ticket = renderer::PrepareCapturedSkinning(*m_bundle.renderer, *m_resources,
-        m_handles.skinningComputeCS, std::span(&request, 1), pose);
+        Skinning().skinningComputeCS, std::span(&request, 1), pose);
     ASSERT_NE(ticket, nullptr);
     auto completed = renderer::PrepareCapturedSkinning(*m_bundle.renderer, *m_resources,
-        m_handles.skinningComputeCS, std::span(&request, 1), pose);
+        Skinning().skinningComputeCS, std::span(&request, 1), pose);
     ASSERT_NE(completed, nullptr);
     ASSERT_TRUE(renderer::SubmitPreparedSkinning(completed));
     ASSERT_TRUE(completed->IsWriteCurrent(0));
@@ -2657,7 +2668,7 @@ TEST_F(ThreadedRaySkinningTest, NativePreparedOldItemDrawsCapturedPoseAfterPubli
     const renderer::CapturedSkinningRequest request{source, {}, sourceBuffer->GetContentVersion(), 3, 0, 1};
     const std::array pose{math::Matrix4::Translate({0, 0, 2})};
     auto ticket = renderer::PrepareCapturedSkinning(*m_bundle.renderer, *m_resources,
-        m_handles.skinningComputeCS, std::span(&request, 1), pose);
+        Skinning().skinningComputeCS, std::span(&request, 1), pose);
     ASSERT_NE(ticket, nullptr);
     auto publication = std::make_shared<renderer::RenderInputs>();
     publication->items.emplace_back();
@@ -2672,7 +2683,7 @@ TEST_F(ThreadedRaySkinningTest, NativePreparedOldItemDrawsCapturedPoseAfterPubli
     EXPECT_EQ(m_resources->Get(output), nullptr);
     const std::array laterPose{math::Matrix4::Translate({0, 0, 9})};
     auto later = renderer::PrepareCapturedSkinning(*m_bundle.renderer, *m_resources,
-        m_handles.skinningComputeCS, std::span(&request, 1), laterPose);
+        Skinning().skinningComputeCS, std::span(&request, 1), laterPose);
     ASSERT_NE(later, nullptr);
     ASSERT_TRUE(renderer::SubmitPreparedSkinning(later));
     EXPECT_NE(later->Writes()[0].output, output);
@@ -2695,7 +2706,7 @@ TEST_F(RaySkinningTest, NativePreparedPublishedOutputRejectsExternalNativeWrite)
     const renderer::CapturedSkinningRequest request{source, {}, sourceBuffer->GetContentVersion(), 3, 0, 1};
     const std::array pose{math::Matrix4::Identity()};
     auto ticket = renderer::PrepareCapturedSkinning(*m_bundle.renderer, *m_resources,
-        m_handles.skinningComputeCS, std::span(&request, 1), pose);
+        Skinning().skinningComputeCS, std::span(&request, 1), pose);
     ASSERT_NE(ticket, nullptr);
     ASSERT_TRUE(renderer::SubmitPreparedSkinning(ticket));
     ASSERT_TRUE(ticket->IsWriteCurrent(0));
@@ -2721,7 +2732,7 @@ TEST_F(RaySkinningTest, SkinningCompletionSharesPublishedViewData)
     const renderer::CapturedSkinningRequest request{source, {}, sourceBuffer->GetContentVersion(), 3, 0, 1};
     const std::array pose{math::Matrix4::Identity()};
     const auto ticket = renderer::PrepareCapturedSkinning(*m_bundle.renderer, *m_resources,
-        m_handles.skinningComputeCS, std::span(&request, 1), pose);
+        Skinning().skinningComputeCS, std::span(&request, 1), pose);
     ASSERT_NE(ticket, nullptr);
 
     auto pending = std::make_shared<renderer::RenderInputs>();
@@ -2969,12 +2980,12 @@ TEST_F(RaySkinningTest, DemandCountOnlyReasonsUnionActualConsumersAndSeparateSta
     snapshot=demand::ObserveSceneDemand(context);
     EXPECT_EQ(snapshot.activeLightProbeVolumes, 1u);
     EXPECT_EQ(snapshot.activeLightProbeBakeConsumers, 0u);
-    m_handles.lightProbeProjectCS=m_handles.skinningComputeCS;
-    m_handles.lightProbeProjectCB=m_handles.skinningCB;
-    m_handles.lightProbeCaptureFrameCB=m_handles.skinningCB;
-    m_handles.lightProbeCaptureAdvancedCB=m_handles.skinningCB;
+    m_resources->Lifetime().AcquireOwnedSystem<renderer::ProbeCaptureResources>().lightProbeProjectCS=Skinning().skinningComputeCS;
+    m_resources->Lifetime().AcquireOwnedSystem<renderer::ProbeCaptureResources>().lightProbeProjectCB=Skinning().skinningCB;
+    m_resources->Lifetime().AcquireOwnedSystem<renderer::ProbeCaptureResources>().lightProbeCaptureFrameCB=Skinning().skinningCB;
+    m_resources->Lifetime().AcquireOwnedSystem<renderer::ProbeCaptureResources>().lightProbeCaptureAdvancedCB=Skinning().skinningCB;
     executeNewPose(demand::Reason::PROBE_GI,5);
-    m_handles.lightProbeProjectCS={};
+    m_resources->Lifetime().AcquireOwnedSystem<renderer::ProbeCaptureResources>().lightProbeProjectCS={};
     m_scene.CreateGameObject("StaticInstancesPresence").AddComponent<scene::InstancedMeshComponent>();
     snapshot=demand::ObserveSceneDemand(context);
     EXPECT_EQ(snapshot.activeInstancedComponents,1u);

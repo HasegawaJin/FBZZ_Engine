@@ -35,6 +35,9 @@ struct RenderScreenSpaceState {
     /// @note SSAO パスの IsEnabled が読む。ビューを組む側 (PrepareScreenSpaceViewEffects) だけが書く。
     /// @note 値だけの部品 (RenderViewLayout のようにジッターやポインターを含まない) なので、計画の省略 (RenderPassWith の Plan) に置ける。
     bool ssaoEnabled = false; ///< このビューの描画で画面空間 AO が有効かどうか (設定・シェーダー・作業 RT がそろった場合だけ true)。
+    /// @note GTAO パスの IsEnabled が読む。ビューを組む側 (PrepareScreenSpaceViewEffects) だけが書く。
+    /// @note 設定の判定 (GTAO が有効で、SSAO が無効) は PostProcessSettings を読むため、Plan に置ける値へここで落とす。
+    bool gtaoActive = false; ///< 設定上 GTAO を使うかどうか (RenderSettings::IsGtaoActive と同じ)。
     /// @note 生きた SSR 資源と pass override を確認した当該ビューの graph 宣言条件。
     [[nodiscard]] bool IsScreenFirstReflectionPlanned() const { return externalReflectionResolvePlanned && ssrPassPlanned; }
 };

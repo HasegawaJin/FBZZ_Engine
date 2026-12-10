@@ -5,7 +5,7 @@
 #pragma once
 
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Features/Geometry/Effects/DecalResources.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderDecalInput.hpp>
 
 namespace fbzz::renderer { class ResourceManager; }
@@ -19,7 +19,7 @@ DecalMaterialBinding* ResolveDecalMaterial(renderer::ResourceManager& resources,
                                            const DecalComponent& decal);
 void BindCustomDecalMaterial(renderer::ResourceManager& resources, DecalMaterialBinding& binding,
     const DecalComponent& decal, renderer::RenderDecalInput& input);
-void BindBuiltInDecalMaterial(renderer::ResourceManager& resources, const renderer::RenderPassHandles& handles,
+void BindBuiltInDecalMaterial(renderer::ResourceManager& resources, const renderer::DecalResources& decalResources,
     const DecalComponent& decal, renderer::RenderDecalInput& input);
 
 } // namespace fbzz::scene::decal_extraction_detail

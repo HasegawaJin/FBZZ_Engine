@@ -10,7 +10,7 @@
 
 namespace fbzz::renderer {
 
-struct RenderPassHandles;
+struct ParticleResources;
 
 /// @brief GPU 粒子のソート段へ渡す定数。
 /// @note Rendering/ParticleSortCommon.hlsli の GpuParticleSortCB と配置を揃える。
@@ -32,9 +32,9 @@ inline constexpr std::uint32_t PARTICLE_SORT_BLOCK = 256u;
 /// @brief GPU 粒子のソートに必要なバッファの要素数を求める。
 /// @param[in] mode ビューに対する並べ替え設定。
 /// @param[in] particleCapacity GPU 粒子プールの要素数。
-/// @param[in] handles このビューで利用できるソートシェーダーのハンドル。
+/// @param[in] particles ソートシェーダーを持つ粒子の資源。
 /// @return ソート無効、粒子なし、またはシェーダー不足なら 0。それ以外は 1 グループ以上で 2 のべき乗。
 [[nodiscard]] FBZZ_GRAPHICS_API uint32_t GetGpuParticleSortCapacity(
-    ParticleSortMode mode, int particleCapacity, const RenderPassHandles& handles);
+    ParticleSortMode mode, int particleCapacity, const ParticleResources& particles);
 
 } // namespace fbzz::renderer

@@ -170,7 +170,10 @@ void AddPostProcessPasses(RenderPipeline& pipeline, const RenderViewInputs& cont
     // レンズフレアを足した HDR から、ブルームを作る (フレアも光ってにじむように、この順にしている)。
     // レンズフレアを足した HDR から Bloom を生成する。
     pipeline.AddPass<LensFlarePass>();
-    pipeline.AddPass<BloomPass>();
+    // ブルームは設定が有効なときだけ登録する (PostProcessSettings は Plan に置けないため、ここで判断する)。
+    if (settings.postProcess.bloom.enabled) {
+        pipeline.AddPass<BloomPass>();
+    }
 
     // 上書きで外れたパスを除いてから Composite の出力と中継先を決める。
     // 後段のどれが有効かを調べ、合成の出力先 (LDR の中継か、最終出力か) を決める。

@@ -27,6 +27,7 @@
 #include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
 #include <Graphics/RHI/Geometry/FiberGeometry.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -219,8 +220,9 @@ protected:
         asset::AssetManager::Init(m_resources, m_temp.Path().generic_string() + "/");
         m_assetInitialized = true;
         m_camera.m_position = {0, 0, 0};
-        m_handles.particleShader = {11, 1};
-        m_handles.particleIB = {12, 1};
+        auto& particles = m_resources.Lifetime().AcquireOwnedSystem<renderer::ParticleResources>();
+        particles.particleShader = {11, 1};
+        particles.particleIB = {12, 1};
     }
 
     void TearDown() override

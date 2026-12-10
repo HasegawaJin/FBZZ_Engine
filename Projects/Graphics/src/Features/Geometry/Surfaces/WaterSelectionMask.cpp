@@ -5,6 +5,7 @@
 #include "WaterDrawResources.hpp"
 #include "WaterMediumViewState.hpp"
 #include "WaterPatchDraw.hpp"
+#include <Graphics/Features/Geometry/OutlineMaskResources.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterRenderPass.hpp>
 #include <Graphics/Frame/Passes/Blackboard/WaterBlackboardKeys.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
@@ -23,8 +24,7 @@ void WaterSelectionMaskSystem(const RenderViewInputs& ctx, RenderPassOutputs& ou
     if (!ctx.selectionOutlineEnabled) {
         return;
     }
-    auto& h = ctx.handles;
-    if (!h.selectionMaskPSO.IsValid()) {
+    if (!ReadPart<OutlineMaskResources>(ctx).selectionMaskPso.IsValid()) {
         return;
     }
 

@@ -12,6 +12,8 @@
 #include <cstdint>
 #include <span>
 #include <vector>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 
 namespace fbzz::renderer::shadow_detail {
 
@@ -37,7 +39,7 @@ void UpdateStaticShadowCascade(const RenderViewInputs& ctx, RenderPassOutputs& o
         cascade.viewportSize, ShadowCasterFilter::STATIC_ONLY});
     // 準備済みの GPU 選択は無い (空の batch は現在のシーンと一致しないので CPU の選択へ戻る)。
     const PreparedTerrainShadowBatch noBatch{};
-    const TerrainShadowHandles terrainHandles{h.shadowShader, h.defaultPSO, h.frameCB, h.objectCB};
+    const TerrainShadowHandles terrainHandles{ReadPart<ShadowResources>(ctx).shadowShader, h.defaultPSO, h.frameCB, h.objectCB};
     const TerrainShadowSelection terrainSelection{&noBatch, 0, {}, &cascade.viewProjection, false, TerrainShadowCasterFilter::STATIC_ONLY};
     SubmitTerrainShadowBatchView(ctx, out, cascade.frustum, terrainHandles, terrainSelection);
 }
@@ -68,7 +70,7 @@ bool PunctualCacheResourcesReady(const RenderViewInputs& ctx, ResourceHandle<Tex
 {
     auto& resources = ctx.resources;
     return resources.Get(depth) && resources.Get(ctx.handles.depthCopyShader) && resources.Get(ctx.handles.defaultPSO)
-        && resources.Get(ctx.handles.shadowShader) && resources.Get(ctx.handles.frameCB)
+        && resources.Get(ReadPart<ShadowResources>(ctx).shadowShader) && resources.Get(ctx.handles.frameCB)
         && resources.Get(ctx.handles.objectCB) && ctx.info.GetCapabilities().depthRegionClear;
 }
 

@@ -15,6 +15,7 @@
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/Geometry/Surfaces/TerrainRenderPass.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
+#include "../../../../Graphics/src/Features/PostProcess/PostProcessGraphPasses.hpp"
 #include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Frame/Visibility/InstanceBatch.hpp>
@@ -42,6 +43,7 @@
 #include <optional>
 #include <utility>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 namespace fbzz::tests {
 namespace {
 struct GBufferParameterTrace {
@@ -195,22 +197,26 @@ protected:
         auto& renderer = *bundle.renderer;
         r::ResourceManager resources(renderer);
         r::RenderPassHandles first, second;
+        r::RenderViewResources firstView, secondView;
         const auto prepare = [&] {
             first = {};
             first.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
             first.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
             first.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-            first.shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
-            first.punctualShadowCB = resources.Buffers().CreateConstant(sizeof(r::PunctualShadowConstantsCB));
+            auto& shadow = resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>();
+            shadow.shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+            shadow.punctualShadowCB = resources.Buffers().CreateConstant(sizeof(r::PunctualShadowConstantsCB));
             first.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
-            first.gbufferMaterialCB = resources.Buffers().CreateConstant(96);
-            first.gbufferShader = resources.Shaders().Load("GBufferReuseFixture.hlsl");
-            first.gbufferSkinnedShader = resources.Shaders().Load("GBufferReuseSkinnedFixture.hlsl");
+            auto& deferred = resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>();
+            deferred.gbufferShader = resources.Shaders().Load("GBufferReuseFixture.hlsl");
+            deferred.gbufferSkinnedShader = resources.Shaders().Load("GBufferReuseSkinnedFixture.hlsl");
             second = first;
-            second.gbufferMaterialCB = resources.Buffers().CreateConstant(96);
+            firstView.gbufferMaterialCB = resources.Buffers().CreateConstant(96);
+            secondView.gbufferMaterialCB = resources.Buffers().CreateConstant(96);
         };
         prepare();
-        ASSERT_TRUE(first.gbufferMaterialCB && second.gbufferMaterialCB && first.gbufferShader && first.gbufferSkinnedShader);
+        const auto& deferredShaders = resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>();
+        ASSERT_TRUE(firstView.gbufferMaterialCB && secondView.gbufferMaterialCB && deferredShaders.gbufferShader && deferredShaders.gbufferSkinnedShader);
         const auto makeScene = [&](uint8_t base) {
             auto scene = std::make_shared<r::RenderInputs>();
             const r::Vertex vertices[3]{};
@@ -239,31 +245,33 @@ protected:
         r::Camera camera;
         r::RenderSettings settings;
         settings.geometry.gpuInstancing = false;
-        const auto draw = [&](r::RenderPassHandles& view, std::shared_ptr<const r::RenderInputs> scene) {
-            r::RenderViewInputs context{{}, {renderer, resources, camera, settings, {}, ~0u, view}};
+        const auto draw = [&](r::RenderPassHandles& handles, r::RenderViewResources& view, std::shared_ptr<const r::RenderInputs> scene) {
+            r::RenderViewInputs context{{}, {renderer, resources, camera, settings, {}, ~0u, handles}};
+            context.viewResources = &view;
             r::RenderPassOutputs outputs;
             context.frustumCullingEnabled = false;
             context.renderInputs = std::move(scene);
             r::ExecuteGBufferPass(context, outputs);
         };
         const auto verify = [&](uint8_t base, size_t offset, r::ResourceHandle<r::ConstantBufferTag> expected) {
+            const auto& deferred = resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>();
             ASSERT_GE(trace.draws.size(), offset + 6);
             for (size_t n = 0; n < 6; ++n) {
                 EXPECT_EQ(trace.draws[offset + n].value, base + n % 3);
                 EXPECT_EQ(trace.draws[offset + n].constants, expected);
-                EXPECT_EQ(trace.draws[offset + n].shader, n < 3 ? first.gbufferShader : first.gbufferSkinnedShader);
+                EXPECT_EQ(trace.draws[offset + n].shader, n < 3 ? deferred.gbufferShader : deferred.gbufferSkinnedShader);
             }
         };
         resources.Lifetime().AdvanceFrame();
         renderer.BeginCpuFrame(1);
         renderer.BeginFrame();
         const auto attempted = trace.attempted, created = trace.created, released = trace.released;
-        draw(first, makeScene(1));
-        draw(second, makeScene(4));
+        draw(first, firstView, makeScene(1));
+        draw(second, secondView, makeScene(4));
         renderer.WaitForCpuFrame();
         ASSERT_EQ(trace.draws.size(), 12u);
-        verify(1, 0, first.gbufferMaterialCB);
-        verify(4, 6, second.gbufferMaterialCB);
+        verify(1, 0, firstView.gbufferMaterialCB);
+        verify(4, 6, secondView.gbufferMaterialCB);
         EXPECT_EQ(trace.attempted, attempted);
         EXPECT_EQ(trace.created, created);
         EXPECT_EQ(trace.released, released);
@@ -272,27 +280,27 @@ protected:
         resources.Lifetime().AdvanceFrame();
         renderer.BeginCpuFrame(2);
         renderer.BeginFrame();
-        draw(first, makeScene(7));
+        draw(first, firstView, makeScene(7));
         renderer.WaitForCpuFrame();
         ASSERT_EQ(trace.draws.size(), 18u);
-        verify(7, 12, first.gbufferMaterialCB);
+        verify(7, 12, firstView.gbufferMaterialCB);
         EXPECT_EQ(trace.attempted, attempted);
         EXPECT_EQ(trace.created, created);
         EXPECT_EQ(trace.released, released);
         renderer.EndFrame();
         renderer.WaitForCpuFrame();
-        const auto old = first.gbufferMaterialCB;
+        const auto old = firstView.gbufferMaterialCB;
         resources.Lifetime().Reset();
         prepare();
-        ASSERT_NE(first.gbufferMaterialCB, old);
+        ASSERT_NE(firstView.gbufferMaterialCB, old);
         resources.Lifetime().AdvanceFrame();
         renderer.BeginCpuFrame(3);
         renderer.BeginFrame();
         const auto resetAttempted = trace.attempted, resetCreated = trace.created, resetReleased = trace.released;
-        draw(first, makeScene(10));
+        draw(first, firstView, makeScene(10));
         renderer.WaitForCpuFrame();
         ASSERT_EQ(trace.draws.size(), 24u);
-        verify(10, 18, first.gbufferMaterialCB);
+        verify(10, 18, firstView.gbufferMaterialCB);
         EXPECT_EQ(trace.attempted, resetAttempted);
         EXPECT_EQ(trace.created, resetCreated);
         EXPECT_EQ(trace.released, resetReleased);
@@ -322,21 +330,23 @@ TEST_F(GBufferParameterReuseTest, MissingViewBufferRetainsCreationFailureAndNext
     GBufferTraceRenderer renderer(trace);
     r::ResourceManager resources(renderer);
     r::RenderPassHandles handles;
-    handles.gbufferShader = resources.Shaders().Load("GBufferReuseFixture.hlsl");
+    resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader = resources.Shaders().Load("GBufferReuseFixture.hlsl");
     r::Camera camera;
     r::RenderSettings settings;
+    r::RenderViewResources view;
     r::RenderViewInputs context{{}, {renderer, resources, camera, settings, {}, ~0u, handles}};
     r::RenderPassOutputs outputs;
+    context.viewResources = &view;
     context.renderInputs = std::make_shared<const r::RenderInputs>();
     trace.failCreation = true;
     r::ExecuteGBufferPass(context, outputs);
-    EXPECT_FALSE(handles.gbufferMaterialCB.IsValid());
+    EXPECT_FALSE(view.gbufferMaterialCB.IsValid());
     EXPECT_TRUE(trace.draws.empty());
     EXPECT_EQ(trace.attempted, 1u);
     EXPECT_EQ(trace.created, 0u);
     trace.failCreation = false;
     r::ExecuteGBufferPass(context, outputs);
-    EXPECT_TRUE(resources.Get(handles.gbufferMaterialCB));
+    EXPECT_TRUE(resources.Get(view.gbufferMaterialCB));
     EXPECT_EQ(trace.attempted, 2u);
     EXPECT_EQ(trace.created, 1u);
     r::ExecuteGBufferPass(context, outputs);
@@ -477,11 +487,11 @@ TEST_F(GraphicsQualityShaderTest, GBufferGroupsEqualValuesWithoutMutatingInstanc
     handles.advancedGraphicsCB = m_advanced;
     handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
     handles.lightCB = m_resources->Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-    handles.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
-    handles.punctualShadowCB = m_resources->Buffers().CreateConstant(sizeof(r::PunctualShadowConstantsCB));
-    handles.gbufferShader = m_resources->Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
-    handles.gbufferInstancedShader = m_resources->Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBufferInstanced.hlsl");
-    ASSERT_TRUE(output && handles.gbufferShader && handles.gbufferInstancedShader);
+    m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+    m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().punctualShadowCB = m_resources->Buffers().CreateConstant(sizeof(r::PunctualShadowConstantsCB));
+    m_resources->Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader = m_resources->Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
+    m_resources->Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferInstancedShader = m_resources->Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBufferInstanced.hlsl");
+    ASSERT_TRUE(output && m_resources->Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader && m_resources->Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferInstancedShader);
     r::RenderSettings settings;
     settings.geometry.gpuInstancing = true;
     for (uint32_t frame = 0; frame < 6; ++frame) {
@@ -549,43 +559,46 @@ TEST_F(TaaHistoryLifetimeTest, PartialAllocationsRetireAndRecoverAtTheExpectedBo
 {
     testkit::ResourceTrackingRenderer device;
     r::ResourceManager resources(device);
-    r::RenderPassHandles handles;
+    // 破棄後に「無効になったこと」を確かめるため、解放前のハンドルを控えておく。
+    r::ResourceHandle<r::RenderTargetTag> lastColorB;
+    r::ResourceHandle<r::ConstantBufferTag> lastCycleCB;
+    std::array<r::ResourceHandle<r::RenderTargetTag>, r::TaaCycleCB::PHASE_COUNT> lastPhases{};
     {
         r::TaaHistoryResources history;
         device.m_failTargetAfter = 1;
         history.Prepare(resources, 8, 8);
-        history.Bind(handles);
-        EXPECT_FALSE(handles.taaHistoryA.IsValid());
-        EXPECT_FALSE(handles.taaHistoryB.IsValid());
+        EXPECT_FALSE(history.ColorA().IsValid());
+        EXPECT_FALSE(history.ColorB().IsValid());
         EXPECT_EQ(device.m_targetsAlive, 0u);
 
         // 2 枚の基本履歴と最初の位相だけ成功させ、途中までの位相を公開しないことを調べる。
         device.m_failTargetAfter = 3;
         history.Prepare(resources, 8, 8);
-        history.Bind(handles);
-        ASSERT_TRUE(resources.Get(handles.taaHistoryA));
-        ASSERT_TRUE(resources.Get(handles.taaHistoryB));
+        ASSERT_TRUE(resources.Get(history.ColorA()));
+        ASSERT_TRUE(resources.Get(history.ColorB()));
         EXPECT_EQ(device.m_targetsAlive, 2u);
-        for (const auto phase : handles.taaRawHistory) {
-            EXPECT_FALSE(phase.IsValid());
+        for (size_t i = 0; i < r::TaaCycleCB::PHASE_COUNT; ++i) {
+            EXPECT_FALSE(history.PhaseHistory(i).IsValid());
         }
         device.m_failTargetAfter = -1;
         history.Prepare(resources, 8, 8);
-        history.Bind(handles);
-        EXPECT_FALSE(handles.taaRawHistory[0].IsValid());
+        EXPECT_FALSE(history.PhaseHistory(0).IsValid());
 
         // 解像度変更で失敗状態を解除し、再確保した全ハンドルをビューとともに解放する。
+        const auto staleColorA = history.ColorA();
         history.Prepare(resources, 16, 16);
-        EXPECT_FALSE(resources.Get(handles.taaHistoryA));
-        history.Bind(handles);
-        for (const auto phase : handles.taaRawHistory) {
-            ASSERT_TRUE(resources.Get(phase));
+        EXPECT_FALSE(resources.Get(staleColorA));
+        for (size_t i = 0; i < r::TaaCycleCB::PHASE_COUNT; ++i) {
+            lastPhases[i] = history.PhaseHistory(i);
+            ASSERT_TRUE(resources.Get(lastPhases[i]));
         }
+        lastColorB = history.ColorB();
+        lastCycleCB = history.CycleCB();
     }
-    EXPECT_FALSE(resources.Get(handles.taaHistoryB));
-    EXPECT_FALSE(resources.Get(handles.taaCycleCB));
+    EXPECT_FALSE(resources.Get(lastColorB));
+    EXPECT_FALSE(resources.Get(lastCycleCB));
     EXPECT_EQ(device.m_targetsAlive, 0u);
-    for (const auto phase : handles.taaRawHistory) {
+    for (const auto phase : lastPhases) {
         EXPECT_FALSE(resources.Get(phase));
     }
 }
@@ -697,7 +710,7 @@ TEST_F(GraphicsQualityShaderTest, TerrainRendersWhenManagersAlternateAndOneReset
         const auto output = resources.RenderTargets().Create(8,8,r::CameraDepthTargetDesc(3));
         r::RenderPassHandles handles;
         handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
-        handles.shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+        resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
         handles.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
         r::RenderSettings settings;
         r::RenderViewInputs context{{}, {*m_bundle.renderer, resources, m_camera, settings, output, ~0u, handles}};
@@ -718,7 +731,7 @@ TEST_F(GraphicsQualityShaderTest, TerrainRendersWhenManagersAlternateAndOneReset
         const r::ShadowConstantsCB shadow{};
         const r::LightConstantsCB light{};
         resources.Update(handles.advancedGraphicsCB, &advanced, sizeof(advanced));
-        resources.Update(handles.shadowCB, &shadow, sizeof(shadow));
+        resources.Update(resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB, &shadow, sizeof(shadow));
         resources.Update(handles.lightCB, &light, sizeof(light));
         m_bundle.renderer->SetRenderTarget(output, resources);
         m_bundle.renderer->Clear({0, 0, 0, 0});
@@ -780,12 +793,12 @@ TEST_F(GraphicsQualityShaderTest, ForwardSkinnedSurfaceReceivesEnvironmentSpecul
     handles.advancedGraphicsCB = m_advanced;
     handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
     handles.lightCB = m_resources->Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-    handles.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
-    handles.iblIrradiance = handles.iblPrefilter = m_resources->RenderTargets().GetCubemapTexture(m_cube);
-    handles.iblBrdfLut = m_white;
+    m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+    m_resources->Lifetime().AcquireOwnedSystem<r::SkyResources>().iblBrdfLut = m_white;
     r::RenderSettings settings;
     settings.shadow.enabled = false;
     r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, hdr, ~0u, handles}};
+    context.iblIrradiance = context.iblPrefilter = m_resources->RenderTargets().GetCubemapTexture(m_cube);
     r::RenderPassOutputs outputs;
     context.renderInputs = scene;
     context.frustumCullingEnabled = false;
@@ -822,27 +835,33 @@ TEST_F(GraphicsQualityShaderTest, TaaIgnoresOldVelocityUntilTheCurrentViewWrites
     const auto velocity = m_resources->RenderTargets().Create(8,8,{1,r::Format::RGBA16F,false});
     r::RenderPassHandles handles;
     handles.frameCB = m_frame;
-    handles.postprocCB = m_post;
     handles.advancedGraphicsCB = m_advanced;
-    handles.taaShader = m_taa;
-    handles.taaPSO = m_opaque;
-    handles.taaHistoryA = m_history;
-    handles.taaHistoryB = m_output;
+    // TAA の資源は、持ち主 (共通・ポスト) とビューごとの履歴へ分けて用意する。
+    fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources).frameCB = m_frame;
+    auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
+    postProcessRes.postprocCB = m_post;
+    postProcessRes.taaShader = m_taa;
+    postProcessRes.taaPSO = m_opaque;
+    r::RenderViewResources view;
+    view.advancedGraphicsCB = m_advanced;
+    view.taa.Prepare(*m_resources, 8, 8);
+    ASSERT_TRUE(view.taa.ColorA().IsValid() && view.taa.ColorB().IsValid());
     r::RenderSettings settings;
     settings.taa.enabled = true;
     settings.postProcess.fxaaEnabled = false;
     r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
     context.width = context.height = 8;
+    context.viewResources = &view;
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("LDR", m_delta);
     context.resourceRegistry.BindTarget("Velocity", velocity);
     m_data.taaFeedback = 0.9f;
     m_data.prevViewProjection = m_camera.GetGpuViewProjection();
     for (bool written : {false, true}) {
-        handles.taaFlip = false;
+        view.taa.flip = false;
         context.Res().Blackboard(fbzz::renderer::bbkey::VELOCITY_WRITTEN) = written;
         Begin();
-        Probe(m_history, {0, -1});
+        Probe(view.taa.ColorA(), {0, -1});
         m_bundle.renderer->SetRenderTarget(hdr, *m_resources);
         m_bundle.renderer->Clear({0, 0, 0, 1});
         m_bundle.renderer->SetRenderTarget(velocity, *m_resources);
@@ -851,9 +870,13 @@ TEST_F(GraphicsQualityShaderTest, TaaIgnoresOldVelocityUntilTheCurrentViewWrites
         auto draw = Draw(copy);
         draw.textures[5] = m_current;
         m_bundle.renderer->Submit(draw, *m_resources);
-        ASSERT_TRUE(r::ExecuteTAAPass(context));
+        ASSERT_TRUE(r::ExecuteTAAPass(context, view));
         End();
-        const auto color = Read();
+        // TAA は履歴 B へ書くので、そこから中央の画素を読む。
+        std::vector<float> pixels;
+        uint32_t pixelWidth = 0, pixelHeight = 0;
+        ASSERT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(view.taa.ColorB(), *m_resources, pixels, pixelWidth, pixelHeight));
+        const math::Vector4 color{pixels[(4 * 8 + 4) * 4], 0.0f, 0.0f, 0.0f};
         if (written) {
             EXPECT_LT(color.x, 0.01f);
         } else {
@@ -891,11 +914,12 @@ TEST_F(GraphicsQualityShaderTest, MovingCutoutVelocityPreservesTextureAndMateria
     handles.frameCB = m_frame;
     handles.advancedGraphicsCB = m_advanced;
     handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
-    handles.velocityShader = m_resources->Shaders().Load("Assets/Shaders/Motion/Velocity.hlsl");
+    auto& velocityRes = fbzz::renderer_test::AcquireEmptyOwner<r::VelocityResources>(*m_resources);
+    velocityRes.velocityShader = m_resources->Shaders().Load("Assets/Shaders/Motion/Velocity.hlsl");
     // 検出力の確認だけは旧シェーダーを注入し、本番アセットを書き換えない。
     if (const char* mutation = std::getenv("FBZZ_GRAPHICS_QUALITY_MUTATION");
         mutation && std::string_view(mutation) == "velocity-alpha")
-        m_resources->Lifetime().AcquireOwnedSystem<r::VelocityResources>().velocityAlphaShader = handles.velocityShader;
+        velocityRes.velocityAlphaShader = velocityRes.velocityShader;
     r::RenderSettings settings;
     r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, velocity, ~0u, handles}};
     r::RenderPassOutputs outputs;
@@ -904,7 +928,7 @@ TEST_F(GraphicsQualityShaderTest, MovingCutoutVelocityPreservesTextureAndMateria
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("Velocity", velocity);
     m_data.prevViewProjection = m_camera.GetGpuViewProjection();
-    ASSERT_TRUE(item.Geometry().vertexBuffer && item.Geometry().indexBuffer && alphaTexture && hdr && velocity && handles.velocityShader);
+    ASSERT_TRUE(item.Geometry().vertexBuffer && item.Geometry().indexBuffer && alphaTexture && hdr && velocity && velocityRes.velocityShader);
 
     for (bool instancing : {false, true}) for (uint32_t mode = 0; mode < 4; ++mode) {
         SCOPED_TRACE(::testing::Message() << "instancing=" << instancing << ", mode=" << mode);
@@ -943,6 +967,22 @@ TEST_F(GraphicsQualityShaderTest, MovingCutoutVelocityPreservesTextureAndMateria
     }
 }
 
+/// @brief MotionBlurPass を単体で 1 回実行する。ビュー専用の結果は view へ書かれる。
+/// @param[in,out] context 実行に使う入力。viewResources は view へ向け直される。
+/// @param[in,out] view モーションブラーの結果と拡張グラフィックス定数バッファを持つビュー資源。
+/// @param[in] readsVelocity 速度バッファを読むと申告するか。
+void RunMotionBlurOnce(r::RenderViewInputs& context, r::RenderViewResources& view, bool readsVelocity)
+{
+    context.viewResources = &view;
+    r::MotionBlurPass concretePass(readsVelocity);
+    r::IRenderPass& pass = concretePass;
+    r::PassBuilder builder;
+    pass.Setup(builder, context);
+    r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
+    r::RenderPassOutputs outputs;
+    pass.Execute(access, context, outputs);
+}
+
 /// @brief モーションブラーはラスタジッターを除き、カメラ移動を維持する。
 TEST_F(GraphicsQualityShaderTest, MotionBlurRemovesRasterJitterAndPreservesCameraMotion)
 {
@@ -954,7 +994,11 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurRemovesRasterJitterAndPreservesCamer
     r::RenderPassHandles handles;
     handles.frameCB = m_frame;
     handles.advancedGraphicsCB = m_advanced;
-    handles.motionBlurShader = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Motion/MotionBlur.cs.hlsl");
+    fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources).frameCB = m_frame;
+    auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
+    postProcessRes.motionBlurShader = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Motion/MotionBlur.cs.hlsl");
+    r::RenderViewResources view;
+    view.advancedGraphicsCB = m_advanced;
     // ジッター補正を除いた一時コピーで、静止画の回帰検出を確認できるようにする。
     if (const char* mutation = std::getenv("FBZZ_GRAPHICS_QUALITY_MUTATION");
         mutation && std::string_view(mutation) == "motion-jitter") {
@@ -971,9 +1015,9 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurRemovesRasterJitterAndPreservesCamer
         output << source;
         output.close();
         ASSERT_TRUE(output);
-        handles.motionBlurShader = m_resources->Shaders().Load(path.generic_string());
+        postProcessRes.motionBlurShader = m_resources->Shaders().Load(path.generic_string());
     }
-    handles.motionBlurResult = m_resources->RenderTargets().CreateComputeTexture(8,8);
+    view.motionBlurResult = m_resources->RenderTargets().CreateComputeTexture(8,8);
     r::RenderSettings settings;
     settings.motionBlur.enabled = true;
     r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
@@ -982,7 +1026,7 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurRemovesRasterJitterAndPreservesCamer
     m_data.motionBlurStrength = 1;
     m_data.motionBlurSamples = 32;
     m_data.screenWidth = m_data.screenHeight = 8;
-    ASSERT_TRUE(texture && copy && hdr && handles.motionBlurShader && handles.motionBlurResult);
+    ASSERT_TRUE(texture && copy && hdr && postProcessRes.motionBlurShader && view.motionBlurResult);
 
     for (auto projection : {r::ProjectionMode::Perspective, r::ProjectionMode::Orthographic})
     for (bool moving : {false, true}) for (float jitter : {-0.375f, 0.0f, 0.375f}) {
@@ -1003,9 +1047,9 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurRemovesRasterJitterAndPreservesCamer
         auto draw = Draw(copy);
         draw.textures[5] = texture;
         m_bundle.renderer->Submit(draw, *m_resources);
-        r::ExecuteMotionBlurPass(context);
+        RunMotionBlurOnce(context, view, false);
         m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
-        draw.textures[5] = handles.motionBlurResult;
+        draw.textures[5] = view.motionBlurResult;
         m_bundle.renderer->Submit(draw, *m_resources);
         End();
         if (moving) {
@@ -1025,8 +1069,12 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurIgnoresOldVelocityUntilTheCurrentVie
     r::RenderPassHandles handles;
     handles.frameCB = m_frame;
     handles.advancedGraphicsCB = m_advanced;
-    handles.motionBlurShader = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Motion/MotionBlur.cs.hlsl");
-    handles.motionBlurResult = m_resources->RenderTargets().CreateComputeTexture(8,8);
+    fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources).frameCB = m_frame;
+    fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources).motionBlurShader
+        = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Motion/MotionBlur.cs.hlsl");
+    r::RenderViewResources view;
+    view.advancedGraphicsCB = m_advanced;
+    view.motionBlurResult = m_resources->RenderTargets().CreateComputeTexture(8,8);
     r::RenderSettings settings;
     settings.motionBlur.enabled = true;
     r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
@@ -1047,9 +1095,9 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurIgnoresOldVelocityUntilTheCurrentVie
         auto draw = Draw(copy);
         draw.textures[5] = m_current;
         m_bundle.renderer->Submit(draw, *m_resources);
-        r::ExecuteMotionBlurPass(context);
+        RunMotionBlurOnce(context, view, true);
         m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
-        draw.textures[5] = handles.motionBlurResult;
+        draw.textures[5] = view.motionBlurResult;
         m_bundle.renderer->Submit(draw, *m_resources);
         End();
         const auto color = Read();
@@ -1418,10 +1466,11 @@ TEST_F(GraphicsQualityShaderTest, AutoExposureResumesAtCurrentBrightnessAfterSet
     r::RenderSettings settings;
     settings.autoExposure.speedUp = settings.autoExposure.speedDown = 0;
     r::RenderPassHandles handles;
-    handles.exposureHistogramCS = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Color/ExposureHistogram.cs.hlsl");
-    handles.exposureAverageCS = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Color/ExposureAverage.cs.hlsl");
-    handles.exposureCB = m_resources->Buffers().CreateConstant(sizeof(r::AutoExposureCB));
-    ASSERT_TRUE(handles.exposureHistogramCS && handles.exposureAverageCS && handles.exposureCB);
+    auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
+    postProcessRes.exposureHistogramCS = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Color/ExposureHistogram.cs.hlsl");
+    postProcessRes.exposureAverageCS = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Color/ExposureAverage.cs.hlsl");
+    postProcessRes.exposureCB = m_resources->Buffers().CreateConstant(sizeof(r::AutoExposureCB));
+    ASSERT_TRUE(postProcessRes.exposureHistogramCS && postProcessRes.exposureAverageCS && postProcessRes.exposureCB);
     for (bool overrideDisable : {false, true}) {
         auto& view = rendering.View(overrideDisable ? 93 : 92);
         for (uint32_t step = 0; step < 3; ++step) {
@@ -1431,20 +1480,23 @@ TEST_F(GraphicsQualityShaderTest, AutoExposureResumesAtCurrentBrightnessAfterSet
                 settings.graph.passOverrides.push_back({"AutoExposure", false});
             }
             ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
-            handles.exposureHistogram = view.exposureHistogram;
-            handles.exposureResult = view.exposureResult;
-            handles.exposureResetGeneration = view.exposureResetGeneration;
             r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
             context.width = context.height = 8;
+            context.viewResources = &view;
             context.resourceRegistry.BindTarget("HDR", view.hdr);
             Begin();
             m_bundle.renderer->SetRenderTarget(view.hdr, *m_resources);
             const float brightness = step == 0 ? 0.25f : 4.0f;
             m_bundle.renderer->Clear({brightness,brightness,brightness,1});
             if (settings.autoExposure.enabled && settings.IsPassEnabled("AutoExposure")) {
-                r::ExecuteAutoExposurePass(context);
+                r::AutoExposurePass concretePass;
+                r::IRenderPass& pass = concretePass;
+                r::PassBuilder builder;
+                pass.Setup(builder, context);
+                r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
+                r::RenderPassOutputs outputs;
+                pass.Execute(access, context, outputs);
             }
-            view.exposureResetGeneration = handles.exposureResetGeneration;
             const QualityConstants constants{6};
             m_resources->Update(m_quality, &constants, sizeof(constants));
             m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
@@ -1471,13 +1523,15 @@ TEST_F(GraphicsQualityShaderTest, BrdfBakeAndCustomBlendRemainValidAcrossManager
         }
         const auto target = resources.RenderTargets().Create(8,8,{1,r::Format::RGBA16F,false});
         r::RenderPassHandles handles;
-        handles.postprocCB = resources.Buffers().CreateConstant(sizeof(r::PostProcCB));
-        handles.postprocPSO = resources.Pipelines().Create({r::RasterizerMode::SOLID_NOCULL,r::BlendMode::OPAQUE_BLEND,r::DepthMode::DEPTH_OFF});
-        handles.iblBrdfBakeShader = resources.Shaders().Load("Assets/Shaders/PostProcess/AmbientOcclusion/BRDFIntegration.cs.hlsl");
-        handles.iblBrdfLut = resources.RenderTargets().CreateComputeTexture(512,512);
+        const auto postprocCB = resources.Buffers().CreateConstant(sizeof(r::PostProcCB));
+        const auto postprocPSO = resources.Pipelines().Create({r::RasterizerMode::SOLID_NOCULL,r::BlendMode::OPAQUE_BLEND,r::DepthMode::DEPTH_OFF});
+        resources.Lifetime().AcquireOwnedSystem<r::PostProcessResources>().postprocCB = postprocCB;
+        resources.Lifetime().AcquireOwnedSystem<r::CommonRenderResources>().postprocPSO = postprocPSO;
+        resources.Lifetime().AcquireOwnedSystem<r::SkyResources>().iblBrdfBakeShader = resources.Shaders().Load("Assets/Shaders/PostProcess/AmbientOcclusion/BRDFIntegration.cs.hlsl");
+        resources.Lifetime().AcquireOwnedSystem<r::SkyResources>().iblBrdfLut = resources.RenderTargets().CreateComputeTexture(512,512);
         const auto clearShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Bloom/BloomDownsample.cs.hlsl");
         const auto copy = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
-        ASSERT_TRUE(handles.iblBrdfBakeShader && handles.iblBrdfLut && copy);
+        ASSERT_TRUE(resources.Lifetime().AcquireOwnedSystem<r::SkyResources>().iblBrdfBakeShader && resources.Lifetime().AcquireOwnedSystem<r::SkyResources>().iblBrdfLut && copy);
         const uint8_t color[]{51, 102, 153, 255};
         const auto texture = resources.Textures().Create(color, 1, 1);
         auto scene = std::make_shared<r::RenderInputs>();
@@ -1497,20 +1551,23 @@ TEST_F(GraphicsQualityShaderTest, BrdfBakeAndCustomBlendRemainValidAcrossManager
         m_open = true;
         // 未記録のベイクは必ず黒として検出し、未初期化 GPU メモリの値へ依存しない。
         const r::PostProcCB clearConstants{};
-        resources.Update(handles.postprocCB, &clearConstants, sizeof(clearConstants));
+        resources.Update(postprocCB, &clearConstants, sizeof(clearConstants));
         r::ComputeCall clear;
         clear.shader = clearShader;
-        clear.constantBuffers[5] = handles.postprocCB;
-        clear.uavOutputs[0] = handles.iblBrdfLut;
+        clear.constantBuffers[5] = postprocCB;
+        clear.uavOutputs[0] = resources.Lifetime().AcquireOwnedSystem<r::SkyResources>().iblBrdfLut;
         clear.dispatchX = clear.dispatchY = 64;
         m_bundle.renderer->Dispatch(clear, resources);
-        r::ExecuteIBLBakeBrdfLutPass(context);
+        r::IBLBrdfBakePass bakePass;
+        auto bakeResources = context.Res();
+        r::RenderPassOutputs bakeOutputs;
+        bakePass.Execute(bakeResources, context, bakeOutputs);
         m_bundle.renderer->SetRenderTarget(target, resources);
         r::DrawCall draw;
         draw.shader = copy;
-        draw.pipelineState = handles.postprocPSO;
+        draw.pipelineState = postprocPSO;
         draw.vertexCount = 3;
-        draw.textures[5] = handles.iblBrdfLut;
+        draw.textures[5] = resources.Lifetime().AcquireOwnedSystem<r::SkyResources>().iblBrdfLut;
         m_bundle.renderer->Submit(draw, resources);
         m_bundle.renderer->SetRenderTarget({}, resources);
         m_bundle.renderer->EndFrame();
@@ -1537,7 +1594,7 @@ TEST_F(GraphicsQualityShaderTest, BrdfBakeAndCustomBlendRemainValidAcrossManager
         ASSERT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(target, resources, pixels, width, height));
         EXPECT_NEAR(pixels[(4*8+4)*4], 0.7f, 0.005f);
         resources.Release(target);
-        resources.Release(handles.iblBrdfLut);
+        resources.Release(resources.Lifetime().AcquireOwnedSystem<r::SkyResources>().iblBrdfLut);
     }
 }
 

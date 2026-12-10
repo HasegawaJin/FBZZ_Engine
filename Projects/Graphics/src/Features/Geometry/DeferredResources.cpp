@@ -1,11 +1,11 @@
 /// @file    DeferredResources.cpp
-/// @brief   DeferredResources の作成・解放と、描画パスへのハンドルの受け渡し。
+/// @brief   DeferredResources の作成・解放。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Features/Geometry/DeferredResources.hpp>
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
+#include <Graphics/Frame/Visibility/InstanceBatch.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <Graphics/RHI/State/RenderState.hpp>
@@ -14,7 +14,7 @@ namespace fbzz::renderer {
 void DeferredResources::CreateResources(ResourceManager& resources)
 {
     // Deferred 描画に使うシェーダーと、直接ライトマップ用の資源を作る。描画システムの初期化時に 1 回呼ばれる。
-    gbufferShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
+    gbufferShader = resources.Shaders().Load(GBUFFER_SHADER_PATH);
     // 束ねた不透明メッシュ用の変種。@see Docs/design/gpu-instancing.md
     gbufferInstancedShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBufferInstanced.hlsl");
     // スキンドを GBuffer へ入れる経路のフォールバック。@see Docs/design/pipeline-boundary.md
@@ -37,15 +37,6 @@ void DeferredResources::ReleaseResources(ResourceManager& /*resources*/)
     directLightmapShader = {};
     directLightmapTileConstants.Reset();
     directLightmapTwoSided.Reset();
-}
-
-void DeferredResources::Bind(RenderPassHandles& handles) const
-{
-    // 描画パスが使う共有のハンドル表へ、Deferred 用のシェーダーを渡す。
-    handles.gbufferShader = gbufferShader;
-    handles.gbufferInstancedShader = gbufferInstancedShader;
-    handles.gbufferSkinnedShader = gbufferSkinnedShader;
-    handles.deferredLightingShader = deferredLightingShader;
 }
 
 } // namespace fbzz::renderer

@@ -202,10 +202,9 @@ void EnsureViewBuffers(RenderViewResources& view, renderer::ResourceManager& res
 void CreateBloomChains(RenderViewResources& view, renderer::ResourceManager& resources, uint32_t curW, uint32_t curH)
 {
     for (uint32_t i = 0; i < kBloomMipCount; ++i) {
-        // 2, 4, 8, 16, 32
-        const uint32_t div = 2u << i;
-        const uint32_t mw = (std::max)(1u, curW / div);
-        const uint32_t mh = (std::max)(1u, curH / div);
+        // 段 i の大きさは 1/2, 1/4, 1/8, 1/16, 1/32 (最小 1)。式は Bloom パスと共有する。
+        const uint32_t mw = BloomMipExtent(curW, i);
+        const uint32_t mh = BloomMipExtent(curH, i);
         view.bloomChain[i]   = resources.RenderTargets().CreateComputeTexture(mw, mh);
         view.bloomUpChain[i] = resources.RenderTargets().CreateComputeTexture(mw, mh);
     }

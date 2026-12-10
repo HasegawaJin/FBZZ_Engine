@@ -5,7 +5,6 @@
 #include <Graphics/Features/Geometry/VelocityResources.hpp>
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 
 namespace fbzz::renderer {
 void VelocityResources::CreateResources(ResourceManager& resources)
@@ -26,14 +25,6 @@ void VelocityResources::ReleaseResources(ResourceManager& resources)
     velocitySkinnedShader = {};
     velocityAlphaShader = {};
     ReleaseHandle(resources, velocityMaterialCB);
-}
-
-void VelocityResources::Bind(RenderPassHandles& handles) const
-{
-    // 描画パスが使う共有のハンドル表へ、速度用のシェーダーを渡す。
-    handles.velocityShader = velocityShader;
-    handles.velocityInstancedShader = velocityInstancedShader;
-    handles.velocitySkinnedShader = velocitySkinnedShader;
 }
 
 } // namespace fbzz::renderer

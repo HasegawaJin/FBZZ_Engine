@@ -23,6 +23,8 @@
 #include "../RenderExtractionPhases.hpp"
 #include <Graphics/Frame/RenderData/EffectRenderInputs.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
 #include <algorithm>
 #include <utility>
 
@@ -164,7 +166,7 @@ bool PrepareGpuParticleInput(GameObject& owner, ParticleEmitter& emitter, float 
     const MeshRenderer* meshRenderer = nullptr;
     if (input.drawCount > 0) {
         sortCapacity = renderer::GetGpuParticleSortCapacity(input.settings.sortMode,
-            input.settings.maxParticles, context.handles);
+            input.settings.maxParticles, renderer::ReadPart<renderer::ParticleResources>(context));
         input.constants = BuildParticleRenderConstants(emitter, context.resources, input.settings.maxParticles,
             context.width, context.height, sortCapacity != 0);
         if (input.settings.meshParticle) {
@@ -211,9 +213,9 @@ bool PrepareCpuParticleInput(ParticleEmitter& emitter, const Transform& transfor
 void CollectParticleInputs(const RenderViewInputs& context, renderer::RenderPassOutputs& out, renderer::EffectRenderInputs& output)
 {
     auto& resources = context.resources;
-    auto& handles = context.handles;
+    const auto& particles = renderer::ReadPart<renderer::ParticleResources>(context);
     auto& cache = BeginParticleMaterialPass(context.scene, resources);
-    if (!handles.particleShader.IsValid() || !handles.particleIB.IsValid()) {
+    if (!particles.particleShader.IsValid() || !particles.particleIB.IsValid()) {
         return;
     }
     const float deltaTime = context.deltaTime;

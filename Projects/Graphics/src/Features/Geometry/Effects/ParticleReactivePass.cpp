@@ -8,7 +8,8 @@
 #include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ParticleBlackboardKeys.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::renderer {
@@ -23,8 +24,8 @@ void ReplayParticleReactiveDraws(const RenderViewInputs& context,
     if (!particle_draw::HasCurrentParticleDraws(context)) {
         return;
     }
-    const auto& handles = context.handles;
-    const auto instanceShader = context.resources.Lifetime().AcquireOwnedSystem<ParticleResources>().particleCpuInstanceReactiveShader;
+    const auto& particles = ReadPart<ParticleResources>(context);
+    const auto instanceShader = particles.particleCpuInstanceReactiveShader;
     const auto sceneDepth = context.resources.RenderTargets().GetDepthTexture(context.Res().Target(resname::DECAL_DEPTH));
     // マスクの描画命令に、速度のテクスチャと深度を足して提出する小さな関数 (ラムダ)。
     const auto submitMask = [&](DrawCall draw, const ParticleViewDraws::Bindings& bindings) {
@@ -40,16 +41,16 @@ void ReplayParticleReactiveDraws(const RenderViewInputs& context,
         if (!shader.IsValid()) {
             continue;
         }
-        submitMask(particle_draw::MakeParticleBillboardDraw(record, handles, shader, handles.particlePSO), record.bindings);
+        submitMask(particle_draw::MakeParticleBillboardDraw(record, context, shader, particles.particlePSO), record.bindings);
     }
-    if (!gpuShader.IsValid() || !handles.particleGpuPSO.IsValid()) {
+    if (!gpuShader.IsValid() || !particles.particleGpuPSO.IsValid()) {
         return;
     }
     for (const auto& record : draws.gpu) {
         if (!record.particleBuffer.IsValid() || record.drawCount <= 0) {
             continue;
         }
-        submitMask(particle_draw::MakeGpuParticleBillboardDraw(record, handles, gpuShader, handles.particleGpuPSO), record.bindings);
+        submitMask(particle_draw::MakeGpuParticleBillboardDraw(record, context, gpuShader, particles.particleGpuPSO), record.bindings);
     }
 }
 
@@ -61,14 +62,13 @@ void ExecuteParticleReactivePass(const RenderViewInputs& ctx)
     // マスク用のレンダーターゲットを用意し、クリアしてから、描画記録を描き直す。作れたらブラックボードの PARTICLE_REACTIVE_VALID を true にして、TAA に使ってよいと知らせる。
     auto& renderer = ctx.commands;
     auto& resources = ctx.resources;
-    auto& h = ctx.handles;
     bool& reactiveValid = ctx.Res().Blackboard(bbkey::PARTICLE_REACTIVE_VALID);
     reactiveValid = false;
-    if (h.particleReactiveRT == nullptr || !h.particleIB.IsValid()) {
+    auto& particles = resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
+    if (!ctx.viewResources || !particles.particleIB.IsValid()) {
         return;
     }
 
-    auto& particles = resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
     auto& cpuShader = particles.particleReactiveShader;
     auto& gpuShader = particles.particleReactiveGpuShader;
     // CPU 粒子用と GPU 粒子用のマスクシェーダーを、無ければ読み込む。
@@ -81,7 +81,7 @@ void ExecuteParticleReactivePass(const RenderViewInputs& ctx)
     if (!cpuShader.IsValid()) {
         return;
     }
-    renderer::SizedRenderTarget& reactiveRT = *h.particleReactiveRT;
+    renderer::SizedRenderTarget& reactiveRT = ctx.viewResources->particleReactiveRT;
     (void)reactiveRT.Ensure(resources, ctx.width, ctx.height, 1);
     if (!reactiveRT.IsValid()) {
         return;

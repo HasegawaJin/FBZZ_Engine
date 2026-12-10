@@ -15,6 +15,8 @@
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Constants/SelectionConstantsCB.hpp>
 #include <Graphics/Features/Geometry/ObjectMaskPass.hpp>
+#include <Graphics/Features/Geometry/OutlineMaskResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <algorithm>
@@ -38,9 +40,10 @@ void DrawObjectMask(const renderer::RenderObject& object, const RenderViewInputs
         return;
     }
     auto& h = ctx.handles;
+    const auto& outline = ReadPart<OutlineMaskResources>(ctx);
     const auto& input = SceneInput(ctx);
     // スキンドか通常かでシェーダーを選ぶ。シェーダーが無ければ描けない。
-    const auto shader = object.skinned ? h.objectMaskSkinnedShader : h.objectMaskShader;
+    const auto shader = object.skinned ? outline.objectMaskSkinnedShader : outline.objectMaskShader;
     if (!shader.IsValid()) {
         return;
     }
@@ -66,11 +69,11 @@ void DrawObjectMask(const renderer::RenderObject& object, const RenderViewInputs
         dc.indexBuffer = item.Geometry().indexBuffer;
         dc.indexCount = item.Geometry().indexCount;
         dc.vertexCount = item.Geometry().vertexCount;
-        dc.shader = object.skinned && (item.Geometry().preparedSkinning || item.Geometry().deformedVertexBuffer.IsValid()) ? h.objectMaskShader : shader;
+        dc.shader = object.skinned && (item.Geometry().preparedSkinning || item.Geometry().deformedVertexBuffer.IsValid()) ? outline.objectMaskShader : shader;
         // マスク用の PSO と、カメラ・マスクの定数を設定する。シーンの深度 (HDR の深度) も渡す。visibleOnly の物は、手前の物に隠れた部分を描かないための深度テストに使う。
-        dc.pipelineState = h.selectionMaskPSO;
+        dc.pipelineState = outline.selectionMaskPso;
         dc.constantBuffers[cb::CAMERA] = h.frameCB;
-        dc.constantBuffers[cb::MATERIAL] = h.objectMaskCB;
+        dc.constantBuffers[cb::MATERIAL] = outline.objectMaskCB;
         dc.textures[srv::DEPTH] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
         // 頂点シェーダーでスキニングするときは、骨のパレットが物体ごとに違うので、バッチにまとめず、溜まった分を出してから 1 つずつ描く。それ以外はバッチ処理器へ追加する。
         if (object.skinned && !item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid()) {
@@ -100,7 +103,7 @@ void ObjectMaskPass::Execute(PassResources&, const RenderViewInputs& ctx, Render
 
     auto& r = ctx.commands;
     auto& resources = ctx.resources;
-    auto& h = ctx.handles;
+    const auto& outline = ReadPart<OutlineMaskResources>(ctx);
 
     // 描き込み先をマスクのテクスチャにして、全体を 0 で消去する。
     r.SetRenderTarget(ctx.Res().Target(resname::OBJECT_MASK), resources);
@@ -115,15 +118,15 @@ void ObjectMaskPass::Execute(PassResources&, const RenderViewInputs& ctx, Render
         ObjectMaskCB maskData{};
         maskData.payload = group.payload;
         maskData.flags = { group.visibleOnly ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f };
-        resources.Update(h.objectMaskCB, &maskData, sizeof(maskData));
+        resources.Update(outline.objectMaskCB, &maskData, sizeof(maskData));
 
         // 束ねる範囲は申告 1 件ぶん。b2 (objectMaskCB) は申告ごとに書き換わるハンドル
         // 共有の CB なので、跨いで束ねると先に積んだシルエットまで後の色で描かれる。
         // スコープを抜けるときにデストラクタが吐き出す。
         /// @see Docs/design/gpu-instancing.md
-        InstanceBatcher batcher(ctx, out, h.objectMaskShader,
+        InstanceBatcher batcher(ctx, out, outline.objectMaskShader,
                                 ctx.settings.geometry.gpuInstancing
-                                    ? h.objectMaskInstancedShader
+                                    ? outline.objectMaskInstancedShader
                                     : renderer::ResourceHandle<renderer::ShaderTag>{},
                                 false);
         for (uint32_t index : group.objectIndices) {

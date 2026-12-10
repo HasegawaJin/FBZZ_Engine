@@ -35,7 +35,7 @@ void RayReflectionPass::Setup(PassBuilder& builder, const RenderViewInputs& cont
         builder.Read(resname::RAY_REFLECTION_LIGHT_PROBE0, Purpose::SHADER_READ);
         builder.Read(resname::RAY_REFLECTION_LIGHT_PROBE1, Purpose::SHADER_READ);
         for (size_t slot = 0; slot < 2; ++slot) {
-            if (context.handles.lightProbeVisibility[slot].IsValid()) {
+            if (context.lightProbeVisibility[slot].IsValid()) {
                 builder.Read(IndexedResourceName(resname::RAY_REFLECTION_PROBE_VISIBILITY_PREFIX, slot), Purpose::SHADER_READ);
             }
         }

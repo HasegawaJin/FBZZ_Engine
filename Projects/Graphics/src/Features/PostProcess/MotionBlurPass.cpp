@@ -8,7 +8,9 @@
 /// @note 2. 深度 + prevViewProjection の再投影 — カメラの動きだけ。1 が無い画素の穴埋め
 /// @note 判定はシェーダー側で行う (velocity.b が書き込み済みフラグ)。
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Features/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
@@ -21,7 +23,7 @@ namespace {
 constexpr uint32_t MOTION_BLUR_TILE_SIZE = 16;
 } // namespace
 
-void ExecuteMotionBlurPass(const RenderViewInputs& ctx)
+void MotionBlurPass::Run(PassResources& res, const Inputs& in, RenderPassOutputs&)
 {
     // モーションブラー (動きのぼかし) パスの本体。
     // 画面にどう効くか: カメラや物体が速く動いたとき、動いた向きに画像が流れるようにぼやけて、動きがなめらかで速く見える。
@@ -29,15 +31,15 @@ void ExecuteMotionBlurPass(const RenderViewInputs& ctx)
     // 書くもの: motionBlurResult (UAV u5)。あとの合成処理がこれを読む。
     // 呼ばれる時期: HDR の描画が終わったあと、トーンマップ (明るさを画面向けに整える処理) より前。
     // UAV は GPU から書き込めるテクスチャ、SRV は読み取り専用のテクスチャ。
-    // 別名。r: GPU 命令の記録先、resources: GPU 資源の管理、h: 共有ハンドル表、mb: モーションブラーの設定。
-    auto& r       = ctx.commands;
-    auto& resources = ctx.resources;
-    auto& h       = ctx.handles;
-    const auto& mb = ctx.settings.motionBlur;
+    // 別名。r: GPU 命令の記録先、resources: GPU 資源の管理、post: ポストプロセスの資源、view: ビュー専用の結果テクスチャ。
+    // 設定の有効・無効は、このパスをグラフへ載せるかどうかで決まる (登録する側が見る)。
+    auto& r       = in.core.Commands();
+    auto& resources = in.core.Resources();
+    const auto& post = in.postProcessResources;
+    const auto& view = in.view;
 
-    // 設定で無効、またはシェーダー・結果の書き込み先が無いときは何もしない。
-    if (!mb.enabled ||
-        !h.motionBlurShader.IsValid() || !h.motionBlurResult.IsValid()) {
+    // シェーダー・結果の書き込み先が無いときは何もしない。
+    if (!post.motionBlurShader.IsValid() || !view.motionBlurResult.IsValid()) {
         return;
     }
 
@@ -48,33 +50,33 @@ void ExecuteMotionBlurPass(const RenderViewInputs& ctx)
     //      McGuire et al., "A Reconstruction Filter for Plausible Motion Blur", I3D 2012
     // Compute Shader 呼び出しの設定。b は定数バッファ、t は読み取りテクスチャ、u は書き込みテクスチャの番号 (スロット)。
     renderer::ComputeCall mbDC;
-    mbDC.shader             = h.motionBlurShader;
+    mbDC.shader             = post.motionBlurShader;
     // b0: CameraConstants (invViewProjection)
-    mbDC.constantBuffers[cb::CAMERA] = h.frameCB;
+    mbDC.constantBuffers[cb::CAMERA] = in.common.frameCB;
     // b8: motionBlurStrength, motionBlurSamples, prevViewProjection
-    mbDC.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
+    mbDC.constantBuffers[cb::ADVANCED_GRAPHICS] = view.advancedGraphicsCB;
     // t5: 現フレーム HDR カラー
-    mbDC.srvInputs[srv::POST_COLOR]       = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0);
+    mbDC.srvInputs[srv::POST_COLOR]       = resources.RenderTargets().GetColorTexture(res.Target(resname::HDR), 0);
     // t7: シーン深度からワールド位置を復元して再投影する。Terrain を含む完全な
     // 不透明深度（hdrRT）を読む。GBuffer depth には地形が無く、地形ピクセルの速度が誤って
     // 算出されてモーションブラーが破綻するため、Deferred でも hdrRT を使う。
-    mbDC.srvInputs[srv::DEPTH]       = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
+    mbDC.srvInputs[srv::DEPTH]       = resources.RenderTargets().GetDepthTexture(res.Target(resname::HDR));
     // t26: モーションベクター。VelocityPass が動かなかったフレームは無効ハンドルのままで、
     // シェーダーは B=0 を読んで深度再投影へフォールバックする。
-    if (ctx.Res().Blackboard(bbkey::VELOCITY_WRITTEN) && ctx.Res().Target(resname::VELOCITY).IsValid()) {
-        mbDC.srvInputs[srv::VELOCITY]  = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::VELOCITY), 0);
+    if (res.Blackboard(bbkey::VELOCITY_WRITTEN) && res.Target(resname::VELOCITY).IsValid()) {
+        mbDC.srvInputs[srv::VELOCITY]  = resources.RenderTargets().GetColorTexture(res.Target(resname::VELOCITY), 0);
     }
     // u5: UAV_MOTION_BLUR
     // 結果の書き込み先。dispatch の数は、画面全体を 16x16 のタイルで覆う切り上げ割り算 (n + 15) / 16 で求める。
-    mbDC.uavOutputs[uav::MOTION_BLUR]      = h.motionBlurResult;
-    mbDC.dispatchX          = (ctx.width  + MOTION_BLUR_TILE_SIZE - 1) / MOTION_BLUR_TILE_SIZE;
-    mbDC.dispatchY          = (ctx.height + MOTION_BLUR_TILE_SIZE - 1) / MOTION_BLUR_TILE_SIZE;
+    mbDC.uavOutputs[uav::MOTION_BLUR]      = view.motionBlurResult;
+    mbDC.dispatchX          = (in.layout.width  + MOTION_BLUR_TILE_SIZE - 1) / MOTION_BLUR_TILE_SIZE;
+    mbDC.dispatchY          = (in.layout.height + MOTION_BLUR_TILE_SIZE - 1) / MOTION_BLUR_TILE_SIZE;
     mbDC.dispatchZ          = 1;
     // Compute Shader を実行する。
     r.Dispatch(mbDC, resources);
 }
 
-void MotionBlurPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
+void MotionBlurPass::Setup(PassBuilder& builder) const
 {
     // レンダーグラフへの申告。結果テクスチャへ書き、HDR は読み書き両方 (ブラーを重ねた結果を戻すため)。
     builder.Write(resname::MOTION_BLUR_RESULT).ReadWrite(resname::HDR).ReadBlackboardIfWritten(bbkey::VELOCITY_WRITTEN);
@@ -85,10 +87,6 @@ void MotionBlurPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
     }
 }
 
-void MotionBlurPass::Execute(PassResources&, const RenderViewInputs& context, RenderPassOutputs&)
-{
-    // レンダーグラフから呼ばれる実行本体。
-    ExecuteMotionBlurPass(context);
-}
+FBZZ_DEFINE_PASS_WITH(MotionBlurPass, FBZZ_GRAPHICS_API);
 
 } // namespace fbzz::renderer

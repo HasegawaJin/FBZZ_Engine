@@ -4,7 +4,11 @@
 /// @date    2026-11-27
 #pragma once
 
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
+#include <Graphics/Features/PostProcess/PostProcessResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/RHI/Resources/Format.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Graphics/RHI/State/RenderState.hpp>
@@ -40,22 +44,26 @@ namespace fbzz::renderer {
 /// @brief 既に束縛した捕捉先へ、このカメラから見える空を描く。
 inline void DrawCaptureSky(const RenderViewInputs& context, const PerFrameCB& frame)
 {
-    const auto& handles = context.handles;
+    const auto& sky = ReadPart<SkyResources>(context);
     auto& resources = context.resources;
     auto& renderer = context.commands;
+    // 球メッシュが無ければ描けない (呼び出し側は HasSkydome で確かめている)。
+    if (!sky.skydomeMesh) {
+        return;
+    }
 
-    resources.Update(handles.skyCaptureFrameCB, &frame, sizeof(frame));
+    resources.Update(sky.skyCaptureFrameCB, &frame, sizeof(frame));
 
     DrawCall draw{};
-    draw.vertexBuffer = handles.skyVB;
-    draw.indexBuffer = handles.skyIB;
-    draw.indexCount = handles.skyIndexCount;
-    draw.shader = handles.skyShader;
-    draw.pipelineState = handles.skyPSO;
-    draw.constantBuffers[cb::CAMERA] = handles.skyCaptureFrameCB;
-    draw.constantBuffers[cb::LIGHT] = handles.lightCB;
-    draw.constantBuffers[cb::POSTPROC] = handles.postprocCB;
-    draw.constantBuffers[cb::ATMOSPHERE] = handles.atmosphereCB;
+    draw.vertexBuffer = sky.skydomeMesh->vertexBuffer;
+    draw.indexBuffer = sky.skydomeMesh->indexBuffer;
+    draw.indexCount = sky.skydomeMesh->indexCount;
+    draw.shader = sky.skydomeShader;
+    draw.pipelineState = sky.skydomePSO;
+    draw.constantBuffers[cb::CAMERA] = sky.skyCaptureFrameCB;
+    draw.constantBuffers[cb::LIGHT] = ReadPart<CommonRenderResources>(context).lightCB;
+    draw.constantBuffers[cb::POSTPROC] = ReadPart<PostProcessResources>(context).postprocCB;
+    draw.constantBuffers[cb::ATMOSPHERE] = sky.atmCB;
     renderer.Submit(draw, resources);
 }
 

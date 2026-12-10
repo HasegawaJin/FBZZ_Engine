@@ -12,6 +12,8 @@
 #include <Graphics/Frame/View/RenderPassNames.hpp>
 #include <bit>
 #include <limits>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 
 namespace fbzz::renderer {
 namespace {
@@ -215,8 +217,8 @@ void AppendEnvironmentKey(std::vector<uint32_t>& key, RenderViewInputs& context,
     const bool rasterEnvironmentUsed = !reflection.environment.IsValid()
         && !reflection.constantEnvironmentKnown;
     const bool iblBound = resources.Get(context.handles.advancedGraphicsCB)
-        && resources.Get(context.handles.iblIrradiance) && resources.Get(context.handles.iblPrefilter)
-        && resources.Get(context.handles.iblBrdfLut);
+        && resources.Get(context.iblIrradiance) && resources.Get(context.iblPrefilter)
+        && resources.Get(ReadPart<SkyResources>(context).iblBrdfLut);
     if (rasterEnvironmentUsed && iblBound && !view.advancedGraphicsSnapshotValid) {
         knownContent = false;
     }
@@ -225,9 +227,9 @@ void AppendEnvironmentKey(std::vector<uint32_t>& key, RenderViewInputs& context,
     key.push_back(rasterEnvironmentUsed ? 1u : 0u);
     key.push_back(iblUsed ? 1u : 0u);
     if (iblUsed) {
-        AppendTexture(key, context.handles.iblIrradiance, resources, knownContent, &context.iblIrradiancePublication);
-        AppendTexture(key, context.handles.iblPrefilter, resources, knownContent, &context.iblPrefilterPublication);
-        AppendTexture(key, context.handles.iblBrdfLut, resources, knownContent);
+        AppendTexture(key, context.iblIrradiance, resources, knownContent, &context.iblIrradiancePublication);
+        AppendTexture(key, context.iblPrefilter, resources, knownContent, &context.iblPrefilterPublication);
+        AppendTexture(key, ReadPart<SkyResources>(context).iblBrdfLut, resources, knownContent);
         for (float value : {view.advancedGraphicsSnapshot.iblIntensity, view.advancedGraphicsSnapshot.iblDiffuseScale,
             view.advancedGraphicsSnapshot.iblSpecularScale}) {
             AppendFloat(key, value);
@@ -261,10 +263,10 @@ void AppendDiffuseIndirectKey(std::vector<uint32_t>& key, RenderViewInputs& cont
         return;
     }
     if (!view.advancedGraphicsSnapshotValid || !resources.Get(context.handles.advancedGraphicsCB)
-        || !resources.Get(context.handles.iblIrradiance)) {
+        || !resources.Get(context.iblIrradiance)) {
         knownContent = false;
     }
-    AppendTexture(key, context.handles.iblIrradiance, resources, knownContent, &context.iblIrradiancePublication);
+    AppendTexture(key, context.iblIrradiance, resources, knownContent, &context.iblIrradiancePublication);
     AppendFloat(key, view.advancedGraphicsSnapshot.iblIntensity);
     AppendFloat(key, view.advancedGraphicsSnapshot.iblDiffuseScale);
     for (uint32_t slot = 0; slot < 2; ++slot) {
@@ -274,10 +276,10 @@ void AppendDiffuseIndirectKey(std::vector<uint32_t>& key, RenderViewInputs& cont
         if (!active) {
             continue;
         }
-        if (!resources.Get(context.handles.lightProbeSH[slot])) {
+        if (!resources.Get(context.lightProbeSH[slot])) {
             knownContent = false;
         }
-        AppendTexture(key, context.handles.lightProbeSH[slot], resources, knownContent);
+        AppendTexture(key, context.lightProbeSH[slot], resources, knownContent);
         for (float value : {probe.boxMin.x, probe.boxMin.y, probe.boxMin.z, probe.intensity,
             probe.invSize.x, probe.invSize.y, probe.invSize.z, probe.fade, probe.normalBias}) {
             AppendFloat(key, value);

@@ -4,6 +4,8 @@
 /// @date    2026-09-21
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/Geometry/Effects/MeshTrailRenderPass.hpp>
+#include <Graphics/Features/Geometry/Effects/TrailResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -29,16 +31,17 @@ void MeshTrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, R
     // メッシュの残像を 1 つずつ HDR バッファーへ描くパス。
     auto& resources = ctx.resources;
     const auto& handles = ctx.handles;
+    const auto& trailResources = ReadPart<TrailResources>(ctx);
     if (!ctx.renderInputs) {
         return;
     }
 
     // 残像の頂点形式と片面・両面のどちらにも対応できるよう、共有資源を先に確認する。
-    const bool shadersReady = handles.meshTrailShader.IsValid() && handles.skinnedMeshTrailShader.IsValid();
+    const bool shadersReady = trailResources.meshTrailShader.IsValid() && trailResources.skinnedMeshTrailShader.IsValid();
     if (!shadersReady) {
         return;
     }
-    const bool pipelineStatesReady = handles.meshTrailPSO.IsValid() && handles.meshTrailDoubleSidedPSO.IsValid();
+    const bool pipelineStatesReady = trailResources.meshTrailPSO.IsValid() && trailResources.meshTrailDoubleSidedPSO.IsValid();
     if (!pipelineStatesReady) {
         return;
     }
@@ -71,9 +74,9 @@ void MeshTrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, R
         if (input.shader.IsValid()) {
             call.shader = input.shader;
         } else {
-            call.shader = input.skinned ? handles.skinnedMeshTrailShader : handles.meshTrailShader;
+            call.shader = input.skinned ? trailResources.skinnedMeshTrailShader : trailResources.meshTrailShader;
         }
-        call.pipelineState = input.doubleSided ? handles.meshTrailDoubleSidedPSO : handles.meshTrailPSO;
+        call.pipelineState = input.doubleSided ? trailResources.meshTrailDoubleSidedPSO : trailResources.meshTrailPSO;
         call.layer = RenderLayer::TRANSPARENT_LAYER;
         call.constantBuffers[cb::CAMERA] = handles.frameCB;
         call.constantBuffers[cb::OBJECT] = handles.objectCB;

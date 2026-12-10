@@ -126,14 +126,16 @@ protected:
         view.invPrevViewProjection = cameraFrame.invViewProjection;
         renderer::RenderPassHandles handles;
         handles.frameCB = m_frameCB;
-        handles.postprocCB = m_postCB;
         handles.advancedGraphicsCB = view.advancedGraphicsCB;
-        handles.taaShader = m_taaShader;
-        handles.taaPSO = m_state;
-        handles.taaHistoryA = view.taa.ColorA();
-        handles.taaHistoryB = view.taa.ColorB();
+        // TAA が読む資源は、持ち主 (共通・ポスト) とビューの履歴 (view.taa) に分かれている。
+        m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB = m_frameCB;
+        auto& postProcessRes = m_resources->Lifetime().AcquireOwnedSystem<renderer::PostProcessResources>();
+        postProcessRes.postprocCB = m_postCB;
+        postProcessRes.taaShader = m_taaShader;
+        postProcessRes.taaPSO = m_state;
         renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
         context.experimentalFeaturesEnabled = true;
+        context.viewResources = &view;
         context.frameStamp = frameStamp;
         context.width = context.height = 3;
         context.externalReflectionPlanned = reflectionActive;
@@ -176,7 +178,7 @@ protected:
             {"LDR", Usage::Read}, {"HDR", Usage::Read}, {"Velocity", Usage::Read}};
         renderer::PassResources passResources(context.resourceRegistry, accesses, "TAA", context.outsideGraphBlackboard.get());
         context.passResources = &passResources;
-        renderer::ExecuteTAAPass(context);
+        renderer::ExecuteTAAPass(context, view);
         context.passResources = nullptr;
         view.taa.valid = true;
         device.SetRenderTarget({}, resources);
@@ -231,8 +233,8 @@ protected:
         ASSERT_TRUE(view.advancedGraphicsCB);
         renderer::Camera camera;
         renderer::RenderPassHandles handles;
-        handles.iblIrradiance = handles.iblPrefilter = m_current;
         renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, camera, settings, {}, ~0u, handles}};
+        context.iblIrradiance = context.iblPrefilter = m_current;
         renderer::AdvancedViewInput input;
         input.dynamicIblReady = dynamic;
         input.dynamicIblMipCount = 1;

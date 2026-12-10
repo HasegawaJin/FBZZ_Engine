@@ -19,6 +19,8 @@
 #include <cstdint>
 #include <span>
 #include <vector>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 
 namespace fbzz::renderer::shadow_detail {
 
@@ -255,16 +257,16 @@ void EmitShadowCasters(const RenderViewInputs& ctx, RenderPassOutputs& out, cons
 {
     // 集めた影 caster を、1 つの影のビュー (カスケード 1 枚、またはライトの 1 面) へ描く命令にして提出する関数。影の描画パスの中で、ビューごとに呼ばれる。
     // 定数バッファー b1 (物体ごとの値) は 1 本を使い回すので、更新と提出を交互に行う。
-    auto& h = ctx.handles;
     // この影ビューの視錐台。インスタンス描画で、見えない物体を除くのに使う。
     const auto gpuFrustum = math::Frustum::FromViewProjection(view.viewProjection);
     auto& masked=MaskedShadows(ctx.resources);
     // インスタンス描画のまとめ役 (InstanceBatcher) を 2 つ作る。1 つは切り抜き材質用、もう 1 つは通常の材質用。
     // 同じメッシュと材質の描画を束ね、1 回の命令で複数個を描けるようにする。GPU インスタンシングの設定が無効なら、インスタンス用シェーダーは渡さない。
     InstanceBatcher maskedBatch(ctx, out, masked.shaders[0],ctx.settings.geometry.gpuInstancing ? masked.shaders[1] : ResourceHandle<ShaderTag>{},true,&gpuFrustum);
-    InstanceBatcher batcher(ctx, out, h.shadowShader,
+    const auto& shadow = ReadPart<ShadowResources>(ctx);
+    InstanceBatcher batcher(ctx, out, shadow.shadowShader,
                             ctx.settings.geometry.gpuInstancing
-                                ? h.shadowInstancedShader
+                                ? shadow.shadowInstancedShader
                                 : renderer::ResourceHandle<renderer::ShaderTag>{},
                             true, &gpuFrustum);
     // メッシュシェーダー描画 (メッシュレット) で、クラスターを間引くための視点情報も渡す。

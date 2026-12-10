@@ -5,6 +5,7 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include "SkinningComputeInternal.hpp"
 #include <Graphics/Features/Geometry/Animation/SkinningComputePass.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
@@ -127,7 +128,7 @@ struct SkinningPassPools final : IGpuResourceOwner {
     }
 };
 
-void DispatchOne(const RenderSkinningInput& input, const RenderViewInputs& ctx, RenderPassOutputs& out)
+void DispatchOne(const RenderSkinningInput& input, const SkinningComputePass::Inputs& in, RenderPassOutputs& out)
 {
     // 要求 1 件を、バッチ化せずに単独で Dispatch (コンピュートシェーダーの実行) する。
     // まとめて処理できない要求 (パレットが無い・頂点が多すぎるなど) や、バッチの Dispatch が失敗したときの代替として使う。
@@ -135,11 +136,11 @@ void DispatchOne(const RenderSkinningInput& input, const RenderViewInputs& ctx, 
     // 骨行列が CPU 側にある場合は、プールから GPU バッファを借りて行列を書き込む。GPU 上のパレットを使う場合は何もしない。
     auto palette = input.bonePalette;
     if (input.boneCount && !input.gpuBonePalette) {
-        palette = ctx.resources.Lifetime().AcquireOwnedSystem<SkinningPassPools>().palettePool.Acquire(ctx.resources, input.boneCount, sizeof(math::Matrix4));
+        palette = in.core.Resources().Lifetime().AcquireOwnedSystem<SkinningPassPools>().palettePool.Acquire(in.core.Resources(), input.boneCount, sizeof(math::Matrix4));
         if (!palette.IsValid()) {
             return;
         }
-        ctx.resources.Update(palette, ctx.skinningMatrices.data() + input.boneOffset,
+        in.core.Resources().Update(palette, in.passInputs.skinningMatrices.data() + input.boneOffset,
             input.boneCount * sizeof(math::Matrix4));
         if (trace) {
             ++trace->bonePaletteUploadCalls;
@@ -150,11 +151,11 @@ void DispatchOne(const RenderSkinningInput& input, const RenderViewInputs& ctx, 
     }
     // シェーダーの定数バッファへ頂点数とパレット先頭位置を書く。16 バイト (uint 4 つ) に揃えるのは定数バッファの最小単位に合わせるため。
     const uint32_t constants[4] = {input.vertexCount, input.gpuBonePalette ? input.boneOffset : 0u, 0, 0};
-    ctx.resources.Update(ctx.handles.skinningCB, constants, sizeof(constants));
+    in.core.Resources().Update(in.skinning.skinningCB, constants, sizeof(constants));
     // コンピュート呼び出しの内容を組み立てる。入力頂点と骨パレットは SRV (読み取り専用)、出力頂点は UAV (書き込み可能) として渡す。
     ComputeCall call;
-    call.shader = ctx.handles.skinningComputeCS;
-    call.constantBuffers[cb::SKIN_COMPUTE] = ctx.handles.skinningCB;
+    call.shader = in.skinning.skinningComputeCS;
+    call.constantBuffers[cb::SKIN_COMPUTE] = in.skinning.skinningCB;
     call.srvBuffers[srv::SKIN_SRC_VERTICES] = input.sourceVertices;
     call.srvBuffers[srv::SKIN_BONES] = palette;
     call.uavVertexBuffer = input.outputVertices;
@@ -164,7 +165,7 @@ void DispatchOne(const RenderSkinningInput& input, const RenderViewInputs& ctx, 
         ++trace->backendDispatchAttempts;
     }
     // コマンドリストへ Dispatch を積む。成功したときだけ統計を増やす。
-    if (ctx.commands.TryDispatch(call, ctx.resources)) {
+    if (in.core.Commands().TryDispatch(call, in.core.Resources())) {
         if (trace) {
             ++trace->backendDispatchSuccesses;
             trace->backendDispatchedVertexCount += input.vertexCount;
@@ -203,21 +204,21 @@ struct SkinningBatchShaderOwner final : IGpuResourceOwner {
 };
 } // namespace
 
-ResourceHandle<ShaderTag> ResolveSkinningBatchShader(const RenderViewInputs& ctx)
+ResourceHandle<ShaderTag> ResolveSkinningBatchShader(const IRendererInfo& info, ResourceManager& resources)
 {
     // バッチ用シェーダーのハンドルを返す。bindless が使えない GPU や、シェーダーが未ロードのときは空のハンドルを返す。
     // 空のときは呼び出し側が単独 Dispatch に切り替える。
-    if (!ctx.info.GetCapabilities().bindless) {
+    if (!info.GetCapabilities().bindless) {
         return {};
     }
-    const auto shader = ctx.resources.Lifetime().AcquireOwnedSystem<SkinningBatchShaderOwner>().shader;
-    return ctx.resources.Get(shader) ? shader : ResourceHandle<ShaderTag>{};
+    const auto shader = resources.Lifetime().AcquireOwnedSystem<SkinningBatchShaderOwner>().shader;
+    return resources.Get(shader) ? shader : ResourceHandle<ShaderTag>{};
 }
 
 namespace {
 /// @brief 標準経路でバッチ Dispatch するときの共通の入力。
 struct ControlBatch {
-    const RenderViewInputs& ctx;  ///< 描画の入力。
+    const SkinningComputePass::Inputs& in;  ///< パスが読む部品 (記録の窓口・要求の列・スキニング用の資源)。
     RenderPassOutputs& out;  ///< 統計の出力先。
     ResourceHandle<ShaderTag> shader;  ///< バッチ用シェーダー。空なら単独 Dispatch だけを使う。
     ResourceHandle<StructuredBufferTag> palette;  ///< このフレームの骨パレット。
@@ -225,18 +226,18 @@ struct ControlBatch {
 using ControlGroup = std::vector<const RenderSkinningInput*>;
 
 /// @brief このフレームの骨行列を、まとめて 1 つの GPU バッファへ転送する。バッチでは全要求が同じパレットを共有し、要求ごとの先頭位置 (boneOffset) で区別する。
-ResourceHandle<StructuredBufferTag> UploadControlPalette(const RenderViewInputs& ctx, RenderPassOutputs& out, ResourceHandle<ShaderTag> shader)
+ResourceHandle<StructuredBufferTag> UploadControlPalette(const SkinningComputePass::Inputs& in, RenderPassOutputs& out, ResourceHandle<ShaderTag> shader)
 {
-    if (!shader.IsValid() || ctx.skinningMatrices.empty()) {
+    if (!shader.IsValid() || in.passInputs.skinningMatrices.empty()) {
         return {};
     }
     auto* trace = s_skinningWorkTrace;
-    const auto palette = ctx.resources.Lifetime().AcquireOwnedSystem<SkinningPassPools>().palettePool.Acquire(ctx.resources, ctx.skinningMatrices.size(), sizeof(math::Matrix4));
+    const auto palette = in.core.Resources().Lifetime().AcquireOwnedSystem<SkinningPassPools>().palettePool.Acquire(in.core.Resources(), in.passInputs.skinningMatrices.size(), sizeof(math::Matrix4));
     if (!palette.IsValid()) {
         return palette;
     }
-    const uint64_t bytes = ctx.skinningMatrices.size() * sizeof(math::Matrix4);
-    ctx.resources.Update(palette, ctx.skinningMatrices.data(), bytes);
+    const uint64_t bytes = in.passInputs.skinningMatrices.size() * sizeof(math::Matrix4);
+    in.core.Resources().Update(palette, in.passInputs.skinningMatrices.data(), bytes);
     if (trace) {
         ++trace->bonePaletteUploadCalls;
         trace->bonePaletteUploadBytes += bytes;
@@ -249,14 +250,14 @@ ResourceHandle<StructuredBufferTag> UploadControlPalette(const RenderViewInputs&
 /// @brief 不正な要求は飛ばし、バッチにできない要求は単独で Dispatch し、できるものは組へ入れる。
 void GroupControlRequests(const ControlBatch& batch, std::map<SkinningGroupKey, ControlGroup>& groups)
 {
-    auto& ctx = batch.ctx;
-    for (const auto& input : ctx.skinningRequests) {
-        if (!ValidRequest(input, ctx.resources, ctx.skinningMatrices)) {
+    auto& in = batch.in;
+    for (const auto& input : in.passInputs.skinningRequests) {
+        if (!ValidRequest(input, in.core.Resources(), in.passInputs.skinningMatrices)) {
             continue;
         }
         const auto inputPalette = input.gpuBonePalette ? input.bonePalette : batch.palette;
         if (NeedsSingleDispatch(input, batch.shader, inputPalette)) {
-            DispatchOne(input, ctx, batch.out);
+            DispatchOne(input, in, batch.out);
             continue;
         }
         groups[MakeSkinningGroupKey(input, inputPalette)].push_back(&input);
@@ -266,7 +267,7 @@ void GroupControlRequests(const ControlBatch& batch, std::map<SkinningGroupKey, 
 /// @brief 組の [start, start + count) 件を 1 回の Dispatch で処理する。失敗したら、組の中の要求を 1 件ずつ単独で処理し直す。
 void DispatchControlGroup(const ControlBatch& batch, const ControlGroup& group, size_t start, size_t count)
 {
-    auto& ctx = batch.ctx;
+    auto& in = batch.in;
     auto& out = batch.out;
     auto* trace = s_skinningWorkTrace;
     // 行データ (パレットの先頭位置・出力 UAV の番号・骨数) を要求ごとに作る。シェーダーはグループの Y 番号で自分の行を選ぶ。
@@ -274,25 +275,25 @@ void DispatchControlGroup(const ControlBatch& batch, const ControlGroup& group, 
     rows.reserve(count);
     ComputeCall call;
     call.shader = batch.shader;
-    call.constantBuffers[cb::SKIN_COMPUTE] = ctx.handles.skinningCB;
+    call.constantBuffers[cb::SKIN_COMPUTE] = in.skinning.skinningCB;
     call.srvBuffers[srv::SKIN_SRC_VERTICES] = group[start]->sourceVertices;
     call.srvBuffers[srv::SKIN_BONES] = group[start]->gpuBonePalette ? group[start]->bonePalette : batch.palette;
     for (size_t i = start; i < start + count; ++i) {
         const auto& input = *group[i];
-        rows.push_back({input.boneOffset, ctx.resources.Get(input.outputVertices)->GetBindlessUavIndex(), input.boneCount, 0});
+        rows.push_back({input.boneOffset, in.core.Resources().Get(input.outputVertices)->GetBindlessUavIndex(), input.boneCount, 0});
         call.indirectWriteVertexBuffers.push_back(input.outputVertices);
     }
     // 行バッファを借りる。借りる前後で作成回数を比べ、増えていなければ使い回せたとして計測に残す。
     const uint64_t rowCreatesBefore=trace?trace->backendRowPoolCreateAttempts:0;
-    call.srvBuffers[srv::SKIN_ROWS] = ctx.resources.Lifetime().AcquireOwnedSystem<SkinningPassPools>().rowPool.Acquire(ctx.resources, rows.size(), sizeof(SkinningRow));
+    call.srvBuffers[srv::SKIN_ROWS] = in.core.Resources().Lifetime().AcquireOwnedSystem<SkinningPassPools>().rowPool.Acquire(in.core.Resources(), rows.size(), sizeof(SkinningRow));
     if(trace && call.srvBuffers[srv::SKIN_ROWS].IsValid() && trace->backendRowPoolCreateAttempts==rowCreatesBefore) {
         ++trace->backendRowPoolReuses;
     }
     bool dispatched = false;
     if (call.srvBuffers[srv::SKIN_ROWS].IsValid()) {
-        ctx.resources.Update(call.srvBuffers[srv::SKIN_ROWS], rows.data(), rows.size() * sizeof(SkinningRow));
+        in.core.Resources().Update(call.srvBuffers[srv::SKIN_ROWS], rows.data(), rows.size() * sizeof(SkinningRow));
         const uint32_t constants[4] = {group[start]->vertexCount, static_cast<uint32_t>(count), 0, 0};
-        ctx.resources.Update(ctx.handles.skinningCB, constants, sizeof(constants));
+        in.core.Resources().Update(in.skinning.skinningCB, constants, sizeof(constants));
         // X は頂点を 64 個ずつ、Y は要求の件数。
         call.dispatchX = (group[start]->vertexCount - 1u) / 64u + 1u;
         call.dispatchY = static_cast<uint32_t>(count);
@@ -300,12 +301,12 @@ void DispatchControlGroup(const ControlBatch& batch, const ControlGroup& group, 
         if (trace) {
             ++trace->backendDispatchAttempts;
         }
-        dispatched = ctx.commands.TryDispatch(call, ctx.resources);
+        dispatched = in.core.Commands().TryDispatch(call, in.core.Resources());
     }
     // バッチが失敗したら、組の中の要求を 1 件ずつ単独で処理し直す。
     if (!dispatched) {
         for (size_t i = start; i < start + count; ++i) {
-            DispatchOne(*group[i], ctx, out);
+            DispatchOne(*group[i], in, out);
         }
         return;
     }
@@ -320,7 +321,7 @@ void DispatchControlGroup(const ControlBatch& batch, const ControlGroup& group, 
 }
 } // namespace
 
-static void ExecuteSkinningRequestsControl(const RenderViewInputs& ctx, RenderPassOutputs& out)
+static void ExecuteSkinningRequestsControl(const SkinningComputePass::Inputs& in, RenderPassOutputs& out)
 {
     // スキニング要求を、同じ形のものごとにまとめて Dispatch する標準の経路。フレームの描画準備中に 1 回だけ実行する。
     // 経路は 2 つあり、これは描画スレッド上で直接コマンドを積む方。もう一方は ExecuteSkinningRequests の所有経路。
@@ -330,15 +331,15 @@ static void ExecuteSkinningRequestsControl(const RenderViewInputs& ctx, RenderPa
     }
     out.skinningExecuted = true;
     // 必要なシェーダーと定数バッファが用意できていなければ何もしない (描画側が従来の頂点シェーダーのスキニングへ落ちる)。
-    if (!ctx.resources.Get(ctx.handles.skinningComputeCS) || !ctx.resources.Get(ctx.handles.skinningCB)
-        || ctx.skinningRequests.empty()) {
+    if (!in.core.Resources().Get(in.skinning.skinningComputeCS) || !in.core.Resources().Get(in.skinning.skinningCB)
+        || in.passInputs.skinningRequests.empty()) {
         return;
     }
-    const auto shader = ResolveSkinningBatchShader(ctx);
-    const ControlBatch batch{ctx, out, shader, UploadControlPalette(ctx, out, shader)};
+    const auto shader = ResolveSkinningBatchShader(in.core.Info(), in.core.Resources());
+    const ControlBatch batch{in, out, shader, UploadControlPalette(in, out, shader)};
     std::map<SkinningGroupKey, ControlGroup> groups;
     // コンピュートの連続実行を開始する。区間の終わりにまとめて UAV バリア (書き込み完了を待つ印) を入れ、1 回ごとに待たないようにする。
-    ctx.commands.BeginComputeBatch();
+    in.core.Commands().BeginComputeBatch();
     GroupControlRequests(batch, groups);
     for (const auto& [key, group] : groups) {
         // D3D12 は Dispatch の Y 方向のグループ数が 65535 までなので、組を 65535 件ずつに分ける。分けても各要求の出力は別々のまま保たれる。
@@ -348,23 +349,23 @@ static void ExecuteSkinningRequestsControl(const RenderViewInputs& ctx, RenderPa
         }
     }
     // 連続実行を終了し、最後の UAV バリアを入れる。
-    ctx.commands.EndComputeBatch();
+    in.core.Commands().EndComputeBatch();
 }
 
-void ExecuteSkinningRequests(const RenderViewInputs& ctx, RenderPassOutputs& out)
+static void RunSkinningRequests(const SkinningComputePass::Inputs& in, RenderPassOutputs& out)
 {
-    // スキニング要求を実行する入口。環境変数で選ばれた経路 (所有経路か標準経路) を切り替える。
-    // フレームの描画準備中に 1 回呼ばれ、結果の統計は ctx へ足される。
+    // スキニング要求を実行する本体。環境変数で選ばれた経路 (所有経路か標準経路) を切り替える。
+    // フレームの描画準備中に 1 回呼ばれ、結果の統計は out へ足される。
     const bool owned = skinning_batch_detail::Enabled();
     // 比較実験のために環境変数が指定された場合だけ、経路の確認ログを 1 回出す。指定が無い通常実行では何も追加しない。
     if (!owned && std::getenv("FBZZ_OWNED_SKINNING_BATCH")) {
         static std::atomic<bool> logged{false};
         if (!logged.exchange(true, std::memory_order_relaxed)) {
-            FBZZ_LOG_INFO("OwnedSkinningBatch path=control selected=0 work=0 resourceFrame=%llu", static_cast<unsigned long long>(ctx.resources.Lifetime().FrameStamp()));
+            FBZZ_LOG_INFO("OwnedSkinningBatch path=control selected=0 work=0 resourceFrame=%llu", static_cast<unsigned long long>(in.core.Resources().Lifetime().FrameStamp()));
         }
     }
     if (!owned) {
-        ExecuteSkinningRequestsControl(ctx, out);
+        ExecuteSkinningRequestsControl(in, out);
         return;
     }
     if (out.skinningExecuted) {
@@ -374,30 +375,30 @@ void ExecuteSkinningRequests(const RenderViewInputs& ctx, RenderPassOutputs& out
     // 受領票を初期化し、どの ResourceManager・世代・フレームで実行するかを記録する。
     out.skinningBatchReceipt = {};
     out.skinningBatchReceipt.ownedPath = true;
-    out.skinningBatchReceipt.resourceInstance = ctx.resources.GetInstanceId();
-    out.skinningBatchReceipt.resourceEpoch = ctx.resources.Lifetime().CurrentEpoch();
-    out.skinningBatchReceipt.resourceFrame = ctx.resources.Lifetime().FrameStamp();
-    if (!ctx.resources.Get(ctx.handles.skinningComputeCS) || !ctx.resources.Get(ctx.handles.skinningCB) || ctx.skinningRequests.empty()) {
+    out.skinningBatchReceipt.resourceInstance = in.core.Resources().GetInstanceId();
+    out.skinningBatchReceipt.resourceEpoch = in.core.Resources().Lifetime().CurrentEpoch();
+    out.skinningBatchReceipt.resourceFrame = in.core.Resources().Lifetime().FrameStamp();
+    if (!in.core.Resources().Get(in.skinning.skinningComputeCS) || !in.core.Resources().Get(in.skinning.skinningCB) || in.passInputs.skinningRequests.empty()) {
         return;
     }
     // 入力と結果は shared_ptr の持ち主が保持し、同期的に終わるまで生かす。GPU 資源やホストへの参照は持たない。
     auto work = std::make_shared<OwnedSkinningWork>();
-    work->requests = ctx.skinningRequests;
-    work->matrices = ctx.skinningMatrices;
-    work->computeShader = ctx.handles.skinningComputeCS;
-    work->constants = ctx.handles.skinningCB;
+    work->requests = in.passInputs.skinningRequests;
+    work->matrices = in.passInputs.skinningMatrices;
+    work->computeShader = in.skinning.skinningComputeCS;
+    work->constants = in.skinning.skinningCB;
     work->receipt = out.skinningBatchReceipt;
     work->traceEnabled = s_skinningWorkTrace != nullptr;
     // アセットパスの解決などのコールバックは呼び出し元のスレッドで済ませ、作業側には解決済みのハンドルだけを渡す。
-    work->batchShader = ResolveSkinningBatchShader(ctx);
-    if (work->receipt.resourceInstance != ctx.resources.GetInstanceId() || !work->receipt.resourceEpoch.IsCurrent(ctx.resources)) {
+    work->batchShader = ResolveSkinningBatchShader(in.core.Info(), in.core.Resources());
+    if (work->receipt.resourceInstance != in.core.Resources().GetInstanceId() || !work->receipt.resourceEpoch.IsCurrent(in.core.Resources())) {
         return;
     }
-    work->cache = AcquireOwnedSkinningCache(ctx.commands, ctx.resourceOps, ctx.resources);
-    auto& facade = ctx.commands;
-    auto& resources = ctx.resources;
+    work->cache = AcquireOwnedSkinningCache(in.core.Commands(), in.core.ResourceOps(), in.core.Resources());
+    auto& facade = in.core.Commands();
+    auto& resources = in.core.Resources();
     // ホストと窓口は、この同期的な作業の間だけ借りる。文脈・要素・行列の span・計測ポインターは取り込まない。
-    ctx.resourceOps.ExecuteResourceOperation([work, &facade, &resources] { RunOwnedSkinningWork(*work, facade, resources); });
+    in.core.ResourceOps().ExecuteResourceOperation([work, &facade, &resources] { RunOwnedSkinningWork(*work, facade, resources); });
     out.skinningBatchReceipt = std::move(work->receipt);
     out.statsSkinningDispatchCount += work->dispatches;
     out.statsSkinningVertexCount += work->vertices;
@@ -408,11 +409,24 @@ void ExecuteSkinningRequests(const RenderViewInputs& ctx, RenderPassOutputs& out
     }
 }
 
-void SkinningComputePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteSkinningRequests(const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
-    // 描画パスの入口。スキニング要求を実行するだけで、実作業は ExecuteSkinningRequests にある。
-    ExecuteSkinningRequests(ctx, out);
+    // グラフの外 (フレームの描画準備中) からスキニング要求を実行する入口。パスと同じ部品を ctx から取り出して実行する。
+    // 結果の統計は out へ足される。
+    const ViewCore core{ctx};
+    pass_part_detail::NoSnapshot none;
+    const auto in = MakeParts<SkinningComputePass::Inputs>(ctx, core, none);
+    RunSkinningRequests(in, out);
 }
+
+void SkinningComputePass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)
+{
+    // 描画パスの入口。スキニング要求を実行するだけで、実作業は RunSkinningRequests にある。
+    RunSkinningRequests(in, out);
+}
+
+FBZZ_DEFINE_PASS_WITH(SkinningComputePass, FBZZ_GRAPHICS_API);
+
 void ReleaseSkinningRequestCaches(ResourceManager& resources)
 {
     // スキニング関連のキャッシュを全部返す。リセット時や終了時に呼ばれ、再生・標準経路・所有経路の 3 つを順に片付ける。

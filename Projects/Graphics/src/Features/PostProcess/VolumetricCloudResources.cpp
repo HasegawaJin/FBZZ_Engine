@@ -5,7 +5,6 @@
 #include <Graphics/Features/PostProcess/VolumetricCloudResources.hpp>
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/RHI/State/RenderState.hpp>
 #include "CloudNoiseBake.hpp"
@@ -48,19 +47,6 @@ void VolumetricCloudResources::ReleaseResources(ResourceManager& resources)
     cloudUpscaleShader = {};
     ReleaseHandle(resources, cloudShapeTex, cloudDetailTex, volumetricCloudCB, volumetricCloudPSO);
     ReleaseHandle(resources, volumetricCloudPremultipliedPSO);
-}
-
-void VolumetricCloudResources::Bind(RenderPassHandles& handles) const
-{
-    // この資源のハンドルを、描画パス共通のハンドル置き場 (RenderPassHandles) へ写す。
-    // 各パスはそこからハンドルを読むので、パスがこのクラスを直接知らなくて済む。RenderResources.cpp のハンドル準備から呼ばれる。
-    handles.volumetricCloudShader = volumetricCloudShader;
-    handles.cloudUpscaleShader = cloudUpscaleShader;
-    handles.cloudShapeTex = cloudShapeTex;
-    handles.cloudDetailTex = cloudDetailTex;
-    handles.volumetricCloudCB = volumetricCloudCB;
-    handles.volumetricCloudPSO = volumetricCloudPSO;
-    handles.volumetricCloudPremultipliedPSO = volumetricCloudPremultipliedPSO;
 }
 
 } // namespace fbzz::renderer

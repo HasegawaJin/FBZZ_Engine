@@ -13,7 +13,6 @@
 namespace fbzz::renderer {
 
 class ResourceManager;
-struct RenderPassHandles;
 
 /// @brief 空 (スカイドーム・太陽と月・大気) と、空連動 IBL・BRDF 積分 LUT が使う資源。
 /// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
@@ -35,15 +34,19 @@ struct SkyResources final : IGpuResourceOwner {
     /// @note 記録に成功した LUT だけを焼き済みとして扱う。
     ResourceHandle<TextureTag> bakedBrdfTarget{}; ///< 記録に成功した BRDF LUT。成功した LUT だけを焼き済みとして扱う。
 
+    /// @return スカイドームを描くシェーダーと球メッシュ (頂点・インデックス) がそろっているか。
+    [[nodiscard]] bool HasSkydome() const
+    {
+        return skydomeShader.IsValid() && skydomeMesh && skydomeMesh->vertexBuffer.IsValid()
+            && skydomeMesh->indexBuffer.IsValid();
+    }
+
     /// @brief この持ち主が必要とする GPU 資源を作る。
     /// @param[in,out] resources 資源の作成先。
     FBZZ_GRAPHICS_API void CreateResources(ResourceManager& resources) override;
     /// @brief この持ち主が持つ GPU 資源とハンドルをすべて返し、空に戻す。何度呼んでも安全。
     /// @param[in,out] resources 資源の返却先。
     FBZZ_GRAPHICS_API void ReleaseResources(ResourceManager& resources) override;
-    /// @brief 描画パスへ渡す非所有ハンドルを書く。
-    /// @param[in,out] handles このビューの描画パスのハンドル。この持ち主が持つ分だけを書く。
-    FBZZ_GRAPHICS_API void Bind(RenderPassHandles& handles) const;
 };
 
 } // namespace fbzz::renderer

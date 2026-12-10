@@ -378,8 +378,8 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
             ASSERT_TRUE(rendering.PrepareView(gameView, device, gameOutput, settings));
             rendering.BindPassHandles(sceneView, sceneHandles);
             rendering.BindPassHandles(gameView, handles);
-            sceneHandles.iblIrradiance = sceneHandles.iblPrefilter = probeTexture;
-            handles.iblIrradiance = handles.iblPrefilter = probeTexture;
+            sceneContext.iblIrradiance = sceneContext.iblPrefilter = probeTexture;
+            context.iblIrradiance = context.iblPrefilter = probeTexture;
             input.reflectionProbeSelected = (frame & 1u) != 0;
             const float bakedIntensity = frame >= 2 ? 1.0f : 0.0f;
             uint32_t preparedProbeViews = 0;

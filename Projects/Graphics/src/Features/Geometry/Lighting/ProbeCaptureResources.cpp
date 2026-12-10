@@ -1,11 +1,10 @@
 /// @file    ProbeCaptureResources.cpp
-/// @brief   ProbeCaptureResources の作成・解放と、描画パスへのハンドルの受け渡し。
+/// @brief   ProbeCaptureResources の作成・解放。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Features/Geometry/Lighting/ProbeCaptureResources.hpp>
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Constants/ShadowConstantsCB.hpp>
 #include <Graphics/Frame/Constants/PunctualShadowConstantsCB.hpp>
@@ -43,21 +42,6 @@ void ProbeCaptureResources::ReleaseResources(ResourceManager& resources)
     lightProbeDilateCS = {};
     ReleaseHandle(resources, lightProbeDilateCB);
     lightProbeFacingShader = {};
-}
-
-void ProbeCaptureResources::Bind(RenderPassHandles& handles) const
-{
-    // 描画パスが使うハンドルの置き場へ、ここで持っているシェーダーと定数バッファーを渡す。
-    handles.reflectionProbeCaptureShadowCB = reflectionProbeCaptureShadowCB;
-    handles.reflectionProbeCapturePunctualCB = reflectionProbeCapturePunctualCB;
-    handles.surfaceCaptureAdvancedCB = surfaceCaptureAdvancedCB;
-    handles.lightProbeProjectCS = lightProbeProjectCS;
-    handles.lightProbeProjectCB = lightProbeProjectCB;
-    handles.lightProbeCaptureFrameCB = lightProbeCaptureFrameCB;
-    handles.lightProbeCaptureAdvancedCB = lightProbeCaptureAdvancedCB;
-    handles.lightProbeDilateCS = lightProbeDilateCS;
-    handles.lightProbeDilateCB = lightProbeDilateCB;
-    handles.lightProbeFacingShader = lightProbeFacingShader;
 }
 
 } // namespace fbzz::renderer

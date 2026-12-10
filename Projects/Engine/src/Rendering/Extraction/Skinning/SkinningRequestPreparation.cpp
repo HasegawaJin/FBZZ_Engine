@@ -205,13 +205,14 @@ void ExecuteSkinningComputePass(RenderViewInputs& ctx, renderer::RenderPassOutpu
         CaptureAnimationGpuWork(device.GpuProfGetSnapshot());
     }
     // 準備が読み書きする参照を、文脈から切り出して束ねる。以降の準備はこの束を受け取る。
-    skinning_preparation_detail::SkinningPreparationInputs inputs{ctx.scene, device, ctx.resources, ctx.handles,
+    skinning_preparation_detail::SkinningPreparationInputs inputs{ctx.scene, device, ctx.resources,
+        ctx.resources.Lifetime().AcquireOwnedSystem<renderer::SkinningComputeResources>(),
         ctx.skinningRequests, ctx.skinningMatrices, out.skinningExecuted, out.skinningBatchReceipt,
         out.statsSkinningDemandMode, out.statsSkinningDemandRequired, out.statsSkinningDemandCandidates,
         out.statsSkinningDemandPrepared, out.statsSkinningDemandSkipped, out.statsSkinningPaletteUploads,
         out.statsSkinningPaletteUploadBytes, ctx.frameCount, ctx, out};
     auto& resources = inputs.resources;
-    auto& h         = inputs.handles;
+    const auto& skinning = inputs.skinning;
     renderer::buffer_state_detail::BufferStateReadScope bufferReads(resources, inputs.renderer);
     auto* gpuDemand = skinning_demand_detail::FindGpuOutputDemand(inputs.legacyContext);
 
@@ -219,9 +220,9 @@ void ExecuteSkinningComputePass(RenderViewInputs& ctx, renderer::RenderPassOutpu
     inputs.statsDemandMode = renderer::GpuSkinningDemandEnabled() ? 1 : 0;
     inputs.requests.clear();
     inputs.matrices.clear();
-    const bool packed = renderer::ResolveSkinningBatchShader(inputs.legacyContext).IsValid();
+    const bool packed = renderer::ResolveSkinningBatchShader(inputs.legacyContext.info, resources).IsValid();
     inputs.executed = false;
-    const bool skinningProgramReady = resources.Get(h.skinningComputeCS) && resources.Get(h.skinningCB);
+    const bool skinningProgramReady = resources.Get(skinning.skinningComputeCS) && resources.Get(skinning.skinningCB);
     const bool replayAvailable = packed && skinningProgramReady && inputs.renderer.GetCapabilities().bindless;
     skinning_preparation_detail::PrepareBoneBakeAnimators(inputs, replayAvailable);
     if (!skinningProgramReady) {

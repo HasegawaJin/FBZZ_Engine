@@ -57,6 +57,18 @@ static_assert(sizeof(TaaCycleCB) == 16);
 /// @note 増やすほど広がるが、画面全体がぼんやりする方向へ倒れる。
 inline constexpr uint32_t kBloomMipCount = 5;
 
+/// @brief Bloom のミップ連鎖の、指定した段の一辺 (幅または高さ) を返す。
+/// @param[in] fullSize ビューの内部解像度の幅または高さ [px]。
+/// @param[in] mipIndex 連鎖の段 (0 が半解像度)。kBloomMipCount 未満。
+/// @return fullSize を 2, 4, 8, ... で割った値。最小は 1。
+/// @note 連鎖の作成 (RenderResources) と Bloom パスの定数が同じ式を使う。大きさを持たない値なので、ハンドルの束ねに複写しない。
+[[nodiscard]] constexpr uint32_t BloomMipExtent(uint32_t fullSize, uint32_t mipIndex)
+{
+    const uint32_t divisor = 2u << mipIndex;
+    const uint32_t extent = fullSize / divisor;
+    return extent > 1u ? extent : 1u;
+}
+
 /// @note 既存の PostProcCB フィールドへ float で格納する。反射元の生成と最終合成には別の値を割り当てる。
 enum class ReflectionResolveStage : uint32_t { LEGACY = 0, FINAL = 1, SOURCE = 2 };
 

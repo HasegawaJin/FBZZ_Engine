@@ -14,6 +14,9 @@
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Features/Geometry/Effects/DecalDepthCopyPass.hpp>
 #include <Graphics/Features/Geometry/Effects/DecalPass.hpp>
+#include <Graphics/Features/Geometry/Effects/DecalResources.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
@@ -44,6 +47,7 @@ void SubmitDecalMaskItems(const RenderViewInputs& ctx, const RenderInputs& input
                           ResourceHandle<TextureTag> depthTex)
 {
     auto& h = ctx.handles;
+    const auto& decal = ReadPart<DecalResources>(ctx);
     for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
         const auto& item = input.items[i];
         if (!item.Geometry().vertexBuffer.IsValid() || !item.Geometry().indexBuffer.IsValid() || (object.skinned && !item.slotVisible)) {
@@ -54,15 +58,15 @@ void SubmitDecalMaskItems(const RenderViewInputs& ctx, const RenderInputs& input
         dc.indexBuffer = item.Geometry().indexBuffer;
         dc.indexCount = item.Geometry().indexCount;
         // スキンメッシュ用のマスクシェーダーと静的メッシュ用を使い分ける。深度テクスチャを読み、隠れる画素は描かない。
-        dc.shader = object.skinned ? h.decalMaskSkinnedShader : h.decalMaskShader;
-        dc.pipelineState = h.decalMaskPSO;
+        dc.shader = object.skinned ? decal.decalMaskSkinnedShader : decal.decalMaskShader;
+        dc.pipelineState = decal.decalMaskPso;
         dc.constantBuffers[cb::CAMERA] = h.frameCB;
         dc.constantBuffers[cb::OBJECT] = h.objectCB;
         if (object.skinned) {
             dc.constantBuffers[cb::SKINNING] = object.skinningPalette;
             BindGpuBonePalette(dc, object);
         }
-        dc.constantBuffers[cb::DECAL] = h.decalReceiverCB;
+        dc.constantBuffers[cb::DECAL] = decal.decalReceiverCB;
         dc.textures[srv::DEPTH] = depthTex;
         ctx.commands.Submit(dc, ctx.resources);
     }
@@ -75,10 +79,12 @@ bool RenderDecalReceiverLayers(const RenderViewInputs& ctx, uint32_t markMask)
     auto& r         = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
+    const auto& decal = ReadPart<DecalResources>(ctx);
+    const auto& view = ReadPart<RenderViewResources>(ctx);
 
     // マスク用の描画先・シェーダー・PSO (描画設定の一式)・定数バッファーがそろっていなければ描けないので false。
-    if (!h.decalMaskRT.IsValid() || !h.decalMaskShader.IsValid() ||
-        !h.decalMaskPSO.IsValid() || !h.decalReceiverCB.IsValid()) {
+    if (!view.decalMask.IsValid() || !decal.decalMaskShader.IsValid() ||
+        !decal.decalMaskPso.IsValid() || !decal.decalReceiverCB.IsValid()) {
         return false;
     }
 
@@ -89,7 +95,7 @@ bool RenderDecalReceiverLayers(const RenderViewInputs& ctx, uint32_t markMask)
     }
 
     // 描画先をマスクのテクスチャに切り替え、0 でクリアする (レイヤー無し)。
-    r.SetRenderTarget(h.decalMaskRT, resources);
+    r.SetRenderTarget(view.decalMask, resources);
     r.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
 
     const auto& input = SceneInput(ctx);
@@ -109,7 +115,7 @@ bool RenderDecalReceiverLayers(const RenderViewInputs& ctx, uint32_t markMask)
         const bool staticSiblingMarked = object.skinned && ContainsLayer(markMask, 9)
             && IsStaticSiblingMarked(ctx, input, object);
         const bool markSkinned = object.skinned && !staticSiblingMarked &&
-            h.decalMaskSkinnedShader.IsValid() && ContainsLayer(markMask, object.layer);
+            decal.decalMaskSkinnedShader.IsValid() && ContainsLayer(markMask, object.layer);
         if (!markStatic && !markSkinned) {
             continue;
         }
@@ -120,7 +126,7 @@ bool RenderDecalReceiverLayers(const RenderViewInputs& ctx, uint32_t markMask)
         DecalReceiverCB layerData{};
         const int receiverLayer = markStatic ? 9 : static_cast<int>(object.layer);
         layerData.layerEncoded = static_cast<float>((receiverLayer & 31) + 1);
-        resources.Update(h.decalReceiverCB, &layerData, sizeof(layerData));
+        resources.Update(decal.decalReceiverCB, &layerData, sizeof(layerData));
         SubmitDecalMaskItems(ctx, input, object, depthTex);
     }
     return true;
@@ -132,9 +138,11 @@ void ExecuteDecalPass(const RenderViewInputs& ctx, RenderPassOutputs& out) {
     auto& r = ctx.commands;
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
+    const auto& decal = ReadPart<DecalResources>(ctx);
+    const auto& view = ReadPart<RenderViewResources>(ctx);
     r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
     // 必要な資源がそろっていなければ戻る。
-    if (!ctx.renderInputs || !h.decalShader.IsValid() || !h.decalPSO.IsValid() || !h.decalCB.IsValid() || !h.decalMaterialCB.IsValid()) {
+    if (!ctx.renderInputs || !decal.decalShader.IsValid() || !decal.decalPSO.IsValid() || !decal.decalCB.IsValid() || !decal.decalMaterialCB.IsValid()) {
         return;
     }
     const auto depthTex = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::DECAL_DEPTH));
@@ -177,20 +185,20 @@ void ExecuteDecalPass(const RenderViewInputs& ctx, RenderPassOutputs& out) {
         const bool filtered = receiverBufferReady && projection.receiverLayerMask != ~0u;
         // 受けるレイヤーを絞るデカールなら、シェーダーにマスクを使わせるフラグを立てる。
         projection.flags = filtered ? kDecalFlagReceiverFilter : 0u;
-        resources.Update(h.decalCB, &projection, sizeof(projection));
+        resources.Update(decal.decalCB, &projection, sizeof(projection));
         // デカールが持つ描画命令 (シェーダー・材質のバインド) に、頂点数 3 (全画面三角形)、カメラ・ライト・デカールの定数、深度、(必要なら) マスクを足す。
         auto drawCall = input->binding;
         drawCall.vertexCount = 3;
         drawCall.constantBuffers[cb::CAMERA] = h.frameCB;
         drawCall.constantBuffers[cb::LIGHT] = h.lightCB;
-        drawCall.constantBuffers[cb::DECAL] = h.decalCB;
+        drawCall.constantBuffers[cb::DECAL] = decal.decalCB;
         drawCall.textures[srv::DEPTH] = depthTex;
         if (filtered) {
-            drawCall.textures[srv::DECAL_MASK] = resources.RenderTargets().GetColorTexture(h.decalMaskRT, 0);
+            drawCall.textures[srv::DECAL_MASK] = resources.RenderTargets().GetColorTexture(view.decalMask, 0);
         }
         // 組み込みのデカールシェーダーなら、組み込み用の材質定数を書く。.mat のシェーダーなら、そのパラメーターを書く。
         if (!input->customMaterial) {
-            resources.Update(h.decalMaterialCB, &input->material, sizeof(input->material));
+            resources.Update(decal.decalMaterialCB, &input->material, sizeof(input->material));
         }
         else if (!input->materialParameters.empty()) {
             resources.Update(drawCall.constantBuffers[cb::MATERIAL], input->materialParameters.data(), input->materialParameters.size());
@@ -198,41 +206,36 @@ void ExecuteDecalPass(const RenderViewInputs& ctx, RenderPassOutputs& out) {
         SubmitCounted(ctx, out, drawCall);
     }
 }
-void ExecuteDecalDepthCopyPass(const RenderViewInputs& ctx)
+void DecalDepthCopyPass::Setup(PassBuilder& builder, const Plan& plan) const
+{
+    // デカール用の深度コピーが、シーンの深度 (Deferred なら G-buffer、そうでなければ HDR) を読み、デカール用の深度へ書くことを、レンダーグラフへ宣言する。
+    builder.Read(plan.layout.isDeferred ? resname::GBUFFER : resname::HDR).Write(resname::DECAL_DEPTH);
+}
+
+void DecalDepthCopyPass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
 {
     // デカール用に、シーンの深度を別のテクスチャへコピーするパス。デカールは深度を読みながら HDR へ描くので、同じ深度バッファーを読み書きしないようにコピーが要る。
-    auto& r         = ctx.commands;
-    auto& resources = ctx.resources;
-    auto& h         = ctx.handles;
+    auto& r         = in.core.Commands();
+    auto& resources = in.core.Resources();
+    PassResources res = in.core.Res();
 
-    r.SetRenderTarget(ctx.Res().Target(resname::DECAL_DEPTH), resources);
+    r.SetRenderTarget(res.Target(resname::DECAL_DEPTH), resources);
     r.ClearDepth();
-    if (!h.depthCopyShader.IsValid()) {
+    if (!in.common.depthCopyShader.IsValid()) {
         return;
     }
 
     // 全画面三角形で、元の深度 (Deferred なら GBuffer、そうでなければ HDR の深度) を書き写す。
     renderer::DrawCall dc;
-    dc.shader        = h.depthCopyShader;
-    dc.pipelineState = h.defaultPSO;
+    dc.shader        = in.common.depthCopyShader;
+    dc.pipelineState = in.common.defaultPSO;
     dc.vertexCount   = 3;
-    dc.textures[srv::DEPTH]   = ctx.isDeferred ? resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::GBUFFER))
-                                      : resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
+    dc.textures[srv::DEPTH]   = in.layout.isDeferred ? resources.RenderTargets().GetDepthTexture(res.Target(resname::GBUFFER))
+                                      : resources.RenderTargets().GetDepthTexture(res.Target(resname::HDR));
     r.Submit(dc, resources);
 }
 
-
-void DecalDepthCopyPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
-{
-    // デカール用の深度コピーが、シーンの深度 (Deferred なら G-buffer、そうでなければ HDR) を読み、デカール用の深度へ書くことを、レンダーグラフへ宣言する。
-    builder.Read(ctx.isDeferred ? resname::GBUFFER : resname::HDR).Write(resname::DECAL_DEPTH);
-}
-
-void DecalDepthCopyPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
-{
-    // パス実行の入口。実処理は ExecuteDecalDepthCopyPass に任せる。
-    ExecuteDecalDepthCopyPass(ctx);
-}
+FBZZ_DEFINE_PASS_WITH(DecalDepthCopyPass, FBZZ_GRAPHICS_API);
 
 void DecalPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
 {

@@ -34,6 +34,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <Graphics/Features/Geometry/DeferredResources.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -390,11 +391,11 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     const auto seed = resources.RenderTargets().Create(kExtent, kExtent, r::CameraDepthTargetDesc(0));
     const auto gbuffer = resources.RenderTargets().Create(kExtent, kExtent, r::CameraDepthTargetDesc(3));
     r::RenderPassHandles handles;
-    handles.gbufferShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
+    resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
     handles.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
     handles.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
     handles.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-    ASSERT_TRUE(seed.IsValid() && gbuffer.IsValid() && handles.gbufferShader.IsValid());
+    ASSERT_TRUE(seed.IsValid() && gbuffer.IsValid() && resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader.IsValid());
 
     const std::array<r::Vertex, 4> vertices{{
         {{-1, -1, 0}, {0, 0, -1}, {1, 0, 0}, {0, 0}},

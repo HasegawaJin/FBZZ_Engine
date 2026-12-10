@@ -23,6 +23,8 @@
 #include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -424,10 +426,10 @@ void PrepareGpuEmitter(const GpuEmitterRequest& request, const RenderViewInputs&
     renderer::RenderParticleInput& input)
 {
     auto& resources = context.resources;
-    auto& handles         = context.handles;
+    const auto& particles = renderer::ReadPart<renderer::ParticleResources>(context);
     ParticleEmitter& emitter = request.emitter;
 
-    if (!handles.particleGpuSimCS.IsValid() || !handles.particleGpuShader.IsValid()) {
+    if (!particles.particleGpuSimCS.IsValid() || !particles.particleGpuShader.IsValid()) {
         return;
     }
 

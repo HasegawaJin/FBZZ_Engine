@@ -8,17 +8,22 @@
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Graphics/RHI/Resources/Textures/SizedRenderTarget.hpp>
 #include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
+#include <cstdint>
 
 namespace fbzz::renderer {
 
 class ResourceManager;
-struct RenderPassHandles;
 
 /// @brief 粒子 (CPU・GPU・自己影・重なり診断・反応マスク) が使うシェーダー・PSO・バッファとプール。
 /// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
 /// @note Reset では ReleaseResources で全ハンドルを返して空に戻し、Manager の全資源破棄の後に CreateResources が作り直す。
 /// @note 描画スレッドだけが触る。ビューごとの状態は持たず、ビューをまたいで共有する資源だけを持つ。
 struct ParticleResources final : IGpuResourceOwner {
+    /// @note 自己影の密度バッファ 1 辺の解像度 [px]。
+    /// @note 拾うのは「煙の内部で光がどれだけ減るか」という低周波の情報で輪郭の鮮鋭さは
+    /// @note 要らないため、シャドウマップより粗くしてフィルレートを抑える。
+    static constexpr std::uint32_t kSelfShadowResolution = 512u;
+
     ResourceHandle<ShaderTag> particleShader{}; ///< 粒子の描画に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> particleGpuSimCS{}; ///< GPU 上の粒子の生成と状態更新に使うコンピュートシェーダーのハンドル。
     ResourceHandle<ShaderTag> particleGpuShader{}; ///< GPU 粒子の描画に使うシェーダーのハンドル。
@@ -57,12 +62,9 @@ struct ParticleResources final : IGpuResourceOwner {
     FBZZ_GRAPHICS_API void ReleaseResources(ResourceManager& resources) override;
     /// @brief 解像度が固定の自己影の密度 RT を用意する。
     /// @param[in,out] resources 作成先の Manager。
-    /// @note RenderPassHandles は毎フレーム作り直される値型なので、パス側で遅延生成すると RT を漏らす。
+    /// @note パス側で遅延生成すると、ビューごとに RT が作られて漏れる。持ち主が 1 つだけ持つ。
     /// @note 解像度が固定なのは、拾うのが «煙の内部で光がどれだけ減るか» という低周波の情報だから。
     FBZZ_GRAPHICS_API void Prepare(ResourceManager& resources);
-    /// @brief 描画パスへ渡す非所有ハンドルを書く。
-    /// @param[in,out] handles このビューの描画パスのハンドル。この持ち主が持つ分だけを書く。
-    FBZZ_GRAPHICS_API void Bind(RenderPassHandles& handles) const;
 };
 
 } // namespace fbzz::renderer

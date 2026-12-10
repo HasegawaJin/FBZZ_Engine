@@ -5,6 +5,7 @@
 #include "WaterSceneCapture.hpp"
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
@@ -32,7 +33,7 @@ bool WaterSceneCapture::Capture(const RenderViewInputs& ctx, const WaterDrawReso
     if (handles.copyColorShader.IsValid()) {
         renderer::DrawCall copyDC;
         copyDC.shader = handles.copyColorShader;
-        copyDC.pipelineState = ctx.handles.postprocPSO;
+        copyDC.pipelineState = ReadPart<CommonRenderResources>(ctx).postprocPSO;
         copyDC.vertexCount = 3;
         copyDC.textures[srv::POST_COLOR] = ctx.resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0);
         ctx.commands.Submit(copyDC, ctx.resources);

@@ -9,7 +9,10 @@
 #include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ParticleBlackboardKeys.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Features/PostProcess/VolumetricCloudResources.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <span>
 #include <vector>
@@ -41,19 +44,18 @@ void ExecuteParticleOverdrawPass(const RenderViewInputs& ctx)
 
     auto& renderer = ctx.commands;
     auto& resources = ctx.resources;
-    auto& h = ctx.handles;
-    if (!h.particleIB.IsValid()) {
+    auto& particles = resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
+    if (!particles.particleIB.IsValid()) {
         return;
     }
 
     // 計数 RT とシェーダーは診断を有効にしたときだけ作る。
     // デバイスロストや再初期化のあとの作り直しは SizedRenderTarget が世代の印で判断する。
-    // 計数先はビューが持つ (理由は `VfxPassHandles::particleOverdrawRT` のコメント参照)。
-    if (!h.particleOverdrawRT) {
+    // 計数先はビューが持つ (ビューごとに寸法が違い、ビューをまたいで共有できないため RenderViewResources に置く)。
+    if (!ctx.viewResources) {
         return;
     }
-    renderer::SizedRenderTarget& overdrawRT = *h.particleOverdrawRT;
-    auto& particles = resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
+    renderer::SizedRenderTarget& overdrawRT = ctx.viewResources->particleOverdrawRT;
     auto& countShader = particles.particleOverdrawShader;
     auto& heatmapShader = particles.particleHeatmapShader;
     // 計数用とヒートマップ用のシェーダーを、無ければ読み込む。
@@ -90,7 +92,7 @@ void ExecuteParticleOverdrawPass(const RenderViewInputs& ctx)
             continue;
         }
 
-        const auto draw = particle_draw::MakeParticleBillboardDraw(record, h, shader, h.particlePSO);
+        const auto draw = particle_draw::MakeParticleBillboardDraw(record, ctx, shader, particles.particlePSO);
         renderer.Submit(draw, resources);
     }
 
@@ -109,7 +111,8 @@ void ExecuteParticleOverdrawPass(const RenderViewInputs& ctx)
     // 計数対象はParticleのままなので、モデル自身をOverdraw枚数へ加算はしない。
     // モデルも重ねて見せる設定のときは、アルファブレンドの PSO で、枚数が 0 の画素は元の画を残す。そうでなければ上書きする PSO を使う。
     heatmap.pipelineState = ctx.settings.particles.overdrawIncludeModels
-        ? h.volumetricCloudPSO : h.postprocPSO;
+        ? ReadPart<VolumetricCloudResources>(ctx).volumetricCloudPSO
+        : ReadPart<CommonRenderResources>(ctx).postprocPSO;
     heatmap.vertexCount = 3;
     heatmap.textures[srv::OVERDRAW] = resources.RenderTargets().GetColorTexture(overdrawRT, 0);
     renderer.Submit(heatmap, resources);

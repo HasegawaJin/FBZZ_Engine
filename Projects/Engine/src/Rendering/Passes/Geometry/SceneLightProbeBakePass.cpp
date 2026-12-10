@@ -7,7 +7,9 @@
 /// @note 射影 CS は生のボリュームへ書き、膨張 CS が壁に埋まったプローブを周りで埋めて描画用ボリュームを作る。
 /// @see Docs/design/light-probe-gi.md
 #include "SceneGeometryPasses.hpp"
+#include <Graphics/Features/Geometry/Lighting/ProbeCaptureResources.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -184,7 +186,7 @@ void BakeVolumeProbes(const RenderViewInputs& context, const GameObject& owner, 
         capture.probeVisibilityIndices[0] = resources.Get(volume.runtimeVisibility.Get())->GetBindlessIndex();
         previousVolume = volume.runtimeVolume.Get();
     }
-    resources.Update(handles.lightProbeCaptureAdvancedCB, &capture, sizeof(capture));
+    resources.Update(renderer::ReadPart<renderer::ProbeCaptureResources>(context).lightProbeCaptureAdvancedCB, &capture, sizeof(capture));
     resources.Update(handles.lightCB, &context.Lighting().lightData, sizeof(context.Lighting().lightData));
 
     // 今フレームの予算まで焼き、無効なプローブを近傍から補う。
@@ -259,9 +261,9 @@ LightProbeVolumeSelection ExecuteLightProbeBakePass(const RenderViewInputs& ctx,
     if (ctx.scene.GetEntities<LightProbeVolumeComponent>().empty()) {
         return {};
     }
-    const auto& handles = ctx.handles;
-    const bool canBake = handles.lightProbeProjectCS.IsValid() && handles.lightProbeProjectCB.IsValid()
-        && handles.lightProbeCaptureFrameCB.IsValid() && handles.lightProbeCaptureAdvancedCB.IsValid();
+    const auto& capture = renderer::ReadPart<renderer::ProbeCaptureResources>(ctx);
+    const bool canBake = capture.lightProbeProjectCS.IsValid() && capture.lightProbeProjectCB.IsValid()
+        && capture.lightProbeCaptureFrameCB.IsValid() && capture.lightProbeCaptureAdvancedCB.IsValid();
     if (!canBake) {
         return {};
     }

@@ -29,6 +29,8 @@
 #include <span>
 #include <vector>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 
 namespace fbzz::renderer {
 
@@ -289,7 +291,7 @@ StaticShadowInputs ResolveStaticShadowInputs(const RenderViewInputs& ctx, Resour
     // 静的キャッシュを使えるか。キャッシュするカスケードがあり、必要なテクスチャ・シェーダー・定数バッファーがそろっていて、
     // GPU が深度の領域クリア (depthRegionClear) に対応しているときだけ true。
     const bool useStaticCache = needDirectional && cache.cascadeMask != 0 && resources.Get(inputs.staticDepth)
-        && resources.Get(h.depthCopyShader) && resources.Get(h.shadowShader) && resources.Get(h.defaultPSO)
+        && resources.Get(h.depthCopyShader) && resources.Get(ReadPart<ShadowResources>(ctx).shadowShader) && resources.Get(h.defaultPSO)
         && resources.Get(h.frameCB) && resources.Get(h.objectCB) && ctx.info.GetCapabilities().depthRegionClear;
     inputs.cascadeMask = useStaticCache ? cache.cascadeMask : 0;
     return inputs;
@@ -366,7 +368,7 @@ void ExecuteShadowPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     thread_local std::vector<DirectionalShadowBatchEntry> directionalBatchOrder;
     directionalBatchOrder.clear();
     if (needDirectional && rs.geometry.drawMode == GeometryDrawMode::CPU && rs.geometry.gpuInstancing
-        && h.shadowInstancedShader.IsValid()) {
+        && ReadPart<ShadowResources>(ctx).shadowInstancedShader.IsValid()) {
         PrepareDirectionalShadowBatchOrder(casters, directionalBatchOrder);
     }
 

@@ -24,6 +24,7 @@
 #include <limits>
 #include <memory>
 #include <vector>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -79,17 +80,17 @@ protected:
         m_handles.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
         m_cube = m_resources->RenderTargets().CreateCubemap(1);
         m_prefilterCube = m_resources->RenderTargets().CreateCubemap(1);
-        m_handles.iblIrradiance = m_resources->RenderTargets().GetCubemapTexture(m_cube);
-        m_handles.iblPrefilter = m_resources->RenderTargets().GetCubemapTexture(m_prefilterCube);
+        m_environment.iblIrradiance = m_resources->RenderTargets().GetCubemapTexture(m_cube);
+        m_environment.iblPrefilter = m_resources->RenderTargets().GetCubemapTexture(m_prefilterCube);
         const std::array<uint8_t, 4> black{};
-        m_handles.iblBrdfLut = m_resources->Textures().Create(black.data(), 1, 1);
+        m_resources->Lifetime().AcquireOwnedSystem<renderer::SkyResources>().iblBrdfLut = m_resources->Textures().Create(black.data(), 1, 1);
         m_output = m_resources->RenderTargets().CreateComputeTexture(4, 1);
         m_target = m_resources->RenderTargets().Create(4, 1, {1, renderer::Format::RGBA16F, false});
         m_pipeline = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         ASSERT_TRUE(m_shader && m_copy && m_reconstruction && m_constants && m_point
-            && m_handles.advancedGraphicsCB && m_cube && m_prefilterCube && m_handles.iblIrradiance
-            && m_handles.iblPrefilter && m_handles.iblBrdfLut && m_output && m_target && m_pipeline);
+            && m_handles.advancedGraphicsCB && m_cube && m_prefilterCube && m_environment.iblIrradiance
+            && m_environment.iblPrefilter && m_resources->Lifetime().AcquireOwnedSystem<renderer::SkyResources>().iblBrdfLut && m_output && m_target && m_pipeline);
         m_data.iblIntensity = 1;
         m_data.iblDiffuseScale = 1;
         m_data.iblSpecularScale = 1;
@@ -153,7 +154,7 @@ protected:
     }
     void ActiveVolume(uint32_t slot, renderer::ResourceHandle<renderer::TextureTag> texture)
     {
-        m_handles.lightProbeSH[slot] = texture;
+        m_environment.lightProbeSH[slot] = texture;
         auto& volume = m_data.probeVolumes[slot];
         volume.intensity = 1;
         volume.boxMin = {-1, -1, -1};
@@ -178,11 +179,11 @@ protected:
         call.constantBuffers[0] = m_constants;
         call.constantBuffers[1] = m_point;
         call.constantBuffers[8] = m_handles.advancedGraphicsCB;
-        call.srvInputs[16] = m_handles.iblIrradiance;
-        call.srvInputs[17] = m_handles.iblPrefilter;
-        call.srvInputs[18] = m_handles.iblBrdfLut;
-        call.srvInputs[11] = m_handles.lightProbeSH[0];
-        call.srvInputs[12] = m_handles.lightProbeSH[1];
+        call.srvInputs[16] = m_environment.iblIrradiance;
+        call.srvInputs[17] = m_environment.iblPrefilter;
+        call.srvInputs[18] = m_resources->Lifetime().AcquireOwnedSystem<renderer::SkyResources>().iblBrdfLut;
+        call.srvInputs[11] = m_environment.lightProbeSH[0];
+        call.srvInputs[12] = m_environment.lightProbeSH[1];
         call.uavOutputs[0] = m_output;
         EXPECT_TRUE(m_bundle.renderer->TryDispatch(call, *m_resources));
         m_bundle.renderer->SetRenderTarget(m_target, *m_resources);
@@ -224,6 +225,7 @@ protected:
     renderer::RendererBundle m_bundle;
     std::unique_ptr<renderer::ResourceManager> m_resources;
     renderer::RenderPassHandles m_handles;
+    renderer::RenderEnvironmentState m_environment;  ///< ビューの環境の状態。IBL とライトプローブのテクスチャを置き、文脈へ引き継ぐ。
     renderer::AdvancedGraphicsCB m_data{};
     renderer::Camera m_camera;
     renderer::RenderSettings m_settings;
@@ -268,7 +270,7 @@ TEST_F(RayHybridDiffuseGITest, HitPointUsesSpatialShRatherThanCameraSelectedCons
     constexpr uint8_t SH_GREEN = 64;
     constexpr uint8_t SH_BLUE = 192;
     ActiveVolume(0, ShVolume(SH_RED, SH_GREEN, SH_BLUE));
-    ASSERT_TRUE(m_handles.lightProbeSH[0]);
+    ASSERT_TRUE(m_environment.lightProbeSH[0]);
 
     // プローブ内では UNORM8 の定数 SH 係数を、プローブ外では空の放射照度を材質応答に掛ける。
     const auto inside = Run();
@@ -337,13 +339,16 @@ TEST_F(RayHybridDiffuseGITest, ReadinessRejectsMissingStaleWrongSizeAndNonfinite
     renderer::RenderViewResources view;
     View(view);
     renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    context.InheritLightingTextures(m_environment);
     context.experimentalFeaturesEnabled = true;
     EXPECT_TRUE(renderer::IsRayDiffuseIndirectReady(context, view));
     ActiveVolume(0, {});
+    context.InheritLightingTextures(m_environment);
     View(view);
     EXPECT_FALSE(renderer::IsRayDiffuseIndirectReady(context, view));
     ActiveVolume(0, ShVolume());
-    const auto* immutableVolume = m_resources->Get(m_handles.lightProbeSH[0]);
+    context.InheritLightingTextures(m_environment);
+    const auto* immutableVolume = m_resources->Get(m_environment.lightProbeSH[0]);
     ASSERT_NE(immutableVolume, nullptr);
     EXPECT_EQ(immutableVolume->GetWidth(), 1u);
     EXPECT_EQ(immutableVolume->GetHeight(), 1u);
@@ -357,7 +362,7 @@ TEST_F(RayHybridDiffuseGITest, ReadinessRejectsMissingStaleWrongSizeAndNonfinite
     view.advancedGraphicsSnapshot.probeVolumes[0].normalBias = std::numeric_limits<float>::quiet_NaN();
     EXPECT_FALSE(renderer::IsRayDiffuseIndirectReady(context, view));
     View(view);
-    m_resources->Release(m_handles.lightProbeSH[0]);
+    m_resources->Release(m_environment.lightProbeSH[0]);
     EXPECT_FALSE(renderer::IsRayDiffuseIndirectReady(context, view));
     view.advancedGraphicsSnapshot.probeVolumes[0].intensity = 0;
     EXPECT_TRUE(renderer::IsRayDiffuseIndirectReady(context, view));
@@ -371,6 +376,7 @@ TEST_F(RayHybridDiffuseGITest, PublishedIrradianceHistoryRequiresExactOwnerEpoch
     View(view);
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstruction;
     renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    context.InheritLightingTextures(m_environment);
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = 2;
     context.frameStamp = 1;
@@ -378,7 +384,7 @@ TEST_F(RayHybridDiffuseGITest, PublishedIrradianceHistoryRequiresExactOwnerEpoch
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
     // Arrange the same explicit immutable publication that a successful fresh bake supplies; this cube is not written again.
-    context.iblIrradiancePublication = {m_handles.iblIrradiance, m_resources.get(), m_resources->Lifetime().CurrentEpoch()};
+    context.iblIrradiancePublication = {m_environment.iblIrradiance, m_resources.get(), m_resources->Lifetime().CurrentEpoch()};
     const auto next = [&]() { state.historyValid = true; state.lastFrameStamp = context.frameStamp++; };
     next();
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
@@ -417,17 +423,19 @@ TEST_F(RayHybridDiffuseGITest, ShBindingsAndParametersInvalidateHistoryAndUnvers
     View(view);
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstruction;
     renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    context.InheritLightingTextures(m_environment);
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = 2;
     context.frameStamp = 1;
-    context.iblIrradiancePublication = {m_handles.iblIrradiance, m_resources.get(), m_resources->Lifetime().CurrentEpoch()};
+    context.iblIrradiancePublication = {m_environment.iblIrradiance, m_resources.get(), m_resources->Lifetime().CurrentEpoch()};
     auto& state = renderer::RayTracingView(view).reflection.reconstruction;
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     const auto next = [&]() { state.historyValid = true; state.lastFrameStamp = context.frameStamp++; };
     next();
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 0u);
-    m_handles.lightProbeSH[0] = ShVolume(32, 32, 32);
+    m_environment.lightProbeSH[0] = ShVolume(32, 32, 32);
+    context.InheritLightingTextures(m_environment);
     next();
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
@@ -435,8 +443,9 @@ TEST_F(RayHybridDiffuseGITest, ShBindingsAndParametersInvalidateHistoryAndUnvers
     next();
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
-    m_handles.lightProbeSH[0] = m_resources->RenderTargets().CreateComputeTexture3D(1, 1, 7);
-    ASSERT_TRUE(m_handles.lightProbeSH[0]);
+    m_environment.lightProbeSH[0] = m_resources->RenderTargets().CreateComputeTexture3D(1, 1, 7);
+    context.InheritLightingTextures(m_environment);
+    ASSERT_TRUE(m_environment.lightProbeSH[0]);
     next();
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);

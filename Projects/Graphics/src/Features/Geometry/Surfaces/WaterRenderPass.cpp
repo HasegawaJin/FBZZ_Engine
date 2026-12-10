@@ -29,6 +29,7 @@
 #include <iterator>
 #include <vector>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 namespace fbzz::renderer {
 namespace {
 /// @brief 描画するビュー内の水面のうち、少なくとも 1 つが視錐台に入るか。
@@ -290,7 +291,7 @@ struct WaterInputDrawer {
         }
         drewHorizon |= cb.farOceanParams.x > 0.5f;
         cb.horizonLinkedRiverMedia = bindOwnerMedium ? linkedRivers : math::Vector4{};
-        if (!ctx.handles.iblPrefilter.IsValid()) {
+        if (!ctx.iblPrefilter.IsValid()) {
             cb.reflectParams.x = 0.0f;
         }
         // 水域の番号の符号で、シェーダーに切り取りの有無を伝える。負の値は、カメラが居る媒質だけを使い、画素ごとの切り取り判定を行わない。
@@ -331,7 +332,7 @@ struct WaterInputDrawer {
         call.textures[srv::WATER_SCENE_COLOR] = pass.sceneColor.IsValid() ? pass.sceneColor : handles.black;
         call.textures[srv::WATER_RIPPLE] = input.ripple.IsValid() ? input.ripple : handles.neutralRipple;
         call.textures[srv::WATER_SHADOW] = pass.shadowDepth;
-        call.textures[srv::IBL_PREFILTER] = ctx.handles.iblPrefilter;  // 空反射
+        call.textures[srv::IBL_PREFILTER] = ctx.iblPrefilter;  // 空反射
         // 速度場 (水の流れを焼き込んだ 3D テクスチャ) のアトラスは、場が 1 枚も無くても必ず結び付ける。DX12 の空のディスクリプターは 2D テクスチャとして扱われるので、3D のスロットを空にすると次元が食い違うため。
         call.textures[srv::VELOCITY_FIELD] = input.velocityField;
     }
@@ -454,7 +455,7 @@ void WaterRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, Rende
     const auto& water = sceneOwner->View().water;
     // 水面ごとに描くための共有値。描画順は、海に接続した川と、川の接続を受ける海を先に合成する。
     const WaterForwardDrawOrder drawOrder(water);
-    WaterPassState pass{*sceneOwner, ctx.handles.lightCB, ctx.handles.shadowCB,
+    WaterPassState pass{*sceneOwner, ctx.handles.lightCB, ReadPart<ShadowResources>(ctx).shadowCB,
         resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP)),
         sceneCapture.Color(), sceneCapture.Depth(), mediumBindings.atlasTexture,
         BuildMediumBodyTable(ctx, water.size(), mediumBindings.ready), mediumBindings.ready,

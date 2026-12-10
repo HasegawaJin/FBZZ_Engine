@@ -5,6 +5,7 @@
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include "ViewPipelineInternal.hpp"
 #include <Graphics/Frame/Capture/RenderPassCapture.hpp>
+#include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/Features/Pipeline/Geometry/GeometryPipeline.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
@@ -28,6 +29,8 @@
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Frame/Resources/OwnerHandles.hpp>
+#include <Graphics/Features/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
@@ -123,17 +126,19 @@ bool DeclareTaaPhaseHistory(RenderPipeline& pipeline, const RenderViewInputs& co
     // 位相履歴が使えない (TAA が無効、または資源が足りない) ときは false を返す。
     auto& resources = context.resources;
     const auto& handles = context.handles;
-    if (!context.settings.IsTaaActive() || !resources.Get(handles.taaCycleCB)) {
+    const auto& taa = ReadPart<RenderViewResources>(context).taa;
+    if (!context.settings.IsTaaActive() || !resources.Get(taa.CycleCB())) {
         return false;
     }
-    if (!std::all_of(std::begin(handles.taaRawHistory), std::end(handles.taaRawHistory),
-            [&](auto target) { return resources.Get(target) != nullptr; })) {
-        return false;
+    for (uint32_t phase = 0; phase < TaaCycleCB::PHASE_COUNT; ++phase) {
+        if (resources.Get(taa.PhaseHistory(phase)) == nullptr) {
+            return false;
+        }
     }
 
     // 履歴は前フレームから供給され、グラフの一時資源と共有しない。
-    for (uint32_t phase = 0; phase < std::size(handles.taaRawHistory); ++phase) {
-        DeclareViewTarget(pipeline, resources, TaaRawHistoryName(phase), handles.taaRawHistory[phase],
+    for (uint32_t phase = 0; phase < TaaCycleCB::PHASE_COUNT; ++phase) {
+        DeclareViewTarget(pipeline, resources, TaaRawHistoryName(phase), taa.PhaseHistory(phase),
             {.external = true, .transient = false});
     }
     return true;
@@ -319,13 +324,14 @@ bool IsSsrPlanned(const RenderViewInputs& context, const RenderViewResources& vi
         return false;
     }
 
-    const auto& handles = context.handles;
     auto& resources = context.resources;
+    const auto ssrShader = OwnedHandle(resources, &PostProcessResources::ssrShader);
+    const auto ssrResolveShader = OwnedHandle(resources, &PostProcessResources::ssrResolveShader);
     const bool readsReflection = context.externalReflectionResolvePlanned
         ? settings.IsPassEnabled("ReflectionSourceLighting")
-        : settings.IsPassEnabled("SSRResolve") && resources.Get(handles.ssrResolveShader)
+        : settings.IsPassEnabled("SSRResolve") && resources.Get(ssrResolveShader)
             && resources.Get(ReadPart<CommonRenderResources>(context).causticsPSO);
-    return readsReflection && resources.Get(handles.ssrShader)
+    return readsReflection && resources.Get(ssrShader)
         && resources.Get(view.ssrResult) && resources.Get(view.gbuffer) && resources.Get(view.hdr);
 }
 
@@ -397,12 +403,13 @@ void AddPresentationPasses(RenderPipeline& pipeline, RenderViewInputs& context, 
 /// @pre effects はビュー設定の所有するコピーで、シェーダー読込中のコールバックでも生存する。
 void PrepareCustomPostProcessing(ResourceManager& resources,
     const std::vector<CustomPostProcessSettings>& effects,
-    RenderPassHandles& passHandles, ViewPipelineOptions& options, CustomPostProcessLogState& log)
+    std::vector<ResourceHandle<ShaderTag>>& customShaders, ViewPipelineOptions& options, CustomPostProcessLogState& log)
 {
     // カスタムポストプロセス (利用者が書いたシェーダーによる効果) の準備。有効な効果のシェーダーを読み込み、段 (不透明の直後・シーン HDR・ポストプロセス) ごとに、効果の番号を振り分ける。
     // 数が前回から変わったときだけ、ログを出す。
     const profiler::ProfileScope profile(profiler::ProfilerMarker("RenderSystem::CustomPostProcessSetup", "Rendering"));
-    passHandles.customPostProcessShaders.resize(effects.size());
+    // 前フレームの値が残らないよう、全件を無効なハンドルから始める (以前は毎フレーム作り直す表に書いていたため)。
+    customShaders.assign(effects.size(), ResourceHandle<ShaderTag>{});
     // 同じ段の効果は RenderGraph の登録順に実行されるため、設定内の順番を保つ。
     options.customPostProcessIndices.reserve(effects.size());
     // 無効な効果と、シェーダーも材質も無い効果は飛ばす。それ以外を、段ごとの一覧へ入れる。
@@ -413,9 +420,9 @@ void PrepareCustomPostProcessing(ResourceManager& resources,
         }
         // 材質経由のシェーダーとテクスチャは、パスの実行時に解決する。
         if (!custom.shaderPath.empty()) {
-            passHandles.customPostProcessShaders[i] = resources.Shaders().Load(custom.shaderPath);
+            customShaders[i] = resources.Shaders().Load(custom.shaderPath);
         }
-        if (!passHandles.customPostProcessShaders[i].IsValid() && custom.materialPath.empty()) {
+        if (!customShaders[i].IsValid() && custom.materialPath.empty()) {
             continue;
         }
         switch (custom.stage) {

@@ -1,11 +1,10 @@
 /// @file    DecalResources.cpp
-/// @brief   DecalResources の作成・解放と、描画パスへのハンドルの受け渡し。
+/// @brief   DecalResources の作成・解放。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Features/Geometry/Effects/DecalResources.hpp>
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Constants/DecalConstantsCB.hpp>
 #include <Graphics/RHI/State/RenderState.hpp>
 
@@ -32,19 +31,6 @@ void DecalResources::ReleaseResources(ResourceManager& resources)
     decalMaskShader = {};
     decalMaskSkinnedShader = {};
     ReleaseHandle(resources, decalPSO, decalMaskPso, decalCB, decalMaterialCB, decalReceiverCB);
-}
-
-void DecalResources::Bind(RenderPassHandles& handles) const
-{
-    // 描画パスが使うハンドルの置き場へ、ここで持っているシェーダー・PSO・定数バッファーを渡す。
-    handles.decalShader = decalShader;
-    handles.decalMaskShader = decalMaskShader;
-    handles.decalMaskSkinnedShader = decalMaskSkinnedShader;
-    handles.decalPSO = decalPSO;
-    handles.decalMaskPSO = decalMaskPso;
-    handles.decalCB = decalCB;
-    handles.decalMaterialCB = decalMaterialCB;
-    handles.decalReceiverCB = decalReceiverCB;
 }
 
 } // namespace fbzz::renderer

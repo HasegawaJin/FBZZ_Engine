@@ -11,6 +11,7 @@
 /// @note 要り、HDR 段の ping-pong 用 2 枚は借りられるが PostProcess 段はその 2 枚を入出力に
 /// @note 使い切っていて 3 枚目が無いため HDR 段限定にする。
 #include <Engine/Rendering/Extraction/Effects/RenderCustomPostExtractor.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/RenderData/EffectRenderInputs.hpp>
 #include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -139,6 +140,8 @@ void CollectCustomPostInputs(const RenderViewInputs& context, renderer::EffectRe
     auto& inputs = output.customPost;
     const auto& effects = context.settings.postProcess.customEffects;
     inputs.resize(effects.size());
+    // カスタムシェーダーはビュー専用資源が持つ。ビュー資源が無い文脈 (診断など) では、材質経由の効果だけを扱う。
+    const auto* customShaders = context.viewResources ? &context.viewResources->customPostProcessShaders : nullptr;
     for (size_t effectIndex = 0; effectIndex < effects.size(); ++effectIndex) {
         const auto& effect = effects[effectIndex];
         if (!effect.enabled) {
@@ -148,8 +151,8 @@ void CollectCustomPostInputs(const RenderViewInputs& context, renderer::EffectRe
         input.blendMode = effect.blendMode;
         if (auto* binding = s_materials.Resolve(context.resources, effect.materialPath)) {
             BindCustomPostMaterial(input, *binding);
-        } else if (effectIndex < context.handles.customPostProcessShaders.size()) {
-            input.shader = context.handles.customPostProcessShaders[effectIndex];
+        } else if (customShaders && effectIndex < customShaders->size()) {
+            input.shader = (*customShaders)[effectIndex];
         }
     }
 }
