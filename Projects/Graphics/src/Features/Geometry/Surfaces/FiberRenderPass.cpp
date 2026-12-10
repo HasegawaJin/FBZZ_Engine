@@ -1,8 +1,9 @@
 /// @file    FiberRenderPass.cpp
-/// @brief   共通 RHI で表面繊維を描き、Fin の GPU データをメッシュごとに共有する。
+/// @brief   共通 RHI で表面繊維 (殻・ひれ・葉) の描画命令を組み立てて提出し、各パス (色・GBuffer・速度・影・選択) の入口を持つ。
 /// @author  Hasegawa Jin
 /// @date    2026-09-17
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
+#include "FiberRenderInternal.hpp"
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Features/Geometry/Animation/ComputedSkinningOutput.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
@@ -18,208 +19,21 @@
 #include <map>
 #include <limits>
 namespace fbzz::renderer {
+
+using fiber_detail::AdvanceFiberHistory;
+using fiber_detail::FiberMotionCB;
+using fiber_detail::FiberPassMode;
+using fiber_detail::FiberResources;
+using fiber_detail::FiberShape;
+using fiber_detail::FiberShaderSlot;
+using fiber_detail::FiberUpload;
+using fiber_detail::GetFiberBladeIndexBuffer;
+using fiber_detail::GetFiberResources;
+using fiber_detail::GetFiberShader;
+using fiber_detail::UploadIfChanged;
+
 namespace {
-struct FiberMotionCB {
-    math::Matrix4 m_previousWorld;  ///< 前フレームのワールド行列。
-    math::Matrix4 m_previousNormal;  ///< 前フレームの法線行列。
-    math::Vector4 m_previousWindTime;  ///< 前フレームの風の時刻。
-    math::Vector4 m_previousShape;  ///< 前フレームの形状パラメーター。
-    math::Vector4 m_previousGust;  ///< 前フレームの突風パラメーター。
-    math::Vector4 m_motion;  ///< モーションベクター用の補助値。
-};
-static_assert(sizeof(FiberMotionCB) == 192);
-enum class FiberPassMode { COLOR, GBUFFER, VELOCITY, SHADOW, SELECTION };
-enum class FiberShape { SHELL, FIN, BLADE };
 
-struct FiberShaderSlot {
-    renderer::ResourceHandle<renderer::ShaderTag> m_handle;  ///< シェーダーのハンドル。
-    uint64_t m_attempt = (std::numeric_limits<uint64_t>::max)();  ///< 最後にコンパイルを試みた世代。未試行は最大値。
-};
-template<typename T>
-struct FiberUpload {
-    T m_value{};  ///< 最後にアップロードした値。
-    bool m_valid = false;  ///< m_value が有効か。
-};
-/// @brief 繊維パスが ResourceManager ごとに 1 つ持つ GPU 資源と描画履歴。
-/// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理する。作成・解放は IGpuResourceOwner のフックで行い、
-/// @note Execute はここで作られた資源を使うだけである。Reset では全ハンドルと履歴を捨てて作り直す。
-struct FiberResources final : IGpuResourceOwner {
-    ResourceHandle<ConstantBufferTag> m_material, m_frame, m_motion, m_contacts;  ///< 材質・フレーム・モーション・接触の定数バッファ。
-    ResourceHandle<PipelineStateTag> m_pipeline, m_deferredPipeline;  ///< Forward 用とディファード用のパイプライン状態。
-    std::array<ResourceHandle<BufferTag>, 6> m_bladeIndices;  ///< 葉のインデックスバッファ。
-    std::array<FiberShaderSlot, 30> m_shaders;  ///< シェーダーのスロット。
-    FiberUpload<FiberMaterialSettings> m_uploadedMaterial;  ///< アップロード済みの材質設定。
-    FiberUpload<FiberFrameCB> m_uploadedFrame;  ///< アップロード済みのフレーム定数。
-    FiberUpload<FiberMotionCB> m_uploadedMotion;  ///< アップロード済みのモーション定数。
-    FiberUpload<FiberContactCB> m_uploadedContacts;  ///< アップロード済みの接触定数。
-    ResourceHandle<ConstantBufferTag> m_appearanceMaterial;  ///< 外観の材質の定数バッファ。
-    std::vector<uint8_t> m_appearanceBytes;  ///< 外観の材質のバイト列。
-    std::map<std::array<uint64_t,3>, FiberMotionHistory> histories;  ///< ビューと表面の組ごとの変形履歴。
-
-    void CreateResources(ResourceManager& resources) override
-    {
-        // 定数バッファ (CPU から毎フレーム書き換えられる、シェーダーへ渡す小さな値の塊) を 4 種類作る。材質・フレーム・接触・モーションで、サイズは各構造体と同じ。
-        // 繊維描画に使う GPU 資源を作る。定数バッファ 4 つ、PSO 2 つ、葉用インデックスバッファ 6 本。
-        // 描画システムの初期化時とデバイス再作成の後に呼ばれる。
-        m_material = resources.Buffers().CreateConstant(sizeof(FiberMaterialSettings));
-        m_frame = resources.Buffers().CreateConstant(sizeof(FiberFrameCB));
-        m_contacts = resources.Buffers().CreateConstant(sizeof(FiberContactCB));
-        m_motion = resources.Buffers().CreateConstant(sizeof(FiberMotionCB));
-        // PSO (パイプライン状態。カリング・ブレンド・深度テストの設定一式) を 2 つ作る。どちらも両面描画 (SOLID_NOCULL) で不透明ブレンド。
-        // ディファード用は DEPTH_SKY (GBuffer から転写した深度と等しい位置も通す) で、繊維の固有の照明で上書きする。Forward 用は通常の深度テスト (DEPTH_ON)。
-        m_deferredPipeline = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_SKY});
-        m_pipeline = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
-        // 葉 (草の 1 枚) の分割数 1〜6 それぞれのインデックスバッファを作っておく。描画時は分割数で選ぶだけにして、毎フレーム作り直さない。
-        for (uint32_t segments = 1; segments <= m_bladeIndices.size(); ++segments) {
-            m_bladeIndices[segments - 1u] = CreateBladeIndexBuffer(resources, segments);
-        }
-    }
-
-    void ReleaseResources(ResourceManager& resources) override
-    {
-        // GPU 側の資源を解放する。以降の行で CPU 側のハンドルを空にし、解放済みの資源を誤って使わないようにする。
-        // CreateResources で作った資源をすべて手放し、ハンドルや前回アップロードの記録も空に戻す。終了時やデバイス再作成の前に呼ばれる。
-        for (auto handle : {m_material, m_frame, m_motion, m_contacts, m_appearanceMaterial}) {
-            resources.Release(handle);
-        }
-        resources.Release(m_pipeline);
-        resources.Release(m_deferredPipeline);
-        for (auto handle : m_bladeIndices) {
-            resources.Release(handle);
-        }
-        // ハンドルと「前回アップロードした値」の記録を空に戻す。記録が残ると、再作成後に「変更なし」と誤判定して書き込みを飛ばしてしまう。
-        m_material = {};
-        m_frame = {};
-        m_motion = {};
-        m_contacts = {};
-        m_appearanceMaterial = {};
-        m_pipeline = {};
-        m_deferredPipeline = {};
-        m_bladeIndices = {};
-        m_shaders = {};
-        m_uploadedMaterial = {};
-        m_uploadedFrame = {};
-        m_uploadedMotion = {};
-        m_uploadedContacts = {};
-        m_appearanceBytes.clear();
-        // 前フレームの変形履歴も捨てる。履歴は資源とは無関係だが、再作成後は前フレームの値が信用できないため。
-        histories.clear();
-    }
-
-private:
-    /// @note 高さ段ごとに左右を並べ、ストリップと同じ対角線と表裏を使う。
-    static ResourceHandle<BufferTag> CreateBladeIndexBuffer(ResourceManager& resources, uint32_t segments)
-    {
-        // 最大 6 段 × 6 インデックス = 36 個ぶんの置き場。分割数の上限が 6 であることに対応する。
-        // 葉 1 枚を高さ方向に segments 段へ分けたときの三角形のインデックス列を作り、GPU のインデックスバッファにして返す。
-        // 頂点は段ごとに左右 2 つずつ並ぶ前提で、1 段は 2 つの三角形 (6 インデックス) になる。
-        std::array<uint32_t, 36> indices{};
-        for (uint32_t segment = 0; segment < segments; ++segment) {
-            // この段の左下頂点の番号。1 段ごとに頂点が 2 つ増えるので 2 倍になる。
-            const uint32_t left = segment * 2u;
-            // 1 段ぶんの四角形を 2 つの三角形に分ける。上の @note のとおり、ストリップ描画と同じ対角線・表裏にそろえている。
-            const std::array corners{left, left + 1u, left + 2u, left + 2u, left + 1u, left + 3u};
-            std::copy(corners.begin(), corners.end(), indices.begin() + segment * 6u);
-        }
-        return resources.Buffers().CreateIndex(indices.data(), segments * 6u);
-    }
-};
-
-FiberResources& GetFiberResources(ResourceManager& resources)
-{
-    // 繊維描画の共有資源 (FiberResources) を取り出して返す。初回は作られる。ついでに古い変形履歴を掃除する。
-    auto& cache = resources.Lifetime().AcquireOwnedSystem<FiberResources>();
-    // 120 フレーム以上更新されていない履歴を消す。画面に出なくなった繊維の履歴が溜まり続けないようにするため。
-    std::erase_if(cache.histories, [&](const auto& item) { return resources.Lifetime().FrameStamp() > item.second.m_frame && resources.Lifetime().FrameStamp() - item.second.m_frame > 120; });
-    return cache;
-}
-
-ResourceHandle<BufferTag> GetFiberBladeIndexBuffer(FiberResources& cache, uint32_t segments)
-{
-    // 分割数 segments (1〜6) に対応する葉のインデックスバッファを返す。配列は 0 始まりなので 1 引く。
-    return cache.m_bladeIndices[segments - 1u];
-}
-
-template<typename T>
-void UploadIfChanged(renderer::ResourceManager& resources, renderer::ResourceHandle<renderer::ConstantBufferTag> handle,
-                     FiberUpload<T>& last, const T& value)
-{
-    // 前回の記録があり、バイト列が完全に一致するなら書き込み不要。
-    // 定数バッファの中身が前回と同じなら GPU への書き込みを省き、違うときだけ書き込む。
-    // 同じ値の転送を毎フレーム繰り返す無駄を避けるための小さな最適化。
-    if (last.m_valid && std::memcmp(&last.m_value, &value, sizeof(T)) == 0) {
-        return;
-    }
-    // 変化があったので GPU 側の定数バッファを更新し、次回の比較用に今回の値を覚える。
-    resources.Update(handle, &value, sizeof(T));
-    last.m_value = value;
-    last.m_valid = true;
-}
-
-/// @note 失敗したパスは 1 フレーム 1 回だけ再試行する。ファイル修正後の復帰とログの連打防止を両立する。
-renderer::ResourceHandle<renderer::ShaderTag> GetFiberShader(FiberResources& cache, renderer::ResourceManager& resources,
-                                                             FiberPassMode mode, FiberShape shape, bool skinned,
-                                                             const FiberAppearance* appearance = nullptr)
-{
-    // 素材が専用シェーダーを持っていれば優先する。ひれは「殻用の素材がハイブリッド対応のとき」だけ専用のひれ用組を使う。
-    // モード (色・GBuffer など)・形 (殻・ひれ・葉)・スキニングの有無に合うシェーダーを返す。
-    // 素材 (appearance) が専用シェーダーを持てばそれを優先し、なければ Assets/Shaders/Fiber の標準シェーダーを読み込んで使い回す。
-    if (appearance) {
-        const auto& family = shape == FiberShape::FIN && appearance->geometry == ShaderVertexContract::FIBER_SHELL
-            && appearance->supportsHybrid ? appearance->finShaders : appearance->shaders;
-        const auto handle = family[static_cast<size_t>(mode) * 2 + (skinned ? 1 : 0)];
-        if (handle.IsValid() && resources.Get(handle)) {
-            return handle;
-        }
-    }
-    // 標準シェーダーのファイル名は「Fiber + 形 + Skinned + モード名.hlsl」で組み立てる。ここは名前の部品の表。
-    constexpr const char* SHAPES[]{"Shell", "Fin", "Blade"};
-    constexpr const char* SUFFIXES[]{"", "GBuffer", "Velocity", "Shadow", "Selection"};
-    // モード × 形 × スキニング有無ごとに 1 つ、読み込み結果を覚えておくスロット。毎フレーム読み込み直さないための表。
-    auto& slot = cache.m_shaders[(static_cast<size_t>(mode) * 3 + static_cast<size_t>(shape)) * 2 + (skinned ? 1 : 0)];
-    if (slot.m_handle.IsValid() && resources.Get(slot.m_handle)) {
-        return slot.m_handle;
-    }
-    // 同じフレームで一度失敗していれば再試行しない。上の @note のとおり、ログの連打を防ぐ。
-    if (slot.m_attempt == resources.Lifetime().FrameStamp()) {
-        return {};
-    }
-    // 今フレームで読み込みを試したことを記録してから読み込む。
-    slot.m_attempt = resources.Lifetime().FrameStamp();
-    slot.m_handle = resources.Shaders().Load(std::string("Assets/Shaders/Fiber/Fiber") + SHAPES[static_cast<int>(shape)]
-        + (skinned ? "Skinned" : "") + SUFFIXES[static_cast<int>(mode)] + ".hlsl");
-    return slot.m_handle;
-}
-FiberMotionHistory& AdvanceFiberHistory(FiberResources& cache, const RenderFiberInput& input, const RenderViewInputs& ctx,
-    const FiberFrameCB& frame, uint64_t surfaceKey) {
-    const math::Matrix4& world = input.object.world;
-    const FiberMaterialSettings& settings = input.material;
-    // 履歴はビュー (描画先の速度ターゲット) ごとに分ける。同じ繊維が複数のカメラから描かれても、前フレームの値が混ざらないようにする。
-        // 速度パス用に、繊維の「前フレームの変形状態」を保管した履歴を 1 フレーム進めて返す。
-        // 風・時刻・長さなど変形を決める値を今フレームぶんとして渡し、履歴側が前フレームの値を内部に保持する。
-    const auto target = ctx.Res().Target(resname::VELOCITY);
-    const uint64_t key = (static_cast<uint64_t>(target.gen) << 32) | target.id;
-    const uint64_t stamp = ctx.frameStamp;
-    // 繊維の識別子・ビュー・表面の 3 つ組をキーに履歴を探し、無ければ新しく作る。
-    auto it = cache.histories.try_emplace({input.identity, key, surfaceKey}).first;
-    auto& history = it->second;
-    // 今フレームの変形に効く値 (ワールド行列・風・時刻・乱流・長さ・曲がり方・層数) を詰める。履歴側はこれと前回分を比べて速度を作る。
-    renderer::FiberDeformationState state;
-    state.m_world = world;
-    state.m_wind = frame.m_wind;
-    state.m_time = frame.m_time;
-    state.m_turbulence = frame.m_turbulence;
-    state.m_pulseFrequency = frame.m_pulseFrequency;
-    state.m_length = settings.m_length;
-    state.m_windResponse = settings.m_windResponse;
-    state.m_maxBend = settings.m_maxBend;
-    state.m_gravityBend = settings.m_gravityBend;
-    state.m_mode = static_cast<int>(input.settings.m_mode);
-    state.m_shellCount = static_cast<int>(frame.m_shellCount);
-    // 今フレームの状態を履歴へ渡す。これ以前の状態が「前フレーム」として残る。
-    history.Advance(stamp, state);
-    return history;
-}
 /// @brief 繊維パス 1 回ぶん (1 モード) の共通状態。繊維 1 つごとの処理へ渡す。
 struct FiberPassScope {
     const RenderViewInputs& ctx; ///< 描画の文脈。

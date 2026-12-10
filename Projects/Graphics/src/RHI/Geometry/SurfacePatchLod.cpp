@@ -1,7 +1,8 @@
 /// @file    SurfacePatchLod.cpp
-/// @brief   分割予算と隣接境界を保つ連続面パッチ LOD の CPU 選択。
+/// @brief   分割予算と隣接境界を保つ連続面パッチ LOD の CPU 選択 (四分木の分割とスコア)。
 /// @author  Hasegawa Jin
 /// @date    2026-10-07
+#include "SurfacePatchLodInternal.hpp"
 #include <Graphics/RHI/Geometry/SurfacePatchLod.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
@@ -20,22 +21,12 @@
 namespace fbzz::renderer {
 namespace {
 
-// 四分木 (正方形を 4 つに分ける操作を繰り返す構造) の深さの上限は 10、パッチ数の上限は 16384。
-// ALL_EDGES は 4 辺ぶんのビット (0b1111)。STRIP_CUT は三角形ストリップ (1 つ前の 2 頂点を使い回す三角形列) を切るための特別な値。
-// 選択結果のキャッシュは 8 件・合計 16384 パッチまで。署名 (キャッシュの一致判定に使う数値列) は 80 語まで。
+using surface_patch_detail::ValidResolution;
+using surface_patch_detail::SelectionSignature;
+
+
 constexpr uint32_t MAX_DEPTH = 10;
 constexpr uint32_t MAX_PATCHES = 16384;
-constexpr uint8_t ALL_EDGES = 15;
-constexpr uint32_t STRIP_CUT = 0xFFFFFFFFu;
-constexpr size_t MAX_CACHED_SELECTIONS = 8;
-constexpr size_t MAX_CACHED_PATCHES = 16384;
-constexpr size_t SELECTION_SIGNATURE_CAPACITY = 80;
-
-// パッチ選択の入力 (面・設定・ビュー) をすべて数値の並びにした「署名」。同じ署名なら、同じ選択結果を再利用できる。
-struct SelectionSignature {
-    std::array<uint32_t, SELECTION_SIGNATURE_CAPACITY> words{};
-    uint32_t size = 0;  ///< 使用中のワード数。
-};
 
 // 署名に 1 語を足す。容量を超えるのは実装のバグなので assert で検出する。
 void Append(SelectionSignature& signature, uint32_t value)
@@ -49,6 +40,10 @@ void Append(SelectionSignature& signature, float value)
 {
     Append(signature, std::bit_cast<uint32_t>(value));
 }
+
+} // namespace
+
+namespace surface_patch_detail {
 
 // 選択結果を決める入力値を、すべて署名にまとめる。視錐台 (カメラに見える範囲) の 6 平面も含める。
 SelectionSignature MakeSelectionSignature(const SurfacePatchSurface& surface,
@@ -100,6 +95,11 @@ SelectionSignature MakeSelectionSignature(const SurfacePatchSurface& surface,
     return signature;
 }
 
+} // namespace surface_patch_detail
+
+namespace {
+
+
 // 四分木の 1 ノード (正方形の区画)。深度と、その深度の格子内での位置で表す。
 struct Node {
     uint32_t depth = 0; ///< 基準矩形を 0 とした四分木の深度。
@@ -128,10 +128,21 @@ uint64_t NodeKey(const Node& node)
 }
 
 // 1 パッチあたりのセル数が、2 以上 256 以下の 2 のべき乗かを返す (2 のべき乗なら、隣のパッチと辺を揃えやすい)。
+
+} // namespace
+
+namespace surface_patch_detail {
+
+// 1 パッチあたりのセル数が、2 以上 256 以下の 2 のべき乗かを返す (2 のべき乗なら、隣のパッチと辺を揃えやすい)。
 bool ValidResolution(uint32_t cells)
 {
     return cells >= 2 && cells <= 256 && (cells & (cells - 1)) == 0;
 }
+
+} // namespace surface_patch_detail
+
+namespace {
+
 
 // 2 つのベクトルを、成分ごとの大きい方でまとめる。
 math::Vector2 Maximum(math::Vector2 a, math::Vector2 b)
@@ -219,6 +230,12 @@ bool ValidInput(const SurfacePatchSurface& surface, const SurfacePatchLodSetting
 }
 
 // 選択結果をキャッシュしてよい入力か。入力が正しく、丸めモードが有効で、視錐台の平面が有限であること。
+
+} // namespace
+
+namespace surface_patch_detail {
+
+// 選択結果をキャッシュしてよい入力か。入力が正しく、丸めモードが有効で、視錐台の平面が有限であること。
 bool CacheableInput(const SurfacePatchSurface& surface, const SurfacePatchLodSettings& settings,
     const SurfacePatchView& view)
 {
@@ -235,6 +252,11 @@ bool CacheableInput(const SurfacePatchSurface& surface, const SurfacePatchLodSet
     }
     return true;
 }
+
+} // namespace surface_patch_detail
+
+namespace {
+
 
 // ノードから、パッチの情報 (UV 範囲・ローカル矩形・境界の箱・セル幅) を作る。
 // 境界の箱は、変位 (波の動きなど) の範囲とモーフの余白ぶん外へ広げる。カリングで「少しでも見えるかも」を落とさないため。
@@ -627,309 +649,4 @@ bool SelectSurfacePatches(const SurfacePatchSurface& surface, const SurfacePatch
     return true;
 }
 
-// キャッシュから、同じ入力の選択結果を探す (所有権は渡さず、ポインターで返す)。
-const SurfacePatchSelection* SurfacePatchSelectionCache::Find(const SurfacePatchSurface& surface,
-    const SurfacePatchLodSettings& settings, const SurfacePatchView& view)
-{
-    return FindOwned(surface, settings, view).get();
-}
-
-// キャッシュから同じ入力の選択結果を探し、共有ポインターで返す。見つかったら、最近使ったことを記録する。入力がキャッシュ不可なら、キャッシュを空にして何も返さない。
-std::shared_ptr<const SurfacePatchSelection> SurfacePatchSelectionCache::FindOwned(const SurfacePatchSurface& surface,
-    const SurfacePatchLodSettings& settings, const SurfacePatchView& view)
-{
-    if (!CacheableInput(surface, settings, view)) {
-        Clear();
-        return {};
-    }
-    const SelectionSignature signature = MakeSelectionSignature(surface, settings, view);
-    for (auto& entry : m_entries) {
-        if (entry.signatureSize != signature.size || entry.signature != signature.words) {
-            continue;
-        }
-        entry.lastUse = ++m_useClock;
-        return entry.selection;
-    }
-    return nullptr;
-}
-
-// 選択結果をコピーしてキャッシュに保存する。大きすぎるものは保存しない。
-void SurfacePatchSelectionCache::Store(const SurfacePatchSurface& surface,
-    const SurfacePatchLodSettings& settings, const SurfacePatchView& view,
-    const SurfacePatchSelection& selection)
-{
-    if (!CacheableInput(surface, settings, view)) {
-        Clear();
-        return;
-    }
-    if (selection.patches.size() > MAX_CACHED_PATCHES) {
-        return;
-    }
-    (void)Store(surface, settings, view, SurfacePatchSelection(selection));
-}
-
-// 選択結果をキャッシュに保存する (ムーブ版)。同じ署名の古いものは置き換え、件数やパッチ数が上限を超えるなら、最も古く使われたものから捨てる。
-std::shared_ptr<const SurfacePatchSelection> SurfacePatchSelectionCache::Store(const SurfacePatchSurface& surface,
-    const SurfacePatchLodSettings& settings, const SurfacePatchView& view, SurfacePatchSelection&& selection)
-{
-    auto owned = std::make_shared<const SurfacePatchSelection>(std::move(selection));
-    if (!CacheableInput(surface, settings, view)) {
-        Clear();
-        return owned;
-    }
-    const auto capacity = owned->patches.capacity();
-    if (capacity > MAX_CACHED_PATCHES) {
-        return owned;
-    }
-    const SelectionSignature signature = MakeSelectionSignature(surface, settings, view);
-    for (auto it = m_entries.begin(); it != m_entries.end(); ++it) {
-        if (it->signatureSize != signature.size || it->signature != signature.words) {
-            continue;
-        }
-        m_cachedPatchCapacity -= it->selection->patches.capacity();
-        m_entries.erase(it);
-        break;
-    }
-    while (!m_entries.empty() && (m_entries.size() >= MAX_CACHED_SELECTIONS
-        || m_cachedPatchCapacity + capacity > MAX_CACHED_PATCHES)) {
-        const auto oldest = std::min_element(m_entries.begin(), m_entries.end(),
-            [](const Entry& a, const Entry& b) { return a.lastUse < b.lastUse; });
-        m_cachedPatchCapacity -= oldest->selection->patches.capacity();
-        m_entries.erase(oldest);
-    }
-    Entry entry;
-    entry.signature = signature.words;
-    entry.signatureSize = signature.size;
-    entry.selection = owned;
-    entry.lastUse = ++m_useClock;
-    m_cachedPatchCapacity += capacity;
-    m_entries.push_back(std::move(entry));
-    return owned;
-}
-
-// キャッシュをすべて空にする。
-void SurfacePatchSelectionCache::Clear()
-{
-    m_entries.clear();
-    m_cachedPatchCapacity = 0;
-    m_useClock = 0;
-}
-
-// 別のキャッシュと中身を入れ替える。借りた間だけ実行側のキャッシュへ中身を移し、返すときに戻すのに使う。
-void SurfacePatchSelectionCache::Swap(SurfacePatchSelectionCache& other) noexcept
-{
-    m_entries.swap(other.m_entries);
-    std::swap(m_cachedPatchCapacity, other.m_cachedPatchCapacity);
-    std::swap(m_useClock, other.m_useClock);
-}
-
-bool SurfacePatchSelectionCacheOwner::RetireStaleSlots(const ViewKey& key)
-{
-    bool busyView = false;
-    for (auto& slot : m_slots) {
-        const bool sameOwner = slot.occupied && slot.key.resourceOwner == key.resourceOwner;
-        const bool sameView = sameOwner && slot.key.view == key.view
-            && slot.key.outputId == key.outputId && slot.key.outputGeneration == key.outputGeneration;
-        if (sameOwner && (slot.key.resourceEpoch != key.resourceEpoch
-            || (sameView && slot.key.sceneGeneration != key.sceneGeneration))) {
-            if (slot.inUse) {
-                slot.discardOnReturn = true;
-            } else {
-                slot.cache.Clear();
-                slot.occupied = false;
-            }
-        }
-        if (sameView && slot.inUse) {
-            busyView = true;
-        }
-    }
-    return busyView;
-}
-
-SurfacePatchSelectionCacheOwner::Slot* SurfacePatchSelectionCacheOwner::ChooseSlot(const ViewKey& key)
-{
-    Slot* chosen = nullptr;
-    for (auto& slot : m_slots) {
-        if (slot.inUse) {
-            continue;
-        }
-        if (slot.occupied && slot.key == key) {
-            return &slot;
-        }
-        if (!chosen || (!slot.occupied && chosen->occupied)
-            || (slot.occupied == chosen->occupied && slot.lastUse < chosen->lastUse)) {
-            chosen = &slot;
-        }
-    }
-    return chosen;
-}
-
-// ビューごとのキャッシュを借りる。同じ所有者・世代の古いスロットは破棄し、同じビューが使用中なら借りられない (空の Lease になる)。
-// 空きの中から、同じキーのスロットか、最も長く使われていないスロットを選んで、実行側のキャッシュへ中身を入れ替える。
-SurfacePatchSelectionCacheOwner::Lease::Lease(SurfacePatchSelectionCacheOwner& owner, const ViewKey& key,
-    SurfacePatchSelectionCache& execution)
-{
-    if (owner.RetireStaleSlots(key)) {
-        return;
-    }
-    Slot* chosen = owner.ChooseSlot(key);
-    if (!chosen) {
-        return;
-    }
-    if (!chosen->occupied || !(chosen->key == key)) {
-        chosen->cache.Clear();
-    }
-    chosen->key = key;
-    chosen->occupied = chosen->inUse = true;
-    chosen->discardOnReturn = false;
-    chosen->lastUse = ++owner.m_useClock;
-    execution.Swap(chosen->cache);
-    m_slot = chosen;
-    m_execution = &execution;
-}
-
-// 借りたキャッシュを返す。中身を元のスロットへ戻し、破棄の印があればそのスロットを空にする。
-SurfacePatchSelectionCacheOwner::Lease::~Lease()
-{
-    if (!m_slot) {
-        return;
-    }
-    m_execution->Swap(m_slot->cache);
-    if (m_slot->discardOnReturn) {
-        m_slot->cache.Clear();
-        m_slot->occupied = false;
-        m_slot->discardOnReturn = false;
-    }
-    m_slot->inUse = false;
-}
-
-// キャッシュを借りる窓口。
-SurfacePatchSelectionCacheOwner::Lease SurfacePatchSelectionCacheOwner::Borrow(
-    const ViewKey& key, SurfacePatchSelectionCache& execution)
-{
-    return Lease(*this, key, execution);
-}
-
-// すべてのスロットを空にする。使用中のものは、返されたときに破棄する。
-void SurfacePatchSelectionCacheOwner::Clear()
-{
-    for (auto& slot : m_slots) {
-        if (slot.inUse) {
-            slot.discardOnReturn = true;
-            continue;
-        }
-        slot.cache.Clear();
-        slot.occupied = false;
-    }
-}
-
-namespace {
-
-template<class Visitor>
-// パッチの格子を 2x2 セルごとの「扇」に分けて、扇ごとに中心と外周の頂点番号を visit へ渡す。
-// 外周 8 点のうち、粗い隣に接する辺の途中の頂点は省く。省くことで、細かいパッチと粗い隣パッチの境界に隙間ができない。
-void VisitSurfacePatchFans(uint32_t cellsPerPatch, uint8_t coarseEdgeMask, Visitor&& visit)
-{
-    // 頂点の列数はセル数 + 1。頂点番号は「行 x 列数 + 列」。
-    const uint32_t columns = cellsPerPatch + 1u;
-    constexpr std::array<std::array<uint32_t, 2>, 8> perimeterOffsets = {{
-        {0, 0}, {0, 1}, {0, 2}, {1, 2}, {2, 2}, {2, 1}, {2, 0}, {1, 0}
-    }};
-    // 2x2 セルの中心から辺を扇状に張る。複数辺の縫合が角で交わっても内部 T 接合を作らない。
-    for (uint32_t z = 0; z < cellsPerPatch; z += 2u) {
-        for (uint32_t x = 0; x < cellsPerPatch; x += 2u) {
-            std::array<uint32_t, 8> perimeter{};
-            uint32_t count = 0;
-            for (const auto& offset : perimeterOffsets) {
-                const uint32_t px = x + offset[0], pz = z + offset[1];
-                const bool omitZ = ((px == 0 && (coarseEdgeMask & 1u))
-                    || (px == cellsPerPatch && (coarseEdgeMask & 2u))) && (pz & 1u);
-                const bool omitX = ((pz == 0 && (coarseEdgeMask & 4u))
-                    || (pz == cellsPerPatch && (coarseEdgeMask & 8u))) && (px & 1u);
-                if (!omitX && !omitZ) {
-                    perimeter[count++] = pz * columns + px;
-                }
-            }
-            const uint32_t center = (z + 1u) * columns + x + 1u;
-            visit(center, std::span<const uint32_t>{perimeter.data(), count});
-        }
-    }
-}
-
-} // namespace
-
-// パッチ 1 枚ぶんの三角形リストのインデックスを作る。粗い辺のマスクごとに 16 通りあり、共有して使う。
-// 扇ごとに、中心と外周の隣り合う 2 点で三角形を作る。
-bool BuildSurfacePatchIndices(uint32_t cellsPerPatch, uint8_t coarseEdgeMask,
-                             std::vector<uint32_t>& outIndices)
-{
-    if (!ValidResolution(cellsPerPatch) || (coarseEdgeMask & ~ALL_EDGES) != 0) {
-        return false;
-    }
-    std::vector<uint32_t> indices;
-    indices.reserve(static_cast<size_t>(cellsPerPatch) * cellsPerPatch * 6u);
-    VisitSurfacePatchFans(cellsPerPatch, coarseEdgeMask, [&](uint32_t center, std::span<const uint32_t> perimeter) {
-        for (size_t edge = 0; edge < perimeter.size(); ++edge) {
-            indices.insert(indices.end(), {center, perimeter[edge], perimeter[(edge + 1u) % perimeter.size()]});
-        }
-    });
-    outIndices = std::move(indices);
-    return true;
-}
-
-// 三角形ストリップ形式のインデックスを作る (リスト形式と同じ面を、より少ないインデックスで)。
-// 扇の 8 面を最大 3 面ずつの帯に分け、帯の間を STRIP_CUT で区切る。
-bool BuildSurfacePatchStripIndices(uint32_t cellsPerPatch, uint8_t coarseEdgeMask,
-    std::vector<uint32_t>& outIndices)
-{
-    if (!ValidResolution(cellsPerPatch) || (coarseEdgeMask & ~ALL_EDGES) != 0) {
-        return false;
-    }
-    constexpr size_t FACES_PER_STRIP = 3;
-    // 8 面の扇は最大 3 本に分かれ、各 Strip に追加 2 頂点と再開値が要る。
-    constexpr size_t MAX_INDICES_PER_FAN = 8 + 3 * 3;
-    const size_t fansPerAxis = cellsPerPatch / 2u;
-    std::vector<uint32_t> indices;
-    indices.reserve(fansPerAxis * fansPerAxis * MAX_INDICES_PER_FAN - 1u);
-    VisitSurfacePatchFans(cellsPerPatch, coarseEdgeMask, [&](uint32_t center, std::span<const uint32_t> perimeter) {
-        const size_t count = perimeter.size();
-        // List と同じ扇・面順を保つ。中心を 3 番目に置くと交互の巻き順で連続する 3 面を表せる。
-        /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d9/triangle-strips Triangle Strips の面の巻き順。
-        for (size_t edge = 0; edge < count; edge += FACES_PER_STRIP) {
-            if (!indices.empty()) {
-                indices.push_back(STRIP_CUT);
-            }
-            indices.insert(indices.end(), {perimeter[edge], perimeter[(edge + 1u) % count], center});
-            const size_t end = (std::min)(count, edge + FACES_PER_STRIP);
-            for (size_t next = edge + 1u; next < end; ++next) {
-                indices.push_back(perimeter[(next + 1u) % count]);
-            }
-        }
-    });
-    outIndices = std::move(indices);
-    return true;
-}
-
-// 欠けのない規則的な格子を、1 本の三角形ストリップで作る。行ごとに STRIP_CUT で区切り、列ごとに上下の頂点を交互に並べる。
-bool BuildRegularSurfaceStripIndices(uint32_t cellsX, uint32_t cellsZ, std::vector<uint32_t>& outIndices)
-{
-    if (cellsX == 0 || cellsZ == 0 || cellsX > 512 || cellsZ > 512) {
-        return false;
-    }
-    const uint32_t columns = cellsX + 1u;
-    std::vector<uint32_t> strip;
-    strip.reserve(static_cast<size_t>(2u * columns + 1u) * cellsZ - 1u);
-    for (uint32_t z = 0; z < cellsZ; ++z) {
-        if (z != 0) {
-            strip.push_back(STRIP_CUT);
-        }
-        for (uint32_t x = 0; x < columns; ++x) {
-            strip.push_back(z * columns + x);
-            strip.push_back((z + 1u) * columns + x);
-        }
-    }
-    outIndices = std::move(strip);
-    return true;
-}
-
-}
+} // namespace fbzz::renderer

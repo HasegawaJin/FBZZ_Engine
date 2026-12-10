@@ -1,0 +1,380 @@
+/// @file    DeferredGBufferPass.cpp
+/// @brief   Deferred の GBuffer パス (不透明メッシュの材質・法線・深度の書き込み) と、深度のコピーパスの実行。
+/// @author  Hasegawa Jin
+/// @date    2026-12-07
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Features/Geometry/DeferredResources.hpp>
+#include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include "DeferredPassInternal.hpp"
+#include "RenderScenePassHelpers.hpp"
+#include "Lighting/StencilShadowVolume.hpp"
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
+#include <Graphics/Frame/Passes/Blackboard/OcclusionBlackboardKeys.hpp>
+#include <Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
+#include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Culling/GpuHiZ.hpp>
+#include <Graphics/Features/Geometry/Animation/ComputedSkinningOutput.hpp>
+#include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
+#include <Graphics/Features/Pipeline/Geometry/MeshletDrawHelpers.hpp>
+#include <Graphics/Frame/Visibility/InstanceBatch.hpp>
+#include <Graphics/Features/Geometry/Instancing/InstanceRenderPasses.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
+#include <Graphics/Frame/View/RenderPassNames.hpp>
+#include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Features/Geometry/CameraClear.hpp>
+#include <Graphics/Features/Geometry/CullStatsRollback.hpp>
+#include <Graphics/Features/Geometry/DeferredDepthCopyPass.hpp>
+#include <Graphics/Features/Geometry/DeferredForwardOpaquePass.hpp>
+#include <Graphics/Features/Geometry/DeferredLightingPass.hpp>
+#include <Graphics/Features/Geometry/ForwardTransparentPass.hpp>
+#include <Graphics/Features/Geometry/GBufferPass.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowConstants.hpp>
+#include <Graphics/Features/Geometry/ScreenSpaceOcclusionReads.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <vector>
+#include <optional>
+#include <tuple>
+namespace fbzz::renderer {
+
+using deferred_detail::MeshEntry;
+
+namespace {
+/// GBuffer パス 1 回ぶんの共有状態。メッシュ項目ごとの描画関数が、同じ値を読み書きするためにまとめる。
+struct GBufferPassState {
+    const RenderViewInputs& ctx;                          ///< 描画の文脈。
+    RenderPassOutputs& out;                         ///< 統計と提出数の書き込み先。
+    const RenderInputs& input;                       ///< 描画するシーンの入力。
+    ResourceHandle<StructuredBufferTag> arguments;   ///< GPU 遮蔽判定の描画引数。使わないビューでは無効。
+    const std::vector<uint32_t>& occlusionArguments; ///< 項目ごとの間接描画引数の番号。UINT32_MAX は引数なし。
+    const std::vector<bool>& occluderItems;          ///< 遮蔽物を描いた項目の表。
+    bool occluderDepthReady = false;                 ///< 遮蔽物の深度が用意できているか。
+    PerFrameCB frame{};                              ///< このパスのカメラ定数。
+    MeshletClusterView clusterView{};                ///< メッシュレットのクラスター LOD 判定に使うビュー情報。
+    GpuHiZ clusterHierarchy;                         ///< メッシュレットの遮蔽判定に使う Hi-Z。
+    ResourceHandle<ConstantBufferTag> materialCB;    ///< 材質パラメーターを書き込む共有の定数バッファ (96 バイト)。
+    std::array<uint8_t, 96> boundParameters{};       ///< 直前に b2 へ束縛した材質パラメーター。同じ値なら再利用する。
+    ResourceHandle<ConstantBufferTag> parameterBuffer; ///< 直前に b2 へ束縛した定数バッファ。
+};
+
+/// GPU インスタンシング (同じメッシュを 1 回の描画命令でまとめて描く方式) が視錐台カリングを GPU で行える条件。満たすなら、CPU の可視判定を一部省く。
+bool CanCullFrustumOnGpu(const RenderViewInputs& ctx, const RenderObject& object, bool skinned, bool hasOcclusionArguments)
+{
+    return !hasOcclusionArguments && !skinned && object.boundsRadius > 0 && object.lodDither == 0
+        && (ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INDIRECT
+            || ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INSTANCE_INDIRECT) && ctx.settings.gpuInstancing
+        && ctx.info.SupportsIndirectDraw() && ctx.resources.Get(ctx.handles.gbufferInstancedShader);
+}
+
+/// スキンド (骨で変形する) 項目が描けるか。材質が有効で、変形済み・準備済みの頂点か、頂点シェーダーでスキニングできる頂点が要る。
+bool CanDrawSkinnedItem(const RenderPassHandles& h, const RenderMeshItem& item)
+{
+    const auto& geometry = item.Geometry();
+    return item.material.valid && (geometry.preparedSkinning || geometry.deformedVertexBuffer.IsValid()
+        || (geometry.skinningVertexBuffer.IsValid() && h.gbufferSkinnedShader.IsValid()));
+}
+
+/// GBuffer へ描くメッシュ項目を集める。見えない物 (カリングで外れる物)、GBuffer の経路ではない材質は除く。
+std::vector<MeshEntry> CollectGBufferQueue(const GBufferPassState& s, bool skinned)
+{
+    auto& ctx = s.ctx;
+    auto& out = s.out;
+    std::vector<MeshEntry> queue;
+    for (const auto& object : s.input.Objects()) {
+        if (object.skinned != skinned || !object.colorEligible || !MatchesView(ctx, object)) {
+            continue;
+        }
+        if (!skinned) {
+            const auto& item = s.input.items[object.firstItem];
+            if (!HasColorGeometry(item) || renderer::ResolveGeometryRoute(item.material.capabilities, true)
+                != renderer::GeometryRoute::GBuffer) {
+                continue;
+            }
+            ++out.statsTotalObjects;
+        }
+        if (!IsRenderObjectVisible(ctx, out, object, CanCullFrustumOnGpu(ctx, object, skinned, s.arguments.IsValid()))) {
+            continue;
+        }
+        for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
+            const auto& item = s.input.items[i];
+            if (!item.visible || !item.Geometry().indexBuffer.IsValid() ||
+                renderer::ResolveGeometryRoute(item.material.capabilities, true) != renderer::GeometryRoute::GBuffer) {
+                continue;
+            }
+            if (skinned && !CanDrawSkinnedItem(ctx.handles, item)) {
+                continue;
+            }
+            queue.push_back({ &object, &item, (object.sortPosition - ctx.camera.m_position).LengthSq(),
+                MakeMarkedGBufferParams(item.material) });
+        }
+    }
+    return queue;
+}
+
+/// 描く順に並べる。不透明は手前から奥へ (距離の近い順)。手前を先に描くと、奥の画素が深度テストで省かれ、無駄な塗りつぶしが減る。
+/// 続いて、材質のパラメーターが同じ物が連続するように並べ直す。同じ値が続けば、定数バッファの更新と描画のまとめ (バッチ) が減らせる。
+void SortGBufferQueue(std::vector<MeshEntry>& queue, bool skinned)
+{
+    if (!skinned) {
+        std::sort(queue.begin(), queue.end(), [](const MeshEntry& a, const MeshEntry& b) {
+            return a.distanceSquared < b.distanceSquared;
+        });
+    }
+    // 不透明材質は正規化した最終値で整列するため、値が同じ個体別バッファは同じ材質グループにまとまる。DrawCall は各バインドを検証する。
+    std::stable_sort(queue.begin(), queue.end(), [](const MeshEntry& a, const MeshEntry& b) {
+        if (a.params != b.params) {
+            return a.params < b.params;
+        }
+        return a.item->Geometry().vertexBuffer.id < b.item->Geometry().vertexBuffer.id;
+    });
+}
+
+/// 頂点シェーダーでスキニングするか。変形済み・準備済みの頂点が無いスキンド項目だけが、骨のパレットを GPU の頂点シェーダーで適用する。
+bool UsesVertexSkinning(const RenderMeshItem& item, bool skinned)
+{
+    return skinned && !item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid();
+}
+
+/// 描画コールの頂点・インデックス・シェーダーを決める。スキンドの準備済み出力を束縛できなければ false。
+bool BindGBufferGeometry(const RenderPassHandles& h, const MeshEntry& entry, bool skinned, DrawCall& dc)
+{
+    const auto& item = *entry.item;
+    // 頂点バッファを決める。スキンドで変形済みの頂点があればそれを使う。骨のパレットを GPU の頂点シェーダーで適用する場合は、元の頂点を使う。
+    dc.vertexBuffer = skinned ? (item.Geometry().deformedVertexBuffer.IsValid()
+        ? item.Geometry().deformedVertexBuffer : item.Geometry().skinningVertexBuffer) : item.Geometry().vertexBuffer;
+    if (skinned && !BindPreparedSkinningOutput(item, dc)) {
+        return false;
+    }
+    dc.indexBuffer = item.Geometry().indexBuffer;
+    dc.indexCount = item.Geometry().indexCount;
+    dc.vertexCount = item.Geometry().vertexCount;
+    dc.shader = UsesVertexSkinning(item, skinned) ? h.gbufferSkinnedShader : h.gbufferShader;
+    if (skinned && item.Geometry().deformedVertexBuffer.IsValid()) {
+        dc.deformationSource = item.Geometry().skinningVertexBuffer;
+    }
+    return true;
+}
+
+/// PSO・カメラ・材質の定数を設定する。材質の定数は、前の項目と値が同じなら同じバッファを使い続け、違うときだけ溜まったバッチを出して中身を更新する。
+void BindGBufferMaterial(GBufferPassState& s, InstanceBatcher& batcher, const MeshEntry& entry, DrawCall& dc)
+{
+    const auto& material = entry.item->material;
+    dc.pipelineState = MaterialPipeline(s.ctx, material);
+    dc.constantBuffers[cb::CAMERA] = s.ctx.handles.frameCB;
+    if (!material.valid) {
+        return;
+    }
+    const auto& params = entry.params;
+    if (!s.parameterBuffer.IsValid() || params != s.boundParameters) {
+        batcher.Flush();
+        s.parameterBuffer = material.directGBufferParams && params == material.gbufferParams
+            && s.ctx.resources.Get(material.paramsBuffer) ? material.paramsBuffer
+            : renderer::ResourceHandle<renderer::ConstantBufferTag>{};
+        if (!s.parameterBuffer.IsValid()) {
+            s.ctx.resources.Update(s.materialCB, params.data(), params.size());
+            s.parameterBuffer = s.materialCB;
+        }
+        s.boundParameters = params;
+    }
+    dc.constantBuffers[cb::MATERIAL] = s.parameterBuffer;
+}
+
+/// 骨のパレット・風の定数・拡張グラフィックスの定数・材質のテクスチャを描画コールへ結び付ける。
+void BindGBufferObjectInputs(const RenderViewInputs& ctx, const MeshEntry& entry, bool skinned, DrawCall& dc)
+{
+    // 頂点シェーダーでスキニングするなら、骨のパレットを渡す。葉が風で揺れる物には、風の定数も渡す。
+    if (UsesVertexSkinning(*entry.item, skinned)) {
+        dc.constantBuffers[cb::SKINNING] = entry.object->skinningPalette;
+        BindGpuBonePalette(dc, *entry.object);
+    }
+    if (entry.object->leafWindBoundsPadding > 0.0f) {
+        dc.constantBuffers[cb::POSTPROC] = MeshletWindFrame(ctx);
+    }
+    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
+    // 材質のテクスチャ (色・法線など) をスロットへ結び付ける。
+    const auto& material = entry.item->material;
+    for (size_t i = 0; i < material.textures.size(); ++i) {
+        dc.textures[i] = material.textures[i];
+    }
+}
+
+/// GPU の遮蔽判定の結果がある項目は、間接描画 (GPU が決めた引数で描く) で 1 つずつ描く。描いたら true。
+bool TrySubmitGBufferIndirect(GBufferPassState& s, InstanceBatcher& batcher, const MeshEntry& entry, size_t itemIndex, DrawCall& dc)
+{
+    if (!s.arguments.IsValid() || itemIndex >= s.occlusionArguments.size() || s.occlusionArguments[itemIndex] == UINT32_MAX) {
+        return false;
+    }
+    auto& ctx = s.ctx;
+    auto& out = s.out;
+    batcher.Flush();
+    const auto constants = ObjectConstants(*entry.object);
+    ctx.resources.Update(ctx.handles.objectCB, &constants, sizeof(constants));
+    dc.constantBuffers[cb::OBJECT] = ctx.handles.objectCB;
+    (void)BindMeshOcclusionArguments(ctx, out, s.input, itemIndex, s.arguments, dc);
+    SubmitCounted(ctx, out, dc);
+    batcher.InvalidateObjectConstants();
+    return true;
+}
+
+/// メッシュシェーダー経路なら、メッシュレット (メッシュを小さな塊に分けた物) として描けるかを試す。描けるならその描画を提出して true。
+bool TrySubmitGBufferMeshlet(GBufferPassState& s, InstanceBatcher& batcher, const MeshEntry& entry, bool skinned, size_t itemIndex,
+    const DrawCall& dc)
+{
+    auto& ctx = s.ctx;
+    auto& out = s.out;
+    // メッシュ選択が失敗してもインスタンスが Hi-Z を使う場合、初期描画項目はインデックス付きの面を保持する。
+    const bool seeded = s.occluderDepthReady && ctx.renderInputs.get() == &s.input
+        && itemIndex < s.occluderItems.size() && s.occluderItems[itemIndex];
+    if (seeded || ctx.settings.geometryDrawMode != GeometryDrawMode::MESH_SHADER) {
+        return false;
+    }
+    renderer::DrawCall meshCall = dc;
+    const bool clusterEligible = CanUseGBufferClusterLod(*entry.object, *entry.item);
+    auto objectClusterView = s.clusterView;
+    if (skinned) {
+        objectClusterView.skinDisplacement = entry.object->skinClusterDisplacement;
+    }
+    const MeshletDrawRequest meshRequest{s.frame.viewProjection, entry.object->world, MeshletDrawPass::GBUFFER,
+        *entry.item, skinned, ctx.frustumCullingEnabled, false,
+        clusterEligible ? &objectClusterView : nullptr, &s.clusterHierarchy};
+    if (!TryPrepareMeshletDraw(ctx.resources, ctx.info, ctx.resourceOps, meshRequest, meshCall)) {
+        return false;
+    }
+    batcher.Flush();
+    const renderer::PerObjectCB objectCB = ObjectConstants(*entry.object);
+    ctx.resources.Update(ctx.handles.objectCB, &objectCB, sizeof(objectCB));
+    meshCall.constantBuffers[cb::OBJECT] = ctx.handles.objectCB;
+    SubmitMeshletDraw(ctx, out, meshCall, MeshletDrawPass::GBUFFER);
+    batcher.InvalidateObjectConstants();
+    return true;
+}
+
+/// 並べたメッシュ項目 1 つについて、描画コールを組み立てて提出する (またはバッチ処理器へ追加する)。
+/// 遮蔽判定の引数があれば間接描画、メッシュシェーダー経路ならメッシュレット、どちらでもなければバッチ処理器へ追加して、同じ設定のものをまとめて描く。
+void SubmitGBufferEntry(GBufferPassState& s, InstanceBatcher& batcher, const MeshEntry& entry, bool skinned)
+{
+    renderer::DrawCall dc;
+    if (!BindGBufferGeometry(s.ctx.handles, entry, skinned, dc)) {
+        return;
+    }
+    BindGBufferMaterial(s, batcher, entry, dc);
+    BindGBufferObjectInputs(s.ctx, entry, skinned, dc);
+    const size_t itemIndex = entry.item - s.input.items.data();
+    if (TrySubmitGBufferIndirect(s, batcher, entry, itemIndex, dc)
+        || TrySubmitGBufferMeshlet(s, batcher, entry, skinned, itemIndex, dc)) {
+        return;
+    }
+    // どの経路にもならなかった項目は、バッチ処理器へ追加する。
+    const auto bounds = RenderBounds(s.ctx, *entry.object);
+    batcher.Add(dc, ObjectConstants(*entry.object), {bounds.center.x, bounds.center.y, bounds.center.z,
+        bounds.radius > 0 ? bounds.radius : -1.0f});
+}
+}
+
+/// @name GBuffer パス
+void ExecuteGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
+{
+    // GBuffer パス。Deferred 描画で、不透明なメッシュの色・法線・粗さなどを、画面と同じ大きさの複数のテクスチャ (GBuffer) へ書き込む。
+    // 後のライティングパスが GBuffer を読み、画素ごとに光を計算する。フレームの描画の前半で 1 回実行される。
+    auto& resources = ctx.resources;
+    auto& h = ctx.handles;
+    const auto sceneOwner = ctx.renderInputs;
+    const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
+    // GPU の遮蔽判定を使うビューでは、判定結果の描画引数と、遮蔽物を描いた項目の表を取り出しておく。使わないビューでは空の表を使う。
+    const auto arguments = ctx.isDeferred && ctx.gpuOcclusionEnabled
+        ? ctx.Res().Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER) : ResourceHandle<StructuredBufferTag>{};
+    // GPU 遮蔽の作業領域は、遮蔽を使うビューだけが引く。項目ごとのループの外で 1 度だけ参照を取る。
+    const std::vector<uint32_t> noArguments;
+    const std::vector<bool> noItems;
+    GBufferPassState state{ctx, out, input, arguments,
+        ctx.gpuOcclusionEnabled ? ctx.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS) : noArguments,
+        ctx.gpuOcclusionEnabled ? ctx.Res().Blackboard(bbkey::OCCLUDER_ITEMS) : noItems};
+    state.occluderDepthReady = ctx.gpuOcclusionEnabled && ctx.Res().Blackboard(bbkey::OCCLUDER_DEPTH_READY);
+    // 描き込み先を GBuffer に切り替え、全チャンネルを 0 で消去する。前フレームの内容が残らないようにするため。
+    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::GBUFFER), resources);
+    ctx.commands.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
+    // カメラの定数 (ビュー・射影行列、TAA ジッター) を作る。メッシュシェーダー経路では、クラスターの LOD 判定に使うビュー情報も用意する。
+    state.frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
+    if (ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER) {
+        state.clusterView = {ctx.camera.GetGpuProjectionMatrix() * state.frame.view, ctx.width, ctx.height};
+        if (ctx.isDeferred) {
+            state.clusterHierarchy = ReadViewGpuHiZ(ctx);
+        }
+    }
+    // フレーム・ライト・影の定数を GPU へ書き込む。後の描画コールは、これらを定数バッファとして読む。
+    resources.Update(h.frameCB, &state.frame, sizeof(state.frame));
+    resources.Update(h.lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));
+    UpdateShadowConstants(ctx);
+    UpdatePunctualShadowConstants(ctx);
+    // GBuffer シェーダーが無ければ描けない。材質定数用の 96 バイトの定数バッファも無ければ作る。
+    if (!h.gbufferShader.IsValid()) {
+        return;
+    }
+    auto& materialCB = h.gbufferMaterialCB;
+    if (!resources.Get(materialCB)) {
+        materialCB = resources.Buffers().CreateConstant(96);
+    }
+    state.materialCB = materialCB;
+    if (!resources.Get(materialCB)) {
+        return;
+    }
+    // 材質の値が同じ項目は、同じ定数バッファ (b2 のスロット) を共有して使う。前のグループの描画を確定してから中身を書き換えないと、描画前に値が変わってしまう。
+    // 整列済みの値グループは b2 を共有する。ビュー所有の代替バッファを更新する前に前グループの描画を確定し、キューの更新が入力バイト列を所有する。
+    // ネイティブ Submit は後続の順序付き更新より先に CB の内容を転送領域へ写す。材質スロットのバッファは変更しない。
+    /// @see Docs/design/runtime-workset-optimization.md GBuffer材質の同値共有。
+    // 通常のメッシュと、スキンド (骨で変形する) メッシュを別々の組として処理する。
+    for (bool skinned : { false, true }) {
+        auto queue = CollectGBufferQueue(state, skinned);
+        SortGBufferQueue(queue, skinned);
+        // インスタンシングのバッチ処理器を用意する。同じ設定の描画を溜めて、まとめて 1 回で描く。
+        const auto gpuFrustum = math::Frustum::FromViewProjection(state.frame.viewProjection);
+        InstanceBatcher batcher(ctx, out, h.gbufferShader,
+            ctx.settings.gpuInstancing ? h.gbufferInstancedShader : renderer::ResourceHandle<renderer::ShaderTag>{}, false, &gpuFrustum);
+        // 並べたメッシュ項目ごとに、描画コールを組み立てて提出する。
+        for (const auto& entry : queue) {
+            SubmitGBufferEntry(state, batcher, entry, skinned);
+        }
+        batcher.Flush();
+    }
+    // 最後に、インスタンシングで描くメッシュの GBuffer 描画を実行する。Hi-Z (遮蔽判定用の深度の階層) があればそれを使って隠れた物を省く。
+    const auto hierarchy = ctx.isDeferred ? ReadViewGpuHiZ(ctx) : GpuHiZ{};
+    if (hierarchy.depths.IsValid()) {
+        ExecuteInstanceGBuffer(ctx, out, hierarchy);
+    }
+    else {
+        ExecuteInstanceGBuffer(ctx, out);
+    }
+}
+
+void ExecuteDeferredDepthCopyPass(const RenderViewInputs& ctx)
+{
+    // GBuffer が持つ深度を、HDR バッファの深度へ複写する。Deferred の途中で、Forward 描画の物が GBuffer の物と正しく前後関係を判定できるようにするため。
+    auto& renderer  = ctx.commands;
+    auto& resources = ctx.resources;
+    auto& h         = ctx.handles;
+
+    // hdrRT をクリア (カラー・深度を最遠 = Reversed-Z の 0 にリセット) してから GBuffer 深度を転写する。
+    // この深度は Sky (DEPTH_SKY) と DeferredForwardOpaque (DEPTH_ON) が参照する。
+    // HDR バッファの色と深度を初期化してから、全画面の三角形 (頂点 3 つで画面全体を覆う描き方) で深度を書き写す。
+    renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+    ClearForCamera(renderer, ctx.camera);
+
+    if (!h.depthCopyShader.IsValid() || !ctx.Res().Target(resname::GBUFFER).IsValid()) {
+        return;
+    }
+
+    renderer::DrawCall dc;
+    dc.shader        = h.depthCopyShader;
+    dc.pipelineState = h.defaultPSO;
+    dc.vertexCount   = 3;
+    dc.textures[srv::DEPTH]   = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
+    // ライティングの描画を提出する。続いて、ステンシルシャドウ (形から作る影) があれば、その影を重ね、最後に直接ライトマップを加算する。
+    renderer.Submit(dc, resources);
+}
+
+} // namespace fbzz::renderer
