@@ -24,12 +24,21 @@
 
 namespace fbzz::editor {
 namespace {
+/// @brief ワーカー (焼き) とメインスレッド (UI・Operator) が共有する、進捗と中止の状態。
+/// @note shared_ptr で持つのは、BakeJob が置き換わっても、走っているワーカーが最後まで安全に書けるようにするため。
 struct Progress {
+    /// @note メインが true にし、ワーカーが焼きの途中で定期的に読む。どちらも同じ変数を同時に触る (データ競合になりうる: 2 つ以上のスレッドが同じ変数を同時に触り、うち 1 つが書き込み) ので atomic にする。
+    /// @note メモリオーダー (ある書き込みが他スレッドからいつ見えるかの約束) は既定の seq_cst。合図 1 つだけなので性能の差は無く、検討を省ける最も安全な選択にしている。
     std::atomic<bool> cancel = false; ///< 中止の要求。
+    /// @note ワーカーが書き、メインの status 表示が読む。表示専用で、ずれても次のフレームで追いつく。
     std::atomic<int> percent = 0; ///< 進捗率 [%]。
 };
+/// @brief 実行中 (または直近) の焼き 1 件。
+/// @note スレッド: result (future) と progress だけがワーカーと共有される。残りのメンバーはメインスレッドだけが読み書きする (Operator と Poll は同じメインスレッドで動く)。
+/// @note ワーカーへは input と出力パスを値で渡し、BakeJob 自体は渡さない。
 struct BakeJob {
     std::shared_ptr<Progress> progress; ///< 進捗と中止の共有状態。
+    /// @note valid() は「ワーカーが起動済みで、まだ結果を受け取っていない」を表し、実行中かどうかの判定に使う。wait_for(0) で待たずに完了を調べ、完了したら 1 回だけ get() する。
     std::future<std::string> result; ///< 焼きの結果。成功ならアセットのパス、失敗ならエラーメッセージ。
     std::filesystem::path staged; ///< 仮出力のパス。
     std::string project; ///< プロジェクトルート。
@@ -42,6 +51,7 @@ struct BakeJob {
     std::uint64_t stamp = 0; ///< ジョブの識別用の連番。
     std::string status; ///< 状態メッセージ。
 };
+/// @note 焼きは同時に 1 件だけなので、単一のグローバルにしている。メインスレッド専用で、ロックは無い。
 BakeJob g_bake;
 
 bool CanAuthor(const EditorContext& ctx)
@@ -64,6 +74,8 @@ void RemoveStaged()
 
 std::string WaterfallFluidBakeStatus(std::string_view node)
 {
+    // WaterfallFluidBakeStatus: メインスレッド (Inspector の描画や status Operator) から呼ばれ、表示用の文言を返す。
+    // ワーカーが書く percent を atomic で読むだけで、待たない。
     if (g_bake.node != node) {
         return {};
     }
@@ -75,17 +87,23 @@ std::string WaterfallFluidBakeStatus(std::string_view node)
 
 void PollWaterfallFluidBake(EditorContext& ctx)
 {
+    // PollWaterfallFluidBake: メインスレッドで毎フレーム呼ばれ、ワーカーの完了を確かめて、完了していれば結果をシーンへ公開する。
+    // ワーカーは仮出力 (Library/WaterfallBake) にだけ書く。最終出力・シーン・Undo に触るのは、完了を確かめた後のこの関数 (メイン) だけ。
     if (!g_bake.result.valid()) {
         return;
     }
     const bool sameScene = CanAuthor(ctx) && ctx.activeScene == g_bake.scene && ctx.projectRoot == g_bake.project
         && ctx.activeScene->GetRenderSceneGeneration() == g_bake.generation;
     if (!sameScene) {
+        // 焼いている間にシーンやプロジェクトが切り替わったら、結果が使えないので、ワーカーへ中止を依頼する。依頼するだけで待たない (ワーカーが次に cancel を読んだときに止まる)。
         g_bake.progress->cancel.store(true);
     }
+    // wait_for(0 秒) は待たずに状態だけを返す。まだ走っていれば次のフレームへ持ち越す (メインスレッドを止めない)。
     if (g_bake.result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
         return;
     }
+    // 完了済みなので get() はすぐ戻る。get() 以降、ワーカーの書き込み (仮出力ファイルを含む) はメインから見える。
+    // ここでワーカーは終了しており、以降仮出力を触るスレッドはメインだけになる (rename・削除を安全にできる)。
     g_bake.status = g_bake.result.get();
     if (g_bake.progress->cancel.load() || !g_bake.status.empty()) {
         if (g_bake.status.empty()) {
@@ -94,6 +112,7 @@ void PollWaterfallFluidBake(EditorContext& ctx)
         RemoveStaged();
         return;
     }
+    // 焼いている間にユーザーがウォーターフォールを編集していないかを確かめる。ワーカーは起動時のコピー (input) で焼いているので、シーンが変わっていると結果が合わない。
     auto* owner = ctx.activeScene->FindByGuid(g_bake.node);
     auto* waterfall = owner ? owner->GetComponent<scene::WaterfallComponent>() : nullptr;
     asset::WaterfallFluidBakeInput current;
@@ -114,6 +133,7 @@ void PollWaterfallFluidBake(EditorContext& ctx)
         return;
     }
     std::error_code moveError;
+    // 仮出力を最終の場所へ移す。同じボリューム内の rename なので、読む側から見て「全部ある」か「無い」かのどちらかになる (書きかけは見えない)。
     std::filesystem::rename(g_bake.staged, output, moveError);
     if (moveError) {
         g_bake.status = "Could not publish the baked 3D fluid asset.";
@@ -236,10 +256,13 @@ void RegisterWaterfallFluidOperators(OperatorRegistry& registry)
             job.lifetime = ctx.activeScene->GetComponentLifetime<scene::WaterfallComponent>(owner->GetID());
             job.originalClip = waterfall->fluidClip;
             job.stamp = input.stamp;
+            // ワーカーを起動する。渡すのは input (move)・出力パス・progress (shared_ptr) の値だけで、g_bake やシーンは渡さない。
+            // ワーカーが progress->cancel を定期的に確認し、percent を更新する。結果 (空文字列なら成功、そうでなければエラー文) は future で返る。
             job.result = TaskSystem::Submit([input = std::move(input), path = util::path_util::ToUtf8(job.staged),
                 progress = job.progress] {
                 return asset::BakeWaterfallFluidClip(input, path, progress->cancel, progress->percent);
             });
+            // 起動済みの job を g_bake に移す。先に g_bake.result.valid() が false であることを確かめているので、走っているワーカーの future を上書きして取りこぼすことはない。
             g_bake = std::move(job);
             return OpResult{};
         };

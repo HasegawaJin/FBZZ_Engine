@@ -64,30 +64,43 @@ std::string ToProjectRelative(const std::string& absPath)
 
 DependencyViewPanel::~DependencyViewPanel()
 {
+    // スレッドの寿命: 検索ワーカーは TaskSystem のスレッドで走り、パネルへの参照を持たない (値コピーと shared_ptr だけ)。
+    // よってパネルが先に破棄されても安全で、ここでは中止を依頼するだけにして、ワーカーの終了は待たない。
+    // 依頼 (cancel) を立てると、ワーカーはファイル 1 件ごとの確認で気づき、速やかに止まる。
     if (m_cancel) {
+        // relaxed (他のデータとの順序を保証しない最も軽いメモリオーダー) でよいのは、これが「そのうち気づけば止まる」だけの合図で、この値を根拠に他のデータを読み書きしないため。
         m_cancel->store(true, std::memory_order_relaxed);
     }
 }
 
 void DependencyViewPanel::RequestScan(const std::string& assetPath, const std::string& rootPath)
 {
+    // RequestScan: メインスレッド (UI) で、新しい検索を予約する。走っている検索があれば中止を依頼するが、ここでは待たない。
+    // 実際の起動は UpdateScan が、前のワーカーの完了を見届けてから行う (同時に 1 本だけ)。
     if (m_cancel) {
         m_cancel->store(true, std::memory_order_relaxed);
     }
     m_scannedPath = assetPath;
     m_rootPath = rootPath;
     m_scannedGuid.clear();
+    // 古い結果は先に消す。走っている古いワーカーの結果が後から届いても、cancel が立っているので UpdateScan が捨てる。
     m_results.clear();
     m_pending = !assetPath.empty() && !rootPath.empty();
 }
 
 void DependencyViewPanel::UpdateScan()
 {
+    // UpdateScan: メインスレッド (UI) で毎フレーム呼ばれる。検索ワーカーの完了を回収し、予約があれば次の検索を始める。
+    // ワーカーとは future (結果) と cancel (atomic の中止フラグ) だけでやり取りする。結果の vector はワーカーが作り、get() でメインへ所有権ごと移る。
+    // m_results・m_pending など他のメンバーはメインだけが触るので、ロックは要らない。
     if (m_scan.valid()) {
+        // wait_for(0 秒) は待たずに完了かどうかだけ返す。まだなら今フレームは戻る (UI を止めない)。ワーカーが終われば、次のフレームで get() できる。
         if (m_scan.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             return;
         }
+        // 完了済みなので get() は待たずに戻る。get() の後は、ワーカーが作った結果をメインが安全に読める (future が受け渡しの同期点になる)。
         auto hits = m_scan.get();
+        // 取り消された検索の結果は、古い選択のものなので公開しない。新しい検索の結果だけを m_results に入れる。
         if (!m_cancel->load(std::memory_order_relaxed)) {
             m_results = std::move(hits);
         }
@@ -112,10 +125,15 @@ void DependencyViewPanel::UpdateScan()
         return;
     }
 
+    // この検索専用の中止フラグを作る。shared_ptr にして、ワーカーとメインの両方が持つ: パネルが先に破棄されても、ワーカーが最後まで安全に読める。
+    // 検索ごとに作り直すので、前の検索の中止が新しい検索に影響しない。
     m_cancel = std::make_shared<std::atomic_bool>(false);
     const std::string selfKey = util::StringUtils::ToLower(
         util::path_util::NormalizePathSeparators(m_scannedPath));
     // パネルを捕捉せず、一度に一件だけ走らせる。選択切替で古い結果は公開しない。
+    // TaskSystem のワーカーで検索する。値コピー (root・guid・relative・selfKey) と cancel だけを渡し、パネルや AssetDatabase には触らせない。
+    // AssetDatabase など UI スレッド専用のデータは、上で先にメインが読んでコピーしてある。
+    // 戻り値の vector が future に入る。TaskSystem の future は破棄しても完了を待たない。
     m_scan = TaskSystem::Submit([root = m_rootPath, guid = m_scannedGuid, relative, selfKey, cancel = m_cancel] {
         std::vector<RefHit> results;
         namespace fs = std::filesystem;
@@ -123,6 +141,7 @@ void DependencyViewPanel::UpdateScan()
         fs::recursive_directory_iterator it(util::path_util::FromUtf8(root),
             fs::directory_options::skip_permission_denied, ec);
         const fs::recursive_directory_iterator end;
+        // ファイル 1 件ごとに cancel を確認する。立っていればループを抜けて、それまでの結果を返す (結果は呼び出し側が捨てる)。
         for (; !ec && it != end && !cancel->load(std::memory_order_relaxed); it.increment(ec)) {
             if (!it->is_regular_file(ec)) {
                 continue;

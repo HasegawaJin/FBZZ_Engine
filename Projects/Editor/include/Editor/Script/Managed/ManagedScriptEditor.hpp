@@ -227,7 +227,10 @@ private:
     bool m_playSession = false; ///< Play セッション中なら true。
     uint64_t m_parkedAppliedGeneration = 0; ///< Play 開始時に退避した適用世代。
     std::vector<std::filesystem::path> m_ownedGenerations; ///< このエディターが所有する世代のディレクトリを記録し、古い出力の片付けをその範囲に限る。
+    /// @note 世代ディレクトリを削除する worker (TaskSystem) の結果。valid() の間は走行中。回収は CompleteGenerationCleanup (メインスレッド) だけが行い、worker は m_ownedGenerations などのメンバーを触らない。
+    /// @note TaskSystem の future は破棄しても待たないので、終了時はデストラクターが CompleteGenerationCleanup(true) で明示的に待つ。
     std::future<std::vector<std::filesystem::path>> m_generationCleanup; ///< 世代ディレクトリの片付けを行う worker の結果。
+    /// @note 所有世代一覧を書き出す worker の結果。valid() の間は、同じファイルへ別の書き込み (同期保存・次の保存) を始めない。回収はメインスレッドだけが行う。
     std::future<bool> m_generationOwnershipSave; ///< 所有世代一覧の保存を行う worker の結果。
     std::uint64_t m_observedFingerprint = 0; ///< 監視側が最後に観測したソース指紋。
     std::uint64_t m_buildFingerprint = 0; ///< 実行中ビルドのソース指紋。

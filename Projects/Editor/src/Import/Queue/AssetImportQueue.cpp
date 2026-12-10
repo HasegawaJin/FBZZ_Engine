@@ -250,23 +250,31 @@ void AssetImportQueue::ForgetQueuedWork()
 
 ImportBatchResult AssetImportQueue::Update()
 {
+    // Update: 描画スレッド (メインスレッド) で毎フレーム呼ばれる。ワーカー (TaskSystem のスレッド) が進めているインポートの完了を回収するか、進捗を UI に出すか、新しいバッチを始める。
+    // ワーカーと共有するのは m_isImporting・m_done・m_total・m_threadDone (atomic)、m_statusText・m_completedPaths (m_statusMutex で保護) だけ。
+    // m_pending・m_inFlightSources・m_batchSources などのキュー類はメインスレッドだけが触るので、ロックは要らない。
     ImportBatchResult result;
 
+    // ワーカーが最後に立てる m_threadDone が true なら、バッチは終わっている。ここから先はワーカーが共有状態を変更しないので、安全に回収できる。
+    // (データ競合とは、2 つ以上のスレッドが同じ変数を同時に触り、うち 1 つが書き込みである状態のこと。C++ では未定義動作になる。)
     // スレッド完了チェック
     if (m_threadDone.load()) {
         m_threadDone.store(false);
         m_isImporting.store(false);
+        // future を手放す。TaskSystem の future は破棄しても待たない。ワーカーは m_threadDone を立てた直後に戻るだけなので、取り残しは無い。
         m_future = {};
         EditorTaskOverlay::End();
         asset::AssetManager::FlushFailed();
         {
             std::lock_guard<std::mutex> lock(m_statusMutex);
+            // 完了パスはワーカーが push_back する配列なので、ロックの中で swap だけして、すぐ手放す。ロックを持ったままモデルの Unload (重い処理) をしない。
             result.completed.swap(m_completedPaths);
         }
         for (const std::string& path : result.completed) {
             asset::AssetManager::Unload<asset::ModelAsset>(path);
         }
 
+        // m_inFlightSources はメインスレッドだけの集合なので、ここで外してよい。ワーカーは触らない。
         // 成否にかかわらず「処理中」の印を外す。失敗したものを外さないと、原本を直して保存し直しても
         // 処理中と見なされ、二度と再試行されない。失敗した原本は .meta の fingerprint が更新されていないので、
         // 次に触られた時点で改めて再インポート候補になる。
@@ -279,6 +287,7 @@ ImportBatchResult AssetImportQueue::Update()
         return result;
     }
 
+    // ワーカーが動いている間は、atomic の m_done / m_total から進捗を計算する。多少古い値を読んでも次のフレームで追いつくだけで、表示以外に使わない。
     // インポート中: 毎フレーム進捗をオーバーレイに反映
     if (m_isImporting.load()) {
         const size_t total = m_total.load();
@@ -286,6 +295,7 @@ ImportBatchResult AssetImportQueue::Update()
             EditorTaskOverlay::SetProgress(static_cast<float>(m_done.load()) / static_cast<float>(total));
         }
         {
+            // ワーカーが m_statusText を書き換える最中に c_str() を渡すと、解放済みの文字列を読みかねない。コピー先の UI 呼び出しが終わるまでロックを持つ。
             std::lock_guard<std::mutex> lock(m_statusMutex);
             EditorTaskOverlay::SetStatus(m_statusText.c_str());
         }
@@ -304,7 +314,11 @@ ImportBatchResult AssetImportQueue::Update()
 
 void AssetImportQueue::StartBatch()
 {
+    // StartBatch: メインスレッドから呼ばれ、実行待ち (m_pending) を 1 本のワーカーへ丸ごと渡してバッチを開始する。
+    // ワーカーはバッチ内の原本を順に 1 件ずつ変換する (1 本のスレッドで直列に処理する)。
+    // スレッドの寿命: TaskSystem のワーカーが実行し、終了を m_threadDone で通知する。メインは Update で回収する。キュー本体 (this) はバッチの間、破棄してはならない。
     const size_t total = m_pending.size();
+    // ワーカーを起動する前に、共有する数値を全部初期化する。起動後に書くと、ワーカーの更新と上書きし合う。
     m_total.store(total);
     m_done.store(0);
     m_isImporting.store(true);
@@ -318,6 +332,8 @@ void AssetImportQueue::StartBatch()
     EditorTaskOverlay::Begin("Importing Assets");
     EditorTaskOverlay::SetProgress(0.0f);
 
+    // 実行待ちの所有権をワーカー用の配列へ移す。以降、この配列に触るのはワーカーだけで (メインは触らない)、m_pending は空になる。
+    // こうしておくと、ワーカー実行中にメインが m_pending へ新しい要求を積んでも、ワーカーの処理と競合しない。
     auto imports = std::move(m_pending);
     // move 後の状態に依存しない (以降このフレームでも積まれ得る)
     m_pending.clear();
@@ -329,13 +345,16 @@ void AssetImportQueue::StartBatch()
         m_batchSources.push_back(pending.path);
     }
 
+    // ラムダは imports を move で受け取り (所有権はワーカーへ)、this でキューの atomic と mutex を共有する。
     m_future = fbzz::TaskSystem::Submit([this, imports = std::move(imports)]() mutable {
         for (const PendingModelImport& pending : imports) {
             {
                 std::lock_guard<std::mutex> lock(m_statusMutex);
+                // UI が読む表示文字列を、ロックの中で更新する。
                 m_statusText = util::path_util::GetFilename(pending.path);
             }
 
+            // 重い変換はロックの外で呼ぶ。ImportModelSource の中に、変換同士・設定保存との排他がある (ModelImport.cpp)。
             const ModelImportResult importResult = ImportModelSource(pending.path, pending.options);
             if (importResult.imported) {
                 if (!importResult.optionsSaved || !importResult.cacheSaved) {
@@ -344,8 +363,10 @@ void AssetImportQueue::StartBatch()
                 std::lock_guard<std::mutex> lock(m_statusMutex);
                 m_completedPaths.push_back(pending.path);
             }
+            // 1 件終わるごとに完了数を進める。fetch_add は読み出しと加算を不可分に行うので、他のスレッドが読んでも壊れない。
             m_done.fetch_add(1);
         }
+        // ワーカーの最後に立てる。メインはこれを見てバッチ完了とみなし、m_completedPaths を回収する。これより後にワーカーが共有状態へ書き込むことは無い。
         m_threadDone.store(true);
     });
 }

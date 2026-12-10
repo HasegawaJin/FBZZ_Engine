@@ -308,23 +308,31 @@ OpData Outputs(const std::string& projectRoot, const std::string& sourceGuid)
     return outputs;
 }
 
+/// @brief 非同期に走る取り込み 1 件の記録。
+/// @note スレッド: ワーカー (TaskSystem のスレッド) が触るのは future の戻り値だけ。status・finished など他のメンバーは、Operator を実行するメインスレッドだけが読み書きする。
+/// @note そのため mutex も atomic も持たず、ワーカーとの受け渡しは future の get() が唯一の同期点になる。
 struct ModelImportJob {
     int id = 0; ///< ジョブの ID。
     std::string projectRoot; ///< プロジェクトルート。
     std::string path; ///< 取り込み元のパス。
     std::string sourceGuid; ///< 取り込み元アセットの GUID。
+    /// @note ワーカーが ImportModelSource の結果を書き込む口。メインは wait_for(0) で完了を調べ、完了済みのときだけ get() で受け取る (待たない)。
+    /// @note future は std::async 以外 (TaskSystem::Submit) の生成物なので、破棄しても完了を待たない。待つのは ModelImportJobs のデストラクターと waitForModelImports だけ。
     std::future<ModelImportResult> future; ///< 非同期の取り込み結果。
     OpData status; ///< 応答に返す状態。
     bool finished = false; ///< 完了したか。
 };
 
 /// @note 登録簿の実行と状態照会が共有所有し、ワーカーはリクエスト値だけを保持する。
+/// @brief 取り込みジョブの一覧。Operator の exec (メインスレッド) からだけ触る。
 struct ModelImportJobs {
     int nextId = 1; ///< 次に発行するジョブ ID。
     std::vector<ModelImportJob> jobs; ///< 実行中と完了済みのジョブ。
     /// @brief 実行中の取り込みが終わるまで待つ。
     ~ModelImportJobs()
     {
+        // スレッドの寿命: ワーカーはこの一覧の外へ参照を持たない (ソースとオプションは値コピーで渡している)。
+        // それでもワーカーが書き込みの途中でプロセスが終わらないよう、破棄時に未完了の future を全て待つ。待たずに破棄すると、取り込み途中のファイルが残る。
         for (auto& job : jobs) if (job.future.valid()) job.future.wait();
     }
 };
@@ -363,6 +371,8 @@ void RegisterModelImportOperators(OperatorRegistry& registry)
         op.poll = [inspect](const OpContext& context, const OpArgs&) {
             return !context.ctx.projectRoot.empty() && (inspect || !context.ctx.playMode || context.ctx.playMode->IsInEditor());
         };
+        // この exec はメインスレッドで動く。jobs (shared_ptr) の中身はメインスレッドだけが触るので、ロックは要らない。
+        // 取り込みは未完了のジョブがあれば新しく受け付けない (MODEL_IMPORT_BUSY)。ImportModelSource の内部も全体が 1 本のロックで直列なので、並べて走らせても速くならない。
         op.exec = [inspect, configure, jobs](OpContext& context, const OpArgs& args) {
             if (!inspect) for (const auto& job : jobs->jobs)
                 if (!job.finished) {
@@ -420,6 +430,8 @@ void RegisterModelImportOperators(OperatorRegistry& registry)
                 job.status.Set("job", OpData(job.id));
                 job.status.Set("path", OpData(source));
                 job.status.Set("state", OpData("running"));
+                // エディター終了時など、他のコードが「取り込みが走っているか」を知るための窓口。
+                // weak_ptr にしているのは、窓口を持つ EditorContext の方が長生きしても、破棄済みの jobs を触らないため (lock が失敗すれば false を返す)。
                 context.ctx.modelImportBusy = [weak = std::weak_ptr<ModelImportJobs>(jobs)] {
                     if (const auto state = weak.lock())
                         for (const auto& active : state->jobs)
@@ -428,10 +440,14 @@ void RegisterModelImportOperators(OperatorRegistry& registry)
                             }
                     return false;
                 };
+                // 終了処理から呼ばれ、走っているワーカーの完了を待つ。wait() はワーカーが終わるまでメインスレッドを眠らせる (起こすのはワーカーの終了)。
+                // 待たずに ModelImportJobs ごと破棄してプロジェクトを閉じると、生成中のファイルが壊れる。
                 context.ctx.waitForModelImports = [weak = std::weak_ptr<ModelImportJobs>(jobs)] {
                     if (const auto state = weak.lock())
                         for (auto& active : state->jobs) if (active.future.valid()) active.future.wait();
                 };
+                // ワーカーへ渡すのは source と options の値コピーだけ。jobs や context は渡さないので、Operator が終わってもワーカーは安全に動き続けられる。
+                // ここから先、取り込みの進行 (ファイル生成) はワーカーが行い、メインは status Operator で完了を確認する。
                 job.future = fbzz::TaskSystem::Submit([source, options] { return ImportModelSource(source, options); });
                 OpData status = job.status;
                 jobs->jobs.push_back(std::move(job));
@@ -466,11 +482,14 @@ void RegisterModelImportOperators(OperatorRegistry& registry)
     jobParam.type = OpParamType::Int;
     jobParam.desc = "Job number returned by asset.model.import";
     status.params.push_back(std::move(jobParam));
+    // status はメインスレッドで動く。完了済みのジョブだけ get() で結果を受け取り、AssetDatabase などメインスレッド専用の更新をここで行う (ワーカーは触らない)。
     status.exec = [jobs](OpContext& context, const OpArgs& args) {
         for (auto& job : jobs->jobs) {
             if (job.id != args.GetInt("job")) {
                 continue;
             }
+            // wait_for(0 秒) は待たずに状態を返す。ready なら get() は待たずに戻るので、MCP の応答は止まらない。
+            // get() 以降は、ワーカーが書いた結果をメインが安全に読める。
             if (!job.finished && job.future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
                 const ModelImportResult result = job.future.get();
                 const bool success = result.imported && result.optionsSaved && result.cacheSaved;

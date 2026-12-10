@@ -118,7 +118,11 @@ private:
     std::string m_typeIconRoot; ///< 種別アイコンを探索したベースディレクトリ。
     std::array<renderer::ResourceHandle<renderer::TextureTag>, assetthumbnail::ICON_CACHE_SIZE> m_typeIcons{}; ///< 種別アイコンのテクスチャハンドル。添字は種別のアイコンスロット。
     std::array<bool, assetthumbnail::ICON_CACHE_SIZE> m_typeIconAttempted{}; ///< 各種別のアイコンを読み込み済みか試行した記録。
+    /// @note ワーカー (std::async のスレッド) のデコード結果を受け取る口。ワーカーが書くのは戻り値だけで、メンバー変数は触らない。
+    /// @note メインは wait_for(0) で完了を調べ、完了したときだけ get() する。同時に走るのは 1 件だけ (valid() の間は次を始めない)。
+    /// @note 破棄時はワーカーの終了を待つ (std::async の future の性質)。
     std::future<assetthumbnail::Image> m_decodeFuture; ///< バックグラウンドのサムネイル画像読み込みを受け取る future。
+    /// @note m_decodeJob* の 3 つ (パス・要求番号・原本の更新時刻) は、メインスレッドだけが読み書きする。ワーカーとは共有しない。完了時に古い結果を捨てる判断だけに使う。
     std::string m_decodeJobPath; ///< 現在のデコードジョブが対象とするアセットのパス。
     uint64_t m_decodeJobTicket = 0; ///< デコード開始時に割り当てた要求番号。
     std::filesystem::file_time_type m_decodeJobWriteTime{}; ///< デコード開始時の原本更新時刻。反映前に編集されていないか照合する。

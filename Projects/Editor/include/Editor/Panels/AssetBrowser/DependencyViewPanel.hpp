@@ -36,7 +36,10 @@ private:
     std::string m_scannedGuid; ///< 直近に検索した参照先アセットの GUID。
     std::string m_rootPath; ///< 参照元を走査するためのプロジェクトのルートパス。
     std::vector<RefHit> m_results; ///< 現在の検索対象を参照するファイルの一覧。
+    /// @note ワーカーの結果の受け取り口。valid() の間は検索中で、完了後に UpdateScan が get() して m_results へ移す。UpdateScan (メインスレッド) だけが触る。
     std::future<std::vector<RefHit>> m_scan; ///< バックグラウンド参照検索の結果を回収する future。
+    /// @note 中止フラグ。メインが true にし、ワーカーがファイル 1 件ごとに読む。atomic にしているのは、2 つのスレッドが同じ bool を同時に読み書きするとデータ競合 (未定義動作) になるため。
+    /// @note shared_ptr なので、ワーカーが動いている間はパネルが破棄されてもフラグが生き残る。
     std::shared_ptr<std::atomic_bool> m_cancel; ///< 参照検索のワーカーへ中止を伝える共有フラグ。
     bool m_pending = false; ///< 現在の参照検索の結果を待っているか。
 };

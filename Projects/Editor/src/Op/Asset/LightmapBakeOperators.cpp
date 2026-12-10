@@ -25,6 +25,9 @@
 namespace fbzz::editor {
 namespace {
 
+/// @brief ライトマップ 1 回分のベイク作業。入力のスナップショットと、ワーカーが書く結果を 1 つにまとめる。
+/// @note スレッド: メインスレッド (Operator) が入力を書き終えてから jthread を起動する。起動後、入力 (m_vertices〜m_padding) はワーカーが読むだけで、メインは書かない。
+/// @note 結果 (m_result・m_seconds) を書くのはワーカーだけで、m_ready が true になるまでメインは読まない。進捗 (m_progress) は atomic で公開する。
 struct LightmapJob {
     std::vector<asset::LightmapVertex> m_vertices; ///< 受光メッシュから取得したワールド空間の頂点。
     std::vector<uint32_t> m_indices; ///< 受光メッシュの頂点を参照する三角形索引。
@@ -37,10 +40,15 @@ struct LightmapJob {
     uint32_t m_resolution = 256; ///< ライトタイルの一辺 [texel]。
     uint32_t m_padding = 4; ///< UV 島の余白の幅 [texel]。
     uint64_t m_sceneGeneration = 0; ///< 実行中にシーンを切り替えたことを検出する識別子。
+    /// @note 表示専用の進捗。ワーカーが書き、メインの status Operator が読む。メモリオーダー (書き込みが他スレッドからいつ見えるかの約束) は relaxed: 他のデータを公開しないので順序の保証は要らない。
     std::atomic<float> m_progress = 0.0f; ///< ワーカースレッドが公開する全体進捗 [0,1]。
+    /// @note 「結果が確定した」の印。ワーカーが m_result と m_seconds を書いてから release で true にし、メインは acquire で読む。
+    /// @note acquire で true と見えた時点で、ワーカーがそれ以前に書いた全て (m_result など) がメインから見える。この順序が無いと、書きかけの結果を読むデータ競合 (2 つ以上のスレッドが同じ変数を同時に触り、うち 1 つが書き込み) になる。
     std::atomic<bool> m_ready = false; ///< ワーカーが結果と時間を確定した場合に true。
+    /// @note ワーカーだけが書く。m_ready が true になるまで、メインは読まない (読むと書きかけになる)。
     asset::LightmapBakeResult m_result; ///< 完了したベイクの照度と検査結果。
     double m_seconds = 0.0; ///< ワーカーがベイクにかけた実時間 [s]。
+    /// @note jthread は破棄時に request_stop してから join する。メンバーの最後に置いているので、LightmapJob の破棄では最初にワーカーが止まり、その後で他のメンバー (ワーカーが参照する入力) が壊れる。
     std::jthread m_worker; ///< 最初に停止・合流してから、参照先のスナップショットを破棄する。
 
     asset::LightmapBakeInput Input() const
@@ -99,6 +107,10 @@ bool CaptureNodes(scene::Scene& scene, const OpData* nodes, LightmapJob& job, bo
 
 OpResult StartBake(OpContext& context, const OpArgs& args, std::unique_ptr<LightmapJob>& active)
 {
+    // StartBake: メインスレッドで動く Operator。シーンから値をコピーして LightmapJob を作り、ベイク用の jthread を起動する。
+    // ワーカーと共有するのは、作ったジョブ 1 つ (m_progress・m_ready・m_result) だけで、Scene やアセットへの参照は渡さない。
+    // 同時に走るベイクは 1 つだけ。前のベイクが終わっていなければ LIGHTMAP_BUSY で断る。
+    // 前のワーカーが動いている間は、新しいジョブで置き換えない (置き換えると、走っているワーカーの jthread を join して待つことになり UI が止まる)。
     if (active && !active->m_ready.load(std::memory_order_acquire)) {
         return OpResult::Err("LIGHTMAP_BUSY", "Finish or cancel the bake in progress.");
     }
@@ -122,20 +134,29 @@ OpResult StartBake(OpContext& context, const OpArgs& args, std::unique_ptr<Light
     if (const auto* blockers = args.GetData("occluders"); blockers && !CaptureNodes(scene, blockers, *job, false)) {
         return OpResult::Err("BAD_OCCLUDERS", "A static mesh with Cast Shadows and Bake Static Shadow enabled is required.");
     }
+    // ここまでで入力のコピーが揃った。以降、この入力はワーカーが読むだけにする。
+    // シーンの世代番号は、保存時に「ベイク中にシーンが切り替わっていないか」を確かめるために控える。
     job->m_projectRoot = editor.projectRoot;
     job->m_sceneGeneration = scene.GetRenderSceneGeneration();
     job->m_receiverId = receiver->instanceId;
     job->m_resolution = static_cast<uint32_t>(args.GetInt("resolution", 256));
     job->m_padding = static_cast<uint32_t>(args.GetInt("padding", 4));
+    // ワーカーを起動する。jthread の構築は、それ以前のメインの書き込み (入力のコピー) をワーカーから見えるようにする同期点になる。
+    // worker (生ポインタ) の寿命: ジョブは active (unique_ptr) が所有し、jthread が最後のメンバーとして先に join されるので、ワーカーが動いている間ジョブは破棄されない。
+    // stop_token は中断の合図で、メインの Cancel が request_stop() するとワーカーに伝わる。
     job->m_worker = std::jthread([worker = job.get()](std::stop_token stop) {
         const auto start = std::chrono::steady_clock::now();
+        // ベイク本体 (重い計算) はワーカーで走る。進捗コールバックはワーカーから呼ばれ、進捗を atomic に書き、戻り値の false で計算を中断させる (stop_requested なら中断)。
         worker->m_result = asset::BakeDirectLightmap(worker->Input(), [&](float progress) {
+            // 進捗は表示用なので relaxed で書く。
             worker->m_progress.store(progress, std::memory_order_relaxed);
             return !stop.stop_requested();
         });
         worker->m_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        // 結果と時間を書き終えたので、最後に release で ready を立てる。これより後でワーカーが共有データを書くことは無い。
         worker->m_ready.store(true, std::memory_order_release);
     });
+    // ジョブの所有権を active へ移す。以前のジョブがあれば、ここで破棄される (終わっていることは確認済みなので join はすぐ戻る)。
     active = std::move(job);
     return OpResult::Ok();
 }
@@ -147,6 +168,9 @@ toml::array Float3(math::Vector3 value)
 
 OpResult SaveBake(OpContext& context, const OpArgs& args, const LightmapJob* job)
 {
+    // SaveBake: メインスレッドで動く Operator。完了したベイクの結果を DDS と対応表として保存する。
+    // ワーカーは既に終わっているので、結果の読み出しにロックは要らない (ready が acquire で確認できた場合だけ読む)。
+    // acquire で ready を確認してから m_result を読む。ready が立っていなければ、ワーカーがまだ書いている最中なので、読まずに断る。
     if (!job || !job->m_ready.load(std::memory_order_acquire)
         || job->m_result.status != asset::LightmapBakeStatus::COMPLETE) {
         return OpResult::Err("LIGHTMAP_NOT_READY", "There is no bake result to save.");
@@ -237,6 +261,8 @@ OpResult SaveBake(OpContext& context, const OpArgs& args, const LightmapJob* job
 
 void RegisterLightmapBakeOperators(OperatorRegistry& registry)
 {
+    // RegisterLightmapBakeOperators: ベイク・状態・中断・保存の 4 つの Operator を登録する。4 つとも、メインスレッドで動く。
+    // 4 つが共有する active (shared_ptr<unique_ptr<LightmapJob>>) はメインスレッドだけが触る。ワーカーとの間は LightmapJob 内の atomic だけで結ぶ。
     // 操作登録簿がジョブを所有する。Editor 終了時は jthread が中止要求と合流を行う。
     auto active = std::make_shared<std::unique_ptr<LightmapJob>>();
     const auto canEdit = [](const OpContext& context, const OpArgs&) {
@@ -270,6 +296,7 @@ void RegisterLightmapBakeOperators(OperatorRegistry& registry)
         if (!job) {
             result.Set("status", OpData("idle"));
         } else {
+            // ready が true のときだけ m_result と m_seconds を読む。false (ベイク中) の間はワーカーが書いているので、触らない。
             const bool ready = job->m_ready.load(std::memory_order_acquire);
             result.Set("status", OpData(ready ? StatusName(job->m_result.status) : "baking"));
             result.Set("progress", OpData(job->m_progress.load(std::memory_order_relaxed)));
@@ -293,6 +320,8 @@ void RegisterLightmapBakeOperators(OperatorRegistry& registry)
     cancel.kind = OpKind::Action;
     cancel.exec = [active](OpContext&, const OpArgs&) {
         if (*active && !(*active)->m_ready.load(std::memory_order_acquire)) {
+            // 中断を依頼するだけで、ここでは待たない (ワーカーは次の進捗コールバックで stop_requested に気づいて抜ける)。
+            // ready が立つのは中断完了後 (CANCELLED の結果が確定したとき)。次のベイクはそのとき受け付ける。
             (*active)->m_worker.request_stop();
         }
         return OpResult::Ok();

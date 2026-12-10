@@ -185,9 +185,15 @@ struct FluidThumbResult {
     fluid::FluidShading shading = fluid::FluidShading::Smoke; ///< サムネイルを描いたシェーディング種別。
 };
 
+/// @brief ギャラリーのサムネイル生成 (ワーカー) とメインスレッドの連絡口。
+/// @note スレッド構成: ワーカーが 1 本、プリセットを順に数コマだけ解いて絵を作り、Push で積む。メインは毎フレーム Take で受け取り、GPU へ上げる (GPU の操作はメインだけ)。
+/// @note 用語: データ競合とは、2 つ以上のスレッドが同じ変数を同時に触り、うち 1 つが書き込みである状態で、C++ では未定義動作になる。以下の atomic と mutex はこれを避けるために使う。
 struct FluidThumbChannel {
+    /// @note メインが true にし、ワーカーが 1 件ごとに読む「中止の合図」。メモリオーダー (書き込みが他スレッドからいつ見えるかの約束) は relaxed: 気づくのが少し遅れても害が無く、他のデータの受け渡しに使わないため。
     std::atomic<bool> cancel{ false };
+    /// @note ワーカーが最後に release で true にし、メインが acquire で読む。true と見えたら、ワーカーがそれ以前に Push した結果が全て見える。true を見たメインは worker を join してよい (ワーカーはもう共有データを触らない)。
     std::atomic<bool> done{ false };
+    /// @note mutex が守るのは ready だけ。ワーカーの Push とメインの Take (swap) が同時に vector を変更して壊れるのを防ぐ。ロックは 1 本で、保持中に重い処理 (解く・描く) はしない。ロック順の決まりは無い。
     std::mutex mutex; ///< ready を守るミューテックス。
     std::vector<FluidThumbResult> ready; ///< 完成してメインスレッドが未回収のサムネイル。
 
@@ -195,12 +201,14 @@ struct FluidThumbChannel {
 
     void Push(FluidThumbResult&& item)
     {
+        // Push: ワーカーから呼ばれ、できたサムネイルを箱へ積む。ロックの中では vector への追加だけを行う。
         std::lock_guard<std::mutex> lock(mutex);
         ready.push_back(std::move(item));
     }
 
     [[nodiscard]] std::vector<FluidThumbResult> Take()
     {
+        // Take: メインスレッドから呼ばれ、溜まった結果を全部取り出す。ロックの中では swap だけを行い、取り出した後の処理 (画像の取り込み) はロックの外で行う (長く持つとワーカーの Push が待たされる)。
         std::vector<FluidThumbResult> taken;
         std::lock_guard<std::mutex> lock(mutex);
         taken.swap(ready);
@@ -257,10 +265,15 @@ void FluidExtrasSolveThumbnail(const fluid::FluidRecipe& recipe, asset::FluidFra
 void FluidExtrasThumbnailWorker(std::vector<FluidThumbRequest> requests,
                                 std::shared_ptr<FluidThumbChannel> channel)
 {
+    // FluidExtrasThumbnailWorker: サムネイル用ワーカースレッドの本体。requests (値でもらったコピー) を順に解いて Push する。
+    // メインと共有するのは channel だけ。ギャラリーの entries など、メインが書き換えるデータには触らない。
+    // どの経路で終わっても (中止でも) 最後に done を立てるので、メインは終了を取りこぼさない。
     // Texture 形状の発生源は画像を WIC で読む。COM を初期化していないスレッドでは読めず、
     // «板の形に湧く» 別の絵になってしまう。
+    // このスレッドで COM (Windows の部品呼び出し規約) を初期化する。ComScope が生きている間だけ有効で、スコープを抜けると片付ける。COM はスレッドごとの初期化が必要で、していないスレッドから WIC を呼ぶと失敗する。
     const ComScope com;
     for (const FluidThumbRequest& request : requests) {
+        // 1 件解く前に、中止の合図を確認する。ギャラリーが閉じられた場合などに、残りの重い計算を省く。
         if (channel->Cancelled()) {
             break;
         }
@@ -270,6 +283,7 @@ void FluidExtrasThumbnailWorker(std::vector<FluidThumbRequest> requests,
         FluidExtrasSolveThumbnail(request.recipe, result.image);
         channel->Push(std::move(result));
     }
+    // 完了の印。release で書くので、ここまでの Push がメインから見える。これより後でワーカーは channel を触らない。
     channel->done.store(true, std::memory_order_release);
 }
 
@@ -323,7 +337,9 @@ struct FluidGalleryState : private renderer::IGpuResourceOwner {
     std::string name; ///< 作成するアセット名の入力欄。
     std::string directory; ///< 保存先ディレクトリの入力欄。
     std::string error; ///< 直近の作成エラー。なければ空。
+    /// @note スレッドの寿命: FluidExtrasBuildEntries で起動し、FluidExtrasTickThumbnails (完了後)・FluidExtrasStopThumbnailWorker (中止)・デストラクターのどれかで必ず join する。同時に走るのは 1 本だけ。
     std::thread worker; ///< サムネイル生成のワーカースレッド。
+    /// @note メインだけが代入・reset する。ワーカーは起動時に渡されたコピーを使うので、メインが reset しても、ワーカーが終わるまで Channel は生き残る。
     std::shared_ptr<FluidThumbChannel> channel; ///< ワーカーからメインスレッドへ結果を渡す口。
     renderer::ResourceOwnerBinding binding; ///< 登録先の Manager との結び付き。
 
@@ -334,6 +350,8 @@ struct FluidGalleryState : private renderer::IGpuResourceOwner {
     /// @note 先に登録を外す。Manager が既に無ければ GPU 資源には触らず、裏のスレッドを畳むだけで済む。
     ~FluidGalleryState()
     {
+        // スレッドの寿命: 破棄の前に、必ずワーカーへ中止を頼んで join する。ワーカーが動いたまま破棄すると、std::thread が joinable のまま破棄されて std::terminate になる。
+        // ワーカーは Channel だけを触る (この状態への参照を持たない) ので、join さえすれば他のメンバーの破棄順を気にしなくてよい。
         binding.Unbind();
         if (channel != nullptr) {
             channel->cancel.store(true, std::memory_order_relaxed);
@@ -435,6 +453,8 @@ ImU32 FluidExtrasFallbackColor(const FluidGalleryEntry& entry)
 
 void FluidExtrasStopThumbnailWorker(FluidGalleryState& gallery)
 {
+    // FluidExtrasStopThumbnailWorker: メインスレッドで、サムネイルのワーカーを中止して終わるまで待つ。
+    // 手順: 中止の合図 → join で終了を待つ → channel を手放す。ワーカーは 1 件の解きが終わってから合図に気づくので、join は最大でプリセット 1 件を解く時間だけ待つ。
     if (gallery.channel != nullptr) {
         gallery.channel->cancel.store(true, std::memory_order_relaxed);
     }
@@ -519,6 +539,8 @@ void FluidExtrasBuildEntries(EditorContext& ctx, FluidGalleryState& gallery)
     if (requests.empty()) {
         return;
     }
+    // ワーカーを起動する。requests を move で渡す (以降メインは触らない)。最大件数は kFluidGalleryMaxThumbs で、解く量を抑えている。
+    // std::thread の構築は、それ以前のメインの書き込みをワーカーから見えるようにする同期点になる。
     gallery.channel = std::make_shared<FluidThumbChannel>();
     gallery.worker = std::thread([requests = std::move(requests), shared = gallery.channel]() mutable {
         FluidExtrasThumbnailWorker(std::move(requests), shared);
@@ -528,6 +550,8 @@ void FluidExtrasBuildEntries(EditorContext& ctx, FluidGalleryState& gallery)
 /// @note 解けた絵を取り込み、まだ載せていないものを GPU へ上げる。
 void FluidExtrasTickThumbnails(EditorContext& ctx, FluidGalleryState& gallery)
 {
+    // FluidExtrasTickThumbnails: メインスレッドで毎フレーム呼ばれる。ワーカーが作ったサムネイルを受け取り、GPU へ上げる。
+    // 受け取り (Take) と、完了した worker の join はここで行う。join は done を確認してから呼ぶので待たない。
     if (gallery.channel != nullptr) {
         for (FluidThumbResult& item : gallery.channel->Take()) {
             if (item.index < 0 || item.index >= static_cast<int>(gallery.entries.size())) {
@@ -539,6 +563,8 @@ void FluidExtrasTickThumbnails(EditorContext& ctx, FluidGalleryState& gallery)
             entry.hasImage = entry.image.size > 0;
             entry.uploaded = false;
         }
+        // ワーカーが完了していれば join して片付ける。acquire で done が true と見えれば、ワーカーの Push は全て完了している。
+        // 注意: 上の Take はこの確認より前に済んでいる。Take と done の確認の間に最後の Push と done の store が起きると、その 1 件は取り出されないまま channel が手放される (最後のサムネイルが載らない可能性)。
         if (gallery.channel->done.load(std::memory_order_acquire)) {
             if (gallery.worker.joinable()) {
                 gallery.worker.join();
@@ -882,6 +908,9 @@ void FluidExtrasShrinkPreview(FluidExtrasImage& image, const asset::FlipbookGrid
     image.rgba = std::move(pixels);
 }
 
+/// @brief 焼き済みアトラスの読み込み (ワーカー) の結果を、メインスレッドへ渡す箱。
+/// @note 受け渡しの規則: ワーカーが全メンバーを書き終えてから done を release で立てる。メインは done を acquire で読み、true を見てからメンバーを読む。それまでメインはメンバーに触らない (触るとデータ競合になる)。
+/// @note 箱は shared_ptr で持つ。メインが読み込みをやり直して箱を手放しても、走っているワーカーは自分のコピーで最後まで安全に書ける。
 struct FluidBakedLoadChannel {
     std::atomic<bool> done{ false };
     FluidExtrasImage color; ///< 色フリップブックの画像。
@@ -1068,9 +1097,9 @@ void FluidExtrasInspectVfxLoop(FluidBakedState& baked)
     physics::World probeWorld;
     scene::ParticleLoopInspection at30;
     scene::ParticleLoopInspection at60;
-    if (!scene::InspectParticleEmitterLoop(probeScene, probeWorld, *object, *emitter, 30, 3,
+    if (!scene::InspectParticleEmitterLoop({probeScene, probeWorld, *object, *emitter}, 30, 3,
                                            baked.frameCoverage, at30)
-        || !scene::InspectParticleEmitterLoop(probeScene, probeWorld, *object, *emitter, 60, 3,
+        || !scene::InspectParticleEmitterLoop({probeScene, probeWorld, *object, *emitter}, 60, 3,
                                               baked.frameCoverage, at60)) {
         baked.vfxLoopReport = LOCT("Cannot check CPU loop playback (check the .vfx Loop / Duration / Simulation Mode).");
         return;
@@ -1151,6 +1180,9 @@ bool FluidExtrasAnalyzeAppearance(const std::filesystem::path& base, const std::
 
 void FluidExtrasLoadBaked(EditorContext& ctx, FluidBakedState& baked)
 {
+    // FluidExtrasLoadBaked: メインスレッドから毎フレーム呼ばれる。焼き済みアトラスの読み込みを別スレッドで始め、終わったら結果を baked へ取り込む。
+    // ファイルの読み込み・デコード・ループの継ぎ目の解析は重いので、ワーカーで行う。GPU テクスチャの作成など renderer を触る処理は、ワーカーが終わった後にメインで行う。
+    // 2 回目以降の呼び出しは、done を見て待たずに戻る (ポーリング)。
     if (ctx.resources == nullptr) {
         baked.message = "No renderer: the baked atlas cannot be shown.";
         baked.messageIsError = true;
@@ -1162,6 +1194,7 @@ void FluidExtrasLoadBaked(EditorContext& ctx, FluidBakedState& baked)
         baked.messageIsError = false;
         baked.vfxLoopReport.clear();
         baked.vfxLoopWarning = false;
+        // ワーカーへ渡す入力は、ここで全部ローカル変数へコピーする。ワーカーが baked (メインが書き換える状態) を直接読むと、データ競合になるため。
         auto channel = std::make_shared<FluidBakedLoadChannel>();
         const std::filesystem::path base = util::path_util::FromUtf8(baked.fluidPath).replace_extension();
         const bool volume = baked.volume;
@@ -1173,6 +1206,8 @@ void FluidExtrasLoadBaked(EditorContext& ctx, FluidBakedState& baked)
         bool loop = false;
         float strength = 0.0f;
         FluidExtrasResolvePlayback(baked, grid, fps, loop, strength);
+        // ワーカーを起動して、すぐ detach (手放す) する。join する相手を持たない代わりに、完了の通知は done だけで行う。
+        // ワーカーが触るのは、値で捕捉した入力と channel だけ。detach したスレッドは、channel (shared_ptr) を持つ限りは安全に動けるが、プロセス終了時には途中で打ち切られうる。
         std::thread([channel, base, volume, recipe, shading, grid, strength, materialPath]() {
             if (!FluidExtrasLoadFirst(FluidExtrasOutputCandidates(base, volume, false),
                                       channel->color, channel->colorPath) || !channel->color.Valid()) {
@@ -1212,14 +1247,17 @@ void FluidExtrasLoadBaked(EditorContext& ctx, FluidBakedState& baked)
                     FluidExtrasPremultiply(channel->color.rgba);
                 }
             }
+            // 完了の印。成功でも失敗 (error が入った場合) でも必ず立てる。立てないと、メインが永遠に「読み込み中」のままになる。それ以前の書き込み (color・error など) を、acquire で読むメインから見えるようにするため release にしている。
             channel->done.store(true, std::memory_order_release);
         }).detach();
         baked.loading = std::move(channel);
         return;
     }
+    // まだワーカーが走っていれば何もせず戻る。acquire で true と見えたら、ワーカーの書き込みが全て見える。
     if (!baked.loading->done.load(std::memory_order_acquire)) {
         return;
     }
+    // 箱の所有権をメインのローカル変数へ移す。以降、ワーカーはもう書かない (done を立てた後は channel に触らない) ので、ロック無しで読み書きできる。
     auto channel = std::move(baked.loading);
     baked.pendingLoad = false;
     if (!channel->error.empty()) {

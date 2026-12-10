@@ -17,8 +17,10 @@ namespace fbzz {
 
 class TaskSystem {
 public:
+    /// @brief 共有プール以外のワーカーの種類。統計 (Stats) でカテゴリー別に数えるために使う。
     enum class ExternalWorkerCategory : std::uint8_t { Other, Audio, VolumeFluid };
 
+    /// @brief プールの稼働状況のスナップショット。各値は別々に読み取るため、互いに一瞬ずれることがある (表示用)。
     struct Stats {
         int workerCount = 0; ///< 共有プールのワーカー数。
         int queuedCount = 0; ///< 待機中のタスク数。
@@ -49,8 +51,15 @@ public:
 
     /// @brief エンジン起動時に一度だけ呼ぶ。numWorkers=0 で hw_concurrency を使用。
     FBZZ_ENGINE_API static void Init(int numWorkers = 0);
+    /// @brief プールを止める。投入済みのタスクをすべて実行し終えてから全ワーカーを join する。
+    /// @note メインスレッドから 1 回だけ呼ぶ。Init / Shutdown と Submit を別スレッドで同時に呼んではならない。
     FBZZ_ENGINE_API static void Shutdown();
 
+    /// @brief 関数を共有プールのワーカーで非同期に実行し、結果を受け取る future を返す。
+    /// @param[in] fn 実行する関数。コピー / ムーブして保持する。
+    /// @param[in] args fn へ渡す引数。コピー / ムーブして保持する (参照を渡したいときは std::ref)。
+    /// @return fn の戻り値を運ぶ future。fn が例外を投げると get() で再送出される。
+    /// @note 任意のスレッドから呼べる (ワーカー内からの再投入も可)。ワーカー内から同じプールのタスクを future.get() で待つと、全ワーカーが待ちに入ってデッドロックしうる。
     template<typename F, typename... Args>
     static auto Submit(F&& fn, Args&&... args)
         -> std::future<std::invoke_result_t<F, Args...>>
@@ -66,12 +75,15 @@ public:
         return fut;
     }
 
+    /// @brief 共有プールのワーカー数。Init 前は 0。
     FBZZ_ENGINE_API static int WorkerCount();
+    /// @brief 投入済みで未完了のタスク数 (待機中 + 実行中)。任意のスレッドから読める統計値で、厳密な同期は取らない。
     FBZZ_ENGINE_API static int PendingCount();
     /// @brief 共有プールと登録済み外部ワーカーの現在数、およびプールの累積待ち時間を返す。
     [[nodiscard]] FBZZ_ENGINE_API static Stats GetStats();
 
 private:
+    /// @brief Submit が使う型消去済みの投入口。task はワーカー 1 本が 1 回だけ実行する。
     FBZZ_ENGINE_API static void SubmitRaw(std::function<void()> task);
 };
 

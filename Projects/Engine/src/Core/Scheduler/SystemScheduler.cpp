@@ -25,10 +25,15 @@ using SystemBatches = std::vector<SystemBatch>;
 
 bool HasConflict(const ComponentAccess& a, const ComponentAccess& b)
 {
+    // 2 つのシステムが同じバッチで並列に動いてよいかを判定する (true なら並列にできない競合あり)。
+    // メインスレッドが Build() の中で呼ぶだけで、スレッドは関係しない。
+    // 並列実行すると別々のワーカーが同じコンポーネントを同時に触るので、片方でも書くなら競合する (データ競合: 同期なしに同じメモリを複数スレッドが触り、1 つ以上が書くこと)。読み同士は安全。
+    // アクセス先を宣言していないシステムは何を触るか分からないので、すべてと競合するとみなして単独で動かす。
     if (a.unrestricted || b.unrestricted) {
         return true;
     }
 
+    // 2 つの型リストに共通の型があるかを調べる小さな関数。リストは短いので線形探索で足りる。
     const auto intersects = [](const std::vector<std::type_index>& left,
                                const std::vector<std::type_index>& right) {
         return std::any_of(left.begin(), left.end(), [&](const auto& type) {
@@ -36,11 +41,15 @@ bool HasConflict(const ComponentAccess& a, const ComponentAccess& b)
         });
     };
 
+    // 競合は「書き×書き」「書き×読み」「読み×書き」の 3 通り。読み×読みは並列でも安全なので含めない。
     return intersects(a.writes, b.writes) || intersects(a.writes, b.reads) || intersects(b.writes, a.reads);
 }
 
 bool HasPath(const std::vector<std::vector<size_t>>& successors, size_t from, size_t to)
 {
+    // 依存グラフ (successors[x] = x の直後に動くべきシステム) の上で from から to へ辿れるかを深さ優先で調べる。
+    // 競合の直列化で逆向きの辺を足して循環を作らないために使う。メインスレッドが Build() の中で呼ぶ。
+    // 訪問済みの印。同じ頂点を何度も展開しないので、合流のあるグラフでも計算が爆発せず、循環があっても止まる。
     std::vector<bool> visited(successors.size(), false);
     std::vector<size_t> pending{from};
     while (!pending.empty()) {
@@ -62,8 +71,13 @@ bool HasPath(const std::vector<std::vector<size_t>>& successors, size_t from, si
 
 size_t BuildPhaseBatches(const SystemBatch& systems, SystemBatches& batches)
 {
+    // 1 つの Phase のシステムを「バッチ」に分ける。同じバッチ内は並列に動かしてよく、バッチ同士は前から順に実行する。
+    // 手順: (1) 明示の順序ヒントを辺にする、(2) 競合するペアを登録順で直列化する辺を足す、(3) Kahn 法 (入ってくる辺が 0 の頂点から取り除いていく) で層に分ける。
+    // メインスレッドが Build() の中で 1 回だけ呼ぶ。戻り値は配置できたシステム数で、全数に満たなければ循環がある。
     const size_t systemCount = systems.size();
+    // successors[x] は「x が終わってから動くシステム」の一覧。
     std::vector<std::vector<size_t>> successors(systemCount);
+    // dependenciesRemaining[x] は x がまだ待っている先行システムの数。0 になれば実行できる。
     std::vector<int> dependenciesRemaining(systemCount, 0);
     const auto addDependency = [&](size_t first, size_t next) {
         successors[first].push_back(next);
@@ -101,6 +115,7 @@ size_t BuildPhaseBatches(const SystemBatch& systems, SystemBatches& batches)
         }
     }
 
+    // 先行が無い (実行可能な) システムの待ち行列から層を作り始める。
     std::queue<size_t> ready;
     for (size_t index = 0; index < systemCount; ++index) {
         if (dependenciesRemaining[index] == 0) {
@@ -108,6 +123,7 @@ size_t BuildPhaseBatches(const SystemBatch& systems, SystemBatches& batches)
         }
     }
 
+    // 配置できたシステムの数。循環があると辺が残り、一部が最後まで ready に入らず、全数より小さくなる。
     size_t processed = 0;
     while (!ready.empty()) {
         // Kahn 法の各ラウンドの先頭でバッチ幅を確定する。今回の完了で実行可能になる後続は次のバッチへ回す。
@@ -133,23 +149,28 @@ size_t BuildPhaseBatches(const SystemBatch& systems, SystemBatches& batches)
 
 void SystemScheduler::ConfigurePhase(Phase phase, PhaseConfig cfg)
 {
+    // Phase ごとの実行設定 (固定ステップか、周波数、追いつき上限) を保存する。Build 前後どちらでもメインスレッドから呼べる。
     m_phaseConfigs[static_cast<size_t>(phase)] = cfg;
 }
 
 void SystemScheduler::AddSystemPtr(std::unique_ptr<ISystem> sys)
 {
+    // システムの所有権をスケジューラーへ移して登録する。登録順は競合の直列化の優先順になる。Build 前にメインスレッドから呼ぶ (実行中は並列に走るので追加できない)。
     assert(!m_built && "AddSystem() must be called before Build()");
     m_systems.push_back(std::move(sys));
 }
 
 bool SystemScheduler::Build()
 {
+    // 登録済みシステムを Phase ごとのバッチへ変換し、OnInit を呼ぶ。メインスレッドから Update が始まる前に 1 回だけ呼ぶ。
+    // 成功すると以後 m_batches は読み取り専用になり、ワーカーが並列に読んでも安全 (書き換えるのはこの関数だけ)。
     assert(!m_built);
     if (m_built) {
         return false;
     }
 
     // Phase 間の順序は Update にあり、ここでは各 Phase 内の依存だけを実行バッチに変換する。
+    // Phase ごとに、そこに属するシステムを集めてバッチ化する。
     for (size_t phaseIndex = 0; phaseIndex < static_cast<size_t>(Phase::Count); ++phaseIndex) {
         const Phase phase = static_cast<Phase>(phaseIndex);
         auto& batches = m_batches[phaseIndex];
@@ -165,6 +186,7 @@ bool SystemScheduler::Build()
             continue;
         }
 
+        // 循環が見つかったら、半端なバッチが実行されないようにすべての Phase のバッチを空にして失敗を返す。
         const size_t processed = BuildPhaseBatches(phaseSystems, batches);
         if (processed != phaseSystems.size()) {
             FBZZ_LOG_ERROR("SystemScheduler: cyclic ordering in phase %zu (%zu/%zu systems).",
@@ -177,6 +199,7 @@ bool SystemScheduler::Build()
     }
 
     // 全 Phase を検証してから初期化する。循環のあるスケジュールで OnInit の副作用を一部だけ起こさない。
+    // OnInit はメインスレッドで 1 つずつ呼ぶ。ワーカーはまだ何も実行していないので、初期化中に他のスレッドと競合しない。
     for (auto& system : m_systems) {
         system->OnInit();
     }
@@ -187,11 +210,13 @@ bool SystemScheduler::Build()
 
 void SystemScheduler::SetSingleStep(bool enabled)
 {
+    // 固定ステップの Phase を 1 回だけ進めるデバッグ機能 (一時停止中のコマ送り) のフラグ。メインスレッド専用。
     m_singleStep = enabled;
 }
 
 void SystemScheduler::ResetAccumulator()
 {
+    // 固定ステップの溜まり時間を 0 に戻す。シーン切り替え直後などに、溜まった分を一気に消化するのを防ぐ。メインスレッド専用。
     m_accumulator = 0.0f;
 }
 
@@ -199,18 +224,26 @@ namespace {
 
 void RunParallelBatch(const SystemBatch& systems, SystemContext& context)
 {
+    // 1 つのバッチの全システムを TaskSystem のワーカーへ投入し、全部の完了を待つ。メインスレッドが呼ぶ。
+    // ワーカーと共有するのは SystemContext (全システムが同じ参照を読む) と、システムごとに分けた計測用の配列 (各ワーカーは自分の要素だけを書く)。
+    // 同じ context を複数のワーカーが同時に使うので、Update は context を書き換えてはならない。コンポーネントの競合は HasConflict で同じバッチに入らないようにしてある。
     std::vector<std::future<void>> tasks;
+    // 計測結果の置き場。ワーカーは自分の添字の要素だけを書くので、要素ごとの書き込みは重ならず、ロックは要らない。(読むのは全タスクの完了後だけ。)
     std::vector<double> elapsedMs(systems.size(), 0.0);
     std::vector<double> queueWaitMs(systems.size(), 0.0);
     tasks.reserve(systems.size());
     for (size_t index = 0; index < systems.size(); ++index) {
         ISystem* system = systems[index];
+        // このタスク専用の書き込み先。reserve / 初期化済みでベクターは大きさが変わらないため、ポインターは無効にならない。
         double* elapsed = &elapsedMs[index];
         double* queueWait = &queueWaitMs[index];
         const auto submittedAt = std::chrono::steady_clock::now();
         tasks.push_back(TaskSystem::Submit([system, &context, elapsed, queueWait, submittedAt] {
+            // ワーカーへ投入する。ラムダはメインスレッドのスタック上の context と配列を参照するので、下の task.get() ですべての完了を待つまで、この関数を抜けてはならない。
+            // ここからワーカー上。投入から実行開始までの待ち時間 (ワーカーの空きを待った時間) を測る。
             const auto startedAt = std::chrono::steady_clock::now();
             *queueWait = std::chrono::duration<double, std::milli>(startedAt - submittedAt).count();
+            // システム本体。ほかのワーカーが同じバッチの別システムを同時に実行しているが、コンポーネントの競合がない組み合わせだけが同じバッチになっている。
             system->Update(context);
             *elapsed = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - startedAt).count();
@@ -219,6 +252,10 @@ void RunParallelBatch(const SystemBatch& systems, SystemContext& context)
 
     // 後続バッチはこのバッチの書き込みを読む。全タスクの完了と書き込みの可視化をここで待つ。
     const auto waitBegin = std::chrono::steady_clock::now();
+    // 誰が待つか: メインスレッドが各 future の get() で待つ。誰が起こすか: ワーカーが packaged_task を終えて future を ready にする。
+    // get() は結果の書き込みより後に返るので (future の完了と get() が同期する)、elapsedMs などのワーカーの書き込みと、システムが書いたコンポーネントの更新は、この後メインスレッドから見える。
+    // 待つ間、メインスレッドは遊んでいる (ここがバッチの同期点)。
+    // @see https://en.cppreference.com/w/cpp/thread/future/get std::future::get
     for (auto& task : tasks) {
         task.get();
     }
@@ -226,6 +263,7 @@ void RunParallelBatch(const SystemBatch& systems, SystemContext& context)
         std::chrono::steady_clock::now() - waitBegin).count();
 
     // ワーカーで測った値は呼び出し側でまとめ、タスクの完了順に左右されないバッチ順で記録する。
+    // 全タスク完了後なので、ワーカーはもう書かない。メインスレッドだけが読み、プロファイラーへ記録する。プロファイラーの記録器はスレッドごと (thread_local) なので、ワーカー上で記録せず値を持ち帰ってメインスレッドの記録器へ入れる。
     double totalQueueWaitMs = 0.0;
     for (size_t index = 0; index < systems.size(); ++index) {
         totalQueueWaitMs += queueWaitMs[index];
@@ -240,10 +278,14 @@ void RunParallelBatch(const SystemBatch& systems, SystemContext& context)
 
 void SystemScheduler::RunPhase(Phase phase, SystemContext& ctx)
 {
+    // 1 つの Phase (処理の段階) のシステムを、固定ステップの回数分、バッチ順に実行する。メインスレッドが Update / LateUpdate から呼ぶ。
+    // バッチの中が複数システムなら TaskSystem のワーカーで並列に、1 つだけなら (または ワーカーが 1 本以下なら) メインスレッド上でそのまま実行する。
+    // バッチ間は必ず直列で、前のバッチの書き込みが済んでから次が読む。
     assert(m_built);
     const size_t phaseIndex = static_cast<size_t>(phase);
     const PhaseConfig& configuration = m_phaseConfigs[phaseIndex];
 
+    // バッチを前から順に実行する本体。固定ステップでは同じ内容を複数回呼ぶ。
     const auto runBatches = [&](SystemContext& context) {
         for (const auto& batch : m_batches[phaseIndex]) {
             // 前のバッチが状態を書き換え得るので、ShouldRun は各バッチの直前に評価する。
@@ -270,6 +312,7 @@ void SystemScheduler::RunPhase(Phase phase, SystemContext& ctx)
             }
 
             // 実行対象が複数あり、ワーカーに並行実行を割り当てられるときだけ仕事を分ける。
+            // ワーカーが 1 本だけなら並列にならず、投入と待ちの手間だけが増えるので、メインスレッドで直接実行する。
             const bool dispatchInParallel = runnable.size() > 1 && TaskSystem::WorkerCount() > 1;
             if (dispatchInParallel) {
                 RunParallelBatch(runnable, context);
@@ -282,11 +325,13 @@ void SystemScheduler::RunPhase(Phase phase, SystemContext& ctx)
         }
     };
 
+    // 可変ステップの Phase は、フレームごとに 1 回だけ実行する。
     if (!configuration.fixedStep) {
         runBatches(ctx);
         return;
     }
 
+    // 固定ステップ: 一定の dt (1/hz 秒) で何回か実行して、物理などの結果がフレームレートに依存しないようにする。
     const float fixedDt = 1.0f / static_cast<float>(configuration.hz);
     const float maxAccumulatedTime = fixedDt * configuration.maxCatchUp;
     SystemContext fixedCtx = ctx;
@@ -300,6 +345,7 @@ void SystemScheduler::RunPhase(Phase phase, SystemContext& ctx)
     }
 
     // 長いフレームの後に固定ステップだけで次のフレームを占有しないよう、追いつく時間を制限する。
+    // フレームの経過時間を溜め、fixedDt 以上たまった分だけステップを進める。上限 (maxCatchUp 回分) があるので、処理落ちから戻る時にステップを大量に回して、さらに遅くなる悪循環を避ける。
     m_accumulator = std::min(m_accumulator + ctx.dt, maxAccumulatedTime);
     while (m_accumulator >= fixedDt) {
         runBatches(fixedCtx);
@@ -309,6 +355,8 @@ void SystemScheduler::RunPhase(Phase phase, SystemContext& ctx)
 
 void SystemScheduler::Update(SystemContext ctx)
 {
+    // 1 フレーム分の Phase を、依存の順 (スクリプト → 物理 → ナビ → 後処理) に実行する。メインスレッドが毎フレーム 1 回呼ぶ。
+    // 各 Phase の中でだけワーカーによる並列実行が起き、Phase 同士は直列なので、Phase 間に同期の仕組みは要らない。
     assert(m_built);
     if (!m_built) {
         return;
@@ -330,6 +378,8 @@ void SystemScheduler::Update(SystemContext ctx)
 
 void SystemScheduler::LateUpdate(SystemContext ctx)
 {
+    // 描画用の姿勢を確定する後半の入口。メインスレッドが Update の後に呼ぶ。
+    // 物理の固定ステップの途中経過を補間係数にして、描画だけがなめらかに動くようにする。
     assert(m_built);
     if (!m_built) {
         return;
@@ -347,6 +397,8 @@ void SystemScheduler::LateUpdate(SystemContext ctx)
 
 void SystemScheduler::Shutdown()
 {
+    // 全システムの終了処理を呼び、所有していたシステムを破棄する。メインスレッドから、Update が走っていない状態で呼ぶ。
+    // TaskSystem のタスクは RunParallelBatch が必ず完了を待ってから戻るので、ここで破棄してもワーカーがシステムを触っている最中にはならない。
     if (m_built) {
         for (auto& sys : m_systems) {
             sys->OnShutdown();
@@ -365,6 +417,7 @@ void SystemScheduler::Shutdown()
 
 ISystem* SystemScheduler::FindSystem(std::string_view name) const
 {
+    // 名前でシステムを探す (デバッグ・エディター用)。登録後は m_systems が変わらないので読み取りだけ。実行中の並列タスクとは独立にメインスレッドから呼ぶ。
     for (const auto& system : m_systems) {
         if (system->Name() == name) {
             return system.get();

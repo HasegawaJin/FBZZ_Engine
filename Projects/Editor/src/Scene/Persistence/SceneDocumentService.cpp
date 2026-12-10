@@ -434,6 +434,9 @@ bool SceneDocumentService::SaveScenePath(const std::string& requestedPath, bool 
 
 bool SceneDocumentService::RejectWhileSceneSaving()
 {
+    // RejectWhileSceneSaving: メインスレッドから呼ばれ、バックグラウンドの保存が走っている間は、新しい保存や読み込みを断る。
+    // result.valid() は「保存ワーカーを起動済みで、まだ結果を回収していない」を表す。
+    // 同じファイルへ 2 本の書き込みが重なる (片方の内容が消える・壊れる) のを避けるための入口の関門である。
     if (!m_pendingSceneSave.result.valid()) {
         return false;
     }
@@ -443,15 +446,21 @@ bool SceneDocumentService::RejectWhileSceneSaving()
 
 bool SceneDocumentService::StartSceneSave(const std::string& path, const SceneSaveOptions& options, std::function<void()> afterSave)
 {
+    // StartSceneSave: メインスレッドから呼ばれ、シーンを保存する。保存は 2 段に分かれている。
+    // 前半 (メインスレッド): シーンとエディターのメタデータを、書き出す文字列の素になる値として確定する (PrepareSave)。ここで Scene を読むので、必ずメインスレッドで行う。
+    // 後半 (background なら TaskSystem のワーカー): 確定した値だけを使ってファイルへ書く。後半は Scene を触らないので、メインがその後シーンを編集しても競合しない設計である (前提: PrepareSave が返す関数が Scene への参照を保持しない。この前提は SceneSerializer::PrepareSave 側で保たれている必要がある)。
+    // background でなければ (または準備に失敗したら) 同じスレッドで書き、その場で結果を反映する。
     const bool backup = options.backup;
     const bool background = options.background;
     FBZZ_PROFILE_SCOPE("SceneSave::Capture");
     const auto expectedWriteTime = backup ? std::nullopt : std::optional{
         util::file_io::LastWriteTime(util::path_util::FromUtf8(path))};
+    // ここから RestoreEditorHiding までが「シーンの状態を確定する」区間。エディター用の一時的な非表示を外してから採取し、すぐ戻す。ワーカーが走る前に終わらせる。
     CaptureViewState();
     RemoveEditorHiding();
     auto save = SceneIO::PrepareSave(*Ctx().editScene, path, backup, expectedWriteTime);
     RestoreEditorHiding();
+    // 採取した時点の編集リビジョンを控える。ワーカーが書いている間にユーザーが編集を続けても、保存完了時に「保存後に新しい編集があった」と判定して、dirty のまま残すための印になる。
     const auto editRevision = m_sceneEditRevision;
     const auto undoRevision = Undo().GetRevision();
     if (!save || !background) {
@@ -462,6 +471,9 @@ bool SceneDocumentService::StartSceneSave(const std::string& path, const SceneSa
         }
         return succeeded;
     }
+    // ワーカーを起動し、結果を受け取る future を保存の控えへ入れる。save (確定済みの値を持つ関数) の所有権はワーカーへ move され、メインは以降 触らない。
+    // ワーカーが書くのはファイル (と SceneSaveResult の戻り値) だけで、m_ や Ctx() の状態は更新しない。それらはワーカーの完了後に、メインが PollSave → FinishSceneSave で更新する。
+    // これ以後、m_pendingSceneSave を読み書きするのはメインスレッドだけである。
     m_pendingSceneSave = {TaskSystem::Submit(std::move(save)), path, std::move(afterSave),
                           editRevision, undoRevision, backup};
     if (!backup) {
@@ -472,12 +484,18 @@ bool SceneDocumentService::StartSceneSave(const std::string& path, const SceneSa
 
 void SceneDocumentService::PollSave()
 {
+    // PollSave: メインスレッドで毎フレーム呼ばれ、バックグラウンド保存の完了を回収する。
+    // 待たずに調べる (wait_for(0 秒))。終わっていれば get() で結果を受け取り、保存後の状態更新 (dirty の更新・タイトル・最近のシーン) をメインスレッドで行う。
+    // ワーカーとの受け渡しは future だけで、ロックは要らない。
     if (!m_pendingSceneSave.result.valid() ||
+        // まだ書き込み中なら今フレームは何もしない。UI を止めないため、wait() ではなく wait_for(0) を使う。
         m_pendingSceneSave.result.wait_for(std::chrono::seconds{0}) != std::future_status::ready) {
         return;
     }
+    // 控えを取り出して、メンバーを空にする。これで afterSave の中から新しい保存を始めても、完了済みの控えと混ざらない (valid() も false になり、保存の関門が開く)。
     auto pending = std::exchange(m_pendingSceneSave, {});
     if (FinishSceneSave(pending.path, pending.backup, pending.editRevision,
+                        // get() は完了済みなので待たずに戻る。get() の後は、ワーカーの書き込み結果を安全に読める。
                         pending.undoRevision, pending.result.get()) && pending.afterSave) {
         if (!Ctx().sceneDirty && !AssetDirtyRegistry::HasAny()) {
             pending.afterSave();
@@ -779,16 +797,23 @@ bool SceneDocumentService::SavePrefabEditHook() const
 
 bool SceneDocumentService::StartBackup(const std::string& path)
 {
+    // StartBackup: 自動保存 (バックアップ)。メインスレッドから呼ばれ、書き込みは必ずバックグラウンドで行う。
+    // 通常の保存と同じ控え (m_pendingSceneSave) を使うので、バックアップの最中は通常の保存も断られる (RejectWhileSceneSaving)。
     return StartSceneSave(path, {.backup = true, .background = true});
 }
 
 void SceneDocumentService::WaitForPendingSave()
 {
+    // WaitForPendingSave: メインスレッドで、終了時などに呼ばれ、走っている保存が終わるまで待つ。
+    // 待つ (眠る) のはメインスレッド、起こすのはワーカーの終了 (future が ready になること)。保存が途中のままプロセスを終えるとシーンファイルが壊れうるので、ここで必ず待つ。
+    // future の wait() は偽の起床 (通知が無いのに起きること) を内部で処理済みで、完了するまで戻らない。
     if (!m_pendingSceneSave.result.valid()) {
         return;
     }
     // 終了中なので、保存後に続ける操作は捨てて書き込みだけを済ませる。
+    // 終了中なので、保存の後に続ける操作 (例: 別のシーンを開く) は実行せず、書き込みだけを済ませる。
     m_pendingSceneSave.afterSave = {};
+    // ワーカーが書き終わるまで待つ。この間メインは止まるが、終了処理なので許容する。
     m_pendingSceneSave.result.wait();
     PollSave();
 }

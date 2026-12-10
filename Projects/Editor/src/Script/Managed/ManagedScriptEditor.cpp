@@ -481,6 +481,7 @@ bool ComputeManagedSourceFingerprint(const std::filesystem::path& project,
 bool ComputeManagedSourceSnapshot(const std::filesystem::path& project,
     const std::filesystem::path& inputManifest, ManagedSourceSnapshot& snapshot)
 {
+    // ソースの指紋を計算する。ファイルを 1 件ずつ読む合間に cancellation を確認するので、Stop の依頼に速やかに応える。
     snapshot.valid = ComputeManagedSourceFingerprintImpl(project, inputManifest, snapshot.fingerprint, true,
         &snapshot.withoutMetadataFingerprint, {}, &snapshot.rootInputFingerprint, &snapshot.hasInputManifest);
     return snapshot.valid;
@@ -488,18 +489,27 @@ bool ComputeManagedSourceSnapshot(const std::filesystem::path& project,
 
 namespace {
 
+/// @brief C# ソースの変更を、専用の worker スレッドで調べる監視。
+/// @note スレッド構成: worker (jthread) がソース全体の指紋 (ハッシュ) を繰り返し計算し、最新の結果を m_snapshot へ置く。メインスレッドは Poll でそれを受け取り、RequestRefresh で「今すぐ再計算して」と頼む。
+/// @note 共有するのは m_snapshot・m_hasSnapshot・m_requestedRevision で、3 つとも m_mutex で守る。待ち合わせには条件変数 m_wakeup を使う。
+/// @note 用語: 条件変数とは、「条件が満たされるまで眠り、他のスレッドの通知で起きる」仕組み。通知が無いのに起きる『偽の起床』があるので、起きたら条件を必ず確かめ直す (wait の述語がその確認)。
 class ThreadedManagedSourceWatcher final : public IManagedSourceWatcher {
 public:
     ~ThreadedManagedSourceWatcher() override { Stop(); }
 
     void Start(const std::filesystem::path& project, const std::filesystem::path& inputManifest) override
     {
+        // Start: メインスレッドから呼ばれ、監視の worker を起動する。すでに動いていれば先に Stop して作り直す。
+        // worker へ渡すのは project と inputManifest の値コピーだけ。ファイルを読むのは worker だけで、メインはファイルを読まない。
         Stop();
+        // jthread は、stop_token (中断の合図を受け取る札) を受け取れる。Stop が request_stop() すると cancellation.stop_requested() が true になる。
+        // this を捕捉するので、このクラスは worker が動いている間は破棄できない。デストラクターの Stop が join してから、他のメンバーが破棄される。
         m_thread = std::jthread([this, project, inputManifest](std::stop_token cancellation) {
             while (!cancellation.stop_requested()) {
                 ManagedSourceSnapshot snapshot;
                 {
                     std::lock_guard lock(m_mutex);
+                    // 計算を始める前に、いまの要求番号を控える。ロックは番号を読む間だけにして、重い計算 (ファイルの全読み込み) はロックの外で行う。ロックを持ったままだと、メインの RequestRefresh/Poll が計算の間ずっと待たされる。
                     snapshot.revision = m_requestedRevision;
                 }
                 snapshot.valid = ComputeManagedSourceFingerprintImpl(project, inputManifest,
@@ -510,10 +520,15 @@ public:
                     if (cancellation.stop_requested()) {
                         return;
                     }
+                    // 結果を公開する。ロックの中で行うので、メインの Poll が書きかけの m_snapshot を読むことは無い。
+                    // 直前に停止依頼を確かめるのは、Stop の最中に結果を置いて、Stop が消した状態 (m_hasSnapshot = false) を復活させないため。
                     m_snapshot = snapshot;
                     m_hasSnapshot = true;
                 }
                 std::unique_lock lock(m_mutex);
+                // 次の計算まで最大 500ms 眠る。メインが RequestRefresh したか Stop されたら、すぐ起きる。何も無ければ、500ms ごとに自分でソースの変更を調べ直す (定期ポーリング)。
+                // 述語 (ラムダ) は起きるたびに評価され、偽の起床でも条件が満たされていなければ眠り直す。述語は、眠る前と起きた後の両方でロックの下で評価される。
+                // 要求番号が計算開始時から進んでいれば、眠らずに即座にもう一度計算する (計算中に来た要求を取りこぼさない)。
                 m_wakeup.wait_for(lock, std::chrono::milliseconds(500), [this, &snapshot, cancellation] {
                     return cancellation.stop_requested() || m_requestedRevision != snapshot.revision;
                 });
@@ -523,6 +538,9 @@ public:
 
     void Stop() override
     {
+        // Stop: メインスレッドから呼ばれ、worker に停止を依頼して終わるまで待つ。
+        // 取り残しが無い理由: request_stop → notify_all で眠っている worker を起こし、join で終了を待つ。worker は計算中でも、ファイル 1 件ごとに停止依頼を見て抜ける。
+        // notify_all の時点でロックを取っていないので、worker が述語を評価した直後に通知が届くと取りこぼしうるが、wait_for に 500ms の期限があるので、最悪でもその分だけ待てば起きる。
         if (!m_thread.joinable()) {
             return;
         }
@@ -530,11 +548,14 @@ public:
         m_wakeup.notify_all();
         m_thread.join();
         std::lock_guard lock(m_mutex);
+        // join の後 (worker はもう居ない) に、未受け取りの結果を捨てる。次に Start したとき、前回の古い結果を Poll が拾わないようにする。
         m_hasSnapshot = false;
     }
 
     std::uint64_t RequestRefresh() override
     {
+        // RequestRefresh: メインスレッドから呼ばれ、「いまの状態で再計算して」と worker に頼む。戻り値の番号が snapshot.revision に入って返ってきた結果は、この依頼以降に計算されたものだと分かる。
+        // 番号の更新と通知を同じロックの中で行うので、worker が「番号が変わっていない」と判断して眠りに入った直後に通知が来て取りこぼす、ということが起きない。
         std::lock_guard lock(m_mutex);
         ++m_requestedRevision;
         m_wakeup.notify_all();
@@ -543,6 +564,8 @@ public:
 
     bool Poll(ManagedSourceSnapshot& snapshot) override
     {
+        // Poll: メインスレッドから毎フレーム呼ばれ、worker が置いた最新の結果があれば受け取る。
+        // try_to_lock にしているのは、worker が結果を書き込んでいる間に UI スレッドが待たされないため。ロックが取れなければ今フレームは何も受け取らず、次のフレームに回す。
         std::unique_lock lock(m_mutex, std::try_to_lock);
         if (!lock.owns_lock() || !m_hasSnapshot) {
             return false;
@@ -553,11 +576,14 @@ public:
     }
 
 private:
+    /// @note m_mutex が守るのは m_snapshot・m_hasSnapshot・m_requestedRevision。worker・メインの両方が読み書きするため、守らないと書きかけの構造体が読める (データ競合: 2 つ以上のスレッドが同じ変数を同時に触り、うち 1 つが書き込み)。
+    /// @note ロックは 1 本だけで、保持中に重い処理 (ファイル読み込み) や別のロックを取る処理はしない。ロック順の決まりは無い。
     std::mutex m_mutex; ///< スナップショットとリクエスト版を守る排他。
     std::condition_variable m_wakeup; ///< 新しい要求を worker へ知らせる条件変数。
     ManagedSourceSnapshot m_snapshot; ///< worker が作った最新のソーススナップショット。
     std::uint64_t m_requestedRevision = 0; ///< 最後に要求された版番号。
     bool m_hasSnapshot = false; ///< 未受け取りのスナップショットがあるか。
+    /// @note メンバーの最後に置く。破棄時にまず jthread が join され、その後で m_mutex など worker が使うメンバーが壊れるので、worker が破棄済みのメンバーを触ることは無い。
     std::jthread m_thread; ///< ソースを走査する worker スレッド。
 };
 
@@ -795,6 +821,9 @@ ManagedScriptEditor::ManagedScriptEditor(std::unique_ptr<IManagedSourceWatcher> 
       m_publication(std::make_unique<ManagedScriptPublicationState>()) {}
 ManagedScriptEditor::~ManagedScriptEditor()
 {
+    // スレッドの寿命: 破棄の前に、片付け・保存の worker の完了を待つ (wait=true)。
+    // TaskSystem の future は破棄しても待たないので、ここで待たないと worker がファイルを削除・書き込み中のままエディターが終わる。
+    // 監視の worker (jthread) は、m_sourceWatcher の破棄で Stop され join される。
     CompleteGenerationCleanup(true);
 }
 
@@ -1040,6 +1069,8 @@ void ManagedScriptEditor::RejectPending(const char* code, const std::string& dia
 
 void ManagedScriptEditor::SaveOwnedGenerations()
 {
+    // SaveOwnedGenerations: メインスレッドから呼ばれ、所有世代の一覧 (ledger) を同期で保存する。
+    // 同じファイルへ、非同期の保存 (CompleteGenerationCleanup が起動する worker) が書いていることがあるので、先にそれを待ってから書く。
     if (m_outputRoot.empty()) {
         return;
     }
@@ -1053,6 +1084,9 @@ void ManagedScriptEditor::SaveOwnedGenerations()
 
 void ManagedScriptEditor::CleanupOwnedGenerations()
 {
+    // CleanupOwnedGenerations: メインスレッドから呼ばれ、使われなくなった世代ディレクトリの削除を worker に任せる。
+    // ディレクトリの削除は時間がかかる (DLL を含む) ので、フレームを止めないよう別スレッドで行う。worker へ渡すのは削除候補のパスの値コピーだけで、m_ownedGenerations は渡さない。
+    // 前の worker が終わっていなければ (valid)、新しく始めない。同時に動く worker は 1 本だけ。
     if (m_generationCleanup.valid() || m_generationOwnershipSave.valid()) {
         return;
     }
@@ -1076,6 +1110,8 @@ void ManagedScriptEditor::CleanupOwnedGenerations()
     }
     FBZZ_PROFILE_SCOPE("ManagedHotReload::QueueGenerationCleanup");
     // 候補は current/previous/parked/pending/compiling の外へ退役済みで、以後 active 世代へ戻らない。
+    // worker は candidates の中のディレクトリだけを削除し、消せたものを戻り値で返す。m_ownedGenerations からの除外はメインが後で行う (worker が触ると、メインとの間でデータ競合になる)。
+    // 消せなかった (DLL がまだ開いている) ものは返さず、所有を残して次の機会へ回す。
     m_generationCleanup = TaskSystem::Submit([outputRoot = m_outputRoot, candidates = std::move(candidates)] {
         std::vector<std::filesystem::path> completed;
         std::error_code error;
@@ -1109,17 +1145,23 @@ void ManagedScriptEditor::CleanupOwnedGenerations()
 
 void ManagedScriptEditor::CompleteGenerationCleanup(bool wait)
 {
+    // CompleteGenerationCleanup: メインスレッドから呼ばれ、片付け worker と所有一覧の保存 worker の完了を回収する。
+    // wait=false (毎フレームの回収) は待たずに、終わっていなければ戻る。wait=true (終了・同期保存の前) は、終わるまで眠って待つ。眠るのはメイン、起こすのは worker の終了 (future が ready になること)。
+    // 回収したあとの m_ownedGenerations の更新は、メインスレッドだけが行う。
     if (m_generationCleanup.valid()) {
         if (!wait && m_generationCleanup.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             return;
         }
         FBZZ_PROFILE_SCOPE("ManagedHotReload::CollectGenerationCleanup");
+        // get() は、worker が終わっていなければ終わるまで待つ (wait=true のとき)。wait=false のときは上で ready を確認済みなので待たない。get() の後は、worker の結果をメインが安全に読める。
         const auto completed = m_generationCleanup.get();
         if (!completed.empty()) {
             std::erase_if(m_ownedGenerations, [&completed](const auto& path) {
                 return std::find(completed.begin(), completed.end(), path) != completed.end();
             });
             // 回収後の ledger 書き込みもフレームへ同期 I/O を持ち込まない。次の回収とビルド保存はこの完了を確認する。
+            // 一覧の保存も worker に任せる。テキストは、いまのメインの状態から作った値コピー (text) を渡すので、worker が m_ownedGenerations を読むことは無い。
+            // 次の片付けの起動・同期保存はこの worker の完了を確認する (CleanupOwnedGenerations の先頭、SaveOwnedGenerations)。
             m_generationOwnershipSave = TaskSystem::Submit([outputRoot = m_outputRoot,
                     text = OwnedGenerationLedger(m_ownedGenerations)] {
                 return util::file_io::WriteTextAtomic(util::path_util::ToUtf8(outputRoot / "owned-generations.txt"), text);

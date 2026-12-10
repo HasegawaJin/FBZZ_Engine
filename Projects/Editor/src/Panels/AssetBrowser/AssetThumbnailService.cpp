@@ -170,6 +170,9 @@ void AssetThumbnailService::Shutdown()
 
 void AssetThumbnailService::Update(EditorContext& ctx)
 {
+    // Update: メインスレッド (描画スレッド) で毎フレーム呼ばれる。GPU 資源の結び付きを整え、バックグラウンドのデコード結果を受け取り、次のデコードを始める。
+    // 別スレッドで走るのは画像ファイルの CPU デコード (assetthumbnail::Decode など) だけ。GPU テクスチャの作成・キャッシュ (m_caches) の更新は、全てこの関数から呼ばれるメインスレッドで行う。
+    // スレッドをまたぐのは m_decodeFuture の戻り値 (デコード済みの画素) だけで、ロックは要らない。
     if (!ctx.resources) {
         return;
     }
@@ -190,6 +193,8 @@ void AssetThumbnailService::Update(EditorContext& ctx)
         m_typeIconRoot = ctx.engineRoot;
     }
 
+    // future の状態を wait_for(0 秒) で調べる。これは待たずに「終わっているか」だけを返すので、画面は止まらない。
+    // 終わっていなければ今フレームは何もせず戻る。終わっていれば get() が待たずに戻るので、ここで結果を受け取る (誰が待つ・起こすという待ち合わせは無く、メインが毎フレーム見に来るポーリング方式)。
     // デコード中の結果がまだ届いていなければ、次のデコードは始めない (同時に 1 件だけ)。
     if (m_decodeFuture.valid()) {
         if (m_decodeFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
@@ -202,8 +207,13 @@ void AssetThumbnailService::Update(EditorContext& ctx)
 
 void AssetThumbnailService::ReceiveDecodedImage(EditorContext& ctx)
 {
+    // ReceiveDecodedImage: メインスレッドで、完了したデコード結果を受け取り、GPU テクスチャにしてキャッシュへ反映する。
+    // get() 以降、ワーカーが書いた画素 (image) はメインだけのものになる。ワーカーはもう終了しているので、触る他のスレッドは居ない。
+    // std::async の future の get() は、結果が揃うまで待つ。呼ぶ前に wait_for で ready を確かめているので、ここでは待たない。
+    // get() が成功した時点で future は無効 (valid() が false) になり、次のデコードを始められる。
     auto image = m_decodeFuture.get();
     const auto it = m_caches.textures.find(m_decodeJobPath);
+    // ticket (要求番号) が同じときだけ反映する。デコード中にエントリーが消された・作り直された場合 (別の ticket)、ワーカーの結果は古い要求のものなので、捨てる。
     if (it != m_caches.textures.end() && it->second.ticket == m_decodeJobTicket) {
         auto& preview = it->second;
         const double now = ImGui::GetTime();
@@ -232,18 +242,25 @@ void AssetThumbnailService::ReceiveDecodedImage(EditorContext& ctx)
 
 void AssetThumbnailService::StartNextDecode(EditorContext& ctx)
 {
+    // StartNextDecode: メインスレッドで、待ち行列の先頭から 1 件取り出して、デコードを別スレッドで始める。
+    // ワーカーへ渡すのは diskPath (値コピー) だけ。m_caches・renderer・AssetDatabase など、メインのデータには触らせない (触るとデータ競合になる)。
+    // 用語: データ競合とは、2 つ以上のスレッドが同じ変数を同時に触り、うち 1 つが書き込みである状態で、C++ では未定義動作になる。
     // パネルごとに CPU デコードは 1 件だけ。ワーカーからは renderer も AssetDatabase も呼ばない。
     while (!m_caches.textureLoadQueue.empty()) {
+        // 待ち行列から 1 件取り出す。キューに積んだ後でエントリーが消えたり、すでにテクスチャを持っていたり、要求が取り消されたりしていたら、デコードせず次の候補へ進む (下の continue)。
         const std::string path = std::move(m_caches.textureLoadQueue.front());
         m_caches.textureLoadQueue.pop_front();
         auto it = m_caches.textures.find(path);
         if (it == m_caches.textures.end() || it->second.handle.IsValid() || !it->second.queued) {
             continue;
         }
+        // ジョブの情報 (対象パス・要求番号・開始時の更新時刻) は、メイン側のメンバーに控える。ワーカーは読まない。結果を受け取ったとき、古い結果を見分けるために使う。
         m_decodeJobPath = path;
         m_decodeJobTicket = it->second.ticket;
         m_decodeJobWriteTime = assetthumbnail::ReadLastWriteTime(path);
         const auto diskPath = util::path_util::FromUtf8(assetthumbnail::ToTextureLoadPath(path, ctx.projectRoot));
+        // std::launch::async を指定して、必ず別スレッドで即座に始める (指定しないと、get() まで実行されない遅延実行になりうる)。
+        // スレッドの寿命: std::async が返す future は、破棄時にワーカーの終了を待つ。サービスの破棄で未完了のデコードが残っても、ワーカーが先に終わってから破棄が進むので、ラムダが解放済みのメモリを触ることは無い (ラムダは値だけを持つ)。
         m_decodeFuture = std::async(std::launch::async, [diskPath] {
             const std::string extension = util::StringUtils::ToLower(util::path_util::ToUtf8(diskPath.extension()));
             if (asset::ClassifyAssetExtension(extension) == asset::AssetKind::Font) {

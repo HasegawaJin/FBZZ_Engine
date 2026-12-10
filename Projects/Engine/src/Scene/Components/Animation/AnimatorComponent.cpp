@@ -19,17 +19,17 @@ namespace fbzz::scene {
 
 namespace {
 
-/// @note 既に報告した (API, レイヤー名) の組。
-/// @note 名前引きに失敗する呼び出しは «毎フレーム» 来る。SetLayerWeight を Update から流している
-/// @note       Script が名前を間違えると、抑止が無ければログが毎フレーム埋まり、他の手掛かりごと
-/// @note       流してしまうため覚える。同じ Controller を使う敵が 20 体いても原因は 1 つで、
-/// @note       20 行出しても情報は増えないため、プロセス全体で 1 つに持つ。
+/// ReportedKeys() を守るミューテックス。
+/// 守る理由: 警告の判定は Script (メインスレッド) と、ワーカーで並列に動く別のシステムの両方から呼ばれうる。unordered_set への insert は内部の表を書き換えるので、
+/// 2 つのスレッドが同時に insert すると、データ競合 (同期なしに同じメモリを複数スレッドが触り、1 つ以上が書くこと) で表が壊れる。
+/// 関数内 static にしているので、最初の呼び出しスレッドが作り、他のスレッドは作り終わるまで待つ (C++11 以降の保証)。ロックの範囲は insert の 1 回だけにして、他のスレッドをログ出力の間まで待たせない。
 std::mutex& ReportedMutex()
 {
     static std::mutex mutex;
     return mutex;
 }
 
+/// 既に警告した「API 名|レイヤー名」の集合。同じ名前の間違いを毎フレーム警告し続けないために覚える。触るときは必ず ReportedMutex() を取る。
 std::unordered_set<std::string>& ReportedKeys()
 {
     static std::unordered_set<std::string> keys;
@@ -40,6 +40,10 @@ std::unordered_set<std::string>& ReportedKeys()
 
 const asset::AnimationClip& AnimatorComponent::ClipAt(std::size_t index) const
 {
+    // index 番目のクリップを返す。見つからなければ、空のクリップを返す (null を返さず、呼び出し側の分岐を減らすため)。
+    // クリップの持ち方は 2 通り: このコンポーネントが直接持つ clips と、AssetManager が持つ共有クリップへの参照 (sharedClips)。clips があればそちらを優先する。
+    // 呼ばれるスレッド: アニメーションを評価するシステム (メインまたはワーカー)。読み取りだけで、static の empty は初期化後に変わらないので、複数スレッドが同時に呼んでも安全。AssetManager::Get の同期は AssetManager 側が担う。
+    // 関数内 static: 初回の呼び出しで作られ、同時に呼んだ他のスレッドはその完了を待つ。以後は読み取り専用。
     static const asset::AnimationClip empty;
     if (!clips.empty()) {
         return index < clips.size() ? clips[index] : empty;
@@ -47,6 +51,7 @@ const asset::AnimationClip& AnimatorComponent::ClipAt(std::size_t index) const
     if (index >= sharedClips.size()) {
         return empty;
     }
+    // 共有クリップは、クリップ単体のアセットを優先して探し、無ければ、それを含むモデルの中のクリップ (modelClipIndex 番目) を探す。まだロード中で見つからなければ空を返す。
     const auto& reference = sharedClips[index];
     if (const auto* clip = asset::AssetManager::Get(reference.clip)) {
         return *clip;
@@ -58,7 +63,10 @@ const asset::AnimationClip& AnimatorComponent::ClipAt(std::size_t index) const
 
 bool AnimatorComponent::SetUpdateLod(bool enabledValue, float nearDistance, float farDistance, float midInterval, float farInterval)
 {
+    // 遠くのアニメーションの姿勢評価を間引く設定 (LOD) を検証して適用する。呼ばれるスレッド: 設定を変える側 (エディター・スクリプト、メインスレッド)。
+    // 値が不正なら何も変えずに false を返す。途中までの更新が残ると、近い距離 > 遠い距離のような矛盾した状態になるため、すべて検証してから一度に代入する。
     // 距離と間隔が有限であることを確認した後、それぞれの値域と順序を検証する。
+    // NaN や無限大を弾く。以降の大小比較は NaN に対して常に false になり、検証をすり抜けてしまうため、先に確認する。
     if (!std::isfinite(nearDistance) || !std::isfinite(farDistance) || !std::isfinite(midInterval)
         || !std::isfinite(farInterval)) {
         return false;
@@ -70,6 +78,7 @@ bool AnimatorComponent::SetUpdateLod(bool enabledValue, float nearDistance, floa
         return false;
     }
 
+    // 検証済みの値を代入する。poseUpdateElapsed を farInterval にするのは、設定直後の最初のフレームで必ず姿勢を評価させる (間隔が経過済みとみなす) ため。
     poseLodEnabled = enabledValue;
     poseLodNearDistance = nearDistance;
     poseLodFarDistance = farDistance;
@@ -81,6 +90,8 @@ bool AnimatorComponent::SetUpdateLod(bool enabledValue, float nearDistance, floa
 
 void AnimatorComponent::Reflect(IReflector& r)
 {
+    // シリアライズ・エディターのインスペクター用に、保存する項目を列挙する。enum は整数へ変換して読み書きし、戻すときに enum へ戻す (反映器は整数や文字列などの基本型しか扱えないため)。
+    // 読み込み時にも同じ関数が使われ、r.Field が値を書き込む。呼ばれるスレッド: シーンの読み込み・保存、エディターの UI (メインスレッド)。
     r.Field("enabled",          enabled);
     r.Field("controllerPath",   controllerPath);
     r.Field("speed",            speed);
@@ -95,6 +106,7 @@ void AnimatorComponent::Reflect(IReflector& r)
     r.Field("poseLodFarDistance", poseLodFarDistance);
     r.Field("poseLodMidInterval", poseLodMidInterval);
     r.Field("poseLodFarInterval", poseLodFarInterval);
+    // ルートモーション (アニメーションに含まれる移動量でキャラクターを動かす機能) の設定。
     int mode = static_cast<int>(rootMotion.mode);
     int source = static_cast<int>(rootMotion.source);
     int poseMode = static_cast<int>(rootMotion.poseMode);
@@ -122,6 +134,9 @@ void AnimatorComponent::Reflect(IReflector& r)
 
 void AnimatorComponent::SetFloat(std::string_view name, float v)
 {
+    // 以下の Set* / Get* は、名前と型が一致するパラメーターを線形に探して値を読み書きする。パラメーターは数個程度で、線形探索のほうが速く単純。
+    // 型が違う同名パラメーターには触れない。見つからなければ何もしない (スクリプトの打ち間違いでクラッシュさせない)。
+    // 呼ばれるスレッド: Script (メインスレッド) が Set* を呼び、アニメーションのシステムが Get* で読む。Script と AnimatorSystem は別の Phase で順に動くので、同時には触らない (同期はスケジューラーの Phase 順に任せ、ここにロックは無い)。
     for (auto& p : parameters)
         if (p.name == name && p.type == ParamType::Float) {
             p.floatValue = v;
@@ -149,6 +164,7 @@ void AnimatorComponent::SetBool(std::string_view name, bool v)
 
 void AnimatorComponent::SetTrigger(std::string_view name)
 {
+    // トリガーは、遷移が消費するまで true を保つ 1 回きりの合図。値は boolValue に持つ。
     for (auto& p : parameters)
         if (p.name == name && p.type == ParamType::Trigger) {
             p.boolValue = true;
@@ -176,6 +192,7 @@ int AnimatorComponent::GetInt(std::string_view name) const
 
 bool AnimatorComponent::GetBool(std::string_view name) const
 {
+    // Bool とトリガーはどちらも boolValue に値を持つので、両方を読めるようにする。
     for (const auto& p : parameters)
         if (p.name == name &&
             (p.type == ParamType::Bool || p.type == ParamType::Trigger)) {
@@ -186,6 +203,7 @@ bool AnimatorComponent::GetBool(std::string_view name) const
 
 void AnimatorComponent::SetLayerWeight(std::string_view layerName, float w)
 {
+    // レイヤーの重み (他のレイヤーとブレンドする割合) を設定する。範囲外は MAX_LAYER_WEIGHT までに丸める。名前が無いレイヤーなら、警告を 1 回だけ出す。
     AnimationLayer* l = FindLayer(layerName);
     if (!l) {
         ReportUnknownAnimationLayer("SetLayerWeight", layerName, layers);
@@ -196,6 +214,7 @@ void AnimatorComponent::SetLayerWeight(std::string_view layerName, float w)
 
 std::string AnimatorComponent::GetLayerState(std::string_view layerName) const
 {
+    // 指定したレイヤーが今再生している状態の名前を返す。レイヤーが無ければ空文字。
     const AnimationLayer* l = FindLayer(layerName);
     if (!l) {
         return {};
@@ -205,6 +224,7 @@ std::string AnimatorComponent::GetLayerState(std::string_view layerName) const
 
 void AnimatorComponent::PlayLayerState(std::string_view layerName, std::string_view stateName)
 {
+    // 指定したレイヤーの状態を、名前で強制的に切り替える。実際の遷移の評価は AnimatorSystem が次のフレームで行う。
     AnimationLayer* l = FindLayer(layerName);
     if (!l) {
         ReportUnknownAnimationLayer("PlayLayerState", layerName, layers);
@@ -230,6 +250,8 @@ void AnimatorComponent::PlaySlot(std::string_view layerName,
                                  float slotSpeed,
                                  bool  slotLoop)
 {
+    // レイヤーの「スロット」(状態機械とは別に、一時的に重ねて再生する単発のクリップ。攻撃の動作など) の再生を要求する。
+    // フェード時間は負にならないよう 0 以上へ丸める。時間 (time) を 0 に戻し、stopping を解いて、最初から再生させる。
     AnimationLayer* l = FindLayer(layerName);
     if (!l) {
         ReportUnknownAnimationLayer("PlaySlot", layerName, layers);
@@ -248,6 +270,7 @@ void AnimatorComponent::PlaySlot(std::string_view layerName,
 
 void AnimatorComponent::StopSlot(std::string_view layerName, float fadeOut)
 {
+    // スロットを止める要求。すぐ消さず stopping を立て、fadeOut 秒かけて重みを下げてから止める (動きが突然切れないように)。fadeOut が負なら、PlaySlot で指定した値のまま使う。
     AnimationLayer* l = FindLayer(layerName);
     if (!l) {
         ReportUnknownAnimationLayer("StopSlot", layerName, layers);
@@ -265,16 +288,19 @@ void AnimatorComponent::StopSlot(std::string_view layerName, float fadeOut)
 
 float AnimatorComponent::GetNormalizedTime() const
 {
+    // 現在の状態の再生位置を 0〜1 に正規化して返す (1 でクリップの終わり)。
     return NormalizedTimeForState(currentStateName, stateTime);
 }
 
 float AnimatorComponent::GetBlendToNormalizedTime() const
 {
+    // 遷移先の状態の、同じ正規化した再生位置。
     return NormalizedTimeForState(blendToState, blendToTime);
 }
 
 float AnimatorComponent::NormalizedTimeForState(const std::string& stateName, float time) const
 {
+    // 状態名と経過時間から、クリップの長さに対する割合 (0〜1) を求める。クリップを持たない状態 (ブレンドツリーなど) は、ブレンドの長さに対する割合で代用する。
     if (stateName.empty()) {
         return 0.0f;
     }
@@ -309,6 +335,7 @@ float AnimatorComponent::NormalizedTimeForState(const std::string& stateName, fl
             }
         }
     }
+    // 名前が完全一致するクリップを探す (クリップ単位の読み込み元が分からない場合)。
     if (!clip && !st->clipName.empty()) {
         for (const auto& c : Clips())
             if (c.name == st->clipName) {
@@ -316,6 +343,7 @@ float AnimatorComponent::NormalizedTimeForState(const std::string& stateName, fl
                 break;
             }
     }
+    // それでも無ければ、大文字小文字を無視した部分一致で探す。FBX の書き出しでクリップ名に接頭辞が付くことがあるため。
     if (!clip && !st->clipName.empty()) {
         auto toLower = [](std::string value) {
             for (char& ch : value) {
@@ -346,6 +374,9 @@ void ReportUnknownAnimationLayer(const char* api,
                                  std::string_view layerName,
                                  const std::vector<AnimationLayer>& available)
 {
+    // 存在しないレイヤー名で API を呼んだことを、同じ (API, 名前) につき 1 回だけ警告する。呼ばれるスレッド: 任意 (Script はメインスレッド、他のシステムはワーカーでも呼びうる)。
+    // 共有するのは、警告済みの集合 ReportedKeys() だけ。ミューテックスで守り、「insert して、新規かを見る」までを 1 つの臨界区間 (ロックを持つ間) にする。
+    // こうしないと、2 つのスレッドが同時に同じキーを新規と判定し、同じ警告が 2 回出る。ロックを取る順序が問題になる他のロックは、この関数では取らない (ロックは 1 つだけで、デッドロックしない)。
     // レイヤーが 1 本も無いのは «名前の間違い» ではなく «まだ何も入っていない» で、
     // Controller の読み込みが済む前に Script が先に走った瞬間に起きる (Script は
     // AnimatorSystem より前に動く)。ここで鳴らすと、正しい名前を書いていても
@@ -360,6 +391,7 @@ void ReportUnknownAnimationLayer(const char* api,
     const std::string requested(layerName);
 
     {
+        // ロックの範囲は insert の 1 回だけ。ログ出力や文字列の組み立ては、ロックの外で行い、他のスレッドを待たせない。insert は重複していれば .second が false で、すでに報告済みなので何もせず戻る。
         std::scoped_lock lock(ReportedMutex());
         if (!ReportedKeys().insert(std::string(apiName) + '|' + requested).second) {
             return;
@@ -367,6 +399,7 @@ void ReportUnknownAnimationLayer(const char* api,
     }
 
     // 打ち間違いは «そのレイヤーが無い» ではなく «正しい名前が何か» を出さないと直せない。
+    // 打ち間違いを直せるよう、そのアニメーターが持つレイヤー名をすべて並べて出す。
     std::string names;
     for (const auto& layer : available) {
         if (!names.empty()) {

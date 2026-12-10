@@ -144,7 +144,11 @@ public:
 
 private:
     /// @brief 進行中の非同期保存。
+    /// @note スレッド: result だけがワーカーとの接点。ワーカーは確定済みの値を持つ保存関数だけを実行する。他のメンバーはメインスレッドだけが読み書きし、保存完了時 (PollSave) に使う。
+    /// @note 非同期保存は同時に 1 件だけ。result.valid() が true の間は新しい保存を始めない。
     struct PendingSceneSave {
+        /// @note 書き込みの完了を待つ口。valid() は「起動済みで未回収」。回収は wait_for(0) で完了を確かめてから get() する (PollSave)。終了時だけ WaitForPendingSave が wait() で待つ。
+        /// @note TaskSystem の future なので、破棄しても完了は待たない。待たずに破棄すると書き込みが中断されうる。
         std::future<SceneSaveResult> result; ///< シーンファイルを書き出す非同期処理の結果。
         std::string path; ///< 開始時に控えたシーンの保存先。
         std::function<void()> afterSave; ///< 保存が終わってから続ける操作。無ければ空。

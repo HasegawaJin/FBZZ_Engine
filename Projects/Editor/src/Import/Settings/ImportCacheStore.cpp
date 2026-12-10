@@ -24,10 +24,15 @@ namespace fbzz::editor {
 namespace {
 
 /// std::map なので書き出しは常に guid 順で安定する。差分としても読める。
+/// @note スレッド: このストアは、メインスレッド (UI・Operator) と TaskSystem のワーカー (インポート完了時の Save など) の両方から呼ばれうる。
+/// @note s_importCacheEntries・s_importCacheProjectRoot・s_importCacheLoaded は、3 つとも s_importCacheMutex の下でだけ読み書きする。1 つでもロック無しで触ると、読み込みの途中の状態 (Loaded だが Entries は空など) が見えてしまう。
+/// @note 用語: データ競合とは、2 つ以上のスレッドが同じ変数を同時に触り、うち 1 つが書き込みである状態で、C++ では未定義動作になる。
 std::map<std::string, ImportCacheStore::Entry> s_importCacheEntries;
 /// 読み込み済みプロジェクトの root。変わっていれば別プロジェクトなので読み直す。
 std::string s_importCacheProjectRoot;
 bool        s_importCacheLoaded = false;
+/// @note s_importCacheMutex は上の 3 つを守る。公開関数 (Load/Save/RefreshStamp/Forget/Rekey) は入口で必ず取り、内部関数 (Ensure/Write) は「取得済み」を前提にして自分では取らない (再入すると自分自身で待ってデッドロックするため)。
+/// @note ロックは 1 本だけで、保持したまま他のロックを取らない。ただしロックの中でファイル I/O (WriteImportCacheFile) を行うので、書き込み中は他スレッドの呼び出しが待たされる。
 std::mutex  s_importCacheMutex;
 
 std::string ImportCacheFilePath(const std::string& projectRoot)
@@ -40,6 +45,8 @@ std::string ImportCacheFilePath(const std::string& projectRoot)
 /// @pre s_importCacheMutex を取得済みであること。
 std::string EnsureImportCacheLoaded()
 {
+    // EnsureImportCacheLoaded: 公開関数の入口 (ロック取得後) から呼ばれ、開いているプロジェクトのキャッシュがメモリに載っているかを確かめ、無ければファイルから読む。
+    // プロジェクトが切り替わっていたら (root が違う)、前のプロジェクトのエントリーを捨てて読み直す。ロックの中で行うので、読み込み途中の状態は他スレッドから見えない。
     const std::string projectRoot = asset::AssetDatabase::ProjectRoot();
     if (projectRoot.empty()) {
         return {};
@@ -48,6 +55,7 @@ std::string EnsureImportCacheLoaded()
         return projectRoot;
     }
 
+    // 先に Loaded を立ててから読む。読み込みに失敗しても、次の呼び出しで何度も読み直さないため (壊れていれば空から始める)。
     s_importCacheEntries.clear();
     s_importCacheProjectRoot = projectRoot;
     s_importCacheLoaded      = true;
@@ -96,6 +104,7 @@ std::string EnsureImportCacheLoaded()
 /// @pre s_importCacheMutex を取得済みであること。
 bool WriteImportCacheFile(const std::string& projectRoot)
 {
+    // WriteImportCacheFile: メモリ上の全エントリーを 1 つのファイルとして書き出す。ロック取得後に呼ばれ、書いている間 s_importCacheEntries は他スレッドから変更されない。
     std::ostringstream out;
     out << "# Auto-generated: rewritten every time an import succeeds. Manual edits are not read back.\n"
            "# Asset GUID -> fingerprint from the previous import. The generated output lives in\n"
@@ -139,10 +148,12 @@ bool IsWellFormedGuid(const std::string& guid)
 
 ImportCacheStore::Entry ImportCacheStore::Load(const std::string& assetGuid)
 {
+    // Load: 任意のスレッドから呼べる。ロックの中でコピーを返すので、呼び出し元は返った Entry を、ロック無しで安全に使える (参照を返すと、他スレッドの更新で壊れる)。
     if (assetGuid.empty()) {
         return {};
     }
 
+    // キャッシュ全体を 1 本のロックで守る。lock_guard は、関数を抜けるとき (return・例外) に必ず自動で解除する。
     std::lock_guard lock(s_importCacheMutex);
     if (EnsureImportCacheLoaded().empty()) {
         return {};
@@ -154,6 +165,8 @@ ImportCacheStore::Entry ImportCacheStore::Load(const std::string& assetGuid)
 
 bool ImportCacheStore::Save(const std::string& assetGuid, const Entry& entry)
 {
+    // Save: インポート完了時に、ワーカーとメインのどちらからも呼ばれうる。
+    // 読んでから書くまで (同じ内容か確かめる → 書く) を同じロックの中で行う。間に別スレッドが割り込むと、同じ GUID の更新が失われるため。
     if (entry.Empty() || !IsWellFormedGuid(assetGuid)) {
         return false;
     }
@@ -166,6 +179,7 @@ bool ImportCacheStore::Save(const std::string& assetGuid, const Entry& entry)
 
     const auto it = s_importCacheEntries.find(assetGuid);
     if (it != s_importCacheEntries.end()
+        // 同じ内容なら書き込みを省く。ファイル I/O をロックの中でしているので、無駄な書き込みを減らすと、他スレッドの待ちも減る。
         && it->second.contentHash  == entry.contentHash
         && it->second.settingsHash == entry.settingsHash
         && it->second.size         == entry.size
@@ -179,6 +193,7 @@ bool ImportCacheStore::Save(const std::string& assetGuid, const Entry& entry)
 
 bool ImportCacheStore::RefreshStamp(const std::string& assetGuid, uint64_t size, int64_t mtime)
 {
+    // RefreshStamp: 内容は変わらず size/mtime だけ変わったときの更新。検索 → 更新 → 書き出しを 1 つのロックの中で行う。
     if (!IsWellFormedGuid(assetGuid)) {
         return false;
     }
@@ -204,6 +219,7 @@ bool ImportCacheStore::RefreshStamp(const std::string& assetGuid, uint64_t size,
 
 size_t ImportCacheStore::Forget(const std::vector<std::string>& guids)
 {
+    // Forget: 複数の GUID をまとめて消す。1 回のロックで全部消してから 1 回だけ書き出し、書き出し回数と待ち時間を抑える。
     if (guids.empty()) {
         return 0;
     }
@@ -227,6 +243,7 @@ size_t ImportCacheStore::Forget(const std::vector<std::string>& guids)
 
 bool ImportCacheStore::Rekey(const std::string& oldGuid, const std::string& newGuid)
 {
+    // Rekey: GUID の付け替え。「新しいキーへコピー → 古いキーを削除 → 書き出し」を 1 つのロックの中で行う。途中で別スレッドが見ると、同じ記録が 2 つ (または 0 個) に見えてしまうため。
     if (!IsWellFormedGuid(oldGuid) || !IsWellFormedGuid(newGuid)) {
         return false;
     }

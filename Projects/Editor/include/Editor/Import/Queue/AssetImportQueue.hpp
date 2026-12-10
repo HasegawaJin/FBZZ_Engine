@@ -130,10 +130,16 @@ private:
     std::vector<std::string> m_batchSources; ///< 実行中のバッチが処理する原本パス。完了時に m_inFlightSources から外すために持つ。
     bool m_startRequested = false; ///< 実行待ちを次の Update で走らせる要求があるか。
 
+    /// @note TaskSystem::Submit が返す future。破棄しても std::async と違って完了を待たないので、m_threadDone を見てから回収する。
     std::future<void>   m_future; ///< 実行中のモデルインポートワーカーを待機・回収する future。
+    /// @note m_statusMutex が守るのは m_statusText と m_completedPaths。ワーカーが書き、メインの Update が読む。守らないと文字列の読み書きが重なって壊れる。
+    /// @note ロックは 1 本だけで、保持中に他のロックを取らない。ロック順の決まりは無い。
     std::mutex          m_statusMutex; ///< ワーカーと UI の間でインポート状況の文字列と完了パスを同期する。
     std::string         m_statusText; ///< 現在のインポート処理を UI に表示する文言。
     std::vector<std::string> m_completedPaths; ///< ワーカーが完了し、メインスレッド側で結果を反映する原本のパス。
+    /// @note m_isImporting・m_done・m_total・m_threadDone は、ワーカーと UI の間で渡す単純な数値・フラグ。既定の seq_cst で十分に安全側であり、更新は 1 バッチあたり少ない。
+    /// @note m_threadDone はワーカーの最後に true にする。UI が true を見たら、m_completedPaths などワーカーが書いた状態はもう変更されない。
+    /// @note メモリオーダー (ある書き込みが他スレッドからいつ見えるかの約束) は、既定の seq_cst (最も強い) を選び、検討を省いている。
     std::atomic<bool>   m_isImporting{ false }; ///< ワーカーがモデルのインポートを進めているか。
     std::atomic<size_t> m_done{ 0 }; ///< 現在のバッチで処理済みの項目数。
     std::atomic<size_t> m_total{ 0 }; ///< 現在のバッチで処理する総項目数。

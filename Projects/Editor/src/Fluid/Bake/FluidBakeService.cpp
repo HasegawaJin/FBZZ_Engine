@@ -284,9 +284,13 @@ bool PublishFluidBakeStage(const std::filesystem::path& stage,
 
 void RemoveFluidBakeStage(std::filesystem::path stage)
 {
+    // RemoveFluidBakeStage: メインスレッドから呼ばれ、仮出力フォルダーの削除を別スレッドへ任せる。
+    // 巨大な PNG/DDS が入っていると remove_all に時間がかかり、UI のフレームが止まるため。
+    // 他のスレッドと共有するデータは無い (stage はスレッドへ move して渡し、以降メインは触らない)。
     if (stage.empty()) {
         return;
     }
+    // detach: スレッドの終了を待たず手放す。join する相手を持たない代わりに、プロセス終了時に削除が途中で打ち切られうる (仮出力が残るだけで、最終出力は壊れない)。
     std::thread([stage = std::move(stage)]() {
         std::error_code error;
         std::filesystem::remove_all(stage, error);
@@ -380,10 +384,18 @@ PreviewOutcome RunFlatPreview(const fluid::FluidRecipe& source, const FluidPrevi
                               const std::filesystem::path& pngPath, std::atomic<float>& progress,
                               const std::atomic<bool>& cancel)
 {
+    // RunFlatPreview: std::async のワーカースレッドで動く 2D プレビューの本体。メインスレッドは Tick で結果を受け取る。
+    // ワーカーとメインが共有するのは progress (進行度)・cancel (中断要求)・pngPath (書き出し先) だけ。recipe と request はコピーを受け取っているので、共有しない。
+    // progress と cancel は atomic で、メモリオーダーは relaxed を使う。
+    // メモリオーダーとは、ある書き込みが他スレッドからいつ・どの順で見えるかの約束である。relaxed は「値そのものが壊れず読める」ことだけを保証し、他の変数との順序は保証しない。
+    // progress は表示用の数値、cancel は「そのうち気づけばよい合図」で、これらを根拠に他のデータを読み書きしないので relaxed で足りる。
+    // (二つ以上のスレッドが同じ変数を同時に触り、うち一つが書き込みである状態をデータ競合と呼ぶ。C++ では未定義動作だが、atomic ならデータ競合にならない。)
+    // レシピを手元へコピーして使う。ワーカーが動いている間に、呼び出し元のレシピが書き換えられても影響を受けないようにするため。
     fluid::FluidRecipe recipe = source;
     if (request.seed != 0) {
         recipe.seed = request.seed;
     }
+    // 時間刻みの計画から、プレビューするコマ番号を決める。frame が指定されていればそれを、無ければ time (秒) に対応するコマを使う。
     const fluid::FluidStepPlan plan = fluid::MakeFluidStepPlan(recipe);
     const int frame = request.frame >= 0 ? std::clamp(request.frame, 0, plan.frameCount - 1)
                                          : plan.FrameOfTime(request.time);
@@ -404,6 +416,7 @@ PreviewOutcome RunFlatPreview(const fluid::FluidRecipe& source, const FluidPrevi
     const int tile = std::clamp(sheetSize / (std::max)(columns, rows), 16, 1024);
     const int sheetWidth = tile * columns;
     const int sheetHeight = tile * rows;
+    // プレビュー画像 (RGBA8) の下地。アルファを 255 (不透明) で初期化し、塗られなかった部分が透明にならないようにする。
     std::vector<std::uint8_t> sheet(static_cast<std::size_t>(sheetWidth) * sheetHeight * 4, 0);
     for (std::size_t i = 3; i < sheet.size(); i += 4) {
         sheet[i] = 255;
@@ -421,6 +434,7 @@ PreviewOutcome RunFlatPreview(const fluid::FluidRecipe& source, const FluidPrevi
         // seed だけを振った試し。«ばらつきが欲しい» は乱数ではなく seed の並べ方で満たす —
 // 気に入った 1 枚の seed をそのまま .fluid へ書けば、同じ絵が何度でも焼ける。
         for (int i = 0; i < variants; ++i) {
+            // 1 枚解く前に中断要求を確認する。メインが立てた cancel をここで読み、true なら以降の計算を省いて抜ける。
             if (cancel.load(std::memory_order_relaxed)) {
                 return { false, "Canceled" };
             }
@@ -432,6 +446,7 @@ PreviewOutcome RunFlatPreview(const fluid::FluidRecipe& source, const FluidPrevi
                 return { false, "Failed to render the preview" };
             }
             blit(image, i);
+            // 進行度を更新する。メインスレッドの Tick が load して UI に出す。最後の 5% は PNG の書き出し用に残している。
             progress.store(0.95f * static_cast<float>(i + 1) / static_cast<float>(variants),
                            std::memory_order_relaxed);
         }
@@ -444,7 +459,8 @@ PreviewOutcome RunFlatPreview(const fluid::FluidRecipe& source, const FluidPrevi
             wanted.push_back(frame);
         }
         std::vector<asset::FluidFrameImage> images;
-        if (!asset::RenderFluidBakeFrames(recipe, wanted, tile, images, &progress, &cancel))
+        // 複数コマをまとめて解く。progress と cancel は同じ atomic を渡し、内部のループが更新・確認する。
+        if (!asset::RenderFluidBakeFrames(recipe, wanted, tile, images, { &progress, &cancel }))
             return { false, cancel.load(std::memory_order_relaxed) ? "Canceled"
                                                                    : "Failed to render the preview" };
         for (std::size_t i = 0; i < images.size(); ++i) {
@@ -453,10 +469,12 @@ PreviewOutcome RunFlatPreview(const fluid::FluidRecipe& source, const FluidPrevi
     }
 
     std::string error;
+    // PNG へ書き出す。ここは途中で中断できないため、cancel されても書き終わるまで走る (Cancel 側は orphans で完了を待つ)。
     if (!SavePngRgba8(pngPath, static_cast<std::uint32_t>(sheetWidth), static_cast<std::uint32_t>(sheetHeight),
                       sheet, error)) {
         return { false, error };
     }
+    // 書き出しまで済んだので進行度を 100% にする。
     progress.store(1.0f, std::memory_order_relaxed);
     PreviewOutcome outcome;
     outcome.success = true;
@@ -472,6 +490,9 @@ PreviewOutcome RunFlatPreview(const fluid::FluidRecipe& source, const FluidPrevi
 
 } // namespace
 
+/// @note スレッド: 状態 (active・finished・orphans・baker など) を触るのはメインスレッド (Tick と公開 API) だけで、ロックは無い。
+/// @note 2D の焼きとプレビューだけ std::async のワーカーで走る。メインとの共有は progress・timing・cancel (atomic) と future の結果だけ。
+/// @note 3D の焼きは GPU を使うので、ワーカーを使わずメインスレッドの Tick で 1 ステップずつ進める。
 struct FluidBakeService::Impl {
     struct Job {
         FluidJobStatus status; ///< ジョブの状態。UI へ公開する。
@@ -494,9 +515,13 @@ struct FluidBakeService::Impl {
         asset::VolumeFlipbookBakeSettings volumeSettings; ///< 3D の焼きの設定。
 
         /// @note shared_ptr にする: キャンセル直後に残る WIC 書き込み中も Job より長く生存する。
+        /// @note progress・timing・cancel はワーカーとメインの両方が読み書きする。atomic にして、値が壊れて読めることを防ぐ。
+        /// @note メモリオーダーは relaxed: 進行度・所要時間は表示用で、cancel は「気づけばよい合図」。他のデータの受け渡しには使わず、結果は future が渡すため。
         std::shared_ptr<std::atomic<float>> progress = std::make_shared<std::atomic<float>>(0.0f);
         std::shared_ptr<asset::FluidBakeTiming> timing = std::make_shared<asset::FluidBakeTiming>(); ///< 焼きの各段階の所要時間。
         std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>>(false); ///< キャンセル要求。true で worker が中断する。
+        /// @note future はワーカーの戻り値を受け取る口。valid() かつ wait_for(0) が ready のときだけ get() する (get はワーカーが終わるまで待つので、Tick では待たずに調べる)。
+        /// @note future の get() は、ワーカーが書いた全ての結果をメインから見えるようにする (同期点になる)。
         std::future<asset::FluidBakeResult> flatBake; ///< 2D の焼きの非同期結果。
         std::future<PreviewOutcome> flatPreview; ///< 2D のプレビューの非同期結果。
 
@@ -525,8 +550,10 @@ struct FluidBakeService::Impl {
         std::future<PreviewOutcome> preview; ///< キャンセル後に完了を待つ 2D のプレビューの結果。
     };
 
+    /// @note メインスレッドだけが触る。Job を unique_ptr にしているのは、Retire で vector から消えても他の Job の参照 (Job&) が無効にならないようにするため。
     std::vector<std::unique_ptr<Job>> active; ///< 実行中のジョブ。
     std::deque<Finished> finished; ///< 完了して UI へ渡す前のジョブ。
+    /// @note orphans の future が破棄されるときは、std::async が返した future のため、ワーカーの終了まで待つ。Tick では待たず、終わったものだけを回収する。
     std::vector<Orphan> orphans; ///< キャンセル後も完了まで保持する 2D の worker。
     std::deque<std::string> reloadQueue; ///< 完了後に再読み込みするアセットのパス。
     asset::VolumeFlipbookBaker baker; ///< 3D の焼きを行う baker。
@@ -992,9 +1019,13 @@ struct FluidBakeService::Impl {
 
     void StartFlatJob(Job& job)
     {
+        // StartFlatJob: メインスレッドの Tick から呼ばれ、Queued の 2D ジョブのワーカースレッドを起動する。
+        // ワーカーへ渡すものは、値コピーしたレシピと shared_ptr の atomic だけ。ジョブ本体 (Job&) は渡さない。
+        // Job は Retire で破棄されうるが、shared_ptr で渡した progress/timing/cancel は、ワーカーが終わるまで生き残る。
         job.started = std::chrono::steady_clock::now();
         job.lastTimingTick = job.started;
         job.status.state = FluidJobState::Running;
+        // ワーカーへ渡す値をここでコピー・共有ポインターにまとめる。ラムダがスレッド側で使うのはこれらだけで、Job のメンバーを直接参照しない。
         const fluid::FluidRecipe recipe = job.recipe;
         std::shared_ptr<std::atomic<float>> progress = job.progress;
         std::shared_ptr<asset::FluidBakeTiming> timing = job.timing;
@@ -1008,6 +1039,8 @@ struct FluidBakeService::Impl {
             job.status.message = job.effectLayers.empty() ? "Baking"
                 : "Material " + std::to_string(job.effectIndex + 1) + "/" + std::to_string(job.effectLayers.size())
                   + ": " + job.effectLayers[job.effectIndex].name;
+            // std::launch::async で、必ず別スレッドで即座に実行を始める (指定しないと遅延実行になりうる)。
+            // 戻り値は future に入る。ワーカーが書き込む仮出力フォルダーは、公開 (PublishStage) までメインが触らないので競合しない。
             job.flatBake = std::async(std::launch::async, [recipe, basePath, progress, timing, cancel]() {
                 return asset::BakeFluid(recipe, basePath, progress.get(), timing.get(), cancel.get());
             });
@@ -1016,6 +1049,7 @@ struct FluidBakeService::Impl {
         const FluidPreviewRequest request = job.previewRequest;
         const std::filesystem::path png = util::path_util::FromUtf8(job.status.previewPngPath);
         job.status.message = "Solving the preview";
+        // プレビューも同じく別スレッドで解く。PNG の出力先は焼きと別のパスなので、焼きとは書き込み先が重ならない。
         job.flatPreview = std::async(std::launch::async, [recipe, request, png, progress, cancel]() {
             return RunFlatPreview(recipe, request, png, *progress, *cancel);
         });
@@ -1258,6 +1292,8 @@ std::uint32_t FluidBakeService::EnqueueVolumeBake(const EditorContext& ctx,
 
 bool FluidBakeService::Cancel(std::uint32_t id)
 {
+    // Cancel: メインスレッドから呼ばれ、ジョブを中断する。ワーカーは強制停止せず、cancel を立てて「気づいたら止まる」ようにお願いする。
+    // 取り残しが無い理由: 走っているワーカーの future は orphans へ move して Tick/Shutdown が完了を見届け、その後で仮出力を消す。
     Impl& impl = *m_impl;
     const auto it = std::find_if(impl.active.begin(), impl.active.end(),
                                  [id](const std::unique_ptr<Impl::Job>& job) { return job->status.id == id; });
@@ -1265,6 +1301,7 @@ bool FluidBakeService::Cancel(std::uint32_t id)
         return false;
     }
     Impl::Job& job = **it;
+    // ワーカーへ中断を依頼する。relaxed でよいのは、ワーカーが次の確認で気づけば十分で、他のデータの順序に依存しないため。
     job.cancel->store(true, std::memory_order_relaxed);
     if (job.status.state != FluidJobState::Queued) {
         if (impl.volumeJob == &job && job.status.kind == FluidJobKind::Bake) {
@@ -1279,6 +1316,8 @@ bool FluidBakeService::Cancel(std::uint32_t id)
             RemoveFluidBakeStage(std::move(job.stageDirectory));
         }
         if (job.flatBake.valid() || job.flatPreview.valid()) {
+            // future を Job から orphans へ移す。Job は直後に Retire で破棄されるが、future を残さないと、破棄時の待ち (ワーカーの終了待ち) がメインを止めてしまう。
+            // move した後は、future はメインの orphans だけが持つ。
             // 進行中の WIC 書き込みだけは中断できない。終われば仮出力を破棄する。
             impl.orphans.push_back({ job.effectLayers.empty() ? job.key : PathKey(job.fluidAbs),
                                      std::move(job.stageDirectory),
@@ -1315,6 +1354,8 @@ bool FluidBakeService::IsBusy(const std::string& fluidPath) const
 
 void FluidBakeService::Tick(EditorContext& ctx)
 {
+    // Tick: メインスレッドで毎フレーム呼ばれ、実行中のジョブの進行を UI の状態へ写し、完了したジョブの後始末をする。
+    // ワーカー (2D) とは atomic の値と future でだけやり取りし、待たない (wait_for(0) で調べるだけ)。
     Impl& impl = *m_impl;
     // 門を閉じた本人 (Fluid Editor) が居なくなったら開け直す。閉じたまま残ると、次にプレビューを
     // 見る誰かが «前のソルバーのまま» 動かなくなる。
@@ -1324,8 +1365,11 @@ void FluidBakeService::Tick(EditorContext& ctx)
     }
     impl.previewSwitchAsked = false;
 
+    // キャンセル後に残っているワーカーのうち、終わったものを回収する。
+    // まだ走っている間はワーカーが仮出力に書き込み中なので、フォルダーを消さずに次のフレームへ持ち越す。
     std::erase_if(impl.orphans, [](Impl::Orphan& orphan) {
         const auto ready = [](auto& future) {
+            // wait_for(0 秒) は待たずに状態だけを返す。valid でない future (そもそも起動していない) は終了済みとみなす。
             return !future.valid() || future.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
         };
         if (!ready(orphan.bake) || !ready(orphan.preview)) {
@@ -1359,6 +1403,7 @@ void FluidBakeService::Tick(EditorContext& ctx)
             impl.StartFlatJob(job);
             continue;
         }
+        // ワーカーが書いた atomic を読んで、UI が見るステータスへ写す。以下の load は全て relaxed (ずれても次フレームで追いつく表示値のため)。
         job.status.progress = job.progress->load(std::memory_order_relaxed);
         if (job.status.kind == FluidJobKind::Bake) {
             job.status.simulationSeconds = job.timing->simulationSeconds.load(std::memory_order_relaxed);
@@ -1380,6 +1425,7 @@ void FluidBakeService::Tick(EditorContext& ctx)
             job.status.progress = (static_cast<float>(job.effectIndex) + job.status.progress)
                 / static_cast<float>(job.effectLayers.size());
         if (job.flatBake.valid()
+            // ワーカーが終わっていれば結果を受け取る。get() が呼べる (= 待たずに返る) ことは wait_for で確かめ済みなので、UI スレッドは止まらない。
             && job.flatBake.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             impl.FinishFlatBake(job, ctx);
         } else if (job.flatPreview.valid()
@@ -1426,12 +1472,15 @@ void FluidBakeService::Tick(EditorContext& ctx)
 
 void FluidBakeService::Shutdown(EditorContext& ctx)
 {
+    // Shutdown: メインスレッドでエディター終了時に呼ばれ、全ジョブを中断し、ワーカーの終了を見届ける。
+    // 取り残しが無い理由: Cancel で全ジョブのワーカーを orphans に集め、下の wait() で全員の完了を待ってから仮出力を消すため。
     Impl& impl = *m_impl;
     std::vector<std::uint32_t> ids;
     for (const auto& job : impl.active) {
         ids.push_back(job->status.id);
     }
     for (const std::uint32_t id : ids) {
+        // ids を控えてから 1 件ずつ Cancel する (Cancel が active を縮めるので、active を回しながらは呼べない)。
         (void)Cancel(id);
     }
     renderer::ResourceManager* resources = ctx.resources != nullptr ? ctx.resources : impl.bakerResources;
@@ -1446,6 +1495,7 @@ void FluidBakeService::Shutdown(EditorContext& ctx)
         if (!job->stageDirectory.empty()) {
             RemoveFluidBakeStage(job->stageDirectory);
         }
+    // wait() は、ワーカーが終わるまでメインスレッドを眠らせる。cancel を立ててあるのでワーカーは速やかに止まる。ただし PNG 書き出し中だけは書き終わるまで待つ。
     // 中断直後に残る 2D の WIC 書き込みはここで待つ (future の破棄が完了を待つ)。
     for (Impl::Orphan& orphan : impl.orphans) {
         if (orphan.bake.valid()) {
@@ -1499,7 +1549,10 @@ bool FluidBakeService::RecordVolumePreview(EditorContext& ctx, const asset::Volu
         return false;
     }
     m_impl->bakerResources = ctx.resources;
-    m_impl->baker.RecordPreview(*ctx.renderer, *ctx.resources, settings, time, options, recipe, recipeRevision);
+    asset::VolumePreviewOptions withRecipe = options;
+    withRecipe.recipe = recipe;
+    withRecipe.recipeRevision = recipeRevision;
+    m_impl->baker.RecordPreview(*ctx.renderer, *ctx.resources, settings, time, withRecipe);
     return true;
 }
 

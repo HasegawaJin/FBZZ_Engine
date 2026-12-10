@@ -387,8 +387,13 @@ std::size_t EstimateSnapshotBytes(const fluid::FluidRecipe& normalized, int grid
     return particles * 192 + (std::size_t{ 64 } << 10);
 }
 
+/// @note スレッド構成: UI (メインスレッド) の Tick が、裏のソルバーのスレッドを高々 1 本だけ起動する。裏のスレッドはシミュレーションを解いて絵を描き、結果を Channel に積む。
+/// @note メインが結果を受け取る (Drain) のは Tick の中だけ。ソルバーの状態 (Slot・snapshot) を書き換えるのはメインだけで、裏のスレッドは Job (起動時のコピー) と Channel しか触らない。
+/// @note 用語: データ競合とは、2 つ以上のスレッドが同じ変数を同時に触り、うち 1 つが書き込みである状態で、C++ では未定義動作になる。以下の atomic・mutex はこれを避けるために使う。
 /// @name 裏のスレッド
 
+/// @brief あるコマ時点のソルバーの完全なコピー。続きを解く起点に使う。
+/// @note 作った後は変更しない (shared_ptr<const>)。メインと裏のスレッドが同時に読んでも安全で、参照数 (shared_ptr の数え方) は atomic に増減する。
 struct SolverSnapshot {
     /// @note 作ったときの場 (格子・粒子半径) の世代。今と同じときだけ «続きを解く» 起点に使える。
     std::uint64_t simEpoch = 0;
@@ -398,6 +403,7 @@ struct SolverSnapshot {
     fluid::FluidLiquidSolver liquid; ///< 液体ソルバーの状態。
 };
 
+/// @brief 裏のスレッドが 1 コマ分作った結果。Channel を通ってメインへ所有権ごと渡る。
 struct Produced {
     int index = 0; ///< コマ番号。
     bool hasImage = false; ///< 絵を描いたか。
@@ -405,9 +411,16 @@ struct Produced {
     std::shared_ptr<const SolverSnapshot> snapshot; ///< このコマ時点のソルバーの状態。保持しないなら空。
 };
 
+/// @brief 裏のスレッドとメインスレッドの間の連絡口。中止の合図・完了の印・結果の受け渡し箱を持つ。
+/// @note shared_ptr で持つので、メインが channel.reset() した後も、裏のスレッドが終わるまで Channel は生き残る。
 struct Channel {
+    /// @note メインが true にし、裏のスレッドが解きの各ステップで読む。メモリオーダー (書き込みが他スレッドからいつ見えるかの約束) は relaxed: 「そのうち気づけば止まる」合図で、他のデータの受け渡しに使わないので順序の保証は要らない。
     std::atomic<bool> cancel{ false }; ///< 中止の要求。裏のスレッドが読む。
+    /// @note 裏のスレッドが最後に release で true にし、メインが acquire で読む。true と見えたら、裏のスレッドがそれ以前に Push した結果と共有状態の書き込みは全て見える。
+    /// @note done が true になった後、裏のスレッドは Channel に触らないので、メインは join してからでも、しなくても結果を取り出せる。
     std::atomic<bool> done{ false }; ///< 裏のスレッドが解き終えたか。
+    /// @note mutex が守るのは produced だけ。裏のスレッドの Push とメインの Take (swap) が同時に vector を変更して壊れるのを防ぐ。
+    /// @note ロックは 1 本だけで、保持中に他のロックや重い処理 (描画・コピー) をしない。ロック順の決まりは無い。
     std::mutex mutex; ///< produced を守る排他。
     std::vector<Produced> produced; ///< 裏のスレッドが作って UI 側がまだ受け取っていない結果。
 
@@ -415,6 +428,7 @@ struct Channel {
 
     void Push(Produced&& item)
     {
+        // Push: 裏のスレッドから呼ばれ、できた結果を箱へ積む。ロックの中では vector への追加だけを行う (画像の描画は呼ぶ前に終わっている)。
         std::lock_guard<std::mutex> lock(mutex);
         produced.push_back(std::move(item));
     }
@@ -423,6 +437,8 @@ struct Channel {
     /// @return 取り出した結果。以後 produced は空になる。
     [[nodiscard]] std::vector<Produced> Take()
     {
+        // Take: メインスレッドから呼ばれ、溜まった結果を全部取り出す。
+        // ロックの中では swap だけを行い、中身の処理 (画像のコピーなど) はロックの外で行う。長く持つと裏のスレッドの Push が待たされるため。
         std::vector<Produced> taken;
         std::lock_guard<std::mutex> lock(mutex);
         taken.swap(produced);
@@ -529,6 +545,7 @@ void SolveStage(const Job& job, Channel& channel)
     const bool resumed = TryRestoreSolver(job, solver);
     int index = resumed ? job.resumeIndex : 0;
     const auto advanceStep = [&solver, &channel](float stepDt) {
+        // 1 コマ描く前に中止の合図を確認する。立っていれば残りは捨てて抜ける。
         if (channel.Cancelled()) {
             return false;
         }
@@ -561,6 +578,10 @@ void SolveStage(const Job& job, Channel& channel)
 
 void RunJob(const Job& job, Channel& channel)
 {
+    // RunJob: 裏のスレッドの本体。2 段階で処理する。
+    // 1 段目は、持っている途中経過から絵を描き直すだけ (解かないので速い)。2 段目は、必要なコマまでソルバーを解いて絵を描く。
+    // job は起動時にスレッドへ move したコピーなので、メインのデータと共有しない。結果は Channel へ Push するだけで渡す。
+    // どの経路で戻っても最後に done を立てるので、メインは完了を取りこぼさない。
     for (const auto& [index, snapshot] : job.rerender) {
         if (channel.Cancelled()) {
             break;
@@ -583,6 +604,7 @@ void RunJob(const Job& job, Channel& channel)
             SolveStage<fluid::FluidLiquidSolver>(job, channel);
         }
     }
+    // 完了の印。release で書くので、これ以前の Push などの書き込みを、acquire で読んだメインから見える。ここより後でスレッドは共有データを触らない。
     channel.done.store(true, std::memory_order_release);
 }
 
@@ -704,10 +726,14 @@ struct FluidPreviewCache::Impl : private renderer::IGpuResourceOwner {
     /// @note 部品が変わるたびに増える。古い世代でも、ReplaceOperators で部品を差し替えれば起点に使える。
     std::uint64_t partEpoch = 1;
     /// @note 走っている解きの結果を受け取ってよいか。取り消すたびに増える。
+    /// @note 走っているジョブの結果を採用してよいかの世代番号 (メインだけが読み書きする。裏のスレッドは見ない)。取り消すたびに増やし、古い世代のジョブが積んだ結果は Drain で捨てる。
     std::uint64_t generation = 1;
     std::uint64_t nextVersion = 1; ///< 次に割り当てる絵の版。
 
+    /// @note スレッドの寿命: StartNextJob で起動し、ReapFinished (完了を見届けて join)・StopWorker (中止して join)・デストラクターのどれかで必ず join する。joinable() は「起動済みでまだ join していない」を表す。
+    /// @note 同時に走る worker は常に 1 本 (StartNextJob の先頭が joinable なら何もしない)。
     std::thread worker; ///< 裏のソルバーのスレッド。
+    /// @note 裏のスレッドとの連絡口。メインだけが代入・reset し、裏のスレッドは起動時に渡されたコピーを使う。
     std::shared_ptr<Channel> channel; ///< 裏のスレッドとやり取りするチャンネル。
     std::uint64_t jobGeneration = 0; ///< 走っているジョブを起動した時点の generation。
     FluidShading jobShading = FluidShading::Smoke; ///< 走っているジョブの陰影。
@@ -730,6 +756,8 @@ struct FluidPreviewCache::Impl : private renderer::IGpuResourceOwner {
     /// @note 先に登録を外す (Manager が残っていればテクスチャも返る)。
     ~Impl()
     {
+        // スレッドの寿命: 破棄の前に、必ず裏のスレッドへ中止を頼み、join で終わりを待つ。
+        // 待たずに破棄すると、裏のスレッドが Channel 以外の解放済みメモリを読むことは無いが、std::thread が joinable のまま破棄されて std::terminate になる。
         binding.Unbind();
         CancelJob();
         if (worker.joinable()) {
@@ -739,6 +767,7 @@ struct FluidPreviewCache::Impl : private renderer::IGpuResourceOwner {
 
     void CancelJob()
     {
+        // CancelJob: メインから、走っている裏のスレッドへ中止を依頼する。依頼するだけで待たない (待つのは join する側)。
         if (channel != nullptr) {
             channel->cancel.store(true, std::memory_order_relaxed);
         }
@@ -764,10 +793,13 @@ struct FluidPreviewCache::Impl : private renderer::IGpuResourceOwner {
 
     void Drain()
     {
+        // Drain: メインスレッドで、Channel に溜まった結果を Slot へ反映する。
+        // 取り出し (Take) は必ず行う: 取り出さないと、取り消した古い世代の結果が箱に溜まり続ける。反映するのは、今の世代と同じジョブの結果だけ。
         if (channel == nullptr) {
             return;
         }
         std::vector<Produced> produced = channel->Take();
+        // このジョブは取り消し済み (generation が進んだ)。結果は古い入力で解いたものなので、捨てる。
         if (jobGeneration != generation) {
             return;
         }
@@ -778,16 +810,22 @@ struct FluidPreviewCache::Impl : private renderer::IGpuResourceOwner {
 
     void ReapFinished()
     {
+        // ReapFinished: メインスレッドで、裏のスレッドが解き終えていれば join して後片付けする。待たない。
+        // done が true のときだけ join するので、join はすぐ戻る (まだ走っているスレッドを join して UI を止めない)。
+        // acquire で done を読む。true と見えれば、裏のスレッドの Push は全て見える。
         if (!worker.joinable() || channel == nullptr || !channel->done.load(std::memory_order_acquire)) {
             return;
         }
         worker.join();
+        // join 後の最後の Drain で、スレッドが終わる直前に積んだ分も取りこぼさず受け取る。その後 Channel を手放す。
         Drain();
         channel.reset();
     }
 
     void StopWorker()
     {
+        // StopWorker: メインスレッドで、裏のスレッドを中止して終わるまで待つ (終了処理用)。
+        // 取り残しが無い理由: 中止の合図 → join で終了を待つ → 最後に Drain で残りの結果を取り出す、の順に行うため。
         CancelJob();
         if (worker.joinable()) {
             worker.join();
@@ -863,6 +901,8 @@ struct FluidPreviewCache::Impl : private renderer::IGpuResourceOwner {
 
     void StartNextJob()
     {
+        // StartNextJob: メインスレッドの Tick から呼ばれ、描き直しや解き直しが必要なコマがあれば、裏のスレッドを 1 本起動する。
+        // 裏のスレッドへ渡すのは Job (レシピ・世代・途中経過のコピーなど) と Channel だけ。Slot など、メインが書き換えるデータへの参照は渡さない。
         if (!hasRecipe || slots.empty() || worker.joinable()) {
             return;
         }
@@ -879,6 +919,7 @@ struct FluidPreviewCache::Impl : private renderer::IGpuResourceOwner {
                 slots[static_cast<std::size_t>(i)].snapshot.reset();
             }
 
+        // 裏のスレッドへ渡す Job を作る。ここでメインのデータを値でコピーするので、起動後にメインがレシピなどを書き換えても、裏のスレッドは影響を受けない。
         Job job;
         job.recipe = preview;
         job.kind = preview.kind;
@@ -937,7 +978,10 @@ struct FluidPreviewCache::Impl : private renderer::IGpuResourceOwner {
 
         jobGeneration = generation;
         jobShading = fluid::EffectiveShading(preview);
+        // 新しいジョブ用の連絡口を作る。ジョブごとに作り直すので、前のジョブ (取り消し済み) の結果が混ざらない。
         channel = std::make_shared<Channel>();
+        // スレッドを起動する。std::thread の構築は、それ以前のメインの書き込みを裏のスレッドから見える状態にする同期点になる。
+        // channel は shared_ptr のコピーを渡す。メインが先に reset しても、裏のスレッドが終わるまで Channel は壊れない。
         worker = std::thread([shared = channel, job = std::move(job)]() { RunJob(job, *shared); });
     }
 
@@ -1142,6 +1186,8 @@ void FluidPreviewCache::SetPreviewSide(float sidePixels)
 
 void FluidPreviewCache::Tick(renderer::ResourceManager* resources, renderer::IImGuiRenderer* imguiRenderer)
 {
+    // Tick: メインスレッドで毎フレーム呼ばれる。結果の受け取り → 終わったスレッドの回収 → 次のジョブの起動、の順に行う。
+    // この順にしておくと、回収した直後の同じフレームで次の解きを始められ、スレッドが 1 本だけという制約も保てる。
     Impl& s = *m_impl;
     s.resources = resources;
     s.imguiRenderer = imguiRenderer;
@@ -1204,6 +1250,7 @@ bool FluidPreviewCache::IsSolving() const
 
 void FluidPreviewCache::Shutdown(renderer::ResourceManager* resources)
 {
+    // Shutdown: メインスレッドで終了時に呼ばれる。裏のスレッドを止めて join してから GPU テクスチャを返す。スレッドが生きている間はテクスチャを手放さない。
     Impl& s = *m_impl;
     s.StopWorker();
     if (resources != nullptr) {

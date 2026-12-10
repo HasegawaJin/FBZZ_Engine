@@ -9,6 +9,9 @@
 
 namespace fbzz::profiler {
 namespace {
+/// 記録器の ID の採番カウンター。記録器はスレッドごとに作られる (Profiler の thread_local な状態が 1 つずつ持つ) ので、
+/// 複数のスレッドが同時にコンストラクターを呼ぶ。別の記録器が発行したトークンを見分けるための ID が重複しないよう atomic にする。
+/// 欲しいのは一意性だけで、他のデータの可視性は要らないが、`++` の既定 (seq_cst) のままにしている。生成は起動時くらいで、速度に影響しないため。
 std::atomic<uint64_t> s_nextRecorderId{0};
 }
 
@@ -16,6 +19,9 @@ ProfileRecorder::ProfileRecorder(bool recording, ClockFn clock)
     : m_clock(clock ? clock : NowMs), m_recorderId(++s_nextRecorderId),
       m_recording(recording), m_pendingRecording(recording)
 {
+    // 呼ばれるスレッド: 記録器を所有するスレッド。この記録器の全操作は同じスレッドから呼ぶ前提 (ヘッダーの @pre)。他のスレッドとは何も共有しないので、
+    // ロックも atomic も使わない。(共有するのは上の s_nextRecorderId だけ。) 結果を別スレッドへ見せたいときは、呼び出し側が確定したスナップショットを渡す。
+    // 配列は先に最大数ぶん予約し、計測中の push_back が再確保 (時間のかかるメモリ確保と、計測値の時刻の乱れ) を起こさないようにする。
     m_stack.reserve(MAX_DEPTH);
     m_suppressionAnchors.reserve(MAX_SAMPLES);
     m_current.samples.reserve(MAX_SAMPLES);
@@ -25,25 +31,31 @@ ProfileRecorder::ProfileRecorder(bool recording, ClockFn clock)
 /// @see https://learn.microsoft.com/en-us/cpp/standard-library/steady-clock-struct?view=msvc-170 steady_clock の単調時計契約。
 double ProfileRecorder::NowMs()
 {
+    // 単調時計 (steady_clock) の現在時刻をミリ秒で返す。システム時刻と違い、時刻合わせで巻き戻らないので、区間の長さの計測に使える。
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 double ProfileRecorder::ReadClock() const
 {
+    // 実際の時計 (テストでは差し替えた時計) を 1 か所から読む。
     return m_clock();
 }
 void ProfileRecorder::RequestRecording(bool recording)
 {
+    // 記録の切り替えを保留する。フレームの途中で切り替えると、開いている区間の開始と終了が別の収集セッションに分かれるので、次の BeginFrame まで待つ。
     m_pendingRecording = recording;
     m_hasPendingRecording = true;
 }
 void ProfileRecorder::RequestClear()
 {
+    // クリアも同じ理由で次の BeginFrame まで保留する。
     m_pendingClear = true;
 }
 
 void ProfileRecorder::Reset()
 {
+    // 記録器を空の状態へ戻す。世代 (m_generation) を進めるので、リセット前に配られたトークンは End で照合に失敗し、無視される。
+    // サンプル配列は捨てたあと再び最大数ぶんの容量を予約し、次のフレームで再確保が起きないようにする。
     ++m_generation;
     m_stack.clear();
     m_suppressionAnchors.clear();
@@ -60,6 +72,7 @@ void ProfileRecorder::Reset()
 
 void ProfileRecorder::SetRecordingImmediate(bool recording)
 {
+    // フレームの境界を待たずに記録状態を変える旧 API 用。状態が実際に変わったときだけ収集セッションを新しくし、古い結果と混ぜない。
     if (m_recording != recording) {
         ++m_captureSessionId;
     }
@@ -72,11 +85,14 @@ void ProfileRecorder::SetRecordingImmediate(bool recording)
 
 void ProfileRecorder::BeginFrame(uint64_t applicationFrameSerial, double frameStartMs)
 {
+    // 1 フレームの計測を始める。呼ばれるスレッド: 記録器を所有するスレッド (フレームの先頭で 1 回)。
+    // 前のフレームを閉じ、保留していた切り替え・クリアを適用し、結果の入れ物 (m_current) を初期化する。
     // 前のフレームを閉じてから次の収集設定を適用する。
     if (m_frameOpen) {
         EndFrame();
     }
 
+    // 保留していた記録切り替えとクリア要求は、フレームとフレームの間のここでだけ反映する。切り替わったら新しい収集セッションにして、前のセッションの区間を混ぜない。
     const bool recordingChanged = m_hasPendingRecording && m_pendingRecording != m_recording;
     if (m_pendingClear || recordingChanged) {
         ++m_captureSessionId;
@@ -94,6 +110,7 @@ void ProfileRecorder::BeginFrame(uint64_t applicationFrameSerial, double frameSt
     }
 
     // 結果を公開して配列を引き渡した場合も、収集用の枠を確保してから開始する。
+    // ここからフレームが開く。このフレームの結果は m_current に溜め、EndFrame で公開用 (m_snapshot など) へ入れ替える。
     m_frameOpen = true;
     ++m_frameIndex;
     m_frameStartMs = frameStartMs;
@@ -101,6 +118,7 @@ void ProfileRecorder::BeginFrame(uint64_t applicationFrameSerial, double frameSt
     if (m_current.samples.capacity() < MAX_SAMPLES) {
         m_current.samples.reserve(MAX_SAMPLES);
     }
+    // 以降、m_current の各カウンターを 0 に戻す。前のフレームの値が残ると、取りこぼし数などが次のフレームへ持ち越されてしまう。
     m_current.recording = true;
     m_current.available = true;
     m_current.complete = true;
@@ -121,6 +139,7 @@ void ProfileRecorder::BeginFrame(uint64_t applicationFrameSerial, double frameSt
     m_unframedInvocationCount = 0;
 
     // 同じ収集セッションの開始時刻だけを使い、フレーム開始間隔を求める。
+    // 直前のフレームの開始時刻との差 (フレーム間隔) を求める。最初のフレームには比較相手が無いので、間隔は無効にする。時計の誤差で負になる場合は 0 に丸める。
     m_current.wallFrameIntervalAvailable = m_havePreviousStart;
     m_current.wallFrameIntervalMs = m_havePreviousStart ? std::max(0.0, frameStartMs - m_previousStartMs) : 0.0;
     m_previousStartMs = frameStartMs;
@@ -130,11 +149,13 @@ void ProfileRecorder::BeginFrame(uint64_t applicationFrameSerial, double frameSt
 
 bool ProfileRecorder::Matches(uint64_t recorderId, uint64_t generation, uint64_t frame) const
 {
+    // トークンや復元位置が「いま開いている、この記録器の、このフレームの」ものかを確かめる。リセットやフレームの切り替わりを跨いだ古い End は、ここで弾く。
     return m_frameOpen && recorderId == m_recorderId && generation == m_generation && frame == m_frameIndex;
 }
 
 void ProfileRecorder::MarkIncomplete()
 {
+    // このフレームの結果に欠けがあると記録し、開いている区間の「自身の時間」も正しく求められないことにする (子の一部が取りこぼされているため、引き算が成り立たない)。
     m_current.complete = false;
     for (auto& scope : m_stack) {
         scope.selfAvailable = false;
@@ -143,6 +164,9 @@ void ProfileRecorder::MarkIncomplete()
 
 ProfileToken ProfileRecorder::Begin(uint64_t sampleKey, bool collect)
 {
+    // 区間を始める。呼ばれるスレッド: 記録器を所有するスレッド。
+    // 記録できる区間はスタック (m_stack) へ積み、記録できない区間 (深さ超過・記述子なし・抑制中の入れ子) は、End と照合できるよう抑制用の数え方で追う。
+    // 戻り値のトークンを End に渡して対応づける。
     if (!m_recording) {
         return {};
     }
@@ -151,10 +175,13 @@ ProfileToken ProfileRecorder::Begin(uint64_t sampleKey, bool collect)
         return {};
     }
 
+    // トークンに「どの記録器の、どの世代の、どのフレームの、何番目の区間か」を入れる。End で照合し、別のフレーム・別の記録器のものは捨てる。
     ProfileToken token{m_recorderId, m_generation, m_frameIndex, ++m_nextScopeId};
     token.depth = static_cast<uint32_t>(m_stack.size()) + m_suppressionDepth;
 
     // 保存できない区間も終了を照合できるよう、通常スタックの外で入れ子を覚える。
+    // 抑制の条件: すでに抑制中の区間の内側、スタックが上限、記述子 (名前などを引くキー) が無い。
+    // どれかなら、記録はしないが入れ子の深さだけ数える。数えないと、対応する End が来たときにスタックの頂上と照合できなくなる。
     const bool nestedInSuppression = m_suppressionDepth != 0;
     const bool stackIsFull = m_stack.size() == MAX_DEPTH;
     const bool descriptorIsMissing = collect && sampleKey == 0;
@@ -174,6 +201,7 @@ ProfileToken ProfileRecorder::Begin(uint64_t sampleKey, bool collect)
     }
 
     // 収集対象外の区間を通る場合も、子サンプルの参照先は直近の記録済みの祖先とする。
+    // 収集対象外 (collect が false) の区間も、子が参照する親の情報を引き継ぐため、スタックには積む。
     ActiveScope active;
     active.token = token;
     active.filtered = !collect;
@@ -191,6 +219,7 @@ ProfileToken ProfileRecorder::Begin(uint64_t sampleKey, bool collect)
     }
 
     // 開始行を予約し、終了時には確保した添字へ所要時間を書き込む。
+    // 開始行を先に予約し、終了時に所要時間を書き込む。サンプル数が上限に達したら取りこぼしとして数え、結果を不完全にする。
     active.startMs = ReadClock();
     if (m_current.samples.size() < MAX_SAMPLES) {
         ProfileSample sample;
@@ -215,11 +244,15 @@ ProfileToken ProfileRecorder::Begin(uint64_t sampleKey, bool collect)
 
 void ProfileRecorder::End(ProfileToken token, ProfileSampleStatus status)
 {
+    // 区間を閉じて所要時間を保存する。呼ばれるスレッド: 記録器を所有するスレッド。
+    // トークンが今のフレームのものでなく、またはスタックの頂上と一致しない (入れ子の順序が崩れた) ときは何もしない。
+    // 自身の時間 = 経過時間 − 直接の子の経過時間の合計。親には自分の経過時間を渡す。
     if (!Matches(token.recorderId, token.generation, token.frame)) {
         return;
     }
 
     // 抑制中の区間は通常スタックに無いため、専用の頂上 ID と深さを照合する。
+    // 抑制中の区間は通常スタックに無いので、抑制用の頂上 ID と深さで照合して 1 段戻す。
     if (token.suppressed) {
         const bool isSuppressionTop = m_suppressionDepth != 0 && m_suppressionTopScopeId == token.scopeId;
         if (!isSuppressionTop || token.depth + 1 != m_stack.size() + m_suppressionDepth) {
@@ -256,6 +289,7 @@ void ProfileRecorder::End(ProfileToken token, ProfileSampleStatus status)
     }
 
     // 自身の区間から直接の子区間の時間を引き、親には自身を含む経過時間を渡す。
+    // 時計の読み取りが並び替わるなどで負になっても、0 に丸める。
     const double elapsedMs = std::max(0.0, ReadClock() - active.startMs);
     if (active.sampleIndex < m_current.samples.size()) {
         auto& sample = m_current.samples[active.sampleIndex];
@@ -281,6 +315,8 @@ void ProfileRecorder::End(ProfileToken token, ProfileSampleStatus status)
 
 void ProfileRecorder::Push(uint64_t sampleKey, double durationMs, ProfileSampleKind kind, bool collect)
 {
+    // 入れ子を作らない 1 件 (瞬間イベント・外部で測った時間) を保存する。呼ばれるスレッド: 記録器を所有するスレッド。
+    // 別のスレッド (ワーカーなど) で測った時間も、結果をこのスレッドへ持ち帰ってから Push する。記録器を複数のスレッドから触らないための決まり。
     if (!m_recording) {
         return;
     }
@@ -345,6 +381,8 @@ void ProfileRecorder::Push(uint64_t sampleKey, double durationMs, ProfileSampleK
 
 ProfileCheckpoint ProfileRecorder::Checkpoint() const
 {
+    // 開いている区間の位置を保存する。例外 (SEH) などで途中の区間が閉じられずに巻き戻るとき、Recover がこの位置まで戻す。
+    // const だが抑制用の表 (mutable) を更新する。表の更新も、記録器を所有するスレッドだけが行う。
     if (!m_frameOpen) {
         return {};
     }
@@ -363,6 +401,8 @@ ProfileCheckpoint ProfileRecorder::Checkpoint() const
 
 bool ProfileRecorder::Recover(ProfileCheckpoint checkpoint)
 {
+    // 保存した位置まで、開いている区間を中断として閉じる。呼ばれるスレッド: 記録器を所有するスレッド。
+    // チェックポイントが現在のフレーム・スタックと食い違うときは何もせず false を返し、別の区間を誤って閉じないようにする。
     // 同じフレーム内で現在も開いている通常区間からだけ復元できる。
     if (!Matches(checkpoint.recorderId, checkpoint.generation, checkpoint.frame)) {
         return false;
@@ -397,6 +437,7 @@ bool ProfileRecorder::Recover(ProfileCheckpoint checkpoint)
     }
 
     // End() は抑制中に通常スコープを閉じない。巻き戻し中だけ抑制を解除する。
+    // 巻き戻しの間だけ抑制を解く。抑制中は End が通常スタックを閉じないため、そのままでは中断として閉じられない。
     m_suppressionDepth = 0;
     m_suppressionTopScopeId = 0;
     while (m_stack.size() > checkpoint.stackSize) {
@@ -413,11 +454,15 @@ bool ProfileRecorder::Recover(ProfileCheckpoint checkpoint)
 
 void ProfileRecorder::EndFrame()
 {
+    // フレームを閉じ、結果を記録器自身のスナップショットへ公開する。
     EndFrameTo(m_snapshot);
 }
 
 void ProfileRecorder::EndFrameTo(ProfileSnapshot& destination)
 {
+    // フレームを確定して destination へ渡す。呼ばれるスレッド: 記録器を所有するスレッド。
+    // 結果は std::swap で入れ替えるので配列のコピーは起きない。入れ替え後、destination が新しい結果を所有し、m_current は destination が持っていた古い配列を引き継いで次のフレームで再利用する。
+    // 結果を読む側が別のスレッドなら、この関数が戻った後の destination を渡す (戻る前に読ませない)。
     if (!m_frameOpen) {
         return;
     }
@@ -433,6 +478,7 @@ void ProfileRecorder::EndFrameTo(ProfileSnapshot& destination)
     m_suppressionDepth = 0;
     m_suppressionTopScopeId = 0;
     m_suppressionAnchors.clear();
+    // 閉じていない区間は、中断 (ABORTED) として内側から順に閉じる。これでフレームの結果に「開きっぱなしの区間」が残らない。
     while (!m_stack.empty()) {
         End(m_stack.back().token, ProfileSampleStatus::ABORTED);
     }
