@@ -767,6 +767,13 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         "and this is the only place to toggle it for the edit view.",
         &EditorContext::sceneViewOcclusionCulling));
 
+    registry.Register(MakeContextToggle(
+        "render.scene_view_game_camera_culling", "Scene View Game Camera Culling",
+        "Culls the Scene View with the game camera's frustum instead of its own. Default is OFF."
+        "For checking from above what the game camera's frustum culling removes."
+        "The view itself still comes from the Scene View camera.",
+        &EditorContext::sceneViewGameCameraCulling));
+
     // 描画でなくスクリプト DLL の監視のため Render でなく Tools。Play 前に自動リロードを止めたい場面 (途中の再構築で NodeId が無効化) があるので切り替え手段を出す。
     {
         EditorOperator op = MakeContextToggle(

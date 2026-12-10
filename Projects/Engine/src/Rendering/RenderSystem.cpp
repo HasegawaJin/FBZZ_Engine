@@ -413,8 +413,11 @@ void RenderViewPasses(const ViewEnv& env, ViewPrepared& prepared, ViewScopes& sc
     const auto passContextProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::PassContextSetup", "Rendering"));
     // Reversed-Z の遠平面は z 行から直接抽出できる。通常 Z では w 行との差で遠距離の精度が落ちる。
+    // 検証用に別のビュー射影が渡されたときは、錐台だけをそちらから作る (Scene View からゲームカメラのカリングを見る)。
     /// @see Docs/design/view-culling.md
-    const math::Frustum cameraFrustum = math::Frustum::FromViewProjection(env.camera.GetGpuViewProjection());
+    const math::Matrix4 cullingViewProjection = call.options.cullingViewProjection
+        ? *call.options.cullingViewProjection : env.camera.GetGpuViewProjection();
+    const math::Frustum cameraFrustum = math::Frustum::FromViewProjection(cullingViewProjection);
     renderer::OcclusionCuller occlusionCuller;
 
     // パス文脈の組み立て: 視錐台・カリング設定・診断表示・UI 設定を 1 つの文脈へ集める。

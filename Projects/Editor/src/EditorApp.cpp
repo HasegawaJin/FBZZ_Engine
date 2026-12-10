@@ -2120,7 +2120,7 @@ void PublishCaptureFrame(EditorContext& ctx, RenderCaptureFrame capture)
 }
 } // namespace
 
-void EditorApp::RenderSceneView(const renderer::Camera&, fbzz::LayerMask,
+void EditorApp::RenderSceneView(const renderer::Camera& gameCamera, fbzz::LayerMask,
                                 scene::RenderFrameGeometryCache* frameGeometry)
 {
     FBZZ_PROFILE_SCOPE("EditorApp::RenderSceneView");
@@ -2205,13 +2205,17 @@ void EditorApp::RenderSceneView(const renderer::Camera&, fbzz::LayerMask,
         uiOptions.spatialDebugCommands = spatialDebugCommands;
         auto captureFrame = BeginCaptureFrame(m_ctx, *sceneViewScene, sceneRT, sceneViewCamera, false, {},
             m_playMode.IsInEditor() ? std::string{} : m_playMode.ActiveRuntime().ActiveSceneName());
+        // 検証用: 視錐台カリングだけゲームカメラの錐台で行い、上から見てゲームカメラの視界の外で何が外れるかを確かめる。
+        const math::Matrix4 gameCameraViewProjection = gameCamera.GetGpuViewProjection();
+        const math::Matrix4* cullingViewProjection =
+            m_ctx.sceneViewGameCameraCulling ? &gameCameraViewProjection : nullptr;
         scene::RenderSystem(*sceneViewScene, *m_renderer, *m_resources,
                             sceneViewCamera, { sceneRT, &sceneRenderSettings, fbzz::Layer::Everything },
                         { .ui = &uiOptions, .physicsWorld = &m_playMode.ActiveRuntime().GetPhysicsWorld(),
                           .culling = &sceneViewCulling,
                           .capture = m_renderPassViewerPanel ? m_renderPassViewerPanel->CaptureForView(false) : nullptr,
                           .frameGeometry = frameGeometry, .surfacePatchPlans = m_surfacePatchPlans,
-                          .debugView = &sceneDebugView });
+                          .debugView = &sceneDebugView, .cullingViewProjection = cullingViewProjection });
         PublishCaptureFrame(m_ctx, std::move(captureFrame));
         if (m_ctx.showStats && m_sceneViewportPanel) {
             m_sceneViewportPanel->CaptureStats();

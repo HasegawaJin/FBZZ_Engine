@@ -882,6 +882,10 @@ void DrawViewModeControls(EditorContext& ctx, const ImVec4& overlaySurface)
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(LOCT("Excludes drawing candidates hidden by terrain or opaque meshes in the Scene View.\n"
                                    "Candidates whose occlusion cannot be confirmed are drawn. Disabled by default."));
+        ImGui::Checkbox("Game Camera Culling", &ctx.sceneViewGameCameraCulling);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(LOCT("Culls the Scene View with the game camera's frustum.\n"
+                                   "Lets you check from above what falls outside the game camera's view."));
         ImGui::Separator();
         ImGui::Checkbox("Surface snap aligns to normal", &ctx.surfaceSnapAlignToNormal);
         if (ImGui::IsItemHovered())

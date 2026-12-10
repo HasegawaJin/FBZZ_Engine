@@ -328,6 +328,8 @@
 { "Decal Bounds",              "デカールの範囲" },
 { "Show Decal Bounds",         "デカールの範囲を表示" },
 { "Scene View Occlusion Culling", "シーンビューのオクルージョンカリング" },
+{ "Scene View Game Camera Culling", "シーンビューをゲームカメラでカリング" },
+{ "Culls the Scene View with the game camera's frustum.\nLets you check from above what falls outside the game camera's view.", "Scene View をゲームカメラの視錐台でカリングします。\nゲームカメラの視界の外で何が描画から外れるかを、上から確かめられます。" },
 { "Particle Overdraw View",    "パーティクルの重なり表示" },
 { "Shadow",                    "影" },
 { "Shadows",                   "影" },

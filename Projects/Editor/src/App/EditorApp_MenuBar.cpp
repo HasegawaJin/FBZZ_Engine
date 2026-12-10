@@ -412,6 +412,7 @@ void EditorApp::BuildMenuBar(EditorContext& ctx)
         // Scene View はデバッグカメラで描くため CameraComponent の設定が届かない。
         // 「消えた原因がカリングか」を切り分ける唯一の口なので Debug 側へ出す。
         MenuItemOp("render.scene_view_occlusion_culling", "Scene View Occlusion Culling");
+        MenuItemOp("render.scene_view_game_camera_culling", "Scene View Game Camera Culling");
         ImGui::Separator();
         // Tools
         MenuItemOp("debug.hot_reload", "Hot Reload");

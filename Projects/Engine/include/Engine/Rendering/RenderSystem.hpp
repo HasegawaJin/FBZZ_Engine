@@ -80,6 +80,9 @@ struct RenderSystemOptions {
     /// @note このビューへ重ねる診断表示 (コライダー・NavMesh・ギズモ等)。値を複製して使う。
     /// @note null なら DebugViewSettings の既定値。Graphics が読む診断設定は settings 側にある。
     const DebugViewSettings* debugView = nullptr;
+    /// @note 検証用。視錐台カリングだけを、このビュー射影 (GPU 用) から作った錐台で行う。null ならこのビューのカメラの錐台。
+    /// @note Scene View を上から見ながら、ゲームカメラの視錐台で何が描画から外れるかを確かめるために使う。描く視点は変えない。
+    const math::Matrix4* cullingViewProjection = nullptr;
 };
 
 /// @brief 1 つのビューの出力指定。描画先・描画設定・描画を許すレイヤーをまとめる。

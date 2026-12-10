@@ -490,6 +490,9 @@ struct EditorContext {
     /// @note  Scene View はデバッグカメラで描くので CameraComponent の設定が効かない。
     /// @note  既定は無効 (編集中は見えているものが見えることを優先)。効きは Stats の Occlusion 行。
     bool sceneViewOcclusionCulling = false; ///< Scene View のデバッグカメラで CPU ソフトウェアオクルージョンカリングを使うか。
+    /// @note  検証用。Scene View の視錐台カリングを、ゲームカメラの視錐台で行うか。
+    /// @note  上から見下ろしたまま、ゲームカメラの視界の外で何が描画から外れるかを確かめるため。描く視点は Scene View のまま。
+    bool sceneViewGameCameraCulling = false; ///< Scene View の視錐台カリングにゲームカメラの錐台を使うか。
     bool showStats       = true; ///< Scene View と Game View に描画統計を表示するか。
     bool showTerrainTool = false; ///< Terrain Tool のウィンドウを表示するか。
     bool hotReloadEnabled = true; ///< ディスク上の変更を実行中の Editor へ自動で取り込むか。
