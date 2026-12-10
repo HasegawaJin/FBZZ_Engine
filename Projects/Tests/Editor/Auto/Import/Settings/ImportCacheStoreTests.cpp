@@ -12,10 +12,14 @@
 #include <Editor/Import/Settings/ImportCacheStore.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 
+#include <atomic>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <thread>
+#include <vector>
 
 namespace fbzz::tests {
 namespace {
@@ -207,6 +211,55 @@ TEST_F(ImportCacheStoreTest, SurvivesACorruptCacheFile)
     EXPECT_TRUE(ImportCacheStore::Load(kGuidA).Empty());
     EXPECT_TRUE(ImportCacheStore::Save(kGuidA, MakeEntry("c0ffee", "5e771465")));
     EXPECT_EQ(ImportCacheStore::Load(kGuidA).contentHash, "c0ffee");
+}
+
+/// @brief Concurrent saves from many threads all land in the file, with no temporary file left behind.
+TEST_F(ImportCacheStoreTest, ConcurrentSavesAllLandInTheFileAndLeaveNoTemporaryFile)
+{
+    // 修正前は s_importCacheMutex を持ったままファイルを書いていた (他の Load が書き込み中ずっと待たされる) うえ、書き込みが直書きで、途中で読むと半端な内容が見えた。
+    // 今はロックの中で全文を作り、ロックを手放してから一時ファイル経由で書く。順番が入れ替わっても、新しい写しを古い写しが上書きしない。
+    // 最後に書かれたファイルは、全スレッドの変更をすべて含む完全な内容でなければならない。
+    constexpr int kThreadCount = 8;
+    constexpr int kPerThread   = 12;
+    auto guidFor = [](int thread, int index) {
+        char buffer[33];
+        std::snprintf(buffer, sizeof(buffer), "%016x%016x", thread + 1, index + 1);
+        return std::string(buffer);
+    };
+
+    std::atomic<bool> go{false};
+    std::atomic<int>  failures{0};
+    std::vector<std::thread> threads;
+    for (int t = 0; t < kThreadCount; ++t) {
+        threads.emplace_back([&, t] {
+            while (!go.load(std::memory_order_acquire)) {
+                std::this_thread::yield();
+            }
+            for (int i = 0; i < kPerThread; ++i) {
+                if (!ImportCacheStore::Save(guidFor(t, i), MakeEntry("c0ffee", "5e771465"))) {
+                    failures.fetch_add(1, std::memory_order_relaxed);
+                }
+                // 書き込み中でも Load は返る (ロックを持ったままファイルを書かない)。
+                (void)ImportCacheStore::Load(guidFor(t, i));
+            }
+        });
+    }
+    go.store(true, std::memory_order_release);
+    for (auto& thread : threads) {
+        thread.join();
+    }
+    EXPECT_EQ(failures.load(), 0);
+
+    const std::string onDisk = ReadFile(CacheFile());
+    EXPECT_NE(onDisk.find("count = " + std::to_string(kThreadCount * kPerThread)), std::string::npos);
+    for (int t = 0; t < kThreadCount; ++t) {
+        for (int i = 0; i < kPerThread; ++i) {
+            EXPECT_NE(onDisk.find(guidFor(t, i)), std::string::npos);
+        }
+    }
+    for (const auto& entry : std::filesystem::directory_iterator(CacheFile().parent_path())) {
+        EXPECT_NE(entry.path().extension().string(), ".tmp");
+    }
 }
 
 } // namespace fbzz::tests

@@ -6,7 +6,6 @@
 
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/DirectoryUtil.hpp>
 #include <Core/Util/FileIO.hpp>
 
 #include <toml++/toml.hpp>
@@ -32,8 +31,24 @@ std::map<std::string, ImportCacheStore::Entry> s_importCacheEntries;
 std::string s_importCacheProjectRoot;
 bool        s_importCacheLoaded = false;
 /// @note s_importCacheMutex は上の 3 つを守る。公開関数 (Load/Save/RefreshStamp/Forget/Rekey) は入口で必ず取り、内部関数 (Ensure/Write) は「取得済み」を前提にして自分では取らない (再入すると自分自身で待ってデッドロックするため)。
-/// @note ロックは 1 本だけで、保持したまま他のロックを取らない。ただしロックの中でファイル I/O (WriteImportCacheFile) を行うので、書き込み中は他スレッドの呼び出しが待たされる。
+/// @note ファイル I/O (PublishSnapshot) は s_importCacheMutex を手放してから行う。書き込み中も他スレッドの Load は待たされない。
+/// @note 取る順序: s_importCacheMutex の中で AssetDatabase::ProjectRoot() が AssetDatabase 内部のミューテックスを取る (s_importCacheMutex → AssetDatabase)。AssetDatabase 側はこのストアを呼ばない (Engine は Editor を知らない) ので、逆向きに取る箇所は無く、デッドロックしない。
 std::mutex  s_importCacheMutex;
+
+/// 書き出す内容の写し。ロックの中で作り、ロックを手放してから書く。
+struct WriteSnapshot {
+    std::string path;     ///< 書き込み先 (`<projectRoot>Library/ImportCache.toml`)。空なら書くものが無い。
+    std::string text;     ///< 書き出す全文。
+    uint64_t    sequence = 0; ///< 写しを作った順番。大きいほど新しい。
+};
+/// @note 次に払い出す写しの番号。s_importCacheMutex の下でだけ読み書きする。
+uint64_t s_nextSnapshotSequence = 0;
+/// @note s_importCacheFileMutex は「ファイルへ書く」ことそのものを 1 度に 1 スレッドへ絞り、下の 2 つを守る。
+/// s_importCacheMutex とは別物で、状態を読むだけの Load はこちらを待たない (書き込み中に Load が止まらないようにするため)。
+/// 取る順序: s_importCacheFileMutex は s_importCacheMutex を手放した後にだけ取る。両方を同時に持つことは無いので、順序の問題は起きない。
+std::mutex  s_importCacheFileMutex;
+std::string s_lastWrittenPath;        ///< 最後に書いたファイル。
+uint64_t    s_lastWrittenSequence = 0; ///< 最後に書いた写しの番号。
 
 std::string ImportCacheFilePath(const std::string& projectRoot)
 {
@@ -43,6 +58,7 @@ std::string ImportCacheFilePath(const std::string& projectRoot)
 /// @brief 開いているプロジェクトが変わっていれば、インポートキャッシュを読み直す。
 /// @return 現在のプロジェクト root。AssetDatabase 未初期化なら空文字列。
 /// @pre s_importCacheMutex を取得済みであること。
+/// @note 読み込み (ReadText) はロックの中で行う。読み込みが済むまで他スレッドが「Loaded だが空」の途中状態を見ないようにするため。読むのは 1 プロジェクトにつき最初の 1 回だけで、書き込みのように繰り返し待たせない。
 std::string EnsureImportCacheLoaded()
 {
     // EnsureImportCacheLoaded: 公開関数の入口 (ロック取得後) から呼ばれ、開いているプロジェクトのキャッシュがメモリに載っているかを確かめ、無ければファイルから読む。
@@ -98,13 +114,14 @@ std::string EnsureImportCacheLoaded()
     return projectRoot;
 }
 
-/// @brief インポートキャッシュをファイルへ書く。
+/// @brief メモリ上の全エントリーから、書き出す内容の写しを作る。
 /// @param[in] projectRoot 書き込み先のプロジェクト root。
-/// @return 書けたら true。
+/// @return 書き出す内容の写し。
 /// @pre s_importCacheMutex を取得済みであること。
-bool WriteImportCacheFile(const std::string& projectRoot)
+WriteSnapshot BuildSnapshot(const std::string& projectRoot)
 {
-    // WriteImportCacheFile: メモリ上の全エントリーを 1 つのファイルとして書き出す。ロック取得後に呼ばれ、書いている間 s_importCacheEntries は他スレッドから変更されない。
+    // BuildSnapshot: ロック取得後に呼ばれ、s_importCacheEntries を読んで文字列にするだけ (ファイルには触らない)。
+    // 内容をロックの中で文字列へ固めておくので、ロックを手放した後でファイルへ書いても、書く内容は「この時点の全エントリー」で変わらない。
     std::ostringstream out;
     out << "# Auto-generated: rewritten every time an import succeeds. Manual edits are not read back.\n"
            "# Asset GUID -> fingerprint from the previous import. The generated output lives in\n"
@@ -125,13 +142,39 @@ bool WriteImportCacheFile(const std::string& projectRoot)
             << ", mtime = " << entry.mtime << " }\n";
     }
 
-    util::dir_util::EnsureDirectory(projectRoot + "Library");
-    const std::string path = ImportCacheFilePath(projectRoot);
-    if (util::file_io::WriteText(path, out.str())) {
+    WriteSnapshot snapshot;
+    snapshot.path     = ImportCacheFilePath(projectRoot);
+    snapshot.text     = out.str();
+    snapshot.sequence = ++s_nextSnapshotSequence;
+    return snapshot;
+}
+
+/// @brief 写しをファイルへ書く。s_importCacheMutex を手放した後に呼ぶ。
+/// @param[in] snapshot BuildSnapshot が作った写し。
+/// @return 書けた (または、より新しい写しが既に書かれていて書かなくてよい) なら true。
+/// @pre s_importCacheMutex を持っていないこと。
+bool PublishSnapshot(const WriteSnapshot& snapshot)
+{
+    // PublishSnapshot: 呼ばれるスレッド: Save などを呼んだスレッド (メインまたはワーカー)。
+    // ファイル入出力は遅いので、状態のロックの外で行う。代わりに s_importCacheFileMutex で書き込みを 1 度に 1 スレッドへ絞る。
+    // 絞らないと、2 つのスレッドが同じ一時ファイル・同じ置き換え先へ同時に書き、片方が失敗する・古い内容が新しい内容を上書きするなどが起きる。
+    std::lock_guard fileLock(s_importCacheFileMutex);
+
+    // ロックを手放してから書くので、写しを作った順番と書く順番が入れ替わりうる (古い写しを持つスレッドが後から書く)。
+    // 写しは全エントリーの全文なので、より新しい写しが既に書かれていれば、古い写しを書くと新しい内容を失う。番号で比べて、古いほうは書かずに済ませる。
+    // 新しい写しには古い写しの変更も全て含まれる (どちらも同じ表から作ったため) ので、書かなくても内容は失われない。
+    if (snapshot.path == s_lastWrittenPath && snapshot.sequence <= s_lastWrittenSequence) {
         return true;
     }
-    FBZZ_LOG_WARN("ImportCacheStore: write failed [%s]", path.c_str());
-    return false;
+
+    // 一時ファイルへ書いてから置き換える (Library フォルダが無ければ WriteTextAtomic が作る)。書き込みの途中で落ちても、ImportCache.toml は「旧版」か「新版」のどちらかで、半端な内容にならない。
+    if (!util::file_io::WriteTextAtomic(snapshot.path, snapshot.text)) {
+        FBZZ_LOG_WARN("ImportCacheStore: write failed [%s]", snapshot.path.c_str());
+        return false;
+    }
+    s_lastWrittenPath     = snapshot.path;
+    s_lastWrittenSequence = snapshot.sequence;
+    return true;
 }
 
 /// @brief GUID が 32 桁の 16 進文字列か判定する。
@@ -171,7 +214,8 @@ bool ImportCacheStore::Save(const std::string& assetGuid, const Entry& entry)
         return false;
     }
 
-    std::lock_guard lock(s_importCacheMutex);
+    // 状態の更新と写しの作成までをロックの中で行い、ファイルへの書き込みはロックを手放した後にする (書き込み中に他スレッドの Load を待たせないため)。
+    std::unique_lock lock(s_importCacheMutex);
     const std::string projectRoot = EnsureImportCacheLoaded();
     if (projectRoot.empty()) {
         return false;
@@ -179,7 +223,7 @@ bool ImportCacheStore::Save(const std::string& assetGuid, const Entry& entry)
 
     const auto it = s_importCacheEntries.find(assetGuid);
     if (it != s_importCacheEntries.end()
-        // 同じ内容なら書き込みを省く。ファイル I/O をロックの中でしているので、無駄な書き込みを減らすと、他スレッドの待ちも減る。
+        // 同じ内容なら書き込みを省く。ファイル I/O は遅いので、無駄な書き込みを減らす。
         && it->second.contentHash  == entry.contentHash
         && it->second.settingsHash == entry.settingsHash
         && it->second.size         == entry.size
@@ -188,7 +232,9 @@ bool ImportCacheStore::Save(const std::string& assetGuid, const Entry& entry)
     }
 
     s_importCacheEntries[assetGuid] = entry;
-    return WriteImportCacheFile(projectRoot);
+    const WriteSnapshot snapshot = BuildSnapshot(projectRoot);
+    lock.unlock();
+    return PublishSnapshot(snapshot);
 }
 
 bool ImportCacheStore::RefreshStamp(const std::string& assetGuid, uint64_t size, int64_t mtime)
@@ -198,7 +244,7 @@ bool ImportCacheStore::RefreshStamp(const std::string& assetGuid, uint64_t size,
         return false;
     }
 
-    std::lock_guard lock(s_importCacheMutex);
+    std::unique_lock lock(s_importCacheMutex);
     const std::string projectRoot = EnsureImportCacheLoaded();
     if (projectRoot.empty()) {
         return false;
@@ -214,7 +260,9 @@ bool ImportCacheStore::RefreshStamp(const std::string& assetGuid, uint64_t size,
 
     it->second.size  = size;
     it->second.mtime = mtime;
-    return WriteImportCacheFile(projectRoot);
+    const WriteSnapshot snapshot = BuildSnapshot(projectRoot);
+    lock.unlock();
+    return PublishSnapshot(snapshot);
 }
 
 size_t ImportCacheStore::Forget(const std::vector<std::string>& guids)
@@ -224,7 +272,7 @@ size_t ImportCacheStore::Forget(const std::vector<std::string>& guids)
         return 0;
     }
 
-    std::lock_guard lock(s_importCacheMutex);
+    std::unique_lock lock(s_importCacheMutex);
     const std::string projectRoot = EnsureImportCacheLoaded();
     if (projectRoot.empty()) {
         return 0;
@@ -236,7 +284,9 @@ size_t ImportCacheStore::Forget(const std::vector<std::string>& guids)
     }
 
     if (dropped > 0) {
-        WriteImportCacheFile(projectRoot);
+        const WriteSnapshot snapshot = BuildSnapshot(projectRoot);
+        lock.unlock();
+        PublishSnapshot(snapshot);
     }
     return dropped;
 }
@@ -251,7 +301,7 @@ bool ImportCacheStore::Rekey(const std::string& oldGuid, const std::string& newG
         return true;
     }
 
-    std::lock_guard lock(s_importCacheMutex);
+    std::unique_lock lock(s_importCacheMutex);
     const std::string projectRoot = EnsureImportCacheLoaded();
     if (projectRoot.empty()) {
         return false;
@@ -265,7 +315,9 @@ bool ImportCacheStore::Rekey(const std::string& oldGuid, const std::string& newG
 
     s_importCacheEntries[newGuid] = it->second;
     s_importCacheEntries.erase(it);
-    return WriteImportCacheFile(projectRoot);
+    const WriteSnapshot snapshot = BuildSnapshot(projectRoot);
+    lock.unlock();
+    return PublishSnapshot(snapshot);
 }
 
 } // namespace fbzz::editor

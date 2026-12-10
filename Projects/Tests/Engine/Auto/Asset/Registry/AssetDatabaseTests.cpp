@@ -13,10 +13,13 @@
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace fbzz::tests {
@@ -603,6 +606,86 @@ TEST_F(AssetDatabaseTest, TheSameFileUnderTwoSpellingsIsNotADuplicate)
     EXPECT_EQ(AssetDatabase::TryGetGuidFromPath(spelled), guid);
     EXPECT_EQ(AssetDatabase::GuidConflictCount(), 0u);
     EXPECT_EQ(AssetDatabase::PathFromGuid(guid), Utf8(texture));
+}
+
+/// @brief Concurrent GuidFromPath calls on one unregistered asset settle on a single GUID.
+TEST_F(AssetDatabaseTest, ConcurrentGuidFromPathOnTheSamePathYieldsOneGuid)
+{
+    // 修正前は「.meta を読む → 無ければ作って書く」がロックの外で行われ、2 つのスレッドが両方「無い」と判断して別々の GUID を書き合った。
+    // 先に返した GUID が .meta に残らず、その GUID を持つ参照が切れる。決定的には再現できないが、スレッドが多いほど起きやすい。
+    // 起きたら、返った GUID が互いに違う、または .meta の GUID と違う、のいずれかで検出できる。
+    // 補足: ReadAllMetaGuids の例外時の待ち (全ワーカーの完了を待ってから投げ直す) は、ReadGuidFromMeta が投げる状況を作れないのでテストでは再現しない。理由はコード側のコメントにある (先頭の get() が投げて関数を抜けると、残りのワーカーが破棄済みの metaReads を触る)。
+    InitDatabase();
+    constexpr int kThreadCount = 16;
+    constexpr int kAssetCount  = 8;
+    for (int asset = 0; asset < kAssetCount; ++asset) {
+        const std::filesystem::path texture = AssetsRoot() / "Late" / (std::to_string(asset) + ".png");
+        WriteFile(texture, "late texture");
+
+        std::atomic<bool> go{false};
+        std::vector<std::string> guids(kThreadCount);
+        std::vector<std::thread> threads;
+        for (int t = 0; t < kThreadCount; ++t) {
+            threads.emplace_back([&, t] {
+                // 全員が揃うまで待って、同時に呼ぶ。
+                while (!go.load(std::memory_order_acquire)) {
+                    std::this_thread::yield();
+                }
+                guids[t] = (t % 2 == 0) ? AssetDatabase::GuidFromPath(Utf8(texture))
+                                        : AssetDatabase::EnsureGuidMetaUnindexed(Utf8(texture));
+            });
+        }
+        go.store(true, std::memory_order_release);
+        for (auto& thread : threads) {
+            thread.join();
+        }
+
+        ASSERT_TRUE(IsLowerHex32(guids[0]));
+        for (const std::string& guid : guids) {
+            EXPECT_EQ(guid, guids[0]);
+        }
+        // .meta に残っている GUID も、返った GUID と同じでなければならない。
+        EXPECT_EQ(AssetDatabase::EnsureGuidMetaUnindexed(Utf8(texture)), guids[0]);
+    }
+}
+
+/// @brief Concurrent SaveIndexFile calls leave a complete, readable index file.
+TEST_F(AssetDatabaseTest, ConcurrentSaveIndexFileLeavesACompleteFile)
+{
+    // 修正前は 2 つのスレッドが同じ AssetIndex.toml へロックの外で同時に書き、中身が混ざる・古いコピーが残ることがあった。
+    // 保存を直列化し、一時ファイル経由で置き換えるので、どの瞬間のファイルも完全な内容になる。
+    for (int i = 0; i < 32; ++i) {
+        WriteFile(AssetsRoot() / "Textures" / (std::to_string(i) + ".png"), "texture");
+    }
+    InitDatabase();
+
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 8; ++t) {
+        threads.emplace_back([] {
+            for (int round = 0; round < 10; ++round) {
+                AssetDatabase::SaveIndexFile();
+            }
+        });
+    }
+    for (auto& thread : threads) {
+        thread.join();
+    }
+
+    const std::filesystem::path indexFile = AssetsRoot().parent_path() / "Library" / "AssetIndex.toml";
+    ASSERT_TRUE(std::filesystem::exists(indexFile));
+    const auto readAll = [&] {
+        std::ifstream in(indexFile, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    };
+    // 同時に保存した後のファイルは、1 スレッドで保存し直した内容と一致する (混ざった・欠けた内容ではない)。
+    const std::string afterConcurrentSaves = readAll();
+    EXPECT_NE(afterConcurrentSaves.find("[guids]"), std::string::npos);
+    AssetDatabase::SaveIndexFile();
+    EXPECT_EQ(afterConcurrentSaves, readAll());
+    // 一時ファイル (ドット始まりの .tmp) が取り残されていない。
+    for (const auto& entry : std::filesystem::directory_iterator(indexFile.parent_path())) {
+        EXPECT_NE(entry.path().extension().string(), ".tmp");
+    }
 }
 
 } /// @note namespace fbzz::tests

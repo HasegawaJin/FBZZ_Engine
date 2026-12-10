@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <mutex>
 #include <random>
@@ -146,6 +147,39 @@ bool WriteGuidToMeta(const std::string& metaPath, const std::string& guid)
     std::ostringstream ss;
     ss << root;
     return MetaFile::Save(metaPath, ss.str());
+}
+
+/// @brief .meta から GUID を読み、無ければ新しい GUID を割り当てて書く。同じ .meta を同時に処理するスレッドがいても GUID は 1 つに決まる。
+/// @param[in] metaPath `<asset>.meta` のパス。
+/// @return 確定した GUID (小文字)。.meta を書けなかったときは空文字列。
+/// @note 呼ばれるスレッド: 任意 (インポートのワーカー・メインスレッド)。呼び出し側は Db().mutex を持っていてはいけない (このロックの中でファイル入出力をするため)。
+std::string EnsureGuidInMeta(const std::string& metaPath)
+{
+    // 1 回目の読み込みはロックを取らない。.meta が既にある通常の経路 (ほぼ全ての呼び出し) は、スレッド同士が待ち合わずに並列で読める。
+    std::string guid = ReadGuidFromMeta(metaPath);
+    if (!guid.empty()) {
+        return guid;
+    }
+
+    // ここから先は「.meta に GUID が無い」場合だけ。「読んで無ければ書く」は 2 つの手順に分かれていて、間に別スレッドが割り込めると、
+    // 2 つのスレッドが両方「無い」と判断し、それぞれ別の GUID を作って書き合う (後から書いたほうが勝ち、先に返した GUID は .meta に残らず参照が切れる)。
+    // これを TOCTOU (Time Of Check To Time Of Use: 確認した時点と使う時点の間に状況が変わる競合) という。
+    // そこで「読み直す → 作る → 書く」を 1 本のミューテックスの中で行い、同時に割り当てようとするスレッドを順番に通す。
+    // 後から入ったスレッドは、ロックの中の読み直しで先のスレッドが書いた GUID を見つけてそれを返すので、GUID は 1 つに決まる。
+    // 範囲を割り当ての部分だけにしているのは、.meta が無いアセットが一度に大量に来る場合を除けば、このロックを取る呼び出しが稀だから。
+    // 取る順序: このロックの中で取るのは GenerateGuid の genMutex だけ (葉のロック)。Db().mutex は取らない。逆向きに取る箇所も無いのでデッドロックしない。
+    static std::mutex s_metaAssignMutex;
+    std::lock_guard lock(s_metaAssignMutex);
+    guid = ReadGuidFromMeta(metaPath);
+    if (!guid.empty()) {
+        return guid;
+    }
+    guid = AssetDatabase::GenerateGuid();
+    if (!WriteGuidToMeta(metaPath, guid)) {
+        FBZZ_LOG_WARN("AssetDatabase: cannot write meta [%s]", metaPath.c_str());
+        return {};
+    }
+    return guid;
 }
 
 /// @brief `Foo.fbx` のインポートで生成される従属フォルダ `Foo/` か判定する。
@@ -732,14 +766,22 @@ std::vector<MetaRead> ReadAllMetaGuids(const std::vector<std::filesystem::path>&
     const size_t readerCount = metaReads.size() < 64 ? 0
         : static_cast<size_t>((std::min)(8, TaskSystem::WorkerCount()));
     std::vector<std::future<void>> reads;
+    // 最初に起きた例外。ワーカーの例外も、投入の失敗 (メモリ不足など) も、全員の完了を待ってから投げ直すために覚えておく。
+    std::exception_ptr firstError;
     for (size_t reader = 0; reader < readerCount; ++reader) {
-        // ラムダは参照 ([&]) で metaReads を持つ。ワーカーは read.get() で全員の完了を待つまでに必ず終わるので、metaReads が先に破棄されることは無い (下の get 参照)。
+        // ラムダは参照 ([&]) で metaReads を持つ。ワーカーは下の待ちで全員の完了を確かめるまでに必ず終わるので、metaReads が先に破棄されることは無い。
         // Submit が返す future は、ワーカーの完了と、ワーカーが書いた metaReads の中身をこのスレッドへ見せるための橋渡しにもなる。
-        reads.push_back(TaskSystem::Submit([&, reader] {
-            for (size_t i = reader; i < metaReads.size(); i += readerCount) {
-                metaReads[i].guid = ReadGuidFromMeta(MetaSidecarPath(metaReads[i].path));
-            }
-        }));
+        try {
+            reads.push_back(TaskSystem::Submit([&, reader] {
+                for (size_t i = reader; i < metaReads.size(); i += readerCount) {
+                    metaReads[i].guid = ReadGuidFromMeta(MetaSidecarPath(metaReads[i].path));
+                }
+            }));
+        } catch (...) {
+            // 投入済みのワーカーは metaReads を参照して走っている。ここで抜けると metaReads が破棄され、ワーカーが破棄済みのメモリを触る。投入を打ち切って、下の待ちへ進む。
+            firstError = std::current_exception();
+            break;
+        }
     }
     if (readerCount == 0) {
         for (auto& meta : metaReads) {
@@ -749,8 +791,19 @@ std::vector<MetaRead> ReadAllMetaGuids(const std::vector<std::filesystem::path>&
     // 全ワーカーの完了を待つ。呼び出し側 (Init) は、まだ Db().mutex を取っていない。
     // 取ってから待つと、ワーカーが同じ mutex を要る処理を持っていたときに、ワーカーは mutex 待ち・このスレッドはワーカー待ちで、互いに待ち合うデッドロックになる。それを避けるため、待ちは索引のロックを取る前に済ませてある。
     // get() はワーカー内で例外が出ていれば、それをここへ再送する。
+    // 先頭の get() が投げたときに、そのまま関数を抜けてはいけない。まだ走っている残りのワーカーが、関数の終了で破棄される metaReads (と readerCount) を触り続け、破棄済みのメモリへのアクセスになる。
+    // そこで例外は覚えておき、全ての future を待ち切ってから投げ直す。
     for (auto& read : reads) {
-        read.get();
+        try {
+            read.get();
+        } catch (...) {
+            if (!firstError) {
+                firstError = std::current_exception();
+            }
+        }
+    }
+    if (firstError) {
+        std::rethrow_exception(firstError);
     }
     return metaReads;
 }
@@ -977,6 +1030,7 @@ std::string AssetDatabase::GuidFromPath(const std::string& absPath)
     // パスから GUID を引く。無ければ .meta を作って登録する (自己修復)。呼ばれるスレッド: 任意。
     // ロックを「引く」「登録する」の 2 か所に分け、その間のファイル入出力 (.meta の読み書き) はロックの外で行う。ファイル入出力は遅く、ロックを持ったままだと他スレッドの参照がすべて止まるため。
     // 代償として、ロックを手放している間に別のスレッドが同じパスを処理し得る (確認してから実行までの隙間)。登録は RegisterLocked が重複を検出して扱う。
+    // .meta の「読んで無ければ書く」は EnsureGuidInMeta が専用のミューテックスで直列化するので、同じパスを同時に処理しても GUID は 1 つに決まる。
     const std::string existingGuid = TryGetGuidFromPath(absPath);
     if (!existingGuid.empty()) {
         return existingGuid;
@@ -1010,14 +1064,9 @@ std::string AssetDatabase::GuidFromPath(const std::string& absPath)
         }
     }
 
-    const std::string metaPath = MetaSidecarPath(absPath);
-    std::string guid = ReadGuidFromMeta(metaPath);
+    const std::string guid = EnsureGuidInMeta(MetaSidecarPath(absPath));
     if (guid.empty()) {
-        guid = GenerateGuid();
-        if (!WriteGuidToMeta(metaPath, guid)) {
-            FBZZ_LOG_WARN("AssetDatabase: cannot write meta [%s]", metaPath.c_str());
-            return {};
-        }
+        return {};
     }
     // 再びロックを取って、確定した GUID を索引へ登録する。.meta への書き込みが済んだ後に登録するので、索引にあって .meta が無い、という食い違いは起きない。
     std::lock_guard lock(Db().mutex);
@@ -1028,7 +1077,8 @@ std::string AssetDatabase::GuidFromPath(const std::string& absPath)
 std::string AssetDatabase::EnsureGuidMetaUnindexed(const std::string& absPath)
 {
     // 索引へ載せずに .meta と GUID だけを確保する。呼ばれるスレッド: 任意 (インポートのワーカーなど)。
-    // ロックを取るのは共有アセットの判定の間だけ。.meta の読み書きはロックの外で行うので、同じファイルを 2 つのスレッドが同時に処理すると、それぞれが別の GUID を作って書き合う余地がある。同じパスを同時に渡さない前提の API。
+    // Db().mutex を取るのは共有アセットの判定の間だけ。.meta の読み書きはその外で行う (遅いファイル入出力で索引の参照を止めないため)。
+    // 「読んで無ければ書く」は EnsureGuidInMeta が専用のミューテックスで直列化するので、同じパスを 2 つのスレッドが同時に渡しても GUID は 1 つに決まる。
     {
         std::lock_guard lock(Db().mutex);
         if (IsUnderSharedAssetsLocked(absPath)) {
@@ -1038,13 +1088,7 @@ std::string AssetDatabase::EnsureGuidMetaUnindexed(const std::string& absPath)
     if (!util::file_io::Exists(absPath)) {
         return {};
     }
-    const std::string metaPath = MetaSidecarPath(absPath);
-    std::string guid = ReadGuidFromMeta(metaPath);
-    if (!guid.empty()) {
-        return guid;
-    }
-    guid = GenerateGuid();
-    return WriteGuidToMeta(metaPath, guid) ? guid : std::string{};
+    return EnsureGuidInMeta(MetaSidecarPath(absPath));
 }
 
 std::string AssetDatabase::TryGetGuidFromPath(const std::string& absPath)
@@ -1563,6 +1607,11 @@ void AssetDatabase::SaveIndexFile()
     // 索引をファイル (Library/AssetIndex.toml) へ保存する。呼ばれるスレッド: 任意 (FlushIndexFile 経由で、メインスレッドの定期保存など)。
     // 先にロックの中で索引をコピー (entries) し、ロックを手放してから、並べ替え・文字列の組み立て・ファイル書き込みを行う。遅い処理中にロックを持つと、GUID を引きたい他スレッドが全員止まるため。
     // コピーした時点の内容を書くので、書き込み中に索引が更新されても保存内容は途中の状態にならない (indexDirty は次回の保存で拾われる)。
+    // 保存そのものは s_saveMutex で 1 度に 1 スレッドへ絞る。絞らないと、2 つのスレッドが同じ AssetIndex.toml へ同時に書き、中身が混ざる・古いコピーが新しいコピーを上書きする。
+    // s_saveMutex は「コピーを取る前」から「書き終わるまで」持つ。コピーの後で取ると、先にコピーしたスレッドが後から書き、古い内容で上書きしうる。
+    // 取る順序: s_saveMutex → Db().mutex の一方向だけ。Db().mutex を持ったまま SaveIndexFile を呼ぶ箇所は無い (自分でロックを取るので、持っていれば再帰ロックで止まる)。
+    static std::mutex s_saveMutex;
+    std::lock_guard saveLock(s_saveMutex);
     // guid, プロジェクト相対パス
     std::vector<std::pair<std::string, std::string>> entries;
     std::string projectRoot;
@@ -1607,7 +1656,8 @@ void AssetDatabase::SaveIndexFile()
 
     const std::string path = projectRoot + "Library/AssetIndex.toml";
     util::dir_util::EnsureDirectory(projectRoot + "Library");
-    if (!util::file_io::WriteText(path, out.str()))
+    // 一時ファイルへ書いてから置き換える。書き込みの途中で落ちても、Editor を起動していない側が読む AssetIndex.toml が半端な内容にならない。
+    if (!util::file_io::WriteTextAtomic(path, out.str()))
         FBZZ_LOG_WARN("AssetDatabase: index write failed [%s]", path.c_str());
 }
 
