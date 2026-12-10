@@ -14,13 +14,13 @@ class GameObject;
 class Scene;
 }
 namespace fbzz::scene::managed_detail {
+struct ManagedServiceCall;
 struct ManagedServiceResult;
 class ManagedAssetServices final {
 public:
     FBZZ_ENGINE_API ManagedAssetServices();
     FBZZ_ENGINE_API ~ManagedAssetServices();
-    FBZZ_ENGINE_API ManagedBridgeStatus Run(Scene&, Script& caller, GameObject& target, const ManagedBridgeRequest&, int64_t,
-        std::span<const float>, std::span<const std::string>, ManagedServiceResult&);
+    FBZZ_ENGINE_API ManagedBridgeStatus Run(const ManagedServiceCall& call, ManagedServiceResult& result);
     FBZZ_ENGINE_API void CancelOwner(uint64_t owner, Script* caller);
     FBZZ_ENGINE_API void RetireGeneration(uint64_t generation);
     FBZZ_ENGINE_API void EndCall(uint64_t call);

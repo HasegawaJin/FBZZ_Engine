@@ -13,13 +13,16 @@ class Scene;
 class GameObject;
 class Script;
 namespace managed_detail {
+struct ManagedServiceCall;
 struct ManagedServiceResult;
 class ManagedMaterialTransfers final {
 public:
     FBZZ_ENGINE_API ManagedMaterialTransfers();
     FBZZ_ENGINE_API ~ManagedMaterialTransfers();
-    FBZZ_ENGINE_API ManagedBridgeStatus Open(Scene& scene, GameObject& target, Script& proxy, const ManagedBridgeRequest& request,
-        int64_t slot, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result);
+    /// @brief Material 数値列の転送を開く (selector 30 と 32)。
+    /// @param[in] call 1 回の呼び出しの入力。integer は Material のスロット番号。
+    /// @param[out] result 成功したときだけ書き込む応答 (転送トークンと件数)。
+    FBZZ_ENGINE_API ManagedBridgeStatus Open(const ManagedServiceCall& call, ManagedServiceResult& result);
     FBZZ_ENGINE_API ManagedBridgeStatus Run(Scene& scene, GameObject& target, Script& proxy, const ManagedBridgeRequest& request,
         ManagedServiceResult& result, ManagedBridgeReply* rawReply = nullptr);
     FBZZ_ENGINE_API void CancelOwner(uint64_t owner);

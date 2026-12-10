@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-06
 #include "ManagedParticleServices.hpp"
+#include "../ManagedServiceCall.hpp"
 #include "../ManagedServiceSelectors.hpp"
 #include "../ManagedServicesBridge.hpp"
 #include "../../Objects/ManagedObjectControls.hpp"
@@ -70,22 +71,377 @@ bool Enum(int64_t value, int maximum)
 {
     return value >= 0 && value <= maximum;
 }
+/// @brief 粒子サービスの 1 回の呼び出しの入力と出力。
+/// 各 selector は「引数の検査 → 処理 → 出力の有限チェック → result への移動」を Finish で同じ順に行う。
+struct ParticleCall {
+    ParticleCall(const ManagedServiceCall& call, ParticleEmitter& row, ManagedServiceResult& out)
+        : integer(call.integer), values(call.values), text(call.text), settings(row.settings),
+          proxy(ScriptProxyFor<ScriptParticleProxy>(call.view)), result(out)
+    {
+    }
+    int64_t integer;                   ///< パケットの整数引数。
+    std::span<const float> values;     ///< パケットの数値引数 (すべて有限)。
+    std::span<const std::string> text; ///< パケットの文字列引数。
+    decltype(ParticleEmitter::settings)& settings; ///< 対象の粒子設定。
+    ScriptParticleProxy proxy;         ///< 設定を書き換える Proxy。
+    ManagedServiceResult output;       ///< 処理中の出力。成功したときだけ result へ移す。
+    ManagedServiceResult& result;      ///< 呼び出し元へ返す出力。
+
+    /// @brief 数値・文字列の個数と、整数引数の有無 (無ければ 0) を検査する。
+    bool Args(size_t floats, size_t strings = 0, bool hasInteger = false) const
+    {
+        return values.size() == floats && text.size() == strings && (hasInteger || integer == 0);
+    }
+    bool FitsInt() const { return integer >= INT32_MIN && integer <= INT32_MAX; }
+    math::Vector3 V3() const { return math::Vector3{values[0], values[1], values[2]}; }
+    /// @brief Vector3 を output.values へ詰める。
+    void SetVector(const math::Vector3& value) { output.values = {value.x, value.y, value.z}; }
+    /// @brief 出力の値が有限か確かめて result へ移す。有限でなければ INVALID_ARGUMENT。
+    ManagedBridgeStatus Complete()
+    {
+        if (!std::all_of(output.values.begin(), output.values.end(), [](float value) { return std::isfinite(value); })) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        result = std::move(output);
+        return ManagedBridgeStatus::OK;
+    }
+    /// @brief 列挙値を output.integer へ入れ、0 以上 maximum 以下でなければ INVALID_ARGUMENT。
+    ManagedBridgeStatus Enumerated(int64_t value, int maximum)
+    {
+        output.integer = value;
+        return Enum(value, maximum) ? Complete() : ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    /// @brief 引数の検証が通れば body を実行して Complete する。検証に落ちれば INVALID_ARGUMENT。
+    template<typename Body>
+    ManagedBridgeStatus Finish(bool valid, Body&& body)
+    {
+        if (!valid) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        body();
+        return Complete();
+    }
+};
+
+/// @brief 読み取り (発生位置・初速・重力・色・サイズ・最大数・再生)。担当外の selector は UNSUPPORTED。
+ManagedBridgeStatus ReadParticleBasics(ParticleCall& c, ParticleSelector selector)
+{
+    const auto& s = c.settings;
+    switch (selector) {
+    case ParticleSelector::GET_EMIT_POSITION:
+        c.SetVector(s.emitPosition);
+        return c.Complete();
+    case ParticleSelector::GET_EMIT_VELOCITY:
+        c.SetVector(s.emitVelocity);
+        return c.Complete();
+    case ParticleSelector::GET_VELOCITY_SPREAD:
+        c.output.values = {s.velocitySpread};
+        return c.Complete();
+    case ParticleSelector::GET_GRAVITY:
+        c.SetVector(s.GravityAcceleration());
+        return c.Complete();
+    case ParticleSelector::GET_COLORS:
+        c.output.values = {s.colorStart.x, s.colorStart.y, s.colorStart.z, s.colorStart.w,
+            s.colorEnd.x, s.colorEnd.y, s.colorEnd.z, s.colorEnd.w};
+        return c.Complete();
+    case ParticleSelector::GET_SIZE:
+        c.output.values = {s.sizeStart, s.sizeEnd};
+        return c.Complete();
+    case ParticleSelector::GET_MAX_PARTICLES:
+        c.output.integer = c.proxy.GetMaxParticles();
+        return c.output.integer < 1 ? ManagedBridgeStatus::INVALID_ARGUMENT : c.Complete();
+    case ParticleSelector::GET_PLAYBACK:
+        c.output.integer = (s.loop ? 1 : 0) | (s.clearOnStop ? 2 : 0);
+        c.output.values = {s.duration};
+        return c.Complete();
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
+    }
+}
+
+/// @brief 読み取り (発生形状と、ソート・シミュレーション・描画の設定)。担当外の selector は UNSUPPORTED。
+ManagedBridgeStatus ReadParticleShape(ParticleCall& c, ParticleSelector selector)
+{
+    const auto& s = c.settings;
+    switch (selector) {
+    case ParticleSelector::GET_SHAPE:
+        return c.Enumerated(static_cast<int>(s.shape), 4);
+    case ParticleSelector::GET_SPHERE_RADIUS:
+        c.output.values = {s.sphereRadius};
+        return c.Complete();
+    case ParticleSelector::GET_CONE_SHAPE:
+        c.output.values = {s.coneRadius, s.coneAngleDegrees};
+        return c.Complete();
+    case ParticleSelector::GET_BOX_EXTENTS:
+        c.SetVector(s.boxExtents);
+        return c.Complete();
+    case ParticleSelector::GET_MESH_SHAPE: {
+        const auto status = Reference(s.meshShapePath, c.output.text);
+        if (status != ManagedBridgeStatus::OK) {
+            return status;
+        }
+        c.output.integer = s.meshShapeIndex;
+        c.output.values = {s.meshShapeScale, s.meshShapeNormalVelocity, s.meshShapeFollowSkinnedAnimation ? 1.0f : 0.0f};
+        return c.Complete();
+    }
+    case ParticleSelector::GET_MESH_SHAPE_NORMAL_VELOCITY:
+        c.output.values = {s.meshShapeNormalVelocity};
+        return c.Complete();
+    case ParticleSelector::GET_SORT_MODE:
+        return c.Enumerated(static_cast<int>(s.sortMode), 1);
+    case ParticleSelector::GET_SIMULATION_MODE:
+        return c.Enumerated(static_cast<int>(c.proxy.GetSimulationMode()), 1);
+    case ParticleSelector::GET_SIMULATION_SPACE:
+        return c.Enumerated(static_cast<int>(s.simulationSpace), 1);
+    case ParticleSelector::GET_RENDER_SETTINGS:
+        c.output.values = {s.stretchedVelocityScale};
+        return c.Enumerated(static_cast<int>(s.renderMode), 3);
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
+    }
+}
+
+/// @brief 読み取り (衝突・Prewarm・サブエミッター・乱流・フロー・GPU 縮退・マテリアル)。担当外の selector は UNSUPPORTED。
+ManagedBridgeStatus ReadParticleEffects(ParticleCall& c, ParticleSelector selector)
+{
+    const auto& s = c.settings;
+    switch (selector) {
+    case ParticleSelector::GET_COLLISION_SETTINGS: {
+        const auto mode = static_cast<int>(s.collisionMode);
+        const auto response = static_cast<int>(s.collisionResponse);
+        c.output.integer = mode | (response << 8);
+        c.output.values = {s.collisionRadius, s.collisionBounciness};
+        return Enum(mode, 3) && Enum(response, 2) ? c.Complete() : ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    case ParticleSelector::GET_COLLISION_COUNT:
+        c.output.integer = c.proxy.GetCollisionCount();
+        return c.Complete();
+    case ParticleSelector::GET_RATE_OVER_DISTANCE:
+        c.output.values = {s.rateOverDistance};
+        return c.Complete();
+    case ParticleSelector::GET_PREWARM:
+        c.output.integer = s.prewarm;
+        return c.Complete();
+    case ParticleSelector::GET_SUB_EMITTERS:
+        c.output.integer = s.subEmitterBurstCount;
+        c.output.text = {s.birthSubEmitter, s.deathSubEmitter, s.collisionSubEmitter};
+        return c.Complete();
+    case ParticleSelector::GET_FLOW_COUPLING:
+        c.output.values = {s.flowCoupling};
+        return c.Complete();
+    case ParticleSelector::GET_ANGULAR_VELOCITY:
+        c.output.values = {s.angularVelocityMin, s.angularVelocityMax};
+        return c.Complete();
+    case ParticleSelector::GET_NOISE: {
+        const auto* noise = s.FindLocalForce(FlowFieldType::Curl);
+        c.output.values = noise ? std::vector<float>{noise->strength, noise->noiseFrequency, noise->noiseSpeed} : std::vector<float>{0, 0.5f, 1};
+        return c.Complete();
+    }
+    case ParticleSelector::GET_RECEIVE_FLOW_FIELDS:
+        c.output.integer = s.receiveFlowFields;
+        return c.Complete();
+    case ParticleSelector::GET_FLOW_FIELD_CHANNELS:
+        c.output.integer = c.proxy.GetFlowFieldChannels();
+        return c.Complete();
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
+    }
+}
+
+/// @brief 読み取り (GPU シミュレーションの可否とフォールバック理由、マテリアル)。担当外の selector は UNSUPPORTED。
+ManagedBridgeStatus ReadParticleGpu(ParticleCall& c, ParticleSelector selector)
+{
+    switch (selector) {
+    case ParticleSelector::GET_IS_GPU_SIMULATED:
+        c.output.integer = c.proxy.IsGpuSimulated();
+        return c.Complete();
+    case ParticleSelector::GET_GPU_FALLBACK_REASON:
+        return c.Enumerated(static_cast<int>(c.proxy.GetGpuFallbackReason()), 12);
+    case ParticleSelector::GET_GPU_FALLBACK_FIELD:
+        c.output.text = {c.proxy.GetGpuFallbackField()};
+        return c.Complete();
+    case ParticleSelector::GET_GPU_FALLBACK_DESCRIPTION:
+        c.output.text = {c.proxy.GetGpuFallbackDescription()};
+        return c.Complete();
+    case ParticleSelector::GET_MATERIAL: {
+        const auto status = Reference(c.settings.materialPath, c.output.text);
+        return status == ManagedBridgeStatus::OK ? c.Complete() : status;
+    }
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
+    }
+}
+
+/// @brief 読み取り。引数が無いことを確かめてから、4 つの読み取り群へ順に振る。
+ManagedBridgeStatus ReadParticle(ParticleCall& c, ParticleSelector selector)
+{
+    if (!c.Args(0)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    ManagedBridgeStatus status = ReadParticleBasics(c, selector);
+    if (status == ManagedBridgeStatus::UNSUPPORTED) {
+        status = ReadParticleShape(c, selector);
+    }
+    if (status == ManagedBridgeStatus::UNSUPPORTED) {
+        status = ReadParticleEffects(c, selector);
+    }
+    if (status == ManagedBridgeStatus::UNSUPPORTED) {
+        status = ReadParticleGpu(c, selector);
+    }
+    return status;
+}
+
+/// @brief 書き込み (発生位置・初速・重力・拡散・色・サイズ・角速度・最大数・再生)。担当外の selector は UNSUPPORTED。
+ManagedBridgeStatus WriteParticleBasics(ParticleCall& c, ParticleSelector selector)
+{
+    auto& p = c.proxy;
+    const auto& v = c.values;
+    switch (selector) {
+    case ParticleSelector::SET_EMIT_POSITION:
+        return c.Finish(c.Args(3), [&] { p.SetEmitPosition(c.V3()); });
+    case ParticleSelector::SET_EMIT_VELOCITY:
+        return c.Finish(c.Args(3), [&] { p.SetEmitVelocity(c.V3()); });
+    case ParticleSelector::SET_GRAVITY:
+        return c.Finish(c.Args(3), [&] { p.SetGravity(c.V3()); });
+    case ParticleSelector::SET_VELOCITY_SPREAD:
+        return c.Finish(c.Args(1), [&] { p.SetVelocitySpread(v[0]); });
+    case ParticleSelector::SET_COLOR:
+        return c.Finish(c.Args(8), [&] { p.SetColor({v[0], v[1], v[2], v[3]}, {v[4], v[5], v[6], v[7]}); });
+    case ParticleSelector::SET_SIZE:
+        return c.Finish(c.Args(2), [&] { p.SetSize(v[0], v[1]); });
+    case ParticleSelector::SET_ANGULAR_VELOCITY:
+        return c.Finish(c.Args(2), [&] { p.SetAngularVelocity(v[0], v[1]); });
+    case ParticleSelector::SET_MAX_PARTICLES:
+        return c.Finish(c.Args(0, 0, true) && c.FitsInt(), [&] { p.SetMaxParticles(static_cast<int>(c.integer)); });
+    case ParticleSelector::SET_PLAYBACK:
+        return c.Finish(c.Args(1, 0, true) && Enum(c.integer, 3), [&] { p.SetPlayback((c.integer & 1) != 0, v[0], (c.integer & 2) != 0); });
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
+    }
+}
+
+/// @brief SET_MESH_SHAPE の検査と反映。integer は選ぶ mesh の番号 (負なら全て)。values は scale・法線速度・skinned animation 追従の 0/1。
+ManagedBridgeStatus WriteParticleMeshShape(ParticleCall& c)
+{
+    if (!c.Args(3, 1, true) || !c.FitsInt() || (c.values[2] != 0 && c.values[2] != 1)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    std::string path;
+    c.output.integer = AssetPath(c.text[0], SceneAssetKind::Model, path);
+    if (c.output.integer && !path.empty()) {
+        const auto* model = asset::AssetManager::LoadAndGet<asset::Model>(path);
+        if (!model || (c.integer >= 0 && (static_cast<uint64_t>(c.integer) >= model->meshes.size() || !model->meshes[static_cast<size_t>(c.integer)]))) {
+            c.output.integer = 0;
+        }
+    }
+    if (c.output.integer) {
+        c.proxy.SetMeshShape(path, static_cast<int>(c.integer), c.values[0], c.values[2] != 0, c.values[1]);
+    }
+    return c.Complete();
+}
+
+/// @brief 書き込み (発生形状・ソート・シミュレーション・流れ連動)。担当外の selector は UNSUPPORTED。
+ManagedBridgeStatus WriteParticleShape(ParticleCall& c, ParticleSelector selector)
+{
+    auto& p = c.proxy;
+    const auto& v = c.values;
+    switch (selector) {
+    case ParticleSelector::SET_SHAPE:
+        return c.Finish(c.Args(0, 0, true) && Enum(c.integer, 4), [&] { p.SetShape(static_cast<ParticleEmitterShape>(c.integer)); });
+    case ParticleSelector::SET_SORT_MODE:
+        return c.Finish(c.Args(0, 0, true) && Enum(c.integer, 1), [&] { p.SetSortMode(static_cast<ParticleSortMode>(c.integer)); });
+    case ParticleSelector::SET_SIMULATION_MODE:
+        return c.Finish(c.Args(0, 0, true) && Enum(c.integer, 1), [&] { p.SetSimulationMode(static_cast<ParticleSimulationMode>(c.integer)); });
+    case ParticleSelector::SET_SIMULATION_SPACE:
+        return c.Finish(c.Args(0, 0, true) && Enum(c.integer, 1), [&] { p.SetSimulationSpace(static_cast<ParticleSimulationSpace>(c.integer)); });
+    case ParticleSelector::SET_SPHERE_SHAPE:
+        return c.Finish(c.Args(1), [&] { p.SetSphereShape(v[0]); });
+    case ParticleSelector::SET_CONE_SHAPE:
+        return c.Finish(c.Args(2), [&] { p.SetConeShape(v[0], v[1]); });
+    case ParticleSelector::SET_BOX_SHAPE:
+        return c.Finish(c.Args(3), [&] { p.SetBoxShape(c.V3()); });
+    case ParticleSelector::SET_MESH_SHAPE:
+        return WriteParticleMeshShape(c);
+    case ParticleSelector::SET_MESH_SHAPE_NORMAL_VELOCITY:
+        return c.Finish(c.Args(1), [&] { p.SetMeshShapeNormalVelocity(v[0]); });
+    case ParticleSelector::SET_FLOW_COUPLING:
+        return c.Finish(c.Args(1), [&] { p.SetVelocityDamping(v[0]); });
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
+    }
+}
+
+/// @brief 書き込み (描画・衝突・Prewarm・サブエミッター・乱流・フロー・マテリアル)。担当外の selector は UNSUPPORTED。
+ManagedBridgeStatus WriteParticleEffects(ParticleCall& c, ParticleSelector selector)
+{
+    auto& p = c.proxy;
+    const auto& v = c.values;
+    switch (selector) {
+    case ParticleSelector::SET_RATE_OVER_DISTANCE:
+        return c.Finish(c.Args(1), [&] { p.SetRateOverDistance(v[0]); });
+    case ParticleSelector::SET_RENDER_MODE:
+        return c.Finish(c.Args(1, 0, true) && Enum(c.integer, 3), [&] { p.SetRenderMode(static_cast<ParticleRenderMode>(c.integer), v[0]); });
+    case ParticleSelector::SET_COLLISION:
+        // integer の下位 2 ビットが衝突の種類、8 ビット目以降が応答の種類。
+        return c.Finish(c.Args(2, 0, true) && c.integer >= 0 && c.integer <= 0x203 && !(c.integer & 0xFC) && Enum(c.integer >> 8, 2), [&] {
+            p.SetCollision(static_cast<ParticleCollisionMode>(c.integer & 3), static_cast<ParticleCollisionResponse>(c.integer >> 8), v[0], v[1]);
+        });
+    case ParticleSelector::SET_PREWARM:
+        return c.Finish(c.Args(0, 0, true) && Enum(c.integer, 1), [&] { p.SetPrewarm(c.integer != 0); });
+    case ParticleSelector::SET_RECEIVE_FLOW_FIELDS:
+        return c.Finish(c.Args(0, 0, true) && Enum(c.integer, 1), [&] { p.SetReceiveFlowFields(c.integer != 0); });
+    case ParticleSelector::SET_SUB_EMITTERS: {
+        const auto hasNul = [](const auto& name) { return name.find('\0') != std::string::npos; };
+        return c.Finish(c.Args(0, 3, true) && c.FitsInt() && std::none_of(c.text.begin(), c.text.end(), hasNul),
+            [&] { p.SetSubEmitters(c.text[0], c.text[1], c.text[2], static_cast<int>(c.integer)); });
+    }
+    case ParticleSelector::SET_NOISE:
+        return c.Finish(c.Args(3), [&] { p.SetNoise(v[0], v[1], v[2]); });
+    case ParticleSelector::SET_FLOW_FIELD_CHANNELS:
+        return c.Finish(c.Args(0, 0, true) && c.integer >= 0 && c.integer <= UINT32_MAX,
+            [&] { p.SetFlowFieldChannels(static_cast<uint32_t>(c.integer)); });
+    case ParticleSelector::TRY_SET_MATERIAL:
+        return c.Finish(c.Args(0, 1), [&] {
+            std::string path;
+            c.output.integer = AssetPath(c.text[0], SceneAssetKind::Material, path);
+            if (c.output.integer) {
+                c.settings.materialPath = std::move(path);
+            }
+        });
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
+    }
+}
+
+/// @brief 書き込み。3 つの書き込み群へ順に振り、どれも担当しなければ UNSUPPORTED。
+ManagedBridgeStatus WriteParticle(ParticleCall& c, ParticleSelector selector)
+{
+    ManagedBridgeStatus status = WriteParticleBasics(c, selector);
+    if (status == ManagedBridgeStatus::UNSUPPORTED) {
+        status = WriteParticleShape(c, selector);
+    }
+    if (status == ManagedBridgeStatus::UNSUPPORTED) {
+        status = WriteParticleEffects(c, selector);
+    }
+    return status;
+}
 } // namespace
 
 /// 各 selector は契約 (ManagedServiceSelectors.inl) の ParticleSelector の名前で扱う。
-/// 読み取りか・Play 中だけかの判定は属性表から先頭で 1 回行い、各 case は引数の検証と実行だけを行う。
-ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const ManagedBridgeRequest& request,
-    int64_t integer, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result)
+/// 読み取りか・Play 中だけかの判定は属性表から先頭で 1 回行い、各 selector は引数の検証と実行だけを行う。
+/// 固定更新かどうか (call.fixedUpdate) は見ず、固定更新の外として扱う。
+ManagedBridgeStatus RunParticleServices(const ManagedServiceCall& call, ManagedServiceResult& result)
 {
     // 要求の種別と入力値を検査し、対象に ParticleEmitter が付いていることを確かめる。
+    const ManagedBridgeRequest& request = call.request;
     if (request.op != ManagedBridgeOp::SERVICE_PARTICLE) {
         return ManagedBridgeStatus::UNSUPPORTED;
     }
-    if (request.flags > 1 || !std::all_of(values.begin(), values.end(), [](float value) { return std::isfinite(value); })) {
+    if (request.flags > 1 || !std::all_of(call.values.begin(), call.values.end(), [](float value) { return std::isfinite(value); })) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    auto* row = target.GetComponent<ParticleEmitter>();
-    if (!row || ManagedObjectControls::IsPendingComponentRemoval(target, static_cast<uint32_t>(ManagedNativeComponentKind::PARTICLE_SYSTEM))) {
+    auto* row = call.target.GetComponent<ParticleEmitter>();
+    if (!row || ManagedObjectControls::IsPendingComponentRemoval(call.target, static_cast<uint32_t>(ManagedNativeComponentKind::PARTICLE_SYSTEM))) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
     const bool read = request.flags == 1;
@@ -101,354 +457,8 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
     if (!IsManagedSelectorScopeAllowed(info->scope, false)) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
-    // selector の引数検査と、設定値を読み書きする補助を用意する。
+    ParticleCall particleCall(call, *row, result);
     const auto selector = static_cast<ParticleSelector>(request.index);
-    const auto args = [&](size_t floats, size_t strings = 0, bool hasInteger = false) {
-        return values.size() == floats && text.size() == strings && (hasInteger || integer == 0);
-    };
-    const auto vector = [&]() { return math::Vector3{values[0], values[1], values[2]}; };
-    auto& settings = row->settings;
-    auto proxy = ScriptProxyFor<ScriptParticleProxy>(view);
-    ManagedServiceResult output;
-    // 読み取りは、設定値を出力へ詰める。
-    if (read) {
-        if (!args(0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const auto v3 = [&](const math::Vector3& value) { output.values = {value.x, value.y, value.z}; };
-        switch (selector) {
-        // 発生位置・初速・重力・色・サイズ。
-        case ParticleSelector::GET_EMIT_POSITION:
-            v3(settings.emitPosition);
-            break;
-        case ParticleSelector::GET_EMIT_VELOCITY:
-            v3(settings.emitVelocity);
-            break;
-        case ParticleSelector::GET_VELOCITY_SPREAD:
-            output.values = {settings.velocitySpread};
-            break;
-        case ParticleSelector::GET_GRAVITY:
-            v3(settings.GravityAcceleration());
-            break;
-        case ParticleSelector::GET_COLORS:
-            output.values = {settings.colorStart.x, settings.colorStart.y, settings.colorStart.z, settings.colorStart.w,
-                settings.colorEnd.x, settings.colorEnd.y, settings.colorEnd.z, settings.colorEnd.w};
-            break;
-        case ParticleSelector::GET_SIZE:
-            output.values = {settings.sizeStart, settings.sizeEnd};
-            break;
-        case ParticleSelector::GET_MAX_PARTICLES:
-            output.integer = proxy.GetMaxParticles();
-            if (output.integer < 1) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            break;
-        case ParticleSelector::GET_PLAYBACK:
-            output.integer = (settings.loop ? 1 : 0) | (settings.clearOnStop ? 2 : 0);
-            output.values = {settings.duration};
-            break;
-        case ParticleSelector::GET_SHAPE:
-            output.integer = static_cast<int>(settings.shape);
-            if (!Enum(output.integer, 4)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            break;
-        // 発生形状の読み取り。
-        case ParticleSelector::GET_SPHERE_RADIUS:
-            output.values = {settings.sphereRadius};
-            break;
-        case ParticleSelector::GET_CONE_SHAPE:
-            output.values = {settings.coneRadius, settings.coneAngleDegrees};
-            break;
-        case ParticleSelector::GET_BOX_EXTENTS:
-            v3(settings.boxExtents);
-            break;
-        case ParticleSelector::GET_MESH_SHAPE: {
-            const auto status = Reference(settings.meshShapePath, output.text);
-            if (status != ManagedBridgeStatus::OK) {
-                return status;
-            }
-            output.integer = settings.meshShapeIndex;
-            output.values = {settings.meshShapeScale, settings.meshShapeNormalVelocity, settings.meshShapeFollowSkinnedAnimation ? 1.0f : 0.0f};
-            break;
-        }
-        case ParticleSelector::GET_MESH_SHAPE_NORMAL_VELOCITY:
-            output.values = {settings.meshShapeNormalVelocity};
-            break;
-        // ソート・シミュレーション・描画の設定の読み取り。
-        case ParticleSelector::GET_SORT_MODE:
-            output.integer = static_cast<int>(settings.sortMode);
-            if (!Enum(output.integer, 1)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            break;
-        case ParticleSelector::GET_SIMULATION_MODE:
-            output.integer = static_cast<int>(proxy.GetSimulationMode());
-            if (!Enum(output.integer, 1)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            break;
-        case ParticleSelector::GET_SIMULATION_SPACE:
-            output.integer = static_cast<int>(settings.simulationSpace);
-            if (!Enum(output.integer, 1)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            break;
-        case ParticleSelector::GET_RENDER_SETTINGS:
-            output.integer = static_cast<int>(settings.renderMode);
-            if (!Enum(output.integer, 3)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            output.values = {settings.stretchedVelocityScale};
-            break;
-        // 衝突・Prewarm・サブエミッター・乱流・フローの読み取り。
-        case ParticleSelector::GET_COLLISION_SETTINGS: {
-            const auto mode = static_cast<int>(settings.collisionMode);
-            const auto response = static_cast<int>(settings.collisionResponse);
-            if (!Enum(mode, 3) || !Enum(response, 2)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            output.integer = mode | (response << 8);
-            output.values = {settings.collisionRadius, settings.collisionBounciness};
-            break;
-        }
-        case ParticleSelector::GET_COLLISION_COUNT:
-            output.integer = proxy.GetCollisionCount();
-            break;
-        case ParticleSelector::GET_RATE_OVER_DISTANCE:
-            output.values = {settings.rateOverDistance};
-            break;
-        case ParticleSelector::GET_PREWARM:
-            output.integer = settings.prewarm;
-            break;
-        case ParticleSelector::GET_SUB_EMITTERS:
-            output.integer = settings.subEmitterBurstCount;
-            output.text = {settings.birthSubEmitter, settings.deathSubEmitter, settings.collisionSubEmitter};
-            break;
-        case ParticleSelector::GET_FLOW_COUPLING:
-            output.values = {settings.flowCoupling};
-            break;
-        case ParticleSelector::GET_ANGULAR_VELOCITY:
-            output.values = {settings.angularVelocityMin, settings.angularVelocityMax};
-            break;
-        case ParticleSelector::GET_NOISE: {
-            const auto* noise = settings.FindLocalForce(FlowFieldType::Curl);
-            output.values = noise ? std::vector<float>{noise->strength, noise->noiseFrequency, noise->noiseSpeed} : std::vector<float>{0, 0.5f, 1};
-            break;
-        }
-        case ParticleSelector::GET_RECEIVE_FLOW_FIELDS:
-            output.integer = settings.receiveFlowFields;
-            break;
-        case ParticleSelector::GET_FLOW_FIELD_CHANNELS:
-            output.integer = proxy.GetFlowFieldChannels();
-            break;
-        // GPU シミュレーションの可否とフォールバック理由の読み取り。
-        case ParticleSelector::GET_IS_GPU_SIMULATED:
-            output.integer = proxy.IsGpuSimulated();
-            break;
-        case ParticleSelector::GET_GPU_FALLBACK_REASON:
-            output.integer = static_cast<int>(proxy.GetGpuFallbackReason());
-            if (!Enum(output.integer, 12)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            break;
-        case ParticleSelector::GET_GPU_FALLBACK_FIELD:
-            output.text = {proxy.GetGpuFallbackField()};
-            break;
-        case ParticleSelector::GET_GPU_FALLBACK_DESCRIPTION:
-            output.text = {proxy.GetGpuFallbackDescription()};
-            break;
-        // マテリアルの読み取り。
-        case ParticleSelector::GET_MATERIAL: {
-            const auto status = Reference(settings.materialPath, output.text);
-            if (status != ManagedBridgeStatus::OK) {
-                return status;
-            }
-            break;
-        }
-        default:
-            return ManagedBridgeStatus::UNSUPPORTED;
-        }
-    } else {
-        // 書き込みは、引数を検査してから Proxy 経由で設定へ反映する。
-        switch (selector) {
-        // 発生位置・初速・重力・拡散・形状・流れ連動の書き込み。
-        case ParticleSelector::SET_EMIT_POSITION:
-        case ParticleSelector::SET_EMIT_VELOCITY:
-        case ParticleSelector::SET_GRAVITY:
-            if (!args(3)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            if (selector == ParticleSelector::SET_EMIT_POSITION) {
-                proxy.SetEmitPosition(vector());
-            } else if (selector == ParticleSelector::SET_EMIT_VELOCITY) {
-                proxy.SetEmitVelocity(vector());
-            } else {
-                proxy.SetGravity(vector());
-            }
-            break;
-        case ParticleSelector::SET_VELOCITY_SPREAD:
-        case ParticleSelector::SET_SPHERE_SHAPE:
-        case ParticleSelector::SET_MESH_SHAPE_NORMAL_VELOCITY:
-        case ParticleSelector::SET_RATE_OVER_DISTANCE:
-        case ParticleSelector::SET_FLOW_COUPLING:
-            if (!args(1)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            if (selector == ParticleSelector::SET_VELOCITY_SPREAD) {
-                proxy.SetVelocitySpread(values[0]);
-            } else if (selector == ParticleSelector::SET_SPHERE_SHAPE) {
-                proxy.SetSphereShape(values[0]);
-            } else if (selector == ParticleSelector::SET_MESH_SHAPE_NORMAL_VELOCITY) {
-                proxy.SetMeshShapeNormalVelocity(values[0]);
-            } else if (selector == ParticleSelector::SET_RATE_OVER_DISTANCE) {
-                proxy.SetRateOverDistance(values[0]);
-            } else {
-                proxy.SetVelocityDamping(values[0]);
-            }
-            break;
-        // 色・サイズ・形状・角速度の書き込み。
-        case ParticleSelector::SET_COLOR:
-            if (!args(8)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            proxy.SetColor({values[0], values[1], values[2], values[3]}, {values[4], values[5], values[6], values[7]});
-            break;
-        case ParticleSelector::SET_SIZE:
-        case ParticleSelector::SET_CONE_SHAPE:
-        case ParticleSelector::SET_ANGULAR_VELOCITY:
-            if (!args(2)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            if (selector == ParticleSelector::SET_SIZE) {
-                proxy.SetSize(values[0], values[1]);
-            } else if (selector == ParticleSelector::SET_CONE_SHAPE) {
-                proxy.SetConeShape(values[0], values[1]);
-            } else {
-                proxy.SetAngularVelocity(values[0], values[1]);
-            }
-            break;
-        // 最大粒子数・再生・ソート・シミュレーションの書き込み。
-        case ParticleSelector::SET_MAX_PARTICLES:
-            if (!args(0, 0, true) || integer < INT32_MIN || integer > INT32_MAX) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            proxy.SetMaxParticles(static_cast<int>(integer));
-            break;
-        case ParticleSelector::SET_PLAYBACK:
-            if (!args(1, 0, true) || !Enum(integer, 3)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            proxy.SetPlayback((integer & 1) != 0, values[0], (integer & 2) != 0);
-            break;
-        case ParticleSelector::SET_SHAPE:
-        case ParticleSelector::SET_SORT_MODE:
-        case ParticleSelector::SET_SIMULATION_MODE:
-        case ParticleSelector::SET_SIMULATION_SPACE:
-            if (!args(0, 0, true) || !Enum(integer, selector == ParticleSelector::SET_SHAPE ? 4 : 1)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            if (selector == ParticleSelector::SET_SHAPE) {
-                proxy.SetShape(static_cast<ParticleEmitterShape>(integer));
-            } else if (selector == ParticleSelector::SET_SORT_MODE) {
-                proxy.SetSortMode(static_cast<ParticleSortMode>(integer));
-            } else if (selector == ParticleSelector::SET_SIMULATION_MODE) {
-                proxy.SetSimulationMode(static_cast<ParticleSimulationMode>(integer));
-            } else {
-                proxy.SetSimulationSpace(static_cast<ParticleSimulationSpace>(integer));
-            }
-            break;
-        // Box とメッシュの発生形状の書き込み。
-        case ParticleSelector::SET_BOX_SHAPE:
-            if (!args(3)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            proxy.SetBoxShape(vector());
-            break;
-        case ParticleSelector::SET_MESH_SHAPE: {
-            // integer は選ぶ mesh の番号 (負なら全て)。values は scale・法線速度・skinned animation 追従の 0/1。
-            if (!args(3, 1, true) || integer < INT32_MIN || integer > INT32_MAX || (values[2] != 0 && values[2] != 1)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            std::string path;
-            output.integer = AssetPath(text[0], SceneAssetKind::Model, path);
-            if (output.integer && !path.empty()) {
-                const auto* model = asset::AssetManager::LoadAndGet<asset::Model>(path);
-                if (!model || (integer >= 0 && (static_cast<uint64_t>(integer) >= model->meshes.size() || !model->meshes[static_cast<size_t>(integer)]))) {
-                    output.integer = 0;
-                }
-            }
-            if (output.integer) {
-                proxy.SetMeshShape(path, static_cast<int>(integer), values[0], values[2] != 0, values[1]);
-            }
-            break;
-        }
-        // 描画・衝突・Prewarm・サブエミッター・乱流・フローの書き込み。
-        case ParticleSelector::SET_RENDER_MODE:
-            if (!args(1, 0, true) || !Enum(integer, 3)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            proxy.SetRenderMode(static_cast<ParticleRenderMode>(integer), values[0]);
-            break;
-        case ParticleSelector::SET_COLLISION: {
-            // integer の下位 2 ビットが衝突の種類、8 ビット目以降が応答の種類。
-            if (!args(2, 0, true) || integer < 0 || integer > 0x203 || (integer & 0xFC) || !Enum(integer >> 8, 2)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            proxy.SetCollision(static_cast<ParticleCollisionMode>(integer & 3), static_cast<ParticleCollisionResponse>(integer >> 8), values[0], values[1]);
-            break;
-        }
-        case ParticleSelector::SET_PREWARM:
-        case ParticleSelector::SET_RECEIVE_FLOW_FIELDS:
-            if (!args(0, 0, true) || !Enum(integer, 1)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            if (selector == ParticleSelector::SET_PREWARM) {
-                proxy.SetPrewarm(integer != 0);
-            } else {
-                proxy.SetReceiveFlowFields(integer != 0);
-            }
-            break;
-        case ParticleSelector::SET_SUB_EMITTERS:
-            if (!args(0, 3, true) || integer < INT32_MIN || integer > INT32_MAX
-                || std::any_of(text.begin(), text.end(), [](const auto& name) { return name.find('\0') != std::string::npos; })) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            proxy.SetSubEmitters(text[0], text[1], text[2], static_cast<int>(integer));
-            break;
-        case ParticleSelector::SET_NOISE:
-            if (!args(3)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            proxy.SetNoise(values[0], values[1], values[2]);
-            break;
-        case ParticleSelector::SET_FLOW_FIELD_CHANNELS:
-            if (!args(0, 0, true) || integer < 0 || integer > UINT32_MAX) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            proxy.SetFlowFieldChannels(static_cast<uint32_t>(integer));
-            break;
-        // マテリアルの書き込み。
-        case ParticleSelector::TRY_SET_MATERIAL: {
-            if (!args(0, 1)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            std::string path;
-            output.integer = AssetPath(text[0], SceneAssetKind::Material, path);
-            if (output.integer) {
-                settings.materialPath = std::move(path);
-            }
-            break;
-        }
-        default:
-            return ManagedBridgeStatus::UNSUPPORTED;
-        }
-    }
-    // 出力に非有限値が混ざっていないことを確かめてから結果を確定する。
-    if (!std::all_of(output.values.begin(), output.values.end(), [](float value) { return std::isfinite(value); })) {
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-    result = std::move(output);
-    return ManagedBridgeStatus::OK;
+    return read ? ReadParticle(particleCall, selector) : WriteParticle(particleCall, selector);
 }
 } // namespace fbzz::scene::managed_detail

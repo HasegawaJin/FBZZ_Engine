@@ -12,13 +12,17 @@
 #include <string>
 #include <vector>
 
-namespace fbzz::physics { class World; }
+namespace fbzz::physics {
+class World;
+class RigidBody;
+}
 namespace fbzz::scene {
 class GameObject;
 class Scene;
 struct RigidBodyComponent;
 
 namespace managed_detail {
+struct ManagedServiceCall;
 struct ManagedServiceResult;
 
 /// @note object は呼び出し中だけ有効な非所有参照。永続 GUID と opaque ID の wire 化は Runtime が担当する。
@@ -46,16 +50,20 @@ public:
         std::vector<ManagedPhysicsHit>& hits, GameObject* ignored = nullptr);
 
     /// @note 共通サービス packet から検証済みの値引数を受け取る。変更は FixedUpdate のみ。
-    FBZZ_ENGINE_API ManagedBridgeStatus RunCollider(GameObject& target, uint32_t kind, uint32_t property, bool writing,
-        std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result, bool fixedUpdate);
+    /// @param[in] call 呼び出しの入力。call.request.index が property の番号。
+    FBZZ_ENGINE_API ManagedBridgeStatus RunCollider(const ManagedServiceCall& call, uint32_t kind, bool writing, ManagedServiceResult& result);
     FBZZ_ENGINE_API ManagedBridgeStatus RunRotation(GameObject& target, bool writing, std::span<const float> values,
         ManagedServiceResult& result, bool fixedUpdate);
-    FBZZ_ENGINE_API ManagedBridgeStatus RunColliderCommand(GameObject& target, uint32_t kind, uint32_t command,
-        std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result, bool fixedUpdate);
+    /// @param[in] call 呼び出しの入力。call.request.index が命令の番号。
+    FBZZ_ENGINE_API ManagedBridgeStatus RunColliderCommand(const ManagedServiceCall& call, uint32_t kind, ManagedServiceResult& result);
     /// @note body を持たない navigation 用 world 移動。body があるときは FixedUpdate の既存 teleport を使う。
     FBZZ_ENGINE_API ManagedBridgeStatus MoveWorld(GameObject& target, const math::Vector3& position, bool fixedUpdate);
 
 private:
+    FBZZ_ENGINE_API ManagedBridgeStatus TeleportBody(GameObject& target, RigidBodyComponent& component, physics::RigidBody& body,
+        physics::RigidBody& candidate);
+    FBZZ_ENGINE_API ManagedBridgeStatus ApplyBodyChange(GameObject& target, const ManagedBridgeRequest& request, RigidBodyComponent& component,
+        physics::RigidBody& body);
     FBZZ_ENGINE_API bool PrepareTeleport(GameObject& target, const math::Vector3& position, const math::Quaternion* rotation = nullptr);
     FBZZ_ENGINE_API Transform* Shadow(GameObject& target);
     FBZZ_ENGINE_API bool Update(GameObject& target);

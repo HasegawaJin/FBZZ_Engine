@@ -11,10 +11,9 @@ namespace fbzz::scene {
 class Script;
 class GameObject;
 namespace managed_detail {
+struct ManagedServiceCall;
 struct ManagedServiceResult;
-/// @note proxy は現在の target へ同期 bind 済み。Material slot の範囲を確認してから既存 proxy を呼ぶ。
-FBZZ_ENGINE_API ManagedBridgeStatus RunManagedMaterialService(Script& proxy, GameObject& target,
-    const ManagedBridgeRequest& request, int64_t integer, std::span<const float> values,
-    std::span<const std::string> text, ManagedServiceResult& result);
+/// @note call.view は現在の target へ同期 bind 済み。Material slot の範囲を確認してから既存 proxy を呼ぶ。
+FBZZ_ENGINE_API ManagedBridgeStatus RunManagedMaterialService(const ManagedServiceCall& call, ManagedServiceResult& result);
 } // namespace managed_detail
 } // namespace fbzz::scene

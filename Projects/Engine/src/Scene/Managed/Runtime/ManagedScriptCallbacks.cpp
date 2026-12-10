@@ -44,6 +44,100 @@ void AppendTimedNotificationHeader(std::string& payload, int32_t integer, float 
     managed_detail::Append(payload, nameBytes);
 }
 
+/// @brief 更新系のコールバックに対応する lifecycle のビットを返す。
+/// @param[in] callback 呼ぶコールバック。
+/// @return Update・FixedUpdate・LateUpdate 以外は 0。
+uint32_t UpdateCallbackBit(ManagedCallback callback)
+{
+    if (callback == ManagedCallback::UPDATE) {
+        return UPDATE_CALLBACK;
+    }
+    if (callback == ManagedCallback::FIXED_UPDATE) {
+        return FIXED_UPDATE_CALLBACK;
+    }
+    if (callback == ManagedCallback::LATE_UPDATE) {
+        return LATE_UPDATE_CALLBACK;
+    }
+    return 0U;
+}
+
+/// @brief 入力のバイト列から値を順に読む。1 つでも読めなければ false。
+template <typename... Values>
+bool ReadAll(std::string_view bytes, size_t& offset, Values&... values)
+{
+    return (managed_detail::Read(bytes, offset, values) && ...);
+}
+
+/// @brief Vector3 の 3 成分がすべて有限か。
+bool IsFiniteVector(const math::Vector3& value)
+{
+    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+}
+
+/// @brief Host が返した gizmo コマンド 1 件を、パケット順に読んで検証する。
+/// @param[in] bytes コマンド列のバイト列。
+/// @param[in,out] offset 読み取り位置。
+/// @param[out] command 検証済みのコマンド。
+/// @return 読めて、値がすべて有効なら true。
+bool ParseGizmoCommand(std::string_view bytes, size_t& offset, ScriptDebugDrawCommand& command)
+{
+    constexpr uint32_t LINE_KIND = 0;
+    constexpr uint32_t SPHERE_KIND = 1;
+    constexpr uint32_t BOX_KIND = 2;
+    uint32_t kind = 0;
+    uint32_t depth = 0;
+
+    // コマンドの種類、形状、描画属性をパケット順に読む。読み取りに失敗した時点で中断する。
+    if (!ReadAll(bytes, offset, kind, command.a.x, command.a.y, command.a.z, command.b.x, command.b.y, command.b.z, command.radius,
+            command.color.x, command.color.y, command.color.z, command.color.w, depth)) {
+        return false;
+    }
+    if (kind > BOX_KIND || depth > 1) {
+        return false;
+    }
+
+    // 形状の座標と半径を検証してから、描画色の有効性を確かめる。
+    if (!IsFiniteVector(command.a) || !IsFiniteVector(command.b) || !std::isfinite(command.radius) || command.radius < 0) {
+        return false;
+    }
+    if (!std::isfinite(command.color.x) || !std::isfinite(command.color.y)
+        || !std::isfinite(command.color.z) || !std::isfinite(command.color.w)) {
+        return false;
+    }
+    command.type = ScriptDebugDrawType::Box;
+    if (kind == LINE_KIND) {
+        command.type = ScriptDebugDrawType::Line;
+    } else if (kind == SPHERE_KIND) {
+        command.type = ScriptDebugDrawType::Sphere;
+    }
+    command.halfExtents = command.b;
+    command.depthTest = depth != 0;
+    return kind != BOX_KIND || (command.b.x >= 0 && command.b.y >= 0 && command.b.z >= 0);
+}
+
+/// @brief Host が返した gizmo のパケット全体を読み、検証済みのコマンド列にする。
+/// @param[in] bytes パケットのバイト列。先頭にコマンド数を持つ。
+/// @param[in] capacity 受け付けるコマンドの最大件数。
+/// @param[out] prepared 検証済みのコマンド。
+/// @return すべてのコマンドを検証できたら true。
+bool ParseGizmoPacket(std::string_view bytes, uint32_t capacity, std::vector<ScriptDebugDrawCommand>& prepared)
+{
+    size_t offset = 0;
+    uint32_t count = 0;
+    if (!managed_detail::Read(bytes, offset, count) || count > capacity || bytes.size() != 4U + static_cast<size_t>(count) * 52U) {
+        return false;
+    }
+    prepared.reserve(count);
+    for (uint32_t index = 0; index < count; ++index) {
+        ScriptDebugDrawCommand command;
+        if (!ParseGizmoCommand(bytes, offset, command)) {
+            return false;
+        }
+        prepared.push_back(command);
+    }
+    return true;
+}
+
 /// @note 通知の配布先を取得した後に除去・無効化された受信者には、マネージドコードを呼ばない。
 bool AttachedNotificationReceiver(const ManagedScriptAdapter& adapter)
 {
@@ -131,9 +225,9 @@ bool ManagedScriptRuntime::Resume(ManagedScriptAdapter& adapter, bool enabled)
     return true;
 }
 
-bool ManagedScriptRuntime::InvokeOwned(ManagedScriptAdapter& adapter, ManagedCallback callback, uint64_t token,
-                                     std::string_view payload, float progress, bool completed, bool nativeSequence)
+bool ManagedScriptRuntime::InvokeOwned(ManagedScriptAdapter& adapter, const ManagedOwnedInvocation& invocation)
 {
+    const ManagedCallback callback = invocation.callback;
     // 現在の Play 世代でコールバックを配送できるインスタンスか確認する。
     if (!Script::IsInPlayMode() || adapter.Generation() != m_impl->loader.generation || !adapter.HasLiveContext()
         || !ScriptProxyFor<ScriptSceneProxy>(adapter).IsActiveAndEnabled()) {
@@ -141,10 +235,10 @@ bool ManagedScriptRuntime::InvokeOwned(ManagedScriptAdapter& adapter, ManagedCal
     }
 
     // 所有者付き配送はイベントとジョブに限り、ネイティブのシーケンスはイベントとして受け取る。
-    if (!token || (callback != ManagedCallback::EVENT && callback != ManagedCallback::JOB)) {
+    if (!invocation.token || (callback != ManagedCallback::EVENT && callback != ManagedCallback::JOB)) {
         return false;
     }
-    if (nativeSequence && callback != ManagedCallback::EVENT) {
+    if (invocation.nativeSequence && callback != ManagedCallback::EVENT) {
         return false;
     }
 
@@ -155,12 +249,15 @@ bool ManagedScriptRuntime::InvokeOwned(ManagedScriptAdapter& adapter, ManagedCal
     auto request = InstanceRequest(callback == ManagedCallback::EVENT ? ManagedBridgeOp::INVOKE_EVENT : ManagedBridgeOp::INVOKE_JOB,
         adapter.Generation(), adapter.InstanceId(), adapter.OwnerId());
     request.callId = call;
-    request.integer = std::bit_cast<int64_t>(token);
-    request.x = progress;
-    request.flags = nativeSequence ? 2U : completed ? 1U
-                                                    : 0U;
-    request.input = payload.data();
-    request.inputBytes = static_cast<uint32_t>(payload.size());
+    request.integer = std::bit_cast<int64_t>(invocation.token);
+    request.x = invocation.progress;
+    if (invocation.nativeSequence) {
+        request.flags = 2U;
+    } else {
+        request.flags = invocation.completed ? 1U : 0U;
+    }
+    request.input = invocation.payload.data();
+    request.inputBytes = static_cast<uint32_t>(invocation.payload.size());
     ManagedBridgeReply reply;
     const bool success = Dispatch(request, reply);
     m_impl->EndCallback(call, previous);
@@ -280,7 +377,7 @@ bool ManagedScriptRuntime::InvokeSequenceEvent(ManagedScriptAdapter& adapter, co
     managed_detail::Append(payload, static_cast<uint32_t>(sequence.size()));
     payload.append(name);
     payload.append(sequence);
-    return subscription ? InvokeOwned(adapter, ManagedCallback::EVENT, subscription, payload, 0, false, true)
+    return subscription ? InvokeOwned(adapter, {ManagedCallback::EVENT, subscription, payload, 0.0f, false, true})
         : InvokePayload(adapter, ManagedCallback::SEQUENCE_EVENT, payload);
 }
 
@@ -293,6 +390,32 @@ bool ManagedScriptRuntime::InvokeSequenceFinished(ManagedScriptAdapter& adapter,
     return InvokePayload(adapter, ManagedCallback::SEQUENCE_FINISHED, sequenceName);
 }
 
+bool ManagedScriptRuntime::CanSkipUpdateCallback(ManagedScriptAdapter& adapter, ManagedCallback callback)
+{
+    const uint32_t updateBit = UpdateCallbackBit(callback);
+    if (!updateBit || std::this_thread::get_id() != m_impl->loader.mainThread) {
+        return false;
+    }
+    const auto found = m_impl->instances.ownerBindings.find(adapter.InstanceId());
+    if (found == m_impl->instances.ownerBindings.end()
+        || (found->second.lifecycleCallbacks & (TYPE_LIFECYCLE_METADATA_FLAG | updateBit)) != TYPE_LIFECYCLE_METADATA_FLAG) {
+        return false;
+    }
+    const bool hostCanSkip = m_impl->loader.dispatch && IsDispatchIdle() && !adapter.IsRuntimeFaulted() && adapter.HasLiveContext()
+        && !m_impl->instances.failedCallbackInstances.contains(adapter.InstanceId());
+    if (!hostCanSkip) {
+        return false;
+    }
+    const auto& bound = found->second;
+    const auto* object = adapter.m_scene->GetGameObject(adapter.m_contextEntity);
+    // 不在の更新だけを省き、owner・世代・直接 GUID 変更・失敗・再入は従来の Host 検証へ戻す。
+    /// @see https://docs.unity3d.com/6000.0/Documentation/Manual/events-per-frame-optimization.html 不要な native/managed 更新往復の削減。
+    return bound.generation == adapter.Generation() && bound.ownerId == adapter.OwnerId()
+        && bound.sceneLifetime == adapter.m_contextSceneGeneration && bound.objectId == adapter.m_objectId
+        && bound.entity == adapter.m_contextEntity && bound.guid == object->instanceId
+        && bound.scriptBirth == adapter.m_referenceBirth;
+}
+
 bool ManagedScriptRuntime::InvokePayload(ManagedScriptAdapter& adapter, ManagedCallback callback, std::string_view payload)
 {
     // 個体の失敗へ別個体・以前の要求の診断を帰属させない。
@@ -302,26 +425,8 @@ bool ManagedScriptRuntime::InvokePayload(ManagedScriptAdapter& adapter, ManagedC
         m_impl->diagnostic = "Managed callback belongs to an unpublished generation.";
         return false;
     }
-    const uint32_t updateBit = callback == ManagedCallback::UPDATE ? UPDATE_CALLBACK
-        : callback == ManagedCallback::FIXED_UPDATE ? FIXED_UPDATE_CALLBACK
-        : callback == ManagedCallback::LATE_UPDATE ? LATE_UPDATE_CALLBACK : 0U;
-    if (updateBit && std::this_thread::get_id() == m_impl->loader.mainThread) {
-        const auto found = m_impl->instances.ownerBindings.find(adapter.InstanceId());
-        if (found != m_impl->instances.ownerBindings.end()
-            && (found->second.lifecycleCallbacks & (TYPE_LIFECYCLE_METADATA_FLAG | updateBit)) == TYPE_LIFECYCLE_METADATA_FLAG
-            && m_impl->loader.dispatch && IsDispatchIdle() && !adapter.IsRuntimeFaulted() && adapter.HasLiveContext()
-            && !m_impl->instances.failedCallbackInstances.contains(adapter.InstanceId())) {
-            const auto& bound = found->second;
-            const auto* object = adapter.m_scene->GetGameObject(adapter.m_contextEntity);
-            // 不在の更新だけを省き、owner・世代・直接 GUID 変更・失敗・再入は従来の Host 検証へ戻す。
-            /// @see https://docs.unity3d.com/6000.0/Documentation/Manual/events-per-frame-optimization.html 不要な native/managed 更新往復の削減。
-            if (bound.generation == adapter.Generation() && bound.ownerId == adapter.OwnerId()
-                && bound.sceneLifetime == adapter.m_contextSceneGeneration && bound.objectId == adapter.m_objectId
-                && bound.entity == adapter.m_contextEntity && bound.guid == object->instanceId
-                && bound.scriptBirth == adapter.m_referenceBirth) {
-                return true;
-            }
-        }
+    if (CanSkipUpdateCallback(adapter, callback)) {
+        return true;
     }
     if (!BindOwner(adapter)) {
         return false;
@@ -382,64 +487,9 @@ bool ManagedScriptRuntime::CaptureGizmos(ManagedScriptAdapter& adapter, bool sel
         FBZZ_LOG_WARN("Managed gizmo: %s", m_impl->diagnostic.c_str());
         return false;
     }
-    std::string_view bytes(output.data(), reply.outputBytes);
-    size_t offset = 0;
-    uint32_t count = 0;
-    if (!managed_detail::Read(bytes, offset, count) || count > capacity || bytes.size() != 4U + static_cast<size_t>(count) * 52U) {
-        return false;
-    }
     std::vector<ScriptDebugDrawCommand> prepared;
-    prepared.reserve(count);
-    for (uint32_t index = 0; index < count; ++index) {
-        constexpr uint32_t LINE_KIND = 0;
-        constexpr uint32_t SPHERE_KIND = 1;
-        constexpr uint32_t BOX_KIND = 2;
-        ScriptDebugDrawCommand command;
-        uint32_t kind = 0;
-        uint32_t depth = 0;
-
-        // コマンドの種類、形状、描画属性をパケット順に読む。読み取りに失敗した時点で中断する。
-        if (!managed_detail::Read(bytes, offset, kind) || kind > BOX_KIND) {
-            return false;
-        }
-        if (!managed_detail::Read(bytes, offset, command.a.x)
-            || !managed_detail::Read(bytes, offset, command.a.y) || !managed_detail::Read(bytes, offset, command.a.z)) {
-            return false;
-        }
-        if (!managed_detail::Read(bytes, offset, command.b.x)
-            || !managed_detail::Read(bytes, offset, command.b.y) || !managed_detail::Read(bytes, offset, command.b.z)
-            || !managed_detail::Read(bytes, offset, command.radius)) {
-            return false;
-        }
-        if (!managed_detail::Read(bytes, offset, command.color.x) || !managed_detail::Read(bytes, offset, command.color.y)
-            || !managed_detail::Read(bytes, offset, command.color.z) || !managed_detail::Read(bytes, offset, command.color.w)) {
-            return false;
-        }
-        if (!managed_detail::Read(bytes, offset, depth) || depth > 1) {
-            return false;
-        }
-
-        // 形状の座標と半径を検証してから、描画色の有効性を確かめる。
-        const auto finite = [](const math::Vector3& value) { return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z); };
-        if (!finite(command.a) || !finite(command.b) || !std::isfinite(command.radius) || command.radius < 0) {
-            return false;
-        }
-        if (!std::isfinite(command.color.x) || !std::isfinite(command.color.y)
-            || !std::isfinite(command.color.z) || !std::isfinite(command.color.w)) {
-            return false;
-        }
-        command.type = ScriptDebugDrawType::Box;
-        if (kind == LINE_KIND) {
-            command.type = ScriptDebugDrawType::Line;
-        } else if (kind == SPHERE_KIND) {
-            command.type = ScriptDebugDrawType::Sphere;
-        }
-        command.halfExtents = command.b;
-        command.depthTest = depth != 0;
-        if (kind == BOX_KIND && (command.b.x < 0 || command.b.y < 0 || command.b.z < 0)) {
-            return false;
-        }
-        prepared.push_back(command);
+    if (!ParseGizmoPacket(std::string_view(output.data(), reply.outputBytes), capacity, prepared)) {
+        return false;
     }
 
     // すべてのコマンドを検証できた場合だけ描画用の一覧を置き換える。

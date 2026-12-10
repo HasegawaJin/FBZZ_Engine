@@ -12,6 +12,8 @@
 
 namespace fbzz::scene::managed_detail {
 
+struct ManagedServiceCall;
+
 /// @brief selector が、対象の AudioSourceComponent の設定を操作するかどうかを返す。
 /// @param[in] selectorNumber C# から届いた Audio サービスの素の selector 番号。
 /// @return AudioSourceComponent を操作する selector なら true。対象に無ければ NOT_FOUND、削除予約中でも NOT_FOUND にする。
@@ -21,8 +23,7 @@ FBZZ_ENGINE_API bool IsAudioSourceSelector(uint32_t selectorNumber);
 /// @note クリップとループのハンドルは世代、所有者、シーンに紐づく。解放は AudioManager の生存中に行う。
 class ManagedServiceAudio {
 public:
-    ManagedBridgeStatus Run(Scene& scene, Script& caller, Script& view, GameObject& target,
-        const ManagedBridgeRequest& request, const ManagedServiceArguments& arguments, ManagedServiceResult& output);
+    ManagedBridgeStatus Run(const ManagedServiceCall& call, const ManagedServiceArguments& arguments, ManagedServiceResult& output);
     void CancelOwner(uint64_t ownerId, Script* caller, Script& view);
     void RetireGeneration(uint64_t generation, Script& view);
 
@@ -45,8 +46,13 @@ private:
     std::unordered_map<int64_t, LoopRecord> m_loops;
     int64_t m_nextHandle = 1;
 
-    ManagedBridgeStatus RunAdvanced(Scene& scene, Script& caller, Script& view, GameObject& target,
-        const ManagedBridgeRequest& request, const ManagedServiceArguments& arguments, ManagedServiceResult& output);
+    ManagedBridgeStatus RunAdvanced(const ManagedServiceCall& call, const ManagedServiceArguments& arguments, ManagedServiceResult& output);
+    ManagedBridgeStatus RunSynthesize(const ManagedServiceCall& call, ManagedServiceResult& output);
+    ManagedBridgeStatus RunClip(const ManagedServiceCall& call);
+    ManagedBridgeStatus RunUpdateLoop(const ManagedServiceCall& call, ManagedServiceResult& output);
+    ManagedBridgeStatus RunLoopControl(const ManagedServiceCall& call, ManagedServiceResult& output);
+    ClipRecord* FindOwnedClip(const ManagedServiceCall& call);
+    LoopRecord* FindOwnedLoop(const ManagedServiceCall& call);
 };
 
 }

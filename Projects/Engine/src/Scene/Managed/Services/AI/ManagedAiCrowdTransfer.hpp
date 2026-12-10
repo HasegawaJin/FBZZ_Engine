@@ -10,6 +10,16 @@
 
 namespace fbzz::scene::managed_detail {
 
+/// 群衆パケットのヘッダーから読み取った各配列の件数と、パケット・出力のバイト数。
+struct CrowdPacketCounts {
+    std::uint32_t agents = 0;
+    std::uint32_t profiles = 0;
+    std::uint32_t threats = 0;
+    std::uint32_t obstacles = 0;
+    std::size_t inputBytes = 0;
+    std::size_t outputBytes = 0;
+};
+
 /// @note メインスレッド上のコールバックからだけ呼ぶ。Run 間でシーン、呼び出し元のポインター、エージェントの識別情報は保持しない。
 class ManagedAiCrowdTransfer {
 public:
@@ -19,6 +29,12 @@ public:
     /// @return 失敗時は呼び出し元の出力バッファを変更しない。容量不足はシミュレーション前に返す。
     FBZZ_ENGINE_API ManagedBridgeStatus Run(const ManagedBridgeRequest& request, ManagedBridgeReply& reply);
 private:
+    /// @brief 検証済みのパケットを作業領域へ展開し、シミュレーション結果を出力バッファへ公開する。
+    /// @param[in] request 検証済みの要求。
+    /// @param[in] counts ヘッダーから読み取った件数とバイト数。
+    /// @param[out] reply 成功時にエージェント件数と出力バイト数を格納する。
+    /// @return 全個体の更新に成功すれば OK、失敗時は出力バッファを変更せず INVALID_ARGUMENT。
+    ManagedBridgeStatus Simulate(const ManagedBridgeRequest& request, const CrowdPacketCounts& counts, ManagedBridgeReply& reply);
     std::vector<ai::CrowdProfile> m_profiles; ///< 入力パケットから展開するプロファイル配列。
     std::vector<ai::CrowdAgent> m_agents; ///< 更新前の個体を入力スロット順に保持する一時配列。
     std::vector<ai::CrowdAgent> m_output; ///< 公開前の更新後スナップショット。

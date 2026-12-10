@@ -33,19 +33,23 @@ struct ManagedFieldValue {
     std::string text; ///< ABI パケットに直接収まらないフィールドの文字列表現。
 };
 
+/// @brief managed 個体に対応するアダプターを作るための識別情報。
+struct ManagedScriptIdentity {
+    std::string typeName; ///< managed の型名。
+    uint64_t generation = 0; ///< 個体を作ったときのランタイム世代。
+    uint64_t instanceId = 0; ///< managed 側の個体 ID。
+    uint64_t ownerId = 0; ///< 所有する GameObject の ID。
+    bool executeAlways = false; ///< 編集中も OnUpdate などを呼ぶか。
+    std::string savedScriptId; ///< 保存 ID。
+};
+
 /// @brief managed (C#) の Script 個体を、ネイティブの Script として扱うための橋渡し。各コールバックを managed 側へ転送する。
 class ManagedScriptAdapter final : public Script {
 public:
     /// @brief managed 個体に対応するアダプターを作る。
     /// @param[in,out] runtime 呼び出し先のランタイム。アダプターより長く生存すること。
-    /// @param[in] typeName managed の型名。
-    /// @param[in] generation 個体を作ったときのランタイム世代。
-    /// @param[in] instanceId managed 側の個体 ID。
-    /// @param[in] ownerId 所有する GameObject の ID。
-    /// @param[in] executeAlways 編集中も OnUpdate などを呼ぶか。
-    /// @param[in] savedScriptId 保存 ID。
-    FBZZ_ENGINE_API ManagedScriptAdapter(ManagedScriptRuntime& runtime, std::string typeName, uint64_t generation,
-                         uint64_t instanceId, uint64_t ownerId, bool executeAlways, std::string savedScriptId);
+    /// @param[in] identity 型名・世代・個体 ID・所有者 ID・実行条件・保存 ID。
+    FBZZ_ENGINE_API ManagedScriptAdapter(ManagedScriptRuntime& runtime, ManagedScriptIdentity identity);
     /// @brief managed 個体を退役させ、アダプターを破棄する。
     FBZZ_ENGINE_API ~ManagedScriptAdapter() override;
     /// @brief managed の型名を返す。

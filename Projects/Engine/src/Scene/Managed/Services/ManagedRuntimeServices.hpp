@@ -14,14 +14,14 @@ class Scene;
 class Script;
 class GameObject;
 namespace managed_detail {
+struct ManagedServiceCall;
 struct ManagedServiceResult;
 class ManagedRuntimeServices final {
 public:
     FBZZ_ENGINE_API ManagedRuntimeServices();
     FBZZ_ENGINE_API ~ManagedRuntimeServices();
     /// @note caller は Cursor 登録の実所有 Script。authority scope と別 receiver の lifetime は Runtime が先に検証する。
-    FBZZ_ENGINE_API ManagedBridgeStatus Run(Scene& scene, Script& caller, GameObject& target, const ManagedBridgeRequest& request,
-        int64_t integer, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result);
+    FBZZ_ENGINE_API ManagedBridgeStatus Run(const ManagedServiceCall& call, ManagedServiceResult& result);
     FBZZ_ENGINE_API void CancelOwner(uint64_t owner);
     FBZZ_ENGINE_API void RetireGeneration(uint64_t generation);
 private:

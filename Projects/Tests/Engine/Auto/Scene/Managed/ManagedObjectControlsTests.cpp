@@ -184,17 +184,17 @@ TEST_F(ManagedObjectControlsTest, DeepTraversalExcludesRootAndKeepsPrefabInstanc
     otherPart.prefabSourceId = "source-child";
     otherPart.SetParent(other);
     std::vector<scene::GameObject*> result;
-    ASSERT_EQ(Controls::Query(m_scene, &root, 2, "", "", "", true, result), Status::OK);
+    ASSERT_EQ(Controls::Query(m_scene, &root, 2, {"", "", "", true}, result), Status::OK);
     ASSERT_EQ(result.size(), 1024);
     EXPECT_EQ(result.back(), parent);
-    ASSERT_EQ(Controls::Query(m_scene, &root, 1, "", "", "", true, result), Status::OK);
+    ASSERT_EQ(Controls::Query(m_scene, &root, 1, {"", "", "", true}, result), Status::OK);
     EXPECT_EQ(result.size(), 1);
-    ASSERT_EQ(Controls::Query(m_scene, &root, 3, "", "Enemy", "source-child", true, result), Status::OK);
+    ASSERT_EQ(Controls::Query(m_scene, &root, 3, {"", "Enemy", "source-child", true}, result), Status::OK);
     EXPECT_EQ(result.size(), 1024);
     root.SetActive(false);
-    ASSERT_EQ(Controls::Query(m_scene, parent, 3, "", "", "", false, result), Status::OK);
+    ASSERT_EQ(Controls::Query(m_scene, parent, 3, {"", "", "", false}, result), Status::OK);
     EXPECT_TRUE(result.empty());
-    ASSERT_EQ(Controls::Query(m_scene, &root, 3, "", "", "", true, result), Status::OK);
+    ASSERT_EQ(Controls::Query(m_scene, &root, 3, {"", "", "", true}, result), Status::OK);
     EXPECT_EQ(result.size(), 1025);
 }
 
@@ -208,7 +208,7 @@ TEST_F(ManagedObjectControlsTest, SceneSearchReturnsAllBeyondEditorPageLimitInHi
     last.SetParent(root);
     for (int index = 0; index < 1000; ++index) m_scene.CreateGameObject("Enemy");
     std::vector<scene::GameObject*> result;
-    ASSERT_EQ(Controls::Query(m_scene, nullptr, 0, "Enemy", "", "", true, result), Status::OK);
+    ASSERT_EQ(Controls::Query(m_scene, nullptr, 0, {"Enemy", "", "", true}, result), Status::OK);
     ASSERT_EQ(result.size(), 1002);
     EXPECT_EQ(result[0], &first);
     EXPECT_EQ(result[1], &last);

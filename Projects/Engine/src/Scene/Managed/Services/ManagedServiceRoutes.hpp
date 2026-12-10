@@ -10,6 +10,7 @@
 namespace fbzz::scene::managed_detail {
 
 class ManagedPhysicsBridge;
+struct ManagedServiceCall;
 
 /// @pre ディスパッチが対象の所属、削除予約、パケットの構造を検証済みで、view は対象に束縛済み。
 ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, const ManagedBridgeRequest& request,
@@ -24,9 +25,8 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
 bool IsManagedUiServicePendingRemoval(Scene& scene, GameObject& target, uint32_t selectorNumber);
 ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, const ManagedBridgeRequest& request,
     const ManagedServiceArguments& arguments, ManagedServiceResult& output);
-ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, Script& view, GameObject& target,
-    GameObject* related, const ManagedBridgeRequest& request, const ManagedServiceArguments& arguments,
-    ManagedServiceResult& output, bool fixedUpdate);
+ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, const ManagedServiceCall& call,
+    const ManagedServiceArguments& arguments, ManagedServiceResult& output);
 ManagedBridgeStatus RunManagedCharacterService(GameObject& target, const ManagedBridgeRequest& request, const ManagedServiceArguments& arguments,
     ManagedServiceResult& output, bool fixedUpdate, bool collisionCallback);
 

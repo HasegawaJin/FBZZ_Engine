@@ -34,6 +34,17 @@ private:
     FBZZ_ENGINE_API bool Update(GameObject& object);
     FBZZ_ENGINE_API bool Stage(Entry& entry);
     FBZZ_ENGINE_API bool ValidateHierarchy(const Scene& scene);
+    /// @brief パケットの 1 行を読み、対象の解決と姿勢の検証を済ませて entry へ書く。空行と失効した行は対象なしのまま OK を返す。
+    /// @param[in] row 行の先頭。識別情報と寿命に続き、位置 3 値と回転 4 値が並ぶ。
+    /// @param[in] lifetime 現在の Scene の世代。行の寿命と一致しなければ SCENE_MISMATCH。
+    /// @return 失敗した検証の状態。成功時は OK。
+    ManagedBridgeStatus LoadEntry(Scene& scene, Entry& entry, const char* row, uint64_t lifetime, ObjectResolver resolver, void* resolverState);
+    /// @brief 行の位置と回転を検証して entry へ書き、対象として登録する。値が有限でなければ INVALID_ARGUMENT。
+    ManagedBridgeStatus LoadPose(Entry& entry, const char* row);
+    /// @brief 階層を検証し、祖先と対象の姿勢を作業領域で計算する。1 つでも失敗すれば false。
+    bool StageAll(const Scene& scene);
+    /// @brief 検証済みの作業領域を実体へ公開し、行ごとの状態を出力バッファへ書く。
+    void PublishEntries(const ManagedBridgeRequest& request, uint32_t count);
     std::vector<Entry> m_entries;
     std::vector<Transform> m_shadow;
     std::vector<uint32_t> m_cloneEpoch, m_targetEpoch, m_ancestorEpoch, m_pathEpoch, m_subtreeEpoch;

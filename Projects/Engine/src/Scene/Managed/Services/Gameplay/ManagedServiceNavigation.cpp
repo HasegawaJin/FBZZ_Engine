@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "../ManagedServiceRoutes.hpp"
+#include "../ManagedServiceCall.hpp"
 #include "../ManagedServiceSelectors.hpp"
 #include "../Physics/ManagedPhysicsBridge.hpp"
 
@@ -13,128 +14,110 @@
 
 namespace fbzz::scene::managed_detail {
 
-ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, Script& view, GameObject& target,
-    GameObject* related, const ManagedBridgeRequest& request, const ManagedServiceArguments& arguments,
-    ManagedServiceResult& output, bool fixedUpdate)
+namespace {
+using NavProxy = ScriptNavigationProxy;
+using NavValues = std::span<const float>;
+using NavOutput = ManagedServiceResult;
+/// @brief プロキシ・数値引数・出力を受け取って 1 つの selector を実行する処理。
+using NavAction = void (*)(NavProxy&, NavValues, NavOutput&);
+/// @brief NavMeshAgent の selector と、引数の形 (フラグ・数値の個数) と、その処理の対応。文字列と整数の引数は取らない。
+struct NavEntry {
+    NavMeshAgentSelector selector; ///< 対象の selector。
+    uint32_t flags;                ///< 期待するフラグ (読み取りなら 1、書き込みなら 0)。
+    size_t floatCount;             ///< 期待する数値引数の個数。
+    NavAction action;              ///< 引数の形が合ったときに実行する処理。
+};
+/// @brief 引数の形が単純な selector の表。目的地・停止・再開・追従・状態と設定の読み書き・視認。
+constexpr NavEntry NAV_TABLE[] = {
+    {NavMeshAgentSelector::SET_DESTINATION, 0, 3, [](NavProxy& p, NavValues v, NavOutput&) { p.SetDestination(math::Vector3{v[0], v[1], v[2]}); }},
+    {NavMeshAgentSelector::CANCEL_PATH, 0, 0, [](NavProxy& p, NavValues, NavOutput&) { p.CancelPath(); }},
+    {NavMeshAgentSelector::PAUSE, 0, 0, [](NavProxy& p, NavValues, NavOutput&) { p.Pause(); }},
+    {NavMeshAgentSelector::RESUME, 0, 0, [](NavProxy& p, NavValues, NavOutput&) { p.Resume(); }},
+    {NavMeshAgentSelector::CLEAR_TARGET, 0, 0, [](NavProxy& p, NavValues, NavOutput&) { p.ClearTarget(); }},
+    {NavMeshAgentSelector::IS_FOLLOWING_TARGET, 1, 0, [](NavProxy& p, NavValues, NavOutput& o) { o.integer = static_cast<int64_t>(p.IsFollowingTarget()); }},
+    {NavMeshAgentSelector::BAKE_NAV_MESH, 0, 0, [](NavProxy& p, NavValues, NavOutput&) { p.BakeNavMesh(); }},
+    {NavMeshAgentSelector::IS_PAUSED, 1, 0, [](NavProxy& p, NavValues, NavOutput& o) { o.integer = static_cast<int64_t>(p.IsPaused()); }},
+    {NavMeshAgentSelector::IS_MOVING, 1, 0, [](NavProxy& p, NavValues, NavOutput& o) { o.integer = static_cast<int64_t>(p.IsMoving()); }},
+    {NavMeshAgentSelector::HAS_PATH, 1, 0, [](NavProxy& p, NavValues, NavOutput& o) { o.integer = static_cast<int64_t>(p.HasPath()); }},
+    {NavMeshAgentSelector::HAS_ARRIVED, 1, 0, [](NavProxy& p, NavValues, NavOutput& o) { o.integer = static_cast<int64_t>(p.HasArrived()); }},
+    {NavMeshAgentSelector::IS_STUCK, 1, 0, [](NavProxy& p, NavValues, NavOutput& o) { o.integer = static_cast<int64_t>(p.IsStuck()); }},
+    {NavMeshAgentSelector::GET_REMAINING_DISTANCE, 1, 0, [](NavProxy& p, NavValues, NavOutput& o) { o.values = {p.GetRemainingDistance()}; }},
+    {NavMeshAgentSelector::GET_VELOCITY, 1, 0, [](NavProxy& p, NavValues, NavOutput& o) {
+        const auto velocity = p.GetVelocity();
+        o.values = {velocity.x, velocity.y, velocity.z};
+    }},
+    {NavMeshAgentSelector::SET_SPEED, 0, 1, [](NavProxy& p, NavValues v, NavOutput&) { p.SetSpeed(v[0]); }},
+    {NavMeshAgentSelector::GET_SPEED, 1, 0, [](NavProxy& p, NavValues, NavOutput& o) { o.values = {p.GetSpeed()}; }},
+    {NavMeshAgentSelector::SET_ANGULAR_SPEED, 0, 1, [](NavProxy& p, NavValues v, NavOutput&) { p.SetAngularSpeed(v[0]); }},
+    {NavMeshAgentSelector::GET_ANGULAR_SPEED, 1, 0, [](NavProxy& p, NavValues, NavOutput& o) { o.values = {p.GetAngularSpeed()}; }},
+    {NavMeshAgentSelector::GET_DESTINATION, 1, 0, [](NavProxy& p, NavValues, NavOutput& o) {
+        const auto destination = p.GetDestination();
+        o.values = {destination.x, destination.y, destination.z};
+    }},
+    {NavMeshAgentSelector::GET_STOPPING_DISTANCE, 1, 0, [](NavProxy& p, NavValues, NavOutput& o) { o.values = {p.GetStoppingDistance()}; }},
+    {NavMeshAgentSelector::SET_STOPPING_DISTANCE, 0, 1, [](NavProxy& p, NavValues v, NavOutput&) { p.SetStoppingDistance(v[0]); }},
+    {NavMeshAgentSelector::GET_AREA_MASK, 1, 0, [](NavProxy& p, NavValues, NavOutput& o) { o.integer = static_cast<int64_t>(p.GetAreaMask()); }},
+    {NavMeshAgentSelector::CAN_SEE_TARGET, 1, 0, [](NavProxy& p, NavValues, NavOutput& o) { o.integer = static_cast<int64_t>(p.CanSeeTarget()); }},
+    {NavMeshAgentSelector::GET_DETECTED_TARGET, 1, 0, [](NavProxy& p, NavValues, NavOutput& o) { o.object = p.GetDetectedTarget(); }},
+};
+/// @brief 物理 bridge で位置を移し、移動中の経路を止める (WARP)。
+ManagedBridgeStatus WarpAgent(ManagedPhysicsBridge& physics, const ManagedServiceCall& call, const ManagedServiceArguments& arguments)
 {
-    // 引数を取り出し、対象に NavMeshAgentComponent が付いていることを確かめる。
+    if (!MatchesServiceArguments(call.request, arguments, 0u, 3, 0)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
     const auto& values = arguments.values;
-    const auto& text = arguments.text;
-    const int64_t integer = arguments.integer;
-    if (!target.GetComponent<NavMeshAgentComponent>()) {
+    const auto status = physics.MoveWorld(call.target, {values[0], values[1], values[2]}, call.fixedUpdate);
+    if (status != ManagedBridgeStatus::OK) {
+        return status;
+    }
+    call.target.GetComponent<NavMeshAgentComponent>()->Stop();
+    return ManagedBridgeStatus::OK;
+}
+/// @brief 追従ターゲットを設定する (SET_TARGET)。ターゲットは関連オブジェクトで、数値引数は追従の距離。
+ManagedBridgeStatus SetAgentTarget(const ManagedServiceCall& call, const ManagedServiceArguments& arguments)
+{
+    if (call.request.flags != 0u || arguments.values.size() != 1 || !arguments.text.empty() || arguments.integer) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    if (!call.related || !arguments.relatedId) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
-    switch (static_cast<NavMeshAgentSelector>(request.index)) {
-    // 目的地の設定・経路の取り消し・一時停止・再開・ワープ。
-    case NavMeshAgentSelector::SET_DESTINATION:
-        return RunWithArguments(request, arguments, 0u, 3, 0,
-            [&] { ScriptProxyFor<ScriptNavigationProxy>(view).SetDestination(math::Vector3{values[0], values[1], values[2]}); });
-    case NavMeshAgentSelector::CANCEL_PATH:
-        return RunWithArguments(request, arguments, 0u, 0, 0, [&] { ScriptProxyFor<ScriptNavigationProxy>(view).CancelPath(); });
-    case NavMeshAgentSelector::PAUSE:
-        return RunWithArguments(request, arguments, 0u, 0, 0, [&] { ScriptProxyFor<ScriptNavigationProxy>(view).Pause(); });
-    case NavMeshAgentSelector::RESUME:
-        return RunWithArguments(request, arguments, 0u, 0, 0, [&] { ScriptProxyFor<ScriptNavigationProxy>(view).Resume(); });
-    case NavMeshAgentSelector::WARP: {
-        if (!MatchesServiceArguments(request, arguments, 0u, 3, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const auto status = physics.MoveWorld(target, {values[0], values[1], values[2]}, fixedUpdate);
-        if (status != ManagedBridgeStatus::OK) {
-            return status;
-        }
-        target.GetComponent<NavMeshAgentComponent>()->Stop();
-        break;
-    }
-    // 追従ターゲットの設定と解除。
-    case NavMeshAgentSelector::SET_TARGET: {
-        if (request.flags != 0u || values.size() != 1 || !text.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (integer) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (!related || !arguments.relatedId) {
-            return ManagedBridgeStatus::NOT_FOUND;
-        }
-        ScriptProxyFor<ScriptNavigationProxy>(view).SetTarget(*related, values[0]);
-        break;
-    }
-    case NavMeshAgentSelector::CLEAR_TARGET:
-        return RunWithArguments(request, arguments, 0u, 0, 0,
-            [&] { ScriptProxyFor<ScriptNavigationProxy>(view).ClearTarget(); });
-    case NavMeshAgentSelector::IS_FOLLOWING_TARGET:
-        return RunWithArguments(request, arguments, 1u, 0, 0,
-            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).IsFollowingTarget()); });
-    // NavMesh のベイク。
-    case NavMeshAgentSelector::BAKE_NAV_MESH:
-        return RunWithArguments(request, arguments, 0u, 0, 0,
-            [&] { ScriptProxyFor<ScriptNavigationProxy>(view).BakeNavMesh(); });
-    // 移動・到達・スタック・残距離・速度の状態の読み取り。
-    case NavMeshAgentSelector::IS_PAUSED:
-        return RunWithArguments(request, arguments, 1u, 0, 0,
-            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).IsPaused()); });
-    case NavMeshAgentSelector::IS_MOVING:
-        return RunWithArguments(request, arguments, 1u, 0, 0,
-            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).IsMoving()); });
-    case NavMeshAgentSelector::HAS_PATH:
-        return RunWithArguments(request, arguments, 1u, 0, 0,
-            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).HasPath()); });
-    case NavMeshAgentSelector::HAS_ARRIVED:
-        return RunWithArguments(request, arguments, 1u, 0, 0,
-            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).HasArrived()); });
-    case NavMeshAgentSelector::IS_STUCK:
-        return RunWithArguments(request, arguments, 1u, 0, 0,
-            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).IsStuck()); });
-    case NavMeshAgentSelector::GET_REMAINING_DISTANCE:
-        return RunWithArguments(request, arguments, 1u, 0, 0,
-            [&] { output.values = {ScriptProxyFor<ScriptNavigationProxy>(view).GetRemainingDistance()}; });
-    case NavMeshAgentSelector::GET_VELOCITY:
-        return RunWithArguments(request, arguments, 1u, 0, 0, [&] {
-            const auto velocity = ScriptProxyFor<ScriptNavigationProxy>(view).GetVelocity();
-            output.values = {velocity.x, velocity.y, velocity.z};
-        });
-    // 速度・角速度・停止距離・エリアマスクの読み書きと、目的地の読み取り。
-    case NavMeshAgentSelector::SET_SPEED:
-        return RunWithArguments(request, arguments, 0u, 1, 0,
-            [&] { ScriptProxyFor<ScriptNavigationProxy>(view).SetSpeed(values[0]); });
-    case NavMeshAgentSelector::GET_SPEED:
-        return RunWithArguments(request, arguments, 1u, 0, 0,
-            [&] { output.values = {ScriptProxyFor<ScriptNavigationProxy>(view).GetSpeed()}; });
-    case NavMeshAgentSelector::SET_ANGULAR_SPEED:
-        return RunWithArguments(request, arguments, 0u, 1, 0,
-            [&] { ScriptProxyFor<ScriptNavigationProxy>(view).SetAngularSpeed(values[0]); });
-    case NavMeshAgentSelector::GET_ANGULAR_SPEED:
-        return RunWithArguments(request, arguments, 1u, 0, 0,
-            [&] { output.values = {ScriptProxyFor<ScriptNavigationProxy>(view).GetAngularSpeed()}; });
-    case NavMeshAgentSelector::GET_DESTINATION:
-        return RunWithArguments(request, arguments, 1u, 0, 0, [&] {
-            const auto destination = ScriptProxyFor<ScriptNavigationProxy>(view).GetDestination();
-            output.values = {destination.x, destination.y, destination.z};
-        });
-    case NavMeshAgentSelector::GET_STOPPING_DISTANCE:
-        return RunWithArguments(request, arguments, 1u, 0, 0,
-            [&] { output.values = {ScriptProxyFor<ScriptNavigationProxy>(view).GetStoppingDistance()}; });
-    case NavMeshAgentSelector::SET_STOPPING_DISTANCE:
-        return RunWithArguments(request, arguments, 0u, 1, 0,
-            [&] { ScriptProxyFor<ScriptNavigationProxy>(view).SetStoppingDistance(values[0]); });
-    case NavMeshAgentSelector::GET_AREA_MASK:
-        return RunWithArguments(request, arguments, 1u, 0, 0,
-            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).GetAreaMask()); });
-    case NavMeshAgentSelector::SET_AREA_MASK:
-        return RunWithIntArgument(request, arguments, 0, 0,
-            [&] { ScriptProxyFor<ScriptNavigationProxy>(view).SetAreaMask(static_cast<int>(integer)); });
-    // ターゲットの視認と検出結果。
-    case NavMeshAgentSelector::CAN_SEE_TARGET:
-        return RunWithArguments(request, arguments, 1u, 0, 0,
-            [&] { output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).CanSeeTarget()); });
-    case NavMeshAgentSelector::GET_DETECTED_TARGET:
-        return RunWithArguments(request, arguments, 1u, 0, 0,
-            [&] { output.object = ScriptProxyFor<ScriptNavigationProxy>(view).GetDetectedTarget(); });
-    default:
-        return ManagedBridgeStatus::UNSUPPORTED;
-    }
+    ScriptProxyFor<ScriptNavigationProxy>(call.view).SetTarget(*call.related, arguments.values[0]);
     return ManagedBridgeStatus::OK;
+}
+}
+
+/// @brief NavMeshAgent の selector を、表引きできるものは表から、そのほかは専用の処理から実行する。
+ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, const ManagedServiceCall& call,
+    const ManagedServiceArguments& arguments, ManagedServiceResult& output)
+{
+    // 対象に NavMeshAgentComponent が付いていることを確かめる。
+    if (!call.target.GetComponent<NavMeshAgentComponent>()) {
+        return ManagedBridgeStatus::NOT_FOUND;
+    }
+    const auto selector = static_cast<NavMeshAgentSelector>(call.request.index);
+    switch (selector) {
+    case NavMeshAgentSelector::WARP:
+        return WarpAgent(physics, call, arguments);
+    case NavMeshAgentSelector::SET_TARGET:
+        return SetAgentTarget(call, arguments);
+    case NavMeshAgentSelector::SET_AREA_MASK:
+        return RunWithIntArgument(call.request, arguments, 0, 0,
+            [&] { ScriptProxyFor<ScriptNavigationProxy>(call.view).SetAreaMask(static_cast<int>(arguments.integer)); });
+    default:
+        break;
+    }
+    for (const NavEntry& entry : NAV_TABLE) {
+        if (entry.selector != selector) {
+            continue;
+        }
+        return RunWithArguments(call.request, arguments, entry.flags, entry.floatCount, 0, [&] {
+            auto proxy = ScriptProxyFor<ScriptNavigationProxy>(call.view);
+            entry.action(proxy, arguments.values, output);
+        });
+    }
+    return ManagedBridgeStatus::UNSUPPORTED;
 }
 
 }

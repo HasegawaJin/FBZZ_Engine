@@ -30,6 +30,26 @@ struct ManagedServiceResult {
     GameObject* object = nullptr;
 };
 
+/// @brief サービス呼び出しの対象。すべて呼び出しの間だけ有効な非所有の参照。
+struct ManagedServiceInvocation {
+    Scene& scene;                    ///< 呼び出しの対象のシーン。
+    Script& caller;                  ///< 呼び出した Script。
+    GameObject& target;              ///< 対象のオブジェクト。
+    GameObject* related;             ///< 関連オブジェクト。無ければ nullptr。
+    bool fixedUpdate;                ///< 固定更新の中の呼び出しなら true。
+    bool collisionCallback = false;  ///< 物理の接触通知の中の呼び出しなら true。
+};
+
+/// @brief Joint の鎖の転送の続きの入力。resolver は鎖の対象の ID から GameObject を解決する。
+struct ManagedJointPacketCall {
+    Scene& scene;                        ///< 対象のシーン。
+    GameObject& target;                  ///< 鎖を持つオブジェクト。
+    const ManagedBridgeRequest& request; ///< 受け取った要求。
+    ManagedBridgeStatus (*resolver)(void*, uint64_t, GameObject*&); ///< 鎖の対象の ID を解決する関数。
+    void* context;                       ///< resolver へ渡す文脈。
+    bool fixed;                          ///< 固定更新の中の呼び出しなら true。
+};
+
 /// @note native サービスの実装を再利用する。main thread・live Play scope・Scene/target の検証は Runtime が担当する。
 class ManagedServicesBridge {
 public:
@@ -40,8 +60,8 @@ public:
     /// @note input は relatedID:u64, integer:i64, floatCount:u32, stringCount:u32, float32[], length+UTF8[]。
     /// @note flags bit0 は読み取り。selector の分類と一致しない要求を拒否し、変更要求を再送しない。
     /// @return 検証失敗は result と対象を未変更。Component 不在は NOT_FOUND。
-    FBZZ_ENGINE_API ManagedBridgeStatus Run(Scene& scene, Script& caller, GameObject& target, GameObject* related,
-        const ManagedBridgeRequest& request, ManagedServiceResult& result, bool fixedUpdate, bool collisionCallback = false);
+    FBZZ_ENGINE_API ManagedBridgeStatus Run(const ManagedServiceInvocation& invocation, const ManagedBridgeRequest& request,
+        ManagedServiceResult& result);
     /// @note AudioManager 生存中の明示的な owner 解放で呼ぶ。caller は実 owner Script の非所有参照。
     FBZZ_ENGINE_API void CancelOwner(uint64_t ownerId, Script* caller = nullptr);
     FBZZ_ENGINE_API void CancelCursorOwner(uint64_t ownerId);
@@ -53,8 +73,7 @@ public:
     FBZZ_ENGINE_API void EndCall(uint64_t call);
     FBZZ_ENGINE_API ManagedBridgeStatus ReadMaterialPacket(Scene& scene, Script& caller, GameObject& target,
         const ManagedBridgeRequest& request, ManagedBridgeReply& reply);
-    FBZZ_ENGINE_API ManagedBridgeStatus RunJointPacket(Scene& scene, GameObject& target, const ManagedBridgeRequest& request,
-        ManagedServiceResult& result, ManagedBridgeStatus (*resolver)(void*, uint64_t, GameObject*&), void* context, bool fixed);
+    FBZZ_ENGINE_API ManagedBridgeStatus RunJointPacket(const ManagedJointPacketCall& packet, ManagedServiceResult& result);
 private:
     struct Impl;
     std::unique_ptr<Impl> m_impl;

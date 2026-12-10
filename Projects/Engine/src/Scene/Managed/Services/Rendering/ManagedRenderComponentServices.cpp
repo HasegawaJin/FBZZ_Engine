@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-06
 #include "ManagedRenderComponentServices.hpp"
+#include "../ManagedServiceCall.hpp"
 #include "../ManagedServicesBridge.hpp"
 #include "../ManagedServiceSelectors.hpp"
 #include "../../Objects/ManagedObjectControls.hpp"
@@ -34,7 +35,9 @@
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
+#include <optional>
 namespace fbzz::scene::managed_detail {
 namespace {
 using Status = ManagedBridgeStatus;
@@ -336,6 +339,35 @@ bool ResolveSpriteAssignment(const std::string& textureReference, const std::str
     return true;
 }
 
+/// @brief InstancedMesh の個別インスタンスの追加・変更・削除。担当外の selector は nullopt。
+std::optional<Status> EditInstances(const RenderCall& call, InstancedMeshComponent& row)
+{
+    switch (static_cast<InstancedMeshSelector>(call.request.index)) {
+    case InstancedMeshSelector::SET_TRANSFORM:
+        if (!HasPacket(call, 9, 0, true) || call.integer <= 0 || call.integer > INT32_MAX) {
+            return Status::INVALID_ARGUMENT;
+        }
+        call.out.integer = row.SetTransform(static_cast<uint32_t>(call.integer), V3At(call, 0), V3At(call, 3), V3At(call, 6));
+        return Status::OK;
+    case InstancedMeshSelector::REMOVE:
+        if (!HasPacket(call, 0, 0, true) || call.integer <= 0 || call.integer > INT32_MAX) {
+            return Status::INVALID_ARGUMENT;
+        }
+        call.out.integer = row.Remove(static_cast<uint32_t>(call.integer));
+        return Status::OK;
+    case InstancedMeshSelector::RESET_OVERRIDES:
+        return Command(call, [&] { row.ResetOverrides(); });
+    case InstancedMeshSelector::ADD:
+        if (!HasPacket(call, 9, 0)) {
+            return Status::INVALID_ARGUMENT;
+        }
+        call.out.integer = row.Add(V3At(call, 0), V3At(call, 3), V3At(call, 6));
+        return Status::OK;
+    default:
+        return std::nullopt;
+    }
+}
+
 /// @brief InstancedMesh のサービス。Play 中だけの操作 (SET_TRANSFORM など) は契約の表の実行条件で制限される。
 Status RunInstancedMesh(const RenderCall& call)
 {
@@ -373,94 +405,84 @@ Status RunInstancedMesh(const RenderCall& call)
         }
         return Status::OK;
     }
-    case InstancedMeshSelector::SET_TRANSFORM:
-        if (!HasPacket(call, 9, 0, true) || call.integer <= 0 || call.integer > INT32_MAX) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.integer = row->SetTransform(static_cast<uint32_t>(call.integer), V3At(call, 0), V3At(call, 3), V3At(call, 6));
-        return Status::OK;
-    case InstancedMeshSelector::REMOVE:
-        if (!HasPacket(call, 0, 0, true) || call.integer <= 0 || call.integer > INT32_MAX) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.integer = row->Remove(static_cast<uint32_t>(call.integer));
-        return Status::OK;
-    case InstancedMeshSelector::RESET_OVERRIDES:
-        return Command(call, [&] { row->ResetOverrides(); });
-    case InstancedMeshSelector::ADD:
-        if (!HasPacket(call, 9, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.integer = row->Add(V3At(call, 0), V3At(call, 3), V3At(call, 6));
-        return Status::OK;
     default:
-        return Status::INVALID_ARGUMENT;
+        return EditInstances(call, *row).value_or(Status::INVALID_ARGUMENT);
     }
 }
 
-/// @brief LineRenderer のサービス。点列の一括転送 (BEGIN_POSITION_TRANSFER など) は ManagedRenderTransfers が扱う。
-Status RunLineRenderer(const RenderCall& call)
+/// @brief LineRenderer の有効状態・色・幅・座標系の読み書き。担当外の selector は nullopt。
+std::optional<Status> AccessLineStyle(const RenderCall& call, LineRendererComponent& row)
 {
-    // 対象に LineRendererComponent が付いていて削除予約中でないことと、selector の範囲を確かめる。
-    LineRendererComponent* row = nullptr;
-    const Status entered = Enter(call, ManagedNativeComponentKind::LINE_RENDERER, row);
-    if (entered != Status::OK) {
-        return entered;
-    }
     switch (static_cast<LineRendererSelector>(call.request.index)) {
-    // 有効状態・色・幅・座標系の読み書き。
     case LineRendererSelector::GET_ENABLED:
     case LineRendererSelector::SET_ENABLED:
-        return Bool(row->enabled, call);
+        return Bool(row.enabled, call);
     case LineRendererSelector::GET_START_COLOR:
     case LineRendererSelector::SET_START_COLOR:
-        return V4(row->startColor, call);
+        return V4(row.startColor, call);
     case LineRendererSelector::GET_END_COLOR:
     case LineRendererSelector::SET_END_COLOR:
-        return V4(row->endColor, call);
+        return V4(row.endColor, call);
     case LineRendererSelector::GET_START_WIDTH:
     case LineRendererSelector::SET_START_WIDTH:
-        return Float(row->startWidth, call, 0);
+        return Float(row.startWidth, call, 0);
     case LineRendererSelector::GET_END_WIDTH:
     case LineRendererSelector::SET_END_WIDTH:
-        return Float(row->endWidth, call, 0);
+        return Float(row.endWidth, call, 0);
     case LineRendererSelector::GET_SPACE:
     case LineRendererSelector::SET_SPACE:
-        return Enum(row->space, call, 0, 1);
-    // ループ・ビルボード・断面形状・ソート順の読み書き。
+        return Enum(row.space, call, 0, 1);
+    default:
+        return std::nullopt;
+    }
+}
+
+/// @brief LineRenderer のループ・ビルボード・断面形状・ソート順の読み書き。担当外の selector は nullopt。
+std::optional<Status> AccessLineShape(const RenderCall& call, LineRendererComponent& row)
+{
+    switch (static_cast<LineRendererSelector>(call.request.index)) {
     case LineRendererSelector::GET_LOOP:
     case LineRendererSelector::SET_LOOP:
-        return Bool(row->loop, call);
+        return Bool(row.loop, call);
     case LineRendererSelector::GET_BILLBOARD:
     case LineRendererSelector::SET_BILLBOARD:
-        return Bool(row->billboard, call);
+        return Bool(row.billboard, call);
     case LineRendererSelector::GET_SHAPE:
     case LineRendererSelector::SET_SHAPE:
-        return Enum(row->shape, call, 0, 1);
+        return Enum(row.shape, call, 0, 1);
     case LineRendererSelector::GET_RADIAL_SEGMENTS:
     case LineRendererSelector::SET_RADIAL_SEGMENTS:
-        return Int(row->radialSegments, call, 3, 32);
+        return Int(row.radialSegments, call, 3, 32);
     case LineRendererSelector::GET_SORTING_LAYER:
     case LineRendererSelector::SET_SORTING_LAYER:
-        return Int(row->sortingLayer, call);
+        return Int(row.sortingLayer, call);
     case LineRendererSelector::GET_ORDER_IN_LAYER:
     case LineRendererSelector::SET_ORDER_IN_LAYER:
-        return Int(row->orderInLayer, call);
+        return Int(row.orderInLayer, call);
+    default:
+        return std::nullopt;
+    }
+}
+
+/// @brief LineRenderer の点列・マテリアル・線分・色・幅の操作。
+Status RunLineOperations(const RenderCall& call, LineRendererComponent& row)
+{
+    switch (static_cast<LineRendererSelector>(call.request.index)) {
     // 点列の読み取り。
     case LineRendererSelector::GET_POSITION_COUNT:
-        return ReadInteger(call, static_cast<int64_t>(row->points.size()));
+        return ReadInteger(call, static_cast<int64_t>(row.points.size()));
     case LineRendererSelector::GET_POSITION: {
-        if (!HasPacket(call, 0, 0, true) || call.integer < 0 || static_cast<uint64_t>(call.integer) >= row->points.size()) {
+        if (!HasPacket(call, 0, 0, true) || call.integer < 0 || static_cast<uint64_t>(call.integer) >= row.points.size()) {
             return Status::INVALID_ARGUMENT;
         }
-        const auto& point = row->points[static_cast<size_t>(call.integer)];
+        const auto& point = row.points[static_cast<size_t>(call.integer)];
         call.out.values = {point.x, point.y, point.z};
         return Status::OK;
     }
     // マテリアルの読み書き。
     case LineRendererSelector::GET_SHARED_MATERIAL:
     case LineRendererSelector::TRY_SET_SHARED_MATERIAL:
-        return Material(row->materialPath, call);
+        return Material(row.materialPath, call);
     // 2 点の線分・色・幅をまとめて設定する。
     case LineRendererSelector::SET_LINE:
         if (!HasPacket(call, 6, 0, true) || (call.integer != 0 && call.integer != 1)) {
@@ -482,13 +504,13 @@ Status RunLineRenderer(const RenderCall& call)
         return Status::OK;
     // 点列をページ単位で読む。呼び出し側が持つ点数と一致するときだけ受け付ける。
     case LineRendererSelector::GET_POSITION_PAGE: {
-        if (!HasPacket(call, 0, 1, true) || !MatchesCountText(call, row->points.size())) {
+        if (!HasPacket(call, 0, 1, true) || !MatchesCountText(call, row.points.size())) {
             return Status::INVALID_ARGUMENT;
         }
         constexpr size_t POINTS_PER_PAGE = 42;
-        const size_t end = (std::min)(row->points.size(), static_cast<size_t>(call.integer) + POINTS_PER_PAGE);
+        const size_t end = (std::min)(row.points.size(), static_cast<size_t>(call.integer) + POINTS_PER_PAGE);
         for (size_t index = static_cast<size_t>(call.integer); index < end; ++index) {
-            const auto& point = row->points[index];
+            const auto& point = row.points[index];
             call.out.values.insert(call.out.values.end(), {point.x, point.y, point.z});
         }
         return Status::OK;
@@ -496,6 +518,54 @@ Status RunLineRenderer(const RenderCall& call)
     default:
         // 点列の一括転送 (BEGIN_POSITION_TRANSFER など) は ManagedRenderTransfers が処理し、ここへは届かない。
         return Status::INVALID_ARGUMENT;
+    }
+}
+
+/// @brief LineRenderer のサービス。点列の一括転送 (BEGIN_POSITION_TRANSFER など) は ManagedRenderTransfers が扱う。
+Status RunLineRenderer(const RenderCall& call)
+{
+    // 対象に LineRendererComponent が付いていて削除予約中でないことと、selector の範囲を確かめる。
+    LineRendererComponent* row = nullptr;
+    const Status entered = Enter(call, ManagedNativeComponentKind::LINE_RENDERER, row);
+    if (entered != Status::OK) {
+        return entered;
+    }
+    if (const auto status = AccessLineStyle(call, *row)) {
+        return *status;
+    }
+    if (const auto status = AccessLineShape(call, *row)) {
+        return *status;
+    }
+    return RunLineOperations(call, *row);
+}
+
+/// @brief SpriteRenderer の有効状態・色・大きさ・ピボット・描画方式・反転の読み書き。担当外の selector は nullopt。
+std::optional<Status> AccessSpriteStyle(const RenderCall& call, SpriteRendererComponent& row)
+{
+    switch (static_cast<SpriteRendererSelector>(call.request.index)) {
+    case SpriteRendererSelector::GET_ENABLED:
+    case SpriteRendererSelector::SET_ENABLED:
+        return Bool(row.enabled, call);
+    case SpriteRendererSelector::GET_COLOR:
+    case SpriteRendererSelector::SET_COLOR:
+        return V4(row.color, call);
+    case SpriteRendererSelector::GET_SIZE:
+    case SpriteRendererSelector::SET_SIZE:
+        return V2(row.size, call, 0);
+    case SpriteRendererSelector::GET_PIVOT:
+    case SpriteRendererSelector::SET_PIVOT:
+        return V2(row.pivot, call);
+    case SpriteRendererSelector::GET_DRAW_MODE:
+    case SpriteRendererSelector::SET_DRAW_MODE:
+        return Enum(row.drawMode, call, 0, 2);
+    case SpriteRendererSelector::GET_FLIP_X:
+    case SpriteRendererSelector::SET_FLIP_X:
+        return Bool(row.flipX, call);
+    case SpriteRendererSelector::GET_FLIP_Y:
+    case SpriteRendererSelector::SET_FLIP_Y:
+        return Bool(row.flipY, call);
+    default:
+        return std::nullopt;
     }
 }
 
@@ -507,28 +577,10 @@ Status RunSpriteRenderer(const RenderCall& call)
     if (entered != Status::OK) {
         return entered;
     }
+    if (const auto status = AccessSpriteStyle(call, *row)) {
+        return *status;
+    }
     switch (static_cast<SpriteRendererSelector>(call.request.index)) {
-    case SpriteRendererSelector::GET_ENABLED:
-    case SpriteRendererSelector::SET_ENABLED:
-        return Bool(row->enabled, call);
-    case SpriteRendererSelector::GET_COLOR:
-    case SpriteRendererSelector::SET_COLOR:
-        return V4(row->color, call);
-    case SpriteRendererSelector::GET_SIZE:
-    case SpriteRendererSelector::SET_SIZE:
-        return V2(row->size, call, 0);
-    case SpriteRendererSelector::GET_PIVOT:
-    case SpriteRendererSelector::SET_PIVOT:
-        return V2(row->pivot, call);
-    case SpriteRendererSelector::GET_DRAW_MODE:
-    case SpriteRendererSelector::SET_DRAW_MODE:
-        return Enum(row->drawMode, call, 0, 2);
-    case SpriteRendererSelector::GET_FLIP_X:
-    case SpriteRendererSelector::SET_FLIP_X:
-        return Bool(row->flipX, call);
-    case SpriteRendererSelector::GET_FLIP_Y:
-    case SpriteRendererSelector::SET_FLIP_Y:
-        return Bool(row->flipY, call);
     case SpriteRendererSelector::GET_RECEIVE_LIGHTING:
     case SpriteRendererSelector::SET_RECEIVE_LIGHTING:
         return Bool(row->receiveLighting, call);
@@ -648,6 +700,30 @@ bool RunTrailCommon(const RenderCall& call, Row& row, Proxy& proxy, Status& stat
     }
 }
 
+/// @brief TrailRenderer の幅の補間・整列・UV・分割数・途切れ距離の読み書き。担当外の selector は nullopt。
+std::optional<Status> AccessTrailStyle(const RenderCall& call, TrailComponent& row)
+{
+    switch (static_cast<TrailRendererSelector>(call.request.index)) {
+    case TrailRendererSelector::GET_WIDTH_EASING:
+    case TrailRendererSelector::SET_WIDTH_EASING:
+        return Enum(row.widthEasing, call, 0, 3);
+    case TrailRendererSelector::GET_ALIGNMENT:
+    case TrailRendererSelector::SET_ALIGNMENT:
+        return Enum(row.alignment, call, 0, 1);
+    case TrailRendererSelector::GET_UV_MODE:
+    case TrailRendererSelector::SET_UV_MODE:
+        return Enum(row.uvMode, call, 0, 1);
+    case TrailRendererSelector::GET_SMOOTH_SUBDIVISIONS:
+    case TrailRendererSelector::SET_SMOOTH_SUBDIVISIONS:
+        return Int(row.smoothSubdivisions, call, 0, 8);
+    case TrailRendererSelector::GET_BREAK_DISTANCE:
+    case TrailRendererSelector::SET_BREAK_DISTANCE:
+        return Float(row.breakDistance, call, 0);
+    default:
+        return std::nullopt;
+    }
+}
+
 /// @brief TrailRenderer のサービス。書き込みは契約の表の実行条件により Play 中だけ。
 Status RunTrailRenderer(const RenderCall& call)
 {
@@ -661,6 +737,9 @@ Status RunTrailRenderer(const RenderCall& call)
     Status common = Status::OK;
     if (RunTrailCommon<TrailRendererSelector>(call, *row, proxy, common)) {
         return common;
+    }
+    if (const auto status = AccessTrailStyle(call, *row)) {
+        return *status;
     }
     switch (static_cast<TrailRendererSelector>(call.request.index)) {
     case TrailRendererSelector::GET_POINT_COUNT:
@@ -680,19 +759,6 @@ Status RunTrailRenderer(const RenderCall& call)
         return ReadValues(call, {row->widthStart, row->widthEnd});
     case TrailRendererSelector::SET_WIDTHS:
         return WriteNonNegative(call, 2, [&] { proxy.SetWidth(call.values[0], call.values[1]); });
-    // 補間・整列・UV・分割数の列挙値と整数値。
-    case TrailRendererSelector::GET_WIDTH_EASING:
-    case TrailRendererSelector::SET_WIDTH_EASING:
-        return Enum(row->widthEasing, call, 0, 3);
-    case TrailRendererSelector::GET_ALIGNMENT:
-    case TrailRendererSelector::SET_ALIGNMENT:
-        return Enum(row->alignment, call, 0, 1);
-    case TrailRendererSelector::GET_UV_MODE:
-    case TrailRendererSelector::SET_UV_MODE:
-        return Enum(row->uvMode, call, 0, 1);
-    case TrailRendererSelector::GET_SMOOTH_SUBDIVISIONS:
-    case TrailRendererSelector::SET_SMOOTH_SUBDIVISIONS:
-        return Int(row->smoothSubdivisions, call, 0, 8);
     // ボーンへの取り付け。
     case TrailRendererSelector::GET_ATTACH_BONE:
         if (!HasPacket(call, 0, 0)) {
@@ -707,10 +773,7 @@ Status RunTrailRenderer(const RenderCall& call)
         }
         proxy.SetAttachBone(call.text[0], V3At(call, 0));
         return Status::OK;
-    // 途切れ距離・UV。
-    case TrailRendererSelector::GET_BREAK_DISTANCE:
-    case TrailRendererSelector::SET_BREAK_DISTANCE:
-        return Float(row->breakDistance, call, 0);
+    // UV のスクロール速度とタイリング。
     case TrailRendererSelector::GET_UV:
         return ReadValues(call, {row->uvScrollSpeed, row->uvTiling});
     case TrailRendererSelector::SET_UV:
@@ -949,50 +1012,46 @@ Status RunMeshRenderer(const RenderCall& call)
     return status;
 }
 
+/// op から、その op の描画 Component サービスを実行する関数への表。
+using RenderHandler = Status (*)(const RenderCall&);
+struct RenderRoute {
+    ManagedBridgeOp op;      ///< 要求の op。
+    RenderHandler handler;   ///< Component を引いてから selector ごとの処理を行う関数。
+};
+constexpr RenderRoute RENDER_ROUTES[] = {
+    {ManagedBridgeOp::SERVICE_INSTANCES, &RunInstancedMesh},
+    {ManagedBridgeOp::SERVICE_LINE, &RunLineRenderer},
+    {ManagedBridgeOp::SERVICE_SPRITE, &RunSpriteRenderer},
+    {ManagedBridgeOp::SERVICE_SORTING_GROUP, &RunSortingGroup},
+    {ManagedBridgeOp::SERVICE_TRAIL, &RunTrailRenderer},
+    {ManagedBridgeOp::SERVICE_MESH_TRAIL, &RunMeshTrail},
+    {ManagedBridgeOp::SERVICE_MESH, &RunMeshRenderer},
+    {ManagedBridgeOp::SERVICE_SKINNED_MESH, &RunSkinnedMeshRenderer},
+};
+
 } // namespace
 
-ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameObject& target, GameObject* related,
-    const ManagedBridgeRequest& request, int64_t integer, std::span<const float> values,
-    std::span<const std::string> text, ManagedServiceResult& result)
+ManagedBridgeStatus RunRenderComponentServices(const ManagedServiceCall& serviceCall, ManagedServiceResult& result)
 {
-    if (!target.IsValid() || target.GetScene() != &scene) {
+    const ManagedBridgeRequest& request = serviceCall.request;
+    if (!serviceCall.target.IsValid() || serviceCall.target.GetScene() != &serviceCall.scene) {
         return Status::NOT_FOUND;
     }
-    if (related || request.flags > 1 || !std::all_of(values.begin(), values.end(), [](float value) { return std::isfinite(value); })
-        || std::any_of(text.begin(), text.end(), [](const auto& value) { return value.find('\0') != std::string::npos; })) {
+    const auto hasNul = [](const auto& value) { return value.find('\0') != std::string::npos; };
+    if (serviceCall.related || request.flags > 1
+        || !std::all_of(serviceCall.values.begin(), serviceCall.values.end(), [](float value) { return std::isfinite(value); })
+        || std::any_of(serviceCall.text.begin(), serviceCall.text.end(), hasNul)) {
         return Status::INVALID_ARGUMENT;
     }
     ManagedServiceResult out;
-    const RenderCall call{view, target, request, request.flags == 1, integer, values, text, out};
-    Status status = Status::UNSUPPORTED;
-    switch (request.op) {
-    case ManagedBridgeOp::SERVICE_INSTANCES:
-        status = RunInstancedMesh(call);
-        break;
-    case ManagedBridgeOp::SERVICE_LINE:
-        status = RunLineRenderer(call);
-        break;
-    case ManagedBridgeOp::SERVICE_SPRITE:
-        status = RunSpriteRenderer(call);
-        break;
-    case ManagedBridgeOp::SERVICE_SORTING_GROUP:
-        status = RunSortingGroup(call);
-        break;
-    case ManagedBridgeOp::SERVICE_TRAIL:
-        status = RunTrailRenderer(call);
-        break;
-    case ManagedBridgeOp::SERVICE_MESH_TRAIL:
-        status = RunMeshTrail(call);
-        break;
-    case ManagedBridgeOp::SERVICE_MESH:
-        status = RunMeshRenderer(call);
-        break;
-    case ManagedBridgeOp::SERVICE_SKINNED_MESH:
-        status = RunSkinnedMeshRenderer(call);
-        break;
-    default:
+    const RenderCall call{serviceCall.view, serviceCall.target, request, request.flags == 1, serviceCall.integer,
+        serviceCall.values, serviceCall.text, out};
+    const auto route = std::find_if(std::begin(RENDER_ROUTES), std::end(RENDER_ROUTES),
+        [&](const RenderRoute& entry) { return entry.op == request.op; });
+    if (route == std::end(RENDER_ROUTES)) {
         return Status::UNSUPPORTED;
     }
+    const Status status = route->handler(call);
     if (status != Status::OK) {
         return status;
     }

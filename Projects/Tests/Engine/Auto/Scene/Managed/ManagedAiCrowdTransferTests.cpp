@@ -78,7 +78,7 @@ TEST_F(ManagedAiCrowdTransferTest, PacketOutputMatchesDirectKernelExactly) {
     std::vector<ai::CrowdAgent> expected(agents.size());
     ai::CrowdWorkspace workspace;
     ai::CrowdStats stats;
-    ASSERT_TRUE(ai::StepCrowd(settings, profiles, agents, threats, obstacles, expected, stats, workspace));
+    ASSERT_TRUE(ai::StepCrowd({settings, profiles, agents, threats, obstacles}, expected, stats, workspace));
     ASSERT_EQ(transfer.Run(request, reply), scene::ManagedBridgeStatus::OK);
     EXPECT_EQ(reply.index, 1000U);
     EXPECT_EQ(reply.outputBytes, output.size());

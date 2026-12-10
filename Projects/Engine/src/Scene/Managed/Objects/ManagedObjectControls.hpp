@@ -13,6 +13,14 @@ namespace fbzz::scene {
 class Scene;
 class GameObject;
 namespace managed_detail {
+/// 階層検索の条件。空の name・tag・part は条件なし、includeInactive が false なら無効なオブジェクトを除く。
+struct ManagedObjectFilter {
+    std::string_view name;
+    std::string_view tag;
+    std::string_view part;
+    bool includeInactive = false;
+};
+
 class ManagedObjectControls final {
 public:
     /// @note Runtime が live callback・Scene 寿命を検証する。read の text は未使用なら空にする。
@@ -27,8 +35,8 @@ public:
     FBZZ_ENGINE_API static void FlushScriptRemovals(Scene& scene);
     /// @note scope は 0=Scene、1=直下、2=子孫、3=Prefab source 部位（root 自身を含む）。順序は Hierarchy 深さ優先。
     /// @return 循環・無効リンクを全件検証し、失敗時の results は未変更。
-    FBZZ_ENGINE_API static ManagedBridgeStatus Query(Scene& scene, GameObject* root, uint32_t scope, std::string_view name,
-        std::string_view tag, std::string_view part, bool includeInactive, std::vector<GameObject*>& results);
+    FBZZ_ENGINE_API static ManagedBridgeStatus Query(Scene& scene, GameObject* root, uint32_t scope, const ManagedObjectFilter& filter,
+        std::vector<GameObject*>& results);
 };
 } // namespace managed_detail
 } // namespace fbzz::scene

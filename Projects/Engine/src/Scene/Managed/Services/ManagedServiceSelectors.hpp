@@ -80,17 +80,22 @@ FBZZ_ENGINE_API bool IsManagedSelectorScopeAllowed(ManagedSelectorScope scope, b
 FBZZ_ENGINE_API ManagedBridgeStatus CheckManagedSelector(const ManagedBridgeRequest& request, bool read, bool fixedUpdate);
 
 
+/// @brief コンポーネント系サービスの入口検査に渡す、対象の Component と呼び出しの状況。
+struct ManagedComponentEntry {
+    uint32_t kind;       ///< 対象の Component の種類 (ManagedNativeComponentKind の値)。
+    bool hasComponent;   ///< 対象に Component が付いているなら true。
+    bool badArguments;   ///< 引数の形が契約に合わないなら true。
+    bool read;           ///< 要求の flags が読み取りを示すなら true。
+    bool fixedUpdate;    ///< 固定更新の中の呼び出しなら true。
+};
+
 /// @brief コンポーネント系サービスの入口を検査する。対象の Component の有無と削除予約、引数の形、selector の属性の順に調べる。
 /// @param[in] target 対象のオブジェクト。
-/// @param[in] kind 対象の Component の種類 (ManagedNativeComponentKind の値)。
-/// @param[in] hasComponent 対象に Component が付いているなら true。
-/// @param[in] badArguments 引数の形が契約に合わないなら true。
 /// @param[in] request 検査する要求。
-/// @param[in] read 要求の flags が読み取りを示すなら true。
-/// @param[in] fixedUpdate 固定更新の中の呼び出しなら true。
+/// @param[in] entry 対象の Component の有無・引数の形・読み取りか・固定更新かの状況。
 /// @return Component が無いか削除予約中なら NOT_FOUND、引数の形が悪ければ INVALID_ARGUMENT、そのほかは CheckManagedSelector の結果。
-FBZZ_ENGINE_API ManagedBridgeStatus EnterManagedComponentService(const GameObject& target, uint32_t kind, bool hasComponent,
-    bool badArguments, const ManagedBridgeRequest& request, bool read, bool fixedUpdate);
+FBZZ_ENGINE_API ManagedBridgeStatus EnterManagedComponentService(const GameObject& target, const ManagedBridgeRequest& request,
+    const ManagedComponentEntry& entry);
 
 }
 }

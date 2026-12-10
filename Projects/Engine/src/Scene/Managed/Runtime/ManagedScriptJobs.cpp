@@ -179,7 +179,7 @@ ManagedBridgeStatus SubscribeManagedEvent(ManagedScriptAdapter& owner, uint64_t 
         }
         const Job snapshot = found->second;
         const auto& payload = *static_cast<const ManagedEventPayload*>(value);
-        ManagedScriptRuntime::Instance().InvokeOwned(*snapshot.owner, ManagedCallback::EVENT, token, payload.json, 0, false);
+        ManagedScriptRuntime::Instance().InvokeOwned(*snapshot.owner, {ManagedCallback::EVENT, token, payload.json});
     });
     if (!job.subscription.IsValid()) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -257,7 +257,7 @@ void TickManagedJobs(Scene& scene, float scaledDelta, float unscaledDelta)
         if (completed) {
             Jobs().erase(found);
         }
-        ManagedScriptRuntime::Instance().InvokeOwned(*snapshot.owner, ManagedCallback::JOB, token, {}, value, completed);
+        ManagedScriptRuntime::Instance().InvokeOwned(*snapshot.owner, {ManagedCallback::JOB, token, {}, value, completed});
     }
 }
 }

@@ -78,12 +78,302 @@ bool ReflectPrimitiveList(ManagedValueKind kind, IReflector& reflector, const ch
         return false;
     }
 }
+
+/// @brief 1 つの managed フィールドを Reflector へ流すときの文脈。
+struct FieldReflection {
+    ManagedScriptRuntime& runtime; ///< 識別子の問い合わせと参照の解決に使うランタイム。
+    ManagedScriptAdapter& adapter; ///< 参照を解決する所有者のアダプター。
+    IReflector& reflector; ///< 値を流す先。
+    const ManagedFieldDescriptor& field; ///< 反射するフィールドの定義。
+    const ManagedBridgeRequest& request; ///< READ_FIELD の要求。識別子の問い合わせの元にする。
+    ManagedBridgeReply& value; ///< Host が返した現在値。編集結果を書き戻す。
+    std::string& text; ///< 文字列表現の値。編集結果を書き戻す。
+    bool changed = false; ///< Reflector で値が変わったか。
+};
+
+/// @brief 範囲の下限を、int の範囲へ収めて切り上げる。
+int CeilToIntRange(float bound)
+{
+    return static_cast<int>(std::ceil(std::clamp(static_cast<double>(bound),
+        static_cast<double>(std::numeric_limits<int>::min()), static_cast<double>(std::numeric_limits<int>::max()))));
+}
+
+/// @brief 範囲の上限を、int の範囲へ収めて切り捨てる。
+int FloorToIntRange(float bound)
+{
+    return static_cast<int>(std::floor(std::clamp(static_cast<double>(bound),
+        static_cast<double>(std::numeric_limits<int>::min()), static_cast<double>(std::numeric_limits<int>::max()))));
+}
+
+/// @brief 反射の処理が返す失敗理由の一覧。nullptr は成功。
+namespace reflect_error {
+constexpr const char* STRUCTURED_INVALID = "Structured reference payload is invalid.";
+constexpr const char* STRUCTURED_IDENTITIES = "Structured reference identities could not be read.";
+constexpr const char* STRUCTURED_REFERENCES = "Structured references could not be preserved.";
+constexpr const char* ARRAY_INVALID = "Array payload is invalid.";
+constexpr const char* ARRAY_IDENTITIES = "Array reference identities could not be read.";
+constexpr const char* UNSUPPORTED = "Setting codec is unsupported.";
+}
+
+/// @brief float を Reflector で編集する (範囲指定があればスライダー)。
+const char* ReflectFloatField(FieldReflection& f)
+{
+    float edited = f.value.x;
+    if (f.field.flags & kManagedFieldRange) {
+        f.reflector.FloatRange(f.field.name.c_str(), edited, f.field.minimum, f.field.maximum);
+    } else {
+        f.reflector.Field(f.field.name.c_str(), edited);
+    }
+    f.changed = edited != f.value.x;
+    f.value.x = edited;
+    return nullptr;
+}
+
+/// @brief int を Reflector で編集する (範囲指定があれば int の範囲へ収めたスライダー)。
+const char* ReflectIntField(FieldReflection& f)
+{
+    int edited = static_cast<int>(f.value.integer);
+    if (f.field.flags & kManagedFieldRange) {
+        f.reflector.IntRange(f.field.name.c_str(), edited, CeilToIntRange(f.field.minimum), FloorToIntRange(f.field.maximum));
+    } else {
+        f.reflector.Field(f.field.name.c_str(), edited);
+    }
+    f.changed = edited != f.value.integer;
+    f.value.integer = edited;
+    return nullptr;
+}
+
+/// @brief bool を Reflector で編集する。
+const char* ReflectBoolField(FieldReflection& f)
+{
+    bool edited = f.value.integer != 0;
+    f.reflector.Field(f.field.name.c_str(), edited);
+    f.changed = edited != (f.value.integer != 0);
+    f.value.integer = edited ? 1 : 0;
+    return nullptr;
+}
+
+/// @brief 文字列を Reflector で編集する。
+const char* ReflectStringField(FieldReflection& f)
+{
+    const std::string previous = f.text;
+    f.reflector.Field(f.field.name.c_str(), f.text);
+    f.changed = f.text != previous;
+    return nullptr;
+}
+
+/// @brief Vector3 を Reflector で編集する。
+const char* ReflectVector3Field(FieldReflection& f)
+{
+    math::Vector3 edited{f.value.x, f.value.y, f.value.z};
+    f.reflector.Field(f.field.name.c_str(), edited);
+    f.changed = edited.x != f.value.x || edited.y != f.value.y || edited.z != f.value.z;
+    f.value.x = edited.x;
+    f.value.y = edited.y;
+    f.value.z = edited.z;
+    return nullptr;
+}
+
+/// @brief Quaternion を Reflector で編集する。
+const char* ReflectQuaternionField(FieldReflection& f)
+{
+    math::Quaternion edited{f.value.x, f.value.y, f.value.z, f.value.w};
+    f.reflector.Field(f.field.name.c_str(), edited);
+    f.changed = edited.x != f.value.x || edited.y != f.value.y || edited.z != f.value.z || edited.w != f.value.w;
+    f.value.x = edited.x;
+    f.value.y = edited.y;
+    f.value.z = edited.z;
+    f.value.w = edited.w;
+    return nullptr;
+}
+
+/// @brief フィールドに含まれるオブジェクト参照の実行時 ID の一覧を、Managed 側へ問い合わせる。
+/// @param[in] f 反射の文脈。
+/// @param[in] maximumElements 受け付ける要素数の上限。
+/// @param[out] objectIds 取得した実行時 ID。
+/// @return 取得して復号できたら true。
+bool QueryObjectIds(const FieldReflection& f, uint32_t maximumElements, std::vector<uint64_t>& objectIds)
+{
+    ManagedBridgeRequest identitiesRequest = f.request;
+    identitiesRequest.flags = 1;
+    ManagedBridgeReply identitiesReply;
+    std::string identities;
+    return f.runtime.Dispatch(identitiesRequest, identitiesReply, &identities)
+        && managed_detail::DecodeArray(identities, objectIds, maximumElements);
+}
+
+/// @brief 構造体を JSON として扱う。含まれるオブジェクト参照の識別子を Managed 側へ問い合わせ、Reflector で編集してから参照を解決する。
+const char* ReflectStructuredField(FieldReflection& f)
+{
+    managed_detail::StructuredValue edited{f.text};
+    if (!edited.Valid()) {
+        return reflect_error::STRUCTURED_INVALID;
+    }
+    // 構造体に含まれるオブジェクト参照の識別子を、マネージド側へ問い合わせる。
+    std::vector<uint64_t> objectIds;
+    if (!QueryObjectIds(f, managed_detail::kMaximumStructuredElements, objectIds) || objectIds.size() != edited.objectReferences.size()) {
+        return reflect_error::STRUCTURED_IDENTITIES;
+    }
+    // 識別子を解決して、編集中の構造体へ結び付ける。
+    for (size_t index = 0; index < objectIds.size(); ++index) {
+        f.runtime.ResolveObjectId(f.adapter, objectIds[index], edited.objectReferences[index]);
+    }
+    f.reflector.ObjectField(f.field.name.c_str(), edited);
+    if (!edited.ApplyReferences()) {
+        return reflect_error::STRUCTURED_REFERENCES;
+    }
+    f.changed = edited.json != f.text || f.reflector.ResolveObjectReferences();
+    f.text = std::move(edited.json);
+    return nullptr;
+}
+
+/// @brief アセット参照を、パスの文字列として反射する。
+const char* ReflectAssetReferenceField(FieldReflection& f)
+{
+    DataAssetRef reference{f.text};
+    f.reflector.Field(f.field.name.c_str(), reference);
+    f.changed = reference.path != f.text;
+    f.text = std::move(reference.path);
+    return nullptr;
+}
+
+/// @brief GameObject 参照を、識別子を解決して GUID として反射する。必須なら、未設定を報告する。
+const char* ReflectGameObjectField(FieldReflection& f)
+{
+    ScriptObjectReference reference{f.text, EntityID::INVALID};
+    f.runtime.ResolveObjectId(f.adapter, std::bit_cast<uint64_t>(f.value.integer), reference);
+    const std::string before = reference.guid;
+    f.reflector.ObjectReferenceField(f.field.name.c_str(), reference);
+    f.changed = before != reference.guid || f.reflector.ResolveObjectReferences();
+    f.text = std::move(reference.guid);
+    f.value.flags = f.text.empty() ? kManagedNullValue : 0;
+    if (f.field.flags & kManagedFieldRequired) {
+        f.reflector.RequireReference(f.field.name.c_str(), EntityRef{reference.id}, "");
+    }
+    return nullptr;
+}
+
+/// @brief 配列を、要素の種類に合わせて反射する。
+const char* ReflectArrayField(FieldReflection& f)
+{
+    if (!ReflectPrimitiveList(f.field.kind, f.reflector, f.field.name.c_str(), f.text, f.changed)) {
+        return reflect_error::ARRAY_INVALID;
+    }
+    return nullptr;
+}
+
+/// @brief オブジェクト参照の配列も同様に、識別子を問い合わせてから Reflector で編集し、参照を解決する。
+const char* ReflectGameObjectArrayField(FieldReflection& f)
+{
+    std::vector<ScriptObjectReference> values;
+    if (!managed_detail::DecodeArray(f.text, values)) {
+        return reflect_error::ARRAY_INVALID;
+    }
+    std::vector<uint64_t> objectIds;
+    if (!QueryObjectIds(f, managed_detail::kMaximumArrayElements, objectIds) || objectIds.size() != values.size()) {
+        return reflect_error::ARRAY_IDENTITIES;
+    }
+    for (size_t index = 0; index < values.size(); ++index) {
+        f.runtime.ResolveObjectId(f.adapter, objectIds[index], values[index]);
+    }
+    f.reflector.ObjectReferenceListField(f.field.name.c_str(), values);
+    const std::string edited = managed_detail::EncodeArray(values);
+    f.changed = edited != f.text || f.reflector.ResolveObjectReferences();
+    f.text = edited;
+    if (f.field.flags & kManagedFieldRequired) {
+        if (values.empty()) {
+            f.reflector.RequireReference(f.field.name.c_str(), EntityRef{}, "");
+        }
+        for (const auto& reference : values) {
+            f.reflector.RequireReference(f.field.name.c_str(), EntityRef{reference.id}, "");
+        }
+    }
+    return nullptr;
+}
+
+/// @brief 値の種類ごとに Reflector へ渡して編集し、変わったかを f.changed へ記録する。
+/// @param[in,out] f 反射の文脈。
+/// @return 失敗の理由。成功なら nullptr。
+const char* ReflectFieldValue(FieldReflection& f)
+{
+    switch (f.field.kind) {
+    case ManagedValueKind::FLOAT:
+        return ReflectFloatField(f);
+    case ManagedValueKind::INT:
+        return ReflectIntField(f);
+    case ManagedValueKind::BOOL:
+        return ReflectBoolField(f);
+    case ManagedValueKind::STRING:
+        return ReflectStringField(f);
+    case ManagedValueKind::VECTOR3:
+        return ReflectVector3Field(f);
+    case ManagedValueKind::QUATERNION:
+        return ReflectQuaternionField(f);
+    case ManagedValueKind::STRUCTURED:
+        return ReflectStructuredField(f);
+    case ManagedValueKind::ASSET_REFERENCE:
+        return ReflectAssetReferenceField(f);
+    case ManagedValueKind::GAME_OBJECT:
+        return ReflectGameObjectField(f);
+    case ManagedValueKind::FLOAT_ARRAY:
+    case ManagedValueKind::INT_ARRAY:
+    case ManagedValueKind::BOOL_ARRAY:
+    case ManagedValueKind::STRING_ARRAY:
+    case ManagedValueKind::VECTOR3_ARRAY:
+        return ReflectArrayField(f);
+    case ManagedValueKind::GAME_OBJECT_ARRAY:
+        return ReflectGameObjectArrayField(f);
+    default:
+        return reflect_error::UNSUPPORTED;
+    }
+}
+
+/// @brief Reflector へフィールドの表示条件 (可視・読み取り専用・範囲) を伝える。
+/// @param[in,out] reflector 伝える先。
+/// @param[in] field フィールドの定義。
+/// @param[in] readOnly 読み取り専用にするか。
+void BeginReflectedField(IReflector& reflector, const ManagedFieldDescriptor& field, bool readOnly)
+{
+    reflector.BeginField(field.name.c_str(), field.label.c_str());
+    reflector.SetFieldVisible(!(field.flags & kManagedFieldHidden));
+    reflector.SetFieldReadOnly(readOnly);
+    reflector.SetPreviousFieldKeys(field.previousKeys);
+    if (field.flags & kManagedFieldRange) {
+        reflector.SetFieldMin(field.minimum);
+        reflector.SetFieldMax(field.maximum);
+    }
+}
+
+/// @brief 編集した値を Managed 側へ書き戻す。
+/// @param[in,out] f 反射の文脈。
+void WriteReflectedField(FieldReflection& f)
+{
+    ManagedBridgeRequest request = f.request;
+    request.op = ManagedBridgeOp::WRITE_FIELD;
+    request.index = static_cast<uint32_t>(f.field.kind);
+    request.integer = f.value.integer;
+    request.x = f.value.x;
+    request.y = f.value.y;
+    request.z = f.value.z;
+    request.w = f.value.w;
+    request.flags = f.value.flags & kManagedNullValue;
+    std::string input = f.field.name;
+    const ManagedValueKind kind = f.field.kind;
+    if (kind == ManagedValueKind::STRING || kind == ManagedValueKind::GAME_OBJECT || kind == ManagedValueKind::STRUCTURED
+        || kind == ManagedValueKind::ASSET_REFERENCE || managed_detail::IsArray(kind)) {
+        input.push_back('\0');
+        input.append(f.text);
+    }
+    request.input = input.data();
+    request.inputBytes = static_cast<uint32_t>(input.size());
+    ManagedBridgeReply reply;
+    f.runtime.DispatchPrepared(f.adapter, request, reply);
+}
 } // namespace
 
-ManagedScriptAdapter::ManagedScriptAdapter(ManagedScriptRuntime& runtime, std::string typeName,
-                                         uint64_t generation, uint64_t instanceId, uint64_t ownerId, bool executeAlways, std::string savedScriptId)
-    : m_runtime(runtime), m_typeName(std::move(typeName)), m_savedScriptId(std::move(savedScriptId)), m_generation(generation),
-      m_instanceId(instanceId), m_ownerId(ownerId), m_executeAlways(executeAlways)
+ManagedScriptAdapter::ManagedScriptAdapter(ManagedScriptRuntime& runtime, ManagedScriptIdentity identity)
+    : m_runtime(runtime), m_typeName(std::move(identity.typeName)), m_savedScriptId(std::move(identity.savedScriptId)), m_generation(identity.generation),
+      m_instanceId(identity.instanceId), m_ownerId(identity.ownerId), m_executeAlways(identity.executeAlways)
 {
     m_referenceBirth = InspectionId();
 }
@@ -597,218 +887,18 @@ bool ManagedScriptAdapter::ReflectFields(IReflector& reflector, bool write, std:
             }
             continue;
         }
-        // Reflector へフィールドの表示条件 (可視・読み取り専用・範囲) を伝える。
-        reflector.BeginField(field.name.c_str(), field.label.c_str());
-        reflector.SetFieldVisible(!(field.flags & kManagedFieldHidden));
-        reflector.SetFieldReadOnly(!write || !setting);
-        reflector.SetPreviousFieldKeys(field.previousKeys);
-        if (field.flags & kManagedFieldRange) {
-            reflector.SetFieldMin(field.minimum);
-            reflector.SetFieldMax(field.maximum);
-        }
-        // 値の種類ごとに Reflector へ渡して編集し、変わったかを記録する。参照を持つ種類は、実行時 ID から参照を解決してから渡す。
-        bool changed = false;
-        switch (field.kind) {
-        case ManagedValueKind::FLOAT: {
-            float edited = value.x;
-            if (field.flags & kManagedFieldRange) {
-                reflector.FloatRange(field.name.c_str(), edited, field.minimum, field.maximum);
-            }
-            else {
-                reflector.Field(field.name.c_str(), edited);
-            }
-            changed = edited != value.x;
-            value.x = edited;
-            break;
-        }
-        case ManagedValueKind::INT: {
-            int edited = static_cast<int>(value.integer);
-            if (field.flags & kManagedFieldRange) {
-                reflector.IntRange(field.name.c_str(), edited,
-                    static_cast<int>(std::ceil(std::clamp(static_cast<double>(field.minimum),
-                        static_cast<double>(std::numeric_limits<int>::min()), static_cast<double>(std::numeric_limits<int>::max())))),
-                    static_cast<int>(std::floor(std::clamp(static_cast<double>(field.maximum),
-                        static_cast<double>(std::numeric_limits<int>::min()), static_cast<double>(std::numeric_limits<int>::max())))));
-            }
-            else {
-                reflector.Field(field.name.c_str(), edited);
-            }
-            changed = edited != value.integer;
-            value.integer = edited;
-            break;
-        }
-        case ManagedValueKind::BOOL: {
-            bool edited = value.integer != 0;
-            reflector.Field(field.name.c_str(), edited);
-            changed = edited != (value.integer != 0);
-            value.integer = edited ? 1 : 0;
-            break;
-        }
-        case ManagedValueKind::STRING: {
-            const std::string previous = text;
-            reflector.Field(field.name.c_str(), text);
-            changed = text != previous;
-            break;
-        }
-        case ManagedValueKind::VECTOR3: {
-            math::Vector3 edited{value.x, value.y, value.z};
-            reflector.Field(field.name.c_str(), edited);
-            changed = edited.x != value.x || edited.y != value.y || edited.z != value.z;
-            value.x = edited.x;
-            value.y = edited.y;
-            value.z = edited.z;
-            break;
-        }
-        case ManagedValueKind::QUATERNION: {
-            math::Quaternion edited{value.x, value.y, value.z, value.w};
-            reflector.Field(field.name.c_str(), edited);
-            changed = edited.x != value.x || edited.y != value.y || edited.z != value.z || edited.w != value.w;
-            value.x = edited.x;
-            value.y = edited.y;
-            value.z = edited.z;
-            value.w = edited.w;
-            break;
-        }
-        case ManagedValueKind::STRUCTURED: {
-            // 構造体は JSON として扱う。含まれるオブジェクト参照の識別子を Managed 側へ問い合わせ、Reflector で編集してから参照を解決する。
-            managed_detail::StructuredValue edited{text};
-            if (!edited.Valid()) {
-                if (diagnostic && setting) {
-                    return fail(field.name.c_str(), "Structured reference payload is invalid.");
-                }
-                continue;
-            }
-            // 構造体に含まれるオブジェクト参照の識別子を、マネージド側へ問い合わせる。
-            request.flags = 1;
-            ManagedBridgeReply identitiesReply;
-            std::string identities;
-            std::vector<uint64_t> objectIds;
-            if (!m_runtime.Dispatch(request, identitiesReply, &identities)
-                || !managed_detail::DecodeArray(identities, objectIds, managed_detail::kMaximumStructuredElements)
-                || objectIds.size() != edited.objectReferences.size()) {
-                if (diagnostic && setting) {
-                    return fail(field.name.c_str(), "Structured reference identities could not be read.");
-                }
-                continue;
-            }
-            // 識別子を解決して、編集中の構造体へ結び付ける。
-            for (size_t index = 0; index < objectIds.size(); ++index) {
-                m_runtime.ResolveObjectId(*this, objectIds[index], edited.objectReferences[index]);
-            }
-            request.flags = 0;
-            reflector.ObjectField(field.name.c_str(), edited);
-            if (!edited.ApplyReferences()) {
-                if (diagnostic && setting) {
-                    return fail(field.name.c_str(), "Structured references could not be preserved.");
-                }
-                continue;
-            }
-            changed = edited.json != text || reflector.ResolveObjectReferences();
-            text = std::move(edited.json);
-            break;
-        }
-        // アセット参照は、パスの文字列として反射する。
-        case ManagedValueKind::ASSET_REFERENCE: {
-            DataAssetRef reference{text};
-            reflector.Field(field.name.c_str(), reference);
-            changed = reference.path != text;
-            text = std::move(reference.path);
-            break;
-        }
-        // GameObject 参照は、識別子を解決して GUID として反射する。必須なら、未設定を報告する。
-        case ManagedValueKind::GAME_OBJECT: {
-            ScriptObjectReference reference{text, EntityID::INVALID};
-            m_runtime.ResolveObjectId(*this, std::bit_cast<uint64_t>(value.integer), reference);
-            const std::string before = reference.guid;
-            reflector.ObjectReferenceField(field.name.c_str(), reference);
-            changed = before != reference.guid || reflector.ResolveObjectReferences();
-            text = std::move(reference.guid);
-            value.flags = text.empty() ? kManagedNullValue : 0;
-            if (field.flags & kManagedFieldRequired) {
-                reflector.RequireReference(field.name.c_str(), EntityRef{reference.id}, "");
-            }
-            break;
-        }
-        // 配列は、要素の種類に合わせて反射する。
-        case ManagedValueKind::FLOAT_ARRAY:
-        case ManagedValueKind::INT_ARRAY:
-        case ManagedValueKind::BOOL_ARRAY:
-        case ManagedValueKind::STRING_ARRAY:
-        case ManagedValueKind::VECTOR3_ARRAY:
-            if (!ReflectPrimitiveList(field.kind, reflector, field.name.c_str(), text, changed)) {
-                if (diagnostic && setting) {
-                    return fail(field.name.c_str(), "Array payload is invalid.");
-                }
-                continue;
-            }
-            break;
-        case ManagedValueKind::GAME_OBJECT_ARRAY: {
-            // オブジェクト参照の配列も同様に、識別子を問い合わせてから Reflector で編集し、参照を解決する。
-            std::vector<ScriptObjectReference> values;
-            if (!managed_detail::DecodeArray(text, values)) {
-                if (diagnostic && setting) {
-                    return fail(field.name.c_str(), "Array payload is invalid.");
-                }
-                continue;
-            }
-            ManagedBridgeRequest identitiesRequest = request;
-            identitiesRequest.flags = 1;
-            ManagedBridgeReply identitiesReply;
-            std::string identities;
-            std::vector<uint64_t> objectIds;
-            if (!m_runtime.Dispatch(identitiesRequest, identitiesReply, &identities)
-                || !managed_detail::DecodeArray(identities, objectIds) || objectIds.size() != values.size()) {
-                if (diagnostic && setting) {
-                    return fail(field.name.c_str(), "Array reference identities could not be read.");
-                }
-                continue;
-            }
-            for (size_t index = 0; index < values.size(); ++index) {
-                m_runtime.ResolveObjectId(*this, objectIds[index], values[index]);
-            }
-            reflector.ObjectReferenceListField(field.name.c_str(), values);
-            const std::string edited = managed_detail::EncodeArray(values);
-            changed = edited != text || reflector.ResolveObjectReferences();
-            text = edited;
-            if (field.flags & kManagedFieldRequired) {
-                if (values.empty()) {
-                    reflector.RequireReference(field.name.c_str(), EntityRef{}, "");
-                }
-                for (const auto& reference : values) {
-                    reflector.RequireReference(field.name.c_str(), EntityRef{reference.id}, "");
-                }
-            }
-            break;
-        }
-        default:
+        BeginReflectedField(reflector, field, !write || !setting);
+        FieldReflection reflection{m_runtime, *this, reflector, field, request, value, text};
+        if (const char* reason = ReflectFieldValue(reflection)) {
             if (diagnostic && setting) {
-                return fail(field.name.c_str(), "Setting codec is unsupported.");
+                return fail(field.name.c_str(), reason);
             }
             continue;
         }
         // 書き込みが許され、設定で、値が変わったときだけ Managed 側へ書き戻す。
-        if (!write || !setting || !changed) {
-            continue;
+        if (write && setting && reflection.changed) {
+            WriteReflectedField(reflection);
         }
-        request.op = ManagedBridgeOp::WRITE_FIELD;
-        request.index = static_cast<uint32_t>(field.kind);
-        request.integer = value.integer;
-        request.x = value.x;
-        request.y = value.y;
-        request.z = value.z;
-        request.w = value.w;
-        request.flags = value.flags & kManagedNullValue;
-        std::string input = field.name;
-        if (field.kind == ManagedValueKind::STRING || field.kind == ManagedValueKind::GAME_OBJECT
-            || field.kind == ManagedValueKind::STRUCTURED || field.kind == ManagedValueKind::ASSET_REFERENCE
-            || managed_detail::IsArray(field.kind)) {
-            input.push_back('\0');
-            input.append(text);
-        }
-        request.input = input.data();
-        request.inputBytes = static_cast<uint32_t>(input.size());
-        ManagedBridgeReply reply;
-        m_runtime.DispatchPrepared(*this, request, reply);
     }
     reflector.EndField();
     return true;

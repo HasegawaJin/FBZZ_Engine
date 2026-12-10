@@ -122,7 +122,7 @@ protected:
         request.callId = 13;
         request.input = bytes.data();
         request.inputBytes = static_cast<uint32_t>(bytes.size());
-        return m_services.Run(m_scene, m_caller, target, related, request, m_result, fixed, collision);
+        return m_services.Run({m_scene, m_caller, target, related, fixed, collision}, request, m_result);
     }
     scene::ManagedBridgeStatus StorePacket(scene::GameObject& target, uint32_t selector, uint64_t token,
         uint64_t offset = 0, std::string_view chunk = {}, uint64_t call = 13, uint64_t owner = 9, uint64_t generation = 7)
@@ -144,7 +144,7 @@ protected:
         request.callId = call;
         request.input = bytes.data();
         request.inputBytes = static_cast<uint32_t>(bytes.size());
-        return m_services.Run(m_scene, m_caller, target, nullptr, request, m_result, false);
+        return m_services.Run({m_scene, m_caller, target, nullptr, false}, request, m_result);
     }
     scene::RigidBodyComponent& Body(scene::GameObject& object)
     {
@@ -1206,7 +1206,7 @@ TEST_F(ManagedServicesBridgeTest, JointChainKeepsTheOldRowUntilEveryTargetAndBir
         request.callId = 13;
         request.input = bytes.data();
         request.inputBytes = static_cast<uint32_t>(bytes.size());
-        return m_services.RunJointPacket(m_scene, owner, request, m_result, resolve, &context, true);
+        return m_services.RunJointPacket({m_scene, owner, request, resolve, &context, true}, m_result);
     };
     ASSERT_EQ(Run(owner, scene::ManagedBridgeOp::SERVICE_JOINT, 19, false, 2, {1}, {"4"}), scene::ManagedBridgeStatus::OK);
     uint64_t token = static_cast<uint64_t>(m_result.integer);

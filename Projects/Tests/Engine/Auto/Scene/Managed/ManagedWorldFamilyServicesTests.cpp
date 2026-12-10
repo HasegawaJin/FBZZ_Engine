@@ -17,6 +17,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Animation/Sequences/SequenceAsset.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Services/Gameplay/ManagedWorldFamilyServices.hpp"
+#include "../../../../../Engine/src/Scene/Managed/Services/ManagedServiceCall.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServicesBridge.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Objects/ManagedObjectControls.hpp"
 #include <array>
@@ -52,8 +53,8 @@ protected:
         request.op = op;
         request.index = selector;
         request.flags = read ? 1 : 0;
-        return scene::managed_detail::RunWorldFamilyServices(m_scene, m_view, *m_object, related,
-            request, integer, values, text, m_result, fixed);
+        const scene::managed_detail::ManagedServiceCall call{m_scene, m_view, m_view, *m_object, related, request, integer, values, text, fixed};
+        return scene::managed_detail::RunWorldFamilyServices(call, m_result);
     }
     static int64_t Grid(int32_t x, int32_t z)
     {

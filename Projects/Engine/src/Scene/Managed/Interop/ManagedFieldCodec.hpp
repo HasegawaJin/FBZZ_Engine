@@ -182,6 +182,52 @@ private:
     bool m_valid = false;
 };
 
+/// 文字列または GameObject 参照の配列要素を読む。長さが最大値の要素は null 参照で、文字列では不正。
+template<typename T>
+bool ReadReferenceElement(std::string_view bytes, size_t& offset, T& value)
+{
+    uint32_t length = 0;
+    if (!Read(bytes, offset, length)) {
+        return false;
+    }
+    if (length == std::numeric_limits<uint32_t>::max()) {
+        return !std::is_same_v<T, std::string>;
+    }
+    if (offset > bytes.size() || length > bytes.size() - offset) {
+        return false;
+    }
+    if constexpr (std::is_same_v<T, std::string>) {
+        value.assign(bytes.substr(offset, length));
+    } else {
+        value.guid.assign(bytes.substr(offset, length));
+    }
+    offset += length;
+    return true;
+}
+
+/// 配列の要素を 1 つ読む。bool は 0 か 1、数値は有限であることを確かめる。
+template<typename T>
+bool ReadArrayElement(std::string_view bytes, size_t& offset, T& value)
+{
+    if constexpr (std::is_same_v<T, std::string> || std::is_same_v<T, ScriptObjectReference>) {
+        return ReadReferenceElement(bytes, offset, value);
+    } else if constexpr (std::is_same_v<T, bool>) {
+        uint8_t number = 0;
+        if (!Read(bytes, offset, number) || number > 1) {
+            return false;
+        }
+        value = number != 0;
+        return true;
+    } else if constexpr (std::is_same_v<T, math::Vector3>) {
+        return Read(bytes, offset, value.x) && Read(bytes, offset, value.y) && Read(bytes, offset, value.z)
+            && std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+    } else if constexpr (std::is_same_v<T, float>) {
+        return Read(bytes, offset, value) && std::isfinite(value);
+    } else {
+        return Read(bytes, offset, value);
+    }
+}
+
 template<typename T>
 bool DecodeArray(std::string_view bytes, std::vector<T>& values, uint32_t maximumElements = kMaximumArrayElements)
 {
@@ -198,43 +244,8 @@ bool DecodeArray(std::string_view bytes, std::vector<T>& values, uint32_t maximu
     decoded.reserve(count);
     for (uint32_t index = 0; index < count; ++index) {
         T value{};
-        if constexpr (std::is_same_v<T, std::string> || std::is_same_v<T, ScriptObjectReference>) {
-            uint32_t length = 0;
-            if (!Read(bytes, offset, length)) {
-                return false;
-            }
-            if (length == std::numeric_limits<uint32_t>::max()) {
-                if constexpr (std::is_same_v<T, std::string>) {
-                    return false;
-                }
-            } else {
-                if (offset > bytes.size() || length > bytes.size() - offset) {
-                    return false;
-                }
-                if constexpr (std::is_same_v<T, std::string>) {
-                    value.assign(bytes.substr(offset, length));
-                }
-                else {
-                    value.guid.assign(bytes.substr(offset, length));
-                }
-                offset += length;
-            }
-        } else if constexpr (std::is_same_v<T, bool>) {
-            uint8_t number = 0;
-            if (!Read(bytes, offset, number) || number > 1) {
-                return false;
-            }
-            value = number != 0;
-        } else if constexpr (std::is_same_v<T, math::Vector3>) {
-            if (!Read(bytes, offset, value.x) || !Read(bytes, offset, value.y) || !Read(bytes, offset, value.z)
-                || !std::isfinite(value.x) || !std::isfinite(value.y) || !std::isfinite(value.z)) {
-                return false;
-            }
-        } else {
-            if (!Read(bytes, offset, value)) {
-                return false;
-            }
-            if constexpr (std::is_same_v<T, float>) if (!std::isfinite(value)) return false;
+        if (!ReadArrayElement(bytes, offset, value)) {
+            return false;
         }
         decoded.push_back(std::move(value));
     }
@@ -347,100 +358,111 @@ bool ArrayFromToml(const toml::node& node, std::string& bytes)
     return true;
 }
 
-inline bool ReadSavedField(const toml::node& node, ManagedFieldValue& field)
+/// 保存された int を読む。32 ビットの範囲に収まらなければ失敗。
+inline bool ReadSavedInt(const toml::node& node, ManagedFieldValue& field)
 {
-    // 値の種類ごとに、保存された値を Managed 側のフィールドへ読み戻す。型や範囲が合わなければ失敗にする。
-    // 保存された値の種類ごとに、型を検査して値を読む。
+    const auto value = node.value<int64_t>();
+    if (!value || *value < std::numeric_limits<int32_t>::min() || *value > std::numeric_limits<int32_t>::max()) {
+        return false;
+    }
+    field.value.integer = *value;
+    return true;
+}
+
+/// 保存された bool を読む。
+inline bool ReadSavedBool(const toml::node& node, ManagedFieldValue& field)
+{
+    const auto value = node.value<bool>();
+    if (!value) {
+        return false;
+    }
+    field.value.integer = *value ? 1 : 0;
+    return true;
+}
+
+/// 文字列・アセット参照・GameObject を文字列として読む。空の GameObject は null 値の印を付ける。
+inline bool ReadSavedText(const toml::node& node, ManagedFieldValue& field)
+{
+    const auto value = node.value<std::string>();
+    if (!value) {
+        return false;
+    }
+    field.text = *value;
+    if (field.value.valueKind == ManagedValueKind::GAME_OBJECT && value->empty()) {
+        field.value.flags |= kManagedNullValue;
+    }
+    return true;
+}
+
+/// 保存された Vector3 を読む。
+inline bool ReadSavedVector3(const toml::node& node, ManagedFieldValue& field)
+{
+    math::Vector3 value;
+    if (!VectorFromToml(node, value)) {
+        return false;
+    }
+    field.value.x = value.x;
+    field.value.y = value.y;
+    field.value.z = value.z;
+    return true;
+}
+
+/// 保存された Quaternion (4 要素の配列) を読む。
+inline bool ReadSavedQuaternion(const toml::node& node, ManagedFieldValue& field)
+{
+    const auto* values = node.as_array();
+    return values && values->size() == 4 && FloatFromToml((*values)[0], field.value.x)
+        && FloatFromToml((*values)[1], field.value.y) && FloatFromToml((*values)[2], field.value.z)
+        && FloatFromToml((*values)[3], field.value.w);
+}
+
+/// 保存された文字列の配列を、そのまま文字列の並びへ読む。1 つでも文字列でなければ失敗。
+inline bool ReadSavedGuidList(const toml::array& list, std::vector<std::string>& guids)
+{
+    for (const auto& element : list) {
+        const auto guid = element.value<std::string>();
+        if (!guid) {
+            return false;
+        }
+        guids.push_back(*guid);
+    }
+    return true;
+}
+
+/// 構造体を、JSON 本体とオブジェクト・Component 所有者の GUID の並びから読み戻す。
+inline bool ReadSavedStructured(const toml::node& node, ManagedFieldValue& field)
+{
+    const auto* table = node.as_table();
+    if (!table) {
+        return false;
+    }
+    const auto json = (*table)["json"].value<std::string>();
+    const auto* references = (*table)["objectGuids"].as_array();
+    if (!json || !references) {
+        return false;
+    }
+    StructuredValue value{*json};
+    if (!value.Valid()) {
+        return false;
+    }
+    value.objectGuids.clear();
+    if (const auto* owners = (*table)["componentOwnerGuids"].as_array()) {
+        value.componentOwnerGuids.clear();
+        if (!ReadSavedGuidList(*owners, value.componentOwnerGuids)) {
+            return false;
+        }
+    }
+    if (!ReadSavedGuidList(*references, value.objectGuids) || !value.ApplyReferences()) {
+        return false;
+    }
+    field.text = std::move(value.json);
+    return true;
+}
+
+/// 配列は、要素の種類ごとの読み出しへ回す。
+inline bool ReadSavedArray(const toml::node& node, ManagedFieldValue& field)
+{
     switch (field.value.valueKind) {
-    case ManagedValueKind::FLOAT:
-        return FloatFromToml(node, field.value.x);
-    case ManagedValueKind::INT: {
-        const auto value = node.value<int64_t>();
-        if (!value || *value < std::numeric_limits<int32_t>::min() || *value > std::numeric_limits<int32_t>::max()) {
-            return false;
-        }
-        field.value.integer = *value;
-        return true;
-    }
-    case ManagedValueKind::BOOL: {
-        const auto value = node.value<bool>();
-        if (!value) {
-            return false;
-        }
-        field.value.integer = *value ? 1 : 0;
-        return true;
-    }
-    // 文字列・アセット参照・GameObject は、文字列として読む。
-    case ManagedValueKind::STRING:
-    case ManagedValueKind::ASSET_REFERENCE:
-    case ManagedValueKind::GAME_OBJECT: {
-        const auto value = node.value<std::string>();
-        if (!value) {
-            return false;
-        }
-        field.text = *value;
-        if (field.value.valueKind == ManagedValueKind::GAME_OBJECT && value->empty()) {
-            field.value.flags |= kManagedNullValue;
-        }
-        return true;
-    }
-    case ManagedValueKind::VECTOR3: {
-        math::Vector3 value;
-        if (!VectorFromToml(node, value)) {
-            return false;
-        }
-        field.value.x = value.x;
-        field.value.y = value.y;
-        field.value.z = value.z;
-        return true;
-    }
-    case ManagedValueKind::QUATERNION: {
-        const auto* values = node.as_array();
-        return values && values->size() == 4 && FloatFromToml((*values)[0], field.value.x)
-            && FloatFromToml((*values)[1], field.value.y) && FloatFromToml((*values)[2], field.value.z)
-            && FloatFromToml((*values)[3], field.value.w);
-    }
-    // 構造体は、名前付きのフィールドへ分けて再帰的に読む。
-    case ManagedValueKind::STRUCTURED: {
-        const auto* table = node.as_table();
-        if (!table) {
-            return false;
-        }
-        const auto json = (*table)["json"].value<std::string>();
-        const auto* references = (*table)["objectGuids"].as_array();
-            if (!json || !references) {
-                return false;
-            }
-        StructuredValue value{*json};
-        if (!value.Valid()) {
-            return false;
-        }
-        value.objectGuids.clear();
-        if (const auto* owners = (*table)["componentOwnerGuids"].as_array()) {
-            value.componentOwnerGuids.clear();
-            for (const auto& owner : *owners) {
-                const auto guid = owner.value<std::string>();
-                if (!guid) {
-                    return false;
-                }
-                value.componentOwnerGuids.push_back(*guid);
-            }
-        }
-        for (const auto& reference : *references) {
-            const auto guid = reference.value<std::string>();
-            if (!guid) {
-                return false;
-            }
-            value.objectGuids.push_back(*guid);
-        }
-        if (!value.ApplyReferences()) {
-            return false;
-        }
-        field.text = std::move(value.json);
-        return true;
-    }
-    // 配列は、要素の種類ごとの読み出しへ回す。
-    // 配列は、要素の種類ごとに読む。
     case ManagedValueKind::FLOAT_ARRAY:
         return ArrayFromToml<float>(node, field.text);
     case ManagedValueKind::INT_ARRAY:
@@ -455,6 +477,31 @@ inline bool ReadSavedField(const toml::node& node, ManagedFieldValue& field)
         return ArrayFromToml<ScriptObjectReference>(node, field.text);
     default:
         return false;
+    }
+}
+
+inline bool ReadSavedField(const toml::node& node, ManagedFieldValue& field)
+{
+    // 保存された値の種類ごとに、型を検査して値を Managed 側のフィールドへ読み戻す。型や範囲が合わなければ失敗にする。
+    switch (field.value.valueKind) {
+    case ManagedValueKind::FLOAT:
+        return FloatFromToml(node, field.value.x);
+    case ManagedValueKind::INT:
+        return ReadSavedInt(node, field);
+    case ManagedValueKind::BOOL:
+        return ReadSavedBool(node, field);
+    case ManagedValueKind::STRING:
+    case ManagedValueKind::ASSET_REFERENCE:
+    case ManagedValueKind::GAME_OBJECT:
+        return ReadSavedText(node, field);
+    case ManagedValueKind::VECTOR3:
+        return ReadSavedVector3(node, field);
+    case ManagedValueKind::QUATERNION:
+        return ReadSavedQuaternion(node, field);
+    case ManagedValueKind::STRUCTURED:
+        return ReadSavedStructured(node, field);
+    default:
+        return ReadSavedArray(node, field);
     }
 }
 

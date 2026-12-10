@@ -73,6 +73,47 @@ bool FiniteNormalization(const math::Quaternion& value)
     return std::isfinite(length) && !math::NearlyZero(length);
 }
 
+/// Prefab の根と子孫を並べる候補。parent は prepared 内の親の位置 (根は INVALID_INDEX)。
+struct PrefabPrepared {
+    GameObject* object;
+    Transform transform;
+    size_t parent;
+};
+
+/// 候補の対象が、この Scene の有効で未訪問、かつ直前の生成で受理済みの世代と重ならないかを確かめて訪問済みにする。
+bool VisitPrefabObject(const GameObject& root, GameObject& object, size_t slots, const std::vector<uint32_t>& previous,
+    std::unordered_set<uint32_t>& seen)
+{
+    const EntityID entity = object.GetID();
+    if (entity.index >= slots || !seen.insert(entity.index).second
+        || (entity.index < previous.size() && previous[entity.index] == entity.generation)
+        || object.GetScene() != root.GetScene() || root.GetScene()->GetGameObject(entity) != &object) {
+        return false;
+    }
+    return true;
+}
+
+/// ローカル値が有限で、親と合成した回転も正規化できることを確かめ、ワールド姿勢を更新して結果も有限か確かめる。
+bool ComputePrefabWorld(Transform& transform, const Transform* parent)
+{
+    if (!math::IsFinite(transform.position) || !math::IsFinite(transform.scale) || !FiniteNormalization(transform.rotation)
+        || (parent && (!FiniteNormalization(parent->worldRotation * transform.rotation)))) {
+        return false;
+    }
+    UpdateWorldTransform(transform, parent);
+    return math::IsFinite(transform.worldPosition) && math::IsFinite(transform.worldScale) && FiniteNormalization(transform.worldRotation);
+}
+
+/// 受理した全オブジェクトの世代を、スロット番号を添字にして accepted へ記録する。
+void RecordAcceptedGenerations(const Scene& scene, const std::vector<PrefabPrepared>& prepared, std::vector<uint32_t>& accepted)
+{
+    accepted.resize(scene.EntitySlotCount());
+    for (const PrefabPrepared& entry : prepared) {
+        const EntityID entity = entry.object->GetID();
+        accepted[entity.index] = entity.generation;
+    }
+}
+
 /// @note 有限な pose でも親の scale と子孫の合成で overflow するため、全階層の検証後だけ公開する。
 bool ApplyPrefabPose(GameObject& root, const math::Vector3* position, const math::Quaternion& rotation,
     const std::vector<uint32_t>& previous, std::vector<uint32_t>* accepted = nullptr)
@@ -81,12 +122,7 @@ bool ApplyPrefabPose(GameObject& root, const math::Vector3* position, const math
         return false;
     }
     const size_t slots = root.GetScene()->EntitySlotCount();
-    struct Prepared {
-        GameObject* object;
-        Transform transform;
-        size_t parent;
-    };
-    std::vector<Prepared> prepared;
+    std::vector<PrefabPrepared> prepared;
     prepared.push_back({&root, root.transform, EntityID::INVALID_INDEX});
     if (position) {
         prepared.front().transform.position = *position;
@@ -95,21 +131,11 @@ bool ApplyPrefabPose(GameObject& root, const math::Vector3* position, const math
     std::unordered_set<uint32_t> seen;
     for (size_t index = 0; index < prepared.size(); ++index) {
         GameObject& object = *prepared[index].object;
-        const EntityID entity = object.GetID();
-        if (entity.index >= slots || !seen.insert(entity.index).second
-            || (entity.index < previous.size() && previous[entity.index] == entity.generation)
-            || object.GetScene() != root.GetScene() || root.GetScene()->GetGameObject(entity) != &object) {
+        if (!VisitPrefabObject(root, object, slots, previous, seen)) {
             return false;
         }
-        Transform& transform = prepared[index].transform;
         const Transform* parent = index == 0 ? nullptr : &prepared[prepared[index].parent].transform;
-        if (!math::IsFinite(transform.position) || !math::IsFinite(transform.scale) || !FiniteNormalization(transform.rotation)
-            || (parent && (!FiniteNormalization(parent->worldRotation * transform.rotation)))) {
-            return false;
-        }
-        UpdateWorldTransform(transform, parent);
-        if (!math::IsFinite(transform.worldPosition) || !math::IsFinite(transform.worldScale)
-            || !FiniteNormalization(transform.worldRotation)) {
+        if (!ComputePrefabWorld(prepared[index].transform, parent)) {
             return false;
         }
         for (int childIndex = 0; childIndex < object.GetChildCount(); ++childIndex) {
@@ -120,15 +146,11 @@ bool ApplyPrefabPose(GameObject& root, const math::Vector3* position, const math
             prepared.push_back({child, child->transform, index});
         }
     }
-    for (const Prepared& entry : prepared) {
+    for (const PrefabPrepared& entry : prepared) {
         entry.object->transform = entry.transform;
     }
     if (accepted) {
-        accepted->resize(root.GetScene()->EntitySlotCount());
-        for (const Prepared& entry : prepared) {
-            const EntityID entity = entry.object->GetID();
-            (*accepted)[entity.index] = entity.generation;
-        }
+        RecordAcceptedGenerations(*root.GetScene(), prepared, *accepted);
     }
     return true;
 }

@@ -39,11 +39,23 @@ inline ManagedBridgeRequest InstanceRequest(ManagedBridgeOp op, uint64_t generat
 
 /// @brief 責務ごとの非公開クラスを持つだけの pimpl。状態と手順は各クラスと ManagedScriptRuntime が持つ。
 struct ManagedScriptRuntime::Impl {
+    struct NativeCall; ///< NativeDispatch 1 回分の呼び出し。定義は ManagedScriptNativeDispatch.cpp。
+    struct ScopedCall; ///< 呼び出しスコープが確定した後の要求。定義は ManagedScriptNativeDispatch.cpp。
+
     ManagedAssemblyLoader loader; ///< Host の接続・世代・型カタログ。
     ManagedInstanceTable instances; ///< 生存 Adapter・所有者の接続記録・登録済み Object。
     ManagedCallScope calls; ///< 実行中の callback の呼び出しスコープとアセット読み取り。
     ManagedServiceBridges bridges; ///< NativeDispatch が使うサービス・物理・一括転送の橋渡し。
     std::string diagnostic; ///< 直近の失敗理由。全責務が書くので Impl に置く。
+
+    /// @brief Adapter の所属の Scene / GameObject が変わったとき、接続の文脈を作り直して Object を登録し直す。
+    /// @param[in,out] adapter 対象の Adapter。
+    void RebindContext(ManagedScriptAdapter& adapter);
+
+    /// @brief 成功済みの所有者接続の記録が、Adapter の現在の文脈と一致しているか。
+    /// @param[in] adapter 対象の Adapter。
+    /// @param[in] object Adapter が結び付いた GameObject。
+    [[nodiscard]] bool IsBindingCurrent(const ManagedScriptAdapter& adapter, const GameObject& object) const;
 
     /// @note 一時転送と読み取りを終了してから、同期再入前のスコープへ戻す。
     void EndCallback(uint64_t callId, const ManagedCallScope::Scope& previous)

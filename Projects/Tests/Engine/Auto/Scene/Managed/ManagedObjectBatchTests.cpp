@@ -523,7 +523,7 @@ TEST_F(ManagedObjectBatchKernelTest, PagedCandidateCommitsFiveThousandDistinctOb
     std::string output(static_cast<size_t>(count) * 4, 'x');
     request = base();
     request.index = count;
-    EXPECT_EQ(m_kernel.RunAggregate(m_scene, request, rows, output, reply, &Resolve, this), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    EXPECT_EQ(m_kernel.RunAggregate({m_scene, &Resolve, this}, request, rows, output, reply), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
     EXPECT_EQ(output, std::string(static_cast<size_t>(count) * 4, 'x'));
     for (uint32_t index = 0; index < count; ++index)
         EXPECT_EQ(m_objects[index].second->transform.worldPosition.x, static_cast<float>(index + 1));
@@ -548,7 +548,7 @@ TEST_F(ManagedObjectBatchKernelTest, ReparentAndTransformServicesSynchronizeEver
     EXPECT_EQ(root.transform.worldPosition.x, 3);
     for (scene::GameObject* child : children) EXPECT_EQ(child->transform.worldPosition.x, 4);
     std::vector<scene::GameObject*> queried;
-    ASSERT_EQ(scene::managed_detail::ManagedObjectControls::Query(m_scene, &root, 2, {}, {}, {}, true, queried), scene::ManagedBridgeStatus::OK);
+    ASSERT_EQ(scene::managed_detail::ManagedObjectControls::Query(m_scene, &root, 2, {{}, {}, {}, true}, queried), scene::ManagedBridgeStatus::OK);
     EXPECT_EQ(queried, children);
     scene::ManagedBridgeRequest request;
     request.op = scene::ManagedBridgeOp::TRANSFORM_WRITE_LOCAL;
@@ -959,7 +959,7 @@ TEST_F(ManagedObjectBatchKernelTest, DistinctRootsStageCachedWorldPositionsBefor
     request.y = 2;
     request.z = 3;
     scene::ManagedBridgeReply reply;
-    ASSERT_EQ(m_kernel.RunAggregate(m_scene, request, rows, {}, reply, &Resolve, this, false),
+    ASSERT_EQ(m_kernel.RunAggregate({m_scene, &Resolve, this}, request, rows, {}, reply, false),
         scene::ManagedBridgeStatus::OK);
     for (uint32_t index = 0; index < count; ++index) {
         const auto& transform = m_objects[index].second->transform;
@@ -967,7 +967,7 @@ TEST_F(ManagedObjectBatchKernelTest, DistinctRootsStageCachedWorldPositionsBefor
         EXPECT_EQ(transform.worldPosition.x, 1000 + static_cast<float>(index));
         EXPECT_TRUE(std::isnan(transform.worldRotation.w));
     }
-    ASSERT_EQ(m_kernel.RunAggregate(m_scene, request, rows, {}, reply, &Resolve, this),
+    ASSERT_EQ(m_kernel.RunAggregate({m_scene, &Resolve, this}, request, rows, {}, reply),
         scene::ManagedBridgeStatus::OK);
     EXPECT_EQ(reply.index, count);
     for (uint32_t index = 0; index < count; ++index) {
@@ -985,7 +985,7 @@ TEST_F(ManagedObjectBatchKernelTest, DistinctRootsStageCachedWorldPositionsBefor
     m_objects.back().second->transform.rotation = {0, 0, 0, 0};
     request.op = scene::ManagedBridgeOp::OBJECTS_SET_WORLD_POSITIONS;
     std::string output(static_cast<size_t>(count) * 4, 'x');
-    EXPECT_EQ(m_kernel.RunAggregate(m_scene, request, rows, output, reply, &Resolve, this),
+    EXPECT_EQ(m_kernel.RunAggregate({m_scene, &Resolve, this}, request, rows, output, reply),
         scene::ManagedBridgeStatus::INVALID_ARGUMENT);
     EXPECT_EQ(output, std::string(static_cast<size_t>(count) * 4, 'x'));
     for (uint32_t index = 0; index < count; ++index)
@@ -1004,7 +1004,7 @@ TEST_F(ManagedObjectBatchKernelTest, OrderedDuplicatesAndParentChildMovesWorkAft
     request.index = 1;
     request.x = 1;
     scene::ManagedBridgeReply reply;
-    ASSERT_EQ(m_kernel.RunAggregate(m_scene, request, Row(1, lifetime), {}, reply, &Resolve, this),
+    ASSERT_EQ(m_kernel.RunAggregate({m_scene, &Resolve, this}, request, Row(1, lifetime), {}, reply),
         scene::ManagedBridgeStatus::OK);
     EXPECT_EQ(independent.transform.worldPosition.x, 11);
 
@@ -1018,7 +1018,7 @@ TEST_F(ManagedObjectBatchKernelTest, OrderedDuplicatesAndParentChildMovesWorkAft
     m_objects.emplace_back(3, &child);
     const std::string rows = Row(1, lifetime) + Row(1, lifetime) + Row(3, lifetime) + Row(2, lifetime);
     request.index = 4;
-    ASSERT_EQ(m_kernel.RunAggregate(m_scene, request, rows, {}, reply, &Resolve, this),
+    ASSERT_EQ(m_kernel.RunAggregate({m_scene, &Resolve, this}, request, rows, {}, reply),
         scene::ManagedBridgeStatus::OK);
     EXPECT_EQ(reply.index, 4u);
     EXPECT_EQ(independent.transform.worldPosition.x, 13);

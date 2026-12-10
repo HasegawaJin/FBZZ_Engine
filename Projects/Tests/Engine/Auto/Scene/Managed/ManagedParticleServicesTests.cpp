@@ -8,6 +8,7 @@
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Services/Rendering/ManagedParticleServices.hpp"
+#include "../../../../../Engine/src/Scene/Managed/Services/ManagedServiceCall.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServicesBridge.hpp"
 #include <array>
 #include <limits>
@@ -38,7 +39,8 @@ protected:
         request.op = scene::ManagedBridgeOp::SERVICE_PARTICLE;
         request.index = selector;
         request.flags = read ? 1 : 0;
-        return scene::managed_detail::RunParticleServices(m_view, *m_object, request, integer, values, text, m_result);
+        const scene::managed_detail::ManagedServiceCall call{m_scene, m_view, m_view, *m_object, nullptr, request, integer, values, text, false};
+        return scene::managed_detail::RunParticleServices(call, m_result);
     }
     scene::Scene m_scene;
     scene::Script m_view;

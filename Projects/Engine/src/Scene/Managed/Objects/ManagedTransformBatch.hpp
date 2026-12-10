@@ -26,10 +26,15 @@ public:
     /// @return 全体失敗では Scene と output は未変更。容量不足は reply.outputBytes に必要長を返す。
     FBZZ_ENGINE_API ManagedBridgeStatus Run(Scene& scene, const ManagedBridgeRequest& request,
         ManagedBridgeReply& reply, ObjectResolver resolver, void* resolverState);
+    /// 一括操作が参照する Scene と ID 解決関数 (どちらも非所有)。
+    struct AggregateEnv {
+        Scene& scene;
+        ObjectResolver resolver;
+        void* resolverState;
+    };
     /// @note caller-sized aggregate の候補用。wire の uint32 byte 数から切り離し、全体検証後に一度だけ変更する。
-    FBZZ_ENGINE_API ManagedBridgeStatus RunAggregate(Scene& scene, const ManagedBridgeRequest& request,
-        std::span<const char> input, std::span<char> output, ManagedBridgeReply& reply,
-        ObjectResolver resolver, void* resolverState, bool publish = true);
+    FBZZ_ENGINE_API ManagedBridgeStatus RunAggregate(const AggregateEnv& env, const ManagedBridgeRequest& request,
+        std::span<const char> input, std::span<char> output, ManagedBridgeReply& reply, bool publish = true);
 
     /// @note 位置の設定とローカル移動では、祖先や子孫を書き換える前に計算した全姿勢を検証する。
     FBZZ_ENGINE_API ManagedBridgeStatus RunPosition(GameObject& target, const ManagedBridgeRequest& request);
@@ -45,6 +50,25 @@ private:
         math::Vector3 position = math::Vector3::ZERO;
         bool apply = false;
     };
+
+    /// 集約操作の種類と行の大きさ。入力の形の検証で決まる。
+    struct AggregateShape {
+        bool read = false;
+        bool set = false;
+        bool translate = false;
+        uint32_t inputStride = 0;
+        uint32_t outputStride = 0;
+        math::Vector3 displacement = math::Vector3::ZERO;
+    };
+
+    static ManagedBridgeStatus CheckAggregateRequest(const ManagedBridgeRequest& request, bool hasResolver, size_t inputSize,
+        AggregateShape& shape);
+    ManagedBridgeStatus LoadAggregateEntry(const AggregateEnv& env, const AggregateShape& shape, const ManagedBridgeRequest& request,
+        const char* row, Entry& entry);
+    bool StageAggregateWrites(Scene& scene, const AggregateShape& shape, bool publish);
+    void WriteAggregateOutput(const AggregateShape& shape, uint32_t count, std::span<char> output) const;
+    bool StageRotation(GameObject& target, Transform& transform, const ManagedBridgeRequest& request);
+    bool StagePoseWrite(GameObject& target, Transform& transform, const ManagedBridgeRequest& request);
 
     FBZZ_ENGINE_API Transform* Shadow(GameObject& object);
     FBZZ_ENGINE_API bool Synchronize(GameObject& root, bool shadow);

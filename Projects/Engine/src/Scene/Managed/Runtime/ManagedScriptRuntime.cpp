@@ -52,6 +52,82 @@ bool IsReadOperation(ManagedBridgeOp op)
         || op == ManagedBridgeOp::GET_DATA_ASSET_SCHEMA || op == ManagedBridgeOp::READ_DATA_ASSET_PAGE || op == ManagedBridgeOp::READ_PREPARED_DATA_ASSET;
 }
 
+/// @brief hostfxr を読み込み、アセンブリを読み込む関数 (delegate) を得る。
+/// @param[in,out] loader hostfxr のモジュールを保持する読み込み状態。
+/// @param[in] runtimeConfig ホストの runtimeconfig のパス。
+/// @param[in,out] diagnostic 失敗の診断の書き込み先。
+/// @param[out] delegate 得た関数 (load_assembly_and_get_function_pointer)。
+/// @return 得られたら true。
+bool AcquireAssemblyDelegate(ManagedAssemblyLoader& loader, const std::filesystem::path& runtimeConfig, std::string& diagnostic, void*& delegate)
+{
+    size_t pathLength = 0;
+    get_hostfxr_path(nullptr, &pathLength, nullptr);
+    if (!pathLength) {
+        diagnostic = "Installed .NET hostfxr could not be located.";
+        return false;
+    }
+    std::vector<char_t> hostPath(pathLength);
+    if (get_hostfxr_path(hostPath.data(), &pathLength, nullptr) != 0) {
+        diagnostic = "Installed .NET hostfxr path lookup failed.";
+        return false;
+    }
+    if (!loader.hostModule) {
+        loader.hostModule = LoadLibraryW(hostPath.data());
+    }
+    if (!loader.hostModule) {
+        diagnostic = "LoadLibrary failed for .NET hostfxr.";
+        return false;
+    }
+    /// @see https://learn.microsoft.com/en-us/dotnet/core/tutorials/netcore-hosting hostfxr lifetime と runtime delegate。
+    const auto initialize = std::bit_cast<hostfxr_initialize_for_runtime_config_fn>(GetProcAddress(loader.hostModule, "hostfxr_initialize_for_runtime_config"));
+    const auto getDelegate = std::bit_cast<hostfxr_get_runtime_delegate_fn>(GetProcAddress(loader.hostModule, "hostfxr_get_runtime_delegate"));
+    const auto close = std::bit_cast<hostfxr_close_fn>(GetProcAddress(loader.hostModule, "hostfxr_close"));
+    if (!initialize || !getDelegate || !close) {
+        diagnostic = "Installed hostfxr does not export the required hosting functions.";
+        return false;
+    }
+    hostfxr_handle context = nullptr;
+    const int initialized = initialize(runtimeConfig.c_str(), nullptr, &context);
+    if (initialized < 0 || !context) {
+        diagnostic = "hostfxr rejected the managed runtime configuration (" + std::to_string(initialized) + ").";
+        if (context) {
+            close(context);
+        }
+        return false;
+    }
+    const int delegated = getDelegate(context, hdt_load_assembly_and_get_function_pointer, &delegate);
+    close(context);
+    if (delegated < 0 || !delegate) {
+        diagnostic = "hostfxr could not acquire the assembly loading delegate.";
+        return false;
+    }
+    return true;
+}
+
+/// @brief 呼び出しスコープと一致する callback 要求か。
+/// @param[in] request Host へ渡す INVOKE 要求。
+/// @param[in] scope 実行中の native → managed 呼び出しのスコープ。
+bool MatchesActiveScope(const ManagedBridgeRequest& request, const ManagedCallScope::Scope& scope)
+{
+    return scope.callId && request.callId && request.callId == scope.callId && request.generation == scope.generation
+        && request.instanceId == scope.instanceId && request.ownerId == scope.ownerId
+        && request.index == static_cast<uint32_t>(scope.callback);
+}
+
+/// @brief 直接の ABI 操作が成功記録を無効にする場合に、所有者接続の記録を失効させる。
+/// @param[in,out] instances 所有者接続の記録を持つ個体表。
+/// @param[in] request Host へ渡す要求。
+void InvalidateOwnerBindings(ManagedInstanceTable& instances, const ManagedBridgeRequest& request)
+{
+    if (request.op == ManagedBridgeOp::BIND_OWNER || request.op == ManagedBridgeOp::RELEASE_INSTANCE) {
+        instances.ownerBindings.erase(request.instanceId);
+    } else if (request.op == ManagedBridgeOp::RETIRE_GENERATION) {
+        std::erase_if(instances.ownerBindings, [&request](const auto& item) { return item.second.generation == request.generation; });
+    } else if (request.op == ManagedBridgeOp::SHUTDOWN || request.op == ManagedBridgeOp::INITIALIZE) {
+        instances.ownerBindings.clear();
+    }
+}
+
 }
 
 ManagedScriptRuntime* ManagedScriptRuntime::m_liveRuntime = nullptr;
@@ -110,46 +186,8 @@ bool ManagedScriptRuntime::Initialize(const std::filesystem::path& hostDirectory
         return false;
     }
     // .NET の hostfxr を探して読み込み、ランタイムを初期化して、アセンブリを読む関数 (delegate) を得る。
-    size_t pathLength = 0;
-    get_hostfxr_path(nullptr, &pathLength, nullptr);
-    if (!pathLength) {
-        m_impl->diagnostic = "Installed .NET hostfxr could not be located.";
-        return false;
-    }
-    std::vector<char_t> hostPath(pathLength);
-    if (get_hostfxr_path(hostPath.data(), &pathLength, nullptr) != 0) {
-        m_impl->diagnostic = "Installed .NET hostfxr path lookup failed.";
-        return false;
-    }
-    if (!m_impl->loader.hostModule) {
-        m_impl->loader.hostModule = LoadLibraryW(hostPath.data());
-    }
-    if (!m_impl->loader.hostModule) {
-        m_impl->diagnostic = "LoadLibrary failed for .NET hostfxr.";
-        return false;
-    }
-    /// @see https://learn.microsoft.com/en-us/dotnet/core/tutorials/netcore-hosting hostfxr lifetime と runtime delegate。
-    const auto initialize = std::bit_cast<hostfxr_initialize_for_runtime_config_fn>(GetProcAddress(m_impl->loader.hostModule, "hostfxr_initialize_for_runtime_config"));
-    const auto getDelegate = std::bit_cast<hostfxr_get_runtime_delegate_fn>(GetProcAddress(m_impl->loader.hostModule, "hostfxr_get_runtime_delegate"));
-    const auto close = std::bit_cast<hostfxr_close_fn>(GetProcAddress(m_impl->loader.hostModule, "hostfxr_close"));
-    if (!initialize || !getDelegate || !close) {
-        m_impl->diagnostic = "Installed hostfxr does not export the required hosting functions.";
-        return false;
-    }
-    hostfxr_handle context = nullptr;
-    const int initialized = initialize(runtimeConfig.c_str(), nullptr, &context);
-    if (initialized < 0 || !context) {
-        m_impl->diagnostic = "hostfxr rejected the managed runtime configuration (" + std::to_string(initialized) + ").";
-        if (context) {
-            close(context);
-        }
-        return false;
-    }
     void* delegate = nullptr;
-    const int delegated = getDelegate(context, hdt_load_assembly_and_get_function_pointer, &delegate);
-    close(context);
-    if (delegated < 0 || !delegate) {
-        m_impl->diagnostic = "hostfxr could not acquire the assembly loading delegate.";
+    if (!AcquireAssemblyDelegate(m_impl->loader, runtimeConfig, m_impl->diagnostic, delegate)) {
         return false;
     }
     // マネージドホストの Dispatch の入口を読み込む。
@@ -188,10 +226,7 @@ bool ManagedScriptRuntime::Dispatch(ManagedBridgeRequest request, ManagedBridgeR
         return false;
     }
     // 不正な callback 要求は CLR へ入る前に拒否し、ユーザーの部分的変更や Host だけの fault を作らない。
-    if (request.op == ManagedBridgeOp::INVOKE && (!m_impl->calls.scope.callId || !request.callId
-        || request.callId != m_impl->calls.scope.callId || request.generation != m_impl->calls.scope.generation
-        || request.instanceId != m_impl->calls.scope.instanceId || request.ownerId != m_impl->calls.scope.ownerId
-        || request.index != static_cast<uint32_t>(m_impl->calls.scope.callback))) {
+    if (request.op == ManagedBridgeOp::INVOKE && !MatchesActiveScope(request, m_impl->calls.scope)) {
         reply = {};
         reply.status = ManagedBridgeStatus::INVALID_SCOPE;
         m_impl->diagnostic = "Managed callback request does not match the active native invocation scope.";
@@ -201,13 +236,7 @@ bool ManagedScriptRuntime::Dispatch(ManagedBridgeRequest request, ManagedBridgeR
         return false;
     }
     // 直接の ABI 操作も成功記録を失効させる。失敗しても再検証し、ownerId 省略の解放も個体 ID で扱う。
-    if (request.op == ManagedBridgeOp::BIND_OWNER || request.op == ManagedBridgeOp::RELEASE_INSTANCE) {
-        m_impl->instances.ownerBindings.erase(request.instanceId);
-    }
-    else if (request.op == ManagedBridgeOp::RETIRE_GENERATION)
-        std::erase_if(m_impl->instances.ownerBindings, [&request](const auto& item) { return item.second.generation == request.generation; });
-    else if (request.op == ManagedBridgeOp::SHUTDOWN || request.op == ManagedBridgeOp::INITIALIZE)
-        m_impl->instances.ownerBindings.clear();
+    InvalidateOwnerBindings(m_impl->instances, request);
     // 空の呼び出しを飛ばす最適化の記録を、失効させる関数。
     const auto invalidateEmptyCallbackSkip = [&] {
         const auto found = m_impl->instances.adapters.find(request.ownerId);
@@ -330,44 +359,54 @@ bool ManagedScriptRuntime::GetApiCatalog(std::string& json)
     return Dispatch(request, reply, &json);
 }
 
+void ManagedScriptRuntime::Impl::RebindContext(ManagedScriptAdapter& adapter)
+{
+    bridges.servicesBridge.CancelCursorOwner(adapter.OwnerId());
+    adapter.m_boundScene = adapter.m_scene;
+    adapter.m_boundObject = adapter.m_gameObject;
+    adapter.m_contextSceneGeneration = 0;
+    adapter.m_contextEntity = EntityID::INVALID;
+    adapter.m_objectId = 0;
+    if (!adapter.m_scene || !adapter.m_gameObject) {
+        return;
+    }
+    // 非所有 pointer を dereference せず、Scene 所有物との一致を先に確認する。
+    for (GameObject& object : adapter.m_scene->GameObjects()) {
+        if (&object != adapter.m_gameObject) {
+            continue;
+        }
+        adapter.m_contextSceneGeneration = adapter.m_scene->GetRenderSceneGeneration();
+        adapter.m_contextEntity = object.GetID();
+        adapter.m_objectId = instances.RegisterObject(*adapter.m_scene, object);
+        break;
+    }
+}
+
+bool ManagedScriptRuntime::Impl::IsBindingCurrent(const ManagedScriptAdapter& adapter, const GameObject& object) const
+{
+    const auto found = instances.ownerBindings.find(adapter.InstanceId());
+    if (found == instances.ownerBindings.end()) {
+        return false;
+    }
+    const auto& cached = found->second;
+    return cached.generation == adapter.Generation() && cached.ownerId == adapter.OwnerId()
+        && cached.sceneLifetime == adapter.m_contextSceneGeneration && cached.objectId == adapter.m_objectId
+        && cached.entity == adapter.m_contextEntity && cached.guid == object.instanceId
+        && cached.scriptBirth == adapter.m_referenceBirth;
+}
+
 bool ManagedScriptRuntime::BindOwner(ManagedScriptAdapter& adapter)
 {
     if (std::this_thread::get_id() != m_impl->loader.mainThread) {
         return false;
     }
     if (adapter.m_boundScene != adapter.m_scene || adapter.m_boundObject != adapter.m_gameObject) {
-        m_impl->bridges.servicesBridge.CancelCursorOwner(adapter.OwnerId());
-        adapter.m_boundScene = adapter.m_scene;
-        adapter.m_boundObject = adapter.m_gameObject;
-        adapter.m_contextSceneGeneration = 0;
-        adapter.m_contextEntity = EntityID::INVALID;
-        adapter.m_objectId = 0;
-        if (adapter.m_scene && adapter.m_gameObject) {
-            // 非所有 pointer を dereference せず、Scene 所有物との一致を先に確認する。
-            for (GameObject& object : adapter.m_scene->GameObjects()) {
-                if (&object != adapter.m_gameObject) {
-                    continue;
-                }
-                adapter.m_contextSceneGeneration = adapter.m_scene->GetRenderSceneGeneration();
-                adapter.m_contextEntity = object.GetID();
-                adapter.m_objectId = m_impl->instances.RegisterObject(*adapter.m_scene, object);
-                break;
-            }
-        }
+        m_impl->RebindContext(adapter);
     }
     GameObject* object = adapter.HasLiveContext() ? adapter.m_scene->GetGameObject(adapter.m_contextEntity) : nullptr;
     const bool cacheable = object && m_impl->loader.dispatch && !m_impl->calls.scope.callId && adapter.Generation() == m_impl->loader.generation;
-    if (cacheable) {
-        const auto found = m_impl->instances.ownerBindings.find(adapter.InstanceId());
-        if (found != m_impl->instances.ownerBindings.end()) {
-            const auto& cached = found->second;
-            if (cached.generation == adapter.Generation() && cached.ownerId == adapter.OwnerId()
-                && cached.sceneLifetime == adapter.m_contextSceneGeneration && cached.objectId == adapter.m_objectId
-                && cached.entity == adapter.m_contextEntity && cached.guid == object->instanceId
-                && cached.scriptBirth == adapter.m_referenceBirth) {
-                return true;
-            }
-        }
+    if (cacheable && m_impl->IsBindingCurrent(adapter, *object)) {
+        return true;
     }
     const std::string guid = object ? object->instanceId : std::string{};
     const std::string binding = guid + '\n' + adapter.m_referenceBirth;
@@ -550,6 +589,110 @@ bool ManagedScriptRuntime::RebindSceneReferences(Scene& scene)
     return true;
 }
 
+bool ManagedScriptRuntime::QueryCandidateTypeField(uint64_t generation, uint32_t index, uint32_t flags,
+    uint32_t declaredTypes, std::string& text, ManagedBridgeReply& reply)
+{
+    ManagedBridgeRequest request;
+    request.op = ManagedBridgeOp::GET_TYPE;
+    request.generation = generation;
+    request.index = index;
+    request.flags = flags;
+    return Dispatch(request, reply, &text) && reply.index == declaredTypes;
+}
+
+bool ManagedScriptRuntime::LoadCandidateTypeDetails(uint64_t generation, uint32_t index, const std::string& type,
+    uint32_t declaredTypes, const ManagedBridgeReply& typeReply)
+{
+    // GET_TYPE flags=0 の bit 1 は gizmo presence の対応を表し、Integer の bit 0/1 が通常/選択 callback。
+    if ((typeReply.flags & TYPE_GIZMO_METADATA_FLAG) != 0) {
+        if (typeReply.integer < 0 || typeReply.integer > GIZMO_CALLBACK_MASK) {
+            Retire(generation);
+            return false;
+        }
+        m_impl->loader.candidate.gizmoCallbacks.emplace(type, static_cast<uint32_t>(typeReply.integer));
+    }
+    if ((typeReply.flags & TYPE_LIFECYCLE_METADATA_FLAG) != 0) {
+        m_impl->loader.candidate.lifecycleCallbacks.emplace(type, typeReply.flags & (TYPE_LIFECYCLE_METADATA_FLAG | LIFECYCLE_CALLBACK_MASK));
+    }
+
+    // 型ごとに、ソース名・ソース・スキーマ・要件を順に問い合わせて、候補へ保存する。
+    ManagedBridgeReply reply;
+    std::string sourceName;
+    if (!QueryCandidateTypeField(generation, index, 1, declaredTypes, sourceName, reply) || sourceName.empty()) {
+        Retire(generation);
+        return false;
+    }
+    m_impl->loader.candidate.sourceNames.emplace(type, std::move(sourceName));
+    std::string sourceJson;
+    if (!QueryCandidateTypeField(generation, index, 2, declaredTypes, sourceJson, reply)) {
+        Retire(generation);
+        return false;
+    }
+    m_impl->loader.candidate.sources.emplace(type, std::move(sourceJson));
+    std::string schemaJson;
+    if (!QueryCandidateTypeField(generation, index, 3, declaredTypes, schemaJson, reply)) {
+        Retire(generation);
+        return false;
+    }
+    m_impl->loader.candidate.schemas.emplace(type, std::move(schemaJson));
+
+    // 要件から、実行順と必須のコンポーネントの一覧を取り出す。
+    std::string requirements;
+    if (!QueryCandidateTypeField(generation, index, 4, declaredTypes, requirements, reply)
+        || reply.integer < std::numeric_limits<int>::min() || reply.integer > std::numeric_limits<int>::max()) {
+        Retire(generation);
+        return false;
+    }
+    m_impl->loader.candidate.executionOrders.emplace(type, static_cast<int>(reply.integer));
+    std::vector<std::string> required;
+    std::istringstream lines(requirements);
+    for (std::string line; std::getline(lines, line);) {
+        if (!line.empty()) {
+            required.push_back(std::move(line));
+        }
+    }
+    m_impl->loader.candidate.requiredComponents.emplace(type, std::move(required));
+    return true;
+}
+
+bool ManagedScriptRuntime::LoadCandidateType(uint64_t generation, uint32_t index, uint32_t& declaredTypes,
+    std::vector<std::string>& types, bool& finished)
+{
+    ManagedBridgeRequest request;
+    request.op = ManagedBridgeOp::GET_TYPE;
+    request.generation = generation;
+    request.index = index;
+    ManagedBridgeReply reply;
+    std::string type;
+    if (!Dispatch(request, reply, &type)) {
+        // 型が 1 つも宣言されていない候補は、型の問い合わせをここで終える。
+        finished = reply.status == ManagedBridgeStatus::NOT_FOUND && index == 0 && reply.index == 0;
+        if (!finished) {
+            Retire(generation);
+        }
+        return finished;
+    }
+    if (index == 0) {
+        declaredTypes = reply.index;
+    }
+    // 件数は Host の Int32 リスト表現に由来し、型の総数を制限する仕様値ではない。検証済みの終端まで、すべての応答で件数が一致する必要がある。
+    if (type.empty() || declaredTypes == 0 || declaredTypes > static_cast<uint32_t>(std::numeric_limits<int>::max()) || reply.index != declaredTypes || index >= declaredTypes) {
+        Retire(generation);
+        return false;
+    }
+    if (!type.starts_with("cs:") && !type.starts_with(kTypePrefix)) {
+        m_impl->diagnostic = "Managed Script type key conflicts with an existing registration: " + type;
+        const std::string diagnostic = m_impl->diagnostic;
+        Retire(generation);
+        m_impl->diagnostic = diagnostic;
+        return false;
+    }
+    types.push_back(type);
+    m_impl->loader.candidate.executeAlways.insert_or_assign(type, (reply.flags & 1U) != 0);
+    finished = index + 1 >= reply.index;
+    return LoadCandidateTypeDetails(generation, index, type, declaredTypes, reply);
+}
+
 bool ManagedScriptRuntime::LoadCandidate(const std::filesystem::path& path, uint64_t& generation,
                                        std::vector<std::string>& types, bool internalMode)
 {
@@ -587,88 +730,10 @@ bool ManagedScriptRuntime::LoadCandidate(const std::filesystem::path& path, uint
     // 宣言された型を 1 つずつ問い合わせ、候補の型の表を作り直す。
     m_impl->loader.candidate.ClearTables();
     uint32_t declaredTypes = 0;
-    for (uint32_t index = 0;; ++index) {
-        request = {};
-        request.op = ManagedBridgeOp::GET_TYPE;
-        request.generation = generation;
-        request.index = index;
-        std::string type;
-        if (!Dispatch(request, reply, &type)) {
-            if (reply.status == ManagedBridgeStatus::NOT_FOUND && index == 0 && reply.index == 0) {
-                break;
-            }
-            Retire(generation);
+    bool finished = false;
+    for (uint32_t index = 0; !finished; ++index) {
+        if (!LoadCandidateType(generation, index, declaredTypes, types, finished)) {
             return false;
-        }
-        if (index == 0) {
-            declaredTypes = reply.index;
-        }
-        // 件数は Host の Int32 リスト表現に由来し、型の総数を制限する仕様値ではない。検証済みの終端まで、すべての応答で件数が一致する必要がある。
-        if (type.empty() || declaredTypes == 0 || declaredTypes > static_cast<uint32_t>(std::numeric_limits<int>::max()) || reply.index != declaredTypes || index >= declaredTypes) {
-            Retire(generation);
-            return false;
-        }
-        if (!type.starts_with("cs:") && !type.starts_with(kTypePrefix)) {
-            m_impl->diagnostic = "Managed Script type key conflicts with an existing registration: " + type;
-            const std::string diagnostic = m_impl->diagnostic;
-            Retire(generation);
-            m_impl->diagnostic = diagnostic;
-            return false;
-        }
-        types.push_back(type);
-        m_impl->loader.candidate.executeAlways.insert_or_assign(type, (reply.flags & 1U) != 0);
-        // GET_TYPE flags=0 の bit 1 は gizmo presence の対応を表し、Integer の bit 0/1 が通常/選択 callback。
-        if ((reply.flags & TYPE_GIZMO_METADATA_FLAG) != 0) {
-            if (reply.integer < 0 || reply.integer > GIZMO_CALLBACK_MASK) {
-                Retire(generation);
-                return false;
-            }
-            m_impl->loader.candidate.gizmoCallbacks.emplace(type, static_cast<uint32_t>(reply.integer));
-        }
-        if ((reply.flags & TYPE_LIFECYCLE_METADATA_FLAG) != 0) {
-            m_impl->loader.candidate.lifecycleCallbacks.emplace(type, reply.flags & (TYPE_LIFECYCLE_METADATA_FLAG | LIFECYCLE_CALLBACK_MASK));
-        }
-        // 型ごとに、ソース名・ソース・スキーマ・要件を順に問い合わせて、候補へ保存する。
-        const uint32_t count = reply.index;
-        request.flags = 1;
-        std::string sourceName;
-        if (!Dispatch(request, reply, &sourceName) || reply.index != declaredTypes || sourceName.empty()) {
-            Retire(generation);
-            return false;
-        }
-        m_impl->loader.candidate.sourceNames.emplace(type, std::move(sourceName));
-        request.flags = 2;
-        std::string sourceJson;
-        if (!Dispatch(request, reply, &sourceJson) || reply.index != declaredTypes) {
-            Retire(generation);
-            return false;
-        }
-        m_impl->loader.candidate.sources.emplace(type, std::move(sourceJson));
-        request.flags = 3;
-        std::string schemaJson;
-        if (!Dispatch(request, reply, &schemaJson) || reply.index != declaredTypes) {
-            Retire(generation);
-            return false;
-        }
-        m_impl->loader.candidate.schemas.emplace(type, std::move(schemaJson));
-        // 要件から、実行順と必須のコンポーネントの一覧を取り出す。
-        request.flags = 4;
-        std::string requirements;
-        if (!Dispatch(request, reply, &requirements) || reply.index != declaredTypes || reply.integer < std::numeric_limits<int>::min() || reply.integer > std::numeric_limits<int>::max()) {
-            Retire(generation);
-            return false;
-        }
-        m_impl->loader.candidate.executionOrders.emplace(type, static_cast<int>(reply.integer));
-        std::vector<std::string> required;
-        std::istringstream lines(requirements);
-        for (std::string line; std::getline(lines, line);) {
-            if (!line.empty()) {
-                required.push_back(std::move(line));
-            }
-        }
-        m_impl->loader.candidate.requiredComponents.emplace(type, std::move(required));
-        if (index + 1 >= count) {
-            break;
         }
     }
     // 診断を取得して保存し、候補のアセンブリを確定する。
@@ -835,8 +900,8 @@ std::unique_ptr<Script> ManagedScriptRuntime::CreateAdapter(const std::string& t
     if (!Dispatch(request, reply)) {
         return nullptr;
     }
-    auto adapter = std::make_unique<ManagedScriptAdapter>(*this, typeName,
-        m_impl->loader.generation, reply.instanceId, owner, m_impl->loader.applied.executeAlways[typeName], savedScriptId);
+    auto adapter = std::make_unique<ManagedScriptAdapter>(*this,
+        ManagedScriptIdentity{typeName, m_impl->loader.generation, reply.instanceId, owner, m_impl->loader.applied.executeAlways[typeName], savedScriptId});
     adapter->m_executionOrder = m_impl->loader.applied.executionOrders.at(typeName);
     adapter->m_requiredComponents = m_impl->loader.applied.requiredComponents.at(typeName);
     m_impl->instances.AddAdapter(owner, adapter.get());

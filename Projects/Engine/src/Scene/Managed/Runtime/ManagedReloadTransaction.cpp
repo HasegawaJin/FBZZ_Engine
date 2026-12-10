@@ -191,8 +191,8 @@ bool ManagedScriptRuntime::ReloadTransaction::CreateCandidate(PreparedEntry& ite
     if (!m_runtime.Dispatch(request, reply)) {
         return false;
     }
-    item.candidate = std::make_unique<ManagedScriptAdapter>(m_runtime, type, m_generation, reply.instanceId,
-        owner, m_impl.loader.candidate.executeAlways[type], entry.savedScriptId);
+    item.candidate = std::make_unique<ManagedScriptAdapter>(m_runtime,
+        ManagedScriptIdentity{type, m_generation, reply.instanceId, owner, m_impl.loader.candidate.executeAlways[type], entry.savedScriptId});
     item.candidate->m_executionOrder = m_impl.loader.candidate.executionOrders.at(type);
     if (existing) {
         item.candidate->m_referenceBirth = existing->m_referenceBirth;

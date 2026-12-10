@@ -10,6 +10,7 @@
 #include <Engine/Scene/Components/Gameplay/PresentationComponents.hpp>
 #include <Engine/Scene/Components/Geometry/ProceduralMeshComponent.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Services/Rendering/ManagedRenderTransfers.hpp"
+#include "../../../../../Engine/src/Scene/Managed/Services/ManagedServiceCall.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServicesBridge.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Objects/ManagedObjectControls.hpp"
 #include <algorithm>
@@ -67,7 +68,8 @@ protected:
     {
         m_request.op = op;
         m_request.index = selector;
-        return m_transfers.Run(m_scene, *m_object, m_view, m_request, integer, values, text, m_result);
+        const scene::managed_detail::ManagedServiceCall call{m_scene, m_view, m_view, *m_object, nullptr, m_request, integer, values, text, false};
+        return m_transfers.Run(call, m_result);
     }
     int64_t BeginLine(uint32_t count, bool world = false)
     {

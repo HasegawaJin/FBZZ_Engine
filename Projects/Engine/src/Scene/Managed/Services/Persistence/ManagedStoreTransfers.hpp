@@ -12,13 +12,13 @@ namespace fbzz::scene {
 class Scene;
 class GameObject;
 namespace managed_detail {
+struct ManagedServiceCall;
 struct ManagedServiceResult;
 class ManagedStoreTransfers final {
 public:
     FBZZ_ENGINE_API ManagedStoreTransfers();
     FBZZ_ENGINE_API ~ManagedStoreTransfers();
-    FBZZ_ENGINE_API ManagedBridgeStatus Begin(Scene& scene, GameObject& target, const ManagedBridgeRequest& request,
-        int64_t expectedBytes, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result);
+    FBZZ_ENGINE_API ManagedBridgeStatus Begin(const ManagedServiceCall& call, ManagedServiceResult& result);
     FBZZ_ENGINE_API ManagedBridgeStatus Run(Scene& scene, GameObject& target, const ManagedBridgeRequest& request, ManagedServiceResult& result);
     FBZZ_ENGINE_API void CancelOwner(uint64_t owner);
     FBZZ_ENGINE_API void RetireGeneration(uint64_t generation);

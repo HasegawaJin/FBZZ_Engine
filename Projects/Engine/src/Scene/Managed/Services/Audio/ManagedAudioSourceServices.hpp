@@ -9,10 +9,9 @@
 #include <string>
 namespace fbzz::scene { class GameObject; }
 namespace fbzz::scene::managed_detail {
+struct ManagedServiceCall;
 struct ManagedServiceResult;
 /// @pre caller・Scene・row lifetime の権限は Runtime が検証済み。
 /// @return 不正 packet・scope・不在では対象と result を変更しない。
-FBZZ_ENGINE_API ManagedBridgeStatus RunAudioSourceSettings(GameObject& target, const ManagedBridgeRequest& request,
-    int64_t integer, std::span<const float> values, std::span<const std::string> text,
-    uint64_t relatedId, ManagedServiceResult& result);
+FBZZ_ENGINE_API ManagedBridgeStatus RunAudioSourceSettings(const ManagedServiceCall& call, uint64_t relatedId, ManagedServiceResult& result);
 } // namespace fbzz::scene::managed_detail

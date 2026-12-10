@@ -16,6 +16,7 @@
 #include <Engine/Scene/Components/Audio/AudioSourceComponent.hpp>
 #include "Scene/Managed/Services/Audio/ManagedAudioSourceServices.hpp"
 #include "Scene/Managed/Services/ManagedServicesBridge.hpp"
+#include "Scene/Managed/Services/ManagedServiceCall.hpp"
 #include <Physics/World/World.hpp>
 #include <array>
 #include <cstring>
@@ -137,7 +138,8 @@ protected:
         request.op = scene::ManagedBridgeOp::SERVICE_AUDIO;
         request.index = index;
         request.flags = read ? 1 : 0;
-        return scene::managed_detail::RunAudioSourceSettings(*m_object, request, integer, values, {}, related, m_result);
+        const scene::managed_detail::ManagedServiceCall call{m_scene, m_view, m_view, *m_object, nullptr, request, integer, values, {}, false};
+        return scene::managed_detail::RunAudioSourceSettings(call, related, m_result);
     }
     testkit::TempDir m_temp{"AudioSource"};
     SourceRecordingDevice m_device;
@@ -634,19 +636,19 @@ TEST_F(AudioSourceTest, BridgeRoutesNewAudioSettingsWithoutChangingOldSelectors)
     request.input = packet.data();
     request.inputBytes = static_cast<uint32_t>(packet.size());
 
-    ASSERT_EQ(bridge.Run(m_scene, m_view, *m_object, nullptr, request, m_result, false), scene::ManagedBridgeStatus::OK);
+    ASSERT_EQ(bridge.Run({m_scene, m_view, *m_object, nullptr, false}, request, m_result), scene::ManagedBridgeStatus::OK);
     EXPECT_NEAR(Source().lowPassCutoff, 0.4f, testkit::kTolerance);
     packet.fill(0);
     request.inputBytes = 24;
     request.index = 54;
     request.flags = 1;
 
-    ASSERT_EQ(bridge.Run(m_scene, m_view, *m_object, nullptr, request, m_result, false), scene::ManagedBridgeStatus::OK);
+    ASSERT_EQ(bridge.Run({m_scene, m_view, *m_object, nullptr, false}, request, m_result), scene::ManagedBridgeStatus::OK);
     EXPECT_NEAR(m_result.values[0], 0.4f, testkit::kTolerance);
     Source().volume = 0.7f;
     request.index = 5;
 
-    ASSERT_EQ(bridge.Run(m_scene, m_view, *m_object, nullptr, request, m_result, false), scene::ManagedBridgeStatus::OK);
+    ASSERT_EQ(bridge.Run({m_scene, m_view, *m_object, nullptr, false}, request, m_result), scene::ManagedBridgeStatus::OK);
     EXPECT_NEAR(m_result.values[0], 0.7f, testkit::kTolerance);
 }
 } /// @note namespace fbzz::tests

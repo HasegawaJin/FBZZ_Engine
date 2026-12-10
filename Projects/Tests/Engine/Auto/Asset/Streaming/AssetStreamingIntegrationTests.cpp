@@ -31,6 +31,7 @@
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServicesBridge.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/Rendering/ManagedMaterialTransfers.hpp"
+#include "../../../../../Engine/src/Scene/Managed/Services/ManagedServiceCall.hpp"
 #include <bit>
 #include <array>
 #include <cstring>
@@ -417,7 +418,7 @@ TEST_F(MaterialPathScratchTest, ManagedTransferReacquiresLoadOwnersAndHonorsRefl
     const size_t capacity = component.extraSlots.capacity();
     bool moved = false;
     callbacks->beforeImport = [&] { component.extraSlots.reserve(capacity + 16u); moved = true; };
-    ASSERT_EQ(transfers.Open(testScene, target, caller, request, 1, {}, property, result), scene::ManagedBridgeStatus::OK);
+    ASSERT_EQ(transfers.Open(scene::managed_detail::ManagedServiceCall{testScene, caller, caller, target, nullptr, request, 1, {}, property, false}, result), scene::ManagedBridgeStatus::OK);
     ASSERT_TRUE(moved);
     EXPECT_GT(component.extraSlots.capacity(), capacity);
     EXPECT_GT(result.integer, 0);
@@ -431,9 +432,9 @@ TEST_F(MaterialPathScratchTest, ManagedTransferReacquiresLoadOwnersAndHonorsRefl
         component.RawSlotAt(1) = scene::MaterialSlot{};
         component.RawSlotAt(1).SetMaterialPath(replacementPath);
     };
-    EXPECT_EQ(transfers.Open(testScene, target, caller, request, 1, {}, property, result), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    EXPECT_EQ(transfers.Open(scene::managed_detail::ManagedServiceCall{testScene, caller, caller, target, nullptr, request, 1, {}, property, false}, result), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
     EXPECT_NE(component.RawSlotAt(1).ReadAuthoring()->OwnerToken(), replaced->OwnerToken());
-    ASSERT_EQ(transfers.Open(testScene, target, caller, request, 1, {}, property, result), scene::ManagedBridgeStatus::OK);
+    ASSERT_EQ(transfers.Open(scene::managed_detail::ManagedServiceCall{testScene, caller, caller, target, nullptr, request, 1, {}, property, false}, result), scene::ManagedBridgeStatus::OK);
     const uint64_t token = static_cast<uint64_t>(result.integer);
     ASSERT_NE(token, 0u);
     const auto append = []<typename T>(std::string& bytes, const T& value) {
@@ -484,7 +485,7 @@ TEST_F(MaterialPathScratchTest, ManagedNumericWriteResolvesLazyMaterialBeforeIts
         request.generation = 7;
         scene::managed_detail::ManagedServiceResult result;
         const std::array<std::string, 2> property{"albedo", std::to_string(count)};
-        ASSERT_EQ(transfers.Open(testScene, target, caller, request, 0, {}, property, result), scene::ManagedBridgeStatus::OK);
+        ASSERT_EQ(transfers.Open(scene::managed_detail::ManagedServiceCall{testScene, caller, caller, target, nullptr, request, 0, {}, property, false}, result), scene::ManagedBridgeStatus::OK);
         const uint64_t reception = static_cast<uint64_t>(result.integer);
         ASSERT_NE(reception, 0u);
         const auto append = []<typename T>(std::string& bytes, const T& value) {
@@ -554,7 +555,7 @@ TEST_F(MaterialPathScratchTest, ManagedNumericWriteRejectsOwnerReplacementDuring
         replaced = true;
     };
 
-    EXPECT_EQ(transfers.Open(testScene, target, caller, request, 1, {}, property, result), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    EXPECT_EQ(transfers.Open(scene::managed_detail::ManagedServiceCall{testScene, caller, caller, target, nullptr, request, 1, {}, property, false}, result), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
 
     EXPECT_TRUE(replaced);
     const auto current = component.RawSlotAt(1).ReadAuthoring();
@@ -970,7 +971,7 @@ TEST_F(AssetStreamingIntegrationTest, ManagedMaterialNumericPagesValidateRealPro
             append(input, static_cast<uint32_t>(text.size()));
             input += text;
         }
-        return services.Run(scene, caller, target, nullptr, request(index, read, input), result, false);
+        return services.Run({scene, caller, target, nullptr, false}, request(index, read, input), result);
     };
     ASSERT_EQ(run(37, true, {}), scene::ManagedBridgeStatus::OK);
     EXPECT_EQ(result.integer, 1);
@@ -1017,7 +1018,7 @@ TEST_F(AssetStreamingIntegrationTest, ManagedMaterialNumericPagesValidateRealPro
     EXPECT_EQ(page[814], UINT32_MAX);
     packet.clear();
     append(packet, token);
-    ASSERT_EQ(services.Run(scene, caller, target, nullptr, request(35, true, packet), result, false), scene::ManagedBridgeStatus::OK);
+    ASSERT_EQ(services.Run({scene, caller, target, nullptr, false}, request(35, true, packet), result), scene::ManagedBridgeStatus::OK);
     ASSERT_EQ(run(32, false, {"values", "9004"}), scene::ManagedBridgeStatus::OK);
     const auto writeToken = static_cast<uint64_t>(result.integer);
     const auto stage = [&](uint64_t offset, uint32_t size, double last) {
@@ -1029,7 +1030,7 @@ TEST_F(AssetStreamingIntegrationTest, ManagedMaterialNumericPagesValidateRealPro
         for (uint32_t index = 0; index < size; ++index) {
             append(bytes, index + 1 == size ? last : 42.0);
         }
-        return services.Run(scene, caller, target, nullptr, request(33, false, bytes), result, false);
+        return services.Run({scene, caller, target, nullptr, false}, request(33, false, bytes), result);
     };
     ASSERT_EQ(stage(0, 8189, 42), scene::ManagedBridgeStatus::OK);
     EXPECT_TRUE(component.Authoring().integerParamOverrides.empty());
@@ -1037,7 +1038,7 @@ TEST_F(AssetStreamingIntegrationTest, ManagedMaterialNumericPagesValidateRealPro
     EXPECT_TRUE(component.Authoring().integerParamOverrides.empty());
     packet.clear();
     append(packet, writeToken);
-    ASSERT_EQ(services.Run(scene, caller, target, nullptr, request(34, false, packet), result, false), scene::ManagedBridgeStatus::OK);
+    ASSERT_EQ(services.Run({scene, caller, target, nullptr, false}, request(34, false, packet), result), scene::ManagedBridgeStatus::OK);
     EXPECT_EQ(result.integer, 1);
     ASSERT_EQ(component.Authoring().integerParamOverrides.at("values").size(), 9004u);
     EXPECT_EQ(component.Authoring().integerParamOverrides.at("values").back(), UINT32_MAX);
@@ -1050,7 +1051,7 @@ TEST_F(AssetStreamingIntegrationTest, ManagedMaterialNumericPagesValidateRealPro
     append(invalid, uint32_t{0});
     append(invalid, 1.0);
     append(invalid, std::numeric_limits<double>::quiet_NaN());
-    EXPECT_EQ(services.Run(scene, caller, target, nullptr, request(33, false, invalid), result, false), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    EXPECT_EQ(services.Run({scene, caller, target, nullptr, false}, request(33, false, invalid), result), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
     EXPECT_EQ(component.Authoring().integerParamOverrides.at("values").front(), 42);
     EXPECT_EQ(component.Authoring().integerParamOverrides.at("values").back(), UINT32_MAX);
     math::Matrix4 matrix; for (unsigned row = 0; row < 4; ++row) for (unsigned column = 0; column < 4; ++column) matrix.m[row][column] = static_cast<float>(row * 4 + column);
@@ -1107,7 +1108,7 @@ TEST_F(AssetStreamingIntegrationTest, ManagedAssetLeasesBindToCallerAndCancelBef
         request.callId = 13;
         request.input = input.data();
         request.inputBytes = static_cast<uint32_t>(input.size());
-        return services.Run(testScene, script, target, nullptr, request, result, false);
+        return services.Run({testScene, script, target, nullptr, false}, request, result);
     };
     ASSERT_EQ(invoke(caller, 0, false, 0, {0}, {"guid:" + guid}), scene::ManagedBridgeStatus::OK);
     const uint64_t lease = std::bit_cast<uint64_t>(result.integer);

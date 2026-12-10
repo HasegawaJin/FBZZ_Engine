@@ -14,9 +14,9 @@ class GameObject;
 struct JointComponent;
 }
 namespace fbzz::scene::managed_detail {
+struct ManagedServiceCall;
 struct ManagedServiceResult;
-FBZZ_ENGINE_API ManagedBridgeStatus RunManagedJointService(Scene& scene, Script& proxy, GameObject& owner, GameObject* related,
-    const ManagedBridgeRequest& request, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result, bool fixed);
+FBZZ_ENGINE_API ManagedBridgeStatus RunManagedJointService(const ManagedServiceCall& call, ManagedServiceResult& result);
 FBZZ_ENGINE_API bool PrepareJointChain(Scene& scene, GameObject& owner, std::span<GameObject* const> targets,
     float distance, uint32_t iterations, JointComponent& candidate);
 } // namespace fbzz::scene::managed_detail

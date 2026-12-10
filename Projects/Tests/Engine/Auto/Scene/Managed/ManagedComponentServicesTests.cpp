@@ -19,6 +19,7 @@
 #include <Engine/Scene/Components/Audio/AudioSpatialComponents.hpp>
 #include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedComponentServices.hpp"
+#include "../../../../../Engine/src/Scene/Managed/Services/ManagedServiceCall.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServiceSelectors.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/Physics/ManagedRagdollTransfers.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServicesBridge.hpp"
@@ -54,7 +55,8 @@ protected:
         request.op = op;
         request.index = SelectorNumber(selector);
         request.flags = read ? 1 : 0;
-        return scene::managed_detail::RunComponentServices(m_scene, m_view, *m_object, related, request, integer, values, text, m_result, fixed);
+        const scene::managed_detail::ManagedServiceCall call{m_scene, m_view, m_view, *m_object, related, request, integer, values, text, fixed};
+        return scene::managed_detail::RunComponentServices(call, m_result);
     }
     ComponentStatus Names(RagdollSelector selector, int64_t integer, std::span<const float> values = {}, std::span<const std::string> text = {})
     {
@@ -65,7 +67,8 @@ protected:
         request.instanceId = 9;
         request.generation = 11;
         request.callId = 13;
-        return m_transfers.Run(m_scene, *m_object, request, integer, values, text, m_result, true);
+        const scene::managed_detail::ManagedServiceCall call{m_scene, m_view, m_view, *m_object, nullptr, request, integer, values, text, true};
+        return m_transfers.Run(call, m_result);
     }
     scene::Scene m_scene;
     scene::Script m_view;

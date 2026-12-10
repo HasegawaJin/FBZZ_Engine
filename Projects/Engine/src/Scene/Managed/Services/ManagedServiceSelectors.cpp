@@ -79,16 +79,16 @@ ManagedBridgeStatus CheckManagedSelector(const ManagedBridgeRequest& request, bo
     return ManagedBridgeStatus::OK;
 }
 
-ManagedBridgeStatus EnterManagedComponentService(const GameObject& target, uint32_t kind, bool hasComponent,
-    bool badArguments, const ManagedBridgeRequest& request, bool read, bool fixedUpdate)
+ManagedBridgeStatus EnterManagedComponentService(const GameObject& target, const ManagedBridgeRequest& request,
+    const ManagedComponentEntry& entry)
 {
-    if (!hasComponent || ManagedObjectControls::IsPendingComponentRemoval(target, kind)) {
+    if (!entry.hasComponent || ManagedObjectControls::IsPendingComponentRemoval(target, entry.kind)) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
-    if (badArguments) {
+    if (entry.badArguments) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    return CheckManagedSelector(request, read, fixedUpdate);
+    return CheckManagedSelector(request, entry.read, entry.fixedUpdate);
 }
 
 } // namespace fbzz::scene::managed_detail

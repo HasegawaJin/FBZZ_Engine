@@ -47,6 +47,7 @@
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <cmath>
 #include <iterator>
+#include <optional>
 #include <vector>
 
 namespace fbzz::scene::managed_detail {
@@ -187,40 +188,25 @@ ManagedBridgeStatus ManagedObjectControls::Write(GameObject& target, uint32_t se
     return ManagedBridgeStatus::OK;
 }
 
-ManagedBridgeStatus ManagedObjectControls::Component(GameObject& target, uint32_t kind, ManagedBridgeOp op, bool& exists, uint64_t* lifetime)
+namespace {
+/// 削除予約中の Component への操作を先に裁く。読み取りは存在しない扱いの OK、追加は INVALID_ARGUMENT。それ以外は nullopt。
+std::optional<ManagedBridgeStatus> CheckPendingRemovalOp(const GameObject& target, uint32_t kind, ManagedBridgeOp op)
 {
-    exists = false;
-    if (lifetime) {
-        *lifetime = 0;
+    if (!ManagedObjectControls::IsPendingComponentRemoval(target, kind)) {
+        return std::nullopt;
     }
-    if (kind == 7) {
-        return ManagedBridgeStatus::UNSUPPORTED;
+    if (op == ManagedBridgeOp::COMPONENT_READ) {
+        return ManagedBridgeStatus::OK;
     }
-    if (kind >= target.m_pendingManagedComponentRemovals.size()) {
-        return ManagedBridgeStatus::UNSUPPORTED;
+    if (op == ManagedBridgeOp::COMPONENT_ADD) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    if (target.m_pendingManagedComponentRemovals.test(kind)) {
-        if (op == ManagedBridgeOp::COMPONENT_READ) {
-            return ManagedBridgeStatus::OK;
-        }
-        if (op == ManagedBridgeOp::COMPONENT_ADD) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-    }
-    if (kind > 0 && op == ManagedBridgeOp::COMPONENT_REMOVE) {
-        const auto status = Component(target, kind, ManagedBridgeOp::COMPONENT_READ, exists);
-        if (status == ManagedBridgeStatus::OK && exists) {
-            target.m_pendingManagedComponentRemovals.set(kind);
-        }
-        return status;
-    }
-    if (kind == static_cast<uint32_t>(ManagedNativeComponentKind::RIGID_BODY) && op == ManagedBridgeOp::COMPONENT_ADD) {
-        // authored row の寿命は Physics 実体の初期化から独立する。Physics 操作は各 service が実体を検証する。
-        const ManagedBridgeStatus prepared = PrepareRigidBodyForAdd(target);
-        if (prepared != ManagedBridgeStatus::OK) {
-            return prepared;
-        }
-    }
+    return std::nullopt;
+}
+
+/// Component の種類ごとの存在確認・追加・削除。種類の表は ManagedNativeComponentKinds.inl が持つ。
+ManagedBridgeStatus ComponentKindAccess(GameObject& target, uint32_t kind, ManagedBridgeOp op, bool& exists, uint64_t* lifetime)
+{
     switch (kind) {
     case static_cast<uint32_t>(ManagedNativeComponentKind::TRANSFORM):
         exists = true;
@@ -239,55 +225,120 @@ ManagedBridgeStatus ManagedObjectControls::Component(GameObject& target, uint32_
         return ManagedBridgeStatus::UNSUPPORTED;
     }
 }
+} // namespace
+
+ManagedBridgeStatus ManagedObjectControls::Component(GameObject& target, uint32_t kind, ManagedBridgeOp op, bool& exists, uint64_t* lifetime)
+{
+    exists = false;
+    if (lifetime) {
+        *lifetime = 0;
+    }
+    if (kind == 7 || kind >= target.m_pendingManagedComponentRemovals.size()) {
+        return ManagedBridgeStatus::UNSUPPORTED;
+    }
+    if (const auto pendingStatus = CheckPendingRemovalOp(target, kind, op)) {
+        return *pendingStatus;
+    }
+    if (kind > 0 && op == ManagedBridgeOp::COMPONENT_REMOVE) {
+        const auto status = Component(target, kind, ManagedBridgeOp::COMPONENT_READ, exists);
+        if (status == ManagedBridgeStatus::OK && exists) {
+            target.m_pendingManagedComponentRemovals.set(kind);
+        }
+        return status;
+    }
+    if (kind == static_cast<uint32_t>(ManagedNativeComponentKind::RIGID_BODY) && op == ManagedBridgeOp::COMPONENT_ADD) {
+        // authored row の寿命は Physics 実体の初期化から独立する。Physics 操作は各 service が実体を検証する。
+        const ManagedBridgeStatus prepared = PrepareRigidBodyForAdd(target);
+        if (prepared != ManagedBridgeStatus::OK) {
+            return prepared;
+        }
+    }
+    return ComponentKindAccess(target, kind, op, exists, lifetime);
+}
 
 bool ManagedObjectControls::IsPendingComponentRemoval(const GameObject& target, uint32_t kind)
 {
     return kind < target.m_pendingManagedComponentRemovals.size() && target.m_pendingManagedComponentRemovals.test(kind);
 }
 
-bool ManagedObjectControls::SetParent(GameObject& target, GameObject* parent)
+namespace {
+/// 親の付け替えで確かめる、再配置後のワールド姿勢の候補。parentIndex は prepared 内の親の位置 (先頭は新しい親を使う)。
+struct PreparedTransform {
+    GameObject* object;
+    Transform transform;
+    size_t parentIndex;
+};
+
+bool IsFiniteVector(const math::Vector3& value)
 {
-    Scene* scene = target.GetScene();
-    if (!scene || (parent && parent->GetScene() != scene)) {
-        return false;
-    }
-    const size_t slots = scene->EntitySlotCount();
+    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+}
+
+/// 回転が有限で、正規化できる長さを持つかを返す。
+bool IsUsableRotation(const math::Quaternion& value)
+{
+    const float length = value.Length();
+    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z) && std::isfinite(value.w)
+        && std::isfinite(length) && length >= 1e-6f;
+}
+
+/// 新しい親から根へ向かう祖先を検査する。対象自身・重複・無効な参照・範囲外を含む経路は拒否する。
+bool IsValidNewAncestry(Scene& scene, const GameObject& target, GameObject* parent, size_t slots)
+{
     std::vector<bool> ancestors(slots);
     for (GameObject* current = parent; current; current = current->GetParent()) {
         const uint32_t index = current->GetID().index;
-        if (current == &target || index >= slots || ancestors[index] || scene->GetGameObject(current->GetID()) != current) {
+        if (current == &target || index >= slots || ancestors[index] || scene.GetGameObject(current->GetID()) != current) {
             return false;
         }
         ancestors[index] = true;
     }
-    const auto finite = [](const math::Vector3& value) { return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z); };
-    const auto rotation = [](const math::Quaternion& value) {
-        const float length = value.Length();
-        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z) && std::isfinite(value.w)
-            && std::isfinite(length) && length >= 1e-6f;
-    };
-    struct Prepared {
-        GameObject* object;
-        Transform transform;
-        size_t parentIndex;
-    };
-    std::vector<Prepared> prepared{{&target, target.transform, EntityID::INVALID_INDEX}};
+    return true;
+}
+
+/// 候補の対象が、この Scene の有効で未訪問のオブジェクトかを確かめて訪問済みにする。
+bool VisitPreparedObject(Scene& scene, GameObject* object, size_t slots, std::vector<bool>& seen)
+{
+    if (!object || object->GetID().index >= slots || object->GetScene() != &scene || seen[object->GetID().index]
+        || scene.GetGameObject(object->GetID()) != object) {
+        return false;
+    }
+    seen[object->GetID().index] = true;
+    return true;
+}
+
+/// 候補の親のワールド姿勢を返す。先頭は新しい親 (無ければ nullptr)、それ以外は candidates 内の親。
+const Transform* ParentTransformOf(const std::vector<PreparedTransform>& prepared, size_t index, GameObject* parent)
+{
+    if (index != 0) {
+        return &prepared[prepared[index].parentIndex].transform;
+    }
+    return parent ? &parent->transform : nullptr;
+}
+
+/// 候補のローカル値が有限で、親のワールド姿勢と合成した結果も有限になることを確かめて、ワールド姿勢を更新する。
+bool ComputePreparedWorld(Transform& transform, const Transform* parentTransform)
+{
+    if (!IsFiniteVector(transform.position) || !IsFiniteVector(transform.scale) || !IsUsableRotation(transform.rotation)
+        || (parentTransform && !IsUsableRotation(parentTransform->worldRotation * transform.rotation))) {
+        return false;
+    }
+    UpdateWorldTransform(transform, parentTransform);
+    return IsFiniteVector(transform.worldPosition) && IsFiniteVector(transform.worldScale) && IsUsableRotation(transform.worldRotation);
+}
+
+/// 子孫を幅優先で候補へ並べながら、新しい親の下でのワールド姿勢を全件計算する。1 件でも不正なら false。
+bool PrepareReparentedSubtree(Scene& scene, GameObject& target, GameObject* parent, size_t slots, std::vector<PreparedTransform>& prepared)
+{
+    prepared.push_back({&target, target.transform, EntityID::INVALID_INDEX});
     std::vector<bool> seen(slots);
     for (size_t index = 0; index < prepared.size(); ++index) {
         GameObject* object = prepared[index].object;
-        if (!object || object->GetID().index >= slots || object->GetScene() != scene || seen[object->GetID().index]
-            || scene->GetGameObject(object->GetID()) != object) {
+        if (!VisitPreparedObject(scene, object, slots, seen)) {
             return false;
         }
-        seen[object->GetID().index] = true;
-        Transform& transform = prepared[index].transform;
-        const Transform* parentTransform = index == 0 ? (parent ? &parent->transform : nullptr) : &prepared[prepared[index].parentIndex].transform;
-        if (!finite(transform.position) || !finite(transform.scale) || !rotation(transform.rotation)
-            || (parentTransform && !rotation(parentTransform->worldRotation * transform.rotation))) {
-            return false;
-        }
-        UpdateWorldTransform(transform, parentTransform);
-        if (!finite(transform.worldPosition) || !finite(transform.worldScale) || !rotation(transform.worldRotation)) {
+        const Transform* parentTransform = ParentTransformOf(prepared, index, parent);
+        if (!ComputePreparedWorld(prepared[index].transform, parentTransform)) {
             return false;
         }
         for (int childIndex = 0; childIndex < object->GetChildCount(); ++childIndex) {
@@ -298,10 +349,25 @@ bool ManagedObjectControls::SetParent(GameObject& target, GameObject* parent)
             prepared.push_back({child, child->transform, index});
         }
     }
+    return true;
+}
+} // namespace
+
+bool ManagedObjectControls::SetParent(GameObject& target, GameObject* parent)
+{
+    Scene* scene = target.GetScene();
+    if (!scene || (parent && parent->GetScene() != scene)) {
+        return false;
+    }
+    const size_t slots = scene->EntitySlotCount();
+    std::vector<PreparedTransform> prepared;
+    if (!IsValidNewAncestry(*scene, target, parent, slots) || !PrepareReparentedSubtree(*scene, target, parent, slots, prepared)) {
+        return false;
+    }
     if (!target.SetParent(parent)) {
         return false;
     }
-    for (const Prepared& item : prepared) {
+    for (const PreparedTransform& item : prepared) {
         item.object->transform = item.transform;
     }
     return true;
@@ -360,48 +426,74 @@ void ManagedObjectControls::FlushScriptRemovals(Scene& scene)
     }
 }
 
-ManagedBridgeStatus ManagedObjectControls::Query(Scene& scene, GameObject* root, uint32_t scope, std::string_view name,
-    std::string_view tag, std::string_view part, bool includeInactive, std::vector<GameObject*>& results)
+namespace {
+/// 検索の走査で積む節。active は祖先まで含めた有効状態、depth は検索の起点からの深さ。
+struct QueryNode {
+    GameObject* object;
+    bool active;
+    uint32_t depth;
+};
+
+/// 検索対象の範囲 (0=Scene、1=直下、2=子孫、3=Prefab source 部位) に、この深さが含まれるかを返す。
+bool IsInQueryScope(uint32_t scope, uint32_t depth)
 {
-    if (scope > 3 || (scope != 0 && !root)) {
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    return scope == 0 || (scope == 1 && depth == 1) || (scope == 2 && depth != 0) || scope == 3;
+}
+
+/// 名前・タグ・Prefab 部位の条件に合うかを返す。空の条件は常に合う。
+bool MatchesObjectFilter(const GameObject& object, const ManagedObjectFilter& filter)
+{
+    return (filter.name.empty() || object.name == filter.name) && (filter.tag.empty() || object.tag == filter.tag)
+        && (filter.part.empty() || object.prefabSourceId == filter.part);
+}
+
+/// 検索で訪れる節が、この Scene の有効で未訪問のオブジェクトかを確かめて訪問済みにする。
+bool VisitQueryObject(Scene& scene, GameObject* object, size_t slots, std::vector<bool>& seen)
+{
+    if (!object || object->GetScene() != &scene || object->GetID().index >= slots
+        || scene.GetGameObject(object->GetID()) != object || seen[object->GetID().index]) {
+        return false;
     }
-    if (root && root->GetScene() != &scene) {
-        return ManagedBridgeStatus::SCENE_MISMATCH;
-    }
-    struct Node {
-        GameObject* object;
-        bool active;
-        uint32_t depth;
-    };
-    std::vector<Node> stack;
+    seen[object->GetID().index] = true;
+    return true;
+}
+
+/// 検索の起点の列を作る。Scene 全体なら親のいないオブジェクト、それ以外は指定の root。
+std::vector<GameObject*> CollectQueryRoots(Scene& scene, GameObject* root, uint32_t scope)
+{
     std::vector<GameObject*> roots;
-    if (scope == 0) {
-        for (GameObject& object : scene.GameObjects()) if (!object.GetParent()) roots.push_back(&object);
-    } else {
+    if (scope != 0) {
         roots.push_back(root);
+        return roots;
     }
+    for (GameObject& object : scene.GameObjects()) {
+        if (!object.GetParent()) {
+            roots.push_back(&object);
+        }
+    }
+    return roots;
+}
+
+/// 階層を深さ優先で走査し、範囲と条件に合うオブジェクトを順に prepared へ集める。循環・無効リンクは INVALID_ARGUMENT。
+ManagedBridgeStatus WalkQueryHierarchy(Scene& scene, const std::vector<GameObject*>& roots, uint32_t scope, const ManagedObjectFilter& filter,
+    std::vector<GameObject*>& prepared, std::vector<bool>& seen)
+{
+    std::vector<QueryNode> stack;
     for (auto item = roots.rbegin(); item != roots.rend(); ++item) {
         stack.push_back({*item, true, 0});
     }
     const size_t slots = scene.EntitySlotCount();
-    std::vector<bool> seen(slots);
-    std::vector<GameObject*> prepared;
     size_t visited = 0;
     while (!stack.empty()) {
-        Node node = stack.back();
+        const QueryNode node = stack.back();
         stack.pop_back();
         GameObject* object = node.object;
-        if (!object || object->GetScene() != &scene || object->GetID().index >= slots
-            || scene.GetGameObject(object->GetID()) != object || seen[object->GetID().index]) {
+        if (!VisitQueryObject(scene, object, slots, seen)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        seen[object->GetID().index] = true;
         ++visited;
         const bool active = node.active && object->activeSelf();
-        const bool inScope = scope == 0 || (scope == 1 && node.depth == 1) || (scope == 2 && node.depth != 0) || scope == 3;
-        if (inScope && (includeInactive || active) && (name.empty() || object->name == name)
-            && (tag.empty() || object->tag == tag) && (part.empty() || object->prefabSourceId == part)) {
+        if (IsInQueryScope(scope, node.depth) && (filter.includeInactive || active) && MatchesObjectFilter(*object, filter)) {
             prepared.push_back(object);
         }
         for (int index = object->GetChildCount() - 1; index >= 0; --index) {
@@ -415,20 +507,47 @@ ManagedBridgeStatus ManagedObjectControls::Query(Scene& scene, GameObject* root,
     if (scope == 0 && visited != scene.GameObjectCount()) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    // 指定 root より上の有効状態も条件に含め、破損した親経路は有限回で拒否する。
-    if (scope != 0 && !includeInactive) {
-        GameObject* parent = root->GetParent();
-        std::vector<bool> ancestors(slots);
-        while (parent) {
-            const uint32_t index = parent->GetID().index;
-            if (index >= slots || ancestors[index] || seen[index] || scene.GetGameObject(parent->GetID()) != parent) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            ancestors[index] = true;
-            if (!parent->activeSelf()) {
-                prepared.clear();
-            }
-            parent = parent->GetParent();
+    return ManagedBridgeStatus::OK;
+}
+
+/// 指定 root より上の有効状態も条件に含める。祖先に無効があれば結果を空にし、破損した親経路は有限回で拒否する。
+ManagedBridgeStatus ApplyAncestorActivity(Scene& scene, GameObject& root, const std::vector<bool>& seen, std::vector<GameObject*>& prepared)
+{
+    const size_t slots = scene.EntitySlotCount();
+    std::vector<bool> ancestors(slots);
+    for (GameObject* parent = root.GetParent(); parent; parent = parent->GetParent()) {
+        const uint32_t index = parent->GetID().index;
+        if (index >= slots || ancestors[index] || seen[index] || scene.GetGameObject(parent->GetID()) != parent) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        ancestors[index] = true;
+        if (!parent->activeSelf()) {
+            prepared.clear();
+        }
+    }
+    return ManagedBridgeStatus::OK;
+}
+} // namespace
+
+ManagedBridgeStatus ManagedObjectControls::Query(Scene& scene, GameObject* root, uint32_t scope, const ManagedObjectFilter& filter,
+    std::vector<GameObject*>& results)
+{
+    if (scope > 3 || (scope != 0 && !root)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    if (root && root->GetScene() != &scene) {
+        return ManagedBridgeStatus::SCENE_MISMATCH;
+    }
+    std::vector<bool> seen(scene.EntitySlotCount());
+    std::vector<GameObject*> prepared;
+    const ManagedBridgeStatus walkStatus = WalkQueryHierarchy(scene, CollectQueryRoots(scene, root, scope), scope, filter, prepared, seen);
+    if (walkStatus != ManagedBridgeStatus::OK) {
+        return walkStatus;
+    }
+    if (scope != 0 && !filter.includeInactive) {
+        const ManagedBridgeStatus ancestorStatus = ApplyAncestorActivity(scene, *root, seen, prepared);
+        if (ancestorStatus != ManagedBridgeStatus::OK) {
+            return ancestorStatus;
         }
     }
     results = std::move(prepared);

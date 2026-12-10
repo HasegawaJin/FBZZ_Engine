@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-04
 #include "ManagedPhysicsBridge.hpp"
+#include "../ManagedServiceCall.hpp"
 #include "../ManagedServicesBridge.hpp"
 #include "Engine/Scene/Components/Physics/ColliderComponent.hpp"
 #include "Engine/Scene/Components/Physics/RigidBodyComponent.hpp"
@@ -91,6 +92,69 @@ ManagedBridgeStatus ReplyFlag(ManagedBridgeReply& reply, bool value)
     return ManagedBridgeStatus::OK;
 }
 
+/// @brief 質量と静的フラグの書き込み。質量は有限で非負、静的フラグは 0 か 1 でなければならない。
+bool ApplyMassWrite(physics::RigidBody& body, const ManagedBridgeRequest& request)
+{
+    if (static_cast<ManagedPhysicsBodyValue>(request.index) == ManagedPhysicsBodyValue::MASS) {
+        if (!std::isfinite(request.x) || request.x < 0.0f || (request.x > 0.0f && !std::isfinite(1.0f / request.x))) {
+            return false;
+        }
+        body.SetMass(request.x);
+        return true;
+    }
+    if (request.x != 0.0f && request.x != 1.0f) {
+        return false;
+    }
+    body.m_isStatic = request.x == 1.0f;
+    body.SetMass(body.GetMass());
+    return true;
+}
+/// @brief 抵抗・CCD 半径・流れの結合係数の書き込み。値は有限で非負でなければならない。
+bool ApplyNonNegativeWrite(physics::RigidBody& body, const ManagedBridgeRequest& request)
+{
+    if (!std::isfinite(request.x) || request.x < 0.0f) {
+        return false;
+    }
+    switch (static_cast<ManagedPhysicsBodyValue>(request.index)) {
+    case ManagedPhysicsBodyValue::LINEAR_DRAG:
+        body.m_linearDrag = request.x;
+        break;
+    case ManagedPhysicsBodyValue::ANGULAR_DRAG:
+        body.m_angularDrag = request.x;
+        break;
+    case ManagedPhysicsBodyValue::CCD_RADIUS:
+        body.m_ccdRadius = request.x;
+        break;
+    default:
+        body.SetFlowCoupling(request.x);
+        break;
+    }
+    return true;
+}
+/// @brief CCD・重力・スリープの許可の書き込み。値は 0 か 1 でなければならない。
+bool ApplyToggleWrite(physics::RigidBody& body, const ManagedBridgeRequest& request)
+{
+    if (request.x != 0.0f && request.x != 1.0f) {
+        return false;
+    }
+    const bool enabled = request.x == 1.0f;
+    switch (static_cast<ManagedPhysicsBodyValue>(request.index)) {
+    case ManagedPhysicsBodyValue::USE_CCD:
+        body.m_useCCD = enabled;
+        break;
+    case ManagedPhysicsBodyValue::USE_GRAVITY:
+        body.m_useGravity = enabled;
+        break;
+    default:
+        body.m_allowSleeping = enabled;
+        if (!body.m_allowSleeping) {
+            body.WakeUp();
+        }
+        break;
+    }
+    return true;
+}
+
 bool ApplyWrite(physics::RigidBody& body, const ManagedBridgeRequest& request)
 {
     switch (static_cast<ManagedPhysicsBodyValue>(request.index)) {
@@ -107,42 +171,19 @@ bool ApplyWrite(physics::RigidBody& body, const ManagedBridgeRequest& request)
         body.SetAngularVelocity(Vector(request));
         return true;
     case ManagedPhysicsBodyValue::MASS:
-        if (!std::isfinite(request.x) || request.x < 0.0f
-            || (request.x > 0.0f && !std::isfinite(1.0f / request.x))) {
-            return false;
-        }
-        body.SetMass(request.x);
-        return true;
+    case ManagedPhysicsBodyValue::IS_STATIC:
+        return ApplyMassWrite(body, request);
     case ManagedPhysicsBodyValue::GRAVITY_SCALE:
         if (!std::isfinite(request.x)) {
             return false;
         }
         body.m_gravityScale = request.x;
         return true;
-    case ManagedPhysicsBodyValue::IS_STATIC:
-        if (request.x != 0.0f && request.x != 1.0f) {
-            return false;
-        }
-        body.m_isStatic = request.x == 1.0f;
-        body.SetMass(body.GetMass());
-        return true;
     case ManagedPhysicsBodyValue::LINEAR_DRAG:
     case ManagedPhysicsBodyValue::ANGULAR_DRAG:
     case ManagedPhysicsBodyValue::CCD_RADIUS:
     case ManagedPhysicsBodyValue::FLOW_COUPLING:
-        if (!std::isfinite(request.x) || request.x < 0.0f) {
-            return false;
-        }
-        if (request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::LINEAR_DRAG)) {
-            body.m_linearDrag = request.x;
-        } else if (request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::ANGULAR_DRAG)) {
-            body.m_angularDrag = request.x;
-        } else if (request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::CCD_RADIUS)) {
-            body.m_ccdRadius = request.x;
-        } else {
-            body.SetFlowCoupling(request.x);
-        }
-        return true;
+        return ApplyNonNegativeWrite(body, request);
     case ManagedPhysicsBodyValue::LOCAL_TIME_SCALE:
         if (!std::isfinite(request.x) || request.x < 0.0f || request.x > 8.0f) {
             return false;
@@ -152,20 +193,7 @@ bool ApplyWrite(physics::RigidBody& body, const ManagedBridgeRequest& request)
     case ManagedPhysicsBodyValue::USE_CCD:
     case ManagedPhysicsBodyValue::USE_GRAVITY:
     case ManagedPhysicsBodyValue::ALLOW_SLEEPING:
-        if (request.x != 0.0f && request.x != 1.0f) {
-            return false;
-        }
-        if (request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::USE_CCD)) {
-            body.m_useCCD = request.x == 1.0f;
-        } else if (request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::USE_GRAVITY)) {
-            body.m_useGravity = request.x == 1.0f;
-        } else {
-            body.m_allowSleeping = request.x == 1.0f;
-            if (!body.m_allowSleeping) {
-                body.WakeUp();
-            }
-        }
-        return true;
+        return ApplyToggleWrite(body, request);
     default:
         return false;
     }
@@ -223,6 +251,45 @@ bool ApplyCommand(physics::RigidBody& body, const ManagedBridgeRequest& request)
         return true;
     default:
         return false;
+    }
+}
+
+/// @brief ボディの値を種類ごとに読み取って reply へ詰める。
+ManagedBridgeStatus ReadBodyValue(ManagedBridgeReply& reply, ManagedPhysicsBodyValue selector, RigidBodyComponent& component, physics::RigidBody& body)
+{
+    switch (selector) {
+    case ManagedPhysicsBodyValue::VELOCITY:
+        return ReplyVector(reply, body.GetVelocity());
+    case ManagedPhysicsBodyValue::ANGULAR_VELOCITY:
+        return ReplyVector(reply, body.GetAngularVelocity());
+    case ManagedPhysicsBodyValue::POSITION:
+        return ReplyVector(reply, body.GetPosition());
+    case ManagedPhysicsBodyValue::MASS:
+        return ReplyScalar(reply, body.GetMass());
+    case ManagedPhysicsBodyValue::GRAVITY_SCALE:
+        return ReplyScalar(reply, body.m_gravityScale);
+    case ManagedPhysicsBodyValue::IS_STATIC:
+        return ReplyFlag(reply, body.IsStatic());
+    case ManagedPhysicsBodyValue::IS_SLEEPING:
+        return ReplyFlag(reply, body.IsSleeping());
+    case ManagedPhysicsBodyValue::LINEAR_DRAG:
+        return ReplyScalar(reply, body.m_linearDrag);
+    case ManagedPhysicsBodyValue::ANGULAR_DRAG:
+        return ReplyScalar(reply, body.m_angularDrag);
+    case ManagedPhysicsBodyValue::CCD_RADIUS:
+        return ReplyScalar(reply, body.m_ccdRadius);
+    case ManagedPhysicsBodyValue::LOCAL_TIME_SCALE:
+        return ReplyScalar(reply, body.m_timeScale);
+    case ManagedPhysicsBodyValue::FLOW_COUPLING:
+        return ReplyScalar(reply, component.flowCoupling);
+    case ManagedPhysicsBodyValue::USE_CCD:
+        return ReplyFlag(reply, body.m_useCCD);
+    case ManagedPhysicsBodyValue::USE_GRAVITY:
+        return ReplyFlag(reply, body.m_useGravity);
+    case ManagedPhysicsBodyValue::ALLOW_SLEEPING:
+        return ReplyFlag(reply, body.m_allowSleeping);
+    default:
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
 }
 
@@ -489,25 +556,87 @@ void ManagedPhysicsBridge::CommitTransforms()
     }
 }
 
+namespace {
+/// @brief 剛体の要求の flags と入力の大きさが、要求の種類に合っているかを返す。
+bool IsBodyRequestShapeValid(const ManagedBridgeRequest& request, bool command)
+{
+    const bool atPoint = command && (request.index == static_cast<uint32_t>(ManagedPhysicsBodyCommand::FORCE_AT_POINT)
+        || request.index == static_cast<uint32_t>(ManagedPhysicsBodyCommand::POINT_IMPULSE));
+    const bool freeze = command && (request.index == static_cast<uint32_t>(ManagedPhysicsBodyCommand::FREEZE_POSITION)
+        || request.index == static_cast<uint32_t>(ManagedPhysicsBodyCommand::FREEZE_ROTATION));
+    const bool validFlags = freeze ? (request.flags & ~7u) == 0 : request.flags == 0;
+    const bool validInput = atPoint ? request.inputBytes == 12 && request.input : request.inputBytes == 0;
+    return validFlags && validInput;
+}
+/// @brief 質量と静的フラグの書き込みか。慣性を形状から再計算する対象。
+bool RefreshesInertia(const ManagedBridgeRequest& request, bool writing)
+{
+    return writing && (request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::MASS)
+        || request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::IS_STATIC));
+}
+}
+/// @brief 剛体の位置を瞬間移動させる。Transform の階層が表現できるときだけ、剛体と Transform を更新する。
+ManagedBridgeStatus ManagedPhysicsBridge::TeleportBody(GameObject& target, RigidBodyComponent& component, physics::RigidBody& body,
+    physics::RigidBody& candidate)
+{
+    if (!PrepareTeleport(target, candidate.GetPosition())) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    const Transform* value = Shadow(target);
+    candidate.SetRotation(value->worldRotation);
+    if (!candidate.IsFiniteState()) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    body.SetPosition(candidate.GetPosition());
+    body.SetRotation(value->worldRotation);
+    CommitTransforms();
+    component.ResetPhysicsSyncState(target.transform.worldPosition, body.GetRotation());
+    return ManagedBridgeStatus::OK;
+}
+/// @brief 書き込みとコマンドを、コピーへ先に適用して検証し、妥当なときだけ実体へ反映する。
+ManagedBridgeStatus ManagedPhysicsBridge::ApplyBodyChange(GameObject& target, const ManagedBridgeRequest& request, RigidBodyComponent& component,
+    physics::RigidBody& body)
+{
+    const bool writing = request.op == ManagedBridgeOp::PHYSICS_BODY_WRITE;
+    physics::RigidBody candidate = body;
+    const bool refreshInertia = RefreshesInertia(request, writing);
+    const physics::Collider* inertiaSource = refreshInertia ? LiveInertiaSource(target, body.GetInertiaCollider()) : nullptr;
+    if (refreshInertia) {
+        candidate.SetInertiaFromCollider(inertiaSource);
+    }
+    if (!(writing ? ApplyWrite(candidate, request) : ApplyCommand(candidate, request)) || !candidate.IsFiniteState()) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    if (request.op == ManagedBridgeOp::PHYSICS_BODY_COMMAND && request.index == static_cast<uint32_t>(ManagedPhysicsBodyCommand::TELEPORT)) {
+        return TeleportBody(target, component, body, candidate);
+    }
+    // 候補で検証した同一操作を現在の実体へ一度だけ実行し、World に保持された body pointer を維持する。
+    if (refreshInertia) {
+        body.SetInertiaFromCollider(inertiaSource);
+    }
+    if (writing) {
+        ApplyWrite(body, request);
+    } else {
+        ApplyCommand(body, request);
+    }
+    if (writing && request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::FLOW_COUPLING)) {
+        component.flowCoupling = request.x;
+    }
+    return ManagedBridgeStatus::OK;
+}
 ManagedBridgeStatus ManagedPhysicsBridge::RunBody(GameObject& target, const ManagedBridgeRequest& request,
     ManagedBridgeReply& reply, bool fixedUpdate)
 {
     // op から読み取り・書き込み・コマンドを判別し、対象と flags を検査する。
     const bool reading = request.op == ManagedBridgeOp::PHYSICS_BODY_READ;
-    const bool writing = request.op == ManagedBridgeOp::PHYSICS_BODY_WRITE;
     const bool command = request.op == ManagedBridgeOp::PHYSICS_BODY_COMMAND;
-    if (!reading && !writing && !command) {
+    if (!reading && request.op != ManagedBridgeOp::PHYSICS_BODY_WRITE && !command) {
         return ManagedBridgeStatus::UNSUPPORTED;
     }
     if (!target.IsValid()) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
-    const bool atPoint = command && (request.index == static_cast<uint32_t>(ManagedPhysicsBodyCommand::FORCE_AT_POINT)
-        || request.index == static_cast<uint32_t>(ManagedPhysicsBodyCommand::POINT_IMPULSE));
-    const bool freeze = command && (request.index == static_cast<uint32_t>(ManagedPhysicsBodyCommand::FREEZE_POSITION)
-        || request.index == static_cast<uint32_t>(ManagedPhysicsBodyCommand::FREEZE_ROTATION));
-    if ((freeze ? (request.flags & ~7u) != 0 : request.flags != 0)
-        || (atPoint ? request.inputBytes != 12 || !request.input : request.inputBytes != 0)) {
+    if (!IsBodyRequestShapeValid(request, command)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     // 対象の RigidBody を取り出す。
@@ -527,41 +656,7 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunBody(GameObject& target, const Mana
         if (!body || !component->enabled) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        // 値の種類ごとに、ボディから読み取って返す。
-        switch (selector) {
-        case ManagedPhysicsBodyValue::VELOCITY:
-            return ReplyVector(reply, body->GetVelocity());
-        case ManagedPhysicsBodyValue::ANGULAR_VELOCITY:
-            return ReplyVector(reply, body->GetAngularVelocity());
-        case ManagedPhysicsBodyValue::POSITION:
-            return ReplyVector(reply, body->GetPosition());
-        case ManagedPhysicsBodyValue::MASS:
-            return ReplyScalar(reply, body->GetMass());
-        case ManagedPhysicsBodyValue::GRAVITY_SCALE:
-            return ReplyScalar(reply, body->m_gravityScale);
-        case ManagedPhysicsBodyValue::IS_STATIC:
-            return ReplyFlag(reply, body->IsStatic());
-        case ManagedPhysicsBodyValue::IS_SLEEPING:
-            return ReplyFlag(reply, body->IsSleeping());
-        case ManagedPhysicsBodyValue::LINEAR_DRAG:
-            return ReplyScalar(reply, body->m_linearDrag);
-        case ManagedPhysicsBodyValue::ANGULAR_DRAG:
-            return ReplyScalar(reply, body->m_angularDrag);
-        case ManagedPhysicsBodyValue::CCD_RADIUS:
-            return ReplyScalar(reply, body->m_ccdRadius);
-        case ManagedPhysicsBodyValue::LOCAL_TIME_SCALE:
-            return ReplyScalar(reply, body->m_timeScale);
-        case ManagedPhysicsBodyValue::FLOW_COUPLING:
-            return ReplyScalar(reply, component->flowCoupling);
-        case ManagedPhysicsBodyValue::USE_CCD:
-            return ReplyFlag(reply, body->m_useCCD);
-        case ManagedPhysicsBodyValue::USE_GRAVITY:
-            return ReplyFlag(reply, body->m_useGravity);
-        case ManagedPhysicsBodyValue::ALLOW_SLEEPING:
-            return ReplyFlag(reply, body->m_allowSleeping);
-        default:
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
+        return ReadBodyValue(reply, selector, *component, *body);
     }
     // 書き込みとコマンドは、固定更新中の有効なボディだけを対象にする。
     if (!fixedUpdate) {
@@ -570,43 +665,7 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunBody(GameObject& target, const Mana
     if (!body || !component->enabled) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
-    // コピーに先に適用して有限性を検証し、妥当なときだけ実体へ反映する。
-    physics::RigidBody candidate = *body;
-    const bool refreshInertia = writing && (request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::MASS)
-        || request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::IS_STATIC));
-    const physics::Collider* inertiaSource = refreshInertia ? LiveInertiaSource(target, body->GetInertiaCollider()) : nullptr;
-    if (refreshInertia) {
-        candidate.SetInertiaFromCollider(inertiaSource);
-    }
-    if (!(writing ? ApplyWrite(candidate, request) : ApplyCommand(candidate, request)) || !candidate.IsFiniteState()) {
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-    if (command && request.index == static_cast<uint32_t>(ManagedPhysicsBodyCommand::TELEPORT)) {
-        if (!PrepareTeleport(target, candidate.GetPosition())) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const Transform* value = Shadow(target);
-        candidate.SetRotation(value->worldRotation);
-        if (!candidate.IsFiniteState()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        body->SetPosition(candidate.GetPosition());
-        body->SetRotation(value->worldRotation);
-        CommitTransforms();
-        component->ResetPhysicsSyncState(target.transform.worldPosition, body->GetRotation());
-        return ManagedBridgeStatus::OK;
-    }
-    // 候補で検証した同一操作を現在の実体へ一度だけ実行し、World に保持された body pointer を維持する。
-    if (refreshInertia) {
-        body->SetInertiaFromCollider(inertiaSource);
-    }
-    if (writing) {
-        ApplyWrite(*body, request);
-    } else ApplyCommand(*body, request);
-    if (writing && request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::FLOW_COUPLING)) {
-        component->flowCoupling = request.x;
-    }
-    return ManagedBridgeStatus::OK;
+    return ApplyBodyChange(target, request, *component, *body);
 }
 
 ManagedBridgeStatus ManagedPhysicsBridge::RunWorld(const physics::World& world,
@@ -729,231 +788,194 @@ ManagedBridgeStatus WheelSettings(WheelColliderComponent& wheel, uint32_t proper
 
 } // namespace
 
-ManagedBridgeStatus ManagedPhysicsBridge::RunCollider(GameObject& target, uint32_t kind, uint32_t property, bool writing,
-    std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result, bool fixedUpdate)
+namespace {
+/// @brief Collider の形状の寸法を読み取る (property 3)。種類ごとに値の個数が違う。
+ManagedBridgeStatus ReadColliderShape(GameObject& target, uint32_t kind, ManagedServiceResult& result)
 {
-    if (!target.IsValid() || !target.GetScene()) {
-        return ManagedBridgeStatus::NOT_FOUND;
+    if (kind == 2 || kind == 16) {
+        const auto size = kind == 2 ? target.GetComponent<BoxColliderComponent>()->size : target.GetComponent<AabbColliderComponent>()->size;
+        result.values = {size.x, size.y, size.z};
+    } else if (kind == 3) {
+        result.values = {target.GetComponent<SphereColliderComponent>()->radius};
+    } else if (kind == 4) {
+        const auto& shape = *target.GetComponent<CapsuleColliderComponent>();
+        result.values = {shape.radius, shape.halfHeight};
+    } else if (kind == 15) {
+        const auto& shape = *target.GetComponent<CylinderColliderComponent>();
+        result.values = {shape.radius, shape.halfHeight};
+    } else {
+        return ManagedBridgeStatus::UNSUPPORTED;
     }
-    // WheelCollider は専用の設定として扱う。
-    if (kind == static_cast<uint32_t>(ManagedNativeComponentKind::WHEEL_COLLIDER)) {
-        auto* wheel = target.GetComponent<WheelColliderComponent>();
-        if (!wheel) {
-            return ManagedBridgeStatus::NOT_FOUND;
-        }
-        if (!text.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        return WheelSettings(*wheel, property, writing, values, result, fixedUpdate);
+    return ManagedBridgeStatus::OK;
+}
+/// @brief MeshCollider か ConvexHullCollider のメッシュ設定を読み取る (property 13〜15)。
+ManagedBridgeStatus ReadColliderMesh(GameObject& target, uint32_t kind, uint32_t property, ManagedServiceResult& result)
+{
+    if (kind != 17 && kind != 18) {
+        return ManagedBridgeStatus::UNSUPPORTED;
     }
-    // それ以外の Collider は種類から対象を選ぶ。
-    ColliderComponent* component = SelectCollider(target, kind);
-    if (!component) {
-        return ManagedBridgeStatus::NOT_FOUND;
+    const auto* mesh = kind == 17 ? target.GetComponent<MeshColliderComponent>() : nullptr;
+    const auto* hull = kind == 18 ? target.GetComponent<ConvexHullColliderComponent>() : nullptr;
+    if (property == 13) {
+        result.text = {mesh ? mesh->meshPath : hull->meshPath};
+    } else if (property == 14) {
+        result.integer = mesh ? mesh->meshIndex : hull->meshIndex;
+    } else {
+        result.integer = (mesh ? mesh->useTransformScale : hull->useTransformScale) ? 1 : 0;
     }
-    // 読み取りは値を結果へ詰め、書き込みは検証してから反映する。
-    if (!writing) {
-        if (!values.empty() || !text.empty()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
+    return ManagedBridgeStatus::OK;
+}
+/// @brief property 0〜2・4〜12 の読み取り。扱わない property は UNSUPPORTED。
+ManagedBridgeStatus ReadColliderBasic(GameObject& target, const ColliderComponent& component, uint32_t property, ManagedServiceResult& result)
+{
+    switch (property) {
+    case 0:
+        result.integer = component.enabled ? 1 : 0;
+        break;
+    case 1:
+        result.integer = component.isTrigger ? 1 : 0;
+        break;
+    case 2:
+        result.values = {component.center.x, component.center.y, component.center.z};
+        break;
+    case 4:
+        result.values = {component.material.staticFriction};
+        break;
+    case 5:
+        result.values = {component.material.dynamicFriction};
+        break;
+    case 6:
+        result.values = {component.material.restitution};
+        break;
+    case 7:
+        result.values = {component.material.density};
+        break;
+    case 8:
+        result.text = {component.physicsMaterialPath};
+        break;
+    case 9:
+        result.integer = component.attachToParentBody ? 1 : 0;
+        break;
+    case 10: {
+        math::Vector3 min, max;
+        result.integer = ScriptColliderProxy::TryGetPrimitiveWorldBounds(&target, min, max) ? 1 : 0;
+        if (result.integer) {
+            result.values = {min.x, min.y, min.z, max.x, max.y, max.z};
         }
-        switch (property) {
-        case 0:
-            result.integer = component->enabled ? 1 : 0;
-            break;
-        case 1:
-            result.integer = component->isTrigger ? 1 : 0;
-            break;
-        case 2:
-            result.values = {component->center.x, component->center.y, component->center.z};
-            break;
-        case 3:
-            if (kind == 2 || kind == 16) {
-                const auto size = kind == 2 ? target.GetComponent<BoxColliderComponent>()->size : target.GetComponent<AabbColliderComponent>()->size;
-                result.values = {size.x, size.y, size.z};
-            } else if (kind == 3) result.values = {target.GetComponent<SphereColliderComponent>()->radius};
-            else if (kind == 4) {
-                const auto& shape = *target.GetComponent<CapsuleColliderComponent>();
-                result.values = {shape.radius, shape.halfHeight};
-            } else if (kind == 15) {
-                const auto& shape = *target.GetComponent<CylinderColliderComponent>();
-                result.values = {shape.radius, shape.halfHeight};
-            } else {
-                return ManagedBridgeStatus::UNSUPPORTED;
-            }
-            break;
-        case 4:
-            result.values = {component->material.staticFriction};
-            break;
-        case 5:
-            result.values = {component->material.dynamicFriction};
-            break;
-        case 6:
-            result.values = {component->material.restitution};
-            break;
-        case 7:
-            result.values = {component->material.density};
-            break;
-        case 8:
-            result.text = {component->physicsMaterialPath};
-            break;
-        case 9:
-            result.integer = component->attachToParentBody ? 1 : 0;
-            break;
-        case 10: {
-            math::Vector3 min, max;
-            result.integer = ScriptColliderProxy::TryGetPrimitiveWorldBounds(&target, min, max) ? 1 : 0;
-            if (result.integer) {
-                result.values = {min.x, min.y, min.z, max.x, max.y, max.z};
-            }
-            break;
-        }
-        case 11:
-            result.integer = static_cast<int64_t>(component->material.restitutionCombine);
-            break;
-        case 12:
-            result.integer = static_cast<int64_t>(component->material.frictionCombine);
-            break;
-        case 13:
-        case 14:
-        case 15: {
-            if (kind != 17 && kind != 18) {
-                return ManagedBridgeStatus::UNSUPPORTED;
-            }
-            const auto* mesh = kind == 17 ? target.GetComponent<MeshColliderComponent>() : nullptr;
-            const auto* hull = kind == 18 ? target.GetComponent<ConvexHullColliderComponent>() : nullptr;
-            if (property == 13) {
-                result.text = {mesh ? mesh->meshPath : hull->meshPath};
-            } else if (property == 14) {
-                result.integer = mesh ? mesh->meshIndex : hull->meshIndex;
-            } else {
-                result.integer = (mesh ? mesh->useTransformScale : hull->useTransformScale) ? 1 : 0;
-            }
-            break;
-        }
-        default:
-            return ManagedBridgeStatus::UNSUPPORTED;
-        }
-        return ManagedBridgeStatus::OK;
+        break;
     }
-    // 書き込みは固定更新中だけ許し、値が有限であることを確かめてから反映する。
-    if (!fixedUpdate) {
-        return ManagedBridgeStatus::INVALID_SCOPE;
+    case 11:
+        result.integer = static_cast<int64_t>(component.material.restitutionCombine);
+        break;
+    case 12:
+        result.integer = static_cast<int64_t>(component.material.frictionCombine);
+        break;
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
     }
-    for (float value : values) if (!std::isfinite(value)) return ManagedBridgeStatus::INVALID_ARGUMENT;
-    if (property == 8) {
-        if (!values.empty() || text.size() != 1) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        component->SetPhysicsMaterialPath(text[0]);
-        return ManagedBridgeStatus::OK;
-    }
-    if (!text.empty()) {
+    return ManagedBridgeStatus::OK;
+}
+/// @brief Collider の読み取り。値を持たない property の番号ごとに、基本・形状・メッシュの読み取りへ振り分ける。
+ManagedBridgeStatus ReadCollider(const ManagedServiceCall& call, uint32_t kind, const ColliderComponent& component, ManagedServiceResult& result)
+{
+    if (!call.values.empty() || !call.text.empty()) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
+    const uint32_t property = call.request.index;
     if (property == 3) {
-        if (kind == 2 || kind == 16) {
-            if (values.size() != 3 || values[0] <= 0 || values[1] <= 0 || values[2] <= 0) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            const math::Vector3 size{values[0], values[1], values[2]};
-            if (!ShapeBoundsFinite(target, size * 0.5f) || !std::isfinite(size.x * size.y * size.z)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            ReleaseInertiaSource(target, component->collider.get());
-            if (kind == 2) {
-                target.GetComponent<BoxColliderComponent>()->SetSize(size);
-            } else target.GetComponent<AabbColliderComponent>()->SetSize(size);
-        } else if (kind == 3) {
-            if (values.size() != 1 || values[0] < 0) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            const float radius = values[0];
-            if (!ShapeBoundsFinite(target, {radius, radius, radius}) || !std::isfinite(radius * radius * radius)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            ReleaseInertiaSource(target, component->collider.get());
-            target.GetComponent<SphereColliderComponent>()->SetRadius(values[0]);
-        } else if (kind == 4 || kind == 15) {
-            if (values.size() != 2 || values[0] < 0 || values[1] < 0) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            if (!ShapeBoundsFinite(target, {values[0], values[0] + values[1], values[0]})
-                || !std::isfinite(values[0] * values[0] * (values[0] + values[1]))) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            ReleaseInertiaSource(target, component->collider.get());
-            if (kind == 4) {
-                target.GetComponent<CapsuleColliderComponent>()->SetCapsule(values[0], values[1]);
-            }
-            else {
-                target.GetComponent<CylinderColliderComponent>()->SetCylinder(values[0], values[1]);
-            }
-        } else {
-            return ManagedBridgeStatus::UNSUPPORTED;
-        }
-        return ManagedBridgeStatus::OK;
+        return ReadColliderShape(call.target, kind, result);
     }
-    if (property == 2) {
-        if (values.size() != 3) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const math::Vector3 center{values[0], values[1], values[2]};
-        const math::Vector3& scale = target.transform.worldScale;
-        const math::Vector3 scaledCenter{center.x * scale.x, center.y * scale.y, center.z * scale.z};
-        if (!IsFinite(scaledCenter) || !IsFinite(target.transform.worldPosition
-            + target.transform.worldRotation * scaledCenter)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        component->SetCenter({values[0], values[1], values[2]});
-        return ManagedBridgeStatus::OK;
+    if (property >= 13 && property <= 15) {
+        return ReadColliderMesh(call.target, kind, property, result);
     }
-    if (values.size() != 1) {
+    return ReadColliderBasic(call.target, component, property, result);
+}
+/// @brief 箱か AABB の寸法を、境界が有限であることを確かめてから設定する。
+ManagedBridgeStatus WriteBoxSize(GameObject& target, uint32_t kind, ColliderComponent& component, std::span<const float> values)
+{
+    if (values.size() != 3 || values[0] <= 0 || values[1] <= 0 || values[2] <= 0) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    const float value = values[0];
-    if (property == 11 || property == 12) {
-        if (value < 0 || value > 4 || std::floor(value) != value) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        auto material = component->material;
-        if (property == 11) {
-            material.restitutionCombine = static_cast<physics::PhysicsMaterialCombine>(static_cast<uint32_t>(value));
-        }
-        else {
-            material.frictionCombine = static_cast<physics::PhysicsMaterialCombine>(static_cast<uint32_t>(value));
-        }
-        component->SetMaterial(material);
-        return ManagedBridgeStatus::OK;
-    }
-    if (property == 15) {
-        if ((kind != 17 && kind != 18) || (value != 0 && value != 1)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (kind == 17) {
-            target.GetComponent<MeshColliderComponent>()->useTransformScale = value == 1;
-        }
-        else {
-            target.GetComponent<ConvexHullColliderComponent>()->useTransformScale = value == 1;
-        }
-        return ManagedBridgeStatus::OK;
-    }
-    if (property == 0 || property == 1 || property == 9) {
-        if (value != 0 && value != 1) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        if (property == 0) {
-            component->SetEnabled(value == 1);
-        } else if (property == 1) {
-            component->SetTrigger(value == 1);
-        } else {
-            component->attachToParentBody = value == 1;
-        }
-        return ManagedBridgeStatus::OK;
-    }
-    if (property < 4 || property > 7 || value < 0 || (property == 6 && value > 1)) {
+    const math::Vector3 size{values[0], values[1], values[2]};
+    if (!ShapeBoundsFinite(target, size * 0.5f) || !std::isfinite(size.x * size.y * size.z)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    auto material = component->material;
+    ReleaseInertiaSource(target, component.collider.get());
+    if (kind == 2) {
+        target.GetComponent<BoxColliderComponent>()->SetSize(size);
+    } else {
+        target.GetComponent<AabbColliderComponent>()->SetSize(size);
+    }
+    return ManagedBridgeStatus::OK;
+}
+/// @brief 球の半径を、境界が有限であることを確かめてから設定する。
+ManagedBridgeStatus WriteSphereRadius(GameObject& target, ColliderComponent& component, std::span<const float> values)
+{
+    if (values.size() != 1 || values[0] < 0) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    const float radius = values[0];
+    if (!ShapeBoundsFinite(target, {radius, radius, radius}) || !std::isfinite(radius * radius * radius)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    ReleaseInertiaSource(target, component.collider.get());
+    target.GetComponent<SphereColliderComponent>()->SetRadius(values[0]);
+    return ManagedBridgeStatus::OK;
+}
+/// @brief カプセルか円柱の半径と半分の高さを、境界が有限であることを確かめてから設定する。
+ManagedBridgeStatus WriteCapsuleSize(GameObject& target, uint32_t kind, ColliderComponent& component, std::span<const float> values)
+{
+    if (values.size() != 2 || values[0] < 0 || values[1] < 0) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    if (!ShapeBoundsFinite(target, {values[0], values[0] + values[1], values[0]})
+        || !std::isfinite(values[0] * values[0] * (values[0] + values[1]))) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    ReleaseInertiaSource(target, component.collider.get());
+    if (kind == 4) {
+        target.GetComponent<CapsuleColliderComponent>()->SetCapsule(values[0], values[1]);
+    } else {
+        target.GetComponent<CylinderColliderComponent>()->SetCylinder(values[0], values[1]);
+    }
+    return ManagedBridgeStatus::OK;
+}
+/// @brief 形状の寸法 (property 3) の書き込み。種類ごとの設定へ振り分ける。
+ManagedBridgeStatus WriteColliderShape(GameObject& target, uint32_t kind, ColliderComponent& component, std::span<const float> values)
+{
+    if (kind == 2 || kind == 16) {
+        return WriteBoxSize(target, kind, component, values);
+    }
+    if (kind == 3) {
+        return WriteSphereRadius(target, component, values);
+    }
+    if (kind == 4 || kind == 15) {
+        return WriteCapsuleSize(target, kind, component, values);
+    }
+    return ManagedBridgeStatus::UNSUPPORTED;
+}
+/// @brief 中心 (property 2) の書き込み。ワールドの位置が有限であることを確かめる。
+ManagedBridgeStatus WriteColliderCenter(GameObject& target, ColliderComponent& component, std::span<const float> values)
+{
+    if (values.size() != 3) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    const math::Vector3 center{values[0], values[1], values[2]};
+    const math::Vector3& scale = target.transform.worldScale;
+    const math::Vector3 scaledCenter{center.x * scale.x, center.y * scale.y, center.z * scale.z};
+    if (!IsFinite(scaledCenter) || !IsFinite(target.transform.worldPosition + target.transform.worldRotation * scaledCenter)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    component.SetCenter({values[0], values[1], values[2]});
+    return ManagedBridgeStatus::OK;
+}
+/// @brief 物理マテリアルの値 1 つ (property 4〜7、摩擦・反発・密度) を設定する。
+ManagedBridgeStatus WriteMaterialValue(ColliderComponent& component, uint32_t property, float value)
+{
+    if (value < 0 || (property == 6 && value > 1)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    auto material = component.material;
     if (property == 4) {
         material.staticFriction = value;
     }
@@ -966,22 +988,124 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunCollider(GameObject& target, uint32
     if (property == 7) {
         material.density = value;
     }
-    component->SetMaterial(material);
+    component.SetMaterial(material);
     return ManagedBridgeStatus::OK;
 }
-
-ManagedBridgeStatus ManagedPhysicsBridge::RunColliderCommand(GameObject& target, uint32_t kind, uint32_t command,
-    std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result, bool fixedUpdate)
+/// @brief 値が 1 つの property (0・1・9・11・12・15) の書き込み。それ以外は物理マテリアルの値として扱う。
+ManagedBridgeStatus WriteColliderScalar(GameObject& target, uint32_t kind, ColliderComponent& component, uint32_t property, float value)
 {
-    if (!fixedUpdate) {
+    if (property == 11 || property == 12) {
+        if (value < 0 || value > 4 || std::floor(value) != value) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        auto material = component.material;
+        const auto combine = static_cast<physics::PhysicsMaterialCombine>(static_cast<uint32_t>(value));
+        (property == 11 ? material.restitutionCombine : material.frictionCombine) = combine;
+        component.SetMaterial(material);
+        return ManagedBridgeStatus::OK;
+    }
+    if (property == 15) {
+        if ((kind != 17 && kind != 18) || (value != 0 && value != 1)) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        if (kind == 17) {
+            target.GetComponent<MeshColliderComponent>()->useTransformScale = value == 1;
+        } else {
+            target.GetComponent<ConvexHullColliderComponent>()->useTransformScale = value == 1;
+        }
+        return ManagedBridgeStatus::OK;
+    }
+    if (property == 0 || property == 1 || property == 9) {
+        if (value != 0 && value != 1) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        if (property == 0) {
+            component.SetEnabled(value == 1);
+        } else if (property == 1) {
+            component.SetTrigger(value == 1);
+        } else {
+            component.attachToParentBody = value == 1;
+        }
+        return ManagedBridgeStatus::OK;
+    }
+    if (property < 4 || property > 7) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    return WriteMaterialValue(component, property, value);
+}
+/// @brief Collider の書き込み。固定更新中だけ許し、値が有限であることを確かめてから反映する。
+ManagedBridgeStatus WriteCollider(const ManagedServiceCall& call, uint32_t kind, ColliderComponent& component)
+{
+    if (!call.fixedUpdate) {
         return ManagedBridgeStatus::INVALID_SCOPE;
+    }
+    const auto values = call.values;
+    for (float value : values) {
+        if (!std::isfinite(value)) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+    }
+    const uint32_t property = call.request.index;
+    if (property == 8) {
+        if (!values.empty() || call.text.size() != 1) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        component.SetPhysicsMaterialPath(call.text[0]);
+        return ManagedBridgeStatus::OK;
+    }
+    if (!call.text.empty()) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    if (property == 3) {
+        return WriteColliderShape(call.target, kind, component, values);
+    }
+    if (property == 2) {
+        return WriteColliderCenter(call.target, component, values);
+    }
+    if (values.size() != 1) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    return WriteColliderScalar(call.target, kind, component, property, values[0]);
+}
+} // namespace
+/// @brief Collider の読み書きを、種類から対象の Component を選んで処理する。WheelCollider は専用の設定として扱う。
+ManagedBridgeStatus ManagedPhysicsBridge::RunCollider(const ManagedServiceCall& call, uint32_t kind, bool writing, ManagedServiceResult& result)
+{
+    GameObject& target = call.target;
+    if (!target.IsValid() || !target.GetScene()) {
+        return ManagedBridgeStatus::NOT_FOUND;
+    }
+    if (kind == static_cast<uint32_t>(ManagedNativeComponentKind::WHEEL_COLLIDER)) {
+        auto* wheel = target.GetComponent<WheelColliderComponent>();
+        if (!wheel) {
+            return ManagedBridgeStatus::NOT_FOUND;
+        }
+        if (!call.text.empty()) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        return WheelSettings(*wheel, call.request.index, writing, call.values, result, call.fixedUpdate);
     }
     ColliderComponent* component = SelectCollider(target, kind);
     if (!component) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
+    return writing ? WriteCollider(call, kind, *component) : ReadCollider(call, kind, *component, result);
+}
+/// @brief Collider への命令 (物理マテリアルのプリセット・メッシュの設定) を、固定更新中だけ処理する。
+ManagedBridgeStatus ManagedPhysicsBridge::RunColliderCommand(const ManagedServiceCall& call, uint32_t kind, ManagedServiceResult& result)
+{
+    if (!call.fixedUpdate) {
+        return ManagedBridgeStatus::INVALID_SCOPE;
+    }
+    GameObject& target = call.target;
+    const auto& text = call.text;
+    const uint32_t command = call.request.index;
+    ColliderComponent* component = SelectCollider(target, kind);
+    if (!component) {
+        return ManagedBridgeStatus::NOT_FOUND;
+    }
     if (command == 0) {
-        if (!values.empty() || text.size() != 1) {
+        if (!call.values.empty() || text.size() != 1) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         const auto* material = physics::PhysicsMaterial::FindPreset(text[0].c_str());
@@ -991,25 +1115,24 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunColliderCommand(GameObject& target,
         }
         return ManagedBridgeStatus::OK;
     }
-    if (command == 1) {
-        if ((kind != 17 && kind != 18) || !values.empty() || text.size() != 2) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        int index = 0;
-        const auto parsed = std::from_chars(text[1].data(), text[1].data() + text[1].size(), index);
-        if (parsed.ec != std::errc{} || parsed.ptr != text[1].data() + text[1].size() || index < 0) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        ReleaseInertiaSource(target, component->collider.get());
-        if (kind == 17) {
-            target.GetComponent<MeshColliderComponent>()->SetMesh(text[0], index);
-        }
-        else {
-            target.GetComponent<ConvexHullColliderComponent>()->SetMesh(text[0], index);
-        }
-        return ManagedBridgeStatus::OK;
+    if (command != 1) {
+        return ManagedBridgeStatus::UNSUPPORTED;
     }
-    return ManagedBridgeStatus::UNSUPPORTED;
+    if ((kind != 17 && kind != 18) || !call.values.empty() || text.size() != 2) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    int index = 0;
+    const auto parsed = std::from_chars(text[1].data(), text[1].data() + text[1].size(), index);
+    if (parsed.ec != std::errc{} || parsed.ptr != text[1].data() + text[1].size() || index < 0) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    ReleaseInertiaSource(target, component->collider.get());
+    if (kind == 17) {
+        target.GetComponent<MeshColliderComponent>()->SetMesh(text[0], index);
+    } else {
+        target.GetComponent<ConvexHullColliderComponent>()->SetMesh(text[0], index);
+    }
+    return ManagedBridgeStatus::OK;
 }
 
 ManagedBridgeStatus ManagedPhysicsBridge::MoveWorld(GameObject& target, const math::Vector3& position, bool fixedUpdate)
@@ -1034,129 +1157,219 @@ ManagedBridgeStatus ManagedPhysicsBridge::MoveWorld(GameObject& target, const ma
     return ManagedBridgeStatus::OK;
 }
 
-ManagedBridgeStatus ManagedPhysicsBridge::Query(Scene& scene, const physics::World& world,
-    const ManagedBridgeRequest& request, std::vector<ManagedPhysicsHit>& hits, GameObject* ignored)
+namespace {
+/// @brief 問い合わせの種類と入力の読み取り結果。
+struct QuerySpec {
+    bool filtered = false;                              ///< フィルター付きか。
+    bool ray = false;                                   ///< 最初のヒットだけを返すレイか。
+    bool all = false;                                   ///< すべてのヒットを返すレイか。
+    bool sphere = false;                                ///< 球のキャストか。
+    bool overlap = false;                               ///< 球の重なりか。
+    math::Vector3 direction = math::Vector3::ZERO;      ///< レイの方向。
+    float radius = 0.0f;                                ///< 球の半径。
+    uint32_t mask = UINT32_MAX;                         ///< 対象のレイヤーマスク。
+    uint32_t triggers = 0;                              ///< トリガーの扱い (0 全て・1 除外・2 のみ)。
+};
+/// @brief 要求の op から問い合わせの種類を判別する。どの種類でもなければ false。
+bool ClassifyQuery(ManagedBridgeOp op, QuerySpec& spec)
 {
-    // op から問い合わせの種類 (レイ・球・全ヒット・オーバーラップ) とフィルターの有無を判別し、入力のサイズを検査する。
-    const bool filtered = request.op >= ManagedBridgeOp::PHYSICS_RAYCAST_FILTERED && request.op <= ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED;
-    const bool ray = request.op == ManagedBridgeOp::PHYSICS_RAYCAST || request.op == ManagedBridgeOp::PHYSICS_RAYCAST_FILTERED;
-    const bool all = request.op == ManagedBridgeOp::PHYSICS_RAYCAST_ALL || request.op == ManagedBridgeOp::PHYSICS_RAYCAST_ALL_FILTERED;
-    const bool sphere = request.op == ManagedBridgeOp::PHYSICS_SPHERE_CAST || request.op == ManagedBridgeOp::PHYSICS_SPHERE_CAST_FILTERED;
-    const bool overlap = request.op == ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE || request.op == ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED;
-    if (!ray && !all && !sphere && !overlap) {
+    spec.filtered = op >= ManagedBridgeOp::PHYSICS_RAYCAST_FILTERED && op <= ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED;
+    spec.ray = op == ManagedBridgeOp::PHYSICS_RAYCAST || op == ManagedBridgeOp::PHYSICS_RAYCAST_FILTERED;
+    spec.all = op == ManagedBridgeOp::PHYSICS_RAYCAST_ALL || op == ManagedBridgeOp::PHYSICS_RAYCAST_ALL_FILTERED;
+    spec.sphere = op == ManagedBridgeOp::PHYSICS_SPHERE_CAST || op == ManagedBridgeOp::PHYSICS_SPHERE_CAST_FILTERED;
+    spec.overlap = op == ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE || op == ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED;
+    return spec.ray || spec.all || spec.sphere || spec.overlap;
+}
+/// @brief 種類ごとの基本の入力の大きさを返す。フィルター付きなら別に 16 バイトが続く。
+uint32_t QueryBaseBytes(const QuerySpec& spec)
+{
+    if (spec.overlap) {
+        return 0u;
+    }
+    return spec.sphere ? 16u : 12u;
+}
+/// @brief 方向と半径を読み取り、有限であることを確かめる。
+bool ReadQueryShape(const ManagedBridgeRequest& request, QuerySpec& spec)
+{
+    spec.direction = spec.overlap ? math::Vector3::ZERO : InputVector(request);
+    spec.radius = spec.overlap ? request.w : 0.0f;
+    if (spec.sphere) {
+        std::memcpy(&spec.radius, request.input + 12, sizeof(spec.radius));
+    }
+    return IsFinite(spec.direction) && std::isfinite(spec.direction.LengthSq()) && std::isfinite(spec.radius) && spec.radius >= 0;
+}
+/// @brief 要求から問い合わせの種類を判別し、入力の大きさ・有限性・フィルターを読み取る。
+ManagedBridgeStatus ParseQuery(const ManagedBridgeRequest& request, QuerySpec& spec)
+{
+    if (!ClassifyQuery(request.op, spec)) {
         return ManagedBridgeStatus::UNSUPPORTED;
     }
-    const uint32_t baseBytes = overlap ? 0u : sphere ? 16u : 12u;
-    const uint32_t inputBytes = baseBytes + (filtered ? 16u : 0u);
+    const uint32_t baseBytes = QueryBaseBytes(spec);
+    const uint32_t inputBytes = baseBytes + (spec.filtered ? 16u : 0u);
     if (request.flags || request.index || request.inputBytes != inputBytes || (inputBytes && !request.input)
-        || !IsFinite(Vector(request)) || !std::isfinite(request.w) || request.w < 0) {
+        || !IsFinite(Vector(request)) || !std::isfinite(request.w) || request.w < 0 || !ReadQueryShape(request, spec)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    // 方向と半径が有限であることを確かめ、フィルター付きならレイヤーマスクとトリガーの扱いを読む。
-    const math::Vector3 direction = overlap ? math::Vector3::ZERO : InputVector(request);
-    float radius = overlap ? request.w : 0.0f;
-    if (sphere) {
-        std::memcpy(&radius, request.input + 12, sizeof(radius));
-    }
-    if (!IsFinite(direction) || !std::isfinite(direction.LengthSq()) || !std::isfinite(radius) || radius < 0) {
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-    uint32_t mask = UINT32_MAX;
-    uint32_t triggers = 0;
-    if (filtered) {
-        std::memcpy(&mask, request.input + baseBytes, 4);
-        std::memcpy(&triggers, request.input + baseBytes + 4, 4);
-        if (triggers > 2) {
+    // フィルター付きなら、レイヤーマスクとトリガーの扱いを読む。
+    if (spec.filtered) {
+        std::memcpy(&spec.mask, request.input + baseBytes, 4);
+        std::memcpy(&spec.triggers, request.input + baseBytes + 4, 4);
+        if (spec.triggers > 2) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
     }
-    // 所有者の結果は、この読み取り専用照会の間だけ有効。削除、Play/Stop、シーンの置換を越えて生ポインターを保持しない。
-    // マーカー名とカテゴリは基準計測に揃える。有効な照会スコープ数は実際の呼び出し回数を示す。
-    const char* queryName = overlap ? "ManagedPhysicsBridge::Query.OverlapSphere"
-        : all ? "ManagedPhysicsBridge::Query.RaycastAll" : sphere ? "ManagedPhysicsBridge::Query.SphereCast"
-        : "ManagedPhysicsBridge::Query.Raycast";
-    const profiler::ProfileScope queryScope(profiler::ProfilerMarker{queryName,"PhysicsQuery"});
-    // Collider から所有するオブジェクトを引くための表と補助を用意する。
-    ColliderOwners owners;
-    bool completeOwners = all || overlap;
-    if (completeOwners) {
-        CollectQueryColliderOwners(scene,owners);
+    return ManagedBridgeStatus::OK;
+}
+/// @brief 問い合わせの種類に対応する計測のマーカー名を返す。基準計測の名前に揃える。
+const char* QueryMarkerName(const QuerySpec& spec)
+{
+    if (spec.overlap) {
+        return "ManagedPhysicsBridge::Query.OverlapSphere";
     }
-    constexpr size_t DIRECT_OWNER_LIMIT = 8;
-    size_t directOwners = 0;
-    const auto resolveOwner = [&](const physics::Collider* source) -> GameObject* {
-    const profiler::ProfileScope ownerResolveScope(profiler::ProfilerMarker{"ManagedPhysicsBridge::Query.OwnerResolve", "PhysicsQuery"});
+    if (spec.all) {
+        return "ManagedPhysicsBridge::Query.RaycastAll";
+    }
+    return spec.sphere ? "ManagedPhysicsBridge::Query.SphereCast" : "ManagedPhysicsBridge::Query.Raycast";
+}
+/// @brief Collider から所有するオブジェクトを引く。World の非所有ポインターは、現 Scene の所有 pointer と一致するまで参照先を読まない。
+class QueryOwnerResolver {
+public:
+    /// @param[in] scene 照会の対象のシーン。
+    /// @param[in] complete 全件を最初に収集するなら true。そうでなければ少数だけ直接探す。
+    QueryOwnerResolver(Scene& scene, bool complete) : m_scene(scene), m_complete(complete)
+    {
+        if (m_complete) {
+            CollectQueryColliderOwners(m_scene, m_owners);
+        }
+    }
+    /// @brief Collider の所有者を返す。見つからなければ nullptr。
+    GameObject* Resolve(const physics::Collider* source)
+    {
+        const profiler::ProfileScope ownerResolveScope(profiler::ProfilerMarker{"ManagedPhysicsBridge::Query.OwnerResolve", "PhysicsQuery"});
         if (!source) {
             return nullptr;
         }
-        if (const auto found = owners.find(source); found != owners.end()) {
+        if (const auto found = m_owners.find(source); found != m_owners.end()) {
             return found->second;
         }
-        if (!completeOwners && ++directOwners >= DIRECT_OWNER_LIMIT) {
-            CollectQueryColliderOwners(scene, owners);
-            completeOwners = true;
+        if (!m_complete && ++m_directOwners >= DIRECT_OWNER_LIMIT) {
+            CollectQueryColliderOwners(m_scene, m_owners);
+            m_complete = true;
         }
-        if (completeOwners) {
-            const auto found = owners.find(source);
-            return found == owners.end() ? nullptr : found->second;
+        if (m_complete) {
+            const auto found = m_owners.find(source);
+            return found == m_owners.end() ? nullptr : found->second;
         }
-        GameObject* owner = FindQueryColliderOwner(scene,source);
-        owners.emplace(source,owner);
+        GameObject* owner = FindQueryColliderOwner(m_scene, source);
+        m_owners.emplace(source, owner);
         return owner;
-    };
-    // World の非所有ポインターは削除・Scene 切替後も残り得る。現 Scene の所有 pointer と一致するまで参照先を読まない。
-    const auto filter = [&](const physics::ColliderInstance& instance) {
-        GameObject* owner = resolveOwner(instance.collider);
-        return owner && owner != ignored && owner->layer >= 0 && owner->layer < 32
-            && ((mask >> static_cast<uint32_t>(owner->layer)) & 1u) != 0
-            && (triggers == 0 || (triggers == 1 ? !instance.isTrigger : instance.isTrigger));
-    };
-    std::vector<ManagedPhysicsHit> result;
-    const auto append = [&](const physics::RaycastHit& hit) {
-        GameObject* owner = resolveOwner(hit.collider);
-        if (!owner || !IsFinite(hit.point) || !IsFinite(hit.normal) || !std::isfinite(hit.distance) || hit.distance < 0) {
-            return false;
+    }
+
+private:
+    static constexpr size_t DIRECT_OWNER_LIMIT = 8; ///< 直接探す所有者の数がこれに達したら全件を収集する。
+    Scene& m_scene;                                 ///< 照会の対象のシーン。
+    ColliderOwners m_owners;                        ///< Collider から所有者への表。
+    bool m_complete;                                ///< 全件を収集済みか。
+    size_t m_directOwners = 0;                      ///< 直接探した所有者の数。
+};
+/// @brief レイヤーマスク・トリガーの扱い・除外対象を満たす Collider かを返す。
+bool PassesQueryFilter(QueryOwnerResolver& resolver, const QuerySpec& spec, const GameObject* ignored, const physics::ColliderInstance& instance)
+{
+    GameObject* owner = resolver.Resolve(instance.collider);
+    return owner && owner != ignored && owner->layer >= 0 && owner->layer < 32
+        && ((spec.mask >> static_cast<uint32_t>(owner->layer)) & 1u) != 0
+        && (spec.triggers == 0 || (spec.triggers == 1 ? !instance.isTrigger : instance.isTrigger));
+}
+/// @brief レイのヒットを、所有者と有限性を確かめて結果へ追加する。
+bool AppendQueryHit(QueryOwnerResolver& resolver, const physics::RaycastHit& hit, std::vector<ManagedPhysicsHit>& result)
+{
+    GameObject* owner = resolver.Resolve(hit.collider);
+    if (!owner || !IsFinite(hit.point) || !IsFinite(hit.normal) || !std::isfinite(hit.distance) || hit.distance < 0) {
+        return false;
+    }
+    result.push_back({owner, hit.point, hit.normal, hit.distance});
+    return true;
+}
+/// @brief 球の重なりを調べ、GameObject ごとに 1 件を結果へ追加する。
+template <class Filter>
+void RunOverlapQuery(const physics::World& world, const ManagedBridgeRequest& request, const QuerySpec& spec, QueryOwnerResolver& resolver,
+    const Filter& filter, std::vector<ManagedPhysicsHit>& result)
+{
+    std::vector<const physics::ColliderInstance*> worldHits;
+    {
+        const profiler::ProfileScope worldScope(profiler::ProfilerMarker{"ManagedPhysicsBridge::Query.World", "PhysicsQuery"});
+        worldHits = world.Query().OverlapSphere(Vector(request), spec.radius, filter);
+    }
+    std::unordered_set<GameObject*> seen;
+    for (const physics::ColliderInstance* hit : worldHits) {
+        GameObject* owner = resolver.Resolve(hit->collider);
+        if (owner && seen.insert(owner).second) {
+            result.push_back({owner});
         }
-        result.push_back({owner, hit.point, hit.normal, hit.distance});
-        return true;
-    };
-    if (overlap) {
-        std::vector<const physics::ColliderInstance*> worldHits;
-        {
-    const profiler::ProfileScope worldScope(profiler::ProfilerMarker{"ManagedPhysicsBridge::Query.World", "PhysicsQuery"});
-            worldHits = world.Query().OverlapSphere(Vector(request),radius,filter);
-        }
-        std::unordered_set<GameObject*> seen;
-        for (const physics::ColliderInstance* hit : worldHits) {
-            GameObject* owner = resolveOwner(hit->collider);
-            if (owner && seen.insert(owner).second) {
-                result.push_back({owner});
-            }
-        }
-    } else if (all) {
-        std::vector<physics::RaycastHit> worldHits;
-        {
-    const profiler::ProfileScope worldScope(profiler::ProfilerMarker{"ManagedPhysicsBridge::Query.World", "PhysicsQuery"});
-            worldHits = world.Query().RaycastAll(Vector(request),direction,request.w,filter);
-        }
-        for (const physics::RaycastHit& hit : worldHits)
-            if (!append(hit)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-    } else {
-        physics::RaycastHit hit;
-        bool found = false;
-        {
-    const profiler::ProfileScope worldScope(profiler::ProfilerMarker{"ManagedPhysicsBridge::Query.World", "PhysicsQuery"});
-            found = sphere ? world.Query().SphereCast(Vector(request),radius,direction,request.w,hit,filter)
-                : world.Query().Raycast(Vector(request),direction,request.w,hit,filter);
-        }
-        if (found && !append(hit)) {
+    }
+}
+/// @brief レイが貫くすべてのヒットを結果へ追加する。不正なヒットがあれば INVALID_ARGUMENT。
+template <class Filter>
+ManagedBridgeStatus RunRaycastAllQuery(const physics::World& world, const ManagedBridgeRequest& request, const QuerySpec& spec,
+    QueryOwnerResolver& resolver, const Filter& filter, std::vector<ManagedPhysicsHit>& result)
+{
+    std::vector<physics::RaycastHit> worldHits;
+    {
+        const profiler::ProfileScope worldScope(profiler::ProfilerMarker{"ManagedPhysicsBridge::Query.World", "PhysicsQuery"});
+        worldHits = world.Query().RaycastAll(Vector(request), spec.direction, request.w, filter);
+    }
+    for (const physics::RaycastHit& hit : worldHits) {
+        if (!AppendQueryHit(resolver, hit, result)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
+    }
+    return ManagedBridgeStatus::OK;
+}
+/// @brief 最初のヒット 1 件 (レイか球のキャスト) を結果へ追加する。不正なヒットなら INVALID_ARGUMENT。
+template <class Filter>
+ManagedBridgeStatus RunSingleCastQuery(const physics::World& world, const ManagedBridgeRequest& request, const QuerySpec& spec,
+    QueryOwnerResolver& resolver, const Filter& filter, std::vector<ManagedPhysicsHit>& result)
+{
+    physics::RaycastHit hit;
+    bool found = false;
+    {
+        const profiler::ProfileScope worldScope(profiler::ProfilerMarker{"ManagedPhysicsBridge::Query.World", "PhysicsQuery"});
+        found = spec.sphere ? world.Query().SphereCast(Vector(request), spec.radius, spec.direction, request.w, hit, filter)
+                            : world.Query().Raycast(Vector(request), spec.direction, request.w, hit, filter);
+    }
+    if (found && !AppendQueryHit(resolver, hit, result)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    return ManagedBridgeStatus::OK;
+}
+} // namespace
+/// @brief レイ・球のキャスト・重なりを調べ、Scene に属する所有者つきのヒットを返す。成功時だけ hits を置き換える。
+ManagedBridgeStatus ManagedPhysicsBridge::Query(Scene& scene, const physics::World& world,
+    const ManagedBridgeRequest& request, std::vector<ManagedPhysicsHit>& hits, GameObject* ignored)
+{
+    QuerySpec spec;
+    const ManagedBridgeStatus parsed = ParseQuery(request, spec);
+    if (parsed != ManagedBridgeStatus::OK) {
+        return parsed;
+    }
+    // 所有者の結果は、この読み取り専用照会の間だけ有効。削除、Play/Stop、シーンの置換を越えて生ポインターを保持しない。
+    // マーカー名とカテゴリは基準計測に揃える。有効な照会スコープ数は実際の呼び出し回数を示す。
+    const profiler::ProfileScope queryScope(profiler::ProfilerMarker{QueryMarkerName(spec), "PhysicsQuery"});
+    QueryOwnerResolver resolver(scene, spec.all || spec.overlap);
+    const auto filter = [&](const physics::ColliderInstance& instance) { return PassesQueryFilter(resolver, spec, ignored, instance); };
+    std::vector<ManagedPhysicsHit> result;
+    ManagedBridgeStatus status = ManagedBridgeStatus::OK;
+    if (spec.overlap) {
+        RunOverlapQuery(world, request, spec, resolver, filter, result);
+    } else if (spec.all) {
+        status = RunRaycastAllQuery(world, request, spec, resolver, filter, result);
+    } else {
+        status = RunSingleCastQuery(world, request, spec, resolver, filter, result);
+    }
+    if (status != ManagedBridgeStatus::OK) {
+        return status;
     }
     hits.swap(result);
     return ManagedBridgeStatus::OK;
 }
-
 }

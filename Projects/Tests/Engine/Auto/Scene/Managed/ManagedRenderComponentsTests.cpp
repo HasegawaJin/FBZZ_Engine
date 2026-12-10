@@ -26,6 +26,7 @@
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Services/Rendering/ManagedRenderComponentServices.hpp"
+#include "../../../../../Engine/src/Scene/Managed/Services/ManagedServiceCall.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/Rendering/ManagedRenderTransfers.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServicesBridge.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Objects/ManagedObjectControls.hpp"
@@ -66,8 +67,8 @@ protected:
         request.op = op;
         request.index = method;
         request.flags = read ? 1 : 0;
-        return scene::managed_detail::RunRenderComponentServices(m_scene, m_view, *m_owner, nullptr,
-            request, integer, values, text, m_result);
+        const scene::managed_detail::ManagedServiceCall call{m_scene, m_view, m_view, *m_owner, nullptr, request, integer, values, text, false};
+        return scene::managed_detail::RunRenderComponentServices(call, m_result);
     }
 };
 
@@ -240,15 +241,18 @@ TEST_F(ManagedRenderComponentServicesTest, ManagedLineBatchCommitSelectsInlineLi
     const std::array<float, 1> worldSpace{1.0f};
     request.index = 50;
 
-    ASSERT_EQ(transfers.Run(m_scene, *m_owner, m_view, request, 2, worldSpace, {}, result), RenderStatus::OK);
+    const auto transferCall = [&](int64_t integer, std::span<const float> values, std::span<const std::string> text) {
+        return scene::managed_detail::ManagedServiceCall{m_scene, m_view, m_view, *m_owner, nullptr, request, integer, values, text, false};
+    };
+    ASSERT_EQ(transfers.Run(transferCall(2, worldSpace, {}), result), RenderStatus::OK);
     const int64_t token = result.integer;
     const std::array<float, 6> points{1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f};
     const std::array<std::string, 1> offset{"0"};
     request.index = 51;
-    ASSERT_EQ(transfers.Run(m_scene, *m_owner, m_view, request, token, points, offset, result), RenderStatus::OK);
+    ASSERT_EQ(transfers.Run(transferCall(token, points, offset), result), RenderStatus::OK);
     request.index = 52;
 
-    ASSERT_EQ(transfers.Run(m_scene, *m_owner, m_view, request, token, {}, {}, result), RenderStatus::OK);
+    ASSERT_EQ(transfers.Run(transferCall(token, {}, {}), result), RenderStatus::OK);
 
     EXPECT_EQ(line.pointSourceMode, scene::ControlPointSourceMode::INLINE);
     EXPECT_EQ(line.pointRuntimeMode, scene::ControlPointRuntimeMode::LIVE);

@@ -122,102 +122,43 @@ constexpr uint32_t CURSOR_RECEIVER_MAX_INDEX = 3;
 /// @brief Display の snapshot 読み取りを示す flags の上位ビットの位置。
 constexpr uint32_t DISPLAY_SNAPSHOT_FLAG_SHIFT = 8;
 
+/// @brief Connect でも許す操作。ワールドの読み取りと、自分が所有する処理の登録・解除。
+constexpr std::array CONNECTION_OPERATIONS = {
+    ManagedBridgeOp::OBJECT_IS_ALIVE, ManagedBridgeOp::RESOLVE_GUID, ManagedBridgeOp::RESOLVE_COMPONENT_REFERENCE,
+    ManagedBridgeOp::MANAGED_COMPONENTS, ManagedBridgeOp::OBJECT_SELF, ManagedBridgeOp::OBJECT_NAME, ManagedBridgeOp::SCENE_FIND_NAME,
+    ManagedBridgeOp::FIND_CHILD_PATH, ManagedBridgeOp::TRANSFORM_READ, ManagedBridgeOp::TRANSFORM_READ_ROTATION,
+    ManagedBridgeOp::TRANSFORM_READ_SCALE, ManagedBridgeOp::TRANSFORM_READ_DIRECTION, ManagedBridgeOp::OBJECTS_READ_WORLD_POSITIONS,
+    ManagedBridgeOp::OBJECT_READ, ManagedBridgeOp::COMPONENT_READ, ManagedBridgeOp::SCRIPT_ENABLED_READ, ManagedBridgeOp::SCENE_QUERY,
+    ManagedBridgeOp::SCENE_CAN_CREATE, ManagedBridgeOp::INPUT_KEY, ManagedBridgeOp::INPUT_ACTION, ManagedBridgeOp::INPUT_QUERY,
+    ManagedBridgeOp::PHYSICS_BODY_READ, ManagedBridgeOp::PHYSICS_BODY_READ_ROTATION, ManagedBridgeOp::PHYSICS_WORLD_READ,
+    ManagedBridgeOp::PHYSICS_RAYCAST, ManagedBridgeOp::PHYSICS_SPHERE_CAST, ManagedBridgeOp::PHYSICS_RAYCAST_ALL,
+    ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE, ManagedBridgeOp::PHYSICS_RAYCAST_FILTERED, ManagedBridgeOp::PHYSICS_SPHERE_CAST_FILTERED,
+    ManagedBridgeOp::PHYSICS_RAYCAST_ALL_FILTERED, ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED, ManagedBridgeOp::PHYSICS_WHEEL_CONTACT,
+    ManagedBridgeOp::COLLIDER_READ, ManagedBridgeOp::READ_ASSET, ManagedBridgeOp::REGISTER_DELAY, ManagedBridgeOp::REGISTER_TWEEN,
+    ManagedBridgeOp::CANCEL_JOB, ManagedBridgeOp::CANCEL_OWNER, ManagedBridgeOp::SUBSCRIBE_EVENT, ManagedBridgeOp::UNSUBSCRIBE_EVENT,
+};
+
+/// @brief SERVICE_* の操作か。番号が 2 つの連続した範囲に分かれている。
+constexpr bool IsServiceOperation(ManagedBridgeOp op)
+{
+    return (op >= ManagedBridgeOp::SERVICE_ANIMATOR && op <= ManagedBridgeOp::SERVICE_ASSETS)
+        || (op >= ManagedBridgeOp::SERVICE_LINE && op <= ManagedBridgeOp::SERVICE_INSTANCES);
+}
+
 /// @note Connect はワールドの読み取りと自分が所有する処理の登録を許す。ワールドの変更と同期的な副作用の公開は禁止する。
 bool IsConnectionOperation(const ManagedBridgeRequest& request)
 {
-    switch (request.op) {
-    // ワールドの読み取りと、自分が所有する処理の登録・解除。
-    case ManagedBridgeOp::OBJECT_IS_ALIVE:
-    case ManagedBridgeOp::RESOLVE_GUID:
-    case ManagedBridgeOp::RESOLVE_COMPONENT_REFERENCE:
-    case ManagedBridgeOp::MANAGED_COMPONENTS:
-    case ManagedBridgeOp::OBJECT_SELF:
-    case ManagedBridgeOp::OBJECT_NAME:
-    case ManagedBridgeOp::SCENE_FIND_NAME:
-    case ManagedBridgeOp::FIND_CHILD_PATH:
-    case ManagedBridgeOp::TRANSFORM_READ:
-    case ManagedBridgeOp::TRANSFORM_READ_ROTATION:
-    case ManagedBridgeOp::TRANSFORM_READ_SCALE:
-    case ManagedBridgeOp::TRANSFORM_READ_DIRECTION:
-    case ManagedBridgeOp::OBJECTS_READ_WORLD_POSITIONS:
-    case ManagedBridgeOp::OBJECT_READ:
-    case ManagedBridgeOp::COMPONENT_READ:
-    case ManagedBridgeOp::SCRIPT_ENABLED_READ:
-    case ManagedBridgeOp::SCENE_QUERY:
-    case ManagedBridgeOp::SCENE_CAN_CREATE:
-    case ManagedBridgeOp::INPUT_KEY:
-    case ManagedBridgeOp::INPUT_ACTION:
-    case ManagedBridgeOp::INPUT_QUERY:
-    case ManagedBridgeOp::PHYSICS_BODY_READ:
-    case ManagedBridgeOp::PHYSICS_BODY_READ_ROTATION:
-    case ManagedBridgeOp::PHYSICS_WORLD_READ:
-    case ManagedBridgeOp::PHYSICS_RAYCAST:
-    case ManagedBridgeOp::PHYSICS_SPHERE_CAST:
-    case ManagedBridgeOp::PHYSICS_RAYCAST_ALL:
-    case ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE:
-    case ManagedBridgeOp::PHYSICS_RAYCAST_FILTERED:
-    case ManagedBridgeOp::PHYSICS_SPHERE_CAST_FILTERED:
-    case ManagedBridgeOp::PHYSICS_RAYCAST_ALL_FILTERED:
-    case ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED:
-    case ManagedBridgeOp::PHYSICS_WHEEL_CONTACT:
-    case ManagedBridgeOp::COLLIDER_READ:
-    case ManagedBridgeOp::READ_ASSET:
-    case ManagedBridgeOp::REGISTER_DELAY:
-    case ManagedBridgeOp::REGISTER_TWEEN:
-    case ManagedBridgeOp::CANCEL_JOB:
-    case ManagedBridgeOp::CANCEL_OWNER:
-    case ManagedBridgeOp::SUBSCRIBE_EVENT:
-    case ManagedBridgeOp::UNSUBSCRIBE_EVENT:
-        return true;
-    // サービス呼び出しは内部モードの要求だけを許す。
-    case ManagedBridgeOp::SERVICE_ANIMATOR:
-    case ManagedBridgeOp::SERVICE_AUDIO:
-    case ManagedBridgeOp::SERVICE_UI:
-    case ManagedBridgeOp::SERVICE_CAMERA:
-    case ManagedBridgeOp::SERVICE_NAVIGATION:
-    case ManagedBridgeOp::SERVICE_CHARACTER:
-    case ManagedBridgeOp::SERVICE_APPLICATION:
-    case ManagedBridgeOp::SERVICE_LIGHT:
-    case ManagedBridgeOp::SERVICE_PARTICLE:
-    case ManagedBridgeOp::SERVICE_SCENE:
-    case ManagedBridgeOp::SERVICE_MATERIAL:
-    case ManagedBridgeOp::SERVICE_SAVE:
-    case ManagedBridgeOp::SERVICE_CONFIG:
-    case ManagedBridgeOp::SERVICE_TERRAIN:
-    case ManagedBridgeOp::SERVICE_WATER:
-    case ManagedBridgeOp::SERVICE_VFX:
-    case ManagedBridgeOp::SERVICE_SEQUENCE:
-    case ManagedBridgeOp::SERVICE_RENDER:
-    case ManagedBridgeOp::SERVICE_DISPLAY:
-    case ManagedBridgeOp::SERVICE_JOINT:
-    case ManagedBridgeOp::SERVICE_ASSETS:
-    case ManagedBridgeOp::SERVICE_LINE:
-    case ManagedBridgeOp::SERVICE_SPRITE:
-    case ManagedBridgeOp::SERVICE_SORTING_GROUP:
-    case ManagedBridgeOp::SERVICE_TRAIL:
-    case ManagedBridgeOp::SERVICE_MESH_TRAIL:
-    case ManagedBridgeOp::SERVICE_MESH:
-    case ManagedBridgeOp::SERVICE_SKINNED_MESH:
-    case ManagedBridgeOp::SERVICE_MOTION_WARP:
-    case ManagedBridgeOp::SERVICE_IK:
-    case ManagedBridgeOp::SERVICE_RAGDOLL:
-    case ManagedBridgeOp::SERVICE_SPRING_BONE:
-    case ManagedBridgeOp::SERVICE_UI_ANIMATOR:
-    case ManagedBridgeOp::SERVICE_PATROL:
-    case ManagedBridgeOp::SERVICE_SPLINE_FOLLOWER:
-    case ManagedBridgeOp::SERVICE_CAMERA_SHAKE:
-    case ManagedBridgeOp::SERVICE_VIRTUAL_CAMERA:
-    case ManagedBridgeOp::SERVICE_AUDIO_MIXER_SEND:
-    case ManagedBridgeOp::SERVICE_FLOW_FIELD:
-    case ManagedBridgeOp::SERVICE_INSTANCES:
-        return (request.flags & kManagedInternalMode) != 0;
     // Cursor は index 0 の要求なら内部モードでなくても許す。
-    case ManagedBridgeOp::SERVICE_CURSOR:
+    if (request.op == ManagedBridgeOp::SERVICE_CURSOR) {
         return (request.flags & kManagedInternalMode) != 0 || request.index == 0;
-    default:
-        return false;
     }
+    // サービス呼び出しは内部モードの要求だけを許す。
+    if (IsServiceOperation(request.op)) {
+        return (request.flags & kManagedInternalMode) != 0;
+    }
+    return std::find(CONNECTION_OPERATIONS.begin(), CONNECTION_OPERATIONS.end(), request.op) != CONNECTION_OPERATIONS.end();
 }
+
 
 /// @note 描画候補の scope は world 読み取りだけに限定し、CLR Script 取得や予約・通知を認めない。
 bool IsDrawOperation(const ManagedBridgeRequest& request)
@@ -254,66 +195,148 @@ bool IsDrawOperation(const ManagedBridgeRequest& request)
     return IsConnectionOperation(request);
 }
 
+/// @brief 物理の問い合わせ入力に含まれる、向き (float3) のバイト数。
+constexpr uint32_t DIRECTION_BYTES = 3 * sizeof(float);
+/// @brief 物理の問い合わせ入力に含まれる、レイヤーとトリガー指定 (uint32 が 2 つ) のバイト数。
+constexpr uint32_t FILTER_HEADER_BYTES = 2 * sizeof(uint32_t);
+/// @brief 生のバイト列を入力に取るサービス要求が最低限持つバイト数。
+constexpr uint32_t MIN_RAW_PAYLOAD_BYTES = 8;
+/// @brief 固定長パケットのサービス要求が最低限持つバイト数。
+constexpr uint32_t MIN_SERVICE_PAYLOAD_BYTES = 24;
+/// @brief ページ取得の応答バッファに許す最大のバイト数。
+constexpr uint32_t MAX_PAGE_BYTES = 1048576;
+/// @brief 変更要求に先に確保させる応答のバイト数。成功した変更を容量不足で再送しないための固定値。
+constexpr uint32_t MUTATION_REPLY_BYTES = 1024;
+/// @brief 画面解像度の一覧の照会が持つ固定入力のバイト数。
+constexpr size_t DISPLAY_MODE_QUERY_BYTES = 24;
+/// @brief SCENE_FIND_NAME などの GUID 付き応答で許す GUID の最大長。
+constexpr size_t MAX_GUID_BYTES = 64;
+
+/// @brief 長さ付き文字列が並んだ入力を、先頭から順に読む。
+struct TextReader {
+    std::string_view bytes; ///< 読む入力の全体。
+    size_t offset = 0; ///< 次に読む位置。
+
+    /// @brief 入力から文字列を 1 つ取り出す。長さが範囲を超えるか NUL を含めば失敗にする。
+    /// @param[out] value 取り出した文字列。入力のバイト列を借りる。
+    /// @return 取り出せたら true。
+    bool Text(std::string_view& value)
+    {
+        uint32_t length = 0;
+        if (!managed_detail::Read(bytes, offset, length) || length > bytes.size() - offset) {
+            return false;
+        }
+        value = bytes.substr(offset, length);
+        offset += length;
+        return value.find('\0') == std::string_view::npos;
+    }
+};
+
+/// @brief 応答を先頭から並べながら、指定の範囲だけを出力バッファへ書く。全体の一時文字列は作らない。
+struct RangeWriter {
+    char* output; ///< 出力バッファ。
+    uint32_t capacity; ///< 出力バッファの容量。
+    uint64_t start; ///< 書き始める応答内の位置。
+    uint64_t cursor = 0; ///< ここまでに並べた応答内の位置。
+    uint32_t written = 0; ///< バッファへ書いたバイト数。
+
+    /// @brief 応答の末尾へバイト列を並べ、書き始めの位置以降の部分だけをバッファへ写す。
+    /// @param[in] data 並べるバイト列。
+    /// @param[in] length バイト数。
+    void Append(const char* data, size_t length)
+    {
+        const uint64_t end = cursor + length;
+        if (end > start && written < capacity) {
+            const size_t skip = start > cursor ? static_cast<size_t>(start - cursor) : 0;
+            const size_t bytes = std::min(length - skip, static_cast<size_t>(capacity - written));
+            if (bytes) {
+                std::memcpy(output + written, data + skip, bytes);
+            }
+            written += static_cast<uint32_t>(bytes);
+        }
+        cursor = end;
+    }
+
+    /// @brief 値をそのままのバイト列として応答の末尾へ並べる。
+    template <typename T>
+    void Scalar(const T& value)
+    {
+        Append(std::bit_cast<const char*>(&value), sizeof(value));
+    }
+};
+
+/// @brief サービス呼び出しの結果を応答へ並べるための大きさと、文字列の取り出し方。
+struct ServiceReplyLayout {
+    const managed_detail::ManagedServiceResult& result; ///< サービスが返した結果。
+    bool blend = false; ///< Animator のブレンド重みを返す要求か。
+    size_t valueCount = 0; ///< 値の個数。
+    size_t textCount = 0; ///< 文字列の個数。
+    std::string_view guid; ///< 結果のオブジェクトの GUID。無ければ空。
+    uint64_t total = 0; ///< 応答全体のバイト数。
+
+    /// @brief index 番目の文字列を返す。借用文字列は末尾に並ぶ。
+    std::string_view TextAt(size_t index) const
+    {
+        if (blend) {
+            return result.blendWeights[index].first;
+        }
+        if (index == result.text.size() && result.hasBorrowedText) {
+            return result.borrowedText;
+        }
+        return result.text[index];
+    }
+};
+
 }
 
-int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest* request, ManagedBridgeReply* reply)
-{
-    // 応答先が有効な場合だけ状態コードを応答に書き込める。
-    if (!request) {
-        return static_cast<int32_t>(ManagedBridgeStatus::INVALID_ARGUMENT);
-    }
-    if (!reply) {
-        return static_cast<int32_t>(ManagedBridgeStatus::INVALID_ARGUMENT);
-    }
+/// @brief NativeDispatch 1 回分の呼び出し。要求・応答の書き出しと、呼び出しスコープが決まる前の検査を持つ。
+struct ManagedScriptRuntime::Impl::NativeCall {
+    ManagedScriptRuntime& runtime; ///< 唯一のランタイム。
+    Impl& impl; ///< ランタイムの非公開状態。
+    const ManagedBridgeRequest* request; ///< 呼び出し側の要求。
+    ManagedBridgeReply* reply; ///< 呼び出し側の応答。初期化済み。
 
-    // 応答を初期化し、状態コードの書き込みと出力バッファへの転送を行う補助ラムダを用意する。
-    *reply = {};
-    const auto finish = [&](ManagedBridgeStatus status) {
+    /// @brief 状態コードを応答へ書き、ABI の戻り値へ変換する。
+    int32_t Finish(ManagedBridgeStatus status) const
+    {
         reply->status = status;
         return static_cast<int32_t>(status);
-    };
-    auto& runtime = Instance();
-    auto& impl = *runtime.m_impl;
-
-    // サービスへ渡す前にパケットの版と入力領域を検査する。
-    if (request->abiVersion != kManagedBridgeAbiVersion) {
-        return finish(ManagedBridgeStatus::ABI_MISMATCH);
-    }
-    if (request->inputBytes && !request->input) {
-        return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-    }
-    if (request->op == ManagedBridgeOp::DIAGNOSTIC) {
-        const std::string text(request->input ? request->input : "", request->inputBytes);
-        FBZZ_LOG_ERROR("Managed Script: %s", text.c_str());
-        return finish(ManagedBridgeStatus::OK);
     }
 
-    const auto output = [&](std::string_view text) {
+    /// @brief 文字列を出力バッファへ書く。容量不足でも応答には必要なバイト数を載せ、呼び出し側が取り直せるようにする。
+    int32_t Output(std::string_view text) const
+    {
         if (text.size() > (std::numeric_limits<uint32_t>::max)()) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-
-        // 容量不足でも応答には必要なバイト数を載せ、呼び出し側が取り直せるようにする。
         reply->outputBytes = static_cast<uint32_t>(text.size());
         if (text.size() > request->outputCapacity) {
-            return finish(ManagedBridgeStatus::BUFFER_TOO_SMALL);
+            return Finish(ManagedBridgeStatus::BUFFER_TOO_SMALL);
         }
         if (text.empty()) {
-            return finish(ManagedBridgeStatus::OK);
+            return Finish(ManagedBridgeStatus::OK);
         }
         if (!request->output) {
-            return finish(ManagedBridgeStatus::BUFFER_TOO_SMALL);
+            return Finish(ManagedBridgeStatus::BUFFER_TOO_SMALL);
         }
-
         std::memcpy(request->output, text.data(), text.size());
-        return finish(ManagedBridgeStatus::OK);
-    };
-    // GUID 文字列からオブジェクト参照を解決し、Managed 側のハンドルを応答に詰める。
-    const auto resolveGuid = [&](ManagedScriptAdapter& ownerAdapter) {
+        return Finish(ManagedBridgeStatus::OK);
+    }
+
+    /// @brief 要求の入力バイト列を文字列として見る。入力が無ければ空。
+    std::string_view Input() const
+    {
+        return std::string_view(request->input ? request->input : "", request->inputBytes);
+    }
+
+    /// @brief GUID 文字列からオブジェクト参照を解決し、Managed 側のハンドルを応答に詰める。
+    /// @param[in,out] ownerAdapter 参照を解決する所有者。
+    int32_t ResolveGuid(ManagedScriptAdapter& ownerAdapter) const
+    {
         ScriptObjectReference reference;
         reference.guid.assign(request->input ? request->input : "", request->inputBytes);
         if (!runtime.ResolveReference(ownerAdapter, reference)) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
         if (reference.id.IsValid()) {
             GameObject* object = ownerAdapter.m_scene->GetGameObject(reference.id);
@@ -321,34 +344,29 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             reply->callId = ownerAdapter.m_scene->GetRenderSceneGeneration();
         }
         reply->valueKind = ManagedValueKind::GAME_OBJECT;
-        return output(reference.guid);
-    };
-    // 保存 ID を持つ有効なスクリプトが対象に付いているかを照会する。
-    const auto hasScriptEntry = [&](GameObject* target) {
+        return Output(reference.guid);
+    }
+
+    /// @brief 保存 ID を持つ有効なスクリプトが対象に付いているかを照会する。
+    /// @param[in] target 照会する対象。nullptr なら「付いていない」を返す。
+    int32_t HasScriptEntry(GameObject* target) const
+    {
         // 保存 ID による照会だけを受け付ける。入力は終端を含まないバイト列。
         const bool isSavedScriptQuery = request->flags == 2 && request->index == UINT32_MAX;
-        if (!isSavedScriptQuery) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-        }
-        if (request->inputBytes == 0 || request->inputBytes > 128) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        if (!isSavedScriptQuery || request->inputBytes == 0 || request->inputBytes > 128) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
         if (target && !target->GetScene()) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-
         const std::string_view savedId(request->input, request->inputBytes);
         if (savedId.find('\0') != std::string_view::npos) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-
         reply->integer = 0;
-        if (!target) {
-            return finish(ManagedBridgeStatus::OK);
-        }
-        const auto* component = target->GetComponent<ScriptComponent>();
+        const auto* component = target ? target->GetComponent<ScriptComponent>() : nullptr;
         if (!component) {
-            return finish(ManagedBridgeStatus::OK);
+            return Finish(ManagedBridgeStatus::OK);
         }
         for (const auto& entry : component->scripts) {
             if (!entry.m_pendingRemoval && entry.savedScriptId == savedId) {
@@ -356,88 +374,115 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
                 break;
             }
         }
-        return finish(ManagedBridgeStatus::OK);
-    };
-    // GUID と保存 ID の組から、スクリプトまたは内蔵コンポーネントの参照を解決する。
-    const auto resolveComponent = [&](ManagedScriptAdapter& ownerAdapter) {
-        if (!ownerAdapter.HasLiveContext() || request->flags) {
-            return finish(ManagedBridgeStatus::INVALID_SCOPE);
-        }
+        return Finish(ManagedBridgeStatus::OK);
+    }
 
-        // 空でない GUID と保存 ID 欄を改行一つで区切る。内蔵コンポーネント参照では保存 ID 欄を空にする。
-        const std::string_view input(request->input ? request->input : "", request->inputBytes);
-        const size_t separator = input.find('\n');
-        if (separator == std::string_view::npos || separator == 0) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-        }
-        if (input.find('\n', separator + 1) != std::string_view::npos) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-        }
-        if (input.find('\0') != std::string_view::npos) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-        }
-        const std::string_view guid = input.substr(0, separator);
-        const std::string_view savedId = input.substr(separator + 1);
-
-        // 同じ GUID が複数ある場合は、誤った個体へ参照を結び付けないように拒否する。
-        GameObject* target = nullptr;
-        for (auto& object : ownerAdapter.m_scene->GameObjects()) {
+    /// @brief GUID が一致するオブジェクトを 1 つだけ探す。同じ GUID が複数ある場合は、誤った個体へ参照を結び付けないように拒否する。
+    /// @param[in,out] scene 探す Scene。
+    /// @param[in] guid 探す GUID。
+    /// @param[out] target 見つけたオブジェクト。
+    /// @return 見つかれば OK。無ければ NOT_FOUND、複数あれば INVALID_ARGUMENT。
+    static ManagedBridgeStatus FindUniqueObject(Scene& scene, std::string_view guid, GameObject*& target)
+    {
+        target = nullptr;
+        for (auto& object : scene.GameObjects()) {
             if (object.instanceId != guid) {
                 continue;
             }
             if (target) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+                return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             target = &object;
         }
-        if (!target) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
+        return target ? ManagedBridgeStatus::OK : ManagedBridgeStatus::NOT_FOUND;
+    }
+
+    /// @brief 保存 ID のスクリプトを対象から探し、応答へ個体 ID を載せ、生成時の識別子を返す。
+    /// @param[in] target スクリプトを持つオブジェクト。
+    /// @param[in] savedId 探すスクリプトの保存 ID。
+    /// @param[out] referenceBirth 見つけたスクリプトの生成時の識別子。
+    ManagedBridgeStatus ResolveScriptReference(GameObject& target, std::string_view savedId, std::string& referenceBirth) const
+    {
+        if (!ScriptFactory::IsValidSavedScriptId(savedId)) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        auto* scripts = target.GetComponent<ScriptComponent>();
+        if (!scripts) {
+            return ManagedBridgeStatus::NOT_FOUND;
+        }
+        ManagedScriptAdapter* resolved = nullptr;
+        for (auto& entry : scripts->scripts) {
+            if (entry.m_pendingRemoval || entry.savedScriptId != savedId) {
+                continue;
+            }
+            if (resolved) {
+                return ManagedBridgeStatus::INVALID_ARGUMENT;
+            }
+            resolved = runtime.FindAdapter(entry.script.get());
+        }
+        if (!resolved) {
+            return ManagedBridgeStatus::NOT_FOUND;
+        }
+        reply->instanceId = resolved->InstanceId();
+        referenceBirth = resolved->m_referenceBirth;
+        return ManagedBridgeStatus::OK;
+    }
+
+    /// @brief 内蔵コンポーネントの存在と寿命識別子を確かめる。
+    /// @param[in] target コンポーネントを持つオブジェクト。
+    /// @param[in] savedId 保存 ID の欄。内蔵コンポーネント参照では空でなければならない。
+    /// @param[out] lifetime 登録の寿命識別子。
+    ManagedBridgeStatus ResolveBuiltinReference(GameObject& target, std::string_view savedId, uint64_t& lifetime) const
+    {
+        if (!savedId.empty()) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        if (managed_detail::ManagedObjectControls::IsPendingComponentRemoval(target, request->index)) {
+            return ManagedBridgeStatus::NOT_FOUND;
+        }
+        bool exists = false;
+        const auto status = managed_detail::ManagedObjectControls::Component(target, request->index, ManagedBridgeOp::COMPONENT_READ, exists, &lifetime);
+        if (status != ManagedBridgeStatus::OK) {
+            return status;
+        }
+        if (!exists || (request->index != 0 && !lifetime)) {
+            return ManagedBridgeStatus::NOT_FOUND;
+        }
+        return ManagedBridgeStatus::OK;
+    }
+
+    /// @brief GUID と保存 ID の組から、スクリプトまたは内蔵コンポーネントの参照を解決する。
+    /// @param[in,out] ownerAdapter 参照を解決する所有者。
+    int32_t ResolveComponent(ManagedScriptAdapter& ownerAdapter) const
+    {
+        if (!ownerAdapter.HasLiveContext() || request->flags) {
+            return Finish(ManagedBridgeStatus::INVALID_SCOPE);
+        }
+
+        // 空でない GUID と保存 ID 欄を改行一つで区切る。内蔵コンポーネント参照では保存 ID 欄を空にする。
+        const std::string_view input = Input();
+        const size_t separator = input.find('\n');
+        const bool malformed = separator == std::string_view::npos || separator == 0
+            || input.find('\n', separator + 1) != std::string_view::npos || input.find('\0') != std::string_view::npos;
+        if (malformed) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        }
+        const std::string_view guid = input.substr(0, separator);
+        const std::string_view savedId = input.substr(separator + 1);
+        GameObject* target = nullptr;
+        auto status = FindUniqueObject(*ownerAdapter.m_scene, guid, target);
+        if (status != ManagedBridgeStatus::OK) {
+            return Finish(status);
         }
 
         // スクリプト参照には保存 ID と生成時の識別子、内蔵コンポーネント参照には登録の寿命識別子を返す。
         uint64_t lifetime = 0;
         std::string referenceBirth;
-        if (request->index == UINT32_MAX) {
-            if (!ScriptFactory::IsValidSavedScriptId(savedId)) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            auto* scripts = target->GetComponent<ScriptComponent>();
-            if (!scripts) {
-                return finish(ManagedBridgeStatus::NOT_FOUND);
-            }
-
-            ManagedScriptAdapter* resolved = nullptr;
-            for (auto& entry : scripts->scripts) {
-                if (entry.m_pendingRemoval || entry.savedScriptId != savedId) {
-                    continue;
-                }
-                if (resolved) {
-                    return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-                }
-                resolved = runtime.FindAdapter(entry.script.get());
-            }
-            if (!resolved) {
-                return finish(ManagedBridgeStatus::NOT_FOUND);
-            }
-            reply->instanceId = resolved->InstanceId();
-            referenceBirth = resolved->m_referenceBirth;
-        } else {
-            if (!savedId.empty()) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            if (managed_detail::ManagedObjectControls::IsPendingComponentRemoval(*target, request->index)) {
-                return finish(ManagedBridgeStatus::NOT_FOUND);
-            }
-            bool exists = false;
-            const auto status = managed_detail::ManagedObjectControls::Component(*target, request->index, ManagedBridgeOp::COMPONENT_READ, exists, &lifetime);
-            if (status != ManagedBridgeStatus::OK) {
-                return finish(status);
-            }
-            if (!exists || (request->index != 0 && !lifetime)) {
-                return finish(ManagedBridgeStatus::NOT_FOUND);
-            }
+        const bool isScript = request->index == UINT32_MAX;
+        status = isScript ? ResolveScriptReference(*target, savedId, referenceBirth) : ResolveBuiltinReference(*target, savedId, lifetime);
+        if (status != ManagedBridgeStatus::OK) {
+            return Finish(status);
         }
-
         const uint64_t objectId = impl.instances.RegisterObject(*ownerAdapter.m_scene, *target);
         if (request->index == 0) {
             lifetime = objectId;
@@ -445,354 +490,476 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         reply->integer = std::bit_cast<int64_t>(objectId);
         reply->callId = ownerAdapter.m_scene->GetRenderSceneGeneration();
         reply->generation = lifetime;
-        return output(request->index == UINT32_MAX ? std::string(guid) + '\n' + referenceBirth : std::string(guid));
-    };
+        return Output(isScript ? std::string(guid) + '\n' + referenceBirth : std::string(guid));
+    }
 
-    // 初期化中は通常のコールバック ID がまだないため、準備中のアダプターへ照会を届ける。
-    ManagedScriptAdapter* preparingAdapter = impl.instances.preparation;
-    if (!preparingAdapter && !impl.instances.settingsPreparation.empty()) {
-        // 準備中のアダプターを、設定の準備中の一覧から探す。
-        const auto found = std::find_if(impl.instances.settingsPreparation.begin(), impl.instances.settingsPreparation.end(), [&](const ManagedScriptAdapter* adapter) {
+    /// @brief 初期化中に照会を届ける準備中のアダプターを探す。
+    /// @return 準備中のアダプター。無ければ nullptr。
+    ManagedScriptAdapter* FindPreparingAdapter() const
+    {
+        if (impl.instances.preparation) {
+            return impl.instances.preparation;
+        }
+        const auto& candidates = impl.instances.settingsPreparation;
+        const auto found = std::find_if(candidates.begin(), candidates.end(), [&](const ManagedScriptAdapter* adapter) {
             return request->generation == adapter->Generation() && request->instanceId == adapter->InstanceId() && request->ownerId == adapter->OwnerId();
         });
-        if (found != impl.instances.settingsPreparation.end()) {
-            preparingAdapter = *found;
-        }
+        return found != candidates.end() ? *found : nullptr;
     }
-    const bool isPreparationQuery = request->op == ManagedBridgeOp::RESOLVE_GUID
-        || request->op == ManagedBridgeOp::RESOLVE_COMPONENT_REFERENCE
-        || request->op == ManagedBridgeOp::OBJECT_IS_ALIVE
-        || request->op == ManagedBridgeOp::COMPONENT_READ;
-    if (isPreparationQuery && preparingAdapter) {
-        // 準備中の呼び出しは、所有者の世代が一致することを確かめる。
-        auto& preparing = *preparingAdapter;
-        if (std::this_thread::get_id() != impl.loader.mainThread || request->callId) {
-            return finish(ManagedBridgeStatus::INVALID_SCOPE);
+
+    /// @brief 準備中の COMPONENT_READ を処理する。保存 ID の照会と、内蔵コンポーネントの存在・寿命の読み取り。
+    /// @param[in,out] preparing 準備中のアダプター。
+    int32_t ReadPreparedComponent(ManagedScriptAdapter& preparing) const
+    {
+        GameObject* target = preparing.HasLiveContext()
+            ? impl.instances.ResolveObject(*preparing.m_scene, std::bit_cast<uint64_t>(request->integer)) : nullptr;
+        if (request->flags == 2) {
+            return HasScriptEntry(target);
         }
+        if (request->flags > 1 || request->index == UINT32_MAX || request->inputBytes) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        }
+        if (!request->flags && std::bit_cast<uint64_t>(request->integer) != preparing.m_objectId) {
+            return Finish(ManagedBridgeStatus::INVALID_SCOPE);
+        }
+        if (!target) {
+            return Finish(ManagedBridgeStatus::NOT_FOUND);
+        }
+        bool exists = false;
+        uint64_t lifetime = 0;
+        const auto status = managed_detail::ManagedObjectControls::Component(*target, request->index,
+            ManagedBridgeOp::COMPONENT_READ, exists, request->flags ? &lifetime : nullptr);
+        if (request->index == 0 && exists) {
+            lifetime = std::bit_cast<uint64_t>(request->integer);
+        }
+        reply->integer = request->flags ? std::bit_cast<int64_t>(lifetime) : (exists ? 1 : 0);
+        return Finish(status);
+    }
+
+    /// @brief 準備中の呼び出しを処理する。所有者の世代が一致することを確かめてから、GUID・コンポーネント参照の解決と生存確認だけを行う。
+    /// @param[in,out] preparing 準備中のアダプター。
+    int32_t RunPreparationQuery(ManagedScriptAdapter& preparing) const
+    {
         const bool matchesPreparationOwner = request->generation == preparing.Generation()
             && request->instanceId == preparing.InstanceId() && request->ownerId == preparing.OwnerId();
-        if (!matchesPreparationOwner) {
-            return finish(ManagedBridgeStatus::INVALID_SCOPE);
+        if (std::this_thread::get_id() != impl.loader.mainThread || request->callId || !matchesPreparationOwner) {
+            return Finish(ManagedBridgeStatus::INVALID_SCOPE);
         }
         if (request->op == ManagedBridgeOp::RESOLVE_GUID) {
-            return resolveGuid(preparing);
+            return ResolveGuid(preparing);
         }
-        // 準備中のコンポーネント参照を解決する。
         if (request->op == ManagedBridgeOp::RESOLVE_COMPONENT_REFERENCE) {
-            return resolveComponent(preparing);
+            return ResolveComponent(preparing);
         }
         if (request->op == ManagedBridgeOp::COMPONENT_READ) {
-            GameObject* target = preparing.HasLiveContext()
-                ? impl.instances.ResolveObject(*preparing.m_scene, std::bit_cast<uint64_t>(request->integer)) : nullptr;
-            if (request->flags == 2) {
-                return hasScriptEntry(target);
-            }
-            if (request->flags > 1 || request->index == UINT32_MAX || request->inputBytes) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            if (!request->flags && std::bit_cast<uint64_t>(request->integer) != preparing.m_objectId) {
-                return finish(ManagedBridgeStatus::INVALID_SCOPE);
-            }
-            if (!target) {
-                return finish(ManagedBridgeStatus::NOT_FOUND);
-            }
-            bool exists = false;
-            uint64_t lifetime = 0;
-            const auto status = managed_detail::ManagedObjectControls::Component(*target, request->index,
-                ManagedBridgeOp::COMPONENT_READ, exists, request->flags ? &lifetime : nullptr);
-            if (request->index == 0 && exists) {
-                lifetime = std::bit_cast<uint64_t>(request->integer);
-            }
-            if (request->flags) {
-                reply->integer = std::bit_cast<int64_t>(lifetime);
-            } else {
-                reply->integer = exists ? 1 : 0;
-            }
-            return finish(status);
+            return ReadPreparedComponent(preparing);
         }
         reply->valueKind = ManagedValueKind::BOOL;
         reply->integer = preparing.HasLiveContext()
             && impl.instances.ResolveObject(*preparing.m_scene, std::bit_cast<uint64_t>(request->integer)) ? 1 : 0;
-        return finish(ManagedBridgeStatus::OK);
+        return Finish(ManagedBridgeStatus::OK);
     }
 
-    // 通常の要求は、実行中のコールバックのスレッド・世代・所有者に結び付ける。
-    const auto& scope = impl.calls.scope;
-    if (std::this_thread::get_id() != impl.loader.mainThread) {
-        return finish(ManagedBridgeStatus::INVALID_SCOPE);
-    }
-    if (!scope.callId || request->callId != scope.callId) {
-        return finish(ManagedBridgeStatus::INVALID_SCOPE);
-    }
-    const bool matchesScopeOwner = request->generation == scope.generation
-        && request->instanceId == scope.instanceId
-        && request->ownerId == scope.ownerId;
-    if (!matchesScopeOwner) {
-        return finish(ManagedBridgeStatus::INVALID_SCOPE);
+    /// @brief 通常の要求を、実行中のコールバックのスレッド・世代・所有者・権限に結び付けて検査する。
+    /// @param[in] scope 実行中のコールバックの呼び出しスコープ。
+    ManagedBridgeStatus CheckCallScope(const ManagedCallScope::Scope& scope) const
+    {
+        const bool matchesScope = std::this_thread::get_id() == impl.loader.mainThread && scope.callId && request->callId == scope.callId
+            && request->generation == scope.generation && request->instanceId == scope.instanceId && request->ownerId == scope.ownerId;
+        const std::string_view policy = ManagedCallbackPolicy(scope.callback);
+        const bool allowedByPolicy = policy != "no_engine_api"
+            && (policy != "subscription_only" || IsConnectionOperation(*request))
+            && (policy != "draw_readonly" || IsDrawOperation(*request));
+        return matchesScope && allowedByPolicy ? ManagedBridgeStatus::OK : ManagedBridgeStatus::INVALID_SCOPE;
     }
 
-    const std::string_view policy = ManagedCallbackPolicy(scope.callback);
-    if (policy == "no_engine_api") {
-        return finish(ManagedBridgeStatus::INVALID_SCOPE);
-    }
-    if (policy == "subscription_only" && !IsConnectionOperation(*request)) {
-        return finish(ManagedBridgeStatus::INVALID_SCOPE);
-    }
-    if (policy == "draw_readonly" && !IsDrawOperation(*request)) {
-        return finish(ManagedBridgeStatus::INVALID_SCOPE);
-    }
-    // 呼び出しの所有者を引き当て、世代と実行コンテキストが生きていることを確かめる。
-    const auto owner = impl.instances.adapters.find(request->ownerId);
-    if (owner == impl.instances.adapters.end()) {
-        return finish(ManagedBridgeStatus::NOT_FOUND);
-    }
-    auto& adapter = *owner->second;
-    if (adapter.m_generation != request->generation || adapter.m_instanceId != request->instanceId) {
-        return finish(ManagedBridgeStatus::STALE_GENERATION);
-    }
-    if (!adapter.HasLiveContext()) {
-        return finish(ManagedBridgeStatus::NOT_FOUND);
-    }
-    if (adapter.Generation() != impl.loader.generation) {
-        return finish(ManagedBridgeStatus::STALE_GENERATION);
-    }
-    Scene& scene = *adapter.m_scene;
-    // コンポーネント参照の解決と、遅延・Tween・イベントの登録を、対象の解決より先に処理する。
-    if (request->op == ManagedBridgeOp::RESOLVE_COMPONENT_REFERENCE) {
-        return resolveComponent(adapter);
-    }
-    if (request->op >= ManagedBridgeOp::REGISTER_DELAY && request->op <= ManagedBridgeOp::PUBLISH_EVENT) {
-        if (!Script::IsInPlayMode()) {
-            return finish(ManagedBridgeStatus::INVALID_SCOPE);
+    /// @brief 呼び出しの所有者を引き当て、世代と実行コンテキストが生きていることを確かめる。
+    /// @param[out] adapter 見つけた所有者のアダプター。
+    ManagedBridgeStatus FindOwnerAdapter(ManagedScriptAdapter*& adapter) const
+    {
+        const auto owner = impl.instances.adapters.find(request->ownerId);
+        if (owner == impl.instances.adapters.end()) {
+            return ManagedBridgeStatus::NOT_FOUND;
         }
-        const std::string_view input(request->input ? request->input : "", request->inputBytes);
-        if (request->op == ManagedBridgeOp::PUBLISH_EVENT) {
-            return finish(managed_detail::PublishManagedEvent(input));
+        adapter = owner->second;
+        if (adapter->m_generation != request->generation || adapter->m_instanceId != request->instanceId) {
+            return ManagedBridgeStatus::STALE_GENERATION;
         }
-        size_t offset = 0;
-        uint64_t receiverId = 0;
-        if (!managed_detail::Read(input, offset, receiverId)
-            || (request->op != ManagedBridgeOp::SUBSCRIBE_EVENT && input.size() != 8)) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        if (!adapter->HasLiveContext()) {
+            return ManagedBridgeStatus::NOT_FOUND;
         }
-        ManagedScriptAdapter* receiver = nullptr;
-        for (const auto& [id, candidate] : impl.instances.adapters)
-            if (candidate->InstanceId() == receiverId && candidate->Generation() == impl.loader.generation && candidate->HasLiveContext() && candidate->m_scene == &scene) {
-                receiver = candidate;
-                break;
+        if (adapter->Generation() != impl.loader.generation) {
+            return ManagedBridgeStatus::STALE_GENERATION;
+        }
+        return ManagedBridgeStatus::OK;
+    }
+
+    /// @brief 通常の要求を検査し、操作ごとの処理へ振り分ける。
+    int32_t RunScoped() const;
+
+    /// @brief パケットの版と入力領域を検査し、準備中の照会か通常の要求かに分けて処理する。
+    int32_t Run() const
+    {
+        if (request->abiVersion != kManagedBridgeAbiVersion) {
+            return Finish(ManagedBridgeStatus::ABI_MISMATCH);
+        }
+        if (request->inputBytes && !request->input) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        }
+        if (request->op == ManagedBridgeOp::DIAGNOSTIC) {
+            FBZZ_LOG_ERROR("Managed Script: %s", std::string(Input()).c_str());
+            return Finish(ManagedBridgeStatus::OK);
+        }
+
+        // 初期化中は通常のコールバック ID がまだないため、準備中のアダプターへ照会を届ける。
+        const bool isPreparationQuery = request->op == ManagedBridgeOp::RESOLVE_GUID
+            || request->op == ManagedBridgeOp::RESOLVE_COMPONENT_REFERENCE
+            || request->op == ManagedBridgeOp::OBJECT_IS_ALIVE
+            || request->op == ManagedBridgeOp::COMPONENT_READ;
+        ManagedScriptAdapter* preparing = FindPreparingAdapter();
+        if (isPreparationQuery && preparing) {
+            return RunPreparationQuery(*preparing);
+        }
+        return RunScoped();
+    }
+};
+
+/// @brief 呼び出しスコープと所有者が確定した後の要求。操作ごとの処理 (Handle*) を持ち、表引きで振り分けられる。
+struct ManagedScriptRuntime::Impl::ScopedCall : NativeCall {
+    /// @brief 操作ごとの処理。応答の状態コードを ABI の戻り値で返す。
+    using Handler = int32_t (ScopedCall::*)();
+
+    ManagedScriptAdapter& adapter; ///< 呼び出しの所有者。世代と実行コンテキストが生きている。
+    Scene& scene; ///< 所有者が属する Scene。
+    const ManagedCallScope::Scope& scope; ///< 実行中のコールバックの呼び出しスコープ。
+    GameObject* target; ///< 要求の integer が指すオブジェクト。解決できなければ nullptr。
+
+    /// @param[in] base 検査済みの要求と応答。
+    /// @param[in,out] ownerAdapter 呼び出しの所有者。
+    /// @param[in] callScope 実行中のコールバックの呼び出しスコープ。
+    ScopedCall(const NativeCall& base, ManagedScriptAdapter& ownerAdapter, const ManagedCallScope::Scope& callScope)
+        : NativeCall(base)
+        , adapter(ownerAdapter)
+        , scene(*ownerAdapter.m_scene)
+        , scope(callScope)
+        , target(base.impl.instances.ResolveObject(*ownerAdapter.m_scene, std::bit_cast<uint64_t>(base.request->integer)))
+    {
+    }
+
+    /// @brief 一括転送へ渡す、トークンからオブジェクトを解決する関数。別の Scene のトークンは SCENE_MISMATCH にする。
+    /// @param[in] state ScopedCall。
+    /// @param[in] token 解決するトークン。
+    /// @param[out] object 解決したオブジェクト。
+    static ManagedBridgeStatus ResolveObjectToken(void* state, uint64_t token, GameObject*& object)
+    {
+        auto& call = *static_cast<ScopedCall*>(state);
+        const auto found = call.impl.instances.objects.Find(token);
+        if (found && found->scene != &call.scene) {
+            return ManagedBridgeStatus::SCENE_MISMATCH;
+        }
+        object = call.impl.instances.ResolveObject(call.scene, token);
+        return ManagedBridgeStatus::OK;
+    }
+
+    /// @brief 0 を「指定なし」とみなして、トークンからオブジェクトを解決する。
+    /// @param[in] token 解決するトークン。0 なら object を nullptr にして成功する。
+    /// @param[out] object 解決したオブジェクト。
+    /// @return 別の Scene のトークンは SCENE_MISMATCH、解決できなければ NOT_FOUND。
+    ManagedBridgeStatus ResolveOptionalObject(uint64_t token, GameObject*& object) const
+    {
+        object = nullptr;
+        const auto found = impl.instances.objects.Find(token);
+        if (found && found->scene != &scene) {
+            return ManagedBridgeStatus::SCENE_MISMATCH;
+        }
+        object = token ? impl.instances.ResolveObject(scene, token) : nullptr;
+        return token && !object ? ManagedBridgeStatus::NOT_FOUND : ManagedBridgeStatus::OK;
+    }
+
+    /// @brief 一括転送の経路に載る形式 (flags の上位ビットが 0 でない) の要求か。
+    bool HasBatchPhase() const
+    {
+        return (request->flags >> 8) != 0;
+    }
+
+    /// @brief 解決したオブジェクトを応答に詰める。
+    int32_t ObjectReply(GameObject& object)
+    {
+        reply->valueKind = ManagedValueKind::GAME_OBJECT;
+        reply->integer = std::bit_cast<int64_t>(impl.instances.RegisterObject(scene, object));
+        reply->callId = scene.GetRenderSceneGeneration();
+        return Output(object.instanceId);
+    }
+
+    /// @brief 容量を超える結果を一時転送として保持し、BUFFER_TOO_SMALL で呼び出し側にページ取得を促す。
+    /// @param[in] bytes 保持する結果のバイト列。
+    /// @param[in] count 結果の件数。
+    int32_t OpenReadAndFinish(std::string&& bytes, uint32_t count)
+    {
+        const auto captured = impl.bridges.batchTransfers.OpenRead(scene, *request, std::move(bytes), count, *reply);
+        return Finish(captured == ManagedBridgeStatus::OK ? ManagedBridgeStatus::BUFFER_TOO_SMALL : captured);
+    }
+
+    /// @brief 同じ世代・Scene で生きている所有者を、スクリプトの個体 ID から探す。
+    /// @param[in] instanceId 探す個体 ID。
+    /// @return 見つからなければ nullptr。
+    ManagedScriptAdapter* FindLiveReceiver(uint64_t instanceId) const
+    {
+        for (const auto& item : impl.instances.adapters) {
+            ManagedScriptAdapter* candidate = item.second;
+            if (candidate->InstanceId() == instanceId && candidate->Generation() == impl.loader.generation
+                && candidate->HasLiveContext() && candidate->m_scene == &scene) {
+                return candidate;
             }
-        if (!receiver) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
+        }
+        return nullptr;
+    }
+
+    /// @brief RESOLVE_GUID: GUID からオブジェクト参照を解決する。
+    int32_t HandleResolveGuid()
+    {
+        return ResolveGuid(adapter);
+    }
+
+    /// @brief RESOLVE_COMPONENT_REFERENCE: GUID と保存 ID からコンポーネント参照を解決する。
+    int32_t HandleResolveComponentReference()
+    {
+        return ResolveComponent(adapter);
+    }
+
+    /// @brief 遅延・Tween・イベントの要求が先頭に持つ受け取り側の個体 ID を読み、受け取り側を探す。
+    /// @param[in] requiresReceiverOnly true なら入力が個体 ID だけ (8 バイト) でなければ拒否する。
+    /// @param[out] receiver 見つけた受け取り側。
+    /// @param[out] offset 個体 ID の直後の位置。
+    ManagedBridgeStatus FindJobReceiver(bool requiresReceiverOnly, ManagedScriptAdapter*& receiver, size_t& offset) const
+    {
+        const std::string_view input = Input();
+        offset = 0;
+        uint64_t receiverId = 0;
+        if (!managed_detail::Read(input, offset, receiverId) || (requiresReceiverOnly && input.size() != 8)) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        receiver = FindLiveReceiver(receiverId);
+        return receiver ? ManagedBridgeStatus::OK : ManagedBridgeStatus::NOT_FOUND;
+    }
+
+    /// @brief REGISTER_DELAY / REGISTER_TWEEN: 受け取り側へ遅延・Tween を登録する。
+    int32_t HandleRegisterJob()
+    {
+        ManagedScriptAdapter* receiver = nullptr;
+        size_t offset = 0;
+        const auto status = FindJobReceiver(true, receiver, offset);
+        if (status != ManagedBridgeStatus::OK) {
+            return Finish(status);
+        }
+        if (!ScriptProxyFor<ScriptSceneProxy>(receiver).IsActiveAndEnabled()) {
+            return Finish(ManagedBridgeStatus::INVALID_SCOPE);
+        }
+        return Finish(managed_detail::RegisterManagedJob(*receiver, *request));
+    }
+
+    /// @brief SUBSCRIBE_EVENT: 受け取り側へイベントの購読を登録する。
+    int32_t HandleSubscribeEvent()
+    {
+        ManagedScriptAdapter* receiver = nullptr;
+        size_t offset = 0;
+        const auto status = FindJobReceiver(false, receiver, offset);
+        if (status != ManagedBridgeStatus::OK) {
+            return Finish(status);
+        }
+        if (!ScriptProxyFor<ScriptSceneProxy>(receiver).IsActiveAndEnabled() || request->flags || request->index) {
+            return Finish(ManagedBridgeStatus::INVALID_SCOPE);
+        }
+        return Finish(managed_detail::SubscribeManagedEvent(*receiver, std::bit_cast<uint64_t>(request->integer), Input().substr(offset)));
+    }
+
+    /// @brief CANCEL_JOB / UNSUBSCRIBE_EVENT: トークンで指した予約・購読を取り消す。
+    int32_t HandleCancelJob()
+    {
+        ManagedScriptAdapter* receiver = nullptr;
+        size_t offset = 0;
+        const auto status = FindJobReceiver(true, receiver, offset);
+        if (status != ManagedBridgeStatus::OK) {
+            return Finish(status);
         }
         const uint64_t token = std::bit_cast<uint64_t>(request->integer);
-        switch (request->op) {
-        case ManagedBridgeOp::REGISTER_DELAY:
-        case ManagedBridgeOp::REGISTER_TWEEN:
-            if (!ScriptProxyFor<ScriptSceneProxy>(receiver).IsActiveAndEnabled()) {
-                return finish(ManagedBridgeStatus::INVALID_SCOPE);
-            }
-            return finish(managed_detail::RegisterManagedJob(*receiver, *request));
-        case ManagedBridgeOp::SUBSCRIBE_EVENT:
-            if (!ScriptProxyFor<ScriptSceneProxy>(receiver).IsActiveAndEnabled() || request->flags || request->index) {
-                return finish(ManagedBridgeStatus::INVALID_SCOPE);
-            }
-            return finish(managed_detail::SubscribeManagedEvent(*receiver, token, input.substr(offset)));
-        case ManagedBridgeOp::CANCEL_JOB:
-        case ManagedBridgeOp::UNSUBSCRIBE_EVENT:
-            if (!token || request->flags || request->index) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            managed_detail::CancelManagedJob(*receiver, token);
-            return finish(ManagedBridgeStatus::OK);
-        case ManagedBridgeOp::CANCEL_OWNER:
-            if (token || request->flags || request->index) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            managed_detail::CancelManagedOwner(*receiver);
-            return finish(ManagedBridgeStatus::OK);
-        default:
-            return finish(ManagedBridgeStatus::UNSUPPORTED);
+        if (!token || request->flags || request->index) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
+        managed_detail::CancelManagedJob(*receiver, token);
+        return Finish(ManagedBridgeStatus::OK);
     }
-    // アセットの読み取り要求を処理する。
-    if (request->op == ManagedBridgeOp::READ_ASSET) {
-        if (request->flags == 1) {
-            if (request->integer || request->index || request->reserved0 || request->reserved1 || impl.calls.assetReadIdsExhausted || impl.calls.assetReads.size() >= 32) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            std::string json;
-            const auto status = managed_detail::ReadDataAsset(std::string_view(request->input ? request->input : "", request->inputBytes), json);
-            if (status != ManagedBridgeStatus::OK) {
-                return finish(status);
-            }
-            const uint64_t token = impl.calls.nextAssetRead;
-            if (token == UINT64_MAX) {
-                impl.calls.assetReadIdsExhausted = true;
-            } else ++impl.calls.nextAssetRead;
-            reply->integer = std::bit_cast<int64_t>(token);
-            reply->generation = json.size();
-            impl.calls.assetReads.emplace(token, ManagedCallScope::AssetRead{scope, scene.GetRenderSceneGeneration(), adapter.m_objectId, std::move(json)});
-            return finish(ManagedBridgeStatus::OK);
+
+    /// @brief CANCEL_OWNER: 受け取り側のすべての予約・購読を取り消す。
+    int32_t HandleCancelOwner()
+    {
+        ManagedScriptAdapter* receiver = nullptr;
+        size_t offset = 0;
+        const auto status = FindJobReceiver(true, receiver, offset);
+        if (status != ManagedBridgeStatus::OK) {
+            return Finish(status);
         }
+        if (request->integer || request->flags || request->index) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        }
+        managed_detail::CancelManagedOwner(*receiver);
+        return Finish(ManagedBridgeStatus::OK);
+    }
+
+    /// @brief PUBLISH_EVENT: イベントを購読者へ配る。
+    int32_t HandlePublishEvent()
+    {
+        return Finish(managed_detail::PublishManagedEvent(Input()));
+    }
+
+    /// @brief READ_ASSET の flags=1: データアセットを読み、続きの読み取りに使うトークンを発行する。
+    int32_t OpenAssetRead()
+    {
+        auto& calls = impl.calls;
+        if (request->integer || request->index || request->reserved0 || request->reserved1 || calls.assetReadIdsExhausted || calls.assetReads.size() >= 32) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        }
+        std::string json;
+        const auto status = managed_detail::ReadDataAsset(Input(), json);
+        if (status != ManagedBridgeStatus::OK) {
+            return Finish(status);
+        }
+        const uint64_t token = calls.nextAssetRead;
+        if (token == UINT64_MAX) {
+            calls.assetReadIdsExhausted = true;
+        } else {
+            ++calls.nextAssetRead;
+        }
+        reply->integer = std::bit_cast<int64_t>(token);
+        reply->generation = json.size();
+        calls.assetReads.emplace(token, ManagedCallScope::AssetRead{scope, scene.GetRenderSceneGeneration(), adapter.m_objectId, std::move(json)});
+        return Finish(ManagedBridgeStatus::OK);
+    }
+
+    /// @brief READ_ASSET の flags=2 / 3: 発行済みトークンの内容を範囲で読むか、トークンを破棄する。
+    int32_t ReadAssetChunk()
+    {
         const uint64_t token = std::bit_cast<uint64_t>(request->integer);
         const auto found = impl.calls.assetReads.find(token);
         if (found == impl.calls.assetReads.end()) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
+            return Finish(ManagedBridgeStatus::NOT_FOUND);
         }
         const auto& captured = found->second;
-        if (captured.caller.generation != scope.generation || captured.caller.instanceId != scope.instanceId || captured.caller.ownerId != scope.ownerId
-            || captured.caller.callId != scope.callId || captured.sceneLifetime != scene.GetRenderSceneGeneration() || captured.objectId != adapter.m_objectId) {
-            return finish(ManagedBridgeStatus::INVALID_SCOPE);
+        const bool sameCaller = captured.caller.generation == scope.generation && captured.caller.instanceId == scope.instanceId
+            && captured.caller.ownerId == scope.ownerId && captured.caller.callId == scope.callId
+            && captured.sceneLifetime == scene.GetRenderSceneGeneration() && captured.objectId == adapter.m_objectId;
+        if (!sameCaller) {
+            return Finish(ManagedBridgeStatus::INVALID_SCOPE);
         }
         if (request->flags == 3) {
             impl.calls.assetReads.erase(found);
-            return finish(ManagedBridgeStatus::OK);
+            return Finish(ManagedBridgeStatus::OK);
         }
         if (request->flags != 2 || request->inputBytes || request->index > 65536) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
         const uint64_t offset = static_cast<uint64_t>(request->reserved0) | (static_cast<uint64_t>(request->reserved1) << 32);
         if (offset > captured.bytes.size()) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
         const size_t count = std::min<size_t>(request->index, captured.bytes.size() - static_cast<size_t>(offset));
         reply->generation = captured.bytes.size();
         reply->integer = std::bit_cast<int64_t>(offset + count);
         reply->flags = offset + count == captured.bytes.size() ? 1U : 0U;
-        return output(std::string_view(captured.bytes).substr(static_cast<size_t>(offset), count));
+        return Output(std::string_view(captured.bytes).substr(static_cast<size_t>(offset), count));
     }
-    // Play モード専用の要求は、編集中なら INVALID_SCOPE で拒否する。
-    const bool lifecycle = request->op == ManagedBridgeOp::SCENE_CREATE || request->op == ManagedBridgeOp::SCENE_INSTANTIATE
-        || request->op == ManagedBridgeOp::OBJECT_DESTROY || request->op == ManagedBridgeOp::SCENE_CAN_CREATE
-        || request->op == ManagedBridgeOp::OBJECTS_DESTROY;
-    const bool physics = request->op >= ManagedBridgeOp::PHYSICS_BODY_READ && request->op <= ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE
-        && request->op != ManagedBridgeOp::OBJECTS_DESTROY;
-    if ((lifecycle || physics) && !Script::IsInPlayMode()) {
-        return finish(ManagedBridgeStatus::INVALID_SCOPE);
-    }
-    if ((request->op == ManagedBridgeOp::COMPONENT_ADD || request->op == ManagedBridgeOp::COMPONENT_REMOVE
-        || request->op == ManagedBridgeOp::SCENE_SPAWN_MANY) && !Script::IsInPlayMode()) {
-        return finish(ManagedBridgeStatus::INVALID_SCOPE);
-    }
-    // 複数オブジェクトの一括要求のうち、バッチ転送の経路に載る形式のものを処理する。
-    if ((request->op == ManagedBridgeOp::OBJECTS_DESTROY || request->op == ManagedBridgeOp::OBJECTS_READ_WORLD_POSITIONS
-        || request->op == ManagedBridgeOp::OBJECTS_SET_WORLD_POSITIONS || request->op == ManagedBridgeOp::OBJECTS_TRANSLATE_WORLD) && request->flags >> 8) {
-        struct ResolutionContext {
-            Impl& impl;
-            Scene& scene;
-        } context{impl, scene};
-        const auto resolve = [](void* state, uint64_t token, GameObject*& object) {
-            auto& context = *static_cast<ResolutionContext*>(state);
-            const auto found = context.impl.instances.objects.Find(token);
-            if (found && found->scene != &context.scene) {
-                return ManagedBridgeStatus::SCENE_MISMATCH;
-            }
-            object = context.impl.instances.ResolveObject(context.scene, token);
-            return ManagedBridgeStatus::OK;
-        };
-        return finish(impl.bridges.batchTransfers.Run(scene, *request, *reply, impl.bridges.transformBatch, resolve, &context));
-    }
-    if (request->op == ManagedBridgeOp::OBJECTS_DESTROY) {
-        if (request->flags || !std::isfinite(request->x) || request->x < 0.0f) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-        }
-        const uint64_t referenceBytes = static_cast<uint64_t>(request->index) * kManagedBatchReferenceBytes;
-        if (request->inputBytes != referenceBytes) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-        }
 
-        // 全対象が同じシーンに属することを確かめてから、一括破棄を依頼する。
-        std::vector<GameObject*> targets;
+    /// @brief READ_ASSET: アセットの読み取りを開く (flags=1)、または範囲読み取り・破棄をする。
+    int32_t HandleReadAsset()
+    {
+        return request->flags == 1 ? OpenAssetRead() : ReadAssetChunk();
+    }
+
+    /// @brief バッチ転送の経路へ要求を渡す。
+    ManagedBridgeStatus RunBatchTransfer()
+    {
+        return impl.bridges.batchTransfers.Run(scene, *request, *reply, impl.bridges.transformBatch, &ResolveObjectToken, this);
+    }
+
+    /// @brief 一括破棄の対象を、入力のトークン列から集める。全対象が同じシーンに属さなければ失敗にする。
+    /// @param[out] targets 破棄する対象。トークンが 0 の要素は nullptr。
+    ManagedBridgeStatus CollectDestroyTargets(std::vector<GameObject*>& targets) const
+    {
         targets.reserve(request->index);
-        const std::string_view input(request->input ? request->input : "", request->inputBytes);
+        const std::string_view input = Input();
         size_t offset = 0;
         for (uint32_t index = 0; index < request->index; ++index) {
             uint64_t token = 0;
             uint64_t lifetime = 0;
             if (!managed_detail::Read(input, offset, token) || !managed_detail::Read(input, offset, lifetime)
                 || (token != 0 && lifetime == 0)) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+                return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (lifetime && lifetime != scene.GetRenderSceneGeneration()) {
-                return finish(ManagedBridgeStatus::SCENE_MISMATCH);
+                return ManagedBridgeStatus::SCENE_MISMATCH;
             }
             const auto found = impl.instances.objects.Find(token);
             if (found && found->scene != &scene) {
-                return finish(ManagedBridgeStatus::SCENE_MISMATCH);
+                return ManagedBridgeStatus::SCENE_MISMATCH;
             }
             targets.push_back(token ? impl.instances.ResolveObject(scene, token) : nullptr);
         }
-        return finish(managed_detail::ManagedObjectLifecycle::DestroyMany(scene, targets, request->x, reply->index, reply->flags));
+        return ManagedBridgeStatus::OK;
     }
-    // 複数オブジェクトのワールド座標の一括読み書きを処理する。
-    if (request->op == ManagedBridgeOp::OBJECTS_READ_WORLD_POSITIONS
-        || request->op == ManagedBridgeOp::OBJECTS_SET_WORLD_POSITIONS
-        || request->op == ManagedBridgeOp::OBJECTS_TRANSLATE_WORLD) {
-        struct ResolutionContext {
-            Impl& impl;
-            Scene& scene;
-        } context{impl, scene};
-        const auto resolve = [](void* state, uint64_t token, GameObject*& object) {
-            auto& context = *static_cast<ResolutionContext*>(state);
-            const auto found = context.impl.instances.objects.Find(token);
-            if (found && found->scene != &context.scene) {
-                return ManagedBridgeStatus::SCENE_MISMATCH;
-            }
-            object = context.impl.instances.ResolveObject(context.scene, token);
-            return ManagedBridgeStatus::OK;
-        };
-        return finish(impl.bridges.transformBatch.Run(scene, *request, *reply, resolve, &context));
-    }
-    // Display の snapshot 読み取りを処理する。
-    if (request->op == ManagedBridgeOp::SERVICE_DISPLAY && request->flags >> DISPLAY_SNAPSHOT_FLAG_SHIFT) {
-        return finish(impl.bridges.batchTransfers.ReadSnapshot(scene, *request, *reply));
-    }
-    // AI の群衆の更新と姿勢の転送を処理する。
-    if (request->op == ManagedBridgeOp::AI_CROWD_STEP) {
-        if (!Script::IsInPlayMode()) {
-            return finish(ManagedBridgeStatus::INVALID_SCOPE);
+
+    /// @brief OBJECTS_DESTROY: 複数のオブジェクトを一括で破棄する。
+    int32_t HandleObjectsDestroy()
+    {
+        if (HasBatchPhase()) {
+            return Finish(RunBatchTransfer());
         }
+        const uint64_t referenceBytes = static_cast<uint64_t>(request->index) * kManagedBatchReferenceBytes;
+        if (request->flags || !std::isfinite(request->x) || request->x < 0.0f || request->inputBytes != referenceBytes) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        }
+        std::vector<GameObject*> targets;
+        const auto status = CollectDestroyTargets(targets);
+        if (status != ManagedBridgeStatus::OK) {
+            return Finish(status);
+        }
+        return Finish(managed_detail::ManagedObjectLifecycle::DestroyMany(scene, targets, request->x, reply->index, reply->flags));
+    }
+
+    /// @brief OBJECTS_READ_WORLD_POSITIONS / SET_WORLD_POSITIONS / TRANSLATE_WORLD: 複数オブジェクトのワールド座標を一括で読み書きする。
+    int32_t HandleObjectsWorldTransform()
+    {
+        if (HasBatchPhase()) {
+            return Finish(RunBatchTransfer());
+        }
+        return Finish(impl.bridges.transformBatch.Run(scene, *request, *reply, &ResolveObjectToken, this));
+    }
+
+    /// @brief AI_CROWD_STEP: AI の群衆の更新 (index 0) と姿勢の転送 (index 1)。
+    int32_t HandleAiCrowdStep()
+    {
         if (request->index == 0) {
-            return finish(impl.bridges.aiCrowdTransfer.Run(*request, *reply));
+            return Finish(impl.bridges.aiCrowdTransfer.Run(*request, *reply));
         }
         if (request->index != 1) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-        struct ResolutionContext {
-            Impl& impl;
-            Scene& scene;
-        } context{impl, scene};
-        const auto resolve = [](void* state, uint64_t token, GameObject*& object) {
-            auto& context = *static_cast<ResolutionContext*>(state);
-            const auto found = context.impl.instances.objects.Find(token);
-            if (found && found->scene != &context.scene) {
-                return ManagedBridgeStatus::SCENE_MISMATCH;
-            }
-            object = context.impl.instances.ResolveObject(context.scene, token);
-            return ManagedBridgeStatus::OK;
-        };
-        return finish(impl.bridges.aiPoseTransfer.Run(scene, *request, *reply, resolve, &context));
+        return Finish(impl.bridges.aiPoseTransfer.Run(scene, *request, *reply, &ResolveObjectToken, this));
     }
-    // ここから先は、トークンから対象のオブジェクトを解決して処理する。
-    GameObject* target = impl.instances.ResolveObject(scene, std::bit_cast<uint64_t>(request->integer));
-    // 画面解像度の一覧の照会は、自分自身を対象にした固定形式の要求だけを受け付ける。
-    if (request->op == ManagedBridgeOp::SERVICE_DISPLAY && request->index == DISPLAY_MODE_QUERY_INDEX) {
-        constexpr size_t DISPLAY_MODE_QUERY_BYTES = 24;
-        if (request->flags != 1 || !target || target != adapter.m_gameObject) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-        }
-        if (request->inputBytes != DISPLAY_MODE_QUERY_BYTES || !request->input) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-        }
-        if (std::any_of(request->input, request->input + DISPLAY_MODE_QUERY_BYTES, [](char value) { return value != 0; })) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+
+    /// @brief 画面解像度の一覧の照会 (自分自身を対象にした固定形式の要求だけ) を処理する。
+    int32_t ReadDisplayModes()
+    {
+        if (request->flags != 1 || !target || target != adapter.m_gameObject
+            || request->inputBytes != DISPLAY_MODE_QUERY_BYTES || !request->input
+            || std::any_of(request->input, request->input + DISPLAY_MODE_QUERY_BYTES, [](char value) { return value != 0; })) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
         if (!core::Application::Get().GetWindowWidth()) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
+            return Finish(ManagedBridgeStatus::NOT_FOUND);
         }
         const auto modes = ScriptProxyFor<ScriptDisplayProxy>(adapter).EnumResolutions();
         if (modes.size() > UINT32_MAX) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
         std::string bytes;
         managed_detail::Append(bytes, static_cast<uint32_t>(modes.size()));
@@ -803,376 +970,434 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         reply->index = static_cast<uint32_t>(modes.size());
         reply->callId = scene.GetRenderSceneGeneration();
         if (bytes.size() > request->outputCapacity || !request->output) {
-            const auto captured = impl.bridges.batchTransfers.OpenRead(scene, *request, std::move(bytes), static_cast<uint32_t>(modes.size()), *reply);
-            return finish(captured == ManagedBridgeStatus::OK ? ManagedBridgeStatus::BUFFER_TOO_SMALL : captured);
+            return OpenReadAndFinish(std::move(bytes), static_cast<uint32_t>(modes.size()));
         }
-        return output(bytes);
+        return Output(bytes);
     }
-    // 解決したオブジェクトを応答に詰める補助ラムダ。
-    const auto objectReply = [&](GameObject& object) {
-        reply->valueKind = ManagedValueKind::GAME_OBJECT;
-        reply->integer = std::bit_cast<int64_t>(impl.instances.RegisterObject(scene, object));
-        reply->callId = scene.GetRenderSceneGeneration();
-        return output(object.instanceId);
-    };
-    // 物理ボディ・Collider・各サービスの呼び出しは、パケットを検査してサービスへ渡し、結果を応答へ書き出す。
-    if ((request->op >= ManagedBridgeOp::COLLIDER_READ && request->op <= ManagedBridgeOp::PHYSICS_BODY_WRITE_ROTATION)
-        || (request->op >= ManagedBridgeOp::SERVICE_ANIMATOR && request->op <= ManagedBridgeOp::SERVICE_ASSETS)
-        || (request->op >= ManagedBridgeOp::SERVICE_LINE && request->op <= ManagedBridgeOp::SERVICE_INSTANCES)) {
-        if (!Script::IsInPlayMode() && request->op <= ManagedBridgeOp::SERVICE_CHARACTER) {
-            return finish(ManagedBridgeStatus::INVALID_SCOPE);
+
+    /// @brief SERVICE_DISPLAY: snapshot の読み取り、解像度の一覧の照会、または固定長パケットのサービス呼び出し。
+    int32_t HandleDisplay()
+    {
+        if (request->flags >> DISPLAY_SNAPSHOT_FLAG_SHIFT) {
+            return Finish(impl.bridges.batchTransfers.ReadSnapshot(scene, *request, *reply));
+        }
+        if (request->index == DISPLAY_MODE_QUERY_INDEX) {
+            return ReadDisplayModes();
         }
         if (!target) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
+            return Finish(ManagedBridgeStatus::NOT_FOUND);
         }
-        const bool paged = request->flags == 257U;
-        const RawPayloadRule* rawRule = FindRawPayloadRule(*request);
-        const bool usesRawPayload = rawRule != nullptr;
-        const bool rawRejectsFlags = rawRule && rawRule->rejectsFlags;
-        const bool jointRaw = rawRule && rawRule->kind == RawPayloadKind::JOINT;
-        // 独自パケットのうち変更専用の要求は、読み取りやページ取得のフラグを受け付けない。
-        if (!paged && request->flags > 1) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-        }
-        if (rawRejectsFlags && request->flags) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-        }
+        return HandleServicePacket();
+    }
 
-        // 入力の最小サイズと、ページ取得の応答バッファを検査する。
-        constexpr uint32_t MIN_RAW_PAYLOAD_BYTES = 8;
-        constexpr uint32_t MIN_SERVICE_PAYLOAD_BYTES = 24;
-        constexpr uint32_t MAX_PAGE_BYTES = 1048576;
-        const uint32_t minInputBytes = usesRawPayload ? MIN_RAW_PAYLOAD_BYTES : MIN_SERVICE_PAYLOAD_BYTES;
-        if (request->inputBytes < minInputBytes) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-        }
-        if (paged && (!request->output || !request->outputCapacity || request->outputCapacity > MAX_PAGE_BYTES)) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+    /// @brief サービス要求の入力の大きさ・flags・応答バッファを検査する。
+    /// @param[in] paged ページ取得の要求か。
+    /// @param[in] rawRule 生のバイト列を入力に取る要求なら、その規則。そうでなければ nullptr。
+    ManagedBridgeStatus CheckServiceInput(bool paged, const RawPayloadRule* rawRule) const
+    {
+        // 独自パケットのうち変更専用の要求は、読み取りやページ取得のフラグを受け付けない。
+        // 入力の最小サイズと、ページ取得の応答バッファも検査する。
+        const uint32_t minInputBytes = rawRule ? MIN_RAW_PAYLOAD_BYTES : MIN_SERVICE_PAYLOAD_BYTES;
+        const bool invalidFlags = (!paged && request->flags > 1) || (rawRule && rawRule->rejectsFlags && request->flags);
+        const bool invalidPageBuffer = paged && (!request->output || !request->outputCapacity || request->outputCapacity > MAX_PAGE_BYTES);
+        if (invalidFlags || request->inputBytes < minInputBytes || invalidPageBuffer) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         // 変更要求には固定最大応答を先に要求し、成功した変更を容量不足で再送しない。
-        if (!(request->flags & 1U) && (!request->output || request->outputCapacity < 1024)) {
-            reply->outputBytes = 1024;
-            return finish(ManagedBridgeStatus::BUFFER_TOO_SMALL);
+        if (!(request->flags & 1U) && (!request->output || request->outputCapacity < MUTATION_REPLY_BYTES)) {
+            reply->outputBytes = MUTATION_REPLY_BYTES;
+            return ManagedBridgeStatus::BUFFER_TOO_SMALL;
+        }
+        return ManagedBridgeStatus::OK;
+    }
+
+    /// @brief サービスを実行する所有者を決める。Cursor の受け取り側の個体を持つ要求は、その個体へ転送する。
+    /// @param[in,out] serviceRequest サービスへ渡す要求。転送先があれば ownerId を差し替える。
+    /// @param[out] serviceOwner サービスを実行する所有者。
+    ManagedBridgeStatus SelectServiceOwner(ManagedBridgeRequest& serviceRequest, ManagedScriptAdapter*& serviceOwner) const
+    {
+        serviceOwner = &adapter;
+        if (request->op != ManagedBridgeOp::SERVICE_CURSOR || request->index > CURSOR_RECEIVER_MAX_INDEX) {
+            return ManagedBridgeStatus::OK;
+        }
+        uint64_t receiverOwner = 0;
+        if (!managed_detail::ManagedServicesBridge::CursorOwner(serviceRequest, receiverOwner)) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        const auto receiver = impl.instances.adapters.find(receiverOwner);
+        if (receiver == impl.instances.adapters.end() || receiver->second->Generation() != impl.loader.generation
+            || !receiver->second->HasLiveContext() || receiver->second->m_scene != &scene || receiver->second->m_gameObject != target) {
+            return ManagedBridgeStatus::INVALID_SCOPE;
+        }
+        serviceOwner = receiver->second;
+        if (request->index == 0 && (serviceOwner->IsRuntimeFaulted() || serviceOwner->RequirementsBlocked()
+            || !ScriptProxyFor<ScriptSceneProxy>(serviceOwner).IsActiveAndEnabled())) {
+            return ManagedBridgeStatus::INVALID_SCOPE;
+        }
+        serviceRequest.ownerId = receiverOwner;
+        return ManagedBridgeStatus::OK;
+    }
+
+    /// @brief サービスを実行する。Joint の生のバイト列は専用の経路、それ以外は共通のサービス呼び出しへ渡す。
+    /// @param[in] rawRule 生のバイト列を入力に取る要求なら、その規則。
+    /// @param[in] serviceRequest サービスへ渡す要求。
+    /// @param[in,out] serviceOwner サービスを実行する所有者。
+    /// @param[in] related 入力の先頭に指定された関連オブジェクト。
+    /// @param[out] result サービスの結果。
+    ManagedBridgeStatus RunService(const RawPayloadRule* rawRule, const ManagedBridgeRequest& serviceRequest,
+        ManagedScriptAdapter& serviceOwner, GameObject* related, managed_detail::ManagedServiceResult& result)
+    {
+        const bool fixedUpdate = scope.callback == ManagedCallback::FIXED_UPDATE;
+        if (rawRule && rawRule->kind == RawPayloadKind::JOINT) {
+            return impl.bridges.servicesBridge.RunJointPacket({scene, *target, *request, &ResolveObjectToken, this, fixedUpdate}, result);
+        }
+        const bool collisionCallback = scope.callback >= ManagedCallback::COLLISION_ENTER && scope.callback <= ManagedCallback::TRIGGER_EXIT;
+        return impl.bridges.servicesBridge.Run({scene, serviceOwner, *target, related, fixedUpdate, collisionCallback}, serviceRequest, result);
+    }
+
+    /// @brief 結果を呼び出し側の形式 (値・文字列・オブジェクトの ID・GUID) に並べるための大きさを求める。
+    /// @param[in,out] layout 結果を渡し、大きさを受け取る。
+    ManagedBridgeStatus MeasureServiceReply(ServiceReplyLayout& layout) const
+    {
+        const auto& result = layout.result;
+        layout.valueCount = layout.blend ? result.blendWeights.size() : result.values.size();
+        const size_t borrowedCount = result.hasBorrowedText ? 1U : 0U;
+        layout.textCount = layout.blend ? result.blendWeights.size() : result.text.size() + borrowedCount;
+        if (layout.valueCount > UINT32_MAX || layout.textCount > UINT32_MAX) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        if (result.object && (result.object->GetScene() != &scene || scene.GetGameObject(result.object->GetID()) != result.object)) {
+            return ManagedBridgeStatus::SCENE_MISMATCH;
+        }
+        layout.guid = result.object ? std::string_view(result.object->instanceId) : std::string_view{};
+        uint64_t total = 20 + static_cast<uint64_t>(layout.valueCount) * 4 + layout.guid.size();
+        for (size_t index = 0; index < layout.textCount; ++index) {
+            const auto text = layout.TextAt(index);
+            if (text.size() > UINT32_MAX || UINT64_MAX - total < text.size() + 4) {
+                return ManagedBridgeStatus::INVALID_ARGUMENT;
+            }
+            total += text.size() + 4;
+        }
+        layout.total = total;
+        return ManagedBridgeStatus::OK;
+    }
+
+    /// @brief 結果を、値・文字列・オブジェクトの ID・GUID の順に並べて書き出す。
+    /// @param[in] layout 並べる結果と大きさ。
+    /// @param[in,out] writer 書き出し先。
+    void EncodeServiceReply(const ServiceReplyLayout& layout, RangeWriter& writer)
+    {
+        const auto& result = layout.result;
+        writer.Scalar(static_cast<uint32_t>(layout.valueCount));
+        writer.Scalar(static_cast<uint32_t>(layout.textCount));
+        for (size_t index = 0; index < layout.valueCount; ++index) {
+            writer.Scalar(layout.blend ? result.blendWeights[index].second : result.values[index]);
+        }
+        for (size_t index = 0; index < layout.textCount; ++index) {
+            const auto text = layout.TextAt(index);
+            writer.Scalar(static_cast<uint32_t>(text.size()));
+            writer.Append(text.data(), text.size());
+        }
+        writer.Scalar(result.object ? impl.instances.RegisterObject(scene, *result.object) : uint64_t{0});
+        writer.Scalar(static_cast<uint32_t>(layout.guid.size()));
+        writer.Append(layout.guid.data(), layout.guid.size());
+    }
+
+    /// @brief サービスの結果を応答へ書く。ページ取得なら要求された範囲、そうでなければ全体を書き出す。
+    /// @param[in] result サービスの結果。
+    /// @param[in] paged ページ取得の要求か。
+    int32_t WriteServiceResult(const managed_detail::ManagedServiceResult& result, bool paged)
+    {
+        ServiceReplyLayout layout{result};
+        layout.blend = request->op == ManagedBridgeOp::SERVICE_ANIMATOR
+            && request->index == managed_detail::SelectorNumber(managed_detail::AnimatorSelector::GET_CURRENT_BLEND_WEIGHTS);
+        const auto measured = MeasureServiceReply(layout);
+        if (measured != ManagedBridgeStatus::OK) {
+            return Finish(measured);
+        }
+        const uint64_t start = paged ? (static_cast<uint64_t>(request->reserved1) << 32) | request->reserved0 : 0;
+        if (start > layout.total) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        }
+        if (!paged && (layout.total > request->outputCapacity || (layout.total && !request->output))) {
+            reply->outputBytes = layout.total > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(layout.total);
+            return Finish(ManagedBridgeStatus::BUFFER_TOO_SMALL);
+        }
+
+        // 必要範囲だけを caller buffer へ転送し、全応答 byte string を一時生成しない。
+        RangeWriter writer{request->output, request->outputCapacity, start};
+        EncodeServiceReply(layout, writer);
+        reply->integer = result.integer;
+        reply->callId = scene.GetRenderSceneGeneration();
+        reply->outputBytes = writer.written;
+        if (paged) {
+            reply->generation = layout.total;
+            reply->flags = start + writer.written == layout.total ? 1U : 0U;
+        }
+        return Finish(ManagedBridgeStatus::OK);
+    }
+
+    /// @brief SERVICE_* と Collider・物理ボディの回転の呼び出し。パケットを検査してサービスへ渡し、結果を応答へ書き出す。target は呼び出し前に確かめてある。
+    int32_t HandleServicePacket()
+    {
+        const bool paged = request->flags == 257U;
+        const RawPayloadRule* rawRule = FindRawPayloadRule(*request);
+        const auto inputStatus = CheckServiceInput(paged, rawRule);
+        if (inputStatus != ManagedBridgeStatus::OK) {
+            return Finish(inputStatus);
         }
         if (request->op == ManagedBridgeOp::SERVICE_MATERIAL && request->index == MATERIAL_READ_PACKET_INDEX) {
-            return finish(impl.bridges.servicesBridge.ReadMaterialPacket(scene, adapter, *target, *request, *reply));
+            return Finish(impl.bridges.servicesBridge.ReadMaterialPacket(scene, adapter, *target, *request, *reply));
         }
+
         // 入力の形式を検査して、関連オブジェクトを解決する。
         size_t offset = 0;
         uint64_t relatedId = 0;
-        if (!usesRawPayload && !managed_detail::Read(std::string_view(request->input, request->inputBytes), offset, relatedId)) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        if (!rawRule && !managed_detail::Read(std::string_view(request->input, request->inputBytes), offset, relatedId)) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-        const auto found = impl.instances.objects.Find(relatedId);
-        if (found && found->scene != &scene) {
-            return finish(ManagedBridgeStatus::SCENE_MISMATCH);
+        GameObject* related = nullptr;
+        const auto relatedStatus = ResolveOptionalObject(relatedId, related);
+        if (relatedStatus != ManagedBridgeStatus::OK) {
+            return Finish(relatedStatus);
         }
-        GameObject* related = relatedId ? impl.instances.ResolveObject(scene, relatedId) : nullptr;
-        if (relatedId && !related) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
-        }
-        managed_detail::ManagedServiceResult result;
+
         // 呼び出しを組み立て、所有者のアダプターを決めてサービスを実行する。
         auto serviceRequest = *request;
         if (paged) {
             serviceRequest.flags = 1;
         }
-        ManagedScriptAdapter* serviceOwner = &adapter;
-        if (request->op == ManagedBridgeOp::SERVICE_CURSOR && request->index <= CURSOR_RECEIVER_MAX_INDEX) {
-            uint64_t receiverOwner = 0;
-            if (!managed_detail::ManagedServicesBridge::CursorOwner(serviceRequest, receiverOwner)) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            const auto receiver = impl.instances.adapters.find(receiverOwner);
-            if (receiver == impl.instances.adapters.end() || receiver->second->Generation() != impl.loader.generation
-                || !receiver->second->HasLiveContext() || receiver->second->m_scene != &scene || receiver->second->m_gameObject != target) {
-                return finish(ManagedBridgeStatus::INVALID_SCOPE);
-            }
-            serviceOwner = receiver->second;
-            if (request->index == 0 && (serviceOwner->IsRuntimeFaulted() || serviceOwner->RequirementsBlocked()
-                || !ScriptProxyFor<ScriptSceneProxy>(serviceOwner).IsActiveAndEnabled())) {
-                return finish(ManagedBridgeStatus::INVALID_SCOPE);
-            }
-            serviceRequest.ownerId = receiverOwner;
+        ManagedScriptAdapter* serviceOwner = nullptr;
+        auto status = SelectServiceOwner(serviceRequest, serviceOwner);
+        managed_detail::ManagedServiceResult result;
+        if (status == ManagedBridgeStatus::OK) {
+            status = RunService(rawRule, serviceRequest, *serviceOwner, related, result);
         }
-        ManagedBridgeStatus status;
-        if (jointRaw) {
-            struct ResolveContext {
-                Impl& impl;
-                Scene& scene;
-            } context{impl, scene};
-            const auto resolve = [](void* state, uint64_t token, GameObject*& object) {
-                auto& context = *static_cast<ResolveContext*>(state);
-                const auto found = context.impl.instances.objects.Find(token);
-                if (found && found->scene != &context.scene) {
-                    return ManagedBridgeStatus::SCENE_MISMATCH;
-                }
-                object = context.impl.instances.ResolveObject(context.scene, token);
-                return ManagedBridgeStatus::OK;
-            };
-            status = impl.bridges.servicesBridge.RunJointPacket(scene, *target, *request, result, resolve, &context, scope.callback == ManagedCallback::FIXED_UPDATE);
-        } else status = impl.bridges.servicesBridge.Run(scene, *serviceOwner, *target, related, serviceRequest, result,
-            scope.callback == ManagedCallback::FIXED_UPDATE, scope.callback >= ManagedCallback::COLLISION_ENTER && scope.callback <= ManagedCallback::TRIGGER_EXIT);
         if (status != ManagedBridgeStatus::OK) {
-            return finish(status);
+            return Finish(status);
         }
-        const bool blend = request->op == ManagedBridgeOp::SERVICE_ANIMATOR
-            && request->index == managed_detail::SelectorNumber(managed_detail::AnimatorSelector::GET_CURRENT_BLEND_WEIGHTS);
-        // 結果を呼び出し側の形式 (値・文字列・オブジェクトの ID・GUID) に並べるための大きさを求める。
-        const size_t valueCount = blend ? result.blendWeights.size() : result.values.size();
-        const size_t textCount = blend ? result.blendWeights.size() : result.text.size() + (result.hasBorrowedText ? 1U : 0U);
-        if (valueCount > UINT32_MAX || textCount > UINT32_MAX) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-        }
-        if (result.object && (result.object->GetScene() != &scene || scene.GetGameObject(result.object->GetID()) != result.object)) {
-            return finish(ManagedBridgeStatus::SCENE_MISMATCH);
-        }
-        const std::string_view guid = result.object ? std::string_view(result.object->instanceId) : std::string_view{};
-        const auto textAt = [&](size_t index) -> std::string_view {
-            return blend ? std::string_view(result.blendWeights[index].first) : index == result.text.size() && result.hasBorrowedText ? result.borrowedText : std::string_view(result.text[index]);
-        };
-        uint64_t total = 20 + static_cast<uint64_t>(valueCount) * 4 + guid.size();
-        for (size_t index = 0; index < textCount; ++index) {
-            const auto text = textAt(index);
-            if (text.size() > UINT32_MAX || UINT64_MAX - total < text.size() + 4) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            total += text.size() + 4;
-        }
-        // ページ取得なら要求された範囲、そうでなければ全体を書き出す範囲を決める。
-        const uint64_t start = paged ? (static_cast<uint64_t>(request->reserved1) << 32) | request->reserved0 : 0;
-        if (start > total) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-        }
-        if (!paged && (total > request->outputCapacity || (total && !request->output))) {
-            reply->outputBytes = total > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(total);
-            return finish(ManagedBridgeStatus::BUFFER_TOO_SMALL);
-        }
-        uint64_t cursor = 0;
-        uint32_t written = 0;
-        // 必要範囲だけを caller buffer へ転送し、全応答 byte string を一時生成しない。
-        const auto append = [&](const char* data, size_t length) {
-            const uint64_t end = cursor + length;
-            if (end > start && written < request->outputCapacity) {
-                const size_t skip = start > cursor ? static_cast<size_t>(start - cursor) : 0;
-                const size_t bytes = std::min(length - skip, static_cast<size_t>(request->outputCapacity - written));
-                if (bytes) {
-                    std::memcpy(request->output + written, data + skip, bytes);
-                }
-                written += static_cast<uint32_t>(bytes);
-            }
-            cursor = end;
-        };
-        const auto scalar = [&]<typename T>(const T& value) { append(std::bit_cast<const char*>(&value), sizeof(value)); };
-        scalar(static_cast<uint32_t>(valueCount));
-        scalar(static_cast<uint32_t>(textCount));
-        for (size_t index = 0; index < valueCount; ++index) {
-            scalar(blend ? result.blendWeights[index].second : result.values[index]);
-        }
-        for (size_t index = 0; index < textCount; ++index) {
-            const auto text = textAt(index);
-            scalar(static_cast<uint32_t>(text.size()));
-            append(text.data(), text.size());
-        }
-        scalar(result.object ? impl.instances.RegisterObject(scene, *result.object) : uint64_t{0});
-        scalar(static_cast<uint32_t>(guid.size()));
-        append(guid.data(), guid.size());
-        reply->integer = result.integer;
-        reply->callId = scene.GetRenderSceneGeneration();
-        reply->outputBytes = written;
-        if (paged) {
-            reply->generation = total;
-            reply->flags = start + written == total ? 1U : 0U;
-        }
-        return finish(ManagedBridgeStatus::OK);
+        return WriteServiceResult(result, paged);
     }
-    // ここから先は、操作の種類ごとに個別の処理を行う。
-    switch (request->op) {
-    // オブジェクトの所有・読み書き・親子付け。
-    case ManagedBridgeOp::OBJECTS_OWN: {
-        if (!Script::IsInPlayMode() || request->flags
-            || request->inputBytes != static_cast<uint64_t>(request->index) * 16U) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-        }
-        // 呼び出し元のアダプターを探し、渡されたオブジェクトのトークンを検査して、所有するオブジェクトの表へ登録する。
-        ManagedScriptAdapter* receiver = nullptr;
-        for (const auto& [id, candidate] : impl.instances.adapters)
-            if (candidate->InstanceId() == std::bit_cast<uint64_t>(request->integer) && candidate->Generation() == impl.loader.generation && candidate->HasLiveContext() && candidate->m_scene == &scene) {
-                receiver = candidate;
-                break;
-            }
-        if (!receiver) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
-        }
-        std::vector<EntityID> entities;
-        const auto previous = impl.instances.ownedObjects.find(receiver->OwnerId());
-        if (previous != impl.instances.ownedObjects.end() && previous->second.scene == &scene && previous->second.lifetime == scene.GetRenderSceneGeneration())
-            for (EntityID entity : previous->second.entities) if (scene.GetGameObject(entity)) entities.push_back(entity);
+
+    /// @brief OBJECTS_OWN で渡されたオブジェクトのトークン列を、受け取り側が所有する一覧へ足す。
+    /// @param[in,out] entities 受け取り側がすでに所有する Entity。重複せず追加する。
+    ManagedBridgeStatus AppendOwnedEntities(std::vector<EntityID>& entities) const
+    {
         size_t offset = 0;
-        const std::string_view bytes(request->input ? request->input : "", request->inputBytes);
+        const std::string_view bytes = Input();
         for (uint32_t index = 0; index < request->index; ++index) {
-            uint64_t token = 0, lifetime = 0;
+            uint64_t token = 0;
+            uint64_t lifetime = 0;
             if (!managed_detail::Read(bytes, offset, token) || !managed_detail::Read(bytes, offset, lifetime)
                 || lifetime != scene.GetRenderSceneGeneration()) {
-                return finish(ManagedBridgeStatus::SCENE_MISMATCH);
+                return ManagedBridgeStatus::SCENE_MISMATCH;
             }
             GameObject* object = impl.instances.ResolveObject(scene, token);
             if (!object) {
-                return finish(ManagedBridgeStatus::NOT_FOUND);
+                return ManagedBridgeStatus::NOT_FOUND;
             }
             if (std::find(entities.begin(), entities.end(), object->GetID()) == entities.end()) {
                 entities.push_back(object->GetID());
             }
         }
-        impl.instances.ownedObjects.insert_or_assign(receiver->OwnerId(), ManagedInstanceTable::OwnedObjects{&scene, scene.GetRenderSceneGeneration(), std::move(entities)});
-        return finish(ManagedBridgeStatus::OK);
+        return ManagedBridgeStatus::OK;
     }
-    case ManagedBridgeOp::OBJECT_READ: {
-        if (!target) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
+
+    /// @brief OBJECTS_OWN: 受け取り側の個体に、渡したオブジェクトを所有させる。
+    int32_t HandleObjectsOwn()
+    {
+        if (!Script::IsInPlayMode() || request->flags
+            || request->inputBytes != static_cast<uint64_t>(request->index) * 16U) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
+        ManagedScriptAdapter* receiver = FindLiveReceiver(std::bit_cast<uint64_t>(request->integer));
+        if (!receiver) {
+            return Finish(ManagedBridgeStatus::NOT_FOUND);
+        }
+
+        // すでに所有している生存中の Entity を引き継ぎ、渡されたオブジェクトを足して表へ登録する。
+        std::vector<EntityID> entities;
+        const auto previous = impl.instances.ownedObjects.find(receiver->OwnerId());
+        if (previous != impl.instances.ownedObjects.end() && previous->second.scene == &scene && previous->second.lifetime == scene.GetRenderSceneGeneration()) {
+            for (EntityID entity : previous->second.entities) {
+                if (scene.GetGameObject(entity)) {
+                    entities.push_back(entity);
+                }
+            }
+        }
+        const auto status = AppendOwnedEntities(entities);
+        if (status != ManagedBridgeStatus::OK) {
+            return Finish(status);
+        }
+        impl.instances.ownedObjects.insert_or_assign(receiver->OwnerId(), ManagedInstanceTable::OwnedObjects{&scene, scene.GetRenderSceneGeneration(), std::move(entities)});
+        return Finish(ManagedBridgeStatus::OK);
+    }
+
+    /// @brief OBJECT_READ: オブジェクトの属性を読む。index 5 は親のオブジェクトを返す。
+    int32_t HandleObjectRead()
+    {
         if (request->index == 5) {
             GameObject* parent = target->GetParent();
-            return parent ? objectReply(*parent) : finish(ManagedBridgeStatus::NOT_FOUND);
+            return parent ? ObjectReply(*parent) : Finish(ManagedBridgeStatus::NOT_FOUND);
         }
         std::string text;
         const auto status = managed_detail::ManagedObjectControls::Read(*target, request->index, *reply, text);
-        return status == ManagedBridgeStatus::OK ? output(text) : finish(status);
+        return status == ManagedBridgeStatus::OK ? Output(text) : Finish(status);
     }
-    case ManagedBridgeOp::OBJECT_WRITE: {
-        if (!target) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
-        }
+
+    /// @brief OBJECT_WRITE: オブジェクトの属性を書く。
+    int32_t HandleObjectWrite()
+    {
         if (request->flags) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-        const std::string_view bytes(request->input ? request->input : "", request->inputBytes);
+        const std::string_view bytes = Input();
         size_t offset = 0;
         int64_t value = 0;
         if (!managed_detail::Read(bytes, offset, value)) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-        return finish(managed_detail::ManagedObjectControls::Write(*target, request->index, value, bytes.substr(offset)));
+        return Finish(managed_detail::ManagedObjectControls::Write(*target, request->index, value, bytes.substr(offset)));
     }
-    case ManagedBridgeOp::OBJECT_SET_PARENT: {
+
+    /// @brief OBJECT_SET_PARENT: 親を付け替える。トークン 0 は親を外す。
+    int32_t HandleObjectSetParent()
+    {
         if (!target || request->flags || request->index || request->inputBytes != 8) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
         size_t offset = 0;
         uint64_t token = 0;
-        const std::string_view bytes(request->input, request->inputBytes);
-        if (!managed_detail::Read(bytes, offset, token)) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        if (!managed_detail::Read(Input(), offset, token)) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-        const auto found = impl.instances.objects.Find(token);
-        if (found && found->scene != &scene) {
-            return finish(ManagedBridgeStatus::SCENE_MISMATCH);
-        }
-        GameObject* parent = token ? impl.instances.ResolveObject(scene, token) : nullptr;
-        if (token && !parent) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
+        GameObject* parent = nullptr;
+        const auto status = ResolveOptionalObject(token, parent);
+        if (status != ManagedBridgeStatus::OK) {
+            return Finish(status);
         }
         reply->integer = managed_detail::ManagedObjectControls::SetParent(*target, parent) ? 1 : 0;
-        return finish(ManagedBridgeStatus::OK);
+        return Finish(ManagedBridgeStatus::OK);
     }
-    // コンポーネントの読み取り・追加・削除。
-    case ManagedBridgeOp::COMPONENT_READ:
-    case ManagedBridgeOp::COMPONENT_ADD:
-    case ManagedBridgeOp::COMPONENT_REMOVE: {
-        // 保存 ID によるスクリプトの有無の照会。
-        if (request->op == ManagedBridgeOp::COMPONENT_READ && request->flags == 2) {
-            return hasScriptEntry(target);
+
+    /// @brief 内蔵コンポーネントの存在と寿命を確かめて応答へ載せる (COMPONENT_READ / ADD / REMOVE)。
+    int32_t AccessBuiltinComponent()
+    {
+        if (request->flags > (request->op == ManagedBridgeOp::COMPONENT_READ ? 1U : 0U) || request->inputBytes) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-        if (!target) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
+        bool exists = false;
+        uint64_t lifetime = 0;
+        const auto status = managed_detail::ManagedObjectControls::Component(*target, request->index, request->op, exists,
+            request->flags ? &lifetime : nullptr);
+        if (request->index == 0 && exists) {
+            lifetime = std::bit_cast<uint64_t>(request->integer);
         }
-        // 内蔵コンポーネントは、存在と寿命を確かめて応答へ載せる。
-        if (request->index != UINT32_MAX) {
-            if (request->flags > (request->op == ManagedBridgeOp::COMPONENT_READ ? 1U : 0U) || request->inputBytes) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            bool exists = false;
-            uint64_t lifetime = 0;
-            const auto status = managed_detail::ManagedObjectControls::Component(*target, request->index, request->op, exists,
-                request->flags ? &lifetime : nullptr);
-            if (request->index == 0 && exists) {
-                lifetime = std::bit_cast<uint64_t>(request->integer);
-            }
-            reply->integer = request->flags ? std::bit_cast<int64_t>(lifetime) : (exists ? 1 : 0);
-            if (status == ManagedBridgeStatus::INVALID_ARGUMENT && request->op == ManagedBridgeOp::COMPONENT_ADD
-                && managed_detail::ManagedObjectControls::IsPendingComponentRemoval(*target, request->index)) {
-                output("The Component is pending removal; wait until Cleanup completes before adding this type.");
-                return finish(status);
-            }
-            return finish(status);
+        if (request->flags) {
+            reply->integer = std::bit_cast<int64_t>(lifetime);
+        } else {
+            reply->integer = exists ? 1 : 0;
         }
-        // COMPONENT_ADD: スクリプトを作って対象へ追加する。
-        if (request->op == ManagedBridgeOp::COMPONENT_ADD) {
-            const std::string_view source(request->input ? request->input : "", request->inputBytes);
-            std::string type;
-            if (!ScriptFactory::ResolveTypeName(source, type)) {
-                return finish(ManagedBridgeStatus::NOT_FOUND);
-            }
-            ScriptEntry entry;
-            std::unique_ptr<Script> created = ScriptFactory::Create(type, entry.savedScriptId);
-            auto* managed = runtime.FindAdapter(created.get());
-            if (!managed) {
-                return finish(ManagedBridgeStatus::LOAD_FAILED);
-            }
-            created->SetContext(&scene, target);
-            if (!runtime.BindOwner(*managed)) {
-                return finish(ManagedBridgeStatus::LOAD_FAILED);
-            }
-            const uint64_t instance = managed->InstanceId();
-            auto* component = target->GetComponent<ScriptComponent>();
-            if (!component) {
-                component = &target->AddComponent<ScriptComponent>();
-            }
-            entry.script = std::move(created);
-            component->scripts.push_back(std::move(entry));
-            reply->integer = std::bit_cast<int64_t>(instance);
-            return finish(ManagedBridgeStatus::OK);
+        if (status == ManagedBridgeStatus::INVALID_ARGUMENT && request->op == ManagedBridgeOp::COMPONENT_ADD
+            && managed_detail::ManagedObjectControls::IsPendingComponentRemoval(*target, request->index)) {
+            Output("The Component is pending removal; wait until Cleanup completes before adding this type.");
         }
-        // COMPONENT_REMOVE: 8 バイトの識別子で指定した要素を取り除く。
+        return Finish(status);
+    }
+
+    /// @brief COMPONENT_ADD (スクリプト): 型名からスクリプトを作って対象へ追加する。
+    int32_t AddScriptComponent()
+    {
+        std::string type;
+        if (!ScriptFactory::ResolveTypeName(Input(), type)) {
+            return Finish(ManagedBridgeStatus::NOT_FOUND);
+        }
+        ScriptEntry entry;
+        std::unique_ptr<Script> created = ScriptFactory::Create(type, entry.savedScriptId);
+        auto* managed = runtime.FindAdapter(created.get());
+        if (!managed) {
+            return Finish(ManagedBridgeStatus::LOAD_FAILED);
+        }
+        created->SetContext(&scene, target);
+        if (!runtime.BindOwner(*managed)) {
+            return Finish(ManagedBridgeStatus::LOAD_FAILED);
+        }
+        const uint64_t instance = managed->InstanceId();
+        auto* component = target->GetComponent<ScriptComponent>();
+        if (!component) {
+            component = &target->AddComponent<ScriptComponent>();
+        }
+        entry.script = std::move(created);
+        component->scripts.push_back(std::move(entry));
+        reply->integer = std::bit_cast<int64_t>(instance);
+        return Finish(ManagedBridgeStatus::OK);
+    }
+
+    /// @brief COMPONENT_REMOVE (スクリプト): 8 バイトの個体 ID で指したスクリプトを取り除く。
+    int32_t RemoveScriptComponent()
+    {
         if (request->op != ManagedBridgeOp::COMPONENT_REMOVE || request->inputBytes != 8) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
         uint64_t instance = 0;
         size_t offset = 0;
-        if (!managed_detail::Read(std::string_view(request->input, request->inputBytes), offset, instance)) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        if (!managed_detail::Read(Input(), offset, instance)) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-        if (auto* component = target->GetComponent<ScriptComponent>())
-            for (ScriptEntry& entry : component->scripts) {
-                auto* managed = runtime.FindAdapter(entry.script.get());
-                if (!managed || managed->InstanceId() != instance || managed->Generation() != impl.loader.generation) {
-                    continue;
-                }
-                entry.m_pendingRemoval = true;
-                managed->enabled = false;
-                runtime.CancelOwned(*managed);
-                reply->integer = 1;
-                return finish(ManagedBridgeStatus::OK);
-            }
         reply->integer = 0;
-        return finish(ManagedBridgeStatus::OK);
-    }
-    // スクリプトの有効状態。
-    case ManagedBridgeOp::SCRIPT_ENABLED_READ:
-    case ManagedBridgeOp::SCRIPT_ENABLED_WRITE: {
-        if (request->flags > 1 || request->index || request->inputBytes) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        auto* component = target->GetComponent<ScriptComponent>();
+        if (!component) {
+            return Finish(ManagedBridgeStatus::OK);
         }
-        for (const auto& [id, candidate] : impl.instances.adapters) {
+        for (ScriptEntry& entry : component->scripts) {
+            auto* managed = runtime.FindAdapter(entry.script.get());
+            if (!managed || managed->InstanceId() != instance || managed->Generation() != impl.loader.generation) {
+                continue;
+            }
+            entry.m_pendingRemoval = true;
+            managed->enabled = false;
+            runtime.CancelOwned(*managed);
+            reply->integer = 1;
+            break;
+        }
+        return Finish(ManagedBridgeStatus::OK);
+    }
+
+    /// @brief COMPONENT_READ / ADD / REMOVE: 保存 ID の照会、内蔵コンポーネント、スクリプトの追加・削除に振り分ける。
+    int32_t HandleComponent()
+    {
+        if (request->op == ManagedBridgeOp::COMPONENT_READ && request->flags == 2) {
+            return HasScriptEntry(target);
+        }
+        if (!target) {
+            return Finish(ManagedBridgeStatus::NOT_FOUND);
+        }
+        if (request->index != UINT32_MAX) {
+            return AccessBuiltinComponent();
+        }
+        if (request->op == ManagedBridgeOp::COMPONENT_ADD) {
+            return AddScriptComponent();
+        }
+        return RemoveScriptComponent();
+    }
+
+    /// @brief SCRIPT_ENABLED_READ / WRITE: スクリプトの有効状態を読む、または書く。
+    int32_t HandleScriptEnabled()
+    {
+        if (request->flags > 1 || request->index || request->inputBytes) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        }
+        for (const auto& item : impl.instances.adapters) {
+            ManagedScriptAdapter* candidate = item.second;
             if (candidate->InstanceId() != std::bit_cast<uint64_t>(request->integer) || candidate->Generation() != impl.loader.generation) {
                 continue;
             }
             if (!candidate->HasLiveContext() || candidate->m_scene != &scene) {
-                return finish(ManagedBridgeStatus::NOT_FOUND);
+                return Finish(ManagedBridgeStatus::NOT_FOUND);
             }
             auto* component = candidate->m_gameObject->GetComponent<ScriptComponent>();
             if (!component) {
-                return finish(ManagedBridgeStatus::NOT_FOUND);
+                return Finish(ManagedBridgeStatus::NOT_FOUND);
             }
             for (ScriptEntry& entry : component->scripts) {
                 if (entry.script.get() != candidate) {
@@ -1180,7 +1405,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
                 }
                 if (request->op == ManagedBridgeOp::SCRIPT_ENABLED_WRITE) {
                     if (entry.m_pendingRemoval) {
-                        return finish(ManagedBridgeStatus::NOT_FOUND);
+                        return Finish(ManagedBridgeStatus::NOT_FOUND);
                     }
                     candidate->enabled = request->flags != 0;
                     if (!candidate->enabled) {
@@ -1188,72 +1413,21 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
                     }
                 }
                 reply->integer = candidate->enabled && !entry.m_pendingRemoval ? 1 : 0;
-                return finish(ManagedBridgeStatus::OK);
+                return Finish(ManagedBridgeStatus::OK);
             }
         }
-        return finish(ManagedBridgeStatus::NOT_FOUND);
+        return Finish(ManagedBridgeStatus::NOT_FOUND);
     }
-    // シーンの問い合わせ・オブジェクトの生成と破棄。
-    case ManagedBridgeOp::SCENE_QUERY:
-    case ManagedBridgeOp::SCENE_SPAWN_MANY: {
-        const std::string_view bytes(request->input ? request->input : "", request->inputBytes);
-        size_t offset = 0;
-        // 入力から文字列を 1 つ取り出す補助。長さが範囲を超えれば失敗にする。
-        const auto text = [&](std::string_view& value) {
-            uint32_t length = 0;
-            if (!managed_detail::Read(bytes, offset, length) || length > bytes.size() - offset) {
-                return false;
-            }
-            value = bytes.substr(offset, length);
-            offset += length;
-            return value.find('\0') == std::string_view::npos;
-        };
-        std::vector<GameObject*> objects;
-        // SCENE_QUERY: 名前・タグ・部品の条件に合うオブジェクトを探す。
-        if (request->op == ManagedBridgeOp::SCENE_QUERY) {
-            std::string_view name, tag, part;
-            if (request->flags > 1 || !text(name) || !text(tag) || !text(part) || offset != bytes.size()) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            const auto status = managed_detail::ManagedObjectControls::Query(scene, target, request->index, name, tag, part, request->flags != 0, objects);
-            if (status != ManagedBridgeStatus::OK) {
-                return finish(status);
-            }
-        } else {
-            if (request->flags > 1 || request->integer) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            // SCENE_SPAWN_MANY: 同じ参照から複数のオブジェクトを生成する。
-            const uint64_t required = 4ULL + static_cast<uint64_t>(request->index) * 76U;
-            if (required > UINT32_MAX) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            const uint32_t capacity = static_cast<uint32_t>(required);
-            if (request->outputCapacity < capacity || !request->output) {
-                reply->outputBytes = capacity;
-                return finish(ManagedBridgeStatus::BUFFER_TOO_SMALL);
-            }
-            std::string_view reference;
-            if (!text(reference) || bytes.size() - offset != static_cast<size_t>(request->index) * 28U) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            std::vector<managed_detail::ManagedObjectLifecycle::SpawnPose> poses(request->index);
-            for (auto& pose : poses)
-                for (float* value : {&pose.position.x, &pose.position.y, &pose.position.z, &pose.rotation.x, &pose.rotation.y, &pose.rotation.z, &pose.rotation.w})
-                    if (!managed_detail::Read(bytes, offset, *value)) {
-                        return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-                    }
-            const auto status = managed_detail::ManagedObjectLifecycle::SpawnMany(scene, reference, request->flags != 0, poses, objects);
-            if (status != ManagedBridgeStatus::OK) {
-                return finish(status);
-            }
-        }
-        // 見つけた (または生成した) オブジェクトを、トークンと GUID の並びへ符号化して返す。
+
+    /// @brief 見つけた (または生成した) オブジェクトを、トークンと GUID の並びへ符号化して返す。
+    /// @param[in] objects 符号化するオブジェクト。
+    int32_t EncodeObjects(const std::vector<GameObject*>& objects)
+    {
         std::string encoded;
         managed_detail::Append(encoded, static_cast<uint32_t>(objects.size()));
         for (GameObject* object : objects) {
-            if (object->instanceId.size() > 64) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            if (object->instanceId.size() > MAX_GUID_BYTES) {
+                return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
             }
             managed_detail::Append(encoded, impl.instances.RegisterObject(scene, *object));
             managed_detail::Append(encoded, static_cast<uint32_t>(object->instanceId.size()));
@@ -1261,155 +1435,196 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         }
         reply->index = static_cast<uint32_t>(objects.size());
         reply->callId = scene.GetRenderSceneGeneration();
-        return output(encoded);
+        return Output(encoded);
     }
-    case ManagedBridgeOp::SCENE_CREATE:
-    case ManagedBridgeOp::SCENE_INSTANTIATE: {
+
+    /// @brief SCENE_QUERY: 名前・タグ・部品の条件に合うオブジェクトを探す。
+    int32_t HandleSceneQuery()
+    {
+        TextReader reader{Input()};
+        std::string_view name;
+        std::string_view tag;
+        std::string_view part;
+        if (request->flags > 1 || !reader.Text(name) || !reader.Text(tag) || !reader.Text(part) || reader.offset != reader.bytes.size()) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        }
+        std::vector<GameObject*> objects;
+        const auto status = managed_detail::ManagedObjectControls::Query(scene, target, request->index, {name, tag, part, request->flags != 0}, objects);
+        if (status != ManagedBridgeStatus::OK) {
+            return Finish(status);
+        }
+        return EncodeObjects(objects);
+    }
+
+    /// @brief SCENE_SPAWN_MANY: 同じ参照から複数のオブジェクトを生成する。
+    int32_t HandleSceneSpawnMany()
+    {
+        if (request->flags > 1 || request->integer) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        }
+        const uint64_t required = 4ULL + static_cast<uint64_t>(request->index) * 76U;
+        if (required > UINT32_MAX) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        }
+        if (request->outputCapacity < required || !request->output) {
+            reply->outputBytes = static_cast<uint32_t>(required);
+            return Finish(ManagedBridgeStatus::BUFFER_TOO_SMALL);
+        }
+        TextReader reader{Input()};
+        std::string_view reference;
+        if (!reader.Text(reference) || reader.bytes.size() - reader.offset != static_cast<size_t>(request->index) * 28U) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        }
+        std::vector<managed_detail::ManagedObjectLifecycle::SpawnPose> poses(request->index);
+        for (auto& pose : poses) {
+            for (float* value : {&pose.position.x, &pose.position.y, &pose.position.z, &pose.rotation.x, &pose.rotation.y, &pose.rotation.z, &pose.rotation.w}) {
+                if (!managed_detail::Read(reader.bytes, reader.offset, *value)) {
+                    return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+                }
+            }
+        }
+        std::vector<GameObject*> objects;
+        const auto status = managed_detail::ManagedObjectLifecycle::SpawnMany(scene, reference, request->flags != 0, poses, objects);
+        if (status != ManagedBridgeStatus::OK) {
+            return Finish(status);
+        }
+        return EncodeObjects(objects);
+    }
+
+    /// @brief SCENE_CREATE / SCENE_INSTANTIATE: オブジェクトを生成する。flags=1 なら入力の先頭に回転を持つ。
+    int32_t HandleSceneCreate()
+    {
         if (request->flags > 1 || request->index || request->integer) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
         // 変更要求は再送しない。GUID の最大長より大きい出力を生成前に確保させる。
         if (!request->output || request->outputCapacity < 64) {
             reply->outputBytes = 64;
-            return finish(ManagedBridgeStatus::BUFFER_TOO_SMALL);
+            return Finish(ManagedBridgeStatus::BUFFER_TOO_SMALL);
         }
-        std::string_view input(request->input ? request->input : "", request->inputBytes);
+        std::string_view input = Input();
         math::Vector3 position{request->x, request->y, request->z};
         math::Quaternion rotation = math::Quaternion::Identity();
         if (request->flags) {
             size_t offset = 0;
             if (!managed_detail::Read(input, offset, rotation.x) || !managed_detail::Read(input, offset, rotation.y)
                 || !managed_detail::Read(input, offset, rotation.z) || !managed_detail::Read(input, offset, rotation.w)) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+                return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
             }
             input.remove_prefix(offset);
         }
         GameObject* created = nullptr;
+        math::Vector3* poseOverride = request->flags ? &position : nullptr;
+        math::Quaternion* rotationOverride = request->flags ? &rotation : nullptr;
         const auto status = request->op == ManagedBridgeOp::SCENE_CREATE
-            ? managed_detail::ManagedObjectLifecycle::Create(scene, input, created, request->flags ? &position : nullptr, request->flags ? &rotation : nullptr)
-            : managed_detail::ManagedObjectLifecycle::Instantiate(scene, input, created, request->flags ? &position : nullptr, request->flags ? &rotation : nullptr);
-        return status == ManagedBridgeStatus::OK && created ? objectReply(*created) : finish(status);
+            ? managed_detail::ManagedObjectLifecycle::Create(scene, input, created, poseOverride, rotationOverride)
+            : managed_detail::ManagedObjectLifecycle::Instantiate(scene, input, created, poseOverride, rotationOverride);
+        return status == ManagedBridgeStatus::OK && created ? ObjectReply(*created) : Finish(status);
     }
-    case ManagedBridgeOp::SCENE_CAN_CREATE:
+
+    /// @brief SCENE_CAN_CREATE: 指定の個数のオブジェクトを生成できるかを返す。
+    int32_t HandleSceneCanCreate()
+    {
         if (request->flags || request->inputBytes || request->integer) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
         reply->valueKind = ManagedValueKind::BOOL;
         reply->integer = scene.CanCreateGameObjects(request->index) ? 1 : 0;
-        break;
-    case ManagedBridgeOp::OBJECT_DESTROY:
-        if (request->flags || request->index || request->inputBytes) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-        }
-        if (!target) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
-        }
-        return finish(managed_detail::ManagedObjectLifecycle::Destroy(scene, *target, request->x));
-    // 物理ボディの読み書きと、ワールド・レイキャスト・オーバーラップの問い合わせ。
-    case ManagedBridgeOp::PHYSICS_BODY_READ:
-    case ManagedBridgeOp::PHYSICS_BODY_WRITE:
-    case ManagedBridgeOp::PHYSICS_BODY_COMMAND:
-        if (!target) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
-        }
-        return finish(impl.bridges.physicsBridge.RunBody(*target, *request, *reply, scope.callback == ManagedCallback::FIXED_UPDATE));
-    case ManagedBridgeOp::PHYSICS_WORLD_READ:
-        if (!Script::GetPhysicsWorld()) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
-        }
-        return finish(impl.bridges.physicsBridge.RunWorld(*Script::GetPhysicsWorld(), *request, *reply));
-    case ManagedBridgeOp::PHYSICS_RAYCAST:
-    case ManagedBridgeOp::PHYSICS_SPHERE_CAST:
-    case ManagedBridgeOp::PHYSICS_RAYCAST_ALL:
-    case ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE:
-    case ManagedBridgeOp::PHYSICS_RAYCAST_FILTERED:
-    case ManagedBridgeOp::PHYSICS_SPHERE_CAST_FILTERED:
-    case ManagedBridgeOp::PHYSICS_RAYCAST_ALL_FILTERED:
-    case ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED:
-    case ManagedBridgeOp::PHYSICS_WHEEL_CONTACT: {
-        if (!Script::IsInPlayMode()) {
-            return finish(ManagedBridgeStatus::INVALID_SCOPE);
-        }
-        const bool wheelContact = request->op == ManagedBridgeOp::PHYSICS_WHEEL_CONTACT;
-        if (request->flags >> 8) {
-            return finish(impl.bridges.batchTransfers.ReadSnapshot(scene, *request, *reply));
-        }
-        if (!Script::GetPhysicsWorld()) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
-        }
-        constexpr uint32_t DIRECTION_BYTES = 3 * sizeof(float);
-        constexpr uint32_t FILTER_HEADER_BYTES = 2 * sizeof(uint32_t);
-        ManagedBridgeRequest query = *request;
-        bool skipWheelContact = false;
-        if (wheelContact) {
-            // 車輪の寿命を検証してから、共通フィルター付きレイに車輪の寸法を渡す。
-            constexpr uint32_t FILTERED_RAY_BYTES = DIRECTION_BYTES + FILTER_HEADER_BYTES + sizeof(uint64_t);
-            constexpr uint32_t WHEEL_KIND = static_cast<uint32_t>(ManagedNativeComponentKind::WHEEL_COLLIDER);
-            if (request->flags || request->index || request->inputBytes != FILTERED_RAY_BYTES + sizeof(uint64_t)) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            if (!target || managed_detail::ManagedObjectControls::IsPendingComponentRemoval(*target, WHEEL_KIND)) {
-                return finish(ManagedBridgeStatus::NOT_FOUND);
-            }
-            const auto* wheel = target->GetComponent<WheelColliderComponent>();
-            if (!wheel) {
-                return finish(ManagedBridgeStatus::NOT_FOUND);
-            }
-            uint64_t lifetime = 0;
-            std::memcpy(&lifetime, request->input + FILTERED_RAY_BYTES, sizeof(lifetime));
-            if (!lifetime || lifetime != scene.GetComponentLifetime<WheelColliderComponent>(target->GetID())) {
-                return finish(ManagedBridgeStatus::NOT_FOUND);
-            }
-            skipWheelContact = !target->activeInHierarchy() || !wheel->enabled || !wheel->HasValidDimensions();
-            query.op = ManagedBridgeOp::PHYSICS_RAYCAST_FILTERED;
-            query.inputBytes = FILTERED_RAY_BYTES;
-            query.w = skipWheelContact ? 0.0f : wheel->ContactDistance();
-        }
+        return Finish(ManagedBridgeStatus::OK);
+    }
 
-        GameObject* ignored = nullptr;
-        if (query.op >= ManagedBridgeOp::PHYSICS_RAYCAST_FILTERED && query.op <= ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED) {
-            // 向きと半径の直後から、レイヤー、トリガー、除外オブジェクトを読む。
-            uint32_t optionsOffset = DIRECTION_BYTES;
-            if (query.op == ManagedBridgeOp::PHYSICS_SPHERE_CAST_FILTERED) {
-                optionsOffset += sizeof(float);
-            } else if (query.op == ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED) {
-                optionsOffset = 0;
-            }
-            if (query.inputBytes != optionsOffset + FILTER_HEADER_BYTES + sizeof(uint64_t)) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            size_t ignoredIdOffset = optionsOffset + FILTER_HEADER_BYTES;
-            uint64_t token = 0;
-            if (!managed_detail::Read(std::string_view(query.input, query.inputBytes), ignoredIdOffset, token)) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            const auto found = impl.instances.objects.Find(token);
-            if (found && found->scene != &scene) {
-                return finish(ManagedBridgeStatus::SCENE_MISMATCH);
-            }
-            ignored = token ? impl.instances.ResolveObject(scene, token) : nullptr;
-            if (token && !ignored) {
-                return finish(ManagedBridgeStatus::NOT_FOUND);
-            }
+    /// @brief OBJECT_DESTROY: オブジェクトを破棄する。
+    int32_t HandleObjectDestroy()
+    {
+        if (request->flags || request->index || request->inputBytes) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-        std::vector<managed_detail::ManagedPhysicsHit> hits;
-        if (!skipWheelContact) {
-            const auto status = impl.bridges.physicsBridge.Query(scene, *Script::GetPhysicsWorld(), query, hits, ignored);
-            if (status != ManagedBridgeStatus::OK) {
-                return finish(status);
-            }
+        if (!target) {
+            return Finish(ManagedBridgeStatus::NOT_FOUND);
         }
-        if (hits.size() > UINT32_MAX) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        return Finish(managed_detail::ManagedObjectLifecycle::Destroy(scene, *target, request->x));
+    }
+
+    /// @brief PHYSICS_BODY_READ / WRITE / COMMAND: 物理ボディの読み書きとコマンド。
+    int32_t HandlePhysicsBody()
+    {
+        return Finish(impl.bridges.physicsBridge.RunBody(*target, *request, *reply, scope.callback == ManagedCallback::FIXED_UPDATE));
+    }
+
+    /// @brief PHYSICS_WORLD_READ: 物理ワールドの設定を読む。
+    int32_t HandlePhysicsWorld()
+    {
+        if (!Script::GetPhysicsWorld()) {
+            return Finish(ManagedBridgeStatus::NOT_FOUND);
         }
-        std::string bytes;
+        return Finish(impl.bridges.physicsBridge.RunWorld(*Script::GetPhysicsWorld(), *request, *reply));
+    }
+
+    /// @brief 車輪の接触の要求を検証し、共通フィルター付きレイの問い合わせへ書き換える。
+    /// @param[in,out] query 問い合わせの要求。車輪の寸法を渡す形に書き換える。
+    /// @param[out] skip 車輪が無効で、接触を探さずに空の結果を返すべきなら true。
+    ManagedBridgeStatus PrepareWheelContact(ManagedBridgeRequest& query, bool& skip) const
+    {
+        constexpr uint32_t FILTERED_RAY_BYTES = DIRECTION_BYTES + FILTER_HEADER_BYTES + sizeof(uint64_t);
+        constexpr uint32_t WHEEL_KIND = static_cast<uint32_t>(ManagedNativeComponentKind::WHEEL_COLLIDER);
+        if (request->flags || request->index || request->inputBytes != FILTERED_RAY_BYTES + sizeof(uint64_t)) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        if (!target || managed_detail::ManagedObjectControls::IsPendingComponentRemoval(*target, WHEEL_KIND)) {
+            return ManagedBridgeStatus::NOT_FOUND;
+        }
+        const auto* wheel = target->GetComponent<WheelColliderComponent>();
+        if (!wheel) {
+            return ManagedBridgeStatus::NOT_FOUND;
+        }
+        uint64_t lifetime = 0;
+        std::memcpy(&lifetime, request->input + FILTERED_RAY_BYTES, sizeof(lifetime));
+        if (!lifetime || lifetime != scene.GetComponentLifetime<WheelColliderComponent>(target->GetID())) {
+            return ManagedBridgeStatus::NOT_FOUND;
+        }
+        skip = !target->activeInHierarchy() || !wheel->enabled || !wheel->HasValidDimensions();
+        query.op = ManagedBridgeOp::PHYSICS_RAYCAST_FILTERED;
+        query.inputBytes = FILTERED_RAY_BYTES;
+        query.w = skip ? 0.0f : wheel->ContactDistance();
+        return ManagedBridgeStatus::OK;
+    }
+
+    /// @brief フィルター付きの問い合わせから、除外するオブジェクトを読んで解決する。
+    /// @param[in] query 問い合わせの要求。
+    /// @param[out] ignored 除外するオブジェクト。指定が無ければ nullptr。
+    ManagedBridgeStatus ResolveIgnoredObject(const ManagedBridgeRequest& query, GameObject*& ignored) const
+    {
+        // 向きと半径の直後から、レイヤー、トリガー、除外オブジェクトを読む。
+        uint32_t optionsOffset = DIRECTION_BYTES;
+        if (query.op == ManagedBridgeOp::PHYSICS_SPHERE_CAST_FILTERED) {
+            optionsOffset += sizeof(float);
+        } else if (query.op == ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED) {
+            optionsOffset = 0;
+        }
+        if (query.inputBytes != optionsOffset + FILTER_HEADER_BYTES + sizeof(uint64_t)) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        size_t ignoredIdOffset = optionsOffset + FILTER_HEADER_BYTES;
+        uint64_t token = 0;
+        if (!managed_detail::Read(std::string_view(query.input, query.inputBytes), ignoredIdOffset, token)) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        return ResolveOptionalObject(token, ignored);
+    }
+
+    /// @brief 物理の問い合わせの当たりを、オブジェクトのトークン・当たりの情報・GUID の並びへ符号化する。
+    /// @param[in] hits 当たりの一覧。
+    /// @param[out] bytes 符号化した結果。
+    ManagedBridgeStatus EncodePhysicsHits(const std::vector<managed_detail::ManagedPhysicsHit>& hits, std::string& bytes) const
+    {
+        const bool overlapOnly = request->op == ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE || request->op == ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED;
         managed_detail::Append(bytes, static_cast<uint32_t>(hits.size()));
         for (const auto& hit : hits) {
             if (!hit.object) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+                return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             managed_detail::Append(bytes, impl.instances.RegisterObject(scene, *hit.object));
-            if (request->op != ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE && request->op != ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED) {
+            if (!overlapOnly) {
                 for (float value : {hit.point.x, hit.point.y, hit.point.z, hit.normal.x, hit.normal.y, hit.normal.z, hit.distance}) {
                     managed_detail::Append(bytes, value);
                 }
@@ -1417,32 +1632,79 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             managed_detail::Append(bytes, static_cast<uint32_t>(hit.object->instanceId.size()));
             bytes.append(hit.object->instanceId);
         }
+        return ManagedBridgeStatus::OK;
+    }
+
+    /// @brief レイキャスト・球キャスト・オーバーラップ・車輪の接触の問い合わせ。結果は容量に収まらなければ一時転送へ回す。
+    int32_t HandlePhysicsQuery()
+    {
+        if (HasBatchPhase()) {
+            return Finish(impl.bridges.batchTransfers.ReadSnapshot(scene, *request, *reply));
+        }
+        if (!Script::GetPhysicsWorld()) {
+            return Finish(ManagedBridgeStatus::NOT_FOUND);
+        }
+        ManagedBridgeRequest query = *request;
+        bool skipWheelContact = false;
+        if (request->op == ManagedBridgeOp::PHYSICS_WHEEL_CONTACT) {
+            const auto wheelStatus = PrepareWheelContact(query, skipWheelContact);
+            if (wheelStatus != ManagedBridgeStatus::OK) {
+                return Finish(wheelStatus);
+            }
+        }
+        GameObject* ignored = nullptr;
+        if (query.op >= ManagedBridgeOp::PHYSICS_RAYCAST_FILTERED && query.op <= ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED) {
+            const auto ignoredStatus = ResolveIgnoredObject(query, ignored);
+            if (ignoredStatus != ManagedBridgeStatus::OK) {
+                return Finish(ignoredStatus);
+            }
+        }
+        std::vector<managed_detail::ManagedPhysicsHit> hits;
+        if (!skipWheelContact) {
+            const auto status = impl.bridges.physicsBridge.Query(scene, *Script::GetPhysicsWorld(), query, hits, ignored);
+            if (status != ManagedBridgeStatus::OK) {
+                return Finish(status);
+            }
+        }
+        std::string bytes;
+        const auto encodeStatus = hits.size() > UINT32_MAX ? ManagedBridgeStatus::INVALID_ARGUMENT : EncodePhysicsHits(hits, bytes);
+        if (encodeStatus != ManagedBridgeStatus::OK) {
+            return Finish(encodeStatus);
+        }
         reply->index = static_cast<uint32_t>(hits.size());
         reply->callId = scene.GetRenderSceneGeneration();
         if (bytes.size() > request->outputCapacity || (!bytes.empty() && !request->output)) {
-            const auto captured = impl.bridges.batchTransfers.OpenRead(scene, *request, std::move(bytes), static_cast<uint32_t>(hits.size()), *reply);
-            return finish(captured == ManagedBridgeStatus::OK ? ManagedBridgeStatus::BUFFER_TOO_SMALL : captured);
+            return OpenReadAndFinish(std::move(bytes), static_cast<uint32_t>(hits.size()));
         }
-        return output(bytes);
+        return Output(bytes);
     }
-    // オブジェクトの解決・名前・階層パスの検索。
-    case ManagedBridgeOp::RESOLVE_GUID:
-        return resolveGuid(adapter);
-    case ManagedBridgeOp::OBJECT_IS_ALIVE:
+
+    /// @brief OBJECT_IS_ALIVE: 対象のオブジェクトが生きているかを返す。
+    int32_t HandleObjectIsAlive()
+    {
         reply->valueKind = ManagedValueKind::BOOL;
         reply->integer = target ? 1 : 0;
-        break;
-    case ManagedBridgeOp::OBJECT_SELF:
-        return objectReply(*adapter.m_gameObject);
-    case ManagedBridgeOp::OBJECT_NAME:
-        if (!target) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
-        }
-        return output(target->name);
-    case ManagedBridgeOp::SCENE_FIND_NAME: {
-        const std::string_view name(request->input ? request->input : "", request->inputBytes);
+        return Finish(ManagedBridgeStatus::OK);
+    }
+
+    /// @brief OBJECT_SELF: 呼び出し元のスクリプトが付いたオブジェクトを返す。
+    int32_t HandleObjectSelf()
+    {
+        return ObjectReply(*adapter.m_gameObject);
+    }
+
+    /// @brief OBJECT_NAME: オブジェクトの名前を返す。
+    int32_t HandleObjectName()
+    {
+        return Output(target->name);
+    }
+
+    /// @brief SCENE_FIND_NAME: 名前が一致するオブジェクトを 1 つだけ探す。複数あれば失敗にする。
+    int32_t HandleSceneFindName()
+    {
+        const std::string_view name = Input();
         if (name.empty() || request->flags > 1) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
         GameObject* match = nullptr;
         for (GameObject& object : scene.GameObjects()) {
@@ -1450,118 +1712,131 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
                 continue;
             }
             if (match) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+                return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
             }
             match = &object;
         }
-        return match ? objectReply(*match) : finish(ManagedBridgeStatus::NOT_FOUND);
+        return match ? ObjectReply(*match) : Finish(ManagedBridgeStatus::NOT_FOUND);
     }
-    case ManagedBridgeOp::FIND_CHILD_PATH: {
-        if (!target) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
+
+    /// @brief 親の子から、名前が一致するものを 1 つだけ探す。複数あれば失敗にする。
+    /// @param[in] parent 子を探す親。
+    /// @param[in] name 探す名前。
+    /// @param[out] match 見つけた子。
+    ManagedBridgeStatus FindUniqueChild(GameObject& parent, std::string_view name, GameObject*& match) const
+    {
+        match = nullptr;
+        for (int childIndex = 0; childIndex < parent.GetChildCount(); ++childIndex) {
+            GameObject* child = parent.GetChild(childIndex);
+            if (!child || child->name != name || (!(request->flags & 1U) && !child->activeInHierarchy())) {
+                continue;
+            }
+            if (match) {
+                return ManagedBridgeStatus::INVALID_ARGUMENT;
+            }
+            match = child;
         }
+        return match ? ManagedBridgeStatus::OK : ManagedBridgeStatus::NOT_FOUND;
+    }
+
+    /// @brief FIND_CHILD_PATH: 階層パス (名前の列) をたどって子孫のオブジェクトを探す。
+    int32_t HandleFindChildPath()
+    {
         if (request->flags > 1) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-        const std::string_view bytes(request->input ? request->input : "", request->inputBytes);
+        const std::string_view bytes = Input();
         size_t offset = 0;
         uint32_t count = 0;
         if (!managed_detail::Read(bytes, offset, count) || count == 0) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
         // 各パス要素には、長さのフィールドと空でない名前が必要になる。
         constexpr size_t MIN_PATH_SEGMENT_BYTES = sizeof(uint32_t) + 1;
         if (count > (bytes.size() - offset) / MIN_PATH_SEGMENT_BYTES) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
+        GameObject* current = target;
         for (uint32_t index = 0; index < count; ++index) {
             uint32_t length = 0;
             if (!managed_detail::Read(bytes, offset, length) || !length || length > bytes.size() - offset) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+                return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
             }
             const std::string_view name = bytes.substr(offset, length);
             offset += length;
-            GameObject* match = nullptr;
-            for (int childIndex = 0; childIndex < target->GetChildCount(); ++childIndex) {
-                GameObject* child = target->GetChild(childIndex);
-                if (!child || child->name != name || (!(request->flags & 1U) && !child->activeInHierarchy())) {
-                    continue;
-                }
-                if (match) {
-                    return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-                }
-                match = child;
+            const auto status = FindUniqueChild(*current, name, current);
+            if (status != ManagedBridgeStatus::OK) {
+                return Finish(status);
             }
-            if (!match) {
-                return finish(ManagedBridgeStatus::NOT_FOUND);
-            }
-            target = match;
         }
         if (offset != bytes.size()) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-        return objectReply(*target);
+        return ObjectReply(*current);
     }
-    // Managed コンポーネントの一覧。
-    case ManagedBridgeOp::MANAGED_COMPONENTS: {
-        if (!target) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
+
+    /// @brief 対象の Managed スクリプトを、所属の接続だけを確定して取り出す。
+    /// @param[in,out] entry 対象のスクリプトの要素。
+    /// @return 接続できた Adapter。現世代でなければ、または接続できなければ nullptr。
+    ManagedScriptAdapter* ConnectScriptEntry(ScriptEntry& entry) const
+    {
+        ManagedScriptAdapter* item = runtime.FindAdapter(entry.script.get());
+        if (!item || item->Generation() != impl.loader.generation || entry.m_pendingRemoval) {
+            return nullptr;
         }
+        // inactive/未 Awake の個体も取得できる。所属の接続だけを確定し、callback と保存参照の再解決は行わない。
+        if (item->m_scene != &scene || item->m_gameObject != target) {
+            item->SetContext(&scene, target);
+        }
+        if (!item->HasLiveContext() && !runtime.BindOwner(*item)) {
+            return nullptr;
+        }
+        return item->HasLiveContext() ? item : nullptr;
+    }
+
+    /// @brief MANAGED_COMPONENTS の flags=1: 個体 ID の一覧を、続きの位置つきで出力バッファへ書く。
+    int32_t ListComponentPage()
+    {
+        if (request->inputBytes || !request->output || request->outputCapacity < 8 || request->outputCapacity > 1048576) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        }
+        auto* component = target->GetComponent<ScriptComponent>();
+        const size_t size = component ? component->scripts.size() : 0;
+        if (request->index > size) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        }
+        size_t cursor = request->index;
+        uint32_t count = 0;
+        const uint32_t capacity = request->outputCapacity / 8;
+        while (cursor < size && count < capacity) {
+            const ManagedScriptAdapter* item = ConnectScriptEntry(component->scripts[cursor++]);
+            if (!item) {
+                continue;
+            }
+            const uint64_t instance = item->InstanceId();
+            std::memcpy(request->output + count * 8, &instance, 8);
+            ++count;
+        }
+        reply->index = count;
+        reply->integer = static_cast<int64_t>(cursor);
+        reply->flags = cursor == size ? 1U : 0U;
+        reply->outputBytes = count * 8;
+        return Finish(ManagedBridgeStatus::OK);
+    }
+
+    /// @brief MANAGED_COMPONENTS: 対象の Managed スクリプトの個体 ID の一覧を返す。
+    int32_t HandleManagedComponents()
+    {
         if (request->flags == 1) {
-            if (request->inputBytes || !request->output || request->outputCapacity < 8 || request->outputCapacity > 1048576) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            auto* component = target->GetComponent<ScriptComponent>();
-            const size_t size = component ? component->scripts.size() : 0;
-            if (request->index > size) {
-                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
-            }
-            size_t cursor = request->index;
-            uint32_t count = 0;
-            const uint32_t capacity = request->outputCapacity / 8;
-            while (cursor < size && count < capacity) {
-                auto& entry = component->scripts[cursor++];
-                ManagedScriptAdapter* item = runtime.FindAdapter(entry.script.get());
-                if (!item || item->Generation() != impl.loader.generation || entry.m_pendingRemoval) {
-                    continue;
-                }
-                if (item->m_scene != &scene || item->m_gameObject != target) {
-                    item->SetContext(&scene, target);
-                }
-                if (!item->HasLiveContext() && !runtime.BindOwner(*item)) {
-                    continue;
-                }
-                if (!item->HasLiveContext()) {
-                    continue;
-                }
-                const uint64_t instance = item->InstanceId();
-                std::memcpy(request->output + count * 8, &instance, 8);
-                ++count;
-            }
-            reply->index = count;
-            reply->integer = static_cast<int64_t>(cursor);
-            reply->flags = cursor == size ? 1U : 0U;
-            reply->outputBytes = count * 8;
-            return finish(ManagedBridgeStatus::OK);
+            return ListComponentPage();
         }
         if (request->flags || request->index || request->inputBytes) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
         std::vector<uint64_t> instances;
         if (auto* component = target->GetComponent<ScriptComponent>()) {
             for (auto& entry : component->scripts) {
-                ManagedScriptAdapter* item = runtime.FindAdapter(entry.script.get());
-                if (!item || item->Generation() != impl.loader.generation || entry.m_pendingRemoval) {
-                    continue;
-                }
-                // inactive/未 Awake の個体も取得できる。所属の接続だけを確定し、callback と保存参照の再解決は行わない。
-                if (item->m_scene != &scene || item->m_gameObject != target) {
-                    item->SetContext(&scene, target);
-                }
-                if (!item->HasLiveContext() && !runtime.BindOwner(*item)) {
-                    continue;
-                }
-                if (item->HasLiveContext()) {
+                if (const ManagedScriptAdapter* item = ConnectScriptEntry(entry)) {
                     instances.push_back(item->InstanceId());
                 }
             }
@@ -1572,15 +1847,14 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             managed_detail::Append(bytes, instance);
         }
         reply->index = static_cast<uint32_t>(instances.size());
-        return output(bytes);
+        return Output(bytes);
     }
-    // Transform の読み書き。
-    case ManagedBridgeOp::TRANSFORM_READ: {
-        if (!target) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
-        }
+
+    /// @brief TRANSFORM_READ: ローカルまたはワールドの位置を読む。
+    int32_t HandleTransformRead()
+    {
         if (request->index > static_cast<uint32_t>(ManagedTransformValue::WORLD_POSITION)) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
         const auto position = request->index == static_cast<uint32_t>(ManagedTransformValue::LOCAL_POSITION)
             ? target->transform.position : target->transform.worldPosition;
@@ -1588,97 +1862,243 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         reply->x = position.x;
         reply->y = position.y;
         reply->z = position.z;
-        break;
+        return Finish(ManagedBridgeStatus::OK);
     }
-    case ManagedBridgeOp::TRANSFORM_READ_ROTATION:
-    case ManagedBridgeOp::TRANSFORM_WRITE_LOCAL_ROTATION:
-    case ManagedBridgeOp::TRANSFORM_WRITE_WORLD_ROTATION:
-    case ManagedBridgeOp::TRANSFORM_READ_SCALE:
-    case ManagedBridgeOp::TRANSFORM_WRITE_LOCAL_SCALE:
-    case ManagedBridgeOp::TRANSFORM_READ_DIRECTION:
-    case ManagedBridgeOp::TRANSFORM_ROTATE:
-    case ManagedBridgeOp::TRANSFORM_LOOK_AT:
-        if (!target) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
-        }
-        return finish(impl.bridges.transformBatch.RunPose(*target, *request, *reply));
-    case ManagedBridgeOp::TRANSFORM_WRITE_LOCAL:
-    case ManagedBridgeOp::TRANSFORM_WRITE_WORLD:
-    case ManagedBridgeOp::TRANSFORM_TRANSLATE_LOCAL: {
-        if (!target) {
-            return finish(ManagedBridgeStatus::NOT_FOUND);
-        }
-        return finish(impl.bridges.transformBatch.RunPosition(*target, *request));
+
+    /// @brief 回転・拡縮・向き・Rotate・LookAt の単体操作。
+    int32_t HandleTransformPose()
+    {
+        return Finish(impl.bridges.transformBatch.RunPose(*target, *request, *reply));
     }
-    // 時間と入力。
-    case ManagedBridgeOp::TIME: {
-        // 時間の問い合わせは、コールバックの種類に応じて固定刻みかフレーム刻みの時間を返す。
+
+    /// @brief TRANSFORM_WRITE_LOCAL / WRITE_WORLD / TRANSLATE_LOCAL: 位置の設定とローカル移動。
+    int32_t HandleTransformPosition()
+    {
+        return Finish(impl.bridges.transformBatch.RunPosition(*target, *request));
+    }
+
+    /// @brief TIME: コールバックの種類に応じて、固定刻みかフレーム刻みの経過時間を返す。
+    int32_t HandleTime()
+    {
         const bool isContactCallback = scope.callback >= ManagedCallback::COLLISION_ENTER
             && scope.callback <= ManagedCallback::TRIGGER_EXIT;
         const bool usesFixedTime = scope.callback == ManagedCallback::FIXED_UPDATE || isContactCallback;
         const bool usesFrameTime = scope.callback == ManagedCallback::UPDATE || scope.callback == ManagedCallback::LATE_UPDATE;
         if (!usesFixedTime && !usesFrameTime) {
-            return finish(ManagedBridgeStatus::INVALID_SCOPE);
+            return Finish(ManagedBridgeStatus::INVALID_SCOPE);
         }
         reply->valueKind = ManagedValueKind::FLOAT;
         reply->x = usesFixedTime ? ScriptProxyFor<ScriptTimeProxy>(adapter).FixedDeltaTime() : ScriptProxyFor<ScriptTimeProxy>(adapter).DeltaTime();
-        break;
+        return Finish(ManagedBridgeStatus::OK);
     }
-    case ManagedBridgeOp::INPUT_KEY: {
+
+    /// @brief INPUT_KEY: キーの押下状態 (保持・押した瞬間・離した瞬間) を返す。
+    int32_t HandleInputKey()
+    {
         if (request->index > static_cast<uint32_t>(ManagedInputValue::UP) || request->integer < 0 || request->integer > 255) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-        // キー入力の問い合わせ。
         const auto key = static_cast<input::KeyCode>(request->integer);
+        auto&& inputProxy = ScriptProxyFor<ScriptInputProxy>(adapter);
         reply->valueKind = ManagedValueKind::BOOL;
-        reply->integer = request->index == static_cast<uint32_t>(ManagedInputValue::HELD) ? ScriptProxyFor<ScriptInputProxy>(adapter).GetKey(key)
-            : request->index == static_cast<uint32_t>(ManagedInputValue::DOWN) ? ScriptProxyFor<ScriptInputProxy>(adapter).GetKeyDown(key) : ScriptProxyFor<ScriptInputProxy>(adapter).GetKeyUp(key);
-        break;
-    }
-    case ManagedBridgeOp::INPUT_VIBRATION:
-        return finish(SetPadVibration(*request, ScriptProxyFor<ScriptInputProxy>(adapter)));
-    case ManagedBridgeOp::INPUT_ACTION: {
-        // 入力アクションの問い合わせ。
-        if (request->flags) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        if (request->index == static_cast<uint32_t>(ManagedInputValue::HELD)) {
+            reply->integer = inputProxy.GetKey(key);
+        } else if (request->index == static_cast<uint32_t>(ManagedInputValue::DOWN)) {
+            reply->integer = inputProxy.GetKeyDown(key);
+        } else {
+            reply->integer = inputProxy.GetKeyUp(key);
         }
-        const std::string_view action(request->input ? request->input : "", request->inputBytes);
+        return Finish(ManagedBridgeStatus::OK);
+    }
+
+    /// @brief INPUT_VIBRATION: パッドの振動を要求する。
+    int32_t HandleInputVibration()
+    {
+        return Finish(SetPadVibration(*request, ScriptProxyFor<ScriptInputProxy>(adapter)));
+    }
+
+    /// @brief INPUT_ACTION: 名前で指した入力アクションの値を読む。
+    int32_t HandleInputAction()
+    {
+        if (request->flags) {
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        }
+        const std::string_view action = Input();
         const auto status = managed_detail::ManagedInputBridge::Read(action, request->index, *reply);
         if (status == ManagedBridgeStatus::NOT_FOUND) {
-            impl.diagnostic = "Unknown input " + std::string(request->index == static_cast<uint32_t>(ManagedInputValue::AXIS) ? "axis" : "button")
-                + " '" + std::string(action) + "'.";
+            const bool isAxis = request->index == static_cast<uint32_t>(ManagedInputValue::AXIS);
+            impl.diagnostic = "Unknown input " + std::string(isAxis ? "axis" : "button") + " '" + std::string(action) + "'.";
         }
-        return finish(status);
+        return Finish(status);
     }
-    case ManagedBridgeOp::INPUT_QUERY: {
-        if (request->flags >> 8) {
-            return finish(impl.bridges.batchTransfers.ReadSnapshot(scene, *request, *reply));
+
+    /// @brief INPUT_QUERY: 入力を名前で問い合わせる。flags=1 は名前の一覧で、容量を超えれば一時転送へ回す。
+    int32_t HandleInputQuery()
+    {
+        if (HasBatchPhase()) {
+            return Finish(impl.bridges.batchTransfers.ReadSnapshot(scene, *request, *reply));
         }
-        // 入力を名前で問い合わせる。
         if (request->flags > 1 || (request->flags == 1 && (request->index < static_cast<uint32_t>(ManagedInputQuery::BUTTON_NAMES)
             || request->index > static_cast<uint32_t>(ManagedInputQuery::AXIS_NAMES) || request->inputBytes))) {
-            return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-        const std::string_view name(request->input ? request->input : "", request->inputBytes);
         std::string names;
-        const auto status = managed_detail::ManagedInputBridge::Query(name, request->index, *reply, names);
+        const auto status = managed_detail::ManagedInputBridge::Query(Input(), request->index, *reply, names);
         if (status != ManagedBridgeStatus::OK) {
-            return finish(status);
+            return Finish(status);
         }
         if (request->flags == 1) {
             reply->callId = scene.GetRenderSceneGeneration();
             if (names.size() <= request->outputCapacity) {
-                return output(names);
+                return Output(names);
             }
-            const auto opened = impl.bridges.batchTransfers.OpenRead(scene, *request, std::move(names), reply->index, *reply);
-            return finish(opened == ManagedBridgeStatus::OK ? ManagedBridgeStatus::BUFFER_TOO_SMALL : opened);
+            return OpenReadAndFinish(std::move(names), reply->index);
         }
-        return names.empty() ? finish(status) : output(names);
+        return names.empty() ? Finish(status) : Output(names);
     }
-    default:
-        return finish(ManagedBridgeStatus::UNSUPPORTED);
+
+    /// @brief 前提条件: Play モード以外では処理へ渡さず INVALID_SCOPE にする。
+    static constexpr uint32_t NEEDS_PLAY = 1;
+    /// @brief 前提条件: 要求の integer が指すオブジェクトが解決できなければ処理へ渡さず NOT_FOUND にする。
+    static constexpr uint32_t NEEDS_TARGET = 2;
+
+    /// @brief 連続した操作番号の範囲と、その処理・前提条件。
+    struct Route {
+        ManagedBridgeOp first; ///< 範囲の先頭の操作 (含む)。
+        ManagedBridgeOp last; ///< 範囲の末尾の操作 (含む)。
+        Handler handler; ///< 処理。
+        uint32_t needs; ///< 処理へ渡す前に確かめる前提条件 (NEEDS_PLAY / NEEDS_TARGET の組み合わせ)。
+    };
+
+    /// @brief 操作番号で直接引く表の 1 要素。handler が nullptr なら未対応の操作。
+    struct RouteEntry {
+        Handler handler = nullptr; ///< 処理。
+        uint32_t needs = 0; ///< 処理へ渡す前に確かめる前提条件。
+    };
+
+    /// @brief 操作番号の最大値 + 1。表の大きさ。
+    static constexpr uint32_t ROUTE_TABLE_SIZE = static_cast<uint32_t>(ManagedBridgeOp::AI_CROWD_STEP) + 1;
+
+    /// @brief 操作と処理の対応を、操作番号で引く表へ展開する。
+    /// @note 表に無い操作 (DIAGNOSTIC を含む) は handler が nullptr のままで、Dispatch が UNSUPPORTED にする。
+    static constexpr std::array<RouteEntry, ROUTE_TABLE_SIZE> BuildRouteTable()
+    {
+        using Op = ManagedBridgeOp;
+        constexpr Route ROUTES[] = {
+            // 解決・遅延・イベント・アセット。
+            {Op::RESOLVE_GUID, Op::RESOLVE_GUID, &ScopedCall::HandleResolveGuid, 0},
+            {Op::RESOLVE_COMPONENT_REFERENCE, Op::RESOLVE_COMPONENT_REFERENCE, &ScopedCall::HandleResolveComponentReference, 0},
+            {Op::REGISTER_DELAY, Op::REGISTER_TWEEN, &ScopedCall::HandleRegisterJob, NEEDS_PLAY},
+            {Op::CANCEL_JOB, Op::CANCEL_JOB, &ScopedCall::HandleCancelJob, NEEDS_PLAY},
+            {Op::CANCEL_OWNER, Op::CANCEL_OWNER, &ScopedCall::HandleCancelOwner, NEEDS_PLAY},
+            {Op::SUBSCRIBE_EVENT, Op::SUBSCRIBE_EVENT, &ScopedCall::HandleSubscribeEvent, NEEDS_PLAY},
+            {Op::UNSUBSCRIBE_EVENT, Op::UNSUBSCRIBE_EVENT, &ScopedCall::HandleCancelJob, NEEDS_PLAY},
+            {Op::PUBLISH_EVENT, Op::PUBLISH_EVENT, &ScopedCall::HandlePublishEvent, NEEDS_PLAY},
+            {Op::READ_ASSET, Op::READ_ASSET, &ScopedCall::HandleReadAsset, 0},
+            // 複数オブジェクトの一括要求と AI。
+            {Op::OBJECTS_DESTROY, Op::OBJECTS_DESTROY, &ScopedCall::HandleObjectsDestroy, NEEDS_PLAY},
+            {Op::OBJECTS_READ_WORLD_POSITIONS, Op::OBJECTS_TRANSLATE_WORLD, &ScopedCall::HandleObjectsWorldTransform, 0},
+            {Op::AI_CROWD_STEP, Op::AI_CROWD_STEP, &ScopedCall::HandleAiCrowdStep, NEEDS_PLAY},
+            // SERVICE_* と Collider・物理ボディの回転。
+            {Op::SERVICE_ANIMATOR, Op::SERVICE_CHARACTER, &ScopedCall::HandleServicePacket, NEEDS_PLAY | NEEDS_TARGET},
+            {Op::SERVICE_CURSOR, Op::SERVICE_RENDER, &ScopedCall::HandleServicePacket, NEEDS_TARGET},
+            {Op::SERVICE_DISPLAY, Op::SERVICE_DISPLAY, &ScopedCall::HandleDisplay, 0},
+            {Op::SERVICE_JOINT, Op::SERVICE_ASSETS, &ScopedCall::HandleServicePacket, NEEDS_TARGET},
+            {Op::SERVICE_LINE, Op::SERVICE_INSTANCES, &ScopedCall::HandleServicePacket, NEEDS_TARGET},
+            {Op::COLLIDER_READ, Op::PHYSICS_BODY_WRITE_ROTATION, &ScopedCall::HandleServicePacket, NEEDS_PLAY | NEEDS_TARGET},
+            // オブジェクト・コンポーネント・スクリプト。
+            {Op::OBJECTS_OWN, Op::OBJECTS_OWN, &ScopedCall::HandleObjectsOwn, 0},
+            {Op::OBJECT_READ, Op::OBJECT_READ, &ScopedCall::HandleObjectRead, NEEDS_TARGET},
+            {Op::OBJECT_WRITE, Op::OBJECT_WRITE, &ScopedCall::HandleObjectWrite, NEEDS_TARGET},
+            {Op::OBJECT_SET_PARENT, Op::OBJECT_SET_PARENT, &ScopedCall::HandleObjectSetParent, 0},
+            {Op::COMPONENT_READ, Op::COMPONENT_READ, &ScopedCall::HandleComponent, 0},
+            {Op::COMPONENT_ADD, Op::COMPONENT_REMOVE, &ScopedCall::HandleComponent, NEEDS_PLAY},
+            {Op::SCRIPT_ENABLED_READ, Op::SCRIPT_ENABLED_WRITE, &ScopedCall::HandleScriptEnabled, 0},
+            // シーンの問い合わせ・オブジェクトの生成と破棄。
+            {Op::SCENE_QUERY, Op::SCENE_QUERY, &ScopedCall::HandleSceneQuery, 0},
+            {Op::SCENE_SPAWN_MANY, Op::SCENE_SPAWN_MANY, &ScopedCall::HandleSceneSpawnMany, NEEDS_PLAY},
+            {Op::SCENE_CREATE, Op::SCENE_INSTANTIATE, &ScopedCall::HandleSceneCreate, NEEDS_PLAY},
+            {Op::SCENE_CAN_CREATE, Op::SCENE_CAN_CREATE, &ScopedCall::HandleSceneCanCreate, NEEDS_PLAY},
+            {Op::OBJECT_DESTROY, Op::OBJECT_DESTROY, &ScopedCall::HandleObjectDestroy, NEEDS_PLAY},
+            // 物理。
+            {Op::PHYSICS_BODY_READ, Op::PHYSICS_BODY_COMMAND, &ScopedCall::HandlePhysicsBody, NEEDS_PLAY | NEEDS_TARGET},
+            {Op::PHYSICS_WORLD_READ, Op::PHYSICS_WORLD_READ, &ScopedCall::HandlePhysicsWorld, NEEDS_PLAY},
+            {Op::PHYSICS_RAYCAST, Op::PHYSICS_SPHERE_CAST, &ScopedCall::HandlePhysicsQuery, NEEDS_PLAY},
+            {Op::PHYSICS_RAYCAST_ALL, Op::PHYSICS_OVERLAP_SPHERE, &ScopedCall::HandlePhysicsQuery, NEEDS_PLAY},
+            {Op::PHYSICS_RAYCAST_FILTERED, Op::PHYSICS_OVERLAP_SPHERE_FILTERED, &ScopedCall::HandlePhysicsQuery, NEEDS_PLAY},
+            {Op::PHYSICS_WHEEL_CONTACT, Op::PHYSICS_WHEEL_CONTACT, &ScopedCall::HandlePhysicsQuery, NEEDS_PLAY},
+            // オブジェクトの検索。
+            {Op::OBJECT_IS_ALIVE, Op::OBJECT_IS_ALIVE, &ScopedCall::HandleObjectIsAlive, 0},
+            {Op::OBJECT_SELF, Op::OBJECT_SELF, &ScopedCall::HandleObjectSelf, 0},
+            {Op::OBJECT_NAME, Op::OBJECT_NAME, &ScopedCall::HandleObjectName, NEEDS_TARGET},
+            {Op::SCENE_FIND_NAME, Op::SCENE_FIND_NAME, &ScopedCall::HandleSceneFindName, 0},
+            {Op::FIND_CHILD_PATH, Op::FIND_CHILD_PATH, &ScopedCall::HandleFindChildPath, NEEDS_TARGET},
+            {Op::MANAGED_COMPONENTS, Op::MANAGED_COMPONENTS, &ScopedCall::HandleManagedComponents, NEEDS_TARGET},
+            // Transform。
+            {Op::TRANSFORM_READ, Op::TRANSFORM_READ, &ScopedCall::HandleTransformRead, NEEDS_TARGET},
+            {Op::TRANSFORM_READ_ROTATION, Op::TRANSFORM_LOOK_AT, &ScopedCall::HandleTransformPose, NEEDS_TARGET},
+            {Op::TRANSFORM_WRITE_WORLD_ROTATION, Op::TRANSFORM_WRITE_WORLD_ROTATION, &ScopedCall::HandleTransformPose, NEEDS_TARGET},
+            {Op::TRANSFORM_WRITE_LOCAL, Op::TRANSFORM_TRANSLATE_LOCAL, &ScopedCall::HandleTransformPosition, NEEDS_TARGET},
+            // 時間と入力。
+            {Op::TIME, Op::TIME, &ScopedCall::HandleTime, 0},
+            {Op::INPUT_KEY, Op::INPUT_KEY, &ScopedCall::HandleInputKey, 0},
+            {Op::INPUT_VIBRATION, Op::INPUT_VIBRATION, &ScopedCall::HandleInputVibration, 0},
+            {Op::INPUT_ACTION, Op::INPUT_ACTION, &ScopedCall::HandleInputAction, 0},
+            {Op::INPUT_QUERY, Op::INPUT_QUERY, &ScopedCall::HandleInputQuery, 0},
+        };
+        std::array<RouteEntry, ROUTE_TABLE_SIZE> table{};
+        for (const Route& route : ROUTES) {
+            for (uint32_t op = static_cast<uint32_t>(route.first); op <= static_cast<uint32_t>(route.last); ++op) {
+                table[op] = RouteEntry{route.handler, route.needs};
+            }
+        }
+        return table;
     }
-    return finish(ManagedBridgeStatus::OK);
+
+    /// @brief 操作の表を引いて処理へ振り分ける。表に無い操作は UNSUPPORTED にする。
+    int32_t Dispatch()
+    {
+        static constexpr std::array<RouteEntry, ROUTE_TABLE_SIZE> ROUTE_TABLE = BuildRouteTable();
+        const uint32_t op = static_cast<uint32_t>(request->op);
+        const RouteEntry route = op < ROUTE_TABLE_SIZE ? ROUTE_TABLE[op] : RouteEntry{};
+        if (!route.handler) {
+            return Finish(ManagedBridgeStatus::UNSUPPORTED);
+        }
+        if ((route.needs & NEEDS_PLAY) && !Script::IsInPlayMode()) {
+            return Finish(ManagedBridgeStatus::INVALID_SCOPE);
+        }
+        if ((route.needs & NEEDS_TARGET) && !target) {
+            return Finish(ManagedBridgeStatus::NOT_FOUND);
+        }
+        return (this->*route.handler)();
+    }
+};
+
+int32_t ManagedScriptRuntime::Impl::NativeCall::RunScoped() const
+{
+    const auto& scope = impl.calls.scope;
+    ManagedScriptAdapter* adapter = nullptr;
+    auto status = CheckCallScope(scope);
+    if (status == ManagedBridgeStatus::OK) {
+        status = FindOwnerAdapter(adapter);
+    }
+    if (status != ManagedBridgeStatus::OK) {
+        return Finish(status);
+    }
+    ScopedCall call(*this, *adapter, scope);
+    return call.Dispatch();
+}
+
+int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest* request, ManagedBridgeReply* reply)
+{
+    // 応答先が有効な場合だけ状態コードを応答に書き込める。
+    if (!request || !reply) {
+        return static_cast<int32_t>(ManagedBridgeStatus::INVALID_ARGUMENT);
+    }
+    *reply = {};
+    auto& runtime = Instance();
+    const Impl::NativeCall call{runtime, *runtime.m_impl, request, reply};
+    return call.Run();
 }
 
 }

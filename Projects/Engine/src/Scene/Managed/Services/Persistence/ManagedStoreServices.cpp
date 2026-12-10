@@ -53,23 +53,44 @@ size_t StoreFloatCount(StoreSelector selector)
     }
 }
 
-ManagedBridgeStatus StoreOperation(const ManagedBridgeRequest& request, int64_t integer,
-    std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& out)
+/// 1 回の Store 操作が使う引数と出力。selector ごとの処理がここから読み書きする。
+struct StoreCall {
+    util::SaveStore& store;
+    std::span<const float> values;
+    std::span<const std::string> text;
+    int64_t integer;
+    ManagedServiceResult& out;
+};
+
+/// 整数引数の形を確かめる。bool は 0 か 1、int は 32 ビットに収まる値、それ以外は 0 のときだけ有効。
+bool IsStoreIntegerValid(StoreSelector selector, int64_t integer)
 {
-    // 契約の READ は ANY としか書けないが、Save と Config は読み取りも含めて Play 中だけ受け付ける。書き込みの実行条件 (PLAY) もこの判定が満たす。
-    if (!Script::IsInPlayMode()) {
-        return ManagedBridgeStatus::INVALID_SCOPE;
+    if (selector == StoreSelector::GET_BOOL || selector == StoreSelector::SET_BOOL) {
+        return integer >= 0 && integer <= 1;
     }
-    const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
-    const auto selector = static_cast<StoreSelector>(request.index);
-    // 転送用の selector は ManagedStoreTransfers が扱うので、この入口には届かない。
-    const bool transfer = selector == StoreSelector::BEGIN_STRING_TRANSFER || selector == StoreSelector::SEND_TRANSFER_CHUNK
+    if (selector == StoreSelector::GET_INT || selector == StoreSelector::SET_INT) {
+        return integer >= INT32_MIN && integer <= INT32_MAX;
+    }
+    return integer == 0;
+}
+
+/// 転送用の selector かを返す。転送は ManagedStoreTransfers が扱うので、この入口には届かない。
+bool IsStoreTransferSelector(StoreSelector selector)
+{
+    return selector == StoreSelector::BEGIN_STRING_TRANSFER || selector == StoreSelector::SEND_TRANSFER_CHUNK
         || selector == StoreSelector::COMMIT_TRANSFER || selector == StoreSelector::CANCEL_TRANSFER
         || selector == StoreSelector::BEGIN_DOCUMENT_TRANSFER;
-    if (request.flags > 1 || !info || transfer) {
+}
+
+/// 読み取りか書き込みかを属性表と照合し、引数の個数と形を検査する。問題なければ OK を返す。
+ManagedBridgeStatus ValidateStoreArguments(const ManagedBridgeRequest& request, int64_t integer,
+    std::span<const float> values, std::span<const std::string> text)
+{
+    const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
+    const auto selector = static_cast<StoreSelector>(request.index);
+    if (request.flags > 1 || !info || IsStoreTransferSelector(selector)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    // 読み取りか書き込みかを属性表と照合し、引数の個数を検査する。
     const bool read = request.flags == 1;
     if (read != (info->access == ManagedSelectorAccess::READ)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -79,109 +100,148 @@ ManagedBridgeStatus StoreOperation(const ManagedBridgeRequest& request, int64_t 
     if (text.size() != strings || values.size() != floats || (strings && !Text(text[0]))) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    if (selector == StoreSelector::GET_BOOL || selector == StoreSelector::SET_BOOL) {
-        if (integer < 0 || integer > 1) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-    } else if (selector == StoreSelector::GET_INT || selector == StoreSelector::SET_INT) {
-        if (integer < INT32_MIN || integer > INT32_MAX) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-    } else if (integer) {
+    if (!IsStoreIntegerValid(selector, integer)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    return ManagedBridgeStatus::OK;
+}
+
+/// パス・変更の有無・キーの有無と削除・全消去・ディスクへの保存と読み込み。対象外の selector は false。
+bool RunStoreBasics(StoreSelector selector, StoreCall& c)
+{
+    switch (selector) {
+    case StoreSelector::GET_PATH:
+        c.out.text = {c.store.GetPath()};
+        return true;
+    case StoreSelector::SET_PATH:
+        c.store.SetPath(c.text[0]);
+        return true;
+    case StoreSelector::GET_IS_DIRTY:
+        c.out.integer = c.store.IsDirty();
+        return true;
+    case StoreSelector::HAS_KEY:
+        c.out.integer = c.store.Has(c.text[0]);
+        return true;
+    case StoreSelector::REMOVE:
+        c.store.Remove(c.text[0]);
+        return true;
+    case StoreSelector::CLEAR:
+        c.store.Clear();
+        return true;
+    case StoreSelector::SAVE_TO_DISK:
+        c.out.integer = c.store.Save();
+        return true;
+    case StoreSelector::LOAD_FROM_DISK:
+        c.out.integer = c.store.Load();
+        return true;
+    default:
+        return false;
+    }
+}
+
+/// 型ごとの値の読み書き (真偽値・整数・浮動小数・文字列)。対象外の selector は false。
+bool RunStoreScalars(StoreSelector selector, StoreCall& c)
+{
+    switch (selector) {
+    case StoreSelector::GET_BOOL:
+        c.out.integer = c.store.GetBool(c.text[0], c.integer != 0);
+        return true;
+    case StoreSelector::SET_BOOL:
+        c.store.SetBool(c.text[0], c.integer != 0);
+        return true;
+    case StoreSelector::GET_INT:
+        c.out.integer = c.store.GetInt(c.text[0], static_cast<int>(c.integer));
+        return true;
+    case StoreSelector::SET_INT:
+        c.store.SetInt(c.text[0], static_cast<int>(c.integer));
+        return true;
+    case StoreSelector::GET_FLOAT:
+        c.out.values = {c.store.GetFloat(c.text[0], c.values[0])};
+        return true;
+    case StoreSelector::SET_FLOAT:
+        c.store.SetFloat(c.text[0], c.values[0]);
+        return true;
+    case StoreSelector::GET_STRING:
+        c.out.hasBorrowedText = c.store.TryGetStringView(c.text[0], c.out.borrowedText);
+        c.out.integer = c.out.hasBorrowedText;
+        return true;
+    case StoreSelector::SET_STRING:
+        c.store.SetString(c.text[0], c.text[1]);
+        return true;
+    default:
+        return false;
+    }
+}
+
+/// ドキュメントの読み取り。型名とスキーマ名を text へ、本文を借用文字列へ返す。
+void RunStoreGetDocument(StoreCall& c)
+{
+    std::string_view type;
+    std::string_view schema;
+    c.out.hasBorrowedText = c.store.TryGetDocumentView(c.text[0], type, schema, c.out.borrowedText);
+    c.out.integer = c.out.hasBorrowedText;
+    if (c.out.hasBorrowedText) {
+        c.out.text = {std::string(type), std::string(schema)};
+    }
+}
+
+/// ベクトルの読み書きとドキュメントの読み取り。対象外の selector は false。
+bool RunStoreVectors(StoreSelector selector, StoreCall& c)
+{
+    const auto& v = c.values;
+    switch (selector) {
+    case StoreSelector::GET_VECTOR2: {
+        const auto value = c.store.GetVector2(c.text[0], {v[0], v[1]});
+        c.out.values = {value.x, value.y};
+        return true;
+    }
+    case StoreSelector::SET_VECTOR2:
+        c.store.SetVector2(c.text[0], {v[0], v[1]});
+        return true;
+    case StoreSelector::GET_VECTOR3: {
+        const auto value = c.store.GetVector3(c.text[0], {v[0], v[1], v[2]});
+        c.out.values = {value.x, value.y, value.z};
+        return true;
+    }
+    case StoreSelector::SET_VECTOR3:
+        c.store.SetVector3(c.text[0], {v[0], v[1], v[2]});
+        return true;
+    case StoreSelector::GET_VECTOR4: {
+        const auto value = c.store.GetVector4(c.text[0], {v[0], v[1], v[2], v[3]});
+        c.out.values = {value.x, value.y, value.z, value.w};
+        return true;
+    }
+    case StoreSelector::SET_VECTOR4:
+        c.store.SetVector4(c.text[0], {v[0], v[1], v[2], v[3]});
+        return true;
+    case StoreSelector::GET_DOCUMENT:
+        RunStoreGetDocument(c);
+        return true;
+    default:
+        return false;
+    }
+}
+
+ManagedBridgeStatus StoreOperation(const ManagedBridgeRequest& request, int64_t integer,
+    std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& out)
+{
+    // 契約の READ は ANY としか書けないが、Save と Config は読み取りも含めて Play 中だけ受け付ける。書き込みの実行条件 (PLAY) もこの判定が満たす。
+    if (!Script::IsInPlayMode()) {
+        return ManagedBridgeStatus::INVALID_SCOPE;
+    }
+    const ManagedBridgeStatus argumentStatus = ValidateStoreArguments(request, integer, values, text);
+    if (argumentStatus != ManagedBridgeStatus::OK) {
+        return argumentStatus;
     }
     // 対象のストア (Save または Config) を選び、selector ごとに操作する。
     auto& app = core::Application::Get();
     auto& store = request.op == ManagedBridgeOp::SERVICE_CONFIG ? app.GetConfigStore() : app.GetSaveStore();
-    switch (selector) {
-    // パス・変更の有無・キーの有無と削除・全消去・ディスクへの保存と読み込み。
-    case StoreSelector::GET_PATH:
-        out.text = {store.GetPath()};
-        break;
-    case StoreSelector::SET_PATH:
-        store.SetPath(text[0]);
-        break;
-    case StoreSelector::GET_IS_DIRTY:
-        out.integer = store.IsDirty();
-        break;
-    case StoreSelector::HAS_KEY:
-        out.integer = store.Has(text[0]);
-        break;
-    case StoreSelector::REMOVE:
-        store.Remove(text[0]);
-        break;
-    case StoreSelector::CLEAR:
-        store.Clear();
-        break;
-    case StoreSelector::SAVE_TO_DISK:
-        out.integer = store.Save();
-        break;
-    case StoreSelector::LOAD_FROM_DISK:
-        out.integer = store.Load();
-        break;
-    // 型ごとの値の読み書き (真偽値・整数・浮動小数・文字列)。
-    case StoreSelector::GET_BOOL:
-        out.integer = store.GetBool(text[0], integer != 0);
-        break;
-    case StoreSelector::SET_BOOL:
-        store.SetBool(text[0], integer != 0);
-        break;
-    case StoreSelector::GET_INT:
-        out.integer = store.GetInt(text[0], static_cast<int>(integer));
-        break;
-    case StoreSelector::SET_INT:
-        store.SetInt(text[0], static_cast<int>(integer));
-        break;
-    case StoreSelector::GET_FLOAT:
-        out.values = {store.GetFloat(text[0], values[0])};
-        break;
-    case StoreSelector::SET_FLOAT:
-        store.SetFloat(text[0], values[0]);
-        break;
-    case StoreSelector::GET_STRING:
-        out.hasBorrowedText = store.TryGetStringView(text[0], out.borrowedText);
-        out.integer = out.hasBorrowedText;
-        break;
-    case StoreSelector::SET_STRING:
-        store.SetString(text[0], text[1]);
-        break;
-    case StoreSelector::GET_VECTOR2: {
-        const auto value = store.GetVector2(text[0], {values[0], values[1]});
-        out.values = {value.x, value.y};
-        break;
+    StoreCall call{store, values, text, integer, out};
+    const auto selector = static_cast<StoreSelector>(request.index);
+    if (RunStoreBasics(selector, call) || RunStoreScalars(selector, call) || RunStoreVectors(selector, call)) {
+        return ManagedBridgeStatus::OK;
     }
-    case StoreSelector::SET_VECTOR2:
-        store.SetVector2(text[0], {values[0], values[1]});
-        break;
-    case StoreSelector::GET_VECTOR3: {
-        const auto value = store.GetVector3(text[0], {values[0], values[1], values[2]});
-        out.values = {value.x, value.y, value.z};
-        break;
-    }
-    case StoreSelector::SET_VECTOR3:
-        store.SetVector3(text[0], {values[0], values[1], values[2]});
-        break;
-    case StoreSelector::GET_VECTOR4: {
-        const auto value = store.GetVector4(text[0], {values[0], values[1], values[2], values[3]});
-        out.values = {value.x, value.y, value.z, value.w};
-        break;
-    }
-    case StoreSelector::SET_VECTOR4:
-        store.SetVector4(text[0], {values[0], values[1], values[2], values[3]});
-        break;
-    case StoreSelector::GET_DOCUMENT: {
-        std::string_view type, schema;
-        out.hasBorrowedText = store.TryGetDocumentView(text[0], type, schema, out.borrowedText);
-        out.integer = out.hasBorrowedText;
-        if (out.hasBorrowedText) {
-            out.text = {std::string(type), std::string(schema)};
-        }
-        break;
-    }
-    default:
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-    return ManagedBridgeStatus::OK;
+    return ManagedBridgeStatus::INVALID_ARGUMENT;
 }
 } // namespace
 ManagedBridgeStatus RunManagedStoreService(const ManagedBridgeRequest& request, int64_t integer,

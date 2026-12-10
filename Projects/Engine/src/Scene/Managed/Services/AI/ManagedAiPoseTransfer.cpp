@@ -65,6 +65,59 @@ template<typename T> T Read(const char* bytes)
     std::memcpy(&result, bytes, sizeof(result));
     return result;
 }
+
+/// 要求のフィールドとバッファが有効かを確かめ、成功時は行数を count へ返す。入力ヘッダーはその後でだけ参照する。
+ManagedBridgeStatus CheckPoseRequest(const ManagedBridgeRequest& request, bool hasResolver, uint32_t& count)
+{
+    // この操作が使わない要求フィールドはゼロでなければならない。
+    if (request.op != ManagedBridgeOp::AI_CROWD_STEP || request.index != 1 || request.flags || !hasResolver) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    if (request.reserved0 || request.reserved1 || request.x != 0 || request.y != 0 || request.z != 0 || request.w != 0) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    // 要素数とバッファが有効な場合にだけ、入力ヘッダーを参照する。
+    if (request.integer < 0 || request.integer > MAX_AGENTS) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    if (!request.input || (request.outputCapacity && !request.output)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    count = static_cast<uint32_t>(request.integer);
+    if (request.inputBytes != HEADER_BYTES + count * ROW_BYTES) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    if (Read<uint32_t>(request.input) != count) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    return ManagedBridgeStatus::OK;
+}
+
+/// ステータスの書き込み先が入力と重複し、呼び出し元の入力スナップショットを壊さないかを返す。
+bool OverlapsStatusOutput(const ManagedBridgeRequest& request, uint32_t outputBytes)
+{
+    const std::less<const char*> before;
+    return outputBytes && before(request.input, request.output + outputBytes)
+        && before(request.output, request.input + request.inputBytes);
+}
+
+/// 解決した対象が、この Scene の有効な非物理オブジェクトかを確かめる。動的ボディなど Physics が管理する対象は PHYSICS_BODY。
+ManagedBridgeStatus CheckPoseTarget(Scene& scene, GameObject& object, size_t shadowSlots)
+{
+    if (object.GetScene() != &scene) {
+        return ManagedBridgeStatus::SCENE_MISMATCH;
+    }
+    if (scene.GetGameObject(object.GetID()) != &object || object.GetID().index >= shadowSlots) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    const auto* body = object.GetComponent<RigidBodyComponent>();
+    // 明示的に設定された静的ボディは PhysicsSystem で Transform から同期し、重力は積分しない。
+    // 動的ボディと通常の静的ボディは Physics が排他的に管理する。対象に含まれればパケット全体を拒否する。
+    if (body && body->enabled && body->rigidBody && (!body->poseDriven || !body->rigidBody->IsStatic())) {
+        return ManagedBridgeStatus::PHYSICS_BODY;
+    }
+    return ManagedBridgeStatus::OK;
+}
 }
 
 void ManagedAiPoseTransfer::BeginEpoch(const Scene& scene)
@@ -290,44 +343,102 @@ bool ManagedAiPoseTransfer::Stage(Entry& entry)
     return true;
 }
 
+ManagedBridgeStatus ManagedAiPoseTransfer::LoadEntry(Scene& scene, Entry& entry, const char* row, uint64_t lifetime,
+    ObjectResolver resolver, void* resolverState)
+{
+    const uint64_t id = Read<uint64_t>(row);
+    const uint64_t rowLifetime = Read<uint64_t>(row + 8);
+    if (!id && !rowLifetime) {
+        return ManagedBridgeStatus::OK;
+    }
+    if (rowLifetime != lifetime) {
+        return ManagedBridgeStatus::SCENE_MISMATCH;
+    }
+    entry.status = ManagedObjectStatus::EXPIRED;
+    if (!id) {
+        return ManagedBridgeStatus::OK;
+    }
+    const ManagedBridgeStatus resolveStatus = resolver(resolverState, id, entry.object);
+    if (resolveStatus != ManagedBridgeStatus::OK) {
+        return resolveStatus;
+    }
+    if (!entry.object) {
+        return ManagedBridgeStatus::OK;
+    }
+    const ManagedBridgeStatus targetStatus = CheckPoseTarget(scene, *entry.object, m_shadow.size());
+    if (targetStatus != ManagedBridgeStatus::OK) {
+        return targetStatus;
+    }
+    return LoadPose(entry, row);
+}
+
+ManagedBridgeStatus ManagedAiPoseTransfer::LoadPose(Entry& entry, const char* row)
+{
+    entry.position = {Read<float>(row + 16), Read<float>(row + 20), Read<float>(row + 24)};
+    entry.rotation = {Read<float>(row + 28), Read<float>(row + 32), Read<float>(row + 36), Read<float>(row + 40)};
+    float rotationLength = 0.0f;
+    if (!IsFinite(entry.position) || !Normalizable(entry.rotation, rotationLength)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    entry.rotation = NormalizeValidated(entry.rotation, rotationLength);
+    if (!Normalizable(entry.rotation)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    m_targetEpoch[entry.object->GetID().index] = m_epoch;
+    entry.status = ManagedObjectStatus::VALID;
+    return ManagedBridgeStatus::OK;
+}
+
+bool ManagedAiPoseTransfer::StageAll(const Scene& scene)
+{
+    world_pose_detail::PrepareAiWorldMath();
+    if (!ValidateHierarchy(scene)) {
+        return false;
+    }
+    for (GameObject* ancestor : m_ancestorOrder) {
+        if (!Update(*ancestor)) {
+            return false;
+        }
+    }
+    for (Entry& entry : m_entries) {
+        if (entry.object && !Stage(entry)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void ManagedAiPoseTransfer::PublishEntries(const ManagedBridgeRequest& request, uint32_t count)
+{
+    // 検証後にコールバックや解決関数の呼び出しはなく、準備段階の階層計算はすべて成功している。
+    // 確定した作業領域には、検証済みの祖先と子孫のワールド姿勢がすべて入っている。
+    // その値を一度だけ公開する。階層を三度目に計算しても同じ演算を繰り返すことになる。
+    for (GameObject* object : m_publish) {
+        object->transform = m_shadow[object->GetID().index];
+    }
+    for (uint32_t index = 0; index < count; ++index) {
+        const uint32_t status = static_cast<uint32_t>(m_entries[index].status);
+        std::memcpy(request.output + index * STATUS_BYTES, &status, sizeof(status));
+    }
+}
+
 ManagedBridgeStatus ManagedAiPoseTransfer::Run(Scene& scene, const ManagedBridgeRequest& request,
     ManagedBridgeReply& reply, ObjectResolver resolver, void* resolverState)
 {
     FBZZ_PROFILE_SCOPE("LateScriptSystem::NativePoseTransfer");
     reply.index = reply.flags = reply.outputBytes = 0;
-    // この操作が使わない要求フィールドはゼロでなければならない。
-    if (request.op != ManagedBridgeOp::AI_CROWD_STEP || request.index != 1 || request.flags || !resolver) {
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    uint32_t count = 0;
+    const ManagedBridgeStatus requestStatus = CheckPoseRequest(request, resolver != nullptr, count);
+    if (requestStatus != ManagedBridgeStatus::OK) {
+        return requestStatus;
     }
-    if (request.reserved0 || request.reserved1 || request.x != 0 || request.y != 0 || request.z != 0 || request.w != 0) {
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-
-    // 要素数とバッファが有効な場合にだけ、入力ヘッダーを参照する。
-    if (request.integer < 0 || request.integer > MAX_AGENTS) {
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-    if (!request.input || (request.outputCapacity && !request.output)) {
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-    const uint32_t count = static_cast<uint32_t>(request.integer);
-    if (request.inputBytes != HEADER_BYTES + count * ROW_BYTES) {
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-    if (Read<uint32_t>(request.input) != count) {
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-
     // 容量照会はシーンに触れず、応答に必要なサイズだけを設定する。
     const uint32_t outputBytes = count * STATUS_BYTES;
     reply.outputBytes = outputBytes;
     if (request.outputCapacity < outputBytes) {
         return ManagedBridgeStatus::BUFFER_TOO_SMALL;
     }
-    // ステータスの書き込み先が入力と重複し、呼び出し元の入力スナップショットを壊さないようにする。
-    const std::less<const char*> before;
-    if (outputBytes && before(request.input, request.output + outputBytes)
-        && before(request.output, request.input + request.inputBytes)) {
+    if (OverlapsStatusOutput(request, outputBytes)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     // 全行の対象と姿勢を解決し、階層を検証してから作業領域へ反映する。
@@ -339,74 +450,18 @@ ManagedBridgeStatus ManagedAiPoseTransfer::Run(Scene& scene, const ManagedBridge
         Entry& entry = m_entries[index];
         entry = Entry{};
         const char* row = request.input + HEADER_BYTES + index * ROW_BYTES;
-        const uint64_t id = Read<uint64_t>(row), rowLifetime = Read<uint64_t>(row + 8);
-        if (!id && !rowLifetime) {
-            continue;
+        const ManagedBridgeStatus rowStatus = LoadEntry(scene, entry, row, lifetime, resolver, resolverState);
+        if (rowStatus != ManagedBridgeStatus::OK) {
+            return rowStatus;
         }
-        if (rowLifetime != lifetime) {
-            return ManagedBridgeStatus::SCENE_MISMATCH;
+        if (entry.status == ManagedObjectStatus::VALID) {
+            ++applied;
         }
-        entry.status = ManagedObjectStatus::EXPIRED;
-        if (!id) {
-            continue;
-        }
-        const ManagedBridgeStatus status = resolver(resolverState, id, entry.object);
-        if (status != ManagedBridgeStatus::OK) {
-            return status;
-        }
-        if (!entry.object) {
-            continue;
-        }
-        const uint32_t slot = entry.object->GetID().index;
-        if (entry.object->GetScene() != &scene) {
-            return ManagedBridgeStatus::SCENE_MISMATCH;
-        }
-        if (scene.GetGameObject(entry.object->GetID()) != entry.object || slot >= m_shadow.size()) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const auto* body = entry.object->GetComponent<RigidBodyComponent>();
-        // 明示的に設定された静的ボディは PhysicsSystem で Transform から同期し、重力は積分しない。
-        // 動的ボディと通常の静的ボディは Physics が排他的に管理する。対象に含まれればパケット全体を拒否する。
-        if (body && body->enabled && body->rigidBody
-            && (!body->poseDriven || !body->rigidBody->IsStatic())) {
-            return ManagedBridgeStatus::PHYSICS_BODY;
-        }
-        entry.position = {Read<float>(row + 16), Read<float>(row + 20), Read<float>(row + 24)};
-        entry.rotation = {Read<float>(row + 28), Read<float>(row + 32), Read<float>(row + 36), Read<float>(row + 40)};
-        float rotationLength = 0.0f;
-        if (!IsFinite(entry.position) || !Normalizable(entry.rotation, rotationLength)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        entry.rotation = NormalizeValidated(entry.rotation, rotationLength);
-        if (!Normalizable(entry.rotation)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        m_targetEpoch[slot] = m_epoch;
-        entry.status = ManagedObjectStatus::VALID;
-        ++applied;
     }
-    world_pose_detail::PrepareAiWorldMath();
-    if (!ValidateHierarchy(scene)) {
+    if (!StageAll(scene)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    for (GameObject* ancestor : m_ancestorOrder)
-        if (!Update(*ancestor)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-    for (Entry& entry : m_entries)
-        if (entry.object && !Stage(entry)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-    // 検証後にコールバックや解決関数の呼び出しはなく、準備段階の階層計算はすべて成功している。
-    // 確定した作業領域には、検証済みの祖先と子孫のワールド姿勢がすべて入っている。
-    // その値を一度だけ公開する。階層を三度目に計算しても同じ演算を繰り返すことになる。
-    for (GameObject* object : m_publish) {
-        object->transform = m_shadow[object->GetID().index];
-    }
-    for (uint32_t index = 0; index < count; ++index) {
-        const uint32_t status = static_cast<uint32_t>(m_entries[index].status);
-        std::memcpy(request.output + index * STATUS_BYTES, &status, sizeof(status));
-    }
+    PublishEntries(request, count);
     reply.index = applied;
     reply.flags = count - applied;
     return ManagedBridgeStatus::OK;

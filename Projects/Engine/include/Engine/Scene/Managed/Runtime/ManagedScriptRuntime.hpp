@@ -25,6 +25,16 @@ struct SequenceEventInfo;
 struct EntityID;
 struct ScriptDebugDrawCommand;
 
+/// @brief 登録済みの所有コールバックを 1 回呼ぶための引数。
+struct ManagedOwnedInvocation {
+    ManagedCallback callback = ManagedCallback::EVENT; ///< 呼ぶコールバック。EVENT か JOB だけを受け付ける。
+    uint64_t token = 0; ///< 所有トークン。
+    std::string_view payload; ///< 渡す文字列。
+    float progress = 0.0f; ///< 進行度。
+    bool completed = false; ///< 完了済みか。
+    bool nativeSequence = false; ///< ネイティブのシーケンスから呼ぶか。
+};
+
 /// @brief C# ゲームスクリプトを実行する Managed ランタイムの窓口。アセンブリの読み込み・世代管理・コールバック配送を担う。
 /// @note Editor のメインスレッドだけが使用する。Unload は Scene 破棄前。destructor は managed コードを呼ばず CoreCLR はプロセス常駐。
 class ManagedScriptRuntime {
@@ -198,14 +208,8 @@ public:
     FBZZ_ENGINE_API bool CaptureGizmos(ManagedScriptAdapter& adapter, bool selected, std::vector<ScriptDebugDrawCommand>& commands, uint32_t capacity = 1024);
     /// @brief 登録済みの所有コールバックを呼ぶ。
     /// @param[in,out] adapter 対象の Adapter。
-    /// @param[in] callback 呼ぶコールバック。
-    /// @param[in] token 所有トークン。
-    /// @param[in] payload 渡す文字列。
-    /// @param[in] progress 進行度。
-    /// @param[in] completed 完了済みか。
-    /// @param[in] nativeSequence ネイティブのシーケンスから呼ぶか。
-    FBZZ_ENGINE_API bool InvokeOwned(ManagedScriptAdapter& adapter, ManagedCallback callback, uint64_t token,
-                     std::string_view payload, float progress, bool completed, bool nativeSequence = false);
+    /// @param[in] invocation 呼ぶコールバック・所有トークン・渡す文字列・進行度・完了済みか・ネイティブのシーケンスからか。
+    FBZZ_ENGINE_API bool InvokeOwned(ManagedScriptAdapter& adapter, const ManagedOwnedInvocation& invocation);
     /// @brief 所有コールバックの予約を取り消す。
     /// @param[in,out] adapter 対象の Adapter。
     /// @note native scheduler と Host delegate の両方を解除する。user callback を呼ばない。
@@ -245,6 +249,31 @@ private:
     /// @param[out] types 見つかったスクリプト型名。
     /// @param[in] internalMode 内部用モードか。
     FBZZ_ENGINE_API bool LoadCandidate(const std::filesystem::path& path, uint64_t& generation, std::vector<std::string>& types, bool internalMode);
+    /// @brief 候補の型を 1 つ問い合わせて、候補の表へ登録する。失敗時は世代を退役させる。
+    /// @param[in] generation 候補の世代 ID。
+    /// @param[in] index 問い合わせる型の番号。
+    /// @param[in,out] declaredTypes 宣言された型の総数。index 0 で決まり、以降の応答で一致を確かめる。
+    /// @param[in,out] types 見つかったスクリプト型名の追加先。
+    /// @param[out] finished 最後の型まで問い合わせ終えたら true。
+    bool LoadCandidateType(uint64_t generation, uint32_t index, uint32_t& declaredTypes, std::vector<std::string>& types, bool& finished);
+    /// @brief 候補の型のギズモ・ライフサイクル情報、ソース名・ソース・スキーマ・要件を取得して候補へ保存する。失敗時は世代を退役させる。
+    /// @param[in] generation 候補の世代 ID。
+    /// @param[in] index 型の番号。
+    /// @param[in] type 型のキー。
+    /// @param[in] declaredTypes 宣言された型の総数。
+    /// @param[in] typeReply 型の問い合わせ (flags=0) の応答。
+    bool LoadCandidateTypeDetails(uint64_t generation, uint32_t index, const std::string& type, uint32_t declaredTypes,
+        const ManagedBridgeReply& typeReply);
+    /// @brief 候補の型の付加情報 1 件を問い合わせる。
+    /// @param[in] generation 候補の世代 ID。
+    /// @param[in] index 型の番号。
+    /// @param[in] flags 付加情報の種類 (1 ソース名・2 ソース・3 スキーマ・4 要件)。
+    /// @param[in] declaredTypes 宣言された型の総数。応答の件数と一致が必要。
+    /// @param[out] text 取得した文字列。
+    /// @param[out] reply Host の応答。
+    /// @return 取得でき、件数が一致したら true。
+    bool QueryCandidateTypeField(uint64_t generation, uint32_t index, uint32_t flags, uint32_t declaredTypes,
+        std::string& text, ManagedBridgeReply& reply);
     /// @brief 候補の世代を適用中の世代として公開する。
     /// @param[in] generation 公開する世代 ID。
     /// @param[in] types 公開するスクリプト型名。
@@ -252,6 +281,11 @@ private:
     /// @brief 世代を退役させる。
     /// @param[in] generation 退役させる世代 ID。
     FBZZ_ENGINE_API void Retire(uint64_t generation);
+    /// @brief 更新系のコールバックを、Host の検証を通さずに省いてよいか判定する。
+    /// @param[in,out] adapter 対象の Adapter。
+    /// @param[in] callback 呼ぶコールバック。
+    /// @return Host が当該の更新コールバックを持たないと確定していて、所有者の接続も変わっていなければ true。
+    bool CanSkipUpdateCallback(ManagedScriptAdapter& adapter, ManagedCallback callback);
     /// @brief 文字列の payload を付けてコールバックを呼ぶ。
     /// @param[in,out] adapter 対象の Adapter。
     /// @param[in] callback 呼ぶコールバック。
