@@ -41,7 +41,7 @@ uint32_t DX12StructuredBuffer::GetBindlessIndex() const
     if (m_bindlessIndex != INVALID_BINDLESS_INDEX) {
         return m_bindlessIndex;
     }
-    if (!m_context || m_srvCpuIndex == INVALID_BINDLESS_INDEX || !m_context->SupportsBindless()) {
+    if (!m_context || m_srvCpuIndex == INVALID_BINDLESS_INDEX || !m_context->GetFeatures().SupportsBindless()) {
         return INVALID_BINDLESS_INDEX;
     }
 
@@ -138,7 +138,7 @@ uint32_t DX12StructuredBuffer::GetBindlessUavIndex() const
     }
     // 読み取り専用で作られたバッファは UAV ディスクリプタを持たない。ここで弾かないと
     // GetUav() が SRV 枠を指し、「書けるつもりの SRV」を配ってしまう。
-    if (!m_context || !m_readWrite || m_uavCpuIndex == INVALID_BINDLESS_INDEX || !m_context->SupportsBindless()) {
+    if (!m_context || !m_readWrite || m_uavCpuIndex == INVALID_BINDLESS_INDEX || !m_context->GetFeatures().SupportsBindless()) {
         return INVALID_BINDLESS_INDEX;
     }
 

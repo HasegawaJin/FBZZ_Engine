@@ -30,7 +30,7 @@ bool DX12Renderer::PrepareShaderReload()
     m_pipelines.DiscardPipelines();
     // 記録状態が覚えている「いまセット済みのルートシグネチャ・PSO」を無効にする。
     // 解放した PSO を「まだ設定済み」と思い込んで設定を省略しないようにするため。
-    m_recording.InvalidateRootBindings();
+    m_rootBindings.Invalidate();
     return true;
 }
 

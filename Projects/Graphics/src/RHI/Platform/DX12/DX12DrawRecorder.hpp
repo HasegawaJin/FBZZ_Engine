@@ -13,7 +13,8 @@
 #include "DX12Context.hpp"
 #include "DX12FrameDiagnostics.hpp"
 #include "DX12PipelineResolver.hpp"
-#include "DX12RecordingState.hpp"
+#include "DX12RenderTargetState.hpp"
+#include "DX12RootBindingCache.hpp"
 #include "Commands/DX12StateTracker.hpp"
 #include "Commands/DX12UploadArena.hpp"
 #include "Pipeline/DX12PreparedSkinning.hpp"
@@ -34,10 +35,12 @@ public:
     /// @param[in] uploadArena 定数・添字を置くフレーム別の転送領域。
     /// @param[in] pipelines 描画用 PSO の解決。
     /// @param[in] stateTracker 資源遷移の追跡表。
-    /// @param[in] recording 束縛中の描画先・ルート引数の記憶。
+    /// @param[in] targetState 束縛中の描画先・ビューポートの記憶。
+    /// @param[in] rootBindings ルート引数の重複設定を弾く記憶。
     /// @param[in] diagnostics 記録・準備失敗・束縛の件数の数え先。
     DX12DrawRecorder(DX12Context& context, DX12UploadArena& uploadArena, DX12PipelineResolver& pipelines,
-        DX12StateTracker& stateTracker, DX12RecordingState& recording, DX12FrameDiagnostics& diagnostics);
+        DX12StateTracker& stateTracker, DX12RenderTargetState& targetState, DX12RootBindingCache& rootBindings,
+        DX12FrameDiagnostics& diagnostics);
 
     /// @brief 指定されたリソースの準備を含め、描画命令を実際に記録できたかを返す。
     /// @return 記録できたとき true。検証・準備に失敗したときは GPU の状態を変えずに false。
@@ -116,7 +119,8 @@ private:
     DX12UploadArena& m_uploadArena; ///< 定数・添字を置く転送領域 (DX12Renderer が所有)。
     DX12PipelineResolver& m_pipelines; ///< 描画用 PSO の解決 (DX12Renderer が所有)。
     DX12StateTracker& m_stateTracker; ///< 資源遷移の追跡表 (DX12Renderer が所有)。
-    DX12RecordingState& m_recording; ///< 束縛中の描画先・ルート引数の記憶 (DX12Renderer が所有)。
+    DX12RenderTargetState& m_targetState; ///< 束縛中の描画先・ビューポートの記憶 (DX12Renderer が所有)。
+    DX12RootBindingCache& m_rootBindings; ///< ルート引数の重複設定を弾く記憶 (DX12Renderer が所有)。
     DX12FrameDiagnostics& m_diagnostics; ///< 記録・準備失敗・束縛の件数の数え先 (DX12Renderer が所有)。
     std::unordered_set<const void*> m_strideWarned; ///< 頂点ストライドの不一致を警告済みのシェーダーのアドレス。
     bool m_reportedMissingDrawResource = false; ///< 描画用シェーダーまたは PSO の不足を警告済みか。

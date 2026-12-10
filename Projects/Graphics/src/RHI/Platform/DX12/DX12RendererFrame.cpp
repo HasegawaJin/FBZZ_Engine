@@ -57,7 +57,8 @@ void DX12Renderer::BeginFrame()
     // Context が新しいリストに設定したバックバッファを、描画先の記憶にも反映する。
     // リストの Reset で前フレームの束縛は消えるので、ルート引数の記憶も捨てる。
     m_compute.ResetFrame();
-    m_recording.ResetForFrame(m_context.GetSwapChain().GetWidth(), m_context.GetSwapChain().GetHeight());
+    m_targetState.ResetForFrame(m_context.GetSwapChain().GetWidth(), m_context.GetSwapChain().GetHeight());
+    m_rootBindings.Invalidate();
 
     // 共通の定数も新しい転送スロットに用意する。
     // このフレーム用のアップロード領域の使い始めを宣言する。
@@ -96,7 +97,7 @@ void DX12Renderer::PrepareFrameDefaultBindings()
         invalidBindlessAddress = invalidIndices.gpu;
     }
     // 作った 2 つの GPU アドレスを記録状態へ登録する。以降の描画で未指定の資源の代わりに使われる。
-    m_recording.SetFrameDefaultAddresses(nullConstantAddress, invalidBindlessAddress);
+    m_rootBindings.SetFrameDefaultAddresses(nullConstantAddress, invalidBindlessAddress);
 }
 
 void DX12Renderer::EndFrame()

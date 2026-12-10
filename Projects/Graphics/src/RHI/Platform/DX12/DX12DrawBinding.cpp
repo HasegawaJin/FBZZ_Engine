@@ -122,20 +122,20 @@ void DX12DrawRecorder::BindDrawPipeline(ID3D12GraphicsCommandList& commands, ID3
     // GPU への設定命令は少ないほど軽いので、直前の設定を覚えておいて重複を省く。
     // 共有コマンドリストへ他所 (ImGui / IblBaker) が記録していたら状態キャッシュを捨てる。
     // ImGui など別の担当が同じコマンドリストへ状態を設定していたら、覚えている設定は信用できないので捨てる。
-    m_recording.SyncExternalPipelineGeneration(m_context.GetFrameSync().GetPipelineStateGeneration());
+    m_rootBindings.SyncExternalPipelineGeneration(m_context.GetFrameSync().GetPipelineStateGeneration());
 
     // ルートシグネチャは、シェーダーへ渡す引数 (定数・テクスチャ) の並びを GPU に教える表。
     ID3D12RootSignature* rootSignature = m_pipelines.GetCache().GetRootSignature();
-    const bool signatureChanged = m_recording.NeedsGraphicsRootSignature(rootSignature);
+    const bool signatureChanged = m_rootBindings.NeedsGraphicsRootSignature(rootSignature);
     if (signatureChanged) {
-        m_recording.InvalidateRootBindings();
+        m_rootBindings.Invalidate();
     }
     // 直接索引するルートシグネチャは、先に CBV/SRV/UAV ヒープを束縛する必要がある。
     if (ID3D12DescriptorHeap* srvHeap = m_context.GetDescriptors().GetResourceSrvHeap();
-        m_recording.NeedsDescriptorHeap(srvHeap)) {
+        m_rootBindings.NeedsDescriptorHeap(srvHeap)) {
         ID3D12DescriptorHeap* heaps[] = {srvHeap};
         commands.SetDescriptorHeaps(1, heaps);
-        m_recording.NoteDescriptorHeap(srvHeap);
+        m_rootBindings.NoteDescriptorHeap(srvHeap);
     }
 
     // ルートシグネチャは変化したときだけ設定する。SetGraphicsRootSignature は全ルート引数を
@@ -144,13 +144,13 @@ void DX12DrawRecorder::BindDrawPipeline(ID3D12GraphicsCommandList& commands, ID3
         // 順序に注意: 無効化はルート引数のキャッシュを捨てると同時に直前値も nullptr へ戻すため、
         // 先に無効化してから「今設定した」ことを記録する。
         commands.SetGraphicsRootSignature(rootSignature);
-        m_recording.NoteGraphicsRootSignature(rootSignature);
+        m_rootBindings.NoteGraphicsRootSignature(rootSignature);
     }
-    if (m_recording.NeedsPipelineState(&pipeline)) {
+    if (m_rootBindings.NeedsPipelineState(&pipeline)) {
         // PSO を設定する。OMSetStencilRef は、ステンシルテスト (描画範囲のマスク判定) の基準値を 0 にそろえる。
         commands.SetPipelineState(&pipeline);
         commands.OMSetStencilRef(0);
-        m_recording.NotePipelineState(&pipeline);
+        m_rootBindings.NotePipelineState(&pipeline);
     }
 }
 
@@ -229,8 +229,8 @@ bool DX12DrawRecorder::BindDrawBindingIndices(ID3D12GraphicsCommandList& command
 {
     // 添字の束を GPU が読める定数バッファとして設定する。
     // 全部無効なら、あらかじめ作ってある共通の「全無効」バッファを使い回して、メモリ確保を省く。
-    if (m_recording.GetInvalidBindlessAddress() != 0 && indices.IsEmpty()) {
-        commands.SetGraphicsRootConstantBufferView(kBindlessIndicesRootParam, m_recording.GetInvalidBindlessAddress());
+    if (m_rootBindings.GetInvalidBindlessAddress() != 0 && indices.IsEmpty()) {
+        commands.SetGraphicsRootConstantBufferView(kBindlessIndicesRootParam, m_rootBindings.GetInvalidBindlessAddress());
         if (m_diagnostics.bindingDiagnostics) {
             ++m_diagnostics.emptyBindingReuses;
         }
@@ -378,7 +378,7 @@ bool DX12DrawRecorder::BindDrawConstants(ID3D12GraphicsCommandList& commands, co
     // 毎 Draw 全スロット設定すると最大 28 回のルート設定が出るため、直前の GPU VA を
     // スロットごとに記憶し変化分だけ設定する。
     for (uint32_t slot = 0; slot < call.constantBuffers.size(); ++slot) {
-        const auto address = dx12_renderer_detail::ResolveConstantAddress(m_recording, call.constantBuffers[slot], resources);
+        const auto address = dx12_renderer_detail::ResolveConstantAddress(m_rootBindings, call.constantBuffers[slot], resources);
         if (address == 0) {
             if (m_diagnostics.bindingDiagnostics && m_diagnostics.rejectedDrawPreparations == 0) {
                 const auto handle = call.constantBuffers[slot];
@@ -388,14 +388,14 @@ bool DX12DrawRecorder::BindDrawConstants(ID3D12GraphicsCommandList& commands, co
             }
             return false;
         }
-        if (!m_recording.NeedsRootCbv(slot, address)) {
+        if (!m_rootBindings.NeedsRootCbv(slot, address)) {
             continue;
         }
         commands.SetGraphicsRootConstantBufferView(slot, address);
-        m_recording.NoteRootCbv(slot, address);
+        m_rootBindings.NoteRootCbv(slot, address);
     }
     // 全スロットの設定が済んだことを記録する。
-    m_recording.NoteRootCbvsComplete();
+    m_rootBindings.NoteRootCbvsComplete();
     return true;
 }
 

@@ -113,6 +113,7 @@ fbzz_add_test_suite(CoreAuto
         Core/Auto/Util/FileSystemTests.cpp
         Core/Auto/Util/TempDirTests.cpp
         Core/Auto/Util/EnumTableTests.cpp
+        Core/Auto/Util/AggregateMemberCountTests.cpp
         Core/Auto/Util/FunctionRefTests.cpp
         Core/Auto/CrashHandler/CrashHandlerTests.cpp
         Core/Auto/CrashHandler/CrashHandlerInstallTests.cpp
@@ -317,6 +318,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Input/GamepadContextTests.cpp
         Engine/Auto/Scene/UI/UIInputPolicyTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderPipelineAssetTests.cpp
+        Engine/Auto/Rendering/Pipeline/RenderSettingsFormatGoldenTests.cpp
         Engine/Auto/Scene/Systems/Physics/JointComponentTests.cpp
         Engine/Auto/Asset/VFX/ParticleCodecTests.cpp
         Engine/Auto/Asset/VFX/ParticleCurveTests.cpp
@@ -717,6 +719,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Pipeline/DX12PipelineResolverTests.cpp
         Graphics/Auto/Pipeline/PipelineTableTests.cpp
         Graphics/Auto/Pipeline/RenderViewInputsNarrowingTests.cpp
+        Graphics/Auto/Pipeline/SettingFieldTests.cpp
         Graphics/Auto/Pipeline/ResolvedRenderPlanTests.cpp
         Graphics/Auto/RayTracing/RayEnvironmentTests.cpp
         Graphics/Auto/RayTracing/RayExtensionDemandsTests.cpp
@@ -732,7 +735,8 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Resources/BufferStoreTests.cpp
         Graphics/Auto/Resources/DeferredDirtySetTests.cpp
         Graphics/Auto/Resources/DX12BindlessSlotAllocatorTests.cpp
-        Graphics/Auto/Resources/DX12RecordingStateTests.cpp
+        Graphics/Auto/Resources/DX12RenderTargetStateTests.cpp
+        Graphics/Auto/Resources/DX12RootBindingCacheTests.cpp
         Graphics/Auto/Resources/FeatureOwnerResourcesTests.cpp
         Graphics/Auto/Resources/ResourceEpochTests.cpp
         Graphics/Auto/Resources/ResourceLifetimeTests.cpp

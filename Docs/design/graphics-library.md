@@ -29,7 +29,7 @@ Engine 側のシーン構造と、Graphics 側の描画方式を別々に変更�
 | `Geometry/ForwardPasses.cpp` / `DeferredPasses.cpp` | 両方がコンポーネントを直接走査し、透明キューのソート・提出にも重複がある |
 | `GeometryRoute.hpp` | 材質ごとの経路を一意に決める純粋関数が既にある。MaterialSlot から事実を集める overload は Engine 側に残す |
 | `RHI/Resources/ResourceManager` | GPU 所有とファイルパスのキャッシュ・ロード、`Time`、全体の `Active()` が結び付いている |
-| `RHI/Platform/DX12/Pipeline/DX12Shader.cpp` | DXC 処理に Engine のアセットルート探索が混ざっている |
+| `RHI/Platform/DX12/Pipeline/DX12ShaderCompiler.cpp` | DXC 処理に Engine のアセットルート探索が混ざっている |
 | `Engine/CMakeLists.txt` | `FBZZCore` / `FBZZRHI` / バックエンドは OBJECT だが、共通関数が Physics・Fluid・ImGui 等を一律に渡すため、独立性を保証していない |
 
 既存の [pipeline-boundary.md](pipeline-boundary.md) は材質の振り分けを、[render-graph.md](render-graph.md) は依存解決と実行の契約を定める。本書はその上にライブラリ境界・構成の境界を置く。両方の仕組みを置き換えない。
@@ -360,14 +360,16 @@ PSO (`ID3D12PipelineState`) のコンパイルは数十 ms かかり得る。決
 | `DX12UploadQueue` | 転送キュー、バッファ・テクスチャの転送、アップロード状態の回収 | `DX12UploadQueue.hpp/.cpp` |
 | `DX12GpuProfiler` | GPU タイムスタンプ、読み戻し、PIX のフレーム・ビュー・パスの枠 | `DX12GpuProfiler.hpp/.cpp` |
 | `DX12PipelineResolver` | PSO の要求・作成・検索。要求と描画が同じ鍵を作る静的関数を持つ | `DX12PipelineResolver.hpp/.cpp` |
-| `DX12RecordingState` | 束縛中の描画先、ビューポート、ルート CBV / ルートシグネチャ / PSO / ヒープの冗長設定の記憶 | `DX12RecordingState.hpp/.cpp` |
+| `DX12RenderTargetState` | 束縛中の描画先 (RT・色面・キューブ面)、ビューポート、シザー | `DX12RenderTargetState.hpp/.cpp` |
+| `DX12RootBindingCache` | ルート CBV / ルートシグネチャ / PSO / ヒープの冗長設定の記憶、フレーム共通の既定の束縛アドレス | `DX12RootBindingCache.hpp` |
+| `DX12DeviceHost` / `DX12DeviceFeatures` | DXGI ファクトリー・デバイスの作成と GPU 検証の設定 / デバイスの機能判定 (SM・DXR・Mesh Shader・bindless) | `DX12DeviceHost.hpp/.cpp`、`DX12DeviceFeatures.hpp/.cpp` |
 
 `DX12Renderer` に残るのは Draw / Compute の記録と、資源・描画先の遷移の調整である (`DX12Renderer*.cpp`)。
 
 - **初期化順**: デバイス → `DX12FrameSync` → `DX12SwapChain` → `DX12DescriptorHeaps` → `DX12UploadQueue` → コマンドシグネチャ。`DX12Renderer::Init` は `DX12Context` の後に `DX12PipelineResolver` と `DX12GpuProfiler` を初期化する。
 - **解放順**: `DX12Renderer::Shutdown` は `DX12GpuProfiler` → `DX12PipelineResolver` → 状態追跡 → アップロードアリーナ → `DX12Context` の順で、`DX12Context::Shutdown` は GPU を待ち切って (フェンスをフラッシュして) から、遅延解放の列 → アップロード → 記述子 → スワップチェーン → フレーム同期の順に解放する。GPU が参照し得る資源を、フェンス完了前に捨てない規則は分割前と同じ。
 - **フェンス値の規則**: 資源・bindless 枠の解放は `DX12FrameSync::GetRetirementFenceValue` (フレームが開いていれば次のフェンス値、閉じていれば 1 つ前) を共有する。`DX12Context::RetireCompletedWork` が完了値を各部品へ配る。
-- **GPU なしで検証できる部分**: `DX12BindlessSlotAllocator` (`DX12BindlessSlotAllocatorTests`)、`DX12RecordingState` の値の規則 (`DX12RecordingStateTests`)、`DX12PipelineResolver` の鍵の決定 (`DX12PipelineResolverTests`)。キュー・フェンス・スワップチェーン・転送はデバイスが要るため `GraphicsStandalone` の範囲である。
+- **GPU なしで検証できる部分**: `DX12BindlessSlotAllocator` (`DX12BindlessSlotAllocatorTests`)、`DX12RenderTargetState` / `DX12RootBindingCache` の値の規則 (`DX12RenderTargetStateTests`、`DX12RootBindingCacheTests`)、`DX12PipelineResolver` の鍵の決定 (`DX12PipelineResolverTests`)。キュー・フェンス・スワップチェーン・転送はデバイスが要るため `GraphicsStandalone` の範囲である。
 
 ### 6.2 RenderViewInputs の解体
 
@@ -385,7 +387,7 @@ GPU 定数レイアウト、機能別資源、View 状態、入力データを�
 - 書き手は Setup で `WriteBlackboard(key)`、読み手は `ReadBlackboard(key)` (書き手が居なければ Plan が失敗する) か `ReadBlackboardIfWritten(key)` (書き手が居れば後ろに並べるだけで、居なくても Plan は通る) を申告する。内部では `bb:<キー名>` という名前の資源として既存の依存解析に載るため、順序の入れ替えと検査は資源と同じ仕組みで働く。ブラックボード名は寿命解析と MinimizeLifetimes の対象外。
 - Execute では `resources.Blackboard(key)` (または `ctx.Res().Blackboard(key)`) で読み書きする。申告していないキーは `WarnIfUndeclared` と同じ扱いで警告する。
 - ブラックボードは `RenderPipeline::BeginBuild()` でフレームごとに空になり、実行後も `RenderPipeline::Blackboard()` で読める。グラフの外 (プローブ捕捉・単体テストの直接呼び出し) では `RenderViewInputs::outsideGraphBlackboard` が使われる。
-- 計画時に決まる値 (`ssrPassPlanned`・`rayReflectionPlanned`・`waterMediumPlanned` など) はこれまでどおり ctx に置き、ビュー構築の段でだけ書く。Execute の結果は別名のキーに分ける (例: 計画 `rayReflectionPlanned` と結果 `RAY_REFLECTION_DISPATCHED`)。水の媒質・界面は、計画値と失敗キー (`WATER_MEDIUM_INVALIDATED` など) を `IsWaterMediumActive(ctx)` / `IsWaterInterfaceActive(ctx)` で合成して読む。
+- 計画時に決まる値 (`ssrPassPlanned`・`externalReflectionPlanned`・`waterMediumPlanned` など) はこれまでどおり ctx に置き、ビュー構築の段でだけ書く。Execute の結果は別名のキーに分ける (例: 計画 `externalReflectionPlanned` と結果 `RAY_REFLECTION_DISPATCHED`)。水の媒質・界面は、計画値と失敗キー (`WATER_MEDIUM_INVALIDATED` など) を `IsWaterMediumActive(ctx)` / `IsWaterInterfaceActive(ctx)` で合成して読む。
 - 遮蔽の作業領域 (`OCCLUSION_MESH_ARGUMENTS`・`OCCLUDER_ITEMS`・`OCCLUSION_COUNTED`) は、ビュー × フレーム単位の寿命なので `ResourceManager` 単位の持ち主ではなくブラックボードに置く。使うパスは `DeclareOcclusionWorkspaceUse(builder)` で申告する。
 
 ### 6.2.2 拡張点 (IRenderExtension)
@@ -643,7 +645,7 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 
 - 移動: Engine の `Rendering/Passes/Geometry/` にあったスキニング準備 (`SceneSkinningComputePass.cpp`、`SkinningComputeCache`、`SkinningOutputDemand`、`SkinningPreparedOutput`、`SkinningSignatureScratch`、`BoneBakeSkinning`) を `Rendering/Extraction/Skinning/` へ移した。Graphics へ入力を作る処理なので、置き場所は Extraction とする。`SceneSkinningComputePass.cpp` は入口の役割に合わせて `SkinningRequestPreparation.cpp` へ改名した。
 - 分割: 約 1300 行の 1 ファイルを、候補の収集 (`SkinningRendererCollection.cpp`)、内容シグネチャの比較 (`SkinningSignature.cpp`)、準備済みチケットと所有バッチ (`SkinningTicketSubmission.cpp`)、要求と出力バッファの構築 (`SkinningRequestBuilding.cpp`)、入口 (`SkinningRequestPreparation.cpp`) に分けた。共有する型と宣言は `SkinningPreparationInternal.hpp` に置き、`skinning_preparation_detail` 名前空間でこの翻訳単位群の外へ公開しない。
-- 入力: 準備は `SkinningPreparationInputs` (Scene・IRenderer・ResourceManager・パス資源・出力ベクター・計測先) を受け取る。公開入口 `ExecuteSkinningComputePass(RenderViewInputs&)` は署名も動作も変えず、文脈から入力を組んで呼ぶ。需要観測や Graphics の実行入口など、引数に `RenderViewInputs` を要求する既存 API の呼び出しだけは、`SkinningPreparationInputs::legacyContext` を通して文脈全体を渡す。
+- 入力: 準備は `SkinningPreparationInputs` (Scene・IRenderer・ResourceManager・パス資源・出力ベクター・計測先) を受け取る。公開入口 `ExecuteSkinningComputePass(RenderViewInputs&, RenderPassOutputs&, IRenderer&)` は、文脈から `SkinningPreparationInputs` を組んで呼ぶ (受領票などの結果は `RenderPassOutputs` へ書く)。需要観測や Graphics の実行入口など、引数に `RenderViewInputs` を要求する既存 API の呼び出しだけは、`SkinningPreparationInputs::legacyContext` を通して文脈全体を渡す。
 - 境界: スキニング要求の準備は Engine の Extraction が持ち、明示した入力だけを読む。要求の GPU 記録と実行は Graphics の `ExecuteSkinningRequests` と `SkinningComputePass` が担う。
 
 ## 9. 検証と受け入れ基準

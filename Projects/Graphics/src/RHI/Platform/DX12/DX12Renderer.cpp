@@ -105,7 +105,7 @@ bool DX12Renderer::Init(HWND hwnd, uint32_t width, uint32_t height)
     }
     // PSO (描画設定の塊) の作成・キャッシュ係を初期化する。
     // bindless を使えるかで、使うルートシグネチャ (シェーダーへ渡す引数の並びの表) が変わるので、その可否を渡す。
-    if (!m_pipelines.Initialize(m_context.GetDevice(), m_context.SupportsBindless())) {
+    if (!m_pipelines.Initialize(m_context.GetDevice(), m_context.GetFeatures().SupportsBindless())) {
         FBZZ_LOG_ERROR("DX12Renderer::Init: PsoCache/RootSignature initialization failed");
         m_uploadArena.Shutdown();
         m_context.Shutdown();

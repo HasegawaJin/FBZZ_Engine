@@ -21,7 +21,11 @@ struct RendererRegistry {
     std::array<RendererRegistryEntry, 16> entries{}; ///< 登録は最大 16 件。
 };
 
-// 登録簿の唯一のインスタンスを返す。初めて呼ばれたときに作られる (関数内 static)。
+/// 登録簿の唯一のインスタンスを返す。初めて呼ばれたときに作られる (関数内 static)。
+/// 関数内 static の初期化は C++11 以降スレッド安全で、複製を持たない (全スレッドが同じ 1 つを見る) ので、thread_local の複製が古いまま残る問題は起きない。
+/// 全エントリーの読み書きは mutex の下で行う (Find は鍵の下で owner を読み、鍵を手放してから返す)。
+/// 初回の呼び出しは ThreadedRenderer のコンストラクター内の Register なので、登録簿は ThreadedRenderer より後に破棄される (Unregister が破棄後の登録簿を触らない)。
+/// Find が返した owner は、呼び出し側が ThreadedRenderer の破棄と同じ生産側スレッドで使う前提。別スレッドが使う入口は鍵を保持する TryFind を使う。
 RendererRegistry& Registry()
 {
     static RendererRegistry registry;

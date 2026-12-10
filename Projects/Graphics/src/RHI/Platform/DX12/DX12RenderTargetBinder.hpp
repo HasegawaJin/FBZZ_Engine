@@ -11,7 +11,7 @@
 #include <d3d12.h>
 #include <span>
 #include "DX12Context.hpp"
-#include "DX12RecordingState.hpp"
+#include "DX12RenderTargetState.hpp"
 #include "Commands/DX12StateTracker.hpp"
 
 namespace fbzz::renderer {
@@ -20,15 +20,15 @@ class DX12RenderTarget;
 class ResourceManager;
 
 /// @brief 描画先 (バックバッファ・RT・キューブ面・複数の色面) をコマンドリストへ束縛し、クリアとビューポートを記録する。DX12Renderer の部品の 1 つ。
-/// @note 状態は DX12RecordingState (束縛中の描画先の記憶) と DX12StateTracker (資源遷移) が持ち、ここはそれを使ってリストへ積む。
+/// @note 状態は DX12RenderTargetState (束縛中の描画先の記憶) と DX12StateTracker (資源遷移) が持ち、ここはそれを使ってリストへ積む。
 /// @note 描画スレッド専用。参照で受け取る部品は DX12Renderer が所有し、この部品より長く生きる。
 class DX12RenderTargetBinder final {
 public:
     /// @param[in] context デバイス・フレーム同期・コマンドリストの所有元。
     /// @param[in] stateTracker 資源遷移を溜めて発行する追跡表。
-    /// @param[in] recording 束縛中の描画先・ビューポート・ルート引数の記憶。
-    DX12RenderTargetBinder(DX12Context& context, DX12StateTracker& stateTracker, DX12RecordingState& recording)
-        : m_context(context), m_stateTracker(stateTracker), m_recording(recording) {}
+    /// @param[in] targetState 束縛中の描画先・ビューポートの記憶。
+    DX12RenderTargetBinder(DX12Context& context, DX12StateTracker& stateTracker, DX12RenderTargetState& targetState)
+        : m_context(context), m_stateTracker(stateTracker), m_targetState(targetState) {}
 
     /// @brief 束縛中の描画先の色を 1 色で塗りつぶし、深度を遠端へ戻す。
     /// @param[in] color 塗りつぶす色。
@@ -76,7 +76,7 @@ private:
 
     DX12Context& m_context; ///< デバイス・フレーム同期・コマンドリストの所有元 (DX12Renderer が所有)。
     DX12StateTracker& m_stateTracker; ///< 資源遷移の追跡表 (DX12Renderer が所有)。
-    DX12RecordingState& m_recording; ///< 束縛中の描画先・ビューポートの記憶 (DX12Renderer が所有)。
+    DX12RenderTargetState& m_targetState; ///< 束縛中の描画先・ビューポートの記憶 (DX12Renderer が所有)。
 };
 
 } // namespace fbzz::renderer

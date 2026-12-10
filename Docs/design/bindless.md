@@ -58,7 +58,7 @@ DX12Renderer::Submit
 | Shader Model 6.6 以上 | `D3D12_FEATURE_SHADER_MODEL` |
 | Resource Binding Tier 3 | `D3D12_FEATURE_D3D12_OPTIONS.ResourceBindingTier` |
 
-`DX12Context::SupportsBindless()` が両方を見て、**満たさなければ起動を拒否する**。
+`DX12DeviceFeatures::SupportsBindless()` が両方を見て、**満たさなければ起動を拒否する**。
 SM 6.8 の要求と同じ扱い。
 
 ### なぜ実行時フォールバックを持たないか

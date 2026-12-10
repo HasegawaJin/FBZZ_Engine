@@ -47,7 +47,7 @@ public:
 
     /// @brief ルートシグネチャと PSO キャッシュを初期化する。
     /// @param[in] bindlessEnabled シェーダーから ResourceDescriptorHeap を引けるか
-    /// @note        (DX12Context::SupportsBindless)。true のときだけルートシグネチャへ
+    /// @note        (DX12DeviceFeatures::SupportsBindless)。true のときだけルートシグネチャへ
     /// @note        CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED を立てる。非対応機で立てると生成が失敗する。
     /// @see  Docs/design/bindless.md
     FBZZ_GRAPHICS_API bool Initialize(ID3D12Device* device, bool bindlessEnabled);

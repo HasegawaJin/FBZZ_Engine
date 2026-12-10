@@ -36,7 +36,7 @@ DX12 のキューは 2 本ある (`DX12FrameSync.hpp` の `GetCommandQueue` / `G
 `ID3D12GraphicsCommandList::Reset` はパイプライン状態を全部落とす。**描画先・ビューポート・シザー・
 ルートシグネチャ・PSO・ディスクリプタヒープが既定へ戻る**。`DX12Renderer` は「直前に何を束縛したか」を
 覚えて冗長な設定を省いているので、割った直後にその記憶を捨てないと、束縛していない状態を「設定済み」と
-誤認して描画が壊れる。`BeginFrame` が既に同じ後始末 (`DX12RecordingState::InvalidateRootBindings`) を持っているので、
+誤認して描画が壊れる。`BeginFrame` が既に同じ後始末 (`DX12RootBindingCache::Invalidate`) を持っているので、
 割った後も同じ経路を通す。
 
 ## 3. キューをまたぐリソースの状態

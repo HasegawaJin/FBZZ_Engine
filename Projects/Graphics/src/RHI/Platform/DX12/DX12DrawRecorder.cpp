@@ -46,9 +46,10 @@ constexpr uint32_t PIX_CUBE_CAPTURE_COLOR = 0xff65b891u;
 } // namespace
 
 DX12DrawRecorder::DX12DrawRecorder(DX12Context& context, DX12UploadArena& uploadArena, DX12PipelineResolver& pipelines,
-    DX12StateTracker& stateTracker, DX12RecordingState& recording, DX12FrameDiagnostics& diagnostics)
+    DX12StateTracker& stateTracker, DX12RenderTargetState& targetState, DX12RootBindingCache& rootBindings,
+    DX12FrameDiagnostics& diagnostics)
     : m_context(context), m_uploadArena(uploadArena), m_pipelines(pipelines), m_stateTracker(stateTracker),
-      m_recording(recording), m_diagnostics(diagnostics)
+      m_targetState(targetState), m_rootBindings(rootBindings), m_diagnostics(diagnostics)
 {
 }
 
@@ -99,19 +100,19 @@ bool DX12DrawRecorder::TrySubmit(const DrawCall& call, ResourceManager& resource
         }
     }
     // 描画先がリサイズなどで解放済みになっていないか確認する。解放済みへ描くと GPU エラーになるため。
-    if (m_recording.IsRenderTargetLost(&resources)) {
-        m_recording.ReportLostRenderTarget("Submit");
+    if (m_targetState.IsRenderTargetLost(&resources)) {
+        m_targetState.ReportLostRenderTarget("Submit");
         return RejectDraw("render target lost", call, resources);
     }
     // 現在の描画先を取り出す。PSO は描画先の色フォーマットなどに合わせて作るので、PSO の選択に使う。
-    const auto* currentTarget = m_recording.ResolveRenderTarget(&resources);
+    const auto* currentTarget = m_targetState.ResolveRenderTarget(&resources);
     if (!ValidateDrawColorReads(call, resources)) {
         return RejectDraw("color attachment read", call, resources);
     }
 
     // 描画先の形式に合う PSO と、要求されたコマンドを記録できるリストを選ぶ。
     // 描画先の形式に合う PSO を取得する (事前に作ってあれば再利用し、無ければ作る)。
-    auto* pipeline = m_pipelines.ResolveDraw(call, *shader, *state, currentTarget, m_recording.GetColorAttachmentCount());
+    auto* pipeline = m_pipelines.ResolveDraw(call, *shader, *state, currentTarget, m_targetState.GetColorAttachmentCount());
     if (!pipeline) {
         return RejectDraw("pipeline state object", call, resources);
     }
@@ -130,12 +131,12 @@ bool DX12DrawRecorder::TrySubmit(const DrawCall& call, ResourceManager& resource
 
     // メインビュー外の Probe・Sky キャプチャも、PIX から面とシェーダーを追えるようにする。
     // PIX のキャプチャで、どの面・どのシェーダーの描画か分かるイベント名を作る。
-    const auto boundTarget = m_recording.GetRenderTargetHandle();
-    const std::string cubeEventName = m_recording.HasCubeFace()
+    const auto boundTarget = m_targetState.GetRenderTargetHandle();
+    const std::string cubeEventName = m_targetState.HasCubeFace()
         ? "CubeCapture target=" + std::to_string(boundTarget.id)
             + ":" + std::to_string(boundTarget.gen)
-            + " face=" + std::to_string(m_recording.GetCubeFace())
-            + " mip=" + std::to_string(m_recording.GetCubeMip()) + " shader=" + shader->GetPath()
+            + " face=" + std::to_string(m_targetState.GetCubeFace())
+            + " mip=" + std::to_string(m_targetState.GetCubeMip()) + " shader=" + shader->GetPath()
         : std::string{};
     DX12ScopedPixEvent cubeEvent(m_context.GetFrameSync(), cubeEventName.empty() ? nullptr : commands,
                                  cubeEventName, PIX_CUBE_CAPTURE_COLOR);
@@ -166,7 +167,7 @@ bool DX12DrawRecorder::RejectDraw(const char* stage, const DrawCall& call, Resou
     if (m_dropWarnings.insert(key).second) {
         const auto* shader = static_cast<const DX12Shader*>(resources.Get(call.shader));
         const std::string shaderPath = shader ? shader->GetPath() : std::string("<no shader>");
-        const auto target = m_recording.GetRenderTargetHandle();
+        const auto target = m_targetState.GetRenderTargetHandle();
         FBZZ_LOG_WARN("DX12Renderer: draw dropped at %s (shader=%s target=%u:%u)",
                       stage, shaderPath.c_str(), target.id, target.gen);
     }

@@ -247,7 +247,7 @@ bool DX12AccelerationStructure::Init(DX12Context& context, DX12StateTracker& tra
     const AccelerationStructureDesc& desc, ResourceManager& resources)
 {
     // インライン光線追跡 (シェーダーの中から直接光線を飛ばす DXR 1.1 の機能) とバインドレスが使えない GPU では作れない。
-    if (!context.GetDevice() || !context.SupportsInlineRaytracing() || !context.SupportsBindless()) {
+    if (!context.GetDevice() || !context.GetFeatures().SupportsInlineRaytracing() || !context.GetFeatures().SupportsBindless()) {
         return false;
     }
     m_context = &context;

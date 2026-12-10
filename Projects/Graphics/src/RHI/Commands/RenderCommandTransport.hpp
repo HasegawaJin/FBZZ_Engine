@@ -6,6 +6,7 @@
 #include "CommandStoragePool.hpp"
 #include <Graphics/Api.hpp>
 #include <Graphics/RHI/Commands/RenderThread.hpp>
+#include <Core/Util/FunctionRef.hpp>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -62,9 +63,9 @@ public:
     }
 
     /// @brief 同期の実体。結果を返さない処理を描画スレッドで実行して完了を待つ。通常は Sync を使う。
-    /// @param[in] operation 描画スレッドで実行する処理。
+    /// @param[in] operation 描画スレッドで実行する処理。完了を待つ間だけ借りるので、呼び出しの間は生きていること (std::function への変換と確保をしない)。
     /// @param[in] caller 診断用の呼び出し元。
-    FBZZ_GRAPHICS_API void RunSynchronously(const std::function<void()>& operation, std::source_location caller);
+    FBZZ_GRAPHICS_API void RunSynchronously(util::FunctionRef<void()> operation, std::source_location caller);
 
     /// @brief command を描画スレッド用のコマンド列へ積む。CPU フレームが閉じていれば同期へ切り替える。描画スレッド上ならその場で実行する。
     /// @param[in] command 描画スレッドで実行する処理。
@@ -138,7 +139,7 @@ private:
     /// @brief Record の実体。置いた命令をコマンド列へ積む。CPU フレームが閉じていれば同期で実行する。
     FBZZ_GRAPHICS_API void RecordCommand(RenderCommand command, bool cpuShadowTransfer,
         OpaqueQueueOrigin opaqueOrigin, VertexBufferAccess bufferAccess);
-    void ExecuteAndWait(std::function<void()> operation);
+    void ExecuteAndWait(util::FunctionRef<void()> operation);
     bool SubmitCommands();
     void WaitForSubmissionSlot();
     void Flush();

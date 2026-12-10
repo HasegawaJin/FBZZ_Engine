@@ -1,8 +1,8 @@
-/// @file    DX12RecordingState.cpp
+/// @file    DX12RenderTargetState.cpp
 /// @brief   束縛中の描画先をハンドルから引き直し、解放済みの描画先を検出する。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
-#include "DX12RecordingState.hpp"
+#include "DX12RenderTargetState.hpp"
 
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/RHI/Resources/ResourceLifetime.hpp>
@@ -11,7 +11,7 @@
 
 namespace fbzz::renderer {
 
-DX12RenderTarget* DX12RecordingState::ResolveRenderTarget(ResourceManager* resources) const
+DX12RenderTarget* DX12RenderTargetState::ResolveRenderTarget(ResourceManager* resources) const
 {
     // いま描画先として束縛しているレンダーターゲット (描画結果を書き込むテクスチャ) を、保存してあるハンドルから実体へ引き直す。
     // ポインターを直接持たず「ハンドル + 所有者の ID」で持つのは、描画先が途中で解放されても
@@ -30,7 +30,7 @@ DX12RenderTarget* DX12RecordingState::ResolveRenderTarget(ResourceManager* resou
     return base ? static_cast<DX12RenderTarget*>(base) : nullptr;
 }
 
-DX12RenderTarget* DX12RecordingState::ResolveColorAttachment(uint32_t index, ResourceManager* resources) const
+DX12RenderTarget* DX12RenderTargetState::ResolveColorAttachment(uint32_t index, ResourceManager* resources) const
 {
     // 複数のカラー出力 (MRT) のうち index 番目の描画先を実体へ引き直す。
     // 範囲外・解放済み・キューブマップ・色の番号が範囲外のものは nullptr (使えない) として扱う。
@@ -52,7 +52,7 @@ DX12RenderTarget* DX12RecordingState::ResolveColorAttachment(uint32_t index, Res
     return target && !target->IsCubemap() && attachment.colorIndex < target->GetColorCount() ? target : nullptr;
 }
 
-bool DX12RecordingState::IsRenderTargetLost(ResourceManager* resources) const
+bool DX12RenderTargetState::IsRenderTargetLost(ResourceManager* resources) const
 {
     // 束縛中の描画先が 1 つでも解放済みになっていないかを調べる。
     // 解放済みの描画先へ描くと GPU エラーになるので、描画を始める前に確認するために使う。
@@ -66,7 +66,7 @@ bool DX12RecordingState::IsRenderTargetLost(ResourceManager* resources) const
     return m_renderTargetHandle.IsValid() && ResolveRenderTarget(resources) == nullptr;
 }
 
-void DX12RecordingState::ReportLostRenderTarget(const char* where)
+void DX12RenderTargetState::ReportLostRenderTarget(const char* where)
 {
     // 描画先が解放済みだったことをログに出す。毎フレーム同じ警告が出続けないよう、1 回だけ報告する。
     if (m_reportedLostRenderTarget) {

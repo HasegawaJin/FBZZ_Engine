@@ -8,6 +8,8 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <cassert>
 #include <functional>
+#include <mutex>
+#include <unordered_map>
 #include <utility>
 
 namespace fbzz::renderer {
@@ -28,6 +30,19 @@ bool HasUserCallbacks(const ImDrawData& data)
         }
     }
     return false;
+}
+
+/// @brief ImGui コンテキストから持ち主の描画器を引く表。mutex が owners を守る。
+struct PlatformOwnerRegistry {
+    std::mutex mutex; ///< owners を守る。
+    std::unordered_map<ImGuiContext*, ThreadedImGuiRenderer*> owners; ///< 生産側 (UI) のコンテキストと持ち主の組。
+};
+
+/// 表の唯一のインスタンスを返す。初めて呼ばれたときに作られる (関数内 static。初期化はスレッド安全)。
+PlatformOwnerRegistry& PlatformOwnerTable()
+{
+    static PlatformOwnerRegistry table;
+    return table;
 }
 
 } // namespace
@@ -75,7 +90,7 @@ void ThreadedImGuiRenderer::ImGuiInit(void* window)
         ImGui::GetPlatformIO().DrawCallback_ResetRenderState = reset;
     });
     // ウィンドウ関連の関数を、描画スレッドへ処理を転送する版に差し替える。どの描画器の持ち物かを、コンテキストから引けるよう登録する。
-    PlatformOwners().emplace(m_frontendContext, this);
+    RegisterPlatformOwner(m_frontendContext, this);
     if (m_createWindow) {
         platform.Renderer_CreateWindow = &CreatePlatformWindow;
     }
@@ -99,7 +114,7 @@ void ThreadedImGuiRenderer::ImGuiShutdown()
     platform.Renderer_CreateWindow = m_createWindow;
     platform.Renderer_DestroyWindow = m_destroyWindow;
     platform.Renderer_SetWindowSize = m_resizeWindow;
-    PlatformOwners().erase(m_frontendContext);
+    UnregisterPlatformOwner(m_frontendContext);
     m_native->ImGuiShutdown();
     m_transport.Sync([this] {
         if (!m_renderContext) {
@@ -265,20 +280,38 @@ void* ThreadedImGuiRenderer::GetImTextureID(ResourceHandle<TextureTag> handle, R
     return id;
 }
 
-std::unordered_map<ImGuiContext*, ThreadedImGuiRenderer*>& ThreadedImGuiRenderer::PlatformOwners()
+void ThreadedImGuiRenderer::RegisterPlatformOwner(ImGuiContext* context, ThreadedImGuiRenderer* owner)
 {
-    // ImGui のコンテキストから、それを持つ描画器を引く表。ImGui のウィンドウ用コールバックは引数に持ち主を取れないため、この表で逆引きする。
-    // thread_local: スレッドごとに別の表を持つ。ImGui のコンテキストの状態もスレッドごとなので、それに合わせる。
-    static thread_local std::unordered_map<ImGuiContext*, ThreadedImGuiRenderer*> owners;
-    return owners;
+    // ImGui のコンテキストから、それを持つ描画器を引く表に登録する。ImGui のウィンドウ用コールバックは引数に持ち主を取れないため、この表で逆引きする。
+    // 表は thread_local にしない。thread_local だと、ImGuiShutdown が ImGuiInit と別のスレッドで走ったとき (例えば描画器の破棄)、
+    // 登録したスレッドの表に消えない持ち主の番地が残り、同じ番地のコンテキストが作り直されたときに壊れたポインターを返してしまう。
+    // 全スレッドで 1 つの表を mutex で守れば、どのスレッドからの登録・解除も表に反映される。引くのは ImGui のコールバック (稀) だけなので、鍵の費用は無視できる。
+    auto& table = PlatformOwnerTable();
+    std::lock_guard lock(table.mutex);
+    table.owners[context] = owner;
+}
+
+void ThreadedImGuiRenderer::UnregisterPlatformOwner(ImGuiContext* context)
+{
+    // 表から外す。登録したスレッドと別のスレッドからでもよい。
+    auto& table = PlatformOwnerTable();
+    std::lock_guard lock(table.mutex);
+    table.owners.erase(context);
 }
 
 ThreadedImGuiRenderer& ThreadedImGuiRenderer::PlatformOwner()
 {
     // 現在のコンテキストに対応する描画器を返す。登録されていなければ assert で検出する。
-    const auto found = PlatformOwners().find(ImGui::GetCurrentContext());
-    assert(found != PlatformOwners().end());
-    return *found->second;
+    // ImGui のコンテキストの現在値はスレッドごとなので、コールバックを呼んだスレッドの現在のコンテキストで引く。
+    ThreadedImGuiRenderer* owner = nullptr;
+    {
+        auto& table = PlatformOwnerTable();
+        std::lock_guard lock(table.mutex);
+        const auto found = table.owners.find(ImGui::GetCurrentContext());
+        assert(found != table.owners.end());
+        owner = found != table.owners.end() ? found->second : nullptr;
+    }
+    return *owner;
 }
 
 void ThreadedImGuiRenderer::CreatePlatformWindow(ImGuiViewport* viewport)

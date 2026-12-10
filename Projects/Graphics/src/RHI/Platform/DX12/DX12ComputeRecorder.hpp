@@ -15,7 +15,7 @@
 #include "DX12Context.hpp"
 #include "DX12GpuProfiler.hpp"
 #include "DX12PipelineResolver.hpp"
-#include "DX12RecordingState.hpp"
+#include "DX12RootBindingCache.hpp"
 #include "DX12RenderTargetBinder.hpp"
 #include "DX12FrameDiagnostics.hpp"
 #include "Commands/DX12StateTracker.hpp"
@@ -35,12 +35,12 @@ public:
     /// @param[in] uploadArena 定数・添字を置くフレーム別の転送領域。
     /// @param[in] pipelines Compute の PSO とルートシグネチャのキャッシュ。
     /// @param[in] stateTracker 資源遷移の追跡表。
-    /// @param[in] recording 束縛中の描画先・ルート引数の記憶。
+    /// @param[in] rootBindings ルート引数の重複設定を弾く記憶。
     /// @param[in] targets 記録先リストの選択と、非同期区間から戻る際の描画先の張り直し。
     /// @param[in] gpuProfiler PIX のイベント名に使う計測中のビュー名の取得元。
     /// @param[in] diagnostics 記録・準備失敗の件数を数える先。
     DX12ComputeRecorder(DX12Context& context, DX12UploadArena& uploadArena, DX12PipelineResolver& pipelines,
-        DX12StateTracker& stateTracker, DX12RecordingState& recording, DX12RenderTargetBinder& targets,
+        DX12StateTracker& stateTracker, DX12RootBindingCache& rootBindings, DX12RenderTargetBinder& targets,
         DX12GpuProfiler& gpuProfiler, DX12FrameDiagnostics& diagnostics);
 
     /// @brief フレーム開始で、前フレームの Compute バッチの状態を捨てる。
@@ -89,7 +89,7 @@ private:
     DX12UploadArena& m_uploadArena; ///< 定数・添字を置く転送領域 (DX12Renderer が所有)。
     DX12PipelineResolver& m_pipelines; ///< Compute の PSO とルートシグネチャのキャッシュ (DX12Renderer が所有)。
     DX12StateTracker& m_stateTracker; ///< 資源遷移の追跡表 (DX12Renderer が所有)。
-    DX12RecordingState& m_recording; ///< ルート引数の重複設定を弾く記憶 (DX12Renderer が所有)。
+    DX12RootBindingCache& m_rootBindings; ///< ルート引数の重複設定を弾く記憶 (DX12Renderer が所有)。
     DX12RenderTargetBinder& m_targets; ///< 記録先リストの選択と描画先の張り直し (DX12Renderer が所有)。
     DX12GpuProfiler& m_gpuProfiler; ///< PIX のイベント名に使うビュー名の取得元 (DX12Renderer が所有)。
     DX12FrameDiagnostics& m_diagnostics; ///< 記録・準備失敗の件数の数え先 (DX12Renderer が所有)。

@@ -79,10 +79,10 @@ bool ValidateOptionalComputeDescriptors(const auto& handles, ResourceManager& re
 } // namespace
 
 DX12ComputeRecorder::DX12ComputeRecorder(DX12Context& context, DX12UploadArena& uploadArena, DX12PipelineResolver& pipelines,
-    DX12StateTracker& stateTracker, DX12RecordingState& recording, DX12RenderTargetBinder& targets,
+    DX12StateTracker& stateTracker, DX12RootBindingCache& rootBindings, DX12RenderTargetBinder& targets,
     DX12GpuProfiler& gpuProfiler, DX12FrameDiagnostics& diagnostics)
     : m_context(context), m_uploadArena(uploadArena), m_pipelines(pipelines), m_stateTracker(stateTracker),
-      m_recording(recording), m_targets(targets), m_gpuProfiler(gpuProfiler), m_diagnostics(diagnostics)
+      m_rootBindings(rootBindings), m_targets(targets), m_gpuProfiler(gpuProfiler), m_diagnostics(diagnostics)
 {
 }
 
@@ -196,7 +196,7 @@ void DX12ComputeRecorder::BindComputePipeline(ID3D12GraphicsCommandList& command
     // コンピュートの実行に必要な状態をコマンドリストへ設定する。
     // 次の Draw は Compute が設定した PSO やヒープを引き継ぐため、グラフィクス側の束縛を設定し直す。
     // コンピュートが PSO やヒープを書き換えるので、描画側の「設定済み」の記憶を無効にする。
-    m_recording.InvalidateRootBindings();
+    m_rootBindings.Invalidate();
 
     // 添字で直接参照するヒープは、Compute のルートシグネチャより先に束縛する。
     /// @see https://microsoft.github.io/DirectX-Specs/d3d/HLSL_SM_6_6_DynamicResources.html#setting-and-changing-descriptor-heaps-and-root-signatures Setting and Changing Descriptor Heaps and Root Signatures
@@ -270,7 +270,7 @@ bool DX12ComputeRecorder::ValidateComputeRayBindings(const ComputeCall& call, Re
             continue;
         }
         const auto* structure = resources.Get(handle);
-        const bool canQueryRays = !m_context.GetFrameSync().IsComputeListOpen() && m_context.SupportsInlineRaytracing();
+        const bool canQueryRays = !m_context.GetFrameSync().IsComputeListOpen() && m_context.GetFeatures().SupportsInlineRaytracing();
         const bool isBuiltTlas = structure && structure->IsBuilt()
             && structure->GetKind() == AccelerationStructureKind::TOP_LEVEL;
         const bool slotAlreadyUsed = call.srvInputs[slot].IsValid() || call.srvBuffers[slot].IsValid()
@@ -293,7 +293,7 @@ bool DX12ComputeRecorder::ValidateComputeIndirectResources(const ComputeCall& ca
         const auto handle = *current;
         const auto* buffer = static_cast<const DX12Buffer*>(resources.Get(handle));
         // コンピュートキューでは使えない設定なので、描画キュー上かつ bindless 対応のときだけ許す。
-        const bool canWriteOnThisQueue = !m_context.GetFrameSync().IsComputeListOpen() && m_context.SupportsBindless();
+        const bool canWriteOnThisQueue = !m_context.GetFrameSync().IsComputeListOpen() && m_context.GetFeatures().SupportsBindless();
         // ディスクリプタは遅延発行される。使用できるキュー・バッファを確かめてから引く。
         const bool hasWritableDescriptor = canWriteOnThisQueue && buffer && buffer->IsGpuWritable()
             && buffer->GetBindlessUavIndex() != INVALID_BINDLESS_INDEX;
@@ -348,7 +348,7 @@ bool DX12ComputeRecorder::PrepareComputeConstants(const ComputeCall& call, Resou
 {
     // 各スロットの定数バッファの GPU アドレスを解決する。1 つでも解決できなければ false。
     for (uint32_t slot = 0; slot < call.constantBuffers.size(); ++slot) {
-        constantAddresses[slot] = dx12_renderer_detail::ResolveConstantAddress(m_recording, call.constantBuffers[slot], resources);
+        constantAddresses[slot] = dx12_renderer_detail::ResolveConstantAddress(m_rootBindings, call.constantBuffers[slot], resources);
         if (!constantAddresses[slot]) {
             return false;
         }
@@ -507,7 +507,7 @@ bool DX12ComputeRecorder::BuildAccelerationStructure(
     // フレーム記録中の描画リストでのみ、1 回だけ構築できる。
     auto* structure = static_cast<DX12AccelerationStructure*>(resources.Get(handle));
     if (!m_context.GetFrameSync().IsFrameOpen() || m_context.GetFrameSync().IsComputeListOpen() || m_computeBatchActive
-        || !m_context.SupportsInlineRaytracing() || !structure || structure->IsBuilt()) {
+        || !m_context.GetFeatures().SupportsInlineRaytracing() || !structure || structure->IsBuilt()) {
         FBZZ_LOG_ERROR("DX12Renderer: acceleration structure build rejected");
         return false;
     }
@@ -580,7 +580,7 @@ bool DX12ComputeRecorder::BeginAsyncCompute(ResourceManager& resources)
     }
 
     // 列を割ると Reset で全パイプライン状態が落ちる。束縛の記憶を捨て、描画先を張り直す。
-    m_recording.InvalidateRootBindings();
+    m_rootBindings.Invalidate();
     // 描画先を再び描き込める状態にして束縛し直す。
     m_targets.RestoreGraphicsTargetState(resources);
 
@@ -597,7 +597,7 @@ void DX12ComputeRecorder::EndAsyncCompute()
     m_context.GetFrameSync().EndComputeList();
     // コンピュート側で束縛したルートシグネチャ・ヒープは描画リストには載っていない。
     // 区間の前後で記憶が食い違わないよう、ここでも捨てる。
-    m_recording.InvalidateRootBindings();
+    m_rootBindings.Invalidate();
 }
 
 } // namespace fbzz::renderer

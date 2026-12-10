@@ -33,15 +33,15 @@ bool DX12Renderer::RenderDebugPreview(const DrawCall& call, ResourceHandle<Rende
         return m_draw.RejectDraw("preview: pipeline state object", call, resources);
     }
     // 元の束縛状態 (描画先・ビューポート・キューブの面など) を保存しておく。
-    const auto previous = m_recording.GetRenderTargetHandle();
-    const auto previousOwner = m_recording.GetRenderTargetOwner();
-    const auto previousColors = m_recording.GetColorAttachments();
-    const auto previousColorCount = m_recording.GetColorAttachmentCount();
-    const auto viewport = m_recording.GetViewport();
-    const auto scissor = m_recording.GetScissor();
-    const bool cube = m_recording.HasCubeFace();
-    const uint32_t face = m_recording.GetCubeFace();
-    const uint32_t mip = m_recording.GetCubeMip();
+    const auto previous = m_targetState.GetRenderTargetHandle();
+    const auto previousOwner = m_targetState.GetRenderTargetOwner();
+    const auto previousColors = m_targetState.GetColorAttachments();
+    const auto previousColorCount = m_targetState.GetColorAttachmentCount();
+    const auto viewport = m_targetState.GetViewport();
+    const auto scissor = m_targetState.GetScissor();
+    const bool cube = m_targetState.HasCubeFace();
+    const uint32_t face = m_targetState.GetCubeFace();
+    const uint32_t mip = m_targetState.GetCubeMip();
 
     // プレビュー先へ切り替えて描く。
     m_targets.SetRenderTarget(target, resources);
@@ -61,8 +61,8 @@ bool DX12Renderer::RenderDebugPreview(const DrawCall& call, ResourceHandle<Rende
         m_targets.SetRenderTarget(previous, *previousResources);
     }
     // 保存していたビューポートとシザー矩形を戻し、コマンドリストへ反映する。
-    m_recording.RestoreRasterRegion(viewport, scissor);
-    m_recording.ApplyRasterRegion(*m_context.GetFrameSync().GetCommandList());
+    m_targetState.RestoreRasterRegion(viewport, scissor);
+    m_targetState.ApplyRasterRegion(*m_context.GetFrameSync().GetCommandList());
     return submitted;
 }
 

@@ -24,11 +24,18 @@ namespace fbzz::renderer {
 namespace {
 
 /// @note この分類は Graphics DLL の内部専用。一度消費した印では、再入した処理を分類できない。
-// 「いま実行中の転送が、CPU 側の影コピーを伴うか / バッファーの状態を保つか」を、スレッドごとに覚える目印。
-// どの描画器向けの転送かを、ポインターで区別する。thread_local なので他のスレッドに影響しない。
+/// 「いま実行中の転送が、CPU 側の影コピーを伴うか / バッファーの状態を保つか」を、スレッドごとに覚える目印。
+/// どの描画器向けの転送かを、ポインターで区別する。thread_local なので他のスレッドに影響しない。
+///
+/// thread_local のままでよい理由 (別スレッドから無効化しても複製が古いまま残る問題が起きない):
+/// ・資源の複製ではなく、スコープ (CpuShadowTransferScope など) の間だけ立つ目印で、立てるのも戻すのも同じスレッドの RAII だけ。
+/// ・デストラクターが入る前の値へ戻すので、描画器が先に壊れても目印はスコープの外へ残らない。
+/// ・番地の比較にしか使わず、指す先を読み書きしない。
 thread_local IRenderer* s_cpuShadowTransfer = nullptr;
 thread_local IRenderer* s_bufferStatePreservingTransfer = nullptr;
-// 早期送信や状態観測の最中かを示す旗。処理の途中で同じ入口へ再入して、鍵を二重に取ろうとするのを防ぐ。
+/// 早期送信や状態観測の最中かを示す旗。処理の途中で同じ入口へ再入して、鍵を二重に取ろうとするのを防ぐ。
+/// 再入はスレッド単位の現象 (同じスレッドが鍵を持ったまま戻ってくる) なので thread_local が正しい。ResourceSubmitScope が入れ子を元の値へ戻す。
+/// 別スレッドの旗とは独立で、共有するデータは無い (データ競合しない)。
 thread_local bool s_resourceSubmitActive = false;
 
 // 早期送信の結果の種類ごとの計測ラベル。ResourceSubmitOutcome の値をそのまま添字に使うので、並びを変えてはいけない。

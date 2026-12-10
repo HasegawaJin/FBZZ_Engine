@@ -77,7 +77,7 @@ RenderCommandTransport::~RenderCommandTransport() = default;
 
 // 処理を描画スレッドで実行し、終わるまで待つ。描画スレッド自身から呼ばれたら、その場で実行する。
 // 待つ前に、積まれていた命令もすべて一緒に流して順序を保つ。待ち時間を計測に記録し、原因となった呼び出し元の名前も残す。
-void RenderCommandTransport::RunSynchronously(const std::function<void()>& operation, std::source_location caller)
+void RenderCommandTransport::RunSynchronously(util::FunctionRef<void()> operation, std::source_location caller)
 {
     m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
     if (IsRenderThread()) {
@@ -360,7 +360,7 @@ ResourceSubmitOutcome RenderCommandTransport::TrySubmitPendingCommands(EarlySubm
 }
 
 // 積まれた命令の最後に operation を足して送り、それが終わるまで待つ。描画スレッドが前のパケットを終えるのを待ってから送る。
-void RenderCommandTransport::ExecuteAndWait(std::function<void()> operation)
+void RenderCommandTransport::ExecuteAndWait(util::FunctionRef<void()> operation)
 {
     WaitForSubmissionSlot();
     CommandList commands;
@@ -371,7 +371,8 @@ void RenderCommandTransport::ExecuteAndWait(std::function<void()> operation)
         m_resourceUpdatesOnly = true;
         m_pendingBufferMutation = false;
     }
-    commands.push_back(RenderCommand(m_commandStorage.Blocks(), std::move(operation)));
+    // 完了を待ってから戻るので、呼び出し元の処理は借りるだけでよい (std::function の複製をしない)。
+    commands.push_back(RenderCommand(m_commandStorage.Blocks(), [operation] { operation(); }));
     const auto serial = ++m_submissionSerial;
     m_bufferMutationSerial = serial;
     auto timelineContext = profiler::frame_timeline::CurrentContext();

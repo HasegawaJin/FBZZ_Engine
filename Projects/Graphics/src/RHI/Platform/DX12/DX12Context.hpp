@@ -7,9 +7,9 @@
 
 #include <cstdint>
 #include <d3d12.h>
-#include <dxgi1_6.h>
 #include <wrl/client.h>
 #include "DX12DescriptorHeaps.hpp"
+#include "DX12DeviceHost.hpp"
 #include "DX12FrameSync.hpp"
 #include "DX12SwapChain.hpp"
 #include "DX12UploadQueue.hpp"
@@ -19,8 +19,9 @@ namespace fbzz::renderer {
 class IRenderer;
 
 /// @brief DX12Renderer と各 DX12 サブシステムが共有する GPU 実行コンテキスト。
-/// @note Device の所有・機能判定 (Shader Model・DXR・Mesh Shader・bindless)・間接描画のコマンドシグネチャを持ち、
-/// @note       次の 4 つの部品を所有して初期化と終了の順序を一箇所に集約する。部品へはアクセサーで直接触る (転送関数は持たない)。
+/// @note 間接描画のコマンドシグネチャを持ち、次の 5 つの部品を所有して初期化と終了の順序を一箇所に集約する。
+/// @note       部品へはアクセサーで直接触る (転送関数は持たない)。
+/// @note       DX12DeviceHost: DXGI ファクトリー・D3D12 デバイス・機能判定 (Shader Model・DXR・Mesh Shader・bindless)・GPU 検証の InfoQueue。
 /// @note       DX12FrameSync: キュー・フレームのフェンス・コマンドリストの記録段階・遅延解放・非同期コンピュート・PIX イベント。
 /// @note       DX12SwapChain: スワップチェーン・バックバッファ・深度バッファ・Present・リサイズの保留。
 /// @note       DX12DescriptorHeaps: SRV ヒープ・永続 bindless の枠・CPU 専用の記述子。
@@ -51,6 +52,8 @@ public:
 
     /// @name 部品
     /// @{
+    /// @brief デバイスが対応する機能の段階。SupportsBindless・SupportsMeshShaders などはここから読む。
+    [[nodiscard]] const DX12DeviceFeatures& GetFeatures() const { return m_deviceHost.GetFeatures(); }
     [[nodiscard]] DX12FrameSync& GetFrameSync() { return m_frameSync; }
     [[nodiscard]] const DX12FrameSync& GetFrameSync() const { return m_frameSync; }
     [[nodiscard]] DX12SwapChain& GetSwapChain() { return m_swapChain; }
@@ -65,39 +68,10 @@ public:
     void SetCpuExecutor(IRenderer* executor) { m_cpuExecutor = executor; }
     [[nodiscard]] IRenderer* GetCpuExecutor() const { return m_cpuExecutor; }
 
-    ID3D12Device* GetDevice() const { return m_device.Get(); }
+    ID3D12Device* GetDevice() const { return m_deviceHost.GetDevice(); }
 
-    /// @name 機能判定
+    /// @name 間接描画のコマンドシグネチャ
     /// @{
-    /// @note DXIL / DXR パス選択に使う実機 capability。シェーダーマクロだけで対応可否を決めない。
-    D3D_SHADER_MODEL GetHighestShaderModel() const { return m_highestShaderModel; }
-    D3D12_RAYTRACING_TIER GetRaytracingTier() const { return m_raytracingTier; }
-    D3D12_VIEW_INSTANCING_TIER GetViewInstancingTier() const { return m_viewInstancingTier; }
-    /// @brief DXGI Options7 で取得した Mesh Shader Tier。
-    D3D12_MESH_SHADER_TIER GetMeshShaderTier() const { return m_meshShaderTier; }
-    /// @brief Mesh Shader pipeline と bindless geometry bindings を使えるか。
-    /// @note ジオメトリを ResourceDescriptorHeap 経由で読むため、Shader Model 6.6 とリソースバインディング Tier 3 が必要。
-    bool SupportsMeshShaders() const {
-        return m_meshShaderTier >= D3D12_MESH_SHADER_TIER_1
-            && m_highestShaderModel >= D3D_SHADER_MODEL_6_6
-            && m_resourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_3;
-    }
-    bool SupportsRaytracingPipeline() const {
-        return m_raytracingTier >= D3D12_RAYTRACING_TIER_1_0;
-    }
-    bool SupportsInlineRaytracing() const {
-        return m_highestShaderModel >= D3D_SHADER_MODEL_6_5
-            && m_raytracingTier >= D3D12_RAYTRACING_TIER_1_1;
-    }
-    /// @brief シェーダーから ResourceDescriptorHeap を直接引けるか (bindless)。
-    /// @note SM 6.6 と Resource Binding Tier 3 の両方が要る。どちらかが欠ける機械では
-    /// @note       ルートシグネチャへ CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED を立てられないため、
-    /// @note       ディスクリプタテーブル経路へ縮退する。
-    /// @see  Docs/design/bindless.md
-    bool SupportsBindless() const {
-        return m_highestShaderModel >= D3D_SHADER_MODEL_6_6
-            && m_resourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_3;
-    }
     /// @brief Indexed ExecuteIndirect command signature を作成できたか。
     ID3D12CommandSignature* GetDrawIndexedCommandSignature() const { return m_drawIndexedCommandSignature.Get(); }
     /// @brief Mesh ExecuteIndirect command signature を作成できたか。
@@ -105,13 +79,6 @@ public:
     /// @}
 
 private:
-    bool CreateFactoryAndDevice();
-    bool CreateFactory();
-    bool CreateDevice();
-    void LogRuntimeAndDriver();
-    void QueryFeatureSupport();
-    bool ValidateRequiredFeatures();
-    void ConfigureInfoQueue();
     void CreateCommandSignatures();
     /// @brief 描画キューの仕事が完了した資源・転送・bindless 枠の返却を回収する。
     void RetireCompletedWork();
@@ -119,14 +86,8 @@ private:
     [[nodiscard]] bool ApplyResize(uint32_t width, uint32_t height);
 
     /// @note 宣言順 = 初期化順。破棄はこの逆順だが、通常の終了は Shutdown が上の「終了の順序」で行う。
-    Microsoft::WRL::ComPtr<IDXGIFactory6> m_factory; ///< デバイスとスワップチェーンの作成元。最後に手放す。
-    Microsoft::WRL::ComPtr<ID3D12Device> m_device; ///< 全部品が借用するデバイス。部品が GPU 資源を手放した後に手放す。
+    DX12DeviceHost m_deviceHost; ///< ファクトリー・デバイス・機能判定。最初に初期化し、最後に手放す。
     IRenderer* m_cpuExecutor = nullptr; ///< native 資源の同期更新を描画スレッドへ橋渡しする非所有 executor。
-    D3D_SHADER_MODEL m_highestShaderModel = D3D_SHADER_MODEL_5_1; ///< 実機で実行できる最高の Shader Model。
-    D3D12_RAYTRACING_TIER m_raytracingTier = D3D12_RAYTRACING_TIER_NOT_SUPPORTED; ///< DXR の機能レベル。
-    D3D12_VIEW_INSTANCING_TIER m_viewInstancingTier = D3D12_VIEW_INSTANCING_TIER_NOT_SUPPORTED; ///< 初期化したアダプターのビューインスタンシング機能レベル。
-    D3D12_RESOURCE_BINDING_TIER m_resourceBindingTier = D3D12_RESOURCE_BINDING_TIER_1; ///< リソースバインディングの機能レベル。
-    D3D12_MESH_SHADER_TIER m_meshShaderTier = D3D12_MESH_SHADER_TIER_NOT_SUPPORTED; ///< メッシュシェーダーの機能レベル。
     DX12FrameSync m_frameSync; ///< キュー・フェンス・記録段階。SwapChain・DescriptorHeaps・UploadQueue が借用する。
     DX12SwapChain m_swapChain; ///< バックバッファと Present。
     DX12DescriptorHeaps m_descriptors; ///< SRV ヒープと bindless の枠。

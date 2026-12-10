@@ -88,7 +88,8 @@ class RendererInterfaceSplitTest : public testkit::Fixture {};
 /// @brief 資源の種類ごとの生成を含む各インターフェース・IRayTracingDevice・ThreadedRenderer だけの入口・RenderCommandTransport だけの入口のそれぞれに、表の行が 1 つ以上ある。
 TEST_F(RendererInterfaceSplitTest, EveryInterfaceOwnsAtLeastOneRow)
 {
-    std::array<size_t, 12> counts{};
+    // 所属の数は列挙の最後 (TRANSPORT_ONLY) から求める。数を手で書くと、インターフェースを足したときに配列の外へ書き込む。
+    std::array<size_t, static_cast<size_t>(RendererInterface::TRANSPORT_ONLY) + 1> counts{};
     for (const auto& info : renderer::RENDERER_CALLS) {
         ++counts[static_cast<size_t>(info.owner)];
     }

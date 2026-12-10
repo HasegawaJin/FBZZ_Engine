@@ -18,7 +18,8 @@
 #include "DX12FrameDiagnostics.hpp"
 #include "DX12GpuProfiler.hpp"
 #include "DX12PipelineResolver.hpp"
-#include "DX12RecordingState.hpp"
+#include "DX12RenderTargetState.hpp"
+#include "DX12RootBindingCache.hpp"
 #include "DX12RenderTargetBinder.hpp"
 #include "Commands/DX12UploadArena.hpp"
 #include "Commands/DX12StateTracker.hpp"
@@ -29,9 +30,9 @@ namespace fbzz::renderer {
 struct BindlessIndicesConstants;
 
 /// @brief DirectX 12 バックエンドの公開境界。IRenderer の窓口で、描画・Compute の記録と GPU 資源の生成は部品へ委ねる。
-/// @note 部品: DX12Context (デバイス・キュー・同期・スワップチェーン)、DX12PipelineResolver (PSO)、DX12RecordingState (束縛の記憶)、DX12RenderTargetBinder (描画先)、
+/// @note 部品: DX12Context (デバイス・キュー・同期・スワップチェーン)、DX12PipelineResolver (PSO)、DX12RenderTargetState (束縛中の描画先の記憶)、DX12RootBindingCache (ルート引数の記憶)、DX12RenderTargetBinder (描画先)、
 /// @note       DX12DrawRecorder (描画命令)、DX12ComputeRecorder (Compute・非同期)、DX12FrameDiagnostics (診断)、DX12GpuProfiler (計測)。
-/// @note メンバーの宣言順 (破棄は逆順): Context → アップロード領域 → PSO 解決 → 遷移追跡 → 記録状態 → 診断 → IBL ベイカー → GPU 計測 → 記録部品。Shutdown が Flush した後、計測 → PSO → 遷移追跡 → アップロード領域 → Context の順に手放す。
+/// @note メンバーの宣言順 (破棄は逆順): Context → アップロード領域 → PSO 解決 → 遷移追跡 → 描画先の記憶・ルート引数の記憶 → 診断 → IBL ベイカー → GPU 計測 → 記録部品。Shutdown が Flush した後、計測 → PSO → 遷移追跡 → アップロード領域 → Context の順に手放す。
 class DX12Renderer final : public IRenderer {
 public:
     /// @note m_iblBaker は unique_ptr<DX12IblBaker> (前方宣言のみ) を持つため、デストラクターを
@@ -42,7 +43,7 @@ public:
 
     const char* GetBackendName() const override { return "DirectX 12"; }
     bool SupportsIndirectDraw() const override { return m_context.GetDrawIndexedCommandSignature() != nullptr; }
-    bool SupportsMeshShaders() const override { return m_context.SupportsMeshShaders(); }
+    bool SupportsMeshShaders() const override { return m_context.GetFeatures().SupportsMeshShaders(); }
     void SetCpuExecutor(IRenderer* executor) override { m_context.SetCpuExecutor(executor); }
     [[nodiscard]] FBZZ_GRAPHICS_API GraphicsCapabilities GetCapabilities() const override;
     FBZZ_GRAPHICS_API bool Init(HWND hwnd, uint32_t width, uint32_t height);
@@ -147,13 +148,14 @@ private:
     DX12UploadArena m_uploadArena; ///< フレームスロットごとに定数などの一時転送領域を管理する。
     DX12PipelineResolver m_pipelines; ///< PSO の鍵の決定・要求・解決と、PSO・ルートシグネチャのキャッシュ。
     DX12StateTracker m_stateTracker; ///< コマンドリストに積む資源遷移と、その前後の状態を追跡する。
-    DX12RecordingState m_recording; ///< 束縛中の描画先・ビューポート・ルート引数の記憶。
+    DX12RenderTargetState m_targetState; ///< 束縛中の描画先・ビューポートの記憶。
+    DX12RootBindingCache m_rootBindings; ///< ルート引数の重複設定を弾く記憶とフレーム共通の既定の束縛。
     DX12FrameDiagnostics m_diagnostics; ///< 記録件数と束縛の計測値。記録部品が数え、フレーム終了で出力する。
     std::unique_ptr<class DX12IblBaker> m_iblBaker; ///< 環境光ベイクに使うバックエンド実装の所有元。
     DX12GpuProfiler m_gpuProfiler; ///< GPU タイムスタンプ計測と PIX の枠。Shutdown では Context より先に解放する。
-    DX12RenderTargetBinder m_targets{m_context, m_stateTracker, m_recording}; ///< 描画先の束縛・クリア・ビューポート。
-    DX12DrawRecorder m_draw{m_context, m_uploadArena, m_pipelines, m_stateTracker, m_recording, m_diagnostics}; ///< 描画命令の検証・束縛・記録。
-    DX12ComputeRecorder m_compute{m_context, m_uploadArena, m_pipelines, m_stateTracker, m_recording, m_targets, m_gpuProfiler, m_diagnostics}; ///< Compute の記録・バッチ・非同期コンピュート。
+    DX12RenderTargetBinder m_targets{m_context, m_stateTracker, m_targetState}; ///< 描画先の束縛・クリア・ビューポート。
+    DX12DrawRecorder m_draw{m_context, m_uploadArena, m_pipelines, m_stateTracker, m_targetState, m_rootBindings, m_diagnostics}; ///< 描画命令の検証・束縛・記録。
+    DX12ComputeRecorder m_compute{m_context, m_uploadArena, m_pipelines, m_stateTracker, m_rootBindings, m_targets, m_gpuProfiler, m_diagnostics}; ///< Compute の記録・バッチ・非同期コンピュート。
 };
 
 } // namespace fbzz::renderer

@@ -32,7 +32,7 @@ SDK を正本にした起動と更新は [shared-engine-sdk.md](shared-engine-sd
 
 ## 導入の目的と範囲
 
-`Projects/Graphics/src/RHI/Platform/DX12/DX12Context.cpp` は SM 6.8 と Resource Binding Tier 3 を必須にしている。同じディレクトリの `DX12Shader.cpp` は標準の `cs_6_8` / `vs_6_8` / `ps_6_8` を使う。導入前は Agility SDK の選択指定と同梱ランタイムがなかったため、本実装で両方を追加した。
+`Projects/Graphics/src/RHI/Platform/DX12/DX12DeviceFeatures.cpp` は SM 6.8 と Resource Binding Tier 3 を必須にしている。`Pipeline/DX12ShaderCompiler.cpp` は標準の `cs_6_8` / `vs_6_8` / `ps_6_8` を使う。導入前は Agility SDK の選択指定と同梱ランタイムがなかったため、本実装で両方を追加した。
 
 対応する D3D12 ランタイムを配布し、OS 側の更新状況への依存を減らす。GPU / ドライバーの能力不足と、同梱物の不足・不整合を区別して診断する。GPU やドライバーの能力を SDK 導入で補えるとは扱わない。
 
@@ -220,7 +220,7 @@ SDK 指定はプロセス開始時から有効であり、Editor 設定、manage
 |---|---|
 | `ThirdParty/AgilitySDK/`、`THIRD-PARTY-NOTICES.md` | 固定パッケージ、版・ハッシュ、適用ライセンス・告知 |
 | 共通 CMake module と export 用 `.cpp.in` | 版情報の読取、EXE 専用 helper、ソース生成、明示配置 |
-| `Projects/Graphics/CMakeLists.txt`、`DX12Context.cpp`、`GpuValidation.hpp` / `.cpp`、`DX12Shader.cpp` | PRIVATE ヘッダー、EXE / 配置確認、プロセス初期化、明示検証要求と既定値の区別、Core / DXC のロード元診断 |
+| `Projects/Graphics/CMakeLists.txt`、`DX12Context.cpp`、`DX12DeviceHost.cpp`、`GpuValidation.hpp` / `.cpp`、`DX12ShaderCompiler.cpp` | PRIVATE ヘッダー、EXE / 配置確認、プロセス初期化、明示検証要求と既定値の区別、Core / DXC のロード元診断 |
 | `Assets/Shaders/compile_shaders.ps1`、`GreenWare/Assets/Shaders/compile_shaders.ps1` | DXC 一式の選択、コンパイラーと引数の変更による CSO 再生成 |
 | `Projects/EditorLauncher/CMakeLists.txt`、`Projects/Sandbox/CMakeLists.txt`、`CMake/FBZZTests.cmake` | 描画ホスト・ベンチへの適用 |
 | `GreenWare/CMakeLists.txt`、`Projects/GameHub/Templates/{standard,empty}/CMakeLists.txt` | ゲーム EXE の適用。Scripts に適用しない |

@@ -156,7 +156,7 @@ bool DX12DrawRecorder::ValidateMeshDispatch(const DrawCall& call, bool isListTop
 {
     // メッシュシェーダー描画の条件を検査する。対応 GPU で、リスト形式で、頂点・インデックスバッファを使わず、グループ数が上限内であること。
     const bool hasInputAssemblerBuffers = call.vertexBuffer.IsValid() || call.indexBuffer.IsValid();
-    if (!m_context.SupportsMeshShaders() || !isListTopology || hasInputAssemblerBuffers) {
+    if (!m_context.GetFeatures().SupportsMeshShaders() || !isListTopology || hasInputAssemblerBuffers) {
         FBZZ_LOG_ERROR("DX12DrawRecorder::Submit: unsupported mesh shader capability, topology or IA binding");
         return false;
     }
@@ -222,7 +222,7 @@ bool DX12DrawRecorder::ValidateDrawReads(const DrawCall& call, ResourceManager& 
     }
     for (const auto handle : call.indirectReadBuffers) {
         const auto* buffer = resources.Get(handle);
-        if (!m_context.SupportsBindless() || !buffer || buffer->GetBindlessSrvIndex() == INVALID_BINDLESS_INDEX) {
+        if (!m_context.GetFeatures().SupportsBindless() || !buffer || buffer->GetBindlessSrvIndex() == INVALID_BINDLESS_INDEX) {
             FBZZ_LOG_ERROR("DX12DrawRecorder::Submit: stale or unreadable indirect vertex buffer");
             return false;
         }
@@ -248,7 +248,7 @@ bool DX12DrawRecorder::ValidateIndirectDraw(const DrawCall& call, ResourceManage
     // 間接描画の引数バッファと設定を検査する。1 件の大きさ・範囲・アライメント・他の用途との重複を確認する。
     // GPU への間接命令に必要なキュー側の対応と、引数バッファの基本指定を確認する。
     // メッシュシェーダーなら対応 GPU であること、通常ならインデックスバッファがあることが必要。
-    const bool hasRequiredCapability = meshDispatch ? m_context.SupportsMeshShaders() : call.indexBuffer.IsValid();
+    const bool hasRequiredCapability = meshDispatch ? m_context.GetFeatures().SupportsMeshShaders() : call.indexBuffer.IsValid();
     const bool hasAlignedOffset = call.indirectArgumentOffset % alignof(uint32_t) == 0;
     const bool hasExecutableRange = call.indirectCommandCount != 0 && hasAlignedOffset;
     const bool canExecuteSignature = signature && hasRequiredCapability;
@@ -301,7 +301,7 @@ bool DX12DrawRecorder::ValidateDrawColorReads(const DrawCall& call, ResourceMana
 {
     // 複数の描き込み先 (MRT) に設定した色面を、同じ描画のシェーダーが読んでいないか確認する。
     // 同じ資源を読みながら書くと結果が不定になる。
-    if (m_recording.GetColorAttachmentCount() == 0) {
+    if (m_targetState.GetColorAttachmentCount() == 0) {
         return true;
     }
 
@@ -312,9 +312,9 @@ bool DX12DrawRecorder::ValidateDrawColorReads(const DrawCall& call, ResourceMana
             return false;
         }
         const auto* input = static_cast<const DX12Texture*>(textureBase)->GetResource();
-        for (uint32_t index = 0; index < m_recording.GetColorAttachmentCount(); ++index) {
-            if (input == m_recording.ResolveColorAttachment(index, &resources)->GetColorResource(
-                m_recording.GetColorAttachments()[index].colorIndex)) {
+        for (uint32_t index = 0; index < m_targetState.GetColorAttachmentCount(); ++index) {
+            if (input == m_targetState.ResolveColorAttachment(index, &resources)->GetColorResource(
+                m_targetState.GetColorAttachments()[index].colorIndex)) {
                 return true;
             }
         }

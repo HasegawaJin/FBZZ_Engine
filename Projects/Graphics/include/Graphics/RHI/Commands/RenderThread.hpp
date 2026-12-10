@@ -13,6 +13,7 @@
 #include <thread>
 #include <utility>
 #include <Core/Profiler/FrameTimeline.hpp>
+#include <Core/Util/FunctionRef.hpp>
 
 namespace fbzz::renderer {
 
@@ -96,7 +97,7 @@ public:
 private:
     FBZZ_GRAPHICS_API void Run();
     [[nodiscard]] FBZZ_GRAPHICS_API bool CalledFromWorker() const;
-    FBZZ_GRAPHICS_API void Wait(std::unique_lock<std::mutex>& lock, const std::function<bool()>& ready);
+    FBZZ_GRAPHICS_API void Wait(std::unique_lock<std::mutex>& lock, util::FunctionRef<bool()> ready);
 
     std::mutex m_mutex;  ///< 共有状態を保護するミューテックス。
     std::condition_variable m_wakeup;  ///< ワーカーを起こす条件変数。

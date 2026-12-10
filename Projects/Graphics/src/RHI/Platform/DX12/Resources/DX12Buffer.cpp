@@ -131,7 +131,7 @@ uint32_t DX12Buffer::GetBindlessUavIndex() const
     if (m_bindlessUavIndex != INVALID_BINDLESS_INDEX) {
         return m_bindlessUavIndex;
     }
-    if (!m_context || !IsGpuWritable() || !m_context->SupportsBindless()) {
+    if (!m_context || !IsGpuWritable() || !m_context->GetFeatures().SupportsBindless()) {
         return INVALID_BINDLESS_INDEX;
     }
 
@@ -161,7 +161,7 @@ uint32_t DX12Buffer::GetBindlessSrvIndex() const
     }
     // Raw SRV は 4 バイト単位の要素なので、大きさが 4 の倍数でなければ作れない。
     const size_t readableBytes = GetDataSize();
-    if (!m_context || !m_resource || !m_context->SupportsBindless() || readableBytes == 0
+    if (!m_context || !m_resource || !m_context->GetFeatures().SupportsBindless() || readableBytes == 0
         || readableBytes % sizeof(uint32_t) != 0
         || readableBytes / sizeof(uint32_t) > (std::numeric_limits<UINT>::max)()) {
         return INVALID_BINDLESS_INDEX;

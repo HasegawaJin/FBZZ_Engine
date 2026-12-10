@@ -21,7 +21,7 @@ class ResourceManager;
 /// @note 責務: 描画側 ImGui コンテキストの作成・破棄、追加ウィンドウのコールバックの差し替え、描画データの複製と記録、
 ///       テクスチャ ID の保持。コマンドの受け渡し自体は RenderCommandTransport に任せる。
 /// @note スレッド親和性: ImGui の公開入口は生産側 (UI) スレッドから呼ぶ。m_native の GPU 側の呼び出しと m_renderContext の操作は
-///       RenderCommandTransport 経由で描画スレッドが行う。プラットフォームウィンドウのコールバックは生産側スレッドの thread_local な持ち主表から自分を引く。
+///       RenderCommandTransport 経由で描画スレッドが行う。プラットフォームウィンドウのコールバックは、全スレッド共通で mutex が守る持ち主表から、現在の ImGui コンテキストで自分を引く。
 /// @note 所有: 実デバイスの IImGuiRenderer と描画側コンテキストを単独所有する。transport は借用で、このオブジェクトより長く生きること。
 class ThreadedImGuiRenderer final : public IImGuiRenderer {
 public:
@@ -39,8 +39,13 @@ public:
     void* GetImTextureID(ResourceHandle<TextureTag> handle, ResourceManager& resources) override;
 
 private:
-    /// @brief 生産側スレッドの ImGui コンテキストから、このオブジェクトを引く表。
-    static std::unordered_map<ImGuiContext*, ThreadedImGuiRenderer*>& PlatformOwners();
+    /// @brief ImGui コンテキストから、このオブジェクトを引く表へ登録する。表は全スレッド共通で mutex が守る。
+    /// @param[in] context 生産側 (UI) の ImGui コンテキスト。
+    /// @param[in] owner コンテキストの持ち主。
+    static void RegisterPlatformOwner(ImGuiContext* context, ThreadedImGuiRenderer* owner);
+    /// @brief 表から外す。登録したスレッドと別のスレッドから呼んでもよい。
+    /// @param[in] context 外すコンテキスト。
+    static void UnregisterPlatformOwner(ImGuiContext* context);
     /// @brief 現在の ImGui コンテキストの持ち主。登録がなければ assert で止める。
     static ThreadedImGuiRenderer& PlatformOwner();
     /// @note native viewport の RendererUserData は snapshot が参照する。作成・破棄・Resize だけ worker 完了を待つ。

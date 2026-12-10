@@ -152,7 +152,7 @@ public:
     /// @return 投入した仕事が終わると通過する描画フェンスの値。割れなければ 0。
     /// @pre フレームが開いていること。
     /// @warning Reset でパイプライン状態が全部落ちる。呼び出し側は描画先・ビューポート・
-    /// @note          ルート引数の記憶を捨て直すこと (DX12RecordingState)。
+    /// @note          ルート引数の記憶を捨て直すこと (DX12RootBindingCache)。
     /// @note アロケーターはフレーム末まで Reset しない。投入済みリストが参照する記録メモリを
     /// @note       生かしたまま、同じアロケーターへ追記していく。
     FBZZ_GRAPHICS_API uint64_t SplitGraphicsList();
@@ -172,7 +172,7 @@ public:
     /// @{
     /// @note フレーム用コマンドリストは DX12Renderer 以外 (ImGui/IblBaker) も記録に使い、そこで
     /// @note       ルートシグネチャ・PSO・ディスクリプタヒープを勝手に差し替える。DX12Renderer::Submit
-    /// @note       (DX12RecordingState) は「直前に何を束縛したか」を覚えて冗長設定を弾くため、外部が状態を触ったら
+    /// @note       (DX12RootBindingCache) は「直前に何を束縛したか」を覚えて冗長設定を弾くため、外部が状態を触ったら
     /// @note       この世代を上げて知らせる契約にする (ルートシグネチャの再設定は全ルート引数を無効化するため、
     /// @note       黙って踏むと描画が壊れる)。
     /// @note 外部記録は描画先を追跡できないため、バックバッファへの書き込みも保守的に扱う。

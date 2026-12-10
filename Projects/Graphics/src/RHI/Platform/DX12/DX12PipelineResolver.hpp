@@ -56,7 +56,7 @@ public:
 
     /// @brief ルートシグネチャと PSO キャッシュを初期化する。
     /// @param[in] device 作成に使うデバイス。
-    /// @param[in] bindlessEnabled DX12Context::SupportsBindless の値。
+    /// @param[in] bindlessEnabled DX12DeviceFeatures::SupportsBindless の値。
     FBZZ_GRAPHICS_API bool Initialize(ID3D12Device* device, bool bindlessEnabled);
     FBZZ_GRAPHICS_API void Shutdown();
 

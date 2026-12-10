@@ -50,7 +50,7 @@ bool RenderThread::CalledFromWorker() const
 
 // 条件 ready が満たされるまで待つ。完了の通知 (m_completed) を待ち、条件が満たされたら返る。
 // 待機ポンプが設定されているときは 1 ミリ秒ごとに起きて、OS のメッセージ処理などをその場で進める (待っている間もウィンドウが固まらないようにするため)。
-void RenderThread::Wait(std::unique_lock<std::mutex>& lock, const std::function<bool()>& ready)
+void RenderThread::Wait(std::unique_lock<std::mutex>& lock, util::FunctionRef<bool()> ready)
 {
     // 条件式はミューテックスで守られた完了状態だけを読む。診断用の判定が、待ちの成否を変えることはない。
     // 計測用。待ち時間を CPU トレースに記録する。条件の判定は状態を変えない。
