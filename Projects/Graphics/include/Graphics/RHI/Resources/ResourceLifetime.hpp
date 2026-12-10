@@ -10,6 +10,7 @@
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 #include <Graphics/RHI/Resources/ResourceEpoch.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -21,6 +22,22 @@
 namespace fbzz::renderer {
 
 class ResourceManager;
+
+/// @brief 持ち主の型ごとの通し番号 (スロット) を返す。同じ型には、どの DLL から呼んでも同じ番号を返す。
+/// @param[in] type 持ち主の型 (typeid(T))。
+/// @return 0 から始まる連番。プロセスの終わりまで変わらない。
+/// @note 番号の表は Graphics 側に 1 つだけ持つ。ヘッダーの関数内 static に番号を直接振ると、DLL ごとに別の番号が付き、同じ型の持ち主が 2 つ作られてしまう。
+[[nodiscard]] FBZZ_GRAPHICS_API size_t OwnedSystemSlotOf(std::type_index type);
+
+/// @brief 持ち主の型 T のスロット。呼び出し側のモジュールで 1 回だけ OwnedSystemSlotOf を引き、以後は static を読むだけ。
+/// @tparam T AcquireOwnedSystem に渡す型。
+template<class T>
+[[nodiscard]] size_t OwnedSystemSlot()
+{
+    // 関数内 static の初期化は C++ の規則でスレッドセーフ (最初に来たスレッドだけが引き、他は待つ)。
+    static const size_t slot = OwnedSystemSlotOf(std::type_index{typeid(T)});
+    return slot;
+}
 
 /// @brief ResourceManager の寿命と世代を管理する部品。
 /// @note 持ち主の一覧・Reset の世代・フレーム番号・描画先を切り離した印をここで持つ。
@@ -82,13 +99,14 @@ public:
     [[nodiscard]] T& AcquireOwnedSystem()
     {
         static_assert(std::is_base_of_v<IGpuResourceOwner, T>, "T must implement IGpuResourceOwner");
-        const std::type_index key{typeid(T)};
-        if (auto* found = FindOwnedSystem(key)) {
+        // スロットの配列を番号で引く (ハッシュを計算しない)。毎フレーム・パスごとに呼ばれても軽い。
+        const size_t slot = OwnedSystemSlot<T>();
+        if (auto* found = FindOwnedSystemBySlot(slot)) {
             return static_cast<T&>(*found);
         }
         auto created = std::make_unique<T>();
         T& system = *created;
-        AdoptOwnedSystem(key, std::move(created));
+        AdoptOwnedSystem(std::type_index{typeid(T)}, slot, std::move(created));
         return system;
     }
     /// @brief AcquireOwnedSystem で作った T が既にあれば返す。無ければ作らず null を返す。
@@ -98,7 +116,7 @@ public:
     [[nodiscard]] T* TryGetOwnedSystem() const
     {
         static_assert(std::is_base_of_v<IGpuResourceOwner, T>, "T must implement IGpuResourceOwner");
-        return static_cast<T*>(FindOwnedSystem(std::type_index{typeid(T)}));
+        return static_cast<T*>(FindOwnedSystemBySlot(OwnedSystemSlot<T>()));
     }
 
     /// @brief レンダーターゲットの返却を、登録済みの全持ち主へ登録順に知らせる (IGpuResourceOwner::OnRenderTargetReleased)。
@@ -113,8 +131,13 @@ public:
 private:
     friend class ResourceManager;
 
-    [[nodiscard]] FBZZ_GRAPHICS_API IGpuResourceOwner* FindOwnedSystem(std::type_index key) const;
-    FBZZ_GRAPHICS_API void AdoptOwnedSystem(std::type_index key, std::unique_ptr<IGpuResourceOwner> system);
+    /// @brief スロット番号から AcquireOwnedSystem で作った持ち主を引く。無ければ null。
+    /// @param[in] slot OwnedSystemSlot<T>() の番号。
+    [[nodiscard]] IGpuResourceOwner* FindOwnedSystemBySlot(size_t slot) const
+    {
+        return slot < m_ownedBySlot.size() ? m_ownedBySlot[slot] : nullptr;
+    }
+    FBZZ_GRAPHICS_API void AdoptOwnedSystem(std::type_index key, size_t slot, std::unique_ptr<IGpuResourceOwner> system);
     /// @brief ResourceManager の破棄の前半。スキニングの結び付きを切り、CPU フレームを待ち、生存台帳から外れる。
     void BeginDestruction();
     /// @brief ResourceManager の破棄の後半。切り離していなければ持ち主と全資源を返す。
@@ -125,6 +148,7 @@ private:
     uint64_t m_frameStamp = 0; ///< AdvanceFrame を呼んだ回数。
     std::vector<IGpuResourceOwner*> m_resourceOwners; ///< 登録順の持ち主。Reset と終了で通知する。非所有。
     std::unordered_map<std::type_index, std::unique_ptr<IGpuResourceOwner>> m_ownedSystems; ///< AcquireOwnedSystem が所有する持ち主。
+    std::vector<IGpuResourceOwner*> m_ownedBySlot; ///< m_ownedSystems の持ち主を OwnedSystemSlot の番号で引く索引。未作成の番号は null。非所有 (所有は m_ownedSystems)。
 };
 
 } // namespace fbzz::renderer

@@ -10,6 +10,7 @@
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
+#include <mutex>
 #include <utility>
 
 namespace fbzz::renderer {
@@ -138,18 +139,28 @@ void ResourceLifetime::UnregisterResourceOwner(IGpuResourceOwner& owner)
     owner.ReleaseResources(m_manager);
 }
 
-// 管理が所有している仕組み (型で区別) を探す。なければ nullptr。
-IGpuResourceOwner* ResourceLifetime::FindOwnedSystem(std::type_index key) const
+/// @brief 持ち主の型ごとの通し番号を返す。番号の表はこの 1 か所だけが持つので、DLL をまたいでも同じ型は同じ番号になる。
+size_t OwnedSystemSlotOf(std::type_index type)
 {
-    const auto found = m_ownedSystems.find(key);
-    return found == m_ownedSystems.end() ? nullptr : found->second.get();
+    // 複数のスレッドが、それぞれ別の ResourceManager のために初めて呼ぶことがある。表は 1 つを共有するので mutex で守る。
+    // 守る対象は slots の読み書きだけで、呼ばれる回数は「型の数 × モジュールの数」だけなので、毎フレームの費用にはならない。
+    static std::mutex mutex;
+    static std::unordered_map<std::type_index, size_t> slots;
+    const std::lock_guard<std::mutex> lock(mutex);
+    // 無ければ現在の個数を新しい番号にする (0, 1, 2 ... と連番になる)。
+    return slots.try_emplace(type, slots.size()).first->second;
 }
 
 // 仕組みの所有権を管理が引き取り、持ち主としても登録する。管理の破棄と一緒に仕組みも片付く。
-void ResourceLifetime::AdoptOwnedSystem(std::type_index key, std::unique_ptr<IGpuResourceOwner> system)
+void ResourceLifetime::AdoptOwnedSystem(std::type_index key, size_t slot, std::unique_ptr<IGpuResourceOwner> system)
 {
     IGpuResourceOwner& owner = *system;
     m_ownedSystems[key] = std::move(system);
+    // 登録 (CreateResources) の中で別の持ち主が引かれても壊れないよう、索引は登録より先に埋める。
+    if (slot >= m_ownedBySlot.size()) {
+        m_ownedBySlot.resize(slot + 1, nullptr);
+    }
+    m_ownedBySlot[slot] = &owner;
     RegisterResourceOwner(owner);
 }
 
