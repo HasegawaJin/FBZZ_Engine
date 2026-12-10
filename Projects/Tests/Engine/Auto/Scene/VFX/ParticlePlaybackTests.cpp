@@ -66,7 +66,7 @@ TEST_F(ParticlePlaybackTest, TimedBurstWithoutDurationFiresOnceInPlaybackAndScru
     ASSERT_EQ(emitter.runtime.particles.size(), 3u);
     const auto particles = emitter.runtime.particles;
     const auto playTime = emitter.runtime.playTime;
-    scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, emitter, 0.5f, 0.5f, m_frame);
+    scene::ScrubParticleEmitterForEditor({m_scene, m_world, object, emitter}, 0.5f, 0.5f, m_frame);
     ASSERT_EQ(emitter.runtime.particles.size(), 3u);
     EXPECT_NEAR(emitter.runtime.playTime, playTime, testkit::kTolerance);
     for (size_t index = 0; index < particles.size(); ++index) {
@@ -116,7 +116,7 @@ TEST_F(ParticlePlaybackTest, DelayLoopAndPrewarmUseTheSamePlaybackStep)
     const auto playTime = emitter.runtime.playTime;
     const auto fired = emitter.runtime.burstCyclesFired;
     ASSERT_GT(count, 2u);
-    scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, emitter, 0.5f, 0.5f, m_frame);
+    scene::ScrubParticleEmitterForEditor({m_scene, m_world, object, emitter}, 0.5f, 0.5f, m_frame);
     EXPECT_EQ(emitter.runtime.particles.size(), count);
     EXPECT_EQ(emitter.runtime.burstCyclesFired, fired);
     EXPECT_TRUE(emitter.runtime.prewarmed);
@@ -148,7 +148,7 @@ TEST_F(ParticlePlaybackTest, RoundedWholeFrameScrubDoesNotLoseTheLastEmission)
     ASSERT_EQ(emitter.runtime.particles.size(), 31u);
     const auto particles = emitter.runtime.particles;
     const float target = 31.0f / 60.0f;
-    scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, emitter, target, target, m_frame);
+    scene::ScrubParticleEmitterForEditor({m_scene, m_world, object, emitter}, target, target, m_frame);
     ASSERT_EQ(emitter.runtime.particles.size(), 31u);
     for (size_t index = 0; index < particles.size(); ++index)
         EXPECT_VEC3_NEAR(emitter.runtime.particles[index].position, particles[index].position, testkit::kTolerance);
@@ -244,7 +244,7 @@ TEST_F(ParticlePlaybackTest, RenderExtractionConsumesCpuSnapshotWithoutAdvancing
     handles.particleShader = resources.Shaders().Load("Particle.hlsl");
     const uint32_t indices[]{0, 1, 2};
     handles.particleIB = resources.Buffers().CreateIndex(indices, 3);
-    scene::RenderViewInputs render(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+    scene::RenderViewInputs render(m_scene, {device, resources, camera, settings, {}, UINT32_MAX, handles});
     renderer::RenderPassOutputs renderOutputs;
     render.frameCount = m_frame;
     renderer::EffectRenderInputs output;

@@ -279,22 +279,26 @@ physics::RigidBody* RagdollRig::GetBody(int bodyIndex) const
     return m_bodies[static_cast<std::size_t>(bodyIndex)].body.get();
 }
 
-void RagdollRig::Build(const std::vector<RagdollBonePose>& bones, const RagdollProfile& profile)
+namespace {
+/// @brief 骨に剛体を作るべきかを、定義と «入れ物» の骨かどうかで決める。
+bool ShouldCreateBody(const RagdollProfile& profile, const std::string& boneName, int child,
+                      const RagdollBodyDefinition* definition)
 {
-    Clear();
-    if (bones.empty()) {
-        return;
+    if (profile.definitionsOnly && !definition) {
+        return false;
     }
+    if (child < 0 && !definition) {
+        return false;
+    }
+    // Root / Armature のような «入れ物» は枝だけ辿る。剛体を作ると、子の骨まで
+    // 数 m 離れているぶんの棒が 1 本できてしまう。
+    return definition || !profile.IsBodyless(boneName);
+}
 
+/// @brief 骨ごとの最初の子の添字を求める。剛体はここまでを 1 本のカプセルとして張る。
+std::vector<int> FindFirstChildren(const std::vector<RagdollBonePose>& bones)
+{
     const std::size_t count = bones.size();
-    for (const auto& definition:profile.bodies) {
-        if (std::none_of(bones.begin(),bones.end(),[&](const auto& bone){return bone.name==definition.bone;})) {
-            m_unmatchedBones.push_back(definition.bone);
-        }
-    }
-    m_boneToBody.assign(count, -1);
-
-    // 最初の子。剛体はここまでを 1 本のカプセルとして張る。
     std::vector<int> firstChild(count, -1);
     for (std::size_t i = 0; i < count; ++i) {
         const int parent = bones[i].parent;
@@ -305,19 +309,100 @@ void RagdollRig::Build(const std::vector<RagdollBonePose>& bones, const RagdollP
             firstChild[static_cast<std::size_t>(parent)] = static_cast<int>(i);
         }
     }
+    return firstChild;
+}
+}
 
-    for (std::size_t i = 0; i < count; ++i) {
+void RagdollRig::RecordUnmatchedDefinitions(const std::vector<RagdollBonePose>& bones, const RagdollProfile& profile)
+{
+    for (const auto& definition:profile.bodies) {
+        if (std::none_of(bones.begin(),bones.end(),[&](const auto& bone){return bone.name==definition.bone;})) {
+            m_unmatchedBones.push_back(definition.bone);
+        }
+    }
+}
+
+RagdollRig::BodyLink RagdollRig::MakeBodyLink(const RagdollBonePose& bone, int boneIndex,
+                                              const RagdollBodyDefinition* definition, float length,
+                                              const RagdollBoneSettings& settings)
+{
+    // 骨の長さから、カプセルの半径と半分の高さを決める。
+    const float radius = std::max({ length * settings.radiusRatio,
+                                    settings.radiusMin, kMinBoneLength });
+    const float halfHeight = std::max(length * 0.5f - radius, kMinBoneLength);
+
+    // ボディのリンクを作り、定義があればその形状と大きさ (骨のスケール込み) で上書きする。
+    BodyLink link;
+    link.boneIndex = boneIndex;
+    link.name = bone.name;
+    link.authoredDrive = definition != nullptr;
+    if (definition) {
+        link.baseDrive = link.activeDrive = definition->drive;
+    }
+    link.shape = definition ? definition->shape : RagdollBodyShape::CAPSULE;
+    link.radius = radius;
+    link.halfHeight = halfHeight;
+    if (definition) {
+        const auto s = bone.scale;
+        const float scale = std::max({std::abs(s.x),std::abs(s.y),std::abs(s.z)});
+        link.radius = definition->radius * scale;
+        link.halfHeight = definition->halfHeight * scale;
+        link.halfExtents = definition->halfExtents * scale;
+    }
+    // 形状に合うコライダーを作る。
+    if (link.shape == RagdollBodyShape::BOX) {
+        link.collider = std::make_unique<RagdollBoxCollider>(link.halfExtents);
+    }
+    else if (link.shape == RagdollBodyShape::SPHERE) {
+        link.halfHeight = 0.0f;
+        link.collider = std::make_unique<physics::SphereCollider>(link.radius);
+    } else {
+        link.collider = std::make_unique<physics::CapsuleCollider>(link.radius,link.halfHeight);
+        link.caps[0] = std::make_unique<physics::SphereCollider>(link.radius);
+        link.caps[1] = std::make_unique<physics::SphereCollider>(link.radius);
+    }
+    // 剛体を作る。
+    link.body      = std::make_unique<physics::RigidBody>();
+    return link;
+}
+
+void RagdollRig::PlaceBody(BodyLink& link, const RagdollBonePose& bone, const RagdollBodyDefinition* definition,
+                           const math::Vector3& segment, const RagdollBoneSettings& settings)
+{
+    // CapsuleCollider の中心線はローカル Y。剛体の Y を骨の向きへ合わせる。
+    // 関節フレーム (X = 骨) はこれとは別に XPBDJoint 側が持つので衝突しない。
+    const math::Quaternion bodyRotation = definition
+        ? (bone.rotation * definition->rotation).Normalized()
+        : AlignAxis(bone.rotation, math::Vector3::UP, segment);
+    const auto center = definition ? definition->center : math::Vector3::ZERO;
+    const auto scale = bone.scale;
+    const math::Vector3 bodyPosition = definition
+        ? bone.position + bone.rotation * math::Vector3{center.x*scale.x,center.y*scale.y,center.z*scale.z}
+        : bone.position + segment * 0.5f;
+
+    const float mass = definition && definition->mass > 0.0f ? definition->mass : std::max(link.collider->ComputeVolume() * settings.density, 1.0e-3f);
+    link.mass = mass;
+    link.body->SetPosition(bodyPosition);
+    link.body->SetRotation(bodyRotation);
+    link.body->SetInertiaFromCollider(link.collider.get());
+    link.body->SetMass(mass);
+    if (definition && definition->inertia.LengthSq() > 0.0f) {
+        (void)link.body->SetInertiaDiagonal(definition->inertia);
+    }
+
+    // 骨 = 剛体 × これ。以後の捕獲も書き戻しもこの 2 つだけで往復する。
+    const math::Quaternion inverseBody = bodyRotation.Inverse();
+    link.boneOffset   = inverseBody * (bone.position - bodyPosition);
+    link.boneRotation = (inverseBody * bone.rotation).Normalized();
+}
+
+void RagdollRig::CreateBodies(const std::vector<RagdollBonePose>& bones, const RagdollProfile& profile,
+                              const std::vector<int>& firstChild)
+{
+    for (std::size_t i = 0; i < bones.size(); ++i) {
         const int child = firstChild[i];
         const auto* definition = profile.FindBody(bones[i].name);
-        if (profile.definitionsOnly && !definition) {
-            continue;
-        }
-        if (child < 0 && !definition) {
-            continue;
-        }
-        // Root / Armature のような «入れ物» は枝だけ辿る。剛体を作ると、子の骨まで
-        // 数 m 離れているぶんの棒が 1 本できてしまう。
-        if (!definition && profile.IsBodyless(bones[i].name)) {
+        if (!ShouldCreateBody(profile, bones[i].name, child, definition)) {
             continue;
         }
 
@@ -334,78 +419,16 @@ void RagdollRig::Build(const std::vector<RagdollBonePose>& bones, const RagdollP
         if (!matched) {
             m_unmatchedBones.push_back(bones[i].name);
         }
-        // 骨の長さから、カプセルの半径と半分の高さを決める。
-        const float radius = std::max({ length * settings.radiusRatio,
-                                        settings.radiusMin, kMinBoneLength });
-        const float halfHeight = std::max(length * 0.5f - radius, kMinBoneLength);
-
-        // ボディのリンクを作り、定義があればその形状と大きさ (骨のスケール込み) で上書きする。
-        BodyLink link;
-        link.boneIndex = static_cast<int>(i);
-        link.name = bones[i].name;
-        link.authoredDrive = definition != nullptr;
-        if (definition) {
-            link.baseDrive = link.activeDrive = definition->drive;
-        }
-        link.shape = definition ? definition->shape : RagdollBodyShape::CAPSULE;
-        link.radius = radius;
-        link.halfHeight = halfHeight;
-        if (definition) {
-            const auto s = bones[i].scale;
-            const float scale = std::max({std::abs(s.x),std::abs(s.y),std::abs(s.z)});
-            link.radius = definition->radius * scale;
-            link.halfHeight = definition->halfHeight * scale;
-            link.halfExtents = definition->halfExtents * scale;
-        }
-        // 形状に合うコライダーを作る。
-        if (link.shape == RagdollBodyShape::BOX) {
-            link.collider = std::make_unique<RagdollBoxCollider>(link.halfExtents);
-        }
-        else if (link.shape == RagdollBodyShape::SPHERE) {
-            link.halfHeight = 0.0f;
-            link.collider = std::make_unique<physics::SphereCollider>(link.radius);
-        } else {
-            link.collider = std::make_unique<physics::CapsuleCollider>(link.radius,link.halfHeight);
-            link.caps[0] = std::make_unique<physics::SphereCollider>(link.radius);
-            link.caps[1] = std::make_unique<physics::SphereCollider>(link.radius);
-        }
-        // 剛体を作る。
-        link.body      = std::make_unique<physics::RigidBody>();
-
-        // CapsuleCollider の中心線はローカル Y。剛体の Y を骨の向きへ合わせる。
-        // 関節フレーム (X = 骨) はこれとは別に XPBDJoint 側が持つので衝突しない。
-        const math::Quaternion bodyRotation = definition
-            ? (bones[i].rotation * definition->rotation).Normalized()
-            : AlignAxis(bones[i].rotation, math::Vector3::UP, segment);
-        const auto center = definition ? definition->center : math::Vector3::ZERO;
-        const auto scale = bones[i].scale;
-        const math::Vector3 bodyPosition = definition
-            ? bones[i].position + bones[i].rotation * math::Vector3{center.x*scale.x,center.y*scale.y,center.z*scale.z}
-            : bones[i].position + segment * 0.5f;
-
-        const float mass = definition && definition->mass > 0.0f ? definition->mass : std::max(link.collider->ComputeVolume() * settings.density, 1.0e-3f);
-        link.mass = mass;
-        link.body->SetPosition(bodyPosition);
-        link.body->SetRotation(bodyRotation);
-        link.body->SetInertiaFromCollider(link.collider.get());
-        link.body->SetMass(mass);
-        if (definition && definition->inertia.LengthSq() > 0.0f) {
-            (void)link.body->SetInertiaDiagonal(definition->inertia);
-        }
-
-        // 骨 = 剛体 × これ。以後の捕獲も書き戻しもこの 2 つだけで往復する。
-        const math::Quaternion inverseBody = bodyRotation.Inverse();
-        link.boneOffset   = inverseBody * (bones[i].position - bodyPosition);
-        link.boneRotation = (inverseBody * bones[i].rotation).Normalized();
+        BodyLink link = MakeBodyLink(bones[i], static_cast<int>(i), definition, length, settings);
+        PlaceBody(link, bones[i], definition, segment, settings);
 
         m_boneToBody[i] = static_cast<int>(m_bodies.size());
         m_bodies.push_back(std::move(link));
     }
+}
 
-    for (BodyLink& link : m_bodies) {
-        m_solver.AddBody(link.body.get());
-    }
-
+void RagdollRig::LinkParentBodies(const std::vector<RagdollBonePose>& bones)
+{
     // 親側の剛体は、骨の親を遡って最初に見つかったもの。
     for (std::size_t bodyIndex = 0; bodyIndex < m_bodies.size(); ++bodyIndex) {
         const std::size_t boneIndex = static_cast<std::size_t>(m_bodies[bodyIndex].boneIndex);
@@ -419,14 +442,20 @@ void RagdollRig::Build(const std::vector<RagdollBonePose>& bones, const RagdollP
             break;
         }
     }
+}
 
+void RagdollRig::AddDriveConstraints()
+{
     // 駆動を構造関節より先に解く。可動域と接触が最終的な形を制限する。
     for (auto& link : m_bodies) {
         auto drive=std::make_unique<physics::XPBDBodyDrive>(link.body.get());
         link.drive=drive.get();
         m_solver.AddConstraint(std::move(drive));
     }
+}
 
+void RagdollRig::AddRootAnchors()
+{
     // 親の関節を持たない剛体をアニメーションへ繋ぎ止める。一番柔らかいものを先に置く
     // 規約 (後に解いた方が勝つ) のため関節より «先に» 解く。繋ぎ止めが関節や接触に
     // 勝つと、骨が伸びてでも根が目標へ寄ることになる。
@@ -439,7 +468,11 @@ void RagdollRig::Build(const std::vector<RagdollBonePose>& bones, const RagdollP
         m_anchorBody.push_back(static_cast<int>(bodyIndex));
         m_solver.AddConstraint(std::move(anchor));
     }
+}
 
+void RagdollRig::CreateJoints(const std::vector<RagdollBonePose>& bones, const RagdollProfile& profile,
+                              const std::vector<int>& firstChild)
+{
     // 関節は «骨の位置» に立てる。
     std::vector<int> bodyDepth(m_bodies.size(), 0);
     for (std::size_t bodyIndex = 0; bodyIndex < m_bodies.size(); ++bodyIndex) {
@@ -482,7 +515,19 @@ void RagdollRig::Build(const std::vector<RagdollBonePose>& bones, const RagdollP
         m_joints.push_back(jointLink);
         m_solver.AddConstraint(std::move(joint));
     }
+}
 
+bool RagdollRig::IsInSubtree(std::size_t body, int root) const
+{
+    int ancestor = static_cast<int>(body);
+    while (ancestor >= 0 && ancestor != root) {
+        ancestor = m_bodies[static_cast<std::size_t>(ancestor)].parentBody;
+    }
+    return ancestor == root;
+}
+
+void RagdollRig::MeasureHoldMoments()
+{
     // 各関節が «その先を支える» のに要るトルクの素。実トルクは これ × |g|。バインドポーズ
     // では脚がまっすぐ下を向いていて重力に垂直な腕の長さがほぼ 0 になり、真横の姿勢を
     // 基準にすると «必要トルク 0» と出てしまうため、姿勢に依らず決まる «関節からの
@@ -492,18 +537,17 @@ void RagdollRig::Build(const std::vector<RagdollBonePose>& bones, const RagdollP
         float moment = 0.0f;
         for (std::size_t b = 0; b < m_bodies.size(); ++b) {
             // この関節に載っているのは childBody から先の部分木だけ。
-            int ancestor = static_cast<int>(b);
-            while (ancestor >= 0 && ancestor != link.childBody) {
-                ancestor = m_bodies[static_cast<std::size_t>(ancestor)].parentBody;
-            }
-            if (ancestor != link.childBody) {
+            if (!IsInSubtree(b, link.childBody)) {
                 continue;
             }
             moment += m_bodies[b].mass * (m_bodies[b].body->GetPosition() - anchor).Length();
         }
         link.holdMoment = moment;
     }
+}
 
+void RagdollRig::MeasureAnchorMasses()
+{
     // 繋ぎ止めの強さの素。**根 1 本ごとに、その根がぶら下げている部分木だけ**を数える。
     // 骨の並びは 1 本の木とは限らず、壊れた脚だけを落とす構成 (BossPolarityRigComponent)
     // では繋がっていない脚が 4 本同じソルバに乗るため、全身の合計を全部の根へ配ると
@@ -516,11 +560,7 @@ void RagdollRig::Build(const std::vector<RagdollBonePose>& bones, const RagdollP
         const math::Vector3 root =
             m_bodies[static_cast<std::size_t>(anchorBody)].body->GetPosition();
         for (std::size_t b = 0; b < m_bodies.size(); ++b) {
-            int ancestor = static_cast<int>(b);
-            while (ancestor >= 0 && ancestor != anchorBody) {
-                ancestor = m_bodies[static_cast<std::size_t>(ancestor)].parentBody;
-            }
-            if (ancestor != anchorBody) {
+            if (!IsInSubtree(b, anchorBody)) {
                 continue;
             }
             m_anchorMass[a]   += m_bodies[b].mass;
@@ -528,16 +568,19 @@ void RagdollRig::Build(const std::vector<RagdollBonePose>& bones, const RagdollP
                                  (m_bodies[b].body->GetPosition() - root).Length();
         }
     }
-    for (const BodyLink& link : m_bodies) {
-        m_totalMass += link.mass;
-    }
+}
 
+void RagdollRig::AddVelocityProjection()
+{
     auto velocityProjection = std::make_unique<RagdollJointVelocityProjection>(m_contact->MutableContacts());
     for (const auto& link : m_joints) {
         velocityProjection->AddJoint(*link.joint);
     }
     m_solver.AddConstraint(std::move(velocityProjection));
+}
 
+void RagdollRig::AddGroundContacts()
+{
     // 接地はカプセルの両端で取る。中心 1 点だと寝かせた胴が床へ半分めり込む。ソルバは
     // 登録順に解き Gauss-Seidel は後に解いた方が勝つため、床は関節より後に足す:
     // «骨がわずかに伸びてでも床から出る» になり、逆だと骨の長さを守るために
@@ -564,12 +607,41 @@ void RagdollRig::Build(const std::vector<RagdollBonePose>& bones, const RagdollP
         }
     }
     m_solver.AddConstraint(std::move(ground));
+}
+
+void RagdollRig::Build(const std::vector<RagdollBonePose>& bones, const RagdollProfile& profile)
+{
+    Clear();
+    if (bones.empty()) {
+        return;
+    }
+
+    RecordUnmatchedDefinitions(bones, profile);
+    m_boneToBody.assign(bones.size(), -1);
+    const std::vector<int> firstChild = FindFirstChildren(bones);
+    CreateBodies(bones, profile, firstChild);
+
+    for (BodyLink& link : m_bodies) {
+        m_solver.AddBody(link.body.get());
+    }
+
+    LinkParentBodies(bones);
+    AddDriveConstraints();
+    AddRootAnchors();
+    CreateJoints(bones, profile, firstChild);
+    MeasureHoldMoments();
+    MeasureAnchorMasses();
+    for (const BodyLink& link : m_bodies) {
+        m_totalMass += link.mass;
+    }
+
+    AddVelocityProjection();
+    AddGroundContacts();
 
     m_contact->Build(bones, profile);
     ApplyDrive();
 }
 
-/// @note 本体と頂点の近接プローブを一度だけ組み、以後は姿勢だけ同期する。自己衝突には本体だけを使う。
 void RagdollRig::SetGround(float height, float friction)
 {
     if (m_groundHeight == height && m_groundFriction == friction) {
@@ -795,15 +867,9 @@ void RagdollRig::CaptureContactPoses()
     }
 }
 
-void RagdollRig::UpdateRest(float dt)
+RagdollRig::RestSupport RagdollRig::ScanRestSupport() const
 {
-    if (m_controls->HasGrabs() || !m_contact->Settings().allowRest || m_driveEnabled || m_standing->IsEnabled() || dt <= 0.0f || m_bodies.empty()) {
-        ResetRest();
-        return;
-    }
-
-    bool supported = false;
-    bool dynamicContact = false;
+    RestSupport result;
     const auto up = -m_solver.GetGravity().NormalizedOr(-math::Vector3::UP);
     for (const auto& contact : m_contact->Contacts()) {
         if (!contact.IsTouching()) {
@@ -816,37 +882,61 @@ void RagdollRig::UpdateRest(float dt)
         }
         const auto* other = ownA >= 0 ? contact.GetOther() : contact.GetBody();
         if (other && !other->IsStatic()) {
-            dynamicContact = true;
+            result.dynamicContact = true;
             continue;
         }
         const auto normal = ownA >= 0 ? contact.GetNormal() : -contact.GetNormal();
-        supported = supported || math::Vector3::Dot(normal, up) > 0.25f;
+        result.supported = result.supported || math::Vector3::Dot(normal, up) > 0.25f;
     }
     if (m_groundHeight != kNoGround) {
         for (const auto& link : m_bodies) {
             const float bottom = link.Bottom(link.body->GetPosition(),link.body->GetRotation());
-            supported = supported || bottom <= m_groundHeight + 0.002f;
+            result.supported = result.supported || bottom <= m_groundHeight + 0.002f;
         }
     }
+    return result;
+}
 
-    float motion = 0.0f;
-    float peakMotion = 0.0f;
-    float mass = 0.0f;
-    bool moved = false;
+RagdollRig::RestMotion RagdollRig::MeasureRestMotion(float dt) const
+{
+    RestMotion result;
     for (const auto& link : m_bodies) {
         const auto delta = link.body->GetPosition() - link.previousPosition;
         const auto angular = physics::AngularVelocityFromDelta(
             link.previousRotation, link.body->GetRotation(), dt);
         const float reach = link.Reach();
         const float surfaceMotion=delta.LengthSq()/(dt*dt)+angular.LengthSq()*reach*reach;
-        motion += link.mass * surfaceMotion;
-        peakMotion=std::max(peakMotion,surfaceMotion);
-        mass += link.mass;
-        moved = moved || delta.LengthSq() > 0.005f * 0.005f || angular.LengthSq() * dt * dt > 0.02f * 0.02f;
+        result.motion += link.mass * surfaceMotion;
+        result.peakMotion=std::max(result.peakMotion,surfaceMotion);
+        result.mass += link.mass;
+        result.moved = result.moved || delta.LengthSq() > 0.005f * 0.005f || angular.LengthSq() * dt * dt > 0.02f * 0.02f;
     }
+    return result;
+}
+
+void RagdollRig::FreezeBodies()
+{
+    for (const auto& link : m_bodies) {
+        link.body->SetPosition(link.previousPosition);
+        link.body->SetRotation(link.previousRotation);
+        link.body->SetVelocity(math::Vector3::ZERO);
+        link.body->SetAngularVelocity(math::Vector3::ZERO);
+    }
+}
+
+void RagdollRig::UpdateRest(float dt)
+{
+    if (m_controls->HasGrabs() || !m_contact->Settings().allowRest || m_driveEnabled || m_standing->IsEnabled() || dt <= 0.0f || m_bodies.empty()) {
+        ResetRest();
+        return;
+    }
+
+    const RestSupport support = ScanRestSupport();
+    const RestMotion motion = MeasureRestMotion(dt);
     // 個々の骨は sleep させず、支持された Passive の関節体全体を質量加重の表面速度で判定する。
     // 接触解決は休止中も続け、支持の消失・動的接触・姿勢の変化で再開する。
-    if (!supported || dynamicContact || mass <= 0.0f || motion / mass > 0.05f * 0.05f || peakMotion > 0.15f * 0.15f || (m_resting && moved)) {
+    if (!support.supported || support.dynamicContact || motion.mass <= 0.0f || motion.motion / motion.mass > 0.05f * 0.05f
+        || motion.peakMotion > 0.15f * 0.15f || (m_resting && motion.moved)) {
         ResetRest();
         return;
     }
@@ -858,12 +948,7 @@ void RagdollRig::UpdateRest(float dt)
         CaptureContactPoses();
         m_resting = true;
     }
-    for (const auto& link : m_bodies) {
-        link.body->SetPosition(link.previousPosition);
-        link.body->SetRotation(link.previousRotation);
-        link.body->SetVelocity(math::Vector3::ZERO);
-        link.body->SetAngularVelocity(math::Vector3::ZERO);
-    }
+    FreezeBodies();
 }
 
 void RagdollRig::Step(float dt)
@@ -962,20 +1047,73 @@ float RagdollRig::MeasureDeviation(const std::vector<RagdollBonePose>& bones) co
     return worst;
 }
 
-void RagdollRig::BuildDebugLines(std::vector<RagdollDebugLine>& out) const
-{
-    using Kind = RagdollDebugLine::Kind;
-    const auto push = [&out](const math::Vector3& from, const math::Vector3& to, Kind kind) {
-        out.push_back(RagdollDebugLine{ from, to, kind });
-    };
+namespace {
+using DebugKind = RagdollDebugLine::Kind;
 
+/// @brief 描画線を 1 本足す。
+void PushDebugLine(std::vector<RagdollDebugLine>& out, const math::Vector3& from, const math::Vector3& to, DebugKind kind)
+{
+    out.push_back(RagdollDebugLine{ from, to, kind });
+}
+
+/// @brief 関節の可動域のスイング境界を、折れ線で描画線へ足す。
+/// @param[in] limits 関節の可動域。
+/// @param[in] anchor 親側の支点 (ワールド空間 [m])。
+/// @param[in] frame 親側の関節フレームの回転。
+/// @param[in] length 軸の描画長 [m]。
+/// @param[in] kind 描画線の種別。
+/// @param[in,out] out 描画線の追加先。
+void AppendSwingLimitLines(const physics::XPBDJointLimits& limits, const math::Vector3& anchor,
+                           const math::Quaternion& frame, float length, DebugKind kind,
+                           std::vector<RagdollDebugLine>& out)
+{
+    // XPBDJoint::SolveLimits はスイングを単一の回転ベクトルで測る。
+    const auto swingTip = [&](const math::Vector3& rotationVector) {
+        const auto swing = math::Quaternion::FromAxisAngle(
+            rotationVector.NormalizedOr(math::Vector3::UP), rotationVector.Length());
+        return anchor + (frame * swing) * math::Vector3::RIGHT * length;
+    };
+    const auto drawSwingEdge = [&](const math::Vector3& fixed, const math::Vector3& axis, float from, float to) {
+        // 最短回転は π まで。境界円上はすべて関節の −X に写る。
+        const float remaining = math::PI * math::PI - fixed.LengthSq();
+        if (remaining < 0.0f) {
+            return;
+        }
+        const float reach = std::sqrt(remaining);
+        if (std::min(from, to) > reach || std::max(from, to) < -reach) {
+            return;
+        }
+        const float start = std::clamp(from, -reach, reach);
+        const float end = std::clamp(to, -reach, reach);
+        auto previous = swingTip(fixed + axis * start);
+        PushDebugLine(out, anchor, previous, kind);
+
+        // 広い屈曲域でも端同士を直線でつないで可動域を横切らないようにする。
+        constexpr float MAX_SEGMENT_ANGLE = 15.0f * math::DEG2RAD;
+        const int segments = static_cast<int>(std::ceil(std::abs(end - start) / MAX_SEGMENT_ANGLE));
+        for (int i = 1; i <= segments; ++i) {
+            const float fraction = static_cast<float>(i) / static_cast<float>(segments);
+            const auto tip = swingTip(fixed + axis * std::lerp(start, end, fraction));
+            PushDebugLine(out, previous, tip, kind);
+            previous = tip;
+        }
+    };
+    drawSwingEdge(math::Vector3::FORWARD * limits.swingMinZ, math::Vector3::UP, limits.swingMinY, limits.swingMaxY);
+    drawSwingEdge(math::Vector3::UP * limits.swingMaxY, math::Vector3::FORWARD, limits.swingMinZ, limits.swingMaxZ);
+    drawSwingEdge(math::Vector3::FORWARD * limits.swingMaxZ, math::Vector3::UP, limits.swingMaxY, limits.swingMinY);
+    drawSwingEdge(math::Vector3::UP * limits.swingMinY, math::Vector3::FORWARD, limits.swingMaxZ, limits.swingMinZ);
+}
+}
+
+void RagdollRig::AppendBodyDebugLines(std::vector<RagdollDebugLine>& out) const
+{
     for (const BodyLink& link : m_bodies) {
         // 接触探索時の姿勢は拘束を解く前のため、形状のコピーを解決後の剛体姿勢で描く。
         const auto drawBody = [&](auto collider) {
             collider.Update(link.body->GetPosition(), link.body->GetRotation());
             const auto geometry = physics::BuildColliderDebugGeometry(collider);
             for (const auto& line : geometry.lines) {
-                push(line.from, line.to, Kind::Body);
+                PushDebugLine(out, line.from, line.to, DebugKind::Body);
             }
         };
         switch (link.shape) {
@@ -990,69 +1128,43 @@ void RagdollRig::BuildDebugLines(std::vector<RagdollDebugLine>& out) const
             break;
         }
     }
+}
 
+void RagdollRig::AppendJointDebugLines(std::vector<RagdollDebugLine>& out) const
+{
     for (const JointLink& link : m_joints) {
         const physics::XPBDJoint& joint = *link.joint;
         const BodyLink& child = m_bodies[static_cast<std::size_t>(link.childBody)];
         const math::Vector3 anchor = joint.GetAnchorParentWorld();
         const math::Quaternion frame = joint.GetParentFrameWorld();
         const physics::XPBDJointLimits& limits = joint.Limits();
-        const Kind kind = joint.IsDriveSaturated() || (child.drive && child.drive->IsSaturated())
-            ? Kind::JointSaturated : Kind::Joint;
+        const DebugKind kind = joint.IsDriveSaturated() || (child.drive && child.drive->IsSaturated())
+            ? DebugKind::JointSaturated : DebugKind::Joint;
 
         const float length = std::max(child.Reach(), 0.05f);
         const auto childAnchor = child.body->GetPosition() + child.body->GetRotation() * joint.GetAnchorChild();
 
         // 拘束で両支点が離れても、中立の X 軸と子の X 軸はそれぞれの支点から描く。
-        push(anchor, anchor + frame * math::Vector3::RIGHT * length, kind);
-        push(childAnchor, childAnchor + joint.GetChildFrameWorld() * math::Vector3::RIGHT * (length * 1.2f), kind);
+        PushDebugLine(out, anchor, anchor + frame * math::Vector3::RIGHT * length, kind);
+        PushDebugLine(out, childAnchor, childAnchor + joint.GetChildFrameWorld() * math::Vector3::RIGHT * (length * 1.2f), kind);
         if (!limits.enabled) {
             continue;
         }
-
-        // XPBDJoint::SolveLimits はスイングを単一の回転ベクトルで測る。
-        const auto swingTip = [&](const math::Vector3& rotationVector) {
-            const auto swing = math::Quaternion::FromAxisAngle(
-                rotationVector.NormalizedOr(math::Vector3::UP), rotationVector.Length());
-            return anchor + (frame * swing) * math::Vector3::RIGHT * length;
-        };
-        const auto drawSwingEdge = [&](const math::Vector3& fixed, const math::Vector3& axis, float from, float to) {
-            // 最短回転は π まで。境界円上はすべて関節の −X に写る。
-            const float remaining = math::PI * math::PI - fixed.LengthSq();
-            if (remaining < 0.0f) {
-                return;
-            }
-            const float reach = std::sqrt(remaining);
-            if (std::min(from, to) > reach || std::max(from, to) < -reach) {
-                return;
-            }
-            const float start = std::clamp(from, -reach, reach);
-            const float end = std::clamp(to, -reach, reach);
-            auto previous = swingTip(fixed + axis * start);
-            push(anchor, previous, kind);
-
-            // 広い屈曲域でも端同士を直線でつないで可動域を横切らないようにする。
-            constexpr float MAX_SEGMENT_ANGLE = 15.0f * math::DEG2RAD;
-            const int segments = static_cast<int>(std::ceil(std::abs(end - start) / MAX_SEGMENT_ANGLE));
-            for (int i = 1; i <= segments; ++i) {
-                const float fraction = static_cast<float>(i) / static_cast<float>(segments);
-                const auto tip = swingTip(fixed + axis * std::lerp(start, end, fraction));
-                push(previous, tip, kind);
-                previous = tip;
-            }
-        };
-        drawSwingEdge(math::Vector3::FORWARD * limits.swingMinZ, math::Vector3::UP, limits.swingMinY, limits.swingMaxY);
-        drawSwingEdge(math::Vector3::UP * limits.swingMaxY, math::Vector3::FORWARD, limits.swingMinZ, limits.swingMaxZ);
-        drawSwingEdge(math::Vector3::FORWARD * limits.swingMaxZ, math::Vector3::UP, limits.swingMaxY, limits.swingMinY);
-        drawSwingEdge(math::Vector3::UP * limits.swingMinY, math::Vector3::FORWARD, limits.swingMaxZ, limits.swingMinZ);
+        AppendSwingLimitLines(limits, anchor, frame, length, kind, out);
     }
+}
+
+void RagdollRig::BuildDebugLines(std::vector<RagdollDebugLine>& out) const
+{
+    AppendBodyDebugLines(out);
+    AppendJointDebugLines(out);
 
     for (const physics::XPBDContact& contact : m_contact->Contacts()) {
         if (contact.GetPenetration() <= 0.0f) {
             continue;
         }
         const math::Vector3 point = contact.ContactPointWorld();
-        push(point, point + contact.GetNormal() * 0.25f, Kind::Contact);
+        PushDebugLine(out, point, point + contact.GetNormal() * 0.25f, DebugKind::Contact);
     }
 }
 

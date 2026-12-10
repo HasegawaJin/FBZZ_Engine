@@ -398,200 +398,266 @@ void ParallelFor(int count, Fn fn)
 /// @note BakeInput のコピーだけを使い、シーンのいかなるポインタにも触れない純粋な計算関数。
 /// @note std::async で任意のスレッドから呼ばれる。
 
-static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progress = nullptr)
+namespace {
+
+constexpr uint8_t kWalkable = static_cast<uint8_t>(NavMeshBakeCell::Walkable);
+
+/// ベイクの進捗を共有する窓口。ポインタが null なら何もしない。
+struct BakeProgress {
+    std::atomic<float>* target = nullptr; ///< 書き込み先。UI が読む。
+
+    /// @brief 進捗 (0..1) を書き込む。
+    void Set(float v) const
+    {
+        if (target) {
+            target->store(v, std::memory_order_relaxed);
+        }
+    }
+};
+
+/// ベイク範囲のワールド空間 AABB。
+struct BakeBounds {
+    math::Vector3 min; ///< 最小点。
+    math::Vector3 max; ///< 最大点。
+};
+
+/// ベイクの格子。角の高さとセルの状態を持つ。
+struct BakeGrid {
+    math::Vector3 boundsMin; ///< 格子の原点 (ワールド空間)。
+    math::Vector3 boundsMax; ///< 格子の最大点 (ワールド空間)。
+    float cellSize = 1.0f; ///< セル幅 [m]。
+    int gridW = 1; ///< X 方向のセル数。
+    int gridD = 1; ///< Z 方向のセル数。
+    int cornerCols = 2; ///< X 方向の角の数。
+    std::vector<float> cornerHeight; ///< 角の高さ。面が無い角は kNoSurface。
+    /// Walkable modifier に持ち上げられた角。段差判定を「箱の縁をまたぐセル」だけに絞るのに使う。
+    std::vector<uint8_t> cornerRaised;
+    std::vector<uint8_t> cellState; ///< セルの状態 (NavMeshBakeCell)。
+
+    /// @brief 範囲と寸法から格子の大きさだけを決める (配列は確保しない)。
+    BakeGrid(const BakeBounds& bounds, float cell)
+        : boundsMin(bounds.min), boundsMax(bounds.max), cellSize(cell)
+    {
+        gridW      = std::max(1, static_cast<int>((boundsMax.x - boundsMin.x) / cellSize));
+        gridD      = std::max(1, static_cast<int>((boundsMax.z - boundsMin.z) / cellSize));
+        cornerCols = gridW + 1;
+    }
+
+    /// @brief セル数 (幅 x 奥行き)。
+    int64_t CellCount() const { return static_cast<int64_t>(gridW) * gridD; }
+    /// @brief 配列を確保する。
+    void Allocate()
+    {
+        cornerHeight.assign(static_cast<size_t>(cornerCols) * (gridD + 1), kNoSurface);
+        cornerRaised.assign(cornerHeight.size(), 0);
+        cellState.assign(static_cast<size_t>(gridW) * gridD, static_cast<uint8_t>(NavMeshBakeCell::NoSurface));
+    }
+    /// @brief 角の添字。
+    size_t CornerIndex(int cx, int cz) const { return static_cast<size_t>(cz) * cornerCols + cx; }
+    /// @brief セルの添字。
+    size_t CellIndex(int x, int z) const { return static_cast<size_t>(z) * gridW + x; }
+    /// @brief 角の高さ。
+    float CornerH(int cx, int cz) const { return cornerHeight[CornerIndex(cx, cz)]; }
+    /// @brief 角のワールド座標。
+    math::Vector3 CornerPos(int cx, int cz) const
+    {
+        return math::Vector3{ boundsMin.x + cx * cellSize, CornerH(cx, cz), boundsMin.z + cz * cellSize };
+    }
+    /// @brief 格子内で、かつ歩行可能なセルか。
+    bool CellWalkable(int x, int z) const
+    {
+        return x >= 0 && x < gridW && z >= 0 && z < gridD
+            && cellState[CellIndex(x, z)] == kWalkable;
+    }
+};
+
+/// セルの 4 隅の高さの集計。
+struct CellCorners {
+    float min = 1e30f; ///< 有効な角の最小高さ。
+    float max = -1e30f; ///< 有効な角の最大高さ。
+    float sum = 0.0f; ///< 有効な角の高さの合計。
+    int count = 0; ///< 有効な角の数。
+    bool anyRaised = false; ///< Walkable modifier に持ち上げられた角があるか。
+};
+
+/// @brief ThisObject は地形と歩行可能面の AABB (余白付き)、Volume は箱をベイク範囲にする。
+/// @return 範囲を決められなければ false。そのとき failReason に理由を書く。
+bool ComputeBakeBounds(const BakeInput& inp, BakeBounds& bounds, std::string& failReason)
 {
-    const auto startTime = std::chrono::steady_clock::now();
-    const auto setProgress = [&](float v) {
-        if (progress) {
-            progress->store(v, std::memory_order_relaxed);
-        }
-    };
-    setProgress(0.02f);
-
-    NavMeshBakeResult result;
-    const auto fail = [&result](std::string reason) -> NavMeshBakeResult {
-        result.stats.failReason = std::move(reason);
-        return std::move(result);
-    };
-
-    const auto& terrains     = inp.terrains;
-    const auto& walkableSurfs = inp.walkableSurfs;
-    const auto& obstacles    = inp.obstacles;
-
-    if (terrains.empty() && walkableSurfs.empty()) {
-        return fail("No bake source. Attach a NavMesh Surface to a GameObject with a Terrain, "
-                    "or place a Walkable NavMesh Modifier on the floor.");
+    if (inp.collectObjects != NavMeshCollectObjects::ThisObject) {
+        bounds.min = inp.volumeCenter - inp.volumeSize * 0.5f;
+        bounds.max = inp.volumeCenter + inp.volumeSize * 0.5f;
+        return true;
     }
-
-    const float cellSize = std::max(0.1f, inp.cellSize);
-    math::Vector3 boundsMin, boundsMax;
-
-    if (inp.collectObjects == NavMeshCollectObjects::ThisObject) {
-        AutoBounds ab;
-        for (const auto& td : terrains) {
-            const float w = static_cast<float>(td.columns - 1) * td.cellSize;
-            const float d = static_cast<float>(td.rows    - 1) * td.cellSize;
-            ab.Expand({ td.origin.x,     td.origin.y,              td.origin.z });
-            ab.Expand({ td.origin.x + w, td.origin.y + td.maxHeight, td.origin.z + d });
-        }
-        for (const auto& surf : walkableSurfs) {
-            ab.Expand(surf.center - surf.halfExtents);
-            ab.Expand(surf.center + surf.halfExtents);
-        }
-        if (!ab.valid) {
-            return fail("Could not determine the bake source bounds. Check the Terrain resolution and "
-                        "the NavMesh Modifier size.");
-        }
-        constexpr float kXZMargin = 0.5f;
-        boundsMin = { ab.mn.x - kXZMargin, ab.mn.y - 1.0f,                       ab.mn.z - kXZMargin };
-        boundsMax = { ab.mx.x + kXZMargin, ab.mx.y + inp.agentHeight + 1.0f, ab.mx.z + kXZMargin };
-    } else {
-        boundsMin = inp.volumeCenter - inp.volumeSize * 0.5f;
-        boundsMax = inp.volumeCenter + inp.volumeSize * 0.5f;
+    AutoBounds ab;
+    for (const auto& td : inp.terrains) {
+        const float w = static_cast<float>(td.columns - 1) * td.cellSize;
+        const float d = static_cast<float>(td.rows    - 1) * td.cellSize;
+        ab.Expand({ td.origin.x,     td.origin.y,              td.origin.z });
+        ab.Expand({ td.origin.x + w, td.origin.y + td.maxHeight, td.origin.z + d });
     }
-
-    const int gridW      = std::max(1, static_cast<int>((boundsMax.x - boundsMin.x) / cellSize));
-    const int gridD      = std::max(1, static_cast<int>((boundsMax.z - boundsMin.z) / cellSize));
-    const int cornerCols = gridW + 1;
-
-    // セル 1 個につき WorkPoly を 2 個確保するので、Cell Size を 0.1 にしただけで
-    // 数 GB を要求してエディタごと落ちる。落ちる前に理由を返す。
-    constexpr int64_t kMaxBakeCells = 4000000;
-    if (static_cast<int64_t>(gridW) * gridD > kMaxBakeCells) {
-        return fail("Grid is too large (" + std::to_string(gridW) + " x " + std::to_string(gridD) +
-                    " cells). Increase Cell Size or narrow the bake range with a Volume.");
+    for (const auto& surf : inp.walkableSurfs) {
+        ab.Expand(surf.center - surf.halfExtents);
+        ab.Expand(surf.center + surf.halfExtents);
     }
+    if (!ab.valid) {
+        failReason = "Could not determine the bake source bounds. Check the Terrain resolution and "
+                     "the NavMesh Modifier size.";
+        return false;
+    }
+    constexpr float kXZMargin = 0.5f;
+    bounds.min = { ab.mn.x - kXZMargin, ab.mn.y - 1.0f,                       ab.mn.z - kXZMargin };
+    bounds.max = { ab.mx.x + kXZMargin, ab.mx.y + inp.agentHeight + 1.0f, ab.mx.z + kXZMargin };
+    return true;
+}
 
-    std::vector<float> cornerHeight(static_cast<size_t>(cornerCols) * (gridD + 1), kNoSurface);
-    // Walkable modifier に持ち上げられた角。段差判定を「箱の縁をまたぐセル」だけに絞るのに使う。
-    std::vector<uint8_t> cornerRaised(cornerHeight.size(), 0);
-    ParallelFor(gridD + 1, [&](int cz) {
-        for (int cx = 0; cx <= gridW; ++cx) {
-            const float wx = boundsMin.x + cx * cellSize;
-            const float wz = boundsMin.z + cz * cellSize;
-            const float h  = SampleAllTerrainsHeight(terrains, wx, wz);
+/// @brief 各角に Terrain の高さを書く。
+void SampleTerrainCorners(const BakeInput& inp, BakeGrid& g)
+{
+    ParallelFor(g.gridD + 1, [&](int cz) {
+        for (int cx = 0; cx <= g.gridW; ++cx) {
+            const float wx = g.boundsMin.x + cx * g.cellSize;
+            const float wz = g.boundsMin.z + cz * g.cellSize;
+            const float h  = SampleAllTerrainsHeight(inp.terrains, wx, wz);
             if (h > kNoSurface + 1.0f) {
-                cornerHeight[static_cast<size_t>(cz) * cornerCols + cx] = h;
+                g.cornerHeight[g.CornerIndex(cx, cz)] = h;
             }
         }
     });
-    setProgress(0.20f);
-    ParallelFor(gridD + 1, [&](int cz) {
-        for (int cx = 0; cx <= gridW; ++cx) {
-            const float wx = boundsMin.x + cx * cellSize;
-            const float wz = boundsMin.z + cz * cellSize;
-            const size_t ci = static_cast<size_t>(cz) * cornerCols + cx;
-            float& h = cornerHeight[ci];
-            for (const auto& surf : walkableSurfs) {
+}
+
+/// @brief Walkable modifier の上面で角を持ち上げ、持ち上げた角に印を付ける。
+void RaiseCornersByWalkables(const BakeInput& inp, BakeGrid& g)
+{
+    ParallelFor(g.gridD + 1, [&](int cz) {
+        for (int cx = 0; cx <= g.gridW; ++cx) {
+            const float wx = g.boundsMin.x + cx * g.cellSize;
+            const float wz = g.boundsMin.z + cz * g.cellSize;
+            const size_t ci = g.CornerIndex(cx, cz);
+            float& h = g.cornerHeight[ci];
+            for (const auto& surf : inp.walkableSurfs) {
                 if (!surf.ContainsXZ(wx, wz)) {
                     continue;
                 }
                 const float topY = surf.TopY();
                 if (topY > h) {
                     h = topY;
-                    cornerRaised[ci] = 1;
+                    g.cornerRaised[ci] = 1;
                 }
             }
         }
     });
-    setProgress(0.30f);
+}
 
-    auto CornerH   = [&](int cx, int cz) { return cornerHeight[static_cast<size_t>(cz) * cornerCols + cx]; };
-    auto CornerPos = [&](int cx, int cz) {
-        return math::Vector3{ boundsMin.x + cx * cellSize, CornerH(cx, cz), boundsMin.z + cz * cellSize };
-    };
+/// @brief セルの 4 隅のうち面がある角の高さを集計する。
+CellCorners GatherCellCorners(const BakeGrid& g, int ix, int iz)
+{
+    CellCorners cc;
+    for (int dz = 0; dz <= 1; ++dz) for (int dx = 0; dx <= 1; ++dx) {
+        const size_t ci = g.CornerIndex(ix + dx, iz + dz);
+        const float  h  = g.cornerHeight[ci];
+        if (h <= kNoSurface + 1.0f) {
+            continue;
+        }
+        cc.min  = std::min(cc.min, h);
+        cc.max  = std::max(cc.max, h);
+        cc.sum += h;
+        ++cc.count;
+        if (g.cornerRaised[ci]) {
+            cc.anyRaised = true;
+        }
+    }
+    return cc;
+}
 
-    constexpr uint8_t kWalkable = static_cast<uint8_t>(NavMeshBakeCell::Walkable);
-    std::vector<uint8_t> cellState(static_cast<size_t>(gridW) * gridD,
-                                   static_cast<uint8_t>(NavMeshBakeCell::NoSurface));
+/// @brief セル中心が歩行可能面の内側なら Walkable、Terrain なら傾斜で Walkable / TooSteep、面が無ければ NoSurface。
+NavMeshBakeCell BaseCellState(const BakeInput& inp, float maxSlopeCos, float worldX, float worldZ)
+{
+    for (const auto& surf : inp.walkableSurfs) {
+        if (surf.ContainsXZ(worldX, worldZ)) {
+            return NavMeshBakeCell::Walkable;
+        }
+    }
+    for (const auto& td : inp.terrains) {
+        if (SampleTerrainHeight(td, worldX, worldZ) <= kNoSurface + 1.0f) {
+            continue;
+        }
+        const math::Vector3 n = td.GetNormalAt(worldX - td.origin.x, worldZ - td.origin.z);
+        return (math::Vector3::Dot(n, math::Vector3::UP) >= maxSlopeCos)
+             ? NavMeshBakeCell::Walkable
+             : NavMeshBakeCell::TooSteep;
+    }
+    return NavMeshBakeCell::NoSurface;
+}
+
+/// @brief 点が障害物のどれかに入っているか。
+bool InsideAnyObstacle(const std::vector<Obstacle>& obstacles, const math::Vector3& point)
+{
+    for (const auto& obs : obstacles) {
+        if (PointInObstacle(point, obs)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// @brief 1 セルの状態 (面・傾斜・段差・障害物) を決めて書き込む。
+void ClassifyCell(const BakeInput& inp, BakeGrid& g, float maxSlopeCos, int ix, int iz)
+{
+    const CellCorners cc = GatherCellCorners(g, ix, iz);
+    if (cc.count == 0) {
+        return;
+    }
+    const float maxClimb = std::max(0.0f, inp.maxClimb);
+    const float worldX = g.boundsMin.x + (ix + 0.5f) * g.cellSize;
+    const float worldZ = g.boundsMin.z + (iz + 0.5f) * g.cellSize;
+
+    NavMeshBakeCell state = BaseCellState(inp, maxSlopeCos, worldX, worldZ);
+
+    // 段差判定は Walkable modifier の縁だけに掛ける。連続した Terrain では隣り合う
+    // セルが同じ角を共有し段差が生まれず、坂の登れなさは maxSlopeAngleDeg が
+    // 受け持つ。全セルへ掛けると同じ性質を 2 設定が別々に決め、45 度許可の坂が
+    // maxClimb で先に落ちる。
+    if (state == NavMeshBakeCell::Walkable && cc.anyRaised && maxClimb > 0.0f
+     && cc.max - cc.min > maxClimb) {
+        state = NavMeshBakeCell::TooHighStep;
+    }
+
+    if (state == NavMeshBakeCell::Walkable && !inp.obstacles.empty()) {
+        // 有効な角だけで平均する。面の縁では kNoSurface (-1e30) が混ざり、
+        // 4 で割った高さが -2.5e29 になって障害物判定が常に外れていた。
+        const math::Vector3 wp = { worldX, cc.sum / static_cast<float>(cc.count), worldZ };
+        if (InsideAnyObstacle(inp.obstacles, wp)) {
+            state = NavMeshBakeCell::Obstructed;
+        }
+    }
+
+    g.cellState[g.CellIndex(ix, iz)] = static_cast<uint8_t>(state);
+}
+
+/// @brief 全セルを分類する。
+void ClassifyCells(const BakeInput& inp, BakeGrid& g)
+{
     const float maxSlopeCos = std::cos(inp.maxSlopeAngleDeg * (kPi / 180.0f));
-    const float maxClimb    = std::max(0.0f, inp.maxClimb);
-
-    ParallelFor(gridD, [&](int iz) {
-        for (int ix = 0; ix < gridW; ++ix) {
-            float cornerMin = 1e30f, cornerMax = -1e30f, cornerSum = 0.0f;
-            int   cornerCount = 0;
-            bool  anyRaised   = false;
-            for (int dz = 0; dz <= 1; ++dz) for (int dx = 0; dx <= 1; ++dx) {
-                const size_t ci = static_cast<size_t>(iz + dz) * cornerCols + (ix + dx);
-                const float  h  = cornerHeight[ci];
-                if (h <= kNoSurface + 1.0f) {
-                    continue;
-                }
-                cornerMin  = std::min(cornerMin, h);
-                cornerMax  = std::max(cornerMax, h);
-                cornerSum += h;
-                ++cornerCount;
-                if (cornerRaised[ci]) {
-                    anyRaised = true;
-                }
-            }
-            if (cornerCount == 0) {
-                continue;
-            }
-
-            const float worldX = boundsMin.x + (ix + 0.5f) * cellSize;
-            const float worldZ = boundsMin.z + (iz + 0.5f) * cellSize;
-
-            bool cellFlat = false;
-            for (const auto& surf : walkableSurfs) {
-                if (surf.ContainsXZ(worldX, worldZ)) {
-                    cellFlat = true;
-                    break;
-                }
-            }
-
-            NavMeshBakeCell state = NavMeshBakeCell::NoSurface;
-            if (cellFlat) {
-                state = NavMeshBakeCell::Walkable;
-            } else {
-                for (const auto& td : terrains) {
-                    if (SampleTerrainHeight(td, worldX, worldZ) <= kNoSurface + 1.0f) {
-                        continue;
-                    }
-                    const math::Vector3 n = td.GetNormalAt(worldX - td.origin.x, worldZ - td.origin.z);
-                    state = (math::Vector3::Dot(n, math::Vector3::UP) >= maxSlopeCos)
-                          ? NavMeshBakeCell::Walkable
-                          : NavMeshBakeCell::TooSteep;
-                    break;
-                }
-            }
-
-            // 段差判定は Walkable modifier の縁だけに掛ける。連続した Terrain では隣り合う
-            // セルが同じ角を共有し段差が生まれず、坂の登れなさは maxSlopeAngleDeg が
-            // 受け持つ。全セルへ掛けると同じ性質を 2 設定が別々に決め、45 度許可の坂が
-            // maxClimb で先に落ちる。
-            if (state == NavMeshBakeCell::Walkable && anyRaised && maxClimb > 0.0f
-             && cornerMax - cornerMin > maxClimb) {
-                state = NavMeshBakeCell::TooHighStep;
-            }
-
-            if (state == NavMeshBakeCell::Walkable && !obstacles.empty()) {
-                // 有効な角だけで平均する。面の縁では kNoSurface (-1e30) が混ざり、
-                // 4 で割った高さが -2.5e29 になって障害物判定が常に外れていた。
-                const math::Vector3 wp = { worldX, cornerSum / static_cast<float>(cornerCount), worldZ };
-                for (const auto& obs : obstacles) {
-                    if (PointInObstacle(wp, obs)) {
-                        state = NavMeshBakeCell::Obstructed;
-                        break;
-                    }
-                }
-            }
-
-            cellState[static_cast<size_t>(iz) * gridW + ix] = static_cast<uint8_t>(state);
+    ParallelFor(g.gridD, [&](int iz) {
+        for (int ix = 0; ix < g.gridW; ++ix) {
+            ClassifyCell(inp, g, maxSlopeCos, ix, iz);
         }
     });
-    setProgress(0.42f);
+}
 
-    for (int iz = 0; iz < gridD; ++iz) {
-        for (int ix = 0; ix < gridW; ++ix) {
-            if (cellState[static_cast<size_t>(iz) * gridW + ix] != kWalkable) {
+/// @brief 歩行可能セルのうち面が欠けた角 (1〜3 個) に、有効な角の平均高さを補う。
+void FillPartialCornerHeights(BakeGrid& g)
+{
+    for (int iz = 0; iz < g.gridD; ++iz) {
+        for (int ix = 0; ix < g.gridW; ++ix) {
+            if (g.cellState[g.CellIndex(ix, iz)] != kWalkable) {
                 continue;
             }
             float sum = 0.0f;
             int cnt = 0;
             for (int dz = 0; dz <= 1; ++dz) for (int dx = 0; dx <= 1; ++dx) {
-                const float h = CornerH(ix + dx, iz + dz);
+                const float h = g.CornerH(ix + dx, iz + dz);
                 if (h > kNoSurface + 1.0f) {
                     sum += h;
                     ++cnt;
@@ -602,84 +668,102 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
             }
             const float avg = sum / static_cast<float>(cnt);
             for (int dz = 0; dz <= 1; ++dz) for (int dx = 0; dx <= 1; ++dx) {
-                float& h = cornerHeight[static_cast<size_t>(iz + dz) * cornerCols + (ix + dx)];
+                float& h = g.cornerHeight[g.CornerIndex(ix + dx, iz + dz)];
                 if (h <= kNoSurface + 1.0f) {
                     h = avg;
                 }
             }
         }
     }
-    setProgress(0.48f);
+}
 
-    // Erode (Recast の rcErodeWalkableArea 相当)
-    // 非歩行セルからのチャンファー距離場を作り、agentRadius に満たないセルを落とす。
-    // 距離の単位は 1 セル = 2 で、直交 2 / 斜め 3 (Recast と同じ整数近似)。
-    const uint16_t erodeThreshold =
-        static_cast<uint16_t>((std::max(0.0f, inp.agentRadius) / cellSize) * 2.0f);
-    if (erodeThreshold > 0) {
-        constexpr uint16_t kFar = 0xFFFF;
-        std::vector<uint16_t> dist(cellState.size(), kFar);
+constexpr uint16_t kErodeFar = 0xFFFF; ///< 距離場の初期値。
 
-        // 格子の外を歩行可能扱いにする。ThisObject では外周 1 マスぶんが NoSurface なので
-        // 面の縁は正しく削れるが、Volume では箱が地形の途中を切っているだけなので、
-        // 境界から削ると存在しない壁ぞいの隙間が空く。
-        const auto seedNeighbor = [&](int x, int z) {
-            if (x < 0 || x >= gridW || z < 0 || z >= gridD) {
-                return false;
-            }
-            return cellState[static_cast<size_t>(z) * gridW + x] != kWalkable;
-        };
-        for (int z = 0; z < gridD; ++z) {
-            for (int x = 0; x < gridW; ++x) {
-                const size_t i = static_cast<size_t>(z) * gridW + x;
-                if (cellState[i] != kWalkable) {
-                    dist[i] = 0;
-                    continue;
-                }
-                if (seedNeighbor(x - 1, z) || seedNeighbor(x + 1, z)
-                 || seedNeighbor(x, z - 1) || seedNeighbor(x, z + 1)) {
-                    dist[i] = 0;
-                }
-            }
+/// @brief 非歩行セルと、非歩行セルに隣り合う歩行セルを距離 0 にした距離場を作る。
+/// @note 格子の外を歩行可能扱いにする。ThisObject では外周 1 マスぶんが NoSurface なので
+/// 面の縁は正しく削れるが、Volume では箱が地形の途中を切っているだけなので、
+/// 境界から削ると存在しない壁ぞいの隙間が空く。
+std::vector<uint16_t> SeedErosionDistance(const BakeGrid& g)
+{
+    std::vector<uint16_t> dist(g.cellState.size(), kErodeFar);
+    const auto seedNeighbor = [&](int x, int z) {
+        if (x < 0 || x >= g.gridW || z < 0 || z >= g.gridD) {
+            return false;
         }
-
-        const auto relax = [&](size_t self, int nx, int nz, int cost) {
-            if (nx < 0 || nx >= gridW || nz < 0 || nz >= gridD) {
-                return;
+        return g.cellState[g.CellIndex(x, z)] != kWalkable;
+    };
+    for (int z = 0; z < g.gridD; ++z) {
+        for (int x = 0; x < g.gridW; ++x) {
+            const size_t i = g.CellIndex(x, z);
+            if (g.cellState[i] != kWalkable) {
+                dist[i] = 0;
+                continue;
             }
-            const int nd = dist[static_cast<size_t>(nz) * gridW + nx] + cost;
-            if (nd < dist[self]) {
-                dist[self] = static_cast<uint16_t>(nd);
-            }
-        };
-        for (int z = 0; z < gridD; ++z) for (int x = 0; x < gridW; ++x) {
-            const size_t i = static_cast<size_t>(z) * gridW + x;
-            relax(i, x - 1, z, 2);
-            relax(i, x - 1, z - 1, 3);
-            relax(i, x, z - 1, 2);
-            relax(i, x + 1, z - 1, 3);
-        }
-        for (int z = gridD - 1; z >= 0; --z) for (int x = gridW - 1; x >= 0; --x) {
-            const size_t i = static_cast<size_t>(z) * gridW + x;
-            relax(i, x + 1, z, 2);
-            relax(i, x + 1, z + 1, 3);
-            relax(i, x, z + 1, 2);
-            relax(i, x - 1, z + 1, 3);
-        }
-
-        for (size_t i = 0; i < cellState.size(); ++i) {
-            if (cellState[i] == kWalkable && dist[i] < erodeThreshold) {
-                cellState[i] = static_cast<uint8_t>(NavMeshBakeCell::Eroded);
+            if (seedNeighbor(x - 1, z) || seedNeighbor(x + 1, z)
+             || seedNeighbor(x, z - 1) || seedNeighbor(x, z + 1)) {
+                dist[i] = 0;
             }
         }
     }
-    setProgress(0.55f);
+    return dist;
+}
 
-    result.stats.cellsX    = gridW;
-    result.stats.cellsZ    = gridD;
-    result.stats.boundsMin = boundsMin;
-    result.stats.boundsMax = boundsMax;
-    for (uint8_t s : cellState) {
+/// @brief チャンファー距離 (直交 2 / 斜め 3) を前方・後方の 2 パスで伝播する。
+void PropagateErosionDistance(const BakeGrid& g, std::vector<uint16_t>& dist)
+{
+    const auto relax = [&](size_t self, int nx, int nz, int cost) {
+        if (nx < 0 || nx >= g.gridW || nz < 0 || nz >= g.gridD) {
+            return;
+        }
+        const int nd = dist[g.CellIndex(nx, nz)] + cost;
+        if (nd < dist[self]) {
+            dist[self] = static_cast<uint16_t>(nd);
+        }
+    };
+    for (int z = 0; z < g.gridD; ++z) for (int x = 0; x < g.gridW; ++x) {
+        const size_t i = g.CellIndex(x, z);
+        relax(i, x - 1, z, 2);
+        relax(i, x - 1, z - 1, 3);
+        relax(i, x, z - 1, 2);
+        relax(i, x + 1, z - 1, 3);
+    }
+    for (int z = g.gridD - 1; z >= 0; --z) for (int x = g.gridW - 1; x >= 0; --x) {
+        const size_t i = g.CellIndex(x, z);
+        relax(i, x + 1, z, 2);
+        relax(i, x + 1, z + 1, 3);
+        relax(i, x, z + 1, 2);
+        relax(i, x - 1, z + 1, 3);
+    }
+}
+
+/// @brief Erode (Recast の rcErodeWalkableArea 相当)。
+/// @note 非歩行セルからのチャンファー距離場を作り、agentRadius に満たないセルを落とす。
+/// 距離の単位は 1 セル = 2 で、直交 2 / 斜め 3 (Recast と同じ整数近似)。
+/// @see https://github.com/recastnavigation/recastnavigation/blob/main/Recast/Source/RecastArea.cpp rcErodeWalkableArea
+void ErodeWalkableCells(const BakeInput& inp, BakeGrid& g)
+{
+    const uint16_t erodeThreshold =
+        static_cast<uint16_t>((std::max(0.0f, inp.agentRadius) / g.cellSize) * 2.0f);
+    if (erodeThreshold == 0) {
+        return;
+    }
+    std::vector<uint16_t> dist = SeedErosionDistance(g);
+    PropagateErosionDistance(g, dist);
+    for (size_t i = 0; i < g.cellState.size(); ++i) {
+        if (g.cellState[i] == kWalkable && dist[i] < erodeThreshold) {
+            g.cellState[i] = static_cast<uint8_t>(NavMeshBakeCell::Eroded);
+        }
+    }
+}
+
+/// @brief 格子の寸法と、セル状態ごとの個数を統計へ書き、小さい格子ならデバッグ表示用の複製も作る。
+void RecordGridResult(const BakeGrid& g, NavMeshBakeResult& result)
+{
+    result.stats.cellsX    = g.gridW;
+    result.stats.cellsZ    = g.gridD;
+    result.stats.boundsMin = g.boundsMin;
+    result.stats.boundsMax = g.boundsMax;
+    for (uint8_t s : g.cellState) {
         switch (static_cast<NavMeshBakeCell>(s)) {
         case NavMeshBakeCell::Walkable:
             ++result.stats.walkableCells;
@@ -700,63 +784,133 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
             break;
         }
     }
-    if (static_cast<int64_t>(gridW) * gridD <= NavMeshBakeDebugGrid::kMaxDebugCells) {
-        result.debug.columns       = gridW;
-        result.debug.rows          = gridD;
-        result.debug.cellSize      = cellSize;
-        result.debug.origin        = boundsMin;
-        result.debug.cells         = cellState;
-        result.debug.cornerHeights = cornerHeight;
+    if (g.CellCount() <= NavMeshBakeDebugGrid::kMaxDebugCells) {
+        result.debug.columns       = g.gridW;
+        result.debug.rows          = g.gridD;
+        result.debug.cellSize      = g.cellSize;
+        result.debug.origin        = g.boundsMin;
+        result.debug.cells         = g.cellState;
+        result.debug.cornerHeights = g.cornerHeight;
     }
+}
 
-    auto CellWalkable = [&](int x, int z) {
-        return x >= 0 && x < gridW && z >= 0 && z < gridD
-            && cellState[static_cast<size_t>(z) * gridW + x] == kWalkable;
-    };
+/// @brief 歩行可能な 1 セルを 2 枚の三角形にして隣接を結ぶ。
+/// @note TerrainRenderSystem と同じ対角線 (br→tl) で分割し、NavMesh 面の補間高さを
+/// Terrain 描画面と一致させる。旧実装 (bl→tr 対角) は分割が異なるため、
+/// 「谷型」地形で NavMesh 面が Terrain 面より大幅に低くなり、エージェントが
+/// 地面の裏にスナップされるバグがあった。
+void BuildCellTriangles(const BakeGrid& g, std::vector<WorkPoly>& polys, int ix, int iz)
+{
+    const math::Vector3 bl = g.CornerPos(ix,   iz);
+    const math::Vector3 br = g.CornerPos(ix+1, iz);
+    const math::Vector3 tr = g.CornerPos(ix+1, iz+1);
+    const math::Vector3 tl = g.CornerPos(ix,   iz+1);
+    const size_t cellIdx = g.CellIndex(ix, iz);
+    const size_t lowId   = cellIdx * 2;
+    const size_t highId  = cellIdx * 2 + 1;
+    WorkPoly& low  = polys[lowId];
+    WorkPoly& high = polys[highId];
+    low.verts = {bl, br, tl};
+    low.alive = true;
+    low.neighbors = {-1, static_cast<int>(highId), -1};
+    high.verts = {br, tr, tl};
+    high.alive = true;
+    high.neighbors = {-1, -1, static_cast<int>(lowId)};
+    if (g.CellWalkable(ix,   iz-1)) {
+        low.neighbors[0]  = static_cast<int>(g.CellIndex(ix,   iz-1) * 2 + 1);
+    }
+    if (g.CellWalkable(ix-1, iz  )) {
+        low.neighbors[2]  = static_cast<int>(g.CellIndex(ix-1, iz  ) * 2 + 1);
+    }
+    if (g.CellWalkable(ix+1, iz  )) {
+        high.neighbors[0] = static_cast<int>(g.CellIndex(ix+1, iz  ) * 2 + 0);
+    }
+    if (g.CellWalkable(ix,   iz+1)) {
+        high.neighbors[1] = static_cast<int>(g.CellIndex(ix,   iz+1) * 2 + 0);
+    }
+}
 
-    std::vector<WorkPoly> polys(static_cast<size_t>(gridW) * gridD * 2);
-    for (int iz = 0; iz < gridD; ++iz) {
-        for (int ix = 0; ix < gridW; ++ix) {
-            if (!CellWalkable(ix, iz)) {
-                continue;
-            }
-            const math::Vector3 bl = CornerPos(ix,   iz);
-            const math::Vector3 br = CornerPos(ix+1, iz);
-            const math::Vector3 tr = CornerPos(ix+1, iz+1);
-            const math::Vector3 tl = CornerPos(ix,   iz+1);
-            const size_t cellIdx = static_cast<size_t>(iz) * gridW + ix;
-            const size_t lowId   = cellIdx * 2;
-            const size_t highId  = cellIdx * 2 + 1;
-            WorkPoly& low  = polys[lowId];
-            WorkPoly& high = polys[highId];
-            // TerrainRenderSystem と同じ対角線 (br→tl) で分割し、NavMesh 面の補間高さを
-            // Terrain 描画面と一致させる。旧実装 (bl→tr 対角) は分割が異なるため、
-            // 「谷型」地形で NavMesh 面が Terrain 面より大幅に低くなり、エージェントが
-            // 地面の裏にスナップされるバグがあった。
-            low.verts = {bl, br, tl};
-            low.alive = true;
-            low.neighbors = {-1, static_cast<int>(highId), -1};
-            high.verts = {br, tr, tl};
-            high.alive = true;
-            high.neighbors = {-1, -1, static_cast<int>(lowId)};
-            if (CellWalkable(ix,   iz-1)) {
-                low.neighbors[0]  = static_cast<int>((static_cast<size_t>(iz-1)*gridW+ix)*2+1);
-            }
-            if (CellWalkable(ix-1, iz  )) {
-                low.neighbors[2]  = static_cast<int>((static_cast<size_t>(iz  )*gridW+ix-1)*2+1);
-            }
-            if (CellWalkable(ix+1, iz  )) {
-                high.neighbors[0] = static_cast<int>((static_cast<size_t>(iz  )*gridW+ix+1)*2+0);
-            }
-            if (CellWalkable(ix,   iz+1)) {
-                high.neighbors[1] = static_cast<int>((static_cast<size_t>(iz+1)*gridW+ix)*2+0);
+/// @brief 歩行可能セルすべてを三角形の WorkPoly にする。
+std::vector<WorkPoly> BuildWorkPolygons(const BakeGrid& g)
+{
+    std::vector<WorkPoly> polys(static_cast<size_t>(g.gridW) * g.gridD * 2);
+    for (int iz = 0; iz < g.gridD; ++iz) {
+        for (int ix = 0; ix < g.gridW; ++ix) {
+            if (g.CellWalkable(ix, iz)) {
+                BuildCellTriangles(g, polys, ix, iz);
             }
         }
     }
+    return polys;
+}
 
-    setProgress(0.60f);
+/// @brief A の辺 ei を共有する B の辺の添字を返す。無ければ -1。
+int FindSharedEdge(const WorkPoly& A, size_t ei, const WorkPoly& B, int idA)
+{
+    const math::Vector3 wantA1 = A.verts[(ei + 1) % A.verts.size()];
+    const math::Vector3 wantA0 = A.verts[ei];
+    for (size_t k = 0; k < B.neighbors.size(); ++k) {
+        if (B.neighbors[k] != idA) {
+            continue;
+        }
+        if (NearlyEqualXZ(B.verts[k], wantA1) && NearlyEqualXZ(B.verts[(k+1)%B.verts.size()], wantA0)) {
+            return static_cast<int>(k);
+        }
+    }
+    return -1;
+}
 
-    // マージ成功時は B の旧隣接だけを辿って参照を書き換え、全ポリゴン走査の O(N^2) を避ける。
+/// @brief B を A へ併合した後、B の旧隣接が持つ B への参照を A へ書き換える。
+void RedirectNeighbors(std::vector<WorkPoly>& polys, int idA, int idB)
+{
+    for (int nbId : polys[static_cast<size_t>(idB)].neighbors) {
+        if (nbId < 0 || nbId == idA) {
+            continue;
+        }
+        WorkPoly& nbPoly = polys[static_cast<size_t>(nbId)];
+        if (!nbPoly.alive) {
+            continue;
+        }
+        for (auto& nb : nbPoly.neighbors) if (nb == idB) nb = idA;
+    }
+}
+
+/// @brief A の隣のうち、凸のまま併合できる最初の 1 枚を併合する。併合したら true。
+bool MergeFirstConvexNeighbor(std::vector<WorkPoly>& polys, int idA)
+{
+    WorkPoly& A = polys[static_cast<size_t>(idA)];
+    for (size_t ei = 0; ei < A.neighbors.size(); ++ei) {
+        const int idB = A.neighbors[ei];
+        if (idB < 0 || idB == idA) {
+            continue;
+        }
+        WorkPoly& B = polys[static_cast<size_t>(idB)];
+        if (!B.alive) {
+            continue;
+        }
+        const int ej = FindSharedEdge(A, ei, B, idA);
+        if (ej < 0) {
+            continue;
+        }
+        std::vector<math::Vector3> mergedVerts;
+        std::vector<int>           mergedNeighbors;
+        if (!TryMergeConvex(A, static_cast<int>(ei), B, ej, mergedVerts, mergedNeighbors)) {
+            continue;
+        }
+        A.verts = std::move(mergedVerts);
+        A.neighbors = std::move(mergedNeighbors);
+        B.alive = false;
+        RedirectNeighbors(polys, idA, idB);
+        return true;
+    }
+    return false;
+}
+
+/// @brief Hertel-Mehlhorn 法で三角形を凸ポリゴンへ併合する。
+/// @note マージ成功時は B の旧隣接だけを辿って参照を書き換え、全ポリゴン走査の O(N^2) を避ける。
+/// @see https://doi.org/10.1016/0020-0190(83)90044-3 Hertel and Mehlhorn, "Fast triangulation of the plane with respect to simple polygons"
+void MergeConvexPolygons(std::vector<WorkPoly>& polys, const BakeProgress& progress)
+{
     std::vector<int> queue;
     queue.reserve(polys.size());
     for (size_t i = 0; i < polys.size(); ++i)
@@ -768,64 +922,20 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
     const size_t queueTotal = queue.size();
     while (qi < queue.size()) {
         if ((qi & 0xFFFu) == 0 && queueTotal > 0) {
-            setProgress(0.60f + 0.30f * (static_cast<float>(qi) / static_cast<float>(queueTotal)));
+            progress.Set(0.60f + 0.30f * (static_cast<float>(qi) / static_cast<float>(queueTotal)));
         }
         const int idA = queue[qi++];
         if (!polys[static_cast<size_t>(idA)].alive) {
             continue;
         }
-        bool mergedAny = true;
-        while (mergedAny) {
-            mergedAny = false;
-            WorkPoly& A = polys[static_cast<size_t>(idA)];
-            for (size_t ei = 0; ei < A.neighbors.size(); ++ei) {
-                const int idB = A.neighbors[ei];
-                if (idB < 0 || idB == idA) {
-                    continue;
-                }
-                WorkPoly& B = polys[static_cast<size_t>(idB)];
-                if (!B.alive) {
-                    continue;
-                }
-                int ej = -1;
-                const math::Vector3 wantA1 = A.verts[(ei + 1) % A.verts.size()];
-                const math::Vector3 wantA0 = A.verts[ei];
-                for (size_t k = 0; k < B.neighbors.size(); ++k) {
-                    if (B.neighbors[k] != idA) {
-                        continue;
-                    }
-                    if (NearlyEqualXZ(B.verts[k], wantA1) && NearlyEqualXZ(B.verts[(k+1)%B.verts.size()], wantA0)) {
-                        ej = static_cast<int>(k);
-                        break;
-                    }
-                }
-                if (ej < 0) {
-                    continue;
-                }
-                std::vector<math::Vector3> mergedVerts;
-                std::vector<int>           mergedNeighbors;
-                if (!TryMergeConvex(A, static_cast<int>(ei), B, ej, mergedVerts, mergedNeighbors)) {
-                    continue;
-                }
-                A.verts = std::move(mergedVerts);
-                A.neighbors = std::move(mergedNeighbors);
-                B.alive = false;
-                for (int nbId : B.neighbors) {
-                    if (nbId < 0 || nbId == idA) {
-                        continue;
-                    }
-                    WorkPoly& nbPoly = polys[static_cast<size_t>(nbId)];
-                    if (!nbPoly.alive) {
-                        continue;
-                    }
-                    for (auto& nb : nbPoly.neighbors) if (nb == idB) nb = idA;
-                }
-                mergedAny = true;
-                break;
-            }
+        while (MergeFirstConvexNeighbor(polys, idA)) {
         }
     }
+}
 
+/// @brief 生き残った WorkPoly を詰めて NavMeshPolygon にし、Portal を張る。
+std::vector<NavMeshPolygon> BuildFinalPolygons(const std::vector<WorkPoly>& polys)
+{
     std::vector<int>            remap(polys.size(), -1);
     std::vector<NavMeshPolygon> finalPolys;
     for (size_t i = 0; i < polys.size(); ++i) {
@@ -851,10 +961,13 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
                                         polys[i].verts[e], polys[i].verts[(e + 1) % n] });
         }
     }
+    return finalPolys;
+}
 
-    result.navMesh.SetPolygons(std::move(finalPolys));
-    result.stats.polygonCount = static_cast<int>(result.navMesh.Polygons().size());
-    for (const auto& poly : result.navMesh.Polygons()) {
+/// @brief 全ポリゴンの XZ 面積 (靴紐公式) を area へ足し込む。
+void AccumulatePolygonArea(const NavMesh& navMesh, float& area)
+{
+    for (const auto& poly : navMesh.Polygons()) {
         float twiceArea = 0.0f;
         const size_t n = poly.vertices.size();
         for (size_t i = 0; i < n; ++i) {
@@ -862,18 +975,84 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
             const math::Vector3& b = poly.vertices[(i + 1) % n];
             twiceArea += a.x * b.z - b.x * a.z;
         }
-        result.stats.areaSquareMeters += std::abs(twiceArea) * 0.5f;
+        area += std::abs(twiceArea) * 0.5f;
     }
+}
+
+/// @brief Voxelize → 歩行可否判定 → Erode までを行い、格子を完成させる。
+void VoxelizeGrid(const BakeInput& inp, BakeGrid& g, const BakeProgress& progress)
+{
+    SampleTerrainCorners(inp, g);
+    progress.Set(0.20f);
+    RaiseCornersByWalkables(inp, g);
+    progress.Set(0.30f);
+    ClassifyCells(inp, g);
+    progress.Set(0.42f);
+    FillPartialCornerHeights(g);
+    progress.Set(0.48f);
+    ErodeWalkableCells(inp, g);
+    progress.Set(0.55f);
+}
+
+/// @brief 格子から NavMesh を作り、統計の面積と失敗理由を書く。
+void BuildNavMeshFromGrid(const BakeGrid& g, const BakeProgress& progress, NavMeshBakeResult& result)
+{
+    std::vector<WorkPoly> polys = BuildWorkPolygons(g);
+    progress.Set(0.60f);
+    MergeConvexPolygons(polys, progress);
+
+    result.navMesh.SetPolygons(BuildFinalPolygons(polys));
+    result.stats.polygonCount = static_cast<int>(result.navMesh.Polygons().size());
+    AccumulatePolygonArea(result.navMesh, result.stats.areaSquareMeters);
 
     if (result.navMesh.Polygons().empty()) {
         result.stats.failReason =
             "No walkable cells remain. Increase Max Slope, decrease Agent Radius, or check that "
             "a NotWalkable NavMesh Modifier does not cover the bake range.";
     }
+}
+
+} // namespace
+
+/// @brief Voxelize → Erode → 三角形化 → Hertel-Mehlhorn 凸合成 → NavMesh 構築の順にベイクする。
+static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progressTarget = nullptr)
+{
+    const auto startTime = std::chrono::steady_clock::now();
+    const BakeProgress progress{progressTarget};
+    progress.Set(0.02f);
+
+    NavMeshBakeResult result;
+    if (inp.terrains.empty() && inp.walkableSurfs.empty()) {
+        result.stats.failReason =
+            "No bake source. Attach a NavMesh Surface to a GameObject with a Terrain, "
+            "or place a Walkable NavMesh Modifier on the floor.";
+        return result;
+    }
+
+    BakeBounds bounds;
+    if (!ComputeBakeBounds(inp, bounds, result.stats.failReason)) {
+        return result;
+    }
+    BakeGrid grid(bounds, std::max(0.1f, inp.cellSize));
+
+    // セル 1 個につき WorkPoly を 2 個確保するので、Cell Size を 0.1 にしただけで
+    // 数 GB を要求してエディタごと落ちる。落ちる前に理由を返す。
+    constexpr int64_t kMaxBakeCells = 4000000;
+    if (grid.CellCount() > kMaxBakeCells) {
+        result.stats.failReason =
+            "Grid is too large (" + std::to_string(grid.gridW) + " x " + std::to_string(grid.gridD) +
+            " cells). Increase Cell Size or narrow the bake range with a Volume.";
+        return result;
+    }
+    grid.Allocate();
+
+    VoxelizeGrid(inp, grid, progress);
+    RecordGridResult(grid, result);
+    BuildNavMeshFromGrid(grid, progress, result);
 
     result.stats.bakeSeconds = std::chrono::duration<float>(
         std::chrono::steady_clock::now() - startTime).count();
-    setProgress(0.98f);
+    progress.Set(0.98f);
     return result;
 }
 
@@ -913,59 +1092,60 @@ void HashTransform(uint64_t& h, const GameObject& go)
     HashValue(h, go.transform.worldScale);
 }
 
-} // namespace
-
-uint64_t HashNavMeshBakeSources(Scene& scene, EntityID surfaceId)
+/// @brief Surface の設定値と自身の変換をハッシュする。
+void HashSurfaceSettings(uint64_t& h, const NavMeshSurfaceComponent& surface, const GameObject& go)
 {
-    auto* surface = scene.GetComponent<NavMeshSurfaceComponent>(surfaceId);
-    auto* go      = scene.GetGameObject(surfaceId);
-    if (!surface || !go) {
-        return 0;
+    HashValue(h, surface.collectObjects);
+    HashValue(h, surface.size);
+    HashValue(h, surface.cellSize);
+    HashValue(h, surface.maxSlopeAngleDeg);
+    HashValue(h, surface.agentRadius);
+    HashValue(h, surface.agentHeight);
+    HashValue(h, surface.maxClimb);
+    HashValue(h, surface.agentTypeId);
+    HashTransform(h, go);
+}
+
+/// @brief Terrain の寸法・位置・高さ・穴をハッシュする。
+void HashTerrain(uint64_t& h, const TerrainComponent& t, const GameObject& terrainGo)
+{
+    HashValue(h, t.columns);
+    HashValue(h, t.rows);
+    HashValue(h, t.cellSize);
+    HashValue(h, t.maxHeight);
+    HashValue(h, terrainGo.transform.worldPosition);
+    if (!t.heightData.empty()) {
+        HashBytes(h, t.heightData.data(), t.heightData.size() * sizeof(float));
     }
+    HashValue(h, static_cast<std::uint64_t>(t.holeData.size()));
+    if (!t.holeData.empty()) {
+        HashBytes(h, t.holeData.data(), t.holeData.size() * sizeof(std::uint8_t));
+    }
+}
 
-    uint64_t h = kFnvOffset;
-    HashValue(h, surface->collectObjects);
-    HashValue(h, surface->size);
-    HashValue(h, surface->cellSize);
-    HashValue(h, surface->maxSlopeAngleDeg);
-    HashValue(h, surface->agentRadius);
-    HashValue(h, surface->agentHeight);
-    HashValue(h, surface->maxClimb);
-    HashValue(h, surface->agentTypeId);
-    HashTransform(h, *go);
-
-    const auto hashTerrain = [&h](const TerrainComponent& t, const GameObject& terrainGo) {
-        HashValue(h, t.columns);
-        HashValue(h, t.rows);
-        HashValue(h, t.cellSize);
-        HashValue(h, t.maxHeight);
-        HashValue(h, terrainGo.transform.worldPosition);
-        if (!t.heightData.empty()) {
-            HashBytes(h, t.heightData.data(), t.heightData.size() * sizeof(float));
-        }
-        HashValue(h, static_cast<std::uint64_t>(t.holeData.size()));
-        if (!t.holeData.empty()) {
-            HashBytes(h, t.holeData.data(), t.holeData.size() * sizeof(std::uint8_t));
-        }
-    };
-
-    if (surface->collectObjects == NavMeshCollectObjects::ThisObject) {
+/// @brief ThisObject は自身の Terrain、Volume はシーン内の有効な Terrain をハッシュする。
+void HashSourceTerrains(uint64_t& h, Scene& scene, EntityID surfaceId,
+                        const NavMeshSurfaceComponent& surface, const GameObject& go)
+{
+    if (surface.collectObjects == NavMeshCollectObjects::ThisObject) {
         if (auto* t = scene.GetComponent<TerrainComponent>(surfaceId)) {
-            hashTerrain(*t, *go);
+            HashTerrain(h, *t, go);
         }
-    } else {
-        for (EntityID teid : scene.GetEntities<TerrainComponent>()) {
-            auto* t  = scene.GetComponent<TerrainComponent>(teid);
-            auto* tg = scene.GetGameObject(teid);
-            // 無効な地形は焼かないので、有効/無効の切り替えもハッシュに入れて «古い» と判定させる。
-            if (t && tg && tg->activeInHierarchy()) {
-                hashTerrain(*t, *tg);
-            }
+        return;
+    }
+    for (EntityID teid : scene.GetEntities<TerrainComponent>()) {
+        auto* t  = scene.GetComponent<TerrainComponent>(teid);
+        auto* tg = scene.GetGameObject(teid);
+        // 無効な地形は焼かないので、有効/無効の切り替えもハッシュに入れて «古い» と判定させる。
+        if (t && tg && tg->activeInHierarchy()) {
+            HashTerrain(h, *t, *tg);
         }
     }
+}
 
-    // 種類ごとに書き並べる。「ベイクが古い」の判定はここが拾い漏らすと成立しないため、
-    // ベイクソースを増やしたらこの関数にも同じものを足すこと。
+/// @brief NavMesh Modifier とその Box / Aabb コライダーをハッシュする。
+void HashModifiers(uint64_t& h, Scene& scene)
+{
     for (EntityID meid : scene.GetEntities<NavMeshModifierComponent>()) {
         auto* mod   = scene.GetComponent<NavMeshModifierComponent>(meid);
         auto* modGo = scene.GetGameObject(meid);
@@ -988,7 +1168,11 @@ uint64_t HashNavMeshBakeSources(Scene& scene, EntityID surfaceId)
             HashValue(h, aabb->size);
         }
     }
+}
 
+/// @brief Off-Mesh Link の設定と解決済み端点をハッシュする。
+void HashOffMeshLinks(uint64_t& h, Scene& scene)
+{
     for (EntityID leid : scene.GetEntities<NavMeshOffMeshLinkComponent>()) {
         auto* link = scene.GetComponent<NavMeshOffMeshLinkComponent>(leid);
         auto* linkGo = scene.GetGameObject(leid);
@@ -1008,6 +1192,26 @@ uint64_t HashNavMeshBakeSources(Scene& scene, EntityID surfaceId)
         HashValue(h, endpoints.status);
         HashValue(h, endpoints.inputSignature);
     }
+}
+
+} // namespace
+
+uint64_t HashNavMeshBakeSources(Scene& scene, EntityID surfaceId)
+{
+    auto* surface = scene.GetComponent<NavMeshSurfaceComponent>(surfaceId);
+    auto* go      = scene.GetGameObject(surfaceId);
+    if (!surface || !go) {
+        return 0;
+    }
+
+    uint64_t h = kFnvOffset;
+    HashSurfaceSettings(h, *surface, *go);
+    HashSourceTerrains(h, scene, surfaceId, *surface, *go);
+
+    // 種類ごとに書き並べる。「ベイクが古い」の判定はここが拾い漏らすと成立しないため、
+    // ベイクソースを増やしたらこの関数にも同じものを足すこと。
+    HashModifiers(h, scene);
+    HashOffMeshLinks(h, scene);
     return h;
 }
 
@@ -1021,12 +1225,219 @@ ComponentAccess NavMeshBakeSystem::GetAccess() const
         .Writes<NavMeshSurfaceComponent, NavMeshOffMeshLinkComponent, Transform>();
 }
 
-void NavMeshBakeSystem::Update(SystemContext& ctx)
+namespace {
+
+/// @brief ベイク結果の Off-Mesh Link 入力を NavMesh へ登録する。同じポリゴンに落ちる端点は捨てる。
+void RegisterOffMeshLinks(NavMesh& nm, const std::vector<NavMeshBakeOffMeshLinkInput>& inputs)
 {
-    Scene& scene = ctx.scene;
-    if (!scene.GetEntities<NavMeshSurfaceComponent>().empty()) {
-        FlushWorldTransforms(scene);
+    std::vector<OffMeshConnection> links;
+    links.reserve(inputs.size());
+    for (const NavMeshBakeOffMeshLinkInput& link : inputs) {
+        const int polyA = FindNearestPolygon(nm, link.startPoint);
+        const int polyB = FindNearestPolygon(nm, link.endPoint);
+        if (polyA < 0 || polyB < 0 || polyA == polyB) {
+            continue;
+        }
+
+        OffMeshConnection conn;
+        conn.polyA         = polyA;
+        conn.polyB         = polyB;
+        conn.posA          = link.startPoint;
+        conn.posB          = link.endPoint;
+        conn.bidirectional = link.bidirectional;
+        conn.traversalTime = link.traversalTime;
+        conn.agentTypeMask = link.agentTypeMask;
+        links.push_back(conn);
     }
+    nm.SetOffMeshLinks(std::move(links));
+}
+
+/// @brief Walkable modifier の areaType をポリゴンへ後処理で割り当てる。
+/// @note ポリゴン Center の XZ 座標がモディファイアの AABB 内にあれば areaType を上書きする。
+/// areaType 0 以外の modifier が優先される (数値が大きいほど後勝ち)。
+/// モディファイアの AABB は position ± (scale/2) の簡易値を使う。
+void AssignModifierAreaTypes(Scene& scene, NavMesh& nm)
+{
+    for (EntityID meid : scene.GetEntities<NavMeshModifierComponent>()) {
+        auto* mod   = scene.GetComponent<NavMeshModifierComponent>(meid);
+        auto* modGo = scene.GetGameObject(meid);
+        if (!mod || !modGo || !mod->enabled || !modGo->activeInHierarchy()) {
+            continue;
+        }
+        if (mod->mode != NavMeshModifierMode::Walkable) {
+            continue;
+        }
+        // デフォルトは書き換え不要
+        if (mod->areaType == 0) {
+            continue;
+        }
+
+        const math::Vector3& wp = modGo->transform.worldPosition;
+        const math::Vector3& ws = modGo->transform.worldScale;
+        const float hx = std::abs(ws.x) * 0.5f + 0.05f;
+        const float hz = std::abs(ws.z) * 0.5f + 0.05f;
+
+        for (size_t i = 0; i < nm.Polygons().size(); ++i) {
+            const math::Vector3 c = nm.Polygons()[i].Center();
+            if (c.x >= wp.x - hx && c.x <= wp.x + hx &&
+                c.z >= wp.z - hz && c.z <= wp.z + hz) {
+                nm.SetAreaType(i, mod->areaType & 31);
+            }
+        }
+    }
+}
+
+/// @brief 完了したベイク結果を Surface へ適用する。ベイク中にソースが変わっていたら捨てて再ベイクを要求する。
+void ApplyBakeResult(Scene& scene, EntityID eid, NavMeshSurfaceComponent& surface,
+                     NavMeshBakeResult baked, std::uint64_t sourceSignature,
+                     const std::vector<NavMeshBakeOffMeshLinkInput>& offMeshLinks)
+{
+    const std::uint64_t currentSignature = HashNavMeshBakeSources(scene, eid);
+    // ベイク中にソースが変わっていたら結果を捨てて、再ベイクを要求する。
+    if (currentSignature == 0 || currentSignature != sourceSignature) {
+        surface.navMesh = {};
+        surface.bakeStats = {};
+        surface.bakeStats.failReason = "NavMesh inputs changed during bake; scheduling a fresh bake.";
+        surface.bakeDebug = {};
+        surface.bakeState = NavMeshBakeState::Idle;
+        surface.bakeProgress = 0.0f;
+        surface.needsBake = true;
+        return;
+    }
+    // ベイク結果を Surface に書き込む。
+    surface.navMesh      = std::move(baked.navMesh);
+    surface.bakeStats    = std::move(baked.stats);
+    surface.bakeDebug    = std::move(baked.debug);
+    surface.bakeState    = NavMeshBakeState::Done;
+    surface.bakeProgress = 1.0f;
+
+    RegisterOffMeshLinks(surface.navMesh, offMeshLinks);
+    AssignModifierAreaTypes(scene, surface.navMesh);
+}
+
+/// @brief 有効な Off-Mesh Link の端点を解決して、ジョブへ渡す入力に写す。
+/// @return 端点を解決できないリンクがあれば false。そのとき Surface へ失敗を記録する。
+bool CaptureOffMeshLinks(Scene& scene, NavMeshSurfaceComponent& surface,
+                         std::vector<NavMeshBakeOffMeshLinkInput>& captured)
+{
+    for (const EntityID linkId : scene.GetEntities<NavMeshOffMeshLinkComponent>()) {
+        const auto* link = scene.GetComponent<NavMeshOffMeshLinkComponent>(linkId);
+        const auto* linkGo = scene.GetGameObject(linkId);
+        if (!link || !linkGo || !linkGo->activeInHierarchy()
+            || !link->enabled || !link->activated) {
+            continue;
+        }
+        const NavMeshOffMeshLinkSnapshot endpoints = ResolveNavMeshOffMeshLinkEndpoints(
+            scene, linkId, *link);
+        if (!endpoints.valid) {
+            surface.needsBake = false;
+            surface.bakeState = NavMeshBakeState::Idle;
+            // 端点を解決できないリンクがあれば、失敗として Surface へ記録する。
+            surface.bakeProgress = 0.0f;
+            surface.navMesh = {};
+            surface.bakeStats = {};
+            surface.bakeStats.failReason = "An enabled Off-Mesh Link has invalid endpoints.";
+            surface.bakeDebug = {};
+            return false;
+        }
+        // ワーカースレッドへ渡せるように、リンクの値をコピーする。
+        NavMeshBakeOffMeshLinkInput input;
+        input.entity = linkId;
+        input.inputSignature = endpoints.inputSignature;
+        input.startPoint = endpoints.startPoint;
+        input.endPoint = endpoints.endPoint;
+        input.bidirectional = link->bidirectional;
+        input.traversalTime = link->traversalTime;
+        input.agentTypeMask = link->agentTypeMask;
+        captured.push_back(input);
+    }
+    return true;
+}
+
+/// @brief TerrainComponent をワーカー用に複製する (参照を持たない)。
+TerrainBakeData CopyTerrainForBake(const TerrainComponent& t, const math::Vector3& origin)
+{
+    TerrainBakeData tbd;
+    tbd.heightData = t.heightData;
+    if (t.holeData.size() == t.CellCount()) {
+        tbd.holeData = t.holeData;
+    }
+    tbd.columns    = t.columns;
+    tbd.rows       = t.rows;
+    tbd.cellSize   = t.cellSize;
+    tbd.maxHeight  = t.maxHeight;
+    tbd.origin     = origin;
+    return tbd;
+}
+
+/// @brief 収集対象に応じて、地形の高さデータをコピーする。
+void CollectBakeTerrains(Scene& scene, EntityID eid, const GameObject& go,
+                         const NavMeshSurfaceComponent& surface, BakeInput& input)
+{
+    if (surface.collectObjects == NavMeshCollectObjects::ThisObject) {
+        if (auto* t = scene.GetComponent<TerrainComponent>(eid)) {
+            input.terrains.push_back(CopyTerrainForBake(*t, go.transform.worldPosition));
+        }
+        return;
+    }
+    // シーン内の有効な地形をすべてコピーする。
+    for (EntityID teid : scene.GetEntities<TerrainComponent>()) {
+        auto* t  = scene.GetComponent<TerrainComponent>(teid);
+        auto* tg = scene.GetGameObject(teid);
+        if (!t || !tg || !tg->activeInHierarchy()) {
+            continue;
+        }
+        input.terrains.push_back(CopyTerrainForBake(*t, tg->transform.worldPosition));
+    }
+}
+
+/// @brief モディファイアを、通行不可の障害物と歩行可能面に分けて入力へ加える。
+void CollectBakeModifiers(Scene& scene, BakeInput& input)
+{
+    for (EntityID meid : scene.GetEntities<NavMeshModifierComponent>()) {
+        auto* mod   = scene.GetComponent<NavMeshModifierComponent>(meid);
+        auto* modGo = scene.GetGameObject(meid);
+        if (!mod || !modGo || !mod->enabled || !modGo->activeInHierarchy()) {
+            continue;
+        }
+        if (mod->mode == NavMeshModifierMode::NotWalkable) {
+            // 同期段。取得関数 (TryGetObstacle) の前にコライダーを構築済みにする。
+            SyncObstacleColliders(scene, meid);
+            Obstacle obs{};
+            if (TryGetObstacle(scene, meid, *modGo, obs)) {
+                input.obstacles.push_back(obs);
+            }
+        } else {
+            WalkableSurface surf{};
+            if (TryGetWalkableSurface(scene, meid, *modGo, surf)) {
+                input.walkableSurfs.push_back(surf);
+            }
+        }
+    }
+}
+
+/// @brief シーンデータをコピーして BakeInput を構築する (ワーカーへ渡す入力)。
+BakeInput BuildBakeInput(Scene& scene, EntityID eid, const GameObject& go, const NavMeshSurfaceComponent& surface)
+{
+    BakeInput input;
+    input.collectObjects   = surface.collectObjects;
+    input.volumeCenter     = go.transform.worldPosition;
+    input.volumeSize       = surface.size;
+    input.cellSize         = surface.cellSize;
+    input.maxSlopeAngleDeg = surface.maxSlopeAngleDeg;
+    input.agentRadius      = surface.agentRadius;
+    input.agentHeight      = surface.agentHeight;
+    input.maxClimb         = surface.maxClimb;
+    CollectBakeTerrains(scene, eid, go, surface, input);
+    CollectBakeModifiers(scene, input);
+    return input;
+}
+
+}
+
+/// @brief 所有する Scene / コンポーネントが作り直されたジョブのうち、完了済みのものを捨てる。
+void NavMeshBakeSystem::DiscardStaleJobs(Scene& scene)
+{
     for (auto it = m_jobs.begin(); it != m_jobs.end();) {
         const BakeJob& job = it->second;
         const bool staleOwner = job.sceneGeneration != scene.GetRenderSceneGeneration()
@@ -1040,7 +1451,11 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
             ++it;
         }
     }
-    // Phase 1: 完了した Future を適用する
+}
+
+/// @brief Phase 1: 完了した Future を Surface へ適用する。未完了なら進捗だけ反映する。
+void NavMeshBakeSystem::ApplyFinishedJobs(Scene& scene)
+{
     for (EntityID eid : scene.GetEntities<NavMeshSurfaceComponent>()) {
         // この Surface に対するベイクジョブがあるか調べる。
         auto it = m_jobs.find(eid.index);
@@ -1078,86 +1493,56 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
         BakeJob completedJob = std::move(it->second);
         m_jobs.erase(it);
         if (surface) {
-            NavMeshBakeResult baked = completedJob.future.get();
-            const std::uint64_t currentSignature = HashNavMeshBakeSources(scene, eid);
-            // ベイク中にソースが変わっていたら結果を捨てて、再ベイクを要求する。
-            if (currentSignature == 0 || currentSignature != completedJob.sourceSignature) {
-                surface->navMesh = {};
-                surface->bakeStats = {};
-                surface->bakeStats.failReason = "NavMesh inputs changed during bake; scheduling a fresh bake.";
-                surface->bakeDebug = {};
-                surface->bakeState = NavMeshBakeState::Idle;
-                surface->bakeProgress = 0.0f;
-                surface->needsBake = true;
-                continue;
-            }
-            // ベイク結果を Surface に書き込む。
-            surface->navMesh      = std::move(baked.navMesh);
-            surface->bakeStats    = std::move(baked.stats);
-            surface->bakeDebug    = std::move(baked.debug);
-            surface->bakeState    = NavMeshBakeState::Done;
-            surface->bakeProgress = 1.0f;
-
-            // Off-Mesh Link をベイク済みナビメッシュへ登録する。
-            NavMesh& nm = surface->navMesh;
-            std::vector<OffMeshConnection> links;
-            links.reserve(completedJob.offMeshLinks.size());
-            for (const NavMeshBakeOffMeshLinkInput& link : completedJob.offMeshLinks) {
-                const int polyA = FindNearestPolygon(nm, link.startPoint);
-                const int polyB = FindNearestPolygon(nm, link.endPoint);
-                if (polyA < 0 || polyB < 0 || polyA == polyB) {
-                    continue;
-                }
-
-                OffMeshConnection conn;
-                conn.polyA         = polyA;
-                conn.polyB         = polyB;
-                conn.posA          = link.startPoint;
-                conn.posB          = link.endPoint;
-                conn.bidirectional = link.bidirectional;
-                conn.traversalTime = link.traversalTime;
-                conn.agentTypeMask = link.agentTypeMask;
-                links.push_back(conn);
-            }
-            nm.SetOffMeshLinks(std::move(links));
-
-            // Walkable modifier の areaType をポリゴンへ後処理で割り当てる。
-            // ポリゴン Center の XZ 座標がモディファイアの AABB 内にあれば areaType を上書きする。
-            // areaType 0 以外の modifier が優先される (数値が大きいほど後勝ち)。
-            for (EntityID meid : scene.GetEntities<NavMeshModifierComponent>()) {
-                auto* mod   = scene.GetComponent<NavMeshModifierComponent>(meid);
-                auto* modGo = scene.GetGameObject(meid);
-                if (!mod || !modGo || !mod->enabled || !modGo->activeInHierarchy()) {
-                    continue;
-                }
-                if (mod->mode != NavMeshModifierMode::Walkable) {
-                    continue;
-                }
-                // デフォルトは書き換え不要
-                if (mod->areaType == 0) {
-                    continue;
-                }
-
-                // モディファイアの AABB をワールド空間で簡易取得する。
-                // Collider がなければ position ± (scale/2) を使う。
-                // モディファイアの中心と半サイズを求め、範囲内のポリゴンへ areaType を書く。
-                const math::Vector3& wp = modGo->transform.worldPosition;
-                const math::Vector3& ws = modGo->transform.worldScale;
-                const float hx = std::abs(ws.x) * 0.5f + 0.05f;
-                const float hz = std::abs(ws.z) * 0.5f + 0.05f;
-
-                for (size_t i = 0; i < nm.Polygons().size(); ++i) {
-                    const math::Vector3 c = nm.Polygons()[i].Center();
-                    if (c.x >= wp.x - hx && c.x <= wp.x + hx &&
-                        c.z >= wp.z - hz && c.z <= wp.z + hz) {
-                        nm.SetAreaType(i, mod->areaType & 31);
-                    }
-                }
-            }
+            ApplyBakeResult(scene, eid, *surface, completedJob.future.get(),
+                            completedJob.sourceSignature, completedJob.offMeshLinks);
         } else {
             completedJob.future.get();
         }
     }
+}
+
+/// @brief needsBake が立っている Surface 1 件を非同期ジョブとして投入する。
+void NavMeshBakeSystem::SubmitBake(Scene& scene, EntityID eid, NavMeshSurfaceComponent& surface, const GameObject& go)
+{
+    std::vector<NavMeshBakeOffMeshLinkInput> capturedLinks;
+    if (!CaptureOffMeshLinks(scene, surface, capturedLinks)) {
+        return;
+    }
+
+    // ベイク開始の状態へ Surface を切り替える。
+    surface.needsBake       = false;
+    surface.bakeState       = NavMeshBakeState::Baking;
+    surface.bakeProgress    = 0.0f;
+    surface.navMesh         = {};
+    surface.bakeStats       = {};
+    surface.bakeDebug       = {};
+    surface.bakedSourceHash = HashNavMeshBakeSources(scene, eid);
+
+    BakeInput input = BuildBakeInput(scene, eid, go, surface);
+
+    // ベイクジョブを登録し、ワーカーへ投入する。
+    auto bakeProgress = std::make_shared<std::atomic<float>>(0.0f);
+    BakeJob job;
+    job.surfaceEntity = eid;
+    job.sceneGeneration = scene.GetRenderSceneGeneration();
+    job.surfaceComponentLifetime = scene.GetComponentLifetime<NavMeshSurfaceComponent>(eid);
+    job.sourceSignature = surface.bakedSourceHash;
+    job.offMeshLinks = std::move(capturedLinks);
+    job.progress = bakeProgress;
+    job.future = TaskSystem::Submit([inp = std::move(input), p = bakeProgress]() mutable {
+        return RunNavMeshBake(std::move(inp), p.get());
+    });
+    m_jobs[eid.index] = std::move(job);
+}
+
+void NavMeshBakeSystem::Update(SystemContext& ctx)
+{
+    Scene& scene = ctx.scene;
+    if (!scene.GetEntities<NavMeshSurfaceComponent>().empty()) {
+        FlushWorldTransforms(scene);
+    }
+    DiscardStaleJobs(scene);
+    ApplyFinishedJobs(scene);
 
     // Phase 2: needsBake が立っているものを非同期ジョブとして投入する
     for (EntityID eid : scene.GetEntities<NavMeshSurfaceComponent>()) {
@@ -1171,139 +1556,7 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
         if (m_jobs.contains(eid.index)) {
             continue;
         }
-
-        std::vector<NavMeshBakeOffMeshLinkInput> capturedLinks;
-        bool validLinks = true;
-        for (const EntityID linkId : scene.GetEntities<NavMeshOffMeshLinkComponent>()) {
-            // 有効な Off-Mesh Link の端点を解決して、ジョブへ渡す入力に写す。
-            const auto* link = scene.GetComponent<NavMeshOffMeshLinkComponent>(linkId);
-            const auto* linkGo = scene.GetGameObject(linkId);
-            if (!link || !linkGo || !linkGo->activeInHierarchy()
-                || !link->enabled || !link->activated) {
-                continue;
-            }
-            const NavMeshOffMeshLinkSnapshot endpoints = ResolveNavMeshOffMeshLinkEndpoints(
-                scene, linkId, *link);
-            if (!endpoints.valid) {
-                surface->needsBake = false;
-                surface->bakeState = NavMeshBakeState::Idle;
-                // 端点を解決できないリンクがあれば、失敗として Surface へ記録する。
-                surface->bakeProgress = 0.0f;
-                surface->navMesh = {};
-                surface->bakeStats = {};
-                surface->bakeStats.failReason = "An enabled Off-Mesh Link has invalid endpoints.";
-                surface->bakeDebug = {};
-                validLinks = false;
-                break;
-            }
-            // ワーカースレッドへ渡せるように、リンクの値をコピーする。
-            NavMeshBakeOffMeshLinkInput captured;
-            captured.entity = linkId;
-            captured.inputSignature = endpoints.inputSignature;
-            captured.startPoint = endpoints.startPoint;
-            captured.endPoint = endpoints.endPoint;
-            captured.bidirectional = link->bidirectional;
-            captured.traversalTime = link->traversalTime;
-            captured.agentTypeMask = link->agentTypeMask;
-            capturedLinks.push_back(captured);
-        }
-        if (!validLinks) {
-            continue;
-        }
-
-        // ベイク開始の状態へ Surface を切り替える。
-        surface->needsBake       = false;
-        surface->bakeState       = NavMeshBakeState::Baking;
-        surface->bakeProgress    = 0.0f;
-        surface->navMesh         = {};
-        surface->bakeStats       = {};
-        surface->bakeDebug       = {};
-        surface->bakedSourceHash = HashNavMeshBakeSources(scene, eid);
-
-        // シーンデータをコピーして BakeInput を構築する
-        // ワーカースレッドへ渡す入力に、ボリュームとエージェントの設定を写す。
-        BakeInput input;
-        input.collectObjects   = surface->collectObjects;
-        input.volumeCenter     = go->transform.worldPosition;
-        input.volumeSize       = surface->size;
-        input.cellSize         = surface->cellSize;
-        input.maxSlopeAngleDeg = surface->maxSlopeAngleDeg;
-        input.agentRadius      = surface->agentRadius;
-        input.agentHeight      = surface->agentHeight;
-        input.maxClimb         = surface->maxClimb;
-
-        // 収集対象に応じて、地形の高さデータをコピーする。
-        if (surface->collectObjects == NavMeshCollectObjects::ThisObject) {
-            if (auto* t = scene.GetComponent<TerrainComponent>(eid)) {
-                TerrainBakeData tbd;
-                tbd.heightData = t->heightData;
-                if (t->holeData.size() == t->CellCount()) {
-                    tbd.holeData = t->holeData;
-                }
-                tbd.columns    = t->columns;
-                tbd.rows       = t->rows;
-                tbd.cellSize   = t->cellSize;
-                tbd.maxHeight  = t->maxHeight;
-                tbd.origin     = go->transform.worldPosition;
-                input.terrains.push_back(std::move(tbd));
-            }
-        } else {
-            // シーン内の有効な地形をすべてコピーする。
-            for (EntityID teid : scene.GetEntities<TerrainComponent>()) {
-                auto* t  = scene.GetComponent<TerrainComponent>(teid);
-                auto* tg = scene.GetGameObject(teid);
-                if (!t || !tg || !tg->activeInHierarchy()) {
-                    continue;
-                }
-                TerrainBakeData tbd;
-                tbd.heightData = t->heightData;
-                if (t->holeData.size() == t->CellCount()) {
-                    tbd.holeData = t->holeData;
-                }
-                tbd.columns    = t->columns;
-                tbd.rows       = t->rows;
-                tbd.cellSize   = t->cellSize;
-                tbd.maxHeight  = t->maxHeight;
-                tbd.origin     = tg->transform.worldPosition;
-                input.terrains.push_back(std::move(tbd));
-            }
-        }
-
-        // モディファイアを、通行不可の障害物と歩行可能面に分けて入力へ加える。
-        for (EntityID meid : scene.GetEntities<NavMeshModifierComponent>()) {
-            auto* mod   = scene.GetComponent<NavMeshModifierComponent>(meid);
-            auto* modGo = scene.GetGameObject(meid);
-            if (!mod || !modGo || !mod->enabled || !modGo->activeInHierarchy()) {
-                continue;
-            }
-            if (mod->mode == NavMeshModifierMode::NotWalkable) {
-                // 同期段。取得関数 (TryGetObstacle) の前にコライダーを構築済みにする。
-                SyncObstacleColliders(scene, meid);
-                Obstacle obs{};
-                if (TryGetObstacle(scene, meid, *modGo, obs)) {
-                    input.obstacles.push_back(obs);
-                }
-            } else {
-                WalkableSurface surf{};
-                if (TryGetWalkableSurface(scene, meid, *modGo, surf)) {
-                    input.walkableSurfs.push_back(surf);
-                }
-            }
-        }
-
-        // ベイクジョブを登録し、ワーカーへ投入する。
-        auto bakeProgress = std::make_shared<std::atomic<float>>(0.0f);
-        BakeJob job;
-        job.surfaceEntity = eid;
-        job.sceneGeneration = scene.GetRenderSceneGeneration();
-        job.surfaceComponentLifetime = scene.GetComponentLifetime<NavMeshSurfaceComponent>(eid);
-        job.sourceSignature = surface->bakedSourceHash;
-        job.offMeshLinks = std::move(capturedLinks);
-        job.progress = bakeProgress;
-        job.future = TaskSystem::Submit([inp = std::move(input), p = bakeProgress]() mutable {
-            return RunNavMeshBake(std::move(inp), p.get());
-        });
-        m_jobs[eid.index] = std::move(job);
+        SubmitBake(scene, eid, *surface, *go);
     }
 }
 

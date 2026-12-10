@@ -25,6 +25,14 @@ struct ParticleLoopInspection {
     int firstEmptyFrame = -1; ///< 最初に粒子が 0 個になったフレーム。無ければ -1。
 };
 
+/// @brief 単一 Emitter を CPU で再シミュレートする検査・スクラブ系 API が受け取る対象一式。
+struct ParticleEmitterTarget {
+    Scene& scene; ///< Emitter を持つ Scene。流れの場と SubEmitter の発火先に使う。
+    physics::World& world; ///< 衝突を解決する物理ワールド。
+    GameObject& gameObject; ///< Emitter を持つ GameObject。
+    ParticleEmitter& emitter; ///< 対象の Emitter。
+};
+
 /// @note CPUシミュレーション対象の全Emitterを1フレーム進める。
 /// @note GPUで完結できない機能を選択したEmitterも同じ経路で更新する。
 /// @param[in] frameCount 現在のフレーム番号 (SystemContext::frameCount)。1 フレーム 1 回の更新ガードと、エディターのプレビュー速度に使う。
@@ -42,8 +50,7 @@ FBZZ_ENGINE_API void UpdateParticleCpuSimulation(Scene& scene, physics::World& w
 /// @brief 一時シーンの Emitter を指定 FPS・周期数だけ再生し、粒子と Atlas の可視範囲が空になるフレームを数える。
 /// @param[in] frameCoverage Atlas 各コマの可視画素率。空なら粒子の有無だけを検査する。
 /// @pre scene と emitter はこの検査専用で、実シーンの再生状態を渡さない。
-[[nodiscard]] FBZZ_ENGINE_API bool InspectParticleEmitterLoop(Scene& scene, physics::World& world,
-                                              GameObject& gameObject, ParticleEmitter& emitter,
+[[nodiscard]] FBZZ_ENGINE_API bool InspectParticleEmitterLoop(const ParticleEmitterTarget& target,
                                               int fps, int cycles, std::span<const float> frameCoverage,
                                               ParticleLoopInspection& out);
 
@@ -52,8 +59,7 @@ FBZZ_ENGINE_API void UpdateParticleCpuSimulation(Scene& scene, physics::World& w
 /// @note randomSeed ベースの乱数のため、同じ targetTime へのスクラブは常に同じ見た目になる。
 /// @note GPU シミュレーション中の Emitter は CS の粒子履歴を巻き戻せないためリスタートのみ行う。
 /// @param[in] frameCount 現在のフレーム番号。スクラブ後の再生・シミュレーション済みフレームとして刻む。
-FBZZ_ENGINE_API void ScrubParticleEmitterForEditor(Scene& scene, physics::World& world,
-                                   GameObject& gameObject, ParticleEmitter& emitter,
+FBZZ_ENGINE_API void ScrubParticleEmitterForEditor(const ParticleEmitterTarget& target,
                                    float targetTime, float time, uint64_t frameCount);
 
 } // namespace fbzz::scene

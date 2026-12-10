@@ -266,28 +266,351 @@ NavigationSystem::SurfaceEntry& NavigationSystem::FindSurfaceSlot(int agentTypeI
     return m_surfaces[index];
 }
 
-void NavigationSystem::Update(SystemContext& ctx)
+namespace {
+/// 1 体の Agent の更新に使う参照。
+struct AgentRef {
+    Scene& scene; ///< Agent が属する Scene。
+    EntityID eid; ///< Agent の個体。
+    GameObject& go; ///< Agent の GameObject。
+    NavMeshAgentComponent& agent; ///< Agent のコンポーネント。
+    bool hasAssignedTarget; ///< 追跡対象が割り当てられているか。
+};
+
+/// 次のウェイポイントへの水平方向の向きと距離。
+struct WaypointGoal {
+    math::Vector3 target; ///< 次のウェイポイント。
+    math::Vector3 toTarget; ///< 現在地からのベクトル (y は 0)。
+    float distance = 0.0f; ///< toTarget の長さ。
+};
+
+/// Agent の 1 フレームの移動量の入力。
+struct MoveInput {
+    math::Vector3 pos; ///< 現在地。
+    math::Vector3 moveDir; ///< 回避を足した移動方向。
+    math::Vector3 target; ///< 次のウェイポイント。
+    float distance = 0.0f; ///< 次のウェイポイントまでの水平距離。
+    bool isLastWaypoint = false; ///< 最終ウェイポイントへ向かっているか。
+};
+
+/// @brief 追跡対象を解決する。無効 (未解決・自分の子孫・非アクティブ) なら停止して診断を出し、false を返す。
+bool ResolveAgentTarget(Scene& scene, EntityID eid, GameObject& go, NavMeshAgentComponent& agent, GameObject*& targetGo)
 {
-    Scene& scene = ctx.scene;
-    const float dt = ctx.dt;
-    const auto agentSpan = scene.GetEntities<NavMeshAgentComponent>();
-    if (agentSpan.empty()) {
-        return;
+    if (!agent.target.IsAssigned()) {
+        agent.lastTargetDiagnosticSignature = 0;
+        return true;
     }
-    // 通知中の Component 追加で元 span が再確保されても、フレーム先頭の処理対象と順序を保つ。
-    m_agentEntities.assign(agentSpan.begin(), agentSpan.end());
-    const auto& agentEntities = m_agentEntities;
-    FlushWorldTransforms(scene);
-    // agentTypeId → NavMeshSurface のマップを構築する。
-    // 同じ typeId が複数ある場合は最初に見つかった有効な Surface を使う。
-    m_surfaces.clear();
+    targetGo = agent.target.Resolve(scene);
+    if (!targetGo) {
+        ReportInvalidTarget(agent, eid, 1, "unresolved");
+        HaltKeepingTarget(agent);
+        return false;
+    }
+    if (targetGo == &go || targetGo->IsDescendantOf(go)) {
+        ReportInvalidTarget(agent, eid, 2, "inside its own hierarchy");
+        HaltKeepingTarget(agent);
+        return false;
+    }
+    if (!targetGo->activeInHierarchy()) {
+        ReportInvalidTarget(agent, eid, 3, "inactive");
+        HaltKeepingTarget(agent);
+        return false;
+    }
+    agent.lastTargetDiagnosticSignature = 0;
+    return true;
+}
+
+/// @brief Target Follow: 追跡対象が動くか一定時間が経ったら destination を更新する。
+void UpdateTargetFollow(NavMeshAgentComponent& agent, const GameObject& targetGo, float cellSize, float dt)
+{
+    agent.repathTimer -= dt;
+    const float movedSq = (targetGo.transform.worldPosition - agent.lastTargetPos).LengthSq();
+    const float repathMoveDist = cellSize;
+    if (agent.repathTimer <= 0.0f || movedSq > repathMoveDist * repathMoveDist) {
+        const EntityRef savedTarget = agent.target;
+        agent.SetDestination(targetGo.transform.worldPosition);
+        agent.target = savedTarget;
+        agent.lastTargetPos = targetGo.transform.worldPosition;
+        agent.repathTimer = agent.repathInterval;
+    }
+}
+
+/// @brief 追跡対象があれば経路だけを放棄し、無ければ Stop() で止める。
+void StopAgent(NavMeshAgentComponent& agent, bool hasAssignedTarget)
+{
+    if (hasAssignedTarget) {
+        HaltKeepingTarget(agent);
+    }
+    else {
+        agent.Stop();
+    }
+}
+
+/// @brief パス未計算なら A* + Funnel で経路を作る。失敗したら止めてスクリプトへ通知し、false を返す。
+bool PlanPath(const AgentRef& ref, const NavMeshSurfaceComponent& surf)
+{
+    NavMeshAgentComponent& agent = ref.agent;
+    GameObject& go = ref.go;
+    const NavMesh& navMesh = surf.navMesh;
+    if (!(agent.hasDestination && agent.path.empty() && agent.state == NavMeshAgentState::MOVING)) {
+        return true;
+    }
+    const int startPoly = FindNearestPolygon(navMesh, go.transform.worldPosition);
+    const int goalPoly  = FindNearestPolygon(navMesh, agent.destination);
+
+    std::vector<int> polyPath;
+    if (startPoly >= 0 && goalPoly >= 0 && FindPolygonPath(navMesh, startPoly, goalPoly, polyPath,
+                                                            {agent.areaMask, surf.areaCosts, agent.agentTypeId})) {
+        PathWithLinks pwl = BuildPathWithLinks(navMesh, polyPath,
+                                               go.transform.worldPosition, agent.destination);
+        pwl.waypoints.erase(pwl.waypoints.begin());
+        pwl.linkFlags.erase(pwl.linkFlags.begin());
+        pwl.linkTimes.erase(pwl.linkTimes.begin());
+        agent.path           = std::move(pwl.waypoints);
+        agent.pathLinkFlags  = std::move(pwl.linkFlags);
+        agent.pathLinkTimes  = std::move(pwl.linkTimes);
+        agent.currentWaypoint = 0;
+        return true;
+    }
+    StopAgent(agent, ref.hasAssignedTarget);
+    NotifyScripts(ref.scene, ref.eid, go, &Script::OnNavMeshPathFailed, ScriptCallbackKind::NAV_PATH_FAILED);
+    return false;
+}
+
+/// @brief 移動後の足元の Y を NavMesh 面に合わせる (面が見つからなければ何もしない)。
+void SnapAgentToNavMesh(GameObject& go, const NavMesh& navMesh)
+{
+    const float snappedY = SampleNavMeshHeight(navMesh, go.transform.worldPosition);
+    if (snappedY > -1e6f) {
+        math::Vector3 p = go.transform.worldPosition;
+        p.y = snappedY + ColliderFloorOffset(go);
+        WriteWorldPoseToTransform(go, p, go.transform.worldRotation);
+    }
+}
+
+/// @brief 経路を持たない Agent を、リンク通過中でなければ NavMesh 面へスナップする。
+void SnapIdleAgent(GameObject& go, const NavMeshAgentComponent& agent, const NavMesh& navMesh)
+{
+    if (agent.snapToNavMesh && agent.updatePosition
+        && agent.state != NavMeshAgentState::TRAVERSING_LINK) {
+        SnapAgentToNavMesh(go, navMesh);
+    }
+}
+
+/// @brief 残り距離は isStopped 中も Script/Inspector から参照できるよう毎フレーム更新する。
+void UpdateRemainingDistance(NavMeshAgentComponent& agent, const math::Vector3& pos)
+{
+    float remaining = (agent.path[agent.currentWaypoint] - pos).Length();
+    for (size_t i = agent.currentWaypoint; i + 1 < agent.path.size(); ++i) {
+        remaining += (agent.path[i + 1] - agent.path[i]).Length();
+    }
+    agent.remainingDistance = remaining;
+}
+
+/// @brief オフメッシュリンク通過: lerp 補間で startPos → endPos へ移動する。
+void StepLinkTraversal(GameObject& go, NavMeshAgentComponent& agent, float dt)
+{
+    NavMeshLinkTraversal& lt = agent.linkTraversal;
+    lt.elapsed += dt;
+    const float t = std::clamp(lt.elapsed / std::max(0.001f, lt.totalTime), 0.0f, 1.0f);
+    math::Vector3 linkPos;
+    linkPos.x = lt.startPos.x + (lt.endPos.x - lt.startPos.x) * t;
+    linkPos.y = lt.startPos.y + (lt.endPos.y - lt.startPos.y) * t;
+    linkPos.z = lt.startPos.z + (lt.endPos.z - lt.startPos.z) * t;
+
+    const math::Vector3 dir = lt.endPos - lt.startPos;
+    math::Quaternion newRot = go.transform.worldRotation;
+    if (dir.x * dir.x + dir.z * dir.z > 0.0001f) {
+        const math::Vector3 flatDir(dir.x, 0.0f, dir.z);
+        const math::Quaternion targetRot = math::Quaternion::LookRotation(flatDir.Normalized());
+        newRot = math::Quaternion::Slerp(newRot, targetRot,
+            std::clamp(agent.angularSpeedDeg * dt / 180.0f, 0.0f, 1.0f));
+    }
+    agent.velocity = (dt > 0.0f) ? ((linkPos - go.transform.worldPosition) * (1.0f / dt)) : math::Vector3::ZERO;
+    if (agent.updatePosition || agent.updateRotation) {
+        WriteWorldPoseToTransform(go,
+            agent.updatePosition ? linkPos : go.transform.worldPosition,
+            agent.updateRotation ? newRot  : go.transform.worldRotation);
+    }
+
+    if (t >= 1.0f) {
+        lt.active = false;
+        agent.state = NavMeshAgentState::MOVING;
+        // link endPos ウェイポイントへ進める
+        ++agent.currentWaypoint;
+    }
+}
+
+/// @brief 停滞検出: 一定時間以上前進できていなければ経路を捨てて再計算させる。経路を捨てたら true。
+bool DetectStuckAndRepath(NavMeshAgentComponent& agent, const math::Vector3& pos, float dt)
+{
+    const float movedSq = (pos - agent.lastStuckCheckPos).LengthSq();
+    // 5cm
+    constexpr float kStuckMoveThresholdSq = 0.05f * 0.05f;
+    // [s]
+    constexpr float kStuckTimeout = 2.0f;
+    if (movedSq > kStuckMoveThresholdSq) {
+        agent.lastStuckCheckPos = pos;
+        agent.stuckTimer = 0.0f;
+        agent.isStuck = false;
+        return false;
+    }
+    agent.stuckTimer += dt;
+    if (agent.stuckTimer > kStuckTimeout) {
+        agent.isStuck = true;
+        agent.stuckTimer = 0.0f;
+        agent.path.clear();
+        agent.currentWaypoint = 0;
+        // 次フレームで現在地から再計算する
+        return true;
+    }
+    return false;
+}
+
+/// @brief 現在のウェイポイントへの水平方向のベクトルと距離を求める。
+WaypointGoal MakeWaypointGoal(const NavMeshAgentComponent& agent, const math::Vector3& pos)
+{
+    WaypointGoal goal;
+    goal.target = agent.path[agent.currentWaypoint];
+    goal.toTarget = goal.target - pos;
+    goal.toTarget.y = 0.0f;
+    goal.distance = goal.toTarget.Length();
+    return goal;
+}
+
+/// @brief ウェイポイントへ到達したときの処理。最終なら完了通知、リンク起点ならリンク通過の開始、それ以外は次へ進める。
+/// @return 今フレームの移動処理を打ち切るなら true。
+bool HandleArrival(const AgentRef& ref, const math::Vector3& pos, bool isLastWaypoint)
+{
+    NavMeshAgentComponent& agent = ref.agent;
+    if (isLastWaypoint) {
+        agent.destinationReached = true;
+        StopAgent(agent, ref.hasAssignedTarget);
+        NotifyScripts(ref.scene, ref.eid, ref.go, &Script::OnNavMeshDestinationReached, ScriptCallbackKind::NAV_DESTINATION_REACHED);
+        return true;
+    }
+
+    // オフメッシュリンク起点に到達したらリンク通過を開始する。
+    const size_t wp = agent.currentWaypoint;
+    if (wp < agent.pathLinkFlags.size() && agent.pathLinkFlags[wp]) {
+        const size_t nextWp = wp + 1;
+        if (nextWp < agent.path.size()) {
+            NavMeshLinkTraversal& lt = agent.linkTraversal;
+            lt.startPos  = pos;
+            lt.endPos    = agent.path[nextWp];
+            lt.totalTime = (wp < agent.pathLinkTimes.size()) ? agent.pathLinkTimes[wp] : 0.3f;
+            lt.elapsed   = 0.0f;
+            lt.active    = true;
+            agent.state = NavMeshAgentState::TRAVERSING_LINK;
+            // currentWaypoint は TRAVERSING_LINK 完了時に ++する
+            return true;
+        }
+    }
+
+    ++agent.currentWaypoint;
+    return false;
+}
+
+/// @brief autoBraking: 最終ウェイポイントへの残り距離に応じて maxSpeed を制限する。
+/// @note ブレーキ開始距離 = v² / (2a) として、その範囲内に入ったら速度を絞る。
+float EffectiveMaxSpeed(const NavMeshAgentComponent& agent, bool isLastWaypoint, float distance)
+{
+    float effectiveMaxSpeed = agent.maxSpeed;
+    if (agent.autoBraking && isLastWaypoint && agent.acceleration > 0.0f) {
+        const float brakeRadius = (agent.maxSpeed * agent.maxSpeed) / (2.0f * agent.acceleration);
+        if (distance < brakeRadius && brakeRadius > 0.0f) {
+            effectiveMaxSpeed = agent.maxSpeed * (distance / brakeRadius);
+        }
+        // 最低速度を確保
+        effectiveMaxSpeed = std::max(effectiveMaxSpeed, agent.maxSpeed * 0.1f);
+    }
+    return effectiveMaxSpeed;
+}
+
+/// @brief 回転 (進行方向への定角速度補間)。
+/// @note 2*acos(|dot(a,b)|) で実際の回転角を求め、angularSpeedDeg [deg/s] に正確に一致する補間係数 t を
+/// 計算する (角度や dt に依らず一定の角速度で回転する)。
+math::Quaternion TurnToward(const NavMeshAgentComponent& agent, const math::Quaternion& current,
+                            const math::Vector3& moveDir, float dt)
+{
+    math::Quaternion newRot = current;
+    if (moveDir.LengthSq() > 0.0001f) {
+        const math::Quaternion targetRot = math::Quaternion::LookRotation(moveDir);
+        const float cosHalfAngle = std::clamp(
+            std::abs(math::Quaternion::Dot(newRot, targetRot)), 0.0f, 1.0f);
+        const float angleDeg = 2.0f * std::acos(cosHalfAngle) * (180.0f / 3.14159265f);
+        const float rotT = (angleDeg > 0.0001f)
+            ? std::clamp((agent.angularSpeedDeg * dt) / angleDeg, 0.0f, 1.0f)
+            : 1.0f;
+        newRot = math::Quaternion::Slerp(newRot, targetRot, rotT);
+    }
+    return newRot;
+}
+
+/// @brief 速度の更新 (加速) と移動、NavMesh スナップ、回転を行い、結果を Transform へ書き戻す。
+void MoveAgent(GameObject& go, NavMeshAgentComponent& agent, const NavMesh& navMesh, const MoveInput& input, float dt)
+{
+    agent.currentSpeed = std::min(agent.currentSpeed + agent.acceleration * dt,
+                                  EffectiveMaxSpeed(agent, input.isLastWaypoint, input.distance));
+    const float moveDist = std::min(agent.currentSpeed * dt, input.distance);
+
+    math::Vector3 newPos = input.pos + input.moveDir * moveDist;
+    const float t = (input.distance > 0.0001f) ? std::min(1.0f, moveDist / input.distance) : 0.0f;
+    newPos.y = input.pos.y + (input.target.y - input.pos.y) * t;
+
+    // NavMesh スナップ: 移動後の Y 座標を NavMesh ポリゴン面に合わせる。
+    // 物理・重力と組み合わせる場合は snapToNavMesh=false にして物理側に Y を任せる。
+    if (agent.snapToNavMesh) {
+        const float snappedY = SampleNavMeshHeight(navMesh, newPos);
+        if (snappedY > -1e6f) {
+            newPos.y = snappedY + ColliderFloorOffset(go);
+        }
+    }
+
+    const math::Quaternion newRot = TurnToward(agent, go.transform.worldRotation, input.moveDir, dt);
+
+    // 速度ベクトル更新 (アニメーター連携などに使う)
+    agent.velocity = (dt > 0.0f) ? ((newPos - input.pos) * (1.0f / dt)) : math::Vector3::ZERO;
+
+    if (agent.updatePosition && agent.updateRotation) {
+        WriteWorldPoseToTransform(go, newPos, newRot);
+    }
+    else if (agent.updatePosition)
+        WriteWorldPoseToTransform(go, newPos, go.transform.worldRotation);
+    else if (agent.updateRotation)
+        WriteWorldPoseToTransform(go, go.transform.worldPosition, newRot);
+}
+}
+
+/// 1 回の Update の間だけ生きる作業状態。Surface の表と回避用の格子を作り、Agent を 1 体ずつ更新する。
+class NavigationSystem::Frame {
+public:
+    Frame(NavigationSystem& owner, Scene& sceneRef, float deltaTime)
+        : system(owner), scene(sceneRef), dt(deltaTime) {}
+
+    void BuildSurfaceMap();
+    void BuildAvoidanceBuckets();
+    void UpdateAgent(EntityID eid);
+
+private:
+    math::Vector3 ComputeAvoidance(EntityID eid, const NavMeshAgentComponent& agent, const math::Vector3& pos);
+
+    NavigationSystem& system; ///< 状態を持つ NavigationSystem。
+    Scene& scene; ///< 更新する Scene。
+    float dt; ///< 経過時間 [s]。
+    float bucketSize = 0.5f; ///< 回避用の格子のセル幅 [m]。
+};
+
+/// @brief agentTypeId → NavMeshSurface の表を作る。同じ typeId が複数ある場合は最初に見つかった有効な Surface を使う。
+void NavigationSystem::Frame::BuildSurfaceMap()
+{
+    system.m_surfaces.clear();
     const auto surfaceEntities = scene.GetEntities<NavMeshSurfaceComponent>();
     if (!surfaceEntities.empty()) {
         size_t surfaceCount = 8;
         while (surfaceCount / 2 < surfaceEntities.size()) {
             surfaceCount *= 2;
         }
-        m_surfaces.assign(surfaceCount, {});
+        system.m_surfaces.assign(surfaceCount, {});
     }
     float minCellSize = 1.0f;
     for (EntityID veid : surfaceEntities) {
@@ -297,22 +620,27 @@ void NavigationSystem::Update(SystemContext& ctx)
             || !v->enabled || !v->navMesh.IsValid()) {
             continue;
         }
-        auto& entry = FindSurfaceSlot(v->agentTypeId);
+        auto& entry = system.FindSurfaceSlot(v->agentTypeId);
         if (!entry.surface) {
             entry = {v->agentTypeId, v};
             minCellSize = std::min(minCellSize, v->cellSize);
         }
     }
     // 占有率を半分以下に保つ flat hash と入力順の連結添字で、セルごとの確保と再ソートを避ける。
-    const float bucketSize = std::max(0.5f, minCellSize * 2.0f);
-    m_avoidanceEntries.clear();
+    bucketSize = std::max(0.5f, minCellSize * 2.0f);
+}
+
+/// @brief 有効なエージェントを、位置のバケットごとの連結リストへ登録する。
+void NavigationSystem::Frame::BuildAvoidanceBuckets()
+{
+    const auto& agentEntities = system.m_agentEntities;
+    system.m_avoidanceEntries.clear();
     // バケットの数を、エージェント数の 2 倍以上の 2 のべき乗にする。
     size_t bucketCount = 8;
     while (bucketCount / 2 < agentEntities.size()) {
         bucketCount *= 2;
     }
-    m_avoidanceBuckets.assign(bucketCount, {});
-    // 有効なエージェントを、位置のバケットごとの連結リストへ登録する。
+    system.m_avoidanceBuckets.assign(bucketCount, {});
     for (size_t order = 0; order < agentEntities.size(); ++order) {
         const EntityID id = agentEntities[order];
         auto* a = scene.GetComponent<NavMeshAgentComponent>(id);
@@ -321,350 +649,169 @@ void NavigationSystem::Update(SystemContext& ctx)
             continue;
         }
         const auto key = BucketKeyFor(g->transform.worldPosition, bucketSize);
-        auto& bucket = FindAvoidanceBucket(key.x, key.z);
-        const size_t entryIndex = m_avoidanceEntries.size();
-        m_avoidanceEntries.push_back({id, SIZE_MAX});
+        auto& bucket = system.FindAvoidanceBucket(key.x, key.z);
+        const size_t entryIndex = system.m_avoidanceEntries.size();
+        system.m_avoidanceEntries.push_back({id, SIZE_MAX});
         if (bucket.first == SIZE_MAX) {
             bucket.x = key.x;
             bucket.z = key.z;
             bucket.first = entryIndex;
         } else {
-            m_avoidanceEntries[bucket.last].next = entryIndex;
+            system.m_avoidanceEntries[bucket.last].next = entryIndex;
         }
         bucket.last = entryIndex;
     }
+}
+
+/// @brief 簡易ローカル回避: 近傍 3x3 バケットの Agent から離れる方向を加算する。
+math::Vector3 NavigationSystem::Frame::ComputeAvoidance(EntityID eid, const NavMeshAgentComponent& agent,
+                                                        const math::Vector3& pos)
+{
+    math::Vector3 avoidance = math::Vector3::ZERO;
+    const BucketKey selfBucket = BucketKeyFor(pos, bucketSize);
+    for (int bz = -1; bz <= 1; ++bz) {
+    for (int bx = -1; bx <= 1; ++bx) {
+        const BucketKey key{selfBucket.x + bx, selfBucket.z + bz};
+        const auto& bucket = system.FindAvoidanceBucket(key.x, key.z);
+        for (size_t index = bucket.first; index != SIZE_MAX; index = system.m_avoidanceEntries[index].next) {
+            const EntityID otherEid = system.m_avoidanceEntries[index].entity;
+            if (otherEid == eid) {
+                continue;
+            }
+            auto* other   = scene.GetComponent<NavMeshAgentComponent>(otherEid);
+            auto* otherGo = scene.GetGameObject(otherEid);
+            if (!other || !otherGo || !other->enabled) {
+                continue;
+            }
+
+            math::Vector3 diff = pos - otherGo->transform.worldPosition;
+            diff.y = 0.0f;
+            const float minDist = agent.radius + other->radius;
+            const float distSq  = diff.x * diff.x + diff.z * diff.z;
+            if (distSq < minDist * minDist && distSq > 0.0001f) {
+                const float d = std::sqrt(distSq);
+                // 優先度が高い Agent ほど押し出されにくい (例: プレイヤー追跡中の敵が
+                // 雑魚敵に押されて止まらないようにする)。
+                float weight = 1.0f;
+                if (other->avoidancePriority > agent.avoidancePriority) {
+                    weight = 1.5f;
+                } else if (other->avoidancePriority < agent.avoidancePriority) {
+                    weight = 0.5f;
+                }
+                avoidance += diff * (((minDist - d) / d) * weight);
+            }
+        }
+    }
+    }
+    return avoidance;
+}
+
+/// @brief Agent 1 体の目標・Surface・経路・移動を更新する。
+void NavigationSystem::Frame::UpdateAgent(EntityID eid)
+{
+    auto* agent = scene.GetComponent<NavMeshAgentComponent>(eid);
+    auto* go    = scene.GetGameObject(eid);
+    if (!agent || !go || !go->activeInHierarchy() || !agent->enabled) {
+        return;
+    }
+
+    // 目標が割り当てられていれば解決し、無効 (未解決・自分の子孫・非アクティブ) なら停止して診断を出す。
+    const bool hasAssignedTarget = agent->target.IsAssigned();
+    GameObject* targetGo = nullptr;
+    if (!ResolveAgentTarget(scene, eid, *go, *agent, targetGo)) {
+        return;
+    }
+
+    // この Agent が使う NavMeshSurface を agentTypeId で引く。
+    // 対応する Surface がなければスキップ (agentTypeId の Surface をまだ置いていない場合等)。
+    if (system.m_surfaces.empty()) {
+        return;
+    }
+    const auto* surface = system.FindSurfaceSlot(agent->agentTypeId).surface;
+    if (!surface) {
+        return;
+    }
+    const NavMeshSurfaceComponent& surf = *surface;
+    const NavMesh& navMesh = surf.navMesh;
+
+    // Target Follow: 追跡対象が設定されていれば定期的に destination を更新する
+    if (hasAssignedTarget) {
+        UpdateTargetFollow(*agent, *targetGo, surf.cellSize, dt);
+    }
+
+    // パス未計算ならここで A* + Funnel を実行する
+    const AgentRef ref{scene, eid, *go, *agent, hasAssignedTarget};
+    if (!PlanPath(ref, surf)) {
+        return;
+    }
+
+    if (agent->path.empty() || agent->currentWaypoint >= agent->path.size()) {
+        // パスがない(Idle)状態でもスナップは毎フレーム適用する。
+        // 例: 初期配置でエージェントが NavMesh より高い位置にいる場合に地面へ落とす。
+        SnapIdleAgent(*go, *agent, navMesh);
+        return;
+    }
+
+    const math::Vector3 pos = go->transform.worldPosition;
+    UpdateRemainingDistance(*agent, pos);
+
+    if (agent->state == NavMeshAgentState::TRAVERSING_LINK) {
+        StepLinkTraversal(*go, *agent, dt);
+        return;
+    }
+
+    // isStopped 中はパスを保持したまま移動・回転だけ止める (Resume() で再開できる)。
+    if (agent->isStopped) {
+        agent->currentSpeed = 0.0f;
+        agent->velocity     = math::Vector3::ZERO;
+        if (agent->snapToNavMesh && agent->updatePosition) {
+            SnapAgentToNavMesh(*go, navMesh);
+        }
+        return;
+    }
+
+    if (DetectStuckAndRepath(*agent, pos, dt)) {
+        return;
+    }
+
+    // 到達判定
+    WaypointGoal goal = MakeWaypointGoal(*agent, pos);
+    const bool isLastWaypoint = (agent->currentWaypoint + 1 == agent->path.size());
+    const float arriveThreshold = isLastWaypoint ? agent->stoppingDistance : (surf.cellSize * 0.5f);
+    if (goal.distance <= arriveThreshold) {
+        if (HandleArrival(ref, pos, isLastWaypoint)) {
+            return;
+        }
+        goal = MakeWaypointGoal(*agent, pos);
+    }
+
+    math::Vector3 moveDir = (goal.distance > 0.0001f) ? goal.toTarget.Normalized() : math::Vector3::ZERO;
+    const math::Vector3 combined = moveDir + ComputeAvoidance(eid, *agent, pos);
+    if (combined.LengthSq() > 0.0001f) {
+        moveDir = combined.Normalized();
+    }
+    MoveAgent(*go, *agent, navMesh, {pos, moveDir, goal.target, goal.distance, isLastWaypoint}, dt);
+}
+
+void NavigationSystem::Update(SystemContext& ctx)
+{
+    Scene& scene = ctx.scene;
+    const auto agentSpan = scene.GetEntities<NavMeshAgentComponent>();
+    if (agentSpan.empty()) {
+        return;
+    }
+    // 通知中の Component 追加で元 span が再確保されても、フレーム先頭の処理対象と順序を保つ。
+    m_agentEntities.assign(agentSpan.begin(), agentSpan.end());
+    const auto& agentEntities = m_agentEntities;
+    FlushWorldTransforms(scene);
+
+    Frame frame(*this, scene, ctx.dt);
+    frame.BuildSurfaceMap();
+    frame.BuildAvoidanceBuckets();
 
     // エージェントごとに、目標・Surface・経路・移動を更新する。
     for (EntityID eid : agentEntities) {
-        auto* agent = scene.GetComponent<NavMeshAgentComponent>(eid);
-        auto* go    = scene.GetGameObject(eid);
-        if (!agent || !go || !go->activeInHierarchy() || !agent->enabled) {
-            continue;
-        }
-
-        // 目標が割り当てられていれば解決し、無効 (未解決・自分の子孫・非アクティブ) なら停止して診断を出す。
-        const bool hasAssignedTarget = agent->target.IsAssigned();
-        GameObject* targetGo = nullptr;
-        if (hasAssignedTarget) {
-            targetGo = agent->target.Resolve(scene);
-            if (!targetGo) {
-                ReportInvalidTarget(*agent, eid, 1, "unresolved");
-                HaltKeepingTarget(*agent);
-                continue;
-            }
-            if (targetGo == go || targetGo->IsDescendantOf(*go)) {
-                ReportInvalidTarget(*agent, eid, 2, "inside its own hierarchy");
-                HaltKeepingTarget(*agent);
-                continue;
-            }
-            if (!targetGo->activeInHierarchy()) {
-                ReportInvalidTarget(*agent, eid, 3, "inactive");
-                HaltKeepingTarget(*agent);
-                continue;
-            }
-            agent->lastTargetDiagnosticSignature = 0;
-        } else {
-            agent->lastTargetDiagnosticSignature = 0;
-        }
-
-        // この Agent が使う NavMeshSurface を agentTypeId で引く。
-        // 対応する Surface がなければスキップ (agentTypeId の Surface をまだ置いていない場合等)。
-        if (m_surfaces.empty()) {
-            continue;
-        }
-        const auto* surface = FindSurfaceSlot(agent->agentTypeId).surface;
-        if (!surface) {
-            continue;
-        }
-        const NavMeshSurfaceComponent& surf = *surface;
-        const NavMesh& navMesh = surf.navMesh;
-        const float agentCellSize = surf.cellSize;
-
-        // Target Follow: 追跡対象が設定されていれば定期的に destination を更新する
-        if (hasAssignedTarget) {
-            agent->repathTimer -= dt;
-            const float movedSq = (targetGo->transform.worldPosition - agent->lastTargetPos).LengthSq();
-            const float repathMoveDist = agentCellSize;
-            if (agent->repathTimer <= 0.0f || movedSq > repathMoveDist * repathMoveDist) {
-                const EntityRef savedTarget = agent->target;
-                agent->SetDestination(targetGo->transform.worldPosition);
-                agent->target = savedTarget;
-                agent->lastTargetPos = targetGo->transform.worldPosition;
-                agent->repathTimer = agent->repathInterval;
-            }
-        }
-
-        // パス未計算ならここで A* + Funnel を実行する
-        if (agent->hasDestination && agent->path.empty() && agent->state == NavMeshAgentState::MOVING) {
-            const int startPoly = FindNearestPolygon(navMesh, go->transform.worldPosition);
-            const int goalPoly  = FindNearestPolygon(navMesh, agent->destination);
-
-            std::vector<int> polyPath;
-            if (startPoly >= 0 && goalPoly >= 0 && FindPolygonPath(navMesh, startPoly, goalPoly, polyPath,
-                                                                    agent->areaMask, surf.areaCosts, agent->agentTypeId)) {
-                PathWithLinks pwl = BuildPathWithLinks(navMesh, polyPath,
-                                                       go->transform.worldPosition, agent->destination);
-                pwl.waypoints.erase(pwl.waypoints.begin());
-                pwl.linkFlags.erase(pwl.linkFlags.begin());
-                pwl.linkTimes.erase(pwl.linkTimes.begin());
-                agent->path           = std::move(pwl.waypoints);
-                agent->pathLinkFlags  = std::move(pwl.linkFlags);
-                agent->pathLinkTimes  = std::move(pwl.linkTimes);
-                agent->currentWaypoint = 0;
-            } else {
-                if (hasAssignedTarget) {
-                    HaltKeepingTarget(*agent);
-                }
-                else {
-                    agent->Stop();
-                }
-                NotifyScripts(scene, eid, *go, &Script::OnNavMeshPathFailed, ScriptCallbackKind::NAV_PATH_FAILED);
-                continue;
-            }
-        }
-
-        if (agent->path.empty() || agent->currentWaypoint >= agent->path.size()) {
-            // パスがない(Idle)状態でもスナップは毎フレーム適用する。
-            // 例: 初期配置でエージェントが NavMesh より高い位置にいる場合に地面へ落とす。
-            if (agent->snapToNavMesh && agent->updatePosition
-                && agent->state != NavMeshAgentState::TRAVERSING_LINK) {
-                const float snappedY = SampleNavMeshHeight(navMesh, go->transform.worldPosition);
-                if (snappedY > -1e6f) {
-                    math::Vector3 p = go->transform.worldPosition;
-                    p.y = snappedY + ColliderFloorOffset(*go);
-                    WriteWorldPoseToTransform(*go, p, go->transform.worldRotation);
-                }
-            }
-            continue;
-        }
-
-        const math::Vector3 pos = go->transform.worldPosition;
-
-        // 残り距離は isStopped 中も Script/Inspector から参照できるよう毎フレーム更新する。
-        {
-            float remaining = (agent->path[agent->currentWaypoint] - pos).Length();
-            for (size_t i = agent->currentWaypoint; i + 1 < agent->path.size(); ++i) {
-                remaining += (agent->path[i + 1] - agent->path[i]).Length();
-            }
-            agent->remainingDistance = remaining;
-        }
-
-        // オフメッシュリンク通過: lerp 補間で startPos → endPos へ移動する
-        if (agent->state == NavMeshAgentState::TRAVERSING_LINK) {
-            NavMeshLinkTraversal& lt = agent->linkTraversal;
-            lt.elapsed += dt;
-            const float t = std::clamp(lt.elapsed / std::max(0.001f, lt.totalTime), 0.0f, 1.0f);
-            math::Vector3 linkPos;
-            linkPos.x = lt.startPos.x + (lt.endPos.x - lt.startPos.x) * t;
-            linkPos.y = lt.startPos.y + (lt.endPos.y - lt.startPos.y) * t;
-            linkPos.z = lt.startPos.z + (lt.endPos.z - lt.startPos.z) * t;
-
-            const math::Vector3 dir = lt.endPos - lt.startPos;
-            math::Quaternion newRot = go->transform.worldRotation;
-            if (dir.x * dir.x + dir.z * dir.z > 0.0001f) {
-                const math::Vector3 flatDir(dir.x, 0.0f, dir.z);
-                const math::Quaternion targetRot = math::Quaternion::LookRotation(flatDir.Normalized());
-                newRot = math::Quaternion::Slerp(newRot, targetRot,
-                    std::clamp(agent->angularSpeedDeg * dt / 180.0f, 0.0f, 1.0f));
-            }
-            agent->velocity = (dt > 0.0f) ? ((linkPos - go->transform.worldPosition) * (1.0f / dt)) : math::Vector3::ZERO;
-            if (agent->updatePosition || agent->updateRotation) {
-                WriteWorldPoseToTransform(*go,
-                    agent->updatePosition ? linkPos : go->transform.worldPosition,
-                    agent->updateRotation ? newRot  : go->transform.worldRotation);
-            }
-
-            if (t >= 1.0f) {
-                lt.active = false;
-                agent->state = NavMeshAgentState::MOVING;
-                // link endPos ウェイポイントへ進める
-                ++agent->currentWaypoint;
-            }
-            continue;
-        }
-
-        // isStopped 中はパスを保持したまま移動・回転だけ止める (Resume() で再開できる)。
-        if (agent->isStopped) {
-            agent->currentSpeed = 0.0f;
-            agent->velocity     = math::Vector3::ZERO;
-            if (agent->snapToNavMesh && agent->updatePosition) {
-                const float snappedY = SampleNavMeshHeight(navMesh, go->transform.worldPosition);
-                if (snappedY > -1e6f) {
-                    math::Vector3 p = go->transform.worldPosition;
-                    p.y = snappedY + ColliderFloorOffset(*go);
-                    WriteWorldPoseToTransform(*go, p, go->transform.worldRotation);
-                }
-            }
-            continue;
-        }
-
-        // 停滞検出: 一定時間以上前進できていなければ経路を再計算する
-        {
-            const float movedSq = (pos - agent->lastStuckCheckPos).LengthSq();
-            // 5cm
-            constexpr float kStuckMoveThresholdSq = 0.05f * 0.05f;
-            // [s]
-            constexpr float kStuckTimeout = 2.0f;
-            if (movedSq > kStuckMoveThresholdSq) {
-                agent->lastStuckCheckPos = pos;
-                agent->stuckTimer = 0.0f;
-                agent->isStuck = false;
-            } else {
-                agent->stuckTimer += dt;
-                if (agent->stuckTimer > kStuckTimeout) {
-                    agent->isStuck = true;
-                    agent->stuckTimer = 0.0f;
-                    agent->path.clear();
-                    agent->currentWaypoint = 0;
-                    // 次フレームで現在地から再計算する
-                    continue;
-                }
-            }
-        }
-
-        // 到達判定
-        math::Vector3 target = agent->path[agent->currentWaypoint];
-        math::Vector3 toTarget = target - pos;
-        toTarget.y = 0.0f;
-        float distance = toTarget.Length();
-
-        bool isLastWaypoint = (agent->currentWaypoint + 1 == agent->path.size());
-        float arriveThreshold = isLastWaypoint ? agent->stoppingDistance : (agentCellSize * 0.5f);
-
-        if (distance <= arriveThreshold) {
-            if (isLastWaypoint) {
-                agent->destinationReached = true;
-                if (hasAssignedTarget) {
-                    HaltKeepingTarget(*agent);
-                }
-                else {
-                    agent->Stop();
-                }
-                NotifyScripts(scene, eid, *go, &Script::OnNavMeshDestinationReached, ScriptCallbackKind::NAV_DESTINATION_REACHED);
-                continue;
-            }
-
-            // オフメッシュリンク起点に到達したらリンク通過を開始する。
-            const size_t wp = agent->currentWaypoint;
-            if (wp < agent->pathLinkFlags.size() && agent->pathLinkFlags[wp]) {
-                const size_t nextWp = wp + 1;
-                if (nextWp < agent->path.size()) {
-                    NavMeshLinkTraversal& lt = agent->linkTraversal;
-                    lt.startPos  = pos;
-                    lt.endPos    = agent->path[nextWp];
-                    lt.totalTime = (wp < agent->pathLinkTimes.size()) ? agent->pathLinkTimes[wp] : 0.3f;
-                    lt.elapsed   = 0.0f;
-                    lt.active    = true;
-                    agent->state = NavMeshAgentState::TRAVERSING_LINK;
-                    // currentWaypoint は TRAVERSING_LINK 完了時に ++する
-                    continue;
-                }
-            }
-
-            ++agent->currentWaypoint;
-            target = agent->path[agent->currentWaypoint];
-            toTarget = target - pos;
-            toTarget.y = 0.0f;
-            distance = toTarget.Length();
-        }
-
-        math::Vector3 moveDir = (distance > 0.0001f) ? toTarget.Normalized() : math::Vector3::ZERO;
-
-        // 簡易ローカル回避: 近傍 3x3 バケットの Agent から離れる方向を加算する
-        math::Vector3 avoidance = math::Vector3::ZERO;
-        const BucketKey selfBucket = BucketKeyFor(pos, bucketSize);
-        for (int bz = -1; bz <= 1; ++bz) {
-        for (int bx = -1; bx <= 1; ++bx) {
-            const BucketKey key{selfBucket.x + bx, selfBucket.z + bz};
-            const auto& bucket = FindAvoidanceBucket(key.x, key.z);
-            for (size_t index = bucket.first; index != SIZE_MAX; index = m_avoidanceEntries[index].next) {
-                const EntityID otherEid = m_avoidanceEntries[index].entity;
-                if (otherEid == eid) {
-                    continue;
-                }
-                auto* other   = scene.GetComponent<NavMeshAgentComponent>(otherEid);
-                auto* otherGo = scene.GetGameObject(otherEid);
-                if (!other || !otherGo || !other->enabled) {
-                    continue;
-                }
-
-                math::Vector3 diff = pos - otherGo->transform.worldPosition;
-                diff.y = 0.0f;
-                const float minDist = agent->radius + other->radius;
-                const float distSq  = diff.x * diff.x + diff.z * diff.z;
-                if (distSq < minDist * minDist && distSq > 0.0001f) {
-                    const float d = std::sqrt(distSq);
-                    // 優先度が高い Agent ほど押し出されにくい (例: プレイヤー追跡中の敵が
-                    // 雑魚敵に押されて止まらないようにする)。
-                    float weight = 1.0f;
-                    if (other->avoidancePriority > agent->avoidancePriority) {
-                        weight = 1.5f;
-                    } else if (other->avoidancePriority < agent->avoidancePriority) {
-                        weight = 0.5f;
-                    }
-                    avoidance += diff * (((minDist - d) / d) * weight);
-                }
-            }
-        }
-        }
-        const math::Vector3 combined = moveDir + avoidance;
-        if (combined.LengthSq() > 0.0001f) {
-            moveDir = combined.Normalized();
-        }
-
-        // 速度更新 (加速) と移動
-        // autoBraking: 最終ウェイポイントへの残り距離に応じて maxSpeed を制限する。
-        // ブレーキ開始距離 = v² / (2a) として、その範囲内に入ったら速度を絞る。
-        float effectiveMaxSpeed = agent->maxSpeed;
-        if (agent->autoBraking && isLastWaypoint && agent->acceleration > 0.0f) {
-            const float brakeRadius = (agent->maxSpeed * agent->maxSpeed) / (2.0f * agent->acceleration);
-            if (distance < brakeRadius && brakeRadius > 0.0f) {
-                effectiveMaxSpeed = agent->maxSpeed * (distance / brakeRadius);
-            }
-            // 最低速度を確保
-            effectiveMaxSpeed = std::max(effectiveMaxSpeed, agent->maxSpeed * 0.1f);
-        }
-        agent->currentSpeed = std::min(agent->currentSpeed + agent->acceleration * dt, effectiveMaxSpeed);
-        const float moveDist = std::min(agent->currentSpeed * dt, distance);
-
-        math::Vector3 newPos = pos + moveDir * moveDist;
-        const float t = (distance > 0.0001f) ? std::min(1.0f, moveDist / distance) : 0.0f;
-        newPos.y = pos.y + (target.y - pos.y) * t;
-
-        // NavMesh スナップ: 移動後の Y 座標を NavMesh ポリゴン面に合わせる。
-        // 物理・重力と組み合わせる場合は snapToNavMesh=false にして物理側に Y を任せる。
-        if (agent->snapToNavMesh) {
-            const float snappedY = SampleNavMeshHeight(navMesh, newPos);
-            if (snappedY > -1e6f) {
-                newPos.y = snappedY + ColliderFloorOffset(*go);
-            }
-        }
-
-        // 回転 (進行方向への定角速度補間)
-        // 2*acos(|dot(a,b)|) で実際の回転角を求め、angularSpeedDeg [deg/s] に正確に
-        // 一致する補間係数 t を計算する (角度や dt に依らず一定の角速度で回転する)。
-        math::Quaternion newRot = go->transform.worldRotation;
-        if (moveDir.LengthSq() > 0.0001f) {
-            const math::Quaternion targetRot = math::Quaternion::LookRotation(moveDir);
-            const float cosHalfAngle = std::clamp(
-                std::abs(math::Quaternion::Dot(newRot, targetRot)), 0.0f, 1.0f);
-            const float angleDeg = 2.0f * std::acos(cosHalfAngle) * (180.0f / 3.14159265f);
-            const float rotT = (angleDeg > 0.0001f)
-                ? std::clamp((agent->angularSpeedDeg * dt) / angleDeg, 0.0f, 1.0f)
-                : 1.0f;
-            newRot = math::Quaternion::Slerp(newRot, targetRot, rotT);
-        }
-
-        // 速度ベクトル更新 (アニメーター連携などに使う)
-        agent->velocity = (dt > 0.0f) ? ((newPos - pos) * (1.0f / dt)) : math::Vector3::ZERO;
-
-        if (agent->updatePosition && agent->updateRotation) {
-            WriteWorldPoseToTransform(*go, newPos, newRot);
-        }
-        else if (agent->updatePosition)
-            WriteWorldPoseToTransform(*go, newPos, go->transform.worldRotation);
-        else if (agent->updateRotation)
-            WriteWorldPoseToTransform(*go, go->transform.worldPosition, newRot);
+        frame.UpdateAgent(eid);
     }
     m_agentEntities.clear();
     m_surfaces.clear();

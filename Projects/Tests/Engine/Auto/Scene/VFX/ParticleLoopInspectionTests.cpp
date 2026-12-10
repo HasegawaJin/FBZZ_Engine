@@ -47,7 +47,7 @@ TEST_F(ParticleLoopInspectionTest, OneParticlePerCycleRemainsVisibleAtThirtyAndS
 
     for (int fps : { 30, 60 }) {
         scene::ParticleLoopInspection result;
-        ASSERT_TRUE(scene::InspectParticleEmitterLoop(m_scene, m_world, object, emitter,
+        ASSERT_TRUE(scene::InspectParticleEmitterLoop({m_scene, m_world, object, emitter},
                                                        fps, 3, coverage, result));
         EXPECT_EQ(result.sampledFrames, fps * 3 * 8 / 5);
         EXPECT_EQ(result.emptyFrames, 0);
@@ -68,7 +68,7 @@ TEST_F(ParticleLoopInspectionTest, EmptyAtlasIsReportedAsBlank)
     std::vector<float> coverage(1, 0.0f);
 
     scene::ParticleLoopInspection result;
-    ASSERT_TRUE(scene::InspectParticleEmitterLoop(m_scene, m_world, object, emitter,
+    ASSERT_TRUE(scene::InspectParticleEmitterLoop({m_scene, m_world, object, emitter},
                                                    30, 3, coverage, result));
     EXPECT_EQ(result.emptyFrames, result.sampledFrames);
     EXPECT_EQ(result.firstEmptyFrame, 0);
@@ -85,11 +85,11 @@ TEST_F(ParticleLoopInspectionTest, EveryStarterProducesFiniteBoundedParticlesAnd
         scene::ParticleEmitter& emitter = object.AddComponent<scene::ParticleEmitter>();
         asset::ApplyParticleEmitterPreset(emitter.settings, preset.id);
         emitter.settings.simulationMode = scene::ParticleSimulationMode::Cpu;
-        scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, emitter, 0.5f, 0.5f, Time::frameCount);
+        scene::ScrubParticleEmitterForEditor({m_scene, m_world, object, emitter}, 0.5f, 0.5f, Time::frameCount);
         const auto before = emitter.runtime.particles;
         ASSERT_FALSE(before.empty());
         ASSERT_LE(before.size(), static_cast<std::size_t>(emitter.settings.maxParticles));
-        scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, emitter, 0.5f, 0.5f, Time::frameCount);
+        scene::ScrubParticleEmitterForEditor({m_scene, m_world, object, emitter}, 0.5f, 0.5f, Time::frameCount);
         ASSERT_EQ(emitter.runtime.particles.size(), before.size());
         for (std::size_t index = 0; index < before.size(); ++index) {
             const auto& particle = emitter.runtime.particles[index];
@@ -129,7 +129,7 @@ TEST_F(ParticleLoopInspectionTest, BurstRequestsSaturateWithoutIntegerOverflow)
     scheduled.settings.receiveFlowFields = false;
     scheduled.settings.bursts = {{0.0f, (std::numeric_limits<int>::max)(), 1, 0.0f, 1.0f},
                                 {0.0f, (std::numeric_limits<int>::max)(), 1, 0.0f, 1.0f}};
-    scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, scheduled, 0.05f, 0.05f, Time::frameCount);
+    scene::ScrubParticleEmitterForEditor({m_scene, m_world, object, scheduled}, 0.05f, 0.05f, Time::frameCount);
     EXPECT_EQ(scheduled.runtime.particles.size(), 16u);
 }
 

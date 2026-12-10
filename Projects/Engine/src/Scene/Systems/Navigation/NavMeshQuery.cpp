@@ -35,127 +35,155 @@ int FindNearestPolygon(const NavMesh& navMesh, const math::Vector3& pos)
     return navMesh.FindNearestPolygon(pos, FLT_MAX);
 }
 
+namespace {
+/// A* 探索の作業状態。
 /// @note decrease-key の代わりに更新後の候補を積み、確定済みの古い候補を pop 時に読み捨てる。
+struct PolygonPathSearch {
+    using OpenEntry = std::pair<float, int>;
+
+    const NavMesh& navMesh; ///< 探索対象。
+    const NavPathFilter& filter; ///< 通行条件。
+    int goalPoly; ///< 目標のポリゴン。
+    std::vector<float> gScore; ///< 始点からの確定コスト。
+    std::vector<int> cameFrom; ///< 経路の 1 つ前のポリゴン。-1 は始点。
+    std::vector<uint8_t> closed; ///< 確定済みのポリゴン。
+    /// 優先度は fScore、同値ならポリゴンの添字。
+    std::priority_queue<OpenEntry, std::vector<OpenEntry>, std::greater<OpenEntry>> open;
+
+    PolygonPathSearch(const NavMesh& mesh, const NavPathFilter& pathFilter, int goal)
+        : navMesh(mesh), filter(pathFilter), goalPoly(goal),
+          gScore(mesh.Polygons().size(), FLT_MAX), cameFrom(mesh.Polygons().size(), -1),
+          closed(mesh.Polygons().size(), 0) {}
+
+    /// @brief 2 つのポリゴンの中心間の距離。
+    float Heuristic(int a, int b) const
+    {
+        return (navMesh.Polygons()[static_cast<size_t>(a)].Center()
+              - navMesh.Polygons()[static_cast<size_t>(b)].Center()).Length();
+    }
+    /// @brief エリアタイプのコストを取得する。areaCosts が nullptr のとき 1.0f を返す。
+    float AreaCost(int areaType) const
+    {
+        if (!filter.areaCosts) {
+            return 1.0f;
+        }
+        const float c = filter.areaCosts[areaType < 0 ? 0 : (areaType > 31 ? 31 : areaType)];
+        return c > 0.0f ? c : 1.0f;
+    }
+    /// @brief areaMask でポリゴンが通過可能かチェックする。
+    bool CanTraverse(int polyIdx) const
+    {
+        if (filter.areaMask == -1) {
+            return true;
+        }
+        const int at = navMesh.Polygons()[static_cast<size_t>(polyIdx)].areaType;
+        return (filter.areaMask & (1 << (at & 31))) != 0;
+    }
+    /// @brief current から to へ cost で進めるとき、より安ければ確定コストと経路を更新して候補へ積む。
+    void Relax(int current, int to, float cost)
+    {
+        const float tentativeG = gScore[static_cast<size_t>(current)] + cost;
+        if (tentativeG < gScore[static_cast<size_t>(to)]) {
+            gScore[static_cast<size_t>(to)] = tentativeG;
+            cameFrom[static_cast<size_t>(to)] = current;
+            open.push({ tentativeG + Heuristic(to, goalPoly), to });
+        }
+    }
+    /// @brief 隣接ポリゴンを展開する。
+    void ExpandPortals(int current)
+    {
+        for (const auto& portal : navMesh.Polygons()[static_cast<size_t>(current)].portals) {
+            const int nb = portal.neighbor;
+            if (closed[static_cast<size_t>(nb)]) {
+                continue;
+            }
+            if (!CanTraverse(nb)) {
+                continue;
+            }
+            const float edgeCost = Heuristic(current, nb) * AreaCost(navMesh.Polygons()[static_cast<size_t>(nb)].areaType);
+            Relax(current, nb, edgeCost);
+        }
+    }
+    /// @brief オフメッシュリンクをグラフエッジとして展開する。
+    void ExpandOffMeshLinks(int current)
+    {
+        for (const size_t linkIndex : navMesh.OffMeshLinksFrom(static_cast<size_t>(current))) {
+            const auto& link = navMesh.OffMeshLinks()[linkIndex];
+            // agentTypeMask フィルタ: -1 は全 Agent 通過可
+            if (link.agentTypeMask != -1 && !(link.agentTypeMask & (1 << (filter.agentTypeId & 31)))) {
+                continue;
+            }
+            const float cost = (link.posB - link.posA).Length();
+            TryLink(current, link.polyA, link.polyB, cost);
+            if (link.bidirectional) {
+                TryLink(current, link.polyB, link.polyA, cost);
+            }
+        }
+    }
+    /// @brief リンクの from が current で、to が未確定かつ通過可能なら Relax する。
+    void TryLink(int current, int from, int to, float cost)
+    {
+        if (from != current || closed[static_cast<size_t>(to)]) {
+            return;
+        }
+        if (!CanTraverse(to)) {
+            return;
+        }
+        Relax(current, to, cost);
+    }
+    /// @brief 目標から cameFrom をたどって始点からの経路を作る。
+    void ReconstructPath(int current, std::vector<int>& outPath) const
+    {
+        outPath.clear();
+        for (int node = current; node != -1; node = cameFrom[static_cast<size_t>(node)]) {
+            outPath.push_back(node);
+        }
+        std::reverse(outPath.begin(), outPath.end());
+    }
+};
+} // namespace
+
 bool FindPolygonPath(const NavMesh& navMesh, int startPoly, int goalPoly, std::vector<int>& outPath,
-                     int areaMask, const float* areaCosts, int agentTypeId)
+                     const NavPathFilter& filter)
 {
     if (startPoly == goalPoly) {
         outPath = {startPoly};
         return true;
     }
 
-    const size_t n = navMesh.Polygons().size();
-    std::vector<float> gScore(n, FLT_MAX);
-    std::vector<int> cameFrom(n, -1);
-    std::vector<uint8_t> closed(n, 0);
-    gScore[static_cast<size_t>(startPoly)] = 0.0f;
+    PolygonPathSearch search(navMesh, filter, goalPoly);
+    search.gScore[static_cast<size_t>(startPoly)] = 0.0f;
+    search.open.push({ search.Heuristic(startPoly, goalPoly), startPoly });
 
-    auto heuristic = [&](int a, int b) {
-        return (navMesh.Polygons()[static_cast<size_t>(a)].Center()
-              - navMesh.Polygons()[static_cast<size_t>(b)].Center()).Length();
-    };
-    // エリアタイプのコストを取得する。areaCosts が nullptr のとき 1.0f を返す。
-    auto areaCost = [&](int areaType) -> float {
-        if (!areaCosts) {
-            return 1.0f;
-        }
-        const float c = areaCosts[areaType < 0 ? 0 : (areaType > 31 ? 31 : areaType)];
-        return c > 0.0f ? c : 1.0f;
-    };
-    // areaMask でポリゴンが通過可能かチェックする。
-    auto canTraverse = [&](int polyIdx) -> bool {
-        if (areaMask == -1) {
-            return true;
-        }
-        const int at = navMesh.Polygons()[static_cast<size_t>(polyIdx)].areaType;
-        return (areaMask & (1 << (at & 31))) != 0;
-    };
-
-    // 優先度は fScore、同値ならポリゴンの添字。
-    using OpenEntry = std::pair<float, int>;
-    std::priority_queue<OpenEntry, std::vector<OpenEntry>, std::greater<OpenEntry>> open;
-    open.push({ heuristic(startPoly, goalPoly), startPoly });
-
-    while (!open.empty()) {
-        const int current = open.top().second;
-        open.pop();
-        if (closed[static_cast<size_t>(current)]) {
+    while (!search.open.empty()) {
+        const int current = search.open.top().second;
+        search.open.pop();
+        if (search.closed[static_cast<size_t>(current)]) {
             continue;
         }
 
         if (current == goalPoly) {
-            outPath.clear();
-            for (int node = current; node != -1; node = cameFrom[static_cast<size_t>(node)]) {
-                outPath.push_back(node);
-            }
-            std::reverse(outPath.begin(), outPath.end());
+            search.ReconstructPath(current, outPath);
             return true;
         }
 
-        closed[static_cast<size_t>(current)] = 1;
-        for (const auto& portal : navMesh.Polygons()[static_cast<size_t>(current)].portals) {
-            const int nb = portal.neighbor;
-            if (closed[static_cast<size_t>(nb)]) {
-                continue;
-            }
-            if (!canTraverse(nb)) {
-                continue;
-            }
-            const float edgeCost = heuristic(current, nb) * areaCost(navMesh.Polygons()[static_cast<size_t>(nb)].areaType);
-            const float tentativeG = gScore[static_cast<size_t>(current)] + edgeCost;
-            if (tentativeG < gScore[static_cast<size_t>(nb)]) {
-                gScore[static_cast<size_t>(nb)] = tentativeG;
-                cameFrom[static_cast<size_t>(nb)] = current;
-                open.push({ tentativeG + heuristic(nb, goalPoly), nb });
-            }
-        }
-        // オフメッシュリンクをグラフエッジとして扱う
-        for (const size_t linkIndex : navMesh.OffMeshLinksFrom(static_cast<size_t>(current))) {
-            const auto& link = navMesh.OffMeshLinks()[linkIndex];
-            // agentTypeMask フィルタ: -1 は全 Agent 通過可
-            if (link.agentTypeMask != -1 && !(link.agentTypeMask & (1 << (agentTypeId & 31)))) {
-                continue;
-            }
-            auto tryLink = [&](int from, int to, float cost) {
-                if (from != current || closed[static_cast<size_t>(to)]) {
-                    return;
-                }
-                if (!canTraverse(to)) {
-                    return;
-                }
-                const float tentativeG = gScore[static_cast<size_t>(current)] + cost;
-                if (tentativeG < gScore[static_cast<size_t>(to)]) {
-                    gScore[static_cast<size_t>(to)] = tentativeG;
-                    cameFrom[static_cast<size_t>(to)] = current;
-                    open.push({ tentativeG + heuristic(to, goalPoly), to });
-                }
-            };
-            const float cost = (link.posB - link.posA).Length();
-            tryLink(link.polyA, link.polyB, cost);
-            if (link.bidirectional) {
-                tryLink(link.polyB, link.polyA, cost);
-            }
-        }
+        search.closed[static_cast<size_t>(current)] = 1;
+        search.ExpandPortals(current);
+        search.ExpandOffMeshLinks(current);
     }
     return false;
 }
 
-std::vector<math::Vector3> BuildFunnelPath(const NavMesh& navMesh, const std::vector<int>& polyPath,
-                                            const math::Vector3& startPos, const math::Vector3& goalPos)
+namespace {
+/// 経路の 1 本の境界を、進行方向に対して左右へ並べ直したもの。
+struct ChannelPortal {
+    math::Vector3 left, right; ///< 進行方向基準の左端と右端。
+};
+
+/// @brief 各境界の Portal を進行方向基準の左右へ並べ直して、始点から終点までのチャンネルを作る。
+std::vector<ChannelPortal> BuildChannel(const NavMesh& navMesh, const std::vector<int>& polyPath,
+                                        const math::Vector3& startPos, const math::Vector3& goalPos)
 {
-    std::vector<math::Vector3> result;
-    result.push_back(startPos);
-
-    // 経路のポリゴンが 1 つ以下なら、境界を通らないので始点と終点を直接結ぶ。
-    if (polyPath.size() <= 1) {
-        result.push_back(goalPos);
-        return result;
-    }
-
-    // チャンネル構築: 各境界の Portal を進行方向基準の左右へ並べ直す
-    struct ChannelPortal {
-        math::Vector3 left, right;
-    };
     std::vector<ChannelPortal> channel;
     channel.push_back({ startPos, startPos });
 
@@ -186,55 +214,84 @@ std::vector<math::Vector3> BuildFunnelPath(const NavMesh& navMesh, const std::ve
                                   : ChannelPortal{ found->right, found->left });
     }
     channel.push_back({ goalPos, goalPos });
+    return channel;
+}
 
-    // 漏斗法で、ポータルの左右の端点を絞り込みながら、最短の折れ線の角を求める。
-    /// @see http://digestingduck.blogspot.com/2010/03/simple-stupid-funnel-algorithm.html Mikko Mononen, "Simple Stupid Funnel Algorithm"
+/// 漏斗法の頂点と、左右の端点。
+struct Funnel {
+    math::Vector3 apex, left, right; ///< 頂点と左右の端点。
+    size_t apexIndex = 0, leftIndex = 0, rightIndex = 0; ///< それぞれが取った channel の添字。
+
+    /// @brief 点を新しい頂点にして、左右の端点を頂点へ戻す。
+    void Restart(math::Vector3 point, size_t index)
+    {
+        apex = point;
+        apexIndex = index;
+        left = apex;
+        right = apex;
+        leftIndex = apexIndex;
+        rightIndex = apexIndex;
+    }
+};
+
+/// @brief 漏斗法で、ポータルの左右の端点を絞り込みながら、最短の折れ線の角を result へ足す。
+/// @see http://digestingduck.blogspot.com/2010/03/simple-stupid-funnel-algorithm.html Mikko Mononen, "Simple Stupid Funnel Algorithm"
+void CollectFunnelCorners(const std::vector<ChannelPortal>& channel, std::vector<math::Vector3>& result)
+{
     // 頂点・左端・右端の初期値を、最初の通路から取る。
-    math::Vector3 apex  = channel[0].left;
-    math::Vector3 left  = channel[0].left;
-    math::Vector3 right = channel[0].right;
-    size_t apexIndex = 0, leftIndex = 0, rightIndex = 0;
+    Funnel funnel;
+    funnel.apex  = channel[0].left;
+    funnel.left  = channel[0].left;
+    funnel.right = channel[0].right;
 
     for (size_t i = 1; i < channel.size(); ++i) {
         const math::Vector3& cl = channel[i].left;
         const math::Vector3& cr = channel[i].right;
 
         // 右の端を狭められるなら更新する。左の端と交差したら、左を経路の点にして、そこからやり直す。
-        if (TriArea2(apex, right, cr) <= 0.0f) {
-            if (NearlyEqualXZ(apex, right) || TriArea2(apex, left, cr) > 0.0f) {
-                right = cr;
-                rightIndex = i;
+        if (TriArea2(funnel.apex, funnel.right, cr) <= 0.0f) {
+            if (NearlyEqualXZ(funnel.apex, funnel.right) || TriArea2(funnel.apex, funnel.left, cr) > 0.0f) {
+                funnel.right = cr;
+                funnel.rightIndex = i;
             } else {
-                result.push_back(left);
-                apex = left;
-                apexIndex = leftIndex;
-                left = apex;
-                right = apex;
-                leftIndex = apexIndex;
-                rightIndex = apexIndex;
-                i = apexIndex;
+                result.push_back(funnel.left);
+                funnel.Restart(funnel.left, funnel.leftIndex);
+                i = funnel.apexIndex;
                 continue;
             }
         }
 
         // 左の端も同じように狭める。右の端と交差したら、右を経路の点にして、そこからやり直す。
-        if (TriArea2(apex, left, cl) >= 0.0f) {
-            if (NearlyEqualXZ(apex, left) || TriArea2(apex, right, cl) < 0.0f) {
-                left = cl;
-                leftIndex = i;
+        if (TriArea2(funnel.apex, funnel.left, cl) >= 0.0f) {
+            if (NearlyEqualXZ(funnel.apex, funnel.left) || TriArea2(funnel.apex, funnel.right, cl) < 0.0f) {
+                funnel.left = cl;
+                funnel.leftIndex = i;
             } else {
-                result.push_back(right);
-                apex = right;
-                apexIndex = rightIndex;
-                left = apex;
-                right = apex;
-                leftIndex = apexIndex;
-                rightIndex = apexIndex;
-                i = apexIndex;
+                result.push_back(funnel.right);
+                funnel.Restart(funnel.right, funnel.rightIndex);
+                i = funnel.apexIndex;
                 continue;
             }
         }
     }
+}
+} // namespace
+
+std::vector<math::Vector3> BuildFunnelPath(const NavMesh& navMesh, const std::vector<int>& polyPath,
+                                            const math::Vector3& startPos, const math::Vector3& goalPos)
+{
+    std::vector<math::Vector3> result;
+    result.push_back(startPos);
+
+    // 経路のポリゴンが 1 つ以下なら、境界を通らないので始点と終点を直接結ぶ。
+    if (polyPath.size() <= 1) {
+        result.push_back(goalPos);
+        return result;
+    }
+
+    // チャンネル構築: 各境界の Portal を進行方向基準の左右へ並べ直す
+    const std::vector<ChannelPortal> channel = BuildChannel(navMesh, polyPath, startPos, goalPos);
+    CollectFunnelCorners(channel, result);
 
     result.push_back(goalPos);
     return result;

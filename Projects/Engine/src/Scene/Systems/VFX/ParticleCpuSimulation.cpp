@@ -267,6 +267,81 @@ const AnimatorComponent* FindParticleAnimator(GameObject& object)
     return nullptr;
 }
 
+/// @brief メッシュ 1 本の頂点と三角形を、MeshSurface 用の点群へ連結する。
+/// @note 壊れた三角形 (添字が範囲外) はその面だけ落とす。
+void AppendMeshShape(ParticleRuntime& runtime, const renderer::Mesh& mesh)
+{
+    // サブメッシュを 1 本の頂点列へ連結するので、三角形の添字はこの分だけずらす。
+    const uint32_t vertexBase = static_cast<uint32_t>(runtime.meshShapeVertices.size());
+
+    if (!mesh.cpuSkinnedVertices.empty()) {
+        runtime.meshShapeVertices.reserve(
+            runtime.meshShapeVertices.size() + mesh.cpuSkinnedVertices.size());
+        for (const renderer::SkinnedVertex& vertex : mesh.cpuSkinnedVertices) {
+            MeshShapeVertex cached{};
+            cached.position = vertex.position;
+            cached.normal = vertex.normal;
+            cached.skinned = true;
+            for (int influence = 0; influence < 4; ++influence) {
+                cached.boneIndices[influence] = vertex.boneIndices[influence];
+                cached.boneWeights[influence] = vertex.boneWeights[influence];
+            }
+            runtime.meshShapeVertices.push_back(cached);
+        }
+    } else {
+        runtime.meshShapeVertices.reserve(
+            runtime.meshShapeVertices.size() + mesh.cpuVertices.size());
+        for (const renderer::Vertex& vertex : mesh.cpuVertices) {
+            MeshShapeVertex cached{};
+            cached.position = vertex.position;
+            cached.normal = vertex.normal;
+            runtime.meshShapeVertices.push_back(cached);
+        }
+    }
+
+    const uint32_t appended =
+        static_cast<uint32_t>(runtime.meshShapeVertices.size()) - vertexBase;
+    if (appended == 0 || mesh.cpuIndices.size() < 3) {
+        return;
+    }
+
+    runtime.meshShapeTriangles.reserve(
+        runtime.meshShapeTriangles.size() + mesh.cpuIndices.size() / 3);
+    for (size_t i = 0; i + 2 < mesh.cpuIndices.size(); i += 3) {
+        MeshShapeTriangle triangle{};
+        bool inRange = true;
+        for (int corner = 0; corner < 3; ++corner) {
+            const uint32_t localIndex = mesh.cpuIndices[i + corner];
+            if (localIndex >= appended) {
+                inRange = false;
+                break;
+            }
+            triangle.indices[corner] = vertexBase + localIndex;
+        }
+        // 壊れたインデックス 1 本で形状全体を捨てるより、その面だけ落として続ける。
+        if (inRange) {
+            runtime.meshShapeTriangles.push_back(triangle);
+        }
+    }
+}
+
+/// @brief 三角形ごとの累積面積を求める。面積が実質ゼロなら三角形を捨てて、頂点一様抽選へ落とす。
+void AccumulateMeshShapeAreas(ParticleRuntime& runtime)
+{
+    float totalArea = 0.0f;
+    for (MeshShapeTriangle& triangle : runtime.meshShapeTriangles) {
+        const math::Vector3& a = runtime.meshShapeVertices[triangle.indices[0]].position;
+        const math::Vector3& b = runtime.meshShapeVertices[triangle.indices[1]].position;
+        const math::Vector3& c = runtime.meshShapeVertices[triangle.indices[2]].position;
+        totalArea += math::Vector3::Cross(b - a, c - a).Length() * 0.5f;
+        triangle.cumulativeArea = totalArea;
+    }
+    // 面積が実質ゼロ (退化三角形しかない) なら面積抽選は成立しない。頂点一様抽選へ落とす。
+    if (totalArea <= 1.0e-12f) {
+        runtime.meshShapeTriangles.clear();
+    }
+}
+
 /// @brief FBX / Model の頂点を MeshSurface Shape 用の軽量な点群へ変換する。
 /// @note AssetManager の Model 所有権を侵さず、スポーンごとのモデル走査も避けるための複製。
 /// @note 作り直しの根拠: settings.meshShapePath または settings.meshShapeIndex が、前回キャッシュした値
@@ -297,86 +372,19 @@ void SyncMeshShapePoints(ParticleEmitter& emitter)
         return;
     }
 
-    auto appendMesh = [&](const renderer::Mesh& mesh) {
-        // サブメッシュを 1 本の頂点列へ連結するので、三角形の添字はこの分だけずらす。
-        const uint32_t vertexBase = static_cast<uint32_t>(emitter.runtime.meshShapeVertices.size());
-
-        if (!mesh.cpuSkinnedVertices.empty()) {
-            emitter.runtime.meshShapeVertices.reserve(
-                emitter.runtime.meshShapeVertices.size() + mesh.cpuSkinnedVertices.size());
-            for (const renderer::SkinnedVertex& vertex : mesh.cpuSkinnedVertices) {
-                MeshShapeVertex cached{};
-                cached.position = vertex.position;
-                cached.normal = vertex.normal;
-                cached.skinned = true;
-                for (int influence = 0; influence < 4; ++influence) {
-                    cached.boneIndices[influence] = vertex.boneIndices[influence];
-                    cached.boneWeights[influence] = vertex.boneWeights[influence];
-                }
-                emitter.runtime.meshShapeVertices.push_back(cached);
-            }
-        } else {
-            emitter.runtime.meshShapeVertices.reserve(
-                emitter.runtime.meshShapeVertices.size() + mesh.cpuVertices.size());
-            for (const renderer::Vertex& vertex : mesh.cpuVertices) {
-                MeshShapeVertex cached{};
-                cached.position = vertex.position;
-                cached.normal = vertex.normal;
-                emitter.runtime.meshShapeVertices.push_back(cached);
-            }
-        }
-
-        const uint32_t appended =
-            static_cast<uint32_t>(emitter.runtime.meshShapeVertices.size()) - vertexBase;
-        if (appended == 0 || mesh.cpuIndices.size() < 3) {
-            return;
-        }
-
-        emitter.runtime.meshShapeTriangles.reserve(
-            emitter.runtime.meshShapeTriangles.size() + mesh.cpuIndices.size() / 3);
-        for (size_t i = 0; i + 2 < mesh.cpuIndices.size(); i += 3) {
-            MeshShapeTriangle triangle{};
-            bool inRange = true;
-            for (int corner = 0; corner < 3; ++corner) {
-                const uint32_t localIndex = mesh.cpuIndices[i + corner];
-                if (localIndex >= appended) {
-                    inRange = false;
-                    break;
-                }
-                triangle.indices[corner] = vertexBase + localIndex;
-            }
-            // 壊れたインデックス 1 本で形状全体を捨てるより、その面だけ落として続ける。
-            if (inRange) {
-                emitter.runtime.meshShapeTriangles.push_back(triangle);
-            }
-        }
-    };
-
     if (emitter.settings.meshShapeIndex >= 0) {
         const size_t meshIndex = static_cast<size_t>(emitter.settings.meshShapeIndex);
         if (meshIndex < model->meshes.size() && model->meshes[meshIndex]) {
-            appendMesh(*model->meshes[meshIndex]);
+            AppendMeshShape(emitter.runtime, *model->meshes[meshIndex]);
         }
     } else {
         for (const auto& mesh : model->meshes) {
             if (mesh) {
-                appendMesh(*mesh);
+                AppendMeshShape(emitter.runtime, *mesh);
             }
         }
     }
-
-    float totalArea = 0.0f;
-    for (MeshShapeTriangle& triangle : emitter.runtime.meshShapeTriangles) {
-        const math::Vector3& a = emitter.runtime.meshShapeVertices[triangle.indices[0]].position;
-        const math::Vector3& b = emitter.runtime.meshShapeVertices[triangle.indices[1]].position;
-        const math::Vector3& c = emitter.runtime.meshShapeVertices[triangle.indices[2]].position;
-        totalArea += math::Vector3::Cross(b - a, c - a).Length() * 0.5f;
-        triangle.cumulativeArea = totalArea;
-    }
-    // 面積が実質ゼロ (退化三角形しかない) なら面積抽選は成立しない。頂点一様抽選へ落とす。
-    if (totalArea <= 1.0e-12f) {
-        emitter.runtime.meshShapeTriangles.clear();
-    }
+    AccumulateMeshShapeAreas(emitter.runtime);
 }
 
 /// @brief 面積の累積分布を 1 回の乱数で引く。三角形が無いときは呼ばない。
@@ -529,15 +537,24 @@ void QueueSubEmitter(Scene& scene, const ParticleEmitter& emitter,
     targetEmitter->runtime.injectedSpawns.push_back({ origin, velocity, count });
 }
 
+/// 粒子の衝突解決に使う、物理ワールドと作業領域。
+struct ParticleCollisionEnv {
+    const physics::World& world; ///< 球キャストを行う物理ワールド。
+    Scene& scene; ///< SubEmitter の発火先を持つ Scene。
+    std::optional<physics::SphereCastBatch>& sphereCasts; ///< 球キャストの準備済み束。初回の Physics 衝突で作る。
+    const physics::ColliderFilter& filter; ///< 衝突するコライダーの絞り込み。
+};
+
 /// @brief Particle 1個のPhysics/Plane衝突を解決し、Kill応答ならtrueを返す。
 /// @brief filter は Physics 衝突のレイヤー/トリガー絞り込み。粒子ごとに組むと std::function の
 /// @brief 生成がループ内に入るので、呼び出し側 (エミッター単位) が 1 本作って回す。
 bool ResolveParticleCollision(ParticleEmitter& emitter, Particle& particle,
-                              const math::Vector3& nextPosition,
-                              const physics::World& world, Scene& scene,
-                              std::optional<physics::SphereCastBatch>& sphereCasts,
-                              const physics::ColliderFilter& filter)
+                              const math::Vector3& nextPosition, const ParticleCollisionEnv& env)
 {
+    const physics::World& world = env.world;
+    Scene& scene = env.scene;
+    std::optional<physics::SphereCastBatch>& sphereCasts = env.sphereCasts;
+    const physics::ColliderFilter& filter = env.filter;
     physics::RaycastHit hit{};
     bool collided = false;
     math::Vector3 hitPoint = nextPosition;
@@ -593,6 +610,170 @@ bool ResolveParticleCollision(ParticleEmitter& emitter, Particle& particle,
     return false;
 }
 
+/// @brief 発生形状ごとに、粒子の発生位置と、形状が与える初速を決める。
+/// @note CPU (SpawnParticle) と GPU (InitGpuSpawnEntry) が同じ式・同じ乱数消費順を共有する。
+/// transformPoint / transformVector は、シミュレーション空間 (CPU) またはワールド (GPU) への変換。
+template<class PointFn, class VectorFn>
+void ApplyEmitterShape(ParticleEmitter& emitter, const AnimatorComponent* animator,
+                       const PointFn& transformPoint, const VectorFn& transformVector,
+                       math::Vector3& position, math::Vector3& shapeVelocity)
+{
+    switch (emitter.settings.shape) {
+    // 球: 球内の一様な位置と、中心から外へ向かう速度。
+    case ParticleEmitterShape::Sphere: {
+        const math::Vector3 dir = RandomUnitVector(emitter);
+        const float radius = (std::max)(emitter.settings.sphereRadius, 0.0f) * std::cbrt(Random01(emitter));
+        position = position + transformVector(dir * radius);
+        shapeVelocity = transformVector(dir * emitter.settings.velocitySpread);
+        break;
+    }
+    // 円錐: 底面の円盤上の位置と、開き角の内側へ向かう速度。
+    case ParticleEmitterShape::Cone: {
+        constexpr float DEG_TO_RAD = 3.14159265358979323846f / 180.0f;
+        const float angle = (std::max)(emitter.settings.coneAngleDegrees, 0.0f) * DEG_TO_RAD;
+        const float theta = Random01(emitter) * angle;
+        const float phi = Random01(emitter) * 3.14159265358979323846f * 2.0f;
+        const float radius = (std::max)(emitter.settings.coneRadius, 0.0f) * std::sqrt(Random01(emitter));
+        const math::Vector3 localOffset = {
+            std::cos(phi) * radius,
+            0.0f,
+            std::sin(phi) * radius
+        };
+        position = position + transformVector(localOffset);
+        const math::Vector3 localShapeVelocity = {
+            std::sin(theta) * std::cos(phi) * emitter.settings.velocitySpread,
+            std::cos(theta) * emitter.settings.velocitySpread,
+            std::sin(theta) * std::sin(phi) * emitter.settings.velocitySpread
+        };
+        shapeVelocity = transformVector(localShapeVelocity);
+        break;
+    }
+    // 箱: 範囲内の一様な位置。
+    case ParticleEmitterShape::Box: {
+        const math::Vector3 localOffset = {
+            RandomSigned01(emitter) * emitter.settings.boxExtents.x,
+            RandomSigned01(emitter) * emitter.settings.boxExtents.y,
+            RandomSigned01(emitter) * emitter.settings.boxExtents.z
+        };
+        position = position + transformVector(localOffset);
+        break;
+    }
+    // メッシュ表面: 表面上の点と、法線方向の速度。
+    case ParticleEmitterShape::MeshSurface: {
+        math::Vector3 meshPoint;
+        math::Vector3 meshNormal;
+        if (SampleMeshShapePoint(emitter, animator, meshPoint, meshNormal)) {
+            position = transformPoint(emitter.settings.emitPosition + meshPoint);
+            shapeVelocity = transformVector(meshNormal * emitter.settings.meshShapeNormalVelocity);
+        }
+        break;
+    }
+    case ParticleEmitterShape::Point:
+    default:
+        break;
+    }
+}
+
+/// @brief 初速のばらつきを 3 軸へ等方に掛けた、発生側のローカル初速を返す。
+/// @note 1 軸でも欠けると、その向きへ出すエミッターで分散がゼロになり全粒子が同じ速度で進む硬い前線になる。
+/// 方向そのものは Sphere/Cone の shapeVelocity が持つので、ここは揺らぎだけを担当する。
+/// GPU 経路 (InitGpuSpawnEntry) と必ず同じ式・同じ乱数消費順にすること。
+math::Vector3 JitteredEmitVelocity(ParticleEmitter& emitter)
+{
+    const float rx = RandomSigned01(emitter) * emitter.settings.velocitySpread;
+    const float ry = RandomSigned01(emitter) * emitter.settings.velocitySpread;
+    const float rz = RandomSigned01(emitter) * emitter.settings.velocitySpread;
+    return {
+        emitter.settings.emitVelocity.x + rx,
+        emitter.settings.emitVelocity.y + ry,
+        emitter.settings.emitVelocity.z + rz
+    };
+}
+
+/// @brief エミッターの移動を初速へ引き継ぐ (移動する剣・ロケットの火花が置き去りにならない)。
+/// @note Local では親の移動が描画時の変換で既に乗るので、World のときだけ加算する。CPU / GPU 共通。
+math::Vector3 AddInheritedEmitterVelocity(const ParticleEmitter& emitter, const math::Vector3& velocity)
+{
+    if (emitter.settings.inheritVelocity != 0.0f
+        && emitter.settings.simulationSpace == ParticleSimulationSpace::World) {
+        return velocity + emitter.runtime.emitterVelocity * Clamp01(emitter.settings.inheritVelocity);
+    }
+    return velocity;
+}
+
+/// @brief ばらつきを掛けた寿命を返す (下限 0.001 秒)。
+float RandomizedLifetime(ParticleEmitter& emitter)
+{
+    return (std::max)(0.001f, emitter.settings.lifetime
+        * (1.0f + RandomSigned01(emitter) * Clamp01(emitter.settings.lifetimeRandom)));
+}
+
+/// @brief CPU 粒子の初速を求める。発生側の初速 + 形状の初速 + エミッターの移動 + 発火元の粒子の速度の割合。
+/// @note 発火元の粒子の速度は «割合» で継ぐ。丸ごと継ぐと親と同じ向きへ流れるだけになり、
+/// 火花が «弾けた» ように見えない (既定 0 = 継がない)。
+template<class VectorFn>
+math::Vector3 ComputeSpawnVelocity(ParticleEmitter& emitter, const Transform& transform,
+                                   const ParticleInjectedSpawn* injected,
+                                   const math::Vector3& shapeVelocity, const VectorFn& transformVector)
+{
+    math::Vector3 velocity = transformVector(JitteredEmitVelocity(emitter));
+    velocity = velocity + shapeVelocity;
+    velocity = AddInheritedEmitterVelocity(emitter, velocity);
+    if (injected != nullptr && emitter.settings.subEmitterInheritVelocity != 0.0f) {
+        const math::Vector3 inherited =
+            injected->velocity * Clamp01(emitter.settings.subEmitterInheritVelocity);
+        const bool localSpace = emitter.settings.simulationSpace == ParticleSimulationSpace::Local;
+        velocity = velocity
+            + (localSpace ? InverseTransformEmitterVector(transform, inherited) : inherited);
+    }
+    return velocity;
+}
+
+/// @brief 色・大きさ・回転・寿命など、粒子の初期値を設定する。乱数の消費順は GPU 経路と独立。
+void InitSpawnAttributes(ParticleEmitter& emitter, Particle& p, const ParticleInjectedSpawn* injected)
+{
+    p.color = emitter.settings.colorStart;
+    p.size  = emitter.settings.sizeStart;
+    p.age   = 0.0f;
+    const float startRotation = Random01(emitter) * 3.14159265358979323846f * 2.0f;
+    p.rotation = emitter.settings.randomStartRotation ? startRotation : 0.0f;
+    p.angularVelocity = emitter.settings.angularVelocityMin
+        + (emitter.settings.angularVelocityMax - emitter.settings.angularVelocityMin) * Random01(emitter);
+    p.spriteSeed = Random01(emitter);
+    p.lifetime = RandomizedLifetime(emitter);
+    if (injected && std::isfinite(injected->lifetime) && injected->lifetime > 0.0f) {
+        p.lifetime = injected->lifetime;
+    }
+    p.startSize = emitter.settings.sizeStart;
+    p.endSize = emitter.settings.sizeEnd;
+    p.startColor = emitter.settings.colorStart;
+    p.endColor = emitter.settings.colorEnd;
+    p.colorScale = NextColorVariation(emitter);
+    p.color = EvaluateParticleColorLinear(emitter, p, 0.0f);
+}
+
+/// @brief 初期の年齢が付いているなら、その年齢までの位置・速度・色・大きさを解析的に進める。
+/// @note Prewarmは開始時点の寿命分布を作る。逐次更新を避け、重力下の解析解で初期状態を近似する。
+/// 近似に使うのは内蔵の Wind 力 (＝重力) だけ。渦や速度場まで解析解にはできないので、
+/// それらが主役のエミッターでは prewarm の分布が実際の流れとずれる。
+void PrewarmParticle(ParticleEmitter& emitter, Particle& p, float initialAge)
+{
+    p.age = (std::max)(0.0f, (std::min)(initialAge, p.lifetime * 0.999f));
+    if (p.age <= 0.0f) {
+        return;
+    }
+    const math::Vector3 gravity = emitter.settings.GravityAcceleration();
+    p.position = p.position + p.velocity * p.age + gravity * (0.5f * p.age * p.age);
+    p.velocity = p.velocity + gravity * p.age;
+    p.rotation += p.angularVelocity * p.age;
+    const float normalizedAge = Clamp01(p.age / p.lifetime);
+    p.color = EvaluateParticleColorLinear(emitter, p, normalizedAge);
+    const float sizeT = emitter.settings.useSizeCurve
+        ? Clamp01(emitter.settings.sizeCurve.Evaluate(normalizedAge))
+        : std::pow(normalizedAge, emitter.settings.sizeCurvePower);
+    p.size = p.startSize + (p.endSize - p.startSize) * sizeT;
+}
+
 /// @brief injected: SubEmitter が渡してきた «発火元» (無ければ nullptr)。位置は発生原点として
 /// @brief 据え、速度は subEmitterInheritVelocity の割合だけ初速へ足す。
 void SpawnParticle(ParticleEmitter& emitter, const Transform& transform,
@@ -618,125 +799,10 @@ void SpawnParticle(ParticleEmitter& emitter, const Transform& transform,
     math::Vector3 shapeVelocity = math::Vector3::ZERO;
 
     // 発生形状ごとに、粒子の発生位置と、形状が与える初速を決める。
-    switch (emitter.settings.shape) {
-    // 球: 球内の一様な位置と、中心から外へ向かう速度。
-    case ParticleEmitterShape::Sphere: {
-        const math::Vector3 dir = RandomUnitVector(emitter);
-        const float radius = (std::max)(emitter.settings.sphereRadius, 0.0f) * std::cbrt(Random01(emitter));
-        p.position = p.position + transformVector(dir * radius);
-        shapeVelocity = transformVector(dir * emitter.settings.velocitySpread);
-        break;
-    }
-    // 円錐: 底面の円盤上の位置と、開き角の内側へ向かう速度。
-    case ParticleEmitterShape::Cone: {
-        constexpr float DEG_TO_RAD = 3.14159265358979323846f / 180.0f;
-        const float angle = (std::max)(emitter.settings.coneAngleDegrees, 0.0f) * DEG_TO_RAD;
-        const float theta = Random01(emitter) * angle;
-        const float phi = Random01(emitter) * 3.14159265358979323846f * 2.0f;
-        const float radius = (std::max)(emitter.settings.coneRadius, 0.0f) * std::sqrt(Random01(emitter));
-        const math::Vector3 localOffset = {
-            std::cos(phi) * radius,
-            0.0f,
-            std::sin(phi) * radius
-        };
-        p.position = p.position + transformVector(localOffset);
-        const math::Vector3 localShapeVelocity = {
-            std::sin(theta) * std::cos(phi) * emitter.settings.velocitySpread,
-            std::cos(theta) * emitter.settings.velocitySpread,
-            std::sin(theta) * std::sin(phi) * emitter.settings.velocitySpread
-        };
-        shapeVelocity = transformVector(localShapeVelocity);
-        break;
-    }
-    // 箱: 範囲内の一様な位置。
-    case ParticleEmitterShape::Box: {
-        const math::Vector3 localOffset = {
-            RandomSigned01(emitter) * emitter.settings.boxExtents.x,
-            RandomSigned01(emitter) * emitter.settings.boxExtents.y,
-            RandomSigned01(emitter) * emitter.settings.boxExtents.z
-        };
-        p.position = p.position + transformVector(localOffset);
-        break;
-    }
-    // メッシュ表面: 表面上の点と、法線方向の速度。
-    case ParticleEmitterShape::MeshSurface: {
-        math::Vector3 meshPoint;
-        math::Vector3 meshNormal;
-        if (SampleMeshShapePoint(emitter, animator, meshPoint, meshNormal)) {
-            p.position = transformPoint(emitter.settings.emitPosition + meshPoint);
-            shapeVelocity = transformVector(meshNormal * emitter.settings.meshShapeNormalVelocity);
-        }
-        break;
-    }
-    case ParticleEmitterShape::Point:
-    default:
-        break;
-    }
-
-    // 初速のばらつきは 3 軸へ等方に掛ける。1 軸でも欠けると、その向きへ出すエミッターで
-    // 分散がゼロになり全粒子が同じ速度で進む硬い前線になる。
-    // 方向そのものは Sphere/Cone の shapeVelocity が持つので、ここは揺らぎだけを担当する。
-    // GPU 経路 (BuildGpuSpawnEntry) と必ず同じ式・同じ乱数消費順にすること。
-    const float rx = RandomSigned01(emitter) * emitter.settings.velocitySpread;
-    const float ry = RandomSigned01(emitter) * emitter.settings.velocitySpread;
-    const float rz = RandomSigned01(emitter) * emitter.settings.velocitySpread;
-    const math::Vector3 localVelocity = {
-        emitter.settings.emitVelocity.x + rx,
-        emitter.settings.emitVelocity.y + ry,
-        emitter.settings.emitVelocity.z + rz
-    };
-    p.velocity = transformVector(localVelocity);
-    p.velocity = p.velocity + shapeVelocity;
-    // エミッターの移動を初速へ引き継ぐ (移動する剣・ロケットの火花が置き去りにならない)。
-    // Local では親の移動が描画時の変換で既に乗るので、World のときだけ加算する。
-    if (emitter.settings.inheritVelocity != 0.0f
-        && emitter.settings.simulationSpace == ParticleSimulationSpace::World) {
-        p.velocity = p.velocity + emitter.runtime.emitterVelocity * Clamp01(emitter.settings.inheritVelocity);
-    }
-    // 発火元の粒子の速度は «割合» で継ぐ。丸ごと継ぐと親と同じ向きへ流れるだけになり、
-    // 火花が «弾けた» ように見えない (既定 0 = 継がない)。
-    if (injected != nullptr && emitter.settings.subEmitterInheritVelocity != 0.0f) {
-        const math::Vector3 inherited =
-            injected->velocity * Clamp01(emitter.settings.subEmitterInheritVelocity);
-        p.velocity = p.velocity
-            + (localSpace ? InverseTransformEmitterVector(transform, inherited) : inherited);
-    }
-    // 色・大きさ・回転・寿命など、粒子の初期値を設定する。
-    p.color = emitter.settings.colorStart;
-    p.size  = emitter.settings.sizeStart;
-    p.age   = 0.0f;
-    const float startRotation = Random01(emitter) * 3.14159265358979323846f * 2.0f;
-    p.rotation = emitter.settings.randomStartRotation ? startRotation : 0.0f;
-    p.angularVelocity = emitter.settings.angularVelocityMin
-        + (emitter.settings.angularVelocityMax - emitter.settings.angularVelocityMin) * Random01(emitter);
-    p.spriteSeed = Random01(emitter);
-    p.lifetime = (std::max)(0.001f, emitter.settings.lifetime * (1.0f + RandomSigned01(emitter) * Clamp01(emitter.settings.lifetimeRandom)));
-    if (injected && std::isfinite(injected->lifetime) && injected->lifetime > 0.0f) {
-        p.lifetime = injected->lifetime;
-    }
-    p.startSize = emitter.settings.sizeStart;
-    p.endSize = emitter.settings.sizeEnd;
-    p.startColor = emitter.settings.colorStart;
-    p.endColor = emitter.settings.colorEnd;
-    p.colorScale = NextColorVariation(emitter);
-    p.color = EvaluateParticleColorLinear(emitter, p, 0.0f);
-    // 初期の年齢が付いているなら、その年齢までの位置・速度・色・大きさを解析的に進める。
-    p.age = (std::max)(0.0f, (std::min)(initialAge, p.lifetime * 0.999f));
-    if (p.age > 0.0f) {
-        // Prewarmは開始時点の寿命分布を作る。逐次更新を避け、重力下の解析解で初期状態を近似する。
-        // 近似に使うのは内蔵の Wind 力 (＝重力) だけ。渦や速度場まで解析解にはできないので、
-        // それらが主役のエミッターでは prewarm の分布が実際の流れとずれる。
-        const math::Vector3 gravity = emitter.settings.GravityAcceleration();
-        p.position = p.position + p.velocity * p.age + gravity * (0.5f * p.age * p.age);
-        p.velocity = p.velocity + gravity * p.age;
-        p.rotation += p.angularVelocity * p.age;
-        const float normalizedAge = Clamp01(p.age / p.lifetime);
-        p.color = EvaluateParticleColorLinear(emitter, p, normalizedAge);
-        const float sizeT = emitter.settings.useSizeCurve
-            ? Clamp01(emitter.settings.sizeCurve.Evaluate(normalizedAge))
-            : std::pow(normalizedAge, emitter.settings.sizeCurvePower);
-        p.size = p.startSize + (p.endSize - p.startSize) * sizeT;
-    }
+    ApplyEmitterShape(emitter, animator, transformPoint, transformVector, p.position, shapeVelocity);
+    p.velocity = ComputeSpawnVelocity(emitter, transform, injected, shapeVelocity, transformVector);
+    InitSpawnAttributes(emitter, p, injected);
+    PrewarmParticle(emitter, p, initialAge);
     const SpriteFrameState sprite = ComputeSpriteFrameState(
         emitter, Clamp01(p.age / p.lifetime), p.age, p.spriteSeed);
     p.uvRect = sprite.currentRect;
@@ -753,78 +819,20 @@ void InitGpuSpawnEntry(GpuSpawnEntry& entry, ParticleEmitter& emitter, const Tra
     math::Vector3 shapeVelocity = math::Vector3::ZERO;
 
     // CPU 経路と同じ式で、発生形状ごとの位置と初速を決める。
-    switch (emitter.settings.shape) {
-    case ParticleEmitterShape::Sphere: {
-        const math::Vector3 dir = RandomUnitVector(emitter);
-        const float radius = (std::max)(emitter.settings.sphereRadius, 0.0f) * std::cbrt(Random01(emitter));
-        entry.position = entry.position + TransformEmitterVector(transform, dir * radius);
-        shapeVelocity = TransformEmitterVector(transform, dir * emitter.settings.velocitySpread);
-        break;
-    }
-    case ParticleEmitterShape::Cone: {
-        constexpr float DEG_TO_RAD = 3.14159265358979323846f / 180.0f;
-        const float angle = (std::max)(emitter.settings.coneAngleDegrees, 0.0f) * DEG_TO_RAD;
-        const float theta = Random01(emitter) * angle;
-        const float phi   = Random01(emitter) * 3.14159265358979323846f * 2.0f;
-        const float radius = (std::max)(emitter.settings.coneRadius, 0.0f) * std::sqrt(Random01(emitter));
-        const math::Vector3 localOffset = {
-            std::cos(phi) * radius,
-            0.0f,
-            std::sin(phi) * radius
-        };
-        entry.position = entry.position + TransformEmitterVector(transform, localOffset);
-        const math::Vector3 localShapeVelocity = {
-            std::sin(theta) * std::cos(phi) * emitter.settings.velocitySpread,
-            std::cos(theta) * emitter.settings.velocitySpread,
-            std::sin(theta) * std::sin(phi) * emitter.settings.velocitySpread
-        };
-        shapeVelocity = TransformEmitterVector(transform, localShapeVelocity);
-        break;
-    }
-    case ParticleEmitterShape::Box: {
-        const math::Vector3 localOffset = {
-            RandomSigned01(emitter) * emitter.settings.boxExtents.x,
-            RandomSigned01(emitter) * emitter.settings.boxExtents.y,
-            RandomSigned01(emitter) * emitter.settings.boxExtents.z
-        };
-        entry.position = entry.position + TransformEmitterVector(transform, localOffset);
-        break;
-    }
-    case ParticleEmitterShape::MeshSurface: {
-        math::Vector3 meshPoint;
-        math::Vector3 meshNormal;
-        if (SampleMeshShapePoint(emitter, animator, meshPoint, meshNormal)) {
-            entry.position = TransformEmitterPoint(transform, emitter.settings.emitPosition + meshPoint);
-            shapeVelocity = TransformEmitterVector(
-                transform, meshNormal * emitter.settings.meshShapeNormalVelocity);
-        }
-        break;
-    }
-    default:
-        break;
-    }
+    ApplyEmitterShape(emitter, animator,
+        [&](const math::Vector3& value) { return TransformEmitterPoint(transform, value); },
+        [&](const math::Vector3& value) { return TransformEmitterVector(transform, value); },
+        entry.position, shapeVelocity);
 
     // SpawnParticle と同一の 3 軸等方ジッター。乱数の消費順まで揃えないと
     // CPU/GPU を切り替えただけで見た目が変わってしまう。
-    const float rx = RandomSigned01(emitter) * emitter.settings.velocitySpread;
-    const float ry = RandomSigned01(emitter) * emitter.settings.velocitySpread;
-    const float rz = RandomSigned01(emitter) * emitter.settings.velocitySpread;
-    const math::Vector3 localVelocity = {
-        emitter.settings.emitVelocity.x + rx,
-        emitter.settings.emitVelocity.y + ry,
-        emitter.settings.emitVelocity.z + rz
-    };
-    entry.velocity        = TransformEmitterVector(transform, localVelocity);
+    entry.velocity        = TransformEmitterVector(transform, JitteredEmitVelocity(emitter));
     entry.velocity        = entry.velocity + shapeVelocity;
     // inheritVelocity は CPU 経路 (SpawnParticle) と同じ条件・同じ式でここに足す。
     // CS 側の変更は不要で、GpuSpawnEntry.velocity に加算済みの値が入る。
-    if (emitter.settings.inheritVelocity != 0.0f
-        && emitter.settings.simulationSpace == ParticleSimulationSpace::World) {
-        entry.velocity = entry.velocity + emitter.runtime.emitterVelocity * Clamp01(emitter.settings.inheritVelocity);
-    }
+    entry.velocity        = AddInheritedEmitterVelocity(emitter, entry.velocity);
     // 寿命・大きさ・色・回転など、GPU へ渡す粒子の初期値を設定する。
-    entry.lifetime        = (std::max)(0.001f, emitter.settings.lifetime
-        * (1.0f + RandomSigned01(emitter) * Clamp01(emitter.settings.lifetimeRandom)));
+    entry.lifetime        = RandomizedLifetime(emitter);
     entry.size            = emitter.settings.sizeStart;
     entry.colorStart      = emitter.settings.colorStart;
     // 乱数列上の位置は従来の ApplyColorVariation 呼び出しと同じに保つ
@@ -839,24 +847,54 @@ void InitGpuSpawnEntry(GpuSpawnEntry& entry, ParticleEmitter& emitter, const Tra
         + (emitter.settings.angularVelocityMax - emitter.settings.angularVelocityMin) * Random01(emitter);
 }
 
-/// @brief GPU パーティクル: バッファ初期化・スポーン・CS Dispatch・DrawInstanced
-void UpdateParticleBounds(ParticleEmitter& emitter, const Transform& transform)
-{
-    const auto& settings = emitter.settings;
-    const bool localSpace = settings.simulationSpace == ParticleSimulationSpace::Local;
-    bool uncertain = false;
-    const auto finitePoint = [](const math::Vector3& point) {
+/// カリング用の境界球を広げていく作業状態。入力に非有限値があれば uncertain を立てる。
+struct BoundsBuilder {
+    const ParticleEmitterSettings& settings; ///< エミッターの設定。
+    const Transform& transform; ///< エミッターの変換。
+    bool localSpace; ///< Local シミュレーションか。
+    bool uncertain = false; ///< 非有限値が混ざり、境界を保証できないか。
+    math::Vector3 center; ///< 境界球の中心。
+    double radius = 0.01; ///< 境界球の半径。
+    double padding = 0.0; ///< 余白。
+    double axisX = 0.0; ///< 軸ごとの拡大率 X。
+    double axisY = 0.0; ///< 軸ごとの拡大率 Y。
+    double stretchLength = 0.0; ///< ストレッチの基本長。
+    double stretchVelocity = 0.0; ///< ストレッチの速度係数。
+
+    BoundsBuilder(const ParticleEmitter& emitter, const Transform& tf)
+        : settings(emitter.settings), transform(tf),
+          localSpace(emitter.settings.simulationSpace == ParticleSimulationSpace::Local)
+    {
+        center = TransformEmitterPoint(transform, settings.emitPosition);
+        if (!FinitePoint(center)) {
+            uncertain = true;
+            center = FinitePoint(transform.worldPosition) ? transform.worldPosition : math::Vector3{};
+        }
+        padding = (std::max)(FiniteValue(settings.culling.cullingBoundsPadding), 0.0);
+        axisX = (std::max)(FiniteValue(settings.sizeAxisScale.x), 0.0001);
+        axisY = (std::max)(FiniteValue(settings.sizeAxisScale.y), 0.0001);
+        stretchLength = (std::max)(FiniteValue(settings.stretchedLengthScale), 0.0);
+        stretchVelocity = (std::max)(FiniteValue(settings.stretchedVelocityScale), 0.0);
+    }
+
+    /// @brief 3 成分が有限か。
+    static bool FinitePoint(const math::Vector3& point)
+    {
         return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z);
-    };
-    const auto finiteValue = [&](float value, double fallback = 0.0) {
+    }
+    /// @brief 有限ならその値、そうでなければ fallback を返し、不確定の印を立てる。
+    double FiniteValue(float value, double fallback = 0.0)
+    {
         if (std::isfinite(value)) {
             return static_cast<double>(value);
         }
         uncertain = true;
         return fallback;
-    };
-    const auto distance = [&](const math::Vector3& first, const math::Vector3& second) {
-        if (!finitePoint(first) || !finitePoint(second)) {
+    }
+    /// @brief 2 点間の距離。非有限なら 0 を返し、不確定の印を立てる。
+    double Distance(const math::Vector3& first, const math::Vector3& second)
+    {
+        if (!FinitePoint(first) || !FinitePoint(second)) {
             uncertain = true;
             return 0.0;
         }
@@ -865,311 +903,418 @@ void UpdateParticleBounds(ParticleEmitter& emitter, const Transform& transform)
         const double y = static_cast<double>(first.y) - second.y;
         const double z = static_cast<double>(first.z) - second.z;
         return std::sqrt(x * x + y * y + z * z);
-    };
-    const auto worldPoint = [&](const math::Vector3& point) {
-        return localSpace ? TransformEmitterPoint(transform, point) : point;
-    };
-    math::Vector3 center = TransformEmitterPoint(transform, settings.emitPosition);
-    if (!finitePoint(center)) {
-        uncertain = true;
-        center = finitePoint(transform.worldPosition) ? transform.worldPosition : math::Vector3{};
     }
-    const double padding = (std::max)(finiteValue(settings.culling.cullingBoundsPadding), 0.0);
-    const double axisX = (std::max)(finiteValue(settings.sizeAxisScale.x), 0.0001);
-    const double axisY = (std::max)(finiteValue(settings.sizeAxisScale.y), 0.0001);
-    const double stretchLength = (std::max)(finiteValue(settings.stretchedLengthScale), 0.0);
-    const double stretchVelocity = (std::max)(finiteValue(settings.stretchedVelocityScale), 0.0);
-    const auto cardRadius = [&](float size, double speed) {
+    /// @brief シミュレーション空間の点をワールドへ直す。
+    math::Vector3 WorldPoint(const math::Vector3& point) const
+    {
+        return localSpace ? TransformEmitterPoint(transform, point) : point;
+    }
+    /// @brief 大きさ size・速さ speed の粒子の板が覆う半径。
+    double CardRadius(float size, double speed)
+    {
         double stretch = 1.0;
         if (settings.renderMode == ParticleRenderMode::StretchedBillboard && speed > 1.0e-4) {
             stretch = stretchLength + speed * stretchVelocity;
         }
         // ParticleCommon は正方形を回転してから軸別に拡大するため、最大軸長の √2 / 2 倍で全回転を覆う。
-        return std::abs(finiteValue(size)) * 0.7071067811865476
+        return std::abs(FiniteValue(size)) * 0.7071067811865476
             * (std::max)(axisX, axisY * stretch);
-    };
-    double radius = 0.01;
-    const auto include = [&](const math::Vector3& point, double extent) {
-        radius = (std::max)(radius, distance(point, center) + extent + padding);
-    };
+    }
+    /// @brief 点 point を中心から extent の広がりで含むように半径を広げる。
+    void Include(const math::Vector3& point, double extent)
+    {
+        radius = (std::max)(radius, Distance(point, center) + extent + padding);
+    }
+};
+
+/// @brief 粒子が 1 つでもあるとき、実際の粒子と軌跡の点を囲むように境界球を広げる。
+void IncludeLiveParticles(const ParticleEmitter& emitter, BoundsBuilder& b)
+{
+    const auto& settings = b.settings;
+    const math::Vector3 first = b.WorldPoint(emitter.runtime.particles.front().position);
+    if (BoundsBuilder::FinitePoint(first)) {
+        b.center = first;
+    }
+    else {
+        b.uncertain = true;
+    }
+    const double widthScale = settings.trail.trailEnabled
+        ? (std::max)(1.0, std::abs(b.FiniteValue(settings.trail.trailWidthScale))) : 1.0;
+    const int historyLimit = std::clamp(settings.trail.trailPointCount, 1, kMaxParticleTrailPoints);
+    for (const Particle& particle : emitter.runtime.particles) {
+        double speed = 0.0;
+        if (settings.renderMode == ParticleRenderMode::StretchedBillboard) {
+            const math::Vector3 velocity = b.localSpace
+                ? TransformEmitterVector(b.transform, particle.velocity) : particle.velocity;
+            speed = b.Distance(velocity, {});
+        }
+        const double bodyRadius = b.CardRadius(particle.size, speed);
+        double historyRadius = bodyRadius * widthScale;
+        if (settings.trail.trailEnabled && settings.trail.trailRibbon) {
+            const double configuredWidth = b.FiniteValue(settings.trail.trailRibbonWidth);
+            const double width = configuredWidth > 0.0 ? configuredWidth : std::abs(b.FiniteValue(particle.size));
+            // リボンの半幅にマイター上限 2 を掛ける。BuildRibbonMiterNormals は 1 / cos を 2 以下に制限する。
+            historyRadius = width * widthScale;
+        }
+        b.Include(b.WorldPoint(particle.position), settings.trail.trailEnabled
+            ? (std::max)(bodyRadius, historyRadius) : bodyRadius);
+        if (!settings.trail.trailEnabled) {
+            continue;
+        }
+        const int used = (std::min)(static_cast<int>(particle.trailCount), historyLimit);
+        for (int point = 0; point < used; ++point) {
+            b.Include(b.WorldPoint(particle.trailPoints[static_cast<std::size_t>(point)]), historyRadius);
+        }
+    }
+}
+
+/// @brief 発生形状の最大半径。
+double EmitterShapeRadius(const ParticleEmitter& emitter, BoundsBuilder& b)
+{
+    const auto& settings = b.settings;
+    double shapeRadius = 0.0;
+    if (settings.shape == ParticleEmitterShape::Sphere) {
+        shapeRadius = std::abs(b.FiniteValue(settings.sphereRadius));
+    }
+    if (settings.shape == ParticleEmitterShape::Cone) {
+        shapeRadius = std::abs(b.FiniteValue(settings.coneRadius));
+    }
+    if (settings.shape == ParticleEmitterShape::Box) {
+        shapeRadius = b.Distance(settings.boxExtents, {});
+    }
+    if (settings.shape == ParticleEmitterShape::MeshSurface) {
+        for (const auto& vertex : emitter.runtime.meshShapeVertices) {
+            shapeRadius = (std::max)(shapeRadius, b.Distance(vertex.position, {}));
+        }
+    }
+    return shapeRadius;
+}
+
+/// @brief 速度カーブの最大倍率。カーブを使わなければ 1。
+double MaxVelocityCurveScale(const ParticleEmitterSettings& settings, BoundsBuilder& b)
+{
+    if (!settings.useVelocityCurve) {
+        return 1.0;
+    }
+    double travelScale = 0.0;
+    const auto count = (std::min)(settings.velocityCurve.keyCount,
+        static_cast<uint32_t>(settings.velocityCurve.keys.size()));
+    for (uint32_t key = 0; key < count; ++key) {
+        travelScale = (std::max)(travelScale, b.FiniteValue(settings.velocityCurve.keys[key].value));
+    }
+    return travelScale;
+}
+
+/// @brief 粒子が空 (または CPU から読めない GPU プール) のとき、負スケールも考慮した発生・移動範囲で半径を広げる。
+void IncludeEmissionRange(const ParticleEmitter& emitter, BoundsBuilder& b)
+{
+    const auto& settings = b.settings;
+    const Transform& transform = b.transform;
+    const double transformScale = (std::max)({std::abs(b.FiniteValue(transform.worldScale.x)),
+        std::abs(b.FiniteValue(transform.worldScale.y)), std::abs(b.FiniteValue(transform.worldScale.z))});
+    const double shapeRadius = EmitterShapeRadius(emitter, b);
+    const double lifetime = (std::max)(b.FiniteValue(settings.lifetime), 0.0)
+        * (1.0 + std::clamp(b.FiniteValue(settings.lifetimeRandom), 0.0, 1.0));
+    const double speed = b.Distance(settings.emitVelocity, {})
+        + std::sqrt(3.0) * std::abs(b.FiniteValue(settings.velocitySpread))
+        + std::abs(b.FiniteValue(settings.inheritVelocity)) * b.Distance(emitter.runtime.emitterVelocity, {})
+        + b.Distance(settings.gravity, {}) * lifetime;
+    const double travelScale = MaxVelocityCurveScale(settings, b);
+    const float size = static_cast<float>((std::max)(std::abs(b.FiniteValue(settings.sizeStart)),
+        std::abs(b.FiniteValue(settings.sizeEnd))));
+    const double positionScale = b.localSpace ? transformScale : 1.0;
+    b.radius += shapeRadius * transformScale + speed * lifetime * travelScale * positionScale + b.CardRadius(size, speed) + b.padding;
+    // GPU の流れは実際の発生・履歴の位置を読み戻しなしで囲んでいるため、その境界を保持する。
+    if (emitter.runtime.gpuInitialized && !emitter.runtime.gpuClearPending
+        && emitter.runtime.flowMinimumAge < emitter.runtime.flowMaxLifetime) {
+        const double flowSpeed = (std::max)(b.FiniteValue(emitter.runtime.flowSpeedBound), speed);
+        b.Include(emitter.runtime.flowBoundsCenter, (std::max)(b.FiniteValue(emitter.runtime.flowBoundsRadius), 0.0)
+            + b.CardRadius(size, flowSpeed));
+    }
+}
+
+/// @brief GPU パーティクル: バッファ初期化・スポーン・CS Dispatch・DrawInstanced
+void UpdateParticleBounds(ParticleEmitter& emitter, const Transform& transform)
+{
+    BoundsBuilder b(emitter, transform);
     if (!emitter.runtime.particles.empty()) {
-        const math::Vector3 first = worldPoint(emitter.runtime.particles.front().position);
-        if (finitePoint(first)) {
-            center = first;
-        }
-        else {
-            uncertain = true;
-        }
-        const double widthScale = settings.trail.trailEnabled
-            ? (std::max)(1.0, std::abs(finiteValue(settings.trail.trailWidthScale))) : 1.0;
-        const int historyLimit = std::clamp(settings.trail.trailPointCount, 1, kMaxParticleTrailPoints);
-        for (const Particle& particle : emitter.runtime.particles) {
-            const double speed = settings.renderMode == ParticleRenderMode::StretchedBillboard
-                ? distance(localSpace ? TransformEmitterVector(transform, particle.velocity) : particle.velocity, {}) : 0.0;
-            const double bodyRadius = cardRadius(particle.size, speed);
-            double historyRadius = bodyRadius * widthScale;
-            if (settings.trail.trailEnabled && settings.trail.trailRibbon) {
-                const double configuredWidth = finiteValue(settings.trail.trailRibbonWidth);
-                const double width = configuredWidth > 0.0 ? configuredWidth : std::abs(finiteValue(particle.size));
-                // リボンの半幅にマイター上限 2 を掛ける。BuildRibbonMiterNormals は 1 / cos を 2 以下に制限する。
-                historyRadius = width * widthScale;
-            }
-            include(worldPoint(particle.position), settings.trail.trailEnabled
-                ? (std::max)(bodyRadius, historyRadius) : bodyRadius);
-            if (!settings.trail.trailEnabled) {
-                continue;
-            }
-            const int used = (std::min)(static_cast<int>(particle.trailCount), historyLimit);
-            for (int point = 0; point < used; ++point) {
-                include(worldPoint(particle.trailPoints[static_cast<std::size_t>(point)]), historyRadius);
-            }
-        }
+        IncludeLiveParticles(emitter, b);
     } else {
-        // 空または CPU から読めない GPU プールには、負スケールも考慮した発生・移動範囲を使う。
-        const double transformScale = (std::max)({std::abs(finiteValue(transform.worldScale.x)),
-            std::abs(finiteValue(transform.worldScale.y)), std::abs(finiteValue(transform.worldScale.z))});
-        double shapeRadius = 0.0;
-        if (settings.shape == ParticleEmitterShape::Sphere) {
-            shapeRadius = std::abs(finiteValue(settings.sphereRadius));
-        }
-        if (settings.shape == ParticleEmitterShape::Cone) {
-            shapeRadius = std::abs(finiteValue(settings.coneRadius));
-        }
-        if (settings.shape == ParticleEmitterShape::Box) {
-            shapeRadius = distance(settings.boxExtents, {});
-        }
-        if (settings.shape == ParticleEmitterShape::MeshSurface) {
-            for (const auto& vertex : emitter.runtime.meshShapeVertices) {
-                shapeRadius = (std::max)(shapeRadius, distance(vertex.position, {}));
-            }
-        }
-        const double lifetime = (std::max)(finiteValue(settings.lifetime), 0.0)
-            * (1.0 + std::clamp(finiteValue(settings.lifetimeRandom), 0.0, 1.0));
-        const double speed = distance(settings.emitVelocity, {})
-            + std::sqrt(3.0) * std::abs(finiteValue(settings.velocitySpread))
-            + std::abs(finiteValue(settings.inheritVelocity)) * distance(emitter.runtime.emitterVelocity, {})
-            + distance(settings.gravity, {}) * lifetime;
-        double travelScale = 1.0;
-        if (settings.useVelocityCurve) {
-            travelScale = 0.0;
-            const auto count = (std::min)(settings.velocityCurve.keyCount,
-                static_cast<uint32_t>(settings.velocityCurve.keys.size()));
-            for (uint32_t key = 0; key < count; ++key) {
-                travelScale = (std::max)(travelScale, finiteValue(settings.velocityCurve.keys[key].value));
-            }
-        }
-        const float size = static_cast<float>((std::max)(std::abs(finiteValue(settings.sizeStart)),
-            std::abs(finiteValue(settings.sizeEnd))));
-        const double positionScale = localSpace ? transformScale : 1.0;
-        radius += shapeRadius * transformScale + speed * lifetime * travelScale * positionScale + cardRadius(size, speed) + padding;
-        // GPU の流れは実際の発生・履歴の位置を読み戻しなしで囲んでいるため、その境界を保持する。
-        if (emitter.runtime.gpuInitialized && !emitter.runtime.gpuClearPending
-            && emitter.runtime.flowMinimumAge < emitter.runtime.flowMaxLifetime) {
-            const double flowSpeed = (std::max)(finiteValue(emitter.runtime.flowSpeedBound), speed);
-            include(emitter.runtime.flowBoundsCenter, (std::max)(finiteValue(emitter.runtime.flowBoundsRadius), 0.0)
-                + cardRadius(size, flowSpeed));
-        }
+        IncludeEmissionRange(emitter, b);
     }
     // 不正な入力では有限の境界球を使い、NaN によりエミッター全体がカリングされるのを防ぐ。
     const double maximumRadius = (std::numeric_limits<float>::max)();
-    const bool radiusOverflow = !std::isfinite(radius) || radius * 1.00001 + 1.0e-4 > maximumRadius;
-    const bool unbounded = uncertain || radiusOverflow;
-    emitter.runtime.boundsCenter = radiusOverflow ? math::Vector3{} : center;
+    const bool radiusOverflow = !std::isfinite(b.radius) || b.radius * 1.00001 + 1.0e-4 > maximumRadius;
+    const bool unbounded = b.uncertain || radiusOverflow;
+    emitter.runtime.boundsCenter = radiusOverflow ? math::Vector3{} : b.center;
     emitter.runtime.boundsRadius = unbounded
         ? static_cast<float>(maximumRadius)
-        : static_cast<float>((std::min)(radius * 1.00001 + 1.0e-4, maximumRadius));
+        : static_cast<float>((std::min)(b.radius * 1.00001 + 1.0e-4, maximumRadius));
 }
 
-/// @note world が null なら物理衝突を解決しない。Scene の更新と検証ツールは同じ CPU 経路を使う。
-/// @param[in] frameCount 現在のフレーム番号。lastCpuSimulationFrame に刻み、同一フレームの二重更新を防ぐ。
-void SimulateCpuEmitter(ParticleEmitter& emitter, const Transform& tf,
-                        const AnimatorComponent* animator, float dt, float time, uint64_t frameCount,
-                        const std::vector<ActiveFlowField>& flowFields,
-                        const physics::World& world, Scene& scene,
-                        std::optional<physics::SphereCastBatch>& sphereCasts)
+/// CPU シミュレーション 1 ステップの入力。
+struct CpuSimulationStep {
+    const Transform& transform; ///< エミッターの変換。
+    const AnimatorComponent* animator; ///< メッシュ発生用のアニメーター。無ければ null。
+    float dt; ///< このステップの経過秒。
+    float time; ///< 現在時刻 (秒)。
+    uint64_t frameCount; ///< 現在のフレーム番号。lastCpuSimulationFrame に刻み、同一フレームの二重更新を防ぐ。
+    const std::vector<ActiveFlowField>& flowFields; ///< シーンの流れの場。
+    const physics::World& world; ///< 衝突を解決する物理ワールド。
+    Scene& scene; ///< SubEmitter の発火先を持つ Scene。
+    std::optional<physics::SphereCastBatch>& sphereCasts; ///< 球キャストの準備済み束。エミッター間で使い回す。
+};
+
+/// @brief 粒子 1 個のワールド位置。保持しているのはシミュレーション空間の値で、Local なら世界の値ではない。
+math::Vector3 ParticleWorldPosition(const ParticleEmitter& emitter, const Transform& tf, const Particle& particle)
 {
-    // 同期段。Inspect / Scrub などシステムの外から直接入る経路でも、点群を先に揃える。
-    SyncMeshShapePoints(emitter);
-    emitter.runtime.lastCpuSimulationFrame = frameCount;
-    emitter.runtime.collisionCountThisFrame = 0;
-    emitter.runtime.deathCountThisFrame = 0;
-    const int particleCapacity = (std::max)(emitter.settings.maxParticles, 0);
-    const bool localSpace = emitter.settings.simulationSpace == ParticleSimulationSpace::Local;
-    // 粒子 1 個のワールド位置・速度。SubEmitter へ «発火元» として渡すときに使う
-    // (保持しているのはシミュレーション空間の値で、Local なら世界の値ではない)。
-    const auto particleWorldPosition = [&](const Particle& particle) {
-        return localSpace ? TransformEmitterPoint(tf, particle.position) : particle.position;
-    };
-    const auto particleWorldVelocity = [&](const Particle& particle) {
-        return localSpace ? TransformEmitterVector(tf, particle.velocity) : particle.velocity;
-    };
-    const auto queueBirth = [&] {
-        if (emitter.settings.birthSubEmitter.empty() || emitter.runtime.particles.empty()) {
-            return;
+    return emitter.settings.simulationSpace == ParticleSimulationSpace::Local
+        ? TransformEmitterPoint(tf, particle.position) : particle.position;
+}
+
+/// @brief 粒子 1 個のワールド速度。SubEmitter へ «発火元» として渡すときに使う。
+math::Vector3 ParticleWorldVelocity(const ParticleEmitter& emitter, const Transform& tf, const Particle& particle)
+{
+    return emitter.settings.simulationSpace == ParticleSimulationSpace::Local
+        ? TransformEmitterVector(tf, particle.velocity) : particle.velocity;
+}
+
+/// @brief 直前に発生した粒子を元に、誕生時の SubEmitter を積む。
+void QueueBirthSubEmitter(ParticleEmitter& emitter, const CpuSimulationStep& step)
+{
+    if (emitter.settings.birthSubEmitter.empty() || emitter.runtime.particles.empty()) {
+        return;
+    }
+    const Particle& spawned = emitter.runtime.particles.back();
+    QueueSubEmitter(step.scene, emitter, emitter.settings.birthSubEmitter,
+                    emitter.settings.subEmitterBurstCount,
+                    ParticleWorldPosition(emitter, step.transform, spawned),
+                    ParticleWorldVelocity(emitter, step.transform, spawned));
+}
+
+/// @brief 外から注入された粒子を、容量の範囲で発生させる。
+/// @note 注入されたスポーンはレート/バーストより先に消費する。後回しにすると「斬った
+/// 位置の火花」が maxParticles 到達で黙って落ちる。イベントで 1 度だけ出る粒の
+/// 欠落は、常時湧く粒より目立つため。
+/// ループ中に injectedSpawns から消さない: SpawnParticle → QueueBirthSubEmitter が自分自身を
+/// birthSubEmitter として積み返すことがあり、走査中の push_back で参照が無効化
+/// されるため、添字で回して最後にまとめて消す。
+void SpawnInjectedParticles(ParticleEmitter& emitter, const CpuSimulationStep& step, int particleCapacity)
+{
+    for (std::size_t index = 0; index < emitter.runtime.injectedSpawns.size(); ++index) {
+        const ParticleInjectedSpawn injected = emitter.runtime.injectedSpawns[index];
+        for (int spawn = 0; spawn < injected.count
+             && static_cast<int>(emitter.runtime.particles.size()) < particleCapacity; ++spawn) {
+            SpawnParticle(emitter, step.transform, step.animator, 0.0f, &injected);
+            QueueBirthSubEmitter(emitter, step);
         }
-        const Particle& spawned = emitter.runtime.particles.back();
-        QueueSubEmitter(scene, emitter, emitter.settings.birthSubEmitter,
-                        emitter.settings.subEmitterBurstCount,
-                        particleWorldPosition(spawned), particleWorldVelocity(spawned));
-    };
+    }
+    emitter.runtime.injectedSpawns.clear();
+}
+
+/// @brief 保留中のバーストを発生させる。プリウォーム中なら、ランダムな年齢を付ける。
+void SpawnBurstParticles(ParticleEmitter& emitter, const CpuSimulationStep& step, int particleCapacity)
+{
+    const int burstCount = (std::max)(emitter.runtime.burstPending, 0);
+    for (int index = 0; index < burstCount
+         && static_cast<int>(emitter.runtime.particles.size()) < particleCapacity; ++index) {
+        const float warmAge = emitter.runtime.prewarmSpawnPending > 0
+            ? Random01(emitter) * (std::min)(
+                emitter.settings.duration > 0.0f ? emitter.settings.duration : emitter.settings.lifetime,
+                emitter.settings.lifetime)
+            : 0.0f;
+        SpawnParticle(emitter, step.transform, step.animator, warmAge);
+        if (emitter.runtime.prewarmSpawnPending > 0) {
+            --emitter.runtime.prewarmSpawnPending;
+        }
+        QueueBirthSubEmitter(emitter, step);
+    }
+    emitter.runtime.burstPending = 0;
+}
+
+/// @brief 発生率と時間から端数を貯め、1 を超えるたびに粒子を 1 つ発生させる。容量が満杯なら端数を捨てる。
+void SpawnByEmitRate(ParticleEmitter& emitter, const CpuSimulationStep& step, bool canEmit, int particleCapacity)
+{
+    if (static_cast<int>(emitter.runtime.particles.size()) >= particleCapacity) {
+        emitter.runtime.emitAccum = 0.0f;
+    } else if (canEmit) {
+        emitter.runtime.emitAccum += emitter.settings.emitRate * emitter.runtime.lodRateScale
+            * EmitRateCurveScale(emitter) * step.dt;
+    }
+    while (emitter.runtime.emitAccum >= 1.0f
+           && static_cast<int>(emitter.runtime.particles.size()) < particleCapacity) {
+        emitter.runtime.emitAccum -= 1.0f;
+        SpawnParticle(emitter, step.transform, step.animator);
+        QueueBirthSubEmitter(emitter, step);
+    }
+    if (static_cast<int>(emitter.runtime.particles.size()) >= particleCapacity) {
+        emitter.runtime.emitAccum = 0.0f;
+    }
+}
+
+/// @brief 注入 → バースト → 発生率の順にこのステップの粒子を発生させる。何も発生しないなら端数を捨てる。
+void EmitParticles(ParticleEmitter& emitter, const CpuSimulationStep& step)
+{
+    const int particleCapacity = (std::max)(emitter.settings.maxParticles, 0);
     const bool canEmit = emitter.runtime.emitThisFrame;
     if (canEmit || emitter.runtime.burstPending > 0 || !emitter.runtime.injectedSpawns.empty()) {
-        // 注入されたスポーンはレート/バーストより先に消費する。後回しにすると「斬った
-        // 位置の火花」が maxParticles 到達で黙って落ちる。イベントで 1 度だけ出る粒の
-        // 欠落は、常時湧く粒より目立つため。
-        // ループ中に injectedSpawns から消さない: SpawnParticle → queueBirth が自分自身を
-        // birthSubEmitter として積み返すことがあり、走査中の push_back で参照が無効化
-        // されるため、添字で回して最後にまとめて消す。
-        // 外から注入された粒子を、容量の範囲で発生させる。
-        for (std::size_t index = 0; index < emitter.runtime.injectedSpawns.size(); ++index) {
-            const ParticleInjectedSpawn injected = emitter.runtime.injectedSpawns[index];
-            for (int spawn = 0; spawn < injected.count
-                 && static_cast<int>(emitter.runtime.particles.size()) < particleCapacity; ++spawn) {
-                SpawnParticle(emitter, tf, animator, 0.0f, &injected);
-                queueBirth();
-            }
-        }
-        emitter.runtime.injectedSpawns.clear();
-
-        // 保留中のバーストを発生させる。プリウォーム中なら、ランダムな年齢を付ける。
-        const int burstCount = (std::max)(emitter.runtime.burstPending, 0);
-        for (int index = 0; index < burstCount
-             && static_cast<int>(emitter.runtime.particles.size()) < particleCapacity; ++index) {
-            const float warmAge = emitter.runtime.prewarmSpawnPending > 0
-                ? Random01(emitter) * (std::min)(
-                    emitter.settings.duration > 0.0f ? emitter.settings.duration : emitter.settings.lifetime,
-                    emitter.settings.lifetime)
-                : 0.0f;
-            SpawnParticle(emitter, tf, animator, warmAge);
-            if (emitter.runtime.prewarmSpawnPending > 0) {
-                --emitter.runtime.prewarmSpawnPending;
-            }
-            queueBirth();
-        }
-        emitter.runtime.burstPending = 0;
-
-        // 容量が空いていれば、発生率と時間から端数を貯める。
-        if (static_cast<int>(emitter.runtime.particles.size()) >= particleCapacity) {
-            emitter.runtime.emitAccum = 0.0f;
-        } else if (canEmit) {
-            emitter.runtime.emitAccum += emitter.settings.emitRate * emitter.runtime.lodRateScale
-                * EmitRateCurveScale(emitter) * dt;
-        }
-        // 貯まった端数が 1 を超えるたびに、粒子を 1 つ発生させる。
-        while (emitter.runtime.emitAccum >= 1.0f
-               && static_cast<int>(emitter.runtime.particles.size()) < particleCapacity) {
-            emitter.runtime.emitAccum -= 1.0f;
-            SpawnParticle(emitter, tf, animator);
-            queueBirth();
-        }
-        if (static_cast<int>(emitter.runtime.particles.size()) >= particleCapacity) {
-            emitter.runtime.emitAccum = 0.0f;
-        }
+        SpawnInjectedParticles(emitter, step, particleCapacity);
+        SpawnBurstParticles(emitter, step, particleCapacity);
+        SpawnByEmitRate(emitter, step, canEmit, particleCapacity);
     } else {
         emitter.runtime.emitAccum = 0.0f;
         emitter.runtime.burstPending = 0;
     }
+}
+
+/// @brief Physics 衝突で見るコライダーの絞り込みを作る。エミッター単位で 1 本作って粒子数ぶん回す。
+physics::ColliderFilter MakeCollisionFilter(std::uint32_t collisionLayerMask)
+{
+    return [collisionLayerMask](const physics::ColliderInstance& instance) {
+        // トリガーは «通過を検知する体積» で、跳ね返る面ではない。素通しにしないと
+        // 見えない判定ボリュームの表面で火花が止まる。
+        if (instance.isTrigger) {
+            return false;
+        }
+        if (instance.layer < 0 || instance.layer > 31) {
+            return true;
+        }
+        return (collisionLayerMask & (1u << static_cast<unsigned>(instance.layer))) != 0u;
+    };
+}
+
+/// @brief 重力と流れの場を速度へ加える。
+/// @note 流れはすべてワールドで効く。乱流・周回・放射・焼いた場・シーンの場が 1 本の
+/// 評価器を通るので、種類ごとに «どの空間で効くか» を覚える必要が無い。
+/// 順序は GPU (ParticleGpuSim.cs.hlsl) と同じ «重力 → 緩和»。
+void ApplyForcesToParticle(const ParticleEmitter& emitter, const CpuSimulationStep& step,
+                           const std::vector<ActiveFlowField>& emitterForces,
+                           Particle& particle, float coupling)
+{
+    const Transform& tf = step.transform;
+    const float dt = step.dt;
+    if (emitter.settings.simulationSpace == ParticleSimulationSpace::Local) {
+        const math::Vector3 worldPosition = TransformEmitterPoint(tf, particle.position);
+        math::Vector3 worldVelocity = TransformEmitterVector(tf, particle.velocity);
+        worldVelocity = worldVelocity + emitter.settings.gravity * dt;
+        ApplyFlowFields(emitterForces, emitter.settings.flowFieldChannels,
+                        worldPosition, worldVelocity, {dt, step.time, coupling});
+        particle.velocity = InverseTransformEmitterVector(tf, worldVelocity);
+    } else {
+        particle.velocity = particle.velocity + emitter.settings.gravity * dt;
+        ApplyFlowFields(emitterForces, emitter.settings.flowFieldChannels,
+                        particle.position, particle.velocity, {dt, step.time, coupling});
+    }
+}
+
+/// @brief 粒子を nextPosition へ動かし、衝突を解決する。Kill 応答ならtrueを返す。
+/// @note Local では粒子をワールドへ写して衝突を解決し、結果をシミュレーション空間へ戻す。
+bool MoveParticleWithCollision(ParticleEmitter& emitter, const CpuSimulationStep& step,
+                               const ParticleCollisionEnv& env, Particle& particle,
+                               const math::Vector3& nextPosition)
+{
+    const Transform& tf = step.transform;
+    if (emitter.settings.simulationSpace != ParticleSimulationSpace::Local
+        || emitter.settings.collisionMode == ParticleCollisionMode::None) {
+        return ResolveParticleCollision(emitter, particle, nextPosition, env);
+    }
+    Particle worldParticle = particle;
+    worldParticle.position = TransformEmitterPoint(tf, particle.position);
+    worldParticle.velocity = TransformEmitterVector(tf, particle.velocity);
+    const bool killed = ResolveParticleCollision(
+        emitter, worldParticle, TransformEmitterPoint(tf, nextPosition), env);
+    particle.position = InverseTransformEmitterPoint(tf, worldParticle.position);
+    particle.velocity = InverseTransformEmitterVector(tf, worldParticle.velocity);
+    return killed;
+}
+
+/// @brief 年齢に応じた回転・スプライト・色・大きさ・軌跡を更新する。
+void UpdateParticleAppearance(const ParticleEmitter& emitter, Particle& particle,
+                              float normalizedAge, float dt)
+{
+    // 回転カーブは角速度への時間倍率。勢いよく回り始めて減速する破片が作れる。
+    particle.rotation += particle.angularVelocity * dt
+        * (emitter.settings.useRotationCurve
+               ? emitter.settings.rotationCurve.Evaluate(normalizedAge) : 1.0f);
+    const SpriteFrameState sprite = ComputeSpriteFrameState(
+        emitter, normalizedAge, particle.age, particle.spriteSeed);
+    particle.uvRect = sprite.currentRect;
+    particle.nextUvRect = sprite.nextRect;
+    particle.spriteBlend = sprite.blend;
+    particle.color = EvaluateParticleColorLinear(emitter, particle, normalizedAge);
+    const float sizeT = emitter.settings.useSizeCurve
+        ? Clamp01(emitter.settings.sizeCurve.Evaluate(normalizedAge))
+        : std::pow(normalizedAge, emitter.settings.sizeCurvePower);
+    particle.size = particle.startSize + (particle.endSize - particle.startSize) * sizeT;
+    // 速さによる大きさ。火花が «速いほど大きく (= 長く) 見える» を作る。
+    if (emitter.settings.useSpeedSizeCurve) {
+        particle.size *= (std::max)(emitter.settings.speedSizeCurve.Evaluate(
+            NormalizedParticleSpeed(emitter, particle)), 0.0f);
+    }
+}
+
+/// @brief 粒子 1 個を 1 ステップ進める。寿命切れか衝突で Kill されたら false を返す。
+bool AdvanceParticle(ParticleEmitter& emitter, const CpuSimulationStep& step,
+                     const std::vector<ActiveFlowField>& emitterForces,
+                     const ParticleCollisionEnv& env, Particle& particle)
+{
+    const float dt = step.dt;
+    particle.age += dt;
+    if (particle.age >= particle.lifetime) {
+        ++emitter.runtime.deathCountThisFrame;
+        // 消えた «その場所» と最後の速度。これが無いと煙が発生源へ戻って湧く。
+        QueueSubEmitter(step.scene, emitter, emitter.settings.deathSubEmitter,
+                        emitter.settings.subEmitterBurstCount,
+                        ParticleWorldPosition(emitter, step.transform, particle),
+                        ParticleWorldVelocity(emitter, step.transform, particle));
+        return false;
+    }
+    const float normalizedAge = Clamp01(particle.age / (std::max)(particle.lifetime, 0.001f));
+    // Drag over Lifetime カーブは flowCoupling への時間倍率。
+    const float dragScale = emitter.settings.useDragCurve
+        ? (std::max)(emitter.settings.dragCurve.Evaluate(normalizedAge), 0.0f) : 1.0f;
+    ApplyForcesToParticle(emitter, step, emitterForces, particle, emitter.settings.flowCoupling * dragScale);
+    const float velocityScale = emitter.settings.useVelocityCurve
+        ? (std::max)(emitter.settings.velocityCurve.Evaluate(normalizedAge), 0.0f) : 1.0f;
+    const math::Vector3 nextPosition = particle.position + particle.velocity * (dt * velocityScale);
+    if (MoveParticleWithCollision(emitter, step, env, particle, nextPosition)) {
+        return false;
+    }
+    UpdateParticleAppearance(emitter, particle, normalizedAge, dt);
+    AppendParticleTrailPoint(emitter, particle, dt);
+    return true;
+}
+
+/// @note world が null なら物理衝突を解決しない。Scene の更新と検証ツールは同じ CPU 経路を使う。
+void SimulateCpuEmitter(ParticleEmitter& emitter, const CpuSimulationStep& step)
+{
+    // 同期段。Inspect / Scrub などシステムの外から直接入る経路でも、点群を先に揃える。
+    SyncMeshShapePoints(emitter);
+    emitter.runtime.lastCpuSimulationFrame = step.frameCount;
+    emitter.runtime.collisionCountThisFrame = 0;
+    emitter.runtime.deathCountThisFrame = 0;
+    EmitParticles(emitter, step);
 
     // このエミッターに効く力をワールド空間で 1 回だけ解決する
     // (粒子ごとに解決すると同じ計算を粒子数ぶん繰り返すことになる)。
     std::vector<ActiveFlowField> emitterForces;
-    ResolveEmitterForces(emitter, tf, flowFields, emitterForces);
+    ResolveEmitterForces(emitter, step.transform, step.flowFields, emitterForces);
 
-    // Physics 衝突で見るコライダーの絞り込み。エミッター単位で 1 本作って粒子数ぶん回す。
-    const std::uint32_t collisionLayerMask = emitter.settings.collisionLayerMask;
-    const physics::ColliderFilter collisionFilter =
-        [collisionLayerMask](const physics::ColliderInstance& instance) {
-            // トリガーは «通過を検知する体積» で、跳ね返る面ではない。素通しにしないと
-            // 見えない判定ボリュームの表面で火花が止まる。
-            if (instance.isTrigger) {
-                return false;
-            }
-            if (instance.layer < 0 || instance.layer > 31) {
-                return true;
-            }
-            return (collisionLayerMask & (1u << static_cast<unsigned>(instance.layer))) != 0u;
-        };
-
+    const physics::ColliderFilter collisionFilter = MakeCollisionFilter(emitter.settings.collisionLayerMask);
+    const ParticleCollisionEnv env{step.world, step.scene, step.sphereCasts, collisionFilter};
     auto& particles = emitter.runtime.particles;
     auto survivor = particles.begin();
     for (auto it = particles.begin(); it != particles.end(); ++it) {
-        it->age += dt;
-        if (it->age >= it->lifetime) {
-            ++emitter.runtime.deathCountThisFrame;
-            // 消えた «その場所» と最後の速度。これが無いと煙が発生源へ戻って湧く。
-            QueueSubEmitter(scene, emitter, emitter.settings.deathSubEmitter,
-                            emitter.settings.subEmitterBurstCount,
-                            particleWorldPosition(*it), particleWorldVelocity(*it));
+        if (!AdvanceParticle(emitter, step, emitterForces, env, *it)) {
             continue;
         }
-        const float normalizedAge = Clamp01(it->age / (std::max)(it->lifetime, 0.001f));
-        // Drag over Lifetime カーブは flowCoupling への時間倍率。
-        const float dragScale = emitter.settings.useDragCurve
-            ? (std::max)(emitter.settings.dragCurve.Evaluate(normalizedAge), 0.0f) : 1.0f;
-        const float coupling = emitter.settings.flowCoupling * dragScale;
-        // 流れはすべてワールドで効く。乱流・周回・放射・焼いた場・シーンの場が 1 本の
-        // 評価器を通るので、種類ごとに «どの空間で効くか» を覚える必要が無い。
-        // 順序は GPU (ParticleGpuSim.cs.hlsl) と同じ «重力 → 緩和»。
-        if (emitter.settings.simulationSpace == ParticleSimulationSpace::Local) {
-            const math::Vector3 worldPosition = TransformEmitterPoint(tf, it->position);
-            math::Vector3 worldVelocity = TransformEmitterVector(tf, it->velocity);
-            worldVelocity = worldVelocity + emitter.settings.gravity * dt;
-            ApplyFlowFields(emitterForces, emitter.settings.flowFieldChannels,
-                            worldPosition, worldVelocity, dt, time, coupling);
-            it->velocity = InverseTransformEmitterVector(tf, worldVelocity);
-        } else {
-            it->velocity = it->velocity + emitter.settings.gravity * dt;
-            ApplyFlowFields(emitterForces, emitter.settings.flowFieldChannels,
-                            it->position, it->velocity, dt, time, coupling);
-        }
-        const float velocityScale = emitter.settings.useVelocityCurve
-            ? (std::max)(emitter.settings.velocityCurve.Evaluate(normalizedAge), 0.0f) : 1.0f;
-        const math::Vector3 nextPosition = it->position + it->velocity * (dt * velocityScale);
-        bool killedByCollision = false;
-        if (emitter.settings.simulationSpace == ParticleSimulationSpace::Local
-            && emitter.settings.collisionMode != ParticleCollisionMode::None) {
-            Particle worldParticle = *it;
-            worldParticle.position = TransformEmitterPoint(tf, it->position);
-            worldParticle.velocity = TransformEmitterVector(tf, it->velocity);
-            killedByCollision = ResolveParticleCollision(
-                emitter, worldParticle, TransformEmitterPoint(tf, nextPosition), world, scene,
-                sphereCasts, collisionFilter);
-            it->position = InverseTransformEmitterPoint(tf, worldParticle.position);
-            it->velocity = InverseTransformEmitterVector(tf, worldParticle.velocity);
-        } else {
-            killedByCollision = ResolveParticleCollision(emitter, *it, nextPosition, world, scene,
-                                                         sphereCasts, collisionFilter);
-        }
-        if (killedByCollision) {
-            continue;
-        }
-        // 回転カーブは角速度への時間倍率。勢いよく回り始めて減速する破片が作れる。
-        it->rotation += it->angularVelocity * dt
-            * (emitter.settings.useRotationCurve
-                   ? emitter.settings.rotationCurve.Evaluate(normalizedAge) : 1.0f);
-        const SpriteFrameState sprite = ComputeSpriteFrameState(
-            emitter, normalizedAge, it->age, it->spriteSeed);
-        it->uvRect = sprite.currentRect;
-        it->nextUvRect = sprite.nextRect;
-        it->spriteBlend = sprite.blend;
-        it->color = EvaluateParticleColorLinear(emitter, *it, normalizedAge);
-        const float sizeT = emitter.settings.useSizeCurve
-            ? Clamp01(emitter.settings.sizeCurve.Evaluate(normalizedAge))
-            : std::pow(normalizedAge, emitter.settings.sizeCurvePower);
-        it->size = it->startSize + (it->endSize - it->startSize) * sizeT;
-        // 速さによる大きさ。火花が «速いほど大きく (= 長く) 見える» を作る。
-        if (emitter.settings.useSpeedSizeCurve) {
-            it->size *= (std::max)(emitter.settings.speedSizeCurve.Evaluate(
-                NormalizedParticleSpeed(emitter, *it)), 0.0f);
-        }
-        AppendParticleTrailPoint(emitter, *it, dt);
         if (survivor != it) {
             *survivor = std::move(*it);
         }
         ++survivor;
     }
     particles.erase(survivor, particles.end());
-    UpdateParticleBounds(emitter, tf);
+    UpdateParticleBounds(emitter, step.transform);
 }
 }
 using namespace particle_simulation_detail;
@@ -1203,16 +1348,45 @@ void UpdateParticleCpuSimulation(Scene& scene, physics::World& world, float delt
         const auto* animator = FindParticleAnimator(*gameObject);
         // VFX Editor のプレビュー速度 (一時停止 / スロー / 倍速) をエミッター単位で dt へ注入する。
         const float scaledDt = deltaTime * emitter->GetEditorTimeScale(frameCount);
-        SimulateCpuEmitter(*emitter, gameObject->transform, animator, scaledDt, time, frameCount,
-                           flowFields, world, scene, sphereCasts);
+        SimulateCpuEmitter(*emitter, CpuSimulationStep{gameObject->transform, animator, scaledDt, time,
+                           frameCount, flowFields, world, scene, sphereCasts});
     }
 }
 
-bool InspectParticleEmitterLoop(Scene& scene, physics::World& world,
-                                GameObject& gameObject, ParticleEmitter& emitter,
+/// @brief Atlas 各コマの可視画素率 frameCoverage を見て、粒子が 1 つでも見えているかを返す。
+/// @param[in] frameCoverage 空なら粒子の有無 (大きさ・α) だけを検査する。
+bool HasVisibleParticle(const ParticleEmitter& emitter, std::span<const float> frameCoverage,
+                        int columns, int rows)
+{
+    for (const Particle& particle : emitter.runtime.particles) {
+        if (particle.size <= 0.0f || particle.color.w <= 0.01f) {
+            continue;
+        }
+        if (frameCoverage.empty()) {
+            return true;
+        }
+        const auto coverageOf = [&](const math::Vector4& uvRect) {
+            const int column = std::clamp(static_cast<int>(std::lround(uvRect.x * columns)), 0, columns - 1);
+            const int row = std::clamp(static_cast<int>(std::lround(uvRect.y * rows)), 0, rows - 1);
+            const std::size_t index = static_cast<std::size_t>(row * columns + column);
+            return index < frameCoverage.size() ? frameCoverage[index] : 0.0f;
+        };
+        const float coverage = coverageOf(particle.uvRect) * (1.0f - particle.spriteBlend)
+            + coverageOf(particle.nextUvRect) * particle.spriteBlend;
+        if (coverage * particle.color.w > 0.001f) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool InspectParticleEmitterLoop(const ParticleEmitterTarget& target,
                                 int fps, int cycles, std::span<const float> frameCoverage,
                                 ParticleLoopInspection& out)
 {
+    Scene& scene = target.scene;
+    GameObject& gameObject = target.gameObject;
+    ParticleEmitter& emitter = target.emitter;
     out = {};
     if (fps <= 0 || cycles <= 0 || emitter.settings.duration <= 0.0f || !emitter.settings.loop
         || emitter.settings.simulationMode != ParticleSimulationMode::Cpu) {
@@ -1234,32 +1408,10 @@ bool InspectParticleEmitterLoop(Scene& scene, physics::World& world,
         const float time = static_cast<float>(frame + 1) * dt;
         (void)AdvanceParticleEmitterPlaybackAtFrame(emitter, gameObject.transform, dt,
                                                      static_cast<std::uint64_t>(frame));
-        SimulateCpuEmitter(emitter, gameObject.transform, animator, dt, time, static_cast<std::uint64_t>(frame),
-                           flowFields, world, scene, sphereCasts);
-        bool visible = false;
-        for (const Particle& particle : emitter.runtime.particles) {
-            if (particle.size <= 0.0f || particle.color.w <= 0.01f) {
-                continue;
-            }
-            if (frameCoverage.empty()) {
-                visible = true;
-                break;
-            }
-            const auto coverageOf = [&](const math::Vector4& uvRect) {
-                const int column = std::clamp(static_cast<int>(std::lround(uvRect.x * columns)), 0, columns - 1);
-                const int row = std::clamp(static_cast<int>(std::lround(uvRect.y * rows)), 0, rows - 1);
-                const std::size_t index = static_cast<std::size_t>(row * columns + column);
-                return index < frameCoverage.size() ? frameCoverage[index] : 0.0f;
-            };
-            const float coverage = coverageOf(particle.uvRect) * (1.0f - particle.spriteBlend)
-                + coverageOf(particle.nextUvRect) * particle.spriteBlend;
-            if (coverage * particle.color.w > 0.001f) {
-                visible = true;
-                break;
-            }
-        }
+        SimulateCpuEmitter(emitter, CpuSimulationStep{gameObject.transform, animator, dt, time,
+                           static_cast<std::uint64_t>(frame), flowFields, target.world, scene, sphereCasts});
         ++out.sampledFrames;
-        if (visible) {
+        if (HasVisibleParticle(emitter, frameCoverage, columns, rows)) {
             continue;
         }
         ++out.emptyFrames;
@@ -1274,10 +1426,12 @@ bool InspectParticleEmitterLoop(Scene& scene, physics::World& world,
     return true;
 }
 
-void ScrubParticleEmitterForEditor(Scene& scene, physics::World& world,
-                                   GameObject& gameObject, ParticleEmitter& emitter,
+void ScrubParticleEmitterForEditor(const ParticleEmitterTarget& subject,
                                    float targetTime, float time, uint64_t frameCount)
 {
+    Scene& scene = subject.scene;
+    GameObject& gameObject = subject.gameObject;
+    ParticleEmitter& emitter = subject.emitter;
     // 巻き戻し。randomState が randomSeed に戻るため、同じ targetTime へのスクラブは常に同じ結果になる。
     emitter.ResetPlayback();
 
@@ -1308,8 +1462,8 @@ void ScrubParticleEmitterForEditor(Scene& scene, physics::World& world,
     std::optional<physics::SphereCastBatch> sphereCasts;
     const auto simulateStep = [&](float step) {
         (void)StepParticleEmitterPlayback(emitter, gameObject.transform, step);
-        SimulateCpuEmitter(emitter, gameObject.transform, animator, step, time, frameCount,
-                           flowFields, world, scene, sphereCasts);
+        SimulateCpuEmitter(emitter, CpuSimulationStep{gameObject.transform, animator, step, time,
+                           frameCount, flowFields, subject.world, scene, sphereCasts});
     };
     for (int index = 0; index < wholeSteps; ++index) {
         simulateStep(FIXED_STEP);

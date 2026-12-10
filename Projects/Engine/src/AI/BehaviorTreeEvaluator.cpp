@@ -442,18 +442,139 @@ BTStatus TickOrderedChildren(const BehaviorTreeRuntime& tree, std::uint16_t node
     return exhaustedStatus;
 }
 
+/// @brief Parallel。全ての子を毎 tick 進め、成功方針に従って決着したら子の状態を畳む。
+BTStatus TickParallel(const BehaviorTreeRuntime& tree, std::uint16_t node,
+                      BTInstanceState& state, Blackboard& blackboard, BTTickContext& ctx)
+{
+    const BTNode& btNode = tree.nodes[node];
+    const BTNodeParams& params = tree.params[btNode.paramIndex];
+    const std::uint16_t first = btNode.firstChild;
+    const std::uint16_t count = btNode.childCount;
+    int succeeded = 0;
+    int failed    = 0;
+
+    std::uint16_t child = first;
+    for (std::uint16_t i = 0; i < count; ++i, child = tree.subtreeEnd[child]) {
+        if (child >= tree.nodes.size()) {
+            return BTStatus::Failure;
+        }
+
+        // 既に決着した子は再実行しない (結果は子の flags に保存してある)。
+        if (state.flags[child] & BTNodeFlag::Done) {
+            if (state.flags[child] & BTNodeFlag::DoneSuccess) {
+                ++succeeded;
+            }
+            else {
+                ++failed;
+            }
+            continue;
+        }
+
+        const BTStatus status = TickNode(tree, child, state, blackboard, ctx);
+        if (status == BTStatus::Running) {
+            continue;
+        }
+
+        state.flags[child] |= BTNodeFlag::Done;
+        if (status == BTStatus::Success) {
+            state.flags[child] |= BTNodeFlag::DoneSuccess;
+            ++succeeded;
+        } else {
+            ++failed;
+        }
+    }
+
+    const bool requireAll = params.successPolicy == BTParallelPolicy::RequireAll;
+    const bool finished = requireAll
+        ? (failed > 0 || succeeded == count)
+        : (succeeded > 0 || failed == count);
+
+    if (!finished) {
+        SetRunningFlag(state, node);
+        return BTStatus::Running;
+    }
+
+    const bool success = requireAll ? (failed == 0) : (succeeded > 0);
+
+    // 決着したので子の状態を全部畳む (次回は最初から)。
+    AbortRange(tree, state, first, tree.subtreeEnd[node], ctx);
+    ClearRunningFlag(state, node);
+    state.cursor[node] = 0;
+    return success ? BTStatus::Success : BTStatus::Failure;
+}
+
+/// @brief RandomSelector が子を重み付き抽選で選ぶ。weights が空なら均等で、合計 0 なら選べない (count を返す)。
+/// @param[in,out] rngState 抽選に使う乱数状態。
+/// @return 選んだ子の位置。重みの合計が 0 以下なら count。
+std::uint16_t ChooseRandomChild(const BTNodeParams& params, std::uint16_t count, std::uint32_t& rngState)
+{
+    const auto weightAt = [&](std::uint16_t i) {
+        return i < params.childWeights.size() ? std::max(params.childWeights[i], 0.0f) : 1.0f;
+    };
+    float total = 0.0f;
+    for (std::uint16_t i = 0; i < count; ++i) {
+        total += weightAt(i);
+    }
+    if (total <= 0.0f) {
+        return count;
+    }
+
+    float roll = RandomUnit(rngState) * total;
+    std::uint16_t chosen = 0;
+    for (std::uint16_t i = 0; i < count; ++i) {
+        const float w = weightAt(i);
+        // 重み 0 の子は roll がどうであれ選ばれない。
+        if (w <= 0.0f) {
+            continue;
+        }
+        roll -= w;
+        if (roll <= 0.0f) {
+            chosen = i;
+            break;
+        }
+        chosen = i;
+    }
+    return chosen;
+}
+
+/// @brief RandomSelector。実行中でなければ子を抽選し、選んだ子を決着まで継続する。
+BTStatus TickRandomSelector(const BehaviorTreeRuntime& tree, std::uint16_t node,
+                            BTInstanceState& state, Blackboard& blackboard, BTTickContext& ctx)
+{
+    const BTNode& btNode = tree.nodes[node];
+    const BTNodeParams& params = tree.params[btNode.paramIndex];
+    const std::uint16_t count = btNode.childCount;
+
+    // 実行中なら前回選んだ子を継続する。
+    std::uint16_t chosen = state.cursor[node];
+    if (!(state.flags[node] & BTNodeFlag::Running)) {
+        // 重み付き抽選。weights が空 / 合計 0 なら均等。
+        chosen = ChooseRandomChild(params, count, state.rngState);
+        if (chosen >= count) {
+            return BTStatus::Failure;
+        }
+        state.cursor[node] = chosen;
+    }
+
+    const BTStatus status = TickNode(tree, ChildAt(tree, node, chosen),
+                                     state, blackboard, ctx);
+    if (status == BTStatus::Running) {
+        SetRunningFlag(state, node);
+        return BTStatus::Running;
+    }
+    ClearRunningFlag(state, node);
+    state.cursor[node] = 0;
+    return status;
+}
+
 BTStatus TickComposite(const BehaviorTreeRuntime& tree, std::uint16_t node,
                        BTInstanceState& state, Blackboard& blackboard, BTTickContext& ctx)
 {
     const BTNode& btNode = tree.nodes[node];
-    const BTNodeParams& params = tree.params[btNode.paramIndex];
-
-    const std::uint16_t first = btNode.firstChild;
-    const std::uint16_t count = btNode.childCount;
 
     // 子が無い Composite は「やることが無い」= 失敗。Success にすると空の Selector を
-    //       通過して先へ進み、未完成の枝が黙って成功扱いになりバグが隠れる。
-    if (count == 0) {
+    // 通過して先へ進み、未完成の枝が黙って成功扱いになりバグが隠れる。
+    if (btNode.childCount == 0) {
         return BTStatus::Failure;
     }
 
@@ -466,230 +587,253 @@ BTStatus TickComposite(const BehaviorTreeRuntime& tree, std::uint16_t node,
         // 子が Success になった時点で成功し、最後まで Success が無ければ失敗する。
         return TickOrderedChildren(tree, node, state, blackboard, ctx, BTStatus::Success);
 
-    case BTNodeType::Parallel: {
-        int succeeded = 0;
-        int failed    = 0;
+    case BTNodeType::Parallel:
+        return TickParallel(tree, node, state, blackboard, ctx);
 
-        std::uint16_t child = first;
-        for (std::uint16_t i = 0; i < count; ++i, child = tree.subtreeEnd[child]) {
-            if (child >= tree.nodes.size()) {
-                return BTStatus::Failure;
-            }
-
-            // 既に決着した子は再実行しない (結果は子の flags に保存してある)。
-            if (state.flags[child] & BTNodeFlag::Done) {
-                if (state.flags[child] & BTNodeFlag::DoneSuccess) {
-                    ++succeeded;
-                }
-                else {
-                    ++failed;
-                }
-                continue;
-            }
-
-            const BTStatus status = TickNode(tree, child, state, blackboard, ctx);
-            if (status == BTStatus::Running) {
-                continue;
-            }
-
-            state.flags[child] |= BTNodeFlag::Done;
-            if (status == BTStatus::Success) {
-                state.flags[child] |= BTNodeFlag::DoneSuccess;
-                ++succeeded;
-            } else {
-                ++failed;
-            }
-        }
-
-        const bool requireAll = params.successPolicy == BTParallelPolicy::RequireAll;
-        const bool finished = requireAll
-            ? (failed > 0 || succeeded == count)
-            : (succeeded > 0 || failed == count);
-
-        if (!finished) {
-            SetRunningFlag(state, node);
-            return BTStatus::Running;
-        }
-
-        const bool success = requireAll ? (failed == 0) : (succeeded > 0);
-
-        // 決着したので子の状態を全部畳む (次回は最初から)。
-        AbortRange(tree, state, first, tree.subtreeEnd[node], ctx);
-        ClearRunningFlag(state, node);
-        state.cursor[node] = 0;
-        return success ? BTStatus::Success : BTStatus::Failure;
-    }
-
-    case BTNodeType::RandomSelector: {
-        // 実行中なら前回選んだ子を継続する。
-        std::uint16_t chosen = state.cursor[node];
-        if (!(state.flags[node] & BTNodeFlag::Running)) {
-            // 重み付き抽選。weights が空 / 合計 0 なら均等。
-            const auto weightAt = [&](std::uint16_t i) {
-                return i < params.childWeights.size() ? std::max(params.childWeights[i], 0.0f) : 1.0f;
-            };
-            float total = 0.0f;
-            for (std::uint16_t i = 0; i < count; ++i) {
-                total += weightAt(i);
-            }
-            if (total <= 0.0f) {
-                return BTStatus::Failure;
-            }
-
-            float roll = RandomUnit(state.rngState) * total;
-            chosen = 0;
-            for (std::uint16_t i = 0; i < count; ++i) {
-                const float w = weightAt(i);
-                // 重み 0 の子は roll がどうであれ選ばれない。
-                if (w <= 0.0f) {
-                    continue;
-                }
-                roll -= w;
-                if (roll <= 0.0f) {
-                    chosen = i;
-                    break;
-                }
-                chosen = i;
-            }
-            state.cursor[node] = chosen;
-        }
-
-        const BTStatus status = TickNode(tree, ChildAt(tree, node, chosen),
-                                         state, blackboard, ctx);
-        if (status == BTStatus::Running) {
-            SetRunningFlag(state, node);
-            return BTStatus::Running;
-        }
-        ClearRunningFlag(state, node);
-        state.cursor[node] = 0;
-        return status;
-    }
+    case BTNodeType::RandomSelector:
+        return TickRandomSelector(tree, node, state, blackboard, ctx);
 
     default:
         return BTStatus::Failure;
     }
 }
 
-BTStatus TickDecorator(const BehaviorTreeRuntime& tree, std::uint16_t node,
+/// @brief Inverter。子の Success と Failure を入れ替える。
+BTStatus TickInverter(const BehaviorTreeRuntime& tree, std::uint16_t node,
+                      BTInstanceState& state, Blackboard& blackboard, BTTickContext& ctx)
+{
+    const BTNode& btNode = tree.nodes[node];
+    if (btNode.childCount == 0) {
+        return BTStatus::Failure;
+    }
+    const BTStatus status = TickNode(tree, btNode.firstChild, state, blackboard, ctx);
+    if (status == BTStatus::Running) {
+        return BTStatus::Running;
+    }
+    return status == BTStatus::Success ? BTStatus::Failure : BTStatus::Success;
+}
+
+/// @brief Succeeder。子の結果が Running 以外なら常に Success にする。
+BTStatus TickSucceeder(const BehaviorTreeRuntime& tree, std::uint16_t node,
+                       BTInstanceState& state, Blackboard& blackboard, BTTickContext& ctx)
+{
+    const BTNode& btNode = tree.nodes[node];
+    if (btNode.childCount == 0) {
+        return BTStatus::Success;
+    }
+    const BTStatus status = TickNode(tree, btNode.firstChild, state, blackboard, ctx);
+    return status == BTStatus::Running ? BTStatus::Running : BTStatus::Success;
+}
+
+/// @brief Repeat。子が決着するたびに子の状態を畳んで繰り返し、回数か失敗で成功する。
+BTStatus TickRepeat(const BehaviorTreeRuntime& tree, std::uint16_t node,
+                    BTInstanceState& state, Blackboard& blackboard, BTTickContext& ctx)
+{
+    const BTNode& btNode = tree.nodes[node];
+    const BTNodeParams& params = tree.params[btNode.paramIndex];
+    if (btNode.childCount == 0) {
+        return BTStatus::Failure;
+    }
+    const auto child = static_cast<std::uint16_t>(btNode.firstChild);
+    const BTStatus status = TickNode(tree, child, state, blackboard, ctx);
+    if (status == BTStatus::Running) {
+        SetRunningFlag(state, node);
+        return BTStatus::Running;
+    }
+    if (params.repeatUntilFailure && status == BTStatus::Failure) {
+        state.cursor[node] = 0;
+        ClearRunningFlag(state, node);
+        return BTStatus::Success;
+    }
+
+    state.ClearRange(child, tree.subtreeEnd[node]);
+    ++state.cursor[node];
+    // repeatCount = 0 は無限ループ。永久に Running を返し続ける。
+    if (params.repeatCount > 0 && state.cursor[node] >= params.repeatCount) {
+        state.cursor[node] = 0;
+        ClearRunningFlag(state, node);
+        return BTStatus::Success;
+    }
+    SetRunningFlag(state, node);
+    return BTStatus::Running;
+}
+
+/// @brief Cooldown。クールダウン中は子へ入らず Failure、子が決着した時点で次のクールダウンを始める。
+BTStatus TickCooldown(const BehaviorTreeRuntime& tree, std::uint16_t node,
+                      BTInstanceState& state, Blackboard& blackboard, BTTickContext& ctx)
+{
+    const BTNode& btNode = tree.nodes[node];
+    const BTNodeParams& params = tree.params[btNode.paramIndex];
+    if (btNode.childCount == 0) {
+        return BTStatus::Failure;
+    }
+    if (state.cooldowns[node] > 0.0f) {
+        state.cooldowns[node] -= ctx.dt;
+        return BTStatus::Failure;
+    }
+    const BTStatus status = TickNode(tree, btNode.firstChild, state, blackboard, ctx);
+    if (status == BTStatus::Running) {
+        SetRunningFlag(state, node);
+        return BTStatus::Running;
+    }
+    // 子が決着した時点でクールダウンを開始する。
+    state.cooldowns[node] = ResolveDuration(params, state.rngState);
+    ClearRunningFlag(state, node);
+    return status;
+}
+
+/// @brief BlackboardCondition。条件が真のときだけ子へ入る。
+BTStatus TickBlackboardCondition(const BehaviorTreeRuntime& tree, std::uint16_t node,
+                                 BTInstanceState& state, Blackboard& blackboard, BTTickContext& ctx)
+{
+    const BTNode& btNode = tree.nodes[node];
+    const BTNodeParams& params = tree.params[btNode.paramIndex];
+    if (!EvaluateBlackboardCompare(params, blackboard)) {
+        // 条件が偽なら子には入らない。実行中だった場合は畳む。
+        AbortRange(tree, state, node, tree.subtreeEnd[node], ctx);
+        return BTStatus::Failure;
+    }
+    if (btNode.childCount == 0) {
+        return BTStatus::Success;
+    }
+
+    const BTStatus status = TickNode(tree, btNode.firstChild, state, blackboard, ctx);
+    if (status == BTStatus::Running) {
+        SetRunningFlag(state, node);
+    }
+    else {
+        ClearRunningFlag(state, node);
+    }
+    return status;
+}
+
+/// @brief TimeLimit。子の実行時間が上限を超えたら子の状態を畳んで Failure にする。
+BTStatus TickTimeLimit(const BehaviorTreeRuntime& tree, std::uint16_t node,
                        BTInstanceState& state, Blackboard& blackboard, BTTickContext& ctx)
 {
     const BTNode& btNode = tree.nodes[node];
     const BTNodeParams& params = tree.params[btNode.paramIndex];
-    const bool hasChild = btNode.childCount > 0;
-    const auto child = static_cast<std::uint16_t>(btNode.firstChild);
-
-    switch (btNode.type) {
-    case BTNodeType::Inverter: {
-        if (!hasChild) {
-            return BTStatus::Failure;
-        }
-        const BTStatus status = TickNode(tree, child, state, blackboard, ctx);
-        if (status == BTStatus::Running) {
-            return BTStatus::Running;
-        }
-        return status == BTStatus::Success ? BTStatus::Failure : BTStatus::Success;
+    if (btNode.childCount == 0) {
+        return BTStatus::Failure;
     }
 
-    case BTNodeType::Succeeder: {
-        if (!hasChild) {
-            return BTStatus::Success;
-        }
-        const BTStatus status = TickNode(tree, child, state, blackboard, ctx);
-        return status == BTStatus::Running ? BTStatus::Running : BTStatus::Success;
+    state.timers[node] += ctx.dt;
+    const float limit = std::max(params.duration, 0.0f);
+    if (limit > 0.0f && state.timers[node] > limit) {
+        // 時間切れ。子のサブツリーを畳んで Failure。
+        AbortRange(tree, state, node, tree.subtreeEnd[node], ctx);
+        return BTStatus::Failure;
     }
 
-    case BTNodeType::Repeat: {
-        if (!hasChild) {
-            return BTStatus::Failure;
-        }
-        const BTStatus status = TickNode(tree, child, state, blackboard, ctx);
-        if (status == BTStatus::Running) {
-            SetRunningFlag(state, node);
-            return BTStatus::Running;
-        }
-        if (params.repeatUntilFailure && status == BTStatus::Failure) {
-            state.cursor[node] = 0;
-            ClearRunningFlag(state, node);
-            return BTStatus::Success;
-        }
-
-        state.ClearRange(child, tree.subtreeEnd[node]);
-        ++state.cursor[node];
-        // repeatCount = 0 は無限ループ。永久に Running を返し続ける。
-        if (params.repeatCount > 0 && state.cursor[node] >= params.repeatCount) {
-            state.cursor[node] = 0;
-            ClearRunningFlag(state, node);
-            return BTStatus::Success;
-        }
+    const BTStatus status = TickNode(tree, btNode.firstChild, state, blackboard, ctx);
+    if (status == BTStatus::Running) {
         SetRunningFlag(state, node);
         return BTStatus::Running;
     }
+    state.timers[node] = 0.0f;
+    ClearRunningFlag(state, node);
+    return status;
+}
 
-    case BTNodeType::Cooldown: {
-        if (!hasChild) {
-            return BTStatus::Failure;
-        }
-        if (state.cooldowns[node] > 0.0f) {
-            state.cooldowns[node] -= ctx.dt;
-            return BTStatus::Failure;
-        }
-        const BTStatus status = TickNode(tree, child, state, blackboard, ctx);
-        if (status == BTStatus::Running) {
-            SetRunningFlag(state, node);
-            return BTStatus::Running;
-        }
-        // 子が決着した時点でクールダウンを開始する。
-        state.cooldowns[node] = ResolveDuration(params, state.rngState);
-        ClearRunningFlag(state, node);
-        return status;
-    }
-
-    case BTNodeType::BlackboardCondition: {
-        if (!EvaluateBlackboardCompare(params, blackboard)) {
-            // 条件が偽なら子には入らない。実行中だった場合は畳む。
-            AbortRange(tree, state, node, tree.subtreeEnd[node], ctx);
-            return BTStatus::Failure;
-        }
-        if (!hasChild) {
-            return BTStatus::Success;
-        }
-
-        const BTStatus status = TickNode(tree, child, state, blackboard, ctx);
-        if (status == BTStatus::Running) {
-            SetRunningFlag(state, node);
-        }
-        else {
-            ClearRunningFlag(state, node);
-        }
-        return status;
-    }
-
-    case BTNodeType::TimeLimit: {
-        if (!hasChild) {
-            return BTStatus::Failure;
-        }
-
-        state.timers[node] += ctx.dt;
-        const float limit = std::max(params.duration, 0.0f);
-        if (limit > 0.0f && state.timers[node] > limit) {
-            // 時間切れ。子のサブツリーを畳んで Failure。
-            AbortRange(tree, state, node, tree.subtreeEnd[node], ctx);
-            return BTStatus::Failure;
-        }
-
-        const BTStatus status = TickNode(tree, child, state, blackboard, ctx);
-        if (status == BTStatus::Running) {
-            SetRunningFlag(state, node);
-            return BTStatus::Running;
-        }
-        state.timers[node] = 0.0f;
-        ClearRunningFlag(state, node);
-        return status;
-    }
-
+BTStatus TickDecorator(const BehaviorTreeRuntime& tree, std::uint16_t node,
+                       BTInstanceState& state, Blackboard& blackboard, BTTickContext& ctx)
+{
+    switch (tree.nodes[node].type) {
+    case BTNodeType::Inverter:
+        return TickInverter(tree, node, state, blackboard, ctx);
+    case BTNodeType::Succeeder:
+        return TickSucceeder(tree, node, state, blackboard, ctx);
+    case BTNodeType::Repeat:
+        return TickRepeat(tree, node, state, blackboard, ctx);
+    case BTNodeType::Cooldown:
+        return TickCooldown(tree, node, state, blackboard, ctx);
+    case BTNodeType::BlackboardCondition:
+        return TickBlackboardCondition(tree, node, state, blackboard, ctx);
+    case BTNodeType::TimeLimit:
+        return TickTimeLimit(tree, node, state, blackboard, ctx);
     default:
         return BTStatus::Failure;
     }
+}
+
+/// @brief Wait。初回入場時に実効時間を決め、残り時間が尽きたら Success にする。
+BTStatus TickWait(const BTNodeParams& params, std::uint16_t node, BTInstanceState& state, const BTTickContext& ctx)
+{
+    // 初回入場時に実効時間を決めて timers へ「残り時間」として積む。
+    if (!(state.flags[node] & BTNodeFlag::Entered)) {
+        state.flags[node] |= BTNodeFlag::Entered;
+        state.timers[node] = ResolveDuration(params, state.rngState);
+    }
+    state.timers[node] -= ctx.dt;
+    if (state.timers[node] > 0.0f) {
+        state.runningLeaf = node;
+        return BTStatus::Running;
+    }
+    state.flags[node] &= static_cast<std::uint8_t>(~BTNodeFlag::Entered);
+    state.timers[node] = 0.0f;
+    return BTStatus::Success;
+}
+
+/// @brief SetBlackboard。定数を型に応じたセッターで書き込む。Entity は定数で表現できないので Failure。
+BTStatus TickSetBlackboard(const BTNodeParams& params, Blackboard& blackboard)
+{
+    if (params.key == kInvalidBlackboardKey) {
+        return BTStatus::Failure;
+    }
+    bool ok = false;
+    switch (params.valueType) {
+    case BlackboardType::Bool:
+        ok = blackboard.SetBool(params.key, params.valueBool);
+        break;
+    case BlackboardType::Int:
+        ok = blackboard.SetInt(params.key, params.valueInt);
+        break;
+    case BlackboardType::Float:
+        ok = blackboard.SetFloat(params.key, params.valueFloat);
+        break;
+    case BlackboardType::Vector3:
+        ok = blackboard.SetVector3(params.key, params.valueVector3);
+        break;
+    case BlackboardType::String:
+        ok = blackboard.SetString(params.key, params.valueString);
+        break;
+    // 定数の Entity は表現できない
+    case BlackboardType::Entity:
+        ok = false;
+        break;
+    default:
+        ok = false;
+        break;
+    }
+    return ok ? BTStatus::Success : BTStatus::Failure;
+}
+
+/// @brief 知覚に依存する条件ノードか。
+bool IsPerceptionCondition(BTNodeType type)
+{
+    switch (type) {
+    case BTNodeType::HasTarget:
+    case BTNodeType::IsTargetInRange:
+    case BTNodeType::IsHealthBelow:
+    case BTNodeType::HasLineOfSight:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/// @brief Scene に触るアクション。段階 1 では actions が null なので Failure。段階 3 で実装が差される。
+BTStatus TickAction(const BehaviorTreeRuntime& tree, std::uint16_t node,
+                    BTInstanceState& state, Blackboard& blackboard, BTTickContext& ctx)
+{
+    if (!ctx.actions) {
+        return BTStatus::Failure;
+    }
+    const BTStatus status = ctx.actions->Execute(tree, node, state, blackboard, ctx);
+    if (status == BTStatus::Running) {
+        state.runningLeaf = node;
+    }
+    return status;
 }
 
 BTStatus TickLeaf(const BehaviorTreeRuntime& tree, std::uint16_t node,
@@ -706,88 +850,25 @@ BTStatus TickLeaf(const BehaviorTreeRuntime& tree, std::uint16_t node,
     case BTNodeType::AlwaysRunning:
         state.runningLeaf = node;
         return BTStatus::Running;
-
-    case BTNodeType::Wait: {
-        // 初回入場時に実効時間を決めて timers へ「残り時間」として積む。
-        if (!(state.flags[node] & BTNodeFlag::Entered)) {
-            state.flags[node] |= BTNodeFlag::Entered;
-            state.timers[node] = ResolveDuration(params, state.rngState);
-        }
-        state.timers[node] -= ctx.dt;
-        if (state.timers[node] > 0.0f) {
-            state.runningLeaf = node;
-            return BTStatus::Running;
-        }
-        state.flags[node] &= static_cast<std::uint8_t>(~BTNodeFlag::Entered);
-        state.timers[node] = 0.0f;
-        return BTStatus::Success;
-    }
-
-    case BTNodeType::SetBlackboard: {
-        if (params.key == kInvalidBlackboardKey) {
-            return BTStatus::Failure;
-        }
-        bool ok = false;
-        switch (params.valueType) {
-        case BlackboardType::Bool:
-            ok = blackboard.SetBool(params.key, params.valueBool);
-            break;
-        case BlackboardType::Int:
-            ok = blackboard.SetInt(params.key, params.valueInt);
-            break;
-        case BlackboardType::Float:
-            ok = blackboard.SetFloat(params.key, params.valueFloat);
-            break;
-        case BlackboardType::Vector3:
-            ok = blackboard.SetVector3(params.key, params.valueVector3);
-            break;
-        case BlackboardType::String:
-            ok = blackboard.SetString(params.key, params.valueString);
-            break;
-        // 定数の Entity は表現できない
-        case BlackboardType::Entity:
-            ok = false;
-            break;
-        default:
-            ok = false;
-            break;
-        }
-        return ok ? BTStatus::Success : BTStatus::Failure;
-    }
-
+    case BTNodeType::Wait:
+        return TickWait(params, node, state, ctx);
+    case BTNodeType::SetBlackboard:
+        return TickSetBlackboard(params, blackboard);
     case BTNodeType::BlackboardCompare:
         return EvaluateBlackboardCompare(params, blackboard)
             ? BTStatus::Success : BTStatus::Failure;
+    default:
+        break;
+    }
 
-    // 知覚に依存する条件
-    case BTNodeType::HasTarget:
-    case BTNodeType::IsTargetInRange:
-    case BTNodeType::IsHealthBelow:
-    case BTNodeType::HasLineOfSight:
+    if (IsPerceptionCondition(btNode.type)) {
         return EvaluateBTCondition(tree, node, blackboard, ctx)
             ? BTStatus::Success : BTStatus::Failure;
-
-    // Scene に触るアクション
-    // 段階 1 では actions が null なので Failure。段階 3 で実装が差される。
-    case BTNodeType::MoveTo:
-    case BTNodeType::Patrol:
-    case BTNodeType::LookAt:
-    case BTNodeType::PlayAnimation:
-    case BTNodeType::PlayAudio:
-    case BTNodeType::RunScript: {
-        if (!ctx.actions) {
-            return BTStatus::Failure;
-        }
-        const BTStatus status = ctx.actions->Execute(tree, node, state, blackboard, ctx);
-        if (status == BTStatus::Running) {
-            state.runningLeaf = node;
-        }
-        return status;
     }
-
-    default:
-        return BTStatus::Failure;
+    if (IsHandledAction(btNode.type)) {
+        return TickAction(tree, node, state, blackboard, ctx);
     }
+    return BTStatus::Failure;
 }
 
 BTStatus TickNode(const BehaviorTreeRuntime& tree, std::uint16_t node,

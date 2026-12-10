@@ -20,12 +20,16 @@ namespace fbzz::scene {
 /// @note ポリゴンが 1 つも無ければ -1。
 FBZZ_ENGINE_API int FindNearestPolygon(const NavMesh& navMesh, const math::Vector3& pos);
 
-/// @note ポリゴン隣接グラフ上の A* 探索。
-/// @note areaMask:    ビット i が立っているとき areaType==i のポリゴンを通過可 (-1 = 全通過)
-/// @note areaCosts:   nullptr のとき全コスト 1.0f。areaCosts[areaType] がエッジ重みに掛かる (要素数 32)
-/// @note agentTypeId: オフメッシュリンクの agentTypeMask フィルタリングに使う
+/// @brief FindPolygonPath の通行条件。
+struct NavPathFilter {
+    int areaMask = -1; ///< ビット i が立っているとき areaType==i のポリゴンを通過可 (-1 = 全通過)。
+    const float* areaCosts = nullptr; ///< nullptr のとき全コスト 1.0f。areaCosts[areaType] がエッジ重みに掛かる (要素数 32)。
+    int agentTypeId = 0; ///< オフメッシュリンクの agentTypeMask フィルタリングに使う。
+};
+
+/// @note ポリゴン隣接グラフ上の A* 探索。filter で通過できるエリアとコスト、Agent の種別を指定する。
 FBZZ_ENGINE_API bool FindPolygonPath(const NavMesh& navMesh, int startPoly, int goalPoly, std::vector<int>& outPath,
-                     int areaMask, const float* areaCosts, int agentTypeId);
+                     const NavPathFilter& filter);
 
 /// @note ポリゴン経路から Funnel Algorithm (Simple Stupid Funnel Algorithm) で
 /// @note 直線最短パスへ平滑化する。先頭要素は startPos そのもの。

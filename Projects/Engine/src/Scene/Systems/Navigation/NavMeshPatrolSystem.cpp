@@ -127,6 +127,123 @@ void ReportInvalidPatrolInput(NavMeshPatrolComponent& patrol, EntityID entity,
         static_cast<unsigned>(snapshot.resolveStatus));
 }
 
+/// 巡回 1 体の 1 フレームぶんの入力。
+struct PatrolStep {
+    NavMeshPatrolComponent& patrol; ///< 巡回の状態。
+    NavMeshAgentComponent& agent; ///< 目的地を受け取る Agent。
+    const NavMeshPatrolPointSnapshot& snapshot; ///< 解決済みの巡回点。
+    bool hasStableBindings; ///< 巡回点が参照を持つ設定か。
+    bool trackLiveBinding; ///< LIVE モードで参照先の移動に追従するか。
+};
+
+/// @brief 追跡対象がある、または行動ツリーが巡回を許可していない間は巡回を進めない。
+bool IsPatrolSuppressed(Scene& scene, EntityID eid, const NavMeshAgentComponent& agent)
+{
+    // 追跡対象がある間は、追跡 (SetTarget) を優先して巡回を進めない。
+    if (agent.target.IsAssigned()) {
+        return true;
+    }
+    // 読込済みの行動ツリーが巡回を制御し、Patrol アクションの許可を次の判断まで保持する。
+    const auto* bt = scene.GetComponent<BehaviorTreeComponent>(eid);
+    return bt && bt->runtime && !bt->patrolRequested;
+}
+
+/// @brief 次の巡回点へ進めて、あれば目的地を出し直す。
+void MoveToNextPoint(const PatrolStep& step)
+{
+    AdvanceWaypoint(step.patrol, step.snapshot.points.size());
+    SyncCurrentBinding(step.patrol, step.snapshot, step.hasStableBindings);
+    const NavMeshPatrolPointValue* current = SelectCurrentPoint(
+        step.patrol, step.snapshot, step.hasStableBindings);
+    if (current) {
+        SubmitDestination(step.patrol, step.agent, *current, step.trackLiveBinding);
+    }
+}
+
+/// @brief LIVE の参照先が一定の間隔・距離以上動いたか。タイマーはここで進める。
+bool LiveBindingMoved(NavMeshPatrolComponent& patrol, const NavMeshPatrolPointValue& current, float dt)
+{
+    patrol.liveRepathTimer += dt;
+    const float minimumInterval = (std::max)(0.0f, patrol.liveRepathInterval);
+    const float minimumDistance = (std::max)(0.0f, patrol.liveRepathDistance);
+    const math::Vector3 delta = current.worldPosition - patrol.lastSubmittedPosition;
+    const float distanceSquared = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
+    return patrol.hasSubmittedPosition && patrol.liveRepathTimer >= minimumInterval
+        && std::isfinite(distanceSquared) && distanceSquared > 0.0f
+        && distanceSquared >= minimumDistance * minimumDistance;
+}
+
+/// @brief 現在の巡回点が決まった後の状態遷移 (待機・初回・LIVE 追従・到達)。
+void StepPatrolState(const PatrolStep& step, const NavMeshPatrolPointValue& current, float dt)
+{
+    NavMeshPatrolComponent& patrol = step.patrol;
+    NavMeshAgentComponent& agent = step.agent;
+    // 待機中は時間を減らし、終わったら次の巡回点へ進めて目的地を出し直す。
+    if (patrol.waiting) {
+        patrol.waitTimer -= dt;
+        if (patrol.waitTimer > 0.0f) {
+            return;
+        }
+        patrol.waiting = false;
+        MoveToNextPoint(step);
+        return;
+    }
+
+    // 初回は現在の巡回点を目的地として出す。
+    if (!patrol.started) {
+        patrol.started = true;
+        SubmitDestination(patrol, agent, current, step.trackLiveBinding);
+        return;
+    }
+
+    // LIVE の参照先が一定の間隔・距離以上動いたら、目的地を出し直して再パスさせる。
+    if (step.trackLiveBinding && LiveBindingMoved(patrol, current, dt)) {
+        SubmitDestination(patrol, agent, current, true);
+        return;
+    }
+
+    // 目的地へ到達したら、待ち時間があれば待機へ移り、無ければ次の巡回点へ進めて目的地を出す。
+    if (agent.destinationReached && !agent.hasDestination) {
+        if (current.waitTime > 0.0f) {
+            patrol.waiting = true;
+            patrol.waitTimer = current.waitTime;
+        } else {
+            MoveToNextPoint(step);
+        }
+    }
+}
+
+/// @brief 巡回点を解決して現在の点を選び、状態遷移を進める。入力が不正なら診断を出して目的地を止める。
+void UpdatePatrolAgent(Scene& scene, EntityID eid, NavMeshPatrolComponent& patrol,
+                       NavMeshAgentComponent& agent, float dt)
+{
+    // 巡回点を解決する。入力が不正なら診断を出して目的地を止め、点が無ければ (参照を持つ設定のときだけ) 止めて飛ばす。
+    const NavMeshPatrolPointSnapshot snapshot = ResolveNavMeshPatrolPoints(
+        scene, eid, patrol, ControlPointReadContext::RUNTIME);
+    if (!snapshot.valid) {
+        ReportInvalidPatrolInput(patrol, eid, snapshot);
+        StopPatrolDestination(patrol, agent);
+        return;
+    }
+    patrol.lastDiagnosticSignature = 0;
+    const bool hasStableBindings = ControlPointTraitsOf(patrol).targetObjects;
+    if (snapshot.points.empty()) {
+        if (hasStableBindings) {
+            StopPatrolDestination(patrol, agent);
+        }
+        return;
+    }
+    // 現在の巡回点を選ぶ。参照を持つ巡回点では、LIVE モードのときに参照先の移動へ追従する。
+    const bool trackLiveBinding = hasStableBindings
+        && patrol.pointRuntimeMode == ControlPointRuntimeMode::LIVE;
+    const NavMeshPatrolPointValue* current = SelectCurrentPoint(patrol, snapshot, hasStableBindings);
+    if (!current) {
+        StopPatrolDestination(patrol, agent);
+        return;
+    }
+    StepPatrolState({patrol, agent, snapshot, hasStableBindings, trackLiveBinding}, *current, dt);
+}
+
 } // namespace
 
 ComponentAccess NavMeshPatrolSystem::GetAccess() const
@@ -157,93 +274,10 @@ void NavMeshPatrolSystem::Update(SystemContext& ctx)
             || !patrol->enabled || !agent->enabled) {
             continue;
         }
-        // 追跡対象がある間は、追跡 (SetTarget) を優先して巡回を進めない。
-        if (agent->target.IsAssigned()) {
+        if (IsPatrolSuppressed(scene, eid, *agent)) {
             continue;
         }
-        // 読込済みの行動ツリーが巡回を制御し、Patrol アクションの許可を次の判断まで保持する。
-        if (const auto* bt = scene.GetComponent<BehaviorTreeComponent>(eid); bt && bt->runtime && !bt->patrolRequested) {
-            continue;
-        }
-
-        // 巡回点を解決する。入力が不正なら診断を出して目的地を止め、点が無ければ (参照を持つ設定のときだけ) 止めて飛ばす。
-        const NavMeshPatrolPointSnapshot snapshot = ResolveNavMeshPatrolPoints(
-            scene, eid, *patrol, ControlPointReadContext::RUNTIME);
-        if (!snapshot.valid) {
-            ReportInvalidPatrolInput(*patrol, eid, snapshot);
-            StopPatrolDestination(*patrol, *agent);
-            continue;
-        }
-        patrol->lastDiagnosticSignature = 0;
-        const bool hasStableBindings = ControlPointTraitsOf(*patrol).targetObjects;
-        if (snapshot.points.empty()) {
-            if (hasStableBindings) {
-                StopPatrolDestination(*patrol, *agent);
-            }
-            continue;
-        }
-        // 現在の巡回点を選ぶ。参照を持つ巡回点では、LIVE モードのときに参照先の移動へ追従する。
-        const bool trackLiveBinding = hasStableBindings
-            && patrol->pointRuntimeMode == ControlPointRuntimeMode::LIVE;
-        const NavMeshPatrolPointValue* current = SelectCurrentPoint(
-            *patrol, snapshot, hasStableBindings);
-        if (!current) {
-            StopPatrolDestination(*patrol, *agent);
-            continue;
-        }
-
-        // 待機中は時間を減らし、終わったら次の巡回点へ進めて目的地を出し直す。
-        if (patrol->waiting) {
-            patrol->waitTimer -= dt;
-            if (patrol->waitTimer > 0.0f) {
-                continue;
-            }
-            patrol->waiting = false;
-            AdvanceWaypoint(*patrol, snapshot.points.size());
-            SyncCurrentBinding(*patrol, snapshot, hasStableBindings);
-            current = SelectCurrentPoint(*patrol, snapshot, hasStableBindings);
-            if (current) {
-                SubmitDestination(*patrol, *agent, *current, trackLiveBinding);
-            }
-            continue;
-        }
-
-        // 初回は現在の巡回点を目的地として出す。
-        if (!patrol->started) {
-            patrol->started = true;
-            SubmitDestination(*patrol, *agent, *current, trackLiveBinding);
-            continue;
-        }
-
-        // LIVE の参照先が一定の間隔・距離以上動いたら、目的地を出し直して再パスさせる。
-        if (trackLiveBinding) {
-            patrol->liveRepathTimer += dt;
-            const float minimumInterval = (std::max)(0.0f, patrol->liveRepathInterval);
-            const float minimumDistance = (std::max)(0.0f, patrol->liveRepathDistance);
-            const math::Vector3 delta = current->worldPosition - patrol->lastSubmittedPosition;
-            const float distanceSquared = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
-            if (patrol->hasSubmittedPosition && patrol->liveRepathTimer >= minimumInterval
-                && std::isfinite(distanceSquared) && distanceSquared > 0.0f
-                && distanceSquared >= minimumDistance * minimumDistance) {
-                SubmitDestination(*patrol, *agent, *current, true);
-                continue;
-            }
-        }
-
-        // 目的地へ到達したら、待ち時間があれば待機へ移り、無ければ次の巡回点へ進めて目的地を出す。
-        if (agent->destinationReached && !agent->hasDestination) {
-            if (current->waitTime > 0.0f) {
-                patrol->waiting = true;
-                patrol->waitTimer = current->waitTime;
-            } else {
-                AdvanceWaypoint(*patrol, snapshot.points.size());
-                SyncCurrentBinding(*patrol, snapshot, hasStableBindings);
-                current = SelectCurrentPoint(*patrol, snapshot, hasStableBindings);
-                if (current) {
-                    SubmitDestination(*patrol, *agent, *current, trackLiveBinding);
-                }
-            }
-        }
+        UpdatePatrolAgent(scene, eid, *patrol, *agent, dt);
     }
 }
 

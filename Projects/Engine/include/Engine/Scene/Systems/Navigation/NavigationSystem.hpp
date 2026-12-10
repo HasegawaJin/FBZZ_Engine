@@ -31,6 +31,7 @@ public:
     FBZZ_ENGINE_API void Update(SystemContext& ctx) override;
 
 private:
+    class Frame;
     /// @brief エージェント種別ごとの NavMeshSurface を引く表の 1 要素。
     struct SurfaceEntry {
         int agentTypeId = 0; ///< エージェント種別の ID。

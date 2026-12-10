@@ -95,16 +95,9 @@ inline bool ParseRichColor(std::string_view body, math::Vector4& out)
     return true;
 }
 
-/// @note タグ 1 つを状態へ畳む。認識できないタグは false (呼び出し側が普通の文字として扱う)。
-inline bool ApplyRichTag(std::string_view tag, float baseFontSize, UIRichTextState& state,
-                  bool& outLineBreak)
+/// @brief 引数の無いタグ (改行・太字・斜体) を処理する。処理したら true。
+inline bool TryApplyFlagTag(std::string_view tag, UIRichTextState& state, bool& outLineBreak)
 {
-    outLineBreak = false;
-    // 引数の無いタグ (改行・太字・斜体) を処理する。
-    if (tag.empty()) {
-        return false;
-    }
-
     if (tag == "br") {
         outLineBreak = true;
         return true;
@@ -125,8 +118,12 @@ inline bool ApplyRichTag(std::string_view tag, float baseFontSize, UIRichTextSta
         state.italic = false;
         return true;
     }
+    return false;
+}
 
-    // 閉じタグ (色・大きさ) で、直前の値へ戻す。
+/// @brief 閉じタグ (色・大きさ) で、直前の値へ戻す。処理したら true。
+inline bool TryApplyClosingTag(std::string_view tag, UIRichTextState& state)
+{
     if (tag == "/color") {
         if (state.colorDepth > 0) {
             state.color = state.colorStack[--state.colorDepth];
@@ -145,6 +142,112 @@ inline bool ApplyRichTag(std::string_view tag, float baseFontSize, UIRichTextSta
         }
         return true;
     }
+    return false;
+}
+
+/// @brief <color=...> の値を読んで色を積む。読めなければ false。
+inline bool ApplyColorTag(std::string_view value, UIRichTextState& state)
+{
+    math::Vector4 parsed{};
+    if (!ParseRichColor(value, parsed)) {
+        return false;
+    }
+    if (state.colorDepth < kRichTextStackDepth) {
+        state.colorStack[state.colorDepth++] = state.color;
+    }
+    state.color = parsed;
+    return true;
+}
+
+/// @brief <alpha=#AA> の値を読んで不透明度だけを変える。読めなければ false。
+inline bool ApplyAlphaTag(std::string_view value, UIRichTextState& state)
+{
+    math::Vector4 parsed{};
+    // alpha は 1 バイトだけ。色と同じ読み取りへ寄せるため 6 桁へ水増しする。
+    std::string_view digits = value;
+    if (!digits.empty() && digits.front() == '#') {
+        digits.remove_prefix(1);
+    }
+    if (digits.size() != 2) {
+        return false;
+    }
+    const std::string expanded = std::string("0000") + std::string(digits);
+    if (!ParseRichColor(expanded, parsed)) {
+        return false;
+    }
+    // 展開した 3 バイト目が alpha 値になる。
+    state.color.w = parsed.z;
+    return true;
+}
+
+/// @brief <size=...> の値 ("24" / "+4" / "-2.5") を読む。読めなければ false。
+/// @param[out] target 符号つきの値。
+/// @param[out] relative +/- で始まる相対指定か。
+/// @note std::stof は読めない文字列で例外を投げる。タグは手書きで誤記が普通に混ざるので、
+/// 「読めなければ普通の文字として出す」で受け止める。
+inline bool ParseRichSizeValue(std::string_view value, float& target, bool& relative)
+{
+    std::size_t cursor = 0;
+    relative = value[0] == '+' || value[0] == '-';
+    const float sign = value[0] == '-' ? -1.0f : 1.0f;
+    if (relative) {
+        cursor = 1;
+    }
+    float magnitude = 0.0f;
+    bool  anyDigit  = false;
+    for (; cursor < value.size() && value[cursor] >= '0' && value[cursor] <= '9'; ++cursor) {
+        magnitude = magnitude * 10.0f + static_cast<float>(value[cursor] - '0');
+        anyDigit  = true;
+    }
+    if (cursor < value.size() && value[cursor] == '.') {
+        ++cursor;
+        float place = 0.1f;
+        for (; cursor < value.size() && value[cursor] >= '0' && value[cursor] <= '9'; ++cursor) {
+            magnitude += static_cast<float>(value[cursor] - '0') * place;
+            place *= 0.1f;
+            anyDigit = true;
+        }
+    }
+    if (!anyDigit || cursor != value.size()) {
+        return false;
+    }
+    target = sign * magnitude;
+    return true;
+}
+
+/// @brief <size=...> の値を読んで倍率を積む。読めない・0 以下になる指定は false。
+inline bool ApplySizeTag(std::string_view value, float baseFontSize, UIRichTextState& state)
+{
+    if (baseFontSize <= 0.0f || value.empty()) {
+        return false;
+    }
+    float target = 0.0f;
+    bool relative = false;
+    if (!ParseRichSizeValue(value, target, relative)) {
+        return false;
+    }
+    const float absolute = relative ? baseFontSize + target : target;
+    if (absolute <= 0.0f) {
+        return false;
+    }
+    if (state.scaleDepth < kRichTextStackDepth) {
+        state.scaleStack[state.scaleDepth++] = state.scale;
+    }
+    state.scale = absolute / baseFontSize;
+    return true;
+}
+
+/// @note タグ 1 つを状態へ畳む。認識できないタグは false (呼び出し側が普通の文字として扱う)。
+inline bool ApplyRichTag(std::string_view tag, float baseFontSize, UIRichTextState& state,
+                  bool& outLineBreak)
+{
+    outLineBreak = false;
+    if (tag.empty()) {
+        return false;
+    }
+    if (TryApplyFlagTag(tag, state, outLineBreak) || TryApplyClosingTag(tag, state)) {
+        return true;
+    }
 
     // 引数付きのタグを、名前と値に分けて処理する。
     const std::size_t equals = tag.find('=');
@@ -153,78 +256,14 @@ inline bool ApplyRichTag(std::string_view tag, float baseFontSize, UIRichTextSta
     }
     const std::string_view name  = tag.substr(0, equals);
     const std::string_view value = tag.substr(equals + 1);
-
-    // 色・不透明度・大きさの値を解釈して、書式の状態へ積む。
     if (name == "color") {
-        math::Vector4 parsed{};
-        if (!ParseRichColor(value, parsed)) {
-            return false;
-        }
-        if (state.colorDepth < kRichTextStackDepth) {
-            state.colorStack[state.colorDepth++] = state.color;
-        }
-        state.color = parsed;
-        return true;
+        return ApplyColorTag(value, state);
     }
     if (name == "alpha") {
-        math::Vector4 parsed{};
-        // alpha は 1 バイトだけ。色と同じ読み取りへ寄せるため 6 桁へ水増しする。
-        std::string_view digits = value;
-        if (!digits.empty() && digits.front() == '#') {
-            digits.remove_prefix(1);
-        }
-        if (digits.size() != 2) {
-            return false;
-        }
-        const std::string expanded = std::string("0000") + std::string(digits);
-        if (!ParseRichColor(expanded, parsed)) {
-            return false;
-        }
-        // 展開した 3 バイト目が alpha 値になる。
-        state.color.w = parsed.z;
-        return true;
+        return ApplyAlphaTag(value, state);
     }
     if (name == "size") {
-        if (baseFontSize <= 0.0f || value.empty()) {
-            return false;
-        }
-        // std::stof は読めない文字列で例外を投げる。タグは手書きで誤記が普通に混ざるので、
-        // 「読めなければ普通の文字として出す」で受け止める。
-        std::size_t cursor = 0;
-        const bool relative = value[0] == '+' || value[0] == '-';
-        const float sign = value[0] == '-' ? -1.0f : 1.0f;
-        if (relative) {
-            cursor = 1;
-        }
-        float magnitude = 0.0f;
-        bool  anyDigit  = false;
-        for (; cursor < value.size() && value[cursor] >= '0' && value[cursor] <= '9'; ++cursor) {
-            magnitude = magnitude * 10.0f + static_cast<float>(value[cursor] - '0');
-            anyDigit  = true;
-        }
-        if (cursor < value.size() && value[cursor] == '.') {
-            ++cursor;
-            float place = 0.1f;
-            for (; cursor < value.size() && value[cursor] >= '0' && value[cursor] <= '9'; ++cursor) {
-                magnitude += static_cast<float>(value[cursor] - '0') * place;
-                place *= 0.1f;
-                anyDigit = true;
-            }
-        }
-        if (!anyDigit || cursor != value.size()) {
-            return false;
-        }
-
-        const float target   = sign * magnitude;
-        const float absolute = relative ? baseFontSize + target : target;
-        if (absolute <= 0.0f) {
-            return false;
-        }
-        if (state.scaleDepth < kRichTextStackDepth) {
-            state.scaleStack[state.scaleDepth++] = state.scale;
-        }
-        state.scale = absolute / baseFontSize;
-        return true;
+        return ApplySizeTag(value, baseFontSize, state);
     }
     return false;
 }
@@ -258,6 +297,56 @@ inline char32_t NextRichGlyph(const std::string& source, std::size_t& offset, bo
     return 0;
 }
 
+/// 行分割の作業状態。
+struct LineLayoutState {
+    std::size_t lineBegin = 0; ///< 今の行の先頭バイト。
+    float       lineW     = 0.0f; ///< 今の行の幅。
+    float       lineScale = 1.0f; ///< その行でいちばん大きい字の倍率。`<size>` を使うと行の高さが変わる。
+    char32_t    previous  = 0; ///< 直前の文字 (カーニング用)。行頭は 0。
+    /// 直近の折り返し候補 (空白の直後)。単語の途中で切らないために覚えておく。
+    bool        hasBreak    = false;
+    std::size_t breakEnd    = 0; ///< candidate の行終端 (空白は含めない)。
+    std::size_t breakNext   = 0; ///< 次の行の先頭。
+    float       breakWidth  = 0.0f; ///< candidate の行幅。
+    UIRichTextState style{}; ///< 現在の見た目。
+    UIRichTextState breakStyle{}; ///< 折り返しで巻き戻すときのために控えた、行頭時点の見た目。
+    std::size_t offset = 0; ///< 次に読むバイト位置。
+};
+
+/// @brief 今の行を確定して out へ積む。
+inline void PushTextLine(LineLayoutState& st, std::vector<UITextLine>& out, float cellH,
+                         std::size_t end, float width)
+{
+    UITextLine line{};
+    line.begin  = st.lineBegin;
+    line.end    = end;
+    line.width  = width;
+    line.height = cellH * st.lineScale;
+    out.push_back(line);
+    st.lineScale = 1.0f;
+}
+
+/// @brief 幅の上限を超えた位置で行を折る。空白があればそこで、無ければ文字単位で。
+inline void WrapTextLine(LineLayoutState& st, std::vector<UITextLine>& out, float cellH, std::size_t charBegin)
+{
+    if (st.hasBreak && st.breakEnd > st.lineBegin) {
+        PushTextLine(st, out, cellH, st.breakEnd, st.breakWidth);
+        st.lineBegin = st.breakNext;
+        // 空白の次から測り直す
+        st.offset    = st.breakNext;
+        st.style     = st.breakStyle;
+    } else {
+        // 空白の無い長い連なり (日本語・URL 等) は文字単位で折る。
+        // charBegin はタグ消化後の位置なので、style を戻すとタグが 1 回失われる。
+        PushTextLine(st, out, cellH, charBegin, st.lineW);
+        st.lineBegin = charBegin;
+        st.offset    = charBegin;
+    }
+    st.lineW    = 0.0f;
+    st.previous = 0;
+    st.hasBreak = false;
+}
+
 /// @note 文字列を行へ分割し、各行のバイト範囲と表示幅 (スケール適用済み) を out へ書く
 /// @note (空文字列でも 1 行)。レイアウト計算と描画が同じ送り幅の規則を要るので 1 本化する。
 /// @note バイト範囲まで返すのは、折り返しが元の文字列に改行文字の無い位置で行を切るため。
@@ -277,101 +366,57 @@ inline void LayoutTextLines(const UIText& text,
     const float baseScale = fontSize / atlas.GetLineHeight();
     const float cellH     = fontSize;
     const float limit     = text.maxWidth > 0.0f ? text.maxWidth : 0.0f;
+    LineLayoutState st;
 
-    // 今の行の先頭バイト
-    std::size_t lineBegin = 0;
-    float       lineW     = 0.0f;
-    // その行でいちばん大きい字の倍率。`<size>` を使うと行の高さが変わる。
-    float       lineScale = 1.0f;
-    char32_t    previous  = 0;
-
-    // 直近の折り返し候補 (空白の直後)。単語の途中で切らないために覚えておく。
-    bool        hasBreak    = false;
-    // candidate の行終端 (空白は含めない)
-    std::size_t breakEnd    = 0;
-    // 次の行の先頭
-    std::size_t breakNext   = 0;
-    float       breakWidth  = 0.0f;
-
-    UIRichTextState style{};
-    // 折り返しで巻き戻すときのために、行頭時点の見た目も控える。
-    UIRichTextState breakStyle{};
-
-    auto pushLine = [&](std::size_t end, float width) {
-        UITextLine line{};
-        line.begin  = lineBegin;
-        line.end    = end;
-        line.width  = width;
-        line.height = cellH * lineScale;
-        out.push_back(line);
-        lineScale = 1.0f;
-    };
-
-    std::size_t offset = 0;
-    while (offset < text.text.size()) {
-        std::size_t charBegin = offset;
+    while (st.offset < text.text.size()) {
+        std::size_t charBegin = st.offset;
         const char32_t code =
-            NextRichGlyph(text.text, offset, text.richText, fontSize, style, charBegin);
+            NextRichGlyph(text.text, st.offset, text.richText, fontSize, st.style, charBegin);
         if (code == 0) {
             break;
         }
 
         if (code == U'\n') {
-            pushLine(charBegin, lineW);
-            lineBegin = offset;
-            lineW     = 0.0f;
-            previous  = 0;
-            hasBreak  = false;
+            PushTextLine(st, out, cellH, charBegin, st.lineW);
+            st.lineBegin = st.offset;
+            st.lineW     = 0.0f;
+            st.previous  = 0;
+            st.hasBreak  = false;
             continue;
         }
 
-        const float glyphScale = baseScale * style.scale;
+        const float glyphScale = baseScale * st.style.scale;
 
         // カーニングは「前の文字との組」に対して定義されるため、行頭では適用しない。
-        const float kerning = previous != 0 ? atlas.GetKerning(previous, code) * glyphScale : 0.0f;
+        const float kerning = st.previous != 0 ? atlas.GetKerning(st.previous, code) * glyphScale : 0.0f;
         const renderer::FontGlyph* glyph = atlas.GetGlyph(code);
         const float advance = (glyph ? glyph->advance : atlas.GetFallbackAdvance()) * glyphScale
                             + text.letterSpacing;
-        const float next = lineW + kerning + advance;
+        const float next = st.lineW + kerning + advance;
 
         // 折り返し候補は空白「の直後」。行末の空白まで幅に数えると、
         // 右揃え・中央揃えで見えない余白のぶんだけ行がずれる。
         if (code == U' ' || code == U'\t') {
-            hasBreak   = true;
-            breakEnd   = charBegin;
-            breakNext  = offset;
-            breakWidth = lineW;
-            breakStyle = style;
+            st.hasBreak   = true;
+            st.breakEnd   = charBegin;
+            st.breakNext  = st.offset;
+            st.breakWidth = st.lineW;
+            st.breakStyle = st.style;
         }
 
         // 折り返し。行頭の 1 文字目は、はみ出しても切らない (切ると無限に進まない)。
         // 行の高さより先に判定する。この文字は次の行へ送られるので、先に lineScale へ
         // 畳むと大きい字が「まだ載っていない行」の高さを押し上げる。
-        if (limit > 0.0f && next > limit && charBegin > lineBegin) {
-            if (hasBreak && breakEnd > lineBegin) {
-                pushLine(breakEnd, breakWidth);
-                lineBegin = breakNext;
-                // 空白の次から測り直す
-                offset    = breakNext;
-                style     = breakStyle;
-            } else {
-                // 空白の無い長い連なり (日本語・URL 等) は文字単位で折る。
-                // charBegin はタグ消化後の位置なので、style を戻すとタグが 1 回失われる。
-                pushLine(charBegin, lineW);
-                lineBegin = charBegin;
-                offset    = charBegin;
-            }
-            lineW    = 0.0f;
-            previous = 0;
-            hasBreak = false;
+        if (limit > 0.0f && next > limit && charBegin > st.lineBegin) {
+            WrapTextLine(st, out, cellH, charBegin);
             continue;
         }
 
-        lineScale = (std::max)(lineScale, style.scale);
-        lineW     = next;
-        previous  = code;
+        st.lineScale = (std::max)(st.lineScale, st.style.scale);
+        st.lineW     = next;
+        st.previous  = code;
     }
-    pushLine(text.text.size(), lineW);
+    PushTextLine(st, out, cellH, text.text.size(), st.lineW);
 }
 
 /// @note 行の束の高さ。行送りの倍率はここでだけ掛ける。

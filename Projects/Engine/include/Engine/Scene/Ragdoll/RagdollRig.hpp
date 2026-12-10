@@ -495,6 +495,74 @@ private:
         m_restTime = 0.0f;
     }
 
+    /// @brief 休止の判定に使う、接触の支持状況。
+    struct RestSupport {
+        bool supported = false; ///< 静的な面または地面に支えられているか。
+        bool dynamicContact = false; ///< World の動的な剛体と接触しているか。
+    };
+    /// @brief 休止の判定に使う、剛体の動きの集計。
+    struct RestMotion {
+        float motion = 0.0f; ///< 質量で重み付けした表面速度の 2 乗の合計。
+        float peakMotion = 0.0f; ///< 表面速度の 2 乗の最大値。
+        float mass = 0.0f; ///< 剛体の質量の合計 [kg]。
+        bool moved = false; ///< 前回の姿勢から目に見えて動いたか。
+    };
+    /// @brief 接触と地面から、休止の判定に使う支持状況を調べる。
+    [[nodiscard]] RestSupport ScanRestSupport() const;
+    /// @brief 前回の姿勢からの動きを、休止の判定用に集計する。
+    /// @param[in] dt 経過時間 [s]。
+    [[nodiscard]] RestMotion MeasureRestMotion(float dt) const;
+    /// @brief 休止中の剛体を前回の姿勢へ戻して止める。
+    void FreezeBodies();
+    /// @brief 存在する骨ごとに剛体を作って m_bodies へ並べる。定義が無く短い骨や «入れ物» の骨は飛ばす。
+    /// @param[in] bones 骨のバインド姿勢。
+    /// @param[in] profile 骨ごとの設定と定義。
+    /// @param[in] firstChild 骨ごとの最初の子の添字。無ければ -1。
+    void CreateBodies(const std::vector<RagdollBonePose>& bones, const RagdollProfile& profile,
+                      const std::vector<int>& firstChild);
+    /// @brief 骨 1 本ぶんの BodyLink を作る。形状・コライダー・剛体まで用意し、姿勢は PlaceBody が決める。
+    /// @param[in] bone 対象の骨の姿勢。
+    /// @param[in] boneIndex 骨の添字。
+    /// @param[in] definition 骨の定義。無ければ nullptr。
+    /// @param[in] length 骨の長さ [m]。
+    /// @param[in] settings 骨に合ったプロファイルの設定。
+    [[nodiscard]] static BodyLink MakeBodyLink(const RagdollBonePose& bone, int boneIndex,
+                                               const RagdollBodyDefinition* definition, float length,
+                                               const RagdollBoneSettings& settings);
+    /// @brief 剛体の位置・回転・質量・慣性を決め、骨との往復に使うオフセットを求める。
+    /// @param[in,out] link 姿勢を決める BodyLink。
+    /// @param[in] bone 対象の骨の姿勢。
+    /// @param[in] definition 骨の定義。無ければ nullptr。
+    /// @param[in] segment 骨から子の骨までのベクトル。
+    /// @param[in] settings 骨に合ったプロファイルの設定。
+    static void PlaceBody(BodyLink& link, const RagdollBonePose& bone, const RagdollBodyDefinition* definition,
+                          const math::Vector3& segment, const RagdollBoneSettings& settings);
+    /// @brief 骨の親を遡って最初に見つかった剛体を、各剛体の親側の剛体にする。
+    void LinkParentBodies(const std::vector<RagdollBonePose>& bones);
+    /// @brief 全剛体に駆動の拘束を足す。構造関節より先に解く。
+    void AddDriveConstraints();
+    /// @brief 親の関節を持たない剛体を、アニメーションへ繋ぎ止める拘束を足す。
+    void AddRootAnchors();
+    /// @brief 親を持つ剛体ごとに、骨の位置へ関節を立てる。
+    void CreateJoints(const std::vector<RagdollBonePose>& bones, const RagdollProfile& profile,
+                      const std::vector<int>& firstChild);
+    /// @brief body が root の部分木に属するか。親を遡って root に当たれば true。
+    [[nodiscard]] bool IsInSubtree(std::size_t body, int root) const;
+    /// @brief 各関節が «その先を支える» のに要るモーメントを求める。
+    void MeasureHoldMoments();
+    /// @brief 根 1 本ごとに、その根がぶら下げている部分木の質量とモーメントを求める。
+    void MeasureAnchorMasses();
+    /// @brief 関節の速度射影の拘束を足す。
+    void AddVelocityProjection();
+    /// @brief 剛体の接地点ごとに、地面との接触拘束を足す。関節より後に解くため最後に足す。
+    void AddGroundContacts();
+    /// @brief プロファイルの定義に対応する骨が無いものを m_unmatchedBones へ記録する。
+    void RecordUnmatchedDefinitions(const std::vector<RagdollBonePose>& bones, const RagdollProfile& profile);
+    /// @brief 剛体の描画線を足す。
+    void AppendBodyDebugLines(std::vector<RagdollDebugLine>& out) const;
+    /// @brief 関節の軸と可動域の描画線を足す。
+    void AppendJointDebugLines(std::vector<RagdollDebugLine>& out) const;
+
     std::vector<BodyLink>  m_bodies; ///< 剛体 1 個ごとの対応表。添字が剛体の添字。
     std::vector<JointLink> m_joints; ///< 関節ごとの対応表。添字が関節の添字。
     std::vector<physics::XPBDPlaneContact*> m_ground; ///< 接地拘束。剛体 1 個につきカプセルの両端の 2 個。所有は m_solver 側。

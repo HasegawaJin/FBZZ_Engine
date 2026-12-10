@@ -178,16 +178,20 @@ bool LayoutCanResizeChild(GameObject& child)
     return !HasMeasuredUISize(child);
 }
 
-void ApplyLayout(GameObject& go, const UILayoutGroup& layout,
-                 const math::Vector2& containerSize, float canvasScale,
-                 UIInteractionContext& ctx, const UILayoutGroup* authoredLayout)
+/// レイアウト 1 回ぶんの入力。
+struct LayoutPass {
+    GameObject& go; ///< レイアウトを持つ GameObject。
+    const UILayoutGroup& layout; ///< 適用するレイアウト。
+    const std::vector<int>& indices; ///< 並べる子の添字。
+    std::vector<math::Vector2>& sizes; ///< 子の寸法。配った分だけ更新する。
+    float innerW; ///< 余白を除いた幅。
+    float innerH; ///< 余白を除いた高さ。
+};
+
+/// @brief 有効な子の添字を集める。reverseOrder なら逆順にする。
+void CollectLayoutChildren(GameObject& go, const UILayoutGroup& layout, std::vector<int>& indices)
 {
-    static std::unordered_set<const UILayoutGroup*> s_warnedLayouts;
-
     const int count = go.GetChildCount();
-
-    // 毎フレーム・レイアウトグループごとに確保しないよう作業領域を借りる。
-    std::vector<int>& indices = ctx.layoutIndexScratch;
     indices.clear();
     indices.reserve(count);
     for (int i = 0; i < count; ++i) {
@@ -200,85 +204,102 @@ void ApplyLayout(GameObject& go, const UILayoutGroup& layout,
     if (layout.reverseOrder) {
         std::reverse(indices.begin(), indices.end());
     }
-    if (indices.empty()) {
-        return;
-    }
+}
 
-    // 寸法は先に全部集める。揃え・伸縮・Grid の折り返しは、どれも
-    // 「全部の大きさが分かってから」でないと解けない。
-    std::vector<math::Vector2>& sizes = ctx.layoutSizeScratch;
-    sizes.clear();
-    sizes.reserve(indices.size());
-    for (int idx : indices) {
-        // 送り幅は transform.scale ではなく要素サイズから取る。文字の scale は
-        // 実測値の写しなので、書き戻しを外した瞬間にレイアウトだけ崩れる。
-        sizes.push_back(UIElementSize(*go.GetChild(idx)));
-    }
-
-    const float innerW = containerSize.x - layout.paddingLeft - layout.paddingRight;
-    const float innerH = containerSize.y - layout.paddingTop  - layout.paddingBottom;
-
-    // 格子配置。
-    if (layout.axis == UILayoutAxis::Grid) {
-        // マス目の大きさ。0 の軸は「その列で最も大きい子」ではなく最初の子に
-        // 合わせる ─ マス目が子ごとに変わると格子に見えなくなるため。
-        math::Vector2 cell = layout.cellSize;
-        if (cell.x <= 0.0f || cell.y <= 0.0f) {
-            math::Vector2 largest{};
-            for (const math::Vector2& size : sizes) {
-                largest.x = (std::max)(largest.x, size.x);
-                largest.y = (std::max)(largest.y, size.y);
-            }
-            if (cell.x <= 0.0f) {
-                cell.x = largest.x;
-            }
-            if (cell.y <= 0.0f) {
-                cell.y = largest.y;
-            }
+/// @brief マス目の大きさ。0 の軸は「その列で最も大きい子」ではなく最初の子に合わせる。
+/// @note マス目が子ごとに変わると格子に見えなくなるため。
+math::Vector2 ResolveGridCell(const UILayoutGroup& layout, const std::vector<math::Vector2>& sizes)
+{
+    math::Vector2 cell = layout.cellSize;
+    if (cell.x <= 0.0f || cell.y <= 0.0f) {
+        math::Vector2 largest{};
+        for (const math::Vector2& size : sizes) {
+            largest.x = (std::max)(largest.x, size.x);
+            largest.y = (std::max)(largest.y, size.y);
         }
-
-        int columns = layout.gridColumns;
-        if (columns <= 0) {
-            const float stride = cell.x + layout.spacing;
-            columns = stride > 0.0f
-                ? static_cast<int>((innerW + layout.spacing) / stride) : 1;
+        if (cell.x <= 0.0f) {
+            cell.x = largest.x;
         }
-        columns = (std::max)(1, columns);
-
-        const int rows = (static_cast<int>(indices.size()) + columns - 1) / columns;
-        const float usedW = static_cast<float>(columns) * cell.x
-                          + static_cast<float>(columns - 1) * layout.spacing;
-        const float usedH = static_cast<float>(rows) * cell.y
-                          + static_cast<float>(rows - 1) * layout.spacingCross;
-        const float offsetX = LayoutAlignOffset(layout.alignMain,  innerW - usedW);
-        const float offsetY = LayoutAlignOffset(layout.alignCross, innerH - usedH);
-
-        for (std::size_t i = 0; i < indices.size(); ++i) {
-            GameObject* child = go.GetChild(indices[i]);
-            const int column = static_cast<int>(i) % columns;
-            const int row    = static_cast<int>(i) / columns;
-            const math::Vector2 cellOrigin = {
-                layout.paddingLeft + offsetX + static_cast<float>(column) * (cell.x + layout.spacing),
-                layout.paddingTop  + offsetY + static_cast<float>(row)    * (cell.y + layout.spacingCross)
-            };
-            if (layout.expandChildren && LayoutCanResizeChild(*child)) {
-                child->transform.scale.x = cell.x;
-                child->transform.scale.y = cell.y;
-                sizes[i] = cell;
-            }
-            // マスの中での寄せ。マスと子が同じ大きさなら 0 になる。
-            child->transform.position.x =
-                cellOrigin.x + LayoutAlignOffset(layout.alignCross, cell.x - sizes[i].x);
-            child->transform.position.y =
-                cellOrigin.y + LayoutAlignOffset(layout.alignCross, cell.y - sizes[i].y);
+        if (cell.y <= 0.0f) {
+            cell.y = largest.y;
         }
-        return;
     }
+    return cell;
+}
 
-    // 横並びと縦並び。
+/// @brief 格子配置。
+void ApplyGridLayout(const LayoutPass& pass)
+{
+    const UILayoutGroup& layout = pass.layout;
+    const std::vector<int>& indices = pass.indices;
+    std::vector<math::Vector2>& sizes = pass.sizes;
+    const math::Vector2 cell = ResolveGridCell(layout, sizes);
+
+    int columns = layout.gridColumns;
+    if (columns <= 0) {
+        const float stride = cell.x + layout.spacing;
+        columns = stride > 0.0f
+            ? static_cast<int>((pass.innerW + layout.spacing) / stride) : 1;
+    }
+    columns = (std::max)(1, columns);
+
+    const int rows = (static_cast<int>(indices.size()) + columns - 1) / columns;
+    const float usedW = static_cast<float>(columns) * cell.x
+                      + static_cast<float>(columns - 1) * layout.spacing;
+    const float usedH = static_cast<float>(rows) * cell.y
+                      + static_cast<float>(rows - 1) * layout.spacingCross;
+    const float offsetX = LayoutAlignOffset(layout.alignMain,  pass.innerW - usedW);
+    const float offsetY = LayoutAlignOffset(layout.alignCross, pass.innerH - usedH);
+
+    for (std::size_t i = 0; i < indices.size(); ++i) {
+        GameObject* child = pass.go.GetChild(indices[i]);
+        const int column = static_cast<int>(i) % columns;
+        const int row    = static_cast<int>(i) / columns;
+        const math::Vector2 cellOrigin = {
+            layout.paddingLeft + offsetX + static_cast<float>(column) * (cell.x + layout.spacing),
+            layout.paddingTop  + offsetY + static_cast<float>(row)    * (cell.y + layout.spacingCross)
+        };
+        if (layout.expandChildren && LayoutCanResizeChild(*child)) {
+            child->transform.scale.x = cell.x;
+            child->transform.scale.y = cell.y;
+            sizes[i] = cell;
+        }
+        // マスの中での寄せ。マスと子が同じ大きさなら 0 になる。
+        child->transform.position.x =
+            cellOrigin.x + LayoutAlignOffset(layout.alignCross, cell.x - sizes[i].x);
+        child->transform.position.y =
+            cellOrigin.y + LayoutAlignOffset(layout.alignCross, cell.y - sizes[i].y);
+    }
+}
+
+/// @brief 余りを等分して配るときの 1 子あたりの量を返す。
+/// @note 縮める方向へは配らない (縮めると文字が消えるので、溢れているという事実は警告で伝えるほうが直せる)。
+float ComputeExpandShare(const LayoutPass& pass, float mainInner, float mainUsed)
+{
+    if (!pass.layout.expandChildren) {
+        return 0.0f;
+    }
+    int resizable = 0;
+    for (std::size_t i = 0; i < pass.indices.size(); ++i)
+        if (LayoutCanResizeChild(*pass.go.GetChild(pass.indices[i]))) {
+            ++resizable;
+        }
+    if (resizable > 0 && mainInner > mainUsed) {
+        return (mainInner - mainUsed) / static_cast<float>(resizable);
+    }
+    return 0.0f;
+}
+
+/// @brief 横並びと縦並び。
+/// @return 最後の子の次の送り位置 (spacing を含む)。
+float ApplyLinearLayout(const LayoutPass& pass)
+{
+    const UILayoutGroup& layout = pass.layout;
+    const std::vector<int>& indices = pass.indices;
+    std::vector<math::Vector2>& sizes = pass.sizes;
     const bool horizontal = layout.axis == UILayoutAxis::Horizontal;
-    const float mainInner  = horizontal ? innerW : innerH;
-    const float crossInner = horizontal ? innerH : innerW;
+    const float mainInner  = horizontal ? pass.innerW : pass.innerH;
+    const float crossInner = horizontal ? pass.innerH : pass.innerW;
     const float totalSpacing = layout.spacing * static_cast<float>(indices.size() - 1);
 
     float mainUsed = totalSpacing;
@@ -286,19 +307,7 @@ void ApplyLayout(GameObject& go, const UILayoutGroup& layout,
         mainUsed += horizontal ? size.x : size.y;
     }
 
-    // 余りを等分して配る。縮める方向へは配らない (縮めると文字が消えるので、
-    // 溢れているという事実は警告で伝えるほうが直せる)。
-    float share = 0.0f;
-    if (layout.expandChildren) {
-        int resizable = 0;
-        for (std::size_t i = 0; i < indices.size(); ++i)
-            if (LayoutCanResizeChild(*go.GetChild(indices[i]))) {
-                ++resizable;
-            }
-        if (resizable > 0 && mainInner > mainUsed) {
-            share = (mainInner - mainUsed) / static_cast<float>(resizable);
-        }
-    }
+    const float share = ComputeExpandShare(pass, mainInner, mainUsed);
 
     // 余りを子へ配りきったなら、束としての余りは残らない = 揃えは効かない。
     const float mainSlack = share > 0.0f ? 0.0f : mainInner - mainUsed;
@@ -307,7 +316,7 @@ void ApplyLayout(GameObject& go, const UILayoutGroup& layout,
     float cursor = cursorStart;
 
     for (std::size_t i = 0; i < indices.size(); ++i) {
-        GameObject* child = go.GetChild(indices[i]);
+        GameObject* child = pass.go.GetChild(indices[i]);
         auto& t = child->transform;
         const bool resizable = LayoutCanResizeChild(*child);
 
@@ -343,24 +352,63 @@ void ApplyLayout(GameObject& go, const UILayoutGroup& layout,
             cursor += sizes[i].y + layout.spacing;
         }
     }
+    return cursor;
+}
 
-    // paddingRight / paddingBottom がコンテナ末端として機能しているか検証する。
-    // クリップが入った今でも、はみ出した中身は「切れて見えない」形で表に出る。
-    {
-        const float endPos  = cursor - layout.spacing;
-        const bool overflow = horizontal
-            ? (endPos > containerSize.x - layout.paddingRight)
-            : (endPos > containerSize.y - layout.paddingBottom);
+/// @brief paddingRight / paddingBottom がコンテナ末端として機能しているか検証し、はみ出していれば一度だけ警告する。
+/// @note クリップが入った今でも、はみ出した中身は「切れて見えない」形で表に出る。
+void WarnLayoutOverflow(const UILayoutGroup& layout, const math::Vector2& containerSize, float canvasScale,
+                        const UILayoutGroup* authoredLayout, float cursor)
+{
+    static std::unordered_set<const UILayoutGroup*> s_warnedLayouts;
+    const bool horizontal = layout.axis == UILayoutAxis::Horizontal;
+    const float endPos  = cursor - layout.spacing;
+    const bool overflow = horizontal
+        ? (endPos > containerSize.x - layout.paddingRight)
+        : (endPos > containerSize.y - layout.paddingBottom);
 
-        if (overflow && !s_warnedLayouts.contains(authoredLayout)) {
-            s_warnedLayouts.insert(authoredLayout);
-            const float excess = horizontal
-                ? (endPos - (containerSize.x - layout.paddingRight))
-                : (endPos - (containerSize.y - layout.paddingBottom));
-            FBZZ_LOG_WARN("UILayoutGroup: children overflow container by %.1f canvas-px (%.1f viewport-px, canvasScale=%.2f)",
-                          excess, excess * canvasScale, canvasScale);
-        }
+    if (overflow && !s_warnedLayouts.contains(authoredLayout)) {
+        s_warnedLayouts.insert(authoredLayout);
+        const float excess = horizontal
+            ? (endPos - (containerSize.x - layout.paddingRight))
+            : (endPos - (containerSize.y - layout.paddingBottom));
+        FBZZ_LOG_WARN("UILayoutGroup: children overflow container by %.1f canvas-px (%.1f viewport-px, canvasScale=%.2f)",
+                      excess, excess * canvasScale, canvasScale);
     }
+}
+
+void ApplyLayout(GameObject& go, const UILayoutGroup& layout,
+                 const math::Vector2& containerSize, float canvasScale,
+                 UIInteractionContext& ctx, const UILayoutGroup* authoredLayout)
+{
+    // 毎フレーム・レイアウトグループごとに確保しないよう作業領域を借りる。
+    std::vector<int>& indices = ctx.layoutIndexScratch;
+    CollectLayoutChildren(go, layout, indices);
+    if (indices.empty()) {
+        return;
+    }
+
+    // 寸法は先に全部集める。揃え・伸縮・Grid の折り返しは、どれも
+    // 「全部の大きさが分かってから」でないと解けない。
+    std::vector<math::Vector2>& sizes = ctx.layoutSizeScratch;
+    sizes.clear();
+    sizes.reserve(indices.size());
+    for (int idx : indices) {
+        // 送り幅は transform.scale ではなく要素サイズから取る。文字の scale は
+        // 実測値の写しなので、書き戻しを外した瞬間にレイアウトだけ崩れる。
+        sizes.push_back(UIElementSize(*go.GetChild(idx)));
+    }
+
+    const float innerW = containerSize.x - layout.paddingLeft - layout.paddingRight;
+    const float innerH = containerSize.y - layout.paddingTop  - layout.paddingBottom;
+    const LayoutPass pass{go, layout, indices, sizes, innerW, innerH};
+
+    if (layout.axis == UILayoutAxis::Grid) {
+        ApplyGridLayout(pass);
+        return;
+    }
+    const float cursor = ApplyLinearLayout(pass);
+    WarnLayoutOverflow(layout, containerSize, canvasScale, authoredLayout, cursor);
 }
 
 /// @note 子の外接矩形 (この要素のローカル座標) を測る。
@@ -461,320 +509,411 @@ bool AcceptsInputByte(const UIInputField& field, char inputByte)
         && field.text.find('.') == std::string::npos;
 }
 
-/// @name UIButton イベント処理
-/// @param[in] groupInteractable 上位の UICanvasGroup が入力を許しているか。
-/// @param[in] groupBlocksRaycasts false の群は、当たっても「吸わない」(背後へ通す)。
-bool ProcessUIEventsRecursive(GameObject& go,
-                              UIInteractionContext& ctx,
-                              const UITransform2D& parentTransform,
-                              math::Vector2 mouseInCanvasSpace,
-                              bool mousePressed,
-                              bool inputAvailable = true,
-                              bool applySelfTransform = true,
-                              std::size_t depth = 0,
-                              bool groupInteractable = true,
-                              bool groupBlocksRaycasts = true)
+/// 1 要素の入力処理に引き継ぐ、親から受け取る状態。
+struct UIEventScope {
+    UITransform2D parentTransform; ///< 親の解決済み変換。
+    math::Vector2 mouse; ///< ポインターの Canvas 空間の位置。
+    bool mousePressed = false; ///< ポインターを押しているか。
+    bool inputAvailable = true; ///< この要素が入力を受けられるか (前面の要素が消費していないか)。
+    bool applySelfTransform = true; ///< 自身の変換を親へ合成するか。Canvas ルートは false。
+    std::size_t depth = 0; ///< 階層の深さ。子の一覧の作業領域を選ぶ。
+    bool groupInteractable = true; ///< 上位の UICanvasGroup が入力を許しているか。
+    bool groupBlocksRaycasts = true; ///< false の群は、当たっても「吸わない」(背後へ通す)。
+};
+
+/// 1 要素の widget が共有する入力。
+struct WidgetInput {
+    UIInteractionContext& ctx; ///< UI の作業領域と入力の状態。
+    GameObject& go; ///< widget を持つ GameObject。
+    Rect rect; ///< 解決済みの矩形 (Canvas 空間)。
+    math::Vector2 mouse; ///< ポインターの Canvas 空間の位置。
+    bool mousePressed; ///< ポインターを押しているか。
+    bool hit; ///< ポインターが矩形の内側か。
+    bool canReceive; ///< この要素が入力を受けられるか。
+};
+
+/// @brief 点が矩形の内側 (境界を含む) か。
+bool PointInRect(const math::Vector2& point, const Rect& rect)
 {
-    if (!go.activeInHierarchy()) {
-        return false;
-    }
+    return point.x >= rect.pos.x
+        && point.x <= rect.pos.x + rect.size.x
+        && point.y >= rect.pos.y
+        && point.y <= rect.pos.y + rect.size.y;
+}
 
-    if (const auto* group = go.GetComponent<UICanvasGroup>(); group && group->enabled) {
-        if (group->ignoreParentGroups) {
-            groupInteractable   = group->interactable;
-            groupBlocksRaycasts = group->blocksRaycasts;
-        } else {
-            groupInteractable   = groupInteractable   && group->interactable;
-            groupBlocksRaycasts = groupBlocksRaycasts && group->blocksRaycasts;
-        }
+/// @brief UICanvasGroup があれば、入力を許すか・吸うかの状態へ反映する。
+void ApplyCanvasGroupState(GameObject& go, bool& groupInteractable, bool& groupBlocksRaycasts)
+{
+    const auto* group = go.GetComponent<UICanvasGroup>();
+    if (!(group && group->enabled)) {
+        return;
     }
-    // 触れない群は配下ごと入力の対象から外す。走査自体は続ける ─ ドラッグ中の
-    // 位置追従など、入力を受けない要素にも毎フレーム更新したい状態がある。
-    if (!groupInteractable) {
-        inputAvailable = false;
+    if (group->ignoreParentGroups) {
+        groupInteractable   = group->interactable;
+        groupBlocksRaycasts = group->blocksRaycasts;
+    } else {
+        groupInteractable   = groupInteractable   && group->interactable;
+        groupBlocksRaycasts = groupBlocksRaycasts && group->blocksRaycasts;
     }
+}
 
-    const UITransform2D resolved = applySelfTransform
-        ? ComposeUITransform(parentTransform, go.transform, parentTransform.parentSize)
-        : parentTransform;
-
-    const Rect selfRect = RectFromTransform(go, resolved);
-    const bool insideSelf = mouseInCanvasSpace.x >= selfRect.pos.x
-        && mouseInCanvasSpace.x <= selfRect.pos.x + selfRect.size.x
-        && mouseInCanvasSpace.y >= selfRect.pos.y
-        && mouseInCanvasSpace.y <= selfRect.pos.y + selfRect.size.y;
-    bool childrenInputAvailable = inputAvailable;
-    // Mask も Scroll View も、枠の外に出た中身は触れない。描画のクリップと同じ条件に
-    // しないと、スクロールした先の項目を「見えないまま」踏むことになる。
-    if (ElementClipsChildren(go) && !insideSelf) {
-        childrenInputAvailable = false;
-    }
+/// @brief 子へ渡す変換を作る。
+/// @note 子のアンカーは「この要素の矩形」に対する割合。Canvas 自身は矩形を持たないので、
+/// 呼び出し元が入れた寸法をそのまま渡す。上書きすると transform.scale (既定 1,1) が
+/// 親サイズになり、直下の子のアンカーが常に潰れる。
+UITransform2D MakeChildTransform(GameObject& go, const UITransform2D& resolved,
+                                 const Rect& selfRect, bool applySelfTransform)
+{
     UITransform2D childTransform = resolved;
-    // 子のアンカーは「この要素の矩形」に対する割合。Canvas 自身は矩形を持たないので、
-    // 呼び出し元が入れた寸法をそのまま渡す。上書きすると transform.scale (既定 1,1) が
-    // 親サイズになり、直下の子のアンカーが常に潰れる。
     if (applySelfTransform) {
         childTransform.parentSize = selfRect.size;
     }
     if (const auto* scroll = go.GetComponent<UIScrollView>(); scroll && scroll->enabled) {
         childTransform.position -= RotateUIVector(scroll->scrollPosition, resolved.rotationZ);
     }
+    return childTransform;
+}
+
+/// @brief UIButton を更新する。面積の無い矩形ではヒット判定せず状態を初期化する。
+/// @return ボタンが入力を消費したか。
+/// @note UIImage の有無に関わらず、解決した矩形に面積があればヒット判定する
+/// (UIText や子要素だけで構成されるボタンのため)。
+/// 判定に使う矩形は selfRect。scale で決めると「見えているのに押せない」が出る。
+bool UpdateButtonWidget(UIButton& button, const Rect& selfRect, const UIEventScope& scope,
+                        bool inputAvailable, bool consumed)
+{
+    if (selfRect.size.x > 0.0f && selfRect.size.y > 0.0f) {
+        const math::Vector2 effectiveMouse = inputAvailable && !consumed
+            ? scope.mouse
+            : math::Vector2{ -1.0e30f, -1.0e30f };
+        return UpdateButton(button, selfRect, effectiveMouse, scope.mousePressed);
+    }
+    button.onClick          = false;
+    button.onEnter          = false;
+    button.onExit           = false;
+    button.state            = UIButtonState::NORMAL;
+    button.wasPressedOnThis = false;
+    button.lastMouseState   = scope.mousePressed;
+    return false;
+}
+
+/// @brief Slider: 押した瞬間にドラッグを始め、押している間はマウス位置から値を決める。
+bool UpdateSliderWidget(const WidgetInput& w, UISlider& slider)
+{
+    bool consumed = false;
+    slider.onValueChanged = false;
+    const bool justPressed = w.mousePressed && !slider.runtimeLastMouse;
+    if (slider.enabled && slider.interactable && w.canReceive && justPressed && w.hit) {
+        slider.runtimeDragging = true;
+    }
+    if (!w.mousePressed) {
+        slider.runtimeDragging = false;
+    }
+    if (slider.runtimeDragging) {
+        const float axisSize = slider.vertical ? w.rect.size.y : w.rect.size.x;
+        const float axisPosition = slider.vertical
+            ? w.mouse.y - w.rect.pos.y
+            : w.mouse.x - w.rect.pos.x;
+        float normalized = axisSize > 0.0f
+            ? std::clamp(axisPosition / axisSize, 0.0f, 1.0f) : 0.0f;
+        if (slider.vertical) {
+            normalized = 1.0f - normalized;
+        }
+        float next = slider.minimum + (slider.maximum - slider.minimum) * normalized;
+        if (slider.wholeNumbers) {
+            next = std::round(next);
+        }
+        next = std::clamp(next, (std::min)(slider.minimum, slider.maximum),
+                          (std::max)(slider.minimum, slider.maximum));
+        slider.onValueChanged = next != slider.value;
+        slider.value = next;
+        if (auto* sliderImage = w.go.GetComponent<UIImage>()) {
+            const float range = slider.maximum - slider.minimum;
+            sliderImage->fillAmount = std::abs(range) > 0.000001f
+                ? std::clamp((slider.value - slider.minimum) / range, 0.0f, 1.0f)
+                : 0.0f;
+            sliderImage->fillOrigin = slider.vertical
+                ? UIImageFillOrigin::Bottom : UIImageFillOrigin::Left;
+        }
+        consumed = true;
+    }
+    slider.runtimeLastMouse = w.mousePressed;
+    return consumed;
+}
+
+/// @brief Toggle: 押下と解放から、値の切り替えを判定する。
+bool UpdateToggleWidget(const WidgetInput& w, UIToggle& toggle)
+{
+    bool consumed = false;
+    toggle.onValueChanged = false;
+    const bool justPressed = w.mousePressed && !toggle.runtimeLastMouse;
+    const bool justReleased = !w.mousePressed && toggle.runtimeLastMouse;
+    if (toggle.enabled && toggle.interactable && w.canReceive && justPressed && w.hit) {
+        toggle.runtimePressedHere = true;
+    }
+    if (justReleased) {
+        if (toggle.runtimePressedHere && w.hit) {
+            toggle.isOn = !toggle.isOn;
+            toggle.onValueChanged = true;
+            consumed = true;
+        }
+        toggle.runtimePressedHere = false;
+    }
+    toggle.runtimeLastMouse = w.mousePressed;
+    return consumed;
+}
+
+/// @brief ScrollView: ホイールによるスクロール。
+bool UpdateScrollWidget(const WidgetInput& w, UIScrollView& scroll)
+{
+    scroll.onValueChanged = false;
+    const float wheel = w.ctx.gameplayInput ? input::input_detail::GameInputAccess::MouseScrollDelta()
+        : input::Input::MouseScrollDelta();
+    if (!(scroll.enabled && w.canReceive && w.hit && wheel != 0.0f)) {
+        return false;
+    }
+    if (scroll.vertical) {
+        scroll.scrollPosition.y -= wheel * scroll.sensitivity;
+    }
+    if (scroll.horizontal) {
+        scroll.scrollPosition.x -= wheel * scroll.sensitivity;
+    }
+    scroll.scrollPosition.x = std::clamp(scroll.scrollPosition.x, 0.0f,
+        (std::max)(0.0f, scroll.contentSize.x - w.rect.size.x));
+    scroll.scrollPosition.y = std::clamp(scroll.scrollPosition.y, 0.0f,
+        (std::max)(0.0f, scroll.contentSize.y - w.rect.size.y));
+    scroll.onValueChanged = true;
+    return true;
+}
+
+/// @brief 入力欄へ 1 バイトの入力を反映する (削除・改行・送信・通常の文字)。
+void ApplyInputFieldByte(UIInputField& field, char character)
+{
+    if (character == '\b') {
+        if (!field.text.empty()) {
+            size_t characterStart = field.text.size() - 1;
+            while (characterStart > 0
+                   && (static_cast<unsigned char>(field.text[characterStart]) & 0xC0u) == 0x80u) {
+                --characterStart;
+            }
+            field.text.erase(characterStart);
+            field.onValueChanged = true;
+        }
+        return;
+    }
+    if (character == '\r' || character == '\n') {
+        if (field.multiline) {
+            field.text.push_back('\n');
+            field.onValueChanged = true;
+        } else {
+            field.onSubmit = true;
+            field.focused = false;
+        }
+        return;
+    }
+    if (!AcceptsInputByte(field, character)) {
+        return;
+    }
+
+    // 既存の入力上限は UTF-8 のバイト数。削除・改行・送信には適用しない。
+    if (field.characterLimit > 0 && static_cast<int>(field.text.size()) >= field.characterLimit) {
+        return;
+    }
+    field.text.push_back(character);
+    field.onValueChanged = true;
+}
+
+/// @brief InputField: フォーカスと文字入力。表示用の UIText も更新する。
+bool UpdateInputFieldWidget(const WidgetInput& w, UIInputField& field)
+{
+    bool consumed = false;
+    field.onValueChanged = false;
+    field.onSubmit = false;
+    if (w.mousePressed && w.canReceive) {
+        field.focused = w.hit;
+    }
+    if (field.enabled && field.interactable && field.focused) {
+        const auto text = w.ctx.gameplayInput ? input::input_detail::GameInputAccess::TextInput() : input::Input::TextInput();
+        for (const char character : text) {
+            ApplyInputFieldByte(field, character);
+        }
+        field.caretPosition = field.text.size();
+        consumed = w.hit;
+    }
+    if (auto* inputText = w.go.GetComponent<UIText>()) {
+        if (field.text.empty()) {
+            inputText->text = field.placeholder;
+        } else if (field.contentType == UIInputContentType::Password) {
+            inputText->text.assign(field.text.size(), '*');
+        } else {
+            inputText->text = field.text;
+        }
+    }
+    return consumed;
+}
+
+/// @brief UIEventTrigger: ポインターの動きをイベントへ変換する。
+bool UpdateEventTriggerWidget(const WidgetInput& w, UIEventTrigger& trigger)
+{
+    trigger.pointerEnter = trigger.pointerExit = false;
+    trigger.pointerDown = trigger.pointerUp = trigger.pointerClick = false;
+    trigger.beginDrag = trigger.drag = trigger.endDrag = false;
+    trigger.pointerPosition = w.mouse;
+    trigger.dragDelta = w.mouse - trigger.runtimeLastPointer;
+    const bool currentHit = trigger.enabled && w.canReceive && w.hit;
+    trigger.pointerEnter = currentHit && !trigger.runtimeHovered;
+    trigger.pointerExit = !currentHit && trigger.runtimeHovered;
+    trigger.pointerDown = currentHit && w.mousePressed && !trigger.runtimeLastMouse;
+    trigger.pointerUp = !w.mousePressed && trigger.runtimeLastMouse
+        && trigger.runtimePressedHere;
+    if (trigger.pointerDown) {
+        trigger.runtimePressedHere = true;
+        trigger.beginDrag = true;
+    }
+    trigger.drag = trigger.runtimePressedHere && w.mousePressed
+        && trigger.dragDelta != math::Vector2::ZERO;
+    if (trigger.pointerUp) {
+        trigger.pointerClick = currentHit;
+        trigger.endDrag = true;
+        trigger.runtimePressedHere = false;
+    }
+    trigger.runtimeHovered = currentHit;
+    trigger.runtimeLastMouse = w.mousePressed;
+    trigger.runtimeLastPointer = w.mouse;
+    return trigger.pointerDown || trigger.drag;
+}
+
+/// @brief 落とし先: 走査は最前面から降りてくるので、最初に当たった受け皿がいちばん手前。
+void UpdateDropTargetWidget(const WidgetInput& w, UIDropTarget& target)
+{
+    target.received = false;
+    target.hovered  = false;
+    if (target.enabled && w.hit && w.ctx.dragFrame.hoveredTarget == nullptr
+        && &w.go != w.ctx.dragFrame.activeSource) {
+        w.ctx.dragFrame.hoveredTarget = &w.go;
+    }
+}
+
+/// @brief 掴んで運ぶ。
+bool UpdateDragSourceWidget(const WidgetInput& w, UIDragSource& drag)
+{
+    bool consumed = false;
+    GameObject& go = w.go;
+    drag.dropped = false;
+    drag.droppedOn = {};
+    const bool justPressed  = w.mousePressed && !drag.runtimeLastMouse;
+    const bool justReleased = !w.mousePressed && drag.runtimeLastMouse;
+
+    if (drag.enabled && w.canReceive && justPressed && w.hit) {
+        drag.dragging = true;
+        drag.originPosition = { go.transform.position.x, go.transform.position.y };
+        // 掴んだ点と要素の左上のずれ。これを保たないと、掴んだ瞬間に
+        // 要素がポインターへ吸い付いて飛ぶ。
+        drag.grabOffset = { w.mouse.x - w.rect.pos.x,
+                            w.mouse.y - w.rect.pos.y };
+        consumed = true;
+    }
+
+    if (drag.dragging) {
+        w.ctx.dragFrame.activeSource = &go;
+        if (drag.moveWithPointer) {
+            // rect は親の矩形とアンカーを解いた結果なので、その差分だけ動かす。
+            // ローカル位置へ直接代入すると、アンカーを付けた要素が飛ぶ。
+            const math::Vector2 desired = { w.mouse.x - drag.grabOffset.x,
+                                            w.mouse.y - drag.grabOffset.y };
+            go.transform.position.x += desired.x - w.rect.pos.x;
+            go.transform.position.y += desired.y - w.rect.pos.y;
+        }
+        consumed = true;
+        if (justReleased) {
+            drag.dragging = false;
+            // 落とし先の確定は階層を見終わってから (受け皿がまだ来ていない可能性)。
+            w.ctx.dragFrame.releasedSource = &w.go;
+        }
+    }
+    drag.runtimeLastMouse = w.mousePressed;
+    return consumed;
+}
+
+/// @brief 矩形に入ったかを判定してから、widget を種類ごとに反応させる。
+/// @return widget が入力を消費したか。
+bool UpdateWidgets(const WidgetInput& w)
+{
+    GameObject& go = w.go;
+    bool consumed = false;
+    if (auto* slider = go.GetComponent<UISlider>()) {
+        consumed |= UpdateSliderWidget(w, *slider);
+    }
+    if (auto* toggle = go.GetComponent<UIToggle>()) {
+        consumed |= UpdateToggleWidget(w, *toggle);
+    }
+    if (auto* scroll = go.GetComponent<UIScrollView>()) {
+        consumed |= UpdateScrollWidget(w, *scroll);
+    }
+    if (auto* field = go.GetComponent<UIInputField>()) {
+        consumed |= UpdateInputFieldWidget(w, *field);
+    }
+    if (auto* trigger = go.GetComponent<UIEventTrigger>()) {
+        consumed |= UpdateEventTriggerWidget(w, *trigger);
+    }
+    if (auto* target = go.GetComponent<UIDropTarget>()) {
+        UpdateDropTargetWidget(w, *target);
+    }
+    if (auto* drag = go.GetComponent<UIDragSource>()) {
+        consumed |= UpdateDragSourceWidget(w, *drag);
+    }
+    return consumed;
+}
+
+/// @name UIButton イベント処理
+bool ProcessUIEventsRecursive(GameObject& go, UIInteractionContext& ctx, const UIEventScope& scope)
+{
+    if (!go.activeInHierarchy()) {
+        return false;
+    }
+
+    bool groupInteractable   = scope.groupInteractable;
+    bool groupBlocksRaycasts = scope.groupBlocksRaycasts;
+    ApplyCanvasGroupState(go, groupInteractable, groupBlocksRaycasts);
+    // 触れない群は配下ごと入力の対象から外す。走査自体は続ける ─ ドラッグ中の
+    // 位置追従など、入力を受けない要素にも毎フレーム更新したい状態がある。
+    const bool inputAvailable = scope.inputAvailable && groupInteractable;
+
+    const UITransform2D resolved = scope.applySelfTransform
+        ? ComposeUITransform(scope.parentTransform, go.transform, scope.parentTransform.parentSize)
+        : scope.parentTransform;
+
+    const Rect selfRect = RectFromTransform(go, resolved);
+    const bool insideSelf = PointInRect(scope.mouse, selfRect);
+    bool childrenInputAvailable = inputAvailable;
+    // Mask も Scroll View も、枠の外に出た中身は触れない。描画のクリップと同じ条件に
+    // しないと、スクロールした先の項目を「見えないまま」踏むことになる。
+    if (ElementClipsChildren(go) && !insideSelf) {
+        childrenInputAvailable = false;
+    }
+    const UITransform2D childTransform = MakeChildTransform(go, resolved, selfRect, scope.applySelfTransform);
 
     // 描画順の逆から入力を解決し、重なった UI では最前面の要素だけがポインターを受け取る。
     bool consumed = false;
-    std::vector<GameObject*>& children = AcquireChildScratch(ctx, depth);
+    std::vector<GameObject*>& children = AcquireChildScratch(ctx, scope.depth);
     SortUIChildren(go, children);
     for (auto it = children.rbegin(); it != children.rend(); ++it) {
-        consumed |= ProcessUIEventsRecursive(**it, ctx, childTransform, mouseInCanvasSpace,
-                                             mousePressed, childrenInputAvailable && !consumed,
-                                             true, depth + 1,
-                                             groupInteractable, groupBlocksRaycasts);
+        const UIEventScope childScope{childTransform, scope.mouse, scope.mousePressed,
+            childrenInputAvailable && !consumed, true, scope.depth + 1,
+            groupInteractable, groupBlocksRaycasts};
+        consumed |= ProcessUIEventsRecursive(**it, ctx, childScope);
     }
 
-    auto* button = go.GetComponent<UIButton>();
-    if (button) {
-        // UIImage の有無に関わらず、解決した矩形に面積があればヒット判定する
-        // (UIText や子要素だけで構成されるボタンのため)。
-        // 判定に使う矩形は selfRect。scale で決めると「見えているのに押せない」が出る。
-        if (selfRect.size.x > 0.0f && selfRect.size.y > 0.0f) {
-            const math::Vector2 effectiveMouse = inputAvailable && !consumed
-                ? mouseInCanvasSpace
-                : math::Vector2{ -1.0e30f, -1.0e30f };
-            consumed |= UpdateButton(*button, selfRect, effectiveMouse, mousePressed);
-        }
-        else {
-            button->onClick          = false;
-            button->onEnter          = false;
-            button->onExit           = false;
-            button->state            = UIButtonState::NORMAL;
-            button->wasPressedOnThis = false;
-            button->lastMouseState   = mousePressed;
-        }
+    if (auto* button = go.GetComponent<UIButton>()) {
+        const bool buttonConsumed = UpdateButtonWidget(*button, selfRect, scope, inputAvailable, consumed);
+        consumed |= buttonConsumed;
     }
 
     // ここから先の widget は、矩形に入ったかどうかを判定してから、種類ごとに反応させる。
     const Rect rect = RectFromTransform(go, resolved);
-    const bool hit = mouseInCanvasSpace.x >= rect.pos.x
-        && mouseInCanvasSpace.x <= rect.pos.x + rect.size.x
-        && mouseInCanvasSpace.y >= rect.pos.y
-        && mouseInCanvasSpace.y <= rect.pos.y + rect.size.y;
-    const bool canReceive = inputAvailable && !consumed;
-
-    // Slider: 押した瞬間にドラッグを始め、押している間はマウス位置から値を決める。
-    if (auto* slider = go.GetComponent<UISlider>()) {
-        slider->onValueChanged = false;
-        const bool justPressed = mousePressed && !slider->runtimeLastMouse;
-        if (slider->enabled && slider->interactable && canReceive && justPressed && hit) {
-            slider->runtimeDragging = true;
-        }
-        if (!mousePressed) {
-            slider->runtimeDragging = false;
-        }
-        if (slider->runtimeDragging) {
-            const float axisSize = slider->vertical ? rect.size.y : rect.size.x;
-            const float axisPosition = slider->vertical
-                ? mouseInCanvasSpace.y - rect.pos.y
-                : mouseInCanvasSpace.x - rect.pos.x;
-            float normalized = axisSize > 0.0f
-                ? std::clamp(axisPosition / axisSize, 0.0f, 1.0f) : 0.0f;
-            if (slider->vertical) {
-                normalized = 1.0f - normalized;
-            }
-            float next = slider->minimum + (slider->maximum - slider->minimum) * normalized;
-            if (slider->wholeNumbers) {
-                next = std::round(next);
-            }
-            next = std::clamp(next, (std::min)(slider->minimum, slider->maximum),
-                              (std::max)(slider->minimum, slider->maximum));
-            slider->onValueChanged = next != slider->value;
-            slider->value = next;
-            if (auto* sliderImage = go.GetComponent<UIImage>()) {
-                const float range = slider->maximum - slider->minimum;
-                sliderImage->fillAmount = std::abs(range) > 0.000001f
-                    ? std::clamp((slider->value - slider->minimum) / range, 0.0f, 1.0f)
-                    : 0.0f;
-                sliderImage->fillOrigin = slider->vertical
-                    ? UIImageFillOrigin::Bottom : UIImageFillOrigin::Left;
-            }
-            consumed = true;
-        }
-        slider->runtimeLastMouse = mousePressed;
-    }
-
-    // Toggle: 押下と解放から、値の切り替えを判定する。
-    if (auto* toggle = go.GetComponent<UIToggle>()) {
-        toggle->onValueChanged = false;
-        const bool justPressed = mousePressed && !toggle->runtimeLastMouse;
-        const bool justReleased = !mousePressed && toggle->runtimeLastMouse;
-        if (toggle->enabled && toggle->interactable && canReceive && justPressed && hit) {
-            toggle->runtimePressedHere = true;
-        }
-        if (justReleased) {
-            if (toggle->runtimePressedHere && hit) {
-                toggle->isOn = !toggle->isOn;
-                toggle->onValueChanged = true;
-                consumed = true;
-            }
-            toggle->runtimePressedHere = false;
-        }
-        toggle->runtimeLastMouse = mousePressed;
-    }
-
-    // ScrollView: ドラッグとホイールによるスクロール。
-    if (auto* scroll = go.GetComponent<UIScrollView>()) {
-        scroll->onValueChanged = false;
-        const float wheel = ctx.gameplayInput ? input::input_detail::GameInputAccess::MouseScrollDelta()
-            : input::Input::MouseScrollDelta();
-        if (scroll->enabled && canReceive && hit && wheel != 0.0f) {
-            if (scroll->vertical) {
-                scroll->scrollPosition.y -= wheel * scroll->sensitivity;
-            }
-            if (scroll->horizontal) {
-                scroll->scrollPosition.x -= wheel * scroll->sensitivity;
-            }
-            scroll->scrollPosition.x = std::clamp(scroll->scrollPosition.x, 0.0f,
-                (std::max)(0.0f, scroll->contentSize.x - rect.size.x));
-            scroll->scrollPosition.y = std::clamp(scroll->scrollPosition.y, 0.0f,
-                (std::max)(0.0f, scroll->contentSize.y - rect.size.y));
-            scroll->onValueChanged = true;
-            consumed = true;
-        }
-    }
-
-    // InputField: フォーカスと文字入力。
-    if (auto* field = go.GetComponent<UIInputField>()) {
-        field->onValueChanged = false;
-        field->onSubmit = false;
-        if (mousePressed && canReceive) {
-            field->focused = hit;
-        }
-        if (field->enabled && field->interactable && field->focused) {
-            const auto text = ctx.gameplayInput ? input::input_detail::GameInputAccess::TextInput() : input::Input::TextInput();
-            for (const char character : text) {
-                if (character == '\b') {
-                    if (!field->text.empty()) {
-                        size_t characterStart = field->text.size() - 1;
-                        while (characterStart > 0
-                               && (static_cast<unsigned char>(field->text[characterStart]) & 0xC0u) == 0x80u) {
-                            --characterStart;
-                        }
-                        field->text.erase(characterStart);
-                        field->onValueChanged = true;
-                    }
-                    continue;
-                }
-                if (character == '\r' || character == '\n') {
-                    if (field->multiline) {
-                        field->text.push_back('\n');
-                        field->onValueChanged = true;
-                    } else {
-                        field->onSubmit = true;
-                        field->focused = false;
-                    }
-                    continue;
-                }
-                if (!AcceptsInputByte(*field, character)) {
-                    continue;
-                }
-
-                // 既存の入力上限は UTF-8 のバイト数。削除・改行・送信には適用しない。
-                if (field->characterLimit > 0 && static_cast<int>(field->text.size()) >= field->characterLimit) {
-                    continue;
-                }
-                field->text.push_back(character);
-                field->onValueChanged = true;
-            }
-            field->caretPosition = field->text.size();
-            consumed |= hit;
-        }
-        if (auto* inputText = go.GetComponent<UIText>()) {
-            if (field->text.empty()) {
-                inputText->text = field->placeholder;
-            } else if (field->contentType == UIInputContentType::Password) {
-                inputText->text.assign(field->text.size(), '*');
-            } else {
-                inputText->text = field->text;
-            }
-        }
-    }
-
-    // UIEventTrigger: ポインターの動きをイベントへ変換する。
-    if (auto* trigger = go.GetComponent<UIEventTrigger>()) {
-        trigger->pointerEnter = trigger->pointerExit = false;
-        trigger->pointerDown = trigger->pointerUp = trigger->pointerClick = false;
-        trigger->beginDrag = trigger->drag = trigger->endDrag = false;
-        trigger->pointerPosition = mouseInCanvasSpace;
-        trigger->dragDelta = mouseInCanvasSpace - trigger->runtimeLastPointer;
-        const bool currentHit = trigger->enabled && canReceive && hit;
-        trigger->pointerEnter = currentHit && !trigger->runtimeHovered;
-        trigger->pointerExit = !currentHit && trigger->runtimeHovered;
-        trigger->pointerDown = currentHit && mousePressed && !trigger->runtimeLastMouse;
-        trigger->pointerUp = !mousePressed && trigger->runtimeLastMouse
-            && trigger->runtimePressedHere;
-        if (trigger->pointerDown) {
-            trigger->runtimePressedHere = true;
-            trigger->beginDrag = true;
-        }
-        trigger->drag = trigger->runtimePressedHere && mousePressed
-            && trigger->dragDelta != math::Vector2::ZERO;
-        if (trigger->pointerUp) {
-            trigger->pointerClick = currentHit;
-            trigger->endDrag = true;
-            trigger->runtimePressedHere = false;
-        }
-        trigger->runtimeHovered = currentHit;
-        trigger->runtimeLastMouse = mousePressed;
-        trigger->runtimeLastPointer = mouseInCanvasSpace;
-        consumed |= trigger->pointerDown || trigger->drag;
-    }
-
-    // 落とし先
-    // 走査は最前面から降りてくるので、最初に当たった受け皿がいちばん手前。
-    if (auto* target = go.GetComponent<UIDropTarget>()) {
-        target->received = false;
-        target->hovered  = false;
-        if (target->enabled && hit && ctx.dragFrame.hoveredTarget == nullptr
-            && &go != ctx.dragFrame.activeSource) {
-            ctx.dragFrame.hoveredTarget = &go;
-        }
-    }
-
-    // 掴んで運ぶ
-    if (auto* drag = go.GetComponent<UIDragSource>()) {
-        drag->dropped = false;
-        drag->droppedOn = {};
-        const bool justPressed  = mousePressed && !drag->runtimeLastMouse;
-        const bool justReleased = !mousePressed && drag->runtimeLastMouse;
-
-        if (drag->enabled && canReceive && justPressed && hit) {
-            drag->dragging = true;
-            drag->originPosition = { go.transform.position.x, go.transform.position.y };
-            // 掴んだ点と要素の左上のずれ。これを保たないと、掴んだ瞬間に
-            // 要素がポインターへ吸い付いて飛ぶ。
-            drag->grabOffset = { mouseInCanvasSpace.x - rect.pos.x,
-                                 mouseInCanvasSpace.y - rect.pos.y };
-            consumed = true;
-        }
-
-        if (drag->dragging) {
-            ctx.dragFrame.activeSource = &go;
-            if (drag->moveWithPointer) {
-                // rect は親の矩形とアンカーを解いた結果なので、その差分だけ動かす。
-                // ローカル位置へ直接代入すると、アンカーを付けた要素が飛ぶ。
-                const math::Vector2 desired = { mouseInCanvasSpace.x - drag->grabOffset.x,
-                                                mouseInCanvasSpace.y - drag->grabOffset.y };
-                go.transform.position.x += desired.x - rect.pos.x;
-                go.transform.position.y += desired.y - rect.pos.y;
-            }
-            consumed = true;
-            if (justReleased) {
-                drag->dragging = false;
-                // 落とし先の確定は階層を見終わってから (受け皿がまだ来ていない可能性)。
-                ctx.dragFrame.releasedSource = &go;
-            }
-        }
-        drag->runtimeLastMouse = mousePressed;
-    }
+    const WidgetInput widgetInput{ctx, go, rect, scope.mouse, scope.mousePressed,
+        PointInRect(scope.mouse, rect), inputAvailable && !consumed};
+    consumed |= UpdateWidgets(widgetInput);
 
     // 素通しの群は「当たったが吸わない」。背後の要素へ判定を渡す。
     if (!groupBlocksRaycasts) {
@@ -783,39 +922,16 @@ bool ProcessUIEventsRecursive(GameObject& go,
     return consumed;
 }
 
-bool HitUIElement(GameObject& go, const UITransform2D& parent, math::Vector2 pointer,
-    bool applyTransform = true, bool interactable = true, bool blocks = true)
+/// ポインター判定へ親から引き継ぐ状態。
+struct UIHitScope {
+    bool applyTransform = true; ///< 自身の変換を親へ合成するか。Canvas ルートは false。
+    bool interactable = true; ///< 上位の UICanvasGroup が入力を許しているか。
+    bool blocks = true; ///< 上位の UICanvasGroup が当たりを吸うか。
+};
+
+/// @brief 入力を受ける widget (有効で操作可能なもの) を持っているか。
+bool HasPointerReceiver(GameObject& go)
 {
-    if (!go.activeInHierarchy()) {
-        return false;
-    }
-    if (const auto* group = go.GetComponent<UICanvasGroup>(); group && group->enabled) {
-        interactable = group->interactable && (group->ignoreParentGroups || interactable);
-        blocks = group->blocksRaycasts && (group->ignoreParentGroups || blocks);
-    }
-    const auto resolved = applyTransform
-        ? ComposeUITransform(parent, go.transform, parent.parentSize) : parent;
-    const Rect rect = RectFromTransform(go, resolved);
-    const bool hit = rect.size.x > 0.0f && rect.size.y > 0.0f
-        && pointer.x >= rect.pos.x && pointer.x <= rect.pos.x + rect.size.x
-        && pointer.y >= rect.pos.y && pointer.y <= rect.pos.y + rect.size.y;
-    auto childTransform = resolved;
-    if (applyTransform) {
-        childTransform.parentSize = rect.size;
-    }
-    if (const auto* scroll = go.GetComponent<UIScrollView>(); scroll && scroll->enabled) {
-        childTransform.position -= RotateUIVector(scroll->scrollPosition, resolved.rotationZ);
-    }
-    if (!ElementClipsChildren(go) || hit) {
-        for (int index = 0; index < go.GetChildCount(); ++index)
-            if (auto* child = go.GetChild(index);
-                child && HitUIElement(*child, childTransform, pointer, true, interactable, blocks)) {
-                return true;
-            }
-    }
-    if (!hit || !interactable || !blocks) {
-        return false;
-    }
     if (const auto* control = go.GetComponent<UIButton>(); control && control->enabled && control->isInteractable) {
         return true;
     }
@@ -839,6 +955,35 @@ bool HitUIElement(GameObject& go, const UITransform2D& parent, math::Vector2 poi
     }
     const auto* dropTarget = go.GetComponent<UIDropTarget>();
     return dropTarget && dropTarget->enabled;
+}
+
+bool HitUIElement(GameObject& go, const UITransform2D& parent, math::Vector2 pointer, UIHitScope scope = {})
+{
+    if (!go.activeInHierarchy()) {
+        return false;
+    }
+    bool interactable = scope.interactable;
+    bool blocks = scope.blocks;
+    if (const auto* group = go.GetComponent<UICanvasGroup>(); group && group->enabled) {
+        interactable = group->interactable && (group->ignoreParentGroups || interactable);
+        blocks = group->blocksRaycasts && (group->ignoreParentGroups || blocks);
+    }
+    const auto resolved = scope.applyTransform
+        ? ComposeUITransform(parent, go.transform, parent.parentSize) : parent;
+    const Rect rect = RectFromTransform(go, resolved);
+    const bool hit = rect.size.x > 0.0f && rect.size.y > 0.0f && PointInRect(pointer, rect);
+    const auto childTransform = MakeChildTransform(go, resolved, rect, scope.applyTransform);
+    if (!ElementClipsChildren(go) || hit) {
+        for (int index = 0; index < go.GetChildCount(); ++index)
+            if (auto* child = go.GetChild(index);
+                child && HitUIElement(*child, childTransform, pointer, UIHitScope{true, interactable, blocks})) {
+                return true;
+            }
+    }
+    if (!hit || !interactable || !blocks) {
+        return false;
+    }
+    return HasPointerReceiver(go);
 }
 
 bool ResolveCanvasPhysicalPointer(GameObject& go, const UICanvas& canvas, const UIInputView& view,
@@ -1095,26 +1240,122 @@ bool ReadNavigationSubmit(bool gameplayInput)
     return pad >= 0 && input::Gamepad::ButtonHeld(input::GamepadButton::A, pad);
 }
 
+/// フォーカス更新の入力。
+struct NavigationInput {
+    Scene& scene; ///< 対象の Scene。
+    UICanvas& canvas; ///< フォーカスを持つ Canvas。
+    GameObject& canvasGO; ///< Canvas の GameObject。
+    const UITransform2D& canvasRoot; ///< Canvas ルートの変換。
+    float unscaledDeltaTime; ///< TimeScale 未適用のフレーム秒。
+};
+
+/// フォーカスが決めたポインターの位置と押下。
+struct NavigationPointer {
+    math::Vector2 position{}; ///< Canvas 空間の位置。
+    bool pressed = false; ///< 決定入力を押しているか。
+};
+
+/// @brief ナビゲーション入力を読める状態か。ゲーム入力が読めないときは、注入された入力があるときだけ読む。
+bool CanReadNavigationInput(bool gameplayInput)
+{
+    if (!(gameplayInput && !core::Cursor::CanReadGameInput())) {
+        return true;
+    }
+    bool injectedNavigation = false;
+    for (const auto key : {input::KeyCode::LEFT, input::KeyCode::RIGHT, input::KeyCode::UP,
+                          input::KeyCode::DOWN, input::KeyCode::ENTER, input::KeyCode::SPACE}) {
+        injectedNavigation |= input::input_detail::GameInputAccess::InjectedKeyPending(key);
+    }
+    return injectedNavigation;
+}
+
+/// @brief いまのフォーカスの候補を返す。消えていたら selectOnStart の候補、無ければ先頭を選び直す。
+const UINavCandidate* ResolveFocusedCandidate(UICanvas& canvas, const std::vector<UINavCandidate>& scratch)
+{
+    for (const UINavCandidate& candidate : scratch)
+        if (candidate.go->GetID() == canvas.focusedObject.id) {
+            return &candidate;
+        }
+
+    const UINavCandidate* current = nullptr;
+    for (const UINavCandidate& candidate : scratch)
+        if (candidate.nav->selectOnStart) {
+            current = &candidate;
+            break;
+        }
+    if (!current) {
+        current = &scratch.front();
+    }
+    canvas.focusedObject = { current->go->GetID() };
+    return current;
+}
+
+/// @brief 方向入力の繰り返し。倒し始めは即座に、以降は間隔をあけて 1 段ずつ。
+/// @return 今フレームにフォーカスを 1 段動かすなら true。
+bool AdvanceNavigationRepeat(UIInteractionContext& ctx, const UICanvas& canvas,
+                             const math::Vector2& dir, float unscaledDeltaTime)
+{
+    if (dir.x == 0.0f && dir.y == 0.0f) {
+        ctx.navHeldDirection = {};
+        ctx.navRepeatTimer   = 0.0f;
+        return false;
+    }
+    if (dir.x != ctx.navHeldDirection.x || dir.y != ctx.navHeldDirection.y) {
+        ctx.navHeldDirection = dir;
+        ctx.navRepeatTimer   = canvas.navigationRepeatDelay;
+        return true;
+    }
+    // 未スケールの時間を使う。ポーズ中のメニューは timeScale = 0 で動くため、
+    // スケール済みの刻みだと方向キーの連続入力が止まる。
+    ctx.navRepeatTimer -= unscaledDeltaTime;
+    if (ctx.navRepeatTimer <= 0.0f) {
+        ctx.navRepeatTimer = canvas.navigationRepeatInterval;
+        return true;
+    }
+    return false;
+}
+
+/// @brief 現在のフォーカスから方向 dir へ 1 段動かした先の候補を返す。動かせなければ nullptr。
+const UINavCandidate* FindNextFocus(Scene& scene, const std::vector<UINavCandidate>& scratch,
+                                    const UINavCandidate& current, const math::Vector2& dir)
+{
+    const UINavigation& nav = *current.nav;
+    GameObject* explicitNext = nullptr;
+    if (nav.mode == UINavigationMode::Explicit) {
+        const EntityRef& link = dir.x < 0.0f ? nav.left
+                              : dir.x > 0.0f ? nav.right
+                              : dir.y < 0.0f ? nav.up
+                                             : nav.down;
+        explicitNext = link.Resolve(scene);
+    }
+    if (nav.mode == UINavigationMode::None) {
+        return nullptr;
+    }
+    if (explicitNext) {
+        for (const UINavCandidate& candidate : scratch)
+            if (candidate.go == explicitNext) {
+                return &candidate;
+            }
+        return nullptr;
+    }
+    if (nav.mode == UINavigationMode::Automatic) {
+        return FindNearestInDirection(scratch, current, dir, current.go);
+    }
+    return nullptr;
+}
+
 /// @note フォーカスを更新し、決まった位置へポインターを移す。
 /// @note 動かしたら true (呼び出し側はこのフレームのポインターをフォーカスへ寄せる)。
-/// @param[in] unscaledDeltaTime TimeScale 未適用のフレーム秒。方向入力の繰り返し間隔を進める。
-bool UINavigationSystem(Scene& scene, UICanvas& canvas, GameObject& canvasGO,
-                        const UITransform2D& canvasRoot,
-                        std::vector<UINavCandidate>& scratch, UIInteractionContext& ctx, bool gameplayInput,
-                        math::Vector2& pointerPosition, bool& pointerPressed, float unscaledDeltaTime)
+/// @param[in] in.unscaledDeltaTime TimeScale 未適用のフレーム秒。方向入力の繰り返し間隔を進める。
+bool UINavigationSystem(const NavigationInput& in, UIInteractionContext& ctx, NavigationPointer& pointer)
 {
-    if (gameplayInput && !core::Cursor::CanReadGameInput()) {
-        bool injectedNavigation = false;
-        for (const auto key : {input::KeyCode::LEFT, input::KeyCode::RIGHT, input::KeyCode::UP,
-                              input::KeyCode::DOWN, input::KeyCode::ENTER, input::KeyCode::SPACE}) {
-            injectedNavigation |= input::input_detail::GameInputAccess::InjectedKeyPending(key);
-        }
-        if (!injectedNavigation) {
-            return false;
-        }
+    const bool gameplayInput = ctx.gameplayInput;
+    if (!CanReadNavigationInput(gameplayInput)) {
+        return false;
     }
+    std::vector<UINavCandidate>& scratch = ctx.navigationScratch;
     scratch.clear();
-    CollectNavCandidates(canvasGO, canvasRoot, false, true, scratch);
+    CollectNavCandidates(in.canvasGO, in.canvasRoot, false, true, scratch);
     for (UINavCandidate& candidate : scratch) {
         candidate.nav->focused = false;
     }
@@ -1123,71 +1364,13 @@ bool UINavigationSystem(Scene& scene, UICanvas& canvas, GameObject& canvasGO,
     }
 
     // いまのフォーカス。消えていたら選び直す。
-    const UINavCandidate* current = nullptr;
-    for (const UINavCandidate& candidate : scratch)
-        if (candidate.go->GetID() == canvas.focusedObject.id) {
-            current = &candidate;
-            break;
-        }
+    const UINavCandidate* current = ResolveFocusedCandidate(in.canvas, scratch);
 
-    if (!current) {
-        for (const UINavCandidate& candidate : scratch)
-            if (candidate.nav->selectOnStart) {
-                current = &candidate;
-                break;
-            }
-        if (!current) {
-            current = &scratch.front();
-        }
-        canvas.focusedObject = { current->go->GetID() };
-    }
-
-    // 方向入力の繰り返し。倒し始めは即座に、以降は間隔をあけて 1 段ずつ。
     const math::Vector2 dir = ReadNavigationDirection(gameplayInput);
-    bool step = false;
-    if (dir.x == 0.0f && dir.y == 0.0f) {
-        ctx.navHeldDirection = {};
-        ctx.navRepeatTimer   = 0.0f;
-    } else if (dir.x != ctx.navHeldDirection.x || dir.y != ctx.navHeldDirection.y) {
-        ctx.navHeldDirection = dir;
-        ctx.navRepeatTimer   = canvas.navigationRepeatDelay;
-        step = true;
-    } else {
-        // 未スケールの時間を使う。ポーズ中のメニューは timeScale = 0 で動くため、
-        // スケール済みの刻みだと方向キーの連続入力が止まる。
-        ctx.navRepeatTimer -= unscaledDeltaTime;
-        if (ctx.navRepeatTimer <= 0.0f) {
-            ctx.navRepeatTimer = canvas.navigationRepeatInterval;
-            step = true;
-        }
-    }
-
-    if (step) {
-        const UINavigation& nav = *current->nav;
-        GameObject* explicitNext = nullptr;
-        if (nav.mode == UINavigationMode::Explicit) {
-            const EntityRef& link = dir.x < 0.0f ? nav.left
-                                  : dir.x > 0.0f ? nav.right
-                                  : dir.y < 0.0f ? nav.up
-                                                 : nav.down;
-            explicitNext = link.Resolve(scene);
-        }
-
-        if (nav.mode != UINavigationMode::None) {
-            const UINavCandidate* next = nullptr;
-            if (explicitNext) {
-                for (const UINavCandidate& candidate : scratch)
-                    if (candidate.go == explicitNext) {
-                        next = &candidate;
-                        break;
-                    }
-            } else if (nav.mode == UINavigationMode::Automatic) {
-                next = FindNearestInDirection(scratch, *current, dir, current->go);
-            }
-            if (next) {
-                current = next;
-                canvas.focusedObject = { next->go->GetID() };
-            }
+    if (AdvanceNavigationRepeat(ctx, in.canvas, dir, in.unscaledDeltaTime)) {
+        if (const UINavCandidate* next = FindNextFocus(in.scene, scratch, *current, dir)) {
+            current = next;
+            in.canvas.focusedObject = { next->go->GetID() };
         }
     }
 
@@ -1196,9 +1379,9 @@ bool UINavigationSystem(Scene& scene, UICanvas& canvas, GameObject& canvasGO,
     // ポインターをフォーカスの中心へ置く。ここから先は既存のウィジェットが
     // マウスと同じように反応する (理由は UIPointer.hpp を参照)。
     // 組み込みナビゲーションの状態はこのパスに限り、仮想入力の所有はスクリプトが設定した UIPointer にだけ残す。
-    pointerPosition = { current->rectPosition.x + current->rectSize.x * 0.5f,
-                        current->rectPosition.y + current->rectSize.y * 0.5f };
-    pointerPressed = ReadNavigationSubmit(gameplayInput);
+    pointer.position = { current->rectPosition.x + current->rectSize.x * 0.5f,
+                         current->rectPosition.y + current->rectSize.y * 0.5f };
+    pointer.pressed = ReadNavigationSubmit(gameplayInput);
     return true;
 }
 
@@ -1228,66 +1411,137 @@ void CancelUIInteractionsRecursive(GameObject& go)
         }
 }
 
-void UIEventSystem(Scene& scene,
-                   const std::vector<CanvasEntry>& canvases,
-                   UIInteractionContext& ctx,
-                   float viewportWidth,
-                   float viewportHeight,
-                   math::Vector2 rawMouseInViewport,
-                   bool mousePressed,
-                   const math::Matrix4& viewProjection,
-                   math::Vector3 cameraWorldPos,
-                   math::Quaternion cameraWorldRot,
-                   UIRenderTargetView targetView,
-                   float unscaledDeltaTime)
+/// UIEventSystem の入力。
+struct UIEventInput {
+    float viewportWidth = 0.0f; ///< ビューポートの幅。
+    float viewportHeight = 0.0f; ///< ビューポートの高さ。
+    math::Vector2 rawMouseInViewport; ///< ビューポート空間のポインター位置。
+    bool mousePressed = false; ///< ポインターを押しているか。
+    math::Matrix4 viewProjection; ///< カメラのビュー射影行列。
+    math::Vector3 cameraWorldPos; ///< カメラのワールド位置。
+    math::Quaternion cameraWorldRot; ///< カメラのワールド回転。
+    UIRenderTargetView targetView = UIRenderTargetView::GameViewport; ///< 描画対象のビュー。
+    float unscaledDeltaTime = 0.0f; ///< TimeScale 未適用のフレーム秒。
+};
+
+/// 方向入力のフォーカスが差し替えたポインター。
+struct NavigationOverride {
+    bool active = false; ///< 差し替えが有効か。
+    NavigationPointer pointer; ///< 差し替え後のポインター。
+};
+
+/// @brief ゲーム入力の版が変わっていたら進行中の操作を打ち切り、入力のポインター状態をゲーム入力へ差し替える。
+void BeginGameplayInputFrame(const std::vector<CanvasEntry>& canvases, UIInteractionContext& ctx, UIEventInput& input)
+{
+    const auto revision = input::input_detail::GameInputAccess::InteractionRevision();
+    if (ctx.inputInteractionRevision != revision) {
+        for (const auto& entry : canvases) {
+            CancelUIInteractionsRecursive(*entry.go);
+        }
+        ctx.inputInteractionRevision = revision;
+        ctx.navHeldDirection = {};
+        ctx.navRepeatTimer = 0.0f;
+    }
+    input.rawMouseInViewport = ui_detail::ResolvePointerPosition(input.rawMouseInViewport,
+        input::input_detail::GameInputAccess::PointerAvailable());
+    input.mousePressed = input::input_detail::GameInputAccess::PointerPressed(input.mousePressed);
+}
+
+/// @brief ナビゲーションはポインターを差し替えるので、当たり判定より先に解く。
+/// @note 既に差し替えが宣言されていれば手を出さない (ゲーム内カーソルを持つ画面が優先)。
+/// フォーカスは画面に 1 つ。最初に受け持った Canvas が持つ。
+NavigationOverride ResolveNavigationOverride(Scene& scene, const std::vector<CanvasEntry>& canvases,
+                                             UIInteractionContext& ctx, const UIEventInput& input)
+{
+    NavigationOverride result;
+    if (UIPointer::IsActive()) {
+        return result;
+    }
+    for (const CanvasEntry& entry : canvases) {
+        if (!entry.canvas->navigationEnabled) {
+            continue;
+        }
+        if (!ShouldRenderCanvas(*entry.canvas, input.targetView, ctx.sceneDepthAvailable)) {
+            continue;
+        }
+        const UITransform2D canvasRoot =
+            BuildCanvasRootTransform(*entry.canvas, input.viewportWidth, input.viewportHeight);
+        const NavigationInput navInput{scene, *entry.canvas, *entry.go, canvasRoot, input.unscaledDeltaTime};
+        if (UINavigationSystem(navInput, ctx, result.pointer)) {
+            result.active = true;
+            break;
+        }
+    }
+    return result;
+}
+
+/// @brief ポインターの出どころを選ぶ。ゲーム内カーソルがあればそれ、無ければナビゲーション、無ければマウス。
+/// @note 判定は「Canvas 空間の座標 1 つと押下状態」だけで決まるので、入口を 1 つに絞れば
+/// マウスとパッドの両対応をウィジェット側に書かずに済む (UIPointer.hpp)。
+NavigationPointer ChoosePointer(const math::Vector2& mouse, bool mousePressed, const NavigationOverride& nav)
+{
+    if (UIPointer::IsActive()) {
+        return {UIPointer::Position(), UIPointer::Pressed()};
+    }
+    if (nav.active) {
+        return nav.pointer;
+    }
+    return {mouse, mousePressed};
+}
+
+/// @brief Canvas 1 枚の入力を処理する。ポインターを Canvas 空間へ直せない Canvas は何もしない。
+/// @return この Canvas が入力を消費したか。
+bool ProcessCanvasEvents(const CanvasEntry& entry, UIInteractionContext& ctx, const UIEventInput& input,
+                         const NavigationOverride& nav, bool inputConsumed)
+{
+    // Canvas 直下の子から見た「親」は Canvas そのもの。
+    // ここを 0 のままにするとアンカーが常に左上へ潰れる。
+    const UITransform2D canvasRoot =
+        BuildCanvasRootTransform(*entry.canvas, input.viewportWidth, input.viewportHeight);
+
+    // WorldSpace ヒット判定: スクリーン座標→ワールドレイ→キャンバスピクセル
+    if (!IsScreenSpaceRenderMode(entry.canvas->renderMode)
+        && ctx.gameplayInput && !input::input_detail::GameInputAccess::PointerAvailable()
+        && (UIPointer::IsActive() || nav.active)) {
+        const NavigationPointer chosen = ChoosePointer({}, false, nav);
+        entry.canvas->resolvedMousePosition = {-1.0e30f, -1.0e30f};
+        return ProcessUIEventsRecursive(*entry.go, ctx,
+            UIEventScope{canvasRoot, chosen.position, chosen.pressed, !inputConsumed, false});
+    }
+
+    // スクリーン空間のキャンバス（オーバーレイまたはカメラ投影）。
+    // BuildCanvasRuntimeState を呼ばず直接計算する (cameraWorldRot 不要)
+    const UIInputView inputView{input.viewportWidth, input.viewportHeight, input.rawMouseInViewport,
+        input.viewProjection, input.cameraWorldPos, input.cameraWorldRot};
+    math::Vector2 mouseInCanvas;
+    if (!ResolveCanvasPhysicalPointer(*entry.go, *entry.canvas, inputView, mouseInCanvas)) {
+        return false;
+    }
+    const NavigationPointer chosen = ChoosePointer(mouseInCanvas, input.mousePressed, nav);
+
+    // ここへ残すのは常に「OS のマウスを Canvas 空間へ直した値」。差し替え後の値を
+    // 返すと、カーソルを動かす側が自分の出力を読み直してマウスで動かせなくなる。
+    // 式は renderMode / Canvas Scaler / viewport 寸法で決まるので、スクリプト側で
+    // 書き直させると viewport ≠ ウィンドウの場面でだけ静かにずれる。
+    entry.canvas->resolvedMousePosition = mouseInCanvas;
+    return ProcessUIEventsRecursive(*entry.go, ctx,
+        UIEventScope{canvasRoot, chosen.position, chosen.pressed, !inputConsumed, false});
+}
+
+void UIEventSystem(Scene& scene, const std::vector<CanvasEntry>& canvases, UIInteractionContext& ctx,
+                   UIEventInput input)
 {
     // ドラッグの持ち越しはフレームごとに作り直す。
     // 前フレームの受け皿が残っていると、離した瞬間に古い相手へ落ちる。
     ctx.dragFrame = {};
     if (ctx.gameplayInput) {
-        const auto revision = input::input_detail::GameInputAccess::InteractionRevision();
-        if (ctx.inputInteractionRevision != revision) {
-            for (const auto& entry : canvases) {
-                CancelUIInteractionsRecursive(*entry.go);
-            }
-            ctx.inputInteractionRevision = revision;
-            ctx.navHeldDirection = {};
-            ctx.navRepeatTimer = 0.0f;
-        }
-        rawMouseInViewport = ui_detail::ResolvePointerPosition(rawMouseInViewport,
-            input::input_detail::GameInputAccess::PointerAvailable());
-        mousePressed = input::input_detail::GameInputAccess::PointerPressed(mousePressed);
+        BeginGameplayInputFrame(canvases, ctx, input);
     }
-    bool navigationPointerActive = false;
-    math::Vector2 navigationPointerPosition{};
-    bool navigationPointerPressed = false;
-
-    // ナビゲーションはポインターを差し替えるので、当たり判定より先に解く。
-    // 既に差し替えが宣言されていれば手を出さない (ゲーム内カーソルを持つ画面が優先)。
-    if (!UIPointer::IsActive()) {
-        auto& navScratch = ctx.navigationScratch;
-        for (const CanvasEntry& entry : canvases) {
-            if (!entry.canvas->navigationEnabled) {
-                continue;
-            }
-            if (!ShouldRenderCanvas(*entry.canvas, targetView, ctx.sceneDepthAvailable)) {
-                continue;
-            }
-            const UITransform2D canvasRoot =
-                BuildCanvasRootTransform(*entry.canvas, viewportWidth, viewportHeight);
-            if (UINavigationSystem(scene, *entry.canvas, *entry.go, canvasRoot, navScratch,
-                    ctx, ctx.gameplayInput, navigationPointerPosition, navigationPointerPressed, unscaledDeltaTime))
-            // フォーカスは画面に 1 つ。最初に受け持った Canvas が持つ。
-            {
-                navigationPointerActive = true;
-                break;
-            }
-        }
-    }
+    const NavigationOverride nav = ResolveNavigationOverride(scene, canvases, ctx, input);
 
     // Canvas 間でも描画順の逆から入力を解決し、最前面で消費された入力を背面へ渡さない。
     if (ctx.gameplayInput && !input::input_detail::GameInputAccess::PointerAvailable()
-        && !UIPointer::IsActive() && !navigationPointerActive) {
+        && !UIPointer::IsActive() && !nav.active) {
         for (const auto& entry : canvases) {
             CancelUIInteractionsRecursive(*entry.go);
         }
@@ -1296,75 +1550,15 @@ void UIEventSystem(Scene& scene,
     bool inputConsumed = false;
     for (auto canvasIt = canvases.rbegin(); canvasIt != canvases.rend(); ++canvasIt) {
         const CanvasEntry& entry = *canvasIt;
-        if (!ShouldRenderCanvas(*entry.canvas, targetView, ctx.sceneDepthAvailable)) {
+        if (!ShouldRenderCanvas(*entry.canvas, input.targetView, ctx.sceneDepthAvailable)) {
             CancelUIInteractionsRecursive(*entry.go);
             continue;
         }
-
-        // WorldSpace ヒット判定: スクリーン座標→ワールドレイ→キャンバスピクセル
-        if (!IsScreenSpaceRenderMode(entry.canvas->renderMode)) {
-            if (ctx.gameplayInput && !input::input_detail::GameInputAccess::PointerAvailable()
-                && (UIPointer::IsActive() || navigationPointerActive)) {
-                const UITransform2D canvasRoot = BuildCanvasRootTransform(*entry.canvas, viewportWidth, viewportHeight);
-                const auto pointer = UIPointer::IsActive() ? UIPointer::Position() : navigationPointerPosition;
-                const bool pressed = UIPointer::IsActive() ? UIPointer::Pressed() : navigationPointerPressed;
-                entry.canvas->resolvedMousePosition = {-1.0e30f, -1.0e30f};
-                inputConsumed |= ProcessUIEventsRecursive(*entry.go, ctx, canvasRoot, pointer,
-                    pressed, !inputConsumed, false);
-                continue;
-            }
-            const UIInputView inputView{viewportWidth, viewportHeight, rawMouseInViewport,
-                viewProjection, cameraWorldPos, cameraWorldRot};
-            math::Vector2 canvasPx;
-            if (!ResolveCanvasPhysicalPointer(*entry.go, *entry.canvas, inputView, canvasPx)) {
-                continue;
-            }
-
-            // Canvas 直下の子から見た「親」は Canvas そのもの。
-            // ここを 0 のままにするとアンカーが常に左上へ潰れる。
-            const UITransform2D canvasRoot =
-                BuildCanvasRootTransform(*entry.canvas, viewportWidth, viewportHeight);
-            const math::Vector2 pointerPx =
-                UIPointer::IsActive() ? UIPointer::Position() : navigationPointerActive ? navigationPointerPosition : canvasPx;
-            const bool pointerPressed =
-                UIPointer::IsActive() ? UIPointer::Pressed() : navigationPointerActive ? navigationPointerPressed : mousePressed;
-            entry.canvas->resolvedMousePosition = canvasPx;
-            inputConsumed |= ProcessUIEventsRecursive(*entry.go, ctx, canvasRoot, pointerPx,
-                                                      pointerPressed, !inputConsumed, false);
-            continue;
-        }
-
-        // スクリーン空間のキャンバス（オーバーレイまたはカメラ投影）。
-        // BuildCanvasRuntimeState を呼ばず直接計算する (cameraWorldRot 不要)
-        const UIInputView inputView{viewportWidth, viewportHeight, rawMouseInViewport,
-            viewProjection, cameraWorldPos, cameraWorldRot};
-        math::Vector2 mouseInCanvas;
-        if (!ResolveCanvasPhysicalPointer(*entry.go, *entry.canvas, inputView, mouseInCanvas)) {
-            continue;
-        }
-
-        const UITransform2D canvasRoot =
-            BuildCanvasRootTransform(*entry.canvas, viewportWidth, viewportHeight);
-        // ゲーム内カーソルがあればそちらを唯一のポインターとして使う。
-        // 判定は「Canvas 空間の座標 1 つと押下状態」だけで決まるので、入口を 1 つに絞れば
-        // マウスとパッドの両対応をウィジェット側に書かずに済む (UIPointer.hpp)。
-        const math::Vector2 pointer =
-            UIPointer::IsActive() ? UIPointer::Position() : navigationPointerActive ? navigationPointerPosition : mouseInCanvas;
-        const bool pointerPressed =
-            UIPointer::IsActive() ? UIPointer::Pressed() : navigationPointerActive ? navigationPointerPressed : mousePressed;
-
-        // ここへ残すのは常に「OS のマウスを Canvas 空間へ直した値」。差し替え後の値を
-        // 返すと、カーソルを動かす側が自分の出力を読み直してマウスで動かせなくなる。
-        // 式は renderMode / Canvas Scaler / viewport 寸法で決まるので、スクリプト側で
-        // 書き直させると viewport ≠ ウィンドウの場面でだけ静かにずれる。
-        entry.canvas->resolvedMousePosition = mouseInCanvas;
-        inputConsumed |= ProcessUIEventsRecursive(*entry.go, ctx, canvasRoot, pointer,
-                                                  pointerPressed, !inputConsumed, false);
+        inputConsumed |= ProcessCanvasEvents(entry, ctx, input, nav, inputConsumed);
     }
 
     // 落とし先が決まるのは全 Canvas を見終わったあと。
     ResolveUIDrop(ctx);
-
 }
 
 }
@@ -1396,7 +1590,7 @@ bool UIPointerOverUI(Scene& scene, const UIInputView& view)
         } else if (!ResolveCanvasPhysicalPointer(*object, *canvas, view, pointer)) {
             continue;
         }
-        if (HitUIElement(*object, BuildCanvasRootTransform(*canvas, view.width, view.height), pointer, false)) {
+        if (HitUIElement(*object, BuildCanvasRootTransform(*canvas, view.width, view.height), pointer, UIHitScope{false})) {
             return true;
         }
     }
@@ -1459,7 +1653,8 @@ void UpdateUIInteraction(Scene& scene, UIInteractionContext& context, const UIIn
     UpdateUILayout(scene, context, view.width, view.height);
     std::vector<CanvasEntry> canvases;
     CollectCanvases(scene, canvases);
-    UIEventSystem(scene, canvases, context, view.width, view.height, view.pointer, pressed,
-        view.viewProjection, view.cameraPosition, view.cameraRotation, UIRenderTargetView::GameViewport, view.unscaledDeltaTime);
+    UIEventSystem(scene, canvases, context,
+        {view.width, view.height, view.pointer, pressed, view.viewProjection, view.cameraPosition,
+         view.cameraRotation, UIRenderTargetView::GameViewport, view.unscaledDeltaTime});
 }
 }

@@ -18,6 +18,7 @@
 
 namespace fbzz::scene {
 
+class GameObject;
 class Scene;
 
 /// @brief バックグラウンドの NavMesh ベイク開始前に確定した数値リンク入力。
@@ -63,6 +64,13 @@ private:
         std::future<NavMeshBakeResult> future; ///< 非同期ベイクの結果。
         std::shared_ptr<std::atomic<float>> progress; ///< ベイクの進捗 (0..1)。ワーカーが書き、UI が読む。
     };
+
+    /// @brief 所有する Scene / コンポーネントが作り直されたジョブのうち、完了済みのものを捨てる。
+    void DiscardStaleJobs(Scene& scene);
+    /// @brief 完了したジョブの結果を Surface へ適用し、未完了なら進捗だけ反映する。
+    void ApplyFinishedJobs(Scene& scene);
+    /// @brief 要求のあった Surface 1 件を非同期ベイクとして投入する。
+    void SubmitBake(Scene& scene, EntityID eid, NavMeshSurfaceComponent& surface, const GameObject& go);
 
     std::unordered_map<std::uint32_t, BakeJob> m_jobs; ///< 進行中のベイク。キーはサーフェスの個体の添字。
 };

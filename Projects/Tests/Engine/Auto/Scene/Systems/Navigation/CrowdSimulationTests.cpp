@@ -35,7 +35,7 @@ protected:
         }
     }
     bool Step(std::span<const ai::CrowdThreat> threats = {}, std::span<const ai::CrowdObstacle> obstacles = {}) {
-        return ai::StepCrowd(settings, profiles, input, threats, obstacles, output, stats, workspace);
+        return ai::StepCrowd({settings, profiles, input, threats, obstacles}, output, stats, workspace);
     }
     void Advance()
     {
@@ -225,7 +225,7 @@ TEST_F(CrowdSimulationTest, IdenticalSeedSnapshotsReplayExactlyWithoutInputMutat
     ai::CrowdStats otherStats;
     for (int step = 0; step < 60; ++step) {
         ASSERT_TRUE(Step());
-        ASSERT_TRUE(ai::StepCrowd(settings, profiles, replay, {}, {}, first, otherStats, other));
+        ASSERT_TRUE(ai::StepCrowd({settings, profiles, replay, {}, {}}, first, otherStats, other));
         for (std::size_t i = 0; i < input.size(); ++i) {
             EXPECT_FLOAT_EQ(output[i].position.x, first[i].position.x);
             EXPECT_FLOAT_EQ(output[i].position.y, first[i].position.y);
@@ -246,7 +246,7 @@ TEST_F(CrowdSimulationTest, InvalidOrAliasedInputsLeaveOutputsAndStatsUnchanged)
     EXPECT_FLOAT_EQ(output[0].fear, 0.7f);
     EXPECT_EQ(stats.decisions, 123U);
     input[0].velocity = {};
-    EXPECT_FALSE(ai::StepCrowd(settings, profiles, input, {}, {}, input, stats, workspace));
+    EXPECT_FALSE(ai::StepCrowd({settings, profiles, input, {}, {}}, input, stats, workspace));
 }
 /// @brief Inactive slots retain state and emit no repeated events.
 TEST_F(CrowdSimulationTest, InactiveSlotsRetainStateAndEmitNoRepeatedEvents) {

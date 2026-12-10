@@ -255,15 +255,13 @@ void EnsureReservedBlackboardKeys(BehaviorTreeAsset& asset)
     asset.blackboard.insert(asset.blackboard.end(), userDefs.begin(), userDefs.end());
 }
 
-bool ValidateBehaviorTreeAsset(const BehaviorTreeAsset& asset, std::string* outError)
+namespace {
+/// @brief ノード id が 0 でなく、重複しないことを確かめ、id からノード添字への索引を作る。
+/// @param[in] asset 検証する木。
+/// @param[out] indexOfId id から nodes の添字への索引。
+/// @param[out] outError 失敗時の理由。
+bool CheckNodeIds(const BehaviorTreeAsset& asset, std::unordered_map<int, std::size_t>& indexOfId, std::string* outError)
 {
-    if (asset.nodes.empty()) {
-        SetError(outError, "The tree has no nodes.");
-        return false;
-    }
-
-    // id の一意性
-    std::unordered_map<int, std::size_t> indexOfId;
     indexOfId.reserve(asset.nodes.size());
     for (std::size_t i = 0; i < asset.nodes.size(); ++i) {
         const BTNodeDef& node = asset.nodes[i];
@@ -276,8 +274,12 @@ bool ValidateBehaviorTreeAsset(const BehaviorTreeAsset& asset, std::string* outE
             return false;
         }
     }
+    return true;
+}
 
-    // ルートは 1 個
+/// @brief ルートがちょうど 1 個であることを確かめる。
+bool CheckSingleRoot(const BehaviorTreeAsset& asset, std::string* outError)
+{
     const std::vector<int> roots = asset.FindRootIds();
     if (roots.empty()) {
         SetError(outError, "There is no root node (0 nodes without a parent).");
@@ -287,9 +289,15 @@ bool ValidateBehaviorTreeAsset(const BehaviorTreeAsset& asset, std::string* outE
         SetError(outError, "There are " + std::to_string(roots.size()) + " root nodes.");
         return false;
     }
+    return true;
+}
 
-    // 親の存在と子の個数
-    std::unordered_map<int, int> childCount;
+/// @brief 親が存在することを確かめ、親ごとの子の個数を数える。
+/// @param[in] indexOfId id から nodes の添字への索引。
+/// @param[out] childCount 親 id ごとの子の個数。
+bool CountChildren(const BehaviorTreeAsset& asset, const std::unordered_map<int, std::size_t>& indexOfId,
+                   std::unordered_map<int, int>& childCount, std::string* outError)
+{
     childCount.reserve(asset.nodes.size());
     for (const BTNodeDef& node : asset.nodes) {
         if (node.parentId == 0) {
@@ -302,7 +310,12 @@ bool ValidateBehaviorTreeAsset(const BehaviorTreeAsset& asset, std::string* outE
         }
         ++childCount[node.parentId];
     }
+    return true;
+}
 
+/// @brief 子の個数が種別ごとの上限を超えていないことを確かめる。
+bool CheckChildLimits(const BehaviorTreeAsset& asset, const std::unordered_map<int, int>& childCount, std::string* outError)
+{
     for (const BTNodeDef& node : asset.nodes) {
         const int maxChildren = BTNodeMaxChildren(node.type);
         // 無制限
@@ -320,9 +333,12 @@ bool ValidateBehaviorTreeAsset(const BehaviorTreeAsset& asset, std::string* outE
             return false;
         }
     }
+    return true;
+}
 
-    // 循環の検出
-    // 各ノードから親を辿ってルートへ到達できることを確認する。
+/// @brief 各ノードから親を辿ってルートへ到達でき、親子関係に循環が無いことを確かめる。
+bool CheckNoCycles(const BehaviorTreeAsset& asset, const std::unordered_map<int, std::size_t>& indexOfId, std::string* outError)
+{
     for (const BTNodeDef& node : asset.nodes) {
         std::unordered_set<int> seen;
         int current = node.id;
@@ -339,11 +355,15 @@ bool ValidateBehaviorTreeAsset(const BehaviorTreeAsset& asset, std::string* outE
             current = asset.nodes[it->second].parentId;
         }
     }
+    return true;
+}
 
-    // abortMode は純粋条件にのみ
-    // observerAborts は Running 中に毎 tick 条件を再評価するため、副作用のあるノードを
-    // 指定すると中断のたびに Blackboard 書き換えやアニメ再生が起きて木が非決定的になる。
-    // 実行時に気付くのは困難なため保存時点で止める。
+/// @brief abortMode を純粋条件にだけ許す。
+/// @note observerAborts は Running 中に毎 tick 条件を再評価するため、副作用のあるノードを
+/// 指定すると中断のたびに Blackboard 書き換えやアニメ再生が起きて木が非決定的になる。
+/// 実行時に気付くのは困難なため保存時点で止める。
+bool CheckAbortModes(const BehaviorTreeAsset& asset, std::string* outError)
+{
     for (const BTNodeDef& node : asset.nodes) {
         if (node.abortMode == AbortMode::None) {
             continue;
@@ -357,8 +377,27 @@ bool ValidateBehaviorTreeAsset(const BehaviorTreeAsset& asset, std::string* outE
                            + std::to_string(node.id) + ")");
         return false;
     }
-
     return true;
+}
+}
+
+bool ValidateBehaviorTreeAsset(const BehaviorTreeAsset& asset, std::string* outError)
+{
+    if (asset.nodes.empty()) {
+        SetError(outError, "The tree has no nodes.");
+        return false;
+    }
+
+    // id の一意性、ルートは 1 個、親の存在と子の個数、循環の検出、abortMode の順に確かめる。
+    std::unordered_map<int, std::size_t> indexOfId;
+    if (!CheckNodeIds(asset, indexOfId, outError) || !CheckSingleRoot(asset, outError)) {
+        return false;
+    }
+    std::unordered_map<int, int> childCount;
+    if (!CountChildren(asset, indexOfId, childCount, outError) || !CheckChildLimits(asset, childCount, outError)) {
+        return false;
+    }
+    return CheckNoCycles(asset, indexOfId, outError) && CheckAbortModes(asset, outError);
 }
 
 /// @name TOML 入出力
@@ -473,190 +512,241 @@ bool LoadBehaviorTreeAsset(const std::string& path, BehaviorTreeAsset& out,
     return true;
 }
 
-std::vector<BTWarning> CollectBehaviorTreeWarnings(const BehaviorTreeAsset& asset)
-{
-    std::vector<BTWarning> warnings;
-
-    std::unordered_map<int, int> childCount;
-    for (const BTNodeDef& node : asset.nodes)
-        if (node.parentId != 0) {
-            ++childCount[node.parentId];
-        }
-
-    const auto hasKey = [&asset](const std::string& name) {
-        // 未指定は警告しない
-        if (name.empty()) {
-            return true;
-        }
-        return std::any_of(asset.blackboard.begin(), asset.blackboard.end(),
-                           [&name](const BlackboardDef& def) { return def.name == name; });
-    };
-
-    // 親ごとの子を order 順に持つ。BT の挙動は order で決まるため、木の形だけでは足りず、
-    // 「どの枝が先に試されるか」を復元しないと中断も到達性も判定できない。
+namespace {
+/// 警告の収集中に使う、親子関係の索引と結果。
+struct WarningContext {
+    const BehaviorTreeAsset& asset; ///< 検査する木。
+    std::unordered_map<int, int> childCount; ///< 親 id ごとの子の個数。
+    /// 親 id ごとの子を order 順に並べたもの。BT の挙動は order で決まるため、木の形だけでは足りず、
+    /// 「どの枝が先に試されるか」を復元しないと中断も到達性も判定できない。
     std::unordered_map<int, std::vector<const BTNodeDef*>> childrenOf;
+    std::vector<BTWarning> warnings; ///< 集めた警告。
+};
+
+/// @brief 親子の個数と、親ごとに order 順の子を作る。
+WarningContext MakeWarningContext(const BehaviorTreeAsset& asset)
+{
+    WarningContext ctx{asset, {}, {}, {}};
     for (const BTNodeDef& node : asset.nodes)
         if (node.parentId != 0) {
-            childrenOf[node.parentId].push_back(&node);
+            ++ctx.childCount[node.parentId];
         }
-    for (auto& entry : childrenOf) {
+    for (const BTNodeDef& node : asset.nodes)
+        if (node.parentId != 0) {
+            ctx.childrenOf[node.parentId].push_back(&node);
+        }
+    for (auto& entry : ctx.childrenOf) {
         std::sort(entry.second.begin(), entry.second.end(),
                   [](const BTNodeDef* a, const BTNodeDef* b) { return a->order < b->order; });
     }
-    const auto displayName = [](const BTNodeDef& node) {
-        return node.name.empty() ? std::string(BTNodeTypeName(node.type)) : node.name;
-    };
+    return ctx;
+}
 
-    // 「この枝を守っている条件」を返す。枝そのものが条件のことも、
-    // Sequence(条件, 行動...) の先頭が条件のこともある。無ければ nullptr。
-    const auto guardConditionOf = [&childrenOf](const BTNodeDef& branch) -> const BTNodeDef* {
-        const auto isGuard = [](const BTNodeDef& node) {
-            return BTNodeIsPureCondition(node.type)
-                || node.type == BTNodeType::BlackboardCondition;
-        };
-        if (isGuard(branch)) {
-            return &branch;
-        }
-        if (branch.type != BTNodeType::Sequence) {
-            return nullptr;
-        }
-        const auto found = childrenOf.find(branch.id);
-        if (found == childrenOf.end() || found->second.empty()) {
-            return nullptr;
-        }
-        const BTNodeDef* first = found->second.front();
-        return isGuard(*first) ? first : nullptr;
-    };
+/// @brief Blackboard に name が定義されているか。未指定は警告しないので true を返す。
+bool HasBlackboardKey(const BehaviorTreeAsset& asset, const std::string& name)
+{
+    if (name.empty()) {
+        return true;
+    }
+    return std::any_of(asset.blackboard.begin(), asset.blackboard.end(),
+                       [&name](const BlackboardDef& def) { return def.name == name; });
+}
 
-    // その子が「後続の兄弟へ制御を渡さない」種別か。
-    // Sequence では Running を返し続ける子、Selector では必ず Success する子が該当する。
-    const auto blocksFollowingSiblings = [](const BTNodeDef& parent, const BTNodeDef& child) {
-        if (parent.type == BTNodeType::Sequence || parent.type == BTNodeType::Selector) {
-            if (child.type == BTNodeType::AlwaysRunning) {
-                return true;
-            }
-            // 無限 Repeat は Failure でも抜けない設定のときだけ永久に Running。
-            if (child.type == BTNodeType::Repeat && child.repeatCount == 0
-                && !child.repeatUntilFailure) {
-                return true;
-            }
-        }
-        if (parent.type == BTNodeType::Selector) {
-            // Selector は最初に Success した子で打ち切る。
-            if (child.type == BTNodeType::AlwaysSucceed || child.type == BTNodeType::Succeeder) {
-                return true;
-            }
-        }
-        return false;
-    };
+/// @brief 警告の文面に使うノード名。名前が無ければ種別名。
+std::string DisplayName(const BTNodeDef& node)
+{
+    return node.name.empty() ? std::string(BTNodeTypeName(node.type)) : node.name;
+}
 
+/// @brief 枝を守る条件ノードか (純粋条件か BlackboardCondition)。
+bool IsGuardCondition(const BTNodeDef& node)
+{
+    return BTNodeIsPureCondition(node.type) || node.type == BTNodeType::BlackboardCondition;
+}
+
+/// @brief 「この枝を守っている条件」を返す。
+/// @note 枝そのものが条件のことも、Sequence(条件, 行動...) の先頭が条件のこともある。無ければ nullptr。
+const BTNodeDef* GuardConditionOf(const WarningContext& ctx, const BTNodeDef& branch)
+{
+    if (IsGuardCondition(branch)) {
+        return &branch;
+    }
+    if (branch.type != BTNodeType::Sequence) {
+        return nullptr;
+    }
+    const auto found = ctx.childrenOf.find(branch.id);
+    if (found == ctx.childrenOf.end() || found->second.empty()) {
+        return nullptr;
+    }
+    const BTNodeDef* first = found->second.front();
+    return IsGuardCondition(*first) ? first : nullptr;
+}
+
+/// @brief その子が「後続の兄弟へ制御を渡さない」種別か。
+/// @note Sequence では Running を返し続ける子、Selector では必ず Success する子が該当する。
+bool BlocksFollowingSiblings(const BTNodeDef& parent, const BTNodeDef& child)
+{
+    if (parent.type == BTNodeType::Sequence || parent.type == BTNodeType::Selector) {
+        if (child.type == BTNodeType::AlwaysRunning) {
+            return true;
+        }
+        // 無限 Repeat は Failure でも抜けない設定のときだけ永久に Running。
+        if (child.type == BTNodeType::Repeat && child.repeatCount == 0
+            && !child.repeatUntilFailure) {
+            return true;
+        }
+    }
+    if (parent.type == BTNodeType::Selector) {
+        // Selector は最初に Success した子で打ち切る。
+        if (child.type == BTNodeType::AlwaysSucceed || child.type == BTNodeType::Succeeder) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// @brief 子を持たない Composite / Decorator を警告する。
+void AddEmptyChildWarnings(WarningContext& ctx, const BTNodeDef& node, int actual)
+{
+    if (BTNodeIsComposite(node.type) && actual == 0) {
+        ctx.warnings.push_back({ node.id, "empty-composite",
+            std::string(BTNodeTypeName(node.type)) + " has no children (it always fails)." });
+    }
+    if (BTNodeIsDecorator(node.type) && actual == 0) {
+        ctx.warnings.push_back({ node.id, "empty-decorator",
+            std::string(BTNodeTypeName(node.type)) + " has no children." });
+    }
+}
+
+/// @brief keyName と moveTargetKey が Blackboard に無いことを警告する。
+void AddUnresolvedKeyWarnings(WarningContext& ctx, const BTNodeDef& node)
+{
+    if (!HasBlackboardKey(ctx.asset, node.keyName)) {
+        ctx.warnings.push_back({ node.id, "unresolved-key",
+            "Blackboard key \"" + node.keyName + "\" is not defined." });
+    }
+    if (!HasBlackboardKey(ctx.asset, node.moveTargetKey)) {
+        ctx.warnings.push_back({ node.id, "unresolved-key",
+            "Blackboard key \"" + node.moveTargetKey + "\" is not defined." });
+    }
+}
+
+/// @brief 種別ごとの必須パラメーターが空・0 のノードを警告する。
+void AddParameterWarnings(WarningContext& ctx, const BTNodeDef& node)
+{
+    if (node.type == BTNodeType::Cooldown && node.duration <= 0.0f) {
+        ctx.warnings.push_back({ node.id, "zero-cooldown",
+            "Cooldown duration is 0 (it does not work as a cooldown)." });
+    }
+    if (node.type == BTNodeType::RandomSelector && !node.childWeights.empty()) {
+        const float total = std::accumulate(node.childWeights.begin(),
+                                            node.childWeights.end(), 0.0f);
+        if (total <= 0.0f) {
+            ctx.warnings.push_back({ node.id, "zero-weights",
+                "Random Selector total weight is 0 (no child is chosen)." });
+        }
+    }
+    if (node.type == BTNodeType::RunScript && node.scriptMethod.empty()) {
+        ctx.warnings.push_back({ node.id, "empty-script-method",
+            "Run Script method name is empty." });
+    }
+    if (node.type == BTNodeType::PlayAnimation && node.animatorTrigger.empty()) {
+        ctx.warnings.push_back({ node.id, "empty-animator-trigger",
+            "Play Animation trigger name is empty (nothing is sent to the Animator)." });
+    }
+    if (node.type == BTNodeType::PlayAudio && node.soundPath.empty()) {
+        ctx.warnings.push_back({ node.id, "empty-sound-path",
+            "Play Audio soundPath is empty (no sound is played)." });
+    }
+    // Wait は 0 秒だと 1 tick で Success する。「待つ」意図が消えているのに
+    // 木としては成立するので、実行しても待たない理由が最後まで判らない。
+    if (node.type == BTNodeType::Wait && node.duration <= 0.0f && node.durationRandom <= 0.0f) {
+        ctx.warnings.push_back({ node.id, "zero-duration-wait",
+            "Wait duration is 0 (it does not wait)." });
+    }
+}
+
+/// @brief キーを引く種別で keyName が空のノードを警告する。
+/// @note 参照先が無い状態は unresolved-key (綴り違い) と直し方が違う (片方は改名、片方は設定) ため区別して出す。
+void AddMissingKeyWarning(WarningContext& ctx, const BTNodeDef& node)
+{
+    const bool needsKey = node.type == BTNodeType::BlackboardCondition
+                       || node.type == BTNodeType::BlackboardCompare
+                       || node.type == BTNodeType::SetBlackboard;
+    if (needsKey && node.keyName.empty()) {
+        ctx.warnings.push_back({ node.id, "missing-key",
+            std::string(BTNodeTypeName(node.type)) + " has an empty keyName "
+            "(there is no Blackboard key to refer to)." });
+    }
+}
+
+/// @brief Selector の高優先枝を守る条件に lowerPriority 中断が無いことを警告する。
+/// @note 巡回中にプレイヤーを発見しても現在のウェイポイントに着くまで反応しない、という BT を採用する意味の
+/// 大半を失った木になる。木の形は正しいので、実行して観察する以外に気づく手段が無い。
+void AddMissingLowerPriorityAbortWarnings(WarningContext& ctx, const BTNodeDef& node, const std::vector<const BTNodeDef*>& list)
+{
+    for (std::size_t index = 0; index + 1 < list.size(); ++index) {
+        const BTNodeDef* guard = GuardConditionOf(ctx, *list[index]);
+        if (guard == nullptr) {
+            continue;
+        }
+        if (guard->abortMode == AbortMode::LowerPriority
+            || guard->abortMode == AbortMode::Both) {
+            continue;
+        }
+        ctx.warnings.push_back({ guard->id, "no-lower-priority-abort",
+            "\"" + DisplayName(*guard) + "\" guards Selector \"" + DisplayName(node)
+            + "\" high-priority branch (order " + std::to_string(list[index]->order)
+            + "), but its abortMode is not lowerPriority "
+              "(it cannot interrupt while a lower branch is Running, so it does not react even when the condition becomes true)." });
+    }
+}
+
+/// @brief 後続の兄弟へ制御が渡らない子を警告する。
+/// @note 木には見えているのに絶対に実行されない枝は、「書いたのに効かない」形でしか現れず、木を読んでも気づけない。
+void AddUnreachableSiblingWarnings(WarningContext& ctx, const BTNodeDef& node, const std::vector<const BTNodeDef*>& list)
+{
+    for (std::size_t index = 0; index + 1 < list.size(); ++index) {
+        if (!BlocksFollowingSiblings(node, *list[index])) {
+            continue;
+        }
+        ctx.warnings.push_back({ list[index]->id, "unreachable-sibling",
+            "\"" + DisplayName(*list[index]) + "\" is followed by "
+            + std::to_string(list.size() - index - 1)
+            + " branches that never run ("
+            + (node.type == BTNodeType::Selector
+                   ? "Selector stops at the first child that succeeds"
+                   : "Sequence does not advance while this child stays Running")
+            + ")" });
+    }
+}
+}
+
+std::vector<BTWarning> CollectBehaviorTreeWarnings(const BehaviorTreeAsset& asset)
+{
+    WarningContext ctx = MakeWarningContext(asset);
     for (const BTNodeDef& node : asset.nodes) {
-        const auto it = childCount.find(node.id);
-        const int actual = it == childCount.end() ? 0 : it->second;
+        const auto it = ctx.childCount.find(node.id);
+        const int actual = it == ctx.childCount.end() ? 0 : it->second;
 
-        if (BTNodeIsComposite(node.type) && actual == 0) {
-            warnings.push_back({ node.id, "empty-composite",
-                std::string(BTNodeTypeName(node.type)) + " has no children (it always fails)." });
-        }
-        if (BTNodeIsDecorator(node.type) && actual == 0) {
-            warnings.push_back({ node.id, "empty-decorator",
-                std::string(BTNodeTypeName(node.type)) + " has no children." });
-        }
-        if (!hasKey(node.keyName)) {
-            warnings.push_back({ node.id, "unresolved-key",
-                "Blackboard key \"" + node.keyName + "\" is not defined." });
-        }
-        if (!hasKey(node.moveTargetKey)) {
-            warnings.push_back({ node.id, "unresolved-key",
-                "Blackboard key \"" + node.moveTargetKey + "\" is not defined." });
-        }
-        if (node.type == BTNodeType::Cooldown && node.duration <= 0.0f) {
-            warnings.push_back({ node.id, "zero-cooldown",
-                "Cooldown duration is 0 (it does not work as a cooldown)." });
-        }
-        if (node.type == BTNodeType::RandomSelector && !node.childWeights.empty()) {
-            const float total = std::accumulate(node.childWeights.begin(),
-                                                node.childWeights.end(), 0.0f);
-            if (total <= 0.0f) {
-                warnings.push_back({ node.id, "zero-weights",
-                    "Random Selector total weight is 0 (no child is chosen)." });
-            }
-        }
-        if (node.type == BTNodeType::RunScript && node.scriptMethod.empty()) {
-            warnings.push_back({ node.id, "empty-script-method",
-                "Run Script method name is empty." });
-        }
-        if (node.type == BTNodeType::PlayAnimation && node.animatorTrigger.empty()) {
-            warnings.push_back({ node.id, "empty-animator-trigger",
-                "Play Animation trigger name is empty (nothing is sent to the Animator)." });
-        }
-        if (node.type == BTNodeType::PlayAudio && node.soundPath.empty()) {
-            warnings.push_back({ node.id, "empty-sound-path",
-                "Play Audio soundPath is empty (no sound is played)." });
-        }
-        // Wait は 0 秒だと 1 tick で Success する。「待つ」意図が消えているのに
-        // 木としては成立するので、実行しても待たない理由が最後まで判らない。
-        if (node.type == BTNodeType::Wait && node.duration <= 0.0f && node.durationRandom <= 0.0f) {
-            warnings.push_back({ node.id, "zero-duration-wait",
-                "Wait duration is 0 (it does not wait)." });
-        }
-        // キーを引く種別で keyName が空 = 参照先が無い。unresolved-key (綴り違い) と
-        // 区別して出す。直し方が違う (片方は改名、片方は設定) ため。
-        const bool needsKey = node.type == BTNodeType::BlackboardCondition
-                           || node.type == BTNodeType::BlackboardCompare
-                           || node.type == BTNodeType::SetBlackboard;
-        if (needsKey && node.keyName.empty()) {
-            warnings.push_back({ node.id, "missing-key",
-                std::string(BTNodeTypeName(node.type)) + " has an empty keyName "
-                "(there is no Blackboard key to refer to)." });
-        }
+        AddEmptyChildWarnings(ctx, node, actual);
+        AddUnresolvedKeyWarnings(ctx, node);
+        AddParameterWarnings(ctx, node);
+        AddMissingKeyWarning(ctx, node);
 
         // 優先度に依存する検査
-        const auto children = childrenOf.find(node.id);
-        if (children == childrenOf.end()) {
+        const auto children = ctx.childrenOf.find(node.id);
+        if (children == ctx.childrenOf.end()) {
             continue;
         }
         const std::vector<const BTNodeDef*>& list = children->second;
-
-        // 最も重要な検査。Selector の高優先枝を守る条件に lowerPriority 中断が無いと、
-        // 「巡回中にプレイヤーを発見しても、現在のウェイポイントに着くまで反応しない」
-        // という BT を採用する意味の大半を失った木になる。木の形は正しいので、
-        // 実行して観察する以外に気づく手段が無い類の壊れ方。
         if (node.type == BTNodeType::Selector) {
-            for (std::size_t index = 0; index + 1 < list.size(); ++index) {
-                const BTNodeDef* guard = guardConditionOf(*list[index]);
-                if (guard == nullptr) {
-                    continue;
-                }
-                if (guard->abortMode == AbortMode::LowerPriority
-                    || guard->abortMode == AbortMode::Both) {
-                    continue;
-                }
-                warnings.push_back({ guard->id, "no-lower-priority-abort",
-                    "\"" + displayName(*guard) + "\" guards Selector \"" + displayName(node)
-                    + "\" high-priority branch (order " + std::to_string(list[index]->order)
-                    + "), but its abortMode is not lowerPriority "
-                      "(it cannot interrupt while a lower branch is Running, so it does not react even when the condition becomes true)." });
-            }
+            AddMissingLowerPriorityAbortWarnings(ctx, node, list);
         }
-        // 後続の兄弟へ制御が渡らない子。木には見えているのに絶対に実行されない枝は、
-        // 「書いたのに効かない」形でしか現れず、木を読んでも気づけない。
-        for (std::size_t index = 0; index + 1 < list.size(); ++index) {
-            if (!blocksFollowingSiblings(node, *list[index])) {
-                continue;
-            }
-            warnings.push_back({ list[index]->id, "unreachable-sibling",
-                "\"" + displayName(*list[index]) + "\" is followed by "
-                + std::to_string(list.size() - index - 1)
-                + " branches that never run ("
-                + (node.type == BTNodeType::Selector
-                       ? "Selector stops at the first child that succeeds"
-                       : "Sequence does not advance while this child stays Running")
-                + ")" });
-        }
+        AddUnreachableSiblingWarnings(ctx, node, list);
     }
 
-    return warnings;
+    return std::move(ctx.warnings);
 }
 
 } // namespace fbzz::ai

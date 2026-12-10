@@ -131,6 +131,17 @@ struct CrowdStats {
     float maximumTurn = 0; ///< このステップでの旋回量の最大値 [rad/s]。
 };
 
+/// @brief StepCrowd の入力一式。参照先と各配列は呼び出しの間だけ有効であればよい。
+struct CrowdBatch {
+    const CrowdSettings& settings; ///< 生息域と観測者のワールド座標、更新間隔 [s]、判断予算。
+    std::span<const CrowdProfile> profiles; ///< 個体が添字で参照する操舵プロファイル。
+    std::span<const CrowdAgent> agents; ///< 更新前の個体をスロット順に並べたスナップショット。
+    std::span<const CrowdThreat> threats; ///< 位置・半径・強度と記憶時間を持つワールド空間の脅威。
+    std::span<const CrowdObstacle> obstacles; ///< 回避対象とするワールド空間の障害物球。
+};
+
+struct CrowdStepper;
+
 /// @brief バッチ間で一時領域の容量を再利用する。ワールドや個体の識別子は保持しない。
 class CrowdWorkspace {
 public:
@@ -168,27 +179,19 @@ private:
     std::vector<int> m_next; ///< 個体の連結リストで次の個体の添字。
     std::uint32_t m_stamp = 0; ///< セルの世代番号。ステップごとに進めて消去を省く。
     SpatialIndex m_threats, m_obstacles; ///< 脅威と障害物の空間索引。
-    friend FBZZ_ENGINE_API bool StepCrowd(const CrowdSettings&, std::span<const CrowdProfile>, std::span<const CrowdAgent>,
-                          std::span<const CrowdThreat>, std::span<const CrowdObstacle>, std::span<CrowdAgent>,
-                          CrowdStats&, CrowdWorkspace&);
+    friend struct CrowdStepper;
 };
 
 /// @brief 独立したスナップショットに対し、回数制限付きの判断と脅威回避を含む連続的な移動を 1 回行う。
-/// @param[in] settings 生息域と観測者のワールド座標、更新間隔 [s]、判断予算。
-/// @param[in] profiles 個体が添字で参照する操舵プロファイル。
-/// @param[in] agents 更新前の個体をスロット順に並べたスナップショット。
-/// @param[in] threats 位置・半径・強度と記憶時間を持つワールド空間の脅威。
-/// @param[in] obstacles 回避対象とするワールド空間の障害物球。
-/// @param[out] output 更新後の個体を先頭から入力順に格納する。書き込み範囲は agents と重ねない。
+/// @param[in] batch 生息域と観測者・更新間隔・判断予算の設定、プロファイル、更新前の個体、脅威、障害物。
+/// @param[out] output 更新後の個体を先頭から入力順に格納する。書き込み範囲は batch.agents と重ねない。
 /// @param[out] stats この更新での処理件数、運動の最大値、次回の判断開始位置。
 /// @param[in,out] workspace 呼び出し側が所有し、バッチをまたいで一時領域の容量を再利用する。
 /// @return 不正な入力や同じ領域を参照する入出力では false を返し、出力と統計は変更しない。
 /// @note 判断の上限は決定的な処理回数で指定する。脅威回避の操舵は上限の対象外。
 /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/overview-of-mass-gameplay-in-unreal-engine Unreal Engine の MassGameplay 概要
 /// @see https://www.red3d.com/cwr/boids/ Craig Reynolds, Boids
-[[nodiscard]] FBZZ_ENGINE_API bool StepCrowd(const CrowdSettings& settings, std::span<const CrowdProfile> profiles,
-                             std::span<const CrowdAgent> agents, std::span<const CrowdThreat> threats,
-                             std::span<const CrowdObstacle> obstacles, std::span<CrowdAgent> output,
+[[nodiscard]] FBZZ_ENGINE_API bool StepCrowd(const CrowdBatch& batch, std::span<CrowdAgent> output,
                              CrowdStats& stats, CrowdWorkspace& workspace);
 
 static_assert(sizeof(CrowdSettings) == 96);

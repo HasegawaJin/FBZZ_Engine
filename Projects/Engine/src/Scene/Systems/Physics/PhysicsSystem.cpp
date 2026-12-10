@@ -97,6 +97,57 @@ struct WheelSuspensionImpulse {
     math::Vector3 impulse; ///< 車体へ適用するワールド空間の力積 [N·s]。
 };
 
+/// @brief サスペンションを計算する設定か。ばねとダンパーが有限で非負、寸法とストロークが有効な車輪だけ対象にする。
+bool IsWheelSuspensionActive(const WheelColliderComponent& wheel)
+{
+    if (!wheel.simulateSuspension || !wheel.HasValidDimensions() || wheel.suspensionTravel == 0.0f) {
+        return false;
+    }
+    const bool validSpring = std::isfinite(wheel.spring) && wheel.spring >= 0.0f;
+    const bool validDamper = std::isfinite(wheel.damper) && wheel.damper >= 0.0f;
+    return validSpring && validDamper;
+}
+
+/// @brief 車輪 1 つの支持力を求める。車体自身とトリガーを無視して接地面までレイを飛ばす。
+/// @return 力積が正で有限なら true。接地しない・車体が無い・静的なときは false。
+bool ComputeWheelSupportImpulse(physics::World& world, GameObject& object, const WheelColliderComponent& wheel,
+                                float fixedDt, WheelSuspensionImpulse& out)
+{
+    auto* chassis = FindWheelBody(object);
+    if (!chassis || chassis->IsStatic()) {
+        return false;
+    }
+
+    // 車体自身とトリガーを無視して、タイヤの接地面までの距離を求める。
+    const math::Vector3 mount = object.transform.worldPosition;
+    const math::Vector3 suspensionUp = object.transform.worldRotation * math::Vector3::UP;
+    const float rayLength = wheel.ContactDistance();
+    const auto isRoad = [chassis, wheelLayer = object.layer, &world](const physics::ColliderInstance& candidate) {
+        return !candidate.isTrigger && candidate.body != chassis
+            && world.LayersCollide(wheelLayer, candidate.layer);
+    };
+    physics::RaycastHit hit;
+    if (!world.Query().Raycast(mount, -suspensionUp, rayLength, hit, isRoad)) {
+        return false;
+    }
+    if (math::Vector3::Dot(hit.normal, suspensionUp) <= 0.0f) {
+        return false;
+    }
+
+    // 地面を引っ張らないよう、ばねとダンパーを合算した支持力の下限は 0 とする。
+    const float compression = std::clamp(rayLength - hit.distance, 0.0f, wheel.suspensionTravel);
+    const math::Vector3 relativeVelocity =
+        WheelPointVelocity(chassis, mount) - WheelPointVelocity(hit.body, hit.point);
+    const float extensionSpeed = math::Vector3::Dot(relativeVelocity, suspensionUp);
+    const float force = wheel.spring * compression - wheel.damper * extensionSpeed;
+    const float impulse = force * fixedDt;
+    if (!(std::isfinite(impulse) && impulse > 0.0f)) {
+        return false;
+    }
+    out = {chassis, hit.body, mount, hit.point, suspensionUp * impulse};
+    return true;
+}
+
 /// @brief Scene 同期後の形状へレイを飛ばし、次の固定ステップで使う力積を集めて適用する。
 /// @param[in,out] scene 車輪と動的剛体の設定を保持するシーン。
 /// @param[in,out] world 同期済みの形状へ照会し、借用した剛体へ力積を加える。
@@ -117,45 +168,12 @@ void ApplyWheelSuspension(Scene& scene, physics::World& world, float fixedDt)
         if (!object || !object->activeInHierarchy() || !wheel || !wheel->enabled) {
             continue;
         }
-        if (!wheel->simulateSuspension || !wheel->HasValidDimensions() || wheel->suspensionTravel == 0.0f) {
+        if (!IsWheelSuspensionActive(*wheel)) {
             continue;
         }
-        const bool validSpring = std::isfinite(wheel->spring) && wheel->spring >= 0.0f;
-        const bool validDamper = std::isfinite(wheel->damper) && wheel->damper >= 0.0f;
-        if (!validSpring || !validDamper) {
-            continue;
-        }
-
-        auto* chassis = FindWheelBody(*object);
-        if (!chassis || chassis->IsStatic()) {
-            continue;
-        }
-
-        // 車体自身とトリガーを無視して、タイヤの接地面までの距離を求める。
-        const math::Vector3 mount = object->transform.worldPosition;
-        const math::Vector3 suspensionUp = object->transform.worldRotation * math::Vector3::UP;
-        const float rayLength = wheel->ContactDistance();
-        const auto isRoad = [chassis, wheelLayer = object->layer, &world](const physics::ColliderInstance& candidate) {
-            return !candidate.isTrigger && candidate.body != chassis
-                && world.LayersCollide(wheelLayer, candidate.layer);
-        };
-        physics::RaycastHit hit;
-        if (!world.Query().Raycast(mount, -suspensionUp, rayLength, hit, isRoad)) {
-            continue;
-        }
-        if (math::Vector3::Dot(hit.normal, suspensionUp) <= 0.0f) {
-            continue;
-        }
-
-        // 地面を引っ張らないよう、ばねとダンパーを合算した支持力の下限は 0 とする。
-        const float compression = std::clamp(rayLength - hit.distance, 0.0f, wheel->suspensionTravel);
-        const math::Vector3 relativeVelocity =
-            WheelPointVelocity(chassis, mount) - WheelPointVelocity(hit.body, hit.point);
-        const float extensionSpeed = math::Vector3::Dot(relativeVelocity, suspensionUp);
-        const float force = wheel->spring * compression - wheel->damper * extensionSpeed;
-        const float impulse = force * fixedDt;
-        if (std::isfinite(impulse) && impulse > 0.0f) {
-            pendingImpulses.push_back({chassis, hit.body, mount, hit.point, suspensionUp * impulse});
+        WheelSuspensionImpulse support;
+        if (ComputeWheelSupportImpulse(world, *object, *wheel, fixedDt, support)) {
+            pendingImpulses.push_back(support);
         }
     }
 
@@ -279,6 +297,11 @@ physics::ColliderHandle ResolveSelectedCollider(Scene& scene, EntityID selected,
 }
 
 using ScriptCollisionCallback = void (Script::*)(const CollisionInfo&);
+/// スクリプトへ渡すコールバックとその種別。
+struct ScriptCallbackRef {
+    ScriptCollisionCallback callback; ///< 呼び出すメンバー関数。
+    ScriptCallbackKind kind; ///< プロファイル用の種別。
+};
 /// @brief 剛体ごとのコライダー体積の合計。水の浮力が «体がどれだけ沈んだか» を測るのに使う。
 using BodyVolumeMap = physics::BodyVolumeMap;
 
@@ -409,27 +432,26 @@ physics::VolumeHandle SyncFlowVolume(Scene& scene, physics::World& world,
     return world.Registry().SyncVolume(handle, std::make_unique<physics::FlowVolume>(std::move(desc)));
 }
 
-/// @brief AddColliderInstance — 構築・姿勢反映済みの Collider を World へ登録する。
-/// @brief PRECONDITION: 呼び出し前に PrepareCollider() が成功していること (col.collider が有効)。
-template<typename T>
-void AddColliderInstance(Scene& scene,
-                         GameObject& go,
-                         T& col,
-                         physics::World& world,
-                         ColliderOwnerMap& colliderOwners,
-                         BodyVolumeMap& bodyVolumes,
-                         float dt)
+/// コライダーを World へ登録するときの出力先。
+struct ColliderRegistration {
+    physics::World& world; ///< 登録先の物理ワールド。
+    ColliderOwnerMap& colliderOwners; ///< コライダーから所有者への表。
+    BodyVolumeMap& bodyVolumes; ///< 剛体ごとのコライダー体積の合計。
+    float dt; ///< 固定ステップ [s]。
+};
+
+/// @brief コライダーが属する剛体を決める。自分に剛体が無く attachToParentBody のときだけ祖先へ遡る。
+/// @param[out] attachedToAncestor 祖先の剛体へ属させたら true。
+/// @note 既定では遡らない — «親が剛体・子は静的な床» の構成もあるため、遡るかはコライダー側の申告に任せ、
+/// 立てた所だけが «同じ体の一部» になる。質量も遡らせない。FromDensity は «この剛体の体積» を積むので、
+/// 子の当たり (骨のヒットボックス等) まで数えると形を 1 つ足すたびに質量が勝手に増える。
+/// 質量は自分の GameObject の分だけ。
+physics::RigidBody* ResolveColliderBody(GameObject& go, bool attachToParentBody, bool& attachedToAncestor)
 {
     auto* rb = go.GetComponent<RigidBodyComponent>();
     physics::RigidBody* body = rb && rb->enabled && rb->rigidBody ? rb->rigidBody.get() : nullptr;
-
-    // 祖先の剛体へ属させる指定。自分に剛体が無いときだけ遡る。既定では遡らない —
-    // «親が剛体・子は静的な床» の構成もあるため、遡るかはコライダー側の申告に任せ、
-    // 立てた所だけが «同じ体の一部» になる。質量も遡らせない。下の FromDensity は
-    // «この剛体の体積» を積むので、子の当たり (骨のヒットボックス等) まで数えると
-    // 形を 1 つ足すたびに質量が勝手に増える。質量は自分の GameObject の分だけ。
-    bool attachedToAncestor = false;
-    if (!body && col.attachToParentBody) {
+    attachedToAncestor = false;
+    if (!body && attachToParentBody) {
         for (GameObject* parent = go.GetParent(); parent; parent = parent->GetParent()) {
             auto* parentRb = parent->GetComponent<RigidBodyComponent>();
             if (parentRb && parentRb->enabled && parentRb->rigidBody) {
@@ -439,6 +461,48 @@ void AddColliderInstance(Scene& scene,
             }
         }
     }
+    return body;
+}
+
+/// @brief トリガーに VolumeComponent があれば、寿命を進めて場の領域として World へ登録する。
+template<typename T>
+void SyncColliderVolume(GameObject& go, T& col, const ColliderRegistration& reg)
+{
+    auto* volume = go.GetComponent<VolumeComponent>();
+    if (!(volume && volume->enabled && col.isTrigger)) {
+        return;
+    }
+    if (volume->duration >= 0.0f && volume->elapsed >= volume->duration) {
+        return;
+    }
+    if (volume->duration >= 0.0f) {
+        volume->elapsed += reg.dt;
+    }
+
+    physics::VolumeSettings settings;
+    settings.type = volume->type;
+    settings.gravity = volume->gravity;
+    settings.magneticField = volume->magneticField;
+    settings.swirlStrength = volume->swirlStrength;
+    settings.inwardStrength = volume->inwardStrength;
+    settings.liftStrength = volume->liftStrength;
+    settings.explosionImpulse = volume->explosionImpulse;
+    settings.timeScale = volume->timeScale;
+    settings.duration = volume->duration;
+
+    volume->volumeHandle = reg.world.Registry().SyncVolume(
+        volume->volumeHandle,
+        std::make_unique<physics::ColliderVolume>(col.collider.get(), settings));
+}
+
+/// @brief AddColliderInstance — 構築・姿勢反映済みの Collider を World へ登録する。
+/// @brief PRECONDITION: 呼び出し前に PrepareCollider() が成功していること (col.collider が有効)。
+template<typename T>
+void AddColliderInstance(GameObject& go, T& col, const ColliderRegistration& reg)
+{
+    auto* rb = go.GetComponent<RigidBodyComponent>();
+    bool attachedToAncestor = false;
+    physics::RigidBody* body = ResolveColliderBody(go, col.attachToParentBody, attachedToAncestor);
 
     // 共有 .physmat を参照しているなら、この時点で実効値へ解決する。毎フレーム解決する
     // のは、エディタで .physmat を編集した結果を参照コライダーへ待ち時間なく反映させる
@@ -464,37 +528,14 @@ void AddColliderInstance(Scene& scene,
                      * (ColliderWorldCenter(go, col) - body->GetPosition());
     }
     physics::ColliderInstance instance{ col.collider.get(), body, &col.material, centerOffset, col.isTrigger, go.layer };
-    col.colliderHandle = world.Registry().SyncCollider(col.colliderHandle, instance);
-    colliderOwners[col.collider.get()] = { &go, &col };
+    col.colliderHandle = reg.world.Registry().SyncCollider(col.colliderHandle, instance);
+    reg.colliderOwners[col.collider.get()] = { &go, &col };
     // トリガーは体の一部ではないので、浸かる大きさには数えない。
     if (body && !col.isTrigger) {
-        bodyVolumes[body] += col.collider->ComputeVolume();
+        reg.bodyVolumes[body] += col.collider->ComputeVolume();
     }
 
-    auto* volume = go.GetComponent<VolumeComponent>();
-    if (volume && volume->enabled && col.isTrigger) {
-        if (volume->duration >= 0.0f && volume->elapsed >= volume->duration) {
-            return;
-        }
-        if (volume->duration >= 0.0f) {
-            volume->elapsed += dt;
-        }
-
-        physics::VolumeSettings settings;
-        settings.type = volume->type;
-        settings.gravity = volume->gravity;
-        settings.magneticField = volume->magneticField;
-        settings.swirlStrength = volume->swirlStrength;
-        settings.inwardStrength = volume->inwardStrength;
-        settings.liftStrength = volume->liftStrength;
-        settings.explosionImpulse = volume->explosionImpulse;
-        settings.timeScale = volume->timeScale;
-        settings.duration = volume->duration;
-
-        volume->volumeHandle = world.Registry().SyncVolume(
-            volume->volumeHandle,
-            std::make_unique<physics::ColliderVolume>(col.collider.get(), settings));
-    }
+    SyncColliderVolume(go, col, reg);
 }
 
 template<typename T>
@@ -520,7 +561,7 @@ void SyncColliderComponents(Scene& scene,
             continue;
         }
 
-        AddColliderInstance(scene, *go, *col, world, colliderOwners, bodyVolumes, dt);
+        AddColliderInstance(*go, *col, ColliderRegistration{world, colliderOwners, bodyVolumes, dt});
     }
 }
 
@@ -613,8 +654,7 @@ void DispatchToScript(Scene& scene,
                       const ColliderOwner& other,
                       const physics::CollisionEvent& event,
                       bool flipped,
-                      ScriptCollisionCallback callback,
-                      ScriptCallbackKind kind)
+                      const ScriptCallbackRef& script)
 {
     if (!self.gameObject || !other.gameObject) {
         return;
@@ -632,7 +672,7 @@ void DispatchToScript(Scene& scene,
             continue;
         }
         entry.script->SetContext(&scene, self.gameObject);
-        entry.script->ExecuteProfiledCallback(callback, info, kind, "collision callback");
+        entry.script->ExecuteProfiledCallback(script.callback, info, script.kind, "collision callback");
     }
 }
 
@@ -656,8 +696,9 @@ void DispatchCollisionEvent(Scene& scene,
         RegisterWaterGroundContact(scene, ownerB->second, ownerA->second, event, true);
     }
 
-    DispatchToScript(scene, ownerA->second, ownerB->second, event, false, callback, kind);
-    DispatchToScript(scene, ownerB->second, ownerA->second, event, true,  callback, kind);
+    const ScriptCallbackRef script{callback, kind};
+    DispatchToScript(scene, ownerA->second, ownerB->second, event, false, script);
+    DispatchToScript(scene, ownerB->second, ownerA->second, event, true,  script);
 }
 
 void DispatchCollisionEvents(Scene& scene,
@@ -689,6 +730,174 @@ void DispatchCollisionEvents(Scene& scene,
             : &Script::OnCollisionExit, event.isTrigger
                 ? ScriptCallbackKind::TRIGGER_EXIT
                 : ScriptCallbackKind::COLLISION_EXIT, false);
+    }
+}
+
+/// @brief コライダーの所有者表の容量を、全コライダー数ぶん確保する。
+void ReserveColliderOwners(Scene& scene, ColliderOwnerMap& owners)
+{
+    owners.reserve(
+        scene.GetEntities<AabbColliderComponent>().size() +
+        scene.GetEntities<BoxColliderComponent>().size() +
+        scene.GetEntities<SphereColliderComponent>().size() +
+        scene.GetEntities<CapsuleColliderComponent>().size() +
+        scene.GetEntities<CylinderColliderComponent>().size() +
+        scene.GetEntities<MeshColliderComponent>().size() +
+        scene.GetEntities<ConvexHullColliderComponent>().size() +
+        scene.GetEntities<TerrainColliderComponent>().size());
+}
+
+/// @brief Scene の剛体を World へ同期する。動的剛体は、Scene 側が前回の物理確定姿勢を変えたときだけテレポートする。
+void SyncRigidBodies(Scene& scene, physics::World& world)
+{
+    FBZZ_PROFILE_SCOPE("PhysicsSystem::SyncRigidBodies");
+    for (EntityID id : scene.GetEntities<RigidBodyComponent>()) {
+        GameObject* go = scene.GetGameObject(id);
+        auto* rigidBodyComponent = scene.GetComponent<RigidBodyComponent>(id);
+        if (!go || !go->activeInHierarchy()) {
+            continue;
+        }
+        if (!rigidBodyComponent || !rigidBodyComponent->enabled || !rigidBodyComponent->rigidBody) {
+            continue;
+        }
+
+        // 動的剛体は、Scene 側が前回の物理確定姿勢を明示的に変えたときだけテレポートする。
+        const bool copyScenePose = rigidBodyComponent->rigidBody->IsStatic()
+            || PoseChanged(*rigidBodyComponent, go->transform);
+        if (copyScenePose) {
+            rigidBodyComponent->rigidBody->SetPosition(go->transform.worldPosition);
+            rigidBodyComponent->rigidBody->SetRotation(go->transform.worldRotation);
+            rigidBodyComponent->ResetPhysicsSyncState(
+                go->transform.worldPosition, go->transform.worldRotation);
+        }
+
+        // 制作値の正本はコンポーネント。適用後に World が返した登録ハンドルを保持する。
+        rigidBodyComponent->rigidBody->SetFlowCoupling(rigidBodyComponent->flowCoupling);
+        rigidBodyComponent->bodyHandle = world.Registry().SyncBody(
+            rigidBodyComponent->bodyHandle, rigidBodyComponent->rigidBody.get());
+    }
+}
+
+/// @brief 密度から質量を出す剛体の累算器をゼロに戻す。
+/// @note コライダー同期の中で体積 × 密度を積算する。コライダー側で積むのは、1 つの GameObject に複数のコライダーが
+/// 付くことがあり (胴 + 頭のカプセル等) 質量は全部の体積の合計であるべきで、コライダー
+/// 走査はどのみち毎フレーム行うのでそこに相乗りするのが最も安いため。
+void ResetDensityMass(Scene& scene)
+{
+    for (EntityID id : scene.GetEntities<RigidBodyComponent>()) {
+        auto* rb = scene.GetComponent<RigidBodyComponent>(id);
+        if (rb && rb->massMode == MassMode::FromDensity) {
+            rb->computedMass = 0.0f;
+        }
+    }
+}
+
+/// @brief 全種類のコライダーを World へ同期する。
+void SyncAllColliders(Scene& scene, physics::World& world, ColliderOwnerMap& colliderOwners,
+                      BodyVolumeMap& bodyVolumes, float dt)
+{
+    FBZZ_PROFILE_SCOPE("PhysicsSystem::SyncColliders");
+    SyncColliderComponents<AabbColliderComponent>(scene, world, colliderOwners, bodyVolumes, dt);
+    SyncColliderComponents<BoxColliderComponent>(scene, world, colliderOwners, bodyVolumes, dt);
+    SyncColliderComponents<SphereColliderComponent>(scene, world, colliderOwners, bodyVolumes, dt);
+    SyncColliderComponents<CapsuleColliderComponent>(scene, world, colliderOwners, bodyVolumes, dt);
+    SyncColliderComponents<CylinderColliderComponent>(scene, world, colliderOwners, bodyVolumes, dt);
+    SyncColliderComponents<MeshColliderComponent>(scene, world, colliderOwners, bodyVolumes, dt);
+    SyncColliderComponents<ConvexHullColliderComponent>(scene, world, colliderOwners, bodyVolumes, dt);
+    SyncColliderComponents<TerrainColliderComponent>(scene, world, colliderOwners, bodyVolumes, dt);
+}
+
+/// @brief 水面の浮力領域を World へ同期する。ゾーンに統合された水面はゾーン所有者が登録するため飛ばす。
+void SyncWaterVolumes(SystemContext& ctx, const BodyVolumeMap& bodyVolumes)
+{
+    FBZZ_PROFILE_SCOPE("PhysicsSystem::SyncWaterVolumes");
+    Scene& scene = ctx.scene;
+    physics::World& world = ctx.world;
+    PrepareWaterSimulationSurfaces(scene);
+    PrepareWaterDepthFields(scene, WaterSurfaceReadView::SIMULATION);
+    std::shared_ptr<const physics::BodyRadiusMap> radii;
+    for (EntityID id : scene.GetEntities<WaterComponent>()) {
+        auto* water = scene.GetComponent<WaterComponent>(id);
+        GameObject* go = scene.GetGameObject(id);
+        if (!water) {
+            continue;
+        }
+
+        // ゾーンに統合された水面は、ゾーン所有者が登録する一つの浮力領域を使う。
+        if (WaterSurfaceZoneOwner(*water, WaterSurfaceReadView::SIMULATION).IsValid()) {
+            water->volumeHandle = {};
+            continue;
+        }
+        if (!go || !go->activeInHierarchy()) {
+            continue;
+        }
+        if (!water->enabled || !water->buoyancyEnabled) {
+            continue;
+        }
+
+        const Transform& pose = WaterSurfaceTransform(*water, go->transform,
+            WaterSurfaceReadView::SIMULATION);
+        if (!IsWaterSurfaceSupported(*water, pose, WaterSurfaceReadView::SIMULATION)) {
+            continue;
+        }
+        // 半径表は水面が 1 枚でもあるときだけ作り、全水面で共有する。
+        if (!radii) {
+            radii = physics::MakeBodyRadii(bodyVolumes);
+        }
+        water->volumeHandle = world.Registry().SyncVolume(
+            water->volumeHandle,
+            std::make_unique<physics::FluidVolume>(
+                MakeWaterFluidDesc(*water, pose, scene.FlowFrame().fields, radii, ctx.time, ctx.fixedDt)));
+    }
+}
+
+/// @brief 密度から質量を出す剛体へ、積算した質量を設定する。
+void ApplyDensityMass(Scene& scene)
+{
+    FBZZ_PROFILE_SCOPE("PhysicsSystem::ApplyDensityMass");
+    for (EntityID id : scene.GetEntities<RigidBodyComponent>()) {
+        auto* rb = scene.GetComponent<RigidBodyComponent>(id);
+        GameObject* go = scene.GetGameObject(id);
+        if (!go || !go->activeInHierarchy() || !rb ||
+            rb->massMode != MassMode::FromDensity || !rb->rigidBody) {
+            continue;
+        }
+        // コライダーが 1 つも付いていない (= 体積 0) 剛体を質量 0 にすると
+        // invMass が無限大になり、わずかな接触で吹き飛ぶ。下限で守る。
+        constexpr float MIN_MASS = 0.001f;
+        rb->rigidBody->SetMass(std::max(rb->computedMass, MIN_MASS));
+    }
+}
+
+/// @brief 空間デバッグの要求を、物理ワールドへ伝える。要求が無ければ空の要求を渡す。
+void ApplySpatialDebugRequest(Scene& scene, physics::World& world,
+                              const std::shared_ptr<const SpatialDebugRequestState>& spatialDebugRequest,
+                              const ColliderOwnerMap& colliderOwners)
+{
+    if (spatialDebugRequest) {
+        auto request = spatialDebugRequest->request.physics;
+        request.selected = ResolveSelectedCollider(scene, spatialDebugRequest->request.selectedEntity, colliderOwners);
+        request.selectedWorldEpoch = world.GetBroadPhaseDebugWorldEpoch();
+        world.SetBroadPhaseDebugRequest(request);
+    } else {
+        world.SetBroadPhaseDebugRequest({});
+    }
+}
+
+/// @brief 物理の結果を、トランスフォームへ書き戻す。
+void WriteBackTransforms(Scene& scene)
+{
+    FBZZ_PROFILE_SCOPE("PhysicsSystem::WriteBackTransforms");
+    for (EntityID id : scene.GetEntities<RigidBodyComponent>()) {
+        GameObject* go = scene.GetGameObject(id);
+        auto* rb = scene.GetComponent<RigidBodyComponent>(id);
+        if (!go || !go->activeInHierarchy() || !rb || !rb->enabled || !rb->rigidBody) {
+            continue;
+        }
+        const math::Vector3 position = rb->rigidBody->GetPosition();
+        const math::Quaternion rotation = rb->rigidBody->GetRotation();
+        rb->CommitPhysicsSyncState(position, rotation);
+        WriteWorldPoseToTransform(*go, position, rotation);
     }
 }
 
@@ -758,112 +967,16 @@ void PhysicsSystem::Update(SystemContext& ctx)
     // コライダーの所有者と体積を集める作業領域は、固定ステップの間で容量を再利用する。
     static thread_local ColliderOwnerMap colliderOwners;
     colliderOwners.clear();
-    colliderOwners.reserve(
-        scene.GetEntities<AabbColliderComponent>().size() +
-        scene.GetEntities<BoxColliderComponent>().size() +
-        scene.GetEntities<SphereColliderComponent>().size() +
-        scene.GetEntities<CapsuleColliderComponent>().size() +
-        scene.GetEntities<CylinderColliderComponent>().size() +
-        scene.GetEntities<MeshColliderComponent>().size() +
-        scene.GetEntities<ConvexHullColliderComponent>().size() +
-        scene.GetEntities<TerrainColliderComponent>().size());
+    ReserveColliderOwners(scene, colliderOwners);
     static thread_local BodyVolumeMap bodyVolumes;
     bodyVolumes.clear();
 
     // Scene が今ステップで申告した要素を World に同期する。
     world.BeginSceneSync();
-
-    {
-        FBZZ_PROFILE_SCOPE("PhysicsSystem::SyncRigidBodies");
-        for (EntityID id : scene.GetEntities<RigidBodyComponent>()) {
-            GameObject* go = scene.GetGameObject(id);
-            auto* rigidBodyComponent = scene.GetComponent<RigidBodyComponent>(id);
-            if (!go || !go->activeInHierarchy()) {
-                continue;
-            }
-            if (!rigidBodyComponent || !rigidBodyComponent->enabled || !rigidBodyComponent->rigidBody) {
-                continue;
-            }
-
-            // 動的剛体は、Scene 側が前回の物理確定姿勢を明示的に変えたときだけテレポートする。
-            const bool copyScenePose = rigidBodyComponent->rigidBody->IsStatic()
-                || PoseChanged(*rigidBodyComponent, go->transform);
-            if (copyScenePose) {
-                rigidBodyComponent->rigidBody->SetPosition(go->transform.worldPosition);
-                rigidBodyComponent->rigidBody->SetRotation(go->transform.worldRotation);
-                rigidBodyComponent->ResetPhysicsSyncState(
-                    go->transform.worldPosition, go->transform.worldRotation);
-            }
-
-            // 制作値の正本はコンポーネント。適用後に World が返した登録ハンドルを保持する。
-            rigidBodyComponent->rigidBody->SetFlowCoupling(rigidBodyComponent->flowCoupling);
-            rigidBodyComponent->bodyHandle = world.Registry().SyncBody(
-                rigidBodyComponent->bodyHandle, rigidBodyComponent->rigidBody.get());
-        }
-    }
-
-    // 密度から質量を出す剛体は、コライダー同期の中で体積 × 密度を積算するため、ここで
-    // 累算器をゼロに戻す。コライダー側で積むのは、1 つの GameObject に複数のコライダーが
-    // 付くことがあり (胴 + 頭のカプセル等) 質量は全部の体積の合計であるべきで、コライダー
-    // 走査はどのみち毎フレーム行うのでそこに相乗りするのが最も安いため。
-    for (EntityID id : scene.GetEntities<RigidBodyComponent>()) {
-        auto* rb = scene.GetComponent<RigidBodyComponent>(id);
-        if (rb && rb->massMode == MassMode::FromDensity) {
-            rb->computedMass = 0.0f;
-        }
-    }
-
-    {
-        FBZZ_PROFILE_SCOPE("PhysicsSystem::SyncColliders");
-        SyncColliderComponents<AabbColliderComponent>(scene, world, colliderOwners, bodyVolumes, dt);
-        SyncColliderComponents<BoxColliderComponent>(scene, world, colliderOwners, bodyVolumes, dt);
-        SyncColliderComponents<SphereColliderComponent>(scene, world, colliderOwners, bodyVolumes, dt);
-        SyncColliderComponents<CapsuleColliderComponent>(scene, world, colliderOwners, bodyVolumes, dt);
-        SyncColliderComponents<CylinderColliderComponent>(scene, world, colliderOwners, bodyVolumes, dt);
-        SyncColliderComponents<MeshColliderComponent>(scene, world, colliderOwners, bodyVolumes, dt);
-        SyncColliderComponents<ConvexHullColliderComponent>(scene, world, colliderOwners, bodyVolumes, dt);
-        SyncColliderComponents<TerrainColliderComponent>(scene, world, colliderOwners, bodyVolumes, dt);
-    }
-
-    {
-        FBZZ_PROFILE_SCOPE("PhysicsSystem::SyncWaterVolumes");
-        PrepareWaterSimulationSurfaces(scene);
-        PrepareWaterDepthFields(scene, WaterSurfaceReadView::SIMULATION);
-        std::shared_ptr<const physics::BodyRadiusMap> radii;
-        for (EntityID id : scene.GetEntities<WaterComponent>()) {
-            auto* water = scene.GetComponent<WaterComponent>(id);
-            GameObject* go = scene.GetGameObject(id);
-            if (!water) {
-                continue;
-            }
-
-            // ゾーンに統合された水面は、ゾーン所有者が登録する一つの浮力領域を使う。
-            if (WaterSurfaceZoneOwner(*water, WaterSurfaceReadView::SIMULATION).IsValid()) {
-                water->volumeHandle = {};
-                continue;
-            }
-            if (!go || !go->activeInHierarchy()) {
-                continue;
-            }
-            if (!water->enabled || !water->buoyancyEnabled) {
-                continue;
-            }
-
-            const Transform& pose = WaterSurfaceTransform(*water, go->transform,
-                WaterSurfaceReadView::SIMULATION);
-            if (!IsWaterSurfaceSupported(*water, pose, WaterSurfaceReadView::SIMULATION)) {
-                continue;
-            }
-            // 半径表は水面が 1 枚でもあるときだけ作り、全水面で共有する。
-            if (!radii) {
-                radii = physics::MakeBodyRadii(bodyVolumes);
-            }
-            water->volumeHandle = world.Registry().SyncVolume(
-                water->volumeHandle,
-                std::make_unique<physics::FluidVolume>(
-                    MakeWaterFluidDesc(*water, pose, scene.FlowFrame().fields, radii, ctx.time, dt)));
-        }
-    }
+    SyncRigidBodies(scene, world);
+    ResetDensityMass(scene);
+    SyncAllColliders(scene, world, colliderOwners, bodyVolumes, dt);
+    SyncWaterVolumes(ctx, bodyVolumes);
 
     {
         FBZZ_PROFILE_SCOPE("PhysicsSystem::SyncFlowVolume");
@@ -874,21 +987,7 @@ void PhysicsSystem::Update(SystemContext& ctx)
     // EndSceneSync が破棄するので、Scene 側に «外す» 経路は要らない。
     SyncJointComponents(scene, world);
 
-    {
-        FBZZ_PROFILE_SCOPE("PhysicsSystem::ApplyDensityMass");
-        for (EntityID id : scene.GetEntities<RigidBodyComponent>()) {
-            auto* rb = scene.GetComponent<RigidBodyComponent>(id);
-            GameObject* go = scene.GetGameObject(id);
-            if (!go || !go->activeInHierarchy() || !rb ||
-                rb->massMode != MassMode::FromDensity || !rb->rigidBody) {
-                continue;
-            }
-            // コライダーが 1 つも付いていない (= 体積 0) 剛体を質量 0 にすると
-            // invMass が無限大になり、わずかな接触で吹き飛ぶ。下限で守る。
-            constexpr float MIN_MASS = 0.001f;
-            rb->rigidBody->SetMass(std::max(rb->computedMass, MIN_MASS));
-        }
-    }
+    ApplyDensityMass(scene);
 
     // 剛体の状態をワールドへ送り、ホイールのサスペンションを適用する。
     {
@@ -899,14 +998,7 @@ void PhysicsSystem::Update(SystemContext& ctx)
 
     // 空間デバッグの要求を、物理ワールドへ伝える。
     const auto spatialDebugRequest = ReadSpatialDebugRequest(scene.GetRenderSceneGeneration());
-    if (spatialDebugRequest) {
-        auto request = spatialDebugRequest->request.physics;
-        request.selected = ResolveSelectedCollider(scene, spatialDebugRequest->request.selectedEntity, colliderOwners);
-        request.selectedWorldEpoch = world.GetBroadPhaseDebugWorldEpoch();
-        world.SetBroadPhaseDebugRequest(request);
-    } else {
-        world.SetBroadPhaseDebugRequest({});
-    }
+    ApplySpatialDebugRequest(scene, world, spatialDebugRequest, colliderOwners);
     // 物理を 1 ステップ進め、デバッグ情報を公開する。
     {
         FBZZ_PROFILE_SCOPE("physics::World::Step");
@@ -923,21 +1015,7 @@ void PhysicsSystem::Update(SystemContext& ctx)
         DispatchCollisionEvents(scene, world, colliderOwners);
     }
 
-    // 物理の結果を、トランスフォームへ書き戻す。
-    {
-        FBZZ_PROFILE_SCOPE("PhysicsSystem::WriteBackTransforms");
-        for (EntityID id : scene.GetEntities<RigidBodyComponent>()) {
-            GameObject* go = scene.GetGameObject(id);
-            auto* rb = scene.GetComponent<RigidBodyComponent>(id);
-            if (!go || !go->activeInHierarchy() || !rb || !rb->enabled || !rb->rigidBody) {
-                continue;
-            }
-            const math::Vector3 position = rb->rigidBody->GetPosition();
-            const math::Quaternion rotation = rb->rigidBody->GetRotation();
-            rb->CommitPhysicsSyncState(position, rotation);
-            WriteWorldPoseToTransform(*go, position, rotation);
-        }
-    }
+    WriteBackTransforms(scene);
 }
 
 }

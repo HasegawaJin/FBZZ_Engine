@@ -4,6 +4,7 @@
 /// @date    2026-12-08
 #pragma once
 
+#include "RagdollBoxCollider.hpp"
 #include <Engine/Scene/Ragdoll/RagdollProfile.hpp>
 #include <Engine/Scene/Ragdoll/RagdollRig.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -88,6 +89,32 @@ private:
     [[nodiscard]] bool AllowsSelfContact(int a, int b) const;
     void MakeContacts();
     void AccumulateReactions();
+
+    /// @brief 1 つの接触点を、ラグドール側の剛体を基準にそろえた作業用の値。
+    struct ContactCandidate {
+        physics::RigidBody* body = nullptr; ///< ラグドール側の剛体。押し出される側。
+        physics::RigidBody* other = nullptr; ///< 相手の剛体。静的な地形などなら null。
+        const RagdollRig::BodyLink* ownLink = nullptr; ///< body に対応する剛体の対応表。
+        const physics::Collider* ownCollider = nullptr; ///< ラグドール側で当たった形状。
+        const physics::Collider* otherCollider = nullptr; ///< 相手側で当たった形状。
+        math::Vector3 normal; ///< 相手から body へ向く法線。
+        math::Vector3 worldPoint; ///< 接触点 (ワールド空間 [m])。
+        float depth = 0.0f; ///< 貫通の深さ [m]。
+        bool solveOther = false; ///< 相手も自分の骨なら true。双方を動かす。
+        bool externalBox = false; ///< 箱のボディに外部の形状が接触している場合 true。
+    };
+    /// @brief 接触点を ContactCandidate へそろえる。どちらもラグドールのボディでなければ false。
+    [[nodiscard]] bool ResolveCandidate(const physics::ContactPoint& point, ContactCandidate& c) const;
+    /// @brief 箱に付けた補助球の接触を、箱本体の接触と整合させる。
+    void AlignProbeContact(ContactCandidate& c) const;
+    /// @brief 面をまたいだ補助球の接触を、箱本体と同じ側へ押し戻すべきかを調べる。
+    [[nodiscard]] bool ShouldFlipProbe(const ContactCandidate& c, const RagdollBoxCollider& box, bool crossedMeshFace) const;
+    /// @brief 箱自身の接触を、各頂点の高さで貫通の深さを評価し直して補正する。深さが 0 以下なら false。
+    [[nodiscard]] bool RefineBoxContact(ContactCandidate& c) const;
+    /// @brief 材質から摩擦と反発を決め、ソルバー用の接触を m_contacts へ追加して返す。
+    physics::XPBDContact& AddSolverContact(const physics::ContactPoint& point, const ContactCandidate& c);
+    /// @brief 前フレームの接触と対応付けて摩擦を引き継ぎ、今回の接触の記録を m_contactCache へ追加する。
+    void RecordCachedContact(const ContactCandidate& c, physics::XPBDContact& contact);
 
     RagdollRig& m_rig; ///< 剛体・ソルバ・操作を借りる所有者。この接触状態より長く生きる。
 

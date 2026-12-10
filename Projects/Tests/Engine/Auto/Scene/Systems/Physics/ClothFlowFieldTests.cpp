@@ -166,7 +166,7 @@ TEST_F(ClothFlowFieldTest, SharedReceiverMatchesWaterAndParticleAndPreservesSnap
     water.PrepareWaveCache();
     EXPECT_VEC3_NEAR(scene::WaterFlowVelocityAt(water, *frame.fields, 0, {}, 0), sampler({}), 1.0e-6f);
     math::Vector3 velocity{};
-    scene::ApplyFlowFields(*frame.fields, 0xffffffffu, {}, velocity, 1, 0, 1);
+    scene::ApplyFlowFields(*frame.fields, 0xffffffffu, {}, velocity, {1, 0, 1});
     EXPECT_VEC3_NEAR(velocity, sampler({}), 1.0e-6f);
     const auto fields = scene::SelectFlowFields(frame, false);
     ASSERT_EQ(fields.size(), 1u);

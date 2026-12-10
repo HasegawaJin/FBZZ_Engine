@@ -319,82 +319,115 @@ void ResetSubtree(GameObject& root)
     return false;
 }
 
-void ApplyEnvelopes(GameObject& gameObject, float progress)
+/// @brief VFXLightEnvelope を Light の強さと色へ反映する。
+void ApplyLightEnvelope(GameObject& gameObject, float progress)
 {
-    if (auto* env = gameObject.GetComponent<VFXLightEnvelope>(); env != nullptr && env->enabled) {
-        if (auto* light = gameObject.GetComponent<LightComponent>()) {
-            env->base.Capture({ light->intensity, light->color });
-            if (env->useIntensityCurve) {
-                light->intensity = env->base.value.intensity
-                    * (std::max)(env->intensityCurve.Evaluate(progress), 0.0f);
-            }
-            if (env->useColorGradient) {
-                // alpha は明るさ倍率。色と強さを 1 本のグラデーションで作れるようにする。
-                const math::Vector4 sampled = env->colorGradient.Evaluate(progress);
-                light->color = { sampled.x * sampled.w, sampled.y * sampled.w, sampled.z * sampled.w };
-            }
+    auto* env = gameObject.GetComponent<VFXLightEnvelope>();
+    if (env == nullptr || !env->enabled) {
+        return;
+    }
+    if (auto* light = gameObject.GetComponent<LightComponent>()) {
+        env->base.Capture({ light->intensity, light->color });
+        if (env->useIntensityCurve) {
+            light->intensity = env->base.value.intensity
+                * (std::max)(env->intensityCurve.Evaluate(progress), 0.0f);
+        }
+        if (env->useColorGradient) {
+            // alpha は明るさ倍率。色と強さを 1 本のグラデーションで作れるようにする。
+            const math::Vector4 sampled = env->colorGradient.Evaluate(progress);
+            light->color = { sampled.x * sampled.w, sampled.y * sampled.w, sampled.z * sampled.w };
         }
     }
+}
 
-    if (auto* env = gameObject.GetComponent<VFXTransformEnvelope>();
-        env != nullptr && env->enabled && env->useScaleCurve) {
+/// @brief VFXTransformEnvelope を Transform の拡大率へ反映する。
+void ApplyTransformEnvelope(GameObject& gameObject, float progress)
+{
+    auto* env = gameObject.GetComponent<VFXTransformEnvelope>();
+    if (env != nullptr && env->enabled && env->useScaleCurve) {
         env->base.Capture(gameObject.transform.scale);
         gameObject.transform.scale = env->base.value * env->scaleCurve.Evaluate(progress);
     }
+}
 
-    if (auto* env = gameObject.GetComponent<VFXMaterialEnvelope>(); env != nullptr && env->enabled) {
-        if (auto* material = gameObject.GetComponent<MaterialComponent>()) {
-            auto edit = material->BeginAuthoringEdit();
-            auto& values = edit.Draft();
-            // 書いたキーを覚えておく。RestoreEnvelopes がこれだけを取り除く。
+/// @brief VFXMaterialEnvelope をマテリアルのパラメーター上書きへ反映する。
+void ApplyMaterialEnvelope(GameObject& gameObject, float progress)
+{
+    auto* env = gameObject.GetComponent<VFXMaterialEnvelope>();
+    if (env == nullptr || !env->enabled) {
+        return;
+    }
+    if (auto* material = gameObject.GetComponent<MaterialComponent>()) {
+        auto edit = material->BeginAuthoringEdit();
+        auto& values = edit.Draft();
+        // 書いたキーを覚えておく。RestoreEnvelopes がこれだけを取り除く。
+        if (env->useColorGradient && !env->colorParamName.empty()) {
+            const math::Vector4 color = env->colorGradient.Evaluate(progress);
+            values.paramOverrides[env->colorParamName] = { color.x, color.y, color.z, color.w };
+        }
+        if (!env->paramName.empty()) {
+            values.paramOverrides[env->paramName] = { env->paramCurve.Evaluate(progress) };
+        }
+        if (edit.Commit(*material) == asset::detail::MaterialAuthoringCommitResult::CONFLICT) {
+            FBZZ_LOG_WARN("VFX material parameters conflicted with a newer edit.");
+        } else {
             if (env->useColorGradient && !env->colorParamName.empty()) {
-                const math::Vector4 color = env->colorGradient.Evaluate(progress);
-                values.paramOverrides[env->colorParamName] = { color.x, color.y, color.z, color.w };
-
+                env->writtenColorParam = env->colorParamName;
             }
             if (!env->paramName.empty()) {
-                values.paramOverrides[env->paramName] = { env->paramCurve.Evaluate(progress) };
-
-            }
-            if (edit.Commit(*material) == asset::detail::MaterialAuthoringCommitResult::CONFLICT) {
-                FBZZ_LOG_WARN("VFX material parameters conflicted with a newer edit.");
-            } else {
-                if (env->useColorGradient && !env->colorParamName.empty()) {
-                    env->writtenColorParam = env->colorParamName;
-                }
-                if (!env->paramName.empty()) {
-                    env->writtenParam = env->paramName;
-                }
+                env->writtenParam = env->paramName;
             }
         }
     }
+}
 
-    if (auto* env = gameObject.GetComponent<VFXAudioEnvelope>(); env != nullptr && env->enabled) {
-        if (auto* audio = gameObject.GetComponent<AudioSourceComponent>()) {
-            env->base.Capture({ audio->volume, audio->pitch });
-            audio->volume = env->base.value.volume
-                * std::clamp(env->volumeCurve.Evaluate(progress), 0.0f, 1.0f);
-            if (env->usePitchCurve) {
-                audio->pitch = env->base.value.pitch
-                    * (std::max)(env->pitchCurve.Evaluate(progress), 0.01f);
-            }
+/// @brief VFXAudioEnvelope を AudioSource の音量とピッチへ反映する。
+void ApplyAudioEnvelope(GameObject& gameObject, float progress)
+{
+    auto* env = gameObject.GetComponent<VFXAudioEnvelope>();
+    if (env == nullptr || !env->enabled) {
+        return;
+    }
+    if (auto* audio = gameObject.GetComponent<AudioSourceComponent>()) {
+        env->base.Capture({ audio->volume, audio->pitch });
+        audio->volume = env->base.value.volume
+            * std::clamp(env->volumeCurve.Evaluate(progress), 0.0f, 1.0f);
+        if (env->usePitchCurve) {
+            audio->pitch = env->base.value.pitch
+                * (std::max)(env->pitchCurve.Evaluate(progress), 0.01f);
         }
     }
+}
 
-    if (auto* env = gameObject.GetComponent<VFXDecalEnvelope>(); env != nullptr && env->enabled) {
-        if (auto* decal = gameObject.GetComponent<DecalComponent>()) {
-            env->base.Capture(decal->emissiveScale);
-            // albedoColor は組み込み経路の値で、.mat を割り当てた瞬間にシェーダーへ
-            //       届かなくなる。カーブで作った減り方がマテリアルの有無で消えては困るので、
-            //       opacity (投影側の倍率) へ掛ける。
-            decal->opacity = std::clamp(env->fadeCurve.Evaluate(progress), 0.0f, 1.0f);
-            // エミッシブは組み込み経路のパラメータ。.mat 経路では材質が持つので触らない。
-            if (env->driveEmissive && decal->materialPath.empty()) {
-                decal->emissiveScale = env->base.value
-                    * (std::max)(env->emissiveCurve.Evaluate(progress), 0.0f);
-            }
+/// @brief VFXDecalEnvelope を Decal の不透明度とエミッシブへ反映する。
+void ApplyDecalEnvelope(GameObject& gameObject, float progress)
+{
+    auto* env = gameObject.GetComponent<VFXDecalEnvelope>();
+    if (env == nullptr || !env->enabled) {
+        return;
+    }
+    if (auto* decal = gameObject.GetComponent<DecalComponent>()) {
+        env->base.Capture(decal->emissiveScale);
+        // albedoColor は組み込み経路の値で、.mat を割り当てた瞬間にシェーダーへ
+        //       届かなくなる。カーブで作った減り方がマテリアルの有無で消えては困るので、
+        //       opacity (投影側の倍率) へ掛ける。
+        decal->opacity = std::clamp(env->fadeCurve.Evaluate(progress), 0.0f, 1.0f);
+        // エミッシブは組み込み経路のパラメータ。.mat 経路では材質が持つので触らない。
+        if (env->driveEmissive && decal->materialPath.empty()) {
+            decal->emissiveScale = env->base.value
+                * (std::max)(env->emissiveCurve.Evaluate(progress), 0.0f);
         }
     }
+}
+
+/// @brief 進捗 progress (0..1) のエンベロープを、ライト・Transform・マテリアル・音・Decal の順に反映する。
+void ApplyEnvelopes(GameObject& gameObject, float progress)
+{
+    ApplyLightEnvelope(gameObject, progress);
+    ApplyTransformEnvelope(gameObject, progress);
+    ApplyMaterialEnvelope(gameObject, progress);
+    ApplyAudioEnvelope(gameObject, progress);
+    ApplyDecalEnvelope(gameObject, progress);
 }
 
 /// @name 生存窓の評価

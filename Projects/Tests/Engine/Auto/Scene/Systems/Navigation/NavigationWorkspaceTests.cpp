@@ -133,12 +133,12 @@ TEST_F(NavigationWorkspaceTest, IndexedOffMeshLinksRespectDirectionAndAgentMask)
     twoWay.polyB = 0;
     navMesh.SetOffMeshLinks({oneWay, twoWay});
     std::vector<int> path;
-    EXPECT_TRUE(scene::FindPolygonPath(navMesh, 0, 2, path, -1, nullptr, 2));
+    EXPECT_TRUE(scene::FindPolygonPath(navMesh, 0, 2, path, {-1, nullptr, 2}));
     EXPECT_EQ(path, (std::vector<int>{0, 1, 2}));
-    EXPECT_FALSE(scene::FindPolygonPath(navMesh, 0, 2, path, -1, nullptr, 0));
-    EXPECT_FALSE(scene::FindPolygonPath(navMesh, 2, 0, path, -1, nullptr, 2));
+    EXPECT_FALSE(scene::FindPolygonPath(navMesh, 0, 2, path, {-1, nullptr, 0}));
+    EXPECT_FALSE(scene::FindPolygonPath(navMesh, 2, 0, path, {-1, nullptr, 2}));
     navMesh.SetOffMeshLinks({});
-    EXPECT_FALSE(scene::FindPolygonPath(navMesh, 0, 1, path, -1, nullptr, 2));
+    EXPECT_FALSE(scene::FindPolygonPath(navMesh, 0, 1, path, {-1, nullptr, 2}));
 }
 
 /// @brief Reuses one system across different scenes without retaining surface or agent references.

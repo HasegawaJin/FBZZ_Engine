@@ -495,7 +495,7 @@ OpResult DoNavMeshPath(editor::EditorContext& ctx, const JsonValue& payload)
     }
 
     std::vector<int> polyPath;
-    if (!scene::FindPolygonPath(navMesh, startPoly, goalPoly, polyPath, areaMask, surface->areaCosts, agentTypeId)) {
+    if (!scene::FindPolygonPath(navMesh, startPoly, goalPoly, polyPath, {areaMask, surface->areaCosts, agentTypeId})) {
         result.Set("found", JsonValue(false));
         // 到達不能とエリアマスクによる遮断は A* からは区別できない。areaMask を返すので -1 で引き直せば切り分けられる。
         result.Set("reason", JsonValue("NO_PATH"));

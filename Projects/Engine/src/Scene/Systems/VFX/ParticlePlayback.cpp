@@ -23,13 +23,9 @@ void ClearEmitterRuntime(ParticleEmitter& emitter)
     emitter.runtime.injectedSpawns.clear();
 }
 
-} // namespace
-bool StepParticleEmitterPlayback(ParticleEmitter& emitter, const Transform& transform, float deltaTime)
+/// @brief 開始遅延と再生時刻を進め、Loop / 終了の境界を処理して、このフレームに発生させてよいかを返す。
+bool AdvancePlayTime(ParticleEmitter& emitter, float deltaTime)
 {
-    // 黒体モードの焼き込みはここで 1 フレームに 1 回だけ行う。CPU 更新も GPU 定数バッファも
-    // この後の runtimeGradient を読むため、両経路の色が原理的にずれない。
-    emitter.RefreshRuntimeGradient();
-
     bool canEmit = emitter.settings.playing;
     if (canEmit && emitter.runtime.delayTime < emitter.settings.startDelay) {
         emitter.runtime.delayTime += deltaTime;
@@ -62,8 +58,12 @@ bool StepParticleEmitterPlayback(ParticleEmitter& emitter, const Transform& tran
             }
         }
     }
-    emitter.runtime.emitThisFrame = canEmit;
+    return canEmit;
+}
 
+/// @brief エミッターのワールド速度を更新し、距離 Emission の移動量を Burst 数へ変換する。
+void TrackEmitterMotion(ParticleEmitter& emitter, const Transform& transform, float deltaTime, bool canEmit)
+{
     // 距離Emission: Emitterのワールド移動量を粒子数へ変換する。
     const math::Vector3 emitterWorldPosition = TransformEmitterPoint(transform, emitter.settings.emitPosition);
     // エミッター自身のワールド速度。inheritVelocity がスポーン初速へ足すために使う。
@@ -83,8 +83,11 @@ bool StepParticleEmitterPlayback(ParticleEmitter& emitter, const Transform& tran
     }
     emitter.runtime.lastEmitterPosition = emitterWorldPosition;
     emitter.runtime.hasLastEmitterPosition = true;
+}
 
-    // 時刻指定Burst。loop時はplayTimeの巻き戻しでcycle状態もリセットされる。
+/// @brief 時刻指定Burstを発火する。loop時はplayTimeの巻き戻しでcycle状態もリセットされる。
+void FireTimedBursts(ParticleEmitter& emitter)
+{
     if (emitter.runtime.burstCyclesFired.size() != emitter.settings.bursts.size()) {
         emitter.runtime.burstCyclesFired.assign(emitter.settings.bursts.size(), 0);
     }
@@ -100,8 +103,11 @@ bool StepParticleEmitterPlayback(ParticleEmitter& emitter, const Transform& tran
             ++fired;
         }
     }
+}
 
-    // Prewarmは初回描画前に定常個数を投入する。GPU readbackを避けるため履歴位置は近似する。
+/// @brief Prewarmは初回描画前に定常個数を投入する。GPU readbackを避けるため履歴位置は近似する。
+void ApplyPrewarm(ParticleEmitter& emitter)
+{
     if (emitter.settings.prewarm && emitter.settings.loop && !emitter.runtime.prewarmed) {
         const float warmDuration = emitter.settings.duration > 0.0f ? emitter.settings.duration : emitter.settings.lifetime;
         const int warmCount = static_cast<int>((std::max)(emitter.settings.emitRate, 0.0f)
@@ -111,6 +117,20 @@ bool StepParticleEmitterPlayback(ParticleEmitter& emitter, const Transform& tran
         emitter.runtime.prewarmSpawnPending += clampedWarmCount;
         emitter.runtime.prewarmed = true;
     }
+}
+
+} // namespace
+bool StepParticleEmitterPlayback(ParticleEmitter& emitter, const Transform& transform, float deltaTime)
+{
+    // 黒体モードの焼き込みはここで 1 フレームに 1 回だけ行う。CPU 更新も GPU 定数バッファも
+    // この後の runtimeGradient を読むため、両経路の色が原理的にずれない。
+    emitter.RefreshRuntimeGradient();
+
+    const bool canEmit = AdvancePlayTime(emitter, deltaTime);
+    emitter.runtime.emitThisFrame = canEmit;
+    TrackEmitterMotion(emitter, transform, deltaTime, canEmit);
+    FireTimedBursts(emitter);
+    ApplyPrewarm(emitter);
     return canEmit;
 }
 

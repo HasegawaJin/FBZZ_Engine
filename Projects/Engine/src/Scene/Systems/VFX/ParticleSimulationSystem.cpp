@@ -50,7 +50,7 @@ void ParticleSimulationSystem::Update(SystemContext& ctx)
         if (emitter->runtime.editorScrubTime >= 0.0f) {
             const float target = emitter->runtime.editorScrubTime;
             emitter->runtime.editorScrubTime = -1.0f;
-            ScrubParticleEmitterForEditor(ctx.scene, ctx.world, *gameObject, *emitter, target, ctx.time, ctx.frameCount);
+            ScrubParticleEmitterForEditor({ctx.scene, ctx.world, *gameObject, *emitter}, target, ctx.time, ctx.frameCount);
             continue;
         }
 

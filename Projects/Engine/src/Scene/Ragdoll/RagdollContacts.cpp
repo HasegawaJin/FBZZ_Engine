@@ -318,6 +318,188 @@ bool RagdollContacts::AllowsSelfContact(int a, int b) const
     return true;
 }
 
+bool RagdollContacts::ResolveCandidate(const physics::ContactPoint& point, ContactCandidate& c) const
+{
+    const int indexA = m_rig.OwnBodyIndex(point.bodyA);
+    const int indexB = m_rig.OwnBodyIndex(point.bodyB);
+    if (indexA < 0 && indexB < 0) {
+        return false;
+    }
+
+    // 法線は B → A。押し出される側をこちらに揃えると、拘束は片側だけを見ればよくなる。
+    c.body = indexA >= 0 ? point.bodyA : point.bodyB;
+    c.other = indexA >= 0 ? point.bodyB : point.bodyA;
+    c.normal = indexA >= 0 ? point.normal : -point.normal;
+    // 相手も自分の骨なら双方を動かす。World が積分している剛体は動かさない
+    // (同じフレームで 2 回進んでしまう。反作用は ApplyContactReactions で返す)。
+    c.solveOther = indexA >= 0 && indexB >= 0;
+    c.worldPoint = point.point;
+    c.depth = point.depth;
+    c.ownLink = &m_rig.m_bodies[static_cast<std::size_t>(indexA >= 0 ? indexA : indexB)];
+    c.ownCollider = indexA >= 0 ? point.colliderA : point.colliderB;
+    c.otherCollider = indexA >= 0 ? point.colliderB : point.colliderA;
+    c.externalBox = !c.solveOther && c.ownLink->shape == RagdollBodyShape::BOX;
+    return true;
+}
+
+bool RagdollContacts::ShouldFlipProbe(const ContactCandidate& c, const RagdollBoxCollider& box, bool crossedMeshFace) const
+{
+    for (const auto& primary : m_contactPoints) {
+        const bool ownA = primary.bodyA == c.body && primary.colliderA == &box && primary.colliderB == c.otherCollider;
+        const bool ownB = primary.bodyB == c.body && primary.colliderB == &box && primary.colliderA == c.otherCollider;
+        if (!ownA && !ownB) {
+            continue;
+        }
+        const auto primaryNormal = ownA ? primary.normal : -primary.normal;
+        const float alignment = math::Vector3::Dot(c.normal, primaryNormal);
+        if (alignment >= 0.0f) {
+            return false;
+        }
+        if (crossedMeshFace) {
+            // メッシュ内の別の面を反転しないよう、SAT の押し戻し先と補助球の接触面を照合する。
+            const auto support = box.SupportPoint(-primaryNormal);
+            const float planeOffset = math::Vector3::Dot(c.worldPoint - support, primaryNormal) - primary.depth;
+            if (alignment > -0.9999f || std::abs(planeOffset) > 0.001f) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+void RagdollContacts::AlignProbeContact(ContactCandidate& c) const
+{
+    // 箱のボディに外部との接触が来たとき、箱本体と補助球の接触を整合させる。面をまたいだ補助球は、箱本体と同じ側へ押し戻す。
+    const bool isProbe = c.externalBox && c.ownCollider && c.ownCollider != c.ownLink->collider.get()
+        && c.ownCollider->GetType() == physics::ColliderType::SPHERE;
+    if (!isProbe) {
+        return;
+    }
+    const auto& box = static_cast<const RagdollBoxCollider&>(*c.ownLink->collider);
+    const auto& probe = static_cast<const physics::SphereCollider&>(*c.ownCollider);
+    const bool heightField = c.otherCollider && c.otherCollider->GetType() == physics::ColliderType::HEIGHT_FIELD;
+    const bool crossedMeshFace = c.otherCollider && c.otherCollider->GetType() == physics::ColliderType::TRIANGLE_MESH
+        && math::Vector3::Dot(c.normal, box.GetCenter() - c.worldPoint) < 0.0f;
+    // 面をまたいだ頂点の補助球は、箱本体と同じ側へ押し戻す。
+    if ((heightField || crossedMeshFace) && ShouldFlipProbe(c, box, crossedMeshFace)) {
+        c.normal = -c.normal;
+        c.depth = 2.0f * probe.m_radius - c.depth;
+    }
+    c.depth -= box.m_probeMargin;
+}
+
+bool RagdollContacts::RefineBoxContact(ContactCandidate& c) const
+{
+    // 箱自身の接触は、支持面を 1 点へ潰さず各頂点の高さで貫通の深さを評価し直す。地形との接触では底面の支持位置の平均を接触点にする。
+    if (!c.externalBox || c.ownCollider != c.ownLink->collider.get()) {
+        return true;
+    }
+    // NarrowPhase の支持面を1点へ潰さない。自身の頂点なら、各頂点の高さで貫通を評価する。
+    const auto corners = static_cast<const physics::OBBCollider&>(*c.ownCollider).GetCorners();
+    float lowest = math::Vector3::Dot(corners[0], c.normal);
+    for (const auto& corner : corners) {
+        lowest = std::min(lowest, math::Vector3::Dot(corner, c.normal));
+    }
+    bool projectToSurface = false;
+    if (c.otherCollider && c.otherCollider->GetType() == physics::ColliderType::HEIGHT_FIELD) {
+        projectToSurface = true;
+        // 地形の単点 SAT は支持面上の点を保証しないため、底面の支持位置で受ける。
+        c.worldPoint = math::Vector3::ZERO;
+        int supportCount = 0;
+        for (const auto& corner : corners) {
+            if (math::Vector3::Dot(corner, c.normal) <= lowest + 0.001f) {
+                c.worldPoint += corner;
+                ++supportCount;
+            }
+        }
+        if (supportCount > 0) {
+            c.worldPoint = c.worldPoint * (1.0f / static_cast<float>(supportCount));
+        }
+    }
+    for (const auto& corner : corners) {
+        if ((corner - c.worldPoint).LengthSq() < 1.0e-8f) {
+            c.depth -= math::Vector3::Dot(corner, c.normal) - lowest;
+            projectToSurface = true;
+            break;
+        }
+    }
+    if (c.depth <= 0.0f) {
+        return false;
+    }
+    // 自身の貫通頂点を相手の接触面へ戻す。IK と支持観測へ、床の内側の点を返さない。
+    if (projectToSurface) {
+        c.worldPoint += c.normal * c.depth;
+    }
+    return true;
+}
+
+physics::XPBDContact& RagdollContacts::AddSolverContact(const physics::ContactPoint& point, const ContactCandidate& c)
+{
+    // 双方の材質があれば摩擦・反発を合成し、無ければ接触設定の既定値を使う。
+    const bool hasMaterials = point.materialA && point.materialB;
+    const float friction = hasMaterials
+        ? physics::PhysicsMaterial::CombineFriction(*point.materialA, *point.materialB)
+        : m_contactSettings.surface.dynamicFriction;
+    const float restitution = hasMaterials
+        ? physics::PhysicsMaterial::CombineRestitution(*point.materialA, *point.materialB)
+        : m_contactSettings.surface.restitution;
+    const float staticFriction = hasMaterials
+        ? physics::PhysicsMaterial::CombineStaticFriction(*point.materialA, *point.materialB)
+        : m_contactSettings.surface.staticFriction;
+
+    // ソルバー用の接触を作る。
+    m_contacts.emplace_back();
+    auto& contact = m_contacts.back();
+    contact.Set(c.body, c.other, c.solveOther, c.worldPoint, c.normal, c.depth, friction, restitution);
+    contact.SetStaticFriction(staticFriction);
+    contact.SetContactSlop(std::min(m_contactSettings.margin, 0.001f));
+    return contact;
+}
+
+void RagdollContacts::RecordCachedContact(const ContactCandidate& c, physics::XPBDContact& contact)
+{
+    // 前フレームの接触を、近い点どうしで対応付けて摩擦の状態を引き継ぐ。形状や剛体が破棄されていれば対応付けない。
+    physics::RigidBody* body = c.body;
+    physics::RigidBody* other = c.other;
+    CachedContact cached;
+    cached.a = c.ownCollider;
+    cached.b = c.otherCollider;
+    cached.localPoint = body->GetRotation().Inverse() * (c.worldPoint - body->GetPosition());
+    cached.otherPoint = other ? other->GetRotation().Inverse() * (c.worldPoint - other->GetPosition()) : c.worldPoint;
+    cached.bodyA = body->ObserveLifetime();
+    if (other) {
+        cached.bodyB = other->ObserveLifetime();
+    }
+    if (cached.a) {
+        cached.lifetimeA = cached.a->ObserveLifetime();
+    }
+    if (cached.b) {
+        cached.lifetimeB = cached.b->ObserveLifetime();
+    }
+    float nearest = 0.02f * 0.02f;
+    CachedContact* match = nullptr;
+    for (auto& old : m_previousContacts) {
+        if (old.used || old.a != cached.a || old.b != cached.b || old.bodyA.expired()
+            || (other && old.bodyB.expired()) || (old.a && old.lifetimeA.expired())
+            || (old.b && old.lifetimeB.expired())) {
+            continue;
+        }
+        const float distance = (old.localPoint - cached.localPoint).LengthSq()
+            + (old.otherPoint - cached.otherPoint).LengthSq();
+        if (distance < nearest) {
+            nearest = distance;
+            match = &old;
+        }
+    }
+    if (match) {
+        contact.ContinueFrictionFrom(match->contact);
+        match->used = true;
+    }
+    cached.contact = contact;
+    m_contactCache.push_back(std::move(cached));
+}
+
 void RagdollContacts::MakeContacts()
 {
     FBZZ_PROFILE_SCOPE("RagdollContacts::MakeContacts");
@@ -331,156 +513,16 @@ void RagdollContacts::MakeContacts()
             break;
         }
 
-        const int indexA = m_rig.OwnBodyIndex(point.bodyA);
-        const int indexB = m_rig.OwnBodyIndex(point.bodyB);
-        if (indexA < 0 && indexB < 0) {
+        ContactCandidate candidate;
+        if (!ResolveCandidate(point, candidate)) {
             continue;
         }
-
-        // 法線は B → A。押し出される側をこちらに揃えると、拘束は片側だけを見ればよくなる。
-        physics::RigidBody* body   = indexA >= 0 ? point.bodyA : point.bodyB;
-        physics::RigidBody* other  = indexA >= 0 ? point.bodyB : point.bodyA;
-        math::Vector3 normal = indexA >= 0 ? point.normal : -point.normal;
-        // 相手も自分の骨なら双方を動かす。World が積分している剛体は動かさない
-        // (同じフレームで 2 回進んでしまう。反作用は ApplyContactReactions で返す)。
-        const bool solveOther = indexA >= 0 && indexB >= 0;
-        math::Vector3 worldPoint=point.point;
-        float depth=point.depth;
-        const auto& ownLink=m_rig.m_bodies[static_cast<std::size_t>(indexA>=0 ? indexA : indexB)];
-        const auto* ownCollider=indexA>=0 ? point.colliderA : point.colliderB;
-        const auto* otherCollider = indexA >= 0 ? point.colliderB : point.colliderA;
-        // 箱のボディに外部との接触が来たとき、箱本体と補助球の接触を整合させる。面をまたいだ補助球は、箱本体と同じ側へ押し戻す。
-        const bool externalBox = !solveOther && ownLink.shape == RagdollBodyShape::BOX;
-        if (externalBox && ownCollider && ownCollider != ownLink.collider.get()
-            && ownCollider->GetType() == physics::ColliderType::SPHERE) {
-            const auto& box = static_cast<const RagdollBoxCollider&>(*ownLink.collider);
-            const auto& probe = static_cast<const physics::SphereCollider&>(*ownCollider);
-            const bool heightField = otherCollider && otherCollider->GetType() == physics::ColliderType::HEIGHT_FIELD;
-            const bool crossedMeshFace = otherCollider && otherCollider->GetType() == physics::ColliderType::TRIANGLE_MESH
-                && math::Vector3::Dot(normal, box.GetCenter() - worldPoint) < 0.0f;
-            if (heightField || crossedMeshFace) {
-                // 面をまたいだ頂点の補助球は、箱本体と同じ側へ押し戻す。
-                for (const auto& primary : m_contactPoints) {
-                    const bool ownA = primary.bodyA == body && primary.colliderA == &box && primary.colliderB == otherCollider;
-                    const bool ownB = primary.bodyB == body && primary.colliderB == &box && primary.colliderA == otherCollider;
-                    if (!ownA && !ownB) {
-                        continue;
-                    }
-                    const auto primaryNormal = ownA ? primary.normal : -primary.normal;
-                    const float alignment = math::Vector3::Dot(normal, primaryNormal);
-                    if (alignment >= 0.0f) {
-                        break;
-                    }
-                    if (crossedMeshFace) {
-                        // メッシュ内の別の面を反転しないよう、SAT の押し戻し先と補助球の接触面を照合する。
-                        const auto support = box.SupportPoint(-primaryNormal);
-                        const float planeOffset = math::Vector3::Dot(worldPoint - support, primaryNormal) - primary.depth;
-                        if (alignment > -0.9999f || std::abs(planeOffset) > 0.001f) {
-                            break;
-                        }
-                    }
-                    normal = -normal;
-                    depth = 2.0f * probe.m_radius - depth;
-                    break;
-                }
-            }
-            depth -= box.m_probeMargin;
+        AlignProbeContact(candidate);
+        if (!RefineBoxContact(candidate)) {
+            continue;
         }
-        // 箱自身の接触は、支持面を 1 点へ潰さず各頂点の高さで貫通の深さを評価し直す。地形との接触では底面の支持位置の平均を接触点にする。
-        if (externalBox && ownCollider == ownLink.collider.get()) {
-            // NarrowPhase の支持面を1点へ潰さない。自身の頂点なら、各頂点の高さで貫通を評価する。
-            const auto corners=static_cast<const physics::OBBCollider&>(*ownCollider).GetCorners();
-            float lowest=math::Vector3::Dot(corners[0],normal);
-            for (const auto& corner:corners) {
-                lowest=std::min(lowest,math::Vector3::Dot(corner,normal));
-            }
-            bool projectToSurface=false;
-            if (otherCollider && otherCollider->GetType()==physics::ColliderType::HEIGHT_FIELD) {
-                projectToSurface=true;
-                // 地形の単点 SAT は支持面上の点を保証しないため、底面の支持位置で受ける。
-                worldPoint=math::Vector3::ZERO;
-                int count=0;
-                for (const auto& corner:corners) {
-                    if (math::Vector3::Dot(corner, normal) <= lowest + 0.001f) {
-                        worldPoint += corner;
-                        ++count;
-                    }
-                }
-                if (count>0) {
-                    worldPoint=worldPoint*(1.0f/static_cast<float>(count));
-                }
-            }
-            for (const auto& corner:corners) {
-                if ((corner-worldPoint).LengthSq()<1.0e-8f) {
-                    depth-=math::Vector3::Dot(corner,normal)-lowest;
-                    projectToSurface=true;
-                    break;
-                }
-            }
-            if (depth<=0.0f) {
-                continue;
-            }
-            // 自身の貫通頂点を相手の接触面へ戻す。IK と支持観測へ、床の内側の点を返さない。
-            if (projectToSurface) {
-                worldPoint+=normal*depth;
-            }
-        }
-
-        // 双方の材質があれば摩擦・反発を合成し、無ければ接触設定の既定値を使う。
-        const bool hasMaterials = point.materialA && point.materialB;
-        const float friction = hasMaterials
-            ? physics::PhysicsMaterial::CombineFriction(*point.materialA, *point.materialB)
-            : m_contactSettings.surface.dynamicFriction;
-        const float restitution = hasMaterials
-            ? physics::PhysicsMaterial::CombineRestitution(*point.materialA, *point.materialB)
-            : m_contactSettings.surface.restitution;
-
-        const float staticFriction=hasMaterials
-            ? physics::PhysicsMaterial::CombineStaticFriction(*point.materialA,*point.materialB)
-            : m_contactSettings.surface.staticFriction;
-        // ソルバー用の接触を作る。
-        m_contacts.emplace_back();
-        auto& contact=m_contacts.back();
-        contact.Set(body,other,solveOther,worldPoint,normal,depth,friction,restitution);
-        contact.SetStaticFriction(staticFriction);
-        contact.SetContactSlop(std::min(m_contactSettings.margin,0.001f));
-        // 前フレームの接触を、近い点どうしで対応付けて摩擦の状態を引き継ぐ。形状や剛体が破棄されていれば対応付けない。
-        CachedContact cached;
-        cached.a=indexA>=0 ? point.colliderA : point.colliderB;
-        cached.b=indexA>=0 ? point.colliderB : point.colliderA;
-        cached.localPoint=body->GetRotation().Inverse()*(worldPoint-body->GetPosition());
-        cached.otherPoint=other ? other->GetRotation().Inverse()*(worldPoint-other->GetPosition()) : worldPoint;
-        cached.bodyA=body->ObserveLifetime();
-        if (other) {
-            cached.bodyB=other->ObserveLifetime();
-        }
-        if (cached.a) {
-            cached.lifetimeA=cached.a->ObserveLifetime();
-        }
-        if (cached.b) {
-            cached.lifetimeB=cached.b->ObserveLifetime();
-        }
-        float nearest=0.02f*0.02f;
-        CachedContact* match=nullptr;
-        for (auto& old:m_previousContacts) {
-            if (old.used || old.a!=cached.a || old.b!=cached.b || old.bodyA.expired()
-                || (other && old.bodyB.expired()) || (old.a && old.lifetimeA.expired())
-                || (old.b && old.lifetimeB.expired())) {
-                continue;
-            }
-            const float distance=(old.localPoint-cached.localPoint).LengthSq()
-                +(old.otherPoint-cached.otherPoint).LengthSq();
-            if (distance < nearest) {
-                nearest = distance;
-                match = &old;
-            }
-        }
-        if (match) {
-            contact.ContinueFrictionFrom(match->contact);
-            match->used = true;
-        }
-        cached.contact=contact;
-        m_contactCache.push_back(std::move(cached));
+        physics::XPBDContact& contact = AddSolverContact(point, candidate);
+        RecordCachedContact(candidate, contact);
     }
 
     // 実体が出揃ってからソルバへ渡す。作りながら渡すと、再確保で全部が宙を指す。

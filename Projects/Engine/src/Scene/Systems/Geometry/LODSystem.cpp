@@ -58,146 +58,181 @@ OrderingHints LODSystem::GetOrder() const
     return OrderingHints{}.After<TransformLateUpdate>();
 }
 
+namespace {
+/// 距離の基準にするメインカメラ。
+struct MainCameraView {
+    const CameraComponent* camera = nullptr; ///< 有効で isMain のカメラ。無ければ null。
+    const Transform* transform = nullptr; ///< そのカメラの変換。
+};
+
+/// @brief LODGroup が削除・無効化された直後も、前フレームの非表示状態を Renderer に残さないよう全 Renderer を可視へ戻す。
+void ResetRendererLodStates(Scene& scene)
+{
+    for (EntityID id : scene.GetEntities<MeshRenderer>())
+        if (auto* renderer = scene.GetComponent<MeshRenderer>(id)) {
+            renderer->lodVisible = true;
+            renderer->lodDither  = 0.0f;
+        }
+    for (EntityID id : scene.GetEntities<SkinnedMeshRenderer>())
+        if (auto* renderer = scene.GetComponent<SkinnedMeshRenderer>(id)) {
+            renderer->lodVisible = true;
+            renderer->lodDither  = 0.0f;
+        }
+}
+
+/// @brief 距離の基準にするメインカメラ (有効で isMain のもの) を探す。
+MainCameraView FindMainCameraView(Scene& scene)
+{
+    for (EntityID id : scene.GetEntities<CameraComponent>()) {
+        const auto* candidate = scene.GetComponent<CameraComponent>(id);
+        const auto* go = scene.GetGameObject(id);
+        if (candidate && candidate->enabled && candidate->isMain && go && go->activeInHierarchy()) {
+            return {candidate, &go->transform};
+        }
+    }
+    return {};
+}
+
+/// @brief 全段を表示に戻し、LOD の状態を未決定へ戻す。
+void RestoreAllLevels(Scene& scene, LODGroupComponent& group)
+{
+    for (auto& level : group.levels)
+        for (auto& renderer : level.renderers) {
+            SetRendererVisible(scene, renderer, true);
+        }
+    group.activeLevel = -1;
+    group.fadingLevel = -1;
+    group.fadeElapsed = 0.0f;
+}
+
+/// @brief カメラからの距離と画角、グループの大きさ・スケールから、画面に対する見かけの高さの比を求める。
+float ProjectedHeightRatio(const LODGroupComponent& group, const GameObject& go, const math::Vector3& center,
+                           const MainCameraView& view)
+{
+    constexpr float DEG_TO_RAD = 3.14159265358979323846f / 180.0f;
+    const float distance = (center - view.transform->worldPosition).Length();
+    const float halfFov = (std::max)(view.camera->fovY, 1.0f) * 0.5f * DEG_TO_RAD;
+    const float worldScale = (std::max)(
+        (std::max)(std::fabs(go.transform.worldScale.x),
+                   std::fabs(go.transform.worldScale.y)),
+        std::fabs(go.transform.worldScale.z));
+    return distance <= 0.001f
+        ? 1.0f
+        : ((std::max)(group.size, 0.0f) * worldScale) /
+          (2.0f * distance * std::tan(halfFov));
+}
+
+/// @brief 見かけの高さが各段のしきい値以上になる最初の段を選ぶ。どれにも満たなければ、カリング指定が無い限り最後の段にする。
+/// @return 選んだ段。levels.size() は「最後のレベルより遠い = カリング」を意味する。
+size_t SelectLodLevel(const LODGroupComponent& group, float projectedHeight)
+{
+    size_t selected = group.levels.size();
+    for (size_t i = 0; i < group.levels.size(); ++i) {
+        if (projectedHeight >= group.levels[i].screenRelativeHeight) {
+            selected = i;
+            break;
+        }
+    }
+    if (selected == group.levels.size() && !group.cullBelowLastLevel) {
+        selected = group.levels.size() - 1;
+    }
+    return selected;
+}
+
+/// @brief 段が切り替わった直後は旧い段をフェードアウトさせる。フェードの進み具合 fadeT (0..1) を経過時間から求めて返す。
+float AdvanceLodFade(LODGroupComponent& group, int selectedLevel, float dt)
+{
+    // 遷移状態も同じ番号で持ち、-1 は「まだ一度も決まっていない」だけに使う。
+    if (group.activeLevel != selectedLevel) {
+        // 遷移中にさらに切り替わったら、退場中だったレベルは即座に消す。3 レベルを
+        // 同時にディザすると市松が噛み合わず穴が開く。速く動くカメラでは 1 段飛ばしが普通に起きる。
+        group.fadingLevel = (group.activeLevel >= 0) ? group.activeLevel : -1;
+        group.activeLevel = selectedLevel;
+        group.fadeElapsed = 0.0f;
+    }
+
+    const float fadeDuration = (std::max)(group.fadeDuration, 0.0f);
+    float fadeT = 1.0f;
+    if (group.fadingLevel >= 0 && fadeDuration > 0.0f) {
+        group.fadeElapsed += dt;
+        fadeT = (std::min)(group.fadeElapsed / fadeDuration, 1.0f);
+    }
+    if (fadeT >= 1.0f) {
+        group.fadingLevel = -1;
+    }
+    return fadeT;
+}
+
+/// @brief 選んだ段 (出現側) と退場中の段を、逆向きのディザしきい値で表示する。
+void ApplyLodVisibility(Scene& scene, LODGroupComponent& group, size_t selected, float fadeT)
+{
+    const bool fading = group.fadingLevel >= 0;
+    if (selected < group.levels.size()) {
+        // 出現中は正のしきい値。遷移していなければ 0 (全画素)。
+        const float dither = fading ? fadeT : 0.0f;
+        for (auto& renderer : group.levels[selected].renderers) {
+            SetRendererVisible(scene, renderer, true, dither);
+        }
+    }
+    if (fading && static_cast<size_t>(group.fadingLevel) < group.levels.size()) {
+        // 退場中は負のしきい値。出現側と判定の向きが逆になり、2 つで画面が埋まる。
+        for (auto& renderer : group.levels[group.fadingLevel].renderers) {
+            SetRendererVisible(scene, renderer, true, -fadeT);
+        }
+    }
+}
+
+/// @brief LOD グループ 1 件について、見かけの大きさで表示する段を選び、段の切り替えをディザでフェードさせる。
+void UpdateLodGroup(SystemContext& ctx, const MainCameraView& view, EntityID id)
+{
+    auto* group = ctx.scene.GetComponent<LODGroupComponent>(id);
+    const auto* go = ctx.scene.GetGameObject(id);
+    if (!group || !go) {
+        return;
+    }
+
+    // いったん全段を非表示にし、以降で表示する段だけを戻す。
+    for (auto& level : group->levels)
+        for (auto& renderer : level.renderers) {
+            SetRendererVisible(ctx.scene, renderer, false);
+        }
+
+    // 親ごと無効化された LOD も «無効» と同じく全段を戻す。描画側は activeInHierarchy で子ごと落とすので、戻しておけば再有効化で元の見た目から始まる。
+    if (!group->enabled || !go->activeInHierarchy() || !view.camera || !view.transform || group->levels.empty()) {
+        RestoreAllLevels(ctx.scene, *group);
+        return;
+    }
+
+    // 中心の入力元 (所有者の原点か TargetPoint 参照か) はアダプターが吸収し、ここでは解決済みの位置だけを受け取る。
+    math::Vector3 center = go->transform.worldPosition;
+    const bool centerValid = ResolveLODGroupCenter(ctx.scene, *go, *group, center);
+    // 中心が解決できない場合は、警告を (状態が変わったときだけ) 出し、全段を表示して LOD の判定を止める。
+    if (!centerValid) {
+        if (group->runtimeCenterValid || group->runtimeCenterDiagnosticGuid != group->centerTarget.guid)
+            FBZZ_LOG_WARN("LODGroup: center reference is missing, inactive or invalid on entity %u:%u.", id.index, id.generation);
+        group->runtimeCenterValid = false;
+        group->runtimeCenterDiagnosticGuid = group->centerTarget.guid;
+        RestoreAllLevels(ctx.scene, *group);
+        return;
+    }
+    group->runtimeCenterValid = true;
+    group->runtimeCenterDiagnosticGuid.clear();
+    const float projectedHeight = ProjectedHeightRatio(*group, *go, center, view);
+    const size_t selected = SelectLodLevel(*group, projectedHeight);
+    const float fadeT = AdvanceLodFade(*group, static_cast<int>(selected), ctx.dt);
+    ApplyLodVisibility(ctx.scene, *group, selected, fadeT);
+}
+}
+
 void LODSystem::Update(SystemContext& ctx)
 {
     if (!ctx.scene.GetEntities<LODGroupComponent>().empty()) {
         FlushWorldTransforms(ctx.scene);
     }
-    // LODGroup が削除・無効化された直後も、前フレームの非表示状態を Renderer に残さない。
-    for (EntityID id : ctx.scene.GetEntities<MeshRenderer>())
-        if (auto* renderer = ctx.scene.GetComponent<MeshRenderer>(id)) {
-            renderer->lodVisible = true;
-            renderer->lodDither  = 0.0f;
-        }
-    for (EntityID id : ctx.scene.GetEntities<SkinnedMeshRenderer>())
-        if (auto* renderer = ctx.scene.GetComponent<SkinnedMeshRenderer>(id)) {
-            renderer->lodVisible = true;
-            renderer->lodDither  = 0.0f;
-        }
-
-    // 距離の基準にするメインカメラ (有効で isMain のもの) を探す。
-    const CameraComponent* camera = nullptr;
-    const Transform* cameraTransform = nullptr;
-    for (EntityID id : ctx.scene.GetEntities<CameraComponent>()) {
-        const auto* candidate = ctx.scene.GetComponent<CameraComponent>(id);
-        const auto* go = ctx.scene.GetGameObject(id);
-        if (candidate && candidate->enabled && candidate->isMain && go && go->activeInHierarchy()) {
-            camera = candidate;
-            cameraTransform = &go->transform;
-            break;
-        }
-    }
-
-    // LOD グループごとに、カメラからの見かけの大きさで表示する段を選び、段の切り替えをディザでフェードさせる。
-    constexpr float DEG_TO_RAD = 3.14159265358979323846f / 180.0f;
+    ResetRendererLodStates(ctx.scene);
+    const MainCameraView view = FindMainCameraView(ctx.scene);
     for (EntityID id : ctx.scene.GetEntities<LODGroupComponent>()) {
-        auto* group = ctx.scene.GetComponent<LODGroupComponent>(id);
-        const auto* go = ctx.scene.GetGameObject(id);
-        if (!group || !go) {
-            continue;
-        }
-
-        // いったん全段を非表示にし、以降で表示する段だけを戻す。
-        for (auto& level : group->levels)
-            for (auto& renderer : level.renderers) {
-                SetRendererVisible(ctx.scene, renderer, false);
-            }
-
-        // 親ごと無効化された LOD も «無効» と同じく全段を戻す。描画側は activeInHierarchy で子ごと落とすので、戻しておけば再有効化で元の見た目から始まる。
-        if (!group->enabled || !go->activeInHierarchy() || !camera || !cameraTransform || group->levels.empty()) {
-            for (auto& level : group->levels)
-                for (auto& renderer : level.renderers) {
-                    SetRendererVisible(ctx.scene, renderer, true);
-                }
-            group->activeLevel = -1;
-            group->fadingLevel = -1;
-            group->fadeElapsed = 0.0f;
-            continue;
-        }
-
-        // 中心の入力元 (所有者の原点か TargetPoint 参照か) はアダプターが吸収し、ここでは解決済みの位置だけを受け取る。
-        math::Vector3 center = go->transform.worldPosition;
-        const bool centerValid = ResolveLODGroupCenter(ctx.scene, *go, *group, center);
-        // 中心が解決できない場合は、警告を (状態が変わったときだけ) 出し、全段を表示して LOD の判定を止める。
-        if (!centerValid) {
-            if (group->runtimeCenterValid || group->runtimeCenterDiagnosticGuid != group->centerTarget.guid)
-                FBZZ_LOG_WARN("LODGroup: center reference is missing, inactive or invalid on entity %u:%u.", id.index, id.generation);
-            group->runtimeCenterValid = false;
-            group->runtimeCenterDiagnosticGuid = group->centerTarget.guid;
-            for (auto& level : group->levels)
-                for (auto& renderer : level.renderers) {
-                    SetRendererVisible(ctx.scene, renderer, true);
-                }
-            group->activeLevel = -1;
-            group->fadingLevel = -1;
-            group->fadeElapsed = 0.0f;
-            continue;
-        }
-        group->runtimeCenterValid = true;
-        group->runtimeCenterDiagnosticGuid.clear();
-        // カメラからの距離と画角、グループの大きさ・スケールから、画面に対する見かけの高さの比を求める。
-        const float distance = (center - cameraTransform->worldPosition).Length();
-        const float halfFov = (std::max)(camera->fovY, 1.0f) * 0.5f * DEG_TO_RAD;
-        const float worldScale = (std::max)(
-            (std::max)(std::fabs(go->transform.worldScale.x),
-                       std::fabs(go->transform.worldScale.y)),
-            std::fabs(go->transform.worldScale.z));
-        const float projectedHeight = distance <= 0.001f
-            ? 1.0f
-            : ((std::max)(group->size, 0.0f) * worldScale) /
-              (2.0f * distance * std::tan(halfFov));
-
-        // 見かけの高さが各段のしきい値以上になる最初の段を選ぶ。どれにも満たなければ、カリング指定が無い限り最後の段にする。
-        size_t selected = group->levels.size();
-        for (size_t i = 0; i < group->levels.size(); ++i) {
-            if (projectedHeight >= group->levels[i].screenRelativeHeight) {
-                selected = i;
-                break;
-            }
-        }
-        if (selected == group->levels.size() && !group->cullBelowLastLevel) {
-            selected = group->levels.size() - 1;
-        }
-
-        // selected == levels.size() は「最後のレベルより遠い = カリング」を意味する。
-        // 遷移状態も同じ番号で持ち、-1 は「まだ一度も決まっていない」だけに使う。
-        const int selectedLevel = static_cast<int>(selected);
-
-        if (group->activeLevel != selectedLevel) {
-            // 遷移中にさらに切り替わったら、退場中だったレベルは即座に消す。3 レベルを
-            // 同時にディザすると市松が噛み合わず穴が開く。速く動くカメラでは 1 段飛ばしが普通に起きる。
-            group->fadingLevel = (group->activeLevel >= 0) ? group->activeLevel : -1;
-            group->activeLevel = selectedLevel;
-            group->fadeElapsed = 0.0f;
-        }
-
-        // 段が切り替わった直後は、旧い段をフェードアウト、新しい段をフェードインさせる。フェードの進み具合 fadeT を経過時間から求める。
-        const float fadeDuration = (std::max)(group->fadeDuration, 0.0f);
-        float fadeT = 1.0f;
-        if (group->fadingLevel >= 0 && fadeDuration > 0.0f) {
-            group->fadeElapsed += ctx.dt;
-            fadeT = (std::min)(group->fadeElapsed / fadeDuration, 1.0f);
-        }
-        if (fadeT >= 1.0f) {
-            group->fadingLevel = -1;
-        }
-
-        const bool fading = group->fadingLevel >= 0;
-
-        // 選んだ段 (出現側) と退場中の段を、逆向きのディザしきい値で表示する。
-        if (selected < group->levels.size()) {
-            // 出現中は正のしきい値。遷移していなければ 0 (全画素)。
-            const float dither = fading ? fadeT : 0.0f;
-            for (auto& renderer : group->levels[selected].renderers) {
-                SetRendererVisible(ctx.scene, renderer, true, dither);
-            }
-        }
-        if (fading && static_cast<size_t>(group->fadingLevel) < group->levels.size()) {
-            // 退場中は負のしきい値。出現側と判定の向きが逆になり、2 つで画面が埋まる。
-            for (auto& renderer : group->levels[group->fadingLevel].renderers) {
-                SetRendererVisible(ctx.scene, renderer, true, -fadeT);
-            }
-        }
+        UpdateLodGroup(ctx, view, id);
     }
 }
 

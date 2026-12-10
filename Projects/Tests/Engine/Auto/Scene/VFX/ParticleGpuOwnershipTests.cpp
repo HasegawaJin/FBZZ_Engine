@@ -78,7 +78,7 @@ protected:
         handles.particleGpuSortLocalCS = resources.Shaders().Load("ParticleLocal.hlsl");
         const uint32_t indices[]{0, 1, 2};
         handles.particleIB = resources.Buffers().CreateIndex(indices, 3);
-        scene::RenderViewInputs context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderViewInputs context(m_scene, {device, resources, camera, settings, {}, UINT32_MAX, handles});
         renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
         context.deltaTime = m_delta;
@@ -239,7 +239,7 @@ TEST_F(ParticleGpuOwnershipTest, DrawBudgetExhaustionDoesNotReopenBudgetOrSkipGp
         settings.particleBudgetEnabled = test.enabled;
         settings.particleBudget = test.configured;
         for (const bool firstView : {true, false}) {
-            scene::RenderViewInputs context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles);
+            scene::RenderViewInputs context(m_scene, {m_device, resources, camera, settings, {}, UINT32_MAX, handles});
             renderer::RenderPassOutputs outputs;
             context.frameCount = m_frame;
             context.deltaTime = m_delta;
@@ -351,7 +351,7 @@ TEST_F(ParticleGpuOwnershipTest, CpuBillboardDrawsPreserveQuadPayloadAndTrailBud
         indices.insert(indices.end(), {first, first + 1, first + 2, first + 2, first + 1, first + 3});
     }
     handles.particleIB = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
-    scene::RenderViewInputs context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles);
+    scene::RenderViewInputs context(m_scene, {m_device, resources, camera, settings, {}, UINT32_MAX, handles});
     renderer::RenderPassOutputs outputs;
     context.frameCount = m_frame;
     context.deltaTime = m_delta;
@@ -453,7 +453,7 @@ TEST_F(ParticleGpuOwnershipTest, ReplayedParticleSnapshotSortsBillboardsAndRibbo
     const auto checkView = [&](float cameraX, float expectedParticleX) {
         renderer::Camera camera;
         camera.m_position = {cameraX, 0, 5};
-        scene::RenderViewInputs context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderViewInputs context(m_scene, {m_device, resources, camera, settings, {}, UINT32_MAX, handles});
         renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
         context.deltaTime = m_delta;

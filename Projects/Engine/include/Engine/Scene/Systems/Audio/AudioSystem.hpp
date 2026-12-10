@@ -31,6 +31,7 @@ public:
     /// @param[in,out] ctx 実行中の Scene と時間を持つ文脈。
     FBZZ_ENGINE_API void Update(SystemContext& ctx) override;
 private:
+    class Frame;
     /// @brief このシステムが開始した音声 1 つ。
     /// @note Scene から消えた音源の voice を次の Update で退役させる。生存 voice だけを保持する。
     struct OwnedVoice {
