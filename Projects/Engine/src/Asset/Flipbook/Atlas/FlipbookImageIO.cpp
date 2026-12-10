@@ -164,33 +164,33 @@ bool SaveTextureMeta(const std::filesystem::path& sourcePath, TextureType type,
     return true;
 }
 
-bool SaveFlipbookDds(const std::filesystem::path& path, std::uint32_t width, std::uint32_t height,
-                      std::span<const std::uint8_t> pixels, std::uint32_t tileWidth, std::uint32_t tileHeight,
-                      FlipbookMipContent content, FlipbookDdsCompression compression, std::string& outError,
-                      const std::atomic<bool>* cancel)
+namespace {
+
+/// @brief キャンセル要求が立っているかを返す。
+/// @param[in] cancel キャンセルフラグ。null なら常に false。
+/// @return キャンセルされていれば true。
+bool IsDdsCancelled(const std::atomic<bool>* cancel)
 {
-    const auto cancelled = [cancel]() { return cancel && cancel->load(std::memory_order_relaxed); };
-    if (cancelled()) {
-        outError = "Canceled.";
-        return false;
-    }
-    const std::vector<FlipbookMipLevel> levels =
-        BuildFlipbookMips(pixels, width, height, tileWidth, tileHeight, content);
-    if (cancelled()) {
-        outError = "Canceled.";
-        return false;
-    }
-    if (levels.empty()) {
-        outError = "Not enough pixels to write to the DDS: " + path.string();
-        return false;
-    }
-    DirectX::ScratchImage chain;
+    return cancel && cancel->load(std::memory_order_relaxed);
+}
+
+/// @brief ミップ列を DirectXTex のミップチェーンへ詰める。
+/// @param[in] levels 書き出すミップ列。
+/// @param[in] width 0 段目の幅。
+/// @param[in] height 0 段目の高さ。
+/// @param[in] cancel キャンセルフラグ。null なら見ない。
+/// @param[out] chain 詰め先のミップチェーン。
+/// @param[out] outError 失敗理由。
+/// @return 詰められたら true。
+bool FillDdsMipChain(const std::vector<FlipbookMipLevel>& levels, std::uint32_t width, std::uint32_t height,
+                     const std::atomic<bool>* cancel, DirectX::ScratchImage& chain, std::string& outError)
+{
     if (FAILED(chain.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1, levels.size()))) {
         outError = "Cannot allocate the DDS output buffer.";
         return false;
     }
     for (std::size_t level = 0; level < levels.size(); ++level) {
-        if (cancelled()) {
+        if (IsDdsCancelled(cancel)) {
             outError = "Canceled.";
             return false;
         }
@@ -202,70 +202,143 @@ bool SaveFlipbookDds(const std::filesystem::path& path, std::uint32_t width, std
                         source.rgba.data() + static_cast<std::size_t>(y) * sourcePitch, sourcePitch);
         }
     }
+    return true;
+}
 
-    const DirectX::ScratchImage* output = &chain;
-    DirectX::ScratchImage compressed;
-    if (width % 4 != 0 || height % 4 != 0) {
-        compression = FlipbookDdsCompression::None;
+/// @brief BC 圧縮の入力一式 (ミップチェーン・形式・タイル寸法・キャンセル・ログ用パス)。
+struct DdsCompressRequest {
+    const DirectX::ScratchImage* chain = nullptr; ///< 圧縮前のミップチェーン。
+    DXGI_FORMAT format = DXGI_FORMAT_BC7_UNORM; ///< 圧縮後の形式。
+    DirectX::TEX_COMPRESS_FLAGS flags = DirectX::TEX_COMPRESS_DEFAULT; ///< 圧縮フラグ。
+    std::uint32_t tileWidth = 0; ///< 0 段目のコマの幅。
+    std::uint32_t tileHeight = 0; ///< 0 段目のコマの高さ。
+    const std::atomic<bool>* cancel = nullptr; ///< キャンセルフラグ。
+    const std::filesystem::path* path = nullptr; ///< エラー文に出す出力パス。
+};
+
+/// @brief ミップチェーンをタイル単位に BC 圧縮する。タイルごとにキャンセルを受け付ける。
+/// @param[in] request 圧縮の入力一式。
+/// @param[out] compressed 圧縮後のミップチェーン。
+/// @param[out] outError 失敗理由。
+/// @return 圧縮できたら true。
+bool CompressDdsByTiles(const DdsCompressRequest& request, DirectX::ScratchImage& compressed,
+                        std::string& outError)
+{
+    const DirectX::ScratchImage& chain = *request.chain;
+    const DirectX::TexMetadata& metadata = chain.GetMetadata();
+    if (FAILED(compressed.Initialize2D(request.format, metadata.width, metadata.height, 1, metadata.mipLevels))) {
+        outError = "Cannot allocate the DDS compression buffer.";
+        return false;
     }
-    if (compression != FlipbookDdsCompression::None) {
-        const DXGI_FORMAT format =
-            compression == FlipbookDdsCompression::BC5 ? DXGI_FORMAT_BC5_UNORM : DXGI_FORMAT_BC7_UNORM;
-        const DirectX::TEX_COMPRESS_FLAGS flags = compression == FlipbookDdsCompression::BC7
-            ? DirectX::TEX_COMPRESS_BC7_QUICK : DirectX::TEX_COMPRESS_DEFAULT;
-        if (cancel == nullptr || tileWidth < 4 || tileHeight < 4
-            || width % tileWidth != 0 || height % tileHeight != 0) {
-            if (FAILED(DirectX::Compress(chain.GetImages(), chain.GetImageCount(), chain.GetMetadata(), format, flags,
-                                         DirectX::TEX_THRESHOLD_DEFAULT, compressed))) {
-                outError = "Cannot compress the DDS: " + path.string();
-                return false;
-            }
-        } else {
-            if (FAILED(compressed.Initialize2D(format, width, height, 1, levels.size()))) {
-                outError = "Cannot allocate the DDS compression buffer.";
-                return false;
-            }
-            // BC の各 4x4 ブロックは独立している。タイル単位に圧縮するとキャンセルを
-            // 1 枚の巨大な DirectXTex::Compress が終わる前に受け付けられる。
-            for (std::size_t level = 0; level < levels.size(); ++level) {
-                const DirectX::Image* source = chain.GetImage(level, 0, 0);
-                const DirectX::Image* destination = compressed.GetImage(level, 0, 0);
-                const std::uint32_t mipTileWidth = tileWidth >> level;
-                const std::uint32_t mipTileHeight = tileHeight >> level;
-                for (std::uint32_t y = 0; y < source->height; y += mipTileHeight) {
-                    for (std::uint32_t x = 0; x < source->width; x += mipTileWidth) {
-                        if (cancelled()) {
-                            outError = "Canceled.";
-                            return false;
-                        }
-                        DirectX::Image tileImage{};
-                        tileImage.width = mipTileWidth;
-                        tileImage.height = mipTileHeight;
-                        tileImage.format = DXGI_FORMAT_R8G8B8A8_UNORM;
-                        tileImage.rowPitch = source->rowPitch;
-                        tileImage.slicePitch = source->rowPitch * mipTileHeight;
-                        tileImage.pixels = source->pixels + static_cast<std::size_t>(y) * source->rowPitch + x * 4;
-                        DirectX::ScratchImage tileCompressed;
-                        if (FAILED(DirectX::Compress(tileImage, format, flags,
-                                                     DirectX::TEX_THRESHOLD_DEFAULT, tileCompressed))) {
-                            outError = "Cannot compress the DDS tile: " + path.string();
-                            return false;
-                        }
-                        const DirectX::Image* tileOutput = tileCompressed.GetImage(0, 0, 0);
-                        const std::size_t blockRows = mipTileHeight / 4;
-                        const std::size_t rowBytes = static_cast<std::size_t>(mipTileWidth / 4) * 16;
-                        for (std::size_t row = 0; row < blockRows; ++row) {
-                            std::memcpy(destination->pixels + (y / 4 + row) * destination->rowPitch
-                                            + static_cast<std::size_t>(x / 4) * 16,
-                                        tileOutput->pixels + row * tileOutput->rowPitch, rowBytes);
-                        }
-                    }
+    // BC の各 4x4 ブロックは独立している。タイル単位に圧縮するとキャンセルを
+    // 1 枚の巨大な DirectXTex::Compress が終わる前に受け付けられる。
+    for (std::size_t level = 0; level < metadata.mipLevels; ++level) {
+        const DirectX::Image* source = chain.GetImage(level, 0, 0);
+        const DirectX::Image* destination = compressed.GetImage(level, 0, 0);
+        const std::uint32_t mipTileWidth = request.tileWidth >> level;
+        const std::uint32_t mipTileHeight = request.tileHeight >> level;
+        for (std::uint32_t y = 0; y < source->height; y += mipTileHeight) {
+            for (std::uint32_t x = 0; x < source->width; x += mipTileWidth) {
+                if (IsDdsCancelled(request.cancel)) {
+                    outError = "Canceled.";
+                    return false;
+                }
+                DirectX::Image tileImage{};
+                tileImage.width = mipTileWidth;
+                tileImage.height = mipTileHeight;
+                tileImage.format = DXGI_FORMAT_R8G8B8A8_UNORM;
+                tileImage.rowPitch = source->rowPitch;
+                tileImage.slicePitch = source->rowPitch * mipTileHeight;
+                tileImage.pixels = source->pixels + static_cast<std::size_t>(y) * source->rowPitch + x * 4;
+                DirectX::ScratchImage tileCompressed;
+                if (FAILED(DirectX::Compress(tileImage, request.format, request.flags,
+                                             DirectX::TEX_THRESHOLD_DEFAULT, tileCompressed))) {
+                    outError = "Cannot compress the DDS tile: " + request.path->string();
+                    return false;
+                }
+                const DirectX::Image* tileOutput = tileCompressed.GetImage(0, 0, 0);
+                const std::size_t blockRows = mipTileHeight / 4;
+                const std::size_t rowBytes = static_cast<std::size_t>(mipTileWidth / 4) * 16;
+                for (std::size_t row = 0; row < blockRows; ++row) {
+                    std::memcpy(destination->pixels + (y / 4 + row) * destination->rowPitch
+                                    + static_cast<std::size_t>(x / 4) * 16,
+                                tileOutput->pixels + row * tileOutput->rowPitch, rowBytes);
                 }
             }
         }
+    }
+    return true;
+}
+
+/// @brief ミップチェーンを BC5 / BC7 へ圧縮する。キャンセル可能でタイルが 4 以上に割れるときだけタイル単位にする。
+/// @param[in] chain 圧縮前のミップチェーン。
+/// @param[in] layout 0 段目の寸法とコマの寸法。
+/// @param[in] options 圧縮方式とキャンセルフラグ (圧縮方式は None 以外)。
+/// @param[in] path エラー文に出す出力パス。
+/// @param[out] compressed 圧縮後のミップチェーン。
+/// @param[out] outError 失敗理由。
+/// @return 圧縮できたら true。
+bool CompressDdsChain(const DirectX::ScratchImage& chain, const FlipbookAtlasSize& layout,
+                      const FlipbookDdsOptions& options, const std::filesystem::path& path,
+                      DirectX::ScratchImage& compressed, std::string& outError)
+{
+    const DXGI_FORMAT format =
+        options.compression == FlipbookDdsCompression::BC5 ? DXGI_FORMAT_BC5_UNORM : DXGI_FORMAT_BC7_UNORM;
+    const DirectX::TEX_COMPRESS_FLAGS flags = options.compression == FlipbookDdsCompression::BC7
+        ? DirectX::TEX_COMPRESS_BC7_QUICK : DirectX::TEX_COMPRESS_DEFAULT;
+    if (options.cancel == nullptr || layout.tileWidth < 4 || layout.tileHeight < 4
+        || layout.width % layout.tileWidth != 0 || layout.height % layout.tileHeight != 0) {
+        if (FAILED(DirectX::Compress(chain.GetImages(), chain.GetImageCount(), chain.GetMetadata(), format, flags,
+                                     DirectX::TEX_THRESHOLD_DEFAULT, compressed))) {
+            outError = "Cannot compress the DDS: " + path.string();
+            return false;
+        }
+        return true;
+    }
+    const DdsCompressRequest request{ &chain, format, flags, layout.tileWidth, layout.tileHeight,
+                                      options.cancel, &path };
+    return CompressDdsByTiles(request, compressed, outError);
+}
+
+} // namespace
+
+bool SaveFlipbookDds(const std::filesystem::path& path, const FlipbookAtlasSize& layout,
+                     std::span<const std::uint8_t> pixels, const FlipbookDdsOptions& options,
+                     std::string& outError)
+{
+    const std::atomic<bool>* cancel = options.cancel;
+    if (IsDdsCancelled(cancel)) {
+        outError = "Canceled.";
+        return false;
+    }
+    const std::vector<FlipbookMipLevel> levels = BuildFlipbookMips(
+        pixels, layout.width, layout.height, layout.tileWidth, layout.tileHeight, options.content);
+    if (IsDdsCancelled(cancel)) {
+        outError = "Canceled.";
+        return false;
+    }
+    if (levels.empty()) {
+        outError = "Not enough pixels to write to the DDS: " + path.string();
+        return false;
+    }
+    DirectX::ScratchImage chain;
+    if (!FillDdsMipChain(levels, layout.width, layout.height, cancel, chain, outError)) {
+        return false;
+    }
+
+    const DirectX::ScratchImage* output = &chain;
+    DirectX::ScratchImage compressed;
+    FlipbookDdsOptions effective = options;
+    if (layout.width % 4 != 0 || layout.height % 4 != 0) {
+        effective.compression = FlipbookDdsCompression::None;
+    }
+    if (effective.compression != FlipbookDdsCompression::None) {
+        if (!CompressDdsChain(chain, layout, effective, path, compressed, outError)) {
+            return false;
+        }
         output = &compressed;
     }
-    if (cancelled()) {
+    if (IsDdsCancelled(cancel)) {
         outError = "Canceled.";
         return false;
     }

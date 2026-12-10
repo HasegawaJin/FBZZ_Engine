@@ -205,6 +205,11 @@ struct VolumePreviewOptions {
     /// @brief 表示専用のカメラ基底。
     /// @note 指定しても FluidPreviewKey やベイク設定には影響しない。
     std::optional<VolumeFlipbookCamera> cameraOverride; ///< 指定時にベイク設定の撮影基底の代わりに使うプレビューカメラ。
+    /// @note レシピをディスクから読まずに «今編集している中身» で解く (Fluid Editor のライブ 3D)。
+    /// @note 非 null ならそれを解き、recipeRevision が前と変わっていればストリームを開き直す。
+    /// @note 開き直しの鍵はレシピのパス・解像度・中身の版数。版数も鍵に含めるので、浮力などの編集が 3D プレビューへ必ず反映される。
+    const fluid::FluidRecipe* recipe = nullptr; ///< 解くレシピ。null ならディスクの .fluid を見る。
+    std::uint64_t recipeRevision = 0; ///< recipe の版数 (recipe が null のときは 0)。
 };
 
 struct VolumeFlipbookBakeResult {
@@ -272,13 +277,6 @@ public:
     FBZZ_ENGINE_API void RecordPreview(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
                        const VolumeFlipbookBakeSettings& settings, float time,
                        const VolumePreviewOptions& options = {});
-    /// @note レシピをディスクから読まずに «今編集している中身» で解くプレビュー (Fluid Editor のライブ 3D)。
-    /// @note recipe が非 null ならそれを解き、recipeRevision が前と変わっていればストリームを開き直す。
-    /// @note 開き直しの鍵はレシピのパス・解像度・中身の版数。版数も鍵に含めるので、浮力などの編集が 3D プレビューへ必ず反映される。
-    FBZZ_ENGINE_API void RecordPreview(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
-                       const VolumeFlipbookBakeSettings& settings, float time,
-                       const VolumePreviewOptions& options, const fluid::FluidRecipe* recipe,
-                       std::uint64_t recipeRevision);
     /// @brief ベイクの中止を要求する。進行中のコマは破棄する。
     FBZZ_ENGINE_API void Cancel();
     /// @brief 保持している GPU 資源を ResourceManager へ返す。
@@ -362,18 +360,28 @@ private:
     FBZZ_ENGINE_API void CommitTile(int frame, const CapturedTile& tile);
     [[nodiscard]] FBZZ_ENGINE_API bool EnsureGpu(renderer::ResourceManager& resources, std::uint32_t volumeResolution,
                                  std::uint32_t tileSize, std::string& outError);
+    /// @brief レイマーチの表示設定 (表示モード・背景・表示専用カメラ)。
+    struct RaymarchView {
+        std::uint32_t displayMode = 0; ///< 0 ならベイク用の生値、1 ならプレビュー (色)、2 ならプレビュー (α)。
+        std::uint32_t background = 0; ///< プレビューの背景 (VolumePreviewBackground の値)。
+        const VolumeFlipbookCamera* cameraOverride = nullptr; ///< 非 null ならベイク設定の撮影基底の代わりに使う表示専用カメラ。
+    };
+    /// @brief プレビュー 1 コマを描く条件。
+    struct PreviewFrame {
+        std::uint32_t tile = 0; ///< タイルの一辺 [px]。
+        int frame = 0; ///< 描くコマの番号。
+        float frameDt = 0.0f; ///< コマの間隔 [s]。
+        RaymarchView view; ///< 表示設定。
+    };
+
     FBZZ_ENGINE_API void RecordFrame(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
                      const VolumeFlipbookBakeSettings& settings, const std::vector<VolumePuff>& puffs,
-                     float time, std::uint32_t displayMode, std::uint32_t background,
-                     const VolumeFlipbookCamera* cameraOverride = nullptr);
+                     const RaymarchView& view, float time);
     FBZZ_ENGINE_API void RecordFluidFrame(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
                           const VolumeFlipbookBakeSettings& settings, const PackedFluidVolume& volume,
-                          std::uint32_t displayMode, std::uint32_t background, float time,
-                          const VolumeFlipbookCamera* cameraOverride = nullptr);
+                          const RaymarchView& view, float time);
     FBZZ_ENGINE_API void RecordRaymarch(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
-                        const VolumeFlipbookBakeSettings& settings, std::uint32_t displayMode,
-                        std::uint32_t background, float time,
-                        const VolumeFlipbookCamera* cameraOverride = nullptr);
+                        const VolumeFlipbookBakeSettings& settings, const RaymarchView& view, float time);
     /// @note 書き出し (別スレッド)。失敗したら理由を返す。
     [[nodiscard]] FBZZ_ENGINE_API std::string WriteOutputs(const std::filesystem::path& base) const;
     FBZZ_ENGINE_API void FinishOutputs();
@@ -383,12 +391,84 @@ private:
     /// @note recipe が非 null ならディスクを読まずにそれを解く。
     [[nodiscard]] FBZZ_ENGINE_API bool ApplyPendingPreviewSwitch(renderer::ResourceManager& resources, const fluid::FluidRecipe* recipe,
                                                  std::string& outError);
+    /// @brief GPU ソルバーでプレビューを開く。使えなければ CPU へ落とす (理由は m_gpuFallbackNote へ)。solver = gpu 指定で開けなければ false。
+    [[nodiscard]] bool OpenGpuPreviewSolver(renderer::ResourceManager& resources, const fluid::FluidRecipe& active,
+                                            const FluidPreviewKey& key, int resolution, std::string& outError);
     FBZZ_ENGINE_API void BindGpuOwner(renderer::ResourceManager& resources);
     FBZZ_ENGINE_API void ReleaseFluidGpu(renderer::ResourceManager& resources);
     [[nodiscard]] FBZZ_ENGINE_API bool CaptureFrame(renderer::IRenderer& renderer, renderer::ResourceManager& resources);
     FBZZ_ENGINE_API void Finish();
     FBZZ_ENGINE_API void Fail(std::string message);
     FBZZ_ENGINE_API void ReleaseCpuBuffers();
+
+    struct CaptureSource; ///< 読み戻した撮影 RT の見方 (定義は .cpp)。
+    struct TexelSums; ///< 出力 1 画素へ縮めるサンプルの合計 (定義は .cpp)。
+
+    /// @brief 渡された設定を m_settings へ写して範囲へ丸める。出力先が無ければ false。
+    [[nodiscard]] bool ApplyBakeSettings(const VolumeFlipbookBakeSettings& settings, std::string& outError);
+    /// @brief 焼く流体を GPU / CPU のどちらで解くか決め、GPU なら初期化する。gpu 指定で初期化できなければ false。
+    [[nodiscard]] bool SelectBakeSolver(renderer::ResourceManager& resources, const fluid::FluidRecipe& recipe,
+                                        std::string& outError);
+    /// @brief 焼きの間はプレビュー用の GPU 資源とプレビューの状態を手放す。
+    void ReleasePreviewForGpuBake(renderer::ResourceManager& resources);
+    /// @brief CPU の流体ストリームを開く (解析ソースならプリセットの登録を確かめる)。
+    [[nodiscard]] bool OpenBakeSource(const fluid::FluidRecipe& recipe, std::string& outError);
+    /// @brief アトラスの寸法・容量・超解像を決め、撮影 RT と流体転送の GPU 資源を用意する。
+    [[nodiscard]] bool PrepareBakeAtlas(renderer::ResourceManager& resources, std::string& outError);
+    /// @brief アトラスなどの CPU バッファを確保し直し、焼きの進行状態を 0 コマ目へ戻して Recording にする。
+    void ResetBakeState();
+
+    /// @brief プレビューの失敗を結果欄へ書き、描いたプレビューを無効にする。
+    void FailPreview(const std::string& message);
+    /// @brief 解析ソースのプレビューを描く。
+    void RecordAnalyticPreview(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
+                               const VolumeFlipbookBakeSettings& settings, const PreviewFrame& preview, float time);
+    /// @brief 流体プレビューの要求 (開き直しの鍵) を書き、必要なら開き直す。このフレームで描けないなら false。
+    [[nodiscard]] bool UpdatePreviewRequest(renderer::ResourceManager& resources,
+                                            const VolumeFlipbookBakeSettings& settings,
+                                            const VolumePreviewOptions& options);
+    /// @brief 開いている流体プレビューの time のコマを描く。
+    void RecordFluidPreview(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
+                            const VolumeFlipbookBakeSettings& settings, PreviewFrame preview, float time);
+    /// @brief GPU ソルバーを preview.frame まで追いつかせ、解けたコマを描く。
+    void DriveGpuPreview(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
+                         const VolumeFlipbookBakeSettings& settings, const PreviewFrame& preview);
+    /// @brief CPU の流体ストリームへコマを要求し、解けているコマを描く。
+    void DriveCpuPreview(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
+                         const VolumeFlipbookBakeSettings& settings, const PreviewFrame& preview);
+
+    /// @brief 出力サイズぶんの空の CapturedTile を作る (歪み・6 方向の有無で確保する配列が変わる)。
+    [[nodiscard]] CapturedTile MakeCapturedTile() const;
+    /// @brief 撮影 RT のコマを出力の大きさへ縮めて captured へ書く。タイルの縁に α がかかっていれば true。
+    [[nodiscard]] bool DownsampleCapture(const CaptureSource& source, CapturedTile& captured) const;
+    /// @brief 色・速度・被覆率の 1 画素ぶんを captured へ書く。
+    void StoreCapturedTexel(const TexelSums& sums, std::size_t index, CapturedTile& captured) const;
+    /// @brief 6 方向ライトマップの 1 画素ぶんを captured へ書く。
+    void StoreSixWayTexel(const TexelSums& sums, std::size_t index, CapturedTile& captured) const;
+    /// @brief 縮めたコマを、ループの先頭へ保留・先頭へ混ぜる・そのままアトラスへ書くのいずれかへ振り分ける。
+    void RouteCapturedTile(CapturedTile& captured, bool touchesEdge);
+
+    /// @brief 6 方向ライトマップ 4 枚を PNG・DDS・.meta で書く (別スレッド)。失敗したら false。
+    [[nodiscard]] bool WriteSixWayAtlases(const std::filesystem::path& base, std::string& error) const;
+    /// @brief 結果へ出力ファイルのパスと 6 方向の発光色を書く。
+    void FillResultPaths();
+    /// @brief 結果へコマ数・エンコード時間・指紋・クリップ率などを書く。
+    void FillResultMetrics();
+    /// @brief 結果のメッセージ文を組み立てる。
+    void BuildResultMessage();
+    /// @brief 完成したアトラスを m_baked へ移し、CPU バッファを手放す。
+    void StoreBakedFlipbook();
+
+    /// @brief Cancelling 中の Tick。書き出しと CPU の解きが畳まれたら Idle へ戻す。
+    void TickCancelling();
+    /// @brief Encoding 中の Tick。書き出しが終わっていれば結果を確定する。
+    void TickEncoding();
+    /// @brief Recording 中の Tick。次のコマをボリュームへ描いて AwaitingCapture へ進める。
+    void RecordNextFrame(renderer::IRenderer& renderer, renderer::ResourceManager& resources);
+    /// @brief GPU 流体ソルバーを m_frameIndex まで追いつかせ、解けたら記録する。
+    void RecordGpuFluidFrame(renderer::IRenderer& renderer, renderer::ResourceManager& resources, float frameTime);
+    /// @brief CPU 流体ストリームで解けたコマを GPU へ載せて記録する。
+    void RecordCpuFluidFrame(renderer::IRenderer& renderer, renderer::ResourceManager& resources, float frameTime);
 
     renderer::ResourceHandle<renderer::ShaderTag> m_fillShader; ///< 解析パフから媒質・速度の 3D 格子を作るシェーダーのハンドル。
     renderer::ResourceHandle<renderer::ShaderTag> m_raymarchShader; ///< ボリュームを積分して撮影タイルを描くシェーダーのハンドル。

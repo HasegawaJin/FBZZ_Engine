@@ -40,14 +40,32 @@ namespace fbzz::asset::detail {
 
 enum class FlipbookDdsCompression : std::uint8_t { BC7, BC5, None };
 
+/// @brief DDS へ書くアトラスの寸法 (全体とコマ)。
+struct FlipbookAtlasSize {
+    std::uint32_t width = 0; ///< アトラス全体の幅 [px]。
+    std::uint32_t height = 0; ///< アトラス全体の高さ [px]。
+    std::uint32_t tileWidth = 0; ///< コマ 1 枚の幅 [px]。
+    std::uint32_t tileHeight = 0; ///< コマ 1 枚の高さ [px]。
+};
+
+/// @brief DDS 書き出しの任意設定 (ミップの作り方・圧縮・キャンセル)。
+struct FlipbookDdsOptions {
+    FlipbookMipContent content = FlipbookMipContent::Plain; ///< ミップを作るときの画素の意味。
+    FlipbookDdsCompression compression = FlipbookDdsCompression::BC7; ///< 圧縮方式。
+    const std::atomic<bool>* cancel = nullptr; ///< キャンセルフラグ。null ならキャンセル不可でタイル圧縮もしない。
+};
+
 /// @note コマを跨がないミップ (BuildFlipbookMips) 付きの DDS。PNG は 1 段しか読まれないので、
 /// @note 実行時に使うフリップブックはこちらを参照させる。BC7 は «速い» モードで圧縮する。
 /// @note 0 段目の寸法が 4 の倍数でなければ BC 圧縮はできないので無圧縮で書く。
-[[nodiscard]] FBZZ_ENGINE_API bool SaveFlipbookDds(const std::filesystem::path& path, std::uint32_t width, std::uint32_t height,
-                                   std::span<const std::uint8_t> pixels, std::uint32_t tileWidth,
-                                   std::uint32_t tileHeight, FlipbookMipContent content,
-                                   FlipbookDdsCompression compression, std::string& outError,
-                                   const std::atomic<bool>* cancel = nullptr);
+/// @param[in] path 書き出す DDS のパス。
+/// @param[in] layout アトラスとコマの寸法。
+/// @param[in] pixels RGBA8 の画素。
+/// @param[in] options ミップの作り方・圧縮・キャンセル。
+/// @param[out] outError 失敗理由。
+[[nodiscard]] FBZZ_ENGINE_API bool SaveFlipbookDds(const std::filesystem::path& path, const FlipbookAtlasSize& layout,
+                                   std::span<const std::uint8_t> pixels, const FlipbookDdsOptions& options,
+                                   std::string& outError);
 
 /// @note ミップ付きフリップブックの .meta。ラップは Clamp (Atlas の端のコマが反対側から滲まないように)。
 [[nodiscard]] FBZZ_ENGINE_API bool SaveFlipbookMeta(const std::filesystem::path& sourcePath, TextureType type,

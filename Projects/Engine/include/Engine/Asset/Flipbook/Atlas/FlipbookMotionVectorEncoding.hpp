@@ -61,13 +61,25 @@ struct EncodedMotionVector {
 /// @note Atlas UV ではサブピクセルなので許容している。
 [[nodiscard]] FBZZ_ENGINE_API EncodedMotionVector EncodeMotionVector(math::Vector2 displacementUv, float strength);
 
+/// @brief 速度アトラスの寸法 (全体・コマの並び・コマ 1 枚)。
+struct MotionAtlasLayout {
+    std::uint32_t atlasWidth = 0; ///< アトラス全体の幅 [px]。
+    std::uint32_t atlasHeight = 0; ///< アトラス全体の高さ [px]。
+    FlipbookGrid grid; ///< コマの並び。
+    std::uint32_t tileWidth = 0; ///< コマ 1 枚の幅 [px]。
+    std::uint32_t tileHeight = 0; ///< コマ 1 枚の高さ [px]。
+};
+
 /// @note coverage が threshold 以下の画素へ、覆われた 4 近傍の平均を iterations 回だけ広げる。
 /// @note タイル境界は越えない (隣のコマの速度を持ち込まないため)。
 /// @note 煙の縁は Bilinear で速度 0 の空白と混ざり、縁だけ動きが鈍って見える。
+/// @param[in,out] motion アトラス全体の変位。
+/// @param[in] coverage アトラス全体の被覆率。
+/// @param[in] atlas アトラスとコマの寸法。
+/// @param[in] iterations 広げる回数。
+/// @param[in] threshold この値以下の被覆率の画素を空白とみなす。
 FBZZ_ENGINE_API void DilateMotion(std::span<math::Vector2> motion, std::span<const float> coverage,
-                  std::uint32_t atlasWidth, std::uint32_t atlasHeight,
-                  const FlipbookGrid& grid, std::uint32_t tileWidth, std::uint32_t tileHeight,
-                  int iterations, float threshold = 1.0e-4f);
+                  const MotionAtlasLayout& atlas, int iterations, float threshold = 1.0e-4f);
 
 struct EncodedColorTexel {
     std::uint8_t r = 0; ///< 色テクセルの 8 ビット R 成分。

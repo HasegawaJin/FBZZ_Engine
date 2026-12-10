@@ -70,14 +70,10 @@ std::filesystem::path RecipeFile(const std::string& fluidRecipePath)
     return util::path_util::FromUtf8(AssetManager::ResolveAssetPath(fluidRecipePath));
 }
 
-}
-
-VolumeFlipbookBakeSettings MakeVolumeBakeSettings(const fluid::FluidRecipe& recipe, const std::string& fluidRecipePath)
+/// @brief コマ数・コマ間隔・タイルなど、出力アトラスの寸法に関わる設定を写す。
+void CopyFrameSettings(const fluid::FluidRecipe& recipe, VolumeFlipbookBakeSettings& settings)
 {
-    VolumeFlipbookBakeSettings settings;
     const fluid::FluidOutputSettings& output = recipe.output;
-    const fluid::FluidBakeSettings& bake = recipe.bake;
-
     const int frames = std::clamp(output.columns * output.rows, kMinFrames, kMaxFrames);
     settings.source.frameCount = frames;
     settings.source.frameDt = (std::max)(output.duration, kMinDuration) / static_cast<float>(frames);
@@ -87,7 +83,11 @@ VolumeFlipbookBakeSettings MakeVolumeBakeSettings(const fluid::FluidRecipe& reci
     settings.detailStrength = recipe.render.detailStrength;
     settings.detailScale = recipe.render.detailScale;
     settings.detailPeriod = recipe.gas.detailPeriod;
+}
 
+/// @brief ソースの種類を Fluid に決め、.fluid のパス・密度倍率・ソルバーの選択を写す。
+void CopyFluidSourceSettings(const fluid::FluidBakeSettings& bake, const std::string& fluidRecipePath, VolumeFlipbookBakeSettings& settings)
+{
     settings.sourceKind = VolumeSourceKind::Fluid;
     settings.fluidRecipePath = fluidRecipePath;
     settings.fluidDensityScale = bake.densityScale;
@@ -102,7 +102,12 @@ VolumeFlipbookBakeSettings MakeVolumeBakeSettings(const fluid::FluidRecipe& reci
         settings.fluidSolver = VolumeFluidSolver::Auto;
         break;
     }
+}
 
+/// @brief レイマーチ・ライト・カメラなど、bake セクションの値を写す。
+void CopyRaymarchSettings(const fluid::FluidRecipe& recipe, VolumeFlipbookBakeSettings& settings)
+{
+    const fluid::FluidBakeSettings& bake = recipe.bake;
     settings.volumeResolution = bake.volumeResolution;
     settings.raySteps = std::clamp(bake.raySteps, kMinRaySteps, kMaxRaySteps);
     settings.shadowSteps = std::clamp(bake.shadowSteps, kMinShadowSteps, kMaxShadowSteps);
@@ -123,7 +128,12 @@ VolumeFlipbookBakeSettings MakeVolumeBakeSettings(const fluid::FluidRecipe& reci
     settings.exposure = bake.exposure;
     settings.cameraYawDegrees = bake.cameraYawDegrees;
     settings.halfExtent = bake.halfExtent;
+}
 
+/// @brief ループ・歪み・発光・炎の設定を写す。CopyRaymarchSettings の後に呼ぶ (emissionIntensity と blackbodyEmission を上書きするため)。
+void CopyShadingSettings(const fluid::FluidRecipe& recipe, VolumeFlipbookBakeSettings& settings)
+{
+    const fluid::FluidOutputSettings& output = recipe.output;
     settings.fluidLoop = output.loop;
     settings.fluidLoopBlendFraction = output.loopBlendFraction;
     settings.distortion = recipe.render.shading == fluid::FluidShading::Distortion;
@@ -138,11 +148,40 @@ VolumeFlipbookBakeSettings MakeVolumeBakeSettings(const fluid::FluidRecipe& reci
         settings.blackbodyEmission = !recipe.render.useEmissionRamp;
     }
     // 6-way の火炎マスク用。q(T) の放射強度は render.fireKelvin / bake.emissionIntensity から独立に決まる。
-    settings.fireEmissionExtinction = (std::max)(bake.extinction, 0.0f);
+    settings.fireEmissionExtinction = (std::max)(recipe.bake.extinction, 0.0f);
     settings.blackbodyLutMaxKelvin = settings.fireEmission
         ? (std::max)(recipe.render.fireKelvin, 1.0f) * 4.0f
         : 0.0f;
+}
 
+/// @brief 煙の Emission Ramp を shading から選び、useEmissionRamp が立っていれば自分の Ramp で上書きする。
+void CopySmokeEmissionRamp(const fluid::FluidRecipe& recipe, VolumeFlipbookBakeSettings& settings)
+{
+    // 3D の流体は煙にも温度が入る。炎以外で Emission Ramp を残すと、煙の湧き口が橙に光る。
+    const math::Vector3 black{ 0.0f, 0.0f, 0.0f };
+    switch (recipe.render.shading) {
+    case fluid::FluidShading::Fire:
+        settings.emissionRamp = DefaultFireRamp();
+        break;
+    case fluid::FluidShading::Glow: {
+        const math::Vector3 glow = SrgbToLinear(recipe.render.smokeColor);
+        settings.emissionRamp = EvenVolumeRamp(black, glow * (1.0f / 3.0f), glow * (2.0f / 3.0f), glow);
+        break;
+    }
+    default:
+        settings.emissionRamp = UniformVolumeRamp(black);
+        break;
+    }
+    // 自分で決めた Ramp は shading によらず効かせる (煙を温度で色づける使い方もある)。
+    // blackbody_emission が立っていれば、レイマーチは黒体を優先する。
+    if (recipe.render.useEmissionRamp) {
+        settings.emissionRamp = ToVolumeRamp(recipe.render.emissionRamp);
+    }
+}
+
+/// @brief 液体と煙で分かれる Albedo Ramp・液面項目・Emission Ramp を写す。
+void CopyRampSettings(const fluid::FluidRecipe& recipe, VolumeFlipbookBakeSettings& settings)
+{
     // albedo_ramp はリニアのまま写す (smoke_color / liquid_color は sRGB なので直す)。
     const bool albedoRamp = recipe.render.useAlbedoRamp;
     if (IsLiquidKind(recipe.kind)) {
@@ -155,30 +194,23 @@ VolumeFlipbookBakeSettings MakeVolumeBakeSettings(const fluid::FluidRecipe& reci
         settings.liquid.extinction = recipe.render.liquidExtinction;
         settings.liquid.gloss = recipe.render.liquidGloss;
         settings.liquid.fresnelF0 = recipe.render.liquidFresnel;
-    } else {
-        settings.albedoRamp = albedoRamp ? ToVolumeRamp(recipe.render.albedoRamp)
-                                         : UniformVolumeRamp(SrgbToLinear(recipe.render.smokeColor));
-        // 3D の流体は煙にも温度が入る。炎以外で Emission Ramp を残すと、煙の湧き口が橙に光る。
-        const math::Vector3 black{ 0.0f, 0.0f, 0.0f };
-        switch (recipe.render.shading) {
-        case fluid::FluidShading::Fire:
-            settings.emissionRamp = DefaultFireRamp();
-            break;
-        case fluid::FluidShading::Glow: {
-            const math::Vector3 glow = SrgbToLinear(recipe.render.smokeColor);
-            settings.emissionRamp = EvenVolumeRamp(black, glow * (1.0f / 3.0f), glow * (2.0f / 3.0f), glow);
-            break;
-        }
-        default:
-            settings.emissionRamp = UniformVolumeRamp(black);
-            break;
-        }
-        // 自分で決めた Ramp は shading によらず効かせる (煙を温度で色づける使い方もある)。
-        // blackbody_emission が立っていれば、レイマーチは黒体を優先する。
-        if (recipe.render.useEmissionRamp) {
-            settings.emissionRamp = ToVolumeRamp(recipe.render.emissionRamp);
-        }
+        return;
     }
+    settings.albedoRamp = albedoRamp ? ToVolumeRamp(recipe.render.albedoRamp)
+                                     : UniformVolumeRamp(SrgbToLinear(recipe.render.smokeColor));
+    CopySmokeEmissionRamp(recipe, settings);
+}
+
+}
+
+VolumeFlipbookBakeSettings MakeVolumeBakeSettings(const fluid::FluidRecipe& recipe, const std::string& fluidRecipePath)
+{
+    VolumeFlipbookBakeSettings settings;
+    CopyFrameSettings(recipe, settings);
+    CopyFluidSourceSettings(recipe.bake, fluidRecipePath, settings);
+    CopyRaymarchSettings(recipe, settings);
+    CopyShadingSettings(recipe, settings);
+    CopyRampSettings(recipe, settings);
 
     const std::filesystem::path file = RecipeFile(fluidRecipePath);
     settings.outputDirectory = util::path_util::ToUtf8(file.parent_path());

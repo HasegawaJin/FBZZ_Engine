@@ -116,12 +116,12 @@ bool SaveVectorFieldPng(const std::string& path, const fluid::VectorFieldAsset& 
     return MetaFile::Save(MetaSidecarPath(path), text.str());
 }
 
-bool LoadVectorFieldPng(const std::string& path, fluid::VectorFieldAsset& outField)
+/// @brief .meta の vector_field 記述 (寸法・最大の大きさ・範囲) を検証して場へ写す。
+/// @param[in] root .meta のルートテーブル。
+/// @param[out] field 寸法・最大の大きさ・範囲を書き込む場。
+/// @return 有効な記述なら true。
+bool ReadVectorFieldDescriptor(const toml::table& root, fluid::VectorFieldAsset& field)
 {
-    toml::table root;
-    if (!ReadFieldMeta(path, root) || root["vector_field"]["version"].value_or(0) != 1) {
-        return false;
-    }
     const auto descriptor = root["vector_field"];
     const auto* sizes = descriptor["size"].as_array();
     const auto* minBounds = descriptor["bounds_min"].as_array();
@@ -130,7 +130,6 @@ bool LoadVectorFieldPng(const std::string& path, fluid::VectorFieldAsset& outFie
         || !maxBounds || maxBounds->size() != 3) {
         return false;
     }
-    fluid::VectorFieldAsset field;
     field.sizeX = (*sizes)[0].value_or(0u);
     field.sizeY = (*sizes)[1].value_or(0u);
     field.sizeZ = (*sizes)[2].value_or(0u);
@@ -154,9 +153,15 @@ bool LoadVectorFieldPng(const std::string& path, fluid::VectorFieldAsset& outFie
     }
     field.boundsMin = { lower[0], lower[1], lower[2] };
     field.boundsMax = { upper[0], upper[1], upper[2] };
-    if (!EnsureCom()) {
-        return false;
-    }
+    return true;
+}
+
+/// @brief PNG を読み、RGB を最大の大きさで復号したベクトルとして場へ並べる。
+/// @param[in] path PNG のパス (UTF-8)。
+/// @param[in,out] field 寸法と最大の大きさを設定済みの場。data を書き込む。
+/// @return 読めて寸法が一致すれば true。
+bool DecodeVectorFieldImage(const std::string& path, fluid::VectorFieldAsset& field)
+{
     DirectX::ScratchImage image;
     const auto imagePath = util::path_util::FromUtf8(path);
     if (FAILED(DirectX::LoadFromWICFile(imagePath.c_str(),
@@ -184,6 +189,25 @@ bool LoadVectorFieldPng(const std::string& path, fluid::VectorFieldAsset& outFie
         for (size_t x = 0; x < source->width; ++x) {
             field.data[y * field.sizeX + x] = { decode(row[x * 4]), decode(row[x * 4 + 1]), decode(row[x * 4 + 2]) };
         }
+    }
+    return true;
+}
+
+bool LoadVectorFieldPng(const std::string& path, fluid::VectorFieldAsset& outField)
+{
+    toml::table root;
+    if (!ReadFieldMeta(path, root) || root["vector_field"]["version"].value_or(0) != 1) {
+        return false;
+    }
+    fluid::VectorFieldAsset field;
+    if (!ReadVectorFieldDescriptor(root, field)) {
+        return false;
+    }
+    if (!EnsureCom()) {
+        return false;
+    }
+    if (!DecodeVectorFieldImage(path, field)) {
+        return false;
     }
     outField = std::move(field);
     return true;

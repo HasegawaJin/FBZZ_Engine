@@ -55,14 +55,45 @@ bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const flui
         outError = "Only gas recipes (kind = gas) can be solved in 3D.";
         return false;
     }
-    // 作成元が変わるときは旧 Manager へ資源を返し、新しい Manager の持ち主として登録し直す。
     m_ready = false;
+    AttachToOwner(resources);
+    if (!LoadKernels(resources, outError)) {
+        return false;
+    }
+    if (!EnsureTextures(resources, std::clamp(resolution, 16, 192), outError)) {
+        return false;
+    }
+    BuildMaskAtlas(resources, recipe);
+    if (!EnsureConstantBuffers(resources, outError)) {
+        return false;
+    }
+
+    m_recipe = recipe;
+    m_frameDt = (std::max)(frameDt, 1.0e-4f);
+    m_substeps = std::clamp(recipe.output.substeps, 1, kMaxSubsteps);
+    // Jacobi は SOR より収束が遅い。CPU と同じ反復回数では圧力が抜けきらず、煙が膨らんで見える。
+    m_pressureIterations = std::clamp(recipe.gas.pressureIterations * 2, 20, 400);
+    m_densityScale = (std::max)(densityScale, 0.0f);
+    m_temperatureScale = FluidRecipeTemperatureScale(recipe);
+    m_warmupFrames = fluid::FluidWarmupFrames(recipe.output.warmup, m_frameDt);
+    m_ready = true;
+    Restart();
+    return true;
+}
+
+/// @brief 作成元が変わるときは旧 Manager へ資源を返し、新しい Manager の持ち主として登録し直す。
+void FluidGpuSolver::AttachToOwner(renderer::ResourceManager& resources)
+{
     if (m_resourceOwner != resources.GetInstanceId()) {
         DetachFromOwner();
         m_resourceOwner = resources.GetInstanceId();
         resources.Lifetime().RegisterResourceOwner(*this);
     }
+}
 
+/// @brief 13 本の計算シェーダーのうち未読込のものを読み込む。1 本でも読めなければ outError に理由を書いて false。
+bool FluidGpuSolver::LoadKernels(renderer::ResourceManager& resources, std::string& outError)
+{
     static_assert(sizeof(kKernelPaths) / sizeof(kKernelPaths[0]) == KernelCount,
                   "kKernelPaths must correspond 1:1 with the Kernel order.");
     for (std::size_t i = 0; i < KernelCount; ++i) {
@@ -72,45 +103,52 @@ bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const flui
         }
         if (!m_kernels[i].IsValid()) {
             outError = std::string("Cannot load the fluid compute shader: ") + kKernelPaths[i];
-            m_ready = false;
             return false;
         }
     }
+    return true;
+}
 
-    const int clampedResolution = std::clamp(resolution, 16, 192);
-    if (clampedResolution != m_resolution) {
+/// @brief 解像度が変わるときだけ 3D テクスチャ一式を作り直す。1 枚でも作れなければ全部返して false。
+bool FluidGpuSolver::EnsureTextures(renderer::ResourceManager& resources, int clampedResolution, std::string& outError)
+{
+    if (clampedResolution == m_resolution) {
+        return true;
+    }
+    ReleaseTextures();
+    const auto n = static_cast<std::uint32_t>(clampedResolution);
+    const auto create = [&](auto& texture) {
+        texture = resources.RenderTargets().CreateComputeTexture3D(n, n, n);
+        return texture.IsValid();
+    };
+    bool ok = true;
+    for (auto& texture : m_velocity) {
+        ok &= create(texture);
+    }
+    for (auto& texture : m_scalars) {
+        ok &= create(texture);
+    }
+    for (auto& texture : m_pressure) {
+        ok &= create(texture);
+    }
+    for (auto& texture : m_fuelColor) {
+        ok &= create(texture);
+    }
+    ok &= create(m_expansion);
+    ok &= create(m_aux);
+    ok &= create(m_solid);
+    if (!ok) {
         ReleaseTextures();
-        const auto n = static_cast<std::uint32_t>(clampedResolution);
-        const auto create = [&](auto& texture) {
-            texture = resources.RenderTargets().CreateComputeTexture3D(n, n, n);
-            return texture.IsValid();
-        };
-        bool ok = true;
-        for (auto& texture : m_velocity) {
-            ok &= create(texture);
-        }
-        for (auto& texture : m_scalars) {
-            ok &= create(texture);
-        }
-        for (auto& texture : m_pressure) {
-            ok &= create(texture);
-        }
-        for (auto& texture : m_fuelColor) {
-            ok &= create(texture);
-        }
-        ok &= create(m_expansion);
-        ok &= create(m_aux);
-        ok &= create(m_solid);
-        if (!ok) {
-            ReleaseTextures();
-            outError = "Cannot create the fluid 3D texture (this backend is unsupported or VRAM is insufficient).";
-            m_ready = false;
-            return false;
-        }
-        m_resolution = clampedResolution;
+        outError = "Cannot create the fluid 3D texture (this backend is unsupported or VRAM is insufficient).";
+        return false;
     }
-    BuildMaskAtlas(resources, recipe);
+    m_resolution = clampedResolution;
+    return true;
+}
 
+/// @brief 刻みごと・移流の向きごと・出力用の定数バッファを足りない分だけ作り、全部が有効か確かめる。
+bool FluidGpuSolver::EnsureConstantBuffers(renderer::ResourceManager& resources, std::string& outError)
+{
     const std::size_t constantCount = static_cast<std::size_t>(kMaxFramesPerTick) * kMaxSubsteps;
     m_stepConstants.resize(constantCount);
     for (auto& constants : m_stepConstants)
@@ -142,17 +180,6 @@ bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const flui
         outError = "Cannot create the fluid solver constant buffer.";
         return false;
     }
-
-    m_recipe = recipe;
-    m_frameDt = (std::max)(frameDt, 1.0e-4f);
-    m_substeps = std::clamp(recipe.output.substeps, 1, kMaxSubsteps);
-    // Jacobi は SOR より収束が遅い。CPU と同じ反復回数では圧力が抜けきらず、煙が膨らんで見える。
-    m_pressureIterations = std::clamp(recipe.gas.pressureIterations * 2, 20, 400);
-    m_densityScale = (std::max)(densityScale, 0.0f);
-    m_temperatureScale = FluidRecipeTemperatureScale(recipe);
-    m_warmupFrames = fluid::FluidWarmupFrames(recipe.output.warmup, m_frameDt);
-    m_ready = true;
-    Restart();
     return true;
 }
 
@@ -282,8 +309,7 @@ int FluidGpuSolver::DispatchesPerFrame() const
     return (std::max)(m_substeps, 1) * (kFixedPerStep + (std::max)(m_pressureIterations, 0));
 }
 
-void FluidGpuSolver::Run(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
-                         renderer::ResourceHandle<renderer::ShaderTag> shader, ConstantHandle constants,
+void FluidGpuSolver::Run(const GpuContext& gpu, renderer::ResourceHandle<renderer::ShaderTag> shader, ConstantHandle constants,
                          std::initializer_list<TextureBinding> inputs, std::initializer_list<TextureBinding> outputs,
                          ConstantHandle passConstants)
 {
@@ -298,7 +324,7 @@ void FluidGpuSolver::Run(renderer::IRenderer& renderer, renderer::ResourceManage
         call.uavOutputs[output.slot] = output.texture;
     }
     call.dispatchX = call.dispatchY = call.dispatchZ = (static_cast<std::uint32_t>(m_resolution) + 3u) / 4u;
-    renderer.Dispatch(call, resources);
+    gpu.renderer.Dispatch(call, gpu.resources);
 }
 
 bool FluidGpuSolver::StepFrame(renderer::IRenderer& renderer, renderer::ResourceManager& resources)
@@ -319,12 +345,13 @@ bool FluidGpuSolver::StepFrame(renderer::IRenderer& renderer, renderer::Resource
     }
     if (m_needsClear) {
         // 作ったばかりの 3D テクスチャの中身は未定義。場は 0 から始める。
+        const GpuContext gpu{ renderer, resources };
         const ConstantHandle constants = m_stepConstants[m_nextStepConstant];
         const fluid::FluidGpuStepConstants cleared =
             fluid::PackFluidGpuStep(m_recipe, m_resolution, 0.0f, 0.0f, m_densityScale, m_temperatureScale);
         resources.Update(constants, &cleared, sizeof(cleared));
         const auto clearPair = [&](TextureHandle out0, TextureHandle out1) {
-            Run(renderer, resources, m_kernels[Clear], constants,
+            Run(gpu, m_kernels[Clear], constants,
                 {}, {
                     { renderer::uav::FLUID_CLEAR_OUT0, out0 },
                     { renderer::uav::FLUID_CLEAR_OUT1, out1 }
@@ -335,7 +362,7 @@ bool FluidGpuSolver::StepFrame(renderer::IRenderer& renderer, renderer::Resource
         clearPair(m_scalars[2], m_scalars[3]);
         clearPair(m_pressure[0], m_pressure[1]);
         clearPair(m_fuelColor[0], m_fuelColor[1]);
-        Run(renderer, resources, m_kernels[Clear], constants,
+        Run(gpu, m_kernels[Clear], constants,
             {}, {
                 { renderer::uav::FLUID_CLEAR_OUT0, m_aux }
             });
@@ -358,75 +385,107 @@ void FluidGpuSolver::Step(renderer::IRenderer& renderer, renderer::ResourceManag
         fluid::PackFluidGpuStep(m_recipe, m_resolution, m_time, dt, m_densityScale, m_temperatureScale);
     resources.Update(constants, &packed, sizeof(packed));
 
-    std::size_t current = m_currentVelocity;
-    TextureHandle velocity = m_velocity[current];
-    TextureHandle spare = m_velocity[1 - current];
-    const auto swapVelocity = [&]() {
-        current = 1 - current;
-        velocity = m_velocity[current];
-        spare = m_velocity[1 - current];
-    };
+    StepState state{ { renderer, resources }, constants, packed.vorticity > 0.0f, packed.sharp != 0u,
+                     m_currentVelocity, m_velocity[m_currentVelocity], m_velocity[1 - m_currentVelocity] };
+    StepSourcesAndForces(state);
+    if (state.hasVorticity) {
+        StepVorticityConfinement(state);
+    }
+    StepPressureProjection(state);
 
+    // 移流は投影後の速度で運ぶ (CPU と同じ)。スカラーは MacCormack で往復させ、補正して今の場へ戻す。
+    AdvectAndCorrect(state, m_scalars[1], m_scalars[0]);
+    // 燃料の色も燃料と同じ速度・同じ往復で運ぶ (Correct の z の規則がそのまま燃料の散逸規則になる)。
+    // 作業場は scalars[2]/[3] を借用する。直前の Correct で用済みで、専用に 2 枚増やすと 192³ で 100 MB 余分に要る。
+    AdvectAndCorrect(state, m_fuelColor[1], m_fuelColor[0]);
+    StepAdvectVelocity(state);
+
+    m_currentVelocity = state.current;
+    m_time += dt;
+}
+
+/// @brief 確定速度と作業用速度の入れ替えを行う (読む側 velocity、書く側 spare)。
+void FluidGpuSolver::SwapVelocity(StepState& state)
+{
+    state.current = 1 - state.current;
+    state.velocity = m_velocity[state.current];
+    state.spare = m_velocity[1 - state.current];
+}
+
+/// @brief 固体の生成、注入 + 燃焼、外力の 3 段を積む。
+void FluidGpuSolver::StepSourcesAndForces(StepState& state)
+{
+    const GpuContext& gpu = state.gpu;
+    const ConstantHandle constants = state.constants;
     // 固体は刻みの頭に 1 回だけ作り、以降の段はすべて同じものを見る (段ごとに作ると動く障害物の位置が段でずれる)。
     // 障害物が無ければ全セル 0 になり、以降の段は障害物を足す前と同じ結果を出す。
-    Run(renderer, resources, m_kernels[Solid], constants,
+    Run(gpu, m_kernels[Solid], constants,
         {}, {
             { renderer::uav::FLUID_SOLID_SOLID_OUT, m_solid }
         });
     // Inject の t3 を空のまま Dispatch させない。白ならどのタイルを引いてもマスク 1 = 板の形。
-    const TextureHandle masks = m_maskAtlas.IsValid() ? m_maskAtlas.Get() : resources.Textures().GetWhite();
+    const TextureHandle masks = m_maskAtlas.IsValid() ? m_maskAtlas.Get() : gpu.resources.Textures().GetWhite();
 
     // 注入 + 燃焼: 今の場 (scalars[0]) → 注入後 (scalars[1])。速度も発生源の流速へ寄せる。
-    Run(renderer, resources, m_kernels[Inject], constants,
+    Run(gpu, m_kernels[Inject], constants,
         {
             { renderer::srv::FLUID_INJECT_SCALARS_IN, m_scalars[0] },
-            { renderer::srv::FLUID_INJECT_VELOCITY_IN, velocity },
+            { renderer::srv::FLUID_INJECT_VELOCITY_IN, state.velocity },
             { renderer::srv::FLUID_INJECT_SOLID_IN, m_solid },
             { renderer::srv::FLUID_INJECT_SOURCE_MASKS, masks },
             { renderer::srv::FLUID_INJECT_FUEL_COLOR_IN, m_fuelColor[0] }
         }, {
             { renderer::uav::FLUID_INJECT_SCALARS_OUT, m_scalars[1] },
-            { renderer::uav::FLUID_INJECT_VELOCITY_OUT, spare },
+            { renderer::uav::FLUID_INJECT_VELOCITY_OUT, state.spare },
             { renderer::uav::FLUID_INJECT_EXPANSION_OUT, m_expansion },
             { renderer::uav::FLUID_INJECT_FUEL_COLOR_OUT, m_fuelColor[1] }
         });
-    swapVelocity();
-    Run(renderer, resources, m_kernels[Forces], constants,
+    SwapVelocity(state);
+    Run(gpu, m_kernels[Forces], constants,
         {
-            { renderer::srv::FLUID_FORCES_VELOCITY_IN, velocity },
+            { renderer::srv::FLUID_FORCES_VELOCITY_IN, state.velocity },
             { renderer::srv::FLUID_FORCES_SCALARS_IN, m_scalars[1] }
         }, {
-            { renderer::uav::FLUID_FORCES_VELOCITY_OUT, spare }
+            { renderer::uav::FLUID_FORCES_VELOCITY_OUT, state.spare }
         });
-    swapVelocity();
-    if (packed.vorticity > 0.0f) {
-        Run(renderer, resources, m_kernels[Curl], constants,
-            {
-                { renderer::srv::FLUID_CURL_VELOCITY_IN, velocity }
-            }, {
-                { renderer::uav::FLUID_CURL_CURL_OUT, m_aux }
-            });
-        Run(renderer, resources, m_kernels[Confine], constants,
-            {
-                { renderer::srv::FLUID_CONFINE_VELOCITY_IN, velocity },
-                { renderer::srv::FLUID_CONFINE_CURL_IN, m_aux }
-            }, {
-                { renderer::uav::FLUID_CONFINE_VELOCITY_OUT, spare }
-            });
-        swapVelocity();
-    }
+    SwapVelocity(state);
+}
 
-    // 圧力投影。前の刻みの圧力を初期値に残す (warm start) と、同じ反復回数でも収束が進む。
-    Run(renderer, resources, m_kernels[Divergence], constants,
+/// @brief 渦度を測り (Curl)、失われた渦を速度へ戻す (Confine)。
+void FluidGpuSolver::StepVorticityConfinement(StepState& state)
+{
+    Run(state.gpu, m_kernels[Curl], state.constants,
         {
-            { renderer::srv::FLUID_DIVERGENCE_VELOCITY_IN, velocity },
+            { renderer::srv::FLUID_CURL_VELOCITY_IN, state.velocity }
+        }, {
+            { renderer::uav::FLUID_CURL_CURL_OUT, m_aux }
+        });
+    Run(state.gpu, m_kernels[Confine], state.constants,
+        {
+            { renderer::srv::FLUID_CONFINE_VELOCITY_IN, state.velocity },
+            { renderer::srv::FLUID_CONFINE_CURL_IN, m_aux }
+        }, {
+            { renderer::uav::FLUID_CONFINE_VELOCITY_OUT, state.spare }
+        });
+    SwapVelocity(state);
+}
+
+/// @brief 発散を測り、Jacobi 反復で圧力を解き、速度から圧力勾配を引いて非圧縮にする。
+void FluidGpuSolver::StepPressureProjection(StepState& state)
+{
+    const GpuContext& gpu = state.gpu;
+    const ConstantHandle constants = state.constants;
+    // 圧力投影。前の刻みの圧力を初期値に残す (warm start) と、同じ反復回数でも収束が進む。
+    Run(gpu, m_kernels[Divergence], constants,
+        {
+            { renderer::srv::FLUID_DIVERGENCE_VELOCITY_IN, state.velocity },
             { renderer::srv::FLUID_DIVERGENCE_EXPANSION_IN, m_expansion },
             { renderer::srv::FLUID_DIVERGENCE_SOLID_IN, m_solid }
         }, {
             { renderer::uav::FLUID_DIVERGENCE_DIVERGENCE_OUT, m_aux }
         });
     for (int iteration = 0; iteration < m_pressureIterations; ++iteration) {
-        Run(renderer, resources, m_kernels[Jacobi], constants,
+        Run(gpu, m_kernels[Jacobi], constants,
             {
                 { renderer::srv::FLUID_JACOBI_PRESSURE_IN, m_pressure[m_currentPressure] },
                 { renderer::srv::FLUID_JACOBI_DIVERGENCE_IN, m_aux },
@@ -436,65 +495,62 @@ void FluidGpuSolver::Step(renderer::IRenderer& renderer, renderer::ResourceManag
             });
         m_currentPressure = 1 - m_currentPressure;
     }
-    Run(renderer, resources, m_kernels[Project], constants,
+    Run(gpu, m_kernels[Project], constants,
         {
-            { renderer::srv::FLUID_PROJECT_VELOCITY_IN, velocity },
+            { renderer::srv::FLUID_PROJECT_VELOCITY_IN, state.velocity },
             { renderer::srv::FLUID_PROJECT_PRESSURE_IN, m_pressure[m_currentPressure] },
             { renderer::srv::FLUID_PROJECT_SOLID_IN, m_solid }
         }, {
-            { renderer::uav::FLUID_PROJECT_VELOCITY_OUT, spare }
+            { renderer::uav::FLUID_PROJECT_VELOCITY_OUT, state.spare }
         });
-    swapVelocity();
+    SwapVelocity(state);
+}
 
-    // 移流は投影後の速度で運ぶ (CPU と同じ)。スカラーは MacCormack で往復させ、補正して今の場へ戻す。
-    // MacCormack: original を前進 → (sharp なら) 後退へ往復させ、Correct で補正して corrected へ書く。作業場は scalars[2]/[3]。
-    const auto advectAndCorrect = [&](TextureHandle original, TextureHandle corrected) {
-        Run(renderer, resources, m_kernels[AdvectScalar], constants,
-            {
-                { renderer::srv::FLUID_ADVECT_SCALAR_FIELD_IN, original },
-                { renderer::srv::FLUID_ADVECT_SCALAR_VELOCITY_IN, velocity }
-            }, {
-                { renderer::uav::FLUID_ADVECT_SCALAR_FIELD_OUT, m_scalars[2] }
-            },
-            m_forwardConstants);
-        if (packed.sharp != 0u) {
-            Run(renderer, resources, m_kernels[AdvectScalar], constants,
-                {
-                    { renderer::srv::FLUID_ADVECT_SCALAR_FIELD_IN, m_scalars[2] },
-                    { renderer::srv::FLUID_ADVECT_SCALAR_VELOCITY_IN, velocity }
-                }, {
-                    { renderer::uav::FLUID_ADVECT_SCALAR_FIELD_OUT, m_scalars[3] }
-                },
-                m_backwardConstants);
-        }
-        Run(renderer, resources, m_kernels[Correct], constants,
-            {
-                { renderer::srv::FLUID_CORRECT_ORIGINAL_IN, original },
-                { renderer::srv::FLUID_CORRECT_FORWARD_IN, m_scalars[2] },
-                { renderer::srv::FLUID_CORRECT_BACKWARD_IN, packed.sharp != 0u ? m_scalars[3] : m_scalars[2] },
-                { renderer::srv::FLUID_CORRECT_VELOCITY_IN, velocity },
-                { renderer::srv::FLUID_CORRECT_SOLID_IN, m_solid }
-            }, {
-                { renderer::uav::FLUID_CORRECT_FIELD_OUT, corrected }
-            });
-    };
-    advectAndCorrect(m_scalars[1], m_scalars[0]);
-
-    // 燃料の色も燃料と同じ速度・同じ往復で運ぶ (Correct の z の規則がそのまま燃料の散逸規則になる)。
-    // 作業場は scalars[2]/[3] を借用する。直前の Correct で用済みで、専用に 2 枚増やすと 192³ で 100 MB 余分に要る。
-    advectAndCorrect(m_fuelColor[1], m_fuelColor[0]);
-
-    Run(renderer, resources, m_kernels[AdvectVelocity], constants,
+/// @brief MacCormack: original を前進 → (sharp なら) 後退へ往復させ、Correct で補正して corrected へ書く。作業場は scalars[2]/[3]。
+void FluidGpuSolver::AdvectAndCorrect(const StepState& state, TextureHandle original, TextureHandle corrected)
+{
+    const GpuContext& gpu = state.gpu;
+    Run(gpu, m_kernels[AdvectScalar], state.constants,
         {
-            { renderer::srv::FLUID_ADVECT_VELOCITY_VELOCITY_IN, velocity },
+            { renderer::srv::FLUID_ADVECT_SCALAR_FIELD_IN, original },
+            { renderer::srv::FLUID_ADVECT_SCALAR_VELOCITY_IN, state.velocity }
+        }, {
+            { renderer::uav::FLUID_ADVECT_SCALAR_FIELD_OUT, m_scalars[2] }
+        },
+        m_forwardConstants);
+    if (state.sharp) {
+        Run(gpu, m_kernels[AdvectScalar], state.constants,
+            {
+                { renderer::srv::FLUID_ADVECT_SCALAR_FIELD_IN, m_scalars[2] },
+                { renderer::srv::FLUID_ADVECT_SCALAR_VELOCITY_IN, state.velocity }
+            }, {
+                { renderer::uav::FLUID_ADVECT_SCALAR_FIELD_OUT, m_scalars[3] }
+            },
+            m_backwardConstants);
+    }
+    Run(gpu, m_kernels[Correct], state.constants,
+        {
+            { renderer::srv::FLUID_CORRECT_ORIGINAL_IN, original },
+            { renderer::srv::FLUID_CORRECT_FORWARD_IN, m_scalars[2] },
+            { renderer::srv::FLUID_CORRECT_BACKWARD_IN, state.sharp ? m_scalars[3] : m_scalars[2] },
+            { renderer::srv::FLUID_CORRECT_VELOCITY_IN, state.velocity },
+            { renderer::srv::FLUID_CORRECT_SOLID_IN, m_solid }
+        }, {
+            { renderer::uav::FLUID_CORRECT_FIELD_OUT, corrected }
+        });
+}
+
+/// @brief 投影後の速度自身を、自分の速度で運ぶ。
+void FluidGpuSolver::StepAdvectVelocity(StepState& state)
+{
+    Run(state.gpu, m_kernels[AdvectVelocity], state.constants,
+        {
+            { renderer::srv::FLUID_ADVECT_VELOCITY_VELOCITY_IN, state.velocity },
             { renderer::srv::FLUID_ADVECT_VELOCITY_SOLID_IN, m_solid }
         }, {
-            { renderer::uav::FLUID_ADVECT_VELOCITY_VELOCITY_OUT, spare }
+            { renderer::uav::FLUID_ADVECT_VELOCITY_VELOCITY_OUT, state.spare }
         });
-    swapVelocity();
-
-    m_currentVelocity = current;
-    m_time += dt;
+    SwapVelocity(state);
 }
 
 void FluidGpuSolver::WriteVolumes(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
@@ -507,7 +563,8 @@ void FluidGpuSolver::WriteVolumes(renderer::IRenderer& renderer, renderer::Resou
     const fluid::FluidGpuStepConstants packed =
         fluid::PackFluidGpuStep(m_recipe, m_resolution, m_time, 0.0f, m_densityScale, m_temperatureScale);
     resources.Update(m_outputConstants.Get(), &packed, sizeof(packed));
-    Run(renderer, resources, m_kernels[Output], m_outputConstants,
+    const GpuContext gpu{ renderer, resources };
+    Run(gpu, m_kernels[Output], m_outputConstants,
         {
             { renderer::srv::FLUID_OUTPUT_SCALARS_IN, m_scalars[0] },
             { renderer::srv::FLUID_OUTPUT_VELOCITY_IN, m_velocity[m_currentVelocity] }

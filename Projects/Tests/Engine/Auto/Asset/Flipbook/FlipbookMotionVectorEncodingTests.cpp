@@ -93,7 +93,7 @@ TEST_F(FlipbookMotionVectorEncodingTest, DilationFillsUncoveredTexelsWithoutCros
     motion[7] = { 0.0f, 5.0f };
     coverage[7] = 1.0f;
 
-    asset::DilateMotion(motion, coverage, 4, 2, grid, 2, 2, /*iterations=*/4);
+    asset::DilateMotion(motion, coverage, {4, 2, grid, 2, 2}, /*iterations=*/4);
 
     for (const int index : { 0, 1, 4, 5 })
         EXPECT_VEC2_NEAR(motion[index], (math::Vector2{ 1.0f, 0.0f }), testkit::kTolerance) << "index=" << index;

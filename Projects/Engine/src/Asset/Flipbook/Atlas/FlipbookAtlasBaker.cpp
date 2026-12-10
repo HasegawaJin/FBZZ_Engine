@@ -72,27 +72,90 @@ bool LoadFrame(const std::filesystem::path& path, DirectX::ScratchImage& rgba,
 
 } // namespace
 
-FlipbookAtlasBakeResult BakeFlipbookAtlas(const FlipbookAtlasBakeSettings& settings)
+namespace {
+
+/// @brief 入力フレーム・出力パス・上書き設定を確かめる。
+/// @param[in] settings ベイク設定。
+/// @return 問題があればその理由、無ければ空文字列。
+std::string CheckAtlasBakeSettings(const FlipbookAtlasBakeSettings& settings)
 {
     if (settings.framePaths.empty()) {
-        return Fail("There are no input frames.");
+        return "There are no input frames.";
     }
     if (settings.outputPath.empty()) {
-        return Fail("The atlas output path is missing.");
+        return "The atlas output path is missing.";
     }
 
     const std::filesystem::path outputPath(settings.outputPath);
     if (!HasExtension(outputPath, L".png")) {
-        return Fail("The atlas output format must be PNG: " + settings.outputPath);
+        return "The atlas output format must be PNG: " + settings.outputPath;
     }
 
     std::error_code fileError;
     if (std::filesystem::exists(outputPath, fileError) && !settings.overwrite) {
-        return Fail("The output path already exists: " + settings.outputPath);
+        return "The output path already exists: " + settings.outputPath;
     }
     if (fileError) {
-        return Fail("Cannot check the output path: " + fileError.message());
+        return "Cannot check the output path: " + fileError.message();
     }
+    return {};
+}
+
+/// @brief アトラスへ並べるフレームの共通の寸法と並び。
+struct AtlasFrameLayout {
+    const DirectX::Image* firstImage = nullptr; ///< 読み込み済みの 1 枚目 (再読込を省く)。
+    std::size_t frameWidth = 0; ///< フレームの幅 [px]。
+    std::size_t frameHeight = 0; ///< フレームの高さ [px]。
+    int columns = 1; ///< アトラスの列数。
+    int frameCount = 0; ///< 並べるフレーム数。
+};
+
+/// @brief 全フレームを読み込み、左上から行優先でアトラスへ書き写す。
+/// @param[in] framePaths フレーム画像のパス。
+/// @param[in] layout フレームの寸法と並び。
+/// @param[in,out] atlasImage 書き込み先のアトラス画像 (0 で初期化済み)。
+/// @param[out] outError 失敗理由。
+/// @return すべて並べられたら true。
+bool CopyFramesIntoAtlas(const std::vector<std::string>& framePaths, const AtlasFrameLayout& layout,
+                         const DirectX::Image& atlasImage, std::string& outError)
+{
+    for (int frameIndex = 0; frameIndex < layout.frameCount; ++frameIndex) {
+        DirectX::ScratchImage current;
+        const DirectX::Image* source = layout.firstImage;
+        if (frameIndex > 0) {
+            if (!LoadFrame(framePaths[static_cast<std::size_t>(frameIndex)], current, outError)) {
+                return false;
+            }
+            source = current.GetImage(0, 0, 0);
+        }
+        if (source == nullptr || source->width != layout.frameWidth
+            || source->height != layout.frameHeight) {
+            outError = "Frame dimensions differ from the first frame: "
+                + framePaths[static_cast<std::size_t>(frameIndex)];
+            return false;
+        }
+
+        const std::size_t originX =
+            static_cast<std::size_t>(frameIndex % layout.columns) * source->width;
+        const std::size_t originY =
+            static_cast<std::size_t>(frameIndex / layout.columns) * source->height;
+        const std::size_t copyBytes = source->width * 4;
+        for (std::size_t y = 0; y < source->height; ++y) {
+            std::memcpy(atlasImage.pixels + (originY + y) * atlasImage.rowPitch + originX * 4,
+                        source->pixels + y * source->rowPitch, copyBytes);
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+FlipbookAtlasBakeResult BakeFlipbookAtlas(const FlipbookAtlasBakeSettings& settings)
+{
+    if (const std::string settingsError = CheckAtlasBakeSettings(settings); !settingsError.empty()) {
+        return Fail(settingsError);
+    }
+    const std::filesystem::path outputPath(settings.outputPath);
 
     const int frameCount = static_cast<int>((std::min)(
         settings.framePaths.size(), static_cast<std::size_t>((std::numeric_limits<int>::max)())));
@@ -130,31 +193,9 @@ FlipbookAtlasBakeResult BakeFlipbookAtlas(const FlipbookAtlasBakeSettings& setti
 
     const DirectX::Image* atlasImage = atlas.GetImage(0, 0, 0);
     std::memset(atlasImage->pixels, 0, atlasImage->slicePitch);
-    for (int frameIndex = 0; frameIndex < frameCount; ++frameIndex) {
-        DirectX::ScratchImage current;
-        const DirectX::Image* source = firstImage;
-        if (frameIndex > 0) {
-            if (!LoadFrame(settings.framePaths[static_cast<std::size_t>(frameIndex)],
-                           current, loadError)) {
-                return Fail(loadError);
-            }
-            source = current.GetImage(0, 0, 0);
-        }
-        if (source == nullptr || source->width != frameWidth
-            || source->height != frameHeight) {
-            return Fail("Frame dimensions differ from the first frame: "
-                        + settings.framePaths[static_cast<std::size_t>(frameIndex)]);
-        }
-
-        const std::size_t originX =
-            static_cast<std::size_t>(frameIndex % columns) * source->width;
-        const std::size_t originY =
-            static_cast<std::size_t>(frameIndex / columns) * source->height;
-        const std::size_t copyBytes = source->width * 4;
-        for (std::size_t y = 0; y < source->height; ++y) {
-            std::memcpy(atlasImage->pixels + (originY + y) * atlasImage->rowPitch + originX * 4,
-                        source->pixels + y * source->rowPitch, copyBytes);
-        }
+    const AtlasFrameLayout frameLayout{ firstImage, frameWidth, frameHeight, columns, frameCount };
+    if (!CopyFramesIntoAtlas(settings.framePaths, frameLayout, *atlasImage, loadError)) {
+        return Fail(loadError);
     }
 
     std::string saveError;

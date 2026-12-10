@@ -71,10 +71,13 @@ EncodedMotionVector EncodeMotionVector(math::Vector2 displacementUv, float stren
 }
 
 void DilateMotion(std::span<math::Vector2> motion, std::span<const float> coverage,
-                  std::uint32_t atlasWidth, std::uint32_t atlasHeight,
-                  const FlipbookGrid& grid, std::uint32_t tileWidth, std::uint32_t tileHeight,
-                  int iterations, float threshold)
+                  const MotionAtlasLayout& atlas, int iterations, float threshold)
 {
+    const std::uint32_t atlasWidth = atlas.atlasWidth;
+    const std::uint32_t atlasHeight = atlas.atlasHeight;
+    const FlipbookGrid& grid = atlas.grid;
+    const std::uint32_t tileWidth = atlas.tileWidth;
+    const std::uint32_t tileHeight = atlas.tileHeight;
     const std::size_t pixelCount = static_cast<std::size_t>(atlasWidth) * atlasHeight;
     if (iterations <= 0 || motion.size() < pixelCount || coverage.size() < pixelCount
         || tileWidth == 0 || tileHeight == 0) {

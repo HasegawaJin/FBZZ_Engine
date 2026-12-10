@@ -44,6 +44,13 @@ struct FluidBakeTiming {
     std::atomic<int> slowestRenderFrame{ -1 }; ///< 描画の最長時間を記録したコマ番号。-1 は未計測。
 };
 
+/// @brief 焼きの進捗・中止・工程別実測値の受け渡し。いずれも null なら使わない。
+struct FluidBakeControl {
+    std::atomic<float>* progress = nullptr; ///< 非 null なら [0,1] の進み具合を書く (別スレッドから読んでよい)。
+    const std::atomic<bool>* cancel = nullptr; ///< 非 null で true になったら諦める。
+    FluidBakeTiming* timing = nullptr; ///< 非 null なら工程別の実測値を書く。
+};
+
 /// @brief rgba が事前乗算かどうか (プレビューの合成とテクスチャ .meta が使う)。
 [[nodiscard]] FBZZ_ENGINE_API bool FluidShadingIsPremultiplied(fluid::FluidShading shading);
 
@@ -60,12 +67,10 @@ FBZZ_ENGINE_API void RenderFluidLiquidFrame(const fluid::FluidLiquidSolver& solv
 /// @param[in] frames 欲しいコマの番号。[0, columns×rows + ループの重ね分) へ丸める。**同じ番号を 2 度入れないこと**
 /// @param[in] size   1 コマの 1 辺 [px]。0 以下なら output.frameSize
 /// @param[out] out    frames と同じ並びで返る
-/// @param[in] cancel 非 null で true になったら諦めて false を返す
+/// @param[in] control 進捗・中止・実測値の受け渡し。control.cancel が非 null で true になったら諦めて false を返す
 [[nodiscard]] FBZZ_ENGINE_API bool RenderFluidBakeFrames(const fluid::FluidRecipe& recipe, std::span<const int> frames, int size,
                                          std::vector<FluidFrameImage>& out,
-                                         std::atomic<float>* progress = nullptr,
-                                         const std::atomic<bool>* cancel = nullptr,
-                                         FluidBakeTiming* timing = nullptr);
+                                         const FluidBakeControl& control = {});
 
 /// @brief 1 コマだけ欲しいときの入口 (RenderFluidBakeFrames の薄い包み)。
 [[nodiscard]] FBZZ_ENGINE_API bool RenderFluidBakeFrame(const fluid::FluidRecipe& recipe, int frame, int size, FluidFrameImage& out,

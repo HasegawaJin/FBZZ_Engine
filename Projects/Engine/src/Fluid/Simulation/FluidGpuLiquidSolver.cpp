@@ -215,23 +215,39 @@ int GpuLiquidParticleCapacity(const fluid::FluidRecipe& recipe, int limit)
     return static_cast<int>(capacity);
 }
 
-std::vector<GpuLiquidSpawn> BuildGpuLiquidEmission(const fluid::FluidRecipe& recipe, int limit)
-{
-    std::vector<GpuLiquidSpawn> spawns;
-    const int capacity = GpuLiquidParticleCapacity(recipe, limit);
-    if (capacity <= 0) {
-        return spawns;
-    }
+namespace {
 
-    const float radius = GpuLiquidParticleRadius(recipe.liquid);
-    std::vector<fluid::FluidSource> sources = PackedSources(recipe);
-    // 粒子半径まで広げる (FluidLiquidSolver::Reset と同じ)。0 の軸が残ると形の体積が 0 になり、
-    // 発生源の寸法を測る処理と粒子の配置処理で同じ形を使う。
+/// @brief 粒子 1 個を湧かせる出来事 (時刻と発生源の対)。
+struct GpuLiquidEmitEvent {
+    float time; ///< 発生させる時刻 [s]。
+    std::uint32_t source; ///< 発生源の添字。
+};
+
+/// @brief 粒子の初期配置に使う乱数列 (LCG)。引く順序が結果を決めるので、消費順を変えないこと。
+struct GpuLiquidRng {
+    std::uint32_t state; ///< LCG の現在値。
+
+    float Next()
+    {
+        state = state * 1664525u + 1013904223u;
+        return static_cast<float>(state >> 8) * (1.0f / 16777216.0f);
+    }
+};
+
+/// @brief 発生源の寸法を粒子半径まで広げる (FluidLiquidSolver::Reset と同じ)。
+/// @note 0 の軸が残ると形の体積が 0 になり、発生源の寸法を測る処理と粒子の配置処理で同じ形を使う。
+void ExpandSourcesToRadius(std::vector<fluid::FluidSource>& sources, float radius)
+{
     for (fluid::FluidSource& source : sources) {
         source.size.x = (std::max)(source.size.x, radius);
         source.size.y = (std::max)(source.size.y, radius);
         source.size.z = (std::max)(source.size.z, radius);
     }
+}
+
+/// @brief Texture 発生源のマスクを読み込む。読めなかった発生源のマスクは空にする。
+std::vector<fluid::FluidSourceMask> LoadSourceMasks(const std::vector<fluid::FluidSource>& sources)
+{
     std::vector<fluid::FluidSourceMask> masks(sources.size());
     for (std::size_t i = 0; i < sources.size(); ++i) {
         if (sources[i].shape != fluid::FluidSourceShape::Texture || sources[i].texture.empty()) {
@@ -241,12 +257,13 @@ std::vector<GpuLiquidSpawn> BuildGpuLiquidEmission(const fluid::FluidRecipe& rec
             masks[i].values.clear();
         }
     }
+    return masks;
+}
 
-    struct Event {
-        float time; ///< 発生させる時刻 [s]。
-        std::uint32_t source; ///< 発生源の添字。
-    };
-    std::vector<Event> events;
+/// @brief 全発生源の出来事を時刻順に並べ、枠 (capacity) までに切り詰める。
+std::vector<GpuLiquidEmitEvent> BuildEmitEvents(const std::vector<fluid::FluidSource>& sources, int capacity)
+{
+    std::vector<GpuLiquidEmitEvent> events;
     for (std::size_t e = 0; e < sources.size(); ++e) {
         const fluid::FluidSource& source = sources[e];
         const int count = (std::max)(source.count, 0);
@@ -258,59 +275,86 @@ std::vector<GpuLiquidSpawn> BuildGpuLiquidEmission(const fluid::FluidRecipe& rec
         }
     }
     // CPU は枠が尽きたら後から湧く粒を出さない。先に湧く粒から枠を渡す (同時刻は発生源の順を保つ)。
-    std::stable_sort(events.begin(), events.end(), [](const Event& a, const Event& b) { return a.time < b.time; });
+    std::stable_sort(events.begin(), events.end(),
+                     [](const GpuLiquidEmitEvent& a, const GpuLiquidEmitEvent& b) { return a.time < b.time; });
     events.resize(static_cast<std::size_t>(capacity));
+    return events;
+}
 
-    std::uint32_t rng = math::PcgHash(recipe.seed * 747796405u + 2891336453u) | 1u;
-    const auto next = [&rng]() {
-        rng = rng * 1664525u + 1013904223u;
-        return static_cast<float>(rng >> 8) * (1.0f / 16777216.0f);
-    };
+/// @brief 発生源の形の中から粒子の位置を 1 つ引く。Texture はマスクで棄却しながら最大 kTextureEmitAttempts 回試す。
+math::Vector3 SampleSpawnPoint(const fluid::FluidSource& source, const fluid::FluidOperatorPose& pose,
+                               const fluid::FluidSourceMask& mask, GpuLiquidRng& rng)
+{
+    math::Vector3 point = pose.center;
+    bool placed = false;
+    if (source.shape == fluid::FluidSourceShape::Texture) {
+        for (int attempt = 0; attempt < kTextureEmitAttempts && !placed; ++attempt) {
+            const float u0 = rng.Next();
+            const float u1 = rng.Next();
+            const float u2 = rng.Next();
+            const float accept = rng.Next();
+            placed = fluid::SampleFluidTextureSourcePoint(source, pose.center, mask, u0, u1, u2, accept,
+                                                   /*volumetric=*/true, point);
+        }
+    }
+    if (!placed) {
+        const float u0 = rng.Next();
+        const float u1 = rng.Next();
+        const float u2 = rng.Next();
+        point = fluid::SampleFluidSourcePoint(source, pose.center, u0, u1, u2, /*volumetric=*/true);
+    }
+    return point;
+}
 
+/// @brief 出来事 1 件ぶんの粒子の湧かせ方 (位置・時刻・初速・色の鍵) を作る。
+GpuLiquidSpawn MakeGpuLiquidSpawn(const fluid::FluidRecipe& recipe, const fluid::FluidSource& source,
+                                  const fluid::FluidSourceMask& mask, float time, GpuLiquidRng& rng)
+{
+    const fluid::FluidOperatorPose pose = fluid::PoseFluidSource(source, time);
+    const math::Vector3 launch = source.velocity + pose.motionVelocity;
+    const float speed = launch.Length();
+    // CPU ソルバーと同じ計算へ、この時刻の発生源の移動速度を含めて渡す。
+    const float scale = fluid::FluidLiquidEmitScale(source, recipe.liquid, /*volumetric=*/true, launch);
+    const float jitterScale = math::Clamp01(source.spread) * speed;
+
+    const math::Vector3 point = SampleSpawnPoint(source, pose, mask, rng);
+    // ばらつきの向きは球面上で一様にする (CPU と同じ引き方)。
+    const float cz = rng.Next() * 2.0f - 1.0f;
+    const float angle = rng.Next() * 2.0f * kPi;
+    const float ring = std::sqrt((std::max)(0.0f, 1.0f - cz * cz));
+    const float jitter = rng.Next() * jitterScale;
+
+    GpuLiquidSpawn spawn{};
+    spawn.positionTime[0] = pose.center.x + (point.x - pose.center.x) * scale;
+    spawn.positionTime[1] = pose.center.y + (point.y - pose.center.y) * scale;
+    spawn.positionTime[2] = pose.center.z + (point.z - pose.center.z) * scale;
+    spawn.positionTime[3] = time;
+    spawn.velocityKey[0] = launch.x + ring * std::cos(angle) * jitter;
+    spawn.velocityKey[1] = launch.y + ring * std::sin(angle) * jitter;
+    spawn.velocityKey[2] = launch.z + cz * jitter;
+    spawn.velocityKey[3] = source.colorKey;
+    return spawn;
+}
+
+}
+
+std::vector<GpuLiquidSpawn> BuildGpuLiquidEmission(const fluid::FluidRecipe& recipe, int limit)
+{
+    std::vector<GpuLiquidSpawn> spawns;
+    const int capacity = GpuLiquidParticleCapacity(recipe, limit);
+    if (capacity <= 0) {
+        return spawns;
+    }
+
+    std::vector<fluid::FluidSource> sources = PackedSources(recipe);
+    ExpandSourcesToRadius(sources, GpuLiquidParticleRadius(recipe.liquid));
+    const std::vector<fluid::FluidSourceMask> masks = LoadSourceMasks(sources);
+    const std::vector<GpuLiquidEmitEvent> events = BuildEmitEvents(sources, capacity);
+
+    GpuLiquidRng rng{ math::PcgHash(recipe.seed * 747796405u + 2891336453u) | 1u };
     spawns.reserve(events.size());
-    for (const Event& event : events) {
-        const fluid::FluidSource& source = sources[event.source];
-        const fluid::FluidOperatorPose pose = fluid::PoseFluidSource(source, event.time);
-        const math::Vector3 launch = source.velocity + pose.motionVelocity;
-        const float speed = launch.Length();
-        // CPU ソルバーと同じ計算へ、この時刻の発生源の移動速度を含めて渡す。
-        const float scale = fluid::FluidLiquidEmitScale(source, recipe.liquid, /*volumetric=*/true, launch);
-        const float jitterScale = math::Clamp01(source.spread) * speed;
-
-        math::Vector3 point = pose.center;
-        bool placed = false;
-        if (source.shape == fluid::FluidSourceShape::Texture) {
-            for (int attempt = 0; attempt < kTextureEmitAttempts && !placed; ++attempt) {
-                const float u0 = next();
-                const float u1 = next();
-                const float u2 = next();
-                const float accept = next();
-                placed = fluid::SampleFluidTextureSourcePoint(source, pose.center, masks[event.source], u0, u1, u2, accept,
-                                                       /*volumetric=*/true, point);
-            }
-        }
-        if (!placed) {
-            const float u0 = next();
-            const float u1 = next();
-            const float u2 = next();
-            point = fluid::SampleFluidSourcePoint(source, pose.center, u0, u1, u2, /*volumetric=*/true);
-        }
-        // ばらつきの向きは球面上で一様にする (CPU と同じ引き方)。
-        const float cz = next() * 2.0f - 1.0f;
-        const float angle = next() * 2.0f * kPi;
-        const float ring = std::sqrt((std::max)(0.0f, 1.0f - cz * cz));
-        const float jitter = next() * jitterScale;
-
-        GpuLiquidSpawn spawn{};
-        spawn.positionTime[0] = pose.center.x + (point.x - pose.center.x) * scale;
-        spawn.positionTime[1] = pose.center.y + (point.y - pose.center.y) * scale;
-        spawn.positionTime[2] = pose.center.z + (point.z - pose.center.z) * scale;
-        spawn.positionTime[3] = event.time;
-        spawn.velocityKey[0] = launch.x + ring * std::cos(angle) * jitter;
-        spawn.velocityKey[1] = launch.y + ring * std::sin(angle) * jitter;
-        spawn.velocityKey[2] = launch.z + cz * jitter;
-        spawn.velocityKey[3] = source.colorKey;
-        spawns.push_back(spawn);
+    for (const GpuLiquidEmitEvent& event : events) {
+        spawns.push_back(MakeGpuLiquidSpawn(recipe, sources[event.source], masks[event.source], event.time, rng));
     }
     return spawns;
 }
@@ -463,6 +507,10 @@ struct FluidGpuLiquidSolver::Impl {
     bool ready = false; ///< 初期化済みで進められるか。
     renderer::ResourceEpoch epoch; ///< 資源を作成した時点の ResourceManager の世代。
     std::uint64_t resourceOwner = 0; ///< 資源の所有者を識別する ResourceManager の ID。
+
+    bool LoadKernels(renderer::ResourceManager& resources, std::string& outError);
+    bool CreateParticleBuffers(renderer::ResourceManager& resources, const fluid::FluidRecipe& recipe, std::string& outError);
+    bool CreateConstantBuffers(renderer::ResourceManager& resources, std::string& outError);
 
     [[nodiscard]] bool Owned(const renderer::ResourceManager& resources) const
     {
@@ -684,6 +732,116 @@ struct FluidGpuLiquidSolver::Impl {
     }
 };
 
+/// @brief 11 本の計算シェーダーのうち未読込のものを読み込む。1 本でも読めなければ outError に理由を書いて false。
+bool FluidGpuLiquidSolver::Impl::LoadKernels(renderer::ResourceManager& resources, std::string& outError)
+{
+    static_assert(sizeof(kKernelPaths) / sizeof(kKernelPaths[0]) == KernelCount,
+                  "kKernelPaths must correspond 1:1 with the Kernel order.");
+    for (std::size_t i = 0; i < KernelCount; ++i) {
+        if (!kernels[i].IsValid()) {
+            kernels[i] = resources.Shaders().Load(AssetManager::ResolveAssetPath(kKernelPaths[i]));
+        }
+        if (!kernels[i].IsValid()) {
+            outError = std::string("Cannot load the liquid compute shader: ") + kKernelPaths[i];
+            return false;
+        }
+    }
+    return true;
+}
+
+/// @brief 湧かせ方から粒子数を決め、粒子・予測位置・ラグランジュ乗数・並べ替えの GPU バッファを作る。
+bool FluidGpuLiquidSolver::Impl::CreateParticleBuffers(renderer::ResourceManager& resources, const fluid::FluidRecipe& recipe,
+                                                       std::string& outError)
+{
+    // 粒子の枠と湧かせ方はレシピで決まるので、同じ大きさでも作り直す。
+    ReleaseBuffers(resources);
+    std::vector<GpuLiquidSpawn> spawns = BuildGpuLiquidEmission(recipe, kMaxParticles);
+    if (spawns.empty()) {
+        GpuLiquidSpawn never{};
+        never.positionTime[3] = kNeverSpawn;
+        spawns.push_back(never);
+    }
+    particleCount = static_cast<int>(spawns.size());
+    sortCount = GpuLiquidSortCount(particleCount);
+    const auto count = static_cast<std::uint32_t>(particleCount);
+    constexpr auto kFloat4 = static_cast<std::uint32_t>(sizeof(float) * 4u);
+    spawn = resources.Buffers().CreateRWStructured(spawns.data(), count * 2u, kFloat4);
+    for (auto& buffer : state) {
+        buffer = resources.Buffers().CreateRWStructured(nullptr, count * 2u, kFloat4);
+    }
+    for (auto& buffer : predicted) {
+        buffer = resources.Buffers().CreateRWStructured(nullptr, count, kFloat4);
+    }
+    lambda = resources.Buffers().CreateRWStructured(nullptr, count, static_cast<std::uint32_t>(sizeof(float)));
+    sortBuffer = resources.Buffers().CreateRWStructured(nullptr, sortCount,
+                                                      static_cast<std::uint32_t>(sizeof(std::uint32_t) * 2u));
+    rangeBuffer = resources.Buffers().CreateRWStructured(nullptr, count * 9u,
+                                                       static_cast<std::uint32_t>(sizeof(std::uint32_t) * 2u));
+    bool ok = spawn.IsValid() && lambda.IsValid() && sortBuffer.IsValid() && rangeBuffer.IsValid();
+    for (const auto& buffer : state) {
+        ok &= buffer.IsValid();
+    }
+    for (const auto& buffer : predicted) {
+        ok &= buffer.IsValid();
+    }
+    if (!ok) {
+        ReleaseBuffers(resources);
+        outError = "Cannot create the liquid particle buffer (this backend is unsupported or VRAM is insufficient).";
+        return false;
+    }
+    return true;
+}
+
+/// @brief 刻み・出力・鍵作り・並べ替えの段ごとの定数バッファを足りない分だけ作り、全部が有効か確かめる。
+bool FluidGpuLiquidSolver::Impl::CreateConstantBuffers(renderer::ResourceManager& resources, std::string& outError)
+{
+    const std::size_t constantCount = static_cast<std::size_t>(kMaxFramesPerTick) * kMaxSubsteps;
+    stepConstants.resize(constantCount);
+    for (auto& constants : stepConstants)
+        if (!constants.IsValid()) {
+            constants = resources.Buffers().CreateConstant(sizeof(LiquidStepConstants));
+        }
+    if (!outputConstants.IsValid()) {
+        outputConstants = resources.Buffers().CreateConstant(sizeof(LiquidStepConstants));
+    }
+    const auto makePass = [&](const LiquidPassConstants& value) {
+        const ConstantHandle handle = resources.Buffers().CreateConstant(sizeof(LiquidPassConstants));
+        if (handle.IsValid()) {
+            resources.Update(handle, &value, sizeof(value));
+        }
+        return handle;
+    };
+    if (!keysFromPredicted.IsValid()) {
+        keysFromPredicted = makePass({ 1u, 0u, 0u, 0u });
+    }
+    if (!keysFromState.IsValid()) {
+        keysFromState = makePass({ 2u, 0u, 0u, 0u });
+    }
+    if (sortStagesFor != sortCount) {
+        ReleaseSortStageConstants(resources);
+        sortStages = BuildGpuLiquidSortStages(sortCount);
+        for (const GpuLiquidSortStage& stage : sortStages) {
+            sortStageConstants.push_back(makePass({ stage.k, stage.j, 0u, 0u }));
+        }
+        sortStagesFor = sortCount;
+    }
+
+    for (std::size_t index = 0; index < sortStages.size(); ++index) {
+        const auto& stage = sortStages[index];
+        if (!sortStageConstants[index].IsValid()) {
+            sortStageConstants[index] = makePass({ stage.k, stage.j, 0u, 0u });
+        }
+    }
+    const auto validConstants = [](const auto& handles) {
+        return std::all_of(handles.begin(), handles.end(), [](const auto& handle) { return handle.IsValid(); });
+    };
+    if (!validConstants(stepConstants) || !validConstants(sortStageConstants)
+        || !outputConstants.IsValid() || !keysFromPredicted.IsValid() || !keysFromState.IsValid()) {
+        outError = "Cannot create the liquid solver constant buffer.";
+        return false;
+    }
+    return true;
+}
 FluidGpuLiquidSolver::FluidGpuLiquidSolver()
     : m_impl(std::make_unique<Impl>())
 {
@@ -705,101 +863,13 @@ bool FluidGpuLiquidSolver::Initialize(renderer::ResourceManager& resources, cons
         s.epoch = resources.Lifetime().CurrentEpoch();
         s.resourceOwner = resources.GetInstanceId();
     }
-
-    static_assert(sizeof(kKernelPaths) / sizeof(kKernelPaths[0]) == Impl::KernelCount,
-                  "kKernelPaths must correspond 1:1 with the Kernel order.");
-    for (std::size_t i = 0; i < Impl::KernelCount; ++i) {
-        if (!s.kernels[i].IsValid()) {
-            s.kernels[i] = resources.Shaders().Load(AssetManager::ResolveAssetPath(kKernelPaths[i]));
-        }
-        if (!s.kernels[i].IsValid()) {
-            outError = std::string("Cannot load the liquid compute shader: ") + kKernelPaths[i];
-            s.ready = false;
-            return false;
-        }
-    }
-
-    // 粒子の枠と湧かせ方はレシピで決まるので、同じ大きさでも作り直す。
-    s.ReleaseBuffers(resources);
-    std::vector<GpuLiquidSpawn> spawns = BuildGpuLiquidEmission(recipe, kMaxParticles);
-    if (spawns.empty()) {
-        GpuLiquidSpawn never{};
-        never.positionTime[3] = kNeverSpawn;
-        spawns.push_back(never);
-    }
-    s.particleCount = static_cast<int>(spawns.size());
-    s.sortCount = GpuLiquidSortCount(s.particleCount);
-    const auto count = static_cast<std::uint32_t>(s.particleCount);
-    constexpr auto kFloat4 = static_cast<std::uint32_t>(sizeof(float) * 4u);
-    s.spawn = resources.Buffers().CreateRWStructured(spawns.data(), count * 2u, kFloat4);
-    for (auto& buffer : s.state) {
-        buffer = resources.Buffers().CreateRWStructured(nullptr, count * 2u, kFloat4);
-    }
-    for (auto& buffer : s.predicted) {
-        buffer = resources.Buffers().CreateRWStructured(nullptr, count, kFloat4);
-    }
-    s.lambda = resources.Buffers().CreateRWStructured(nullptr, count, static_cast<std::uint32_t>(sizeof(float)));
-    s.sortBuffer = resources.Buffers().CreateRWStructured(nullptr, s.sortCount,
-                                                      static_cast<std::uint32_t>(sizeof(std::uint32_t) * 2u));
-    s.rangeBuffer = resources.Buffers().CreateRWStructured(nullptr, count * 9u,
-                                                       static_cast<std::uint32_t>(sizeof(std::uint32_t) * 2u));
-    bool ok = s.spawn.IsValid() && s.lambda.IsValid() && s.sortBuffer.IsValid() && s.rangeBuffer.IsValid();
-    for (const auto& buffer : s.state) {
-        ok &= buffer.IsValid();
-    }
-    for (const auto& buffer : s.predicted) {
-        ok &= buffer.IsValid();
-    }
-    if (!ok) {
-        s.ReleaseBuffers(resources);
-        outError = "Cannot create the liquid particle buffer (this backend is unsupported or VRAM is insufficient).";
-        s.ready = false;
+    if (!s.LoadKernels(resources, outError)) {
         return false;
     }
-
-    const std::size_t constantCount = static_cast<std::size_t>(kMaxFramesPerTick) * kMaxSubsteps;
-    s.stepConstants.resize(constantCount);
-    for (auto& constants : s.stepConstants)
-        if (!constants.IsValid()) {
-            constants = resources.Buffers().CreateConstant(sizeof(LiquidStepConstants));
-        }
-    if (!s.outputConstants.IsValid()) {
-        s.outputConstants = resources.Buffers().CreateConstant(sizeof(LiquidStepConstants));
+    if (!s.CreateParticleBuffers(resources, recipe, outError)) {
+        return false;
     }
-    const auto makePass = [&](const LiquidPassConstants& value) {
-        const Impl::ConstantHandle handle = resources.Buffers().CreateConstant(sizeof(LiquidPassConstants));
-        if (handle.IsValid()) {
-            resources.Update(handle, &value, sizeof(value));
-        }
-        return handle;
-    };
-    if (!s.keysFromPredicted.IsValid()) {
-        s.keysFromPredicted = makePass({ 1u, 0u, 0u, 0u });
-    }
-    if (!s.keysFromState.IsValid()) {
-        s.keysFromState = makePass({ 2u, 0u, 0u, 0u });
-    }
-    if (s.sortStagesFor != s.sortCount) {
-        s.ReleaseSortStageConstants(resources);
-        s.sortStages = BuildGpuLiquidSortStages(s.sortCount);
-        for (const GpuLiquidSortStage& stage : s.sortStages) {
-            s.sortStageConstants.push_back(makePass({ stage.k, stage.j, 0u, 0u }));
-        }
-        s.sortStagesFor = s.sortCount;
-    }
-
-    for (std::size_t index = 0; index < s.sortStages.size(); ++index) {
-        const auto& stage = s.sortStages[index];
-        if (!s.sortStageConstants[index].IsValid()) {
-            s.sortStageConstants[index] = makePass({ stage.k, stage.j, 0u, 0u });
-        }
-    }
-    const auto validConstants = [](const auto& handles) {
-        return std::all_of(handles.begin(), handles.end(), [](const auto& handle) { return handle.IsValid(); });
-    };
-    if (!validConstants(s.stepConstants) || !validConstants(s.sortStageConstants)
-        || !s.outputConstants.IsValid() || !s.keysFromPredicted.IsValid() || !s.keysFromState.IsValid()) {
-        outError = "Cannot create the liquid solver constant buffer.";
+    if (!s.CreateConstantBuffers(resources, outError)) {
         return false;
     }
 

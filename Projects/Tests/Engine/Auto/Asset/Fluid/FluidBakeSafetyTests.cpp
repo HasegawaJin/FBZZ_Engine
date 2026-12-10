@@ -104,21 +104,19 @@ TEST_F(FluidBakeSafetyTest, CancellableCompressionKeepsDdsBlocksIdentical)
     const auto whole = temp.File("whole.dds");
     const auto tiled = temp.File("tiled.dds");
     std::string error;
-    ASSERT_TRUE(asset::detail::SaveFlipbookDds(whole, width, height, pixels, 32, 32,
-        asset::FlipbookMipContent::PremultipliedSrgb, asset::detail::FlipbookDdsCompression::BC7, error)) << error;
+    ASSERT_TRUE(asset::detail::SaveFlipbookDds(whole, {width, height, 32, 32}, pixels,
+        {asset::FlipbookMipContent::PremultipliedSrgb, asset::detail::FlipbookDdsCompression::BC7}, error)) << error;
     std::atomic<bool> cancel{ false };
-    ASSERT_TRUE(asset::detail::SaveFlipbookDds(tiled, width, height, pixels, 32, 32,
-        asset::FlipbookMipContent::PremultipliedSrgb, asset::detail::FlipbookDdsCompression::BC7, error,
-        &cancel)) << error;
+    ASSERT_TRUE(asset::detail::SaveFlipbookDds(tiled, {width, height, 32, 32}, pixels,
+        {asset::FlipbookMipContent::PremultipliedSrgb, asset::detail::FlipbookDdsCompression::BC7, &cancel}, error)) << error;
     const auto wholeBytes = ReadBytes(whole);
     ASSERT_FALSE(wholeBytes.empty());
     EXPECT_EQ(ReadBytes(tiled), wholeBytes);
 
     cancel.store(true, std::memory_order_relaxed);
     const auto stopped = temp.File("stopped.dds");
-    EXPECT_FALSE(asset::detail::SaveFlipbookDds(stopped, width, height, pixels, 32, 32,
-        asset::FlipbookMipContent::PremultipliedSrgb, asset::detail::FlipbookDdsCompression::BC7, error,
-        &cancel));
+    EXPECT_FALSE(asset::detail::SaveFlipbookDds(stopped, {width, height, 32, 32}, pixels,
+        {asset::FlipbookMipContent::PremultipliedSrgb, asset::detail::FlipbookDdsCompression::BC7, &cancel}, error));
     EXPECT_FALSE(std::filesystem::exists(stopped));
 }
 

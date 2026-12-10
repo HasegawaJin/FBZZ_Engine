@@ -32,25 +32,38 @@ void ReflectEnum(scene::IReflector& reflector, const char* name, Enum& value, co
     }
 }
 
+/// @brief 実数の範囲の下限と上限。
+struct FloatBounds {
+    float minValue = 0.0f; ///< 下限。
+    float maxValue = 0.0f; ///< 上限。
+};
+
+/// @brief 整数の範囲の下限と上限。
+struct IntBounds {
+    int minValue = 0; ///< 下限。
+    int maxValue = 0; ///< 上限。
+};
+
 /// @note FieldIf の範囲つき版。FieldIf は Field へ流すので、JSON 側の範囲の丸めが効かなくなる。
-void FloatRangeIf(scene::IReflector& reflector, const char* name, float& value, float minValue, float maxValue,
+void FloatRangeIf(scene::IReflector& reflector, const char* name, float& value, const FloatBounds& bounds,
                   bool isVisible, const char* tooltip = nullptr)
 {
     reflector.BeginField(name, name);
     reflector.SetFieldVisible(isVisible);
-    reflector.FloatRange(name, value, minValue, maxValue);
+    reflector.FloatRange(name, value, bounds.minValue, bounds.maxValue);
     if (isVisible && tooltip != nullptr) {
         reflector.Tooltip(tooltip);
     }
     reflector.EndField();
 }
 
-void IntRangeIf(scene::IReflector& reflector, const char* name, int& value, int minValue, int maxValue, bool isVisible,
+/// @note FloatRangeIf の整数版。
+void IntRangeIf(scene::IReflector& reflector, const char* name, int& value, const IntBounds& bounds, bool isVisible,
                 const char* tooltip = nullptr)
 {
     reflector.BeginField(name, name);
     reflector.SetFieldVisible(isVisible);
-    reflector.IntRange(name, value, minValue, maxValue);
+    reflector.IntRange(name, value, bounds.minValue, bounds.maxValue);
     if (isVisible && tooltip != nullptr) {
         reflector.Tooltip(tooltip);
     }
@@ -182,10 +195,10 @@ void ReflectSource(FluidSource& source, bool isLiquid, scene::IReflector& reflec
     if (isTextured) reflector.Tooltip("Downscaled to 256x256 for use. The aspect ratio is carried by size.x / size.y. "
                             "For a Sprite, only that frame is cropped out.");
     reflector.EndField();
-    FloatRangeIf(reflector, "density", source.density, 0.0f, 100.0f, !isLiquid, "Amount added per second.");
-    FloatRangeIf(reflector, "temperature", source.temperature, 0.0f, 100.0f, !isLiquid);
-    FloatRangeIf(reflector, "fuel", source.fuel, 0.0f, 100.0f, !isLiquid);
-    FloatRangeIf(reflector, "noise", source.noise, 0.0f, 1.0f, !isLiquid, "Perturbs the injected amount with noise.");
+    FloatRangeIf(reflector, "density", source.density, {0.0f, 100.0f}, !isLiquid, "Amount added per second.");
+    FloatRangeIf(reflector, "temperature", source.temperature, {0.0f, 100.0f}, !isLiquid);
+    FloatRangeIf(reflector, "fuel", source.fuel, {0.0f, 100.0f}, !isLiquid);
+    FloatRangeIf(reflector, "noise", source.noise, {0.0f, 1.0f}, !isLiquid, "Perturbs the injected amount with noise.");
     reflector.Field("velocity", source.velocity);
     reflector.Tooltip(isLiquid ? "Launch velocity [domain units/s]." : "Flow velocity inside the source. 0 leaves the flow velocity untouched.");
     reflector.FloatRange("start_time", source.startTime, 0.0f, 60.0f);
@@ -195,8 +208,8 @@ void ReflectSource(FluidSource& source, bool isLiquid, scene::IReflector& reflec
     reflector.Tooltip(isLiquid ? "Which color of render.albedo_ramp to draw with (stored per particle). Has no effect if use_albedo_ramp is false."
                      : "Which color of render.albedo_ramp to draw with (carried along by the smoke; colors mix when the smoke mixes). "
                        "Has no effect if use_albedo_ramp is false.");
-    FloatRangeIf(reflector, "spread", source.spread, 0.0f, 1.0f, isLiquid, "Variation of the launch speed magnitude.");
-    IntRangeIf(reflector, "count", source.count, 1, 20000, isLiquid, "Total number of particles launched.");
+    FloatRangeIf(reflector, "spread", source.spread, {0.0f, 1.0f}, isLiquid, "Variation of the launch speed magnitude.");
+    IntRangeIf(reflector, "count", source.count, {1, 20000}, isLiquid, "Total number of particles launched.");
     ReflectMotion(source.motion, reflector);
     ReflectAmount(source.amount,
                   isLiquid ? "Multiplier applied to density / temperature / fuel. 1 if there are no keys. "
@@ -220,11 +233,11 @@ void ReflectForce(FluidForce& force, scene::IReflector& reflector)
     reflector.Tooltip("Acceleration [domain units/s^2]. Negative reverses the direction. For drag, the damping coefficient [1/s] (0 or more).");
     reflector.FloatRange("radius", force.radius, 0.0f, 4.0f);
     reflector.Tooltip("Influence radius. 0 applies uniformly to the whole domain.");
-    FloatRangeIf(reflector, "falloff_power", force.falloffPower, 0.1f, 8.0f, force.radius > 0.0f,
+    FloatRangeIf(reflector, "falloff_power", force.falloffPower, {0.1f, 8.0f}, force.radius > 0.0f,
                  "influence = (1 - distance/radius)^falloff_power");
     const bool isNoise = force.type == FluidForceType::Noise;
-    FloatRangeIf(reflector, "noise_frequency", force.noiseFrequency, 0.1f, 32.0f, isNoise, "Number of peaks per domain width.");
-    FloatRangeIf(reflector, "noise_speed", force.noiseSpeed, 0.0f, 10.0f, isNoise, "Speed at which the noise scrolls.");
+    FloatRangeIf(reflector, "noise_frequency", force.noiseFrequency, {0.1f, 32.0f}, isNoise, "Number of peaks per domain width.");
+    FloatRangeIf(reflector, "noise_speed", force.noiseSpeed, {0.0f, 10.0f}, isNoise, "Speed at which the noise scrolls.");
     reflector.FloatRange("start_time", force.startTime, 0.0f, 60.0f);
     reflector.FloatRange("duration", force.duration, 0.0f, 60.0f);
     reflector.Tooltip("0 stays in effect forever.");
@@ -250,7 +263,7 @@ void ReflectCollider(FluidCollider& collider, bool isLiquid, scene::IReflector& 
                       : "sphere: size.x = radius / box: half extent per axis");
     reflector.FieldIf("direction", collider.direction, isPlane || isSegmentShape,
               isSegmentShape ? "Axis direction. Length is ignored (0 means up)." : "Plane normal. The fluid is on this side (length is ignored).");
-    FloatRangeIf(reflector, "friction", collider.friction, 0.0f, 2.0f, isLiquid, "How strongly velocity along the surface is reduced.");
+    FloatRangeIf(reflector, "friction", collider.friction, {0.0f, 2.0f}, isLiquid, "How strongly velocity along the surface is reduced.");
     reflector.FloatRange("start_time", collider.startTime, 0.0f, 60.0f);
     reflector.FloatRange("duration", collider.duration, 0.0f, 60.0f);
     reflector.Tooltip("0 stays forever.");
@@ -305,11 +318,11 @@ void ReflectRender(FluidRenderSettings& renderSettings, bool isLiquid, scene::IR
     reflector.FloatRange("liquid_radius_scale", renderSettings.liquidRadiusScale, 0.5f, 6.0f);
     reflector.FloatRange("liquid_threshold", renderSettings.liquidThreshold, 0.05f, 2.0f);
     reflector.FloatRange("specular", renderSettings.specular, 0.0f, 2.0f);
-    FloatRangeIf(reflector, "liquid_softness", renderSettings.liquidSoftness, 0.005f, 0.5f, isLiquid, "3D liquid surface: edge softness (density width).");
-    FloatRangeIf(reflector, "liquid_extinction", renderSettings.liquidExtinction, 0.0f, 200.0f, isLiquid,
+    FloatRangeIf(reflector, "liquid_softness", renderSettings.liquidSoftness, {0.005f, 0.5f}, isLiquid, "3D liquid surface: edge softness (density width).");
+    FloatRangeIf(reflector, "liquid_extinction", renderSettings.liquidExtinction, {0.0f, 200.0f}, isLiquid,
                  "3D liquid surface: thickness. Larger is more opaque (blood), smaller is more transparent (water).");
-    FloatRangeIf(reflector, "liquid_gloss", renderSettings.liquidGloss, 1.0f, 512.0f, isLiquid, "3D liquid surface: sharpness of specular reflection.");
-    FloatRangeIf(reflector, "liquid_fresnel", renderSettings.liquidFresnel, 0.0f, 0.2f, isLiquid, "3D liquid surface: reflectance viewed head-on (water 0.02).");
+    FloatRangeIf(reflector, "liquid_gloss", renderSettings.liquidGloss, {1.0f, 512.0f}, isLiquid, "3D liquid surface: sharpness of specular reflection.");
+    FloatRangeIf(reflector, "liquid_fresnel", renderSettings.liquidFresnel, {0.0f, 0.2f}, isLiquid, "3D liquid surface: reflectance viewed head-on (water 0.02).");
 }
 
 void ReflectOutput(FluidOutputSettings& output, scene::IReflector& reflector)

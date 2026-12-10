@@ -138,6 +138,31 @@ struct ComScope {
     }
 };
 
+/// @brief 1 枚のアトラスを PNG と DDS (と各 .meta) で書くときの設定。
+struct AtlasFileSpec {
+    const char* stem; ///< 出力のベース名へ付ける接尾辞 (拡張子の前)。
+    TextureType type; ///< .meta に書くテクスチャ種別。
+    TextureCompression pngCompression; ///< PNG の .meta に書く圧縮。
+    TextureCompression ddsCompression; ///< DDS の .meta に書く圧縮。
+    AlphaMode alpha; ///< .meta に書くアルファの扱い。
+    FlipbookMipContent mips; ///< DDS のミップを作るときの画素の意味。
+    detail::FlipbookDdsCompression codec; ///< DDS の圧縮方式。
+};
+
+/// @brief base + stem の PNG・.meta・DDS・.meta を順に書く。1 つでも失敗したら止めて false (理由は error)。
+bool WriteAtlasFiles(const std::filesystem::path& base, const AtlasFileSpec& spec,
+                     const std::vector<std::uint8_t>& pixels, const detail::FlipbookAtlasSize& size,
+                     const std::atomic<bool>* cancel, std::string& error)
+{
+    const auto path = [&](const char* extension) {
+        return std::filesystem::path(base.string() + spec.stem + extension);
+    };
+    return detail::SavePngRgba8(path(".png"), size.width, size.height, pixels, error)
+        && detail::SaveTextureMeta(path(".png"), spec.type, spec.pngCompression, spec.alpha, false, error)
+        && detail::SaveFlipbookDds(path(".dds"), size, pixels, { spec.mips, spec.codec, cancel }, error)
+        && detail::SaveFlipbookMeta(path(".dds"), spec.type, spec.ddsCompression, spec.alpha, error);
+}
+
 void Store(float (&out)[3], const math::Vector3& v)
 {
     out[0] = v.x;
@@ -169,17 +194,25 @@ void StoreRamp(float (&out)[kVolumeRampStops][4], const VolumeColorRamp& ramp)
     }
 }
 
-RaymarchConstants BuildRaymarchConstants(const VolumeFlipbookBakeSettings& settings, std::uint32_t tileSize,
-                                          std::uint32_t volumeResolution, std::uint32_t displayMode,
-                                          std::uint32_t background, float time, std::uint32_t frameIndex,
-                                          const VolumeFlipbookCamera* cameraOverride,
+/// @brief 1 回のレイマーチごとに変わる値 (タイル・解像度・表示・時刻・コマ番号・表示専用カメラ)。
+struct RaymarchFrame {
+    std::uint32_t tileSize; ///< 1 タイルの 1 辺 [px]。
+    std::uint32_t volumeResolution; ///< ボリュームの 1 辺のボクセル数。
+    std::uint32_t displayMode; ///< 0 ならベイク用の生値、1 ならプレビュー (色)、2 ならプレビュー (α)。
+    std::uint32_t background; ///< プレビューの背景。0 が暗、1 が明、2 がチェッカー。
+    float time; ///< このコマの時刻 [s]。
+    std::uint32_t frameIndex; ///< 標本位置のずれをコマごとに変えるためのコマ番号。
+    const VolumeFlipbookCamera* cameraOverride; ///< 非 null ならベイク設定の撮影基底の代わりに使う表示専用カメラ。
+};
+
+RaymarchConstants BuildRaymarchConstants(const VolumeFlipbookBakeSettings& settings, const RaymarchFrame& frame,
                                           const FluidFireColorLut& fireColorLut)
 {
     VolumeFlipbookCamera camera = ComputeVolumeFlipbookCamera(settings);
-    if (cameraOverride != nullptr) {
-        camera.right = cameraOverride->right;
-        camera.up = cameraOverride->up;
-        camera.forward = cameraOverride->forward;
+    if (frame.cameraOverride != nullptr) {
+        camera.right = frame.cameraOverride->right;
+        camera.up = frame.cameraOverride->up;
+        camera.forward = frame.cameraOverride->forward;
     }
     RaymarchConstants constants{};
     Store(constants.camRight, camera.right);
@@ -197,19 +230,19 @@ RaymarchConstants BuildRaymarchConstants(const VolumeFlipbookBakeSettings& setti
     constants.liquidSpecular = (std::max)(settings.liquid.specular, 0.0f);
     constants.liquidGloss = std::clamp(settings.liquid.gloss, 1.0f, 2048.0f);
     constants.liquidFresnelF0 = std::clamp(settings.liquid.fresnelF0, 0.0f, 1.0f);
-    constants.voxelSize = 2.0f / static_cast<float>((std::max)(volumeResolution, 1u));
+    constants.voxelSize = 2.0f / static_cast<float>((std::max)(frame.volumeResolution, 1u));
     constants.halfExtent = (std::max)(settings.halfExtent, 0.05f);
-    constants.tileSize = tileSize;
+    constants.tileSize = frame.tileSize;
     constants.raySteps = static_cast<std::uint32_t>(std::clamp(settings.raySteps, 8, 512));
     constants.shadowSteps = static_cast<std::uint32_t>(std::clamp(settings.shadowSteps, 1, 64));
     constants.extinction = (std::max)(settings.extinction, 0.0f);
     constants.emissionIntensity = (std::max)(settings.emissionIntensity, 0.0f);
     constants.exposure = (std::max)(settings.exposure, 1.0e-3f);
-    constants.displayMode = displayMode;
+    constants.displayMode = frame.displayMode;
     constants.anisotropy = std::clamp(settings.anisotropy, -0.95f, 0.95f);
     // 1 秒でタイルの 1/4 動く速さを色の振り切りにする。見て分かる程度の目安でよい。
     constants.previewMotionScale = 2.0f;
-    constants.background = background;
+    constants.background = frame.background;
     constants.sixWay = settings.sixWayLightmaps && !settings.distortion ? 1u : 0u;
     constants.distortion = settings.distortion ? 1u : 0u;
     constants.distortionScale = (std::max)(settings.distortionScale, 0.0f);
@@ -217,12 +250,12 @@ RaymarchConstants BuildRaymarchConstants(const VolumeFlipbookBakeSettings& setti
     constants.fireEmissionExtinction = (std::max)(settings.fireEmissionExtinction, 0.0f);
     constants.octaves = static_cast<std::uint32_t>(std::clamp(settings.scatteringOctaves, 1, 8));
     constants.blackbody = settings.blackbodyEmission ? 1u : 0u;
-    constants.frameIndex = frameIndex;
+    constants.frameIndex = frame.frameIndex;
     constants.skyOcclusion = std::clamp(settings.skyOcclusion, 0.0f, 1.0f);
     constants.detailStrength = (std::max)(settings.detailStrength, 0.0f);
     constants.detailScale = (std::max)(settings.detailScale, 0.1f);
     constants.detailPeriod = (std::max)(settings.detailPeriod, 0.05f);
-    constants.time = time;
+    constants.time = frame.time;
     constants.kelvinMin = std::clamp(settings.blackbodyMinKelvin, 500.0f, 15000.0f);
     constants.kelvinMax = (std::max)(std::clamp(settings.blackbodyMaxKelvin, 500.0f, 15000.0f), constants.kelvinMin);
     constants.blackbodyLutMaxKelvin = fireColorLut.MaxKelvin();
@@ -497,6 +530,23 @@ bool VolumeFlipbookBaker::Begin(const VolumeFlipbookBakeSettings& settings,
     BindGpuOwner(resources);
     // 焼きとプレビューで CPU のソルバーが 2 本同時に回ると、焼きが取り分を奪われて倍近く遅くなる。
     m_fluidPreview.Cancel();
+    if (!ApplyBakeSettings(settings, outError)) {
+        return false;
+    }
+    FluidRecipe recipe;
+    if (m_settings.sourceKind == VolumeSourceKind::Fluid && !LoadBakeRecipe(m_settings, recipe, outError)) {
+        return false;
+    }
+    if (!SelectBakeSolver(resources, recipe, outError) || !OpenBakeSource(recipe, outError)
+        || !PrepareBakeAtlas(resources, outError)) {
+        return false;
+    }
+    ResetBakeState();
+    return true;
+}
+
+bool VolumeFlipbookBaker::ApplyBakeSettings(const VolumeFlipbookBakeSettings& settings, std::string& outError)
+{
     m_settings = settings;
     m_settings.source.frameCount = std::clamp(settings.source.frameCount, 2, 256);
     m_settings.source.frameDt = std::clamp(settings.source.frameDt, 1.0f / 240.0f, 1.0f);
@@ -506,68 +556,85 @@ bool VolumeFlipbookBaker::Begin(const VolumeFlipbookBakeSettings& settings,
         outError = "There is no output destination.";
         return false;
     }
-    const bool fluid = m_settings.sourceKind == VolumeSourceKind::Fluid;
     // 歪みマップは色の代わりに焼くもので、6 方向の陰影は意味を持たない。
     if (m_settings.distortion) {
         m_settings.sixWayLightmaps = false;
     }
-    FluidRecipe recipe;
-    if (fluid && !LoadBakeRecipe(m_settings, recipe, outError)) {
-        return false;
-    }
+    return true;
+}
+
+void VolumeFlipbookBaker::ReleasePreviewForGpuBake(renderer::ResourceManager& resources)
+{
+    // 焼いている間はプレビュー用の格子と粒子を返す (160³ だと 2 つで 600 MB 近くになる)。
+    m_fluidGpuPreview.Release(resources);
+    m_liquidGpuPreview.Release(resources);
+    m_previewOpen.reset();
+    m_previewFailed.reset();
+    m_previewResolution = 0;
+    m_previewUsesGpu = false;
+    m_previewGpuLiquid = false;
+}
+
+bool VolumeFlipbookBaker::SelectBakeSolver(renderer::ResourceManager& resources, const FluidRecipe& recipe,
+                                           std::string& outError)
+{
+    const bool fluid = m_settings.sourceKind == VolumeSourceKind::Fluid;
     const bool liquid = fluid && IsLiquidKind(recipe.kind);
     m_bakeUsesGpu = false;
     m_bakeGpuLiquid = false;
     m_gpuFallbackNote.clear();
-    if (fluid && m_settings.fluidSolver != VolumeFluidSolver::Cpu) {
-        std::string gpuError;
-        const bool ready = liquid
-            ? m_liquidGpuBake.Initialize(resources, recipe, m_settings.volumeResolution, m_settings.source.frameDt,
-                                         recipe.render.liquidRadiusScale, gpuError)
-            : m_fluidGpuBake.Initialize(resources, recipe, m_settings.volumeResolution, m_settings.source.frameDt,
-                                        m_settings.fluidDensityScale, gpuError);
-        if (ready) {
-            m_bakeUsesGpu = true;
-            m_bakeGpuLiquid = liquid;
-            // 焼いている間はプレビュー用の格子と粒子を返す (160³ だと 2 つで 600 MB 近くになる)。
-            m_fluidGpuPreview.Release(resources);
-            m_liquidGpuPreview.Release(resources);
-            m_previewOpen.reset();
-            m_previewFailed.reset();
-            m_previewResolution = 0;
-            m_previewUsesGpu = false;
-            m_previewGpuLiquid = false;
-        } else {
-            if (liquid) {
-                m_liquidGpuBake.Release(resources);
-            }
-            else {
-                m_fluidGpuBake.Release(resources);
-            }
-            const std::string name = liquid ? "The GPU liquid solver" : "The GPU gas solver";
-            const std::string reason = gpuError.empty() ? std::string("unknown reason") : gpuError;
-            // solver = "gpu" は «GPU で解けたときだけ焼く» という指定。黙って CPU へ落とすと、
-            // 同じ .fluid が環境によって別の絵になり、指紋も食い違う。落としてよいのは auto だけ。
-            if (m_settings.fluidSolver == VolumeFluidSolver::Gpu) {
-                outError = name + " could not be initialized (" + reason
-                    + "). To bake on the CPU instead, set [bake] solver to \"auto\".";
-                return false;
-            }
-            m_gpuFallbackNote = name + " is unavailable, so the CPU solver was used (" + reason + ")";
-        }
+    if (!fluid || m_settings.fluidSolver == VolumeFluidSolver::Cpu) {
+        return true;
     }
-    const bool gpuFluid = m_bakeUsesGpu;
-    if (fluid && !gpuFluid) {
+    std::string gpuError;
+    const bool ready = liquid
+        ? m_liquidGpuBake.Initialize(resources, recipe, m_settings.volumeResolution, m_settings.source.frameDt,
+                                     recipe.render.liquidRadiusScale, gpuError)
+        : m_fluidGpuBake.Initialize(resources, recipe, m_settings.volumeResolution, m_settings.source.frameDt,
+                                    m_settings.fluidDensityScale, gpuError);
+    if (ready) {
+        m_bakeUsesGpu = true;
+        m_bakeGpuLiquid = liquid;
+        ReleasePreviewForGpuBake(resources);
+        return true;
+    }
+    if (liquid) {
+        m_liquidGpuBake.Release(resources);
+    }
+    else {
+        m_fluidGpuBake.Release(resources);
+    }
+    const std::string name = liquid ? "The GPU liquid solver" : "The GPU gas solver";
+    const std::string reason = gpuError.empty() ? std::string("unknown reason") : gpuError;
+    // solver = "gpu" は «GPU で解けたときだけ焼く» という指定。黙って CPU へ落とすと、
+    // 同じ .fluid が環境によって別の絵になり、指紋も食い違う。落としてよいのは auto だけ。
+    if (m_settings.fluidSolver == VolumeFluidSolver::Gpu) {
+        outError = name + " could not be initialized (" + reason
+            + "). To bake on the CPU instead, set [bake] solver to \"auto\".";
+        return false;
+    }
+    m_gpuFallbackNote = name + " is unavailable, so the CPU solver was used (" + reason + ")";
+    return true;
+}
+
+bool VolumeFlipbookBaker::OpenBakeSource(const FluidRecipe& recipe, std::string& outError)
+{
+    const bool fluid = m_settings.sourceKind == VolumeSourceKind::Fluid;
+    if (fluid && !m_bakeUsesGpu) {
         m_settings.volumeResolution = (std::min)(m_settings.volumeResolution, kMaxFluidResolution);
-        if (!m_fluidBake.Open(recipe, m_settings.volumeResolution, m_settings.source.frameDt,
-                              m_settings.fluidDensityScale, outError)) {
-            return false;
-        }
-    } else if (!fluid && FindVolumeSource(m_settings.source.preset) == nullptr) {
+        return m_fluidBake.Open(recipe, m_settings.volumeResolution, m_settings.source.frameDt,
+                                m_settings.fluidDensityScale, outError);
+    }
+    if (!fluid && FindVolumeSource(m_settings.source.preset) == nullptr) {
         outError = "The source is not registered: " + m_settings.source.preset;
         return false;
     }
+    return true;
+}
 
+bool VolumeFlipbookBaker::PrepareBakeAtlas(renderer::ResourceManager& resources, std::string& outError)
+{
+    const bool fluid = m_settings.sourceKind == VolumeSourceKind::Fluid;
     m_grid = ComputeFlipbookGrid(m_settings.source.frameCount, m_settings.columns);
     const auto tile = static_cast<std::uint32_t>(m_settings.tileSize);
     m_atlasWidth = tile * static_cast<std::uint32_t>(m_grid.columns);
@@ -591,11 +658,16 @@ bool VolumeFlipbookBaker::Begin(const VolumeFlipbookBakeSettings& settings,
     if (!EnsureGpu(resources, static_cast<std::uint32_t>(m_settings.volumeResolution), tile * m_supersampling, outError)) {
         return false;
     }
-    if (fluid && !gpuFluid
+    if (fluid && !m_bakeUsesGpu
         && !EnsureFluidGpu(resources, static_cast<std::uint32_t>(m_settings.volumeResolution), outError)) {
         return false;
     }
+    return true;
+}
 
+void VolumeFlipbookBaker::ResetBakeState()
+{
+    const bool fluid = m_settings.sourceKind == VolumeSourceKind::Fluid;
     const std::size_t pixelCount = static_cast<std::size_t>(m_atlasWidth) * m_atlasHeight;
     m_colorAtlas.assign(pixelCount * 4, 0);
     if (m_settings.distortion) {
@@ -632,20 +704,17 @@ bool VolumeFlipbookBaker::Begin(const VolumeFlipbookBakeSettings& settings,
     m_baked = {};
     m_hasBaked = false;
     // 0 コマ目を裏で解き始める。Tick は解けたコマだけを記録する。
-    if (fluid && !gpuFluid) {
+    if (fluid && !m_bakeUsesGpu) {
         m_fluidBake.Request(0);
     }
     m_motionBytes = {};
     m_previewTile = 0;
     m_state = VolumeFlipbookBakeState::Recording;
-    return true;
 }
 
 void VolumeFlipbookBaker::RecordFrame(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
                                        const VolumeFlipbookBakeSettings& settings,
-                                       const std::vector<VolumePuff>& puffs, float time,
-                                       std::uint32_t displayMode, std::uint32_t background,
-                                       const VolumeFlipbookCamera* cameraOverride)
+                                       const std::vector<VolumePuff>& puffs, const RaymarchView& view, float time)
 {
     PackVolumeFill(puffs, settings.noise, m_volumeResolution, time, settings.source.frameDt, m_fill);
     resources.Update(m_fillConstants.Get(), &m_fill.header, sizeof(m_fill.header));
@@ -664,13 +733,12 @@ void VolumeFlipbookBaker::RecordFrame(renderer::IRenderer& renderer, renderer::R
     compute.dispatchX = compute.dispatchY = compute.dispatchZ = (m_volumeResolution + 3) / 4;
     renderer.Dispatch(compute, resources);
 
-    RecordRaymarch(renderer, resources, settings, displayMode, background, time, cameraOverride);
+    RecordRaymarch(renderer, resources, settings, view, time);
 }
 
 void VolumeFlipbookBaker::RecordRaymarch(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
-                                           const VolumeFlipbookBakeSettings& settings, std::uint32_t displayMode,
-                                           std::uint32_t background, float time,
-                                           const VolumeFlipbookCamera* cameraOverride)
+                                           const VolumeFlipbookBakeSettings& settings, const RaymarchView& view,
+                                           float time)
 {
     const float requestedLutMaxKelvin = settings.blackbodyLutMaxKelvin > 0.0f
         ? settings.blackbodyLutMaxKelvin
@@ -678,9 +746,9 @@ void VolumeFlipbookBaker::RecordRaymarch(renderer::IRenderer& renderer, renderer
     if (std::fabs(m_fireColorLut.MaxKelvin() - requestedLutMaxKelvin) > 1.0e-3f) {
         m_fireColorLut.Reset(requestedLutMaxKelvin);
     }
-    const RaymarchConstants raymarch = BuildRaymarchConstants(settings, m_tileSize, m_volumeResolution, displayMode,
-                                                              background, time, m_jitterFrame++, cameraOverride,
-                                                              m_fireColorLut);
+    const RaymarchFrame frame{ m_tileSize, m_volumeResolution, view.displayMode, view.background, time,
+                               m_jitterFrame++, view.cameraOverride };
+    const RaymarchConstants raymarch = BuildRaymarchConstants(settings, frame, m_fireColorLut);
     resources.Update(m_raymarchConstants.Get(), &raymarch, sizeof(raymarch));
 
     renderer.SetRenderTarget(m_target, resources);
@@ -750,8 +818,7 @@ void VolumeFlipbookBaker::ReleaseFluidGpu(renderer::ResourceManager&)
 
 void VolumeFlipbookBaker::RecordFluidFrame(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
                                             const VolumeFlipbookBakeSettings& settings, const PackedFluidVolume& volume,
-                                            std::uint32_t displayMode, std::uint32_t background, float time,
-                                            const VolumeFlipbookCamera* cameraOverride)
+                                            const RaymarchView& view, float time)
 {
     const auto resolution = static_cast<std::uint32_t>((std::max)(volume.resolution, 0));
     const std::size_t cells = static_cast<std::size_t>(resolution) * resolution * resolution;
@@ -777,51 +844,60 @@ void VolumeFlipbookBaker::RecordFluidFrame(renderer::IRenderer& renderer, render
     compute.uavOutputs[renderer::uav::VOLUME_VELOCITY] = m_velocity;
     compute.dispatchX = compute.dispatchY = compute.dispatchZ = (resolution + 3) / 4;
     renderer.Dispatch(compute, resources);
-    RecordRaymarch(renderer, resources, settings, displayMode, background, time, cameraOverride);
+    RecordRaymarch(renderer, resources, settings, view, time);
 }
 
 void VolumeFlipbookBaker::RecordPreview(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
                                         const VolumeFlipbookBakeSettings& settings, float time,
                                         const VolumePreviewOptions& options)
 {
-    // ディスクの .fluid を見る呼び出し。版数 0 = «編集中の中身は無い»。
-    RecordPreview(renderer, resources, settings, time, options, nullptr, 0);
-}
-
-void VolumeFlipbookBaker::RecordPreview(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
-                                        const VolumeFlipbookBakeSettings& settings, float time,
-                                        const VolumePreviewOptions& options, const FluidRecipe* recipe,
-                                        std::uint64_t recipeRevision)
-{
     if (IsBusy()) {
         return;
     }
     BindGpuOwner(resources);
-    std::string error;
-    const auto fail = [&](const std::string& message) {
-        m_result = {};
-        m_result.message = message;
-        m_previewPending = false;
-        m_previewTile = 0;
-    };
-    const auto tile = static_cast<std::uint32_t>(std::clamp(settings.tileSize, 32, 1024));
-    const std::uint32_t displayMode = options.view == VolumePreviewView::Alpha ? kDisplayAlpha : kDisplayColor;
-    const auto background = static_cast<std::uint32_t>(options.background);
-    const VolumeFlipbookCamera* cameraOverride = options.cameraOverride.has_value() ? &*options.cameraOverride : nullptr;
+    PreviewFrame preview;
+    preview.tile = static_cast<std::uint32_t>(std::clamp(settings.tileSize, 32, 1024));
+    preview.view.displayMode = options.view == VolumePreviewView::Alpha ? kDisplayAlpha : kDisplayColor;
+    preview.view.background = static_cast<std::uint32_t>(options.background);
+    preview.view.cameraOverride = options.cameraOverride.has_value() ? &*options.cameraOverride : nullptr;
     if (settings.sourceKind != VolumeSourceKind::Fluid) {
-        m_previewPending = false;
-        const auto resolution = static_cast<std::uint32_t>(std::clamp(settings.volumeResolution, 16, kMaxVolumeResolution));
-        if (!EnsureGpu(resources, resolution, tile, error)) {
-            fail(error);
-            return;
-        }
-        const std::vector<VolumePuff> puffs = BuildVolumePuffs(settings.source);
-        RecordFrame(renderer, resources, settings, puffs, ResolveVolumeStartTime(settings.source) + time,
-                    displayMode, background, cameraOverride);
-        m_previewTile = tile;
+        RecordAnalyticPreview(renderer, resources, settings, preview, time);
         return;
     }
+    if (!UpdatePreviewRequest(resources, settings, options)) {
+        return;
+    }
+    RecordFluidPreview(renderer, resources, settings, preview, time);
+}
 
+void VolumeFlipbookBaker::FailPreview(const std::string& message)
+{
+    m_result = {};
+    m_result.message = message;
+    m_previewPending = false;
+    m_previewTile = 0;
+}
+
+void VolumeFlipbookBaker::RecordAnalyticPreview(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
+                                                const VolumeFlipbookBakeSettings& settings,
+                                                const PreviewFrame& preview, float time)
+{
+    m_previewPending = false;
+    std::string error;
+    const auto resolution = static_cast<std::uint32_t>(std::clamp(settings.volumeResolution, 16, kMaxVolumeResolution));
+    if (!EnsureGpu(resources, resolution, preview.tile, error)) {
+        FailPreview(error);
+        return;
+    }
+    const std::vector<VolumePuff> puffs = BuildVolumePuffs(settings.source);
+    RecordFrame(renderer, resources, settings, puffs, preview.view, ResolveVolumeStartTime(settings.source) + time);
+    m_previewTile = preview.tile;
+}
+
+bool VolumeFlipbookBaker::UpdatePreviewRequest(renderer::ResourceManager& resources,
+                                               const VolumeFlipbookBakeSettings& settings,
+                                               const VolumePreviewOptions& options)
+{
     // 要求を書く前に解けたコマを受け取る。FluidVolumeStream::Busy() は結果を受け取るまで
     // 下がらないため、ここで受け取らないと下の «解いている間は開き直しを待つ» が
     // いつまでも解けなくなる。
@@ -843,82 +919,105 @@ void VolumeFlipbookBaker::RecordPreview(renderer::IRenderer& renderer, renderer:
     key.densityScale = settings.fluidDensityScale;
     // ディスクのレシピを見る呼び出し (recipe = nullptr) の鍵を変えないよう、渡されたときだけ
     // 版数を混ぜる。開き直す頻度は «今編集している中身» を見ているときだけ上がる。
-    key.revision = recipe != nullptr ? recipeRevision : 0;
+    key.revision = options.recipe != nullptr ? options.recipeRevision : 0;
     m_previewRequested = key;
 
-    if (HasPendingPreviewSwitch()) {
-        // 何も開いていないなら «前のソルバーの絵» が無いので、ゲートに関わらず今開く。
-        if (m_previewSwitchAllowed || !m_previewOpen.has_value()) {
-            // Close() は走っている CPU の解きが終わるまで止まる。スライダーを掴んでいる間は
-            // 毎フレーム版数が変わるので、そのたびに 1 コマ分 (数百 ms) 待つとエディターごと
-            // 固まるため、待たずに畳むよう伝えるだけにして前のコマを映したまま次へ回す。
-            if (m_fluidPreview.Busy()) {
-                m_fluidPreview.Cancel();
-                m_previewPending = true;
-                return;
-            }
-            if (!ApplyPendingPreviewSwitch(resources, recipe, error)) {
-                m_previewFailed = key;
-                fail(error);
-                return;
-            }
-            m_previewFailed.reset();
-        }
+    if (!HasPendingPreviewSwitch()) {
+        return true;
     }
+    // 何も開いていないなら «前のソルバーの絵» が無いので、ゲートに関わらず今開く。
+    if (!m_previewSwitchAllowed && m_previewOpen.has_value()) {
+        return true;
+    }
+    // Close() は走っている CPU の解きが終わるまで止まる。スライダーを掴んでいる間は
+    // 毎フレーム版数が変わるので、そのたびに 1 コマ分 (数百 ms) 待つとエディターごと
+    // 固まるため、待たずに畳むよう伝えるだけにして前のコマを映したまま次へ回す。
+    if (m_fluidPreview.Busy()) {
+        m_fluidPreview.Cancel();
+        m_previewPending = true;
+        return false;
+    }
+    std::string error;
+    if (!ApplyPendingPreviewSwitch(resources, options.recipe, error)) {
+        m_previewFailed = key;
+        FailPreview(error);
+        return false;
+    }
+    m_previewFailed.reset();
+    return true;
+}
+
+void VolumeFlipbookBaker::RecordFluidPreview(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
+                                             const VolumeFlipbookBakeSettings& settings, PreviewFrame preview,
+                                             float time)
+{
     if (!m_previewOpen.has_value() || m_previewResolution == 0) {
         m_previewPending = false;
         return;
     }
     // 開いているものの刻みで数える。切り替え待ちの間は要求側の値がもう別物になっている。
-    const float frameDt = (std::max)(m_previewOpen->frameDt, 1.0e-4f);
-    if (!EnsureGpu(resources, m_previewResolution, tile, error)
+    preview.frameDt = (std::max)(m_previewOpen->frameDt, 1.0e-4f);
+    std::string error;
+    if (!EnsureGpu(resources, m_previewResolution, preview.tile, error)
         || (!m_previewUsesGpu && !EnsureFluidGpu(resources, m_previewResolution, error))) {
-        fail(error);
+        FailPreview(error);
         return;
     }
 
-    const int frame = std::clamp(static_cast<int>(time / frameDt), 0, (std::max)(settings.source.frameCount, 1) - 1);
+    preview.frame = std::clamp(static_cast<int>(time / preview.frameDt), 0, (std::max)(settings.source.frameCount, 1) - 1);
     if (m_previewUsesGpu) {
-        const auto drive = [&](auto& solver) {
-            if (!solver.IsReady()) {
-                m_previewPending = false;
-                return;
-            }
-            // GPU は速いので、手前へ戻るときは最初から解き直す (1 Tick に数コマずつ追いつく)。
-            if (frame < solver.SolvedFrame()) {
-                solver.Restart();
-            }
-            m_previewPending = !CatchUpGpuSolver(solver, renderer, resources, frame);
-            // ソルバーの格子と書き込み先のボリュームは別々に作る。食い違ったまま書くと範囲外になる
-            // (CPU 経路の RecordFluidFrame は同じ確認を持っている。GPU 経路にだけ無かった)。
-            if (solver.Resolution() != static_cast<int>(m_volumeResolution)) {
-                m_previewPending = false;
-                return;
-            }
-            if (solver.SolvedFrame() >= 0) {
-                solver.WriteVolumes(renderer, resources, m_medium, m_velocity);
-                RecordRaymarch(renderer, resources, settings, displayMode, background,
-                               static_cast<float>(solver.SolvedFrame()) * frameDt, cameraOverride);
-                m_previewTile = tile;
-                m_previewStale = false;
-            }
-        };
-        if (m_previewGpuLiquid) {
-            drive(m_liquidGpuPreview);
-        }
-        else {
-            drive(m_fluidGpuPreview);
-        }
+        DriveGpuPreview(renderer, resources, settings, preview);
         return;
     }
-    if (!m_fluidPreview.Busy() && m_fluidPreviewVolume.frame != frame) {
-        m_fluidPreview.Request(frame);
+    DriveCpuPreview(renderer, resources, settings, preview);
+}
+
+void VolumeFlipbookBaker::DriveGpuPreview(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
+                                          const VolumeFlipbookBakeSettings& settings, const PreviewFrame& preview)
+{
+    const auto drive = [&](auto& solver) {
+        if (!solver.IsReady()) {
+            m_previewPending = false;
+            return;
+        }
+        // GPU は速いので、手前へ戻るときは最初から解き直す (1 Tick に数コマずつ追いつく)。
+        if (preview.frame < solver.SolvedFrame()) {
+            solver.Restart();
+        }
+        m_previewPending = !CatchUpGpuSolver(solver, renderer, resources, preview.frame);
+        // ソルバーの格子と書き込み先のボリュームは別々に作る。食い違ったまま書くと範囲外になる
+        // (CPU 経路の RecordFluidFrame は同じ確認を持っている。GPU 経路にだけ無かった)。
+        if (solver.Resolution() != static_cast<int>(m_volumeResolution)) {
+            m_previewPending = false;
+            return;
+        }
+        if (solver.SolvedFrame() >= 0) {
+            solver.WriteVolumes(renderer, resources, m_medium, m_velocity);
+            RecordRaymarch(renderer, resources, settings, preview.view,
+                           static_cast<float>(solver.SolvedFrame()) * preview.frameDt);
+            m_previewTile = preview.tile;
+            m_previewStale = false;
+        }
+    };
+    if (m_previewGpuLiquid) {
+        drive(m_liquidGpuPreview);
+    }
+    else {
+        drive(m_fluidGpuPreview);
+    }
+}
+
+void VolumeFlipbookBaker::DriveCpuPreview(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
+                                          const VolumeFlipbookBakeSettings& settings, const PreviewFrame& preview)
+{
+    if (!m_fluidPreview.Busy() && m_fluidPreviewVolume.frame != preview.frame) {
+        m_fluidPreview.Request(preview.frame);
     }
     m_previewPending = m_fluidPreview.Busy();
     if (m_fluidPreviewVolume.frame >= 0) {
-        RecordFluidFrame(renderer, resources, settings, m_fluidPreviewVolume, displayMode, background,
-                         static_cast<float>(m_fluidPreviewVolume.frame) * frameDt, cameraOverride);
-        m_previewTile = tile;
+        RecordFluidFrame(renderer, resources, settings, m_fluidPreviewVolume, preview.view,
+                         static_cast<float>(m_fluidPreviewVolume.frame) * preview.frameDt);
+        m_previewTile = preview.tile;
         m_previewStale = false;
     }
 }
@@ -962,47 +1061,14 @@ bool VolumeFlipbookBaker::ApplyPendingPreviewSwitch(renderer::ResourceManager& r
         }
         active = &loaded;
     }
-    const bool liquid = IsLiquidKind(active->kind);
     const float frameDt = (std::max)(key.frameDt, 1.0e-4f);
     int resolution = std::clamp(key.resolution, 16, kMaxVolumeResolution);
     // 気体は解像度が変わらなければ 3D テクスチャ (160³ で 300 MB) をそのまま使い回し、
     // 場を 0 に戻すだけで済む。液体は湧かせ方がレシピで決まるので粒子バッファだけ作り直すが、
     // シェーダー・定数・並べ替えの段は残る。Release を挟むとどちらも全部を確保し直すことになり、
     // 1 手編集するたびに VRAM が波打つため、同じ種類のソルバーは Release せず Initialize し直す。
-    if (key.solver != VolumeFluidSolver::Cpu) {
-        std::string gpuError;
-        if (liquid) {
-            m_fluidGpuPreview.Release(resources);
-            m_previewUsesGpu = m_liquidGpuPreview.Initialize(resources, *active, resolution, frameDt,
-                                                             active->render.liquidRadiusScale, gpuError);
-            if (!m_previewUsesGpu) {
-                m_liquidGpuPreview.Release(resources);
-            }
-        } else {
-            m_liquidGpuPreview.Release(resources);
-            m_previewUsesGpu = m_fluidGpuPreview.Initialize(resources, *active, resolution, frameDt,
-                                                            key.densityScale, gpuError);
-            if (!m_previewUsesGpu) {
-                m_fluidGpuPreview.Release(resources);
-            }
-        }
-        if (!m_previewUsesGpu) {
-            const std::string name = liquid ? "The GPU liquid solver" : "The GPU gas solver";
-            const std::string reason = gpuError.empty() ? std::string("unknown reason") : gpuError;
-            // solver = "gpu" なら焼きも通らない。ここだけ CPU の絵を出すと «見えたのに焼けない» になる。
-            if (key.solver == VolumeFluidSolver::Gpu) {
-                outError = name + " could not be initialized (" + reason
-                    + "). To preview on the CPU instead, set [bake] solver to \"auto\".";
-                return openFailed();
-            }
-            // 焼きと同じく CPU へ落とす。失敗ではないので描画は続け、理由だけ結果の欄に残す。
-            // 気体はここで諦めていたので、一度こけると再起動まで 3D プレビューが戻らなかった。
-            m_gpuFallbackNote = name + " is unavailable, so the CPU solver will be used (" + reason + ")";
-            m_previewNote = m_gpuFallbackNote;
-            m_result = {};
-            m_result.message = m_gpuFallbackNote;
-        }
-        m_previewGpuLiquid = m_previewUsesGpu && liquid;
+    if (key.solver != VolumeFluidSolver::Cpu && !OpenGpuPreviewSolver(resources, *active, key, resolution, outError)) {
+        return openFailed();
     }
     if (!m_previewUsesGpu) {
         m_fluidGpuPreview.Release(resources);
@@ -1014,6 +1080,47 @@ bool VolumeFlipbookBaker::ApplyPendingPreviewSwitch(renderer::ResourceManager& r
     }
     m_previewResolution = static_cast<std::uint32_t>(resolution);
     m_previewOpen = key;
+    return true;
+}
+
+bool VolumeFlipbookBaker::OpenGpuPreviewSolver(renderer::ResourceManager& resources, const FluidRecipe& active,
+                                               const FluidPreviewKey& key, int resolution, std::string& outError)
+{
+    const bool liquid = IsLiquidKind(active.kind);
+    const float frameDt = (std::max)(key.frameDt, 1.0e-4f);
+    std::string gpuError;
+    if (liquid) {
+        m_fluidGpuPreview.Release(resources);
+        m_previewUsesGpu = m_liquidGpuPreview.Initialize(resources, active, resolution, frameDt,
+                                                         active.render.liquidRadiusScale, gpuError);
+        if (!m_previewUsesGpu) {
+            m_liquidGpuPreview.Release(resources);
+        }
+    } else {
+        m_liquidGpuPreview.Release(resources);
+        m_previewUsesGpu = m_fluidGpuPreview.Initialize(resources, active, resolution, frameDt,
+                                                        key.densityScale, gpuError);
+        if (!m_previewUsesGpu) {
+            m_fluidGpuPreview.Release(resources);
+        }
+    }
+    if (!m_previewUsesGpu) {
+        const std::string name = liquid ? "The GPU liquid solver" : "The GPU gas solver";
+        const std::string reason = gpuError.empty() ? std::string("unknown reason") : gpuError;
+        // solver = "gpu" なら焼きも通らない。ここだけ CPU の絵を出すと «見えたのに焼けない» になる。
+        if (key.solver == VolumeFluidSolver::Gpu) {
+            outError = name + " could not be initialized (" + reason
+                + "). To preview on the CPU instead, set [bake] solver to \"auto\".";
+            return false;
+        }
+        // 焼きと同じく CPU へ落とす。失敗ではないので描画は続け、理由だけ結果の欄に残す。
+        // 気体はここで諦めていたので、一度こけると再起動まで 3D プレビューが戻らなかった。
+        m_gpuFallbackNote = name + " is unavailable, so the CPU solver will be used (" + reason + ")";
+        m_previewNote = m_gpuFallbackNote;
+        m_result = {};
+        m_result.message = m_gpuFallbackNote;
+    }
+    m_previewGpuLiquid = m_previewUsesGpu && liquid;
     return true;
 }
 
@@ -1094,12 +1201,94 @@ bool VolumeFlipbookBaker::ReadbackPreview(renderer::IRenderer& renderer, rendere
     return true;
 }
 
+/// @brief 読み戻した撮影 RT (タイルが横に並ぶ) の見方。
+struct VolumeFlipbookBaker::CaptureSource {
+    const std::vector<float>& pixels; ///< 読み戻した RGBA (リニア)。
+    std::uint32_t width; ///< RT の幅 [px]。
+    std::uint32_t rtTile; ///< RT 上のタイル 1 枚の一辺 [px] (出力タイル × 超解像)。
+    std::uint32_t ss; ///< 超解像の倍率。
+    bool distortion; ///< 歪みマップを焼くか。
+    bool sixWay; ///< 6 方向ライトマップを焼くか。
+
+    /// @brief tile 枚目のタイルの (px, py) の画素。
+    [[nodiscard]] const float* Texel(std::uint32_t tile, std::uint32_t px, std::uint32_t py) const
+    {
+        return &pixels[(static_cast<std::size_t>(py) * width + tile * rtTile + px) * 4];
+    }
+};
+
+/// @brief 出力 1 画素へ縮める ss×ss 個のサンプルの合計。
+/// @note 色は事前乗算なのでそのまま平均し、速度・歪みの向きは «見えている量» の重みで、6 方向の Positive は被覆率で重み付けする。
+struct VolumeFlipbookBaker::TexelSums {
+    float color[4] = {}; ///< 色 (歪みでは RG を α で重み付けした合計と α の合計)。
+    float motion[2] = {}; ///< 速度を重み付けした合計。
+    float motionWeight = 0.0f; ///< 速度の重みの合計。
+    float positive[4] = {}; ///< 6 方向 Positive (被覆率で重み付けした RGB と被覆率の合計)。
+    float negative[4] = {}; ///< 6 方向 Negative の合計。
+    float albedoColor[4] = {}; ///< 6 方向のアルベド色 (被覆率で重み付けした RGB と被覆率の合計)。
+    float emissionColor[4] = {}; ///< 6 方向の発光色の合計。
+
+    /// @brief 超解像後の画素 (px, py) を 1 つ足す。
+    void AddSample(const CaptureSource& source, std::uint32_t px, std::uint32_t py)
+    {
+        const float* c = source.Texel(0, px, py);
+        if (source.distortion) {
+            color[0] += c[0] * c[3];
+            color[1] += c[1] * c[3];
+            color[3] += c[3];
+        } else {
+            for (int i = 0; i < 4; ++i) {
+                color[i] += c[i];
+            }
+            const float* m = source.Texel(1, px, py);
+            motion[0] += m[0] * m[2];
+            motion[1] += m[1] * m[2];
+            motionWeight += m[2];
+        }
+        if (source.sixWay) {
+            AddSixWaySample(source, px, py);
+        }
+    }
+
+    /// @brief 6 方向ライトマップ 4 枚の画素 (px, py) を足す。
+    void AddSixWaySample(const CaptureSource& source, std::uint32_t px, std::uint32_t py)
+    {
+        const float* p = source.Texel(2, px, py);
+        const float* n = source.Texel(3, px, py);
+        const float* a = source.Texel(4, px, py);
+        const float* e = source.Texel(5, px, py);
+        for (int i = 0; i < 3; ++i) {
+            positive[i] += p[i] * p[3];
+        }
+        positive[3] += p[3];
+        for (int i = 0; i < 4; ++i) {
+            negative[i] += n[i];
+        }
+        for (int i = 0; i < 3; ++i) {
+            albedoColor[i] += a[i] * a[3];
+        }
+        albedoColor[3] += a[3];
+        for (int i = 0; i < 4; ++i) {
+            emissionColor[i] += e[i];
+        }
+    }
+
+    /// @brief 出力画素 (x, y) に対応する ss×ss 個のサンプルをすべて足す。
+    void AddBlock(const CaptureSource& source, std::uint32_t x, std::uint32_t y)
+    {
+        for (std::uint32_t sy = 0; sy < source.ss; ++sy) {
+            for (std::uint32_t sx = 0; sx < source.ss; ++sx) {
+                AddSample(source, x * source.ss + sx, y * source.ss + sy);
+            }
+        }
+    }
+};
+
 bool VolumeFlipbookBaker::CaptureFrame(renderer::IRenderer& renderer, renderer::ResourceManager& resources)
 {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
-    const std::uint32_t ss = m_supersampling;
-    const std::uint32_t rtTile = m_outputTile * ss;
+    const std::uint32_t rtTile = m_outputTile * m_supersampling;
     if (!renderer.CaptureRenderTargetToLinearRGBA(m_target, resources, m_capture, width, height)
         || width != rtTile * kRaymarchTiles || height != rtTile
         || m_capture.size() < static_cast<std::size_t>(width) * height * 4) {
@@ -1107,106 +1296,46 @@ bool VolumeFlipbookBaker::CaptureFrame(renderer::IRenderer& renderer, renderer::
         return false;
     }
 
-    const bool distortion = m_settings.distortion;
-    const bool sixWay = m_settings.sixWayLightmaps;
-    const float frameDt = m_settings.source.frameDt;
-    const float inverseSamples = 1.0f / static_cast<float>(ss * ss);
+    const CaptureSource source{ m_capture, width, rtTile, m_supersampling, m_settings.distortion,
+                                m_settings.sixWayLightmaps };
+    CapturedTile captured = MakeCapturedTile();
+    const bool touchesEdge = DownsampleCapture(source, captured);
+    RouteCapturedTile(captured, touchesEdge);
+    ++m_frameIndex;
+    return true;
+}
+
+VolumeFlipbookBaker::CapturedTile VolumeFlipbookBaker::MakeCapturedTile() const
+{
     const std::size_t tilePixels = static_cast<std::size_t>(m_outputTile) * m_outputTile;
-    const auto texelAt = [&](std::uint32_t tile, std::uint32_t px, std::uint32_t py) {
-        return &m_capture[(static_cast<std::size_t>(py) * width + tile * rtTile + px) * 4];
-    };
     CapturedTile captured;
     captured.color.assign(tilePixels, math::Vector4::ZERO);
-    if (!distortion) {
+    if (!m_settings.distortion) {
         captured.motion.assign(tilePixels, math::Vector2::ZERO);
         captured.coverage.assign(tilePixels, 0.0f);
     }
-    if (sixWay) {
+    if (m_settings.sixWayLightmaps) {
         captured.sixWayPositive.assign(tilePixels, math::Vector4::ZERO);
         captured.sixWayNegative.assign(tilePixels, math::Vector4::ZERO);
         captured.sixWayAlbedoColor.assign(tilePixels, math::Vector4::ZERO);
         captured.sixWayEmissionColor.assign(tilePixels, math::Vector4::ZERO);
     }
+    return captured;
+}
+
+bool VolumeFlipbookBaker::DownsampleCapture(const CaptureSource& source, CapturedTile& captured) const
+{
     bool touchesEdge = false;
     for (std::uint32_t y = 0; y < m_outputTile; ++y) {
         const bool edgeRow = y < kEdgeBandPixels || y + kEdgeBandPixels >= m_outputTile;
         for (std::uint32_t x = 0; x < m_outputTile; ++x) {
-            // supersampling 倍で描いた ss×ss 画素を 1 画素へ縮める。色は事前乗算なのでそのまま平均し、
-            // 速度・歪みの向きは «見えている量» の重みで、6 方向の Positive は被覆率で重み付けする。
-            float color[4] = {};
-            float motion[2] = {};
-            float motionWeight = 0.0f;
-            float positive[4] = {};
-            float negative[4] = {};
-            float albedoColor[4] = {};
-            float emissionColor[4] = {};
-            for (std::uint32_t sy = 0; sy < ss; ++sy) {
-                for (std::uint32_t sx = 0; sx < ss; ++sx) {
-                    const std::uint32_t px = x * ss + sx;
-                    const std::uint32_t py = y * ss + sy;
-                    const float* c = texelAt(0, px, py);
-                    if (distortion) {
-                        color[0] += c[0] * c[3];
-                        color[1] += c[1] * c[3];
-                        color[3] += c[3];
-                    } else {
-                        for (int i = 0; i < 4; ++i) {
-                            color[i] += c[i];
-                        }
-                        const float* m = texelAt(1, px, py);
-                        motion[0] += m[0] * m[2];
-                        motion[1] += m[1] * m[2];
-                        motionWeight += m[2];
-                    }
-                    if (sixWay) {
-                        const float* p = texelAt(2, px, py);
-                        const float* n = texelAt(3, px, py);
-                        const float* a = texelAt(4, px, py);
-                        const float* e = texelAt(5, px, py);
-                        for (int i = 0; i < 3; ++i) {
-                            positive[i] += p[i] * p[3];
-                        }
-                        positive[3] += p[3];
-                        for (int i = 0; i < 4; ++i) {
-                            negative[i] += n[i];
-                        }
-                        for (int i = 0; i < 3; ++i) {
-                            albedoColor[i] += a[i] * a[3];
-                        }
-                        albedoColor[3] += a[3];
-                        for (int i = 0; i < 4; ++i) {
-                            emissionColor[i] += e[i];
-                        }
-                    }
-                }
-            }
+            // supersampling 倍で描いた ss×ss 画素を 1 画素へ縮める。
+            TexelSums sums;
+            sums.AddBlock(source, x, y);
             const std::size_t index = static_cast<std::size_t>(y) * m_outputTile + x;
-            if (distortion) {
-                const float inverseCoverage = color[3] > 1.0e-5f ? 1.0f / color[3] : 0.0f;
-                captured.color[index] = { color[0] * inverseCoverage, color[1] * inverseCoverage, 0.0f,
-                                          color[3] * inverseSamples };
-            } else {
-                captured.color[index] = { color[0] * inverseSamples, color[1] * inverseSamples,
-                                          color[2] * inverseSamples, color[3] * inverseSamples };
-                // 速度 [タイル UV/秒] × 1 コマの時間 = コマ間の移動量 [タイル UV]
-                const float inverseWeight = motionWeight > 1.0e-5f ? 1.0f / motionWeight : 0.0f;
-                captured.motion[index] = TileUvToAtlasUv(
-                    { motion[0] * inverseWeight * frameDt, motion[1] * inverseWeight * frameDt }, m_grid);
-                captured.coverage[index] = motionWeight * inverseSamples;
-            }
-            if (sixWay) {
-                const float inverseCoverage = positive[3] > 1.0e-5f ? 1.0f / positive[3] : 0.0f;
-                captured.sixWayPositive[index] = { positive[0] * inverseCoverage, positive[1] * inverseCoverage,
-                                                   positive[2] * inverseCoverage, positive[3] * inverseSamples };
-                captured.sixWayNegative[index] = { negative[0] * inverseSamples, negative[1] * inverseSamples,
-                                                   negative[2] * inverseSamples, negative[3] * inverseSamples };
-                const float albedoCoverage = albedoColor[3] > 1.0e-5f ? 1.0f / albedoColor[3] : 0.0f;
-                captured.sixWayAlbedoColor[index] = { albedoColor[0] * albedoCoverage,
-                    albedoColor[1] * albedoCoverage, albedoColor[2] * albedoCoverage,
-                    albedoColor[3] * inverseSamples };
-                captured.sixWayEmissionColor[index] = { emissionColor[0] * inverseSamples,
-                    emissionColor[1] * inverseSamples, emissionColor[2] * inverseSamples,
-                    emissionColor[3] * inverseSamples };
+            StoreCapturedTexel(sums, index, captured);
+            if (source.sixWay) {
+                StoreSixWayTexel(sums, index, captured);
             }
             const bool edgeColumn = x < kEdgeBandPixels || x + kEdgeBandPixels >= m_outputTile;
             if ((edgeRow || edgeColumn) && captured.color[index].w > kEdgeAlphaThreshold) {
@@ -1214,7 +1343,48 @@ bool VolumeFlipbookBaker::CaptureFrame(renderer::IRenderer& renderer, renderer::
             }
         }
     }
+    return touchesEdge;
+}
 
+void VolumeFlipbookBaker::StoreCapturedTexel(const TexelSums& sums, std::size_t index, CapturedTile& captured) const
+{
+    const float inverseSamples = 1.0f / static_cast<float>(m_supersampling * m_supersampling);
+    if (m_settings.distortion) {
+        const float inverseCoverage = sums.color[3] > 1.0e-5f ? 1.0f / sums.color[3] : 0.0f;
+        captured.color[index] = { sums.color[0] * inverseCoverage, sums.color[1] * inverseCoverage, 0.0f,
+                                  sums.color[3] * inverseSamples };
+        return;
+    }
+    captured.color[index] = { sums.color[0] * inverseSamples, sums.color[1] * inverseSamples,
+                              sums.color[2] * inverseSamples, sums.color[3] * inverseSamples };
+    // 速度 [タイル UV/秒] × 1 コマの時間 = コマ間の移動量 [タイル UV]
+    const float frameDt = m_settings.source.frameDt;
+    const float inverseWeight = sums.motionWeight > 1.0e-5f ? 1.0f / sums.motionWeight : 0.0f;
+    captured.motion[index] = TileUvToAtlasUv(
+        { sums.motion[0] * inverseWeight * frameDt, sums.motion[1] * inverseWeight * frameDt }, m_grid);
+    captured.coverage[index] = sums.motionWeight * inverseSamples;
+}
+
+void VolumeFlipbookBaker::StoreSixWayTexel(const TexelSums& sums, std::size_t index, CapturedTile& captured) const
+{
+    const float inverseSamples = 1.0f / static_cast<float>(m_supersampling * m_supersampling);
+    const float inverseCoverage = sums.positive[3] > 1.0e-5f ? 1.0f / sums.positive[3] : 0.0f;
+    captured.sixWayPositive[index] = { sums.positive[0] * inverseCoverage, sums.positive[1] * inverseCoverage,
+                                       sums.positive[2] * inverseCoverage, sums.positive[3] * inverseSamples };
+    captured.sixWayNegative[index] = { sums.negative[0] * inverseSamples, sums.negative[1] * inverseSamples,
+                                       sums.negative[2] * inverseSamples, sums.negative[3] * inverseSamples };
+    const float albedoCoverage = sums.albedoColor[3] > 1.0e-5f ? 1.0f / sums.albedoColor[3] : 0.0f;
+    captured.sixWayAlbedoColor[index] = { sums.albedoColor[0] * albedoCoverage,
+        sums.albedoColor[1] * albedoCoverage, sums.albedoColor[2] * albedoCoverage,
+        sums.albedoColor[3] * inverseSamples };
+    captured.sixWayEmissionColor[index] = { sums.emissionColor[0] * inverseSamples,
+        sums.emissionColor[1] * inverseSamples, sums.emissionColor[2] * inverseSamples,
+        sums.emissionColor[3] * inverseSamples };
+}
+
+void VolumeFlipbookBaker::RouteCapturedTile(CapturedTile& captured, bool touchesEdge)
+{
+    const bool distortion = m_settings.distortion;
     const int frame = m_frameIndex;
     if (frame < m_grid.frameCount && touchesEdge) {
         ++m_edgeTouchFrames;
@@ -1233,8 +1403,6 @@ bool VolumeFlipbookBaker::CaptureFrame(renderer::IRenderer& renderer, renderer::
     } else {
         CommitTile(frame, captured);
     }
-    ++m_frameIndex;
-    return true;
 }
 
 void VolumeFlipbookBaker::BlendLoopTile(CapturedTile& head, const CapturedTile& tail, float keep, bool distortion)
@@ -1373,8 +1541,7 @@ void VolumeFlipbookBaker::Finish()
             m_motionBytes[i * 4 + 3] = 255;
         }
     } else {
-        DilateMotion(m_motion, m_coverage, m_atlasWidth, m_atlasHeight, m_grid, m_outputTile, m_outputTile,
-                     m_settings.dilateIterations);
+        DilateMotion(m_motion, m_coverage, {m_atlasWidth, m_atlasHeight, m_grid, m_outputTile, m_outputTile}, m_settings.dilateIterations);
         m_outputStrength = ComputeRecommendedStrength(m_motion, 1.0f / static_cast<float>(m_atlasWidth));
 
         m_motionBytes.assign(m_motion.size() * 4, 0);
@@ -1424,8 +1591,7 @@ std::string VolumeFlipbookBaker::WriteOutputs(const std::filesystem::path& base)
         return "Canceled.";
     }
     const ComScope com;
-    const auto path = [&](const char* suffix) { return std::filesystem::path(base.string() + suffix); };
-    const std::uint32_t tile = m_outputTile;
+    const detail::FlipbookAtlasSize size{ m_atlasWidth, m_atlasHeight, m_outputTile, m_outputTile };
     std::string error;
     // PNG は Git で保持できる編集原本、DDS はコマを跨がないミップ付き出力。PNG があればマテリアルはそちらを参照する。
     // Glow は Additive ブレンドがアルファを掛けるためストレート色、それ以外の色は事前乗算で持つ。
@@ -1438,13 +1604,9 @@ std::string VolumeFlipbookBaker::WriteOutputs(const std::filesystem::path& base)
     const FlipbookMipContent colorMips = distortion ? FlipbookMipContent::Plain
         : m_settings.glowEmission ? FlipbookMipContent::StraightSrgb : FlipbookMipContent::PremultipliedSrgb;
     const auto colorStarted = std::chrono::steady_clock::now();
-    const bool colorOk =
-        detail::SavePngRgba8(path(".png"), m_atlasWidth, m_atlasHeight, m_colorAtlas, error)
-        && detail::SaveTextureMeta(path(".png"), colorType, TextureCompression::Auto, colorAlpha, false, error)
-        && detail::SaveFlipbookDds(path(".dds"), m_atlasWidth, m_atlasHeight, m_colorAtlas, tile, tile,
-                                   colorMips, detail::FlipbookDdsCompression::BC7, error, &m_encodeCancel)
-        && detail::SaveFlipbookMeta(path(".dds"), colorType, TextureCompression::BC7, colorAlpha, error);
-    if (!colorOk) {
+    const AtlasFileSpec colorSpec{ "", colorType, TextureCompression::Auto, TextureCompression::BC7, colorAlpha,
+                                   colorMips, detail::FlipbookDdsCompression::BC7 };
+    if (!WriteAtlasFiles(base, colorSpec, m_colorAtlas, size, &m_encodeCancel, error)) {
         return error.empty() ? std::string("Failed to write the output.") : error;
     }
     m_colorEncodeSeconds.store(std::chrono::duration<float>(
@@ -1456,15 +1618,9 @@ std::string VolumeFlipbookBaker::WriteOutputs(const std::filesystem::path& base)
         return {};
     }
     const auto motionStarted = std::chrono::steady_clock::now();
-    const bool ok =
-        detail::SavePngRgba8(path("_mv.png"), m_atlasWidth, m_atlasHeight, m_motionBytes, error)
-        && detail::SaveTextureMeta(path("_mv.png"), TextureType::Data, TextureCompression::BC5,
-                                   AlphaMode::None, false, error)
-        && detail::SaveFlipbookDds(path("_mv.dds"), m_atlasWidth, m_atlasHeight, m_motionBytes, tile, tile,
-                                    FlipbookMipContent::Plain, detail::FlipbookDdsCompression::BC5, error, &m_encodeCancel)
-        && detail::SaveFlipbookMeta(path("_mv.dds"), TextureType::Data, TextureCompression::BC5,
-                                    AlphaMode::None, error);
-    if (!ok) {
+    const AtlasFileSpec motionSpec{ "_mv", TextureType::Data, TextureCompression::BC5, TextureCompression::BC5,
+                                    AlphaMode::None, FlipbookMipContent::Plain, detail::FlipbookDdsCompression::BC5 };
+    if (!WriteAtlasFiles(base, motionSpec, m_motionBytes, size, &m_encodeCancel, error)) {
         return error.empty() ? std::string("Failed to write the output.") : error;
     }
     m_motionEncodeSeconds.store(std::chrono::duration<float>(
@@ -1476,37 +1632,8 @@ std::string VolumeFlipbookBaker::WriteOutputs(const std::filesystem::path& base)
         return {};
     }
 
-    // 6 方向マップは色ではなく明るさ (データ)。sRGB で読むと重みの中間調がずれる。
     const auto sixWayStarted = std::chrono::steady_clock::now();
-    const bool sixWayOk =
-        detail::SavePngRgba8(path("_6wayP.png"), m_atlasWidth, m_atlasHeight, m_sixWayPositive, error)
-        && detail::SaveTextureMeta(path("_6wayP.png"), TextureType::Data, TextureCompression::BC7,
-                                   AlphaMode::Straight, false, error)
-        && detail::SaveFlipbookDds(path("_6wayP.dds"), m_atlasWidth, m_atlasHeight, m_sixWayPositive, tile, tile,
-                                    FlipbookMipContent::CoverageWeighted, detail::FlipbookDdsCompression::BC7, error, &m_encodeCancel)
-        && detail::SaveFlipbookMeta(path("_6wayP.dds"), TextureType::Data, TextureCompression::BC7,
-                                    AlphaMode::Straight, error)
-        && detail::SavePngRgba8(path("_6wayN.png"), m_atlasWidth, m_atlasHeight, m_sixWayNegative, error)
-        && detail::SaveTextureMeta(path("_6wayN.png"), TextureType::Data, TextureCompression::BC7,
-                                   AlphaMode::Straight, false, error)
-        && detail::SaveFlipbookDds(path("_6wayN.dds"), m_atlasWidth, m_atlasHeight, m_sixWayNegative, tile, tile,
-                                     FlipbookMipContent::Plain, detail::FlipbookDdsCompression::BC7, error, &m_encodeCancel)
-        && detail::SaveFlipbookMeta(path("_6wayN.dds"), TextureType::Data, TextureCompression::BC7,
-                                    AlphaMode::Straight, error)
-        && detail::SavePngRgba8(path("_6wayC.png"), m_atlasWidth, m_atlasHeight, m_sixWayAlbedoColor, error)
-        && detail::SaveTextureMeta(path("_6wayC.png"), TextureType::Color, TextureCompression::Auto,
-                                   AlphaMode::Straight, false, error)
-        && detail::SaveFlipbookDds(path("_6wayC.dds"), m_atlasWidth, m_atlasHeight, m_sixWayAlbedoColor, tile, tile,
-                                    FlipbookMipContent::CoverageWeighted, detail::FlipbookDdsCompression::BC7, error, &m_encodeCancel)
-        && detail::SaveFlipbookMeta(path("_6wayC.dds"), TextureType::Color, TextureCompression::BC7,
-                                    AlphaMode::Straight, error)
-        && detail::SavePngRgba8(path("_6wayE.png"), m_atlasWidth, m_atlasHeight, m_sixWayEmissionColor, error)
-        && detail::SaveTextureMeta(path("_6wayE.png"), TextureType::Color, TextureCompression::Auto,
-                                   AlphaMode::None, false, error)
-        && detail::SaveFlipbookDds(path("_6wayE.dds"), m_atlasWidth, m_atlasHeight, m_sixWayEmissionColor, tile, tile,
-                                    FlipbookMipContent::Plain, detail::FlipbookDdsCompression::BC7, error, &m_encodeCancel)
-        && detail::SaveFlipbookMeta(path("_6wayE.dds"), TextureType::Color, TextureCompression::BC7,
-                                    AlphaMode::None, error);
+    const bool sixWayOk = WriteSixWayAtlases(base, error);
     m_sixWayEncodeSeconds.store(std::chrono::duration<float>(
         std::chrono::steady_clock::now() - sixWayStarted).count(), std::memory_order_relaxed);
     if (cancelled()) {
@@ -1515,14 +1642,45 @@ std::string VolumeFlipbookBaker::WriteOutputs(const std::filesystem::path& base)
     return sixWayOk ? std::string{} : (error.empty() ? std::string("Cannot write the 6-way map.") : error);
 }
 
+bool VolumeFlipbookBaker::WriteSixWayAtlases(const std::filesystem::path& base, std::string& error) const
+{
+    const detail::FlipbookAtlasSize size{ m_atlasWidth, m_atlasHeight, m_outputTile, m_outputTile };
+    // 6 方向マップは色ではなく明るさ (データ)。sRGB で読むと重みの中間調がずれる。
+    const AtlasFileSpec specs[] = {
+        { "_6wayP", TextureType::Data, TextureCompression::BC7, TextureCompression::BC7, AlphaMode::Straight,
+          FlipbookMipContent::CoverageWeighted, detail::FlipbookDdsCompression::BC7 },
+        { "_6wayN", TextureType::Data, TextureCompression::BC7, TextureCompression::BC7, AlphaMode::Straight,
+          FlipbookMipContent::Plain, detail::FlipbookDdsCompression::BC7 },
+        { "_6wayC", TextureType::Color, TextureCompression::Auto, TextureCompression::BC7, AlphaMode::Straight,
+          FlipbookMipContent::CoverageWeighted, detail::FlipbookDdsCompression::BC7 },
+        { "_6wayE", TextureType::Color, TextureCompression::Auto, TextureCompression::BC7, AlphaMode::None,
+          FlipbookMipContent::Plain, detail::FlipbookDdsCompression::BC7 },
+    };
+    const std::vector<std::uint8_t>* const atlases[] = { &m_sixWayPositive, &m_sixWayNegative, &m_sixWayAlbedoColor,
+                                                         &m_sixWayEmissionColor };
+    for (std::size_t i = 0; i < std::size(specs); ++i) {
+        if (!WriteAtlasFiles(base, specs[i], *atlases[i], size, &m_encodeCancel, error)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void VolumeFlipbookBaker::FinishOutputs()
 {
+    FillResultPaths();
+    FillResultMetrics();
+    BuildResultMessage();
+    m_state = VolumeFlipbookBakeState::Finished;
+    StoreBakedFlipbook();
+}
+
+void VolumeFlipbookBaker::FillResultPaths()
+{
     const auto path = [&](const char* suffix) { return std::filesystem::path(m_outputBase.string() + suffix); };
-    const float strength = m_outputStrength;
-    const bool distortion = m_settings.distortion;
     m_result.success = true;
     m_result.colorPath = path(".dds").string();
-    if (!distortion) {
+    if (!m_settings.distortion) {
         m_result.motionPath = path("_mv.dds").string();
     }
     if (m_settings.sixWayLightmaps) {
@@ -1538,15 +1696,19 @@ void VolumeFlipbookBaker::FinishOutputs()
         const math::Vector3 emission = hottest * (std::max)(m_settings.emissionIntensity, 0.0f);
         m_result.sixWayEmissionColor = emission;
     }
+}
+
+void VolumeFlipbookBaker::FillResultMetrics()
+{
     m_result.frameCount = m_grid.frameCount;
     m_result.columns = m_grid.columns;
     m_result.rows = m_grid.rows;
-    m_result.recommendedStrength = strength;
+    m_result.recommendedStrength = m_outputStrength;
     m_result.colorEncodeSeconds = m_colorEncodeSeconds.load(std::memory_order_relaxed);
     m_result.motionEncodeSeconds = m_motionEncodeSeconds.load(std::memory_order_relaxed);
     m_result.sixWayEncodeSeconds = m_sixWayEncodeSeconds.load(std::memory_order_relaxed);
     // 歪みマップは色ではないので明るさを戻す倍率は要らない (2D の Distortion と同じ 1)。
-    m_result.suggestedEmissiveScale = distortion ? 1.0f : 1.0f / (std::max)(m_settings.exposure, 1.0e-3f);
+    m_result.suggestedEmissiveScale = m_settings.distortion ? 1.0f : 1.0f / (std::max)(m_settings.exposure, 1.0e-3f);
     m_result.edgeTouchFrames = m_edgeTouchFrames;
     // 指紋は «人が見る絵» から取る。ここまで来ていれば Atlas はまだ手元にある (m_baked へ移すのは後)。
     BakeFingerprint fingerprint;
@@ -1562,15 +1724,19 @@ void VolumeFlipbookBaker::FinishOutputs()
     const std::size_t bakedTexels = static_cast<std::size_t>(m_outputTile) * m_outputTile * m_grid.frameCount;
     m_result.clippedFraction = bakedTexels > 0
         ? static_cast<float>(m_clippedTexels) / static_cast<float>(bakedTexels) : 0.0f;
+}
 
+void VolumeFlipbookBaker::BuildResultMessage()
+{
     char summary[192]{};
-    if (distortion) {
+    if (m_settings.distortion) {
         std::snprintf(summary, sizeof(summary), "%d frames / %dx%d / distortion map (no MV or 6-way)", m_grid.frameCount,
                       m_grid.columns, m_grid.rows);
     }
     else {
         std::snprintf(summary, sizeof(summary), "%d frames / %dx%d / Motion Strength %.4f / clipped %.1f%%",
-                      m_grid.frameCount, m_grid.columns, m_grid.rows, strength, m_result.clippedFraction * 100.0f);
+                      m_grid.frameCount, m_grid.columns, m_grid.rows, m_outputStrength,
+                      m_result.clippedFraction * 100.0f);
     }
     m_result.message = summary;
     if (m_loopOverlap > 0) {
@@ -1589,15 +1755,17 @@ void VolumeFlipbookBaker::FinishOutputs()
         m_result.message += " — " + std::to_string(m_edgeTouchFrames)
             + " frames have smoke touching the tile edge (widen Framing)";
     }
-    m_state = VolumeFlipbookBakeState::Finished;
+}
 
+void VolumeFlipbookBaker::StoreBakedFlipbook()
+{
     m_baked.colorRgba8 = std::move(m_colorAtlas);
     m_baked.motionRgba8 = std::move(m_motionBytes);
     m_baked.atlasWidth = m_atlasWidth;
     m_baked.atlasHeight = m_atlasHeight;
     m_baked.tileSize = m_outputTile;
     m_baked.grid = m_grid;
-    m_baked.motionStrength = strength;
+    m_baked.motionStrength = m_outputStrength;
     m_baked.frameDt = m_settings.source.frameDt;
     m_baked.loop = VolumeBakeLoops(m_settings);
     m_hasBaked = true;
@@ -1622,35 +1790,11 @@ void VolumeFlipbookBaker::Tick(renderer::IRenderer& renderer, renderer::Resource
         return;
     }
     if (m_state == VolumeFlipbookBakeState::Cancelling) {
-        if (m_encodeJob.valid() && m_encodeJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-            (void)m_encodeJob.get();
-        } else if (m_encodeJob.valid()) {
-            return;
-        }
-        if (m_fluidBake.Busy()) {
-            PackedFluidVolume discarded;
-            (void)m_fluidBake.Poll(discarded);
-            if (m_fluidBake.Busy()) {
-                return;
-            }
-        }
-        m_fluidBake.Close();
-        m_state = VolumeFlipbookBakeState::Idle;
-        m_result = {};
-        m_result.message = "Canceled.";
-        ReleaseCpuBuffers();
+        TickCancelling();
         return;
     }
     if (m_state == VolumeFlipbookBakeState::Encoding) {
-        if (m_encodeJob.valid() && m_encodeJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-            const std::string error = m_encodeJob.get();
-            if (error.empty()) {
-                FinishOutputs();
-            }
-            else {
-                Fail(error);
-            }
-        }
+        TickEncoding();
         return;
     }
     if (m_state == VolumeFlipbookBakeState::AwaitingCapture) {
@@ -1666,7 +1810,45 @@ void VolumeFlipbookBaker::Tick(renderer::IRenderer& renderer, renderer::Resource
     if (m_state != VolumeFlipbookBakeState::Recording) {
         return;
     }
+    RecordNextFrame(renderer, resources);
+}
 
+void VolumeFlipbookBaker::TickCancelling()
+{
+    if (m_encodeJob.valid() && m_encodeJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        (void)m_encodeJob.get();
+    } else if (m_encodeJob.valid()) {
+        return;
+    }
+    if (m_fluidBake.Busy()) {
+        PackedFluidVolume discarded;
+        (void)m_fluidBake.Poll(discarded);
+        if (m_fluidBake.Busy()) {
+            return;
+        }
+    }
+    m_fluidBake.Close();
+    m_state = VolumeFlipbookBakeState::Idle;
+    m_result = {};
+    m_result.message = "Canceled.";
+    ReleaseCpuBuffers();
+}
+
+void VolumeFlipbookBaker::TickEncoding()
+{
+    if (m_encodeJob.valid() && m_encodeJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        const std::string error = m_encodeJob.get();
+        if (error.empty()) {
+            FinishOutputs();
+        }
+        else {
+            Fail(error);
+        }
+    }
+}
+
+void VolumeFlipbookBaker::RecordNextFrame(renderer::IRenderer& renderer, renderer::ResourceManager& resources)
+{
     std::string error;
     if (!EnsureGpu(resources, static_cast<std::uint32_t>(m_settings.volumeResolution), m_outputTile * m_supersampling,
                    error)) {
@@ -1675,50 +1857,63 @@ void VolumeFlipbookBaker::Tick(renderer::IRenderer& renderer, renderer::Resource
     }
     const float frameTime = static_cast<float>(m_frameIndex) * m_settings.source.frameDt;
     if (m_settings.sourceKind == VolumeSourceKind::Fluid && m_bakeUsesGpu) {
-        // GPU は 1 Tick に数コマまで進める。warmup もこの追いつきの中で済む。
-        const bool solved = m_bakeGpuLiquid ? CatchUpGpuSolver(m_liquidGpuBake, renderer, resources, m_frameIndex)
-                                            : CatchUpGpuSolver(m_fluidGpuBake, renderer, resources, m_frameIndex);
-        if (!solved) {
-            return;
-        }
-        if (m_bakeGpuLiquid) {
-            m_liquidGpuBake.WriteVolumes(renderer, resources, m_medium, m_velocity);
-        }
-        else {
-            m_fluidGpuBake.WriteVolumes(renderer, resources, m_medium, m_velocity);
-        }
-        RecordRaymarch(renderer, resources, m_settings, kDisplayRaw, 0, frameTime);
-        m_state = VolumeFlipbookBakeState::AwaitingCapture;
+        RecordGpuFluidFrame(renderer, resources, frameTime);
         return;
     }
     if (m_settings.sourceKind == VolumeSourceKind::Fluid) {
-        // 解けたコマだけを記録する。解けていなければ Recording のまま次のフレームを待つ。
-        PackedFluidVolume volume;
-        if (!m_fluidBake.Poll(volume)) {
-            if (!m_fluidBake.Busy()) {
-                m_fluidBake.Request(m_frameIndex);
-            }
-            return;
-        }
-        if (volume.frame != m_frameIndex) {
-            m_fluidBake.Request(m_frameIndex);
-            return;
-        }
-        // 次のコマを先に解き始めてから GPU へ載せる (CPU の解きと GPU の描画・読み戻しを重ねる)。
-        if (m_frameIndex + 1 < TotalFrames()) {
-            m_fluidBake.Request(m_frameIndex + 1);
-        }
-        if (!EnsureFluidGpu(resources, m_volumeResolution, error)) {
-            Fail(error);
-            return;
-        }
-        RecordFluidFrame(renderer, resources, m_settings, volume, kDisplayRaw, 0, frameTime);
-        m_state = VolumeFlipbookBakeState::AwaitingCapture;
+        RecordCpuFluidFrame(renderer, resources, frameTime);
         return;
     }
     const float time = ResolveVolumeStartTime(m_settings.source)
         + static_cast<float>(m_frameIndex) * m_settings.source.frameDt;
-    RecordFrame(renderer, resources, m_settings, m_puffs, time, kDisplayRaw, 0);
+    RecordFrame(renderer, resources, m_settings, m_puffs, { kDisplayRaw, 0 }, time);
+    m_state = VolumeFlipbookBakeState::AwaitingCapture;
+}
+
+void VolumeFlipbookBaker::RecordGpuFluidFrame(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
+                                              float frameTime)
+{
+    // GPU は 1 Tick に数コマまで進める。warmup もこの追いつきの中で済む。
+    const bool solved = m_bakeGpuLiquid ? CatchUpGpuSolver(m_liquidGpuBake, renderer, resources, m_frameIndex)
+                                        : CatchUpGpuSolver(m_fluidGpuBake, renderer, resources, m_frameIndex);
+    if (!solved) {
+        return;
+    }
+    if (m_bakeGpuLiquid) {
+        m_liquidGpuBake.WriteVolumes(renderer, resources, m_medium, m_velocity);
+    }
+    else {
+        m_fluidGpuBake.WriteVolumes(renderer, resources, m_medium, m_velocity);
+    }
+    RecordRaymarch(renderer, resources, m_settings, { kDisplayRaw, 0 }, frameTime);
+    m_state = VolumeFlipbookBakeState::AwaitingCapture;
+}
+
+void VolumeFlipbookBaker::RecordCpuFluidFrame(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
+                                              float frameTime)
+{
+    // 解けたコマだけを記録する。解けていなければ Recording のまま次のフレームを待つ。
+    PackedFluidVolume volume;
+    if (!m_fluidBake.Poll(volume)) {
+        if (!m_fluidBake.Busy()) {
+            m_fluidBake.Request(m_frameIndex);
+        }
+        return;
+    }
+    if (volume.frame != m_frameIndex) {
+        m_fluidBake.Request(m_frameIndex);
+        return;
+    }
+    // 次のコマを先に解き始めてから GPU へ載せる (CPU の解きと GPU の描画・読み戻しを重ねる)。
+    if (m_frameIndex + 1 < TotalFrames()) {
+        m_fluidBake.Request(m_frameIndex + 1);
+    }
+    std::string error;
+    if (!EnsureFluidGpu(resources, m_volumeResolution, error)) {
+        Fail(error);
+        return;
+    }
+    RecordFluidFrame(renderer, resources, m_settings, volume, { kDisplayRaw, 0 }, frameTime);
     m_state = VolumeFlipbookBakeState::AwaitingCapture;
 }
 

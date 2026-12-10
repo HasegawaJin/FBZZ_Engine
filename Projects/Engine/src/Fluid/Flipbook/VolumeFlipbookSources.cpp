@@ -188,8 +188,15 @@ VolumePuff MakeFountainPuff(std::uint32_t seed, std::uint32_t variant, float bir
 /// 速度は «ベイク全体で進む量»、加速度は «ベイク全体の 2 乗» で割る。stretchPerSpeed は速さ [単位/秒] に
 /// 掛かるので duration を掛けておく (掛けないとコマ数で液滴の伸びが変わる)。
 
+/// @brief 液滴の大きさと伸び方。
+struct DropletShape {
+    float radius = 0.0f; ///< 球の半径。
+    float stretchPerSpeed = 0.0f; ///< 速さ [単位/秒] あたりの伸び。duration を掛けて使う。
+};
+
+/// @brief 一発ものの液滴を 1 つ作る。
 VolumePuff MakeDroplet(float start, float duration, const math::Vector3& origin, const math::Vector3& velocity,
-                       float gravity, float radius, float stretchPerSpeed)
+                       float gravity, const DropletShape& shape)
 {
     VolumePuff puff;
     puff.birthTime = start;
@@ -199,8 +206,8 @@ VolumePuff MakeDroplet(float start, float duration, const math::Vector3& origin,
     puff.startCenter = origin;
     puff.velocity = velocity / duration;
     puff.acceleration = { 0.0f, gravity / (duration * duration), 0.0f };
-    puff.radius = radius;
-    puff.stretchPerSpeed = stretchPerSpeed * duration;
+    puff.radius = shape.radius;
+    puff.stretchPerSpeed = shape.stretchPerSpeed * duration;
     puff.density = 1.8f;
     puff.liquid = 1.0f;
     puff.noiseScale = 0.25f;
@@ -240,7 +247,7 @@ std::vector<VolumePuff> BuildWaterSplash(const VolumeSourceSettings& settings, c
         const math::Vector3 velocity = outward * (0.55f + 0.15f * Hash01(seed, i, 2))
             + math::Vector3{ 0.0f, 1.9f + 0.35f * Hash01(seed, i, 3), 0.0f };
         VolumePuff drop = MakeDroplet(range.start, duration, origin + outward * 0.1f, velocity, kGravity,
-                                      0.045f + 0.015f * Hash01(seed, i, 4), 0.28f);
+                                      {0.045f + 0.015f * Hash01(seed, i, 4), 0.28f});
         drop.angularVelocity = RandomAxis(seed, i) * (2.0f / duration);
         drop.noiseSeedOffset = Hash01(seed, i, 8) * 97.0f;
         drop.colorKey = Hash01(seed, i, 9);
@@ -254,7 +261,7 @@ std::vector<VolumePuff> BuildWaterSplash(const VolumeSourceSettings& settings, c
     for (std::uint32_t i = 0; i < 3; ++i) {
         const std::uint32_t index = kCrown + i;
         const math::Vector3 velocity = { Signed(seed, index, 2) * 0.05f, speeds[i], Signed(seed, index, 3) * 0.05f };
-        VolumePuff column = MakeDroplet(range.start + columnDelay, duration, origin, velocity, kGravity, radii[i], 0.28f);
+        VolumePuff column = MakeDroplet(range.start + columnDelay, duration, origin, velocity, kGravity, {radii[i], 0.28f});
         column.lifetime = (duration - columnDelay) * 1.001f;
         column.noiseSeedOffset = Hash01(seed, index, 8) * 97.0f;
         column.colorKey = 0.2f * Hash01(seed, index, 9);
@@ -291,7 +298,7 @@ std::vector<VolumePuff> BuildBloodSpray(const VolumeSourceSettings& settings, co
         const float delay = duration * 0.08f * Hash01(seed, i, 3);
         VolumePuff drop = MakeDroplet(range.start + delay, duration, origin,
                                       direction * (0.85f + 0.45f * Hash01(seed, i, 4)), kGravity,
-                                      0.022f + 0.022f * Hash01(seed, i, 5), 1.2f);
+                                      {0.022f + 0.022f * Hash01(seed, i, 5), 1.2f});
         drop.lifetime = (duration - delay) * (0.75f + 0.25f * Hash01(seed, i, 6)) * 1.001f;
         drop.fadeOut = duration * 0.2f;
         drop.density = 2.0f;
@@ -308,7 +315,7 @@ std::vector<VolumePuff> BuildBloodSpray(const VolumeSourceSettings& settings, co
         const float delay = duration * 0.03f * static_cast<float>(i);
         VolumePuff gush = MakeDroplet(range.start + delay, duration, origin,
                                       direction * (0.55f + 0.2f * Hash01(seed, index, 4)), kGravity,
-                                      0.06f + 0.015f * Hash01(seed, index, 5), 0.8f);
+                                      {0.06f + 0.015f * Hash01(seed, index, 5), 0.8f});
         gush.lifetime = (duration - delay) * 1.001f;
         gush.density = 2.0f;
         gush.noiseScale = 0.35f;
@@ -345,7 +352,7 @@ std::vector<VolumePuff> BuildBloodBurst(const VolumeSourceSettings& settings, co
         const math::Vector3 direction = VolumeRandomInCone(math::Vector3::UP, 80.0f * kDegreesToRadians, seed, i, 1);
         VolumePuff drop = MakeDroplet(range.start, duration, origin,
                                       direction * (0.45f + 0.35f * Hash01(seed, i, 4)), kGravity,
-                                      0.02f + 0.025f * Hash01(seed, i, 5), 1.2f);
+                                      {0.02f + 0.025f * Hash01(seed, i, 5), 1.2f});
         drop.lifetime = duration * (0.7f + 0.3f * Hash01(seed, i, 6)) * 1.001f;
         drop.fadeOut = duration * 0.2f;
         drop.density = 2.0f;
@@ -356,7 +363,7 @@ std::vector<VolumePuff> BuildBloodBurst(const VolumeSourceSettings& settings, co
     }
 
     // 芯: 一瞬膨らんで砕ける塊。
-    VolumePuff core = MakeDroplet(range.start, duration, origin, { 0.0f, 0.1f, 0.0f }, 0.0f, 0.1f, 0.0f);
+    VolumePuff core = MakeDroplet(range.start, duration, origin, { 0.0f, 0.1f, 0.0f }, 0.0f, {0.1f, 0.0f});
     core.lifetime = duration * 0.45f;
     core.fadeOut = duration * 0.3f;
     core.expansionRate = std::log(1.8f) / (duration * 0.45f);

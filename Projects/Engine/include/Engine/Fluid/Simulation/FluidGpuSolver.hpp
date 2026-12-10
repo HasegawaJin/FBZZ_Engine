@@ -90,11 +90,37 @@ private:
     using OwnedTexture = renderer::OwnedResource<renderer::TextureTag>;
     using OwnedConstant = renderer::OwnedResource<renderer::ConstantBufferTag>;
 
+    /// @brief ディスパッチの発行先 (レンダラーと資源管理) をひとまとめにした借用。
+    struct GpuContext {
+        renderer::IRenderer& renderer; ///< 計算ディスパッチを発行するレンダラー。
+        renderer::ResourceManager& resources; ///< 定数の更新と GPU 資源の参照に使う資源管理。
+    };
+    /// @brief 1 刻みの途中で受け渡す値 (速度の確定側と作業側の入れ替えを含む)。
+    struct StepState {
+        GpuContext gpu; ///< この刻みのディスパッチ発行先。
+        ConstantHandle constants; ///< この刻みの定数バッファ。
+        bool hasVorticity; ///< 渦度保存を行うか (vorticity > 0)。
+        bool sharp; ///< 移流で往復 (MacCormack) の後退段を使うか。
+        std::size_t current; ///< m_velocity のうち今の確定速度を指す添字。
+        TextureHandle velocity; ///< 今の確定速度 (読む側)。
+        TextureHandle spare; ///< 次の速度を書く作業側。
+    };
+
     FBZZ_ENGINE_API void Step(renderer::IRenderer& renderer, renderer::ResourceManager& resources, float dt);
-    FBZZ_ENGINE_API void Run(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
+    void SwapVelocity(StepState& state);
+    void StepSourcesAndForces(StepState& state);
+    void StepVorticityConfinement(StepState& state);
+    void StepPressureProjection(StepState& state);
+    void AdvectAndCorrect(const StepState& state, TextureHandle original, TextureHandle corrected);
+    void StepAdvectVelocity(StepState& state);
+    FBZZ_ENGINE_API void Run(const GpuContext& gpu,
              renderer::ResourceHandle<renderer::ShaderTag> shader, ConstantHandle constants,
              std::initializer_list<TextureBinding> inputs, std::initializer_list<TextureBinding> outputs,
              ConstantHandle passConstants = {});
+    void AttachToOwner(renderer::ResourceManager& resources);
+    bool LoadKernels(renderer::ResourceManager& resources, std::string& outError);
+    bool EnsureTextures(renderer::ResourceManager& resources, int clampedResolution, std::string& outError);
+    bool EnsureConstantBuffers(renderer::ResourceManager& resources, std::string& outError);
     FBZZ_ENGINE_API void ReleaseTextures();
     /// @note 全 GPU ハンドルを返して未準備へ戻す。何度呼んでもよい。
     FBZZ_ENGINE_API void ReleaseAllHandles();
