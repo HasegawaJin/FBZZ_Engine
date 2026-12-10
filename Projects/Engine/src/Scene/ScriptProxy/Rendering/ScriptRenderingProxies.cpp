@@ -115,35 +115,35 @@ void ScriptMeshProxy::SetProceduralMaterial(std::string_view path) const
 void ScriptGraphicsProxy::SetBrightness(float value) const
 {
     if (auto* settings = ActiveRenderSettings()) {
-        settings->userBrightness = std::clamp(value, 0.1f, 4.0f);
+        settings->display.brightness = std::clamp(value, 0.1f, 4.0f);
     }
 }
 
 
 float ScriptGraphicsProxy::GetBrightness() const
 {
-    return RenderSettingsForRead().userBrightness;
+    return RenderSettingsForRead().display.brightness;
 }
 
 
 void ScriptGraphicsProxy::SetBloomScale(float value) const
 {
     if (auto* settings = ActiveRenderSettings()) {
-        settings->userBloomScale = std::clamp(value, 0.0f, 2.0f);
+        settings->display.bloomScale = std::clamp(value, 0.0f, 2.0f);
     }
 }
 
 
 float ScriptGraphicsProxy::GetBloomScale() const
 {
-    return RenderSettingsForRead().userBloomScale;
+    return RenderSettingsForRead().display.bloomScale;
 }
 
 
 void ScriptGraphicsProxy::SetRenderScale(float scale) const
 {
     if (auto* settings = ActiveRenderSettings()) {
-        settings->renderScale =
+        settings->display.renderScale =
             std::clamp(scale, renderer::kMinRenderScale, renderer::kMaxRenderScale);
     }
 }
@@ -151,7 +151,7 @@ void ScriptGraphicsProxy::SetRenderScale(float scale) const
 
 float ScriptGraphicsProxy::GetRenderScale() const
 {
-    return RenderSettingsForRead().renderScale;
+    return RenderSettingsForRead().display.renderScale;
 }
 
 
@@ -172,14 +172,14 @@ renderer::QualityPreset ScriptGraphicsProxy::GetQualityPreset() const
 void ScriptGraphicsProxy::SetShadowsEnabled(bool enabled) const
 {
     if (auto* settings = ActiveRenderSettings()) {
-        settings->shadowEnabled = enabled;
+        settings->shadow.enabled = enabled;
     }
 }
 
 
 bool ScriptGraphicsProxy::GetShadowsEnabled() const
 {
-    return RenderSettingsForRead().shadowEnabled;
+    return RenderSettingsForRead().shadow.enabled;
 }
 
 

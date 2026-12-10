@@ -812,7 +812,7 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     camera.m_near = 0.1f;
     camera.m_far = 20;
     renderer::RenderSettings settings;
-    settings.viewMode = renderer::ViewMode::RayGeometricNormal;
+    settings.plan.viewMode = renderer::ViewMode::RayGeometricNormal;
     renderer::RenderPassHandles handles;
     renderer::RenderViewResources view;
     renderer::RenderViewInputs context{{}, {device, resources, camera, settings, target, ~0u, handles}};
@@ -845,7 +845,7 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     EXPECT_NEAR(normal[1], 0.5f + 0.5f / std::sqrt(5.0f), 0.002f);
     EXPECT_NEAR(normal[2], 0.5f - 1.0f / std::sqrt(5.0f), 0.002f);
     EXPECT_EQ(renderer::RayTracingView(view).debug.gpu.instanceCount, 1u);
-    settings.viewMode = renderer::ViewMode::RayHitDistance;
+    settings.plan.viewMode = renderer::ViewMode::RayHitDistance;
     const auto distance = render();
     ASSERT_EQ(distance.size(), 4u);
     EXPECT_NEAR(distance[0], 4.0f / 5.0f, 0.002f);
@@ -853,14 +853,14 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     camera.m_projection = renderer::ProjectionMode::Orthographic;
     camera.m_orthoHeight = 100;
     camera.m_far = 1000;
-    settings.viewMode = renderer::ViewMode::RayGeometricNormal;
+    settings.plan.viewMode = renderer::ViewMode::RayGeometricNormal;
     source->geometry.EditObjects()[0].world = math::Matrix4::Scale({-2, 3, 0.5f});
     const auto mirrored = render();
     ASSERT_EQ(mirrored.size(), 4u);
     EXPECT_NEAR(mirrored[0], 0.5f, 0.002f);
     EXPECT_NEAR(mirrored[1], 0.5f - 0.5f / std::sqrt(145.0f), 0.002f);
     EXPECT_NEAR(mirrored[2], 0.5f + 6.0f / std::sqrt(145.0f), 0.002f);
-    settings.viewMode = renderer::ViewMode::RayInstanceId;
+    settings.plan.viewMode = renderer::ViewMode::RayInstanceId;
     const auto identity = render();
     ASSERT_EQ(identity.size(), 4u);
     EXPECT_GE(identity[0], 0.249f);
@@ -1040,9 +1040,9 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
         {renderer::OpaqueRenderPath::FORWARD_DEPTH_NORMAL}));
     ASSERT_TRUE(prepare());
     EXPECT_EQ(renderer::RayTracingView(view).reflection.gpu.topLevel, originalTop);
-    settings.passOverrides.push_back({"RayReflection", false});
+    settings.graph.passOverrides.push_back({"RayReflection", false});
     EXPECT_FALSE(prepare());
-    settings.passOverrides.clear();
+    settings.graph.passOverrides.clear();
     settings.modeRequest.mode = renderer::RenderMode::RASTER;
     EXPECT_FALSE(prepare());
     EXPECT_FALSE(renderer::RayTracingView(view).reflection.gpu.ready);
@@ -1104,7 +1104,7 @@ TEST_F(RayTracingTest, ProjectQueryDistinguishesNotRequestedDisabledAndEmpty)
 
     context.experimentalFeaturesEnabled = true;
     EXPECT_FALSE(renderer::NeedsRaySceneInputs(context));
-    settings.projectRayQueryInputs = true;
+    settings.plan.projectRayQueryInputs = true;
     EXPECT_TRUE(renderer::NeedsRaySceneInputs(context));
     const auto empty = renderer::PrepareProjectRayQueryScene(context, shared, true);
     EXPECT_EQ(empty.status, Status::READY);

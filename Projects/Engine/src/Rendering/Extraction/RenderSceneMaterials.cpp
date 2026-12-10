@@ -224,7 +224,7 @@ void ProcessViewMaterials(ViewMaterialPass& pass)
     const auto& context = pass.context;
     detail::RenderPhaseTimer<DIAGNOSTICS_ENABLED> setupTimer(phases.stateSlotsNs);
     // オブジェクトごとの準備: 選択状態を求め、材質 Component が無い場合も未割当として扱う。
-    const bool hasSelection = !context.settings.selectedObjects.empty();
+    const bool hasSelection = !context.settings.selection.selectedObjects.empty();
     const auto objects = pass.snapshot.Objects();
     auto& flags = pass.snapshot.EditView().selection.EditFlags();
     if (hasSelection) {

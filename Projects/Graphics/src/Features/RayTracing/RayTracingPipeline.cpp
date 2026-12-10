@@ -112,7 +112,7 @@ bool PrepareRayDebugView(RenderViewInputs& context, RenderViewResources& view, C
         return false;
     }
     rayShared.geometry.Trim(context.resources, context.frameStamp);
-    if (!IsRayDebugView(context.settings.viewMode) || !context.info.GetCapabilities().inlineRayQuery
+    if (!IsRayDebugView(context.settings.plan.viewMode) || !context.info.GetCapabilities().inlineRayQuery
         || !context.renderInputs || !context.width || !context.height) {
         return false;
     }
@@ -164,7 +164,7 @@ bool IsReflectionSceneCovered(RenderViewInputs& context, const RayReflectionView
 {
     const bool covered = state.scene.diagnostics.empty() && state.scene.surfaceDiagnostics.empty()
         && opaquePlan.UsesDeferredLighting() && !context.settings.IsUnlit() && !context.settings.IsWireframe()
-        && !IsRayDebugView(context.settings.viewMode) && context.rayPathLightingSupported
+        && !IsRayDebugView(context.settings.plan.viewMode) && context.rayPathLightingSupported
         && RayLightingOf(context.Lighting()).complete && context.Lighting().cloudShadowStrength == 0.0f
         && !context.settings.postProcess.fog.enabled && !context.settings.froxelFog.enabled
         && !context.settings.volumetricLight.enabled
@@ -172,7 +172,7 @@ bool IsReflectionSceneCovered(RenderViewInputs& context, const RayReflectionView
     if (!covered) {
         return false;
     }
-    for (const auto& override : context.settings.passOverrides) {
+    for (const auto& override : context.settings.graph.passOverrides) {
         if (!override.enabled && (override.name == passname::RAY_REFLECTION || override.name == passname::DEFERRED_GBUFFER)) {
             return false;
         }

@@ -23,7 +23,7 @@ void BindTerrainStrip(const RenderViewInputs& ctx, const RenderTerrainPatch& pat
 {
     // 地形の最も細かい LOD (LOD0) を、トライアングルストリップ (三角形を 1 頂点ずつ足してつなぐ形式。インデックスの量が少ない) で描く設定にする。
     // 条件に合わないとき (LOD0 以外、設定がストリップではない、ストリップ用のインデックスが無い) は何もしない。
-    if (lod != 0 || ctx.settings.rasterGeometryMode != RasterGeometryMode::TRIANGLE_STRIP
+    if (lod != 0 || ctx.settings.geometry.rasterMode != RasterGeometryMode::TRIANGLE_STRIP
         || !patch.lod0Strip.buffer.IsValid() || patch.lod0Strip.count == 0) {
         return;
     }

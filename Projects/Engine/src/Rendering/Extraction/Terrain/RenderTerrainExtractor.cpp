@@ -127,7 +127,7 @@ struct TerrainCollectState {
 /// @brief GPU 駆動のジオメトリ (間接描画・メッシュシェーダー) を使う設定か。
 bool UsesGpuTerrainGeometry(const RenderViewInputs& context)
 {
-    const auto drawMode = context.settings.geometryDrawMode;
+    const auto drawMode = context.settings.geometry.drawMode;
     return context.info.SupportsIndirectDraw()
         && (drawMode == renderer::GeometryDrawMode::GPU_INDIRECT || drawMode == renderer::GeometryDrawMode::MESH_SHADER);
 }
@@ -287,7 +287,7 @@ void CollectTerrainInputs(const RenderViewInputs& context, renderer::EffectRende
     auto& candidates = candidateLease.Entities();
     const auto entities = scene.GetEntities<TerrainComponent>();
     candidates.assign(entities.begin(), entities.end());
-    const RenderSelectionLookup selection(context.settings.selectedObjects);
+    const RenderSelectionLookup selection(context.settings.selection.selectedObjects);
     state.selection = &selection;
     state.collectPhases = IsTerrainPhaseCaptureRequested();
     // 隣接タイルを先に失効させ、同じフレームの出力が破棄済みバッファを参照しないようにする。

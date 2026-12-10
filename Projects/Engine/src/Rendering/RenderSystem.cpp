@@ -98,8 +98,8 @@ struct ViewCall {
 uint32_t ResolveViewKey(const RenderSystemUIOptions* ui, const renderer::RenderSettings* settings)
 {
     uint32_t viewKey = ui ? static_cast<uint32_t>(ui->targetView) + 1u : 0u;
-    if (settings && settings->sequenceMovieSamplesPerDispatch) {
-        viewKey = renderer::RenderSettings::SEQUENCE_MOVIE_VIEW;
+    if (settings && settings->plan.sequenceMovieSamplesPerDispatch) {
+        viewKey = renderer::RenderPlanSettings::SEQUENCE_MOVIE_VIEW;
     }
     return viewKey;
 }
@@ -172,7 +172,7 @@ void LogObjectMaskState(const char* reason, const renderer::RenderSettings& rs,
     const void* active   = static_cast<const void*>(
         core::Application::Get().GetActiveRenderSettings());
     FBZZ_LOG_INFO("ObjectMask: %s (requests=%zu / reader=%p declared=%p %s)",
-                  reason, rs.objectMaskRequests.size(), readFrom, active,
+                  reason, rs.selection.objectMaskRequests.size(), readFrom, active,
                   readFrom == active ? "match" : "mismatch");
 }
 
@@ -313,7 +313,7 @@ void FinishPassContext(RenderViewInputs& passCtx, const ViewEnv& env, const View
     if (env.call.options.debugView) {
         passCtx.debugView = *env.call.options.debugView;
     }
-    passCtx.directionalShadowBakeEnabled = env.rs.shadowEnabled && prepared.lighting.dirShadowBakeLight != EntityID::INVALID;
+    passCtx.directionalShadowBakeEnabled = env.rs.shadow.enabled && prepared.lighting.dirShadowBakeLight != EntityID::INVALID;
     passCtx.staticShadowCache = prepared.shadowPreparation.cache;
     renderer::PrepareViewPassContext(passCtx, env.viewTargets);
 }
@@ -330,7 +330,7 @@ void SubmitViewLighting(RenderViewInputs& passCtx, const ViewEnv& env, ViewPrepa
     const math::Frustum& cameraFrustum, renderer::OcclusionCuller& occlusionCuller)
 {
     auto& lighting = prepared.lighting;
-    lighting.shadowStrength = env.rs.shadowEnabled && lighting.dirCastShadows ? lighting.shadowStrength : 0.0f;
+    lighting.shadowStrength = env.rs.shadow.enabled && lighting.dirCastShadows ? lighting.shadowStrength : 0.0f;
     lighting.punctualShadowResolution = prepared.punctualShadowRes;
     lighting.cloudShadowTime = env.call.time;
     auto& lightingInput = static_cast<renderer::RenderLightingInput&>(lighting);

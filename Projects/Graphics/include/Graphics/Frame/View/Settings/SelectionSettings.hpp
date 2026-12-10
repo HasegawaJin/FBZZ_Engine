@@ -1,9 +1,12 @@
 /// @file    SelectionSettings.hpp
-/// @brief   選択アウトラインとオブジェクトマスクの要求の型。
+/// @brief   選択アウトラインとオブジェクトマスクの要求の設定と項目一覧。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
+#include <Graphics/Frame/View/Settings/SettingField.hpp>
 #include <cstdint>
+#include <tuple>
+#include <vector>
 
 namespace fbzz::renderer {
 
@@ -48,5 +51,35 @@ struct RenderObjectMaskRequest {
 {
     return request.frame == frameCount || request.frame + 1 == frameCount;
 }
+
+/// @brief エディターの選択アウトラインと、スクリプトのオブジェクトマスク要求の設定。
+/// @note selectedObjects と objectMaskRequests は毎フレーム組み立てる実行時の値で、保存しない。
+struct SelectionSettings {
+    bool showOutline = true;  ///< 選択アウトラインを描くか。
+    float outlineWidth = 0.045f;  ///< 選択アウトラインの太さ。
+    float outlineColor[4] = { 1.0f, 0.82f, 0.22f, 1.0f };  ///< 選択アウトラインの色 (RGBA)。
+    std::vector<RenderSelectionID> selectedObjects;  ///< アウトラインを描く選択中のオブジェクト。
+    /// @note ランタイムの輪郭要求。エディタ選択とは別の RT (objectMask) へ描かれ、
+    /// @note 見た目は CustomPostProcess のシェーダーが決める。ProjectSettings へは保存しない。
+    std::vector<RenderObjectMaskRequest> objectMaskRequests;
+};
+
+/// @brief SelectionSettings の項目一覧。
+/// @note アウトラインの 3 項目は ProjectSettings.toml の `[render]` だけが保存する (アセットは保存もコピーもしない)。
+/// @note リスト 2 つは実行時の値で、どの保存先も保存しない。
+/// @note `InProject` の綴りは ProjectSettings.toml の `[render]` の旧来のキー。
+inline constexpr auto SELECTION_SETTINGS_FIELDS = std::tuple{
+    RuntimeField("showOutline", &SelectionSettings::showOutline).InProject("showSelectionOutline"),
+    RuntimeField("outlineWidth", &SelectionSettings::outlineWidth).InProject("outlineWidth"),
+    RuntimeField("outlineColor", &SelectionSettings::outlineColor).InProject("outlineColor"),
+    RuntimeField("selectedObjects", &SelectionSettings::selectedObjects),
+    RuntimeField("objectMaskRequests", &SelectionSettings::objectMaskRequests),
+};
+static_assert(IsCompleteSettingFieldList<SelectionSettings>(SELECTION_SETTINGS_FIELDS),
+    "SelectionSettings にメンバーを足したら SELECTION_SETTINGS_FIELDS へも 1 行足すこと。");
+
+/// @brief SelectionSettings の項目一覧を、節ごとの処理 (コピー・Reflect) が型から引けるよう登録する。
+template<>
+inline constexpr auto SETTING_FIELDS_OF<SelectionSettings> = SELECTION_SETTINGS_FIELDS;
 
 } // namespace fbzz::renderer

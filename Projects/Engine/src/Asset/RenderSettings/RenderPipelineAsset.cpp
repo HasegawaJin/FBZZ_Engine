@@ -31,37 +31,11 @@ namespace {
 /// @brief アセットが所有する項目だけを source から target へ複製する。Volume・環境・実行時設定・診断設定は target のまま残す。
 /// @param[in] source 複製元。
 /// @param[out] target 複製先。アセットが所有しない項目は変更しない。
+/// @note 複製する項目は、各節の項目一覧で「アセットが持つ」と印を付けた項目だけ。項目を足したときの複製の書き足しは要らない。
 void CopyOwned(const renderer::RenderSettings& source, renderer::RenderSettings& target)
 {
-    // 機能別の構造体は、項目一覧で「アセットが持つ」と印を付けた項目だけを複製する。
-    // 項目を足したときの複製の書き足しは要らず、診断表示 (debugVisualizeCascades など) と Volume の項目は触らない。
-    constexpr renderer::SettingOwner OWNED = renderer::SettingOwner::Asset;
-    renderer::CopySettingFields(source.modeRequest, target.modeRequest, renderer::RENDER_MODE_REQUEST_FIELDS, OWNED);
-    renderer::CopySettingFields(source.hybridQuality, target.hybridQuality, renderer::HYBRID_QUALITY_FIELDS, OWNED);
-    renderer::CopySettingFields(source.shadow, target.shadow, renderer::SHADOW_SETTINGS_FIELDS, OWNED);
-    renderer::CopySettingFields(source.clustered, target.clustered, renderer::CLUSTERED_SETTINGS_FIELDS, OWNED);
-    renderer::CopySettingFields(source.froxelFog, target.froxelFog, renderer::FROXEL_FOG_SETTINGS_FIELDS, OWNED);
-
-    // 機能別の構造体にまだ入っていないばらのメンバーは 1 つずつ複製する。
-    target.pipeline = source.pipeline;
-    target.shadowEnabled = source.shadowEnabled;
-    target.geometryDrawMode = source.geometryDrawMode;
-    target.gpuInstancing = source.gpuInstancing;
-    target.asyncCompute = source.asyncCompute;
-    target.particleBudget = source.particleBudget;
-    target.particleBudgetEnabled = source.particleBudgetEnabled;
-    target.schedulePolicy = source.schedulePolicy;
-    target.passOverrides = source.passOverrides;
+    renderer::CopySettingsOwnedBy(source, target, renderer::SettingOwner::Asset);
 }
-
-/// @brief 保存名の並び。添字が列挙値の整数表現で、既存の .fzdata の綴りと同じ。
-constexpr const char* PIPELINE_NAMES[] = {"Forward", "Deferred", "Forward+", "Deferred+"};
-constexpr const char* GEOMETRY_NAMES[] = {"cpu", "indirect", "mesh", "instances"};
-constexpr const char* SCHEDULE_POLICY_NAMES[] = {"RegistrationOrder", "MinimizeLifetimes"};
-
-} // namespace
-
-namespace {
 
 /// @brief シャドウマップとフロクセルの寸法に使える符号付き整数の上限。
 constexpr auto MAX_SIGNED_DIMENSION = static_cast<uint32_t>(renderer::MAX_SETTING_DIMENSION);
@@ -71,17 +45,11 @@ constexpr auto MAX_SIGNED_DIMENSION = static_cast<uint32_t>(renderer::MAX_SETTIN
 /// @return 範囲内なら true。
 bool RenderModesValid(const renderer::RenderSettings& value)
 {
-    // アセットに保存できる描画モードとレンダーグラフの設定を確認する。
-    if (static_cast<unsigned>(value.geometryDrawMode) > static_cast<unsigned>(renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT)) {
+    // 保存名のある列挙値 (パイプライン・描画方式・RT のモード・スケジュール方針) は、項目一覧の保存名の数を範囲とする。
+    if (!renderer::AreSettingEnumsInRange(value, renderer::SettingOwner::Asset)) {
         return false;
     }
-    if (!renderer::IsHybridQualityValid(value.hybridQuality)) {
-        return false;
-    }
-    return static_cast<unsigned>(value.pipeline) <= static_cast<unsigned>(renderer::RenderingPipeline::DeferredPlus)
-        && static_cast<unsigned>(value.modeRequest.mode) <= static_cast<unsigned>(renderer::RenderMode::PATH_TRACING)
-        && static_cast<unsigned>(value.modeRequest.pathProfile) <= static_cast<unsigned>(renderer::PathTracingProfile::GAME)
-        && static_cast<unsigned>(value.schedulePolicy) <= static_cast<unsigned>(renderer::RenderGraphSchedulePolicy::MinimizeLifetimes);
+    return renderer::IsHybridQualityValid(value.hybridQuality);
 }
 
 /// @brief シャドウの解像度・カスケード・距離・半径が有効な範囲か調べる。
@@ -127,7 +95,7 @@ bool ClusteredFroxelAndPassesValid(const renderer::RenderSettings& value)
     }
 
     // レンダーグラフの上書きで参照するパスとリソースに名前が必要。
-    for (const auto& entry : value.passOverrides) {
+    for (const auto& entry : value.graph.passOverrides) {
         if (entry.name.empty()) {
             return false;
         }
@@ -170,14 +138,12 @@ void ReflectRenderAndHybrid(scene::IReflector& reflector, renderer::RenderSettin
 {
     {
         util::ObjectScope scope(reflector, "render");
-        util::LabeledEnumField(reflector, "pipeline", settings.pipeline, PIPELINE_NAMES);
+        util::ReflectSettingFields(reflector, settings.plan, renderer::RENDER_PLAN_SETTINGS_FIELDS, util::SettingFormat::Asset);
         // UI の編集可否だけを制限し、TOML は保存済み RT 要求をそのまま保持する。
         reflector.SetFieldEnabled(core::DeveloperMode::IsEnabled());
         util::ReflectSettingFields(reflector, settings.modeRequest, renderer::RENDER_MODE_REQUEST_FIELDS, util::SettingFormat::Asset);
         reflector.SetFieldEnabled(true);
-        util::LabeledEnumField(reflector, "geometryMode", settings.geometryDrawMode, GEOMETRY_NAMES);
-        reflector.Field("gpuInstancing", settings.gpuInstancing);
-        reflector.Field("asyncCompute", settings.asyncCompute);
+        util::ReflectSettingFields(reflector, settings.geometry, renderer::GEOMETRY_SETTINGS_FIELDS, util::SettingFormat::Asset);
     }
     {
         util::ObjectScope scope(reflector, "hybrid");
@@ -187,14 +153,12 @@ void ReflectRenderAndHybrid(scene::IReflector& reflector, renderer::RenderSettin
     }
 }
 
-/// @brief shadow セクション (解像度・カスケード・PCF・PCSS・点光源の影) を登録する。
+/// @brief shadow セクション (影の ON/OFF・解像度・カスケード・PCF・PCSS・点光源の影) を登録する。
 /// @param[in,out] reflector 項目を登録する Reflector。
 /// @param[in,out] settings 登録する設定。
 void ReflectShadowSection(scene::IReflector& reflector, renderer::RenderSettings& settings)
 {
     util::ObjectScope scope(reflector, "shadow");
-    // 影の ON/OFF は構造体の外のメンバーなので、先頭の項目として別に宣言する。
-    reflector.Field("enabled", settings.shadowEnabled);
     util::ReflectSettingFields(reflector, settings.shadow, renderer::SHADOW_SETTINGS_FIELDS, util::SettingFormat::Asset);
 }
 
@@ -209,8 +173,7 @@ void ReflectClusteredParticlesFroxel(scene::IReflector& reflector, renderer::Ren
     }
     {
         util::ObjectScope scope(reflector, "particles");
-        reflector.Field("enabled", settings.particleBudgetEnabled);
-        reflector.Field("budget", settings.particleBudget);
+        util::ReflectSettingFields(reflector, settings.particles, renderer::PARTICLE_SETTINGS_FIELDS, util::SettingFormat::Asset);
     }
     {
         // 保存するのはグリッド寸法だけ。残りの項目は Volume が供給する。
@@ -227,14 +190,16 @@ void ReflectGraphSection(scene::IReflector& reflector, renderer::RenderSettings&
                          std::vector<size_t>& preservedPassIndices)
 {
     util::ObjectScope graphScope(reflector, "graph");
-    util::LabeledEnumField(reflector, "schedulePolicy", settings.schedulePolicy, SCHEDULE_POLICY_NAMES);
+    // スケジュール方針は項目一覧が宣言する。passOverrides は一覧が読み飛ばすので、直後に手で宣言する。
+    util::ReflectSettingFields(reflector, settings.graph, renderer::RENDER_GRAPH_SETTINGS_FIELDS, util::SettingFormat::Asset);
     // 要素の追加・削除・並べ替えを Inspector から受けるため、ObjectListField ではなく手で展開する。
-    const size_t count = reflector.BeginObjectList("passOverrides", settings.passOverrides.size());
-    settings.passOverrides.resize(count);
+    auto& passOverrides = settings.graph.passOverrides;
+    const size_t count = reflector.BeginObjectList("passOverrides", passOverrides.size());
+    passOverrides.resize(count);
     preservedPassIndices.resize(count, scene::IReflector::NO_REMOVE);
     for (size_t i = 0; i < count; ++i) {
         reflector.BeginObjectElement(i);
-        auto& entry = settings.passOverrides[i];
+        auto& entry = passOverrides[i];
         reflector.Field("name", entry.name);
         reflector.Field("enabled", entry.enabled);
         reflector.Field("allowCulling", entry.allowCulling);
@@ -242,20 +207,20 @@ void ReflectGraphSection(scene::IReflector& reflector, renderer::RenderSettings&
         reflector.EndObjectElement();
     }
     const size_t removed = reflector.EndObjectList();
-    if (removed < settings.passOverrides.size()) {
-        settings.passOverrides.erase(settings.passOverrides.begin() + static_cast<std::ptrdiff_t>(removed));
+    if (removed < passOverrides.size()) {
+        passOverrides.erase(passOverrides.begin() + static_cast<std::ptrdiff_t>(removed));
         preservedPassIndices.erase(preservedPassIndices.begin() + static_cast<std::ptrdiff_t>(removed));
         return;
     }
     size_t from = 0;
     size_t to = 0;
-    if (reflector.ObjectListMove(from, to) && from < settings.passOverrides.size()
-        && to < settings.passOverrides.size() && from != to) {
-        auto moved = std::move(settings.passOverrides[from]);
+    if (reflector.ObjectListMove(from, to) && from < passOverrides.size()
+        && to < passOverrides.size() && from != to) {
+        auto moved = std::move(passOverrides[from]);
         const size_t preserved = preservedPassIndices[from];
-        settings.passOverrides.erase(settings.passOverrides.begin() + static_cast<std::ptrdiff_t>(from));
+        passOverrides.erase(passOverrides.begin() + static_cast<std::ptrdiff_t>(from));
         preservedPassIndices.erase(preservedPassIndices.begin() + static_cast<std::ptrdiff_t>(from));
-        settings.passOverrides.insert(settings.passOverrides.begin() + static_cast<std::ptrdiff_t>(to), std::move(moved));
+        passOverrides.insert(passOverrides.begin() + static_cast<std::ptrdiff_t>(to), std::move(moved));
         preservedPassIndices.insert(preservedPassIndices.begin() + static_cast<std::ptrdiff_t>(to), preserved);
     }
 }

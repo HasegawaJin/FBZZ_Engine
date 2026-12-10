@@ -253,12 +253,12 @@ protected:
         ASSERT_TRUE(m_target.IsValid());
         m_settings.StripDebugVisualization();
         m_debugView.StripForGameView();
-        m_settings.pipeline = renderer::RenderingPipeline::Forward;
-        m_settings.viewMode = renderer::ViewMode::Unlit;
-        m_settings.shadowEnabled = false;
-        m_settings.gpuInstancing = false;
-        m_settings.geometryDrawMode = renderer::GeometryDrawMode::CPU;
-        m_settings.asyncCompute = false;
+        m_settings.plan.pipeline = renderer::RenderingPipeline::Forward;
+        m_settings.plan.viewMode = renderer::ViewMode::Unlit;
+        m_settings.shadow.enabled = false;
+        m_settings.geometry.gpuInstancing = false;
+        m_settings.geometry.drawMode = renderer::GeometryDrawMode::CPU;
+        m_settings.geometry.asyncCompute = false;
         m_settings.postProcess.fxaaEnabled = false;
         m_settings.postProcess.bloom.enabled = false;
         m_settings.postProcess.ambientOcclusion.enabled = false;
@@ -876,7 +876,7 @@ protected:
         const uint32_t rows = (count + columns - 1) / columns;
         const uint32_t visibleCount = count * visiblePercent / 100;
         m_camera.m_orthoHeight = static_cast<float>(rows) * 1.25f + 2;
-        m_settings.gpuInstancing = batching;
+        m_settings.geometry.gpuInstancing = batching;
         m_useFrameCache = useFrameCache;
         m_twoViews = twoViews;
         m_changedPercent = (std::min)(100u, FrameSetting("FBZZ_REGULAR_MESH_MOVE_PERCENT", changedPercent));
@@ -899,8 +899,8 @@ protected:
                 (static_cast<float>(index / columns) - static_cast<float>(rows - 1) * 0.5f) * 1.1f, 0};
         }
         if (shadows) {
-            m_settings.viewMode = renderer::ViewMode::Lit;
-            m_settings.shadowEnabled = true;
+            m_settings.plan.viewMode = renderer::ViewMode::Lit;
+            m_settings.shadow.enabled = true;
             m_settings.shadow.mapResolution = 1024;
             m_settings.shadow.punctualMapResolution = 1024;
             m_settings.shadow.cascadeCount = 4;

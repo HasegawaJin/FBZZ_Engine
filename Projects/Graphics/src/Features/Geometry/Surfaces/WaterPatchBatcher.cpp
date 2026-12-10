@@ -38,7 +38,7 @@ public:
     {
         // 視錐台の外にあるパッチも、GPU の視錐台カリングを使う経路でだけ候補に残す。ほかの経路やカスタムシェーダーでは、CPU の可視判定を使う。
         m_gpuCulling = enableGpuGeometry && enableInstances && input.adaptivePatchLod
-            && ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INDIRECT
+            && ctx.settings.geometry.drawMode == GeometryDrawMode::GPU_INDIRECT
             && ctx.frustumCullingEnabled && ctx.info.SupportsIndirectDraw();
     }
 
@@ -49,8 +49,8 @@ public:
     /// @note カスタム shader と GPU 間接経路は既存の面順序と indexCount / 3 契約を保つ。
     [[nodiscard]] bool UsesStrip(bool allowStrip) const
     {
-        return allowStrip && m_enableInstances && m_ctx.settings.rasterGeometryMode == RasterGeometryMode::TRIANGLE_STRIP
-            && m_ctx.settings.geometryDrawMode != GeometryDrawMode::GPU_INDIRECT;
+        return allowStrip && m_enableInstances && m_ctx.settings.geometry.rasterMode == RasterGeometryMode::TRIANGLE_STRIP
+            && m_ctx.settings.geometry.drawMode != GeometryDrawMode::GPU_INDIRECT;
     }
 
     /// @brief WaterPatchVisitor が選んだパッチを 1 つ受け取り、束へ積むか即座に描画コールバックへ渡す。
@@ -116,7 +116,7 @@ WaterGpuDraw WaterPatchBatcher::PrepareGpuDraw(const WaterCB& cb, std::span<cons
         return result;
     }
     auto& handles = GetWaterDrawResources(ctx.resources);
-    if (ctx.settings.geometryDrawMode != GeometryDrawMode::GPU_INDIRECT
+    if (ctx.settings.geometry.drawMode != GeometryDrawMode::GPU_INDIRECT
         || bounds.size() != instances.size() || !ctx.info.SupportsIndirectDraw()
         || !ctx.frustumCullingEnabled || !handles.geometrySelection) {
         return result;
@@ -212,7 +212,7 @@ void WaterPatchBatcher::Flush()
         return;
     }
     auto buffer = (m_instances.size() > 1 || (m_enableGpuGeometry
-        && m_ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INDIRECT))
+        && m_ctx.settings.geometry.drawMode == GeometryDrawMode::GPU_INDIRECT))
         ? GetWaterDrawResources(m_ctx.resources).patchInstances.Acquire(m_ctx.resources, m_instances.size(), sizeof(WaterPatchInstance))
         : ResourceHandle<StructuredBufferTag>{};
     // インスタンスのバッファが借りられたときは、束全体を 1 回の描画コールバックで提出する。借りられなければ、パッチごとに提出する。

@@ -175,7 +175,7 @@ void FillBasicConstants(PostProcCB& postData, const RenderViewInputs& ctx)
     postData.time = ctx.time;
     // ユーザー設定の発光量はボリューム合成の影響を受けない rs から掛ける。
     postData.bloomIntensity =
-        (pp.bloom.enabled ? pp.bloom.intensity : 0.0f) * (std::max)(rs.userBloomScale, 0.0f);
+        (pp.bloom.enabled ? pp.bloom.intensity : 0.0f) * (std::max)(rs.display.bloomScale, 0.0f);
     // 距離フォグ (遠くを霞ませる効果) の設定。
     postData.fogDensity = pp.fog.enabled ? pp.fog.density : 0.0f;
     postData.fogFar = pp.fog.farDistance;
@@ -257,7 +257,7 @@ void FillStyleConstants(PostProcCB& postData, const RenderSettings& rs)
     postData.colorFilter[2] = pp.imageQuality.colorFilter[2];
     // ユーザー設定の明るさ。ボリューム合成の影響を受けない rs から直に読む。
     // 画面フェード (暗転・白転など) の色と量。
-    postData.userBrightness     = rs.userBrightness;
+    postData.userBrightness     = rs.display.brightness;
     postData.screenFadeAlpha    = pp.screenFadeAlpha;
     postData.screenFadeColor[0] = pp.screenFadeColor[0];
     postData.screenFadeColor[1] = pp.screenFadeColor[1];

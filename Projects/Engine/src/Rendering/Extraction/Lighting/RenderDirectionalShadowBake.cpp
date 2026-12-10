@@ -616,7 +616,7 @@ void ProcessDirectionalShadowBake(Scene& scene, renderer::IRenderer& renderer,
         return;
     }
     auto& owner = resources.Lifetime().AcquireOwnedSystem<DirectionalShadowBakeOwner>();
-    if (!settings.shadowEnabled || settings.shadow.cascadeCount < 2 || SelectBakeLight(scene) != s_pending.light) {
+    if (!settings.shadow.enabled || settings.shadow.cascadeCount < 2 || SelectBakeLight(scene) != s_pending.light) {
         s_pending.status = Status::UNAVAILABLE;
         owner.snapshot.reset();
         return;

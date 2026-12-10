@@ -395,7 +395,7 @@ protected:
     void SetUp() override
     {
         WaterFarRenderPassTest::SetUp();
-        m_settings.shadowEnabled = m_settings.gpuInstancing = false;
+        m_settings.shadow.enabled = m_settings.geometry.gpuInstancing = false;
         m_handles.frameCB = m_resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
         m_handles.objectCB = m_resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
         m_handles.lightCB = m_resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
@@ -956,7 +956,7 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
     camera.LookAt({0, 0, 0});
     camera.m_far = 200;
     renderer::RenderSettings settings;
-    settings.geometryDrawMode = renderer::GeometryDrawMode::CPU;
+    settings.geometry.drawMode = renderer::GeometryDrawMode::CPU;
     renderer::RenderPassHandles handles;
     renderer::SizedRenderTarget colorCopy, depthCopy;
     handles.waterSceneColorRT = &colorCopy;
@@ -1109,7 +1109,7 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         camera.LookAt({0, 0, 0});
         camera.m_far = 200;
         renderer::RenderSettings settings;
-        settings.geometryDrawMode = renderer::GeometryDrawMode::CPU;
+        settings.geometry.drawMode = renderer::GeometryDrawMode::CPU;
         renderer::RenderPassHandles handles;
         renderer::SizedRenderTarget atlas, interfaceMask;
         (void)atlas.Ensure(resources, 64, 64, renderer::RenderTargetDesc{1, renderer::Format::RGBA32F, true, true});
@@ -2152,7 +2152,7 @@ TEST_F(WaterFarRenderPassTest, AdaptiveOceanAndHorizonPatchesUseOcclusionAndReap
     camera.m_near = 0.1f;
     camera.m_far = 100;
     renderer::RenderSettings settings;
-    settings.geometryDrawMode = renderer::GeometryDrawMode::CPU;
+    settings.geometry.drawMode = renderer::GeometryDrawMode::CPU;
     renderer::RenderPassHandles handles;
     renderer::SizedRenderTarget colorCopy, depthCopy;
     handles.waterSceneColorRT = &colorCopy;
@@ -2236,7 +2236,7 @@ TEST_F(WaterFarRenderPassTest, GpuCandidatesOutsideTheCpuViewDoNotIncreaseOcclus
     camera.m_near = 0.1f;
     camera.m_far = 10;
     renderer::RenderSettings settings;
-    settings.geometryDrawMode = renderer::GeometryDrawMode::GPU_INDIRECT;
+    settings.geometry.drawMode = renderer::GeometryDrawMode::GPU_INDIRECT;
     renderer::RenderPassHandles handles;
     renderer::SizedRenderTarget colorCopy,depthCopy;
     handles.waterSceneColorRT = &colorCopy;
@@ -2297,7 +2297,7 @@ TEST_F(WaterFarRenderPassTest, RejectedWaterCullDrawKeepsTheOriginalDrawAndFollo
     camera.LookAt({0, 0, 5});
     camera.m_far = 100;
     renderer::RenderSettings settings;
-    settings.geometryDrawMode = renderer::GeometryDrawMode::GPU_INDIRECT;
+    settings.geometry.drawMode = renderer::GeometryDrawMode::GPU_INDIRECT;
     renderer::RenderPassHandles handles;
     renderer::SizedRenderTarget colorCopy, depthCopy;
     handles.waterSceneColorRT = &colorCopy;
@@ -2438,10 +2438,10 @@ TEST_F(WaterFarRenderPassTest, CrestSprayReadsDepthAfterEveryStandardHorizonSurf
         EXPECT_EQ(state->GetDesc().blend, renderer::BlendMode::ALPHA_BLEND);
     }
 
-    const auto litMode = settings.viewMode;
-    settings.viewMode = renderer::ViewMode::WireframeLit;
+    const auto litMode = settings.plan.viewMode;
+    settings.plan.viewMode = renderer::ViewMode::WireframeLit;
     EXPECT_EQ(render(), 0);
-    settings.viewMode = litMode;
+    settings.plan.viewMode = litMode;
     scene->EditView().water[0].constants.waveDir[1].w = 0.0f;
     EXPECT_EQ(render(), 1);
     scene->EditView().water[1].constants.crestFoamParams.z = 0.0f;
@@ -2568,7 +2568,7 @@ TEST_F(WaterFarRenderPassTest, AVisibleFarOceanIsSubmittedWhenTheFiniteWaterBody
     scene->EditView().water.front().appearanceTextures[0] = projectTexture;
     // An unsupported backend must retain the Horizon draw in indexed fallback mode.
     for (const auto mode : {renderer::GeometryDrawMode::CPU, renderer::GeometryDrawMode::GPU_INDIRECT, renderer::GeometryDrawMode::MESH_SHADER}) {
-        settings.geometryDrawMode = mode;
+        settings.geometry.drawMode = mode;
         backend.draws.clear();
         backend.drawSnapshots.clear();
         outputs.statsTriangleCount = 0;
@@ -2696,7 +2696,7 @@ TEST_F(WaterFarRenderPassTest, SplineClustersReduceDistantTrianglesAndMatchTheSe
     };
     const std::vector<std::pair<uint32_t, uint32_t>> full{{0u, static_cast<uint32_t>(indices.size())}};
     EXPECT_EQ(colorRanges(), full);
-    settings.geometryDrawMode = renderer::GeometryDrawMode::MESH_SHADER;
+    settings.geometry.drawMode = renderer::GeometryDrawMode::MESH_SHADER;
     EXPECT_EQ(colorRanges(), full);
     camera.m_position.z = -12000.0f;
     const auto distant = colorRanges();
@@ -2713,7 +2713,7 @@ TEST_F(WaterFarRenderPassTest, SplineClustersReduceDistantTrianglesAndMatchTheSe
         }
     EXPECT_EQ(selection, distant);
     // スプラインに用意した LOD は通常のインデックス描画でも同じ範囲を選ぶ。
-    settings.geometryDrawMode = renderer::GeometryDrawMode{};
+    settings.geometry.drawMode = renderer::GeometryDrawMode{};
     EXPECT_EQ(colorRanges(), distant);
     colorCopy.Release(resources);
     depthCopy.Release(resources);
@@ -3116,7 +3116,7 @@ TEST_F(WaterFarRenderPassTest, CompositeOmitsOpticalVolumeReadWhenPostProcessOrI
         renderer::RenderSettings settings;
         settings.volumetricLight.enabled = overrideOff;
         if (overrideOff) {
-            settings.passOverrides.push_back({"VolumetricLight", false});
+            settings.graph.passOverrides.push_back({"VolumetricLight", false});
         }
         renderer::Camera camera;
         renderer::RenderPassHandles handles;
@@ -3317,7 +3317,7 @@ TEST_F(WaterFarRenderPassTest, EmptyOrInvalidPostProcessBudgetsNeverDispatchOrPu
             settings.volumetricLight.maxDist = std::numeric_limits<float>::infinity();
         }
         if (mode == 5) {
-            settings.passOverrides.push_back({"VolumetricLight", false});
+            settings.graph.passOverrides.push_back({"VolumetricLight", false});
         }
         renderer::RenderPassHandles handles;
         renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};

@@ -184,4 +184,8 @@ inline constexpr auto FROXEL_FOG_SETTINGS_FIELDS = std::tuple{
 static_assert(IsCompleteSettingFieldList<FroxelFogSettings>(FROXEL_FOG_SETTINGS_FIELDS),
     "FroxelFogSettings にメンバーを足したら FROXEL_FOG_SETTINGS_FIELDS へも 1 行足すこと。");
 
+/// @brief FroxelFogSettings の項目一覧を、節ごとの処理 (コピー・Reflect) が型から引けるよう登録する。
+template<>
+inline constexpr auto SETTING_FIELDS_OF<FroxelFogSettings> = FROXEL_FOG_SETTINGS_FIELDS;
+
 } // namespace fbzz::renderer

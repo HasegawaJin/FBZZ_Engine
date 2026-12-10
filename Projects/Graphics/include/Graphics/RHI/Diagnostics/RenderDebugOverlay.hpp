@@ -2,7 +2,7 @@
 /// @brief   パスごとの RT サムネイルと CPU タイミングを表示する ImGui デバッグオーバーレイ。
 /// @author  Hasegawa Jin
 /// @date    2026-05-28
-/// @note RenderSettings::passViewerEnabled が true のとき RenderSystem の末尾から呼ばれる。
+/// @note RenderSettings::graph.passViewerEnabled が true のとき RenderSystem の末尾から呼ばれる。
 /// @note ImGui フレーム内 (ImGui::NewFrame() と ImGui::Render() の間) での呼び出しが前提。
 #pragma once
 #include <Graphics/Api.hpp>

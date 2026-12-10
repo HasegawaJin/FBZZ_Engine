@@ -67,13 +67,13 @@ void InstanceGpuCuller::BindShadowHiZ(InstanceView& view,const InstanceShadowVie
 bool InstanceGpuCuller::CanPrepare(const RenderInstanceInput& input,const InstanceSource& source,uint32_t slotCount) const
 {
     // GPU カリングを使ってよい条件を調べる関数。設定が有効で、GPU が間接描画 (GPU が決めた個数で描く命令) に対応し、必要なバッファーとシェーダーがあり、配置数が下限以上で、全部品が標準の材質であること。
-    if (!m_ctx.settings.bulkInstanceGpuCulling || !m_ctx.settings.gpuInstancing || !m_ctx.info.SupportsIndirectDraw()
+    if (!m_ctx.settings.geometry.bulkInstanceGpuCulling || !m_ctx.settings.geometry.gpuInstancing || !m_ctx.info.SupportsIndirectDraw()
         || !m_ctx.resources.Get(source.gpu) || slotCount<MIN_GPU_PLACEMENTS || !m_ctx.resources.Get(m_cache.shaders[INSTANCE_CULL_SHADER])) {
         return false;
     }
     // 配置が少ないセットは、CPU で可視の ID を選ぶ方が速いという計測結果 (Native Profiler での測定) があるので、描画モードが CPU か GPU_INSTANCE_INDIRECT のときは、32768 個未満で GPU カリングを使わない。それ以外のモード (GPU_INDIRECT・メッシュシェーダーなど) では、下限を超えていれば使える。
-    if ((m_ctx.settings.geometryDrawMode==GeometryDrawMode::CPU
-        || m_ctx.settings.geometryDrawMode==GeometryDrawMode::GPU_INSTANCE_INDIRECT) && slotCount<32768) {
+    if ((m_ctx.settings.geometry.drawMode==GeometryDrawMode::CPU
+        || m_ctx.settings.geometry.drawMode==GeometryDrawMode::GPU_INSTANCE_INDIRECT) && slotCount<32768) {
         return false;
     }
     return std::all_of(input.parts.begin(),input.parts.end(),[](const auto& part) {

@@ -234,8 +234,8 @@ protected:
     {
         renderer::Camera camera;
         renderer::RenderSettings settings;
-        settings.rasterGeometryMode = rasterMode;
-        settings.geometryDrawMode = drawMode;
+        settings.geometry.rasterMode = rasterMode;
+        settings.geometry.drawMode = drawMode;
         renderer::RenderPassHandles handles;
         scene::RenderViewInputs context(scene, {device, resources, camera, settings, {}, UINT32_MAX, handles});
         renderer::EffectRenderInputs output;

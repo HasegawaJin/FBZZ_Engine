@@ -131,7 +131,7 @@ bool IsPathInstanceCoverable(RenderViewInputs& context, const RayPathViewResourc
 /// Path に必要なパスが、パスの上書き設定で無効にされていないかを返す。
 bool ArePathPassesEnabled(RenderViewInputs& context, bool gameProfile)
 {
-    for (const auto& override : context.settings.passOverrides) {
+    for (const auto& override : context.settings.graph.passOverrides) {
         if (!override.enabled && (override.name == passname::RAY_PATH_TRACE || override.name == passname::RAY_PATH_RESOLVE
             || override.name == passname::RAY_PATH_COLOR || override.name == passname::COMPOSITE
             || (gameProfile && (override.name == passname::DEFERRED_GBUFFER || override.name == passname::RAY_GAME_TEMPORAL
@@ -146,7 +146,7 @@ bool ArePathPassesEnabled(RenderViewInputs& context, bool gameProfile)
 bool IsPathSceneCovered(RenderViewInputs& context, const RayPathViewResources& state)
 {
     const bool covered = state.pathScene.coverageComplete && !context.settings.IsUnlit()
-        && !context.settings.IsWireframe() && !IsRayDebugView(context.settings.viewMode)
+        && !context.settings.IsWireframe() && !IsRayDebugView(context.settings.plan.viewMode)
         && context.camera.m_clearMode == CameraClearMode::SolidColor;
     if (!covered) {
         return false;
@@ -291,8 +291,8 @@ void FillPathTraceConstants(RayPathTraceConstants& constants, RenderViewInputs& 
     constants.deltaLightCount = static_cast<uint32_t>(state.pathScene.deltaLights.size());
     constants.shapeLightCount = static_cast<uint32_t>(state.pathScene.shapes.size());
     constants.sampleBase = state.history.GetSampleCount();
-    if (!state.gameProfile && context.settings.sequenceMovieSamplesPerDispatch) {
-        constants.samplesPerDispatch = context.settings.sequenceMovieSamplesPerDispatch;
+    if (!state.gameProfile && context.settings.plan.sequenceMovieSamplesPerDispatch) {
+        constants.samplesPerDispatch = context.settings.plan.sequenceMovieSamplesPerDispatch;
     }
     constants.maxBounces = integrator.maxBounces;
     constants.rouletteStart = integrator.rouletteStartBounce;
@@ -489,8 +489,8 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderViewInputs& contex
     auto& state = rayView.path;
     auto& resources = context.resources;
     using Kind = RenderGraphResourceKind;
-    pipeline.SetPassOverrides(context.settings.passOverrides);
-    pipeline.SetSchedulePolicy(context.settings.schedulePolicy);
+    pipeline.SetPassOverrides(context.settings.graph.passOverrides);
+    pipeline.SetSchedulePolicy(context.settings.graph.schedulePolicy);
     context.externalReflectionPlanned = false;
     context.dedicatedViewActive = true;
     context.ssrPassPlanned = false;

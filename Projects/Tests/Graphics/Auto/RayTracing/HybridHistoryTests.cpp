@@ -191,7 +191,7 @@ protected:
         settings.taa.enabled = passOverride;
         settings.postProcess.fxaaEnabled = false;
         if (passOverride) {
-            settings.passOverrides.push_back({"TAA", false});
+            settings.graph.passOverrides.push_back({"TAA", false});
         }
         renderer::Camera camera;
         renderer::RenderPassHandles handles;
@@ -221,7 +221,7 @@ protected:
     void ExpectIblIntensity(renderer::ViewMode mode, bool dynamic, float expected)
     {
         renderer::RenderSettings settings;
-        settings.viewMode = mode;
+        settings.plan.viewMode = mode;
         settings.ibl.enabled = !dynamic;
         settings.ibl.irradiancePath = "Irradiance.dds";
         settings.ibl.prefilterPath = "Prefilter.dds";

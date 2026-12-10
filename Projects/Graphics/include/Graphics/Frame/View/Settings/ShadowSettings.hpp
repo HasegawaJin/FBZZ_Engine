@@ -16,6 +16,7 @@ namespace fbzz::renderer {
 inline constexpr int kMaxShadowCascades = 4;
 
 struct ShadowSettings {
+    bool     enabled = true;  ///< 影を描くか。false なら影のパスも影を落とす光の準備も止める。
     /// @note シャドウマップ「アトラス全体」の解像度 (512/1024/2048/4096/8192)。
     /// @note 8192² は深度だけで 268MB / 67M テクセルあり、クリアと塗りだけで数十 ms に達する。
     /// @note cascadeCount >= 2 のときは 2x2 タイルへ分割され、1 カスケードは mapResolution / 2。
@@ -68,9 +69,9 @@ struct ShadowSettings {
 
 /// @brief ShadowSettings の項目一覧。並びがアセット (.fzdata) の `[shadow]` 節の項目の並びになる。
 /// @note debugVisualizeCascades は Scene View の診断表示で、アセットへ保存もコピーもしない。
-/// @note 影の ON/OFF (RenderSettings::shadowEnabled) は今は構造体の外にあるため、保存側が先頭の項目として別に書く。
 /// @note `InProject` の綴りは ProjectSettings.toml の `[render]` の旧来のキー。付いていない項目はそこへ保存しない。
 inline constexpr auto SHADOW_SETTINGS_FIELDS = std::tuple{
+    AssetField("enabled", &ShadowSettings::enabled).InProject("shadow"),
     AssetField("mapResolution", &ShadowSettings::mapResolution).Within(1, MAX_SETTING_DIMENSION).InProject("shadowResolution"),
     AssetField("cascadeCount", &ShadowSettings::cascadeCount).Within(1, kMaxShadowCascades).InProject("shadowCascadeCount"),
     AssetField("cascadeSplitLambda", &ShadowSettings::cascadeSplitLambda).Within(0, 1).InProject("shadowCascadeSplitLambda"),
@@ -87,5 +88,9 @@ inline constexpr auto SHADOW_SETTINGS_FIELDS = std::tuple{
 };
 static_assert(IsCompleteSettingFieldList<ShadowSettings>(SHADOW_SETTINGS_FIELDS),
     "ShadowSettings にメンバーを足したら SHADOW_SETTINGS_FIELDS へも 1 行足すこと。");
+
+/// @brief ShadowSettings の項目一覧を、節ごとの処理 (コピー・Reflect) が型から引けるよう登録する。
+template<>
+inline constexpr auto SETTING_FIELDS_OF<ShadowSettings> = SHADOW_SETTINGS_FIELDS;
 
 } // namespace fbzz::renderer

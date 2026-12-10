@@ -139,7 +139,7 @@ void SelectCasterPipeline(const RenderViewInputs& ctx, const ShadowCaster& caste
     const auto& material = caster.item->material;
     // 通常の影 PS は LOD 遷移時の画素破棄だけを行う。
     const bool depthOnly = !maskedSurface && !caster.skinned && caster.lodDither == 0.0f
-        && ctx.settings.geometryDrawMode == GeometryDrawMode::CPU;
+        && ctx.settings.geometry.drawMode == GeometryDrawMode::CPU;
     if (depthOnly) {
         dc.pipelineState = GetOrCreateOpaqueShadowPSO(ctx.resources, material.doubleSided,
             material.depthBias, material.depthBiasSlope);
@@ -181,7 +181,7 @@ bool TrySubmitCasterMeshlet(ShadowEmitState& state, const ShadowCaster& caster, 
 {
     auto& ctx = state.ctx;
     auto& out = state.out;
-    if (ctx.settings.geometryDrawMode != GeometryDrawMode::MESH_SHADER || !caster.item) {
+    if (ctx.settings.geometry.drawMode != GeometryDrawMode::MESH_SHADER || !caster.item) {
         return false;
     }
     renderer::DrawCall meshCall = dc;
@@ -261,9 +261,9 @@ void EmitShadowCasters(const RenderViewInputs& ctx, RenderPassOutputs& out, cons
     auto& masked=MaskedShadows(ctx.resources);
     // インスタンス描画のまとめ役 (InstanceBatcher) を 2 つ作る。1 つは切り抜き材質用、もう 1 つは通常の材質用。
     // 同じメッシュと材質の描画を束ね、1 回の命令で複数個を描けるようにする。GPU インスタンシングの設定が無効なら、インスタンス用シェーダーは渡さない。
-    InstanceBatcher maskedBatch(ctx, out, masked.shaders[0],ctx.settings.gpuInstancing ? masked.shaders[1] : ResourceHandle<ShaderTag>{},true,&gpuFrustum);
+    InstanceBatcher maskedBatch(ctx, out, masked.shaders[0],ctx.settings.geometry.gpuInstancing ? masked.shaders[1] : ResourceHandle<ShaderTag>{},true,&gpuFrustum);
     InstanceBatcher batcher(ctx, out, h.shadowShader,
-                            ctx.settings.gpuInstancing
+                            ctx.settings.geometry.gpuInstancing
                                 ? h.shadowInstancedShader
                                 : renderer::ResourceHandle<renderer::ShaderTag>{},
                             true, &gpuFrustum);

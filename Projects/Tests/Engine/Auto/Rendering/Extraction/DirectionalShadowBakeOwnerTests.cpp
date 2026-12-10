@@ -35,7 +35,7 @@ protected:
         light.shadowMode = scene::LightComponent::ShadowMode::AUTO_BAKE;
         light.shadowBakeDayDirection = {0.0f, -1.0f, 0.0f};
         light.shadowBakeEveningDirection = {1.0f, -0.5f, 0.0f};
-        m_settings.shadowEnabled = true;
+        m_settings.shadow.enabled = true;
     }
 
     void TearDown() override

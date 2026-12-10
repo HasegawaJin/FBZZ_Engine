@@ -683,9 +683,9 @@ TEST_F(TerrainOcclusionRasterTest, RetainsSettingsAndLayerExclusionsAndHonorsDis
     ASSERT_TRUE(Hidden(snapshot));
     EXPECT_FALSE(Hidden(snapshot, {0, 0, 20}, [](auto& context) { context.occlusionCullingEnabled = false; }));
     EXPECT_FALSE(Hidden(snapshot, {0, 0, 20}, [](auto& context) { context.cullingMask = 0; }));
-    m_settings.viewMode = renderer::ViewMode::WireframeLit;
+    m_settings.plan.viewMode = renderer::ViewMode::WireframeLit;
     EXPECT_FALSE(Hidden(snapshot));
-    m_settings.viewMode = renderer::ViewMode::Lit;
+    m_settings.plan.viewMode = renderer::ViewMode::Lit;
     const auto outside = math::Frustum::FromViewProjection(math::Matrix4::Identity());
     EXPECT_TRUE(Hidden(snapshot, {0, 0, 20}, [&](auto& context) { context.cameraFrustum = &outside; }));
     EXPECT_FALSE(Hidden(snapshot, {0, 0, 20}, [&](auto& context) {

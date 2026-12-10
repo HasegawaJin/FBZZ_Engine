@@ -1,12 +1,16 @@
 /// @file    RenderGraphSettings.hpp
-/// @brief   RenderGraph の実行順の方針と、パス単位の上書き。
+/// @brief   RenderGraph の実行順の方針・パス単位の上書き・パスビューアーの設定と項目一覧。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
 #include <Graphics/Frame/View/RenderPassNames.hpp>
+#include <Graphics/Frame/View/Settings/SettingField.hpp>
+#include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 namespace fbzz::renderer {
@@ -47,5 +51,43 @@ struct RenderPassOverride {
         return enabled && allowCulling && extraReads.empty();
     }
 };
+
+/// @brief RenderGraphSchedulePolicy の保存名。添字が列挙値の整数表現。ファイルに書く綴りなので変えない。
+inline constexpr const char* const SCHEDULE_POLICY_NAMES[] = {"RegistrationOrder", "MinimizeLifetimes"};
+
+/// @brief RenderGraph の組み立てに関わる設定。
+struct RenderGraphSettings {
+    /// @note RenderGraph の実行順の決め方。既定は登録順どおり。
+    /// @note MinimizeLifetimes は同時に生きる中間 RT を減らす代わりに実行順が
+    /// @note       登録順から離れる。申告漏れのあるパス (読むと言っていないものを束縛する
+    /// @note       パス) はそこで即座に壊れるので、«申告が本当に揃っているか» を試す
+    /// @note       診断モードとしても使える。既定を変えないのはそのため。
+    RenderGraphSchedulePolicy schedulePolicy = RenderGraphSchedulePolicy::RegistrationOrder;
+    /// @note RenderGraph のパス単位の上書き。既定は空 (＝素のパイプライン)。
+    /// @note StripDebugVisualization では消さない。診断表示ではなく «この構成で描く»
+    /// @note       という指定なので、Game View でも同じ絵が出なければ確かめる意味が無い。
+    std::vector<RenderPassOverride> passOverrides;
+    /// @note 各パスの RT サムネイルと CPU タイミングを ImGui で出す。
+    /// @pre RenderSystem を ImGuiNewFrame〜Render の間で呼ぶこと。
+    bool passViewerEnabled = false;
+};
+
+/// @brief RenderGraphSettings の項目一覧。並びがアセット (.fzdata) の `[graph]` 節の項目の並びになる。
+/// @note passOverrides は要素の追加・削除・並べ替えを持つリストで、ファイルの形が保存先ごとに違うため、
+/// @note       コピーだけをこの一覧で行い、Reflect への宣言は保存先ごとに手で書く (Reflect の一覧処理は読み飛ばす)。
+/// @note passViewerEnabled は診断表示で、ProjectSettings.toml だけが保存する。
+/// @note `InProject` の綴りは ProjectSettings.toml の `[render]` の旧来のキー。
+inline constexpr auto RENDER_GRAPH_SETTINGS_FIELDS = std::tuple{
+    AssetField("schedulePolicy", &RenderGraphSettings::schedulePolicy)
+        .Named(SCHEDULE_POLICY_NAMES, std::size(SCHEDULE_POLICY_NAMES)).InProject("schedulePolicy"),
+    AssetField("passOverrides", &RenderGraphSettings::passOverrides),
+    RuntimeField("passViewerEnabled", &RenderGraphSettings::passViewerEnabled).InProject("passViewerEnabled"),
+};
+static_assert(IsCompleteSettingFieldList<RenderGraphSettings>(RENDER_GRAPH_SETTINGS_FIELDS),
+    "RenderGraphSettings にメンバーを足したら RENDER_GRAPH_SETTINGS_FIELDS へも 1 行足すこと。");
+
+/// @brief RenderGraphSettings の項目一覧を、節ごとの処理 (コピー・Reflect) が型から引けるよう登録する。
+template<>
+inline constexpr auto SETTING_FIELDS_OF<RenderGraphSettings> = RENDER_GRAPH_SETTINGS_FIELDS;
 
 } // namespace fbzz::renderer

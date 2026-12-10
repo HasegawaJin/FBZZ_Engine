@@ -60,6 +60,10 @@ inline constexpr auto HYBRID_QUALITY_FIELDS = std::tuple{
 static_assert(IsCompleteSettingFieldList<HybridQualitySettings>(HYBRID_QUALITY_FIELDS),
     "HybridQualitySettings にメンバーを足したら HYBRID_QUALITY_FIELDS へも 1 行足すこと。");
 
+/// @brief HybridQualitySettings の項目一覧を、節ごとの処理 (コピー・Reflect) が型から引けるよう登録する。
+template<>
+inline constexpr auto SETTING_FIELDS_OF<HybridQualitySettings> = HYBRID_QUALITY_FIELDS;
+
 /// @brief Hybrid 描画の設定が各処理の対応範囲に収まるか調べる。
 /// @param[in] value 反射、再構築、プローブ更新と GPU 時間の予算。
 /// @return すべての設定が有効なら true。

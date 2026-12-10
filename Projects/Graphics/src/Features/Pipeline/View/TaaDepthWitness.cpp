@@ -272,9 +272,9 @@ bool BuildDepthWitness(const RenderViewInputs& context, std::vector<uint64_t>& w
     witness.push_back(context.cullingMask);
     witness.push_back(context.width);
     witness.push_back(context.height);
-    witness.push_back(static_cast<uint64_t>(context.settings.viewMode));
-    witness.push_back(static_cast<uint64_t>(context.settings.geometryDrawMode));
-    witness.push_back(context.settings.gpuInstancing);
+    witness.push_back(static_cast<uint64_t>(context.settings.plan.viewMode));
+    witness.push_back(static_cast<uint64_t>(context.settings.geometry.drawMode));
+    witness.push_back(context.settings.geometry.gpuInstancing);
     witness.push_back(context.frustumCullingEnabled);
     witness.push_back(context.occlusionCullingEnabled);
     witness.push_back(context.cullDistanceSpherical);

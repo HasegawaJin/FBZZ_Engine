@@ -20,8 +20,8 @@ bool UsesGpuIndirectTerrain(const RenderViewInputs& ctx)
 {
     // 地形を、GPU が選んだ描画引数による間接描画で描くべきかを返す。視錐台カリングが有効で、CPU の遮蔽判定は使わず、描画モードが GPU 間接かメッシュシェーダーのときに真。
     return ctx.frustumCullingEnabled && !ctx.occlusionCullingEnabled
-        && (ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INDIRECT
-            || ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER);
+        && (ctx.settings.geometry.drawMode == GeometryDrawMode::GPU_INDIRECT
+            || ctx.settings.geometry.drawMode == GeometryDrawMode::MESH_SHADER);
 }
 
 /// @note LOD (遠いほど粗くする詳細度の段階) は色と影のどちらでも見ているカメラで決める。ライトの視錐台は可視判定にだけ使う。
@@ -30,8 +30,8 @@ bool PrepareTerrainGpu(const RenderViewInputs& ctx, const RenderTerrainInput& in
 {
     // GPU に、地形の各区画 (パッチ) の LOD 選択と視錐台カリングを実行させる準備をする。結果は output に入り、後の間接描画が引数として使う。
     // selection が真のときは選択マスク用で、LOD を最も細かいものに固定する。必要な GPU バッファやシェーダーがそろっていなければ偽を返す。
-    if ((ctx.settings.geometryDrawMode != GeometryDrawMode::GPU_INDIRECT
-        && ctx.settings.geometryDrawMode != GeometryDrawMode::MESH_SHADER) || !ctx.info.SupportsIndirectDraw()
+    if ((ctx.settings.geometry.drawMode != GeometryDrawMode::GPU_INDIRECT
+        && ctx.settings.geometry.drawMode != GeometryDrawMode::MESH_SHADER) || !ctx.info.SupportsIndirectDraw()
         || input.patches.empty() || !ctx.resources.Get(input.gpuHeights)
         || !ctx.resources.Get(input.gpuPatches)
         || (deferred ? !HasTerrainBuffer(ctx.resources, input.gpuIndices) : !ctx.resources.Get(input.gpuIndices))) {

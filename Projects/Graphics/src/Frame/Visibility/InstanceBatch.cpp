@@ -67,7 +67,7 @@ ResourceHandle<ShaderTag> DeformedShader(const RenderViewInputs& ctx, ResourceHa
 {
     // 通常のシェーダー (GBuffer・シャドウ・オブジェクトマスク用) に対応する、変形メッシュのインスタンス描画用シェーダーを返す。
     // 対応するものが無い、または GPU インスタンシングや bindless (リソースを番号で参照する仕組み) が使えない環境では無効なハンドルを返す。
-    if (!ctx.settings.gpuInstancing || !ctx.info.GetCapabilities().bindless) {
+    if (!ctx.settings.geometry.gpuInstancing || !ctx.info.GetCapabilities().bindless) {
         return {};
     }
     // 3 種類のうちどれに当たるかを探す。3 は「該当なし」。
@@ -144,7 +144,7 @@ auto BatchIdentity(const renderer::DrawCall& call)
 /// @brief GPU カリングを使うか: 視錐台が渡され、視錐台カリングが有効で、描画モードが GPU 間接描画のとき。
 bool UsesGpuCulling(const RenderViewInputs& ctx, const math::Frustum* frustum)
 {
-    const auto mode = ctx.settings.geometryDrawMode;
+    const auto mode = ctx.settings.geometry.drawMode;
     return frustum && ctx.frustumCullingEnabled
         && (mode == GeometryDrawMode::GPU_INDIRECT || mode == GeometryDrawMode::GPU_INSTANCE_INDIRECT);
 }

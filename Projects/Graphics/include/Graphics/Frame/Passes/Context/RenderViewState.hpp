@@ -37,7 +37,7 @@ struct RenderViewLayout {
     /// @note UpscalePass の 1 回だけにする。
     renderer::ResourceHandle<renderer::RenderTargetTag> chainOutputRT; ///< LDR チェーンの出力先。描画スケールが等倍なら outputRT。
     bool selectionOutlineEnabled = false; ///< エディター等の選択輪郭を描くビューかどうか。
-    /// @note 今フレームに 1 件でも生きた輪郭要求があるか (RenderSettings::objectMaskRequests)。
+    /// @note 今フレームに 1 件でも生きた輪郭要求があるか (RenderSettings::selection.objectMaskRequests)。
     bool objectMaskEnabled = false; ///< アクティブなオブジェクト輪郭要求があるかどうか。
     /// @note 選択マスクへ UI 要素の矩形を追記する。UISystemContext を握っているのは
     /// @note Viewport ごとの呼び出し元なので、パス側は「入っていれば呼ぶ」だけにする。

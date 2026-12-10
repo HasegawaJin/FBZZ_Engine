@@ -31,7 +31,7 @@ ViewShadowPreparation PrepareViewShadows(const ViewShadowRequest& request)
     }
 
     const auto cachedLight = lighting.dirCachedFarShadowLight;
-    const bool requestFarCache = cachedLight.IsValid() && rs.shadowEnabled && rs.shadow.cascadeCount > 1
+    const bool requestFarCache = cachedLight.IsValid() && rs.shadow.enabled && rs.shadow.cascadeCount > 1
         && Script::IsInPlayMode() && request.renderer.GetCapabilities().depthRegionClear;
     auto& shadows = result.shadows;
     shadows = renderer::PrepareShadows(camera, rs, shadowBounds, lightDir,

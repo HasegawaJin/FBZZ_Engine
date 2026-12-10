@@ -346,7 +346,7 @@ bool ProjectSession::Open(const std::string& projectRoot, const std::string& pro
     ctx.projectSettings.debugView.navMeshDrawMode =
         static_cast<scene::NavMeshDrawMode>(std::clamp(settings.debugOverlay.navMeshDrawMode, 0, 4));
     ctx.projectSettings.debugView.navMeshDrawDistance  = settings.debugOverlay.navMeshDrawDistance;
-    ctx.projectSettings.render.viewMode = static_cast<renderer::ViewMode>(settings.debugOverlay.viewMode);
+    ctx.projectSettings.render.plan.viewMode = static_cast<renderer::ViewMode>(settings.debugOverlay.viewMode);
 
     // 上書きの後で «保存済み» を採る。ファイルの本文ではなく今の値を基準にしないと、
     // 開いただけで (表記揺れ・個人設定の上書きで) 未保存扱いになり即座に書き直す。

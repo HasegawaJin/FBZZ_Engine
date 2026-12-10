@@ -32,16 +32,16 @@ void ExecuteSelectionOutlinePass(renderer::PassResources& res, const RenderViewI
 
     renderer::OutlineCB outlineData{};
     outlineData.color = {
-        rs.outlineColor[0],
-        rs.outlineColor[1],
-        rs.outlineColor[2],
-        rs.outlineColor[3]
+        rs.selection.outlineColor[0],
+        rs.selection.outlineColor[1],
+        rs.selection.outlineColor[2],
+        rs.selection.outlineColor[3]
     };
     // シェーダーは内部解像度の画素で幅を数え、その後 UpscalePass が出力の実寸へ引き伸ばす。
     // 描画スケールで太さが変わらないよう、出力の画素で見た幅になるよう換算する。
     const float renderToOutput = ctx.outputWidth > 0u
         ? static_cast<float>(ctx.width) / static_cast<float>(ctx.outputWidth) : 1.0f;
-    outlineData.width = rs.outlineWidth * renderToOutput;
+    outlineData.width = rs.selection.outlineWidth * renderToOutput;
     resources.Update(h.outlineCB, &outlineData, sizeof(renderer::OutlineCB));
 
     // `SelectionOutline.hlsl` はマスク探索の 1 タップ幅を b5 の texelSize で決める。直前に b5 を書いたパス頼みだと、ポストプロセスチェーンの構成次第で輪郭幅が変わる。

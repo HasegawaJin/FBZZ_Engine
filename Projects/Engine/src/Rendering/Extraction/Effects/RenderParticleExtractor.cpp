@@ -220,8 +220,8 @@ void CollectParticleInputs(const RenderViewInputs& context, renderer::RenderPass
     const auto flowSnapshot = context.scene.FlowFrame().fields;
     const std::vector<ActiveFlowField>& flowFields = *flowSnapshot;
     // 設定値が正の場合だけ予算を適用する。残数がゼロになった後も制限は有効。
-    const bool budgetLimited = context.settings.particleBudgetEnabled && context.settings.particleBudget > 0;
-    int remainingBudget = context.settings.particleBudget;
+    const bool budgetLimited = context.settings.particles.budgetEnabled && context.settings.particles.budget > 0;
+    int remainingBudget = context.settings.particles.budget;
 
     detail::RenderExtractionPhases phases("RenderSceneExtractor::Particles");
     phases.Begin("RenderSceneExtractor::Particles::CollectAndSort");

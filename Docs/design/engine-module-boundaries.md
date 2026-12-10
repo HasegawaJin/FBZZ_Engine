@@ -41,7 +41,7 @@ EngineRendering の実装は `Projects/Engine/src/Rendering/`、宣言は `Proje
 
 スキニング要求の準備 (候補の収集、姿勢・内容シグネチャの比較、準備済みチケットの提出、出力バッファと `RenderSkinningInput` の構築) は Engine の `Extraction/Skinning/` が持つ。準備は `SkinningPreparationInputs` で受け取った Scene・資源管理者・出力ベクターだけを読み書きし、`ExecuteSkinningComputePass(RenderViewInputs&, RenderPassOutputs&, IRenderer&)` が文脈から入力を組んで呼ぶ。GPU への記録と実行は従来どおり Graphics の `ExecuteSkinningRequests` / `SkinningComputePass` が担い、モジュール間の依存方向は変えない (2026-12-06)。
 
-診断表示のスイッチ (コライダー・NavMesh・ギズモ等) は Engine の Debug パスだけが読むため、`Engine/Rendering/DebugViewSettings.hpp` の `scene::DebugViewSettings` が持ち、`RenderSettings` (Graphics) には置かない。ProjectSettings から読まれるので RenderingContracts に分類する。Graphics が読む診断設定 (`viewMode`、`passViewerEnabled`、`shadow.debugVisualizeCascades` など) は `RenderSettings` に残す。
+診断表示のスイッチ (コライダー・NavMesh・ギズモ等) は Engine の Debug パスだけが読むため、`Engine/Rendering/DebugViewSettings.hpp` の `scene::DebugViewSettings` が持ち、`RenderSettings` (Graphics) には置かない。ProjectSettings から読まれるので RenderingContracts に分類する。Graphics が読む診断設定 (`plan.viewMode`、`graph.passViewerEnabled`、`shadow.debugVisualizeCascades` など) は `RenderSettings` に残す。
 
 Graphics のパス文脈 `RenderViewInputs` とパス資源 `RenderPassHandles` は機能別の基底型を束ねる型で、Scene・physics::World・Component・Asset Model を持たない。これらは Engine の `scene::RenderViewInputs` が派生型として足す。値入力 (`Frame/RenderData/RenderProbeInput.hpp`) と、文脈へ記録する捕捉・ベイク関数 (`Frame/Capture/RenderProbeCapture.hpp`) は別のヘッダーである。新しいヘッダーはすべて Graphics 配下のため、依存方向の許可表は変わらない。詳細は [graphics-library.md](graphics-library.md) の 8.6。
 

@@ -1027,10 +1027,10 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
     device.m_supportStructuredRegions = true;
     renderer::ResourceManager resources(device);
     renderer::RenderSettings settings;
-    settings.gpuInstancing = true;
-    settings.bulkInstanceGpuCulling = false;
-    settings.shadowEnabled = true;
-    settings.geometryDrawMode = renderer::GeometryDrawMode::CPU;
+    settings.geometry.gpuInstancing = true;
+    settings.geometry.bulkInstanceGpuCulling = false;
+    settings.shadow.enabled = true;
+    settings.geometry.drawMode = renderer::GeometryDrawMode::CPU;
     renderer::RenderPassHandles handles;
     handles.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
     handles.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
@@ -1166,7 +1166,7 @@ Result TerrainExtractionCase(const std::string& scenario, uint32_t count, int wa
     renderer::ResourceManager resources(device);
     scene::Scene scene;
     renderer::RenderSettings settings;
-    settings.geometryDrawMode = renderer::GeometryDrawMode::CPU;
+    settings.geometry.drawMode = renderer::GeometryDrawMode::CPU;
     renderer::RenderPassHandles handles;
     auto& grid = scene.CreateGameObject("Grid").AddComponent<scene::TerrainGridComponent>();
     grid.cellCountX = width;

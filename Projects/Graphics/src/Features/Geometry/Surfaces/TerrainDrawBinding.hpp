@@ -20,7 +20,7 @@ struct TerrainRasterResources;
 [[nodiscard]] bool HasTerrainBuffer(ResourceManager& resources, ResourceHandle<BufferTag> handle);
 
 /// @brief 最も細かい LOD をトライアングルストリップで描く設定のとき、描画呼び出しをストリップへ書き換える。
-/// @param[in] ctx 描画設定 (rasterGeometryMode) を持つパスの文脈。
+/// @param[in] ctx 描画設定 (geometry.rasterMode) を持つパスの文脈。
 /// @param[in] patch ストリップ用の索引を持つパッチ。
 /// @param[in] lod 選んだ LOD。0 以外では何もしない。
 /// @param[in,out] call 書き換える描画呼び出し。ストリップを使えない場合は変えない。

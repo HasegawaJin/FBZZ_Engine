@@ -261,7 +261,7 @@ void ChooseBladeDrawStyle(const FiberPassScope& scope, const RenderFiberInput& s
         return;
     }
     frame.m_lod.w = 0.0f;
-    const auto geometryMode = scope.ctx.settings.rasterGeometryMode;
+    const auto geometryMode = scope.ctx.settings.geometry.rasterMode;
     if (geometryMode == RasterGeometryMode::TRIANGLE_LIST) {
         return;
     }

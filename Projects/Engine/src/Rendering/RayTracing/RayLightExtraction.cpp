@@ -64,7 +64,7 @@ renderer::RayLightInput MakeRayLight(const Scene& scene, EntityID id, const Game
 void ExtractRayLights(const ExtractionExtensionContext& context, renderer::RayLightingPayload& output)
 {
     Scene& scene = context.scene;
-    const bool shadowsEnabled = context.settings->shadowEnabled;
+    const bool shadowsEnabled = context.settings->shadow.enabled;
     output.complete = true;
 
     // レイ用の入力はラスタの個数上限や影アトラスの空きに関係なく集める。

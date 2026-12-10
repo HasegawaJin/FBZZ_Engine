@@ -1228,7 +1228,7 @@ TEST_F(RaySkinningTest, DeformedMaskBatchMatchesIndependentDrawsAndDitherFallsBa
     const auto render = [&](bool enable, bool dither) {
         BeginFrame();
         ExecuteView();
-        m_settings.gpuInstancing = enable;
+        m_settings.geometry.gpuInstancing = enable;
         renderer::PerFrameCB frame{};
         frame.viewProjection = math::Matrix4::Identity();
         m_resources->Update(m_handles.frameCB, &frame, sizeof(frame));
@@ -1306,8 +1306,8 @@ TEST_F(RaySkinningTest, DeformedIndexedShadowAndAllGbufferTargetsMatchAfterFrust
     const auto render = [&](bool shadow, bool enable) {
         BeginFrame();
         ExecuteView();
-        m_settings.gpuInstancing = enable;
-        m_settings.geometryDrawMode = renderer::GeometryDrawMode::GPU_INDIRECT;
+        m_settings.geometry.gpuInstancing = enable;
+        m_settings.geometry.drawMode = renderer::GeometryDrawMode::GPU_INDIRECT;
         const auto target = m_resources->RenderTargets().Create(64, 64,
             {shadow ? 0u : 3u, renderer::Format::RGBA16F, true, false});
         renderer::PerFrameCB frame{};
@@ -2352,7 +2352,7 @@ TEST_F(RaySkinningTest, GpuDemandOffPreservesOriginalDispatchWithoutCapture)
 {
     SkinningDemandEnvironment mode("0");
     m_settings.modeRequest.mode = renderer::RenderMode::RASTER;
-    m_settings.shadowEnabled = false;
+    m_settings.shadow.enabled = false;
     m_settings.volumetricLight.enabled = false;
     Animator().skinnedBoundsRadius = 1;
     BeginFrame();
@@ -2385,7 +2385,7 @@ TEST_F(RaySkinningTest, GpuDemandMaskedOutputRemainsUnsubmittedAndLateConsumerKe
 {
     SkinningDemandEnvironment mode;
     m_settings.modeRequest.mode = renderer::RenderMode::RASTER;
-    m_settings.shadowEnabled = false;
+    m_settings.shadow.enabled = false;
     m_settings.volumetricLight.enabled = false;
     Animator().skinnedBoundsRadius = 1;
     BeginFrame();
@@ -2456,7 +2456,7 @@ TEST_F(ThreadedRaySkinningTest, GpuDemandUnusedTicketSurvivesViewThenReappearsWi
 {
     SkinningDemandEnvironment mode;
     m_settings.modeRequest.mode = renderer::RenderMode::RASTER;
-    m_settings.shadowEnabled = false;
+    m_settings.shadow.enabled = false;
     m_settings.volumetricLight.enabled = false;
     Animator().skinnedBoundsRadius = 1;
     BeginFrame();
@@ -2502,7 +2502,7 @@ TEST_F(RaySkinningTest, GpuDemandFrustumAndDistanceExcludedRowsNeverSubmitAtView
 {
     SkinningDemandEnvironment mode;
     m_settings.modeRequest.mode = renderer::RenderMode::RASTER;
-    m_settings.shadowEnabled = false;
+    m_settings.shadow.enabled = false;
     m_settings.volumetricLight.enabled = false;
     Animator().skinnedBoundsRadius = 1;
     BeginFrame();
@@ -2541,7 +2541,7 @@ TEST_F(RaySkinningTest, GpuDemandShadowOnlyCasterAndUnknownNativeKeepFullDispatc
 {
     SkinningDemandEnvironment mode;
     m_settings.modeRequest.mode = renderer::RenderMode::RASTER;
-    m_settings.shadowEnabled = true;
+    m_settings.shadow.enabled = true;
     m_settings.volumetricLight.enabled = false;
     Animator().skinnedBoundsRadius = 1;
     Object().transform.worldPosition = {100, 0, 0};
@@ -2590,7 +2590,7 @@ TEST_F(RaySkinningTest, GpuDemandPreparationCallbackAndNestedScopeRetainOriginal
 {
     SkinningDemandEnvironment mode;
     m_settings.modeRequest.mode = renderer::RenderMode::RASTER;
-    m_settings.shadowEnabled = false;
+    m_settings.shadow.enabled = false;
     m_settings.volumetricLight.enabled = false;
     Animator().skinnedBoundsRadius = 1;
     BeginFrame();
@@ -2768,7 +2768,7 @@ TEST_F(ThreadedRaySkinningTest, GpuDemandWaitPumpCancelsPreparationBeforeSceneMu
 {
     SkinningDemandEnvironment mode;
     m_settings.modeRequest.mode = renderer::RenderMode::RASTER;
-    m_settings.shadowEnabled = false;
+    m_settings.shadow.enabled = false;
     m_settings.volumetricLight.enabled = false;
     Animator().skinnedBoundsRadius = 1;
     BeginFrame();
@@ -2801,7 +2801,7 @@ TEST_F(RaySkinningTest, GpuDemandNextFrameUnevaluatedLodDoesNotPublishOldPending
 {
     SkinningDemandEnvironment mode;
     m_settings.modeRequest.mode = renderer::RenderMode::RASTER;
-    m_settings.shadowEnabled = false;
+    m_settings.shadow.enabled = false;
     m_settings.volumetricLight.enabled = false;
     Animator().skinnedBoundsRadius = 1;
     BeginFrame();
@@ -2853,7 +2853,7 @@ TEST_F(RaySkinningTest, DemandCountOnlyScopePreservesTwoViewRequestsAndNativeWri
 {
     namespace demand=scene::skinning_demand_detail;
     m_settings.modeRequest.mode=renderer::RenderMode::RASTER;
-    m_settings.shadowEnabled = false;
+    m_settings.shadow.enabled = false;
     m_settings.volumetricLight.enabled = false;
     Object().transform.worldPosition={0,0,100};
     Animator().skinnedBoundsCenter = {0, 0, 0};
@@ -2916,7 +2916,7 @@ TEST_F(RaySkinningTest, DemandCountOnlyReasonsUnionActualConsumersAndSeparateSta
 {
     namespace demand=scene::skinning_demand_detail;
     m_settings.modeRequest.mode=renderer::RenderMode::RASTER;
-    m_settings.shadowEnabled = false;
+    m_settings.shadow.enabled = false;
     m_settings.volumetricLight.enabled = false;
     Object().transform.worldPosition={0,0,100};
     Animator().skinnedBoundsCenter = {0, 0, 0};
@@ -2938,10 +2938,10 @@ TEST_F(RaySkinningTest, DemandCountOnlyReasonsUnionActualConsumersAndSeparateSta
         EXPECT_GT(OutputVersion(), previous);
         previous = OutputVersion();
     };
-    m_settings.shadowEnabled = true;
+    m_settings.shadow.enabled = true;
     m_settings.volumetricLight.enabled = true;
     executeNewPose(demand::Reason::SHADOW,1);
-    m_settings.shadowEnabled = false;
+    m_settings.shadow.enabled = false;
     m_settings.volumetricLight.enabled = false;
     m_settings.modeRequest.mode = renderer::RenderMode::PATH_TRACING;
     context.experimentalFeaturesEnabled = true;
@@ -2990,7 +2990,7 @@ TEST_F(RaySkinningTest, DemandCountOnlyReadsSlotMaskDenseAndNestedStateWithoutNa
 {
     namespace demand=scene::skinning_demand_detail;
     m_settings.modeRequest.mode = renderer::RenderMode::RASTER;
-    m_settings.shadowEnabled = false;
+    m_settings.shadow.enabled = false;
     m_settings.volumetricLight.enabled=false;
     Animator().skinnedBoundsCenter = {0, 0, 0};
     Animator().skinnedBoundsRadius = 1;
@@ -3060,7 +3060,7 @@ TEST_F(RaySkinningTest, DemandCountOnlyInvalidBoundsGuardDoesNotInvokeThePublicM
 {
     namespace demand=scene::skinning_demand_detail;
     m_settings.modeRequest.mode = renderer::RenderMode::RASTER;
-    m_settings.shadowEnabled = false;
+    m_settings.shadow.enabled = false;
     m_settings.volumetricLight.enabled=false;
     Animator().skinnedBoundsCenter = {0, 0, 0};
     Animator().skinnedBoundsRadius = 1;
@@ -3107,7 +3107,7 @@ TEST_F(RaySkinningTest, DemandInputClassificationSeparatesEmptySlotsAndZeroWeigh
 {
     namespace demand=scene::skinning_demand_detail;
     m_settings.modeRequest.mode = renderer::RenderMode::RASTER;
-    m_settings.shadowEnabled = false;
+    m_settings.shadow.enabled = false;
     m_settings.volumetricLight.enabled=false;
     Object().transform.worldPosition={0,0,100};
     Animator().skinnedBoundsCenter = {0, 0, 0};
@@ -3180,7 +3180,7 @@ TEST_F(RaySkinningTest, DemandInputClassificationMapsSelectedTargetsAndBakeFlags
 {
     namespace demand=scene::skinning_demand_detail;
     m_settings.modeRequest.mode = renderer::RenderMode::RASTER;
-    m_settings.shadowEnabled = false;
+    m_settings.shadow.enabled = false;
     m_settings.volumetricLight.enabled=false;
     Animator().skinnedBoundsCenter = {0, 0, 0};
     Animator().skinnedBoundsRadius = 1;

@@ -35,7 +35,7 @@ void ExecuteParticleOverdrawPass(const RenderViewInputs& ctx)
 {
     // パーティクルのオーバードロー (同じ画素に何枚の粒子が重なっているか) を可視化するパス。診断のための機能で、設定で有効にしたときだけ動く。
     // 粒子を数える専用のシェーダーで 1 枚ずつ加算して枚数を数え、結果を色 (ヒートマップ) にして HDR バッファーへ出す。
-    if (!ctx.settings.particleOverdrawView) {
+    if (!ctx.settings.particles.overdrawView) {
         return;
     }
 
@@ -98,7 +98,7 @@ void ExecuteParticleOverdrawPass(const RenderViewInputs& ctx)
     renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
 
     // 要求があったフレームだけ、計数先を描画ターゲットから外して GPU から読み戻す。
-    if (ctx.settings.particleOverdrawReadback) {
+    if (ctx.settings.particles.overdrawReadback) {
         SetLastParticleOverdrawStats(ReadParticleOverdrawStats(ctx, overdrawRT));
     }
 
@@ -108,7 +108,7 @@ void ExecuteParticleOverdrawPass(const RenderViewInputs& ctx)
     // Alpha Blendではlayers=0の透明ピクセルに元のモデル描画を残せる。
     // 計数対象はParticleのままなので、モデル自身をOverdraw枚数へ加算はしない。
     // モデルも重ねて見せる設定のときは、アルファブレンドの PSO で、枚数が 0 の画素は元の画を残す。そうでなければ上書きする PSO を使う。
-    heatmap.pipelineState = ctx.settings.particleOverdrawIncludeModels
+    heatmap.pipelineState = ctx.settings.particles.overdrawIncludeModels
         ? h.volumetricCloudPSO : h.postprocPSO;
     heatmap.vertexCount = 3;
     heatmap.textures[srv::OVERDRAW] = resources.RenderTargets().GetColorTexture(overdrawRT, 0);
@@ -124,7 +124,7 @@ void ParticleOverdrawPass::Setup(PassBuilder& builder, const RenderViewInputs&) 
 bool ParticleOverdrawPass::IsEnabled(const RenderViewInputs& ctx) const
 {
     // 重なり表示の設定が有効なときだけ、このパスを動かす。
-    return ctx.settings.particleOverdrawView;
+    return ctx.settings.particles.overdrawView;
 }
 
 void ParticleOverdrawPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)

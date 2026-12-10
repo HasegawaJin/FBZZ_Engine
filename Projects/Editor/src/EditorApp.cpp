@@ -834,7 +834,7 @@ void EditorApp::ApplyEditorSettingsToContext(bool loadPanels)
         m_ctx.projectSettings.debugView.navMeshDrawMode =
             static_cast<scene::NavMeshDrawMode>(std::clamp(m_settings.debugOverlay.navMeshDrawMode, 0, 4));
         m_ctx.projectSettings.debugView.navMeshDrawDistance  = m_settings.debugOverlay.navMeshDrawDistance;
-        m_ctx.projectSettings.render.viewMode = static_cast<renderer::ViewMode>(m_settings.debugOverlay.viewMode);
+        m_ctx.projectSettings.render.plan.viewMode = static_cast<renderer::ViewMode>(m_settings.debugOverlay.viewMode);
     }
 }
 
@@ -987,7 +987,7 @@ void EditorApp::CaptureEditorSettingsFromContext()
     m_settings.debugOverlay.showNavSensors       = m_ctx.projectSettings.debugView.showNavSensors;
     m_settings.debugOverlay.navMeshDrawMode      = static_cast<int>(m_ctx.projectSettings.debugView.navMeshDrawMode);
     m_settings.debugOverlay.navMeshDrawDistance  = m_ctx.projectSettings.debugView.navMeshDrawDistance;
-    m_settings.debugOverlay.viewMode = static_cast<int>(m_ctx.projectSettings.render.viewMode);
+    m_settings.debugOverlay.viewMode = static_cast<int>(m_ctx.projectSettings.render.plan.viewMode);
 }
 
 void EditorApp::PersistEditorSettings()
@@ -2140,11 +2140,11 @@ void EditorApp::RenderSceneView(const renderer::Camera& gameCamera, fbzz::LayerM
     }
     // Scene View の診断表示は Play 中も ProjectSettings の現在値から始める (編集中と同じ出どころ)。
     scene::DebugViewSettings sceneDebugView = m_ctx.projectSettings.debugView;
-    sceneRenderSettings.selectedObjects.clear();
+    sceneRenderSettings.selection.selectedObjects.clear();
     // 親を選んだら子孫も選択へ展開する。輪郭と «選択中だけ» の診断表示が同じ集合を見る。
     const auto appendHierarchy = [&](auto&& self, scene::GameObject& object) -> void {
         const scene::EntityID id = object.GetID();
-        sceneRenderSettings.selectedObjects.push_back({ id.index, id.generation });
+        sceneRenderSettings.selection.selectedObjects.push_back({ id.index, id.generation });
         for (int childIndex = 0; childIndex < object.GetChildCount(); ++childIndex)
             if (auto* child = object.GetChild(childIndex)) {
                 self(self, *child);
@@ -2203,7 +2203,7 @@ void EditorApp::RenderSceneView(const renderer::Camera& gameCamera, fbzz::LayerM
         }
         std::vector<scene::ScriptDebugDrawCommand> spatialDebugCommands;
         BuildSpatialDebugOverlay(m_ctx, *sceneViewScene, sceneRT.id, sceneRT.gen,
-            m_resources->Lifetime().FrameStamp(), spatialDebugCommands, sceneRenderSettings.shadowEnabled);
+            m_resources->Lifetime().FrameStamp(), spatialDebugCommands, sceneRenderSettings.shadow.enabled);
         uiOptions.spatialDebugCommands = spatialDebugCommands;
         auto captureFrame = BeginCaptureFrame(m_ctx, *sceneViewScene, sceneRT, sceneViewCamera, false, {},
             m_playMode.IsInEditor() ? std::string{} : m_playMode.ActiveRuntime().ActiveSceneName());

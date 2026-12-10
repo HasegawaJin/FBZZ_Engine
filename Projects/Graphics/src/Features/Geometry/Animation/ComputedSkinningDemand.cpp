@@ -45,7 +45,7 @@ bool RequiresComputedSkinning(const RenderViewInputs& context,
         return true;
     }
     // 画面には映らなくても、影として映る可能性がある。影が無効、またはこの物体が影を落とさないなら省ける。
-    if (!context.settings.shadowEnabled || !object.castShadows) {
+    if (!context.settings.shadow.enabled || !object.castShadows) {
         return false;
     }
     // 影の描画にも描画距離の上限がある。距離外なら影も描かれないので省く。

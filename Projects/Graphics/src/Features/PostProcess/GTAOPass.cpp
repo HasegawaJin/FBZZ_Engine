@@ -40,7 +40,7 @@ void ExecuteGTAOPass(const RenderViewInputs& ctx)
     // 使えなければ false が返り、そのまま描画キューで記録される (絵は変わらない)。
     /// @see Docs/design/async-compute.md
     // 非同期コンピュート (描画と並行して動く計算専用の GPU キュー) を試す。使えなければ描画キューでそのまま実行する。
-    const bool async = ctx.settings.asyncCompute && r.BeginAsyncCompute(resources);
+    const bool async = ctx.settings.geometry.asyncCompute && r.BeginAsyncCompute(resources);
 
     // GTAO は b8 のパラメータに加え、b5 の texelSize/screenSize でホライゾンの UV
     // オフセットを、time でスライス位相のディザを決める。b5 を更新するパスはこれより

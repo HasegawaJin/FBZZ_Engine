@@ -48,4 +48,8 @@ inline constexpr auto CLUSTERED_SETTINGS_FIELDS = std::tuple{
 static_assert(IsCompleteSettingFieldList<ClusteredSettings>(CLUSTERED_SETTINGS_FIELDS),
     "ClusteredSettings にメンバーを足したら CLUSTERED_SETTINGS_FIELDS へも 1 行足すこと。");
 
+/// @brief ClusteredSettings の項目一覧を、節ごとの処理 (コピー・Reflect) が型から引けるよう登録する。
+template<>
+inline constexpr auto SETTING_FIELDS_OF<ClusteredSettings> = CLUSTERED_SETTINGS_FIELDS;
+
 } // namespace fbzz::renderer

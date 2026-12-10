@@ -17,7 +17,7 @@ struct RenderSettings;
 /// @brief RT・PathTracing の拡張が、通常経路の処理へ求める要求を、描画方式・設定・実験機能の許可から決める。
 /// @note 拡張の ContributeDemands がこの関数を呼ぶ。単体で呼べるのはテストのため。
 /// @param[in] experimentalFeaturesEnabled ホストが当該セッションで実験機能を許可したか。
-/// @param[in] settings 描画方式 (modeRequest) と表示モード (viewMode) を持つ描画設定。
+/// @param[in] settings 描画方式 (modeRequest) と表示モード (plan.viewMode) を持つ描画設定。
 /// @return 実験機能が許可されていなければ何も求めない。RASTER 以外または診断表示ならスキニングの出力を残し、HYBRID ならプローブ捕捉を絞る。
 [[nodiscard]] FBZZ_GRAPHICS_API RenderExtensionDemands RayTracingExtensionDemands(
     bool experimentalFeaturesEnabled, const RenderSettings& settings);

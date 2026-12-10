@@ -217,7 +217,7 @@ protected:
 TEST_F(TaaDepthWitnessTest, OccluderInteriorChangesInvalidateDepthWhileUnchangedInputsReuseTheWitness)
 {
     const auto scene=Scene();
-    m_settings.pipeline=renderer::RenderingPipeline::Deferred;
+    m_settings.plan.pipeline=renderer::RenderingPipeline::Deferred;
     std::vector<uint64_t> original,unchanged,changed;
     ASSERT_TRUE(Build(scene, original));
     ASSERT_FALSE(original.empty());
@@ -241,7 +241,7 @@ TEST_F(TaaDepthWitnessTest, LeafMotionCannotProveStaticDepthEvenWhenMaterialAndB
     const auto scene=Scene();
     std::vector<uint64_t> witness;
     for (const auto pipeline : {renderer::RenderingPipeline::Forward,renderer::RenderingPipeline::Deferred}) {
-        m_settings.pipeline=pipeline;
+        m_settings.plan.pipeline=pipeline;
         const float strength=0.5f;
         std::memcpy(scene->items[0].material.gbufferParams.data()+68,&strength,sizeof(strength));
         EXPECT_FALSE(Build(scene,witness));
@@ -259,7 +259,7 @@ TEST_F(TaaDepthWitnessTest, LeafMotionCannotProveStaticDepthEvenWhenMaterialAndB
 TEST_F(TaaDepthWitnessTest, OpacityContractsAndCoverageParametersInvalidateTheDepthProof)
 {
     const auto scene=Scene();
-    m_settings.pipeline=renderer::RenderingPipeline::Deferred;
+    m_settings.plan.pipeline=renderer::RenderingPipeline::Deferred;
     const auto originalMaterial=scene->items[0].material;
     std::vector<uint64_t> original,changed;
     ASSERT_TRUE(Build(scene,original));

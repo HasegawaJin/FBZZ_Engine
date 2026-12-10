@@ -37,10 +37,10 @@ bool NeedsRaySceneInputs(const RenderViewInputs& context)
     if (!context.experimentalFeaturesEnabled) {
         return false;
     }
-    if (context.settings.modeRequest.mode != RenderMode::RASTER || IsRayDebugView(context.settings.viewMode)) {
+    if (context.settings.modeRequest.mode != RenderMode::RASTER || IsRayDebugView(context.settings.plan.viewMode)) {
         return true;
     }
-    if (!context.settings.projectRayQueryInputs) {
+    if (!context.settings.plan.projectRayQueryInputs) {
         return false;
     }
     const auto capabilities = context.info.GetCapabilities();

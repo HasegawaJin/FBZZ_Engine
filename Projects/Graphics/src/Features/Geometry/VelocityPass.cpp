@@ -225,7 +225,7 @@ void ExecuteVelocityPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     /// @see Docs/design/gpu-instancing.md
     // インスタンシング (同じメッシュをまとめて 1 回の命令で描く) のバッチ処理器。動いた物体だけを描くので、まとまるのは同じメッシュが揃って動くときだけ。
     InstanceBatcher batcher(ctx, out, h.velocityShader,
-                            ctx.settings.gpuInstancing
+                            ctx.settings.geometry.gpuInstancing
                                 ? h.velocityInstancedShader
                                 : renderer::ResourceHandle<renderer::ShaderTag>{},
                             false);

@@ -242,7 +242,7 @@ FBZZ_ENGINE_API void UISystem(Scene& scene,
 /// @note 呼び出し側が選択マスク RT をバインドしてから呼ぶこと。
 /// @note 輪郭自体を UI パスで描かない理由: 3D オブジェクトの選択輪郭は SelectionOutline パスが
 /// @note マスクの縁を検出して描く。UI だけ別に描くと太さも色も RenderSettings の
-/// @note outlineColor/outlineWidth から外れ、同じ「選択中」が 2 種類の見た目になる。
+/// @note selection.outlineColor/outlineWidth から外れ、同じ「選択中」が 2 種類の見た目になる。
 FBZZ_ENGINE_API void UISelectionMaskSystem(Scene& scene,
                            renderer::IRenderContext& renderer,
                            renderer::ResourceManager& resources,

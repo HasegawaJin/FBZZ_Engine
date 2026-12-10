@@ -36,7 +36,7 @@ void ExecuteSSAOPass(const RenderViewInputs& ctx)
     /// @see Docs/design/async-compute.md
     // 非同期コンピュート (描画と並行して動く計算専用の GPU キューを使うこと) を試す。
     // 描画の GPU 待ち時間を埋めて全体を速くするための仕組みで、使えなければ普通に描画キューで実行する。
-    const bool async = ctx.settings.asyncCompute && r.BeginAsyncCompute(resources);
+    const bool async = ctx.settings.geometry.asyncCompute && r.BeginAsyncCompute(resources);
 
     // DeferredLighting が読むのは AO テクスチャ 1 枚。責務を PBR 合成に集中させ、
     // Compute の UAV/SRV 競合もこのパス内に閉じるため。

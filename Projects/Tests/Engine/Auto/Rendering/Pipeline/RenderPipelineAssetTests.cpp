@@ -126,7 +126,7 @@ protected:
     renderer::RenderSettings Distinct() const
     {
         renderer::RenderSettings value;
-        value.pipeline = renderer::RenderingPipeline::DeferredPlus;
+        value.plan.pipeline = renderer::RenderingPipeline::DeferredPlus;
         value.modeRequest = {renderer::RenderMode::HYBRID, renderer::PathTracingProfile::GAME, true, false, true};
         value.hybridQuality = renderer::MakeHybridQualityPreset(renderer::HybridQualityPreset::BALANCED);
         value.hybridQuality.maxHistoryMiB = 320;
@@ -134,7 +134,7 @@ protected:
         value.hybridQuality.asUpdateBudgetMs = 1.25f;
         value.hybridQuality.reconstructionBudgetMs = 1.5f;
         value.hybridQuality.probeUpdateBudgetMs = 0.75f;
-        value.shadowEnabled = false;
+        value.shadow.enabled = false;
         value.shadow.mapResolution = 4096;
         value.shadow.cascadeCount = 3;
         value.shadow.cascadeSplitLambda = 0.625f;
@@ -147,31 +147,31 @@ protected:
         value.shadow.punctualPcfRadius = 2;
         value.shadow.maxShadowedPointLights = 1;
         value.shadow.punctualShadowDistance = 128;
-        value.gpuInstancing = false;
-        value.asyncCompute = true;
+        value.geometry.gpuInstancing = false;
+        value.geometry.asyncCompute = true;
         value.clustered.enabled = false;
         value.clustered.maxDistance = 512;
         value.clustered.manyLights = true;
         value.clustered.manyLightSamples = 16;
-        value.particleBudgetEnabled = false;
-        value.particleBudget = -1;
+        value.particles.budgetEnabled = false;
+        value.particles.budget = -1;
         value.froxelFog.gridX = 32;
         value.froxelFog.gridY = 24;
         value.froxelFog.gridZ = 16;
-        value.schedulePolicy = renderer::RenderGraphSchedulePolicy::MinimizeLifetimes;
-        value.passOverrides = {{"DeferredLighting", false, false, {"SceneDepth", "GBuffer0"}}};
+        value.graph.schedulePolicy = renderer::RenderGraphSchedulePolicy::MinimizeLifetimes;
+        value.graph.passOverrides = {{"DeferredLighting", false, false, {"SceneDepth", "GBuffer0"}}};
         return value;
     }
     void ExpectOwned(const renderer::RenderSettings& actual, const renderer::RenderSettings& expected) const
     {
-        EXPECT_EQ(actual.pipeline, expected.pipeline);
+        EXPECT_EQ(actual.plan.pipeline, expected.plan.pipeline);
         EXPECT_EQ(actual.modeRequest.mode, expected.modeRequest.mode);
         EXPECT_EQ(actual.modeRequest.pathProfile, expected.modeRequest.pathProfile);
         EXPECT_EQ(actual.modeRequest.rayShadow, expected.modeRequest.rayShadow);
         EXPECT_EQ(actual.modeRequest.rayReflection, expected.modeRequest.rayReflection);
         EXPECT_EQ(actual.modeRequest.rayDiffuseGi, expected.modeRequest.rayDiffuseGi);
         EXPECT_EQ(actual.hybridQuality, expected.hybridQuality);
-        EXPECT_EQ(actual.shadowEnabled, expected.shadowEnabled);
+        EXPECT_EQ(actual.shadow.enabled, expected.shadow.enabled);
         EXPECT_EQ(actual.shadow.mapResolution, expected.shadow.mapResolution);
         EXPECT_EQ(actual.shadow.cascadeCount, expected.shadow.cascadeCount);
         EXPECT_FLOAT_EQ(actual.shadow.cascadeSplitLambda, expected.shadow.cascadeSplitLambda);
@@ -184,24 +184,24 @@ protected:
         EXPECT_EQ(actual.shadow.punctualPcfRadius, expected.shadow.punctualPcfRadius);
         EXPECT_EQ(actual.shadow.maxShadowedPointLights, expected.shadow.maxShadowedPointLights);
         EXPECT_FLOAT_EQ(actual.shadow.punctualShadowDistance, expected.shadow.punctualShadowDistance);
-        EXPECT_EQ(actual.gpuInstancing, expected.gpuInstancing);
-        EXPECT_EQ(actual.asyncCompute, expected.asyncCompute);
+        EXPECT_EQ(actual.geometry.gpuInstancing, expected.geometry.gpuInstancing);
+        EXPECT_EQ(actual.geometry.asyncCompute, expected.geometry.asyncCompute);
         EXPECT_EQ(actual.clustered.enabled, expected.clustered.enabled);
         EXPECT_FLOAT_EQ(actual.clustered.maxDistance, expected.clustered.maxDistance);
         EXPECT_EQ(actual.clustered.manyLights, expected.clustered.manyLights);
         EXPECT_EQ(actual.clustered.manyLightSamples, expected.clustered.manyLightSamples);
-        EXPECT_EQ(actual.particleBudget, expected.particleBudget);
-        EXPECT_EQ(actual.particleBudgetEnabled, expected.particleBudgetEnabled);
+        EXPECT_EQ(actual.particles.budget, expected.particles.budget);
+        EXPECT_EQ(actual.particles.budgetEnabled, expected.particles.budgetEnabled);
         EXPECT_EQ(actual.froxelFog.gridX, expected.froxelFog.gridX);
         EXPECT_EQ(actual.froxelFog.gridY, expected.froxelFog.gridY);
         EXPECT_EQ(actual.froxelFog.gridZ, expected.froxelFog.gridZ);
-        EXPECT_EQ(actual.schedulePolicy, expected.schedulePolicy);
-        ASSERT_EQ(actual.passOverrides.size(), expected.passOverrides.size());
-        for (size_t i = 0; i < actual.passOverrides.size(); ++i) {
-            EXPECT_EQ(actual.passOverrides[i].name, expected.passOverrides[i].name);
-            EXPECT_EQ(actual.passOverrides[i].enabled, expected.passOverrides[i].enabled);
-            EXPECT_EQ(actual.passOverrides[i].allowCulling, expected.passOverrides[i].allowCulling);
-            EXPECT_EQ(actual.passOverrides[i].extraReads, expected.passOverrides[i].extraReads);
+        EXPECT_EQ(actual.graph.schedulePolicy, expected.graph.schedulePolicy);
+        ASSERT_EQ(actual.graph.passOverrides.size(), expected.graph.passOverrides.size());
+        for (size_t i = 0; i < actual.graph.passOverrides.size(); ++i) {
+            EXPECT_EQ(actual.graph.passOverrides[i].name, expected.graph.passOverrides[i].name);
+            EXPECT_EQ(actual.graph.passOverrides[i].enabled, expected.graph.passOverrides[i].enabled);
+            EXPECT_EQ(actual.graph.passOverrides[i].allowCulling, expected.graph.passOverrides[i].allowCulling);
+            EXPECT_EQ(actual.graph.passOverrides[i].extraReads, expected.graph.passOverrides[i].extraReads);
         }
     }
     void ExpectPassUnknownFields(std::initializer_list<const char*> values) const
@@ -229,62 +229,62 @@ protected:
 TEST_F(RenderPipelineAssetTest, GeometryModePersistsThroughProjectAndAssetResolution)
 {
     ProjectSettings source;
-    source.render.geometryDrawMode = renderer::GeometryDrawMode::GPU_INDIRECT;
+    source.render.geometry.drawMode = renderer::GeometryDrawMode::GPU_INDIRECT;
     const auto path = m_temp.File("IndirectProject.toml").generic_string();
     ASSERT_TRUE(source.Save(path));
     ProjectSettings restored;
     ASSERT_TRUE(restored.Load(path));
-    EXPECT_EQ(restored.render.geometryDrawMode, renderer::GeometryDrawMode::GPU_INDIRECT);
+    EXPECT_EQ(restored.render.geometry.drawMode, renderer::GeometryDrawMode::GPU_INDIRECT);
     renderer::RenderSettings resolved;
     EXPECT_FALSE(asset::ResolveRenderPipelineSettings(restored.render, {}, resolved));
-    EXPECT_EQ(resolved.geometryDrawMode, renderer::GeometryDrawMode::GPU_INDIRECT);
-    restored.render.geometryDrawMode = renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT;
+    EXPECT_EQ(resolved.geometry.drawMode, renderer::GeometryDrawMode::GPU_INDIRECT);
+    restored.render.geometry.drawMode = renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT;
     ASSERT_TRUE(restored.Save(path));
     ASSERT_TRUE(source.Load(path));
-    EXPECT_EQ(source.render.geometryDrawMode, renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT);
+    EXPECT_EQ(source.render.geometry.drawMode, renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT);
 }
 
 /// @brief Captures persistent fields without overwriting transient or volume settings.
 TEST_F(RenderPipelineAssetTest, CapturesPersistentFieldsWithoutOverwritingTransientOrVolumeSettings)
 {
     auto source = Distinct();
-    source.viewMode = renderer::ViewMode::WireframeLit;
+    source.plan.viewMode = renderer::ViewMode::WireframeLit;
     source.shadow.debugVisualizeCascades = true;
     source.clustered.debugHeatmap = true;
     source.clustered.forceAllLights = true;
-    source.userBrightness = 2;
+    source.display.brightness = 2;
     source.ssr.enabled = true;
     asset::RenderPipelineAsset pipeline;
     ASSERT_TRUE(pipeline.Capture(source));
     renderer::RenderSettings target;
-    target.userBrightness = 0.5f;
-    target.renderScale = 0.75f;
-    target.userBloomScale = 0.25f;
+    target.display.brightness = 0.5f;
+    target.display.renderScale = 0.75f;
+    target.display.bloomScale = 0.25f;
     target.ibl.intensity = 9;
     target.postProcess.exposure = 3;
     target.taa.enabled = true;
     target.froxelFog.density = 0.125f;
     target.clustered.forceAllLights = true;
     target.shadow.debugVisualizeCascades = true;
-    target.selectedObjects = {{3, 7}};
+    target.selection.selectedObjects = {{3, 7}};
     pipeline.ApplyTo(target);
     ExpectOwned(target, source);
-    EXPECT_EQ(target.viewMode, renderer::ViewMode::Lit);
+    EXPECT_EQ(target.plan.viewMode, renderer::ViewMode::Lit);
     EXPECT_FALSE(target.clustered.debugHeatmap);
     EXPECT_TRUE(target.clustered.forceAllLights);
     EXPECT_TRUE(target.shadow.debugVisualizeCascades);
     EXPECT_FALSE(pipeline.Settings().shadow.debugVisualizeCascades);
     EXPECT_FALSE(pipeline.Settings().clustered.forceAllLights);
-    EXPECT_FLOAT_EQ(target.userBrightness, 0.5f);
-    EXPECT_FLOAT_EQ(target.renderScale, 0.75f);
-    EXPECT_FLOAT_EQ(target.userBloomScale, 0.25f);
+    EXPECT_FLOAT_EQ(target.display.brightness, 0.5f);
+    EXPECT_FLOAT_EQ(target.display.renderScale, 0.75f);
+    EXPECT_FLOAT_EQ(target.display.bloomScale, 0.25f);
     EXPECT_FLOAT_EQ(target.ibl.intensity, 9);
     EXPECT_FLOAT_EQ(target.postProcess.exposure, 3);
     EXPECT_TRUE(target.taa.enabled);
     EXPECT_FALSE(target.ssr.enabled);
     EXPECT_FLOAT_EQ(target.froxelFog.density, 0.125f);
-    ASSERT_EQ(target.selectedObjects.size(), 1u);
-    EXPECT_EQ(target.selectedObjects[0].generation, 7u);
+    ASSERT_EQ(target.selection.selectedObjects.size(), 1u);
+    EXPECT_EQ(target.selection.selectedObjects[0].generation, 7u);
 }
 
 /// @brief Native registry round trip preserves every owned setting.
@@ -363,12 +363,12 @@ TEST_F(RenderPipelineAssetTest, EveryEnumValueRoundTripsByName)
         const auto* pipeline = Resolve(file);
         ASSERT_NE(pipeline, nullptr);
         ExpectOwned(pipeline->Settings(), source);
-        EXPECT_EQ(pipeline->Settings().geometryDrawMode, source.geometryDrawMode);
+        EXPECT_EQ(pipeline->Settings().geometry.drawMode, source.geometry.drawMode);
     };
     for (const auto pipeline : {RenderingPipeline::Forward, RenderingPipeline::Deferred,
              RenderingPipeline::ForwardPlus, RenderingPipeline::DeferredPlus}) {
         auto source = Distinct();
-        source.pipeline = pipeline;
+        source.plan.pipeline = pipeline;
         roundTrip(source);
     }
     for (const auto mode : {RenderMode::RASTER, RenderMode::HYBRID, RenderMode::PATH_TRACING}) {
@@ -384,12 +384,12 @@ TEST_F(RenderPipelineAssetTest, EveryEnumValueRoundTripsByName)
     for (const auto geometry : {GeometryDrawMode::CPU, GeometryDrawMode::GPU_INDIRECT,
              GeometryDrawMode::MESH_SHADER, GeometryDrawMode::GPU_INSTANCE_INDIRECT}) {
         auto source = Distinct();
-        source.geometryDrawMode = geometry;
+        source.geometry.drawMode = geometry;
         roundTrip(source);
     }
     for (const auto policy : {RenderGraphSchedulePolicy::RegistrationOrder, RenderGraphSchedulePolicy::MinimizeLifetimes}) {
         auto source = Distinct();
-        source.schedulePolicy = policy;
+        source.graph.schedulePolicy = policy;
         roundTrip(source);
     }
 }
@@ -402,15 +402,15 @@ TEST_F(RenderPipelineAssetTest, LegacySpellingsLoadIntoTheSameEnumValues)
     const auto* pipeline = Resolve(File());
     ASSERT_NE(pipeline, nullptr);
     const auto& settings = pipeline->Settings();
-    EXPECT_EQ(settings.pipeline, renderer::RenderingPipeline::ForwardPlus);
+    EXPECT_EQ(settings.plan.pipeline, renderer::RenderingPipeline::ForwardPlus);
     EXPECT_EQ(settings.modeRequest.mode, renderer::RenderMode::PATH_TRACING);
     EXPECT_EQ(settings.modeRequest.pathProfile, renderer::PathTracingProfile::GAME);
-    EXPECT_EQ(settings.geometryDrawMode, renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT);
-    EXPECT_EQ(settings.schedulePolicy, renderer::RenderGraphSchedulePolicy::MinimizeLifetimes);
+    EXPECT_EQ(settings.geometry.drawMode, renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT);
+    EXPECT_EQ(settings.graph.schedulePolicy, renderer::RenderGraphSchedulePolicy::MinimizeLifetimes);
     Write(File("Mesh.fzdata"), "type='RenderPipelineAsset'\nschemaVersion=1\n[render]\ngeometryMode='mesh'\n");
     const auto* mesh = Resolve(File("Mesh.fzdata"));
     ASSERT_NE(mesh, nullptr);
-    EXPECT_EQ(mesh->Settings().geometryDrawMode, renderer::GeometryDrawMode::MESH_SHADER);
+    EXPECT_EQ(mesh->Settings().geometry.drawMode, renderer::GeometryDrawMode::MESH_SHADER);
 }
 
 /// @brief Copying editor diagnostics preserves runtime owned and volume settings.
@@ -418,56 +418,59 @@ TEST_F(RenderPipelineAssetTest, CopyingEditorDiagnosticsPreservesRuntimeOwnedAnd
 {
     using Settings = renderer::RenderSettings;
     // Graphics が読む診断表示。コライダー・NavMesh・ギズモ等は DebugViewSettings 側にあり、値コピーの検証は RenderSettingsTests が持つ。
-    static constexpr bool Settings::* FLAGS[] = {
-        &Settings::showSelectionOutline, &Settings::passViewerEnabled,
-        &Settings::particleOverdrawView, &Settings::particleOverdrawIncludeModels,
-        &Settings::particleOverdrawReadback,
+    using FlagAccessor = bool& (*)(Settings&);
+    static constexpr FlagAccessor FLAGS[] = {
+        [](Settings& s) -> bool& { return s.selection.showOutline; },
+        [](Settings& s) -> bool& { return s.graph.passViewerEnabled; },
+        [](Settings& s) -> bool& { return s.particles.overdrawView; },
+        [](Settings& s) -> bool& { return s.particles.overdrawIncludeModels; },
+        [](Settings& s) -> bool& { return s.particles.overdrawReadback; },
     };
     auto runtime = Distinct();
-    runtime.userBrightness = 0.5f;
-    runtime.renderScale = 0.75f;
+    runtime.display.brightness = 0.5f;
+    runtime.display.renderScale = 0.75f;
     runtime.postProcess.exposure = 2;
     runtime.ssr.enabled = true;
     runtime.froxelFog.density = 0.125f;
     runtime.ibl.intensity = 9;
-    runtime.objectMaskRequests = {{{5, 7}}};
+    runtime.selection.objectMaskRequests = {{{5, 7}}};
     const auto before = runtime;
     Settings editor;
     for (auto flag : FLAGS) {
-        runtime.*flag = false;
-        editor.*flag = true;
+        flag(runtime) = false;
+        flag(editor) = true;
     }
-    editor.viewMode = renderer::ViewMode::RayInstanceId;
-    editor.outlineWidth = 0.125f;
-    for (int i = 0; i < 4; ++i) editor.outlineColor[i] = 0.125f * static_cast<float>(i + 1);
+    editor.plan.viewMode = renderer::ViewMode::RayInstanceId;
+    editor.selection.outlineWidth = 0.125f;
+    for (int i = 0; i < 4; ++i) editor.selection.outlineColor[i] = 0.125f * static_cast<float>(i + 1);
     editor.shadow.debugVisualizeCascades = true;
     editor.clustered.debugHeatmap = true;
     editor.clustered.forceAllLights = true;
     runtime.CopyDebugVisualizationFrom(editor);
-    for (auto flag : FLAGS) EXPECT_TRUE(runtime.*flag);
-    EXPECT_EQ(runtime.viewMode, renderer::ViewMode::RayInstanceId);
-    EXPECT_FLOAT_EQ(runtime.outlineWidth, 0.125f);
-    for (int i = 0; i < 4; ++i) EXPECT_FLOAT_EQ(runtime.outlineColor[i], editor.outlineColor[i]);
+    for (auto flag : FLAGS) EXPECT_TRUE(flag(runtime));
+    EXPECT_EQ(runtime.plan.viewMode, renderer::ViewMode::RayInstanceId);
+    EXPECT_FLOAT_EQ(runtime.selection.outlineWidth, 0.125f);
+    for (int i = 0; i < 4; ++i) EXPECT_FLOAT_EQ(runtime.selection.outlineColor[i], editor.selection.outlineColor[i]);
     EXPECT_TRUE(runtime.shadow.debugVisualizeCascades);
     EXPECT_TRUE(runtime.clustered.debugHeatmap);
     EXPECT_TRUE(runtime.clustered.forceAllLights);
     ExpectOwned(runtime, before);
-    EXPECT_FLOAT_EQ(runtime.userBrightness, 0.5f);
-    EXPECT_FLOAT_EQ(runtime.renderScale, 0.75f);
+    EXPECT_FLOAT_EQ(runtime.display.brightness, 0.5f);
+    EXPECT_FLOAT_EQ(runtime.display.renderScale, 0.75f);
     EXPECT_FLOAT_EQ(runtime.postProcess.exposure, 2);
     EXPECT_TRUE(runtime.ssr.enabled);
     EXPECT_FLOAT_EQ(runtime.froxelFog.density, 0.125f);
     EXPECT_FLOAT_EQ(runtime.ibl.intensity, 9);
-    ASSERT_EQ(runtime.objectMaskRequests.size(), 1u);
-    EXPECT_EQ(runtime.objectMaskRequests[0].id.generation, 7u);
-    for (auto flag : FLAGS) editor.*flag = false;
-    editor.viewMode = renderer::ViewMode::Lit;
+    ASSERT_EQ(runtime.selection.objectMaskRequests.size(), 1u);
+    EXPECT_EQ(runtime.selection.objectMaskRequests[0].id.generation, 7u);
+    for (auto flag : FLAGS) flag(editor) = false;
+    editor.plan.viewMode = renderer::ViewMode::Lit;
     editor.shadow.debugVisualizeCascades = false;
     editor.clustered.debugHeatmap = false;
     editor.clustered.forceAllLights = false;
     runtime.CopyDebugVisualizationFrom(editor);
-    for (auto flag : FLAGS) EXPECT_FALSE(runtime.*flag);
-    EXPECT_EQ(runtime.viewMode, renderer::ViewMode::Lit);
+    for (auto flag : FLAGS) EXPECT_FALSE(flag(runtime));
+    EXPECT_EQ(runtime.plan.viewMode, renderer::ViewMode::Lit);
     EXPECT_FALSE(runtime.shadow.debugVisualizeCascades);
     EXPECT_FALSE(runtime.clustered.debugHeatmap);
     EXPECT_FALSE(runtime.clustered.forceAllLights);
@@ -478,13 +481,13 @@ TEST_F(RenderPipelineAssetTest, CopyingEditorDiagnosticsPreservesRuntimeOwnedAnd
 TEST_F(RenderPipelineAssetTest, EmptyOrMissingAssignmentReturnsTheUnchangedInlineFallback)
 {
     auto fallback = Distinct();
-    fallback.particleOverdrawView = true;
-    fallback.userBrightness = 0.75f;
+    fallback.particles.overdrawView = true;
+    fallback.display.brightness = 0.75f;
     renderer::RenderSettings resolved;
     EXPECT_FALSE(asset::ResolveRenderPipelineSettings(fallback, {}, resolved));
     ExpectOwned(resolved, fallback);
-    EXPECT_TRUE(resolved.particleOverdrawView);
-    EXPECT_FLOAT_EQ(resolved.userBrightness, 0.75f);
+    EXPECT_TRUE(resolved.particles.overdrawView);
+    EXPECT_FLOAT_EQ(resolved.display.brightness, 0.75f);
     EXPECT_FALSE(asset::ResolveRenderPipelineSettings(fallback, File("Missing.fzdata"), resolved));
     ExpectOwned(resolved, fallback);
 }
@@ -495,13 +498,13 @@ TEST_F(RenderPipelineAssetTest, ResolvingThenDetachingDoesNotChangeTheInlineFall
     const auto source = Distinct();
     ASSERT_TRUE(asset::CreateRenderPipelineAsset(File(), source));
     renderer::RenderSettings fallback;
-    fallback.userBloomScale = 0.5f;
+    fallback.display.bloomScale = 0.5f;
     renderer::RenderSettings resolved;
     ASSERT_TRUE(asset::ResolveRenderPipelineSettings(fallback, File(), resolved));
     ExpectOwned(resolved, source);
-    EXPECT_FLOAT_EQ(resolved.userBloomScale, 0.5f);
-    EXPECT_EQ(fallback.pipeline, renderer::RenderingPipeline::Forward);
-    EXPECT_TRUE(fallback.shadowEnabled);
+    EXPECT_FLOAT_EQ(resolved.display.bloomScale, 0.5f);
+    EXPECT_EQ(fallback.plan.pipeline, renderer::RenderingPipeline::Forward);
+    EXPECT_TRUE(fallback.shadow.enabled);
     EXPECT_FALSE(asset::ResolveRenderPipelineSettings(fallback, {}, resolved));
     ExpectOwned(resolved, fallback);
 }
@@ -517,7 +520,7 @@ TEST_F(RenderPipelineAssetTest, RemovingAGuidAssignedFileFallsBackUntilTheSameFi
     ASSERT_NE(pipeline, nullptr);
     const auto saved = Text(File());
     renderer::RenderSettings fallback;
-    fallback.userBrightness = 0.75f;
+    fallback.display.brightness = 0.75f;
     renderer::RenderSettings resolved;
     ASSERT_TRUE(asset::ResolveRenderPipelineSettings(fallback, reference, resolved));
     ExpectOwned(resolved, Distinct());
@@ -527,7 +530,7 @@ TEST_F(RenderPipelineAssetTest, RemovingAGuidAssignedFileFallsBackUntilTheSameFi
     EXPECT_EQ(asset::DataAssetRegistry::ReloadFile(File()), 0);
     EXPECT_FALSE(asset::ResolveRenderPipelineSettings(fallback, reference, resolved));
     ExpectOwned(resolved, fallback);
-    EXPECT_FLOAT_EQ(resolved.userBrightness, 0.75f);
+    EXPECT_FLOAT_EQ(resolved.display.brightness, 0.75f);
     Write(File(), saved);
     EXPECT_EQ(asset::DataAssetRegistry::ReloadFile(File()), 1);
     EXPECT_EQ(Resolve(reference), pipeline);
@@ -591,7 +594,7 @@ TEST_F(RenderPipelineAssetTest, HotReloadKeepsTheAddressAndLastGoodValuesOnTyped
     EXPECT_EQ(asset::DataAssetRegistry::ReloadFile(File()), 1);
     EXPECT_EQ(Resolve(File()), pipeline);
     renderer::RenderSettings expected;
-    expected.pipeline = renderer::RenderingPipeline::Deferred;
+    expected.plan.pipeline = renderer::RenderingPipeline::Deferred;
     ExpectOwned(pipeline->Settings(), expected);
     Write(File(), "type='RenderPipelineAsset'\nschemaVersion=1\n[render]\npipeline='Forward+'\n[shadow]\nmapResolution='bad'\n");
     EXPECT_EQ(asset::DataAssetRegistry::ReloadFile(File()), 0);
@@ -663,10 +666,10 @@ TEST_F(RenderPipelineAssetTest, GuidProjectReferenceRoundTripsWithoutLosingInlin
     const auto reference = asset::EncodeGuidRef(File());
     ASSERT_TRUE(asset::AssetDatabase::IsGuidRef(reference));
     ProjectSettings source;
-    source.render.pipeline = renderer::RenderingPipeline::Deferred;
+    source.render.plan.pipeline = renderer::RenderingPipeline::Deferred;
     source.render.modeRequest = {renderer::RenderMode::PATH_TRACING, renderer::PathTracingProfile::REFERENCE, false, true, false};
     source.render.shadow.mapResolution = 1024;
-    source.render.particleBudget = 731;
+    source.render.particles.budget = 731;
     source.renderPipelineAssetPath = File();
     const auto project = m_temp.File("ProjectSettings.toml").generic_string();
     ASSERT_TRUE(source.Save(project));
@@ -674,10 +677,10 @@ TEST_F(RenderPipelineAssetTest, GuidProjectReferenceRoundTripsWithoutLosingInlin
     ProjectSettings restored;
     ASSERT_TRUE(restored.Load(project));
     EXPECT_EQ(restored.renderPipelineAssetPath, reference);
-    EXPECT_EQ(restored.render.pipeline, source.render.pipeline);
+    EXPECT_EQ(restored.render.plan.pipeline, source.render.plan.pipeline);
     EXPECT_EQ(restored.render.modeRequest.mode, source.render.modeRequest.mode);
     EXPECT_EQ(restored.render.shadow.mapResolution, 1024u);
-    EXPECT_EQ(restored.render.particleBudget, 731);
+    EXPECT_EQ(restored.render.particles.budget, 731);
     renderer::RenderSettings resolved;
     ASSERT_TRUE(asset::ResolveRenderPipelineSettings(restored.render, restored.renderPipelineAssetPath, resolved));
     ExpectOwned(resolved, Distinct());
@@ -686,7 +689,7 @@ TEST_F(RenderPipelineAssetTest, GuidProjectReferenceRoundTripsWithoutLosingInlin
     ASSERT_TRUE(restored.Load(project));
     EXPECT_TRUE(restored.renderPipelineAssetPath.empty());
     EXPECT_FALSE(asset::ResolveRenderPipelineSettings(restored.render, {}, resolved));
-    EXPECT_EQ(resolved.pipeline, renderer::RenderingPipeline::Deferred);
+    EXPECT_EQ(resolved.plan.pipeline, renderer::RenderingPipeline::Deferred);
     EXPECT_EQ(resolved.shadow.mapResolution, 1024u);
 }
 
@@ -704,7 +707,7 @@ TEST_F(RenderPipelineAssetTest, ProjectTokenTypeFailurePreservesPreviousStateAnd
     Write(project, "[render]\npipeline='Deferred'\n");
     ASSERT_TRUE(settings.Load(project));
     EXPECT_TRUE(settings.renderPipelineAssetPath.empty());
-    EXPECT_EQ(settings.render.pipeline, renderer::RenderingPipeline::Deferred);
+    EXPECT_EQ(settings.render.plan.pipeline, renderer::RenderingPipeline::Deferred);
 }
 
 /// @brief Reflected list addition persists and snapshot undo keeps the shared asset.
@@ -719,7 +722,7 @@ TEST_F(RenderPipelineAssetTest, ReflectedListAdditionPersistsAndSnapshotUndoKeep
     editor.additionalCount = 1;
     pipeline->Reflect(editor);
     auto after = before;
-    after.passOverrides.push_back({"AddedPass", true, true, {}});
+    after.graph.passOverrides.push_back({"AddedPass", true, true, {}});
     ExpectOwned(pipeline->Settings(), after);
     ASSERT_TRUE(asset::DataAssetRegistry::Save(File()));
     const auto afterSnapshot = asset::DataAssetRegistry::Snapshot(File());
@@ -739,7 +742,7 @@ TEST_F(RenderPipelineAssetTest, ReflectedListAdditionPersistsAndSnapshotUndoKeep
 TEST_F(RenderPipelineAssetTest, ReflectedListMovePreservesEveryFieldAndRejectsInvalidIndices)
 {
     auto source = Distinct();
-    source.passOverrides = {{"A", false, true, {"Depth"}}, {"B", true, false, {"Normal"}}, {"C", false, false, {"Color", "Depth"}}};
+    source.graph.passOverrides = {{"A", false, true, {"Depth"}}, {"B", true, false, {"Normal"}}, {"C", false, false, {"Color", "Depth"}}};
     ASSERT_TRUE(asset::CreateRenderPipelineAsset(File(), source));
     auto* pipeline = Resolve(File());
     ASSERT_NE(pipeline, nullptr);
@@ -749,7 +752,7 @@ TEST_F(RenderPipelineAssetTest, ReflectedListMovePreservesEveryFieldAndRejectsIn
     editor.moveTo = 2;
     pipeline->Reflect(editor);
     auto moved = source;
-    moved.passOverrides = {source.passOverrides[1], source.passOverrides[2], source.passOverrides[0]};
+    moved.graph.passOverrides = {source.graph.passOverrides[1], source.graph.passOverrides[2], source.graph.passOverrides[0]};
     EXPECT_EQ(editor.moveQueries, 1u);
     ExpectOwned(pipeline->Settings(), moved);
     ASSERT_TRUE(asset::DataAssetRegistry::Save(File()));
@@ -776,7 +779,7 @@ TEST_F(RenderPipelineAssetTest, ReflectedListMovePreservesEveryFieldAndRejectsIn
 TEST_F(RenderPipelineAssetTest, ReflectedListDeletionPersistsAndSuppressesConcurrentMove)
 {
     auto source = Distinct();
-    source.passOverrides = {{"A", false, true, {"Depth"}}, {"B", true, false, {"Normal"}}, {"C", false, false, {"Color", "Depth"}}};
+    source.graph.passOverrides = {{"A", false, true, {"Depth"}}, {"B", true, false, {"Normal"}}, {"C", false, false, {"Color", "Depth"}}};
     ASSERT_TRUE(asset::CreateRenderPipelineAsset(File(), source));
     auto* pipeline = Resolve(File());
     ASSERT_NE(pipeline, nullptr);
@@ -787,7 +790,7 @@ TEST_F(RenderPipelineAssetTest, ReflectedListDeletionPersistsAndSuppressesConcur
     editor.moveTo = 2;
     pipeline->Reflect(editor);
     auto removed = source;
-    removed.passOverrides = {source.passOverrides[0], source.passOverrides[2]};
+    removed.graph.passOverrides = {source.graph.passOverrides[0], source.graph.passOverrides[2]};
     EXPECT_EQ(editor.moveQueries, 0u);
     ExpectOwned(pipeline->Settings(), removed);
     ASSERT_TRUE(asset::DataAssetRegistry::Save(File()));
@@ -817,7 +820,7 @@ TEST_F(RenderPipelineAssetTest, DuplicateNameMovesAndDeletionsPreserveTheOrigina
     pipeline->Reflect(remove);
     ASSERT_TRUE(asset::DataAssetRegistry::Save(File()));
     ExpectPassUnknownFields({"middle", "first"});
-    EXPECT_FALSE(pipeline->Settings().passOverrides[1].enabled);
+    EXPECT_FALSE(pipeline->Settings().graph.passOverrides[1].enabled);
     PassOverrideEditor add;
     add.additionalCount = 1;
     add.renamedIndex = 2;
@@ -879,14 +882,14 @@ TEST_F(RenderPipelineAssetTest, EmptyNameAdditionCanCommitOneRestorableSnapshotP
     EXPECT_FALSE(asset::DataAssetRegistry::Save(File()));
     EXPECT_EQ(Text(File()), originalDisk);
     PassOverrideEditor name;
-    name.renamedIndex = source.passOverrides.size();
+    name.renamedIndex = source.graph.passOverrides.size();
     name.renamedName = "AddedPass";
     pipeline->Reflect(name);
     const auto after = asset::DataAssetRegistry::Snapshot(File());
     ASSERT_FALSE(after.empty());
     ASSERT_TRUE(asset::DataAssetRegistry::Save(File()));
     auto expected = source;
-    expected.passOverrides.push_back({"AddedPass", true, true, {}});
+    expected.graph.passOverrides.push_back({"AddedPass", true, true, {}});
     ExpectOwned(pipeline->Settings(), expected);
     ASSERT_TRUE(asset::DataAssetRegistry::RestoreSnapshot(File(), before));
     ASSERT_TRUE(asset::DataAssetRegistry::Save(File()));
@@ -987,14 +990,14 @@ TEST_F(RenderPipelineAssetTest, PerformanceQualityRoundTripsInAssetAndProjectWit
     EXPECT_EQ(assetText.table()["hybrid"]["glassStochastic"].value<bool>(), true);
     ProjectSettings original;
     original.render = source;
-    original.render.renderScale = 0.75f;
+    original.render.display.renderScale = 0.75f;
     const auto path = m_temp.File("PerformanceSettings.toml").generic_string();
     ASSERT_TRUE(original.Save(path));
     ProjectSettings loaded;
-    loaded.render.renderScale = 0.75f;
+    loaded.render.display.renderScale = 0.75f;
     ASSERT_TRUE(loaded.Load(path));
     EXPECT_EQ(loaded.render.hybridQuality, source.hybridQuality);
-    EXPECT_FLOAT_EQ(loaded.render.renderScale, 0.75f);
+    EXPECT_FLOAT_EQ(loaded.render.display.renderScale, 0.75f);
     const auto projectText = toml::parse(Text(path));
     ASSERT_TRUE(projectText);
     EXPECT_EQ(projectText.table()["render"]["hybrid"]["reflectionResolutionDivisor"].value<int64_t>(), 2);

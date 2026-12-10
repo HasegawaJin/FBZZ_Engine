@@ -487,7 +487,7 @@ bool RenderResources::PrepareView(RenderViewResources& view, const IRendererInfo
         uint32_t curW = 0;
         uint32_t curH = 0;
         // 描画スケール (内部解像度の倍率) を掛けた、内部の描画解像度を求める。
-        renderer::ResolveRenderResolution(view.nativeWidth, view.nativeHeight, settings.renderScale, curW, curH);
+        renderer::ResolveRenderResolution(view.nativeWidth, view.nativeHeight, settings.display.renderScale, curW, curH);
         if (curW == 0 || curH == 0) {
             return false;
         }

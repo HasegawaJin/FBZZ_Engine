@@ -66,7 +66,7 @@ void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSourc
         visible = InstanceCpuSelector(ctx,m_out,{input,source,view,m_frustum,occlusion,countStatistics}).Select();
     }
     // GPU のインスタンスバッファーがあるなら、LOD ごとの見える配置の番号を、バッファーにして GPU へ書く。シェーダーが、この番号の表で配置を引く。
-    if (!gpu && ctx.settings.gpuInstancing && ctx.resources.Get(source.gpu)) {
+    if (!gpu && ctx.settings.geometry.gpuInstancing && ctx.resources.Get(source.gpu)) {
         for (uint32_t lod=0;lod<input.lodCount;++lod) {
             if (!visible[lod].empty()) {
                 cpuIds[lod]=m_cache.cpuIds.Acquire(ctx.resources,visible[lod].size(),sizeof(uint32_t));
@@ -262,7 +262,7 @@ bool InstanceSetSubmitter::TrySubmitClusterPart(const SetDraw& set,const RenderI
     const auto& source = set.source;
     const auto& material=part.mesh.material;
     // クラスター LOD (メッシュを小さな塊に分けて、塊ごとに細かさを選ぶ方式) で描くか。メッシュシェーダーのモード、G-buffer または影のパス、葉が揺れる材質、クラスター LOD のあるメッシュのときだけ。
-    const bool clustered = ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER
+    const bool clustered = ctx.settings.geometry.drawMode == GeometryDrawMode::MESH_SHADER
         && !ctx.settings.IsWireframe() && ctx.info.SupportsMeshShaders() && LeafAnimated(material)
         && part.mesh.Geometry().clusterLod && (pass == InstancePass::GBUFFER || (pass == InstancePass::SHADOW && shadowView));
     // クラスター LOD の描画は、インスタンス描画の場合と、配置が 32 個以下の場合に限る。

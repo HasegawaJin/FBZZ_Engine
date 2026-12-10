@@ -76,8 +76,8 @@ bool IsTerrainHiZCandidate(const RenderInstanceInput& input)
 bool SupportsTerrainHiZMode(const RenderViewInputs& ctx)
 {
     // 現在の設定が、地形 Hi-Z による遮蔽判定に対応するかを調べる。遮蔽カリングと GPU インスタンシング、GPU 一括カリングが有効で、ワイヤーフレームでなく、GPU が間接描画に対応し、描画モードが GPU 間接かメッシュシェーダーのときだけ true。
-    const auto mode=ctx.settings.geometryDrawMode;
-    return ctx.occlusionCullingEnabled && ctx.settings.bulkInstanceGpuCulling && ctx.settings.gpuInstancing
+    const auto mode=ctx.settings.geometry.drawMode;
+    return ctx.occlusionCullingEnabled && ctx.settings.geometry.bulkInstanceGpuCulling && ctx.settings.geometry.gpuInstancing
         && !ctx.settings.IsWireframe() && ctx.info.SupportsIndirectDraw()
         && (mode==GeometryDrawMode::GPU_INDIRECT || mode==GeometryDrawMode::MESH_SHADER);
 }

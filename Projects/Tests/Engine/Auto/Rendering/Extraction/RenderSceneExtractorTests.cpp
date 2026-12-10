@@ -997,7 +997,7 @@ TEST_F(RenderSceneExtractorMaterialTest, StaticRasterReentrantShaderLoadKeepsOwn
             disabled = ExtractView({}, cache);
         });
         renderer::RenderSettings selected;
-        selected.selectedObjects.push_back({id.index, id.generation});
+        selected.selection.selectedObjects.push_back({id.index, id.generation});
         const auto outer = ExtractView(selected, cache);
         ASSERT_NE(nested, nullptr);
         ASSERT_NE(disabled, nullptr);
@@ -1665,10 +1665,10 @@ TEST_F(RenderSceneExtractorMaterialTest, SharesPosesAcrossViewsWhileKeepingSelec
     const auto secondId = StaticObject().GetID();
     scene::RenderFrameGeometryCache cache;
     renderer::RenderSettings firstSettings;
-    firstSettings.selectedObjects.push_back({firstId.index, firstId.generation});
+    firstSettings.selection.selectedObjects.push_back({firstId.index, firstId.generation});
     const auto first = ExtractView(firstSettings, cache);
     renderer::RenderSettings secondSettings;
-    secondSettings.selectedObjects.push_back({secondId.index, secondId.generation});
+    secondSettings.selection.selectedObjects.push_back({secondId.index, secondId.generation});
     const auto second = ExtractView(secondSettings, cache);
     ASSERT_EQ(first->Objects().size(), 2u);
     ASSERT_EQ(second->Objects().size(), 2u);
@@ -1692,7 +1692,7 @@ TEST_F(RenderSceneExtractorMaterialTest, SelectedMeshOrdinalsFollowSnapshotOrder
     const auto last = StaticObject().GetID();
     scene::RenderFrameGeometryCache cache;
     renderer::RenderSettings settings;
-    settings.selectedObjects = {
+    settings.selection.selectedObjects = {
         {last.index, last.generation},
         {middle.index, middle.generation + 1},
         {first.index, first.generation},
@@ -1754,7 +1754,7 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
     masked.layer = 1;
     const auto& stale = createParticle("Stale");
     auto& last = createParticle("Last");
-    settings.selectedObjects = {
+    settings.selection.selectedObjects = {
         {last.GetID().index, last.GetID().generation},
         {inactive.GetID().index, inactive.GetID().generation},
         {stale.GetID().index, stale.GetID().generation + 1},
@@ -1791,7 +1791,7 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
             snapshot->EditView().selection.Publish({0, 1});
         }
         if (route == 2) {
-            settings.selectedObjects.insert(settings.selectedObjects.end(), filler.begin(), filler.end());
+            settings.selection.selectedObjects.insert(settings.selection.selectedObjects.end(), filler.begin(), filler.end());
             auto editable = std::make_shared<renderer::RenderInputs>(*snapshot);
             editable->EditView().selection.EditFlags() = {0, 1};
             context.renderInputs = std::move(editable);
@@ -1905,7 +1905,7 @@ TEST_F(RenderSceneExtractorMaterialTest, SharedGeometryKeepsFourViewsIndependent
             }
             EditMaterialAuthoring(material, [](auto& draft) { draft.hasRenderQueueOverride = true; draft.renderQueueOverride = 2450; });
             renderer::RenderSettings selected;
-            selected.selectedObjects.push_back({id.index, id.generation});
+            selected.selection.selectedObjects.push_back({id.index, id.generation});
             const auto second = ExtractView(selected, cache);
             EXPECT_EQ(seed.expired(), !retainFirst);
             EditMaterialAuthoring(material, [](auto& draft) { draft.renderQueueOverride = 2100; });
@@ -2394,7 +2394,7 @@ TEST_F(RenderSceneExtractorMaterialTest, IndexedMasksRetainBothRendererKindsAndR
     renderer::RenderObjectMaskRequest request;
     request.id = {root.GetID().index, root.GetID().generation};
     request.frame = initial->frameStamp;
-    settings.objectMaskRequests.push_back(request);
+    settings.selection.objectMaskRequests.push_back(request);
     const auto all = ExtractView(settings, cache);
     ASSERT_EQ(all->Objects().size(), 3u);
     ASSERT_EQ(all->View().maskGroups.size(), 1u);
@@ -2402,12 +2402,12 @@ TEST_F(RenderSceneExtractorMaterialTest, IndexedMasksRetainBothRendererKindsAndR
     const auto onlyLayerZero = ExtractView(settings, cache, 1u);
     ASSERT_EQ(onlyLayerZero->View().maskGroups.size(), 1u);
     EXPECT_EQ(onlyLayerZero->View().maskGroups[0].objectIndices, (std::vector<uint32_t>{0, 1}));
-    settings.objectMaskRequests[0].includeChildren = false;
+    settings.selection.objectMaskRequests[0].includeChildren = false;
     const auto onlyRoot = ExtractView(settings, cache);
     ASSERT_EQ(onlyRoot->View().maskGroups.size(), 1u);
     EXPECT_EQ(onlyRoot->View().maskGroups[0].objectIndices, (std::vector<uint32_t>{0, 1}));
     EXPECT_EQ(all->View().maskGroups[0].objectIndices, (std::vector<uint32_t>{0, 1, 2}));
-    settings.objectMaskRequests[0].id.generation += 1;
+    settings.selection.objectMaskRequests[0].id.generation += 1;
     EXPECT_TRUE(ExtractView(settings, cache)->View().maskGroups.empty());
 }
 
@@ -3341,7 +3341,7 @@ TEST_F(RenderSceneExtractorMaterialTest, EditingRetiredViewDetachesGeometryAndSe
     const SpatialProducerEnvironment journal;
     const auto entity = StaticObject().GetID();
     renderer::RenderSettings settings;
-    settings.selectedObjects = {{entity.index, entity.generation}};
+    settings.selection.selectedObjects = {{entity.index, entity.generation}};
     const auto original = [&] {
         scene::RenderFrameGeometryCache cache;
         return ExtractView(settings, cache);

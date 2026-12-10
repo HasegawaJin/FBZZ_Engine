@@ -59,4 +59,8 @@ inline constexpr auto RENDER_MODE_REQUEST_FIELDS = std::tuple{
 static_assert(IsCompleteSettingFieldList<RenderModeRequest>(RENDER_MODE_REQUEST_FIELDS),
     "RenderModeRequest にメンバーを足したら RENDER_MODE_REQUEST_FIELDS へも 1 行足すこと。");
 
+/// @brief RenderModeRequest の項目一覧を、節ごとの処理 (コピー・Reflect) が型から引けるよう登録する。
+template<>
+inline constexpr auto SETTING_FIELDS_OF<RenderModeRequest> = RENDER_MODE_REQUEST_FIELDS;
+
 }

@@ -113,7 +113,7 @@ private:
     /// ゾーンの水面は所有者側の入力で描かれるため、所有者も選択表示にする。
     void CollectSelectedZoneOwners()
     {
-        for (const auto& selected : m_context.settings.selectedObjects) {
+        for (const auto& selected : m_context.settings.selection.selectedObjects) {
             const EntityID selectedId{selected.index, selected.generation};
             const WaterComponent* selectedWater = m_scene.GetComponent<WaterComponent>(selectedId);
             if (selectedWater) {
@@ -185,7 +185,7 @@ private:
             m_validTerrainInputs, c.material);
 
         // 湖岸・川岸を固定したクラスターは、通常のインデックス描画でも選択できる。
-        const bool meshShaderMode = m_context.settings.geometryDrawMode == renderer::GeometryDrawMode::MESH_SHADER;
+        const bool meshShaderMode = m_context.settings.geometry.drawMode == renderer::GeometryDrawMode::MESH_SHADER;
         c.buildSurfaceClusters = c.splineSurface && (water.adaptivePatchLod || meshShaderMode);
         m_cache->PrepareMesh(c.cacheKey, water, m_resources, c.buildSurfaceClusters);
         m_cache->PrepareTerrainTextures(c.cacheKey, water, *c.surfaceTransform,
@@ -196,8 +196,8 @@ private:
         WaterMesh& mesh = *c.mesh;
         const bool stripsReady = mesh.patchGrid ? mesh.patchGrid->stripsReady : mesh.stripsReady;
         if (!c.splineSurface && !stripsReady
-            && m_context.settings.rasterGeometryMode == renderer::RasterGeometryMode::TRIANGLE_STRIP
-            && m_context.settings.geometryDrawMode != renderer::GeometryDrawMode::GPU_INDIRECT) {
+            && m_context.settings.geometry.rasterMode == renderer::RasterGeometryMode::TRIANGLE_STRIP
+            && m_context.settings.geometry.drawMode != renderer::GeometryDrawMode::GPU_INDIRECT) {
             FBZZ_PROFILE_SCOPE("WaterPrepare::StripIndices");
             PrepareWaterStripBuffers(water, mesh, m_resources);
         }

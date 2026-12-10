@@ -84,7 +84,7 @@ constexpr OverlayToggle OVERLAY_TOGGLES[] = {
     {"vfxPaths", "VFX Paths",
         [](EditorContext& ctx) -> bool& { return ctx.showVFXPaths; }},
     {"particleOverdraw", "Particle Overdraw",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.particleOverdrawView; }},
+        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.particles.overdrawView; }},
     {"navMesh", "NavMesh",
         [](EditorContext& ctx) -> bool& { return ctx.projectSettings.debugView.showNavMesh; }},
     {"aiSensors", "AI Sensors",
@@ -830,7 +830,7 @@ void DrawViewModeControls(EditorContext& ctx, const ImVec4& overlaySurface)
                              "The range is the selected FlowField, or in front of the camera if none."));
         overlayCheckbox("VFX Paths",     ctx.showVFXPaths,
                         LOCT("Draws the paths and sample points of the selected Trail / MeshTrail / LineRenderer / VFXLine / VFXBeam."));
-        overlayCheckbox("Particle Overdraw", render.particleOverdrawView, LOCT("Overwrites the overlap count of particles with a heat map."));
+        overlayCheckbox("Particle Overdraw", render.particles.overdrawView, LOCT("Overwrites the overlap count of particles with a heat map."));
 
         ImGui::Separator();
         ImGui::TextDisabled("Navigation");

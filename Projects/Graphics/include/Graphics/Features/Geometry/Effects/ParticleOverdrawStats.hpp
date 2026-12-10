@@ -4,7 +4,7 @@
 /// @date    2026-08-12
 
 /// @note 実コストは粒子数でなく fill rate で決まるが、数値で取る手段が無かった。閾値を持てない
-/// @note ヒートマップの代わりに、RenderSettings::particleOverdrawReadback を立てたフレームだけ
+/// @note ヒートマップの代わりに、RenderSettings::particles.overdrawReadback を立てたフレームだけ
 /// @note GPU から読み戻して集計する (同期を伴うため常時計測はしない)。
 #pragma once
 #include <Graphics/Api.hpp>

@@ -486,8 +486,8 @@ TEST_F(ReflectionProbeCaptureTest, ResidentInstancesMatchOrdinaryCaptureAcrossCa
     m_camera.m_position = {80, 30, -40};
     m_camera.LookAt({100, 80, 100});
     for (bool gpu : {false,true}) {
-        m_settings.geometryDrawMode=gpu ? r::GeometryDrawMode::GPU_INDIRECT : r::GeometryDrawMode::CPU;
-        m_settings.bulkInstanceGpuCulling = gpu;
+        m_settings.geometry.drawMode=gpu ? r::GeometryDrawMode::GPU_INDIRECT : r::GeometryDrawMode::CPU;
+        m_settings.geometry.bulkInstanceGpuCulling = gpu;
         Poison(context, true);
         const auto before=ConstantBytes(m_handles.shadowCB,m_handles.punctualShadowCB);
         Begin();

@@ -66,8 +66,8 @@ struct GBufferPassState {
 bool CanCullFrustumOnGpu(const RenderViewInputs& ctx, const RenderObject& object, bool skinned, bool hasOcclusionArguments)
 {
     return !hasOcclusionArguments && !skinned && object.boundsRadius > 0 && object.lodDither == 0
-        && (ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INDIRECT
-            || ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INSTANCE_INDIRECT) && ctx.settings.gpuInstancing
+        && (ctx.settings.geometry.drawMode == GeometryDrawMode::GPU_INDIRECT
+            || ctx.settings.geometry.drawMode == GeometryDrawMode::GPU_INSTANCE_INDIRECT) && ctx.settings.geometry.gpuInstancing
         && ctx.info.SupportsIndirectDraw() && ctx.resources.Get(ctx.handles.gbufferInstancedShader);
 }
 
@@ -230,7 +230,7 @@ bool TrySubmitGBufferMeshlet(GBufferPassState& s, InstanceBatcher& batcher, cons
     // メッシュ選択が失敗してもインスタンスが Hi-Z を使う場合、初期描画項目はインデックス付きの面を保持する。
     const bool seeded = s.occluderDepthReady && ctx.renderInputs.get() == &s.input
         && itemIndex < s.occluderItems.size() && s.occluderItems[itemIndex];
-    if (seeded || ctx.settings.geometryDrawMode != GeometryDrawMode::MESH_SHADER) {
+    if (seeded || ctx.settings.geometry.drawMode != GeometryDrawMode::MESH_SHADER) {
         return false;
     }
     renderer::DrawCall meshCall = dc;
@@ -300,7 +300,7 @@ void ExecuteGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     ctx.commands.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
     // カメラの定数 (ビュー・射影行列、TAA ジッター) を作る。メッシュシェーダー経路では、クラスターの LOD 判定に使うビュー情報も用意する。
     state.frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
-    if (ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER) {
+    if (ctx.settings.geometry.drawMode == GeometryDrawMode::MESH_SHADER) {
         state.clusterView = {ctx.camera.GetGpuProjectionMatrix() * state.frame.view, ctx.width, ctx.height};
         if (ctx.isDeferred) {
             state.clusterHierarchy = ReadViewGpuHiZ(ctx);
@@ -334,7 +334,7 @@ void ExecuteGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
         // インスタンシングのバッチ処理器を用意する。同じ設定の描画を溜めて、まとめて 1 回で描く。
         const auto gpuFrustum = math::Frustum::FromViewProjection(state.frame.viewProjection);
         InstanceBatcher batcher(ctx, out, h.gbufferShader,
-            ctx.settings.gpuInstancing ? h.gbufferInstancedShader : renderer::ResourceHandle<renderer::ShaderTag>{}, false, &gpuFrustum);
+            ctx.settings.geometry.gpuInstancing ? h.gbufferInstancedShader : renderer::ResourceHandle<renderer::ShaderTag>{}, false, &gpuFrustum);
         // 並べたメッシュ項目ごとに、描画コールを組み立てて提出する。
         for (const auto& entry : queue) {
             SubmitGBufferEntry(state, batcher, entry, skinned);

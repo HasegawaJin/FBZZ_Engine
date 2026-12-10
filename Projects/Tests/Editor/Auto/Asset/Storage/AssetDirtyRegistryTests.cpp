@@ -323,8 +323,8 @@ protected:
     void Create(const std::string& path)
     {
         renderer::RenderSettings settings;
-        settings.shadowEnabled = true;
-        settings.passOverrides = {{"DeferredLighting", false, false, {}}};
+        settings.shadow.enabled = true;
+        settings.graph.passOverrides = {{"DeferredLighting", false, false, {}}};
         ASSERT_TRUE(asset::CreateRenderPipelineAsset(path, settings));
         ASSERT_NE(Resolve(path), nullptr);
     }
@@ -340,7 +340,7 @@ protected:
         auto* data = Resolve(path);
         ASSERT_NE(data, nullptr);
         renderer::RenderSettings settings = data->Settings();
-        settings.shadowEnabled = false;
+        settings.shadow.enabled = false;
         ASSERT_TRUE(data->Capture(settings));
         editor::InspectorPanel::QueueDataAssetSave(path);
     }
@@ -391,7 +391,7 @@ TEST_F(InspectorDataAssetSaveTest, RelativeAbsoluteAndGuidPathsShareEditsSavesAn
     EXPECT_NE(Text(absolute), original);
     EXPECT_FALSE(AssetDirtyRegistry::HasAny());
     ASSERT_TRUE(asset::DataAssetRegistry::RestoreSnapshot(absolute, before));
-    EXPECT_TRUE(shared->Settings().shadowEnabled);
+    EXPECT_TRUE(shared->Settings().shadow.enabled);
     ASSERT_TRUE(asset::DataAssetRegistry::Save(guid));
     EXPECT_EQ(Text(absolute), original);
     EXPECT_EQ(Resolve(relative), shared);
@@ -428,8 +428,8 @@ TEST_F(InspectorDataAssetSaveTest, FlushesOldSelectionAndHiddenInspectorWithoutL
     asset::DataAssetRegistry::ClearCache();
     ASSERT_NE(Resolve(first), nullptr);
     ASSERT_NE(Resolve(second), nullptr);
-    EXPECT_FALSE(Resolve(first)->Settings().shadowEnabled);
-    EXPECT_FALSE(Resolve(second)->Settings().shadowEnabled);
+    EXPECT_FALSE(Resolve(first)->Settings().shadow.enabled);
+    EXPECT_FALSE(Resolve(second)->Settings().shadow.enabled);
 }
 
 /// @brief Defers current active input until release.

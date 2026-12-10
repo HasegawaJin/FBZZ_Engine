@@ -93,8 +93,8 @@ void RayDebugPass::Execute(PassResources& resources, const RenderViewInputs& con
     }
     constants.width = context.width;
     constants.height = context.height;
-    constants.mode = context.settings.viewMode == ViewMode::RayGeometricNormal ? 1u
-        : context.settings.viewMode == ViewMode::RayInstanceId ? 2u : 0u;
+    constants.mode = context.settings.plan.viewMode == ViewMode::RayGeometricNormal ? 1u
+        : context.settings.plan.viewMode == ViewMode::RayInstanceId ? 2u : 0u;
     constants.instanceCount = m_scene.instanceCount;
     constants.incomplete = m_incomplete;
     context.resources.Update(m_constants, &constants, sizeof(constants));

@@ -102,7 +102,7 @@ PunctualShadowSelection SelectShadowedCandidates(const std::vector<PunctualShado
     const renderer::RenderSettings& settings, bool stencilSupported, RenderLightExtraction& output)
 {
     PunctualShadowSelection selection;
-    if (!settings.shadowEnabled) {
+    if (!settings.shadow.enabled) {
         return selection;
     }
     auto& punctualLights = output.punctualLights;

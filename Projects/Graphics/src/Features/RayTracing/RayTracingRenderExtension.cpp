@@ -66,7 +66,7 @@ public:
         context.externalReflectionPlanned = m_build.reflectionReady && plan.reflection.enabled;
         context.externalReflectionResolvePlanned = context.experimentalFeaturesEnabled
             && settings.modeRequest.mode == RenderMode::HYBRID && plan.rasterPlan.UsesDeferredLighting()
-            && !settings.IsUnlit() && !settings.IsWireframe() && !IsRayDebugView(settings.viewMode);
+            && !settings.IsUnlit() && !settings.IsWireframe() && !IsRayDebugView(settings.plan.viewMode);
         if (!context.externalReflectionPlanned) {
             auto& rayView = RayTracingView(view);
             rayView.reflection.reconstruction.historyValid = false;
@@ -198,7 +198,7 @@ RenderExtensionDemands RayTracingExtensionDemands(bool experimentalFeaturesEnabl
     }
 
     // RASTER 以外の方式と診断表示は、画面外のスキニング結果もレイが読むので出力を省かない。
-    demands.keepsAllSkinningOutputs = settings.modeRequest.mode != RenderMode::RASTER || IsRayDebugView(settings.viewMode);
+    demands.keepsAllSkinningOutputs = settings.modeRequest.mode != RenderMode::RASTER || IsRayDebugView(settings.plan.viewMode);
     // HYBRID は反射プローブの捕捉に加えてレイの描画も走るので、捕捉を予算で絞る。
     demands.boundsProbeCapture = settings.modeRequest.mode == RenderMode::HYBRID;
     return demands;

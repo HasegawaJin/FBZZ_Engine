@@ -571,7 +571,7 @@ protected:
         auto& device = *m_bundle.renderer;
         renderer::RenderSettings settings;
         if (measurement) {
-            settings.rasterGeometryMode = measurement->mode;
+            settings.geometry.rasterMode = measurement->mode;
         }
         renderer::RenderPassHandles handles{};
         renderer::SizedRenderTarget sceneColor, sceneDepth;

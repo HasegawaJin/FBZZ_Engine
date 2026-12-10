@@ -5,7 +5,7 @@
 
 /// @note 診断表示の描画は Engine の Debug パスが担当し、Graphics は値を一切読まない。
 /// @note そのため RenderSettings (Graphics) ではなく、パスを持つ Engine 側が設定の所有者になる。
-/// @note Graphics が読む診断系の設定 (viewMode / passViewerEnabled / shadow.debugVisualizeCascades 等) は
+/// @note Graphics が読む診断系の設定 (plan.viewMode / graph.passViewerEnabled / shadow.debugVisualizeCascades 等) は
 /// @note       引き続き RenderSettings に置く。線の描画自体は Graphics の DebugDraw 契約が受け持つ。
 /// @warning 値は POD のまま保つこと。ビューごとに値で渡すので、動的確保を持つ型は足さない。
 #pragma once
@@ -44,7 +44,7 @@ struct DebugViewSettings {
     /// @note 既定で切るのは、遠景の細かいポリゴンが画面を線で埋めて手前の穴が読めなくなるため。
     float navMeshDrawDistance = 120.0f;
     bool showSkeleton         = false;
-    /// @note true なら選択中 (selectedObjects) のスケルトンだけ描く。モードなので Strip しない。
+    /// @note true なら選択中 (selection.selectedObjects) のスケルトンだけ描く。モードなので Strip しない。
     bool skeletonSelectedOnly = true;
     bool showGrid             = false;
     bool showLightRange       = false;

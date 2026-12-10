@@ -41,50 +41,6 @@ std::vector<audio::BusDesc> AudioSettings::BuildBusLayout() const
 
 namespace {
 
-const char* GeometryModeToString(renderer::GeometryDrawMode mode)
-{
-    if (mode == renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT) {
-        return "instances";
-    }
-    if (mode == renderer::GeometryDrawMode::GPU_INDIRECT) {
-        return "indirect";
-    }
-    if (mode == renderer::GeometryDrawMode::MESH_SHADER) {
-        return "mesh";
-    }
-    return "cpu";
-}
-
-renderer::GeometryDrawMode GeometryModeFromString(std::string_view value)
-{
-    if (value == "instances") {
-        return renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT;
-    }
-    if (value == "indirect") {
-        return renderer::GeometryDrawMode::GPU_INDIRECT;
-    }
-    if (value == "mesh") {
-        return renderer::GeometryDrawMode::MESH_SHADER;
-    }
-    return renderer::GeometryDrawMode::CPU;
-}
-
-const char* SchedulePolicyToString(renderer::RenderGraphSchedulePolicy policy)
-{
-    if (policy == renderer::RenderGraphSchedulePolicy::MinimizeLifetimes) {
-        return "MinimizeLifetimes";
-    }
-    return "RegistrationOrder";
-}
-
-renderer::RenderGraphSchedulePolicy SchedulePolicyFromString(std::string_view value)
-{
-    if (value == "MinimizeLifetimes") {
-        return renderer::RenderGraphSchedulePolicy::MinimizeLifetimes;
-    }
-    return renderer::RenderGraphSchedulePolicy::RegistrationOrder;
-}
-
 float UnitRange(float value)
 {
     return std::clamp(value, 0.0f, 1.0f);
@@ -102,14 +58,14 @@ void Sanitize(ProjectSettings& settings)
 
     // 何も変えていない行と名前の無い行は表に残さない。
     std::vector<renderer::RenderPassOverride> overrides;
-    for (renderer::RenderPassOverride& entry : settings.render.passOverrides) {
+    for (renderer::RenderPassOverride& entry : settings.render.graph.passOverrides) {
         std::erase_if(entry.extraReads, [](const std::string& read) { return read.empty(); });
         if (entry.name.empty() || entry.IsDefault()) {
             continue;
         }
         overrides.push_back(std::move(entry));
     }
-    settings.render.passOverrides = std::move(overrides);
+    settings.render.graph.passOverrides = std::move(overrides);
 
     settings.audio.masterVolume = UnitRange(settings.audio.masterVolume);
     settings.audio.voiceLimit   = (std::max)(settings.audio.voiceLimit, 4);
@@ -169,20 +125,6 @@ void ReflectPhysics(scene::IReflector& r, PhysicsSettings& physics)
     r.EndObject();
 }
 
-/// @brief クラスタライティングの項目を [render] へ宣言する。キーの綴り (clusteredEnabled など) は項目一覧の InProject が持つ。
-void ReflectClustered(scene::IReflector& r, renderer::RenderSettings& render)
-{
-    util::ReflectSettingFields(r, render.clustered, renderer::CLUSTERED_SETTINGS_FIELDS, util::SettingFormat::Project);
-}
-
-/// @brief 影の項目を [render] へ宣言する。キーの綴り (shadowResolution など) は項目一覧の InProject が持つ。
-void ReflectShadow(scene::IReflector& r, renderer::RenderSettings& render)
-{
-    // 影の ON/OFF は構造体の外のメンバーなので、先頭の項目として別に宣言する。
-    r.Field("shadow", render.shadowEnabled);
-    util::ReflectSettingFields(r, render.shadow, renderer::SHADOW_SETTINGS_FIELDS, util::SettingFormat::Project);
-}
-
 /// @brief RT 要求の真偽値を、TOML の真偽値だけから読み直す。
 /// @param[in] renderTable [render] 節。
 /// @param[out] request 読み直す RT 要求。真偽値でない値・キーが無い項目は false になる。
@@ -219,8 +161,8 @@ void ReflectRender(scene::IReflector& r, ProjectSettings& settings)
     renderer::RenderSettings& render = settings.render;
     r.BeginObject("render");
 
-    util::NamedEnumField(r, "pipeline", render.pipeline, [](renderer::RenderingPipeline value) { return renderer::RENDERING_PIPELINE_TABLE.ToCString(value, "Forward"); }, [&render](std::string_view text) { return renderer::RENDERING_PIPELINE_TABLE.FromStringOr(text, render.pipeline); });
-    util::ReflectSettingFields(r, render.modeRequest, renderer::RENDER_MODE_REQUEST_FIELDS, util::SettingFormat::Project);
+    // 項目一覧を持つ節 (パイプライン・RT 要求・影・クラスタリング・ジオメトリ・パーティクル・選択・グラフ) は、キーの綴りも含めて一覧が決める。
+    util::ReflectSettingSections(r, render, util::SettingFormat::Project);
 
     // 読み込み側は GUID 参照のまま保持し、AssetManager の初期化後に解決する。
     const std::string encodedAsset = asset::EncodeGuidRef(settings.renderPipelineAssetPath);
@@ -230,30 +172,13 @@ void ReflectRender(scene::IReflector& r, ProjectSettings& settings)
         settings.renderPipelineAssetPath = std::move(pipelineAsset);
     }
 
-    util::IntegralField(r, "viewMode", render.viewMode);
-    ReflectShadow(r, render);
-    util::NamedEnumField(r, "geometryMode", render.geometryDrawMode, GeometryModeToString, GeometryModeFromString);
-    ReflectClustered(r, render);
-
     // デバッグ表示の鍵は [render] のまま。保存先を RenderSettings から DebugViewSettings へ移しただけで形式は変えない。
     r.Field("showColliders", settings.debugView.showColliders);
     r.Field("showUIRects", settings.debugView.showUIRects);
     r.Field("showDecalBounds", settings.debugView.showDecalBounds);
-    r.Field("showSelectionOutline", render.showSelectionOutline);
-    r.Field("passViewerEnabled", render.passViewerEnabled);
-    util::NamedEnumField(r, "schedulePolicy", render.schedulePolicy, SchedulePolicyToString, SchedulePolicyFromString);
-    ReflectPassOverrides(r, render.passOverrides);
 
-    r.Field("particleBudget", render.particleBudget);
-    r.Field("particleBudgetEnabled", render.particleBudgetEnabled);
-
-    r.Field("outlineWidth", render.outlineWidth);
-    math::Vector4 outlineColor{ render.outlineColor[0], render.outlineColor[1], render.outlineColor[2], render.outlineColor[3] };
-    r.Field("outlineColor", outlineColor);
-    render.outlineColor[0] = outlineColor.x;
-    render.outlineColor[1] = outlineColor.y;
-    render.outlineColor[2] = outlineColor.z;
-    render.outlineColor[3] = outlineColor.w;
+    // パスの上書きは要素の追加・削除を伴うリストなので、項目一覧の外で宣言する。
+    ReflectPassOverrides(r, render.graph.passOverrides);
 
     r.EndObject();
 }
@@ -506,9 +431,9 @@ bool ProjectSettings::LoadFromToml(std::string_view text)
     render.hybridQuality = hybridQuality;
     const toml::table* renderTable = tbl["render"].as_table();
     if (renderTable) {
-        render.pipeline         = renderer::RenderingPipeline::Forward;
-        render.geometryDrawMode = renderer::GeometryDrawMode::CPU;
-        render.schedulePolicy   = renderer::RenderGraphSchedulePolicy::RegistrationOrder;
+        render.plan.pipeline         = renderer::RenderingPipeline::Forward;
+        render.geometry.drawMode = renderer::GeometryDrawMode::CPU;
+        render.graph.schedulePolicy   = renderer::RenderGraphSchedulePolicy::RegistrationOrder;
     }
     if (const toml::table* physicsTable = tbl["physics"].as_table()) {
         ReadIgnoreCollisions(*physicsTable, physics.collisionMatrix);
@@ -516,7 +441,7 @@ bool ProjectSettings::LoadFromToml(std::string_view text)
 
     // 一覧は «セクションごと無い» ときに空へ置き換わる。ファイルに無いセクションは現在値を残す。
     const std::vector<audio::BusDesc> previousBuses = audio.buses;
-    const std::vector<renderer::RenderPassOverride> previousOverrides = render.passOverrides;
+    const std::vector<renderer::RenderPassOverride> previousOverrides = render.graph.passOverrides;
 
     util::TomlReadReflector reader(tbl);
     Reflect(reader);
@@ -525,7 +450,7 @@ bool ProjectSettings::LoadFromToml(std::string_view text)
         audio.buses = previousBuses;
     }
     if (!renderTable) {
-        render.passOverrides = previousOverrides;
+        render.graph.passOverrides = previousOverrides;
     }
     else {
         ApplyStrictRayRequests(*renderTable, render.modeRequest);

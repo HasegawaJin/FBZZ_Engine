@@ -486,7 +486,7 @@ config が違うときだけ `OnStart` で切り替える。ボーダーレス�
 | 4 | `Window::SetWindowMode` / `SetClientSize` / `GetMonitorSize` | — | 済 |
 | 5 | `IRenderer::SetVSync` (DX11 / DX12 両方) | — | 済 |
 | 6 | `ScriptDisplayProxy` 新設 | 4, 5 | 済 |
-| 7 | `RenderSettings::userBrightness` + `CompositePass` / HLSL へ配線 | — | 済 |
+| 7 | `RenderSettings::display.brightness` (当時は `userBrightness`) + `CompositePass` / HLSL へ配線 | — | 済 |
 | 8 | `renderer::QualityPreset` + `ApplyQualityPreset` | — | 済 |
 | 9 | `ScriptGraphicsProxy` 新設 | 7, 8 | 済 |
 | 10 | GreenWare に Option 画面を実装して通しで確認 | 3, 6, 9 | スクリプトのみ済 |

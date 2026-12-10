@@ -236,8 +236,8 @@ TEST_F(ParticleGpuOwnershipTest, DrawBudgetExhaustionDoesNotReopenBudgetOrSkipGp
         SCOPED_TRACE(test.configured);
         ++m_frame;
         renderer::RenderSettings settings;
-        settings.particleBudgetEnabled = test.enabled;
-        settings.particleBudget = test.configured;
+        settings.particles.budgetEnabled = test.enabled;
+        settings.particles.budget = test.configured;
         for (const bool firstView : {true, false}) {
             scene::RenderViewInputs context(m_scene, {m_device, resources, camera, settings, {}, UINT32_MAX, handles});
             renderer::RenderPassOutputs outputs;
@@ -335,8 +335,8 @@ TEST_F(ParticleGpuOwnershipTest, CpuBillboardDrawsPreserveQuadPayloadAndTrailBud
     auto& resources = *m_resources;
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    settings.particleBudgetEnabled = false;
-    settings.selectedObjects.push_back({object.GetID().index, object.GetID().generation});
+    settings.particles.budgetEnabled = false;
+    settings.selection.selectedObjects.push_back({object.GetID().index, object.GetID().generation});
     renderer::RenderPassHandles handles;
     handles.particleShader = resources.Shaders().Load("Particle.hlsl");
     handles.selectionMaskParticleShader = resources.Shaders().Load("ParticleSelection.hlsl");

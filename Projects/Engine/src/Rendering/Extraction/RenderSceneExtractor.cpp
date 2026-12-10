@@ -92,7 +92,7 @@ void CollectViewObjectMasks(const RenderViewInputs& context, const renderer::Mes
     const profiler::ProfileScope objectMasksProfile(
         profiler::ProfilerMarker("RenderSceneExtractor::ObjectMasks", "Rendering"));
 
-    const auto& requests = context.settings.objectMaskRequests;
+    const auto& requests = context.settings.selection.objectMaskRequests;
     const auto isLive = [frameStamp](const auto& request) {
         return renderer::IsObjectMaskRequestLive(request, frameStamp);
     };
@@ -184,7 +184,7 @@ void PrepareViewRenderInputs(RenderViewInputs& context, renderer::RenderPassOutp
     const uint64_t resourceFrame = context.resources.Lifetime().FrameStamp();
     context.frameStamp = resourceFrame;
     MaterialDemandTraceScope materialDemandTrace(context);
-    const RenderSelectionLookup selection(context.settings.selectedObjects);
+    const RenderSelectionLookup selection(context.settings.selection.selectedObjects);
 
     const renderer::ResourceEpoch resourceEpoch = context.resources.Lifetime().CurrentEpoch();
     const bool rayTracingInputs = CurrentRayMaterialInputs(context);

@@ -98,10 +98,10 @@ const char* ObjectMaskDisabledReason(const RenderViewResources& view,
         && !OwnedHandle(resources, &OutlineMaskResources::objectMaskSkinnedShader).IsValid()) {
         return "Neither of the Pipeline/Mask shaders could be loaded.";
     }
-    if (settings.objectMaskRequests.empty()) {
+    if (settings.selection.objectMaskRequests.empty()) {
         return "No requests have arrived (a different RenderSettings instance?).";
     }
-    for (const auto& request : settings.objectMaskRequests) {
+    for (const auto& request : settings.selection.objectMaskRequests) {
         if (IsObjectMaskRequestLive(request, frame)) {
             return nullptr;
         }
@@ -165,8 +165,8 @@ ScreenSpaceViewEffects PrepareScreenSpaceViewEffects(RenderViewInputs& context,
         && OwnedHandle(resources, &PostProcessResources::ssaoShader).IsValid()
         && OwnedHandle(resources, &PostProcessResources::ssaoBlurShader).IsValid()
         && view.ssaoRaw.IsValid() && view.ssaoBlur.IsValid();
-    context.selectionOutlineEnabled = settings.showSelectionOutline
-        && (!settings.selectedObjects.empty() || previewSelection) && view.selectionMask.IsValid()
+    context.selectionOutlineEnabled = settings.selection.showOutline
+        && (!settings.selection.selectedObjects.empty() || previewSelection) && view.selectionMask.IsValid()
         && OwnedHandle(resources, &OutlineMaskResources::selectionMaskPso).IsValid()
         && OwnedHandle(resources, &OutlineMaskResources::selectionOutlineShader).IsValid();
 
@@ -195,7 +195,7 @@ void PrepareViewPunctualShadowCache(RenderViewInputs& context, RenderViewResourc
     auto& atlas = view.staticPunctualShadowAtlas;
     const auto& lighting = context.Lighting();
     const auto shadows = std::span{lighting.punctualShadowViews}.first(lighting.punctualShadowViewCount);
-    const bool useCache = context.info.GetCapabilities().depthRegionClear && context.settings.geometryDrawMode != GeometryDrawMode::MESH_SHADER && std::any_of(shadows.begin(), shadows.end(), [](const auto& shadow) { return shadow.cacheStaticDepth; });
+    const bool useCache = context.info.GetCapabilities().depthRegionClear && context.settings.geometry.drawMode != GeometryDrawMode::MESH_SHADER && std::any_of(shadows.begin(), shadows.end(), [](const auto& shadow) { return shadow.cacheStaticDepth; });
     if (useCache) {
         const uint32_t size = lighting.punctualShadowResolution;
         if (atlas.Ensure(context.resources, size, size, 0)) {

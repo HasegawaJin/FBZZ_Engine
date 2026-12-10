@@ -1138,7 +1138,7 @@ TEST_F(OwnedSkinningOperationTest, DeformedReadinessReusesLookupWithoutMovingCom
 {
     const SkinningBatchEnvironment environment("1", "0", "1");
     m_probe.bindless = true;
-    m_settings.gpuInstancing = true;
+    m_settings.geometry.gpuInstancing = true;
     m_handles.gbufferShader = m_handles.skinningComputeCS;
     m_handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     renderer::RenderViewInputs skinning{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};

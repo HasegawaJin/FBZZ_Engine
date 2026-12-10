@@ -52,7 +52,7 @@ void ApplyDirectLightmaps(const RenderViewInputs& context, RenderPassOutputs& ou
     // ライトマップが無い、旧方式のライティング、CPU 描画ではない、またはレイ反射が結果を置き換える場合は何もしない。
     if (!context.renderInputs || context.renderInputs->View().directLightmaps.empty()
         || context.Lighting().clusterLightMode == ClusterLightMode::Legacy
-        || context.settings.geometryDrawMode != GeometryDrawMode::CPU || rayReflectionRecorded) {
+        || context.settings.geometry.drawMode != GeometryDrawMode::CPU || rayReflectionRecorded) {
         return;
     }
     const auto& snapshot = *context.renderInputs;

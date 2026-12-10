@@ -841,7 +841,7 @@ TEST_F(GraphicsQualityShaderTest, MovingLaterSubmeshWritesVelocityWhenFirstSlotI
     visible.EditGeometry().vertexCount = 4;
     scene->items.push_back(visible);
     r::RenderSettings settings;
-    settings.gpuInstancing = false;
+    settings.geometry.gpuInstancing = false;
     r::RenderPassHandles handles;
     handles.frameCB = m_frame;
     handles.objectCB = objectCB;

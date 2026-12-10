@@ -48,7 +48,7 @@ TEST_F(GeometryPipelineTest, LightingListChoiceDoesNotChangeTheOpaqueTechnique)
         { RenderingPipeline::DeferredPlus, OpaqueRenderPath::DEFERRED },
     };
     for (const auto& testCase : cases) {
-        settings.pipeline = testCase.pipeline;
+        settings.plan.pipeline = testCase.pipeline;
         for (const bool clustered : { false, true }) {
             settings.clustered.enabled = clustered;
             for (const bool forceAllLights : { false, true }) {
@@ -63,7 +63,7 @@ TEST_F(GeometryPipelineTest, LightingListChoiceDoesNotChangeTheOpaqueTechnique)
 TEST_F(GeometryPipelineTest, EachDeferredResourceIsRequiredBeforeSelectingDeferred)
 {
     auto settings = SettingsWithoutScreenSpaceEffects();
-    settings.pipeline = RenderingPipeline::Deferred;
+    settings.plan.pipeline = RenderingPipeline::Deferred;
     for (const OpaqueRenderAvailability missing : {
              OpaqueRenderAvailability{ false, true, true },
              OpaqueRenderAvailability{ true, false, true },
@@ -79,7 +79,7 @@ TEST_F(GeometryPipelineTest, EachDeferredResourceIsRequiredBeforeSelectingDeferr
 TEST_F(GeometryPipelineTest, DeferredFallbackCanStillProvideForwardScreenSpaceInputs)
 {
     auto settings = SettingsWithoutScreenSpaceEffects();
-    settings.pipeline = RenderingPipeline::DeferredPlus;
+    settings.plan.pipeline = RenderingPipeline::DeferredPlus;
     settings.ssr.enabled = true;
     for (const OpaqueRenderAvailability missing : {
              OpaqueRenderAvailability{ true, false, true },
@@ -98,7 +98,7 @@ TEST_F(GeometryPipelineTest, EveryScreenSpaceConsumerRequestsTheForwardPrepass)
 {
     for (int effect = 0; effect < 4; ++effect) {
         auto settings = SettingsWithoutScreenSpaceEffects();
-        settings.pipeline = RenderingPipeline::Forward;
+        settings.plan.pipeline = RenderingPipeline::Forward;
         switch (effect) {
         case 0:
             settings.postProcess.ambientOcclusion.enabled = true;
@@ -124,11 +124,11 @@ TEST_F(GeometryPipelineTest, UnlitSkipsOnlyTheForwardScreenSpacePrepass)
 {
     auto settings = SettingsWithoutScreenSpaceEffects();
     settings.ssr.enabled = true;
-    settings.viewMode = renderer::ViewMode::Unlit;
-    settings.pipeline = RenderingPipeline::Forward;
+    settings.plan.viewMode = renderer::ViewMode::Unlit;
+    settings.plan.pipeline = RenderingPipeline::Forward;
     EXPECT_EQ(ResolveOpaqueRenderPlan(settings, { true, true, true }).path,
               OpaqueRenderPath::FORWARD);
-    settings.pipeline = RenderingPipeline::Deferred;
+    settings.plan.pipeline = RenderingPipeline::Deferred;
     EXPECT_EQ(ResolveOpaqueRenderPlan(settings, { true, true, true }).path,
               OpaqueRenderPath::DEFERRED);
 }
@@ -139,10 +139,10 @@ TEST_F(GeometryPipelineTest, WireframeUsesForwardColorWithoutAnOpaquePrepass)
     auto settings = SettingsWithoutScreenSpaceEffects();
     settings.ssr.enabled = true;
     for (const auto mode : { renderer::ViewMode::WireframeLit, renderer::ViewMode::WireframeUnlit }) {
-        settings.viewMode = mode;
+        settings.plan.viewMode = mode;
         for (const auto pipeline : { RenderingPipeline::Forward, RenderingPipeline::ForwardPlus,
                                      RenderingPipeline::Deferred, RenderingPipeline::DeferredPlus }) {
-            settings.pipeline = pipeline;
+            settings.plan.pipeline = pipeline;
             EXPECT_EQ(ResolveOpaqueRenderPlan(settings, { true, true, true }).path,
                       OpaqueRenderPath::FORWARD);
         }
@@ -228,7 +228,7 @@ TEST_F(GeometryPipelineTest, HybridScreenFirstFreezesBaselineBeforeTracingAndRes
 TEST_F(GeometryPipelineTest, LegacyDeferredOpaqueOverrideMatchesRenamedPass)
 {
     renderer::RenderSettings settings;
-    settings.passOverrides = {{"DeferredSkinnedForward", false, true, {}}};
+    settings.graph.passOverrides = {{"DeferredSkinnedForward", false, true, {}}};
 
     EXPECT_FALSE(settings.IsPassEnabled("DeferredForwardOpaque"));
     EXPECT_TRUE(settings.IsPassEnabled("ForwardOpaque"));

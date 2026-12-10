@@ -151,7 +151,7 @@ TEST_F(RayLightExtractionTest, RayInputKeepsEveryOwnerShadowSettingIndependentOf
     }
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    settings.shadowEnabled = true;
+    settings.shadow.enabled = true;
     auto input = scene::ExtractRenderLights(source, camera, settings, 1024, true);
     ASSERT_EQ(renderer::RayLightingOf(input).lights.size(), strengths.size());
     for (size_t i = 0; i < strengths.size(); ++i) {
@@ -159,7 +159,7 @@ TEST_F(RayLightExtractionTest, RayInputKeepsEveryOwnerShadowSettingIndependentOf
         EXPECT_FLOAT_EQ(renderer::RayLightingOf(input).lights[i].shadowStrength, strengths[i]);
     }
     EXPECT_FALSE(input.dirCastShadows);
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     input = scene::ExtractRenderLights(source, camera, settings, 1024, true);
     ASSERT_EQ(renderer::RayLightingOf(input).lights.size(), strengths.size());
     for (size_t i = 0; i < strengths.size(); ++i) {

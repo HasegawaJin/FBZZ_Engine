@@ -132,12 +132,12 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
             && deferredRes.deferredLightingShader.IsValid() && postProcessRes.ssrShader.IsValid()
             && renderer::RayTracingShared(shared).reflectionShader.IsValid() && postProcessRes.compositeShader.IsValid());
         renderer::RenderSettings settings;
-        settings.pipeline = renderer::RenderingPipeline::Deferred;
+        settings.plan.pipeline = renderer::RenderingPipeline::Deferred;
         settings.modeRequest.mode = renderer::RenderMode::HYBRID;
         settings.modeRequest.rayReflection = true;
-        settings.renderScale = 1;
+        settings.display.renderScale = 1;
         settings.ssr.enabled = true;
-        settings.ibl.enabled = settings.shadowEnabled = settings.autoExposure.enabled = false;
+        settings.ibl.enabled = settings.shadow.enabled = settings.autoExposure.enabled = false;
         settings.postProcess.fog.enabled = settings.froxelFog.enabled = settings.volumetricLight.enabled = false;
         settings.postProcess.bloom.enabled = false;
         settings.shadow.mapResolution = 1;
@@ -152,15 +152,15 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
         renderer::Camera camera;
         camera.m_backgroundColor = {0, 0, 0, 1};
         for (uint32_t frame = 0; frame < 7; ++frame) {
-            settings.passOverrides.clear();
+            settings.graph.passOverrides.clear();
             if (frame == 1) {
-                settings.passOverrides.push_back({"SSR", false});
+                settings.graph.passOverrides.push_back({"SSR", false});
             }
             if (frame == 2) {
-                settings.passOverrides.push_back({"ReflectionSourceLighting", false});
+                settings.graph.passOverrides.push_back({"ReflectionSourceLighting", false});
             }
             if (frame == 4) {
-                settings.passOverrides.push_back({"DeferredGBuffer", false});
+                settings.graph.passOverrides.push_back({"DeferredGBuffer", false});
             }
             for (size_t viewIndex = 0; viewIndex < views.size(); ++viewIndex)
                 ASSERT_TRUE(rendering.PrepareView(*views[viewIndex], device, outputs[viewIndex],
@@ -317,7 +317,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         const auto probeTexture = resources.RenderTargets().GetCubemapTexture(probeCube);
         ASSERT_TRUE(gameOutput.IsValid() && sceneOutput.IsValid() && probeTexture.IsValid());
         renderer::RenderSettings settings;
-        settings.renderScale = 1;
+        settings.display.renderScale = 1;
         settings.modeRequest.mode = renderer::RenderMode::PATH_TRACING;
         settings.modeRequest.pathProfile = renderer::PathTracingProfile::REFERENCE;
         settings.ibl.enabled = false;
@@ -573,7 +573,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         auto& viewA = rendering.View(1);
         auto& viewB = rendering.View(2);
         renderer::RenderSettings settings;
-        settings.renderScale = 1.0f;
+        settings.display.renderScale = 1.0f;
         ASSERT_TRUE(rendering.PrepareView(viewA, device, outputA, settings));
         ASSERT_TRUE(rendering.PrepareView(viewB, device, outputB, settings));
         ASSERT_NE(resources.Get(viewA.gbuffer), nullptr);
@@ -733,9 +733,9 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             settings.froxelFog.enabled = false;
             settings.volumetricLight.enabled = false;
             settings.modeRequest.pathProfile = renderer::PathTracingProfile::REFERENCE;
-            settings.viewMode = renderer::ViewMode::RayHitDistance;
+            settings.plan.viewMode = renderer::ViewMode::RayHitDistance;
             EXPECT_FALSE(renderer::PrepareRayDebugView(context, viewA, shared));
-            settings.viewMode = renderer::ViewMode::Lit;
+            settings.plan.viewMode = renderer::ViewMode::Lit;
             settings.modeRequest.mode = renderer::RenderMode::HYBRID;
             settings.modeRequest.rayReflection = true;
             EXPECT_FALSE(renderer::PrepareRayReflectionView(context, viewA, shared,
@@ -754,7 +754,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             EXPECT_FALSE(renderer::RayTracingShared(shared).pathShader.IsValid());
             rendering.SetExperimentalFeaturesEnabled(true);
             context.experimentalFeaturesEnabled = true;
-            settings.renderScale = 1.0f;
+            settings.display.renderScale = 1.0f;
             settings.postProcess.bloom.enabled = false;
             settings.autoExposure.enabled = false;
             settings.modeRequest.mode = renderer::RenderMode::PATH_TRACING;

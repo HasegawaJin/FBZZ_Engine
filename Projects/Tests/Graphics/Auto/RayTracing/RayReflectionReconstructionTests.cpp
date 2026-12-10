@@ -693,14 +693,14 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     // A live old GBuffer is not a current surface when its named producer is disabled.
     renderer::RayTracingView(view).reflection.reconstruction.historyValid = true;
     context.externalReflectionPlanned = true;
-    m_settings.passOverrides.push_back({"DeferredGBuffer", false});
+    m_settings.graph.passOverrides.push_back({"DeferredGBuffer", false});
     EXPECT_FALSE(renderer::PrepareRayReflectionView(context, view, shared, deferred));
     EXPECT_FALSE(renderer::RayTracingView(view).reflectionCovered);
     EXPECT_FALSE(context.externalReflectionPlanned);
     EXPECT_FALSE(context.externalReflectionReconstructionPrepared);
     EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.historyValid);
     EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.rawSucceeded);
-    m_settings.passOverrides.clear();
+    m_settings.graph.passOverrides.clear();
     ASSERT_TRUE(renderer::PrepareRayReflectionView(context, view, shared, deferred));
     EXPECT_TRUE(renderer::RayTracingView(view).reflectionCovered);
     EXPECT_TRUE(context.externalReflectionReconstructionPrepared);
@@ -1329,7 +1329,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
-    m_settings.passOverrides.push_back({"RayReflectionTemporal", false});
+    m_settings.graph.passOverrides.push_back({"RayReflectionTemporal", false});
     EXPECT_FALSE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_FALSE(state.historyValid);
     EXPECT_FALSE(context.externalReflectionReconstructionPrepared);

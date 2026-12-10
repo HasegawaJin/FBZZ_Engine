@@ -53,7 +53,7 @@ using view_pipeline_detail::PostProcessChainTarget;
 bool HasDisabledPassOverride(const RenderSettings& settings, std::string_view name)
 {
     // 設定で、その名前のパスが無効にされているかを調べる。
-    return std::any_of(settings.passOverrides.begin(), settings.passOverrides.end(),
+    return std::any_of(settings.graph.passOverrides.begin(), settings.graph.passOverrides.end(),
         [&](const RenderPassOverride& entry) { return entry.name == name && !entry.enabled; });
 }
 
@@ -523,8 +523,8 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& passCtx,
     const auto& rs = passCtx.settings;
     // エディターが編集した «このパスは載せない / これを待つ» をこのフレームへ効かせる。
     // エディターで設定された「このパスは載せない」「これを待つ」を、今フレームに反映する。
-    pipeline.SetPassOverrides(rs.passOverrides);
-    pipeline.SetSchedulePolicy(rs.schedulePolicy);
+    pipeline.SetPassOverrides(rs.graph.passOverrides);
+    pipeline.SetSchedulePolicy(rs.graph.schedulePolicy);
     const bool upscaleActive = viewTargets.needsUpscale && viewTargets.upscaleSrc.IsValid();
     const bool taaPhaseHistoryRegistered =
         DeclareRasterViewResources(pipeline, passCtx, viewTargets, opaquePlan.HasScreenSpaceInputs(), upscaleActive);

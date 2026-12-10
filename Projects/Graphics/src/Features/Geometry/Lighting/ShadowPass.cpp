@@ -323,7 +323,7 @@ void ExecuteShadowPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     ClearShadowAtlases(ctx, hasPunctualAtlas, shadowAtlas);
 
     // 影が無効の設定なら、クリアだけ済ませて何も描かずに戻る。
-    if (!rs.shadowEnabled) {
+    if (!rs.shadow.enabled) {
         return;
     }
     // 影の濃さが 0 のときは面の陰影に深度が一切効かない (`Shadow.hlsli`:
@@ -365,7 +365,7 @@ void ExecuteShadowPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     // 方向光の影をインスタンス描画 (同じメッシュを 1 回の命令でまとめて描く) するための並び順。CPU 描画かつ GPU インスタンシングが有効なときだけ作る。
     thread_local std::vector<DirectionalShadowBatchEntry> directionalBatchOrder;
     directionalBatchOrder.clear();
-    if (needDirectional && rs.geometryDrawMode == GeometryDrawMode::CPU && rs.gpuInstancing
+    if (needDirectional && rs.geometry.drawMode == GeometryDrawMode::CPU && rs.geometry.gpuInstancing
         && h.shadowInstancedShader.IsValid()) {
         PrepareDirectionalShadowBatchOrder(casters, directionalBatchOrder);
     }

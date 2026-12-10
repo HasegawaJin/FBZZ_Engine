@@ -551,7 +551,7 @@ protected:
         const std::filesystem::path& directory, uint32_t segments, uint32_t shadowSegments)
     {
         auto& prepared = Prepare(configuration.targetRoots);
-        m_settings.rasterGeometryMode = configuration.rasterMode;
+        m_settings.geometry.rasterMode = configuration.rasterMode;
         if (configuration.grassCard) {
             SetBladeAppearance(prepared.scene, "Assets/Shaders/Fiber/GrassCard", true);
         } else {
@@ -1175,7 +1175,7 @@ TEST_F(FiberRenderPerfTest, InstancedBladeTopologiesPreserveBladeAndCardCoverage
         for (const int segments : {6, 3, 1}) {
             SCOPED_TRACE(segments);
             SetSegments(prepared.scene, segments, 2);
-            m_settings.rasterGeometryMode = r::RasterGeometryMode::TRIANGLE_LIST;
+            m_settings.geometry.rasterMode = r::RasterGeometryMode::TRIANGLE_LIST;
             const auto baseline = RenderOnce(prepared.scene, camera, true);
             ExpectFiniteImage(baseline, true);
             EXPECT_EQ(baseline.vertices, static_cast<uint64_t>(prepared.roots) * 12u * segments);
@@ -1183,7 +1183,7 @@ TEST_F(FiberRenderPerfTest, InstancedBladeTopologiesPreserveBladeAndCardCoverage
             EXPECT_EQ(baseline.shadowTriangles, static_cast<uint64_t>(prepared.roots) * 8u);
             for (const auto mode : {r::RasterGeometryMode::INDEXED_FIBER_LIST, r::RasterGeometryMode::TRIANGLE_STRIP}) {
                 SCOPED_TRACE(static_cast<int>(mode));
-                m_settings.rasterGeometryMode = mode;
+                m_settings.geometry.rasterMode = mode;
                 const auto instanced = RenderOnce(prepared.scene, camera, true);
                 EXPECT_EQ(ExpectFiniteImage(instanced, true), ExpectFiniteImage(baseline, true));
                 ExpectSamePixels(baseline.pixels, instanced.pixels, 0.002f);
@@ -1207,7 +1207,7 @@ TEST_F(FiberRenderPerfTest, BladeAppearanceWithoutInstancingCapabilityKeepsLegac
     const auto baseline = RenderOnce(prepared.scene, camera);
     ExpectFiniteImage(baseline, true);
     for (const auto mode : {r::RasterGeometryMode::INDEXED_FIBER_LIST, r::RasterGeometryMode::TRIANGLE_STRIP}) {
-        m_settings.rasterGeometryMode = mode;
+        m_settings.geometry.rasterMode = mode;
         const auto fallback = RenderOnce(prepared.scene, camera);
         ExpectSamePixels(baseline.pixels, fallback.pixels, 0.0f);
         EXPECT_EQ(fallback.vertices, baseline.vertices);

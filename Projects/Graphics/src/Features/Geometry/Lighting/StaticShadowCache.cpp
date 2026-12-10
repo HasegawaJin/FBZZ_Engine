@@ -80,8 +80,8 @@ std::array<uint64_t, kMaxShadowCascades> StaticShadowContentKeys(const RenderVie
     auto keys = TerrainShadowCacheContentKeys(ctx, mask);
     for (auto& key : keys) {
         AppendContentHash(key, ctx.resources.Shaders().Version());
-        AppendContentHash(key, static_cast<uint64_t>(ctx.settings.rasterGeometryMode));
-        AppendContentHash(key, static_cast<uint64_t>(ctx.settings.geometryDrawMode));
+        AppendContentHash(key, static_cast<uint64_t>(ctx.settings.geometry.rasterMode));
+        AppendContentHash(key, static_cast<uint64_t>(ctx.settings.geometry.drawMode));
     }
     // 静的キャッシュ対象の caster を 1 つずつ署名へ混ぜる。
     for (const auto& caster : casters) {

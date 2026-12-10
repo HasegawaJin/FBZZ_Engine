@@ -1041,9 +1041,9 @@ void ProjectSettingsPanel::DrawGraphics(EditorContext& ctx, ProjectSettings& set
             }
         }
         static const char* const kPipelines[] = { "Forward", "Deferred", "Forward+", "Deferred+" };
-        Field("Pipeline", render.pipeline, &d.pipeline,
+        Field("Pipeline", render.plan.pipeline, &d.plan.pipeline,
               LOCT("Render path. Those with + thin out lights by cluster splitting (for scenes with many lights)"),
-              [&] { return EnumCombo(render.pipeline, kPipelines); });
+              [&] { return EnumCombo(render.plan.pipeline, kPipelines); });
 
         // 効かない設定は選んだ Pipeline の真下に出す。原因がここなので、Volume 側に出しても直し方が分からない。
         if (!Searching()) {
@@ -1066,8 +1066,8 @@ void ProjectSettingsPanel::DrawGraphics(EditorContext& ctx, ProjectSettings& set
             }
         }
 
-        const bool clustered = render.pipeline == renderer::RenderingPipeline::ForwardPlus
-                            || render.pipeline == renderer::RenderingPipeline::DeferredPlus;
+        const bool clustered = render.plan.pipeline == renderer::RenderingPipeline::ForwardPlus
+                            || render.plan.pipeline == renderer::RenderingPipeline::DeferredPlus;
         if (clustered) {
             Field("Clustered Lights", render.clustered.enabled, &d.clustered.enabled,
                   LOCT("Assigns lights to frustum clusters and evaluates only nearby lights per pixel"),
@@ -1087,12 +1087,12 @@ void ProjectSettingsPanel::DrawGraphics(EditorContext& ctx, ProjectSettings& set
             }
         }
 
-        Field("Particle Budget", render.particleBudgetEnabled, &d.particleBudgetEnabled,
+        Field("Particle Budget", render.particles.budgetEnabled, &d.particles.budgetEnabled,
               LOCT("Caps the total number of particles on screen"),
-              [&] { return ImGui::Checkbox("##v", &render.particleBudgetEnabled); });
-        if (render.particleBudgetEnabled)
-            Field("Particle Budget Count", render.particleBudget, &d.particleBudget, LOCT("Upper limit of particles"),
-                  [&] { return ImGui::DragInt("##v", &render.particleBudget, 100.0f, 0, 1000000); });
+              [&] { return ImGui::Checkbox("##v", &render.particles.budgetEnabled); });
+        if (render.particles.budgetEnabled)
+            Field("Particle Budget Count", render.particles.budget, &d.particles.budget, LOCT("Upper limit of particles"),
+                  [&] { return ImGui::DragInt("##v", &render.particles.budget, 100.0f, 0, 1000000); });
         ImGui::EndDisabled();
     }
     EndGroup();
@@ -1126,10 +1126,10 @@ void ProjectSettingsPanel::DrawGraphics(EditorContext& ctx, ProjectSettings& set
 void ProjectSettingsPanel::DrawShadows(renderer::RenderSettings& render)
 {
     const renderer::ShadowSettings& d = ProjectDefaults().render.shadow;
-    Field("Shadows", render.shadowEnabled, &ProjectDefaults().render.shadowEnabled,
+    Field("Shadows", render.shadow.enabled, &ProjectDefaults().render.shadow.enabled,
           LOCT("Draws shadows of the sun (Directional Light)"),
-          [&] { return ImGui::Checkbox("##v", &render.shadowEnabled); });
-    if (!render.shadowEnabled) {
+          [&] { return ImGui::Checkbox("##v", &render.shadow.enabled); });
+    if (!render.shadow.enabled) {
         return;
     }
 
@@ -1227,13 +1227,13 @@ void ProjectSettingsPanel::DrawPlayerOptionsPreview(EditorContext& ctx, renderer
         ImGui::TextDisabled("%s", LOCT("Values owned by the in-game Options screen. Changes here are not saved."));
     }
 
-    Field("Brightness", render.userBrightness, static_cast<const float*>(nullptr),
+    Field("Brightness", render.display.brightness, static_cast<const float*>(nullptr),
           LOCT("Option screen brightness. For checking; not saved"),
-          [&] { return ImGui::SliderFloat("##v", &render.userBrightness, 0.1f, 4.0f, "%.2f"); });
+          [&] { return ImGui::SliderFloat("##v", &render.display.brightness, 0.1f, 4.0f, "%.2f"); });
 
     // 描画スケールは値が変わるたびに中間 RT を作り直す。ドラッグ中は draft に溜め、離した時点で 1 回だけ反映する。
     if (!m_renderScaleDragging) {
-        m_renderScaleDraft = render.renderScale;
+        m_renderScaleDraft = render.display.renderScale;
     }
     Field("Render Scale", m_renderScaleDraft, static_cast<const float*>(nullptr),
           LOCT("Multiplier of the internal resolution. For checking; not saved"),
@@ -1243,7 +1243,7 @@ void ProjectSettingsPanel::DrawPlayerOptionsPreview(EditorContext& ctx, renderer
               if (!ImGui::IsItemDeactivatedAfterEdit()) {
                   return false;
               }
-              render.renderScale = m_renderScaleDraft;
+              render.display.renderScale = m_renderScaleDraft;
               return true;
           });
 
@@ -1264,9 +1264,11 @@ void ProjectSettingsPanel::DrawDebugOverlays(ProjectSettings& settings)
     scene::DebugViewSettings& debugView = settings.debugView;
     const renderer::RenderSettings& d = ProjectDefaults().render;
     const scene::DebugViewSettings& dv = ProjectDefaults().debugView;
-    auto toggle = [&](const char* label, bool renderer::RenderSettings::* member, const char* tooltip) {
-        Field(label, render.*member, &(d.*member), tooltip,
-              [&] { return ImGui::Checkbox("##v", &(render.*member)); });
+    auto toggle = [&]<typename Section>(const char* label, bool Section::* member, const char* tooltip) {
+        Section& section = renderer::FindSettingsSection<Section>(render);
+        const Section& defaults = renderer::FindSettingsSection<Section>(d);
+        Field(label, section.*member, &(defaults.*member), tooltip,
+              [&] { return ImGui::Checkbox("##v", &(section.*member)); });
     };
     auto debugToggle = [&](const char* label, bool scene::DebugViewSettings::* member, const char* tooltip) {
         Field(label, debugView.*member, &(dv.*member), tooltip,
@@ -1279,16 +1281,16 @@ void ProjectSettingsPanel::DrawDebugOverlays(ProjectSettings& settings)
     debugToggle("AI Sensors",        &scene::DebugViewSettings::showNavSensors, LOCT("Draws the view and hearing range of NavMeshSensor"));
     debugToggle("UI Rects",          &scene::DebugViewSettings::showUIRects, LOCT("Overlays UI element rectangles and pivots"));
     debugToggle("Decal Bounds",      &scene::DebugViewSettings::showDecalBounds, LOCT("Draws the projection range of decals"));
-    toggle("Selection Outline", &renderer::RenderSettings::showSelectionOutline, LOCT("Outlines the selected object"));
-    if (render.showSelectionOutline) {
-        Field("Outline Width", render.outlineWidth, &d.outlineWidth, LOCT("Thickness of the selection outline"),
-              [&] { return ImGui::SliderFloat("##v", &render.outlineWidth, 0.005f, 0.2f, "%.3f"); });
-        Field("Outline Color", render.outlineColor, &d.outlineColor, LOCT("Color of the selection outline"),
-              [&] { return ImGui::ColorEdit4("##v", render.outlineColor); });
+    toggle("Selection Outline", &renderer::SelectionSettings::showOutline, LOCT("Outlines the selected object"));
+    if (render.selection.showOutline) {
+        Field("Outline Width", render.selection.outlineWidth, &d.selection.outlineWidth, LOCT("Thickness of the selection outline"),
+              [&] { return ImGui::SliderFloat("##v", &render.selection.outlineWidth, 0.005f, 0.2f, "%.3f"); });
+        Field("Outline Color", render.selection.outlineColor, &d.selection.outlineColor, LOCT("Color of the selection outline"),
+              [&] { return ImGui::ColorEdit4("##v", render.selection.outlineColor); });
     }
     static const char* const kViewModes[] = { "Lit", "Unlit", "Wireframe Lit", "Wireframe Unlit" };
-    Field("View Mode", render.viewMode, &d.viewMode, LOCT("Switches the display between lighting and wireframe"),
-          [&] { return EnumCombo(render.viewMode, kViewModes); });
+    Field("View Mode", render.plan.viewMode, &d.plan.viewMode, LOCT("Switches the display between lighting and wireframe"),
+          [&] { return EnumCombo(render.plan.viewMode, kViewModes); });
     Field("Cluster Heatmap", render.clustered.debugHeatmap, &d.clustered.debugHeatmap,
           LOCT("Overlays the number of lights per cluster as color (debug)"),
           [&] { return ImGui::Checkbox("##v", &render.clustered.debugHeatmap); });

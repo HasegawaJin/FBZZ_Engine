@@ -46,7 +46,7 @@ bool SupportsViewGpuOcclusion(const RenderViewInputs& ctx)
 {
     // このビューで GPU による遮蔽判定 (GPU が深度の階層 Hi-Z を読んで見えない物を描かない) を使えるかを返す。
     // 遮蔽カリングが有効で、ワイヤーフレームではなく、間接描画 (GPU が描画命令を作る方式) に対応し、描画モードが GPU 駆動かメッシュシェーダーのときだけ真。
-    const auto mode = ctx.settings.geometryDrawMode;
+    const auto mode = ctx.settings.geometry.drawMode;
     return ctx.occlusionCullingEnabled && ctx.occlusionCuller && !ctx.settings.IsWireframe()
         && ctx.width != 0 && ctx.height != 0 && ctx.renderInputs && ctx.info.SupportsIndirectDraw()
         && (mode == GeometryDrawMode::GPU_INDIRECT || mode == GeometryDrawMode::MESH_SHADER)
@@ -91,7 +91,7 @@ bool IsViewOcclusionCurrent(const RenderViewInputs& ctx)
 
     // パスごとの設定 (有効・無効、カリング可否、追加の読み取り) も、深度の内容を左右するので、準備時と同じ順序で比べる。
     // 実際に描画される遮蔽面はパス設定にも依存するため、同じ順序で設定を比較する。
-    return ctx.settings.passOverrides == ctx.occlusionPrepared.passOverrides;
+    return ctx.settings.graph.passOverrides == ctx.occlusionPrepared.passOverrides;
 }
 
 bool IsViewOccluded(const RenderViewInputs& ctx, const math::Vector3& center, float radius)
@@ -535,7 +535,7 @@ void PrepareViewOcclusion(RenderViewInputs& ctx, OcclusionPasses passes)
     ctx.occlusionPrepared.sceneGeneration = input->sceneGeneration;
     ctx.occlusionPrepared.frame = input->frameStamp;
     ctx.occlusionPrepared.view = CaptureOcclusionView(ctx);
-    ctx.occlusionPrepared.passOverrides = ctx.settings.passOverrides;
+    ctx.occlusionPrepared.passOverrides = ctx.settings.graph.passOverrides;
     ctx.occlusionPrepared.resourceEpoch = ctx.resources.Lifetime().CurrentEpoch();
     ctx.occlusionPrepared.resourceFrame = ctx.resources.Lifetime().FrameStamp();
     auto& terrainRaster = ctx.resources.Lifetime().AcquireOwnedSystem<TerrainRasterResources>();

@@ -269,7 +269,7 @@ void CollectFiberInputs(const RenderViewInputs& context, renderer::EffectRenderI
     if (context.scene.GetEntities<FiberComponent>().empty()) {
         return;
     }
-    const RenderSelectionLookup selection(context.settings.selectedObjects);
+    const RenderSelectionLookup selection(context.settings.selection.selectedObjects);
     auto& resources = context.resources;
     // フレーム共通の準備: 資源キャッシュ・接触・流れ・風・地形の水際クリップを 1 度だけ更新する。
     // 以降の面ごとの処理はこの結果を読むだけにする。

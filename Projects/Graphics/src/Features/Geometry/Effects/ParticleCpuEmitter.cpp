@@ -32,7 +32,7 @@ ParticleViewDraws::Billboard UploadCpuParticleBillboards(const RenderViewInputs&
     const bool canDrawInstances = !emitter.runtime.customShader.IsValid()
         && emitter.runtime.material.selfShadowStrength <= 0.0f
         && particleOwner.particleCpuInstanceShader.IsValid() && particleOwner.particleCpuInstanceReactiveShader.IsValid()
-        && (!context.settings.particleOverdrawView || particleOwner.particleCpuInstanceOverdrawShader.IsValid());
+        && (!context.settings.particles.overdrawView || particleOwner.particleCpuInstanceOverdrawShader.IsValid());
     // インスタンスのレコードを作って、プールから借りたバッファーへ書き込む。借りられなければ頂点の方式へ進む。
     if (canDrawInstances) {
         auto& instances = scratch.instances;

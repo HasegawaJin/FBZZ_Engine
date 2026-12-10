@@ -28,7 +28,7 @@ TEST_F(RayExtensionDemandsTest, WithoutThePermissionNothingIsDemanded)
                             renderer::RenderMode::PATH_TRACING }) {
         settings.modeRequest.mode = mode;
         for (const auto view : { renderer::ViewMode::Lit, renderer::ViewMode::RayHitDistance }) {
-            settings.viewMode = view;
+            settings.plan.viewMode = view;
             const auto demands = renderer::RayTracingExtensionDemands(false, settings);
             EXPECT_FALSE(demands.keepsAllSkinningOutputs);
             EXPECT_FALSE(demands.boundsProbeCapture);
@@ -41,7 +41,7 @@ TEST_F(RayExtensionDemandsTest, RasterWithANormalViewDemandsNothing)
 {
     renderer::RenderSettings settings;
     settings.modeRequest.mode = renderer::RenderMode::RASTER;
-    settings.viewMode = renderer::ViewMode::Lit;
+    settings.plan.viewMode = renderer::ViewMode::Lit;
     const auto demands = renderer::RayTracingExtensionDemands(true, settings);
     EXPECT_FALSE(demands.keepsAllSkinningOutputs);
     EXPECT_FALSE(demands.boundsProbeCapture);
@@ -74,7 +74,7 @@ TEST_F(RayExtensionDemandsTest, RayDebugViewsKeepSkinningOutputsInRasterMode)
     settings.modeRequest.mode = renderer::RenderMode::RASTER;
     for (const auto view : { renderer::ViewMode::RayHitDistance, renderer::ViewMode::RayGeometricNormal,
                             renderer::ViewMode::RayInstanceId }) {
-        settings.viewMode = view;
+        settings.plan.viewMode = view;
         const auto demands = renderer::RayTracingExtensionDemands(true, settings);
         EXPECT_TRUE(demands.keepsAllSkinningOutputs);
         EXPECT_FALSE(demands.boundsProbeCapture);

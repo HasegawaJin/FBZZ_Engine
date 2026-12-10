@@ -59,7 +59,7 @@ inline math::Vector4 DebugColorWithAlpha(const math::Vector4& color, float alpha
     return { color.x, color.y, color.z, color.w * alpha };
 }
 
-/// @brief 選択判定。選択の子孫も選択扱い (エディターが selectedObjects へ子孫を展開する)。
+/// @brief 選択判定。選択の子孫も選択扱い (エディターが selection.selectedObjects へ子孫を展開する)。
 [[nodiscard]] FBZZ_ENGINE_API bool IsSelectedForDebug(const GameObject& go, const RenderViewInputs& ctx);
 
 /// @brief axis に直交する単位ベクトルを 1 本返す。

@@ -241,15 +241,15 @@ material_demand_detail::View CurrentMaterialDemandView(const RenderViewInputs& c
     view.boundsPadding = context.cullingBoundsPadding;
     view.mask = context.cullingMask;
     view.hasLayerDistances = context.hasLayerCullDistances;
-    view.staticGpuFrustumPossible = context.settings.gpuInstancing
-        && (context.settings.geometryDrawMode == renderer::GeometryDrawMode::GPU_INDIRECT
-            || context.settings.geometryDrawMode == renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT);
+    view.staticGpuFrustumPossible = context.settings.geometry.gpuInstancing
+        && (context.settings.geometry.drawMode == renderer::GeometryDrawMode::GPU_INDIRECT
+            || context.settings.geometry.drawMode == renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT);
     // 同期時に不透明な ErrorSurface へ切り替わり得るため、同期前の材質から影の利用先を除外しない。
-    view.directionalShadowPotential = context.settings.shadowEnabled;
-    view.punctualShadowPotential = context.settings.shadowEnabled && context.Lighting().punctualShadowViewCount > 0;
+    view.directionalShadowPotential = context.settings.shadow.enabled;
+    view.punctualShadowPotential = context.settings.shadow.enabled && context.Lighting().punctualShadowViewCount > 0;
     view.rayPotential = rayTracingInputs;
     view.consumerScopeCertified = material_demand_detail::BindingScopeCertified(context, completing)
-        && !context.objectMaskEnabled && context.settings.objectMaskRequests.empty() && context.settings.selectedObjects.empty();
+        && !context.objectMaskEnabled && context.settings.selection.objectMaskRequests.empty() && context.settings.selection.selectedObjects.empty();
     if (view.consumerScopeCertified && HasUnprovableScript(context)) {
         view.consumerScopeCertified = false;
     }

@@ -125,16 +125,18 @@ OpResult ApplyToggle(bool& value, const OpArgs& args)
 }
 
 /// @brief ProjectSettings 側が権威の診断フラグ (Graphics が読む RenderSettings 側)。
+/// @tparam Section 診断フラグを持つ RenderSettings の節の型 (ParticleSettings など)。
+template<typename Section>
 EditorOperator MakeRenderToggle(const char* id, const char* label, const char* desc,
-                                bool renderer::RenderSettings::*field)
+                                bool Section::*field)
 {
     EditorOperator op = MakeToggleBase(id, label, desc);
     op.exec = [field](OpContext& c, const OpArgs& args) -> OpResult {
-        return ApplyToggle(c.ctx.projectSettings.render.*field, args);
+        return ApplyToggle(renderer::FindSettingsSection<Section>(c.ctx.projectSettings.render).*field, args);
     };
     // メニューのチェックと op.list の checked が同じ式から出る。
     op.checked = [field](const OpContext& c, const OpArgs&) {
-        return c.ctx.projectSettings.render.*field;
+        return renderer::FindSettingsSection<Section>(c.ctx.projectSettings.render).*field;
     };
     return op;
 }
@@ -172,24 +174,24 @@ EditorOperator MakeShadowToggle()
             if (!runtime) {
                 return OpResult::Err("NO_RUNTIME_SETTINGS", "No runtime render settings are available.");
             }
-            return ApplyToggle(runtime->shadowEnabled, args);
+            return ApplyToggle(runtime->shadow.enabled, args);
         }
         renderer::RenderSettings resolved;
         if (asset::ResolveRenderPipelineSettings(context.ctx.projectSettings.render,
             context.ctx.projectSettings.renderPipelineAssetPath, resolved)) {
             return OpResult::Err("PIPELINE_ASSET_OWNS_SETTING", "Edit the shadow quality settings in the Inspector of the Render Pipeline Asset.");
         }
-        return ApplyToggle(context.ctx.projectSettings.render.shadowEnabled, args);
+        return ApplyToggle(context.ctx.projectSettings.render.shadow.enabled, args);
     };
     op.checked = [playing](const OpContext& context, const OpArgs&) {
         if (playing(context)) {
             const auto* runtime = core::Application::Get().GetActiveRenderSettings();
-            return runtime && runtime->shadowEnabled;
+            return runtime && runtime->shadow.enabled;
         }
         renderer::RenderSettings resolved;
         (void)asset::ResolveRenderPipelineSettings(context.ctx.projectSettings.render,
             context.ctx.projectSettings.renderPipelineAssetPath, resolved);
-        return resolved.shadowEnabled;
+        return resolved.shadow.enabled;
     };
     return op;
 }
@@ -557,9 +559,9 @@ void RegisterRenderOperators(OperatorRegistry& registry)
             if (!settings) {
                 return OpResult::Err("NO_RUNTIME_SETTINGS","No render settings are available.");
             }
-            settings->gpuInstancing=mode!="individual";
-            settings->bulkInstanceGpuCulling=mode=="gpu";
-            settings->geometryDrawMode=mode=="gpu" ? renderer::GeometryDrawMode::GPU_INDIRECT : renderer::GeometryDrawMode::CPU;
+            settings->geometry.gpuInstancing=mode!="individual";
+            settings->geometry.bulkInstanceGpuCulling=mode=="gpu";
+            settings->geometry.drawMode=mode=="gpu" ? renderer::GeometryDrawMode::GPU_INDIRECT : renderer::GeometryDrawMode::CPU;
             OpResult result;
             result.message="Instance drawing: "+mode;
             return result;
@@ -586,7 +588,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
             if (!settings) {
                 return OpResult::Err("NO_RUNTIME_SETTINGS", "No render settings are available.");
             }
-            settings->geometryDrawMode = mode == "mesh" ? renderer::GeometryDrawMode::MESH_SHADER
+            settings->geometry.drawMode = mode == "mesh" ? renderer::GeometryDrawMode::MESH_SHADER
                 : mode == "indirect" ? renderer::GeometryDrawMode::GPU_INDIRECT : renderer::GeometryDrawMode::CPU;
             OpResult result;
             result.message = "Geometry drawing: " + mode;
@@ -608,7 +610,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
             if (!settings) {
                 return OpResult::Err("NO_RUNTIME_SETTINGS", "No render settings are available.");
             }
-            settings->rasterGeometryMode = mode == "strip" ? RasterGeometryMode::TRIANGLE_STRIP
+            settings->geometry.rasterMode = mode == "strip" ? RasterGeometryMode::TRIANGLE_STRIP
                 : mode == "indexed_fiber" ? RasterGeometryMode::INDEXED_FIBER_LIST : RasterGeometryMode::TRIANGLE_LIST;
             OpResult result;
             result.message = "Raster geometry: " + mode;
@@ -642,9 +644,9 @@ void RegisterRenderOperators(OperatorRegistry& registry)
                     return OpResult::Err("PIPELINE_ASSET_OWNS_SETTING", "Edit the Many Lights settings of the Render Pipeline Asset.");
                 }
             }
-            if (settings->pipeline != renderer::RenderingPipeline::ForwardPlus
-                && settings->pipeline != renderer::RenderingPipeline::DeferredPlus) {
-                settings->pipeline = renderer::RenderingPipeline::DeferredPlus;
+            if (settings->plan.pipeline != renderer::RenderingPipeline::ForwardPlus
+                && settings->plan.pipeline != renderer::RenderingPipeline::DeferredPlus) {
+                settings->plan.pipeline = renderer::RenderingPipeline::DeferredPlus;
             }
             settings->clustered.enabled = true;
             settings->clustered.forceAllLights = mode == "all";
@@ -830,7 +832,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         "Overrides the view with a heatmap of particle overlap counts."
         "The real cost of particles depends on the number of painted pixels, not the particle count,"
         "but the overlap cannot be read from the normal picture.",
-        &renderer::RenderSettings::particleOverdrawView));
+        &renderer::ParticleSettings::overdrawView));
 
     // ビューモード
     // 排他選択と現在値の判定を同じ操作へ集約する。
@@ -869,14 +871,14 @@ void RegisterRenderOperators(OperatorRegistry& registry)
             if (renderer::IsRayDebugView(toViewMode(args.GetString("mode"))) && !core::DeveloperMode::IsEnabled()) {
                 return OpResult::Err("DEVELOPER_MODE_REQUIRED", "DeveloperMode is required for the ray diagnostic display.");
             }
-            c.ctx.projectSettings.render.viewMode = toViewMode(args.GetString("mode"));
+            c.ctx.projectSettings.render.plan.viewMode = toViewMode(args.GetString("mode"));
             return OpResult::Ok();
         };
         op.checked = [toViewMode](const OpContext& c, const OpArgs& args) {
             if (!args.Has("mode")) {
                 return false;
             }
-            return c.ctx.projectSettings.render.viewMode == toViewMode(args.GetString("mode"));
+            return c.ctx.projectSettings.render.plan.viewMode == toViewMode(args.GetString("mode"));
         };
         registry.Register(std::move(op));
     }

@@ -26,7 +26,7 @@ namespace {
 renderer::RenderSettings MakeAllNonDefaultRenderSettings()
 {
     renderer::RenderSettings value;
-    value.pipeline = renderer::RenderingPipeline::DeferredPlus;
+    value.plan.pipeline = renderer::RenderingPipeline::DeferredPlus;
     value.modeRequest = {renderer::RenderMode::HYBRID, renderer::PathTracingProfile::GAME, true, true, true};
     value.hybridQuality.reflectionSamples = 8;
     value.hybridQuality.historyLimit = 48;
@@ -42,7 +42,7 @@ renderer::RenderSettings MakeAllNonDefaultRenderSettings()
     value.hybridQuality.traceBudgetMs = 2.5f;
     value.hybridQuality.reconstructionBudgetMs = 1.5f;
     value.hybridQuality.probeUpdateBudgetMs = 0.75f;
-    value.shadowEnabled = false;
+    value.shadow.enabled = false;
     value.shadow.mapResolution = 4096;
     value.shadow.cascadeCount = 3;
     value.shadow.cascadeSplitLambda = 0.625f;
@@ -56,22 +56,22 @@ renderer::RenderSettings MakeAllNonDefaultRenderSettings()
     value.shadow.punctualPcfRadius = 2;
     value.shadow.maxShadowedPointLights = 1;
     value.shadow.punctualShadowDistance = 128.0f;
-    value.geometryDrawMode = renderer::GeometryDrawMode::GPU_INDIRECT;
-    value.gpuInstancing = false;
-    value.asyncCompute = true;
+    value.geometry.drawMode = renderer::GeometryDrawMode::GPU_INDIRECT;
+    value.geometry.gpuInstancing = false;
+    value.geometry.asyncCompute = true;
     value.clustered.enabled = false;
     value.clustered.maxDistance = 512.0f;
     value.clustered.debugHeatmap = true;
     value.clustered.forceAllLights = true;
     value.clustered.manyLights = true;
     value.clustered.manyLightSamples = 16;
-    value.particleBudget = 1500;
-    value.particleBudgetEnabled = false;
+    value.particles.budget = 1500;
+    value.particles.budgetEnabled = false;
     value.froxelFog.gridX = 32;
     value.froxelFog.gridY = 24;
     value.froxelFog.gridZ = 16;
-    value.schedulePolicy = renderer::RenderGraphSchedulePolicy::MinimizeLifetimes;
-    value.passOverrides = {{"DeferredLighting", false, false, {"SceneDepth", "GBuffer0"}}, {"Bloom", true, false, {}}};
+    value.graph.schedulePolicy = renderer::RenderGraphSchedulePolicy::MinimizeLifetimes;
+    value.graph.passOverrides = {{"DeferredLighting", false, false, {"SceneDepth", "GBuffer0"}}, {"Bloom", true, false, {}}};
     return value;
 }
 
@@ -82,14 +82,14 @@ ProjectSettings MakeAllNonDefaultProjectSettings()
     ProjectSettings settings;
     renderer::RenderSettings& render = settings.render;
     render = MakeAllNonDefaultRenderSettings();
-    render.viewMode = renderer::ViewMode::WireframeLit;
-    render.showSelectionOutline = false;
-    render.passViewerEnabled = true;
-    render.outlineWidth = 0.125f;
-    render.outlineColor[0] = 0.25f;
-    render.outlineColor[1] = 0.5f;
-    render.outlineColor[2] = 0.75f;
-    render.outlineColor[3] = 0.875f;
+    render.plan.viewMode = renderer::ViewMode::WireframeLit;
+    render.selection.showOutline = false;
+    render.graph.passViewerEnabled = true;
+    render.selection.outlineWidth = 0.125f;
+    render.selection.outlineColor[0] = 0.25f;
+    render.selection.outlineColor[1] = 0.5f;
+    render.selection.outlineColor[2] = 0.75f;
+    render.selection.outlineColor[3] = 0.875f;
     settings.debugView.showColliders = true;
     settings.debugView.showUIRects = true;
     settings.debugView.showDecalBounds = true;

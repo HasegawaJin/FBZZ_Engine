@@ -32,7 +32,7 @@ bool QueueRasterComposite(const RenderViewInputs& ctx)
     }();
     // bindless (テクスチャを番号で自由に参照できる仕組み) が使え、ほかの反射処理と順序を合わせる必要が無いときだけ true。
     return !forceSynchronous && ctx.info.GetCapabilities().bindless && !ctx.externalReflectionResolvePlanned
-        && !ctx.settings.taa.enabled && ctx.settings.passOverrides.empty();
+        && !ctx.settings.taa.enabled && ctx.settings.graph.passOverrides.empty();
 }
 
 DrawCall CompositeDraw(const RenderViewInputs& ctx)

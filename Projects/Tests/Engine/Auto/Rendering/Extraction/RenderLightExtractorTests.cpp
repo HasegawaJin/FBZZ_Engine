@@ -98,7 +98,7 @@ TEST_F(RenderLightExtractorTest, StencilPointLightKeepsItsIdentityOutsideShadowA
     light.shadowStrength = 0.75f;
     owner.transform.worldPosition = {2, 3, 4};
     renderer::RenderSettings settings;
-    settings.pipeline = renderer::RenderingPipeline::Deferred;
+    settings.plan.pipeline = renderer::RenderingPipeline::Deferred;
     renderer::Camera camera;
     const auto input = scene::ExtractRenderLights(source, camera, settings, 1024);
     ASSERT_EQ(input.punctualLights.size(), 1u);
@@ -108,7 +108,7 @@ TEST_F(RenderLightExtractorTest, StencilPointLightKeepsItsIdentityOutsideShadowA
     EXPECT_FLOAT_EQ(input.stencilLight.w, 0.75f);
     EXPECT_VEC3_NEAR(input.punctualLights.front().position, (math::Vector3{2, 3, 4}), testkit::kTolerance);
 
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     const auto disabled = scene::ExtractRenderLights(source, camera, settings, 1024);
     EXPECT_FLOAT_EQ(disabled.stencilLight.w, 0.0f);
     EXPECT_EQ(disabled.punctualLights.front().shadowIndex, -1);

@@ -878,7 +878,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         auto& viewA = rendering.View(1);
         auto& viewB = rendering.View(2);
         renderer::RenderSettings settings;
-        settings.renderScale = 1.0f;
+        settings.display.renderScale = 1.0f;
         ASSERT_TRUE(rendering.PrepareView(viewA, device, outputA, settings));
         ASSERT_TRUE(rendering.PrepareView(viewB, device, outputB, settings));
         ASSERT_NE(resources.Get(viewA.gbuffer), nullptr);
@@ -1020,7 +1020,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         viewA.pipeline.BeginBuild();
 
         // 倍率を下げたとき、拡大元や filter が欠けた経路を有効な復帰先とみなさない。
-        settings.renderScale = 0.5f;
+        settings.display.renderScale = 0.5f;
         const auto scaledOutput = resources.RenderTargets().Create(1280, 720);
         ASSERT_TRUE(rendering.PrepareView(viewA, device, scaledOutput, settings));
         EXPECT_TRUE(viewA.needsUpscale);

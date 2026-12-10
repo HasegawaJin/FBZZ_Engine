@@ -122,7 +122,7 @@ void ObjectMaskPass::Execute(PassResources&, const RenderViewInputs& ctx, Render
         // スコープを抜けるときにデストラクタが吐き出す。
         /// @see Docs/design/gpu-instancing.md
         InstanceBatcher batcher(ctx, out, h.objectMaskShader,
-                                ctx.settings.gpuInstancing
+                                ctx.settings.geometry.gpuInstancing
                                     ? h.objectMaskInstancedShader
                                     : renderer::ResourceHandle<renderer::ShaderTag>{},
                                 false);

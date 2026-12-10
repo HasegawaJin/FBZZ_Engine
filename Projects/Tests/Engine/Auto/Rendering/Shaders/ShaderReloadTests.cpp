@@ -1655,7 +1655,7 @@ TEST_F(ShadowPreparationRenderTest, SkipsSceneBoundsWhenNoLayersAreVisible)
     object.AddComponent<scene::MeshRenderer>().mesh = &m_mesh;
     ASSERT_TRUE(m_scene.GetEntities<scene::ScriptComponent>().empty());
     r::RenderSettings settings;
-    settings.shadowEnabled = true;
+    settings.shadow.enabled = true;
     settings.volumetricLight.enabled = false;
     settings.froxelFog.enabled = false;
 
@@ -1687,7 +1687,7 @@ TEST_F(ShadowPreparationRenderTest, ShadowsOffStillPublishesTheSceneFitToTheShad
 {
     auto& object = AddObject(0);
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     Render(settings);
     ExpectPublishedFit(settings, {{0, 0, 0}, 1, true});
     object.transform.position = object.transform.worldPosition = {90, 0, 0};
@@ -1700,7 +1700,7 @@ TEST_F(ShadowPreparationRenderTest, DirectEditsRefreshShadowFitAcrossRepeatedVie
 {
     auto& object = AddObject(0);
     r::RenderSettings settings;
-    settings.shadowEnabled = true;
+    settings.shadow.enabled = true;
     settings.volumetricLight.enabled = false;
     settings.froxelFog.enabled = false;
 
@@ -1724,7 +1724,7 @@ TEST_F(ShadowPreparationRenderTest, DirectEditsRefreshShadowFitAcrossRepeatedVie
 TEST_F(ShadowPreparationRenderTest, ObjectAddedAfterViewStartDoesNotChangeTheShadowFit)
 {
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     settings.volumetricLight.enabled = false;
     settings.froxelFog.enabled = false;
     Render(settings);
@@ -1754,7 +1754,7 @@ TEST_F(ShadowPreparationRenderTest, CasterMovedAfterViewStartKeepsTheInitialShad
     auto& caster = m_scene.CreateGameObject("Initial shadow caster");
     caster.AddComponent<scene::MeshRenderer>().mesh = &m_mesh;
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     settings.volumetricLight.enabled = false;
     settings.froxelFog.enabled = false;
     int callbacks = 0;
@@ -1777,10 +1777,10 @@ TEST_F(ShadowPreparationRenderTest, CasterMovedAfterViewStartKeepsTheInitialShad
 TEST_F(ShadowPreparationRenderTest, UsesCurrentPoseBoundsForSkinnedDirectionalAndPunctualShadows)
 {
     r::RenderSettings settings;
-    settings.shadowEnabled = true;
+    settings.shadow.enabled = true;
     settings.volumetricLight.enabled = false;
-    settings.gpuInstancing = false;
-    settings.geometryDrawMode = r::GeometryDrawMode::CPU;
+    settings.geometry.gpuInstancing = false;
+    settings.geometry.drawMode = r::GeometryDrawMode::CPU;
     r::Camera camera;
     r::RenderPassHandles handles;
     handles.frameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
@@ -1893,8 +1893,8 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
         for (size_t materialCase = 0; materialCase < cases.size(); ++materialCase) {
             SCOPED_TRACE("gbuffer=" + std::to_string(gbuffer) + " case=" + cases[materialCase]);
             r::RenderSettings settings;
-            settings.gpuInstancing = false;
-            settings.geometryDrawMode = r::GeometryDrawMode::CPU;
+            settings.geometry.gpuInstancing = false;
+            settings.geometry.drawMode = r::GeometryDrawMode::CPU;
             auto snapshot = std::make_shared<r::RenderInputs>();
             for (uint32_t i = 0; i < 2; ++i) {
                 r::RenderObject object;
@@ -1963,7 +1963,7 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
                         material.depthBiasSlope = 1;
                         break;
                     case 10:
-                        settings.viewMode = r::ViewMode::WireframeLit;
+                        settings.plan.viewMode = r::ViewMode::WireframeLit;
                         break;
                     case 11:
                         item.EditGeometry().occluderRadius = 0;
@@ -2069,8 +2069,8 @@ TEST_F(MaterialExtractionSharingTest, CpuOcclusionUsesTheDrawnSurfaceOfOpenOpaqu
     constexpr float VIEW_HEIGHT = 8.0f;
     camera.m_orthoHeight = VIEW_HEIGHT;
     r::RenderSettings settings;
-    settings.geometryDrawMode = r::GeometryDrawMode::CPU;
-    settings.gpuInstancing = false;
+    settings.geometry.drawMode = r::GeometryDrawMode::CPU;
+    settings.geometry.gpuInstancing = false;
 
     auto snapshot = std::make_shared<r::RenderInputs>();
     const math::Vector3 centers[]{ {0, 0, 10}, {0, 0, 20}, {3, 0, 20}, {0, 0, 5} };
@@ -2253,11 +2253,11 @@ TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterV
             r::RenderPassOverride over;
             over.name = "ForwardOpaque";
             over.enabled = false;
-            settings.passOverrides.push_back(std::move(over));
+            settings.graph.passOverrides.push_back(std::move(over));
             break;
         }
         case 14:
-            settings.viewMode = r::ViewMode::WireframeLit;
+            settings.plan.viewMode = r::ViewMode::WireframeLit;
             break;
         case 15:
             context.isDeferred = true;
@@ -2272,7 +2272,7 @@ TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterV
             r::RenderPassOverride over;
             over.name = "ForwardOpaque";
             over.extraReads.push_back("LateDepth");
-            settings.passOverrides.push_back(std::move(over));
+            settings.graph.passOverrides.push_back(std::move(over));
             break;
         }
         case 19:
@@ -2400,8 +2400,8 @@ TEST_F(MaterialExtractionSharingTest, OccludersFollowExecutedPassesAcrossPlanCac
         r::RenderPassOverride over;
         over.name = "ForwardOpaque";
         over.enabled = !stage.disabled;
-        settings.passOverrides = {over};
-        pipeline.SetPassOverrides(settings.passOverrides);
+        settings.graph.passOverrides = {over};
+        pipeline.SetPassOverrides(settings.graph.passOverrides);
         int sourceRuns = 0, observerRuns = 0;
         bool occluded = false;
         pipeline.AddPass<ForwardOpaqueRoleTestPass>([&] { ++sourceRuns; });
@@ -2552,7 +2552,7 @@ TEST_F(ManagedFrameGeometryTest, SharesManagedGeometryAndKeepsViewBindingsIndepe
     ASSERT_NE(material, nullptr);
     EditMaterialAuthoring(*material, [&](auto& values) { values.params["roughness"] = {0.81f}; });
     r::RenderSettings settings;
-    settings.selectedObjects.push_back({mesh.GetID().index, mesh.GetID().generation});
+    settings.selection.selectedObjects.push_back({mesh.GetID().index, mesh.GetID().generation});
     RenderView(cache, settings, 1200, 700, scene::UIRenderTargetView::GameViewport);
     EXPECT_EQ(cache.geometry, sharedGeometry);
     const auto second = ExtractView(settings, &cache);
@@ -3444,7 +3444,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandSkipsMaskedBindingsAndRestor
     auto* component = object.GetComponent<scene::MaterialComponent>();
     const auto authoring = component->SlotAt(0).ReadAuthoring();
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     const auto skipped = ExtractDemand(settings, [](auto& context) { context.cullingMask = 0; });
     ASSERT_EQ(skipped->Objects().size(), 1u);
     ASSERT_EQ(skipped->items.size(), 1u);
@@ -3469,7 +3469,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRestoresOmissionsWhenTheReso
     masked.layer = 1;
     AddObject(10);
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     const auto resourceFrame = m_resources->Lifetime().FrameStamp();
     const auto sceneFrame = m_frame;
     bool advanced = false;
@@ -3503,12 +3503,12 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandPreservesOffCameraShadowBind
         context.frustumCullingEnabled = true;
     };
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     const auto skipped = ExtractDemand(settings, configure);
     ASSERT_EQ(skipped->items.size(), 1u);
     EXPECT_FALSE(skipped->items[0].material.valid);
     EXPECT_EQ(m_backend.constantBufferUpdates, 0u);
-    settings.shadowEnabled = true;
+    settings.shadow.enabled = true;
     const auto shadow = ExtractDemand(settings, configure);
     ASSERT_EQ(shadow->items.size(), 1u);
     EXPECT_TRUE(shadow->items[0].material.valid);
@@ -3529,7 +3529,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandPreservesStaticReflectionAnd
         context.frustumCullingEnabled = true;
     };
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     auto& probeOwner = m_scene.CreateGameObject("Capture");
     auto& probe = probeOwner.AddComponent<scene::ReflectionProbeComponent>();
     probe.captureMode = scene::ReflectionProbeCaptureMode::DynamicScene;
@@ -3548,7 +3548,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandKeepsUnscopedAndNestedExtrac
 {
     AddObject(10);
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     const auto mask = [](auto& context) { context.cullingMask = 0; };
     const auto unscoped = ExtractDemand(settings, mask, false);
     ASSERT_EQ(unscoped->items.size(), 1u);
@@ -3566,7 +3566,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandKeepsNativeScriptsAndObjectM
     scripts.scripts.emplace_back().script = std::make_unique<scene::Script>();
     scripts.scripts.front().script->enabled = false;
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     const auto native = ExtractDemand(settings, [](auto& context) { context.cullingMask = 0; });
     ASSERT_EQ(native->items.size(), 1u);
     EXPECT_TRUE(native->items[0].material.valid);
@@ -3584,7 +3584,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandKeepsRayInputsOutsideTheRast
 {
     AddObject(10);
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     settings.modeRequest.mode = r::RenderMode::PATH_TRACING;
     const auto ray = ExtractDemand(settings, [](auto& context) {
         context.cullingMask = 0;
@@ -3601,7 +3601,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRestoresEarlierMaskedBinding
     masked.layer = 1;
     AddObject(10);
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     bool changed=false;
     const auto output=ExtractDemand(settings,[&](auto& context){
         context.cullingMask=1;
@@ -3623,7 +3623,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRestoresEarlierOffCameraBind
     m_mesh.indexBuffer = {20, 1};
     math::Frustum frustum;
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     bool changed = false;
     const auto output = ExtractDemand(settings, [&](auto& context) {
         context.cameraFrustum = &frustum;
@@ -3646,7 +3646,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRestoresEarlierBindingAfterL
     masked.layer = 1;
     auto& visible = AddObject(10);
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     bool changed = false;
     const auto output=ExtractDemand(settings,[&](auto& context){
         context.cullingMask=1;
@@ -3673,7 +3673,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRestoresBindingAfterADiffere
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(path, decalMaterial));
     m_scene.CreateGameObject("Late decal").AddComponent<scene::DecalComponent>().materialPath=path;
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     bool changed = false;
     const auto output=ExtractDemand(settings,[&](auto& context){
         context.cullingMask=1;
@@ -3691,7 +3691,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandLateCompletionCopiesThePubli
     AddObject(10);
     AddObject(20);
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     r::Camera camera;
     r::RenderPassHandles handles;
     scene::RenderViewInputs context(m_scene, {m_backend,*m_resources,camera,settings,{},UINT32_MAX,handles});
@@ -3752,7 +3752,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandCompletionSharesPublishedVie
     m_scene.CreateGameObject("Completion decal").AddComponent<scene::DecalComponent>().materialPath = path;
 
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     r::Camera camera;
     r::RenderPassHandles handles;
     scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, 0, handles});
@@ -3783,7 +3783,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandLateNativeScriptCompletesAPr
 {
     auto& object=AddObject(10);
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     r::Camera camera;
     r::RenderPassHandles handles;
     scene::RenderViewInputs context(m_scene, {m_backend,*m_resources,camera,settings,{},UINT32_MAX,handles});
@@ -3808,7 +3808,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksInPlaceFrustumEditsA
     m_mesh.vertexBuffer = {10, 1};
     m_mesh.indexBuffer = {20, 1};
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     r::Camera camera;
     r::RenderPassHandles handles;
     auto frustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
@@ -3843,7 +3843,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksLayerDistanceAfterNo
     m_mesh.vertexBuffer = {10, 1};
     m_mesh.indexBuffer = {20, 1};
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     r::Camera camera;
     r::RenderPassHandles handles;
     scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
@@ -3872,7 +3872,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksResourceFrameAfterNo
 {
     AddObject(20);
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     r::Camera camera;
     r::RenderPassHandles handles;
     scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
@@ -3897,7 +3897,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksResourceFrameAfterNo
 TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandKeepsOffCameraShadowCasters)
 {
     r::RenderSettings settings;
-    settings.shadowEnabled = true;
+    settings.shadow.enabled = true;
     r::Camera camera;
     r::RenderPassHandles handles;
     scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
@@ -3915,7 +3915,7 @@ TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandKeepsOffCameraShadow
     object.castShadows = false;
     EXPECT_FALSE(r::RequiresComputedSkinning(context, object));
     object.castShadows = true;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     EXPECT_FALSE(r::RequiresComputedSkinning(context, object));
 }
 
@@ -3923,7 +3923,7 @@ TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandKeepsOffCameraShadow
 TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandKeepsPunctualShadowsWhenDirectionalStrengthIsZero)
 {
     r::RenderSettings settings;
-    settings.shadowEnabled = true;
+    settings.shadow.enabled = true;
     r::Camera camera;
     r::RenderPassHandles handles;
     scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
@@ -3948,7 +3948,7 @@ TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandKeepsPunctualShadows
 TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandPreservesUnknownConsumersAndUnavailableBounds)
 {
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     r::Camera camera;
     r::RenderPassHandles handles;
     scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, 0, handles});

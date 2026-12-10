@@ -93,7 +93,7 @@ TEST_F(ResolvedRenderPlanTest, TheRasterPlanSurvivesTheFallback)
                                 renderer::RenderingPipeline::ForwardPlus,
                                 renderer::RenderingPipeline::Deferred,
                                 renderer::RenderingPipeline::DeferredPlus }) {
-        settings.pipeline = pipeline;
+        settings.plan.pipeline = pipeline;
         const auto plan = renderer::ResolveRenderPlan(settings, HybridRequest(), PreparedRaster());
         ASSERT_TRUE(plan.IsValid());
         EXPECT_EQ(plan.rasterPlan.UsesDeferredLighting(), settings.UsesGBuffer());

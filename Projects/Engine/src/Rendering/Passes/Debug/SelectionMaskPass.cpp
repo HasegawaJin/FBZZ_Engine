@@ -205,7 +205,7 @@ void DrawSceneObjectMask(GameObject& go, const RenderViewInputs& ctx)
 
 void DrawSelectedSceneMasks(const RenderViewInputs& ctx)
 {
-    const auto& selected = ctx.settings.selectedObjects;
+    const auto& selected = ctx.settings.selection.selectedObjects;
     if (selected.empty()) {
         return;
     }

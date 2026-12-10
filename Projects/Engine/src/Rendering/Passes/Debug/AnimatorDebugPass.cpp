@@ -101,7 +101,7 @@ bool AnimatorDebugPass::IsEnabled(const RenderViewInputs& ctx) const
     if (!ctx.debugView.showSkeleton) {
         return false;
     }
-    return !ctx.debugView.skeletonSelectedOnly || !ctx.settings.selectedObjects.empty();
+    return !ctx.debugView.skeletonSelectedOnly || !ctx.settings.selection.selectedObjects.empty();
 }
 
 void AnimatorDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)

@@ -132,11 +132,11 @@ protected:
         r::RenderPassHandles handles;
         handles.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
         r::RenderSettings settings;
-        settings.geometryDrawMode = r::GeometryDrawMode::GPU_INDIRECT;
+        settings.geometry.drawMode = r::GeometryDrawMode::GPU_INDIRECT;
         r::Camera camera;
         const auto frustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
         for (const auto geometry : {r::GeometryDrawMode::GPU_INDIRECT, r::GeometryDrawMode::GPU_INSTANCE_INDIRECT}) {
-            settings.geometryDrawMode = geometry;
+            settings.geometry.drawMode = geometry;
             std::vector<float> reference;
             for (uint32_t mode = 0; mode < 3; ++mode) {
                 r::RenderViewInputs ctx{{}, {device, resources, camera, settings, m_target, UINT32_MAX, handles}};

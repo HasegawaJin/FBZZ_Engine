@@ -603,9 +603,9 @@ protected:
         const bool shadow = shadowView != nullptr;
         const auto target = shadow ? m_shadow : m_gbuffer;
         r::RenderSettings settings;
-        settings.geometryDrawMode = mesh ? r::GeometryDrawMode::MESH_SHADER : r::GeometryDrawMode::CPU;
-        settings.rasterGeometryMode = rasterMode;
-        settings.shadowEnabled = shadow;
+        settings.geometry.drawMode = mesh ? r::GeometryDrawMode::MESH_SHADER : r::GeometryDrawMode::CPU;
+        settings.geometry.rasterMode = rasterMode;
+        settings.shadow.enabled = shadow;
         settings.shadow.mapResolution = EXTENT;
         auto handles = MakeTerrainPassHandles();
         Begin();
@@ -769,8 +769,8 @@ protected:
         const auto camera = Camera(5.0f);
         const auto target = shadow ? m_shadow : m_gbuffer;
         r::RenderSettings settings;
-        settings.rasterGeometryMode = mode;
-        settings.shadowEnabled = shadow;
+        settings.geometry.rasterMode = mode;
+        settings.shadow.enabled = shadow;
         settings.shadow.mapResolution = EXTENT;
         return MeasureGeometry(target, EXTENT, "TerrainRaster", runId, result, [&] {
             device.GpuProfBeginPass("TerrainRaster");
@@ -1443,7 +1443,7 @@ TEST_F(MeshletGeometryShaderTest, PunctualStaticCachePreservesDepthWithMovingCas
     auto camera = Camera();
     camera.m_projection = r::ProjectionMode::Perspective;
     r::RenderSettings settings;
-    settings.shadowEnabled = true;
+    settings.shadow.enabled = true;
     r::StaticPunctualShadowCacheView cache;
     const auto render = [&](bool useCache, bool expectUpdate, int* triangles = nullptr) {
         r::RenderViewInputs ctx{{}, {device, resources, camera, settings, m_shadow, UINT32_MAX, handles}};
@@ -1515,8 +1515,8 @@ TEST_F(MeshletGeometryShaderTest, StaticCascadeCacheRestoresDepthAndDrawsMovedCa
     handles.depthCopyShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
     ASSERT_TRUE(handles.depthCopyShader);
     r::RenderSettings settings;
-    settings.geometryDrawMode = r::GeometryDrawMode::CPU;
-    settings.shadowEnabled = true;
+    settings.geometry.drawMode = r::GeometryDrawMode::CPU;
+    settings.shadow.enabled = true;
     settings.shadow.mapResolution = EXTENT * 2u;
     settings.shadow.cascadeCount = 4;
     auto camera = Camera(5.0f);
@@ -1646,8 +1646,8 @@ TEST_F(MeshletGeometryShaderTest, DirectionalShadowBakeRestoresStaticTerrainAndK
     const r::ShadowBounds coverage{{0, 0, 3}, 6.0f, true};
     const r::ShadowBounds bakeCoverage{coverage.center, 8.0f, true};
     r::RenderSettings settings;
-    settings.geometryDrawMode = r::GeometryDrawMode::CPU;
-    settings.shadowEnabled = true;
+    settings.geometry.drawMode = r::GeometryDrawMode::CPU;
+    settings.shadow.enabled = true;
     settings.shadow.mapResolution = EXTENT * 2u;
     settings.shadow.cascadeCount = 2;
     r::RenderPassHandles handles;

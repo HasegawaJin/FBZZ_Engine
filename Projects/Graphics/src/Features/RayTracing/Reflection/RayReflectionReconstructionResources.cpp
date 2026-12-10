@@ -65,7 +65,7 @@ struct ReconstructionConstantsInput {
 /// @return どちらかのパスが無効化されていれば true。
 bool IsReconstructionPassDisabled(const RenderViewInputs& context)
 {
-    for (const auto& override : context.settings.passOverrides) {
+    for (const auto& override : context.settings.graph.passOverrides) {
         if (!override.enabled && (override.name == passname::RAY_REFLECTION_TEMPORAL || override.name == passname::RAY_REFLECTION_SPATIAL)) {
             return true;
         }

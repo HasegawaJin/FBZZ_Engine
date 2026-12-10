@@ -180,7 +180,7 @@ TEST_F(RayRenderPlanResolverTest, RasterDoesNotDemandRayResourcesEvenWithSavedEf
                                 renderer::RenderingPipeline::ForwardPlus,
                                 renderer::RenderingPipeline::Deferred,
                                 renderer::RenderingPipeline::DeferredPlus }) {
-        settings.pipeline = pipeline;
+        settings.plan.pipeline = pipeline;
         auto availability = PreparedResources();
         availability.experimentalFeaturesEnabled = false;
         availability.raySceneReady = false;
@@ -304,7 +304,7 @@ TEST_F(RayRenderPlanResolverTest, UnpreparedHybridPipelinesDoNotCreateAnyRayDema
 TEST_F(RayRenderPlanResolverTest, MissingClusterResourcesDoNotChangeDeferredPrimaryVisibility)
 {
     renderer::RenderSettings settings;
-    settings.pipeline = renderer::RenderingPipeline::DeferredPlus;
+    settings.plan.pipeline = renderer::RenderingPipeline::DeferredPlus;
     auto availability = PreparedResources();
     availability.clusteredLightingReady = false;
     const auto plan = ResolvePlan(settings, {}, {}, {}, availability);
@@ -357,7 +357,7 @@ TEST_F(RayRenderPlanResolverTest, GamePathUsesDedicatedCompleteRasterSurfaceInpu
                                 renderer::RenderingPipeline::ForwardPlus,
                                 renderer::RenderingPipeline::Deferred,
                                 renderer::RenderingPipeline::DeferredPlus }) {
-        settings.pipeline = pipeline;
+        settings.plan.pipeline = pipeline;
         const auto plan = ResolvePlan(settings, request, RayCapabilities(),
             CoveredScene(), availability);
         EXPECT_TRUE(plan.IsValid());
@@ -377,7 +377,7 @@ TEST_F(RayRenderPlanResolverTest, GamePathUsesDedicatedCompleteRasterSurfaceInpu
 TEST_F(RayRenderPlanResolverTest, GameDedicatedSurfaceDoesNotRequireDeferredDirectLighting)
 {
     renderer::RenderSettings settings;
-    settings.pipeline = renderer::RenderingPipeline::Deferred;
+    settings.plan.pipeline = renderer::RenderingPipeline::Deferred;
     settings.ssr.enabled = true;
     auto availability = PreparedResources();
     availability.opaque.deferredLighting = false;

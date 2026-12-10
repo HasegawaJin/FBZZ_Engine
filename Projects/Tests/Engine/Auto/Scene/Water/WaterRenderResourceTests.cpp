@@ -462,7 +462,7 @@ protected:
             camera = *cameraOverride;
         }
         renderer::RenderSettings settings;
-        settings.geometryDrawMode = mode;
+        settings.geometry.drawMode = mode;
         renderer::RenderPassHandles handles;
         scene::RenderViewInputs context(scene, {m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles});
         context.frameStamp = frameStamp;
@@ -948,7 +948,7 @@ TEST_F(WaterRenderResourceTest, AdaptiveBodiesShareListAndStripUploadsAndKeepThe
     const auto extract = [&](renderer::RasterGeometryMode mode) {
         renderer::Camera camera;
         renderer::RenderSettings settings;
-        settings.rasterGeometryMode = mode;
+        settings.geometry.rasterMode = mode;
         renderer::RenderPassHandles handles;
         scene::RenderViewInputs context(source, {m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles});
         renderer::EffectRenderInputs output;
@@ -1908,7 +1908,7 @@ TEST_F(WaterRenderResourceTest, WaterZoneRendersOneSharedUnionAndReleasesSuppres
         renderer::Camera camera;
         renderer::RenderSettings settings;
         if (selectMember)
-            settings.selectedObjects.push_back({memberObject.GetID().index, memberObject.GetID().generation});
+            settings.selection.selectedObjects.push_back({memberObject.GetID().index, memberObject.GetID().generation});
         renderer::RenderPassHandles handles;
         scene::RenderViewInputs context(scene, {m_renderer, *m_resources,
             camera, settings, {}, UINT32_MAX, handles});

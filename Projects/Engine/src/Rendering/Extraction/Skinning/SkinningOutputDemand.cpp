@@ -243,13 +243,13 @@ void ObserveGlobalDemand(const RenderViewInputs& context, SceneDemandSnapshot& r
     if(!result.scopeActive) {
         result.globalReasons|=Bit(Reason::UNSCOPED_OR_REENTRY);
     }
-    result.shadowRequested=context.settings.shadowEnabled
+    result.shadowRequested=context.settings.shadow.enabled
         && (context.Lighting().shadowStrength>0 || context.settings.volumetricLight.enabled || context.Lighting().punctualShadowViewCount>0);
     result.rayRequested = RenderExtensionRegistry::Instance().NeedsSceneInputs(context);
     if(result.rayRequested) {
         result.globalReasons|=Bit(Reason::RAY);
     }
-    if(context.objectMaskEnabled || !context.settings.objectMaskRequests.empty()) {
+    if(context.objectMaskEnabled || !context.settings.selection.objectMaskRequests.empty()) {
         result.globalReasons|=Bit(Reason::OBJECT_MASK);
     }
 }
@@ -574,7 +574,7 @@ bool NeedsCurrentOutput(const RenderViewInputs& context, GameObject& object,
     }
 
     // カリングできないビューと選択・マスクの描画では、保存済み境界だけで省略を決めない。
-    if (!FiniteCullingView(context) || context.selectionOutlineEnabled || !context.settings.objectMaskRequests.empty()) {
+    if (!FiniteCullingView(context) || context.selectionOutlineEnabled || !context.settings.selection.objectMaskRequests.empty()) {
         return true;
     }
     for (const auto& handle : skin.morphVertexBuffers) {

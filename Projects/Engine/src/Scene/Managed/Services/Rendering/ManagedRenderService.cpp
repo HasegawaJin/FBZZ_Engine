@@ -128,7 +128,7 @@ std::optional<ManagedBridgeStatus> AccessRenderQuality(const ManagedServiceCall&
         }
         uint32_t width = 0;
         uint32_t height = 0;
-        renderer::ResolveRenderResolution(runtime.viewportWidth, runtime.viewportHeight, settings.renderScale, width, height);
+        renderer::ResolveRenderResolution(runtime.viewportWidth, runtime.viewportHeight, settings.display.renderScale, width, height);
         output.integer = selector == RenderSelector::GET_RENDER_WIDTH ? width : height;
         return ManagedBridgeStatus::OK;
     }

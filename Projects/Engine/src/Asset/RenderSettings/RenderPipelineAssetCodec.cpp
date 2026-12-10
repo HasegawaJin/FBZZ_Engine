@@ -92,7 +92,7 @@ bool RenderPipelineAssetCodec::Load(const toml::table& table, RenderPipelineAsse
     }
     std::ostringstream preserved;
     preserved << table;
-    std::vector<size_t> preservedPassIndices(parsed.m_settings.passOverrides.size());
+    std::vector<size_t> preservedPassIndices(parsed.m_settings.graph.passOverrides.size());
     for (size_t i = 0; i < preservedPassIndices.size(); ++i) {
         preservedPassIndices[i] = i;
     }

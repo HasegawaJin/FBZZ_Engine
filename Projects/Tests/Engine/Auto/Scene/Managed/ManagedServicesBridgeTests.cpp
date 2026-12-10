@@ -985,7 +985,7 @@ TEST_F(ManagedServicesBridgeTest, RenderUsesOnlyTheRealPlayCopyAndGameViewportWi
     auto& app = core::Application::Get();
     auto* previous = app.GetActiveRenderSettings();
     renderer::RenderSettings edit;
-    edit.userBrightness = 0.8f;
+    edit.display.brightness = 0.8f;
     renderer::RenderSettings play = edit;
     struct Restore {
         core::Application& app;
@@ -1002,10 +1002,10 @@ TEST_F(ManagedServicesBridgeTest, RenderUsesOnlyTheRealPlayCopyAndGameViewportWi
     EXPECT_EQ(m_result.integer, 0);
     app.SetActiveRenderSettings(&play);
     ASSERT_EQ(Run(owner, scene::ManagedBridgeOp::SERVICE_RENDER, 2, false, 0, {10}), scene::ManagedBridgeStatus::OK);
-    EXPECT_FLOAT_EQ(play.userBrightness, 4);
-    EXPECT_FLOAT_EQ(edit.userBrightness, 0.8f);
+    EXPECT_FLOAT_EQ(play.display.brightness, 4);
+    EXPECT_FLOAT_EQ(edit.display.brightness, 0.8f);
     EXPECT_EQ(Run(owner, scene::ManagedBridgeOp::SERVICE_RENDER, 2, false, 0, {std::numeric_limits<float>::quiet_NaN()}), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
-    EXPECT_FLOAT_EQ(play.userBrightness, 4);
+    EXPECT_FLOAT_EQ(play.display.brightness, 4);
     ASSERT_EQ(Run(owner, scene::ManagedBridgeOp::SERVICE_RENDER, 6, false, 0, {0.5f}), scene::ManagedBridgeStatus::OK);
     ASSERT_EQ(Run(owner, scene::ManagedBridgeOp::SERVICE_RENDER, 7, true), scene::ManagedBridgeStatus::OK);
     EXPECT_EQ(m_result.integer, 640);

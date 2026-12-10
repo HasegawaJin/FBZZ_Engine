@@ -445,8 +445,8 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     camera.m_aspect = 1.0f;
     camera.m_far = 30.0f;
     r::RenderSettings settings;
-    settings.pipeline = r::RenderingPipeline::Deferred;
-    settings.geometryDrawMode = r::GeometryDrawMode::GPU_INDIRECT;
+    settings.plan.pipeline = r::RenderingPipeline::Deferred;
+    settings.geometry.drawMode = r::GeometryDrawMode::GPU_INDIRECT;
     r::OcclusionCuller culler;
     r::RenderViewInputs ctx{{}, {device, resources, camera, settings, m_target, UINT32_MAX, handles}};
     r::RenderPassOutputs ctxOutputs;

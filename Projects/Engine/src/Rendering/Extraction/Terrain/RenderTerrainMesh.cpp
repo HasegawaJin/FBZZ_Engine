@@ -304,7 +304,7 @@ void PrepareTerrainPatches(TerrainGpuState& gpu, const TerrainComponent& terrain
     const size_t lodCount = input.LODCount();
     const int chunkCountX = (terrain.columns - 1 + terrain.chunkSize - 1) / terrain.chunkSize;
     const int chunkCountZ = (terrain.rows - 1 + terrain.chunkSize - 1) / terrain.chunkSize;
-    const bool useRasterStrip = context.settings.rasterGeometryMode == renderer::RasterGeometryMode::TRIANGLE_STRIP;
+    const bool useRasterStrip = context.settings.geometry.rasterMode == renderer::RasterGeometryMode::TRIANGLE_STRIP;
     // チャンク追加で再ハッシュが起きても、キャッシュ要素への参照は有効。
     scratch.drawChunks.clear();
     for (int chunkZ = 0; chunkZ < chunkCountZ; ++chunkZ) {

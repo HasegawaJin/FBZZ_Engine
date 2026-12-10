@@ -86,10 +86,10 @@ std::array<uint32_t, 96> CaptureOcclusionView(const RenderViewInputs& ctx)
     result[offset++] = ctx.width;
     result[offset++] = ctx.height;
     result[offset++] = static_cast<uint32_t>(camera.m_projection);
-    result[offset++] = static_cast<uint32_t>(ctx.settings.pipeline);
-    result[offset++] = static_cast<uint32_t>(ctx.settings.geometryDrawMode);
-    result[offset++] = static_cast<uint32_t>(ctx.settings.rasterGeometryMode);
-    result[offset++] = static_cast<uint32_t>(ctx.settings.viewMode);
+    result[offset++] = static_cast<uint32_t>(ctx.settings.plan.pipeline);
+    result[offset++] = static_cast<uint32_t>(ctx.settings.geometry.drawMode);
+    result[offset++] = static_cast<uint32_t>(ctx.settings.geometry.rasterMode);
+    result[offset++] = static_cast<uint32_t>(ctx.settings.plan.viewMode);
     // 真偽値の設定は、1 ビットずつ 1 つの整数へ詰める (視錐台カリング・遮蔽カリング・Deferred かどうか等)。
     result[offset++] = static_cast<uint32_t>(ctx.frustumCullingEnabled)
         | (static_cast<uint32_t>(ctx.occlusionCullingEnabled) << 1)
@@ -134,7 +134,7 @@ bool UsesClusteredDepth(const RenderViewInputs& ctx, const RenderObject& object,
 {
     // このメッシュ項目が、クラスター LOD (メッシュを小さな塊 (クラスター) に分け、距離に応じて粗さを変える方式) の GBuffer 経路で描かれるかを返す。
     // この経路の深度は別の処理が作るので、ここでの深度の描画からは外す。
-    return ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER && ctx.frustumCullingEnabled
+    return ctx.settings.geometry.drawMode == GeometryDrawMode::MESH_SHADER && ctx.frustumCullingEnabled
         && ctx.isDeferred && ctx.info.SupportsMeshShaders()
         && ResolveGeometryRoute(item.material.capabilities, true) == GeometryRoute::GBuffer
         && CanUseGBufferClusterLod(object, item);
@@ -205,7 +205,7 @@ void RasterMeshOccluder(const RenderViewInputs& ctx, const RenderObject& object,
     // 十分に大きい物だけを対象にし、書いた深度は後続の可視判定 (TestAndRaster) で「隠れているか」の判定に使われる。
     // CPU 描画モードで遮蔽器があり、滝ではない物だけを対象にする。
     auto* const culler = ctx.occlusionCuller;
-    if (!culler || ctx.settings.geometryDrawMode != GeometryDrawMode::CPU || object.waterfallFarIndexStart != 0) {
+    if (!culler || ctx.settings.geometry.drawMode != GeometryDrawMode::CPU || object.waterfallFarIndexStart != 0) {
         return;
     }
     if (!std::isfinite(bounds.radius) || bounds.radius <= 0) {

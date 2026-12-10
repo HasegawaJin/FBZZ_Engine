@@ -252,11 +252,11 @@ protected:
         auto& rendering = m_resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
         auto& view = rendering.View(viewKey);
         renderer::RenderSettings settings;
-        settings.renderScale = 1;
+        settings.display.renderScale = 1;
         settings.modeRequest.mode = renderer::RenderMode::PATH_TRACING;
         settings.modeRequest.pathProfile = profile;
         if (disabledPass) {
-            settings.passOverrides.push_back({disabledPass, false});
+            settings.graph.passOverrides.push_back({disabledPass, false});
         }
         settings.ibl.enabled = false;
         settings.postProcess.fog.enabled = false;

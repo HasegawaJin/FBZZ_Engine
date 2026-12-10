@@ -78,12 +78,12 @@ TEST_F(RenderModeSettingsTest, EveryModeAndProfileRoundTripsDormantEffectRequest
         for (const auto profile : { renderer::PathTracingProfile::REFERENCE,
                                    renderer::PathTracingProfile::GAME }) {
             ProjectSettings source;
-            source.render.pipeline = renderer::RenderingPipeline::DeferredPlus;
+            source.render.plan.pipeline = renderer::RenderingPipeline::DeferredPlus;
             source.render.modeRequest = { mode, profile, true, false, true };
             ASSERT_TRUE(source.Save(File()));
             ProjectSettings restored;
             ASSERT_TRUE(restored.Load(File()));
-            EXPECT_EQ(restored.render.pipeline, source.render.pipeline);
+            EXPECT_EQ(restored.render.plan.pipeline, source.render.plan.pipeline);
             EXPECT_EQ(restored.render.modeRequest.mode, mode);
             EXPECT_EQ(restored.render.modeRequest.pathProfile, profile);
             EXPECT_TRUE(restored.render.modeRequest.rayShadow);
@@ -121,7 +121,7 @@ TEST_F(RenderModeSettingsTest, DeveloperGateKeepsEverySavedRayModeAndDormantEffe
         for (const auto profile : { renderer::PathTracingProfile::REFERENCE,
                                    renderer::PathTracingProfile::GAME }) {
             ProjectSettings source;
-            source.render.pipeline = renderer::RenderingPipeline::DeferredPlus;
+            source.render.plan.pipeline = renderer::RenderingPipeline::DeferredPlus;
             source.render.modeRequest = { mode, profile, true, false, true };
             renderer::RenderAvailability available;
             available.outputsReady = true;
@@ -148,7 +148,7 @@ TEST_F(RenderModeSettingsTest, DeveloperGateKeepsEverySavedRayModeAndDormantEffe
             ASSERT_TRUE(source.Save(File()));
             ProjectSettings restored;
             ASSERT_TRUE(restored.Load(File()));
-            EXPECT_EQ(restored.render.pipeline, source.render.pipeline);
+            EXPECT_EQ(restored.render.plan.pipeline, source.render.plan.pipeline);
             EXPECT_EQ(restored.render.modeRequest.mode, mode);
             EXPECT_EQ(restored.render.modeRequest.pathProfile, profile);
             EXPECT_TRUE(restored.render.modeRequest.rayShadow);

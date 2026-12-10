@@ -85,7 +85,7 @@ void PublishRenderDebugView(const RenderViewInputs& context, const RenderPassOut
     dbgSnap.renderStats.instancedDrawsSaved = out.statsInstancedDrawsSaved;
 
     // 完成したスナップショットを、デバッグ表示へ渡す。パスビューアが有効かどうかも伝える。
-    RenderDebugOverlay::UpdateSnapshot(dbgSnap, context.settings.passViewerEnabled);
+    RenderDebugOverlay::UpdateSnapshot(dbgSnap, context.settings.graph.passViewerEnabled);
 }
 
 } // namespace fbzz::renderer

@@ -59,7 +59,7 @@ LightKinds ResolveLightKinds(const RenderViewInputs& ctx)
 {
     const bool sharedPlanned = ctx.renderInputs && HasOpticalWaterMedium(*ctx.renderInputs);
     const bool submerged = UsesOpticalUnderwater(ctx.Environment().underwater);
-    const bool airLight = !submerged && ctx.settings.shadowEnabled && ctx.settings.IsPassEnabled("Shadow")
+    const bool airLight = !submerged && ctx.settings.shadow.enabled && ctx.settings.IsPassEnabled("Shadow")
         && ctx.Res().Target(resname::SHADOW_MAP).IsValid();
     const bool waterLight = IsWaterMediumActive(ctx) && IsWaterInterfaceActive(ctx)
         && (sharedPlanned ? HasOpticalWaterMedium(*ctx.renderInputs, true)

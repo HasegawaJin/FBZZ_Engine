@@ -409,7 +409,7 @@ void RenderPassViewerPanel::DrawToolbar(EditorContext& ctx)
                           "Capture overhead is excluded from the selected pass, but increases frame time.");
 
     const auto resolved = ViewerRenderSettings(ctx);
-    const auto& overrides = resolved.passOverrides;
+    const auto& overrides = resolved.graph.passOverrides;
     const std::string optionsLabel = overrides.empty()
         ? std::string("Options")
         : "Options (" + std::to_string(overrides.size()) + " overrides)";
@@ -450,7 +450,7 @@ void RenderPassViewerPanel::DrawOptionsPopup(EditorContext& ctx)
         ? "Runtime policy (read-only)" : "Render Pipeline Asset policy (read-only)");
     ImGui::BeginDisabled(readOnly);
     ImGui::SeparatorText("Scheduling");
-    auto& policy = render.schedulePolicy;
+    auto& policy = render.graph.schedulePolicy;
     int policyIndex = policy == renderer::RenderGraphSchedulePolicy::MinimizeLifetimes ? 1 : 0;
     ImGui::SetNextItemWidth(200.0f);
     if (ImGui::Combo("Order", &policyIndex, "Registration order\0Minimize lifetimes\0") && !readOnly)
@@ -463,7 +463,7 @@ void RenderPassViewerPanel::DrawOptionsPopup(EditorContext& ctx)
                           "so it doubles as a test that the declarations are complete.");
 
     ImGui::SeparatorText("Pass overrides");
-    auto& overrides = render.passOverrides;
+    auto& overrides = render.graph.passOverrides;
     if (overrides.empty()) {
         ImGui::TextDisabled("None. Right-click a pass to add one.");
     } else {
@@ -688,7 +688,7 @@ void RenderPassViewerPanel::DrawPassOverride(EditorContext& ctx, const std::stri
 {
     auto resolved = ViewerRenderSettings(ctx);
     const bool readOnly = ViewerPipelineControlsReadOnly(ctx);
-    auto& overrides = readOnly ? resolved.passOverrides : ctx.projectSettings.render.passOverrides;
+    auto& overrides = readOnly ? resolved.graph.passOverrides : ctx.projectSettings.render.graph.passOverrides;
     const auto found = std::find_if(overrides.begin(), overrides.end(),
         [&passName](const renderer::RenderPassOverride& entry) { return entry.MatchesPass(passName); });
 
@@ -867,7 +867,7 @@ void RenderPassViewerPanel::DrawPassList(EditorContext& ctx)
     ImGui::TableHeadersRow();
 
     const auto resolved = ViewerRenderSettings(ctx);
-    const auto& overrides = resolved.passOverrides;
+    const auto& overrides = resolved.graph.passOverrides;
     const ImVec4 disabledText = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
     const float lineHeight = ImGui::GetTextLineHeight();
 
@@ -1015,7 +1015,7 @@ void RenderPassViewerPanel::DrawSelection(EditorContext& ctx)
     }
 
     const auto resolved = ViewerRenderSettings(ctx);
-    const auto& overrides = resolved.passOverrides;
+    const auto& overrides = resolved.graph.passOverrides;
     const bool overridden = std::any_of(overrides.begin(), overrides.end(),
         [&request](const renderer::RenderPassOverride& entry) { return entry.MatchesPass(request.passName); });
     const char* overrideLabel = overridden ? "Overridden..." : "Override...";

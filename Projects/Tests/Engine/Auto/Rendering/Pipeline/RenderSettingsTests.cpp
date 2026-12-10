@@ -26,10 +26,10 @@ namespace {
 RenderSettings MakeEveryDiagnosticOn()
 {
     RenderSettings settings;
-    settings.viewMode                      = ViewMode::WireframeUnlit;
-    settings.passViewerEnabled             = true;
-    settings.particleOverdrawView          = true;
-    settings.particleOverdrawReadback      = true;
+    settings.plan.viewMode                      = ViewMode::WireframeUnlit;
+    settings.graph.passViewerEnabled             = true;
+    settings.particles.overdrawView          = true;
+    settings.particles.overdrawReadback      = true;
     settings.shadow.debugVisualizeCascades = true;
     settings.clustered.debugHeatmap        = true;
     return settings;
@@ -74,10 +74,10 @@ TEST_F(RenderSettingsTest, StripDebugVisualizationTurnsOffEveryDiagnosticView)
     RenderSettings settings = MakeEveryDiagnosticOn();
     settings.StripDebugVisualization();
 
-    EXPECT_TRUE(settings.viewMode == ViewMode::Lit);
-    EXPECT_FALSE(settings.passViewerEnabled);
-    EXPECT_FALSE(settings.particleOverdrawView);
-    EXPECT_FALSE(settings.particleOverdrawReadback);
+    EXPECT_TRUE(settings.plan.viewMode == ViewMode::Lit);
+    EXPECT_FALSE(settings.graph.passViewerEnabled);
+    EXPECT_FALSE(settings.particles.overdrawView);
+    EXPECT_FALSE(settings.particles.overdrawReadback);
     EXPECT_FALSE(settings.shadow.debugVisualizeCascades);
     EXPECT_FALSE(settings.clustered.debugHeatmap);
 }
@@ -220,7 +220,7 @@ TEST_F(RenderSettingsTest, DebugViewStripKeepsDrawModes)
 TEST_F(RenderSettingsTest, IsSelectedMatchesIndexAndGeneration)
 {
     RenderSettings settings;
-    settings.selectedObjects.push_back({ 7u, 3u });
+    settings.selection.selectedObjects.push_back({ 7u, 3u });
 
     EXPECT_TRUE(settings.IsSelected(7u, 3u));
     EXPECT_FALSE(settings.IsSelected(7u, 4u));
@@ -231,19 +231,19 @@ TEST_F(RenderSettingsTest, IsSelectedMatchesIndexAndGeneration)
 TEST_F(RenderSettingsTest, StripDebugVisualizationKeepsLookSettings)
 {
     RenderSettings settings;
-    settings.pipeline       = RenderingPipeline::DeferredPlus;
-    settings.shadowEnabled  = false;
-    settings.renderScale    = 0.7f;
-    settings.userBrightness = 1.5f;
-    settings.particleBudget = 1234;
+    settings.plan.pipeline       = RenderingPipeline::DeferredPlus;
+    settings.shadow.enabled  = false;
+    settings.display.renderScale    = 0.7f;
+    settings.display.brightness = 1.5f;
+    settings.particles.budget = 1234;
     settings.clustered.maxDistance = 90.0f;
     settings.StripDebugVisualization();
 
-    EXPECT_TRUE(settings.pipeline == RenderingPipeline::DeferredPlus);
-    EXPECT_FALSE(settings.shadowEnabled);
-    EXPECT_FLOAT_EQ(settings.renderScale, 0.7f);
-    EXPECT_FLOAT_EQ(settings.userBrightness, 1.5f);
-    EXPECT_EQ(settings.particleBudget, 1234);
+    EXPECT_TRUE(settings.plan.pipeline == RenderingPipeline::DeferredPlus);
+    EXPECT_FALSE(settings.shadow.enabled);
+    EXPECT_FLOAT_EQ(settings.display.renderScale, 0.7f);
+    EXPECT_FLOAT_EQ(settings.display.brightness, 1.5f);
+    EXPECT_EQ(settings.particles.budget, 1234);
     EXPECT_FLOAT_EQ(settings.clustered.maxDistance, 90.0f);
 }
 
@@ -252,7 +252,7 @@ TEST_F(RenderSettingsTest, HybridWorkloadPresetsAreValidAndLeaveOtherSettingsAlo
 {
     RenderSettings settings;
     settings.modeRequest.mode = renderer::RenderMode::RASTER;
-    settings.renderScale = 0.75f;
+    settings.display.renderScale = 0.75f;
     settings.ssr.enabled = false;
     for (auto preset : {renderer::HybridQualityPreset::LOW, renderer::HybridQualityPreset::BALANCED,
         renderer::HybridQualityPreset::HIGH, renderer::HybridQualityPreset::PERFORMANCE}) {
@@ -263,7 +263,7 @@ TEST_F(RenderSettingsTest, HybridWorkloadPresetsAreValidAndLeaveOtherSettingsAlo
         EXPECT_EQ(renderer::DetectHybridQualityPreset(settings.hybridQuality), preset);
         EXPECT_EQ(settings.modeRequest.mode, renderer::RenderMode::RASTER);
         EXPECT_FALSE(settings.ssr.enabled);
-        EXPECT_FLOAT_EQ(settings.renderScale, 0.75f);
+        EXPECT_FLOAT_EQ(settings.display.renderScale, 0.75f);
     }
     settings.hybridQuality.reflectionSamples = 3;
     EXPECT_EQ(renderer::DetectHybridQualityPreset(settings.hybridQuality), renderer::HybridQualityPreset::CUSTOM);

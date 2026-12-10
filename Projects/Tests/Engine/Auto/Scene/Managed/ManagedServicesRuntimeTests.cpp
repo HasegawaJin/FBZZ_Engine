@@ -406,7 +406,7 @@ TEST_F(ManagedServicesRuntimeTest, RenderDisplayAndJointServicesReachTheirLiveNa
     auto& app = core::Application::Get();
     renderer::RenderSettings* previousSettings = app.GetActiveRenderSettings();
     renderer::RenderSettings playSettings;
-    playSettings.userBrightness = 0.75f;
+    playSettings.display.brightness = 0.75f;
     app.SetActiveRenderSettings(&playSettings);
     struct RestoreRender {
         core::Application& app;
@@ -416,7 +416,7 @@ TEST_F(ManagedServicesRuntimeTest, RenderDisplayAndJointServicesReachTheirLiveNa
     ASSERT_TRUE(Configure(R"({"operation":29,"scalar":10,"mask":2147483647})"));
     ASSERT_TRUE(Call());
     EXPECT_TRUE(m_adapter->IsRuntimeFaulted() == false);
-    EXPECT_FLOAT_EQ(playSettings.userBrightness, 4.0f);
+    EXPECT_FLOAT_EQ(playSettings.display.brightness, 4.0f);
     EXPECT_EQ(playSettings.shadow.cascadeCount, 4);
     EXPECT_FLOAT_EQ(Field("observed").x, 4.0f);
     ASSERT_TRUE(Configure(R"({"operation":29,"scalar":0.5,"mask":-2147483648})"));

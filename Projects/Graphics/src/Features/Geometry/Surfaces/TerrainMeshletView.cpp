@@ -74,7 +74,7 @@ bool TerrainMeshletView::IsSupported(const RenderViewInputs& ctx)
 {
     // 地形をメッシュシェーダー (メッシュレット単位の描画) で描ける状況かを返す。GPU 遮蔽を使わず、視錐台カリングが有効で、ワイヤーフレームではなく、描画モードがメッシュシェーダーで、GPU が対応しているときに真。
     return !ctx.gpuOcclusionTerrain && ctx.frustumCullingEnabled && !ctx.settings.IsWireframe()
-        && ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER && ctx.info.SupportsMeshShaders();
+        && ctx.settings.geometry.drawMode == GeometryDrawMode::MESH_SHADER && ctx.info.SupportsMeshShaders();
 }
 
 TerrainMeshletView TerrainMeshletView::Make(ResourceHandle<ShaderTag> shader, const math::Frustum& frustum,

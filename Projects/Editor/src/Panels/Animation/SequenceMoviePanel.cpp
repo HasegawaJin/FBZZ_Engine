@@ -40,7 +40,7 @@ namespace {
 namespace dir_util = util::dir_util;
 namespace file_io = util::file_io;
 namespace path_util = util::path_util;
-constexpr uint32_t MOVIE_VIEW = renderer::RenderSettings::SEQUENCE_MOVIE_VIEW;
+constexpr uint32_t MOVIE_VIEW = renderer::RenderPlanSettings::SEQUENCE_MOVIE_VIEW;
 constexpr uint32_t SAMPLE_BATCH = 4;
 constexpr uint32_t MAX_STALLED_ATTEMPTS = 90;
 constexpr int PREVIEW_SECONDS = 2;
@@ -248,11 +248,11 @@ bool SequenceMoviePanel::Start(EditorContext& ctx, bool preview)
     job->render = ctx.projectSettings.render;
     job->render.StripDebugVisualization();
     job->debugView = ctx.projectSettings.debugView.ForGameView();
-    job->render.viewMode = renderer::ViewMode::Lit;
-    job->render.renderScale = 1.0f;
+    job->render.plan.viewMode = renderer::ViewMode::Lit;
+    job->render.display.renderScale = 1.0f;
     job->render.modeRequest.mode = renderer::RenderMode::PATH_TRACING;
     job->render.modeRequest.pathProfile = renderer::PathTracingProfile::REFERENCE;
-    job->render.passOverrides.clear();
+    job->render.graph.passOverrides.clear();
 
     // ジョブ別の保存先を作る。途中までの画像は確認でき、MP4 は完了後に公開する。
     const auto parent = path_util::FromUtf8(job->project) / "Library/Movies";
@@ -328,7 +328,7 @@ void SequenceMoviePanel::RecordFrame(EditorContext& ctx)
     }
 
     const uint32_t previous = rayView.path.history.GetSampleCount();
-    job.render.sequenceMovieSamplesPerDispatch = (std::min)(SAMPLE_BATCH, job.clock.samples - previous);
+    job.render.plan.sequenceMovieSamplesPerDispatch = (std::min)(SAMPLE_BATCH, job.clock.samples - previous);
     rayView.path.dispatchSucceeded = false;
     // 合成先を透明に戻し、前のバッチの出力や失敗した合成を保存時に判別できるようにする。
     ctx.renderer->SetRenderTarget(job.target, *job.resources);

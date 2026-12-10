@@ -27,23 +27,23 @@ ProjectSettings MakeDistinctSettings()
     settings.physics.gravity = { 1.0f, -3.5f, 0.25f };
     settings.physics.collisionMatrix.Set(3, 5, false);
     settings.physics.collisionMatrix.Set(9, 9, false);
-    settings.render.pipeline = renderer::RenderingPipeline::DeferredPlus;
+    settings.render.plan.pipeline = renderer::RenderingPipeline::DeferredPlus;
     settings.render.modeRequest = { renderer::RenderMode::PATH_TRACING, renderer::PathTracingProfile::GAME, true, false, true };
-    settings.render.viewMode = renderer::ViewMode::Unlit;
-    settings.render.shadowEnabled = false;
+    settings.render.plan.viewMode = renderer::ViewMode::Unlit;
+    settings.render.shadow.enabled = false;
     settings.render.shadow.mapResolution = 4096;
     settings.render.shadow.pcfRadius = 3;
     settings.render.shadow.cascadeCount = 3;
     settings.render.shadow.autoFitDistance = 77.5f;
     settings.render.shadow.pcssEnabled = true;
-    settings.render.geometryDrawMode = renderer::GeometryDrawMode::MESH_SHADER;
+    settings.render.geometry.drawMode = renderer::GeometryDrawMode::MESH_SHADER;
     settings.render.clustered.manyLightSamples = 16;
-    settings.render.schedulePolicy = renderer::RenderGraphSchedulePolicy::MinimizeLifetimes;
-    settings.render.passOverrides = { { "DeferredLighting", false, true, { "SceneDepth" } },
+    settings.render.graph.schedulePolicy = renderer::RenderGraphSchedulePolicy::MinimizeLifetimes;
+    settings.render.graph.passOverrides = { { "DeferredLighting", false, true, { "SceneDepth" } },
                                       { "Bloom", true, false, {} } };
-    settings.render.particleBudget = 1234;
-    settings.render.outlineWidth = 3.5f;
-    settings.render.outlineColor[1] = 0.5f;
+    settings.render.particles.budget = 1234;
+    settings.render.selection.outlineWidth = 3.5f;
+    settings.render.selection.outlineColor[1] = 0.5f;
     settings.debugView.showColliders = true;
     settings.audio.masterVolume = 0.75f;
     settings.audio.voiceLimit = 32;
@@ -81,23 +81,23 @@ TEST_F(ProjectSettingsRoundTripTest, WriteReadWriteKeepsEveryValue)
     EXPECT_FALSE(restored.physics.collisionMatrix.CanCollide(5, 3));
     EXPECT_FALSE(restored.physics.collisionMatrix.CanCollide(9, 9));
     EXPECT_TRUE(restored.physics.collisionMatrix.CanCollide(1, 2));
-    EXPECT_EQ(restored.render.pipeline, renderer::RenderingPipeline::DeferredPlus);
+    EXPECT_EQ(restored.render.plan.pipeline, renderer::RenderingPipeline::DeferredPlus);
     EXPECT_EQ(restored.render.modeRequest.mode, renderer::RenderMode::PATH_TRACING);
     EXPECT_EQ(restored.render.modeRequest.pathProfile, renderer::PathTracingProfile::GAME);
     EXPECT_TRUE(restored.render.modeRequest.rayShadow);
     EXPECT_FALSE(restored.render.modeRequest.rayReflection);
     EXPECT_TRUE(restored.render.modeRequest.rayDiffuseGi);
-    EXPECT_EQ(restored.render.viewMode, renderer::ViewMode::Unlit);
+    EXPECT_EQ(restored.render.plan.viewMode, renderer::ViewMode::Unlit);
     EXPECT_EQ(restored.render.shadow.mapResolution, 4096u);
-    EXPECT_EQ(restored.render.geometryDrawMode, renderer::GeometryDrawMode::MESH_SHADER);
-    EXPECT_EQ(restored.render.schedulePolicy, renderer::RenderGraphSchedulePolicy::MinimizeLifetimes);
-    ASSERT_EQ(restored.render.passOverrides.size(), 2u);
-    EXPECT_EQ(restored.render.passOverrides[0].name, "DeferredLighting");
-    EXPECT_FALSE(restored.render.passOverrides[0].enabled);
-    EXPECT_EQ(restored.render.passOverrides[0].extraReads, std::vector<std::string>{ "SceneDepth" });
-    EXPECT_FALSE(restored.render.passOverrides[1].allowCulling);
+    EXPECT_EQ(restored.render.geometry.drawMode, renderer::GeometryDrawMode::MESH_SHADER);
+    EXPECT_EQ(restored.render.graph.schedulePolicy, renderer::RenderGraphSchedulePolicy::MinimizeLifetimes);
+    ASSERT_EQ(restored.render.graph.passOverrides.size(), 2u);
+    EXPECT_EQ(restored.render.graph.passOverrides[0].name, "DeferredLighting");
+    EXPECT_FALSE(restored.render.graph.passOverrides[0].enabled);
+    EXPECT_EQ(restored.render.graph.passOverrides[0].extraReads, std::vector<std::string>{ "SceneDepth" });
+    EXPECT_FALSE(restored.render.graph.passOverrides[1].allowCulling);
     EXPECT_TRUE(restored.debugView.showColliders);
-    EXPECT_FLOAT_EQ(restored.render.outlineColor[1], 0.5f);
+    EXPECT_FLOAT_EQ(restored.render.selection.outlineColor[1], 0.5f);
     ASSERT_EQ(restored.audio.buses.size(), 2u);
     EXPECT_EQ(restored.audio.buses[1].name, "Music");
     EXPECT_EQ(restored.audio.buses[1].parent, "Master");
@@ -244,6 +244,26 @@ TEST_F(ProjectSettingsRoundTripTest, LegacyKeysAreNoLongerRead)
     const std::string text = settings.ToToml();
     EXPECT_EQ(text.find("bgmVolume"), std::string::npos);
     EXPECT_EQ(text.find("lock_mode"), std::string::npos);
+}
+
+/// @brief [render] の pipeline は旧来の綴り (小文字・記号) も読み込める。未知の名前は読み込み前の Forward のまま残る。
+TEST_F(ProjectSettingsRoundTripTest, PipelineAcceptsLegacySpellings)
+{
+    struct Case {
+        const char* text;
+        renderer::RenderingPipeline expected;
+    };
+    const Case cases[] = {
+        {"forward_plus", renderer::RenderingPipeline::ForwardPlus},
+        {"deferred+", renderer::RenderingPipeline::DeferredPlus},
+        {"Deferred", renderer::RenderingPipeline::Deferred},
+        {"unknown", renderer::RenderingPipeline::Forward},
+    };
+    for (const Case& entry : cases) {
+        ProjectSettings loaded;
+        ASSERT_TRUE(loaded.LoadFromToml(std::string("[render]\npipeline = \"") + entry.text + "\"\n")) << entry.text;
+        EXPECT_EQ(loaded.render.plan.pipeline, entry.expected) << entry.text;
+    }
 }
 
 } // namespace fbzz::tests

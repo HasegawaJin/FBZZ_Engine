@@ -238,7 +238,7 @@ protected:
         };
         r::Camera camera;
         r::RenderSettings settings;
-        settings.gpuInstancing = false;
+        settings.geometry.gpuInstancing = false;
         const auto draw = [&](r::RenderPassHandles& view, std::shared_ptr<const r::RenderInputs> scene) {
             r::RenderViewInputs context{{}, {renderer, resources, camera, settings, {}, ~0u, view}};
             r::RenderPassOutputs outputs;
@@ -483,7 +483,7 @@ TEST_F(GraphicsQualityShaderTest, GBufferGroupsEqualValuesWithoutMutatingInstanc
     handles.gbufferInstancedShader = m_resources->Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBufferInstanced.hlsl");
     ASSERT_TRUE(output && handles.gbufferShader && handles.gbufferInstancedShader);
     r::RenderSettings settings;
-    settings.gpuInstancing = true;
+    settings.geometry.gpuInstancing = true;
     for (uint32_t frame = 0; frame < 6; ++frame) {
         SCOPED_TRACE(frame);
         if (frame == 1) {
@@ -606,13 +606,13 @@ TEST_F(GraphicsQualityShaderTest, TaaResourcesAreLazyRetiredAndRecreatedWithoutO
     ASSERT_TRUE(m_resources->Get(oldA));
     ASSERT_TRUE(m_resources->Get(oldB));
     EXPECT_EQ(m_resources->Get(oldA)->GetColorCount(), 2u);
-    settings.passOverrides.push_back({"TAA", false});
+    settings.graph.passOverrides.push_back({"TAA", false});
     EXPECT_FALSE(settings.IsTaaActive());
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
     EXPECT_EQ(m_resources->Get(oldA), nullptr);
     EXPECT_EQ(m_resources->Get(oldB), nullptr);
     EXPECT_FALSE(view.taa.valid);
-    settings.passOverrides.clear();
+    settings.graph.passOverrides.clear();
     EXPECT_TRUE(settings.IsTaaActive());
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
     EXPECT_NE(view.taa.ColorA(), oldA);
@@ -630,7 +630,7 @@ TEST_F(GraphicsQualityShaderTest, SampledHdrCompositeIsLazyAndSwitchingModesReje
     auto& rendering = m_resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
     auto& view = rendering.View(93);
     r::RenderSettings settings;
-    settings.pipeline = r::RenderingPipeline::DeferredPlus;
+    settings.plan.pipeline = r::RenderingPipeline::DeferredPlus;
     settings.clustered.enabled = settings.clustered.manyLights = true;
     settings.taa.enabled = true;
     settings.postProcess.fxaaEnabled = false;
@@ -784,7 +784,7 @@ TEST_F(GraphicsQualityShaderTest, ForwardSkinnedSurfaceReceivesEnvironmentSpecul
     handles.iblIrradiance = handles.iblPrefilter = m_resources->RenderTargets().GetCubemapTexture(m_cube);
     handles.iblBrdfLut = m_white;
     r::RenderSettings settings;
-    settings.shadowEnabled = false;
+    settings.shadow.enabled = false;
     r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, hdr, ~0u, handles}};
     r::RenderPassOutputs outputs;
     context.renderInputs = scene;
@@ -908,7 +908,7 @@ TEST_F(GraphicsQualityShaderTest, MovingCutoutVelocityPreservesTextureAndMateria
 
     for (bool instancing : {false, true}) for (uint32_t mode = 0; mode < 4; ++mode) {
         SCOPED_TRACE(::testing::Message() << "instancing=" << instancing << ", mode=" << mode);
-        settings.gpuInstancing = instancing;
+        settings.geometry.gpuInstancing = instancing;
         auto& material = scene->items[0].material;
         std::array<float, 24> parameters{};
         parameters[3] = mode == 2 ? 0.0f : 1.0f;
@@ -1071,12 +1071,12 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphKeepsTaaAndMotionBlurWorkingWhenVeloc
     auto& shadowRes = fbzz::renderer_test::AcquireEmptyOwner<r::ShadowResources>(*m_resources);
     auto& velocityRes = fbzz::renderer_test::AcquireEmptyOwner<r::VelocityResources>(*m_resources);
     r::RenderSettings settings;
-    settings.pipeline = r::RenderingPipeline::Forward;
+    settings.plan.pipeline = r::RenderingPipeline::Forward;
     settings.postProcess.fxaaEnabled = false;
     settings.taa.enabled = true;
     settings.motionBlur.enabled = true;
     settings.postProcess.bloom.enabled = false;
-    settings.passOverrides.push_back({"Velocity", false});
+    settings.graph.passOverrides.push_back({"Velocity", false});
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
     shared.frameCB = m_frame;
     postProcessRes.postprocCB = m_post;
@@ -1121,12 +1121,12 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDescribesAllocatedTargetsForSampledLi
     auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
     auto& shadowRes = fbzz::renderer_test::AcquireEmptyOwner<r::ShadowResources>(*m_resources);
     r::RenderSettings settings;
-    settings.pipeline = r::RenderingPipeline::ForwardPlus;
+    settings.plan.pipeline = r::RenderingPipeline::ForwardPlus;
     settings.clustered.enabled = true;
     settings.clustered.forceAllLights = false;
     settings.taa.enabled = true;
     settings.volumetricLight.enabled = true;
-    settings.shadowEnabled = settings.ibl.enabled = settings.autoExposure.enabled = false;
+    settings.shadow.enabled = settings.ibl.enabled = settings.autoExposure.enabled = false;
     settings.postProcess.fxaaEnabled = settings.postProcess.bloom.enabled = false;
 
     shared.frameCB = m_frame;
@@ -1217,11 +1217,11 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphWritesOutputWhenTheFinalEffectIsOverr
 
     const auto writesOutput = [&](std::string_view disabledPass) {
         r::RenderSettings settings;
-        settings.pipeline = r::RenderingPipeline::Forward;
+        settings.plan.pipeline = r::RenderingPipeline::Forward;
         settings.taa.enabled = settings.postProcess.bloom.enabled = false;
-        settings.shadowEnabled = settings.autoExposure.enabled = false;
+        settings.shadow.enabled = settings.autoExposure.enabled = false;
         settings.postProcess.fxaaEnabled = disabledPass == "FXAA";
-        settings.passOverrides.push_back({std::string(disabledPass), false});
+        settings.graph.passOverrides.push_back({std::string(disabledPass), false});
         if (!rendering.PrepareView(view, *m_bundle.renderer, m_output, settings)) {
             return false;
         }
@@ -1266,8 +1266,8 @@ TEST_F(GraphicsQualityShaderTest, RasterSsrHistoryFollowsCurrentViewComposition)
     auto& shadowRes = fbzz::renderer_test::AcquireEmptyOwner<r::ShadowResources>(*m_resources);
     auto& deferredRes = fbzz::renderer_test::AcquireEmptyOwner<r::DeferredResources>(*m_resources);
     r::RenderSettings settings;
-    settings.pipeline = r::RenderingPipeline::Forward;
-    settings.shadowEnabled = settings.ibl.enabled = settings.autoExposure.enabled = false;
+    settings.plan.pipeline = r::RenderingPipeline::Forward;
+    settings.shadow.enabled = settings.ibl.enabled = settings.autoExposure.enabled = false;
     settings.postProcess.fxaaEnabled = settings.postProcess.bloom.enabled = false;
     settings.taa.enabled = settings.ssr.enabled = true;
 
@@ -1291,9 +1291,9 @@ TEST_F(GraphicsQualityShaderTest, RasterSsrHistoryFollowsCurrentViewComposition)
     uint64_t previousEpoch = 0;
     for (const char* disabledPass : {"", "SSRResolve", "DepthNormalPrepass", ""}) {
         SCOPED_TRACE(disabledPass);
-        settings.passOverrides.clear();
+        settings.graph.passOverrides.clear();
         if (*disabledPass) {
-            settings.passOverrides.push_back({disabledPass, false});
+            settings.graph.passOverrides.push_back({disabledPass, false});
         }
         ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
         r::RenderPassHandles handles;
@@ -1334,7 +1334,7 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDeclaresWaterResourcesForTheFirstWate
     auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
     auto& shadowRes = fbzz::renderer_test::AcquireEmptyOwner<r::ShadowResources>(*m_resources);
     r::RenderSettings settings;
-    settings.pipeline = r::RenderingPipeline::Forward;
+    settings.plan.pipeline = r::RenderingPipeline::Forward;
     settings.postProcess.fxaaEnabled = false;
     settings.postProcess.bloom.enabled = false;
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
@@ -1426,9 +1426,9 @@ TEST_F(GraphicsQualityShaderTest, AutoExposureResumesAtCurrentBrightnessAfterSet
         auto& view = rendering.View(overrideDisable ? 93 : 92);
         for (uint32_t step = 0; step < 3; ++step) {
             settings.autoExposure.enabled = overrideDisable || step != 1;
-            settings.passOverrides.clear();
+            settings.graph.passOverrides.clear();
             if (overrideDisable && step == 1) {
-                settings.passOverrides.push_back({"AutoExposure", false});
+                settings.graph.passOverrides.push_back({"AutoExposure", false});
             }
             ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
             handles.exposureHistogram = view.exposureHistogram;
@@ -1613,9 +1613,9 @@ TEST_F(GraphicsQualityShaderTest, ViewBuildCallsRegisteredRenderExtensionsInOrde
     postProcessRes.compositeShader = shared.copyColorShader;
 
     r::RenderSettings settings;
-    settings.pipeline = r::RenderingPipeline::Forward;
+    settings.plan.pipeline = r::RenderingPipeline::Forward;
     settings.taa.enabled = settings.postProcess.bloom.enabled = false;
-    settings.shadowEnabled = settings.autoExposure.enabled = false;
+    settings.shadow.enabled = settings.autoExposure.enabled = false;
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
     r::RenderPassHandles handles{};
     rendering.BindPassHandles(view, handles);

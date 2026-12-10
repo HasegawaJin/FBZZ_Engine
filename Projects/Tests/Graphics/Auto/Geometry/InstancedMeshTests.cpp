@@ -219,9 +219,9 @@ protected:
     }
     void Draw(const std::shared_ptr<r::RenderInputs>& scene,int mode,bool shadow=false,bool forward=false,const r::GpuHiZ* hierarchy=nullptr)
     {
-        m_settings.gpuInstancing = mode != 0;
-        m_settings.bulkInstanceGpuCulling = mode == 2 || mode == 3 || mode == 5;
-        m_settings.geometryDrawMode=mode>=4 ? r::GeometryDrawMode::MESH_SHADER
+        m_settings.geometry.gpuInstancing = mode != 0;
+        m_settings.geometry.bulkInstanceGpuCulling = mode == 2 || mode == 3 || mode == 5;
+        m_settings.geometry.drawMode=mode>=4 ? r::GeometryDrawMode::MESH_SHADER
             : mode==3 ? r::GeometryDrawMode::GPU_INSTANCE_INDIRECT : mode==2 ? r::GeometryDrawMode::GPU_INDIRECT : r::GeometryDrawMode::CPU;
         r::RenderViewInputs ctx{{},{*m_bundle.renderer,*m_resources,m_camera,m_settings,m_target,UINT32_MAX,m_handles}};
         r::RenderPassOutputs ctxOutputs;
@@ -677,11 +677,11 @@ TEST_F(InstancedMeshTest, DirectionalCascadeBatchMatchesFourIndependentMaskedWin
 
     const auto renderAtlas = [&](bool gpu, float time = 1.7f, bool autoBake = false, bool occlusion = false,
                                  bool useWorldTexels = false) {
-        m_settings.shadowEnabled = true;
+        m_settings.shadow.enabled = true;
         m_settings.shadow.mapResolution = m_width;
-        m_settings.gpuInstancing = gpu;
-        m_settings.bulkInstanceGpuCulling = gpu;
-        m_settings.geometryDrawMode = gpu ? r::GeometryDrawMode::GPU_INDIRECT : r::GeometryDrawMode::CPU;
+        m_settings.geometry.gpuInstancing = gpu;
+        m_settings.geometry.bulkInstanceGpuCulling = gpu;
+        m_settings.geometry.drawMode = gpu ? r::GeometryDrawMode::GPU_INDIRECT : r::GeometryDrawMode::CPU;
         r::RenderViewInputs ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
             m_target, UINT32_MAX, m_handles}};
         r::RenderPassOutputs ctxOutputs;
@@ -839,8 +839,8 @@ TEST_F(InstancedMeshTest, ConflictingInstanceIdentityKeepsBothShapesInOneShadowB
     first.world.m[0][3] = -2.0f;
     second.world.m[0][3] = 2.0f;
     scene->EditView().instances.push_back(second);
-    m_settings.shadowEnabled = true;
-    m_settings.gpuInstancing = false;
+    m_settings.shadow.enabled = true;
+    m_settings.geometry.gpuInstancing = false;
     const auto render = [&] {
         r::RenderViewInputs ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
             m_target, UINT32_MAX, m_handles}};

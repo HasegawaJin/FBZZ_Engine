@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -39,6 +40,9 @@ struct SettingBounds {
 struct SettingLabels {
     const char* const* names = nullptr; ///< 保存名の配列。ファイルの綴りと同じ。
     std::size_t count = 0;              ///< names の要素数。
+    /// @brief 保存名から列挙値の添字を引く関数。nullptr なら names との完全一致だけで引く。
+    /// @note 旧来の綴り (別名) も受け付けたい列挙型のための任意の規則。第 2 引数は未知の名前のときに返す添字 (現在の値)。
+    std::size_t (*parse)(std::string_view text, std::size_t fallback) = nullptr;
 };
 
 /// @brief 設定構造体 Owner のメンバー 1 つの情報。
@@ -82,7 +86,17 @@ struct SettingField {
     [[nodiscard]] constexpr SettingField Named(const char* const* names, std::size_t count) const
     {
         SettingField copy = *this;
-        copy.labels = SettingLabels{names, count};
+        copy.labels = SettingLabels{names, count, copy.labels.parse};
+        return copy;
+    }
+
+    /// @brief 読み込み時の保存名の解釈 (別名の受け付けなど) を差し替えた複製を返す。
+    /// @param[in] parse 保存名から列挙値の添字を返す関数。未知の名前は fallback をそのまま返す。
+    /// @note 保存名の並び (Named) と合わせて使う。書き出しは Named の並びだけで決まる。
+    [[nodiscard]] constexpr SettingField Parsed(std::size_t (*parse)(std::string_view, std::size_t)) const
+    {
+        SettingField copy = *this;
+        copy.labels.parse = parse;
         return copy;
     }
 };
@@ -113,6 +127,16 @@ template<typename Owner, typename Value>
 {
     return SettingField<Owner, Value>{key, member, SettingOwner::Volume, {}, nullptr, {}};
 }
+
+/// @brief 設定構造体 Settings の項目一覧。項目一覧を持つ構造体が、一覧の定義の直下で特殊化する。
+/// @note 特殊化しない構造体は空の一覧 (保存する項目なし) になる。RenderSettings の節ごとに一覧を回す処理 (コピー・Reflect) が、この表から節の型で一覧を引く。
+/// @warning 特殊化は、その構造体を引数にした SETTING_FIELDS_OF / HAS_SETTING_FIELDS を最初に使うより前に書くこと。
+template<typename Settings>
+inline constexpr auto SETTING_FIELDS_OF = std::tuple<>{};
+
+/// @brief Settings が項目一覧を持つか。
+template<typename Settings>
+inline constexpr bool HAS_SETTING_FIELDS = std::tuple_size_v<std::remove_cvref_t<decltype(SETTING_FIELDS_OF<Settings>)>> != 0;
 
 /// @brief 一覧の全項目を順に訪問する。
 /// @param[in] fields SettingField を並べた std::tuple。一覧の並びがそのまま呼び出し順になる。
@@ -156,6 +180,28 @@ void CopySettingFields(const Owner& source, Owner& target, const Fields& fields,
         }
         detail::CopyMember(source.*(field.member), target.*(field.member));
     });
+}
+
+/// @brief owner が一致する列挙型の項目が、すべて保存名の数の範囲内か調べる。
+/// @param[in] object 項目を持つ設定構造体。
+/// @param[in] fields object の型の項目一覧。
+/// @param[in] owner 調べる項目の持ち主。
+/// @return 保存名 (labels) を持つ列挙型の項目の値がすべて labels.count 未満なら true。
+/// @note 列挙値の範囲検査を一覧の保存名から導くための関数。列挙子を足したときは保存名を足せば範囲が広がり、検査の書き換えは要らない。
+template<typename Owner, typename Fields>
+[[nodiscard]] bool AreEnumFieldsInRange(const Owner& object, const Fields& fields, SettingOwner owner)
+{
+    bool inRange = true;
+    ForEachSettingField(fields, [&](const auto& field) {
+        using Value = typename std::remove_cvref_t<decltype(field)>::ValueType;
+        if constexpr (std::is_enum_v<Value>) {
+            const bool outOfRange = static_cast<std::size_t>(object.*(field.member)) >= field.labels.count;
+            if (field.owner == owner && field.labels.names != nullptr && outOfRange) {
+                inRange = false;
+            }
+        }
+    });
+    return inRange;
 }
 
 namespace detail {
