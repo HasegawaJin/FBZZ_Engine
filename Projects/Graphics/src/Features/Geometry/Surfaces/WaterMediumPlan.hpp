@@ -5,6 +5,7 @@
 #pragma once
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Frame/Resources/WaterMediumViewData.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderWaterInput.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
 #include <Math/Geometry/Frustum.hpp>
@@ -147,7 +148,7 @@ public:
     /// @param[out] outViewBodies 水域ごとのアトラスタイルの位置。
     /// @return 行数が上限内で、書いた行数が Measure の値と一致すれば true。
     [[nodiscard]] bool Pack(const std::vector<BodyCandidate>& bodies, uint32_t tileResolution,
-        std::vector<math::Vector4>& outRows, std::vector<RenderPassHandles::WaterMediumViewBody>& outViewBodies) const;
+        std::vector<math::Vector4>& outRows, std::vector<WaterMediumViewBody>& outViewBodies) const;
 
 private:
     math::Vector4 m_globalBounds{}; ///< 全水域の XZ 境界の和。最小 X/Z、最大 X/Z の順。

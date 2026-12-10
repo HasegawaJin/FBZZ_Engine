@@ -9,6 +9,7 @@
 #include <Graphics/Frame/Passes/Blackboard/WaterBlackboardKeys.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
@@ -29,9 +30,10 @@ void WaterInterfacePass::Execute(PassResources&, const RenderViewInputs& ctx, Re
     // 入れ子で描画データが差し替えられても、このパスが使っている入力が無効にならないよう、持ち主を手元で握っておく。
     // A nested publication must not retire inputs still consumed by this invocation.
     const auto sceneOwner = ctx.renderInputs;
+    const auto& view = ReadPart<RenderViewResources>(ctx);
+    const auto& medium = view.waterMedium;
     if (!IsWaterMediumActive(ctx) || !IsWaterInterfaceActive(ctx) || !sceneOwner
-        || ctx.handles.waterMediumBodies.empty() || !ctx.handles.waterInterfaceRT
-        || !ctx.handles.waterInterfaceRT->IsValid()) {
+        || medium.bodies.empty() || !view.waterInterfaceRT.IsValid()) {
         return;
     }
 
@@ -44,20 +46,20 @@ void WaterInterfacePass::Execute(PassResources&, const RenderViewInputs& ctx, Re
     const auto& atlasTarget = ctx.Res().Target(resname::WATER_MEDIUM_ATLAS);
     const auto atlasTexture = ctx.resources.RenderTargets().GetColorTexture(atlasTarget, 0);
     const auto sceneDepth = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
-    if (!ctx.handles.waterMediumTable.IsValid() || !atlasTexture.IsValid() || !sceneDepth.IsValid()) {
+    if (!medium.table.IsValid() || !atlasTexture.IsValid() || !sceneDepth.IsValid()) {
         ctx.Res().Blackboard(bbkey::WATER_INTERFACE_INVALIDATED) = true;
         return;
     }
 
     // 描き込み先を境界のテクスチャにして、色と深度を消去する。続いて、水面用のカメラ定数を書く。
-    ctx.commands.SetRenderTarget(*ctx.handles.waterInterfaceRT, ctx.resources);
+    ctx.commands.SetRenderTarget(view.waterInterfaceRT, ctx.resources);
     ctx.commands.SetViewport(0, 0, ctx.width, ctx.height);
     ctx.commands.Clear({0.0f, 0.0f, 0.0f, 0.0f});
     ctx.commands.ClearDepth();
     handles.UpdateCamera(ctx);
     // 水の領域 (body) ごとに描く。現在のビューのレイヤーに入っていない水は飛ばす。
-    for (uint32_t bodyIndex = 0; bodyIndex < ctx.handles.waterMediumBodies.size(); ++bodyIndex) {
-        const auto& body = ctx.handles.waterMediumBodies[bodyIndex];
+    for (uint32_t bodyIndex = 0; bodyIndex < medium.bodies.size(); ++bodyIndex) {
+        const auto& body = medium.bodies[bodyIndex];
         if (body.waterInputIndex >= sceneOwner->View().water.size()) {
             continue;
         }
@@ -85,7 +87,7 @@ void WaterInterfacePass::Execute(PassResources&, const RenderViewInputs& ctx, Re
                 call.pipelineState = handles.interfacePSO;
                 call.constantBuffers[cb::CAMERA] = handles.cameraCB;
                 call.constantBuffers[cb::WATER] = handles.waterCB;
-                call.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ctx.handles.waterMediumTable;
+                call.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = medium.table;
                 call.textures[srv::WATER_FOAM] = input.foam;
                 call.textures[srv::WATER_DETAIL_NOISE] = input.detailNoise;
                 call.textures[srv::WATER_SCENE_DEPTH] = sceneDepth;

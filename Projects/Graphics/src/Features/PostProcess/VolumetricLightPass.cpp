@@ -7,6 +7,8 @@
 /// @note HDR バッファへ加算合成する。
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
@@ -88,7 +90,7 @@ void BindVolumetricInputs(const RenderViewInputs& ctx, renderer::ComputeCall& vo
     }
     // 水域の媒質 (水の濃さなどの表) と、水面の情報があれば結び付ける。水中の光の計算に使う。
     if (IsWaterMediumActive(ctx) && IsWaterInterfaceActive(ctx)) {
-        volDC.srvBuffers[srv::WATER_MEDIUM_TABLE] = h.waterMediumTable;
+        volDC.srvBuffers[srv::WATER_MEDIUM_TABLE] = ReadPart<RenderViewResources>(ctx).waterMedium.table;
         volDC.srvInputs[srv::WATER_MEDIUM_ATLAS] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
         volDC.srvInputs[srv::WATER_INTERFACE] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_INTERFACE), 0);
     }
@@ -142,7 +144,7 @@ void FillWaterLightData(const RenderViewInputs& ctx, bool sharedPlanned, PostPro
         waterData.underwaterLightStrength = 1.0f;
         waterData.underwaterMaxDistance = 0.0f;
         waterData.underwaterLightSteps = 16.0f;
-        for (const auto& visibleBody : h.waterMediumBodies) {
+        for (const auto& visibleBody : ReadPart<RenderViewResources>(ctx).waterMedium.bodies) {
             if (visibleBody.waterInputIndex >= ctx.renderInputs->View().water.size()) {
                 continue;
             }

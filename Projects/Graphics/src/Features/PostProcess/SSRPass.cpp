@@ -8,7 +8,10 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -41,7 +44,7 @@ DrawCall CompositeDraw(const RenderViewInputs& ctx)
     // 読むもの: SSR の結果テクスチャ (ssrResult)。ピクセルシェーダーがそれを HDR に重ねる。
     DrawCall draw;
     draw.shader = ctx.handles.ssrResolveShader;
-    draw.pipelineState = ctx.handles.causticsPSO;
+    draw.pipelineState = ReadPart<CommonRenderResources>(ctx).causticsPSO;
     draw.vertexCount = 3;
     draw.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
     draw.textures[srv::SSR] = ctx.handles.ssrResult;
@@ -115,10 +118,10 @@ void ExecuteSSRPass(const RenderViewInputs& ctx)
             }
         }
         // 水中の環境鏡面を差し引くときも、本描画と同じ媒質と光路を評価する。
-        if (IsWaterMediumActive(ctx) && h.waterMediumTable.IsValid() && h.waterMediumAtlasRT
-            && h.waterMediumAtlasRT->IsValid()) {
-            ssrDC.srvBuffers[srv::WATER_MEDIUM_TABLE] = h.waterMediumTable;
-            ssrDC.srvInputs[srv::WATER_MEDIUM_ATLAS] = resources.RenderTargets().GetColorTexture(*h.waterMediumAtlasRT, 0);
+        const auto& view = ReadPart<RenderViewResources>(ctx);
+        if (IsWaterMediumActive(ctx) && view.waterMedium.table.IsValid() && view.waterMediumAtlasRT.IsValid()) {
+            ssrDC.srvBuffers[srv::WATER_MEDIUM_TABLE] = view.waterMedium.table;
+            ssrDC.srvInputs[srv::WATER_MEDIUM_ATLAS] = resources.RenderTargets().GetColorTexture(view.waterMediumAtlasRT, 0);
         }
     }
     // 必須の入力テクスチャのどれかが無効なら、中途半端に実行せずに終了する。
@@ -133,7 +136,7 @@ void ExecuteSSRPass(const RenderViewInputs& ctx)
     ssrDC.dispatchY          = (ctx.height + 7) / 8;
     ssrDC.dispatchZ          = 1;
     if (QueueRasterComposite(ctx)) {
-        if (!resources.Get(h.ssrResolveShader) || !resources.Get(h.causticsPSO)) {
+        if (!resources.Get(h.ssrResolveShader) || !resources.Get(ReadPart<CommonRenderResources>(ctx).causticsPSO)) {
             return;
         }
         // キュー内の合成は記録に成功した場合だけ行い、CPU へ成功状態を公開しない。
@@ -211,7 +214,7 @@ void SSRResolvePass::Execute(PassResources& resources, const RenderViewInputs& c
     const auto hdr = resources.Target(resname::HDR);
     if (!resources.Blackboard(bbkey::SSR_DISPATCH_RECORDED) || resources.Texture(resname::SSR_RESULT) != h.ssrResult
         || !ctx.resources.Get(h.ssrResult) || !ctx.resources.Get(h.advancedGraphicsCB)
-        || !ctx.resources.Get(h.ssrResolveShader) || !ctx.resources.Get(h.causticsPSO)
+        || !ctx.resources.Get(h.ssrResolveShader) || !ctx.resources.Get(ReadPart<CommonRenderResources>(ctx).causticsPSO)
         || !ctx.resources.Get(hdr)) {
         return;
     }

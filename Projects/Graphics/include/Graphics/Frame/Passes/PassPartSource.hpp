@@ -6,9 +6,11 @@
 /// @note 部品とは、パスが読む入力の 1 かたまり。取り出し先は別の対応表を持たず、既にある保存先をそのまま引く。
 /// @note   (a) RenderViewInputs の基底型 (RenderViewLayout など) … static_cast
 /// @note   (b) 資源の持ち主 (IGpuResourceOwner の派生)           … ResourceLifetime::AcquireOwnedSystem (型ごとの番号で O(1))
-/// @note   (c) ビューごとの資源 (RenderViewResources)             … 入力の viewResources メンバー (今は無いので、足す設計は Design-InputsNarrowing.md 8-6)
-/// @note   (d) 設定の節 (ShadowSettings など)                     … 設定の節の一覧から型で探す (SettingsSections 引数)
+/// @note   (c) ビューごとの資源 (RenderViewResources)             … 入力の viewResources (ViewPipeline が組み立て時に代入する借用ポインター) の指す先
+/// @note   (d) 設定の節 (ShadowSettings など)                     … 設定の節の一覧 (RENDER_SETTINGS_SECTIONS) から型で探す
 /// @note   (e) 共通部分 ViewCore                                  … 呼び出しごとに 1 つ作って渡す
+/// @note 取り出しの経路はこのファイルの ResolvePart 1 つだけ。RenderPassWith (Plan / Inputs) も、
+/// @note IRenderPass を直接実装する古い形のパスや補助関数 (ReadPart) も、同じ関数を通る。
 #pragma once
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/ViewCore.hpp>
@@ -25,22 +27,11 @@
 
 namespace fbzz::renderer {
 
-/// @brief 設定の節を 1 つも持たない取り出し口。設定の節の一覧ができるまでの仮の既定値。
-/// @note 実際の取り出し口は 2 つの約束を満たす型にする。
+/// @brief RenderPassWith と ReadPart が使う設定の節の取り出し口。設定の節の一覧 (RENDER_SETTINGS_SECTIONS) から型で引く。
+/// @note 取り出し口は 2 つの約束を満たす型 (RenderSettingsSections が満たす)。差し替えるときは同じ形で書く。
 /// @note   `template<class T> static constexpr bool HAS` … T が設定の節なら true。
 /// @note   `template<class T> static const T& Get(const RenderSettings&)` … 設定から T を取り出す。HAS が true の型でだけ呼ばれる。
-/// @note 設定の節の一覧 (RenderSettings.hpp) が揃ったら、DefaultSettingsSections をその一覧を使う型へ置き換える (1 か所)。
-struct NoSettingsSections {
-    /// @tparam T 調べる型。
-    template<class T>
-    static constexpr bool HAS = false;
-    /// @brief 宣言だけで定義しない。HAS が false の型では呼ばれない。
-    template<class T>
-    static const T& Get(const RenderSettings& settings);
-};
-
-/// @brief RenderPassWith が使う設定の節の取り出し口。
-using DefaultSettingsSections = NoSettingsSections;
+using DefaultSettingsSections = RenderSettingsSections;
 
 namespace pass_part_detail {
 
@@ -49,12 +40,14 @@ namespace pass_part_detail {
 template<class T>
 inline constexpr bool ALWAYS_FALSE = false;
 
-/// @brief 入力 Ctx が、型 T のビューごとの資源を指すポインターを viewResources として持っているか。
+/// @brief 入力 Ctx が、型 T (RenderViewResources) のビューごとの資源を指すポインターを viewResources として持っているか。
 /// @tparam T 取り出したい型。
 /// @tparam Ctx 入力の型。
+/// @note 型の一致だけを見る。T は前方宣言のままでもよい (完全な型は、部品を使うパスの .cpp でだけ要る)。
 template<class T, class Ctx>
 concept HasViewResource = requires(const Ctx& ctx) {
-    { ctx.viewResources } -> std::convertible_to<const T*>;
+    ctx.viewResources;
+    requires std::is_same_v<std::remove_cv_t<std::remove_pointer_t<decltype(ctx.viewResources)>>, T>;
 };
 
 /// @brief 型 T が、入力 Ctx の基底型 (RenderViewLayout など) として取り出せるか。
@@ -65,7 +58,7 @@ concept IsInputBase = std::is_base_of_v<T, Ctx> && !std::is_same_v<T, Ctx> && !s
 
 /// @brief 型 T の部品を 1 つ取り出す。部品でない型は static_assert で分かりやすく止める。
 /// @tparam T 取り出す部品の型。
-/// @tparam Settings 設定の節の取り出し口 (NoSettingsSections と同じ約束を満たす型)。
+/// @tparam Settings 設定の節の取り出し口 (HAS<T> と Get<T>(settings) を持つ型。既定は RenderSettingsSections)。
 /// @tparam Ctx 入力の型。通常は RenderViewInputs。
 /// @param[in] ctx このビューの入力。
 /// @param[in] core ctx から作った共通部分。ViewCore を求められたときにこれを返す。
@@ -84,8 +77,13 @@ const T& ResolvePart([[maybe_unused]] const Ctx& ctx, [[maybe_unused]] const Vie
         // (a) 入力が継承している基底型は、派生から基底への変換で取り出す。コピーも検索も無い。
         return static_cast<const T&>(ctx);
     } else if constexpr (HasViewResource<T, Ctx>) {
-        // (c) ビューごとの資源。入力が持つポインターの指す先を返す。
-        assert(ctx.viewResources != nullptr && "viewResources が設定されていない");
+        // (c) ビューごとの資源。入力が持つポインターの指す先を返す。ViewPipeline (BuildViewPipeline) が組み立て時に代入する。
+        // 入力が viewResources を持たない (ViewPipeline を通らない単体テストなど) ときは、何も用意していない空の資源を返す。
+        // 以前の «ハンドル表が空なら何も束縛しない» と同じ振る舞いを保つため。書き込める取り出し (ResolveWritablePart) は、書き込み先が要るので null を許さない。
+        if (ctx.viewResources == nullptr) {
+            static const T EMPTY_VIEW_RESOURCES{};
+            return EMPTY_VIEW_RESOURCES;
+        }
         return *ctx.viewResources;
     } else if constexpr (Settings::template HAS<T>) {
         // (d) 設定の節。設定は入力の設定全体 (今は RenderPassBinding::settings) から取り出す。
@@ -99,6 +97,22 @@ const T& ResolvePart([[maybe_unused]] const Ctx& ctx, [[maybe_unused]] const Vie
             "ViewCore・資源の持ち主 (IGpuResourceOwner の派生)・設定の節・ビューごとの資源 (RenderViewResources)。"
             "型名はこのメッセージの上にある ResolvePart<...> の T を見ること。");
     }
+}
+
+/// @brief 書き込める部品 (ビューごとの資源 RenderViewResources だけ) を 1 つ取り出す。
+/// @tparam T 取り出す部品の型。RenderViewResources 以外は static_assert で止める。
+/// @tparam Ctx 入力の型。
+/// @param[in] ctx このビューの入力。入力は const でも、viewResources は非 const の借用ポインターなので、指す先は書き換えられる。
+/// @return 部品への非 const 参照。ctx が生きている間だけ有効。
+/// @note 書き込める部品を認めるのは、パスの実行中にビュー専用の描画先を作る (Ensure)・水中媒質の失敗を記録する、といった「ビューが持つ作業用の資源」だけ。
+/// @note 入力の基底型・設定・持ち主は const のまま (パスが書く結果は RenderPassOutputs とブラックボードへ)。
+template<class T, class Ctx>
+T& ResolveWritablePart(const Ctx& ctx)
+{
+    static_assert(HasViewResource<T, Ctx>,
+        "書き込める部品にできるのは、ビューごとの資源 (RenderViewResources) だけ。入力の基底型・設定・持ち主は const の参照 (const X&) で受けること。");
+    assert(ctx.viewResources != nullptr && "viewResources が設定されていない (ViewPipeline を通らない入力は、自分で代入すること)");
+    return *ctx.viewResources;
 }
 
 /// @brief 部品の中身を記録しない (Plan / Inputs を作るだけの通常の取り出し)。
@@ -163,6 +177,17 @@ public:
         return part;
     }
 
+    /// @brief 書き込めるメンバー (`RenderViewResources&`) の型 T に合う部品を取り出す。Inputs だけに書ける (Plan は const のみ)。
+    /// @tparam T 受け取るメンバーが参照する型 (const なし)。const の型は上の変換子が受ける。
+    template<class T>
+        requires(!std::is_const_v<T>)
+    operator T&() const
+    {
+        static_assert(!std::is_same_v<Sink, SnapshotWriter>,
+            "Plan のメンバーは const 参照 (const X&) だけ。書き込める部品は計画に置けない (計画は読むだけで、中身を前回と比べて省略する)。Inputs へ移すこと。");
+        return ResolveWritablePart<T>(m_ctx);
+    }
+
 private:
     const Ctx& m_ctx; ///< 部品の取り出し元。
     const ViewCore& m_core; ///< ViewCore を求められたときに返す共通部分。
@@ -174,6 +199,9 @@ private:
 struct AnyPart {
     template<class U>
     operator const U&() const;
+    template<class U>
+        requires(!std::is_const_v<U>)
+    operator U&() const;
 };
 
 /// @brief Parts を、初期化子 AnyPart を Index の個数だけ並べて作れるか。
@@ -208,6 +236,33 @@ Parts BuildParts(const Source& source, std::index_sequence<Index...>)
 }
 
 } // namespace pass_part_detail
+
+/// @brief 古い形のコード (IRenderPass を直接実装するパス・補助関数) が、入力 ctx から部品を 1 つ読む。
+/// @tparam T 取り出す部品の型。RenderPassWith の Plan / Inputs に書ける型と同じ (ViewCore は参照で返せないので除く)。
+/// @tparam Settings 設定の節の取り出し口。
+/// @param[in] ctx このビューの入力。
+/// @return 部品への参照。ctx が生きている間だけ有効。
+/// @note RenderPassWith の取り出し (MakeParts) と同じ ResolvePart を通る。取り出しの経路を二重に書かないための窓口。
+/// @note 例: `const auto& view = ReadPart<RenderViewResources>(ctx);` / `ReadPart<CommonRenderResources>(ctx).causticsPSO`
+/// @note 移行前のパスがここを使い、移行後は Plan / Inputs の型に書き換える (読む部品の宣言が 1 か所になる)。
+template<class T, class Settings = DefaultSettingsSections, class Ctx>
+[[nodiscard]] const T& ReadPart(const Ctx& ctx)
+{
+    static_assert(!std::is_same_v<T, ViewCore>, "ViewCore は参照で返せない。`const ViewCore core{ctx};` と書くこと。");
+    const ViewCore core{ctx};
+    return pass_part_detail::ResolvePart<T, Settings>(ctx, core);
+}
+
+/// @brief ReadPart の書き込み版。ビューごとの資源 (RenderViewResources) だけを、非 const 参照で取り出す。
+/// @tparam T RenderViewResources。それ以外は static_assert で止まる。
+/// @param[in] ctx このビューの入力。
+/// @return 部品への非 const 参照。ctx が生きている間だけ有効。
+/// @note RenderPassWith では Inputs の `RenderViewResources& view` と書くのと同じ。ビュー専用の描画先の確保 (Ensure) のような書き込みだけに使う。
+template<class T, class Ctx>
+[[nodiscard]] T& WritePart(const Ctx& ctx)
+{
+    return pass_part_detail::ResolveWritablePart<T>(ctx);
+}
 
 /// @brief Parts (const 参照だけを持つ集成体) の各メンバーへ、型から部品を取り出して詰めて返す。
 /// @tparam Parts Plan または Inputs。メンバーはすべて `const X&`。

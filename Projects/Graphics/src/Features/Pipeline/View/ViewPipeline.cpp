@@ -25,6 +25,9 @@
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
@@ -223,27 +226,21 @@ void ResetPerBuildPassFlags(RenderViewInputs& context, const RenderExtensionList
     }
 }
 
-void ClearWaterMediumInputs(RenderViewInputs& context)
+void ClearWaterMediumInputs(RenderViewInputs& context, RenderViewResources& view)
 {
-    // 水の媒質 (水中の光の通り方を表す資源) の使用予定と、関連するハンドルを空に戻す。
-    auto& handles = context.handles;
+    // 水の媒質 (水中の光の通り方を表す資源) の使用予定と、媒質の表・水域の一覧を空に戻す。
     context.waterMediumPlanned = false;
     context.waterInterfacePlanned = false;
-    handles.waterMediumTable = {};
-    handles.waterMediumBodyCount = 0;
-    handles.waterMediumTileResolution = 0;
-    handles.waterMediumBodies.clear();
+    view.waterMedium.ClearTable();
 }
 
 void ResetWaterAndTaaState(RenderViewInputs& context, RenderViewResources& view)
 {
     // 水の状態を初期化する。TAA が無効なビューでは、TAA の履歴と深度の記録も捨てる (古い履歴を次回に使わないため)。
-    ClearWaterMediumInputs(context);
+    ClearWaterMediumInputs(context, view);
     context.waterMediumQualityLimited = false;
-    context.handles.waterMediumAtlasRT = &view.waterMediumAtlasRT;
-    context.handles.waterInterfaceRT = &view.waterInterfaceRT;
-    context.handles.waterMediumDisabledOwnerKeys.clear();
-    context.handles.waterMediumQualityLimitedOwnerKeys.clear();
+    view.waterMedium.disabledOwnerKeys.clear();
+    view.waterMedium.qualityLimitedOwnerKeys.clear();
 
     if (context.settings.IsTaaActive()) {
         return;
@@ -275,7 +272,7 @@ void PrepareViewPlan(RenderViewInputs& context, RenderViewResources& view, Commo
     }
 }
 
-void ApplyWaterPassOverrides(RenderViewInputs& context)
+void ApplyWaterPassOverrides(RenderViewInputs& context, RenderViewResources& view)
 {
     // 設定でパスが無効にされたときの水の扱いを反映する。水界面のパスが無効なら使わない予定にする。
     // 水の媒質アトラスのパスが無効なら、無効になった水域の持ち主の印を後続パスへ伝えたうえで、媒質の入力を空にする。
@@ -290,8 +287,8 @@ void ApplyWaterPassOverrides(RenderViewInputs& context)
     // アトラスを止めたビューでも、無効になった水域を後続パスに伝える。
     if (context.renderInputs) {
         const auto& water = context.renderInputs->View().water;
-        auto& disabledOwners = context.handles.waterMediumDisabledOwnerKeys;
-        for (const auto& body : context.handles.waterMediumBodies) {
+        auto& disabledOwners = view.waterMedium.disabledOwnerKeys;
+        for (const auto& body : view.waterMedium.bodies) {
             if (body.waterInputIndex >= water.size()) {
                 continue;
             }
@@ -301,7 +298,7 @@ void ApplyWaterPassOverrides(RenderViewInputs& context)
             }
         }
     }
-    ClearWaterMediumInputs(context);
+    ClearWaterMediumInputs(context, view);
 }
 
 bool IsSsrPlanned(const RenderViewInputs& context, const RenderViewResources& view, const OpaqueRenderPlan& opaquePlan)
@@ -326,7 +323,8 @@ bool IsSsrPlanned(const RenderViewInputs& context, const RenderViewResources& vi
     auto& resources = context.resources;
     const bool readsReflection = context.externalReflectionResolvePlanned
         ? settings.IsPassEnabled("ReflectionSourceLighting")
-        : settings.IsPassEnabled("SSRResolve") && resources.Get(handles.ssrResolveShader) && resources.Get(handles.causticsPSO);
+        : settings.IsPassEnabled("SSRResolve") && resources.Get(handles.ssrResolveShader)
+            && resources.Get(ReadPart<CommonRenderResources>(context).causticsPSO);
     return readsReflection && resources.Get(handles.ssrShader)
         && resources.Get(view.ssrResult) && resources.Get(view.gbuffer) && resources.Get(view.hdr);
 }
@@ -498,6 +496,8 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& passCtx,
         profiler::ProfilerMarker("RenderSystem::BuildPipeline", "Rendering"));
     // 前フレームのパスの並びを空にし、このフレーム用の準備を始める。
     pipeline.BeginBuild();
+    // パスがビューごとの資源 (ビュー専用の描画先・水中媒質の表など) を部品として読めるよう、組み立ての最初に結び付ける。
+    passCtx.viewResources = &viewTargets;
     ResetPerBuildPassFlags(passCtx, extensions.renderExtensions);
     // 描画計画が無効なら、何も組み立てずに終了する。
     if (!viewTargets.renderPlan.IsValid()) {
@@ -517,7 +517,7 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& passCtx,
         }
     }
     PrepareWaterMediumResources(passCtx, viewTargets);
-    ApplyWaterPassOverrides(passCtx);
+    ApplyWaterPassOverrides(passCtx, viewTargets);
     const auto& opaquePlan = plan.rasterPlan;
     passCtx.ssrPassPlanned = IsSsrPlanned(passCtx, viewTargets, opaquePlan);
     const auto& rs = passCtx.settings;

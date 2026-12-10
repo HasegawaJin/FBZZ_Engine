@@ -21,12 +21,15 @@
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Resources/Textures/SizedRenderTarget.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <typeinfo>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -110,6 +113,12 @@ public:
         FBZZ_GRAPHICS_API void MixOutput(std::string_view name);
         FBZZ_GRAPHICS_API void MixPass(std::string_view name, bool allowCulling,
                      const std::vector<renderer::RenderResourceAccess>& accesses);
+        /// @brief 1 つのパスの申告 (名前・カリング可否・accesses) だけを畳んだ値を返す。累積器の途中の値には依存しない。
+        /// @note 計画の省略で «前フレームと同じ申告» のパスは、この値を覚えておき MixPassHash で混ぜるだけにする (文字列を毎フレーム混ぜ直さない)。
+        [[nodiscard]] FBZZ_GRAPHICS_API static uint64_t HashPass(std::string_view name, bool allowCulling,
+                     const std::vector<renderer::RenderResourceAccess>& accesses);
+        /// @brief HashPass で求めた値を、パスの並びの 1 要素として混ぜる。MixPass(...) は HashPass と MixPassHash を続けて呼ぶのと同じ。
+        FBZZ_GRAPHICS_API void MixPassHash(uint64_t passHash);
 
         [[nodiscard]] uint64_t Value() const { return m_value; }
 
@@ -287,7 +296,9 @@ private:
     FBZZ_GRAPHICS_API void BindDeclaredResources(RenderViewInputs& ctx) const;
 
     /// @note このフレームに載せるパスの添字列を確定し、同時に Setup を引き直す。
+    /// @note HasPlanSnapshot のパスは、Plan・並び・上書きが前フレームと同じなら IsEnabled / Setup を呼ばず前回の結果を使う。
     FBZZ_GRAPHICS_API std::vector<size_t> CollectEnabledSetups(RenderViewInputs& ctx);
+
 
     /// @note 申告 (リソース記述 / 出力 / パス名 / accesses / allowCulling) の FNV-1a 指紋。
     /// @note 前フレームと一致すれば Plan の結果をそのまま使い回せる。
@@ -306,14 +317,46 @@ private:
 
     FBZZ_GRAPHICS_API const renderer::RenderPassOverride* FindOverride(std::string_view name) const;
 
+    /// @brief 計画の省略 (HasPlanSnapshot が true のパス) のために、前フレームの «入力と結果» を位置ごとに覚えておく表。
+    /// @note 省略してよい根拠: pass オブジェクトは毎フレーム作り直され状態を持たない。IsEnabled と Setup は Plan の部品だけから決まる。
+    /// @note よって «同じ型・同じ名前・Plan のバイト列が同じ・パイプライン側の条件が同じ» なら、前フレームの結果と必ず同じになる。
+    /// @note パイプライン側の条件とは、パス上書き (FindOverride) と ctx.gpuOcclusionEnabled。どちらも Plan の外から結果へ効くので一緒に比べる。
+    /// @note 部品の中のポインターは値 (アドレス) だけを比べる。指す先の中身が変わる部品は、Plan に入れず Inputs に置く契約。
+    struct PlanCache {
+        bool                                 valid = false; ///< 下の入力が有効な記録か。HasPlanSnapshot が false のパスの位置では常に false。
+        const std::type_info*                passType = nullptr; ///< 記録したときのパスの動的な型。並びが変わって別の型が来たら使わない。
+        std::string                          passName; ///< 記録したときのパス名 (同じ型で名前が動的な LambdaPass 等との取り違えを防ぐ)。
+        std::vector<std::byte>               snapshot; ///< 記録したときの Plan のバイト列 (WritePlanSnapshot の出力)。
+        std::optional<renderer::RenderPassOverride> over; ///< 記録したときに適用された上書きの写し。無ければ上書き無し。
+        bool                                 gpuOcclusionEnabled = false; ///< 記録したときの ctx.gpuOcclusionEnabled。
+        bool                                 enabled = false; ///< 前回の結果: パスがこのビューのグラフに載ったか (IsEnabled と上書きの結果)。
+        uint64_t                             passHash = 0; ///< enabled のとき、確定した申告の GraphFingerprint::HashPass の値。
+    };
+
     /// @note Setup が返した申告に上書きを適用した «このフレームの確定値»。グラフへ渡すラムダが
     /// @note 参照で掴むので、Execute の間ずっと生きている場所へ置く。添字は m_entries と揃える。
     struct PassSetup {
         std::vector<renderer::RenderResourceAccess> accesses; ///< Setup の宣言とビュー上書きを反映した読み書き一覧。
         std::string                                        autoTarget; ///< 実行前に自動束縛する論理ターゲット名。空なら自動束縛しない。
         bool                                               allowCulling = true; ///< このフレームの上書きまで反映したカリング可否。
+        bool                                               setupPending = false; ///< 今回の CollectEnabledSetups で Setup を呼ぶ必要があるか (省略できたパスは false)。
+        PlanCache                                          cache; ///< 計画の省略に使う前フレームの記録。
     };
     std::vector<PassSetup> m_setups; ///< m_entries と同じ添字で保持する、そのフレームの確定済み申告。
+
+    /// @brief 位置 index のパスが今フレームに載るかを決める。省略できれば前回の結果を返し、できなければ IsEnabled と上書きから求める。
+    /// @return 載るなら true。載る場合、Setup が必要かは m_setups[index].setupPending に書く。
+    bool ResolvePassEnabled(RenderViewInputs& ctx, size_t index);
+
+    /// @brief Plan のバイト列を m_snapshotScratch へ書き、必要な大きさを返す。足りなければ広げて書き直す。
+    size_t WritePlanBytes(const RenderViewInputs& ctx, const IRenderPass& pass);
+
+    /// @brief 今の入力が PlanCache の記録と完全に同じか。同じなら前回の結果を使ってよい。
+    [[nodiscard]] bool IsPlanCacheHit(const PlanCache& cache, const IRenderPass& pass, const renderer::RenderPassOverride* over,
+                                      bool gpuOcclusionEnabled, size_t snapshotSize) const;
+
+    /// @brief 位置 index の Setup を呼び、上書きを反映して確定値にする。HasPlanSnapshot のパスは申告の指紋も記録する。
+    void RunPassSetup(RenderViewInputs& ctx, size_t index);
 
     /// @note ここには «aliasGroup ごとに物理リソースを確保して貸し回す» プールがあった。
     /// @note 貸出先が 1 つも無いまま alias グループの数だけ実体を確保しており、実測では
@@ -355,6 +398,7 @@ private:
     /// @note index 列だけでは Setup() の申告内容の変化 (設定トグル等) を検出できない。
     uint64_t m_lastGraphFingerprint = 0; ///< 前回の実行計画を作った資源とパス宣言のハッシュ。
     bool m_planValid = false; ///< 前回の実行計画を後続フレームで再利用できるかどうか。
+    std::vector<std::byte> m_snapshotScratch; ///< Plan のバイト列の書き込み先。パスごとに使い回し、容量を残して確保を避ける。
     uint64_t m_gpuProfilePlanGeneration = 0; ///< GPU 計測で別の描画構成を区別する計画世代。
     ResolvedRenderPlan m_gpuProfileRenderPlan; ///< GPU 計測の世代番号を決めた解決済みのビュー構成。
     bool m_gpuProfileRenderPlanValid = false; ///< GPU 計測用の比較元となるビュー構成を保持しているかどうか。

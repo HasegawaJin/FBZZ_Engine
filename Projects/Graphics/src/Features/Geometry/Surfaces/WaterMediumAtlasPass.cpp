@@ -9,6 +9,7 @@
 #include <Graphics/Frame/Passes/Blackboard/WaterBlackboardKeys.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
@@ -49,7 +50,7 @@ bool ComputeWorldHeightRange(const RenderWaterInput& input, float& worldMinY, fl
 }
 
 // アトラス用のカメラを作る。水域の中央の、水面より少し下に置き、真上を向けた平行投影 (遠近感の無い投影) にする。水域の XZ の範囲がちょうど画面になるように、高さと縦横比を決める。
-Camera BuildAtlasCamera(const RenderPassHandles::WaterMediumViewBody& body, float verticalMargin, float worldMinY, float worldMaxY)
+Camera BuildAtlasCamera(const WaterMediumViewBody& body, float verticalMargin, float worldMinY, float worldMaxY)
 {
     const float spanX = body.worldBoundsXZ.z - body.worldBoundsXZ.x;
     const float spanZ = body.worldBoundsXZ.w - body.worldBoundsXZ.y;
@@ -72,7 +73,7 @@ Camera BuildAtlasCamera(const RenderPassHandles::WaterMediumViewBody& body, floa
 
 /// @brief アトラスの 1 つのタイルへ描く水域の情報。
 struct AtlasTileJob {
-    const RenderPassHandles::WaterMediumViewBody& body; ///< 描く水域 (タイルの位置と XZ の範囲)。
+    const WaterMediumViewBody& body; ///< 描く水域 (タイルの位置と XZ の範囲)。
     const RenderWaterInput& input; ///< 水域の描画入力。
     uint32_t bodyIndex = 0u; ///< 媒質表での水域の番号 (0 始まり)。
     uint32_t tileResolution = 0u; ///< タイル 1 枚の辺の長さ [px]。
@@ -129,9 +130,10 @@ void WaterMediumAtlasPass::Execute(PassResources&, const RenderViewInputs& ctx, 
         return;
     }
     // 必要な資源 (水域の一覧・アトラス・媒質の表・シェーダー) が無ければ、媒質の状態を「無効」にして終わる。
-    if (ctx.handles.waterMediumBodies.empty() || !ctx.handles.waterMediumAtlasRT
-        || !ctx.handles.waterMediumAtlasRT->IsValid() || !ctx.handles.waterMediumTable.IsValid()
-        || !ctx.resources.Get(ctx.handles.waterMediumTable))
+    const auto& view = ReadPart<RenderViewResources>(ctx);
+    const auto& medium = view.waterMedium;
+    if (medium.bodies.empty() || !view.waterMediumAtlasRT.IsValid() || !medium.table.IsValid()
+        || !ctx.resources.Get(medium.table))
     {
         WaterMediumViewState(ctx).Invalidate();
         return;
@@ -144,18 +146,18 @@ void WaterMediumAtlasPass::Execute(PassResources&, const RenderViewInputs& ctx, 
     }
 
     // 描き込み先をアトラスにして、色と深度を消去する。
-    ctx.commands.SetRenderTarget(*ctx.handles.waterMediumAtlasRT, ctx.resources);
+    ctx.commands.SetRenderTarget(view.waterMediumAtlasRT, ctx.resources);
     ctx.commands.Clear({0.0f, 0.0f, 0.0f, 0.0f});
     ctx.commands.ClearDepth();
-    const uint32_t tileResolution = ctx.handles.waterMediumTileResolution;
+    const uint32_t tileResolution = medium.tileResolution;
     if (tileResolution == 0u) {
         WaterMediumViewState(ctx).Invalidate();
         return;
     }
 
     // 水域ごとに処理する。水域の XZ の範囲が小さすぎる場合は、描かない。
-    for (uint32_t bodyIndex = 0; bodyIndex < ctx.handles.waterMediumBodies.size(); ++bodyIndex) {
-        const auto& body = ctx.handles.waterMediumBodies[bodyIndex];
+    for (uint32_t bodyIndex = 0; bodyIndex < medium.bodies.size(); ++bodyIndex) {
+        const auto& body = medium.bodies[bodyIndex];
         if (body.waterInputIndex >= sceneOwner->View().water.size()) {
             WaterMediumViewState(ctx).Invalidate();
             return;

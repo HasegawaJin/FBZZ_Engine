@@ -10,6 +10,7 @@
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Passes/RenderPassWith.hpp>
 #include <Graphics/Frame/Passes/ViewCore.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <cstddef>
@@ -33,27 +34,6 @@ struct FakeOwner final : r::IGpuResourceOwner {
 struct OtherOwner final : r::IGpuResourceOwner {
     void CreateResources(r::ResourceManager& /*resources*/) override {}
     void ReleaseResources(r::ResourceManager& /*resources*/) override {}
-};
-
-/// @brief ビューごとの資源の見本。
-struct FakeViewResources {
-    int tag = 3; ///< 引けたことを確かめる印。
-};
-
-/// @brief 設定の節の見本として、実際の RenderSettings の shadow を指す取り出し口。
-struct TestSections {
-    template<class T>
-    static constexpr bool HAS = std::is_same_v<T, r::ShadowSettings>;
-    template<class T>
-    static const T& Get(const r::RenderSettings& settings)
-    {
-        return settings.shadow;
-    }
-};
-
-/// @brief viewResources を持つ入力の見本 (RenderViewInputs へこのメンバーを足したときの形)。
-struct CtxWithView : r::RenderViewInputs {
-    const FakeViewResources* viewResources = nullptr; ///< ビューごとの資源。
 };
 
 /// @brief Plan・Inputs・IsEnabled・Setup・Run をすべて持つ見本のパス。
@@ -123,9 +103,11 @@ static_assert(r::pass_part_detail::IsInputBase<r::RenderWaterState, r::RenderVie
 static_assert(!r::pass_part_detail::IsInputBase<r::RenderViewInputs, r::RenderViewInputs>, "入力全体は部品にできない");
 static_assert(!r::pass_part_detail::IsInputBase<r::RenderPassBinding, r::RenderViewInputs>, "settings と handles を含む束は部品にできない");
 static_assert(!r::pass_part_detail::IsInputBase<FakeOwner, r::RenderViewInputs>);
-static_assert(!r::NoSettingsSections::HAS<r::ShadowSettings>, "設定の節の一覧ができるまでは、どの型も設定の節ではない");
-static_assert(r::pass_part_detail::HasViewResource<FakeViewResources, CtxWithView>);
-static_assert(!r::pass_part_detail::HasViewResource<FakeViewResources, r::RenderViewInputs>, "今の入力には viewResources が無い");
+static_assert(r::RenderSettingsSections::HAS<r::ShadowSettings>, "設定の節の一覧に載る型は、部品として取り出せる");
+static_assert(r::RenderSettingsSections::HAS<r::GTAOSettings>);
+static_assert(!r::RenderSettingsSections::HAS<FakeOwner>, "節でない型は取り出せない");
+static_assert(r::pass_part_detail::HasViewResource<r::RenderViewResources, r::RenderViewInputs>, "入力は viewResources への経路を持つ");
+static_assert(!r::pass_part_detail::HasViewResource<FakeOwner, r::RenderViewInputs>, "ビューごとの資源でない型は取り出せない");
 
 /// @note メンバー数の数え方。
 static_assert(r::pass_part_detail::CountPartMembers<FullPass::Plan>() == 2);
@@ -199,18 +181,21 @@ TEST_F(RenderPassWithTest, SettingsSectionAndViewResourcePartsAreResolvedByType)
         const r::ShadowSettings& shadow; ///< 設定の節。
     };
     struct ViewPlan {
-        const FakeViewResources& view; ///< ビューごとの資源。
+        const r::RenderViewResources& view; ///< ビューごとの資源。
     };
     const r::ViewCore core{context};
     r::pass_part_detail::NoSnapshot none;
 
-    const SettingsPlan settingsPlan = r::MakeParts<SettingsPlan, TestSections>(context, core, none);
-    EXPECT_EQ(&settingsPlan.shadow, &settings.shadow);
+    const SettingsPlan settingsPlan = r::MakeParts<SettingsPlan>(context, core, none);
+    EXPECT_EQ(&settingsPlan.shadow, &settings.shadow) << "設定の節は RenderSettings の同じ実体を指す";
+    EXPECT_EQ(&r::ReadPart<r::ShadowSettings>(context), &settings.shadow) << "ReadPart も同じ経路";
 
-    const FakeViewResources view;
-    const CtxWithView withView{context, &view};
-    const ViewPlan viewPlan = r::MakeParts<ViewPlan>(withView, core, none);
-    EXPECT_EQ(&viewPlan.view, &view);
+    r::RenderViewResources view;
+    context.viewResources = &view;
+    const ViewPlan viewPlan = r::MakeParts<ViewPlan>(context, core, none);
+    EXPECT_EQ(&viewPlan.view, &view) << "ビューごとの資源は ctx.viewResources の指す先";
+    EXPECT_EQ(&r::ReadPart<r::RenderViewResources>(context), &view);
+    EXPECT_EQ(&r::WritePart<r::RenderViewResources>(context), &view);
 }
 
 TEST_F(RenderPassWithTest, PlanSnapshotChangesOnlyWhenAPartValueChanges)

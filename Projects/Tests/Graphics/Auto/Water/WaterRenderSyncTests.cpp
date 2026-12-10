@@ -279,16 +279,17 @@ protected:
         input.appearanceParameters = m_rasterOptionsCB;
         auto source = std::make_shared<renderer::RenderInputs>();
         source->EditView().water.push_back(std::move(input));
-        renderer::SizedRenderTarget sceneColor, sceneDepth;
+        renderer::RenderViewResources viewTargets;
+        auto& sceneColor = viewTargets.waterSceneColorRT;
+        auto& sceneDepth = viewTargets.waterSceneDepthRT;
         m_handles.lightCB = m_lightCB;
         m_handles.defaultPSO = m_state;
         m_handles.postprocPSO = m_state;
         m_handles.shadowCB = m_shadowCB;
         m_handles.advancedGraphicsCB = m_advancedCB;
-        m_handles.waterSceneColorRT = &sceneColor;
-        m_handles.waterSceneDepthRT = &sceneDepth;
         renderer::RenderViewInputs context{{}, {device, resources, camera, m_settings,
             m_rasterTarget, UINT32_MAX, m_handles}};
+        context.viewResources = &viewTargets;
         renderer::RenderPassOutputs outputs;
         context.renderInputs = source;
         context.width = context.height = context.outputWidth = context.outputHeight = EXTENT;
@@ -324,7 +325,6 @@ protected:
         EXPECT_EQ(height, EXTENT);
         sceneColor.Release(resources);
         sceneDepth.Release(resources);
-        m_handles.waterSceneColorRT = m_handles.waterSceneDepthRT = nullptr;
         return pixels;
     }
 

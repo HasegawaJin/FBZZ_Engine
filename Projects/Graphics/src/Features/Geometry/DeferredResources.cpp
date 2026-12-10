@@ -7,6 +7,7 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Math/Scalar/MathUtils.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
 #include <Graphics/RHI/State/RenderState.hpp>
 
 namespace fbzz::renderer {

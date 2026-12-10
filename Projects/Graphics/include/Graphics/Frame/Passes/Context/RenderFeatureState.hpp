@@ -32,6 +32,9 @@ struct RenderScreenSpaceState {
     bool externalReflectionPlanned = false; ///< 当該ビューで外部の経路が反射を記録できる見込みかどうか。
     /// @note Graph は filtered/RAW の両方を申告し、再構成の記録失敗時も同フレーム RAW だけを読む。
     bool externalReflectionReconstructionPrepared = false; ///< 外部の反射の再構成と、失敗時に読む同フレームの生出力を申告済みかどうか。
+    /// @note SSAO パスの IsEnabled が読む。ビューを組む側 (PrepareScreenSpaceViewEffects) だけが書く。
+    /// @note 値だけの部品 (RenderViewLayout のようにジッターやポインターを含まない) なので、計画の省略 (RenderPassWith の Plan) に置ける。
+    bool ssaoEnabled = false; ///< このビューの描画で画面空間 AO が有効かどうか (設定・シェーダー・作業 RT がそろった場合だけ true)。
     /// @note 生きた SSR 資源と pass override を確認した当該ビューの graph 宣言条件。
     [[nodiscard]] bool IsScreenFirstReflectionPlanned() const { return externalReflectionResolvePlanned && ssrPassPlanned; }
 };

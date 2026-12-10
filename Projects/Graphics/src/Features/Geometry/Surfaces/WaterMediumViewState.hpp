@@ -11,9 +11,9 @@
 #include <cstdint>
 namespace fbzz::renderer {
 
-/// @brief 1 ビュー分の水中媒質の状態 (RenderViewInputs::handles) を読み書きする窓口。
+/// @brief 1 ビュー分の水中媒質の状態 (RenderViewResources::waterMedium) を読み書きする窓口。
 /// @note 準備 (PrepareWaterMediumResources) が決めた水域の無効化を、カラー・選択・水面境界の各パスが同じ規則で読む。
-/// @note ctx への参照を借りるだけで、状態は ctx.handles が持つ。
+/// @note ctx への参照を借りるだけで、状態は ctx.viewResources が指す RenderViewResources::waterMedium が持つ。
 class WaterMediumViewState {
 public:
     explicit WaterMediumViewState(const RenderViewInputs& ctx) : m_ctx(ctx) {}

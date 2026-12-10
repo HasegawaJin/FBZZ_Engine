@@ -14,6 +14,7 @@
 #include <Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
 #include <Graphics/Features/Geometry/Animation/ComputedSkinningOutput.hpp>
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
@@ -171,13 +172,12 @@ LightingReflectionState ResolveLightingReflection(const RenderViewInputs& ctx, b
 /// 水中の媒質 (水の濁りや色) の情報があれば、その表とアトラスを渡す。無ければ空にして、前の描画の値を引かないようにする。
 void BindLightingWaterMedium(const RenderViewInputs& ctx, DrawCall& dc)
 {
-    auto& h = ctx.handles;
-    const auto mediumAtlas = IsWaterMediumActive(ctx) && h.waterMediumAtlasRT
-        && h.waterMediumAtlasRT->IsValid()
-        ? ctx.resources.RenderTargets().GetColorTexture(*h.waterMediumAtlasRT, 0)
+    const auto& view = ReadPart<RenderViewResources>(ctx);
+    const auto mediumAtlas = IsWaterMediumActive(ctx) && view.waterMediumAtlasRT.IsValid()
+        ? ctx.resources.RenderTargets().GetColorTexture(view.waterMediumAtlasRT, 0)
         : renderer::ResourceHandle<renderer::TextureTag>{};
-    if (IsWaterMediumActive(ctx) && h.waterMediumTable.IsValid() && mediumAtlas.IsValid()) {
-        dc.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = h.waterMediumTable;
+    if (IsWaterMediumActive(ctx) && view.waterMedium.table.IsValid() && mediumAtlas.IsValid()) {
+        dc.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = view.waterMedium.table;
         dc.textures[srv::WATER_MEDIUM_ATLAS] = mediumAtlas;
     } else {
         dc.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = {};

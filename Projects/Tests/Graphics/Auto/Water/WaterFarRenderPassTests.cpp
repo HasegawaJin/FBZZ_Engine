@@ -8,6 +8,8 @@
 #include <Graphics/Features/Geometry/Surfaces/TerrainRasterResources.hpp>
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Frame/Culling/OcclusionCuller.hpp>
@@ -897,7 +899,13 @@ void ConfigureUnderwaterPassContext(renderer::ResourceManager& resources, render
     const auto interfaceMask = resources.RenderTargets().Create(64, 64,
         renderer::RenderTargetDesc{1, renderer::Format::RGBA32F, false});
     const math::Vector4 mediumRows[] = {{22349, 1, 0, 5}, {}, {}, {}, {64, 64, 1024, 0}};
-    handles.waterMediumTable = resources.Buffers().CreateStructured(mediumRows, 5, sizeof(math::Vector4));
+    if (!context.viewResources) {
+        // ビューごとの資源を自分で用意していない呼び出し元のために、水媒質の表だけを置く共有の入れ物を使う。毎回空にしてから使う。
+        static renderer::RenderViewResources fallbackView;
+        fallbackView.waterMedium.ClearAll();
+        context.viewResources = &fallbackView;
+    }
+    context.viewResources->waterMedium.table = resources.Buffers().CreateStructured(mediumRows, 5, sizeof(math::Vector4));
     context.resourceRegistry.BindTarget("WaterMediumAtlas", atlas);
     context.resourceRegistry.BindTarget("WaterInterface", interfaceMask);
     context.waterMediumPlanned = context.waterInterfacePlanned = true;
@@ -958,9 +966,9 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
     renderer::RenderSettings settings;
     settings.geometry.drawMode = renderer::GeometryDrawMode::CPU;
     renderer::RenderPassHandles handles;
-    renderer::SizedRenderTarget colorCopy, depthCopy;
-    handles.waterSceneColorRT = &colorCopy;
-    handles.waterSceneDepthRT = &depthCopy;
+    renderer::RenderViewResources viewTargets;
+    auto& colorCopy = viewTargets.waterSceneColorRT;
+    auto& depthCopy = viewTargets.waterSceneDepthRT;
     auto scene = std::make_shared<renderer::RenderInputs>();
     scene->sceneGeneration = 7;
     renderer::RenderWaterInput water;
@@ -991,6 +999,7 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
     }
     scene->EditView().water.push_back(water);
     renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
+    context.viewResources = &viewTargets;
     renderer::RenderPassOutputs outputs;
     renderer::SurfacePatchSelectionCache selectionCache;
     context.surfacePatchSelectionCache = &selectionCache;
@@ -1111,20 +1120,20 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         renderer::RenderSettings settings;
         settings.geometry.drawMode = renderer::GeometryDrawMode::CPU;
         renderer::RenderPassHandles handles;
-        renderer::SizedRenderTarget atlas, interfaceMask;
+        renderer::RenderViewResources viewTargets;
+        auto& atlas = viewTargets.waterMediumAtlasRT;
+        auto& interfaceMask = viewTargets.waterInterfaceRT;
         (void)atlas.Ensure(resources, 64, 64, renderer::RenderTargetDesc{1, renderer::Format::RGBA32F, true, true});
         (void)interfaceMask.Ensure(resources, 64, 64, renderer::RenderTargetDesc{1, renderer::Format::RGBA32F, true, true});
         ASSERT_TRUE(atlas.IsValid() && interfaceMask.IsValid());
-        handles.waterMediumAtlasRT = &atlas;
-        handles.waterInterfaceRT = &interfaceMask;
-        handles.waterMediumBodies = {{0, 0, 0, {-50, -50, 50, 50}}, {1, 0, 0, {-50, -50, 50, 50}}};
-        handles.waterMediumTileResolution = 32;
-        handles.waterMediumBodyCount = 2;
+        viewTargets.waterMedium.bodies = {{0, 0, 0, {-50, -50, 50, 50}}, {1, 0, 0, {-50, -50, 50, 50}}};
+        viewTargets.waterMedium.tileResolution = 32;
+        viewTargets.waterMedium.bodyCount = 2;
         const std::array<math::Vector4, 5> rows{};
-        handles.waterMediumTable = resources.Buffers().CreateStructured(rows.data(), rows.size(), sizeof(math::Vector4));
+        viewTargets.waterMedium.table = resources.Buffers().CreateStructured(rows.data(), rows.size(), sizeof(math::Vector4));
         handles.selectionMaskPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
-        ASSERT_TRUE(handles.waterMediumTable.IsValid() && handles.selectionMaskPSO.IsValid());
+        ASSERT_TRUE(viewTargets.waterMedium.table.IsValid() && handles.selectionMaskPSO.IsValid());
         auto scene = std::make_shared<renderer::RenderInputs>();
         renderer::RenderWaterInput water;
         water.aabbMin = {-50, 0, -50};
@@ -1144,6 +1153,7 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         water.patchIndexCounts[0] = static_cast<uint32_t>(indices.size());
         scene->EditView().water = {water, water};
         renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
+        context.viewResources = &viewTargets;
         renderer::RenderPassOutputs outputs;
         renderer::SurfacePatchSelectionCache selectionCache;
         context.surfacePatchSelectionCache = &selectionCache;
@@ -2022,9 +2032,9 @@ TEST_F(WaterFarRenderPassTest, RiverHandoffUsesTheOceanOnlyWhenItsViewDrawsIt)
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::SizedRenderTarget colorCopy, depthCopy;
-    handles.waterSceneColorRT = &colorCopy;
-    handles.waterSceneDepthRT = &depthCopy;
+    renderer::RenderViewResources viewTargets;
+    auto& colorCopy = viewTargets.waterSceneColorRT;
+    auto& depthCopy = viewTargets.waterSceneDepthRT;
     const std::array<renderer::WaterVertex, 4> vertices{};
     const std::array<uint32_t, 6> indices{0, 2, 1, 1, 2, 3};
     renderer::RenderWaterPatch patch;
@@ -2049,6 +2059,7 @@ TEST_F(WaterFarRenderPassTest, RiverHandoffUsesTheOceanOnlyWhenItsViewDrawsIt)
     auto scene = std::make_shared<renderer::RenderInputs>();
     scene->EditView().water = {river, sea};
     renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
+    context.viewResources = &viewTargets;
     renderer::RenderPassOutputs outputs;
     context.renderInputs = scene;
     context.width = context.height = 64;
@@ -2086,9 +2097,9 @@ TEST_F(WaterFarRenderPassTest, OccludedRiverPatchesSkipSubmissionAndKeepDisplace
     camera.m_far = 100;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::SizedRenderTarget colorCopy, depthCopy;
-    handles.waterSceneColorRT = &colorCopy;
-    handles.waterSceneDepthRT = &depthCopy;
+    renderer::RenderViewResources viewTargets;
+    auto& colorCopy = viewTargets.waterSceneColorRT;
+    auto& depthCopy = viewTargets.waterSceneDepthRT;
     auto scene = std::make_shared<renderer::RenderInputs>();
     renderer::RenderWaterInput water;
     water.aabbMin = {-1, 0, 10};
@@ -2108,6 +2119,7 @@ TEST_F(WaterFarRenderPassTest, OccludedRiverPatchesSkipSubmissionAndKeepDisplace
     water.patches.push_back(patch);
     scene->EditView().water.push_back(water);
     renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
+    context.viewResources = &viewTargets;
     renderer::RenderPassOutputs outputs;
     context.renderInputs = scene;
     context.width = context.height = 64;
@@ -2154,9 +2166,9 @@ TEST_F(WaterFarRenderPassTest, AdaptiveOceanAndHorizonPatchesUseOcclusionAndReap
     renderer::RenderSettings settings;
     settings.geometry.drawMode = renderer::GeometryDrawMode::CPU;
     renderer::RenderPassHandles handles;
-    renderer::SizedRenderTarget colorCopy, depthCopy;
-    handles.waterSceneColorRT = &colorCopy;
-    handles.waterSceneDepthRT = &depthCopy;
+    renderer::RenderViewResources viewTargets;
+    auto& colorCopy = viewTargets.waterSceneColorRT;
+    auto& depthCopy = viewTargets.waterSceneDepthRT;
     auto scene = std::make_shared<renderer::RenderInputs>();
     renderer::RenderWaterInput water;
     water.aabbMin = {-1, 0, 10};
@@ -2179,6 +2191,7 @@ TEST_F(WaterFarRenderPassTest, AdaptiveOceanAndHorizonPatchesUseOcclusionAndReap
     }
     scene->EditView().water.push_back(water);
     renderer::RenderViewInputs context{{},{backend,resources,camera,settings,{},UINT32_MAX,handles}};
+    context.viewResources = &viewTargets;
     renderer::RenderPassOutputs outputs;
     context.renderInputs = scene;
     context.width = context.height = 64;
@@ -2238,9 +2251,9 @@ TEST_F(WaterFarRenderPassTest, GpuCandidatesOutsideTheCpuViewDoNotIncreaseOcclus
     renderer::RenderSettings settings;
     settings.geometry.drawMode = renderer::GeometryDrawMode::GPU_INDIRECT;
     renderer::RenderPassHandles handles;
-    renderer::SizedRenderTarget colorCopy,depthCopy;
-    handles.waterSceneColorRT = &colorCopy;
-    handles.waterSceneDepthRT = &depthCopy;
+    renderer::RenderViewResources viewTargets;
+    auto& colorCopy = viewTargets.waterSceneColorRT;
+    auto& depthCopy = viewTargets.waterSceneDepthRT;
     auto scene=std::make_shared<renderer::RenderInputs>();
     renderer::RenderWaterInput water;
     water.aabbMin = {-1, 0, 20};
@@ -2261,6 +2274,7 @@ TEST_F(WaterFarRenderPassTest, GpuCandidatesOutsideTheCpuViewDoNotIncreaseOcclus
     water.patchIndexCounts[0]=static_cast<uint32_t>(indices.size());
     scene->EditView().water.push_back(water);
     renderer::RenderViewInputs context{{},{backend,resources,camera,settings,{},~0u,handles}};
+    context.viewResources = &viewTargets;
     renderer::RenderPassOutputs outputs;
     context.renderInputs = scene;
     context.width = context.height = 64;
@@ -2299,9 +2313,9 @@ TEST_F(WaterFarRenderPassTest, RejectedWaterCullDrawKeepsTheOriginalDrawAndFollo
     renderer::RenderSettings settings;
     settings.geometry.drawMode = renderer::GeometryDrawMode::GPU_INDIRECT;
     renderer::RenderPassHandles handles;
-    renderer::SizedRenderTarget colorCopy, depthCopy;
-    handles.waterSceneColorRT = &colorCopy;
-    handles.waterSceneDepthRT = &depthCopy;
+    renderer::RenderViewResources viewTargets;
+    auto& colorCopy = viewTargets.waterSceneColorRT;
+    auto& depthCopy = viewTargets.waterSceneDepthRT;
     auto scene = std::make_shared<renderer::RenderInputs>();
     renderer::RenderWaterInput water;
     water.aabbMin = {-1, 0, 4};
@@ -2325,6 +2339,7 @@ TEST_F(WaterFarRenderPassTest, RejectedWaterCullDrawKeepsTheOriginalDrawAndFollo
         scene->EditView().water.push_back(water);
     }
     renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, ~0u, handles}};
+    context.viewResources = &viewTargets;
     renderer::RenderPassOutputs outputs;
     context.renderInputs = scene;
     context.width = context.height = 64;
@@ -2364,9 +2379,9 @@ TEST_F(WaterFarRenderPassTest, CrestSprayReadsDepthAfterEveryStandardHorizonSurf
     camera.LookAt({0.0f, 0.0f, 0.0f});
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::SizedRenderTarget colorCopy, depthCopy;
-    handles.waterSceneColorRT = &colorCopy;
-    handles.waterSceneDepthRT = &depthCopy;
+    renderer::RenderViewResources viewTargets;
+    auto& colorCopy = viewTargets.waterSceneColorRT;
+    auto& depthCopy = viewTargets.waterSceneDepthRT;
     renderer::RenderWaterInput water;
     water.aabbMin = {-50.0f, 0.0f, -50.0f};
     water.aabbMax = {50.0f, 0.0f, 50.0f};
@@ -2399,6 +2414,7 @@ TEST_F(WaterFarRenderPassTest, CrestSprayReadsDepthAfterEveryStandardHorizonSurf
     ASSERT_TRUE(scene->EditView().water[1].shader.IsValid());
     ASSERT_NE(scene->EditView().water[1].shader, resources.Shaders().Load("Assets/Shaders/Water/Water.hlsl"));
     renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
+    context.viewResources = &viewTargets;
     renderer::RenderPassOutputs outputs;
     context.renderInputs = scene;
     context.width = context.height = 64;
@@ -2464,9 +2480,9 @@ TEST_F(WaterFarRenderPassTest, AVisibleFarOceanIsSubmittedWhenTheFiniteWaterBody
     camera.m_far = 1000.0f;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::SizedRenderTarget colorCopy, depthCopy;
-    handles.waterSceneColorRT = &colorCopy;
-    handles.waterSceneDepthRT = &depthCopy;
+    renderer::RenderViewResources viewTargets;
+    auto& colorCopy = viewTargets.waterSceneColorRT;
+    auto& depthCopy = viewTargets.waterSceneDepthRT;
     auto scene = std::make_shared<renderer::RenderInputs>();
     renderer::RenderWaterInput water;
     water.aabbMin = {-50.0f, 0.0f, -50.0f};
@@ -2496,6 +2512,7 @@ TEST_F(WaterFarRenderPassTest, AVisibleFarOceanIsSubmittedWhenTheFiniteWaterBody
     ASSERT_TRUE(water.shader.IsValid());
     scene->EditView().water.push_back(water);
     renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
+    context.viewResources = &viewTargets;
     renderer::RenderPassOutputs outputs;
     context.renderInputs = scene;
     context.width = context.height = 64;
@@ -2635,9 +2652,9 @@ TEST_F(WaterFarRenderPassTest, SplineClustersReduceDistantTrianglesAndMatchTheSe
     camera.m_far = 20000.0f;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::SizedRenderTarget colorCopy, depthCopy;
-    handles.waterSceneColorRT = &colorCopy;
-    handles.waterSceneDepthRT = &depthCopy;
+    renderer::RenderViewResources viewTargets;
+    auto& colorCopy = viewTargets.waterSceneColorRT;
+    auto& depthCopy = viewTargets.waterSceneDepthRT;
     handles.selectionMaskPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
     auto scene = std::make_shared<renderer::RenderInputs>();
@@ -2671,6 +2688,7 @@ TEST_F(WaterFarRenderPassTest, SplineClustersReduceDistantTrianglesAndMatchTheSe
     ASSERT_TRUE(water.surfaceClusterIndices.IsValid());
 
     renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
+    context.viewResources = &viewTargets;
     renderer::RenderPassOutputs outputs;
     context.renderInputs = scene;
     context.width = context.height = 64;
@@ -2850,7 +2868,9 @@ TEST_F(WaterFarRenderPassTest, RectangleCompositeSpecializationRequiresTheCurren
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
+    renderer::RenderViewResources viewTargets;
     renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
+    context.viewResources = &viewTargets;
     ConfigureUnderwaterPassContext(resources, context, true, 1);
     auto scene = std::make_shared<renderer::RenderInputs>(*context.renderInputs);
     renderer::RenderWaterInput original;
@@ -2864,13 +2884,13 @@ TEST_F(WaterFarRenderPassTest, RectangleCompositeSpecializationRequiresTheCurren
     original.medium.worldToLocalRows = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};
     scene->EditView().water.push_back(original);
     context.renderInputs = scene;
-    handles.waterMediumTileResolution = 512;
+    viewTargets.waterMedium.tileResolution = 512;
     for (uint32_t condition = 0; condition < 10; ++condition) {
         SCOPED_TRACE(condition);
         scene->EditView().water.front() = original;
         camera.m_projection = renderer::ProjectionMode::Perspective;
         camera.m_position = {0, -4, 0};
-        handles.waterMediumBodies = {{0, 0, 0, {-20, -20, 20, 20}}};
+        viewTargets.waterMedium.bodies = {{0, 0, 0, {-20, -20, 20, 20}}};
         auto& input = scene->EditView().water.front();
         switch (condition) {
         case 1:
@@ -2895,7 +2915,7 @@ TEST_F(WaterFarRenderPassTest, RectangleCompositeSpecializationRequiresTheCurren
             input.medium.plumes.push_back({});
             break;
         case 8:
-            handles.waterMediumBodies.push_back(handles.waterMediumBodies.front());
+            viewTargets.waterMedium.bodies.push_back(viewTargets.waterMedium.bodies.front());
             break;
         case 9:
             input.medium.analyticRectangle = false;
@@ -2923,7 +2943,9 @@ TEST_F(WaterFarRenderPassTest, NumericOpticalMediumRunsFromADryCameraAndRequires
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
+    renderer::RenderViewResources viewTargets;
     renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
+    context.viewResources = &viewTargets;
     settings.volumetricLight.enabled = true;
     settings.volumetricLight.intensity = 1.0f;
     ConfigureUnderwaterPassContext(resources, context, true, 1);
@@ -2935,7 +2957,7 @@ TEST_F(WaterFarRenderPassTest, NumericOpticalMediumRunsFromADryCameraAndRequires
     body.medium.scatteringLight = {0.1f, 0.2f, 0.3f, 0.5f};
     scene->EditView().water.push_back(body);
     context.renderInputs = scene;
-    handles.waterMediumBodies.push_back({0, 0, 0, {-20, -20, 20, 20}});
+    viewTargets.waterMedium.bodies.push_back({0, 0, 0, {-20, -20, 20, 20}});
     renderer::VolumetricLightPass pass;
     EXPECT_TRUE(pass.IsEnabled(context));
     backend.afterSubmit = [&] {
@@ -3220,7 +3242,9 @@ TEST_F(WaterFarRenderPassTest, PostProcessOptInIsRequiredForAirAndBothOpticalWat
         renderer::Camera camera;
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles;
+        renderer::RenderViewResources viewTargets;
         renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
+        context.viewResources = &viewTargets;
         const bool sharedDryView = mode == 2;
         ConfigureUnderwaterPassContext(resources, context, mode != 0, 1);
         if (sharedDryView) {
@@ -3231,7 +3255,7 @@ TEST_F(WaterFarRenderPassTest, PostProcessOptInIsRequiredForAirAndBothOpticalWat
             water.medium.scatteringLight.w = 1;
             scene->EditView().water.push_back(water);
             context.renderInputs = scene;
-            handles.waterMediumBodies.push_back({0, 0, 0, {-20, -20, 20, 20}});
+            viewTargets.waterMedium.bodies.push_back({0, 0, 0, {-20, -20, 20, 20}});
         }
         renderer::VolumetricLightPass pass;
         EXPECT_FALSE(pass.IsEnabled(context));
@@ -3268,7 +3292,9 @@ TEST_F(WaterFarRenderPassTest, OpticalVolumeRespectsThePostProcessBudgetAndGain)
         settings.volumetricLight.maxDist = 12;
         settings.volumetricLight.intensity = 0.25f;
         renderer::RenderPassHandles handles;
+        renderer::RenderViewResources viewTargets;
         renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
+        context.viewResources = &viewTargets;
         ConfigureUnderwaterPassContext(resources, context, true, 2);
         if (shared) {
             auto scene = std::make_shared<renderer::RenderInputs>(*context.renderInputs);
@@ -3280,7 +3306,7 @@ TEST_F(WaterFarRenderPassTest, OpticalVolumeRespectsThePostProcessBudgetAndGain)
             water.medium.scatteringLight.w = 2;
             scene->EditView().water.push_back(water);
             context.renderInputs = scene;
-            handles.waterMediumBodies.push_back({0, 0, 0, {-20, -20, 20, 20}});
+            viewTargets.waterMedium.bodies.push_back({0, 0, 0, {-20, -20, 20, 20}});
         }
         ExecuteVolumetricLight(context);
         ASSERT_EQ(backend.dispatchSnapshots.size(), 2u);

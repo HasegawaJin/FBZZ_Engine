@@ -15,6 +15,10 @@
 
 namespace fbzz::renderer {
 
+/// @note Frame 層は Features 層の型を include しない (層の規則 Features -> Frame -> RHI)。ポインターで持つので前方宣言だけでよい。
+/// @note 完全な型は、この部品を読むパスの .cpp (Graphics/Features/Pipeline/Resources/RenderResources.hpp) でだけ要る。
+struct RenderViewResources;
+
 /// @note グラフの外から引くときの «申告» (空)。申告チェックを素通しにするために使う。
 inline const std::vector<renderer::RenderResourceAccess> kOutsideGraphAccesses{};
 
@@ -32,6 +36,10 @@ struct RenderPassResourceAccess {
     /// @note (強制しているのは PassResources 自身) が強くならないため。
     /// @note 差し替えるのは RenderPipeline とテストの直接呼び出しだけで、どちらも const でない入力を持つ。const の入力を受けるパスは書かない。
     PassResources* passResources = nullptr; ///< 現在実行中のパスの資源アクセス。グラフ外とパス間では null。
+    /// @note ビューごとの資源 (ビュー専用の描画先・定数バッファ・水の媒質の表など)。パスは `ReadPart<RenderViewResources>(ctx)` か、
+    /// @note RenderPassWith の Plan / Inputs の `const RenderViewResources&` で読む。
+    /// @note ViewPipeline (BuildViewPipeline) が組み立て時に代入する。ViewPipeline を通らない入力 (単体テスト・別ビューの撮影) は自分で代入する (読むだけなら null でも空の資源として読める)。
+    RenderViewResources* viewResources = nullptr; ///< このビューの資源への借用ポインター。持ち主は RenderResources。未設定なら null。
     /// @note グラフの外 (反射プローブ捕捉・IBL ベイク・単体テストの直接呼び出し) で Res().Blackboard() が読み書きする領域。
     /// @note グラフの中では RenderPipeline が持つブラックボードが使われ、ここは使われない。
     /// @note Res() が const のまま書き込み可能なブラックボードを渡すので、実体はコンテキストが共有ポインターで持つ (mutable にしない)。

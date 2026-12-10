@@ -28,10 +28,9 @@ struct VfxPassHandles {
     renderer::ResourceHandle<renderer::ConstantBufferTag> decalMaterialCB; ///< デカール材質の色・法線の適用に使う定数バッファのハンドル。
     renderer::ResourceHandle<renderer::ConstantBufferTag> decalReceiverCB; ///< デカールを受ける面の条件の指定に使う定数バッファのハンドル。
 
-    /// @note パーティクル / コースティクスの作業 RT (ビュー単位)
-    /// @note particleSceneColorRT は歪みパーティクルが屈折する «背景の退避»、
-    /// @note particleOverdrawRT は重なり枚数の計数先、causticsDepthRT は深度のコピー。
-    /// @note 3 つとも水面と同じ理由でビューが持つ。static のままだと SceneView と GameView が
+    /// @note パーティクルの作業 RT (ビュー単位)
+    /// @note particleSceneColorRT は歪みパーティクルが屈折する «背景の退避»、particleOverdrawRT は重なり枚数の計数先。
+    /// @note 2 つとも水面と同じ理由でビューが持つ。static のままだと SceneView と GameView が
     /// @note 1 枚を取り合い、寸法の違うフレームごとに作り直しが走る。
     renderer::SizedRenderTarget* particleSceneColorRT = nullptr; ///< 粒子の屈折で参照するシーン色の保持に使う描画ターゲットとその寸法への非所有参照。
     renderer::SizedRenderTarget* particleOverdrawRT   = nullptr; ///< 粒子の重なりの診断表示に使う描画ターゲットとその寸法への非所有参照。

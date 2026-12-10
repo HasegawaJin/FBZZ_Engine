@@ -49,19 +49,12 @@ void DisableBodies(const std::vector<water_medium::BodyCandidate>& bodies,
 
 void ClearPreparedState(RenderViewInputs& ctx, RenderViewResources& viewTargets)
 {
-    // 前のフレームの水中の媒質の準備結果を、すべて消して初期状態に戻す。このビューのアトラスと境界のテクスチャの参照だけは、先に設定する。
+    // 前のフレームの水中の媒質の準備結果を、すべて消して初期状態に戻す。
     ctx.waterMediumPlanned = false;
     ctx.waterInterfacePlanned = false;
     ctx.waterOpticalDryTiles = {};
     ctx.waterMediumQualityLimited = false;
-    ctx.handles.waterMediumAtlasRT = &viewTargets.waterMediumAtlasRT;
-    ctx.handles.waterInterfaceRT = &viewTargets.waterInterfaceRT;
-    ctx.handles.waterMediumTable = {};
-    ctx.handles.waterMediumBodyCount = 0;
-    ctx.handles.waterMediumTileResolution = 0;
-    ctx.handles.waterMediumBodies.clear();
-    ctx.handles.waterMediumDisabledOwnerKeys.clear();
-    ctx.handles.waterMediumQualityLimitedOwnerKeys.clear();
+    viewTargets.waterMedium.ClearAll();
 }
 
 void ReportDisabledOwners(const RenderViewResources& viewTargets,
@@ -134,27 +127,27 @@ struct MediumPrep {
     /// 水域 1 つを無効にする。
     void Disable(uint64_t key)
     {
-        AppendDisabled(ctx.handles.waterMediumDisabledOwnerKeys, disabledKeys, key);
+        AppendDisabled(viewTargets.waterMedium.disabledOwnerKeys, disabledKeys, key);
     }
 
     /// 候補の水域をすべて無効にする。
     void DisableAll(const std::vector<BodyCandidate>& bodies)
     {
-        DisableBodies(bodies, ctx.handles.waterMediumDisabledOwnerKeys, disabledKeys);
+        DisableBodies(bodies, viewTargets.waterMedium.disabledOwnerKeys, disabledKeys);
     }
 
     /// 無効にした水域を報告してから、結果を返す。
     bool Finish(bool prepared) const
     {
         ReportDisabledOwners(viewTargets, ctx.resources, ctx.renderInputs ? ctx.renderInputs->sceneGeneration : 0u,
-            ctx.handles.waterMediumDisabledOwnerKeys);
+            viewTargets.waterMedium.disabledOwnerKeys);
         return prepared;
     }
 
     /// 表の準備に失敗したとき、水域の情報を捨てて全部を無効にし、false を返す。
     bool FailTable(const std::vector<BodyCandidate>& bodies)
     {
-        ctx.handles.waterMediumBodies.clear();
+        viewTargets.waterMedium.bodies.clear();
         DisableAll(bodies);
         return Finish(false);
     }
@@ -309,10 +302,11 @@ void BuildDryTiles(RenderViewInputs& ctx, const std::vector<BodyCandidate>& bodi
 bool UploadTableAndPublish(MediumPrep& prep, const std::vector<BodyCandidate>& bodies, TableLayout& layout)
 {
     RenderViewInputs& ctx = prep.ctx;
+    WaterMediumViewData& medium = prep.viewTargets.waterMedium;
     // アトラスのタイルの解像度を決めて、表に詰める。表のバッファをプールから借りて、内容を書き込む。
     const uint32_t tileResolution = TableLayout::ChooseTileResolution(static_cast<uint32_t>(bodies.size()));
     std::vector<math::Vector4> rows;
-    if (!layout.Pack(bodies, tileResolution, rows, ctx.handles.waterMediumBodies)) {
+    if (!layout.Pack(bodies, tileResolution, rows, medium.bodies)) {
         return prep.FailTable(bodies);
     }
     const ResourceHandle<StructuredBufferTag> table = prep.viewTargets.waterMediumTablePool.Acquire(
@@ -324,16 +318,16 @@ bool UploadTableAndPublish(MediumPrep& prep, const std::vector<BodyCandidate>& b
     if (!ctx.resources.Get(table)) {
         return prep.FailTable(bodies);
     }
-    ctx.handles.waterMediumTable = table;
+    medium.table = table;
     BuildDryTiles(ctx, bodies);
-    ctx.handles.waterMediumBodyCount = static_cast<uint32_t>(bodies.size());
-    ctx.handles.waterMediumTileResolution = tileResolution;
+    medium.bodyCount = static_cast<uint32_t>(bodies.size());
+    medium.tileResolution = tileResolution;
     // タイルの解像度が最大より低くなったとき (水域が多い) は、品質が下がったことを記録し、その水域の鍵も控える。
     ctx.waterMediumQualityLimited = tileResolution < MAXIMUM_TILE_RESOLUTION;
     if (ctx.waterMediumQualityLimited) {
-        ctx.handles.waterMediumQualityLimitedOwnerKeys.reserve(bodies.size());
+        medium.qualityLimitedOwnerKeys.reserve(bodies.size());
         for (const BodyCandidate& body : bodies) {
-            ctx.handles.waterMediumQualityLimitedOwnerKeys.push_back(body.ownerKey);
+            medium.qualityLimitedOwnerKeys.push_back(body.ownerKey);
         }
     }
     return true;

@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "WaterSceneCapture.hpp"
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
@@ -14,12 +16,13 @@ bool WaterSceneCapture::Capture(const RenderViewInputs& ctx, const WaterDrawReso
 {
     // 水面より後ろの景色 (色と深度) を、水専用のテクスチャへ複写する。水面のシェーダーが、屈折・水深・泡などを求めるために、背後の景色を読むため。
     // 水面を描く直前に呼ばれる。複写できたら真を返す。
-    // 作業 RT はビューが持つ (理由は WaterPassHandles::waterSceneColorRT を参照)。
-    if (!ctx.handles.waterSceneColorRT || !ctx.handles.waterSceneDepthRT) {
+    // 作業 RT はビューが持つ (理由は RenderViewResources::waterSceneColorRT を参照)。ビューの資源が無い入力では写せない。
+    if (!ctx.viewResources) {
         return false;
     }
-    renderer::SizedRenderTarget& sceneColorRT = *ctx.handles.waterSceneColorRT;
-    renderer::SizedRenderTarget& sceneDepthRT = *ctx.handles.waterSceneDepthRT;
+    RenderViewResources& view = WritePart<RenderViewResources>(ctx);
+    renderer::SizedRenderTarget& sceneColorRT = view.waterSceneColorRT;
+    renderer::SizedRenderTarget& sceneDepthRT = view.waterSceneDepthRT;
 
     // 画面と同じ大きさの色と深度のテクスチャを、無ければ作る (大きさが変わったときは作り直す)。
     (void)sceneColorRT.Ensure(ctx.resources, ctx.width, ctx.height, 1);

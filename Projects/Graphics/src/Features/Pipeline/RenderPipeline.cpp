@@ -16,6 +16,8 @@
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
+#include <cstddef>
+#include <cstring>
 #include <mutex>
 #include <unordered_set>
 
@@ -221,6 +223,7 @@ void RenderPipeline::ReleaseViewResources(renderer::ResourceManager& resources)
 std::vector<size_t> RenderPipeline::CollectEnabledSetups(RenderViewInputs& ctx)
 {
     // このフレームで実行するパスを選び、各パスに資源の申告 (Setup) をさせ、パイプラインの要求 (PSO) を集めて作らせる。実行するパスの番号の一覧を返す。
+    FBZZ_PROFILE_SCOPE("RenderPipeline::CollectEnabledSetups");
     // 手順: (1) GPU オクルージョンカリングが使えるか判定、(2) 有効なパスを選別、(3) 有効なパスだけ Setup を呼ぶ、(4) PSO をまとめて作成。
     // GPU 遮蔽には、遮蔽深度ターゲットとパス列の両方が必要になる。
     // 名前のパスが、登録されていて、かつ上書きで無効にされていないかを調べるラムダ。
@@ -241,42 +244,135 @@ std::vector<size_t> RenderPipeline::CollectEnabledSetups(RenderViewInputs& ctx)
         && registeredAndEnabled(opaquePassName);
 
     // ビューごとのパス判定を先に終え、有効なパスだけに資源の申告を求める。
+    // 申告 (m_setups) は Execute からも参照するので、グラフへ渡した後も生き続ける場所へ置く (ラムダは参照で掴む)。
+    // 要素ごと作り直さない。assign すると全パスぶんの vector / string を毎フレーム確保し直すことになるため、中身だけ空にして容量は残す。
+    // 位置ごとの前フレームの記録 (PlanCache) も m_setups に同居するので、パスが増えた分だけ末尾を足す (縮んだら捨てる)。
+    m_setups.resize(m_entries.size());
+
     // 有効なパスの番号を集める。無効なパス・上書きで無効にされたパスは飛ばす。
     std::vector<size_t> enabled;
     enabled.reserve(m_entries.size());
     for (size_t entryIndex = 0; entryIndex < m_entries.size(); ++entryIndex) {
-        if (!m_entries[entryIndex] || !m_entries[entryIndex]->IsEnabled(ctx)) {
-            continue;
+        if (ResolvePassEnabled(ctx, entryIndex)) {
+            enabled.push_back(entryIndex);
         }
-        const auto* override = FindOverride(m_entries[entryIndex]->Name());
-        if (override && !override->enabled) {
-            continue;
-        }
-        enabled.push_back(entryIndex);
     }
 
     // 各パスの Setup を呼び、そのパスが読む資源・書く資源・自動の描画先を申告させる。
-    // 申告はこのフレームで 1 回だけ引く。Setup は Execute からも参照するので、グラフへ渡した後も生き続ける場所へ置く (ラムダは参照で掴む)。
-    // 要素ごと作り直さない。assign すると全パスぶんの vector / string を毎フレーム確保し直すことになるため、中身だけ空にして容量は残す。
-    m_setups.resize(m_entries.size());
-    for (auto& setup : m_setups) {
-        setup.accesses.clear();
-        setup.autoTarget.clear();
-        setup.allowCulling = true;
-    }
+    // 計画を省略できたパスは setupPending が false なので呼ばない (前フレームの申告をそのまま使う)。
     for (const size_t entryIndex : enabled) {
-        PassBuilder builder(std::move(m_setups[entryIndex].accesses), std::move(m_setups[entryIndex].autoTarget));
-        m_entries[entryIndex]->Setup(builder, ctx);
-        PassSetup& setup = m_setups[entryIndex];
-        builder.MoveOut(setup.accesses, setup.autoTarget);
-        setup.allowCulling = m_entries[entryIndex]->AllowCulling();
-
-        if (const auto* override = FindOverride(m_entries[entryIndex]->Name())) {
-            ApplyOverride(*override, setup.accesses, setup.allowCulling);
+        if (m_setups[entryIndex].setupPending) {
+            RunPassSetup(ctx, entryIndex);
         }
     }
 
     return enabled;
+}
+
+size_t RenderPipeline::WritePlanBytes(const RenderViewInputs& ctx, const IRenderPass& pass)
+{
+    // Plan のバイト列を作業用の置き場へ書く。WritePlanSnapshot は snprintf と同じ約束で、足りないときは必要な大きさを返す。
+    // 大きさは Plan の型ごとに決まっているので、広げて書き直すのは最初のフレームだけ。
+    size_t needed = pass.WritePlanSnapshot(ctx, m_snapshotScratch);
+    if (needed > m_snapshotScratch.size()) {
+        m_snapshotScratch.resize(needed);
+        needed = pass.WritePlanSnapshot(ctx, m_snapshotScratch);
+    }
+    return needed;
+}
+
+bool RenderPipeline::IsPlanCacheHit(const PlanCache& cache, const IRenderPass& pass, const renderer::RenderPassOverride* over,
+                                    bool gpuOcclusionEnabled, size_t snapshotSize) const
+{
+    // 前フレームの記録と、今の入力が 1 つ残らず同じかを調べる。1 つでも違えば IsEnabled と Setup を呼び直す。
+    // 並びの確認: 同じ位置に同じ型・同じ名前のパスが来ているか。型が違えば Plan のバイト列の意味も違う。
+    if (!cache.valid || cache.passType == nullptr || *cache.passType != typeid(pass) || cache.passName != pass.Name()) {
+        return false;
+    }
+    // パイプライン側の条件: 上書きの有無と中身、GPU 遮蔽の可否。Plan の外から結果へ効く。
+    if (cache.gpuOcclusionEnabled != gpuOcclusionEnabled || cache.over.has_value() != (over != nullptr)) {
+        return false;
+    }
+    if (over != nullptr && !(*over == *cache.over)) {
+        return false;
+    }
+    // 部品の中身: バイト列が完全に同じか。余白 (パディング) が違うと一致しないが、それは «不要に呼び直す» 側の失敗で安全。
+    if (cache.snapshot.size() != snapshotSize) {
+        return false;
+    }
+    // 大きさは同じと確かめ済み。作業用の置き場は大きさ以上あるので、記録の長さぶんだけ比べる。
+    return std::equal(cache.snapshot.begin(), cache.snapshot.end(), m_snapshotScratch.begin());
+}
+
+bool RenderPipeline::ResolvePassEnabled(RenderViewInputs& ctx, size_t index)
+{
+    // 位置 index のパスが今フレームに載るかを決める。
+    // 省略できる (HasPlanSnapshot) パスは、前フレームと入力が同じなら IsEnabled を呼ばず前回の結果を返す。
+    // 省略できないパス、または入力が違ったパスは、今までどおり IsEnabled を呼び、結果と Setup の要否を記録する。
+    PassSetup& slot = m_setups[index];
+    slot.setupPending = false;
+    if (!m_entries[index]) {
+        slot.cache.valid = false;
+        slot.accesses.clear();
+        slot.autoTarget.clear();
+        slot.allowCulling = true;
+        return false;
+    }
+    IRenderPass& pass = *m_entries[index];
+    const auto* over = FindOverride(pass.Name());
+
+    const bool skippable = pass.HasPlanSnapshot();
+    size_t snapshotSize = 0;
+    if (skippable) {
+        snapshotSize = WritePlanBytes(ctx, pass);
+        if (IsPlanCacheHit(slot.cache, pass, over, ctx.gpuOcclusionEnabled, snapshotSize)) {
+            // 前フレームの enabled・accesses・autoTarget・allowCulling・指紋をそのまま使う。slot は触らない。
+            return slot.cache.enabled;
+        }
+    }
+
+    // 省略できなかった。前フレームの申告を空にして (容量は残す)、IsEnabled から評価し直す。
+    slot.accesses.clear();
+    slot.autoTarget.clear();
+    slot.allowCulling = true;
+    const bool enabled = pass.IsEnabled(ctx) && !(over && !over->enabled);
+    slot.setupPending = enabled;
+
+    PlanCache& cache = slot.cache;
+    cache.valid = skippable;
+    if (skippable) {
+        cache.passType = &typeid(pass);
+        cache.passName = std::string(pass.Name());
+        cache.snapshot.assign(m_snapshotScratch.begin(), m_snapshotScratch.begin() + static_cast<std::ptrdiff_t>(snapshotSize));
+        cache.over.reset();
+        if (over) {
+            cache.over = *over;
+        }
+        cache.gpuOcclusionEnabled = ctx.gpuOcclusionEnabled;
+        cache.enabled = enabled;
+        cache.passHash = 0;
+    }
+    return enabled;
+}
+
+void RenderPipeline::RunPassSetup(RenderViewInputs& ctx, size_t index)
+{
+    // 位置 index のパスに Setup を呼ばせ、上書きを反映した確定値を m_setups へ置く。
+    PassSetup& setup = m_setups[index];
+    IRenderPass& pass = *m_entries[index];
+    PassBuilder builder(std::move(setup.accesses), std::move(setup.autoTarget));
+    pass.Setup(builder, ctx);
+    builder.MoveOut(setup.accesses, setup.autoTarget);
+    setup.allowCulling = pass.AllowCulling();
+    setup.setupPending = false;
+
+    if (const auto* over = FindOverride(pass.Name())) {
+        ApplyOverride(*over, setup.accesses, setup.allowCulling);
+    }
+    // 省略できるパスは、確定した申告の指紋を覚える。次フレームで省略できたとき、指紋の文字列混ぜも省ける。
+    if (setup.cache.valid) {
+        setup.cache.passHash = GraphFingerprint::HashPass(pass.Name(), setup.allowCulling, setup.accesses);
+    }
 }
 
 void RenderPipeline::GraphFingerprint::MixBytes(const void* data, size_t size)
@@ -315,24 +411,43 @@ void RenderPipeline::GraphFingerprint::MixOutput(std::string_view name)
     MixString(name);
 }
 
+uint64_t RenderPipeline::GraphFingerprint::HashPass(
+    std::string_view name, bool allowCulling,
+    const std::vector<renderer::RenderResourceAccess>& accesses)
+{
+    // 1 つのパスの申告だけを、新しい累積器で FNV-1a に畳む。パスの並びの途中の値には依存しない。
+    GraphFingerprint single;
+    single.MixString(name);
+    single.MixBytes(&allowCulling, sizeof(allowCulling));
+    for (const auto& access : accesses) {
+        single.MixString(access.name);
+        single.MixBytes(&access.usage, sizeof(access.usage));
+        single.MixBytes(&access.purpose, sizeof(access.purpose));
+    }
+    return single.Value();
+}
+
+void RenderPipeline::GraphFingerprint::MixPassHash(uint64_t passHash)
+{
+    // パス 1 つぶんの値を、並びの中の 1 要素として混ぜる。順序が変われば結果も変わる (FNV-1a は順序に依存する)。
+    MixBytes(&passHash, sizeof(passHash));
+}
+
 void RenderPipeline::GraphFingerprint::MixPass(
     std::string_view name, bool allowCulling,
     const std::vector<renderer::RenderResourceAccess>& accesses)
 {
     // パスの名前・カリング許可・資源へのアクセスを指紋へ混ぜる。
-    MixString(name);
-    MixBytes(&allowCulling, sizeof(allowCulling));
-    for (const auto& access : accesses) {
-        MixString(access.name);
-        MixBytes(&access.usage, sizeof(access.usage));
-        MixBytes(&access.purpose, sizeof(access.purpose));
-    }
+    MixPassHash(HashPass(name, allowCulling, accesses));
 }
 
 uint64_t RenderPipeline::ComputeGraphFingerprint(const std::vector<size_t>& enabled) const
 {
     // 有効なパス・資源・出力から、グラフの構成を表す指紋を計算する。
     // 前フレームと指紋が同じなら構成は同じと見なして、実行計画 (依存の解析) の作り直しを省ける。
+    // 全体の指紋そのものは省略しない。資源の記述 (寸法など) と出力はパスの外から変わり、Plan の記録では捕まえられない。
+    // 一方、費用の大半を占めるパスの申告 (名前と accesses の文字列) は、計画を省略できたパスなら覚えた値を混ぜるだけで済む。
+    FBZZ_PROFILE_SCOPE("RenderPipeline::ComputeGraphFingerprint");
     GraphFingerprint fingerprint;
     // 実行順の決め方そのものも鍵に含める。方針が変われば同じ申告でも別の順序になる。
     fingerprint.MixOutput(m_policy == renderer::RenderGraphSchedulePolicy::MinimizeLifetimes
@@ -346,7 +461,13 @@ uint64_t RenderPipeline::ComputeGraphFingerprint(const std::vector<size_t>& enab
         fingerprint.MixOutput(output);
     }
     for (const size_t i : enabled) {
-        fingerprint.MixPass(m_entries[i]->Name(), m_setups[i].allowCulling, m_setups[i].accesses);
+        const PassSetup& setup = m_setups[i];
+        // 計画を省略できる (Plan だけで申告が決まる) パスは、Setup のたびに求めた指紋を使い回す。申告が変われば Setup が呼び直され、指紋も作り直される。
+        if (setup.cache.valid) {
+            fingerprint.MixPassHash(setup.cache.passHash);
+        } else {
+            fingerprint.MixPass(m_entries[i]->Name(), setup.allowCulling, setup.accesses);
+        }
     }
     return fingerprint.Value();
 }

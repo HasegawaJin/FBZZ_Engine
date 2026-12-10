@@ -64,6 +64,7 @@ struct CaptureInputsOptions
     RenderViewInputs capture{{src.lighting},
         {src, camera, src.settings, options.inheritTargets ? src.outputRT : ResourceHandle<RenderTargetTag>{}, src.cullingMask, src.handles}};
     capture.renderInputs = src.renderInputs;
+    capture.viewResources = src.viewResources;
     capture.time = src.time;
     capture.frameStamp = src.frameStamp;
     if (options.inheritTargets) {
@@ -76,34 +77,50 @@ struct CaptureInputsOptions
 }
 
 /// @brief Execute 中に、水域の媒質 (テーブルと世界 XZ アトラス) を使えるかどうか。
-/// @param[in] ctx 当該ビューの文脈。
+/// @param[in] water 水の計画 (媒質を使う見込みか)。
+/// @param[in] access 実行中のパスの申告済みアクセス (失敗の記録を引く)。
 /// @return 計画で使える見込みで、かつ WaterMediumAtlasPass が失敗を記録していなければ true。
 /// @note 計画時 (Setup) は ctx.waterMediumPlanned を直接読むこと。失敗の記録は申告したパスだけが読める。
 /// @note 失敗の記録を申告していないパスは、計画の値をそのまま使う。
-[[nodiscard]] inline bool IsWaterMediumActive(const RenderViewInputs& ctx)
+[[nodiscard]] inline bool IsWaterMediumActive(const RenderWaterState& water, const RenderPassResourceAccess& access)
 {
-    if (!ctx.waterMediumPlanned) {
+    if (!water.waterMediumPlanned) {
         return false;
     }
-    if (ctx.passResources && !ctx.passResources->IsBlackboardDeclared(bbkey::WATER_MEDIUM_INVALIDATED.name)) {
+    if (access.passResources && !access.passResources->IsBlackboardDeclared(bbkey::WATER_MEDIUM_INVALIDATED.name)) {
         return true;
     }
-    return !ctx.Res().Blackboard(bbkey::WATER_MEDIUM_INVALIDATED);
+    return !access.Res().Blackboard(bbkey::WATER_MEDIUM_INVALIDATED);
+}
+
+/// @copydoc IsWaterMediumActive(const RenderWaterState&, const RenderPassResourceAccess&)
+/// @param[in] ctx 当該ビューの文脈。
+[[nodiscard]] inline bool IsWaterMediumActive(const RenderViewInputs& ctx)
+{
+    return IsWaterMediumActive(ctx, ctx);
 }
 
 /// @brief Execute 中に、水面界面マスクを使えるかどうか。
-/// @param[in] ctx 当該ビューの文脈。
+/// @param[in] water 水の計画状態。
+/// @param[in] access パス資源への経路 (失敗の記録を読む)。
 /// @return 計画で生成する見込みで、かつ媒質アトラスと界面マスクの失敗が記録されていなければ true。
 /// @note 失敗の記録を申告していないパスは、計画の値をそのまま使う。
-[[nodiscard]] inline bool IsWaterInterfaceActive(const RenderViewInputs& ctx)
+[[nodiscard]] inline bool IsWaterInterfaceActive(const RenderWaterState& water, const RenderPassResourceAccess& access)
 {
-    if (!ctx.waterInterfacePlanned) {
+    if (!water.waterInterfacePlanned) {
         return false;
     }
-    if (ctx.passResources && !ctx.passResources->IsBlackboardDeclared(bbkey::WATER_INTERFACE_INVALIDATED.name)) {
+    if (access.passResources && !access.passResources->IsBlackboardDeclared(bbkey::WATER_INTERFACE_INVALIDATED.name)) {
         return true;
     }
-    return !ctx.Res().Blackboard(bbkey::WATER_INTERFACE_INVALIDATED);
+    return !access.Res().Blackboard(bbkey::WATER_INTERFACE_INVALIDATED);
+}
+
+/// @copydoc IsWaterInterfaceActive(const RenderWaterState&, const RenderPassResourceAccess&)
+/// @param[in] ctx 当該ビューの文脈。
+[[nodiscard]] inline bool IsWaterInterfaceActive(const RenderViewInputs& ctx)
+{
+    return IsWaterInterfaceActive(ctx, ctx);
 }
 
 }

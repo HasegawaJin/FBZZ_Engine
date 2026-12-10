@@ -66,7 +66,7 @@ void BindOwnedSystemHandles(ResourceManager& resources, RenderPassHandles& handl
     lifetime.AcquireOwnedSystem<TrailResources>().Bind(handles);
 }
 
-// ビューが持つレンダーターゲット (ポストプロセス・ブルーム・水・雲・パーティクル・コースティクス) と、露出の資源のハンドルを渡す。
+/// ビューが持つレンダーターゲット (ポストプロセス・ブルーム・雲・パーティクル) と、露出の資源のハンドルを渡す。水とコースティクスの描画先は、パスが RenderViewResources を直接読む。
 void BindViewTargetHandles(RenderViewResources& view, RenderPassHandles& handles)
 {
     // selectionMaskRT / outlineRT はハンドルを配らない。
@@ -82,19 +82,14 @@ void BindViewTargetHandles(RenderViewResources& view, RenderPassHandles& handles
     }
     handles.bloomHalf         = view.bloomHalf;
     handles.ssaoRaw           = view.ssaoRaw;
-    handles.waterMediumAtlasRT = &view.waterMediumAtlasRT;
-    handles.waterInterfaceRT = &view.waterInterfaceRT;
     handles.exposureHistogram   = view.exposureHistogram;
     handles.exposureResult      = view.exposureResult;
     handles.exposureResetGeneration = view.exposureResetGeneration;
     handles.cloudRT             = &view.cloudRT;
-    handles.waterSceneColorRT   = &view.waterSceneColorRT;
-    handles.waterSceneDepthRT   = &view.waterSceneDepthRT;
     handles.cloudDepthRT        = &view.cloudDepthRT;
     handles.particleSceneColorRT = &view.particleSceneColorRT;
     handles.particleOverdrawRT   = &view.particleOverdrawRT;
     handles.particleReactiveRT   = &view.particleReactiveRT;
-    handles.causticsDepthRT      = &view.causticsDepthRT;
 }
 
 // フロクセル霧の散乱ボリュームのハンドルを渡す。

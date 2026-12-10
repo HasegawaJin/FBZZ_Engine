@@ -730,6 +730,7 @@ Result WaterMediumCase(const std::string& scenario, int count, int warmup, int s
     renderer::RenderPassHandles handles;
     renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, UINT32_MAX, handles}};
     renderer::RenderViewResources view;
+    context.viewResources = &view;
     context.width = context.height = 16;
     auto sceneInput = std::make_shared<renderer::RenderInputs>();
     for (int i = 0; i < count; ++i) {
@@ -746,7 +747,7 @@ Result WaterMediumCase(const std::string& scenario, int count, int warmup, int s
         const auto begin = Clock::now();
         const bool prepared = renderer::PrepareWaterMediumResources(context, view);
         const auto end = Clock::now();
-        const auto& disabled = context.handles.waterMediumDisabledOwnerKeys;
+        const auto& disabled = view.waterMedium.disabledOwnerKeys;
         if (prepared || disabled.size() != static_cast<size_t>(duplicated ? count / 2 : 0)) {
             result.valid = false;
             return result;

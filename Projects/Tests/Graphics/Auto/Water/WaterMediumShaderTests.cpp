@@ -454,6 +454,7 @@ TEST_F(WaterMediumShaderTest, ProductionSceneExtractionFeedsTheWaterAtlasAndMedi
     renderer::RenderViewResources viewTargets;
     renderer::RenderViewInputs mediumContext{{}, {*m_bundle.renderer, *m_resources,
         camera, settings, {}, UINT32_MAX, mediumHandles}};
+    mediumContext.viewResources = &viewTargets;
     renderer::RenderPassOutputs mediumContextOutputs;
     mediumContext.renderInputs = extracted;
     mediumContext.width = mediumContext.outputWidth = WINDOW_EXTENT;
@@ -468,12 +469,12 @@ TEST_F(WaterMediumShaderTest, ProductionSceneExtractionFeedsTheWaterAtlasAndMedi
     bool packed = false;
     if (prepared) {
         EXPECT_TRUE(mediumContext.waterMediumPlanned);
-        EXPECT_EQ(mediumHandles.waterMediumBodyCount, 1u);
-        EXPECT_EQ(mediumHandles.waterMediumBodies.size(), 1u);
-        EXPECT_TRUE(mediumHandles.waterMediumTable.IsValid());
-        packed = mediumHandles.waterMediumBodyCount == 1u
-            && mediumHandles.waterMediumBodies.size() == 1u
-            && mediumHandles.waterMediumTable.IsValid();
+        EXPECT_EQ(viewTargets.waterMedium.bodyCount, 1u);
+        EXPECT_EQ(viewTargets.waterMedium.bodies.size(), 1u);
+        EXPECT_TRUE(viewTargets.waterMedium.table.IsValid());
+        packed = viewTargets.waterMedium.bodyCount == 1u
+            && viewTargets.waterMedium.bodies.size() == 1u
+            && viewTargets.waterMedium.table.IsValid();
         if (packed) {
             mediumContext.resourceRegistry.BindTarget("WaterMediumAtlas", viewTargets.waterMediumAtlasRT);
             mediumContext.resourceRegistry.BindTarget("WaterInterface", viewTargets.waterInterfaceRT);
@@ -509,8 +510,8 @@ TEST_F(WaterMediumShaderTest, ProductionSceneExtractionFeedsTheWaterAtlasAndMedi
         return;
     }
 
-    m_mediumTable = mediumHandles.waterMediumTable;
-    m_bodyCount = mediumHandles.waterMediumBodyCount;
+    m_mediumTable = viewTargets.waterMedium.table;
+    m_bodyCount = viewTargets.waterMedium.bodyCount;
     m_atlasTexture = m_resources->RenderTargets().GetColorTexture(viewTargets.waterMediumAtlasRT);
     EXPECT_TRUE(m_atlasTexture.IsValid());
     if (!m_atlasTexture.IsValid()) {

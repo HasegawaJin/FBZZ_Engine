@@ -9,6 +9,7 @@
 #include <Graphics/Frame/Passes/Blackboard/WaterBlackboardKeys.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
@@ -35,6 +36,7 @@ void WaterSelectionMaskSystem(const RenderViewInputs& ctx, RenderPassOutputs& ou
         return;
     }
     // 水の媒質の資源を取り出す。切り取り領域を持つ水面を描くときに、媒質のアトラスを読んで切り取るため。
+    const auto& medium = ReadPart<RenderViewResources>(ctx).waterMedium;
     const WaterMediumBindings mediumBindings = WaterMediumBindings::Resolve(ctx);
     const bool mediumBindingsReady = mediumBindings.ready;
     const auto mediumAtlasTexture = mediumBindings.atlasTexture;
@@ -49,15 +51,15 @@ void WaterSelectionMaskSystem(const RenderViewInputs& ctx, RenderPassOutputs& ou
             continue;
         }
         // この水面の水域の番号を探す。切り取りを持つのに、媒質の資源がそろっていない水面は、正しく描けないので、描かない。
-        const auto body = std::find_if(h.waterMediumBodies.begin(), h.waterMediumBodies.end(),
+        const auto body = std::find_if(medium.bodies.begin(), medium.bodies.end(),
             [inputIndex](const auto& candidate) { return candidate.waterInputIndex == inputIndex; });
         const bool clipExclusions = mediumBindingsReady && !input.medium.exclusions.empty()
-            && body != h.waterMediumBodies.end();
+            && body != medium.bodies.end();
         if (!input.medium.exclusions.empty() && !clipExclusions) {
             continue;
         }
         const uint32_t bodyIndex = clipExclusions
-            ? static_cast<uint32_t>(body - h.waterMediumBodies.begin()) : 0u;
+            ? static_cast<uint32_t>(body - medium.bodies.begin()) : 0u;
         // 水面のパッチごとの描画を受け取り、選択マスク用の定数に直して提出する。泡の設定は 0 にして、マスクに泡を出さない。
         VisitWaterPatchDraws(input, ctx, out, {}, [&](auto vertexBuffer, const WaterRasterIndices& indices, const WaterCB& cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw&) {
             auto selectionCB = cb;
@@ -75,7 +77,7 @@ void WaterSelectionMaskSystem(const RenderViewInputs& ctx, RenderPassOutputs& ou
             dc.constantBuffers[cb::CAMERA] = handles.cameraCB;
             dc.constantBuffers[cb::WATER] = handles.waterCB;
             if (clipExclusions) {
-                dc.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = h.waterMediumTable;
+                dc.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = medium.table;
                 dc.textures[srv::WATER_MEDIUM_ATLAS] = mediumAtlasTexture;
             }
             dc.textures[srv::WATER_RIPPLE] = input.ripple.IsValid() ? input.ripple : handles.neutralRipple;

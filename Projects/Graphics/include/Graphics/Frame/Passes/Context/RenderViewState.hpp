@@ -50,7 +50,6 @@ struct RenderViewLayout {
     /// @note RenderSettings の Forward/Deferred 名ではなく、各パスが GBuffer 入力を
     /// @note 読めるかで判定する。
     bool                        isDeferred  = false; ///< 不透明描画で GBuffer の材質入力を使うかどうか。
-    bool                        ssaoEnabled = false; ///< このビューの描画で画面空間 AO が有効かどうか。
     /// @note GBuffer の深度が「この時点で書き終わっている」か。
     /// @note Deferred では常に true、Forward では GBuffer プリパスを走らせたときだけ true。
     /// @note isDeferred は「不透明を GBuffer でライティングするか」でこちらとは別。同一視すると

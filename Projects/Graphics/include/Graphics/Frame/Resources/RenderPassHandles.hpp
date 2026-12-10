@@ -11,7 +11,6 @@
 #include <Graphics/Frame/Resources/PassHandles/PostProcessPassHandles.hpp>
 #include <Graphics/Frame/Resources/PassHandles/SelectionPassHandles.hpp>
 #include <Graphics/Frame/Resources/PassHandles/AtmospherePassHandles.hpp>
-#include <Graphics/Frame/Resources/PassHandles/WaterPassHandles.hpp>
 #include <Graphics/Frame/Resources/PassHandles/VfxPassHandles.hpp>
 
 namespace fbzz::renderer {
@@ -30,7 +29,6 @@ struct RenderPassHandles :
     PostProcessPassHandles,
     SelectionPassHandles,
     AtmospherePassHandles,
-    WaterPassHandles,
     VfxPassHandles {};
 
 }

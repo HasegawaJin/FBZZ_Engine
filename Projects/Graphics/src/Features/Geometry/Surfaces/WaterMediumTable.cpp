@@ -246,7 +246,7 @@ uint64_t TableLayout::Measure(std::vector<BodyCandidate>& bodies)
 }
 
 bool TableLayout::Pack(const std::vector<BodyCandidate>& bodies, uint32_t tileResolution,
-    std::vector<math::Vector4>& outRows, std::vector<RenderPassHandles::WaterMediumViewBody>& outViewBodies) const
+    std::vector<math::Vector4>& outRows, std::vector<WaterMediumViewBody>& outViewBodies) const
 {
     // 水域の情報を、シェーダーが読む表 (Vector4 の行の並び) へ詰める。並びは、ヘッダー・水域ごとの行・排除ボックス・プルーム・格子のセルの先頭・候補の番号の順。
     // 表が大きすぎるときは偽を返す。シェーダー側の読み方と同じ並びにしなければならない。

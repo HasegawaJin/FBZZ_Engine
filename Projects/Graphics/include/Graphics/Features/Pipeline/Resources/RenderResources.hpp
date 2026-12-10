@@ -12,6 +12,7 @@
 #include <Graphics/Features/Pipeline/View/ResolvedRenderPlan.hpp>
 #include <Graphics/Frame/Resources/EnvironmentResources.hpp>
 #include <Graphics/Frame/Resources/RenderExtensionState.hpp>
+#include <Graphics/Frame/Resources/WaterMediumViewData.hpp>
 #include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 #include <Graphics/RHI/Resources/Textures/SizedRenderTarget.hpp>
@@ -189,6 +190,9 @@ struct RenderViewResources {
     renderer::SizedRenderTarget waterInterfaceRT; ///< 水面境界の記録に使う描画ターゲットとその寸法。
     /// @note ビューごとに再利用する行データ。プールのフレーム別レーンが、記録済みビューを後の更新から守る。
     renderer::DynamicStructuredBufferPool waterMediumTablePool{ 16 };
+    /// @note このフレームの水中媒質の表・水域の一覧・無効にした水域の印。ViewPipeline が組み立てのたびに空へ戻し、PrepareWaterMediumResources が埋める。
+    /// @note 水のパスは `ReadPart<RenderViewResources>(ctx).waterMedium` で読む (以前の WaterPassHandles の同名の値の置き場)。
+    WaterMediumViewData waterMedium;
     /// @note 歪みパーティクルの背景退避 / 重なり計数 / コースティクスの深度コピー
     /// @note 水面と同じくビュー単位。共有すると 2 ビューで寸法を取り合い、毎フレーム作り直す。
     renderer::SizedRenderTarget particleSceneColorRT; ///< 粒子の屈折で参照するシーン色の保持に使う描画ターゲットとその寸法。

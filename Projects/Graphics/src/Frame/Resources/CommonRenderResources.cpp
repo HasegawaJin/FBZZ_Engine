@@ -81,7 +81,6 @@ void CommonRenderResources::Bind(RenderPassHandles& handles) const
     handles.postprocPSO = postprocPSO;
     // クッキー (ライトに貼る模様テクスチャ) の転送は、画面全体を塗る設定と同じものを使い回す。
     handles.cookieBlitPSO = postprocPSO;
-    handles.causticsPSO = causticsPSO;
     handles.copyColorShader = copyColorShader;
     handles.depthCopyShader = depthCopyShader;
 }

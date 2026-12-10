@@ -6,6 +6,8 @@
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Constants/FroxelFogConstantsCB.hpp>
@@ -57,7 +59,7 @@ bool CanUseWaterRectangleComposite(const RenderViewInputs& ctx)
         return false;
     }
     // 水域 1 つずつ調べる。範囲外を指す記録や、条件に合わない水域は飛ばす。
-    for (const auto& receipt : ctx.handles.waterMediumBodies) {
+    for (const auto& receipt : ReadPart<RenderViewResources>(ctx).waterMedium.bodies) {
         if (receipt.waterInputIndex >= ctx.renderInputs->View().water.size()) {
             continue;
         }
@@ -270,13 +272,13 @@ void FillStyleConstants(PostProcCB& postData, const RenderSettings& rs)
 CompositeWaterState ResolveSharedWaterOptics(const RenderViewInputs& ctx)
 {
     auto& resources = ctx.resources;
-    const auto& h = ctx.handles;
+    const auto mediumTable = ReadPart<RenderViewResources>(ctx).waterMedium.table;
     CompositeWaterState water;
     water.sceneHasOpticalWater = !ctx.dedicatedViewActive && ctx.renderInputs
         && HasOpticalWaterMedium(*ctx.renderInputs);
     water.sharedWaterOptics = water.sceneHasOpticalWater && IsWaterMediumActive(ctx)
-        && IsWaterInterfaceActive(ctx) && h.waterMediumTable.IsValid()
-        && resources.Get(h.waterMediumTable)
+        && IsWaterInterfaceActive(ctx) && mediumTable.IsValid()
+        && resources.Get(mediumTable)
         && ctx.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
         && ctx.resourceRegistry.Target(resname::WATER_INTERFACE).IsValid();
     if (water.sharedWaterOptics) {
@@ -290,7 +292,7 @@ CompositeWaterState ResolveSharedWaterOptics(const RenderViewInputs& ctx)
 /// @brief 共有合成に使う水中の最大距離とライトのステップ数を、光学的な全水域の最大値で決める。
 void AccumulateWaterMediumLimits(PostProcCB& postData, const RenderViewInputs& ctx)
 {
-    for (const auto& packedBody : ctx.handles.waterMediumBodies) {
+    for (const auto& packedBody : ReadPart<RenderViewResources>(ctx).waterMedium.bodies) {
         if (packedBody.waterInputIndex >= ctx.renderInputs->View().water.size()) {
             continue;
         }
@@ -434,7 +436,7 @@ void BindCompositeTextures(renderer::DrawCall& compositeDC, const RenderViewInpu
         compositeDC.textures[srv::UNDERWATER_VOLUME] = ctx.Res().Texture(resname::VOLUMETRIC_RESULT);
     }
     if (water.sharedWaterOptics) {
-        compositeDC.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = h.waterMediumTable;
+        compositeDC.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ReadPart<RenderViewResources>(ctx).waterMedium.table;
         compositeDC.textures[srv::WATER_INTERFACE] = water.waterInterfaceTexture;
         compositeDC.textures[srv::WATER_MEDIUM_ATLAS] = water.mediumAtlasTexture;
     }

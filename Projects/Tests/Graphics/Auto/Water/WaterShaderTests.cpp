@@ -574,14 +574,14 @@ protected:
             settings.geometry.rasterMode = measurement->mode;
         }
         renderer::RenderPassHandles handles{};
-        renderer::SizedRenderTarget sceneColor, sceneDepth;
+        renderer::RenderViewResources viewTargets;
+        auto& sceneColor = viewTargets.waterSceneColorRT;
+        auto& sceneDepth = viewTargets.waterSceneDepthRT;
         handles.lightCB = m_lightCB;
         handles.shadowCB = m_shadowCB;
         handles.advancedGraphicsCB = m_advancedCB;
         handles.defaultPSO = m_depthState;
         handles.postprocPSO = m_colorState;
-        handles.waterSceneColorRT = &sceneColor;
-        handles.waterSceneDepthRT = &sceneDepth;
         auto light = MakeDarkLight();
         light.lightColor = {1, 1, 1};
         light.lightIntensity = 0.75f;
@@ -633,6 +633,7 @@ protected:
         scene->EditView().water.push_back(std::move(input));
         renderer::RenderViewInputs context{{}, {device, resources, camera, settings,
             m_selectionTarget, ~0u, handles}};
+        context.viewResources = &viewTargets;
         renderer::RenderPassOutputs outputs;
         context.renderInputs = scene;
         context.width = context.height = EXTENT;
@@ -1053,6 +1054,7 @@ protected:
         context.selectionOutlineEnabled = true;
         context.frustumCullingEnabled = true;
         renderer::RenderViewResources viewTargets;
+        context.viewResources = &viewTargets;
         resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
         if (exclusions && renderer::PrepareWaterMediumResources(context, viewTargets)) {
@@ -1077,8 +1079,8 @@ protected:
                 *mediumPixels, width, height));
             EXPECT_EQ(width, 1024u);
             EXPECT_EQ(height, 1024u);
-            if (mediumBounds && !handles.waterMediumBodies.empty())
-                *mediumBounds = handles.waterMediumBodies.front().worldBoundsXZ;
+            if (mediumBounds && !viewTargets.waterMedium.bodies.empty())
+                *mediumBounds = viewTargets.waterMedium.bodies.front().worldBoundsXZ;
         }
         viewTargets.waterMediumAtlasRT.Release(resources);
         viewTargets.waterInterfaceRT.Release(resources);
@@ -1164,6 +1166,7 @@ protected:
         scene->EditView().water.push_back(std::move(input));
         renderer::RenderViewInputs context{{}, {device, resources, camera, settings,
             m_colorTarget, ~0u, handles}};
+        context.viewResources = &viewTargets;
         renderer::RenderPassOutputs outputs;
         context.renderInputs = scene;
         context.width = context.height = EXTENT;
@@ -1179,8 +1182,8 @@ protected:
             context.resourceRegistry.BindTarget("WaterMediumAtlas", viewTargets.waterMediumAtlasRT);
             context.resourceRegistry.BindTarget("WaterInterface", viewTargets.waterInterfaceRT);
             context.resourceRegistry.BindTarget("HDR", m_depthTarget);
-            capture.tileResolution = handles.waterMediumTileResolution;
-            capture.bodyCount = handles.waterMediumBodyCount;
+            capture.tileResolution = viewTargets.waterMedium.tileResolution;
+            capture.bodyCount = viewTargets.waterMedium.bodyCount;
             renderer::WaterMediumAtlasPass pass;
             auto passResources = context.Res();
             pass.Execute(passResources, context, outputs);
@@ -1219,8 +1222,8 @@ protected:
             context.renderInputs = std::make_shared<renderer::RenderInputs>();
             EXPECT_FALSE(renderer::PrepareWaterMediumResources(context, viewTargets));
             capture.emptyViewReleasedBindings = !context.waterMediumPlanned
-                && !context.waterInterfacePlanned && !handles.waterMediumTable.IsValid()
-                && handles.waterMediumBodies.empty() && handles.waterMediumBodyCount == 0;
+                && !context.waterInterfacePlanned && !viewTargets.waterMedium.table.IsValid()
+                && viewTargets.waterMedium.bodies.empty() && viewTargets.waterMedium.bodyCount == 0;
         }
         viewTargets.waterMediumAtlasRT.Release(resources);
         viewTargets.waterInterfaceRT.Release(resources);

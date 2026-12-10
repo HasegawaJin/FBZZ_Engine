@@ -3,9 +3,15 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
-#include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Features/Geometry/Surfaces/CausticsResources.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterCausticsPass.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Features/PostProcess/PostProcessResources.hpp>
+#include <Graphics/Frame/Passes/Blackboard/WaterBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -104,42 +110,41 @@ renderer::ResourceHandle<renderer::TextureTag> CreateProceduralCaustics(renderer
     return resources.Textures().CreateWithMips(mips.data(), static_cast<uint32_t>(mips.size()));
 }
 
-/// @brief 水の集光模様が ResourceManager ごとに 1 つ持つ GPU 資源。
-/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
-/// @note Execute と PSO の要求は作られた資源を使うだけで、リセット世代は見ない。
-struct CausticsResources final : IGpuResourceOwner {
-    ResourceHandle<TextureTag> fallbackCaustics; ///< 模様のテクスチャが無いときに使う手続き生成の模様。
-    ResourceHandle<ShaderTag> depthCopyShader; ///< HDR の深度を専用ターゲットへ写すシェーダー。
-    ResourceHandle<ShaderTag> causticsShader; ///< 水面を通過する集光模様を加算描画するシェーダー。
+} // namespace
 
-    void CreateResources(ResourceManager& resources) override
-    {
-        fallbackCaustics = CreateProceduralCaustics(resources);
-        depthCopyShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
-        causticsShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Water/Caustics.hlsl");
-    }
+void CausticsResources::CreateResources(ResourceManager& resources)
+{
+    // 手続き生成の代わりの模様と、深度コピー・集光模様のシェーダーを用意する。
+    // Execute と PSO の要求は作られた資源を使うだけで、リセット世代は見ない。
+    fallbackCaustics = CreateProceduralCaustics(resources);
+    depthCopyShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
+    causticsShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Water/Caustics.hlsl");
+}
 
-    void ReleaseResources(ResourceManager& resources) override
-    {
-        resources.Release(fallbackCaustics);
-        // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
-        fallbackCaustics = {};
-        depthCopyShader = {};
-        causticsShader = {};
-    }
-};
+void CausticsResources::ReleaseResources(ResourceManager& resources)
+{
+    // 作った模様を返す。
+    resources.Release(fallbackCaustics);
+    // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
+    fallbackCaustics = {};
+    depthCopyShader = {};
+    causticsShader = {};
+}
+
+namespace {
 
 // 水の媒質のどれかがコースティクスを有効にしているかを返す。水の媒質が使われていないとき、または描画入力が無いときは false。
-bool HasMediumCaustics(const RenderViewInputs& ctx)
+bool HasMediumCaustics(const WaterCausticsPass::Inputs& in)
 {
-    if (!IsWaterMediumActive(ctx) || !ctx.renderInputs) {
+    const auto& scene = in.passInputs.renderInputs;
+    if (!IsWaterMediumActive(in.water, in.access) || !scene) {
         return false;
     }
-    const auto& bodies = ctx.handles.waterMediumBodies;
+    const auto& bodies = in.view.waterMedium.bodies;
     return std::any_of(bodies.begin(), bodies.end(),
         [&](const auto& body) {
-            return body.waterInputIndex < ctx.renderInputs->View().water.size()
-                && ctx.renderInputs->View().water[body.waterInputIndex].medium.causticsEnabled;
+            return body.waterInputIndex < scene->View().water.size()
+                && scene->View().water[body.waterInputIndex].medium.causticsEnabled;
         });
 }
 
@@ -185,72 +190,79 @@ PostProcCB BuildCausticsConstants(const RenderCausticsInput& source, float time)
 }
 
 // HDR の深度を、専用のテクスチャへ複製する。ピクセルシェーダーは複製を読んで、ワールド座標を復元する。HDR を書き込み先 (加算先) にしながら、同じ深度を読むと、読み取りと書き込みが競合するため。
-void CopyDepthForCaustics(const RenderViewInputs& ctx, ResourceHandle<ShaderTag> depthCopyShader,
+void CopyDepthForCaustics(const WaterCausticsPass::Inputs& in, ResourceHandle<ShaderTag> depthCopyShader,
                           SizedRenderTarget& causticsDepthRT)
 {
-    ctx.commands.SetRenderTarget(causticsDepthRT, ctx.resources);
-    ctx.commands.ClearDepth();
+    auto& commands = in.core.Commands();
+    auto& resources = in.core.Resources();
+    commands.SetRenderTarget(causticsDepthRT, resources);
+    commands.ClearDepth();
     if (depthCopyShader.IsValid()) {
         renderer::DrawCall depthDC;
         depthDC.shader = depthCopyShader;
-        depthDC.pipelineState = ctx.handles.defaultPSO;
+        depthDC.pipelineState = in.common.defaultPSO;
         depthDC.vertexCount = 3;
-        depthDC.textures[srv::DEPTH] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
-        ctx.commands.Submit(depthDC, ctx.resources);
+        depthDC.textures[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(in.core.Res().Target(resname::HDR));
+        commands.Submit(depthDC, resources);
+    }
+}
+
+/// 水の媒質と境界のテクスチャがあれば、コースティクスの描画コールへ結び付ける。無いときは何も足さない。
+void BindWaterTextures(renderer::DrawCall& dc, const WaterCausticsPass::Inputs& in)
+{
+    auto& resources = in.core.Resources();
+    const auto& view = in.view;
+    if (IsWaterMediumActive(in.water, in.access) && view.waterMedium.table.IsValid() && view.waterMediumAtlasRT.IsValid()) {
+        dc.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = view.waterMedium.table;
+        dc.textures[srv::WATER_MEDIUM_ATLAS] = resources.RenderTargets().GetColorTexture(view.waterMediumAtlasRT, 0);
+    }
+    if (IsWaterInterfaceActive(in.water, in.access) && view.waterInterfaceRT.IsValid()) {
+        dc.textures[srv::WATER_INTERFACE] = resources.RenderTargets().GetColorTexture(view.waterInterfaceRT, 0);
     }
 }
 
 // 描き込み先を HDR へ戻し、コースティクスの描画コールを組み立てて提出する。カメラ・ライト・影の定数と、水の媒質・境界・模様・深度・影のテクスチャを結び付ける。
-void DrawCausticsFullscreen(const RenderViewInputs& ctx, ResourceHandle<ShaderTag> causticsShader,
+void DrawCausticsFullscreen(const WaterCausticsPass::Inputs& in, ResourceHandle<ShaderTag> causticsShader,
                             ResourceHandle<TextureTag> causticsTex, SizedRenderTarget& causticsDepthRT)
 {
-    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
+    auto& resources = in.core.Resources();
+    PassResources res = in.core.Res();
+    in.core.Commands().SetRenderTarget(res.Target(resname::HDR), resources);
 
     renderer::DrawCall dc;
     dc.shader = causticsShader;
-    dc.pipelineState = ctx.handles.causticsPSO;
+    dc.pipelineState = in.common.causticsPSO;
     dc.vertexCount = 3;
-    dc.constantBuffers[cb::CAMERA] = ctx.handles.frameCB;
-    dc.constantBuffers[cb::LIGHT] = ctx.handles.lightCB;
-    dc.constantBuffers[cb::SHADOW] = ctx.handles.shadowCB;
-    dc.constantBuffers[cb::POSTPROC] = ctx.handles.postprocCB;
-    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
-    if (IsWaterMediumActive(ctx) && ctx.handles.waterMediumTable.IsValid()
-        && ctx.handles.waterMediumAtlasRT && ctx.handles.waterMediumAtlasRT->IsValid()) {
-        dc.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ctx.handles.waterMediumTable;
-        dc.textures[srv::WATER_MEDIUM_ATLAS] = ctx.resources.RenderTargets().GetColorTexture(*ctx.handles.waterMediumAtlasRT, 0);
-    }
-    if (IsWaterInterfaceActive(ctx) && ctx.handles.waterInterfaceRT
-        && ctx.handles.waterInterfaceRT->IsValid()) {
-        dc.textures[srv::WATER_INTERFACE] = ctx.resources.RenderTargets().GetColorTexture(*ctx.handles.waterInterfaceRT, 0);
-    }
+    dc.constantBuffers[cb::CAMERA] = in.common.frameCB;
+    dc.constantBuffers[cb::LIGHT] = in.common.lightCB;
+    dc.constantBuffers[cb::SHADOW] = in.shadow.shadowCB;
+    dc.constantBuffers[cb::POSTPROC] = in.postProcessResources.postprocCB;
+    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = in.view.advancedGraphicsCB;
+    BindWaterTextures(dc, in);
     dc.textures[srv::CAUSTICS] = causticsTex;
-    dc.textures[srv::DEPTH] = ctx.resources.RenderTargets().GetDepthTexture(causticsDepthRT);
-    dc.textures[srv::SHADOW] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
-    ctx.commands.Submit(dc, ctx.resources);
+    dc.textures[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(causticsDepthRT);
+    dc.textures[srv::SHADOW] = resources.RenderTargets().GetDepthTexture(res.Target(resname::SHADOW_MAP));
+    in.core.Commands().Submit(dc, resources);
 }
 
 } // namespace
 
-void ExecuteCausticsPass(const RenderViewInputs& ctx)
+void WaterCausticsPass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
 {
     // コースティクスのパス。水中の光の模様を、HDR バッファへ加算して描く。全画面の三角形で描き、画素ごとに、深度からワールド座標を復元して、水面を通った光が当たるかを計算する。
-    const auto& owned = ctx.resources.Lifetime().AcquireOwnedSystem<CausticsResources>();
-    if (!owned.causticsShader.IsValid() || !ctx.handles.causticsPSO.IsValid()) {
+    const CausticsResources& owned = in.caustics;
+    if (!owned.causticsShader.IsValid() || !in.common.causticsPSO.IsValid()) {
         return;
     }
 
     // コースティクスが有効 (環境の設定、または水中の媒質のどちらか) でなければ、何もしない。
-    const auto& source = ctx.Environment().caustics;
-    if (!source.enabled && !HasMediumCaustics(ctx)) {
+    const auto& source = in.passInputs.Environment().caustics;
+    if (!source.enabled && !HasMediumCaustics(in)) {
         return;
     }
 
-    // 深度の複製先は、ビューが持つ作業用のテクスチャ。無ければ描かない。
-    if (!ctx.handles.causticsDepthRT) {
-        return;
-    }
-    renderer::SizedRenderTarget& s_causticsDepthRT = *ctx.handles.causticsDepthRT;
+    // 深度の複製先は、ビューが持つ作業用のテクスチャ。
+    renderer::SizedRenderTarget& causticsDepthRT = in.view.causticsDepthRT;
 
     const auto fallbackCaustics = owned.fallbackCaustics;
     const auto depthCopyShader = owned.depthCopyShader;
@@ -259,7 +271,7 @@ void ExecuteCausticsPass(const RenderViewInputs& ctx)
     }
 
     // 複製先のテクスチャを、画面と同じ大きさに用意する。使う模様は、環境で指定されたものがあればそれを、無ければ代わりの模様を使う。
-    (void)s_causticsDepthRT.Ensure(ctx.resources, ctx.width, ctx.height, CAUSTICS_DEPTH_DESC);
+    (void)causticsDepthRT.Ensure(in.core.Resources(), in.layout.width, in.layout.height, CAUSTICS_DEPTH_DESC);
 
     renderer::ResourceHandle<renderer::TextureTag> causticsTex = fallbackCaustics;
     if (source.texture.IsValid()) {
@@ -267,29 +279,25 @@ void ExecuteCausticsPass(const RenderViewInputs& ctx)
     }
 
     // コースティクスの設定を、シェーダーの定数へ詰めて書き込む。
-    PostProcCB postData = BuildCausticsConstants(source, ctx.time);
-    ctx.resources.Update(ctx.handles.postprocCB, &postData, sizeof(PostProcCB));
+    PostProcCB postData = BuildCausticsConstants(source, in.passInputs.time);
+    in.core.Resources().Update(in.postProcessResources.postprocCB, &postData, sizeof(PostProcCB));
 
-    CopyDepthForCaustics(ctx, depthCopyShader, s_causticsDepthRT);
-    DrawCausticsFullscreen(ctx, owned.causticsShader, causticsTex, s_causticsDepthRT);
+    CopyDepthForCaustics(in, depthCopyShader, causticsDepthRT);
+    DrawCausticsFullscreen(in, owned.causticsShader, causticsTex, causticsDepthRT);
 }
 
-
-void WaterCausticsPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
+void WaterCausticsPass::Setup(PassBuilder& builder, const Plan& plan) const
 {
     // HDR を読み書きし、影を読むことを宣言する。水の媒質や境界が計画されているときは、そのテクスチャの読み取りも宣言する。
     builder.ReadWrite(resname::HDR).Read(resname::SHADOW_MAP);
-    if (ctx.waterMediumPlanned) {
+    if (plan.water.waterMediumPlanned) {
         builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
-    if (ctx.waterInterfacePlanned) {
+    if (plan.water.waterInterfacePlanned) {
         builder.Read(resname::WATER_INTERFACE).ReadBlackboardIfWritten(bbkey::WATER_INTERFACE_INVALIDATED);
     }
 }
 
-void WaterCausticsPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
-{
-    // コースティクスの描画を実行する。
-    ExecuteCausticsPass(ctx);
-}
+FBZZ_DEFINE_PASS_WITH(WaterCausticsPass, FBZZ_GRAPHICS_API);
+
 } // namespace fbzz::renderer

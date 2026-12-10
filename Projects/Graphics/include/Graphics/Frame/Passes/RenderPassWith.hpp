@@ -6,10 +6,10 @@
 /// @note 読む部品の宣言はパスの中の構造体 1 か所だけ。テンプレート引数の一覧・別の対応表・コピー用の関数は要らない。
 /// @note   Plan   … IsEnabled と Setup が読むもの。trivially copyable な部品だけ。中身が前回と同じなら計画 (IsEnabled・Setup) を省ける。
 /// @note   Inputs … Run (描画の記録) が読むもの。
-/// @note 部品は const 参照のメンバーとして型だけを書く。取り出し方は PassPartSource.hpp を参照。
+/// @note 部品は const 参照のメンバーとして型だけを書く (取り出し方は PassPartSource.hpp)。例外: Inputs だけは `RenderViewResources& view` を非 const で書ける (ビュー専用の描画先の確保など)。
 /// @note Plan を持たないパスは `Setup(PassBuilder&)` と (任意で) `IsEnabled()` を、Inputs を持たないパスは `Run(PassResources&, RenderPassOutputs&)` を書く。
 /// @note IsEnabled を書かなければ常にグラフへ載る。Plan を持たないパスは計画を省けず (HasPlanSnapshot が false)、毎フレーム呼ばれる。
-/// @note 書き方の例は Scratch/ReadabilityAudit/Design-InputsNarrowing.md の 8-2 と 8-6。
+/// @note 別の翻訳単位でパスを作るなら、ヘッダーに FBZZ_DECLARE_PASS_WITH を、本体の .cpp に FBZZ_DEFINE_PASS_WITH を書く (末尾のマクロを参照)。
 #pragma once
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
@@ -134,3 +134,16 @@ public:
 };
 
 }
+
+/// @brief パスのクラス定義の直後 (ヘッダー) に書く。別の翻訳単位が `RenderPassWith<PassClass>` の本体を作らず、本体の .cpp のものを使う。
+/// @param[in] PassClass `RenderPassWith<PassClass>` を継承したパスのクラス名。
+/// @param[in] ApiMacro 他のモジュールへ公開するときの dllexport / dllimport の指定 (例: FBZZ_GRAPHICS_API)。
+/// @note パスを作る側 (`AddPass<PassClass>()`) が部品の型のヘッダーを読まずに済む。部品の型が .cpp の中だけにある場合もこれで書ける。
+/// @see https://en.cppreference.com/w/cpp/language/class_template#Explicit_instantiation Explicit instantiation (extern template)
+#define FBZZ_DECLARE_PASS_WITH(PassClass, ApiMacro) extern template class ApiMacro ::fbzz::renderer::RenderPassWith<PassClass>
+
+/// @brief パスの本体の .cpp に、部品の型の include がそろった後で書く。`RenderPassWith<PassClass>` の Setup・IsEnabled・Execute をここで作る。
+/// @param[in] PassClass `RenderPassWith<PassClass>` を継承したパスのクラス名。
+/// @param[in] ApiMacro FBZZ_DECLARE_PASS_WITH と同じ指定。
+#define FBZZ_DEFINE_PASS_WITH(PassClass, ApiMacro) template class ApiMacro ::fbzz::renderer::RenderPassWith<PassClass>
+

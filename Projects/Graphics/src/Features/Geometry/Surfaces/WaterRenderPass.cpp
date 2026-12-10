@@ -11,6 +11,7 @@
 #include <Graphics/Features/Geometry/Surfaces/WaterRenderPass.hpp>
 #include <Graphics/Features/Geometry/ForwardShadingBindings.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Constants/WaterConstantsCB.hpp>
@@ -174,7 +175,7 @@ void DrawWaterCrestSpray(const RenderViewInputs& ctx, RenderPassOutputs& out, co
         call.constantBuffers[cb::LIGHT] = pass.lightCB;
         call.textures[srv::WATER_FOAM] = input.foam;
         if (hasExclusions) {
-            call.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ctx.handles.waterMediumTable;
+            call.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ReadPart<RenderViewResources>(ctx).waterMedium.table;
             call.textures[srv::WATER_MEDIUM_ATLAS] = pass.mediumAtlas;
         }
         SubmitCounted(ctx, out, call);
@@ -191,8 +192,9 @@ std::vector<uint32_t> BuildMediumBodyTable(const RenderViewInputs& ctx, size_t w
     if (!ready) {
         return table;
     }
-    for (uint32_t bodyIndex = 0u; bodyIndex < ctx.handles.waterMediumBodies.size(); ++bodyIndex) {
-        const uint32_t inputIndex = ctx.handles.waterMediumBodies[bodyIndex].waterInputIndex;
+    const auto& bodies = ReadPart<RenderViewResources>(ctx).waterMedium.bodies;
+    for (uint32_t bodyIndex = 0u; bodyIndex < bodies.size(); ++bodyIndex) {
+        const uint32_t inputIndex = bodies[bodyIndex].waterInputIndex;
         if (inputIndex < table.size()) {
             table[inputIndex] = bodyIndex;
         }
@@ -314,7 +316,7 @@ struct WaterInputDrawer {
         }
         BindForwardShadingResources(call, ctx);
         if (bindOwnerMedium) {
-            call.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ctx.handles.waterMediumTable;
+            call.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ReadPart<RenderViewResources>(ctx).waterMedium.table;
             call.textures[srv::WATER_MEDIUM_ATLAS] = pass.mediumAtlas;
         }
         // 旧式のシェーダーは、テクスチャのスロット t0・t1・t2・t7 を使うことがある。外観のテクスチャを、そのスロットへ渡す。プロジェクトの 8 スロットはすべて bindless の番号でも使える。

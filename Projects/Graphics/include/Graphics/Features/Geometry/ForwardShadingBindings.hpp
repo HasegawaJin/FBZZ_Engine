@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -16,12 +18,12 @@ namespace fbzz::renderer {
 inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const RenderViewInputs& ctx,
                                         bool forceLinearLights = false)
 {
-    const auto mediumAtlas = IsWaterMediumActive(ctx) && ctx.handles.waterMediumAtlasRT
-        && ctx.handles.waterMediumAtlasRT->IsValid()
-        ? ctx.resources.RenderTargets().GetColorTexture(*ctx.handles.waterMediumAtlasRT, 0)
+    const auto& view = ReadPart<RenderViewResources>(ctx);
+    const auto mediumAtlas = IsWaterMediumActive(ctx) && view.waterMediumAtlasRT.IsValid()
+        ? ctx.resources.RenderTargets().GetColorTexture(view.waterMediumAtlasRT, 0)
         : renderer::ResourceHandle<renderer::TextureTag>{};
-    if (IsWaterMediumActive(ctx) && ctx.handles.waterMediumTable.IsValid() && mediumAtlas.IsValid()) {
-        drawCall.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ctx.handles.waterMediumTable;
+    if (IsWaterMediumActive(ctx) && view.waterMedium.table.IsValid() && mediumAtlas.IsValid()) {
+        drawCall.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = view.waterMedium.table;
         drawCall.textures[srv::WATER_MEDIUM_ATLAS] = mediumAtlas;
     } else {
         drawCall.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = {};

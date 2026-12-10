@@ -5,11 +5,19 @@
 #pragma once
 #include <Graphics/Api.hpp>
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
+#include <Graphics/Frame/Passes/RenderPassWith.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Features/PostProcess/PostProcessResources.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 
 #include <cstdint>
 #include <span>
 
 namespace fbzz::renderer {
+
 FBZZ_GRAPHICS_API void ExecuteCustomPostProcessPass(const RenderViewInputs&, uint32_t, uint32_t);
 FBZZ_GRAPHICS_API void ExecuteCustomHdrPass(const RenderViewInputs&, uint32_t);
 
@@ -18,8 +26,6 @@ struct RenderViewInputs;
 struct RenderPassOutputs;
 
 FBZZ_GRAPHICS_API void ExecuteBloomPass(const RenderViewInputs& ctx);
-FBZZ_GRAPHICS_API void ExecuteSSAOPass(const RenderViewInputs& ctx);
-FBZZ_GRAPHICS_API void ExecuteCausticsPass(const RenderViewInputs& ctx);
 /// @brief Composite を記録する。
 /// @param[in,out] ctx 当該ビューの文脈。
 /// @param[in] output Composite の書き込み先。LDR 後処理があれば LDR、無ければチェーンの終端。
@@ -70,8 +76,6 @@ FBZZ_GRAPHICS_API void ExecuteVolumetricCloudPass(const RenderViewInputs& ctx);
 /// @note 依らず CB の内容が保証されている必要がある。
 FBZZ_GRAPHICS_API bool UpdateVolumetricCloudConstants(const RenderViewInputs& ctx);
 
-/// @note Contact Shadows — スクリーンスペースで小物直下の接触影を高精度に生成する。
-FBZZ_GRAPHICS_API void ExecuteContactShadowsPass(const RenderViewInputs& ctx);
 
 /// @note TAA — テンポラルアンチエイリアシング。前フレームバッファと現フレームをブレンドする。
 /// @param[in] staticView 前回と同じ非ジッター射影・幾何・被覆がホスト側で証明できる場合だけ true。
@@ -104,21 +108,55 @@ public:
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override;
 };
 
-class ContactShadowsPass final : public IRenderPass {
+/// @brief コンタクトシャドウ — スクリーンスペースで小物直下の接触影を高精度に生成する。
+/// @note RenderPassWith で書いたパス。読む部品は Plan (計画) と Inputs (記録) の宣言に並ぶものだけ。
+class ContactShadowsPass final : public RenderPassWith<ContactShadowsPass> {
 public:
-    FBZZ_GRAPHICS_API std::string_view Name() const override;
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override;
-};
+    /// @brief 計画 (IsEnabled・Setup) が読む部品。中身が前回と同じなら計画を省ける。
+    struct Plan {
+        const ContactShadowSettings& contactShadow; ///< 接触影の設定 (有効かどうか)。
+    };
+    /// @brief 記録 (Run) が読む部品。
+    struct Inputs {
+        const ViewCore& core; ///< 描画の記録・資源の更新・申告した資源の取得。
+        const RenderViewLayout& layout; ///< ビューの解像度と、GBuffer の深度が書き終わっているか。
+        const ContactShadowSettings& contactShadow; ///< 接触影の設定。
+        const CommonRenderResources& common; ///< フレーム・ライトの定数バッファ。
+        const PostProcessResources& postProcessResources; ///< 接触影のコンピュートシェーダー。
+        const RenderViewResources& view; ///< ビュー専用の拡張グラフィックス定数バッファ。
+    };
 
-class SSAOPass final : public IRenderPass {
-public:
-    FBZZ_GRAPHICS_API std::string_view Name() const override;
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override;
+    std::string_view Name() const override { return "ContactShadows"; }
+    FBZZ_GRAPHICS_API bool IsEnabled(const Plan& plan) const;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const Plan& plan) const;
+    FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
+FBZZ_DECLARE_PASS_WITH(ContactShadowsPass, FBZZ_GRAPHICS_API);
+
+/// @brief SSAO — GBuffer の法線と深度から、周囲の光が届きにくい場所を暗くする (スクリーンスペース AO)。
+class SSAOPass final : public RenderPassWith<SSAOPass> {
+public:
+    /// @brief 計画 (IsEnabled・Setup) が読む部品。
+    struct Plan {
+        const RenderScreenSpaceState& screenSpace; ///< ビューを組む側が決めた画面空間の計画 (ssaoEnabled)。
+    };
+    /// @brief 記録 (Run) が読む部品。
+    struct Inputs {
+        const ViewCore& core; ///< 描画の記録・資源の更新・申告した資源の取得。
+        const RenderViewLayout& layout; ///< ビューの解像度。
+        const PostProcessSettings& postProcess; ///< ポストプロセスの設定 (AO の強さ)。
+        const GeometrySettings& geometry; ///< ジオメトリの設定 (非同期コンピュートを使うか)。
+        const CommonRenderResources& common; ///< フレームの定数バッファ。
+        const PostProcessResources& postProcessResources; ///< AO とぼかしのシェーダー・ポストプロセス定数バッファ。
+        const RenderViewResources& view; ///< ビュー専用の AO 作業用テクスチャ。
+    };
+
+    std::string_view Name() const override { return "SSAO"; }
+    FBZZ_GRAPHICS_API bool IsEnabled(const Plan& plan) const;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const Plan& plan) const;
+    FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
+};
+FBZZ_DECLARE_PASS_WITH(SSAOPass, FBZZ_GRAPHICS_API);
 
 class SSRPass final : public IRenderPass {
 public:
