@@ -225,18 +225,9 @@ static_assert(std::tuple_size_v<std::remove_cvref_t<decltype(RENDER_SETTINGS_SEC
 
 namespace detail {
 
-/// @brief メンバーポインター型 Section Owner::* から Section を取り出す。
-template<typename MemberPointer>
-struct SectionOfPointer;
-
-template<typename Section, typename Owner>
-struct SectionOfPointer<Section Owner::*> {
-    using Type = Section; ///< 節の型。
-};
-
 /// @brief RENDER_SETTINGS_SECTIONS の Index 番目の節の型。
 template<std::size_t Index>
-using SectionAt = typename SectionOfPointer<std::tuple_element_t<Index, std::remove_cvref_t<decltype(RENDER_SETTINGS_SECTIONS)>>>::Type;
+using SectionAt = typename ValueOfMemberPointer<std::tuple_element_t<Index, std::remove_cvref_t<decltype(RENDER_SETTINGS_SECTIONS)>>>::Type;
 
 /// @brief RENDER_SETTINGS_SECTIONS に型 Section の節がいくつあるか。
 template<typename Section>

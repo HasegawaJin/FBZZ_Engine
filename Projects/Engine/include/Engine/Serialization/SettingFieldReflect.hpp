@@ -176,6 +176,8 @@ void ReflectOne(scene::IReflector& reflector, Owner& object, const renderer::Set
             return;
         }
         reflector.UInt32Field(key, value);
+    } else if constexpr (std::is_same_v<Value, std::string>) {
+        reflector.Field(key, value);
     } else if constexpr (std::is_same_v<Value, float[2]>) {
         ReflectFloatArray(reflector, key, value);
     } else if constexpr (std::is_same_v<Value, float[3]>) {
@@ -204,7 +206,7 @@ template<typename Field>
 /// @param[in,out] object 項目を持つ設定構造体。
 /// @param[in] fields object の型の項目一覧 (SettingField の std::tuple)。
 /// @param[in] format 保存先の形式。この形式の保存対象でない項目は宣言しない。
-/// @note 対応する型は bool / int / float / uint32_t / 列挙型 / float[2..4]。std::vector は何もせず読み飛ばし、呼び出し側が手で宣言する。それ以外の型を一覧へ置くとコンパイルエラーになる。
+/// @note 対応する型は bool / int / float / uint32_t / 列挙型 / std::string / float[2..4]。std::vector と入れ子の節は何もせず読み飛ばし、vector は呼び出し側が手で宣言する。それ以外の型を一覧へ置くとコンパイルエラーになる。
 /// @note 保存名 (labels.names) のない列挙型は整数として読み書きする。
 template<typename Owner, typename Fields>
 void ReflectSettingFields(scene::IReflector& reflector, Owner& object, const Fields& fields, SettingFormat format)
@@ -215,7 +217,8 @@ void ReflectSettingFields(scene::IReflector& reflector, Owner& object, const Fie
             return;
         }
         // リスト型は要素の追加・削除を伴い保存先ごとに形が違うので、ここでは宣言せず呼び出し側が手で宣言する。
-        if constexpr (!setting_field_detail::IS_LIST_VALUE<Value>) {
+        // 入れ子の節 (それ自身が項目一覧を持つ構造体) は保存先を持たないので宣言しない。
+        if constexpr (!setting_field_detail::IS_LIST_VALUE<Value> && !renderer::HAS_SETTING_FIELDS<Value>) {
             setting_field_detail::ReflectOne(reflector, object, field, format);
         }
     });

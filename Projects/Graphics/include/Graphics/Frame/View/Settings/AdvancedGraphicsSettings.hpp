@@ -1,5 +1,5 @@
 /// @file    AdvancedGraphicsSettings.hpp
-/// @brief   追加コストの大きい描画機能 (IBL・SSR・体積光・Froxel フォグ・自動露出・TAA など) の設定。
+/// @brief   追加コストの大きい描画機能 (IBL・SSR・体積光・Froxel フォグ・自動露出・TAA など) の設定と項目一覧。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
@@ -23,6 +23,24 @@ struct IBLSettings {
     std::string prefilterPath;          ///< Specular prefiltered cubemap (.dds)
 };
 
+/// @brief IBLSettings の項目一覧。
+/// @note 全項目が実行時だけの値。環境光は EnvironmentLightComponent が毎フレーム書き込み、アセットも Volume も保存・供給しない。
+inline constexpr auto IBL_SETTINGS_FIELDS = std::tuple{
+    RuntimeField("enabled", &IBLSettings::enabled),
+    RuntimeField("intensity", &IBLSettings::intensity),
+    RuntimeField("diffuseScale", &IBLSettings::diffuseScale),
+    RuntimeField("specularScale", &IBLSettings::specularScale),
+    RuntimeField("maxMipLevel", &IBLSettings::maxMipLevel),
+    RuntimeField("irradiancePath", &IBLSettings::irradiancePath),
+    RuntimeField("prefilterPath", &IBLSettings::prefilterPath),
+};
+static_assert(IsCompleteSettingFieldList<IBLSettings>(IBL_SETTINGS_FIELDS),
+    "IBLSettings にメンバーを足したら IBL_SETTINGS_FIELDS へも 1 行足すこと。");
+
+/// @brief IBLSettings の項目一覧を、節ごとの処理 (コピー・Reflect・Volume の上書き) が型から引けるよう登録する。
+template<>
+inline constexpr auto SETTING_FIELDS_OF<IBLSettings> = IBL_SETTINGS_FIELDS;
+
 /// @note SSRSettings — スクリーンスペース反射。金属・濡れた床・水面の映り込みをリアルタイムに表現。
 /// @note キューブマップでは静的シーンしか反射できないが、SSR は動的オブジェクトも映せる。
 struct SSRSettings {
@@ -32,6 +50,22 @@ struct SSRSettings {
     int   steps       = 32;  ///< レイマーチの最大ステップ数。
     float intensity   = 0.8f;  ///< 反射の強度。
 };
+
+/// @brief SSRSettings の項目一覧。Volume の効果 "SSR" の上書きがここから動く。
+/// @note 並びは Volume の Inspector に出る順。`Within` は Volume の Inspector の範囲、`InEffect` の数値は効果を追加した直後の既定値 (設定の既定値と違う項目がある)。
+inline constexpr auto SSR_SETTINGS_FIELDS = std::tuple{
+    VolumeField("enabled", &SSRSettings::enabled).EnablesEffect("SSR"),
+    VolumeField("maxDistance", &SSRSettings::maxDistance).Within(1, 200).InEffect("SSR", 50.0f),
+    VolumeField("thickness", &SSRSettings::thickness).Within(0.01, 2).InEffect("SSR", 0.15f),
+    VolumeField("intensity", &SSRSettings::intensity).Within(0, 1).InEffect("SSR", 0.8f),
+    VolumeField("steps", &SSRSettings::steps).Within(8, 128).InEffect("SSR", 64),
+};
+static_assert(IsCompleteSettingFieldList<SSRSettings>(SSR_SETTINGS_FIELDS),
+    "SSRSettings にメンバーを足したら SSR_SETTINGS_FIELDS へも 1 行足すこと。");
+
+/// @brief SSRSettings の項目一覧を、節ごとの処理 (コピー・Reflect・Volume の上書き) が型から引けるよう登録する。
+template<>
+inline constexpr auto SETTING_FIELDS_OF<SSRSettings> = SSR_SETTINGS_FIELDS;
 
 /// @note VolumetricLightSettings — レイマーチによる体積光（ゴッドレイ・霧中の光柱）。
 struct VolumetricLightSettings {
@@ -52,6 +86,39 @@ struct VolumetricLightSettings {
     float edgeFade   = 0.2f;
     float tint[3]    = { 1.0f, 1.0f, 1.0f }; ///< 光芒に掛ける色
 };
+
+/// @brief VolumetricLightSettings の項目一覧。Volume の効果 "VolumetricLight" の上書きがここから動く。
+/// @note 並びは Volume の Inspector に出る順。`VolumeKey` の綴りは保存済みの .fzdata が使うキーで、設定のメンバー名 (minDist / maxDist) と違う。
+/// @note maxDist の上限が 4000 なのは、屋外の光芒が雲の切れ間から地面まで伸びるため 200 では足りないから。
+inline constexpr auto VOLUMETRIC_LIGHT_SETTINGS_FIELDS = std::tuple{
+    VolumeField("enabled", &VolumetricLightSettings::enabled).EnablesEffect("VolumetricLight"),
+    VolumeField("scattering", &VolumetricLightSettings::scattering).Within(0, 1).InEffect("VolumetricLight", 0.3f)
+        .VolumeLabel("Anisotropy (g)")
+        .VolumeTip("0 is uniform in all directions. Higher values get stronger when looking toward the light source."),
+    VolumeField("intensity", &VolumetricLightSettings::intensity).Within(0, 8).InEffect("VolumetricLight", 0.8f)
+        .VolumeLabel("Intensity (×)"),
+    VolumeField("tint", &VolumetricLightSettings::tint).InEffect("VolumetricLight", 1.0f, 1.0f, 1.0f),
+    VolumeField("minDist", &VolumetricLightSettings::minDist).Within(0, 500).InEffect("VolumetricLight", 0.0f)
+        .VolumeKey("minDistance").VolumeLabel("Start Distance (m)"),
+    VolumeField("maxDist", &VolumetricLightSettings::maxDist).Within(1, 4000).InEffect("VolumetricLight", 30.0f)
+        .VolumeKey("maxDistance").VolumeLabel("Max Distance (m)"),
+    VolumeField("edgeFade", &VolumetricLightSettings::edgeFade).Within(0, 1).InEffect("VolumetricLight", 0.2f)
+        .VolumeLabel("Edge Fade (0–1)"),
+    VolumeField("density", &VolumetricLightSettings::density).Within(0, 0.2).InEffect("VolumetricLight", 0.0f)
+        .VolumeLabel("Extinction (1/m)").VolumeStep(0.0001)
+        .VolumeTip("Attenuation of the light shafts before they reach the camera. 0 means no distance attenuation."),
+    VolumeField("heightFalloff", &VolumetricLightSettings::heightFalloff).Within(0, 0.5).InEffect("VolumetricLight", 0.0f)
+        .VolumeLabel("Height Falloff (1/m)").VolumeStep(0.0001),
+    VolumeField("heightStart", &VolumetricLightSettings::heightStart).Within(-500, 500).InEffect("VolumetricLight", 0.0f)
+        .VolumeLabel("Base Height (m)"),
+    VolumeField("steps", &VolumetricLightSettings::steps).Within(4, 128).InEffect("VolumetricLight", 32),
+};
+static_assert(IsCompleteSettingFieldList<VolumetricLightSettings>(VOLUMETRIC_LIGHT_SETTINGS_FIELDS),
+    "VolumetricLightSettings にメンバーを足したら VOLUMETRIC_LIGHT_SETTINGS_FIELDS へも 1 行足すこと。");
+
+/// @brief VolumetricLightSettings の項目一覧を、節ごとの処理 (コピー・Reflect・Volume の上書き) が型から引けるよう登録する。
+template<>
+inline constexpr auto SETTING_FIELDS_OF<VolumetricLightSettings> = VOLUMETRIC_LIGHT_SETTINGS_FIELDS;
 
 /// @note FroxelFogSettings — 視錐台を 3D グリッドへ切って霧を焼く方式の体積フォグ。
 /// @note VolumetricLightSettings は画面空間レイマーチで解像度に比例して重く、Directional 1 本
@@ -85,6 +152,45 @@ struct FroxelFogSettings {
     float lightScattering = 2.0f;
 };
 
+/// @brief FroxelFogSettings の項目一覧。Volume の効果 "FroxelFog" の上書きがここから動く。
+/// @note アセット (.fzdata) の `[froxel]` 節が保存するのはグリッド寸法 (gridX / gridY / gridZ) だけ。それ以外の項目は Volume が供給するので、アセットは保存もコピーもしない。
+/// @note 並びは Volume の Inspector に出る順 (グリッド寸法はアセット側の並びを保つため連続させている)。
+/// @note グリッド寸法は Volume でブレンドしない。解像度が変わるとボリュームの再確保が走るため、アセットが保存する値を使う。
+inline constexpr auto FROXEL_FOG_SETTINGS_FIELDS = std::tuple{
+    VolumeField("enabled", &FroxelFogSettings::enabled).EnablesEffect("FroxelFog"),
+    AssetField("gridX", &FroxelFogSettings::gridX).Within(1, MAX_SETTING_DIMENSION),
+    AssetField("gridY", &FroxelFogSettings::gridY).Within(1, MAX_SETTING_DIMENSION),
+    AssetField("gridZ", &FroxelFogSettings::gridZ).Within(1, MAX_SETTING_DIMENSION),
+    VolumeField("density", &FroxelFogSettings::density).Within(0, 0.5).InEffect("FroxelFog", 0.02f)
+        .VolumeLabel("Density (1/m)").VolumeStep(0.0001)
+        .VolumeTip("In uniform fog, at 0.0100, about 37% of the background light passes through after 100 m."),
+    VolumeField("albedo", &FroxelFogSettings::albedo).InEffect("FroxelFog", 1.0f, 1.0f, 1.0f),
+    VolumeField("emissive", &FroxelFogSettings::emissive).InEffect("FroxelFog", 0.0f, 0.0f, 0.0f),
+    VolumeField("anisotropy", &FroxelFogSettings::anisotropy).Within(-0.95, 0.95).InEffect("FroxelFog", 0.4f)
+        .VolumeLabel("Anisotropy (g)")
+        .VolumeTip("0 is uniform in all directions. Positive values strengthen back-lit scattering and negative values strengthen front-lit scattering."),
+    VolumeField("lightScattering", &FroxelFogSettings::lightScattering).Within(0, 8).InEffect("FroxelFog", 2.0f)
+        .VolumeLabel("Light Scattering (×)")
+        .VolumeTip("How strongly the sun, point lights, spot lights and so on light the fog. 1 is the baseline; 2 doubles the scattered light."),
+    VolumeField("heightFalloff", &FroxelFogSettings::heightFalloff).Within(0, 0.5).InEffect("FroxelFog", 0.0f)
+        .VolumeLabel("Height Falloff (1/m)").VolumeStep(0.0001)
+        .VolumeTip("How fast the fog thins above the reference height. At 0.0100, the density is about 37% at 100 m above it."),
+    VolumeField("heightStart", &FroxelFogSettings::heightStart).Within(-500, 500).InEffect("FroxelFog", 0.0f)
+        .VolumeLabel("Base Height (m)"),
+    VolumeField("nearDistance", &FroxelFogSettings::nearDistance).Within(0.01, 10).InEffect("FroxelFog", 0.1f)
+        .VolumeLabel("Near Distance (m)"),
+    VolumeField("farDistance", &FroxelFogSettings::farDistance).Within(1, 500).InEffect("FroxelFog", 64.0f)
+        .VolumeLabel("Far Distance (m)"),
+    VolumeField("ambient", &FroxelFogSettings::ambient).Within(0, 4).InEffect("FroxelFog", 1.0f)
+        .VolumeLabel("Ambient Light (×)"),
+};
+static_assert(IsCompleteSettingFieldList<FroxelFogSettings>(FROXEL_FOG_SETTINGS_FIELDS),
+    "FroxelFogSettings にメンバーを足したら FROXEL_FOG_SETTINGS_FIELDS へも 1 行足すこと。");
+
+/// @brief FroxelFogSettings の項目一覧を、節ごとの処理 (コピー・Reflect・Volume の上書き) が型から引けるよう登録する。
+template<>
+inline constexpr auto SETTING_FIELDS_OF<FroxelFogSettings> = FROXEL_FOG_SETTINGS_FIELDS;
+
 /// @note AutoExposureSettings — 画面の明るさから露出を自動で決める (眼の順応)。
 /// @note 単純平均だと空や光源のごく一部の超高輝度が支配する。対数輝度のヒストグラムを作り、
 /// @note 上下のパーセンタイルを捨てて「見ている物」の明るさに合わせる。
@@ -109,6 +215,26 @@ struct AutoExposureSettings {
     float maxExposureEV =  8.0f;  ///< 露出の上限 [EV]。
 };
 
+/// @brief AutoExposureSettings の項目一覧。Volume の効果 "AutoExposure" の上書きがここから動く。
+inline constexpr auto AUTO_EXPOSURE_SETTINGS_FIELDS = std::tuple{
+    VolumeField("enabled", &AutoExposureSettings::enabled).EnablesEffect("AutoExposure"),
+    VolumeField("minEV", &AutoExposureSettings::minEV).Within(-16, 0).InEffect("AutoExposure", -6.0f),
+    VolumeField("maxEV", &AutoExposureSettings::maxEV).Within(0, 20).InEffect("AutoExposure", 14.0f),
+    VolumeField("lowPercent", &AutoExposureSettings::lowPercent).Within(0, 0.95).InEffect("AutoExposure", 0.45f),
+    VolumeField("highPercent", &AutoExposureSettings::highPercent).Within(0.05, 1).InEffect("AutoExposure", 0.95f),
+    VolumeField("speedUp", &AutoExposureSettings::speedUp).Within(0, 20).InEffect("AutoExposure", 3.0f),
+    VolumeField("speedDown", &AutoExposureSettings::speedDown).Within(0, 20).InEffect("AutoExposure", 1.0f),
+    VolumeField("compensation", &AutoExposureSettings::compensation).Within(-5, 5).InEffect("AutoExposure", 0.0f),
+    VolumeField("minExposureEV", &AutoExposureSettings::minExposureEV).Within(-16, 0).InEffect("AutoExposure", -8.0f),
+    VolumeField("maxExposureEV", &AutoExposureSettings::maxExposureEV).Within(0, 16).InEffect("AutoExposure", 8.0f),
+};
+static_assert(IsCompleteSettingFieldList<AutoExposureSettings>(AUTO_EXPOSURE_SETTINGS_FIELDS),
+    "AutoExposureSettings にメンバーを足したら AUTO_EXPOSURE_SETTINGS_FIELDS へも 1 行足すこと。");
+
+/// @brief AutoExposureSettings の項目一覧を、節ごとの処理 (コピー・Reflect・Volume の上書き) が型から引けるよう登録する。
+template<>
+inline constexpr auto SETTING_FIELDS_OF<AutoExposureSettings> = AUTO_EXPOSURE_SETTINGS_FIELDS;
+
 /// @note TAASettings — テンポラルアンチエイリアシング。FXAA より大幅に高品質でサブピクセルを安定させる。
 /// @note 前フレームの情報を蓄積してジャギーを消す。静止シーンはほぼ完璧になる。
 struct TAASettings {
@@ -116,12 +242,37 @@ struct TAASettings {
     float feedback = 0.9f;  ///< 前フレームブレンド比 (0=無効, 0.9=標準, 1=完全履歴)
 };
 
+/// @brief TAASettings の項目一覧。Volume の効果 "TAA" の上書きがここから動く。
+inline constexpr auto TAA_SETTINGS_FIELDS = std::tuple{
+    VolumeField("enabled", &TAASettings::enabled).EnablesEffect("TAA"),
+    VolumeField("feedback", &TAASettings::feedback).Within(0, 1).InEffect("TAA", 0.9f),
+};
+static_assert(IsCompleteSettingFieldList<TAASettings>(TAA_SETTINGS_FIELDS),
+    "TAASettings にメンバーを足したら TAA_SETTINGS_FIELDS へも 1 行足すこと。");
+
+/// @brief TAASettings の項目一覧を、節ごとの処理 (コピー・Reflect・Volume の上書き) が型から引けるよう登録する。
+template<>
+inline constexpr auto SETTING_FIELDS_OF<TAASettings> = TAA_SETTINGS_FIELDS;
+
 /// @note MotionBlurSettings — カメラモーションブラー。映像的な動きの残像表現。
 struct MotionBlurSettings {
     bool  enabled  = false;  ///< モーションブラーを有効にするか。
     float strength = 0.5f;  ///< ブラーの強さ。
     int   samples  = 8;  ///< 速度方向のサンプル数。
 };
+
+/// @brief MotionBlurSettings の項目一覧。Volume の効果 "MotionBlur" の上書きがここから動く。
+inline constexpr auto MOTION_BLUR_SETTINGS_FIELDS = std::tuple{
+    VolumeField("enabled", &MotionBlurSettings::enabled).EnablesEffect("MotionBlur"),
+    VolumeField("strength", &MotionBlurSettings::strength).Within(0, 4).InEffect("MotionBlur", 0.5f),
+    VolumeField("samples", &MotionBlurSettings::samples).Within(2, 32).InEffect("MotionBlur", 16),
+};
+static_assert(IsCompleteSettingFieldList<MotionBlurSettings>(MOTION_BLUR_SETTINGS_FIELDS),
+    "MotionBlurSettings にメンバーを足したら MOTION_BLUR_SETTINGS_FIELDS へも 1 行足すこと。");
+
+/// @brief MotionBlurSettings の項目一覧を、節ごとの処理 (コピー・Reflect・Volume の上書き) が型から引けるよう登録する。
+template<>
+inline constexpr auto SETTING_FIELDS_OF<MotionBlurSettings> = MOTION_BLUR_SETTINGS_FIELDS;
 
 /// @note GTAOSettings — Ground Truth AO (Horizon-Based AO)。SSAO より高品質で接触部の影が自然になる。
 struct GTAOSettings {
@@ -131,6 +282,21 @@ struct GTAOSettings {
     int   slices        = 3;  ///< 水平線探索の方向 (スライス) 数。
     int   stepsPerSlice = 4;  ///< 1 スライスあたりの探索ステップ数。
 };
+
+/// @brief GTAOSettings の項目一覧。Volume の効果 "GTAO" の上書きがここから動く。
+inline constexpr auto GTAO_SETTINGS_FIELDS = std::tuple{
+    VolumeField("enabled", &GTAOSettings::enabled).EnablesEffect("GTAO"),
+    VolumeField("intensity", &GTAOSettings::intensity).Within(0, 4).InEffect("GTAO", 1.0f),
+    VolumeField("radius", &GTAOSettings::radius).Within(0.1, 10).InEffect("GTAO", 1.5f),
+    VolumeField("slices", &GTAOSettings::slices).Within(1, 8).InEffect("GTAO", 8),
+    VolumeField("stepsPerSlice", &GTAOSettings::stepsPerSlice).Within(1, 16).InEffect("GTAO", 8),
+};
+static_assert(IsCompleteSettingFieldList<GTAOSettings>(GTAO_SETTINGS_FIELDS),
+    "GTAOSettings にメンバーを足したら GTAO_SETTINGS_FIELDS へも 1 行足すこと。");
+
+/// @brief GTAOSettings の項目一覧を、節ごとの処理 (コピー・Reflect・Volume の上書き) が型から引けるよう登録する。
+template<>
+inline constexpr auto SETTING_FIELDS_OF<GTAOSettings> = GTAO_SETTINGS_FIELDS;
 
 /// @note ContactShadowSettings — スクリーンスペースコンタクトシャドウ。
 /// @note シャドウマップが捉えられない小物直下の接触影を高精度に表現する。
@@ -142,6 +308,21 @@ struct ContactShadowSettings {
     float thickness = 0.2f;  ///< 深度交差判定の厚み [m]。
 };
 
+/// @brief ContactShadowSettings の項目一覧。Volume の効果 "ContactShadow" の上書きがここから動く。
+inline constexpr auto CONTACT_SHADOW_SETTINGS_FIELDS = std::tuple{
+    VolumeField("enabled", &ContactShadowSettings::enabled).EnablesEffect("ContactShadow"),
+    VolumeField("strength", &ContactShadowSettings::strength).Within(0, 1).InEffect("ContactShadow", 0.5f),
+    VolumeField("rayLength", &ContactShadowSettings::rayLength).Within(0.1, 20).InEffect("ContactShadow", 1.5f),
+    VolumeField("thickness", &ContactShadowSettings::thickness).Within(0.01, 2).InEffect("ContactShadow", 0.2f),
+    VolumeField("steps", &ContactShadowSettings::steps).Within(4, 64).InEffect("ContactShadow", 16),
+};
+static_assert(IsCompleteSettingFieldList<ContactShadowSettings>(CONTACT_SHADOW_SETTINGS_FIELDS),
+    "ContactShadowSettings にメンバーを足したら CONTACT_SHADOW_SETTINGS_FIELDS へも 1 行足すこと。");
+
+/// @brief ContactShadowSettings の項目一覧を、節ごとの処理 (コピー・Reflect・Volume の上書き) が型から引けるよう登録する。
+template<>
+inline constexpr auto SETTING_FIELDS_OF<ContactShadowSettings> = CONTACT_SHADOW_SETTINGS_FIELDS;
+
 /// @note LensFlareSettings — スクリーンスペースレンズフレア。強いライトソースによる光学現象の表現。
 struct LensFlareSettings {
     bool  enabled    = false;  ///< レンズフレアを有効にするか。
@@ -150,6 +331,21 @@ struct LensFlareSettings {
     float haloWidth  = 0.4f;  ///< ハローの幅。
     float distortion = 1.0f;  ///< ゴーストの歪み量。
 };
+
+/// @brief LensFlareSettings の項目一覧。Volume の効果 "LensFlare" の上書きがここから動く。
+inline constexpr auto LENS_FLARE_SETTINGS_FIELDS = std::tuple{
+    VolumeField("enabled", &LensFlareSettings::enabled).EnablesEffect("LensFlare"),
+    VolumeField("intensity", &LensFlareSettings::intensity).Within(0, 4).InEffect("LensFlare", 0.5f),
+    VolumeField("haloWidth", &LensFlareSettings::haloWidth).Within(0, 2).InEffect("LensFlare", 0.4f),
+    VolumeField("distortion", &LensFlareSettings::distortion).Within(0, 4).InEffect("LensFlare", 1.0f),
+    VolumeField("ghostCount", &LensFlareSettings::ghostCount).Within(1, 16).InEffect("LensFlare", 4),
+};
+static_assert(IsCompleteSettingFieldList<LensFlareSettings>(LENS_FLARE_SETTINGS_FIELDS),
+    "LensFlareSettings にメンバーを足したら LENS_FLARE_SETTINGS_FIELDS へも 1 行足すこと。");
+
+/// @brief LensFlareSettings の項目一覧を、節ごとの処理 (コピー・Reflect・Volume の上書き) が型から引けるよう登録する。
+template<>
+inline constexpr auto SETTING_FIELDS_OF<LensFlareSettings> = LENS_FLARE_SETTINGS_FIELDS;
 
 /// @note LUTColorGradingSettings — Renderer互換の32^3 LUTをCPU生成するカラーグレーディング設定。
 /// @note 外部DDSの色空間・RGB軸順・解像度差を排除し、全プロジェクトで同じルックを再現する。
@@ -163,29 +359,21 @@ struct LUTColorGradingSettings {
     float       tint        = 0.0f;  ///< 緑〜マゼンタ方向の色かぶり調整量。0 で無加工。
 };
 
-/// @brief FroxelFogSettings の項目一覧。
-/// @note アセット (.fzdata) の `[froxel]` 節が保存するのはグリッド寸法 (gridX / gridY / gridZ) だけ。それ以外の項目は Volume (FroxelFogOverride) が供給するので、アセットは保存もコピーもしない。
-inline constexpr auto FROXEL_FOG_SETTINGS_FIELDS = std::tuple{
-    VolumeField("enabled", &FroxelFogSettings::enabled),
-    AssetField("gridX", &FroxelFogSettings::gridX).Within(1, MAX_SETTING_DIMENSION),
-    AssetField("gridY", &FroxelFogSettings::gridY).Within(1, MAX_SETTING_DIMENSION),
-    AssetField("gridZ", &FroxelFogSettings::gridZ).Within(1, MAX_SETTING_DIMENSION),
-    VolumeField("nearDistance", &FroxelFogSettings::nearDistance),
-    VolumeField("farDistance", &FroxelFogSettings::farDistance),
-    VolumeField("density", &FroxelFogSettings::density),
-    VolumeField("albedo", &FroxelFogSettings::albedo),
-    VolumeField("emissive", &FroxelFogSettings::emissive),
-    VolumeField("anisotropy", &FroxelFogSettings::anisotropy),
-    VolumeField("heightFalloff", &FroxelFogSettings::heightFalloff),
-    VolumeField("heightStart", &FroxelFogSettings::heightStart),
-    VolumeField("ambient", &FroxelFogSettings::ambient),
-    VolumeField("lightScattering", &FroxelFogSettings::lightScattering),
+/// @brief LUTColorGradingSettings の項目一覧。Volume の効果 "LUTColorGrading" の上書きがここから動く。
+inline constexpr auto LUT_COLOR_GRADING_SETTINGS_FIELDS = std::tuple{
+    VolumeField("enabled", &LUTColorGradingSettings::enabled).EnablesEffect("LUTColorGrading"),
+    VolumeField("blend", &LUTColorGradingSettings::blend).Within(0, 1).InEffect("LUTColorGrading", 1.0f),
+    VolumeField("contrast", &LUTColorGradingSettings::contrast).Within(-1, 2).InEffect("LUTColorGrading", 0.0f),
+    VolumeField("saturation", &LUTColorGradingSettings::saturation).Within(0, 3).InEffect("LUTColorGrading", 1.0f),
+    VolumeField("hueShift", &LUTColorGradingSettings::hueShift).Within(-180, 180).InEffect("LUTColorGrading", 0.0f),
+    VolumeField("temperature", &LUTColorGradingSettings::temperature).Within(-2, 2).InEffect("LUTColorGrading", 0.0f),
+    VolumeField("tint", &LUTColorGradingSettings::tint).Within(-2, 2).InEffect("LUTColorGrading", 0.0f),
 };
-static_assert(IsCompleteSettingFieldList<FroxelFogSettings>(FROXEL_FOG_SETTINGS_FIELDS),
-    "FroxelFogSettings にメンバーを足したら FROXEL_FOG_SETTINGS_FIELDS へも 1 行足すこと。");
+static_assert(IsCompleteSettingFieldList<LUTColorGradingSettings>(LUT_COLOR_GRADING_SETTINGS_FIELDS),
+    "LUTColorGradingSettings にメンバーを足したら LUT_COLOR_GRADING_SETTINGS_FIELDS へも 1 行足すこと。");
 
-/// @brief FroxelFogSettings の項目一覧を、節ごとの処理 (コピー・Reflect) が型から引けるよう登録する。
+/// @brief LUTColorGradingSettings の項目一覧を、節ごとの処理 (コピー・Reflect・Volume の上書き) が型から引けるよう登録する。
 template<>
-inline constexpr auto SETTING_FIELDS_OF<FroxelFogSettings> = FROXEL_FOG_SETTINGS_FIELDS;
+inline constexpr auto SETTING_FIELDS_OF<LUTColorGradingSettings> = LUT_COLOR_GRADING_SETTINGS_FIELDS;
 
 } // namespace fbzz::renderer

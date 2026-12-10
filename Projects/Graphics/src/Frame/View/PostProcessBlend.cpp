@@ -6,6 +6,7 @@
 /// @note t は 0 〜 1 の混ぜ具合 (重み)。
 #include <Graphics/Frame/View/PostProcessBlend.hpp>
 #include <algorithm>
+#include <tuple>
 
 namespace fbzz::renderer {
 
@@ -45,35 +46,28 @@ void BlendColor3(const float (&a)[3], const float (&b)[3], float t, float (&out)
     }
 }
 
+namespace {
+
+/// @brief Volume の節 1 つについて、Volume が供給する項目だけを RenderSettings の同じ型の節へ写す。
+/// @tparam Section 節の型 (SSRSettings など)。RENDER_SETTINGS_SECTIONS にも載っていること。
+/// @param[in] source Volume の合成結果の節。
+/// @param[in,out] out 書き込み先の描画設定。Volume が供給しない項目 (froxelFog のグリッド寸法など) は変更しない。
+template<typename Section>
+void CopyVolumeSection(const Section& source, RenderSettings& out)
+{
+    CopySettingFields(source, FindSettingsSection<Section>(out), SETTING_FIELDS_OF<Section>, SettingOwner::Volume);
+}
+
+} // namespace
+
 void ApplyVolumeSettings(const VolumeSettings& volume, RenderSettings& out)
 {
     // 合成し終えたボリュームの設定を、描画が読む RenderSettings に流し込む。1 フレームの描画の前 (設定の解決後) に呼ばれる。
 
-    // 機能ごとの設定をそのまま上書きする。
-    out.postProcess      = volume.post;
-    out.ssr              = volume.ssr;
-    out.gtao             = volume.gtao;
-    out.contactShadow    = volume.contactShadow;
-    out.taa              = volume.taa;
-    out.motionBlur       = volume.motionBlur;
-    out.volumetricLight  = volume.volumetricLight;
-    // グリッド寸法だけは RenderSettings 側の値を残す。Volume 側は寸法を持たず、
-    // ブレンドすると解像度が毎フレーム変わってボリュームの再確保が走るため、
-    // 中身だけ差し替えて寸法は据え置く。
-    // froxel fog は視錐台を格子 (froxel) に区切るボリューム状の霧で、格子の細かさ (gridX/Y/Z) は GPU のテクスチャ寸法に直結する。
-    {
-        const uint32_t gx = out.froxelFog.gridX;
-        const uint32_t gy = out.froxelFog.gridY;
-        const uint32_t gz = out.froxelFog.gridZ;
-        out.froxelFog       = volume.froxelFog;
-        out.froxelFog.gridX = gx;
-        out.froxelFog.gridY = gy;
-        out.froxelFog.gridZ = gz;
-    }
-    // 残りの機能の設定を上書きする。
-    out.autoExposure     = volume.autoExposure;
-    out.lensFlare        = volume.lensFlare;
-    out.lutColorGrading  = volume.lutColorGrading;
+    // 節ごとに、各項目の一覧で「Volume が供給する」と印を付けた項目だけを写す。
+    // 印のない項目は RenderSettings 側の値を残す。例えば froxelFog のグリッド寸法 (gridX/Y/Z) はアセットが持ち、
+    // ブレンドすると解像度が毎フレーム変わってボリュームの再確保が走るため、Volume は上書きしない。
+    std::apply([&](const auto... member) { (CopyVolumeSection(volume.*member, out), ...); }, VOLUME_SETTINGS_SECTIONS);
 
     // 別々のボリュームが別々のスロットを ON にすると、合成結果として
     // FXAA+TAA / SSAO+GTAO が同時に立ちうる。描画へ渡す直前に、

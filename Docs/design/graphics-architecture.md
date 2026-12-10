@@ -220,7 +220,7 @@ flowchart TB
 | パスの間の受け渡しが `RenderViewInputs` の可変フラグ | 実行結果は型付きのブラックボード、計画値は ctx |
 | PSO を記録中に遅延作成 | 描画を積んだ時点でワーカーが先回りして並列に作り、記録では引くだけ (2026-12-07 の手書きの事前要求は 2026-12-10 に廃止) |
 | `RenderViewInputs::renderer` (`IRenderer` 全体) | `commands`・`info`・`resourceOps`・`rayTracing` の 4 つの狭い窓口。フレーム制御・計測のビュー設定は組み立て側の引数 |
-| `RenderSettings.hpp` (930 行) に全機能の設定構造体。1 項目を構造体・`CopyOwned`・`Reflect`・`[render]` 節の 3〜4 か所で重複管理 | `Frame/View/Settings/*.hpp` へ機能ごとに分割。項目リスト (`SettingField`、キー・メンバーポインター・持ち主・範囲・ProjectSettings 側の別名) を構造体の直下に 1 つ置き、コピー (`CopySettingFields`) と保存 (`util::ReflectSettingFields`) をリスト駆動にした。書き漏れは `static_assert(IsCompleteSettingFieldList<S>(...))` が検出する。散在する 26 個のメンバーは次の段階で同じ仕組みへ移す。Volume 専用の構造体 (`VolumeOverrides` と `ApplyVolumeSettings` が別の既定値・キーで並べている) はまだリスト化していない |
+| `RenderSettings.hpp` (930 行) に全機能の設定構造体。1 項目を構造体・`CopyOwned`・`Reflect`・`[render]` 節の 3〜4 か所で重複管理 | `Frame/View/Settings/*.hpp` へ機能ごとに分割。項目リスト (`SettingField`、キー・メンバーポインター・持ち主・範囲・ProjectSettings 側の別名) を構造体の直下に 1 つ置き、コピー (`CopySettingFields`) と保存 (`util::ReflectSettingFields`) をリスト駆動にした。書き漏れは `static_assert(IsCompleteSettingFieldList<S>(...))` が検出する。散在する 26 個のメンバーは次の段階で同じ仕組みへ移す。残りの節 (IBL・SSR・体積光・Froxel フォグ・自動露出・TAA・モーションブラー・GTAO・接触影・レンズフレア・LUT・postProcess とその入れ子) も項目一覧を持ち、Volume の効果 (`VolumeOverrides.cpp` の表) のキー・既定値・範囲・表示名・説明文は項目の `EnablesEffect` / `InEffect` から、`ApplyVolumeSettings` は持ち主 `Volume` の項目のコピーから、`ApplyQualityPreset` は項目ごとの値の表から動く |
 
 主なコミット (feature/csharp-script): RenderGraph 分割 `16fd1f19`、RT の拡張化 `016d214d`・`38acf0bd`・`d94f8310`、ResourceManager `f2c56283`・`bb4716f1`、DX12 `a8480b24`、描画スレッド `9bfc5be0`、共有資源の解体 `33954e8b`、大きいパス `29787ad8`・`3d90a4dd`・`e839b1e9`、3 層 (このガイドと同じコミット)。
 

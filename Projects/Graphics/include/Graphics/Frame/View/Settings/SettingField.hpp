@@ -4,8 +4,8 @@
 /// @date    2026-12-07
 ///
 /// 設定 1 項目の情報 (保存名・範囲・どの保存先が持つか) を構造体の定義の直下に 1 行だけ書き、
-/// 保存 (TOML)・アセットへのコピー・Inspector の表示をすべてこの一覧から動かすための部品。
-/// 既定値は構造体のメンバー初期化子に書き、一覧には書かない。
+/// 保存 (TOML)・アセットへのコピー・Inspector の表示・Volume の上書きをすべてこの一覧から動かすための部品。
+/// 設定としての既定値は構造体のメンバー初期化子に書く。Volume の効果を追加した直後の既定値だけは、設定の既定値と違うので一覧の項目 (SettingVolume) に書く。
 /// 一覧の書き漏れと重複は IsCompleteSettingFieldList を static_assert に渡して防ぐ。
 #pragma once
 #include <Core/Util/AggregateMemberCount.hpp>
@@ -24,6 +24,7 @@ enum class SettingOwner : uint8_t {
     Asset,   ///< RenderPipelineAsset (.fzdata) が保存し、アセットを適用するときにコピーする。
     Runtime, ///< 実行時だけの値 (診断表示など)。アセットは保存もコピーもしない。
     Volume,  ///< Volume (PostProcessProfile) が供給する値。アセットは保存もコピーもしない。
+    Section, ///< 入れ子の節 (それ自身が項目一覧を持つ構造体)。持ち主は節の中の各項目が決めるので、コピーなどはこの項目を通って節の中の一覧を回す。
 };
 
 /// @brief 解像度やグリッド寸法の上限。符号付き int で表せる最大値で、保存形式の上限と Inspector の上限を揃える。
@@ -45,6 +46,21 @@ struct SettingLabels {
     std::size_t (*parse)(std::string_view text, std::size_t fallback) = nullptr;
 };
 
+/// @brief 項目を Volume の効果 (PostProcessProfile の VolumeOverride) へ出すときの情報。
+/// @note 効果ごとの上書きは、この情報を持つ項目を集めて作る。上書き側にメンバー・既定値・キー名・範囲を別に持たない。
+/// @note 範囲は SettingField::bounds を使う。アセットが保存する項目の範囲 (編集範囲) とは別の項目なので、同じ項目に両方が付くことはない。
+struct SettingVolume {
+    const char* effect = nullptr;         ///< 項目が属する効果の登録名 (例 "Bloom")。nullptr なら Volume の上書きには出さない。
+    bool enablesEffect = false;           ///< true ならこの bool メンバーは効果の ON/OFF で、上書きの値は持たない。効果を適用するとき true を書く。
+    const char* key = nullptr;            ///< .fzdata の上書き側のキー。nullptr なら SettingField::key と同じ。
+    const char* label = nullptr;          ///< Inspector の表示名。nullptr ならキーと同じ。
+    const char* tooltip = nullptr;        ///< Inspector の説明文。nullptr なら付けない。
+    double step = 0.0;                    ///< ドラッグ編集の刻み幅。0 なら指定なし。
+    double defaults[3] = {0.0, 0.0, 0.0}; ///< 効果を追加した直後の既定値。float[3] は 3 要素、それ以外は先頭の 1 つだけ使う。
+    const char* const* choices = nullptr; ///< 列挙値 (int) の表示名の並び。nullptr なら列挙ではない。
+    std::size_t choiceCount = 0;          ///< choices の要素数。
+};
+
 /// @brief 設定構造体 Owner のメンバー 1 つの情報。
 /// @tparam Owner メンバーを持つ構造体。
 /// @tparam Value メンバーの型。
@@ -60,6 +76,7 @@ struct SettingField {
     SettingBounds bounds{};                       ///< Inspector の編集範囲。
     const char* projectKey = nullptr;             ///< ProjectSettings.toml の [render] での保存名。nullptr ならそこへは保存しない。
     SettingLabels labels{};                       ///< 列挙型のメンバーの保存名。列挙型以外では空。
+    SettingVolume volume{};                       ///< Volume の効果へ出すときの情報。effect が nullptr なら出さない。
 
     /// @brief 編集範囲を付けた複製を返す。
     /// @param[in] low 下限 (含む)。
@@ -99,6 +116,79 @@ struct SettingField {
         copy.labels.parse = parse;
         return copy;
     }
+
+    /// @brief この bool メンバーを Volume の効果 effect の ON/OFF にした複製を返す。
+    /// @param[in] effect 効果の登録名。VolumeOverrides.cpp の効果の表と同じ綴り。
+    [[nodiscard]] constexpr SettingField EnablesEffect(const char* effect) const
+    {
+        SettingField copy = *this;
+        copy.volume.effect = effect;
+        copy.volume.enablesEffect = true;
+        return copy;
+    }
+
+    /// @brief このメンバーを Volume の効果 effect の上書き値にした複製を返す。
+    /// @param[in] effect 効果の登録名。VolumeOverrides.cpp の効果の表と同じ綴り。
+    /// @param[in] first 効果を追加した直後の既定値。float[3] のときは 1 要素目。
+    /// @param[in] second float[3] の 2 要素目。それ以外では渡さない。
+    /// @param[in] third float[3] の 3 要素目。それ以外では渡さない。
+    /// @note 既定値は float 値をそのまま (0.9f のように f を付けて) 渡す。double の 0.9 だと float へ戻したとき最後の桁がずれることがある。
+    [[nodiscard]] constexpr SettingField InEffect(const char* effect, double first, double second = 0.0, double third = 0.0) const
+    {
+        SettingField copy = *this;
+        copy.volume.effect = effect;
+        copy.volume.defaults[0] = first;
+        copy.volume.defaults[1] = second;
+        copy.volume.defaults[2] = third;
+        return copy;
+    }
+
+    /// @brief .fzdata の上書き側のキーを設定のメンバー名と別にした複製を返す。
+    /// @param[in] name 上書き側のキー。保存済みの .fzdata が使う綴りをそのまま渡す。
+    [[nodiscard]] constexpr SettingField VolumeKey(const char* name) const
+    {
+        SettingField copy = *this;
+        copy.volume.key = name;
+        return copy;
+    }
+
+    /// @brief Inspector の表示名を付けた複製を返す。
+    /// @param[in] text 表示名。
+    [[nodiscard]] constexpr SettingField VolumeLabel(const char* text) const
+    {
+        SettingField copy = *this;
+        copy.volume.label = text;
+        return copy;
+    }
+
+    /// @brief ドラッグ編集の刻み幅を付けた複製を返す。
+    /// @param[in] amount 刻み幅。
+    [[nodiscard]] constexpr SettingField VolumeStep(double amount) const
+    {
+        SettingField copy = *this;
+        copy.volume.step = amount;
+        return copy;
+    }
+
+    /// @brief Inspector の説明文を付けた複製を返す。
+    /// @param[in] text 説明文。
+    [[nodiscard]] constexpr SettingField VolumeTip(const char* text) const
+    {
+        SettingField copy = *this;
+        copy.volume.tooltip = text;
+        return copy;
+    }
+
+    /// @brief 列挙値 (int) の表示名の並びを付けた複製を返す。Inspector はコンボボックスで選ばせる。
+    /// @param[in] names 表示名の配列。添字が値。
+    /// @param[in] count names の要素数。
+    [[nodiscard]] constexpr SettingField VolumeChoices(const char* const* names, std::size_t count) const
+    {
+        SettingField copy = *this;
+        copy.volume.choices = names;
+        copy.volume.choiceCount = count;
+        return copy;
+    }
 };
 
 /// @brief アセットが保存しコピーする項目を作る。
@@ -107,7 +197,7 @@ struct SettingField {
 template<typename Owner, typename Value>
 [[nodiscard]] constexpr SettingField<Owner, Value> AssetField(const char* key, Value Owner::* member)
 {
-    return SettingField<Owner, Value>{key, member, SettingOwner::Asset, {}, nullptr, {}};
+    return SettingField<Owner, Value>{key, member, SettingOwner::Asset, {}, nullptr, {}, {}};
 }
 
 /// @brief 実行時だけの項目 (アセットは保存もコピーもしない) を作る。
@@ -116,16 +206,26 @@ template<typename Owner, typename Value>
 template<typename Owner, typename Value>
 [[nodiscard]] constexpr SettingField<Owner, Value> RuntimeField(const char* key, Value Owner::* member)
 {
-    return SettingField<Owner, Value>{key, member, SettingOwner::Runtime, {}, nullptr, {}};
+    return SettingField<Owner, Value>{key, member, SettingOwner::Runtime, {}, nullptr, {}, {}};
 }
 
 /// @brief Volume が供給する項目 (アセットは保存もコピーもしない) を作る。
-/// @param[in] key 保存名。
+/// @param[in] key 保存名。効果の上書きとして出すときは EnablesEffect / InEffect を続けて付ける。
 /// @param[in] member 項目を持つメンバー。
 template<typename Owner, typename Value>
 [[nodiscard]] constexpr SettingField<Owner, Value> VolumeField(const char* key, Value Owner::* member)
 {
-    return SettingField<Owner, Value>{key, member, SettingOwner::Volume, {}, nullptr, {}};
+    return SettingField<Owner, Value>{key, member, SettingOwner::Volume, {}, nullptr, {}, {}};
+}
+
+/// @brief 入れ子の節 (メンバーの型がそれ自身の項目一覧を持つ) を表す項目を作る。
+/// @param[in] key 節の名前。メンバー名と同じ綴り。
+/// @param[in] member 節を持つメンバー。型は SETTING_FIELDS_OF を特殊化していること。
+/// @note コピーなどの一覧を回す処理は、この項目を通って節の中の一覧を回す。この項目自身は持ち主を持たない。
+template<typename Owner, typename Value>
+[[nodiscard]] constexpr SettingField<Owner, Value> SectionField(const char* key, Value Owner::* member)
+{
+    return SettingField<Owner, Value>{key, member, SettingOwner::Section, {}, nullptr, {}, {}};
 }
 
 /// @brief 設定構造体 Settings の項目一覧。項目一覧を持つ構造体が、一覧の定義の直下で特殊化する。
@@ -147,22 +247,37 @@ constexpr void ForEachSettingField(const Fields& fields, Visitor&& visit)
     std::apply([&visit](const auto&... field) { (visit(field), ...); }, fields);
 }
 
+/// @brief 一覧の全項目を、入れ子の節の中まで入って 1 つずつ訪問する。値を持つ項目 (節でない項目) だけが訪問される。
+/// @tparam Section 一覧を持つ構造体 (SETTING_FIELDS_OF を特殊化していること)。
+/// @param[in] locate 設定の全体 (根) から Section の実体を返す関数 `auto& (auto& root)`。根が const なら const の参照を返すこと。
+/// @param[in] visit 項目ごとに呼ぶ関数 `visit(locate, field)`。locate は項目を持つ構造体の実体を根から引く関数で、根を渡すと項目の持ち主を返す。
+/// @note 入れ子の節は、locate に「節のメンバーをたどる 1 段」を足した関数を作って再帰する。実体を持たずに道筋だけを渡すので、一覧を一度集めて後で別の根に当てる用途 (Volume の上書き) にも、根を 1 つ決めて走査する用途 (テスト) にも使える。
+template<typename Section, typename Locate, typename Visitor>
+void ForEachLeafSettingField(const Locate& locate, const Visitor& visit)
+{
+    ForEachSettingField(SETTING_FIELDS_OF<Section>, [&](const auto& field) {
+        using Value = typename std::remove_cvref_t<decltype(field)>::ValueType;
+        if constexpr (HAS_SETTING_FIELDS<Value>) {
+            // 入れ子の節: 根から節の持ち主を引いたあと、節のメンバーを 1 段たどる関数にして中の一覧を回す。
+            const auto member = field.member;
+            ForEachLeafSettingField<Value>(
+                [locate, member](auto& root) -> auto& { return locate(root).*member; }, visit);
+        } else {
+            visit(locate, field);
+        }
+    });
+}
+
 namespace detail {
 
-/// @brief メンバー 1 つをコピーする。C 配列 (float color[3] など) は代入できないので要素ごとに写す。
-/// @param[in] source コピー元。
-/// @param[out] target コピー先。
-template<typename Value>
-constexpr void CopyMember(const Value& source, Value& target)
-{
-    if constexpr (std::is_array_v<Value>) {
-        for (std::size_t i = 0; i < std::extent_v<Value>; ++i) {
-            CopyMember(source[i], target[i]);
-        }
-    } else {
-        target = source;
-    }
-}
+/// @brief メンバーポインター型 `Value Owner::*` から Value を取り出す。
+template<typename MemberPointer>
+struct ValueOfMemberPointer;
+
+template<typename Value, typename Owner>
+struct ValueOfMemberPointer<Value Owner::*> {
+    using Type = Value; ///< メンバーの型。
+};
 
 } // namespace detail
 
@@ -171,14 +286,41 @@ constexpr void CopyMember(const Value& source, Value& target)
 /// @param[out] target コピー先。owner が一致しない項目は変更しない。
 /// @param[in] fields Owner の項目一覧。
 /// @param[in] owner コピーする項目の持ち主。
+/// @note 入れ子の節 (SectionField) は、節の中の一覧を同じ owner で回す。
+template<typename Owner, typename Fields>
+void CopySettingFields(const Owner& source, Owner& target, const Fields& fields, SettingOwner owner);
+
+namespace detail {
+
+/// @brief メンバー 1 つをコピーする。C 配列 (float color[3] など) は代入できないので要素ごとに写し、入れ子の節は節の中の項目をコピーする。
+/// @param[in] source コピー元。
+/// @param[out] target コピー先。
+/// @param[in] owner 入れ子の節の中でコピーする項目の持ち主。
+template<typename Value>
+constexpr void CopyMember(const Value& source, Value& target, SettingOwner owner)
+{
+    if constexpr (std::is_array_v<Value>) {
+        for (std::size_t i = 0; i < std::extent_v<Value>; ++i) {
+            CopyMember(source[i], target[i], owner);
+        }
+    } else if constexpr (HAS_SETTING_FIELDS<Value>) {
+        CopySettingFields(source, target, SETTING_FIELDS_OF<Value>, owner);
+    } else {
+        target = source;
+    }
+}
+
+} // namespace detail
+
 template<typename Owner, typename Fields>
 void CopySettingFields(const Owner& source, Owner& target, const Fields& fields, SettingOwner owner)
 {
     ForEachSettingField(fields, [&](const auto& field) {
-        if (field.owner != owner) {
+        // 入れ子の節は持ち主を問わず通り抜け、節の中の各項目の持ち主で選ぶ。
+        if (field.owner != owner && field.owner != SettingOwner::Section) {
             return;
         }
-        detail::CopyMember(source.*(field.member), target.*(field.member));
+        detail::CopyMember(source.*(field.member), target.*(field.member), owner);
     });
 }
 

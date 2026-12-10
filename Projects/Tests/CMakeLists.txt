@@ -319,6 +319,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Scene/UI/UIInputPolicyTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderPipelineAssetTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderSettingsFormatGoldenTests.cpp
+        Engine/Auto/Rendering/Pipeline/VolumeOverrideFormatGoldenTests.cpp
         Engine/Auto/Scene/Systems/Physics/JointComponentTests.cpp
         Engine/Auto/Asset/VFX/ParticleCodecTests.cpp
         Engine/Auto/Asset/VFX/ParticleCurveTests.cpp

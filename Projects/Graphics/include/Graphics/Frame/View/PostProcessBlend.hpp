@@ -2,7 +2,7 @@
 /// @brief   ボリューム合成の共通プリミティブと、解決結果を描画設定へ流し込むヘルパー。
 /// @author  Hasegawa Jin
 /// @date    2026-08-12
-/// @note 実際の合成は VolumeOverride の派生 27 種がそれぞれ行う。各クラスが自前で
+/// @note 実際の合成は VolumeOverride が効果ごとに行う。各効果が自前で
 /// @note       混ぜ方を決めると効果ごとに挙動が食い違うため、規則をここへ集約し全
 /// @note       オーバーライドがこれを呼ぶ形にする。
 #pragma once
@@ -30,10 +30,9 @@ namespace fbzz::renderer {
 /// @note float[3] (色) をまとめて補間する。
 FBZZ_GRAPHICS_API void BlendColor3(const float (&a)[3], const float (&b)[3], float t, float (&out)[3]);
 
-/// @note 合成済みの VolumeSettings を RenderSettings の該当フィールドへ書き戻す。
-/// @note 全 RenderPass が rs.ssr / rs.gtao のように参照しており、入れ子に変えると描画コード
-/// @note       全体を触ることになる。「ボリュームで解決 → 描画用へ流し込む」の 1 方向に限定し、
-/// @note       パス側は今までどおりフラットな設定を読み続けられるようにする。
+/// @note 合成済みの VolumeSettings を RenderSettings の該当する節へ書き戻す。
+/// @note 写すのは、各節の項目一覧で Volume が供給すると印を付けた項目だけ (froxelFog のグリッド寸法などは RenderSettings 側のまま)。
+/// @note 「ボリュームで解決 → 描画用へ流し込む」の 1 方向に限定し、パス側は RenderSettings の節を読み続けられるようにする。
 FBZZ_GRAPHICS_API void ApplyVolumeSettings(const VolumeSettings& volume, RenderSettings& out);
 
 /// @note 球状ボリュームの距離ウェイト。
