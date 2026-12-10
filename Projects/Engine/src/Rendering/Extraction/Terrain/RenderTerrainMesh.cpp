@@ -8,7 +8,7 @@
 #include "TerrainPatchIndices.hpp"
 #include <Engine/Asset/Flipbook/BakeFingerprint.hpp>
 #include <Engine/Asset/Terrain/TerrainSurfaceGeometry.hpp>
-#include <Graphics/RHI/IRenderResourceFactory.hpp>
+#include <Graphics/RHI/IRenderResourceOperations.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Geometry/SurfacePatchLod.hpp>
 #include <algorithm>
@@ -208,7 +208,7 @@ const TerrainChunk& PrepareTerrainChunk(
 
 /// @note レンダラーを待つ前に CPU 形状を収集し、解放と差し替えを同じ順序付き操作で行う。
 void UploadTerrainChunks(TerrainChunkScratch& scratch, size_t lodCount,
-    renderer::IRenderResourceFactory& renderer, renderer::ResourceManager& resources)
+    renderer::IRenderResourceOperations& renderer, renderer::ResourceManager& resources)
 {
     if (scratch.uploads.empty()) {
         return;

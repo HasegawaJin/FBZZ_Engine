@@ -101,7 +101,7 @@ void RenderCommandTransport::RunSynchronously(const std::function<void()>& opera
 // 命令を描画スレッドの命令列に積む。描画スレッド自身ならその場で実行する。
 // CPU フレームが開いていなければ積んでも流れていかないので、同期実行に切り替える。
 // 「リソース更新だけか」「頂点バッファーを書き換えうるか」を記録し、早期送信の可否の判断に使う。
-void RenderCommandTransport::Record(std::function<void()> command, bool cpuShadowTransfer,
+void RenderCommandTransport::RecordCommand(RenderCommand command, bool cpuShadowTransfer,
     OpaqueQueueOrigin opaqueOrigin, VertexBufferAccess bufferAccess)
 {
     m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
@@ -125,12 +125,6 @@ void RenderCommandTransport::Record(std::function<void()> command, bool cpuShado
         }
     }
     Sync(std::move(command));
-}
-
-// バッファーの状態を変えないと分かっている命令を積む (頂点バッファーの読み取りを止めずに済む)。
-void RenderCommandTransport::RecordBufferStatePreserving(std::function<void()> command, OpaqueQueueOrigin origin)
-{
-    Record(std::move(command), false, origin, VertexBufferAccess::PRESERVING);
 }
 
 // CPU 側 1 フレームの記録を始める。前フレームの命令が残っていないことを確かめ、状態を初期化する。
@@ -301,7 +295,7 @@ bool RenderCommandTransport::RecordFrameTail(std::function<void()> operation)
     if (!m_cpuFrameOpen) {
         return false;
     }
-    m_frameTailOperations.push_back(std::move(operation));
+    m_frameTailOperations.push_back(RenderCommand(m_commandStorage.Blocks(), std::move(operation)));
     return true;
 }
 
@@ -369,7 +363,7 @@ ResourceSubmitOutcome RenderCommandTransport::TrySubmitPendingCommands(EarlySubm
 void RenderCommandTransport::ExecuteAndWait(std::function<void()> operation)
 {
     WaitForSubmissionSlot();
-    std::vector<std::function<void()>> commands;
+    CommandList commands;
     {
         std::lock_guard lock(m_commandsMutex);
         commands = std::move(m_commands);
@@ -377,7 +371,7 @@ void RenderCommandTransport::ExecuteAndWait(std::function<void()> operation)
         m_resourceUpdatesOnly = true;
         m_pendingBufferMutation = false;
     }
-    commands.push_back(std::move(operation));
+    commands.push_back(RenderCommand(m_commandStorage.Blocks(), std::move(operation)));
     const auto serial = ++m_submissionSerial;
     m_bufferMutationSerial = serial;
     auto timelineContext = profiler::frame_timeline::CurrentContext();
@@ -416,7 +410,7 @@ bool RenderCommandTransport::SubmitCommands()
     profiler::frame_timeline::End(timelineMutex);
     traceAcquire.Acquired();
     WaitForSubmissionSlot();
-    std::vector<std::function<void()>> commands;
+    CommandList commands;
     bool mayMutateBuffers = false;
     {
         std::lock_guard lock(m_commandsMutex);

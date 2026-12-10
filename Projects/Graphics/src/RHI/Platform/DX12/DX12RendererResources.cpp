@@ -1,5 +1,5 @@
 /// @file    DX12RendererResources.cpp
-/// @brief   DirectX 12 の描画器の GPU 資源の生成・読み戻し・IBL ベイクの入口 (IRenderResourceFactory)。
+/// @brief   DirectX 12 の描画器の GPU 資源の生成・読み戻し・IBL ベイクの入口 (IRenderResourceOperations)。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>

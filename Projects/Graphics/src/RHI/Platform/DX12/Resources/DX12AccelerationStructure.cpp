@@ -332,7 +332,7 @@ bool DX12AccelerationStructure::Build(ID3D12GraphicsCommandList4& commands,
         for (const auto& source : m_desc.geometries) {
             if (source.preparedSkinning) {
                 const auto& prepared = prepared_skinning_detail::TicketFactory::Native(*source.preparedSkinning);
-                auto* resource = const_cast<ID3D12Resource*>(static_cast<const ID3D12Resource*>(prepared.OutputResource(source.preparedSkinningRow)));
+                auto* resource = static_cast<ID3D12Resource*>(prepared.OutputResource(source.preparedSkinningRow));
                 if (!resource) {
                     return false;
                 }

@@ -71,12 +71,22 @@ public:
     /// @param[in] cpuShadowTransfer CPU 側の影転送なら true。早期送信の可否に使う。
     /// @param[in] opaqueOrigin 診断ラベルの由来。送信の可否には使わない。
     /// @param[in] bufferAccess 頂点バッファーを変更しないと宣言するなら PRESERVING。
-    FBZZ_GRAPHICS_API void Record(std::function<void()> command, bool cpuShadowTransfer = false,
+    /// @note command は RenderCommand へ置く。小さければ内部へ、大きければ置き場のブロックへ置くので、命令ごとのヒープ確保は起きない。
+    template<typename Command>
+    void Record(Command&& command, bool cpuShadowTransfer = false,
         OpaqueQueueOrigin opaqueOrigin = OpaqueQueueOrigin::OTHER,
-        VertexBufferAccess bufferAccess = VertexBufferAccess::UNKNOWN);
+        VertexBufferAccess bufferAccess = VertexBufferAccess::UNKNOWN)
+    {
+        RecordCommand(RenderCommand(m_commandStorage.Blocks(), std::forward<Command>(command)),
+            cpuShadowTransfer, opaqueOrigin, bufferAccess);
+    }
 
     /// @brief 頂点バッファーを変更しない命令を積む。
-    FBZZ_GRAPHICS_API void RecordBufferStatePreserving(std::function<void()> command, OpaqueQueueOrigin origin = OpaqueQueueOrigin::OTHER);
+    template<typename Command>
+    void RecordBufferStatePreserving(Command&& command, OpaqueQueueOrigin origin = OpaqueQueueOrigin::OTHER)
+    {
+        Record(std::forward<Command>(command), false, origin, VertexBufferAccess::PRESERVING);
+    }
 
     /// @brief フレーム末尾へ回す操作を預ける。EndCpuFrame まで通常のコマンド列へ入れない。
     /// @return 預けられたら true。描画スレッド上、または CPU フレームが閉じていれば false。
@@ -125,6 +135,9 @@ public:
     uint64_t ApplicationSerial() const { return m_applicationSerial; }
 
 private:
+    /// @brief Record の実体。置いた命令をコマンド列へ積む。CPU フレームが閉じていれば同期で実行する。
+    FBZZ_GRAPHICS_API void RecordCommand(RenderCommand command, bool cpuShadowTransfer,
+        OpaqueQueueOrigin opaqueOrigin, VertexBufferAccess bufferAccess);
     void ExecuteAndWait(std::function<void()> operation);
     bool SubmitCommands();
     void WaitForSubmissionSlot();

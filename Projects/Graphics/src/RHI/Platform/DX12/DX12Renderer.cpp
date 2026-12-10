@@ -78,7 +78,7 @@ bool DX12Renderer::Init(HWND hwnd, uint32_t width, uint32_t height)
     // (1) デバイス・スワップチェーンなどの実行コンテキスト (2) アップロード用メモリ (3) PSO の置き場 (4) GPU 時間の計測。
     // 途中で失敗したら、それまでに作ったものを逆順で片付けて false を返す。
     // 環境変数から診断出力の設定を読む。
-    ConfigureBindingDiagnostics();
+    m_diagnostics.Configure();
     const auto uploadSizing = ReadUploadArenaSizing();
 
     // 実行コンテキスト (DXGI ファクトリー・D3D12 デバイス・コマンドキュー・スワップチェーンなど) を作る。
@@ -145,7 +145,7 @@ void DX12Renderer::Shutdown()
     prepared_skinning_detail::UnregisterBackend(*this);
     StopPreparedSkinningPool(m_preparedSkinningPool);
     // 記録中のコンピュートのまとまりがあれば閉じる。
-    EndComputeBatch();
+    m_compute.EndComputeBatch();
     // GPU に提出した作業がすべて終わるまで待つ。以降の解放で使用中の資源を壊さないため。
     m_context.GetFrameSync().Flush();
     m_preparedSkinningPool.reset();

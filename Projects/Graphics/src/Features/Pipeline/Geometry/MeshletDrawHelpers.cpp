@@ -219,7 +219,7 @@ void UploadStreamPages(ResourceManager& resources, MeshletDrawResources& state, 
 }
 
 /// @brief ページ表 (ページの場所を引く表) を作り直す。どのページも GPU 上の番号 (bindless index) が付いてからでないと作れない。
-bool RebuildPageTable(ResourceManager& resources, IRenderResourceFactory& resourceOps, MeshletDrawResources::Stream& stream,
+bool RebuildPageTable(ResourceManager& resources, IRenderResourceOperations& resourceOps, MeshletDrawResources::Stream& stream,
                       const MeshletClusterData& source, uint32_t residentDepth, uint32_t nodeCount)
 {
     resourceOps.ExecuteResourceOperation([&] {
@@ -254,7 +254,7 @@ bool RebuildPageTable(ResourceManager& resources, IRenderResourceFactory& resour
     return true;
 }
 
-bool PrepareClusterPages(ResourceManager& resources, IRenderResourceFactory& resourceOps, MeshletDrawResources& state, const RenderMeshItem& item,
+bool PrepareClusterPages(ResourceManager& resources, IRenderResourceOperations& resourceOps, MeshletDrawResources& state, const RenderMeshItem& item,
     uint32_t desiredDepth, MeshletDrawBuild& build)
 {
     // クラスター LOD の詳細データ (ページ) を、予算の範囲内で GPU へ少しずつ送り (ストリーミング)、描画命令へ結び付ける。
@@ -523,7 +523,7 @@ uint32_t DesiredPageDepth(const MeshletDrawRequest& request)
 
 /// @brief ページ (ストリーミングされた詳細データ) を使う条件を満たすなら、ページを準備して描画命令へ結び付ける。使わない条件なら何もせず true。
 /// @note 使うのは、クラスター LOD で、インスタンスなし・スキニングなし・アルファや風なしのときだけ。
-bool PreparePagedClusters(ResourceManager& resources, IRenderResourceFactory& resourceOps, MeshletDrawResources& state,
+bool PreparePagedClusters(ResourceManager& resources, IRenderResourceOperations& resourceOps, MeshletDrawResources& state,
                           const MeshletDrawRequest& request, MeshletDrawBuild& build)
 {
     const auto& item = request.item;
@@ -702,7 +702,7 @@ void ConfigureMeshCall(const MeshletDrawRequest& request, const DrawCall& draw, 
 }
 } // namespace
 
-bool TryPrepareMeshletDraw(ResourceManager& resources, const IRendererInfo& info, IRenderResourceFactory& resourceOps,
+bool TryPrepareMeshletDraw(ResourceManager& resources, const IRendererInfo& info, IRenderResourceOperations& resourceOps,
     const MeshletDrawRequest& request, DrawCall& inOut)
 {
     // 描画命令を、メッシュシェーダー (メッシュレット単位で処理するシェーダー) で描く形へ書き換える。成功したら true。

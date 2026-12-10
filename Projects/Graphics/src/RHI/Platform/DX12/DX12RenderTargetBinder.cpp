@@ -1,9 +1,9 @@
-/// @file    DX12RendererTargets.cpp
+/// @file    DX12RenderTargetBinder.cpp
 /// @brief   DirectX 12 の描画器の描画先の束縛・クリア・ビューポートと、記録先コマンドリストの選択 (IRenderContext)。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
-#include "DX12Renderer.hpp"
+#include "DX12RenderTargetBinder.hpp"
 
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/HResult.hpp>
@@ -48,7 +48,7 @@ bool IsValidColorOnlyAttachment(const DX12RenderTarget* target, uint32_t colorIn
 
 } // namespace
 
-void DX12Renderer::Clear(const math::Vector4& color)
+void DX12RenderTargetBinder::Clear(const math::Vector4& color)
 {
     // いま束縛している描画先の色を 1 色で塗りつぶす (クリア)。深度も遠端へ戻す。
     // フレームの最初や、パスの最初に前回の内容を消すために呼ぶ。
@@ -103,14 +103,14 @@ void DX12Renderer::Clear(const math::Vector4& color)
     }
 }
 
-void DX12Renderer::ClearDepth()
+void DX12RenderTargetBinder::ClearDepth()
 {
     // 深度バッファだけを遠端の値でクリアする。全体を消す。
     ClearDepthRegion(0, 0, 0, 0);
 }
 
 /// @see https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-cleardepthstencilview D3D12 ClearDepthStencilView の矩形指定。
-void DX12Renderer::ClearDepthRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
+void DX12RenderTargetBinder::ClearDepthRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
 {
     // 深度バッファの一部の矩形だけをクリアする。矩形が空 (幅か高さが 0) なら全体を消す。
     // シャドウマップのアトラス (複数の影を 1 枚にまとめた画像) の一区画だけを消したいときなどに使う。
@@ -153,7 +153,7 @@ void DX12Renderer::ClearDepthRegion(uint32_t x, uint32_t y, uint32_t width, uint
         partial ? 1u : 0u, partial ? &region : nullptr);
 }
 
-void DX12Renderer::TransitionCurrentTargetForRead()
+void DX12RenderTargetBinder::TransitionCurrentTargetForRead()
 {
     // いま束縛している描画先の色・深度を「シェーダーで読む」状態へ切り替える予約をする。
     // 描き終えた絵を次のパスでテクスチャとして読む前に呼ぶ。バリアは QueueTransition で溜め、後でまとめて発行される。
@@ -181,7 +181,7 @@ void DX12Renderer::TransitionCurrentTargetForRead()
     }
 }
 
-ID3D12GraphicsCommandList* DX12Renderer::RecordingList() const
+ID3D12GraphicsCommandList* DX12RenderTargetBinder::RecordingList() const
 {
     // いま命令を記録すべきコマンドリストを返す。コンピュート区間なら非同期コンピュート用、そうでなければ描画用。フレーム外は nullptr。
     if (!m_context.GetFrameSync().IsFrameOpen()) {
@@ -193,7 +193,7 @@ ID3D12GraphicsCommandList* DX12Renderer::RecordingList() const
     return m_context.GetFrameSync().GetCommandList();
 }
 
-void DX12Renderer::RestoreGraphicsTargetState(ResourceManager&)
+void DX12RenderTargetBinder::RestoreGraphicsTargetState(ResourceManager&)
 {
     // 非同期コンピュートの区間から戻ったとき、描画先を再び描き込める状態にして、束縛し直す。
     // コンピュートへ渡す前に資源を COMMON 状態へ戻しているため、描画を再開するには状態を戻す必要がある。
@@ -235,7 +235,7 @@ void DX12Renderer::RestoreGraphicsTargetState(ResourceManager&)
     m_recording.ApplyRasterRegion(*commands);
 }
 
-void DX12Renderer::QueueDrawTargetWrites(const DX12RenderTarget& target)
+void DX12RenderTargetBinder::QueueDrawTargetWrites(const DX12RenderTarget& target)
 {
     // 描画先の色面を「描き込み先」(RENDER_TARGET)、深度を「深度書き込み」(DEPTH_WRITE) の状態へ切り替える予約をする。
     for (uint32_t index = 0; index < target.GetColorCount(); ++index) {
@@ -246,7 +246,7 @@ void DX12Renderer::QueueDrawTargetWrites(const DX12RenderTarget& target)
     }
 }
 
-void DX12Renderer::BindDrawTargetViews(ID3D12GraphicsCommandList& commands, const DX12RenderTarget* target) const
+void DX12RenderTargetBinder::BindDrawTargetViews(ID3D12GraphicsCommandList& commands, const DX12RenderTarget* target) const
 {
     // 描画先のビュー (RTV: 色の描き込み先、DSV: 深度の描き込み先) を、コマンドリストへ設定する。
     // キューブの面を選択中ならその面、描画先が無ければバックバッファ、それ以外なら描画先の全色面を設定する。
@@ -276,7 +276,7 @@ void DX12Renderer::BindDrawTargetViews(ID3D12GraphicsCommandList& commands, cons
                                 target->HasDepth() ? &dsv : nullptr);
 }
 
-void DX12Renderer::SetRenderTarget(ResourceHandle<RenderTargetTag> handle, ResourceManager& resources)
+void DX12RenderTargetBinder::SetRenderTarget(ResourceHandle<RenderTargetTag> handle, ResourceManager& resources)
 {
     // 描画先を切り替える。無効なハンドルならバックバッファ (画面) に戻す。
     // 前の描画先は読み取り状態へ、新しい描画先は書き込み状態へ、バリアでまとめて切り替える。
@@ -304,7 +304,7 @@ void DX12Renderer::SetRenderTarget(ResourceHandle<RenderTargetTag> handle, Resou
     SetRasterRegion(*commands, 0, 0, width, height);
 }
 
-bool DX12Renderer::SetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources)
+bool DX12RenderTargetBinder::SetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources)
 {
     // 複数のテクスチャを、別々の色面として同時に描き込む (MRT: マルチレンダーターゲット)。
     // 全部の入力を先に検証して、1 つでも不正なら状態を変えずに false を返す。
@@ -361,7 +361,7 @@ bool DX12Renderer::SetRenderTargetColors(std::span<const RenderTargetColorAttach
     return true;
 }
 
-void DX12Renderer::SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
+void DX12RenderTargetBinder::SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
 {
     // ビューポート (描く範囲) を設定する。大きさ 0 は無効。
     if (!m_context.GetFrameSync().IsFrameOpen() || width == 0u || height == 0u) {
@@ -376,7 +376,7 @@ void DX12Renderer::SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t 
     SetRasterRegion(*commands, x, y, width, height);
 }
 
-void DX12Renderer::SetRasterRegion(ID3D12GraphicsCommandList& commands, uint32_t x, uint32_t y,
+void DX12RenderTargetBinder::SetRasterRegion(ID3D12GraphicsCommandList& commands, uint32_t x, uint32_t y,
                                    uint32_t width, uint32_t height)
 {
     // ビューポートとシザー矩形を 1 つの範囲として、記憶とコマンドリストの両方に設定する。
@@ -385,7 +385,7 @@ void DX12Renderer::SetRasterRegion(ID3D12GraphicsCommandList& commands, uint32_t
     m_recording.ApplyRasterRegion(commands);
 }
 
-void DX12Renderer::SetRenderTargetFace(
+void DX12RenderTargetBinder::SetRenderTargetFace(
     ResourceHandle<RenderTargetTag> handle, uint32_t face, uint32_t mip, ResourceManager& resources)
 {
     // キューブマップの描画先の、指定した面 (0〜5) とミップへ描画先を切り替える。

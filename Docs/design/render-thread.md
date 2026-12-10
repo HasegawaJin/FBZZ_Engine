@@ -79,7 +79,7 @@ Win32 の入力と OS ウィンドウ操作はメインスレッドで行う。R
 
 他の責務は次の型に分けた。ImGui の描画データの複製と描画側コンテキストは `ThreadedImGuiRenderer` (`OwnedImGuiDrawData` を使う)。パス側の `IRenderer&` から窓口を引く登録簿は `RenderFacadeRegistry`、その登録簿を使う他モジュール向けのフックは `ThreadedRendererHooks.cpp`。窓口が無い IRenderer へ直接出す CullDraw と連続ディスパッチは `NativeCommandExecution`。フックは `ThreadedRenderer::Transport()` から受け渡し口を直接呼ぶ。表の所属が `TRANSPORT_ONLY` の行がその入口で、`RenderCommandTransportTests` が GPU なしで順序・同期・終了を確かめる。
 
-表の 3 列目は、その呼び出しを宣言するインターフェースである。`IRenderer` は `IRenderContext` (描画・Compute の記録)・`IRenderResourceFactory` (資源の生成・読み戻し)・`IGpuProfiler` (GpuProf*)・`IRenderFrameControl` (フレームの境界・同期・設定)・`IRendererInfo` (読み取り専用の能力) の 5 つを継承する束ねで、宣言との一致は `RendererInterfaceSplitTests` がコンパイル時に確かめる。資源生成・読み戻しの 29 個は `ThreadedRendererResources` が `Call<RendererCall::X>` で転送し、表で SYNC でなければコンパイルエラーになる。
+表の 3 列目は、その呼び出しを宣言するインターフェースである。`IRenderer` は `IRenderContext` (描画・Compute の記録)・`IRenderResourceOperations` (読み戻し・空の畳み込み・資源更新の直列化)・資源の種類ごとの生成 (`IBufferFactory`・`ITextureFactory`・`IRenderTargetFactory`・`IShaderFactory`・`IPipelineStateFactory`)・`IGpuProfiler` (GpuProf*)・`IRenderFrameControl` (フレームの境界・同期・設定)・`IRendererInfo` (読み取り専用の能力) を継承する束ねで、宣言との一致は `RendererInterfaceSplitTests` がコンパイル時に確かめる。資源生成・読み戻しの 29 個は `ThreadedRendererResources` が `Call<RendererCall::X>` で転送し、表で SYNC でなければコンパイルエラーになる。
 
 `TryDispatch`、加速構造構築、リソース生成、読み戻しは実際の処理結果を返す同期境界とする。CPU shadow/内容版を読む Buffer 解決も保留中の更新を確定する。GPU 成功 receipt を、単なる非同期受付として返さない。
 

@@ -2,18 +2,24 @@
 /// @brief   コマンド記録と GPU 資源の生成を担う IRenderer の DirectX 12 実装。
 /// @author  Hasegawa Jin
 /// @date    2026-07-15
+///
+/// @note 実装は IRenderer の境界ごとのファイルに分けてある。DX12Renderer.cpp: 生成・初期化・終了。DX12RendererFrame.cpp: フレーム境界・寸法・垂直同期。
+/// @note       DX12RendererDebugPreview.cpp: デバッグ用プレビュー。DX12RendererPipelines.cpp: PSO の要求。DX12RendererResources.cpp: 資源の生成・読み戻し。
+/// @note       DX12RendererProfiler.cpp: GPU 計測。
 #pragma once
 #include <Graphics/Api.hpp>
 
 #include <Graphics/RHI/IRenderer.hpp>
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 #include <string>
+#include "DX12ComputeRecorder.hpp"
 #include "DX12Context.hpp"
+#include "DX12DrawRecorder.hpp"
+#include "DX12FrameDiagnostics.hpp"
 #include "DX12GpuProfiler.hpp"
 #include "DX12PipelineResolver.hpp"
 #include "DX12RecordingState.hpp"
+#include "DX12RenderTargetBinder.hpp"
 #include "Commands/DX12UploadArena.hpp"
 #include "Commands/DX12StateTracker.hpp"
 #include "Pipeline/DX12PreparedSkinning.hpp"
@@ -22,19 +28,10 @@ namespace fbzz::renderer {
 
 struct BindlessIndicesConstants;
 
-/// @brief DirectX 12 バックエンドの公開境界。描画・Compute の記録と GPU 資源の生成を持つ。
-/// @note 状態を持つ責務は部品へ分け、ここは部品を使って記録する。
-/// @note       DX12Context: デバイス・キュー・フレーム同期・スワップチェーン・記述子ヒープ・アップロード (さらに 4 部品)。
-/// @note       DX12PipelineResolver: PSO の鍵の決定・要求・解決と PSO キャッシュ。
-/// @note       DX12RecordingState: 束縛中の描画先・ビューポート・ルート引数の重複設定を弾く記憶。
-/// @note       DX12GpuProfiler: GPU タイムスタンプ計測と PIX マーカー。
-/// @note 実装は IRenderer の 5 つのインターフェースの境界ごとのファイルに分けてある。
-/// @note       DX12Renderer.cpp: 生成・初期化・終了。DX12RendererFrame.cpp: フレーム境界・寸法・垂直同期・診断 (IRenderFrameControl)。
-/// @note       DX12RendererTargets.cpp: 描画先の束縛・クリア・ビューポート (IRenderContext)。DX12RendererDraw.cpp: 描画命令 (IRenderContext)。
-/// @note       DX12RendererCompute.cpp: Compute・非同期コンピュート・加速構造 (IRenderContext)。DX12RendererPipelines.cpp: PSO の要求 (IRenderContext)。
-/// @note       DX12RendererResources.cpp: 資源の生成・読み戻し (IRenderResourceFactory)。DX12RendererProfiler.cpp: GPU 計測 (IGpuProfiler)。
-/// @note メンバーの宣言順 (破棄は逆順): DX12Context → アップロード領域 → PSO 解決 → 遷移追跡 → 記録状態 → IBL ベイカー → GPU 計測。
-/// @note       GPU 資源は Shutdown が先に Flush し、計測 → PSO → 遷移追跡 → アップロード領域 → Context の順に手放す (旧来と同じ)。
+/// @brief DirectX 12 バックエンドの公開境界。IRenderer の窓口で、描画・Compute の記録と GPU 資源の生成は部品へ委ねる。
+/// @note 部品: DX12Context (デバイス・キュー・同期・スワップチェーン)、DX12PipelineResolver (PSO)、DX12RecordingState (束縛の記憶)、DX12RenderTargetBinder (描画先)、
+/// @note       DX12DrawRecorder (描画命令)、DX12ComputeRecorder (Compute・非同期)、DX12FrameDiagnostics (診断)、DX12GpuProfiler (計測)。
+/// @note メンバーの宣言順 (破棄は逆順): Context → アップロード領域 → PSO 解決 → 遷移追跡 → 記録状態 → 診断 → IBL ベイカー → GPU 計測 → 記録部品。Shutdown が Flush した後、計測 → PSO → 遷移追跡 → アップロード領域 → Context の順に手放す。
 class DX12Renderer final : public IRenderer {
 public:
     /// @note m_iblBaker は unique_ptr<DX12IblBaker> (前方宣言のみ) を持つため、デストラクターを
@@ -58,27 +55,29 @@ public:
     /// @note 生産側スレッドから呼ばれる。PSO キャッシュの記録だけに触れ、記録状態には触れない。
     FBZZ_GRAPHICS_API void SetPipelineCacheFile(const std::filesystem::path& path) override;
     void SetRenderWhenOccluded(bool enabled) override { m_context.GetSwapChain().SetRenderWhenOccluded(enabled); }
-    FBZZ_GRAPHICS_API void Clear(const math::Vector4& color) override;
-    FBZZ_GRAPHICS_API void ClearDepth() override;
-    FBZZ_GRAPHICS_API void ClearDepthRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override;
-    FBZZ_GRAPHICS_API void Submit(const DrawCall& call, ResourceManager& resources) override;
+    void Clear(const math::Vector4& color) override { m_targets.Clear(color); }
+    void ClearDepth() override { m_targets.ClearDepth(); }
+    void ClearDepthRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override { m_targets.ClearDepthRegion(x, y, width, height); }
+    void Submit(const DrawCall& call, ResourceManager& resources) override { (void)m_draw.TrySubmit(call, resources); }
     FBZZ_GRAPHICS_API bool RenderDebugPreview(const DrawCall& call, ResourceHandle<RenderTargetTag> target,
                             ResourceManager& resources) override;
-    FBZZ_GRAPHICS_API void Dispatch(const ComputeCall& call, ResourceManager& resources) override;
-    FBZZ_GRAPHICS_API bool TryDispatch(const ComputeCall& call, ResourceManager& resources) override;
-    FBZZ_GRAPHICS_API bool BuildAccelerationStructure(ResourceHandle<AccelerationStructureTag>, ResourceManager&) override;
-    FBZZ_GRAPHICS_API void BeginComputeBatch() override;
-    FBZZ_GRAPHICS_API void EndComputeBatch() override;
-    FBZZ_GRAPHICS_API bool BeginAsyncCompute(ResourceManager& resources) override;
-    FBZZ_GRAPHICS_API void EndAsyncCompute() override;
+    void Dispatch(const ComputeCall& call, ResourceManager& resources) override { (void)m_compute.TryDispatch(call, resources); }
+    bool TryDispatch(const ComputeCall& call, ResourceManager& resources) override { return m_compute.TryDispatch(call, resources); }
+    bool BuildAccelerationStructure(ResourceHandle<AccelerationStructureTag> handle, ResourceManager& resources) override { return m_compute.BuildAccelerationStructure(handle, resources); }
+    void BeginComputeBatch() override { m_compute.BeginComputeBatch(); }
+    void EndComputeBatch() override { m_compute.EndComputeBatch(); }
+    bool BeginAsyncCompute(ResourceManager& resources) override { return m_compute.BeginAsyncCompute(resources); }
+    void EndAsyncCompute() override { m_compute.EndAsyncCompute(); }
     FBZZ_GRAPHICS_API void Resize(uint32_t width, uint32_t height) override;
     FBZZ_GRAPHICS_API void SetVSync(bool enabled) override;
     [[nodiscard]] FBZZ_GRAPHICS_API bool GetVSync() const override;
-    FBZZ_GRAPHICS_API void SetRenderTarget(ResourceHandle<RenderTargetTag> handle, ResourceManager& resources) override;
-    FBZZ_GRAPHICS_API bool SetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources) override;
-    FBZZ_GRAPHICS_API void SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override;
-    FBZZ_GRAPHICS_API void SetRenderTargetFace(ResourceHandle<RenderTargetTag> rt, uint32_t face,
-                             uint32_t mip, ResourceManager& resources) override;
+    void SetRenderTarget(ResourceHandle<RenderTargetTag> handle, ResourceManager& resources) override { m_targets.SetRenderTarget(handle, resources); }
+    bool SetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources) override { return m_targets.SetRenderTargetColors(colors, resources); }
+    void SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override { m_targets.SetViewport(x, y, width, height); }
+    void SetRenderTargetFace(ResourceHandle<RenderTargetTag> rt, uint32_t face, uint32_t mip, ResourceManager& resources) override
+    {
+        m_targets.SetRenderTargetFace(rt, face, mip, resources);
+    }
     FBZZ_GRAPHICS_API bool BakeSkyLight(ResourceHandle<RenderTargetTag>, ResourceManager&, const SkyLightBakeParams&,
                       std::unique_ptr<ITexture>&, std::unique_ptr<ITexture>&) override;
     /// @brief Editor の HDRI → DDS ベイクは DX12HdriBaker (IIblBaker 実装) を返す。
@@ -106,104 +105,8 @@ public:
     DX12Context& GetContext() { return m_context; }
 
 private:
-    struct PreparedDraw;
-    /// @brief 1 回の描画を記録するために、束縛と記録の両方が読む入力 (描画要求・資源管理・変形済み頂点)。
-    struct DrawRecordRequest {
-        const DrawCall& call; ///< 束縛する資源と描画方式を指定した要求。
-        ResourceManager& resources; ///< ハンドルを解決する資源管理。
-        const PreparedDraw& skinning; ///< チケットで指定された場合に使う変形済み頂点。
-    };
-
-    /// @brief 環境変数からディスクリプタ束縛の診断設定を読む。
-    void ConfigureBindingDiagnostics();
-    /// @brief 描画・Compute の記録件数と束縛の計測値をフレーム開始時に初期化する。
-    void ResetFrameDiagnostics();
     /// @brief 定数未指定の CBV と資源未指定の b14 で共有する既定値を、当該フレームの転送領域に用意する。
     void PrepareFrameDefaultBindings();
-    /// @brief フレーム内で準備できなかった命令と、転送領域の使用量を診断ログへ出す。
-    /// @param[in] frameIndex 使用量を参照する転送領域のフレームスロット番号。
-    void ReportFrameDiagnostics(uint32_t frameIndex);
-    /// @brief 指定されたリソースの準備を含め、描画命令を実際に記録できたかを返す。
-    [[nodiscard]] bool TrySubmitDraw(const DrawCall& call, ResourceManager& resources);
-    /// @brief 描画を記録せずに捨てるとき、捨てた段とシェーダーを、段とシェーダーの組ごとに 1 回だけ警告する。
-    /// @param[in] stage 捨てた段の名前 (ログにそのまま出す)。
-    /// @param[in] call 捨てる描画。シェーダーのパスをログに出すために使う。
-    /// @param[in] resources call のハンドルを引く資源管理器。
-    /// @return 常に false。呼び出し側は return RejectDraw(...) と書く。
-    /// @note 黙って捨てると画面から物が消えるだけで、どの段で落ちたか分からない。毎フレーム同じ描画が落ちてもログは増えない。
-    bool RejectDraw(const char* stage, const DrawCall& call, ResourceManager& resources);
-    /// @brief チケットの出力を照合し、Draw が使用する変形済み頂点を解決する。
-    /// @param[in] call チケットと出力行を含む描画要求。
-    /// @param[out] skinning 描画中に借用する出力。チケットの指定がなければ初期値を保つ。
-    /// @return 出力を使用できるか、チケットの指定がないとき true。
-    [[nodiscard]] bool ResolvePreparedDraw(const DrawCall& call, PreparedDraw& skinning) const;
-
-    /// @brief 準備済みの描画命令を選択し、ネイティブリストへ記録する。
-    [[nodiscard]] bool RecordDraw(ID3D12GraphicsCommandList& commands, ID3D12GraphicsCommandList6* meshCommands,
-                    ID3D12CommandSignature* indirectSignature, const DrawRecordRequest& request,
-                    bool usesBackBuffer);
-    /// @brief PSO・定数・参照資源を束縛し、通常描画では入力アセンブラーも準備する。
-    /// @param[in,out] commands 束縛と遷移を記録する描画コマンドリスト。
-    /// @param[in] pipeline 描画先の形式と要求されたトポロジーに対応する PSO。
-    /// @param[in] request 束縛する資源と描画方式を指定した要求、ハンドルを解決する管理元、チケットで指定された場合に使う変形済み頂点。
-    /// @param[in] shader 入力ストライドの診断に使うシェーダー。
-    /// @param[in] meshDispatch メッシュシェーダーを起動する場合は true。
-    /// @return 描画に必要な束縛がそろえば true。失敗時も記録済みの束縛と遷移はリストに残る。
-    [[nodiscard]] bool PrepareDrawBindings(ID3D12GraphicsCommandList& commands, ID3D12PipelineState& pipeline,
-        const DrawRecordRequest& request, const DX12Shader& shader, bool meshDispatch);
-
-    /// @brief トポロジーと、通常描画・メッシュシェーダー・間接描画の指定を照合する。
-    [[nodiscard]] bool ValidateDrawTopology(const DrawCall& call, const DX12Shader& shader) const;
-    [[nodiscard]] bool ValidateMeshDispatch(const DrawCall& call, bool isListTopology) const;
-    [[nodiscard]] bool ValidateDrawReads(const DrawCall& call, ResourceManager& resources,
-                                         const PreparedDraw& skinning, bool meshDispatch) const;
-    [[nodiscard]] ID3D12CommandSignature* ResolveIndirectSignature(const DrawCall& call, bool meshDispatch) const;
-    [[nodiscard]] bool ValidateIndirectDraw(const DrawCall& call, ResourceManager& resources, bool meshDispatch,
-                                            const ID3D12CommandSignature* signature) const;
-    [[nodiscard]] bool ValidateDrawColorReads(const DrawCall& call, ResourceManager& resources) const;
-
-    void BindDrawPipeline(ID3D12GraphicsCommandList& commands, ID3D12PipelineState& pipeline);
-    [[nodiscard]] bool BindDrawResources(ID3D12GraphicsCommandList& commands, const DrawCall& call,
-                           ResourceManager& resources, const PreparedDraw& skinning, bool meshDispatch);
-    /// @brief 頂点・メッシュ段で参照するディスクリプタの添字を集める。
-    static void CollectDrawVertexIndices(const DrawCall& call, ResourceManager& resources,
-                                         const PreparedDraw& skinning, BindlessIndicesConstants& indices);
-    /// @brief 全スロットが未使用なら共有ブロックを、それ以外なら今回の添字を b14 に束縛する。
-    [[nodiscard]] bool BindDrawBindingIndices(ID3D12GraphicsCommandList& commands, const BindlessIndicesConstants& indices);
-    void QueueDrawVertexReads(const DrawCall& call, ResourceManager& resources, const PreparedDraw& skinning);
-    [[nodiscard]] bool BindDrawInputAssembler(ID3D12GraphicsCommandList& commands, const DrawCall& call,
-                                               ResourceManager& resources, const PreparedDraw& skinning);
-    [[nodiscard]] bool BindDrawConstants(ID3D12GraphicsCommandList& commands, const DrawCall& call, ResourceManager& resources);
-    /// @brief 未指定スロットにはゼロ定数を返し、指定された定数を準備できないときは 0 を返す。
-    [[nodiscard]] D3D12_GPU_VIRTUAL_ADDRESS ResolveConstantAddress(ResourceHandle<ConstantBufferTag> handle,
-                                                                   ResourceManager& resources) const;
-    void WarnDrawVertexStride(const DrawCall& call, ResourceManager& resources,
-                              const DX12Shader& shader, const PreparedDraw& skinning);
-
-    /// @brief TLAS と raw SRV のキュー・スロット・資源の契約を検証する。
-    [[nodiscard]] bool ValidateComputeSpecialReads(const ComputeCall& call, ResourceManager& resources) const;
-    /// @brief raw SRV が書き込みと競合せず、描画キューの Compute から読めるか検証する。
-    /// @param[in] handle raw SRV として使う頂点バッファ。
-    /// @param[in] vertexOutput 同じ Dispatch が直接 UAV に束縛する頂点バッファ。未指定なら無効ハンドル。
-    /// @param[in,out] resources ハンドル解決と SRV 添字取得に使う管理元。
-    /// @return この Dispatch から安全に参照できるとき true。
-    [[nodiscard]] bool ValidateComputeRawRead(ResourceHandle<BufferTag> handle,
-        ResourceHandle<BufferTag> vertexOutput, ResourceManager& resources) const;
-    [[nodiscard]] bool ValidateComputeRayBindings(const ComputeCall& call, ResourceManager& resources) const;
-    [[nodiscard]] bool ValidateComputeIndirectResources(const ComputeCall& call, ResourceManager& resources) const;
-    [[nodiscard]] bool ValidateComputeDescriptors(const ComputeCall& call, ResourceManager& resources) const;
-    [[nodiscard]] bool PrepareComputeConstants(const ComputeCall& call, ResourceManager& resources,
-                                                std::span<D3D12_GPU_VIRTUAL_ADDRESS> constantAddresses) const;
-    /// @brief Compute 用のディスクリプタヒープ、ルートシグネチャ、PSO、定数を順に束縛する。
-    /// @param[in,out] commands Dispatch を記録するコマンドリスト。
-    /// @param[in] pipeline 使用する Compute シェーダーに対応する PSO。
-    /// @param[in] constantAddresses ルートスロット順の定数バッファ GPU アドレス。未指定スロットも既定値を持つ。
-    void BindComputePipeline(ID3D12GraphicsCommandList& commands, ID3D12PipelineState& pipeline,
-        std::span<const D3D12_GPU_VIRTUAL_ADDRESS> constantAddresses);
-    void QueueComputeReads(const ComputeCall& call, ResourceManager& resources);
-    [[nodiscard]] std::vector<ID3D12Resource*> QueueComputeWrites(const ComputeCall& call, ResourceManager& resources);
-    [[nodiscard]] static BindlessIndicesConstants CollectComputeIndices(const ComputeCall& call, ResourceManager& resources);
-    void SynchronizeComputeWrites(ID3D12GraphicsCommandList& commands, std::span<ID3D12Resource* const> writtenResources);
 
     FBZZ_GRAPHICS_API static std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareCapturedNative(
         IRenderer& native, ResourceManager& resources, ResourceHandle<ShaderTag> shader,
@@ -245,59 +148,12 @@ private:
     DX12PipelineResolver m_pipelines; ///< PSO の鍵の決定・要求・解決と、PSO・ルートシグネチャのキャッシュ。
     DX12StateTracker m_stateTracker; ///< コマンドリストに積む資源遷移と、その前後の状態を追跡する。
     DX12RecordingState m_recording; ///< 束縛中の描画先・ビューポート・ルート引数の記憶。
-    std::vector<ID3D12Resource*> m_computeBatchWrittenResources; ///< 独立 Dispatch 群が書いた UAV。バッチ末尾のバリアへまとめる。
-    bool m_computeBatchActive = false; ///< UAV バリアをまとめる Compute バッチの記録中か。
-    /// @see Docs/design/async-compute.md
-    /// @brief いま記録すべきコマンドリスト。非同期区間ではコンピュートリストを返す。
-    /// @note Submit / SetRenderTarget は常に描画リストを使う。区間の中で描画は呼ばない契約。
-    [[nodiscard]] FBZZ_GRAPHICS_API ID3D12GraphicsCommandList* RecordingList() const;
-    /// @brief 列を割った後の描画リストへ、描画先・ビューポート・その状態を張り直す。
-    /// @note Reset で束縛が全部落ちるうえ、区間へ入る前に束縛中の RT も COMMON へ落としてある。
-    /// @note       呼び出し側が SetRenderTarget を呼び直すとは限らないので、ここで揃える。
-    FBZZ_GRAPHICS_API void RestoreGraphicsTargetState(ResourceManager& resources);
-    /// @brief 通常の RT の色・深度資源に描き込めるよう、束縛前に状態遷移を積む。
-    /// @param[in] target 遷移する資源を所有する描画先。
-    void QueueDrawTargetWrites(const class DX12RenderTarget& target);
-    /// @brief 状態遷移済みのバックバッファ、通常の RT、またはキューブ面のビューを束縛する。
-    /// @param[in,out] commands RTV と DSV の束縛を記録する描画コマンドリスト。
-    /// @param[in] target 描画先の借用参照。nullptr はバックバッファを表す。
-    void BindDrawTargetViews(ID3D12GraphicsCommandList& commands, const class DX12RenderTarget* target) const;
-    /// @brief 描画範囲をピクセル単位で記憶し、ビューポートとシザーに同じ矩形を設定する。
-    /// @param[in,out] commands 設定を記録する描画コマンドリスト。
-    /// @param[in] x 描画先の左端から矩形の左端までのピクセル数。
-    /// @param[in] y 描画先の上端から矩形の上端までのピクセル数。
-    /// @param[in] width 矩形の幅を示すピクセル数。
-    /// @param[in] height 矩形の高さを示すピクセル数。
-    void SetRasterRegion(ID3D12GraphicsCommandList& commands, uint32_t x, uint32_t y, uint32_t width, uint32_t height);
-
-
-    FBZZ_GRAPHICS_API void TransitionCurrentTargetForRead();
-
+    DX12FrameDiagnostics m_diagnostics; ///< 記録件数と束縛の計測値。記録部品が数え、フレーム終了で出力する。
     std::unique_ptr<class DX12IblBaker> m_iblBaker; ///< 環境光ベイクに使うバックエンド実装の所有元。
-
-
-
-    std::unordered_set<const void*> m_strideWarned; ///< 頂点ストライドの不一致を警告済みのシェーダーのアドレス。
-    bool m_reportedMissingDrawResource = false; ///< 描画用シェーダーまたは PSO の不足を警告済みか。
-    /// @note m_dropWarnings は文字列ではなく整数で持つ。同じ描画が毎フレーム捨てられても、2 回目以降は確保なしで判定する。
-    std::unordered_set<uint64_t> m_dropWarnings; ///< RejectDraw で警告済みの (段, シェーダーのハンドル) の組。描画スレッドだけが触る。
-
-    bool m_bindingFusionEnabled = false; ///< 一度の走査で描画用資源の遷移と添字取得を行うか。
-    bool m_bindingDiagnostics = false; ///< 描画用ディスクリプタ束縛の計測とログ出力を有効にするか。
-    uint64_t m_bindingDraws = 0; ///< 今フレームで描画用 b14 の準備に入った回数。
-    uint64_t m_bindingUploads = 0; ///< 実データを持つ描画用 b14 を転送した回数。
-    uint64_t m_emptyBindingReuses = 0; ///< 全スロットが未使用のため共通の b14 を使った回数。
-    uint64_t m_bindingFailures = 0; ///< 描画用 b14 を束縛できなかった回数。
-    uint64_t m_recordedDraws = 0; ///< 今フレームのグラフィクスリストへ記録した直接・間接描画命令の数。
-    uint64_t m_recordedDispatches = 0; ///< 今フレームに TryDispatch から記録した Compute 命令の数。
-    uint64_t m_rejectedDrawPreparations = 0; ///< 定数・添字・頂点入力の準備に失敗し記録を取りやめた描画数。
-    uint64_t m_rejectedDispatchPreparations = 0; ///< 定数または添字の準備に失敗し記録を取りやめた Dispatch 数。
-    uint64_t m_bindingResourceOwner = 0; ///< フレーム内の最初の描画が参照した資源管理元の ID。
-    uint64_t m_bindingResourceFrame = 0; ///< フレーム内の最初の描画が参照した資源管理元のフレーム番号。
-    bool m_bindingResourceCoherent = true; ///< 今までの描画が同じ管理元と資源フレームを参照しているか。
-    double m_bindingSectionMs = 0; ///< 今フレームの描画で添字の収集と束縛に費やした時間 [ms]。
-
     DX12GpuProfiler m_gpuProfiler; ///< GPU タイムスタンプ計測と PIX の枠。Shutdown では Context より先に解放する。
+    DX12RenderTargetBinder m_targets{m_context, m_stateTracker, m_recording}; ///< 描画先の束縛・クリア・ビューポート。
+    DX12DrawRecorder m_draw{m_context, m_uploadArena, m_pipelines, m_stateTracker, m_recording, m_diagnostics}; ///< 描画命令の検証・束縛・記録。
+    DX12ComputeRecorder m_compute{m_context, m_uploadArena, m_pipelines, m_stateTracker, m_recording, m_targets, m_gpuProfiler, m_diagnostics}; ///< Compute の記録・バッチ・非同期コンピュート。
 };
 
 } // namespace fbzz::renderer

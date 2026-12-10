@@ -360,7 +360,7 @@ namespace {
 struct OwnedSkinningCache {
     /// @note 呼び出し元は、直列の解放処理が終わるまでこの窓口を生かしておく (ReleaseSkinningRequestCaches が戻るまで)。
     const IRenderContext* facade = nullptr; ///< 同じキャッシュを使ってよい呼び出し元かを番地で照合するための、記録の窓口。
-    IRenderResourceFactory* operations = nullptr; ///< 解放を同じ直列の列へ載せるための、同じデバイスの資源操作の窓口。
+    IRenderResourceOperations* operations = nullptr; ///< 解放を同じ直列の列へ載せるための、同じデバイスの資源操作の窓口。
     uint64_t owner = 0;  ///< 所有者の識別子。
     ResourceEpoch epoch; ///< キャッシュを作った時点の ResourceManager の世代。
     bool transient = false;  ///< 一時的な作業の資源か。
@@ -371,7 +371,7 @@ struct OwnedSkinningCache {
 std::mutex s_ownedCacheRegistryMutex;
 std::array<std::shared_ptr<OwnedSkinningCache>, 16> s_ownedCacheRegistry;
 
-std::shared_ptr<OwnedSkinningCache> AcquireOwnedSkinningCache(IRenderContext& facade, IRenderResourceFactory& operations, ResourceManager& resources)
+std::shared_ptr<OwnedSkinningCache> AcquireOwnedSkinningCache(IRenderContext& facade, IRenderResourceOperations& operations, ResourceManager& resources)
 {
     // この ResourceManager 用のキャッシュを登録表から探して返す。同じ窓口・同じ世代のものがあれば使い回し、古い世代のものは捨てる。
     // 表が満杯などで登録できないときは「一時的」なキャッシュを作り、作業の終了後に捨てる。

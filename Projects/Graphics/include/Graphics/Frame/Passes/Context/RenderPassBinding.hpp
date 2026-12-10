@@ -6,7 +6,7 @@
 #include <Graphics/Frame/View/Lighting/RenderLightingInput.hpp>
 #include <Graphics/RHI/Geometry/SurfacePatchLod.hpp>
 #include <Graphics/RHI/IRenderContext.hpp>
-#include <Graphics/RHI/IRenderResourceFactory.hpp>
+#include <Graphics/RHI/IRenderResourceOperations.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/IRendererInfo.hpp>
 #include <Graphics/Frame/Passes/Context/RenderGpuScopes.hpp>
@@ -29,7 +29,7 @@ namespace fbzz::renderer {
 /// @note 4 つの参照は、構築に渡した 1 つのデバイス (描画スレッドが有効なら ThreadedRenderer) の別々の窓口で、同じ実体を指す。
 /// @note   commands: 描画・コンピュートの記録、描画先の束縛、PSO の要求 (IRenderContext)。
 /// @note   info: 名前・寸法・能力の読み取り (IRendererInfo)。
-/// @note   resourceOps: 記録と直列化が要る資源操作 (IRenderResourceFactory の公開部分: 読み戻し・空の畳み込み・資源操作の直列化)。
+/// @note   resourceOps: 記録と直列化が要る資源操作 (IRenderResourceOperations の公開部分: 読み戻し・空の畳み込み・資源操作の直列化)。
 /// @note   rayTracing: 加速構造の構築 (IRayTracingDevice)。レイトレーシングの拡張だけが使う。
 /// @note フレームの開始・終了と GPU 計測のビュー設定はここに無い。組み立て側 (RenderSystem・ViewPipeline・抽出) が IRenderer を別に受け取る。
 /// @note パスの GPU 計測の区間だけは gpuScopes (開始・終了のフック) で渡す。入れ子のパイプラインを持つ処理がそのまま引き継ぐ。
@@ -71,7 +71,7 @@ struct RenderPassBinding {
 
     renderer::IRenderContext& commands; ///< 描画・コンピュートの記録、描画先の束縛、PSO の要求の窓口。呼び出し元所有のデバイスを指す。
     const renderer::IRendererInfo& info; ///< 寸法と能力を読む窓口。commands と同じデバイスを指す。
-    renderer::IRenderResourceFactory& resourceOps; ///< 記録と直列化が要る資源操作の窓口。commands と同じデバイスを指す。
+    renderer::IRenderResourceOperations& resourceOps; ///< 記録と直列化が要る資源操作の窓口。commands と同じデバイスを指す。
     renderer::IRayTracingDevice& rayTracing; ///< 加速構造を構築する窓口。commands と同じデバイスを指す。
     renderer::ResourceManager& resources; ///< GPU 資源を解決・更新する呼び出し元所有の管理器。
     const renderer::Camera& camera; ///< このビューの姿勢・射影を提供する借用カメラ。

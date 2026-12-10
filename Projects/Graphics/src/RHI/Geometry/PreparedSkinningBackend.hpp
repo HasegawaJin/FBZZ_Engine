@@ -25,7 +25,8 @@ class NativeWork {
 public:
     virtual ~NativeWork() = default;
     virtual bool Submit() noexcept = 0;
-    virtual const void* OutputResource(size_t row) const noexcept = 0;
+    /// @note 戻り値は作業が所有しない GPU 資源 (COM オブジェクト) への参照。資源への GPU 命令は const ではないため void* で返す。
+    virtual void* OutputResource(size_t row) const noexcept = 0;
     virtual uint64_t OutputAddress(size_t row) const noexcept = 0;
     virtual uint32_t OutputBytes(size_t row) const noexcept = 0;
     virtual uint32_t OutputSrv(size_t row) const noexcept = 0;

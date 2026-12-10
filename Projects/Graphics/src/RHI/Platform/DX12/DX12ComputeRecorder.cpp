@@ -1,9 +1,9 @@
-/// @file    DX12RendererCompute.cpp
+/// @file    DX12ComputeRecorder.cpp
 /// @brief   DirectX 12 の描画器の Compute 命令の検証・束縛・記録、非同期コンピュート、加速構造の構築 (IRenderContext)。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
-#include "DX12Renderer.hpp"
+#include "DX12ComputeRecorder.hpp"
 
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/HResult.hpp>
@@ -78,13 +78,22 @@ bool ValidateOptionalComputeDescriptors(const auto& handles, ResourceManager& re
 
 } // namespace
 
-void DX12Renderer::Dispatch(const ComputeCall& call, ResourceManager& resources)
+DX12ComputeRecorder::DX12ComputeRecorder(DX12Context& context, DX12UploadArena& uploadArena, DX12PipelineResolver& pipelines,
+    DX12StateTracker& stateTracker, DX12RecordingState& recording, DX12RenderTargetBinder& targets,
+    DX12GpuProfiler& gpuProfiler, DX12FrameDiagnostics& diagnostics)
+    : m_context(context), m_uploadArena(uploadArena), m_pipelines(pipelines), m_stateTracker(stateTracker),
+      m_recording(recording), m_targets(targets), m_gpuProfiler(gpuProfiler), m_diagnostics(diagnostics)
 {
-    // コンピュートシェーダーを実行する (結果は捨てる版)。実際の処理は TryDispatch。
-    (void)TryDispatch(call, resources);
 }
 
-bool DX12Renderer::TryDispatch(const ComputeCall& call, ResourceManager& resources)
+void DX12ComputeRecorder::ResetFrame()
+{
+    // 前フレームのバッチは、リストの Reset で意味を失っている。次のフレームへ持ち越さない。
+    m_computeBatchActive = false;
+    m_computeBatchWrittenResources.clear();
+}
+
+bool DX12ComputeRecorder::TryDispatch(const ComputeCall& call, ResourceManager& resources)
 {
     // コンピュートシェーダー (GPU 上で汎用の計算をするプログラム) を 1 回実行する命令を記録する。
     // 手順は、(1) 入力の検証 (2) PSO・コマンドリストの用意 (3) 定数とディスクリプター添字のメモリ確保
@@ -121,7 +130,7 @@ bool DX12Renderer::TryDispatch(const ComputeCall& call, ResourceManager& resourc
         return false;
     }
     // 命令の記録先を取得する。非同期コンピュートの区間ならコンピュート用リスト、そうでなければ描画用リスト。
-    ID3D12GraphicsCommandList* commands = RecordingList();
+    ID3D12GraphicsCommandList* commands = m_targets.RecordingList();
     if (!commands) {
         return false;
     }
@@ -134,7 +143,7 @@ bool DX12Renderer::TryDispatch(const ComputeCall& call, ResourceManager& resourc
     // ルート CBV はバッファの GPU アドレスをそのままシェーダーへ渡す方式で、ディスクリプターのコピーが要らない。
     std::array<D3D12_GPU_VIRTUAL_ADDRESS, bindingCount::CONSTANT_BUFFERS> constantAddresses{};
     if (!PrepareComputeConstants(call, resources, constantAddresses)) {
-        ++m_rejectedDispatchPreparations;
+        ++m_diagnostics.rejectedDispatchPreparations;
         return false;
     }
     // bindless の添字 (どのテクスチャ・バッファを使うかの番号) 一式を置くメモリを、アップロードアリーナから確保する。
@@ -142,7 +151,7 @@ bool DX12Renderer::TryDispatch(const ComputeCall& call, ResourceManager& resourc
     const auto indicesBlock = m_uploadArena.Allocate(
         sizeof(BindlessIndicesConstants), D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
     if (!indicesBlock) {
-        ++m_rejectedDispatchPreparations;
+        ++m_diagnostics.rejectedDispatchPreparations;
         return false;
     }
 
@@ -166,7 +175,7 @@ bool DX12Renderer::TryDispatch(const ComputeCall& call, ResourceManager& resourc
     m_stateTracker.FlushBarriers(commands);
     // Dispatch 命令を記録する。X×Y×Z 個のスレッドグループがシェーダーを実行する。
     commands->Dispatch(call.dispatchX, call.dispatchY, call.dispatchZ);
-    ++m_recordedDispatches;
+    ++m_diagnostics.recordedDispatches;
 
     // 描画キュー上で書き込む頂点バッファを通知し、後続アクセスと UAV の書き込みを同期する。
     // 頂点バッファへ GPU が書き込んだことをバッファ側へ知らせる。以降の描画で、古い内容のキャッシュを使わないようにするため。
@@ -181,7 +190,7 @@ bool DX12Renderer::TryDispatch(const ComputeCall& call, ResourceManager& resourc
     return true;
 }
 
-void DX12Renderer::BindComputePipeline(ID3D12GraphicsCommandList& commands, ID3D12PipelineState& pipeline,
+void DX12ComputeRecorder::BindComputePipeline(ID3D12GraphicsCommandList& commands, ID3D12PipelineState& pipeline,
     std::span<const D3D12_GPU_VIRTUAL_ADDRESS> constantAddresses)
 {
     // コンピュートの実行に必要な状態をコマンドリストへ設定する。
@@ -204,7 +213,7 @@ void DX12Renderer::BindComputePipeline(ID3D12GraphicsCommandList& commands, ID3D
     }
 }
 
-bool DX12Renderer::ValidateComputeSpecialReads(const ComputeCall& call, ResourceManager& resources) const
+bool DX12ComputeRecorder::ValidateComputeSpecialReads(const ComputeCall& call, ResourceManager& resources) const
 {
     // 特別な読み取り (生のバッファ・レイトレーシング用の構造) の組み合わせを検査する。
     if (!ValidateComputeRayBindings(call, resources)) {
@@ -238,7 +247,7 @@ bool DX12Renderer::ValidateComputeSpecialReads(const ComputeCall& call, Resource
     return true;
 }
 
-bool DX12Renderer::ValidateComputeRawRead(ResourceHandle<BufferTag> handle,
+bool DX12ComputeRecorder::ValidateComputeRawRead(ResourceHandle<BufferTag> handle,
     ResourceHandle<BufferTag> vertexOutput, ResourceManager& resources) const
 {
     // 生バッファが読める状態かを調べる。コンピュートキューでは使えない・SRV が無い・書き込み先と同じ、のどれかなら失敗。
@@ -252,7 +261,7 @@ bool DX12Renderer::ValidateComputeRawRead(ResourceHandle<BufferTag> handle,
     return true;
 }
 
-bool DX12Renderer::ValidateComputeRayBindings(const ComputeCall& call, ResourceManager& resources) const
+bool DX12ComputeRecorder::ValidateComputeRayBindings(const ComputeCall& call, ResourceManager& resources) const
 {
     // 加速構造 (レイトレーシング用) の指定を検査する。ビルド済みの TLAS (最上位の構造) で、他の入力とスロットが重ならず、インラインレイトレーシングが使える環境でなければならない。
     for (uint32_t slot = 0; slot < call.accelerationStructures.size(); ++slot) {
@@ -275,7 +284,7 @@ bool DX12Renderer::ValidateComputeRayBindings(const ComputeCall& call, ResourceM
     return true;
 }
 
-bool DX12Renderer::ValidateComputeIndirectResources(const ComputeCall& call, ResourceManager& resources) const
+bool DX12ComputeRecorder::ValidateComputeIndirectResources(const ComputeCall& call, ResourceManager& resources) const
 {
     // シェーダーが「間接的に」参照する資源 (添字で別途渡すもの) を検査する。
     // 同じバッファを同時に読み書きしたり、同じバッファへ二重に書くと結果が不定になるため。
@@ -310,7 +319,7 @@ bool DX12Renderer::ValidateComputeIndirectResources(const ComputeCall& call, Res
     return true;
 }
 
-bool DX12Renderer::ValidateComputeDescriptors(const ComputeCall& call, ResourceManager& resources) const
+bool DX12ComputeRecorder::ValidateComputeDescriptors(const ComputeCall& call, ResourceManager& resources) const
 {
     // Dispatch を記録する前に、使うハンドルがすべて有効なディスクリプターを持っているか確認する。
     // 明示したハンドルの解放やディスクリプタ不足は、Dispatch を記録する前に拒否する。
@@ -334,12 +343,12 @@ bool DX12Renderer::ValidateComputeDescriptors(const ComputeCall& call, ResourceM
         && vertexBuffer->GetBindlessUavIndex() != INVALID_BINDLESS_INDEX;
 }
 
-bool DX12Renderer::PrepareComputeConstants(const ComputeCall& call, ResourceManager& resources,
+bool DX12ComputeRecorder::PrepareComputeConstants(const ComputeCall& call, ResourceManager& resources,
                                            std::span<D3D12_GPU_VIRTUAL_ADDRESS> constantAddresses) const
 {
     // 各スロットの定数バッファの GPU アドレスを解決する。1 つでも解決できなければ false。
     for (uint32_t slot = 0; slot < call.constantBuffers.size(); ++slot) {
-        constantAddresses[slot] = ResolveConstantAddress(call.constantBuffers[slot], resources);
+        constantAddresses[slot] = dx12_renderer_detail::ResolveConstantAddress(m_recording, call.constantBuffers[slot], resources);
         if (!constantAddresses[slot]) {
             return false;
         }
@@ -347,7 +356,7 @@ bool DX12Renderer::PrepareComputeConstants(const ComputeCall& call, ResourceMana
     return true;
 }
 
-void DX12Renderer::QueueComputeReads(const ComputeCall& call, ResourceManager& resources)
+void DX12ComputeRecorder::QueueComputeReads(const ComputeCall& call, ResourceManager& resources)
 {
     // コンピュートが読む資源を、NON_PIXEL_SHADER_RESOURCE (ピクセルシェーダー以外で読む) 状態へ切り替える予約をする。
     // SRV の状態遷移。bindless ではディスクリプタを張らないが、遷移は従来どおり要る
@@ -388,7 +397,7 @@ void DX12Renderer::QueueComputeReads(const ComputeCall& call, ResourceManager& r
     }
 }
 
-std::vector<ID3D12Resource*> DX12Renderer::QueueComputeWrites(const ComputeCall& call, ResourceManager& resources)
+std::vector<ID3D12Resource*> DX12ComputeRecorder::QueueComputeWrites(const ComputeCall& call, ResourceManager& resources)
 {
     // コンピュートが書き込む資源を UNORDERED_ACCESS (UAV で読み書きできる) 状態へ切り替える予約をして、書き込む資源の一覧を返す。
     // 一覧は、実行後に UAV バリアを入れる対象になる。
@@ -431,7 +440,7 @@ std::vector<ID3D12Resource*> DX12Renderer::QueueComputeWrites(const ComputeCall&
     return writtenResources;
 }
 
-BindlessIndicesConstants DX12Renderer::CollectComputeIndices(const ComputeCall& call, ResourceManager& resources)
+BindlessIndicesConstants DX12ComputeRecorder::CollectComputeIndices(const ComputeCall& call, ResourceManager& resources)
 {
     // シェーダーが資源を引くための bindless 添字を、スロットごとに集める。
     // 添字とは、ディスクリプターヒープの何番目にその資源の説明書があるか、の番号。
@@ -470,7 +479,7 @@ BindlessIndicesConstants DX12Renderer::CollectComputeIndices(const ComputeCall& 
     return indices;
 }
 
-void DX12Renderer::SynchronizeComputeWrites(ID3D12GraphicsCommandList& commands,
+void DX12ComputeRecorder::SynchronizeComputeWrites(ID3D12GraphicsCommandList& commands,
                                             std::span<ID3D12Resource* const> writtenResources)
 {
     // コンピュートが書いた資源に UAV バリアを入れる。バッチ中は資源を記録だけして、最後に 1 回にまとめる。
@@ -491,7 +500,7 @@ void DX12Renderer::SynchronizeComputeWrites(ID3D12GraphicsCommandList& commands,
     }
 }
 
-bool DX12Renderer::BuildAccelerationStructure(
+bool DX12ComputeRecorder::BuildAccelerationStructure(
     ResourceHandle<AccelerationStructureTag> handle, ResourceManager& resources)
 {
     // 加速構造 (レイトレーシングが光線との交差を高速に調べるためのデータ構造) を GPU 上で構築する命令を記録する。
@@ -516,7 +525,7 @@ bool DX12Renderer::BuildAccelerationStructure(
     return true;
 }
 
-void DX12Renderer::BeginComputeBatch()
+void DX12ComputeRecorder::BeginComputeBatch()
 {
     // 複数の Dispatch をひとまとめ (バッチ) にする。バッチ中は UAV バリアを各 Dispatch の直後ではなく、最後に 1 回だけ入れる。
     // バッチ内の Dispatch が互いに独立しているときに、GPU の待ちを減らせる。
@@ -528,7 +537,7 @@ void DX12Renderer::BeginComputeBatch()
     m_computeBatchActive = true;
 }
 
-void DX12Renderer::EndComputeBatch()
+void DX12ComputeRecorder::EndComputeBatch()
 {
     // バッチを終え、溜めた書き込み資源に UAV バリアを記録する。
     if (!m_computeBatchActive) {
@@ -537,7 +546,7 @@ void DX12Renderer::EndComputeBatch()
 
     if (m_context.GetFrameSync().IsFrameOpen() && !m_computeBatchWrittenResources.empty()) {
         // Dispatch を積んだリストへ、パス全体の書き込みを確定する UAV バリアを積む。
-        if (auto* commands = RecordingList()) {
+        if (auto* commands = m_targets.RecordingList()) {
             RecordUavBarriers(*commands, m_computeBatchWrittenResources);
         }
     }
@@ -546,7 +555,7 @@ void DX12Renderer::EndComputeBatch()
     m_computeBatchActive = false;
 }
 
-bool DX12Renderer::BeginAsyncCompute(ResourceManager& resources)
+bool DX12ComputeRecorder::BeginAsyncCompute(ResourceManager& resources)
 {
     // 非同期コンピュートの区間を始める。描画キューと別のコンピュートキューで、描画と並行して計算を動かす。
     // 使えない環境では false を返し、呼び出し側は描画キューで計算する。
@@ -573,13 +582,13 @@ bool DX12Renderer::BeginAsyncCompute(ResourceManager& resources)
     // 列を割ると Reset で全パイプライン状態が落ちる。束縛の記憶を捨て、描画先を張り直す。
     m_recording.InvalidateRootBindings();
     // 描画先を再び描き込める状態にして束縛し直す。
-    RestoreGraphicsTargetState(resources);
+    m_targets.RestoreGraphicsTargetState(resources);
 
     // コンピュート用リストを開く。
     return m_context.GetFrameSync().BeginComputeList(waitValue) != nullptr;
 }
 
-void DX12Renderer::EndAsyncCompute()
+void DX12ComputeRecorder::EndAsyncCompute()
 {
     // 非同期コンピュートの区間を終え、コンピュートキューへ投入して、描画キューが完了を待つようにする。
     if (!m_context.GetFrameSync().IsComputeListOpen()) {

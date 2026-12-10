@@ -1,5 +1,5 @@
 /// @file    RendererInterfaceSplitTests.cpp
-/// @brief   ThreadedRendererCalls.hpp の表の所属列が、IRenderer を分けた 5 つのインターフェースの宣言と一致することを検証する。
+/// @brief   ThreadedRendererCalls.hpp の表の所属列が、IRenderer を分けたインターフェースの宣言と一致することを検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
@@ -14,11 +14,16 @@
 namespace fbzz::renderer {
 
 /// @brief 表の各行について、所属の列が指すインターフェースがその名前のメソッドを宣言していることをコンパイル時に確かめる。
-/// @note 資源生成の入口は IRenderResourceFactory の非公開メンバーなので、friend のこの型の中で名前を引く。
+/// @note 資源生成の入口は資源の種類ごとの生成インターフェースの非公開メンバーなので、friend のこの型の中で名前を引く。
 /// @note 宣言のないメソッドを所属に書く、またはメソッドを別のインターフェースへ移して表を直さないと、コンパイルが通らない。
 struct RendererInterfaceProbe {
 #define FBZZ_PROBE_RENDER_CONTEXT(name) static_assert(sizeof(&IRenderContext::name) != 0, #name " は IRenderContext の宣言ではない");
-#define FBZZ_PROBE_RESOURCE_FACTORY(name) static_assert(sizeof(&IRenderResourceFactory::name) != 0, #name " は IRenderResourceFactory の宣言ではない");
+#define FBZZ_PROBE_RESOURCE_OPERATIONS(name) static_assert(sizeof(&IRenderResourceOperations::name) != 0, #name " は IRenderResourceOperations の宣言ではない");
+#define FBZZ_PROBE_BUFFER_FACTORY(name) static_assert(sizeof(&IBufferFactory::name) != 0, #name " は IBufferFactory の宣言ではない");
+#define FBZZ_PROBE_TEXTURE_FACTORY(name) static_assert(sizeof(&ITextureFactory::name) != 0, #name " は ITextureFactory の宣言ではない");
+#define FBZZ_PROBE_RENDER_TARGET_FACTORY(name) static_assert(sizeof(&IRenderTargetFactory::name) != 0, #name " は IRenderTargetFactory の宣言ではない");
+#define FBZZ_PROBE_SHADER_FACTORY(name) static_assert(sizeof(&IShaderFactory::name) != 0, #name " は IShaderFactory の宣言ではない");
+#define FBZZ_PROBE_PIPELINE_STATE_FACTORY(name) static_assert(sizeof(&IPipelineStateFactory::name) != 0, #name " は IPipelineStateFactory の宣言ではない");
 #define FBZZ_PROBE_GPU_PROFILER(name) static_assert(sizeof(&IGpuProfiler::name) != 0, #name " は IGpuProfiler の宣言ではない");
 #define FBZZ_PROBE_FRAME_CONTROL(name) static_assert(sizeof(&IRenderFrameControl::name) != 0, #name " は IRenderFrameControl の宣言ではない");
 #define FBZZ_PROBE_RENDERER_INFO(name) static_assert(sizeof(&IRendererInfo::name) != 0, #name " は IRendererInfo の宣言ではない");
@@ -38,7 +43,12 @@ struct RendererInterfaceProbe {
 #undef FBZZ_PROBE_RENDERER_INFO
 #undef FBZZ_PROBE_FRAME_CONTROL
 #undef FBZZ_PROBE_GPU_PROFILER
-#undef FBZZ_PROBE_RESOURCE_FACTORY
+#undef FBZZ_PROBE_PIPELINE_STATE_FACTORY
+#undef FBZZ_PROBE_SHADER_FACTORY
+#undef FBZZ_PROBE_RENDER_TARGET_FACTORY
+#undef FBZZ_PROBE_TEXTURE_FACTORY
+#undef FBZZ_PROBE_BUFFER_FACTORY
+#undef FBZZ_PROBE_RESOURCE_OPERATIONS
 #undef FBZZ_PROBE_RENDER_CONTEXT
 };
 
@@ -51,7 +61,12 @@ using renderer::RendererCall;
 using renderer::RendererInterface;
 
 static_assert(std::is_base_of_v<renderer::IRenderContext, renderer::IRenderer>);
-static_assert(std::is_base_of_v<renderer::IRenderResourceFactory, renderer::IRenderer>);
+static_assert(std::is_base_of_v<renderer::IRenderResourceOperations, renderer::IRenderer>);
+static_assert(std::is_base_of_v<renderer::IBufferFactory, renderer::IRenderer>);
+static_assert(std::is_base_of_v<renderer::ITextureFactory, renderer::IRenderer>);
+static_assert(std::is_base_of_v<renderer::IRenderTargetFactory, renderer::IRenderer>);
+static_assert(std::is_base_of_v<renderer::IShaderFactory, renderer::IRenderer>);
+static_assert(std::is_base_of_v<renderer::IPipelineStateFactory, renderer::IRenderer>);
 static_assert(std::is_base_of_v<renderer::IGpuProfiler, renderer::IRenderer>);
 static_assert(std::is_base_of_v<renderer::IRenderFrameControl, renderer::IRenderer>);
 static_assert(std::is_base_of_v<renderer::IRendererInfo, renderer::IRenderer>);
@@ -60,12 +75,20 @@ static_assert(std::is_abstract_v<renderer::IRenderContext>);
 static_assert(std::is_abstract_v<renderer::IRenderFrameControl>);
 static_assert(std::is_abstract_v<renderer::IRendererInfo>);
 
+/// @brief 資源の生成・読み戻し・資源更新の直列化を受け持つインターフェース (種類ごとの生成と IRenderResourceOperations) か。
+bool IsResourceInterface(RendererInterface owner)
+{
+    return owner == RendererInterface::RESOURCE_OPERATIONS || owner == RendererInterface::BUFFER_FACTORY
+        || owner == RendererInterface::TEXTURE_FACTORY || owner == RendererInterface::RENDER_TARGET_FACTORY
+        || owner == RendererInterface::SHADER_FACTORY || owner == RendererInterface::PIPELINE_STATE_FACTORY;
+}
+
 class RendererInterfaceSplitTest : public testkit::Fixture {};
 
-/// @brief 5 つのインターフェース・IRayTracingDevice・ThreadedRenderer だけの入口・RenderCommandTransport だけの入口のそれぞれに、表の行が 1 つ以上ある。
+/// @brief 資源の種類ごとの生成を含む各インターフェース・IRayTracingDevice・ThreadedRenderer だけの入口・RenderCommandTransport だけの入口のそれぞれに、表の行が 1 つ以上ある。
 TEST_F(RendererInterfaceSplitTest, EveryInterfaceOwnsAtLeastOneRow)
 {
-    std::array<size_t, 8> counts{};
+    std::array<size_t, 12> counts{};
     for (const auto& info : renderer::RENDERER_CALLS) {
         ++counts[static_cast<size_t>(info.owner)];
     }
@@ -78,7 +101,7 @@ TEST_F(RendererInterfaceSplitTest, EveryInterfaceOwnsAtLeastOneRow)
 TEST_F(RendererInterfaceSplitTest, RepresentativeCallsBelongToTheirPurpose)
 {
     EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::Submit)), static_cast<int>(RendererInterface::RENDER_CONTEXT));
-    EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::CreateNativeTexture)), static_cast<int>(RendererInterface::RESOURCE_FACTORY));
+    EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::CreateNativeTexture)), static_cast<int>(RendererInterface::TEXTURE_FACTORY));
     EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::GpuProfBeginView)), static_cast<int>(RendererInterface::GPU_PROFILER));
     EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::EndFrame)), static_cast<int>(RendererInterface::FRAME_CONTROL));
     EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::GetCapabilities)), static_cast<int>(RendererInterface::RENDERER_INFO));
@@ -92,7 +115,7 @@ TEST_F(RendererInterfaceSplitTest, RepresentativeCallsBelongToTheirPurpose)
 TEST_F(RendererInterfaceSplitTest, ResourceFactoryRowsAreSynchronousExceptResourceUpdateRecording)
 {
     for (const auto& info : renderer::RENDERER_CALLS) {
-        if (info.owner != RendererInterface::RESOURCE_FACTORY) {
+        if (!IsResourceInterface(info.owner)) {
             continue;
         }
         if (info.kind == renderer::RendererCallKind::RECORD) {

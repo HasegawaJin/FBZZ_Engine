@@ -34,22 +34,23 @@ public:
 
     /// @brief 表で RECORD (または RECORD_AND_PUBLISH) と宣言された呼び出しを記録する。
     /// @tparam CallId 呼び出しを表す表の行。分類が合わなければコンパイルエラー。
-    template<RendererCall CallId>
-    void RecordCall(std::function<void()> command, OpaqueQueueOrigin origin = OpaqueQueueOrigin::OTHER,
+    /// @tparam Command 引数なしで呼べる処理。RenderCommand へ置くので、大きな引数の複製を持っても命令ごとのヒープ確保は起きない。
+    template<RendererCall CallId, typename Command>
+    void RecordCall(Command&& command, OpaqueQueueOrigin origin = OpaqueQueueOrigin::OTHER,
         VertexBufferAccess bufferAccess = VertexBufferAccess::UNKNOWN, bool cpuShadowTransfer = false)
     {
         static_assert(KindOf(CallId) == RendererCallKind::RECORD || KindOf(CallId) == RendererCallKind::RECORD_AND_PUBLISH,
             "Only calls declared RECORD in the table may use RecordCall");
-        m_transport.Record(std::move(command), cpuShadowTransfer, origin, bufferAccess);
+        m_transport.Record(std::forward<Command>(command), cpuShadowTransfer, origin, bufferAccess);
     }
 
     /// @brief 表で RECORD_BUFFER_PRESERVING と宣言された呼び出しを記録する。
-    template<RendererCall CallId>
-    void RecordBufferPreservingCall(std::function<void()> command, OpaqueQueueOrigin origin = OpaqueQueueOrigin::OTHER)
+    template<RendererCall CallId, typename Command>
+    void RecordBufferPreservingCall(Command&& command, OpaqueQueueOrigin origin = OpaqueQueueOrigin::OTHER)
     {
         static_assert(KindOf(CallId) == RendererCallKind::RECORD_BUFFER_PRESERVING,
             "Only calls declared RECORD_BUFFER_PRESERVING in the table may use RecordBufferPreservingCall");
-        m_transport.RecordBufferStatePreserving(std::move(command), origin);
+        m_transport.RecordBufferStatePreserving(std::forward<Command>(command), origin);
     }
 
     /// @brief 表で SYNC と宣言された呼び出しを、描画スレッドで実行して完了を待つ。

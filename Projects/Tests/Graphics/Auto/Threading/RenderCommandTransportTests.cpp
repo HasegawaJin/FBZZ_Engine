@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
 #include "../../../../Graphics/src/RHI/Commands/RenderCommandTransport.hpp"
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -304,6 +305,35 @@ TEST_F(RenderCommandTransportTest, PublishPendingCommandsDoesNothingWhileFrameIs
     m_transport.PublishPendingCommands();
     m_transport.WaitForCpuFrame();
     EXPECT_TRUE(m_log.Snapshot().empty());
+}
+
+/// @brief 内部領域に収まらない大きな命令 (DrawCall の複製のような値を持つ命令) も、記録順に実行され、破棄される。
+TEST_F(RenderCommandTransportTest, LargeCommandsRunInOrderAndAreDestroyed)
+{
+    auto alive = std::make_shared<int>(0);
+    m_transport.BeginCpuFrame(1);
+    for (int index = 1; index <= 3; ++index) {
+        // 値を 1 KiB 持たせて、内部領域 (64 バイト) に収まらない命令にする。
+        std::array<int, 256> payload{};
+        payload[0] = index;
+        m_transport.Record([this, payload, alive] { m_log.Add(payload[0]); });
+    }
+    EXPECT_EQ(alive.use_count(), 4);
+    m_transport.EndCpuFrame([] {});
+    m_transport.WaitForCpuFrame();
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2, 3}));
+    EXPECT_EQ(alive.use_count(), 1);
+}
+
+/// @brief 移動できるだけの (コピーできない) 命令も積める。
+TEST_F(RenderCommandTransportTest, MoveOnlyCommandsAreAccepted)
+{
+    m_transport.BeginCpuFrame(1);
+    auto value = std::make_unique<int>(7);
+    m_transport.Record([this, value = std::move(value)] { m_log.Add(*value); });
+    m_transport.EndCpuFrame([] {});
+    m_transport.WaitForCpuFrame();
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{7}));
 }
 
 } // namespace

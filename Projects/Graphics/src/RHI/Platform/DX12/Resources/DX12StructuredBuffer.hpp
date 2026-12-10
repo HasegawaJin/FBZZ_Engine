@@ -57,9 +57,11 @@ private:
     bool m_readWrite = false;  ///< GPU から書き込めるか。
     /// @note DEFAULT Heap 上の immutable SRV。生成時の upload 後は CPU Update を受け付けない。
     bool m_gpuLocalReadOnly = false;
-    /// @note 永続 bindless 枠。GetBindlessIndex() の初回呼び出しで確保するため mutable。
-    mutable uint32_t m_bindlessIndex = INVALID_BINDLESS_INDEX;
-    mutable uint32_t m_bindlessUavIndex = INVALID_BINDLESS_INDEX;  ///< 永続 bindless 枠 (UAV)。初回参照で確保するため mutable。
+    /// @note 下の 2 つの mutable は、bindless 添字を初回参照まで確保しない遅延初期化のキャッシュ。
+    /// @note       確保後の添字は資源の寿命の間変わらないので、const の GetBindless*Index が返す値は呼び出しごとに変わらない。
+    /// @note       描画スレッド専用 (スロットの確保元 DX12DescriptorHeaps がスレッド安全でないため)。
+    mutable uint32_t m_bindlessIndex = INVALID_BINDLESS_INDEX; ///< 永続 bindless 枠 (SRV)。初回参照で確保する。
+    mutable uint32_t m_bindlessUavIndex = INVALID_BINDLESS_INDEX;  ///< 永続 bindless 枠 (UAV)。初回参照で確保する。
 };
 
 } // namespace fbzz::renderer

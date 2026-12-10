@@ -4,7 +4,7 @@
 /// @date    2026-07-15
 #pragma once
 #include <Graphics/Api.hpp>
-#include <Graphics/RHI/IRenderResourceFactory.hpp>
+#include <Graphics/RHI/IRenderResourceOperations.hpp>
 
 #include <cstdint>
 #include <d3d12.h>

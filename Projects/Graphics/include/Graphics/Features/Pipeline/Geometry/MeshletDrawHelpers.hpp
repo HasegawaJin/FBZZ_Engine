@@ -76,7 +76,7 @@ struct MeshletDrawRequest {
 /// @note Callers update b1 and submit immediately after success so the shared b13 upload and draw stay ordered.
 /// @see https://microsoft.github.io/DirectX-Specs/d3d/MeshShader.html DispatchMesh groups and mesh output limits.
 [[nodiscard]] FBZZ_GRAPHICS_API bool TryPrepareMeshletDraw(ResourceManager& resources, const IRendererInfo& info,
-                                         IRenderResourceFactory& resourceOps,
+                                         IRenderResourceOperations& resourceOps,
                                          const MeshletDrawRequest& request, DrawCall& inOut);
 
 struct RenderViewInputs;

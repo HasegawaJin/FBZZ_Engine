@@ -47,7 +47,7 @@ public:
 
     /// @note native 資源の直接更新を同じ CPU executor へ橋渡しする。非所有で、Shutdown 前に解除する。
     /// @note 引数が IRenderer* なのは、橋渡し先が IRenderInfo の IsRenderThread と
-    /// @note       IRenderResourceFactory の ExecuteResourceOperation の両方を使うため。
+    /// @note       IRenderResourceOperations の ExecuteResourceOperation の両方を使うため。
     /// @note ThreadedRenderer が実デバイスへ結線する入口で、ThreadedRendererCalls の表には載せない。
     virtual void SetCpuExecutor(IRenderer*) {}
     /// @note 起動時に host が設定する。描画完了待ち中のプラットフォーム送信メッセージを処理する。

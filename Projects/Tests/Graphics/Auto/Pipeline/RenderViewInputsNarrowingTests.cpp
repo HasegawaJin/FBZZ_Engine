@@ -10,7 +10,7 @@
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/RHI/IRenderContext.hpp>
-#include <Graphics/RHI/IRenderResourceFactory.hpp>
+#include <Graphics/RHI/IRenderResourceOperations.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/IRendererInfo.hpp>
 #include <Graphics/RHI/IRayTracingDevice.hpp>
@@ -40,7 +40,7 @@ static_assert(!HasRendererMember<r::RenderPassBinding>, "RenderPassBinding must 
 static_assert(!HasDeviceMember<r::RenderPassBinding>, "the Graphics pass context holds no device reference");
 static_assert(std::is_same_v<decltype(r::RenderPassBinding::commands), r::IRenderContext&>);
 static_assert(std::is_same_v<decltype(r::RenderPassBinding::info), const r::IRendererInfo&>);
-static_assert(std::is_same_v<decltype(r::RenderPassBinding::resourceOps), r::IRenderResourceFactory&>);
+static_assert(std::is_same_v<decltype(r::RenderPassBinding::resourceOps), r::IRenderResourceOperations&>);
 static_assert(std::is_same_v<decltype(r::RenderPassBinding::rayTracing), r::IRayTracingDevice&>);
 static_assert(!std::is_convertible_v<r::IRenderContext&, r::IRenderer&>);
 static_assert(!CanControlFrame<r::IRenderContext>, "frame control stays in the composition layer");
@@ -56,7 +56,7 @@ TEST(RenderViewInputsNarrowing, NarrowHandlesPointAtTheConstructedDevice) {
     EXPECT_EQ(static_cast<const void*>(&context.commands), static_cast<const void*>(static_cast<r::IRenderContext*>(&device)));
     EXPECT_EQ(static_cast<const void*>(&context.info), static_cast<const void*>(static_cast<const r::IRendererInfo*>(&device)));
     EXPECT_EQ(static_cast<const void*>(&context.resourceOps),
-              static_cast<const void*>(static_cast<r::IRenderResourceFactory*>(&device)));
+              static_cast<const void*>(static_cast<r::IRenderResourceOperations*>(&device)));
     EXPECT_EQ(static_cast<const void*>(&context.rayTracing),
               static_cast<const void*>(static_cast<r::IRayTracingDevice*>(&device)));
 }

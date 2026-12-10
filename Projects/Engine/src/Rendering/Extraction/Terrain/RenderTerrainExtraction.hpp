@@ -10,7 +10,7 @@
 #include <array>
 #include <unordered_map>
 #include <vector>
-#include <Graphics/RHI/IRenderResourceFactory.hpp>
+#include <Graphics/RHI/IRenderResourceOperations.hpp>
 
 namespace fbzz::scene {
 struct RenderViewInputs;
@@ -83,7 +83,7 @@ bool ApplyTerrainSurfaceMaterial(TerrainRenderCache& cache, const TerrainCompone
 void ExtractTerrainSurface(TerrainRenderCache& cache, const TerrainComponent& terrain, TerrainGpuState& gpu,
     const renderer::RenderTerrainInput& base, renderer::ResourceManager& resources, renderer::EffectRenderInputs& output);
 void UpdateSplatTextures(TerrainRenderCache& cache, TerrainGpuState& gpu, TerrainComponent& terrain,
-    renderer::IRenderResourceFactory& renderer, renderer::ResourceManager& resources);
+    renderer::IRenderResourceOperations& renderer, renderer::ResourceManager& resources);
 void PrepareTerrainGpuGeometry(TerrainGpuState& state, const TerrainComponent& terrain,
     const TerrainNeighbors& neighbors, renderer::RenderTerrainInput& input,
     TerrainRenderCache& cache, const RenderViewInputs& context);

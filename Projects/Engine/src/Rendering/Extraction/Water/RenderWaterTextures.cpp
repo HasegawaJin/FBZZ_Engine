@@ -10,7 +10,7 @@
 #include <Engine/Scene/Water/Surface/WaterDepthField.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
-#include <Graphics/RHI/IRenderResourceFactory.hpp>
+#include <Graphics/RHI/IRenderResourceOperations.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <array>
@@ -78,7 +78,7 @@ bool CanUploadWaterDepth(const WaterDepthField* field, float attenuationDepth)
 }
 
 void UpdateWaterDepthTexture(WaterTextures& textures, WaterDepthTextureSource depthSource,
-    bool replaceTexture, renderer::IRenderResourceFactory& renderer, renderer::ResourceManager& resources)
+    bool replaceTexture, renderer::IRenderResourceOperations& renderer, renderer::ResourceManager& resources)
 {
     const auto& previous = textures.uploadedDepth;
     const bool sameDimensions = previous.rgba && previous.width == depthSource.width && previous.height == depthSource.height;
@@ -171,7 +171,7 @@ void UpdateWaterTextures(
     const WaterTextureTarget& target)
 {
     const WaterTextureRequest& request = source.request;
-    renderer::IRenderResourceFactory& renderer = target.factory;
+    renderer::IRenderResourceOperations& renderer = target.factory;
     renderer::ResourceManager& resources = target.resources;
     textures.signature = request.signature;
     textures.terrainInfoParams = {};

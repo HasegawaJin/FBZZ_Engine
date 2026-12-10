@@ -25,14 +25,19 @@ enum class RendererCallKind : uint8_t {
     FRAME,
 };
 
-/// @brief 呼び出しがどのインターフェースの宣言か。IRenderer を分けた 5 つと、IRenderer の外にある入口 (IRayTracingDevice・ThreadedRenderer・RenderCommandTransport)。
+/// @brief 呼び出しがどのインターフェースの宣言か。IRenderer を分けた 10 個 (IRenderContext・IRenderResourceOperations・5 つの資源の種類ごとの生成・IGpuProfiler・IRenderFrameControl・IRendererInfo) と、IRenderer の外にある入口 (IRayTracingDevice・ThreadedRenderer・RenderCommandTransport)。
 enum class RendererInterface : uint8_t {
     RENDER_CONTEXT, ///< IRenderContext。描画・コンピュートの記録、描画先の束縛、PSO の先回りの作成。
-    RESOURCE_FACTORY, ///< IRenderResourceFactory。資源の生成・読み戻し・資源更新の直列化。
+    RESOURCE_OPERATIONS, ///< IRenderResourceOperations。資源の読み戻し・空の畳み込み・資源更新の直列化。
+    BUFFER_FACTORY, ///< IBufferFactory。頂点・インデックス・定数・構造化バッファの生成。
+    TEXTURE_FACTORY, ///< ITextureFactory。テクスチャの生成と非同期転送の完了判定。
+    RENDER_TARGET_FACTORY, ///< IRenderTargetFactory。描画先の生成。
+    SHADER_FACTORY, ///< IShaderFactory。シェーダーの生成とホットリロード前の準備。
+    PIPELINE_STATE_FACTORY, ///< IPipelineStateFactory。パイプライン状態の生成。
     GPU_PROFILER, ///< IGpuProfiler。GpuProf で始まる計測。
     FRAME_CONTROL, ///< IRenderFrameControl。フレームの開始・終了・同期、寸法・垂直同期の設定。
     RENDERER_INFO, ///< IRendererInfo。名前・寸法・能力の読み取り。
-    RAY_TRACING_DEVICE, ///< IRayTracingDevice。加速構造の生成・構築。IRenderer の束ねには含まれるが、5 つの用途別インターフェースの外にある。
+    RAY_TRACING_DEVICE, ///< IRayTracingDevice。加速構造の生成・構築。IRenderer の束ねには含まれるが、用途別インターフェースの外にある。
     THREADED_ONLY, ///< IRenderer にはなく、ThreadedRenderer だけが公開する入口。
     TRANSPORT_ONLY, ///< IRenderer にはなく、RenderCommandTransport だけが公開する入口。他モジュールのフックが ThreadedRenderer::Transport() から呼ぶ。
 };
@@ -66,7 +71,7 @@ enum class RendererInterface : uint8_t {
     X(GpuProfRecordView, RECORD, GPU_PROFILER) \
     X(GpuProfEndRecordedView, RECORD, GPU_PROFILER) \
     X(GpuProfCollect, RECORD, GPU_PROFILER) \
-    X(RecordResourceUpdate, RECORD, RESOURCE_FACTORY) \
+    X(RecordResourceUpdate, RECORD, RESOURCE_OPERATIONS) \
     X(Clear, RECORD_BUFFER_PRESERVING, RENDER_CONTEXT) \
     X(SetRenderTarget, RECORD_BUFFER_PRESERVING, RENDER_CONTEXT) \
     X(ComputeComposite, RECORD_AND_PUBLISH, THREADED_ONLY) \
@@ -78,36 +83,36 @@ enum class RendererInterface : uint8_t {
     X(GetLatePipelineBuildCount, SYNC, RENDER_CONTEXT) \
     X(BuildAccelerationStructure, SYNC, RAY_TRACING_DEVICE) \
     X(GpuProfBeginView, SYNC, GPU_PROFILER) \
-    X(ExecuteResourceOperation, SYNC, RESOURCE_FACTORY) \
+    X(ExecuteResourceOperation, SYNC, RESOURCE_OPERATIONS) \
     X(PrepareSkinning, SYNC, THREADED_ONLY) \
-    X(BakeSkyLight, SYNC, RESOURCE_FACTORY) \
-    X(CreateIblBaker, SYNC, RESOURCE_FACTORY) \
-    X(CaptureRenderTargetToPng, SYNC, RESOURCE_FACTORY) \
-    X(CaptureRenderTargetToLinearRGBA, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeVertexBuffer, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeGpuWritableVertexBuffer, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeIndexBuffer, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeConstantBuffer, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeShader, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeTexture, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeTextureFromData, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeTextureFromDataMips, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeTextureFromDataMipsAsync, SYNC, RESOURCE_FACTORY) \
-    X(IsUploadComplete, SYNC, RESOURCE_FACTORY) \
-    X(GetUploadStatus, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeTexture3DFromData, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeTextureFromRenderTarget, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativePipelineState, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeRenderTarget, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeCubemapRenderTarget, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeCubeTextureFromRenderTarget, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeComputeTexture, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeComputeTexture3D, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeDynamicTexture, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeStructuredBuffer, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeGpuLocalStructuredBuffer, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeRWStructuredBuffer, SYNC, RESOURCE_FACTORY) \
-    X(PrepareShaderReload, SYNC, RESOURCE_FACTORY) \
+    X(BakeSkyLight, SYNC, RESOURCE_OPERATIONS) \
+    X(CreateIblBaker, SYNC, RESOURCE_OPERATIONS) \
+    X(CaptureRenderTargetToPng, SYNC, RESOURCE_OPERATIONS) \
+    X(CaptureRenderTargetToLinearRGBA, SYNC, RESOURCE_OPERATIONS) \
+    X(CreateNativeVertexBuffer, SYNC, BUFFER_FACTORY) \
+    X(CreateNativeGpuWritableVertexBuffer, SYNC, BUFFER_FACTORY) \
+    X(CreateNativeIndexBuffer, SYNC, BUFFER_FACTORY) \
+    X(CreateNativeConstantBuffer, SYNC, BUFFER_FACTORY) \
+    X(CreateNativeShader, SYNC, SHADER_FACTORY) \
+    X(CreateNativeTexture, SYNC, TEXTURE_FACTORY) \
+    X(CreateNativeTextureFromData, SYNC, TEXTURE_FACTORY) \
+    X(CreateNativeTextureFromDataMips, SYNC, TEXTURE_FACTORY) \
+    X(CreateNativeTextureFromDataMipsAsync, SYNC, TEXTURE_FACTORY) \
+    X(IsUploadComplete, SYNC, TEXTURE_FACTORY) \
+    X(GetUploadStatus, SYNC, TEXTURE_FACTORY) \
+    X(CreateNativeTexture3DFromData, SYNC, TEXTURE_FACTORY) \
+    X(CreateNativeTextureFromRenderTarget, SYNC, TEXTURE_FACTORY) \
+    X(CreateNativePipelineState, SYNC, PIPELINE_STATE_FACTORY) \
+    X(CreateNativeRenderTarget, SYNC, RENDER_TARGET_FACTORY) \
+    X(CreateNativeCubemapRenderTarget, SYNC, RENDER_TARGET_FACTORY) \
+    X(CreateNativeCubeTextureFromRenderTarget, SYNC, TEXTURE_FACTORY) \
+    X(CreateNativeComputeTexture, SYNC, TEXTURE_FACTORY) \
+    X(CreateNativeComputeTexture3D, SYNC, TEXTURE_FACTORY) \
+    X(CreateNativeDynamicTexture, SYNC, TEXTURE_FACTORY) \
+    X(CreateNativeStructuredBuffer, SYNC, BUFFER_FACTORY) \
+    X(CreateNativeGpuLocalStructuredBuffer, SYNC, BUFFER_FACTORY) \
+    X(CreateNativeRWStructuredBuffer, SYNC, BUFFER_FACTORY) \
+    X(PrepareShaderReload, SYNC, SHADER_FACTORY) \
     X(CreateNativeAccelerationStructure, SYNC, RAY_TRACING_DEVICE) \
     X(GetBackendName, LOCAL, RENDERER_INFO) \
     X(SupportsIndirectDraw, LOCAL, RENDERER_INFO) \

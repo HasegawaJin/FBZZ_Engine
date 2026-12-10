@@ -71,11 +71,14 @@ private:
     bool m_dirty = false;  ///< GPU へ未転送の変更があるか。
     Microsoft::WRL::ComPtr<ID3D12Resource> m_resource;  ///< GPU 側のバッファ資源。
     uint32_t m_uavCpuIndex = INVALID_BINDLESS_INDEX;  ///< UAV の CPU 側記述子の番号。UAV が無ければ無効値。
-    /// @note 永続 bindless 枠 (UAV)。初回参照で確保するため mutable。
-    mutable uint32_t m_bindlessUavIndex = INVALID_BINDLESS_INDEX;
-    mutable uint32_t m_bindlessSrvIndex = INVALID_BINDLESS_INDEX;  ///< 永続 bindless 枠 (SRV)。初回参照で確保するため mutable。
-    mutable uint64_t m_srvContentVersion = 0;  ///< m_srvResource を作った時点の内容バージョン。
-    mutable Microsoft::WRL::ComPtr<ID3D12Resource> m_srvResource;  ///< SRV から読む資源。内容が変わったときに作り直す。
+    /// @note 下の 4 つの mutable は、添字と読み取り用スナップショットを初回参照まで確保しない遅延初期化のキャッシュ。
+    /// @note       const の GetBindless*Index が返す添字は、内容バージョン (m_contentVersion) が同じ間は変わらない。
+    /// @note       作り直すのは Update が内容バージョンを進めた後の最初の参照だけで、呼び出し側から見える内容は変わらない。
+    /// @note       描画スレッド専用 (スロットの確保元 DX12DescriptorHeaps がスレッド安全でないため)。
+    mutable uint32_t m_bindlessUavIndex = INVALID_BINDLESS_INDEX; ///< 永続 bindless 枠 (UAV)。初回参照で確保する。
+    mutable uint32_t m_bindlessSrvIndex = INVALID_BINDLESS_INDEX;  ///< 永続 bindless 枠 (SRV)。初回参照と内容更新後の最初の参照で確保し直す。
+    mutable uint64_t m_srvContentVersion = 0;  ///< m_srvResource を作った時点の内容バージョン。m_contentVersion と違えば作り直す。
+    mutable Microsoft::WRL::ComPtr<ID3D12Resource> m_srvResource;  ///< SRV から読む資源。内容が変わったときに作り直し、旧資源はフェンス経由で退役する。
     uint64_t m_contentVersion = 0;  ///< 内容を更新するたびに増えるバージョン。
     std::shared_ptr<prepared_skinning_detail::BufferWriteVersion> m_preparedWriteVersion;  ///< PreparedSkinning が書いた内容のバージョン共有状態。
     DX12StateTracker* m_tracker = nullptr;  ///< 所有しないリソース状態トラッカー。

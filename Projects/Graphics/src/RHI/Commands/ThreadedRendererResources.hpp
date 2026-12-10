@@ -42,144 +42,144 @@ private:
         const SkyLightBakeParams& params,
         std::unique_ptr<ITexture>& irradiance, std::unique_ptr<ITexture>& prefilter) override
     {
-        return Call<RendererCall::BakeSkyLight>(&IRenderResourceFactory::BakeSkyLight, Where::current(), target, resources, params, irradiance, prefilter);
+        return Call<RendererCall::BakeSkyLight>(&IRenderResourceOperations::BakeSkyLight, Where::current(), target, resources, params, irradiance, prefilter);
     }
 
     std::unique_ptr<IIblBaker> CreateIblBaker() override
     {
-        return Call<RendererCall::CreateIblBaker>(&IRenderResourceFactory::CreateIblBaker, Where::current());
+        return Call<RendererCall::CreateIblBaker>(&IRenderResourceOperations::CreateIblBaker, Where::current());
     }
 
     bool CaptureRenderTargetToPng(ResourceHandle<RenderTargetTag> target, ResourceManager& resources,
         std::vector<uint8_t>& data, uint32_t& width, uint32_t& height) override
     {
-        return Call<RendererCall::CaptureRenderTargetToPng>(&IRenderResourceFactory::CaptureRenderTargetToPng, Where::current(), target, resources, data, width, height);
+        return Call<RendererCall::CaptureRenderTargetToPng>(&IRenderResourceOperations::CaptureRenderTargetToPng, Where::current(), target, resources, data, width, height);
     }
 
     bool CaptureRenderTargetToLinearRGBA(ResourceHandle<RenderTargetTag> target, ResourceManager& resources,
         std::vector<float>& data, uint32_t& width, uint32_t& height) override
     {
-        return Call<RendererCall::CaptureRenderTargetToLinearRGBA>(&IRenderResourceFactory::CaptureRenderTargetToLinearRGBA, Where::current(), target, resources, data, width, height);
+        return Call<RendererCall::CaptureRenderTargetToLinearRGBA>(&IRenderResourceOperations::CaptureRenderTargetToLinearRGBA, Where::current(), target, resources, data, width, height);
     }
 
     std::unique_ptr<IBuffer> CreateNativeVertexBuffer(const void* data, size_t bytes, uint32_t stride) override
     {
-        return Call<RendererCall::CreateNativeVertexBuffer>(&IRenderResourceFactory::CreateNativeVertexBuffer, Where::current(), data, bytes, stride);
+        return Call<RendererCall::CreateNativeVertexBuffer>(&IBufferFactory::CreateNativeVertexBuffer, Where::current(), data, bytes, stride);
     }
 
     std::unique_ptr<IBuffer> CreateNativeGpuWritableVertexBuffer(size_t bytes, uint32_t stride) override
     {
-        return Call<RendererCall::CreateNativeGpuWritableVertexBuffer>(&IRenderResourceFactory::CreateNativeGpuWritableVertexBuffer, Where::current(), bytes, stride);
+        return Call<RendererCall::CreateNativeGpuWritableVertexBuffer>(&IBufferFactory::CreateNativeGpuWritableVertexBuffer, Where::current(), bytes, stride);
     }
 
     std::unique_ptr<IBuffer> CreateNativeIndexBuffer(const void* data, uint32_t count) override
     {
-        return Call<RendererCall::CreateNativeIndexBuffer>(&IRenderResourceFactory::CreateNativeIndexBuffer, Where::current(), data, count);
+        return Call<RendererCall::CreateNativeIndexBuffer>(&IBufferFactory::CreateNativeIndexBuffer, Where::current(), data, count);
     }
 
     std::unique_ptr<IConstantBuffer> CreateNativeConstantBuffer(size_t bytes) override
     {
-        return Call<RendererCall::CreateNativeConstantBuffer>(&IRenderResourceFactory::CreateNativeConstantBuffer, Where::current(), bytes);
+        return Call<RendererCall::CreateNativeConstantBuffer>(&IBufferFactory::CreateNativeConstantBuffer, Where::current(), bytes);
     }
 
     std::unique_ptr<IShader> CreateNativeShader(const std::string& path) override
     {
-        return Call<RendererCall::CreateNativeShader>(&IRenderResourceFactory::CreateNativeShader, Where::current(), path);
+        return Call<RendererCall::CreateNativeShader>(&IShaderFactory::CreateNativeShader, Where::current(), path);
     }
 
     std::unique_ptr<ITexture> CreateNativeTexture(const std::string& path) override
     {
-        return Call<RendererCall::CreateNativeTexture>(&IRenderResourceFactory::CreateNativeTexture, Where::current(), path);
+        return Call<RendererCall::CreateNativeTexture>(&ITextureFactory::CreateNativeTexture, Where::current(), path);
     }
 
     std::unique_ptr<ITexture> CreateNativeTextureFromData(const uint8_t* data, uint32_t width, uint32_t height) override
     {
-        return Call<RendererCall::CreateNativeTextureFromData>(&IRenderResourceFactory::CreateNativeTextureFromData, Where::current(), data, width, height);
+        return Call<RendererCall::CreateNativeTextureFromData>(&ITextureFactory::CreateNativeTextureFromData, Where::current(), data, width, height);
     }
 
     std::unique_ptr<ITexture> CreateNativeTextureFromDataMips(const TextureMipData* data, uint32_t count) override
     {
-        return Call<RendererCall::CreateNativeTextureFromDataMips>(&IRenderResourceFactory::CreateNativeTextureFromDataMips, Where::current(), data, count);
+        return Call<RendererCall::CreateNativeTextureFromDataMips>(&ITextureFactory::CreateNativeTextureFromDataMips, Where::current(), data, count);
     }
 
     std::unique_ptr<ITexture> CreateNativeTextureFromDataMipsAsync(const TextureMipData* data, uint32_t count, uint64_t& token) override
     {
-        return Call<RendererCall::CreateNativeTextureFromDataMipsAsync>(&IRenderResourceFactory::CreateNativeTextureFromDataMipsAsync, Where::current(), data, count, token);
+        return Call<RendererCall::CreateNativeTextureFromDataMipsAsync>(&ITextureFactory::CreateNativeTextureFromDataMipsAsync, Where::current(), data, count, token);
     }
 
     bool IsUploadComplete(uint64_t token) const override
     {
-        return Call<RendererCall::IsUploadComplete>(&IRenderResourceFactory::IsUploadComplete, Where::current(), token);
+        return Call<RendererCall::IsUploadComplete>(&ITextureFactory::IsUploadComplete, Where::current(), token);
     }
 
     UploadStatus GetUploadStatus(uint64_t token) const override
     {
-        return Call<RendererCall::GetUploadStatus>(&IRenderResourceFactory::GetUploadStatus, Where::current(), token);
+        return Call<RendererCall::GetUploadStatus>(&ITextureFactory::GetUploadStatus, Where::current(), token);
     }
 
     std::unique_ptr<ITexture> CreateNativeTexture3DFromData(const uint8_t* data, uint32_t width, uint32_t height, uint32_t depth) override
     {
-        return Call<RendererCall::CreateNativeTexture3DFromData>(&IRenderResourceFactory::CreateNativeTexture3DFromData, Where::current(), data, width, height, depth);
+        return Call<RendererCall::CreateNativeTexture3DFromData>(&ITextureFactory::CreateNativeTexture3DFromData, Where::current(), data, width, height, depth);
     }
 
     std::unique_ptr<ITexture> CreateNativeTextureFromRenderTarget(IRenderTarget& target, uint32_t index, RenderTargetTextureKind kind) override
     {
-        return Call<RendererCall::CreateNativeTextureFromRenderTarget>(&IRenderResourceFactory::CreateNativeTextureFromRenderTarget, Where::current(), target, index, kind);
+        return Call<RendererCall::CreateNativeTextureFromRenderTarget>(&ITextureFactory::CreateNativeTextureFromRenderTarget, Where::current(), target, index, kind);
     }
 
     std::unique_ptr<IPipelineState> CreateNativePipelineState(const PipelineStateDesc& desc) override
     {
-        return Call<RendererCall::CreateNativePipelineState>(&IRenderResourceFactory::CreateNativePipelineState, Where::current(), desc);
+        return Call<RendererCall::CreateNativePipelineState>(&IPipelineStateFactory::CreateNativePipelineState, Where::current(), desc);
     }
 
     std::unique_ptr<IRenderTarget> CreateNativeRenderTarget(uint32_t width, uint32_t height, const RenderTargetDesc& desc) override
     {
-        return Call<RendererCall::CreateNativeRenderTarget>(&IRenderResourceFactory::CreateNativeRenderTarget, Where::current(), width, height, desc);
+        return Call<RendererCall::CreateNativeRenderTarget>(&IRenderTargetFactory::CreateNativeRenderTarget, Where::current(), width, height, desc);
     }
 
     std::unique_ptr<IRenderTarget> CreateNativeCubemapRenderTarget(uint32_t size, uint32_t mips) override
     {
-        return Call<RendererCall::CreateNativeCubemapRenderTarget>(&IRenderResourceFactory::CreateNativeCubemapRenderTarget, Where::current(), size, mips);
+        return Call<RendererCall::CreateNativeCubemapRenderTarget>(&IRenderTargetFactory::CreateNativeCubemapRenderTarget, Where::current(), size, mips);
     }
 
     std::unique_ptr<ITexture> CreateNativeCubeTextureFromRenderTarget(IRenderTarget& target) override
     {
-        return Call<RendererCall::CreateNativeCubeTextureFromRenderTarget>(&IRenderResourceFactory::CreateNativeCubeTextureFromRenderTarget, Where::current(), target);
+        return Call<RendererCall::CreateNativeCubeTextureFromRenderTarget>(&ITextureFactory::CreateNativeCubeTextureFromRenderTarget, Where::current(), target);
     }
 
     std::unique_ptr<ITexture> CreateNativeComputeTexture(uint32_t width, uint32_t height) override
     {
-        return Call<RendererCall::CreateNativeComputeTexture>(&IRenderResourceFactory::CreateNativeComputeTexture, Where::current(), width, height);
+        return Call<RendererCall::CreateNativeComputeTexture>(&ITextureFactory::CreateNativeComputeTexture, Where::current(), width, height);
     }
 
     std::unique_ptr<ITexture> CreateNativeComputeTexture3D(uint32_t width, uint32_t height, uint32_t depth) override
     {
-        return Call<RendererCall::CreateNativeComputeTexture3D>(&IRenderResourceFactory::CreateNativeComputeTexture3D, Where::current(), width, height, depth);
+        return Call<RendererCall::CreateNativeComputeTexture3D>(&ITextureFactory::CreateNativeComputeTexture3D, Where::current(), width, height, depth);
     }
 
     std::unique_ptr<ITexture> CreateNativeDynamicTexture(uint32_t width, uint32_t height, DynamicTextureFormat format) override
     {
-        return Call<RendererCall::CreateNativeDynamicTexture>(&IRenderResourceFactory::CreateNativeDynamicTexture, Where::current(), width, height, format);
+        return Call<RendererCall::CreateNativeDynamicTexture>(&ITextureFactory::CreateNativeDynamicTexture, Where::current(), width, height, format);
     }
 
     std::unique_ptr<IStructuredBuffer> CreateNativeStructuredBuffer(const void* data, uint32_t count, uint32_t stride) override
     {
-        return Call<RendererCall::CreateNativeStructuredBuffer>(&IRenderResourceFactory::CreateNativeStructuredBuffer, Where::current(), data, count, stride);
+        return Call<RendererCall::CreateNativeStructuredBuffer>(&IBufferFactory::CreateNativeStructuredBuffer, Where::current(), data, count, stride);
     }
 
     std::unique_ptr<IStructuredBuffer> CreateNativeGpuLocalStructuredBuffer(const void* data, uint32_t count, uint32_t stride) override
     {
-        return Call<RendererCall::CreateNativeGpuLocalStructuredBuffer>(&IRenderResourceFactory::CreateNativeGpuLocalStructuredBuffer, Where::current(), data, count, stride);
+        return Call<RendererCall::CreateNativeGpuLocalStructuredBuffer>(&IBufferFactory::CreateNativeGpuLocalStructuredBuffer, Where::current(), data, count, stride);
     }
 
     std::unique_ptr<IStructuredBuffer> CreateNativeRWStructuredBuffer(const void* data, uint32_t count, uint32_t stride) override
     {
-        return Call<RendererCall::CreateNativeRWStructuredBuffer>(&IRenderResourceFactory::CreateNativeRWStructuredBuffer, Where::current(), data, count, stride);
+        return Call<RendererCall::CreateNativeRWStructuredBuffer>(&IBufferFactory::CreateNativeRWStructuredBuffer, Where::current(), data, count, stride);
     }
 
     bool PrepareShaderReload() override
     {
-        return Call<RendererCall::PrepareShaderReload>(&IRenderResourceFactory::PrepareShaderReload, Where::current());
+        return Call<RendererCall::PrepareShaderReload>(&IShaderFactory::PrepareShaderReload, Where::current());
     }
 
     std::unique_ptr<IAccelerationStructure> CreateNativeAccelerationStructure(const AccelerationStructureDesc& desc, ResourceManager& resources) override

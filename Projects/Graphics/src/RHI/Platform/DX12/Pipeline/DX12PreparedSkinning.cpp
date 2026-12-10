@@ -208,7 +208,7 @@ public:
         return true;
     }
     // row 番目の依頼の出力バッファを返す。投入済みで、まだ誰にも上書きされていない場合に限る。そうでなければ nullptr。
-    const void* OutputResource(size_t row) const noexcept override
+    void* OutputResource(size_t row) const noexcept override
     { return row < writes.size() && m_pool->alive.load(std::memory_order_acquire)
         && m_pool->slots[m_index].owner && m_pool->slots[m_index].owner->alive.load(std::memory_order_acquire)
         && m_pool->slots[m_index].submitted.load(std::memory_order_acquire) == 2
@@ -217,8 +217,8 @@ public:
     // 出力バッファの GPU アドレスを返す (加速構造の構築などで頂点として使うため)。
     uint64_t OutputAddress(size_t row) const noexcept override
     {
-        const auto* resource = static_cast<const ID3D12Resource*>(OutputResource(row));
-        return resource ? const_cast<ID3D12Resource*>(resource)->GetGPUVirtualAddress() : 0;
+        auto* resource = static_cast<ID3D12Resource*>(OutputResource(row));
+        return resource ? resource->GetGPUVirtualAddress() : 0;
     }
     // 出力のバイト数を返す。
     uint32_t OutputBytes(size_t row) const noexcept override

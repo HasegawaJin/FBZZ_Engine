@@ -18,7 +18,7 @@
 
 namespace fbzz::asset { struct MaterialAssetAuthoring; }
 namespace fbzz::renderer {
-class IRenderResourceFactory;
+class IRenderResourceOperations;
 class ResourceManager;
 }
 
@@ -104,7 +104,7 @@ struct WaterTerrainTextureSource {
 
 /// @brief テクスチャの作成先。
 struct WaterTextureTarget {
-    renderer::IRenderResourceFactory& factory; ///< テクスチャを作る資源ファクトリ。
+    renderer::IRenderResourceOperations& factory; ///< 資源操作の直列化に使う窓口 (ExecuteResourceOperation)。
     renderer::ResourceManager& resources; ///< GPU 資源の確保先。
 };
 
