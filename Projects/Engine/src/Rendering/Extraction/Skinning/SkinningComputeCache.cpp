@@ -143,9 +143,11 @@ void BeginSkinningCacheFrame(renderer::ResourceManager& resources, uint64_t fram
 /// @note EnsureSourceVertexBuffer — スキニング入力の StructuredBuffer を Mesh 単位で用意する。
 renderer::ResourceHandle<renderer::StructuredBufferTag> EnsureSourceVertexBuffer(
     renderer::ResourceManager& resources, const renderer::Mesh& mesh,
-    renderer::ResourceHandle<renderer::BufferTag> source, size_t boneCount, AnimationSkinningCpuRow* trace,
-    renderer::buffer_state_detail::BufferStateReadScope* bufferReads, uint64_t* capturedVersion)
+    renderer::ResourceHandle<renderer::BufferTag> source, size_t boneCount, const SourceVertexObserver& observer)
 {
+    AnimationSkinningCpuRow* trace = observer.trace;
+    auto* bufferReads = observer.bufferReads;
+    uint64_t* capturedVersion = observer.capturedVersion;
     // cpuSkinnedVertices はインポート時に保持される。空なら GPU スキニングは行えない。
     const auto* sourceBuffer = bufferReads ? bufferReads->Get(source) : resources.Get(source);
     if (mesh.cpuSkinnedVertices.empty() || mesh.cpuSkinnedVertices.size() > UINT32_MAX

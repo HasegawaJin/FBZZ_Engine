@@ -44,7 +44,7 @@ TEST(EngineRenderViewInputsNarrowing, NarrowHandlesPointAtTheConstructedDevice) 
     r::Camera camera;
     r::RenderSettings settings;
     r::RenderPassHandles handles;
-    sc::RenderViewInputs context(scene, device, resources, camera, settings, {}, ~0u, handles);
+    sc::RenderViewInputs context(scene, {device, resources, camera, settings, {}, ~0u, handles});
     EXPECT_EQ(static_cast<const void*>(&context.commands), static_cast<const void*>(static_cast<r::IRenderContext*>(&device)));
     EXPECT_EQ(static_cast<const void*>(&context.info), static_cast<const void*>(static_cast<const r::IRendererInfo*>(&device)));
 }

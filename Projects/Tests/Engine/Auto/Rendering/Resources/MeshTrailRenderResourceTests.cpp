@@ -78,7 +78,7 @@ protected:
         renderer::Camera camera;
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles;
-        scene::RenderViewInputs context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderViewInputs context(m_scene, {device, resources, camera, settings, {}, UINT32_MAX, handles});
         renderer::EffectRenderInputs output;
         context.time = m_time;
         scene::CollectMeshTrailInputs(context, output);

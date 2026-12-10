@@ -108,9 +108,21 @@ void HistoricalSkinBounds(const MeshTrailSample& sample, const renderer::Mesh& m
     input.boundsCenter = (low + high) * 0.5f;
     input.boundsRadius = (high - low).Length() * 0.5f;
 }
+/// @brief 残像サンプルの描画入力を発行するときに共通の、抽出の入力・時刻・材質・出力先・レイヤー。
+struct MeshTrailEmitContext {
+    const RenderViewInputs* context = nullptr;          ///< 抽出の入力
+    float currentTime = 0.0f;                           ///< 現在の時刻 [s]
+    const TrailMaterialBinding* material = nullptr;     ///< 残像の材質 (無ければ null)
+    renderer::EffectRenderInputs* output = nullptr;     ///< 描画入力の追加先
+    uint32_t layer = 0;                                 ///< 描画レイヤー
+};
+
 void ExtractStaticSample(MeshTrailComponent& trail, MeshTrailSample& sample, MeshRenderer& meshRenderer,
-    const RenderViewInputs& context, float currentTime, const TrailMaterialBinding* material,
-    renderer::EffectRenderInputs& output, uint32_t layer) {
+    const MeshTrailEmitContext& emit) {
+    const float currentTime = emit.currentTime;
+    const auto* material = emit.material;
+    const uint32_t layer = emit.layer;
+    auto& output = *emit.output;
     if (!meshRenderer.enabled || !meshRenderer.lodVisible || !meshRenderer.mesh || meshRenderer.mesh->isSkinned || !meshRenderer.mesh->vertexBuffer.IsValid() || !meshRenderer.mesh->indexBuffer.IsValid()) {
         return;
     }
@@ -135,8 +147,12 @@ void ExtractStaticSample(MeshTrailComponent& trail, MeshTrailSample& sample, Mes
     output.meshTrails.push_back(std::move(input));
 }
 void ExtractSkinnedSample(MeshTrailComponent& trail, MeshTrailSample& sample, SkinnedMeshRenderer& skinnedRenderer,
-    const RenderViewInputs& context, float currentTime, const TrailMaterialBinding* material,
-    renderer::EffectRenderInputs& output, uint32_t layer) {
+    const MeshTrailEmitContext& emit) {
+    const auto& context = *emit.context;
+    const float currentTime = emit.currentTime;
+    const auto* material = emit.material;
+    const uint32_t layer = emit.layer;
+    auto& output = *emit.output;
     if (!skinnedRenderer.enabled || !skinnedRenderer.lodVisible || !skinnedRenderer.model) {
         return;
     }
@@ -170,8 +186,9 @@ void ExtractSkinnedSample(MeshTrailComponent& trail, MeshTrailSample& sample, Sk
 }
 
 void ExtractMeshParticleSamples(GameObject& owner, MeshTrailComponent& trail, const ParticleEmitter& emitter,
-    const RenderViewInputs& context, float currentTime, const TrailMaterialBinding* material, renderer::EffectRenderInputs& output)
+    const MeshTrailEmitContext& emit)
 {
+    const float currentTime = emit.currentTime;
     auto* mesh = owner.GetComponent<MeshRenderer>();
     if (mesh == nullptr) {
         return;
@@ -205,7 +222,7 @@ void ExtractMeshParticleSamples(GameObject& owner, MeshTrailComponent& trail, co
         const math::Vector4 authored = ParticleLinearToSrgb(particle.color);
         trail.colorStart = authored;
         trail.colorEnd = authored;
-        ExtractStaticSample(trail, sample, *mesh, context, currentTime, material, output, static_cast<uint32_t>(owner.layer));
+        ExtractStaticSample(trail, sample, *mesh, emit);
     }
     trail.colorStart = savedStart;
     trail.colorEnd = savedEnd;
@@ -242,9 +259,10 @@ void CollectMeshTrailInputs(const RenderViewInputs& context, renderer::EffectRen
         PrepareMeshTrailAppearance(trail, resources);
         const TrailMaterialBinding* material =
             ResolveTrailMaterialBinding(cache, resources, trail.materialPath);
+        const MeshTrailEmitContext emit{&context, currentTime, material, &output, static_cast<uint32_t>(owner.layer)};
         if (auto* emitter = owner.GetComponent<ParticleEmitter>();
             emitter != nullptr && !emitter->settings.meshParticlePath.empty()) {
-            ExtractMeshParticleSamples(owner, trail, *emitter, context, currentTime, material, output);
+            ExtractMeshParticleSamples(owner, trail, *emitter, emit);
             continue;
         }
         UpdateMeshTrailSamples(owner, trail, currentTime);
@@ -252,10 +270,10 @@ void CollectMeshTrailInputs(const RenderViewInputs& context, renderer::EffectRen
         for (int sampleIndex = 0; sampleIndex < trail.sampleCount; ++sampleIndex) {
             auto& sample = ReadMeshTrailSample(trail, sampleIndex);
             if (auto* meshRenderer = owner.GetComponent<MeshRenderer>()) {
-                ExtractStaticSample(trail, sample, *meshRenderer, context, currentTime, material, output, static_cast<uint32_t>(owner.layer));
+                ExtractStaticSample(trail, sample, *meshRenderer, emit);
             }
             if (auto* skinnedRenderer = owner.GetComponent<SkinnedMeshRenderer>()) {
-                ExtractSkinnedSample(trail, sample, *skinnedRenderer, context, currentTime, material, output, static_cast<uint32_t>(owner.layer));
+                ExtractSkinnedSample(trail, sample, *skinnedRenderer, emit);
             }
         }
     }

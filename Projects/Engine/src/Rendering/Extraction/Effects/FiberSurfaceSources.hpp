@@ -110,10 +110,26 @@ inline bool FiberTerrainWindow(const TerrainComponent& terrain, const Transform&
         && axis(localZ, scale.z, terrain.rows - 1, window[2], window[3]);
 }
 
+/// @brief 地形のパッチが覆う格子の範囲 (x, z は先頭の頂点、nx, nz はセル数)。
+struct FiberTerrainPatchRect {
+    int x = 0;  ///< 先頭の列
+    int z = 0;  ///< 先頭の行
+    int nx = 0; ///< 列方向のセル数
+    int nz = 0; ///< 行方向のセル数
+};
+
+/// @brief 地形パッチの読み取り結果。
+struct FiberTerrainPatchRead {
+    uint64_t signature = 0;    ///< 高さ・穴・植生の重みから作る署名
+    math::Vector3 center{};    ///< パッチの中心 (ローカル座標)
+};
+
 /// @note 法線は隣接高さを読むため、署名だけ 1 頂点広く採る。植生は指定層に寄与する重みだけ比較する。
-inline bool ReadFiberTerrainPatch(const TerrainComponent& terrain, int x, int z, int nx, int nz,
-    int layer, const std::array<uint32_t, 7>& metadata, uint64_t& signature, math::Vector3& center)
+inline bool ReadFiberTerrainPatch(const TerrainComponent& terrain, const FiberTerrainPatchRect& rect,
+    int layer, const std::array<uint32_t, 7>& metadata, FiberTerrainPatchRead& output)
 {
+    const int x = rect.x, z = rect.z, nx = rect.nx, nz = rect.nz;
+    uint64_t& signature = output.signature;
     signature = ::fbzz::util::FBZZ_STABLE_HASH_BASIS;
     const auto add = [&](uint64_t value) { signature = (std::rotl(signature, 29) ^ value) * ::fbzz::util::FNV1A_64_PRIME; };
     for (const auto value : metadata) {
@@ -141,15 +157,16 @@ inline bool ReadFiberTerrainPatch(const TerrainComponent& terrain, int x, int z,
     const bool holes = terrain.holeData.size() == terrain.CellCount();
     for (int gz = z; gz < z + nz; ++gz) for (int gx = x; gx < x + nx; ++gx)
         add(holes && terrain.IsHoleCell(gx, gz) ? 1 : 0);
-    center = {(static_cast<float>(x) * terrain.cellSize + static_cast<float>(x + nx) * terrain.cellSize) * 0.5f,
+    output.center = {(static_cast<float>(x) * terrain.cellSize + static_cast<float>(x + nx) * terrain.cellSize) * 0.5f,
         (minHeight + maxHeight) * 0.5f,
         (static_cast<float>(z) * terrain.cellSize + static_cast<float>(z + nz) * terrain.cellSize) * 0.5f};
-    return math::IsFinite(center);
+    return math::IsFinite(output.center);
 }
 
 inline void GenerateFiberTerrainPatch(renderer::Mesh& mesh, const TerrainComponent& terrain,
-    int x, int z, int nx, int nz, int layer, float threshold, renderer::ResourceManager& resources)
+    const FiberTerrainPatchRect& rect, int layer, float threshold, renderer::ResourceManager& resources)
 {
+    const int x = rect.x, z = rect.z, nx = rect.nx, nz = rect.nz;
     const bool holes = terrain.holeData.size() == terrain.CellCount();
     const auto weightAt = [&](int gx, int gz) { return layer < 0 ? 1.0f : terrain.GetLayerWeightAtGrid(gx, gz, layer); };
     for (int iz = 0; iz < nz; ++iz) for (int ix = 0; ix < nx; ++ix) {
@@ -189,119 +206,223 @@ inline void GenerateFiberTerrainPatch(renderer::Mesh& mesh, const TerrainCompone
     mesh.indexBuffer = resources.Buffers().CreateIndex(mesh.cpuIndices.data(), mesh.indexCount);
 }
 
-/// @brief 閲覧カメラの距離 LOD に入る地形パッチだけを生成し、別ビューの要求を同じ常駐キャッシュへ追加する。
-/// @note 穴・保存層の判定と頂点順序・seed は全域生成時と同じ。錐台で省かず、画面外の投影影も保つ。
-/// @see Docs/design/fiber-rendering.md 地形の近傍常駐。
-inline void UpdateFiberTerrain(FiberTerrainCache& cache, const TerrainComponent& terrain, int patchCells,
-    int terrainLayer, float layerThreshold, const Transform& transform, const math::Vector3& camera,
-    bool distanceLod, float nearDistance, float farDistance, renderer::ResourceManager& resources)
+/// @brief UpdateFiberTerrain に渡す、草の地形設定と距離 LOD の設定。
+struct FiberTerrainSettings {
+    int patchCells = 0;           ///< パッチ 1 辺のセル数 (1〜32 に丸める)
+    int terrainLayer = -1;        ///< 草を生やす地形レイヤー (負なら全面)
+    float layerThreshold = 0.0f;  ///< レイヤーの重みがこの値未満のセルには生やさない
+    bool distanceLod = false;     ///< 距離 LOD で近傍のパッチだけに絞るか
+    float nearDistance = 0.0f;    ///< 距離 LOD の近距離 [m]
+    float farDistance = 0.0f;     ///< 距離 LOD の遠距離 [m]
+};
+
+/// @brief 正規化した設定と、パッチの対象範囲。
+struct FiberTerrainPlan {
+    int patch = 1;                           ///< パッチ 1 辺のセル数
+    int layer = -1;                          ///< 対象の地形レイヤー (負なら全面)
+    float threshold = 0.0f;                  ///< レイヤーの重みのしきい値
+    std::array<uint32_t, 7> metadata{};      ///< 設定の変化を検出するためのメタデータ
+    std::array<int, 4> window{};             ///< 対象のパッチ範囲 (x の最小・最大、z の最小・最大)
+    bool distanceLod = false;                ///< 距離 LOD が有効か
+    float farDistance = 0.0f;                ///< 距離 LOD の遠距離 (近距離より 0.1 以上遠くに補正済み) [m]
+};
+
+/// @brief 入力の検証: 地形の格子の大きさ・高さデータ・セル幅が妥当か。
+inline bool IsValidFiberTerrain(const TerrainComponent& terrain)
 {
-    const uint64_t frame = resources.Lifetime().FrameStamp();
-    // 入力の検証: 地形の格子の大きさ・高さデータ・セル幅が不正なら、可視パッチを空にして何も生やさない。
-    cache.m_seen = frame;
-    cache.m_visible.clear();
     const bool validGridSize = terrain.columns >= 2 && terrain.rows >= 2
         && terrain.columns <= 4097 && terrain.rows <= 4097;
     if (!validGridSize || terrain.heightData.size() != static_cast<size_t>(terrain.columns) * terrain.rows) {
-        return;
+        return false;
     }
-    if (!std::isfinite(terrain.cellSize) || terrain.cellSize <= 0 || !std::isfinite(terrain.maxHeight)) {
-        return;
+    return std::isfinite(terrain.cellSize) && terrain.cellSize > 0 && std::isfinite(terrain.maxHeight);
+}
+
+/// @brief 設定の正規化とメタデータ: パッチの大きさ・対象レイヤー・しきい値を丸め、全域の対象範囲を初期値にする。
+inline FiberTerrainPlan MakeFiberTerrainPlan(const TerrainComponent& terrain, const FiberTerrainSettings& settings)
+{
+    FiberTerrainPlan plan;
+    plan.patch = std::clamp(settings.patchCells, 1, 32);
+    plan.layer = settings.terrainLayer < 0 ? -1 : settings.terrainLayer;
+    plan.threshold = std::isfinite(settings.layerThreshold) ? std::clamp(settings.layerThreshold, 0.0f, 1.0f) : 0.0f;
+    plan.metadata = {static_cast<uint32_t>(terrain.columns), static_cast<uint32_t>(terrain.rows),
+        static_cast<uint32_t>(plan.patch), static_cast<uint32_t>(plan.layer), std::bit_cast<uint32_t>(terrain.cellSize),
+        std::bit_cast<uint32_t>(terrain.maxHeight), std::bit_cast<uint32_t>(plan.threshold)};
+    plan.window = {0, (terrain.columns - 2) / plan.patch, 0, (terrain.rows - 2) / plan.patch};
+    plan.distanceLod = settings.distanceLod;
+    plan.farDistance = settings.farDistance;
+    return plan;
+}
+
+/// @brief 対象範囲: 距離 LOD が有効なら、カメラから遠距離までに入るパッチだけに絞る。
+/// @return 距離やトランスフォームが不正で範囲を決められなければ false。
+inline bool ResolveFiberTerrainWindow(const TerrainComponent& terrain, const Transform& transform,
+    const math::Vector3& camera, const FiberTerrainSettings& settings, FiberTerrainPlan& plan)
+{
+    if (!settings.distanceLod) {
+        return true;
+    }
+    if (!std::isfinite(settings.nearDistance) || !std::isfinite(settings.farDistance)) {
+        return false;
+    }
+    plan.farDistance = std::max(settings.farDistance, std::max(settings.nearDistance, 0.0f) + 0.1f);
+    return FiberTerrainWindow(terrain, transform, camera, plan.farDistance, plan.patch, plan.window);
+}
+
+/// @brief 1 つのパッチの編集状況。
+struct FiberTerrainPatchEdit {
+    bool heightOutside = false; ///< 高さの部分編集が、このパッチに影響しない
+    bool splatOutside = false;  ///< スプラットの部分編集が、このパッチに影響しない
+    bool reload = false;        ///< 生成元を読み直す必要がある
+};
+
+/// @brief 地形の近傍パッチを更新して、可視リストを作る作業 1 回分。
+class FiberTerrainUpdater {
+public:
+    FiberTerrainUpdater(FiberTerrainCache& cache, const TerrainComponent& terrain, const FiberTerrainPlan& plan,
+        const Transform& transform, const math::Vector3& camera, renderer::ResourceManager& resources)
+        : m_cache(cache), m_terrain(terrain), m_plan(plan), m_camera(camera), m_resources(resources)
+        , m_world(transform.GetWorldMatrix()), m_frame(resources.Lifetime().FrameStamp())
+    {
     }
 
-    // 設定の正規化とメタデータ: パッチの大きさ・対象レイヤー・しきい値を丸め、変化があれば版を進めて全パッチの再検証を促す。
-    const int patch = std::clamp(patchCells, 1, 32);
-    const int layer = terrainLayer < 0 ? -1 : terrainLayer;
-    const float threshold = std::isfinite(layerThreshold) ? std::clamp(layerThreshold, 0.0f, 1.0f) : 0.0f;
-    const std::array<uint32_t, 7> metadata{static_cast<uint32_t>(terrain.columns), static_cast<uint32_t>(terrain.rows),
-        static_cast<uint32_t>(patch), static_cast<uint32_t>(layer), std::bit_cast<uint32_t>(terrain.cellSize),
-        std::bit_cast<uint32_t>(terrain.maxHeight), std::bit_cast<uint32_t>(threshold)};
-    if (metadata != cache.m_metadata) {
-        cache.m_metadata = metadata;
-        ++cache.m_metadataRevision;
-    }
-    // 対象範囲: 距離 LOD が有効なら、カメラから遠距離までに入るパッチだけに絞る。
-    std::array<int, 4> window{0, (terrain.columns - 2) / patch, 0, (terrain.rows - 2) / patch};
-    if (distanceLod) {
-        if (!std::isfinite(nearDistance) || !std::isfinite(farDistance)) {
-            return;
-        }
-        farDistance = std::max(farDistance, std::max(nearDistance, 0.0f) + 0.1f);
-        if (!FiberTerrainWindow(terrain, transform, camera, farDistance, patch, window)) {
-            return;
+    /// @brief 対象範囲の全パッチを更新する。
+    void UpdatePatches()
+    {
+        const auto& window = m_plan.window;
+        for (int pz = window[2]; pz <= window[3]; ++pz) for (int px = window[0]; px <= window[1]; ++px) {
+            UpdatePatch(px * m_plan.patch, pz * m_plan.patch);
         }
     }
-    // パッチごとの処理: 高さ・スプラットの版を比べ、部分編集が当該パッチに影響しないときは再読込を省く。
-    const auto world = transform.GetWorldMatrix();
-    for (int pz = window[2]; pz <= window[3]; ++pz) for (int px = window[0]; px <= window[1]; ++px) {
-        const int x = px * patch, z = pz * patch;
-        const int nx = std::min(patch, terrain.columns - 1 - x), nz = std::min(patch, terrain.rows - 1 - z);
-        auto& entry = cache.m_patches[{x, z}];
-        entry.m_seen = frame;
+
+private:
+    /// @brief 高さ・スプラットの版を比べ、部分編集が当該パッチに影響しないときは再読込を省くと判定する。
+    FiberTerrainPatchEdit ClassifyEdit(const FiberTerrainPatch& entry, const FiberTerrainPatchRect& rect) const
+    {
+        const auto& terrain = m_terrain;
+        const int layer = m_plan.layer;
+        FiberTerrainPatchEdit edit;
         const bool heightChanged = entry.m_surfaceRevision != terrain.surfaceRevision;
         const bool splatChanged = layer >= 0 && entry.m_vegetationRevision != terrain.vegetationRevision;
-        const bool newFrame = entry.m_checkedFrame != frame;
+        const bool newFrame = entry.m_checkedFrame != m_frame;
         const auto& heightEdit = terrain.heightPreview;
         const auto& splatEdit = terrain.splatPreview;
         // 版を飛ばすと過去の変更を見落とすため、基準版が一致する場合だけ矩形差分を適用する。
-        const bool heightOutside = heightChanged && !terrain.heightDirty && heightEdit.revision == terrain.surfaceRevision
+        edit.heightOutside = heightChanged && !terrain.heightDirty && heightEdit.revision == terrain.surfaceRevision
             && heightEdit.baseRevision == entry.m_surfaceRevision
-            && FiberTerrainEditMissesPatch(heightEdit.region, x, z, nx, nz, heightEdit.heightChanged ? 1 : 0);
+            && FiberTerrainEditMissesPatch(heightEdit.region, rect.x, rect.z, rect.nx, rect.nz, heightEdit.heightChanged ? 1 : 0);
         const bool pendingSplat = layer >= 0 && splatEdit.pending && newFrame;
-        const bool splatOutside = !terrain.splatDirty && (splatChanged || pendingSplat)
+        edit.splatOutside = !terrain.splatDirty && (splatChanged || pendingSplat)
             && splatEdit.baseRevision == entry.m_vegetationRevision
             && (splatEdit.pending ? splatEdit.baseRevision == terrain.vegetationRevision : splatEdit.revision == terrain.vegetationRevision)
-            && FiberTerrainEditMissesPatch(splatEdit.region, x, z, nx, nz, 0);
+            && FiberTerrainEditMissesPatch(splatEdit.region, rect.x, rect.z, rect.nx, rect.nz, 0);
         const bool fullDirty = newFrame && (terrain.heightDirty || (layer >= 0 && terrain.splatDirty));
         // 描画設定の差、全域編集、またはこのパッチに影響する部分編集で生成元を読み直す。
-        const bool patchHeightChanged = heightChanged && !heightOutside;
-        const bool patchSplatChanged = (splatChanged || pendingSplat) && !splatOutside;
+        const bool patchHeightChanged = heightChanged && !edit.heightOutside;
+        const bool patchSplatChanged = (splatChanged || pendingSplat) && !edit.splatOutside;
+        edit.reload = entry.m_metadataRevision != m_cache.m_metadataRevision || fullDirty || patchHeightChanged || patchSplatChanged;
+        return edit;
+    }
+
+    /// @brief 生成元を読み直して署名が変わったら、古いメッシュを破棄待ちへ回して作り直しを要求する。
+    void Reload(FiberTerrainPatch& entry, const FiberTerrainPatchRect& rect)
+    {
+        FiberTerrainPatchRead read;
+        const bool valid = ReadFiberTerrainPatch(m_terrain, rect, m_plan.layer, m_plan.metadata, read);
+        if (read.signature != entry.m_signature || valid != entry.m_valid) {
+            if (entry.m_mesh.vertexBuffer.IsValid() || entry.m_mesh.indexBuffer.IsValid()) {
+                m_cache.m_retired.push_back({std::move(entry.m_mesh), m_frame});
+            }
+            entry.m_mesh = {};
+            entry.m_generated = false;
+        }
+        entry.m_signature = read.signature;
+        entry.m_center = read.center;
+        entry.m_valid = valid;
+        entry.m_checkedFrame = m_frame;
+        entry.m_metadataRevision = m_cache.m_metadataRevision;
+        entry.m_surfaceRevision = m_terrain.surfaceRevision;
+        entry.m_vegetationRevision = m_terrain.vegetationRevision;
+    }
+
+    /// @brief 距離 LOD の範囲内か (範囲外のパッチは生成も可視化もしない)。
+    bool IsWithinDistance(const FiberTerrainPatch& entry) const
+    {
+        if (!m_plan.distanceLod) {
+            return true;
+        }
+        const auto center = m_world * math::Vector4{entry.m_center.x, entry.m_center.y, entry.m_center.z, 1};
+        const math::Vector3 worldCenter{center.x, center.y, center.z};
+        return math::IsFinite(worldCenter) && (worldCenter - m_camera).Length() < m_plan.farDistance;
+    }
+
+    /// @brief パッチ 1 つの処理: 再読込の要否を判定して反映し、範囲内なら未生成のメッシュを作って可視リストへ加える。
+    void UpdatePatch(int x, int z)
+    {
+        const int patch = m_plan.patch;
+        const FiberTerrainPatchRect rect{x, z, std::min(patch, m_terrain.columns - 1 - x), std::min(patch, m_terrain.rows - 1 - z)};
+        auto& entry = m_cache.m_patches[{x, z}];
+        entry.m_seen = m_frame;
+        const FiberTerrainPatchEdit edit = ClassifyEdit(entry, rect);
         // 再読込: 生成元を読み直して署名が変わったら、古いメッシュを破棄待ちへ回して作り直しを要求する。
-        if (entry.m_metadataRevision != cache.m_metadataRevision || fullDirty || patchHeightChanged || patchSplatChanged) {
-            uint64_t signature = 0;
-            math::Vector3 center{};
-            const bool valid = ReadFiberTerrainPatch(terrain, x, z, nx, nz, layer, metadata, signature, center);
-            if (signature != entry.m_signature || valid != entry.m_valid) {
-                if (entry.m_mesh.vertexBuffer.IsValid() || entry.m_mesh.indexBuffer.IsValid()) {
-                    cache.m_retired.push_back({std::move(entry.m_mesh), frame});
-                }
-                entry.m_mesh = {};
-                entry.m_generated = false;
-            }
-            entry.m_signature = signature;
-            entry.m_center = center;
-            entry.m_valid = valid;
-            entry.m_checkedFrame = frame;
-            entry.m_metadataRevision = cache.m_metadataRevision;
-            entry.m_surfaceRevision = terrain.surfaceRevision;
-            entry.m_vegetationRevision = terrain.vegetationRevision;
+        if (edit.reload) {
+            Reload(entry, rect);
         } else {
-            if (heightOutside) {
-                entry.m_surfaceRevision = terrain.surfaceRevision;
+            if (edit.heightOutside) {
+                entry.m_surfaceRevision = m_terrain.surfaceRevision;
             }
-            if (splatOutside) {
-                entry.m_vegetationRevision = terrain.vegetationRevision;
+            if (edit.splatOutside) {
+                entry.m_vegetationRevision = m_terrain.vegetationRevision;
             }
         }
         if (!entry.m_valid) {
-            continue;
+            return;
         }
         // 可視化: 距離 LOD の範囲外を除き、未生成のパッチのメッシュを作って可視リストへ加える。
-        if (distanceLod) {
-            const auto center = world * math::Vector4{entry.m_center.x, entry.m_center.y, entry.m_center.z, 1};
-            const math::Vector3 worldCenter{center.x, center.y, center.z};
-            if (!math::IsFinite(worldCenter) || (worldCenter - camera).Length() >= farDistance) {
-                continue;
-            }
+        if (!IsWithinDistance(entry)) {
+            return;
         }
         if (!entry.m_generated) {
-            GenerateFiberTerrainPatch(entry.m_mesh, terrain, x, z, nx, nz, layer, threshold, resources);
+            GenerateFiberTerrainPatch(entry.m_mesh, m_terrain, rect, m_plan.layer, m_plan.threshold, m_resources);
             entry.m_generated = true;
         }
         if (entry.m_mesh.vertexBuffer.IsValid() && entry.m_mesh.indexBuffer.IsValid()) {
-            cache.m_visible.push_back(&entry.m_mesh);
+            m_cache.m_visible.push_back(&entry.m_mesh);
         }
     }
+
+    FiberTerrainCache& m_cache;           ///< 更新対象の常駐キャッシュ
+    const TerrainComponent& m_terrain;    ///< 地形
+    FiberTerrainPlan m_plan;              ///< 正規化した設定と対象範囲
+    const math::Vector3& m_camera;        ///< 閲覧カメラの位置
+    renderer::ResourceManager& m_resources; ///< メッシュのバッファを作る資源管理者
+    math::Matrix4 m_world;                ///< 地形のワールド行列
+    uint64_t m_frame = 0;                 ///< 現在のフレーム番号
+};
+
+/// @brief 閲覧カメラの距離 LOD に入る地形パッチだけを生成し、別ビューの要求を同じ常駐キャッシュへ追加する。
+/// @note 穴・保存層の判定と頂点順序・seed は全域生成時と同じ。錐台で省かず、画面外の投影影も保つ。
+/// @see Docs/design/fiber-rendering.md 地形の近傍常駐。
+inline void UpdateFiberTerrain(FiberTerrainCache& cache, const TerrainComponent& terrain, const FiberTerrainSettings& settings,
+    const Transform& transform, const math::Vector3& camera, renderer::ResourceManager& resources)
+{
+    const uint64_t frame = resources.Lifetime().FrameStamp();
+    cache.m_seen = frame;
+    cache.m_visible.clear();
+    if (!IsValidFiberTerrain(terrain)) {
+        return;
+    }
+    // 設定の正規化とメタデータ: 変化があれば版を進めて全パッチの再検証を促す。
+    FiberTerrainPlan plan = MakeFiberTerrainPlan(terrain, settings);
+    if (plan.metadata != cache.m_metadata) {
+        cache.m_metadata = plan.metadata;
+        ++cache.m_metadataRevision;
+    }
+    if (!ResolveFiberTerrainWindow(terrain, transform, camera, settings, plan)) {
+        return;
+    }
+    // パッチごとの処理: 高さ・スプラットの版を比べ、部分編集が当該パッチに影響しないときは再読込を省く。
+    FiberTerrainUpdater(cache, terrain, plan, transform, camera, resources).UpdatePatches();
 }
 } // namespace fiber_extraction_detail
 } // namespace fbzz::scene

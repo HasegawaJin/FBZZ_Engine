@@ -357,14 +357,22 @@ private:
     size_t m_existingChanges = 0;
 };
 
+/// @brief 静的メッシュの抽出先。出力・形状バッチ・収集フレームをまとめる。
+struct StaticExtractionSink {
+    renderer::RenderInputs& output;        ///< 描画項目と物体の追加先。
+    DenseGeometryBatch& denseGeometry;     ///< 形状を共有ブロックへ追加するバッチ。
+    uint64_t frameStamp;                   ///< 収集フレームの識別子。
+};
+
 /// @note 初回や連続移動時は、行列を永続キャッシュへ書き戻さない。
 /// @see https://learn.microsoft.com/en-us/cpp/cpp/inline-functions-cpp 構造体を値で返す補助処理のインライン化に使う __forceinline。
-__forceinline renderer::RenderObject ExtractUncachedStaticObject(GameObject& owner, MeshRenderer& component, uint64_t frameStamp,
-    renderer::RenderInputs& output, DenseGeometryBatch& denseGeometry)
+__forceinline renderer::RenderObject ExtractUncachedStaticObject(GameObject& owner, MeshRenderer& component,
+    const StaticExtractionSink& sink)
 {
-    auto object = ExtractObject(owner, component, frameStamp);
+    auto& output = sink.output;
+    auto object = ExtractObject(owner, component, sink.frameStamp);
     object.firstItem = static_cast<uint32_t>(output.items.size());
-    auto& item = denseGeometry.Append(*component.mesh, object.world, ComputeWorldBoundsScale(object.world));
+    auto& item = sink.denseGeometry.Append(*component.mesh, object.world, ComputeWorldBoundsScale(object.world));
     const float windPadding = ComputeLeafWindBoundsPadding(owner, 1);
     object.leafWindBoundsPadding = windPadding;
     if (windPadding < 0.0f) {
@@ -382,14 +390,78 @@ __forceinline renderer::RenderObject ExtractUncachedStaticObject(GameObject& own
     return object;
 }
 
+/// @brief 静的キャッシュ 1 行を作り直す入力。
+struct StaticEntryKey {
+    EntityID entity;                          ///< 所有する個体。
+    uint64_t lifetime;                        ///< メッシュコンポーネントの寿命番号。
+    std::array<uint32_t, 10> pose;            ///< ワールド姿勢のビット列。
+    std::array<uint32_t, 14> meshInputs;      ///< メッシュ境界・バッファのビット列。
+    float windPadding;                        ///< 葉の風による境界の余白。
+};
+
+/// @brief 姿勢が連続して変わっているメッシュか。次の抽出から行列を永続キャッシュへ書き戻さない。
+bool IsContinuousPoseChange(const StaticGeometryEntry& cached, bool sameMeshComponent, bool poseChanged,
+    bool firstExtractionThisFrame, uint64_t frameStamp)
+{
+    return sameMeshComponent && poseChanged && firstExtractionThisFrame && frameStamp > 0
+        && cached.lastPoseChangeFrame == frameStamp - 1;
+}
+
+/// @brief 静的キャッシュ 1 行を現在の姿勢・メッシュから作り直す。
+void RebuildStaticGeometryEntry(StaticGeometryEntry& cachedGeometry, GameObject& owner, const MeshRenderer& component,
+    const StaticEntryKey& key)
+{
+    cachedGeometry.entity = key.entity;
+    cachedGeometry.lifetime = key.lifetime;
+    cachedGeometry.mesh = component.mesh;
+    cachedGeometry.pose = key.pose;
+    cachedGeometry.meshInputs = key.meshInputs;
+    cachedGeometry.windPadding = key.windPadding;
+    cachedGeometry.world = owner.transform.GetWorldMatrix();
+    cachedGeometry.inverseTranspose = math::Matrix4::InverseTransposeAffine(cachedGeometry.world);
+    const auto bounds = ComputeWorldBounds(cachedGeometry.world, ComputeWorldBoundsScale(cachedGeometry.world), *component.mesh);
+    cachedGeometry.center = bounds.center;
+    cachedGeometry.radius = component.mesh->boundsRadius > 0.0f && key.windPadding >= 0.0f ? bounds.radius + key.windPadding : 0.0f;
+    cachedGeometry.occluderRadius = key.windPadding == 0.0f ? WorldOccluderRadius(cachedGeometry.world, component.mesh->occlusionRadius) : 0.0f;
+    cachedGeometry.reliable = IsReliableOccluder(*component.mesh);
+    cachedGeometry.valid = true;
+}
+
+/// @brief 有効なキャッシュ行から、物体と描画項目を 1 つ追加する。
+renderer::RenderObject AppendCachedStaticObject(const StaticGeometryEntry& cachedGeometry, GameObject& owner,
+    MeshRenderer& component, const StaticExtractionSink& sink)
+{
+    auto& output = sink.output;
+    auto object = ExtractObject(owner, component, sink.frameStamp, cachedGeometry.world, cachedGeometry.inverseTranspose);
+    object.firstItem = static_cast<uint32_t>(output.items.size());
+    object.itemCount = 1;
+    object.boundsCenter = cachedGeometry.center;
+    object.boundsRadius = cachedGeometry.radius;
+    object.leafWindBoundsPadding = cachedGeometry.windPadding;
+    auto& item = sink.denseGeometry.AppendGeometry();
+    item.objectIndex = static_cast<uint32_t>(output.Objects().size());
+    item.vertexBuffer = item.skinningVertexBuffer = component.mesh->vertexBuffer;
+    item.indexBuffer = component.mesh->indexBuffer;
+    item.vertexCount = component.mesh->vertexCount;
+    item.indexCount = component.mesh->indexCount;
+    item.clusterLod = component.mesh->ClusterLod();
+    item.vertexStride = sizeof(renderer::Vertex);
+    item.boundsCenter = cachedGeometry.center;
+    item.boundsRadius = cachedGeometry.radius;
+    item.reliableOccluder = cachedGeometry.reliable;
+    item.occluderRadius = cachedGeometry.occluderRadius;
+    return object;
+}
+
 /// @note 通知は同フレームの共有を失効させ、行列と境界の再計算は現在の入力値で決める。
 /// @see https://github.com/godotengine/godot/blob/master/servers/rendering/renderer_scene_cull.h インスタンス依存の変更通知。
 renderer::RenderObject ExtractStaticObject(const Scene::RegisteredMeshRenderer& registration, StaticSceneGeometry& cache,
-    GameObject& owner, MeshRenderer& component, uint64_t frameStamp, renderer::RenderInputs& output, DenseGeometryBatch& denseGeometry,
-    bool& boundsChanged)
+    GameObject& owner, MeshRenderer& component, const StaticExtractionSink& sink, bool& boundsChanged)
 {
     boundsChanged = false;
     const auto entity = owner.GetID();
+    const uint64_t frameStamp = sink.frameStamp;
+    auto& denseGeometry = sink.denseGeometry;
     // Component の格納位置は有効状態や Scene の表示順で変わらない。
     const size_t denseComponentIndex = registration.meshIndex;
     if (denseComponentIndex >= cache.entries.size()) {
@@ -402,14 +474,14 @@ renderer::RenderObject ExtractStaticObject(const Scene::RegisteredMeshRenderer& 
     const bool poseChanged = cachedGeometry.pose != poseInputs;
     const bool firstExtractionThisFrame = cachedGeometry.lastExtractFrame != frameStamp;
     cachedGeometry.lastExtractFrame = frameStamp;
-    if (sameMeshComponent && poseChanged && firstExtractionThisFrame && frameStamp > 0 && cachedGeometry.lastPoseChangeFrame == frameStamp - 1) {
+    if (IsContinuousPoseChange(cachedGeometry, sameMeshComponent, poseChanged, firstExtractionThisFrame, frameStamp)) {
         boundsChanged = true;
         cachedGeometry.pose = poseInputs;
         cachedGeometry.lastPoseChangeFrame = frameStamp;
         cachedGeometry.valid = false;
         denseGeometry.MarkExistingChange();
         denseGeometry.MarkMovingGeometry();
-        return ExtractUncachedStaticObject(owner, component, frameStamp, output, denseGeometry);
+        return ExtractUncachedStaticObject(owner, component, sink);
     }
     if (!sameMeshComponent) {
         cachedGeometry.lastPoseChangeFrame = UINT64_MAX;
@@ -428,47 +500,254 @@ renderer::RenderObject ExtractStaticObject(const Scene::RegisteredMeshRenderer& 
         std::optional<profiler::ProfileScope> rebuildProfile;
         if (profiler::Profiler::IsEnabled()) rebuildProfile.emplace(
             profiler::ProfilerMarker("RenderSceneExtractor::StaticGeometryRebuild"));
-        cachedGeometry.entity = entity;
-        cachedGeometry.lifetime = componentLifetime;
-        cachedGeometry.mesh = component.mesh;
-        cachedGeometry.pose = poseInputs;
-        cachedGeometry.meshInputs = meshInputs;
-        cachedGeometry.windPadding = windPadding;
-        cachedGeometry.world = owner.transform.GetWorldMatrix();
-        cachedGeometry.inverseTranspose = math::Matrix4::InverseTransposeAffine(cachedGeometry.world);
-        const auto bounds = ComputeWorldBounds(cachedGeometry.world, ComputeWorldBoundsScale(cachedGeometry.world), *component.mesh);
-        cachedGeometry.center = bounds.center;
-        cachedGeometry.radius = component.mesh->boundsRadius > 0.0f && windPadding >= 0.0f ? bounds.radius + windPadding : 0.0f;
-        cachedGeometry.occluderRadius = windPadding == 0.0f ? WorldOccluderRadius(cachedGeometry.world, component.mesh->occlusionRadius) : 0.0f;
-        cachedGeometry.reliable = IsReliableOccluder(*component.mesh);
-        cachedGeometry.valid = true;
+        RebuildStaticGeometryEntry(cachedGeometry, owner, component,
+            { entity, componentLifetime, poseInputs, meshInputs, windPadding });
     }
-    auto object = ExtractObject(owner, component, frameStamp, cachedGeometry.world, cachedGeometry.inverseTranspose);
-    object.firstItem = static_cast<uint32_t>(output.items.size());
-    object.itemCount = 1;
-    object.boundsCenter = cachedGeometry.center;
-    object.boundsRadius = cachedGeometry.radius;
-    object.leafWindBoundsPadding = cachedGeometry.windPadding;
-    auto& item = denseGeometry.AppendGeometry();
-    item.objectIndex = static_cast<uint32_t>(output.Objects().size());
-    item.vertexBuffer = item.skinningVertexBuffer = component.mesh->vertexBuffer;
-    item.indexBuffer = component.mesh->indexBuffer;
-    item.vertexCount = component.mesh->vertexCount;
-    item.indexCount = component.mesh->indexCount;
-    item.clusterLod = component.mesh->ClusterLod();
-    item.vertexStride = sizeof(renderer::Vertex);
-    item.boundsCenter = cachedGeometry.center;
-    item.boundsRadius = cachedGeometry.radius;
-    item.reliableOccluder = cachedGeometry.reliable;
-    item.occluderRadius = cachedGeometry.occluderRadius;
-    return object;
+    return AppendCachedStaticObject(cachedGeometry, owner, component, sink);
 }
+
+/// @brief 色の適格判定 (MaterialComponent が無いか有効) を物体へ書く。1 つの所有者で 1 回だけ読む。
+class ColorEligibility {
+public:
+    ColorEligibility(bool fuse, GameObject& owner) : m_fuse(fuse), m_owner(owner) {}
+
+    /// @brief 融合が有効なら、所有者の材質コンポーネントの有効状態を物体へ書く。
+    void Apply(renderer::RenderObject& object)
+    {
+        if (!m_fuse) {
+            return;
+        }
+        if (!m_value.has_value()) {
+            const auto* material = m_owner.GetComponent<MaterialComponent>();
+            m_value = !material || material->enabled;
+        }
+        object.colorEligible = *m_value;
+    }
+
+private:
+    bool m_fuse;                    ///< 色の適格判定を走査へ融合するか。
+    GameObject& m_owner;            ///< 判定の元になる所有者。
+    std::optional<bool> m_value;    ///< 読み取り済みの判定結果。
+};
+
+using RayLodMap = std::unordered_map<uint64_t, RayLodSelection>;
+using StaticMeshSpan = decltype(detail::ComponentStorageAccess<MeshRenderer>::Get(std::declval<Scene&>()).Data());
+using SkinnedMeshSpan = decltype(detail::ComponentStorageAccess<SkinnedMeshRenderer>::Get(std::declval<Scene&>()).Data());
+
+/// @brief Scene 順に登録された物体を走査し、静的メッシュとスキンメッシュを RenderObject へ変換する。
+class MeshInputCollector {
+public:
+    MeshInputCollector(renderer::RenderInputs& output, Scene& scene, uint64_t frameStamp,
+        const GeometryBuildOptions& options, const RayLodMap& rayLodRenderers)
+        : m_output(output), m_scene(scene), m_frameStamp(frameStamp), m_options(options),
+          m_fuseColorEligibility(options.fuseColorEligibility && !options.extractItemMaterialState),
+          m_rayLodRenderers(rayLodRenderers),
+          m_staticGeometry(*FindStaticGeometry(scene, true)),
+          m_registrations(scene.AcquireMeshRegistrations()),
+          m_denseGeometry(output, m_registrations->size()),
+          m_objects(output.geometry.EditObjects()),
+          m_spatialUpdates(m_staticGeometry),
+          m_staticMeshes(detail::ComponentStorageAccess<MeshRenderer>::Get(scene).Data()),
+          m_skinnedMeshes(detail::ComponentStorageAccess<SkinnedMeshRenderer>::Get(scene).Data())
+    {
+        // 静的形状の再利用方針: 初回と密な再構築の間は全件を作り直し、準備済みなら前回のキャッシュを使う。
+        // 再利用するときはキャッシュの大きさをメッシュ数へそろえる。
+        const bool useDenseFallback = m_staticGeometry.primed && m_staticGeometry.denseBuildsRemaining > 0;
+        if (useDenseFallback) {
+            --m_staticGeometry.denseBuildsRemaining;
+            FBZZ_PROFILE_MARKER("RenderSceneExtractor::DenseGeometryFallback");
+        } else if (!m_staticGeometry.primed) {
+            FBZZ_PROFILE_MARKER("RenderSceneExtractor::ColdGeometry");
+        }
+        m_reuseStaticGeometry = m_staticGeometry.primed && !useDenseFallback;
+        if (m_reuseStaticGeometry) {
+            FitStaticEntries(m_staticMeshes.size());
+        }
+    }
+
+    /// @brief 登録された物体ごとに、非アクティブを除いて静的メッシュとスキンメッシュを変換する。
+    void Collect(SkinnedObjectRange* skinnedObjects)
+    {
+        for (const auto& registration : *m_registrations) {
+            auto* source = m_scene.GetGameObject(registration.entity);
+            if (!source) {
+                continue;
+            }
+            auto& owner = *source;
+            if (!owner.activeInHierarchy()) {
+                continue;
+            }
+            ColorEligibility color(m_fuseColorEligibility, owner);
+            CollectStaticObject(registration, owner, color);
+            CollectSkinnedObject(registration, owner, color, skinnedObjects);
+        }
+    }
+
+    /// @brief 走査後の更新: 静的形状を準備済みにし、空間更新と登録の写しを確定してリビジョンを返す。
+    std::optional<renderer::RenderSpatialUpdate> Finish(uint64_t* staticGeometryRevision)
+    {
+        if (m_reuseStaticGeometry) {
+            // 単発のテレポートを除外するため、変更が多い抽出が連続したときだけ一時的に追跡を省く。
+            const bool highChange = m_staticObjectCount >= 64
+                && m_denseGeometry.ExistingChanges() >= m_staticObjectCount - m_staticObjectCount / 4;
+            if (highChange && m_staticGeometry.highChangeLastBuild) {
+                m_staticGeometry.denseBuildsRemaining = 16;
+                m_staticGeometry.highChangeLastBuild = false;
+            } else {
+                m_staticGeometry.highChangeLastBuild = highChange;
+            }
+        }
+        m_staticGeometry.primed = true;
+        auto update = m_spatialUpdates.Finish();
+        m_staticGeometry.registrations = m_registrations;
+        if (staticGeometryRevision) {
+            *staticGeometryRevision = m_staticGeometry.revision;
+        }
+        return update;
+    }
+
+private:
+    void FitStaticEntries(size_t meshCount)
+    {
+        auto& entries = m_staticGeometry.entries;
+        if (entries.size() > meshCount) {
+            entries.resize(meshCount);
+        }
+        if (entries.capacity() < meshCount) {
+            entries.reserve(meshCount);
+        }
+    }
+
+    /// @brief レイトレーシング用の LOD 選択結果を物体へ写す。
+    void ApplyRayLod(renderer::RenderObject& object, const GameObject& owner) const
+    {
+        if (const auto lod = m_rayLodRenderers.find(EntityKey(owner.GetID())); lod != m_rayLodRenderers.end()) {
+            object.lodZeroVisible = lod->second.visible;
+            object.lodSelectionCameraIndependent = lod->second.ambiguous;
+        }
+    }
+
+    /// @brief 静的影のベイク対象か判定し、対象なら物体番号を記録する。
+    void MarkShadowBakeStatic(renderer::RenderObject& object, const GameObject& owner)
+    {
+        if (!m_options.rayTracingInputs && !m_rasterShadowBakeLodRenderers) {
+            std::vector<UnresolvedLodSource> unusedDiagnostics;
+            m_rasterShadowBakeLodRenderers = CollectRayLodRenderers(m_scene, unusedDiagnostics);
+        }
+        const auto& shadowBakeLodRenderers = m_options.rayTracingInputs ? m_rayLodRenderers : *m_rasterShadowBakeLodRenderers;
+        object.shadowBakeStatic = !shadowBakeLodRenderers.contains(EntityKey(owner.GetID()));
+        if (object.shadowBakeStatic) {
+            m_output.EditView().shadowBakeMeshObjects.push_back(static_cast<uint32_t>(m_objects.size()));
+        }
+    }
+
+    void CollectStaticObject(const Scene::RegisteredMeshRenderer& registration, GameObject& owner, ColorEligibility& color)
+    {
+        auto* meshRenderer = registration.meshIndex != UINT32_MAX ? &m_staticMeshes[registration.meshIndex] : nullptr;
+        if (meshRenderer && meshRenderer->enabled && meshRenderer->mesh && !meshRenderer->mesh->isSkinned) {
+            AppendStaticObject(registration, owner, *meshRenderer, color);
+        } else if (m_reuseStaticGeometry && meshRenderer && meshRenderer->enabled) {
+            // メッシュの解除やスキン付きへの切り替えを観測したら、静的形状の再利用を打ち切る。
+            const size_t slot = registration.meshIndex;
+            if (slot < m_staticGeometry.entries.size()) {
+                m_staticGeometry.entries[slot].entity = EntityID::INVALID;
+            }
+        }
+    }
+
+    void AppendStaticObject(const Scene::RegisteredMeshRenderer& registration, GameObject& owner,
+        MeshRenderer& meshRenderer, ColorEligibility& color)
+    {
+        const StaticExtractionSink sink{ m_output, m_denseGeometry, m_frameStamp };
+        bool boundsChanged = true;
+        auto object = m_reuseStaticGeometry
+            ? ExtractStaticObject(registration, m_staticGeometry, owner, meshRenderer, sink, boundsChanged)
+            : ExtractUncachedStaticObject(owner, meshRenderer, sink);
+        ++m_staticObjectCount;
+        ApplyRayLod(object, owner);
+        if (meshRenderer.bakeStaticShadow) {
+            MarkShadowBakeStatic(object, owner);
+        }
+        if (m_spatialUpdates.Enabled()) {
+            m_spatialUpdates.Append(registration.entity, registration.meshLifetime, false, boundsChanged);
+        }
+        color.Apply(object);
+        m_objects.push_back(object);
+    }
+
+    /// @brief スキンメッシュの全サブメッシュで共有する姿勢を使い、描画項目を追加する。
+    void AppendSkinnedItems(SkinnedMeshRenderer& skinnedRenderer, const renderer::RenderObject& object, float maximumScale)
+    {
+        for (size_t slot = 0; slot < skinnedRenderer.SubmeshCount(); ++slot) {
+            const auto* mesh = skinnedRenderer.SubmeshMesh(slot);
+            if (!mesh) {
+                continue;
+            }
+            auto& item = m_denseGeometry.Append(*mesh, object.world, maximumScale);
+            item.objectIndex = static_cast<uint32_t>(m_objects.size());
+            item.materialSlot = static_cast<uint32_t>(slot);
+            item.sourceSubmesh = skinnedRenderer.SubmeshAt(slot);
+            item.skinningVertexBuffer = skinnedRenderer.ResolveSlotVertexBuffer(slot, mesh->vertexBuffer);
+            // 古いフレームやモーフ対象に残った GPU 出力を再利用しない。
+            if (skinnedRenderer.gpuSkinningFrame == m_frameStamp && skinnedRenderer.skinnedBufferModel == skinnedRenderer.model) {
+                item.deformedVertexBuffer = skinnedRenderer.ResolveSlotSkinnedVertexBuffer(slot);
+            }
+        }
+    }
+
+    /// @brief スキンメッシュ: 姿勢を 1 度だけ評価し、全サブメッシュで共有して描画項目を追加する。
+    void CollectSkinnedObject(const Scene::RegisteredMeshRenderer& registration, GameObject& owner,
+        ColorEligibility& color, SkinnedObjectRange* skinnedObjects)
+    {
+        auto* skinnedRenderer = registration.skinIndex != UINT32_MAX ? &m_skinnedMeshes[registration.skinIndex] : nullptr;
+        if (!skinnedRenderer || !skinnedRenderer->enabled || !skinnedRenderer->model) {
+            return;
+        }
+        auto object = ExtractObject(owner, *skinnedRenderer, m_frameStamp);
+        ApplyRayLod(object, owner);
+        object.skinned = true;
+        object.leafWindBoundsPadding = ComputeLeafWindBoundsPadding(owner, skinnedRenderer->SubmeshCount());
+        object.firstItem = static_cast<uint32_t>(m_output.items.size());
+        // この走査ではコールバックを呼ばないため、全サブメッシュが同じ姿勢を使える。
+        const float maximumScale = ComputeWorldBoundsScale(object.world);
+        ExtractSkinnedPose(owner, *skinnedRenderer, m_options.identityPalette, m_options.resources, object);
+        AppendSkinnedItems(*skinnedRenderer, object, maximumScale);
+        object.itemCount = static_cast<uint32_t>(m_output.items.size()) - object.firstItem;
+        if (m_spatialUpdates.Enabled()) {
+            m_spatialUpdates.Append(registration.entity, registration.skinLifetime, true, true);
+        }
+        color.Apply(object);
+        if (skinnedObjects) {
+            if (skinnedObjects->begin == skinnedObjects->end) {
+                skinnedObjects->begin = m_objects.size();
+            }
+            skinnedObjects->end = m_objects.size() + 1;
+        }
+        m_objects.push_back(object);
+    }
+
+    renderer::RenderInputs& m_output;                                                 ///< 描画入力の書き込み先。
+    Scene& m_scene;                                                                   ///< 走査する Scene。
+    uint64_t m_frameStamp;                                                            ///< 収集フレームの識別子。
+    const GeometryBuildOptions& m_options;                                            ///< 構築オプション。
+    bool m_fuseColorEligibility;                                                      ///< 色の適格判定を走査へ融合するか。
+    const RayLodMap& m_rayLodRenderers;                                               ///< レイトレーシング用の LOD 選択結果。
+    StaticSceneGeometry& m_staticGeometry;                                            ///< 静的形状の永続キャッシュ。
+    std::shared_ptr<const std::vector<Scene::RegisteredMeshRenderer>> m_registrations; ///< 走査する描画登録の版。
+    DenseGeometryBatch m_denseGeometry;                                               ///< 形状を共有ブロックへ追加するバッチ。
+    std::vector<renderer::RenderObject>& m_objects;                                   ///< 物体の追加先。
+    SpatialUpdateBuilder m_spatialUpdates;                                            ///< 空間更新の記録。
+    bool m_reuseStaticGeometry = false;                                               ///< 前回の静的キャッシュを使うか。
+    StaticMeshSpan m_staticMeshes;                                                    ///< 静的メッシュコンポーネントの格納領域。
+    SkinnedMeshSpan m_skinnedMeshes;                                                  ///< スキンメッシュコンポーネントの格納領域。
+    size_t m_staticObjectCount = 0;                                                   ///< 今回の走査で変換した静的物体数。
+    std::optional<RayLodMap> m_rasterShadowBakeLodRenderers;                          ///< ラスタの影ベイク判定用の LOD 選択結果 (必要になった時に作る)。
+};
 
 }
 
 void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t frameStamp,
-    renderer::ResourceHandle<renderer::ConstantBufferTag> identityPalette, const GeometryBuildOptions& options,
-    uint64_t* staticGeometryRevision, SkinnedObjectRange* skinnedObjects)
+    const GeometryBuildOptions& options, uint64_t* staticGeometryRevision, SkinnedObjectRange* skinnedObjects)
 {
     FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Geometry");
     if (skinnedObjects) {
@@ -477,7 +756,6 @@ void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t
     // オプションの解決: 色の適格判定を同じ走査へ融合するか、レイトレーシング用の入力を作るかを決める。
     const bool fuseColorEligibility = options.fuseColorEligibility && !options.extractItemMaterialState;
     const bool rayTracingInputs = options.rayTracingInputs;
-    const auto* resources = options.resources;
     if (fuseColorEligibility && profiler::Profiler::IsEnabled())
         FBZZ_PROFILE_MARKER("RenderSceneExtractor::FusedColorEligibility");
     output.snapshotSerial = NextRenderSnapshotSerial();
@@ -486,160 +764,17 @@ void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t
     // レイトレーシング用の LOD 選択: 対象のレンダラーを集め、未解決の LOD0 を拡張の診断へ渡す。
     std::vector<UnresolvedLodSource> unresolvedLodSources;
     const auto rayLodRenderers = rayTracingInputs ? CollectRayLodRenderers(scene, unresolvedLodSources)
-        : std::unordered_map<uint64_t, RayLodSelection>{};
+        : RayLodMap{};
     if (rayTracingInputs) {
         // 拡張固有の入力を作るビューだけが LOD0 の未解決を診断する。診断はビューのペイロードの箱に載せる。
         const ExtractionExtensionContext extension{scene, nullptr, nullptr, true, frameStamp};
         RenderExtensionRegistry::Instance().ExtractMeshView(extension, unresolvedLodSources, output.EditView().meshExtensionPayloads);
     }
-    std::optional<std::unordered_map<uint64_t, RayLodSelection>> rasterShadowBakeLodRenderers;
     const auto objectsProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSceneExtractor::GeometryObjects", "Rendering"));
-    // 静的形状の再利用方針: 初回と密な再構築の間は全件を作り直し、準備済みなら前回のキャッシュを使う。
-    // 再利用するときはキャッシュの大きさをメッシュ数へそろえる。
-    auto& staticGeometry = *FindStaticGeometry(scene, true);
-    const auto registrations = scene.AcquireMeshRegistrations();
-    const auto& candidates = *registrations;
-    DenseGeometryBatch denseGeometry(output, candidates.size());
-    auto& objects = output.geometry.EditObjects();
-    SpatialUpdateBuilder spatialUpdates(staticGeometry);
-    const bool useDenseFallback = staticGeometry.primed && staticGeometry.denseBuildsRemaining > 0;
-    if (useDenseFallback) {
-        --staticGeometry.denseBuildsRemaining;
-        FBZZ_PROFILE_MARKER("RenderSceneExtractor::DenseGeometryFallback");
-    } else if (!staticGeometry.primed) {
-        FBZZ_PROFILE_MARKER("RenderSceneExtractor::ColdGeometry");
-    }
-    const bool reuseStaticGeometry = staticGeometry.primed && !useDenseFallback;
-    const auto staticMeshes = detail::ComponentStorageAccess<MeshRenderer>::Get(scene).Data();
-    const auto skinnedMeshes = detail::ComponentStorageAccess<SkinnedMeshRenderer>::Get(scene).Data();
-    if (reuseStaticGeometry) {
-        const size_t meshCount = staticMeshes.size();
-        if (staticGeometry.entries.size() > meshCount) {
-            staticGeometry.entries.resize(meshCount);
-        }
-        if (staticGeometry.entries.capacity() < meshCount) {
-            staticGeometry.entries.reserve(meshCount);
-        }
-    }
-    // 登録された物体ごとの走査: 非アクティブを除き、静的メッシュとスキンメッシュを別々に RenderObject へ変換する。
-    size_t staticObjectCount = 0;
-    for (const auto& registration : candidates) {
-        const auto id = registration.entity;
-        auto* source = scene.GetGameObject(id);
-        if (!source) {
-            continue;
-        }
-        auto& owner = *source;
-        if (!owner.activeInHierarchy()) {
-            continue;
-        }
-        std::optional<bool> colorEligibility;
-        const auto applyColorEligibility = [&](renderer::RenderObject& object) {
-            if (!fuseColorEligibility) {
-                return;
-            }
-            if (!colorEligibility.has_value()) {
-                const auto* material = owner.GetComponent<MaterialComponent>();
-                colorEligibility = !material || material->enabled;
-            }
-            object.colorEligible = *colorEligibility;
-        };
-        auto* meshRenderer = registration.meshIndex != UINT32_MAX ? &staticMeshes[registration.meshIndex] : nullptr;
-        if (meshRenderer && meshRenderer->enabled && meshRenderer->mesh && !meshRenderer->mesh->isSkinned) {
-            bool boundsChanged = true;
-            auto object = reuseStaticGeometry
-                ? ExtractStaticObject(registration, staticGeometry, owner, *meshRenderer, frameStamp, output, denseGeometry, boundsChanged)
-                : ExtractUncachedStaticObject(owner, *meshRenderer, frameStamp, output, denseGeometry);
-            ++staticObjectCount;
-            if (const auto lod = rayLodRenderers.find(EntityKey(owner.GetID())); lod != rayLodRenderers.end()) {
-                object.lodZeroVisible = lod->second.visible;
-                object.lodSelectionCameraIndependent = lod->second.ambiguous;
-            }
-            if (meshRenderer->bakeStaticShadow) {
-                if (!rayTracingInputs && !rasterShadowBakeLodRenderers) {
-                    std::vector<UnresolvedLodSource> unusedDiagnostics;
-                    rasterShadowBakeLodRenderers = CollectRayLodRenderers(scene, unusedDiagnostics);
-                }
-                const auto& shadowBakeLodRenderers = rayTracingInputs ? rayLodRenderers : *rasterShadowBakeLodRenderers;
-                object.shadowBakeStatic = !shadowBakeLodRenderers.contains(EntityKey(owner.GetID()));
-                if (object.shadowBakeStatic) {
-                    output.EditView().shadowBakeMeshObjects.push_back(static_cast<uint32_t>(objects.size()));
-                }
-            }
-            if (spatialUpdates.Enabled()) {
-                spatialUpdates.Append(id, registration.meshLifetime, false, boundsChanged);
-            }
-            applyColorEligibility(object);
-            objects.push_back(object);
-        } else if (reuseStaticGeometry && meshRenderer && meshRenderer->enabled) {
-            // メッシュの解除やスキン付きへの切り替えを観測したら、静的形状の再利用を打ち切る。
-            const size_t slot = registration.meshIndex;
-            if (slot < staticGeometry.entries.size()) {
-                staticGeometry.entries[slot].entity = EntityID::INVALID;
-            }
-        }
-        // スキンメッシュ: 姿勢を 1 度だけ評価し、全サブメッシュで共有して描画項目を追加する。
-        auto* skinnedRenderer = registration.skinIndex != UINT32_MAX ? &skinnedMeshes[registration.skinIndex] : nullptr;
-        if (!skinnedRenderer || !skinnedRenderer->enabled || !skinnedRenderer->model) {
-            continue;
-        }
-        auto object = ExtractObject(owner, *skinnedRenderer, frameStamp);
-        if (const auto lod = rayLodRenderers.find(EntityKey(owner.GetID())); lod != rayLodRenderers.end()) {
-            object.lodZeroVisible = lod->second.visible;
-            object.lodSelectionCameraIndependent = lod->second.ambiguous;
-        }
-        object.skinned = true;
-        object.leafWindBoundsPadding = ComputeLeafWindBoundsPadding(owner, skinnedRenderer->SubmeshCount());
-        object.firstItem = static_cast<uint32_t>(output.items.size());
-        // この走査ではコールバックを呼ばないため、全サブメッシュが同じ姿勢を使える。
-        const float maximumScale = ComputeWorldBoundsScale(object.world);
-        ExtractSkinnedPose(owner, *skinnedRenderer, identityPalette, resources, object);
-        for (size_t slot = 0; slot < skinnedRenderer->SubmeshCount(); ++slot) {
-            const auto* mesh = skinnedRenderer->SubmeshMesh(slot);
-            if (!mesh) {
-                continue;
-            }
-            auto& item = denseGeometry.Append(*mesh, object.world, maximumScale);
-            item.objectIndex = static_cast<uint32_t>(objects.size());
-            item.materialSlot = static_cast<uint32_t>(slot);
-            item.sourceSubmesh = skinnedRenderer->SubmeshAt(slot);
-            item.skinningVertexBuffer = skinnedRenderer->ResolveSlotVertexBuffer(slot, mesh->vertexBuffer);
-            // 古いフレームやモーフ対象に残った GPU 出力を再利用しない。
-            if (skinnedRenderer->gpuSkinningFrame == frameStamp && skinnedRenderer->skinnedBufferModel == skinnedRenderer->model) {
-                item.deformedVertexBuffer = skinnedRenderer->ResolveSlotSkinnedVertexBuffer(slot);
-            }
-        }
-        object.itemCount = static_cast<uint32_t>(output.items.size()) - object.firstItem;
-        if (spatialUpdates.Enabled()) {
-            spatialUpdates.Append(id, registration.skinLifetime, true, true);
-        }
-        applyColorEligibility(object);
-        if (skinnedObjects) {
-            if (skinnedObjects->begin == skinnedObjects->end) {
-                skinnedObjects->begin = objects.size();
-            }
-            skinnedObjects->end = objects.size() + 1;
-        }
-        objects.push_back(object);
-    }
-    if (reuseStaticGeometry) {
-        // 単発のテレポートを除外するため、変更が多い抽出が連続したときだけ一時的に追跡を省く。
-        const bool highChange = staticObjectCount >= 64 && denseGeometry.ExistingChanges() >= staticObjectCount - staticObjectCount / 4;
-        if (highChange && staticGeometry.highChangeLastBuild) {
-            staticGeometry.denseBuildsRemaining = 16;
-            staticGeometry.highChangeLastBuild = false;
-        } else {
-            staticGeometry.highChangeLastBuild = highChange;
-        }
-    }
-    // 走査後の更新: 静的形状を準備済みにし、空間更新と登録の写しを確定してリビジョンを返す。
-    staticGeometry.primed = true;
-    auto update = spatialUpdates.Finish();
-    staticGeometry.registrations = registrations;
-    if (staticGeometryRevision) {
-        *staticGeometryRevision = staticGeometry.revision;
-    }
+    MeshInputCollector collector(output, scene, frameStamp, options, rayLodRenderers);
+    collector.Collect(skinnedObjects);
+    auto update = collector.Finish(staticGeometryRevision);
     profiler::Profiler::EndScope(objectsProfile);
     const auto materialCapabilitiesProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSceneExtractor::GeometryMaterialCapabilities", "Rendering"));

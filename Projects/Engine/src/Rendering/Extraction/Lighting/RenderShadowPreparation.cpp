@@ -11,12 +11,14 @@
 
 namespace fbzz::scene::shadow_preparation_detail {
 
-ViewShadowPreparation PrepareViewShadows(Scene& scene, renderer::IRenderer& renderer,
-    renderer::ResourceManager& resources, const renderer::Camera& camera, const renderer::RenderSettings& rs,
-    const renderer::CommonRenderResources& shared, renderer::RenderViewResources& viewTargets,
-    const RenderLightExtraction& lighting, const math::Vector3& lightDir, fbzz::LayerMask cullingMask,
-    uint64_t frameCount)
+ViewShadowPreparation PrepareViewShadows(const ViewShadowRequest& request)
 {
+    Scene& scene = request.scene;
+    const auto& camera = request.camera;
+    const auto& rs = request.settings;
+    const auto& lighting = request.lighting;
+    const auto& lightDir = request.lightDir;
+    const auto cullingMask = request.cullingMask;
     const profiler::ProfileScope profile(profiler::ProfilerMarker("RenderSystem::LightingSetup", "Rendering"));
     ViewShadowPreparation result;
     // 行列は影無効でもネイティブ・材質・粒子・体積光へ公開するため、パスの設定で省略しない。
@@ -30,7 +32,7 @@ ViewShadowPreparation PrepareViewShadows(Scene& scene, renderer::IRenderer& rend
 
     const auto cachedLight = lighting.dirCachedFarShadowLight;
     const bool requestFarCache = cachedLight.IsValid() && rs.shadowEnabled && rs.shadow.cascadeCount > 1
-        && Script::IsInPlayMode() && renderer.GetCapabilities().depthRegionClear;
+        && Script::IsInPlayMode() && request.renderer.GetCapabilities().depthRegionClear;
     auto& shadows = result.shadows;
     shadows = renderer::PrepareShadows(camera, rs, shadowBounds, lightDir,
         {lighting.dirShadowDistance, lighting.dirShadowBias, requestFarCache});
@@ -39,9 +41,9 @@ ViewShadowPreparation PrepareViewShadows(Scene& scene, renderer::IRenderer& rend
         cullingMask};
     {
         FBZZ_PROFILE_SCOPE("RenderSystem::DirectionalShadowCache");
-        result.cache = renderer::PrepareViewDirectionalShadowCache(resources, viewTargets,
-            {camera, rs, shared, shadowBounds, lightDir, {lighting.dirShadowDistance, lighting.dirShadowBias},
-                requestFarCache ? &key : nullptr, frameCount}, shadows);
+        result.cache = renderer::PrepareViewDirectionalShadowCache(request.resources, request.viewTargets,
+            {camera, rs, request.shared, shadowBounds, lightDir, {lighting.dirShadowDistance, lighting.dirShadowBias},
+                requestFarCache ? &key : nullptr, request.frameCount}, shadows);
     }
     return result;
 }

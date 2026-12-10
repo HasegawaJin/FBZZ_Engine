@@ -152,7 +152,7 @@ void ApplyParticleDrawBudget(ParticleEmitter& emitter, bool budgetLimited, int& 
     out.statsParticleVisible += drawCount;
 }
 
-bool PrepareGpuParticleInput(GameObject& owner, ParticleEmitter& emitter, float deltaTime, float time,
+bool PrepareGpuParticleInput(GameObject& owner, ParticleEmitter& emitter, float deltaTime,
     const std::vector<ActiveFlowField>& flowFields, const RenderViewInputs& context, renderer::RenderParticleInput& input)
 {
     if (input.settings.maxParticles <= 0) {
@@ -171,8 +171,9 @@ bool PrepareGpuParticleInput(GameObject& owner, ParticleEmitter& emitter, float 
             meshRenderer = owner.GetComponent<MeshRenderer>();
         }
     }
-    PrepareGpuEmitter(emitter, owner.transform, FindParticleAnimator(owner), deltaTime, time,
-        emitter.runtime.emitThisFrame, flowFields, meshRenderer, sortCapacity, context, input);
+    const GpuEmitterRequest request{ emitter, owner.transform, FindParticleAnimator(owner), deltaTime, context.time,
+        emitter.runtime.emitThisFrame, flowFields, meshRenderer, sortCapacity };
+    PrepareGpuEmitter(request, context, input);
     return input.drawCount > 0 || input.simulate;
 }
 
@@ -215,7 +216,7 @@ void CollectParticleInputs(const RenderViewInputs& context, renderer::RenderPass
     if (!handles.particleShader.IsValid() || !handles.particleIB.IsValid()) {
         return;
     }
-    const float deltaTime = context.deltaTime, time = context.time;
+    const float deltaTime = context.deltaTime;
     const auto flowSnapshot = context.scene.FlowFrame().fields;
     const std::vector<ActiveFlowField>& flowFields = *flowSnapshot;
     // 設定値が正の場合だけ予算を適用する。残数がゼロになった後も制限は有効。
@@ -262,7 +263,7 @@ void CollectParticleInputs(const RenderViewInputs& context, renderer::RenderPass
         }
         ApplyParticleDrawBudget(*emitter, budgetLimited, remainingBudget, context, out, input);
         const bool hasWork = isGpuMode
-            ? PrepareGpuParticleInput(ownerObject, *emitter, emitterDeltaTime, time, flowFields, context, input)
+            ? PrepareGpuParticleInput(ownerObject, *emitter, emitterDeltaTime, flowFields, context, input)
             : PrepareCpuParticleInput(*emitter, transform, context, input);
         if (!hasWork) {
             continue;

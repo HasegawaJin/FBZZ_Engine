@@ -183,6 +183,51 @@ bool NeedsMaterialBindings(const material_demand_detail::View& view, const rende
     return false;
 }
 
+/// @brief 描画時の挙動を証明できない Script が 1 つでもあるか。
+bool HasUnprovableScript(const RenderViewInputs& context)
+{
+    // ManagedScriptAdapter 以外の Script は描画時の挙動を証明できないため、利用先を確定済みとして扱わない。
+    for (EntityID id : context.scene.GetEntities<ScriptComponent>()) {
+        const auto* scripts = context.scene.GetComponent<ScriptComponent>(id);
+        if (!scripts) {
+            continue;
+        }
+        for (const auto& entry : scripts->scripts) {
+            if (entry.script && !ManagedScriptRuntime::Instance().FindAdapter(entry.script.get())) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// @brief シーン形状を撮影する、有効な反射プローブがあるか。
+bool HasActiveReflectionProbe(const RenderViewInputs& context)
+{
+    for (EntityID id : context.scene.GetEntities<ReflectionProbeComponent>()) {
+        const auto* object = context.scene.GetGameObject(id);
+        const auto* probe = context.scene.GetComponent<ReflectionProbeComponent>(id);
+        if (object && object->activeInHierarchy() && probe && probe->enabled
+            && probe->CapturesSceneGeometry()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// @brief 有効なライトプローブボリュームがあるか。
+bool HasActiveLightProbeVolume(const RenderViewInputs& context)
+{
+    for (EntityID id : context.scene.GetEntities<LightProbeVolumeComponent>()) {
+        const auto* object = context.scene.GetGameObject(id);
+        const auto* volume = context.scene.GetComponent<LightProbeVolumeComponent>(id);
+        if (object && object->activeInHierarchy() && volume && volume->enabled) {
+            return true;
+        }
+    }
+    return false;
+}
+
 }
 
 material_demand_detail::View CurrentMaterialDemandView(const RenderViewInputs& context, bool rayTracingInputs, bool completing)
@@ -205,41 +250,11 @@ material_demand_detail::View CurrentMaterialDemandView(const RenderViewInputs& c
     view.rayPotential = rayTracingInputs;
     view.consumerScopeCertified = material_demand_detail::BindingScopeCertified(context, completing)
         && !context.objectMaskEnabled && context.settings.objectMaskRequests.empty() && context.settings.selectedObjects.empty();
-    // ManagedScriptAdapter 以外の Script は描画時の挙動を証明できないため、利用先を確定済みとして扱わない。
-    if (view.consumerScopeCertified) {
-        for (EntityID id : context.scene.GetEntities<ScriptComponent>()) {
-            const auto* scripts = context.scene.GetComponent<ScriptComponent>(id);
-            if (!scripts) {
-                continue;
-            }
-            for (const auto& entry : scripts->scripts) {
-                if (entry.script && !ManagedScriptRuntime::Instance().FindAdapter(entry.script.get())) {
-                    view.consumerScopeCertified = false;
-                    break;
-                }
-            }
-            if (!view.consumerScopeCertified) {
-                break;
-            }
-        }
+    if (view.consumerScopeCertified && HasUnprovableScript(context)) {
+        view.consumerScopeCertified = false;
     }
-    for (EntityID id : context.scene.GetEntities<ReflectionProbeComponent>()) {
-        const auto* object = context.scene.GetGameObject(id);
-        const auto* probe = context.scene.GetComponent<ReflectionProbeComponent>(id);
-        if (object && object->activeInHierarchy() && probe && probe->enabled
-            && probe->CapturesSceneGeometry()) {
-            view.reflectionProbePotential = true;
-            break;
-        }
-    }
-    for (EntityID id : context.scene.GetEntities<LightProbeVolumeComponent>()) {
-        const auto* object = context.scene.GetGameObject(id);
-        const auto* volume = context.scene.GetComponent<LightProbeVolumeComponent>(id);
-        if (object && object->activeInHierarchy() && volume && volume->enabled) {
-            view.lightProbePotential = true;
-            break;
-        }
-    }
+    view.reflectionProbePotential = HasActiveReflectionProbe(context);
+    view.lightProbePotential = HasActiveLightProbeVolume(context);
     return view;
 }
 

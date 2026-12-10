@@ -18,12 +18,22 @@ struct ViewShadowPreparation {
     renderer::StaticShadowCacheView cache; ///< Graphics が準備した静的カスケードの状態。
 };
 
-/// @param[in] frameCount 現在のフレーム番号 (RenderViewInputs::frameCount)。静的カスケードのキャッシュ世代に使う。
-[[nodiscard]] ViewShadowPreparation PrepareViewShadows(Scene& scene, renderer::IRenderer& renderer,
-    renderer::ResourceManager& resources, const renderer::Camera& camera, const renderer::RenderSettings& rs,
-    const renderer::CommonRenderResources& shared, renderer::RenderViewResources& viewTargets,
-    const RenderLightExtraction& lighting, const math::Vector3& lightDir, fbzz::LayerMask cullingMask,
-    uint64_t frameCount);
+/// @brief ビューの影の準備に渡す入力。
+struct ViewShadowRequest {
+    Scene& scene;                                  ///< 影の境界を求める Scene。
+    renderer::IRenderer& renderer;                 ///< 能力 (深度領域クリアなど) を問い合わせる描画器。
+    renderer::ResourceManager& resources;          ///< GPU 資源の管理器。
+    const renderer::Camera& camera;                ///< ビューのカメラ。
+    const renderer::RenderSettings& settings;      ///< 描画と影の設定。
+    const renderer::CommonRenderResources& shared; ///< 共通の描画資源。
+    renderer::RenderViewResources& viewTargets;    ///< ビューごとの資源。静的カスケードの状態を持つ。
+    const RenderLightExtraction& lighting;         ///< 抽出済みのライト。
+    const math::Vector3& lightDir;                 ///< 方向ライトの向き (正規化済み)。
+    fbzz::LayerMask cullingMask;                   ///< 描画を許すレイヤー。
+    uint64_t frameCount;                           ///< 現在のフレーム番号 (RenderViewInputs::frameCount)。静的カスケードのキャッシュ世代に使う。
+};
+
+[[nodiscard]] ViewShadowPreparation PrepareViewShadows(const ViewShadowRequest& request);
 
 /// @note 現在の描画候補だけを読み、同じ Entity の static・skinned・terrain の合成順を保つ。
 [[nodiscard]] FBZZ_ENGINE_API renderer::ShadowBounds ComputeSceneBounds(Scene& scene, fbzz::LayerMask cullingMask);

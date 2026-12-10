@@ -124,8 +124,8 @@ protected:
     }
     renderer::RayEnvironmentInput Extract(bool experimentalFeaturesEnabled = true)
     {
-        scene::RenderViewInputs context{m_scene, *m_bundle.renderer, *m_resources, m_camera,
-            m_settings, {}, ~0u, m_handles};
+        scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera,
+            m_settings, {}, ~0u, m_handles}};
         context.experimentalFeaturesEnabled = experimentalFeaturesEnabled;
         const auto environment = scene::ExtractRenderEnvironment(context);
         return renderer::RayEnvironmentOf(environment);

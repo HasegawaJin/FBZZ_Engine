@@ -333,7 +333,7 @@ void SequenceMoviePanel::RecordFrame(EditorContext& ctx)
     // 合成先を透明に戻し、前のバッチの出力や失敗した合成を保存時に判別できるようにする。
     ctx.renderer->SetRenderTarget(job.target, *job.resources);
     ctx.renderer->Clear({0, 0, 0, 0});
-    scene::RenderSystem(*job.scene, *ctx.renderer, *job.resources, job.camera, job.target, &job.render, job.mask,
+    scene::RenderSystem(*job.scene, *ctx.renderer, *job.resources, job.camera, { job.target, &job.render, job.mask },
                         { .debugView = &job.debugView });
     m_committed = rayView.path.history.GetSampleCount();
     if (rayView.path.dispatchSucceeded && m_committed > previous) {

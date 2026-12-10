@@ -209,27 +209,34 @@ FBZZ_ENGINE_API bool UICopySceneDepth(renderer::IRenderContext& renderer, render
 /// @note (実体はもう無く、ハンドルだけが残っている)。
 FBZZ_ENGINE_API void UISystemFlushCache(UISystemContext& context, renderer::ResourceManager* resources);
 
-/// @note カメラのワールド位置 cameraWorldPos とワールド回転 cameraWorldRot。
-/// @note WorldSpace ヒット判定と ScreenSpaceCamera モードのためのカメラ姿勢。
-/// @note WorldSpace / ScreenSpaceCamera を使わない場合はデフォルト値でよい。
-/// @note viewProjection: WorldSpace / ScreenSpaceCamera canvas 用のカメラ VP 行列。
-/// @note targetView: Game / UI Editor など、呼び出し元 Viewport の役割に応じて描画対象 Canvas を絞る。
-/// @note frameCount: 現在のフレーム番号。入力処理を 1 フレーム 1 回に絞る判定に使う。呼び出し側が毎フレーム渡す。
-/// @note unscaledDeltaTime: TimeScale 未適用のフレーム秒。方向入力の繰り返しに使う。
+/// @brief UI を描く対象ビューの大きさとカメラ。
+/// @note cameraWorldPos / cameraWorldRot は WorldSpace ヒット判定と ScreenSpaceCamera モードのためのカメラ姿勢。
+/// @note WorldSpace / ScreenSpaceCamera を使わない場合は既定値でよい。
+/// @note viewProjection は WorldSpace / ScreenSpaceCamera canvas 用のカメラ VP 行列。
+/// @note targetView は Game / UI Editor など、呼び出し元 Viewport の役割に応じて描画対象 Canvas を絞る。
+struct UIRenderView {
+    float viewportWidth = 0.0f; ///< ビューの幅 [pixel]。
+    float viewportHeight = 0.0f; ///< ビューの高さ [pixel]。
+    math::Vector3 cameraWorldPos = math::Vector3::ZERO; ///< カメラのワールド位置 [m]。
+    math::Quaternion cameraWorldRot = math::Quaternion::Identity(); ///< カメラのワールド回転。
+    math::Matrix4 viewProjection = math::Matrix4::Identity(); ///< カメラのビュー射影行列。
+    UIRenderTargetView targetView = UIRenderTargetView::GameViewport; ///< 描画対象の Canvas を絞るビュー種別。
+};
+
+/// @brief UISystem が 1 回の呼び出しで読むポインター入力とフレーム情報。
+struct UIFrameInput {
+    math::Vector2 mouseInViewport = {}; ///< ポインターのビュー内位置 [pixel]。
+    bool mousePressed = false; ///< ポインターが押下中か。
+    std::uint64_t frameCount = 0; ///< 現在のフレーム番号。入力処理を 1 フレーム 1 回に絞る判定に使う。呼び出し側が毎フレーム渡す。
+    float unscaledDeltaTime = 0.0f; ///< TimeScale 未適用のフレーム秒。方向入力の繰り返しに使う。
+};
+
 FBZZ_ENGINE_API void UISystem(Scene& scene,
               renderer::IRenderContext& renderer,
               renderer::ResourceManager& resources,
               UISystemContext& context,
-              float viewportWidth,
-              float viewportHeight,
-              math::Vector2 mouseInViewport,
-              bool mousePressed,
-              math::Vector3    cameraWorldPos = math::Vector3::ZERO,
-              math::Quaternion cameraWorldRot = math::Quaternion::Identity(),
-              const math::Matrix4& viewProjection = math::Matrix4::Identity(),
-              UIRenderTargetView targetView = UIRenderTargetView::GameViewport,
-              std::uint64_t frameCount = 0,
-              float unscaledDeltaTime = 0.0f);
+              const UIRenderView& view,
+              const UIFrameInput& input);
 
 /// @note isSelected が true を返した UI 要素の矩形を、いま束ねられている選択マスク RT へ白で塗る。
 /// @note 呼び出し側が選択マスク RT をバインドしてから呼ぶこと。
@@ -240,12 +247,7 @@ FBZZ_ENGINE_API void UISelectionMaskSystem(Scene& scene,
                            renderer::IRenderContext& renderer,
                            renderer::ResourceManager& resources,
                            UISystemContext& context,
-                           float viewportWidth,
-                           float viewportHeight,
-                           const std::function<bool(GameObject&)>& isSelected,
-                           math::Vector3    cameraWorldPos = math::Vector3::ZERO,
-                           math::Quaternion cameraWorldRot = math::Quaternion::Identity(),
-                           const math::Matrix4& viewProjection = math::Matrix4::Identity(),
-                           UIRenderTargetView targetView = UIRenderTargetView::GameViewport);
+                           const UIRenderView& view,
+                           const std::function<bool(GameObject&)>& isSelected);
 
 } // namespace fbzz::scene

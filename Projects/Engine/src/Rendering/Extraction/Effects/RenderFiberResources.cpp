@@ -66,39 +66,26 @@ public:
 
 }
 
-FiberResources& GetFiberResources(renderer::ResourceManager& resources, uint64_t frameCount)
+namespace {
+
+/// @brief 最後に使われてから 120 フレームを超えた要素を、release で GPU 資源を返してから map から消す。
+template<class Map, class FrameOf, class Release>
+void EraseStaleFiberEntries(Map& map, uint64_t frameCount, FrameOf frameOf, Release release)
 {
-    // 持ち主は ResourceManager ごとに 1 つ。複数の Renderer を交互に抽出しても、既に返した別所有者の非所有ハンドルを失効させない。
-    auto& cache = resources.Lifetime().AcquireOwnedSystem<FiberResourceOwner>().cache;
-    // 世代切れの掃除は 1 フレーム 1 回。影のカスケード・面ごとに繰り返さない。
-    const uint64_t frame = resources.Lifetime().FrameStamp();
-    if (cache.m_sweptFrame == frame) {
-        return cache;
-    }
-    cache.m_sweptFrame = frame;
-    // 配置・材質・地形・流れ・接触・フィンの各キャッシュを順に掃除する。
-    // 最後に使われてから 120 フレームを超えたものは、GPU 資源を返してから削除する。
-    for (auto it = cache.m_placements.begin(); it != cache.m_placements.end();) {
-        if (frameCount > it->second.seen && frameCount-it->second.seen > 120) {
-            ReleaseFiberPlacement(it->second,resources);
-            it = cache.m_placements.erase(it);
+    for (auto it = map.begin(); it != map.end();) {
+        const uint64_t lastUsed = frameOf(it->second);
+        if (frameCount > lastUsed && frameCount - lastUsed > 120) {
+            release(it->second);
+            it = map.erase(it);
         } else {
             ++it;
         }
     }
-    for (auto it = cache.m_materials.begin(); it != cache.m_materials.end();) {
-        if (frameCount > it->second.m_frame && frameCount - it->second.m_frame > 120) {
-            auto& buffer = it->second.m_appearance.material.paramsBuffer;
-            if (buffer.IsValid()) {
-                resources.Release(buffer);
-            }
-            buffer = {};
-            it = cache.m_materials.erase(it);
-        }
-        else {
-            ++it;
-        }
-    }
+}
+
+/// @brief 地形パッチのキャッシュを掃除し、使われなくなった地形ごと消す。
+void SweepFiberTerrains(FiberResources& cache, renderer::ResourceManager& resources, uint64_t frame)
+{
     for (auto it=cache.m_terrains.begin();it!=cache.m_terrains.end();) {
         SweepFiberTerrain(it->second, frame, [&](const renderer::Mesh& mesh) { ReleaseFiberTerrainMesh(cache, resources, mesh); });
         if (FiberTerrainExpired(frame, it->second.m_seen)) {
@@ -108,22 +95,11 @@ FiberResources& GetFiberResources(renderer::ResourceManager& resources, uint64_t
             ++it;
         }
     }
-    for (auto it = cache.m_flows.begin(); it != cache.m_flows.end();) {
-        if (frameCount > it->second.m_frame && frameCount - it->second.m_frame > 120) {
-            it = cache.m_flows.erase(it);
-        }
-        else {
-            ++it;
-        }
-    }
-    for (auto it=cache.m_contactStates.begin();it!=cache.m_contactStates.end();) {
-        if (frameCount>it->second.m_frame && frameCount-it->second.m_frame>120) {
-            it=cache.m_contactStates.erase(it);
-        }
-        else {
-            ++it;
-        }
-    }
+}
+
+/// @brief フィン・ブレードのバッファを掃除する。期限切れ (地形は 2 フレーム、他は 120 フレーム) か、元バッファが失効したものを返却する。
+void SweepFiberFins(FiberResources& cache, renderer::ResourceManager& resources, uint64_t frame)
+{
     for (auto it = cache.m_fins.begin(); it != cache.m_fins.end();) {
         const auto& entry = it->second;
         const auto& key = it->first;
@@ -141,20 +117,51 @@ FiberResources& GetFiberResources(renderer::ResourceManager& resources, uint64_t
             ++it;
         }
     }
+}
+
+}
+
+FiberResources& GetFiberResources(renderer::ResourceManager& resources, uint64_t frameCount)
+{
+    // 持ち主は ResourceManager ごとに 1 つ。複数の Renderer を交互に抽出しても、既に返した別所有者の非所有ハンドルを失効させない。
+    auto& cache = resources.Lifetime().AcquireOwnedSystem<FiberResourceOwner>().cache;
+    // 世代切れの掃除は 1 フレーム 1 回。影のカスケード・面ごとに繰り返さない。
+    const uint64_t frame = resources.Lifetime().FrameStamp();
+    if (cache.m_sweptFrame == frame) {
+        return cache;
+    }
+    cache.m_sweptFrame = frame;
+    // 配置・材質・地形・流れ・接触・フィンの各キャッシュを順に掃除する。
+    // 最後に使われてから 120 フレームを超えたものは、GPU 資源を返してから削除する。
+    EraseStaleFiberEntries(cache.m_placements, frameCount, [](const auto& entry) { return entry.seen; },
+        [&](auto& entry) { ReleaseFiberPlacement(entry, resources); });
+    EraseStaleFiberEntries(cache.m_materials, frameCount, [](const auto& entry) { return entry.m_frame; },
+        [&](auto& entry) {
+            auto& buffer = entry.m_appearance.material.paramsBuffer;
+            if (buffer.IsValid()) {
+                resources.Release(buffer);
+            }
+            buffer = {};
+        });
+    SweepFiberTerrains(cache, resources, frame);
+    EraseStaleFiberEntries(cache.m_flows, frameCount, [](const auto& entry) { return entry.m_frame; }, [](auto&) {});
+    EraseStaleFiberEntries(cache.m_contactStates, frameCount, [](const auto& entry) { return entry.m_frame; }, [](auto&) {});
+    SweepFiberFins(cache, resources, frame);
     return cache;
 }
 
 const FiberFinBuffers& GetFiberFinBuffers(FiberResources& cache, renderer::ResourceManager& resources,
-                                          const renderer::Mesh& mesh, const FiberComponent& fiber, float bladeDensity,
-                                          bool blades, bool densityFromAlpha, bool terrain)
+                                          const renderer::Mesh& mesh, const FiberComponent& fiber, const FiberShapeRequest& request)
 {
+    const bool blades = request.blades;
+    const float bladeDensity = request.bladeDensity;
     const std::array<uint32_t,8> key{mesh.vertexBuffer.id,mesh.vertexBuffer.gen,mesh.indexBuffer.id,mesh.indexBuffer.gen,
         blades ? 1u : 0u, blades ? std::bit_cast<uint32_t>(bladeDensity) : 0u,
         blades ? std::bit_cast<uint32_t>(fiber.m_bladeWidth) : 0u, blades ? static_cast<uint32_t>(fiber.m_seed) : 0u};
     const auto [it, inserted] = cache.m_fins.try_emplace(key);
     auto& meshBuffers = it->second;
     meshBuffers.m_seen=resources.Lifetime().FrameStamp();
-    meshBuffers.m_terrain = terrain;
+    meshBuffers.m_terrain = request.terrain;
     if (!inserted) {
         return meshBuffers;
     }
@@ -162,7 +169,7 @@ const FiberFinBuffers& GetFiberFinBuffers(FiberResources& cache, renderer::Resou
         // 頂点は GPU で SV_VertexID から組み立てる。CPU で作って送るのは 1 葉 64 バイトの根元だけ。
         std::vector<renderer::FiberBladeRoot> roots;
         if (!renderer::BuildFiberBlades(mesh, bladeDensity, fiber.m_bladeWidth, static_cast<uint32_t>(fiber.m_seed), roots,
-                densityFromAlpha)) {
+                request.densityFromAlpha)) {
             core::Logger::Warn("Fiber: blade roots rejected invalid input or budget above 32768; reduce density/patch size");
             return meshBuffers;
         }

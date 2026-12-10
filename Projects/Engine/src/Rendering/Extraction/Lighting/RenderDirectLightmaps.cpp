@@ -64,6 +64,52 @@ struct LightmapManifest {
     std::vector<std::string> occluders; ///< 再照合する静的遮蔽物の UUID。ベイクと同順。
 };
 
+/// @brief 対応表の受光ノード・アトラス・解像度・タイル数が使える範囲か。
+bool HasValidManifestLayout(const LightmapManifest& manifest)
+{
+    return !manifest.receiver.empty() && !manifest.atlas.empty()
+        && std::has_single_bit(manifest.resolution) && manifest.resolution >= 16 && manifest.resolution <= 2048
+        && manifest.columns != 0 && manifest.columns <= MAX_TILE_COUNT
+        && manifest.rows != 0 && manifest.rows <= MAX_TILE_COUNT;
+}
+
+/// @brief [[lights]] を読み、ID とタイル番号の重複・範囲外を弾く。
+bool ReadManifestLights(const toml::array& lights, LightmapManifest& manifest)
+{
+    std::unordered_set<std::string> lightIds;
+    std::unordered_set<uint32_t> tileIndices;
+    for (const auto& light : lights) {
+        const auto* table = light.as_table();
+        if (!table) {
+            return false;
+        }
+        const auto id = (*table)["node"].value_or(std::string{});
+        const auto signature = (*table)["signature"].value<int64_t>();
+        const auto tile = (*table)["tile"].value<uint32_t>();
+        const auto position = ReadVector((*table)["position"]);
+        const auto direction = ReadVector((*table)["direction"]);
+        if (id.empty() || !signature || !tile || !position || !direction || *tile >= manifest.columns * manifest.rows
+            || !lightIds.insert(id).second || !tileIndices.insert(*tile).second) {
+            return false;
+        }
+        manifest.lights.push_back({id, *signature, *tile, *position, *direction});
+    }
+    return true;
+}
+
+/// @brief 静的遮蔽物の UUID 一覧を読む。空の ID は不正。
+bool ReadManifestOccluders(const toml::array& occluders, LightmapManifest& manifest)
+{
+    for (const auto& entry : occluders) {
+        const auto id = entry.value_or(std::string{});
+        if (id.empty()) {
+            return false;
+        }
+        manifest.occluders.push_back(id);
+    }
+    return true;
+}
+
 std::optional<LightmapManifest> ReadManifest(const std::string& path)
 {
     std::string text;
@@ -84,38 +130,14 @@ std::optional<LightmapManifest> ReadManifest(const std::string& path)
     manifest.resolution = document["resolution"].value_or(0u);
     manifest.columns = document["columns"].value_or(0u);
     manifest.rows = document["rows"].value_or(0u);
-    if (manifest.receiver.empty() || manifest.atlas.empty() || !receiverSignature || !occluderSignature
-        || !std::has_single_bit(manifest.resolution) || manifest.resolution < 16 || manifest.resolution > 2048
-        || manifest.columns == 0 || manifest.columns > MAX_TILE_COUNT || manifest.rows == 0 || manifest.rows > MAX_TILE_COUNT
+    if (!HasValidManifestLayout(manifest) || !receiverSignature || !occluderSignature
         || !lights || lights->empty() || lights->size() > MAX_TILE_COUNT || !occluders) {
         return std::nullopt;
     }
     manifest.receiverSignature = *receiverSignature;
     manifest.occluderSignature = *occluderSignature;
-    std::unordered_set<std::string> lightIds;
-    std::unordered_set<uint32_t> tileIndices;
-    for (const auto& light : *lights) {
-        const auto* table = light.as_table();
-        if (!table) {
-            return std::nullopt;
-        }
-        const auto id = (*table)["node"].value_or(std::string{});
-        const auto signature = (*table)["signature"].value<int64_t>();
-        const auto tile = (*table)["tile"].value<uint32_t>();
-        const auto position = ReadVector((*table)["position"]);
-        const auto direction = ReadVector((*table)["direction"]);
-        if (id.empty() || !signature || !tile || !position || !direction || *tile >= manifest.columns * manifest.rows
-            || !lightIds.insert(id).second || !tileIndices.insert(*tile).second) {
-            return std::nullopt;
-        }
-        manifest.lights.push_back({id, *signature, *tile, *position, *direction});
-    }
-    for (const auto& entry : *occluders) {
-        const auto id = entry.value_or(std::string{});
-        if (id.empty()) {
-            return std::nullopt;
-        }
-        manifest.occluders.push_back(id);
+    if (!ReadManifestLights(*lights, manifest) || !ReadManifestOccluders(*occluders, manifest)) {
+        return std::nullopt;
     }
     return manifest;
 }

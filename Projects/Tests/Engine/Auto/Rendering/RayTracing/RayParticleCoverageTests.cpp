@@ -280,13 +280,13 @@ protected:
 
     renderer::RenderEnvironmentInput Environment(fbzz::LayerMask mask = fbzz::Layer::Mask(3))
     {
-        scene::RenderViewInputs ctx(m_scene, m_renderer, m_resources, m_camera, m_settings, {}, mask, m_handles);
+        scene::RenderViewInputs ctx(m_scene, {m_renderer, m_resources, m_camera, m_settings, {}, mask, m_handles});
         return scene::ExtractRenderEnvironment(ctx);
     }
 
     renderer::EffectRenderInputs Particles(fbzz::LayerMask mask = fbzz::Layer::Mask(3))
     {
-        scene::RenderViewInputs ctx(m_scene, m_renderer, m_resources, m_camera, m_settings, {}, mask, m_handles);
+        scene::RenderViewInputs ctx(m_scene, {m_renderer, m_resources, m_camera, m_settings, {}, mask, m_handles});
         renderer::RenderPassOutputs ctxOutputs;
         ctx.frameCount = FRAME;
         renderer::EffectRenderInputs output;

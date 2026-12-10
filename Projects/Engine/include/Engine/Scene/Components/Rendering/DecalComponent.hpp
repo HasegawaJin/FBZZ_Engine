@@ -124,28 +124,10 @@ struct DecalComponent {
 
     /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Decal"; }
-    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @brief 面の節 (色・法線・角度フェード・発光) を登録する。
     /// @param[in,out] r 項目を登録する Reflector。
-    void Reflect(IReflector& r)
+    void ReflectSurfaceAndFade(IReflector& r)
     {
-        // 画面の並び (節・表示条件・値で変わる書式) は Inspector が宣言から描く。保存キーと呼び出し順は変えない。
-        // 4 つの float を 1 つの色として見せる行 (albedo・emissive) と、保存しない opacity・レイヤーマスクのチェックボックスは
-        // Inspector が selfDrawnKeys で飛ばして手書きする (InspectorEnvironment.cpp)。fadeTime は画面で fadeInTime の下に置くため同じ扱い。
-        r.Field("enabled",         enabled);
-        r.Section("Material");
-        SpecField(r, "materialPath", materialPath,
-            FieldSpec{}.Label("Material (.mat)").Files(".mat")
-                .Tip("Only a .mat with render_path = \"decal\" can be used.\n"
-                     "When empty, the built-in shader draws it with the texture and color below."));
-
-        // .mat 指定時は組み込みの値が渡らない。Inspector はこの先 (Textures から Normal Strength まで) を灰色にする。
-        // 拡張子は Editor の widgets::kTextureAssetFilter と同じ並びにすること (ReflectedInspectorParityTests が突き合わせる)。
-        static constexpr const char* kTextureExtensions = ".fztex,.png,.jpg,.jpeg,.tga,.dds,.bmp,.hdr,.exr";
-        r.Section("Textures");
-        SpecField(r, "albedoTexPath", albedoTexPath, FieldSpec{}.Label("Albedo (t0)").Files(kTextureExtensions));
-        SpecField(r, "normalTexPath", normalTexPath, FieldSpec{}.Label("Normal (t1)").Files(kTextureExtensions));
-        SpecField(r, "emissiveTexPath", emissiveTexPath, FieldSpec{}.Label("Emissive (t3)").Files(kTextureExtensions));
-
         r.Section("Surface");
         r.Field("albedoR",         albedoColor[0]);
         r.Field("albedoG",         albedoColor[1]);
@@ -170,7 +152,12 @@ struct DecalComponent {
         r.Field("emissiveG",       emissiveColor[1]);
         r.Field("emissiveB",       emissiveColor[2]);
         SpecField(r, "emissiveScale", emissiveScale, FieldSpec{}.Label("Emissive Scale").Step(0.01f).Range(0.0f, 100.0f));
+    }
 
+    /// @brief 寿命の節 (寿命・フェード・経過時間) を登録する。
+    /// @param[in,out] r 項目を登録する Reflector。
+    void ReflectLifetime(IReflector& r)
+    {
         // 値で書式が変わる行 (永続・即時・自動) は、数字の代わりに意味を文字で見せる。数値の変換指定を含まない書式は許される。
         r.Section("Lifetime");
         SpecField(r, "lifetime", lifetime,
@@ -187,7 +174,12 @@ struct DecalComponent {
                      "Also works on Permanent decals."));
         // 経過時間は DecalPass が進める値で、編集は止める。
         SpecField(r, "age", age, FieldSpec{}.Label("Age (s)").Decimals(2).Unit(" s").Disabled());
+    }
 
+    /// @brief コマ送り・描画順・受け手のレイヤーマスクを登録する。
+    /// @param[in,out] r 項目を登録する Reflector。
+    void ReflectFlipbookAndSorting(IReflector& r)
+    {
         r.Section("Flipbook");
         SpecField(r, "frameCount", frameCount,
             FieldSpec{}.Label("Frame Count").Step(1.0f).Range(0.0f, 4096.0f)
@@ -225,6 +217,33 @@ struct DecalComponent {
         { int v = static_cast<int>(receiverLayerMask);
           r.Field("receiverLayerMask", v);
           receiverLayerMask = static_cast<fbzz::LayerMask>(static_cast<uint32_t>(v)); }
+    
+    }
+
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
+    void Reflect(IReflector& r)
+    {
+        // 画面の並び (節・表示条件・値で変わる書式) は Inspector が宣言から描く。保存キーと呼び出し順は変えない。
+        // 4 つの float を 1 つの色として見せる行 (albedo・emissive) と、保存しない opacity・レイヤーマスクのチェックボックスは
+        // Inspector が selfDrawnKeys で飛ばして手書きする (InspectorEnvironment.cpp)。fadeTime は画面で fadeInTime の下に置くため同じ扱い。
+        r.Field("enabled",         enabled);
+        r.Section("Material");
+        SpecField(r, "materialPath", materialPath,
+            FieldSpec{}.Label("Material (.mat)").Files(".mat")
+                .Tip("Only a .mat with render_path = \"decal\" can be used.\n"
+                     "When empty, the built-in shader draws it with the texture and color below."));
+
+        // .mat 指定時は組み込みの値が渡らない。Inspector はこの先 (Textures から Normal Strength まで) を灰色にする。
+        // 拡張子は Editor の widgets::kTextureAssetFilter と同じ並びにすること (ReflectedInspectorParityTests が突き合わせる)。
+        static constexpr const char* kTextureExtensions = ".fztex,.png,.jpg,.jpeg,.tga,.dds,.bmp,.hdr,.exr";
+        r.Section("Textures");
+        SpecField(r, "albedoTexPath", albedoTexPath, FieldSpec{}.Label("Albedo (t0)").Files(kTextureExtensions));
+        SpecField(r, "normalTexPath", normalTexPath, FieldSpec{}.Label("Normal (t1)").Files(kTextureExtensions));
+        SpecField(r, "emissiveTexPath", emissiveTexPath, FieldSpec{}.Label("Emissive (t3)").Files(kTextureExtensions));
+        ReflectSurfaceAndFade(r);
+        ReflectLifetime(r);
+        ReflectFlipbookAndSorting(r);
     }
     /// @}
 };

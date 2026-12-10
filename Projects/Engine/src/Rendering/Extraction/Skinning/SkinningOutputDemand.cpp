@@ -83,7 +83,35 @@ bool StoredPoseBounds(GameObject& object,const SkinnedMeshRenderer& skin,rendere
     return ComputeSkinnedWorldBounds(object,skin,bounds) && IsFinite(bounds.center)
         && std::isfinite(bounds.radius) && bounds.radius>0;
 }
-uint32_t ObserveMorphContainersAndSelection(const SkinnedMeshRenderer& skin)
+/// @brief 重みの map を調べ、非有限の値があれば nonfinite、有限の非ゼロがあれば nonzero のフラグを立てる。
+void AccumulateWeightFlags(const auto& map,InputFlag nonzero,InputFlag nonfinite,uint32_t& flags)
+{
+    for(const auto& entry:map) {
+        if(!std::isfinite(entry.second)) {
+            flags|=InputBit(nonfinite);
+        } else if (entry.second != 0.0f) {
+            flags |= InputBit(nonzero);
+        }
+    }
+}
+
+/// @brief 要求と適用済みの重みを、ビットまで比べて差があるか。
+bool MorphWeightsDifferBitwise(const SkinnedMeshRenderer& skin)
+{
+    if(skin.morphWeights.size()!=skin.appliedMorphWeights.size()) {
+        return true;
+    }
+    for(const auto& entry:skin.morphWeights) {
+        const auto found=skin.appliedMorphWeights.find(entry.first);
+        if(found==skin.appliedMorphWeights.end() || std::bit_cast<uint32_t>(entry.second)!=std::bit_cast<uint32_t>(found->second)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// @brief 重みの map と頂点バッファの配列の存在、重みの値の性質、要求と適用済みの差のフラグを集める。
+uint32_t ObserveMorphContainers(const SkinnedMeshRenderer& skin)
 {
     uint32_t flags=0;
     if(!skin.morphWeights.empty()) {
@@ -95,29 +123,12 @@ uint32_t ObserveMorphContainersAndSelection(const SkinnedMeshRenderer& skin)
     if(!skin.morphVertexBuffers.empty()) {
         flags|=InputBit(InputFlag::BUFFER_VECTOR_PRESENT);
     }
-    const auto weights=[&](const auto& map,InputFlag nonzero,InputFlag nonfinite) {
-        for(const auto& entry:map) {
-            if(!std::isfinite(entry.second)) {
-                flags|=InputBit(nonfinite);
-            } else if (entry.second != 0.0f) {
-                flags |= InputBit(nonzero);
-            }
-        }
-    };
-    weights(skin.morphWeights,InputFlag::WEIGHT_FINITE_NONZERO,InputFlag::WEIGHT_NONFINITE);
-    weights(skin.appliedMorphWeights,InputFlag::APPLIED_WEIGHT_FINITE_NONZERO,InputFlag::APPLIED_WEIGHT_NONFINITE);
+    AccumulateWeightFlags(skin.morphWeights,InputFlag::WEIGHT_FINITE_NONZERO,InputFlag::WEIGHT_NONFINITE,flags);
+    AccumulateWeightFlags(skin.appliedMorphWeights,InputFlag::APPLIED_WEIGHT_FINITE_NONZERO,InputFlag::APPLIED_WEIGHT_NONFINITE,flags);
     if(skin.morphWeights!=skin.appliedMorphWeights) {
         flags|=InputBit(InputFlag::REQUESTED_APPLIED_DIFFER);
     }
-    bool bitwiseDiffer=skin.morphWeights.size()!=skin.appliedMorphWeights.size();
-    if(!bitwiseDiffer)for(const auto& entry:skin.morphWeights) {
-        const auto found=skin.appliedMorphWeights.find(entry.first);
-        if(found==skin.appliedMorphWeights.end() || std::bit_cast<uint32_t>(entry.second)!=std::bit_cast<uint32_t>(found->second)) {
-            bitwiseDiffer = true;
-            break;
-        }
-    }
-    if(bitwiseDiffer) {
+    if(MorphWeightsDifferBitwise(skin)) {
         flags|=InputBit(InputFlag::REQUESTED_APPLIED_BITWISE_DIFFER);
     }
     for(const auto& handle:skin.morphVertexBuffers)
@@ -125,6 +136,27 @@ uint32_t ObserveMorphContainersAndSelection(const SkinnedMeshRenderer& skin)
             flags |= InputBit(InputFlag::LOGICAL_BUFFER_HANDLE_PRESENT);
             break;
         }
+    return flags;
+}
+
+/// @brief map に target の名前の重みがあれば、その性質のフラグを立てる。
+void AccumulateTargetWeightFlag(const auto& map,const auto& targetName,InputFlag nonzero,InputFlag nonfinite,uint32_t& flags)
+{
+    const auto found=map.find(targetName);
+    if(found==map.end()) {
+        return;
+    }
+    if(!std::isfinite(found->second)) {
+        flags|=InputBit(nonfinite);
+    } else if (found->second != 0.0f) {
+        flags |= InputBit(nonzero);
+    }
+}
+
+/// @brief 選ばれた submesh ごとに、モーフの経路・入力元の差・ターゲットの重みのフラグを集める。
+uint32_t ObserveSelectedMorphSubmeshes(const SkinnedMeshRenderer& skin)
+{
+    uint32_t flags=0;
     for(size_t slot=0;slot<skin.SubmeshCount();++slot) {
         const auto* mesh=skin.SubmeshMesh(slot);
         if(!mesh) {
@@ -141,21 +173,16 @@ uint32_t ObserveMorphContainersAndSelection(const SkinnedMeshRenderer& skin)
             flags|=InputBit(InputFlag::SELECTED_TARGET_PRESENT);
         }
         for(const auto& target:mesh->morphTargets) {
-            const auto classify=[&](const auto& map,InputFlag nonzero,InputFlag nonfinite) {
-                const auto found=map.find(target.name);
-                if(found==map.end()) {
-                    return;
-                }
-                if(!std::isfinite(found->second)) {
-                    flags|=InputBit(nonfinite);
-                } else if (found->second != 0.0f) {
-                    flags |= InputBit(nonzero);
-                }
-            };
-            classify(skin.morphWeights,InputFlag::SELECTED_TARGET_REQUESTED_NONZERO,InputFlag::SELECTED_TARGET_REQUESTED_NONFINITE);
-            classify(skin.appliedMorphWeights,InputFlag::SELECTED_TARGET_APPLIED_NONZERO,InputFlag::SELECTED_TARGET_APPLIED_NONFINITE);
+            AccumulateTargetWeightFlag(skin.morphWeights,target.name,InputFlag::SELECTED_TARGET_REQUESTED_NONZERO,InputFlag::SELECTED_TARGET_REQUESTED_NONFINITE,flags);
+            AccumulateTargetWeightFlag(skin.appliedMorphWeights,target.name,InputFlag::SELECTED_TARGET_APPLIED_NONZERO,InputFlag::SELECTED_TARGET_APPLIED_NONFINITE,flags);
         }
     }
+    return flags;
+}
+
+/// @brief 集めたフラグから、重みがすべて有限のゼロ、またはベクトルの存在だけという派生フラグを足す。
+uint32_t AddDerivedMorphFlags(uint32_t flags)
+{
     constexpr uint32_t maps=InputBit(InputFlag::WEIGHT_MAP_PRESENT)|InputBit(InputFlag::APPLIED_MAP_PRESENT);
     constexpr uint32_t nonzeroOrNonfinite=InputBit(InputFlag::WEIGHT_FINITE_NONZERO)|InputBit(InputFlag::WEIGHT_NONFINITE)
         |InputBit(InputFlag::APPLIED_WEIGHT_FINITE_NONZERO)|InputBit(InputFlag::APPLIED_WEIGHT_NONFINITE);
@@ -167,6 +194,11 @@ uint32_t ObserveMorphContainersAndSelection(const SkinnedMeshRenderer& skin)
         flags|=InputBit(InputFlag::VECTOR_PRESENCE_ONLY);
     }
     return flags;
+}
+
+uint32_t ObserveMorphContainersAndSelection(const SkinnedMeshRenderer& skin)
+{
+    return AddDerivedMorphFlags(ObserveMorphContainers(skin)|ObserveSelectedMorphSubmeshes(skin));
 }
 
 bool FiniteCullingView(const RenderViewInputs& context)
@@ -202,13 +234,11 @@ bool IsOutputDemandScoped(const RenderViewInputs& context)
 {
     return s_demandContext==&context && s_demandDepth==1;
 }
-SceneDemandSnapshot ObserveSceneDemand(const RenderViewInputs& context)
+namespace {
+
+/// @brief シーン全体の要求 (影・レイ・オブジェクトマスク) を調べる。
+void ObserveGlobalDemand(const RenderViewInputs& context, SceneDemandSnapshot& result)
 {
-    SceneDemandSnapshot result;
-    auto& scene=context.scene;
-    result.sceneObjects=scene.GameObjectCount();
-    result.animatorComponents=scene.GetEntities<AnimatorComponent>().size();
-    result.skinnedRendererComponents=scene.GetEntities<SkinnedMeshRenderer>().size();
     result.scopeActive=IsOutputDemandScoped(context);
     if(!result.scopeActive) {
         result.globalReasons|=Bit(Reason::UNSCOPED_OR_REENTRY);
@@ -222,6 +252,12 @@ SceneDemandSnapshot ObserveSceneDemand(const RenderViewInputs& context)
     if(context.objectMaskEnabled || !context.settings.objectMaskRequests.empty()) {
         result.globalReasons|=Bit(Reason::OBJECT_MASK);
     }
+}
+
+/// @brief 有効なリフレクションプローブとライトプローブボリュームを数え、GI の要求を調べる。
+void ObserveProbeDemand(const RenderViewInputs& context, SceneDemandSnapshot& result)
+{
+    auto& scene=context.scene;
     for(EntityID id:scene.GetEntities<ReflectionProbeComponent>()) {
         const auto* object = scene.GetGameObject(id);
         const auto* probe = scene.GetComponent<ReflectionProbeComponent>(id);
@@ -247,6 +283,12 @@ SceneDemandSnapshot ObserveSceneDemand(const RenderViewInputs& context)
     if(result.activeReflectionSceneProbes || result.activeLightProbeBakeConsumers) {
         result.globalReasons|=Bit(Reason::PROBE_GI);
     }
+}
+
+/// @brief 有効なインスタンスメッシュと、アダプターを持つ有効なマネージドスクリプトを数える。
+/// @note 静的インスタンスの抽出はスキンドメッシュが所有する変形バッファを解決しないため、シーン内の存在と実際の需要を区別する。
+void ObserveInstancedAndScriptDemand(Scene& scene, SceneDemandSnapshot& result)
+{
     for(EntityID id:scene.GetEntities<InstancedMeshComponent>()) {
         const auto* object = scene.GetGameObject(id);
         const auto* instances = scene.GetComponent<InstancedMeshComponent>(id);
@@ -254,7 +296,6 @@ SceneDemandSnapshot ObserveSceneDemand(const RenderViewInputs& context)
             ++result.activeInstancedComponents;
         }
     }
-    // 静的インスタンスの抽出はスキンドメッシュが所有する変形バッファを解決しないため、シーン内の存在と実際の需要を区別する。
     for(EntityID id:scene.GetEntities<ScriptComponent>()) {
         const auto* object = scene.GetGameObject(id);
         const auto* scripts = scene.GetComponent<ScriptComponent>(id);
@@ -270,13 +311,27 @@ SceneDemandSnapshot ObserveSceneDemand(const RenderViewInputs& context)
             }
         }
     }
+}
+
+}
+
+SceneDemandSnapshot ObserveSceneDemand(const RenderViewInputs& context)
+{
+    SceneDemandSnapshot result;
+    auto& scene=context.scene;
+    result.sceneObjects=scene.GameObjectCount();
+    result.animatorComponents=scene.GetEntities<AnimatorComponent>().size();
+    result.skinnedRendererComponents=scene.GetEntities<SkinnedMeshRenderer>().size();
+    ObserveGlobalDemand(context,result);
+    ObserveProbeDemand(context,result);
+    ObserveInstancedAndScriptDemand(scene,result);
     return result;
 }
-Observation ObserveRendererDemand(const RenderViewInputs& context,GameObject& object,
-    const SkinnedMeshRenderer& skin,const SceneDemandSnapshot& scene)
+namespace {
+
+/// @brief 出力が要る理由の収集 (1/3): シーン全体の要求に、影・繊維など、この Renderer 固有の要求を足す。
+void CollectRendererReasons(GameObject& object,const SkinnedMeshRenderer& skin,const SceneDemandSnapshot& scene,Observation& result)
 {
-    Observation result;
-    // 出力が要る理由の収集 (1/3): シーン全体の要求に、影・繊維など、この Renderer 固有の要求を足す。
     result.reasons = scene.globalReasons;
     if(scene.shadowRequested && skin.castShadows) {
         result.reasons|=Bit(Reason::SHADOW);
@@ -284,8 +339,12 @@ Observation ObserveRendererDemand(const RenderViewInputs& context,GameObject& ob
     if(const auto* fiber=object.GetComponent<FiberComponent>();fiber && fiber->m_enabled) {
         result.reasons|=Bit(Reason::FIBER_OR_PROCEDURAL);
     }
-    // 出力が要る理由の収集 (2/3): モーフの入力と、祖先 Animator のボーンベイクの状態を調べる。
-    // 入力元を選べないコンテナだけがある場合は、証明が済んでいない状態として扱う。
+}
+
+/// @brief 出力が要る理由の収集 (2/3): モーフの入力と、祖先 Animator のボーンベイクの状態を調べる。
+/// @note 入力元を選べないコンテナだけがある場合は、証明が済んでいない状態として扱う。
+void CollectMorphAndBakeReasons(GameObject& object,const SkinnedMeshRenderer& skin,Observation& result)
+{
     result.inputFlags=ObserveMorphContainersAndSelection(skin);
     if(result.HasInput(InputFlag::SELECTED_MORPH_PATH)) {
         result.reasons|=Bit(Reason::MORPH_OR_BAKE);
@@ -314,10 +373,13 @@ Observation ObserveRendererDemand(const RenderViewInputs& context,GameObject& ob
     constexpr uint32_t nonColorReasons=Bit(Reason::SHADOW)|Bit(Reason::RAY)|Bit(Reason::OBJECT_MASK)|Bit(Reason::PROBE_GI)
         |Bit(Reason::FIBER_OR_PROCEDURAL)|Bit(Reason::MORPH_OR_BAKE)|Bit(Reason::UNSCOPED_OR_REENTRY);
     result.conservativeNonColorRequired=(result.reasons&nonColorReasons)!=0;
-    // 出力が要る理由の収集 (3/3): 色パスで見えるかを、レイヤー・材質スロット・カリング (視錐台と距離) から判定する。
-    // 境界を確かめられなければ、見える可能性があるものとして出力を残す。
+}
+
+/// @brief レイヤー・材質スロットから、色パスで描かれ得る Renderer か。
+bool IsColorPassCandidate(const RenderViewInputs& context,GameObject& object,const SkinnedMeshRenderer& skin)
+{
     const uint32_t layer=static_cast<uint32_t>(object.layer);
-    bool color=skin.lodVisible && layer<32 && (context.cullingMask&(uint32_t{1}<<layer))!=0;
+    const bool inCullingMask=skin.lodVisible && layer<32 && (context.cullingMask&(uint32_t{1}<<layer))!=0;
     const auto* materials=object.GetComponent<MaterialComponent>();
     bool visibleSlot=false;
     for(size_t slot=0;slot<skin.SubmeshCount();++slot)
@@ -325,27 +387,42 @@ Observation ObserveRendererDemand(const RenderViewInputs& context,GameObject& ob
             visibleSlot = true;
             break;
         }
-    color &= visibleSlot;
-    if(color) {
-        renderer::WorldBounds bounds{};
-        if(!FiniteCullingView(context) || !StoredPoseBounds(object,skin,bounds)) {
-            result.reasons|=Bit(Reason::UNPROVEN_BOUNDS);
-        }
-        else {
-            bounds.radius+=(std::max)(context.cullingBoundsPadding,0.0f);
-            if(!std::isfinite(bounds.radius)) {
-                result.reasons|=Bit(Reason::UNPROVEN_BOUNDS);
-            }
-            else {
-                const float layerDistance=context.cullLayerDistances[layer];
-                const float distance=context.hasLayerCullDistances && layerDistance>0 ? layerDistance:context.cullMaxDistance;
-                const renderer::RenderCullingView view{context.camera.m_position,context.cullCameraForward,
-                    context.frustumCullingEnabled?context.cameraFrustum:nullptr,context.cullProjScaleY,
-                    context.smallObjectScreenHeight,context.cullDistanceSpherical,context.cullOrthographic};
-                color=renderer::EvaluateVisibility(view,{bounds.center,bounds.radius,distance})==renderer::VisibilityResult::VISIBLE;
-            }
-        }
+    return inCullingMask && visibleSlot;
+}
+
+/// @brief 保存済みの境界を、視錐台と距離のカリングで評価する。境界を確かめられなければ証明されていない理由を足し、見えるものとして扱う。
+bool EvaluateColorVisibility(const RenderViewInputs& context,GameObject& object,const SkinnedMeshRenderer& skin,Observation& result)
+{
+    const uint32_t layer=static_cast<uint32_t>(object.layer);
+    renderer::WorldBounds bounds{};
+    if(!FiniteCullingView(context) || !StoredPoseBounds(object,skin,bounds)) {
+        result.reasons|=Bit(Reason::UNPROVEN_BOUNDS);
+        return true;
     }
+    bounds.radius+=(std::max)(context.cullingBoundsPadding,0.0f);
+    if(!std::isfinite(bounds.radius)) {
+        result.reasons|=Bit(Reason::UNPROVEN_BOUNDS);
+        return true;
+    }
+    const float layerDistance=context.cullLayerDistances[layer];
+    const float distance=context.hasLayerCullDistances && layerDistance>0 ? layerDistance:context.cullMaxDistance;
+    const renderer::RenderCullingView view{context.camera.m_position,context.cullCameraForward,
+        context.frustumCullingEnabled?context.cameraFrustum:nullptr,context.cullProjScaleY,
+        context.smallObjectScreenHeight,context.cullDistanceSpherical,context.cullOrthographic};
+    return renderer::EvaluateVisibility(view,{bounds.center,bounds.radius,distance})==renderer::VisibilityResult::VISIBLE;
+}
+
+}
+
+Observation ObserveRendererDemand(const RenderViewInputs& context,GameObject& object,
+    const SkinnedMeshRenderer& skin,const SceneDemandSnapshot& scene)
+{
+    Observation result;
+    CollectRendererReasons(object,skin,scene,result);
+    CollectMorphAndBakeReasons(object,skin,result);
+    // 出力が要る理由の収集 (3/3): 色パスで見えるかを、レイヤー・材質スロット・カリング (視錐台と距離) から判定する。
+    // 境界を確かめられなければ、見える可能性があるものとして出力を残す。
+    const bool color=IsColorPassCandidate(context,object,skin) && EvaluateColorVisibility(context,object,skin,result);
     if(color) {
         result.reasons|=Bit(Reason::COLOR);
     }
@@ -405,20 +482,18 @@ bool GpuOutputDemandState::SubmitTicket(const std::shared_ptr<renderer::Prepared
     return submitted;
 }
 
-bool GpuOutputDemandState::Complete()
+namespace {
+
+/// @brief 全 native 結果を先に確定する。同じチケットは一度だけ提出し、結果を使い回す。
+/// @return すべての公開が提出に成功したか。
+bool SubmitPublicationTickets(GpuOutputDemandState& state)
 {
-    if (!committed) {
-        cancelled = true;
-        if (publications.empty()) {
-            return true;
-        }
-    }
     bool success = true;
     std::array<const renderer::PreparedSkinningTicket*, 16> submittedTickets{};
     std::array<bool, 16> submittedResults{};
     size_t submittedCount = 0;
     // 全 native 結果を先に確定する。以後の所有値 COW は Logger/pump/Scene 再抽出を呼ばない。
-    for (auto& publication : publications) {
+    for (auto& publication : state.publications) {
         size_t index = 0;
         while (index < submittedCount && submittedTickets[index] != publication.ticket.get()) {
             ++index;
@@ -427,7 +502,7 @@ bool GpuOutputDemandState::Complete()
             publication.submitted = submittedResults[index];
         }
         else {
-            publication.submitted = SubmitTicket(publication.ticket);
+            publication.submitted = state.SubmitTicket(publication.ticket);
             if (submittedCount < submittedTickets.size()) {
                 submittedTickets[submittedCount] = publication.ticket.get();
                 submittedResults[submittedCount++] = publication.submitted;
@@ -435,29 +510,50 @@ bool GpuOutputDemandState::Complete()
         }
         success = publication.submitted && success;
     }
+    return success;
+}
+
+/// @brief 提出結果を、現在の所有者と一致する Renderer へ反映する。書き込みを確認できなければ内容シグネチャを捨てる。
+void ApplyPublicationResult(GpuOutputDemandState& state, const GpuOutputDemandState::Publication& publication)
+{
+    auto& context = state.context;
+    auto* component = context.scene.GetComponent<SkinnedMeshRenderer>(publication.owner);
+    if (!component || context.scene.GetRenderSceneGeneration() != publication.generation
+        || context.scene.GetComponentLifetime<SkinnedMeshRenderer>(publication.owner) != publication.lifetime
+        || component->model != publication.model || component->preparedSkinning != publication.ticket) {
+        return;
+    }
+    bool written = publication.submitted && publication.ticket->ResourceInstance() == context.resources.GetInstanceId()
+        && publication.ticket->GetResourceEpoch().IsCurrent(context.resources);
+    const auto writes = publication.ticket->Writes();
+    for (size_t slot = 0; slot < component->SubmeshCount(); ++slot) {
+        const uint32_t submesh = component->SubmeshAt(slot);
+        const uint32_t row = submesh < component->preparedSkinningRows.size() ? component->preparedSkinningRows[submesh] : UINT32_MAX;
+        written = written && row < writes.size() && writes[row].recorded
+            && writes[row].resultingVersion > writes[row].previousVersion && publication.ticket->IsWriteCurrent(row);
+    }
+    component->gpuSkinnedThisFrame = written;
+    component->gpuSkinningFrame = written ? context.frameCount : (std::numeric_limits<uint64_t>::max)();
+    component->gpuSkinningVertexCount = written ? publication.vertices : 0;
+    component->gpuSkinningDispatchCount = written ? publication.dispatches : 0;
+    if (!written) {
+        component->gpuSkinningContent.clear();
+    }
+}
+
+}
+
+bool GpuOutputDemandState::Complete()
+{
+    if (!committed) {
+        cancelled = true;
+        if (publications.empty()) {
+            return true;
+        }
+    }
+    const bool success = SubmitPublicationTickets(*this);
     for (const auto& publication : publications) {
-        auto* component = context.scene.GetComponent<SkinnedMeshRenderer>(publication.owner);
-        if (!component || context.scene.GetRenderSceneGeneration() != publication.generation
-            || context.scene.GetComponentLifetime<SkinnedMeshRenderer>(publication.owner) != publication.lifetime
-            || component->model != publication.model || component->preparedSkinning != publication.ticket) {
-            continue;
-        }
-        bool written = publication.submitted && publication.ticket->ResourceInstance() == context.resources.GetInstanceId()
-            && publication.ticket->GetResourceEpoch().IsCurrent(context.resources);
-        const auto writes = publication.ticket->Writes();
-        for (size_t slot = 0; slot < component->SubmeshCount(); ++slot) {
-            const uint32_t submesh = component->SubmeshAt(slot);
-            const uint32_t row = submesh < component->preparedSkinningRows.size() ? component->preparedSkinningRows[submesh] : UINT32_MAX;
-            written = written && row < writes.size() && writes[row].recorded
-                && writes[row].resultingVersion > writes[row].previousVersion && publication.ticket->IsWriteCurrent(row);
-        }
-        component->gpuSkinnedThisFrame = written;
-        component->gpuSkinningFrame = written ? context.frameCount : (std::numeric_limits<uint64_t>::max)();
-        component->gpuSkinningVertexCount = written ? publication.vertices : 0;
-        component->gpuSkinningDispatchCount = written ? publication.dispatches : 0;
-        if (!written) {
-            component->gpuSkinningContent.clear();
-        }
+        ApplyPublicationResult(*this, publication);
     }
     if (auto previous = PublishCompletedSkinningOutputs(context)) {
         retiredSnapshots.push_back(std::move(previous));

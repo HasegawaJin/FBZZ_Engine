@@ -32,10 +32,21 @@ struct ImageDrawStyle {
     const UIImage* materialOverrideSource = nullptr;
 };
 
+/// @name 画像セル
+/// @note 9-slice もタイルも「元画像の一部を要素の一部へ貼る」の繰り返し。セルへ揃えることで
+/// @note 塗り潰しのクリップを 1 か所に書けば Simple / Sliced / Tiled 全部に効く。
+/// @note pos は要素ローカル (左上原点・回転前)。回転は描画直前にまとめて掛ける。
+struct ImageCell {
+    math::Vector2 pos;
+    math::Vector2 size;
+    math::Vector2 uvMin;
+    math::Vector2 uvMax;
+};
+
 /// @note vertices の uv は「このセルの中の 0..1」。アトラス上の位置は uvMin/uvMax が持つ。
+/// @note cell は size と uvMin / uvMax だけを読む (pos は呼び出し側が頂点へ反映済み)。
 void SubmitSpriteTriangles(const CanvasDrawContext& draw, const UIVertex2D* vertices, uint32_t vertexCount,
-    const math::Vector2& cellSize, const math::Vector2& uvMin, const math::Vector2& uvMax,
-    const ImageDrawStyle& style)
+    const ImageCell& cell, const ImageDrawStyle& style)
 {
     if (vertexCount < 3 || vertexCount > IMAGE_VERTEX_CAPACITY) {
         return;
@@ -52,10 +63,10 @@ void SubmitSpriteTriangles(const CanvasDrawContext& draw, const UIVertex2D* vert
     UIConstantsCB constants{};
     constants.ortho  = draw.canvasToClip;
     constants.color = style.tint;
-    constants.uvRect = { uvMin.x, uvMin.y, uvMax.x, uvMax.y };
+    constants.uvRect = { cell.uvMin.x, cell.uvMin.y, cell.uvMax.x, cell.uvMax.y };
     // 9-slice やタイルはセルごとにここへ来るので、セルの寸法がそのまま渡る。
     // 角丸マテリアルを Sliced / Tiled と併用してはいけないのはこのため。
-    constants.rect   = { cellSize.x, cellSize.y, 0.0f, 0.0f };
+    constants.rect   = { cell.size.x, cell.size.y, 0.0f, 0.0f };
     draw.resources.Update(draw.context.constants, &constants, sizeof(constants));
 
     renderer::DrawCall drawCall;
@@ -80,8 +91,7 @@ void SubmitSpriteTriangles(const CanvasDrawContext& draw, const UIVertex2D* vert
 
 /// @note 凸多角形を 1 枚。いま積まれているクリップ面で削ってから三角形へ開く。
 void SubmitClippedPolygon(const CanvasDrawContext& draw, const ClipVertex* polygon, int polygonVertexCount,
-    const math::Vector2& cellSize, const math::Vector2& uvMin, const math::Vector2& uvMax,
-    const ImageDrawStyle& style)
+    const ImageCell& cell, const ImageDrawStyle& style)
 {
     if (polygonVertexCount < 3) {
         return;
@@ -108,19 +118,8 @@ void SubmitClippedPolygon(const CanvasDrawContext& draw, const ClipVertex* polyg
         vertices[vertexCount++] = { second.position, second.uv, second.color };
         vertices[vertexCount++] = { third.position, third.uv, third.color };
     }
-    SubmitSpriteTriangles(draw, vertices, vertexCount, cellSize, uvMin, uvMax, style);
+    SubmitSpriteTriangles(draw, vertices, vertexCount, cell, style);
 }
-
-/// @name 画像セル
-/// @note 9-slice もタイルも「元画像の一部を要素の一部へ貼る」の繰り返し。セルへ揃えることで
-/// @note 塗り潰しのクリップを 1 か所に書けば Simple / Sliced / Tiled 全部に効く。
-/// @note pos は要素ローカル (左上原点・回転前)。回転は描画直前にまとめて掛ける。
-struct ImageCell {
-    math::Vector2 pos;
-    math::Vector2 size;
-    math::Vector2 uvMin;
-    math::Vector2 uvMax;
-};
 
 /// @note 1 要素を描くのに要る、セル間で変わらない値。セル単位の関数へ 14 個の引数を並べると
 /// @note 順番違いが型で止まらないので束ねる。
@@ -155,31 +154,48 @@ void SubmitCell(const ImageDrawContext& draw, const ImageCell& cell)
           { 1.0f, 1.0f } },
         { LocalToCanvas(draw, { cell.pos.x + cell.size.x, cell.pos.y }), { 1.0f, 0.0f } },
     };
-    SubmitClippedPolygon(draw.canvas, polygon, 4, cell.size, cell.uvMin, cell.uvMax, draw.style);
+    SubmitClippedPolygon(draw.canvas, polygon, 4, cell, draw.style);
 }
+
+/// @note 9-slice の 1 軸ぶんの入力。
+struct SliceAxisSpec {
+    float elementLength; ///< 描画側の要素の長さ。
+    float uvLow; ///< 元画像側の UV の始点。
+    float uvHigh; ///< 元画像側の UV の終点。
+    float texturePixels; ///< 元画像のこの軸の画素数。
+    float borderLow; ///< 始点側の余白 (元画像の画素)。
+    float borderHigh; ///< 終点側の余白 (元画像の画素)。
+    float unitScale; ///< 描画側だけを拡縮する倍率。
+};
+
+/// @note 9-slice の 1 軸ぶんの境界 (4 本) と、対応する UV。
+struct SliceAxis {
+    float boundaries[4]; ///< 描画側の境界の位置 (要素ローカル)。
+    float uvs[4]; ///< 境界に対応する元画像側の UV。
+};
 
 /// @note 9-slice の 1 軸ぶんの境界 (4 本) と、対応する UV を作る。
 /// @note multiplier が描画側だけを拡縮するので、元画像側と描画側は比例しない。
-void BuildSliceAxis(float elementLength, float uvLow, float uvHigh, float texturePixels,
-                    float borderLow, float borderHigh, float unitScale,
-                    float* outBoundaries, float* outUVs)
+SliceAxis BuildSliceAxis(const SliceAxisSpec& spec)
 {
-    const float sourceLength = (uvHigh - uvLow) * texturePixels;
+    const float sourceLength = (spec.uvHigh - spec.uvLow) * spec.texturePixels;
     // 余白どうしが重なると中央が裏返る。まず元画像側で収める。
-    const float sourceLeadingBorder  = std::clamp(borderLow, 0.0f, sourceLength * 0.5f);
-    const float sourceTrailingBorder = std::clamp(borderHigh, 0.0f, sourceLength - sourceLeadingBorder);
+    const float sourceLeadingBorder  = std::clamp(spec.borderLow, 0.0f, sourceLength * 0.5f);
+    const float sourceTrailingBorder = std::clamp(spec.borderHigh, 0.0f, sourceLength - sourceLeadingBorder);
     // 描画側は要素をはみ出せない。狭い要素では余白どうしが先に突き当たる。
-    const float targetLeadingBorder  = std::min(sourceLeadingBorder * unitScale, elementLength * 0.5f);
-    const float targetTrailingBorder = std::min(sourceTrailingBorder * unitScale, elementLength - targetLeadingBorder);
+    const float targetLeadingBorder  = std::min(sourceLeadingBorder * spec.unitScale, spec.elementLength * 0.5f);
+    const float targetTrailingBorder = std::min(sourceTrailingBorder * spec.unitScale, spec.elementLength - targetLeadingBorder);
 
-    outBoundaries[0] = 0.0f;
-    outBoundaries[1] = targetLeadingBorder;
-    outBoundaries[2] = elementLength - targetTrailingBorder;
-    outBoundaries[3] = elementLength;
-    outUVs[0] = uvLow;
-    outUVs[1] = uvLow + sourceLeadingBorder / texturePixels;
-    outUVs[2] = uvHigh - sourceTrailingBorder / texturePixels;
-    outUVs[3] = uvHigh;
+    SliceAxis axis{};
+    axis.boundaries[0] = 0.0f;
+    axis.boundaries[1] = targetLeadingBorder;
+    axis.boundaries[2] = spec.elementLength - targetTrailingBorder;
+    axis.boundaries[3] = spec.elementLength;
+    axis.uvs[0] = spec.uvLow;
+    axis.uvs[1] = spec.uvLow + sourceLeadingBorder / spec.texturePixels;
+    axis.uvs[2] = spec.uvHigh - sourceTrailingBorder / spec.texturePixels;
+    axis.uvs[3] = spec.uvHigh;
+    return axis;
 }
 
 /// @note 1 つの領域を step 間隔で敷き詰め、タイル 1 枚ずつを emit へ渡す。
@@ -257,11 +273,14 @@ void ForEachImageCell(const UIImage& image, const math::Vector2& size,
         const math::Vector4 border = image.EffectiveBorder();
         // 余白が全部 0 なら格子を作る意味が無い。Sliced は 1 枚、Tiled は全面タイルへ落ちる。
         if (border.x > 0.0f || border.y > 0.0f || border.z > 0.0f || border.w > 0.0f) {
-            float x[4], u[4], y[4], v[4];
-            BuildSliceAxis(size.x, uvMin.x, uvMax.x, textureSize.x,
-                           border.x, border.z, unitScale, x, u);
-            BuildSliceAxis(size.y, uvMin.y, uvMax.y, textureSize.y,
-                           border.y, border.w, unitScale, y, v);
+            const SliceAxis columnsAxis = BuildSliceAxis({ size.x, uvMin.x, uvMax.x, textureSize.x,
+                                                           border.x, border.z, unitScale });
+            const SliceAxis rowsAxis = BuildSliceAxis({ size.y, uvMin.y, uvMax.y, textureSize.y,
+                                                        border.y, border.w, unitScale });
+            const float* x = columnsAxis.boundaries;
+            const float* u = columnsAxis.uvs;
+            const float* y = rowsAxis.boundaries;
+            const float* v = rowsAxis.uvs;
             // 中央列 / 中央行の元画像での寸法。Tiled のタイル 1 枚の大きさになる。
             const float centerStepX = (u[2] - u[1]) * textureSize.x * unitScale;
             const float centerStepY = (v[2] - v[1]) * textureSize.y * unitScale;
@@ -514,8 +533,7 @@ void SubmitCellRadial(const ImageDrawContext& draw, const ImageCell& cell,
             sectionPolygon[v].position = LocalToCanvas(draw, sectionPolygon[v].position);
         }
 
-        SubmitClippedPolygon(draw.canvas, sectionPolygon, clippedCount, cell.size,
-            cell.uvMin, cell.uvMax, draw.style);
+        SubmitClippedPolygon(draw.canvas, sectionPolygon, clippedCount, cell, draw.style);
     }
 }
 
@@ -611,13 +629,18 @@ void SubmitSolidQuad(const CanvasDrawContext& draw, const math::Vector2& positio
         { rotateAroundCenter( halfWidth,  halfHeight), { 1.0f, 1.0f } },
         { rotateAroundCenter( halfWidth, -halfHeight), { 1.0f, 0.0f } },
     };
-    SubmitClippedPolygon(draw, polygon, 4, size, { 0.0f, 0.0f }, { 1.0f, 1.0f },
+    SubmitClippedPolygon(draw, polygon, 4, ImageCell{ { 0.0f, 0.0f }, size, { 0.0f, 0.0f }, { 1.0f, 1.0f } },
         ImageDrawStyle{ color, draw.context.whiteTexture });
 }
 
-void DrawImageElement(const CanvasDrawContext& canvas, GameObject& element, UIImage& image, const UIButton* button,
-    const UITransform2D& transform, float groupOpacity, const asset::UIThemeStyle* theme)
+void DrawImageElement(const CanvasDrawContext& canvas, const ImageElementRequest& request)
 {
+    GameObject& element = request.element;
+    UIImage& image = request.image;
+    const UIButton* button = request.button;
+    const UITransform2D& transform = request.transform;
+    const float groupOpacity = request.groupOpacity;
+    const asset::UIThemeStyle* theme = request.theme;
     ApplyButtonSpriteSwap(image, button);
     ResolveImageTexture(image, canvas.resources);
     const auto videoTexture = ResolveUIVideoFrame(canvas.context, canvas.resources, image.videoPath);

@@ -25,7 +25,7 @@ protected:
     renderer::EffectRenderInputs Extract(void (*extractor)(const scene::RenderViewInputs&, renderer::EffectRenderInputs&))
     {
         renderer::Camera camera;
-        scene::RenderViewInputs context(m_scene, m_device, m_resources, camera, m_settings, {}, UINT32_MAX, m_handles);
+        scene::RenderViewInputs context(m_scene, {m_device, m_resources, camera, m_settings, {}, UINT32_MAX, m_handles});
         renderer::EffectRenderInputs output;
         context.time = m_time;
         context.deltaTime = m_deltaTime;

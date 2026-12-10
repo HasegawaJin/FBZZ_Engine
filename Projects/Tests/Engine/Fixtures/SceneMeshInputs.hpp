@@ -20,8 +20,8 @@ namespace fbzz::tests {
     renderer::ResourceHandle<renderer::ConstantBufferTag> identityPalette = {}, bool rayTracingInputs = false)
 {
     renderer::RenderInputs output;
-    scene::render_extraction_detail::BuildSceneMeshInputs(output, scene, frameStamp, identityPalette,
-        { .rayTracingInputs = rayTracingInputs });
+    scene::render_extraction_detail::BuildSceneMeshInputs(output, scene, frameStamp,
+        { .rayTracingInputs = rayTracingInputs, .identityPalette = identityPalette });
     return output;
 }
 

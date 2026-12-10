@@ -286,9 +286,9 @@ TEST_F(RenderLightExtractorTest, CachedSpotsKeepPhysicalTilesWhenCameraOrderChan
     renderer::PunctualShadowTileHistory history;
 
     camera.m_position.x = -10.0f;
-    const auto before = scene::ExtractRenderLights(source, camera, settings, 1024, false, true, &history);
+    const auto before = scene::ExtractRenderLights(source, camera, settings, 1024, false, scene::PunctualShadowOptions{true, &history});
     camera.m_position.x = 10.0f;
-    const auto after = scene::ExtractRenderLights(source, camera, settings, 1024, false, true, &history);
+    const auto after = scene::ExtractRenderLights(source, camera, settings, 1024, false, scene::PunctualShadowOptions{true, &history});
 
     ASSERT_EQ(before.punctualShadowViewCount, 2);
     ASSERT_EQ(after.punctualShadowViewCount, 2);

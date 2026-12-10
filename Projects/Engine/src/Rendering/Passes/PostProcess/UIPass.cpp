@@ -47,16 +47,9 @@ void UIPass::Execute(renderer::PassResources&, const RenderViewInputs& context, 
              context.commands,
              context.resources,
              *ui->context,
-             uiWidth,
-             uiHeight,
-             ui->mouseInCanvasSpace,
-             ui->mousePressed,
-             context.camera.m_position,
-             context.camera.m_rotation,
-             context.camera.GetViewProjection(),
-             ui->targetView,
-             context.frameCount,
-             context.unscaledDeltaTime);
+             { uiWidth, uiHeight, context.camera.m_position, context.camera.m_rotation,
+               context.camera.GetViewProjection(), ui->targetView },
+             { ui->mouseInCanvasSpace, ui->mousePressed, context.frameCount, context.unscaledDeltaTime });
 }
 
 } // namespace fbzz::scene

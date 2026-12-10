@@ -26,9 +26,9 @@ void AppendUISelectionMask(const RenderViewInputs& context)
     const auto height = ui.viewportHeight > 0.0f ? ui.viewportHeight : static_cast<float>(context.outputHeight);
     const RenderSelectionLookup selection(context.settings.selectedObjects);
     const auto& camera = context.camera;
-    UISelectionMaskSystem(context.scene, context.commands, context.resources, *ui.context, width, height,
-        [&selection](GameObject& object) { return selection.Contains(object.GetID()); },
-        camera.m_position, camera.m_rotation, camera.GetViewProjection(), ui.targetView);
+    UISelectionMaskSystem(context.scene, context.commands, context.resources, *ui.context,
+        { width, height, camera.m_position, camera.m_rotation, camera.GetViewProjection(), ui.targetView },
+        [&selection](GameObject& object) { return selection.Contains(object.GetID()); });
 }
 
 }

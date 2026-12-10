@@ -29,6 +29,7 @@ struct GeometryBuildOptions {
     bool rayTracingInputs = false;
     bool extractItemMaterialState = true;
     bool fuseColorEligibility = false;
+    renderer::ResourceHandle<renderer::ConstantBufferTag> identityPalette{}; ///< 骨を持たない物体へ与える恒等パレット。
 };
 
 struct FrameGeometryView {
@@ -50,8 +51,8 @@ void ShareMeshGeometryForViewCompletion(renderer::RenderInputs& snapshot);
 /// @note GPU 操作と材質ロードを行わず、全レイヤーの候補・姿勢・資源ハンドルを抽出する。更新・スキニング完了後に呼ぶ。
 /// @param[in,out] output 空の描画入力。既に確保した項目と姿勢の配列容量は再利用する。
 FBZZ_ENGINE_API void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t frameStamp,
-    renderer::ResourceHandle<renderer::ConstantBufferTag> identityPalette, const GeometryBuildOptions& options,
-    uint64_t* staticGeometryRevision = nullptr, SkinnedObjectRange* skinnedObjects = nullptr);
+    const GeometryBuildOptions& options, uint64_t* staticGeometryRevision = nullptr,
+    SkinnedObjectRange* skinnedObjects = nullptr);
 [[nodiscard]] FrameGeometryView GetOrBuildViewMeshInputs(const RenderViewInputs& context, RenderFrameGeometryCache* frameCache,
     bool rayTracingInputs, renderer::ResourceEpoch resourceEpoch);
 [[nodiscard]] renderer::RenderMeshItem ExtractMesh(const math::Matrix4& world, float maximumScale,

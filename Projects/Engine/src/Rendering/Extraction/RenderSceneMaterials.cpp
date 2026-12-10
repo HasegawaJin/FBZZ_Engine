@@ -43,12 +43,67 @@ MaterialSlot& LoadMaterialSlot(MaterialComponent& component, renderer::RenderMes
     return slot;
 }
 
-template<bool DIAGNOSTICS_ENABLED, bool DEMAND_TRACE_ENABLED, bool RESTORING_BINDINGS = false>
-void SynchronizeItemMaterial(const RenderViewInputs& context, const renderer::RenderObject& object,
-    renderer::RenderMeshItem& item, MaterialComponent& component, const MaterialSlot& slot,
-    RenderMaterialResolver& materialResolver, bool rayTracingInputs, MaterialPhaseTimes& phases,
-    MaterialDemandTraceScope* trace)
+/// @brief 項目の材質を同期するときの、ビュー共通の環境。
+struct MaterialSyncEnv {
+    const RenderViewInputs& context;           ///< 描画ビューの文脈。
+    RenderMaterialResolver& materialResolver;  ///< 材質の解決器。
+    bool rayTracingInputs;                     ///< レイトレーシング用の入力を作るか。
+    MaterialPhaseTimes& phases;                ///< 工程別の経過時間。
+    MaterialDemandTraceScope* trace;           ///< 需要の追跡 (無効なら nullptr)。
+};
+
+/// @brief 材質を同期する項目 1 つ分の対象。
+struct ItemMaterialTarget {
+    const renderer::RenderObject& object;      ///< 項目を持つ物体。
+    renderer::RenderMeshItem& item;            ///< 同期する描画項目。
+    MaterialComponent& component;              ///< 材質コンポーネント。
+    const MaterialSlot& slot;                  ///< 項目が使う材質スロット。
+};
+
+/// @brief 投影サイズの要求と、画面上の画素数が正の要求を数える。
+void CountProjectedTextureRequest(MaterialDemandTraceScope& trace, bool projectedTextureRequest, float screenPixels)
 {
+    if (projectedTextureRequest) {
+        ++trace.Counters().projectedTextureRequestItems;
+    }
+    if (screenPixels > 0.0f) {
+        ++trace.Counters().positiveScreenPixelRequests;
+    }
+}
+
+/// @brief 正規化した材質パラメーターのコピー量を数える (有効な材質だけ)。
+void CountCopiedParameterBytes(MaterialDemandTraceScope& trace, const renderer::RenderMaterial& material)
+{
+    if (material.valid) {
+        trace.Counters().canonicalCopiedLogicalBytes += material.gbufferParams.size();
+    }
+}
+
+/// @brief 同期の結果 (非 null・返したパラメーターのバイト数・エラー代替) を数える。
+void CountSyncResult(MaterialDemandTraceScope& trace, const renderer::Material* synchronizedMaterial)
+{
+    if (!synchronizedMaterial) {
+        return;
+    }
+    auto& counters = trace.Counters();
+    ++counters.syncNonNullItems;
+    counters.syncReturnedParameterBytes += synchronizedMaterial->paramData.size();
+    if (renderer::IsErrorShader(synchronizedMaterial->shaderPath)) {
+        ++counters.errorFallbackItems;
+    }
+}
+
+template<bool DIAGNOSTICS_ENABLED, bool DEMAND_TRACE_ENABLED, bool RESTORING_BINDINGS = false>
+void SynchronizeItemMaterial(const MaterialSyncEnv& env, const ItemMaterialTarget& target)
+{
+    const auto& context = env.context;
+    const auto& object = target.object;
+    auto& item = target.item;
+    auto& component = target.component;
+    auto& materialResolver = env.materialResolver;
+    auto& phases = env.phases;
+    auto* trace = env.trace;
+    const bool rayTracingInputs = env.rayTracingInputs;
     auto& material = item.material;
     detail::RenderPhaseTimer<DIAGNOSTICS_ENABLED> projectionReuseTimer(phases.projectionReuseNs);
     // レイは画面外にも到達するため、カメラへの投影サイズを要求しない。
@@ -60,20 +115,13 @@ void SynchronizeItemMaterial(const RenderViewInputs& context, const renderer::Re
               context.cullProjScaleY, context.height, context.cullOrthographic)
         : 0.0f;
     if constexpr (DEMAND_TRACE_ENABLED) {
-        if (projectedTextureRequest) {
-            ++trace->Counters().projectedTextureRequestItems;
-        }
-        if (screenPixels > 0.0f) {
-            ++trace->Counters().positiveScreenPixelRequests;
-        }
+        CountProjectedTextureRequest(*trace, projectedTextureRequest, screenPixels);
     }
     // レイ用の表面は物体ごとの変形とテクスチャ世代を使うため、スロットごとに同期する。
-    if (!rayTracingInputs && materialResolver.CopySynchronized(slot, context.resources, object.skinned, screenPixels, material)) {
+    if (!rayTracingInputs && materialResolver.CopySynchronized(target.slot, context.resources, object.skinned, screenPixels, material)) {
         if constexpr (DEMAND_TRACE_ENABLED) {
             ++trace->Counters().synchronizedReuseItems;
-            if (material.valid) {
-                trace->Counters().canonicalCopiedLogicalBytes += material.gbufferParams.size();
-            }
+            CountCopiedParameterBytes(*trace, material);
         }
         return;
     }
@@ -91,14 +139,7 @@ void SynchronizeItemMaterial(const RenderViewInputs& context, const renderer::Re
         if constexpr (RESTORING_BINDINGS) {
             ++trace->Counters().syncAttempts;
         }
-        if (synchronizedMaterial) {
-            auto& counters = trace->Counters();
-            ++counters.syncNonNullItems;
-            counters.syncReturnedParameterBytes += synchronizedMaterial->paramData.size();
-            if (renderer::IsErrorShader(synchronizedMaterial->shaderPath)) {
-                ++counters.errorFallbackItems;
-            }
-        }
+        CountSyncResult(*trace, synchronizedMaterial);
     }
     // 同期中にコールバックが走るため、以後はスロットの参照を取り直す。
     CopyResolvedMaterial(material, synchronizedMaterial, context.resources, component.SlotAt(item.Geometry().materialSlot), materialResolver);
@@ -117,10 +158,136 @@ void SynchronizeItemMaterial(const RenderViewInputs& context, const renderer::Re
         materialResolver.RememberSynchronized(component.SlotAt(item.Geometry().materialSlot), context.resources, object.skinned, screenPixels, material);
     }
     if constexpr (DEMAND_TRACE_ENABLED) {
-        if (material.valid) {
-            trace->Counters().canonicalCopiedLogicalBytes += material.gbufferParams.size();
-        }
+        CountCopiedParameterBytes(*trace, material);
     }
+}
+
+/// @brief ビューの材質バインディングを準備する間、工程をまたいで共有する入力と結果。
+struct ViewMaterialPass {
+    const RenderViewInputs& context;                            ///< 描画ビューの文脈。
+    renderer::RenderInputs& snapshot;                           ///< 材質を同期する描画入力。
+    const RenderSelectionLookup& selection;                     ///< 選択状態の照会。
+    bool rayTracingInputs;                                      ///< レイトレーシング用の入力を作るか。
+    MaterialDemandTraceScope& trace;                            ///< 需要の追跡。
+    RenderMaterialResolver& materialResolver;                   ///< 材質の解決器。
+    MaterialPhaseTimes& phases;                                 ///< 工程別の経過時間。
+    const material_demand_detail::View& demandView;             ///< 抽出開始時の需要ビュー。
+    const material_demand_detail::PreparedView& preparedView;   ///< 需要判定の準備済みビュー。
+    ViewMaterialResult& result;                                 ///< 省略した項目と選択物体の記録先。
+};
+
+/// @brief 物体の項目ごとに、スロットの材質を読み、色パスで見えない項目を除き、需要判定で不要と証明できた項目は同期を省く。
+/// @note 残りは材質をその場で同期する。
+template<bool DIAGNOSTICS_ENABLED, bool DEMAND_TRACE_ENABLED>
+void ProcessObjectItems(ViewMaterialPass& pass, const renderer::RenderObject& object,
+    material_demand_detail::ObjectEvaluator& demandEvaluator, MaterialComponent& materialComponent)
+{
+    auto& snapshot = pass.snapshot;
+    auto& materialDemandTrace = pass.trace;
+    const MaterialSyncEnv env{ pass.context, pass.materialResolver, pass.rayTracingInputs, pass.phases, &pass.trace };
+    for (uint32_t itemIndex = object.firstItem; itemIndex < object.firstItem + object.itemCount; ++itemIndex) {
+        detail::RenderPhaseTimer<DIAGNOSTICS_ENABLED> slotStateTimer(pass.phases.stateSlotsNs);
+        auto& item = snapshot.items[itemIndex];
+        const auto& slot = LoadMaterialSlot(materialComponent, item, pass.materialResolver);
+        slotStateTimer.Finish();
+        if constexpr (DEMAND_TRACE_ENABLED) {
+            ++materialDemandTrace.Counters().consideredItems;
+        }
+        if (!object.colorEligible || !item.visible) {
+            continue;
+        }
+        const auto demand = demandEvaluator.Evaluate(item);
+        if constexpr (DEMAND_TRACE_ENABLED) {
+            auto& counters = materialDemandTrace.Counters();
+            ++counters.syncEligibleItems;
+            counters.eligibleDeclaredVertices += item.Geometry().vertexCount;
+            counters.eligibleDeclaredIndices += item.Geometry().indexCount;
+            materialDemandTrace.CountPotential(pass.demandView, item, demand);
+        }
+        // 形状と設定を保持し、カリング判定を通していない未解決の形状では従来どおり材質を同期する。
+        if (demand.reasons == 0 && (demand.cameraEvaluated || !demand.matchesView)) {
+            pass.result.omittedItemIndices.push_back(itemIndex);
+            if constexpr (DEMAND_TRACE_ENABLED) {
+                ++materialDemandTrace.Counters().omittedBindingItems;
+            }
+            continue;
+        }
+        SynchronizeItemMaterial<DIAGNOSTICS_ENABLED, DEMAND_TRACE_ENABLED>(env, { object, item, materialComponent, slot });
+    }
+}
+
+/// @brief ビューの全物体について、選択状態を求め、項目の材質を同期または省略する。
+template<bool DIAGNOSTICS_ENABLED, bool DEMAND_TRACE_ENABLED>
+void ProcessViewMaterials(ViewMaterialPass& pass)
+{
+    auto& phases = pass.phases;
+    const auto& context = pass.context;
+    detail::RenderPhaseTimer<DIAGNOSTICS_ENABLED> setupTimer(phases.stateSlotsNs);
+    // オブジェクトごとの準備: 選択状態を求め、材質 Component が無い場合も未割当として扱う。
+    const bool hasSelection = !context.settings.selectedObjects.empty();
+    const auto objects = pass.snapshot.Objects();
+    auto& flags = pass.snapshot.EditView().selection.EditFlags();
+    if (hasSelection) {
+        flags.reserve(objects.size());
+    }
+    setupTimer.Finish();
+    for (uint32_t ordinal = 0; ordinal < objects.size(); ++ordinal) {
+        const auto& object = objects[ordinal];
+        material_demand_detail::ObjectEvaluator demandEvaluator(pass.preparedView, object);
+        detail::RenderPhaseTimer<DIAGNOSTICS_ENABLED> objectStateTimer(phases.stateSlotsNs);
+        auto* owner = context.scene.GetGameObject({ object.sourceIndex, object.sourceGeneration });
+        const bool selected = hasSelection ? owner && pass.selection.Contains(owner->GetID()) : object.selected;
+        if (hasSelection) {
+            flags.push_back(selected);
+        }
+        if (selected) {
+            pass.result.selectedOrdinals.push_back(ordinal);
+        }
+        auto* materialComponent = owner ? owner->GetComponent<MaterialComponent>() : nullptr;
+        // Component 自体が無い場合も未割当として可視化し、シーンへ自動追加しない。
+        std::optional<MaterialComponent> unassigned;
+        if (!materialComponent) {
+            materialComponent = &unassigned.emplace();
+        }
+        // Material の解決失敗はスロット単位で代替し、他の submesh を巻き添えにしない。
+        objectStateTimer.Finish();
+        ProcessObjectItems<DIAGNOSTICS_ENABLED, DEMAND_TRACE_ENABLED>(pass, object, demandEvaluator, *materialComponent);
+    }
+}
+
+/// @brief 計測の有無と需要の追跡の有無の組み合わせごとに処理を分け、計測しないときの余計な処理を避ける。
+template<bool DIAGNOSTICS_ENABLED>
+void RunViewMaterials(ViewMaterialPass& pass)
+{
+    if (pass.trace.Active()) {
+        ProcessViewMaterials<DIAGNOSTICS_ENABLED, true>(pass);
+    }
+    else {
+        ProcessViewMaterials<DIAGNOSTICS_ENABLED, false>(pass);
+    }
+}
+
+/// @brief 診断フィルターが Materials を指しているときだけ、工程の計測を有効にする。
+bool ShouldCollectMaterialPhases()
+{
+    if (!profiler::Profiler::IsEnabled()) {
+        return false;
+    }
+    const auto requestedFilter = profiler::Profiler::GetRequestedCaptureFilter();
+    // 要求スコープが完全一致したときだけ計測し、外部サンプルは適用済みのフレームフィルターに従う。
+    return requestedFilter.scope == "RenderSceneExtractor::Materials"
+        && (requestedFilter.category.empty() || requestedFilter.category == "Rendering");
+}
+
+/// @brief 5 工程の計測値をプロファイラーへ送る。
+void PublishMaterialPhases(const MaterialPhaseTimes& phases)
+{
+    // 5 工程の計測値は計時・集計コストを含み、Materials とその上位の自己時間は求められない。
+    profiler::Profiler::PushSample({"RenderSceneExtractor::Materials::StateSlots","Rendering"},static_cast<double>(phases.stateSlotsNs)/1000000.0);
+    profiler::Profiler::PushSample({"RenderSceneExtractor::Materials::ProjectionReuse","Rendering"},static_cast<double>(phases.projectionReuseNs)/1000000.0);
+    profiler::Profiler::PushSample({"RenderSceneExtractor::Materials::ParameterPreparation","Rendering"},static_cast<double>(phases.parameterPreparationNs)/1000000.0);
+    profiler::Profiler::PushSample({"RenderSceneExtractor::Materials::SyncCopyTextures","Rendering"},static_cast<double>(phases.syncCopyTexturesNs)/1000000.0);
+    profiler::Profiler::PushSample({"RenderSceneExtractor::Materials::RayInputs","Rendering"},static_cast<double>(phases.rayInputsNs)/1000000.0);
 }
 
 }
@@ -159,13 +326,7 @@ ViewMaterialResult PrepareViewMaterialBindings(const RenderViewInputs& context, 
 {
     const auto materialsProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSceneExtractor::Materials", "Rendering"));
-    bool collectMaterialPhases = false;
-    if (profiler::Profiler::IsEnabled()) {
-        const auto requestedFilter = profiler::Profiler::GetRequestedCaptureFilter();
-        // 要求スコープが完全一致したときだけ計測し、外部サンプルは適用済みのフレームフィルターに従う。
-        collectMaterialPhases = requestedFilter.scope == "RenderSceneExtractor::Materials"
-            && (requestedFilter.category.empty() || requestedFilter.category == "Rendering");
-    }
+    const bool collectMaterialPhases = ShouldCollectMaterialPhases();
     MaterialPhaseTimes phases;
     if (materialDemandTrace.Active()) {
         auto& counters = materialDemandTrace.Counters();
@@ -182,93 +343,13 @@ ViewMaterialResult PrepareViewMaterialBindings(const RenderViewInputs& context, 
     // 抽出開始時のビューだけを共有し、終了時と消費直前の修復判定ではそれぞれ最新ビューを評価する。
     const material_demand_detail::PreparedView preparedDemandView(initialDemandView);
     ViewMaterialResult result;
-    const auto processMaterials = [&]<bool DIAGNOSTICS_ENABLED, bool DEMAND_TRACE_ENABLED>() {
-        detail::RenderPhaseTimer<DIAGNOSTICS_ENABLED> setupTimer(phases.stateSlotsNs);
-        // オブジェクトごとの準備: 選択状態を求め、材質 Component が無い場合も未割当として扱う。
-        const bool hasSelection = !context.settings.selectedObjects.empty();
-        const auto objects = snapshot.Objects();
-        auto& flags = snapshot.EditView().selection.EditFlags();
-        if (hasSelection) {
-            flags.reserve(objects.size());
-        }
-        setupTimer.Finish();
-        for (uint32_t ordinal = 0; ordinal < objects.size(); ++ordinal) {
-            const auto& object = objects[ordinal];
-            material_demand_detail::ObjectEvaluator demandEvaluator(preparedDemandView, object);
-            detail::RenderPhaseTimer<DIAGNOSTICS_ENABLED> objectStateTimer(phases.stateSlotsNs);
-            auto* owner = context.scene.GetGameObject({ object.sourceIndex, object.sourceGeneration });
-            const bool selected = hasSelection ? owner && selection.Contains(owner->GetID()) : object.selected;
-            if (hasSelection) {
-                flags.push_back(selected);
-            }
-            if (selected) {
-                result.selectedOrdinals.push_back(ordinal);
-            }
-            auto* materialComponent = owner ? owner->GetComponent<MaterialComponent>() : nullptr;
-            // Component 自体が無い場合も未割当として可視化し、シーンへ自動追加しない。
-            std::optional<MaterialComponent> unassigned;
-            if (!materialComponent) {
-                materialComponent = &unassigned.emplace();
-            }
-            // Material の解決失敗はスロット単位で代替し、他の submesh を巻き添えにしない。
-            objectStateTimer.Finish();
-            // 項目ごとの処理: スロットの材質を読み、色パスで見えない項目を除き、需要判定で不要と証明できた項目は同期を省く。
-            // 残りは材質をその場で同期する。
-            for (uint32_t itemIndex = object.firstItem; itemIndex < object.firstItem + object.itemCount; ++itemIndex) {
-                detail::RenderPhaseTimer<DIAGNOSTICS_ENABLED> slotStateTimer(phases.stateSlotsNs);
-                auto& item = snapshot.items[itemIndex];
-                const auto& slot = LoadMaterialSlot(*materialComponent, item, materialResolver);
-                slotStateTimer.Finish();
-                if constexpr (DEMAND_TRACE_ENABLED) {
-                    ++materialDemandTrace.Counters().consideredItems;
-                }
-                if (!object.colorEligible || !item.visible) {
-                    continue;
-                }
-                const auto demand = demandEvaluator.Evaluate(item);
-                if constexpr (DEMAND_TRACE_ENABLED) {
-                    auto& counters = materialDemandTrace.Counters();
-                    ++counters.syncEligibleItems;
-                    counters.eligibleDeclaredVertices += item.Geometry().vertexCount;
-                    counters.eligibleDeclaredIndices += item.Geometry().indexCount;
-                    materialDemandTrace.CountPotential(initialDemandView, item, demand);
-                }
-                // 形状と設定を保持し、カリング判定を通していない未解決の形状では従来どおり材質を同期する。
-                if (demand.reasons == 0 && (demand.cameraEvaluated || !demand.matchesView)) {
-                    result.omittedItemIndices.push_back(itemIndex);
-                    if constexpr (DEMAND_TRACE_ENABLED) {
-                        ++materialDemandTrace.Counters().omittedBindingItems;
-                    }
-                    continue;
-                }
-                SynchronizeItemMaterial<DIAGNOSTICS_ENABLED, DEMAND_TRACE_ENABLED>(context, object, item,
-                    *materialComponent, slot, materialResolver, rayTracingInputs, phases, &materialDemandTrace);
-            }
-        }
-    };
+    ViewMaterialPass pass{ context, snapshot, selection, rayTracingInputs, materialDemandTrace, materialResolver,
+        phases, initialDemandView, preparedDemandView, result };
     if (collectMaterialPhases) {
-        // 計測の有無の組み合わせごとに処理を分け、計測しないときの余計な処理を避ける。
-        if (materialDemandTrace.Active()) {
-            processMaterials.template operator()<true, true>();
-        }
-        else {
-            processMaterials.template operator()<true, false>();
-        }
+        RunViewMaterials<true>(pass);
+        PublishMaterialPhases(phases);
     } else {
-        if (materialDemandTrace.Active()) {
-            processMaterials.template operator()<false, true>();
-        }
-        else {
-            processMaterials.template operator()<false, false>();
-        }
-    }
-    if (collectMaterialPhases) {
-        // 5 工程の計測値は計時・集計コストを含み、Materials とその上位の自己時間は求められない。
-        profiler::Profiler::PushSample({"RenderSceneExtractor::Materials::StateSlots","Rendering"},static_cast<double>(phases.stateSlotsNs)/1000000.0);
-        profiler::Profiler::PushSample({"RenderSceneExtractor::Materials::ProjectionReuse","Rendering"},static_cast<double>(phases.projectionReuseNs)/1000000.0);
-        profiler::Profiler::PushSample({"RenderSceneExtractor::Materials::ParameterPreparation","Rendering"},static_cast<double>(phases.parameterPreparationNs)/1000000.0);
-        profiler::Profiler::PushSample({"RenderSceneExtractor::Materials::SyncCopyTextures","Rendering"},static_cast<double>(phases.syncCopyTexturesNs)/1000000.0);
-        profiler::Profiler::PushSample({"RenderSceneExtractor::Materials::RayInputs","Rendering"},static_cast<double>(phases.rayInputsNs)/1000000.0);
+        RunViewMaterials<false>(pass);
     }
     profiler::Profiler::EndScope(materialsProfile);
 
@@ -313,8 +394,8 @@ void RestoreMaterialBindings(const RenderViewInputs& context, renderer::RenderIn
             if (!object.colorEligible || !item.visible) {
                 continue;
             }
-            SynchronizeItemMaterial<false, DEMAND_TRACE_ENABLED, true>(context, object, item,
-                *materialComponent, slot, materialResolver, rayInputs, phases, trace);
+            const MaterialSyncEnv env{ context, materialResolver, rayInputs, phases, trace };
+            SynchronizeItemMaterial<false, DEMAND_TRACE_ENABLED, true>(env, { object, item, *materialComponent, slot });
         }
     };
     if (trace) {

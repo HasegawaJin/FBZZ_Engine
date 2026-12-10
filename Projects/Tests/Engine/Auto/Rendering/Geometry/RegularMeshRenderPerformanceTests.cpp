@@ -378,7 +378,7 @@ protected:
             fiber.m_materialPath = path;
             resources.Lifetime().AdvanceFrame();
             ++m_serial;
-            scene::RenderViewInputs context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
+            scene::RenderViewInputs context(m_scene, {device, resources, camera, m_settings, color, Layer::Everything, handles});
             context.frameCount = m_serial;
             context.time = 2;
             auto result = std::make_shared<r::RenderInputs>();
@@ -393,7 +393,7 @@ protected:
             device.BeginCpuFrame(resources.Lifetime().FrameStamp());
             device.BeginFrame();
             m_frameOpen = true;
-            scene::RenderViewInputs context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
+            scene::RenderViewInputs context(m_scene, {device, resources, camera, m_settings, color, Layer::Everything, handles});
             renderer::RenderPassOutputs outputs;
             context.frameCount = m_serial;
             context.renderInputs = inputs;
@@ -687,7 +687,7 @@ protected:
             device.BeginCpuFrame(resources.Lifetime().FrameStamp());
             device.BeginFrame();
             m_frameOpen = true;
-            scene::RenderViewInputs context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
+            scene::RenderViewInputs context(m_scene, {device, resources, camera, m_settings, color, Layer::Everything, handles});
             renderer::RenderPassOutputs outputs;
             context.frameCount = m_serial;
             context.time = 2;
@@ -1085,8 +1085,8 @@ protected:
         scene::RenderFrameGeometryCache geometry;
         scene::RenderSystemUIOptions firstUi;
         firstUi.targetView = scene::UIRenderTargetView::SceneViewport;
-        scene::RenderSystem(m_scene, device, resources, m_camera, m_target, &m_settings,
-            Layer::Everything, { .ui = m_twoViews ? &firstUi : nullptr, .culling = &m_culling,
+        scene::RenderSystem(m_scene, device, resources, m_camera, { m_target, &m_settings, Layer::Everything },
+            { .ui = m_twoViews ? &firstUi : nullptr, .culling = &m_culling,
                 .frameGeometry = m_useFrameCache ? &geometry : nullptr, .debugView = &m_debugView });
         const double firstViewEnd = profiler::ProfileRecorder::NowMs();
         if (measured && m_churnPercent != 0)
@@ -1097,8 +1097,8 @@ protected:
             m_firstView = firstDebug.gpuCurrentView;
             scene::RenderSystemUIOptions secondUi;
             secondUi.targetView = scene::UIRenderTargetView::GameViewport;
-            scene::RenderSystem(m_scene, device, resources, m_secondCamera, m_secondTarget, &m_settings,
-                Layer::Everything, { .ui = &secondUi, .culling = &m_culling,
+            scene::RenderSystem(m_scene, device, resources, m_secondCamera, { m_secondTarget, &m_settings, Layer::Everything },
+                { .ui = &secondUi, .culling = &m_culling,
                     .frameGeometry = m_useFrameCache ? &geometry : nullptr, .debugView = &m_debugView });
             m_secondView = renderer::RenderDebugOverlay::GetLastSnapshot().gpuCurrentView;
             if (measured && m_churnPercent != 0) {

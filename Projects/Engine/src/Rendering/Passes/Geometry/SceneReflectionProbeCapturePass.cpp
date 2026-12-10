@@ -369,6 +369,70 @@ void PrepareSurfaceCaptureMaterials(const RenderViewInputs& context)
     }
 }
 
+namespace {
+
+/// @brief サーフェスカメラの撮影対象か。有効で、今フレーム未撮影で、バッチ撮影は要求があったときだけ、通常は更新間隔が過ぎたときだけ撮影する。
+bool ShouldCaptureSurfaceProbe(const RenderViewInputs& context, const ReflectionProbeComponent& probe,
+    const renderer::IRenderTarget* target, uint64_t frame)
+{
+    // 撮影対象の選別: 有効なサーフェスカメラのうち、今フレームで未撮影のものだけを対象にする。
+    // バッチ撮影は要求があったときだけ、通常は更新間隔が過ぎたときだけ撮影する。
+    if (!target || probe.lastSurfaceFrame == frame) {
+        return false;
+    }
+    const bool batched = probe.captureMode == ReflectionProbeCaptureMode::BATCHED_SURFACE_CAMERA;
+    if (batched && (probe.surfaceDemandFrame != frame
+        || (context.uiOptions && context.uiOptions->targetView != UIRenderTargetView::GameViewport))) {
+        return false;
+    }
+    if (!batched && !probe.refreshRequested && probe.updateInterval > 0.0f && context.time >= probe.lastCaptureTime
+        && context.time - probe.lastCaptureTime < probe.updateInterval) {
+        return false;
+    }
+    return true;
+}
+
+/// @brief 撮影原点・姿勢は親の回頭・ロールも合成したものを使用する。鏡面の反転は光学 UV が担当する。
+renderer::Camera MakeSurfaceCaptureCamera(const GameObject& owner, const ReflectionProbeComponent& probe,
+    const renderer::IRenderTarget& target)
+{
+    renderer::Camera camera;
+    camera.m_position = owner.transform.worldPosition;
+    camera.m_rotation = owner.transform.worldRotation;
+    camera.m_aspect = static_cast<float>(target.GetWidth()) / static_cast<float>(target.GetHeight());
+    camera.m_fovY = std::clamp(probe.surfaceVerticalFov, 1.0f, 170.0f);
+    camera.m_near = SURFACE_NEAR;
+    camera.m_far = SURFACE_FAR;
+    return camera;
+}
+
+/// @brief バッチ撮影: 積んだビューをまとめて 1 つのパイプラインで描き、撮れたプローブを撮影済みにする。
+void ExecuteBatchedSurfaceCapture(RenderViewInputs& context, std::vector<renderer::AuxiliaryRenderView>&& auxiliaryViews,
+    const std::vector<EntityID>& batchedProbes, const renderer::AtmosphereCB& atmosphere, uint64_t frame)
+{
+    // 主ビューの材質はこの HDR 面を参照する。主ビューのグラフを実行する前にまとめて記録する。
+    renderer::RenderPipeline capture;
+    if (!renderer::AddAuxiliaryViewPass(capture, context.resources, "SurfaceCameraBatch",
+        std::move(auxiliaryViews), atmosphere, false)) {
+        return;
+    }
+    renderer::RenderViewInputs captureContext = renderer::MakeCaptureInputs(context, context.camera, {.inheritSurfaceCaptureCB = true});
+    // 撮影の出力 (統計など) は主ビューへ足さないので、使い捨ての出力へ書く。
+    renderer::RenderPassOutputs captureOutputs;
+    capture.SetGpuProfilerHooks(context.gpuScopes.begin, context.gpuScopes.end);
+    const bool captured = capture.Execute(captureContext, captureOutputs);
+    if (!captured) {
+        return;
+    }
+    for (const auto id : batchedProbes) {
+        if (auto* probe = context.scene.GetComponent<ReflectionProbeComponent>(id)) {
+            MarkSurfaceCaptured(*probe, frame, context.time);
+        }
+    }
+}
+
+} // namespace
+
 void ExecuteSurfaceCapturePass(RenderViewInputs& context, const renderer::AdvancedGraphicsCB* viewShading)
 {
     if (!context.renderInputs) {
@@ -387,30 +451,12 @@ void ExecuteSurfaceCapturePass(RenderViewInputs& context, const renderer::Advanc
             || !probe->IsSurfaceCamera()) {
             continue;
         }
-        // 撮影対象の選別: 有効なサーフェスカメラのうち、今フレームで未撮影のものだけを対象にする。
-        // バッチ撮影は要求があったときだけ、通常は更新間隔が過ぎたときだけ撮影する。
         const auto* target = context.resources.Get(probe->surfaceTarget.Get());
-        if (!target || probe->lastSurfaceFrame == frame) {
+        if (!ShouldCaptureSurfaceProbe(context, *probe, target, frame)) {
             continue;
         }
         const bool batched = probe->captureMode == ReflectionProbeCaptureMode::BATCHED_SURFACE_CAMERA;
-        if (batched && (probe->surfaceDemandFrame != frame
-            || (context.uiOptions && context.uiOptions->targetView != UIRenderTargetView::GameViewport))) {
-            continue;
-        }
-        if (!batched && !probe->refreshRequested && probe->updateInterval > 0.0f && context.time >= probe->lastCaptureTime
-            && context.time - probe->lastCaptureTime < probe->updateInterval) {
-            continue;
-        }
-
-        // 撮影原点・姿勢は親の回頭・ロールも合成したものを使用する。鏡面の反転は光学 UV が担当する。
-        renderer::Camera camera;
-        camera.m_position = owner->transform.worldPosition;
-        camera.m_rotation = owner->transform.worldRotation;
-        camera.m_aspect = static_cast<float>(target->GetWidth()) / static_cast<float>(target->GetHeight());
-        camera.m_fovY = std::clamp(probe->surfaceVerticalFov, 1.0f, 170.0f);
-        camera.m_near = SURFACE_NEAR;
-        camera.m_far = SURFACE_FAR;
+        renderer::Camera camera = MakeSurfaceCaptureCamera(*owner, *probe, *target);
         auto excluded = CaptureExclusions(context.scene, *owner, probe->excludeParentHierarchy);
         // 撮影の実行: バッチ撮影は補助ビューの列へ積んで後でまとめて撮り、通常は今すぐ撮影する。
         if (batched) {
@@ -433,27 +479,7 @@ void ExecuteSurfaceCapturePass(RenderViewInputs& context, const renderer::Advanc
     if (auxiliaryViews.empty()) {
         return;
     }
-
-    // 主ビューの材質はこの HDR 面を参照する。主ビューのグラフを実行する前にまとめて記録する。
-    // バッチ撮影: 積んだビューをまとめて 1 つのパイプラインで描く。
-    renderer::RenderPipeline capture;
-    if (!renderer::AddAuxiliaryViewPass(capture, context.resources, "SurfaceCameraBatch",
-        std::move(auxiliaryViews), atmosphere, false)) {
-        return;
-    }
-    renderer::RenderViewInputs captureContext = renderer::MakeCaptureInputs(context, context.camera, {.inheritSurfaceCaptureCB = true});
-    // 撮影の出力 (統計など) は主ビューへ足さないので、使い捨ての出力へ書く。
-    renderer::RenderPassOutputs captureOutputs;
-    capture.SetGpuProfilerHooks(context.gpuScopes.begin, context.gpuScopes.end);
-    const bool captured = capture.Execute(captureContext, captureOutputs);
-    if (!captured) {
-        return;
-    }
-    for (const auto id : batchedProbes) {
-        if (auto* probe = context.scene.GetComponent<ReflectionProbeComponent>(id)) {
-            MarkSurfaceCaptured(*probe, frame, context.time);
-        }
-    }
+    ExecuteBatchedSurfaceCapture(context, std::move(auxiliaryViews), batchedProbes, atmosphere, frame);
 }
 
 ReflectionProbeComponent* ExecuteReflectionProbeCapturePass(const RenderViewInputs& context)

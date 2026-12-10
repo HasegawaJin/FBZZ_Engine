@@ -92,6 +92,68 @@ void DebugCamera::ApplyDolly(float dt) {
     m_dollyVelocity  *= std::exp(-scrollDamping * dt);
 }
 
+void DebugCamera::ApplyScrollZoom(float scroll, bool ortho) {
+    if (ortho) {
+        // 倍率で拡縮する。引き算にすると、寄るほど 1 ノッチの効きが荒くなる。
+        camera.m_orthoHeight = math::Clamp(
+            camera.m_orthoHeight * std::exp(-scroll * 0.15f), 0.01f, 100000.0f);
+    } else {
+        m_dollyVelocity += scroll * scrollSpeed * m_focusDistance;
+    }
+}
+
+void DebugCamera::PanByMouse(const math::Vector2& mouseDelta, float panRef) {
+    const math::Vector3 worldUp = { 0.0f, 1.0f, 0.0f };
+    const float panScale = panRef * panSensitivity;
+    camera.m_position -= camera.GetRight() * (mouseDelta.x * panScale);
+    camera.m_position += worldUp            * (mouseDelta.y * panScale);
+    m_pivot = camera.m_position + camera.GetForward() * ViewDistance();
+}
+
+void DebugCamera::LookByMouse(const math::Vector2& mouseDelta) {
+    m_yaw   += mouseDelta.x * mouseSens;
+    m_pitch += mouseDelta.y * mouseSens;
+    m_pitch  = math::Clamp(m_pitch, -89.0f, 89.0f);
+    ApplyRotation();
+}
+
+void DebugCamera::FlyByKeys(float dt, bool fast) {
+    using namespace fbzz::input;
+
+    const math::Vector3 worldUp = { 0.0f, 1.0f, 0.0f };
+    float speed = moveSpeed;
+    if (fast) {
+        speed *= fastMultiplier;
+    }
+
+    math::Vector3 move    = math::Vector3::ZERO;
+    math::Vector3 forward = camera.GetForward();
+    math::Vector3 right   = camera.GetRight();
+
+    if (Input::KeyHeld(KeyCode::W)) {
+        move += forward;
+    }
+    if (Input::KeyHeld(KeyCode::S)) {
+        move -= forward;
+    }
+    if (Input::KeyHeld(KeyCode::D)) {
+        move += right;
+    }
+    if (Input::KeyHeld(KeyCode::A)) {
+        move -= right;
+    }
+    if (Input::KeyHeld(KeyCode::E)) {
+        move += worldUp;
+    }
+    if (Input::KeyHeld(KeyCode::Q)) {
+        move -= worldUp;
+    }
+
+    if (move.LengthSq() > math::EPSILON) {
+        camera.m_position += move.Normalized() * (speed * dt);
+    }
+}
+
 void DebugCamera::Update(float dt, bool viewportHovered) {
     using namespace fbzz::input;
 
@@ -103,17 +165,10 @@ void DebugCamera::Update(float dt, bool viewportHovered) {
     const bool          mmb        = Input::MouseButton(2);
     const bool          rmb        = Input::MouseButton(1);
 
-    const math::Vector3 worldUp = { 0.0f, 1.0f, 0.0f };
     const bool          ortho   = IsOrthographicProjection(camera.m_projection);
 
     if (viewportHovered) {
-        if (ortho) {
-            // 倍率で拡縮する。引き算にすると、寄るほど 1 ノッチの効きが荒くなる。
-            camera.m_orthoHeight = math::Clamp(
-                camera.m_orthoHeight * std::exp(-scroll * 0.15f), 0.01f, 100000.0f);
-        } else {
-            m_dollyVelocity += scroll * scrollSpeed * m_focusDistance;
-        }
+        ApplyScrollZoom(scroll, ortho);
     }
 
     // パンの効き。正投影では焦点距離が画角と無関係になるので、見えている縦幅を基準にする。
@@ -122,15 +177,9 @@ void DebugCamera::Update(float dt, bool viewportHovered) {
     // 中ドラッグ : オービット回転 / Shift+中 : パン
     if (mmb) {
         if (shiftHeld) {
-            const float panScale = panRef * panSensitivity;
-            camera.m_position -= camera.GetRight() * (mouseDelta.x * panScale);
-            camera.m_position += worldUp            * (mouseDelta.y * panScale);
-            m_pivot = camera.m_position + camera.GetForward() * ViewDistance();
+            PanByMouse(mouseDelta, panRef);
         } else {
-            m_yaw   += mouseDelta.x * mouseSens;
-            m_pitch += mouseDelta.y * mouseSens;
-            m_pitch  = math::Clamp(m_pitch, -89.0f, 89.0f);
-            ApplyRotation();
+            LookByMouse(mouseDelta);
             RepositionFromPivot();
         }
         ApplyDolly(dt);
@@ -139,10 +188,7 @@ void DebugCamera::Update(float dt, bool viewportHovered) {
 
     // Alt + 左ドラッグ : オービット回転
     if (altHeld && lmb) {
-        m_yaw   += mouseDelta.x * mouseSens;
-        m_pitch += mouseDelta.y * mouseSens;
-        m_pitch  = math::Clamp(m_pitch, -89.0f, 89.0f);
-        ApplyRotation();
+        LookByMouse(mouseDelta);
         RepositionFromPivot();
         ApplyDolly(dt);
         return;
@@ -150,43 +196,8 @@ void DebugCamera::Update(float dt, bool viewportHovered) {
 
     // 右ドラッグ : FPS ルック + フライ
     if (rmb) {
-        m_yaw   += mouseDelta.x * mouseSens;
-        m_pitch += mouseDelta.y * mouseSens;
-        m_pitch  = math::Clamp(m_pitch, -89.0f, 89.0f);
-        ApplyRotation();
-
-        float speed = moveSpeed;
-        if (shiftHeld) {
-            speed *= fastMultiplier;
-        }
-
-        math::Vector3 move    = math::Vector3::ZERO;
-        math::Vector3 forward = camera.GetForward();
-        math::Vector3 right   = camera.GetRight();
-
-        if (Input::KeyHeld(KeyCode::W)) {
-            move += forward;
-        }
-        if (Input::KeyHeld(KeyCode::S)) {
-            move -= forward;
-        }
-        if (Input::KeyHeld(KeyCode::D)) {
-            move += right;
-        }
-        if (Input::KeyHeld(KeyCode::A)) {
-            move -= right;
-        }
-        if (Input::KeyHeld(KeyCode::E)) {
-            move += worldUp;
-        }
-        if (Input::KeyHeld(KeyCode::Q)) {
-            move -= worldUp;
-        }
-
-        if (move.LengthSq() > math::EPSILON) {
-            camera.m_position += move.Normalized() * (speed * dt);
-        }
-
+        LookByMouse(mouseDelta);
+        FlyByKeys(dt, shiftHeld);
         m_pivot = camera.m_position + camera.GetForward() * ViewDistance();
         ApplyDolly(dt);
         return;

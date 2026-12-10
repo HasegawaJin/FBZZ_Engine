@@ -18,6 +18,7 @@
 #include <TestKit/Engine/OwnedResources.hpp>
 #include "../../../Fixtures/SceneMeshInputs.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/Rendering/ManagedRenderComponentServices.hpp"
+#include "../../../../../Engine/src/Scene/Managed/Services/ManagedServiceCall.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServicesBridge.hpp"
 #include "../../../../../Engine/src/Rendering/Extraction/MaterialDemandTrace.hpp"
 #include <limits>
@@ -338,7 +339,7 @@ protected:
     {
         renderer::Camera camera;
         renderer::RenderPassHandles handles;
-        scene::RenderViewInputs context(m_scene, m_renderer, *m_resources, camera, settings, {}, layerMask, handles);
+        scene::RenderViewInputs context(m_scene, {m_renderer, *m_resources, camera, settings, {}, layerMask, handles});
         renderer::RenderPassOutputs outputs;
         context.experimentalFeaturesEnabled = experimentalRayTracing;
         context.cullingBoundsPadding = boundsPadding;
@@ -1362,7 +1363,7 @@ TEST_F(RenderSceneExtractorMaterialTest, ReusesImmutableMaterialDefaultsUntilAss
     scene::RenderFrameGeometryCache cache;
     const auto profileDefaults = [&](uint64_t frame) {
         m_frame = frame;
-        scene::RenderViewInputs context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderViewInputs context(m_scene, {device, resources, camera, settings, {}, UINT32_MAX, handles});
         renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
         profiler::Profiler::BeginFrame();
@@ -1429,7 +1430,7 @@ TEST_F(RenderSceneExtractorMaterialTest, SharesPublishedShaderDescriptorAndUsesR
     renderer::RenderPassHandles handles;
     scene::RenderFrameGeometryCache cache;
     const auto extract = [&] {
-        scene::RenderViewInputs context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderViewInputs context(m_scene, {device, resources, camera, settings, {}, UINT32_MAX, handles});
         renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
         profiler::Profiler::BeginFrame();
@@ -1779,7 +1780,7 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
         snapshot->items[index].EditGeometry().indexBuffer = handles.particleIB;
     }
     snapshot->geometry.EditObjects()[1].skinned = true;
-    scene::RenderViewInputs context(sourceScene, device, resources, camera, settings, {}, 1u, handles);
+    scene::RenderViewInputs context(sourceScene, {device, resources, camera, settings, {}, 1u, handles});
     renderer::RenderPassOutputs outputs;
     context.selectionOutlineEnabled = true;
     context.renderInputs = snapshot;
@@ -2211,8 +2212,8 @@ TEST_F(RenderSceneExtractorMaterialTest, ManagedMeshWritesInvalidateSharedViewsW
     request.op = scene::ManagedBridgeOp::SERVICE_MESH;
     request.index = 3;
     scene::managed_detail::ManagedServiceResult result;
-    const auto status = scene::managed_detail::RunRenderComponentServices(m_scene, view, owner, nullptr,
-        request, 0, {}, {}, result);
+    const scene::managed_detail::ManagedServiceCall serviceCall{m_scene, view, view, owner, nullptr, request, 0, {}, {}, false};
+    const auto status = scene::managed_detail::RunRenderComponentServices(serviceCall, result);
     view.SetContext(nullptr, nullptr);
     scene::Script::SetInPlayMode(previousPlay);
     ASSERT_EQ(status, scene::ManagedBridgeStatus::OK);

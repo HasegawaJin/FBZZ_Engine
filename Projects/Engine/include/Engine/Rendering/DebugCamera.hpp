@@ -71,6 +71,14 @@ private:
     FBZZ_ENGINE_API void ApplyDolly(float dt);
     /// @brief ピボットと向きからカメラ位置を組み直す (射影によって引く距離が変わる)。
     FBZZ_ENGINE_API void RepositionFromPivot();
+    /// @brief ホイールの回転量をドリー速度 (透視) または正投影の拡縮へ変換する。
+    void ApplyScrollZoom(float scroll, bool ortho);
+    /// @brief マウス移動量でカメラを平行移動し、ピボットを追従させる。
+    void PanByMouse(const math::Vector2& mouseDelta, float panRef);
+    /// @brief マウス移動量を yaw / pitch へ足してカメラの回転を更新する。
+    void LookByMouse(const math::Vector2& mouseDelta);
+    /// @brief WASDQE の押下状態からフライ移動を適用する。
+    void FlyByKeys(float dt, bool fast);
 };
 
 } // namespace fbzz::renderer

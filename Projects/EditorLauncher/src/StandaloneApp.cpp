@@ -174,8 +174,8 @@ void StandaloneApp::OnRender()
     uiOptions.mousePressed       = input::Input::MouseButton(0);
     uiOptions.targetView         = scene::UIRenderTargetView::GameViewport;
     uiOptions.context            = &m_runtime.GetGameUIContext();
-    scene::RenderSystem(*activeScene, m_renderer, m_resources, gameCamera, {}, &m_settings.render,
-                        fbzz::Layer::Everything, { .ui = &uiOptions, .debugView = &m_settings.debugView });
+    scene::RenderSystem(*activeScene, m_renderer, m_resources, gameCamera, { {}, &m_settings.render, fbzz::Layer::Everything },
+                        { .ui = &uiOptions, .debugView = &m_settings.debugView });
 
     // プロファイラオーバーレイ (F3 で表示)
     m_imguiRenderer.ImGuiNewFrame();

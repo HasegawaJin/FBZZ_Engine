@@ -110,6 +110,50 @@ void RenderMaterialResolver::RefreshCapabilitiesEpoch()
     m_shaderCapabilities.clear();
 }
 
+bool RenderMaterialResolver::IsCurrentDefaults(const std::shared_ptr<const MaterialDefaults>& defaults, const DefaultsKey& key)
+{
+    return defaults && defaults->prepared.source == key.source && defaults->prepared.resourceOwner == key.resourceOwner
+        && defaults->prepared.resourceEpoch == key.resourceEpoch && defaults->prepared.shaderVersion == key.shaderVersion;
+}
+
+std::shared_ptr<RenderMaterialResolver::MaterialDefaults> RenderMaterialResolver::BuildDefaults(
+    const DefaultsKey& key, renderer::ResourceManager& resources)
+{
+    // 既定値の構築: シェーダーを読み込み、定数バッファの既定値に材質アセットの値を重ねて、バイト列とコピー計画を作る。
+    const auto& values = key.source->Data();
+    auto candidate = std::make_shared<MaterialDefaults>();
+    auto& prepared = candidate->prepared;
+    prepared.source = key.source;
+    prepared.shaderPath = values.shaderPath;
+    prepared.resourceOwner = key.resourceOwner;
+    prepared.resourceEpoch = key.resourceEpoch;
+    prepared.shaderVersion = key.shaderVersion;
+    prepared.shader = resources.Shaders().Load(values.shaderPath);
+    const auto* shader = resources.Get(prepared.shader);
+    if (!shader) {
+        return nullptr;
+    }
+    {
+        FBZZ_PROFILE_SCOPE("RenderSceneExtractor::MaterialDefaultsBuild");
+        prepared.descriptor = shader->ShareDescriptor();
+        if (!prepared.descriptor) {
+            prepared.descriptor = std::make_shared<const renderer::ShaderDescriptor>(shader->GetDescriptor());
+        }
+        const auto vertex = resources.Shaders().GetCapabilities(prepared.shader).vertex;
+        prepared.standardDescriptorVerified = vertex == renderer::ShaderVertexContract::STANDARD_SURFACE
+            || vertex == renderer::ShaderVertexContract::STANDARD_SKINNED;
+        prepared.bytes.assign(prepared.descriptor->cbufferSize, 0u);
+        asset::InitDefaultMaterialParams(*prepared.descriptor, prepared.bytes);
+        asset::ApplyMaterialAssetParams(values, *prepared.descriptor, prepared.bytes);
+        if (prepared.standardDescriptorVerified) {
+            candidate->copyPlan.emplace(*prepared.descriptor);
+        }
+    }
+    candidate->hasTextureRequests = std::any_of(values.textures.begin(), values.textures.end(),
+        [](const auto& entry) { return !entry.second.empty(); });
+    return candidate;
+}
+
 const PreparedMaterialParams* RenderMaterialResolver::Prepare(MaterialComponent& component, size_t slotIndex,
     renderer::ResourceManager& resources, bool skinned)
 {
@@ -130,14 +174,8 @@ const PreparedMaterialParams* RenderMaterialResolver::Prepare(MaterialComponent&
     // 準備済みの再利用: 同じ原本・資源・シェーダー版で準備済みならそのまま返す。
     auto [found, inserted] = m_prepared.try_emplace(snapshot);
     auto& cached = found->second;
-    const auto resourceOwner = resources.GetInstanceId();
-    const auto epoch = resources.Lifetime().CurrentEpoch();
-    const auto shaderVersion = resources.Shaders().Version();
-    const auto current = [&](const std::shared_ptr<const MaterialDefaults>& defaults) {
-        return defaults && defaults->prepared.source == snapshot && defaults->prepared.resourceOwner == resourceOwner
-            && defaults->prepared.resourceEpoch == epoch && defaults->prepared.shaderVersion == shaderVersion;
-    };
-    if (!inserted && current(cached.defaults)) {
+    const DefaultsKey key{ snapshot, resources.GetInstanceId(), resources.Lifetime().CurrentEpoch(), resources.Shaders().Version() };
+    if (!inserted && IsCurrentDefaults(cached.defaults, key)) {
         return &cached.defaults->prepared;
     }
 
@@ -150,44 +188,18 @@ const PreparedMaterialParams* RenderMaterialResolver::Prepare(MaterialComponent&
     constexpr size_t SHARED_DEFAULTS_CAPACITY = 257;
     static thread_local std::array<std::shared_ptr<const MaterialDefaults>, SHARED_DEFAULTS_CAPACITY> defaultsCache;
     const auto index = std::hash<asset::MaterialAsset::AuthoringSnapshotPtr>{}(snapshot) % defaultsCache.size();
-    auto defaults = shareDefaults && current(defaultsCache[index]) ? defaultsCache[index] : nullptr;
+    std::shared_ptr<const MaterialDefaults> defaults = shareDefaults && IsCurrentDefaults(defaultsCache[index], key)
+        ? defaultsCache[index] : nullptr;
     if (!defaults) {
-        // 既定値の構築: シェーダーを読み込み、定数バッファの既定値に材質アセットの値を重ねて、バイト列とコピー計画を作る。
-        auto candidate = std::make_shared<MaterialDefaults>();
-        auto& prepared = candidate->prepared;
-        prepared.source = snapshot;
-        prepared.shaderPath = values.shaderPath;
-        prepared.resourceOwner = resourceOwner;
-        prepared.resourceEpoch = epoch;
-        prepared.shaderVersion = shaderVersion;
-        prepared.shader = resources.Shaders().Load(values.shaderPath);
-        const auto* shader = resources.Get(prepared.shader);
-        if (!shader) {
+        auto candidate = BuildDefaults(key, resources);
+        if (!candidate) {
             return nullptr;
         }
-        {
-            FBZZ_PROFILE_SCOPE("RenderSceneExtractor::MaterialDefaultsBuild");
-            prepared.descriptor = shader->ShareDescriptor();
-            if (!prepared.descriptor) {
-                prepared.descriptor = std::make_shared<const renderer::ShaderDescriptor>(shader->GetDescriptor());
-            }
-            const auto vertex = resources.Shaders().GetCapabilities(prepared.shader).vertex;
-            prepared.standardDescriptorVerified = vertex == renderer::ShaderVertexContract::STANDARD_SURFACE
-                || vertex == renderer::ShaderVertexContract::STANDARD_SKINNED;
-            prepared.bytes.assign(prepared.descriptor->cbufferSize, 0u);
-            asset::InitDefaultMaterialParams(*prepared.descriptor, prepared.bytes);
-            asset::ApplyMaterialAssetParams(values, *prepared.descriptor, prepared.bytes);
-            if (prepared.standardDescriptorVerified) {
-                candidate->copyPlan.emplace(*prepared.descriptor);
-            }
-        }
-        candidate->hasTextureRequests = std::any_of(values.textures.begin(), values.textures.end(),
-            [](const auto& entry) { return !entry.second.empty(); });
 
         // 公開前の再検証: ロード中に資源や材質が変わっていれば、作った既定値を公開しない。
         // シェーダーロード中の再入編集で古くなったレイアウトは公開しない。
-        if (resourceOwner != resources.GetInstanceId() || !epoch.IsCurrent(resources)
-            || shaderVersion != resources.Shaders().Version() || asset::ReadMaterialAuthoring(handle) != snapshot
+        if (key.resourceOwner != resources.GetInstanceId() || !key.resourceEpoch.IsCurrent(resources)
+            || key.shaderVersion != resources.Shaders().Version() || asset::ReadMaterialAuthoring(handle) != snapshot
             || component.SlotAt(slotIndex).ReadAuthoring() != slotSnapshot || component.SlotAt(slotIndex).GetMaterialAsset() != handle) {
             return nullptr;
         }

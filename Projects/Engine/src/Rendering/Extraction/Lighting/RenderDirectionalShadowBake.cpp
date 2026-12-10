@@ -510,9 +510,21 @@ bool BakeOutsideFrame(renderer::IRenderer& renderer, renderer::ResourceManager& 
     return baked;
 }
 
+/// @brief 1 つの時間帯プリセットを用意する要求。
+struct PresetRequest {
+    const std::string& content;  ///< 静的内容の識別子。ディスクキャッシュのキーに含める。
+    size_t preset;               ///< 用意するプリセットの番号。
+    uint32_t resolution;         ///< ベイクする影マップの一辺 [texel]。
+    uint64_t frameCount;         ///< 現在のフレーム番号。
+};
+
 bool PreparePreset(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
-    DirectionalShadowBakeOwner& owner, const std::string& content, size_t preset, uint32_t resolution, uint64_t frameCount)
+    DirectionalShadowBakeOwner& owner, const PresetRequest& request)
 {
+    const std::string& content = request.content;
+    const size_t preset = request.preset;
+    const uint32_t resolution = request.resolution;
+    const uint64_t frameCount = request.frameCount;
     const DirectionalBakeData expected{s_pending.directions[preset], owner.coverage, resolution, owner.mask, {}};
     const std::string key = MakeDiskKey(content, expected, renderer.GetBackendName());
     const auto found = std::find_if(owner.resident.begin(), owner.resident.end(), [&](const ResidentBake& entry) {
@@ -630,7 +642,7 @@ void ProcessDirectionalShadowBake(Scene& scene, renderer::IRenderer& renderer,
     const bool includeMeshes = renderer::DirectionalShadowBakeIncludesMeshes(owner.coverage, resolution);
     const std::string content = StaticContent(*owner.snapshot, resources, owner.mask, includeMeshes, true);
     if (content.empty()
-        || !PreparePreset(renderer, resources, owner, content, s_pending.nextPreset, resolution, frameCount)) {
+        || !PreparePreset(renderer, resources, owner, {content, s_pending.nextPreset, resolution, frameCount})) {
         s_pending.status = Status::UNAVAILABLE;
         owner.snapshot.reset();
         FBZZ_LOG_WARN("DirectionalShadowBake: static shadow unavailable; realtime shadows remain active");

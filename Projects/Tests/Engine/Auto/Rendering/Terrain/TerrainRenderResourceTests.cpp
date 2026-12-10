@@ -237,7 +237,7 @@ protected:
         settings.rasterGeometryMode = rasterMode;
         settings.geometryDrawMode = drawMode;
         renderer::RenderPassHandles handles;
-        scene::RenderViewInputs context(scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderViewInputs context(scene, {device, resources, camera, settings, {}, UINT32_MAX, handles});
         renderer::EffectRenderInputs output;
         scene::CollectTerrainInputs(context, output);
         return std::move(output.terrains);

@@ -107,126 +107,201 @@ math::Vector4 GetTerrainGrassWaterClip(Scene& scene)
     return terrainWaterClip;
 }
 
+namespace {
+
+/// @brief 地形の収集中にエンティティをまたいで共有する状態と、診断用の区間時間。
+struct TerrainCollectState {
+    TerrainRenderCache* cache = nullptr;                  ///< 地形ごとの GPU キャッシュ
+    const terrain_extraction_detail::TerrainGridLookup* gridLookup = nullptr; ///< 地形グリッド上の位置の索引
+    ActiveWeather weather;                                ///< シーンの天候 (ループの外で一度だけ引く)
+    bool useGpuGeometry = false;                          ///< GPU 駆動のジオメトリ入力を作るか
+    const RenderSelectionLookup* selection = nullptr;     ///< 選択中のオブジェクト
+    std::optional<math::Vector4> grassWaterClip;          ///< 草の水面クリップ (最初に必要になったとき求める)
+    terrain_extraction_detail::TerrainChunkScratch scratch; ///< チャンク準備の作業領域
+    bool collectPhases = false;                           ///< 区間時間を集計するか
+    int64_t layersNs = 0;                                 ///< レイヤー準備の累計時間
+    int64_t patchesNs = 0;                                ///< パッチ準備の累計時間
+    int64_t setupNs = 0;                                  ///< 前準備の累計時間
+};
+
+/// @brief GPU 駆動のジオメトリ (間接描画・メッシュシェーダー) を使う設定か。
+bool UsesGpuTerrainGeometry(const RenderViewInputs& context)
+{
+    const auto drawMode = context.settings.geometryDrawMode;
+    return context.info.SupportsIndirectDraw()
+        && (drawMode == renderer::GeometryDrawMode::GPU_INDIRECT || drawMode == renderer::GeometryDrawMode::MESH_SHADER);
+}
+
+/// @brief プロファイラーが地形の区間時間を要求しているか。
+bool IsTerrainPhaseCaptureRequested()
+{
+    if (!profiler::Profiler::IsEnabled()) {
+        return false;
+    }
+    const auto filter = profiler::Profiler::GetRequestedCaptureFilter();
+    return filter.scope == "RenderSceneExtractor::Terrains"
+        && (filter.category.empty() || filter.category == "General");
+}
+
+/// @brief 地形 1 つ分の定数バッファを、ワールド行列・天候・レイヤー・スプラットの情報から作る。
+renderer::TerrainObjectCB BuildTerrainObjectConstants(const TerrainComponent& terrain, const math::Matrix4& terrainToWorld,
+    const ActiveWeather& weather, const terrain_extraction_detail::TerrainLayerBinding& layerBinding)
+{
+    renderer::TerrainObjectCB constants{};
+    constants.worldMatrix = terrainToWorld;
+    constants.worldInvTranspose = math::Matrix4::InverseTransposeAffine(terrainToWorld);
+    constants.wvpMatrix   = terrainToWorld;
+    constants.weather = { weather.wetness, weather.darkening, weather.puddleAmount,
+        ResolveTerrainFarLodDistance(terrain) };
+    constants.terrainParams = {
+        static_cast<float>(terrain.columns - 1) * terrain.cellSize,
+        static_cast<float>(terrain.rows - 1) * terrain.cellSize,
+        terrain.heightBlendDepth,
+        layerBinding.usesAutoBlend ? 1.0f : 0.0f };
+    constants.layerBufferIndex = layerBinding.bufferIndex;
+    constants.layerCount       = layerBinding.layerCount;
+    constants.splatColumns     = terrain.HasValidSplat() ? static_cast<uint32_t>(terrain.columns) : 1u;
+    constants.splatRows        = terrain.HasValidSplat() ? static_cast<uint32_t>(terrain.rows) : 1u;
+    return constants;
+}
+
+/// @brief 描画できる地形か (有効で高さデータがあり、階層上でアクティブ) を調べ、満たせば地形を返す。
+TerrainComponent* FindDrawableTerrain(Scene& scene, EntityID entity)
+{
+    auto* ownerObject = scene.GetGameObject(entity);
+    auto* terrainComponent = scene.GetComponent<TerrainComponent>(entity);
+    if (!ownerObject || !terrainComponent) {
+        return nullptr;
+    }
+    auto& terrain = *terrainComponent;
+    if (!terrain.enabled || terrain.heightData.empty()) {
+        return nullptr;
+    }
+
+    assert(terrain.heightData.size() == static_cast<size_t>(terrain.columns)
+                                      * static_cast<size_t>(terrain.rows));
+    assert(terrain.chunkSize > 0);
+
+    return ownerObject->activeInHierarchy() ? terrainComponent : nullptr;
+}
+
+/// @brief 描画する地形 1 つの識別と、準備済みのレイヤー束縛。
+struct TerrainDrawTarget {
+    EntityID entity;                                              ///< 地形のエンティティ
+    TerrainComponent* terrain = nullptr;                          ///< 地形コンポーネント
+    terrain_extraction_detail::TerrainLayerBinding layerBinding{}; ///< レイヤーバッファの束縛
+};
+
+/// @brief 地形 1 つのパッチ・GPU ジオメトリ・影ベイク・表面を準備して、出力へ追加する。
+void ExtractTerrainInput(const RenderViewInputs& context, TerrainCollectState& state, const TerrainDrawTarget& target,
+    renderer::RenderTerrainInput& input, renderer::EffectRenderInputs& output)
+{
+    using namespace terrain_extraction_detail;
+    const EntityID entity = target.entity;
+    auto& terrain = *target.terrain;
+    const auto& layerBinding = target.layerBinding;
+    auto& scene = context.scene;
+    auto& resources = context.resources;
+    const TerrainNeighbors neighbors = ResolveTerrainNeighbors(scene, *state.gridLookup, entity);
+    TerrainGpuState& gpu = state.cache->entities[entity.index];
+
+    const math::Matrix4 terrainToWorld = scene.GetGameObject(entity)->transform.GetWorldMatrix();
+    input.layer = static_cast<uint32_t>(scene.GetGameObject(entity)->layer);
+    input.constants = BuildTerrainObjectConstants(terrain, terrainToWorld, state.weather, layerBinding);
+    input.splatIndices = gpu.splatIndices;
+    input.splatWeights = gpu.splatWeights;
+    input.chunkWorldSize = static_cast<float>(terrain.chunkSize) * terrain.cellSize;
+    ApplyTerrainFiberSettings(scene, entity, layerBinding.layerCount, state.grassWaterClip, input);
+    input.selected = state.selection->Contains(entity);
+    PrepareTerrainPatches(gpu, terrain, neighbors, input, state.scratch, context);
+    if (state.useGpuGeometry) {
+        PrepareTerrainGpuGeometry(gpu, terrain, neighbors, input, *state.cache, context);
+    }
+    if ((context.directionalShadowBakeEnabled || context.staticShadowCache.cascadeMask != 0) && !input.patches.empty()) {
+        if (!gpu.shadowBakeGeometryHash) {
+            gpu.shadowBakeGeometryHash = TerrainShadowBakeGeometryHash(terrain, input.patches);
+        }
+        input.shadowBakeGeometryHash = gpu.shadowBakeGeometryHash;
+        input.shadowBakeStatic = input.shadowBakeGeometryHash != 0;
+    }
+    ExtractTerrainSurface(*state.cache, terrain, gpu, input, resources, output);
+    output.terrains.push_back(std::move(input));
+}
+
+/// @brief 描画する地形 1 つを処理する。LOD 数の変化・スプラット更新・レイヤー準備のあと、入力を組み立てて出力へ追加する。
+void CollectOneTerrain(const RenderViewInputs& context, TerrainCollectState& state, EntityID entity,
+    renderer::EffectRenderInputs& output)
+{
+    using namespace terrain_extraction_detail;
+    auto& scene = context.scene;
+    auto& resources = context.resources;
+    detail::RenderPhaseTimer<> setupTimer(state.setupNs, state.collectPhases);
+    auto* terrainComponent = FindDrawableTerrain(scene, entity);
+    if (!terrainComponent) {
+        return;
+    }
+    auto& terrain = *terrainComponent;
+
+    renderer::RenderTerrainInput input;
+    input.farLodDistance = ResolveTerrainFarLodDistance(terrain);
+    const size_t lodCount = input.LODCount();
+
+    TerrainGpuState& gpu = state.cache->entities[entity.index];
+    if (gpu.lodCount != lodCount) {
+        EraseTerrainChunkCache(gpu, resources);
+        gpu.lodCount = lodCount;
+    }
+    UpdateSplatTextures(*state.cache, gpu, terrain, context.resourceOps, resources);
+    setupTimer.Finish();
+    detail::RenderPhaseTimer<> layersTimer(state.layersNs, state.collectPhases);
+
+    const auto layerBinding = PrepareTerrainLayers(*state.cache, gpu, terrain, resources);
+    layersTimer.Finish();
+    detail::RenderPhaseTimer<> patchesTimer(state.patchesNs, state.collectPhases);
+    // 添字が無いと ResourceDescriptorHeap の範囲外を読む。描かない方が原因を切り分けやすい。
+    if (layerBinding.bufferIndex == renderer::INVALID_BINDLESS_INDEX) {
+        return;
+    }
+    ExtractTerrainInput(context, state, {entity, &terrain, layerBinding}, input, output);
+}
+
+}
+
 void CollectTerrainInputs(const RenderViewInputs& context, renderer::EffectRenderInputs& output)
 {
     using namespace terrain_extraction_detail;
 
     auto& scene = context.scene;
     auto& resources = context.resources;
-    auto& cache = AcquireTerrainRenderCache(scene, resources);
-    ReleaseRemovedTerrainResources(cache, scene, resources);
+    TerrainCollectState state;
+    state.cache = &AcquireTerrainRenderCache(scene, resources);
+    ReleaseRemovedTerrainResources(*state.cache, scene, resources);
     const TerrainGridLookup gridLookup(FindActiveTerrainGrid(scene));
+    state.gridLookup = &gridLookup;
 
     // 天候はシーンに 1 つ。TerrainGrid では地形が何十個も回るのでループの外で引く。
-    const ActiveWeather weather = FindActiveWeather(scene);
-    const auto drawMode = context.settings.geometryDrawMode;
-    const bool useGpuGeometry = context.info.SupportsIndirectDraw()
-        && (drawMode == renderer::GeometryDrawMode::GPU_INDIRECT || drawMode == renderer::GeometryDrawMode::MESH_SHADER);
+    state.weather = FindActiveWeather(scene);
+    state.useGpuGeometry = UsesGpuTerrainGeometry(context);
 
     detail::RenderCandidateLease candidateLease;
     auto& candidates = candidateLease.Entities();
     const auto entities = scene.GetEntities<TerrainComponent>();
     candidates.assign(entities.begin(), entities.end());
     const RenderSelectionLookup selection(context.settings.selectedObjects);
-    bool collectPhases = false;
-    if (profiler::Profiler::IsEnabled()) {
-        const auto filter = profiler::Profiler::GetRequestedCaptureFilter();
-        collectPhases = filter.scope == "RenderSceneExtractor::Terrains"
-            && (filter.category.empty() || filter.category == "General");
-    }
-    std::optional<math::Vector4> grassWaterClip;
-    TerrainChunkScratch scratch;
-    int64_t layersNs = 0, patchesNs = 0, setupNs = 0;
+    state.selection = &selection;
+    state.collectPhases = IsTerrainPhaseCaptureRequested();
     // 隣接タイルを先に失効させ、同じフレームの出力が破棄済みバッファを参照しないようにする。
     for (const EntityID entity : candidates) {
-        detail::RenderPhaseTimer<> setupTimer(setupNs, collectPhases);
-        RefreshTerrainGeometry(cache, scene, gridLookup, entity, resources);
+        detail::RenderPhaseTimer<> setupTimer(state.setupNs, state.collectPhases);
+        RefreshTerrainGeometry(*state.cache, scene, gridLookup, entity, resources);
     }
     for (const EntityID entity : candidates) {
-        detail::RenderPhaseTimer<> setupTimer(setupNs, collectPhases);
-        auto* ownerObject = scene.GetGameObject(entity);
-        auto* terrainComponent = scene.GetComponent<TerrainComponent>(entity);
-        if (!ownerObject || !terrainComponent) {
-            continue;
-        }
-        auto& terrain = *terrainComponent;
-        const auto& transform = ownerObject->transform;
-        if (!terrain.enabled || terrain.heightData.empty()) {
-            continue;
-        }
-
-        assert(terrain.heightData.size() == static_cast<size_t>(terrain.columns)
-                                          * static_cast<size_t>(terrain.rows));
-        assert(terrain.chunkSize > 0);
-
-        if (!ownerObject->activeInHierarchy()) {
-            continue;
-        }
-
-        renderer::RenderTerrainInput input;
-        input.farLodDistance = ResolveTerrainFarLodDistance(terrain);
-        const size_t lodCount = input.LODCount();
-        const TerrainNeighbors neighbors = ResolveTerrainNeighbors(scene, gridLookup, entity);
-
-        TerrainGpuState& gpu = cache.entities[entity.index];
-        if (gpu.lodCount != lodCount) {
-            EraseTerrainChunkCache(gpu, resources);
-            gpu.lodCount = lodCount;
-        }
-        UpdateSplatTextures(cache, gpu, terrain, context.resourceOps, resources);
-        setupTimer.Finish();
-        detail::RenderPhaseTimer<> layersTimer(layersNs, collectPhases);
-
-        const auto layerBinding = PrepareTerrainLayers(cache, gpu, terrain, resources);
-        layersTimer.Finish();
-        detail::RenderPhaseTimer<> patchesTimer(patchesNs, collectPhases);
-        // 添字が無いと ResourceDescriptorHeap の範囲外を読む。描かない方が原因を切り分けやすい。
-        if (layerBinding.bufferIndex == renderer::INVALID_BINDLESS_INDEX) {
-            continue;
-        }
-
-        const math::Matrix4 terrainToWorld = transform.GetWorldMatrix();
-        renderer::TerrainObjectCB constants{};
-        constants.worldMatrix = terrainToWorld;
-        constants.worldInvTranspose = math::Matrix4::InverseTransposeAffine(terrainToWorld);
-        constants.wvpMatrix   = terrainToWorld;
-        constants.weather = { weather.wetness, weather.darkening, weather.puddleAmount,
-            ResolveTerrainFarLodDistance(terrain) };
-        constants.terrainParams = {
-            static_cast<float>(terrain.columns - 1) * terrain.cellSize,
-            static_cast<float>(terrain.rows - 1) * terrain.cellSize,
-            terrain.heightBlendDepth,
-            layerBinding.usesAutoBlend ? 1.0f : 0.0f };
-        constants.layerBufferIndex = layerBinding.bufferIndex;
-        constants.layerCount       = layerBinding.layerCount;
-        constants.splatColumns     = terrain.HasValidSplat() ? static_cast<uint32_t>(terrain.columns) : 1u;
-        constants.splatRows        = terrain.HasValidSplat() ? static_cast<uint32_t>(terrain.rows) : 1u;
-
-        input.layer = static_cast<uint32_t>(scene.GetGameObject(entity)->layer);
-        input.constants = constants;
-        input.splatIndices = gpu.splatIndices;
-        input.splatWeights = gpu.splatWeights;
-        input.chunkWorldSize = static_cast<float>(terrain.chunkSize) * terrain.cellSize;
-        ApplyTerrainFiberSettings(scene, entity, layerBinding.layerCount, grassWaterClip, input);
-        input.selected = selection.Contains(entity);
-        PrepareTerrainPatches(gpu, terrain, neighbors, input, scratch, context);
-        if (useGpuGeometry) {
-            PrepareTerrainGpuGeometry(gpu, terrain, neighbors, input, cache, context.resourceOps, resources);
-        }
-        if ((context.directionalShadowBakeEnabled || context.staticShadowCache.cascadeMask != 0) && !input.patches.empty()) {
-            if (!gpu.shadowBakeGeometryHash) {
-                gpu.shadowBakeGeometryHash = TerrainShadowBakeGeometryHash(terrain, input.patches);
-            }
-            input.shadowBakeGeometryHash = gpu.shadowBakeGeometryHash;
-            input.shadowBakeStatic = input.shadowBakeGeometryHash != 0;
-        }
-        ExtractTerrainSurface(cache, terrain, gpu, input, resources, output);
-        output.terrains.push_back(std::move(input));
+        CollectOneTerrain(context, state, entity, output);
     }
-    if (collectPhases) {
-        profiler::Profiler::PushSample({"RenderSceneExtractor::Terrains::Setup", "General"}, static_cast<double>(setupNs) / 1000000.0);
-        profiler::Profiler::PushSample({"RenderSceneExtractor::Terrains::Layers", "General"}, static_cast<double>(layersNs) / 1000000.0);
-        profiler::Profiler::PushSample({"RenderSceneExtractor::Terrains::Patches", "General"}, static_cast<double>(patchesNs) / 1000000.0);
+    if (state.collectPhases) {
+        profiler::Profiler::PushSample({"RenderSceneExtractor::Terrains::Setup", "General"}, static_cast<double>(state.setupNs) / 1000000.0);
+        profiler::Profiler::PushSample({"RenderSceneExtractor::Terrains::Layers", "General"}, static_cast<double>(state.layersNs) / 1000000.0);
+        profiler::Profiler::PushSample({"RenderSceneExtractor::Terrains::Patches", "General"}, static_cast<double>(state.patchesNs) / 1000000.0);
     }
 }
 

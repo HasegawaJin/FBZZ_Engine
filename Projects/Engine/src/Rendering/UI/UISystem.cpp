@@ -31,11 +31,7 @@ void BeginUIFrame(UISystemContext& context)
 
 CanvasRuntimeState BuildCanvasRuntimeState(const UICanvas& canvas,
                                            const GameObject& canvasObject,
-                                           float viewportWidth,
-                                           float viewportHeight,
-                                           const math::Matrix4& viewProjection,
-                                           math::Vector3 cameraWorldPos,
-                                           math::Quaternion cameraWorldRot,
+                                           const UIRenderView& view,
                                            const UISystemContext& context)
 {
     CanvasRuntimeState state{};
@@ -53,14 +49,14 @@ CanvasRuntimeState BuildCanvasRuntimeState(const UICanvas& canvas,
         // Canvas が子 GO に置かれることがあるので worldPosition を使う。
         // faceCamera は向きだけカメラ姿勢で上書きする (位置は追従したまま正対する)。
         const math::Quaternion canvasRotation =
-            canvas.faceCamera ? cameraWorldRot : canvasObject.transform.worldRotation;
+            canvas.faceCamera ? view.cameraWorldRot : canvasObject.transform.worldRotation;
         const math::Matrix4 worldMatrix = math::Matrix4::TRS(
             canvasObject.transform.worldPosition - canvasRotation * math::Vector3::FORWARD * canvas.surfaceOffset,
             canvasRotation,
             math::Vector3::ONE
         );
 
-        state.canvasToClip = viewProjection * worldMatrix * pixelToLocal;
+        state.canvasToClip = view.viewProjection * worldMatrix * pixelToLocal;
         state.pipelineState = canvas.depthMode == UICanvasDepthMode::ALWAYS_ON_TOP ? context.pso : context.worldPso;
         state.layer = renderer::RenderLayer::TRANSPARENT_LAYER;
         return state;
@@ -79,12 +75,12 @@ CanvasRuntimeState BuildCanvasRuntimeState(const UICanvas& canvas,
         pixelToLocal.m[1][3] =  canvas.canvasHeight * 0.5f * worldUnitsPerPixel;
 
         // カメラ前方ベクトル: worldRot * (0, 0, 1)
-        const math::Vector3 cameraForward = cameraWorldRot * math::Vector3{ 0.0f, 0.0f, 1.0f };
-        const math::Vector3 canvasWorldPosition = cameraWorldPos + cameraForward * (canvas.planeDistance - canvas.surfaceOffset);
+        const math::Vector3 cameraForward = view.cameraWorldRot * math::Vector3{ 0.0f, 0.0f, 1.0f };
+        const math::Vector3 canvasWorldPosition = view.cameraWorldPos + cameraForward * (canvas.planeDistance - canvas.surfaceOffset);
         const math::Matrix4 worldMatrix = math::Matrix4::TRS(
-            canvasWorldPosition, cameraWorldRot, math::Vector3::ONE);
+            canvasWorldPosition, view.cameraWorldRot, math::Vector3::ONE);
 
-        state.canvasToClip = viewProjection * worldMatrix * pixelToLocal;
+        state.canvasToClip = view.viewProjection * worldMatrix * pixelToLocal;
         // 深度テストあり (3D オブジェクトに遮蔽可)
         state.pipelineState = canvas.depthMode == UICanvasDepthMode::ALWAYS_ON_TOP ? context.pso : context.worldPso;
         state.layer = renderer::RenderLayer::TRANSPARENT_LAYER;
@@ -94,7 +90,7 @@ CanvasRuntimeState BuildCanvasRuntimeState(const UICanvas& canvas,
     // ScreenSpaceOverlay (デフォルト)
     float visibleCanvasWidth = 1.0f;
     float visibleCanvasHeight = 1.0f;
-    ResolveScreenSpaceCanvasArea(canvas, viewportWidth, viewportHeight,
+    ResolveScreenSpaceCanvasArea(canvas, view.viewportWidth, view.viewportHeight,
                                  visibleCanvasWidth, visibleCanvasHeight);
 
     state.canvasToClip = math::Matrix4::Orthographic(
@@ -178,26 +174,102 @@ void SubmitSelectionMaskRecursive(GameObject& element,
     }
 }
 
+/// @brief 再帰描画が全要素で共有する、描画先と Canvas のテーマ。
+struct CanvasPaint {
+    const CanvasDrawContext& draw; ///< 描画先のデバイス・資源・行列。
+    const asset::UIThemeStyle* theme; ///< Canvas のテーマ。無ければ null。
+};
+
+/// @brief 群の透明度を掛け合わせる。入れ子のフェードが互いを打ち消さないため、既定は乗算。
+float CombineGroupOpacity(GameObject& element, float groupOpacity)
+{
+    const auto* group = element.GetComponent<UICanvasGroup>();
+    if (!group || !group->enabled) {
+        return groupOpacity;
+    }
+    return group->ignoreParentGroups
+        ? std::clamp(group->alpha, 0.0f, 1.0f)
+        : groupOpacity * std::clamp(group->alpha, 0.0f, 1.0f);
+}
+
+/// @brief 押下中のボタン全体を右下へ沈ませる。
+/// @note pressedColor だけだと暗い背景との乗算後に差が小さく、入力が UIButton まで届いたのかを画面で判別できない。
+void ApplyPressedVisualOffset(const UIButton* button, UITransform2D& elementTransform)
+{
+    if (button && button->enabled && button->isInteractable
+        && button->state == UIButtonState::PRESSED) {
+        constexpr math::Vector2 PRESSED_VISUAL_OFFSET = { 2.0f, 2.0f };
+        elementTransform.position += RotateUIVector(PRESSED_VISUAL_OFFSET, elementTransform.rotationZ);
+    }
+}
+
+/// @brief 判定に使っているのと同じ矩形とピボットを重ねる。図と判定を別に計算しない。
+void DrawElementDebugOverlay(const CanvasDrawContext& draw, GameObject& element, const UITransform2D& elementTransform)
+{
+    if (!draw.context.showRects) {
+        return;
+    }
+    const Rect debugRect = RectFromTransform(element, elementTransform);
+    if (debugRect.size.x <= 0.0f || debugRect.size.y <= 0.0f) {
+        return;
+    }
+    const UIAnchor anchoring = UIElementAnchoring(element);
+    SubmitDebugRect(draw,
+                    debugRect.pos, debugRect.size,
+                    { 0.0f, 0.85f, 1.0f, 0.55f }, 1.0f);
+    // ピボット (自分のどこが基準点に合っているか)。Editor のギズモと同じ桃色。
+    // アンカーは親の矩形も一緒に見えていないと意味を持たないので実行時は描かない。
+    // 実行時に知りたいのは「判定に使われている矩形はどこか」だけ。
+    SubmitDebugMarker(draw,
+                      { debugRect.pos.x + debugRect.size.x * anchoring.pivot.x,
+                        debugRect.pos.y + debugRect.size.y * anchoring.pivot.y },
+                      { 1.0f, 0.47f, 0.78f, 0.9f }, 3.0f);
+}
+
+/// @brief 子へ渡す配置を作る。子のアンカーは「この要素の矩形」に対する割合になり、スクロール分だけ位置をずらす。
+UITransform2D MakeChildTransform(GameObject& element, const UITransform2D& elementTransform, bool applySelfTransform)
+{
+    UITransform2D childTransform = elementTransform;
+    // Canvas ルートでは上書きしない (ProcessUIEventsRecursive と同じ理由)。
+    if (applySelfTransform) {
+        childTransform.parentSize = RectFromTransform(element, elementTransform).size;
+    }
+    if (const auto* scroll = element.GetComponent<UIScrollView>(); scroll && scroll->enabled) {
+        childTransform.position -= RotateUIVector(scroll->scrollPosition, elementTransform.rotationZ);
+    }
+    return childTransform;
+}
+
+/// @brief Mask / Scroll View の矩形で、ここから下の描画を切る。積んだクリップ面の数を返す。
+/// @note 自分自身は切らない (枠の絵を切ると縁が半分消える)。切るのは子孫だけ。
+std::size_t PushElementClip(GameObject& element, const UITransform2D& elementTransform,
+    bool applySelfTransform, UISystemContext& context)
+{
+    if (!applySelfTransform || !ElementClipsChildren(element)) {
+        return 0;
+    }
+    const Rect clipRect = RectFromTransform(element, elementTransform);
+    if (clipRect.size.x <= 0.0f || clipRect.size.y <= 0.0f) {
+        return 0;
+    }
+    return PushClipRect(context.clipPlanes, clipRect, elementTransform.rotationZ);
+}
+
 /// @param[in] groupOpacity 上位の UICanvasGroup を掛け合わせた透明度。
 void RenderCanvasRecursive(GameObject& element,
                            const UITransform2D& parentTransform,
-                           const CanvasDrawContext& draw,
+                           const CanvasPaint& paint,
                            bool applySelfTransform,
                            std::size_t depth,
-                           float groupOpacity,
-                           const asset::UIThemeStyle* theme)
+                           float groupOpacity)
 {
     if (!element.activeInHierarchy()) {
         return;
     }
+    const CanvasDrawContext& draw = paint.draw;
     auto& context = draw.context;
 
-    // 群の透明度は掛け合わせる。入れ子のフェードが互いを打ち消さないため。
-    if (const auto* group = element.GetComponent<UICanvasGroup>(); group && group->enabled) {
-        groupOpacity = group->ignoreParentGroups
-            ? std::clamp(group->alpha, 0.0f, 1.0f)
-            : groupOpacity * std::clamp(group->alpha, 0.0f, 1.0f);
-    }
+    groupOpacity = CombineGroupOpacity(element, groupOpacity);
     // 完全に透明なら以下は 1 枚も出ない。子孫ごと降りずに済ませる。
     if (groupOpacity <= 0.0f) {
         return;
@@ -210,65 +282,24 @@ void RenderCanvasRecursive(GameObject& element,
     auto* button = element.GetComponent<UIButton>();
     auto* text   = element.GetComponent<UIText>();
 
-    // 押下中はボタン全体を右下へ沈ませる。pressedColor だけだと暗い背景との乗算後に
-    // 差が小さく、入力が UIButton まで届いたのかを画面で判別できない。
-    if (button && button->enabled && button->isInteractable
-        && button->state == UIButtonState::PRESSED) {
-        constexpr math::Vector2 PRESSED_VISUAL_OFFSET = { 2.0f, 2.0f };
-        elementTransform.position += RotateUIVector(PRESSED_VISUAL_OFFSET, elementTransform.rotationZ);
-    }
-
+    ApplyPressedVisualOffset(button, elementTransform);
     if (image && image->enabled) {
-        DrawImageElement(draw, element, *image, button, elementTransform, groupOpacity, theme);
+        DrawImageElement(draw, { element, *image, button, elementTransform, groupOpacity, paint.theme });
     }
     if (text && text->enabled) {
-        DrawTextElement(draw, *text, elementTransform, groupOpacity, theme);
+        DrawTextElement(draw, *text, elementTransform, groupOpacity, paint.theme);
     }
+    DrawElementDebugOverlay(draw, element, elementTransform);
 
-    // 判定に使っているのと同じ矩形を重ねる。図と判定を別に計算しない。
-    if (context.showRects) {
-        const Rect debugRect = RectFromTransform(element, elementTransform);
-        if (debugRect.size.x > 0.0f && debugRect.size.y > 0.0f) {
-            const UIAnchor anchoring = UIElementAnchoring(element);
-            SubmitDebugRect(draw,
-                            debugRect.pos, debugRect.size,
-                            { 0.0f, 0.85f, 1.0f, 0.55f }, 1.0f);
-            // ピボット (自分のどこが基準点に合っているか)。Editor のギズモと同じ桃色。
-            // アンカーは親の矩形も一緒に見えていないと意味を持たないので実行時は描かない。
-            // 実行時に知りたいのは「判定に使われている矩形はどこか」だけ。
-            SubmitDebugMarker(draw,
-                              { debugRect.pos.x + debugRect.size.x * anchoring.pivot.x,
-                                debugRect.pos.y + debugRect.size.y * anchoring.pivot.y },
-                              { 1.0f, 0.47f, 0.78f, 0.9f }, 3.0f);
-        }
-    }
-
-    UITransform2D childTransform = elementTransform;
-    // 子のアンカーは「この要素の矩形」に対する割合になる。
-    // Canvas ルートでは上書きしない (ProcessUIEventsRecursive と同じ理由)。
-    if (applySelfTransform) {
-        childTransform.parentSize = RectFromTransform(element, elementTransform).size;
-    }
-    if (const auto* scroll = element.GetComponent<UIScrollView>(); scroll && scroll->enabled) {
-        childTransform.position -= RotateUIVector(scroll->scrollPosition, elementTransform.rotationZ);
-    }
-
-    // Mask / Scroll View はここから下の描画を自分の矩形で切る。
-    // 自分自身は切らない (枠の絵を切ると縁が半分消える)。切るのは子孫だけ。
-    std::size_t pushedPlaneCount = 0;
-    if (applySelfTransform && ElementClipsChildren(element)) {
-        const Rect clipRect = RectFromTransform(element, elementTransform);
-        if (clipRect.size.x > 0.0f && clipRect.size.y > 0.0f) {
-            pushedPlaneCount = PushClipRect(context.clipPlanes, clipRect, elementTransform.rotationZ);
-        }
-    }
+    const UITransform2D childTransform = MakeChildTransform(element, elementTransform, applySelfTransform);
+    const std::size_t pushedPlaneCount = PushElementClip(element, elementTransform, applySelfTransform, context);
 
     // 参照で受ける。この並びは子の再帰処理が終わるまで読み続けるので、深さごとの
     // 領域を借りたまま降りる。コピーすると確保が戻ってくる。
     std::vector<GameObject*>& children = AcquireChildScratch(context, depth);
     SortUIChildren(element, children);
     for (GameObject* child : children) {
-        RenderCanvasRecursive(*child, childTransform, draw, true, depth + 1, groupOpacity, theme);
+        RenderCanvasRecursive(*child, childTransform, paint, true, depth + 1, groupOpacity);
     }
 
     context.clipPlanes.resize(context.clipPlanes.size() - pushedPlaneCount);
@@ -278,31 +309,22 @@ void DrawCanvases(const std::vector<CanvasEntry>& canvases,
                     renderer::IRenderContext& renderer,
                     renderer::ResourceManager& resources,
                     UISystemContext& context,
-                    float viewportWidth,
-                    float viewportHeight,
-                    math::Vector3 cameraWorldPos,
-                    math::Quaternion cameraWorldRot,
-                    const math::Matrix4& viewProjection,
-                    UIRenderTargetView targetView)
+                    const UIRenderView& view)
 {
     for (const CanvasEntry& entry : canvases) {
-        if (!ShouldRenderCanvas(*entry.canvas, targetView, context.sceneDepthAvailable)) {
+        if (!ShouldRenderCanvas(*entry.canvas, view.targetView, context.sceneDepthAvailable)) {
             continue;
         }
 
-        const CanvasRuntimeState state = BuildCanvasRuntimeState(
-            *entry.canvas, *entry.go,
-            viewportWidth, viewportHeight,
-            viewProjection, cameraWorldPos, cameraWorldRot, context);
+        const CanvasRuntimeState state = BuildCanvasRuntimeState(*entry.canvas, *entry.go, view, context);
         context.textPixelScale =
-            ResolveCanvasPixelScale(*entry.canvas, viewportWidth, viewportHeight);
+            ResolveCanvasPixelScale(*entry.canvas, view.viewportWidth, view.viewportHeight);
         const UITransform2D canvasRoot =
-            BuildCanvasRootTransform(*entry.canvas, viewportWidth, viewportHeight);
+            BuildCanvasRootTransform(*entry.canvas, view.viewportWidth, view.viewportHeight);
         const math::Matrix4 renderCanvasToClip = context.reversedDepth
             ? renderer::ReverseClipDepth(state.canvasToClip) : state.canvasToClip;
         const CanvasDrawContext draw{ renderer, resources, context, renderCanvasToClip, state.pipelineState, state.layer };
-        RenderCanvasRecursive(*entry.go, canvasRoot, draw, false, 0, 1.0f,
-                              entry.theme ? &*entry.theme : nullptr);
+        RenderCanvasRecursive(*entry.go, canvasRoot, { draw, entry.theme ? &*entry.theme : nullptr }, false, 0, 1.0f);
     }
 }
 
@@ -312,23 +334,15 @@ void UISystem(Scene& scene,
               renderer::IRenderContext& renderer,
               renderer::ResourceManager& resources,
               UISystemContext& context,
-              float viewportWidth,
-              float viewportHeight,
-              math::Vector2 mouseInViewport,
-              bool mousePressed,
-              math::Vector3    cameraWorldPos,
-              math::Quaternion cameraWorldRot,
-              const math::Matrix4& viewProjection,
-              UIRenderTargetView targetView,
-              std::uint64_t frameCount,
-              float unscaledDeltaTime)
+              const UIRenderView& view,
+              const UIFrameInput& input)
 {
-    if (targetView == UIRenderTargetView::GameViewport) {
-        UpdateUIInteraction(scene, context, {viewportWidth, viewportHeight, mouseInViewport,
-            viewProjection, cameraWorldPos, cameraWorldRot, context.gameplayInput, context.sceneDepthAvailable,
-            frameCount, unscaledDeltaTime}, mousePressed);
+    if (view.targetView == UIRenderTargetView::GameViewport) {
+        UpdateUIInteraction(scene, context, {view.viewportWidth, view.viewportHeight, input.mouseInViewport,
+            view.viewProjection, view.cameraWorldPos, view.cameraWorldRot, context.gameplayInput, context.sceneDepthAvailable,
+            input.frameCount, input.unscaledDeltaTime}, input.mousePressed);
     } else {
-        UpdateUILayout(scene, context, viewportWidth, viewportHeight);
+        UpdateUILayout(scene, context, view.viewportWidth, view.viewportHeight);
     }
     PrepareUIResources(context, resources);
     BeginUIFrame(context);
@@ -342,9 +356,8 @@ void UISystem(Scene& scene,
     CollectCanvases(scene, canvases);
 
     BeginUIVideoFrame(context, scene.GetRenderSceneGeneration(),
-        targetView == UIRenderTargetView::GameViewport && context.gameplayInput);
-    DrawCanvases(canvases, renderer, resources, context, viewportWidth, viewportHeight,
-                   cameraWorldPos, cameraWorldRot, viewProjection, targetView);
+        view.targetView == UIRenderTargetView::GameViewport && context.gameplayInput);
+    DrawCanvases(canvases, renderer, resources, context, view);
     EndUIVideoFrame(context);
 }
 
@@ -352,13 +365,8 @@ void UISelectionMaskSystem(Scene& scene,
                            renderer::IRenderContext& renderer,
                            renderer::ResourceManager& resources,
                            UISystemContext& context,
-                           float viewportWidth,
-                           float viewportHeight,
-                           const std::function<bool(GameObject&)>& isSelected,
-                           math::Vector3    cameraWorldPos,
-                           math::Quaternion cameraWorldRot,
-                           const math::Matrix4& viewProjection,
-                           UIRenderTargetView targetView)
+                           const UIRenderView& view,
+                           const std::function<bool(GameObject&)>& isSelected)
 {
     if (!isSelected) {
         return;
@@ -379,16 +387,14 @@ void UISelectionMaskSystem(Scene& scene,
     CollectCanvases(scene, canvases);
 
     for (const CanvasEntry& entry : canvases) {
-        if (!ShouldRenderCanvas(*entry.canvas, targetView)) {
+        if (!ShouldRenderCanvas(*entry.canvas, view.targetView)) {
             continue;
         }
 
-        const CanvasRuntimeState state = BuildCanvasRuntimeState(
-            *entry.canvas, *entry.go, viewportWidth, viewportHeight,
-            viewProjection, cameraWorldPos, cameraWorldRot, context);
+        const CanvasRuntimeState state = BuildCanvasRuntimeState(*entry.canvas, *entry.go, view, context);
 
         const UITransform2D canvasRoot =
-            BuildCanvasRootTransform(*entry.canvas, viewportWidth, viewportHeight);
+            BuildCanvasRootTransform(*entry.canvas, view.viewportWidth, view.viewportHeight);
         // 選択マスク RT は Reversed-Z。スクリーン空間 (z=0) は最手前の 1 へ、
         // ワールド空間はカメラの GPU 射影と同じ深度へ移る。
         const math::Matrix4 canvasToClip = renderer::ReverseClipDepth(state.canvasToClip);

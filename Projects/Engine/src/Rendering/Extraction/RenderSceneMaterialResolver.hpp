@@ -98,6 +98,19 @@ private:
         std::optional<GBufferCopyPlan> copyPlan;
         bool hasTextureRequests = false; ///< 既定のテクスチャに投影サイズの要求を発行するか。
     };
+    /// @brief 準備済みの既定値を識別する、原本と資源世代の組。
+    struct DefaultsKey {
+        asset::MaterialAsset::AuthoringSnapshotPtr source; ///< 材質アセットの原本。
+        uint64_t resourceOwner = 0;                        ///< ResourceManager のインスタンス ID。
+        renderer::ResourceEpoch resourceEpoch;             ///< ResourceManager の世代。
+        uint64_t shaderVersion = 0;                        ///< シェーダー再読み込みの版。
+    };
+    /// @brief 既定値が現在の原本と資源世代で作られたものか。
+    static bool IsCurrentDefaults(const std::shared_ptr<const MaterialDefaults>& defaults, const DefaultsKey& key);
+    /// @brief シェーダーを読み込み、定数バッファの既定値に材質アセットの値を重ねて、バイト列とコピー計画を作る。
+    /// @return シェーダーを読み込めなければ nullptr。
+    static std::shared_ptr<MaterialDefaults> BuildDefaults(const DefaultsKey& key, renderer::ResourceManager& resources);
+
     struct CachedMaterial {
         std::shared_ptr<const MaterialDefaults> defaults; ///< CPU の既定値と記述子。GPU の材質バインディングを含まない。
         std::vector<PackedVariant> packedVariants;

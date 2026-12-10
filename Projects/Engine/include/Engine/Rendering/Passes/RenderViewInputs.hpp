@@ -25,18 +25,10 @@ struct RenderViewInputs : renderer::RenderViewInputs {
     uint64_t frameCount = 0; ///< 起動からのフレーム数。呼び出し開始時点の Time::frameCount と等しい。1 フレーム 1 回の実行ガードとキャッシュ世代に使う。
     DebugViewSettings debugView; ///< このビューが重ねる診断表示のスイッチ。値で持つので呼び出し側の寿命に依らない。未指定は既定値。
     /// @param[in] source パスの実行中に抽出・参照する Scene。
-    /// @param[in] device 4 つの窓口 (commands / info / resourceOps / rayTracing) の実体。文脈より長く生きること。文脈は IRenderer としては保持しない。
-    /// @param[in] manager GPU 資源の管理器。
-    /// @param[in] view このビューの姿勢・射影。
-    /// @param[in] options 当該ビューの設定。
-    /// @param[in] target 最終出力先。
-    /// @param[in] mask 描画を許すレイヤーのビット集合。
-    /// @param[in] passHandles 当該ビューのパス資源。
-    RenderViewInputs(Scene& source, renderer::IRenderer& device, renderer::ResourceManager& manager,
-                      const renderer::Camera& view, const renderer::RenderSettings& options,
-                      renderer::ResourceHandle<renderer::RenderTargetTag> target,
-                      fbzz::LayerMask mask, renderer::RenderPassHandles& passHandles)
-        : renderer::RenderViewInputs{ {}, { device, manager, view, options, target, mask, passHandles } }, scene(source) {}
+    /// @param[in] binding デバイスの窓口・資源管理器・カメラ・設定・出力先・レイヤー・パス資源をまとめた束縛。デバイスなど借用物は文脈より長く生きること。文脈は IRenderer としては保持しない。
+    /// @note 作り方: RenderViewInputs context(scene, { device, resources, camera, settings, outputRT, cullingMask, handles })。
+    RenderViewInputs(Scene& source, const renderer::RenderPassBinding& binding)
+        : renderer::RenderViewInputs{ {}, binding }, scene(source) {}
 };
 
 } // namespace fbzz::scene

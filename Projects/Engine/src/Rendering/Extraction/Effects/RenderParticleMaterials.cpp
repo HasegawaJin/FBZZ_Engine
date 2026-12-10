@@ -180,125 +180,87 @@ const std::string& ParticleMaterialTexture(const asset::MaterialAssetAuthoring& 
     return (it != material.textures.end()) ? it->second : kEmpty;
 }
 
-} // namespace
-
-ParticleMaterialCache& BeginParticleMaterialPass(Scene& scene, renderer::ResourceManager& resources)
+/// @brief 任意テクスチャを 1 スロット読む。パスが空なら無効ハンドルのままにし、読んだパスを記録する。
+void AssignOptionalParticleTexture(renderer::ResourceManager& resources, const std::string& path,
+    renderer::ResourceHandle<renderer::TextureTag>& texture, std::string& loadedPath)
 {
-    auto& cache = AcquireParticleCache(scene, resources);
-    ++cache.m_passSerial;
-    return cache;
+    texture = path.empty()
+        ? renderer::ResourceHandle<renderer::TextureTag>::Null()
+        : LoadParticleTextureOrWhite(resources, path);
+    loadedPath = path;
 }
 
-/// @brief 陰影の受け口。b3 (平行光・環境光) と 6-way の Negative (t3) は常に、点光源は .mat が求めたときだけ。
-/// @brief 点光源は DeferredPasses の Lighting と同じ束縛: b9 + t29/t30 (Legacy では束縛しない。b9 が未束縛だと
-/// @brief clusterLightMode = Legacy として読まれ、b3 の固定長配列へ落ちる) と、影・Cookie の b12 + t28/t31。
-void PrepareParticleAppearance(ParticleEmitter& emitter, renderer::ResourceManager& resources, ParticleMaterialCache& cache)
+/// @brief .mat の [textures] から、粒子が使う補助テクスチャを読み直してエミッターへ反映する。
+void ApplyParticleMaterialTextures(ParticleEmitter& emitter, renderer::ResourceManager& resources,
+    const asset::MaterialAssetAuthoring& authoring)
 {
-    // 材質の CPU 設定 (SyncParticleMaterialSettings) は、抽出の前に SyncRenderSceneState が同期済み。ここは読むだけ。
     // 見た目のテクスチャは 3 枚とも .mat の [textures] から来る。
     // albedo = 素材 / normal = 歪みベクトル専用マップ / tex5 = Motion Vector アトラス
-    // 未設定なら既定 .mat へ落とす。1x1 白は alpha=1 なので、そのまま描くと粒子が
-    // 「不透明な四角」になり、素材の付け忘れが最も分かりにくい形で表に出る。
-    // 既定 .mat が無いプロジェクトでは `Load<MaterialAsset>` が失敗し、従来どおり白へ落ちる。
-    const bool usingFallback = emitter.settings.materialPath.empty();
-    const std::string materialPath =
-        usingFallback ? std::string(PARTICLE_FALLBACK_MATERIAL) : emitter.settings.materialPath;
-    {
-        const bool materialChanged = (emitter.runtime.loadedMaterialPath != materialPath);
-        if (materialChanged) {
-            emitter.runtime.loadedMaterialPath = materialPath;
-            // .mat の変更でテクスチャも再ロードさせる
-            emitter.runtime.loadedTexturePath.clear();
-        }
-        const auto materialHandle = asset::AssetManager::Load<asset::MaterialAsset>(materialPath);
-        if (const auto materialSnapshot = asset::ReadMaterialAuthoring(materialHandle); materialSnapshot) {
-            const auto* authoring = &materialSnapshot->Data();
-            const std::string& albedoPath = ParticleMaterialTexture(*authoring, "albedo");
-            {
-                emitter.runtime.texture = LoadParticleTextureOrWhite(resources, albedoPath);
-                emitter.runtime.loadedTexturePath = albedoPath;
-                emitter.runtime.textureIsSrgb = IsEffectTextureSrgb(albedoPath);
-            }
-            // 歪みベクトル専用マップ (normal)。未設定なら無効ハンドルのままにして、
-            // シェーダー側は effectsFlags を見て albedo の RG へ縮退する。
-            const std::string& distortionPath = ParticleMaterialTexture(*authoring, "normal");
-            {
-                emitter.runtime.distortionTexture = distortionPath.empty()
-                    ? renderer::ResourceHandle<renderer::TextureTag>::Null()
-                    : LoadParticleTextureOrWhite(resources, distortionPath);
-                emitter.runtime.loadedDistortionTexturePath = distortionPath;
-            }
-            // Motion Vector アトラス (tex5)。
-            const std::string& motionVectorPath = ParticleMaterialTexture(*authoring, "tex5");
-            {
-                emitter.runtime.motionVectorTexture = motionVectorPath.empty()
-                    ? renderer::ResourceHandle<renderer::TextureTag>::Null()
-                    : LoadParticleTextureOrWhite(resources, motionVectorPath);
-                emitter.runtime.loadedMotionVectorTexturePath = motionVectorPath;
-            }
-            // 6 方向ライトマップの Negative (emissive)。sixWayMaps のときだけ読む。
-            static const std::string kNoTexture;
-            const std::string& sixWayTex = authoring->particle.sixWayMaps ? ParticleMaterialTexture(*authoring, "emissive")
-                                                                    : kNoTexture;
-            {
-                emitter.runtime.sixWayNegativeTexture = sixWayTex.empty()
-                    ? renderer::ResourceHandle<renderer::TextureTag>::Null()
-                    : LoadParticleTextureOrWhite(resources, sixWayTex);
-                emitter.runtime.loadedSixWayNegativeTexturePath = sixWayTex;
-            }
-            const std::string& sixWayColorTex = authoring->particle.sixWayMaps
-                ? ParticleMaterialTexture(*authoring, "six_way_color") : kNoTexture;
-            emitter.runtime.sixWayAlbedoColorTexture = sixWayColorTex.empty()
-                ? renderer::ResourceHandle<renderer::TextureTag>::Null()
-                : LoadParticleTextureOrWhite(resources, sixWayColorTex);
-            emitter.runtime.loadedSixWayAlbedoColorTexturePath = sixWayColorTex;
-            const std::string& sixWayEmissionTex = authoring->particle.sixWayMaps
-                ? ParticleMaterialTexture(*authoring, "six_way_emission") : kNoTexture;
-            emitter.runtime.sixWayEmissionColorTexture = sixWayEmissionTex.empty()
-                ? renderer::ResourceHandle<renderer::TextureTag>::Null()
-                : LoadParticleTextureOrWhite(resources, sixWayEmissionTex);
-            emitter.runtime.loadedSixWayEmissionColorTexturePath = sixWayEmissionTex;
-            // .mat が shader を指定していれば描画シェーダーを差し替える。
-            // 既定 .mat では見ない — 未設定にした瞬間に描画が化けるのは避ける (blendMode と同じ)。
-            // render_path を要求するのは、頂点が ParticleVertex (92B)・b2 が
-            // ParticleRenderConstants で、メッシュ用シェーダーを割り当てると
-            // «クラッシュせず静かに壊れた絵» になるため。UI / Decal と同じ判断。
-            const bool declaredForParticles = (authoring->renderPath == asset::RenderPath::Particle);
-            if (!usingFallback && !declaredForParticles && !authoring->shaderPath.empty()
-                && WarnParticleMaterialOnce(resources, materialPath)) {
-                FBZZ_LOG_WARN("Particle material '%s' declares shader '%s' but is not declared for "
-                              "particles (render_path must be \"particle\") -> ignoring the shader "
-                              "and drawing with the built-in particle shader.",
-                              materialPath.c_str(), authoring->shaderPath.c_str());
-            }
-            const std::string shaderPath =
-                (usingFallback || !declaredForParticles) ? std::string{} : authoring->shaderPath;
-            if (emitter.runtime.loadedShaderPath != shaderPath
-                || (!shaderPath.empty() && !resources.Get(emitter.runtime.customShader))) {
-                emitter.runtime.loadedShaderPath = shaderPath;
-                emitter.runtime.customShader = shaderPath.empty()
-                    ? renderer::ResourceHandle<renderer::ShaderTag>{}
-                    : resources.Shaders().Load(shaderPath);
-                // 黙って組み込みへ落ちると、テクスチャを持たない .mat では «白い四角» が並ぶ。
-                // 手続きシェーダーほどテクスチャを持たないので、一番起きやすい失敗が
-                // 一番分かりにくい絵になる。
-                if (!shaderPath.empty() && !emitter.runtime.customShader.IsValid()
-                    && WarnParticleMaterialOnce(resources, materialPath + "|shader|" + shaderPath)) {
-                    FBZZ_LOG_WARN("Particle material '%s' references shader '%s' but it failed to "
-                                  "load (not compiled?). Falling back to the built-in particle "
-                                  "shader; a material without an albedo texture will draw as "
-                                  "white quads.",
-                                  materialPath.c_str(), shaderPath.c_str());
-                }
-            }
-            // カスタムシェーダーが MaterialConstants を宣言していれば .mat の [params] を流す。
-            // 毎フレーム引き直すのは編集結果を即座に絵へ出すため (解決は .mat 単位で 1 回)。
-            emitter.runtime.materialParamsCB = ResolveParticleMaterialParams(
-                cache, resources, materialPath, *authoring, emitter.runtime.customShader);
-            return;
-        }
-    }
+    const std::string& albedoPath = ParticleMaterialTexture(authoring, "albedo");
+    emitter.runtime.texture = LoadParticleTextureOrWhite(resources, albedoPath);
+    emitter.runtime.loadedTexturePath = albedoPath;
+    emitter.runtime.textureIsSrgb = IsEffectTextureSrgb(albedoPath);
+    // 歪みベクトル専用マップ (normal)。未設定なら無効ハンドルのままにして、
+    // シェーダー側は effectsFlags を見て albedo の RG へ縮退する。
+    AssignOptionalParticleTexture(resources, ParticleMaterialTexture(authoring, "normal"),
+        emitter.runtime.distortionTexture, emitter.runtime.loadedDistortionTexturePath);
+    // Motion Vector アトラス (tex5)。
+    AssignOptionalParticleTexture(resources, ParticleMaterialTexture(authoring, "tex5"),
+        emitter.runtime.motionVectorTexture, emitter.runtime.loadedMotionVectorTexturePath);
+    // 6 方向ライトマップ (Negative = emissive / 色 / 発光)。sixWayMaps のときだけ読む。
+    static const std::string kNoTexture;
+    const bool sixWay = authoring.particle.sixWayMaps;
+    AssignOptionalParticleTexture(resources, sixWay ? ParticleMaterialTexture(authoring, "emissive") : kNoTexture,
+        emitter.runtime.sixWayNegativeTexture, emitter.runtime.loadedSixWayNegativeTexturePath);
+    AssignOptionalParticleTexture(resources, sixWay ? ParticleMaterialTexture(authoring, "six_way_color") : kNoTexture,
+        emitter.runtime.sixWayAlbedoColorTexture, emitter.runtime.loadedSixWayAlbedoColorTexturePath);
+    AssignOptionalParticleTexture(resources, sixWay ? ParticleMaterialTexture(authoring, "six_way_emission") : kNoTexture,
+        emitter.runtime.sixWayEmissionColorTexture, emitter.runtime.loadedSixWayEmissionColorTexturePath);
+}
 
+/// @brief .mat が粒子向けに宣言したシェーダーへ描画シェーダーを差し替える。
+void ApplyParticleMaterialShader(ParticleEmitter& emitter, renderer::ResourceManager& resources,
+    const asset::MaterialAssetAuthoring& authoring, const std::string& materialPath, bool usingFallback)
+{
+    // .mat が shader を指定していれば描画シェーダーを差し替える。
+    // 既定 .mat では見ない — 未設定にした瞬間に描画が化けるのは避ける (blendMode と同じ)。
+    // render_path を要求するのは、頂点が ParticleVertex (92B)・b2 が
+    // ParticleRenderConstants で、メッシュ用シェーダーを割り当てると
+    // «クラッシュせず静かに壊れた絵» になるため。UI / Decal と同じ判断。
+    const bool declaredForParticles = (authoring.renderPath == asset::RenderPath::Particle);
+    if (!usingFallback && !declaredForParticles && !authoring.shaderPath.empty()
+        && WarnParticleMaterialOnce(resources, materialPath)) {
+        FBZZ_LOG_WARN("Particle material '%s' declares shader '%s' but is not declared for "
+                      "particles (render_path must be \"particle\") -> ignoring the shader "
+                      "and drawing with the built-in particle shader.",
+                      materialPath.c_str(), authoring.shaderPath.c_str());
+    }
+    const std::string shaderPath =
+        (usingFallback || !declaredForParticles) ? std::string{} : authoring.shaderPath;
+    if (emitter.runtime.loadedShaderPath == shaderPath
+        && (shaderPath.empty() || resources.Get(emitter.runtime.customShader))) {
+        return;
+    }
+    emitter.runtime.loadedShaderPath = shaderPath;
+    emitter.runtime.customShader = shaderPath.empty()
+        ? renderer::ResourceHandle<renderer::ShaderTag>{}
+        : resources.Shaders().Load(shaderPath);
+    // 黙って組み込みへ落ちると、テクスチャを持たない .mat では «白い四角» が並ぶ。
+    // 手続きシェーダーほどテクスチャを持たないので、一番起きやすい失敗が
+    // 一番分かりにくい絵になる。
+    if (!shaderPath.empty() && !emitter.runtime.customShader.IsValid()
+        && WarnParticleMaterialOnce(resources, materialPath + "|shader|" + shaderPath)) {
+        FBZZ_LOG_WARN("Particle material '%s' references shader '%s' but it failed to "
+                      "load (not compiled?). Falling back to the built-in particle "
+                      "shader; a material without an albedo texture will draw as "
+                      "white quads.",
+                      materialPath.c_str(), shaderPath.c_str());
+    }
+}
+
+/// @brief .mat を解決できなかったときの見た目 (1x1 白 + 既定) へ戻し、前材質の状態を残さない。
+void ResetParticleAppearanceToFallback(ParticleEmitter& emitter, renderer::ResourceManager& resources)
+{
     // .mat を解決できなかった。1x1 白 + 既定の見た目で描き続ける
     // (エフェクトが丸ごと消えるより、素材が付いていないと分かる方がよい)。
     emitter.runtime.distortionTexture = {};
@@ -315,12 +277,52 @@ void PrepareParticleAppearance(ParticleEmitter& emitter, renderer::ResourceManag
     emitter.runtime.loadedSixWayNegativeTexturePath.clear();
     emitter.runtime.loadedSixWayAlbedoColorTexturePath.clear();
     emitter.runtime.loadedSixWayEmissionColorTexturePath.clear();
-    {
-        emitter.runtime.texture = LoadParticleTextureOrWhite(resources, {});
+    emitter.runtime.texture = LoadParticleTextureOrWhite(resources, {});
+    emitter.runtime.loadedTexturePath.clear();
+    // 1x1 白フォールバック。リニアでも sRGB でも 1.0 は 1.0 なので変換しない。
+    emitter.runtime.textureIsSrgb = false;
+}
+
+} // namespace
+
+ParticleMaterialCache& BeginParticleMaterialPass(Scene& scene, renderer::ResourceManager& resources)
+{
+    auto& cache = AcquireParticleCache(scene, resources);
+    ++cache.m_passSerial;
+    return cache;
+}
+
+/// @brief 陰影の受け口。b3 (平行光・環境光) と 6-way の Negative (t3) は常に、点光源は .mat が求めたときだけ。
+/// @brief 点光源は DeferredPasses の Lighting と同じ束縛: b9 + t29/t30 (Legacy では束縛しない。b9 が未束縛だと
+/// @brief clusterLightMode = Legacy として読まれ、b3 の固定長配列へ落ちる) と、影・Cookie の b12 + t28/t31。
+void PrepareParticleAppearance(ParticleEmitter& emitter, renderer::ResourceManager& resources, ParticleMaterialCache& cache)
+{
+    // 材質の CPU 設定 (SyncParticleMaterialSettings) は、抽出の前に SyncRenderSceneState が同期済み。ここは読むだけ。
+    // 未設定なら既定 .mat へ落とす。1x1 白は alpha=1 なので、そのまま描くと粒子が
+    // 「不透明な四角」になり、素材の付け忘れが最も分かりにくい形で表に出る。
+    // 既定 .mat が無いプロジェクトでは `Load<MaterialAsset>` が失敗し、従来どおり白へ落ちる。
+    const bool usingFallback = emitter.settings.materialPath.empty();
+    const std::string materialPath =
+        usingFallback ? std::string(PARTICLE_FALLBACK_MATERIAL) : emitter.settings.materialPath;
+    const bool materialChanged = (emitter.runtime.loadedMaterialPath != materialPath);
+    if (materialChanged) {
+        emitter.runtime.loadedMaterialPath = materialPath;
+        // .mat の変更でテクスチャも再ロードさせる
         emitter.runtime.loadedTexturePath.clear();
-        // 1x1 白フォールバック。リニアでも sRGB でも 1.0 は 1.0 なので変換しない。
-        emitter.runtime.textureIsSrgb = false;
     }
+    const auto materialHandle = asset::AssetManager::Load<asset::MaterialAsset>(materialPath);
+    const auto materialSnapshot = asset::ReadMaterialAuthoring(materialHandle);
+    if (!materialSnapshot) {
+        ResetParticleAppearanceToFallback(emitter, resources);
+        return;
+    }
+    const auto* authoring = &materialSnapshot->Data();
+    ApplyParticleMaterialTextures(emitter, resources, *authoring);
+    ApplyParticleMaterialShader(emitter, resources, *authoring, materialPath, usingFallback);
+    // カスタムシェーダーが MaterialConstants を宣言していれば .mat の [params] を流す。
+    // 毎フレーム引き直すのは編集結果を即座に絵へ出すため (解決は .mat 単位で 1 回)。
+    emitter.runtime.materialParamsCB = ResolveParticleMaterialParams(
+        cache, resources, materialPath, *authoring, emitter.runtime.customShader);
 }
 
 } // namespace fbzz::scene::particle_extraction_detail

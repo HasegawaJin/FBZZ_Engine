@@ -22,7 +22,7 @@ TEST_F(TerrainPatchLodTest, GridStripReconstructsTheOriginalOrientedLod0Triangle
     for (const auto dimensions : {std::array{32, 32}, std::array{5, 2}, std::array{1, 7}}) {
         const auto [width, height] = dimensions;
         std::vector<uint32_t> list;
-        scene::BuildTerrainPatchLodIndices(terrain, 0, 0, width, height, 1, list);
+        scene::BuildTerrainPatchLodIndices(terrain, {0, 0, width, height}, 1, list);
         std::vector<uint32_t> strip;
         ASSERT_TRUE(renderer::BuildRegularSurfaceStripIndices(width, height, strip));
         ASSERT_EQ(strip.size(), static_cast<size_t>(height * (2 * (width + 1) + 1) - 1));
@@ -75,7 +75,7 @@ TEST_F(TerrainPatchLodTest, AllLodsShareUnitBorderSegmentsIncludingPartialPatche
 
         for (int step : {1, 2, 4, 8}) {
             std::vector<uint32_t> indices;
-            scene::BuildTerrainPatchLodIndices(terrain, 0, 0, width, height, step, indices);
+            scene::BuildTerrainPatchLodIndices(terrain, {0, 0, width, height}, step, indices);
 
             // 三角形の参照範囲と頂点順を確認し、パッチ外周にある辺を抜き出す。
             std::set<std::array<uint32_t, 2>> actual;
@@ -117,7 +117,7 @@ TEST_F(TerrainPatchLodTest, CoarseLodsCoverEverySolidCellCenterAndLeaveHoleCente
     constexpr int WIDTH=17,HEIGHT=13,STRIDE=18;
     for (int step : {1,2,4,8}) {
         std::vector<uint32_t> indices;
-        scene::BuildTerrainPatchLodIndices(terrain, 0, 0, WIDTH, HEIGHT, step, indices);
+        scene::BuildTerrainPatchLodIndices(terrain, {0, 0, WIDTH, HEIGHT}, step, indices);
         for (int z=0;z<HEIGHT;++z) for (int x=0;x<WIDTH;++x) {
             bool covered=false;
             for (size_t t=0;t<indices.size() && !covered;t+=3) {

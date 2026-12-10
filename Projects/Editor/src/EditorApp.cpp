@@ -1983,8 +1983,7 @@ void EditorApp::WarmupRenderResources()
         (void)asset::ResolveRenderPipelineSettings(m_ctx.projectSettings.render,
             m_ctx.projectSettings.renderPipelineAssetPath, warmupSettings);
         scene::RenderSystem(*m_scene, *m_renderer, *m_resources,
-                            warmupCamera, sceneRT, &warmupSettings,
-                            fbzz::Layer::Everything,
+                            warmupCamera, { sceneRT, &warmupSettings, fbzz::Layer::Everything },
                             { .ui = &uiOptions, .culling = &warmupSceneViewCulling,
                               .debugView = &m_ctx.projectSettings.debugView });
     }
@@ -2016,9 +2015,8 @@ void EditorApp::WarmupRenderResources()
         gameRenderSettings.StripDebugVisualization();
         const scene::DebugViewSettings gameDebugView = m_ctx.projectSettings.debugView.ForGameView();
         scene::RenderSystem(*m_scene, *m_renderer, *m_resources,
-                            warmupCamera, gameRT,
-                            &gameRenderSettings,
-                            scene::ResolveGameCullingMask(*m_scene),
+                            warmupCamera,
+                            { gameRT, &gameRenderSettings, scene::ResolveGameCullingMask(*m_scene) },
                             { .ui = &uiOptions, .debugView = &gameDebugView });
     }
 
@@ -2208,8 +2206,7 @@ void EditorApp::RenderSceneView(const renderer::Camera&, fbzz::LayerMask,
         auto captureFrame = BeginCaptureFrame(m_ctx, *sceneViewScene, sceneRT, sceneViewCamera, false, {},
             m_playMode.IsInEditor() ? std::string{} : m_playMode.ActiveRuntime().ActiveSceneName());
         scene::RenderSystem(*sceneViewScene, *m_renderer, *m_resources,
-                            sceneViewCamera, sceneRT, &sceneRenderSettings,
-                        fbzz::Layer::Everything,
+                            sceneViewCamera, { sceneRT, &sceneRenderSettings, fbzz::Layer::Everything },
                         { .ui = &uiOptions, .physicsWorld = &m_playMode.ActiveRuntime().GetPhysicsWorld(),
                           .culling = &sceneViewCulling,
                           .capture = m_renderPassViewerPanel ? m_renderPassViewerPanel->CaptureForView(false) : nullptr,
@@ -2280,9 +2277,8 @@ void EditorApp::RenderGameView(const renderer::Camera& gameCamera, fbzz::LayerMa
     auto captureFrame = BeginCaptureFrame(m_ctx, *renderScene, gameRT, gameCamera, true, cameraId,
         m_playMode.IsInEditor() ? std::string{} : m_playMode.ActiveRuntime().ActiveSceneName());
     scene::RenderSystem(*renderScene, *m_renderer, *m_resources,
-                        gameCamera, gameRT,
-                        &gameRenderSettings,
-                        gameCullingMask,
+                        gameCamera,
+                        { gameRT, &gameRenderSettings, gameCullingMask },
                         { .ui = &uiOptions,
                           .capture = m_renderPassViewerPanel ? m_renderPassViewerPanel->CaptureForView(true) : nullptr,
                           .frameGeometry = frameGeometry, .surfacePatchPlans = m_surfacePatchPlans,

@@ -139,13 +139,19 @@ void AppendCookieCandidate(std::vector<LightCookieCandidate>& candidates, const 
     });
 }
 
-void AppendShadowCandidate(std::vector<PunctualShadowCandidate>& candidates, const Transform& transform,
-    const LightComponent& component, float shadowDistance, size_t punctualIndex, int legacySlot,
-    float cameraDistanceSquared, EntityID id)
+/// @brief 局所ライト 1 灯の、出力配列内の位置とカメラからの距離。
+struct PunctualSlot {
+    size_t punctualIndex;          ///< punctualLights 内の番号。
+    int legacySlot;                ///< b3 経路のスロット番号。-1 は割り当てなし。
+    float cameraDistanceSquared;   ///< カメラからライトまでの距離の 2 乗。
+};
+
+/// @brief カメラからの距離で減衰させた影の強さを返す。影を落とさないなら 0。
+float ResolveShadowStrength(const LightComponent& component, float shadowDistance, float cameraDistanceSquared)
 {
     const bool castsShadow = component.castShadows && component.shadowStrength > 0.0f;
     if (!castsShadow) {
-        return;
+        return 0.0f;
     }
 
     // 個別の上限は、カメラからライトの照射範囲までの余分な距離に適用する。
@@ -157,7 +163,7 @@ void AppendShadowCandidate(std::vector<PunctualShadowCandidate>& candidates, con
     }
     const float limit = effectiveShadowDistance + component.range;
     if (!(cameraDistanceSquared <= limit * limit)) {
-        return;
+        return 0.0f;
     }
     const float fadeWidth = effectiveShadowDistance * SHADOW_FADE_FRACTION;
     const float fadeStart = limit - fadeWidth;
@@ -168,7 +174,13 @@ void AppendShadowCandidate(std::vector<PunctualShadowCandidate>& candidates, con
         constexpr float SMOOTHSTEP_SCALE = 2.0f;
         visibility = t * t * (SMOOTHSTEP_OFFSET - SMOOTHSTEP_SCALE * t);
     }
-    const float strength = std::clamp(component.shadowStrength, 0.0f, 1.0f) * visibility;
+    return std::clamp(component.shadowStrength, 0.0f, 1.0f) * visibility;
+}
+
+void AppendShadowCandidate(std::vector<PunctualShadowCandidate>& candidates, const Transform& transform,
+    const LightComponent& component, float shadowDistance, const PunctualSlot& slot, EntityID id)
+{
+    const float strength = ResolveShadowStrength(component, shadowDistance, slot.cameraDistanceSquared);
     if (!(strength > 0.0f)) {
         return;
     }
@@ -179,8 +191,8 @@ void AppendShadowCandidate(std::vector<PunctualShadowCandidate>& candidates, con
     const bool needsCube = component.type == LightType::Point
         || component.type == LightType::Sphere || component.type == LightType::Tube;
     candidates.push_back({
-        .punctualIndex = punctualIndex,
-        .legacySlot = legacySlot,
+        .punctualIndex = slot.punctualIndex,
+        .legacySlot = slot.legacySlot,
         .stencilVolume = component.type == LightType::Point && component.shadowMode == LightComponent::ShadowMode::STENCIL_VOLUME,
         .needsCube = needsCube,
         .cacheStaticDepth = component.type == LightType::Spot && component.shadowMode == LightComponent::ShadowMode::CACHED_STATIC,
@@ -194,7 +206,7 @@ void AppendShadowCandidate(std::vector<PunctualShadowCandidate>& candidates, con
         .bias = (std::max)(component.shadowBias, 0.0f),
         .strength = strength,
         .sourceRadius = (std::max)(component.sourceRadius, 0.0f),
-        .cameraDistanceSquared = cameraDistanceSquared,
+        .cameraDistanceSquared = slot.cameraDistanceSquared,
     });
 }
 
@@ -238,7 +250,7 @@ void CollectComponentLights(Scene& scene, const renderer::Camera& camera,
         const float cameraDistanceSquared = (transform.worldPosition - camera.m_position).LengthSq();
         AppendCookieCandidate(cookieCandidates, transform, *component, punctualIndex, legacySlot, cameraDistanceSquared);
         AppendShadowCandidate(shadowCandidates, transform, *component, settings.shadow.punctualShadowDistance,
-            punctualIndex, legacySlot, cameraDistanceSquared, id);
+            { punctualIndex, legacySlot, cameraDistanceSquared }, id);
     }
 }
 
@@ -247,14 +259,17 @@ void CollectComponentLights(Scene& scene, const renderer::Camera& camera,
 RenderLightExtraction ExtractRenderLights(Scene& scene, const renderer::Camera& camera,
     const renderer::RenderSettings& settings, uint32_t atlasResolution, bool experimentalFeaturesEnabled, bool stencilSupported)
 {
-    return ExtractRenderLights(scene, camera, settings, atlasResolution, experimentalFeaturesEnabled, stencilSupported, nullptr);
+    return ExtractRenderLights(scene, camera, settings, atlasResolution, experimentalFeaturesEnabled, PunctualShadowOptions{ stencilSupported, nullptr });
 }
 
 RenderLightExtraction ExtractRenderLights(Scene& scene, const renderer::Camera& camera,
     const renderer::RenderSettings& settings, uint32_t atlasResolution, bool experimentalFeaturesEnabled,
-    bool stencilSupported, renderer::PunctualShadowTileHistory* tileHistory)
+    const PunctualShadowOptions& shadowOptions)
 {
     using namespace light_extraction_detail;
+
+    const bool stencilSupported = shadowOptions.stencilSupported;
+    renderer::PunctualShadowTileHistory* tileHistory = shadowOptions.tileHistory;
 
     RenderLightExtraction output{};
     auto& lightData = output.lightData;

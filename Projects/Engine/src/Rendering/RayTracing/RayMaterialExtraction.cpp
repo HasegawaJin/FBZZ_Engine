@@ -54,6 +54,69 @@ bool VerifyRayDeformation(const renderer::RenderMeshItem& item, renderer::Resour
         && deformed->GetContentVersion() == item.Geometry().deformedContentVersion;
 }
 
+/// @brief 材質が宣言したテクスチャの slot マスクと、既知の slot に解決できなかった宣言の有無。
+struct DeclaredTextures {
+    uint32_t mask = 0;
+    bool unresolved = false;
+};
+
+/// @brief 材質アセットとスロットの上書きから、宣言済みのテクスチャを集める。
+DeclaredTextures CollectDeclaredTextures(const MaterialSlot& slot)
+{
+    DeclaredTextures declared;
+    const auto declareTexture = [&](const std::string& name, const std::string& texturePath) {
+        if (texturePath.empty()) {
+            return;
+        }
+        for (uint32_t i = 0; i < renderer::kMaterialTextureSlotCount; ++i) {
+            if (name != renderer::kMaterialTextureSlots[i].key) {
+                continue;
+            }
+            declared.mask |= 1u << i;
+            return;
+        }
+        declared.unresolved = true;
+    };
+    const auto materialAssetSnapshot = asset::ReadMaterialAuthoring(slot.GetMaterialAsset());
+    const auto slotAuthoringSnapshot = slot.ReadAuthoring();
+    const auto* materialAsset = materialAssetSnapshot ? &materialAssetSnapshot->Data() : nullptr;
+    const auto& textureOverrides = slotAuthoringSnapshot->Data().textureOverrides;
+    // 未ロードや無効な GPU handle でも、元 .mat の texture 指定を定数材質と誤認しない。
+    if (materialAsset) {
+        for (const auto& [name, texturePath] : materialAsset->textures) {
+            if (!textureOverrides.contains(name)) {
+                declareTexture(name, texturePath);
+            }
+        }
+    }
+    for (const auto& [name, texturePath] : textureOverrides) {
+        declareTexture(name, texturePath);
+    }
+    return declared;
+}
+
+/// @brief GBuffer の 96 bytes 外にある追加ローブ (clearcoat / sheen / anisotropy) が有効か。
+/// @note 範囲外の変数は有効とみなし、定数 metallic / roughness と誤認しない。
+bool HasAdvancedLobes(const renderer::IShader& shader, const renderer::Material& source)
+{
+    bool advancedLobes = false;
+    for (const auto* name : {"clearcoat", "sheen", "anisotropy"}) {
+        const auto* variable = shader.GetDescriptor().FindVar(name);
+        if (!variable) {
+            continue;
+        }
+        if (variable->offset > source.paramData.size()
+            || sizeof(float) > source.paramData.size() - variable->offset) {
+            advancedLobes = true;
+            continue;
+        }
+        float amount = 0;
+        std::memcpy(&amount, source.paramData.data() + variable->offset, sizeof(amount));
+        advancedLobes |= !std::isfinite(amount) || amount != 0;
+    }
+    return advancedLobes;
+}
+
 } // namespace
 
 void ExtractRayMaterial(const MaterialExtractionSource& input, renderer::RenderMaterial& material)
@@ -74,55 +137,10 @@ void ExtractRayMaterial(const MaterialExtractionSource& input, renderer::RenderM
     const bool unclipped = contract.HasOpaqueOutput();
     const auto* shader = resources.Get(material.shader);
     const bool standardGeometry = material.valid && shader && contract.HasStandardGeometry() && deformationVerified;
-    uint32_t declaredTextureMask = 0;
-    bool unresolvedTexture = false;
-    const auto declareTexture = [&](const std::string& name, const std::string& texturePath) {
-        if (texturePath.empty()) {
-            return;
-        }
-        for (uint32_t i = 0; i < renderer::kMaterialTextureSlotCount; ++i) {
-            if (name != renderer::kMaterialTextureSlots[i].key) {
-                continue;
-            }
-            declaredTextureMask |= 1u << i;
-            return;
-        }
-        unresolvedTexture = true;
-    };
-    const auto materialAssetSnapshot = asset::ReadMaterialAuthoring(slot.GetMaterialAsset());
-    const auto slotAuthoringSnapshot = slot.ReadAuthoring();
-    const auto* materialAsset = materialAssetSnapshot ? &materialAssetSnapshot->Data() : nullptr;
-    const auto& textureOverrides = slotAuthoringSnapshot->Data().textureOverrides;
-    // 未ロードや無効な GPU handle でも、元 .mat の texture 指定を定数材質と誤認しない。
-    if (materialAsset) {
-        for (const auto& [name, texturePath] : materialAsset->textures)
-            if (!textureOverrides.contains(name)) {
-                declareTexture(name, texturePath);
-            }
-    }
-    for (const auto& [name, texturePath] : textureOverrides) {
-        declareTexture(name, texturePath);
-    }
-    bool advancedLobes = false;
-    if (pbr && shader && source) {
-        // GBuffer の 96 bytes 外にある追加ローブを、定数 metallic / roughness と誤認しない。
-        for (const auto* name : {"clearcoat", "sheen", "anisotropy"}) {
-            const auto* variable = shader->GetDescriptor().FindVar(name);
-            if (!variable) {
-                continue;
-            }
-            if (variable->offset > source->paramData.size()
-                || sizeof(float) > source->paramData.size() - variable->offset) {
-                advancedLobes = true;
-                continue;
-            }
-            float amount = 0;
-            std::memcpy(&amount, source->paramData.data() + variable->offset, sizeof(amount));
-            advancedLobes |= !std::isfinite(amount) || amount != 0;
-        }
-    }
+    const auto declared = CollectDeclaredTextures(slot);
+    const bool advancedLobes = pbr && shader && source && HasAdvancedLobes(*shader, *source);
     auto& payload = renderer::EditRayMaterial(material);
-    payload.surface = source ? renderer::ResolveRaySurface({.material = *source, .canonicalParams = material.gbufferParams, .standardPbr = standardGeometry && pbr, .declaredTextureMask = declaredTextureMask, .unresolvedTexture = unresolvedTexture, .advancedLobes = advancedLobes}, resources)
+    payload.surface = source ? renderer::ResolveRaySurface({.material = *source, .canonicalParams = material.gbufferParams, .standardPbr = standardGeometry && pbr, .declaredTextureMask = declared.mask, .unresolvedTexture = declared.unresolved, .advancedLobes = advancedLobes}, resources)
         : renderer::ResolveConstantSurfaceMaterial(material.gbufferParams, false);
     // 表面解決では GPU 未転送のテクスチャ指定も残るため、被覆判定にはそのマスクを使う。
     if (unclipped) {

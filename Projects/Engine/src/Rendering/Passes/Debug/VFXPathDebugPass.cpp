@@ -56,6 +56,90 @@ void DrawPath(const RenderViewInputs& ctx, const std::vector<math::Vector3>& poi
     ctx.debugDraw->Sphere(points.front(), marker * 3.0f, kEndColor);
 }
 
+/// @brief Trail (ビーム・リングバッファ) の経路を points へ積んで描く。
+void DrawTrailPath(const RenderViewInputs& ctx, const GameObject& go, const TrailComponent& trail,
+                   std::vector<math::Vector3>& points)
+{
+    const Transform& tf = go.transform;
+    points.clear();
+    if (trail.beamMode) {
+        const auto place = [&](const math::Vector3& p) {
+            return trail.beamWorldSpace ? p : LocalToWorld(tf, p);
+        };
+        points.push_back(place(trail.beamStart));
+        for (const math::Vector3& p : trail.beamPoints) {
+            points.push_back(place(p));
+        }
+        points.push_back(place(trail.beamEnd));
+    } else if (!trail.pointBuffer.empty()) {
+        // リングバッファ。論理順は ringHead から ringCount 個 (ワールド座標)。
+        const size_t capacity = trail.pointBuffer.size();
+        const int count = std::clamp(trail.ringCount, 0, static_cast<int>(capacity));
+        for (int i = 0; i < count; ++i) {
+            points.push_back(
+                trail.pointBuffer[static_cast<size_t>(trail.ringHead + i) % capacity].position);
+        }
+    }
+    DrawPath(ctx, points, false);
+}
+
+/// @brief MeshTrail のサンプル位置 (リングバッファの論理順) を points へ積んで描く。
+void DrawMeshTrailPath(const RenderViewInputs& ctx, const MeshTrailComponent& meshTrail,
+                       std::vector<math::Vector3>& points)
+{
+    points.clear();
+    const size_t capacity = meshTrail.samples.size();
+    const int count = std::clamp(meshTrail.sampleCount, 0, static_cast<int>(capacity));
+    for (int i = 0; i < count; ++i) {
+        points.push_back(
+            meshTrail.samples[static_cast<size_t>(meshTrail.sampleHead + i) % capacity].position);
+    }
+    DrawPath(ctx, points, false);
+}
+
+/// @brief LineRenderer の点列を、空間に応じてワールド座標へ直して描く。
+void DrawLineRendererPath(const RenderViewInputs& ctx, const GameObject& go, const LineRendererComponent& line,
+                          std::vector<math::Vector3>& points)
+{
+    points.clear();
+    for (const math::Vector3& p : line.points) {
+        points.push_back(line.space == LineSpace::World ? p : LocalToWorld(go.transform, p));
+    }
+    DrawPath(ctx, points, line.loop);
+}
+
+/// @brief VFXLine の端点間の垂れ下がる経路を描く。
+void DrawVFXLinePath(const RenderViewInputs& ctx, const GameObject& go, const VFXLineComponent& vfxLine,
+                     std::vector<math::Vector3>& points)
+{
+    const Transform& tf = go.transform;
+    points.clear();
+    const GameObject* fromObject = vfxLine.fromEntity.Resolve(ctx.scene);
+    const GameObject* toObject   = vfxLine.toEntity.Resolve(ctx.scene);
+    const math::Vector3 from = (fromObject ? fromObject->transform.worldPosition : tf.worldPosition)
+        + vfxLine.fromOffset;
+    const math::Vector3 to = toObject ? toObject->transform.worldPosition
+                                      : LocalToWorld(tf, vfxLine.toPoint);
+    const bool lightning = vfxLine.mode == VFXLineMode::Lightning;
+    AppendSaggedPath(points, from, to, lightning ? 1 : vfxLine.beamSegments,
+                     lightning ? 0.0f : vfxLine.sag);
+    DrawPath(ctx, points, false);
+}
+
+/// @brief VFXBeam の端点間の垂れ下がる経路を描く。
+void DrawVFXBeamPath(const RenderViewInputs& ctx, const VFXBeamComponent& beam, std::vector<math::Vector3>& points)
+{
+    points.clear();
+    const GameObject* fromObject = beam.fromEntity.Resolve(ctx.scene);
+    const GameObject* toObject   = beam.toEntity.Resolve(ctx.scene);
+    const math::Vector3 from = (fromObject ? fromObject->transform.worldPosition : beam.fromPoint)
+        + beam.fromOffset;
+    const math::Vector3 to = (toObject ? toObject->transform.worldPosition : beam.toPoint)
+        + beam.toOffset;
+    AppendSaggedPath(points, from, to, beam.segments, beam.sag);
+    DrawPath(ctx, points, false);
+}
+
 } // namespace
 
 std::string_view VFXPathDebugPass::Name() const
@@ -75,74 +159,21 @@ void VFXPathDebugPass::Execute(renderer::PassResources&, const RenderViewInputs&
         if (!go.activeInHierarchy() || !IsSelectedForDebug(go, ctx)) {
             continue;
         }
-        const Transform& tf = go.transform;
 
         if (const auto* trail = go.GetComponent<TrailComponent>(); trail && trail->enabled) {
-            m_points.clear();
-            if (trail->beamMode) {
-                const auto place = [&](const math::Vector3& p) {
-                    return trail->beamWorldSpace ? p : LocalToWorld(tf, p);
-                };
-                m_points.push_back(place(trail->beamStart));
-                for (const math::Vector3& p : trail->beamPoints) {
-                    m_points.push_back(place(p));
-                }
-                m_points.push_back(place(trail->beamEnd));
-            } else if (!trail->pointBuffer.empty()) {
-                // リングバッファ。論理順は ringHead から ringCount 個 (ワールド座標)。
-                const size_t capacity = trail->pointBuffer.size();
-                const int count = std::clamp(trail->ringCount, 0, static_cast<int>(capacity));
-                for (int i = 0; i < count; ++i) {
-                    m_points.push_back(
-                        trail->pointBuffer[static_cast<size_t>(trail->ringHead + i) % capacity].position);
-                }
-            }
-            DrawPath(ctx, m_points, false);
+            DrawTrailPath(ctx, go, *trail, m_points);
         }
-
         if (const auto* meshTrail = go.GetComponent<MeshTrailComponent>(); meshTrail && !meshTrail->samples.empty()) {
-            m_points.clear();
-            const size_t capacity = meshTrail->samples.size();
-            const int count = std::clamp(meshTrail->sampleCount, 0, static_cast<int>(capacity));
-            for (int i = 0; i < count; ++i) {
-                m_points.push_back(
-                    meshTrail->samples[static_cast<size_t>(meshTrail->sampleHead + i) % capacity].position);
-            }
-            DrawPath(ctx, m_points, false);
+            DrawMeshTrailPath(ctx, *meshTrail, m_points);
         }
-
         if (const auto* line = go.GetComponent<LineRendererComponent>(); line && line->enabled) {
-            m_points.clear();
-            for (const math::Vector3& p : line->points) {
-                m_points.push_back(line->space == LineSpace::World ? p : LocalToWorld(tf, p));
-            }
-            DrawPath(ctx, m_points, line->loop);
+            DrawLineRendererPath(ctx, go, *line, m_points);
         }
-
         if (const auto* vfxLine = go.GetComponent<VFXLineComponent>(); vfxLine && vfxLine->enabled) {
-            m_points.clear();
-            const GameObject* fromObject = vfxLine->fromEntity.Resolve(ctx.scene);
-            const GameObject* toObject   = vfxLine->toEntity.Resolve(ctx.scene);
-            const math::Vector3 from = (fromObject ? fromObject->transform.worldPosition : tf.worldPosition)
-                + vfxLine->fromOffset;
-            const math::Vector3 to = toObject ? toObject->transform.worldPosition
-                                              : LocalToWorld(tf, vfxLine->toPoint);
-            const bool lightning = vfxLine->mode == VFXLineMode::Lightning;
-            AppendSaggedPath(m_points, from, to, lightning ? 1 : vfxLine->beamSegments,
-                             lightning ? 0.0f : vfxLine->sag);
-            DrawPath(ctx, m_points, false);
+            DrawVFXLinePath(ctx, go, *vfxLine, m_points);
         }
-
         if (const auto* beam = go.GetComponent<VFXBeamComponent>(); beam && beam->enabled) {
-            m_points.clear();
-            const GameObject* fromObject = beam->fromEntity.Resolve(ctx.scene);
-            const GameObject* toObject   = beam->toEntity.Resolve(ctx.scene);
-            const math::Vector3 from = (fromObject ? fromObject->transform.worldPosition : beam->fromPoint)
-                + beam->fromOffset;
-            const math::Vector3 to = (toObject ? toObject->transform.worldPosition : beam->toPoint)
-                + beam->toOffset;
-            AppendSaggedPath(m_points, from, to, beam->segments, beam->sag);
-            DrawPath(ctx, m_points, false);
+            DrawVFXBeamPath(ctx, *beam, m_points);
         }
     }
     ctx.debugDraw->Flush();

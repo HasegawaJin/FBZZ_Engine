@@ -152,32 +152,138 @@ void InvalidateCollectedRenderers(SkinningPreparationInputs& inputs, AnimationSk
     }
 }
 
+namespace {
+
+/// @brief 計測: 出力の要求元と入力の種別ごとに Renderer の数を数える。
+void RecordRendererDemand(SkinningPassState& pass, GameObject& go, const SkinnedMeshRenderer& smr)
+{
+    auto* trace = pass.trace;
+    ++trace->renderersEligible;
+    ++trace->legacyEnteredRenderers;
+    const auto observation=skinning_demand_detail::ObserveRendererDemand(pass.inputs.legacyContext,go,smr,pass.demand);
+    ++trace->demandObservedRenderers;
+    if(observation.provisionalColorExcluded) {
+        ++trace->provisionalColorExcludedRenderers;
+    }
+    if(observation.conservativeNonColorRequired) {
+        ++trace->conservativeNonColorRequiredRenderers;
+    }
+    if(observation.provisionalColorExcluded && !observation.conservativeNonColorRequired) {
+        ++trace->provisionalNoKnownConsumerRenderers;
+    }
+    for(uint32_t reason=0;reason<skinning_demand_detail::REASON_COUNT;++reason)
+        if((observation.reasons&(uint32_t{1}<<reason))!=0) {
+            ++trace->outputDemandReasonRenderers[reason];
+        }
+    for(uint32_t flag=0;flag<skinning_demand_detail::INPUT_FLAG_COUNT;++flag)
+        if((observation.inputFlags&(uint32_t{1}<<flag))!=0) {
+            ++trace->inputObservedRenderers[flag];
+        }
+}
+
+/// @brief 祖先から最も近い Animator を探し、step の anim と animatorEntity に書く。無ければ null と INVALID。
+void ResolveAnimator(GameObject& go, RendererStep& step)
+{
+    step.anim = nullptr;
+    step.animatorEntity = EntityID::INVALID;
+    for (GameObject* current = &go; current; current = current->GetParent()) {
+        if (auto* candidate = current->GetComponent<AnimatorComponent>()) {
+            step.anim = candidate;
+            step.animatorEntity = current->GetID();
+            break;
+        }
+    }
+}
+
+/// @brief Animator の行列か、無ければスケルトンの基準姿勢を返す。どちらも無ければ null。
+const std::vector<math::Matrix4>* ResolvePoseMatrices(const AnimatorComponent* anim, const SkinnedMeshRenderer& smr)
+{
+    return anim && !anim->boneMatrices.empty() ? &anim->boneMatrices
+        : smr.model->skeleton && !smr.model->skeleton->referencePose.empty()
+            ? &smr.model->skeleton->referencePose : nullptr;
+}
+
+/// @brief モデルが差し替わったら、旧モデルの頂点数で確保したバッファを捨てる。
+void ReleaseOutdatedSkinnedBuffers(SkinningPassState& pass, SkinnedMeshRenderer& smr)
+{
+    if (smr.skinnedBufferModel == smr.model) {
+        return;
+    }
+    for (auto& handle : smr.skinnedVertexBuffers)
+        if (handle.IsValid()) {
+            if(pass.trace) {
+                ++pass.trace->outputReleaseCalls;
+            }
+            pass.inputs.resources.Release(handle.Get());
+        }
+    smr.skinnedVertexBuffers.clear();
+    smr.skinnedBufferModel = smr.model;
+    smr.gpuSkinnedThisFrame = false;
+    smr.gpuSkinningFrame = (std::numeric_limits<uint64_t>::max)();
+    smr.gpuSkinningVertexCount = 0;
+    smr.gpuSkinningDispatchCount = 0;
+    smr.gpuSkinningContent.clear();
+}
+
+/// @brief 読み取り対象の列挙: 待機後の照合に使う識別情報を控え、入力頂点と出力頂点のバッファを列挙する。
+void CaptureBufferReadTargets(SkinningPassState& pass, RendererStep& step)
+{
+    auto& inputs = pass.inputs;
+    auto& resources = inputs.resources;
+    const auto* smr = step.smr;
+    step.readSceneGeneration = inputs.scene.GetRenderSceneGeneration();
+    step.readComponentLifetime = inputs.scene.GetComponentLifetime<SkinnedMeshRenderer>(step.entity);
+    step.readResourceOwner = resources.GetInstanceId();
+    step.readResourceEpoch = resources.Lifetime().CurrentEpoch();
+    step.readResourceFrame = resources.Lifetime().FrameStamp();
+    step.readModel = smr->model;
+    step.readSlotCount = smr->SubmeshCount();
+    auto& bufferHandles = step.bufferHandles;
+    bufferHandles.clear();
+    for (size_t slot = 0; slot < step.readSlotCount; ++slot) {
+        const auto* mesh = smr->SubmeshMesh(slot);
+        bufferHandles.push_back(mesh ? smr->ResolveSlotVertexBuffer(slot, mesh->vertexBuffer)
+                                     : renderer::ResourceHandle<renderer::BufferTag>{});
+        bufferHandles.push_back(mesh ? smr->ResolveSlotSkinnedVertexBuffer(slot)
+                                     : renderer::ResourceHandle<renderer::BufferTag>{});
+    }
+    step.bufferStates.resize(bufferHandles.size());
+}
+
+/// @brief 待機前に控えた Scene・コンポーネントの識別情報が、待機後も同じか。
+bool IsSameComponentAfterRead(SkinningPassState& pass, const RendererStep& step, SkinnedMeshRenderer* resumedRenderer)
+{
+    auto& scene = pass.inputs.scene;
+    auto* resumedObject = scene.GetGameObject(step.entity);
+    return scene.GetRenderSceneGeneration() == step.readSceneGeneration
+        && resumedObject == step.object && resumedRenderer
+        && scene.GetComponentLifetime<SkinnedMeshRenderer>(step.entity) == step.readComponentLifetime;
+}
+
+/// @brief 待機前に読んだバッファ状態を、サブメッシュの構成とバッファが同じときだけ使えるとする。
+bool CanUseReadBufferStates(const SkinnedMeshRenderer& smr, const RendererStep& step)
+{
+    bool useBufferStates = smr.model == step.readModel && smr.SubmeshCount() == step.readSlotCount;
+    const auto& bufferHandles = step.bufferHandles;
+    for (size_t slot = 0; useBufferStates && slot < step.readSlotCount; ++slot) {
+        const auto* mesh = smr.SubmeshMesh(slot);
+        useBufferStates = (mesh ? smr.ResolveSlotVertexBuffer(slot, mesh->vertexBuffer)
+                               : renderer::ResourceHandle<renderer::BufferTag>{}) == bufferHandles[slot * 2]
+            && (mesh ? smr.ResolveSlotSkinnedVertexBuffer(slot)
+                     : renderer::ResourceHandle<renderer::BufferTag>{}) == bufferHandles[slot * 2 + 1];
+    }
+    return useBufferStates;
+}
+
+}
+
 /// @note 描画対象でない Renderer や、姿勢を解決できない Renderer はここで打ち切る。
 /// @note 出力配列は model->meshes と同じ添字で確保し、読み取り対象のバッファ列挙までを行う。
 StageResult BeginRenderer(SkinningPassState& pass, RendererStep& step)
 {
     auto& inputs = pass.inputs;
-    auto& resources = inputs.resources;
     auto* trace = pass.trace;
-    const auto& demand = pass.demand;
-    const bool rayDemand = pass.rayDemand;
-    const EntityID entity = step.entity;
-    auto*& smr = step.smr;
-    auto*& anim = step.anim;
-    auto& animatorEntity = step.animatorEntity;
-    auto*& matrices = step.matrices;
-    auto& meshCount = step.meshCount;
-    auto& bufferHandles = step.bufferHandles;
-    auto& bufferStates = step.bufferStates;
-    auto& readSceneGeneration = step.readSceneGeneration;
-    auto& readComponentLifetime = step.readComponentLifetime;
-    auto& readResourceOwner = step.readResourceOwner;
-    auto& readResourceEpoch = step.readResourceEpoch;
-    auto& readResourceFrame = step.readResourceFrame;
-    auto& readModel = step.readModel;
-    auto& readSlotCount = step.readSlotCount;
-
-    auto* object = inputs.scene.GetGameObject(entity);
+    auto* object = inputs.scene.GetGameObject(step.entity);
     if (!object) {
         return StageResult::DONE;
     }
@@ -188,107 +294,36 @@ StageResult BeginRenderer(SkinningPassState& pass, RendererStep& step)
     if (!go.activeInHierarchy()) {
         return StageResult::DONE;
     }
+    auto*& smr = step.smr;
     smr = go.GetComponent<SkinnedMeshRenderer>();
     if(trace && smr) {
         ++trace->renderersVisited;
     }
-    if (!smr || !smr->enabled || (!smr->lodVisible && !rayDemand) || !smr->model) {
+    if (!smr || !smr->enabled || (!smr->lodVisible && !pass.rayDemand) || !smr->model) {
         return StageResult::DONE;
     }
-
     if(trace) {
-        // 計測: 出力の要求元と入力の種別ごとに Renderer の数を数える。
-        ++trace->renderersEligible;
-        ++trace->legacyEnteredRenderers;
-        const auto observation=skinning_demand_detail::ObserveRendererDemand(inputs.legacyContext,go,*smr,demand);
-        ++trace->demandObservedRenderers;
-        if(observation.provisionalColorExcluded) {
-            ++trace->provisionalColorExcludedRenderers;
-        }
-        if(observation.conservativeNonColorRequired) {
-            ++trace->conservativeNonColorRequiredRenderers;
-        }
-        if(observation.provisionalColorExcluded && !observation.conservativeNonColorRequired) {
-            ++trace->provisionalNoKnownConsumerRenderers;
-        }
-        for(uint32_t reason=0;reason<skinning_demand_detail::REASON_COUNT;++reason)
-            if((observation.reasons&(uint32_t{1}<<reason))!=0) {
-                ++trace->outputDemandReasonRenderers[reason];
-            }
-        for(uint32_t flag=0;flag<skinning_demand_detail::INPUT_FLAG_COUNT;++flag)
-            if((observation.inputFlags&(uint32_t{1}<<flag))!=0) {
-                ++trace->inputObservedRenderers[flag];
-            }
+        RecordRendererDemand(pass, go, *smr);
     }
 
     // ポーズの解決: 祖先から Animator を探し、その行列かスケルトンの基準姿勢を使う。
     // どちらも無ければ、レイ用に未変形の出力を公開しないよう状態を戻して打ち切る。
-    anim = nullptr;
-    animatorEntity = EntityID::INVALID;
-    for (GameObject* current = &go; current; current = current->GetParent()) {
-        if (auto* candidate = current->GetComponent<AnimatorComponent>()) {
-            anim = candidate;
-            animatorEntity = current->GetID();
-            break;
-        }
-    }
-    matrices = anim && !anim->boneMatrices.empty() ? &anim->boneMatrices
-        : smr->model->skeleton && !smr->model->skeleton->referencePose.empty()
-            ? &smr->model->skeleton->referencePose : nullptr;
-    if (!matrices) {
+    ResolveAnimator(go, step);
+    step.matrices = ResolvePoseMatrices(step.anim, *smr);
+    if (!step.matrices) {
         // ポーズ未解決時に、レイ用として単位行列や未変形頂点を公開しない。
-        smr->gpuSkinnedThisFrame = false;
-        smr->gpuSkinningFrame = (std::numeric_limits<uint64_t>::max)();
-        smr->gpuSkinningVertexCount = 0;
-        smr->gpuSkinningDispatchCount = 0;
-        smr->gpuSkinningContent.clear();
-        smr->preparedSkinning.reset();
-        smr->preparedSkinningRows.clear();
-        smr->preparedSkinningFrame = (std::numeric_limits<uint64_t>::max)();
+        InvalidatePublication(*smr);
         return StageResult::DONE;
     }
 
-    // モデルが差し替わったら、旧モデルの頂点数で確保したバッファを捨てる。
-    if (smr->skinnedBufferModel != smr->model) {
-        for (auto& handle : smr->skinnedVertexBuffers)
-            if (handle.IsValid()) {
-                if(trace) {
-                    ++trace->outputReleaseCalls;
-                }
-                resources.Release(handle.Get());
-            }
-        smr->skinnedVertexBuffers.clear();
-        smr->skinnedBufferModel = smr->model;
-        smr->gpuSkinnedThisFrame = false;
-        smr->gpuSkinningFrame = (std::numeric_limits<uint64_t>::max)();
-        smr->gpuSkinningVertexCount = 0;
-        smr->gpuSkinningDispatchCount = 0;
-        smr->gpuSkinningContent.clear();
-    }
+    ReleaseOutdatedSkinnedBuffers(pass, *smr);
 
     // 出力バッファ配列は model->meshes と同じ添字で確保する。ローカルスロット数まで
     // 詰めないのは、ShadowPass / ForwardPass も同じ添字で引くため。多少の空きスロット
     // より、添字が 1 つに定まっていることを優先する。
-    // 読み取り対象の列挙: 待機後の照合に使う識別情報を控え、入力頂点と出力頂点のバッファを列挙する。
-    meshCount = smr->model->meshes.size();
-    smr->skinnedVertexBuffers.resize(meshCount);
-
-    readSceneGeneration = inputs.scene.GetRenderSceneGeneration();
-    readComponentLifetime = inputs.scene.GetComponentLifetime<SkinnedMeshRenderer>(entity);
-    readResourceOwner = resources.GetInstanceId();
-    readResourceEpoch = resources.Lifetime().CurrentEpoch();
-    readResourceFrame = resources.Lifetime().FrameStamp();
-    readModel = smr->model;
-    readSlotCount = smr->SubmeshCount();
-    bufferHandles.clear();
-    for (size_t slot = 0; slot < readSlotCount; ++slot) {
-        const auto* mesh = smr->SubmeshMesh(slot);
-        bufferHandles.push_back(mesh ? smr->ResolveSlotVertexBuffer(slot, mesh->vertexBuffer)
-                                     : renderer::ResourceHandle<renderer::BufferTag>{});
-        bufferHandles.push_back(mesh ? smr->ResolveSlotSkinnedVertexBuffer(slot)
-                                     : renderer::ResourceHandle<renderer::BufferTag>{});
-    }
-    bufferStates.resize(bufferHandles.size());
+    step.meshCount = smr->model->meshes.size();
+    smr->skinnedVertexBuffers.resize(step.meshCount);
+    CaptureBufferReadTargets(pass, step);
     return StageResult::NEXT;
 }
 
@@ -298,57 +333,34 @@ StageResult ResumeAfterBufferRead(SkinningPassState& pass, RendererStep& step)
 {
     auto& inputs = pass.inputs;
     auto& resources = inputs.resources;
-    auto& bufferReads = pass.bufferReads;
-    const bool packed = pass.packed;
-    const bool rayDemand = pass.rayDemand;
-    auto& bakeRequests = pass.bakeRequests;
-    const EntityID entity = step.entity;
     auto& go = *step.object;
-    auto* object = step.object;
     auto*& smr = step.smr;
-    auto*& anim = step.anim;
-    auto& animatorEntity = step.animatorEntity;
-    auto*& matrices = step.matrices;
-    auto& meshCount = step.meshCount;
-    auto& bufferHandles = step.bufferHandles;
-    auto& bufferStates = step.bufferStates;
-    auto& readSceneGeneration = step.readSceneGeneration;
-    auto& readComponentLifetime = step.readComponentLifetime;
-    auto& readResourceOwner = step.readResourceOwner;
-    auto& readResourceEpoch = step.readResourceEpoch;
-    auto& readResourceFrame = step.readResourceFrame;
-    auto& readModel = step.readModel;
-    auto& readSlotCount = step.readSlotCount;
-    auto& useBufferStates = step.useBufferStates;
+    const size_t meshCount = step.meshCount;
 
     // 待機後の再検証: バッファの状態を読み、待機中に Scene や資源が変わっていないかを確かめる。
     // 変わっていれば、この Renderer の準備を打ち切る。
-    bufferReads.Read(bufferHandles, bufferStates);
+    pass.bufferReads.Read(step.bufferHandles, step.bufferStates);
     // 待機中にシーン編集が発生し得るため、コンポーネント配列を再取得して待機前の識別情報を検証する。
-    auto* resumedObject = inputs.scene.GetGameObject(entity);
-    auto* resumedRenderer = inputs.scene.GetComponent<SkinnedMeshRenderer>(entity);
-    const bool sameComponent = inputs.scene.GetRenderSceneGeneration() == readSceneGeneration
-        && resumedObject == object && resumedRenderer
-        && inputs.scene.GetComponentLifetime<SkinnedMeshRenderer>(entity) == readComponentLifetime;
-    if (!sameComponent) {
+    auto* resumedRenderer = inputs.scene.GetComponent<SkinnedMeshRenderer>(step.entity);
+    if (!IsSameComponentAfterRead(pass, step, resumedRenderer)) {
         return StageResult::DONE;
     }
 
     // 同じコンポーネントでも、資源管理元・世代・フレームが変われば待機前の読み取り結果を使わない。
-    const bool sameResourceFrame = resources.GetInstanceId() == readResourceOwner
-        && readResourceEpoch.IsCurrent(resources) && resources.Lifetime().FrameStamp() == readResourceFrame;
+    const bool sameResourceFrame = resources.GetInstanceId() == step.readResourceOwner
+        && step.readResourceEpoch.IsCurrent(resources) && resources.Lifetime().FrameStamp() == step.readResourceFrame;
     if (!sameResourceFrame) {
         return StageResult::DONE;
     }
 
     smr = resumedRenderer;
-    if (smr->model != readModel) {
+    if (smr->model != step.readModel) {
         if (smr->skinnedBufferModel != smr->model) {
             InvalidatePublication(*smr);
         }
         return StageResult::DONE;
     }
-    if (!go.activeInHierarchy() || !smr->enabled || (!smr->lodVisible && !rayDemand) || !smr->model) {
+    if (!go.activeInHierarchy() || !smr->enabled || (!smr->lodVisible && !pass.rayDemand) || !smr->model) {
         return StageResult::DONE;
     }
     if (smr->model->meshes.size() != meshCount) {
@@ -360,32 +372,16 @@ StageResult ResumeAfterBufferRead(SkinningPassState& pass, RendererStep& step)
         smr->skinnedVertexBuffers.resize(meshCount);
     }
     // バッファ状態の再利用可否: サブメッシュの構成とバッファが待機前と同じときだけ、読み取った状態を使う。
-    useBufferStates = smr->model == readModel && smr->SubmeshCount() == readSlotCount;
-    for (size_t slot = 0; useBufferStates && slot < readSlotCount; ++slot) {
-        const auto* mesh = smr->SubmeshMesh(slot);
-        useBufferStates = (mesh ? smr->ResolveSlotVertexBuffer(slot, mesh->vertexBuffer)
-                               : renderer::ResourceHandle<renderer::BufferTag>{}) == bufferHandles[slot * 2]
-            && (mesh ? smr->ResolveSlotSkinnedVertexBuffer(slot)
-                     : renderer::ResourceHandle<renderer::BufferTag>{}) == bufferHandles[slot * 2 + 1];
-    }
+    step.useBufferStates = CanUseReadBufferStates(*smr, step);
     // 待機でポーズ配列の位置が変わり得るため、GPU 資源の取得後に現在の所有者を解決する。
-    anim = nullptr;
-    animatorEntity = EntityID::INVALID;
-    for (GameObject* current = &go; current; current = current->GetParent()) {
-        if (auto* candidate = current->GetComponent<AnimatorComponent>()) {
-            anim = candidate;
-            animatorEntity = current->GetID();
-            break;
-        }
-    }
+    ResolveAnimator(go, step);
+    auto* anim = step.anim;
     // 待機後のポーズ再取得: ベイク再生の要求を登録し、行列の参照先を改めて解決する。
-    if (packed && anim && anim->boneBake.active && anim->boneBakeMode >= static_cast<int>(BoneBakeMode::GPU_SHARED)) {
-        bakeRequests.push_back({UINT32_MAX, &anim->boneBake, smr->model, animatorEntity, inputs.scene.GetComponentLifetime<AnimatorComponent>(animatorEntity)});
+    if (pass.packed && anim && anim->boneBake.active && anim->boneBakeMode >= static_cast<int>(BoneBakeMode::GPU_SHARED)) {
+        pass.bakeRequests.push_back({UINT32_MAX, &anim->boneBake, smr->model, step.animatorEntity, inputs.scene.GetComponentLifetime<AnimatorComponent>(step.animatorEntity)});
     }
-    matrices = anim && !anim->boneMatrices.empty() ? &anim->boneMatrices
-        : smr->model->skeleton && !smr->model->skeleton->referencePose.empty()
-            ? &smr->model->skeleton->referencePose : nullptr;
-    if (!matrices) {
+    step.matrices = ResolvePoseMatrices(anim, *smr);
+    if (!step.matrices) {
         InvalidatePublication(*smr);
         return StageResult::DONE;
     }

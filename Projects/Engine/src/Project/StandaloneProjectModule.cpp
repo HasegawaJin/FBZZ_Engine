@@ -162,8 +162,8 @@ void StandaloneProjectModule::OnRender()
     uiOptions.targetView = UIRenderTargetView::GameViewport;
     uiOptions.context = &m_runtime.GetGameUIContext();
 
-    RenderSystem(*activeScene, m_renderer, m_resources, gameCamera, {}, &m_settings.render,
-                 Layer::Everything, { .ui = &uiOptions, .debugView = &m_settings.debugView });
+    RenderSystem(*activeScene, m_renderer, m_resources, gameCamera, { {}, &m_settings.render, Layer::Everything },
+                 { .ui = &uiOptions, .debugView = &m_settings.debugView });
     {
         FBZZ_PROFILE_SCOPE("Renderer::EndFrame");
         m_renderer.EndFrame();

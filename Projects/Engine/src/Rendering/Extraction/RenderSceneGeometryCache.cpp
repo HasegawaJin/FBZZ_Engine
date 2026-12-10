@@ -249,18 +249,26 @@ FrameGeometryView BuildViewMeshInputsFromCache(RenderFrameGeometryCache& cache, 
     return { std::move(snapshot), std::nullopt };
 }
 
+/// @brief 後続ビューへ公開する形状キャッシュの、抽出時に決まった付帯情報。
+struct GeometryPublishInfo {
+    bool rayTracingInputs;                                     ///< レイトレーシング用の入力を含む形状か。
+    renderer::ResourceEpoch resourceEpoch;                     ///< 形状を作った時点の資源の世代。
+    uint64_t staticGeometryRevision;                           ///< 静的形状キャッシュのリビジョン。
+    const std::optional<SkinnedObjectRange>& skinnedObjects;   ///< スキン付き物体の範囲 (融合走査のときだけ)。
+};
+
 void CacheMeshInputsForLaterViews(RenderFrameGeometryCache& cache, const RenderViewInputs& context,
-    const std::shared_ptr<renderer::RenderInputs>& snapshot, bool rayTracingInputs, renderer::ResourceEpoch resourceEpoch,
-    uint64_t staticGeometryRevision, const std::optional<SkinnedObjectRange>& skinnedObjects)
+    const std::shared_ptr<renderer::RenderInputs>& snapshot, const GeometryPublishInfo& info)
 {
+    const auto& skinnedObjects = info.skinnedObjects;
     FBZZ_PROFILE_SCOPE("RenderSceneExtractor::GeometryCachePublish");
     cache.materialResolver.reset();
     cache.scene = &context.scene;
     cache.resources = &context.resources;
     cache.frameStamp = context.frameCount;
-    cache.resourceEpoch = resourceEpoch;
-    cache.staticGeometryRevision = staticGeometryRevision;
-    cache.rayTracingInputs = rayTracingInputs;
+    cache.resourceEpoch = info.resourceEpoch;
+    cache.staticGeometryRevision = info.staticGeometryRevision;
+    cache.rayTracingInputs = info.rayTracingInputs;
     cache.identityPalette = context.handles.bindPoseSkinningCB;
     auto geometry = PublishObjectGeometry(*snapshot);
     const auto& snapshotView = snapshot->View();
@@ -421,12 +429,13 @@ FrameGeometryView GetOrBuildViewMeshInputs(const RenderViewInputs& context, Rend
         .rayTracingInputs = rayTracingInputs,
         .extractItemMaterialState = false,
         .fuseColorEligibility = fusedScans,
+        .identityPalette = context.handles.bindPoseSkinningCB,
     };
-    BuildSceneMeshInputs(*snapshot, context.scene, context.frameCount, context.handles.bindPoseSkinningCB,
+    BuildSceneMeshInputs(*snapshot, context.scene, context.frameCount,
         options, &builtStaticRevision, skinnedObjects ? &*skinnedObjects : nullptr);
     if (frameCache) {
-        CacheMeshInputsForLaterViews(*frameCache, context, snapshot, rayTracingInputs, resourceEpoch,
-            builtStaticRevision, skinnedObjects);
+        CacheMeshInputsForLaterViews(*frameCache, context, snapshot,
+            { rayTracingInputs, resourceEpoch, builtStaticRevision, skinnedObjects });
     }
     return { std::move(snapshot), skinnedObjects };
 }

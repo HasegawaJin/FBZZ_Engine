@@ -84,10 +84,46 @@ TerrainHeightRegion NeighborHeightPreview(const TerrainComponent& source, const 
     };
 }
 
-void InvalidateNeighborTerrainChunks(TerrainRenderCache& cache, Scene& scene, renderer::ResourceManager& resources,
-    const TerrainGridLookup& gridLookup, EntityID entity, const TerrainComponent& terrain, const TerrainHeightRegion* region)
+/// @brief 隣接タイルの編集元。region が null のときは隣接側のチャンクキャッシュを全消去する。
+struct TerrainNeighborEditSource {
+    EntityID entity;                     ///< 編集したタイルのエンティティ
+    const TerrainComponent* terrain;     ///< 編集したタイルの地形
+    const TerrainHeightRegion* region;   ///< 編集した高さの矩形 (null なら全消去)
+};
+
+/// @brief 編集タイルから見た隣接タイルの格子上の差。
+struct TerrainTileOffset {
+    int x = 0; ///< X 方向の差
+    int z = 0; ///< Z 方向の差
+};
+
+/// @brief 1 つの隣接タイル (編集タイルからの格子上の差 offset) のキャッシュを無効化する。
+void InvalidateNeighborTile(TerrainRenderCache& cache, Scene& scene, renderer::ResourceManager& resources,
+    const TerrainNeighborEditSource& source, EntityID neighborId, const TerrainTileOffset& offset)
 {
-    const auto* position = gridLookup.Find(entity);
+    const auto cached = cache.entities.find(neighborId.index);
+    if (cached == cache.entities.end() || cached->second.entityId != neighborId) {
+        return;
+    }
+    const auto* neighbor = scene.GetComponent<TerrainComponent>(neighborId);
+    if (!neighbor) {
+        return;
+    }
+    if (!source.region) {
+        EraseTerrainChunkCache(cached->second, resources);
+        return;
+    }
+    auto& gpu = cached->second;
+    const auto affected = NeighborHeightPreview(*source.terrain, *neighbor, offset.x, offset.z, *source.region);
+    if (!affected.Empty() && gpu.lodCount != 0) {
+        InvalidatePreviewChunks(resources, *neighbor, gpu, affected, true);
+    }
+}
+
+void InvalidateNeighborTerrainChunks(TerrainRenderCache& cache, Scene& scene, renderer::ResourceManager& resources,
+    const TerrainGridLookup& gridLookup, const TerrainNeighborEditSource& source)
+{
+    const auto* position = gridLookup.Find(source.entity);
     if (!position) {
         return;
     }
@@ -98,23 +134,7 @@ void InvalidateNeighborTerrainChunks(TerrainRenderCache& cache, Scene& scene, re
                 continue;
             }
             const EntityID neighborId = gridLookup.Grid()->GetCell(gridX + neighborOffsetX, gridZ + neighborOffsetZ);
-            const auto cached = cache.entities.find(neighborId.index);
-            if (cached == cache.entities.end() || cached->second.entityId != neighborId) {
-                continue;
-            }
-            const auto* neighbor = scene.GetComponent<TerrainComponent>(neighborId);
-            if (!neighbor) {
-                continue;
-            }
-            if (!region) {
-                EraseTerrainChunkCache(cached->second, resources);
-                continue;
-            }
-            auto& gpu = cached->second;
-            const auto affected = NeighborHeightPreview(terrain, *neighbor, neighborOffsetX, neighborOffsetZ, *region);
-            if (!affected.Empty() && gpu.lodCount != 0) {
-                InvalidatePreviewChunks(resources, *neighbor, gpu, affected, true);
-            }
+            InvalidateNeighborTile(cache, scene, resources, source, neighborId, {neighborOffsetX, neighborOffsetZ});
         }
     }
 }
@@ -158,8 +178,9 @@ TerrainNeighbors ResolveTerrainNeighbors(
 
 /// @note 隣接タイルとの継ぎ目を含む高さを渡し、GPU の中央差分を CPU 側の計算と揃える。
 void FillTerrainHeightRow(const TerrainComponent& terrain, const TerrainNeighbors& neighbors,
-    int firstX, int lastX, int rowZ, float* output, bool canonicalZero)
+    const TerrainHeightRowSpan& span, float* output, bool canonicalZero)
 {
+    const int firstX = span.firstX, lastX = span.lastX, rowZ = span.rowZ;
     const auto sampleColumn = [&](int columnX) { output[columnX - firstX] = SampleStitchedTerrainHeight(terrain, neighbors, columnX, rowZ); };
     if (rowZ <= 0 || rowZ >= terrain.rows - 1) {
         for (int columnX = firstX; columnX <= lastX; ++columnX) {
@@ -248,8 +269,8 @@ void RefreshTerrainGeometry(TerrainRenderCache& cache, Scene& scene, const Terra
         EraseTerrainChunkCache(gpu, resources);
     }
     if (!hasPartialUpdate || preview.heightChanged) {
-        InvalidateNeighborTerrainChunks(cache, scene, resources, gridLookup, entity, *terrain,
-            hasPartialUpdate ? &preview.region : nullptr);
+        InvalidateNeighborTerrainChunks(cache, scene, resources, gridLookup,
+            {entity, terrain, hasPartialUpdate ? &preview.region : nullptr});
     }
     gpu.surfaceRevision = terrain->surfaceRevision;
 }

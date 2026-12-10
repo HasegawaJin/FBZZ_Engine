@@ -309,10 +309,26 @@ inline void UpdateFiberContacts(FiberContactCache& cache, Scene& scene, uint64_t
     });
 }
 
-inline void SelectFiberContactSide(FiberContactCache& cache, const std::vector<FiberContactSample>& samples,
-    const FiberContactIndex& index, const math::Vector3& center, float radius, bool hasBounds,
-    float time, uint32_t first, renderer::FiberContactCB& output)
+/// @brief 接触の選択を行う片側 (現在または前回) の入力。
+struct FiberContactSideQuery {
+    const std::vector<FiberContactSample>* samples = nullptr; ///< 選択元の接触サンプル
+    const FiberContactIndex* index = nullptr;                 ///< samples の空間索引
+    math::Vector3 center;                                     ///< 草の境界球の中心
+    float radius = 0.0f;                                      ///< 草の境界球の半径
+    bool hasBounds = false;                                   ///< 境界球を使って候補を絞れるか
+    float time = 0.0f;                                        ///< 影響の減衰を評価する時刻 [s]
+    uint32_t first = 0;                                       ///< 出力配列内の書き込み開始位置 (0 なら現在、それ以外は前回)
+};
+
+inline void SelectFiberContactSide(FiberContactCache& cache, const FiberContactSideQuery& query, renderer::FiberContactCB& output)
 {
+    const auto& samples = *query.samples;
+    const auto& index = *query.index;
+    const auto& center = query.center;
+    const float radius = query.radius;
+    const bool hasBounds = query.hasBounds;
+    const float time = query.time;
+    const uint32_t first = query.first;
     auto& candidates = cache.m_candidates;
     auto& ranked = cache.m_ranked;
     candidates.clear();
@@ -386,10 +402,10 @@ inline renderer::FiberContactCB SelectFiberContacts(FiberContactCache& cache, co
         surface.m_radius = input.boundsRadius;
         surface.m_frame = frameCount;
     }
-    SelectFiberContactSide(cache, cache.m_current, cache.m_currentIndex, input.boundsCenter,
-        input.boundsRadius, input.hasBounds, cache.m_time, 0, output);
-    SelectFiberContactSide(cache, cache.m_previous, cache.m_previousIndex, surface.m_previousCenter,
-        surface.m_previousRadius, input.hasBounds, cache.m_previousTime, FIBER_CONTACT_LIMIT, output);
+    SelectFiberContactSide(cache, {&cache.m_current, &cache.m_currentIndex, input.boundsCenter,
+        input.boundsRadius, input.hasBounds, cache.m_time, 0}, output);
+    SelectFiberContactSide(cache, {&cache.m_previous, &cache.m_previousIndex, surface.m_previousCenter,
+        surface.m_previousRadius, input.hasBounds, cache.m_previousTime, FIBER_CONTACT_LIMIT}, output);
     return output;
 }
 } // namespace fiber_extraction_detail

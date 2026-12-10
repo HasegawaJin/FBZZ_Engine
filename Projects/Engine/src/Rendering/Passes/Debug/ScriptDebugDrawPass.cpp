@@ -60,6 +60,84 @@ void DrawQueuedCommand(renderer::DebugDraw& draw, const ScriptDebugDrawCommand& 
     draw.SetDepthTest(false);
 }
 
+/// @brief OnDrawGizmos を呼ぶ候補。コールバックを越えて Script の参照を持たないよう、識別子だけを控える。
+struct GizmoTarget {
+    EntityID entity;        ///< Script を持つ個体。
+    std::string entry;      ///< 登録先の識別子。
+    std::string instance;   ///< Script インスタンスの識別子。
+    bool selected;          ///< デバッグ用に選択中か。
+};
+
+/// @brief ギズモを描く Script の候補を集める。ScriptSystem が Update を止める条件に合わせて除く。
+std::vector<GizmoTarget> CollectGizmoTargets(const RenderViewInputs& ctx)
+{
+    Scene& scene = ctx.scene;
+    std::vector<GizmoTarget> targets;
+    for (const EntityID id : scene.GetEntities<ScriptComponent>()) {
+        auto* sc = scene.GetComponent<ScriptComponent>(id);
+        auto* go = scene.GetGameObject(id);
+        // ScriptSystem が Update を止める条件に合わせる。止まったギズモが残ると生死が読めない。
+        if (!sc || !go || !go->activeInHierarchy()) {
+            continue;
+        }
+        const bool selected = IsSelectedForDebug(*go, ctx);
+        for (const auto& entry : sc->scripts)
+            if (entry.script && entry.script->enabled && !entry.m_pendingRemoval) {
+                targets.push_back({id, entry.inspectionId, entry.script->InspectionId(), selected});
+            }
+    }
+    return targets;
+}
+
+/// @brief 控えた識別子から Script を引き直す。登録先とインスタンスが同じものだけを返す。
+/// @param[in] runnable true なら、有効で実行できる Script に限る。
+Script* ResolveGizmoScript(Scene& scene, const GizmoTarget& target, bool runnable = true)
+{
+    GameObject* owner = scene.GetGameObject(target.entity);
+    auto* scripts = scene.GetComponent<ScriptComponent>(target.entity);
+    if (!owner || !scripts || (runnable && !owner->activeInHierarchy())) {
+        return nullptr;
+    }
+    for (const auto& entry : scripts->scripts) {
+        // コールバック前に控えた登録先とインスタンスが、どちらも同じであることを確認する。
+        if (entry.inspectionId != target.entry || !entry.script || entry.script->InspectionId() != target.instance) {
+            continue;
+        }
+        if (runnable && (!entry.script->enabled || entry.m_pendingRemoval || entry.script->IsRuntimeFaulted())) {
+            continue;
+        }
+
+        entry.script->SetContext(&scene, owner);
+        return entry.script.get();
+    }
+    return nullptr;
+}
+
+/// @brief 候補ごとに OnDrawGizmos と OnDrawGizmosSelected を呼び、終わったら描画先を外す。
+void RunScriptGizmoCallbacks(const RenderViewInputs& ctx)
+{
+    Scene& scene = ctx.scene;
+    const std::vector<GizmoTarget> targets = CollectGizmoTargets(ctx);
+    // callback を越えて Script/Entry pointer を保持せず、追加は次描画 snapshot から参加する。
+    for (const auto& target : targets) {
+        if (Script* script = ResolveGizmoScript(scene, target)) {
+            script->gizmo.debugDraw = ctx.debugDraw;
+            script->ExecuteProfiledCallback(&Script::OnDrawGizmos, ScriptCallbackKind::DRAW_GIZMOS, "OnDrawGizmos");
+        }
+        ctx.debugDraw->SetDepthTest(false);
+        if (target.selected) {
+            if (Script* script = ResolveGizmoScript(scene, target)) {
+                script->gizmo.debugDraw = ctx.debugDraw;
+                script->ExecuteProfiledCallback(&Script::OnDrawGizmosSelected, ScriptCallbackKind::DRAW_GIZMOS_SELECTED, "OnDrawGizmosSelected");
+            }
+        }
+        ctx.debugDraw->SetDepthTest(false);
+        if (Script* script = ResolveGizmoScript(scene, target, false)) {
+            script->gizmo.debugDraw = nullptr;
+        }
+    }
+}
+
 } // namespace
 
 void CaptureScriptGizmos(const RenderViewInputs& ctx, renderer::DebugDrawCapture& out)
@@ -72,66 +150,10 @@ void CaptureScriptGizmos(const RenderViewInputs& ctx, renderer::DebugDrawCapture
         return;
     }
 
-    Scene& scene = ctx.scene;
     ctx.debugDraw->BeginCapture(out);
 
     if (ctx.debugView.showScriptGizmos) {
-        struct Target {
-            EntityID entity;
-            std::string entry;
-            std::string instance;
-            bool selected;
-        };
-        std::vector<Target> targets;
-        for (const EntityID id : scene.GetEntities<ScriptComponent>()) {
-            auto* sc = scene.GetComponent<ScriptComponent>(id);
-            auto* go = scene.GetGameObject(id);
-            // ScriptSystem が Update を止める条件に合わせる。止まったギズモが残ると生死が読めない。
-            if (!sc || !go || !go->activeInHierarchy()) {
-                continue;
-            }
-            const bool selected = IsSelectedForDebug(*go, ctx);
-            for (const auto& entry : sc->scripts)
-                if (entry.script && entry.script->enabled && !entry.m_pendingRemoval) {
-                    targets.push_back({id, entry.inspectionId, entry.script->InspectionId(), selected});
-                }
-        }
-        const auto resolve = [&](const Target& target, bool runnable = true) -> Script* {
-            GameObject* owner = scene.GetGameObject(target.entity);
-            auto* scripts = scene.GetComponent<ScriptComponent>(target.entity);
-            if (!owner || !scripts || (runnable && !owner->activeInHierarchy())) {
-                return nullptr;
-            }
-            for (const auto& entry : scripts->scripts) {
-                // コールバック前に控えた登録先とインスタンスが、どちらも同じであることを確認する。
-                if (entry.inspectionId != target.entry || !entry.script || entry.script->InspectionId() != target.instance) {
-                    continue;
-                }
-                if (runnable && (!entry.script->enabled || entry.m_pendingRemoval || entry.script->IsRuntimeFaulted())) {
-                    continue;
-                }
-
-                entry.script->SetContext(&scene, owner);
-                return entry.script.get();
-            }
-            return nullptr;
-        };
-        // callback を越えて Script/Entry pointer を保持せず、追加は次描画 snapshot から参加する。
-        for (const auto& target : targets) {
-            if (Script* script = resolve(target)) {
-                script->gizmo.debugDraw = ctx.debugDraw;
-                script->ExecuteProfiledCallback(&Script::OnDrawGizmos, ScriptCallbackKind::DRAW_GIZMOS, "OnDrawGizmos");
-            }
-            ctx.debugDraw->SetDepthTest(false);
-            if (target.selected) if (Script* script = resolve(target)) {
-                script->gizmo.debugDraw = ctx.debugDraw;
-                script->ExecuteProfiledCallback(&Script::OnDrawGizmosSelected, ScriptCallbackKind::DRAW_GIZMOS_SELECTED, "OnDrawGizmosSelected");
-            }
-            ctx.debugDraw->SetDepthTest(false);
-            if (Script* script = resolve(target, false)) {
-                script->gizmo.debugDraw = nullptr;
-            }
-        }
+        RunScriptGizmoCallbacks(ctx);
     }
 
     constexpr std::size_t MAX_SPATIAL_COMMANDS = 8192;

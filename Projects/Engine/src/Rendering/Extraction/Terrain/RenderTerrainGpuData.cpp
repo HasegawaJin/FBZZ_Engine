@@ -5,6 +5,7 @@
 
 #include "RenderTerrainExtraction.hpp"
 #include "TerrainPatchIndices.hpp"
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/IRenderResourceFactory.hpp>
 #include <Graphics/RHI/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
@@ -77,7 +78,7 @@ void UpdateTerrainGpuHeights(TerrainRenderCache& cache, TerrainGpuState& state, 
         const size_t rows = static_cast<size_t>(region.maxZ - region.minZ + 1);
         std::vector<float> heights(width * rows);
         for (int z = region.minZ; z <= region.maxZ; ++z) {
-            FillTerrainHeightRow(terrain, neighbors, region.minX, region.maxX, z,
+            FillTerrainHeightRow(terrain, neighbors, {region.minX, region.maxX, z},
                 heights.data() + static_cast<size_t>(z - region.minZ) * width);
         }
         const size_t firstSample = static_cast<size_t>(region.minZ + 1) * paddedRowStride + region.minX + 1;
@@ -97,7 +98,7 @@ void UpdateTerrainGpuHeights(TerrainRenderCache& cache, TerrainGpuState& state, 
 
     std::vector<float> heights(paddedSampleCount);
     for (int z = -1; z <= terrain.rows; ++z) {
-        FillTerrainHeightRow(terrain, neighbors, -1, terrain.columns, z,
+        FillTerrainHeightRow(terrain, neighbors, {-1, terrain.columns, z},
             heights.data() + static_cast<size_t>(z + 1) * paddedRowStride);
     }
     bool reused = false;
@@ -191,54 +192,82 @@ void UpdateSplatTextures(TerrainRenderCache& cache, TerrainGpuState& gpu, Terrai
     gpu.vegetationRevision = terrain.vegetationRevision;
 }
 
+namespace {
+
+/// @brief GPU 駆動用のパッチ表とインデックスのバッファを解放し、関連する状態を空にする。
+void ReleaseTerrainGpuGeometry(TerrainGpuState& state, renderer::ResourceManager& resources)
+{
+    resources.Release(state.patches);
+    resources.Release(state.indices);
+    state.patches = {};
+    state.indices = {};
+    state.indexStarts.clear();
+    state.indexCount = 0;
+    state.vertexCapacity = 0;
+}
+
+/// @brief チャンク 1 つの全 LOD のインデックスを indices へ追加し、各 LOD の開始位置を返す。
+/// @note CPU 側に遮蔽用の写しがあればそれを使い、無ければ格子から作り直す。
+decltype(renderer::RenderTerrainPatch::gpuStartIndexLOD) AppendTerrainChunkLodIndices(const TerrainComponent& terrain,
+    const renderer::RenderTerrainPatch& chunk, size_t lodCount, std::vector<uint32_t>& indices)
+{
+    const auto& patch = chunk.gpuPatch;
+    decltype(chunk.gpuStartIndexLOD) lodIndexStarts{};
+    for (size_t lodIndex = 0; lodIndex < lodCount; ++lodIndex) {
+        lodIndexStarts[lodIndex] = static_cast<uint32_t>(indices.size());
+        if (chunk.occlusion) {
+            const auto& cpuIndices = chunk.occlusion->indices[lodIndex];
+            indices.insert(indices.end(), cpuIndices.begin(), cpuIndices.end());
+        } else {
+            BuildTerrainPatchLodIndices(terrain,
+                {static_cast<int>(patch.originX), static_cast<int>(patch.originZ),
+                    static_cast<int>(patch.originX + patch.columns - 1), static_cast<int>(patch.originZ + patch.rows - 1)},
+                renderer::TERRAIN_LOD_STEPS[lodIndex], indices);
+        }
+    }
+    return lodIndexStarts;
+}
+
+/// @brief 全チャンクのパッチ表と連結したインデックスから GPU バッファを作り直す。
+void RebuildTerrainGpuGeometry(TerrainGpuState& state, const TerrainComponent& terrain,
+    const renderer::RenderTerrainInput& input, renderer::ResourceManager& resources)
+{
+    ReleaseTerrainGpuGeometry(state, resources);
+    std::vector<renderer::TerrainGpuPatch> patches;
+    std::vector<uint32_t> indices;
+    patches.reserve(input.patches.size());
+    size_t indexCount = 0;
+    for (const auto& chunk : input.patches)
+        for (size_t lodIndex = 0; lodIndex < input.LODCount(); ++lodIndex) {
+            indexCount += chunk.indexCountLOD[lodIndex];
+        }
+    indices.reserve(indexCount);
+    for (const auto& chunk : input.patches) {
+        const auto& patch = chunk.gpuPatch;
+        patches.push_back(patch);
+        state.indexStarts.push_back(AppendTerrainChunkLodIndices(terrain, chunk, input.LODCount(), indices));
+        state.vertexCapacity = std::max(state.vertexCapacity, patch.columns * patch.rows);
+    }
+    state.patches = resources.Buffers().CreateStructured(patches.data(), static_cast<uint32_t>(patches.size()), sizeof(renderer::TerrainGpuPatch));
+    state.indexCount = static_cast<uint32_t>(indices.size());
+    state.indices = resources.Buffers().CreateIndex(indices.data(), state.indexCount);
+    state.geometryDirty = !resources.Get(state.patches) || !resources.Get(state.indices);
+}
+
+}
+
 void PrepareTerrainGpuGeometry(TerrainGpuState& state, const TerrainComponent& terrain,
     const TerrainNeighbors& neighbors, renderer::RenderTerrainInput& input,
-    TerrainRenderCache& cache, renderer::IRenderResourceFactory& renderer, renderer::ResourceManager& resources)
+    TerrainRenderCache& cache, const RenderViewInputs& context)
 {
     if (input.patches.empty()) {
         return;
     }
+    auto& resources = context.resources;
     if (state.geometryDirty) {
-        resources.Release(state.patches);
-        resources.Release(state.indices);
-        state.patches = {};
-        state.indices = {};
-        state.indexStarts.clear();
-        state.indexCount = 0;
-        state.vertexCapacity = 0;
-        std::vector<renderer::TerrainGpuPatch> patches;
-        std::vector<uint32_t> indices;
-        patches.reserve(input.patches.size());
-        size_t indexCount = 0;
-        for (const auto& chunk : input.patches)
-            for (size_t lodIndex = 0; lodIndex < input.LODCount(); ++lodIndex) {
-                indexCount += chunk.indexCountLOD[lodIndex];
-            }
-        indices.reserve(indexCount);
-        for (const auto& chunk : input.patches) {
-            const auto& patch = chunk.gpuPatch;
-            patches.push_back(patch);
-            decltype(chunk.gpuStartIndexLOD) lodIndexStarts{};
-            for (size_t lodIndex = 0; lodIndex < input.LODCount(); ++lodIndex) {
-                lodIndexStarts[lodIndex] = static_cast<uint32_t>(indices.size());
-                if (chunk.occlusion) {
-                    const auto& cpuIndices = chunk.occlusion->indices[lodIndex];
-                    indices.insert(indices.end(), cpuIndices.begin(), cpuIndices.end());
-                } else {
-                    BuildTerrainPatchLodIndices(terrain, static_cast<int>(patch.originX), static_cast<int>(patch.originZ),
-                        static_cast<int>(patch.originX + patch.columns - 1),
-                        static_cast<int>(patch.originZ + patch.rows - 1), renderer::TERRAIN_LOD_STEPS[lodIndex], indices);
-                }
-            }
-            state.indexStarts.push_back(lodIndexStarts);
-            state.vertexCapacity = std::max(state.vertexCapacity, patch.columns * patch.rows);
-        }
-        state.patches = resources.Buffers().CreateStructured(patches.data(), static_cast<uint32_t>(patches.size()), sizeof(renderer::TerrainGpuPatch));
-        state.indexCount = static_cast<uint32_t>(indices.size());
-        state.indices = resources.Buffers().CreateIndex(indices.data(), state.indexCount);
-        state.geometryDirty = !resources.Get(state.patches) || !resources.Get(state.indices);
+        RebuildTerrainGpuGeometry(state, terrain, input, resources);
     }
-    UpdateTerrainGpuHeights(cache, state, terrain, neighbors, renderer, resources);
+    UpdateTerrainGpuHeights(cache, state, terrain, neighbors, context.resourceOps, resources);
     if (state.geometryDirty || state.heightsDirty || state.indexStarts.size() != input.patches.size()) {
         return;
     }

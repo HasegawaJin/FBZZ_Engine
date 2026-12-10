@@ -23,6 +23,82 @@ void ApplyPreparedOutput(renderer::RenderMeshItem& item, const renderer::Prepare
     geometry.deformedContentVersion = current ? write.resultingVersion : 0;
 }
 
+/// @brief 当該フレームの同じモデルから生成した準備済みスキニングを、この項目へ結び付けてよいか。
+bool CanUsePreparedSkinning(const SkinnedMeshRenderer* skinnedRenderer, const renderer::RenderMeshGeometry& geometry,
+    uint64_t frameCount)
+{
+    // 当該フレームの同じモデルから生成したスキニング結果だけを参照する。
+    const bool currentPreparation = skinnedRenderer && skinnedRenderer->preparedSkinning
+        && skinnedRenderer->preparedSkinningFrame == frameCount
+        && skinnedRenderer->skinnedBufferModel == skinnedRenderer->model;
+    if (!currentPreparation) {
+        return false;
+    }
+    if (geometry.sourceSubmesh >= skinnedRenderer->preparedSkinningRows.size()
+        || skinnedRenderer->SubmeshAt(geometry.materialSlot) != geometry.sourceSubmesh) {
+        return false;
+    }
+
+    // LOD や材質スロットの再解決で頂点入力が変わった場合は、元の処理結果を流用しない。
+    const auto* mesh = skinnedRenderer->SubmeshMesh(geometry.materialSlot);
+    if (!mesh || mesh->cpuSkinnedVertices.size() != geometry.vertexCount
+        || skinnedRenderer->ResolveSlotVertexBuffer(geometry.materialSlot, mesh->vertexBuffer) != geometry.skinningVertexBuffer) {
+        return false;
+    }
+    const uint32_t ticketRow = skinnedRenderer->preparedSkinningRows[geometry.sourceSubmesh];
+    return ticketRow < skinnedRenderer->preparedSkinning->Writes().size();
+}
+
+/// @brief スキン付き物体 1 つの項目へ、GPU 変形の出力と準備済みスキニングを結び付ける。
+void ResolveSkinnedObjectItems(const RenderViewInputs& context, renderer::RenderInputs& snapshot,
+    const renderer::RenderObject& object, std::vector<uint32_t>& preparedItemIndices)
+{
+    auto* owner = context.scene.GetGameObject({object.sourceIndex, object.sourceGeneration});
+    const auto* skinnedRenderer = owner ? owner->GetComponent<SkinnedMeshRenderer>() : nullptr;
+    for (uint32_t itemIndex = object.firstItem; itemIndex < object.firstItem + object.itemCount; ++itemIndex) {
+        auto& item = snapshot.items[itemIndex];
+        auto& geometry = item.EditGeometry();
+        geometry.preparedSkinning.reset();
+        geometry.preparedSkinningWrite = UINT32_MAX;
+        geometry.deformedVertexBuffer = skinnedRenderer && skinnedRenderer->gpuSkinningFrame == context.frameCount
+            && skinnedRenderer->skinnedBufferModel == skinnedRenderer->model ? skinnedRenderer->ResolveSlotSkinnedVertexBuffer(geometry.materialSlot)
+            : renderer::ResourceHandle<renderer::BufferTag>{};
+        if (!CanUsePreparedSkinning(skinnedRenderer, geometry, context.frameCount)) {
+            continue;
+        }
+        const uint32_t ticketRow = skinnedRenderer->preparedSkinningRows[geometry.sourceSubmesh];
+        const auto writes = skinnedRenderer->preparedSkinning->Writes();
+        geometry.preparedSkinning = skinnedRenderer->preparedSkinning;
+        geometry.preparedSkinningWrite = ticketRow;
+        preparedItemIndices.push_back(itemIndex);
+        ApplyPreparedOutput(item, writes[ticketRow]);
+    }
+}
+
+/// @brief Ray 用に、バッファの内容版と stride を項目へ写す。Raster では宣言済みの stride を使い、RHI キューの同期を避ける。
+void RefreshRayContentVersions(const RenderViewInputs& context, renderer::RenderInputs& snapshot)
+{
+    for (auto& item : snapshot.items) {
+        const auto& source = item.Geometry();
+        const auto* vertexBuffer = context.resources.Get(source.vertexBuffer);
+        const auto* indexBuffer = context.resources.Get(source.indexBuffer);
+        const auto* deformedBuffer = context.resources.Get(source.deformedVertexBuffer);
+        const uint64_t vertexVersion = vertexBuffer ? vertexBuffer->GetContentVersion() : 0;
+        const uint64_t indexVersion = indexBuffer ? indexBuffer->GetContentVersion() : 0;
+        const uint64_t deformedVersion = deformedBuffer ? deformedBuffer->GetContentVersion() : 0;
+        const uint32_t stride = vertexBuffer ? vertexBuffer->GetStride() : source.vertexStride;
+        if (source.vertexContentVersion == vertexVersion && source.indexContentVersion == indexVersion
+            && source.deformedContentVersion == deformedVersion && source.vertexStride == stride) {
+            continue;
+        }
+        auto& geometry = item.EditGeometry();
+        geometry.vertexContentVersion = vertexVersion;
+        geometry.indexContentVersion = indexVersion;
+        geometry.deformedContentVersion = deformedVersion;
+        geometry.vertexStride = stride;
+    }
+}
+
 }
 
 std::vector<uint32_t> ResolveViewSkinningAndRayInputs(const RenderViewInputs& context, renderer::RenderInputs& snapshot,
@@ -42,70 +118,12 @@ std::vector<uint32_t> ResolveViewSkinningAndRayInputs(const RenderViewInputs& co
     // 静的個体とスキン付き個体は Entity 順で混在するため、範囲内でも種類を確認する。
     for (size_t objectIndex = skinnedBegin; objectIndex < skinnedEnd; ++objectIndex) {
         const auto& object = objects[objectIndex];
-        if (!object.skinned) {
-            continue;
-        }
-        auto* owner = context.scene.GetGameObject({object.sourceIndex, object.sourceGeneration});
-        const auto* skinnedRenderer = owner ? owner->GetComponent<SkinnedMeshRenderer>() : nullptr;
-        for (uint32_t itemIndex = object.firstItem; itemIndex < object.firstItem + object.itemCount; ++itemIndex) {
-            auto& item = snapshot.items[itemIndex];
-            auto& geometry = item.EditGeometry();
-            geometry.preparedSkinning.reset();
-            geometry.preparedSkinningWrite = UINT32_MAX;
-            geometry.deformedVertexBuffer = skinnedRenderer && skinnedRenderer->gpuSkinningFrame == context.frameCount
-                && skinnedRenderer->skinnedBufferModel == skinnedRenderer->model ? skinnedRenderer->ResolveSlotSkinnedVertexBuffer(geometry.materialSlot)
-                : renderer::ResourceHandle<renderer::BufferTag>{};
-            // 当該フレームの同じモデルから生成したスキニング結果だけを参照する。
-            const bool currentPreparation = skinnedRenderer && skinnedRenderer->preparedSkinning
-                && skinnedRenderer->preparedSkinningFrame == context.frameCount
-                && skinnedRenderer->skinnedBufferModel == skinnedRenderer->model;
-            if (!currentPreparation) {
-                continue;
-            }
-            if (geometry.sourceSubmesh >= skinnedRenderer->preparedSkinningRows.size()
-                || skinnedRenderer->SubmeshAt(geometry.materialSlot) != geometry.sourceSubmesh) {
-                continue;
-            }
-
-            // LOD や材質スロットの再解決で頂点入力が変わった場合は、元の処理結果を流用しない。
-            const auto* mesh = skinnedRenderer->SubmeshMesh(geometry.materialSlot);
-            if (!mesh || mesh->cpuSkinnedVertices.size() != geometry.vertexCount
-                || skinnedRenderer->ResolveSlotVertexBuffer(geometry.materialSlot, mesh->vertexBuffer) != geometry.skinningVertexBuffer) {
-                continue;
-            }
-
-            const uint32_t ticketRow = skinnedRenderer->preparedSkinningRows[geometry.sourceSubmesh];
-            const auto writes = skinnedRenderer->preparedSkinning->Writes();
-            if (ticketRow >= writes.size()) {
-                continue;
-            }
-            geometry.preparedSkinning = skinnedRenderer->preparedSkinning;
-            geometry.preparedSkinningWrite = ticketRow;
-            preparedItemIndices.push_back(itemIndex);
-            ApplyPreparedOutput(item, writes[ticketRow]);
+        if (object.skinned) {
+            ResolveSkinnedObjectItems(context, snapshot, object, preparedItemIndices);
         }
     }
-    // Raster では宣言済みの stride を使い、Ray 専用メタデータの取得による RHI キューの同期を避ける。
     if (rayTracingInputs) {
-        for (auto& item : snapshot.items) {
-            const auto& source = item.Geometry();
-            const auto* vertexBuffer = context.resources.Get(source.vertexBuffer);
-            const auto* indexBuffer = context.resources.Get(source.indexBuffer);
-            const auto* deformedBuffer = context.resources.Get(source.deformedVertexBuffer);
-            const uint64_t vertexVersion = vertexBuffer ? vertexBuffer->GetContentVersion() : 0;
-            const uint64_t indexVersion = indexBuffer ? indexBuffer->GetContentVersion() : 0;
-            const uint64_t deformedVersion = deformedBuffer ? deformedBuffer->GetContentVersion() : 0;
-            const uint32_t stride = vertexBuffer ? vertexBuffer->GetStride() : source.vertexStride;
-            if (source.vertexContentVersion == vertexVersion && source.indexContentVersion == indexVersion
-                && source.deformedContentVersion == deformedVersion && source.vertexStride == stride) {
-                continue;
-            }
-            auto& geometry = item.EditGeometry();
-            geometry.vertexContentVersion = vertexVersion;
-            geometry.indexContentVersion = indexVersion;
-            geometry.deformedContentVersion = deformedVersion;
-            geometry.vertexStride = stride;
-        }
+        RefreshRayContentVersions(context, snapshot);
     }
     profiler::Profiler::EndScope(meshInputsProfile);
     return preparedItemIndices;

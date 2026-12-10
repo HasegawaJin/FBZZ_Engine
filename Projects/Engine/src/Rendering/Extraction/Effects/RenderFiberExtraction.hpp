@@ -112,8 +112,15 @@ const FiberMaterialEntry& GetFiberMaterial(FiberResources& cache, renderer::Reso
     uint64_t frameCount);
 asset::FiberMaterialSettings ApplyFiberOverrides(const asset::FiberMaterialSettings& base, const FiberComponent& fiber,
     FiberResources& cache, renderer::ResourceManager& resources);
+/// @brief GetFiberFinBuffers に渡す、解決する形状の種別と設定。
+struct FiberShapeRequest {
+    float bladeDensity = 0.0f;     ///< ブレードの密度 (blades が真のときだけ使う)
+    bool blades = false;           ///< ブレードの根元を解決するか (偽ならフィン)
+    bool densityFromAlpha = false; ///< 葉の密度を頂点色 A で間引くか
+    bool terrain = false;          ///< 地形パッチ由来か (キャッシュの保持フレームが短い)
+};
 const FiberFinBuffers& GetFiberFinBuffers(FiberResources& cache, renderer::ResourceManager& resources,
-    const renderer::Mesh& mesh, const FiberComponent& fiber, float bladeDensity, bool blades, bool densityFromAlpha, bool terrain);
+    const renderer::Mesh& mesh, const FiberComponent& fiber, const FiberShapeRequest& request);
 bool HasFiberSurface(GameObject& owner, fbzz::LayerMask mask);
 void CollectFiberSurfaces(GameObject& owner, const FiberComponent& fiber, float fiberPadding,
     FiberResources& cache, const RenderViewInputs& context, std::vector<FiberSurface>& surfaces);

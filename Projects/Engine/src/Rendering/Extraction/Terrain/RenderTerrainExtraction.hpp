@@ -65,8 +65,15 @@ void EraseTerrainChunkCache(TerrainGpuState& gpu, renderer::ResourceManager& res
 void ReleaseRemovedTerrainResources(TerrainRenderCache& cache, Scene& scene, renderer::ResourceManager& resources);
 void RefreshTerrainGeometry(TerrainRenderCache& cache, Scene& scene, const TerrainGridLookup& gridLookup,
     EntityID entity, renderer::ResourceManager& resources);
+/// @brief 高さを読む 1 行分の範囲 (列は両端を含む)。
+struct TerrainHeightRowSpan {
+    int firstX = 0; ///< 先頭の列
+    int lastX = 0;  ///< 最後の列
+    int rowZ = 0;   ///< 行
+};
+
 void FillTerrainHeightRow(const TerrainComponent& terrain, const TerrainNeighbors& neighbors,
-    int firstX, int lastX, int rowZ, float* output, bool canonicalZero = false);
+    const TerrainHeightRowSpan& span, float* output, bool canonicalZero = false);
 void PrepareTerrainPatches(TerrainGpuState& gpu, const TerrainComponent& terrain, const TerrainNeighbors& neighbors,
     renderer::RenderTerrainInput& input, TerrainChunkScratch& scratch, const RenderViewInputs& context);
 TerrainLayerBinding PrepareTerrainLayers(TerrainRenderCache& cache, TerrainGpuState& gpu, TerrainComponent& terrain,
@@ -79,7 +86,7 @@ void UpdateSplatTextures(TerrainRenderCache& cache, TerrainGpuState& gpu, Terrai
     renderer::IRenderResourceFactory& renderer, renderer::ResourceManager& resources);
 void PrepareTerrainGpuGeometry(TerrainGpuState& state, const TerrainComponent& terrain,
     const TerrainNeighbors& neighbors, renderer::RenderTerrainInput& input,
-    TerrainRenderCache& cache, renderer::IRenderResourceFactory& renderer, renderer::ResourceManager& resources);
+    TerrainRenderCache& cache, const RenderViewInputs& context);
 [[nodiscard]] uint64_t TerrainShadowBakeGeometryHash(const TerrainComponent& terrain,
     const std::vector<renderer::RenderTerrainPatch>& patches);
 

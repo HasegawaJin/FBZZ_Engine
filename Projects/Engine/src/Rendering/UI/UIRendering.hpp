@@ -61,8 +61,17 @@ void ApplyUIMaterialOverrides(renderer::ResourceManager& resources, UIMaterialBi
 renderer::FontAtlas& GetOrLoadFontAtlas(const std::string& basePath, float rasterPixelHeight,
     UISystemContext& context, renderer::ResourceManager& resources);
 
-void DrawImageElement(const CanvasDrawContext& draw, GameObject& element, UIImage& image, const UIButton* button,
-    const ui_runtime_detail::UITransform2D& transform, float groupOpacity, const asset::UIThemeStyle* theme);
+/// @brief 画像 1 枚の描画に要る、要素・画像・ボタン・配置・透明度・テーマ。
+struct ImageElementRequest {
+    GameObject& element; ///< 画像を持つ要素。矩形の解決とボタンの操作状態の参照に使う。
+    UIImage& image; ///< 描く画像。ボタンの状態別スプライトと解決済みテクスチャをここへ反映する。
+    const UIButton* button; ///< 同じ要素の UIButton。無ければ null。
+    const ui_runtime_detail::UITransform2D& transform; ///< 要素の配置 (押下中の沈みを反映済み)。
+    float groupOpacity; ///< 上位の UICanvasGroup を掛け合わせた透明度。
+    const asset::UIThemeStyle* theme; ///< Canvas のテーマ。無ければ null。
+};
+
+void DrawImageElement(const CanvasDrawContext& draw, const ImageElementRequest& request);
 void SubmitSolidQuad(const CanvasDrawContext& draw, const math::Vector2& position, const math::Vector2& size,
     const math::Vector4& color, float rotationZ = 0.0f);
 void DrawTextElement(const CanvasDrawContext& draw, const UIText& text,

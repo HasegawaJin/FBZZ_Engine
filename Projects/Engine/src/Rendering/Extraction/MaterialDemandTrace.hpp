@@ -168,37 +168,33 @@ inline void AddSurfaceReasons(Result& result, const View& view, const renderer::
     }
 }
 
-/// @note 資源解決も描画の除外統計の更新も行わない。省略には描画の利用先を限定できることが必要。
-inline Result Evaluate(const View& view, const renderer::RenderObject& object, const renderer::RenderMeshItem& item)
+/// @note スロットが描画できる頂点と索引を持つか。スキン付きは変形後・スキニング入力の頂点も数える。
+inline bool HasDrawableGeometry(const renderer::RenderObject& object, const renderer::RenderMeshItem& item)
 {
-    Result result;
-    if (!object.colorEligible || !item.visible || !item.slotVisible) {
-        return result;
-    }
-    if (!view.consumerScopeCertified) {
-        result.reasons |= UNKNOWN_CONSUMER;
-    }
-    result.matchesView = object.lodVisible && object.layer < 32
-        && (view.mask & (uint32_t{1} << object.layer)) != 0;
     const bool hasVertices = item.Geometry().vertexBuffer.IsValid() || (object.skinned
         && (item.Geometry().skinningVertexBuffer.IsValid() || item.Geometry().deformedVertexBuffer.IsValid()));
-    const bool hasGeometry = hasVertices && item.Geometry().indexBuffer.IsValid();
-    if (view.rayPotential && (object.lodZeroVisible || object.lodSelectionCameraIndependent)) {
-        result.reasons |= RAY_POTENTIAL;
-    }
-    if (!result.matchesView || !hasGeometry) {
-        return result;
-    }
-    if (!SafeCulling(view, object)) {
-        result.numericUnproven = true;
-        result.reasons |= NUMERIC_FALLBACK;
-        return result;
-    }
-    const float radius = object.boundsRadius > 0.0f
+    return hasVertices && item.Geometry().indexBuffer.IsValid();
+}
+
+/// @note カリングに使う境界半径。半径が 0 以下のオブジェクトには余白も足さない。
+inline float CullingRadius(const View& view, const renderer::RenderObject& object)
+{
+    return object.boundsRadius > 0.0f
         ? object.boundsRadius + (std::max)(view.boundsPadding, 0.0f) : 0.0f;
+}
+
+/// @note レイヤー別の距離があればそれを、なければビュー全体の最大距離を使う。
+inline renderer::RenderCullingItem MakeCullingItem(const View& view, const renderer::RenderObject& object, float radius)
+{
     const float layerDistance = view.layerDistances[object.layer & 31u];
     const float distance = view.hasLayerDistances && layerDistance > 0.0f ? layerDistance : view.maxDistance;
-    const renderer::RenderCullingItem bounds{object.boundsCenter, radius, distance};
+    return renderer::RenderCullingItem{object.boundsCenter, radius, distance};
+}
+
+/// @note カメラの可視判定を行い、見える理由 (COLOR / GPU_FRUSTUM_POTENTIAL) を result へ足す。
+inline void AddCameraReasons(Result& result, const View& view, const renderer::RenderObject& object,
+                             const renderer::RenderCullingItem& bounds)
+{
     result.cameraResult = renderer::EvaluateVisibility(view.culling, bounds);
     result.cameraEvaluated = true;
     if (result.cameraResult == renderer::VisibilityResult::VISIBLE) {
@@ -211,6 +207,35 @@ inline Result Evaluate(const View& view, const renderer::RenderObject& object, c
             result.reasons |= GPU_FRUSTUM_POTENTIAL;
         }
     }
+}
+
+/// @note 資源解決も描画の除外統計の更新も行わない。省略には描画の利用先を限定できることが必要。
+inline Result Evaluate(const View& view, const renderer::RenderObject& object, const renderer::RenderMeshItem& item)
+{
+    Result result;
+    if (!object.colorEligible || !item.visible || !item.slotVisible) {
+        return result;
+    }
+    if (!view.consumerScopeCertified) {
+        result.reasons |= UNKNOWN_CONSUMER;
+    }
+    result.matchesView = object.lodVisible && object.layer < 32
+        && (view.mask & (uint32_t{1} << object.layer)) != 0;
+    const bool hasGeometry = HasDrawableGeometry(object, item);
+    if (view.rayPotential && (object.lodZeroVisible || object.lodSelectionCameraIndependent)) {
+        result.reasons |= RAY_POTENTIAL;
+    }
+    if (!result.matchesView || !hasGeometry) {
+        return result;
+    }
+    if (!SafeCulling(view, object)) {
+        result.numericUnproven = true;
+        result.reasons |= NUMERIC_FALLBACK;
+        return result;
+    }
+    const float radius = CullingRadius(view, object);
+    const renderer::RenderCullingItem bounds = MakeCullingItem(view, object, radius);
+    AddCameraReasons(result, view, object, bounds);
     const bool opaqueOrUnproven = IsOpaqueBlend(item.material.capabilities.blend) || !view.materialCoverageKnown;
     const bool withinShadowDistance = radius <= 0.0f || renderer::IsWithinDrawDistance(view.culling, bounds);
     AddSurfaceReasons(result, view, object, opaqueOrUnproven, withinShadowDistance);
@@ -277,9 +302,7 @@ public:
             return {};
         }
         Result result = m_base;
-        const bool hasVertices = item.Geometry().vertexBuffer.IsValid() || (m_object.skinned
-            && (item.Geometry().skinningVertexBuffer.IsValid() || item.Geometry().deformedVertexBuffer.IsValid()));
-        if (!result.matchesView || !hasVertices || !item.Geometry().indexBuffer.IsValid()) {
+        if (!result.matchesView || !HasDrawableGeometry(m_object, item)) {
             return result;
         }
         if (!m_cameraPrepared) {
@@ -309,23 +332,9 @@ private:
             return;
         }
         const auto& view = m_prepared.view;
-        const float radius = m_object.boundsRadius > 0.0f
-            ? m_object.boundsRadius + (std::max)(view.boundsPadding, 0.0f) : 0.0f;
-        const float layerDistance = view.layerDistances[m_object.layer & 31u];
-        const float distance = view.hasLayerDistances && layerDistance > 0.0f ? layerDistance : view.maxDistance;
-        const renderer::RenderCullingItem bounds{m_object.boundsCenter, radius, distance};
-        m_camera.cameraResult = renderer::EvaluateVisibility(view.culling, bounds);
-        m_camera.cameraEvaluated = true;
-        if (m_camera.cameraResult == renderer::VisibilityResult::VISIBLE) {
-            m_camera.reasons |= COLOR;
-        }
-        else if (!m_object.skinned && m_object.lodDither == 0.0f && view.staticGpuFrustumPossible) {
-            auto gpuView = view.culling;
-            gpuView.frustum = nullptr;
-            if (renderer::EvaluateVisibility(gpuView, bounds) == renderer::VisibilityResult::VISIBLE) {
-                m_camera.reasons |= GPU_FRUSTUM_POTENTIAL;
-            }
-        }
+        const float radius = CullingRadius(view, m_object);
+        const renderer::RenderCullingItem bounds = MakeCullingItem(view, m_object, radius);
+        AddCameraReasons(m_camera, view, m_object, bounds);
         m_withinShadowDistance = radius <= 0.0f || renderer::IsWithinDrawDistance(view.culling, bounds);
     }
 

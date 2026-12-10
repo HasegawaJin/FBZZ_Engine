@@ -24,32 +24,163 @@ namespace {
 /// @note タイル全体の頂点と LOD インデックスはブラシの局所更新より大きいため、一度に転送準備する量を制限する。
 constexpr size_t TERRAIN_CHUNK_BATCH_BYTES = 8 * 1024 * 1024;
 
+/// @brief 1 チャンクが覆う格子の範囲 (両端を含む) と、頂点・遮蔽用形状の準備状態。
+struct TerrainChunkPlan {
+    int firstColumn = 0;     ///< 先頭の列
+    int firstRow = 0;        ///< 先頭の行
+    int lastColumn = 0;      ///< 最後の列
+    int lastRow = 0;         ///< 最後の行
+    size_t vertexCount = 0;  ///< チャンクの頂点数
+    int overlap = 0;         ///< 最大 LOD の格子幅 (遮蔽用の高さ読み取りの余白)
+    std::shared_ptr<renderer::TerrainOcclusionGeometry> occlusion; ///< 遮蔽用の形状 (頂点数が 16 ビットを超えるなら null)
+};
+
+/// @note 隣接タイルと縫合した高さを、チャンク範囲に overlap の余白を足した矩形で scratch へ読み込む。
 void FillChunkHeights(const TerrainComponent& terrain, const TerrainNeighbors& neighbors,
-    int firstColumn, int firstRow, int lastColumn, int lastRow, int overlap, TerrainChunkScratch& scratch)
+    const TerrainChunkPlan& plan, int overlap, TerrainChunkScratch& scratch)
 {
-    scratch.minX = std::max(firstColumn - overlap, -1);
-    scratch.minZ = std::max(firstRow - overlap, -1);
-    const int maxX = std::min(lastColumn + overlap, terrain.columns);
-    const int maxZ = std::min(lastRow + overlap, terrain.rows);
+    scratch.minX = std::max(plan.firstColumn - overlap, -1);
+    scratch.minZ = std::max(plan.firstRow - overlap, -1);
+    const int maxX = std::min(plan.lastColumn + overlap, terrain.columns);
+    const int maxZ = std::min(plan.lastRow + overlap, terrain.rows);
     scratch.stride = static_cast<size_t>(maxX - scratch.minX + 1);
     scratch.heights.resize(scratch.stride * static_cast<size_t>(maxZ - scratch.minZ + 1));
     for (int z = scratch.minZ; z <= maxZ; ++z) {
-        FillTerrainHeightRow(terrain, neighbors, scratch.minX, maxX, z,
+        FillTerrainHeightRow(terrain, neighbors, {scratch.minX, maxX, z},
             scratch.heights.data() + static_cast<size_t>(z - scratch.minZ) * scratch.stride, true);
     }
+}
+
+/// @brief チャンクの格子範囲を求め、gpuPatch を更新し、遮蔽用の形状を使えるかを決める。
+TerrainChunkPlan PlanTerrainChunk(const TerrainComponent& terrain, TerrainChunk& chunk, int chunkX, int chunkZ, size_t lodCount)
+{
+    TerrainChunkPlan plan;
+    plan.firstColumn = chunkX * terrain.chunkSize;
+    plan.firstRow = chunkZ * terrain.chunkSize;
+    plan.lastColumn = std::min(plan.firstColumn + terrain.chunkSize, terrain.columns - 1);
+    plan.lastRow = std::min(plan.firstRow + terrain.chunkSize, terrain.rows - 1);
+    const auto columns = static_cast<uint32_t>(plan.lastColumn - plan.firstColumn + 1);
+    const auto rows = static_cast<uint32_t>(plan.lastRow - plan.firstRow + 1);
+    plan.vertexCount = static_cast<size_t>(columns) * rows;
+    chunk.gpuPatch = {static_cast<uint32_t>(plan.firstColumn), static_cast<uint32_t>(plan.firstRow), columns, rows,
+        static_cast<uint32_t>(terrain.columns), static_cast<uint32_t>(terrain.rows), terrain.cellSize, 0};
+    if (plan.vertexCount <= UINT16_MAX) {
+        plan.occlusion = std::make_shared<renderer::TerrainOcclusionGeometry>();
+    }
+    plan.overlap = renderer::TERRAIN_LOD_STEPS[lodCount - 1];
+    return plan;
+}
+
+/// @brief 縫合した高さの差分から法線・接線を求めて頂点を scratch へ追加し、高さの範囲から AABB を決める。
+void AppendChunkVertices(const TerrainComponent& terrain, const TerrainNeighbors& neighbors,
+    TerrainChunkScratch& scratch, TerrainChunk& chunk, const TerrainChunkPlan& plan)
+{
+    const auto& occlusion = plan.occlusion;
+    // 法線、接線、遮蔽用の列には、パッチ外周の余白を含めて同じ縫合済みサンプルを使う。
+    FillChunkHeights(terrain, neighbors, plan, occlusion ? plan.overlap : 1, scratch);
+    if (occlusion) {
+        occlusion->heights.reserve(plan.vertexCount);
+    }
+    const float sampleDistance = 2.0f * terrain.cellSize;
+    float minHeight = 1e30f, maxHeight = -1e30f;
+    for (int z = plan.firstRow; z <= plan.lastRow; ++z) {
+        const float* heights = scratch.HeightRow(z);
+        const float* north = scratch.HeightRow(z - 1);
+        const float* south = scratch.HeightRow(z + 1);
+        for (int x = plan.firstColumn; x <= plan.lastColumn; ++x) {
+            const int i = x - scratch.minX;
+            const float height = heights[i];
+            const float heightSlopeX = (heights[i + 1] - heights[i - 1]) / sampleDistance;
+            const float heightSlopeZ = (south[i] - north[i]) / sampleDistance;
+            TerrainVertex vertex;
+            vertex.position = {static_cast<float>(x) * terrain.cellSize, height, static_cast<float>(z) * terrain.cellSize};
+            vertex.normal = math::Vector3{-heightSlopeX, 1.0f, -heightSlopeZ}.Normalized();
+            vertex.tangent = math::Vector3{terrain.cellSize, heightSlopeX * terrain.cellSize, 0.0f}.Normalized();
+            vertex.uv = {static_cast<float>(x) / static_cast<float>(terrain.columns - 1),
+                static_cast<float>(z) / static_cast<float>(terrain.rows - 1)};
+            scratch.vertices.push_back(vertex);
+            minHeight = std::min(minHeight, height);
+            maxHeight = std::max(maxHeight, height);
+            if (occlusion) {
+                occlusion->heights.push_back(height);
+            }
+        }
+    }
+    const float firstX = static_cast<float>(plan.firstColumn) * terrain.cellSize, lastX = static_cast<float>(plan.lastColumn) * terrain.cellSize;
+    const float firstZ = static_cast<float>(plan.firstRow) * terrain.cellSize, lastZ = static_cast<float>(plan.lastRow) * terrain.cellSize;
+    chunk.aabbMin = {std::min({1e30f, firstX, lastX}), minHeight, std::min({1e30f, firstZ, lastZ})};
+    chunk.aabbMax = {std::max({-1e30f, firstX, lastX}), maxHeight, std::max({-1e30f, firstZ, lastZ})};
+}
+
+/// @brief LOD ごとにインデックスを作って scratch へ追加し、遮蔽用にも 16 ビットの写しを残す。
+void AppendChunkIndices(const TerrainComponent& terrain, TerrainChunkScratch& scratch, TerrainChunk& chunk,
+    const TerrainChunkPlan& plan, size_t lodCount)
+{
+    const auto& occlusion = plan.occlusion;
+    for (size_t lodIndex = 0; lodIndex < lodCount; ++lodIndex) {
+        const size_t firstIndex = scratch.indices.size();
+        BuildTerrainPatchLodIndices(terrain, {plan.firstColumn, plan.firstRow, plan.lastColumn, plan.lastRow},
+            renderer::TERRAIN_LOD_STEPS[lodIndex], scratch.indices);
+        chunk.indexCountLOD[lodIndex] = static_cast<uint32_t>(scratch.indices.size() - firstIndex);
+        if (occlusion) {
+            auto& cpuIndices = occlusion->indices[lodIndex];
+            cpuIndices.reserve(chunk.indexCountLOD[lodIndex]);
+            for (size_t i = firstIndex; i < scratch.indices.size(); ++i) {
+                cpuIndices.push_back(static_cast<uint16_t>(scratch.indices[i]));
+            }
+        }
+    }
+}
+
+/// @note 列の境界を最大 LOD の格子に揃え、内側へ張り出す三角形の頂点を高さ下限に含める。
+void AppendOcclusionColumns(const TerrainComponent& terrain, const TerrainChunkScratch& scratch, const TerrainChunkPlan& plan)
+{
+    constexpr int columnStep = 16;
+    for (int z = plan.firstRow; z < plan.lastRow; z += columnStep) {
+        for (int x = plan.firstColumn; x < plan.lastColumn; x += columnStep) {
+            const int lowX = std::max(x - plan.overlap, 0), lowZ = std::max(z - plan.overlap, 0);
+            const int highX = std::min(x + columnStep + plan.overlap, terrain.columns - 1);
+            const int highZ = std::min(z + columnStep + plan.overlap, terrain.rows - 1);
+            float minimum = std::numeric_limits<float>::infinity();
+            for (int sz = lowZ; sz <= highZ; ++sz) {
+                const float* row = scratch.HeightRow(sz);
+                for (int sx = lowX; sx <= highX; ++sx) {
+                    minimum = std::min(minimum, row[sx - scratch.minX]);
+                }
+            }
+            plan.occlusion->columns.push_back({{float(lowX) * terrain.cellSize, float(lowZ) * terrain.cellSize,
+                float(highX) * terrain.cellSize, float(highZ) * terrain.cellSize}, minimum});
+        }
+    }
+}
+
+/// @brief 欠けのない格子のチャンクだけ、16 セルごとの高さ下限から遮蔽判定に使う列を作る。頂点が変わっていなければ前回の列を引き継ぐ。
+void PrepareOcclusionColumns(const TerrainComponent& terrain, const TerrainNeighbors& neighbors,
+    TerrainChunkScratch& scratch, const TerrainChunk& chunk, const TerrainChunkPlan& plan)
+{
+    const uint32_t fullIndexCount = uint32_t((plan.lastColumn - plan.firstColumn) * (plan.lastRow - plan.firstRow) * 6);
+    if (!plan.occlusion || chunk.indexCountLOD[0] != fullIndexCount) {
+        return;
+    }
+    if (!chunk.verticesDirty && !chunk.occlusion->columns.empty()) {
+        plan.occlusion->columns = chunk.occlusion->columns;
+        return;
+    }
+    if (!chunk.verticesDirty) {
+        FillChunkHeights(terrain, neighbors, plan, plan.overlap, scratch);
+    }
+    AppendOcclusionColumns(terrain, scratch, plan);
 }
 
 const TerrainChunk& PrepareTerrainChunk(
     TerrainGpuState& gpu,
     const TerrainComponent& terrain,
-    int chunkX,
-    int chunkZ,
+    const TerrainChunkKey& key,
     const TerrainNeighbors& neighbors,
     size_t lodCount,
     TerrainChunkScratch& scratch)
 {
     // チャンクの取得: 頂点も位相も変わっていなければ、前回作った結果をそのまま返す。
-    const TerrainChunkKey key{static_cast<uint32_t>(chunkX), static_cast<uint32_t>(chunkZ)};
     auto& chunk = gpu.chunks.try_emplace(key).first->second;
     if (!chunk.verticesDirty && !chunk.topologyDirty) {
         return chunk;
@@ -57,103 +188,21 @@ const TerrainChunk& PrepareTerrainChunk(
     scratch.uploads.push_back({&chunk, scratch.vertices.size(), scratch.indices.size()});
 
     // 範囲とパッチの情報: チャンクの格子範囲を求め、遮蔽用の形状を使えるか (頂点数が 16 ビットに収まるか) を決める。
-    const int firstColumn = chunkX * terrain.chunkSize, firstRow = chunkZ * terrain.chunkSize;
-    const int lastColumn = std::min(firstColumn + terrain.chunkSize, terrain.columns - 1);
-    const int lastRow = std::min(firstRow + terrain.chunkSize, terrain.rows - 1);
-    const auto columns = static_cast<uint32_t>(lastColumn - firstColumn + 1), rows = static_cast<uint32_t>(lastRow - firstRow + 1);
-    const size_t vertexCount = static_cast<size_t>(columns) * rows;
-    chunk.gpuPatch = {static_cast<uint32_t>(firstColumn), static_cast<uint32_t>(firstRow), columns, rows,
-        static_cast<uint32_t>(terrain.columns), static_cast<uint32_t>(terrain.rows), terrain.cellSize, 0};
-    auto occlusion = vertexCount <= UINT16_MAX ? std::make_shared<renderer::TerrainOcclusionGeometry>() : nullptr;
-    const int overlap = renderer::TERRAIN_LOD_STEPS[lodCount - 1];
-    // 頂点の生成: 隣接チャンクと縫合した高さから、高さの差分で法線と接線を求め、位置・UV とともに追加する。
-    // 高さの範囲から AABB も決める。
+    const TerrainChunkPlan plan = PlanTerrainChunk(terrain, chunk, static_cast<int>(key.chunkX), static_cast<int>(key.chunkZ), lodCount);
+    // 頂点の生成: 頂点が変わっていなければ前回の遮蔽用の高さを引き継ぐ。
     if (chunk.verticesDirty) {
-        // 法線、接線、遮蔽用の列には、パッチ外周の余白を含めて同じ縫合済みサンプルを使う。
-        FillChunkHeights(terrain, neighbors, firstColumn, firstRow, lastColumn, lastRow, occlusion ? overlap : 1, scratch);
-        if (occlusion) {
-            occlusion->heights.reserve(vertexCount);
-        }
-        const float sampleDistance = 2.0f * terrain.cellSize;
-        float minHeight = 1e30f, maxHeight = -1e30f;
-        for (int z = firstRow; z <= lastRow; ++z) {
-            const float* heights = scratch.HeightRow(z);
-            const float* north = scratch.HeightRow(z - 1);
-            const float* south = scratch.HeightRow(z + 1);
-            for (int x = firstColumn; x <= lastColumn; ++x) {
-                const int i = x - scratch.minX;
-                const float height = heights[i];
-                const float heightSlopeX = (heights[i + 1] - heights[i - 1]) / sampleDistance;
-                const float heightSlopeZ = (south[i] - north[i]) / sampleDistance;
-                TerrainVertex vertex;
-                vertex.position = {static_cast<float>(x) * terrain.cellSize, height, static_cast<float>(z) * terrain.cellSize};
-                vertex.normal = math::Vector3{-heightSlopeX, 1.0f, -heightSlopeZ}.Normalized();
-                vertex.tangent = math::Vector3{terrain.cellSize, heightSlopeX * terrain.cellSize, 0.0f}.Normalized();
-                vertex.uv = {static_cast<float>(x) / static_cast<float>(terrain.columns - 1),
-                    static_cast<float>(z) / static_cast<float>(terrain.rows - 1)};
-                scratch.vertices.push_back(vertex);
-                minHeight = std::min(minHeight, height);
-                maxHeight = std::max(maxHeight, height);
-                if (occlusion) {
-                    occlusion->heights.push_back(height);
-                }
-            }
-        }
-        const float firstX = static_cast<float>(firstColumn) * terrain.cellSize, lastX = static_cast<float>(lastColumn) * terrain.cellSize;
-        const float firstZ = static_cast<float>(firstRow) * terrain.cellSize, lastZ = static_cast<float>(lastRow) * terrain.cellSize;
-        chunk.aabbMin = {std::min({1e30f, firstX, lastX}), minHeight, std::min({1e30f, firstZ, lastZ})};
-        chunk.aabbMax = {std::max({-1e30f, firstX, lastX}), maxHeight, std::max({-1e30f, firstZ, lastZ})};
-    } else if (occlusion) {
-        occlusion->heights = chunk.occlusion->heights;
+        AppendChunkVertices(terrain, neighbors, scratch, chunk, plan);
+    } else if (plan.occlusion) {
+        plan.occlusion->heights = chunk.occlusion->heights;
     }
-    // 位相の生成: LOD ごとにインデックスを作り、遮蔽用にも 16 ビットの写しを残す。
+    // 位相の生成: 位相が変わっていなければ、公開済みのビューが旧スナップショットを読み得るため前回の配列を写す。
     if (chunk.topologyDirty) {
-        for (size_t lodIndex = 0; lodIndex < lodCount; ++lodIndex) {
-            const size_t firstIndex = scratch.indices.size();
-            BuildTerrainPatchLodIndices(terrain, firstColumn, firstRow, lastColumn, lastRow, renderer::TERRAIN_LOD_STEPS[lodIndex], scratch.indices);
-            chunk.indexCountLOD[lodIndex] = static_cast<uint32_t>(scratch.indices.size() - firstIndex);
-            if (occlusion) {
-                auto& cpuIndices = occlusion->indices[lodIndex];
-                cpuIndices.reserve(chunk.indexCountLOD[lodIndex]);
-                for (size_t i = firstIndex; i < scratch.indices.size(); ++i) {
-                    cpuIndices.push_back(static_cast<uint16_t>(scratch.indices[i]));
-                }
-            }
-        }
-    } else if (occlusion) {
-        // 公開済みのビューが旧スナップショットを読み得るため、その高さ配列とトポロジー配列は変更しない。
-        occlusion->indices = chunk.occlusion->indices;
+        AppendChunkIndices(terrain, scratch, chunk, plan, lodCount);
+    } else if (plan.occlusion) {
+        plan.occlusion->indices = chunk.occlusion->indices;
     }
-    // 遮蔽用の列: 欠けのない格子のチャンクだけ、16 セルごとの高さ下限を求めて、遮蔽判定に使う列を作る。
-    // 頂点が変わっていなければ前回の列を引き継ぐ。
-    if (occlusion && chunk.indexCountLOD[0] == uint32_t((lastColumn - firstColumn) * (lastRow - firstRow) * 6)) {
-        if (!chunk.verticesDirty && !chunk.occlusion->columns.empty()) {
-            occlusion->columns = chunk.occlusion->columns;
-        } else {
-            if (!chunk.verticesDirty) {
-                FillChunkHeights(terrain, neighbors, firstColumn, firstRow, lastColumn, lastRow, overlap, scratch);
-            }
-            constexpr int columnStep = 16;
-            // 列の境界を最大 LOD の格子に揃え、内側へ張り出す三角形の頂点を高さ下限に含める。
-            for (int z = firstRow; z < lastRow; z += columnStep) {
-                for (int x = firstColumn; x < lastColumn; x += columnStep) {
-                    const int lowX = std::max(x - overlap, 0), lowZ = std::max(z - overlap, 0);
-                    const int highX = std::min(x + columnStep + overlap, terrain.columns - 1);
-                    const int highZ = std::min(z + columnStep + overlap, terrain.rows - 1);
-                    float minimum = std::numeric_limits<float>::infinity();
-                    for (int sz = lowZ; sz <= highZ; ++sz) {
-                        const float* row = scratch.HeightRow(sz);
-                        for (int sx = lowX; sx <= highX; ++sx) {
-                            minimum = std::min(minimum, row[sx - scratch.minX]);
-                        }
-                    }
-                    occlusion->columns.push_back({{float(lowX) * terrain.cellSize, float(lowZ) * terrain.cellSize,
-                        float(highX) * terrain.cellSize, float(highZ) * terrain.cellSize}, minimum});
-                }
-            }
-        }
-    }
-    chunk.occlusion = std::move(occlusion);
+    PrepareOcclusionColumns(terrain, neighbors, scratch, chunk, plan);
+    chunk.occlusion = plan.occlusion;
     return chunk;
 }
 
@@ -260,7 +309,8 @@ void PrepareTerrainPatches(TerrainGpuState& gpu, const TerrainComponent& terrain
     scratch.drawChunks.clear();
     for (int chunkZ = 0; chunkZ < chunkCountZ; ++chunkZ) {
         for (int chunkX = 0; chunkX < chunkCountX; ++chunkX) {
-            const auto& chunk = PrepareTerrainChunk(gpu, terrain, chunkX, chunkZ, neighbors, lodCount, scratch);
+            const auto& chunk = PrepareTerrainChunk(gpu, terrain,
+                {static_cast<uint32_t>(chunkX), static_cast<uint32_t>(chunkZ)}, neighbors, lodCount, scratch);
             if (chunk.indexCountLOD[0] != 0) {
                 scratch.drawChunks.push_back(&chunk);
             }

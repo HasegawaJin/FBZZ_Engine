@@ -148,11 +148,19 @@ void DrawLinkArc(renderer::DebugDraw& draw, const math::Vector3& from, const mat
 }
 
 /// @note 視野範囲は 3D 円錐 (DebugDraw::Cone) でなく XZ 平面上の扁平な扇のほうが分かりやすいため、Line の組み合わせで自作する。
-void DrawVisionFan(renderer::DebugDraw& draw, const math::Vector3& origin,
-                   const math::Vector3& forward, float angleDeg, float distance,
-                   const math::Vector4& color, int segments = 20)
+struct VisionFan {
+    math::Vector3 origin;   ///< 扇の頂点 (センサーの位置)。
+    math::Vector3 forward;  ///< 視線の向き。Y 成分は無視する。
+    float angleDeg;         ///< 視野角 [度]。
+    float distance;         ///< 視野の届く距離 [m]。
+};
+
+void DrawVisionFan(renderer::DebugDraw& draw, const VisionFan& fan, const math::Vector4& color, int segments = 20)
 {
-    math::Vector3 fwd = forward;
+    const math::Vector3& origin = fan.origin;
+    const float angleDeg = fan.angleDeg;
+    const float distance = fan.distance;
+    math::Vector3 fwd = fan.forward;
     fwd.y = 0.0f;
     if (fwd.LengthSq() < 0.0001f) {
         fwd = math::Vector3::FORWARD;
@@ -320,6 +328,119 @@ void DrawVoxelGrid(const RenderViewInputs& ctx, const NavMeshBakeDebugGrid& grid
     }
 }
 
+/// @brief NavMesh の面ごとに、ベイク前なら仮表示、ベイク後はボクセルまたはポリゴンを描く。範囲指定の面は境界の箱も描き、Off-Mesh リンクは弧と矢印で描く。
+void DrawNavMeshSurfaces(const RenderViewInputs& ctx)
+{
+    const NavMeshDrawMode mode        = ctx.debugView.navMeshDrawMode;
+    const math::Vector3   cameraPos   = ctx.camera.m_position;
+    const float           drawDist    = ctx.debugView.navMeshDrawDistance;
+    const float           maxDistSq   = drawDist > 0.0f ? drawDist * drawDist : 0.0f;
+
+    for (EntityID eid : ctx.scene.GetEntities<NavMeshSurfaceComponent>()) {
+        auto* surface = ctx.scene.GetComponent<NavMeshSurfaceComponent>(eid);
+        auto* go      = ctx.scene.GetGameObject(eid);
+        // 非アクティブな GO はベイクと経路探索からも外れるため、歩けない面を表示しない。
+        if (!surface || !go || !go->activeInHierarchy()) {
+            continue;
+        }
+
+        if (surface->needsBake || !surface->navMesh.IsValid()) {
+            DrawSurfacePlaceholder(ctx, eid, *surface, *go);
+            continue;
+        }
+
+        if (surface->collectObjects == NavMeshCollectObjects::Volume) {
+            constexpr math::Vector4 kBoundsColor = { 0.20f, 0.60f, 1.00f, 0.25f };
+            ctx.debugDraw->Box(go->transform.worldPosition,
+                                     surface->size * 0.5f, kBoundsColor);
+        }
+
+        if (mode == NavMeshDrawMode::Voxels && surface->bakeDebug.IsValid()) {
+            DrawVoxelGrid(ctx, surface->bakeDebug, cameraPos, drawDist);
+        }
+        else {
+            DrawPolygons(ctx, *surface, mode, cameraPos, maxDistSq);
+        }
+
+        for (const auto& link : surface->navMesh.OffMeshLinks()) {
+            DrawLinkArc(*ctx.debugDraw, link.posA, link.posB, kOffMeshColor);
+            if (!link.bidirectional) {
+                ctx.debugDraw->Arrow(link.posA, link.posB,
+                                           0.25f, 0.08f, kOffMeshColor);
+            }
+        }
+    }
+}
+
+/// @brief エージェント: スタック中の印と、残りの経路を線で描く。
+void DrawNavMeshAgents(const RenderViewInputs& ctx)
+{
+    for (EntityID eid : ctx.scene.GetEntities<NavMeshAgentComponent>()) {
+        auto* agent = ctx.scene.GetComponent<NavMeshAgentComponent>(eid);
+        auto* go    = ctx.scene.GetGameObject(eid);
+        if (!agent || !go || !go->activeInHierarchy()) {
+            continue;
+        }
+        if (agent->isStuck) {
+            ctx.debugDraw->Sphere(go->transform.worldPosition + math::Vector3::UP * 1.5f, 0.15f, kStuckColor);
+        }
+        if (agent->path.empty()) {
+            continue;
+        }
+        math::Vector3 prev = go->transform.worldPosition;
+        for (size_t i = agent->currentWaypoint; i < agent->path.size(); ++i) {
+            ReserveLines(*ctx.debugDraw, 2);
+            ctx.debugDraw->Line(prev, agent->path[i], kPathColor);
+            prev = agent->path[i];
+        }
+    }
+}
+
+/// @brief 巡回経路: 2 点以上の巡回を、ループなら末尾から先頭までつないで描く。
+void DrawNavMeshPatrols(const RenderViewInputs& ctx)
+{
+    const math::Vector4 patrolColor = { kPathColor.x, kPathColor.y, kPathColor.z, 0.5f };
+    for (EntityID eid : ctx.scene.GetEntities<NavMeshPatrolComponent>()) {
+        auto* patrol = ctx.scene.GetComponent<NavMeshPatrolComponent>(eid);
+        auto* go     = ctx.scene.GetGameObject(eid);
+        if (!patrol || !go || !go->activeInHierarchy()) {
+            continue;
+        }
+        if (patrol->waypoints.size() < 2) {
+            continue;
+        }
+        const size_t count = patrol->mode == NavMeshPatrolComponent::Mode::LOOP
+            ? patrol->waypoints.size() : patrol->waypoints.size() - 1;
+        for (size_t i = 0; i < count; ++i) {
+            const math::Vector3& from = patrol->waypoints[i];
+            const math::Vector3& to   = patrol->waypoints[(i + 1) % patrol->waypoints.size()];
+            ctx.debugDraw->Line(from, to, patrolColor);
+            ctx.debugDraw->Sphere(from, 0.2f, patrolColor);
+        }
+    }
+}
+
+/// @brief センサーの視野の扇と、検出した対象への線を描く。
+void DrawNavMeshSensors(const RenderViewInputs& ctx)
+{
+    for (EntityID eid : ctx.scene.GetEntities<NavMeshSensorComponent>()) {
+        auto* sensor = ctx.scene.GetComponent<NavMeshSensorComponent>(eid);
+        auto* go     = ctx.scene.GetGameObject(eid);
+        if (!sensor || !go || !sensor->enabled || !go->activeInHierarchy()) {
+            continue;
+        }
+        const math::Vector4& color = sensor->targetVisible ? kDangerColor : kSafeColor;
+        DrawVisionFan(*ctx.debugDraw, { go->transform.worldPosition, go->transform.forward,
+                     sensor->viewAngleDeg, sensor->viewDistance }, color);
+        if (sensor->targetVisible) {
+            if (auto* targetGo = ctx.scene.GetGameObject(sensor->detectedTarget)) {
+                ctx.debugDraw->Line(go->transform.worldPosition,
+                                          targetGo->transform.worldPosition, kDangerColor);
+            }
+        }
+    }
+}
+
 } // namespace
 
 bool NavMeshDebugPass::IsEnabled(const RenderViewInputs& ctx) const
@@ -334,108 +455,12 @@ void NavMeshDebugPass::Execute(renderer::PassResources&, const RenderViewInputs&
     ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, viewProjection);
 
     if (ctx.debugView.showNavMesh) {
-        // NavMesh の描画: 面ごとに、ベイク前なら仮表示、ベイク後はボクセルまたはポリゴンを描く。
-        // 範囲指定の面は境界の箱も描き、Off-Mesh リンクは弧と矢印で描く。
-        const NavMeshDrawMode mode        = ctx.debugView.navMeshDrawMode;
-        const math::Vector3   cameraPos   = ctx.camera.m_position;
-        const float           drawDist    = ctx.debugView.navMeshDrawDistance;
-        const float           maxDistSq   = drawDist > 0.0f ? drawDist * drawDist : 0.0f;
-
-        for (EntityID eid : ctx.scene.GetEntities<NavMeshSurfaceComponent>()) {
-            auto* surface = ctx.scene.GetComponent<NavMeshSurfaceComponent>(eid);
-            auto* go      = ctx.scene.GetGameObject(eid);
-            // 非アクティブな GO はベイクと経路探索からも外れるため、歩けない面を表示しない。
-            if (!surface || !go || !go->activeInHierarchy()) {
-                continue;
-            }
-
-            if (surface->needsBake || !surface->navMesh.IsValid()) {
-                DrawSurfacePlaceholder(ctx, eid, *surface, *go);
-                continue;
-            }
-
-            if (surface->collectObjects == NavMeshCollectObjects::Volume) {
-                constexpr math::Vector4 kBoundsColor = { 0.20f, 0.60f, 1.00f, 0.25f };
-                ctx.debugDraw->Box(go->transform.worldPosition,
-                                         surface->size * 0.5f, kBoundsColor);
-            }
-
-            if (mode == NavMeshDrawMode::Voxels && surface->bakeDebug.IsValid()) {
-                DrawVoxelGrid(ctx, surface->bakeDebug, cameraPos, drawDist);
-            }
-            else {
-                DrawPolygons(ctx, *surface, mode, cameraPos, maxDistSq);
-            }
-
-            for (const auto& link : surface->navMesh.OffMeshLinks()) {
-                DrawLinkArc(*ctx.debugDraw, link.posA, link.posB, kOffMeshColor);
-                if (!link.bidirectional) {
-                    ctx.debugDraw->Arrow(link.posA, link.posB,
-                                               0.25f, 0.08f, kOffMeshColor);
-                }
-            }
-        }
-
-        // エージェント: スタック中の印と、残りの経路を線で描く。
-        for (EntityID eid : ctx.scene.GetEntities<NavMeshAgentComponent>()) {
-            auto* agent = ctx.scene.GetComponent<NavMeshAgentComponent>(eid);
-            auto* go    = ctx.scene.GetGameObject(eid);
-            if (!agent || !go || !go->activeInHierarchy()) {
-                continue;
-            }
-            if (agent->isStuck) {
-                ctx.debugDraw->Sphere(go->transform.worldPosition + math::Vector3::UP * 1.5f, 0.15f, kStuckColor);
-            }
-            if (agent->path.empty()) {
-                continue;
-            }
-            math::Vector3 prev = go->transform.worldPosition;
-            for (size_t i = agent->currentWaypoint; i < agent->path.size(); ++i) {
-                ReserveLines(*ctx.debugDraw, 2);
-                ctx.debugDraw->Line(prev, agent->path[i], kPathColor);
-                prev = agent->path[i];
-            }
-        }
-
-        // 巡回経路: 2 点以上の巡回を、ループなら末尾から先頭までつないで描く。
-        const math::Vector4 patrolColor = { kPathColor.x, kPathColor.y, kPathColor.z, 0.5f };
-        for (EntityID eid : ctx.scene.GetEntities<NavMeshPatrolComponent>()) {
-            auto* patrol = ctx.scene.GetComponent<NavMeshPatrolComponent>(eid);
-            auto* go     = ctx.scene.GetGameObject(eid);
-            if (!patrol || !go || !go->activeInHierarchy()) {
-                continue;
-            }
-            if (patrol->waypoints.size() < 2) {
-                continue;
-            }
-            const size_t count = patrol->mode == NavMeshPatrolComponent::Mode::LOOP
-                ? patrol->waypoints.size() : patrol->waypoints.size() - 1;
-            for (size_t i = 0; i < count; ++i) {
-                const math::Vector3& from = patrol->waypoints[i];
-                const math::Vector3& to   = patrol->waypoints[(i + 1) % patrol->waypoints.size()];
-                ctx.debugDraw->Line(from, to, patrolColor);
-                ctx.debugDraw->Sphere(from, 0.2f, patrolColor);
-            }
-        }
+        DrawNavMeshSurfaces(ctx);
+        DrawNavMeshAgents(ctx);
+        DrawNavMeshPatrols(ctx);
     }
-
     if (ctx.debugView.showNavSensors) {
-        for (EntityID eid : ctx.scene.GetEntities<NavMeshSensorComponent>()) {
-            auto* sensor = ctx.scene.GetComponent<NavMeshSensorComponent>(eid);
-            auto* go     = ctx.scene.GetGameObject(eid);
-            if (!sensor || !go || !sensor->enabled || !go->activeInHierarchy()) {
-                continue;
-            }
-            const math::Vector4& color = sensor->targetVisible ? kDangerColor : kSafeColor;
-            DrawVisionFan(*ctx.debugDraw, go->transform.worldPosition, go->transform.forward,
-                         sensor->viewAngleDeg, sensor->viewDistance, color);
-            if (sensor->targetVisible) {
-                if (auto* targetGo = ctx.scene.GetGameObject(sensor->detectedTarget)) {
-                    ctx.debugDraw->Line(go->transform.worldPosition,
-                                              targetGo->transform.worldPosition, kDangerColor);
-                }
-            }
-        }
+        DrawNavMeshSensors(ctx);
     }
 
     ctx.debugDraw->Flush();

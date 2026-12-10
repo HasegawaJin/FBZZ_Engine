@@ -359,12 +359,12 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
     asset::Model model;
     CpuRenderer backend;
     renderer::ResourceManager resources(backend);
-    mesh.EditGeometry().vertexBuffer = {11, 2};
-    mesh.EditGeometry().indexBuffer = {12, 3};
-    mesh.EditGeometry().vertexCount = 24;
-    mesh.EditGeometry().indexCount = 36;
-    mesh.EditGeometry().boundsCenter = {};
-    mesh.EditGeometry().boundsRadius = 1;
+    mesh.vertexBuffer = {11, 2};
+    mesh.indexBuffer = {12, 3};
+    mesh.vertexCount = 24;
+    mesh.indexCount = 36;
+    mesh.boundsCenter = {};
+    mesh.boundsRadius = 1;
     mesh.boundsExtents = {1, 1, 1};
     for (int index = 0; index < count; ++index) {
         auto& object = scene.CreateGameObject("MeasuredStatic");
@@ -403,7 +403,7 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
         double first = 0, later = 0;
         for (int view = 0; view < views; ++view) {
             const auto viewBegin = Clock::now();
-            scene::RenderViewInputs context(scene, backend, resources, camera, settings, {}, UINT32_MAX, handles);
+            scene::RenderViewInputs context(scene, {backend, resources, camera, settings, {}, UINT32_MAX, handles});
             renderer::RenderPassOutputs outputs;
             context.experimentalFeaturesEnabled = ray;
             context.frameCount = Time::frameCount;
@@ -579,7 +579,7 @@ Result WaterSplineCase(const std::string& scenario, int count, int warmup, int s
         const auto begin = Clock::now();
         for (int repetition = 0; repetition < repetitions && result.valid; ++repetition) {
             result.valid = steady ? scene::PrepareWaterSplineSnapshot(water, transform)
-                : scene::BuildWaterSplineSnapshot(shape, points, river ? 1u : 8u, transform, mesh, 5.0f, 100000.0f);
+                : scene::BuildWaterSplineSnapshot(shape, points, river ? 1u : 8u, transform, mesh, {5.0f, 100000.0f});
         }
         const auto end = Clock::now();
         if (!result.valid) {
@@ -648,7 +648,7 @@ Result WaterCacheCase(const std::string& scenario, int count, int warmup, int sa
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    scene::RenderViewInputs context(world, device, resources, camera, settings, {}, UINT32_MAX, handles);
+    scene::RenderViewInputs context(world, {device, resources, camera, settings, {}, UINT32_MAX, handles});
     const auto extract = [&]() {
         renderer::EffectRenderInputs output;
         scene::CollectWaterInputs(context, output);
@@ -894,7 +894,7 @@ std::shared_ptr<const renderer::TerrainOcclusionGeometry> LandscapePatchGeometry
     flat.rows = static_cast<int>(grid.rows);
     for (size_t lod = 0; lod < geometry->indices.size(); ++lod) {
         std::vector<uint32_t> indices;
-        scene::BuildTerrainPatchLodIndices(flat, 0, 0, flat.columns - 1, flat.rows - 1,
+        scene::BuildTerrainPatchLodIndices(flat, {0, 0, flat.columns - 1, flat.rows - 1},
             renderer::TERRAIN_LOD_STEPS[lod], indices);
         geometry->indices[lod].assign(indices.begin(), indices.end());
     }
@@ -1201,7 +1201,7 @@ Result TerrainExtractionCase(const std::string& scenario, uint32_t count, int wa
             terrain->heightDirty = true;
         }
         output.terrains.clear();
-        scene::RenderViewInputs ctx(scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderViewInputs ctx(scene, {device, resources, camera, settings, {}, UINT32_MAX, handles});
         const auto begin = Clock::now();
         scene::CollectTerrainInputs(ctx, output);
         const auto end = Clock::now();

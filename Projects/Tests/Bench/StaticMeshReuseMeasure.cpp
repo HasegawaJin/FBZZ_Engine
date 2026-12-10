@@ -14,6 +14,7 @@
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include "../../Engine/src/Scene/Managed/Services/Rendering/ManagedRenderComponentServices.hpp"
+#include "../../Engine/src/Scene/Managed/Services/ManagedServiceCall.hpp"
 #include "../../Engine/src/Scene/Managed/Services/ManagedServicesBridge.hpp"
 #include <algorithm>
 #include <array>
@@ -153,8 +154,8 @@ int Measure(int argc, char** argv)
             object->transform.SetWorldPosition({object->transform.worldPosition.x, object->transform.worldPosition.y, object->transform.position.z});
             if (service) {
                 serviceView.SetContext(&scene, object);
-                valid = scene::managed_detail::RunRenderComponentServices(scene, serviceView, *object, nullptr,
-                    request, frame % 2, {}, {}, serviceResult) == scene::ManagedBridgeStatus::OK && valid;
+                const scene::managed_detail::ManagedServiceCall serviceCall{scene, serviceView, serviceView, *object, nullptr, request, frame % 2, {}, {}, false};
+                valid = scene::managed_detail::RunRenderComponentServices(serviceCall, serviceResult) == scene::ManagedBridgeStatus::OK && valid;
             }
         }
         if (service) {

@@ -27,9 +27,20 @@ ParticleMaterialCache& BeginParticleMaterialPass(Scene& scene, renderer::Resourc
 void PrepareParticleAppearance(ParticleEmitter& emitter, renderer::ResourceManager& resources, ParticleMaterialCache& cache);
 renderer::ParticleRenderCB BuildParticleRenderConstants(ParticleEmitter& emitter, renderer::ResourceManager& resources,
     int maxParticles, uint32_t screenWidth, uint32_t screenHeight, bool gpuSortEnabled = false);
-void PrepareGpuEmitter(ParticleEmitter& emitter, const Transform& transform, const AnimatorComponent* animator,
-    float deltaTime, float time, bool canEmit, const std::vector<ActiveFlowField>& flowFields,
-    const MeshRenderer* meshParticleRenderer, uint32_t sortCapacity, const RenderViewInputs& context,
+/// @brief GPU エミッターの準備に渡す、エミッター 1 つ分の入力。
+struct GpuEmitterRequest {
+    ParticleEmitter& emitter;                       ///< 準備するエミッター。
+    const Transform& transform;                     ///< エミッターを持つオブジェクトの Transform。
+    const AnimatorComponent* animator;              ///< スキニング位置から発生させるときのアニメーター (無ければ nullptr)。
+    float deltaTime;                                ///< このエミッターの経過時間。
+    float time;                                     ///< シミュレーション時刻。
+    bool canEmit;                                   ///< 今フレームに新規発生してよいか。
+    const std::vector<ActiveFlowField>& flowFields; ///< シーン上の有効な流れ場。
+    const MeshRenderer* meshParticleRenderer;       ///< メッシュ粒子の描画元 (無ければ nullptr)。
+    uint32_t sortCapacity;                          ///< GPU ソートの容量 (0 でソートなし)。
+};
+
+void PrepareGpuEmitter(const GpuEmitterRequest& request, const RenderViewInputs& context,
     renderer::RenderParticleInput& input);
 
 } // namespace fbzz::scene::particle_extraction_detail

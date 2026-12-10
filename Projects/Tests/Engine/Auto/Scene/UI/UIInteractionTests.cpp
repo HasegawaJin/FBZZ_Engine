@@ -113,8 +113,9 @@ TEST_F(UIInteractionTest, FailedGpuInitializationStillProcessesInputAndSceneView
     scene::UISystemContext context;
     context.gameplayInput = false;
     const auto draw = [&](bool pressed, scene::UIRenderTargetView view) {
-        scene::UISystem(m_scene, device, resources, context, 100, 100, {20, 20}, pressed,
-            math::Vector3::ZERO, math::Quaternion::Identity(), math::Matrix4::Identity(), view, m_view.frameCount);
+        scene::UISystem(m_scene, device, resources, context,
+            { 100, 100, math::Vector3::ZERO, math::Quaternion::Identity(), math::Matrix4::Identity(), view },
+            { {20, 20}, pressed, m_view.frameCount });
     };
     ++m_view.frameCount;
     draw(true, scene::UIRenderTargetView::GameViewport);
@@ -163,8 +164,10 @@ TEST_F(UIInteractionTest, DrawsFilledImageThenTextBeforeAndAfterResourceReset)
 
         drawCalls.clear();
         ++m_view.frameCount;
-        scene::UISystem(m_scene, device, resources, context, 100, 100, {}, false, math::Vector3::ZERO,
-            math::Quaternion::Identity(), math::Matrix4::Identity(), scene::UIRenderTargetView::GameViewport, m_view.frameCount);
+        scene::UISystem(m_scene, device, resources, context,
+            { 100, 100, math::Vector3::ZERO, math::Quaternion::Identity(), math::Matrix4::Identity(),
+              scene::UIRenderTargetView::GameViewport },
+            { {}, false, m_view.frameCount });
         ASSERT_EQ(drawCalls.size(), 2u);
         const auto& imageDraw = drawCalls[0];
         const auto& textDraw = drawCalls[1];
@@ -204,8 +207,10 @@ TEST_F(UIInteractionTest, ResourceResetReleasesContextThroughOwnerHookAndRecreat
     context.gameplayInput = false;
     const auto draw = [&] {
         ++m_view.frameCount;
-        scene::UISystem(m_scene, device, resources, context, 100, 100, {}, false, math::Vector3::ZERO,
-            math::Quaternion::Identity(), math::Matrix4::Identity(), scene::UIRenderTargetView::GameViewport, m_view.frameCount);
+        scene::UISystem(m_scene, device, resources, context,
+            { 100, 100, math::Vector3::ZERO, math::Quaternion::Identity(), math::Matrix4::Identity(),
+              scene::UIRenderTargetView::GameViewport },
+            { {}, false, m_view.frameCount });
     };
     draw();
     ASSERT_TRUE(context.initialized);
@@ -231,8 +236,10 @@ TEST_F(UIInteractionTest, SwitchingResourceManagerReleasesPreviousResourcesAndRe
     context.gameplayInput = false;
     const auto draw = [&](renderer::ResourceManager& resources) {
         ++m_view.frameCount;
-        scene::UISystem(m_scene, device, resources, context, 100, 100, {}, false, math::Vector3::ZERO,
-            math::Quaternion::Identity(), math::Matrix4::Identity(), scene::UIRenderTargetView::GameViewport, m_view.frameCount);
+        scene::UISystem(m_scene, device, resources, context,
+            { 100, 100, math::Vector3::ZERO, math::Quaternion::Identity(), math::Matrix4::Identity(),
+              scene::UIRenderTargetView::GameViewport },
+            { {}, false, m_view.frameCount });
     };
     draw(first);
     ASSERT_TRUE(context.gpuBinding.IsBoundTo(first.GetInstanceId()));

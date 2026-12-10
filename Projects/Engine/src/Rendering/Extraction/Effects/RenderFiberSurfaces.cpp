@@ -74,8 +74,8 @@ void CollectFiberSurfaces(GameObject& owner, const FiberComponent& fiber, float 
     }
     if (auto* terrain=owner.GetComponent<TerrainComponent>(); terrain && terrain->enabled) {
         auto& patches=cache.m_terrains[{context.scene.GetRenderSceneGeneration(),owner.instanceId}];
-        UpdateFiberTerrain(patches,*terrain,fiber.m_terrainPatchCells,fiber.m_terrainLayer,fiber.m_terrainLayerThreshold,
-            owner.transform,context.camera.m_position,fiber.m_distanceLod,fiber.m_lodNear,fiber.m_lodFar,resources);
+        UpdateFiberTerrain(patches,*terrain,{fiber.m_terrainPatchCells,fiber.m_terrainLayer,fiber.m_terrainLayerThreshold,
+            fiber.m_distanceLod,fiber.m_lodNear,fiber.m_lodFar},owner.transform,context.camera.m_position,resources);
         const bool useVertexAlphaDensity=fiber.m_terrainLayer>=0;
         for (auto* mesh:patches.m_visible) {
             FiberSurface surface{mesh,mesh->vertexBuffer,{},{},true,true,0,useVertexAlphaDensity};

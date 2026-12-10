@@ -283,32 +283,26 @@ public:
 
 namespace {
 
-bool MaterialShaderLayoutEqual(const renderer::ShaderDescriptor& lhs, const renderer::ShaderDescriptor& rhs)
+/// @brief 定数バッファ変数 2 列が、名前・オフセット・型・配列情報まで同じか。
+template<class VariableList>
+bool ShaderVariablesEqual(const VariableList& a, const VariableList& b)
 {
-    if (&lhs == &rhs) {
-        return true;
-    }
-    if (lhs.cbufferSize != rhs.cbufferSize || lhs.textureMaskOffset != rhs.textureMaskOffset
-        || lhs.vars.size() != rhs.vars.size() || lhs.postProcessVars.size() != rhs.postProcessVars.size()
-        || lhs.textures.size() != rhs.textures.size()) {
-        return false;
-    }
-    const auto varsEqual = [](const auto& a, const auto& b) {
-        for (size_t i = 0; i < a.size(); ++i) {
-            const auto& x = a[i];
-            const auto& y = b[i];
-            if (x.name != y.name || x.offset != y.offset || x.size != y.size || x.rows != y.rows
-                || x.columns != y.columns || x.varClass != y.varClass || x.varType != y.varType
-                || x.elements != y.elements || x.arrayStride != y.arrayStride || x.matrixStride != y.matrixStride
-                || x.rowMajor != y.rowMajor || x.unsupportedReason != y.unsupportedReason) {
-                return false;
-            }
+    for (size_t i = 0; i < a.size(); ++i) {
+        const auto& x = a[i];
+        const auto& y = b[i];
+        if (x.name != y.name || x.offset != y.offset || x.size != y.size || x.rows != y.rows
+            || x.columns != y.columns || x.varClass != y.varClass || x.varType != y.varType
+            || x.elements != y.elements || x.arrayStride != y.arrayStride || x.matrixStride != y.matrixStride
+            || x.rowMajor != y.rowMajor || x.unsupportedReason != y.unsupportedReason) {
+            return false;
         }
-        return true;
-    };
-    if (!varsEqual(lhs.vars, rhs.vars) || !varsEqual(lhs.postProcessVars, rhs.postProcessVars)) {
-        return false;
     }
+    return true;
+}
+
+/// @brief テクスチャ宣言 2 列が、名前・スロット・定数オフセットまで同じか。
+bool ShaderTexturesEqual(const renderer::ShaderDescriptor& lhs, const renderer::ShaderDescriptor& rhs)
+{
     for (size_t i = 0; i < lhs.textures.size(); ++i) {
         const auto& a = lhs.textures[i];
         const auto& b = rhs.textures[i];
@@ -319,15 +313,40 @@ bool MaterialShaderLayoutEqual(const renderer::ShaderDescriptor& lhs, const rend
     return true;
 }
 
-bool EffectiveMaterialWitnessMatches(const material_detail::EffectiveMaterialTemplate& value,
-    const MaterialSlot::AuthoringSnapshotPtr& slot, const asset::MaterialAsset::AuthoringSnapshotPtr& material,
-    asset::AssetHandle<asset::MaterialAsset> handle, renderer::ResourceManager& resources,
-    renderer::ResourceHandle<renderer::ShaderTag> shader, const renderer::ShaderDescriptor& descriptor, bool skinned)
+bool MaterialShaderLayoutEqual(const renderer::ShaderDescriptor& lhs, const renderer::ShaderDescriptor& rhs)
 {
-    return value.slot == slot && value.asset == material && value.assetHandle == handle
+    if (&lhs == &rhs) {
+        return true;
+    }
+    if (lhs.cbufferSize != rhs.cbufferSize || lhs.textureMaskOffset != rhs.textureMaskOffset
+        || lhs.vars.size() != rhs.vars.size() || lhs.postProcessVars.size() != rhs.postProcessVars.size()
+        || lhs.textures.size() != rhs.textures.size()) {
+        return false;
+    }
+    if (!ShaderVariablesEqual(lhs.vars, rhs.vars) || !ShaderVariablesEqual(lhs.postProcessVars, rhs.postProcessVars)) {
+        return false;
+    }
+    return ShaderTexturesEqual(lhs, rhs);
+}
+
+/// @brief 有効な材質のテンプレートを再利用してよいか照合するための、今回の入力。
+struct EffectiveMaterialWitness {
+    const MaterialSlot::AuthoringSnapshotPtr& slot;                 ///< スロットの原本。
+    const asset::MaterialAsset::AuthoringSnapshotPtr& material;     ///< 材質アセットの原本。
+    asset::AssetHandle<asset::MaterialAsset> handle;                ///< 材質アセットのハンドル。
+    renderer::ResourceHandle<renderer::ShaderTag> shader;           ///< 解決したシェーダー。
+    const renderer::ShaderDescriptor& descriptor;                   ///< シェーダーの記述子。
+    bool skinned;                                                   ///< スキンメッシュ用か。
+};
+
+bool EffectiveMaterialWitnessMatches(const material_detail::EffectiveMaterialTemplate& value,
+    const EffectiveMaterialWitness& witness, renderer::ResourceManager& resources)
+{
+    return value.slot == witness.slot && value.asset == witness.material && value.assetHandle == witness.handle
         && value.resourceOwner == resources.GetInstanceId() && value.resourceEpoch.IsCurrent(resources)
-        && value.shaderVersion == resources.Shaders().Version() && value.shader == shader && value.skinned == skinned
-        && value.descriptor && MaterialShaderLayoutEqual(*value.descriptor, descriptor);
+        && value.shaderVersion == resources.Shaders().Version() && value.shader == witness.shader
+        && value.skinned == witness.skinned
+        && value.descriptor && MaterialShaderLayoutEqual(*value.descriptor, witness.descriptor);
 }
 
 bool EffectiveMaterialInputsCurrent(const MaterialComponent& component, size_t slotIndex,
@@ -352,224 +371,386 @@ bool EffectiveMaterialLayoutCurrent(const material_detail::EffectiveMaterialTemp
 
 } // namespace
 
-/// @pre 実行中はコンポーネントが生存すること。資源コールバック後にスロットを再取得し、その前の参照を使わない。
-static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, size_t slotIndex,
-    renderer::ResourceManager& resources, bool preferSkinnedFallback, float screenPixels,
-    const PreparedMaterialParams* prepared = nullptr)
+namespace {
+
+/// @brief 頂点契約が標準のサーフェス / スキン付きのどちらかか。
+bool IsStandardVertexContract(renderer::ShaderVertexContract vertex)
 {
-    // エラー材質への切り替え: 理由を 1 度だけ警告に出し、代替材質を返す。
-    const auto useErrorMaterial = [&](const char* reason) {
+    return vertex == renderer::ShaderVertexContract::STANDARD_SURFACE
+        || vertex == renderer::ShaderVertexContract::STANDARD_SKINNED;
+}
+
+/// @brief 頂点契約がメッシュの種類と合わないか (静的メッシュにスキン用、スキンメッシュにサーフェス用)。
+bool VertexContractMismatchesMesh(renderer::ShaderVertexContract vertex, bool skinnedMesh)
+{
+    return (skinnedMesh && vertex == renderer::ShaderVertexContract::STANDARD_SURFACE)
+        || (!skinnedMesh && vertex == renderer::ShaderVertexContract::STANDARD_SKINNED);
+}
+
+/// @brief 準備済みの既定値が、同じ原本・資源・シェーダー版・シェーダーパスで作られた候補か。
+bool IsPreparationCandidate(const PreparedMaterialParams* prepared, const asset::MaterialAsset::AuthoringSnapshotPtr& source,
+    uint64_t owner, const renderer::ResourceEpoch& epoch, uint64_t shaderVersion, const std::string& shaderPath)
+{
+    return prepared && prepared->source == source
+        && prepared->resourceOwner == owner && prepared->resourceEpoch == epoch && prepared->shaderVersion == shaderVersion
+        && prepared->shaderPath == shaderPath && prepared->shader.IsValid() && prepared->descriptor;
+}
+
+/// @brief 材質同期の 1 工程の結果。次へ進む・結果を返す・再試行・エラー材質へ切り替える。
+struct SyncStep {
+    enum class Kind { NEXT, RETURN, RETRY, ERROR_MATERIAL };
+    Kind kind = Kind::NEXT;                  ///< 工程の結果の種類。
+    renderer::Material* material = nullptr;  ///< RETURN のときに返す材質。
+    const char* reason = nullptr;            ///< ERROR_MATERIAL のときの理由。
+
+    static SyncStep Next() { return {}; }
+    static SyncStep Return(renderer::Material* value) { return { Kind::RETURN, value, nullptr }; }
+    static SyncStep Retry() { return { Kind::RETRY, nullptr, nullptr }; }
+    static SyncStep Error(const char* why) { return { Kind::ERROR_MATERIAL, nullptr, why }; }
+    bool Proceeds() const { return kind == Kind::NEXT; }
+};
+
+/// @brief 材質スロット 1 つを、検証・シェーダー解決・テンプレート・テクスチャ・公開の順に同期する。
+/// @note 資源コールバックの間に編集が入り得るため、スロットは毎回コンポーネントから引き直す。
+class MaterialSlotSynchronizer {
+public:
+    MaterialSlotSynchronizer(MaterialComponent& component, size_t slotIndex, renderer::ResourceManager& resources,
+        bool preferSkinnedFallback, float screenPixels, const PreparedMaterialParams* prepared)
+        : m_component(component), m_slotIndex(slotIndex), m_resources(resources),
+          m_skinned(preferSkinnedFallback), m_screenPixels(screenPixels), m_prepared(prepared)
+    {
+    }
+
+    renderer::Material* Run()
+    {
+        // 再入による編集後は再計算し、再試行の上限まで編集が続けば公開を見送る。
+        for (size_t attempt = 0; attempt < 2; ++attempt) {
+            const SyncStep step = Attempt();
+            m_viewParameters.reset();
+            if (step.kind == SyncStep::Kind::RETURN) {
+                return step.material;
+            }
+            if (step.kind == SyncStep::Kind::ERROR_MATERIAL) {
+                return UseErrorMaterial(step.reason);
+            }
+        }
+        return UseErrorMaterial("authoring or resource changed during synchronization");
+    }
+
+private:
+    MaterialSlot& Slot() const { return m_component.SlotAt(m_slotIndex); }
+    const asset::MaterialAssetAuthoring& AssetData() const { return m_assetSnapshot->Data(); }
+
+    /// @brief エラー材質への切り替え: 理由を 1 度だけ警告に出し、代替材質を返す。
+    renderer::Material* UseErrorMaterial(const char* reason)
+    {
         static std::unordered_set<std::string> warned;
-        const std::string reference = component.SlotAt(slotIndex).GetMaterialPath().empty()
-            ? "<unassigned>" : component.SlotAt(slotIndex).GetMaterialPath();
+        const std::string reference = Slot().GetMaterialPath().empty()
+            ? "<unassigned>" : Slot().GetMaterialPath();
         if (warned.insert(reference + "|" + reason).second)
             FBZZ_LOG_WARN("Material '%s': %s -> using %s.", reference.c_str(), reason,
-                GetFallbackMaterialPath(preferSkinnedFallback));
-        return resources.Shaders().GetErrorMaterial(preferSkinnedFallback);
-    };
-    // 再入による編集後は再計算し、再試行の上限まで編集が続けば公開を見送る。
-    for (size_t attempt = 0; attempt < 2; ++attempt) {
-        if (!component.enabled || !component.SlotAt(slotIndex).visible) {
-            return nullptr;
+                GetFallbackMaterialPath(m_skinned));
+        return m_resources.Shaders().GetErrorMaterial(m_skinned);
+    }
+
+    bool InputsCurrent() const
+    {
+        return EffectiveMaterialInputsCurrent(m_component, m_slotIndex, *m_effective, m_resources);
+    }
+
+    bool LayoutCurrent() const { return EffectiveMaterialLayoutCurrent(*m_effective, m_resources); }
+
+    SyncStep Attempt()
+    {
+        SyncStep step = Gate();
+        if (step.Proceeds()) {
+            step = Validate();
+        }
+        if (step.Proceeds()) {
+            step = ResolveShader();
+        }
+        if (step.Proceeds()) {
+            step = BuildTemplate();
+        }
+        if (step.Proceeds()) {
+            step = ResolveTextures();
+        }
+        if (step.Proceeds()) {
+            step = Publish();
+        }
+        return step;
+    }
+
+    /// @brief コンポーネントとスロットが有効で、材質アセットが同期済みかを確かめる。
+    SyncStep Gate() const
+    {
+        if (!m_component.enabled || !Slot().visible) {
+            return SyncStep::Return(nullptr);
         }
         // 材質資産は抽出の前に SyncRenderSceneState が同期済み。未解決ならここで読み込まず代替材質にする。
-        if (!component.SlotAt(slotIndex).GetMaterialAsset().IsValid()) {
-            return useErrorMaterial("material load failed or not synchronized");
+        if (!Slot().GetMaterialAsset().IsValid()) {
+            return SyncStep::Error("material load failed or not synchronized");
         }
-        if (!component.enabled || !component.SlotAt(slotIndex).visible) {
-            return nullptr;
+        if (!m_component.enabled || !Slot().visible) {
+            return SyncStep::Return(nullptr);
         }
-        // 材質の検証: スロットと材質アセットを読み、シェーダー・RenderPath・メッシュ種別が合わなければエラー材質を返す。
-        const auto slotSnapshot = component.SlotAt(slotIndex).ReadAuthoring();
-        const auto handle = component.SlotAt(slotIndex).GetMaterialAsset();
-        const auto assetSnapshot = asset::ReadMaterialAuthoring(handle);
-        if (!slotSnapshot || !assetSnapshot) {
-            return useErrorMaterial("material load failed");
+        return SyncStep::Next();
+    }
+
+    /// @brief 材質の検証: スロットと材質アセットを読み、シェーダー・RenderPath・メッシュ種別が合わなければエラー材質を返す。
+    SyncStep Validate()
+    {
+        m_slotSnapshot = Slot().ReadAuthoring();
+        m_handle = Slot().GetMaterialAsset();
+        m_assetSnapshot = asset::ReadMaterialAuthoring(m_handle);
+        if (!m_slotSnapshot || !m_assetSnapshot) {
+            return SyncStep::Error("material load failed");
         }
-        const auto& slotData = slotSnapshot->Data();
-        const auto& assetData = assetSnapshot->Data();
+        const auto& assetData = AssetData();
         if (assetData.shaderPath.empty()) {
-            return useErrorMaterial("empty shader path");
+            return SyncStep::Error("empty shader path");
         }
         if (assetData.renderPath != asset::RenderPath::Auto) {
-            return useErrorMaterial("material is not declared for mesh rendering");
+            return SyncStep::Error("material is not declared for mesh rendering");
         }
-        if (!preferSkinnedFallback && assetData.meshType == asset::MeshType::Skinned) {
-            return useErrorMaterial("skinned material assigned to a static mesh");
+        if (!m_skinned && assetData.meshType == asset::MeshType::Skinned) {
+            return SyncStep::Error("skinned material assigned to a static mesh");
         }
-        if (preferSkinnedFallback && assetData.meshType == asset::MeshType::Surface) {
+        if (m_skinned && assetData.meshType == asset::MeshType::Surface) {
             LogSkinnedSurfaceFallbackWarningOnce(assetData.shaderPath);
-            return resources.Shaders().GetErrorMaterial(true);
+            return SyncStep::Return(m_resources.Shaders().GetErrorMaterial(true));
         }
+        return SyncStep::Next();
+    }
 
-        // シェーダーの解決: 準備済みの結果が今の資源・シェーダー版と一致すれば再利用し、そうでなければシェーダーを読み込む。
-        // 頂点の契約がメッシュと合わなければエラー材質を返す。
-        const uint64_t owner = resources.GetInstanceId();
-        const renderer::ResourceEpoch epoch = resources.Lifetime().CurrentEpoch();
-        const uint64_t shaderVersion = resources.Shaders().Version();
-        const bool preparationCandidate = prepared && prepared->source == assetSnapshot
-            && prepared->resourceOwner == owner && prepared->resourceEpoch == epoch && prepared->shaderVersion == shaderVersion
-            && prepared->shaderPath == assetData.shaderPath && prepared->shader.IsValid() && prepared->descriptor;
-        const auto preparedVertex = preparationCandidate ? resources.Shaders().GetCapabilities(prepared->shader).vertex
+    /// @brief シェーダーの解決: 準備済みの結果が今の資源・シェーダー版と一致すれば再利用し、そうでなければシェーダーを読み込む。
+    /// @note 頂点の契約がメッシュと合わなければエラー材質を返す。
+    SyncStep ResolveShader()
+    {
+        const auto& assetData = AssetData();
+        const auto* prepared = m_prepared;
+        m_owner = m_resources.GetInstanceId();
+        m_epoch = m_resources.Lifetime().CurrentEpoch();
+        m_shaderVersion = m_resources.Shaders().Version();
+        const bool preparationCandidate = IsPreparationCandidate(prepared, m_assetSnapshot, m_owner, m_epoch,
+            m_shaderVersion, assetData.shaderPath);
+        const auto preparedVertex = preparationCandidate ? m_resources.Shaders().GetCapabilities(prepared->shader).vertex
             : renderer::ShaderVertexContract{};
-        const auto* preparedNative = preparationCandidate ? resources.Get(prepared->shader) : nullptr;
+        const auto* preparedNative = preparationCandidate ? m_resources.Get(prepared->shader) : nullptr;
         const bool preparationLayoutMatches = preparedNative && MaterialShaderLayoutEqual(*prepared->descriptor, preparedNative->GetDescriptor());
         const bool preparedReady = preparationCandidate && preparationLayoutMatches && prepared->standardDescriptorVerified
-            && (preparedVertex == renderer::ShaderVertexContract::STANDARD_SURFACE || preparedVertex == renderer::ShaderVertexContract::STANDARD_SKINNED)
+            && IsStandardVertexContract(preparedVertex)
             && prepared->bytes.size() == prepared->descriptor->cbufferSize;
-        const bool preparationMatches = preparationCandidate && preparationLayoutMatches && (preparedReady || preparedNative);
-        const auto shaderHandle = preparationMatches ? prepared->shader : resources.Shaders().Load(assetData.shaderPath);
-        const auto* shader = preparedReady ? nullptr : resources.Get(shaderHandle);
+        m_preparationMatches = preparationCandidate && preparationLayoutMatches && (preparedReady || preparedNative);
+        m_shaderHandle = m_preparationMatches ? prepared->shader : m_resources.Shaders().Load(assetData.shaderPath);
+        const auto* shader = preparedReady ? nullptr : m_resources.Get(m_shaderHandle);
         if (!preparedReady && !shader) {
-            return useErrorMaterial("shader load failed");
+            return SyncStep::Error("shader load failed");
         }
-        const auto vertex = preparedReady ? preparedVertex : resources.Shaders().GetCapabilities(shaderHandle).vertex;
-        if ((preferSkinnedFallback && vertex == renderer::ShaderVertexContract::STANDARD_SURFACE)
-            || (!preferSkinnedFallback && vertex == renderer::ShaderVertexContract::STANDARD_SKINNED)) {
-            return useErrorMaterial("shader vertex contract does not match mesh");
+        m_vertex = preparedReady ? preparedVertex : m_resources.Shaders().GetCapabilities(m_shaderHandle).vertex;
+        if (VertexContractMismatchesMesh(m_vertex, m_skinned)) {
+            return SyncStep::Error("shader vertex contract does not match mesh");
         }
         // 不変の公開版を保持し、共有を提供しない実装ではコールバック前に記述子を複製する。
-        auto descriptor = preparedReady ? prepared->descriptor : shader->ShareDescriptor();
-        if (!descriptor) {
-            descriptor = std::make_shared<const renderer::ShaderDescriptor>(shader->GetDescriptor());
+        m_descriptor = preparedReady ? prepared->descriptor : shader->ShareDescriptor();
+        if (!m_descriptor) {
+            m_descriptor = std::make_shared<const renderer::ShaderDescriptor>(shader->GetDescriptor());
         }
-        if (resources.GetInstanceId() != owner || !epoch.IsCurrent(resources) || resources.Shaders().Version() != shaderVersion
-            || component.SlotAt(slotIndex).ReadAuthoring() != slotSnapshot || component.SlotAt(slotIndex).GetMaterialAsset() != handle
-            || asset::ReadMaterialAuthoring(handle) != assetSnapshot) {
-            continue;
+        if (ResourcesOrAuthoringChanged()) {
+            return SyncStep::Retry();
         }
+        return SyncStep::Next();
+    }
 
-        // 有効な材質のテンプレート: 前回のものが今の入力と一致すれば再利用し、そうでなければ既定値・材質アセット・スロットの上書きの順にパラメーターとテクスチャのパスを組み直す。
-        const bool cacheable = vertex == renderer::ShaderVertexContract::STANDARD_SURFACE
-            || vertex == renderer::ShaderVertexContract::STANDARD_SKINNED;
-        const auto previous = material_detail::EffectiveMaterialCache::Read(component.SlotAt(slotIndex), preferSkinnedFallback);
-        std::shared_ptr<const material_detail::EffectiveMaterialTemplate> effective;
-        if (cacheable && previous && EffectiveMaterialWitnessMatches(*previous, slotSnapshot, assetSnapshot, handle,
-            resources, shaderHandle, *descriptor, preferSkinnedFallback)) {
-            effective = previous;
+    /// @brief 試行の開始後に、資源の世代・シェーダー版・スロットや材質の原本が変わったか。
+    bool ResourcesOrAuthoringChanged() const
+    {
+        return m_resources.GetInstanceId() != m_owner || !m_epoch.IsCurrent(m_resources)
+            || m_resources.Shaders().Version() != m_shaderVersion
+            || Slot().ReadAuthoring() != m_slotSnapshot || Slot().GetMaterialAsset() != m_handle
+            || asset::ReadMaterialAuthoring(m_handle) != m_assetSnapshot;
+    }
+
+    /// @brief 既定値・材質アセット・スロットの上書きの順に、パラメーターとテクスチャのパスを組み直したテンプレートを作る。
+    std::shared_ptr<const material_detail::EffectiveMaterialTemplate> DeriveTemplate()
+    {
+        const auto& assetData = AssetData();
+        const auto& slotData = m_slotSnapshot->Data();
+        material_detail::EffectiveMaterialTemplate derived;
+        derived.slot = m_slotSnapshot;
+        derived.asset = m_assetSnapshot;
+        derived.assetHandle = m_handle;
+        derived.resourceOwner = m_owner;
+        derived.resourceEpoch = m_epoch;
+        derived.shaderVersion = m_shaderVersion;
+        derived.shader = m_shaderHandle;
+        derived.descriptor = std::move(m_descriptor);
+        derived.skinned = m_skinned;
+        derived.vertex = m_vertex;
+        if (m_preparationMatches && MaterialShaderLayoutEqual(*m_prepared->descriptor, *derived.descriptor)
+            && m_prepared->bytes.size() == derived.descriptor->cbufferSize) {
+            derived.bytes = m_prepared->bytes;
         }
         else {
-            material_detail::EffectiveMaterialTemplate derived;
-            derived.slot = slotSnapshot;
-            derived.asset = assetSnapshot;
-            derived.assetHandle = handle;
-            derived.resourceOwner = owner;
-            derived.resourceEpoch = epoch;
-            derived.shaderVersion = shaderVersion;
-            derived.shader = shaderHandle;
-            derived.descriptor = std::move(descriptor);
-            derived.skinned = preferSkinnedFallback;
-            derived.vertex = vertex;
-            if (preparationMatches && MaterialShaderLayoutEqual(*prepared->descriptor, *derived.descriptor)
-                && prepared->bytes.size() == derived.descriptor->cbufferSize) {
-                derived.bytes = prepared->bytes;
-            }
-            else {
-                derived.bytes.assign(derived.descriptor->cbufferSize, 0u);
-                InitDefaultMaterialParams(*derived.descriptor, derived.bytes);
-                ApplyMaterialAssetParams(assetData, *derived.descriptor, derived.bytes);
-            }
-            ApplyMaterialParamOverrides(slotData.presentationParamDefaults, *derived.descriptor, derived.bytes);
-            ApplyMaterialParamOverrides(slotData.paramOverrides, *derived.descriptor, derived.bytes);
-            asset::ApplyMaterialIntegerOverrides(slotData.integerParamOverrides, *derived.descriptor, derived.bytes);
-            for (size_t i = 0; i < derived.texturePaths.size(); ++i) {
-                const auto* key = kTextureSlotNames[i];
-                if (const auto found = assetData.textures.find(key); found != assetData.textures.end()) {
-                    derived.texturePaths[i] = found->second;
-                }
-                if (const auto found = slotData.presentationTextureDefaults.find(key); found != slotData.presentationTextureDefaults.end()) {
-                    derived.texturePaths[i] = found->second;
-                }
-                if (const auto found = slotData.textureOverrides.find(key); found != slotData.textureOverrides.end()) {
-                    derived.texturePaths[i] = found->second;
-                }
-            }
-            effective = std::make_shared<const material_detail::EffectiveMaterialTemplate>(std::move(derived));
+            derived.bytes.assign(derived.descriptor->cbufferSize, 0u);
+            InitDefaultMaterialParams(*derived.descriptor, derived.bytes);
+            ApplyMaterialAssetParams(assetData, *derived.descriptor, derived.bytes);
         }
-        if (!EffectiveMaterialInputsCurrent(component, slotIndex, *effective, resources)
-            || !EffectiveMaterialLayoutCurrent(*effective, resources)) {
-            continue;
+        ApplyMaterialParamOverrides(slotData.presentationParamDefaults, *derived.descriptor, derived.bytes);
+        ApplyMaterialParamOverrides(slotData.paramOverrides, *derived.descriptor, derived.bytes);
+        asset::ApplyMaterialIntegerOverrides(slotData.integerParamOverrides, *derived.descriptor, derived.bytes);
+        for (size_t i = 0; i < derived.texturePaths.size(); ++i) {
+            const auto* key = kTextureSlotNames[i];
+            if (const auto found = assetData.textures.find(key); found != assetData.textures.end()) {
+                derived.texturePaths[i] = found->second;
+            }
+            if (const auto found = slotData.presentationTextureDefaults.find(key); found != slotData.presentationTextureDefaults.end()) {
+                derived.texturePaths[i] = found->second;
+            }
+            if (const auto found = slotData.textureOverrides.find(key); found != slotData.textureOverrides.end()) {
+                derived.texturePaths[i] = found->second;
+            }
         }
+        return std::make_shared<const material_detail::EffectiveMaterialTemplate>(std::move(derived));
+    }
 
-        // Sprite やテクスチャのコールバックをまたいで Material を参照せず、各呼び出しの CPU 結果を所有する。
-        // テクスチャの解決: パラメーターの写しを取り、スプライト UV を適用してから、各テクスチャを要求する。
-        // コールバックで状態が変わったら、同期をやり直す。
-        OwnedMaterialParameterSnapshot viewParameterSnapshot(effective->bytes);
-        auto& viewBytes = viewParameterSnapshot.Bytes();
-        std::array<renderer::ResourceHandle<renderer::TextureTag>, asset::kMaterialTextureSlotNames.size()> viewTextures{};
-        ApplyAlbedoSpriteUv(effective->texturePaths[0], *effective->descriptor, resources, viewBytes);
-        if (!EffectiveMaterialInputsCurrent(component, slotIndex, *effective, resources)) {
-            continue;
+    /// @brief 有効な材質のテンプレート: 前回のものが今の入力と一致すれば再利用し、そうでなければ組み直す。
+    SyncStep BuildTemplate()
+    {
+        m_cacheable = IsStandardVertexContract(m_vertex);
+        m_previous = material_detail::EffectiveMaterialCache::Read(Slot(), m_skinned);
+        const EffectiveMaterialWitness witness{ m_slotSnapshot, m_assetSnapshot, m_handle, m_shaderHandle, *m_descriptor, m_skinned };
+        if (m_cacheable && m_previous && EffectiveMaterialWitnessMatches(*m_previous, witness, m_resources)) {
+            m_effective = m_previous;
+        }
+        else {
+            m_effective = DeriveTemplate();
+        }
+        if (!InputsCurrent() || !LayoutCurrent()) {
+            return SyncStep::Retry();
+        }
+        return SyncStep::Next();
+    }
+
+    /// @brief テクスチャの解決: パラメーターの写しを取り、スプライト UV を適用してから、各テクスチャを要求する。
+    /// @note Sprite やテクスチャのコールバックをまたいで Material を参照せず、各呼び出しの CPU 結果を所有する。コールバックで状態が変わったら、同期をやり直す。
+    SyncStep ResolveTextures()
+    {
+        m_viewParameters.emplace(m_effective->bytes);
+        auto& viewBytes = m_viewParameters->Bytes();
+        m_viewTextures = {};
+        ApplyAlbedoSpriteUv(m_effective->texturePaths[0], *m_effective->descriptor, m_resources, viewBytes);
+        if (!InputsCurrent()) {
+            return SyncStep::Retry();
         }
         auto& resolver = asset::StreamedTextureResolver::Engine();
         float texturePixels = 0.0f;
         bool hasTextureRequest = false;
-        for (size_t i = 0; i < effective->texturePaths.size(); ++i) {
+        for (size_t i = 0; i < m_effective->texturePaths.size(); ++i) {
             // 空のパスでは解決器を呼ばないが、最終照合はテクスチャ処理全体を対象とする。
-            if (effective->texturePaths[i].empty()) {
+            if (m_effective->texturePaths[i].empty()) {
                 continue;
             }
             if (!hasTextureRequest) {
-                texturePixels = TextureRequestPixels(screenPixels, *effective->descriptor, viewBytes);
+                texturePixels = TextureRequestPixels(m_screenPixels, *m_effective->descriptor, viewBytes);
                 hasTextureRequest = true;
             }
-            viewTextures[i] = resolver.ResolveGpu(resources, effective->texturePaths[i], texturePixels);
-            if (!EffectiveMaterialInputsCurrent(component, slotIndex, *effective, resources)) {
+            m_viewTextures[i] = resolver.ResolveGpu(m_resources, m_effective->texturePaths[i], texturePixels);
+            if (!InputsCurrent()) {
                 break;
             }
         }
-        if (!EffectiveMaterialInputsCurrent(component, slotIndex, *effective, resources)) {
-            continue;
+        if (!InputsCurrent()) {
+            return SyncStep::Retry();
         }
-        // コールバック後に解決し直し、再入した同期が公開した GPU 資源の単独所有権と Upload の寿命契約を守る。
-        // 実行時の上書き: スクリプトなどが差し込んだテクスチャを、現在の資源で有効なものだけ反映する。
-        const auto& runtimeTextures = component.SlotAt(slotIndex).runtimeTextureOverrides;
-        for (size_t i = 0; i < viewTextures.size(); ++i) {
+        return SyncStep::Next();
+    }
+
+    /// @brief 実行時の上書き: スクリプトなどが差し込んだテクスチャを、現在の資源で有効なものだけ反映する。
+    /// @note コールバック後に解決し直し、再入した同期が公開した GPU 資源の単独所有権と Upload の寿命契約を守る。
+    void ApplyRuntimeTextureOverrides()
+    {
+        const auto& runtimeTextures = Slot().runtimeTextureOverrides;
+        for (size_t i = 0; i < m_viewTextures.size(); ++i) {
             const auto found = runtimeTextures.find(kTextureSlotNames[i]);
             if (found == runtimeTextures.end()) {
                 continue;
             }
             const auto& binding = found->second;
-            if (binding.resourceEpoch.IsCurrent(resources)
-                && resources.Get(binding.texture)) {
-                viewTextures[i] = binding.texture;
+            if (binding.resourceEpoch.IsCurrent(m_resources)
+                && m_resources.Get(binding.texture)) {
+                m_viewTextures[i] = binding.texture;
             }
         }
-        // 材質の公開: 解決した値を材質へ書き、GPU へ転送する。
-        auto& target = component.SlotAt(slotIndex).material;
+    }
+
+    /// @brief 材質の公開: 解決した値を材質へ書き、GPU へ転送し、同期中に入力が変わっていなければテンプレートを次回のために公開する。
+    SyncStep Publish()
+    {
+        ApplyRuntimeTextureOverrides();
+        auto& viewBytes = m_viewParameters->Bytes();
+        auto& target = Slot().material;
         if (!target) {
             target = std::make_unique<renderer::Material>();
         }
         auto* material = target.get();
-        material->shaderPath = assetData.shaderPath;
-        material->dielectric = assetData.dielectric;
-        material->shader = shaderHandle;
+        material->shaderPath = AssetData().shaderPath;
+        material->dielectric = AssetData().dielectric;
+        material->shader = m_shaderHandle;
         material->paramData.assign(viewBytes.begin(), viewBytes.end());
-        material->textures.assign(viewTextures.begin(), viewTextures.end());
-        if (!EffectiveMaterialLayoutCurrent(*effective, resources)) {
-            continue;
+        material->textures.assign(m_viewTextures.begin(), m_viewTextures.end());
+        if (!LayoutCurrent()) {
+            return SyncStep::Retry();
         }
-        material->Upload(resources, *effective->descriptor);
-        if (!EffectiveMaterialLayoutCurrent(*effective, resources)) {
-            continue;
+        material->Upload(m_resources, *m_effective->descriptor);
+        if (!LayoutCurrent() || !InputsCurrent()) {
+            return SyncStep::Retry();
         }
-        if (!EffectiveMaterialInputsCurrent(component, slotIndex, *effective, resources)) {
-            continue;
+        if (m_effective->descriptor->cbufferSize > 0 && !m_resources.Get(material->paramsBuffer)) {
+            return SyncStep::Error("material constant buffer unavailable");
         }
-        if (effective->descriptor->cbufferSize > 0 && !resources.Get(material->paramsBuffer)) {
-            return useErrorMaterial("material constant buffer unavailable");
-        }
-        if (!EffectiveMaterialInputsCurrent(component, slotIndex, *effective, resources)) {
-            continue;
+        if (!InputsCurrent()) {
+            return SyncStep::Retry();
         }
         // キャッシュへの公開: 同期中に入力が変わっていなければ、有効な材質のテンプレートを次回の再利用のために公開する。
-        if (cacheable && component.SlotAt(slotIndex).ReadAuthoring() == slotSnapshot
-            && component.SlotAt(slotIndex).GetMaterialAsset() == handle && asset::ReadMaterialAuthoring(handle) == assetSnapshot) {
-            material_detail::EffectiveMaterialCache::Publish(component.SlotAt(slotIndex), preferSkinnedFallback, previous, effective);
+        if (m_cacheable && Slot().ReadAuthoring() == m_slotSnapshot
+            && Slot().GetMaterialAsset() == m_handle && asset::ReadMaterialAuthoring(m_handle) == m_assetSnapshot) {
+            material_detail::EffectiveMaterialCache::Publish(Slot(), m_skinned, m_previous, m_effective);
         }
-        return component.SlotAt(slotIndex).material.get();
+        return SyncStep::Return(Slot().material.get());
     }
-    return useErrorMaterial("authoring or resource changed during synchronization");
+
+    MaterialComponent& m_component;                              ///< 同期するコンポーネント。
+    size_t m_slotIndex;                                          ///< 同期するスロットの番号。
+    renderer::ResourceManager& m_resources;                      ///< GPU 資源の管理器。
+    bool m_skinned;                                              ///< スキンメッシュ用の代替材質を優先するか。
+    float m_screenPixels;                                        ///< 画面上の推定画素数。テクスチャ要求に使う。
+    const PreparedMaterialParams* m_prepared;                    ///< 抽出内で準備済みの既定値 (無ければ nullptr)。
+    MaterialSlot::AuthoringSnapshotPtr m_slotSnapshot;           ///< 今回の試行で読んだスロットの原本。
+    asset::AssetHandle<asset::MaterialAsset> m_handle;           ///< 今回の試行で読んだ材質アセットのハンドル。
+    asset::MaterialAsset::AuthoringSnapshotPtr m_assetSnapshot;  ///< 今回の試行で読んだ材質アセットの原本。
+    uint64_t m_owner = 0;                                        ///< 試行開始時の ResourceManager のインスタンス ID。
+    renderer::ResourceEpoch m_epoch;                             ///< 試行開始時の ResourceManager の世代。
+    uint64_t m_shaderVersion = 0;                                ///< 試行開始時のシェーダー再読み込みの版。
+    bool m_preparationMatches = false;                           ///< 準備済みの既定値が今回のシェーダーと一致するか。
+    renderer::ResourceHandle<renderer::ShaderTag> m_shaderHandle; ///< 解決したシェーダー。
+    renderer::ShaderVertexContract m_vertex{};                   ///< シェーダーの頂点契約。
+    std::shared_ptr<const renderer::ShaderDescriptor> m_descriptor; ///< シェーダーの記述子。
+    bool m_cacheable = false;                                    ///< テンプレートを再利用・公開できるか。
+    std::shared_ptr<const material_detail::EffectiveMaterialTemplate> m_previous;  ///< スロットが保持していた前回のテンプレート。
+    std::shared_ptr<const material_detail::EffectiveMaterialTemplate> m_effective; ///< 今回使うテンプレート。
+    std::optional<OwnedMaterialParameterSnapshot> m_viewParameters; ///< パラメーターの所有する写し。
+    std::array<renderer::ResourceHandle<renderer::TextureTag>, asset::kMaterialTextureSlotNames.size()> m_viewTextures{}; ///< 解決したテクスチャ。
+};
+
+} // namespace
+
+/// @pre 実行中はコンポーネントが生存すること。資源コールバック後にスロットを再取得し、その前の参照を使わない。
+static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, size_t slotIndex,
+    renderer::ResourceManager& resources, bool preferSkinnedFallback, float screenPixels,
+    const PreparedMaterialParams* prepared = nullptr)
+{
+    return MaterialSlotSynchronizer(component, slotIndex, resources, preferSkinnedFallback, screenPixels, prepared).Run();
 }
 
 renderer::Material* SyncMaterialSlotPrepared(MaterialComponent& mc, size_t slotIndex,
@@ -724,22 +905,13 @@ renderer::WorldBounds ComputeWorldBounds(const math::Matrix4& world, float maxim
     return { worldCenter, mesh.boundsRadius * maximumScale + (padding > 0.0f ? padding : 0.0f) };
 }
 
-bool ComputeSkinnedWorldBounds(const GameObject& go,
-                               const SkinnedMeshRenderer& smr,
-                               renderer::WorldBounds& outBounds,
-                               float padding)
+namespace {
+
+/// @brief 骨から作った球があれば、それをワールド球として書く。
+/// @return 骨の球を使えたら true。使えなければ false で、呼び出し側がバインドポーズの球へ進む。
+bool TryAnimatorSkinnedBounds(const GameObject& go, const SkinnedMeshRenderer& smr, float padding,
+                              renderer::WorldBounds& outBounds)
 {
-    if (!smr.model) {
-        return false;
-    }
-    const float windPadding = ComputeLeafWindBoundsPadding(go, smr.SubmeshCount());
-    if (windPadding < 0.0f) {
-        return false;
-    }
-    padding = (std::max)(padding, 0.0f) + windPadding;
-
-    const Transform& tf = go.transform;
-
     // 骨から作った球があればそちらを使う。下のループはバインドポーズの submesh バウンズを Renderer の Transform で運ぶだけで骨の移動を見ないため、Script が骨を数十 m 動かす構成では球がバインドポーズの場所に取り残され部位ごとに明滅する。
     // Animator が持つのは骨の広がりだけで周囲のジオメトリは submesh のバインド半径ぶん外へ出るため、この Renderer が描く submesh の最大値を肉の厚みとして足す。
     // GetComponent に const 版が無いので剥がす。ここは読むだけ。
@@ -775,7 +947,15 @@ bool ComputeSkinnedWorldBounds(const GameObject& go,
         }
         return true;
     }
+    return false;
+}
 
+/// @brief この Renderer が描く submesh のバインドポーズ球を、半径重みで平均した中心と全体を包む半径へ合成する。
+/// @return 描く submesh が無ければ false。
+bool ComputeBindPoseBounds(const GameObject& go, const SkinnedMeshRenderer& smr, float padding,
+                           renderer::WorldBounds& outBounds)
+{
+    const Transform& tf = go.transform;
     bool hasBounds = false;
     math::Vector3 weightedCenter = math::Vector3::ZERO;
     float totalWeight = 0.0f;
@@ -821,8 +1001,29 @@ bool ComputeSkinnedWorldBounds(const GameObject& go,
     if (padding > 0.0f) {
         outBounds.radius += padding;
     }
-
     return true;
+}
+
+} // namespace
+
+bool ComputeSkinnedWorldBounds(const GameObject& go,
+                               const SkinnedMeshRenderer& smr,
+                               renderer::WorldBounds& outBounds,
+                               float padding)
+{
+    if (!smr.model) {
+        return false;
+    }
+    const float windPadding = ComputeLeafWindBoundsPadding(go, smr.SubmeshCount());
+    if (windPadding < 0.0f) {
+        return false;
+    }
+    padding = (std::max)(padding, 0.0f) + windPadding;
+
+    if (TryAnimatorSkinnedBounds(go, smr, padding, outBounds)) {
+        return true;
+    }
+    return ComputeBindPoseBounds(go, smr, padding, outBounds);
 }
 
 ActiveWeather FindActiveWeather(Scene& scene)

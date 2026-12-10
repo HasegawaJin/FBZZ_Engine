@@ -48,7 +48,7 @@ protected:
     void CaptureSnapshot()
     {
         renderer::Camera camera;
-        scene::RenderViewInputs context(m_scene, m_device, m_resources, camera, m_settings, {}, UINT32_MAX, m_handles);
+        scene::RenderViewInputs context(m_scene, {m_device, m_resources, camera, m_settings, {}, UINT32_MAX, m_handles});
         context.renderInputs = std::make_shared<const renderer::RenderInputs>();
         context.frameCount = m_frame;
         renderer::ShadowBounds bounds;

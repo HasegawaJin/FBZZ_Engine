@@ -387,7 +387,7 @@ TEST_F(GraphicsQualityShaderTest, EditorDepthGridSharesModelJitterWhileOverlayRe
     scene::Scene source;
     r::RenderSettings settings;
     r::RenderPassHandles handles;
-    scene::RenderViewInputs context{source, *m_bundle.renderer, *m_resources, m_camera, settings, target, ~0u, handles};
+    scene::RenderViewInputs context{source, {*m_bundle.renderer, *m_resources, m_camera, settings, target, ~0u, handles}};
     renderer::RenderPassOutputs outputs;
     context.debugView.showGrid = true;
     context.resourceRegistry.BindTarget("HDR", target);
