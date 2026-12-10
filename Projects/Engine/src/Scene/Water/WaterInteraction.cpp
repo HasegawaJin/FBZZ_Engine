@@ -303,7 +303,7 @@ void PruneParticles(Scene& scene, EntityID owner, bool sediment, float dt,
             return true;
         }
         WaterSurfaceSample sample;
-        if (!TrySampleWaterSurfaceWorld(*water, pose, noSceneFields, particle.position, Time::time,
+        if (!TrySampleWaterSurfaceWorld(*water, pose, noSceneFields, {particle.position, Time::time},
                 sample, WaterSurfaceReadView::SIMULATION)) {
             return true;
         }
@@ -312,6 +312,25 @@ void PruneParticles(Scene& scene, EntityID owner, bool sediment, float dt,
         return !allowed(particle.position);
     });
     std::erase_if(emitter->runtime.injectedSpawns, [&](const auto& spawn) { return !allowed(spawn.position); });
+}
+
+/// @brief 剛体の追跡行を取得する。無ければ容量の範囲で作り、寿命や所有元が変わっていれば作り直す。
+/// @return 追跡数が上限で作れないときは nullptr。
+BodyEntry* TrackMotionBody(WaterInteractionSceneStore& store, EntityID owner, EntityID body,
+    uint64_t bodyLifetime, uint64_t ownerLifetime)
+{
+    auto found = store.bodies.find(Key(body));
+    if (found == store.bodies.end()) {
+        if (store.bodies.size() >= WATER_INTERACTION_MAX_TRACKED_BODIES) {
+            return nullptr;
+        }
+        found = store.bodies.emplace(Key(body), BodyEntry{}).first;
+    }
+    auto& tracked = found->second;
+    if (tracked.lifetime != bodyLifetime || tracked.owner != owner || tracked.ownerLifetime != ownerLifetime) {
+        tracked = BodyEntry{body, bodyLifetime, owner, ownerLifetime};
+    }
+    return &tracked;
 }
 }
 
@@ -384,17 +403,16 @@ void BeginWaterInteractionPhysicsStep(Scene& scene, float fixedDt)
     store->accumulatedDt += fixedDt;
 }
 
-void SupplyWaterMotionImpulse(Scene& scene, EntityID owner, EntityID body,
-    math::Vector3 worldPosition, math::Vector3 worldVelocity, float dt, bool nearSurface, bool emitSurfaceRipple)
+void SupplyWaterMotionImpulse(Scene& scene, EntityID owner, const WaterMotionSample& motion)
 {
-    if (!Positive(dt) || !math::IsFinite(worldPosition) || !math::IsFinite(worldVelocity)) {
+    if (!Positive(motion.dt) || !math::IsFinite(motion.worldPosition) || !math::IsFinite(motion.worldVelocity)) {
         return;
     }
     WaterComponent* water = OwnerWater(scene, owner);
     if (!water || !water->interactionSettings.enabled || !ValidSettings(water->interactionSettings)) {
         return;
     }
-    const uint64_t bodyLifetime = scene.GetComponentLifetime<RigidBodyComponent>(body);
+    const uint64_t bodyLifetime = scene.GetComponentLifetime<RigidBodyComponent>(motion.body);
     if (!bodyLifetime) {
         return;
     }
@@ -403,33 +421,27 @@ void SupplyWaterMotionImpulse(Scene& scene, EntityID owner, EntityID body,
         return;
     }
     auto& store = *runtime->sceneStore;
-    auto found = store.bodies.find(Key(body));
-    if (found == store.bodies.end()) {
-        if (store.bodies.size() >= WATER_INTERACTION_MAX_TRACKED_BODIES) {
-            return;
-        }
-        found = store.bodies.emplace(Key(body), BodyEntry{}).first;
+    BodyEntry* tracked = TrackMotionBody(store, owner, motion.body, bodyLifetime, runtime->ownerLifetime);
+    if (!tracked) {
+        return;
     }
-    auto& tracked = found->second;
-    if (tracked.lifetime != bodyLifetime || tracked.owner != owner || tracked.ownerLifetime != runtime->ownerLifetime) {
-        tracked = BodyEntry{body, bodyLifetime, owner, runtime->ownerLifetime};
-    }
-    tracked.seenFrame = store.cleanupFrame;
-    tracked.velocity = worldVelocity;
-    tracked.motionTimer = (std::max)(tracked.motionTimer - dt, 0.0f);
-    tracked.sedimentTimer = (std::max)(tracked.sedimentTimer - dt, 0.0f);
+    const math::Vector3 worldVelocity = motion.worldVelocity;
+    tracked->seenFrame = store.cleanupFrame;
+    tracked->velocity = worldVelocity;
+    tracked->motionTimer = (std::max)(tracked->motionTimer - motion.dt, 0.0f);
+    tracked->sedimentTimer = (std::max)(tracked->sedimentTimer - motion.dt, 0.0f);
     const double speedSquared = static_cast<double>(worldVelocity.x) * worldVelocity.x
         + static_cast<double>(worldVelocity.y) * worldVelocity.y + static_cast<double>(worldVelocity.z) * worldVelocity.z;
     if (speedSquared < static_cast<double>(water->interactionSettings.minimumMotionSpeed)
-            * water->interactionSettings.minimumMotionSpeed || tracked.motionTimer > 0) {
+            * water->interactionSettings.minimumMotionSpeed || tracked->motionTimer > 0) {
         return;
     }
     const float strength = (std::min)(static_cast<float>(std::sqrt(speedSquared) / 12.0), 0.5f);
-    WaterInteractionImpulse impulse{nearSurface ? WaterInteractionKind::SURFACE_FOAM : WaterInteractionKind::BUBBLES,
-        worldPosition, worldVelocity * 0.1f, nearSurface ? 0.3f : 0.12f, strength,
-        water->interactionSettings.bubbleLifetime, emitSurfaceRipple};
+    WaterInteractionImpulse impulse{motion.nearSurface ? WaterInteractionKind::SURFACE_FOAM : WaterInteractionKind::BUBBLES,
+        motion.worldPosition, worldVelocity * 0.1f, motion.nearSurface ? 0.3f : 0.12f, strength,
+        water->interactionSettings.bubbleLifetime, motion.emitSurfaceRipple};
     if (QueueWaterInteraction(scene, owner, impulse)) {
-        tracked.motionTimer = water->interactionSettings.motionInterval;
+        tracked->motionTimer = water->interactionSettings.motionInterval;
     }
 }
 
@@ -495,6 +507,206 @@ void ClearWaterInteractions(Scene& scene)
     s_stores.erase(store->generation);
 }
 
+namespace {
+/// @brief 保管庫の所有元を、ID 順に並べて返す。順序を固定して処理を決定的にする。
+std::vector<OwnerEntry> SortedOwners(const WaterInteractionSceneStore& store)
+{
+    std::vector<OwnerEntry> owners;
+    owners.reserve(store.owners.size());
+    for (const auto& row : store.owners) {
+        owners.push_back(row.second);
+    }
+    std::sort(owners.begin(), owners.end(), [](const auto& a, const auto& b) { return Key(a.id) < Key(b.id); });
+    return owners;
+}
+
+/// @brief 一時停止中に、同じ所有元で水面への接触を処理できるものは保持し、無効になったものだけ退役させる。
+void RetainPausedOwners(Scene& scene, WaterInteractionSceneStore& store, const std::vector<OwnerEntry>& owners)
+{
+    for (const auto& owner : owners) {
+        auto* water = scene.GetComponent<WaterComponent>(owner.id);
+        const auto* object = scene.GetGameObject(owner.id);
+        // 一時停止中でも、同じ所有元で水面への接触を処理できる間は状態を保持する。
+        const bool sameOwner = water && object && scene.GetComponentLifetime<WaterComponent>(owner.id) == owner.lifetime;
+        if (sameOwner && water->enabled && object->activeInHierarchy() && water->interactionSettings.enabled
+            && ValidSettings(water->interactionSettings)) {
+            continue;
+        }
+
+        Retire(scene, owner);
+        if (water && scene.GetComponentLifetime<WaterComponent>(owner.id) == owner.lifetime) {
+            ResetWaterInteractionRuntime(*water);
+        }
+        store.owners.erase(Key(owner.id));
+    }
+}
+
+/// @brief 接触を記録した剛体 1 つが条件を満たすなら、沈殿物 (SEDIMENT) の相互作用を発生させる。
+/// @note 速度または水面への接近速度が、水面ごとの最小速度以上のときだけ、間隔 (sedimentInterval) を空けて出す。
+void EmitBodySediment(Scene& scene, const WaterInteractionSceneStore& store, BodyEntry& body)
+{
+    if (!body.hasContact) {
+        return;
+    }
+    body.hasContact = false;
+    const float approachSpeed = body.approachSpeed;
+    body.approachSpeed = 0;
+    const GameObject* bodyObject = scene.GetGameObject(body.id);
+    if (body.contactFrame != store.cleanupFrame || body.sedimentTimer > 0
+        || !bodyObject || !bodyObject->activeInHierarchy()
+        || body.lifetime != scene.GetComponentLifetime<RigidBodyComponent>(body.id)) {
+        return;
+    }
+    WaterComponent* water = scene.GetComponent<WaterComponent>(body.owner);
+    if (!water || body.ownerLifetime != scene.GetComponentLifetime<WaterComponent>(body.owner)) {
+        return;
+    }
+    const double tangentSpeedSquared = static_cast<double>(body.velocity.x) * body.velocity.x
+        + static_cast<double>(body.velocity.z) * body.velocity.z;
+    if (tangentSpeedSquared >= static_cast<double>(water->interactionSettings.sedimentMinimumSpeed)
+            * water->interactionSettings.sedimentMinimumSpeed
+        || approachSpeed >= water->interactionSettings.sedimentMinimumSpeed) {
+        WaterInteractionImpulse impulse{WaterInteractionKind::SEDIMENT, body.contactPoint,
+            body.velocity * 0.05f, 0.4f, 0.35f, water->interactionSettings.sedimentLifetime};
+        if (QueueWaterInteraction(scene, body.owner, impulse)) {
+            body.sedimentTimer = water->interactionSettings.sedimentInterval;
+        }
+    }
+}
+
+/// @brief このフレームに水面へ触れた剛体から、条件を満たすものの沈殿物の相互作用を発生させる。
+void EmitSedimentImpulses(Scene& scene, WaterInteractionSceneStore& store)
+{
+    for (auto& row : store.bodies) {
+        EmitBodySediment(scene, store, row.second);
+    }
+}
+
+/// @brief 進行中の相互作用 (プルーム) を進め、保留中の発生要求を pending へ取り出す。
+/// 水面の外に出た・非有限な位置になったものは寿命を使い切らせ、密度は寿命に応じて減衰させる。寿命切れや密度の低いものは取り除く。
+/// @return 公開する状態が変わったなら true。
+bool AdvancePlumes(WaterComponent& water, const Transform& transform, const std::vector<ActiveFlowField>& flowFields,
+    float dt, std::vector<WaterInteractionImpulse>& pending)
+{
+    auto& runtime = water.interactionRuntime;
+    const bool changed = !runtime.active.empty() || !runtime.pending.empty() || !runtime.snapshot;
+    for (auto& plume : runtime.active) {
+        plume.age += dt;
+        WaterSurfaceSample sample;
+        const auto& pose = WaterSurfaceTransform(water, transform, WaterSurfaceReadView::SIMULATION);
+        if (!TrySampleWaterSurfaceWorld(water, pose, flowFields, {plume.worldPosition, Time::time},
+                sample, WaterSurfaceReadView::SIMULATION) || !sample.height.insideSurface || sample.height.excluded) {
+            plume.age = plume.lifetime;
+            continue;
+        }
+        plume.worldPosition = plume.worldPosition + (plume.worldVelocity + sample.flowVelocity) * dt;
+        plume.density *= std::exp(-dt * 3.0f / plume.lifetime);
+        if (!math::IsFinite(plume.worldPosition)) {
+            plume.age = plume.lifetime;
+        }
+    }
+    std::erase_if(runtime.active, [](const auto& plume) { return plume.age >= plume.lifetime || plume.density < 0.001f; });
+    pending = std::move(runtime.pending);
+    runtime.pending.clear();
+    runtime.pending.reserve(WATER_INTERACTION_MAX_PENDING);
+    return changed;
+}
+
+/// @brief 許可された発生要求を、有効な相互作用の一覧へ追加する。上限を超えたら古いものから捨て、水面の泡なら波紋を出す。
+void RecordImpulse(WaterComponent& water, const Transform& transform, const WaterInteractionImpulse& impulse)
+{
+    const bool sediment = impulse.kind == WaterInteractionKind::SEDIMENT;
+    // 有効な相互作用の一覧へ追加する。上限を超えたら、古いものから捨てる。
+    auto& active = water.interactionRuntime.active;
+    if (active.size() >= WATER_INTERACTION_MAX_ACTIVE) {
+        active.erase(active.begin());
+    }
+    active.push_back({impulse.kind, impulse.worldPosition, impulse.worldVelocity,
+        sediment ? water.interactionSettings.sedimentScattering : math::Vector3{},
+        impulse.radius, impulse.strength, 0, impulse.lifetime});
+    // 水面の泡なら波紋を出す。
+    if (impulse.kind == WaterInteractionKind::SURFACE_FOAM && impulse.emitSurfaceRipple) {
+        EmitWaterRipple(water, transform, impulse.worldPosition, impulse.strength);
+    }
+}
+
+/// @brief 粒子のエミッターを用意し、空きがある範囲で、速度を付けた粒子を出す。
+void InjectImpulseParticles(Scene& scene, EntityID owner, const WaterInteractionImpulse& impulse)
+{
+    const bool sediment = impulse.kind == WaterInteractionKind::SEDIMENT;
+    ParticleEmitter* emitter = SyncInteractionEmitter(scene, owner, sediment ? 1u : 0u);
+    const WaterComponent* water = scene.GetComponent<WaterComponent>(owner);
+    if (!emitter || !water) {
+        return;
+    }
+    const size_t occupied = emitter->runtime.particles.size();
+    size_t queued = 0;
+    for (const auto& spawn : emitter->runtime.injectedSpawns) {
+        queued += static_cast<size_t>(spawn.count);
+    }
+    if (occupied + queued >= WATER_INTERACTION_MAX_PARTICLES) {
+        return;
+    }
+    const int count = (std::min)(static_cast<int>(WATER_INTERACTION_MAX_PARTICLES - occupied - queued),
+        static_cast<int>(2 + impulse.strength * 8));
+    const auto velocity = impulse.worldVelocity
+        + (sediment || impulse.kind == WaterInteractionKind::SURFACE_FOAM ? math::Vector3{} : math::Vector3{0, 0.4f, 0});
+    emitter->runtime.injectedSpawns.push_back({impulse.worldPosition, velocity, count, impulse.lifetime});
+}
+
+/// @brief 保留していた発生要求を、許可されたものだけ有効な相互作用として登録し、波紋と粒子 (上限を超えない範囲) を出す。
+/// コンポーネントは途中で変わり得るので毎回取り直す。
+void ApplyPendingImpulses(Scene& scene, const OwnerEntry& owner, const std::vector<WaterInteractionImpulse>& pending)
+{
+    for (const auto& impulse : pending) {
+        // コンポーネントがまだ生きているか確かめ、許可された衝撃だけを扱う。
+        WaterComponent* water = scene.GetComponent<WaterComponent>(owner.id);
+        GameObject* object = scene.GetGameObject(owner.id);
+        if (!water || !object || scene.GetComponentLifetime<WaterComponent>(owner.id) != owner.lifetime) {
+            break;
+        }
+        if (!Allowed(scene, owner.id, impulse)) {
+            continue;
+        }
+        RecordImpulse(*water, object->transform, impulse);
+        InjectImpulseParticles(scene, owner.id, impulse);
+    }
+}
+
+/// @brief 所有元 (水面) 1 つを 1 フレーム進める。無効になっていれば退役させる。
+void UpdateOwner(Scene& scene, WaterInteractionSceneStore& store, const OwnerEntry& owner, float dt,
+    const std::vector<ActiveFlowField>& flowFields)
+{
+    WaterComponent* water = scene.GetComponent<WaterComponent>(owner.id);
+    GameObject* object = scene.GetGameObject(owner.id);
+    if (!water || !object || scene.GetComponentLifetime<WaterComponent>(owner.id) != owner.lifetime) {
+        Retire(scene, owner);
+        store.owners.erase(Key(owner.id));
+        return;
+    }
+    if (!water->enabled || !object->activeInHierarchy() || !water->interactionSettings.enabled
+        || !ValidSettings(water->interactionSettings)) {
+        Retire(scene, owner);
+        ResetWaterInteractionRuntime(*water);
+        store.owners.erase(Key(owner.id));
+        return;
+    }
+    // 所有元ごとに、実行時の状態の準備と粒子の整理を行う。
+    Runtime(scene, owner.id, *water);
+    for (size_t index = 0; index < water->interactionRuntime.emitters.size(); ++index) {
+        PruneParticles(scene, owner.id, index == 1u, dt, water->interactionRuntime.emitters[index]);
+    }
+    std::vector<WaterInteractionImpulse> pending;
+    const bool changed = AdvancePlumes(*water, object->transform, flowFields, dt, pending);
+    ApplyPendingImpulses(scene, owner, pending);
+    // 変更があれば、相互作用の状態を公開する。
+    water = scene.GetComponent<WaterComponent>(owner.id);
+    if (water && changed) {
+        Publish(water->interactionRuntime);
+    }
+}
+}
+
 void WaterInteractionSystem::Update(SystemContext& context)
 {
     auto& scene = context.scene;
@@ -520,167 +732,19 @@ void WaterInteractionSystem::Update(SystemContext& context)
         Retire(scene, row);
     }
     store->retired.clear();
-    std::vector<OwnerEntry> owners;
-    owners.reserve(store->owners.size());
-    for (const auto& row : store->owners) {
-        owners.push_back(row.second);
-    }
-    std::sort(owners.begin(), owners.end(), [](const auto& a, const auto& b) { return Key(a.id) < Key(b.id); });
-    // 一時停止中 (時間が進まない) は状態を進めない。所有元が同じで有効なら保持し、無効になったものだけ退役させる。
+    const std::vector<OwnerEntry> owners = SortedOwners(*store);
+    // 一時停止中 (時間が進まない) は状態を進めない。
     if (!context.simulating || !Positive(context.dt)) {
-        for (const auto& owner : owners) {
-            auto* water = scene.GetComponent<WaterComponent>(owner.id);
-            const auto* object = scene.GetGameObject(owner.id);
-            // 一時停止中でも、同じ所有元で水面への接触を処理できる間は状態を保持する。
-            const bool sameOwner = water && object && scene.GetComponentLifetime<WaterComponent>(owner.id) == owner.lifetime;
-            if (sameOwner && water->enabled && object->activeInHierarchy() && water->interactionSettings.enabled
-                && ValidSettings(water->interactionSettings)) {
-                continue;
-            }
-
-            Retire(scene, owner);
-            if (water && scene.GetComponentLifetime<WaterComponent>(owner.id) == owner.lifetime) {
-                ResetWaterInteractionRuntime(*water);
-            }
-            store->owners.erase(Key(owner.id));
-        }
+        RetainPausedOwners(scene, *store, owners);
         return;
     }
-    // このフレームに水面へ触れた剛体から、条件を満たすものに沈殿物 (SEDIMENT) の相互作用を発生させる。
-    // 速度または水面への接近速度が、水面ごとの最小速度以上のときだけ、間隔 (sedimentInterval) を空けて出す。
-    for (auto& row : store->bodies) {
-        auto& body = row.second;
-        if (!body.hasContact) {
-            continue;
-        }
-        body.hasContact = false;
-        const float approachSpeed = body.approachSpeed;
-        body.approachSpeed = 0;
-        const GameObject* bodyObject = scene.GetGameObject(body.id);
-        if (body.contactFrame != store->cleanupFrame || body.sedimentTimer > 0
-            || !bodyObject || !bodyObject->activeInHierarchy()
-            || body.lifetime != scene.GetComponentLifetime<RigidBodyComponent>(body.id)) {
-            continue;
-        }
-        WaterComponent* water = scene.GetComponent<WaterComponent>(body.owner);
-        if (!water || body.ownerLifetime != scene.GetComponentLifetime<WaterComponent>(body.owner)) {
-            continue;
-        }
-        const double tangentSpeedSquared = static_cast<double>(body.velocity.x) * body.velocity.x
-            + static_cast<double>(body.velocity.z) * body.velocity.z;
-        if (tangentSpeedSquared >= static_cast<double>(water->interactionSettings.sedimentMinimumSpeed)
-                * water->interactionSettings.sedimentMinimumSpeed
-            || approachSpeed >= water->interactionSettings.sedimentMinimumSpeed) {
-            WaterInteractionImpulse impulse{WaterInteractionKind::SEDIMENT, body.contactPoint,
-                body.velocity * 0.05f, 0.4f, 0.35f, water->interactionSettings.sedimentLifetime};
-            if (QueueWaterInteraction(scene, body.owner, impulse)) {
-                body.sedimentTimer = water->interactionSettings.sedimentInterval;
-            }
-        }
-    }
+    EmitSedimentImpulses(scene, *store);
     // 一時停止などで溜まった経過時間があればそれを使う。ただし 60 秒を上限にして更新を暴走させない。
     const float dt = static_cast<float>((std::min)(store->accumulatedDt > 0 ? store->accumulatedDt : context.dt, 60.0));
     const auto flowFields = scene.FlowFrame().fields;
     store->accumulatedDt = 0;
     for (const OwnerEntry& owner : owners) {
-        WaterComponent* water = scene.GetComponent<WaterComponent>(owner.id);
-        GameObject* object = scene.GetGameObject(owner.id);
-        if (!water || !object || scene.GetComponentLifetime<WaterComponent>(owner.id) != owner.lifetime) {
-            Retire(scene, owner);
-            store->owners.erase(Key(owner.id));
-            continue;
-        }
-        if (!water->enabled || !object->activeInHierarchy() || !water->interactionSettings.enabled
-            || !ValidSettings(water->interactionSettings)) {
-            Retire(scene, owner);
-            ResetWaterInteractionRuntime(*water);
-            store->owners.erase(Key(owner.id));
-            continue;
-        }
-        // 所有元ごとに、実行時の状態の準備と粒子の整理を行う。
-        Runtime(scene, owner.id, *water);
-        for (size_t index = 0; index < water->interactionRuntime.emitters.size(); ++index) {
-            PruneParticles(scene, owner.id, index == 1u, dt, water->interactionRuntime.emitters[index]);
-        }
-        // 進行中の相互作用 (プルーム) を進める。水面の外に出た・非有限な位置になったものは寿命を使い切らせ、密度は寿命に応じて減衰させる。
-        // 寿命切れや密度の低いものを取り除き、保留中の発生要求は取り出して次の処理へ回す。
-        bool changed = false;
-        std::vector<WaterInteractionImpulse> pending;
-        {
-            auto& runtime = water->interactionRuntime;
-            changed = !runtime.active.empty() || !runtime.pending.empty() || !runtime.snapshot;
-            for (auto& plume : runtime.active) {
-                plume.age += dt;
-                WaterSurfaceSample sample;
-                const auto& pose = WaterSurfaceTransform(*water, object->transform, WaterSurfaceReadView::SIMULATION);
-                if (!TrySampleWaterSurfaceWorld(*water, pose, *flowFields, plume.worldPosition, Time::time,
-                        sample, WaterSurfaceReadView::SIMULATION) || !sample.height.insideSurface || sample.height.excluded) {
-                    plume.age = plume.lifetime;
-                    continue;
-                }
-                plume.worldPosition = plume.worldPosition + (plume.worldVelocity + sample.flowVelocity) * dt;
-                plume.density *= std::exp(-dt * 3.0f / plume.lifetime);
-                if (!math::IsFinite(plume.worldPosition)) {
-                    plume.age = plume.lifetime;
-                }
-            }
-            std::erase_if(runtime.active, [](const auto& plume) { return plume.age >= plume.lifetime || plume.density < 0.001f; });
-            pending = std::move(runtime.pending);
-            runtime.pending.clear();
-            runtime.pending.reserve(WATER_INTERACTION_MAX_PENDING);
-        }
-        // 保留していた発生要求を、許可されたものだけ有効な相互作用として登録する。
-        // あわせて波紋と粒子 (上限を超えない範囲) を出す。コンポーネントは途中で変わり得るので毎回取り直す。
-        for (const auto& impulse : pending) {
-            // コンポーネントがまだ生きているか確かめ、許可された衝撃だけを扱う。
-            water = scene.GetComponent<WaterComponent>(owner.id);
-            object = scene.GetGameObject(owner.id);
-            if (!water || !object || scene.GetComponentLifetime<WaterComponent>(owner.id) != owner.lifetime) {
-                break;
-            }
-            if (!Allowed(scene, owner.id, impulse)) {
-                continue;
-            }
-            const bool sediment = impulse.kind == WaterInteractionKind::SEDIMENT;
-            // 有効な相互作用の一覧へ追加する。上限を超えたら、古いものから捨てる。
-            {
-                auto& active = water->interactionRuntime.active;
-                if (active.size() >= WATER_INTERACTION_MAX_ACTIVE) {
-                    active.erase(active.begin());
-                }
-                active.push_back({impulse.kind, impulse.worldPosition, impulse.worldVelocity,
-                    sediment ? water->interactionSettings.sedimentScattering : math::Vector3{},
-                    impulse.radius, impulse.strength, 0, impulse.lifetime});
-            }
-            // 水面の泡なら波紋を出す。
-            if (impulse.kind == WaterInteractionKind::SURFACE_FOAM && impulse.emitSurfaceRipple) {
-                EmitWaterRipple(*water, object->transform, impulse.worldPosition, impulse.strength);
-            }
-            // 粒子のエミッターを用意し、空きがある範囲で、速度を付けた粒子を出す。
-            ParticleEmitter* emitter = SyncInteractionEmitter(scene, owner.id, sediment ? 1u : 0u);
-            water = scene.GetComponent<WaterComponent>(owner.id);
-            if (!emitter || !water) {
-                continue;
-            }
-            const size_t occupied = emitter->runtime.particles.size();
-            size_t queued = 0;
-            for (const auto& spawn : emitter->runtime.injectedSpawns) {
-                queued += static_cast<size_t>(spawn.count);
-            }
-            if (occupied + queued >= WATER_INTERACTION_MAX_PARTICLES) {
-                continue;
-            }
-            const int count = (std::min)(static_cast<int>(WATER_INTERACTION_MAX_PARTICLES - occupied - queued),
-                static_cast<int>(2 + impulse.strength * 8));
-            const auto velocity = impulse.worldVelocity
-                + (sediment || impulse.kind == WaterInteractionKind::SURFACE_FOAM ? math::Vector3{} : math::Vector3{0, 0.4f, 0});
-            emitter->runtime.injectedSpawns.push_back({impulse.worldPosition, velocity, count, impulse.lifetime});
-        }
-        // 変更があれば、相互作用の状態を公開する。
-        water = scene.GetComponent<WaterComponent>(owner.id);
-        if (water && changed) {
-            Publish(water->interactionRuntime);
-        }
+        UpdateOwner(scene, *store, owner, dt, *flowFields);
     }
     // 古くなった剛体の記録 (最近見えていない・寿命が変わった・所有元が無い) を削除する。
     ++store->cleanupFrame;

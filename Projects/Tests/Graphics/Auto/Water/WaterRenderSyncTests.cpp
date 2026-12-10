@@ -207,8 +207,8 @@ protected:
 
     renderer::RenderWaterInput Extract(scene::Scene& source, const renderer::Camera& camera, float time)
     {
-        scene::RenderViewInputs context(source, *m_bundle.renderer, *m_resources, camera, m_settings,
-            m_rasterTarget, UINT32_MAX, m_handles);
+        scene::RenderViewInputs context(source, {*m_bundle.renderer, *m_resources, camera, m_settings,
+            m_rasterTarget, UINT32_MAX, m_handles});
         context.time = time;
         renderer::EffectRenderInputs result;
         scene::CollectWaterInputs(context, result);
@@ -405,7 +405,7 @@ TEST_F(WaterRenderSyncTest, DynamicProductionVertexMatchesWorldQueriesAtMovingSh
                 ASSERT_NEAR(pixels[p + 3], 1.0f, 0.0001f);
                 const math::Vector3 displayed{pixels[p], pose.worldPosition.y + pixels[p + 2], pixels[p + 1]};
                 scene::WaterSurfaceSample sample;
-                ASSERT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {}, displayed, time, sample,
+                ASSERT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {}, {displayed, time}, sample,
                     scene::WaterSurfaceReadView::SIMULATION));
                 EXPECT_TRUE(sample.height.insideSurface);
                 const math::Vector3 gpuNormal{pixels[n], pixels[n + 1], pixels[n + 2]};
@@ -516,7 +516,7 @@ TEST_F(WaterRenderSyncTest, LocalFlowSwellMatchesProductionHeightAndNormal)
             for (size_t i = 0; i < points.size(); ++i) {
                 const size_t p = i * 4, n = (PROBES + i) * 4;
                 scene::WaterSurfaceSample cpu;
-                ASSERT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {}, points[i], time, cpu,
+                ASSERT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {}, {points[i], time}, cpu,
                     scene::WaterSurfaceReadView::SIMULATION));
                 ASSERT_NEAR(pixels[p + 3], 1.0f, 0.0001f);
                 errors.Add(pixels[p + 2] - cpu.height.displacement,
@@ -582,8 +582,8 @@ TEST_F(WaterRenderSyncTest, ProductionHorizonRasterTracksNearShipHeightAndReport
                 const float worldX = center.x + ((static_cast<float>(x) + 0.5f) / EXTENT - 0.5f) * camera.m_orthoHeight;
                 const float worldZ = center.z - ((static_cast<float>(y) + 0.5f) / EXTENT - 0.5f) * camera.m_orthoHeight;
                 scene::WaterSurfaceSample sample;
-                ASSERT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {}, {worldX, center.y, worldZ},
-                    time, sample, scene::WaterSurfaceReadView::SIMULATION));
+                ASSERT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {}, {{worldX, center.y, worldZ}, time}, sample,
+                    scene::WaterSurfaceReadView::SIMULATION));
                 EXPECT_TRUE(sample.height.insideSurface);
                 const float nx = pixels[offset + 1], nz = pixels[offset + 2];
                 ASSERT_TRUE(std::isfinite(pixels[offset]) && std::isfinite(nx) && std::isfinite(nz));

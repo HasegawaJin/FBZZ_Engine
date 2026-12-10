@@ -23,9 +23,9 @@ TEST_F(WaterSplineMeshTest, InteriorRefinementKeepsTheOriginalHeightDepthAndDire
     scene::Transform transform;
     scene::WaterSplineSnapshot coarse, fine;
     ASSERT_TRUE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_RIVER,
-        points, 2, transform, coarse, 10.0f, 100.0f));
+        points, 2, transform, coarse, {10.0f, 100.0f}));
     ASSERT_TRUE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_RIVER,
-        points, 2, transform, fine, 10.0f, 0.5f));
+        points, 2, transform, fine, {10.0f, 0.5f}));
     EXPECT_GT(fine.vertices.size(), coarse.vertices.size());
     EXPECT_LE(fine.maximumWorldEdgeLength, 0.5f);
     EXPECT_FALSE(fine.meshQualityLimited);
@@ -50,7 +50,7 @@ TEST_F(WaterSplineMeshTest, LargeWorldOriginKeepsTheLastValidMeshWhenMidpointsLo
     transform.SetWorldPosition({100000000.0f, transform.worldPosition.y, transform.worldPosition.z});
     scene::WaterSplineSnapshot snapshot;
     ASSERT_TRUE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_RIVER,
-        points, 1, transform, snapshot, 10.0f, 2.0f));
+        points, 1, transform, snapshot, {10.0f, 2.0f}));
     EXPECT_TRUE(snapshot.meshQualityLimited);
     EXPECT_GT(snapshot.maximumWorldEdgeLength, 2.0f);
     scene::WaterSplineSample sample;
@@ -78,7 +78,7 @@ TEST_F(WaterSplineMeshTest, LongReachDoesNotSubdivideAlreadyDenseUpstreamTriangl
     scene::Transform transform;
     scene::WaterSplineSnapshot mesh;
     ASSERT_TRUE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_RIVER,
-        points, 1, transform, mesh, 10.0f, 5.0f));
+        points, 1, transform, mesh, {10.0f, 5.0f}));
     EXPECT_FALSE(mesh.meshQualityLimited);
     EXPECT_LE(mesh.maximumWorldEdgeLength, 5.0f);
     size_t upstreamVertices = 0;
@@ -105,7 +105,7 @@ TEST_F(WaterSplineMeshTest, SlopedRiverNormalIncludesTheHorizontalWaveInverseMap
     ASSERT_TRUE(scene::PrepareWaterSplineSnapshot(water, transform));
     scene::WaterSurfaceSample sample;
     ASSERT_TRUE(scene::TrySampleWaterSurfaceWorld(water, transform, {},
-        {math::PI * 0.5f, 0.0f, 0.0f}, 0.0f, sample));
+        {{math::PI * 0.5f, 0.0f, 0.0f}, 0.0f}, sample));
     const auto expected = math::Vector3{-0.5f / 0.7f, 1.0f, 0.0f}.Normalized();
     EXPECT_VEC3_NEAR(sample.normal, expected, 0.005f);
 }

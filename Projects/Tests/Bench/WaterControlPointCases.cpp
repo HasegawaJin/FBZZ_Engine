@@ -305,7 +305,7 @@ bool BuildMeshes(Workset& workset)
         }
         if (!scene::BuildWaterSplineSnapshot(water->surfaceShape, workset.resolvedPoints[ownerIndex],
                 water->splineSamplesPerSegment, gameObject->transform, workset.meshScratch[ownerIndex],
-                water->buoyancyDepth, water->splineMeshCellSize)) {
+                {water->buoyancyDepth, water->splineMeshCellSize})) {
             return false;
         }
         checksum ^= workset.meshScratch[ownerIndex].signature

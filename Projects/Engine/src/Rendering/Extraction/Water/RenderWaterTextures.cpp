@@ -166,12 +166,13 @@ void UpdateWaterTextures(
     WaterTextures& textures,
     const WaterComponent& water,
     const Transform& transform,
-    const WaterTerrainInfoInputs& terrainInputs,
-    const WaterTextureRequest& request,
+    const WaterTerrainTextureSource& source,
     bool replaceTexture,
-    renderer::IRenderResourceFactory& renderer,
-    renderer::ResourceManager& resources)
+    const WaterTextureTarget& target)
 {
+    const WaterTextureRequest& request = source.request;
+    renderer::IRenderResourceFactory& renderer = target.factory;
+    renderer::ResourceManager& resources = target.resources;
     textures.signature = request.signature;
     textures.terrainInfoParams = {};
     textures.terrainDomain = {};
@@ -192,7 +193,7 @@ void UpdateWaterTextures(
         return;
     }
     std::shared_ptr<const WaterTerrainInfoAtlas> atlas;
-    if (request.canBakeTerrain && textures.terrainAtlas.TryBakeSnapshot(terrainInputs, water, transform,
+    if (request.canBakeTerrain && textures.terrainAtlas.TryBakeSnapshot(source.terrainInputs, water, transform,
             request.bakeSettings, atlas,
             WaterSurfaceReadView::SIMULATION)) {
         textures.depthIsUniform = HasUniformPhysicalDepth(atlas->rgba, atlas->depthRange, water.buoyancyDepth);

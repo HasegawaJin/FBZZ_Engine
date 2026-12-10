@@ -150,12 +150,92 @@ void Splat(const fluid::FluidLiquidSolver& solver, const WaterfallFluidBakeInput
     }
 }
 
+constexpr float SURFACE_ISO = 0.32f;
+
+/// @brief セルの 8 隅の密度を読み、境界値以上の隅をビットで返す。
+unsigned int SampleCellCorners(int n, const std::vector<float>& density, const std::array<int, 3>& coords,
+    std::array<float, 8>& samples)
+{
+    unsigned int inside = 0;
+    for (unsigned int corner = 0; corner < samples.size(); ++corner) {
+        samples[corner] = density[Index(n, coords[0] + (corner & 1), coords[1] + ((corner >> 1) & 1),
+            coords[2] + (corner >> 2))];
+        if (samples[corner] >= SURFACE_ISO) {
+            inside |= 1u << corner;
+        }
+    }
+    return inside;
+}
+
+/// @brief 境界が横切る辺の平均位置と密度勾配から、セルの代表頂点を作る。
+PackedVertex MakeCellVertex(const WaterfallFluidBakeInput& input, const std::array<float, 8>& samples,
+    unsigned int inside, const std::array<int, 3>& coords, float spacing)
+{
+    const auto offset = [](unsigned int corner) {
+        return Vector3{static_cast<float>(corner & 1), static_cast<float>((corner >> 1) & 1),
+            static_cast<float>(corner >> 2)};
+    };
+    Vector3 average{}, gradient{};
+    int crossings = 0;
+    for (unsigned int axis = 0; axis < 3; ++axis) {
+        const unsigned int bit = 1u << axis;
+        for (unsigned int low = 0; low < samples.size(); ++low) {
+            if (low & bit) {
+                continue;
+            }
+            const auto high = low | bit;
+            const float difference = samples[low] - samples[high];
+            gradient += offset(bit) * difference;
+            if (((inside >> low) ^ (inside >> high)) & 1u) {
+                average += Vector3::Lerp(offset(low), offset(high), (samples[low] - SURFACE_ISO) / difference);
+                ++crossings;
+            }
+        }
+    }
+    const Vector3 p = (Vector3{static_cast<float>(coords[0]), static_cast<float>(coords[1]),
+        static_cast<float>(coords[2])} + average / static_cast<float>(crossings)) * spacing - Vector3::ONE;
+    const auto normal = gradient.NormalizedOr(Vector3::UP);
+    const float wall = 1.0f - (std::max)({std::abs(p.x), std::abs(p.z), p.y});
+    const float top = input.inlet.y - p.y;
+    const float bottom = p.y - input.receiverHeight;
+    const float coverage = std::clamp((std::min)({wall * 8.0f, top * 6.0f, bottom * 18.0f}), 0.0f, 1.0f);
+    return {{QuantizePosition(p.x), QuantizePosition(p.y), QuantizePosition(p.z)},
+        {QuantizeNormal(normal.x), QuantizeNormal(normal.y), QuantizeNormal(normal.z)},
+        static_cast<std::uint8_t>(std::lround(coverage * 255.0f))};
+}
+
+/// @brief セルの頂点を共有する四角形を、境界が横切る軸ごとに三角形 2 枚として追加する。
+/// @return インデックス数が上限を超えたら false。
+bool AppendCellQuads(int n, const std::array<int, 3>& coords, unsigned int inside, const std::vector<int>& cells,
+    std::vector<std::uint16_t>& indices)
+{
+    const auto cell = Index(n, coords[0], coords[1], coords[2]);
+    const std::array strides{1, n, n * n};
+    for (unsigned int axis = 0; axis < 3; ++axis) {
+        const auto u = (axis + 1) % 3, v = (axis + 2) % 3;
+        if (coords[u] == 0 || coords[v] == 0 || ((inside ^ (inside >> (1u << axis))) & 1u) == 0) {
+            continue;
+        }
+        const int a = cells[cell], b = cells[cell - strides[u]];
+        const int c = cells[cell - strides[u] - strides[v]], d = cells[cell - strides[v]];
+        if ((std::min)({b, c, d}) < 0) {
+            continue;
+        }
+        if (indices.size() + 6 > MAX_INDICES) {
+            return false;
+        }
+        for (int index : (inside & 1u) ? std::array{a, b, c, a, c, d} : std::array{a, d, c, a, c, b}) {
+            indices.push_back(static_cast<std::uint16_t>(index));
+        }
+    }
+    return true;
+}
+
 /// @brief Surface Nets は有効セルごとに 1 頂点を置き、境界が横切る辺を囲む共有四角形でつなぐ。
 /// @see https://www.merl.com/publications/TR99-24 Frisken・Gibson, Constrained Elastic SurfaceNets のセル接続。
 bool ExtractSurface(const WaterfallFluidBakeInput& input, const std::vector<float>& density,
     std::vector<int>& cells, std::vector<PackedVertex>& vertices, std::vector<std::uint16_t>& indices)
 {
-    constexpr float iso = 0.32f;
     const int n = input.grid;
     const float spacing = 2.0f / static_cast<float>(n - 1);
     cells.assign(Index(n, 0, 0, n), -1);
@@ -164,74 +244,19 @@ bool ExtractSurface(const WaterfallFluidBakeInput& input, const std::vector<floa
     for (int z = 0; z < n - 1; ++z)
         for (int y = 0; y < n - 1; ++y)
             for (int x = 0; x < n - 1; ++x) {
+                const std::array coords{x, y, z};
                 std::array<float, 8> samples{};
-                unsigned int inside = 0;
-                for (unsigned int corner = 0; corner < samples.size(); ++corner) {
-                    samples[corner] = density[Index(n, x + (corner & 1), y + ((corner >> 1) & 1),
-                        z + (corner >> 2))];
-                    if (samples[corner] >= iso) {
-                        inside |= 1u << corner;
-                    }
-                }
+                const unsigned int inside = SampleCellCorners(n, density, coords, samples);
                 if (inside == 0 || inside == 255) {
                     continue;
                 }
                 if (vertices.size() >= MAX_VERTICES) {
                     return false;
                 }
-
-                const auto offset = [](unsigned int corner) {
-                    return Vector3{static_cast<float>(corner & 1), static_cast<float>((corner >> 1) & 1),
-                        static_cast<float>(corner >> 2)};
-                };
-                Vector3 average{}, gradient{};
-                int crossings = 0;
-                for (unsigned int axis = 0; axis < 3; ++axis) {
-                    const unsigned int bit = 1u << axis;
-                    for (unsigned int low = 0; low < samples.size(); ++low) {
-                        if (low & bit) {
-                            continue;
-                        }
-                        const auto high = low | bit;
-                        const float difference = samples[low] - samples[high];
-                        gradient += offset(bit) * difference;
-                        if (((inside >> low) ^ (inside >> high)) & 1u) {
-                            average += Vector3::Lerp(offset(low), offset(high), (samples[low] - iso) / difference);
-                            ++crossings;
-                        }
-                    }
-                }
-                const Vector3 p = (Vector3{static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)}
-                    + average / static_cast<float>(crossings)) * spacing - Vector3::ONE;
-                const auto normal = gradient.NormalizedOr(Vector3::UP);
-                const float wall = 1.0f - (std::max)({std::abs(p.x), std::abs(p.z), p.y});
-                const float top = input.inlet.y - p.y;
-                const float bottom = p.y - input.receiverHeight;
-                const float coverage = std::clamp((std::min)({wall * 8.0f, top * 6.0f, bottom * 18.0f}), 0.0f, 1.0f);
-                const auto cell = Index(n, x, y, z);
-                cells[cell] = static_cast<int>(vertices.size());
-                vertices.push_back({{QuantizePosition(p.x), QuantizePosition(p.y), QuantizePosition(p.z)},
-                    {QuantizeNormal(normal.x), QuantizeNormal(normal.y), QuantizeNormal(normal.z)},
-                    static_cast<std::uint8_t>(std::lround(coverage * 255.0f))});
-
-                const std::array strides{1, n, n * n};
-                const std::array coords{x, y, z};
-                for (unsigned int axis = 0; axis < 3; ++axis) {
-                    const auto u = (axis + 1) % 3, v = (axis + 2) % 3;
-                    if (coords[u] == 0 || coords[v] == 0 || ((inside ^ (inside >> (1u << axis))) & 1u) == 0) {
-                        continue;
-                    }
-                    const int a = cells[cell], b = cells[cell - strides[u]];
-                    const int c = cells[cell - strides[u] - strides[v]], d = cells[cell - strides[v]];
-                    if ((std::min)({b, c, d}) < 0) {
-                        continue;
-                    }
-                    if (indices.size() + 6 > MAX_INDICES) {
-                        return false;
-                    }
-                    for (int index : (inside & 1u) ? std::array{a, b, c, a, c, d} : std::array{a, d, c, a, c, b}) {
-                        indices.push_back(static_cast<std::uint16_t>(index));
-                    }
+                cells[Index(n, x, y, z)] = static_cast<int>(vertices.size());
+                vertices.push_back(MakeCellVertex(input, samples, inside, coords, spacing));
+                if (!AppendCellQuads(n, coords, inside, cells, indices)) {
+                    return false;
                 }
             }
     return true;
@@ -261,39 +286,77 @@ fluid::FluidRecipe MakeRecipe(const WaterfallFluidBakeInput& input, float durati
     }
     return recipe;
 }
+/// @brief ベイク設定のうち、グリッド・フレーム・粒子数の範囲を確かめる。
+bool BakeRangesValid(const WaterfallFluidBakeInput& input)
+{
+    if (input.grid < MIN_GRID_RESOLUTION || input.grid > MAX_GRID_RESOLUTION) {
+        return false;
+    }
+    if (input.frameCount < MIN_FRAMES || input.frameCount > MAX_FRAMES
+        || input.framesPerSecond < MIN_FRAMES_PER_SECOND || input.framesPerSecond > MAX_FRAMES_PER_SECOND) {
+        return false;
+    }
+    return input.particlesPerSecond >= MIN_PARTICLES_PER_SECOND && input.particlesPerSecond <= MAX_PARTICLES_PER_SECOND;
+}
+
+/// @brief 液体を発生させる入口と、接触判定に使う受け側の高さを確かめる。
+bool BakeInletValid(const WaterfallFluidBakeInput& input)
+{
+    const auto finite = [](const Vector3& value) {
+        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+    };
+    if (!finite(input.inlet) || !finite(input.inletVelocity) || !finite(input.inletAxis)) {
+        return false;
+    }
+    if (!std::isfinite(input.gravity) || input.gravity <= 0.0f || !std::isfinite(input.receiverHeight)) {
+        return false;
+    }
+    return std::isfinite(input.inletHalfWidth) && input.inletHalfWidth > 0.0f && input.inletHalfWidth <= 1.0f;
+}
+
+/// @brief ベイク設定が後続の配列サイズとシミュレーション量を抑える範囲に収まるか確かめる。
+bool IsBakeInputValid(const WaterfallFluidBakeInput& input)
+{
+    // グリッドとフレーム数を先に制限し、後続の配列サイズとシミュレーション量を抑える。
+    if (!BakeRangesValid(input) || !BakeInletValid(input)) {
+        return false;
+    }
+    // 地形を指定する場合は、各 XZ 格子点の高さが必要。grid の積は検証済みの範囲で求める。
+    return input.ground.empty() || input.ground.size() == static_cast<std::size_t>(input.grid * input.grid);
+}
+
+/// @brief 1 フレーム分の頂点とインデックスを、フレーム情報つきのチャンクのバイト列にまとめる。
+std::vector<std::uint8_t> PackFrameChunk(const std::vector<PackedVertex>& vertices,
+    const std::vector<std::uint16_t>& indices)
+{
+    const FrameInfo info{static_cast<std::uint32_t>(vertices.size()), static_cast<std::uint32_t>(indices.size())};
+    const std::size_t vertexBytes = vertices.size() * sizeof(PackedVertex);
+    const std::size_t indexBytes = indices.size() * sizeof(std::uint16_t);
+    std::vector<std::uint8_t> bytes(sizeof(info) + vertexBytes + indexBytes);
+    std::memcpy(bytes.data(), &info, sizeof(info));
+    if (vertexBytes) {
+        std::memcpy(bytes.data() + sizeof(info), vertices.data(), vertexBytes);
+    }
+    if (indexBytes) {
+        std::memcpy(bytes.data() + sizeof(info) + vertexBytes, indices.data(), indexBytes);
+    }
+    return bytes;
+}
+
+/// @brief クリップ全体の情報を先頭チャンクとして書き込む。
+void AddClipHeaderChunk(ChunkFileWriter& writer, const WaterfallFluidBakeInput& input)
+{
+    const ClipInfo clip{static_cast<std::uint32_t>(input.frameCount), static_cast<std::uint32_t>(input.framesPerSecond)};
+    std::vector<std::uint8_t> header(sizeof(clip));
+    std::memcpy(header.data(), &clip, sizeof(clip));
+    writer.AddChunk(0, std::move(header));
+}
 } // namespace
 
 std::string BakeWaterfallFluidClip(const WaterfallFluidBakeInput& input, const std::string& path,
     const std::atomic<bool>& cancel, std::atomic<int>& progress)
 {
-    // グリッドとフレーム数を先に制限し、後続の配列サイズとシミュレーション量を抑える。
-    if (input.grid < MIN_GRID_RESOLUTION || input.grid > MAX_GRID_RESOLUTION) {
-        return INVALID_BAKE_SETTINGS;
-    }
-    if (input.frameCount < MIN_FRAMES || input.frameCount > MAX_FRAMES
-        || input.framesPerSecond < MIN_FRAMES_PER_SECOND || input.framesPerSecond > MAX_FRAMES_PER_SECOND) {
-        return INVALID_BAKE_SETTINGS;
-    }
-    if (input.particlesPerSecond < MIN_PARTICLES_PER_SECOND || input.particlesPerSecond > MAX_PARTICLES_PER_SECOND) {
-        return INVALID_BAKE_SETTINGS;
-    }
-
-    // 液体を発生させる入口と、接触判定に使う受け側の高さを確認する。
-    const auto finite = [](const Vector3& value) {
-        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-    };
-    if (!finite(input.inlet) || !finite(input.inletVelocity) || !finite(input.inletAxis)) {
-        return INVALID_BAKE_SETTINGS;
-    }
-    if (!std::isfinite(input.gravity) || input.gravity <= 0.0f || !std::isfinite(input.receiverHeight)) {
-        return INVALID_BAKE_SETTINGS;
-    }
-    if (!std::isfinite(input.inletHalfWidth) || input.inletHalfWidth <= 0.0f || input.inletHalfWidth > 1.0f) {
-        return INVALID_BAKE_SETTINGS;
-    }
-
-    // 地形を指定する場合は、各 XZ 格子点の高さが必要。grid の積は検証済みの範囲で求める。
-    if (!input.ground.empty() && input.ground.size() != static_cast<std::size_t>(input.grid * input.grid)) {
+    if (!IsBakeInputValid(input)) {
         return INVALID_BAKE_SETTINGS;
     }
 
@@ -304,10 +367,7 @@ std::string BakeWaterfallFluidClip(const WaterfallFluidBakeInput& input, const s
     solver.Reset(recipe, true);
     const fluid::FluidLiquidBoundary boundary{&input, SampleContact, Drain};
     ChunkFileWriter writer;
-    const ClipInfo clip{static_cast<std::uint32_t>(input.frameCount), static_cast<std::uint32_t>(input.framesPerSecond)};
-    std::vector<std::uint8_t> header(sizeof(clip));
-    std::memcpy(header.data(), &clip, sizeof(clip));
-    writer.AddChunk(0, std::move(header));
+    AddClipHeaderChunk(writer, input);
 
     std::vector<float> density;
     std::vector<int> cells;
@@ -328,21 +388,11 @@ std::string BakeWaterfallFluidClip(const WaterfallFluidBakeInput& input, const s
         if (!ExtractSurface(input, density, cells, vertices, indices)) {
             return "Fluid mesh budget exceeded. Reduce grid resolution or emission.";
         }
-        const FrameInfo info{static_cast<std::uint32_t>(vertices.size()), static_cast<std::uint32_t>(indices.size())};
-        const std::size_t vertexBytes = vertices.size() * sizeof(PackedVertex);
-        const std::size_t indexBytes = indices.size() * sizeof(std::uint16_t);
-        std::vector<std::uint8_t> bytes(sizeof(info) + vertexBytes + indexBytes);
+        auto bytes = PackFrameChunk(vertices, indices);
         if (storedBytes + bytes.size() > MAX_CLIP_BYTES) {
             return "Fluid clip exceeds 64 MiB. Reduce the frame count or resolution.";
         }
         storedBytes += bytes.size();
-        std::memcpy(bytes.data(), &info, sizeof(info));
-        if (vertexBytes) {
-            std::memcpy(bytes.data() + sizeof(info), vertices.data(), vertexBytes);
-        }
-        if (indexBytes) {
-            std::memcpy(bytes.data() + sizeof(info) + vertexBytes, indices.data(), indexBytes);
-        }
         hasSurface |= !indices.empty();
         writer.AddChunk(static_cast<std::uint32_t>(frame + 1), std::move(bytes));
     }
@@ -359,11 +409,12 @@ std::string BakeWaterfallFluidClip(const WaterfallFluidBakeInput& input, const s
     return {};
 }
 
-bool LoadWaterfallFluidFrame(const std::string& path, std::uint64_t stamp, int requestedFrame, WaterfallFluidFrame& out)
+namespace {
+/// @brief クリップファイルを開き、フレーム番号・種類・生成元・先頭チャンクの内容を確かめる。
+bool OpenClipFile(const std::string& path, std::uint64_t stamp, int requestedFrame, ChunkFileReader& reader,
+    ClipInfo& clip)
 {
-    ChunkFileReader reader;
     std::vector<std::uint8_t> bytes;
-    ClipInfo clip{};
     std::error_code error;
     const auto fileBytes = std::filesystem::file_size(util::path_util::FromUtf8(path), error);
     // ファイルを開く前にフレーム番号とファイルの大きさを調べる。
@@ -386,17 +437,22 @@ bool LoadWaterfallFluidFrame(const std::string& path, std::uint64_t stamp, int r
         return false;
     }
     std::memcpy(&clip, bytes.data(), sizeof(clip));
-    if (clip.frameCount < MIN_FRAMES || clip.frameCount > MAX_FRAMES
-        || clip.framesPerSecond < MIN_FRAMES_PER_SECOND || clip.framesPerSecond > MAX_FRAMES_PER_SECOND
-        || reader.Header().chunkCount != clip.frameCount + 1) {
-        return false;
-    }
-    const auto frame = static_cast<std::uint32_t>(requestedFrame) % clip.frameCount;
+    return clip.frameCount >= MIN_FRAMES && clip.frameCount <= MAX_FRAMES
+        && clip.framesPerSecond >= MIN_FRAMES_PER_SECOND && clip.framesPerSecond <= MAX_FRAMES_PER_SECOND
+        && reader.Header().chunkCount == clip.frameCount + 1;
+}
+
+/// @brief フレームのチャンクを大きさの上限つきで読み込む。
+bool ReadFrameChunk(ChunkFileReader& reader, std::uint32_t frame, std::vector<std::uint8_t>& bytes)
+{
     const auto* chunk = reader.Find(frame + 1);
     const std::size_t maxBytes = sizeof(FrameInfo) + MAX_VERTICES * sizeof(PackedVertex) + MAX_INDICES * sizeof(std::uint16_t);
-    if (!chunk || chunk->rawSize > maxBytes || !reader.ReadChunk(frame + 1, bytes) || bytes.size() < sizeof(FrameInfo)) {
-        return false;
-    }
+    return chunk && chunk->rawSize <= maxBytes && reader.ReadChunk(frame + 1, bytes) && bytes.size() >= sizeof(FrameInfo);
+}
+
+/// @brief チャンクのバイト列を検証しながら頂点とインデックスへ復元する。
+bool DecodeFrameGeometry(const std::vector<std::uint8_t>& bytes, WaterfallFluidFrame& candidate)
+{
     FrameInfo info{};
     std::memcpy(&info, bytes.data(), sizeof(info));
     const std::size_t vertexBytes = static_cast<std::size_t>(info.vertices) * sizeof(PackedVertex);
@@ -406,10 +462,6 @@ bool LoadWaterfallFluidFrame(const std::string& path, std::uint64_t stamp, int r
         return false;
     }
 
-    WaterfallFluidFrame candidate;
-    candidate.frame = static_cast<int>(frame);
-    candidate.frameCount = static_cast<int>(clip.frameCount);
-    candidate.framesPerSecond = static_cast<int>(clip.framesPerSecond);
     candidate.vertices.reserve(info.vertices);
     for (std::uint32_t i = 0; i < info.vertices; ++i) {
         PackedVertex vertex{};
@@ -424,7 +476,28 @@ bool LoadWaterfallFluidFrame(const std::string& path, std::uint64_t stamp, int r
     if (indexBytes) {
         std::memcpy(candidate.indices.data(), bytes.data() + sizeof(info) + vertexBytes, indexBytes);
     }
-    if (std::any_of(candidate.indices.begin(), candidate.indices.end(), [&](auto index) { return index >= info.vertices; })) {
+    return !std::any_of(candidate.indices.begin(), candidate.indices.end(), [&](auto index) { return index >= info.vertices; });
+}
+} // namespace
+
+bool LoadWaterfallFluidFrame(const std::string& path, std::uint64_t stamp, int requestedFrame, WaterfallFluidFrame& out)
+{
+    ChunkFileReader reader;
+    std::vector<std::uint8_t> bytes;
+    ClipInfo clip{};
+    if (!OpenClipFile(path, stamp, requestedFrame, reader, clip)) {
+        return false;
+    }
+    const auto frame = static_cast<std::uint32_t>(requestedFrame) % clip.frameCount;
+    if (!ReadFrameChunk(reader, frame, bytes)) {
+        return false;
+    }
+
+    WaterfallFluidFrame candidate;
+    candidate.frame = static_cast<int>(frame);
+    candidate.frameCount = static_cast<int>(clip.frameCount);
+    candidate.framesPerSecond = static_cast<int>(clip.framesPerSecond);
+    if (!DecodeFrameGeometry(bytes, candidate)) {
         return false;
     }
     out = std::move(candidate);

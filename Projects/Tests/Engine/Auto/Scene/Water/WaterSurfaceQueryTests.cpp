@@ -246,7 +246,7 @@ TEST_F(WaterSurfaceQueryTest, AcceptsTheHorizontalUpsideDownPlane)
     scene::WaterSurfaceSample sample;
     auto point = WorldPoint(pose, {3.0f, 0.0f, 1.0f});
     point.y = 2.0f;
-    ASSERT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {}, point, 0.0f, sample));
+    ASSERT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {}, {point, 0.0f}, sample));
     EXPECT_TRUE(sample.height.underwater);
     EXPECT_VEC3_NEAR(sample.normal, math::Vector3::UP, testkit::kTolerance);
 }
@@ -346,7 +346,7 @@ TEST_F(WaterSurfaceQueryTest, UsesWorldWaveHeightNormalAndLocalFlowWithoutVertic
     field.radius = 0.0f;
     field.channels = 0xffffffffu;
     scene::WaterSurfaceSample sample;
-    ASSERT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {field}, {0.0f, 2.0f, 0.0f}, 0.0f, sample));
+    ASSERT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {field}, {{0.0f, 2.0f, 0.0f}, 0.0f}, sample));
     EXPECT_FLOAT_EQ(sample.height.position.y, 3.0f);
     const math::Vector3 expected = math::Vector3{-0.5f * math::TWO_PI / 10.0f, 1.0f, 0.0f}.Normalized();
     EXPECT_VEC3_NEAR(sample.normal, expected, 0.0001f);
@@ -380,7 +380,7 @@ TEST_F(WaterSurfaceQueryTest, FullQueryKeepsOutputWhenTheFlowIsInvalid)
     sample.height = {{1.0f, 2.0f, 3.0f}, 7.0f, true, true, 11.0f};
     sample.normal = math::Vector3::RIGHT;
     sample.flowVelocity = {3.0f, 4.0f, 5.0f};
-    EXPECT_FALSE(scene::TrySampleWaterSurfaceWorld(water, pose, {}, {}, 0.0f, sample));
+    EXPECT_FALSE(scene::TrySampleWaterSurfaceWorld(water, pose, {}, {{}, 0.0f}, sample));
     ExpectUnchanged(sample.height);
     EXPECT_VEC3_NEAR(sample.normal, math::Vector3::RIGHT, testkit::kTolerance);
     EXPECT_VEC3_NEAR(sample.flowVelocity, math::Vector3(3.0f, 4.0f, 5.0f), testkit::kTolerance);
@@ -408,7 +408,7 @@ TEST_F(WaterSurfaceQueryTest, ResolvesANonflatNormalWhenTheWorldCoordinateUlpExc
     scene::Transform pose;
     pose.worldPosition = {worldX, 1.0e8f, 0.0f};
     scene::WaterSurfaceSample sample;
-    ASSERT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {}, pose.worldPosition, 0.0f, sample));
+    ASSERT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {}, {pose.worldPosition, 0.0f}, sample));
     const float waveNumber = math::TWO_PI / water.waves[0].wavelength;
     const float slope = water.waves[0].amplitude * waveNumber * std::cos(waveNumber * worldX);
     const auto expected = math::Vector3{-slope, 1.0f, 0.0f}.Normalized();
@@ -419,7 +419,7 @@ TEST_F(WaterSurfaceQueryTest, ResolvesANonflatNormalWhenTheWorldCoordinateUlpExc
     sample.height = {{1.0f, 2.0f, 3.0f}, 7.0f, true, true, 11.0f};
     sample.normal = math::Vector3::RIGHT;
     sample.flowVelocity = {3.0f, 4.0f, 5.0f};
-    EXPECT_FALSE(scene::TrySampleWaterSurfaceWorld(water, pose, {}, pose.worldPosition, 0.0f, sample));
+    EXPECT_FALSE(scene::TrySampleWaterSurfaceWorld(water, pose, {}, {pose.worldPosition, 0.0f}, sample));
     ExpectUnchanged(sample.height);
     EXPECT_VEC3_NEAR(sample.normal, math::Vector3::RIGHT, testkit::kTolerance);
     EXPECT_VEC3_NEAR(sample.flowVelocity, math::Vector3(3.0f, 4.0f, 5.0f), testkit::kTolerance);
@@ -604,7 +604,7 @@ TEST_F(WaterSurfaceQueryTest, RejectsNonfiniteFlowQueriesAndIgnoresZeroOrMaskedF
         for (float* input : inputs) {
             const float original = *input;
             *input = invalid;
-            EXPECT_FALSE(scene::TrySampleWaterSurfaceWorld(water, pose, {field}, {}, 0.0f, sample));
+            EXPECT_FALSE(scene::TrySampleWaterSurfaceWorld(water, pose, {field}, {{}, 0.0f}, sample));
             ExpectUnchanged(sample.height);
             EXPECT_VEC3_NEAR(sample.normal, math::Vector3::RIGHT, testkit::kTolerance);
             EXPECT_VEC3_NEAR(sample.flowVelocity, math::Vector3(3.0f, 4.0f, 5.0f), testkit::kTolerance);
@@ -613,11 +613,11 @@ TEST_F(WaterSurfaceQueryTest, RejectsNonfiniteFlowQueriesAndIgnoresZeroOrMaskedF
     }
     field.channels = 0;
     field.strength = std::numeric_limits<float>::quiet_NaN();
-    EXPECT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {field}, {}, 0.0f, sample));
+    EXPECT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {field}, {{}, 0.0f}, sample));
     field.channels = 0xffffffffu;
     field.strength = 0.0f;
     field.radius = field.direction.x = std::numeric_limits<float>::quiet_NaN();
-    EXPECT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {field}, {}, 0.0f, sample));
+    EXPECT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {field}, {{}, 0.0f}, sample));
     EXPECT_VEC3_NEAR(sample.flowVelocity, math::Vector3::ZERO, testkit::kTolerance);
 }
 } /// @note namespace fbzz::tests

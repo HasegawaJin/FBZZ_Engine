@@ -134,26 +134,22 @@ void StampSettings(InputStamp& stamp, const WaterfallComponent& waterfall)
     stamp.Add(waterfall.fluidFrames);
 }
 
-bool Capture(Scene& scene, const WaterfallComponent& waterfall, const WaterfallGeometry& geometry,
-    asset::WaterfallFluidBakeInput& out, std::string& error)
+/// @brief 滝の落ち口 (lip) と着水点 (foot) の位置と落差。
+struct CurtainFall {
+    Vector3 lip; ///< 落ち口の中心。
+    Vector3 foot; ///< 着水点の中心。
+    float height = 0.0f; ///< 落差 [m]。
+};
+
+/// @brief 流入口の位置・速度・向き・幅を、水の落下時間と向きから決めて input へ入れる。
+/// @note 位置は流体領域の半幅を 1 とする座標へ直す。速度は、落ちる前の水平方向と、落下による鉛直方向を合わせたもの。
+/// @return 流入口が流体領域の外へ出るときは error を書いて false。
+bool PlanInlet(const WaterfallGeometry& geometry, const CurtainFall& fall, const Vector3& origin, float half,
+    asset::WaterfallFluidBakeInput& input, std::string& error)
 {
-    // 滝の落差と格子・粒子・フレーム数を、許容範囲へ丸めて決める。落差が範囲外なら失敗にする。
-    asset::WaterfallFluidBakeInput input;
-    const float half = HalfSize(waterfall);
-    const Vector3 lip = Center(geometry.source.left, geometry.source.right);
-    const Vector3 foot = Center(geometry.receiver.left, geometry.receiver.right);
-    const float height = lip.y - foot.y;
-    if (!std::isfinite(height) || height < 0.3f || height > 2000.0f
-        || !std::isfinite((lip - foot).LengthSq())) {
-        error = "The fluid bake needs a valid downhill connection.";
-        return false;
-    }
-    const auto origin = PatchOrigin(geometry, half);
-    input.grid = std::clamp(waterfall.fluidGrid, 24, 64);
-    input.particlesPerSecond = std::clamp(waterfall.fluidEmission, 100, 3000);
-    input.frameCount = std::clamp(waterfall.fluidFrames, 8, 120);
-    input.gravity = GRAVITY / half;
-    input.receiverHeight = (foot.y - origin.y) / half;
+    const Vector3& lip = fall.lip;
+    const Vector3& foot = fall.foot;
+    const float height = fall.height;
     // 流入口の位置を、水の落下時間と向きから決める。位置は流体領域の半幅を 1 とする座標へ直す。
     const float sourceHeight = (std::min)(height * 0.83f, half * 0.94f);
     const float approach = std::sqrt(1.0f - sourceHeight / height);
@@ -188,22 +184,13 @@ bool Capture(Scene& scene, const WaterfallComponent& waterfall, const WaterfallG
     const float width = std::lerp((geometry.source.right - geometry.source.left).Length(),
         (geometry.receiver.right - geometry.receiver.left).Length(), blend);
     input.inletHalfWidth = std::clamp(width * 0.5f / half, 0.025f, (std::max)(edge, 0.025f));
-    // 障害物の岩を集める。
-    if (!CaptureObstacles(scene, waterfall, origin, half, input.obstacles)) {
-        error = "Assign up to 16 active rocks with an enabled Sphere, Box, or AABB collider.";
-        return false;
-    }
+    return true;
+}
 
-    // 入力の内容から署名 (stamp) を作り、ベイク結果が古くなったかを判定できるようにする。
-    InputStamp stamp;
-    StampSettings(stamp, waterfall);
-    stamp.AddVector(origin);
-    stamp.AddVector(input.inlet);
-    stamp.AddVector(input.inletVelocity);
-    stamp.AddVector(input.inletAxis);
-    stamp.AddFloat(input.inletHalfWidth);
-    StampObstacles(stamp, input.obstacles);
-    // 領域の格子点ごとに地形の高さを標本化して、流体の地面として使う。
+/// @brief 領域の格子点ごとに地形の高さを標本化して、流体の地面として input へ入れ、署名へ混ぜる。
+void SampleFluidGround(Scene& scene, const Vector3& origin, float half, asset::WaterfallFluidBakeInput& input,
+    InputStamp& stamp)
+{
     const auto terrains = scene.GetEntities<TerrainComponent>();
     input.ground.reserve(static_cast<std::size_t>(input.grid * input.grid));
     for (int z = 0; z < input.grid; ++z)
@@ -223,6 +210,48 @@ bool Capture(Scene& scene, const WaterfallComponent& waterfall, const WaterfallG
             input.ground.push_back(heightSample);
             stamp.AddFloat(heightSample);
         }
+}
+
+bool Capture(Scene& scene, const WaterfallComponent& waterfall, const WaterfallGeometry& geometry,
+    asset::WaterfallFluidBakeInput& out, std::string& error)
+{
+    // 滝の落差と格子・粒子・フレーム数を、許容範囲へ丸めて決める。落差が範囲外なら失敗にする。
+    asset::WaterfallFluidBakeInput input;
+    const float half = HalfSize(waterfall);
+    CurtainFall fall;
+    fall.lip = Center(geometry.source.left, geometry.source.right);
+    fall.foot = Center(geometry.receiver.left, geometry.receiver.right);
+    fall.height = fall.lip.y - fall.foot.y;
+    if (!std::isfinite(fall.height) || fall.height < 0.3f || fall.height > 2000.0f
+        || !std::isfinite((fall.lip - fall.foot).LengthSq())) {
+        error = "The fluid bake needs a valid downhill connection.";
+        return false;
+    }
+    const auto origin = PatchOrigin(geometry, half);
+    input.grid = std::clamp(waterfall.fluidGrid, 24, 64);
+    input.particlesPerSecond = std::clamp(waterfall.fluidEmission, 100, 3000);
+    input.frameCount = std::clamp(waterfall.fluidFrames, 8, 120);
+    input.gravity = GRAVITY / half;
+    input.receiverHeight = (fall.foot.y - origin.y) / half;
+    if (!PlanInlet(geometry, fall, origin, half, input, error)) {
+        return false;
+    }
+    // 障害物の岩を集める。
+    if (!CaptureObstacles(scene, waterfall, origin, half, input.obstacles)) {
+        error = "Assign up to 16 active rocks with an enabled Sphere, Box, or AABB collider.";
+        return false;
+    }
+
+    // 入力の内容から署名 (stamp) を作り、ベイク結果が古くなったかを判定できるようにする。
+    InputStamp stamp;
+    StampSettings(stamp, waterfall);
+    stamp.AddVector(origin);
+    stamp.AddVector(input.inlet);
+    stamp.AddVector(input.inletVelocity);
+    stamp.AddVector(input.inletAxis);
+    stamp.AddFloat(input.inletHalfWidth);
+    StampObstacles(stamp, input.obstacles);
+    SampleFluidGround(scene, origin, half, input, stamp);
     input.stamp = stamp.value;
     out = std::move(input);
     error.clear();
@@ -257,29 +286,20 @@ bool CaptureWaterfallFluidBake(Scene& scene, GameObject& owner, asset::Waterfall
     return Capture(scene, *owner.GetComponent<WaterfallComponent>(), geometry, out, error);
 }
 
-void UpdateWaterfallFluid(Scene& scene, GameObject& owner, WaterfallComponent& waterfall,
-    std::uint64_t terrainRevision, bool waterChanged, float dt)
+namespace {
+/// @brief 流体の表示用のパーツがあれば非表示にする。
+void HideFluidPart(GameObject* part)
 {
-    // 流体の表示用のパーツを取り、要求が無いか、クリップが未設定のときは非表示にする。
-    auto* part = scene.GetGameObject(waterfall.parts[FLUID_PART]);
-    const auto hide = [&] { if (part){ part->SetActive(false);
-} };
-    const bool requested = std::exchange(waterfall.fluidViewDemand, false);
-    if (waterfall.fluidClip.empty()) {
-        hide();
-        waterfall.playingFluidClip.clear();
-        waterfall.fluidStatus.clear();
-        return;
+    if (part) {
+        part->SetActive(false);
     }
-    if (!requested) {
-        hide();
-        // 更新を延期した場合も、パッチがビュー内へ戻ったときに接続を照合する。
-        if (waterChanged) {
-            waterfall.playingFluidClip.clear();
-        }
-        return;
-    }
-    // 入力の署名 (地形・設定・障害物) を作り、変わっていれば再生中のクリップを読み直す。
+}
+
+/// @brief 入力の署名 (地形・設定・障害物) を作り、変わっていれば再生中のクリップを読み直す。
+/// @note 入力を取り込めなければ fluidLoadFailed を立て、理由を fluidStatus へ書く。
+void RefreshFluidClip(Scene& scene, WaterfallComponent& waterfall, GameObject* part,
+    std::uint64_t terrainRevision, bool waterChanged)
+{
     const float half = HalfSize(waterfall);
     const auto origin = PatchOrigin(waterfall.geometry, half);
     InputStamp revision;
@@ -290,29 +310,111 @@ void UpdateWaterfallFluid(Scene& scene, GameObject& owner, WaterfallComponent& w
     revision.Add(validObstacles);
     StampObstacles(revision, obstacles);
     const auto assets = asset::AssetDatabase::Revision();
-    if (waterChanged || waterfall.playingFluidClip != waterfall.fluidClip || revision.value != waterfall.fluidInputRevision
-        || (waterfall.fluidLoadFailed && assets != waterfall.fluidAssetRevision)) {
-        hide();
-        waterfall.playingFluidClip = waterfall.fluidClip;
-        waterfall.fluidInputRevision = revision.value;
-        waterfall.fluidAssetRevision = assets;
-        waterfall.fluidFrameJob = {};
-        waterfall.fluidFrame = -1;
-        waterfall.fluidFrameCount = 0;
-        waterfall.fluidTime = 0.0f;
-        waterfall.resolvedFluidPath = asset::ResolveAssetPath(waterfall.fluidClip);
-        asset::WaterfallFluidBakeInput input;
-        waterfall.fluidLoadFailed = !Capture(scene, waterfall, waterfall.geometry, input, waterfall.fluidStatus)
-            || waterfall.resolvedFluidPath.empty();
-        if (waterfall.fluidLoadFailed) {
-            if (waterfall.fluidStatus.empty()) {
-                waterfall.fluidStatus = "3D fluid clip is missing.";
-            }
-            return;
-        }
-        waterfall.fluidStamp = input.stamp;
-        waterfall.fluidStatus = "Loading 3D fluid clip...";
+    if (!(waterChanged || waterfall.playingFluidClip != waterfall.fluidClip || revision.value != waterfall.fluidInputRevision
+        || (waterfall.fluidLoadFailed && assets != waterfall.fluidAssetRevision))) {
+        return;
     }
+    HideFluidPart(part);
+    waterfall.playingFluidClip = waterfall.fluidClip;
+    waterfall.fluidInputRevision = revision.value;
+    waterfall.fluidAssetRevision = assets;
+    waterfall.fluidFrameJob = {};
+    waterfall.fluidFrame = -1;
+    waterfall.fluidFrameCount = 0;
+    waterfall.fluidTime = 0.0f;
+    waterfall.resolvedFluidPath = asset::ResolveAssetPath(waterfall.fluidClip);
+    asset::WaterfallFluidBakeInput input;
+    waterfall.fluidLoadFailed = !Capture(scene, waterfall, waterfall.geometry, input, waterfall.fluidStatus)
+        || waterfall.resolvedFluidPath.empty();
+    if (waterfall.fluidLoadFailed) {
+        if (waterfall.fluidStatus.empty()) {
+            waterfall.fluidStatus = "3D fluid clip is missing.";
+        }
+        return;
+    }
+    waterfall.fluidStamp = input.stamp;
+    waterfall.fluidStatus = "Loading 3D fluid clip...";
+}
+
+/// @brief 読み込んだフレームの頂点と添字を、液面のメッシュへ書き込む。
+void WriteFluidFrame(GameObject& part, const asset::WaterfallFluidFrame& frame, float half)
+{
+    auto& mesh = *part.GetComponent<ProceduralMeshComponent>();
+    mesh.builder.Clear();
+    mesh.builder.Reserve(frame.vertices.size(), frame.indices.size());
+    for (const auto& v : frame.vertices) {
+        mesh.builder.AddVertex(v.position * half, v.normal, {v.position.x * 0.5f + 0.5f, v.position.y * 0.5f + 0.5f},
+            {0.0f, 0.0f, v.coverage, 2.0f});
+    }
+    mesh.builder.Indices().assign(frame.indices.begin(), frame.indices.end());
+    mesh.dirty = MeshDirty::All;
+    part.GetComponent<WaterfallPart>()->pendingFarIndexStart = std::numeric_limits<std::uint32_t>::max();
+}
+
+/// @brief フレームの読み込みジョブが完了していれば結果を受け取り、液面のメッシュへ反映する。まだなら待たない。
+/// @return 続けて次のフレームを要求してよいなら true。ジョブが未完了・フレームが壊れている・パーツを作れないときは false。
+bool ReceiveFluidFrame(Scene& scene, GameObject& owner, WaterfallComponent& waterfall, GameObject*& part)
+{
+    if (!waterfall.fluidFrameJob.valid()) {
+        return true;
+    }
+    if (waterfall.fluidFrameJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        return false;
+    }
+    // 読み込みが終わったフレームを受け取る。壊れていれば非表示にして失敗を記録する。
+    const auto frame = waterfall.fluidFrameJob.get();
+    if (frame.frame < 0) {
+        HideFluidPart(part);
+        waterfall.fluidLoadFailed = true;
+        waterfall.fluidStatus = "3D fluid clip is missing, invalid, or out of date. Bake it again.";
+        return false;
+    }
+    // 液面のメッシュ用のパーツを用意する。シーンの空きが無ければ状態に記録する。
+    const float half = HalfSize(waterfall);
+    const auto origin = PatchOrigin(waterfall.geometry, half);
+    if (!part) {
+        part = MakeFluidPart(scene, owner, waterfall, origin);
+    }
+    if (!part) {
+        waterfall.fluidStatus = "Insufficient scene capacity for the 3D liquid surface.";
+        return false;
+    }
+    // パーツを配置し、フレームの頂点と添字をメッシュへ書き込む。
+    part->SetActive(true);
+    part->layer = owner.layer;
+    SetWorldPose(*part, origin, math::Quaternion::Identity(), Vector3::ONE);
+    WriteFluidFrame(*part, frame, half);
+    // 再生中のフレームの情報を記録する。
+    waterfall.fluidFrame = frame.frame;
+    waterfall.fluidFrameCount = frame.frameCount;
+    waterfall.fluidFps = frame.framesPerSecond;
+    waterfall.fluidStatus = "Playing baked 3D fluid";
+    return true;
+}
+
+}
+
+void UpdateWaterfallFluid(Scene& scene, GameObject& owner, WaterfallComponent& waterfall,
+    std::uint64_t terrainRevision, bool waterChanged, float dt)
+{
+    // 流体の表示用のパーツを取り、要求が無いか、クリップが未設定のときは非表示にする。
+    auto* part = scene.GetGameObject(waterfall.parts[FLUID_PART]);
+    const bool requested = std::exchange(waterfall.fluidViewDemand, false);
+    if (waterfall.fluidClip.empty()) {
+        HideFluidPart(part);
+        waterfall.playingFluidClip.clear();
+        waterfall.fluidStatus.clear();
+        return;
+    }
+    if (!requested) {
+        HideFluidPart(part);
+        // 更新を延期した場合も、パッチがビュー内へ戻ったときに接続を照合する。
+        if (waterChanged) {
+            waterfall.playingFluidClip.clear();
+        }
+        return;
+    }
+    RefreshFluidClip(scene, waterfall, part, terrainRevision, waterChanged);
     if (waterfall.fluidLoadFailed) {
         return;
     }
@@ -325,46 +427,8 @@ void UpdateWaterfallFluid(Scene& scene, GameObject& owner, WaterfallComponent& w
         waterfall.fluidTime = std::fmod(waterfall.fluidTime + dt,
             static_cast<float>(waterfall.fluidFrameCount) / waterfall.fluidFps);
     }
-    // フレームの読み込みジョブが完了していれば結果を受け取り、まだなら待たずに戻る。
-    if (waterfall.fluidFrameJob.valid()) {
-        if (waterfall.fluidFrameJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
-            return;
-        }
-        // 読み込みが終わったフレームを受け取る。壊れていれば非表示にして失敗を記録する。
-        const auto frame = waterfall.fluidFrameJob.get();
-        if (frame.frame < 0) {
-            hide();
-            waterfall.fluidLoadFailed = true;
-            waterfall.fluidStatus = "3D fluid clip is missing, invalid, or out of date. Bake it again.";
-            return;
-        }
-        // 液面のメッシュ用のパーツを用意する。シーンの空きが無ければ状態に記録する。
-        if (!part) {
-            part = MakeFluidPart(scene, owner, waterfall, origin);
-        }
-        if (!part) {
-            waterfall.fluidStatus = "Insufficient scene capacity for the 3D liquid surface.";
-            return;
-        }
-        // パーツを配置し、フレームの頂点と添字をメッシュへ書き込む。
-        part->SetActive(true);
-        part->layer = owner.layer;
-        SetWorldPose(*part, origin, math::Quaternion::Identity(), Vector3::ONE);
-        auto& mesh = *part->GetComponent<ProceduralMeshComponent>();
-        mesh.builder.Clear();
-        mesh.builder.Reserve(frame.vertices.size(), frame.indices.size());
-        for (const auto& v : frame.vertices) {
-            mesh.builder.AddVertex(v.position * half, v.normal, {v.position.x * 0.5f + 0.5f, v.position.y * 0.5f + 0.5f},
-                {0.0f, 0.0f, v.coverage, 2.0f});
-        }
-        mesh.builder.Indices().assign(frame.indices.begin(), frame.indices.end());
-        mesh.dirty = MeshDirty::All;
-        part->GetComponent<WaterfallPart>()->pendingFarIndexStart = std::numeric_limits<std::uint32_t>::max();
-        // 再生中のフレームの情報を記録する。
-        waterfall.fluidFrame = frame.frame;
-        waterfall.fluidFrameCount = frame.frameCount;
-        waterfall.fluidFps = frame.framesPerSecond;
-        waterfall.fluidStatus = "Playing baked 3D fluid";
+    if (!ReceiveFluidFrame(scene, owner, waterfall, part)) {
+        return;
     }
     // 経過時間から次に読むフレームを決め、変わっていれば非同期で読み込む。
     const int request = waterfall.fluidFrameCount > 0

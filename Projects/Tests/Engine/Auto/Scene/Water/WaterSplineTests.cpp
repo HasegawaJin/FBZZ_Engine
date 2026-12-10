@@ -43,7 +43,7 @@ TEST_F(WaterSplineTest, RiverWaveTransitDependsOnDepthAndFollowsSignedFlow)
             point.flowSpeed = speed;
         }
         return scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_RIVER,
-            points, 4, transform, snapshot, 8.0f, 3.0f);
+            points, 4, transform, snapshot, {8.0f, 3.0f});
     };
     scene::WaterSplineSnapshot deep;
     scene::WaterSplineSnapshot shallow;
@@ -107,7 +107,7 @@ TEST_F(WaterSplineTest, SamplesVariableRiverHeightDepthAndSignedWorldFlowFromSha
     EXPECT_FALSE(height.underwater);
 
     scene::WaterSurfaceSample surface;
-    ASSERT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {}, {90.0f, 51.0f, -20.0f}, 0.0f, surface));
+    ASSERT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {}, {{90.0f, 51.0f, -20.0f}, 0.0f}, surface));
     EXPECT_GT(surface.normal.x, 0.2f);
     EXPECT_GT(surface.normal.y, 0.9f);
     scene::ActiveFlowField authoredField{};
@@ -119,7 +119,7 @@ TEST_F(WaterSplineTest, SamplesVariableRiverHeightDepthAndSignedWorldFlowFromSha
     authoredField.falloffPower = 2.0f;
     authoredField.channels = 0xffffffffu;
     ASSERT_TRUE(scene::TrySampleWaterSurfaceWorld(water, pose, {authoredField},
-        {90.0f, 51.0f, -20.0f}, 0.0f, surface));
+        {{90.0f, 51.0f, -20.0f}, 0.0f}, surface));
     EXPECT_VEC3_NEAR(surface.flowVelocity, math::Vector3(-3.0f, 0.0f, 2.0f), testkit::kTolerance);
 }
 
@@ -140,7 +140,7 @@ TEST_F(WaterSplineTest, TriangulatesConcaveLakeAndRejectsDegenerateInputWithoutC
     pose.SetWorldPosition({pose.worldPosition.x, 10.0f, pose.worldPosition.z});
     scene::WaterSplineSnapshot snapshot;
     ASSERT_TRUE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_LAKE,
-        points, 1, pose, snapshot, 5.0f, 100.0f));
+        points, 1, pose, snapshot, {5.0f, 100.0f}));
     EXPECT_EQ(snapshot.outlineIndices.size(), outline.size());
     EXPECT_EQ(snapshot.triangles.size(), outline.size() - 2);
     const std::array<std::array<std::uint32_t, 3>, 4> expectedTriangles{{
@@ -167,7 +167,7 @@ TEST_F(WaterSplineTest, TriangulatesConcaveLakeAndRejectsDegenerateInputWithoutC
     unchanged.signature = 42;
     unchanged.vertices.push_back({});
     EXPECT_FALSE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_LAKE,
-        degenerate, 1, pose, unchanged, 5.0f, 100.0f));
+        degenerate, 1, pose, unchanged, {5.0f, 100.0f}));
     EXPECT_EQ(unchanged.signature, 42u);
     EXPECT_EQ(unchanged.vertices.size(), 1u);
 
@@ -182,9 +182,9 @@ TEST_F(WaterSplineTest, TriangulatesConcaveLakeAndRejectsDegenerateInputWithoutC
         overBudgetRiver[i].width = 1.0f;
     }
     EXPECT_FALSE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_LAKE,
-        overBudgetLake, 64, pose, unchanged, 5.0f, 100.0f));
+        overBudgetLake, 64, pose, unchanged, {5.0f, 100.0f}));
     EXPECT_FALSE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_RIVER,
-        overBudgetRiver, 64, pose, unchanged, 5.0f, 100.0f));
+        overBudgetRiver, 64, pose, unchanged, {5.0f, 100.0f}));
     EXPECT_EQ(unchanged.signature, 42u);
     EXPECT_EQ(unchanged.vertices.size(), 1u);
 }
@@ -308,7 +308,7 @@ TEST_F(WaterSplineTest, RejectsFiniteGeometryWhoseSharedLocalExtentWouldOverflow
     unchanged.signature = 42;
     unchanged.vertices.push_back({});
     EXPECT_FALSE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_RIVER,
-        points, 1, pose, unchanged, 5.0f, 100.0f));
+        points, 1, pose, unchanged, {5.0f, 100.0f}));
     EXPECT_EQ(unchanged.signature, 42u);
     EXPECT_EQ(unchanged.vertices.size(), 1u);
 
@@ -318,7 +318,7 @@ TEST_F(WaterSplineTest, RejectsFiniteGeometryWhoseSharedLocalExtentWouldOverflow
     points[1].width = 1.0e35f;
     pose.SetWorldScale({3.2f, pose.worldScale.y, pose.worldScale.z});
     EXPECT_FALSE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_RIVER,
-        points, 1, pose, unchanged, 5.0f, 3.0e38f));
+        points, 1, pose, unchanged, {5.0f, 3.0e38f}));
     EXPECT_EQ(unchanged.signature, 42u);
     EXPECT_EQ(unchanged.vertices.size(), 1u);
 }
@@ -373,8 +373,8 @@ TEST_F(WaterSplineTest, LakeIslandContoursSurviveReflectionAndExcludeWaterQuerie
     scene::Transform transform;
     scene::WaterSplineSnapshot mesh;
     ASSERT_TRUE(scene::BuildWaterSplineSnapshot(clone.surfaceShape, clone.splinePoints,
-        clone.splineSamplesPerSegment, transform, mesh, clone.buoyancyDepth, clone.splineMeshCellSize,
-        clone.lakeIslandPoints));
+        clone.splineSamplesPerSegment, transform, mesh, {clone.buoyancyDepth, clone.splineMeshCellSize,
+        clone.lakeIslandPoints}));
     scene::WaterSplineSample sample;
     EXPECT_FALSE(scene::TrySampleWaterSpline(mesh, 0, 0, sample));
     ASSERT_TRUE(scene::TrySampleWaterSpline(mesh, 4, 0, sample));
@@ -382,8 +382,8 @@ TEST_F(WaterSplineTest, LakeIslandContoursSurviveReflectionAndExcludeWaterQuerie
     const auto signature = mesh.signature;
     clone.lakeIslandPoints.front().localPosition.x = -6.0f;
     EXPECT_FALSE(scene::BuildWaterSplineSnapshot(clone.surfaceShape, clone.splinePoints,
-        clone.splineSamplesPerSegment, transform, mesh, clone.buoyancyDepth, clone.splineMeshCellSize,
-        clone.lakeIslandPoints));
+        clone.splineSamplesPerSegment, transform, mesh, {clone.buoyancyDepth, clone.splineMeshCellSize,
+        clone.lakeIslandPoints}));
     EXPECT_EQ(mesh.signature, signature);
 }
 

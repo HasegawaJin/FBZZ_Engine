@@ -168,7 +168,7 @@ bool BuildNetworkRivers(std::span<const TerrainRiverCarveSection> sections, cons
         pose.worldPosition = river.origin;
         scene::WaterSplineSnapshot snapshot;
         return scene::BuildWaterSplineSnapshot(water.surfaceShape, water.splinePoints, 1, pose, snapshot,
-            water.buoyancyDepth, water.splineMeshCellSize);
+            {water.buoyancyDepth, water.splineMeshCellSize});
     };
     const auto appendStrips = [&](std::size_t cursor, std::size_t end, const TerrainRiverCarveSection* continuation) {
         while (cursor + 1 < end) {
@@ -250,7 +250,7 @@ bool PlanNetworkWaterfall(std::size_t lip, std::vector<TerrainNetworkRiver>& riv
         pose.worldPosition = river.origin;
         scene::WaterSplineSnapshot snapshot;
         return scene::BuildWaterSplineSnapshot(river.water.surfaceShape, river.water.splinePoints,
-            river.water.splineSamplesPerSegment, pose, snapshot, river.water.buoyancyDepth, 100.0f)
+            river.water.splineSamplesPerSegment, pose, snapshot, {river.water.buoyancyDepth, 100.0f})
             && scene::GetWaterfallRiverSection(snapshot, atStart, !atStart, section);
     };
     scene::WaterfallGeometry geometry;
@@ -813,7 +813,7 @@ OpResult RunTerrainFlowNetwork(OpContext& context, const OpArgs& args, bool prev
         pose.worldPosition = river.origin;
         scene::WaterSplineSnapshot snapshot;
         if (scene::BuildWaterSplineSnapshot(river.water.surfaceShape, river.water.splinePoints,
-                river.water.splineSamplesPerSegment, pose, snapshot, river.water.buoyancyDepth, 100.0f)) {
+                river.water.splineSamplesPerSegment, pose, snapshot, {river.water.buoyancyDepth, 100.0f})) {
             pcgBounds.push_back({snapshot.worldBoundsMin, snapshot.worldBoundsMax});
         }
     }

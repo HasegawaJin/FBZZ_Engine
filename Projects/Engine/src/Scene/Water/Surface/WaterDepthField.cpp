@@ -143,18 +143,27 @@ bool ValidMapping(const WaterDepthWorldMapping& mapping)
         && std::isfinite(rotationLength) && std::abs(rotationLength - 1.0) <= 0.001;
 }
 
+/// @brief 深度テクスチャの寸法・RGBA8 の格納バイト数・深度の範囲が有効かを確かめる。格納バイト数の計算は寸法が範囲内の場合に限る。
+bool IsDepthStorageValid(uint32_t width, uint32_t height, size_t rgbaBytes, float depthRange)
+{
+    if (width < 2 || height < 2
+        || width > MAX_HORIZON_WATER_TERRAIN_RESOLUTION || height > MAX_HORIZON_WATER_TERRAIN_RESOLUTION) {
+        return false;
+    }
+    const size_t pixelCount = static_cast<size_t>(width) * height;
+    if (pixelCount > std::numeric_limits<size_t>::max() / 4u || rgbaBytes != pixelCount * 4u) {
+        return false;
+    }
+    return std::isfinite(depthRange) && depthRange > 0.0f;
+}
+
 bool TryResolveWaterDepthUv(const WaterDepthField& field, math::Vector2 worldXZ, math::Vector2& out)
 {
     // 照会位置を確認し、格納バイト数の計算は寸法が範囲内の場合に限る。
     if (!math::IsFinite(worldXZ)) {
         return false;
     }
-    if (field.width < 2 || field.height < 2
-        || field.width > MAX_HORIZON_WATER_TERRAIN_RESOLUTION || field.height > MAX_HORIZON_WATER_TERRAIN_RESOLUTION) {
-        return false;
-    }
-    if (field.rgba.size() != static_cast<size_t>(field.width) * field.height * 4u
-        || !std::isfinite(field.depthRange) || field.depthRange <= 0.0f) {
+    if (!IsDepthStorageValid(field.width, field.height, field.rgba.size(), field.depthRange)) {
         return false;
     }
 
@@ -175,25 +184,12 @@ bool TryResolveWaterDepthUv(const WaterDepthField& field, math::Vector2 worldXZ,
 }
 } // namespace
 
-bool TryBuildWaterDepthField(const WaterTerrainInfoAtlas& atlas, const WaterComponent& water,
-    const Transform& transform, WaterDepthField& out, WaterSurfaceReadView view)
+/// @brief 水面が波の減衰か地形水深の照会に深度場を使うか、使える形状・姿勢かを確かめる。
+bool IsDepthFieldRequested(const WaterTerrainInfoAtlas& atlas, const WaterComponent& water,
+    const Transform& transform, WaterSurfaceReadView view)
 {
-    const size_t pixelCount = static_cast<size_t>(atlas.width) * atlas.height;
     const float attenuationDepth = water.EffectiveWaveAttenuationDepth(view);
     const bool hasDomain = atlas.domain.z > 0.0f && atlas.domain.w > 0.0f;
-
-    // アトラスの寸法と RGBA8 の格納範囲を確認してから、中身を参照する。
-    if (atlas.width < 2 || atlas.height < 2
-        || atlas.width > MAX_HORIZON_WATER_TERRAIN_RESOLUTION || atlas.height > MAX_HORIZON_WATER_TERRAIN_RESOLUTION) {
-        return false;
-    }
-    if (pixelCount > std::numeric_limits<size_t>::max() / 4u || atlas.rgba.size() != pixelCount * 4u) {
-        return false;
-    }
-    if (!std::isfinite(atlas.depthRange) || atlas.depthRange <= 0.0f) {
-        return false;
-    }
-
     // 波の減衰に使わない場合も、明示的な領域があれば地形水深を照会できる。
     if (!std::isfinite(attenuationDepth) || attenuationDepth < 0.0f
         || (attenuationDepth == 0.0f && !hasDomain)) {
@@ -202,16 +198,18 @@ bool TryBuildWaterDepthField(const WaterTerrainInfoAtlas& atlas, const WaterComp
     if (UsesWaterSurfaceGeometry(water, view) && !WaterSurfaceGeometry(water, view)) {
         return false;
     }
-    if (!IsWaterSurfaceSupported(water, transform, view)) {
-        return false;
-    }
+    return IsWaterSurfaceSupported(water, transform, view);
+}
 
-    // ワールド XZ とアトラス UV の対応を記録し、検証が済むまで呼び出し元に公開しない。
-    WaterDepthField field;
+/// @brief アトラスと水面の姿勢から、ワールド XZ と UV の対応を持つ深度場を作る。対応が不正なら false。
+bool InitializeDepthField(const WaterTerrainInfoAtlas& atlas, const WaterComponent& water,
+    const Transform& transform, WaterSurfaceReadView view, WaterDepthField& field)
+{
+    const bool hasDomain = atlas.domain.z > 0.0f && atlas.domain.w > 0.0f;
     field.width = atlas.width;
     field.height = atlas.height;
     field.depthRange = atlas.depthRange;
-    field.attenuationDepth = attenuationDepth;
+    field.attenuationDepth = water.EffectiveWaveAttenuationDepth(view);
     field.signature = atlas.signature;
     field.mapping.worldPosition = transform.worldPosition;
     field.mapping.worldToLocalRotation = transform.worldRotation.Inverse();
@@ -230,14 +228,13 @@ bool TryBuildWaterDepthField(const WaterTerrainInfoAtlas& atlas, const WaterComp
     const float texelWidthZ = std::abs(field.mapping.signedScaleZ)
         * field.mapping.extentZ / static_cast<float>(field.height);
     field.outsideFadeWidth = (std::max)({texelWidthX, texelWidthZ, 1.0f});
-    if (!std::isfinite(field.outsideFadeWidth)) {
-        return false;
-    }
-    if (attenuationDepth == 0.0f) {
-        out = std::move(field);
-        return true;
-    }
+    return std::isfinite(field.outsideFadeWidth);
+}
 
+/// @brief テクセルの係数の差分から、減衰係数の傾きの上限を求めて field へ入れる。有限でなければ false。
+bool ComputeMaximumAttenuationGradient(WaterDepthField& field)
+{
+    const size_t pixelCount = static_cast<size_t>(field.width) * field.height;
     std::vector<float> factors(pixelCount);
     float minimumBoundaryFactor = 1.0f;
     for (size_t i = 0; i < pixelCount; ++i) {
@@ -273,12 +270,136 @@ bool TryBuildWaterDepthField(const WaterTerrainInfoAtlas& atlas, const WaterComp
     // smoothstep の最大傾きは 1.5/width。最小境界 texel が外側の差分を上から抑える。
     const double outsideGradient = 1.5 * (1.0 - minimumBoundaryFactor) / field.outsideFadeWidth;
     field.maximumAttenuationGradient = static_cast<float>(interiorGradient + outsideGradient);
-    if (!std::isfinite(field.maximumAttenuationGradient)) {
+    return std::isfinite(field.maximumAttenuationGradient);
+}
+
+bool TryBuildWaterDepthField(const WaterTerrainInfoAtlas& atlas, const WaterComponent& water,
+    const Transform& transform, WaterDepthField& out, WaterSurfaceReadView view)
+{
+    // アトラスの寸法と RGBA8 の格納範囲を確認してから、中身を参照する。
+    if (!IsDepthStorageValid(atlas.width, atlas.height, atlas.rgba.size(), atlas.depthRange)
+        || !IsDepthFieldRequested(atlas, water, transform, view)) {
+        return false;
+    }
+
+    // ワールド XZ とアトラス UV の対応を記録し、検証が済むまで呼び出し元に公開しない。
+    WaterDepthField field;
+    if (!InitializeDepthField(atlas, water, transform, view, field)) {
+        return false;
+    }
+    if (field.attenuationDepth == 0.0f) {
+        out = std::move(field);
+        return true;
+    }
+    if (!ComputeMaximumAttenuationGradient(field)) {
         return false;
     }
     out = std::move(field);
     return true;
 }
+
+namespace {
+/// @brief 深度場の範囲の外へはみ出した距離 (ワールド単位)。
+struct OutsideOffset {
+    float x = 0.0f; ///< X 方向にはみ出した距離。
+    float z = 0.0f; ///< Z 方向にはみ出した距離。
+    float distance = 0.0f; ///< はみ出した距離の合計。
+};
+
+/// @brief 点を囲む 4 つのテクセルの係数と、その間の補間の位置。
+struct DepthTexels {
+    float f00 = 0.0f; ///< (x0, z0) の係数。
+    float f10 = 0.0f; ///< (x1, z0) の係数。
+    float f01 = 0.0f; ///< (x0, z1) の係数。
+    float f11 = 0.0f; ///< (x1, z1) の係数。
+    float tx = 0.0f; ///< X 方向の補間の位置 (0..1)。
+    float tz = 0.0f; ///< Z 方向の補間の位置 (0..1)。
+};
+
+/// @brief UV が深度場の範囲 (0..1) からはみ出した距離を求める。
+OutsideOffset ComputeOutsideOffset(const WaterDepthField& field, float u, float v)
+{
+    OutsideOffset outside;
+    const float outsideUvX = u < 0.0f ? -u : (u > 1.0f ? u - 1.0f : 0.0f);
+    const float outsideUvZ = v < 0.0f ? -v : (v > 1.0f ? v - 1.0f : 0.0f);
+    outside.x = outsideUvX * std::abs(field.mapping.signedScaleX) * field.mapping.extentX;
+    outside.z = outsideUvZ * std::abs(field.mapping.signedScaleZ) * field.mapping.extentZ;
+    outside.distance = std::sqrt(outside.x * outside.x + outside.z * outside.z);
+    return outside;
+}
+
+/// @brief UV を端へ丸め、テクセル中心を基準にした座標へ直して、4 つの近傍テクセルの係数を読む。
+/// @return テクセルの係数を復号できないときは false。
+bool ReadDepthTexels(const WaterDepthField& field, float u, float v, WaterDepthAxis axis, DepthTexels& texels)
+{
+    const float clampedU = std::clamp(u, 0.0f, 1.0f);
+    const float clampedV = std::clamp(v, 0.0f, 1.0f);
+    const float x = clampedU * static_cast<float>(field.width) - 0.5f;
+    const float z = clampedV * static_cast<float>(field.height) - 0.5f;
+    const int rawX0 = static_cast<int>(std::floor(x));
+    const int rawZ0 = static_cast<int>(std::floor(z));
+    const int x0 = std::clamp(rawX0, 0, static_cast<int>(field.width) - 1);
+    const int x1 = std::clamp(rawX0 + 1, 0, static_cast<int>(field.width) - 1);
+    const int z0 = std::clamp(rawZ0, 0, static_cast<int>(field.height) - 1);
+    const int z1 = std::clamp(rawZ0 + 1, 0, static_cast<int>(field.height) - 1);
+    texels.tx = x - static_cast<float>(rawX0);
+    texels.tz = z - static_cast<float>(rawZ0);
+    const auto pixel = [&field](int px, int pz) {
+        return (static_cast<size_t>(pz) * field.width + static_cast<size_t>(px)) * 4u;
+    };
+    // 4 つのテクセルから値を読む。
+    const float landFadeDepth = axis == WaterDepthAxis::VERTICAL && field.domain.z > 0.0f && field.domain.w > 0.0f
+        ? (std::min)(field.depthRange, std::clamp(0.35f * field.attenuationDepth, 0.25f, 2.0f)) : 0.0f;
+    return TexelFactor(field, pixel(x0, z0), texels.f00, landFadeDepth)
+        && TexelFactor(field, pixel(x1, z0), texels.f10, landFadeDepth)
+        && TexelFactor(field, pixel(x0, z1), texels.f01, landFadeDepth)
+        && TexelFactor(field, pixel(x1, z1), texels.f11, landFadeDepth);
+}
+
+/// @brief 4 つのテクセルの双一次補間で、範囲内の係数と、ワールド XZ に対するその勾配を求める。
+void ComputeInteriorDepthSample(const WaterDepthField& field, float u, float v, const DepthTexels& texels,
+    WaterDepthSample& sample)
+{
+    const auto& [f00, f10, f01, f11, tx, tz] = texels;
+    const float lower = f00 + (f10 - f00) * tx;
+    const float upper = f01 + (f11 - f01) * tx;
+    sample.factor = std::clamp(lower + (upper - lower) * tz, 0.0f, 1.0f);
+    const float derivativeU = u < 0.0f || u > 1.0f ? 0.0f
+        : ((f10 - f00) * (1.0f - tz) + (f11 - f01) * tz) * static_cast<float>(field.width);
+    const float derivativeV = v < 0.0f || v > 1.0f ? 0.0f
+        : ((f01 - f00) * (1.0f - tx) + (f11 - f10) * tx) * static_cast<float>(field.height);
+    const math::Vector3 worldXToLocal = field.mapping.worldToLocalRotation * math::Vector3::RIGHT;
+    const math::Vector3 worldZToLocal = field.mapping.worldToLocalRotation * math::Vector3::FORWARD;
+    const float duDx = worldXToLocal.x / field.mapping.signedScaleX / field.mapping.extentX;
+    const float dvDx = worldXToLocal.z / field.mapping.signedScaleZ / field.mapping.extentZ;
+    const float duDz = worldZToLocal.x / field.mapping.signedScaleX / field.mapping.extentX;
+    const float dvDz = worldZToLocal.z / field.mapping.signedScaleZ / field.mapping.extentZ;
+    sample.gradient = {
+        derivativeU * duDx + derivativeV * dvDx,
+        derivativeU * duDz + derivativeV * dvDz
+    };
+}
+
+/// @brief 範囲の外にはみ出した点の係数と勾配を、はみ出した距離に応じた smoothstep のフェードで 1 へ近づける。
+void ApplyOutsideFade(const WaterDepthField& field, float u, float v, const OutsideOffset& outside,
+    WaterDepthSample& sample)
+{
+    const float t = outside.distance / field.outsideFadeWidth;
+    const float fade = t * t * (3.0f - 2.0f * t);
+    const float fadeDerivative = 6.0f * t * (1.0f - t) / field.outsideFadeWidth;
+    const float localOutsideX = std::copysign(outside.x,
+        field.mapping.signedScaleX * (u < 0.0f ? -1.0f : 1.0f));
+    const float localOutsideZ = std::copysign(outside.z,
+        field.mapping.signedScaleZ * (v < 0.0f ? -1.0f : 1.0f));
+    const math::Vector3 outsideWorldUnit = field.mapping.worldToLocalRotation.Inverse()
+        * math::Vector3{localOutsideX / outside.distance, 0.0f, localOutsideZ / outside.distance};
+    const float innerFactor = sample.factor;
+    sample.factor = innerFactor + (1.0f - innerFactor) * fade;
+    sample.gradient = sample.gradient * (1.0f - fade)
+        + math::Vector2{outsideWorldUnit.x, outsideWorldUnit.z}
+            * ((1.0f - innerFactor) * fadeDerivative);
+}
+} // namespace
 
 bool TrySampleWaterDepthField(const WaterDepthField& field, math::Vector2 worldXZ, WaterDepthSample& out)
 {
@@ -301,78 +422,21 @@ bool TrySampleWaterDepthField(const WaterDepthField& field, math::Vector2 worldX
     const auto [u, v] = uv;
     // 範囲の外にある点は、はみ出した距離に応じてフェードさせ、フェード幅以上離れたものは対象外にする。
     WaterDepthSample sample;
-    const float outsideUvX = u < 0.0f ? -u : (u > 1.0f ? u - 1.0f : 0.0f);
-    const float outsideUvZ = v < 0.0f ? -v : (v > 1.0f ? v - 1.0f : 0.0f);
-    const float outsideX = outsideUvX * std::abs(field.mapping.signedScaleX) * field.mapping.extentX;
-    const float outsideZ = outsideUvZ * std::abs(field.mapping.signedScaleZ) * field.mapping.extentZ;
-    const float outsideDistance = std::sqrt(outsideX * outsideX + outsideZ * outsideZ);
-    if (outsideDistance >= field.outsideFadeWidth) {
+    const OutsideOffset outside = ComputeOutsideOffset(field, u, v);
+    if (outside.distance >= field.outsideFadeWidth) {
         out = sample;
         return true;
     }
-    if (!std::isfinite(outsideDistance)) {
+    if (!std::isfinite(outside.distance)) {
         return false;
     }
-
-    // UV を端へ丸め、テクセル中心を基準にした座標へ直して、4 つの近傍テクセルを求める。
-    const float clampedU = std::clamp(u, 0.0f, 1.0f);
-    const float clampedV = std::clamp(v, 0.0f, 1.0f);
-    const float x = clampedU * static_cast<float>(field.width) - 0.5f;
-    const float z = clampedV * static_cast<float>(field.height) - 0.5f;
-    const int rawX0 = static_cast<int>(std::floor(x));
-    const int rawZ0 = static_cast<int>(std::floor(z));
-    const int x0 = std::clamp(rawX0, 0, static_cast<int>(field.width) - 1);
-    const int x1 = std::clamp(rawX0 + 1, 0, static_cast<int>(field.width) - 1);
-    const int z0 = std::clamp(rawZ0, 0, static_cast<int>(field.height) - 1);
-    const int z1 = std::clamp(rawZ0 + 1, 0, static_cast<int>(field.height) - 1);
-    const float tx = x - static_cast<float>(rawX0);
-    const float tz = z - static_cast<float>(rawZ0);
-    const auto pixel = [&field](int px, int pz) {
-        return (static_cast<size_t>(pz) * field.width + static_cast<size_t>(px)) * 4u;
-    };
-    // 4 つのテクセルから値を読み、双一次補間で深さと向きを求める。
-    const float landFadeDepth = axis == WaterDepthAxis::VERTICAL && field.domain.z > 0.0f && field.domain.w > 0.0f
-        ? (std::min)(field.depthRange, std::clamp(0.35f * field.attenuationDepth, 0.25f, 2.0f)) : 0.0f;
-    float f00 = 0.0f, f10 = 0.0f, f01 = 0.0f, f11 = 0.0f;
-    if (!TexelFactor(field, pixel(x0, z0), f00, landFadeDepth)
-        || !TexelFactor(field, pixel(x1, z0), f10, landFadeDepth)
-        || !TexelFactor(field, pixel(x0, z1), f01, landFadeDepth)
-        || !TexelFactor(field, pixel(x1, z1), f11, landFadeDepth)) {
+    DepthTexels texels;
+    if (!ReadDepthTexels(field, u, v, axis, texels)) {
         return false;
     }
-
-    const float lower = f00 + (f10 - f00) * tx;
-    const float upper = f01 + (f11 - f01) * tx;
-    sample.factor = std::clamp(lower + (upper - lower) * tz, 0.0f, 1.0f);
-    const float derivativeU = u < 0.0f || u > 1.0f ? 0.0f
-        : ((f10 - f00) * (1.0f - tz) + (f11 - f01) * tz) * static_cast<float>(field.width);
-    const float derivativeV = v < 0.0f || v > 1.0f ? 0.0f
-        : ((f01 - f00) * (1.0f - tx) + (f11 - f10) * tx) * static_cast<float>(field.height);
-    const math::Vector3 worldXToLocal = field.mapping.worldToLocalRotation * math::Vector3::RIGHT;
-    const math::Vector3 worldZToLocal = field.mapping.worldToLocalRotation * math::Vector3::FORWARD;
-    const float duDx = worldXToLocal.x / field.mapping.signedScaleX / field.mapping.extentX;
-    const float dvDx = worldXToLocal.z / field.mapping.signedScaleZ / field.mapping.extentZ;
-    const float duDz = worldZToLocal.x / field.mapping.signedScaleX / field.mapping.extentX;
-    const float dvDz = worldZToLocal.z / field.mapping.signedScaleZ / field.mapping.extentZ;
-    sample.gradient = {
-        derivativeU * duDx + derivativeV * dvDx,
-        derivativeU * duDz + derivativeV * dvDz
-    };
-    if (outsideDistance > 0.0f) {
-        const float t = outsideDistance / field.outsideFadeWidth;
-        const float fade = t * t * (3.0f - 2.0f * t);
-        const float fadeDerivative = 6.0f * t * (1.0f - t) / field.outsideFadeWidth;
-        const float localOutsideX = std::copysign(outsideX,
-            field.mapping.signedScaleX * (u < 0.0f ? -1.0f : 1.0f));
-        const float localOutsideZ = std::copysign(outsideZ,
-            field.mapping.signedScaleZ * (v < 0.0f ? -1.0f : 1.0f));
-        const math::Vector3 outsideWorldUnit = field.mapping.worldToLocalRotation.Inverse()
-            * math::Vector3{localOutsideX / outsideDistance, 0.0f, localOutsideZ / outsideDistance};
-        const float innerFactor = sample.factor;
-        sample.factor = innerFactor + (1.0f - innerFactor) * fade;
-        sample.gradient = sample.gradient * (1.0f - fade)
-            + math::Vector2{outsideWorldUnit.x, outsideWorldUnit.z}
-                * ((1.0f - innerFactor) * fadeDerivative);
+    ComputeInteriorDepthSample(field, u, v, texels, sample);
+    if (outside.distance > 0.0f) {
+        ApplyOutsideFade(field, u, v, outside, sample);
     }
     if (!std::isfinite(sample.factor) || !math::IsFinite(sample.gradient)) {
         return false;
@@ -423,6 +487,137 @@ bool TrySampleWaterTerrainColumn(const WaterDepthField& field, math::Vector2 wor
     return true;
 }
 
+namespace {
+using MaterialSnapshotMap = std::unordered_map<std::string, asset::MaterialAsset::AuthoringSnapshotPtr>;
+
+/// @brief 1 回の PrepareWaterDepthFields で全水面が共有する入力とキャッシュ。
+struct DepthPrepareContext {
+    Scene& scene; ///< 対象のシーン。
+    WaterSurfaceReadView view; ///< 読み取る水面の版 (ライブ照会かシミュレーション)。
+    WaterDepthSceneCache& cache; ///< シーンの地形水深のキャッシュ。
+    const WaterTerrainInfoInputs& inputs; ///< 集めた地形情報の入力。
+    MaterialSnapshotMap& materials; ///< 読み込み済みのマテリアルの設定。パスで引く。
+    std::unordered_set<uint64_t>& liveAtlases; ///< 今回使われたアトラスの寿命識別値。
+};
+
+/// @brief 地形情報を集められないとき、公開済みのシミュレーション以外の水面の深度場を捨てる。
+void ClearDepthFieldsWithoutTerrain(Scene& scene, WaterSurfaceReadView view)
+{
+    for (EntityID id : scene.GetEntities<WaterComponent>())
+        if (auto* water = scene.GetComponent<WaterComponent>(id)) {
+            const bool hasPublishedSimulation = view == WaterSurfaceReadView::SIMULATION
+                && water->simulationReadEnabled && water->simulationSurfacePublished;
+            if (!hasPublishedSimulation) {
+                water->depthField.reset();
+            }
+        }
+}
+
+/// @brief 水面のマテリアルの設定を、パスごとのキャッシュを通して読む。パスが空なら nullptr。
+asset::MaterialAsset::AuthoringSnapshotPtr LoadCachedMaterialSnapshot(MaterialSnapshotMap& materials,
+    const std::string& path)
+{
+    if (path.empty()) {
+        return nullptr;
+    }
+    const auto found = materials.find(path);
+    if (found != materials.end()) {
+        return found->second;
+    }
+    const auto handle = asset::AssetManager::Load<asset::MaterialAsset>(path);
+    auto snapshot = asset::ReadMaterialAuthoring(handle);
+    materials.emplace(path, snapshot);
+    return snapshot;
+}
+
+/// @brief マテリアルの泡・減衰の設定から、ベイクの解像度と範囲を決める。
+WaterTerrainBakeSettings BuildDepthBakeSettings(DepthPrepareContext& ctx, const WaterComponent& water,
+    const Transform& pose, float attenuationDepth)
+{
+    const auto materialSnapshot = LoadCachedMaterialSnapshot(ctx.materials, water.materialPath);
+    const auto* material = materialSnapshot ? &materialSnapshot->Data() : nullptr;
+    WaterTerrainBakeSettings settings;
+    const auto resolution = ResolveWaterTerrainBakeResolution(ctx.inputs, water, pose, ctx.view);
+    settings.width = static_cast<uint32_t>(resolution.x);
+    settings.height = static_cast<uint32_t>(resolution.y);
+    settings.foamThreshold = (std::max)(MaterialFloat(material, "foamThreshold", 0.3f), 0.0f);
+    settings.foamFade = (std::max)(MaterialFloat(material, "foamFade", 0.5f), 0.0f);
+    settings.depthRange = (std::max)(water.buoyancyDepth, attenuationDepth);
+    return settings;
+}
+
+/// @brief 水面が、波の減衰か地形水深の照会で深度場 (アトラス) を必要とするかを判定する。
+bool NeedsDepthField(const DepthPrepareContext& ctx, const WaterComponent* water, const GameObject* object,
+    float attenuationDepth)
+{
+    const bool needsTerrainColumn = water && !ctx.inputs.terrains.empty()
+        && WaterSurfaceUsesHorizon(*water, ctx.view);
+    const bool activeWater = water && object && water->enabled && object->activeInHierarchy();
+    return activeWater && std::isfinite(attenuationDepth) && attenuationDepth >= 0.0f
+        && (attenuationDepth != 0.0f || needsTerrainColumn);
+}
+
+/// @brief 水面 1 つの深度場を、必要なら作り直し、前回と同じ入力ならキャッシュを再利用する。不要・不可なら捨てる。
+void PrepareDepthFieldFor(DepthPrepareContext& ctx, EntityID id)
+{
+    Scene& scene = ctx.scene;
+    const WaterSurfaceReadView view = ctx.view;
+    WaterComponent* water = scene.GetComponent<WaterComponent>(id);
+    GameObject* object = scene.GetGameObject(id);
+    const bool hasPublishedSimulation = water && view == WaterSurfaceReadView::SIMULATION
+        && water->simulationReadEnabled && water->simulationSurfacePublished;
+    if (hasPublishedSimulation) {
+        return;
+    }
+    if (water && WaterSurfaceZoneOwner(*water, view).IsValid()) {
+        water->depthField.reset();
+        return;
+    }
+    const float attenuationDepth = water ? water->EffectiveWaveAttenuationDepth(view) : 0.0f;
+    if (!NeedsDepthField(ctx, water, object, attenuationDepth)) {
+        if (water) {
+            water->depthField.reset();
+        }
+        return;
+    }
+
+    // ベイク対象外の姿勢や形状では、前回の深度フィールドも無効にする。
+    if (!IsWaterSurfaceSupported(*water, WaterSurfaceTransform(*water, object->transform, view), view)) {
+        water->depthField.reset();
+        return;
+    }
+
+    const Transform& pose = WaterSurfaceTransform(*water, object->transform, view);
+    const WaterTerrainBakeSettings settings = BuildDepthBakeSettings(ctx, *water, pose, attenuationDepth);
+    uint64_t signature = 0;
+    if (!TryComputeWaterTerrainInfoSignature(ctx.inputs, *water, pose, settings, signature, view)) {
+        water->depthField.reset();
+        return;
+    }
+    // 生きているアトラスを記録し、署名と減衰深度が前回と同じなら再ベイクしない。
+    const auto lifetime = scene.GetComponentLifetime<WaterComponent>(id);
+    if (lifetime != 0) {
+        ctx.liveAtlases.insert(lifetime);
+    }
+    if (water->depthField && water->depthField->signature == signature
+        && water->depthField->attenuationDepth == attenuationDepth) {
+        return;
+    }
+
+    WaterTerrainInfoAtlas atlas;
+    WaterDepthField field;
+    const bool baked = lifetime != 0
+        ? ctx.cache.atlases[lifetime].TryBake(ctx.inputs, *water, pose, settings, atlas, view)
+        : TryBakeWaterTerrainInfo(ctx.inputs, *water, pose, settings, atlas, view);
+    if (!baked
+        || !TryBuildWaterDepthField(atlas, *water, pose, field, view)) {
+        water->depthField.reset();
+        return;
+    }
+    water->depthField = std::make_shared<const WaterDepthField>(std::move(field));
+}
+} // namespace
+
 void PrepareWaterDepthFields(Scene& scene, WaterSurfaceReadView view)
 {
     // シーンごとのキャッシュを引き、地形情報の入力を集める。
@@ -430,101 +625,16 @@ void PrepareWaterDepthFields(Scene& scene, WaterSurfaceReadView view)
     WaterTerrainInfoInputs inputs;
     if (!cache.terrain.TryCollect(scene, inputs)) {
         cache.atlases.clear();
-        for (EntityID id : scene.GetEntities<WaterComponent>())
-            if (auto* water = scene.GetComponent<WaterComponent>(id)) {
-                const bool hasPublishedSimulation = view == WaterSurfaceReadView::SIMULATION
-                    && water->simulationReadEnabled && water->simulationSurfacePublished;
-                if (!hasPublishedSimulation) {
-                    water->depthField.reset();
-                }
-            }
+        ClearDepthFieldsWithoutTerrain(scene, view);
         return;
     }
 
     // 水のコンポーネントごとに、深度場を作り直すかキャッシュを再利用するかを決める。
-    std::unordered_map<std::string, asset::MaterialAsset::AuthoringSnapshotPtr> materials;
+    MaterialSnapshotMap materials;
     std::unordered_set<uint64_t> liveAtlases;
+    DepthPrepareContext ctx{scene, view, cache, inputs, materials, liveAtlases};
     for (EntityID id : scene.GetEntities<WaterComponent>()) {
-        WaterComponent* water = scene.GetComponent<WaterComponent>(id);
-        GameObject* object = scene.GetGameObject(id);
-        const bool hasPublishedSimulation = water && view == WaterSurfaceReadView::SIMULATION
-            && water->simulationReadEnabled && water->simulationSurfacePublished;
-        if (hasPublishedSimulation) {
-            continue;
-        }
-        if (water && WaterSurfaceZoneOwner(*water, view).IsValid()) {
-            water->depthField.reset();
-            continue;
-        }
-        const float attenuationDepth = water ? water->EffectiveWaveAttenuationDepth(view) : 0.0f;
-        const bool needsTerrainColumn = water && !inputs.terrains.empty() && WaterSurfaceUsesHorizon(*water, view);
-
-        // 有効な水面のうち、波の減衰か地形水深の照会でアトラスが必要なものだけを処理する。
-        const bool activeWater = water && object && water->enabled && object->activeInHierarchy();
-        const bool needsDepthField = activeWater && std::isfinite(attenuationDepth) && attenuationDepth >= 0.0f
-            && (attenuationDepth != 0.0f || needsTerrainColumn);
-        if (!needsDepthField) {
-            if (water) {
-                water->depthField.reset();
-            }
-            continue;
-        }
-
-        // ベイク対象外の姿勢や形状では、前回の深度フィールドも無効にする。
-        if (!IsWaterSurfaceSupported(*water, WaterSurfaceTransform(*water, object->transform, view), view)) {
-            water->depthField.reset();
-            continue;
-        }
-
-        // マテリアルの泡・減衰の設定から、ベイクの解像度と範囲を決める。
-        asset::MaterialAsset::AuthoringSnapshotPtr materialSnapshot;
-        if (!water->materialPath.empty()) {
-            const auto found = materials.find(water->materialPath);
-            if (found != materials.end()) {
-                materialSnapshot = found->second;
-            } else {
-                const auto handle = asset::AssetManager::Load<asset::MaterialAsset>(water->materialPath);
-                materialSnapshot = asset::ReadMaterialAuthoring(handle);
-                materials.emplace(water->materialPath, materialSnapshot);
-            }
-        }
-
-        const auto* material = materialSnapshot ? &materialSnapshot->Data() : nullptr;
-        WaterTerrainBakeSettings settings;
-        const Transform& pose = WaterSurfaceTransform(*water, object->transform, view);
-        const auto resolution = ResolveWaterTerrainBakeResolution(inputs, *water, pose, view);
-        settings.width = static_cast<uint32_t>(resolution.x);
-        settings.height = static_cast<uint32_t>(resolution.y);
-        settings.foamThreshold = (std::max)(MaterialFloat(material, "foamThreshold", 0.3f), 0.0f);
-        settings.foamFade = (std::max)(MaterialFloat(material, "foamFade", 0.5f), 0.0f);
-        settings.depthRange = (std::max)(water->buoyancyDepth, attenuationDepth);
-
-        uint64_t signature = 0;
-        if (!TryComputeWaterTerrainInfoSignature(inputs, *water, pose, settings, signature, view)) {
-            water->depthField.reset();
-            continue;
-        }
-        // 生きているアトラスを記録し、署名と減衰深度が前回と同じなら再ベイクしない。
-        const auto lifetime = scene.GetComponentLifetime<WaterComponent>(id);
-        if (lifetime != 0) {
-            liveAtlases.insert(lifetime);
-        }
-        if (water->depthField && water->depthField->signature == signature
-            && water->depthField->attenuationDepth == attenuationDepth) {
-            continue;
-        }
-
-        WaterTerrainInfoAtlas atlas;
-        WaterDepthField field;
-        const bool baked = lifetime != 0
-            ? cache.atlases[lifetime].TryBake(inputs, *water, pose, settings, atlas, view)
-            : TryBakeWaterTerrainInfo(inputs, *water, pose, settings, atlas, view);
-        if (!baked
-            || !TryBuildWaterDepthField(atlas, *water, pose, field, view)) {
-            water->depthField.reset();
-            continue;
-        }
-        water->depthField = std::make_shared<const WaterDepthField>(std::move(field));
+        PrepareDepthFieldFor(ctx, id);
     }
     // もう使われないアトラスをキャッシュから捨てる。
     std::erase_if(cache.atlases, [&](const auto& entry) { return !liveAtlases.contains(entry.first); });

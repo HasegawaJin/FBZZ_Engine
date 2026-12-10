@@ -229,8 +229,8 @@ TEST(WaterWaves, GroupEnvelopeIsExactlyOneWhenGroupingIsOff)
     // 0 にしたら «群の無い従来の波» へ完全に戻ること。既存シーンの見え方を変えない逃げ道。
     for (int i = 0; i < 4; ++i) {
         EXPECT_FLOAT_EQ(
-            scene::WaterComponent::WaveGroupEnvelope(i, { 1.0f, 0.0f }, 0.45f, 2.1f,
-                                                     37.0f, -11.0f, 4.25f, 0.0f),
+            scene::WaterComponent::WaveGroupEnvelope({i, { 1.0f, 0.0f }, 0.45f, 2.1f},
+                                                     { 37.0f, -11.0f }, 4.25f, 0.0f),
             1.0f);
     }
 }
@@ -245,7 +245,7 @@ TEST(WaterWaves, GroupEnvelopeSweepsTheWholeGroupingDepth)
     for (int i = 0; i < 400; ++i) {
         const float x = static_cast<float>(i) * 1.7f;
         const float value = scene::WaterComponent::WaveGroupEnvelope(
-            0, { 1.0f, 0.0f }, 0.45f, 2.1f, x, 0.0f, 0.0f, depth);
+            {0, { 1.0f, 0.0f }, 0.45f, 2.1f}, { x, 0.0f }, 0.0f, depth);
         EXPECT_GE(value, 1.0f - depth - 1.0e-4f);
         EXPECT_LE(value, 1.0f + depth + 1.0e-4f);
         lowest = (std::min)(lowest, value);
@@ -273,10 +273,9 @@ TEST(WaterWaves, GroupsTravelAtHalfThePhaseSpeed)
     for (int i = 0; i < 8; ++i) {
         const float t = static_cast<float>(i) * 0.9f;
         const float travel = groupSpeed * t;
-        const float atOrigin = W::WaveGroupEnvelope(0, direction, k, omega, 12.0f, -5.0f, 0.0f, depth);
-        const float carried  = W::WaveGroupEnvelope(0, direction, k, omega,
-                                                    12.0f + groupDir.x * travel,
-                                                    -5.0f + groupDir.y * travel, t, depth);
+        const float atOrigin = W::WaveGroupEnvelope({0, direction, k, omega}, { 12.0f, -5.0f }, 0.0f, depth);
+        const float carried  = W::WaveGroupEnvelope({0, direction, k, omega},
+                                                    { 12.0f + groupDir.x * travel, -5.0f + groupDir.y * travel }, t, depth);
         EXPECT_NEAR(atOrigin, carried, 1.0e-3f);
     }
 }

@@ -116,10 +116,18 @@ FBZZ_ENGINE_API bool QueueWaterInteraction(Scene& scene, EntityID owner, const W
 /// @brief 検証済みの波紋や水しぶきの位置を既存の水面へ投影し、泡を記録する。
 FBZZ_ENGINE_API bool QueueWaterSurfaceInteraction(Scene& scene, EntityID owner, math::Vector3 worldPosition, float strength);
 
+/// @brief 水中の剛体 1 つの、その物理ステップでの動き。
+struct WaterMotionSample {
+    EntityID body = EntityID::INVALID; ///< 動いている剛体。
+    math::Vector3 worldPosition; ///< 泡を出すワールド座標。
+    math::Vector3 worldVelocity; ///< 剛体のワールド速度 [m/s]。
+    float dt = 0.0f; ///< 経過時間 [s]。
+    bool nearSurface = false; ///< 水面の帯の中か。true なら泡ではなく水面の泡立ちを出す。
+    bool emitSurfaceRipple = true; ///< 水面の泡立ちに波紋を伴わせるか。
+};
+
 /// @brief WaterSystem の剛体走査で所有者と剛体の寿命を追跡し、泡の発生頻度を制限する。
-FBZZ_ENGINE_API void SupplyWaterMotionImpulse(Scene& scene, EntityID owner, EntityID body,
-    math::Vector3 worldPosition, math::Vector3 worldVelocity, float dt, bool nearSurface,
-    bool emitSurfaceRipple = true);
+FBZZ_ENGINE_API void SupplyWaterMotionImpulse(Scene& scene, EntityID owner, const WaterMotionSample& motion);
 
 /// @brief 追跡済み剛体の現在の固定ステップ接触を記録する。所有者や Scene の走査は不要。
 FBZZ_ENGINE_API void SupplyWaterGroundContact(Scene& scene, EntityID body,

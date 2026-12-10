@@ -213,16 +213,14 @@ void WaterRenderCache::PrepareMesh(const WaterCacheKey& key, WaterComponent& wat
 }
 
 void WaterRenderCache::PrepareTerrainTextures(const WaterCacheKey& key, WaterComponent& water,
-    const Transform& transform, const WaterTerrainInfoInputs& terrainInputs, const WaterTextureRequest& request,
-    renderer::IRenderResourceFactory& renderer, renderer::ResourceManager& resources)
+    const Transform& transform, const WaterTerrainTextureSource& source, const WaterTextureTarget& target)
 {
     if (m_dirtyTextures.contains(key) || !m_textures.contains(key)
-        || m_textures.at(key).signature != request.signature) {
+        || m_textures.at(key).signature != source.request.signature) {
         FBZZ_PROFILE_SCOPE("WaterPrepare::Textures");
         const bool replaceTexture = m_dirtyTextures.erase(key) != 0;
         WaterTextures& textures = m_textures[key];
-        UpdateWaterTextures(
-            textures, water, transform, terrainInputs, request, replaceTexture, renderer, resources);
+        UpdateWaterTextures(textures, water, transform, source, replaceTexture, target);
         water.texDirty = false;
         water.foamDirty = false;
     }

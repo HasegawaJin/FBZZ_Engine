@@ -181,6 +181,128 @@ void HashOffMeshRaw(std::uint64_t& hash, const NavMeshOffMeshLinkComponent& link
 
 }
 
+namespace {
+
+/// @brief 実行モードと点の供給元・巡回モードが既知であることを確かめる。失敗なら理由を snapshot に書く。
+bool CheckPatrolModes(const NavMeshPatrolComponent& patrol, ControlPointRuntimeMode signatureRuntimeMode,
+    NavMeshPatrolPointSnapshot& snapshot)
+{
+    if (!IsKnownRuntimeMode(signatureRuntimeMode)) {
+        snapshot.status = NavigationControlPointStatus::INVALID_RUNTIME_MODE;
+        return false;
+    }
+    if (!IsKnownSourceMode(patrol.pointSourceMode)) {
+        snapshot.status = NavigationControlPointStatus::INVALID_SOURCE_MODE;
+        return false;
+    }
+    if (patrol.mode != NavMeshPatrolComponent::Mode::LOOP
+        && patrol.mode != NavMeshPatrolComponent::Mode::PING_PONG) {
+        snapshot.status = NavigationControlPointStatus::INVALID_NUMERIC_DATA;
+        return false;
+    }
+    return true;
+}
+
+/// @brief インラインの点は、数を検査してそのまま点列へ写す。
+bool FillInlinePatrolPoints(const NavMeshPatrolComponent& patrol, NavMeshPatrolPointSnapshot& snapshot)
+{
+    if (patrol.waypoints.size() > MAX_NAV_MESH_PATROL_WAYPOINTS) {
+        snapshot.status = NavigationControlPointStatus::TOO_MANY_POINTS;
+        return false;
+    }
+    snapshot.points.reserve(patrol.waypoints.size());
+    for (std::size_t index = 0; index < patrol.waypoints.size(); ++index) {
+        const std::uint32_t stableId = static_cast<std::uint32_t>(index + 1);
+        const float wait = index < patrol.waypointWaitTimes.size()
+            ? patrol.waypointWaitTimes[index] : patrol.waitTime;
+        const float speed = index < patrol.waypointSpeeds.size()
+            ? patrol.waypointSpeeds[index] : 0.0f;
+        snapshot.points.push_back({stableId, patrol.waypoints[index], wait, speed});
+    }
+    return true;
+}
+
+/// @brief 実行中の参照が持ち主自身か子孫を指していないか確かめる。指していれば理由と署名を snapshot に書く。
+bool CheckNoSelfReferentialTarget(Scene& scene, EntityID ownerId, const std::vector<ResolvedControlPoint>& resolved,
+    NavMeshPatrolPointSnapshot& snapshot)
+{
+    GameObject* owner = scene.GetGameObject(ownerId);
+    if (!owner) {
+        snapshot.status = NavigationControlPointStatus::RESOLUTION_FAILED;
+        snapshot.resolveStatus = ControlPointResolveStatus::INVALID_OWNER;
+        HashValue(snapshot.inputSignature, snapshot.resolveStatus);
+        return false;
+    }
+    for (const ResolvedControlPoint& point : resolved) {
+        GameObject* target = scene.GetGameObject(point.targetId);
+        if (target && (target == owner || target->IsDescendantOf(*owner))) {
+            snapshot.status = NavigationControlPointStatus::SELF_REFERENTIAL_TARGET;
+            HashValue(snapshot.inputSignature, snapshot.status);
+            if (snapshot.inputSignature == 0) {
+                snapshot.inputSignature = 1;
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
+/// @brief 点オブジェクトの参照を解決して点列を作る。失敗なら理由と署名を snapshot に書く。
+bool ResolvePatrolBindingPoints(Scene& scene, EntityID ownerId, const NavMeshPatrolComponent& patrol,
+    ControlPointRuntimeMode signatureRuntimeMode, NavMeshPatrolPointSnapshot& snapshot)
+{
+    if (patrol.waypointBindings.size() > MAX_NAV_MESH_PATROL_WAYPOINTS) {
+        snapshot.status = NavigationControlPointStatus::TOO_MANY_POINTS;
+        snapshot.resolveStatus = ControlPointResolveStatus::TOO_MANY_BINDINGS;
+        return false;
+    }
+    std::vector<ControlPointBinding> bindings;
+    bindings.reserve(patrol.waypointBindings.size());
+    for (const NavMeshPatrolWaypointBinding& binding : patrol.waypointBindings) {
+        bindings.push_back({binding.id, &binding.target});
+    }
+    std::uint64_t resolverSignature = 0;
+    std::vector<ResolvedControlPoint> resolved;
+    if (!ResolveControlPointBindings({scene, ownerId}, bindings, true,
+            resolved, snapshot.resolveStatus, resolverSignature)) {
+        snapshot.status = NavigationControlPointStatus::RESOLUTION_FAILED;
+        HashValue(snapshot.inputSignature, snapshot.resolveStatus);
+        if (snapshot.inputSignature == 0) {
+            snapshot.inputSignature = 1;
+        }
+        return false;
+    }
+    // 実行中の参照は、解決した点の署名も入力署名へ加える。
+    if (signatureRuntimeMode == ControlPointRuntimeMode::LIVE
+        && !CheckNoSelfReferentialTarget(scene, ownerId, resolved, snapshot)) {
+        return false;
+    }
+    // 解決した点を、巡回点のスナップショットへ写す。
+    snapshot.points.reserve(resolved.size());
+    for (std::size_t index = 0; index < resolved.size(); ++index) {
+        const NavMeshPatrolWaypointBinding& binding = patrol.waypointBindings[index];
+        snapshot.points.push_back({resolved[index].stableId,
+            resolved[index].worldPosition, binding.waitTime, binding.speed});
+    }
+    return true;
+}
+
+/// @brief 待ち時間などの設定と点列の値が有限であることを確かめる。
+bool PatrolSettingsValid(const NavMeshPatrolComponent& patrol, ControlPointRuntimeMode signatureRuntimeMode,
+    const std::vector<NavMeshPatrolPointValue>& points)
+{
+    const bool needsGlobalWait = patrol.pointSourceMode == ControlPointSourceMode::INLINE
+        && patrol.waypointWaitTimes.size() < patrol.waypoints.size();
+    const bool needsLiveRepath = patrol.pointSourceMode == ControlPointSourceMode::POINT_OBJECTS
+        && signatureRuntimeMode == ControlPointRuntimeMode::LIVE;
+    return !((needsGlobalWait && !std::isfinite(patrol.waitTime))
+        || (needsLiveRepath && (!std::isfinite(patrol.liveRepathInterval)
+            || !std::isfinite(patrol.liveRepathDistance)))
+        || !ValidatePatrolValues(points));
+}
+
+} // namespace
+
 NavMeshPatrolPointSnapshot ResolveNavMeshPatrolPointAuthoring(
     Scene& scene, EntityID ownerId, const NavMeshPatrolComponent& patrol,
     ControlPointRuntimeMode signatureRuntimeMode)
@@ -188,98 +310,20 @@ NavMeshPatrolPointSnapshot ResolveNavMeshPatrolPointAuthoring(
     // 入力の署名を記録し、実行モードと点の供給元が既知であることを確かめる。
     NavMeshPatrolPointSnapshot snapshot;
     snapshot.inputSignature = RawPatrolSignature(patrol, signatureRuntimeMode);
-    if (!IsKnownRuntimeMode(signatureRuntimeMode)) {
-        snapshot.status = NavigationControlPointStatus::INVALID_RUNTIME_MODE;
-        return snapshot;
-    }
-    if (!IsKnownSourceMode(patrol.pointSourceMode)) {
-        snapshot.status = NavigationControlPointStatus::INVALID_SOURCE_MODE;
-        return snapshot;
-    }
-    if (patrol.mode != NavMeshPatrolComponent::Mode::LOOP
-        && patrol.mode != NavMeshPatrolComponent::Mode::PING_PONG) {
-        snapshot.status = NavigationControlPointStatus::INVALID_NUMERIC_DATA;
+    if (!CheckPatrolModes(patrol, signatureRuntimeMode, snapshot)) {
         return snapshot;
     }
 
     // 点の供給元 (インライン・点オブジェクト) ごとに点列を解決して検査する。
-    std::uint64_t resolverSignature = 0;
-    // インラインの点は、数と各点の値を検査してそのまま使う。
-    if (patrol.pointSourceMode == ControlPointSourceMode::INLINE) {
-        if (patrol.waypoints.size() > MAX_NAV_MESH_PATROL_WAYPOINTS) {
-            snapshot.status = NavigationControlPointStatus::TOO_MANY_POINTS;
-            return snapshot;
-        }
-        snapshot.points.reserve(patrol.waypoints.size());
-        for (std::size_t index = 0; index < patrol.waypoints.size(); ++index) {
-            const std::uint32_t stableId = static_cast<std::uint32_t>(index + 1);
-            const float wait = index < patrol.waypointWaitTimes.size()
-                ? patrol.waypointWaitTimes[index] : patrol.waitTime;
-            const float speed = index < patrol.waypointSpeeds.size()
-                ? patrol.waypointSpeeds[index] : 0.0f;
-            snapshot.points.push_back({stableId, patrol.waypoints[index], wait, speed});
-        }
-    } else {
-        // 点オブジェクトの参照は、解決して点列を作る。
-        if (patrol.waypointBindings.size() > MAX_NAV_MESH_PATROL_WAYPOINTS) {
-            snapshot.status = NavigationControlPointStatus::TOO_MANY_POINTS;
-            snapshot.resolveStatus = ControlPointResolveStatus::TOO_MANY_BINDINGS;
-            return snapshot;
-        }
-        std::vector<ControlPointBinding> bindings;
-        bindings.reserve(patrol.waypointBindings.size());
-        for (const NavMeshPatrolWaypointBinding& binding : patrol.waypointBindings) {
-            bindings.push_back({binding.id, &binding.target});
-        }
-        std::vector<ResolvedControlPoint> resolved;
-        if (!ResolveControlPointBindings(scene, ownerId, bindings, true,
-                resolved, snapshot.resolveStatus, resolverSignature)) {
-            snapshot.status = NavigationControlPointStatus::RESOLUTION_FAILED;
-            HashValue(snapshot.inputSignature, snapshot.resolveStatus);
-            if (snapshot.inputSignature == 0) {
-                snapshot.inputSignature = 1;
-            }
-            return snapshot;
-        }
-        // 実行中の参照は、解決した点の署名も入力署名へ加える。
-        if (signatureRuntimeMode == ControlPointRuntimeMode::LIVE) {
-            GameObject* owner = scene.GetGameObject(ownerId);
-            if (!owner) {
-                snapshot.status = NavigationControlPointStatus::RESOLUTION_FAILED;
-                snapshot.resolveStatus = ControlPointResolveStatus::INVALID_OWNER;
-                HashValue(snapshot.inputSignature, snapshot.resolveStatus);
-                return snapshot;
-            }
-            for (const ResolvedControlPoint& point : resolved) {
-                GameObject* target = scene.GetGameObject(point.targetId);
-                if (target && (target == owner || target->IsDescendantOf(*owner))) {
-                    snapshot.status = NavigationControlPointStatus::SELF_REFERENTIAL_TARGET;
-                    HashValue(snapshot.inputSignature, snapshot.status);
-                    if (snapshot.inputSignature == 0) {
-                        snapshot.inputSignature = 1;
-                    }
-                    return snapshot;
-                }
-            }
-        }
-        // 解決した点を、巡回点のスナップショットへ写す。
-        snapshot.points.reserve(resolved.size());
-        for (std::size_t index = 0; index < resolved.size(); ++index) {
-            const NavMeshPatrolWaypointBinding& binding = patrol.waypointBindings[index];
-            snapshot.points.push_back({resolved[index].stableId,
-                resolved[index].worldPosition, binding.waitTime, binding.speed});
-        }
+    const bool pointsReady = patrol.pointSourceMode == ControlPointSourceMode::INLINE
+        ? FillInlinePatrolPoints(patrol, snapshot)
+        : ResolvePatrolBindingPoints(scene, ownerId, patrol, signatureRuntimeMode, snapshot);
+    if (!pointsReady) {
+        return snapshot;
     }
 
     // 待ち時間などの設定が有限であることを確かめる。
-    const bool needsGlobalWait = patrol.pointSourceMode == ControlPointSourceMode::INLINE
-        && patrol.waypointWaitTimes.size() < patrol.waypoints.size();
-    const bool needsLiveRepath = patrol.pointSourceMode == ControlPointSourceMode::POINT_OBJECTS
-        && signatureRuntimeMode == ControlPointRuntimeMode::LIVE;
-    if ((needsGlobalWait && !std::isfinite(patrol.waitTime))
-        || (needsLiveRepath && (!std::isfinite(patrol.liveRepathInterval)
-            || !std::isfinite(patrol.liveRepathDistance)))
-        || !ValidatePatrolValues(snapshot.points)) {
+    if (!PatrolSettingsValid(patrol, signatureRuntimeMode, snapshot.points)) {
         snapshot.status = NavigationControlPointStatus::INVALID_NUMERIC_DATA;
         HashResolvedPoints(snapshot.inputSignature, snapshot.points);
         return snapshot;
@@ -398,7 +442,7 @@ NavMeshOffMeshLinkSnapshot ResolveNavMeshOffMeshLinkEndpoints(
         } };
         std::vector<ResolvedControlPoint> resolved;
         std::uint64_t resolverSignature = 0;
-        if (!ResolveControlPointBindings(scene, ownerId, bindings, true,
+        if (!ResolveControlPointBindings({scene, ownerId}, bindings, true,
                 resolved, snapshot.resolveStatus, resolverSignature)) {
             snapshot.status = NavigationControlPointStatus::RESOLUTION_FAILED;
             HashValue(snapshot.inputSignature, snapshot.resolveStatus);

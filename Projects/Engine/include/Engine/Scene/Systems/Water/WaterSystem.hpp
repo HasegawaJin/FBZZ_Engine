@@ -172,11 +172,19 @@ private:
         bool seen = false; ///< 今回の更新で水面が存在したか。false のまま残ったものは更新の最後に捨てる。
     };
 
-    /// @brief 水面の波の基本値を、参照アセットまたはプリセットから解決して水面へ反映する。
-    /// @param[in] scene 対象の Scene。
-    /// @param[in] entity 水面の個体。
-    /// @param[in,out] water 解決した波を書き込む水面。
-    void PrepareResolvedWaves(const Scene& scene, EntityID entity, WaterComponent& water);
+    /// @brief 波のアセット (またはプリセット) の解決結果。
+    struct WaveResolution {
+        const asset::DataAsset* resolved = nullptr; ///< 解決したデータアセット。アセットまたは内蔵プリセット。
+        std::uint64_t settingsSignature = 0; ///< 生成設定の識別用ハッシュ。
+        std::string_view reason; ///< 失敗した理由。空なら成功。静的な文字列リテラルを参照する。
+    };
+
+    /// @brief 着水を判定する水面 1 つ。
+    struct SplashTarget {
+        WaterComponent* water; ///< 水面。
+        const Transform* transform; ///< 水面の姿勢。
+        EntityID owner; ///< 水面のエンティティ。
+    };
 
     /// @brief 剛体 1 つの水中判定の状態。
     struct BodyState {
@@ -184,6 +192,52 @@ private:
         float wakeTimer = 0.0f; ///< 着水・退水の演出を出してからの経過時間 [s]。
         bool  seen      = false; ///< 今回の更新で観測したか。false のまま残ったものは更新の最後に捨てる。
     };
+
+    /// @brief 今フレームの剛体 1 つの位置・速度と、水面との位置関係。
+    struct BodySample {
+        math::Vector3 position; ///< 剛体のワールド位置。
+        math::Vector3 velocity; ///< 剛体の速度 [m/s]。
+        math::Vector3 surfacePoint; ///< 剛体の真下 (または真上) の水面上の点。
+        bool submerged = false; ///< 水中にいるか。
+    };
+
+    /// @brief 水面の波の基本値を、参照アセットまたはプリセットから解決して水面へ反映する。
+    /// @param[in] scene 対象の Scene。
+    /// @param[in] entity 水面の個体。
+    /// @param[in,out] water 解決した波を書き込む水面。
+    void PrepareResolvedWaves(const Scene& scene, EntityID entity, WaterComponent& water);
+
+    /// @brief 有効な全水面の波を解決する。
+    void PrepareAllWaves(Scene& scene);
+
+    /// @brief 水面の波キャッシュを返す。参照・寿命・プリセットが変わっていれば作り直し、今回見たと記録する。
+    WaveAssetCache& AcquireWaveCache(const Scene& scene, EntityID entity, const WaterComponent& water);
+
+    /// @brief 波のアセットを解決し、設定が変わっていれば生成し直してキャッシュへ残す。
+    /// @return 解決したアセットと、失敗の理由 (成功なら空)。
+    static WaveResolution RefreshGeneratedWaves(WaveAssetCache& cache, const WaterComponent& water);
+
+    /// @brief 波の解決の失敗を、同じ内容を繰り返さずにログへ出し、キャッシュへ記録する。
+    static void ReportWaveFailure(WaveAssetCache& cache, const WaveResolution& resolution,
+        const std::string& referencePath);
+
+    /// @brief 親ごと有効な水面の、セルの実寸・流れ・波紋を更新し、着水を判定する水面の一覧を返す。
+    static std::vector<SplashTarget> PrepareWaterSurfaces(Scene& scene, float dt);
+
+    /// @brief 位置を含む最初の水面と、その高さの標本を返す。無ければ nullptr。
+    static const SplashTarget* FindSplashTarget(const std::vector<SplashTarget>& targets, const math::Vector3& p,
+        float time, WaterSurfaceReadView view, WaterSurfaceHeightSample& sample);
+
+    /// @brief 全剛体の着水・退水・航跡を検出して演出を出す。
+    void UpdateBodies(SystemContext& ctx, const std::vector<SplashTarget>& targets);
+
+    /// @brief 剛体 1 つについて、水面との位置関係を求め、着水・退水・航跡の演出を出す。
+    void UpdateBody(SystemContext& ctx, EntityID id, const math::Vector3& position, const math::Vector3& velocity,
+        const std::vector<SplashTarget>& targets);
+
+    /// @brief 着水・退水の波紋としぶきと、水面を横切る航跡の波紋を出す。
+    static void EmitBodyEffects(SystemContext& ctx, const SplashTarget& target, BodyState& state,
+        const BodySample& body);
     std::unordered_map<uint64_t, BodyState> m_bodies; ///< 剛体ごとの «前のフレームで水中に居たか»。キーは EntityID (generation << 32 | index)。
     std::unordered_map<uint64_t, WaveAssetCache> m_waveAssets; ///< 水面ごとの波アセットのキャッシュ。キーは EntityID (generation << 32 | index)。
     std::uint64_t m_waveAssetSceneGeneration = 0; ///< WaterSystem は Scene 切替後も生存するため、last-good の寿命を Scene に揃える。

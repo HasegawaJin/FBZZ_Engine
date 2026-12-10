@@ -206,7 +206,7 @@ TEST_F(WaterInteractionTest, VerifiedContactSurvivesCatchupStepsButDoesNotRepeat
     scene::Scene source;
     const auto owner = Water(source);
     const auto body = Body(source);
-    scene::SupplyWaterMotionImpulse(source, owner, body, {0, -1, 0}, {2, 0, 0}, 0.01f, false);
+    scene::SupplyWaterMotionImpulse(source, owner, {body, {0, -1, 0}, {2, 0, 0}, 0.01f, false});
     for (int step = 0; step < 8; ++step) {
         scene::BeginWaterInteractionPhysicsStep(source, 0.01f);
         scene::SupplyWaterGroundContact(source, body, {0, -2, 0}, {0, 1, 0}, 2);
@@ -221,7 +221,7 @@ TEST_F(WaterInteractionTest, VerifiedContactSurvivesCatchupStepsButDoesNotRepeat
             [](const auto& plume) { return plume.kind == scene::WaterInteractionKind::SEDIMENT; });
     };
     EXPECT_EQ(countSediment(snapshot), 1);
-    scene::SupplyWaterMotionImpulse(source, owner, body, {0, -1, 0}, {}, 0.5f, false);
+    scene::SupplyWaterMotionImpulse(source, owner, {body, {0, -1, 0}, {}, 0.5f, false});
     Update(source, system, 0.5f);
     EXPECT_EQ(countSediment(scene::WaterInteractionSnapshot(*water)), 1);
 }
@@ -234,7 +234,7 @@ TEST_F(WaterInteractionTest, WallContactAndUntrackedActorsCannotInventBedSedimen
     const auto body = Body(source);
     scene::SupplyWaterGroundContact(source, body, {0, -2, 0}, {0, 1, 0}, 8);
     EXPECT_TRUE(source.GetComponent<scene::WaterComponent>(owner)->interactionRuntime.pending.empty());
-    scene::SupplyWaterMotionImpulse(source, owner, body, {0, -1, 0}, {2, 0, 0}, 0.01f, false);
+    scene::SupplyWaterMotionImpulse(source, owner, {body, {0, -1, 0}, {2, 0, 0}, 0.01f, false});
     scene::SupplyWaterGroundContact(source, body, {0, -2, 0}, {1, 0, 0}, 8);
     scene::WaterInteractionSystem system;
     Update(source, system);
@@ -251,7 +251,7 @@ TEST_F(WaterInteractionTest, MotionIsRateLimitedAndSurfaceFoamUsesTheExistingSur
     const auto owner = Water(source);
     const auto body = Body(source);
     for (int i = 0; i < 20; ++i)
-        scene::SupplyWaterMotionImpulse(source, owner, body, {0, -1, 0}, {3, 0, 0}, 0.01f, false);
+        scene::SupplyWaterMotionImpulse(source, owner, {body, {0, -1, 0}, {3, 0, 0}, 0.01f, false});
     auto* water = source.GetComponent<scene::WaterComponent>(owner);
     EXPECT_EQ(water->interactionRuntime.pending.size(), 1u);
     ASSERT_TRUE(scene::QueueWaterSurfaceInteraction(source, owner, {0, 8, 0}, 0.5f));

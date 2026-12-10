@@ -34,6 +34,12 @@ struct WaterSurfaceSample {
     math::Vector3 flowVelocity; ///< 水面の流速 (ワールド空間 [m/s])。
 };
 
+/// @brief 水面を照会するワールド座標と評価時刻。
+struct WaterSurfaceQueryPoint {
+    math::Vector3 position; ///< 照会するワールド座標。
+    float time = 0.0f; ///< 水面を評価する時刻 [s]。
+};
+
 /// @return 合成形状を持たない Rectangle の Horizon 指定なら true。
 /// @note Horizon の水平所属はカメラ非依存。水深と除外領域は有限設定を共有する。
 [[nodiscard]] FBZZ_ENGINE_API bool WaterSurfaceUsesHorizon(const WaterComponent& water,
@@ -68,6 +74,6 @@ struct WaterSurfaceSample {
 /// @note WaterComponent の波キャッシュを更新するため、同じ水面 snapshot の並行評価は禁止。
 /// @see https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models GPU Gems 1.2.2, Differentials of Height Functions。
 [[nodiscard]] FBZZ_ENGINE_API bool TrySampleWaterSurfaceWorld(const WaterComponent& water, const Transform& transform,
-    const std::vector<ActiveFlowField>& fields, const math::Vector3& worldPosition, float time,
+    const std::vector<ActiveFlowField>& fields, const WaterSurfaceQueryPoint& point,
     WaterSurfaceSample& out, WaterSurfaceReadView view = WaterSurfaceReadView::LIVE_QUERY);
 }

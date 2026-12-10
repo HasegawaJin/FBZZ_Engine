@@ -206,7 +206,7 @@ LineControlPointSnapshot ResolveLineControlPointAuthoring(Scene& scene, EntityID
         }
         std::vector<ResolvedControlPoint> resolved;
         std::uint64_t resolverSignature = 0;
-        if (!ResolveControlPointBindings(scene, ownerId, bindings, true,
+        if (!ResolveControlPointBindings({scene, ownerId}, bindings, true,
                 resolved, snapshot.resolveStatus, resolverSignature)) {
             FailResolution(snapshot, line, signatureRuntimeMode);
             return snapshot;
@@ -305,7 +305,7 @@ bool BeginMotionWarpToTarget(Scene& scene, EntityID ownerId,
     std::vector<ResolvedControlPoint> resolved;
     ControlPointResolveStatus status = ControlPointResolveStatus::SUCCESS;
     std::uint64_t signature = 0;
-    if (!ResolveControlPointBindings(scene, ownerId, std::span{&binding, std::size_t{1}},
+    if (!ResolveControlPointBindings({scene, ownerId}, std::span{&binding, std::size_t{1}},
             true, resolved, status, signature) || resolved.size() != 1) {
         return false;
     }
@@ -350,7 +350,7 @@ bool RefreshLiveMotionWarpTarget(Scene& scene, EntityID ownerId,
     std::vector<ResolvedControlPoint> resolved;
     ControlPointResolveStatus status = ControlPointResolveStatus::SUCCESS;
     std::uint64_t signature = 0;
-    if (!ResolveControlPointBindings(scene, ownerId, std::span{&binding, std::size_t{1}},
+    if (!ResolveControlPointBindings({scene, ownerId}, std::span{&binding, std::size_t{1}},
             true, resolved, status, signature) || resolved.size() != 1
         || IsSelfOrDescendantTarget(scene, ownerId, resolved.front().targetId)) {
         warp.target.active = false;

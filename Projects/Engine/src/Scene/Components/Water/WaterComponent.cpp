@@ -116,53 +116,99 @@ math::Vector2 WaterComponent::HorizontalDisplacementAt(math::Vector2 undisplaced
     return ResolvedHorizontalDisplacementAt(undisplaced, time, view);
 }
 
-void WaterComponent::Reflect(IReflector& r)
-{
-    // 変更の有無を後で判定するため、編集前の値を控える。
-    r.Field("enabled", enabled);
-    const uint32_t oldResolutionX = resolutionX;
-    const uint32_t oldResolutionZ = resolutionZ;
-    const uint32_t oldChunkCount  = chunkCount;
-    const bool oldAdaptivePatchLod = adaptivePatchLod;
-    const bool oldFarOceanEnabled = farOceanEnabled;
-    const uint32_t oldPatchResolution = lodPatchResolution;
-    const float oldExtentX = extentX;
-    const float oldExtentZ = extentZ;
-    const WaterSurfaceShape oldSurfaceShape = surfaceShape;
-    const std::uint32_t oldSplineSamplesPerSegment = splineSamplesPerSegment;
-    const float oldSplineMeshCellSize = splineMeshCellSize;
-    const std::vector<WaterSplinePoint> oldSplinePoints = splinePoints;
-    const auto oldLakeIslandPoints = lakeIslandPoints;
-    const ControlPointSourceMode oldPointSourceMode = pointSourceMode;
-    const ControlPointRuntimeMode oldPointRuntimeMode = pointRuntimeMode;
-    const std::vector<WaterControlPointBinding> oldPointBindings = pointBindings;
-    const float oldLakePlaneHeight = lakePlaneHeight;
-    const std::vector<WaterSplinePoint> oldBakedSplinePoints = bakedSplinePoints;
-    const std::uint64_t oldBakedInputSignature = bakedInputSignature;
-    const ControlPointSourceMode oldBakedSourceMode = bakedSourceMode;
-    const WaterSurfaceShape oldBakedSurfaceShape = bakedSurfaceShape;
-    const float oldBakedLakePlaneHeight = bakedLakePlaneHeight;
-    const std::uint32_t oldBakedAdapterVersion = bakedAdapterVersion;
-    const bool oldBakeValid = bakeValid;
-    const std::string oldMaterialPath = materialPath;
+struct WaterComponent::ReflectEditState {
+    uint32_t oldResolutionX;
+    uint32_t oldResolutionZ;
+    uint32_t oldChunkCount;
+    bool oldAdaptivePatchLod;
+    bool oldFarOceanEnabled;
+    uint32_t oldPatchResolution;
+    float oldExtentX;
+    float oldExtentZ;
+    WaterSurfaceShape oldSurfaceShape;
+    std::uint32_t oldSplineSamplesPerSegment;
+    float oldSplineMeshCellSize;
+    std::vector<WaterSplinePoint> oldSplinePoints;
+    std::vector<WaterLakeIslandPoint> oldLakeIslandPoints;
+    ControlPointSourceMode oldPointSourceMode;
+    ControlPointRuntimeMode oldPointRuntimeMode;
+    std::vector<WaterControlPointBinding> oldPointBindings;
+    float oldLakePlaneHeight;
+    std::vector<WaterSplinePoint> oldBakedSplinePoints;
+    std::uint64_t oldBakedInputSignature;
+    ControlPointSourceMode oldBakedSourceMode;
+    WaterSurfaceShape oldBakedSurfaceShape;
+    float oldBakedLakePlaneHeight;
+    std::uint32_t oldBakedAdapterVersion;
+    bool oldBakeValid;
+    std::string oldMaterialPath;
+};
 
+struct WaterComponent::ReflectIntEdits {
+    int resX = 0; ///< resolutionX の編集値。
+    int resZ = 0; ///< resolutionZ の編集値。
+    int chunks = 0; ///< chunkCount の編集値。
+    int patchResolution = 0; ///< lodPatchResolution の編集値。
+    int maxDepth = 0; ///< lodMaxDepth の編集値。
+    int maxPatches = 0; ///< lodMaxPatches の編集値。
+};
+
+WaterComponent::ReflectEditState WaterComponent::CaptureReflectEditState() const
+{
+    ReflectEditState state;
+    state.oldResolutionX = resolutionX;
+    state.oldResolutionZ = resolutionZ;
+    state.oldChunkCount = chunkCount;
+    state.oldAdaptivePatchLod = adaptivePatchLod;
+    state.oldFarOceanEnabled = farOceanEnabled;
+    state.oldPatchResolution = lodPatchResolution;
+    state.oldExtentX = extentX;
+    state.oldExtentZ = extentZ;
+    state.oldSurfaceShape = surfaceShape;
+    state.oldSplineSamplesPerSegment = splineSamplesPerSegment;
+    state.oldSplineMeshCellSize = splineMeshCellSize;
+    state.oldSplinePoints = splinePoints;
+    state.oldLakeIslandPoints = lakeIslandPoints;
+    state.oldPointSourceMode = pointSourceMode;
+    state.oldPointRuntimeMode = pointRuntimeMode;
+    state.oldPointBindings = pointBindings;
+    state.oldLakePlaneHeight = lakePlaneHeight;
+    state.oldBakedSplinePoints = bakedSplinePoints;
+    state.oldBakedInputSignature = bakedInputSignature;
+    state.oldBakedSourceMode = bakedSourceMode;
+    state.oldBakedSurfaceShape = bakedSurfaceShape;
+    state.oldBakedLakePlaneHeight = bakedLakePlaneHeight;
+    state.oldBakedAdapterVersion = bakedAdapterVersion;
+    state.oldBakeValid = bakeValid;
+    state.oldMaterialPath = materialPath;
+    return state;
+}
+
+WaterComponent::ReflectIntEdits WaterComponent::MakeReflectIntEdits() const
+{
     // IReflector は uint32_t 非対応のため int 経由で編集・保存する。
-    int resX = static_cast<int>((std::clamp)(resolutionX, 1u, 512u));
-    int resZ = static_cast<int>((std::clamp)(resolutionZ, 1u, 512u));
-    int chunks = static_cast<int>((std::clamp)(chunkCount, 1u, 64u));
-    int patchResolution = static_cast<int>((std::clamp)(lodPatchResolution, 2u, 64u));
-    int maxDepth = static_cast<int>((std::clamp)(lodMaxDepth, 0u, 10u));
-    int maxPatches = static_cast<int>((std::clamp)(lodMaxPatches, 1u, 4096u));
+    ReflectIntEdits edits;
+    edits.resX = static_cast<int>((std::clamp)(resolutionX, 1u, 512u));
+    edits.resZ = static_cast<int>((std::clamp)(resolutionZ, 1u, 512u));
+    edits.chunks = static_cast<int>((std::clamp)(chunkCount, 1u, 64u));
+    edits.patchResolution = static_cast<int>((std::clamp)(lodPatchResolution, 2u, 64u));
+    edits.maxDepth = static_cast<int>((std::clamp)(lodMaxDepth, 0u, 10u));
+    edits.maxPatches = static_cast<int>((std::clamp)(lodMaxPatches, 1u, 4096u));
+    return edits;
+}
+
+void WaterComponent::ReflectGridAndLod(IReflector& r, ReflectIntEdits& edits)
+{
     // 格子の解像度・LOD・遠景の海の設定。
-    r.Field("resolutionX", resX);
-    r.Field("resolutionZ", resZ);
-    r.Field("chunkCount", chunks);
+    r.Field("resolutionX", edits.resX);
+    r.Field("resolutionZ", edits.resZ);
+    r.Field("chunkCount", edits.chunks);
     r.Field("cameraFocusedGrid", cameraFocusedGrid);
     r.Field("nearCellSize", nearCellSize);
     r.Field("adaptivePatchLod", adaptivePatchLod);
-    r.Field("lodPatchResolution", patchResolution);
-    r.Field("lodMaxDepth", maxDepth);
-    r.Field("lodMaxPatches", maxPatches);
+    r.Field("lodPatchResolution", edits.patchResolution);
+    r.Field("lodMaxDepth", edits.maxDepth);
+    r.Field("lodMaxPatches", edits.maxPatches);
     r.Field("lodTargetPixels", lodTargetPixels);
     r.Field("lodNearDistance", lodNearDistance);
     r.Field("lodNearCellSize", lodNearCellSize);
@@ -175,6 +221,10 @@ void WaterComponent::Reflect(IReflector& r)
     r.Field("farOceanEnabled", farOceanEnabled);
     r.Field("farOceanCoverageScale", farOceanCoverageScale);
     r.Field("farOceanRippleFadeDistance", farOceanRippleFadeDistance);
+}
+
+void WaterComponent::ReflectShapeAndControlPoints(IReflector& r)
+{
     // 水面の範囲と形状、スプラインの制御点とベイク結果の設定。
     r.Field("extentX", extentX);
     r.Field("extentZ", extentZ);
@@ -197,6 +247,10 @@ void WaterComponent::Reflect(IReflector& r)
     r.Field("bakedLakePlaneHeight", bakedLakePlaneHeight);
     ReflectControlPointVersion(r, "bakedAdapterVersion", bakedAdapterVersion);
     r.Field("bakeValid", bakeValid);
+}
+
+void WaterComponent::ReflectInlineSplinePoints(IReflector& r)
+{
     // 制御点がインラインのときだけ、スプラインの点と湖の島の点を読み書きする。
     if (pointSourceMode == ControlPointSourceMode::INLINE) {
         const std::size_t requestedSplinePointCount = r.BeginObjectList("splinePoints", splinePoints.size());
@@ -233,12 +287,20 @@ void WaterComponent::Reflect(IReflector& r)
             splinePoints.insert(splinePoints.begin() + static_cast<std::ptrdiff_t>(movedTo), std::move(movedPoint));
         }
     }
+}
+
+void WaterComponent::ReflectSplineSampling(IReflector& r)
+{
     int samplesPerSegment = static_cast<int>((std::clamp)(splineSamplesPerSegment, 1u,
         WATER_SPLINE_MAX_SAMPLES_PER_SEGMENT));
     r.Field("splineSamplesPerSegment", samplesPerSegment);
     splineSamplesPerSegment = static_cast<std::uint32_t>((std::clamp)(samplesPerSegment, 1,
         static_cast<int>(WATER_SPLINE_MAX_SAMPLES_PER_SEGMENT)));
     r.FloatRange("splineMeshCellSize", splineMeshCellSize, 0.05f, 100.0f);
+}
+
+void WaterComponent::ReflectMaterialWavesBuoyancy(IReflector& r)
+{
     // マテリアル・波・浮力・水しぶきの設定。
     r.Field("materialPath", materialPath);
     r.Field("wavesAssetRef", wavesAssetRef);
@@ -256,17 +318,20 @@ void WaterComponent::Reflect(IReflector& r)
     r.BeginObject("interactionSettings");
     interactionSettings.Reflect(r);
     r.EndObject();
+}
 
+void WaterComponent::ApplyReflectedClamps(const ReflectIntEdits& edits)
+{
     // 整数の編集値を範囲へ丸めて反映する。
-    resolutionX = static_cast<uint32_t>((std::clamp)(resX, 1, 512));
-    resolutionZ = static_cast<uint32_t>((std::clamp)(resZ, 1, 512));
-    chunkCount  = static_cast<uint32_t>((std::clamp)(chunks, 1, 64));
+    resolutionX = static_cast<uint32_t>((std::clamp)(edits.resX, 1, 512));
+    resolutionZ = static_cast<uint32_t>((std::clamp)(edits.resZ, 1, 512));
+    chunkCount  = static_cast<uint32_t>((std::clamp)(edits.chunks, 1, 64));
     lodPatchResolution = 2;
-    while (lodPatchResolution < static_cast<uint32_t>((std::clamp)(patchResolution, 2, 64))) {
+    while (lodPatchResolution < static_cast<uint32_t>((std::clamp)(edits.patchResolution, 2, 64))) {
         lodPatchResolution *= 2;
     }
-    lodMaxDepth = static_cast<uint32_t>((std::clamp)(maxDepth, 0, 10));
-    lodMaxPatches = static_cast<uint32_t>((std::clamp)(maxPatches, 1, 4096));
+    lodMaxDepth = static_cast<uint32_t>((std::clamp)(edits.maxDepth, 0, 10));
+    lodMaxPatches = static_cast<uint32_t>((std::clamp)(edits.maxPatches, 1, 4096));
     lodTargetPixels = (std::clamp)(lodTargetPixels, 1.0f, 64.0f);
     lodNearDistance = (std::clamp)(lodNearDistance, 0.0f, 10000.0f);
     lodNearCellSize = (std::clamp)(lodNearCellSize, 0.25f, 100.0f);
@@ -285,42 +350,62 @@ void WaterComponent::Reflect(IReflector& r)
     buoyancyDepth      = std::isfinite(buoyancyDepth) ? (std::max)(buoyancyDepth, 0.0f) : 0.0f;
     waveAttenuationDepth = std::isfinite(waveAttenuationDepth)
         ? (std::max)(waveAttenuationDepth, 0.0f) : 0.0f;
+}
+
+bool WaterComponent::SplineGeometryChanged(const ReflectEditState& old) const
+{
+    // スプラインは形状と点の入力元を先に照合し、そこに差がないときだけベイク済みの点を比較する。
+    if (surfaceShape != old.oldSurfaceShape || splineSamplesPerSegment != old.oldSplineSamplesPerSegment
+        || splineMeshCellSize != old.oldSplineMeshCellSize) {
+        return true;
+    }
+    if (splinePoints != old.oldSplinePoints || lakeIslandPoints != old.oldLakeIslandPoints
+        || pointSourceMode != old.oldPointSourceMode || pointRuntimeMode != old.oldPointRuntimeMode
+        || pointBindings != old.oldPointBindings || lakePlaneHeight != old.oldLakePlaneHeight) {
+        return true;
+    }
+    if (bakedSplinePoints != old.oldBakedSplinePoints || bakedInputSignature != old.oldBakedInputSignature
+        || bakedSourceMode != old.oldBakedSourceMode) {
+        return true;
+    }
+    return bakedSurfaceShape != old.oldBakedSurfaceShape || bakedLakePlaneHeight != old.oldBakedLakePlaneHeight
+        || bakedAdapterVersion != old.oldBakedAdapterVersion || bakeValid != old.oldBakeValid;
+}
+
+void WaterComponent::MarkDirtyAfterReflect(const ReflectEditState& old)
+{
     // 固定格子の分割と Adaptive LOD の設定は、どちらも描画メッシュと泡の再生成につながる。
     // 編集前の値と比べ、メッシュ・テクスチャ・泡・ベイクの作り直しが要るかを判定して dirty フラグを立てる。
-    const bool fixedGridChanged = resolutionX != oldResolutionX || resolutionZ != oldResolutionZ
-        || chunkCount != oldChunkCount || extentX != oldExtentX || extentZ != oldExtentZ;
-    const bool patchSettingsChanged = adaptivePatchLod != oldAdaptivePatchLod
-        || farOceanEnabled != oldFarOceanEnabled || lodPatchResolution != oldPatchResolution;
+    const bool fixedGridChanged = resolutionX != old.oldResolutionX || resolutionZ != old.oldResolutionZ
+        || chunkCount != old.oldChunkCount || extentX != old.oldExtentX || extentZ != old.oldExtentZ;
+    const bool patchSettingsChanged = adaptivePatchLod != old.oldAdaptivePatchLod
+        || farOceanEnabled != old.oldFarOceanEnabled || lodPatchResolution != old.oldPatchResolution;
     if (fixedGridChanged || patchSettingsChanged) {
         meshDirty = true;
         foamDirty = true;
     }
-    if (materialPath != oldMaterialPath) {
+    if (materialPath != old.oldMaterialPath) {
         texDirty = true;
         foamDirty = true;
     }
-    // スプラインは形状と点の入力元を先に照合し、そこに差がないときだけベイク済みの点を比較する。
-    const auto splineGeometryChanged = [&] {
-        if (surfaceShape != oldSurfaceShape || splineSamplesPerSegment != oldSplineSamplesPerSegment
-            || splineMeshCellSize != oldSplineMeshCellSize) {
-            return true;
-        }
-        if (splinePoints != oldSplinePoints || lakeIslandPoints != oldLakeIslandPoints
-            || pointSourceMode != oldPointSourceMode || pointRuntimeMode != oldPointRuntimeMode
-            || pointBindings != oldPointBindings || lakePlaneHeight != oldLakePlaneHeight) {
-            return true;
-        }
-        if (bakedSplinePoints != oldBakedSplinePoints || bakedInputSignature != oldBakedInputSignature
-            || bakedSourceMode != oldBakedSourceMode) {
-            return true;
-        }
-        return bakedSurfaceShape != oldBakedSurfaceShape || bakedLakePlaneHeight != oldBakedLakePlaneHeight
-            || bakedAdapterVersion != oldBakedAdapterVersion || bakeValid != oldBakeValid;
-    };
-    if (splineGeometryChanged()) {
+    if (SplineGeometryChanged(old)) {
         meshDirty = true;
         foamDirty = true;
     }
+}
+
+void WaterComponent::Reflect(IReflector& r)
+{
+    r.Field("enabled", enabled);
+    const ReflectEditState old = CaptureReflectEditState();
+    ReflectIntEdits edits = MakeReflectIntEdits();
+    ReflectGridAndLod(r, edits);
+    ReflectShapeAndControlPoints(r);
+    ReflectInlineSplinePoints(r);
+    ReflectSplineSampling(r);
+    ReflectMaterialWavesBuoyancy(r);
+    ApplyReflectedClamps(edits);
+    MarkDirtyAfterReflect(old);
 }
 
 }

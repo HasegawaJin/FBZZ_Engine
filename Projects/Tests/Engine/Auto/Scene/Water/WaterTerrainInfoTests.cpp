@@ -57,7 +57,7 @@ TEST_F(WaterTerrainInfoTest, SelectsTheHighestTerrainEvenWhenItIsAboveTheWater)
     scene::WaterTerrainInfoInputs inputs;
     ASSERT_TRUE(cache.TryCollect(source, inputs));
     scene::WaterTerrainSample sample;
-    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {0.25f, 0.25f}, 1.0f, 8.0f, 0.3f, 0.5f, sample));
+    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {0.25f, 0.25f}, {1.0f, 8.0f, 0.3f, 0.5f}, sample));
     EXPECT_TRUE(sample.hasBottom);
     EXPECT_FLOAT_EQ(sample.bottomY, 0.75f);
     EXPECT_DOUBLE_EQ(sample.signedDepth, 0.25);
@@ -65,7 +65,7 @@ TEST_F(WaterTerrainInfoTest, SelectsTheHighestTerrainEvenWhenItIsAboveTheWater)
     EXPECT_GT(sample.shoreFoam, 0.0f);
     AddTerrain(source, 2.0f);
     ASSERT_TRUE(cache.TryCollect(source, inputs));
-    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {0.25f, 0.25f}, 1.0f, 8.0f, 0.3f, 0.5f, sample));
+    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {0.25f, 0.25f}, {1.0f, 8.0f, 0.3f, 0.5f}, sample));
     EXPECT_FLOAT_EQ(sample.bottomY, 2.0f);
     EXPECT_DOUBLE_EQ(sample.signedDepth, -1.0);
     EXPECT_TRUE(sample.dry);
@@ -86,14 +86,14 @@ TEST_F(WaterTerrainInfoTest, HolesRevealTheLowerTerrainAndThenExplicitlyReportNo
     scene::WaterTerrainInfoInputs inputs;
     ASSERT_TRUE(cache.TryCollect(source, inputs));
     scene::WaterTerrainSample sample;
-    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {0.25f, 0.25f}, 1.0f, 8.0f, 0.3f, 0.5f, sample));
+    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {0.25f, 0.25f}, {1.0f, 8.0f, 0.3f, 0.5f}, sample));
     EXPECT_TRUE(sample.hasBottom);
     EXPECT_FLOAT_EQ(sample.bottomY, -2.0f);
     auto* lower = source.GetComponent<scene::TerrainComponent>(lowerId);
     ASSERT_TRUE(lower->SetHoleCell(0, 0, true));
     lower->RequestHoleRebuild();
     ASSERT_TRUE(cache.TryCollect(source, inputs));
-    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {0.25f, 0.25f}, 1.0f, 8.0f, 0.3f, 0.5f, sample));
+    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {0.25f, 0.25f}, {1.0f, 8.0f, 0.3f, 0.5f}, sample));
     EXPECT_FALSE(sample.hasBottom);
     EXPECT_FALSE(sample.dry);
     EXPECT_FLOAT_EQ(sample.depth, 8.0f);
@@ -119,7 +119,7 @@ TEST_F(WaterTerrainInfoTest, RespectsParentYawSignedScaleAndWaterUvWorldMapping)
     scene::WaterTerrainInfoInputs inputs;
     ASSERT_TRUE(cache.TryCollect(source, inputs));
     scene::WaterTerrainSample sample;
-    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {point.x, point.z}, 5.0f, 2.0f, 0.3f, 0.5f, sample));
+    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {point.x, point.z}, {5.0f, 2.0f, 0.3f, 0.5f}, sample));
     EXPECT_TRUE(sample.hasBottom);
     EXPECT_NEAR(sample.bottomY, 4.75f, testkit::kTolerance);
     auto water = Water();
@@ -153,7 +153,7 @@ TEST_F(WaterTerrainInfoTest, UsesTheExistingInclinedTerrainVerticalIntersection)
     scene::WaterTerrainInfoInputs inputs;
     ASSERT_TRUE(cache.TryCollect(source, inputs));
     scene::WaterTerrainSample sample;
-    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {0.5f, 0.5f}, 1.0f, 2.0f, 0.3f, 0.5f, sample));
+    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {0.5f, 0.5f}, {1.0f, 2.0f, 0.3f, 0.5f}, sample));
     EXPECT_TRUE(sample.hasBottom);
     EXPECT_NEAR(sample.bottomY, 0.5f * std::tan(math::ToRad(30.0f)), testkit::kLooseTolerance);
 }
@@ -232,7 +232,7 @@ TEST_F(WaterTerrainInfoTest, PacksSignedDepthAtTexelCentersWithinTheSixteenBitQu
         EXPECT_NEAR(decoded, expected, atlas.depthRange / 65535.0f + 0.000001f);
         EXPECT_EQ(atlas.rgba[x * 4 + 3], expected <= 0.0f ? 3u : 1u);
         scene::WaterTerrainSample sample;
-        ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {worldX, 1.0f}, 0.0f, 2.0f, settings.foamThreshold, settings.foamFade, sample));
+        ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {worldX, 1.0f}, {0.0f, 2.0f, settings.foamThreshold, settings.foamFade}, sample));
         EXPECT_NEAR(static_cast<float>(atlas.rgba[x * 4]) / 255.0f, sample.shoreFoam, 0.5f / 255.0f + 0.000001f);
     }
 }
@@ -274,8 +274,7 @@ TEST_F(WaterTerrainInfoTest, RotatedAtlasMatchesIndividualQueriesAcrossTerrainTi
                 ((static_cast<float>(x) + 0.5f) / settings.width - 0.5f) * water.extentX, 0.0f,
                 ((static_cast<float>(z) + 0.5f) / settings.height - 0.5f) * water.extentZ, 1.0f};
             scene::WaterTerrainSample sample;
-            ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {position.x, position.z}, position.y,
-                atlas.depthRange, settings.foamThreshold, settings.foamFade, sample));
+            ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {position.x, position.z}, {position.y, atlas.depthRange, settings.foamThreshold, settings.foamFade}, sample));
             const auto normalized = (std::clamp)(sample.signedDepth / atlas.depthRange, -1.0, 1.0) * 0.5 + 0.5;
             const auto depth = static_cast<uint32_t>(std::round(normalized * 65535.0));
             const size_t pixel = (static_cast<size_t>(z) * settings.width + x) * 4u;
@@ -444,7 +443,7 @@ TEST_F(WaterTerrainInfoTest, RevalidatesWhenATerrainComponentIsReaddedToTheSameE
     EXPECT_NE(first.signature, replaced.signature);
     const auto point = object->transform.GetWorldMatrix() * math::Vector4{0.5f, 2.0f, 0.5f, 1.0f};
     scene::WaterTerrainSample sample;
-    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(replaced, {point.x, point.z}, 3.0f, 4.0f, 0.3f, 0.5f, sample));
+    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(replaced, {point.x, point.z}, {3.0f, 4.0f, 0.3f, 0.5f}, sample));
     EXPECT_TRUE(sample.hasBottom);
     EXPECT_NEAR(sample.bottomY, point.y, testkit::kLooseTolerance);
 }
@@ -465,9 +464,9 @@ TEST_F(WaterTerrainInfoTest, InvalidTerrainContentAndQueryInputsKeepThePreviousO
     EXPECT_EQ(inputs.signature, signature);
     EXPECT_EQ(inputs.terrains.size(), 1u);
     scene::WaterTerrainSample sample{true, 7.0f, 9.0, 9.0f, true, 0.8f};
-    EXPECT_FALSE(scene::TrySampleWaterTerrainInfo({}, {std::numeric_limits<float>::quiet_NaN(), 0.0f}, 0.0f, 2.0f, 0.3f, 0.5f, sample));
+    EXPECT_FALSE(scene::TrySampleWaterTerrainInfo({}, {std::numeric_limits<float>::quiet_NaN(), 0.0f}, {0.0f, 2.0f, 0.3f, 0.5f}, sample));
     ExpectSampleUnchanged(sample);
-    EXPECT_FALSE(scene::TrySampleWaterTerrainInfo({}, {}, 0.0f, std::numeric_limits<float>::infinity(), 0.3f, 0.5f, sample));
+    EXPECT_FALSE(scene::TrySampleWaterTerrainInfo({}, {}, {0.0f, std::numeric_limits<float>::infinity(), 0.3f, 0.5f}, sample));
     ExpectSampleUnchanged(sample);
     scene::WaterTerrainInfoAtlas atlas{4, 4, 9.0f, 123, {42}};
     scene::WaterTerrainBakeSettings settings;
@@ -541,7 +540,7 @@ TEST_F(WaterTerrainInfoTest, CaveSurfaceExpandsBoundsAndInvalidatesExteriorDepth
     EXPECT_FLOAT_EQ(inputs.terrains[0].boundsMin.y, -6);
     const auto signature = inputs.signature;
     scene::WaterTerrainSample sample;
-    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {.25f,.25f}, 2, 20, .3f, .5f, sample));
+    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {.25f,.25f}, {2, 20, .3f, .5f}, sample));
     EXPECT_TRUE(sample.hasBottom);
     EXPECT_FLOAT_EQ(sample.bottomY, -6);
     EXPECT_FLOAT_EQ(sample.depth, 8);
@@ -549,7 +548,7 @@ TEST_F(WaterTerrainInfoTest, CaveSurfaceExpandsBoundsAndInvalidatesExteriorDepth
     ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(*terrain, {{0,-2,0},{0,-2,1},{1,-2,0}}, {0,1,2}));
     ASSERT_TRUE(cache.TryCollect(source, inputs));
     EXPECT_NE(inputs.signature, signature);
-    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {.25f,.25f}, 2, 20, .3f, .5f, sample));
+    ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {.25f,.25f}, {2, 20, .3f, .5f}, sample));
     EXPECT_FLOAT_EQ(sample.bottomY, -2);
     EXPECT_FLOAT_EQ(sample.depth, 4);
 }

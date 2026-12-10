@@ -36,7 +36,7 @@ float OriginalHeight(const scene::WaterComponent& water, float x, float z, float
                     continue;
                 }
                 const auto dir = part.direction;
-                const float envelope = Water::WaveGroupEnvelope(waveIndex, dir, k, omega, point.x, point.y, time, water.waveGrouping);
+                const float envelope = Water::WaveGroupEnvelope({waveIndex, dir, k, omega}, point, time, water.waveGrouping);
                 const float phase = k * (dir.x * point.x + dir.y * point.y) - omega * time;
                 if (horizontal) {
                     const float push = math::Clamp01(wave.steepness) * wave.amplitude

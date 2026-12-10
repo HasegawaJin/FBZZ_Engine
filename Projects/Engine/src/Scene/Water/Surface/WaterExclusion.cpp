@@ -90,6 +90,12 @@ bool ValidSize(const math::Vector3& size)
     return math::IsFinite(size) && size.x > 0.0f && size.y > 0.0f && size.z > 0.0f;
 }
 
+/// @brief エンティティを、重複判定の集合の鍵 (generation << 32 | index) へ変える。
+std::uint64_t ExclusionEntityKey(EntityID id)
+{
+    return (static_cast<std::uint64_t>(id.generation) << 32) | id.index;
+}
+
 void ResolveSourceWaterOwners(Scene& scene, WaterExclusionComponent& component,
     ExclusionSource& source)
 {
@@ -110,7 +116,7 @@ void ResolveSourceWaterOwners(Scene& scene, WaterExclusionComponent& component,
         }
         const EntityID ownerID = targetWater->zoneOwner.IsValid()
             ? targetWater->zoneOwner : targetID;
-        if (seen.insert((static_cast<std::uint64_t>(ownerID.generation) << 32) | ownerID.index).second) {
+        if (seen.insert(ExclusionEntityKey(ownerID)).second) {
             source.waterOwners.push_back(ownerID);
         }
         for (const unsigned char character : reference.guid) {
@@ -131,6 +137,113 @@ std::uint64_t SnapshotSignature(const std::vector<const ExclusionSource*>& sourc
     return signature == 0 ? 1 : signature;
 }
 
+
+/// @brief 除外ボックスの設定と姿勢をハッシュして署名にし、姿勢と大きさが有効ならワールド空間のボックスへ解決する。
+ExclusionSource BuildExclusionSource(const WaterExclusionComponent& component, const GameObject& go, EntityID sourceID)
+{
+    ExclusionSource source;
+    source.excludeAll = component.excludeAll;
+    source.signature = kFnvOffset;
+    HashEntity(source.signature, sourceID);
+    HashU32(source.signature, component.enabled ? 1u : 0u);
+    HashU32(source.signature, component.excludeAll ? 1u : 0u);
+    HashVector(source.signature, component.size);
+    HashTransform(source.signature, go.transform);
+
+    source.valid = ValidTransform(go.transform) && ValidSize(component.size);
+    if (source.valid) {
+        source.box.worldPosition = go.transform.worldPosition;
+        source.box.inverseWorldRotation = go.transform.worldRotation.Inverse();
+        source.box.inverseWorldScale = {
+            1.0f / go.transform.worldScale.x,
+            1.0f / go.transform.worldScale.y,
+            1.0f / go.transform.worldScale.z
+        };
+        source.box.halfExtent = component.size * 0.5f;
+        source.valid = math::IsFinite(source.box.inverseWorldScale)
+            && math::IsFinite(source.box.inverseWorldRotation)
+            && math::IsFinite(source.box.halfExtent);
+    }
+    return source;
+}
+
+/// @brief 除外ボックスの元になるコンポーネントを集めて解決する。無効な個体は診断だけ残して飛ばす。
+/// @note signature は設定と姿勢のハッシュで、変化の検出と同一内容の共有に使う。
+std::vector<ExclusionSource> CollectExclusionSources(Scene& scene)
+{
+    std::vector<ExclusionSource> sources;
+    sources.reserve(scene.GetEntities<WaterExclusionComponent>().size());
+    for (const EntityID sourceID : scene.GetEntities<WaterExclusionComponent>()) {
+        WaterExclusionComponent* component = scene.GetComponent<WaterExclusionComponent>(sourceID);
+        GameObject* go = scene.GetGameObject(sourceID);
+        if (!component || !go) {
+            continue;
+        }
+        if (!component->enabled || !go->activeInHierarchy()) {
+            component->diagnostic = component->enabled ? "Inactive GameObject" : "Disabled";
+            continue;
+        }
+
+        ExclusionSource source = BuildExclusionSource(*component, *go, sourceID);
+        // 全水面を除外しないときは、対象にする水面の持ち主を解決する。
+        if (!component->excludeAll) {
+            ResolveSourceWaterOwners(scene, *component, source);
+        }
+        component->diagnostic = !source.valid
+            ? "Invalid box transform or size; matching Water surfaces are masked."
+            : (component->excludeAll || !source.waterOwners.empty()
+                ? "Ready" : "No matching Water reference.");
+        sources.push_back(std::move(source));
+    }
+    return sources;
+}
+
+/// @brief 持ち主の水面へ、効く除外ソースから作った snapshot を割り当てる。署名が前回と同じなら作り直さない。
+void AssignOwnerExclusion(WaterComponent& owner, EntityID ownerID, const std::vector<ExclusionSource>& sources,
+    std::unordered_map<std::uint64_t, std::shared_ptr<const WaterExclusionSnapshot>>& snapshotsBySignature)
+{
+    // この水面に効く除外ソースだけを選び、その署名が前回と同じなら作り直さない。
+    std::vector<const ExclusionSource*> selected;
+    selected.reserve(sources.size());
+    for (const ExclusionSource& source : sources) {
+        if (source.excludeAll || std::find(source.waterOwners.begin(), source.waterOwners.end(), ownerID)
+            != source.waterOwners.end()) {
+            selected.push_back(&source);
+        }
+    }
+    const std::uint64_t signature = SnapshotSignature(selected);
+    if (owner.exclusionSnapshotAttempted
+        && owner.exclusionSnapshotAttemptSignature == signature) {
+        return;
+    }
+    owner.exclusionSnapshotAttemptSignature = signature;
+    owner.exclusionSnapshotAttempted = true;
+    if (selected.empty()) {
+        owner.exclusionSnapshot.reset();
+        return;
+    }
+    if (const auto cached = snapshotsBySignature.find(signature); cached != snapshotsBySignature.end()) {
+        owner.exclusionSnapshot = cached->second;
+        return;
+    }
+
+    auto snapshot = std::make_shared<WaterExclusionSnapshot>();
+    snapshot->signature = signature;
+    snapshot->boxes.reserve(selected.size());
+    for (const ExclusionSource* source : selected) {
+        if (!source->valid) {
+            snapshot->valid = false;
+            continue;
+        }
+        snapshot->boxes.push_back(source->box);
+    }
+    owner.exclusionSnapshot = snapshot->boxes.empty() && snapshot->valid
+        ? std::shared_ptr<const WaterExclusionSnapshot>{}
+        : std::shared_ptr<const WaterExclusionSnapshot>{std::move(snapshot)};
+    if (owner.exclusionSnapshot) {
+        snapshotsBySignature.emplace(signature, owner.exclusionSnapshot);
+    }
+}
 }
 
 bool WaterExclusionBox::Contains(const math::Vector3& worldPoint) const
@@ -175,53 +288,7 @@ bool IsWaterPointExcluded(
 void PrepareWaterExclusionSnapshots(Scene& scene)
 {
     // 除外ボックスの元になるコンポーネントを集める。無効な個体は診断だけ残して飛ばす。
-    // signature は設定と姿勢のハッシュで、変化の検出と同一内容の共有に使う。
-    std::vector<ExclusionSource> sources;
-    sources.reserve(scene.GetEntities<WaterExclusionComponent>().size());
-    for (const EntityID sourceID : scene.GetEntities<WaterExclusionComponent>()) {
-        WaterExclusionComponent* component = scene.GetComponent<WaterExclusionComponent>(sourceID);
-        GameObject* go = scene.GetGameObject(sourceID);
-        if (!component || !go) {
-            continue;
-        }
-        if (!component->enabled || !go->activeInHierarchy()) {
-            component->diagnostic = component->enabled ? "Inactive GameObject" : "Disabled";
-            continue;
-        }
-
-        ExclusionSource source;
-        source.excludeAll = component->excludeAll;
-        source.signature = kFnvOffset;
-        HashEntity(source.signature, sourceID);
-        HashU32(source.signature, component->enabled ? 1u : 0u);
-        HashU32(source.signature, component->excludeAll ? 1u : 0u);
-        HashVector(source.signature, component->size);
-        HashTransform(source.signature, go->transform);
-
-        source.valid = ValidTransform(go->transform) && ValidSize(component->size);
-        if (source.valid) {
-            source.box.worldPosition = go->transform.worldPosition;
-            source.box.inverseWorldRotation = go->transform.worldRotation.Inverse();
-            source.box.inverseWorldScale = {
-                1.0f / go->transform.worldScale.x,
-                1.0f / go->transform.worldScale.y,
-                1.0f / go->transform.worldScale.z
-            };
-            source.box.halfExtent = component->size * 0.5f;
-            source.valid = math::IsFinite(source.box.inverseWorldScale)
-                && math::IsFinite(source.box.inverseWorldRotation)
-                && math::IsFinite(source.box.halfExtent);
-        }
-        // 全水面を除外しないときは、対象にする水面の持ち主を解決する。
-        if (!component->excludeAll) {
-            ResolveSourceWaterOwners(scene, *component, source);
-        }
-        component->diagnostic = !source.valid
-            ? "Invalid box transform or size; matching Water surfaces are masked."
-            : (component->excludeAll || !source.waterOwners.empty()
-                ? "Ready" : "No matching Water reference.");
-        sources.push_back(std::move(source));
-    }
+    const std::vector<ExclusionSource> sources = CollectExclusionSources(scene);
 
     // 水面ごとの除外は、同じゾーンを束ねる持ち主 (zoneOwner、無ければ自身) 単位で決める。重複する持ち主は 1 度だけ数える。
     std::vector<EntityID> ownerIDs;
@@ -233,7 +300,7 @@ void PrepareWaterExclusionSnapshots(Scene& scene)
             continue;
         }
         const EntityID ownerID = water->zoneOwner.IsValid() ? water->zoneOwner : waterID;
-        if (seenOwners.insert((static_cast<std::uint64_t>(ownerID.generation) << 32) | ownerID.index).second) {
+        if (seenOwners.insert(ExclusionEntityKey(ownerID)).second) {
             ownerIDs.push_back(ownerID);
         }
     }
@@ -243,56 +310,9 @@ void PrepareWaterExclusionSnapshots(Scene& scene)
     std::unordered_map<std::uint64_t, std::shared_ptr<const WaterExclusionSnapshot>> snapshotsBySignature;
     snapshotsBySignature.reserve(ownerIDs.size());
     for (const EntityID ownerID : ownerIDs) {
-        // この水面に効く除外ソースだけを選び、その署名が前回と同じなら作り直さない。
-        WaterComponent* owner = scene.GetComponent<WaterComponent>(ownerID);
-        if (!owner) {
-            continue;
+        if (WaterComponent* owner = scene.GetComponent<WaterComponent>(ownerID)) {
+            AssignOwnerExclusion(*owner, ownerID, sources, snapshotsBySignature);
         }
-        std::vector<const ExclusionSource*> selected;
-        selected.reserve(sources.size());
-        for (const ExclusionSource& source : sources) {
-            if (source.excludeAll || std::find(source.waterOwners.begin(), source.waterOwners.end(), ownerID)
-                != source.waterOwners.end()) {
-                selected.push_back(&source);
-            }
-        }
-        const std::uint64_t signature = SnapshotSignature(selected);
-        if (owner->exclusionSnapshotAttempted
-            && owner->exclusionSnapshotAttemptSignature == signature) {
-            continue;
-        }
-        if (selected.empty()) {
-            owner->exclusionSnapshot.reset();
-            owner->exclusionSnapshotAttemptSignature = signature;
-            owner->exclusionSnapshotAttempted = true;
-            continue;
-        }
-
-        if (const auto cached = snapshotsBySignature.find(signature); cached != snapshotsBySignature.end()) {
-            owner->exclusionSnapshot = cached->second;
-            owner->exclusionSnapshotAttemptSignature = signature;
-            owner->exclusionSnapshotAttempted = true;
-            continue;
-        }
-
-        auto snapshot = std::make_shared<WaterExclusionSnapshot>();
-        snapshot->signature = signature;
-        snapshot->boxes.reserve(selected.size());
-        for (const ExclusionSource* source : selected) {
-            if (!source->valid) {
-                snapshot->valid = false;
-                continue;
-            }
-            snapshot->boxes.push_back(source->box);
-        }
-        owner->exclusionSnapshot = snapshot->boxes.empty() && snapshot->valid
-            ? std::shared_ptr<const WaterExclusionSnapshot>{}
-            : std::shared_ptr<const WaterExclusionSnapshot>{std::move(snapshot)};
-        if (owner->exclusionSnapshot) {
-            snapshotsBySignature.emplace(signature, owner->exclusionSnapshot);
-        }
-        owner->exclusionSnapshotAttemptSignature = signature;
-        owner->exclusionSnapshotAttempted = true;
     }
 
     // 持ち主以外の水面へ、持ち主の snapshot を写す。

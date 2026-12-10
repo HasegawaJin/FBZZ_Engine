@@ -214,16 +214,24 @@ void CleanPolygon(Polygon2& polygon, double epsilon)
     polygon.points = std::move(clean);
 }
 
-bool ClipHalfPlane(const Polygon2& input, const Point2& a, const Point2& b,
-    double orientation, bool keepInside, double epsilon, std::size_t& work,
-    Polygon2& output)
+/// @brief 直線 a→b が作る半平面。orientation を掛けた符号付き距離が 0 以上の側を内側とする。
+struct HalfPlane {
+    Point2 a; ///< 直線の始点。
+    Point2 b; ///< 直線の終点。
+    double orientation = 1.0; ///< 符号付き距離に掛ける向き (1 または -1)。
+};
+
+/// @brief 多角形を半平面で切り、内側 (keepInside が真) または外側の断片を output へ出す。
+/// @return 演算予算を超えたときは false。
+bool ClipHalfPlane(const Polygon2& input, const HalfPlane& plane, bool keepInside, double epsilon,
+    std::size_t& work, Polygon2& output)
 {
     output.points.clear();
     if (input.points.empty()) {
         return true;
     }
     output.points.reserve(input.points.size() + 1);
-    const auto signedDistance = [&](const Point2& point) { return orientation * Cross(a, b, point); };
+    const auto signedDistance = [&](const Point2& point) { return plane.orientation * Cross(plane.a, plane.b, point); };
     for (std::size_t i = 0; i < input.points.size(); ++i) {
         if (++work > MAX_ZONE_WORK) {
             return false;
@@ -267,10 +275,9 @@ bool SubtractTriangle(const Polygon2& subject, const Triangle2& clip, double eps
     pieces.reserve(3);
     for (std::size_t edge = 0; edge < 3 && inside.points.size() >= 3; ++edge) {
         Polygon2 nextInside;
-        if (!ClipHalfPlane(inside, clip.points[edge], clip.points[(edge + 1) % 3],
-                1.0, false, epsilon, work, outside)
-            || !ClipHalfPlane(inside, clip.points[edge], clip.points[(edge + 1) % 3],
-                1.0, true, epsilon, work, nextInside)) {
+        const HalfPlane plane{clip.points[edge], clip.points[(edge + 1) % 3], 1.0};
+        if (!ClipHalfPlane(inside, plane, false, epsilon, work, outside)
+            || !ClipHalfPlane(inside, plane, true, epsilon, work, nextInside)) {
             return false;
         }
         if (outside.points.size() >= 3) {
@@ -653,6 +660,55 @@ private:
     bool m_precisionCollision = false;
 };
 
+/// @brief 扇状に分けた三角形の扱い。
+enum class FanTriangle {
+    SKIP, ///< 最終メッシュで面積を持たないので出力しない。
+    EMIT, ///< 出力する。
+    FAIL, ///< 精度の衝突として失敗にする。
+};
+
+/// @brief 扇状の三角形 (indices[0], indices[i], indices[i + 1]) を出力してよいかを判定する。
+/// @note 精度の衝突を見つけたら点プールへ記録して FAIL を返す。
+FanTriangle ClassifyFanTriangle(const std::vector<std::uint32_t>& indices, const std::vector<Point2>& inputPoints,
+    std::size_t i, PointPool& pool, double epsilon, bool mergeGeneratedSlivers)
+{
+    const auto& points = pool.Points();
+    const Point2& a = points[indices[0]];
+    const Point2& b = points[indices[i]];
+    const Point2& c = points[indices[i + 1]];
+    const double inputArea = Cross(inputPoints[0], inputPoints[i], inputPoints[i + 1]);
+    const double exactArea = Cross(pool.ExactPoints()[indices[0]],
+        pool.ExactPoints()[indices[i]], pool.ExactPoints()[indices[i + 1]]);
+    if (inputArea == 0.0) {
+        return FanTriangle::SKIP;
+    }
+    const double emittedArea = Cross(a, b, c);
+    const bool generatedTriangle = inputPoints[0].generatedIntersection || inputPoints[i].generatedIntersection
+        || inputPoints[i + 1].generatedIntersection;
+    // クリッピング後の細片が最終メッシュで正の面積を持たなければ、描画領域には寄与しない。
+    if (mergeGeneratedSlivers && generatedTriangle && emittedArea <= epsilon * epsilon) {
+        return FanTriangle::SKIP;
+    }
+    if (exactArea == 0.0) {
+        const bool repeatedIndex = indices[0] == indices[i] || indices[i] == indices[i + 1]
+            || indices[i + 1] == indices[0];
+        const bool roundoffIntersectionCollapse = repeatedIndex
+            && (pool.WasRoundoffAliased(indices[0]) || pool.WasRoundoffAliased(indices[i])
+                || pool.WasRoundoffAliased(indices[i + 1]))
+            && generatedTriangle;
+        if (roundoffIntersectionCollapse) {
+            return FanTriangle::SKIP;
+        }
+        pool.MarkPrecisionCollision();
+        return FanTriangle::FAIL;
+    }
+    if (std::abs(exactArea) <= epsilon * epsilon || std::abs(emittedArea) <= epsilon * epsilon) {
+        pool.MarkPrecisionCollision();
+        return FanTriangle::FAIL;
+    }
+    return FanTriangle::EMIT;
+}
+
 /// @brief クリッピング後の多角形を、一貫した頂点の巻き順で共有メッシュに三角形として追加する。
 /// @note 生成した交点の細片の退化を許すのは正規化後のインデックスが重複するときだけ。元の非ゼロ面積の三角形の退化は精度不足とする。
 bool AddPolygonTriangles(const Polygon2& polygon, PointPool& pool, double epsilon,
@@ -695,44 +751,12 @@ bool AddPolygonTriangles(const Polygon2& polygon, PointPool& pool, double epsilo
     }
     // 先頭の頂点を軸にした扇状に三角形へ分け、面積が 0 に潰れたものは精度の衝突として扱う。
     for (std::size_t i = 1; i + 1 < indices.size(); ++i) {
-        const auto& points = pool.Points();
-        const Point2& a = points[indices[0]];
-        const Point2& b = points[indices[i]];
-        const Point2& c = points[indices[i + 1]];
-        const double inputArea = Cross(inputPoints[0], inputPoints[i], inputPoints[i + 1]);
-        const double exactArea = Cross(pool.ExactPoints()[indices[0]],
-            pool.ExactPoints()[indices[i]], pool.ExactPoints()[indices[i + 1]]);
-        if (inputArea == 0.0) {
+        const FanTriangle verdict = ClassifyFanTriangle(indices, inputPoints, i, pool, epsilon, mergeGeneratedSlivers);
+        if (verdict == FanTriangle::FAIL) {
+            return false;
+        }
+        if (verdict == FanTriangle::SKIP) {
             continue;
-        }
-        const double emittedArea = Cross(a, b, c);
-        const bool generatedTriangle = inputPoints[0].generatedIntersection || inputPoints[i].generatedIntersection
-            || inputPoints[i + 1].generatedIntersection;
-        // クリッピング後の細片が最終メッシュで正の面積を持たなければ、描画領域には寄与しない。
-        if (mergeGeneratedSlivers && generatedTriangle && emittedArea <= epsilon * epsilon) {
-            continue;
-        }
-        if (exactArea == 0.0) {
-            const bool repeatedIndex = indices[0] == indices[i] || indices[i] == indices[i + 1]
-                || indices[i + 1] == indices[0];
-            const bool roundoffIntersectionCollapse = repeatedIndex
-                && (pool.WasRoundoffAliased(indices[0]) || pool.WasRoundoffAliased(indices[i])
-                    || pool.WasRoundoffAliased(indices[i + 1]))
-                && (inputPoints[0].generatedIntersection || inputPoints[i].generatedIntersection
-                    || inputPoints[i + 1].generatedIntersection);
-            if (roundoffIntersectionCollapse) {
-                continue;
-            }
-            pool.MarkPrecisionCollision();
-            return false;
-        }
-        if (std::abs(exactArea) <= epsilon * epsilon) {
-            pool.MarkPrecisionCollision();
-            return false;
-        }
-        if (std::abs(emittedArea) <= epsilon * epsilon) {
-            pool.MarkPrecisionCollision();
-            return false;
         }
         output.push_back({indices[0], indices[i], indices[i + 1]});
         if (output.size() > MAX_ZONE_TRIANGLES) {
@@ -791,10 +815,12 @@ bool PointOnSegment(const Point2& a, const Point2& b, const Point2& point, doubl
     return t > epsilon / std::sqrt(lengthSq) && t < 1.0 - epsilon / std::sqrt(lengthSq);
 }
 
-bool SplitTJunctions(PointPool& pool, std::vector<std::array<std::uint32_t, 3>>& triangles,
-    double epsilon, std::size_t& work, bool mergeGeneratedSlivers = false)
+/// @brief 辺ごとに集めた、辺上に載る頂点の (辺上の位置 t, 頂点番号)。
+using EdgePoints = std::array<std::vector<std::pair<double, std::uint32_t>>, 3>;
+
+/// @brief 点プールの頂点番号を、x 座標順 (同値なら z、番号の順) に並べて返す。三角形の x の範囲の点を二分探索で絞り込むために使う。
+std::vector<std::uint32_t> SortPointsByX(const PointPool& pool)
 {
-    // 頂点を x 座標順に並べ、三角形の x の範囲に入る点だけを二分探索で絞り込めるようにする。
     std::vector<std::uint32_t> sorted(pool.Points().size());
     std::iota(sorted.begin(), sorted.end(), 0u);
     std::sort(sorted.begin(), sorted.end(), [&](std::uint32_t a, std::uint32_t b) {
@@ -802,108 +828,140 @@ bool SplitTJunctions(PointPool& pool, std::vector<std::array<std::uint32_t, 3>>&
         const Point2& pb = pool.ExactPoints()[b];
         return pa.x < pb.x || (pa.x == pb.x && (pa.z < pb.z || (pa.z == pb.z && a < b)));
     });
+    return sorted;
+}
+
+/// @brief 三角形の辺の上に載る他の頂点を、辺ごとに集める。複数の辺に載る点は精度の衝突として記録して失敗にする。
+/// @return 演算予算を超えた、または精度の衝突があったときは false。
+bool CollectEdgePoints(PointPool& pool, const std::vector<std::uint32_t>& sorted,
+    const std::array<std::uint32_t, 3>& triangle, double epsilon, std::size_t& work, EdgePoints& edgePoints)
+{
+    const Point2& triangleA = pool.ExactPoints()[triangle[0]];
+    const Point2& triangleB = pool.ExactPoints()[triangle[1]];
+    const Point2& triangleC = pool.ExactPoints()[triangle[2]];
+    const double minX = (std::min)({triangleA.x, triangleB.x, triangleC.x});
+    const double maxX = (std::max)({triangleA.x, triangleB.x, triangleC.x});
+    const auto lower = std::lower_bound(sorted.begin(), sorted.end(), minX - epsilon,
+        [&](std::uint32_t index, double x) { return pool.ExactPoints()[index].x < x; });
+    for (auto it = lower; it != sorted.end(); ++it) {
+        const std::uint32_t index = *it;
+        const Point2& point = pool.ExactPoints()[index];
+        if (point.x > maxX + epsilon) {
+            break;
+        }
+        if (++work > MAX_ZONE_WORK) {
+            return false;
+        }
+        if (index == triangle[0] || index == triangle[1] || index == triangle[2]) {
+            continue;
+        }
+        std::size_t matchedEdge = 0;
+        double matchedT = 0.0;
+        std::uint32_t matchCount = 0;
+        for (std::size_t edge = 0; edge < 3; ++edge) {
+            double t = 0.0;
+            const Point2& a = pool.ExactPoints()[triangle[edge]];
+            const Point2& b = pool.ExactPoints()[triangle[(edge + 1) % 3]];
+            if (!PointOnSegment(a, b, point, epsilon, t)) {
+                continue;
+            }
+            matchedEdge = edge;
+            matchedT = t;
+            ++matchCount;
+        }
+        if (matchCount > 1) {
+            pool.MarkPrecisionCollision();
+            return false;
+        }
+        if (matchCount == 1) {
+            edgePoints[matchedEdge].emplace_back(matchedT, index);
+        }
+    }
+    return true;
+}
+
+/// @brief 辺ごとに点を辺上の位置 t の順に並べ、三角形を 1 周する境界の頂点列を作る。
+/// @return 辺上に載る点が 1 つでもあり、分割が必要なら true。
+bool BuildBoundaryLoop(const std::array<std::uint32_t, 3>& triangle, EdgePoints& edgePoints,
+    std::vector<std::uint32_t>& boundary)
+{
+    bool split = false;
+    for (std::size_t edge = 0; edge < 3; ++edge) {
+        const std::uint32_t start = triangle[edge];
+        const std::uint32_t end = triangle[(edge + 1) % 3];
+        if (edge == 0) {
+            boundary.push_back(start);
+        }
+        std::sort(edgePoints[edge].begin(), edgePoints[edge].end());
+        for (const auto& [t, index] : edgePoints[edge]) {
+            static_cast<void>(t);
+            boundary.push_back(index);
+            split = true;
+        }
+        if (edge < 2) {
+            boundary.push_back(end);
+        }
+    }
+    return split;
+}
+
+/// @brief 三角形を、重心を加えて境界の各辺と重心を結ぶ扇状の三角形へ置き換えて triangles へ足す。
+/// @return 上限を超えた、または精度の衝突があったときは false。
+bool EmitCenterFan(PointPool& pool, const std::array<std::uint32_t, 3>& triangle,
+    const std::vector<std::uint32_t>& boundary, double epsilon, bool mergeGeneratedSlivers,
+    std::vector<std::array<std::uint32_t, 3>>& triangles)
+{
+    const Point2& a = pool.ExactPoints()[triangle[0]];
+    const Point2& b = pool.ExactPoints()[triangle[1]];
+    const Point2& c = pool.ExactPoints()[triangle[2]];
+    const Point2 center{(a.x + b.x + c.x) / 3.0, (a.z + b.z + c.z) / 3.0, mergeGeneratedSlivers};
+    std::uint32_t centerIndex = 0;
+    if (!pool.Insert(center, epsilon, centerIndex)) {
+        return false;
+    }
+    if (triangles.size() + boundary.size() > MAX_ZONE_TRIANGLES) {
+        return false;
+    }
+    for (std::size_t i = 0; i < boundary.size(); ++i) {
+        const std::uint32_t first = boundary[i];
+        const std::uint32_t second = boundary[(i + 1) % boundary.size()];
+        const double area = Cross(center, pool.ExactPoints()[first], pool.ExactPoints()[second]);
+        if (area == 0.0) {
+            continue;
+        }
+        if (mergeGeneratedSlivers && Cross(pool.Points()[centerIndex], pool.Points()[first],
+                pool.Points()[second]) <= epsilon * epsilon) {
+            continue;
+        }
+        if (std::abs(area) <= epsilon * epsilon) {
+            pool.MarkPrecisionCollision();
+            return false;
+        }
+        triangles.push_back({centerIndex, first, second});
+    }
+    return triangles.size() <= MAX_ZONE_TRIANGLES;
+}
+
+bool SplitTJunctions(PointPool& pool, std::vector<std::array<std::uint32_t, 3>>& triangles,
+    double epsilon, std::size_t& work, bool mergeGeneratedSlivers = false)
+{
+    const std::vector<std::uint32_t> sorted = SortPointsByX(pool);
     // T 字接合を解消する。他の三角形の頂点が辺の上に載っている三角形は、載っている点で分割する。
     const std::vector<std::array<std::uint32_t, 3>> source = triangles;
     triangles.clear();
     triangles.reserve(source.size());
     for (const auto& triangle : source) {
-        // 三角形ごとに、辺の上に載る他の頂点を集める。複数の辺に載る点は、精度の衝突として記録する。
+        EdgePoints edgePoints;
+        if (!CollectEdgePoints(pool, sorted, triangle, epsilon, work, edgePoints)) {
+            return false;
+        }
         std::vector<std::uint32_t> boundary;
-        bool split = false;
-        std::array<std::vector<std::pair<double, std::uint32_t>>, 3> edgePoints;
-        const Point2& triangleA = pool.ExactPoints()[triangle[0]];
-        const Point2& triangleB = pool.ExactPoints()[triangle[1]];
-        const Point2& triangleC = pool.ExactPoints()[triangle[2]];
-        const double minX = (std::min)({triangleA.x, triangleB.x, triangleC.x});
-        const double maxX = (std::max)({triangleA.x, triangleB.x, triangleC.x});
-        const auto lower = std::lower_bound(sorted.begin(), sorted.end(), minX - epsilon,
-            [&](std::uint32_t index, double x) { return pool.ExactPoints()[index].x < x; });
-        for (auto it = lower; it != sorted.end(); ++it) {
-            const std::uint32_t index = *it;
-            const Point2& point = pool.ExactPoints()[index];
-            if (point.x > maxX + epsilon) {
-                break;
-            }
-            if (++work > MAX_ZONE_WORK) {
-                return false;
-            }
-            if (index == triangle[0] || index == triangle[1] || index == triangle[2]) {
-                continue;
-            }
-            std::size_t matchedEdge = 0;
-            double matchedT = 0.0;
-            std::uint32_t matchCount = 0;
-            for (std::size_t edge = 0; edge < 3; ++edge) {
-                double t = 0.0;
-                const Point2& a = pool.ExactPoints()[triangle[edge]];
-                const Point2& b = pool.ExactPoints()[triangle[(edge + 1) % 3]];
-                if (!PointOnSegment(a, b, point, epsilon, t)) {
-                    continue;
-                }
-                matchedEdge = edge;
-                matchedT = t;
-                ++matchCount;
-            }
-            if (matchCount > 1) {
-                pool.MarkPrecisionCollision();
-                return false;
-            }
-            if (matchCount == 1) {
-                edgePoints[matchedEdge].emplace_back(matchedT, index);
-            }
-        }
-        // 辺ごとに点を辺上の位置 t の順に並べ、三角形を 1 周する境界の頂点列を作る。
-        for (std::size_t edge = 0; edge < 3; ++edge) {
-            const std::uint32_t start = triangle[edge];
-            const std::uint32_t end = triangle[(edge + 1) % 3];
-            if (edge == 0) {
-                boundary.push_back(start);
-            }
-            std::sort(edgePoints[edge].begin(), edgePoints[edge].end());
-            for (const auto& [t, index] : edgePoints[edge]) {
-                static_cast<void>(t);
-                boundary.push_back(index);
-                split = true;
-            }
-            if (edge < 2) {
-                boundary.push_back(end);
-            }
-        }
         // 分割が要らない三角形はそのまま残す。
-        if (!split) {
+        if (!BuildBoundaryLoop(triangle, edgePoints, boundary)) {
             triangles.push_back(triangle);
             continue;
         }
-        // 分割が要る三角形は、重心を加えて、境界の各辺と重心を結ぶ扇状の三角形へ置き換える。
-        const Point2& a = pool.ExactPoints()[triangle[0]];
-        const Point2& b = pool.ExactPoints()[triangle[1]];
-        const Point2& c = pool.ExactPoints()[triangle[2]];
-        const Point2 center{(a.x + b.x + c.x) / 3.0, (a.z + b.z + c.z) / 3.0, mergeGeneratedSlivers};
-        std::uint32_t centerIndex = 0;
-        if (!pool.Insert(center, epsilon, centerIndex)) {
-            return false;
-        }
-        if (triangles.size() + boundary.size() > MAX_ZONE_TRIANGLES) {
-            return false;
-        }
-        for (std::size_t i = 0; i < boundary.size(); ++i) {
-            const std::uint32_t first = boundary[i];
-            const std::uint32_t second = boundary[(i + 1) % boundary.size()];
-            const double area = Cross(center, pool.ExactPoints()[first], pool.ExactPoints()[second]);
-            if (area == 0.0) {
-                continue;
-            }
-            if (mergeGeneratedSlivers && Cross(pool.Points()[centerIndex], pool.Points()[first],
-                    pool.Points()[second]) <= epsilon * epsilon) {
-                continue;
-            }
-            if (std::abs(area) <= epsilon * epsilon) {
-                pool.MarkPrecisionCollision();
-                return false;
-            }
-            triangles.push_back({centerIndex, first, second});
-        }
-        if (triangles.size() > MAX_ZONE_TRIANGLES) {
+        if (!EmitCenterFan(pool, triangle, boundary, epsilon, mergeGeneratedSlivers, triangles)) {
             return false;
         }
     }
@@ -958,15 +1016,77 @@ WaterSplineSample SampleRoundedFootprint(const WaterSplineSnapshot& geometry,
     return result;
 }
 
+/// @brief 境界辺の検査で、辺 1 本が接する三角形の数と先頭 3 枚の番号。
+struct EdgeUse {
+    std::uint32_t count = 0; ///< 辺を使う三角形の数。
+    std::array<std::uint32_t, 3> incidentTriangles{}; ///< 辺を使う三角形の番号 (先頭 3 枚まで)。
+};
+
+/// @brief 辺に接する三角形 1 枚の頂点の添字と座標 (単精度・厳密) をログへ出す。
+void LogIncidentTriangle(std::uint32_t triangleIndex, const WaterSplineTriangle& triangle,
+    const std::vector<WaterSplineVertex>& vertices, const std::vector<Point2>& exactPoints, double epsilon)
+{
+    const std::uint32_t i0 = triangle.indices[0];
+    const std::uint32_t i1 = triangle.indices[1];
+    const std::uint32_t i2 = triangle.indices[2];
+    if (i0 >= vertices.size() || i1 >= vertices.size() || i2 >= vertices.size()) {
+        FBZZ_LOG_ERROR("WaterZone topology: incident triangle %u has invalid vertices (%u,%u,%u).",
+            triangleIndex, i0, i1, i2);
+        return;
+    }
+    const math::Vector3& p0 = vertices[i0].worldPosition;
+    const math::Vector3& p1 = vertices[i1].worldPosition;
+    const math::Vector3& p2 = vertices[i2].worldPosition;
+    const double area = Cross({p0.x, p0.z}, {p1.x, p1.z}, {p2.x, p2.z});
+    if (i0 >= exactPoints.size() || i1 >= exactPoints.size() || i2 >= exactPoints.size()) {
+        FBZZ_LOG_ERROR("WaterZone topology: incident triangle %u has no exact-position record for vertices (%u,%u,%u).",
+            triangleIndex, i0, i1, i2);
+        return;
+    }
+    const Point2& q0 = exactPoints[i0];
+    const Point2& q1 = exactPoints[i1];
+    const Point2& q2 = exactPoints[i2];
+    const double exactArea = Cross(q0, q1, q2);
+    FBZZ_LOG_ERROR("WaterZone topology: incident triangle %u vertices=(%u,%u,%u), float xy=(%.9g,%.9g)(%.9g,%.9g)(%.9g,%.9g), floatArea=%.9g, exact xy=(%.17g,%.17g)(%.17g,%.17g)(%.17g,%.17g), exactArea=%.17g, epsilon=%.17g, epsilonSquared=%.17g.",
+        triangleIndex, i0, i1, i2, p0.x, p0.z, p1.x, p1.z, p2.x, p2.z, area,
+        q0.x, q0.z, q1.x, q1.z, q2.x, q2.z, exactArea, epsilon, epsilon * epsilon);
+}
+
+/// @brief 位相が壊れた辺の診断をログへ出す。端点と、辺に接する三角形ごとの頂点を記録する。
+void LogBrokenEdge(const std::pair<std::uint32_t, std::uint32_t>& edge, const EdgeUse& use,
+    const std::vector<WaterSplineTriangle>& triangles, const std::vector<WaterSplineVertex>& vertices,
+    const std::vector<Point2>& exactPoints, double epsilon)
+{
+    if (edge.first >= vertices.size() || edge.second >= vertices.size()) {
+        FBZZ_LOG_ERROR("WaterZone topology: edge (%u,%u) has incidence %u and invalid vertex indices (vertexCount=%zu).",
+            edge.first, edge.second, use.count, vertices.size());
+        return;
+    }
+    const math::Vector3& a = vertices[edge.first].worldPosition;
+    const math::Vector3& b = vertices[edge.second].worldPosition;
+    if (edge.first >= exactPoints.size() || edge.second >= exactPoints.size()) {
+        FBZZ_LOG_ERROR("WaterZone topology: edge (%u,%u) has no matching exact-position record (exactPointCount=%zu).",
+            edge.first, edge.second, exactPoints.size());
+        return;
+    }
+    const Point2& exactA = exactPoints[edge.first];
+    const Point2& exactB = exactPoints[edge.second];
+    FBZZ_LOG_ERROR("WaterZone topology: edge (%u,%u) has incidence %u; float endpoints=(%.9g,%.9g)-(%.9g,%.9g), exact endpoints=(%.17g,%.17g)-(%.17g,%.17g), epsilon=%.17g, epsilonSquared=%.17g.",
+        edge.first, edge.second, use.count, a.x, a.z, b.x, b.z,
+        exactA.x, exactA.z, exactB.x, exactB.z, epsilon, epsilon * epsilon);
+    const std::uint32_t incidentCount = (std::min)(use.count,
+        static_cast<std::uint32_t>(use.incidentTriangles.size()));
+    for (std::uint32_t i = 0; i < incidentCount; ++i) {
+        const std::uint32_t triangleIndex = use.incidentTriangles[i];
+        LogIncidentTriangle(triangleIndex, triangles[triangleIndex], vertices, exactPoints, epsilon);
+    }
+}
+
 bool BuildBoundaryEdges(const std::vector<WaterSplineTriangle>& triangles,
     const std::vector<WaterSplineVertex>& vertices,
     const std::vector<Point2>& exactPoints, double epsilon,
     std::vector<std::array<std::uint32_t, 2>>& output)
 {
-    struct EdgeUse {
-        std::uint32_t count = 0;
-        std::array<std::uint32_t, 3> incidentTriangles{};
-    };
     // 各辺が何枚の三角形に使われているかを数える。向きを揃えるため、頂点番号は小さい方を先にして辺を識別する。
     std::map<std::pair<std::uint32_t, std::uint32_t>, EdgeUse> counts;
     for (std::uint32_t triangleIndex = 0; triangleIndex < triangles.size(); ++triangleIndex) {
@@ -992,55 +1112,7 @@ bool BuildBoundaryEdges(const std::vector<WaterSplineTriangle>& triangles,
         if (use.count == 2) {
             continue;
         }
-        if (edge.first >= vertices.size() || edge.second >= vertices.size()) {
-            FBZZ_LOG_ERROR("WaterZone topology: edge (%u,%u) has incidence %u and invalid vertex indices (vertexCount=%zu).",
-                edge.first, edge.second, use.count, vertices.size());
-            return false;
-        }
-        // 位相が壊れた辺は、診断用に端点と接する三角形を記録する。
-        const math::Vector3& a = vertices[edge.first].worldPosition;
-        const math::Vector3& b = vertices[edge.second].worldPosition;
-        if (edge.first >= exactPoints.size() || edge.second >= exactPoints.size()) {
-            FBZZ_LOG_ERROR("WaterZone topology: edge (%u,%u) has no matching exact-position record (exactPointCount=%zu).",
-                edge.first, edge.second, exactPoints.size());
-            return false;
-        }
-        const Point2& exactA = exactPoints[edge.first];
-        const Point2& exactB = exactPoints[edge.second];
-        FBZZ_LOG_ERROR("WaterZone topology: edge (%u,%u) has incidence %u; float endpoints=(%.9g,%.9g)-(%.9g,%.9g), exact endpoints=(%.17g,%.17g)-(%.17g,%.17g), epsilon=%.17g, epsilonSquared=%.17g.",
-            edge.first, edge.second, use.count, a.x, a.z, b.x, b.z,
-            exactA.x, exactA.z, exactB.x, exactB.z, epsilon, epsilon * epsilon);
-        const std::uint32_t incidentCount = (std::min)(use.count,
-            static_cast<std::uint32_t>(use.incidentTriangles.size()));
-        // 辺に接する三角形ごとに、頂点の添字と座標をログへ出す。
-        for (std::uint32_t i = 0; i < incidentCount; ++i) {
-            const std::uint32_t triangleIndex = use.incidentTriangles[i];
-            const auto& triangle = triangles[triangleIndex];
-            const std::uint32_t i0 = triangle.indices[0];
-            const std::uint32_t i1 = triangle.indices[1];
-            const std::uint32_t i2 = triangle.indices[2];
-            if (i0 >= vertices.size() || i1 >= vertices.size() || i2 >= vertices.size()) {
-                FBZZ_LOG_ERROR("WaterZone topology: incident triangle %u has invalid vertices (%u,%u,%u).",
-                    triangleIndex, i0, i1, i2);
-                continue;
-            }
-            const math::Vector3& p0 = vertices[i0].worldPosition;
-            const math::Vector3& p1 = vertices[i1].worldPosition;
-            const math::Vector3& p2 = vertices[i2].worldPosition;
-            const double area = Cross({p0.x, p0.z}, {p1.x, p1.z}, {p2.x, p2.z});
-            if (i0 >= exactPoints.size() || i1 >= exactPoints.size() || i2 >= exactPoints.size()) {
-                FBZZ_LOG_ERROR("WaterZone topology: incident triangle %u has no exact-position record for vertices (%u,%u,%u).",
-                    triangleIndex, i0, i1, i2);
-                continue;
-            }
-            const Point2& q0 = exactPoints[i0];
-            const Point2& q1 = exactPoints[i1];
-            const Point2& q2 = exactPoints[i2];
-            const double exactArea = Cross(q0, q1, q2);
-            FBZZ_LOG_ERROR("WaterZone topology: incident triangle %u vertices=(%u,%u,%u), float xy=(%.9g,%.9g)(%.9g,%.9g)(%.9g,%.9g), floatArea=%.9g, exact xy=(%.17g,%.17g)(%.17g,%.17g)(%.17g,%.17g), exactArea=%.17g, epsilon=%.17g, epsilonSquared=%.17g.",
-                triangleIndex, i0, i1, i2, p0.x, p0.z, p1.x, p1.z, p2.x, p2.z, area,
-                q0.x, q0.z, q1.x, q1.z, q2.x, q2.z, exactArea, epsilon, epsilon * epsilon);
-        }
+        LogBrokenEdge(edge, use, triangles, vertices, exactPoints, epsilon);
         return false;
     }
     if (output.empty()) {
@@ -1053,28 +1125,83 @@ bool BuildBoundaryEdges(const std::vector<WaterSplineTriangle>& triangles,
 
 }
 
+namespace {
+/// @brief メッシュの三角形を XZ 平面の三角形へ変換して triangles へ足す。退化した三角形があれば false。
+bool CollectFootprintTriangles(const WaterSplineSnapshot& mesh, std::vector<Triangle2>& triangles)
+{
+    for (const auto& triangle : mesh.triangles) {
+        Triangle2 converted;
+        if (!MakeFootprintTriangle(mesh, triangle, converted, 1.0e-16)) {
+            return false;
+        }
+        triangles.push_back(converted);
+    }
+    return true;
+}
+
+/// @brief 湖の三角形の重心座標で、新しい頂点の高さ・水深・流速を補間する。
+struct LakeVertexSampler {
+    const WaterSplineSnapshot& lake; ///< 補間元の湖。
+    const std::vector<Triangle2>& source; ///< 湖の三角形 (XZ 平面)。
+    const TriangleIndex& sourceIndex; ///< 湖の三角形の索引。
+    const Transform& transform; ///< 所有元の姿勢。
+    double epsilon; ///< 許容誤差。
+
+    /// @brief 点を覆う湖の三角形を探し、その三角形から頂点を補間する。覆う三角形が無ければ false。
+    bool Sample(const Point2& exact, const Point2& emitted, std::size_t& work, WaterSplineVertex& vertex) const
+    {
+        const Bounds2 bounds{exact.x, exact.z, exact.x, exact.z};
+        bool sampled = false;
+        const bool completed = sourceIndex.Query(bounds, epsilon, [&](std::uint32_t id) {
+            if (sampled || !TriangleCoversWithinRounding(exact, source[id], epsilon)) {
+                return true;
+            }
+            Interpolate(id, exact, emitted, vertex);
+            sampled = true;
+            return true;
+        }, work);
+        return completed && sampled;
+    }
+
+    /// @brief 湖の三角形 id の 3 頂点から、重心座標で頂点の属性と位置を補間する。
+    void Interpolate(std::uint32_t id, const Point2& exact, const Point2& emitted, WaterSplineVertex& vertex) const
+    {
+        const auto& ids = lake.triangles[id].indices;
+        const auto& a = lake.vertices[ids[0]];
+        const auto& b = lake.vertices[ids[1]];
+        const auto& c = lake.vertices[ids[2]];
+        const Point2 pa{a.worldPosition.x, a.worldPosition.z};
+        const Point2 pb{b.worldPosition.x, b.worldPosition.z};
+        const Point2 pc{c.worldPosition.x, c.worldPosition.z};
+        const double area = Cross(pa, pb, pc);
+        const double wa = Cross(exact, pb, pc) / area;
+        const double wb = Cross(pa, exact, pc) / area;
+        const double wc = 1.0 - wa - wb;
+        vertex.baseHeightOffset = static_cast<float>(wa * a.baseHeightOffset + wb * b.baseHeightOffset + wc * c.baseHeightOffset);
+        vertex.depth = static_cast<float>(std::clamp(wa * a.depth + wb * b.depth + wc * c.depth,
+            0.0, static_cast<double>(lake.maximumDepth)));
+        vertex.worldVelocity = a.worldVelocity * static_cast<float>(wa)
+            + b.worldVelocity * static_cast<float>(wb) + c.worldVelocity * static_cast<float>(wc);
+        vertex.worldPosition = {static_cast<float>(emitted.x), lake.worldBaseY + vertex.baseHeightOffset,
+            static_cast<float>(emitted.z)};
+        vertex.localPosition = ToOwnerLocal(emitted, vertex.baseHeightOffset, transform);
+    }
+};
+}
+
 bool SubtractLakeIslands(WaterSplineSnapshot& lake, std::span<const WaterSplineSnapshot> islands,
     const Transform& transform)
 {
     // 湖の三角形と島の三角形を取り出し、それぞれ空間索引を作る。
     std::vector<Triangle2> source, clips;
-    const auto collect = [](const WaterSplineSnapshot& mesh, std::vector<Triangle2>& triangles) {
-        for (const auto& triangle : mesh.triangles) {
-            Triangle2 converted;
-            if (!MakeFootprintTriangle(mesh, triangle, converted, 1.0e-16)) {
-                return false;
-            }
-            triangles.push_back(converted);
-        }
-        return true;
-    };
-    if (!collect(lake, source)) {
+    if (!CollectFootprintTriangles(lake, source)) {
         return false;
     }
-    for (const auto& island : islands)
-        if (!collect(island, clips)) {
+    for (const auto& island : islands) {
+        if (!CollectFootprintTriangles(island, clips)) {
             return false;
         }
+    }
     TriangleIndex sourceIndex, clipIndex;
     if (!sourceIndex.Build(source) || !clipIndex.Build(clips)) {
         return false;
@@ -1093,52 +1220,24 @@ bool SubtractLakeIslands(WaterSplineSnapshot& lake, std::span<const WaterSplineS
         if (!ClipByIndex(ClipMode::SUBTRACT, fragments, clipIndex.Triangles(), clipIndex, epsilon, work)) {
             return false;
         }
-        for (const auto& fragment : fragments)
+        for (const auto& fragment : fragments) {
             if (!AddPolygonTriangles(fragment, pool, epsilon, triangles)) {
                 return false;
             }
+        }
     }
     // T 字接合を解消し、頂点数の上限を確かめる。
     if (!SplitTJunctions(pool, triangles, epsilon, work)
         || pool.Points().size() + lake.vertices.size() > WATER_SPLINE_MAX_VERTICES) {
         return false;
     }
-
     // 新しい頂点ごとに、元の湖の三角形の重心座標で水深・流速・高さを補間する。
+    const LakeVertexSampler sampler{lake, source, sourceIndex, transform, epsilon};
     std::vector<WaterSplineVertex> vertices;
     vertices.reserve(pool.Points().size());
     for (std::size_t i = 0; i < pool.Points().size(); ++i) {
-        const Point2& exact = pool.ExactPoints()[i];
-        const Point2& emitted = pool.Points()[i];
-        const Bounds2 bounds{exact.x, exact.z, exact.x, exact.z};
         WaterSplineVertex vertex;
-        bool sampled = false;
-        if (!sourceIndex.Query(bounds, epsilon, [&](std::uint32_t id) {
-            if (sampled || !TriangleCoversWithinRounding(exact, source[id], epsilon)) {
-                return true;
-            }
-            const auto& ids = lake.triangles[id].indices;
-            const auto& a = lake.vertices[ids[0]];
-            const auto& b = lake.vertices[ids[1]];
-            const auto& c = lake.vertices[ids[2]];
-            const Point2 pa{a.worldPosition.x, a.worldPosition.z};
-            const Point2 pb{b.worldPosition.x, b.worldPosition.z};
-            const Point2 pc{c.worldPosition.x, c.worldPosition.z};
-            const double area = Cross(pa, pb, pc);
-            const double wa = Cross(exact, pb, pc) / area;
-            const double wb = Cross(pa, exact, pc) / area;
-            const double wc = 1.0 - wa - wb;
-            vertex.baseHeightOffset = static_cast<float>(wa * a.baseHeightOffset + wb * b.baseHeightOffset + wc * c.baseHeightOffset);
-            vertex.depth = static_cast<float>(std::clamp(wa * a.depth + wb * b.depth + wc * c.depth,
-                0.0, static_cast<double>(lake.maximumDepth)));
-            vertex.worldVelocity = a.worldVelocity * static_cast<float>(wa)
-                + b.worldVelocity * static_cast<float>(wb) + c.worldVelocity * static_cast<float>(wc);
-            vertex.worldPosition = {static_cast<float>(emitted.x), lake.worldBaseY + vertex.baseHeightOffset,
-                static_cast<float>(emitted.z)};
-            vertex.localPosition = ToOwnerLocal(emitted, vertex.baseHeightOffset, transform);
-            sampled = true;
-            return true;
-        }, work) || !sampled) {
+        if (!sampler.Sample(pool.ExactPoints()[i], pool.Points()[i], work, vertex)) {
             return false;
         }
         vertices.push_back(vertex);
@@ -1156,478 +1255,708 @@ bool SubtractLakeIslands(WaterSplineSnapshot& lake, std::span<const WaterSplineS
     return true;
 }
 
-bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
-    std::span<const WaterZoneMouthInput> mouths, const Transform& ownerTransform,
-    float maximumWaterDepth, float maximumWorldCellSize, WaterZoneSnapshot& out,
-    std::string& diagnostic, bool blendMaterials)
-{
-    const auto fail = [&](const char* reason) {
-        diagnostic = reason;
+namespace {
+/// @brief 1 点について各ソースの水面サンプルを集めた結果と、問い合わせの丸め誤差の範囲。
+struct PointSamples {
+    std::array<WaterSplineSample, MAX_ZONE_SOURCES> samples{}; ///< ソースごとのサンプル。
+    std::array<bool, MAX_ZONE_SOURCES> hasSample{}; ///< ソースが点を覆い、サンプルが有効か。
+    std::size_t normalWinner = 0; ///< 優先順位で選ばれたソースの添字。
+    Point2 query; ///< 単精度へ丸めた問い合わせ点。
+    double roundingRadius = 0.0; ///< 単精度丸め誤差を覆う半径。
+    Bounds2 queryBounds; ///< 問い合わせ点を丸め誤差の半径で広げた範囲。
+};
+
+/// @brief 点が入る河口の帯と、その重み。
+struct SelectedMouth {
+    const MouthGeometry* mouth = nullptr; ///< 選ばれた河口。無ければ nullptr。
+    double weight = 0.0; ///< 河口でのブレンドの重み (smoothstep)。
+    std::size_t river = 0; ///< 河口を持つ川のソースの添字。
+};
+
+/// @brief 水域ゾーンの構築で、段階をまたいで持ち回る入力・中間結果・失敗理由をまとめる。
+class ZoneBuilder {
+public:
+    ZoneBuilder(std::span<const WaterZoneSource> sources, std::span<const WaterZoneMouthInput> mouths,
+        const Transform& ownerTransform, const WaterZoneBuildOptions& options, std::string& diagnostic)
+        : m_sources(sources)
+        , m_mouths(mouths)
+        , m_owner(ownerTransform)
+        , m_options(options)
+        , m_diagnostic(diagnostic)
+    {
+        m_followsRiver = !mouths.empty() && std::all_of(mouths.begin(), mouths.end(),
+            [](const WaterZoneMouthInput& mouth) { return mouth.riverEndpointDistance >= 0.0f; });
+    }
+
+    /// @brief 入力を検査し、和集合・河口属性・境界辺を順に作って out へ確定する。
+    bool Build(WaterZoneSnapshot& out)
+    {
+        if (!ValidateInputs() || !CollectSourceTriangles() || !BuildSourceIndices()
+            || !BuildMouthGeometries() || !CheckMouthOverlaps() || !BuildUnion()
+            || !EmitGeometry() || !RefineGeometry() || !ApplyVertexAttributes()
+            || !CompleteSnapshot()) {
+            return false;
+        }
+        out = std::move(m_built);
+        m_diagnostic.clear();
+        return true;
+    }
+
+private:
+    /// @brief 失敗理由を記録して false を返す。
+    bool Fail(const char* reason)
+    {
+        m_diagnostic = reason;
         return false;
-    };
-    // 入力の個数・水深の上限・所有元の姿勢を検査する。水面が水平でないものや縮退した拡縮は合成できないので拒否する。
-    if (sources.empty() || sources.size() > MAX_ZONE_SOURCES) {
-        return fail("source count is outside the Zone limit");
-    }
-    if (mouths.size() > MAX_ZONE_MOUTHS) {
-        return fail("river mouth count exceeds the Zone limit");
-    }
-    if (!std::isfinite(maximumWaterDepth) || maximumWaterDepth < 0.0f
-        || !std::isfinite(maximumWorldCellSize) || maximumWorldCellSize <= 0.0f) {
-        return fail("Zone depth or cell size is invalid");
-    }
-    const auto ownerUp = ownerTransform.worldRotation * math::Vector3::UP;
-    const double ownerRotationLength = ownerTransform.worldRotation.Length();
-    // XZ 平面で形状を合成するため、所有元のローカル水面がワールドで水平であることを確認する。
-    if (!math::IsFinite(ownerTransform.worldPosition) || !math::IsFinite(ownerTransform.worldScale)) {
-        return fail("owner transform is unsupported");
-    }
-    const bool horizontalSurface = math::IsFinite(ownerUp) && std::abs(ownerUp.x) <= 0.00001f
-        && std::abs(ownerUp.z) <= 0.00001f && std::abs(std::abs(ownerUp.y) - 1.0f) <= 0.00001f;
-    if (!horizontalSurface || !std::isfinite(ownerRotationLength) || std::abs(ownerRotationLength - 1.0) > 0.001) {
-        return fail("owner transform is unsupported");
-    }
-    const auto& ownerScale = ownerTransform.worldScale;
-    if (std::abs(ownerScale.x) < 0.0001f || std::abs(ownerScale.y) < 0.0001f || std::abs(ownerScale.z) < 0.0001f) {
-        return fail("owner transform is unsupported");
     }
 
-    // 各ソースの三角形を XZ 平面へ展開し、頂点数と三角形数の上限を確かめながら全体の範囲を求める。
-    std::size_t sourceTriangleCount = 0;
-    std::size_t sourceVertexCount = 0;
-    std::vector<std::vector<Triangle2>> sourceTriangles(sources.size());
-    Bounds2 sourceBounds;
-    for (std::size_t sourceIndex = 0; sourceIndex < sources.size(); ++sourceIndex) {
-        const auto& geometry = sources[sourceIndex].geometry;
-        if (!geometry || geometry->vertices.empty() || geometry->triangles.empty()) {
-            return fail("a Zone source has no valid geometry snapshot");
+    /// @brief 入力の個数・水深の上限・所有元の姿勢を検査する。
+    bool ValidateInputs()
+    {
+        if (m_sources.empty() || m_sources.size() > MAX_ZONE_SOURCES) {
+            return Fail("source count is outside the Zone limit");
         }
-        const auto& footprint = FootprintTriangles(*geometry);
-        sourceTriangleCount += footprint.size();
-        sourceVertexCount += geometry->vertices.size();
-        if (sourceTriangleCount > MAX_ZONE_TRIANGLES || sourceVertexCount > MAX_ZONE_VERTICES * 4) {
-            return fail("source geometry exceeds the bounded Zone input budget");
+        if (m_mouths.size() > MAX_ZONE_MOUTHS) {
+            return Fail("river mouth count exceeds the Zone limit");
         }
-        sourceTriangles[sourceIndex].reserve(footprint.size());
-        for (const auto& triangle : footprint) {
-            Triangle2 converted;
-            if (!MakeFootprintTriangle(*geometry, triangle, converted, 1.0e-16)) {
-                return fail("a Zone source contains invalid footprint triangles");
+        if (!std::isfinite(m_options.maximumWaterDepth) || m_options.maximumWaterDepth < 0.0f
+            || !std::isfinite(m_options.maximumWorldCellSize) || m_options.maximumWorldCellSize <= 0.0f) {
+            return Fail("Zone depth or cell size is invalid");
+        }
+        if (!IsSupportedOwnerTransform(m_owner)) {
+            return Fail("owner transform is unsupported");
+        }
+        return true;
+    }
+
+    /// @brief 水面が水平で、拡縮が縮退していない所有元の姿勢かを判定する。XZ 平面で合成するための前提。
+    static bool IsSupportedOwnerTransform(const Transform& transform)
+    {
+        const auto ownerUp = transform.worldRotation * math::Vector3::UP;
+        const double ownerRotationLength = transform.worldRotation.Length();
+        if (!math::IsFinite(transform.worldPosition) || !math::IsFinite(transform.worldScale)) {
+            return false;
+        }
+        const bool horizontalSurface = math::IsFinite(ownerUp) && std::abs(ownerUp.x) <= 0.00001f
+            && std::abs(ownerUp.z) <= 0.00001f && std::abs(std::abs(ownerUp.y) - 1.0f) <= 0.00001f;
+        if (!horizontalSurface || !std::isfinite(ownerRotationLength) || std::abs(ownerRotationLength - 1.0) > 0.001) {
+            return false;
+        }
+        const auto& scale = transform.worldScale;
+        return !(std::abs(scale.x) < 0.0001f || std::abs(scale.y) < 0.0001f || std::abs(scale.z) < 0.0001f);
+    }
+
+    /// @brief 各ソースの三角形を XZ 平面へ展開し、上限を確かめながら全体の範囲と許容誤差を求める。
+    bool CollectSourceTriangles()
+    {
+        std::size_t sourceTriangleCount = 0;
+        std::size_t sourceVertexCount = 0;
+        m_sourceTriangles.resize(m_sources.size());
+        Bounds2 sourceBounds;
+        for (std::size_t sourceIndex = 0; sourceIndex < m_sources.size(); ++sourceIndex) {
+            const auto& geometry = m_sources[sourceIndex].geometry;
+            if (!geometry || geometry->vertices.empty() || geometry->triangles.empty()) {
+                return Fail("a Zone source has no valid geometry snapshot");
             }
-            for (const auto& point : converted.points) {
-                sourceBounds.minX = (std::min)(sourceBounds.minX, point.x);
-                sourceBounds.minZ = (std::min)(sourceBounds.minZ, point.z);
-                sourceBounds.maxX = (std::max)(sourceBounds.maxX, point.x);
-                sourceBounds.maxZ = (std::max)(sourceBounds.maxZ, point.z);
+            const auto& footprint = FootprintTriangles(*geometry);
+            sourceTriangleCount += footprint.size();
+            sourceVertexCount += geometry->vertices.size();
+            if (sourceTriangleCount > MAX_ZONE_TRIANGLES || sourceVertexCount > MAX_ZONE_VERTICES * 4) {
+                return Fail("source geometry exceeds the bounded Zone input budget");
             }
-            sourceTriangles[sourceIndex].push_back(converted);
+            m_sourceTriangles[sourceIndex].reserve(footprint.size());
+            for (const auto& triangle : footprint) {
+                Triangle2 converted;
+                if (!MakeFootprintTriangle(*geometry, triangle, converted, 1.0e-16)) {
+                    return Fail("a Zone source contains invalid footprint triangles");
+                }
+                ExpandBounds(sourceBounds, converted);
+                m_sourceTriangles[sourceIndex].push_back(converted);
+            }
+        }
+        m_epsilon = ToleranceForBounds(sourceBounds);
+        return true;
+    }
+
+    /// @brief 三角形の頂点が入るように範囲を広げる。
+    static void ExpandBounds(Bounds2& bounds, const Triangle2& triangle)
+    {
+        for (const auto& point : triangle.points) {
+            bounds.minX = (std::min)(bounds.minX, point.x);
+            bounds.minZ = (std::min)(bounds.minZ, point.z);
+            bounds.maxX = (std::max)(bounds.maxX, point.x);
+            bounds.maxZ = (std::max)(bounds.maxZ, point.z);
         }
     }
-    // 座標の大きさに応じた許容誤差 epsilon を決める。
-    const double extentScale = (std::max)(sourceBounds.maxX - sourceBounds.minX,
-        sourceBounds.maxZ - sourceBounds.minZ);
-    const double coordinateScale = (std::max)({std::abs(sourceBounds.minX), std::abs(sourceBounds.minZ),
-        std::abs(sourceBounds.maxX), std::abs(sourceBounds.maxZ), extentScale});
-    const double epsilon = (std::max)(1.0e-12,
-        coordinateScale * std::numeric_limits<double>::epsilon() * 64.0);
-    const bool followsRiver = !mouths.empty() && std::all_of(mouths.begin(), mouths.end(),
-                                                     [](const WaterZoneMouthInput& mouth) { return mouth.riverEndpointDistance >= 0.0f; });
-    // ソースごとの三角形索引を作る。
-    std::size_t work = 0;
-    std::vector<TriangleIndex> sourceIndices(sources.size());
-    for (std::size_t sourceIndex = 0; sourceIndex < sources.size(); ++sourceIndex)
-        if (!sourceIndices[sourceIndex].Build(sourceTriangles[sourceIndex])) {
-            return fail("source geometry index exceeds its bounded budget");
-        }
 
-    // 河口の形状を作り、受け側のソースと河口数を数える。
-    std::vector<MouthGeometry> mouthGeometry;
-    mouthGeometry.reserve(mouths.size());
-    std::vector<std::uint32_t> sourceMouthCount(sources.size(), 0);
-    std::array<bool, MAX_ZONE_SOURCES> isMouthReceiver{};
-    for (const auto& mouth : mouths) {
+    /// @brief 座標の大きさに応じた許容誤差 epsilon を決める。
+    static double ToleranceForBounds(const Bounds2& bounds)
+    {
+        const double extentScale = (std::max)(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
+        const double coordinateScale = (std::max)({std::abs(bounds.minX), std::abs(bounds.minZ),
+            std::abs(bounds.maxX), std::abs(bounds.maxZ), extentScale});
+        return (std::max)(1.0e-12, coordinateScale * std::numeric_limits<double>::epsilon() * 64.0);
+    }
+
+    /// @brief ソースごとの三角形索引を作る。
+    bool BuildSourceIndices()
+    {
+        m_sourceIndices = std::vector<TriangleIndex>(m_sources.size());
+        for (std::size_t sourceIndex = 0; sourceIndex < m_sources.size(); ++sourceIndex) {
+            if (!m_sourceIndices[sourceIndex].Build(m_sourceTriangles[sourceIndex])) {
+                return Fail("source geometry index exceeds its bounded budget");
+            }
+        }
+        return true;
+    }
+
+    /// @brief 河口の入力が有効か (添字・有限性・向きの正規化) を確かめる。
+    bool ValidateMouth(const WaterZoneMouthInput& mouth)
+    {
         // 配列を引く前に、別の有効な水域を接続していることを確認する。
-        const bool validSourcePair = mouth.sourceIndex != 0 && mouth.sourceIndex < sources.size()
-            && mouth.receiverIndex < sources.size() && mouth.receiverIndex != mouth.sourceIndex;
-        if (!validSourcePair || sourceMouthCount[mouth.sourceIndex] >= 2) {
-            return fail("a river mouth reference or blend length is invalid or ambiguous");
+        const bool validSourcePair = mouth.sourceIndex != 0 && mouth.sourceIndex < m_sources.size()
+            && mouth.receiverIndex < m_sources.size() && mouth.receiverIndex != mouth.sourceIndex;
+        if (!validSourcePair || m_sourceMouthCount[mouth.sourceIndex] >= 2) {
+            return Fail("a river mouth reference or blend length is invalid or ambiguous");
         }
         if (!math::IsFinite(mouth.endpoint) || !math::IsFinite(mouth.inwardDirection)
             || !std::isfinite(mouth.blendLength) || mouth.blendLength <= 0.0f) {
-            return fail("a river mouth reference or blend length is invalid or ambiguous");
+            return Fail("a river mouth reference or blend length is invalid or ambiguous");
         }
-
         const double directionLength = std::hypot(static_cast<double>(mouth.inwardDirection.x),
             static_cast<double>(mouth.inwardDirection.y));
         if (!std::isfinite(directionLength) || directionLength < 0.999 || directionLength > 1.001) {
-            return fail("a river mouth inward direction is not normalized");
+            return Fail("a river mouth inward direction is not normalized");
         }
+        return true;
+    }
+
+    /// @brief 河口 1 つの帯状領域を、川の三角形を切り抜いて作る。
+    bool BuildMouthGeometry(const WaterZoneMouthInput& mouth, MouthGeometry& built)
+    {
         WaterSplineSample endpointSample;
-        if (!TrySampleWaterSpline(*sources[mouth.receiverIndex].geometry, mouth.endpoint.x, mouth.endpoint.z, endpointSample)) {
-            return fail("a river mouth endpoint is outside the receiver footprint");
+        if (!TrySampleWaterSpline(*m_sources[mouth.receiverIndex].geometry, mouth.endpoint.x, mouth.endpoint.z, endpointSample)) {
+            return Fail("a river mouth endpoint is outside the receiver footprint");
         }
-        MouthGeometry built;
         built.input = mouth;
         built.receiverEndpoint = endpointSample;
-        for (const Triangle2& riverTriangle : sourceTriangles[mouth.sourceIndex]) {
+        for (const Triangle2& riverTriangle : m_sourceTriangles[mouth.sourceIndex]) {
             std::vector<Polygon2> clipped;
-            if (!ClipMouthCorridor(riverTriangle, mouth, epsilon, work, clipped)) {
-                return fail("river mouth clipping exceeded its operation budget");
+            if (!ClipMouthCorridor(riverTriangle, mouth, m_epsilon, m_work, clipped)) {
+                return Fail("river mouth clipping exceeded its operation budget");
             }
             for (const Polygon2& polygon : clipped) {
                 if (!AddPolygonToCoverage(polygon, built.corridor)) {
-                    return fail("river mouth geometry exceeds its bounded triangle budget");
+                    return Fail("river mouth geometry exceeds its bounded triangle budget");
                 }
             }
         }
         if (built.corridor.empty()) {
-            return fail("a river mouth corridor does not intersect its river");
+            return Fail("a river mouth corridor does not intersect its river");
         }
-        ++sourceMouthCount[mouth.sourceIndex];
-        isMouthReceiver[mouth.receiverIndex] = true;
-        mouthGeometry.push_back(std::move(built));
+        return true;
     }
 
-    // 全河口の三角形を集めて索引にする。
-    std::vector<Triangle2> allMouthTriangles;
-    for (std::size_t mouthIndex = 0; mouthIndex < mouthGeometry.size(); ++mouthIndex) {
-        TriangleIndex previousMouths;
-        if (!previousMouths.Build(allMouthTriangles)) {
-            return fail("river mouth index exceeds its budget");
+    /// @brief 河口の形状を作り、受け側のソースと河口数を数える。
+    bool BuildMouthGeometries()
+    {
+        m_mouthGeometry.reserve(m_mouths.size());
+        m_sourceMouthCount.assign(m_sources.size(), 0);
+        for (const auto& mouth : m_mouths) {
+            MouthGeometry built;
+            if (!ValidateMouth(mouth) || !BuildMouthGeometry(mouth, built)) {
+                return false;
+            }
+            ++m_sourceMouthCount[mouth.sourceIndex];
+            m_isMouthReceiver[mouth.receiverIndex] = true;
+            m_mouthGeometry.push_back(std::move(built));
         }
-        for (const Triangle2& triangle : mouthGeometry[mouthIndex].corridor) {
-            bool overlaps = false;
-            if (!previousMouths.Query(Bounds(triangle), epsilon, [&](std::uint32_t candidate) {
-                    Polygon2 intersection{{triangle.points[0], triangle.points[1], triangle.points[2]}};
-                    Polygon2 clipped;
-                    const auto& other = allMouthTriangles[candidate];
-                    for (std::size_t edge = 0; edge < 3 && intersection.points.size() >= 3; ++edge) {
-                        if (!ClipHalfPlane(intersection, other.points[edge], other.points[(edge + 1) % 3],
-                                1.0, true, epsilon, work, clipped)) {
-                            return false;
-                        }
-                        intersection = std::move(clipped);
-                    }
-                    if (intersection.points.size() >= 3) {
-                        const double overlapArea = SignedArea(intersection.points);
-                        if (!std::isfinite(overlapArea)) {
-                            return false;
-                        }
-                        if (overlapArea != 0.0) {
-                            overlaps = true;
-                        }
-                    }
-                    return !overlaps;
-                }, work)) return fail(overlaps ? "river mouth corridors overlap ambiguously"
-                    : "river mouth intersection exceeded its operation budget");
-            allMouthTriangles.push_back(triangle);
-            if (allMouthTriangles.size() > MAX_ZONE_TRIANGLES) {
-                return fail("river mouth geometry exceeds its bounded triangle budget");
+        return true;
+    }
+
+    /// @brief 三角形が既に集めた河口の三角形 other と面積のある重なりを持つかを調べ、重なれば overlaps を立てる。
+    /// @return 演算予算を超えた、または重なりが見つかったときは false。
+    bool MouthTriangleOverlapStep(const Triangle2& triangle, const Triangle2& other, bool& overlaps)
+    {
+        Polygon2 intersection{{triangle.points[0], triangle.points[1], triangle.points[2]}};
+        Polygon2 clipped;
+        for (std::size_t edge = 0; edge < 3 && intersection.points.size() >= 3; ++edge) {
+            const HalfPlane plane{other.points[edge], other.points[(edge + 1) % 3], 1.0};
+            if (!ClipHalfPlane(intersection, plane, true, m_epsilon, m_work, clipped)) {
+                return false;
+            }
+            intersection = std::move(clipped);
+        }
+        if (intersection.points.size() >= 3) {
+            const double overlapArea = SignedArea(intersection.points);
+            if (!std::isfinite(overlapArea)) {
+                return false;
+            }
+            if (overlapArea != 0.0) {
+                overlaps = true;
             }
         }
+        return !overlaps;
     }
-    TriangleIndex mouthIndex;
-    if (!mouthIndex.Build(allMouthTriangles)) {
-        return fail("river mouth split index exceeds its budget");
+
+    /// @brief 河口どうしの帯が曖昧に重ならないことを確かめ、全河口の三角形を集めて分割用の索引にする。
+    bool CheckMouthOverlaps()
+    {
+        for (std::size_t mouthIndex = 0; mouthIndex < m_mouthGeometry.size(); ++mouthIndex) {
+            TriangleIndex previousMouths;
+            if (!previousMouths.Build(m_allMouthTriangles)) {
+                return Fail("river mouth index exceeds its budget");
+            }
+            for (const Triangle2& triangle : m_mouthGeometry[mouthIndex].corridor) {
+                bool overlaps = false;
+                if (!previousMouths.Query(Bounds(triangle), m_epsilon, [&](std::uint32_t candidate) {
+                        return MouthTriangleOverlapStep(triangle, m_allMouthTriangles[candidate], overlaps);
+                    }, m_work)) {
+                    return Fail(overlaps ? "river mouth corridors overlap ambiguously"
+                                         : "river mouth intersection exceeded its operation budget");
+                }
+                m_allMouthTriangles.push_back(triangle);
+                if (m_allMouthTriangles.size() > MAX_ZONE_TRIANGLES) {
+                    return Fail("river mouth geometry exceeds its bounded triangle budget");
+                }
+            }
+        }
+        if (!m_mouthIndex.Build(m_allMouthTriangles)) {
+            return Fail("river mouth split index exceeds its budget");
+        }
+        return true;
     }
-    // 合成結果の頂点を共有する点プールと、和集合の三角形を用意する。
-    PointPool pointPool;
-    std::vector<std::array<std::uint32_t, 3>> unionTriangles;
-    std::vector<Triangle2> coveredTriangles;
-    const auto appendPolygons = [&](const std::vector<Polygon2>& polygons) {
+
+    /// @brief 多角形を和集合の三角形と被覆の三角形へ足す。上限を超えたら false。
+    bool AppendPolygons(const std::vector<Polygon2>& polygons)
+    {
         for (const Polygon2& polygon : polygons) {
-            if (!AddPolygonTriangles(polygon, pointPool, epsilon, unionTriangles, followsRiver)
-                || !AddPolygonToCoverage(polygon, coveredTriangles)) {
+            if (!AddPolygonTriangles(polygon, m_pointPool, m_epsilon, m_unionTriangles, m_followsRiver)
+                || !AddPolygonToCoverage(polygon, m_coveredTriangles)) {
                 return false;
             }
         }
-        return unionTriangles.size() <= MAX_ZONE_TRIANGLES && coveredTriangles.size() <= MAX_ZONE_TRIANGLES;
-    };
+        return m_unionTriangles.size() <= MAX_ZONE_TRIANGLES && m_coveredTriangles.size() <= MAX_ZONE_TRIANGLES;
+    }
 
-    // ソースを決まった順に並べ、採用した三角形のうち既に覆われた領域を除いて和集合へ足す。
-    std::vector<std::size_t> sourceOrder(sources.size());
-    std::iota(sourceOrder.begin(), sourceOrder.end(), 0u);
-    std::stable_sort(sourceOrder.begin(), sourceOrder.end(), [&](std::size_t a, std::size_t b) {
-        return PreferredSource(a, b, sources);
-    });
-    // 元のメッシュが粗くても河口の補間を保つため、採用したメッシュを帯状領域の境界で分割する。
-    for (const std::size_t sourceIndex : sourceOrder) {
-        TriangleIndex coveredIndex;
-        if (!coveredIndex.Build(coveredTriangles)) {
-            return fail("union coverage index exceeds its budget");
-        }
-        std::vector<Polygon2> accepted;
+    /// @brief 1 つのソースの三角形を、河口の帯の境界で分割し、既に覆われた領域を除いて accepted へ集める。
+    bool CollectAcceptedFragments(std::size_t sourceIndex, const TriangleIndex& coveredIndex,
+        std::vector<Polygon2>& accepted)
+    {
         // 弧長方向の遷移はサンプリング済みの河川断面に含まれる。
-        const bool needsMouthBoundarySplit = !followsRiver
-            && (isMouthReceiver[sourceIndex] || sourceMouthCount[sourceIndex] > 0);
-        for (const Triangle2& triangle : sourceTriangles[sourceIndex]) {
+        const bool needsMouthBoundarySplit = !m_followsRiver
+            && (m_isMouthReceiver[sourceIndex] || m_sourceMouthCount[sourceIndex] > 0);
+        for (const Triangle2& triangle : m_sourceTriangles[sourceIndex]) {
             std::vector<Polygon2> fragments{{{triangle.points[0], triangle.points[1], triangle.points[2]}}};
-            if (needsMouthBoundarySplit && !allMouthTriangles.empty()
-                && !ClipByIndex(ClipMode::SPLIT, fragments, mouthIndex.Triangles(), mouthIndex, epsilon, work)) {
-                return fail("river mouth boundary split exceeded its bounded work budget");
+            if (needsMouthBoundarySplit && !m_allMouthTriangles.empty()
+                && !ClipByIndex(ClipMode::SPLIT, fragments, m_mouthIndex.Triangles(), m_mouthIndex, m_epsilon, m_work)) {
+                return Fail("river mouth boundary split exceeded its bounded work budget");
             }
-            if (!ClipByIndex(ClipMode::SUBTRACT, fragments, coveredIndex.Triangles(), coveredIndex, epsilon, work)) {
-                return fail("source union exceeded its bounded work budget");
+            if (!ClipByIndex(ClipMode::SUBTRACT, fragments, coveredIndex.Triangles(), coveredIndex, m_epsilon, m_work)) {
+                return Fail("source union exceeded its bounded work budget");
             }
             accepted.insert(accepted.end(), std::make_move_iterator(fragments.begin()),
                 std::make_move_iterator(fragments.end()));
             if (accepted.size() > MAX_ZONE_TRIANGLES) {
-                return fail("source union exceeds its triangle budget");
+                return Fail("source union exceeds its triangle budget");
             }
         }
-        if (!appendPolygons(accepted)) return fail(pointPool.HasPrecisionCollision()
-            ? "union geometry is below numeric tolerance or collapses at float precision"
-            : "source union exceeds the bounded Zone output budget");
+        return true;
     }
 
-    // 和集合の頂点数を確かめ、T 字の接合を分割して隙間を無くす。
-    if (unionTriangles.empty() || pointPool.Points().size() > MAX_ZONE_VERTICES) {
-        return fail("Zone union has no finite output triangles");
-    }
-    if (!SplitTJunctions(pointPool, unionTriangles, epsilon, work, followsRiver)) {
-        return fail(pointPool.HasPrecisionCollision()
-            ? "union geometry is below numeric tolerance or collapses at float precision"
-            : "Zone T-junction split exceeded the bounded output budget");
+    /// @brief 精度の衝突の有無に応じた、和集合の出力が失敗した理由を記録する。
+    bool FailUnionOutput(const char* fallbackReason)
+    {
+        if (m_pointPool.HasPrecisionCollision()) {
+            return Fail("union geometry is below numeric tolerance or collapses at float precision");
+        }
+        return Fail(fallbackReason);
     }
 
-    // 結果の形状を初期化し、各頂点の水面属性を解決する補助を用意する。
-    WaterZoneSnapshot built;
-    built.geometry.shape = WaterSurfaceShape::SPLINE_LAKE;
-    built.geometry.worldBaseY = ownerTransform.worldPosition.y;
-    built.geometry.footprintTriangles.reserve(unionTriangles.size());
-    built.geometry.triangles.reserve(unionTriangles.size());
-    built.geometry.vertices.reserve(pointPool.Points().size());
-    bool attributePrecisionAmbiguous = false;
-    bool attributeWorkExceeded = false;
-    const auto resolveAttributes = [&](const Point2& point, WaterSplineSample& resolved,
-                                       WaterZoneMaterialSample& material) {
-        // ソースごとに点を引き、丸め誤差の範囲内で点を覆うものを候補として集める。
-        std::array<WaterSplineSample, MAX_ZONE_SOURCES> samples{};
-        std::array<bool, MAX_ZONE_SOURCES> hasSample{};
-        std::size_t normalWinner = 0;
-        bool anySample = false;
-        const Point2 query{static_cast<float>(point.x), static_cast<float>(point.z)};
-        const double roundingRadius = FloatRoundingRadius(query) * (followsRiver ? 4.0 : 1.0);
-        const Bounds2 queryBounds{query.x - roundingRadius, query.z - roundingRadius,
-            query.x + roundingRadius, query.z + roundingRadius};
-        for (std::size_t sourceIndex = 0; sourceIndex < sources.size(); ++sourceIndex) {
-            const auto& geometry = *sources[sourceIndex].geometry;
-            hasSample[sourceIndex] = TrySampleWaterSpline(geometry, static_cast<float>(point.x),
-                static_cast<float>(point.z), samples[sourceIndex]);
-            if (!hasSample[sourceIndex] && followsRiver && roundingRadius > 0.0) {
-                if (!sourceIndices[sourceIndex].Query(queryBounds, roundingRadius, [&](std::uint32_t candidate) {
-                        if (!hasSample[sourceIndex] && TriangleCoversWithinRounding(query,
-                                sourceIndices[sourceIndex].Triangles()[candidate], roundingRadius)) {
-                            samples[sourceIndex] = SampleRoundedFootprint(geometry, FootprintTriangles(geometry)[candidate],
-                                query);
-                            hasSample[sourceIndex] = true;
-                        }
-                        return true;
-                    }, work)) {
-                    attributeWorkExceeded = true;
-                    return false;
-                }
+    /// @brief ソースを優先順に並べ、既に覆われた領域を除いて和集合へ足し、T 字の接合を分割する。
+    bool BuildUnion()
+    {
+        std::vector<std::size_t> sourceOrder(m_sources.size());
+        std::iota(sourceOrder.begin(), sourceOrder.end(), 0u);
+        std::stable_sort(sourceOrder.begin(), sourceOrder.end(), [&](std::size_t a, std::size_t b) {
+            return PreferredSource(a, b, m_sources);
+        });
+        // 元のメッシュが粗くても河口の補間を保つため、採用したメッシュを帯状領域の境界で分割する。
+        for (const std::size_t sourceIndex : sourceOrder) {
+            TriangleIndex coveredIndex;
+            if (!coveredIndex.Build(m_coveredTriangles)) {
+                return Fail("union coverage index exceeds its budget");
             }
-            if (!hasSample[sourceIndex]) {
+            std::vector<Polygon2> accepted;
+            if (!CollectAcceptedFragments(sourceIndex, coveredIndex, accepted)) {
+                return false;
+            }
+            if (!AppendPolygons(accepted)) {
+                return FailUnionOutput("source union exceeds the bounded Zone output budget");
+            }
+        }
+        // 和集合の頂点数を確かめ、T 字の接合を分割して隙間を無くす。
+        if (m_unionTriangles.empty() || m_pointPool.Points().size() > MAX_ZONE_VERTICES) {
+            return Fail("Zone union has no finite output triangles");
+        }
+        if (!SplitTJunctions(m_pointPool, m_unionTriangles, m_epsilon, m_work, m_followsRiver)) {
+            return FailUnionOutput("Zone T-junction split exceeded the bounded output budget");
+        }
+        return true;
+    }
+
+    /// @brief 使われる頂点だけを詰め直して頂点と三角形を登録する。位置は厳密な座標から求める。
+    bool EmitGeometry()
+    {
+        auto& geometry = m_built.geometry;
+        geometry.shape = WaterSurfaceShape::SPLINE_LAKE;
+        geometry.worldBaseY = m_owner.worldPosition.y;
+        geometry.footprintTriangles.reserve(m_unionTriangles.size());
+        geometry.triangles.reserve(m_unionTriangles.size());
+        geometry.vertices.reserve(m_pointPool.Points().size());
+        constexpr auto unusedVertex = std::numeric_limits<std::uint32_t>::max();
+        std::vector<std::uint32_t> vertexMap(m_pointPool.Points().size(), unusedVertex);
+        for (const auto& triangle : m_unionTriangles) {
+            for (const auto index : triangle) {
+                vertexMap[index] = 0;
+            }
+        }
+        m_exactPoints.reserve(m_pointPool.Points().size());
+        for (std::size_t i = 0; i < m_pointPool.Points().size(); ++i) {
+            if (m_followsRiver && vertexMap[i] == unusedVertex) {
                 continue;
             }
-            if (!anySample || PreferredSource(sourceIndex, normalWinner, sources)) {
-                normalWinner = sourceIndex;
+            vertexMap[i] = static_cast<std::uint32_t>(geometry.vertices.size());
+            m_exactPoints.push_back(m_pointPool.ExactPoints()[i]);
+            const Point2& point = m_pointPool.Points()[i];
+            WaterSplineVertex vertex;
+            vertex.worldPosition = {static_cast<float>(point.x), geometry.worldBaseY, static_cast<float>(point.z)};
+            vertex.localPosition = ToOwnerLocal(point, 0.0f, m_owner);
+            if (!math::IsFinite(vertex.localPosition) || !math::IsFinite(vertex.worldPosition)) {
+                return Fail("a Zone vertex cannot be represented in owner space");
+            }
+            geometry.vertices.push_back(vertex);
+        }
+        for (const auto& indices : m_unionTriangles) {
+            WaterSplineTriangle triangle;
+            triangle.indices = {vertexMap[indices[0]], vertexMap[indices[1]], vertexMap[indices[2]]};
+            geometry.triangles.push_back(triangle);
+            geometry.footprintTriangles.push_back(triangle);
+        }
+        m_built.sourceCount = static_cast<std::uint32_t>(m_sources.size());
+        m_built.mouthCount = static_cast<std::uint32_t>(m_mouths.size());
+        return true;
+    }
+
+    /// @brief メッシュを分割して最終処理し、要求されたセルの大きさを満たすかを確かめる。
+    bool RefineGeometry()
+    {
+        const float cellSize = m_options.maximumWorldCellSize;
+        if (!FinalizeWaterSplineSnapshot(m_built.geometry, cellSize)) {
+            return Fail("Zone mesh refinement or BVH finalization failed");
+        }
+        if (!m_built.geometry.meshQualityLimited && m_built.geometry.maximumWorldEdgeLength > cellSize
+            * (1.0f + 16.0f * std::numeric_limits<float>::epsilon())) {
+            return Fail("Zone mesh refinement could not meet the requested cell size within budget");
+        }
+        return true;
+    }
+
+    /// @brief 属性を解決できなかった理由を失敗として記録する。
+    bool FailAttributes()
+    {
+        if (m_attributePrecisionAmbiguous) {
+            return Fail("a union vertex is outside a winning source within float rounding uncertainty");
+        }
+        if (m_attributeWorkExceeded) {
+            return Fail("Zone attribute validation exceeded its bounded work budget");
+        }
+        return Fail("a union vertex has no finite source attributes");
+    }
+
+    /// @brief 全頂点の高さ・水深・流速・材質の混合を解決して書き込む。
+    bool ApplyVertexAttributes()
+    {
+        if (m_options.blendMaterials) {
+            m_built.materials.reserve(m_built.geometry.vertices.size());
+        }
+        for (WaterSplineVertex& vertex : m_built.geometry.vertices) {
+            const Point2 point{vertex.worldPosition.x, vertex.worldPosition.z};
+            WaterSplineSample resolved;
+            WaterZoneMaterialSample material;
+            if (!ResolveAttributes(point, resolved, material)) {
+                return FailAttributes();
+            }
+            vertex.worldPosition.y = resolved.baseHeight;
+            vertex.localPosition = ToOwnerLocal(point, resolved.baseHeightOffset, m_owner);
+            vertex.worldVelocity = resolved.worldVelocity;
+            vertex.baseHeightOffset = resolved.baseHeightOffset;
+            vertex.depth = resolved.depth;
+            vertex.horizonMaterialWeight = resolved.horizonMaterialWeight;
+            if (m_options.blendMaterials) {
+                m_built.materials.push_back(material);
+            }
+            if (!math::IsFinite(vertex.localPosition) || !math::IsFinite(vertex.worldPosition) || !math::IsFinite(vertex.worldVelocity)
+                || !std::isfinite(vertex.baseHeightOffset)) {
+                return Fail("a Zone vertex cannot be represented in owner space");
+            }
+        }
+        return true;
+    }
+
+    /// @brief 派生データを作り直し、範囲と境界辺を検査して結果を確定する。
+    bool CompleteSnapshot()
+    {
+        if (!RebuildWaterSplineSnapshotDerivedData(m_built.geometry)) {
+            return Fail("Zone attributes or BVH could not be rebuilt after shared refinement");
+        }
+        if (!HasValidWaterSplineExtents(m_built.geometry, m_owner)) {
+            return Fail("Zone local or transformed extents are not safely representable");
+        }
+        if (!BuildBoundaryEdges(m_built.geometry.triangles, m_built.geometry.vertices,
+                m_exactPoints, m_epsilon, m_built.boundaryEdges)) {
+            return Fail("Zone boundary topology is non-manifold or empty");
+        }
+        m_built.geometry.horizonMouth = m_sources[0].geometry->horizonMouth;
+        return true;
+    }
+
+    /// @brief 選んだソースの高さを、所有元から見た相対値にする。
+    double OwnerRelativeOffset(std::size_t sourceIndex, const WaterSplineSample& sample) const
+    {
+        return static_cast<double>(m_sources[sourceIndex].geometry->worldBaseY)
+            - static_cast<double>(m_owner.worldPosition.y) + sample.baseHeightOffset;
+    }
+
+    /// @brief 点の周りの単精度丸め誤差の範囲を求めて s へ記録する。
+    void PrepareQuery(const Point2& point, PointSamples& s) const
+    {
+        s.query = Point2{static_cast<float>(point.x), static_cast<float>(point.z)};
+        s.roundingRadius = FloatRoundingRadius(s.query) * (m_followsRiver ? 4.0 : 1.0);
+        s.queryBounds = Bounds2{s.query.x - s.roundingRadius, s.query.z - s.roundingRadius,
+            s.query.x + s.roundingRadius, s.query.z + s.roundingRadius};
+    }
+
+    /// @brief 1 つのソースで点をサンプルする。覆われない点は、河川に沿う場合に丸め誤差内の三角形で補う。
+    /// @return 演算予算を超えたときだけ false。
+    bool SampleSource(std::size_t sourceIndex, const Point2& point, PointSamples& s)
+    {
+        const auto& geometry = *m_sources[sourceIndex].geometry;
+        s.hasSample[sourceIndex] = TrySampleWaterSpline(geometry, static_cast<float>(point.x),
+            static_cast<float>(point.z), s.samples[sourceIndex]);
+        if (s.hasSample[sourceIndex] || !m_followsRiver || s.roundingRadius <= 0.0) {
+            return true;
+        }
+        if (m_sourceIndices[sourceIndex].Query(s.queryBounds, s.roundingRadius, [&](std::uint32_t candidate) {
+                if (!s.hasSample[sourceIndex] && TriangleCoversWithinRounding(s.query,
+                        m_sourceIndices[sourceIndex].Triangles()[candidate], s.roundingRadius)) {
+                    s.samples[sourceIndex] = SampleRoundedFootprint(geometry, FootprintTriangles(geometry)[candidate],
+                        s.query);
+                    s.hasSample[sourceIndex] = true;
+                }
+                return true;
+            }, m_work)) {
+            return true;
+        }
+        m_attributeWorkExceeded = true;
+        return false;
+    }
+
+    /// @brief ソースごとに点を引き、点を覆うものの中から優先するソースを決める。候補が無ければ false。
+    bool GatherSamples(const Point2& point, PointSamples& s)
+    {
+        bool anySample = false;
+        PrepareQuery(point, s);
+        for (std::size_t sourceIndex = 0; sourceIndex < m_sources.size(); ++sourceIndex) {
+            if (!SampleSource(sourceIndex, point, s)) {
+                return false;
+            }
+            if (!s.hasSample[sourceIndex]) {
+                continue;
+            }
+            if (!anySample || PreferredSource(sourceIndex, s.normalWinner, m_sources)) {
+                s.normalWinner = sourceIndex;
             }
             anySample = true;
         }
-        // 候補が 1 つも無い点は、属性を解決できないので失敗にする。
-        if (!anySample) {
+        return anySample;
+    }
+
+    /// @brief 覆わないソースが、河口の帯に含まれるなどして点を覆うべきかを判定する。
+    bool IsUncoveredSourceRequired(std::size_t sourceIndex, const Point2& point, const PointSamples& s) const
+    {
+        if (PreferredSource(sourceIndex, s.normalWinner, m_sources)) {
+            return true;
+        }
+        if (!m_isMouthReceiver[s.normalWinner]) {
             return false;
         }
+        for (const MouthGeometry& mouth : m_mouthGeometry) {
+            if (mouth.input.sourceIndex != sourceIndex || mouth.input.receiverIndex != s.normalWinner) {
+                continue;
+            }
+            const double dx = point.x - mouth.input.endpoint.x;
+            const double dz = point.z - mouth.input.endpoint.z;
+            const double distance = dx * mouth.input.inwardDirection.x
+                + dz * mouth.input.inwardDirection.y;
+            if (distance >= -m_epsilon && distance <= mouth.input.blendLength + m_epsilon) {
+                return true;
+            }
+        }
+        return false;
+    }
 
-        // 複数のソースが点を覆うときは、優先するソースを決める。
-        for (std::size_t sourceIndex = 0; !followsRiver && sourceIndex < sources.size(); ++sourceIndex) {
-            if (hasSample[sourceIndex]) {
+    /// @brief 点を覆うべきソースの境界が、丸め誤差の範囲で曖昧でないことを確かめる。
+    bool CheckSourceBoundary(std::size_t sourceIndex, const PointSamples& s)
+    {
+        bool sourceBoundaryUncertain = false;
+        if (m_sourceIndices[sourceIndex].Query(s.queryBounds, s.roundingRadius,
+                [&](std::uint32_t candidate) {
+                    sourceBoundaryUncertain = TriangleCoversWithinRounding(s.query,
+                        m_sourceIndices[sourceIndex].Triangles()[candidate], s.roundingRadius);
+                    return !sourceBoundaryUncertain;
+                }, m_work)) {
+            return true;
+        }
+        if (sourceBoundaryUncertain) {
+            m_attributePrecisionAmbiguous = true;
+            return false;
+        }
+        m_attributeWorkExceeded = true;
+        return false;
+    }
+
+    /// @brief 点を覆わないソースのうち、覆うべきものの境界を調べる。曖昧・予算超過なら false。
+    bool CheckUncoveredSources(const Point2& point, const PointSamples& s)
+    {
+        for (std::size_t sourceIndex = 0; !m_followsRiver && sourceIndex < m_sources.size(); ++sourceIndex) {
+            if (s.hasSample[sourceIndex]) {
                 continue;
             }
-            bool required = PreferredSource(sourceIndex, normalWinner, sources);
-            if (!required && isMouthReceiver[normalWinner]) {
-                for (const MouthGeometry& mouth : mouthGeometry) {
-                    if (mouth.input.sourceIndex != sourceIndex || mouth.input.receiverIndex != normalWinner) {
-                        continue;
-                    }
-                    const double dx = point.x - mouth.input.endpoint.x;
-                    const double dz = point.z - mouth.input.endpoint.z;
-                    const double distance = dx * mouth.input.inwardDirection.x
-                        + dz * mouth.input.inwardDirection.y;
-                    if (distance >= -epsilon && distance <= mouth.input.blendLength + epsilon) {
-                        required = true;
-                        break;
-                    }
-                }
-            }
-            if (!required || roundingRadius <= 0.0) {
+            if (!IsUncoveredSourceRequired(sourceIndex, point, s) || s.roundingRadius <= 0.0) {
                 continue;
             }
-            bool sourceBoundaryUncertain = false;
-            if (!sourceIndices[sourceIndex].Query(queryBounds, roundingRadius,
-                    [&](std::uint32_t candidate) {
-                        sourceBoundaryUncertain = TriangleCoversWithinRounding(query,
-                            sourceIndices[sourceIndex].Triangles()[candidate], roundingRadius);
-                        return !sourceBoundaryUncertain;
-                    }, work)) {
-                if (sourceBoundaryUncertain) {
-                    attributePrecisionAmbiguous = true;
-                    return false;
-                }
-                attributeWorkExceeded = true;
+            if (!CheckSourceBoundary(sourceIndex, s)) {
                 return false;
             }
         }
+        return true;
+    }
 
-        // 選んだソースの高さを、所有元から見た相対値にする補助。
-        const auto ownerRelativeOffset = [&](std::size_t sourceIndex, const WaterSplineSample& sample) {
-            return static_cast<double>(sources[sourceIndex].geometry->worldBaseY)
-                - static_cast<double>(ownerTransform.worldPosition.y) + sample.baseHeightOffset;
-        };
-        resolved = samples[normalWinner];
-        material.receiver = material.source = static_cast<std::uint32_t>(normalWinner);
-        double baseHeightOffset = ownerRelativeOffset(normalWinner, resolved);
-        // 河口の帯に点が入るなら、その河口を選ぶ。
-        const MouthGeometry* selectedMouth = nullptr;
-        double mouthWeight = 0.0;
-        std::size_t mouthRiver = 0;
-        for (const MouthGeometry& mouth : mouthGeometry) {
+    /// @brief 河口の帯に点が入るなら、その河口と smoothstep の重みを選ぶ。
+    SelectedMouth SelectMouth(const Point2& point, const PointSamples& s) const
+    {
+        SelectedMouth selected;
+        for (const MouthGeometry& mouth : m_mouthGeometry) {
             const std::size_t riverIndex = mouth.input.sourceIndex;
-            if (!hasSample[riverIndex]
-                || (normalWinner != mouth.input.receiverIndex && normalWinner != riverIndex)) {
+            if (!s.hasSample[riverIndex]
+                || (s.normalWinner != mouth.input.receiverIndex && s.normalWinner != riverIndex)) {
                 continue;
             }
             const double dx = point.x - mouth.input.endpoint.x;
             const double dz = point.z - mouth.input.endpoint.z;
             const double distance = mouth.input.riverEndpointDistance >= 0.0f
-                ? std::abs(samples[riverIndex].riverDistance - mouth.input.riverEndpointDistance)
+                ? std::abs(s.samples[riverIndex].riverDistance - mouth.input.riverEndpointDistance)
                 : dx * mouth.input.inwardDirection.x + dz * mouth.input.inwardDirection.y;
-            if (distance < -epsilon || distance > mouth.input.blendLength + epsilon) {
+            if (distance < -m_epsilon || distance > mouth.input.blendLength + m_epsilon) {
                 continue;
             }
-            selectedMouth = &mouth;
-            mouthRiver = riverIndex;
+            selected.mouth = &mouth;
+            selected.river = riverIndex;
             const double t = (std::clamp)(distance / mouth.input.blendLength, 0.0, 1.0);
-            mouthWeight = t * t * (3.0 - 2.0 * t);
+            selected.weight = t * t * (3.0 - 2.0 * t);
             break;
         }
-        // 河口が選ばれたら、川と湖の高さ・水深・流速を河口の重みでブレンドする。
-        if (selectedMouth) {
-            const std::size_t receiverIndex = selectedMouth->input.receiverIndex;
-            material = {static_cast<std::uint32_t>(receiverIndex), static_cast<std::uint32_t>(mouthRiver),
-                static_cast<float>(mouthWeight)};
-            const bool localReceiver = receiverIndex != 0 || (followsRiver
-                && IsRiverSurface(sources[receiverIndex].geometry->shape));
-            const WaterSplineSample& receiver = localReceiver && hasSample[receiverIndex]
-                ? samples[receiverIndex] : selectedMouth->receiverEndpoint;
-            const WaterSplineSample& river = samples[mouthRiver];
-            const double receiverOffset = ownerRelativeOffset(receiverIndex, receiver);
-            const double riverOffset = ownerRelativeOffset(mouthRiver, river);
-            baseHeightOffset = receiverOffset + (riverOffset - receiverOffset) * mouthWeight;
-            resolved.depth = static_cast<float>(receiver.depth
-                + (static_cast<double>(river.depth) - receiver.depth) * mouthWeight);
-            resolved.worldVelocity = receiver.worldVelocity * static_cast<float>(1.0 - mouthWeight)
-                + river.worldVelocity * static_cast<float>(mouthWeight);
-            resolved.baseHeightGradient = receiver.baseHeightGradient * static_cast<float>(1.0 - mouthWeight)
-                + river.baseHeightGradient * static_cast<float>(mouthWeight);
-        }
-        // 結果を float に丸め、有限であることと範囲内であることを確かめて確定する。
-        const double worldBaseHeight = static_cast<double>(ownerTransform.worldPosition.y) + baseHeightOffset;
+        return selected;
+    }
+
+    /// @brief 河口が選ばれたとき、川と湖の高さ・水深・流速を河口の重みでブレンドする。
+    void BlendMouth(const SelectedMouth& selected, const PointSamples& s, WaterSplineSample& resolved,
+        WaterZoneMaterialSample& material, double& baseHeightOffset) const
+    {
+        const std::size_t receiverIndex = selected.mouth->input.receiverIndex;
+        const double mouthWeight = selected.weight;
+        material = {static_cast<std::uint32_t>(receiverIndex), static_cast<std::uint32_t>(selected.river),
+            static_cast<float>(mouthWeight)};
+        const bool localReceiver = receiverIndex != 0 || (m_followsRiver
+            && IsRiverSurface(m_sources[receiverIndex].geometry->shape));
+        const WaterSplineSample& receiver = localReceiver && s.hasSample[receiverIndex]
+            ? s.samples[receiverIndex] : selected.mouth->receiverEndpoint;
+        const WaterSplineSample& river = s.samples[selected.river];
+        const double receiverOffset = OwnerRelativeOffset(receiverIndex, receiver);
+        const double riverOffset = OwnerRelativeOffset(selected.river, river);
+        baseHeightOffset = receiverOffset + (riverOffset - receiverOffset) * mouthWeight;
+        resolved.depth = static_cast<float>(receiver.depth
+            + (static_cast<double>(river.depth) - receiver.depth) * mouthWeight);
+        resolved.worldVelocity = receiver.worldVelocity * static_cast<float>(1.0 - mouthWeight)
+            + river.worldVelocity * static_cast<float>(mouthWeight);
+        resolved.baseHeightGradient = receiver.baseHeightGradient * static_cast<float>(1.0 - mouthWeight)
+            + river.baseHeightGradient * static_cast<float>(mouthWeight);
+    }
+
+    /// @brief 結果を float に丸め、有限であることと範囲内であることを確かめて確定する。
+    bool FinalizeSample(const PointSamples& s, double baseHeightOffset, WaterSplineSample& resolved) const
+    {
+        const double worldBaseHeight = static_cast<double>(m_owner.worldPosition.y) + baseHeightOffset;
         if (!std::isfinite(baseHeightOffset) || std::abs(baseHeightOffset) > std::numeric_limits<float>::max()
             || !std::isfinite(worldBaseHeight) || std::abs(worldBaseHeight) > std::numeric_limits<float>::max()) {
             return false;
         }
         resolved.baseHeightOffset = static_cast<float>(baseHeightOffset);
         resolved.baseHeight = static_cast<float>(worldBaseHeight);
-        resolved.horizonMaterialWeight = hasSample[0] ? samples[0].horizonMaterialWeight : 0.0f;
-        resolved.depth = (std::clamp)(resolved.depth, 0.0f, maximumWaterDepth);
+        resolved.horizonMaterialWeight = s.hasSample[0] ? s.samples[0].horizonMaterialWeight : 0.0f;
+        resolved.depth = (std::clamp)(resolved.depth, 0.0f, m_options.maximumWaterDepth);
         return std::isfinite(resolved.depth) && math::IsFinite(resolved.worldVelocity)
             && math::IsFinite(resolved.baseHeightGradient);
-    };
-    // 使われる頂点だけを詰め直し、各頂点の位置と属性を厳密な座標から求めて三角形を登録する。
-    constexpr auto unusedVertex = std::numeric_limits<std::uint32_t>::max();
-    std::vector<std::uint32_t> vertexMap(pointPool.Points().size(), unusedVertex);
-    for (const auto& triangle : unionTriangles)
-        for (const auto index : triangle) {
-            vertexMap[index] = 0;
+    }
+
+    /// @brief 点の水面属性 (高さ・水深・流速) と材質の混合を、ソースと河口から解決する。
+    bool ResolveAttributes(const Point2& point, WaterSplineSample& resolved, WaterZoneMaterialSample& material)
+    {
+        PointSamples s;
+        if (!GatherSamples(point, s) || !CheckUncoveredSources(point, s)) {
+            return false;
         }
-    std::vector<Point2> exactPoints;
-    exactPoints.reserve(pointPool.Points().size());
-    // 頂点を 1 つずつ作り、属性を解決して登録する。
-    for (std::size_t i = 0; i < pointPool.Points().size(); ++i) {
-        if (followsRiver && vertexMap[i] == unusedVertex) {
-            continue;
+        resolved = s.samples[s.normalWinner];
+        material.receiver = material.source = static_cast<std::uint32_t>(s.normalWinner);
+        double baseHeightOffset = OwnerRelativeOffset(s.normalWinner, resolved);
+        const SelectedMouth selected = SelectMouth(point, s);
+        if (selected.mouth) {
+            BlendMouth(selected, s, resolved, material, baseHeightOffset);
         }
-        vertexMap[i] = static_cast<std::uint32_t>(built.geometry.vertices.size());
-        exactPoints.push_back(pointPool.ExactPoints()[i]);
-        const Point2& point = pointPool.Points()[i];
-        WaterSplineVertex vertex;
-        vertex.worldPosition = {static_cast<float>(point.x), built.geometry.worldBaseY,
-            static_cast<float>(point.z)};
-        vertex.localPosition = ToOwnerLocal(point, 0.0f, ownerTransform);
-        if (!math::IsFinite(vertex.localPosition) || !math::IsFinite(vertex.worldPosition)) {
-            return fail("a Zone vertex cannot be represented in owner space");
-        }
-        built.geometry.vertices.push_back(vertex);
+        return FinalizeSample(s, baseHeightOffset, resolved);
     }
-    for (const auto& indices : unionTriangles) {
-        WaterSplineTriangle triangle;
-        triangle.indices = {vertexMap[indices[0]], vertexMap[indices[1]], vertexMap[indices[2]]};
-        built.geometry.triangles.push_back(triangle);
-        built.geometry.footprintTriangles.push_back(triangle);
-    }
-    // ソース数と河口数を記録し、メッシュを分割して最終処理する。
-    built.sourceCount = static_cast<std::uint32_t>(sources.size());
-    built.mouthCount = static_cast<std::uint32_t>(mouths.size());
-    if (!FinalizeWaterSplineSnapshot(built.geometry, maximumWorldCellSize)) {
-        return fail("Zone mesh refinement or BVH finalization failed");
-    }
-    if (!built.geometry.meshQualityLimited && built.geometry.maximumWorldEdgeLength > maximumWorldCellSize
-        * (1.0f + 16.0f * std::numeric_limits<float>::epsilon())) {
-        return fail("Zone mesh refinement could not meet the requested cell size within budget");
-    }
-    // マテリアルを混ぜる設定なら頂点へ混合結果を反映する。
-    if (blendMaterials) {
-        built.materials.reserve(built.geometry.vertices.size());
-    }
-    for (WaterSplineVertex& vertex : built.geometry.vertices) {
-        const Point2 point{vertex.worldPosition.x, vertex.worldPosition.z};
-        WaterSplineSample resolved;
-        WaterZoneMaterialSample material;
-        if (!resolveAttributes(point, resolved, material)) return fail(attributePrecisionAmbiguous
-            ? "a union vertex is outside a winning source within float rounding uncertainty"
-            : attributeWorkExceeded ? "Zone attribute validation exceeded its bounded work budget"
-            : "a union vertex has no finite source attributes");
-        vertex.worldPosition.y = resolved.baseHeight;
-        vertex.localPosition = ToOwnerLocal(point, resolved.baseHeightOffset, ownerTransform);
-        vertex.worldVelocity = resolved.worldVelocity;
-        vertex.baseHeightOffset = resolved.baseHeightOffset;
-        vertex.depth = resolved.depth;
-        vertex.horizonMaterialWeight = resolved.horizonMaterialWeight;
-        if (blendMaterials) {
-            built.materials.push_back(material);
-        }
-        if (!math::IsFinite(vertex.localPosition) || !math::IsFinite(vertex.worldPosition) || !math::IsFinite(vertex.worldVelocity)
-            || !std::isfinite(vertex.baseHeightOffset)) {
-            return fail("a Zone vertex cannot be represented in owner space");
-        }
-    }
-    // 派生データを作り直し、範囲と境界辺を検査して結果を確定する。
-    if (!RebuildWaterSplineSnapshotDerivedData(built.geometry)) {
-        return fail("Zone attributes or BVH could not be rebuilt after shared refinement");
-    }
-    if (!HasValidWaterSplineExtents(built.geometry, ownerTransform)) {
-        return fail("Zone local or transformed extents are not safely representable");
-    }
-    if (!BuildBoundaryEdges(built.geometry.triangles, built.geometry.vertices,
-            exactPoints, epsilon, built.boundaryEdges)) {
-        return fail("Zone boundary topology is non-manifold or empty");
-    }
-    built.geometry.horizonMouth = sources[0].geometry->horizonMouth;
-    out = std::move(built);
-    diagnostic.clear();
-    return true;
+
+    std::span<const WaterZoneSource> m_sources; ///< 統合する水面。
+    std::span<const WaterZoneMouthInput> m_mouths; ///< 河口の入力。
+    const Transform& m_owner; ///< 所有元の姿勢。
+    WaterZoneBuildOptions m_options; ///< 水深の上限・セルの大きさ・材質の混合。
+    std::string& m_diagnostic; ///< 失敗理由の出力先。
+    std::size_t m_work = 0; ///< 消費した演算量。MAX_ZONE_WORK で打ち切る。
+    double m_epsilon = 0.0; ///< 座標の大きさに応じた許容誤差。
+    bool m_followsRiver = false; ///< 全河口が川の距離で接続されているか。
+    std::vector<std::vector<Triangle2>> m_sourceTriangles; ///< ソースごとの XZ 平面の三角形。
+    std::vector<TriangleIndex> m_sourceIndices; ///< ソースごとの三角形索引。
+    std::vector<MouthGeometry> m_mouthGeometry; ///< 河口ごとの帯状領域。
+    std::vector<std::uint32_t> m_sourceMouthCount; ///< ソースごとの河口数。
+    std::array<bool, MAX_ZONE_SOURCES> m_isMouthReceiver{}; ///< 河口の受け側になるソース。
+    std::vector<Triangle2> m_allMouthTriangles; ///< 全河口の三角形。
+    TriangleIndex m_mouthIndex; ///< 全河口の三角形の索引。
+    PointPool m_pointPool; ///< 和集合の頂点を共有する点プール。
+    std::vector<std::array<std::uint32_t, 3>> m_unionTriangles; ///< 和集合の三角形 (点プールの添字)。
+    std::vector<Triangle2> m_coveredTriangles; ///< 既に覆われた領域の三角形。
+    std::vector<Point2> m_exactPoints; ///< 出力頂点の厳密な座標。
+    WaterZoneSnapshot m_built; ///< 構築中の結果。
+    bool m_attributePrecisionAmbiguous = false; ///< 属性の解決が丸め誤差で曖昧になったか。
+    bool m_attributeWorkExceeded = false; ///< 属性の解決で演算予算を超えたか。
+};
+}
+
+bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
+    std::span<const WaterZoneMouthInput> mouths, const Transform& ownerTransform,
+    const WaterZoneBuildOptions& options, WaterZoneSnapshot& out, std::string& diagnostic)
+{
+    ZoneBuilder builder(sources, mouths, ownerTransform, options, diagnostic);
+    return builder.Build(out);
 }
 }

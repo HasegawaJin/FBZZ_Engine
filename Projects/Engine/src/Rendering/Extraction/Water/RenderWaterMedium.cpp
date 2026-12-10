@@ -44,20 +44,19 @@ float MediumSetting(const asset::MaterialAssetAuthoring* material, const char* n
     return std::isfinite(value) ? std::clamp(value, minimum, maximum) : fallback;
 }
 
-} // namespace
+/// @brief ワールド空間の AABB。
+struct WorldBounds {
+    float minimumX;
+    float minimumY;
+    float minimumZ;
+    float maximumX;
+    float maximumY;
+    float maximumZ;
+};
 
-renderer::WaterMediumInput BuildMediumInput(const WaterComponent& water, const Transform& transform,
-    EntityID owner, const asset::MaterialAssetAuthoring* material, const WaterMesh& mesh,
-    const renderer::WaterWaveMargin& margin, renderer::WaterCB& constants)
+/// @brief メッシュのローカル AABB の 8 隅をワールドへ変換し、その範囲を求める。
+WorldBounds ComputeMeshWorldBounds(const WaterMesh& mesh, const Transform& transform)
 {
-    renderer::WaterMediumInput medium;
-    // 識別子と変換: 所有者から安定したキーを作り、ワールドからローカルへの変換行を求める。
-    medium.stableOwnerKey = (static_cast<uint64_t>(owner.generation) << 32u) | owner.index;
-    const auto inverseRotation = transform.worldRotation.Inverse();
-    medium.worldToLocalRows = WorldToLocalRows(transform.worldPosition, inverseRotation,
-        {1.0f / transform.worldScale.x, 1.0f / transform.worldScale.y, 1.0f / transform.worldScale.z});
-    // メッシュの AABB の 8 隅をワールドへ変換し、波の余白を足した XZ 範囲を求める。
-    // Y の範囲は岩との交差判定で使う。
     float minimumX = std::numeric_limits<float>::max(), minimumY = minimumX, minimumZ = minimumX;
     float maximumX = -minimumX, maximumY = -minimumX, maximumZ = -minimumX;
     for (uint32_t corner = 0; corner < 8u; ++corner) {
@@ -75,10 +74,13 @@ renderer::WaterMediumInput BuildMediumInput(const WaterComponent& water, const T
         minimumY = (std::min)(minimumY, worldCorner.y);
         maximumY = (std::max)(maximumY, worldCorner.y);
     }
-    medium.worldBoundsXZ = {minimumX - margin.horizontal, minimumZ - margin.horizontal,
-                           maximumX + margin.horizontal, maximumZ + margin.horizontal};
-    // 光学設定: 材質から吸収・散乱・水中の見え方 (距離・歪み・光の段数・コースティクス) を読む。
-    // 値は MediumSetting が範囲へ丸める。
+    return {minimumX, minimumY, minimumZ, maximumX, maximumY, maximumZ};
+}
+
+/// @brief 光学設定: 材質から吸収・散乱・水中の見え方 (距離・歪み・光の段数・コースティクス) を読む。値は MediumSetting が範囲へ丸める。
+void FillMediumOptics(renderer::WaterMediumInput& medium, const WaterComponent& water, const Transform& transform,
+    const asset::MaterialAssetAuthoring* material)
+{
     const auto optics = (material ? asset::ResolveWaterOpticalSettings(*material) : asset::WaterOpticalSettings{});
     medium.opticalEnabled = optics.enabled;
     medium.absorptionPhaseG = {optics.absorption.x, optics.absorption.y, optics.absorption.z, optics.phaseG};
@@ -96,56 +98,100 @@ renderer::WaterMediumInput BuildMediumInput(const WaterComponent& water, const T
     medium.lightSteps = static_cast<int>(MediumSetting(material, "underwaterLightSteps", 48.0f, 16.0f, 64.0f));
     medium.causticsEnabled = MediumSetting(material, "enableCaustics", 0.0f, 0.0f, 1.0f) >= 0.5f;
     medium.causticsIntensity = MediumSetting(material, "causticsIntensity", 1.0f, 0.0f, 100.0f);
+}
+
+/// @brief 除外ボックスが、川の波を立てる岩として使えるなら、定数バッファの岩の配列 (index 番目) へ書く。
+/// 使える箱はほぼ直立・幅が適正で、メッシュの範囲に届く。
+/// @return 岩として書いたら true。
+bool TryWriteWaveRock(const WaterExclusionBox& box, const WorldBounds& bounds, uint32_t index,
+    renderer::WaterCB& constants)
+{
+    const auto rotatedUp = box.inverseWorldRotation * math::Vector3::UP;
+    if (rotatedUp.x * rotatedUp.x + rotatedUp.z * rotatedUp.z > 1.0e-6f) {
+        return false;
+    }
+    const float halfX = box.halfExtent.x / std::abs(box.inverseWorldScale.x);
+    const float halfY = box.halfExtent.y / std::abs(box.inverseWorldScale.y);
+    const float halfZ = box.halfExtent.z / std::abs(box.inverseWorldScale.z);
+    const float minimumWidth = (std::min)(halfX, halfZ);
+    const float maximumWidth = (std::max)(halfX, halfZ);
+    if (minimumWidth < 0.12f || maximumWidth > 3.0f || maximumWidth > 2.0f * minimumWidth
+        || !std::isfinite(halfY)) {
+        return false;
+    }
+    const auto& center = box.worldPosition;
+    const float radius = std::sqrt((4.0f / math::PI) * halfX * halfZ);
+    const float reach = 3.7f * radius;
+    if (center.y + halfY < bounds.minimumY || center.y - halfY > bounds.maximumY
+        || center.x + reach < bounds.minimumX || center.x - reach > bounds.maximumX
+        || center.z + reach < bounds.minimumZ || center.z - reach > bounds.maximumZ) {
+        return false;
+    }
+    constants.riverWaveRocks[2u * index] = {center.x, center.y, center.z, radius};
+    constants.riverWaveRocks[2u * index + 1u].x = halfY;
+    return true;
+}
+
+/// @brief 除外ボックスを媒質へ登録し、岩として使える箱を定数バッファへ書く。
+void RegisterExclusions(const WaterExclusionSnapshot& exclusions, const WorldBounds& bounds,
+    renderer::WaterMediumInput& medium, renderer::WaterCB& constants)
+{
+    medium.exclusions.reserve(exclusions.boxes.size());
+    uint32_t waveRockCount = 0;
+    for (const auto& box : exclusions.boxes) {
+        medium.exclusions.push_back({WorldToLocalRows(box.worldPosition, box.inverseWorldRotation,
+            box.inverseWorldScale), box.halfExtent});
+        if (constants.riverWaveParams.x <= 0.0f || waveRockCount >= renderer::WATER_RIVER_WAVE_ROCK_COUNT) {
+            continue;
+        }
+        if (TryWriteWaveRock(box, bounds, waveRockCount, constants)) {
+            ++waveRockCount;
+        }
+    }
+    constants.riverWaveParams.y = static_cast<float>(waveRockCount);
+}
+
+/// @brief 水中のプルームのうち、密度・半径・散乱が有効なものを媒質へ集める。
+void CollectPlumes(const WaterInteractionFrame& frame, renderer::WaterMediumInput& medium)
+{
+    medium.plumes.reserve(frame.plumes.size());
+    for (const auto& plume : frame.plumes) {
+        if (plume.density <= 0.0f || plume.radius <= 0.0f
+            || (plume.scattering.x <= 0.0f && plume.scattering.y <= 0.0f
+                && plume.scattering.z <= 0.0f)) {
+            continue;
+        }
+        medium.plumes.push_back({{plume.worldPosition.x, plume.worldPosition.y, plume.worldPosition.z, plume.radius},
+                                {plume.scattering.x, plume.scattering.y, plume.scattering.z, plume.density}});
+    }
+}
+
+} // namespace
+
+renderer::WaterMediumInput BuildMediumInput(const WaterComponent& water, const Transform& transform,
+    const WaterMediumContext& context, renderer::WaterCB& constants)
+{
+    renderer::WaterMediumInput medium;
+    // 識別子と変換: 所有者から安定したキーを作り、ワールドからローカルへの変換行を求める。
+    medium.stableOwnerKey = (static_cast<uint64_t>(context.owner.generation) << 32u) | context.owner.index;
+    const auto inverseRotation = transform.worldRotation.Inverse();
+    medium.worldToLocalRows = WorldToLocalRows(transform.worldPosition, inverseRotation,
+        {1.0f / transform.worldScale.x, 1.0f / transform.worldScale.y, 1.0f / transform.worldScale.z});
+    // メッシュの AABB の 8 隅をワールドへ変換し、波の余白を足した XZ 範囲を求める。
+    // Y の範囲は岩との交差判定で使う。
+    const WorldBounds bounds = ComputeMeshWorldBounds(context.mesh, transform);
+    const float margin = context.margin.horizontal;
+    medium.worldBoundsXZ = {bounds.minimumX - margin, bounds.minimumZ - margin,
+                           bounds.maximumX + margin, bounds.maximumZ + margin};
+    FillMediumOptics(medium, water, transform, context.material);
     // 除外ボックス: 水中から除く領域を登録する。
     // 川の波を立てる岩として使える箱 (ほぼ直立・幅が適正・メッシュ範囲に届く) は、定数バッファへも書き込む。
     if (const auto* exclusions = WaterSurfaceExclusions(water, WaterSurfaceReadView::SIMULATION)) {
-        medium.exclusions.reserve(exclusions->boxes.size());
-        uint32_t waveRockCount = 0;
-        for (const auto& box : exclusions->boxes) {
-            medium.exclusions.push_back({WorldToLocalRows(box.worldPosition, box.inverseWorldRotation,
-                box.inverseWorldScale), box.halfExtent});
-            if (constants.riverWaveParams.x <= 0.0f || waveRockCount >= renderer::WATER_RIVER_WAVE_ROCK_COUNT) {
-                continue;
-            }
-            const auto rotatedUp = box.inverseWorldRotation * math::Vector3::UP;
-            if (rotatedUp.x * rotatedUp.x + rotatedUp.z * rotatedUp.z > 1.0e-6f) {
-                continue;
-            }
-            const float halfX = box.halfExtent.x / std::abs(box.inverseWorldScale.x);
-            const float halfY = box.halfExtent.y / std::abs(box.inverseWorldScale.y);
-            const float halfZ = box.halfExtent.z / std::abs(box.inverseWorldScale.z);
-            const float minimumWidth = (std::min)(halfX, halfZ);
-            const float maximumWidth = (std::max)(halfX, halfZ);
-            if (minimumWidth < 0.12f || maximumWidth > 3.0f || maximumWidth > 2.0f * minimumWidth
-                || !std::isfinite(halfY)) {
-                continue;
-            }
-            const auto& center = box.worldPosition;
-            const float radius = std::sqrt((4.0f / math::PI) * halfX * halfZ);
-            const float reach = 3.7f * radius;
-            if (center.y + halfY < minimumY || center.y - halfY > maximumY
-                || center.x + reach < minimumX || center.x - reach > maximumX
-                || center.z + reach < minimumZ || center.z - reach > maximumZ) {
-                continue;
-            }
-            constants.riverWaveRocks[2u * waveRockCount] = {center.x, center.y, center.z, radius};
-            constants.riverWaveRocks[2u * waveRockCount + 1u].x = halfY;
-            ++waveRockCount;
-        }
-        constants.riverWaveParams.y = static_cast<float>(waveRockCount);
+        RegisterExclusions(*exclusions, bounds, medium, constants);
     }
     // 相互作用: 水中のプルームのうち、密度・半径・散乱が有効なものを集める。
     if (const auto interactionSnapshot = WaterInteractionSnapshot(water)) {
-        medium.plumes.reserve(interactionSnapshot->plumes.size());
-        for (const auto& plume : interactionSnapshot->plumes) {
-            if (plume.density <= 0.0f || plume.radius <= 0.0f
-                || (plume.scattering.x <= 0.0f && plume.scattering.y <= 0.0f
-                    && plume.scattering.z <= 0.0f)) {
-                continue;
-            }
-            medium.plumes.push_back({{plume.worldPosition.x, plume.worldPosition.y, plume.worldPosition.z, plume.radius},
-                                    {plume.scattering.x, plume.scattering.y, plume.scattering.z, plume.density}});
-        }
+        CollectPlumes(*interactionSnapshot, medium);
     }
     return medium;
 }

@@ -113,22 +113,27 @@ void AppendPoints(OwnerControlPointList& list, std::size_t count, PointFn pointA
     }
 }
 
+/// @brief 一覧の持ち主の種類と、失敗時にも返す座標空間の初期値。
+struct OwnerListKind {
+    ControlPointOwnerKind kind; ///< 持ち主の種類。
+    ControlPointPositionSpace space; ///< 失敗時にも返す座標空間の初期値。
+};
+
 /// @brief 解決結果を持つ種別 (Water / Spline / Line / Patrol) の一覧を作る共通の手順。
-/// @param[in] kind 持ち主の種類。
-/// @param[in] space 失敗時にも返す座標空間の初期値。
+/// @param[in] listKind 持ち主の種類と座標空間の初期値。
 /// @param[in] component 解決する部品。
 /// @param[in] intent 読み取りの目的。
 /// @param[in] authoring 元データから解決する関数。
 /// @param[in] read 文脈つきで読む関数。
 /// @param[in] fill 有効な解決結果から、座標空間と点列を一覧へ写す関数 (list, snapshot)。
 template<class Component, class AuthoringFn, class ReadFn, class FillFn>
-OwnerControlPointList ResolveSnapshotList(ControlPointOwnerKind kind, ControlPointPositionSpace space,
+OwnerControlPointList ResolveSnapshotList(const OwnerListKind& listKind,
     const Component& component, ControlPointResolveIntent intent, AuthoringFn authoring, ReadFn read, FillFn fill)
 {
     OwnerControlPointList list;
-    list.kind = kind;
+    list.kind = listKind.kind;
     list.traits = ControlPointTraitsOf(component);
-    list.space = space;
+    list.space = listKind.space;
     const auto snapshot = SnapshotFor(intent, authoring, read);
     CopySnapshotHeader(list, snapshot);
     if (snapshot.valid) {
@@ -252,7 +257,7 @@ ControlPointSourceView DescribeControlPointSource(const LODGroupComponent& compo
 OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
     WaterComponent& component, ControlPointResolveIntent intent)
 {
-    return ResolveSnapshotList(ControlPointOwnerKind::WATER, ControlPointPositionSpace::OWNER_LOCAL, component, intent,
+    return ResolveSnapshotList({ControlPointOwnerKind::WATER, ControlPointPositionSpace::OWNER_LOCAL}, component, intent,
         [&] { return ResolveWaterControlPointAuthoring(scene, ownerId, component, component.pointRuntimeMode); },
         [&](ControlPointReadContext context) { return ResolveWaterControlPoints(scene, ownerId, component, context); },
         [&](OwnerControlPointList& list, const auto& snapshot) {
@@ -266,7 +271,7 @@ OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
 OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
     SplineComponent& component, ControlPointResolveIntent intent)
 {
-    return ResolveSnapshotList(ControlPointOwnerKind::SPLINE, ControlPointPositionSpace::OWNER_LOCAL, component, intent,
+    return ResolveSnapshotList({ControlPointOwnerKind::SPLINE, ControlPointPositionSpace::OWNER_LOCAL}, component, intent,
         [&] { return ResolveSplinePointAuthoring(scene, ownerId, component, component.pointRuntimeMode); },
         [&](ControlPointReadContext context) { return ResolveSplinePoints(scene, ownerId, component, context); },
         [&](OwnerControlPointList& list, const auto& snapshot) {
@@ -280,7 +285,7 @@ OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
 OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
     LineRendererComponent& component, ControlPointResolveIntent intent)
 {
-    return ResolveSnapshotList(ControlPointOwnerKind::LINE, ControlPointPositionSpace::OWNER_LOCAL, component, intent,
+    return ResolveSnapshotList({ControlPointOwnerKind::LINE, ControlPointPositionSpace::OWNER_LOCAL}, component, intent,
         [&] { return ResolveLineControlPointAuthoring(scene, ownerId, component, component.pointRuntimeMode); },
         [&](ControlPointReadContext context) { return ResolveLineControlPoints(scene, ownerId, component, context); },
         [&](OwnerControlPointList& list, const auto& snapshot) {
@@ -301,7 +306,7 @@ OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
 OwnerControlPointList ResolveOwnerControlPoints(Scene& scene, EntityID ownerId,
     const NavMeshPatrolComponent& component, ControlPointResolveIntent intent)
 {
-    return ResolveSnapshotList(ControlPointOwnerKind::PATROL, ControlPointPositionSpace::WORLD, component, intent,
+    return ResolveSnapshotList({ControlPointOwnerKind::PATROL, ControlPointPositionSpace::WORLD}, component, intent,
         [&] { return ResolveNavMeshPatrolPointAuthoring(scene, ownerId, component, component.pointRuntimeMode); },
         [&](ControlPointReadContext context) { return ResolveNavMeshPatrolPoints(scene, ownerId, component, context); },
         [&](OwnerControlPointList& list, const auto& snapshot) {

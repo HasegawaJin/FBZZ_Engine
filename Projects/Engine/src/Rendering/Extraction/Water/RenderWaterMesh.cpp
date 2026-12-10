@@ -71,6 +71,203 @@ std::shared_ptr<WaterPatchGrid> AcquireWaterPatchGrid(uint32_t cellsPerPatch, Wa
     return grid;
 }
 
+namespace {
+/// @brief スプライン水面のメッシュを作る。通常メッシュを 1 つのチャンクとして登録し、必要ならクラスターも作る。
+class SplineMeshBuilder {
+public:
+    SplineMeshBuilder(const WaterComponent& water, const WaterSplineSnapshot& spline,
+        const math::Vector2& localExtent, WaterMesh& mesh, renderer::ResourceManager& resources)
+        : m_spline(spline), m_localExtent(localExtent), m_mesh(mesh), m_resources(resources),
+          m_zoneSnapshot(water.simulationZoneSnapshot.get()),
+          m_blendMaterials(m_zoneSnapshot && m_zoneSnapshot->materials.size() == spline.vertices.size()),
+          m_depthCap((std::max)(water.buoyancyDepth, 0.0f))
+    {
+    }
+
+    /// @brief 頂点・インデックス・チャンクを作る。buildSurfaceClusters ならクラスターも作る。
+    void Build(bool buildSurfaceClusters)
+    {
+        // 頂点の準備: ゾーンの材質を頂点ごとにブレンドするかを決め、スプラインの頂点を描画用の頂点へ変換する。
+        // ブレンドするときは、三角形ごとに頂点を複製して材質の添字を持たせる。
+        m_mesh.surfaceClustersAttempted = buildSurfaceClusters;
+        std::vector<renderer::WaterVertex> vertices;
+        std::vector<uint32_t> indices;
+        BuildPrimaryGeometry(vertices, indices);
+        AddChunk(vertices, indices);
+        // クラスターを作らない場合はここで終わる。
+        if (!buildSurfaceClusters) {
+            return;
+        }
+        BuildSurfaceClusters(vertices, indices);
+    }
+
+private:
+    /// @brief スプラインの頂点を、描画用の頂点へ変換する。
+    renderer::WaterVertex MakeVertex(const WaterSplineVertex& source) const
+    {
+        renderer::WaterVertex vertex{};
+        vertex.position = source.localPosition;
+        vertex.uv = {source.localPosition.x / m_localExtent.x + 0.5f,
+            source.localPosition.z / m_localExtent.y + 0.5f};
+        vertex.splineData = {(std::min)(source.depth, m_depthCap),
+            source.worldVelocity.x, source.worldVelocity.z, 1.0f + source.horizonMaterialWeight};
+        vertex.riverTravelTimes = {source.riverTravelTime, source.riverShortTravelTime};
+        return vertex;
+    }
+
+    /// @brief ゾーンの材質を持たせた三角形の 3 頂点を複製して追加する。
+    void AppendZoneTriangle(std::span<const uint32_t, 3> triangle,
+        std::vector<renderer::WaterVertex>& outputVertices) const
+    {
+        static_assert(WATER_ZONE_MAX_BODIES == 32);
+        uint32_t packedReceivers = 0, packedSources = 0;
+        for (uint32_t corner = 0; corner < 3u; ++corner) {
+            const auto& profile = m_zoneSnapshot->materials[triangle[corner]];
+            packedReceivers |= profile.receiver << (corner * 5u);
+            packedSources |= profile.source << (corner * 5u);
+        }
+        for (uint32_t corner = 0; corner < 3u; ++corner) {
+            const uint32_t index = triangle[corner];
+            renderer::WaterVertex vertex = MakeVertex(m_spline.vertices[index]);
+            vertex.zoneMaterial = {static_cast<float>(packedReceivers), static_cast<float>(packedSources),
+                static_cast<float>(corner + 1u), m_zoneSnapshot->materials[index].sourceWeight};
+            outputVertices.push_back(vertex);
+        }
+    }
+
+    /// @brief 通常メッシュの頂点とインデックスを作る。ブレンドするときは三角形ごとに頂点を複製する。
+    void BuildPrimaryGeometry(std::vector<renderer::WaterVertex>& vertices, std::vector<uint32_t>& indices) const
+    {
+        vertices.reserve(m_blendMaterials ? m_spline.triangles.size() * 3u : m_spline.vertices.size());
+        indices.reserve(m_spline.triangles.size() * 3u);
+        if (m_blendMaterials) {
+            for (const auto& triangle : m_spline.triangles) {
+                const auto firstVertex = static_cast<uint32_t>(vertices.size());
+                indices.insert(indices.end(), {firstVertex, firstVertex + 1u, firstVertex + 2u});
+                AppendZoneTriangle(triangle.indices, vertices);
+            }
+            return;
+        }
+        for (const auto& source : m_spline.vertices) {
+            vertices.push_back(MakeVertex(source));
+        }
+        for (const auto& triangle : m_spline.triangles) {
+            indices.insert(indices.end(), triangle.indices.begin(), triangle.indices.end());
+        }
+    }
+
+    /// @brief 通常メッシュの作成: 頂点バッファとインデックスバッファを作り、1 つのチャンクとして登録する。
+    void AddChunk(const std::vector<renderer::WaterVertex>& vertices, const std::vector<uint32_t>& indices)
+    {
+        renderer::RenderWaterPatch chunk;
+        chunk.vertexBuffer = m_resources.Buffers().CreateVertex(vertices.data(),
+            vertices.size() * sizeof(renderer::WaterVertex), static_cast<uint32_t>(sizeof(renderer::WaterVertex)));
+        chunk.indexBuffer = m_resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
+        chunk.indexCount = static_cast<uint32_t>(indices.size());
+        chunk.aabbMin = m_spline.localBoundsMin;
+        chunk.aabbMax = m_spline.localBoundsMax;
+        m_mesh.chunks.push_back(std::move(chunk));
+    }
+
+    /// @brief 簡略化で動かさない頂点を印付ける。
+    /// 材質境界・水平線・深さの上限をまたぐ三角形の頂点は動かさない。
+    std::vector<uint8_t> ComputeProtectedVertices() const
+    {
+        std::vector<uint8_t> protectedVertices(m_spline.vertices.size());
+        for (const auto& triangle : m_spline.triangles) {
+            bool preserveTriangle = false;
+            bool underDepthCap = false, overDepthCap = false;
+            for (uint32_t index : triangle.indices) {
+                const auto& source = m_spline.vertices[index];
+                preserveTriangle |= source.horizonMaterialWeight > 0.0f;
+                underDepthCap |= source.depth < m_depthCap;
+                overDepthCap |= source.depth > m_depthCap;
+                if (m_blendMaterials) {
+                    const auto& firstProfile = m_zoneSnapshot->materials[triangle.indices[0]];
+                    const auto& cornerProfile = m_zoneSnapshot->materials[index];
+                    preserveTriangle |= firstProfile.receiver != cornerProfile.receiver
+                        || firstProfile.source != cornerProfile.source || firstProfile.sourceWeight != cornerProfile.sourceWeight;
+                }
+            }
+            if (preserveTriangle || (underDepthCap && overDepthCap)) {
+                for (uint32_t index : triangle.indices) {
+                    protectedVertices[index] = 1u;
+                }
+            }
+        }
+        return protectedVertices;
+    }
+
+    /// @brief ブレンドするとき、クラスター生成の入力にする共有頂点とインデックス (複製しない) を作る。
+    void BuildSharedGeometry(std::vector<renderer::WaterVertex>& sharedVertices,
+        std::vector<uint32_t>& sharedIndices, size_t indexCount) const
+    {
+        sharedVertices.reserve(m_spline.vertices.size());
+        for (const auto& source : m_spline.vertices) {
+            sharedVertices.push_back(MakeVertex(source));
+        }
+        sharedIndices.reserve(indexCount);
+        for (const auto& triangle : m_spline.triangles) {
+            sharedIndices.insert(sharedIndices.end(), triangle.indices.begin(), triangle.indices.end());
+        }
+    }
+
+    /// @brief ブレンドするとき、クラスターの三角形ごとに頂点を複製して GPU へ上げ、インデックスを振り直す。
+    /// 複数の材質を含む元の三角形は 3 頂点すべての属性を使う。均一な材質領域に追加する三角形でも頂点ごとの補間は必要。
+    /// @return 頂点バッファを作れなければ false。
+    bool UploadClusterVertices(std::vector<uint32_t>& clusterIndices)
+    {
+        std::vector<renderer::WaterVertex> clusterVertices;
+        clusterVertices.reserve(clusterIndices.size());
+        for (size_t triangleOffset = 0; triangleOffset < clusterIndices.size(); triangleOffset += 3) {
+            const std::span<uint32_t, 3> triangle(clusterIndices.data() + triangleOffset, 3u);
+            AppendZoneTriangle(triangle, clusterVertices);
+            for (uint32_t corner = 0; corner < 3u; ++corner) {
+                triangle[corner] = static_cast<uint32_t>(triangleOffset) + corner;
+            }
+        }
+        m_mesh.surfaceClusterVertices = m_resources.Buffers().CreateVertex(clusterVertices.data(),
+            clusterVertices.size() * sizeof(renderer::WaterVertex), static_cast<uint32_t>(sizeof(renderer::WaterVertex)));
+        return m_mesh.surfaceClusterVertices.IsValid();
+    }
+
+    /// @brief クラスターの生成: 保護頂点を保ったままクラスターを作り、失敗したら通常メッシュだけを使う。
+    void BuildSurfaceClusters(const std::vector<renderer::WaterVertex>& vertices, const std::vector<uint32_t>& indices)
+    {
+        // クラスターの準備: 共有頂点の列を用意し、保護する頂点を決める。
+        std::vector<renderer::WaterVertex> sharedVertices;
+        std::vector<uint32_t> sharedIndices;
+        if (m_blendMaterials) {
+            BuildSharedGeometry(sharedVertices, sharedIndices, indices.size());
+        }
+        const std::vector<uint8_t> protectedVertices = ComputeProtectedVertices();
+        auto surfaceClusters = std::make_shared<std::vector<renderer::WaterSurfaceCluster>>();
+        std::vector<uint32_t> clusterIndices;
+        if (!renderer::BuildWaterSurfaceClusters(
+                m_blendMaterials ? sharedVertices : vertices, m_blendMaterials ? sharedIndices : indices,
+                protectedVertices, *surfaceClusters, clusterIndices)) {
+            return;
+        }
+        if (m_blendMaterials && !UploadClusterVertices(clusterIndices)) {
+            return;
+        }
+        m_mesh.surfaceClusterIndices = m_resources.Buffers().CreateIndex(clusterIndices.data(),
+            static_cast<uint32_t>(clusterIndices.size()));
+        if (m_mesh.surfaceClusterIndices.IsValid()) {
+            m_mesh.surfaceClusters = std::move(surfaceClusters);
+        }
+    }
+
+    const WaterSplineSnapshot& m_spline; ///< 元になるスプラインの幾何。
+    const math::Vector2& m_localExtent; ///< 水面のローカル範囲。UV の正規化に使う。
+    WaterMesh& m_mesh; ///< 作るメッシュ。
+    renderer::ResourceManager& m_resources; ///< GPU 資源の確保先。
+    const WaterZoneSnapshot* m_zoneSnapshot; ///< ゾーンの材質。無ければ nullptr。
+    bool m_blendMaterials; ///< ゾーンの材質を頂点ごとにブレンドするか。
+    float m_depthCap; ///< 頂点の水深の上限 [m]。
+};
+}
+
 void BuildSplineWaterMesh(const WaterComponent& water, WaterMesh& mesh,
     renderer::ResourceManager& resources, bool buildSurfaceClusters)
 {
@@ -87,138 +284,7 @@ void BuildSplineWaterMesh(const WaterComponent& water, WaterMesh& mesh,
         || localExtent.x <= 0.0f || localExtent.y <= 0.0f) {
         return;
     }
-
-    // 頂点の準備: ゾーンの材質を頂点ごとにブレンドするかを決め、スプラインの頂点を描画用の頂点へ変換する関数を用意する。
-    // ブレンドするときは、三角形ごとに頂点を複製して材質の添字を持たせる。
-    const auto* zoneSnapshot = water.simulationZoneSnapshot.get();
-    const bool blendMaterials = zoneSnapshot && zoneSnapshot->materials.size() == splineData.vertices.size();
-    mesh.surfaceClustersAttempted = buildSurfaceClusters;
-    std::vector<renderer::WaterVertex> vertices;
-    vertices.reserve(blendMaterials ? splineData.triangles.size() * 3u : splineData.vertices.size());
-    const float depthCap = (std::max)(water.buoyancyDepth, 0.0f);
-    const auto makeVertex = [&](const WaterSplineVertex& source) {
-        renderer::WaterVertex vertex{};
-        vertex.position = source.localPosition;
-        vertex.uv = {source.localPosition.x / localExtent.x + 0.5f,
-            source.localPosition.z / localExtent.y + 0.5f};
-        vertex.splineData = {(std::min)(source.depth, depthCap),
-            source.worldVelocity.x, source.worldVelocity.z, 1.0f + source.horizonMaterialWeight};
-        vertex.riverTravelTimes = {source.riverTravelTime, source.riverShortTravelTime};
-        return vertex;
-    };
-    const auto appendZoneTriangle = [&](std::span<const uint32_t, 3> triangle,
-        std::vector<renderer::WaterVertex>& outputVertices) {
-        static_assert(WATER_ZONE_MAX_BODIES == 32);
-        uint32_t packedReceivers = 0, packedSources = 0;
-        for (uint32_t corner = 0; corner < 3u; ++corner) {
-            const auto& profile = zoneSnapshot->materials[triangle[corner]];
-            packedReceivers |= profile.receiver << (corner * 5u);
-            packedSources |= profile.source << (corner * 5u);
-        }
-        for (uint32_t corner = 0; corner < 3u; ++corner) {
-            const uint32_t index = triangle[corner];
-            renderer::WaterVertex vertex = makeVertex(splineData.vertices[index]);
-            vertex.zoneMaterial = {static_cast<float>(packedReceivers), static_cast<float>(packedSources),
-                static_cast<float>(corner + 1u), zoneSnapshot->materials[index].sourceWeight};
-            outputVertices.push_back(vertex);
-        }
-    };
-    std::vector<uint32_t> indices;
-    indices.reserve(splineData.triangles.size() * 3u);
-    if (blendMaterials) {
-        for (const auto& triangle : splineData.triangles) {
-            const auto firstVertex = static_cast<uint32_t>(vertices.size());
-            indices.insert(indices.end(), {firstVertex, firstVertex + 1u, firstVertex + 2u});
-            appendZoneTriangle(triangle.indices, vertices);
-        }
-    } else {
-        for (const auto& source : splineData.vertices) {
-            vertices.push_back(makeVertex(source));
-        }
-        for (const auto& triangle : splineData.triangles) {
-            indices.insert(indices.end(), triangle.indices.begin(), triangle.indices.end());
-        }
-    }
-
-    // 通常メッシュの作成: 頂点バッファとインデックスバッファを作り、1 つのチャンクとして登録する。
-    // クラスターを作らない場合はここで終わる。
-    renderer::RenderWaterPatch chunk;
-    chunk.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(),
-        vertices.size() * sizeof(renderer::WaterVertex), static_cast<uint32_t>(sizeof(renderer::WaterVertex)));
-    chunk.indexBuffer = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
-    chunk.indexCount = static_cast<uint32_t>(indices.size());
-    chunk.aabbMin = splineData.localBoundsMin;
-    chunk.aabbMax = splineData.localBoundsMax;
-    mesh.chunks.push_back(std::move(chunk));
-    if (!buildSurfaceClusters) {
-        return;
-    }
-
-    // クラスターの準備: 共有頂点の列を用意し、保護する頂点を決める。
-    // 材質境界・水平線・深さの上限をまたぐ三角形の頂点は、簡略化で動かさない。
-    std::vector<renderer::WaterVertex> sharedVertices;
-    std::vector<uint32_t> sharedIndices;
-    if (blendMaterials) {
-        sharedVertices.reserve(splineData.vertices.size());
-        for (const auto& source : splineData.vertices) {
-            sharedVertices.push_back(makeVertex(source));
-        }
-        sharedIndices.reserve(indices.size());
-        for (const auto& triangle : splineData.triangles) {
-            sharedIndices.insert(sharedIndices.end(), triangle.indices.begin(), triangle.indices.end());
-        }
-    }
-    std::vector<uint8_t> protectedVertices(splineData.vertices.size());
-    for (const auto& triangle : splineData.triangles) {
-        bool preserveTriangle = false;
-        bool underDepthCap = false, overDepthCap = false;
-        for (uint32_t index : triangle.indices) {
-            const auto& source = splineData.vertices[index];
-            preserveTriangle |= source.horizonMaterialWeight > 0.0f;
-            underDepthCap |= source.depth < depthCap;
-            overDepthCap |= source.depth > depthCap;
-            if (blendMaterials) {
-                const auto& firstProfile = zoneSnapshot->materials[triangle.indices[0]];
-                const auto& cornerProfile = zoneSnapshot->materials[index];
-                preserveTriangle |= firstProfile.receiver != cornerProfile.receiver
-                    || firstProfile.source != cornerProfile.source || firstProfile.sourceWeight != cornerProfile.sourceWeight;
-            }
-        }
-        if (preserveTriangle || (underDepthCap && overDepthCap))
-            for (uint32_t index : triangle.indices) {
-                protectedVertices[index] = 1u;
-            }
-    }
-    // クラスターの生成: 保護頂点を保ったままクラスターを作り、失敗したら通常メッシュだけを使う。
-    auto surfaceClusters = std::make_shared<std::vector<renderer::WaterSurfaceCluster>>();
-    std::vector<uint32_t> clusterIndices;
-    if (!renderer::BuildWaterSurfaceClusters(
-            blendMaterials ? sharedVertices : vertices, blendMaterials ? sharedIndices : indices,
-            protectedVertices, *surfaceClusters, clusterIndices)) {
-        return;
-    }
-    if (blendMaterials) {
-        // 複数の材質を含む元の三角形は 3 頂点すべての属性を使う。均一な材質領域に追加する三角形でも頂点ごとの補間は必要。
-        std::vector<renderer::WaterVertex> clusterVertices;
-        clusterVertices.reserve(clusterIndices.size());
-        for (size_t triangleOffset = 0; triangleOffset < clusterIndices.size(); triangleOffset += 3) {
-            const std::span<uint32_t, 3> triangle(clusterIndices.data() + triangleOffset, 3u);
-            appendZoneTriangle(triangle, clusterVertices);
-            for (uint32_t corner = 0; corner < 3u; ++corner) {
-                triangle[corner] = static_cast<uint32_t>(triangleOffset) + corner;
-            }
-        }
-        mesh.surfaceClusterVertices = resources.Buffers().CreateVertex(clusterVertices.data(),
-            clusterVertices.size() * sizeof(renderer::WaterVertex), static_cast<uint32_t>(sizeof(renderer::WaterVertex)));
-        if (!mesh.surfaceClusterVertices.IsValid()) {
-            return;
-        }
-    }
-    mesh.surfaceClusterIndices = resources.Buffers().CreateIndex(clusterIndices.data(),
-        static_cast<uint32_t>(clusterIndices.size()));
-    if (mesh.surfaceClusterIndices.IsValid()) {
-        mesh.surfaceClusters = std::move(surfaceClusters);
-    }
+    SplineMeshBuilder(water, splineData, localExtent, mesh, resources).Build(buildSurfaceClusters);
 }
 
 void BuildRectangularWaterMesh(const WaterComponent& water, WaterMesh& mesh,

@@ -54,6 +54,11 @@ private:
         float minHeight = 0.0f; ///< 地形の高さの最小値 [m]。
         float maxHeight = 0.0f; ///< 地形の高さの最大値 [m]。
     };
+    /// @brief 地形 1 つを検証し、高さの範囲を求める。
+    /// @param[in] previous 前回の検証結果。無ければ nullptr。連続した高さの編集では、変更領域だけの検証に使う。
+    /// @param[in] upright 地形が傾いていないか。
+    static Validation ValidateTerrain(const TerrainComponent& terrain, uint64_t content, const Validation* previous,
+        bool upright);
     uint64_t m_sceneGeneration = 0; ///< 検証結果を作った Scene の世代番号。Scene が作り直されたら捨てる。
     std::unordered_map<uint64_t, Validation> m_validations; ///< 地形の識別用ハッシュごとの検証結果。
 };
@@ -112,10 +117,18 @@ private:
 [[nodiscard]] FBZZ_ENGINE_API math::Vector2 ResolveWaterTerrainBakeResolution(const WaterTerrainInfoInputs& inputs,
     const WaterComponent& water, const Transform& transform, WaterSurfaceReadView view);
 
+/// @brief 水深と岸泡を求める水面側の設定。
+struct WaterTerrainDepthSettings {
+    float meanWaterY; ///< 基準水位の world Y [m]。
+    float depthLimit; ///< 水深の上限 [m]。正の有限値。
+    float foamThreshold; ///< 岸泡が出始める水深 [m]。
+    float foamFade; ///< 岸泡が消えるまでの水深の幅 [m]。0 以上。
+};
+
 /// @return 不正入力/結果では false、out 未変更。holes/範囲外を含め底が無い場合は成功し hasBottom=false。
 /// @note 全 Terrain の最上交点を選び、水位より上の Terrain も dry として残す。深度-buffer の視線距離とは別の鉛直地形水深。
 FBZZ_ENGINE_API bool TrySampleWaterTerrainInfo(const WaterTerrainInfoInputs& inputs, math::Vector2 worldXZ,
-    float meanWaterY, float depthLimit, float foamThreshold, float foamFade, WaterTerrainSample& out);
+    const WaterTerrainDepthSettings& depth, WaterTerrainSample& out);
 
 /// @return 有限で有効な water/settings の更新署名。失敗時は false、out 未変更。
 /// @note Terrain 内容・water world TRS/extent/depthLimit・foam 設定・解像度を含み、camera/波の時刻を含めない。

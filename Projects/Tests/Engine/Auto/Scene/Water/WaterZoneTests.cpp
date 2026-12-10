@@ -181,7 +181,7 @@ TEST_F(WaterZoneTest, BuildsOneNonOverlappingUnionAndSplitsPartialSharedEdges)
     scene::Transform transform;
     scene::WaterZoneSnapshot zone;
     std::string diagnostic;
-    ASSERT_TRUE(scene::BuildWaterZoneSnapshot(sources, {}, transform, 10.0f, 1000.0f,
+    ASSERT_TRUE(scene::BuildWaterZoneSnapshot(sources, {}, transform, {10.0f, 1000.0f},
         zone, diagnostic)) << diagnostic;
     EXPECT_NEAR(SurfaceArea(zone.geometry), 20.0, 1.0e-5);
     EXPECT_TRUE(ContainsPoint(zone.geometry, 1.0f, 2.0f));
@@ -213,7 +213,7 @@ TEST_F(WaterZoneTest, PreservesHolesAndDisconnectedBodies)
     scene::Transform transform;
     scene::WaterZoneSnapshot zone;
     std::string diagnostic;
-    ASSERT_TRUE(scene::BuildWaterZoneSnapshot(sources, {}, transform, 10.0f, 1000.0f,
+    ASSERT_TRUE(scene::BuildWaterZoneSnapshot(sources, {}, transform, {10.0f, 1000.0f},
         zone, diagnostic)) << diagnostic;
     EXPECT_NEAR(SurfaceArea(zone.geometry), 16.0, 1.0e-5);
     EXPECT_FALSE(ContainsPoint(zone.geometry, 2.0f, 2.0f));
@@ -233,7 +233,7 @@ TEST_F(WaterZoneTest, HigherPriorityContainedSourcesWinRegardlessOfWhichIsTheOwn
     ASSERT_NE(owner, nullptr);
     ASSERT_NE(member, nullptr);
     auto sources = MakeSources(owner, 0, member, 10);
-    ASSERT_TRUE(scene::BuildWaterZoneSnapshot(sources, {}, transform, 10.0f, 1000.0f,
+    ASSERT_TRUE(scene::BuildWaterZoneSnapshot(sources, {}, transform, {10.0f, 1000.0f},
         zone, diagnostic)) << diagnostic;
     scene::WaterSplineSample sample;
     ASSERT_TRUE(scene::TrySampleWaterSpline(zone.geometry, 0.0f, 0.0f, sample));
@@ -244,7 +244,7 @@ TEST_F(WaterZoneTest, HigherPriorityContainedSourcesWinRegardlessOfWhichIsTheOwn
     ASSERT_NE(owner, nullptr);
     ASSERT_NE(member, nullptr);
     sources = MakeSources(owner, 10, member, 0);
-    ASSERT_TRUE(scene::BuildWaterZoneSnapshot(sources, {}, transform, 10.0f, 1000.0f,
+    ASSERT_TRUE(scene::BuildWaterZoneSnapshot(sources, {}, transform, {10.0f, 1000.0f},
         zone, diagnostic)) << diagnostic;
     ASSERT_TRUE(scene::TrySampleWaterSpline(zone.geometry, 0.0f, 0.0f, sample));
     EXPECT_NEAR(sample.baseHeightOffset, 5.0f, testkit::kTolerance);
@@ -264,7 +264,7 @@ TEST_F(WaterZoneTest, RiverMouthBlendsAtItsEndpointAndBlendLengthAtDefaultPriori
     riverTransform.SetWorldPosition({riverTransform.worldPosition.x, 8.0f, riverTransform.worldPosition.z});
     scene::WaterSplineSnapshot riverSnapshot;
     ASSERT_TRUE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_RIVER,
-        riverPoints, 2, riverTransform, riverSnapshot, 10.0f, 1000.0f));
+        riverPoints, 2, riverTransform, riverSnapshot, {10.0f, 1000.0f}));
     auto river = std::make_shared<const scene::WaterSplineSnapshot>(std::move(riverSnapshot));
     const std::array<scene::WaterZoneSource, 2> sources{{{owner, 0}, {river, 0}}};
     const std::array<scene::WaterZoneMouthInput, 1> mouths{{
@@ -274,7 +274,7 @@ TEST_F(WaterZoneTest, RiverMouthBlendsAtItsEndpointAndBlendLengthAtDefaultPriori
     scene::WaterZoneSnapshot zone;
     std::string diagnostic;
     ASSERT_TRUE(scene::BuildWaterZoneSnapshot(sources, mouths, ownerTransform,
-        10.0f, 1.0f, zone, diagnostic, true)) << diagnostic;
+        {10.0f, 1.0f, true}, zone, diagnostic)) << diagnostic;
     ASSERT_EQ(zone.materials.size(), zone.geometry.vertices.size());
     scene::WaterSplineSample sample;
     ASSERT_TRUE(scene::TrySampleWaterSpline(zone.geometry, 5.0f, 0.0f, sample));
@@ -328,7 +328,7 @@ TEST_F(WaterZoneTest, TributaryUsesTheSpecifiedReceiverInTheSameZone)
     scene::Transform transform;
     scene::WaterSplineSnapshot spline;
     ASSERT_TRUE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_RIVER,
-        points, 2, transform, spline, 10.0f, 1000.0f));
+        points, 2, transform, spline, {10.0f, 1000.0f}));
     const auto tributary = std::make_shared<const scene::WaterSplineSnapshot>(std::move(spline));
     const std::array<scene::WaterZoneSource, 3> sources{{{owner, 0}, {receiver, 0}, {tributary, 0}}};
     const std::array<scene::WaterZoneMouthInput, 1> mouths{{
@@ -336,7 +336,7 @@ TEST_F(WaterZoneTest, TributaryUsesTheSpecifiedReceiverInTheSameZone)
     }};
     scene::WaterZoneSnapshot zone;
     std::string diagnostic;
-    ASSERT_TRUE(scene::BuildWaterZoneSnapshot(sources, mouths, transform, 10.0f, 1.0f, zone, diagnostic)) << diagnostic;
+    ASSERT_TRUE(scene::BuildWaterZoneSnapshot(sources, mouths, transform, {10.0f, 1.0f}, zone, diagnostic)) << diagnostic;
     scene::WaterSplineSample sample;
     ASSERT_TRUE(scene::TrySampleWaterSpline(zone.geometry, 5.0f, 0.0f, sample));
     EXPECT_NEAR(sample.baseHeightOffset, 3.0f, testkit::kTolerance);
@@ -359,8 +359,7 @@ TEST_F(WaterZoneTest, RelativeSurfaceOffsetsSurviveLargeWorldHeightAndTranslated
     ownerTransform.SetWorldPosition({ownerTransform.worldPosition.x, baseY, ownerTransform.worldPosition.z});
     scene::WaterZoneSnapshot tallZone;
     std::string diagnostic;
-    ASSERT_TRUE(scene::BuildWaterZoneSnapshot(sources, {}, ownerTransform, 10.0f,
-        1000.0f, tallZone, diagnostic)) << diagnostic;
+    ASSERT_TRUE(scene::BuildWaterZoneSnapshot(sources, {}, ownerTransform, {10.0f, 1000.0f}, tallZone, diagnostic)) << diagnostic;
     scene::WaterSplineSample sample;
     ASSERT_TRUE(scene::TrySampleWaterSpline(tallZone.geometry, 5.0f, 5.0f, sample));
     EXPECT_NEAR(sample.baseHeightOffset, 1.0f, testkit::kTolerance);
@@ -380,9 +379,9 @@ TEST_F(WaterZoneTest, RelativeSurfaceOffsetsSurviveLargeWorldHeightAndTranslated
     const auto originSources = MakeSources(originOwner, 0, originMember, 0);
     const auto shiftedSources = MakeSources(shiftedOwner, 0, shiftedMember, 0);
     ASSERT_TRUE(scene::BuildWaterZoneSnapshot(originSources, {}, scene::Transform{},
-        10.0f, 1000.0f, originZone, diagnostic)) << diagnostic;
+        {10.0f, 1000.0f}, originZone, diagnostic)) << diagnostic;
     ASSERT_TRUE(scene::BuildWaterZoneSnapshot(shiftedSources, {}, scene::Transform{},
-        10.0f, 1000.0f, shiftedZone, diagnostic)) << diagnostic;
+        {10.0f, 1000.0f}, shiftedZone, diagnostic)) << diagnostic;
     EXPECT_NEAR(SurfaceArea(originZone.geometry), 2.0, 1.0e-5);
     EXPECT_NEAR(SurfaceArea(shiftedZone.geometry), SurfaceArea(originZone.geometry), 1.0e-5);
 
@@ -393,7 +392,7 @@ TEST_F(WaterZoneTest, RelativeSurfaceOffsetsSurviveLargeWorldHeightAndTranslated
     const auto tinySources = MakeSources(broadSource, 0, tinySource, 1);
     scene::WaterZoneSnapshot tinyZone;
     ASSERT_TRUE(scene::BuildWaterZoneSnapshot(tinySources, {}, scene::Transform{},
-        10.0f, 1000.0f, tinyZone, diagnostic)) << diagnostic;
+        {10.0f, 1000.0f}, tinyZone, diagnostic)) << diagnostic;
     EXPECT_NEAR(SurfaceArea(tinyZone.geometry),
         SurfaceArea(*broadSource) + SurfaceArea(*tinySource), 2.0e-12);
     ASSERT_TRUE(scene::TrySampleWaterSpline(tinyZone.geometry, 0.200005f, 0.000005f, sample));
@@ -412,7 +411,7 @@ TEST_F(WaterZoneTest, SupportsSeparateRiverMouthsAtBothEndpoints)
     riverTransform.SetWorldPosition({riverTransform.worldPosition.x, 4.0f, riverTransform.worldPosition.z});
     scene::WaterSplineSnapshot riverSnapshot;
     ASSERT_TRUE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_RIVER,
-        riverPoints, 2, riverTransform, riverSnapshot, 10.0f, 1000.0f));
+        riverPoints, 2, riverTransform, riverSnapshot, {10.0f, 1000.0f}));
     const auto river = std::make_shared<const scene::WaterSplineSnapshot>(std::move(riverSnapshot));
     const std::array<scene::WaterZoneSource, 2> sources{{{owner, 0}, {river, 0}}};
     const std::array<scene::WaterZoneMouthInput, 2> mouths{{
@@ -424,7 +423,7 @@ TEST_F(WaterZoneTest, SupportsSeparateRiverMouthsAtBothEndpoints)
     testkit::RecordingLogSink logSink;
     testkit::ScopedLogSink scopedLogSink(&logSink);
     const bool built = scene::BuildWaterZoneSnapshot(sources, mouths, scene::Transform{},
-        10.0f, 1000.0f, zone, diagnostic);
+        {10.0f, 1000.0f}, zone, diagnostic);
     std::string failureDetails = diagnostic;
     for (const core::LogEntry& entry : logSink.entries) {
         if (entry.message.find("WaterZone topology:") == std::string::npos) {
@@ -461,7 +460,7 @@ TEST_F(WaterZoneTest, PreservesFloatRepresentableThinMemberAdjacentToOwner)
     scene::WaterZoneSnapshot zone;
     std::string diagnostic;
     ASSERT_TRUE(scene::BuildWaterZoneSnapshot(sources, {}, scene::Transform{},
-        10.0f, 1000.0f, zone, diagnostic)) << diagnostic;
+        {10.0f, 1000.0f}, zone, diagnostic)) << diagnostic;
     EXPECT_NEAR(SurfaceArea(zone.geometry), 10.0 + 1.0e-12, 1.0e-13);
 }
 
@@ -493,7 +492,7 @@ TEST_F(WaterZoneTest, CanonicalizesEquivalentClippingIntersectionsForTransformed
         ownerTransform.worldPosition = {testCase.originX, 0.0f, testCase.originZ};
         scene::WaterZoneSnapshot zone;
         ASSERT_TRUE(scene::BuildWaterZoneSnapshot(sources, {}, ownerTransform,
-            10.0f, 1000.0f, zone, diagnostic)) << diagnostic;
+            {10.0f, 1000.0f}, zone, diagnostic)) << diagnostic;
         ASSERT_FALSE(zone.boundaryEdges.empty());
         EXPECT_NEAR(SurfaceArea(zone.geometry), 116.0, 0.02);
     }
@@ -512,7 +511,7 @@ TEST_F(WaterZoneTest, RejectsUnsupportedOwnerRotationWithoutChangingOutput)
     out.geometry.vertices.push_back({});
     std::string diagnostic;
     EXPECT_FALSE(scene::BuildWaterZoneSnapshot(sources, {}, invalidTransform,
-        10.0f, 1.0f, out, diagnostic));
+        {10.0f, 1.0f}, out, diagnostic));
     EXPECT_FALSE(diagnostic.empty());
     EXPECT_EQ(out.geometry.signature, 91u);
     EXPECT_EQ(out.geometry.vertices.size(), 1u);
@@ -529,7 +528,7 @@ TEST_F(WaterZoneTest, AcceptsDryWaterAndRejectsAmbiguousTranslatedObliqueInterse
     scene::WaterZoneSnapshot dryZone;
     std::string diagnostic;
     ASSERT_TRUE(scene::BuildWaterZoneSnapshot(drySources, {}, scene::Transform{},
-        0.0f, 1000.0f, dryZone, diagnostic)) << diagnostic;
+        {0.0f, 1000.0f}, dryZone, diagnostic)) << diagnostic;
     scene::WaterSplineSample sample;
     ASSERT_TRUE(scene::TrySampleWaterSpline(dryZone.geometry, 3.5f, 2.0f, sample));
     EXPECT_FLOAT_EQ(sample.depth, 0.0f);
@@ -556,7 +555,7 @@ TEST_F(WaterZoneTest, AcceptsDryWaterAndRejectsAmbiguousTranslatedObliqueInterse
     obliqueZone.geometry.signature = 77;
     obliqueZone.geometry.vertices.push_back({});
     const bool built = scene::BuildWaterZoneSnapshot(sources, {}, scene::Transform{},
-        10.0f, 1000.0f, obliqueZone, diagnostic);
+        {10.0f, 1000.0f}, obliqueZone, diagnostic);
     if (!built) {
         EXPECT_FALSE(diagnostic.empty());
         EXPECT_EQ(obliqueZone.geometry.signature, 77u);

@@ -523,7 +523,7 @@ TEST_F(TerrainAuthoringTest, FitLakeShoreFollowsConcavityAndRejectsAnOpenSearch)
     ASSERT_EQ(water.splineSamplesPerSegment, 1u);
     scene::WaterSplineSnapshot mesh;
     ASSERT_TRUE(scene::BuildWaterSplineSnapshot(water.surfaceShape, water.splinePoints,
-        water.splineSamplesPerSegment, lake.transform, mesh, water.buoyancyDepth));
+        water.splineSamplesPerSegment, lake.transform, mesh, {water.buoyancyDepth}));
     scene::WaterSplineSample sample;
     EXPECT_TRUE(scene::TrySampleWaterSpline(mesh, 6.0f, 6.0f, sample));
     EXPECT_FLOAT_EQ(sample.depth, water.buoyancyDepth);
@@ -794,7 +794,7 @@ TEST_F(TerrainAuthoringTest, LakeUsesSpillHeightAndKeepsTheIslandDry)
     EXPECT_NEAR(water.lakePlaneHeight, 2.5f, 0.001f);
     scene::WaterSplineSnapshot mesh;
     ASSERT_TRUE(scene::BuildWaterSplineSnapshot(water.surfaceShape, water.splinePoints,
-        water.splineSamplesPerSegment, owner.transform, mesh, water.buoyancyDepth, water.splineMeshCellSize, water.lakeIslandPoints));
+        water.splineSamplesPerSegment, owner.transform, mesh, {water.buoyancyDepth, water.splineMeshCellSize, water.lakeIslandPoints}));
     scene::WaterSplineSample sample;
     EXPECT_TRUE(scene::TrySampleWaterSpline(mesh, 4, 4, sample));
     EXPECT_FALSE(scene::TrySampleWaterSpline(mesh, 5, 4, sample));
@@ -1603,7 +1603,7 @@ TEST_F(TerrainAuthoringTest, FlowNetworkBuildsAndUndoesAConnectedWaterfall)
         const auto* water = node.GetComponent<scene::WaterComponent>();
         scene::WaterSplineSnapshot snapshot;
         return water && scene::BuildWaterSplineSnapshot(water->surfaceShape, water->splinePoints,
-            water->splineSamplesPerSegment, node.transform, snapshot, water->buoyancyDepth, 100.0f)
+            water->splineSamplesPerSegment, node.transform, snapshot, {water->buoyancyDepth, 100.0f})
             && scene::GetWaterfallRiverSection(snapshot, atStart, !atStart, out);
     };
     ASSERT_TRUE(readSection(*upstream, false, geometry.source));
@@ -1731,7 +1731,7 @@ TEST_F(TerrainAuthoringTest, FlowNetworkWaterPreviewExtendsTributariesOntoTheDow
         ASSERT_NE(river, nullptr);
         const auto& component = *river->GetComponent<scene::WaterComponent>();
         ASSERT_TRUE(scene::BuildWaterSplineSnapshot(component.surfaceShape, component.splinePoints,
-            component.splineSamplesPerSegment, river->transform, water.emplace_back(), component.buoyancyDepth, component.splineMeshCellSize));
+            component.splineSamplesPerSegment, river->transform, water.emplace_back(), {component.buoyancyDepth, component.splineMeshCellSize}));
     }
     constexpr std::array OFFSETS{math::Vector2{1, 0}, math::Vector2{1, 1}, math::Vector2{0, 1}, math::Vector2{-1, 1},
         math::Vector2{-1, 0}, math::Vector2{-1, -1}, math::Vector2{0, -1}, math::Vector2{1, -1}};

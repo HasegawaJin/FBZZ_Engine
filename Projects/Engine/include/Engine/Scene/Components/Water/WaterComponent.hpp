@@ -345,21 +345,38 @@ struct WaterComponent {
     static constexpr float WAVE_GROUP_COS = 0.852525f;
     static constexpr float WAVE_GROUP_SIN = 0.522687f; ///< 波群の向きを基波から 0.55 rad 回転するための正弦値。
 
+    /// @brief 波の群の包絡を求めるときの波 1 本ぶんの入力。
+    struct WaveGroupWave {
+        int index = 0; ///< 波の番号 [0,15]。群の波長帯と傾ける向きをここから決める。
+        math::Vector2 direction; ///< 波成分の正規化済みワールド XZ 進行方向。
+        float k = 0.0f; ///< 波数 (rad/m)。
+        float omega = 0.0f; ///< 角周波数 (rad/s)。
+        float phaseOffsetRadians = 0.0f; ///< 波の位相に加える初期位相 (rad)。
+    };
+
     /// @brief 波の «群» の包絡 [1-depth, 1+depth]。振幅にそのまま掛ける。
     /// @note 正弦を 4 本足しただけでは全波頭が同じ高さ・形になる。実海面は近い周波数の «うなり»
     /// @note で波が群れ、大きい塊と凪の区間が交互に来る。
-    /// @param[in] index 波の番号 [0,15]。群の波長帯と傾ける向きをここから決める。
+    /// @param[in] wave 包絡を求める波。index から群の波長帯と傾ける向きを決める。
+    /// @param[in] worldXZ 評価するワールド XZ 位置。
+    /// @param[in] time 時刻 [s]。
+    /// @param[in] depth 群の深さ (waveGrouping)。0 以下なら 1 を返す。
     /// @note 群の角周波数を r*omega/2 にするのは、深水波の群速度が位相速度の 1/2 だから。
     /// @note これで «群はゆっくり進み、個々の波頭がその中を追い越していく» 見え方になる。
     /// @warning Water.hlsl の WaveGroupEnvelope と同じ式であること。片方だけ変えると、
     /// @note 見えている波と浮力が別の水面になる。
-    static float WaveGroupEnvelope(int index, math::Vector2 direction, float k, float omega,
-                                   float worldX, float worldZ, float time, float depth,
-                                   float phaseOffsetRadians = 0.0f)
+    static float WaveGroupEnvelope(const WaveGroupWave& wave, math::Vector2 worldXZ, float time, float depth)
     {
         if (depth <= 0.0001f) {
             return 1.0f;
         }
+        const int index = wave.index;
+        const math::Vector2 direction = wave.direction;
+        const float k = wave.k;
+        const float omega = wave.omega;
+        const float worldX = worldXZ.x;
+        const float worldZ = worldXZ.y;
+        const float phaseOffsetRadians = wave.phaseOffsetRadians;
         const int band = (std::max)(index, 0) % 4;
         const float ratio = 0.09f + 0.035f * static_cast<float>(band);
         const float sign  = (index & 1) ? -1.0f : 1.0f;
@@ -546,19 +563,19 @@ struct WaterComponent {
         return std::isfinite(speed) ? (std::clamp)(speed, 0.0f, 2.0f) : 1.0f;
     }
 
-    /// @note 保存しない。公開入力の直接編集も検出し、同一設定では超越関数を再評価しない。
-    void PrepareWaveCache(WaterSurfaceReadView view = WaterSurfaceReadView::LIVE_QUERY) const
+    /// @brief 前回のキャッシュが今の波の入力と一致しているかを調べる。
+    /// @param[in] waveSpeed 波の速度倍率。
+    /// @param[in] depthSignature 水深場の署名。0 は水深場なし。
+    /// @param[in] attenuationDepth 浅瀬の減衰しきい値 [m]。
+    /// @param[in] activeCount 有効な基波の数。
+    /// @return 一致していれば true。
+    bool IsWaveCacheCurrent(float waveSpeed, uint64_t depthSignature, float attenuationDepth, size_t activeCount) const
     {
-        const WaterDepthField* depth = EffectiveDepthField(view);
-        const float attenuationDepth = EffectiveWaveAttenuationDepth(view);
-        const float waveSpeed = WaveSpeedMultiplier();
-        const uint64_t depthSignature = depth ? depth->signature : 0;
         bool same = m_waveCacheValid && m_cachedWaveCount == waveCount
                  && m_cachedSpread == waveSpread && m_cachedGrouping == waveGrouping
                  && m_cachedWaveSpeedMultiplier == waveSpeed
                  && m_cachedDepthSignature == depthSignature
                  && m_cachedAttenuationDepth == attenuationDepth;
-        const size_t activeCount = (std::min)(static_cast<size_t>(waveCount), waves.size());
         for (size_t i = 0; same && i < activeCount; ++i) {
             const auto& a = waves[i];
             const auto& b = m_cachedWaves[i];
@@ -566,9 +583,15 @@ struct WaterComponent {
                 && a.amplitude == b.amplitude && a.wavelength == b.wavelength && a.steepness == b.steepness
                 && a.phaseOffsetRadians == b.phaseOffsetRadians;
         }
-        if (same) {
-            return;
-        }
+        return same;
+    }
+
+    /// @brief キャッシュの照合用入力を今の値で保存し、解決結果を空に戻す。
+    /// @param[in] waveSpeed 波の速度倍率。
+    /// @param[in] depthSignature 水深場の署名。
+    /// @param[in] attenuationDepth 浅瀬の減衰しきい値 [m]。
+    void StoreWaveCacheKey(float waveSpeed, uint64_t depthSignature, float attenuationDepth) const
+    {
         m_cachedWaves = waves;
         m_cachedWaveCount = waveCount;
         m_cachedSpread = waveSpread;
@@ -581,41 +604,47 @@ struct WaterComponent {
         m_horizontalDisplacementBound = 0.0f;
         m_horizontalWaveScale = 1.0f;
         m_horizontalContraction = 0.0f;
-        float baseHeightSum = 0.0f;
-        const float grouping = math::Clamp01(waveGrouping);
-        // float の丸めを含む方向の正規化と回転に備え、上限に小さな余裕を加える。
-        const float peak = (1.0f + grouping + grouping * 0.195f) * WaveSpreadAmplitudeSum(waveSpread)
-            * (1.0f + 32.0f * std::numeric_limits<float>::epsilon());
-        for (size_t i = 0; i < activeCount; ++i) {
-            const auto& wave = waves[i];
-            baseHeightSum += (std::max)(wave.amplitude, 0.0f);
-            if (wave.amplitude < 0.0001f || wave.wavelength <= 0.0001f
-                || !std::isfinite(wave.phaseOffsetRadians)) {
-                continue;
-            }
-            const float directionLengthSq = wave.direction.LengthSq();
-            if (!std::isfinite(directionLengthSq) || directionLengthSq <= 1.0e-8f) {
-                continue;
-            }
-            // 物理と水域照会の波は描画の分割数・カメラ・LOD に依存させない。
-            const float k = math::TWO_PI / wave.wavelength;
-            m_contraction += math::Clamp01(wave.steepness) * wave.amplitude * peak * k;
-            const float omega = std::sqrt(9.8f * k) * waveSpeed;
-            const math::Vector2 direction = wave.direction.Normalized();
-            for (int component = 0; component < 2; ++component) {
-                const auto part = WaveSpreadComponent(static_cast<int>(i), component, direction, waveSpread);
-                if (part.amplitudeScale <= 0.001f) {
-                    continue;
-                }
-                auto& resolved = m_resolvedWaves[m_resolvedCount++];
-                resolved = { part.direction, k, omega, wave.amplitude * part.amplitudeScale,
-                    math::Clamp01(wave.steepness) * wave.amplitude * part.amplitudeScale,
-                    wave.phaseOffsetRadians, static_cast<int>(i) };
-                m_horizontalDisplacementBound += std::abs(resolved.horizontalAmplitude) * (1.0f + grouping);
-            }
+    }
+
+    /// @brief 基波 1 本を方向広がりの成分へ解決し、収縮率と水平変位の上限へ足す。
+    /// @param[in] i waves 内の基波の添字。
+    /// @param[in] waveSpeed 波の速度倍率。
+    /// @param[in] grouping 0 から 1 に収めた波群の強さ。
+    /// @param[in] peak 包絡と広がりを含めた振幅の上限倍率。
+    void ResolveWaveComponents(size_t i, float waveSpeed, float grouping, float peak) const
+    {
+        const auto& wave = waves[i];
+        if (wave.amplitude < 0.0001f || wave.wavelength <= 0.0001f
+            || !std::isfinite(wave.phaseOffsetRadians)) {
+            return;
         }
-        // 微小な方向分散成分も含め、RenderWaterExtractor.cpp と同じ波頂補正前の基準高を使う。
-        m_waveHeightBound = baseHeightSum * ((1.0f + grouping) * WaveSpreadAmplitudeSum(waveSpread));
+        const float directionLengthSq = wave.direction.LengthSq();
+        if (!std::isfinite(directionLengthSq) || directionLengthSq <= 1.0e-8f) {
+            return;
+        }
+        // 物理と水域照会の波は描画の分割数・カメラ・LOD に依存させない。
+        const float k = math::TWO_PI / wave.wavelength;
+        m_contraction += math::Clamp01(wave.steepness) * wave.amplitude * peak * k;
+        const float omega = std::sqrt(9.8f * k) * waveSpeed;
+        const math::Vector2 direction = wave.direction.Normalized();
+        for (int component = 0; component < 2; ++component) {
+            const auto part = WaveSpreadComponent(static_cast<int>(i), component, direction, waveSpread);
+            if (part.amplitudeScale <= 0.001f) {
+                continue;
+            }
+            auto& resolved = m_resolvedWaves[m_resolvedCount++];
+            resolved = { part.direction, k, omega, wave.amplitude * part.amplitudeScale,
+                math::Clamp01(wave.steepness) * wave.amplitude * part.amplitudeScale,
+                wave.phaseOffsetRadians, static_cast<int>(i) };
+            m_horizontalDisplacementBound += std::abs(resolved.horizontalAmplitude) * (1.0f + grouping);
+        }
+    }
+
+    /// @brief 水深の勾配を含む水平逆写像の収縮率と、収束のための水平変位倍率を決める。
+    /// @param[in] depth 参照する水深場。無ければ nullptr。
+    /// @param[in] attenuationDepth 浅瀬の減衰しきい値 [m]。
+    void UpdateHorizontalContraction(const WaterDepthField* depth, float attenuationDepth) const
+    {
         float attenuationGradient = 0.0f;
         if (attenuationDepth > 0.0f && depth
             && depth->attenuationDepth == attenuationDepth
@@ -629,6 +658,32 @@ struct WaterComponent {
         }
         m_horizontalContraction = m_horizontalWaveScale
             * (m_contraction + m_horizontalDisplacementBound * attenuationGradient);
+    }
+
+    /// @note 保存しない。公開入力の直接編集も検出し、同一設定では超越関数を再評価しない。
+    void PrepareWaveCache(WaterSurfaceReadView view = WaterSurfaceReadView::LIVE_QUERY) const
+    {
+        const WaterDepthField* depth = EffectiveDepthField(view);
+        const float attenuationDepth = EffectiveWaveAttenuationDepth(view);
+        const float waveSpeed = WaveSpeedMultiplier();
+        const uint64_t depthSignature = depth ? depth->signature : 0;
+        const size_t activeCount = (std::min)(static_cast<size_t>(waveCount), waves.size());
+        if (IsWaveCacheCurrent(waveSpeed, depthSignature, attenuationDepth, activeCount)) {
+            return;
+        }
+        StoreWaveCacheKey(waveSpeed, depthSignature, attenuationDepth);
+        float baseHeightSum = 0.0f;
+        const float grouping = math::Clamp01(waveGrouping);
+        // float の丸めを含む方向の正規化と回転に備え、上限に小さな余裕を加える。
+        const float peak = (1.0f + grouping + grouping * 0.195f) * WaveSpreadAmplitudeSum(waveSpread)
+            * (1.0f + 32.0f * std::numeric_limits<float>::epsilon());
+        for (size_t i = 0; i < activeCount; ++i) {
+            baseHeightSum += (std::max)(waves[i].amplitude, 0.0f);
+            ResolveWaveComponents(i, waveSpeed, grouping, peak);
+        }
+        // 微小な方向分散成分も含め、RenderWaterExtractor.cpp と同じ波頂補正前の基準高を使う。
+        m_waveHeightBound = baseHeightSum * ((1.0f + grouping) * WaveSpreadAmplitudeSum(waveSpread));
+        UpdateHorizontalContraction(depth, attenuationDepth);
         m_waveCacheValid = true;
     }
 
@@ -656,6 +711,28 @@ struct WaterComponent {
     }
 
 private:
+    struct ReflectEditState; ///< Reflect の前に控える、変更の有無を判定するための編集前の値。
+    struct ReflectIntEdits; ///< IReflector が uint32_t を扱えないため int で編集する格子・LOD の値。
+    /// @brief Reflect の前に、変更の有無を後で判定するための編集前の値を控える。
+    [[nodiscard]] ReflectEditState CaptureReflectEditState() const;
+    /// @brief 格子・LOD の値を範囲内へ丸めて int の編集値にする。
+    [[nodiscard]] ReflectIntEdits MakeReflectIntEdits() const;
+    /// @brief 格子の解像度・LOD・遠景の海の設定を登録する。
+    void ReflectGridAndLod(IReflector& r, ReflectIntEdits& edits);
+    /// @brief 水面の範囲と形状、制御点とベイク結果の設定を登録する。
+    void ReflectShapeAndControlPoints(IReflector& r);
+    /// @brief 制御点がインラインのときだけ、スプラインの点を読み書きする。
+    void ReflectInlineSplinePoints(IReflector& r);
+    /// @brief スプラインの分割数とメッシュのセル寸法を登録する。
+    void ReflectSplineSampling(IReflector& r);
+    /// @brief マテリアル・波・浮力・水しぶきの設定を登録する。
+    void ReflectMaterialWavesBuoyancy(IReflector& r);
+    /// @brief 整数の編集値と各設定を範囲へ丸めて反映する。
+    void ApplyReflectedClamps(const ReflectIntEdits& edits);
+    /// @brief スプラインの形状・点の入力元・ベイク結果のどれかが編集前から変わったか。
+    [[nodiscard]] bool SplineGeometryChanged(const ReflectEditState& old) const;
+    /// @brief 編集前の値と比べ、メッシュ・テクスチャ・泡の作り直しが要るかを判定して dirty フラグを立てる。
+    void MarkDirtyAfterReflect(const ReflectEditState& old);
     mutable bool m_waveCacheValid = false; ///< 波の計算結果と照合用入力を一度以上作成済み。
     mutable std::array<GerstnerWave, fluid::MAX_BASE_GERSTNER_WAVES> m_cachedWaves{}; ///< キャッシュ作成時に使用した基波の配列。
     mutable std::uint32_t m_cachedWaveCount = 0; ///< キャッシュ作成時点で waves の先頭から有効だった基波の数。
@@ -732,9 +809,8 @@ private:
         for (size_t i = 0; i < m_resolvedCount; ++i) {
             const auto& wave = m_resolvedWaves[i];
             const auto dir = wave.direction;
-            const float envelope = WaveGroupEnvelope(wave.index, dir, wave.k, wave.omega,
-                                                      point.x, point.y, time, waveGrouping,
-                                                      wave.phaseOffsetRadians);
+            const float envelope = WaveGroupEnvelope(
+                {wave.index, dir, wave.k, wave.omega, wave.phaseOffsetRadians}, point, time, waveGrouping);
             const float phase = wave.k * (dir.x * point.x + dir.y * point.y) - wave.omega * time
                               + wave.phaseOffsetRadians;
             const float push = wave.horizontalAmplitude * envelope * std::cos(phase) * attenuation;
@@ -817,9 +893,8 @@ public:
             for (size_t i = 0; i < m_resolvedCount; ++i) {
                 const auto& wave = m_resolvedWaves[i];
                 const auto dir = wave.direction;
-                const float envelope = WaveGroupEnvelope(wave.index, dir, wave.k, wave.omega,
-                                                          origin.x, origin.y, time, waveGrouping,
-                                                          wave.phaseOffsetRadians);
+                const float envelope = WaveGroupEnvelope(
+                    {wave.index, dir, wave.k, wave.omega, wave.phaseOffsetRadians}, origin, time, waveGrouping);
                 const float phase = wave.k * (dir.x * origin.x + dir.y * origin.y) - wave.omega * time
                                   + wave.phaseOffsetRadians;
                 const float amplitude = wave.amplitude * envelope;

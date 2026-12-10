@@ -1001,7 +1001,7 @@ OpResult LakeHeight(OpContext& context, const OpArgs& args)
     std::vector<scene::ResolvedControlPoint> resolved;
     scene::ControlPointResolveStatus status;
     uint64_t signature = 0;
-    if (!scene::ResolveControlPointBindings(scene, owner->GetID(), bindings, true, resolved, status, signature)) {
+    if (!scene::ResolveControlPointBindings({scene, owner->GetID()}, bindings, true, resolved, status, signature)) {
         return OpResult::Err("INVALID_TRANSFORM", "Cannot resolve all lake points to owner-local positions");
     }
     for (size_t index = 0; index < targets.size(); ++index) {
@@ -1115,7 +1115,7 @@ OpResult FitLakeShore(OpContext& context, const OpArgs& args)
         }
     scene::WaterSplineSnapshot snapshot;
     if (!scene::BuildWaterSplineSnapshot(plan->after.waterShape, plan->after.waterPoints, 1, pose,
-            snapshot, water.buoyancyDepth, water.splineMeshCellSize, plan->after.lakeIslandPoints)) {
+            snapshot, {water.buoyancyDepth, water.splineMeshCellSize, plan->after.lakeIslandPoints})) {
         return OpResult::Err("INVALID_SHORE", "The outline cannot be made into a water surface. Adjust the grid spacing and simplification tolerance.");
     }
     CaptureChain(world, owner, plan->dependencies);
@@ -1202,7 +1202,7 @@ OpResult FitRiverDrainage(OpContext& context, const OpArgs& args)
     }
     scene::WaterSplineSnapshot snapshot;
     if (!scene::BuildWaterSplineSnapshot(plan->after.waterShape, plan->after.waterPoints, 1, pose,
-            snapshot, water.buoyancyDepth, water.splineMeshCellSize)) {
+            snapshot, {water.buoyancyDepth, water.splineMeshCellSize})) {
         return OpResult::Err("INVALID_RIVER", "Cannot convert the width and bends of the flow path into a valid river mesh.");
     }
     CaptureChain(world, owner, plan->dependencies);

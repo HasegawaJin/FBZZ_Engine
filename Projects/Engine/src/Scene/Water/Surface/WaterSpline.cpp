@@ -75,6 +75,13 @@ std::uint64_t HashFloat(std::uint64_t hash, float value)
     return HashU32(hash, std::bit_cast<std::uint32_t>(value));
 }
 
+std::uint64_t HashVector(std::uint64_t hash, const math::Vector3& value)
+{
+    hash = HashFloat(hash, value.x);
+    hash = HashFloat(hash, value.y);
+    return HashFloat(hash, value.z);
+}
+
 double Cross(const Point2& a, const Point2& b, const Point2& c)
 {
     return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
@@ -172,6 +179,123 @@ bool PointInTriangle(const Point2& p, const Point2& a, const Point2& b, const Po
         && orientation * Cross(c, a, p) >= -epsilon;
 }
 
+/// @brief 耳切り法の状態。頂点ごとに前後の頂点と、耳かどうかの判定結果を持つ。
+class EarClipper {
+public:
+    EarClipper(const std::vector<Point2>& polygon, double orientation, double epsilon)
+        : m_polygon(polygon)
+        , m_orientation(orientation)
+        , m_epsilon(epsilon)
+        , m_count(static_cast<std::uint32_t>(polygon.size()))
+    {
+        m_corners.reserve(m_count);
+        for (std::uint32_t i = 0; i < m_count; ++i) {
+            m_corners.push_back({(i + m_count - 1) % m_count, (i + 1) % m_count});
+        }
+    }
+
+    /// @brief 耳を 1 つずつ切り取って三角形にし、残りの頂点が 3 つになるまで繰り返す。
+    /// @return 耳が見つからない、または最後の三角形が潰れているときは false。
+    bool Run(std::vector<std::array<std::uint32_t, 3>>& triangles)
+    {
+        triangles.clear();
+        triangles.reserve(m_count - 2);
+        for (std::uint32_t remaining = m_count; remaining > 3; --remaining) {
+            std::uint32_t ear = m_first;
+            while (!IsEar(ear)) {
+                ear = m_corners[ear].next;
+                if (ear == m_first) {
+                    return false;
+                }
+            }
+            const auto previous = m_corners[ear].previous, next = m_corners[ear].next;
+            triangles.push_back({previous, ear, next});
+            m_corners[previous].next = next;
+            m_corners[next].previous = previous;
+            if (m_first == ear) {
+                m_first = next;
+            }
+            if (remaining == 4) {
+                break;
+            }
+            UnblockAfterRemoval(previous, next, ear);
+        }
+        const auto second = m_corners[m_first].next, third = m_corners[second].next;
+        if (m_orientation * Cross(m_polygon[m_first], m_polygon[second], m_polygon[third]) <= m_epsilon) {
+            return false;
+        }
+        triangles.push_back({m_first, second, third});
+        return true;
+    }
+
+private:
+    /// @brief 頂点ごとの前後の頂点と、耳の判定結果。
+    struct Corner {
+        std::uint32_t previous, next;
+        std::uint32_t blockers = 0;
+        bool checked = false, convex = false;
+    };
+
+    /// @brief 頂点 candidate が、頂点 current の耳の三角形の内側にあるかを判定する。
+    bool Contains(std::uint32_t current, std::uint32_t candidate) const
+    {
+        const auto& corner = m_corners[current];
+        return candidate != current && candidate != corner.previous && candidate != corner.next
+            && PointInTriangle(m_polygon[candidate], m_polygon[corner.previous], m_polygon[current],
+                m_polygon[corner.next], m_orientation, m_epsilon);
+    }
+
+    /// @brief 頂点が耳 (凸で、内側に他の頂点を含まない三角形) かどうかを、結果を保持しながら判定する。
+    bool IsEar(std::uint32_t current)
+    {
+        auto& corner = m_corners[current];
+        if (!corner.checked) {
+            corner.checked = true;
+            corner.convex = m_orientation * Cross(m_polygon[corner.previous], m_polygon[current], m_polygon[corner.next]) > m_epsilon;
+            corner.blockers = 0;
+            if (corner.convex) {
+                std::uint32_t candidate = corner.next;
+                do {
+                    if (Contains(current, candidate)) {
+                        ++corner.blockers;
+                    }
+                    candidate = m_corners[candidate].next;
+                } while (candidate != current);
+                if (corner.blockers != 0) {
+                    m_blocked.push_back(current);
+                }
+            }
+        }
+        return corner.convex && corner.blockers == 0;
+    }
+
+    /// @brief 耳 ear を除去した後の判定結果を更新する。
+    /// @note 形状が変わるのは除去点に隣接する 2 頂点だけ。他の耳では除去点による阻害だけが解消され得る。
+    void UnblockAfterRemoval(std::uint32_t previous, std::uint32_t next, std::uint32_t ear)
+    {
+        m_corners[previous].checked = false;
+        m_corners[next].checked = false;
+        std::erase_if(m_blocked, [&](std::uint32_t current) {
+            auto& corner = m_corners[current];
+            if (!corner.checked) {
+                return true;
+            }
+            if (Contains(current, ear)) {
+                --corner.blockers;
+            }
+            return corner.blockers == 0;
+        });
+    }
+
+    const std::vector<Point2>& m_polygon; ///< 三角形分割する多角形。
+    double m_orientation; ///< 多角形の向き (1 か -1)。
+    double m_epsilon; ///< 面積・位置判定の許容誤差。
+    std::uint32_t m_count; ///< 頂点数。
+    std::vector<Corner> m_corners; ///< 頂点ごとの状態。
+    std::vector<std::uint32_t> m_blocked; ///< 内側に他の頂点を含み、耳になれない凸の頂点。
+    std::uint32_t m_first = 0; ///< 耳の探索を始める頂点。
+};
+
 /// @brief 入力順に耳を除去して単純多角形を三角形分割する。
 /// @see https://www.geometrictools.com/Documentation/TriangulationByEarClipping.pdf David Eberly, Triangulation by Ear Clipping.
 bool TriangulatePolygon(const std::vector<Point2>& polygon, double epsilon,
@@ -187,90 +311,8 @@ bool TriangulatePolygon(const std::vector<Point2>& polygon, double epsilon,
     if (!std::isfinite(signedArea) || std::abs(signedArea) <= epsilon) {
         return false;
     }
-    const double orientation = signedArea > 0.0 ? 1.0 : -1.0;
-    const auto count = static_cast<std::uint32_t>(polygon.size());
-    // 耳切り法のため、頂点ごとに前後の頂点と、耳かどうかの判定結果を持つ。
-    struct Corner {
-        std::uint32_t previous, next;
-        std::uint32_t blockers = 0;
-        bool checked = false, convex = false;
-    };
-    std::vector<Corner> corners;
-    corners.reserve(count);
-    for (std::uint32_t i = 0; i < count; ++i) {
-        corners.push_back({(i + count - 1) % count, (i + 1) % count});
-    }
-    std::vector<std::uint32_t> blocked;
-    std::uint32_t first = 0;
-    const auto contains = [&](std::uint32_t current, std::uint32_t candidate) {
-        const auto& corner = corners[current];
-        return candidate != current && candidate != corner.previous && candidate != corner.next
-            && PointInTriangle(polygon[candidate], polygon[corner.previous], polygon[current],
-                polygon[corner.next], orientation, epsilon);
-    };
-    // 頂点が耳 (凸で、内側に他の頂点を含まない三角形) かどうかを、結果を保持しながら判定する。
-    const auto isEar = [&](std::uint32_t current) {
-        auto& corner = corners[current];
-        if (!corner.checked) {
-            corner.checked = true;
-            corner.convex = orientation * Cross(polygon[corner.previous], polygon[current], polygon[corner.next]) > epsilon;
-            corner.blockers = 0;
-            if (corner.convex) {
-                std::uint32_t candidate = corner.next;
-                do {
-                    if (contains(current, candidate)) {
-                        ++corner.blockers;
-                    }
-                    candidate = corners[candidate].next;
-                } while (candidate != current);
-                if (corner.blockers != 0) {
-                    blocked.push_back(current);
-                }
-            }
-        }
-        return corner.convex && corner.blockers == 0;
-    };
-    triangles.clear();
-    triangles.reserve(count - 2);
-    // 耳を 1 つずつ切り取って三角形にし、残りの頂点が 3 つになるまで繰り返す。
-    for (std::uint32_t remaining = count; remaining > 3; --remaining) {
-        std::uint32_t ear = first;
-        while (!isEar(ear)) {
-            ear = corners[ear].next;
-            if (ear == first) {
-                return false;
-            }
-        }
-        const auto previous = corners[ear].previous, next = corners[ear].next;
-        triangles.push_back({previous, ear, next});
-        corners[previous].next = next;
-        corners[next].previous = previous;
-        if (first == ear) {
-            first = next;
-        }
-        if (remaining == 4) {
-            break;
-        }
-        // 形状が変わるのは除去点に隣接する 2 頂点だけ。他の耳では除去点による阻害だけが解消され得る。
-        corners[previous].checked = false;
-        corners[next].checked = false;
-        std::erase_if(blocked, [&](std::uint32_t current) {
-            auto& corner = corners[current];
-            if (!corner.checked) {
-                return true;
-            }
-            if (contains(current, ear)) {
-                --corner.blockers;
-            }
-            return corner.blockers == 0;
-        });
-    }
-    const auto second = corners[first].next, third = corners[second].next;
-    if (orientation * Cross(polygon[first], polygon[second], polygon[third]) <= epsilon) {
-        return false;
-    }
-    triangles.push_back({first, second, third});
-    return true;
+    EarClipper clipper(polygon, signedArea > 0.0 ? 1.0 : -1.0, epsilon);
+    return clipper.Run(triangles);
 }
 
 /// @brief 一様パラメーターの Catmull–Rom 区間と、線形補間した物理量を評価する。
@@ -399,6 +441,19 @@ bool AddTriangle(WaterSplineSnapshot& snapshot, std::uint32_t a, std::uint32_t b
     return true;
 }
 
+/// @brief 制御点が有効な ID と有限の幾何を持つかを確かめる。川の制御点は正の幅を持つ。
+bool IsValidControlPoint(const WaterSplinePoint& point, bool river)
+{
+    if (point.id == 0 || point.id > WATER_SPLINE_MAX_POINT_ID) {
+        return false;
+    }
+    if (!math::IsFinite(point.localPosition) || !std::isfinite(point.width)
+        || !std::isfinite(point.depth) || point.depth < 0.0f || !std::isfinite(point.flowSpeed)) {
+        return false;
+    }
+    return !(river && point.width <= 0.0f);
+}
+
 bool ValidateAuthoring(WaterSurfaceShape shape, std::span<const WaterSplinePoint> points,
     std::uint32_t samplesPerSegment, float maximumWaterDepth, float maximumWorldCellSize)
 {
@@ -424,17 +479,7 @@ bool ValidateAuthoring(WaterSurfaceShape shape, std::span<const WaterSplinePoint
     std::unordered_set<std::uint32_t> ids;
     ids.reserve(points.size());
     for (const auto& point : points) {
-        if (point.id == 0 || point.id > WATER_SPLINE_MAX_POINT_ID) {
-            return false;
-        }
-        if (!math::IsFinite(point.localPosition) || !std::isfinite(point.width)
-            || !std::isfinite(point.depth) || point.depth < 0.0f || !std::isfinite(point.flowSpeed)) {
-            return false;
-        }
-        if (IsRiverSurface(shape) && point.width <= 0.0f) {
-            return false;
-        }
-        if (!ids.insert(point.id).second) {
+        if (!IsValidControlPoint(point, !lake) || !ids.insert(point.id).second) {
             return false;
         }
         if (lake && std::abs(point.localPosition.y - points[0].localPosition.y) > 0.0001f) {
@@ -618,81 +663,58 @@ bool IsConvexQuad(const Point2& a, const Point2& b, const Point2& c, const Point
     return !(positive && negative) && (positive || negative);
 }
 
-bool BuildRiver(WaterSplineSnapshot& snapshot, std::span<const WaterSplinePoint> points,
-    std::uint32_t samplesPerSegment, const Transform& transform, float maximumWaterDepth)
-{
-    // スプラインの区間ごとに等間隔でサンプルを取り、左右の岸の頂点列を作る。頂点数が上限を超える入力は拒否する。
-    const std::size_t segmentCount = points.size() - 1;
-    const std::size_t sampleCount = segmentCount * samplesPerSegment + 1;
-    if (sampleCount * 2 > WATER_SPLINE_MAX_RIVER_BOUNDARY_VERTICES) {
-        return false;
-    }
-    std::vector<std::uint32_t> left;
-    std::vector<std::uint32_t> right;
-    std::vector<float> travelSpeeds;
-    left.reserve(sampleCount);
-    right.reserve(sampleCount);
-    travelSpeeds.reserve(sampleCount);
-    // 帯域ごとの代表波数を使い、描画位相の積分値をビューとメッシュ LOD に依存させない。
-    /// @see https://web.mit.edu/fluids-modules/waves/www/material/chap-3.pdf Akylas and Mei, Eq. (1.21), finite-depth gravity-wave dispersion.
-    const auto phaseSpeed = [](float current, float depth, float wavelength) {
-        const float waveNumber = math::TWO_PI / wavelength;
-        return (std::min)(std::abs(current), 5.0f) + std::sqrt((9.81f / waveNumber)
-            * std::tanh((std::min)(depth * waveNumber, 8.0f)));
-    };
-    // 各サンプルで中心線の接線に直交する向きへ川幅の半分だけ離し、左右の頂点を追加する。
-    for (std::size_t segment = 0; segment < segmentCount; ++segment) {
-        for (std::uint32_t sample = 0; sample < samplesPerSegment; ++sample) {
-            const float t = static_cast<float>(sample) / static_cast<float>(samplesPerSegment);
-            const SplineValue value = EvaluateSpline(points, segment, t, false);
-            const double tangentLength = std::hypot(static_cast<double>(value.tangent.x),
-                static_cast<double>(value.tangent.z));
-            if (!std::isfinite(tangentLength) || tangentLength <= 1.0e-8
-                || !std::isfinite(value.width) || value.width <= 0.0f) {
-                return false;
-            }
-            const float normalX = static_cast<float>(-value.tangent.z / tangentLength);
-            const float normalZ = static_cast<float>(value.tangent.x / tangentLength);
-            const float halfWidth = value.width * 0.5f;
-            const math::Vector3 leftLocal{value.position.x + normalX * halfWidth,
-                value.position.y, value.position.z + normalZ * halfWidth};
-            const math::Vector3 rightLocal{value.position.x - normalX * halfWidth,
-                value.position.y, value.position.z - normalZ * halfWidth};
-            std::uint32_t leftIndex = 0;
-            std::uint32_t rightIndex = 0;
-            if (!AddVertex(snapshot, value, leftLocal, transform, maximumWaterDepth, leftIndex)
-                || !AddVertex(snapshot, value, rightLocal, transform, maximumWaterDepth, rightIndex)) {
-                return false;
-            }
-            left.push_back(leftIndex);
-            right.push_back(rightIndex);
-            travelSpeeds.push_back(value.flowSpeed);
-        }
-    }
-    // 終点にも左右の頂点を追加する。
-    const SplineValue end = EvaluateSpline(points, segmentCount - 1, 1.0f, false);
-    const double endTangentLength = std::hypot(static_cast<double>(end.tangent.x),
-        static_cast<double>(end.tangent.z));
-    if (!std::isfinite(endTangentLength) || endTangentLength <= 1.0e-8
-        || !std::isfinite(end.width) || end.width <= 0.0f) {
-        return false;
-    }
-    const float endNormalX = static_cast<float>(-end.tangent.z / endTangentLength);
-    const float endNormalZ = static_cast<float>(end.tangent.x / endTangentLength);
-    const float endHalfWidth = end.width * 0.5f;
-    std::uint32_t endLeft = 0;
-    std::uint32_t endRight = 0;
-    if (!AddVertex(snapshot, end, {end.position.x + endNormalX * endHalfWidth, end.position.y,
-            end.position.z + endNormalZ * endHalfWidth}, transform, maximumWaterDepth, endLeft)
-        || !AddVertex(snapshot, end, {end.position.x - endNormalX * endHalfWidth, end.position.y,
-            end.position.z - endNormalZ * endHalfWidth}, transform, maximumWaterDepth, endRight)) {
-        return false;
-    }
-    left.push_back(endLeft);
-    right.push_back(endRight);
-    travelSpeeds.push_back(end.flowSpeed);
+/// @brief 川の左右の岸の頂点列 (頂点番号) と、サンプルごとの流速。
+struct RiverBanks {
+    std::vector<std::uint32_t> left; ///< 左岸の頂点番号。
+    std::vector<std::uint32_t> right; ///< 右岸の頂点番号。
+    std::vector<float> travelSpeeds; ///< サンプルごとの符号付き流速 [m/s]。
+};
 
-    // 流れに沿った距離・移動時間・位相速度を先頭から積算して、各頂点へ書き込む。
+/// @brief 中心線のサンプル 1 つから、接線に直交する向きへ川幅の半分だけ離した左右の頂点を追加する。
+/// @return 接線や川幅が不正、または頂点を追加できないときは false。
+bool AddRiverBankPair(WaterSplineSnapshot& snapshot, const SplineValue& value, const Transform& transform,
+    float maximumWaterDepth, RiverBanks& banks)
+{
+    const double tangentLength = std::hypot(static_cast<double>(value.tangent.x),
+        static_cast<double>(value.tangent.z));
+    if (!std::isfinite(tangentLength) || tangentLength <= 1.0e-8
+        || !std::isfinite(value.width) || value.width <= 0.0f) {
+        return false;
+    }
+    const float normalX = static_cast<float>(-value.tangent.z / tangentLength);
+    const float normalZ = static_cast<float>(value.tangent.x / tangentLength);
+    const float halfWidth = value.width * 0.5f;
+    const math::Vector3 leftLocal{value.position.x + normalX * halfWidth,
+        value.position.y, value.position.z + normalZ * halfWidth};
+    const math::Vector3 rightLocal{value.position.x - normalX * halfWidth,
+        value.position.y, value.position.z - normalZ * halfWidth};
+    std::uint32_t leftIndex = 0;
+    std::uint32_t rightIndex = 0;
+    if (!AddVertex(snapshot, value, leftLocal, transform, maximumWaterDepth, leftIndex)
+        || !AddVertex(snapshot, value, rightLocal, transform, maximumWaterDepth, rightIndex)) {
+        return false;
+    }
+    banks.left.push_back(leftIndex);
+    banks.right.push_back(rightIndex);
+    banks.travelSpeeds.push_back(value.flowSpeed);
+    return true;
+}
+
+/// @brief 帯域ごとの代表波数を使い、波の位相速度を求める。描画位相の積分値をビューとメッシュ LOD に依存させないため。
+/// @see https://web.mit.edu/fluids-modules/waves/www/material/chap-3.pdf Akylas and Mei, Eq. (1.21), finite-depth gravity-wave dispersion.
+float RiverPhaseSpeed(float current, float depth, float wavelength)
+{
+    const float waveNumber = math::TWO_PI / wavelength;
+    return (std::min)(std::abs(current), 5.0f) + std::sqrt((9.81f / waveNumber)
+        * std::tanh((std::min)(depth * waveNumber, 8.0f)));
+}
+
+/// @brief 流れに沿った距離・移動時間・位相速度を先頭から積算して、各頂点へ書き込む。
+/// @return 距離が有限でなくなったときは false。
+bool AccumulateRiverTravel(WaterSplineSnapshot& snapshot, const RiverBanks& banks)
+{
+    const auto& left = banks.left;
+    const auto& right = banks.right;
     float distance = 0.0f;
     double travelTime = 0.0;
     double shortTravelTime = 0.0;
@@ -707,9 +729,9 @@ bool BuildRiver(WaterSplineSnapshot& snapshot, std::span<const WaterSplinePoint>
         auto& b = snapshot.vertices[right[i]];
         const auto center = a.worldPosition * 0.5f + b.worldPosition * 0.5f;
         const float step = std::hypot(center.x - previous.x, center.z - previous.z);
-        const float current = travelSpeeds[i];
-        const float fundamentalSpeed = phaseSpeed(current, a.depth, WATER_RIVER_WAVE_REFERENCE_LENGTHS.x);
-        const float shortSpeed = phaseSpeed(current, a.depth, WATER_RIVER_WAVE_REFERENCE_LENGTHS.y);
+        const float current = banks.travelSpeeds[i];
+        const float fundamentalSpeed = RiverPhaseSpeed(current, a.depth, WATER_RIVER_WAVE_REFERENCE_LENGTHS.x);
+        const float shortSpeed = RiverPhaseSpeed(current, a.depth, WATER_RIVER_WAVE_REFERENCE_LENGTHS.y);
         // 流速ゼロ付近で符号の遷移を滑らかにし、逆流への切り替わりでも積算位相を連続に保つ。
         const float direction = std::copysign((std::min)(std::abs(current) / 0.4f, 1.0f), current);
         const math::Vector2 inverseSpeed{direction / (std::max)(fundamentalSpeed, 0.25f),
@@ -736,8 +758,15 @@ bool BuildRiver(WaterSplineSnapshot& snapshot, std::span<const WaterSplinePoint>
     if (distance > 0.0f) {
         snapshot.riverWaveReferenceSpeed = static_cast<float>(weightedPhaseSpeed / distance);
     }
+    return true;
+}
 
-    // 左岸と右岸の頂点から外周を作り、自己交差しない単純多角形かを検査する。
+/// @brief 左岸と右岸の頂点から外周を作り、自己交差しない単純多角形で、帯の四角形が全て凸で同じ向きに並ぶなら三角形を足す。
+/// @return 外周が不正、四角形が凸でない・向きが揃わない、または三角形が作れないときは false。
+bool BuildRiverStrip(WaterSplineSnapshot& snapshot, const RiverBanks& banks)
+{
+    const auto& left = banks.left;
+    const auto& right = banks.right;
     std::vector<Point2> outline;
     outline.reserve(left.size() + right.size());
     snapshot.outlineIndices.reserve(left.size() + right.size());
@@ -782,6 +811,38 @@ bool BuildRiver(WaterSplineSnapshot& snapshot, std::span<const WaterSplinePoint>
         }
     }
     return !snapshot.triangles.empty();
+}
+
+bool BuildRiver(WaterSplineSnapshot& snapshot, std::span<const WaterSplinePoint> points,
+    std::uint32_t samplesPerSegment, const Transform& transform, float maximumWaterDepth)
+{
+    // スプラインの区間ごとに等間隔でサンプルを取り、左右の岸の頂点列を作る。頂点数が上限を超える入力は拒否する。
+    const std::size_t segmentCount = points.size() - 1;
+    const std::size_t sampleCount = segmentCount * samplesPerSegment + 1;
+    if (sampleCount * 2 > WATER_SPLINE_MAX_RIVER_BOUNDARY_VERTICES) {
+        return false;
+    }
+    RiverBanks banks;
+    banks.left.reserve(sampleCount);
+    banks.right.reserve(sampleCount);
+    banks.travelSpeeds.reserve(sampleCount);
+    // 各サンプルで中心線の接線に直交する向きへ川幅の半分だけ離し、左右の頂点を追加する。
+    for (std::size_t segment = 0; segment < segmentCount; ++segment) {
+        for (std::uint32_t sample = 0; sample < samplesPerSegment; ++sample) {
+            const float t = static_cast<float>(sample) / static_cast<float>(samplesPerSegment);
+            const SplineValue value = EvaluateSpline(points, segment, t, false);
+            if (!AddRiverBankPair(snapshot, value, transform, maximumWaterDepth, banks)) {
+                return false;
+            }
+        }
+    }
+    // 終点にも左右の頂点を追加する。
+    const SplineValue end = EvaluateSpline(points, segmentCount - 1, 1.0f, false);
+    if (!AddRiverBankPair(snapshot, end, transform, maximumWaterDepth, banks)) {
+        return false;
+    }
+    // 流れに沿った距離・移動時間・位相速度を積算し、帯の外周と三角形を作る。
+    return AccumulateRiverTravel(snapshot, banks) && BuildRiverStrip(snapshot, banks);
 }
 
 math::Vector2 TriangleCentroid(const WaterSplineSnapshot& snapshot, std::uint32_t triangleIndex)
@@ -968,39 +1029,30 @@ bool HasValidWaterSplineExtents(const WaterSplineSnapshot& snapshot, const Trans
 
 std::uint64_t WaterSplineSnapshotSignature(WaterSurfaceShape shape,
     std::span<const WaterSplinePoint> points, std::uint32_t samplesPerSegment,
-    const Transform& transform, float maximumWaterDepth, float maximumWorldCellSize,
-    std::span<const WaterLakeIslandPoint> islands)
+    const Transform& transform, const WaterSplineBuildOptions& options)
 {
     std::uint64_t hash = HASH_OFFSET;
     hash = HashU32(hash, static_cast<std::uint32_t>(shape));
     hash = HashU32(hash, samplesPerSegment);
     hash = HashU32(hash, static_cast<std::uint32_t>(points.size()));
-    hash = HashFloat(hash, maximumWaterDepth);
-    hash = HashFloat(hash, maximumWorldCellSize);
+    hash = HashFloat(hash, options.maximumWaterDepth);
+    hash = HashFloat(hash, options.maximumWorldCellSize);
     for (const auto& point : points) {
         hash = HashU32(hash, point.id);
-        hash = HashFloat(hash, point.localPosition.x);
-        hash = HashFloat(hash, point.localPosition.y);
-        hash = HashFloat(hash, point.localPosition.z);
+        hash = HashVector(hash, point.localPosition);
         hash = HashFloat(hash, point.width);
         hash = HashFloat(hash, point.depth);
         hash = HashFloat(hash, point.flowSpeed);
     }
-    if (IsLakeSurface(shape) && !islands.empty()) {
-        hash = HashU32(hash, static_cast<std::uint32_t>(islands.size()));
-        for (const auto& point : islands) {
+    if (IsLakeSurface(shape) && !options.islands.empty()) {
+        hash = HashU32(hash, static_cast<std::uint32_t>(options.islands.size()));
+        for (const auto& point : options.islands) {
             hash = HashU32(hash, static_cast<std::uint32_t>(point.ring));
-            hash = HashFloat(hash, point.localPosition.x);
-            hash = HashFloat(hash, point.localPosition.y);
-            hash = HashFloat(hash, point.localPosition.z);
+            hash = HashVector(hash, point.localPosition);
         }
     }
-    hash = HashFloat(hash, transform.worldPosition.x);
-    hash = HashFloat(hash, transform.worldPosition.y);
-    hash = HashFloat(hash, transform.worldPosition.z);
-    hash = HashFloat(hash, transform.worldScale.x);
-    hash = HashFloat(hash, transform.worldScale.y);
-    hash = HashFloat(hash, transform.worldScale.z);
+    hash = HashVector(hash, transform.worldPosition);
+    hash = HashVector(hash, transform.worldScale);
     hash = HashFloat(hash, transform.worldRotation.x);
     hash = HashFloat(hash, transform.worldRotation.y);
     hash = HashFloat(hash, transform.worldRotation.z);
@@ -1010,8 +1062,11 @@ std::uint64_t WaterSplineSnapshotSignature(WaterSurfaceShape shape,
 
 bool BuildWaterSplineSnapshot(WaterSurfaceShape shape, std::span<const WaterSplinePoint> points,
     std::uint32_t samplesPerSegment, const Transform& transform, WaterSplineSnapshot& out,
-    float maximumWaterDepth, float maximumWorldCellSize, std::span<const WaterLakeIslandPoint> islands)
+    const WaterSplineBuildOptions& options)
 {
+    const float maximumWaterDepth = options.maximumWaterDepth;
+    const float maximumWorldCellSize = options.maximumWorldCellSize;
+    const auto islands = options.islands;
     if (!ValidateAuthoring(shape, points, samplesPerSegment, maximumWaterDepth, maximumWorldCellSize)
         || !SupportedTransform(transform)) {
         return false;
@@ -1019,8 +1074,7 @@ bool BuildWaterSplineSnapshot(WaterSurfaceShape shape, std::span<const WaterSpli
     WaterSplineSnapshot snapshot;
     snapshot.shape = shape;
     snapshot.worldBaseY = transform.worldPosition.y;
-    snapshot.signature = WaterSplineSnapshotSignature(shape, points, samplesPerSegment,
-        transform, maximumWaterDepth, maximumWorldCellSize, islands);
+    snapshot.signature = WaterSplineSnapshotSignature(shape, points, samplesPerSegment, transform, options);
     // 制御点間の水深、幅、符号付き流速は線形補間し、正の物理量がスプライン補間で範囲を超えないようにする。
     /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/water-body-actors-in-unreal-engine Epic Games, Water Body Actors: lake and river spline metadata.
     /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/Components/USplineComponent Epic Games, USplineComponent spline evaluation.
@@ -1043,6 +1097,70 @@ bool BuildWaterSplineSnapshot(WaterSurfaceShape shape, std::span<const WaterSpli
     return true;
 }
 
+namespace {
+/// @brief 境界・高さ・深さの集計を初期化し、全頂点が有限であることを確かめながら集計する。
+/// @return 頂点に有限でない値や負の深さがあるときは false。
+bool AccumulateVertexBounds(WaterSplineSnapshot& snapshot)
+{
+    snapshot.localBoundsMin = snapshot.localBoundsMax = math::Vector3::ZERO;
+    snapshot.worldBoundsMin = snapshot.worldBoundsMax = math::Vector3::ZERO;
+    snapshot.minimumBaseHeightOffset = std::numeric_limits<float>::infinity();
+    snapshot.maximumBaseHeightOffset = -std::numeric_limits<float>::infinity();
+    snapshot.maximumDepth = 0.0f;
+    for (std::size_t i = 0; i < snapshot.vertices.size(); ++i) {
+        const auto& vertex = snapshot.vertices[i];
+        if (!math::IsFinite(vertex.localPosition) || !math::IsFinite(vertex.worldPosition) || !math::IsFinite(vertex.worldVelocity)
+            || !std::isfinite(vertex.baseHeightOffset) || !std::isfinite(vertex.depth) || vertex.depth < 0.0f) {
+            return false;
+        }
+        IncludeBounds(snapshot, vertex, i == 0);
+    }
+    return true;
+}
+
+/// @brief 三角形の頂点番号が範囲内であることを確かめ、勾配を求める。measureEdges なら最長のワールド辺長も更新する。
+/// @return 頂点番号が範囲外、または勾配を求められないときは false。
+bool ResolveTriangleGradients(WaterSplineSnapshot& snapshot, bool measureEdges)
+{
+    for (auto& triangle : snapshot.triangles) {
+        if (triangle.indices[0] >= snapshot.vertices.size() || triangle.indices[1] >= snapshot.vertices.size()
+            || triangle.indices[2] >= snapshot.vertices.size()
+            || !ComputeTriangleGradient(snapshot.vertices, triangle.indices, triangle.baseHeightGradient)) {
+            return false;
+        }
+        if (!measureEdges) {
+            continue;
+        }
+        for (std::size_t edge = 0; edge < 3; ++edge) {
+            const auto& a = snapshot.vertices[triangle.indices[edge]].worldPosition;
+            const auto& b = snapshot.vertices[triangle.indices[(edge + 1) % 3]].worldPosition;
+            const double dx = static_cast<double>(a.x) - b.x;
+            const double dz = static_cast<double>(a.z) - b.z;
+            snapshot.maximumWorldEdgeLength = (std::max)(snapshot.maximumWorldEdgeLength,
+                static_cast<float>(std::hypot(dx, dz)));
+        }
+    }
+    return true;
+}
+
+/// @brief 元の平面領域の三角形と外周の頂点番号が、頂点数の範囲内にあるかを確かめる。
+bool AreSnapshotIndicesInRange(const WaterSplineSnapshot& snapshot)
+{
+    for (const auto& triangle : snapshot.footprintTriangles) {
+        if (triangle.indices[0] >= snapshot.vertices.size() || triangle.indices[1] >= snapshot.vertices.size()
+            || triangle.indices[2] >= snapshot.vertices.size()) {
+            return false;
+        }
+    }
+    for (const auto index : snapshot.outlineIndices) {
+        if (index >= snapshot.vertices.size()) {
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
 bool FinalizeWaterSplineSnapshot(WaterSplineSnapshot& snapshot, float maximumWorldCellSize)
 {
     if (!std::isfinite(maximumWorldCellSize) || maximumWorldCellSize <= 0.0f) {
@@ -1060,35 +1178,10 @@ bool FinalizeWaterSplineSnapshot(WaterSplineSnapshot& snapshot, float maximumWor
     if (snapshot.footprintTriangles.empty() || snapshot.footprintTriangles.size() > 65536u) {
         return false;
     }
-    snapshot.localBoundsMin = snapshot.localBoundsMax = math::Vector3::ZERO;
-    snapshot.worldBoundsMin = snapshot.worldBoundsMax = math::Vector3::ZERO;
-    snapshot.minimumBaseHeightOffset = std::numeric_limits<float>::infinity();
-    snapshot.maximumBaseHeightOffset = -std::numeric_limits<float>::infinity();
-    snapshot.maximumDepth = 0.0f;
-    for (std::size_t i = 0; i < snapshot.vertices.size(); ++i) {
-        const auto& vertex = snapshot.vertices[i];
-        if (!math::IsFinite(vertex.localPosition) || !math::IsFinite(vertex.worldPosition) || !math::IsFinite(vertex.worldVelocity)
-            || !std::isfinite(vertex.baseHeightOffset) || !std::isfinite(vertex.depth) || vertex.depth < 0.0f) {
-            return false;
-        }
-        IncludeBounds(snapshot, vertex, i == 0);
+    if (!AccumulateVertexBounds(snapshot) || !ResolveTriangleGradients(snapshot, false)
+        || !AreSnapshotIndicesInRange(snapshot)) {
+        return false;
     }
-    for (auto& triangle : snapshot.triangles) {
-        if (triangle.indices[0] >= snapshot.vertices.size() || triangle.indices[1] >= snapshot.vertices.size()
-            || triangle.indices[2] >= snapshot.vertices.size()
-            || !ComputeTriangleGradient(snapshot.vertices, triangle.indices, triangle.baseHeightGradient)) {
-            return false;
-        }
-    }
-    for (const auto& triangle : snapshot.footprintTriangles)
-        if (triangle.indices[0] >= snapshot.vertices.size() || triangle.indices[1] >= snapshot.vertices.size()
-            || triangle.indices[2] >= snapshot.vertices.size()) {
-            return false;
-        }
-    for (const auto index : snapshot.outlineIndices)
-        if (index >= snapshot.vertices.size()) {
-            return false;
-        }
 
     RefineWaterSplineMesh(snapshot, maximumWorldCellSize);
     return RebuildWaterSplineSnapshotDerivedData(snapshot);
@@ -1101,44 +1194,11 @@ bool RebuildWaterSplineSnapshotDerivedData(WaterSplineSnapshot& snapshot)
         || !std::isfinite(snapshot.worldBaseY)) {
         return false;
     }
-    snapshot.localBoundsMin = snapshot.localBoundsMax = math::Vector3::ZERO;
-    snapshot.worldBoundsMin = snapshot.worldBoundsMax = math::Vector3::ZERO;
-    snapshot.minimumBaseHeightOffset = std::numeric_limits<float>::infinity();
-    snapshot.maximumBaseHeightOffset = -std::numeric_limits<float>::infinity();
-    snapshot.maximumDepth = 0.0f;
     snapshot.maximumWorldEdgeLength = 0.0f;
-    for (std::size_t i = 0; i < snapshot.vertices.size(); ++i) {
-        const auto& vertex = snapshot.vertices[i];
-        if (!math::IsFinite(vertex.localPosition) || !math::IsFinite(vertex.worldPosition) || !math::IsFinite(vertex.worldVelocity)
-            || !std::isfinite(vertex.baseHeightOffset) || !std::isfinite(vertex.depth) || vertex.depth < 0.0f) {
-            return false;
-        }
-        IncludeBounds(snapshot, vertex, i == 0);
+    if (!AccumulateVertexBounds(snapshot) || !ResolveTriangleGradients(snapshot, true)
+        || !AreSnapshotIndicesInRange(snapshot)) {
+        return false;
     }
-    for (auto& triangle : snapshot.triangles) {
-        if (triangle.indices[0] >= snapshot.vertices.size() || triangle.indices[1] >= snapshot.vertices.size()
-            || triangle.indices[2] >= snapshot.vertices.size()
-            || !ComputeTriangleGradient(snapshot.vertices, triangle.indices, triangle.baseHeightGradient)) {
-            return false;
-        }
-        for (std::size_t edge = 0; edge < 3; ++edge) {
-            const auto& a = snapshot.vertices[triangle.indices[edge]].worldPosition;
-            const auto& b = snapshot.vertices[triangle.indices[(edge + 1) % 3]].worldPosition;
-            const double dx = static_cast<double>(a.x) - b.x;
-            const double dz = static_cast<double>(a.z) - b.z;
-            snapshot.maximumWorldEdgeLength = (std::max)(snapshot.maximumWorldEdgeLength,
-                static_cast<float>(std::hypot(dx, dz)));
-        }
-    }
-    for (const auto& triangle : snapshot.footprintTriangles)
-        if (triangle.indices[0] >= snapshot.vertices.size() || triangle.indices[1] >= snapshot.vertices.size()
-            || triangle.indices[2] >= snapshot.vertices.size()) {
-            return false;
-        }
-    for (const auto index : snapshot.outlineIndices)
-        if (index >= snapshot.vertices.size()) {
-            return false;
-        }
     snapshot.bvhNodes.clear();
     snapshot.triangleOrder.clear();
     BuildTriangleBvh(snapshot);
@@ -1150,6 +1210,79 @@ bool RebuildWaterSplineSnapshotDerivedData(WaterSplineSnapshot& snapshot)
         && std::isfinite(snapshot.maximumDepth) && snapshot.maximumDepth >= 0.0f
         && std::isfinite(snapshot.maximumWorldEdgeLength) && snapshot.maximumWorldEdgeLength > 0.0f;
 }
+
+namespace {
+/// @brief 三角形 1 つで点を補間した結果。
+enum class TriangleSampleResult {
+    INVALID, ///< 三角形・頂点番号・面積が不正。照会全体を失敗にする。
+    MISS, ///< 点が三角形の外にある。
+    HIT, ///< 点が三角形の内側にあり、補間した値を返した。
+};
+
+/// @brief 三角形 triangleIndex が点 (worldX, worldZ) を含むなら、頂点の値を重心座標で補間して out へ入れる。
+TriangleSampleResult SampleSplineTriangle(const WaterSplineSnapshot& snapshot, std::uint32_t triangleIndex,
+    float worldX, float worldZ, WaterSplineSample& out)
+{
+    if (triangleIndex >= snapshot.triangles.size()) {
+        return TriangleSampleResult::INVALID;
+    }
+    const auto& triangle = snapshot.triangles[triangleIndex];
+    const std::uint32_t ia = triangle.indices[0];
+    const std::uint32_t ib = triangle.indices[1];
+    const std::uint32_t ic = triangle.indices[2];
+    if (ia >= snapshot.vertices.size() || ib >= snapshot.vertices.size()
+        || ic >= snapshot.vertices.size()) {
+        return TriangleSampleResult::INVALID;
+    }
+    const auto& a = snapshot.vertices[ia].worldPosition;
+    const auto& b = snapshot.vertices[ib].worldPosition;
+    const auto& c = snapshot.vertices[ic].worldPosition;
+    // 2 次元の重心座標。分母が 0 に近い (面積が潰れた) 三角形は不正として失敗にする。
+    const double denominator = (static_cast<double>(b.z) - c.z)
+            * (static_cast<double>(a.x) - c.x)
+        + (static_cast<double>(c.x) - b.x) * (static_cast<double>(a.z) - c.z);
+    if (!std::isfinite(denominator) || std::abs(denominator) <= 1.0e-12) {
+        return TriangleSampleResult::INVALID;
+    }
+    const double queryX = static_cast<double>(worldX);
+    const double queryZ = static_cast<double>(worldZ);
+    const double wa = ((static_cast<double>(b.z) - c.z) * (queryX - c.x)
+        + (static_cast<double>(c.x) - b.x) * (queryZ - c.z)) / denominator;
+    const double wb = ((static_cast<double>(c.z) - a.z) * (queryX - c.x)
+        + (static_cast<double>(a.x) - c.x) * (queryZ - c.z)) / denominator;
+    const double wc = 1.0 - wa - wb;
+    constexpr double BARYCENTRIC_TOLERANCE = 1.0e-7;
+    if (wa < -BARYCENTRIC_TOLERANCE || wb < -BARYCENTRIC_TOLERANCE
+        || wc < -BARYCENTRIC_TOLERANCE) {
+        return TriangleSampleResult::MISS;
+    }
+    // 頂点の高さ・水深・流速・川からの距離・水平線の素材の重みを、重心座標で補間する。
+    const auto& va = snapshot.vertices[ia];
+    const auto& vb = snapshot.vertices[ib];
+    const auto& vc = snapshot.vertices[ic];
+    const double baseHeightOffset = wa * va.baseHeightOffset + wb * vb.baseHeightOffset
+        + wc * vc.baseHeightOffset;
+    const double depth = wa * va.depth + wb * vb.depth + wc * vc.depth;
+    const double flowX = wa * va.worldVelocity.x + wb * vb.worldVelocity.x + wc * vc.worldVelocity.x;
+    const double flowZ = wa * va.worldVelocity.z + wb * vb.worldVelocity.z + wc * vc.worldVelocity.z;
+    WaterSplineSample sample;
+    sample.baseHeightOffset = static_cast<float>(baseHeightOffset);
+    sample.baseHeight = snapshot.worldBaseY + sample.baseHeightOffset;
+    sample.depth = static_cast<float>(depth);
+    sample.worldVelocity = {static_cast<float>(flowX), 0.0f, static_cast<float>(flowZ)};
+    sample.baseHeightGradient = triangle.baseHeightGradient;
+    sample.riverDistance = static_cast<float>(wa * va.riverDistance + wb * vb.riverDistance + wc * vc.riverDistance);
+    sample.horizonMaterialWeight = static_cast<float>(wa * va.horizonMaterialWeight
+        + wb * vb.horizonMaterialWeight + wc * vc.horizonMaterialWeight);
+    if (!std::isfinite(sample.baseHeight) || !std::isfinite(sample.baseHeightOffset)
+        || !std::isfinite(sample.depth) || sample.depth < 0.0f
+        || !math::IsFinite(sample.worldVelocity) || !math::IsFinite(sample.baseHeightGradient)) {
+        return TriangleSampleResult::INVALID;
+    }
+    out = sample;
+    return TriangleSampleResult::HIT;
+}
+} // namespace
 
 bool TrySampleWaterSpline(const WaterSplineSnapshot& snapshot, float worldX, float worldZ,
     WaterSplineSample& out)
@@ -1191,67 +1324,16 @@ bool TrySampleWaterSpline(const WaterSplineSnapshot& snapshot, float worldX, flo
         if (static_cast<std::size_t>(node.first) + node.count > snapshot.triangleOrder.size()) {
             return false;
         }
-        // 葉の三角形ごとに重心座標を求め、点を含むものが見つかったら、頂点の値を重心座標で補間して返す。
+        // 葉の三角形ごとに点を含むかを調べ、見つかったら補間した値を返す。
         for (std::uint32_t candidate = node.first; candidate < node.first + node.count; ++candidate) {
-            const std::uint32_t triangleIndex = snapshot.triangleOrder[candidate];
-            if (triangleIndex >= snapshot.triangles.size()) {
+            const TriangleSampleResult result = SampleSplineTriangle(snapshot, snapshot.triangleOrder[candidate],
+                worldX, worldZ, out);
+            if (result == TriangleSampleResult::INVALID) {
                 return false;
             }
-            const auto& triangle = snapshot.triangles[triangleIndex];
-            const std::uint32_t ia = triangle.indices[0];
-            const std::uint32_t ib = triangle.indices[1];
-            const std::uint32_t ic = triangle.indices[2];
-            if (ia >= snapshot.vertices.size() || ib >= snapshot.vertices.size()
-                || ic >= snapshot.vertices.size()) {
-                return false;
+            if (result == TriangleSampleResult::HIT) {
+                return true;
             }
-            const auto& a = snapshot.vertices[ia].worldPosition;
-            const auto& b = snapshot.vertices[ib].worldPosition;
-            const auto& c = snapshot.vertices[ic].worldPosition;
-            // 2 次元の重心座標。分母が 0 に近い (面積が潰れた) 三角形は不正として失敗にする。
-            const double denominator = (static_cast<double>(b.z) - c.z)
-                    * (static_cast<double>(a.x) - c.x)
-                + (static_cast<double>(c.x) - b.x) * (static_cast<double>(a.z) - c.z);
-            if (!std::isfinite(denominator) || std::abs(denominator) <= 1.0e-12) {
-                return false;
-            }
-            const double queryX = static_cast<double>(worldX);
-            const double queryZ = static_cast<double>(worldZ);
-            const double wa = ((static_cast<double>(b.z) - c.z) * (queryX - c.x)
-                + (static_cast<double>(c.x) - b.x) * (queryZ - c.z)) / denominator;
-            const double wb = ((static_cast<double>(c.z) - a.z) * (queryX - c.x)
-                + (static_cast<double>(a.x) - c.x) * (queryZ - c.z)) / denominator;
-            const double wc = 1.0 - wa - wb;
-            constexpr double BARYCENTRIC_TOLERANCE = 1.0e-7;
-            if (wa < -BARYCENTRIC_TOLERANCE || wb < -BARYCENTRIC_TOLERANCE
-                || wc < -BARYCENTRIC_TOLERANCE) {
-                continue;
-            }
-            // 頂点の高さ・水深・流速・川からの距離・水平線の素材の重みを、重心座標で補間する。
-            const auto& va = snapshot.vertices[ia];
-            const auto& vb = snapshot.vertices[ib];
-            const auto& vc = snapshot.vertices[ic];
-            const double baseHeightOffset = wa * va.baseHeightOffset + wb * vb.baseHeightOffset
-                + wc * vc.baseHeightOffset;
-            const double depth = wa * va.depth + wb * vb.depth + wc * vc.depth;
-            const double flowX = wa * va.worldVelocity.x + wb * vb.worldVelocity.x + wc * vc.worldVelocity.x;
-            const double flowZ = wa * va.worldVelocity.z + wb * vb.worldVelocity.z + wc * vc.worldVelocity.z;
-            WaterSplineSample sample;
-            sample.baseHeightOffset = static_cast<float>(baseHeightOffset);
-            sample.baseHeight = snapshot.worldBaseY + sample.baseHeightOffset;
-            sample.depth = static_cast<float>(depth);
-            sample.worldVelocity = {static_cast<float>(flowX), 0.0f, static_cast<float>(flowZ)};
-            sample.baseHeightGradient = triangle.baseHeightGradient;
-            sample.riverDistance = static_cast<float>(wa * va.riverDistance + wb * vb.riverDistance + wc * vc.riverDistance);
-            sample.horizonMaterialWeight = static_cast<float>(wa * va.horizonMaterialWeight
-                + wb * vb.horizonMaterialWeight + wc * vc.horizonMaterialWeight);
-            if (!std::isfinite(sample.baseHeight) || !std::isfinite(sample.baseHeightOffset)
-                || !std::isfinite(sample.depth) || sample.depth < 0.0f
-                || !math::IsFinite(sample.worldVelocity) || !math::IsFinite(sample.baseHeightGradient)) {
-                return false;
-            }
-            out = sample;
-            return true;
         }
     }
     return false;

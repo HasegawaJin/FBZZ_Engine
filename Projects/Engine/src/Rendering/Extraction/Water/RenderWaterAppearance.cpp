@@ -173,18 +173,10 @@ float ReadWaterMaterialFloat(const asset::MaterialAssetAuthoring* material, cons
     return fallback;
 }
 
-/// @note viewProjection は TAA ジッター込みで渡す。カメラから組み直すとジッターが落ちる。
-/// @param[in,out] resources 焼いた速度場を常駐させる (VelocityFieldAtlas) のに要る。
-renderer::WaterCB BuildWaterConstants(const WaterComponent& water, const asset::MaterialAssetAuthoring* material,
-                     const Transform& transform, const math::Matrix4& viewProjection, float time,
-                     float skyReflection, const renderer::WaterDetailNoise& detailNoise,
-                     renderer::ResourceManager& resources)
+namespace {
+/// @brief 水の色と表面 (浅い所と深い所の色・深さ・不透明度・フレネル) と、光学設定 (吸収・散乱・位相係数) を材質から書く。
+void WriteColorAndOpticsConstants(renderer::WaterCB& constants, const asset::MaterialAssetAuthoring* material)
 {
-    renderer::WaterCB constants{};
-    const math::Matrix4 surfaceToWorld = transform.GetWorldMatrix();
-    constants.worldMatrix = surfaceToWorld;
-    constants.wvpMatrix = viewProjection * surfaceToWorld;
-
     // 水の色と表面: 浅い所と深い所の色・深さ・不透明度・フレネルを材質から読む。
     const auto shallowColor = ReadWaterMaterialVector3(material, "shallowColor", { 0.20f, 0.60f, 0.70f });
     const auto deepColor    = ReadWaterMaterialVector3(material, "deepColor",    { 0.00f, 0.10f, 0.30f });
@@ -203,23 +195,11 @@ renderer::WaterCB BuildWaterConstants(const WaterComponent& water, const asset::
     constants.absorptionCoefficients = {optics.absorption.x, optics.absorption.y, optics.absorption.z, 0.0f};
     constants.scatteringCoefficients = {optics.scattering.x, optics.scattering.y, optics.scattering.z, 0.0f};
     constants.opticalParams = {optics.enabled ? 1.0f : 0.0f, optics.phaseG, 0.0f, 0.0f};
-    // 水面の «実寸» はローカル extent ではなくワールド実寸。拡大された水面でも、縁のフェードと
-    // 波のエイリアシング判定が、画面に出ているとおりの大きさで効くようにする。
-    // 寸法とグリッド: ワールド実寸・さざ波・描画グリッドの設定を書く。
-    const auto localExtent = WaterSurfaceLocalExtent(water, WaterSurfaceReadView::SIMULATION);
-    const float worldExtentX = localExtent.x * std::abs(transform.worldScale.x);
-    const float worldExtentZ = localExtent.y * std::abs(transform.worldScale.z);
-    // z はさざ波タイルの勾配復号係数。ベイクした値をそのまま渡し、シェーダー側に定数を
-    // 写さない (写すとタイルを焼き直してもシェーダーが古い係数で復号し続ける)。
-    constants.normalParams = { worldExtentX, worldExtentZ, detailNoise.derivativeScale,
-                        ReadWaterMaterialFloat(material, "normalStrength", 1.0f) };
-    // xy は描画の基準セル幅。物理の波高はセル幅に依存しない。
-    // z はタイルのセル数の逆数。
-    constants.timeParams   = { water.cellSize.x, water.cellSize.y, detailNoise.invTileCells, time };
-    constants.gridParams = { water.cameraFocusedGrid ? 1.0f : 0.0f,
-        (std::clamp)(water.nearCellSize, 0.25f, 10.0f),
-        static_cast<float>(water.resolutionX), static_cast<float>(water.resolutionZ) };
-    // 泡: 泡と波頭の泡の設定と色を材質から読む。
+}
+
+/// @brief 泡: 泡と波頭の泡の設定と色を材質から書く。
+void WriteFoamConstants(renderer::WaterCB& constants, const asset::MaterialAssetAuthoring* material)
+{
     constants.foamParams = {
         ReadWaterMaterialFloat(material, "foamThreshold",     0.3f),
         ReadWaterMaterialFloat(material, "foamFade",          0.5f),
@@ -236,9 +216,14 @@ renderer::WaterCB BuildWaterConstants(const WaterComponent& water, const asset::
     const auto foamColor = ReadWaterMaterialVector3(material, "foamColor", { 0.95f, 0.98f, 1.0f });
     constants.foamColorRoughness = { math::Clamp01(foamColor.x), math::Clamp01(foamColor.y),
         math::Clamp01(foamColor.z), (std::clamp)(ReadWaterMaterialFloat(material, "foamRoughness", 0.7f), 0.05f, 1.0f) };
+}
+
+/// @brief 屈折・流れ・ディテール・透過光: 外周フェードを UV へ直し、さざ波と透過光の設定を書く。
+void WriteRefractionAndDetailConstants(renderer::WaterCB& constants, const asset::MaterialAssetAuthoring* material,
+    float worldExtentX, float worldExtentZ)
+{
     // 外周フェードの幅はメートルで持ち、軸ごとに extent で割って UV へ直す。UV 比で
     // 持つと大きい水面ほど帯が広くなり、縁から何 m で消えるかが大きさに依存してしまう。
-    // 屈折・流れ・ディテール・透過光: 外周フェードを UV へ直し、さざ波と透過光の設定を書く。
     const float edgeFadeMeters = (std::max)(ReadWaterMaterialFloat(material, "edgeFade", 1.5f), 0.0f);
     constants.refractionFlowParams = {
         ReadWaterMaterialFloat(material, "refractionStrength", 0.03f),
@@ -255,24 +240,34 @@ renderer::WaterCB BuildWaterConstants(const WaterComponent& water, const asset::
     const auto sssColor = ReadWaterMaterialVector3(material, "sssColor", { 0.12f, 0.50f, 0.46f });
     constants.sssParams = { sssColor.x, sssColor.y, sssColor.z,
                      math::Clamp01(ReadWaterMaterialFloat(material, "sssStrength", 0.6f)) };
+}
+
+/// @brief 反射: 波の振幅の合計から波高の基準を求め、空の反射と一緒に書く。
+void WriteReflectionConstants(renderer::WaterCB& constants, const WaterComponent& water,
+    const asset::MaterialAssetAuthoring* material, const Transform& transform, float skyReflection)
+{
     // 波の山ほど透過光を強くするため、CPU 側と同じ「振幅の合計」を波高の基準として渡す。
     // 群の包絡と方向広がりのぶんも含める。含めないと、山に当たった波だけ waveState.x が 1 で
     // 飽和し、透過光と白波が «そこだけ最大» に張り付く。
-    // 反射: 波の振幅の合計から波高の基準を求め、空の反射と一緒に書く。
     const float amplitudeMultiplier = (1.0f + math::Clamp01(water.waveGrouping))
                      * WaterComponent::WaveSpreadAmplitudeSum(water.waveSpread);
     float waveHeightSum = 0.0f;
-    if (water.enableGerstnerWaves)
+    if (water.enableGerstnerWaves) {
         for (size_t waveIndex = 0; waveIndex < (std::min)(static_cast<size_t>(water.waveCount), water.waves.size()); ++waveIndex) {
             waveHeightSum += (std::max)(water.waves[waveIndex].amplitude, 0.0f);
         }
+    }
     constants.reflectParams = {
         skyReflection * math::Clamp01(ReadWaterMaterialFloat(material, "skyReflection", 1.0f)),
         math::Clamp01(water.waveGrouping),
         transform.worldPosition.y,
         (std::max)(waveHeightSum * amplitudeMultiplier, 0.01f)
     };
-    // 流れの向きとさざ波の形: 材質から読む。
+}
+
+/// @brief 流れの向きとさざ波の形を材質から書く。
+void WriteFlowDirectionConstants(renderer::WaterCB& constants, const asset::MaterialAssetAuthoring* material)
+{
     const auto flowDirection = ReadWaterMaterialVector2(material, "flowDirection", { 1.0f, 0.0f });
     const float flowDirectionLength = std::sqrt(flowDirection.x * flowDirection.x + flowDirection.y * flowDirection.y);
     // zw はさざ波の «形»。異方比は風向と直交する «うね» の伸び、ワープ幅はうねりの斜面が
@@ -284,7 +279,40 @@ renderer::WaterCB BuildWaterConstants(const WaterComponent& water, const asset::
     constants.flowParams = flowDirectionLength > 1.0e-4f
         ? math::Vector4{ flowDirection.x / flowDirectionLength, flowDirection.y / flowDirectionLength, detailShape.x, detailShape.y }
         : math::Vector4{ 1.0f, 0.0f, detailShape.x, detailShape.y };
-    WriteSurfaceFlowConstants(water, constants, resources);
+}
+}
+
+/// @note context.viewProjection は TAA ジッター込みで渡す。カメラから組み直すとジッターが落ちる。
+/// @param[in,out] context 焼いた速度場を常駐させる (VelocityFieldAtlas) のに context.resources が要る。
+renderer::WaterCB BuildWaterConstants(const WaterComponent& water, const asset::MaterialAssetAuthoring* material,
+                     const Transform& transform, const WaterConstantsContext& context)
+{
+    renderer::WaterCB constants{};
+    const math::Matrix4 surfaceToWorld = transform.GetWorldMatrix();
+    constants.worldMatrix = surfaceToWorld;
+    constants.wvpMatrix = context.viewProjection * surfaceToWorld;
+    WriteColorAndOpticsConstants(constants, material);
+    // 水面の «実寸» はローカル extent ではなくワールド実寸。拡大された水面でも、縁のフェードと
+    // 波のエイリアシング判定が、画面に出ているとおりの大きさで効くようにする。
+    // 寸法とグリッド: ワールド実寸・さざ波・描画グリッドの設定を書く。
+    const auto localExtent = WaterSurfaceLocalExtent(water, WaterSurfaceReadView::SIMULATION);
+    const float worldExtentX = localExtent.x * std::abs(transform.worldScale.x);
+    const float worldExtentZ = localExtent.y * std::abs(transform.worldScale.z);
+    // z はさざ波タイルの勾配復号係数。ベイクした値をそのまま渡し、シェーダー側に定数を
+    // 写さない (写すとタイルを焼き直してもシェーダーが古い係数で復号し続ける)。
+    constants.normalParams = { worldExtentX, worldExtentZ, context.detailNoise.derivativeScale,
+                        ReadWaterMaterialFloat(material, "normalStrength", 1.0f) };
+    // xy は描画の基準セル幅。物理の波高はセル幅に依存しない。
+    // z はタイルのセル数の逆数。
+    constants.timeParams   = { water.cellSize.x, water.cellSize.y, context.detailNoise.invTileCells, context.time };
+    constants.gridParams = { water.cameraFocusedGrid ? 1.0f : 0.0f,
+        (std::clamp)(water.nearCellSize, 0.25f, 10.0f),
+        static_cast<float>(water.resolutionX), static_cast<float>(water.resolutionZ) };
+    WriteFoamConstants(constants, material);
+    WriteRefractionAndDetailConstants(constants, material, worldExtentX, worldExtentZ);
+    WriteReflectionConstants(constants, water, material, transform, context.skyReflection);
+    WriteFlowDirectionConstants(constants, material);
+    WriteSurfaceFlowConstants(water, constants, context.resources);
     WriteGerstnerWaveConstants(water, constants);
     return constants;
 }
@@ -345,13 +373,15 @@ renderer::WaterEffectParams BuildWaterEffectParams(const asset::MaterialAssetAut
 }
 
 void ResolveZoneWaterMaterials(Scene& scene, EntityID owner, const WaterComponent& water, const Transform& transform,
-    renderer::RenderWaterInput& input, const renderer::WaterDetailNoise& detailNoise,
-    renderer::ResourceManager& resources, float time)
+    renderer::RenderWaterInput& input, const WaterConstantsContext& context)
 {
     const auto* zone = scene.GetComponent<WaterZoneComponent>(owner);
     if (zone && zone->simulationSnapshot && !zone->simulationSnapshot->materials.empty()) {
         const auto ownerProfile = MakeWaterMaterialBlendTarget(input.constants, input.effects);
         input.zoneMaterials.reserve(zone->simulationMaterialSources.size());
+        // 材質ごとの混合先は、ビュー射影を持たず空の反射を 1 に固定した定数から作る。
+        const WaterConstantsContext sourceContext{math::Matrix4::Identity(), context.time, 1.0f,
+            context.detailNoise, context.resources};
         for (const auto sourceId : zone->simulationMaterialSources) {
             const auto* sourceWater = scene.GetComponent<WaterComponent>(sourceId);
             if (!sourceWater || sourceWater->materialPath == water.materialPath) {
@@ -360,8 +390,7 @@ void ResolveZoneWaterMaterials(Scene& scene, EntityID owner, const WaterComponen
             }
             const auto sourceAuthoringSnapshot = LoadWaterMaterial(sourceWater->materialPath);
             const auto* sourceMaterial = sourceAuthoringSnapshot ? &sourceAuthoringSnapshot->Data() : nullptr;
-            const auto sourceConstants = BuildWaterConstants(*sourceWater, sourceMaterial, transform,
-                math::Matrix4::Identity(), time, 1.0f, detailNoise, resources);
+            const auto sourceConstants = BuildWaterConstants(*sourceWater, sourceMaterial, transform, sourceContext);
             input.zoneMaterials.push_back(MakeWaterMaterialBlendTarget(sourceConstants,
                 BuildWaterEffectParams(sourceMaterial)));
         }

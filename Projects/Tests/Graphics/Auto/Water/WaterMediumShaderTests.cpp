@@ -436,8 +436,8 @@ TEST_F(WaterMediumShaderTest, ProductionSceneExtractionFeedsTheWaterAtlasAndMedi
     camera.m_far = 100.0f;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles extractionHandles{};
-    scene::RenderViewInputs extractionContext(source, *m_bundle.renderer, *m_resources,
-        camera, settings, {}, UINT32_MAX, extractionHandles);
+    scene::RenderViewInputs extractionContext(source, {*m_bundle.renderer, *m_resources,
+        camera, settings, {}, UINT32_MAX, extractionHandles});
     const auto extracted = std::make_shared<renderer::RenderInputs>();
     scene::CollectWaterInputs(extractionContext, extracted->EditView());
     ASSERT_EQ(extracted->View().water.size(), 1u);

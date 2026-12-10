@@ -96,6 +96,18 @@ struct WaterTextureRequest {
     bool canBakeTerrain = false; ///< 有効な地形入力があり、署名の計算も成功してベイクできるか。
 };
 
+/// @brief 地形情報テクスチャの元になる地形入力と、更新の要求。
+struct WaterTerrainTextureSource {
+    const WaterTerrainInfoInputs& terrainInputs; ///< CollectTerrainInputs が集めた地形入力。
+    const WaterTextureRequest& request; ///< ResolveWaterTextureRequest の結果。
+};
+
+/// @brief テクスチャの作成先。
+struct WaterTextureTarget {
+    renderer::IRenderResourceFactory& factory; ///< テクスチャを作る資源ファクトリ。
+    renderer::ResourceManager& resources; ///< GPU 資源の確保先。
+};
+
 /// @note 輪の寿命と位置は WaterComponent が持つ。描画ビュー間で共有するのは焼いたテクスチャだけ。
 struct WaterRippleState {
     std::vector<uint8_t> bakedPixels; ///< 波紋を焼いた画素列。
@@ -172,13 +184,10 @@ public:
     /// @param[in] key 水面の索引。
     /// @param[in,out] water 更新したら texDirty と foamDirty を下ろす。
     /// @param[in] transform 水面のワールド姿勢。
-    /// @param[in] terrainInputs CollectTerrainInputs が集めた地形入力。
-    /// @param[in] request ResolveWaterTextureRequest の結果。
-    /// @param[in] renderer テクスチャを作る資源ファクトリ。
-    /// @param[in] resources GPU 資源の確保先。
+    /// @param[in] source 地形入力と ResolveWaterTextureRequest の結果。
+    /// @param[in] target テクスチャの作成先。
     void PrepareTerrainTextures(const WaterCacheKey& key, WaterComponent& water, const Transform& transform,
-        const WaterTerrainInfoInputs& terrainInputs, const WaterTextureRequest& request,
-        renderer::IRenderResourceFactory& renderer, renderer::ResourceManager& resources);
+        const WaterTerrainTextureSource& source, const WaterTextureTarget& target);
     /// @brief 波紋テクスチャを必要なときだけ焼き直し、状態を返す。
     /// @param[in] key 水面の索引。
     /// @param[in] water 波紋の元データを持つ水面。
@@ -259,14 +268,11 @@ void PrepareWaterStripBuffers(const WaterComponent& water, WaterMesh& mesh, rend
 /// @param[in,out] textures 更新する対象。
 /// @param[in] water 対象の水面。
 /// @param[in] transform 水面のワールド姿勢。
-/// @param[in] terrainInputs 地形入力。
-/// @param[in] request ResolveWaterTextureRequest の結果。
+/// @param[in] source 地形入力と ResolveWaterTextureRequest の結果。
 /// @param[in] replaceTexture true なら既存テクスチャを作り直す。
-/// @param[in] renderer テクスチャを作る資源ファクトリ。
-/// @param[in] resources GPU 資源の確保先。
+/// @param[in] target テクスチャの作成先。
 void UpdateWaterTextures(WaterTextures& textures, const WaterComponent& water, const Transform& transform,
-    const WaterTerrainInfoInputs& terrainInputs, const WaterTextureRequest& request, bool replaceTexture,
-    renderer::IRenderResourceFactory& renderer, renderer::ResourceManager& resources);
+    const WaterTerrainTextureSource& source, bool replaceTexture, const WaterTextureTarget& target);
 /// @brief 波紋を焼き直す。入力署名が前回と同じで有効なテクスチャがあれば何もしない。
 /// @param[in,out] state 更新する状態。
 /// @param[in] water 波紋の元データを持つ水面。

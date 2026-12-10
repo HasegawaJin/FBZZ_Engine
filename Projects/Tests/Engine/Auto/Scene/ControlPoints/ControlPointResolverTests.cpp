@@ -55,7 +55,7 @@ TEST_F(ControlPointResolverTest, DescendantPositionMatchesEngineNestedSignedScal
     scene::ControlPointResolveStatus status{};
     uint64_t signature = 0;
 
-    ASSERT_TRUE(scene::ResolveControlPointBindings(m_scene, owner.GetID(), bindings,
+    ASSERT_TRUE(scene::ResolveControlPointBindings({m_scene, owner.GetID()}, bindings,
         true, resolved, status, signature));
     ASSERT_EQ(status, scene::ControlPointResolveStatus::SUCCESS);
     ASSERT_EQ(resolved.size(), 1u);
@@ -81,7 +81,7 @@ TEST_F(ControlPointResolverTest, MissingGuidIsRetainedAndFailureLeavesNumericOut
     scene::ControlPointResolveStatus status{};
     uint64_t signature = 5;
 
-    EXPECT_FALSE(scene::ResolveControlPointBindings(m_scene, owner.GetID(), bindings,
+    EXPECT_FALSE(scene::ResolveControlPointBindings({m_scene, owner.GetID()}, bindings,
         false, resolved, status, signature));
     EXPECT_EQ(status, scene::ControlPointResolveStatus::UNRESOLVED_REFERENCE);
     EXPECT_EQ(reference.guid, "missing-point-guid");
@@ -109,7 +109,7 @@ TEST_F(ControlPointResolverTest, EmptyGuidRemainsNullDespiteValidCachedEntity)
     scene::ControlPointResolveStatus status{};
     uint64_t signature = 7;
 
-    EXPECT_FALSE(scene::ResolveControlPointBindings(m_scene, owner.GetID(), bindings,
+    EXPECT_FALSE(scene::ResolveControlPointBindings({m_scene, owner.GetID()}, bindings,
         true, resolved, status, signature));
     EXPECT_EQ(status, scene::ControlPointResolveStatus::NULL_REFERENCE);
     EXPECT_TRUE(reference.guid.empty());
@@ -143,7 +143,7 @@ TEST_F(ControlPointResolverTest, StaleSceneCacheResolvesOnlyTheCurrentScenesMatc
     scene::ControlPointResolveStatus status{};
     uint64_t signature = 0;
 
-    ASSERT_TRUE(scene::ResolveControlPointBindings(m_scene, owner.GetID(), bindings,
+    ASSERT_TRUE(scene::ResolveControlPointBindings({m_scene, owner.GetID()}, bindings,
         true, resolved, status, signature));
     ASSERT_EQ(resolved.size(), 1u);
     EXPECT_EQ(resolved[0].targetId, target.GetID());
@@ -214,7 +214,7 @@ TEST_F(ControlPointResolverTest, WaterAndSplineBindingsRejectDuplicateTargets)
     scene::ControlPointResolveStatus status{};
     uint64_t signature = 0;
 
-    EXPECT_FALSE(scene::ResolveControlPointBindings(m_scene, owner.GetID(), bindings,
+    EXPECT_FALSE(scene::ResolveControlPointBindings({m_scene, owner.GetID()}, bindings,
         true, resolved, status, signature));
     EXPECT_EQ(status, scene::ControlPointResolveStatus::DUPLICATE_TARGET);
     ASSERT_EQ(resolved.size(), 1u);

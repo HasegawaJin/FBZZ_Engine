@@ -220,31 +220,34 @@ struct WaterSplineSample {
 /// @return すべての範囲が有限で float に収まるときだけ true。
 [[nodiscard]] FBZZ_ENGINE_API bool HasValidWaterSplineExtents(const WaterSplineSnapshot& snapshot, const Transform& transform);
 
+/// @brief スナップショットの構築で、形状の上限と島の切り抜きを決める設定。
+struct WaterSplineBuildOptions {
+    float maximumWaterDepth = 10.0f; ///< 物理と描画が共有する全体の深さ上限 [m]。
+    float maximumWorldCellSize = 2.0f; ///< 共有辺を中点で細分化した後に求める、ワールド空間の最大辺長 [m]。
+    std::span<const WaterLakeIslandPoint> islands = {}; ///< 湖から切り抜く島の輪郭の制御点。河川では使わない。
+};
+
 /// @brief スナップショットの構築に使う全制作値とワールド変換をハッシュする。
 /// @param[in] shape 選択した湖または河川のスプライン形状。
 /// @param[in] points コンポーネントのローカル空間にある安定 ID 付き制御点。
 /// @param[in] samplesPerSegment 制御点区間あたりの Catmull-Rom サンプル数。
 /// @param[in] transform 位置と流速ベクトルのベイクに使う現在のワールド変換。
-/// @param[in] maximumWaterDepth 物理と描画が共有する全体の深さ上限。
-/// @param[in] maximumWorldCellSize 共有辺を中点で細分化した後に求めるワールド空間の最大辺長。
+/// @param[in] options 深さの上限・最大辺長・島。
 /// @return キャッシュの失効判定に使う安定した署名。
 [[nodiscard]] FBZZ_ENGINE_API std::uint64_t WaterSplineSnapshotSignature(WaterSurfaceShape shape,
     std::span<const WaterSplinePoint> points, std::uint32_t samplesPerSegment,
-    const Transform& transform, float maximumWaterDepth = 10.0f,
-    float maximumWorldCellSize = 2.0f, std::span<const WaterLakeIslandPoint> islands = {});
+    const Transform& transform, const WaterSplineBuildOptions& options = {});
 
 /// @brief 選択した湖または河川の上限付き三角形スナップショットを描画、照会、物理向けに構築する。
 /// @param[in] points コンポーネントのローカル空間にある安定 ID 付き制御点。
 /// @param[in] samplesPerSegment Catmull-Rom の分割数。切り詰めずに検証する。
 /// @param[in] transform 位置と水平流速に使う、上下軸を保つワールド姿勢。
-/// @param[in] maximumWaterDepth 物理と描画が共有するワールド空間の深さ上限。
-/// @param[in] maximumWorldCellSize メッシュと波のサンプリングで共有する、細分化後のワールド辺長の目安。
+/// @param[in] options 深さの上限 (物理と描画が共有する)・メッシュと波のサンプリングで共有する細分化後の辺長の目安・島。
 /// @return 無効または上限超過で false。out は未変更。成功時は out を一括で置き換える。
 /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/water-body-actors-in-unreal-engine Epic Games, Water Body Actors.
 [[nodiscard]] FBZZ_ENGINE_API bool BuildWaterSplineSnapshot(WaterSurfaceShape shape,
     std::span<const WaterSplinePoint> points, std::uint32_t samplesPerSegment,
-    const Transform& transform, WaterSplineSnapshot& out, float maximumWaterDepth = 10.0f,
-    float maximumWorldCellSize = 2.0f, std::span<const WaterLakeIslandPoint> islands = {});
+    const Transform& transform, WaterSplineSnapshot& out, const WaterSplineBuildOptions& options = {});
 
 /// @brief 制作時の数値メッシュの境界、共有辺の細分化、勾配、BVH を再計算する。
 /// @return 無効または上限超過の形状で false。out は部分的に更新され得る。

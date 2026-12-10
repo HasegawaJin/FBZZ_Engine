@@ -439,7 +439,7 @@ bool BuildAuthoredWater(scene::GameObject& owner, scene::WaterComponent& water,
 {
     points = scene::ResolveWaterControlPointAuthoring(*owner.GetScene(), owner.GetID(), water, water.pointRuntimeMode);
     return points.valid && scene::BuildWaterSplineSnapshot(water.surfaceShape, points.points,
-        water.splineSamplesPerSegment, owner.transform, mesh, water.buoyancyDepth, water.splineMeshCellSize, water.lakeIslandPoints);
+        water.splineSamplesPerSegment, owner.transform, mesh, {water.buoyancyDepth, water.splineMeshCellSize, water.lakeIslandPoints});
 }
 
 double DistanceXZ(const math::Vector2& a, const math::Vector2& b)

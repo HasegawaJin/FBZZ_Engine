@@ -172,47 +172,44 @@ void HashQuaternion(uint64_t& hash, const math::Quaternion& value)
 
 }
 
-bool ResolveControlPointBindings(Scene& scene,
-                                 EntityID ownerId,
-                                 std::span<const ControlPointBinding> bindings,
-                                 bool requireTargetPointMarker,
-                                 std::vector<ResolvedControlPoint>& out,
-                                 ControlPointResolveStatus& status,
-                                 uint64_t& signature)
-{
-    status = ControlPointResolveStatus::SUCCESS;
-    signature = 0;
+namespace {
 
-    // 所有者のローカル座標へ変換するため、所有者とその姿勢を先に検査する。
+/// @brief GUID から対象を引くための Scene 走査の結果。キャッシュで解決できた参照だけなら使わない。
+struct GuidLookup {
+    std::unordered_map<std::string, GameObject*> slow; ///< キャッシュで解決できなかった GUID と、見つけた個体。
+    bool needed = false; ///< キャッシュが失効した参照があり、Scene 走査が必要か。
+};
+
+/// @brief 所有者のローカル座標へ変換するため、所有者とその姿勢・参照数を先に検査する。
+/// @return 検査を通った所有者。失敗は null で、status に理由を書く。
+GameObject* FindValidOwner(Scene& scene, EntityID ownerId, std::size_t bindingCount, ControlPointResolveStatus& status)
+{
     GameObject* owner = scene.GetGameObject(ownerId);
     if (!owner) {
         status = ControlPointResolveStatus::INVALID_OWNER;
-        return false;
+        return nullptr;
     }
     if (!scene.IsValid(ownerId)) {
         status = ControlPointResolveStatus::INVALID_OWNER;
-        return false;
+        return nullptr;
     }
     if (!IsFiniteTransform(owner->transform, true)) {
         status = ControlPointResolveStatus::INVALID_OWNER_TRANSFORM;
-        return false;
+        return nullptr;
     }
-    if (bindings.size() > MAX_CONTROL_POINT_BINDINGS) {
+    if (bindingCount > MAX_CONTROL_POINT_BINDINGS) {
         status = ControlPointResolveStatus::TOO_MANY_BINDINGS;
-        return false;
+        return nullptr;
     }
+    return owner;
+}
 
+/// @brief 点の識別子を検査し、現在の Scene 世代で借用できる参照が失効したら GUID 検索を準備する。
+bool CheckBindingsAndPrepareLookup(Scene& scene, std::span<const ControlPointBinding> bindings,
+                                   uint64_t sceneGeneration, GuidLookup& lookup, ControlPointResolveStatus& status)
+{
     std::unordered_set<uint32_t> bindingIds;
     bindingIds.reserve(bindings.size());
-    std::unordered_set<uint64_t> targetIds;
-    if (requireTargetPointMarker) {
-        targetIds.reserve(bindings.size());
-    }
-    std::unordered_map<std::string, GameObject*> slowGuidLookup;
-    bool needsGuidLookup = false;
-    const uint64_t sceneGeneration = scene.GetRenderSceneGeneration();
-
-    // 点の識別子を検査し、現在の Scene 世代で借用できる参照が失効したら GUID 検索を準備する。
     for (const ControlPointBinding& binding : bindings) {
         if (binding.stableId == 0 || binding.stableId > static_cast<uint32_t>((std::numeric_limits<int32_t>::max)())) {
             status = ControlPointResolveStatus::INVALID_BINDING_ID;
@@ -236,25 +233,170 @@ bool ResolveControlPointBindings(Scene& scene,
         const GameObject* cached = reference.sceneGeneration == sceneGeneration && scene.IsValid(reference.id)
             ? scene.GetGameObject(reference.id) : nullptr;
         if (!cached || cached->instanceId != reference.guid) {
-            needsGuidLookup = true;
+            lookup.needed = true;
         }
-        if (needsGuidLookup) {
-            slowGuidLookup.try_emplace(reference.guid, nullptr);
+        if (lookup.needed) {
+            lookup.slow.try_emplace(reference.guid, nullptr);
         }
+    }
+    return true;
+}
+
+/// @brief キャッシュで解決できない GUID を一回の Scene 走査で引く。先に現れた個体を採用する。
+void CollectGuidLookup(Scene& scene, GuidLookup& lookup)
+{
+    if (!lookup.needed || lookup.slow.empty()) {
+        return;
+    }
+    for (GameObject& object : scene.GameObjects()) {
+        const auto found = lookup.slow.find(object.instanceId);
+        if (found != lookup.slow.end() && !found->second) {
+            found->second = &object;
+        }
+    }
+}
+
+/// @brief 対象のオブジェクトを、参照の ID から引く。世代が古ければ GUID で引き直し、参照のキャッシュを更新する。
+/// @return 見つかった対象。失敗は null で、status に理由を書く。
+GameObject* FindBindingTarget(Scene& scene, const ObjectReference& reference, uint64_t sceneGeneration,
+                              const GuidLookup& lookup, ControlPointResolveStatus& status)
+{
+    if (reference.guid.empty()) {
+        reference.id = EntityID::INVALID;
+        reference.sceneGeneration = sceneGeneration;
+        status = ControlPointResolveStatus::NULL_REFERENCE;
+        return nullptr;
+    }
+    GameObject* target = nullptr;
+    if (reference.sceneGeneration == sceneGeneration && scene.IsValid(reference.id)) {
+        GameObject* cached = scene.GetGameObject(reference.id);
+        if (cached && cached->instanceId == reference.guid) {
+            target = cached;
+        }
+    }
+    if (!target) {
+        const auto found = lookup.slow.find(reference.guid);
+        if (found != lookup.slow.end()) {
+            target = found->second;
+        }
+    }
+    if (!target) {
+        reference.id = EntityID::INVALID;
+        reference.sceneGeneration = sceneGeneration;
+        status = ControlPointResolveStatus::UNRESOLVED_REFERENCE;
+        return nullptr;
+    }
+    reference.id = target->GetID();
+    reference.sceneGeneration = sceneGeneration;
+    return target;
+}
+
+/// @brief 無効なオブジェクト・重複した対象・無効な変換を拒否する。
+bool CheckTargetState(const GameObject& target, bool requireTargetPointMarker,
+                      std::unordered_set<uint64_t>& targetIds, ControlPointResolveStatus& status)
+{
+    if (!target.activeInHierarchy()) {
+        status = ControlPointResolveStatus::INACTIVE_TARGET;
+        return false;
+    }
+    if (requireTargetPointMarker) {
+        const EntityID targetId = target.GetID();
+        const uint64_t key = (static_cast<uint64_t>(targetId.generation) << 32) | targetId.index;
+        if (!targetIds.insert(key).second) {
+            status = ControlPointResolveStatus::DUPLICATE_TARGET;
+            return false;
+        }
+    }
+    if (!IsFiniteTransform(target.transform, true)) {
+        status = ControlPointResolveStatus::INVALID_TARGET_TRANSFORM;
+        return false;
+    }
+    return true;
+}
+
+/// @brief 点のマーカーが必要なら、その有無を確かめて登録寿命を取得する。不要なら 0。
+bool ReadTargetLifetime(Scene& scene, GameObject& target, bool requireTargetPointMarker,
+                        uint64_t& targetLifetime, ControlPointResolveStatus& status)
+{
+    targetLifetime = 0;
+    if (!requireTargetPointMarker) {
+        return true;
+    }
+    if (!target.GetComponent<TargetPointComponent>()) {
+        status = ControlPointResolveStatus::MISSING_TARGET_POINT;
+        return false;
+    }
+    targetLifetime = scene.GetComponentLifetime<TargetPointComponent>(target.GetID());
+    if (targetLifetime == 0) {
+        status = ControlPointResolveStatus::MISSING_TARGET_POINT;
+        return false;
+    }
+    return true;
+}
+
+/// @brief 位置・姿勢・所有者から見たローカル座標を記録する。
+bool MakeResolvedPoint(const GameObject& owner, const GameObject& target, uint32_t stableId,
+                       uint64_t targetLifetime, ResolvedControlPoint& point, ControlPointResolveStatus& status)
+{
+    point.stableId = stableId;
+    point.targetId = target.GetID();
+    point.targetLifetime = targetLifetime;
+    point.worldPosition = target.transform.worldPosition;
+    point.worldRotation = target.transform.worldRotation;
+    point.worldScale = target.transform.worldScale;
+    if (!OwnerLocalPosition(owner, target, point.ownerLocalPosition)) {
+        status = ControlPointResolveStatus::INVALID_TARGET_TRANSFORM;
+        return false;
+    }
+    return true;
+}
+
+/// @brief 点の内容を署名へ混ぜる。
+void HashResolvedPoint(uint64_t& signature, const std::string& guid, const ResolvedControlPoint& point)
+{
+    HashValue(signature, point.stableId);
+    HashString(signature, guid);
+    HashValue(signature, point.targetId.index);
+    HashValue(signature, point.targetId.generation);
+    HashValue(signature, point.targetLifetime);
+    HashVector(signature, point.ownerLocalPosition);
+    HashVector(signature, point.worldPosition);
+    HashQuaternion(signature, point.worldRotation);
+    HashVector(signature, point.worldScale);
+}
+
+} // namespace
+
+bool ResolveControlPointBindings(const ControlPointOwnerRef& ownerRef,
+                                 std::span<const ControlPointBinding> bindings,
+                                 bool requireTargetPointMarker,
+                                 std::vector<ResolvedControlPoint>& out,
+                                 ControlPointResolveStatus& status,
+                                 uint64_t& signature)
+{
+    Scene& scene = ownerRef.scene;
+    const EntityID ownerId = ownerRef.ownerId;
+    status = ControlPointResolveStatus::SUCCESS;
+    signature = 0;
+
+    GameObject* owner = FindValidOwner(scene, ownerId, bindings.size(), status);
+    if (!owner) {
+        return false;
     }
 
-    // キャッシュで解決できない GUID を一回の Scene 走査で引く。先に現れた個体を採用する。
-    if (needsGuidLookup && !slowGuidLookup.empty()) {
-        for (GameObject& object : scene.GameObjects()) {
-            const auto found = slowGuidLookup.find(object.instanceId);
-            if (found != slowGuidLookup.end() && !found->second) {
-                found->second = &object;
-            }
-        }
+    const uint64_t sceneGeneration = scene.GetRenderSceneGeneration();
+    GuidLookup lookup;
+    if (!CheckBindingsAndPrepareLookup(scene, bindings, sceneGeneration, lookup, status)) {
+        return false;
     }
+    CollectGuidLookup(scene, lookup);
 
     std::vector<ResolvedControlPoint> resolved;
     resolved.reserve(bindings.size());
+    std::unordered_set<uint64_t> targetIds;
+    if (requireTargetPointMarker) {
+        targetIds.reserve(bindings.size());
+    }
     uint64_t currentSignature = FNV_OFFSET;
     HashValue(currentSignature, sceneGeneration);
     HashValue(currentSignature, ownerId.index);
@@ -264,90 +406,18 @@ bool ResolveControlPointBindings(Scene& scene,
     // 各対象を検証し、位置・姿勢の値と、次回の変更判定に使う署名を同じ順序で作る。
     for (const ControlPointBinding& binding : bindings) {
         const ObjectReference& reference = *binding.target;
-        if (reference.guid.empty()) {
-            reference.id = EntityID::INVALID;
-            reference.sceneGeneration = sceneGeneration;
-            status = ControlPointResolveStatus::NULL_REFERENCE;
+        GameObject* target = FindBindingTarget(scene, reference, sceneGeneration, lookup, status);
+        if (!target || !CheckTargetState(*target, requireTargetPointMarker, targetIds, status)) {
             return false;
         }
-        // 対象のオブジェクトを、参照の ID から引く。世代が古ければ GUID で引き直す。
-        GameObject* target = nullptr;
-        if (reference.sceneGeneration == sceneGeneration && scene.IsValid(reference.id)) {
-            GameObject* cached = scene.GetGameObject(reference.id);
-            if (cached && cached->instanceId == reference.guid) {
-                target = cached;
-            }
-        }
-        if (!target) {
-            const auto found = slowGuidLookup.find(reference.guid);
-            if (found != slowGuidLookup.end()) {
-                target = found->second;
-            }
-        }
-        if (!target) {
-            reference.id = EntityID::INVALID;
-            reference.sceneGeneration = sceneGeneration;
-            status = ControlPointResolveStatus::UNRESOLVED_REFERENCE;
-            return false;
-        }
-        reference.id = target->GetID();
-        reference.sceneGeneration = sceneGeneration;
-        // 無効なオブジェクトと、点のマーカーが無いものを拒否する。
-        if (!target->activeInHierarchy()) {
-            status = ControlPointResolveStatus::INACTIVE_TARGET;
-            return false;
-        }
-        if (requireTargetPointMarker) {
-            const EntityID targetId = target->GetID();
-            const uint64_t key = (static_cast<uint64_t>(targetId.generation) << 32) | targetId.index;
-            if (!targetIds.insert(key).second) {
-                status = ControlPointResolveStatus::DUPLICATE_TARGET;
-                return false;
-            }
-        }
-        if (!IsFiniteTransform(target->transform, true)) {
-            status = ControlPointResolveStatus::INVALID_TARGET_TRANSFORM;
-            return false;
-        }
-
-        // 変換が有限であることを確かめ、点のマーカーの寿命を取得する。
         uint64_t targetLifetime = 0;
-        if (requireTargetPointMarker) {
-            if (!target->GetComponent<TargetPointComponent>()) {
-                status = ControlPointResolveStatus::MISSING_TARGET_POINT;
-                return false;
-            }
-            targetLifetime = scene.GetComponentLifetime<TargetPointComponent>(target->GetID());
-            if (targetLifetime == 0) {
-                status = ControlPointResolveStatus::MISSING_TARGET_POINT;
-                return false;
-            }
-        }
-
-        // 位置・姿勢・所有者から見たローカル座標を記録する。
         ResolvedControlPoint point;
-        point.stableId = binding.stableId;
-        point.targetId = target->GetID();
-        point.targetLifetime = targetLifetime;
-        point.worldPosition = target->transform.worldPosition;
-        point.worldRotation = target->transform.worldRotation;
-        point.worldScale = target->transform.worldScale;
-        if (!OwnerLocalPosition(*owner, *target, point.ownerLocalPosition)) {
-            status = ControlPointResolveStatus::INVALID_TARGET_TRANSFORM;
+        if (!ReadTargetLifetime(scene, *target, requireTargetPointMarker, targetLifetime, status)
+            || !MakeResolvedPoint(*owner, *target, binding.stableId, targetLifetime, point, status)) {
             return false;
         }
         resolved.push_back(point);
-
-        // 点の内容を署名へ混ぜる。
-        HashValue(currentSignature, binding.stableId);
-        HashString(currentSignature, reference.guid);
-        HashValue(currentSignature, point.targetId.index);
-        HashValue(currentSignature, point.targetId.generation);
-        HashValue(currentSignature, point.targetLifetime);
-        HashVector(currentSignature, point.ownerLocalPosition);
-        HashVector(currentSignature, point.worldPosition);
-        HashQuaternion(currentSignature, point.worldRotation);
-        HashVector(currentSignature, point.worldScale);
+        HashResolvedPoint(currentSignature, reference.guid, point);
     }
 
     if (currentSignature == 0) {

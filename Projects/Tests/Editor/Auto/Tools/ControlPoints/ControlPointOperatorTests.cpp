@@ -130,7 +130,7 @@ TEST_F(ControlPointOperatorTest, WaterConversionPreservesNumericRowsAndUsesOneUn
     scene::WaterSplineSnapshot inlineGeometry;
     ASSERT_TRUE(scene::BuildWaterSplineSnapshot(Water(ownerId).surfaceShape, original,
         Water(ownerId).splineSamplesPerSegment, owner->transform, inlineGeometry,
-        Water(ownerId).buoyancyDepth, Water(ownerId).splineMeshCellSize));
+        {Water(ownerId).buoyancyDepth, Water(ownerId).splineMeshCellSize}));
 
     const auto converted = Convert(ownerId);
 
@@ -160,7 +160,7 @@ TEST_F(ControlPointOperatorTest, WaterConversionPreservesNumericRowsAndUsesOneUn
     scene::WaterSplineSnapshot objectGeometry;
     ASSERT_TRUE(scene::BuildWaterSplineSnapshot(Water(ownerId).surfaceShape, resolved.points,
         Water(ownerId).splineSamplesPerSegment, owner->transform, objectGeometry,
-        Water(ownerId).buoyancyDepth, Water(ownerId).splineMeshCellSize));
+        {Water(ownerId).buoyancyDepth, Water(ownerId).splineMeshCellSize}));
     scene::WaterSplineSample inlineSample, objectSample;
     ASSERT_TRUE(scene::TrySampleWaterSpline(inlineGeometry, owner->transform.worldPosition.x, owner->transform.worldPosition.z, inlineSample));
     ASSERT_TRUE(scene::TrySampleWaterSpline(objectGeometry, owner->transform.worldPosition.x, owner->transform.worldPosition.z, objectSample));

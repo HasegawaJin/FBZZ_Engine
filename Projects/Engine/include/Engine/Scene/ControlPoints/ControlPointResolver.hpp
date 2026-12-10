@@ -53,11 +53,16 @@ enum class ControlPointResolveStatus : uint8_t {
 
 inline constexpr std::size_t MAX_CONTROL_POINT_BINDINGS = 16384;
 
+/// @brief 参照解決の所有者。解決結果のローカル空間を定める。
+struct ControlPointOwnerRef {
+    Scene& scene; ///< 所有者と対象を検索する Scene。
+    EntityID ownerId; ///< 解決結果のローカル空間を定める所有者の Scene 内 ID。
+};
+
 /// @brief Binding 順の数値点列と変更署名を解決する。
 /// @pre owner・target・親の world transform が同期済みであること。
 /// @note owner 子孫はローカル階層を相対評価し、外部 target は float 精度の同期済み world transform を使う。
-/// @param[in] scene 所有者と対象を検索する Scene。
-/// @param[in] ownerId 解決結果のローカル空間を定める所有者の Scene 内 ID。
+/// @param[in] owner 所有者と対象を検索する Scene と、解決結果のローカル空間を定める所有者の Scene 内 ID。
 /// @param[in,out] bindings 照合順に並べた参照。解決時に各参照の Scene 内キャッシュを更新する。
 /// @param[in] requireTargetPointMarker true なら全 target に TargetPointComponent を要求する。
 /// @param[out] out 全件成功時だけ置換する。
@@ -66,8 +71,7 @@ inline constexpr std::size_t MAX_CONTROL_POINT_BINDINGS = 16384;
 /// @return 失敗は false と署名 0。成功は true と非ゼロ署名。
 /// @see Docs/design/control-point-authoring.md
 [[nodiscard]] FBZZ_ENGINE_API bool ResolveControlPointBindings(
-    Scene& scene,
-    EntityID ownerId,
+    const ControlPointOwnerRef& owner,
     std::span<const ControlPointBinding> bindings,
     bool requireTargetPointMarker,
     std::vector<ResolvedControlPoint>& out,

@@ -44,11 +44,17 @@ struct WaterZoneSnapshot {
     std::uint32_t mouthCount = 0; ///< 統合に使った河口の数。
 };
 
+/// @brief 水域ゾーンの構築設定。水深の上限・メッシュの粗さ・材質の混合を決める。
+struct WaterZoneBuildOptions {
+    float maximumWaterDepth = 0.0f; ///< 頂点の水深の上限 [m]。有限で 0 以上。
+    float maximumWorldCellSize = 0.0f; ///< メッシュ分割後の辺の長さの目標 [ワールド m]。正の有限値。
+    bool blendMaterials = false; ///< 頂点ごとの材質の混合 (WaterZoneSnapshot::materials) を作るか。
+};
+
 /// @note source[0]はZoneの親水域で既定の接続先。同じpriorityでは入力順を優先する。
 /// @return 無効入力・形状/演算予算超過ではfalse。outは未変更、diagnosticへ理由を返す。
 /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/water-meshing-system-and-surface-rendering-in-unreal-engine Epic Water Zoneと共有水面メッシュ。
 [[nodiscard]] FBZZ_ENGINE_API bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
     std::span<const WaterZoneMouthInput> mouths, const Transform& ownerTransform,
-    float maximumWaterDepth, float maximumWorldCellSize, WaterZoneSnapshot& out,
-    std::string& diagnostic, bool blendMaterials = false);
+    const WaterZoneBuildOptions& options, WaterZoneSnapshot& out, std::string& diagnostic);
 }

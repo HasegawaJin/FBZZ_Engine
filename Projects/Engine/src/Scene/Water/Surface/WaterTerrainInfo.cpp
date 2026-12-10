@@ -224,50 +224,8 @@ bool WaterTerrainInfoCache::TryCollect(const Scene& scene, WaterTerrainInfoInput
         const bool upright = IsUpright(object->transform);
         if (found == m_validations.end() || found->second.signature != content
             || (found->second.conservative && !upright)) {
-            uint64_t layout = HASH_BASIS;
-            MixTerrainLayout(layout, *terrain);
-            Validation validation;
-            validation.signature = content;
-            validation.revision = terrain->surfaceRevision;
-            validation.layout = layout;
-            const bool local = found != m_validations.end() && found->second.valid
-                && found->second.layout == layout && upright
-                && IsContiguousHeightPreview(*terrain, found->second.revision);
-            // 高さの値がすべて有限かを確かめながら、最小・最大の高さを更新する。
-            const auto validate = [&](std::span<const float> values) {
-                for (const float value : values) {
-                    const float height = value * terrain->maxHeight;
-                    if (!std::isfinite(height)) {
-                        validation.valid = false;
-                        return;
-                    }
-                    validation.minHeight = (std::min)(validation.minHeight, height);
-                    validation.maxHeight = (std::max)(validation.maxHeight, height);
-                }
-            };
-            // 連続した高さの編集 (プレビュー) で、地形の配置が変わらず傾いてもいないときは、前回の範囲を保守的な境界として使い、
-            // 変更された領域だけを検証する。それ以外は全体を検証し直す。
-            if (local) {
-                // 従来の極値は引き続き保守的な境界として使える。傾きのない地形の XZ 境界は高さに依存しない。
-                validation.valid = true;
-                validation.conservative = true;
-                validation.minHeight = found->second.minHeight;
-                validation.maxHeight = found->second.maxHeight;
-                if (terrain->heightPreview.heightChanged) {
-                    const auto& region = terrain->heightPreview.region;
-                    const auto heights = std::span<const float>(terrain->heightData);
-                    const auto width = static_cast<size_t>(region.maxX - region.minX + 1);
-                    for (int z = region.minZ; z <= region.maxZ && validation.valid; ++z) {
-                        validate(heights.subspan(static_cast<size_t>(z) * terrain->columns + region.minX, width));
-                    }
-                }
-            } else {
-                validation.valid = IsValidTerrainSurfaceGeometry(terrain->surfacePositions, terrain->surfaceIndices);
-                validation.minHeight = std::numeric_limits<float>::infinity();
-                validation.maxHeight = -validation.minHeight;
-                validate(terrain->heightData);
-            }
-            found = m_validations.insert_or_assign(key, validation).first;
+            const Validation* previous = found != m_validations.end() ? &found->second : nullptr;
+            found = m_validations.insert_or_assign(key, ValidateTerrain(*terrain, content, previous, upright)).first;
         }
         if (!found->second.valid) {
             return false;
@@ -288,11 +246,59 @@ bool WaterTerrainInfoCache::TryCollect(const Scene& scene, WaterTerrainInfoInput
     return true;
 }
 
+WaterTerrainInfoCache::Validation WaterTerrainInfoCache::ValidateTerrain(const TerrainComponent& terrain,
+    uint64_t content, const Validation* previous, bool upright)
+{
+    uint64_t layout = HASH_BASIS;
+    MixTerrainLayout(layout, terrain);
+    Validation validation;
+    validation.signature = content;
+    validation.revision = terrain.surfaceRevision;
+    validation.layout = layout;
+    const bool local = previous && previous->valid && previous->layout == layout && upright
+        && IsContiguousHeightPreview(terrain, previous->revision);
+    // 高さの値がすべて有限かを確かめながら、最小・最大の高さを更新する。
+    const auto validate = [&](std::span<const float> values) {
+        for (const float value : values) {
+            const float height = value * terrain.maxHeight;
+            if (!std::isfinite(height)) {
+                validation.valid = false;
+                return;
+            }
+            validation.minHeight = (std::min)(validation.minHeight, height);
+            validation.maxHeight = (std::max)(validation.maxHeight, height);
+        }
+    };
+    // 連続した高さの編集 (プレビュー) で、地形の配置が変わらず傾いてもいないときは、前回の範囲を保守的な境界として使い、
+    // 変更された領域だけを検証する。それ以外は全体を検証し直す。
+    if (!local) {
+        validation.valid = IsValidTerrainSurfaceGeometry(terrain.surfacePositions, terrain.surfaceIndices);
+        validation.minHeight = std::numeric_limits<float>::infinity();
+        validation.maxHeight = -validation.minHeight;
+        validate(terrain.heightData);
+        return validation;
+    }
+    // 従来の極値は引き続き保守的な境界として使える。傾きのない地形の XZ 境界は高さに依存しない。
+    validation.valid = true;
+    validation.conservative = true;
+    validation.minHeight = previous->minHeight;
+    validation.maxHeight = previous->maxHeight;
+    if (terrain.heightPreview.heightChanged) {
+        const auto& region = terrain.heightPreview.region;
+        const auto heights = std::span<const float>(terrain.heightData);
+        const auto width = static_cast<size_t>(region.maxX - region.minX + 1);
+        for (int z = region.minZ; z <= region.maxZ && validation.valid; ++z) {
+            validate(heights.subspan(static_cast<size_t>(z) * terrain.columns + region.minX, width));
+        }
+    }
+    return validation;
+}
+
 bool TrySampleWaterTerrainInfo(const WaterTerrainInfoInputs& inputs, math::Vector2 worldXZ,
-    float meanWaterY, float depthLimit, float foamThreshold, float foamFade, WaterTerrainSample& out)
+    const WaterTerrainDepthSettings& depth, WaterTerrainSample& out)
 {
     if (!std::isfinite(worldXZ.x) || !std::isfinite(worldXZ.y)
-        || !ValidParameters(meanWaterY, depthLimit, foamThreshold, foamFade)) {
+        || !ValidParameters(depth.meanWaterY, depth.depthLimit, depth.foamThreshold, depth.foamFade)) {
         return false;
     }
     WaterTerrainSample sample;
@@ -302,7 +308,7 @@ bool TrySampleWaterTerrainInfo(const WaterTerrainInfoInputs& inputs, math::Vecto
         }
         ConsiderWaterTerrainBottom(source, worldXZ, sample);
     }
-    SetWaterTerrainDepth(sample, meanWaterY, depthLimit, foamThreshold, foamFade);
+    SetWaterTerrainDepth(sample, depth.meanWaterY, depth.depthLimit, depth.foamThreshold, depth.foamFade);
     out = sample;
     return true;
 }
@@ -374,175 +380,283 @@ struct AtlasMapping {
     math::Vector2 extent;
 };
 
-bool PrepareWaterTerrainAtlas(const WaterTerrainInfoInputs& inputs, const WaterComponent& water,
-    const Transform& transform, const WaterTerrainBakeSettings& settings, WaterTerrainInfoAtlas& atlas, AtlasMapping& mapping,
-    WaterSurfaceReadView view)
+/// @brief 水面の基準ポーズ・変位前のワールド座標への写像・読み取りビューをまとめた焼き込み対象。
+struct AtlasSurface {
+    const WaterComponent& water; ///< 水域。
+    const Transform& transform; ///< 水面のポーズ。
+    WaterSurfaceReadView view; ///< 読み取りビュー。
+};
+
+/// @brief 全地形の境界の角をポーズのローカル XZ (符号付きスケールで補正済み) へ写し、範囲を求める。
+void ProjectTerrainBoundsToLocal(const WaterTerrainInfoInputs& inputs, const Transform& transform,
+    math::Vector2& minimum, math::Vector2& maximum)
 {
-    if (!TryWaterTerrainSignature(inputs.signature, water, transform, settings, atlas.signature, view)) {
+    const auto inverseRotation = transform.worldRotation.Inverse();
+    const float signX = std::copysign(1.0f, transform.worldScale.x);
+    const float signZ = std::copysign(1.0f, transform.worldScale.z);
+    const float largest = std::numeric_limits<float>::max();
+    minimum = {largest, largest};
+    maximum = {-largest, -largest};
+    for (const auto& terrain : inputs.terrains) {
+        for (float x : {terrain.boundsMin.x, terrain.boundsMax.x}) {
+            for (float z : {terrain.boundsMin.z, terrain.boundsMax.z}) {
+                const auto local = inverseRotation * math::Vector3{
+                    x - transform.worldPosition.x, 0.0f, z - transform.worldPosition.z};
+                minimum.x = (std::min)(minimum.x, local.x * signX);
+                minimum.y = (std::min)(minimum.y, local.z * signZ);
+                maximum.x = (std::max)(maximum.x, local.x * signX);
+                maximum.y = (std::max)(maximum.y, local.z * signZ);
+            }
+        }
+    }
+}
+
+/// @brief Horizon の水面で、全地形を覆う範囲へアトラスの領域と写像を合わせる。
+/// @return 範囲が有限でないか、幅が正でなければ false。
+bool FitHorizonAtlasDomain(const WaterTerrainInfoInputs& inputs, const Transform& transform,
+    WaterTerrainInfoAtlas& atlas, AtlasMapping& mapping)
+{
+    math::Vector2 minimum;
+    math::Vector2 maximum;
+    ProjectTerrainBoundsToLocal(inputs, transform, minimum, maximum);
+    const auto center = minimum * 0.5f + maximum * 0.5f;
+    const auto span = maximum - minimum;
+    // 両端に空テクセルを 1 個ずつ置き、境界のクランプで最後の地形タイルが沖へ伸びないようにする。
+    const math::Vector2 padded{
+        span.x + 2.0f * (std::max)(1.0f, span.x / (std::max)(1.0f, static_cast<float>(atlas.width) - 2.0f)),
+        span.y + 2.0f * (std::max)(1.0f, span.y / (std::max)(1.0f, static_cast<float>(atlas.height) - 2.0f))};
+    if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(padded.x)
+        || !std::isfinite(padded.y) || padded.x <= 0.0f || padded.y <= 0.0f) {
+        return false;
+    }
+    const float scaleX = std::abs(transform.worldScale.x), scaleZ = std::abs(transform.worldScale.z);
+    atlas.domain = {center.x, center.y, padded.x, padded.y};
+    mapping.center = {center.x / scaleX, center.y / scaleZ};
+    mapping.extent = {padded.x / scaleX, padded.y / scaleZ};
+    return true;
+}
+
+bool PrepareWaterTerrainAtlas(const WaterTerrainInfoInputs& inputs, const AtlasSurface& surface,
+    const WaterTerrainBakeSettings& settings, WaterTerrainInfoAtlas& atlas, AtlasMapping& mapping)
+{
+    const WaterComponent& water = surface.water;
+    if (!TryWaterTerrainSignature(inputs.signature, water, surface.transform, settings, atlas.signature,
+            surface.view)) {
         return false;
     }
     atlas.width = settings.width;
     atlas.height = settings.height;
     atlas.depthRange = settings.depthRange == 0.0f ? water.buoyancyDepth : settings.depthRange;
-    mapping.extent = WaterSurfaceLocalExtent(water, view);
-    if (WaterSurfaceUsesHorizon(water, view) && !inputs.terrains.empty()) {
-        const auto inverseRotation = transform.worldRotation.Inverse();
-        const float signX = std::copysign(1.0f, transform.worldScale.x);
-        const float signZ = std::copysign(1.0f, transform.worldScale.z);
-        const float largest = std::numeric_limits<float>::max();
-        math::Vector2 minimum{largest, largest}, maximum{-largest, -largest};
-        for (const auto& terrain : inputs.terrains) {
-            for (float x : {terrain.boundsMin.x, terrain.boundsMax.x}) {
-                for (float z : {terrain.boundsMin.z, terrain.boundsMax.z}) {
-                    const auto local = inverseRotation * math::Vector3{
-                        x - transform.worldPosition.x, 0.0f, z - transform.worldPosition.z};
-                    minimum.x = (std::min)(minimum.x, local.x * signX);
-                    minimum.y = (std::min)(minimum.y, local.z * signZ);
-                    maximum.x = (std::max)(maximum.x, local.x * signX);
-                    maximum.y = (std::max)(maximum.y, local.z * signZ);
-                }
-            }
-        }
-        const auto center = minimum * 0.5f + maximum * 0.5f;
-        const auto span = maximum - minimum;
-        // 両端に空テクセルを 1 個ずつ置き、境界のクランプで最後の地形タイルが沖へ伸びないようにする。
-        const math::Vector2 padded{
-            span.x + 2.0f * (std::max)(1.0f, span.x / (std::max)(1.0f, static_cast<float>(atlas.width) - 2.0f)),
-            span.y + 2.0f * (std::max)(1.0f, span.y / (std::max)(1.0f, static_cast<float>(atlas.height) - 2.0f))};
-        if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(padded.x)
-            || !std::isfinite(padded.y) || padded.x <= 0.0f || padded.y <= 0.0f) {
-            return false;
-        }
-        const float scaleX = std::abs(transform.worldScale.x), scaleZ = std::abs(transform.worldScale.z);
-        atlas.domain = {center.x, center.y, padded.x, padded.y};
-        mapping.center = {center.x / scaleX, center.y / scaleZ};
-        mapping.extent = {padded.x / scaleX, padded.y / scaleZ};
+    mapping.extent = WaterSurfaceLocalExtent(water, surface.view);
+    if (WaterSurfaceUsesHorizon(water, surface.view) && !inputs.terrains.empty()) {
+        return FitHorizonAtlasDomain(inputs, surface.transform, atlas, mapping);
     }
     return true;
 }
 
-bool BakeWaterTerrainAtlasRegion(const WaterTerrainInfoInputs& inputs, const WaterComponent& water,
-    const Transform& transform, const WaterTerrainBakeSettings& settings, const AtlasMapping& mapping,
-    const TerrainHeightRegion& region, WaterTerrainInfoAtlas& atlas, WaterSurfaceReadView view)
-{
-    if (region.Empty()) {
-        return true;
+/// @brief アトラスの領域を地形ごとの鉛直水深で焼く。領域は、重なる地形が 2 つ以上ならタイルへ再帰的に分ける。
+class AtlasBaker {
+public:
+    AtlasBaker(const WaterTerrainInfoInputs& inputs, const AtlasSurface& surface,
+        const WaterTerrainBakeSettings& settings, const AtlasMapping& mapping, WaterTerrainInfoAtlas& atlas)
+        : m_inputs(inputs), m_settings(settings), m_mapping(mapping), m_atlas(atlas),
+          m_world(surface.transform.GetWorldMatrix()),
+          m_usesGeometry(UsesWaterSurfaceGeometry(surface.water, surface.view)),
+          m_geometry(WaterSurfaceGeometry(surface.water, surface.view)),
+          m_validSources(std::all_of(inputs.terrains.begin(), inputs.terrains.end(), ValidWaterTerrainSource))
+    {
     }
-    // 水面のワールド行列と形状を取り、アトラスの格子点をワールド座標へ写す補助を用意する。
-    const auto world = transform.GetWorldMatrix();
-    const bool usesGeometry = UsesWaterSurfaceGeometry(water, view);
-    const WaterSplineSnapshot* geometry = WaterSurfaceGeometry(water, view);
-    const auto worldAt = [&](int x, int z) {
-        return world * math::Vector4{
-            mapping.center.x + ((static_cast<float>(x) + 0.5f) / atlas.width - 0.5f) * mapping.extent.x, 0.0f,
-            mapping.center.y + ((static_cast<float>(z) + 0.5f) / atlas.height - 0.5f) * mapping.extent.y, 1.0f};
-    };
-    const bool validSources = std::all_of(inputs.terrains.begin(), inputs.terrains.end(), ValidWaterTerrainSource);
+
+    /// @brief region を焼く。地形ソースが 1 つならそのまま、複数ならタイルごとに重なるソースだけで焼く。
+    /// @return 非有限な座標や不正な地形があれば false。
+    bool Run(const TerrainHeightRegion& region)
+    {
+        if (region.Empty()) {
+            return true;
+        }
+        if (!m_validSources || m_inputs.terrains.empty()) {
+            return BakeArea(region, {});
+        }
+        if (m_inputs.terrains.size() == 1u) {
+            const std::array source{m_inputs.terrains.data()};
+            return BakeArea(region, source);
+        }
+        SourceList sources;
+        sources.reserve(m_inputs.terrains.size());
+        for (const auto& source : m_inputs.terrains) {
+            sources.push_back(&source);
+        }
+        return VisitTile(region, sources, 0u);
+    }
+
+private:
     using SourceList = std::vector<const WaterTerrainSource*>;
-    // 指定した領域を、与えられた地形ソースだけで焼く関数。
-    const auto bake = [&](const TerrainHeightRegion& area, std::span<const WaterTerrainSource* const> sources) {
-        for (int z = area.minZ; z <= area.maxZ; ++z) for (int x = area.minX; x <= area.maxX; ++x) {
-            const auto point = worldAt(x, z);
-            if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)) {
-                return false;
-            }
-            float meanWaterY = point.y;
-            WaterSplineSample spline;
-            if (usesGeometry) {
-                if (!geometry || !TrySampleWaterSpline(*geometry, point.x, point.z, spline)) {
-                    continue;
+    using SourceSpan = std::span<const WaterTerrainSource* const>;
+    static constexpr int TILE_SIZE = 16;
+    static constexpr size_t MAX_TILE_DEPTH = std::bit_width(MAX_HORIZON_WATER_TERRAIN_RESOLUTION);
+
+    /// @brief タイルの 4 隅のワールド XZ の範囲。
+    struct WorldRect {
+        float minX;
+        float maxX;
+        float minZ;
+        float maxZ;
+    };
+
+    /// @brief アトラスの格子点 (x, z) の中心をワールド座標へ写す。
+    auto WorldAt(int x, int z) const
+    {
+        return m_world * math::Vector4{
+            m_mapping.center.x + ((static_cast<float>(x) + 0.5f) / m_atlas.width - 0.5f) * m_mapping.extent.x, 0.0f,
+            m_mapping.center.y + ((static_cast<float>(z) + 0.5f) / m_atlas.height - 0.5f) * m_mapping.extent.y, 1.0f};
+    }
+
+    /// @brief 指定した領域を、与えられた地形ソースだけで焼く。
+    bool BakeArea(const TerrainHeightRegion& area, SourceSpan sources)
+    {
+        for (int z = area.minZ; z <= area.maxZ; ++z) {
+            for (int x = area.minX; x <= area.maxX; ++x) {
+                if (!BakeTexel(x, z, sources)) {
+                    return false;
                 }
-                meanWaterY = spline.baseHeight;
             }
-            WaterTerrainSample sample;
-            if (!validSources || !std::isfinite(meanWaterY)) {
-                return false;
-            }
-            for (const auto* source : sources) {
-                ConsiderWaterTerrainBottom(*source, {point.x, point.z}, sample);
-            }
-            SetWaterTerrainDepth(sample, meanWaterY, atlas.depthRange, settings.foamThreshold, settings.foamFade);
-            if (usesGeometry) {
-                // Splineの指定水深は仮想の底を持つ。地形の底がさらに浅ければ、そちらを水深情報へ使う。
-                sample.signedDepth = sample.hasBottom
-                    ? (std::min)(sample.signedDepth, static_cast<double>(spline.depth))
-                    : static_cast<double>(spline.depth);
-                sample.hasBottom = true;
-                sample.dry = sample.signedDepth <= 0.0;
-                sample.depth = static_cast<float>((std::clamp)(sample.signedDepth, 0.0, static_cast<double>(atlas.depthRange)));
-                sample.shoreFoam = sample.dry ? 0.0f : ShoreFoam(sample.signedDepth, settings.foamThreshold, settings.foamFade);
-            }
-            const double normalized = (std::clamp)(sample.signedDepth / atlas.depthRange, -1.0, 1.0) * 0.5 + 0.5;
-            const uint32_t word = static_cast<uint32_t>(std::round(normalized * 65535.0));
-            const size_t pixel = (static_cast<size_t>(z) * atlas.width + x) * 4u;
-            atlas.rgba[pixel] = static_cast<uint8_t>(std::round(sample.shoreFoam * 255.0f));
-            atlas.rgba[pixel + 1] = static_cast<uint8_t>(word >> 8u);
-            atlas.rgba[pixel + 2] = static_cast<uint8_t>(word & 255u);
-            const bool clipped = sample.hasBottom
-                && (sample.signedDepth < -static_cast<double>(atlas.depthRange) || sample.signedDepth > atlas.depthRange);
-            atlas.rgba[pixel + 3] = static_cast<uint8_t>((sample.hasBottom ? 1u : 0u)
-                | (sample.dry ? 2u : 0u) | (clipped ? 4u : 0u));
         }
         return true;
-    };
-    // 地形ソースが 1 つならそのまま焼く。複数なら領域をタイルへ分け、各タイルに重なるソースだけで焼く。
-    if (!validSources || inputs.terrains.empty()) {
-        return bake(region, {});
-    }
-    if (inputs.terrains.size() == 1u) {
-        const std::array source{inputs.terrains.data()};
-        return bake(region, source);
     }
 
-    SourceList sources;
-    sources.reserve(inputs.terrains.size());
-    for (const auto& source : inputs.terrains) {
-        sources.push_back(&source);
-    }
-    // タイルを再帰的に分割する。ソースが重ならないタイルは飛ばす。
-    constexpr int TILE_SIZE = 16;
-    constexpr size_t MAX_TILE_DEPTH = std::bit_width(MAX_HORIZON_WATER_TERRAIN_RESOLUTION);
-    std::array<SourceList, MAX_TILE_DEPTH> candidatesAtDepth;
-    const auto visit = [&](const auto& self, const TerrainHeightRegion& area,
-                           std::span<const WaterTerrainSource* const> parent, size_t depth) -> bool {
-        const auto topLeft = worldAt(area.minX, area.minZ);
-        const auto topRight = worldAt(area.maxX, area.minZ);
-        const auto bottomLeft = worldAt(area.minX, area.maxZ);
-        const auto bottomRight = worldAt(area.maxX, area.maxZ);
-        for (const auto& point : {topLeft, topRight, bottomLeft, bottomRight})
-            if (!std::isfinite(point.x) || !std::isfinite(point.z)) {
-                return bake(area, parent);
+    /// @brief テクセル 1 つを焼く。スプライン水面で三角形に含まれない点は書かずに成功とする。
+    bool BakeTexel(int x, int z, SourceSpan sources)
+    {
+        const auto point = WorldAt(x, z);
+        if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)) {
+            return false;
+        }
+        float meanWaterY = point.y;
+        WaterSplineSample spline;
+        if (m_usesGeometry) {
+            if (!m_geometry || !TrySampleWaterSpline(*m_geometry, point.x, point.z, spline)) {
+                return true;
             }
+            meanWaterY = spline.baseHeight;
+        }
+        WaterTerrainSample sample;
+        if (!m_validSources || !std::isfinite(meanWaterY)) {
+            return false;
+        }
+        for (const auto* source : sources) {
+            ConsiderWaterTerrainBottom(*source, {point.x, point.z}, sample);
+        }
+        SetWaterTerrainDepth(sample, meanWaterY, m_atlas.depthRange, m_settings.foamThreshold, m_settings.foamFade);
+        if (m_usesGeometry) {
+            LimitDepthBySpline(sample, spline.depth);
+        }
+        WriteTexel(x, z, sample);
+        return true;
+    }
 
+    /// @brief Splineの指定水深は仮想の底を持つ。地形の底がさらに浅ければ、そちらを水深情報へ使う。
+    void LimitDepthBySpline(WaterTerrainSample& sample, float splineDepth) const
+    {
+        sample.signedDepth = sample.hasBottom
+            ? (std::min)(sample.signedDepth, static_cast<double>(splineDepth))
+            : static_cast<double>(splineDepth);
+        sample.hasBottom = true;
+        sample.dry = sample.signedDepth <= 0.0;
+        sample.depth = static_cast<float>((std::clamp)(sample.signedDepth, 0.0, static_cast<double>(m_atlas.depthRange)));
+        sample.shoreFoam = sample.dry ? 0.0f : ShoreFoam(sample.signedDepth, m_settings.foamThreshold, m_settings.foamFade);
+    }
+
+    /// @brief 岸泡・符号付き水深 (16 ビット)・状態フラグを RGBA に書く。
+    void WriteTexel(int x, int z, const WaterTerrainSample& sample)
+    {
+        const double normalized = (std::clamp)(sample.signedDepth / m_atlas.depthRange, -1.0, 1.0) * 0.5 + 0.5;
+        const uint32_t word = static_cast<uint32_t>(std::round(normalized * 65535.0));
+        const size_t pixel = (static_cast<size_t>(z) * m_atlas.width + x) * 4u;
+        m_atlas.rgba[pixel] = static_cast<uint8_t>(std::round(sample.shoreFoam * 255.0f));
+        m_atlas.rgba[pixel + 1] = static_cast<uint8_t>(word >> 8u);
+        m_atlas.rgba[pixel + 2] = static_cast<uint8_t>(word & 255u);
+        const bool clipped = sample.hasBottom
+            && (sample.signedDepth < -static_cast<double>(m_atlas.depthRange) || sample.signedDepth > m_atlas.depthRange);
+        m_atlas.rgba[pixel + 3] = static_cast<uint8_t>((sample.hasBottom ? 1u : 0u)
+            | (sample.dry ? 2u : 0u) | (clipped ? 4u : 0u));
+    }
+
+    /// @brief タイルの 4 隅をワールド XZ へ写し、範囲を求める。
+    /// @return 隅のどれかが非有限なら false。
+    bool MeasureTile(const TerrainHeightRegion& area, WorldRect& rect) const
+    {
+        const auto topLeft = WorldAt(area.minX, area.minZ);
+        const auto topRight = WorldAt(area.maxX, area.minZ);
+        const auto bottomLeft = WorldAt(area.minX, area.maxZ);
+        const auto bottomRight = WorldAt(area.maxX, area.maxZ);
+        for (const auto& point : {topLeft, topRight, bottomLeft, bottomRight}) {
+            if (!std::isfinite(point.x) || !std::isfinite(point.z)) {
+                return false;
+            }
+        }
         // 基準のテクセル写像は、単精度の丸めを含めてもアトラスの各軸で対応するワールド座標に対して単調。
-        const float minX = (std::min)({topLeft.x, topRight.x, bottomLeft.x, bottomRight.x});
-        const float maxX = (std::max)({topLeft.x, topRight.x, bottomLeft.x, bottomRight.x});
-        const float minZ = (std::min)({topLeft.z, topRight.z, bottomLeft.z, bottomRight.z});
-        const float maxZ = (std::max)({topLeft.z, topRight.z, bottomLeft.z, bottomRight.z});
-        auto& candidates = candidatesAtDepth[depth];
-        candidates.clear();
+        rect.minX = (std::min)({topLeft.x, topRight.x, bottomLeft.x, bottomRight.x});
+        rect.maxX = (std::max)({topLeft.x, topRight.x, bottomLeft.x, bottomRight.x});
+        rect.minZ = (std::min)({topLeft.z, topRight.z, bottomLeft.z, bottomRight.z});
+        rect.maxZ = (std::max)({topLeft.z, topRight.z, bottomLeft.z, bottomRight.z});
+        return true;
+    }
+
+    /// @brief parent のうち rect と重なるソースを candidates へ集める。
+    /// @return 重なるソースの境界が全て rect を含む (全域が覆われる) ときは true。
+    static bool CollectCandidates(const WorldRect& rect, SourceSpan parent, SourceList& candidates)
+    {
         bool covered = true;
         for (const auto* source : parent) {
-            if (minX <= source->boundsMax.x && maxX >= source->boundsMin.x
-                && minZ <= source->boundsMax.z && maxZ >= source->boundsMin.z) {
+            if (rect.minX <= source->boundsMax.x && rect.maxX >= source->boundsMin.x
+                && rect.minZ <= source->boundsMax.z && rect.maxZ >= source->boundsMin.z) {
                 candidates.push_back(source);
-                covered &= minX >= source->boundsMin.x && maxX <= source->boundsMax.x
-                    && minZ >= source->boundsMin.z && maxZ <= source->boundsMax.z;
+                covered &= rect.minX >= source->boundsMin.x && rect.maxX <= source->boundsMax.x
+                    && rect.minZ >= source->boundsMin.z && rect.maxZ <= source->boundsMax.z;
             }
         }
+        return covered;
+    }
+
+    /// @brief タイルを再帰的に分割する。ソースが重ならないタイルは飛ばす。
+    bool VisitTile(const TerrainHeightRegion& area, SourceSpan parent, size_t depth)
+    {
+        WorldRect rect{};
+        if (!MeasureTile(area, rect)) {
+            return BakeArea(area, parent);
+        }
+        auto& candidates = m_candidatesAtDepth[depth];
+        candidates.clear();
+        const bool covered = CollectCandidates(rect, parent, candidates);
         const bool splitX = area.maxX - area.minX >= TILE_SIZE;
         const bool splitZ = area.maxZ - area.minZ >= TILE_SIZE;
         if (covered || candidates.size() <= 1u || (!splitX && !splitZ)) {
-            return bake(area, candidates);
+            return BakeArea(area, candidates);
         }
         const int midX = splitX ? (area.minX + area.maxX) / 2 : area.maxX;
         const int midZ = splitZ ? (area.minZ + area.maxZ) / 2 : area.maxZ;
-        return self(self, {area.minX, area.minZ, midX, midZ}, candidates, depth + 1u)
-            && (!splitX || self(self, {midX + 1, area.minZ, area.maxX, midZ}, candidates, depth + 1u))
-            && (!splitZ || self(self, {area.minX, midZ + 1, midX, area.maxZ}, candidates, depth + 1u))
-            && (!(splitX && splitZ) || self(self, {midX + 1, midZ + 1, area.maxX, area.maxZ}, candidates, depth + 1u));
-    };
-    return visit(visit, region, sources, 0u);
+        return VisitTile({area.minX, area.minZ, midX, midZ}, candidates, depth + 1u)
+            && (!splitX || VisitTile({midX + 1, area.minZ, area.maxX, midZ}, candidates, depth + 1u))
+            && (!splitZ || VisitTile({area.minX, midZ + 1, midX, area.maxZ}, candidates, depth + 1u))
+            && (!(splitX && splitZ) || VisitTile({midX + 1, midZ + 1, area.maxX, area.maxZ}, candidates, depth + 1u));
+    }
+
+    const WaterTerrainInfoInputs& m_inputs; ///< 地形入力。
+    const WaterTerrainBakeSettings& m_settings; ///< 焼き込み設定。
+    const AtlasMapping& m_mapping; ///< アトラスのテクセルとローカル XZ の対応。
+    WaterTerrainInfoAtlas& m_atlas; ///< 焼き先のアトラス。
+    math::Matrix4 m_world; ///< 水面のワールド行列。
+    bool m_usesGeometry; ///< スプライン幾何を水面の高さに使うか。
+    const WaterSplineSnapshot* m_geometry; ///< スプラインの幾何。
+    bool m_validSources; ///< 全ての地形ソースが有効か。
+    std::array<SourceList, MAX_TILE_DEPTH> m_candidatesAtDepth; ///< 深さごとの、重なるソースの作業領域。
+};
+
+bool BakeWaterTerrainAtlasRegion(const WaterTerrainInfoInputs& inputs, const AtlasSurface& surface,
+    const WaterTerrainBakeSettings& settings, const AtlasMapping& mapping, const TerrainHeightRegion& region,
+    WaterTerrainInfoAtlas& atlas)
+{
+    return AtlasBaker(inputs, surface, settings, mapping, atlas).Run(region);
 }
 
 TerrainHeightRegion FullAtlasRegion(const WaterTerrainInfoAtlas& atlas)
@@ -645,11 +759,12 @@ bool TryBakeWaterTerrainInfo(const WaterTerrainInfoInputs& inputs, const WaterCo
 {
     WaterTerrainInfoAtlas atlas;
     AtlasMapping mapping;
-    if (!PrepareWaterTerrainAtlas(inputs, water, transform, settings, atlas, mapping, view)) {
+    const AtlasSurface surface{water, transform, view};
+    if (!PrepareWaterTerrainAtlas(inputs, surface, settings, atlas, mapping)) {
         return false;
     }
     atlas.rgba.resize(static_cast<size_t>(atlas.width) * atlas.height * 4u);
-    if (!BakeWaterTerrainAtlasRegion(inputs, water, transform, settings, mapping, FullAtlasRegion(atlas), atlas, view)) {
+    if (!BakeWaterTerrainAtlasRegion(inputs, surface, settings, mapping, FullAtlasRegion(atlas), atlas)) {
         return false;
     }
     out = std::move(atlas);
@@ -674,7 +789,8 @@ bool WaterTerrainInfoAtlasCache::TryBakeSnapshot(const WaterTerrainInfoInputs& i
 {
     WaterTerrainInfoAtlas atlas;
     AtlasMapping mapping;
-    if (!PrepareWaterTerrainAtlas(inputs, water, transform, settings, atlas, mapping, view)) {
+    const AtlasSurface surface{water, transform, view};
+    if (!PrepareWaterTerrainAtlas(inputs, surface, settings, atlas, mapping)) {
         return false;
     }
     uint64_t layout = 0;
@@ -715,7 +831,7 @@ bool WaterTerrainInfoAtlasCache::TryBakeSnapshot(const WaterTerrainInfoInputs& i
         atlas.rgba.resize(static_cast<size_t>(atlas.width) * atlas.height * 4u);
         changed = FullAtlasRegion(atlas);
     }
-    if (!BakeWaterTerrainAtlasRegion(inputs, water, transform, settings, mapping, changed, atlas, view)) {
+    if (!BakeWaterTerrainAtlasRegion(inputs, surface, settings, mapping, changed, atlas)) {
         return false;
     }
     auto snapshot = std::make_shared<const WaterTerrainInfoAtlas>(std::move(atlas));

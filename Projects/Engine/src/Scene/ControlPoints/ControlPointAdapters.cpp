@@ -300,31 +300,37 @@ std::uint64_t HashSplineValues(std::uint64_t hash, std::span<const SplineControl
     return hash == 0 ? 1 : hash;
 }
 
+/// @brief 参照モードの点の解決元。Water / Spline の解決で共通。
+template <typename Binding>
+struct BindingPointSource {
+    Scene& scene; ///< 解決先のシーン。
+    EntityID ownerId; ///< 点の持ち主。
+    std::vector<Binding>& pointBindings; ///< 点の参照列 (id と target を持つ)。
+    std::size_t maxBindings; ///< 参照数の上限。
+};
+
 /// @brief 参照モードの点を解決し、失敗時は snapshot に状態と署名を書く。Water / Spline の解決で共通。
-/// @param[in] scene 解決先のシーン。
-/// @param[in] ownerId 点の持ち主。
-/// @param[in,out] pointBindings 点の参照列 (id と target を持つ)。
-/// @param[in] maxBindings 参照数の上限。
+/// @param[in,out] source 解決元 (シーン・持ち主・点の参照列・参照数の上限)。
 /// @param[in] rawSignature 生の入力署名を計算する関数 () -> uint64_t。
 /// @param[in,out] snapshot 状態と署名の書き込み先。
 /// @param[out] resolved 解決した点。
 /// @return 解決できたら true。false なら snapshot はそのまま返してよい。
 template <typename Binding, typename Snapshot, typename RawSignature>
-bool ResolveBindingPoints(Scene& scene, EntityID ownerId, std::vector<Binding>& pointBindings, std::size_t maxBindings,
+bool ResolveBindingPoints(const BindingPointSource<Binding>& source,
     RawSignature rawSignature, Snapshot& snapshot, std::vector<ResolvedControlPoint>& resolved)
 {
-    if (pointBindings.size() > maxBindings) {
+    if (source.pointBindings.size() > source.maxBindings) {
         snapshot.status = ControlPointAdapterStatus::INVALID_NUMERIC_DATA;
         snapshot.resolveStatus = ControlPointResolveStatus::TOO_MANY_BINDINGS;
         return false;
     }
     std::vector<ControlPointBinding> bindings;
-    bindings.reserve(pointBindings.size());
-    for (Binding& binding : pointBindings) {
+    bindings.reserve(source.pointBindings.size());
+    for (Binding& binding : source.pointBindings) {
         bindings.push_back({binding.id, &binding.target});
     }
     std::uint64_t resolverSignature = 0;
-    if (ResolveControlPointBindings(scene, ownerId, bindings, true,
+    if (ResolveControlPointBindings({source.scene, source.ownerId}, bindings, true,
             resolved, snapshot.resolveStatus, resolverSignature)) {
         return true;
     }
@@ -558,7 +564,8 @@ WaterControlPointSnapshot ResolveWaterControlPointAuthoring(
         snapshot.points = water.splinePoints;
     } else {
         std::vector<ResolvedControlPoint> resolved;
-        if (!ResolveBindingPoints(scene, ownerId, water.pointBindings, WATER_SPLINE_MAX_CONTROL_POINTS,
+        if (!ResolveBindingPoints(
+                BindingPointSource<WaterControlPointBinding>{scene, ownerId, water.pointBindings, WATER_SPLINE_MAX_CONTROL_POINTS},
                 [&] { return WaterRawSignature(water, signatureRuntimeMode); }, snapshot, resolved)) {
             return snapshot;
         }
@@ -636,7 +643,8 @@ SplineControlPointSnapshot ResolveSplinePointAuthoring(
         }
     } else {
         std::vector<ResolvedControlPoint> resolved;
-        if (!ResolveBindingPoints(scene, ownerId, spline.pointBindings, MAX_CONTROL_POINT_BINDINGS,
+        if (!ResolveBindingPoints(
+                BindingPointSource<SplineControlPointBinding>{scene, ownerId, spline.pointBindings, MAX_CONTROL_POINT_BINDINGS},
                 [&] { return SplineRawSignature(spline, signatureRuntimeMode); }, snapshot, resolved)) {
             return snapshot;
         }
