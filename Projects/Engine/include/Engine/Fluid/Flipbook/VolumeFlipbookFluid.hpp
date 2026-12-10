@@ -86,8 +86,8 @@ private:
     [[nodiscard]] PackedFluidVolume SolveFrame(int frame, bool restart, const std::atomic<bool>& cancelled);
 
     fluid::FluidRecipe m_recipe; ///< CPU 流体計算とベイク校正に用いるレシピの写し。
-    std::unique_ptr<fluid::FluidGasSolver> m_solver; ///< 気体レシピの格子状態を所有して進める CPU ソルバー。
-    std::unique_ptr<fluid::FluidLiquidSolver> m_liquid; ///< 液体レシピの粒子状態を所有して進める CPU ソルバー。
+    std::unique_ptr<fluid::FluidGasSolver> m_solver; ///< 気体レシピの格子状態を所有して進める CPU ソルバー。m_job が走っている間はワーカーだけが触る。
+    std::unique_ptr<fluid::FluidLiquidSolver> m_liquid; ///< 液体レシピの粒子状態を所有して進める CPU ソルバー。m_job が走っている間はワーカーだけが触る。
     float m_liquidRadiusScale = 2.5f; ///< 液滴を格子へ描き込むときの粒子半径の倍率。
     float m_liquidLifetime = 0.0f; ///< 液体の格子変換が参照するレシピの粒子寿命 [s]。
     FluidVolumeScale m_scale; ///< シミュレーション結果を描画チャンネルへ変換する校正値。
@@ -96,8 +96,8 @@ private:
     /// @note warmup の後に進めたコマ数 (frame コマ目は frame + 1 回進めた状態)。-1 = まだ Reset していない。
     /// @note 解いている間は別スレッドだけが触る (Request は Busy の間は何もしない)。
     int m_advancedFrames = -1; ///< 現在のソルバーが計算済みのコマ番号。初期状態では -1。
-    std::shared_ptr<std::atomic<bool>> m_cancel; ///< 走っているワーカーと共有する中止の旗。Request ごとに新しく作る。
-    std::future<PackedFluidVolume> m_job; ///< 要求コマの流体計算とグリッド詰め込みが完了した結果を受け取る future。
+    std::shared_ptr<std::atomic<bool>> m_cancel; ///< 走っているワーカーと共有する中止の旗。メインスレッドが Cancel で true にし、ワーカーが SolveFrame で読む (relaxed)。Request ごとに新しく作り、ワーカーのラムダも shared_ptr を持つので、どちらが先に手放しても旗は生きる。
+    std::future<PackedFluidVolume> m_job; ///< 要求コマの流体計算とグリッド詰め込みが完了した結果を受け取る future。valid() の間はワーカーがソルバーを占有している。触るのはメインスレッドだけ (Request / Poll / Close)。デストラクターは Close で必ず待つ。
 };
 
 } // namespace fbzz::asset

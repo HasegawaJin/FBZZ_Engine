@@ -90,6 +90,14 @@ bool ResolvePayload(const std::string& projectRoot, const std::string& relative,
 
 bool ReadBounded(const std::string& path, uint64_t limit, const std::atomic<bool>& canceled, std::string& out, std::string& diagnostic)
 {
+    // セルのファイルを上限バイト数つきで読む。
+    // 呼ばれるスレッド: TaskSystem などのワーカー (SubmitCell / SubmitSourcePreflight / 地形の読み込みジョブの中)。メインスレッドを止めずにディスク読み込みをするためのもの。
+    // 他のスレッドと共有するのは canceled フラグだけ (メインスレッドが立て、ここで読む)。読んだ結果は out / diagnostic (ワーカーのローカルな Completion の中身) に書くので、ロックは要らない。
+    // 用語: データ競合とは、2 つ以上のスレッドが同じメモリを同期なしに触り、少なくとも 1 つが書き込みであること。C++ では未定義動作になる。
+    // 読み始める前の中止確認。メインスレッドの Cancel が立てる。
+    // フラグは「もう要らない」という合図だけを運び、前後で他のデータを受け渡さないので memory_order_relaxed (原子性だけ必要) で足りる。
+    // 気付くのが少し遅れても、無駄に 1 回読むだけで害は無い。
+    // @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
     if (canceled.load(std::memory_order_relaxed)) {
         return false;
     }
@@ -110,6 +118,7 @@ bool ReadBounded(const std::string& path, uint64_t limit, const std::atomic<bool
         diagnostic = "Cell payload changed or could not be read completely: " + path;
         return false;
     }
+    // 読み終えた後の確認。読んでいる間に中止されていたら、結果を out に入れずに捨てる。ここで out を書かないので、中止後に完了キューへ積まれる結果が、重い中身を持たずに済む。
     if (canceled.load(std::memory_order_relaxed)) {
         return false;
     }
@@ -120,6 +129,7 @@ bool ReadBounded(const std::string& path, uint64_t limit, const std::atomic<bool
 /// @note 検証は値だけの文書を対象に行う。コンポーネントの構築とアセットや GUID の解決はメインスレッドで行う。
 bool ValidateDocument(const std::string& text, std::vector<std::string>& ids, std::string& diagnostic)
 {
+    // 文書の検証。ワーカーから呼ばれる。text は値として渡された文字列だけを読み、Scene やアセットデータベースなど、メインスレッドが持つ状態には触れない。だからロック無しでワーカーに置ける。
     return ValidateSceneForestDocument(text, ids, diagnostic);
 }
 
@@ -273,9 +283,13 @@ const char* WorldCellLoadStateName(WorldCellLoadState state)
 }
 
 struct WorldPartitionRuntime::Impl {
+    /// ジョブごとの取り消し券。メインスレッドが保持し、ジョブ (ワーカー) のラムダも shared_ptr で持つ。
+    /// canceled はメインスレッドが true にし、ワーカーが読む。どちらが先に手放しても、券が生きている間は参照先が消えない (shared_ptr の寿命管理)。
     struct Ticket {
         std::atomic<bool> canceled{false};
     };
+    /// ワーカーからメインスレッドへ返す 1 件の結果。投入時の世代 (epoch) と試行番号 (attempt) を持ち帰り、メインスレッドが「古い結果か」を照合する。
+    /// ワーカーが作り終えた後は、メインスレッドだけが持つ (Completions を経由して受け渡される)。
     struct Completion {
         uint64_t epoch = 0, attempt = 0;
         size_t cell = 0;
@@ -285,6 +299,8 @@ struct WorldPartitionRuntime::Impl {
         std::vector<std::pair<size_t, std::string>> terrainReferences;
         std::vector<std::string> instanceReferences;
     };
+    /// ワーカーとメインスレッドの共有物。mutex が pending を守る。
+    /// ワーカーは push (PushCompletion)、メインスレッドは swap で丸ごと取り出す (Drain)。どちらも短いロックで済む。
     struct Completions {
         std::mutex mutex;
         std::vector<Completion> pending;
@@ -303,19 +319,19 @@ struct WorldPartitionRuntime::Impl {
         WorldCellRepresentation pendingRepresentation = WorldCellRepresentation::UNLOADED;
         bool quarantined = false;
     };
-    JobExecutor executor;
+    JobExecutor executor; ///< ジョブ (読み込み・検証) を別スレッドで走らせる関数。メインスレッドが呼び、渡した関数は TaskSystem のワーカーで実行される。
     asset::AssetStreamer* streamer;
-    std::shared_ptr<Completions> completions = std::make_shared<Completions>();
+    std::shared_ptr<Completions> completions = std::make_shared<Completions>(); ///< ワーカーからの完了結果のキュー。shared_ptr にして各ジョブも持たせ、WorldPartitionRuntime が先に破棄されても、走っているジョブが解放済みのキューへ積まないようにする。
     Scene* scene = nullptr;
     uint64_t generation = 0, epoch = 1, stale = 0;
-    uint32_t jobs = 0;
+    uint32_t jobs = 0; ///< ワーカーで実行中のジョブ数。メインスレッドだけが触る (投入で増やし、Drain で減らす) ので atomic ではない。maxConcurrentLoads で同時数を抑える。
     WorldPartitionManifest manifest;
     WorldPartitionSettings settings;
     std::string projectRoot, manifestPath, diagnostic;
     math::Vector3 source{};
     std::vector<Cell> cells;
     std::map<WorldCellId, size_t> index;
-    std::shared_ptr<Ticket> sourceTicket;
+    std::shared_ptr<Ticket> sourceTicket; ///< ソース事前確認ジョブの取り消し券。メインスレッドが持ち、ジョブも shared_ptr で共有する。
     bool sourcePending = false, sourcesReady = true, hostDiagnostic = false;
     bool inUpdate = false, inReset = false, resetRequested = false;
     std::unordered_set<std::string> retiredSources;
@@ -349,7 +365,11 @@ struct WorldPartitionRuntime::Impl {
     }
     void Cancel(Cell& cell)
     {
+        // セルの読み込みを取り消す。呼ばれるスレッド: メインスレッドのみ (セルの状態はメインスレッドしか触らない)。
+        // 走っているワーカーは止められない。そこで (1) 券の canceled を立て、ワーカーが読み込みの途中で気付いて早く終わるようにし、(2) attempt を進めて、遅れて戻る結果を CompleteCellRead が「古い試行」として捨てるようにする。
+        // ワーカーは自分の券 (shared_ptr) を持つので、ここで cell.ticket を reset しても、ワーカーが解放済みの券を読むことは無い。
         if (cell.ticket) {
+            // 取り消しの合図を立てる。ワーカー側は ReadBounded などで relaxed に読む。合図だけを運ぶので relaxed で足りる (他のデータの受け渡しは完了キューの mutex が担う)。
             cell.ticket->canceled.store(true, std::memory_order_relaxed);
         }
         cell.ticket.reset();
@@ -420,6 +440,9 @@ struct WorldPartitionRuntime::Impl {
     }
     void SubmitSourcePreflight()
     {
+        // ソースの事前確認 (すべての near ペイロードを読み、全オブジェクト ID の重複や不足を調べる) をワーカーへ投げる。
+        // 呼ばれるスレッド: メインスレッドのみ。ワーカーへ渡す物はすべてここで値にコピーし (paths・expected・各上限)、ワーカーは Impl のメンバーに触らない。
+        // 結果は完了キューへ積まれ、メインスレッドの Drain が CompleteSourcePreflight へ渡す。同時に走るジョブの数は jobs で数える。
         auto ticket = std::make_shared<Ticket>();
         sourceTicket = ticket;
         sourcePending = true;
@@ -441,6 +464,9 @@ struct WorldPartitionRuntime::Impl {
             }
         }
         const auto expected = manifest.sourceInstanceIds;
+        // ここから先のラムダがワーカーで走る。持つのは値と shared_ptr (ticket・queue) だけで、this を捕まえない。
+        // this を持たないのが要点。ジョブが走る間にメインスレッドが WorldPartitionRuntime を破棄・Reset しても、ワーカーが解放済みのメモリを読むことは無い (ticket と queue は shared_ptr が生かす)。
+        // paths と expected は move / コピー済みで、メインスレッドはこれらをもう触らない。
         executor([ticket, queue, revision, maximum, identityBudget, paths = std::move(paths), expected] {
             Completion result;
             result.epoch = revision;
@@ -480,12 +506,14 @@ struct WorldPartitionRuntime::Impl {
                     result.objectIds.assign(all.begin(), all.end());
                 }
             }
+            // 結果を完了キューへ積んで、ワーカーの仕事は終わり。積んだ後、result はメインスレッドの持ち物 (ワーカーはもう触らない)。
             PushCompletion(*queue, *ticket, std::move(result));
         });
     }
     /// @note 参照はワーカーで取り出す。パスの解決は所有スレッドが現在のアセットデータベースに対して行う。
     static void CollectCellInputs(Completion& result)
     {
+        // セルの文書から、地形・配置アセットの参照を取り出す。ワーカーで走る。result はこのワーカーのローカルな物で、ほかのスレッドと共有しない。
         const auto document = toml::parse(result.text);
         const auto* objects = document ? document.table()["gameobjects"].as_array() : nullptr;
         if (!objects) {
@@ -512,6 +540,9 @@ struct WorldPartitionRuntime::Impl {
     }
     void SubmitCell(size_t cellIndex)
     {
+        // 1 つのセルのペイロードを読むジョブをワーカーへ投げる。
+        // 呼ばれるスレッド: メインスレッドのみ (Update の中)。セルの状態 (cell.state / attempt / ticket) はメインスレッドだけが書く。
+        // attempt を進めてからジョブへ渡す。ジョブが戻ったとき、attempt が今のセルの値と違えば、その間に取り消された古い結果として捨てられる。
         auto& cell = cells[cellIndex];
         const auto& path = cell.desired == WorldCellRepresentation::NEAR ? cell.spec.nearPath : cell.spec.hlodPath;
         std::string resolved;
@@ -527,6 +558,8 @@ struct WorldPartitionRuntime::Impl {
         const auto attempt = ++cell.attempt, revision = epoch, maximum = settings.maxCellBytes;
         auto queue = completions;
         ++jobs;
+        // ワーカーで走るラムダ。this を持たず、値と shared_ptr (ticket・queue) だけを持つ (理由は SubmitSourcePreflight を参照)。
+        // 読み込み (ReadBounded)・検証・参照の抽出という重い処理をここで済ませ、メインスレッドが行うのは、結果の受け取り以降 (コンポーネントの生成など) にする。
         executor([ticket, queue, revision, attempt, cellIndex, maximum, resolved] {
             Completion result;
             result.epoch = revision;
@@ -560,7 +593,13 @@ struct WorldPartitionRuntime::Impl {
     /// ワーカーが作った結果を完了キューへ積む。取り消し済みなら重い中身を捨てる。
     static void PushCompletion(Completions& queue, const Ticket& ticket, Completion&& result)
     {
+        // ワーカーが作った結果を完了キューへ積む。呼ばれるスレッド: ワーカー (メインスレッドでジョブがその場実行されたときは、メインスレッド)。
+        // pending を守るロック。メインスレッドの Drain / Reset も同じミューテックスを取る。取らないと、vector の拡張中に別スレッドが swap / clear して壊れる。
+        // 範囲は「取り消しの確認と push_back」だけの短い区間。scoped_lock は 1 つのロックでも使え、スコープを抜けると自動で解放される。
+        // このロックは他のロックと同時には取らないので、取る順序の問題は無い。
         std::scoped_lock lock(queue.mutex);
+        // 取り消し済みなら、結果そのものは捨てずに軽くして積む。結果が戻ること自体が、Drain での jobs の減算 (実行中ジョブ数の後始末) に必要なため。
+        // 取り消されたセルの文書や ID の一覧は大きいので、メインスレッドが取り出すまで保持しないよう、ここで手放す。
         if (ticket.canceled.load(std::memory_order_relaxed)) {
             std::string{}.swap(result.text);
             std::vector<std::string>{}.swap(result.objectIds);
@@ -611,6 +650,7 @@ struct WorldPartitionRuntime::Impl {
     /// ワーカー側で、参照先の地形ファイルを読み、総バイト数の上限を確かめて、セルの文書へ inlineData として埋め込む。
     static void InlineTerrainFiles(const TerrainJob& job, toml::array* objects, uint64_t total, Completion& result)
     {
+        // 地形ファイルを読み込んで文書に埋め込む。ワーカーで走る。job は move でワーカーへ渡った物、result はワーカーのローカル。共有するのは取り消し券だけで、ファイルを 1 つ読むごとに確認する。
         for (const auto& [index, path] : job.paths) {
             if (!result.diagnostic.empty() || job.ticket->canceled.load(std::memory_order_relaxed)) {
                 break;
@@ -654,6 +694,7 @@ struct WorldPartitionRuntime::Impl {
     /// ワーカー側の本体。セルの文書を解析し、地形を埋め込み、取り消されていなければ文書を直して結果を作る。
     static Completion BuildTerrainCompletion(TerrainJob& job)
     {
+        // 地形読み込みジョブの本体。ワーカーで走る。入力は job (所有権がワーカーへ移った物) だけを使い、Impl のメンバーに触らない。戻り値の Completion は PushCompletion で完了キューへ積まれる。
         Completion result;
         result.cell = job.cell;
         result.attempt = job.attempt;
@@ -672,6 +713,8 @@ struct WorldPartitionRuntime::Impl {
     }
     bool SubmitTerrainReads(Completion& input)
     {
+        // 地形の参照を持つセルについて、地形の読み込みをワーカーへ投げる。呼ばれるスレッド: メインスレッドのみ (CompleteCellRead から)。
+        // ワーカーに渡す物は TerrainJob にすべて値で詰める。input.text は move で渡し、以降メインスレッドはこの文字列を使わない (所有権の移動)。
         // 地形の参照を持たないセルは、ここでは何も読まない。
         if (input.terrainReferences.empty()) {
             return false;
@@ -695,6 +738,7 @@ struct WorldPartitionRuntime::Impl {
         job.text = std::move(input.text);
         job.instances = std::move(input.instanceReferences);
         ++jobs;
+        // job を丸ごとワーカーへ move する。メインスレッドはこの後 job に触れない。mutable なのは、ラムダ内で job を非 const の参照として使うため。
         executor([job = std::move(job)]() mutable {
             PushCompletion(*job.queue, *job.ticket, BuildTerrainCompletion(job));
         });
@@ -795,6 +839,8 @@ struct WorldPartitionRuntime::Impl {
     /// ソースの事前確認が終わったときの処理。古い結果は捨て、閉包と ID の衝突を確かめて、問題が無ければソースを破棄する。
     void CompleteSourcePreflight(Completion& result)
     {
+        // ソース事前確認の結果をメインスレッドで受け取る。呼ばれるスレッド: メインスレッド (Drain から)。
+        // 事前確認のジョブが走っている間にソースの確認が取り消された (Reset や再開始) 場合は、券 (sourceTicket) が無くなっているか canceled が立っているので、結果を古いものとして捨てる。
         sourcePending = false;
         // 古い、または取り消された事前確認の結果は捨てる。
         if (!sourceTicket || sourceTicket->canceled.load(std::memory_order_relaxed)) {
@@ -818,6 +864,8 @@ struct WorldPartitionRuntime::Impl {
     /// セルの読み込みが終わったときの処理。試行番号が古い結果を捨て、失敗を記録し、地形の読み込みか依存アセットの取得へ進む。
     void CompleteCellRead(Completion& result)
     {
+        // セルの読み込み結果をメインスレッドで受け取る。呼ばれるスレッド: メインスレッド (Drain から)。
+        // ワーカーの結果の照合: attempt が今のセルと違う、または券が取り消されていれば、読み込み中に取り消された古い結果として捨てる (ワーカーは止められないので、結果の側で弾く)。
         if (result.cell >= cells.size()) {
             ++stale;
             return;
@@ -846,17 +894,23 @@ struct WorldPartitionRuntime::Impl {
     }
     void Drain()
     {
+        // ワーカーが積んだ完了結果をメインスレッドで取り込む。呼ばれるスレッド: メインスレッドのみ (Update の先頭)。
+        // 完了キューの mutex を取るのは取り出し (swap) の間だけで、結果の処理 (コンポーネントの生成を伴う重い処理) はロックの外で行う。ロックを持ったまま処理するとワーカーが push で待たされる。
         // ロックの内側で完了通知だけを取り出し、処理はロックの外で 1 件ずつ行う。
         std::vector<Completion> finished;
         {
+            // pending を丸ごと finished へ取り出す。この瞬間から finished はメインスレッドだけが持ち、ワーカーは空になった pending へ積み続ける。
+            // ワーカーの PushCompletion と同じミューテックスで守る。
             std::scoped_lock lock(completions->mutex);
             finished.swap(completions->pending);
         }
         // 完了したジョブを、世代が古いものを除いて、ソースの退役とセルの読み込みへ振り分ける。
         for (auto& result : finished) {
+            // 結果が 1 件戻ったので、実行中のジョブ数を 1 減らす。古い結果でも、ジョブ自体は走り終わっているので数は減らす。jobs はメインスレッドしか触らないので atomic ではない。
             if (jobs > 0) {
                 --jobs;
             }
+            // 世代 (epoch) の照合。Reset や Scene の付け替えで epoch が進んでいれば、その前に投げたジョブの結果は古いので、使わずに数だけ数える (stale)。
             if (!Live() || result.epoch != epoch) {
                 ++stale;
                 continue;
@@ -1365,6 +1419,8 @@ struct WorldPartitionRuntime::Impl {
 WorldPartitionRuntime::WorldPartitionRuntime(JobExecutor executor, asset::AssetStreamer* streamer) : m_impl(std::make_unique<Impl>(std::move(executor), streamer)) {}
 WorldPartitionRuntime::~WorldPartitionRuntime()
 {
+    // 破棄。呼ばれるスレッド: メインスレッド。
+    // Reset でジョブを取り消すが、ワーカーが走りきるのを待ちはしない。ワーカーは値と shared_ptr (券・完了キュー) だけを持つので、this が消えた後に走りきっても安全。結果は誰にも読まれずに、キューの寿命とともに消える。
     Reset();
     if (m_impl->Live() && !m_impl->cells.empty()) {
         auto* scene = m_impl->scene;
@@ -1440,6 +1496,8 @@ bool WorldPartitionRuntime::Open(Scene& scene, const std::string& reference, con
 
 void WorldPartitionRuntime::Update(const math::Vector3& source, renderer::ResourceManager* resources)
 {
+    // 毎フレーム 1 回、セルの読み込み・解放を進める。呼ばれるスレッド: メインスレッドのみ。
+    // ワーカーとのやり取りは「SubmitCell などで投げる」と「Drain で結果を受け取る」の 2 点だけ。それ以外の状態はメインスレッドだけが触るので、ロックは要らない。
     const auto retained = RetainService(this);
     (void)retained;
     auto& state = *m_impl;
@@ -1559,6 +1617,8 @@ void WorldPartitionRuntime::RetryFailed()
 }
 void WorldPartitionRuntime::Reset()
 {
+    // 状態を初期化して、走っているジョブをすべて取り消す。呼ばれるスレッド: メインスレッド。
+    // ワーカーは止められないので、(1) epoch を進めて古い結果を無効にし、(2) 全ての券に取り消しを立て、(3) すでに戻っている結果は捨てる、の 3 段で取り残しを防ぐ。まだ走っているジョブが後から積む結果は、次の Drain が epoch の不一致で捨てる。
     auto& state = *m_impl;
     if (state.inUpdate) {
         state.resetRequested = true;
@@ -1623,6 +1683,8 @@ void WorldPartitionRuntime::Reset()
         state.diagnostic.clear();
     }
     {
+        // すでに積まれている結果を捨てる。ワーカーの push と同じロックで守る。jobs も同じ数だけ戻すのは、この結果が後で Drain に届かないため (Drain は jobs を減らすのがこの結果の分)。
+        // まだ走っていて、これから積むジョブの分は、次の Drain が減らすので、ここでは数えない。
         std::scoped_lock lock(state.completions->mutex);
         for (const auto& completion : state.completions->pending) {
             (void)completion;

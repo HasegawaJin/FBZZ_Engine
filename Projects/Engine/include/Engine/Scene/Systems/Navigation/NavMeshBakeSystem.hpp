@@ -61,8 +61,8 @@ private:
         std::uint64_t surfaceComponentLifetime = 0; ///< ベイク開始時のコンポーネントの寿命識別値。ID の再利用を検出する。
         std::uint64_t sourceSignature = 0; ///< ベイク開始時の入力から求めた識別用ハッシュ。
         std::vector<NavMeshBakeOffMeshLinkInput> offMeshLinks; ///< ベイク開始前に確定したオフメッシュリンクの入力。
-        std::future<NavMeshBakeResult> future; ///< 非同期ベイクの結果。
-        std::shared_ptr<std::atomic<float>> progress; ///< ベイクの進捗 (0..1)。ワーカーが書き、UI が読む。
+        std::future<NavMeshBakeResult> future; ///< 非同期ベイクの結果。ワーカーが書き、メインスレッドが ready を確認して 1 回だけ get() で受け取る。move のみ可能。
+        std::shared_ptr<std::atomic<float>> progress; ///< ベイクの進捗 (0..1)。ワーカーが relaxed で書き、メインスレッドが読む。shared_ptr なのは、ジョブが先に破棄されてもワーカーが書き終えるまで実体を生かすため。
     };
 
     /// @brief 所有する Scene / コンポーネントが作り直されたジョブのうち、完了済みのものを捨てる。
@@ -72,7 +72,7 @@ private:
     /// @brief 要求のあった Surface 1 件を非同期ベイクとして投入する。
     void SubmitBake(Scene& scene, EntityID eid, NavMeshSurfaceComponent& surface, const GameObject& go);
 
-    std::unordered_map<std::uint32_t, BakeJob> m_jobs; ///< 進行中のベイク。キーはサーフェスの個体の添字。
+    std::unordered_map<std::uint32_t, BakeJob> m_jobs; ///< 進行中のベイク。キーはサーフェスの個体の添字。Update を実行するスレッドだけが触り (ワーカーは触らない)、ロックは無い。
 };
 
 }

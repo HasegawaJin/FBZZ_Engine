@@ -23,6 +23,9 @@
 
 namespace fbzz::scene {
 namespace {
+/// 用語: thread_local は「スレッドごとに 1 つずつ別の実体を持つ変数」。
+/// 現在そのスレッドで計測中の CPU 行を指す。AnimationWorkFrame を作ったスレッドだけが値を持ち、ほかのスレッド (ワーカーなど) からは nullptr に見える。
+/// スレッドごとに別の実体なのでロックは要らない。裏返すと、別スレッドで走る処理の時間はこの行には足されない (計測は AnimationWorkFrame を作ったスレッドの範囲に限られる)。
 thread_local AnimationWorkRow* s_animationWorkRow = nullptr;
 std::string ReadAnimationTraceEnv(const char* name)
 {
@@ -59,8 +62,13 @@ struct AnimationGpuWorkRow {
     uint32_t dropped = 0;
     uint32_t part = 0;
 };
+/// @brief CPU / GPU / スキニングの計測行をためる共有の置き場。プロセスに 1 つだけ (Capture() で取る)。
+/// @note 書き込むスレッドは複数ある。CPU 行は AnimationWorkFrame を持つ更新スレッド、GPU 行は GPU プロファイラーのスナップショットを渡すレンダースレッド、スキニング行はスキニングを記録するスレッド。
+///       配列・カウンター・書き出し済みフラグはすべて mutex で守る。path / warmup / samples などの設定値は初期化後に読み取り専用なので、ロックなしで読んでよい。
 struct AnimationWorkCapture {
     static constexpr uint32_t CAPACITY = 3600;
+    /// この mutex が守るもの: cpu / gpu / skin / skinningOrdinals の配列と、cpuCount / gpuCount / skinCount / warmed / lastBegin* / *Written などの全カウンター。
+    /// 設定値 (path・warmup・samples・shareRate・batchCompatibility) は構築時に環境変数から 1 回読むだけで、以降書き換えないので対象外。
     std::mutex mutex;
     std::string path = ReadAnimationTraceEnv("FBZZ_ANIMATION_TRACE_OUTPUT");
     uint32_t warmup = ReadAnimationTraceCount("FBZZ_ANIMATION_TRACE_WARMUP", 210, 100000);
@@ -105,6 +113,9 @@ struct AnimationWorkCapture {
 };
 AnimationWorkCapture& Capture()
 {
+    // 全スレッド共有の唯一の実体。関数内 static は C++11 以降、最初の呼び出しが複数スレッドから同時でも 1 回だけ安全に初期化される (magic statics)。
+    // 初期化のときに環境変数を読むので、設定値はこの時点で確定し、以後は変わらない。
+    // @see https://en.cppreference.com/w/cpp/language/storage_duration 静的ローカル変数の初期化
     static AnimationWorkCapture capture;
     return capture;
 }
@@ -206,6 +217,12 @@ struct Ledger::Entry {
     bool issued=false;
 };
 namespace {
+/// std::atomic_flag を「待たないロック (try-lock)」として使う小さな RAII。claimed が true のときだけ解放する。
+/// 用語: atomic_flag は test_and_set (立てて、前の値を返す) と clear (下ろす) だけを持つ最小の atomic。mutex と違い、取れなければ待たずに即座に失敗を返せる。
+/// 取得は acquire、解放は release にして対にしている。解放側の release より前に行った台帳の書き込みが、次に取得に成功したスレッドから必ず見える (happens-before)。
+/// acquire / release の理由: 中の台帳データを守る (relaxed では前のスレッドの書き込みが見えない恐れがある) ため。seq_cst ほどの全体順序は要らない。
+/// @see https://en.cppreference.com/w/cpp/atomic/atomic_flag std::atomic_flag
+/// @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
 struct Lease {
     std::atomic_flag& flag;
     bool claimed;
@@ -299,8 +316,14 @@ Ticket Ledger::Prepare(const Key& key,const Source& source,float interval,bool e
     ticket.source = source;
     ticket.interval = interval;
     eligible=eligible && key.componentLifetime!=0 && std::isfinite(interval) && interval>math::EPSILON && interval<=1.0f;
+    // 呼ばれるスレッド: アニメーションを更新するスレッド。通常は 1 本だけが入る前提で、台帳 (m_entries / m_slots / m_count) に mutex は付けていない。
+    // 万一 2 本が同時に入ったときは、後から来た側が待たずに諦める。待つ (mutex) 代わりに諦めるのは、診断用の台帳が更新スレッドを止めてはいけないため。
+    // 諦めた側は m_rejectionEpoch を進める。これは「重なりが起きた」印で、重なりの前に配ったチケットは Complete で版の不一致として弾かれ、履歴もリセットされる。
+    // 結果として、重なりが起きても台帳の中身は壊れず、その回の判定が「無かったこと」になるだけで済む。
     Lease lease(m_owned);
     if (!lease.claimed) {
+        // 重なりの印を進める。acq_rel (読み書き両方の順序付け) にしているのは、別スレッドが load(acquire) で読んだときに、この加算の前の出来事が見える側に回るため。
+        // 値そのものは単調増加するカウンターなので、数が合えばよく、ABA 問題 (A→B→A と戻って変化に気付けないこと) も起きない。
         m_rejectionEpoch.fetch_add(1, std::memory_order_acq_rel);
         return ticket;
     }
@@ -339,6 +362,8 @@ Ticket Ledger::Prepare(const Key& key,const Source& source,float interval,bool e
         return ticket;
     }
     ++entry.version;
+    // この時点の「重なりの印」をチケットとエントリーに記録する。Complete のときに同じ値か比べ、間に重なりが起きていたかを知る。
+    // 台帳の本体はロックを取った (Lease の) 中にあるので、ここは自分のスレッドの読み取りで足りるが、他のスレッドの fetch_add (acq_rel) と対になるよう acquire にしてある。
     entry.rejectionEpoch = m_rejectionEpoch.load(std::memory_order_acquire);
     ticket.index = index;
     ticket.version = entry.version;
@@ -355,6 +380,8 @@ bool Ledger::Complete(const Ticket& ticket,const RefreshOutcome& outcome,bool co
     if (!ticket.tracked) {
         return false;
     }
+    // Prepare で受け取ったチケットを使って結果を台帳へ反映する。呼ばれるスレッドと排他の考え方は Prepare と同じ (取れなければ諦める)。
+    // Prepare と Complete の間に別の Lease が割り込んだ場合は、ticket.rejectionEpoch と現在の m_rejectionEpoch が食い違うので、下の比較で結果を捨てる。
     Lease lease(m_owned);
     if (!lease.claimed) {
         m_rejectionEpoch.fetch_add(1, std::memory_order_acq_rel);
@@ -383,6 +410,8 @@ bool Ledger::Complete(const Ticket& ticket,const RefreshOutcome& outcome,bool co
 }
 void Ledger::Cancel(const Key& key)
 {
+    // 対象のエントリーを無効化する (クレジットを 0、版を進めてチケットを失効させる)。呼ばれるスレッドと排他の考え方は Prepare と同じ。
+    // 諦めた場合に何も書き換えないで epoch だけ進めるのは、取り消しを取りこぼしても、重なりの印で以後のチケットが失効するので安全側に倒れるため。
     Lease lease(m_owned);
     if (!lease.claimed) {
         m_rejectionEpoch.fetch_add(1, std::memory_order_acq_rel);
@@ -400,15 +429,21 @@ void Ledger::Cancel(const Key& key)
 }
 }
 namespace {
+/// 位相分散 (アニメーションの更新タイミングをずらす) 診断の状態。プロセスに 1 つ。
+/// ledger は構築時に 1 回作るだけで、その後ポインターは変わらない。中身の排他は Ledger 自身の Lease が担う。
+/// seeds などの数値は、診断として出力するだけの回数。ほかのデータの可視性を担わないので、すべて relaxed の fetch_add / load で足りる (原子的に増えさえすればよい)。
 struct PhaseState {
     bool requested=ReadAnimationTraceCount("FBZZ_ANIMATION_PHASE_DISTRIBUTION",0,1)!=0;
     std::unique_ptr<animation_phase_detail::Ledger> ledger=requested
         ?std::unique_ptr<animation_phase_detail::Ledger>(new(std::nothrow)animation_phase_detail::Ledger):nullptr;
     std::atomic_flag modeLogged=ATOMIC_FLAG_INIT,seedLogged=ATOMIC_FLAG_INIT;
+    /// modeLogged / seedLogged は「ログを最初の 1 回だけ出す」ための旗。test_and_set は 1 回目だけ false を返すので、複数スレッドが同時に来ても 1 人だけがログを出せる。
+    /// 旗の前後で守るデータは無い (ログ出力はこの旗と無関係) ので relaxed でよい。
     std::atomic<uint64_t> seeds{0},creditDues{0},sampledCreditDues{0},capacityRejects{0};
 };
 PhaseState& Phase()
 {
+    // 全スレッド共有の唯一の実体 (関数内 static の初期化はスレッドセーフ)。環境変数を読んで requested と ledger が決まる。
     static PhaseState state;
     return state;
 }
@@ -416,6 +451,8 @@ PhaseState& Phase()
 bool BeginAnimationPhaseDistribution(uint64_t resourceFrame,uint64_t timeFrame,uint64_t sceneGeneration)
 {
     auto& state=Phase();
+    // 呼ばれるスレッド: アニメーション更新の開始点 (1 フレームに 1 回)。最初の 1 回だけモードをログに出す。
+    // どのスレッドが最初に来ても同じログなので、誰が出すかは問わない。relaxed の理由は PhaseState の説明を参照。
     if(!state.modeLogged.test_and_set(std::memory_order_relaxed))
         FBZZ_LOG_INFO("AnimationPhaseDistribution mode=%u resourceFrame=%llu timeFrame=%llu sceneGeneration=%llu",
             state.requested?1u:0u,static_cast<unsigned long long>(resourceFrame),static_cast<unsigned long long>(timeFrame),static_cast<unsigned long long>(sceneGeneration));
@@ -466,6 +503,9 @@ void CompleteAnimationPhaseDistribution(const animation_phase_detail::Ticket& ti
 void CountAnimationPhaseCreditDue()
 {
     auto& state = Phase();
+    // 呼ばれるスレッド: アニメーションの更新スレッド。複数のワーカーが並列にアニメーターを更新するなら同時に来うる。
+    // 同時に来ても取りこぼさないよう、読んで足して書くのではなく fetch_add (1 つの不可分な操作) で数える。
+    // CurrentAnimationWorkRow はこのスレッドの thread_local を見るので、計測フレームを持つスレッドだけが sampledCreditDues を数える。
     state.creditDues.fetch_add(1, std::memory_order_relaxed);
     if(CurrentAnimationWorkRow()) {
         state.sampledCreditDues.fetch_add(1,std::memory_order_relaxed);
@@ -475,6 +515,8 @@ std::string AnimationPhaseDistributionConditions()
 {
     auto& state = Phase();
     std::ostringstream text;
+    // 呼ばれるスレッド: 計測の書き出しなど。各カウンターを別々に relaxed で読むので、同時に数えているスレッドがいると、値同士が同じ瞬間のものとは限らない。
+    // 診断の出力用で、厳密な整合は要らない。
     text << "phaseDistributionRequested=" << state.requested << "\nphaseSeeds=" << state.seeds.load(std::memory_order_relaxed)
          << "\nphaseCreditDue=" << state.creditDues.load(std::memory_order_relaxed)
          << "\nphaseCreditDueInCpuTraceSamples=" << state.sampledCreditDues.load(std::memory_order_relaxed)
@@ -502,6 +544,8 @@ bool AnimationGpuTraceRequested()
 void AssignAnimationSkinningPassOrdinal(AnimationSkinningCpuRow& row)
 {
     auto& capture=Capture();
+    // 呼ばれるスレッド: スキニングの CPU 行を記録するスレッド。passOrdinal の表 (skinningOrdinals) は、ほかの記録関数と同じ capture.mutex で守る。
+    // ロックの範囲は表の探索と更新の全体。読んで・番号を進めて・書く 3 手が途中で割り込まれると、同じ番号を 2 つの行に配ってしまうため、ひとまとめにしている。
     std::lock_guard lock(capture.mutex);
     // 上限付きの診断状態は整数の識別情報だけを保持し、シーン・資源・バッファの寿命を延ばさない。
     for(auto& state:capture.skinningOrdinals) {
@@ -592,11 +636,15 @@ void WriteSkinCpuCsvRow(std::ostream& out, const AnimationSkinningCpuRow& entry)
 
 void CaptureAnimationSkinningCpuWork(const AnimationSkinningCpuRow& row)
 {
+    // 呼ばれるスレッド: スキニングの記録スレッド (レンダリング側)。CPU 行は更新スレッドが書くので、同じ capture.mutex で突き合わせる。
+    // path は構築後に変わらない設定値なので、ロックの前に読んでよい。空なら計測無効で、ロックも取らずに戻る (計測しないときの負担を 0 にするため)。
     // 取得が有効なとき、対応する CPU 側の記録がある行だけを保持する。
     auto& capture = Capture();
     if (capture.path.empty()) {
         return;
     }
+    // 以降 skin / skinCount / cpu / cpuCount を読み書きするので、capture.mutex を取る。HasCompleteCpuSource が読む cpu の配列は更新スレッドが同時に書きうるため、ロックの外では読めない。
+    // ファイル書き出し (WriteTextAtomic) までロックを持ったままにしているのは、診断で 1 回しか起きず、書き出し中に配列が増えて内容が食い違うのを避けるため。
     std::lock_guard lock(capture.mutex);
     const bool found=capture.HasCompleteCpuSource(row.resourceFrame, row.sceneGeneration, row.resourceEpoch);
     if(!found || capture.skinCount>=capture.skin.size()) {
@@ -637,7 +685,11 @@ struct HistoryEntry {
 };
 struct ActorCapture {
     static constexpr uint32_t HASH_CAPACITY=HISTORY_CAPACITY*2;
+    /// owned: 1 フレーム分の記録を「今どのフレームが握っているか」を示す旗。try-lock として使い (TryClaimCapture / ReleaseCapture)、取れなかったら待たずに諦める。
+    /// 取得 acquire・解放 release の対で、前に握っていたスレッドが書いた記録 (下の非 atomic のメンバー) が、次に握ったスレッドから必ず見える。
     std::atomic_flag owned=ATOMIC_FLAG_INIT;
+    /// owned を取れず諦めたフレームの数。取れなかった側のスレッドが加算し、記録を握っているスレッドが読むので atomic にしている。
+    /// 順序指定を省略している (既定の seq_cst)。診断用で性能が問題になる場所ではなく、最も単純な指定を選んだ。
     std::atomic<uint64_t> rejectedOverlapFrames{0};
     std::string path;
     uint32_t warmup=0,samples=0,warmed=0,sampleCount=0,pendingCount=0,actorCount=0,historyCount=0;
@@ -692,6 +744,8 @@ struct ActorCapture {
 };
 }
 namespace {
+/// 現在そのスレッドで処理中のアクター 1 人分の行を指す。thread_local なので、スレッドごとに別の実体で、ロックは要らない (s_animationWorkRow と同じ考え方)。
+/// AnimationActorScope が入れ子で付け外しする。ほかのスレッドへは見えないので、別スレッドで走る処理の観測はこの行へ入らない。
 thread_local animation_actor_detail::ActorRow* s_animationActorRow=nullptr;
 struct ActorCaptureConfig {
     std::string path=ReadAnimationTraceEnv("FBZZ_ANIMATION_ACTOR_TRACE_OUTPUT");
@@ -705,6 +759,9 @@ struct ActorCaptureConfig {
     }
 };
 /// @note 取得を待たない方式により、同一スレッドの再入時に非再帰ミューテックスを取り直さない。
+/// 用語: 再入 (reentrancy) とは、処理の途中で同じ処理がもう一度呼ばれること。非再帰の mutex で同じスレッドが 2 回ロックするとデッドロック (誰も進めず永遠に待つ状態) になる。
+/// try-lock なら取れなかった時点で即座に諦めるので、再入してもデッドロックしない。
+/// 寿命: 取得に成功したら、デストラクターで解放する。ただし AnimationActorFrame のコンストラクターは取得を成功させたとき lease.acquired を false に書き換えて解放を取り消し、握りっぱなしを AnimationActorFrame のデストラクターへ引き継ぐ。
 struct ActorCaptureLease {
     animation_actor_detail::ActorCapture& capture;
     bool acquired;
@@ -723,6 +780,8 @@ ActorCaptureConfig& ActorConfig()
 }
 animation_actor_detail::ActorCapture& ActorCaptureStorage()
 {
+    // 全スレッド共有の唯一の実体。ActorCapture は配列が大きいので、スタックや静的領域に直接置かず make_unique でヒープに確保する。
+    // 関数内 static の初期化はスレッドセーフだが、中身の読み書きの排他は owned の旗 (ActorCaptureLease) が担う。
     static auto capture=std::make_unique<animation_actor_detail::ActorCapture>();
     return *capture;
 }
@@ -984,8 +1043,12 @@ AnimationActorFrame::AnimationActorFrame(bool simulating,const AnimationResource
         return;
     }
     auto& c = ActorCaptureStorage();
+    // 呼ばれるスレッド: アニメーションシステムの Update を実行するスレッド (フレームの先頭で 1 回)。
+    // ここから c (ActorCapture) の非 atomic のメンバーを触るので、まず owned を try-lock する。取れなければ別のフレームがまだ握っているので、重なりとして数えて諦める (待たない)。
+    // 取れた場合、フレームが終わるまで握り続ける。この間 c を触ってよいのは、このフレームを握るスレッドだけ。
     ActorCaptureLease lease(c);
     if (!lease.acquired) {
+        // 取れなかったスレッドは c の中身を一切触らず、数だけ atomic に足す。握っているスレッドが後で値の変化を見て「このフレームは重なりで不完全」と判定する (MarkOverlappedFrameIncomplete)。
         c.rejectedOverlapFrames.fetch_add(1);
         return;
     }
@@ -1009,6 +1072,9 @@ AnimationActorFrame::AnimationActorFrame(bool simulating,const AnimationResource
     TrackFrameContinuity(c, stamp, timeFrame);
     OpenActorFrame(c, stamp, timeFrame);
     m_capture = &c;
+    // 所有権の引き渡し。ここで Lease の自動解放を取り消し、握る役目を AnimationActorFrame (m_capture) へ移す。
+    // 以降、c を触ってよいのは、この AnimationActorFrame を持つスレッドだけ。解放はデストラクターが ReleaseCapture で行う。
+    // 早期リターンした経路 (上の return) では lease が自動で解放される。引き渡した経路だけがデストラクターまで握り続ける。
     lease.acquired = false;
 }
 void AnimationActorFrame::SetPopulation(uint64_t population)
@@ -1030,6 +1096,8 @@ animation_actor_detail::ActorRow* AnimationActorFrame::BeginActor(uint32_t entit
         return nullptr;
     }
     auto& c = *m_capture;
+    // 呼ばれるスレッド: このフレームの AnimationActorFrame を作ったスレッド。pending などの配列にロックは無く、フレームを握る 1 スレッドだけが書く前提 (所有権は owned の旗が保証する)。
+    // 並列に複数のワーカーがアニメーターを更新する構成でこれを呼ぶと、同じカウンターへ同期なしに書き込み、データ競合になる点に注意。
     ++c.current.observedActors;
     if(c.sampled) {
         ++c.sampledObservedActors;
@@ -1112,6 +1180,8 @@ AnimationActorFrame::~AnimationActorFrame()
     }
     auto& c = *m_capture;
     auto& f = c.current;
+    // 呼ばれるスレッド: フレームを握っているスレッド。ここまでで行を全部ためたので、集計して書き出し、最後に所有権を手放す。
+    // 先に重なりの有無を確認する。握っている間に別のフレームが入ろうとして諦めた (rejectedOverlapFrames が増えた) なら、そのフレームの記録は不完全として扱う。
     MarkOverlappedFrameIncomplete(c);
     MatchPendingHistories(c);
     // アクター行を 1 つずつ履歴へ観測し、フレームの集計へ加算する。
@@ -1128,6 +1198,8 @@ AnimationActorFrame::~AnimationActorFrame()
         StoreSampledRow(c, r);
     }
     FinishActorFrame(c);
+    // 所有権を手放す。release なので、ここまでに書いた記録 (非 atomic のメンバー) が、次に TryClaimCapture (acquire) で握ったスレッドから必ず見える。
+    // 握っている間は return で抜ける経路が無い (上は全部ここへ落ちる) ので、手放し忘れは起きない。
     animation_actor_detail::ReleaseCapture(c.owned);
 }
 
@@ -1140,10 +1212,14 @@ void CountAnimationCompatibilityUpdate(uint64_t bytes)
 }
 AnimationWorkFrame::AnimationWorkFrame(bool simulating, uint64_t resourceFrame, uint64_t sceneGeneration, uint64_t resourceEpoch)
 {
+    // 呼ばれるスレッド: 計測フレームの先頭を実行するスレッド (アニメーション更新を始めるスレッド)。
+    // path と samples は構築後に変わらない設定値なので、ロックの前に読んでよい。無効のときは mutex を取らずに戻る。
     auto& capture = Capture();
     if (!simulating || capture.path.empty() || capture.samples == 0) {
         return;
     }
+    // ここから cpuCount・lastStartedFrame・lastBegin*・warmed を読み書きする。ほかの計測関数 (GPU・スキニング) と同じ mutex で守る。
+    // 3 手 (重複確認 → 時刻の記録 → ウォームアップ消化) を 1 つのロックにまとめるのは、途中で別スレッドが割り込んで同じフレームを二重に数えないため。
     std::lock_guard lock(capture.mutex);
     if (capture.cpuCount >= capture.samples) {
         return;
@@ -1168,6 +1244,8 @@ AnimationWorkFrame::AnimationWorkFrame(bool simulating, uint64_t resourceFrame, 
     m_row.legacyBoneWritesAvailable = true;
     m_row.paletteApiCountersAvailable = true;
     m_row.wallBeginIntervalNs = intervalNs;
+    // ロックの外で thread_local の行を差し替える。s_animationWorkRow は自分のスレッドだけが見る変数なので、ロックは要らない。
+    // 前の値を覚えておき、デストラクターで元に戻す (入れ子の計測に対応)。
     m_previous = s_animationWorkRow;
     s_animationWorkRow = &m_row;
     m_active = true;
@@ -1177,8 +1255,12 @@ AnimationWorkFrame::~AnimationWorkFrame()
     if (!m_active) {
         return;
     }
+    // 呼ばれるスレッド: AnimationWorkFrame を作ったのと同じスレッド (スコープを抜けるとき)。thread_local を元に戻すだけなので、ロックの前に行う。
     s_animationWorkRow = m_previous;
     auto& capture = Capture();
+    // m_row (このスレッドのローカルなコピー) を共有の配列へ移す。ここから共有データを触るのでロックを取る。
+    // 計測中の m_row への加算はロックなしで行われた (自分のスレッドだけが触る) ので、ロックの範囲は配列への 1 回のコピーと書き出しの判定だけに絞れている。
+    // 規定数がそろったら、このスレッドがロックを持ったまま CSV を書き出す (診断で 1 回しか起きないので、待たされる側の影響は許容している)。
     std::lock_guard lock(capture.mutex);
     if (capture.cpuCount < capture.samples) {
         capture.cpu[capture.cpuCount++] = m_row;
@@ -1216,6 +1298,8 @@ void CaptureAnimationGpuWork(const renderer::GpuProfilerSnapshot& snapshot)
     if (capture.path.empty() || !snapshot.supported || !snapshot.available) {
         return;
     }
+    // 呼ばれるスレッド: GPU プロファイラーのスナップショットを受け取るスレッド (主にレンダリング側)。CPU 行は更新スレッドが書くので、突き合わせるために同じ mutex を取る。
+    // ロックの範囲は、1 つのスナップショット内の全パスの照合・追記・書き出しの判定まで。途中で cpu / gpu の配列が増えると重複判定 (HasGpuRow) が崩れるため。
     std::lock_guard lock(capture.mutex);
     if (capture.gpuWritten || capture.cpuCount == 0) {
         return;

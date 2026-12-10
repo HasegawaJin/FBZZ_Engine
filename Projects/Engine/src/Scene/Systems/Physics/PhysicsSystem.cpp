@@ -154,12 +154,15 @@ bool ComputeWheelSupportImpulse(physics::World& world, GameObject& object, const
 /// @param[in] fixedDt ばね力を力積に換算する固定ステップの長さ [s]。
 void ApplyWheelSuspension(Scene& scene, physics::World& world, float fixedDt)
 {
+    // 呼ばれるスレッド: PhysicsSystem::Update を実行しているスレッド (SystemScheduler が TaskSystem のワーカーへ投入するので、ワーカーになりうる)。World はこの Update だけが触り、Scene のコンポーネントは GetAccess の宣言どおりに読み書きする。同じバッチで並走するシステムとは、宣言が競合しないよう SystemScheduler が分けている。
     const auto wheelEntities = scene.GetEntities<WheelColliderComponent>();
     if (wheelEntities.empty() || !std::isfinite(fixedDt) || fixedDt <= 0.0f) {
         return;
     }
 
     // 全輪で同じ時点の剛体速度を使うため、照会中は速度を書き換えない。
+    // thread_local にしてあるのは、容量を毎ステップ再利用して確保を避けつつ、Update を実行するスレッドが変わっても (ワーカーが日によって違う) 別のスレッドと作業用の配列を共有しないため。
+    // スレッドごとに別の実体が持たれるので、ロックは要らない。用語: thread_local は「スレッドごとに 1 つずつ存在する変数」。
     static thread_local std::vector<WheelSuspensionImpulse> pendingImpulses;
     pendingImpulses.clear();
     for (EntityID id : wheelEntities) {
@@ -187,21 +190,30 @@ void ApplyWheelSuspension(Scene& scene, physics::World& world, float fixedDt)
     pendingImpulses.clear();
 }
 
+/// @brief エディターが出した空間デバッグの要求と、その版番号の組。作ったあとは書き換えない (不変)。
+/// @note 不変にしてあるので、shared_ptr をコピーして受け取ったスレッドはロックの外でも安全に読める。
 struct SpatialDebugRequestState {
-    PhysicsSpatialDebugRequest request;
-    uint64_t revision = 0;
+    PhysicsSpatialDebugRequest request; ///< 要求の内容。
+    uint64_t revision = 0; ///< この要求を作った時点の版番号。古い要求への結果の公開を弾くのに使う。
 };
 
+/// @brief エディターのスレッドと物理更新のスレッドが、空間デバッグの要求と結果を受け渡す共有の窓口。
+/// @note 書き手は 2 組ある。要求を書くのはエディター側 (SetSpatialDebugRequest)、結果を書くのは物理更新 (PublishSpatialDebugSnapshot)。
+///       request / snapshot / revision は 3 つで 1 組の整合性が要るので、まとめて mutex で守る。
 struct SpatialDebugBridge {
+    /// 要求が有効かの早見フラグ。無効のとき物理更新が mutex を取らずに済ませるための近道で、ほかのデータの可視性は mutex が担う。
+    /// 書き込みは mutex の中で release、読み取りは acquire にしてある (理由は ReadSpatialDebugRequest 側に書いた)。
     std::atomic<bool> enabled{false};
-    std::mutex mutex;
-    uint64_t revision = 0;
-    std::shared_ptr<const SpatialDebugRequestState> request;
-    std::shared_ptr<const PhysicsSpatialDebugSnapshot> snapshot;
+    std::mutex mutex; ///< revision・request・snapshot を守るミューテックス。
+    uint64_t revision = 0; ///< 要求が変わるたびに増える版番号。mutex で守る。
+    std::shared_ptr<const SpatialDebugRequestState> request; ///< 現在有効な要求。mutex で守る。
+    std::shared_ptr<const PhysicsSpatialDebugSnapshot> snapshot; ///< 物理更新が公開した最新の結果。mutex で守る。
 };
 
 SpatialDebugBridge& GetSpatialDebugBridge()
 {
+    // 全スレッドで共有する窓口の実体。関数内 static は C++11 以降、初回の呼び出しが複数スレッドから同時に来ても 1 回だけ安全に初期化される (magic statics)。
+    // 窓口の中身そのものは初期化と別問題なので、使う側が mutex を取って触る。
     static SpatialDebugBridge bridge;
     return bridge;
 }
@@ -220,10 +232,18 @@ bool SameSpatialDebugRequest(const PhysicsSpatialDebugRequest& a,
 
 std::shared_ptr<const SpatialDebugRequestState> ReadSpatialDebugRequest(uint64_t sceneGeneration)
 {
+    // 呼ばれるスレッド: 物理更新 (PhysicsSystem::Update) を実行しているスレッド。エディター側が同時に要求を書き換えうる。
+    // 要求が無効 (enabled が false) の間は mutex を取らず空で戻る。毎ステップ呼ばれるので、デバッグを使わないときの負担を 0 に近づけるため。
+    // acquire で読むのは、SetSpatialDebugRequest の release 書き込みと対になり、「enabled が true と見えたなら、その前に書かれた request も見える」を保証するため。
+    // ただし最終的な読み取りは次の mutex の中で行うので、acquire だけに頼ってはいない。
+    // @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
     auto& bridge = GetSpatialDebugBridge();
     if (!bridge.enabled.load(std::memory_order_acquire)) {
         return {};
     }
+    // request は shared_ptr なので、ロックの中でコピー (参照カウントを増やす) して持ち出し、ロックの外で安全に使う。
+    // 要求の中身は不変なので、エディターが後で新しい要求に差し替えても、手元のコピーは変わらず有効なまま。
+    // sceneGeneration が違う要求は、別のシーン向けなので渡さない。
     std::scoped_lock lock(bridge.mutex);
     return bridge.request && bridge.request->request.sceneGeneration == sceneGeneration
         ? bridge.request : nullptr;
@@ -233,11 +253,15 @@ void PublishSpatialDebugSnapshot(const std::shared_ptr<const SpatialDebugRequest
                                  std::shared_ptr<const physics::BroadPhaseDebugSnapshot> snapshot,
                                  uint64_t worldEpoch)
 {
+    // 呼ばれるスレッド: 物理更新を実行しているスレッド (World::Step の直後)。結果をエディターのスレッドへ渡す側。
+    // ロックの前に弾けるものは先に弾く。結果が無い・世代 (worldEpoch、World を作り直すたびに変わる番号) が合わない・採取が無効な結果は、読み手へ見せても意味がない。
     if (!request || !snapshot || snapshot->worldEpoch != worldEpoch || !snapshot->request.enabled) {
         return;
     }
     auto& bridge = GetSpatialDebugBridge();
     std::scoped_lock lock(bridge.mutex);
+    // Step の最中にエディターが要求を差し替えた (版が進んだ) 場合、この結果は古い要求に対するものなので捨てる。
+    // これを確認しないと、無効化した直後に古い結果が復活してしまう。比較と代入を同じロックの中で行うので、間に差し替えが割り込まない。
     if (bridge.request != request || bridge.revision != request->revision) {
         return;
     }
@@ -905,8 +929,12 @@ void WriteBackTransforms(Scene& scene)
 
 uint64_t PhysicsSystem::SetSpatialDebugRequest(const PhysicsSpatialDebugRequest& request)
 {
+    // 呼ばれるスレッド: エディターの UI スレッドなど、物理更新とは別のスレッド。同時に物理更新が ReadSpatialDebugRequest / PublishSpatialDebugSnapshot で同じ窓口を触りうる。
+    // 要求の差し替えは、版番号・request・snapshot・enabled を一組で変える処理なので、全体を 1 つのロックで囲む。途中の状態 (例えば request だけ新しい) を読み手に見せないため。
     auto& bridge = GetSpatialDebugBridge();
     std::scoped_lock lock(bridge.mutex);
+    // 無効化の経路: 要求と結果を捨て、版を進める。版を進めるので、Step 中だった物理更新の公開 (PublishSpatialDebugSnapshot) は版の不一致で弾かれる。
+    // enabled の false は release で書く。読み手の acquire と対になって、「無効」が先に見えることを保証する (遅れて見えても mutex の中で再確認されるので壊れない)。
     if (!request.physics.enabled || request.sceneGeneration == 0) {
         if (bridge.request || bridge.snapshot) {
             ++bridge.revision;
@@ -916,9 +944,11 @@ uint64_t PhysicsSystem::SetSpatialDebugRequest(const PhysicsSpatialDebugRequest&
         bridge.enabled.store(false, std::memory_order_release);
         return bridge.revision;
     }
+    // 内容が同じ要求なら何も変えない。エディターが毎フレーム同じ要求を送ってきても版が進まず、せっかくの結果が捨てられない。
     if (bridge.request && SameSpatialDebugRequest(bridge.request->request, request)) {
         return bridge.revision;
     }
+    // 選択状態は物理更新側が毎ステップ解決し直すので、ここでは空にしておく (エディターのスレッドは物理ワールドのハンドルを触らない)。
     PhysicsSpatialDebugRequest value = request;
     value.physics.selected = {};
     value.physics.selectedWorldEpoch = 0;
@@ -926,6 +956,7 @@ uint64_t PhysicsSystem::SetSpatialDebugRequest(const PhysicsSpatialDebugRequest&
     bridge.request = std::make_shared<const SpatialDebugRequestState>(
         SpatialDebugRequestState{std::move(value), bridge.revision});
     bridge.snapshot.reset();
+    // 要求を書き終えたあとに release で true にする。読み手の acquire がこの true を見たなら、上の request の書き込みも見える (happens-before)。
     bridge.enabled.store(true, std::memory_order_release);
     return bridge.revision;
 }
@@ -938,10 +969,14 @@ void PhysicsSystem::InvalidateSpatialDebugSnapshot()
 std::shared_ptr<const PhysicsSpatialDebugSnapshot>
 PhysicsSystem::GetSpatialDebugSnapshot(uint64_t sceneGeneration)
 {
+    // 呼ばれるスレッド: エディターの UI スレッドなど (結果を表示する側)。物理更新が同時に snapshot を差し替えうる。
+    // 無効のときは mutex を取らずに空を返す (acquire の理由は ReadSpatialDebugRequest と同じ)。
     auto& bridge = GetSpatialDebugBridge();
     if (!bridge.enabled.load(std::memory_order_acquire)) {
         return {};
     }
+    // 結果は不変なので、shared_ptr のコピーをロックの外へ持ち出してよい。表示中に物理更新が新しい結果を公開しても、手元の結果は書き換わらない。
+    // 版が現在の要求と食い違う結果は、古い要求のものなので返さない。
     std::scoped_lock lock(bridge.mutex);
     return bridge.snapshot && bridge.snapshot->sceneGeneration == sceneGeneration
         && bridge.snapshot->revision == bridge.revision ? bridge.snapshot : nullptr;
@@ -964,7 +999,9 @@ void PhysicsSystem::Update(SystemContext& ctx)
 
     Script::SetPhysicsWorld(&world);
 
+    // 呼ばれるスレッド: SystemScheduler が物理フェーズのバッチを投入した TaskSystem のワーカー (またはメインスレッド)。ctx.world は物理の Update だけが触り、ctx.scene のコンポーネントは GetAccess の宣言で同じバッチのほかのシステムと衝突しないよう調整済み。
     // コライダーの所有者と体積を集める作業領域は、固定ステップの間で容量を再利用する。
+    // thread_local にしているのは、スレッド間で共有するとデータ競合になるのを避けつつ、確保し直しも避けるため (ApplyWheelSuspension の同名の説明を参照)。
     static thread_local ColliderOwnerMap colliderOwners;
     colliderOwners.clear();
     ReserveColliderOwners(scene, colliderOwners);
@@ -997,6 +1034,7 @@ void PhysicsSystem::Update(SystemContext& ctx)
     ApplyWheelSuspension(scene, world, dt);
 
     // 空間デバッグの要求を、物理ワールドへ伝える。
+    // 要求はステップの先頭で 1 回だけ読み、そのコピー (shared_ptr) をステップの終わりまで使う。ステップ中にエディターが要求を差し替えても、このステップの間は一貫した要求で動く。
     const auto spatialDebugRequest = ReadSpatialDebugRequest(scene.GetRenderSceneGeneration());
     ApplySpatialDebugRequest(scene, world, spatialDebugRequest, colliderOwners);
     // 物理を 1 ステップ進め、デバッグ情報を公開する。

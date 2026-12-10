@@ -356,6 +356,10 @@ void AddClipHeaderChunk(ChunkFileWriter& writer, const WaterfallFluidBakeInput& 
 std::string BakeWaterfallFluidClip(const WaterfallFluidBakeInput& input, const std::string& path,
     const std::atomic<bool>& cancel, std::atomic<int>& progress)
 {
+    // 滝の液体クリップをベイクして保存する。
+    // 呼ばれるスレッド: TaskSystem のワーカー (Editor の WaterfallFluidOperators が Submit したジョブの中)。メインスレッドで呼ぶとソルバーの実行中ずっと UI が止まる。
+    // 他のスレッドと共有するのは cancel (メインスレッドが立てる) と progress (ここで書き、メインスレッドが読む) の 2 つの atomic だけ。
+    // input は呼び出し側がワーカーへ move で渡した物なので、ワーカーだけが持つ。ソルバー・ライター・各バッファはこの関数のローカルで、他のスレッドに見せない。
     if (!IsBakeInputValid(input)) {
         return INVALID_BAKE_SETTINGS;
     }
@@ -376,10 +380,19 @@ std::string BakeWaterfallFluidClip(const WaterfallFluidBakeInput& input, const s
     std::size_t storedBytes = 0;
     bool hasSurface = false;
     for (int frame = -warmupFrames; frame < input.frameCount; ++frame) {
+        // キャンセル確認。メモリオーダーの指定が無い load() は seq_cst (最も強い順序) になる。
+        // ベイクは 1 フレームが重く、確認の回数も少ないので、速度より「どのオーダーが適切か」を考えずに済む最も単純な指定を選んでいる。
+        // このフラグは「止めて」という合図だけを運ぶので、relaxed でも正しく動く。
+        // 立ててから気付くまでは最大 1 フレームぶん遅れるが、止まった時点でファイルは書いていないので、既存のクリップは壊れない。
+        // 用語: seq_cst は全てのスレッドから見て操作の順序が 1 通りに揃うことを保証する指定。relaxed は原子性だけを保証する。
+        // @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
         if (cancel.load()) {
             return "Bake canceled.";
         }
         solver.Advance(dt, boundary);
+        // 進捗の百分率を書く。メインスレッドの UI が読み取って進捗バーに出す。
+        // 99 までしか進めず、保存が終わった最後に 100 を書く。ファイルへの書き込み中に 100 % に見えて、まだ終わっていないという食い違いを避けるため。
+        // store もメモリオーダーの指定が無く seq_cst。表示用の値なので、他のデータの可視性はこの値に頼らない。
         progress.store((frame + warmupFrames + 1) * 99 / (input.frameCount + warmupFrames));
         if (frame < 0) {
             continue;
@@ -402,9 +415,13 @@ std::string BakeWaterfallFluidClip(const WaterfallFluidBakeInput& input, const s
     if (!hasSurface) {
         return "No visible liquid surface. Check the inlet, rocks, and emission.";
     }
+    // ファイルへの書き込み。一時ファイルへ書き切ってから置き換える (WriteAtomically) ので、途中で止まっても、読む側 (別スレッドの LoadWaterfallFluidFrame) が壊れたクリップを開くことは無い。
+    // キャンセルの確認はこれより前で済ませてあり、書き込みが始まった後は止められない (短い処理なので待たせても問題ない)。
     if (!writer.WriteAtomically(path, CONTENT_KIND, input.stamp)) {
         return "Could not write the waterfall fluid clip.";
     }
+    // 完了を知らせる。この store の後に、呼び出し側が future (ジョブの戻り値) を受け取って結果を確認する。
+    // future の受け渡しが「この書き込みより前の処理は見える」ことを保証するので、ここの順序指定に頼らなくてよい。
     progress.store(100);
     return {};
 }
@@ -482,6 +499,11 @@ bool DecodeFrameGeometry(const std::vector<std::uint8_t>& bytes, WaterfallFluidF
 
 bool LoadWaterfallFluidFrame(const std::string& path, std::uint64_t stamp, int requestedFrame, WaterfallFluidFrame& out)
 {
+    // クリップから 1 フレームを読む。
+    // 呼ばれるスレッド: TaskSystem のワーカー (WaterfallFluidRuntime が毎フレーム 1 件ずつ Submit する)。メインスレッドでファイルを読むと、フレーム時間が足りなくなる。
+    // reader・bytes・candidate はこの関数のローカル。out へ書くのは検証が全て済んだ最後の 1 回だけなので、失敗しても out は半端な値にならない。
+    // 何も共有しないので、ロックも atomic も要らない。結果は戻った後に呼び出し側の future を通して、メインスレッドへ渡る。
+    // ベイクのワーカーが同じファイルを書き込み中でも、WriteAtomically が完成したファイルを一度に置き換えるので、途中の内容は読まない。
     ChunkFileReader reader;
     std::vector<std::uint8_t> bytes;
     ClipInfo clip{};

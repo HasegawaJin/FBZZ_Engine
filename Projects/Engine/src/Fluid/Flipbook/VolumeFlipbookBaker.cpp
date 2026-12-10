@@ -154,6 +154,9 @@ bool WriteAtlasFiles(const std::filesystem::path& base, const AtlasFileSpec& spe
                      const std::vector<std::uint8_t>& pixels, const detail::FlipbookAtlasSize& size,
                      const std::atomic<bool>* cancel, std::string& error)
 {
+    // 1 枚のアトラスを PNG と DDS で書く。呼ばれるスレッド: WriteOutputs を走らせているエンコード用のワーカー (std::async のスレッド)。
+    // pixels はベイカーが持つアトラスのバッファへの const 参照。ワーカーが読んでいる間、メインスレッドは書き換えない (Encoding 状態の間は IsBusy で他の操作を断っている)。
+    // cancel は DDS の圧縮が途中で止まれるようにするためのフラグ。メインスレッドが立てる。
     const auto path = [&](const char* extension) {
         return std::filesystem::path(base.string() + spec.stem + extension);
     };
@@ -1577,19 +1580,35 @@ void VolumeFlipbookBaker::Finish()
     // BC7 の圧縮は Atlas の大きさ次第で数十秒かかる。エディターを止めないよう裏で書き、Tick が受け取る。
     // 書いている間 (Encoding) は IsBusy なので、Atlas のバッファには誰も触らない。
     m_state = VolumeFlipbookBakeState::Encoding;
+    // 書き出しを始める前に、前回の中止要求と所要時間を初期化する。ワーカーを起動する (std::async) より前に書くので、ワーカーが古い true を読むことは無い。スレッドの起動が、それまでのこのスレッドの書き込みを新しいスレッドから見える状態にする (happens-before)。
+    // 用語: happens-before とは、「A の書き込みが B の読み取りより先に起き、B から A が見える」ことを保証する関係。
     m_encodeCancel.store(false, std::memory_order_relaxed);
     m_colorEncodeSeconds.store(0.0f, std::memory_order_relaxed);
     m_motionEncodeSeconds.store(0.0f, std::memory_order_relaxed);
     m_sixWayEncodeSeconds.store(0.0f, std::memory_order_relaxed);
+    // 書き出しを別スレッドで始める。std::launch::async は「必ず新しいスレッドで今すぐ動かす」指定 (省くと遅延実行になり得る)。
+    // ラムダは this を持つ。this (ベイカー) が先に消えると、ワーカーが解放済みのメモリを読むので、Release とデストラクターは必ず m_encodeJob.wait() してから進む。
+    // base は値のコピー (m_outputBase を直接参照しない)。ワーカーが走っている間にメインスレッドが m_outputBase を書き換えても影響を受けない。
+    // 結果は future に入る。受け取るのは Tick の TickEncoding (完了の確認) と TickCancelling。
+    // @see https://en.cppreference.com/w/cpp/thread/async std::async
     m_encodeJob = std::async(std::launch::async, [this, base = m_outputBase]() { return WriteOutputs(base); });
 }
 
 std::string VolumeFlipbookBaker::WriteOutputs(const std::filesystem::path& base) const
 {
+    // アトラスをファイルへ書き出す本体。BC7 圧縮は数十秒かかるので、Editor を止めないよう別スレッドで走る。
+    // 呼ばれるスレッド: Finish (下の std::async) が起動した専用スレッド。メインスレッドは Tick で future を覗くだけで、この間アトラスのバッファ (m_colorAtlas・m_motionBytes・m_sixWay*) には触らない。
+    // const にしてあるのは、ワーカーがベイカーの設定やバッファを「読むだけ」で書かないことを型で示すため。例外が、結果の秒数を載せる mutable な atomic (m_*EncodeSeconds) で、これはメインスレッドが後で読む。
+    // 戻り値は文字列で、空なら成功、空でなければエラー文 (または "Canceled.")。future を通してメインスレッドへ渡り、渡った時点でワーカーは終わっている。
+    // 中止の確認。m_encodeCancel はメインスレッドの Cancel() が true にする。
+    // 合図だけを運び、前後で他のデータを受け渡さないので memory_order_relaxed (原子性だけ必要) で足りる。気付くのが少し遅れても、次の確認点か DDS のタイルごとの確認で止まる。
+    // 用語: メモリオーダーとは、atomic 操作の前後にある他のメモリ書き込みを、他のスレッドへどの順で見せるかの指定。
+    // @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
     const auto cancelled = [this]() { return m_encodeCancel.load(std::memory_order_relaxed); };
     if (cancelled()) {
         return "Canceled.";
     }
+    // このワーカーで COM を初期化する (WIC が PNG を書くのに要る)。COM の初期化は呼び出しスレッドごとなので、メインスレッドで済んでいても、新しいスレッドでは自分で初期化する必要がある。
     const ComScope com;
     const detail::FlipbookAtlasSize size{ m_atlasWidth, m_atlasHeight, m_outputTile, m_outputTile };
     std::string error;
@@ -1609,6 +1628,8 @@ std::string VolumeFlipbookBaker::WriteOutputs(const std::filesystem::path& base)
     if (!WriteAtlasFiles(base, colorSpec, m_colorAtlas, size, &m_encodeCancel, error)) {
         return error.empty() ? std::string("Failed to write the output.") : error;
     }
+    // 色アトラスのエンコード時間を公開する。書き手はこのワーカー、読み手は後でメインスレッド (FillResultMetrics)。
+    // 表示用の値で、他のデータの可視性を担わないので relaxed で足りる。メインスレッドが読むのは、future の get() でワーカーの完了を確認した後なので、書き込みは必ず見える (future が happens-before を作る)。
     m_colorEncodeSeconds.store(std::chrono::duration<float>(
         std::chrono::steady_clock::now() - colorStarted).count(), std::memory_order_relaxed);
     if (cancelled()) {
@@ -1633,6 +1654,7 @@ std::string VolumeFlipbookBaker::WriteOutputs(const std::filesystem::path& base)
     }
 
     const auto sixWayStarted = std::chrono::steady_clock::now();
+    // 6 方向ライトマップ (4 枚) を同じワーカーで続けて書く。ここも各枚の DDS 圧縮の途中で cancel を確認する。
     const bool sixWayOk = WriteSixWayAtlases(base, error);
     m_sixWayEncodeSeconds.store(std::chrono::duration<float>(
         std::chrono::steady_clock::now() - sixWayStarted).count(), std::memory_order_relaxed);
@@ -1700,6 +1722,8 @@ void VolumeFlipbookBaker::FillResultPaths()
 
 void VolumeFlipbookBaker::FillResultMetrics()
 {
+    // 結果の統計値を集める。呼ばれるスレッド: メインスレッド (FinishOutputs から)。
+    // エンコード時間の 3 つの atomic は、ワーカーが書いた値をここで読む。読むのは future の get() が返った後 (ワーカー終了後) なので、並行して書かれることは無く、relaxed で足りる。
     m_result.frameCount = m_grid.frameCount;
     m_result.columns = m_grid.columns;
     m_result.rows = m_grid.rows;
@@ -1815,6 +1839,11 @@ void VolumeFlipbookBaker::Tick(renderer::IRenderer& renderer, renderer::Resource
 
 void VolumeFlipbookBaker::TickCancelling()
 {
+    // 中止処理中の毎フレームの進行。呼ばれるスレッド: メインスレッドのみ (Tick から)。
+    // ワーカー (エンコードや CPU の流体計算) は途中で強制停止できないので、中止の合図を出した後、ここで毎フレーム「終わったか」を見て、終わってからバッファを解放する。ワーカーが読んでいるバッファを先に解放すると、使用中のメモリを壊す。
+    // どちらかのワーカーが走っている間は return して次のフレームを待つ (ポーリング)。待ちを起こす仕組みは無く、ワーカーが終わって future が ready になったのを、次にここへ来たときに見つける。
+    // 待ち時間 0 の wait_for は「終わっているか」の確認だけで、眠らない。メインスレッドで get() を呼ぶと、ワーカーが終わるまで UI が止まる。
+    // 終わっていれば get() で結果を受け取って future を空にする。中止中なので、結果 (エラー文) は使わず捨てる。
     if (m_encodeJob.valid() && m_encodeJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         (void)m_encodeJob.get();
     } else if (m_encodeJob.valid()) {
@@ -1827,6 +1856,7 @@ void VolumeFlipbookBaker::TickCancelling()
             return;
         }
     }
+    // 流体ベイクのワーカーも終わった (Busy でない) ので、Close で後始末をする。Close は走っているジョブがあれば待つが、ここへ来た時点で無いので待たずに済む。
     m_fluidBake.Close();
     m_state = VolumeFlipbookBakeState::Idle;
     m_result = {};
@@ -1836,7 +1866,11 @@ void VolumeFlipbookBaker::TickCancelling()
 
 void VolumeFlipbookBaker::TickEncoding()
 {
+    // 書き出し中の毎フレームの進行。呼ばれるスレッド: メインスレッドのみ (Tick から)。
+    // ワーカーの完了をポーリングし、終われば結果を受け取って、成功なら FinishOutputs、失敗なら Fail へ進む。書き出しの間、状態は Encoding のままで、アトラスのバッファはワーカーだけが読む。
     if (m_encodeJob.valid() && m_encodeJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        // ready を確認済みなので get() は待たずに戻る。ワーカーが書いた結果 (エラー文) と、ワーカー内で行われた全ての書き込み (秒数の atomic など) が、このスレッドから見える。
+        // ワーカー内で例外が出ていたら、get() がここへ再送する。WriteOutputs は失敗を文字列で返す作りで、通常は投げない。
         const std::string error = m_encodeJob.get();
         if (error.empty()) {
             FinishOutputs();
@@ -1945,12 +1979,15 @@ void VolumeFlipbookBaker::Fail(std::string message)
 
 void VolumeFlipbookBaker::Cancel()
 {
+    // ベイクの中止を要求する。呼ばれるスレッド: メインスレッドのみ (UI のボタン、Release、デストラクター)。
+    // 状態ごとに止め方が違う。(1) 書き出し中: ワーカーが Atlas を読んでいるので、m_encodeCancel を立てて Cancelling へ移し、バッファの解放は TickCancelling が完了を確認した後に任せる。(2) CPU 流体の計算中: ストリームの Cancel で合図を出す。(3) それ以外: ワーカーが走っていないので、その場で片付ける。
     if (!IsBusy()) {
         return;
     }
     // 書き出し中は worker が Atlas を読んでいる。Tick で完了を確認してから解放する。
     if (m_state == VolumeFlipbookBakeState::Encoding
         || (m_state == VolumeFlipbookBakeState::Cancelling && m_encodeJob.valid())) {
+        // ワーカーへ中止の合図を送る。ワーカー側の読み取り (WriteOutputs の cancelled と DDS のタイル圧縮) は relaxed。合図だけで他のデータを渡さないので relaxed で足りる。
         m_encodeCancel.store(true, std::memory_order_relaxed);
         m_state = VolumeFlipbookBakeState::Cancelling;
         return;
@@ -1986,8 +2023,12 @@ void VolumeFlipbookBaker::BindGpuOwner(renderer::ResourceManager& resources)
 
 void VolumeFlipbookBaker::Release(renderer::ResourceManager& resources)
 {
+    // GPU リソースと CPU バッファを解放する。呼ばれるスレッド: メインスレッド (ResourceManager の世代が変わったとき、デストラクター前など)。
+    // 先に Cancel してから、エンコードのワーカーの完了を wait で待つ。ワーカーはアトラスのバッファと this を読んでいるので、待たずに解放すると、使用中のメモリを壊す。
+    // wait は完了まで眠る (起こすのはワーカーの終了)。中止の合図を出してあるので、DDS 圧縮はタイル単位で止まり、待ち時間は短い。
     Cancel();
     if (m_encodeJob.valid()) {
+        // ワーカーの完了を待つ。この待ちが終わるまで、アトラスのバッファと this を解放してはいけない。
         m_encodeJob.wait();
     }
     m_encodeJob = {};
@@ -2034,6 +2075,9 @@ void VolumeFlipbookBaker::Release(renderer::ResourceManager& resources)
 
 VolumeFlipbookBaker::~VolumeFlipbookBaker()
 {
+    // 破棄。呼ばれるスレッド: メインスレッド。
+    // エンコードのワーカーは this を持つので、完了を待ってから破棄に進む。std::async が返した future のデストラクターも、実は完了まで待つ (他の future と違う点) が、ここでは明示的に待ち、順序をはっきりさせている。
+    // 順序: (1) Cancel で止める → (2) ワーカーの完了を待つ → (3) 流体ベイクのストリームを閉じる。この後メンバーが破棄されるが、ワーカーはすでに終わっているので安全。
     Cancel();
     if (m_encodeJob.valid()) {
         m_encodeJob.wait();

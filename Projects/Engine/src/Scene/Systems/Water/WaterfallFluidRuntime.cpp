@@ -318,6 +318,8 @@ void RefreshFluidClip(Scene& scene, WaterfallComponent& waterfall, GameObject* p
     waterfall.playingFluidClip = waterfall.fluidClip;
     waterfall.fluidInputRevision = revision.value;
     waterfall.fluidAssetRevision = assets;
+    // 実行中かもしれない前のクリップ向けのジョブを捨てる。future を破棄してもジョブ自体は止まらず、ワーカーが最後まで走って結果が捨てられる (packaged_task の future はデストラクターで待たないので、メインスレッドは止まらない)。
+    // 古いクリップの結果が新しいクリップのフレームとして混ざらないよう、ここで受け取り口を空にする。
     waterfall.fluidFrameJob = {};
     waterfall.fluidFrame = -1;
     waterfall.fluidFrameCount = 0;
@@ -339,6 +341,8 @@ void RefreshFluidClip(Scene& scene, WaterfallComponent& waterfall, GameObject* p
 /// @brief 読み込んだフレームの頂点と添字を、液面のメッシュへ書き込む。
 void WriteFluidFrame(GameObject& part, const asset::WaterfallFluidFrame& frame, float half)
 {
+    // 呼ばれるスレッド: メインスレッドのみ。ProceduralMeshComponent の builder はレンダリング側へ渡る前の作業用バッファで、書き換えてよいのは更新中のメインスレッドだけ。
+    // dirty を立てると、描画用の抽出 (Extraction) がメッシュを再アップロードする。frame 自体はワーカーから受け取り済みの自分のコピーなので、ここでの読み取りは競合しない。
     auto& mesh = *part.GetComponent<ProceduralMeshComponent>();
     mesh.builder.Clear();
     mesh.builder.Reserve(frame.vertices.size(), frame.indices.size());
@@ -355,13 +359,24 @@ void WriteFluidFrame(GameObject& part, const asset::WaterfallFluidFrame& frame, 
 /// @return 続けて次のフレームを要求してよいなら true。ジョブが未完了・フレームが壊れている・パーツを作れないときは false。
 bool ReceiveFluidFrame(Scene& scene, GameObject& owner, WaterfallComponent& waterfall, GameObject*& part)
 {
+    // 呼ばれるスレッド: メインスレッド (シーン更新の中)。スレッドをまたいで共有するのは waterfall.fluidFrameJob (std::future) だけ。
+    // future は「別のスレッドが後で書き込む 1 件の結果を、受け取り側が 1 回だけ取り出す箱」。書き込み側 (TaskSystem のワーカー) と読み取り側 (ここ) の同期は future の内部が担う。
+    // そのためロックは要らず、ワーカーが書いた frame の中身は、get() が戻った時点で完全に見える (happens-before: 書き込みが読み取りより先に起きたと保証される関係)。
+    // 用語: valid() は「未取得の結果を持っているか」。Submit した後・get() する前だけ true になる。
+    // ジョブが無い (まだ何も要求していない、または受け取り済み) ときは、次のフレームを要求してよいので true を返す。
     if (!waterfall.fluidFrameJob.valid()) {
         return true;
     }
+    // 待ち時間 0 の wait_for は「完了しているかの確認」だけで、眠らない。
+    // ここで get() を呼ぶとワーカーの読み込み完了までメインスレッドが止まりフレームが落ちるので、未完了なら今フレームは諦めて次フレームに再確認する (ポーリング)。
+    // 起こす側は存在しない。ワーカーが結果を書き終えたとき future の状態が ready になり、次にここへ来たメインスレッドがそれを見るだけ。
     if (waterfall.fluidFrameJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
         return false;
     }
     // 読み込みが終わったフレームを受け取る。壊れていれば非表示にして失敗を記録する。
+    // ready を確認済みなので get() は待たずに戻る。結果は frame へ移動され、future は無効 (valid() が false) に戻る。
+    // この時点からジョブの結果はメインスレッドだけが持つ。ワーカー側はもう触らないので、以降のメッシュ書き込みにロックは不要。
+    // ワーカー側で例外が出たら get() がここへ再送する。LoadWaterfallFluidFrame は失敗を bool と frame.frame < 0 で表す作りで、通常は投げない。
     const auto frame = waterfall.fluidFrameJob.get();
     if (frame.frame < 0) {
         HideFluidPart(part);
@@ -397,6 +412,8 @@ bool ReceiveFluidFrame(Scene& scene, GameObject& owner, WaterfallComponent& wate
 void UpdateWaterfallFluid(Scene& scene, GameObject& owner, WaterfallComponent& waterfall,
     std::uint64_t terrainRevision, bool waterChanged, float dt)
 {
+    // 呼ばれるスレッド: メインスレッド (滝コンポーネントの更新)。ここで WaterfallComponent を触るのはメインスレッドだけで、ワーカーとの接点は末尾の TaskSystem::Submit と fluidFrameJob の受け取りだけ。
+    // 流れ: 要求の確認 → クリップ更新の判定 → 前回のジョブの受け取り → 次フレームのジョブ投入。ジョブは常に最大 1 本しか走らせず、完了を受け取るまで次を投げない。
     // 流体の表示用のパーツを取り、要求が無いか、クリップが未設定のときは非表示にする。
     auto* part = scene.GetGameObject(waterfall.parts[FLUID_PART]);
     const bool requested = std::exchange(waterfall.fluidViewDemand, false);
@@ -436,6 +453,9 @@ void UpdateWaterfallFluid(Scene& scene, GameObject& owner, WaterfallComponent& w
     if (request == waterfall.fluidFrame) {
         return;
     }
+    // 読み込みをワーカーへ渡す。ラムダは path・stamp・request を値でコピーして持つので、ワーカーが走る間にメインスレッドが waterfall の文字列を書き換えても競合しない。
+    // 参照 (waterfall など) を捕まえないのが重要。ジョブが走る時点でシーンが破棄・変更されている可能性があり、参照を持つと寿命切れの参照を読む。
+    // 戻り値の frame は future を通じてメインスレッドへ渡る (ReceiveFluidFrame が受け取る)。
     waterfall.fluidFrameJob = TaskSystem::Submit([path = waterfall.resolvedFluidPath, stamp = waterfall.fluidStamp, request] {
         asset::WaterfallFluidFrame frame;
         static_cast<void>(asset::LoadWaterfallFluidFrame(path, stamp, request, frame));
@@ -445,6 +465,8 @@ void UpdateWaterfallFluid(Scene& scene, GameObject& owner, WaterfallComponent& w
 
 void RequestWaterfallFluidForView(Scene& scene, const renderer::Camera& camera, const math::Frustum& frustum, int height)
 {
+    // 呼ばれるスレッド: RenderSystem の抽出段 (スキニングの直後) から。シーン更新 (UpdateWaterfallFluid) と同時には走らない前提で、スレッド間の共有は無く、各滝へ「この画面で流体が見えるか」の要求フラグ (fluidViewDemand) を立てるだけ。
+    // フラグは次の UpdateWaterfallFluid が std::exchange で読んで下ろす。書き手と読み手が同時に走らない (順番に呼ばれる) ので atomic にしていない。もし別スレッドで並走させるなら atomic か同期が要る。
     const float projection = std::abs(camera.GetProjectionMatrix().m[1][1]) * static_cast<float>(height);
     for (const auto id : scene.GetEntities<WaterfallComponent>()) {
         auto& waterfall = *scene.GetComponent<WaterfallComponent>(id);

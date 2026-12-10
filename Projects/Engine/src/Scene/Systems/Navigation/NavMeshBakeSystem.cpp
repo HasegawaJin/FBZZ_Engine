@@ -384,6 +384,11 @@ struct AutoBounds {
 
 /// @brief 入力範囲を呼び出し元スレッドで処理する。
 /// @note ベイク本体は共有プールのワーカーで実行されるため、内側から同じプールへ投入して待つと全ワーカーが塞がる。
+/// 名前は ParallelFor だが、実体は呼び出し元のスレッドで順に回す普通の for ループ (並列ではない)。
+/// 理由: ベイク全体 (RunNavMeshBake) がすでに TaskSystem のワーカー 1 本の上で動いている。その内側から同じプールへ更にタスクを投入して完了を待つと、
+/// 全ワーカーが「内側のタスクの完了を待つ外側のタスク」で埋まり、内側のタスクを実行できるワーカーが 1 本も残らず、全員が永遠に待つ (デッドロック: 誰も進めない状態) 恐れがある。
+/// 並列化し直すなら、ワーカーの中で待たずに済む構造 (完了待ちの間に自分で別タスクを実行する、など) が要る。
+/// 各呼び出し fn(i) は互いに独立した行を書く作りなので、将来並列化してもデータ競合 (同じメモリへの同期なしの書き込み) は起きにくい。
 template<class Fn>
 void ParallelFor(int count, Fn fn)
 {
@@ -396,7 +401,10 @@ void ParallelFor(int count, Fn fn)
 
 /// @name バックグラウンド Bake 関数
 /// @note BakeInput のコピーだけを使い、シーンのいかなるポインタにも触れない純粋な計算関数。
-/// @note std::async で任意のスレッドから呼ばれる。
+/// @note TaskSystem のワーカーから呼ばれる (旧記述の std::async ではない)。
+/// 実際の呼び出し元は TaskSystem のワーカー (SubmitBake の TaskSystem::Submit)。std::async ではない。メインスレッドとは別スレッドで走る。
+/// 共有するデータは 2 つだけ: (1) 入力 BakeInput (値で move してもらうのでワーカーが単独で所有する)、(2) 進捗を書く std::atomic<float> (メインスレッドが読む)。
+/// シーンのオブジェクトへのポインターや参照を持ち込まないので、ワーカーが走る間にメインスレッドがシーンを書き換えても競合しない。
 
 namespace {
 
@@ -405,11 +413,17 @@ constexpr uint8_t kWalkable = static_cast<uint8_t>(NavMeshBakeCell::Walkable);
 /// ベイクの進捗を共有する窓口。ポインタが null なら何もしない。
 struct BakeProgress {
     std::atomic<float>* target = nullptr; ///< 書き込み先。UI が読む。
+    /// target は SubmitBake が作る shared_ptr<atomic<float>> の中身を指す。実体はジョブ (BakeJob::progress) とワーカーのラムダの両方が shared_ptr で持つので、
+    /// メインスレッドがジョブを破棄しても、ワーカーが走っている間は実体が生きている (書き込み先が消えて壊れることは無い)。
 
     /// @brief 進捗 (0..1) を書き込む。
     void Set(float v) const
     {
         if (target) {
+            // 呼ばれるスレッド: ベイクを実行する TaskSystem のワーカー。進捗はメインスレッドが表示のためだけに読む値で、
+            // 「この値を見たなら、その前の結果の書き込みも見える」という保証 (acquire / release の対) は要らない。
+            // 結果は future 側の同期 (get) が保証するので、ここは原子性だけで足りる relaxed を選んだ。読む側の遅れや古い値は、表示が少し遅れるだけで害が無い。
+            // @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
             target->store(v, std::memory_order_relaxed);
         }
     }
@@ -1017,6 +1031,10 @@ void BuildNavMeshFromGrid(const BakeGrid& g, const BakeProgress& progress, NavMe
 /// @brief Voxelize → Erode → 三角形化 → Hertel-Mehlhorn 凸合成 → NavMesh 構築の順にベイクする。
 static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progressTarget = nullptr)
 {
+    // 呼ばれるスレッド: TaskSystem のワーカー (メインスレッドではない)。数秒かかることがあるので、メインスレッドで走らせるとフレームが止まる。
+    // inp は値渡し (呼び出し側が move で渡す) なので、この関数がデータを単独で所有する。シーンへは一切触れない純粋な計算で、ロックは要らない。
+    // 結果は戻り値として返し、TaskSystem の packaged_task を通じて future へ渡る。受け取るのはメインスレッドの ApplyFinishedJobs。
+    // 途中の例外は packaged_task が future に預け、メインスレッドの get() で再送される。
     const auto startTime = std::chrono::steady_clock::now();
     const BakeProgress progress{progressTarget};
     progress.Set(0.02f);
@@ -1292,6 +1310,8 @@ void ApplyBakeResult(Scene& scene, EntityID eid, NavMeshSurfaceComponent& surfac
                      NavMeshBakeResult baked, std::uint64_t sourceSignature,
                      const std::vector<NavMeshBakeOffMeshLinkInput>& offMeshLinks)
 {
+    // 呼ばれるスレッド: メインスレッド。ベイク開始時の署名 (sourceSignature、SubmitBake で記録) と、いまの入力から計算した署名を比べる。
+    // 食い違うなら、ベイク中に入力が編集されたということ。古い入力から作った NavMesh を適用せず、捨てて再ベイクを要求する。
     const std::uint64_t currentSignature = HashNavMeshBakeSources(scene, eid);
     // ベイク中にソースが変わっていたら結果を捨てて、再ベイクを要求する。
     if (currentSignature == 0 || currentSignature != sourceSignature) {
@@ -1305,6 +1325,9 @@ void ApplyBakeResult(Scene& scene, EntityID eid, NavMeshSurfaceComponent& surfac
         return;
     }
     // ベイク結果を Surface に書き込む。
+    // 呼ばれるスレッド: メインスレッド (NavMeshBakeSystem::Update の中)。結果をシーンのコンポーネントへ書き込めるのは、シーンを更新するこのスレッドだけ。
+    // baked は future.get() が返した値で、ワーカーはもう触らない (ワーカーは関数から戻った時点で手放している)。そのため move で安全に取り込める。
+    // 結果がシーンの現在の状態と合っているかを、書き込みの前に署名で確かめる。ワーカーが走っている間にメインスレッドがシーンを編集できるので、結果が古くなりうるため。
     surface.navMesh      = std::move(baked.navMesh);
     surface.bakeStats    = std::move(baked.stats);
     surface.bakeDebug    = std::move(baked.debug);
@@ -1419,6 +1442,9 @@ void CollectBakeModifiers(Scene& scene, BakeInput& input)
 /// @brief シーンデータをコピーして BakeInput を構築する (ワーカーへ渡す入力)。
 BakeInput BuildBakeInput(Scene& scene, EntityID eid, const GameObject& go, const NavMeshSurfaceComponent& surface)
 {
+    // 呼ばれるスレッド: メインスレッド。ワーカーへ渡す入力を、シーンから「値としてコピー」して作る。
+    // ワーカーはシーンを触れない (メインスレッドが同時に編集する) ので、必要な数値・形状はここで全部コピーする。コピーしたあとは、ワーカーだけがこの入力を所有する。
+    // ポインターや参照を入れるとワーカーが走る間に指す先が変わったり消えたりするので、BakeInput にはスカラー値と配列のコピーだけを持たせる。
     BakeInput input;
     input.collectObjects   = surface.collectObjects;
     input.volumeCenter     = go.transform.worldPosition;
@@ -1438,12 +1464,18 @@ BakeInput BuildBakeInput(Scene& scene, EntityID eid, const GameObject& go, const
 /// @brief 所有する Scene / コンポーネントが作り直されたジョブのうち、完了済みのものを捨てる。
 void NavMeshBakeSystem::DiscardStaleJobs(Scene& scene)
 {
+    // 呼ばれるスレッド: メインスレッド (Update の先頭)。m_jobs はこのスレッドだけが触るので、ロックは無い。
+    // ワーカーと共有するのは、各ジョブの future と progress だけ。m_jobs のコンテナ自体はワーカーに渡さない。
+    // シーンやコンポーネントが作り直されたジョブの結果は不要だが、ワーカーはまだ走っているかもしれない。走っている間は消さず (future を捨てるとワーカーの結果の置き場が無くなる)、完了を確認してから消す。
     for (auto it = m_jobs.begin(); it != m_jobs.end();) {
         const BakeJob& job = it->second;
         const bool staleOwner = job.sceneGeneration != scene.GetRenderSceneGeneration()
             || job.surfaceComponentLifetime
                 != scene.GetComponentLifetime<NavMeshSurfaceComponent>(job.surfaceEntity);
         if (staleOwner
+            // 待ち時間 0 の wait_for は「完了しているか」の確認だけで、眠らない (メインスレッドが止まらない)。
+            // 起こす側は無い。ワーカーが結果を書き終えたときに future が ready になり、次のフレームにここを通ったメインスレッドがそれを見る (ポーリング)。
+            // ready なら get() は待たずに戻る。結果は捨てるが、ワーカー側で出た例外があれば get() がここへ再送する。
             && job.future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             it->second.future.get();
             it = m_jobs.erase(it);
@@ -1456,6 +1488,10 @@ void NavMeshBakeSystem::DiscardStaleJobs(Scene& scene)
 /// @brief Phase 1: 完了した Future を Surface へ適用する。未完了なら進捗だけ反映する。
 void NavMeshBakeSystem::ApplyFinishedJobs(Scene& scene)
 {
+    // 呼ばれるスレッド: メインスレッド。毎フレーム、各 Surface のジョブについて「進捗の反映」→「完了していれば結果の適用」を行う。
+    // ワーカーとの同期は future だけ。ready を確認できたときだけ get() するので、メインスレッドがベイクの完了を待って止まることは無い。
+    // 起こす側・待つ側: 待つのはメインスレッド (毎フレームの確認)、状態を変えるのはワーカー (packaged_task が結果を書いて ready にする)。
+    // get() が返した時点で、ワーカーが書いた結果はすべてメインスレッドから見える (happens-before: 書き込みが読み取りより先に起きたと保証される関係)。
     for (EntityID eid : scene.GetEntities<NavMeshSurfaceComponent>()) {
         // この Surface に対するベイクジョブがあるか調べる。
         auto it = m_jobs.find(eid.index);
@@ -1482,6 +1518,8 @@ void NavMeshBakeSystem::ApplyFinishedJobs(Scene& scene)
         // 進捗を Surface に反映し、完了していなければ次の Surface へ進む。
         auto* surface = scene.GetComponent<NavMeshSurfaceComponent>(eid);
         if (surface) {
+            // ワーカーが relaxed で書いている進捗を読む。表示用の値で、ほかのデータの可視性を担わないので relaxed で足りる。
+            // 古い値が見えても次のフレームで追いつく。この読み取りが結果 (navMesh) の読み取りと混ざらないよう、結果は必ず future.get() 経由で取る。
             surface->bakeProgress = it->second.progress->load(std::memory_order_relaxed);
         }
 
@@ -1490,6 +1528,8 @@ void NavMeshBakeSystem::ApplyFinishedJobs(Scene& scene)
         }
 
         // 完了したジョブを取り出して、結果を Surface へ適用する。
+        // ジョブを m_jobs から外してローカルへ移す。先に erase するのは、ApplyBakeResult の中で何かが起きても、完了済みのジョブが m_jobs に残って二重に適用されないようにするため。
+        // future は move のみ可能 (コピー不可) で、get() は 1 回しか呼べない。get() を呼ぶと future は無効になる。
         BakeJob completedJob = std::move(it->second);
         m_jobs.erase(it);
         if (surface) {
@@ -1504,6 +1544,9 @@ void NavMeshBakeSystem::ApplyFinishedJobs(Scene& scene)
 /// @brief needsBake が立っている Surface 1 件を非同期ジョブとして投入する。
 void NavMeshBakeSystem::SubmitBake(Scene& scene, EntityID eid, NavMeshSurfaceComponent& surface, const GameObject& go)
 {
+    // 呼ばれるスレッド: メインスレッド。ベイクをワーカーへ投入するまでの準備はすべてここで行い、ワーカーが走り出してからはシーンへ触れさせない。
+    // 流れ: (1) シーンからオフメッシュリンクの入力をコピー → (2) Surface をベイク中の状態へ → (3) 入力一式をコピー → (4) ワーカーへ投入。
+    // 投入後、入力の所有権はワーカーのラムダへ移り、メインスレッドはもう触らない (move 済み)。
     std::vector<NavMeshBakeOffMeshLinkInput> capturedLinks;
     if (!CaptureOffMeshLinks(scene, surface, capturedLinks)) {
         return;
@@ -1521,6 +1564,9 @@ void NavMeshBakeSystem::SubmitBake(Scene& scene, EntityID eid, NavMeshSurfaceCom
     BakeInput input = BuildBakeInput(scene, eid, go, surface);
 
     // ベイクジョブを登録し、ワーカーへ投入する。
+    // 進捗の atomic は shared_ptr に載せ、BakeJob (メインスレッド側) とワーカーのラムダの 2 か所で所有する。
+    // メインスレッドがジョブを先に破棄 (シーンの切り替えなど) しても、ワーカーが走っている間は atomic が生きているので、ワーカーが破棄済みのメモリへ書く事故が起きない。
+    // 参照カウントの増減は atomic で行われ、最後の所有者が atomic を解放する。
     auto bakeProgress = std::make_shared<std::atomic<float>>(0.0f);
     BakeJob job;
     job.surfaceEntity = eid;
@@ -1529,14 +1575,23 @@ void NavMeshBakeSystem::SubmitBake(Scene& scene, EntityID eid, NavMeshSurfaceCom
     job.sourceSignature = surface.bakedSourceHash;
     job.offMeshLinks = std::move(capturedLinks);
     job.progress = bakeProgress;
+    // ベイクを TaskSystem のワーカーへ投入する。Submit は待ち行列へ積んですぐ戻り、空いたワーカー 1 本が後で実行する。戻り値の future でメインスレッドが結果を受け取る。
+    // ラムダは input を move で、progress を shared_ptr のコピーで持つ (init-capture)。シーンや this への参照を持たないので、ワーカーが走る間にこのシステムが破棄されても読み書きする先が壊れない。
+    // ラムダは中で inp を move するので mutable にしている。
+    // 同じ Surface の二重投入は、Update が m_jobs.contains() で防ぐ。
     job.future = TaskSystem::Submit([inp = std::move(input), p = bakeProgress]() mutable {
         return RunNavMeshBake(std::move(inp), p.get());
     });
+    // 登録は Submit のあと。ワーカーはすぐに走り始めうるが、m_jobs には触れないので、登録が遅れても競合しない。
+    // 同じキーの古いジョブが残っていると future が捨てられて結果の置き場が消えるが、Update が contains() で弾いているので、ここでは必ず新規になる。
     m_jobs[eid.index] = std::move(job);
 }
 
 void NavMeshBakeSystem::Update(SystemContext& ctx)
 {
+    // 呼ばれるスレッド: SystemScheduler が PreScript フェーズのバッチを投入したスレッド (TaskSystem のワーカー、またはメインスレッド)。このシステムの間、Scene のコンポーネントを読み書きするのはこの Update だけ (GetAccess で宣言)。
+    // ベイク本体は別のワーカーへ投入するので、このスレッドは短時間で戻る。
+    // 順序: 古いジョブの掃除 → 完了結果の適用 → 新しいジョブの投入。結果を適用してから投入するので、同じ Surface の古い結果が新しい入力を上書きしない。
     Scene& scene = ctx.scene;
     if (!scene.GetEntities<NavMeshSurfaceComponent>().empty()) {
         FlushWorldTransforms(scene);

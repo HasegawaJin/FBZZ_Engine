@@ -187,16 +187,33 @@ bool ReadUIVideoPixels(IMFSample& sample, const UIVideoFormat& format, DecodedUI
     return valid;
 }
 
+/// 1 本の動画ファイルを、専用のデコードスレッド (ワーカー) で読み進め、描画スレッドが時刻に合ったフレームを取り出して UI テクスチャへ上げる仕組み。
+/// スレッドの役割分担:
+///   ワーカー (m_worker, Decode / ReadLoop): Media Foundation で動画を RGBA8 の画素へ変換し、m_frames のキューへ積む。GPU 資源は触らない。
+///   描画スレッド (Update): キューから表示時刻に達したフレームを取り出し、GPU テクスチャを更新する。m_texture / m_displayed / m_epoch を触るのはこのスレッドだけ。
+/// 2 つのスレッドが共有するのは m_frames (キュー) だけで、m_mutex で守る。キューには上限 (MAX_DECODED_FRAMES = 3) があり、ワーカーは描画側が消費するまで待つ (先読みしすぎてメモリを使い切らないため)。
+/// 用語: データ競合とは、2 つ以上のスレッドが同じメモリを同期なしに触り、1 つ以上が書き込みであること。C++ では未定義動作になる。
+/// 用語: 偽の起床 (spurious wakeup) とは、通知が無いのに条件変数の待機から戻ってしまうこと。述語 (条件を調べるラムダ) を渡して、戻るたびに条件を確かめ直すことで防ぐ。
 class UIVideoStream {
 public:
+    /// 呼ばれるスレッド: UI の描画を行うスレッド (ResolveUIVideoFrame から)。ここでワーカーを 1 本起動する。
+    /// std::jthread は、デストラクターで自動的に stop を要求してから join する C++20 のスレッド。コンストラクターに stop_token を受けるラムダを渡すと、停止要求を受け取れる。
+    /// ワーカーは起動した瞬間から m_mutex / m_changed / m_frames を触るので、これらはメンバー宣言で m_worker より前に置いてある (初期化済みのものだけをワーカーが触れる)。m_worker が最後に宣言されているのはこのため。
+    /// path はラムダへ値でコピーして渡す。呼び出し元の引数の寿命に依存せず、ワーカーが走る間も有効。
+    /// @see https://en.cppreference.com/w/cpp/thread/jthread std::jthread
     explicit UIVideoStream(const std::filesystem::path& path)
         : m_worker([this, path](std::stop_token stop) { Decode(stop, path); }) {}
 
     [[nodiscard]] renderer::ResourceHandle<renderer::TextureTag> Update(renderer::ResourceManager& resources)
     {
+        // 呼ばれるスレッド: UI の描画を行うスレッドだけ。1 フレームに 1 回、表示すべき最新のフレームを取り出してテクスチャへ上げる。
+        // ここで取り出したフレームは、キューから move で受け取った時点で描画スレッドの手元のものになる。ワーカーはもう触らない (渡した側は触らない)。
         DecodedUIVideoFrame current;
         const auto now = VideoClock::now();
         {
+            // ここから m_frames (と、それと一緒に更新する m_epoch) を触るのでロックを取る。ワーカーが同時に push_back すると deque の内部が壊れるため。
+            // ロックの範囲は、キューの先頭から表示時刻に達したフレームを取り出すところまで。画素のコピー (UpdateRegion) など重い処理は範囲の外で行い、ワーカーを待たせない。
+            // 時刻に達したフレームが複数あれば、最後の 1 枚だけを残して古いものは捨てる (遅れたフレームを飛ばして、表示を追いつかせる)。
             std::lock_guard lock(m_mutex);
             if (m_frames.empty()) {
                 return m_displayed ? m_texture.Get() : renderer::ResourceHandle<renderer::TextureTag>{};
@@ -213,9 +230,14 @@ public:
         if (!current.width) {
             return m_displayed ? m_texture.Get() : renderer::ResourceHandle<renderer::TextureTag>{};
         }
+        // 待っているワーカー (ReadLoop の m_changed.wait) を起こす。誰が待つか: ワーカー。誰が起こすか: ここ (描画スレッド)。
+        // フレームを取り出してキューに空きができたので、ワーカーは続きをデコードしてよい。ロックを手放したあとに通知するのは、起きたワーカーがすぐロックを取れるようにするため。
+        // notify_one なのは、待つのがワーカー 1 本だけだから。通知が遅れても、ワーカーは述語 (size < MAX) を自分で確かめるので、通知の取りこぼしで永久に眠ることは無い。
         m_changed.notify_one();
 
         // 描画スレッドだけが GPU 資源を触る。初回アップロードに成功するまではポスターを保持する。
+        // ここから先はロックの外。m_texture / m_displayed は描画スレッドだけが触る (ワーカーは触らない) ので、ロックは要らない。
+        // current は自分の手元のコピーなので、ワーカーが次のフレームを積んでいても影響を受けない。
         if (const auto* texture = resources.Get(m_texture.Get());
             texture && (texture->GetWidth() != current.width || texture->GetHeight() != current.height)) {
             m_texture.Reset({});
@@ -240,6 +262,12 @@ public:
 private:
     void Decode(std::stop_token stop, const std::filesystem::path& path)
     {
+        // 呼ばれるスレッド: m_worker が起動したデコード専用スレッド。ここがワーカーの本体で、スレッドの寿命と同じ長さ走る。
+        // COM (Windows の部品呼び出しの仕組み) は、使うスレッドごとに初期化が要る。このスレッドは COINIT_MULTITHREADED (マルチスレッド・アパートメント) で参加し、終わりに CoUninitialize で対にして抜ける。
+        // Media Foundation も同じく、使う側が MFStartup / MFShutdown を対で呼ぶ。描画スレッド側の初期化とは独立で、共有しない。
+        // stop は停止要求の受け取り口。デストラクターが request_stop すると、ReadLoop が次の確認点で戻り、ここへ戻って後片付けをして終了する。
+        // @see https://learn.microsoft.com/en-us/windows/win32/api/combaseapi/nf-combaseapi-coinitializeex CoInitializeEx
+        // @see https://learn.microsoft.com/en-us/windows/win32/api/mfapi/nf-mfapi-mfstartup MFStartup
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         if (FAILED(com)) {
             return;
@@ -267,8 +295,18 @@ private:
         int64_t firstTimestamp = 0;
         bool firstFrame = true;
         unsigned emptySamples = 0;
+        // デコードの本体のループ。停止要求が来るまで、1 枚読んでキューへ積むことを繰り返す。
+        // 呼ばれるスレッド: ワーカーだけ。reader (Media Foundation のソースリーダー) と format、loopStart などの局所変数はワーカーだけが触るので、ロックは要らない。
+        // 共有するのは m_frames だけで、触るときは必ず m_mutex を取る (待つときと積むときの 2 か所)。
         while (!stop.stop_requested()) {
             {
+                // 待機: 「キューに空きがある (size < MAX_DECODED_FRAMES)」か「停止が要求された」になるまで眠る。
+                // unique_lock にしているのは、待っている間は条件変数がロックを手放し、起きたら取り直すため (lock_guard ではできない)。
+                // 述語 (ラムダ) を渡す形なので、通知が無いのに起きる偽の起床や、起きたときにはもう条件が崩れている場合も、条件を確かめ直して眠り直す。述語はロックを取った状態で評価される。
+                // condition_variable_any の stop_token 付き wait は、停止要求が来ると自動で起こしてくれる。停止要求は誰かが notify しなくても届くので、停止時にワーカーが眠ったまま取り残されることは無い。
+                // 戻り値が false (停止要求で戻った) なら、残りの動画を読まずに return true で抜ける。
+                // 起こす側: 描画スレッドの Update (フレームを取り出したとき) と、デストラクターの停止要求。
+                // @see https://en.cppreference.com/w/cpp/thread/condition_variable_any/wait std::condition_variable_any::wait (stop_token)
                 std::unique_lock lock(m_mutex);
                 if (!m_changed.wait(lock, stop, [this] { return m_frames.size() < MAX_DECODED_FRAMES; })) {
                     return true;
@@ -277,6 +315,9 @@ private:
             DWORD flags = 0;
             LONGLONG timestamp = 0;
             ComPtr<IMFSample> sample;
+            // ここからはロックの外。ReadSample は動画の読み込みとデコードを行う重い呼び出しで、同期して戻るまで眠る (ブロッキング)。
+            // ロックを持ったまま呼ぶと、描画スレッドの Update がロックを取れず UI が止まるので、ロックは手放してある。
+            // 注意: この呼び出し中は停止要求を確認できない。デストラクターの join は、ここが戻るまで待つ。
             if (FAILED(reader->ReadSample(VIDEO, 0, nullptr, &flags, &timestamp, &sample))
                 || (flags & MF_SOURCE_READERF_ERROR)) {
                 return false;
@@ -298,6 +339,9 @@ private:
                 if (!ReadUIVideoPixels(*sample.Get(), format, frame)) {
                     return false;
                 }
+                // 変換済みのフレームをキューへ積む。画素の変換 (ReadUIVideoPixels) は終わっているので、ロックは push_back だけを囲む短い範囲にしてある。
+                // frame は std::move でキューへ渡す。渡した時点から、ワーカーはこの frame に触らない (所有権は m_frames へ移り、取り出すのは描画スレッド)。
+                // ここで通知はしない。描画スレッドは通知で起きるのではなく、毎フレーム自分から m_frames を見に来る (ポーリング) ので、積んだことを知らせる必要が無い。
                 std::lock_guard lock(m_mutex);
                 m_frames.push_back(std::move(frame));
                 emptySamples = 0;
@@ -317,12 +361,17 @@ private:
         return true;
     }
 
+    /// m_mutex が守るのは m_frames (と、描画スレッドが同じロックの中で更新する m_epoch)。
+    /// 2 つのスレッドが取るロックはこの 1 つだけなので、ロックの取る順序によるデッドロックは起きない。
     std::mutex m_mutex; ///< デコード済みキューの所有を移すときだけ保持する。
     std::condition_variable_any m_changed; ///< キューの空きまたは停止をワーカーへ通知する。
     std::deque<DecodedUIVideoFrame> m_frames; ///< 時刻順に保持するデコード済みフレーム。
     VideoClock::time_point m_epoch{}; ///< 初回フレームを表示してからの実時間を測る起点。
     renderer::OwnedResource<renderer::TextureTag> m_texture; ///< 最新フレームを表示する動的テクスチャ。
     bool m_displayed = false; ///< 一度以上アップロードに成功したか。
+    /// メンバーの破棄は宣言と逆順なので、最後に宣言された m_worker が最初に破棄される。デストラクターが stop を要求して join する (終了を待つ) 間、ほかのメンバー (m_mutex・m_changed・m_frames) はまだ生きている。
+    /// そのため、ワーカーが破棄済みのメンバーを触ることは無い。join が戻った時点で、ワーカーは完全に終了している。
+    /// 停止要求の後に残ったフレームは、そのまま m_frames のデストラクターが破棄する (ワーカーはもう動いていないので競合しない)。
     std::jthread m_worker; ///< 破棄時は他のメンバーの破棄前に停止して同期するデコーダー。
 };
 } // namespace
@@ -335,11 +384,15 @@ public:
 
 void UIVideoSetDeleter::operator()(UIVideoSet* set) const
 {
+    // 呼ばれるスレッド: UI の描画を行うスレッド (context.video をリセット・破棄するとき)。UIVideoSet を破棄すると、中の各 UIVideoStream の jthread が停止して join する。
+    // つまり、動画をやめる (シーンが変わる・再生が止まる) とこの呼び出しで、ワーカーの終了を待つ。ReadSample の最中なら、その呼び出しが戻るまで描画スレッドが待たされる点に注意。
     std::unique_ptr<UIVideoSet> owned(set);
 }
 
 void BeginUIVideoFrame(UISystemContext& context, uint64_t sceneGeneration, bool playing)
 {
+    // 呼ばれるスレッド: UI の描画を行うスレッド (1 フレームの最初)。BeginUIVideoFrame / EndUIVideoFrame / ResolveUIVideoFrame はすべて同じスレッドから呼ばれる前提で、UIVideoSet にロックは無い。
+    // 動画の集まり (UIVideoSet) を触るのは描画スレッドだけ。スレッドをまたぐのは、各 UIVideoStream の中の m_frames だけ。
     if (!playing || (context.video && context.video->sceneGeneration != sceneGeneration)) {
         context.video.reset();
     }
@@ -356,6 +409,8 @@ void BeginUIVideoFrame(UISystemContext& context, uint64_t sceneGeneration, bool 
 void EndUIVideoFrame(UISystemContext& context)
 {
     if (context.video) {
+        // このフレームで誰にも参照されなかった動画を破棄する。破棄は UIVideoStream のデストラクター (ワーカーの停止と join) を伴う。
+        // seen は描画スレッドだけが読み書きする旗なので、atomic ではない。
         std::erase_if(context.video->sources, [](const auto& entry) { return !entry.second->seen; });
     }
 }
@@ -377,6 +432,7 @@ renderer::ResourceHandle<renderer::TextureTag> ResolveUIVideoFrame(
             context.video->sources.erase(entry);
             return {};
         }
+        // ここで新しいストリームを作ると、デコードのワーカーがその場で起動する。以後このワーカーは描画スレッドと m_frames を介してだけやり取りする。
         entry->second = std::make_unique<UIVideoStream>(absolute);
     }
     entry->second->seen = true;

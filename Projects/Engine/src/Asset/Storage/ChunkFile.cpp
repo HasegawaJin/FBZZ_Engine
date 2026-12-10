@@ -75,12 +75,19 @@ public:
 
     detail::AtomicWriteError Open()
     {
+        // 一時ファイル名を一意にするための通し番号。複数のスレッドが同時に別のファイルを書き込んでも、同じ名前を取り合わないようにする。
+        // fetch_add はそれ自体が分割できない操作 (他のスレッドから見て途中が無い) なので、番号の重複は起きない。
+        // 番号が他のデータの可視性を担うことは無く、名前を一意にするためだけの値なので memory_order_relaxed で足りる。
+        // @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
+        // static にしているので、プロセス内の全ての書き込みでこの 1 つのカウンターを共有する。
         static std::atomic<uint64_t> serial{0};
         detail::AtomicWriteError failure;
         // 排他的な作成では残留ファイルや他のライターの一時ファイルを切り詰めない。名前が衝突した場合だけ別の名前を試す。
         /// @see https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fopen-s-wfopen-s C11 の x による排他的な作成モード。
         for (unsigned attempt = 0; attempt < 8; ++attempt) {
             m_temporary = m_target;
+            // 名前は「スレッド ID のハッシュ + 通し番号」。別プロセスや別スレッドが同じ対象へ書いていても、一時ファイルが衝突しにくい。
+            // 衝突した場合は排他的作成 (wbx) が EEXIST で失敗するので、次のループで番号を進めて別の名前を試す (最大 8 回)。
             m_temporary += L".tmp" + std::to_wstring(std::hash<std::thread::id>{}(std::this_thread::get_id()))
                          + L"_" + std::to_wstring(serial.fetch_add(1, std::memory_order_relaxed));
             ResetCrtFailure();

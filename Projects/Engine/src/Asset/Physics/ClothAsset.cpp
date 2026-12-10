@@ -815,6 +815,10 @@ bool LoadClothAssetFromFile(std::string_view path, ClothAsset& out)
         FBZZ_LOG_WARN("ClothAsset: invalid topology or mapping [%s]", filename.c_str());
         return false;
     }
+    // 読み込みごとに増やすリビジョン番号。ホットリロード時にソルバーを再構築するかどうかを、番号の違いで判定するための値。複数スレッドが同時に読み込んでも重複しない番号が要る。
+    // fetch_add は分割できない操作なので、同時に呼んでも別々の番号が返る。
+    // 番号そのものだけが意味を持ち、他のデータの書き込みを先に見せる役目は無い (読み込んだ結果は out に入れて呼び出し側へ渡す) ので memory_order_relaxed で足りる。
+    // @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
     static std::atomic<uint64_t> nextRevision{1};
     result.revision = nextRevision.fetch_add(1, std::memory_order_relaxed);
     out = std::move(result);

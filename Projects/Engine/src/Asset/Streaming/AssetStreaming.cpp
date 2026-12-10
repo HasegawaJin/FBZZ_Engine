@@ -30,8 +30,8 @@ struct Completion {
 /// @note 長さはジョブ枠 (maxJobsInFlight) で抑えるので、ワーカーが push で待つことは無い。
 ///       終了時に join できなくなる «満杯のキューへ詰まったワーカー» を作らないため。
 struct CompletionQueue {
-    std::mutex              mutex; ///< ワーカーとメインスレッドが取り合うためのミューテックス。
-    std::vector<Completion> items; ///< ワーカーが積んだ完了結果。メインスレッドの Pump が取り出す。
+    std::mutex              mutex; ///< items を守るミューテックス。ワーカーの push_back (結果を積む) と、メインスレッドの swap (まとめて取り出す) が同じロックを取る。守らないと、vector の拡張中に別スレッドが読み書きして壊れる (データ競合)。
+    std::vector<Completion> items; ///< ワーカーが積んだ完了結果。mutex を取って触る。メインスレッドの Pump が swap で丸ごと取り出し、以降の処理はロックの外で行う。
 };
 
 /// @note 解放を断られたアセットを試し直すまでの Pump 数。
@@ -115,7 +115,7 @@ struct AssetStreamer::Impl {
 
     JobExecutor executor; ///< ジョブを実行するエグゼキューター。
     Config      config; ///< 設定。
-    std::shared_ptr<CompletionQueue> completions = std::make_shared<CompletionQueue>(); ///< ワーカーからの完了結果のキュー。
+    std::shared_ptr<CompletionQueue> completions = std::make_shared<CompletionQueue>(); ///< ワーカーからの完了結果のキュー。shared_ptr にして、ジョブのラムダも 1 つずつ持つ。AssetStreamer が先に破棄されても、走っているジョブが解放済みのキューへ積まないための寿命管理。
 
     std::unordered_map<std::string, std::shared_ptr<IAssetStreamChannel>> channels; ///< チャンネルを型名で引く表。
     std::unordered_map<std::uint64_t, std::unique_ptr<Entry>> entries; ///< エントリーを ID で引く表。
@@ -125,9 +125,9 @@ struct AssetStreamer::Impl {
 
     std::uint64_t nextEntryId = 1; ///< 次に発行するエントリー ID。
     std::uint64_t nextLeaseId = 1; ///< 次に発行する利用権 ID。
-    std::uint64_t epoch = 1; ///< 現在の世代。
+    std::uint64_t epoch = 1; ///< 現在の世代。メインスレッドだけが読み書きする。ジョブ投入時の値をワーカーが持ち帰り、ResetForProjectSwitch で進んだ後の古い結果を捨てる判定に使う。
     std::uint64_t pumpIndex = 0; ///< Pump を呼んだ回数。
-    std::uint32_t jobsInFlight = 0; ///< ワーカーで実行中のジョブ数。
+    std::uint32_t jobsInFlight = 0; ///< ワーカーで実行中のジョブ数。メインスレッドだけが触る (投入で増やし、DrainCompletions で減らす) ので atomic ではない。
     std::uint64_t staleCompletionsDropped = 0; ///< 世代や試行が合わず捨てた完了結果の数。
     std::uint64_t syncMisses = 0; ///< 同期読み込みの要求が間に合わなかった回数。
     std::uint64_t uploadedBytesLastPump = 0; ///< 直前の Pump でアップロードしたバイト数。
@@ -291,6 +291,8 @@ struct AssetStreamer::Impl {
     /// @brief 公開前の作業をすべて捨てる。実行中ジョブの結果は attempt の不一致で棄却される。
     void AbandonWork(Entry& entry)
     {
+        // 進行中の読み込みを諦める。呼ばれるスレッド: メインスレッド。
+        // attempt を進めるのが要点。ワーカーはジョブ投入時の attempt を持って戻るので、ここで進めておくと、すでに走っているジョブの結果は DrainCompletions で不一致になり捨てられる。ワーカーを止められなくても、結果が誤って使われることは無い。
         ++entry.attempt;
         entry.phase = Phase::Idle;
         entry.decoded.reset();
@@ -578,17 +580,28 @@ struct AssetStreamer::Impl {
 
     void DrainCompletions()
     {
+        // ワーカーが積んだ完了結果をキューから取り出して、エントリーへ反映する。
+        // 呼ばれるスレッド: メインスレッドのみ (Pump の先頭)。entries / epoch / jobsInFlight などはメインスレッドしか触らないので、ロックは要らない。
+        // スレッドをまたぐのは completions->items だけで、ここがそれを取り出す唯一の読み取り側。
         std::vector<Completion> drained;
         {
+            // ロックを取る範囲は swap の 1 行だけ。ワーカーの push_back と同じミューテックスで items を守る。
+            // 取り出した後の処理 (エントリーの照合・公開) は時間がかかるので、ロックの外で行う。ロックを持ったまま処理するとワーカーが push で待たされる。
+            // swap で中身を丸ごと drained へ移すので、この時点から drained はメインスレッドだけが持つ (ワーカーは空になった items へ積み続ける)。
+            // ロックはこの 1 つだけで、同時に他のロックを取らないので、取る順序の決まりは無い。
             std::lock_guard lock(completions->mutex);
             drained.swap(completions->items);
         }
         for (Completion& completion : drained) {
+            // 結果が 1 件戻ったので、実行中のジョブ数を 1 減らす。これで SubmitJobs が次のジョブを出せる (maxJobsInFlight が上限)。
+            // 古い (捨てる) 結果でも数は減らす。ジョブそのものは走り終わっているため。
             if (jobsInFlight > 0) {
                 --jobsInFlight;
             }
             Entry* entry = FindEntry(completion.entryId);
             // 受け取った時点で照合する。公開直前にも revision / deviceEpoch をもう一度見る。
+            // 結果の照合。ワーカーは投入時の世代・試行番号・リビジョンを持ち帰るので、それが今の値と違えば、その間にキャンセル・再要求・プロジェクト切り替えがあった古い結果として捨てる。
+            // ワーカーを途中で止める手段は無いので「走りきらせて、戻ってきた結果を無視する」方式にしている。止める方式にすると、ワーカーが使っているデータを解放する側との同期がより複雑になる。
             if (!entry || completion.epoch != epoch || completion.attempt != entry->attempt
                 || completion.revision != entry->requestedRevision) {
                 ++staleCompletionsDropped;
@@ -722,6 +735,9 @@ struct AssetStreamer::Impl {
 
     void SubmitJobs()
     {
+        // 待ち行列 (Queued) のエントリーを、デコード用のジョブとしてワーカーへ投げる。
+        // 呼ばれるスレッド: メインスレッドのみ (Pump の末尾)。ワーカーへ渡す物はすべてここで値として用意し (Snapshot)、ワーカー側はエントリーや台帳を一切触らない。
+        // 同時に出せる数は maxJobsInFlight まで。完了キューの長さがこの数で抑えられるので、ワーカーが push で待つことは無い。
         deferredPrefetches = 0;
         for (Entry* entry : Collect(Phase::Queued)) {
             if (jobsInFlight >= config.maxJobsInFlight) {
@@ -734,6 +750,7 @@ struct AssetStreamer::Impl {
             }
             AssetJobInput input;
             // 品質段は Snapshot の前に入れる。経路は «その品質で GPU 実体が既にあるか» の判定に使う。
+            // ワーカーへ渡す入力 (AssetJobInput)。ここで Snapshot して値のコピーにするのは、ジョブが走る間にメインスレッドが entry を変更・破棄しても、ワーカーがその参照先を読んで壊れないようにするため。
             input.key = entry->key;
             input.quality = entry->requestedQuality;
             std::string error;
@@ -744,6 +761,11 @@ struct AssetStreamer::Impl {
 
             entry->phase = Phase::Decoding;
             ++jobsInFlight;
+            // ジョブを executor へ渡す (Engine() では TaskSystem のワーカー)。ラムダが持つのは、すべて値または shared_ptr のコピー。
+            //   channel : shared_ptr のコピーなので、ResetForProjectSwitch で台帳から消えてもデコード中は生き続ける。
+            //   queue   : 完了キューの shared_ptr。AssetStreamer 自身が先に破棄されても、キューは残るので、ワーカーが解放済みのメモリへ積むことは無い。
+            //   attempt / jobEpoch / revision : 戻ったときの照合用 (DrainCompletions 参照)。
+            //   input   : move で渡す。投げた後、メインスレッドはこの入力をもう触らない (所有権はワーカーへ移った)。
             executor([channel = entry->channel, queue = completions, entryId = entry->id,
                       attempt = entry->attempt, jobEpoch = epoch, revision = entry->requestedRevision,
                       input = std::move(input)]() {
@@ -753,7 +775,11 @@ struct AssetStreamer::Impl {
                 completion.epoch = jobEpoch;
                 completion.revision = revision;
                 completion.quality = input.quality;
+                // ここがワーカーで行う重い処理 (ファイル読み込みとデコード)。IAssetStreamChannel::Decode は、メインスレッドから切り離されて呼ばれるので、共有状態を触らない作りでなければならない。
                 completion.result = channel->Decode(input);
+                // 結果をキューへ積む。メインスレッドの DrainCompletions と同じミューテックスで守る。
+                // ロックの範囲は push_back の 1 行だけ。デコードはロックの外で終わらせてあるので、他のワーカーやメインスレッドを長く待たせない。
+                // このロックを解放した時点から結果はメインスレッドが取り出せる。mutex の解放と取得が対になって、デコード結果の書き込みが先に見えることを保証する (happens-before)。
                 std::lock_guard lock(queue->mutex);
                 queue->items.push_back(std::move(completion));
             });
@@ -914,8 +940,11 @@ struct AssetStreamer::Impl {
 
 AssetStreamer& AssetStreamer::Engine()
 {
+    // エンジン全体で共有する唯一のストリーマー。ジョブの実行先は TaskSystem のワーカー。
+    // 関数内 static の初期化は C++11 以降スレッドセーフ。破棄はプロセス終了時で、そのときまでワーカーが走っていても、ジョブは queue / channel を shared_ptr で持つので解放済みメモリを触らない。
     static AssetStreamer streamer([](std::function<void()> job) {
         // TaskSystem が止まった後 (終了処理中) はその場で実行する。結果は epoch で棄却される。
+        // 戻り値の future は使わず捨てる (結果は完了キューで受け取る)。ワーカーが 0 本なのは TaskSystem の停止後 (終了処理中) で、投げても誰も実行しないので、呼んだスレッドでその場で実行する。結果は epoch の不一致で捨てられる。
         if (TaskSystem::WorkerCount() > 0) {
             (void)TaskSystem::Submit(std::move(job));
         }
@@ -1107,6 +1136,9 @@ void AssetStreamer::SetLeasePriority(std::uint64_t leaseId, AssetPriority priori
 
 void AssetStreamer::Pump()
 {
+    // 毎フレーム 1 回、ストリーミングの状態を進める。
+    // 呼ばれるスレッド: メインスレッドのみ。台帳 (entries / leases / channels) はこのスレッドだけが触るので、ロックは要らない。
+    // ワーカーとのやり取りは、SubmitJobs (投げる) と DrainCompletions (結果を受け取る) の 2 点だけ。ワーカーが書いた結果は、完了キューの mutex を経由して、この関数の先頭で見える。
     Impl& impl = *m_impl;
 
     // 前回までのジョブ結果を回収し、依存の揃ったアセットを今回の転送枠に載せる。
@@ -1142,6 +1174,9 @@ void AssetStreamer::Configure(const Config& config)
 
 void AssetStreamer::ResetForProjectSwitch()
 {
+    // プロジェクトを切り替えるときに、台帳を空にする。呼ばれるスレッド: メインスレッド。
+    // ワーカーで走っているデコードは止められない。そこで世代 (epoch) を進めて「今走っているジョブの結果は古い」と印を付け、台帳を空にする。
+    // 走っているジョブは完了キューへ結果を積むが、次の DrainCompletions が epoch の不一致で捨てる。ジョブが持つ channel / queue は shared_ptr なので、台帳が消えても安全に走りきれる。
     Impl& impl = *m_impl;
     // 受付を止めてから epoch を進める。実行中ジョブは走りきって完了キューへ積むが、epoch が
     //       一致しないので次の Pump で捨てられる (jobsInFlight はそこで戻る)。

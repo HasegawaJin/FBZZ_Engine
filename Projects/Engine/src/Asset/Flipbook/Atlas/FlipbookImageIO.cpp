@@ -53,6 +53,9 @@ bool SavePngRgba8(const std::filesystem::path& path, std::uint32_t width, std::u
                   std::span<const std::uint8_t> pixels, std::string& outError,
                   std::size_t rowPitch)
 {
+    // RGBA8 の画素を PNG として書き出す。呼ばれるスレッド: 限定しない (ベイクの処理やアセット生成から呼ばれ、ワーカースレッドで動くこともある)。
+    // 他のスレッドと共有する可変データは、一時ファイル名の通し番号 (下の temporarySerial) だけ。画素 (pixels) は呼び出し側が持ち、書き終わるまで変更しない約束。
+    // 書き込みは「一時ファイルを完成させてから置き換える」順にしてあり、途中でキャンセルや失敗があっても、読む側 (別スレッド) が半端な PNG を見ることはない。
     const std::size_t packedPitch = static_cast<std::size_t>(width) * 4;
     const std::size_t sourcePitch = rowPitch != 0 ? rowPitch : packedPitch;
     if (width == 0 || height == 0 || sourcePitch < packedPitch
@@ -83,6 +86,11 @@ bool SavePngRgba8(const std::filesystem::path& path, std::uint32_t width, std::u
     }
 
     // 既存 PNG を直接切り詰めず、隣の一時ファイルを完成してから置き換える。
+    // 一時ファイル名を一意にするための通し番号 (プロセス内で共有)。ベイクのワーカーが複数の PNG を同時に書いても名前が重ならないようにする。
+    // 名前には「プロセス ID・スレッド ID・この番号」を入れるので、別プロセスや別スレッドとも衝突しにくい。
+    // fetch_add は分割できない操作なので同じ番号が 2 度返ることは無い。番号は名前を作るためだけで、他のデータの書き込みを先に見せる役目は無いので memory_order_relaxed で足りる。
+    // 用語: メモリオーダーとは、atomic 操作の前後にある他のメモリ書き込みを、他のスレッドへどの順で見せるかの指定。relaxed は原子性だけを保証し、順序は保証しない。
+    // @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
     static std::atomic<unsigned long long> temporarySerial{ 0 };
     std::filesystem::path temporaryPath;
     std::error_code temporaryError;
@@ -171,6 +179,10 @@ namespace {
 /// @return キャンセルされていれば true。
 bool IsDdsCancelled(const std::atomic<bool>* cancel)
 {
+    // キャンセル要求を読む。呼ばれるスレッド: DDS を書き出すベイク用のワーカー。フラグを立てるのは別のスレッド (UI を持つメインスレッドなど)。
+    // このフラグは「止めてほしい」という合図だけを運び、フラグの前後で他のデータを受け渡さない。そのため relaxed (原子性だけ必要で、順序は要らない) で足りる。
+    // 立ったのがすぐ見えなくても、次の確認 (次のミップ・次のタイル) で止まるだけで害は無い。
+    // @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
     return cancel && cancel->load(std::memory_order_relaxed);
 }
 
@@ -185,6 +197,8 @@ bool IsDdsCancelled(const std::atomic<bool>* cancel)
 bool FillDdsMipChain(const std::vector<FlipbookMipLevel>& levels, std::uint32_t width, std::uint32_t height,
                      const std::atomic<bool>* cancel, DirectX::ScratchImage& chain, std::string& outError)
 {
+    // ミップ列を DirectXTex の形式へコピーする。呼ばれるスレッド: SaveFlipbookDds を呼んだスレッド (ベイクのワーカー)。
+    // levels と chain はこの呼び出しの間、呼び出し側のスレッドだけが持つのでロックは要らない。共有しているのは cancel フラグだけで、ミップ 1 段ごとに確認する。
     if (FAILED(chain.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1, levels.size()))) {
         outError = "Cannot allocate the DDS output buffer.";
         return false;
@@ -224,6 +238,9 @@ struct DdsCompressRequest {
 bool CompressDdsByTiles(const DdsCompressRequest& request, DirectX::ScratchImage& compressed,
                         std::string& outError)
 {
+    // ミップチェーンをタイルごとに BC 圧縮する。呼ばれるスレッド: SaveFlipbookDds を呼んだスレッド (ベイクのワーカー)。
+    // ここは 1 本のスレッドで順に圧縮する。タイルごとに cancel を確認するのは、DirectXTex::Compress が 1 回で数秒かかる巨大な画像でも、停止要求から短い時間で戻れるようにするため。
+    // 戻るときは途中まで書いた compressed を呼び出し側が捨てる (中途半端な結果は誰にも渡らない)。
     const DirectX::ScratchImage& chain = *request.chain;
     const DirectX::TexMetadata& metadata = chain.GetMetadata();
     if (FAILED(compressed.Initialize2D(request.format, metadata.width, metadata.height, 1, metadata.mipLevels))) {
@@ -306,6 +323,9 @@ bool SaveFlipbookDds(const std::filesystem::path& path, const FlipbookAtlasSize&
                      std::span<const std::uint8_t> pixels, const FlipbookDdsOptions& options,
                      std::string& outError)
 {
+    // DDS を書き出す入口。呼ばれるスレッド: ベイクのワーカー (FluidBaker / VolumeFlipbookBaker のエンコード用スレッド)。
+    // options.cancel は呼び出し側 (メインスレッドの UI) が立てるフラグを指す。ここでは読み取るだけで、書き換えない。
+    // 各段階 (ミップ生成の前後・コピー・圧縮) の境目で確認するので、停止要求を出してから戻るまでは最大でも 1 段階ぶん。
     const std::atomic<bool>* cancel = options.cancel;
     if (IsDdsCancelled(cancel)) {
         outError = "Canceled.";

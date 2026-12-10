@@ -40,7 +40,7 @@ struct WaterfallRuntime {
     int fluidFps = 24; ///< 着水部クリップの再生フレームレート（fps）。
     bool fluidLoadFailed = false; ///< 現在の参照と版で着水部クリップの読み込みに失敗した。
     bool fluidViewDemand = false; ///< 可視ビューが流体クリップの再生を要求している場合に true。
-    std::future<asset::WaterfallFluidFrame> fluidFrameJob; ///< 要求した 1 フレームをバックグラウンドで読み込む処理とその結果。
+    std::future<asset::WaterfallFluidFrame> fluidFrameJob; ///< 要求した 1 フレームをバックグラウンドで読み込む処理とその結果。TaskSystem のワーカーが書き、メインスレッドが ready を確認して 1 回だけ get() で受け取る。同時に走らせるのは 1 本まで。
 };
 
 /// @brief 上流と下流の水面を結ぶ滝のコンポーネント。接続は保存し、描画部品は実行時に再生成する。

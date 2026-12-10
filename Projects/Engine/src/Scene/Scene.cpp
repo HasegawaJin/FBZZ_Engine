@@ -29,6 +29,12 @@ namespace fbzz::scene {
 
 namespace {
 
+/// 全 Scene で共有する世代番号の発行元。Scene を作る・Clear するたびに 1 進め、新しい番号をその Scene の描画世代にする。
+/// 描画のキャッシュ・非同期ジョブ (WorldPartition など) は、投入時の世代を持ち帰り、今の世代と違えば「Scene が作り直された後の古い結果」として捨てる。
+/// atomic にしているのは、Scene の生成や Clear が別のスレッドから同時に行われても、同じ番号が 2 度発行されないようにするため。
+/// ++ は分割できない 1 回の操作で、メモリオーダーの指定が無いので既定の seq_cst (最も強い順序) になる。発行頻度が低く、性能が問題にならないため、最も単純な指定を選んでいる。番号の一意性だけが要点で、他のデータの可視性は担わない (relaxed でも足りる)。
+/// 用語: seq_cst は全てのスレッドから見て atomic 操作の順序が 1 通りに揃うことを保証する指定。relaxed は原子性だけを保証する。
+/// @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
 std::atomic<uint64_t> s_renderSceneGeneration{0};
 
 }
@@ -252,6 +258,7 @@ void Scene::Clear()
     m_renderState->Clear();
     m_environment = SceneEnvironment{};
     m_flowFrame = FlowFieldFrame{};
+    // Scene を空にしたので、新しい世代番号を取り直す。これより前に投げた非同期ジョブ (WorldPartition の読み込みなど) の結果は、戻ったときに世代の不一致で捨てられる。ワーカーを止められなくても、古い結果が新しい Scene へ混ざらない。
     m_renderSceneGeneration = ++s_renderSceneGeneration;
     m_rendererOwnerRevision = AllocateComponentLifetime();
     InvalidateFlowFrame();

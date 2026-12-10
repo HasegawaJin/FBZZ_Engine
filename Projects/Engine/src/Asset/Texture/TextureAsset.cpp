@@ -36,6 +36,13 @@ struct CachedMeta {
 
 std::mutex& MetaCacheMutex()
 {
+    // .meta キャッシュ (MetaCache) と「壊れた参照の報告済み集合」(BrokenSpriteReports) を守るミューテックスを返す。
+    // 呼ばれるスレッド: 限定しない (Sprite 参照の解決は複数の箇所から呼ばれるので、どのスレッドから来ても安全なようにロックで守る)。
+    // 関数内 static にしているのは、静的初期化順の問題を避けるため。C++11 以降、関数内 static の初期化は最初の呼び出しで 1 回だけ、スレッドセーフに行われる。
+    // 用語: データ競合とは、2 つ以上のスレッドが同じメモリを同期なしに触り、少なくとも 1 つが書き込みであること。C++ では未定義動作になる。
+    // このミューテックスが守るのは MetaCache と BrokenSpriteReports の 2 つ。
+    // どちらも unordered_map / unordered_set で、読むだけの操作 (find) でも別スレッドの insert / erase と重なると再ハッシュ中の表を辿って壊れるため、読み書きとも同じロックで直列化する。
+    // ロックは 1 つだけで、他のロックと同時には取らないので、取る順序の決まりは無い (デッドロックしない)。
     static std::mutex mutex;
     return mutex;
 }
@@ -80,6 +87,10 @@ std::string TextureMetaPathFromAnyRef(std::string_view texturePathOrRef)
 /// 呼び出し側は MetaCacheMutex() を保持していること。
 const CachedMeta* AcquireMeta(const std::string& metaPath)
 {
+    // .meta のキャッシュを引き、更新日時が変わっていれば読み直して返す。
+    // 呼ばれるスレッド: 任意。ただし必ず MetaCacheMutex() を取った呼び出し側から (この関数自身はロックを取らない)。
+    // 返すポインターはキャッシュの要素を指す。呼び出し側がロックを手放した後に使うと、別スレッドの Invalidate や再読み込みで消され得るので、ロックを持っている間だけ使うこと。
+    // unordered_map は要素の挿入で他の要素のアドレスが変わらない (ノード型) ので、ロック中なら途中の挿入でポインターが無効にならない。
     if (metaPath.empty()) {
         return nullptr;
     }
@@ -118,6 +129,7 @@ const CachedMeta* AcquireMeta(const std::string& metaPath)
     // 読み直したなら、この .meta 由来の «壊れている» 報告も出し直させる。
     //       直したのに Console が沈黙したままだと、直った確認ができない。
     if (found != cache.end()) {
+        // BrokenSpriteReports も同じロックで守られているので、ここで触ってよい (呼び出し側が MetaCacheMutex を保持している)。
         BrokenSpriteReports().clear();
     }
 
@@ -140,6 +152,8 @@ const SpriteRect* FindInMeta(const CachedMeta& meta, const std::string& token, b
 
 void ReportBrokenSprite(std::string_view reference, const char* reason)
 {
+    // 壊れた Sprite 参照を 1 回だけ警告する。呼び出し側は MetaCacheMutex() を保持していること。
+    // 保持していないと、別スレッドの BrokenSpriteReports().clear() と insert が重なって集合が壊れる。
     if (!BrokenSpriteReports().insert(std::string(reference)).second) {
         return;
     }
@@ -281,6 +295,8 @@ const SpriteRect* FindSprite(
 bool GetCachedTextureImportSettings(
     std::string_view texturePathOrRef, TextureImportSettings& outSettings)
 {
+    // 設定の取得 (読み取りでも AcquireMeta がキャッシュを書き換え得るため排他ロックが要る)。
+    // コピー (outSettings = meta->settings) までロックの中で行う。ロックを外してからポインター経由で読むと、他スレッドが同じエントリを作り直して消す恐れがある。
     const std::lock_guard lock(MetaCacheMutex());
     const CachedMeta* meta = AcquireMeta(TextureMetaPathFromAnyRef(texturePathOrRef));
     if (meta == nullptr || !meta->valid) {
@@ -292,6 +308,8 @@ bool GetCachedTextureImportSettings(
 
 void InvalidateTextureImportSettings(std::string_view texturePathOrRef)
 {
+    // キャッシュと報告済み集合を一度に空にする。.meta を書き換えた直後など、キャッシュを捨てたいときに呼ばれる。
+    // 両方を同じロックの中で消すので、途中の状態 (キャッシュだけ空) を別スレッドが見ることは無い。
     const std::lock_guard lock(MetaCacheMutex());
     MetaCache().erase(TextureMetaPathFromAnyRef(texturePathOrRef));
     // 切り直した直後は «壊れている» の判定もやり直す。
@@ -300,6 +318,7 @@ void InvalidateTextureImportSettings(std::string_view texturePathOrRef)
 
 std::string LookupSpriteId(std::string_view texturePath, std::string_view spriteToken)
 {
+    // ID の検索。ポインターではなく文字列のコピーを返しているのは、ロックを手放した後にキャッシュ内を指すポインターを持ち出さないため。
     const std::lock_guard lock(MetaCacheMutex());
     const CachedMeta* meta = AcquireMeta(TextureMetaPathFromAnyRef(texturePath));
     if (meta == nullptr || !meta->valid) {
@@ -312,6 +331,7 @@ std::string LookupSpriteId(std::string_view texturePath, std::string_view sprite
 
 std::string LookupSpriteName(std::string_view texturePath, std::string_view spriteToken)
 {
+    // 名前の検索。LookupSpriteId と同様、結果は値のコピーで返し、キャッシュ内への参照を外へ出さない。
     const std::lock_guard lock(MetaCacheMutex());
     const CachedMeta* meta = AcquireMeta(TextureMetaPathFromAnyRef(texturePath));
     if (meta == nullptr || !meta->valid) {
@@ -345,6 +365,8 @@ ResolvedSprite ResolveSpriteReference(
         return result;
     }
 
+    // ここから先は .meta キャッシュと報告済み集合を触る。ReportBrokenSprite もロック保持が前提なので、関数の最後 (スコープ終了) までロックを持ち続ける。
+    // 上の早期リターンはロックを取る前に済ませてあり、キャッシュを使わない経路で待たされないようにしている。
     const std::lock_guard lock(MetaCacheMutex());
     const CachedMeta* meta = AcquireMeta(TextureMetaPathFromAnyRef(result.texturePath));
     if (meta == nullptr || !meta->valid) {

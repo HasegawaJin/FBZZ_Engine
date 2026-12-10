@@ -250,8 +250,14 @@ renderer::ShaderCapabilities ResolveShaderCapabilities(std::string_view shaderRe
     if (error) {
         return {};
     }
+    // シェーダーの .meta から読んだ機能情報のキャッシュ。呼び出し元のスレッドは限定されない (描画準備・エディターのプレビューなど複数の箇所から呼ばれる) ので、どのスレッドから来てもよいよう全体を cacheMutex で守る。
+    // 関数内 static の初期化は C++11 以降スレッドセーフ (最初に呼んだ 1 つのスレッドだけが初期化し、他は待つ)。
+    // 用語: データ競合とは、2 つ以上のスレッドが同じメモリを同期なしに触り、少なくとも 1 つが書き込みであること。C++ では未定義動作になる。
     static std::unordered_map<std::string, CachedCapabilities> cache;
     static std::mutex cacheMutex;
+    // cache の find と insert_or_assign を 1 つのまとまりにするためのロック。find と insert の間に別スレッドが割り込むと、同じ .meta を 2 度読んだり、unordered_map を同時に書き換えて壊したりする。
+    // ReadCapabilities (ファイル読み込み) もロックの中で行うので、他のスレッドは読み込み完了まで待つ。呼び出し回数が少なく、同じ読み込みを重複して行うより単純さを優先した。
+    // ロックは 1 つだけで、他のロックを取らないので取る順序の問題は無い。
     const std::lock_guard lock(cacheMutex);
     const auto found = cache.find(prepared.metaPath);
     if (found != cache.end() && found->second.timestamp == timestamp) {

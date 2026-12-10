@@ -32,10 +32,19 @@ namespace render_extraction_detail {
 
 namespace {
 
+/// 空間更新 (境界の変更記録) の版番号の発行元。複数の抽出スレッドが同時に静的キャッシュを作り直しうるので atomic にしている。
+/// 用語: atomic は、複数スレッドが同時に触っても途中の値が見えず、更新が取りこぼされない変数。
+/// 番号は互いに区別できれば足り、ほかのデータの可視性を担わないので、メモリオーダーは relaxed (その変数自体の原子性だけを保証する最も軽い指定) で足りる。
+/// @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
 std::atomic<uint64_t> s_spatialUpdateVersion{0};
 
 uint64_t NextSpatialUpdateVersion()
 {
+    // 呼ばれるスレッド: 静的キャッシュを作り直す抽出スレッド (複数同時に来うる)。
+    // 版を 1 つ進めて返すが、上限 (UINT64_MAX) に達したら 0 を返して「版なし」と扱う。fetch_add だと上限を超えて 0 へ巻き戻り、古い版と衝突しかねないので、上限で止まる CAS のループにしている。
+    // 用語: compare_exchange_weak は「いまの値が version のままなら version+1 に置き換える。違えば version を最新値に直して失敗を返す」不可分な操作。失敗したら読み直しからやり直す。
+    // weak 版は理由なく失敗することがあるが、ループで再試行するので問題ない。値は増える一方なので、A→B→A と戻って変化に気付けない ABA 問題も起きない。
+    // @see https://en.cppreference.com/w/cpp/atomic/atomic/compare_exchange std::atomic::compare_exchange_weak
     auto version = s_spatialUpdateVersion.load(std::memory_order_relaxed);
     while (version != UINT64_MAX) {
         if (s_spatialUpdateVersion.compare_exchange_weak(version, version + 1, std::memory_order_relaxed)) {
@@ -325,6 +334,12 @@ public:
 
     renderer::RenderMeshGeometry& AppendGeometry()
     {
+        // 呼ばれるスレッド: 抽出を実行するスレッド 1 本だけ (このバッチは 1 回の抽出ごとに作る一時オブジェクトで、スレッドをまたいで共有しない。ロックは無い)。
+        // 形状を 128 件ずつの共有ブロックへまとめて確保する。1 件ずつ new するより確保回数が減る。ブロックが埋まったら新しいブロックへ移る。
+        // 寿命: 下の SetGeometry へ渡す {m_geometry, &geometry} は、ブロック全体の所有権を共有しつつ中の 1 要素を指す shared_ptr (別名コンストラクター)。
+        // 描画側の別スレッドが最後の項目を手放すまでブロックは生き続けるので、抽出側がバッチを破棄しても、参照しているスレッドの読み取りは安全。
+        // ブロックの要素は、このあと項目へ渡して公開するまで、このスレッドだけが書く。公開後は書き換えない約束。
+        // @see https://en.cppreference.com/w/cpp/memory/shared_ptr/shared_ptr std::shared_ptr のエイリアシングコンストラクター
         if (!m_geometry || m_geometry->used == m_geometry->items.size()) {
             m_geometry = std::make_shared<GeometryBlock>();
         }
@@ -749,6 +764,9 @@ private:
 void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t frameStamp,
     const GeometryBuildOptions& options, uint64_t* staticGeometryRevision, SkinnedObjectRange* skinnedObjects)
 {
+    // 呼ばれるスレッド: ビューの抽出を実行するスレッド。output は呼び出し元のスレッドが書き込み中の出力で、この関数の間は他スレッドへ公開されていない。
+    // 静的形状のキャッシュ (StaticSceneGeometry) は抽出スレッドごとの thread_local で、このスレッドだけが触るため、ロックは無い。
+    // 通し番号 (NextRenderSnapshotSerial) だけは複数スレッドが共有する atomic で、同じ番号が 2 回出ることは無い。
     FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Geometry");
     if (skinnedObjects) {
         *skinnedObjects = {};

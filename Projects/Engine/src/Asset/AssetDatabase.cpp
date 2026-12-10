@@ -460,9 +460,14 @@ bool AssetDatabase::ShouldHaveFolderMeta(std::string_view folderName)
 
 std::string AssetDatabase::GenerateGuid()
 {
+    // 新しい GUID を 1 つ作る。呼ばれるスレッド: 限定しない (インポートのワーカーが複数同時に呼ぶことがある)。
+    // 共有するのは乱数生成器 gen だけ。std::mt19937_64 は内部に状態を持ち、operator() を同時に呼ぶとその状態を壊す (データ競合)。そこで専用のミューテックス genMutex で守る。
+    // 用語: データ競合とは、2 つ以上のスレッドが同じメモリを同期なしに触り、少なくとも 1 つが書き込みであること。C++ では未定義動作になる。
+    // このロックは索引用の Db().mutex とは別物で、他のロックと同時に取ることは無い (取る順序の問題が起きない)。
     // 128bit 乱数 → 32 桁 hex。暗号強度は不要なので mt19937_64 で足りる。
     static std::mt19937_64 gen{ std::random_device{}() };
     static std::mutex genMutex;
+    // hi と lo の 2 回の gen() を同じロックの中で行う。ロックを分けると、別のスレッドの呼び出しが間に入っても壊れはしないが、1 つの GUID の 2 つの半分が不揃いに混ざらないよう、1 件ぶんをまとめて取るほうが分かりやすい。
     std::lock_guard lock(genMutex);
     const uint64_t hi = gen();
     const uint64_t lo = gen();
@@ -708,6 +713,10 @@ struct IndexScanStats {
 /// @return 探索順に並んだ、.meta を持つべき対象と GUID。
 std::vector<MetaRead> ReadAllMetaGuids(const std::vector<std::filesystem::path>& files)
 {
+    // 全ファイルの .meta から GUID を読む。Init が索引の mutex を取る「前」に呼ぶ。
+    // 呼ばれるスレッド: Init を呼んだスレッド (メインスレッド)。件数が多いときは TaskSystem のワーカーへ読み込みを分担させ、このスレッドは完了を待つ。
+    // ワーカーが触るのは metaReads の自分の担当の添字だけ (i = reader, reader + readerCount, ...) で、互いに重ならないので、ロックは要らない。
+    // 同じ vector でも、別々の要素への書き込みはデータ競合にならない (同じメモリ位置ではないため)。
     std::vector<MetaRead> metaReads;
     metaReads.reserve(files.size());
     for (const auto& file : files) {
@@ -718,10 +727,14 @@ std::vector<MetaRead> ReadAllMetaGuids(const std::vector<std::filesystem::path>&
     }
     // ワーカーで実行するのは独立した読み込みだけ。修復と重複時の採用順は探索順を保つ。
     // キュー内のアセット処理と共有プールがデッドロックしないよう、状態の mutex を取る前に完了を待つ。
+    // 64 件未満なら、スレッドへ渡す手間 (キューへの投入と待ち) のほうが読み込み自体より高くつくので、このスレッドだけで読む。
+    // 最大 8 本に絞るのは、ディスク読み込みが主なので、これ以上増やしても速くならず、他のジョブ (描画の準備など) を止めてしまうため。
     const size_t readerCount = metaReads.size() < 64 ? 0
         : static_cast<size_t>((std::min)(8, TaskSystem::WorkerCount()));
     std::vector<std::future<void>> reads;
     for (size_t reader = 0; reader < readerCount; ++reader) {
+        // ラムダは参照 ([&]) で metaReads を持つ。ワーカーは read.get() で全員の完了を待つまでに必ず終わるので、metaReads が先に破棄されることは無い (下の get 参照)。
+        // Submit が返す future は、ワーカーの完了と、ワーカーが書いた metaReads の中身をこのスレッドへ見せるための橋渡しにもなる。
         reads.push_back(TaskSystem::Submit([&, reader] {
             for (size_t i = reader; i < metaReads.size(); i += readerCount) {
                 metaReads[i].guid = ReadGuidFromMeta(MetaSidecarPath(metaReads[i].path));
@@ -733,6 +746,9 @@ std::vector<MetaRead> ReadAllMetaGuids(const std::vector<std::filesystem::path>&
             meta.guid = ReadGuidFromMeta(MetaSidecarPath(meta.path));
         }
     }
+    // 全ワーカーの完了を待つ。呼び出し側 (Init) は、まだ Db().mutex を取っていない。
+    // 取ってから待つと、ワーカーが同じ mutex を要る処理を持っていたときに、ワーカーは mutex 待ち・このスレッドはワーカー待ちで、互いに待ち合うデッドロックになる。それを避けるため、待ちは索引のロックを取る前に済ませてある。
+    // get() はワーカー内で例外が出ていれば、それをここへ再送する。
     for (auto& read : reads) {
         read.get();
     }
@@ -874,10 +890,15 @@ void LogIndexSummaryLocked(const std::string& assetsRoot, const IndexScanStats& 
 void AssetDatabase::Init(const std::string& assetsRoot,
                          const std::string& sharedAssetsRoot)
 {
+    // 索引を作り直す。呼ばれるスレッド: メインスレッド (プロジェクトを開くとき、1 回)。
+    // 手順: (1) ロックを取らずにファイル一覧と GUID の読み込み (ワーカーに分担) を済ませる → (2) Db().mutex を取って、索引の書き換えを最後まで保持して行う。
+    // こうするのは、重いディスク I/O をロックの中でやると、その間に PathFromGuid などを呼ぶ他スレッドがすべて待たされるため。逆に索引の書き換え中は、他スレッドに途中の状態を見せないよう、ロックを手放さない。
     namespace fs = std::filesystem;
     const fs::path root = util::path_util::FromUtf8(assetsRoot);
     const auto files = util::dir_util::ListFilesRecursive(root);
     std::vector<MetaRead> metaReads = ReadAllMetaGuids(files);
+    // ここからは Db() の全フィールドを書き換える。ロックは関数の終わりまで保持する (中で呼ぶ ...Locked 関数は、ロックを取らずに「保持済み」を前提に動く)。
+    // std::mutex は同じスレッドが 2 度取るとデッドロックする (再帰ロック不可) ので、... Locked 関数の中で Db().mutex を取り直してはいけない。
     std::lock_guard lock(Db().mutex);
     ResetIndexLocked(assetsRoot, sharedAssetsRoot);
 
@@ -907,6 +928,8 @@ void AssetDatabase::Init(const std::string& assetsRoot,
 
 void AssetDatabase::Shutdown()
 {
+    // 索引を空にする。呼ばれるスレッド: メインスレッド (プロジェクトを閉じるとき)。
+    // 他のスレッドが PathFromGuid などで読んでいる最中に消えないよう、全体をロックで守る。
     std::lock_guard lock(Db().mutex);
     if (Db().initialized || !Db().guidToPath.empty() || !Db().pathToGuid.empty()
         || !Db().sharedGuidToPath.empty() || !Db().sharedPathToGuid.empty()
@@ -927,12 +950,16 @@ void AssetDatabase::Shutdown()
 
 uint64_t AssetDatabase::Revision()
 {
+    // 索引の版番号を返す。呼ばれるスレッド: 任意。
+    // 値は 1 つの整数だが、atomic ではなくミューテックスで守っている。revision は他の索引の変更と同じロックの中で増えるので、「この番号を見たなら、それまでの変更も見える」ことを保証できるため。
     std::lock_guard lock(Db().mutex);
     return Db().revision;
 }
 
 std::string AssetDatabase::PathFromGuid(const std::string& guid)
 {
+    // GUID からパスを引く。呼ばれるスレッド: 任意 (描画・ロード・エディターなど多くの箇所から)。
+    // 引く操作 (find) も、別スレッドの登録 (insert) と重なると表が壊れるので、読み取りでもロックを取る。戻り値は std::string のコピー。参照を返すと、ロックを手放した後に表が書き換わり、ぶら下がった参照になる。
     std::lock_guard lock(Db().mutex);
     const std::string key = util::StringUtils::ToLowerCopy(guid);
     if (const auto it = Db().guidToPath.find(key); it != Db().guidToPath.end()) {
@@ -947,12 +974,16 @@ std::string AssetDatabase::PathFromGuid(const std::string& guid)
 
 std::string AssetDatabase::GuidFromPath(const std::string& absPath)
 {
+    // パスから GUID を引く。無ければ .meta を作って登録する (自己修復)。呼ばれるスレッド: 任意。
+    // ロックを「引く」「登録する」の 2 か所に分け、その間のファイル入出力 (.meta の読み書き) はロックの外で行う。ファイル入出力は遅く、ロックを持ったままだと他スレッドの参照がすべて止まるため。
+    // 代償として、ロックを手放している間に別のスレッドが同じパスを処理し得る (確認してから実行までの隙間)。登録は RegisterLocked が重複を検出して扱う。
     const std::string existingGuid = TryGetGuidFromPath(absPath);
     if (!existingGuid.empty()) {
         return existingGuid;
     }
 
     {
+        // 引く側のロック。共有アセットの配下かどうかを索引の表で判定する間だけ取る。ここで手放して、以降の存在確認とファイル入出力はロック無しで行う。
         std::lock_guard lock(Db().mutex);
         if (IsUnderSharedAssetsLocked(absPath)) {
             return {};
@@ -988,6 +1019,7 @@ std::string AssetDatabase::GuidFromPath(const std::string& absPath)
             return {};
         }
     }
+    // 再びロックを取って、確定した GUID を索引へ登録する。.meta への書き込みが済んだ後に登録するので、索引にあって .meta が無い、という食い違いは起きない。
     std::lock_guard lock(Db().mutex);
     RegisterLocked(guid, absPath);
     return guid;
@@ -995,6 +1027,8 @@ std::string AssetDatabase::GuidFromPath(const std::string& absPath)
 
 std::string AssetDatabase::EnsureGuidMetaUnindexed(const std::string& absPath)
 {
+    // 索引へ載せずに .meta と GUID だけを確保する。呼ばれるスレッド: 任意 (インポートのワーカーなど)。
+    // ロックを取るのは共有アセットの判定の間だけ。.meta の読み書きはロックの外で行うので、同じファイルを 2 つのスレッドが同時に処理すると、それぞれが別の GUID を作って書き合う余地がある。同じパスを同時に渡さない前提の API。
     {
         std::lock_guard lock(Db().mutex);
         if (IsUnderSharedAssetsLocked(absPath)) {
@@ -1015,7 +1049,10 @@ std::string AssetDatabase::EnsureGuidMetaUnindexed(const std::string& absPath)
 
 std::string AssetDatabase::TryGetGuidFromPath(const std::string& absPath)
 {
+    // パスから GUID を引く (参照専用。.meta を新規作成しない)。呼ばれるスレッド: 任意。
+    // 前半はロックの中で表を引くだけ (速い)。表に無いときだけロックを外してファイルを読み、最後に再びロックを取って登録する。ファイルの読み込みを他スレッドの参照とぶつけないための分割。
     {
+        // 前半: 索引の 3 つの表 (本体・共有・移動の別名) を、ロックを持ったまま続けて引く。表同士の整合が取れた状態を見るため、まとめて 1 回のロックにしている。
         std::lock_guard lock(Db().mutex);
         const std::string key = PathKey(absPath);
         const auto it = Db().pathToGuid.find(key);
@@ -1042,6 +1079,7 @@ std::string AssetDatabase::TryGetGuidFromPath(const std::string& absPath)
         return {};
     }
 
+    // 後半: .meta から読んだ GUID を索引へ登録する。登録の書き込みは必ずロックの中で行う。
     std::lock_guard lock(Db().mutex);
     if (IsUnderSharedAssetsLocked(absPath)) {
         RegisterSharedLocked(guid, absPath);
@@ -1053,6 +1091,8 @@ std::string AssetDatabase::TryGetGuidFromPath(const std::string& absPath)
 
 void AssetDatabase::OnAssetMoved(const std::string& oldAbsPath, const std::string& newAbsPath)
 {
+    // アセットが移動・改名されたときに索引を付け替える。呼ばれるスレッド: メインスレッド (エディターのファイル操作の後)。
+    // 旧パスの削除と新パスの追加を 1 回のロックの中で行うので、他のスレッドが「旧パスは無く新パスも無い」という途中の状態を見ることは無い。
     std::lock_guard lock(Db().mutex);
 
     // 単一ファイル、または移動元フォルダ自身の GUID を先に付け替える。フォルダにも
@@ -1101,6 +1141,7 @@ void AssetDatabase::OnAssetMoved(const std::string& oldAbsPath, const std::strin
 
 void AssetDatabase::OnAssetRemoved(const std::string& absPath)
 {
+    // アセットが削除されたときに索引から外す。呼ばれるスレッド: メインスレッド。ロックは全体を保持する (OnAssetMoved と同じ理由)。
     std::lock_guard lock(Db().mutex);
     Db().indexDirty = true;
     const std::string key = PathKey(absPath);
@@ -1151,6 +1192,7 @@ void AssetDatabase::OnAssetRemoved(const std::string& absPath)
 
 std::vector<AssetDatabase::GuidConflict> AssetDatabase::GuidConflicts()
 {
+    // 重複 GUID の一覧を返す。呼ばれるスレッド: 任意 (エディターの通知バーなど)。コピーを返すので、呼び出し側はロックの外で自由に使える。
     std::lock_guard lock(Db().mutex);
     // 記録した後にどちらかが消えた / 振り直された場合を、読み出しのたびに落とす。
     // 衝突が解けるきっかけ (外部ツールでの削除、手での .meta 編集) は索引を通らずに
@@ -1165,6 +1207,7 @@ std::vector<AssetDatabase::GuidConflict> AssetDatabase::GuidConflicts()
 
 size_t AssetDatabase::GuidConflictCount()
 {
+    // 重複 GUID の件数。呼ばれるスレッド: 任意。件数だけ欲しい呼び出しで、一覧のコピーを避けるためのもの。
     std::lock_guard lock(Db().mutex);
     return Db().conflicts.size();
 }
@@ -1209,6 +1252,9 @@ bool MoveBakedContainer(const std::string& oldGuid, const std::string& newGuid)
 
 bool AssetDatabase::ReassignGuid(const std::string& absPath, std::string& outNewGuid)
 {
+    // 既存アセットの GUID を新しく振り直す (重複 GUID の解消用)。呼ばれるスレッド: メインスレッド (エディターの Asset Maintenance)。
+    // 手順は「共有判定 (ロック) → ファイル操作 (ロック無し) → 索引の付け替え (ロック)」。ファイルの移動と .meta の書き換えは遅く、失敗の巻き戻しもあるため、ロックの外で行う。
+    // その間に別スレッドが旧 GUID を引いても、まだ索引は旧い状態のままで、矛盾した中間状態は見えない。
     {
         std::lock_guard lock(Db().mutex);
         if (IsUnderSharedAssetsLocked(absPath)) {
@@ -1243,6 +1289,7 @@ bool AssetDatabase::ReassignGuid(const std::string& absPath, std::string& outNew
         return false;
     }
 
+    // 最後にまとめて索引を付け替える。ファイル側 (.meta と Library/Baked) が新 GUID になった後に行うので、索引だけが先に新 GUID になる食い違いは起きない。
     std::lock_guard lock(Db().mutex);
     const std::string key = PathKey(absPath);
 
@@ -1293,6 +1340,8 @@ namespace {
 bool CollectLiveGuidsLocked(std::unordered_set<std::string>& live, std::string& bakedRoot,
                             AssetDatabase::BakedSweepResult& result)
 {
+    // Library/Baked の掃除のために、いま生きている GUID の集合をコピーして集める。名前は Locked だが、中でロックを取る (取って返る) 版。
+    // 呼ばれるスレッド: 掃除を始めるスレッド。ロックの中でするのはコピーだけで、フォルダの走査と削除はロックの外で行う (ここから戻った後)。
     std::lock_guard lock(Db().mutex);
     if (!Db().initialized) {
         result.aborted = true;
@@ -1511,10 +1560,14 @@ std::string AssetDatabase::HintFromRef(std::string_view ref)
 
 void AssetDatabase::SaveIndexFile()
 {
+    // 索引をファイル (Library/AssetIndex.toml) へ保存する。呼ばれるスレッド: 任意 (FlushIndexFile 経由で、メインスレッドの定期保存など)。
+    // 先にロックの中で索引をコピー (entries) し、ロックを手放してから、並べ替え・文字列の組み立て・ファイル書き込みを行う。遅い処理中にロックを持つと、GUID を引きたい他スレッドが全員止まるため。
+    // コピーした時点の内容を書くので、書き込み中に索引が更新されても保存内容は途中の状態にならない (indexDirty は次回の保存で拾われる)。
     // guid, プロジェクト相対パス
     std::vector<std::pair<std::string, std::string>> entries;
     std::string projectRoot;
     {
+        // 索引のコピーを作る間だけロックを持つ。indexDirty (未保存の変更があるか) も同じロックの中で false へ戻す。ロックの外で戻すと、コピー後・書き込み前に起きた変更の印を消してしまい、その変更が保存されないままになる。
         std::lock_guard lock(Db().mutex);
         if (!Db().initialized) {
             return;
@@ -1560,6 +1613,8 @@ void AssetDatabase::SaveIndexFile()
 
 void AssetDatabase::FlushIndexFile()
 {
+    // 未保存の変更があるときだけ保存する。呼ばれるスレッド: 任意。
+    // 「変更があるか」の確認と、保存そのものを別々のロックにしている (SaveIndexFile が自分でロックを取るため)。確認と保存の間に別のスレッドが保存しても、余分に 1 回保存するだけで害は無い。
     {
         std::lock_guard lock(Db().mutex);
         if (!Db().indexDirty || !Db().initialized) {

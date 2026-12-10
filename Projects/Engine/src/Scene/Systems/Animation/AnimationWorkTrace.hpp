@@ -197,7 +197,7 @@ public:
     AnimationActorFrame(const AnimationActorFrame&)=delete;
     AnimationActorFrame& operator=(const AnimationActorFrame&)=delete;
 private:
-    animation_actor_detail::ActorCapture* m_capture=nullptr;
+    animation_actor_detail::ActorCapture* m_capture=nullptr; ///< このフレームが握っている記録の置き場。非 null の間、owned の try-lock を保持し、触れるのはこのフレームのスレッドだけ。デストラクターで手放す。
     float m_timeDelta=0.0f;     ///< 診断行へ写す TimeScale 適用済みフレーム秒。
     float m_unscaledDelta=0.0f; ///< 診断行へ写す TimeScale 未適用フレーム秒。
 };
@@ -328,8 +328,8 @@ private:
     std::unique_ptr<Entry[]> m_entries;
     std::unique_ptr<uint32_t[]> m_slots;
     uint32_t m_capacity=0,m_slotCount=0,m_count=0;
-    std::atomic_flag m_owned=ATOMIC_FLAG_INIT;
-    std::atomic<uint64_t> m_rejectionEpoch{0};
+    std::atomic_flag m_owned=ATOMIC_FLAG_INIT; ///< 台帳を今触っているスレッドがいるかの try-lock。取れなければ待たずに諦める。取得 acquire・解放 release (Lease 参照)。
+    std::atomic<uint64_t> m_rejectionEpoch{0}; ///< m_owned が取れず諦めた回数。進むと、それ以前に配ったチケットは失効する。単調増加のカウンターで、順序は acq_rel / acquire。
     FBZZ_ENGINE_API uint32_t Find(const Key& key) const;
 };
 }

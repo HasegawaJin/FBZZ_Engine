@@ -278,6 +278,7 @@ void Downsample(const FluidFrameImage& source, int factor, bool premultiplied, F
 
 /// @brief WIC は呼び出しスレッドで COM が初期化されている必要がある。エディターは焼きを別スレッドで回すので
 /// @brief ここで初期化し、自分が初期化した分だけ戻す (メインスレッドの STA では RPC_E_CHANGED_MODE で素通り)。
+/// 用語: COM は WIC (画像の読み書き) が使う Windows の部品の仕組みで、これを使うスレッドごとに初期化が要る。初期化の状態はスレッド単位なので、ベイク用の別スレッドで画像を書く前に、そのスレッド自身が初期化しなければならない。
 class ComScope {
 public:
     ComScope() : m_result(CoInitializeEx(nullptr, COINIT_MULTITHREADED)) {}
@@ -839,12 +840,20 @@ namespace {
 /// @brief 中止が要求されているか。control.cancel が null なら false。
 bool IsCancelled(const std::atomic<bool>* cancel)
 {
+    // 中止が要求されたかを読む。呼ばれるスレッド: ベイクを実行しているスレッド (Editor の FluidBakeService が std::async で起動した別スレッド)。
+    // フラグを立てるのは別スレッド (UI を持つメインスレッド)。このフラグは「やめて」という合図だけを運び、フラグの前後で他のデータを受け渡さないので、memory_order_relaxed (原子性だけ必要) で足りる。
+    // 立ったのがすぐ見えなくても、次のコマの確認で止まるだけで害は無い。
+    // 用語: メモリオーダーとは、atomic 操作の前後にある他のメモリ書き込みを、他のスレッドへどの順で見せるかの指定。
+    // @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
     return cancel != nullptr && cancel->load(std::memory_order_relaxed);
 }
 
 /// @brief 進み具合 [0,1] を書く。control.progress が null なら何もしない。
 void ReportProgress(const FluidBakeControl& control, float value)
 {
+    // 進み具合 [0,1] を書く。呼ばれるスレッド: ベイクを実行しているスレッド。読むのは UI のメインスレッド (進捗バーの表示)。
+    // 進捗は表示用の値で、他のデータの可視性を担わない。古い値が少し見えても表示が遅れるだけなので relaxed で足りる。
+    // 書き手はこのスレッド 1 本だけなので、値が飛び交って壊れることは無い。
     if (control.progress != nullptr) {
         control.progress->store(value, std::memory_order_relaxed);
     }
@@ -854,6 +863,11 @@ void ReportProgress(const FluidBakeControl& control, float value)
 void RecordStageTime(std::atomic<float>& total, std::atomic<float>& slowestSeconds, std::atomic<int>& slowestFrame,
                      float seconds, int frame)
 {
+    // 工程の所要時間を実測値 (FluidBakeTiming) へ足す。呼ばれるスレッド: ベイクを実行しているスレッド。読むのは UI のメインスレッド (表示)。
+    // 合計は fetch_add (読んで足して書く 1 回の分割できない操作) にしてある。表示用なので順序の保証は要らず relaxed。
+    // 最長の更新 (load → 比較 → store の 3 手) は分割できない 1 操作ではない。書き手がこのスレッド 1 本だけという前提で成り立つ。複数のスレッドが同じ timing に書くと、最長の秒数とコマ番号が食い違う恐れがある。
+    // 表示用の値 (秒数とコマ番号) は別々の atomic なので、読み手が一瞬だけ「新しい秒数と古いコマ番号」を見ることはある。表示用なので許容している。
+    // @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
     total.fetch_add(seconds, std::memory_order_relaxed);
     if (seconds > slowestSeconds.load(std::memory_order_relaxed)) {
         slowestSeconds.store(seconds, std::memory_order_relaxed);
@@ -912,7 +926,10 @@ public:
     /// @brief 1 コマぶんソルバーを進める。frame は実測値の記録に使う番号。
     void Advance(int frame)
     {
+        // 1 コマぶんソルバーを進める。呼ばれるスレッド: ベイクを実行しているスレッド。ソルバー (m_gasSolver / m_liquidSolver) はこのスレッドだけが持ち、他のスレッドと共有しない。
+        // 共有するのは m_timing の atomic だけ (UI が読む)。
         if (m_timing != nullptr) {
+            // 現在の工程番号 (0 = シミュレーション) を公開する。UI が「いまどの工程か」を表示するために読む。表示用で他のデータの可視性を担わないので relaxed。
             m_timing->stage.store(0, std::memory_order_relaxed);
         }
         const auto started = std::chrono::steady_clock::now();
@@ -932,7 +949,9 @@ public:
     /// @brief 今のコマを image へ描く (超解像は内部で大きく描いてから縮める)。
     void Capture(FluidFrameImage& image, int frame)
     {
+        // 今のコマを画像へ描く。呼ばれるスレッド: ベイクを実行しているスレッド。描く処理も同じスレッドで順に行い、並列化はしていない。
         if (m_timing != nullptr) {
+            // 工程番号 1 = 描画。
             m_timing->stage.store(1, std::memory_order_relaxed);
         }
         const auto started = std::chrono::steady_clock::now();
@@ -969,6 +988,9 @@ private:
 bool RunCaptureLoop(BakeFrameSolver& solver, const CaptureSchedule& schedule, const fluid::FluidStepPlan& plan,
                     const FluidBakeControl& control, std::vector<FluidFrameImage>& captured)
 {
+    // ウォームアップから最後のコマまでを順に進め、必要なコマを描く。呼ばれるスレッド: ベイクを実行しているスレッド。
+    // コマの進行は前のコマの結果に依存するので、並列にはできず、1 本のスレッドで順に回す。
+    // コマごとに中止の旗を確認し、進捗を書く (どちらも別スレッドの UI と atomic 経由でやり取りする)。中止されたら false を返し、途中の captured は呼び出し側が捨てる。
     const std::vector<int>& wanted = schedule.wanted;
     const int lastFrame = wanted.back();
     const int totalSteps = (std::max)(plan.warmupFrames + lastFrame + 1, 1);
@@ -1033,6 +1055,9 @@ void BlendLoopOverlap(const CaptureSchedule& schedule, const fluid::FluidStepPla
 bool RenderFluidBakeFrames(const fluid::FluidRecipe& source, std::span<const int> frames, int size,
                            std::vector<FluidFrameImage>& out, const FluidBakeControl& control)
 {
+    // 指定したコマを解いて画像にする。ベイクの本体であり、プレビューも使う。
+    // 呼ばれるスレッド: Editor の FluidBakeService が起動したワーカー (std::async のスレッド)。メインスレッドで呼ぶと、解き終わるまで UI が止まる。
+    // recipe はコピー (source を直接触らない) し、ソルバーも画像もこの関数のローカル。他のスレッドと共有するのは control の 3 つ (progress・cancel・timing) だけ。
     out.clear();
     if (frames.empty()) {
         return false;
@@ -1066,6 +1091,7 @@ bool RenderFluidBakeFrames(const fluid::FluidRecipe& source, std::span<const int
 bool RenderFluidBakeFrame(const fluid::FluidRecipe& recipe, int frame, int size, FluidFrameImage& out,
                           std::atomic<float>* progress, const std::atomic<bool>* cancel)
 {
+    // 1 コマだけを解いて画像にする。RenderFluidBakeFrames の薄い入口で、スレッドの扱いは同じ (呼ばれたスレッドで完結し、共有するのは progress と cancel だけ)。
     const int frames[] = { frame };
     std::vector<FluidFrameImage> images;
     if (!RenderFluidBakeFrames(recipe, frames, size, images, { progress, cancel })) {
@@ -1553,6 +1579,10 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
                           std::atomic<float>* progress, FluidBakeTiming* timing,
                           const std::atomic<bool>* cancel)
 {
+    // 流体を焼いて、アトラス画像 (PNG・DDS) と .meta を書き出す。
+    // 呼ばれるスレッド: Editor の FluidBakeService が std::async で起動した別スレッド。メインスレッドを止めないためで、数十秒から数分かかる。
+    // 他のスレッドと共有するのは progress (ここが書き、UI が読む)・timing (同じ)・cancel (UI が書き、ここが読む) の 3 つで、いずれも atomic。それ以外の状態 (ctx・images・atlas) はこの関数のローカルで、共有しない。
+    // 結果は戻り値の FluidBakeResult として future を通して呼び出し側へ渡る。出力先は呼び出し側が用意した仮フォルダーで、完成後にメインスレッドが公開するまで他のスレッドは触らない。
     const FluidBakeControl control{ progress, cancel, timing };
     ReportProgress(control, 0.0f);
     if (basePath.empty()) {
@@ -1565,6 +1595,7 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
     }
     ResolveBakeShading(ctx);
 
+    // このスレッドで COM を初期化する (WIC が必要とする)。スコープを抜けると、初期化した分だけ解除する。ベイクは別スレッドで動くため、メインスレッドで初期化済みでも、このスレッドでは未初期化。
     ComScope com;
     const auto started = std::chrono::steady_clock::now();
     // コマを解くのはプレビューと同じ入口 (ループの重ねもここが面倒を見る)。
@@ -1578,11 +1609,13 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
     if (IsCancelled(cancel)) {
         return Fail("Canceled.");
     }
+    // 工程番号 2 = 出力 (アトラスの組み立てとファイル書き込み)。UI の進捗表示が工程名を出すために読む。ここまでが重い解きで、ここからはファイル出力が中心になる。
     if (timing != nullptr) {
         timing->stage.store(2, std::memory_order_relaxed);
     }
     const auto outputStarted = std::chrono::steady_clock::now();
 
+    // ここから先はファイルへの書き込み。書き込みの各段階の前後で IsCancelled を確認し、中止されたら途中で戻る (戻った後の後始末は呼び出し側の仮フォルダーごとの破棄に任せる)。
     const BakedAtlas atlas = BuildBakedAtlas(ctx, images);
     const AtlasPaths paths = MakeAtlasPaths(basePath);
     if (!WriteAtlasPngs(ctx, atlas, paths, cancel, error) || !WriteAtlasDds(ctx, atlas, paths, cancel, error)) {
