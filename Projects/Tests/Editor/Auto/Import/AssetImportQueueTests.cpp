@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #include <Editor/Import/Queue/AssetImportQueue.hpp>
 #include <TestKit/TestKit.hpp>
+#include <Engine/Core/Concurrency/TaskSystem.hpp>
 #include <chrono>
 #include <string>
 #include <vector>
@@ -70,6 +71,26 @@ TEST(AssetImportQueueTest, ExcludesBackupLikeNames)
     EXPECT_TRUE(IsExcludedFromAutoImport("C:/p/Assets/hero_wip.png"));
     EXPECT_FALSE(IsExcludedFromAutoImport("C:/p/Assets/hero.fbx"));
     EXPECT_FALSE(IsExcludedFromAutoImport("C:/p/Assets/backup_hero.fbx"));
+}
+
+/// @brief バッチの実行中にキューを破棄しても、ワーカーが破棄済みのメンバーを触って落ちない。
+/// @note ワーカーは this を捕捉して m_statusMutex などを触る。以前はデストラクターが待たず、破棄後にワーカーが解放済みのメモリを読み書きしていた。解放後の使用は毎回は表面化しないので、ここでは「破棄がワーカーの完了まで戻らない (落ちずに戻る)」ことを繰り返して確かめる。
+TEST(AssetImportQueueTest, DestroyingTheQueueDuringABatchWaitsForTheWorker)
+{
+    if (fbzz::TaskSystem::WorkerCount() == 0) {
+        fbzz::TaskSystem::Init(2);
+    }
+    for (int round = 0; round < 20; ++round) {
+        AssetImportQueue queue;
+        // 存在しない原本を 3 件積む。変換は失敗して速やかに終わるが、ワーカーは状況文字列と完了数を書く。
+        for (int i = 0; i < 3; ++i) {
+            queue.Enqueue("C:/__fbzz_missing__/model" + std::to_string(i) + ".fbx", editor::FbxImportOptions{});
+        }
+        queue.RequestStart();
+        // Update がバッチを開始する (ワーカーを Submit する)。完了を待たずに、そのままスコープを抜けて破棄する。
+        const editor::ImportBatchResult started = queue.Update();
+        EXPECT_FALSE(started.finished);
+    }
 }
 
 } // namespace fbzz::tests

@@ -275,6 +275,10 @@ void AssetThumbnailService::StartNextDecode(EditorContext& ctx)
                     return out;
                 }
                 FontPreviewImage font;
+                // ワーカーから RasterizeFontPreview を呼んでよい理由: この関数は、ファイルを読み (util::file_io::ReadBinary)、ローカル変数の stbtt_fontinfo と画素配列だけで字形を描く。
+                // ImGui・FreeType・フォントアトラスなど、メインスレッド専用のグローバルには触らない (ImGui を使うのは同じファイルの FontPreviewView::Draw だけで、そちらはメインスレッドで呼ばれる)。
+                // stb_truetype は STBTT_STATIC で Editor 内に閉じており、関数内の static や共有キャッシュを持たないので、複数のワーカーが同時に呼んでも互いに干渉しない。
+                // この前提 (ImGui などのグローバルに触らない) を崩す変更を RasterizeFontPreview へ足すときは、この呼び出しをメインスレッドへ移すこと。
                 if (RasterizeFontPreview(util::path_util::ToUtf8(diskPath), false, font)) {
                     out.width = out.sourceWidth = font.width;
                     out.height = out.sourceHeight = font.height;

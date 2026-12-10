@@ -42,6 +42,8 @@
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <memory>
+#include <mutex>
 #include <numeric>
 #include <string_view>
 #include <system_error>
@@ -282,6 +284,70 @@ bool PublishFluidBakeStage(const std::filesystem::path& stage,
     return false;
 }
 
+/// @brief 仮出力フォルダーの削除スレッドを持ち、プロセスの終了時 (静的変数の破棄) か JoinAll で join する入れ物。
+/// @note スレッドの寿命: Run で起動し、次の Run (完了済みの回収)・JoinAll・デストラクターのどれかで必ず join する。detach しないので、終了時に削除が途中で打ち切られず、終了処理と重なって走り続けることも無い。
+class FluidBakeStageRemover {
+public:
+    FluidBakeStageRemover() = default;
+    FluidBakeStageRemover(const FluidBakeStageRemover&) = delete;
+    FluidBakeStageRemover& operator=(const FluidBakeStageRemover&) = delete;
+
+    ~FluidBakeStageRemover() { JoinAll(); }
+
+    /// @brief stage の削除を別スレッドで始める。待たない。
+    /// @param[in] stage 削除する仮出力フォルダー。スレッドへ move して渡し、以降呼び出し側は触らない。
+    void Run(std::filesystem::path stage)
+    {
+        // Run: メインスレッドから呼ばれる。mutex が守るのは removals (スレッドの一覧) だけ。
+        // 静的変数なので、終了処理 (デストラクター) と別スレッドからの呼び出しが重なっても一覧が壊れないようにロックを取る。ロック中には、完了済みスレッドの join (すぐ戻る) と一覧への追加しかしない。
+        std::lock_guard<std::mutex> lock(m_mutex);
+        // 完了済みのスレッドを先に片付ける。done は最後の store なので、acquire で true と見えたスレッドはもう何も触らず、join はすぐ戻る。
+        std::erase_if(m_removals, [](Removal& removal) {
+            if (!removal.done->load(std::memory_order_acquire)) {
+                return false;
+            }
+            removal.thread.join();
+            return true;
+        });
+        auto done = std::make_shared<std::atomic<bool>>(false);
+        std::thread thread([stage = std::move(stage), done]() {
+            std::error_code error;
+            std::filesystem::remove_all(stage, error);
+            done->store(true, std::memory_order_release);
+        });
+        m_removals.push_back(Removal{ std::move(thread), std::move(done) });
+    }
+
+    /// @brief 走っている削除を全て待つ。
+    void JoinAll()
+    {
+        // JoinAll: 終了処理から呼ばれ、削除が終わるまで待つ。remove_all はファイルを消すだけで他のスレッドと共有するデータを触らないので、待ってもデッドロックしない。
+        std::lock_guard<std::mutex> lock(m_mutex);
+        for (Removal& removal : m_removals) {
+            if (removal.thread.joinable()) {
+                removal.thread.join();
+            }
+        }
+        m_removals.clear();
+    }
+
+private:
+    struct Removal {
+        std::thread thread; ///< 削除を行うスレッド。
+        std::shared_ptr<std::atomic<bool>> done; ///< 削除が終わったら release で true にする印。
+    };
+
+    std::mutex m_mutex; ///< m_removals を守るミューテックス。
+    std::vector<Removal> m_removals; ///< 起動したままの削除スレッド。
+};
+
+FluidBakeStageRemover& StageRemover()
+{
+    // 関数内の静的変数は、初めて呼ばれたときに作られ、プロセス終了時に破棄される (そのとき残りのスレッドを join する)。
+    static FluidBakeStageRemover remover;
+    return remover;
+}
+
 void RemoveFluidBakeStage(std::filesystem::path stage)
 {
     // RemoveFluidBakeStage: メインスレッドから呼ばれ、仮出力フォルダーの削除を別スレッドへ任せる。
@@ -290,11 +356,8 @@ void RemoveFluidBakeStage(std::filesystem::path stage)
     if (stage.empty()) {
         return;
     }
-    // detach: スレッドの終了を待たず手放す。join する相手を持たない代わりに、プロセス終了時に削除が途中で打ち切られうる (仮出力が残るだけで、最終出力は壊れない)。
-    std::thread([stage = std::move(stage)]() {
-        std::error_code error;
-        std::filesystem::remove_all(stage, error);
-    }).detach();
+    // detach しない: スレッドは StageRemover が持ち、Shutdown かプロセス終了時に join する。detach だと終了処理と重なって削除が走り続けたり、途中で打ち切られたりする。
+    StageRemover().Run(std::move(stage));
 }
 
 /// @brief 仮 Bake の計算量を落とす。時間範囲は変えず、サンプルするコマ数だけ減らす。
@@ -1091,7 +1154,35 @@ FluidBakeService::FluidBakeService()
 {
 }
 
-FluidBakeService::~FluidBakeService() = default;
+FluidBakeService::~FluidBakeService()
+{
+    // ~FluidBakeService: メインスレッドで呼ばれる。Shutdown を呼ばずに破棄されても止まらないようにする。
+    // 何もしないと、active の Job や orphans が持つ std::async の future が破棄されるとき、ワーカーの終了を待つ。cancel が立っていない焼きは最後まで走るので、デストラクターが焼きの終わりまで (数十秒以上) 返らない。
+    // そこで、先に全ワーカーへ cancel を立て (relaxed: 気づけばよい合図で、他のデータの順序に依存しない)、その後で全ワーカーの終了を待つ。cancel を立ててから待つので、ワーカーは次の確認で速やかに止まる。
+    if (m_impl == nullptr) {
+        return;
+    }
+    Impl& impl = *m_impl;
+    for (const auto& job : impl.active) {
+        job->cancel->store(true, std::memory_order_relaxed);
+    }
+    for (const auto& job : impl.active) {
+        if (job->flatBake.valid()) {
+            job->flatBake.wait();
+        }
+        if (job->flatPreview.valid()) {
+            job->flatPreview.wait();
+        }
+    }
+    for (Impl::Orphan& orphan : impl.orphans) {
+        if (orphan.bake.valid()) {
+            orphan.bake.wait();
+        }
+        if (orphan.preview.valid()) {
+            orphan.preview.wait();
+        }
+    }
+}
 
 std::uint32_t FluidBakeService::EnqueueBake(const EditorContext& ctx, const FluidBakeRequest& request,
                                              FluidJobError& outError)
@@ -1507,6 +1598,8 @@ void FluidBakeService::Shutdown(EditorContext& ctx)
         RemoveFluidBakeStage(std::move(orphan.stageDirectory));
     }
     impl.orphans.clear();
+    // 仮出力の削除スレッドも、終了前に全て待つ (RemoveFluidBakeStage は待たずに戻るため)。
+    StageRemover().JoinAll();
 }
 
 const asset::FluidBakeResult* FluidBakeService::FindFlatResult(std::uint32_t id) const

@@ -553,6 +553,10 @@ void FluidExtrasTickThumbnails(EditorContext& ctx, FluidGalleryState& gallery)
     // FluidExtrasTickThumbnails: メインスレッドで毎フレーム呼ばれる。ワーカーが作ったサムネイルを受け取り、GPU へ上げる。
     // 受け取り (Take) と、完了した worker の join はここで行う。join は done を確認してから呼ぶので待たない。
     if (gallery.channel != nullptr) {
+        // 先に done を読む。acquire で true と見えたなら、ワーカーの Push は全て済んでいるので、この後の Take が最後の 1 件まで取り出せる。
+        // 逆順 (Take してから done を読む) だと、Take と done の確認の間にワーカーが最後の Push と done の store を済ませたとき、その 1 件が channel と一緒に捨てられる (最後のサムネイルが載らない)。
+        // done が false のときは、まだワーカーが Push しうるので、取りこぼした分は次のフレームの Take が拾う。
+        const bool workerFinished = gallery.channel->done.load(std::memory_order_acquire);
         for (FluidThumbResult& item : gallery.channel->Take()) {
             if (item.index < 0 || item.index >= static_cast<int>(gallery.entries.size())) {
                 continue;
@@ -563,9 +567,8 @@ void FluidExtrasTickThumbnails(EditorContext& ctx, FluidGalleryState& gallery)
             entry.hasImage = entry.image.size > 0;
             entry.uploaded = false;
         }
-        // ワーカーが完了していれば join して片付ける。acquire で done が true と見えれば、ワーカーの Push は全て完了している。
-        // 注意: 上の Take はこの確認より前に済んでいる。Take と done の確認の間に最後の Push と done の store が起きると、その 1 件は取り出されないまま channel が手放される (最後のサムネイルが載らない可能性)。
-        if (gallery.channel->done.load(std::memory_order_acquire)) {
+        // ワーカーが完了していれば join して片付ける。join の時点でワーカーはもう共有データを触らず、上の Take で全件を受け取り済みなので、channel を手放してよい。
+        if (workerFinished) {
             if (gallery.worker.joinable()) {
                 gallery.worker.join();
             }
@@ -807,7 +810,28 @@ void FluidExtrasDrawEntries(FluidGalleryState& gallery, bool& outCreateNow)
 
 struct FluidBakedLoadChannel;
 
+/// @brief 焼き済みアトラスを読むワーカースレッドと、その完了を知らせる箱の組。
+/// @note スレッドの寿命: FluidExtrasLoadBaked で起動し、完了を見届けたとき (ReapFinishedLoadWorkers) か FluidBakedState の破棄で必ず join する。detach しないので、Editor の終了時に読み込み途中のスレッドが残らない。
+struct FluidBakedLoadWorker {
+    std::thread thread; ///< 読み込みを行うワーカースレッド。
+    std::shared_ptr<FluidBakedLoadChannel> channel; ///< ワーカーの完了 (done) を読むための箱。スレッドも自分のコピーを持つ。
+};
+
 struct FluidBakedState {
+    FluidBakedState() = default;
+    FluidBakedState(const FluidBakedState&) = delete;
+    FluidBakedState& operator=(const FluidBakedState&) = delete;
+
+    /// @note 破棄の前にワーカーを join する。joinable のまま std::thread が破棄されると std::terminate になるうえ、ワーカーが読み込みの途中でプロセスの終了処理 (静的変数の破棄) と重なるのを防ぐ。ワーカーはこの状態を触らない (自分の channel だけを書く) ので、join さえすれば他のメンバーの破棄順は気にしなくてよい。
+    ~FluidBakedState()
+    {
+        for (FluidBakedLoadWorker& worker : loadWorkers) {
+            if (worker.thread.joinable()) {
+                worker.thread.join();
+            }
+        }
+    }
+
     bool has = false; ///< 焼き結果を表示中なら true。
     std::string fluidPath; ///< 表示中の .fluid アセットのパス。
     std::string sourceFluidPath; ///< 焼き結果の元になった .fluid のパス。
@@ -818,6 +842,8 @@ struct FluidBakedState {
     bool volume = false; ///< ボリューム (3D) のフリップブックなら true。
     bool pendingLoad = false; ///< 読み込み開始待ちなら true。
     std::shared_ptr<FluidBakedLoadChannel> loading; ///< 読み込み中のワーカーとの受け渡し口。
+    /// @note メインスレッドだけが追加・join する。SetFluidBakedResult が loading を手放した (読み込みをやり直した) ワーカーも、完了するまでここに残して終了時に待つ。
+    std::vector<FluidBakedLoadWorker> loadWorkers; ///< 起動したままのワーカー。
     bool loaded = false; ///< 読み込みが完了していれば true。
     bool hasMotion = false; ///< モーションフリップブックがあれば true。
     std::string message; ///< 画面に出す状態メッセージ。
@@ -1178,6 +1204,24 @@ bool FluidExtrasAnalyzeAppearance(const std::filesystem::path& base, const std::
                                   float motionStrength, const fluid::FluidRecipe& recipe,
                                   float& outSeam, float& outTypical);
 
+/// @brief 完了したワーカーを join して loadWorkers から外す。待たない。
+/// @param[in,out] baked 対象の状態。メインスレッドから呼ぶ。
+void FluidExtrasReapFinishedLoadWorkers(FluidBakedState& baked)
+{
+    // acquire で done が true と見えたワーカーは、channel へもう書かない (done は最後の store)。join はすぐ戻るので UI を止めない。
+    auto finished = std::remove_if(baked.loadWorkers.begin(), baked.loadWorkers.end(),
+        [](FluidBakedLoadWorker& worker) {
+            if (worker.channel == nullptr || !worker.channel->done.load(std::memory_order_acquire)) {
+                return false;
+            }
+            if (worker.thread.joinable()) {
+                worker.thread.join();
+            }
+            return true;
+        });
+    baked.loadWorkers.erase(finished, baked.loadWorkers.end());
+}
+
 void FluidExtrasLoadBaked(EditorContext& ctx, FluidBakedState& baked)
 {
     // FluidExtrasLoadBaked: メインスレッドから毎フレーム呼ばれる。焼き済みアトラスの読み込みを別スレッドで始め、終わったら結果を baked へ取り込む。
@@ -1188,6 +1232,7 @@ void FluidExtrasLoadBaked(EditorContext& ctx, FluidBakedState& baked)
         baked.messageIsError = true;
         return;
     }
+    FluidExtrasReapFinishedLoadWorkers(baked);
     if (!baked.loading) {
         baked.loaded = false;
         baked.message = "Loading baked atlas...";
@@ -1206,9 +1251,10 @@ void FluidExtrasLoadBaked(EditorContext& ctx, FluidBakedState& baked)
         bool loop = false;
         float strength = 0.0f;
         FluidExtrasResolvePlayback(baked, grid, fps, loop, strength);
-        // ワーカーを起動して、すぐ detach (手放す) する。join する相手を持たない代わりに、完了の通知は done だけで行う。
-        // ワーカーが触るのは、値で捕捉した入力と channel だけ。detach したスレッドは、channel (shared_ptr) を持つ限りは安全に動けるが、プロセス終了時には途中で打ち切られうる。
-        std::thread([channel, base, volume, recipe, shading, grid, strength, materialPath]() {
+        // ワーカーを起動し、baked.loadWorkers に持たせる。detach しないのは、Editor の終了時 (FluidBakedState の破棄) に join で読み込みの終わりを待てるようにするため。
+        // detach だと、終了処理で静的変数が壊れていく最中にワーカーがデコードを続け、壊れた状態を触りうる。
+        // ワーカーが触るのは、値で捕捉した入力と channel だけ。完了の通知は done で行い、メインは done を見てから join する。
+        std::thread worker([channel, base, volume, recipe, shading, grid, strength, materialPath]() {
             if (!FluidExtrasLoadFirst(FluidExtrasOutputCandidates(base, volume, false),
                                       channel->color, channel->colorPath) || !channel->color.Valid()) {
                 channel->error = "The baked atlas is not next to the .fluid yet.";
@@ -1249,7 +1295,8 @@ void FluidExtrasLoadBaked(EditorContext& ctx, FluidBakedState& baked)
             }
             // 完了の印。成功でも失敗 (error が入った場合) でも必ず立てる。立てないと、メインが永遠に「読み込み中」のままになる。それ以前の書き込み (color・error など) を、acquire で読むメインから見えるようにするため release にしている。
             channel->done.store(true, std::memory_order_release);
-        }).detach();
+        });
+        baked.loadWorkers.push_back(FluidBakedLoadWorker{ std::move(worker), channel });
         baked.loading = std::move(channel);
         return;
     }

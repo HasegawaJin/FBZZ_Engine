@@ -38,6 +38,19 @@ bool IsExcludedFromAutoImport(const std::string& absPath)
     return false;
 }
 
+AssetImportQueue::~AssetImportQueue()
+{
+    // ~AssetImportQueue: メインスレッドで呼ばれる。バッチの途中 (ワーカーが走っている最中) に破棄されても、ワーカーが破棄済みのメンバーを触らないようにする。
+    // ワーカーのラムダは this を捕捉し、m_statusMutex・m_statusText・m_completedPaths・m_done・m_threadDone を触る。これらはこのデストラクターの後 (メンバーの破棄) に壊れるので、先にワーカーの完了を待つ。
+    // m_future は TaskSystem::Submit が返した future (valid) なので wait() でワーカーの終了まで眠る。メインしか m_future を触らないため、ロックは要らない。
+    // 待つのは、実行中の 1 バッチだけ (実行待ち m_pending はワーカーへ渡っていないので捨てるだけ)。ワーカーは 1 件ずつ変換するので、待ち時間は残りの変換 1 件分から数件分になる。
+    if (m_future.valid()) {
+        m_future.wait();
+        // 進捗オーバーレイを閉じる。Update が回収する前に破棄されると、Begin したままオーバーレイが残る。
+        EditorTaskOverlay::End();
+    }
+}
+
 bool AssetImportQueue::IsQueuedAnywhere(const std::string& absPath) const
 {
     for (const PendingModelImport& pending : m_pending) {
@@ -316,7 +329,7 @@ void AssetImportQueue::StartBatch()
 {
     // StartBatch: メインスレッドから呼ばれ、実行待ち (m_pending) を 1 本のワーカーへ丸ごと渡してバッチを開始する。
     // ワーカーはバッチ内の原本を順に 1 件ずつ変換する (1 本のスレッドで直列に処理する)。
-    // スレッドの寿命: TaskSystem のワーカーが実行し、終了を m_threadDone で通知する。メインは Update で回収する。キュー本体 (this) はバッチの間、破棄してはならない。
+    // スレッドの寿命: TaskSystem のワーカーが実行し、終了を m_threadDone で通知する。メインは Update で回収する。キュー本体 (this) がバッチの間に破棄されても、デストラクターが m_future で完了を待つ。
     const size_t total = m_pending.size();
     // ワーカーを起動する前に、共有する数値を全部初期化する。起動後に書くと、ワーカーの更新と上書きし合う。
     m_total.store(total);

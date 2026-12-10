@@ -12,6 +12,7 @@
 #include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #include <filesystem>
+#include <chrono>
 #include <cmath>
 #include <fstream>
 #include <sstream>
@@ -73,6 +74,25 @@ TEST_F(FluidEffectTemplateTest, EveryTemplateCreatesIndependentRecipesAndReserve
         EXPECT_EQ(error.code, "ALREADY_EXISTS");
         EXPECT_FALSE(std::filesystem::exists(ProjectRoot() / folder / ("Pack" + std::to_string(i) + ".vfx")));
     }
+}
+
+/// @brief Destroying the service without Shutdown while a 2D bake runs cancels the worker instead of waiting for the whole bake.
+/// @note A std::async future blocks in its destructor until the worker ends. Before the fix nothing set the workers' cancel flags, so the destructor waited for every running bake to finish. The duration is machine dependent, so the bound is generous; the point is that the destructor returns, and the worker no longer outlives the service.
+TEST_F(FluidEffectTemplateTest, DestroyingTheServiceWithoutShutdownCancelsRunningBakes)
+{
+    editor::FluidJobError error;
+    const auto begin = std::chrono::steady_clock::now();
+    {
+        editor::FluidBakeService service;
+        const auto id = service.EnqueueEffectTemplate(Context(), editor::FluidEffectTemplate::CHARGE_RELEASE,
+                                                      "Assets/Effects/DestroyWithoutShutdown", error);
+        ASSERT_NE(id, 0u) << error.message;
+        // Tick starts the queued 2D job on a std::async worker.
+        service.Tick(Context());
+        ASSERT_NE(service.Find(id), nullptr);
+    }
+    const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - begin);
+    EXPECT_LT(elapsed.count(), 60);
 }
 
 /// @brief Rejects traversal and unknown template before writing.

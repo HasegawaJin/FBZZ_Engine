@@ -54,6 +54,25 @@ struct BakeJob {
 /// @note 焼きは同時に 1 件だけなので、単一のグローバルにしている。メインスレッド専用で、ロックは無い。
 BakeJob g_bake;
 
+/// @brief プロセス終了時 (静的変数の破棄) に、走っている焼きのワーカーを止めて終わるまで待つ番人。
+/// @note g_bake の直後に定義する。静的変数は定義と逆の順に破棄されるので、この番人のデストラクターは g_bake より先に走り、g_bake の中身 (progress・result) がまだ生きている間に待てる。
+/// @note BakeJob 自身のデストラクターにしないのは、BakeJob は g_bake = std::move(job) で移動されるため。デストラクターを足すと暗黙の move が消えてコンパイルできなくなる。
+struct BakeJobShutdownGuard {
+    ~BakeJobShutdownGuard()
+    {
+        // 呼ばれるスレッド: プロセス終了処理を行うスレッド (通常はメイン)。この時点でメインの UI・Operator はもう動かないので、g_bake を触るスレッドは他に無い。
+        // TaskSystem::Submit が返す future は、破棄しても std::async と違ってワーカーの終了を待たない。何もしないと、ワーカーが BakeWaterfallFluidClip の途中で、終了処理に壊されていくグローバル (ログ・アロケーターなど) を触りうる。
+        // そこで、先に cancel を立てて (ワーカーは定期的に読んで途中で抜ける)、結果が出るまで wait する。cancel は atomic なので、ワーカーが同時に読んでもデータ競合にならない。
+        if (g_bake.progress != nullptr) {
+            g_bake.progress->cancel.store(true);
+        }
+        if (g_bake.result.valid()) {
+            g_bake.result.wait();
+        }
+    }
+};
+BakeJobShutdownGuard g_bakeShutdownGuard;
+
 bool CanAuthor(const EditorContext& ctx)
 {
     return ctx.activeScene && !ctx.projectRoot.empty() && (!ctx.playMode || ctx.playMode->IsInEditor());

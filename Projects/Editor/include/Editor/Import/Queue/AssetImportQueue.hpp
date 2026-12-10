@@ -36,9 +36,15 @@ struct ImportBatchResult {
 
 /// @brief 取り込み待ちの管理。確認待ち (設定をユーザーが見る)・実行待ち・再インポートの猶予・実行中のバッチを持つ。
 /// @note 描画スレッド専用。ワーカースレッドは ImportModelSource を呼ぶだけで、結果は Update が受け取る。
-/// @note ワーカーが this を参照するので、バッチの実行中は移動・破棄しない (Asset Browser のメンバーとして使う)。
+/// @note ワーカーが this を参照するので、バッチの実行中は移動しない (Asset Browser のメンバーとして使う)。破棄はデストラクターが実行中のバッチの終了を待つので安全だが、待つ間はメインスレッドが止まる。
 class AssetImportQueue {
 public:
+    AssetImportQueue() = default;
+    /// @brief 実行中のバッチがあれば、ワーカーが終わるまで待つ。ワーカーは this のメンバー (m_statusMutex など) を触るので、待たずに破棄すると解放後の使用になる。
+    ~AssetImportQueue();
+    AssetImportQueue(const AssetImportQueue&) = delete;
+    AssetImportQueue& operator=(const AssetImportQueue&) = delete;
+
     /// @brief 通知が途切れてから実際に流すまでの猶予。書き出しの分割保存をまたげる程度に取る。
     static constexpr std::chrono::milliseconds QUIET_TIME{ 700 };
 

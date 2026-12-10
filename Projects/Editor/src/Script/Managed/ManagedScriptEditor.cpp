@@ -540,11 +540,16 @@ public:
     {
         // Stop: メインスレッドから呼ばれ、worker に停止を依頼して終わるまで待つ。
         // 取り残しが無い理由: request_stop → notify_all で眠っている worker を起こし、join で終了を待つ。worker は計算中でも、ファイル 1 件ごとに停止依頼を見て抜ける。
-        // notify_all の時点でロックを取っていないので、worker が述語を評価した直後に通知が届くと取りこぼしうるが、wait_for に 500ms の期限があるので、最悪でもその分だけ待てば起きる。
+        // 停止の依頼は m_mutex を持ったまま行う。worker の述語 (stop_requested) は m_mutex の下で評価されるので、ロックを取らずに request_stop と notify_all を行うと、
+        // 「worker が述語を評価して false と見た直後、眠る前」に通知が届いて取りこぼし、wait_for の期限 (500ms) まで join が待たされる。
+        // ロックの下で request_stop すれば、worker は (a) 述語を評価する前なので true と見る、(b) すでに眠っているので通知で起きる、のどちらかになる。
         if (!m_thread.joinable()) {
             return;
         }
-        m_thread.request_stop();
+        {
+            std::lock_guard lock(m_mutex);
+            m_thread.request_stop();
+        }
         m_wakeup.notify_all();
         m_thread.join();
         std::lock_guard lock(m_mutex);

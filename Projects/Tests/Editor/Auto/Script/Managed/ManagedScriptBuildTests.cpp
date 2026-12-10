@@ -21,7 +21,9 @@
 #include <string>
 #include <filesystem>
 #include <fstream>
+#include <chrono>
 #include <semaphore>
+#include <thread>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 
@@ -902,6 +904,28 @@ TEST_F(ManagedScriptBuildTest, ProjectAddedAfterInitializationBecomesAvailableWi
     service.Tick(nullptr, false, 0.5f, true);
     EXPECT_TRUE(service.IsAvailable());
     service.Shutdown(nullptr);
+}
+
+/// @brief The threaded source watcher stops promptly instead of waiting out its 500 ms poll.
+/// @note ThreadedManagedSourceWatcher::Stop used to call request_stop and notify_all without holding the mutex that the worker's wait predicate runs under, so a notification sent between the predicate and the sleep was lost and join waited up to 500 ms. The race is not reproducible on demand, so this repeats start/stop and bounds the total time.
+TEST_F(ManagedScriptBuildTest, ThreadedSourceWatcherStopReturnsWithoutWaitingForThePollInterval)
+{
+    ASSERT_TRUE(util::file_io::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
+    ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY));
+    constexpr int kRounds = 8;
+    const auto begin = std::chrono::steady_clock::now();
+    for (int round = 0; round < kRounds; ++round) {
+        // No watcher is injected, so Init starts the real ThreadedManagedSourceWatcher.
+        editor::ManagedScriptEditor service;
+        service.Init(ProjectRoot(), FBZZ_SOURCE_DIR);
+        ASSERT_TRUE(service.IsAvailable()) << service.AvailabilityDiagnostic();
+        // Let the worker finish its first scan and go to sleep in wait_for.
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        service.Shutdown(nullptr);
+    }
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begin);
+    // A lost notification costs 500 ms per round, so 8 rounds would take over 4 s. A correct Stop is bounded by the first scan only.
+    EXPECT_LT(elapsed.count(), 3000);
 }
 
 /// @brief Default cache scope keeps legacy manifest root.
