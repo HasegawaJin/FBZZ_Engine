@@ -16,6 +16,7 @@
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
+#include <mutex>
 #include <unordered_set>
 
 namespace fbzz::renderer {
@@ -28,7 +29,11 @@ const char* InternRenderPassProfileName(std::string_view name)
 {
     // パス名の文字列を、プログラムの終了まで消えない場所へ保存して、その先頭ポインターを返す。
     // 同じ名前は 1 つにまとめて保存する。プロファイラー (処理時間の計測) は文字列のポインターだけを持つので、元の文字列が消えると壊れた場所を読んでしまうのを防ぐ。
+    // 複数のビューが別々のスレッドでパイプラインを組み立てることがあるので、表の更新は mutex で守る。
+    // unordered_set のノードは再ハッシュしても動かないので、返したポインターは mutex を離した後も有効。
+    static std::mutex namesMutex;
     static std::unordered_set<std::string> names;
+    const std::lock_guard<std::mutex> lock(namesMutex);
     const auto [it, inserted] = names.emplace(name);
     (void)inserted;
     return it->c_str();

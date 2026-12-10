@@ -99,6 +99,7 @@ inline bool HasFullTerrainTopology(const TerrainOcclusionGeometry& geometry, con
     if (indices.size() / 3 > expectedArea) {
         return false;
     }
+    // 辺の作業領域。容量だけを再利用し、内容は CollectTerrainEdges が毎回作り直すので、スレッドごとに持てば他スレッドへの無効化は要らない。
     thread_local std::vector<uint64_t> edges;
     return terrain_proof_detail::CollectTerrainEdges(geometry, grid, indices, expectedArea, edges)
         && terrain_proof_detail::EdgesPairUp(grid, edges);

@@ -16,7 +16,7 @@ void RenderGraph::Clear()
     m_report = {};
 }
 
-bool RenderGraph::Execute(const std::function<void(size_t)>& executePass)
+bool RenderGraph::Execute(const util::FunctionRef<void(size_t)>& executePass)
 {
     // 1 フレームの流れでは「宣言 (各機能がパスを登録) → Plan (実行順を決める) → Execute (順に実行)」の最後の段。
     // Plan がまだなら先に走らせ、決まった順にパスを呼び出す。計画に失敗したら何も実行せず false を返す。

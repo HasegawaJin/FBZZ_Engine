@@ -6,6 +6,7 @@
 /// @note パス本体を呼ぶ側 (RenderPipeline が渡す executePass) が行い、ここはその呼び出しと計測の枠だけを持つ。
 #pragma once
 
+#include <Core/Util/FunctionRef.hpp>
 #include <Graphics/Api.hpp>
 #include <Graphics/Frame/RenderGraph/RenderGraphDeclaration.hpp>
 #include <Graphics/Frame/RenderGraph/RenderGraphTypes.hpp>
@@ -26,7 +27,8 @@ public:
     using IndexHookFn = std::function<void(size_t)>;
 
     /// @brief パスの呼び出しを差し替える関数。添字は宣言のパス番号。
-    using PassRunFn = std::function<void(size_t)>;
+    /// @note Execute の間だけ借りる参照 (util::FunctionRef)。毎フレーム作るラムダでも確保が起きない。
+    using PassRunFn = util::FunctionRef<void(size_t)>;
 
     /// @brief CPU の計測フックを設定する。
     /// @param[in] begin パス本体の直前に呼ぶ。

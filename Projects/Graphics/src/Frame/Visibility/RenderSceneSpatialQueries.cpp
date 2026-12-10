@@ -277,6 +277,7 @@ CandidateBatch CollectShadowCandidates(const RenderViewInputs& context, uint32_t
         volumes[count++] = &context.Lighting().punctualShadowViews[view].frustum;
     }
     // 空間索引のキャッシュ。フレームをまたいで使い回し、物体が少ししか動いていなければ差分だけ更新する (スレッドごとに持つ)。
+    // thread_local でも他スレッドからの無効化漏れは起きない。Collect が毎回スナップショットの公開番号・フレーム・シーン世代で照合し、違えば作り直すため、無効化の通知を必要としない。
     static thread_local RenderSceneSpatialCache cache;
     // エディターが BVH の可視化を要求しているときだけ、デバッグ用の情報も一緒に集める。
     const auto ticket = DebugPublication().Begin(batch.snapshot->sceneGeneration, context.outputRT.id, context.outputRT.gen);

@@ -353,8 +353,9 @@ void ExecuteShadowPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     // シーン走査・GetComponent・bounds 計算・ソートはカスケード間で共有できる。カスケード
     // ごとに違うのは「どの錐台に入るか」だけなので、それを cascadeMask へ畳み込み、描画側は
     // マスクを見て投げるだけにする。収集バッファはフレームをまたいで使い回し、ヒープ確保を
-    // 避ける。ShadowPass はレンダースレッド 1 本からしか呼ばれない (RenderGraph 直列実行)。
-    static std::vector<ShadowCaster> casters;
+    // 避ける。バッファは thread_local で、呼んだスレッドごとに別々に持つ
+    // (複数のビューが別スレッドでこのパスを実行しても、互いの収集結果を壊さない)。
+    thread_local std::vector<ShadowCaster> casters;
     casters.clear();
     // 並び順はカスケードによらず同じなので、ソート基準はカスケード 0 の view でよい。
     // 戻り値のスナップショットは、途中でリソースのフック (コールバック) が別のスナップショットを公開しても元のデータを指し続けるよう、提出が終わるまで持つ。
@@ -362,7 +363,7 @@ void ExecuteShadowPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     (void)spatialSnapshot;
 
     // 方向光の影をインスタンス描画 (同じメッシュを 1 回の命令でまとめて描く) するための並び順。CPU 描画かつ GPU インスタンシングが有効なときだけ作る。
-    static std::vector<DirectionalShadowBatchEntry> directionalBatchOrder;
+    thread_local std::vector<DirectionalShadowBatchEntry> directionalBatchOrder;
     directionalBatchOrder.clear();
     if (needDirectional && rs.geometryDrawMode == GeometryDrawMode::CPU && rs.gpuInstancing
         && h.shadowInstancedShader.IsValid()) {

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
+#include <Core/Util/FunctionRef.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderWaterInput.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
@@ -23,34 +24,10 @@
 #include <utility>
 namespace fbzz::renderer {
 
-/// @brief 呼び出し側の呼び出し可能オブジェクトを借りて呼ぶだけの軽い参照 (所有もコピーもしない)。
-/// @note パッチごとに呼ぶ描画コールバックを、確保なしで非テンプレートの関数へ渡すために使う。
-/// @note 借りるだけなので、参照先は呼び出し (関数の戻り) が終わるまで生きている必要がある。
+/// @brief パッチごとに呼ぶ描画コールバックを、確保なしで非テンプレートの関数へ渡すための借用参照。
+/// @note 実体は共通の util::FunctionRef。借りるだけなので、参照先は呼び出しが終わるまで生きている必要がある。
 template<class Signature>
-class WaterCallbackRef;
-
-template<class Result, class... Args>
-class WaterCallbackRef<Result(Args...)> {
-public:
-    template<class Callable>
-        requires (!std::is_same_v<std::remove_cvref_t<Callable>, WaterCallbackRef>)
-    WaterCallbackRef(Callable&& callable) noexcept
-        : m_object(const_cast<void*>(static_cast<const void*>(std::addressof(callable))))
-        , m_invoke([](void* object, Args... args) -> Result {
-            return (*static_cast<std::add_pointer_t<std::remove_reference_t<Callable>>>(object))(std::forward<Args>(args)...);
-        })
-    {
-    }
-
-    Result operator()(Args... args) const
-    {
-        return m_invoke(m_object, std::forward<Args>(args)...);
-    }
-
-private:
-    void* m_object = nullptr; ///< 借りている呼び出し可能オブジェクト。
-    Result (*m_invoke)(void*, Args...) = nullptr; ///< m_object を元の型へ戻して呼ぶ関数。
-};
+using WaterCallbackRef = util::FunctionRef<Signature>;
 
 /// @brief 水面メッシュの索引範囲 (三角形リストまたは面ストリップ) と、DrawCall への反映。
 struct WaterRasterIndices {

@@ -425,6 +425,7 @@ bool RasterTerrainHeightField(const RenderViewInputs& ctx)
         return false;
     }
     // 列の木構造 (地形の証明) を作る。スレッドごとの変数に持って、毎フレームのメモリ確保を減らす。作れなければ偽を返す。
+    // thread_local でも他スレッドからの無効化漏れは起きない。Build が毎回入力の鍵 (地形の形状・世代) を比べ、違えば作り直すため、無効化の通知を必要としない。
     thread_local TerrainHeightFieldProof proof;
     if (!proof.Build(ctx)) {
         return false;

@@ -11,6 +11,7 @@
 /// @note 実行順は «申告された依存» から導く。登録順は 2 つの役目しか持たない (詳細は RenderGraphPlanner.hpp)。
 #pragma once
 
+#include <Core/Util/FunctionRef.hpp>
 #include <Graphics/Api.hpp>
 #include <Graphics/Frame/RenderGraph/RenderBlackboard.hpp>
 #include <Graphics/Frame/RenderGraph/RenderGraphDeclaration.hpp>
@@ -39,7 +40,8 @@ public:
 
     /// @note Execute: Plan() 済みの実行順でパスコールバックを呼ぶ。
     /// @note Plan() が未呼び出しの場合は内部で Plan() を実行してから進む。
-    [[nodiscard]] FBZZ_GRAPHICS_API bool Execute(const std::function<void(size_t)>& executePass = {});
+    /// @note executePass は呼び出しの間だけ借りる (util::FunctionRef)。毎フレーム作るラムダでも確保が起きない。
+    [[nodiscard]] FBZZ_GRAPHICS_API bool Execute(const util::FunctionRef<void(size_t)>& executePass = {});
 
     /// @brief 直前の Plan の結果を «差分の取れる» テキストにする (RenderGraphPlanner::Describe)。
     [[nodiscard]] std::string DescribeLastPlan() const { return m_planner.Describe(m_declaration, m_report); }

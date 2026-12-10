@@ -41,8 +41,8 @@ void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRa
         return;
     }
 
-    // 履歴点を毎回組み直す作業領域は、フレームをまたいで使い回す。
-    static ParticleTrailRibbonBuilder builder;
+    // 履歴点を毎回組み直す作業領域は、フレームをまたいで使い回す。Build の結果は次の Build までしか有効でないので、スレッドごとに別の領域を持つ (thread_local)。
+    thread_local ParticleTrailRibbonBuilder builder;
     const auto& vertices = builder.Build(particles, emitter.settings.trail, ctx.camera.m_position);
     if (vertices.empty()) {
         return;

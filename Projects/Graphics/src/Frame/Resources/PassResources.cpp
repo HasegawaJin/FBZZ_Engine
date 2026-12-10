@@ -9,6 +9,7 @@
 #include <Core/Logger/Logger.hpp>
 
 #include <cassert>
+#include <mutex>
 #include <string>
 #include <unordered_set>
 
@@ -120,13 +121,18 @@ void PassResources::WarnIfUndeclared(std::string_view name) const
 
     // 同じ組み合わせで毎フレーム出すとログが読めなくなるので 1 回だけ。static は診断の «もう言ったか» だけを持ち、GPU の状態は持たない。
     // 通常モード: 同じ「パス → リソース」の組は 1 回だけ警告する。
+    // 複数のビューが別々のスレッドでパスを実行することがあるので、表への追加は mutex で守る (守らないと同時の insert でデータ競合になる)。
+    static std::mutex reportedMutex;
     static std::unordered_set<std::string> reported;
     std::string key(m_passName);
     key += " -> ";
     key += name;
-    // insert の second は「新規に入ったか」。すでに報告済みなら何もしない。
-    if (!reported.insert(key).second) {
-        return;
+    {
+        const std::lock_guard<std::mutex> lock(reportedMutex);
+        // insert の second は「新規に入ったか」。すでに報告済みなら何もしない。
+        if (!reported.insert(key).second) {
+            return;
+        }
     }
 
     FBZZ_LOG_WARN("PassResources: pass \"%.*s\" fetched \"%.*s\" without declaring it. "

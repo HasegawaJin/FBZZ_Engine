@@ -113,6 +113,7 @@ fbzz_add_test_suite(CoreAuto
         Core/Auto/Util/FileSystemTests.cpp
         Core/Auto/Util/TempDirTests.cpp
         Core/Auto/Util/EnumTableTests.cpp
+        Core/Auto/Util/FunctionRefTests.cpp
         Core/Auto/CrashHandler/CrashHandlerTests.cpp
         Core/Auto/CrashHandler/CrashHandlerInstallTests.cpp
         Core/Auto/CrashHandler/CrashLogTailTests.cpp

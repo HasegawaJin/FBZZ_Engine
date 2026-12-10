@@ -140,6 +140,7 @@ public:
 };
 
 /// @brief 登録された拡張の一覧への借用。呼び出しの間だけ有効。
+/// @note 要素が shared_ptr なのは、同じ拡張を複数のビュー・抽出側の登録簿が同時に持つため (持ち主が 1 か所に決まらない)。
 using RenderExtensionList = std::span<const std::shared_ptr<IRenderExtension>>;
 
 /// @param[in] extensions 登録された拡張の一覧。

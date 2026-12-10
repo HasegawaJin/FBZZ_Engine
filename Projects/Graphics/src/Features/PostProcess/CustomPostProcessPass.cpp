@@ -21,6 +21,7 @@
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Core/Logger/Logger.hpp>
+#include <mutex>
 namespace fbzz::renderer {
 namespace {
 /// 1 つのカスタム効果を繰り返し実行できる回数の上限。値が大きすぎて 1 フレームが極端に重くなるのを防ぐ。
@@ -181,9 +182,18 @@ void ExecuteCustomPostProcessPass(const RenderViewInputs& ctx, uint32_t customIn
     if (!resolved.IsValid()) {
         // シェーダーも .mat も解決できない要求は、今までここで黙って捨てていた。
         // 症状が «その効果だけ何も起きない» なので、パス名を名指しで出す。
+        // 前回警告した名前の記録。ビューが別スレッドで走ることがあるので mutex で守る (警告の重複を避けるだけの診断状態)。
+        static std::mutex lastUnresolvedMutex;
         static std::string sLastUnresolved;
-        if (sLastUnresolved != custom.name) {
-            sLastUnresolved = custom.name;
+        bool firstReport = false;
+        {
+            const std::lock_guard<std::mutex> lock(lastUnresolvedMutex);
+            firstReport = sLastUnresolved != custom.name;
+            if (firstReport) {
+                sLastUnresolved = custom.name;
+            }
+        }
+        if (firstReport) {
             FBZZ_LOG_WARN("CustomPostProcess: cannot resolve the shader for '%s' "
                           "(shaderPath='%s' materialPath='%s')",
                           custom.name.c_str(), custom.shaderPath.c_str(),
