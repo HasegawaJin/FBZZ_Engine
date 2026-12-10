@@ -10,6 +10,7 @@
 #include <Engine/Input/InputActionMap.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Serialization/ReflectorFields.hpp>
+#include <Engine/Serialization/SettingFieldReflect.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
 #include "../Asset/RenderSettings/HybridQualityToml.hpp"
 #include "../Util/Files/TomlFloatNormalization.hpp"
@@ -18,6 +19,7 @@
 #include <filesystem>
 #include <sstream>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 namespace fbzz {
@@ -38,49 +40,6 @@ std::vector<audio::BusDesc> AudioSettings::BuildBusLayout() const
 }
 
 namespace {
-
-/// @brief [render] の RT 要求キー。Reflect と「真偽値以外は受け付けない」再検査が同じ綴りを使う。
-constexpr const char* KEY_RAY_SHADOW     = "rayShadow";
-constexpr const char* KEY_RAY_REFLECTION = "rayReflection";
-constexpr const char* KEY_RAY_DIFFUSE_GI = "rayDiffuseGi";
-
-const char* RenderModeToString(renderer::RenderMode mode)
-{
-    if (mode == renderer::RenderMode::HYBRID) {
-        return "Hybrid";
-    }
-    if (mode == renderer::RenderMode::PATH_TRACING) {
-        return "PathTracing";
-    }
-    return "Raster";
-}
-
-renderer::RenderMode RenderModeFromString(std::string_view value)
-{
-    if (value == "Hybrid") {
-        return renderer::RenderMode::HYBRID;
-    }
-    if (value == "PathTracing") {
-        return renderer::RenderMode::PATH_TRACING;
-    }
-    return renderer::RenderMode::RASTER;
-}
-
-const char* PathProfileToString(renderer::PathTracingProfile profile)
-{
-    if (profile == renderer::PathTracingProfile::GAME) {
-        return "Game";
-    }
-    return "Reference";
-}
-
-renderer::PathTracingProfile PathProfileFromString(std::string_view value)
-{
-    if (value == "Game") {
-        return renderer::PathTracingProfile::GAME;
-    }
-    return renderer::PathTracingProfile::REFERENCE;
-}
 
 const char* GeometryModeToString(renderer::GeometryDrawMode mode)
 {
@@ -138,7 +97,8 @@ void Sanitize(ProjectSettings& settings)
     settings.physics.hz       = std::clamp(settings.physics.hz, 1, 1000);
     settings.physics.substeps = std::clamp(settings.physics.substeps, 1, 32);
 
-    settings.render.clustered.manyLightSamples = std::clamp(settings.render.clustered.manyLightSamples, 1, 32);
+    settings.render.clustered.manyLightSamples = std::clamp(settings.render.clustered.manyLightSamples,
+        renderer::MIN_MANY_LIGHT_SAMPLES, renderer::MAX_MANY_LIGHT_SAMPLES);
 
     // 何も変えていない行と名前の無い行は表に残さない。
     std::vector<renderer::RenderPassOverride> overrides;
@@ -209,27 +169,32 @@ void ReflectPhysics(scene::IReflector& r, PhysicsSettings& physics)
     r.EndObject();
 }
 
+/// @brief クラスタライティングの項目を [render] へ宣言する。キーの綴り (clusteredEnabled など) は項目一覧の InProject が持つ。
 void ReflectClustered(scene::IReflector& r, renderer::RenderSettings& render)
 {
-    r.Field("clusteredEnabled", render.clustered.enabled);
-    r.Field("manyLightsEnabled", render.clustered.manyLights);
-    r.Field("manyLightSamples", render.clustered.manyLightSamples);
-    r.Field("clusteredMaxDistance", render.clustered.maxDistance);
-    r.Field("clusteredDebugHeatmap", render.clustered.debugHeatmap);
-    r.Field("clusteredForceAllLights", render.clustered.forceAllLights);
+    util::ReflectSettingFields(r, render.clustered, renderer::CLUSTERED_SETTINGS_FIELDS, util::SettingFormat::Project);
 }
 
+/// @brief 影の項目を [render] へ宣言する。キーの綴り (shadowResolution など) は項目一覧の InProject が持つ。
 void ReflectShadow(scene::IReflector& r, renderer::RenderSettings& render)
 {
+    // 影の ON/OFF は構造体の外のメンバーなので、先頭の項目として別に宣言する。
     r.Field("shadow", render.shadowEnabled);
-    util::IntegralField(r, "shadowResolution", render.shadow.mapResolution);
-    r.Field("shadowPcfRadius", render.shadow.pcfRadius);
-    r.Field("shadowAutoFitDistance", render.shadow.autoFitDistance);
-    r.Field("shadowCascadeCount", render.shadow.cascadeCount);
-    r.Field("shadowCascadeSplitLambda", render.shadow.cascadeSplitLambda);
-    r.Field("shadowCascadeBlend", render.shadow.cascadeBlend);
-    r.Field("pcssEnabled", render.shadow.pcssEnabled);
-    r.Field("pcssLightRadius", render.shadow.pcssLightRadius);
+    util::ReflectSettingFields(r, render.shadow, renderer::SHADOW_SETTINGS_FIELDS, util::SettingFormat::Project);
+}
+
+/// @brief RT 要求の真偽値を、TOML の真偽値だけから読み直す。
+/// @param[in] renderTable [render] 節。
+/// @param[out] request 読み直す RT 要求。真偽値でない値・キーが無い項目は false になる。
+/// @note TOML の整数 1 などを bool へ変換して RT を有効化しないため、Reflect の読み込みの後で厳密に読み直す。キーは項目一覧の projectKey。
+void ApplyStrictRayRequests(const toml::table& renderTable, renderer::RenderModeRequest& request)
+{
+    renderer::ForEachSettingField(renderer::RENDER_MODE_REQUEST_FIELDS, [&](const auto& field) {
+        if constexpr (std::is_same_v<typename std::remove_cvref_t<decltype(field)>::ValueType, bool>) {
+            const auto* value = renderTable.get_as<bool>(field.projectKey);
+            request.*(field.member) = value && value->get();
+        }
+    });
 }
 
 void ReflectPassOverrides(scene::IReflector& r, std::vector<renderer::RenderPassOverride>& overrides)
@@ -255,11 +220,7 @@ void ReflectRender(scene::IReflector& r, ProjectSettings& settings)
     r.BeginObject("render");
 
     util::NamedEnumField(r, "pipeline", render.pipeline, [](renderer::RenderingPipeline value) { return renderer::RENDERING_PIPELINE_TABLE.ToCString(value, "Forward"); }, [&render](std::string_view text) { return renderer::RENDERING_PIPELINE_TABLE.FromStringOr(text, render.pipeline); });
-    util::NamedEnumField(r, "mode", render.modeRequest.mode, RenderModeToString, RenderModeFromString);
-    util::NamedEnumField(r, "pathProfile", render.modeRequest.pathProfile, PathProfileToString, PathProfileFromString);
-    r.Field(KEY_RAY_SHADOW, render.modeRequest.rayShadow);
-    r.Field(KEY_RAY_REFLECTION, render.modeRequest.rayReflection);
-    r.Field(KEY_RAY_DIFFUSE_GI, render.modeRequest.rayDiffuseGi);
+    util::ReflectSettingFields(r, render.modeRequest, renderer::RENDER_MODE_REQUEST_FIELDS, util::SettingFormat::Project);
 
     // 読み込み側は GUID 参照のまま保持し、AssetManager の初期化後に解決する。
     const std::string encodedAsset = asset::EncodeGuidRef(settings.renderPipelineAssetPath);
@@ -567,14 +528,7 @@ bool ProjectSettings::LoadFromToml(std::string_view text)
         render.passOverrides = previousOverrides;
     }
     else {
-        // RT 要求は真偽値だけを受け付ける。TOML の整数 1 などを bool へ変換して RT を有効化しない。
-        const auto strictBool = [renderTable](const char* key) {
-            const auto* value = renderTable->get_as<bool>(key);
-            return value && value->get();
-        };
-        render.modeRequest.rayShadow     = strictBool(KEY_RAY_SHADOW);
-        render.modeRequest.rayReflection = strictBool(KEY_RAY_REFLECTION);
-        render.modeRequest.rayDiffuseGi  = strictBool(KEY_RAY_DIFFUSE_GI);
+        ApplyStrictRayRequests(*renderTable, render.modeRequest);
     }
 
     Sanitize(*this);

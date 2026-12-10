@@ -3,9 +3,11 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-02
 #pragma once
+#include <Graphics/Frame/View/Settings/SettingField.hpp>
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
+#include <tuple>
 
 namespace fbzz::renderer {
 
@@ -36,6 +38,27 @@ struct HybridQualitySettings {
     /// @brief 全項目が等しいかを比較する。
     bool operator==(const HybridQualitySettings&) const = default;
 };
+
+/// @brief HybridQualitySettings の項目一覧。全項目をアセット (.fzdata) と ProjectSettings.toml の `[render.hybrid]` が同じキーで保存する。
+/// @note 並びが Inspector の表示順と保存の呼び出し順になる。符号なし整数の範囲は IsHybridQualityValid の検査範囲と同じ値で、食い違いはテストが検出する。
+inline constexpr auto HYBRID_QUALITY_FIELDS = std::tuple{
+    AssetField("reflectionSamples", &HybridQualitySettings::reflectionSamples).Within(1, 64),
+    AssetField("reflectionResolutionDivisor", &HybridQualitySettings::reflectionResolutionDivisor).Within(1, 2),
+    AssetField("glassStochastic", &HybridQualitySettings::glassStochastic),
+    AssetField("historyLimit", &HybridQualitySettings::historyLimit).Within(1, 64),
+    AssetField("spatialRadius", &HybridQualitySettings::spatialRadius).Within(0, 2),
+    AssetField("glassBoundaryLimit", &HybridQualitySettings::glassBoundaryLimit).Within(1, 16),
+    AssetField("maxTraceDistance", &HybridQualitySettings::maxTraceDistance),
+    AssetField("maxHistoryMiB", &HybridQualitySettings::maxHistoryMiB).Within(1, 16384),
+    AssetField("maxProbeCapturesPerFrame", &HybridQualitySettings::maxProbeCapturesPerFrame).Within(0, 16),
+    AssetField("frameBudgetMs", &HybridQualitySettings::frameBudgetMs),
+    AssetField("asUpdateBudgetMs", &HybridQualitySettings::asUpdateBudgetMs),
+    AssetField("traceBudgetMs", &HybridQualitySettings::traceBudgetMs),
+    AssetField("reconstructionBudgetMs", &HybridQualitySettings::reconstructionBudgetMs),
+    AssetField("probeUpdateBudgetMs", &HybridQualitySettings::probeUpdateBudgetMs),
+};
+static_assert(IsCompleteSettingFieldList<HybridQualitySettings>(HYBRID_QUALITY_FIELDS),
+    "HybridQualitySettings にメンバーを足したら HYBRID_QUALITY_FIELDS へも 1 行足すこと。");
 
 /// @brief Hybrid 描画の設定が各処理の対応範囲に収まるか調べる。
 /// @param[in] value 反射、再構築、プローブ更新と GPU 時間の予算。

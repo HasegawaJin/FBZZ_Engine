@@ -4,7 +4,7 @@
 /// @date    2026-12-07
 #include "HybridQualityToml.hpp"
 #include <Core/Logger/Logger.hpp>
-#include <Engine/Serialization/ReflectorFields.hpp>
+#include <Engine/Serialization/SettingFieldReflect.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
 
 namespace fbzz::asset {
@@ -20,20 +20,8 @@ void ReflectHybridQuality(scene::IReflector& reflector, renderer::HybridQualityS
             quality = renderer::MakeHybridQualityPreset(static_cast<renderer::HybridQualityPreset>(preset));
         }
     }
-    util::BoundedUnsignedField(reflector, "reflectionSamples", quality.reflectionSamples, 1, 64);
-    util::BoundedUnsignedField(reflector, "reflectionResolutionDivisor", quality.reflectionResolutionDivisor, 1, 2);
-    reflector.Field("glassStochastic", quality.glassStochastic);
-    util::BoundedUnsignedField(reflector, "historyLimit", quality.historyLimit, 1, 64);
-    util::BoundedUnsignedField(reflector, "spatialRadius", quality.spatialRadius, 0, 2);
-    util::BoundedUnsignedField(reflector, "glassBoundaryLimit", quality.glassBoundaryLimit, 1, 16);
-    reflector.Field("maxTraceDistance", quality.maxTraceDistance);
-    util::BoundedUnsignedField(reflector, "maxHistoryMiB", quality.maxHistoryMiB, 1, 16384);
-    util::BoundedUnsignedField(reflector, "maxProbeCapturesPerFrame", quality.maxProbeCapturesPerFrame, 0, 16);
-    reflector.Field("frameBudgetMs", quality.frameBudgetMs);
-    reflector.Field("asUpdateBudgetMs", quality.asUpdateBudgetMs);
-    reflector.Field("traceBudgetMs", quality.traceBudgetMs);
-    reflector.Field("reconstructionBudgetMs", quality.reconstructionBudgetMs);
-    reflector.Field("probeUpdateBudgetMs", quality.probeUpdateBudgetMs);
+    // 項目の並び・範囲・キーは HYBRID_QUALITY_FIELDS が 1 か所で決める。アセットと ProjectSettings の [render.hybrid] が同じ宣言を使う。
+    util::ReflectSettingFields(reflector, quality, renderer::HYBRID_QUALITY_FIELDS, util::SettingFormat::Asset);
 }
 
 bool LoadHybridQuality(const toml::table& table, renderer::HybridQualitySettings& out)

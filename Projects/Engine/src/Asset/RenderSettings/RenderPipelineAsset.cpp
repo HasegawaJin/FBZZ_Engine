@@ -10,6 +10,7 @@
 #include <Core/Util/PathUtil.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
 #include <Engine/Serialization/ReflectorFields.hpp>
+#include <Engine/Serialization/SettingFieldReflect.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
 #include <Core/Logger/Logger.hpp>
 #include "HybridQualityToml.hpp"
@@ -18,7 +19,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <limits>
 #include <span>
 #include <sstream>
 #include <string>
@@ -28,35 +28,34 @@
 namespace fbzz::asset {
 namespace {
 
+/// @brief アセットが所有する項目だけを source から target へ複製する。Volume・環境・実行時設定・診断設定は target のまま残す。
+/// @param[in] source 複製元。
+/// @param[out] target 複製先。アセットが所有しない項目は変更しない。
 void CopyOwned(const renderer::RenderSettings& source, renderer::RenderSettings& target)
 {
+    // 機能別の構造体は、項目一覧で「アセットが持つ」と印を付けた項目だけを複製する。
+    // 項目を足したときの複製の書き足しは要らず、診断表示 (debugVisualizeCascades など) と Volume の項目は触らない。
+    constexpr renderer::SettingOwner OWNED = renderer::SettingOwner::Asset;
+    renderer::CopySettingFields(source.modeRequest, target.modeRequest, renderer::RENDER_MODE_REQUEST_FIELDS, OWNED);
+    renderer::CopySettingFields(source.hybridQuality, target.hybridQuality, renderer::HYBRID_QUALITY_FIELDS, OWNED);
+    renderer::CopySettingFields(source.shadow, target.shadow, renderer::SHADOW_SETTINGS_FIELDS, OWNED);
+    renderer::CopySettingFields(source.clustered, target.clustered, renderer::CLUSTERED_SETTINGS_FIELDS, OWNED);
+    renderer::CopySettingFields(source.froxelFog, target.froxelFog, renderer::FROXEL_FOG_SETTINGS_FIELDS, OWNED);
+
+    // 機能別の構造体にまだ入っていないばらのメンバーは 1 つずつ複製する。
     target.pipeline = source.pipeline;
-    target.modeRequest = source.modeRequest;
-    target.hybridQuality = source.hybridQuality;
     target.shadowEnabled = source.shadowEnabled;
-    const bool cascadeDebug = target.shadow.debugVisualizeCascades;
-    target.shadow = source.shadow;
-    target.shadow.debugVisualizeCascades = cascadeDebug;
     target.geometryDrawMode = source.geometryDrawMode;
     target.gpuInstancing = source.gpuInstancing;
     target.asyncCompute = source.asyncCompute;
-    target.clustered.enabled = source.clustered.enabled;
-    target.clustered.maxDistance = source.clustered.maxDistance;
-    target.clustered.manyLights = source.clustered.manyLights;
-    target.clustered.manyLightSamples = source.clustered.manyLightSamples;
     target.particleBudget = source.particleBudget;
     target.particleBudgetEnabled = source.particleBudgetEnabled;
-    target.froxelFog.gridX = source.froxelFog.gridX;
-    target.froxelFog.gridY = source.froxelFog.gridY;
-    target.froxelFog.gridZ = source.froxelFog.gridZ;
     target.schedulePolicy = source.schedulePolicy;
     target.passOverrides = source.passOverrides;
 }
 
 /// @brief 保存名の並び。添字が列挙値の整数表現で、既存の .fzdata の綴りと同じ。
 constexpr const char* PIPELINE_NAMES[] = {"Forward", "Deferred", "Forward+", "Deferred+"};
-constexpr const char* MODE_NAMES[] = {"Raster", "Hybrid", "PathTracing"};
-constexpr const char* PATH_PROFILE_NAMES[] = {"Reference", "Game"};
 constexpr const char* GEOMETRY_NAMES[] = {"cpu", "indirect", "mesh", "instances"};
 constexpr const char* SCHEDULE_POLICY_NAMES[] = {"RegistrationOrder", "MinimizeLifetimes"};
 
@@ -65,7 +64,7 @@ constexpr const char* SCHEDULE_POLICY_NAMES[] = {"RegistrationOrder", "MinimizeL
 namespace {
 
 /// @brief シャドウマップとフロクセルの寸法に使える符号付き整数の上限。
-constexpr auto MAX_SIGNED_DIMENSION = static_cast<uint32_t>(std::numeric_limits<int>::max());
+constexpr auto MAX_SIGNED_DIMENSION = static_cast<uint32_t>(renderer::MAX_SETTING_DIMENSION);
 
 /// @brief アセットに保存できる描画モード・パイプライン・スケジュール方針の範囲か調べる。
 /// @param[in] value 調べる設定。
@@ -117,7 +116,8 @@ bool ClusteredFroxelAndPassesValid(const renderer::RenderSettings& value)
 {
     // クラスター照明と霧グリッドの処理範囲を確認する。
     if (!std::isfinite(value.clustered.maxDistance) || value.clustered.maxDistance <= 0
-        || value.clustered.manyLightSamples < 1 || value.clustered.manyLightSamples > 32) {
+        || value.clustered.manyLightSamples < renderer::MIN_MANY_LIGHT_SAMPLES
+        || value.clustered.manyLightSamples > renderer::MAX_MANY_LIGHT_SAMPLES) {
         return false;
     }
     for (uint32_t dimension : {value.froxelFog.gridX, value.froxelFog.gridY, value.froxelFog.gridZ}) {
@@ -173,11 +173,7 @@ void ReflectRenderAndHybrid(scene::IReflector& reflector, renderer::RenderSettin
         util::LabeledEnumField(reflector, "pipeline", settings.pipeline, PIPELINE_NAMES);
         // UI の編集可否だけを制限し、TOML は保存済み RT 要求をそのまま保持する。
         reflector.SetFieldEnabled(core::DeveloperMode::IsEnabled());
-        util::LabeledEnumField(reflector, "mode", settings.modeRequest.mode, MODE_NAMES);
-        util::LabeledEnumField(reflector, "pathProfile", settings.modeRequest.pathProfile, PATH_PROFILE_NAMES);
-        reflector.Field("rayShadow", settings.modeRequest.rayShadow);
-        reflector.Field("rayReflection", settings.modeRequest.rayReflection);
-        reflector.Field("rayDiffuseGi", settings.modeRequest.rayDiffuseGi);
+        util::ReflectSettingFields(reflector, settings.modeRequest, renderer::RENDER_MODE_REQUEST_FIELDS, util::SettingFormat::Asset);
         reflector.SetFieldEnabled(true);
         util::LabeledEnumField(reflector, "geometryMode", settings.geometryDrawMode, GEOMETRY_NAMES);
         reflector.Field("gpuInstancing", settings.gpuInstancing);
@@ -197,21 +193,9 @@ void ReflectRenderAndHybrid(scene::IReflector& reflector, renderer::RenderSettin
 void ReflectShadowSection(scene::IReflector& reflector, renderer::RenderSettings& settings)
 {
     util::ObjectScope scope(reflector, "shadow");
-    auto& shadow = settings.shadow;
-    constexpr int MAX_DIMENSION = std::numeric_limits<int>::max();
+    // 影の ON/OFF は構造体の外のメンバーなので、先頭の項目として別に宣言する。
     reflector.Field("enabled", settings.shadowEnabled);
-    util::BoundedUnsignedField(reflector, "mapResolution", shadow.mapResolution, 1, MAX_DIMENSION);
-    reflector.IntRange("cascadeCount", shadow.cascadeCount, 1, renderer::kMaxShadowCascades);
-    reflector.FloatRange("cascadeSplitLambda", shadow.cascadeSplitLambda, 0, 1);
-    reflector.FloatRange("cascadeBlend", shadow.cascadeBlend, 0, 1);
-    reflector.Field("autoFitDistance", shadow.autoFitDistance);
-    reflector.IntRange("pcfRadius", shadow.pcfRadius, 0, 8);
-    reflector.Field("pcssEnabled", shadow.pcssEnabled);
-    reflector.Field("pcssLightRadius", shadow.pcssLightRadius);
-    util::BoundedUnsignedField(reflector, "punctualMapResolution", shadow.punctualMapResolution, 1, MAX_DIMENSION);
-    reflector.IntRange("punctualPcfRadius", shadow.punctualPcfRadius, 0, 8);
-    reflector.Field("maxShadowedPointLights", shadow.maxShadowedPointLights);
-    reflector.Field("punctualShadowDistance", shadow.punctualShadowDistance);
+    util::ReflectSettingFields(reflector, settings.shadow, renderer::SHADOW_SETTINGS_FIELDS, util::SettingFormat::Asset);
 }
 
 /// @brief clustered / particles / froxel セクションを登録する。
@@ -221,10 +205,7 @@ void ReflectClusteredParticlesFroxel(scene::IReflector& reflector, renderer::Ren
 {
     {
         util::ObjectScope scope(reflector, "clustered");
-        reflector.Field("enabled", settings.clustered.enabled);
-        reflector.Field("maxDistance", settings.clustered.maxDistance);
-        reflector.Field("manyLights", settings.clustered.manyLights);
-        reflector.IntRange("manyLightSamples", settings.clustered.manyLightSamples, 1, 32);
+        util::ReflectSettingFields(reflector, settings.clustered, renderer::CLUSTERED_SETTINGS_FIELDS, util::SettingFormat::Asset);
     }
     {
         util::ObjectScope scope(reflector, "particles");
@@ -232,11 +213,9 @@ void ReflectClusteredParticlesFroxel(scene::IReflector& reflector, renderer::Ren
         reflector.Field("budget", settings.particleBudget);
     }
     {
+        // 保存するのはグリッド寸法だけ。残りの項目は Volume が供給する。
         util::ObjectScope scope(reflector, "froxel");
-        constexpr int MAX_DIMENSION = std::numeric_limits<int>::max();
-        util::BoundedUnsignedField(reflector, "gridX", settings.froxelFog.gridX, 1, MAX_DIMENSION);
-        util::BoundedUnsignedField(reflector, "gridY", settings.froxelFog.gridY, 1, MAX_DIMENSION);
-        util::BoundedUnsignedField(reflector, "gridZ", settings.froxelFog.gridZ, 1, MAX_DIMENSION);
+        util::ReflectSettingFields(reflector, settings.froxelFog, renderer::FROXEL_FOG_SETTINGS_FIELDS, util::SettingFormat::Asset);
     }
 }
 
