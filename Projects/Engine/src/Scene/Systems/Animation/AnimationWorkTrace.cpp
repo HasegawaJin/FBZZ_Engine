@@ -1046,6 +1046,9 @@ AnimationActorFrame::AnimationActorFrame(bool simulating,const AnimationResource
     // 呼ばれるスレッド: アニメーションシステムの Update を実行するスレッド (フレームの先頭で 1 回)。
     // ここから c (ActorCapture) の非 atomic のメンバーを触るので、まず owned を try-lock する。取れなければ別のフレームがまだ握っているので、重なりとして数えて諦める (待たない)。
     // 取れた場合、フレームが終わるまで握り続ける。この間 c を触ってよいのは、このフレームを握るスレッドだけ。
+    // 前提 (1 スレッド前提): AnimationActorFrame の BeginActor / FinishActor / FinalizeSource / SetPopulation / CountExcluded は、同期なしで c の配列とカウンターを書く。
+    // try-lock が守るのは「別のフレーム同士の重なり」だけで、同じフレームの中でアニメーターを複数のワーカーが並列に更新して、これらを同時に呼ぶことは守らない。
+    // 現状の AnimatorSystem は 1 つのスレッドがアクターを順に更新するので成り立つ。アクター更新を並列化するときは、診断の収集を無効にするか、ワーカーごとの行へ分けて最後に併合する設計へ変える必要がある。
     ActorCaptureLease lease(c);
     if (!lease.acquired) {
         // 取れなかったスレッドは c の中身を一切触らず、数だけ atomic に足す。握っているスレッドが後で値の変化を見て「このフレームは重なりで不完全」と判定する (MarkOverlappedFrameIncomplete)。

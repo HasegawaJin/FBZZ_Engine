@@ -384,13 +384,13 @@ struct AutoBounds {
 
 /// @brief 入力範囲を呼び出し元スレッドで処理する。
 /// @note ベイク本体は共有プールのワーカーで実行されるため、内側から同じプールへ投入して待つと全ワーカーが塞がる。
-/// 名前は ParallelFor だが、実体は呼び出し元のスレッドで順に回す普通の for ループ (並列ではない)。
+/// 名前の通り、呼び出し元のスレッドで順に回す普通の for ループで、並列には動かない (以前は ParallelFor という紛らわしい名前だった)。
 /// 理由: ベイク全体 (RunNavMeshBake) がすでに TaskSystem のワーカー 1 本の上で動いている。その内側から同じプールへ更にタスクを投入して完了を待つと、
 /// 全ワーカーが「内側のタスクの完了を待つ外側のタスク」で埋まり、内側のタスクを実行できるワーカーが 1 本も残らず、全員が永遠に待つ (デッドロック: 誰も進めない状態) 恐れがある。
 /// 並列化し直すなら、ワーカーの中で待たずに済む構造 (完了待ちの間に自分で別タスクを実行する、など) が要る。
 /// 各呼び出し fn(i) は互いに独立した行を書く作りなので、将来並列化してもデータ競合 (同じメモリへの同期なしの書き込み) は起きにくい。
 template<class Fn>
-void ParallelFor(int count, Fn fn)
+void ForEachIndexSerially(int count, Fn fn)
 {
     for (int i = 0; i < count; ++i) {
         fn(i);
@@ -528,7 +528,7 @@ bool ComputeBakeBounds(const BakeInput& inp, BakeBounds& bounds, std::string& fa
 /// @brief 各角に Terrain の高さを書く。
 void SampleTerrainCorners(const BakeInput& inp, BakeGrid& g)
 {
-    ParallelFor(g.gridD + 1, [&](int cz) {
+    ForEachIndexSerially(g.gridD + 1, [&](int cz) {
         for (int cx = 0; cx <= g.gridW; ++cx) {
             const float wx = g.boundsMin.x + cx * g.cellSize;
             const float wz = g.boundsMin.z + cz * g.cellSize;
@@ -543,7 +543,7 @@ void SampleTerrainCorners(const BakeInput& inp, BakeGrid& g)
 /// @brief Walkable modifier の上面で角を持ち上げ、持ち上げた角に印を付ける。
 void RaiseCornersByWalkables(const BakeInput& inp, BakeGrid& g)
 {
-    ParallelFor(g.gridD + 1, [&](int cz) {
+    ForEachIndexSerially(g.gridD + 1, [&](int cz) {
         for (int cx = 0; cx <= g.gridW; ++cx) {
             const float wx = g.boundsMin.x + cx * g.cellSize;
             const float wz = g.boundsMin.z + cz * g.cellSize;
@@ -653,7 +653,7 @@ void ClassifyCell(const BakeInput& inp, BakeGrid& g, float maxSlopeCos, int ix, 
 void ClassifyCells(const BakeInput& inp, BakeGrid& g)
 {
     const float maxSlopeCos = std::cos(inp.maxSlopeAngleDeg * (kPi / 180.0f));
-    ParallelFor(g.gridD, [&](int iz) {
+    ForEachIndexSerially(g.gridD, [&](int iz) {
         for (int ix = 0; ix < g.gridW; ++ix) {
             ClassifyCell(inp, g, maxSlopeCos, ix, iz);
         }

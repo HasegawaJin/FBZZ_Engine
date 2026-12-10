@@ -162,12 +162,45 @@ std::shared_ptr<renderer::RenderInputs> PublishObjectGeometry(renderer::RenderIn
 }
 
 /// @note 材質抽出の再入で置換され得るため、コールバックをまたいでスロットを参照しない。
-/// 以下 3 つの thread_local は、抽出スレッドごとの静的形状キャッシュ。各スレッドが自分専用の実体を持つので、ロックは要らない。
+/// 以下 2 つの thread_local は、抽出スレッドごとの静的形状キャッシュ。各スレッドが自分専用の実体を持つので、ロックは要らない。
 /// 引き換えに、スレッドをまたいでは共有されない。別のスレッドで抽出するビューは、自分のキャッシュを最初から作る。
-/// 数値 (revision) もスレッドごとに独立して増えるので、別のスレッドの revision とは比較できない点に注意。
+/// そのため「キャッシュを無効にする」操作は、呼んだスレッドのキャッシュだけでは足りない (s_invalidationEpoch の説明を参照)。
 thread_local std::array<StaticSceneGeometry, 4> s_staticGeometry;
 thread_local size_t s_nextStaticGeometry = 0;
-thread_local uint64_t s_staticGeometryRevision = 0;
+
+/// 静的形状キャッシュの revision の発行元。全スレッドで 1 本の atomic にして、どのスレッドが発行した番号も重ならず比較できるようにする。
+/// 以前はスレッドごとに 0 から数えていたので、別のスレッドの revision と偶然同じ値になり、古い形状を再利用してしまう余地があった。
+/// 番号は互いに区別できればよく、ほかのデータの可視性を担わないので relaxed で足りる (可視性は s_invalidationEpoch の release/acquire が担う)。
+/// @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
+std::atomic<uint64_t> s_staticGeometryRevision{ 0 };
+
+/// InvalidateCachedMeshInputs が呼ばれた回数 (無効化の世代番号)。シーンを変更するスレッドが進め、各抽出スレッドが自分のキャッシュを読む前に比べる。
+/// 無効化の書き手は 1 つのスレッドでも、効かせたい相手のキャッシュは thread_local で別のスレッドにあるので、直接は書き換えられない。
+/// そこで「無効化があった」ことだけを共有の atomic に置き、各スレッドが読むときに自分の見た世代と比べて、違えば自分のキャッシュの revision を進める (遅延無効化)。
+/// 進める側は release、読む側は acquire で対にする。これで、無効化の前にシーンへ書いた変更 (位置や有効状態) が、世代の変化を見た抽出スレッドには必ず先に見える。
+/// relaxed だと、世代の変化は見えてもシーンの変更がまだ見えず、古い内容で再抽出してしまいうる。
+/// 世代は Scene を区別しない (全 Scene のキャッシュの revision が進む)。余分に進んでも、フレーム内の形状キャッシュを作り直すだけで、結果は変わらない。
+/// @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
+std::atomic<uint64_t> s_invalidationEpoch{ 0 };
+
+/// このスレッドのキャッシュがどの世代まで反映したか (thread_local なのでロック不要)。s_invalidationEpoch より小さければ、無効化を取り込んでいない。
+thread_local uint64_t s_observedInvalidationEpoch = 0;
+
+/// このスレッドの静的形状キャッシュへ、ほかのスレッドが行った無効化を取り込む。キャッシュを読む前に必ず呼ぶ。
+/// 呼ばれるスレッド: 抽出スレッド。自分の thread_local だけを書くのでロックは要らない。
+void ApplyPendingInvalidations()
+{
+    const uint64_t epoch = s_invalidationEpoch.load(std::memory_order_acquire);
+    if (epoch == s_observedInvalidationEpoch) {
+        return;
+    }
+    s_observedInvalidationEpoch = epoch;
+    for (auto& cache : s_staticGeometry) {
+        if (cache.scene) {
+            cache.revision = ++s_staticGeometryRevision;
+        }
+    }
+}
 
 /// @note 内部公開済みのスナップショットだけを記録し、索引のない場合は全項目から探索する。
 struct PreparedSnapshotItems {
@@ -382,6 +415,8 @@ std::shared_ptr<renderer::RenderInputs> ForkRenderInputsForMeshCompletion(
 StaticSceneGeometry* FindStaticGeometry(Scene& scene, bool create)
 {
     // 呼ばれるスレッド: 抽出スレッド。s_staticGeometry は thread_local なので、自分のスレッドのキャッシュだけを探す (ロック不要)。
+    // 探す前に、ほかのスレッドが行った InvalidateCachedMeshInputs を自分のキャッシュへ取り込む (取り込まないと、無効化したのに古い revision のまま形状を再利用してしまう)。
+    ApplyPendingInvalidations();
     // 同じシーン・同じ世代のものがあれば再利用する。無ければ create のときだけ、古いものを順に (リング状に) 上書きして作る。
     for (auto& cache : s_staticGeometry)
         if (cache.scene == &scene && cache.generation == scene.GetRenderSceneGeneration()) {
@@ -499,11 +534,13 @@ void InvalidateCachedMeshInputs(Scene& scene, EntityID entity)
     if (!entity.IsValid()) {
         return;
     }
-    // 呼ばれるスレッド: シーンを変更するスレッド (通常はメインスレッド)。FindStaticGeometry が見るのは thread_local の自分のスレッドのキャッシュだけで、ほかの抽出スレッドのキャッシュの revision は変わらない。
-    // 呼び出したスレッドと抽出するスレッドが同じなら効くが、別のスレッドで抽出していると、そのスレッドのキャッシュには無効化が伝わらない点に注意。
-    if (auto* cache = FindStaticGeometry(scene, false)) {
-        cache->revision = ++s_staticGeometryRevision;
-    }
+    // 呼ばれるスレッド: シーンを変更するスレッド (通常はメインスレッド)。抽出するスレッドと同じとは限らない。
+    // 静的形状のキャッシュは thread_local で、ここから他スレッドの分は書き換えられない。そこで共有の世代番号 (s_invalidationEpoch) を進めるだけにして、
+    // 各抽出スレッドが FindStaticGeometry で自分のキャッシュを読むときに世代を比べ、違えば revision を進める。これで、どのスレッドで抽出していても次の読み取りで作り直される。
+    // release で進めるのは、この呼び出しの前に行ったシーンの変更を、世代の変化を見たスレッドへ先に見せるため。
+    // scene は世代を区別しないので使わない (全 Scene のキャッシュが無効になる)。
+    static_cast<void>(scene);
+    s_invalidationEpoch.fetch_add(1, std::memory_order_release);
 }
 
 std::shared_ptr<const renderer::RenderInputs> PublishCompletedSkinningOutputs(RenderViewInputs& context)

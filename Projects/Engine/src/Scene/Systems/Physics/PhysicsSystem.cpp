@@ -203,6 +203,8 @@ struct SpatialDebugRequestState {
 struct SpatialDebugBridge {
     /// 要求が有効かの早見フラグ。無効のとき物理更新が mutex を取らずに済ませるための近道で、ほかのデータの可視性は mutex が担う。
     /// 書き込みは mutex の中で release、読み取りは acquire にしてある (理由は ReadSpatialDebugRequest 側に書いた)。
+    /// 使い方の決まり: enabled が false のときに「何もしない」近道として読むのは安全。しかし true を見ただけで request / snapshot / revision を読んではならない (読むときは必ず mutex を取り、中で改めて確かめる)。
+    /// true と見えた直後に、エディターが要求を無効にして request を reset していることがあり、mutex なしで読むと、破棄済みの shared_ptr を触るデータ競合になる。
     std::atomic<bool> enabled{false};
     std::mutex mutex; ///< revision・request・snapshot を守るミューテックス。
     uint64_t revision = 0; ///< 要求が変わるたびに増える版番号。mutex で守る。

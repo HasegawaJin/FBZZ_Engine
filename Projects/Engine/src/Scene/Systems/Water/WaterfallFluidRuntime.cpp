@@ -416,6 +416,7 @@ void UpdateWaterfallFluid(Scene& scene, GameObject& owner, WaterfallComponent& w
     // 流れ: 要求の確認 → クリップ更新の判定 → 前回のジョブの受け取り → 次フレームのジョブ投入。ジョブは常に最大 1 本しか走らせず、完了を受け取るまで次を投げない。
     // 流体の表示用のパーツを取り、要求が無いか、クリップが未設定のときは非表示にする。
     auto* part = scene.GetGameObject(waterfall.parts[FLUID_PART]);
+    // fluidViewDemand は、描画の抽出段 (RequestWaterfallFluidForView) が書き、ここ (シーン更新) が読んで下ろす非 atomic の bool。同時に走らない前提で成り立つ。理由は RequestWaterfallFluidForView の冒頭を参照。
     const bool requested = std::exchange(waterfall.fluidViewDemand, false);
     if (waterfall.fluidClip.empty()) {
         HideFluidPart(part);
@@ -467,6 +468,10 @@ void RequestWaterfallFluidForView(Scene& scene, const renderer::Camera& camera, 
 {
     // 呼ばれるスレッド: RenderSystem の抽出段 (スキニングの直後) から。シーン更新 (UpdateWaterfallFluid) と同時には走らない前提で、スレッド間の共有は無く、各滝へ「この画面で流体が見えるか」の要求フラグ (fluidViewDemand) を立てるだけ。
     // フラグは次の UpdateWaterfallFluid が std::exchange で読んで下ろす。書き手と読み手が同時に走らない (順番に呼ばれる) ので atomic にしていない。もし別スレッドで並走させるなら atomic か同期が要る。
+    // 同時に走らないことの確認 (2026-12-10 に呼び出し元を調べた結果): 書き手は RenderSystem.cpp のビュー描画 (RequestWaterfallFluidForView の呼び出し) で、Rendering 配下にはビューの抽出を別スレッドへ流す処理 (TaskSystem・async・jthread) が無く、1 フレームの描画は呼び出したスレッドの上で直列に進む。
+    // 読み手は SystemScheduler の Phase (RuntimeMeshSystem 経由) で、Phase は描画より前に直列に終わる (SystemScheduler::Update の説明を参照)。ワーカーで走るバッチはあっても、同じ Phase の中だけで、描画のビュー処理とは重ならない。
+    // この前提を崩す変更 (描画の並列化、シーン更新と描画の重ね合わせ) を入れるときは、WaterfallComponent::fluidViewDemand を std::atomic<bool> にして、ここの書き込みと UpdateWaterfallFluid の std::exchange の両方の順序 (relaxed で足りる、ほかのデータの可視性を担わない) を決める。
+    // 実行時の確認は入れていない: 読み手の Phase のシステムはワーカー上でも走りうるため「メインスレッド限定」の assert は誤りになり、スレッド ID を比べる既存の共通の仕組み (Core・Engine のヘッダーを検索したが無し) も無い。
     const float projection = std::abs(camera.GetProjectionMatrix().m[1][1]) * static_cast<float>(height);
     for (const auto id : scene.GetEntities<WaterfallComponent>()) {
         auto& waterfall = *scene.GetComponent<WaterfallComponent>(id);

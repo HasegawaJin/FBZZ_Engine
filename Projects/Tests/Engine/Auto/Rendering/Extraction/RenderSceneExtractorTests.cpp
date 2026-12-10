@@ -22,6 +22,7 @@
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServicesBridge.hpp"
 #include "../../../../../Engine/src/Rendering/Extraction/MaterialDemandTrace.hpp"
 #include <limits>
+#include <thread>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include <TestKit/Support/TempDir.hpp>
@@ -2254,6 +2255,28 @@ TEST_F(RenderSceneExtractorMaterialTest, MeshNotificationsInvalidateSameFrameGeo
     owner.GetComponent<scene::MeshRenderer>()->enabled = true;
     scene::InvalidateCachedMeshInputs(m_scene, owner.GetID());
     EXPECT_EQ(ExtractView({}, cache)->Objects().size(), 1u);
+}
+
+/// @brief 別スレッドから InvalidateCachedMeshInputs を呼んでも、抽出スレッドのキャッシュが次の読み取りで作り直される。
+/// 静的形状キャッシュは thread_local なので、呼んだスレッドのキャッシュだけを進める実装では、ここで古い形状が返ってしまう (修正前の不具合)。
+TEST_F(RenderSceneExtractorMaterialTest, InvalidationFromAnotherThreadRebuildsExtractionThreadCache)
+{
+    auto& owner = StaticObject();
+    scene::RenderFrameGeometryCache cache;
+    const auto first = ExtractView({}, cache);
+    const auto shared = ExtractView({}, cache);
+    ASSERT_EQ(first->Objects().size(), 1u);
+    EXPECT_EQ(first->Objects().data(), shared->Objects().data());
+
+    owner.transform.position = owner.transform.worldPosition = {21, 2, 3};
+    const auto ownerId = owner.GetID();
+    std::thread invalidator([&] { scene::InvalidateCachedMeshInputs(m_scene, ownerId); });
+    invalidator.join();
+
+    const auto moved = ExtractView({}, cache);
+    ASSERT_EQ(moved->Objects().size(), 1u);
+    EXPECT_NE(moved->Objects().data(), first->Objects().data());
+    EXPECT_FLOAT_EQ(moved->Objects()[0].world.m[0][3], 21);
 }
 
 /// @brief Compact frame geometry rebuilds moved bounds and renderer membership every frame.

@@ -257,6 +257,11 @@ public:
         return m_displayed ? m_texture.Get() : renderer::ResourceHandle<renderer::TextureTag>{};
     }
 
+    /// 停止を要求だけして、終了は待たない。呼ばれるスレッド: UI の描画を行うスレッド。
+    /// 複数の動画をやめるとき、先に全部へ要求を出してから順に破棄 (join) すると、各ワーカーの ReadSample の完了待ちが重なり、描画スレッドが止まる時間は最も遅い 1 本分で済む。
+    /// 1 本ずつ「要求 → join」を繰り返すと、待ち時間が足し算になる。request_stop は何度呼んでも安全 (2 回目以降は何もしない)。
+    void RequestStop() { m_worker.request_stop(); }
+
     bool seen = false; ///< 現在の UI 描画で動画を参照した要素があるか。
 
 private:
@@ -273,7 +278,17 @@ private:
             return;
         }
         if (SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET))) {
-            if (!ReadLoop(stop, path) && !stop.stop_requested()) {
+            // 例外の扱い: std::jthread の本体から例外が外へ出ると std::terminate でプロセスごと落ちる (捕まえる側がほかに無い)。
+            // メモリ不足 (フレームの確保失敗) や Media Foundation 周りの想定外の例外でゲーム全体を落とさないよう、ここで捕まえて「再生失敗」(ReadLoop が false を返したのと同じ状態) にする。
+            // 失敗した動画は、キューが空になったあと最後に表示したフレームを保つだけで、描画スレッドの Update はそのまま動く。
+            // reader (ComPtr) は ReadLoop の局所変数なので、例外で抜けても MFShutdown より前に解放される。
+            bool succeeded = false;
+            try {
+                succeeded = ReadLoop(stop, path);
+            } catch (...) {
+                FBZZ_LOG_WARN("UI video decode threw an exception: %s", util::path_util::ToUtf8(path).c_str());
+            }
+            if (!succeeded && !stop.stop_requested()) {
                 FBZZ_LOG_WARN("UI video playback stopped: %s", util::path_util::ToUtf8(path).c_str());
             }
             MFShutdown();
@@ -318,9 +333,15 @@ private:
             // ここからはロックの外。ReadSample は動画の読み込みとデコードを行う重い呼び出しで、同期して戻るまで眠る (ブロッキング)。
             // ロックを持ったまま呼ぶと、描画スレッドの Update がロックを取れず UI が止まるので、ロックは手放してある。
             // 注意: この呼び出し中は停止要求を確認できない。デストラクターの join は、ここが戻るまで待つ。
+            // 同期モードの ReadSample を、別スレッドから途中で打ち切る手段は無い (Flush も同期の読み取りの完了を待つ)。そのため、停止の早さは「1 回の ReadSample が戻るまで」が下限になる。
+            // 代わりに、戻った直後に停止要求を確かめ、重い画素変換 (ReadUIVideoPixels) とキューへの積み込みを省いて、すぐ抜ける。
+            // @see https://learn.microsoft.com/en-us/windows/win32/api/mfreadwrite/nf-mfreadwrite-imfsourcereader-flush IMFSourceReader::Flush
             if (FAILED(reader->ReadSample(VIDEO, 0, nullptr, &flags, &timestamp, &sample))
                 || (flags & MF_SOURCE_READERF_ERROR)) {
                 return false;
+            }
+            if (stop.stop_requested()) {
+                return true;
             }
             // 圧縮ストリームは最初のサンプルと一緒に出力形式の確定を通知することがある。
             if ((flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) && !ReadUIVideoFormat(*reader.Get(), format)) {
@@ -386,6 +407,14 @@ void UIVideoSetDeleter::operator()(UIVideoSet* set) const
 {
     // 呼ばれるスレッド: UI の描画を行うスレッド (context.video をリセット・破棄するとき)。UIVideoSet を破棄すると、中の各 UIVideoStream の jthread が停止して join する。
     // つまり、動画をやめる (シーンが変わる・再生が止まる) とこの呼び出しで、ワーカーの終了を待つ。ReadSample の最中なら、その呼び出しが戻るまで描画スレッドが待たされる点に注意。
+    // 待ちを短くするため、破棄の前に全ストリームへ停止要求だけを先に出す。こうすると、全ワーカーが並行して終わりへ向かい、join の待ちは最も遅い 1 本分になる。
+    if (set) {
+        for (auto& [path, source] : set->sources) {
+            if (source) {
+                source->RequestStop();
+            }
+        }
+    }
     std::unique_ptr<UIVideoSet> owned(set);
 }
 
@@ -411,6 +440,12 @@ void EndUIVideoFrame(UISystemContext& context)
     if (context.video) {
         // このフレームで誰にも参照されなかった動画を破棄する。破棄は UIVideoStream のデストラクター (ワーカーの停止と join) を伴う。
         // seen は描画スレッドだけが読み書きする旗なので、atomic ではない。
+        // 破棄 (join) の前に、参照されなかった全ストリームへ停止要求を先に出す。こうすると、ワーカーの終了待ちが重ならず並行になり、描画スレッドの停止は最も遅い 1 本分で済む。
+        for (auto& [path, source] : context.video->sources) {
+            if (!source->seen) {
+                source->RequestStop();
+            }
+        }
         std::erase_if(context.video->sources, [](const auto& entry) { return !entry.second->seen; });
     }
 }
