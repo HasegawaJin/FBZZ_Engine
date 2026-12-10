@@ -75,161 +75,203 @@ void ReflectBitmask(IReflector& r, const char* name, uint32_t& value)
 
 } // namespace
 
-void ParticleEmitterSettings::Reflect(IReflector& r)
+namespace {
+
+/// @brief 基本の設定 (有効・色・サイズ・寿命・発生量・再生制御・乱数・マテリアル)を登録する。
+void ReflectEmissionBasics(IReflector& r, ParticleEmitterSettings& s)
 {
-    r.Field("enabled", enabled);
-    r.Field("emitPosition", emitPosition);
-    r.Field("emitVelocity", emitVelocity);
-    r.Field("velocitySpread", velocitySpread);
-    r.ColorField("colorStart", colorStart);
-    r.ColorField("colorEnd", colorEnd);
-    r.Field("sizeStart", sizeStart);
-    r.Field("sizeEnd", sizeEnd);
-    r.Field("lifetime", lifetime);
-    r.Field("lifetimeRandom", lifetimeRandom);
-    r.Field("emitRate", emitRate);
-    r.Field("maxParticles", maxParticles);
-    r.Field("playing", playing);
-    r.Field("loop", loop);
-    r.Field("duration", duration);
-    r.Field("startDelay", startDelay);
-    r.Field("clearOnStop", clearOnStop);
+    r.Field("enabled", s.enabled);
+    r.Field("emitPosition", s.emitPosition);
+    r.Field("emitVelocity", s.emitVelocity);
+    r.Field("velocitySpread", s.velocitySpread);
+    r.ColorField("colorStart", s.colorStart);
+    r.ColorField("colorEnd", s.colorEnd);
+    r.Field("sizeStart", s.sizeStart);
+    r.Field("sizeEnd", s.sizeEnd);
+    r.Field("lifetime", s.lifetime);
+    r.Field("lifetimeRandom", s.lifetimeRandom);
+    r.Field("emitRate", s.emitRate);
+    r.Field("maxParticles", s.maxParticles);
+    r.Field("playing", s.playing);
+    r.Field("loop", s.loop);
+    r.Field("duration", s.duration);
+    r.Field("startDelay", s.startDelay);
+    r.Field("clearOnStop", s.clearOnStop);
     // IReflector は uint32_t 非対応のため int 経由で編集・保存する。
-    int seed = static_cast<int>(randomSeed);
+    int seed = static_cast<int>(s.randomSeed);
     r.Field("randomSeed", seed);
-    randomSeed = static_cast<uint32_t>(seed < 1 ? 1 : seed);
-    r.Field("materialPath", materialPath);
-    r.Field("meshParticlePath", meshParticlePath);
+    s.randomSeed = static_cast<uint32_t>(seed < 1 ? 1 : seed);
+    r.Field("materialPath", s.materialPath);
+    r.Field("meshParticlePath", s.meshParticlePath);
+}
+
+/// @brief 発生形状と、そのサイズ・メッシュの指定を登録する。
+void ReflectEmitterShape(IReflector& r, ParticleEmitterSettings& s)
+{
     // 発生形状と、そのサイズ・メッシュの指定。
-    ReflectClampedEnum(r, "shape", shape, 4);
-    r.Field("sphereRadius", sphereRadius);
-    r.Field("coneAngleDegrees", coneAngleDegrees);
-    r.Field("coneRadius", coneRadius);
-    r.Field("boxExtents", boxExtents);
-    r.Field("meshShapePath", meshShapePath);
-    r.Field("meshShapeIndex", meshShapeIndex);
-    r.Field("meshShapeScale", meshShapeScale);
-    r.Field("meshShapeFollowSkinnedAnimation", meshShapeFollowSkinnedAnimation);
-    r.Field("meshShapeNormalVelocity", meshShapeNormalVelocity);
+    ReflectClampedEnum(r, "shape", s.shape, 4);
+    r.Field("sphereRadius", s.sphereRadius);
+    r.Field("coneAngleDegrees", s.coneAngleDegrees);
+    r.Field("coneRadius", s.coneRadius);
+    r.Field("boxExtents", s.boxExtents);
+    r.Field("meshShapePath", s.meshShapePath);
+    r.Field("meshShapeIndex", s.meshShapeIndex);
+    r.Field("meshShapeScale", s.meshShapeScale);
+    r.Field("meshShapeFollowSkinnedAnimation", s.meshShapeFollowSkinnedAnimation);
+    r.Field("meshShapeNormalVelocity", s.meshShapeNormalVelocity);
+}
 
+/// @brief 並べ替え・シミュレーション方式・描画方式と、見た目の設定を登録する。
+void ReflectRenderAppearance(IReflector& r, ParticleEmitterSettings& s)
+{
     // 並べ替え・シミュレーション方式・描画方式を、範囲内へ丸めて読み書きする。
-    ReflectClampedEnum(r, "sortMode", sortMode, 1);
-    ReflectClampedEnum(r, "simulationMode", simulationMode, 1);
-    ReflectClampedEnum(r, "simulationSpace", simulationSpace, 1);
-    ReflectClampedEnum(r, "renderMode", renderMode, 3);
+    ReflectClampedEnum(r, "sortMode", s.sortMode, 1);
+    ReflectClampedEnum(r, "simulationMode", s.simulationMode, 1);
+    ReflectClampedEnum(r, "simulationSpace", s.simulationSpace, 1);
+    ReflectClampedEnum(r, "renderMode", s.renderMode, 3);
     // 伸びる描画、サイズ・色の曲線、回転、プリウォームなど見た目の設定。
-    r.Field("stretchedVelocityScale", stretchedVelocityScale);
-    r.Field("stretchedLengthScale", stretchedLengthScale);
-    r.Field("sizeCurvePower", sizeCurvePower);
-    r.Field("colorCurvePower", colorCurvePower);
-    r.Field("angularVelocityMin", angularVelocityMin);
-    r.Field("angularVelocityMax", angularVelocityMax);
-    r.Field("randomStartRotation", randomStartRotation);
-    r.Field("renderPriority", renderPriority);
-    r.Field("sizeAxisScale", sizeAxisScale);
-    r.Field("colorVariation", colorVariation);
-    r.Field("inheritVelocity", inheritVelocity);
-    r.Field("useSizeCurve", useSizeCurve);
-    r.Field("useVelocityCurve", useVelocityCurve);
-    r.Field("useColorGradient", useColorGradient);
-    r.Field("rateOverDistance", rateOverDistance);
-    r.Field("prewarm", prewarm);
-    ReflectClampedEnum(r, "gradientColorSpace", colorGradient.colorSpace, 2);
-    // カリング・LOD・フローフィールドの受け取り設定。
-    r.Field("cullingEnabled", culling.cullingEnabled);
-    r.Field("cullingBoundsPadding", culling.cullingBoundsPadding);
-    r.Field("lodEnabled", culling.lodEnabled);
-    r.Field("lodNearDistance", culling.lodNearDistance);
-    r.Field("lodFarDistance", culling.lodFarDistance);
-    r.Field("lodNearRateScale", culling.lodNearRateScale);
-    r.Field("lodFarRateScale", culling.lodFarRateScale);
-    r.Field("screenCoverageThreshold", culling.screenCoverageThreshold);
-    r.Field("pauseWhenCulled", culling.pauseWhenCulled);
-    r.Field("receiveFlowFields", receiveFlowFields);
-    // IReflector は符号なし整数を扱わない。ビットパターンは int 経由でも保たれる。
-    ReflectBitmask(r, "flowFieldChannels", flowFieldChannels);
-    // 粒子だけの加速度と、流れへの結合。どちらも «場» から出した値。
-    r.Field("gravity", gravity);
-    r.Field("flowCoupling", flowCoupling);
+    r.Field("stretchedVelocityScale", s.stretchedVelocityScale);
+    r.Field("stretchedLengthScale", s.stretchedLengthScale);
+    r.Field("sizeCurvePower", s.sizeCurvePower);
+    r.Field("colorCurvePower", s.colorCurvePower);
+    r.Field("angularVelocityMin", s.angularVelocityMin);
+    r.Field("angularVelocityMax", s.angularVelocityMax);
+    r.Field("randomStartRotation", s.randomStartRotation);
+    r.Field("renderPriority", s.renderPriority);
+    r.Field("sizeAxisScale", s.sizeAxisScale);
+    r.Field("colorVariation", s.colorVariation);
+    r.Field("inheritVelocity", s.inheritVelocity);
+    r.Field("useSizeCurve", s.useSizeCurve);
+    r.Field("useVelocityCurve", s.useVelocityCurve);
+    r.Field("useColorGradient", s.useColorGradient);
+    r.Field("rateOverDistance", s.rateOverDistance);
+    r.Field("prewarm", s.prewarm);
+    ReflectClampedEnum(r, "gradientColorSpace", s.colorGradient.colorSpace, 2);
+}
 
+/// @brief カリング・LOD・フローフィールドの受け取り設定を登録する。
+void ReflectCullingAndFlow(IReflector& r, ParticleEmitterSettings& s)
+{
+    // カリング・LOD・フローフィールドの受け取り設定。
+    r.Field("cullingEnabled", s.culling.cullingEnabled);
+    r.Field("cullingBoundsPadding", s.culling.cullingBoundsPadding);
+    r.Field("lodEnabled", s.culling.lodEnabled);
+    r.Field("lodNearDistance", s.culling.lodNearDistance);
+    r.Field("lodFarDistance", s.culling.lodFarDistance);
+    r.Field("lodNearRateScale", s.culling.lodNearRateScale);
+    r.Field("lodFarRateScale", s.culling.lodFarRateScale);
+    r.Field("screenCoverageThreshold", s.culling.screenCoverageThreshold);
+    r.Field("pauseWhenCulled", s.culling.pauseWhenCulled);
+    r.Field("receiveFlowFields", s.receiveFlowFields);
+    // IReflector は符号なし整数を扱わない。ビットパターンは int 経由でも保たれる。
+    ReflectBitmask(r, "flowFieldChannels", s.flowFieldChannels);
+    // 粒子だけの加速度と、流れへの結合。どちらも «場» から出した値。
+    r.Field("gravity", s.gravity);
+    r.Field("flowCoupling", s.flowCoupling);
+}
+
+/// @brief 速度による見た目と、衝突の設定を登録する。
+void ReflectSpeedAndCollision(IReflector& r, ParticleEmitterSettings& s)
+{
     // ここから下は以前 Reflect に無く、コーデックにしか居なかった 44 項目
     // シーン保存はコーデック経由だが、AI バス (EditorBusDispatcher) と汎用 Inspector は
     // Reflect() を使う。片方にしかないと「保存されるが外から読めない」まま気付けない。
 
     // 速度による見た目
-    r.Field("speedRange", speedRange);
-    r.Field("useSpeedSizeCurve", useSpeedSizeCurve);
-    r.Field("useSpeedColorGradient", useSpeedColorGradient);
-    r.Field("useRotationCurve", useRotationCurve);
-    r.Field("useDragCurve", useDragCurve);
-    r.Field("useEmitRateCurve", useEmitRateCurve);
+    r.Field("speedRange", s.speedRange);
+    r.Field("useSpeedSizeCurve", s.useSpeedSizeCurve);
+    r.Field("useSpeedColorGradient", s.useSpeedColorGradient);
+    r.Field("useRotationCurve", s.useRotationCurve);
+    r.Field("useDragCurve", s.useDragCurve);
+    r.Field("useEmitRateCurve", s.useEmitRateCurve);
 
     // 衝突
     // 衝突の設定。
-    ReflectClampedEnum(r, "collisionMode", collisionMode, 3);
-    ReflectClampedEnum(r, "collisionResponse", collisionResponse, 2);
-    r.Field("collisionRadius", collisionRadius);
-    r.Field("collisionBounciness", collisionBounciness);
-    r.Field("collisionDamping", collisionDamping);
-    r.Field("collisionPlaneY", collisionPlaneY);
+    ReflectClampedEnum(r, "collisionMode", s.collisionMode, 3);
+    ReflectClampedEnum(r, "collisionResponse", s.collisionResponse, 2);
+    r.Field("collisionRadius", s.collisionRadius);
+    r.Field("collisionBounciness", s.collisionBounciness);
+    r.Field("collisionDamping", s.collisionDamping);
+    r.Field("collisionPlaneY", s.collisionPlaneY);
     // flowFieldChannels と同じ理由で int 経由 (IReflector は符号なし整数を扱わない)。
-    ReflectBitmask(r, "collisionLayerMask", collisionLayerMask);
+    ReflectBitmask(r, "collisionLayerMask", s.collisionLayerMask);
+}
 
+/// @brief 黒体放射・トレイル・パーティクルライトの設定を登録する。
+void ReflectBlackbodyTrailLight(IReflector& r, ParticleEmitterSettings& s)
+{
     // 黒体放射
     // 黒体放射、トレイル、パーティクルライトの設定。
-    r.Field("blackbodyEnabled", blackbodyEnabled);
-    r.Field("blackbodyReferenceTemperature", blackbodyReferenceTemperature);
-    r.Field("blackbodyIntensity", blackbodyIntensity);
+    r.Field("blackbodyEnabled", s.blackbodyEnabled);
+    r.Field("blackbodyReferenceTemperature", s.blackbodyReferenceTemperature);
+    r.Field("blackbodyIntensity", s.blackbodyIntensity);
 
     // per-particle トレイル
-    r.Field("trailEnabled", trail.trailEnabled);
-    r.Field("trailPointCount", trail.trailPointCount);
-    r.Field("trailSampleInterval", trail.trailSampleInterval);
-    r.Field("trailWidthScale", trail.trailWidthScale);
-    r.Field("trailAlphaScale", trail.trailAlphaScale);
-    r.ColorField("trailColorTint", trail.trailColorTint);
-    r.Field("trailRibbon", trail.trailRibbon);
-    r.Field("trailRibbonWidth", trail.trailRibbonWidth);
+    r.Field("trailEnabled", s.trail.trailEnabled);
+    r.Field("trailPointCount", s.trail.trailPointCount);
+    r.Field("trailSampleInterval", s.trail.trailSampleInterval);
+    r.Field("trailWidthScale", s.trail.trailWidthScale);
+    r.Field("trailAlphaScale", s.trail.trailAlphaScale);
+    r.ColorField("trailColorTint", s.trail.trailColorTint);
+    r.Field("trailRibbon", s.trail.trailRibbon);
+    r.Field("trailRibbonWidth", s.trail.trailRibbonWidth);
 
     // 粒子を点光源にする
-    r.Field("lightEnabled", light.lightEnabled);
-    r.Field("lightRatio", light.lightRatio);
-    r.Field("lightMaxCount", light.lightMaxCount);
-    r.Field("lightRange", light.lightRange);
-    r.Field("lightRangeFromSize", light.lightRangeFromSize);
-    r.Field("lightIntensity", light.lightIntensity);
-    r.Field("lightUseParticleColor", light.lightUseParticleColor);
-    r.ColorField("lightColor", light.lightColor);
-    r.Field("lightFadeWithAlpha", light.lightFadeWithAlpha);
+    r.Field("lightEnabled", s.light.lightEnabled);
+    r.Field("lightRatio", s.light.lightRatio);
+    r.Field("lightMaxCount", s.light.lightMaxCount);
+    r.Field("lightRange", s.light.lightRange);
+    r.Field("lightRangeFromSize", s.light.lightRangeFromSize);
+    r.Field("lightIntensity", s.light.lightIntensity);
+    r.Field("lightUseParticleColor", s.light.lightUseParticleColor);
+    r.ColorField("lightColor", s.light.lightColor);
+    r.Field("lightFadeWithAlpha", s.light.lightFadeWithAlpha);
+}
 
+/// @brief サブエミッターと、カーブ・グラデーション・Burst・内蔵の力を登録する。
+void ReflectSubEmittersAndCurves(IReflector& r, ParticleEmitterSettings& s)
+{
     // サブエミッター (scopeRoot はランタイム専用なので出さない)
     // サブエミッターの設定。
-    r.Field("birthSubEmitter", birthSubEmitter);
-    r.Field("deathSubEmitter", deathSubEmitter);
-    r.Field("collisionSubEmitter", collisionSubEmitter);
-    r.Field("subEmitterBurstCount", subEmitterBurstCount);
-    r.Field("subEmitterInheritVelocity", subEmitterInheritVelocity);
+    r.Field("birthSubEmitter", s.birthSubEmitter);
+    r.Field("deathSubEmitter", s.deathSubEmitter);
+    r.Field("collisionSubEmitter", s.collisionSubEmitter);
+    r.Field("subEmitterBurstCount", s.subEmitterBurstCount);
+    r.Field("subEmitterInheritVelocity", s.subEmitterInheritVelocity);
 
     // カーブとグラデーション。IReflector は専用の仮想関数を持っているので、
     // コーデックの手書きと同じ形をそのまま表現できる。
     // 寿命・速度に応じたカーブとグラデーション。
     r.BeginField("sizeCurve", "Size over Lifetime");
-    r.Field("sizeCurve", sizeCurve);
+    r.Field("sizeCurve", s.sizeCurve);
     r.EndField();
-    r.Field("velocityCurve", velocityCurve);
-    r.Field("rotationCurve", rotationCurve);
-    r.Field("dragCurve", dragCurve);
-    r.Field("emitRateCurve", emitRateCurve);
-    r.Field("speedSizeCurve", speedSizeCurve);
+    r.Field("velocityCurve", s.velocityCurve);
+    r.Field("rotationCurve", s.rotationCurve);
+    r.Field("dragCurve", s.dragCurve);
+    r.Field("emitRateCurve", s.emitRateCurve);
+    r.Field("speedSizeCurve", s.speedSizeCurve);
     r.BeginField("temperatureCurve", "Temperature (K)");
     r.SetFieldMax(3000.0f);
-    r.Field("temperatureCurve", temperatureCurve);
+    r.Field("temperatureCurve", s.temperatureCurve);
     r.EndField();
-    r.Field("colorGradient", colorGradient);
-    r.Field("speedColorGradient", speedColorGradient);
+    r.Field("colorGradient", s.colorGradient);
+    r.Field("speedColorGradient", s.speedColorGradient);
 
-    ReflectParticleBursts(r, bursts);
-    ReflectLocalForces(r, localForces);
+    ReflectParticleBursts(r, s.bursts);
+    ReflectLocalForces(r, s.localForces);
+}
+
+} // namespace
+
+void ParticleEmitterSettings::Reflect(IReflector& r)
+{
+    ReflectEmissionBasics(r, *this);
+    ReflectEmitterShape(r, *this);
+    ReflectRenderAppearance(r, *this);
+    ReflectCullingAndFlow(r, *this);
+    ReflectSpeedAndCollision(r, *this);
+    ReflectBlackbodyTrailLight(r, *this);
+    ReflectSubEmittersAndCurves(r, *this);
 }
 
 void RefreshParticleRuntimeGradient(const ParticleEmitterSettings& settings, ParticleRuntime& runtime)

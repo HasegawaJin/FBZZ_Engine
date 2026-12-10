@@ -84,6 +84,42 @@ bool LoadMeshInstancesAsset(std::string_view path, MeshInstancesAsset& out)
     return mesh_instances_serialization::ReadFile(path, text) && DeserializeMeshInstancesAsset(text, path, out);
 }
 
+namespace {
+
+/// @brief placements テーブルの個体 (ID・位置・回転・スケール) を検証して読む。
+/// @param[in] parsed 解析済みの TOML。
+/// @param[out] values 読んだ個体。
+/// @return 配列の長さが揃い、各値が有効なら true。
+bool ReadPlacements(const toml::parse_result& parsed, std::vector<renderer::InstancePlacement>& values)
+{
+    using namespace mesh_instances_serialization;
+    const auto* placements = parsed["placements"].as_table();
+    const auto* ids = placements ? (*placements)["ids"].as_array() : nullptr;
+    const auto* positions = placements ? (*placements)["positions"].as_array() : nullptr;
+    const auto* rotations = placements ? (*placements)["rotations"].as_array() : nullptr;
+    const auto* scales = placements ? (*placements)["scales"].as_array() : nullptr;
+    if (!ids || ids->size() > 1048576 || !positions || !rotations || !scales
+        || positions->size() != ids->size() || rotations->size() != ids->size() || scales->size() != ids->size()) {
+        return false;
+    }
+    values.reserve(ids->size());
+    for (size_t i = 0; i < ids->size(); ++i) {
+        renderer::InstancePlacement value;
+        const auto id = (*ids)[i].value<int64_t>();
+        if (!id || *id <= 0 || *id > std::numeric_limits<int>::max()
+            || !ReadVector((*positions)[i], value.position) || !ReadVector((*rotations)[i], value.eulerRadians)
+            || !ReadVector((*scales)[i], value.scale)) {
+            return false;
+        }
+        value.id = static_cast<uint32_t>(*id);
+        value.active = true;
+        values.push_back(value);
+    }
+    return true;
+}
+
+} // namespace
+
 bool DeserializeMeshInstancesAsset(std::string_view text, std::string_view sourcePath, MeshInstancesAsset& out)
 {
     using namespace mesh_instances_serialization;
@@ -105,28 +141,9 @@ bool DeserializeMeshInstancesAsset(std::string_view text, std::string_view sourc
     if (!ReadDefinition(parsed.table(), parts, heights)) {
         return false;
     }
-    const auto* placements = parsed["placements"].as_table();
-    const auto* ids = placements ? (*placements)["ids"].as_array() : nullptr;
-    const auto* positions = placements ? (*placements)["positions"].as_array() : nullptr;
-    const auto* rotations = placements ? (*placements)["rotations"].as_array() : nullptr;
-    const auto* scales = placements ? (*placements)["scales"].as_array() : nullptr;
-    if (!ids || ids->size() > 1048576 || !positions || !rotations || !scales
-        || positions->size() != ids->size() || rotations->size() != ids->size() || scales->size() != ids->size()) {
-        return false;
-    }
     std::vector<renderer::InstancePlacement> values;
-    values.reserve(ids->size());
-    for (size_t i = 0; i < ids->size(); ++i) {
-        renderer::InstancePlacement value;
-        const auto id = (*ids)[i].value<int64_t>();
-        if (!id || *id <= 0 || *id > std::numeric_limits<int>::max()
-            || !ReadVector((*positions)[i], value.position) || !ReadVector((*rotations)[i], value.eulerRadians)
-            || !ReadVector((*scales)[i], value.scale)) {
-            return false;
-        }
-        value.id = static_cast<uint32_t>(*id);
-        value.active = true;
-        values.push_back(value);
+    if (!ReadPlacements(parsed, values)) {
+        return false;
     }
     if (!candidate.instances.Replace(parts, heights, values)) {
         return false;

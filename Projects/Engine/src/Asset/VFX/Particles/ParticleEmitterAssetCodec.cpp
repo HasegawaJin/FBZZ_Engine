@@ -237,9 +237,9 @@ void DeserializeParticleGradient(const toml::table& table, const char* key,
 
 namespace {
 
-/// @brief 保存と復元で共通の TOML キーと設定メンバーを対応付ける。
+/// @brief 保存と復元で共通の生存期間・再生制御に関する項目を対応付ける。
 template<class Settings, class Field>
-void VisitEmitterFields(Settings& emitter, Field field)
+void VisitEmitterLifecycleFields(Settings& emitter, Field& field)
 {
     field("velocitySpread", emitter.velocitySpread);
     field("sizeStart", emitter.sizeStart);
@@ -254,6 +254,12 @@ void VisitEmitterFields(Settings& emitter, Field field)
     field("duration", emitter.duration);
     field("startDelay", emitter.startDelay);
     field("clearOnStop", emitter.clearOnStop);
+}
+
+/// @brief 保存と復元で共通の発生形状とメッシュ形状に関する項目を対応付ける。
+template<class Settings, class Field>
+void VisitEmitterShapeFields(Settings& emitter, Field& field)
+{
     field("sphereRadius", emitter.sphereRadius);
     field("coneAngleDegrees", emitter.coneAngleDegrees);
     field("coneRadius", emitter.coneRadius);
@@ -262,6 +268,12 @@ void VisitEmitterFields(Settings& emitter, Field field)
     field("meshShapeScale", emitter.meshShapeScale);
     field("meshShapeFollowSkinnedAnimation", emitter.meshShapeFollowSkinnedAnimation);
     field("meshShapeNormalVelocity", emitter.meshShapeNormalVelocity);
+}
+
+/// @brief 保存と復元で共通の描画優先度・衝突・マテリアルに関する項目を対応付ける。
+template<class Settings, class Field>
+void VisitEmitterRenderCollisionFields(Settings& emitter, Field& field)
+{
     field("stretchedVelocityScale", emitter.stretchedVelocityScale);
     field("stretchedLengthScale", emitter.stretchedLengthScale);
     field("renderPriority", emitter.renderPriority);
@@ -271,6 +283,12 @@ void VisitEmitterFields(Settings& emitter, Field field)
     field("collisionPlaneY", emitter.collisionPlaneY);
     field("materialPath", emitter.materialPath);
     field("meshParticlePath", emitter.meshParticlePath);
+}
+
+/// @brief 保存と復元で共通の色・サイズ・回転とカーブ使用フラグに関する項目を対応付ける。
+template<class Settings, class Field>
+void VisitEmitterCurveFlagFields(Settings& emitter, Field& field)
+{
     field("colorVariation", emitter.colorVariation);
     field("sizeCurvePower", emitter.sizeCurvePower);
     field("colorCurvePower", emitter.colorCurvePower);
@@ -286,6 +304,12 @@ void VisitEmitterFields(Settings& emitter, Field field)
     field("useSpeedColorGradient", emitter.useSpeedColorGradient);
     field("useRotationCurve", emitter.useRotationCurve);
     field("useDragCurve", emitter.useDragCurve);
+}
+
+/// @brief 保存と復元で共通の速度継承・事前再生・サブエミッターに関する項目を対応付ける。
+template<class Settings, class Field>
+void VisitEmitterInheritSubEmitterFields(Settings& emitter, Field& field)
+{
     field("inheritVelocity", emitter.inheritVelocity);
     field("rateOverDistance", emitter.rateOverDistance);
     field("prewarm", emitter.prewarm);
@@ -294,6 +318,12 @@ void VisitEmitterFields(Settings& emitter, Field field)
     field("collisionSubEmitter", emitter.collisionSubEmitter);
     field("subEmitterBurstCount", emitter.subEmitterBurstCount);
     field("subEmitterInheritVelocity", emitter.subEmitterInheritVelocity);
+}
+
+/// @brief 保存と復元で共通のトレイルに関する項目を対応付ける。
+template<class Settings, class Field>
+void VisitEmitterTrailFields(Settings& emitter, Field& field)
+{
     field("trailEnabled", emitter.trail.trailEnabled);
     field("trailPointCount", emitter.trail.trailPointCount);
     field("trailSampleInterval", emitter.trail.trailSampleInterval);
@@ -301,6 +331,12 @@ void VisitEmitterFields(Settings& emitter, Field field)
     field("trailAlphaScale", emitter.trail.trailAlphaScale);
     field("trailRibbon", emitter.trail.trailRibbon);
     field("trailRibbonWidth", emitter.trail.trailRibbonWidth);
+}
+
+/// @brief 保存と復元で共通の 黒体放射とカリング・LOD に関する項目 を対応付ける。
+template<class Settings, class Field>
+void VisitEmitterBlackbodyCullingFields(Settings& emitter, Field& field)
+{
     field("blackbodyEnabled", emitter.blackbodyEnabled);
     field("blackbodyReferenceTemperature", emitter.blackbodyReferenceTemperature);
     field("blackbodyIntensity", emitter.blackbodyIntensity);
@@ -313,6 +349,12 @@ void VisitEmitterFields(Settings& emitter, Field field)
     field("lodFarRateScale", emitter.culling.lodFarRateScale);
     field("screenCoverageThreshold", emitter.culling.screenCoverageThreshold);
     field("pauseWhenCulled", emitter.culling.pauseWhenCulled);
+}
+
+/// @brief 保存と復元で共通のパーティクルライトとフローフィールドに関する項目を対応付ける。
+template<class Settings, class Field>
+void VisitEmitterLightFlowFields(Settings& emitter, Field& field)
+{
     field("lightEnabled", emitter.light.lightEnabled);
     field("lightRatio", emitter.light.lightRatio);
     field("lightMaxCount", emitter.light.lightMaxCount);
@@ -323,6 +365,12 @@ void VisitEmitterFields(Settings& emitter, Field field)
     field("lightFadeWithAlpha", emitter.light.lightFadeWithAlpha);
     field("receiveFlowFields", emitter.receiveFlowFields);
     field("flowCoupling", emitter.flowCoupling);
+}
+
+/// @brief 保存と復元で共通のベクトル・色・ガイド値の項目を対応付ける。
+template<class Settings, class Field>
+void VisitEmitterVectorFields(Settings& emitter, Field& field)
+{
     field("emitPosition", emitter.emitPosition);
     field("emitVelocity", emitter.emitVelocity);
     field("colorStart", emitter.colorStart);
@@ -332,6 +380,12 @@ void VisitEmitterFields(Settings& emitter, Field field)
     field("sizeAxisScale", emitter.sizeAxisScale);
     field("trailColorTint", emitter.trail.trailColorTint);
     field("lightColor", emitter.light.lightColor);
+}
+
+/// @brief 保存と復元で共通のカーブとグラデーションの項目を対応付ける。
+template<class Settings, class Field>
+void VisitEmitterCurveFields(Settings& emitter, Field& field)
+{
     field("sizeCurve", emitter.sizeCurve);
     field("velocityCurve", emitter.velocityCurve);
     field("rotationCurve", emitter.rotationCurve);
@@ -341,6 +395,22 @@ void VisitEmitterFields(Settings& emitter, Field field)
     field("speedSizeCurve", emitter.speedSizeCurve);
     field("colorGradient", emitter.colorGradient);
     field("speedColorGradient", emitter.speedColorGradient);
+}
+
+/// @brief 保存と復元で共通の TOML キーと設定メンバーを対応付ける。
+template<class Settings, class Field>
+void VisitEmitterFields(Settings& emitter, Field field)
+{
+    VisitEmitterLifecycleFields(emitter, field);
+    VisitEmitterShapeFields(emitter, field);
+    VisitEmitterRenderCollisionFields(emitter, field);
+    VisitEmitterCurveFlagFields(emitter, field);
+    VisitEmitterInheritSubEmitterFields(emitter, field);
+    VisitEmitterTrailFields(emitter, field);
+    VisitEmitterBlackbodyCullingFields(emitter, field);
+    VisitEmitterLightFlowFields(emitter, field);
+    VisitEmitterVectorFields(emitter, field);
+    VisitEmitterCurveFields(emitter, field);
 }
 
 } // namespace

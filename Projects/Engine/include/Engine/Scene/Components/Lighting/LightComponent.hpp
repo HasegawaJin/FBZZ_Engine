@@ -135,22 +135,37 @@ struct LightComponent {
 
     /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Light"; }
-    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
-    /// @param[in,out] r 項目を登録する Reflector。
-    void Reflect(IReflector& r)
+    /// @brief 光源の種類から決めた Inspector の表示条件。
+    struct KindFlags {
+        bool isDirectional = false; ///< 平行光源か。
+        bool isSpot = false; ///< スポットか。
+        bool isArea = false; ///< 矩形の面光源か。
+        bool isTube = false; ///< チューブか。
+        bool isCube = false; ///< キューブの影を使う種類 (点・球・チューブ) か。
+    };
+
+    /// @brief 今の type から表示条件を作る。
+    /// @return 種類ごとの表示条件。
+    KindFlags MakeKindFlags() const
     {
-        // 画面の並び (節・補足・種類ごとの表示条件と範囲) は Inspector が宣言から描く。保存キーと呼び出し順は変えない。
-        // 画面の順が宣言順と違う行 (Color・Source Radius / Length・Shadow Bias・Shadow Mode) は、Inspector が selfDrawnKeys で飛ばして
-        // 手書きの部品の隣へ置く (InspectorLighting.cpp)。
-        static constexpr const char* kTypeNames[]{ "Directional", "Point", "Spot", "Area (Rect)", "Sphere", "Tube" };
-        SpecEnum(r, "type", type, std::span<const char* const>(kTypeNames), FieldSpec{}.Label("Type"));
-        // 以降の表示条件は、上のコンボが今のフレームで書き換えた値を読む。
-        const bool isDirectional = type == Type::Directional;
-        const bool isSpot = type == Type::Spot;
-        const bool isArea = type == Type::Area;
-        const bool isTube = type == Type::Tube;
-        const bool isCube = type == Type::Point || type == Type::Sphere || isTube;
-        r.Field("enabled", enabled);
+        KindFlags flags;
+        flags.isDirectional = type == Type::Directional;
+        flags.isSpot = type == Type::Spot;
+        flags.isArea = type == Type::Area;
+        flags.isTube = type == Type::Tube;
+        flags.isCube = type == Type::Point || type == Type::Sphere || flags.isTube;
+        return flags;
+    }
+
+    /// @brief 色・強さ・発光体の大きさ・範囲・円錐・面光源の寸法を登録する。
+    /// @param[in,out] r 項目を登録する Reflector。
+    /// @param[in] flags 種類から決めた表示条件。
+    void ReflectColorAndSource(IReflector& r, const KindFlags& flags)
+    {
+        const bool isDirectional = flags.isDirectional;
+        const bool isSpot = flags.isSpot;
+        const bool isArea = flags.isArea;
+        const bool isTube = flags.isTube;
         SpecField(r, "color", color, FieldSpec{}.Label("Color").AsColor().VisibleIf(!useColorTemperature));
         SpecField(r, "useColorTemperature", useColorTemperature, FieldSpec{}.Label("Use Color Temperature"));
         SpecField(r, "colorTemperature", colorTemperature,
@@ -180,7 +195,17 @@ struct LightComponent {
         if (isArea) {
             r.Remark("The surface faces along the Transform's Forward. The back of the panel is lit with Two Sided");
         }
+    }
 
+    /// @brief 影の節 (影の有無・モード・バイアス・強さ・距離・注記) を登録する。
+    /// @param[in,out] r 項目を登録する Reflector。
+    /// @param[in] flags 種類から決めた表示条件。
+    void ReflectShadow(IReflector& r, const KindFlags& flags)
+    {
+        const bool isDirectional = flags.isDirectional;
+        const bool isArea = flags.isArea;
+        const bool isTube = flags.isTube;
+        const bool isCube = flags.isCube;
         r.Section("Shadow");
         SpecField(r, "castShadows", castShadows, FieldSpec{}.Label("Cast Shadows"));
         const bool shadowed = castShadows;
@@ -221,7 +246,14 @@ struct LightComponent {
                 r.Remark("The tube length does not affect the shadow shape (baked from the center). The blur width is Source Radius");
             }
         }
+    }
 
+    /// @brief Spot だけのクッキー (投影テクスチャ) の項目を登録する。
+    /// @param[in,out] r 項目を登録する Reflector。
+    /// @param[in] flags 種類から決めた表示条件。
+    void ReflectCookie(IReflector& r, const KindFlags& flags)
+    {
+        const bool isSpot = flags.isSpot;
         // Cookie は Spot だけ。節の見出しも Spot のときだけ出す (見出しは保存に影響しない)。
         if (isSpot) {
             r.Section("Cookie");
@@ -231,7 +263,12 @@ struct LightComponent {
         SpecField(r, "cookieRotation", cookieRotation,
             FieldSpec{}.Label("Cookie Rotation").Step(1.0f).Range(-180.0f, 180.0f).Decimals(0).Unit(" deg")
                 .VisibleIf(isSpot && !cookiePath.empty()));
+    }
 
+    /// @brief 明滅の節 (種類・振幅・周波数・ノイズ・位相・シード・カーブ) を登録する。
+    /// @param[in,out] r 項目を登録する Reflector。
+    void ReflectFlicker(IReflector& r)
+    {
         // 明滅。既定は Off なので、既存のライトでは «Flicker» の行 1 本しか増えない。
         // «Play 中だけ» と書き添えるのは、駆動する LightFlickerSystem が intensity という保存されるフィールドを書き換えるため、編集中は動かさないため。
         // 注記が無いと «設定したのに Scene ビューが揺れない = 壊れている» と読める。
@@ -279,6 +316,25 @@ struct LightComponent {
         if (flickering) {
             r.Remark("Flickers only during Play (the saved value stays at Intensity)");
         }
+    
+    }
+
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
+    void Reflect(IReflector& r)
+    {
+        // 画面の並び (節・補足・種類ごとの表示条件と範囲) は Inspector が宣言から描く。保存キーと呼び出し順は変えない。
+        // 画面の順が宣言順と違う行 (Color・Source Radius / Length・Shadow Bias・Shadow Mode) は、Inspector が selfDrawnKeys で飛ばして
+        // 手書きの部品の隣へ置く (InspectorLighting.cpp)。
+        static constexpr const char* kTypeNames[]{ "Directional", "Point", "Spot", "Area (Rect)", "Sphere", "Tube" };
+        SpecEnum(r, "type", type, std::span<const char* const>(kTypeNames), FieldSpec{}.Label("Type"));
+        // 以降の表示条件は、上のコンボが今のフレームで書き換えた値を読む。
+        const KindFlags flags = MakeKindFlags();
+        r.Field("enabled", enabled);
+        ReflectColorAndSource(r, flags);
+        ReflectShadow(r, flags);
+        ReflectCookie(r, flags);
+        ReflectFlicker(r);
     }
     /// @note Directional / Spot / Area の方向 → Transform::Forward()
     /// @note Point / Spot / Area の位置      → Transform::position

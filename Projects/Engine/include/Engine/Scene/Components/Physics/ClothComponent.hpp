@@ -140,25 +140,10 @@ struct ClothComponent {
 
     /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Cloth"; }
-    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @brief ボーンへの取り付け (attachments) を登録する。
     /// @param[in,out] r 項目を登録する Reflector。
-    void Reflect(IReflector& r)
+    void ReflectBoneAttachments(IReflector& r)
     {
-        r.Field("enabled", enabled);
-        r.Group("Cloth Asset");
-        r.Field("clothAssetPath", clothAssetPath);
-        r.Field("overridePins", overridePins);
-        const size_t pinCount = r.BeginObjectList("pinnedParticles", pinnedParticles.size());
-        pinnedParticles.resize(pinCount);
-        for (size_t i = 0; i < pinCount; ++i) {
-            r.BeginObjectElement(i);
-            r.Field("particle", pinnedParticles[i]);
-            r.EndObjectElement();
-        }
-        const size_t removed = r.EndObjectList();
-        if (removed < pinnedParticles.size()) {
-            pinnedParticles.erase(pinnedParticles.begin() + static_cast<std::ptrdiff_t>(removed));
-        }
         r.Group("Bone Attachments");
         const size_t attachmentCount = r.BeginObjectList("attachments", attachments.size());
         attachments.resize(attachmentCount);
@@ -180,6 +165,12 @@ struct ClothComponent {
         if (removedAttachment < attachments.size()) {
             attachments.erase(attachments.begin() + static_cast<std::ptrdiff_t>(removedAttachment));
         }
+    }
+
+    /// @brief スキンの重み (最大移動距離) を登録する。
+    /// @param[in,out] r 項目を登録する Reflector。
+    void ReflectSkinWeights(IReflector& r)
+    {
         r.Group("Skin Weights");
         r.Field("useSkinning", useSkinning);
         r.Field("skinTarget", skinTarget);
@@ -196,6 +187,12 @@ struct ClothComponent {
         if (removedDistance < maxDistances.size()) {
             maxDistances.erase(maxDistances.begin() + static_cast<std::ptrdiff_t>(removedDistance));
         }
+    }
+
+    /// @brief 格子とシミュレーションの設定を登録する。
+    /// @param[in,out] r 項目を登録する Reflector。
+    void ReflectGridAndSimulation(IReflector& r)
+    {
         r.Group("Grid");
         r.FloatRange("width", width, 0.01f, 100.0f);
         r.FloatRange("height", height, 0.01f, 100.0f);
@@ -216,6 +213,12 @@ struct ClothComponent {
         r.IntRange("substeps", settings.substeps, 1, 64);
         r.IntRange("iterations", settings.iterations, 1, 32);
         r.Field("teleportDistance", teleportDistance);
+    }
+
+    /// @brief 流れ場と衝突の設定を登録する。
+    /// @param[in,out] r 項目を登録する Reflector。
+    void ReflectFlowAndCollision(IReflector& r)
+    {
         r.Group("Flow Fields");
         r.Field("receiveFlowFields", receiveFlowFields);
         int flowChannelsValue = static_cast<int>(flowFieldChannels);
@@ -239,6 +242,32 @@ struct ClothComponent {
         r.Field("selfCollisionFaces", settings.selfCollisionFaces);
         r.Field("continuousCollision", settings.continuousCollision);
         r.FloatRange("friction", settings.friction, 0.0f, 1.0f);
+    
+    }
+
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
+    void Reflect(IReflector& r)
+    {
+        r.Field("enabled", enabled);
+        r.Group("Cloth Asset");
+        r.Field("clothAssetPath", clothAssetPath);
+        r.Field("overridePins", overridePins);
+        const size_t pinCount = r.BeginObjectList("pinnedParticles", pinnedParticles.size());
+        pinnedParticles.resize(pinCount);
+        for (size_t i = 0; i < pinCount; ++i) {
+            r.BeginObjectElement(i);
+            r.Field("particle", pinnedParticles[i]);
+            r.EndObjectElement();
+        }
+        const size_t removed = r.EndObjectList();
+        if (removed < pinnedParticles.size()) {
+            pinnedParticles.erase(pinnedParticles.begin() + static_cast<std::ptrdiff_t>(removed));
+        }
+        ReflectBoneAttachments(r);
+        ReflectSkinWeights(r);
+        ReflectGridAndSimulation(r);
+        ReflectFlowAndCollision(r);
     }
 };
 }

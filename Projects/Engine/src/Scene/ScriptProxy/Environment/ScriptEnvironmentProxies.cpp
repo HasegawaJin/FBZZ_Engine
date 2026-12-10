@@ -186,21 +186,26 @@ bool ScriptTerrainProxy::TryGetSurfaceWorld(float worldX, float worldZ, math::Ve
 
 namespace {
 
+/// @brief Terrain の床・天井の問い合わせ条件。
+struct TerrainQuery {
+    const math::Vector3& reference; ///< 基準点。
+    float maxDistance; ///< 基準点からの最大距離 [ワールド m]。
+};
+
 /// @brief 自身の Terrain から床または天井を 1 つ取り出し、位置と法線へ書く。
 /// @param[in] sampler 床か天井を取り出す関数 (TrySampleTerrainFloorWorld / TrySampleTerrainCeilingWorld)。
 /// @param[in] terrain 対象の Terrain。
 /// @param[in] transform Terrain の Transform。
-/// @param[in] reference 基準点。
-/// @param[in] maxDistance 基準点からの最大距離 [ワールド m]。
+/// @param[in] query 基準点と、基準点からの最大距離。
 /// @param[out] position 見つかった位置。失敗時は未変更。
 /// @param[out] normal 見つかった法線。失敗時は未変更。
 /// @return 見つかれば true。
 bool SampleSelfTerrain(bool (*sampler)(const TerrainComponent&, const Transform&, const math::Vector3&, float, TerrainSurfaceSample&),
-    const TerrainComponent& terrain, const Transform& transform, const math::Vector3& reference, float maxDistance,
+    const TerrainComponent& terrain, const Transform& transform, const TerrainQuery& query,
     math::Vector3& position, math::Vector3& normal)
 {
     TerrainSurfaceSample sample;
-    if (!sampler(terrain, transform, reference, maxDistance, sample)) {
+    if (!sampler(terrain, transform, query.reference, query.maxDistance, sample)) {
         return false;
     }
     position = sample.position;
@@ -217,7 +222,7 @@ bool ScriptTerrainProxy::TryGetFloorWorld(const math::Vector3& reference, float 
     if (!terrain || !script || !script->m_gameObject) {
         return false;
     }
-    return SampleSelfTerrain(TrySampleTerrainFloorWorld, *terrain, script->m_gameObject->transform, reference, maxDistance, position, normal);
+    return SampleSelfTerrain(TrySampleTerrainFloorWorld, *terrain, script->m_gameObject->transform, {reference, maxDistance}, position, normal);
 }
 
 bool ScriptTerrainProxy::TryGetCeilingWorld(const math::Vector3& reference, float maxDistance,
@@ -227,7 +232,7 @@ bool ScriptTerrainProxy::TryGetCeilingWorld(const math::Vector3& reference, floa
     if (!terrain || !script || !script->m_gameObject) {
         return false;
     }
-    return SampleSelfTerrain(TrySampleTerrainCeilingWorld, *terrain, script->m_gameObject->transform, reference, maxDistance, position, normal);
+    return SampleSelfTerrain(TrySampleTerrainCeilingWorld, *terrain, script->m_gameObject->transform, {reference, maxDistance}, position, normal);
 }
 
 

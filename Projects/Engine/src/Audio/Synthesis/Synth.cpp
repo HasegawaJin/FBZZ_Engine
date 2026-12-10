@@ -149,6 +149,123 @@ constexpr const char* kPresetNames[] = {
 
 } // namespace
 
+namespace {
+
+/// @brief 1 クリップの間変わらない、サンプルごとの合成で使う値。
+struct VoiceParams {
+    float  invRate;       ///< 1 サンプルの長さ (秒)。
+    float  nyquist;       ///< 周波数の上限 (Hz)。
+    float  minFrequency;  ///< 周波数の下限 (Hz)。
+    float  repeatPeriod;  ///< 繰り返しの周期 (秒)。0 なら繰り返さない。
+    float  arpeggio;      ///< 繰り返しごとに掛ける周波数の倍率。
+    float  crushLevels;   ///< ビットクラッシュの段数。0 なら無効。
+    bool   sweepsLowPass; ///< ローパスのカットオフを掃引するか。
+    float  staticLowPass; ///< 掃引しないときのローパス係数。
+    float  highPassCoeff; ///< ハイパス係数。0 なら無効。
+    size_t guardSamples;  ///< 両端のクリックを抑えるフェード長 (サンプル)。
+};
+
+/// @brief サンプルごとに更新する発振器とフィルターの状態。
+struct VoiceState {
+    float phase = 0.0f;         ///< 発振器の位相 (0-1)。
+    float baseFrequency = 0.0f; ///< 繰り返し区間の基準周波数 (Hz)。
+    float segmentStart = 0.0f;  ///< 現在の繰り返し区間の開始時刻 (秒)。
+    float lowPassState = 0.0f;  ///< ローパスの内部状態。
+    float highPassState = 0.0f; ///< ハイパスの内部状態。
+};
+
+/// @brief 合成設定からクリップ全体で一定の値を求める。
+VoiceParams MakeVoiceParams(const SynthSpec& spec, size_t sampleCount)
+{
+    const uint32_t sampleRate = spec.sampleRate;
+    VoiceParams params{};
+    params.invRate = 1.0f / static_cast<float>(sampleRate);
+    params.nyquist = static_cast<float>(sampleRate) * 0.5f - 1.0f;
+    params.minFrequency = spec.minFrequency > 0.0f ? spec.minFrequency : 1.0f;
+    params.repeatPeriod = spec.repeatRate > 0.0f ? 1.0f / spec.repeatRate : 0.0f;
+    params.arpeggio = spec.arpeggioMod > 0.0f ? spec.arpeggioMod : 1.0f;
+    params.crushLevels = spec.bitCrush > 0.0f ? std::exp2(16.0f - spec.bitCrush * 12.0f) : 0.0f;
+
+    // 係数計算は exp() を含み、掃引していない間は毎サンプル同じ値になるため、
+    //       掃引の有無で分けループの外で 1 回だけ求める。
+    params.sweepsLowPass = spec.lowPassSweep != 0.0f;
+    params.staticLowPass = FilterCoefficient(spec.lowPassCutoff, sampleRate);
+    params.highPassCoeff = spec.highPassCutoff > 0.0f
+        ? FilterCoefficient(spec.highPassCutoff, sampleRate) : 0.0f;
+    params.guardSamples = (std::min)(static_cast<size_t>(sampleRate / 1000), sampleCount / 4);
+    return params;
+}
+
+/// @brief 時刻 t の発振器の出力を 1 サンプル求め、位相と繰り返し区間を進める。
+float OscillatorSample(const SynthSpec& spec, const VoiceParams& params, VoiceState& state, float t,
+    float (&noise)[kNoiseTableSize], Rng& rng)
+{
+    if (params.repeatPeriod > 0.0f && t - state.segmentStart >= params.repeatPeriod) {
+        state.segmentStart += params.repeatPeriod;
+        state.baseFrequency = Clamp(state.baseFrequency * params.arpeggio, 1.0f, 20000.0f);
+        state.phase = 0.0f;
+    }
+    const float tSegment = t - state.segmentStart;
+
+    float frequency = state.baseFrequency * std::exp2(spec.slide * tSegment);
+    if (spec.vibratoDepth > 0.0f && spec.vibratoRate > 0.0f) {
+        frequency *= 1.0f + spec.vibratoDepth * std::sin(kTwoPi * spec.vibratoRate * t);
+    }
+    frequency = Clamp(frequency, params.minFrequency, params.nyquist);
+
+    state.phase += frequency * params.invRate;
+    if (state.phase >= 1.0f) {
+        state.phase -= std::floor(state.phase);
+        if (spec.wave == SynthWave::Noise)
+            for (float& n : noise) {
+                n = rng.Signed();
+            }
+    }
+
+    const float duty = Clamp(spec.dutyCycle + spec.dutySweep * tSegment, 0.01f, 0.99f);
+    return Oscillate(spec.wave, state.phase, duty, noise);
+}
+
+/// @brief ローパス・ハイパス・ビットクラッシュを順に掛ける。
+float ApplyVoiceFilters(const SynthSpec& spec, const VoiceParams& params, VoiceState& state, float t, float value)
+{
+    // 係数は cutoff=1 でも 1 に達しないため、係数側で判定すると既定の「無加工」
+    //       設定でも高域が削れる。正規化値側で判定する。
+    const float lowPassNorm = params.sweepsLowPass
+        ? Clamp(spec.lowPassCutoff + spec.lowPassSweep * t, 0.0f, 1.0f)
+        : spec.lowPassCutoff;
+    if (lowPassNorm < 1.0f) {
+        const float coeff = params.sweepsLowPass
+            ? FilterCoefficient(lowPassNorm, spec.sampleRate) : params.staticLowPass;
+        state.lowPassState += coeff * (value - state.lowPassState);
+        value = state.lowPassState;
+    }
+    if (params.highPassCoeff > 0.0f) {
+        state.highPassState += params.highPassCoeff * (value - state.highPassState);
+        value -= state.highPassState;
+    }
+
+    if (params.crushLevels > 0.0f) {
+        value = std::round(value * params.crushLevels) / params.crushLevels;
+    }
+    return value;
+}
+
+/// @brief attack / decay が 0 のときの発音端クリックを潰すため、両端を短くフェードする。
+float ApplyEdgeGuard(float value, size_t i, size_t sampleCount, size_t guardSamples)
+{
+    if (guardSamples > 0) {
+        if (i < guardSamples) {
+            value *= static_cast<float>(i) / static_cast<float>(guardSamples);
+        }
+        else if (i + guardSamples >= sampleCount)
+            value *= static_cast<float>(sampleCount - i) / static_cast<float>(guardSamples);
+    }
+    return value;
+}
+
+} // namespace
+
 std::vector<uint8_t> Render(const SynthSpec& inputSpec, WaveFormat& outFmt)
 {
     const SynthSpec spec = Sanitize(inputSpec);
@@ -158,7 +275,6 @@ std::vector<uint8_t> Render(const SynthSpec& inputSpec, WaveFormat& outFmt)
     }
 
     const uint32_t sampleRate  = spec.sampleRate;
-    const float    invRate     = 1.0f / static_cast<float>(sampleRate);
     const size_t   sampleCount = static_cast<size_t>(duration * static_cast<float>(sampleRate));
     if (sampleCount == 0) {
         return {};
@@ -174,89 +290,19 @@ std::vector<uint8_t> Render(const SynthSpec& inputSpec, WaveFormat& outFmt)
         n = rng.Signed();
     }
 
-    const float nyquist      = static_cast<float>(sampleRate) * 0.5f - 1.0f;
-    const float minFrequency = spec.minFrequency > 0.0f ? spec.minFrequency : 1.0f;
-    const float repeatPeriod = spec.repeatRate > 0.0f ? 1.0f / spec.repeatRate : 0.0f;
-    const float arpeggio     = spec.arpeggioMod > 0.0f ? spec.arpeggioMod : 1.0f;
-    const float crushLevels  = spec.bitCrush > 0.0f
-        ? std::exp2(16.0f - spec.bitCrush * 12.0f) : 0.0f;
-
-    // 係数計算は exp() を含み、掃引していない間は毎サンプル同じ値になるため、
-    //       掃引の有無で分けループの外で 1 回だけ求める。
-    const bool  sweepsLowPass = spec.lowPassSweep != 0.0f;
-    const float staticLowPass = FilterCoefficient(spec.lowPassCutoff, sampleRate);
-    const float highPassCoeff = spec.highPassCutoff > 0.0f
-        ? FilterCoefficient(spec.highPassCutoff, sampleRate) : 0.0f;
-
-    const size_t guardSamples = (std::min)(static_cast<size_t>(sampleRate / 1000),
-                                           sampleCount / 4);
-
-    float  phase        = 0.0f;
-    float  baseFrequency = spec.startFrequency;
-    float  segmentStart = 0.0f;
-    float  lowPassState = 0.0f;
-    float  highPassState = 0.0f;
+    const VoiceParams params = MakeVoiceParams(spec, sampleCount);
+    VoiceState state;
+    state.baseFrequency = spec.startFrequency;
 
     std::vector<uint8_t> pcm(sampleCount * 2);
 
     for (size_t i = 0; i < sampleCount; ++i) {
-        const float t = static_cast<float>(i) * invRate;
+        const float t = static_cast<float>(i) * params.invRate;
 
-        if (repeatPeriod > 0.0f && t - segmentStart >= repeatPeriod) {
-            segmentStart += repeatPeriod;
-            baseFrequency = Clamp(baseFrequency * arpeggio, 1.0f, 20000.0f);
-            phase = 0.0f;
-        }
-        const float tSegment = t - segmentStart;
-
-        float frequency = baseFrequency * std::exp2(spec.slide * tSegment);
-        if (spec.vibratoDepth > 0.0f && spec.vibratoRate > 0.0f) {
-            frequency *= 1.0f + spec.vibratoDepth * std::sin(kTwoPi * spec.vibratoRate * t);
-        }
-        frequency = Clamp(frequency, minFrequency, nyquist);
-
-        phase += frequency * invRate;
-        if (phase >= 1.0f) {
-            phase -= std::floor(phase);
-            if (spec.wave == SynthWave::Noise)
-                for (float& n : noise) {
-                    n = rng.Signed();
-                }
-        }
-
-        const float duty = Clamp(spec.dutyCycle + spec.dutySweep * tSegment, 0.01f, 0.99f);
-        float value = Oscillate(spec.wave, phase, duty, noise);
-
-        // 係数は cutoff=1 でも 1 に達しないため、係数側で判定すると既定の「無加工」
-        //       設定でも高域が削れる。正規化値側で判定する。
-        const float lowPassNorm = sweepsLowPass
-            ? Clamp(spec.lowPassCutoff + spec.lowPassSweep * t, 0.0f, 1.0f)
-            : spec.lowPassCutoff;
-        if (lowPassNorm < 1.0f) {
-            const float coeff = sweepsLowPass
-                ? FilterCoefficient(lowPassNorm, sampleRate) : staticLowPass;
-            lowPassState += coeff * (value - lowPassState);
-            value = lowPassState;
-        }
-        if (highPassCoeff > 0.0f) {
-            highPassState += highPassCoeff * (value - highPassState);
-            value -= highPassState;
-        }
-
-        if (crushLevels > 0.0f) {
-            value = std::round(value * crushLevels) / crushLevels;
-        }
-
+        float value = OscillatorSample(spec, params, state, t, noise, rng);
+        value = ApplyVoiceFilters(spec, params, state, t, value);
         value *= EnvelopeAt(spec, t) * spec.amplitude;
-
-        // attack / decay が 0 のときの発音端クリックを潰す。
-        if (guardSamples > 0) {
-            if (i < guardSamples) {
-                value *= static_cast<float>(i) / static_cast<float>(guardSamples);
-            }
-            else if (i + guardSamples >= sampleCount)
-                value *= static_cast<float>(sampleCount - i) / static_cast<float>(guardSamples);
-        }
+        value = ApplyEdgeGuard(value, i, sampleCount, params.guardSamples);
 
         // WAV の 16bit PCM はリトルエンディアン。バイトで書くことで、
         //       アラインメントもエンディアンも環境任せにしない。

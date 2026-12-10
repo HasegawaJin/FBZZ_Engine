@@ -190,8 +190,12 @@ const std::vector<float>* FindMaterialParam(const MaterialAssetAuthoring& asset,
     return it != asset.params.end() ? &it->second : nullptr;
 }
 
-void InitDefaultMaterialParams(const renderer::ShaderDescriptor& desc,
-                               std::vector<uint8_t>& paramData)
+namespace {
+
+/// @brief シェーダーの全変数の既定値を書く。float は 1、それ以外は 0、行列は単位行列にする。
+/// @param[in] desc シェーダーの変数記述。
+/// @param[in,out] paramData 定数バッファの内容。
+void InitAllVarDefaults(const renderer::ShaderDescriptor& desc, std::vector<uint8_t>& paramData)
 {
     // シェーダーの全 float 変数をまず 1.0f で初期化する。未知のカスタムパラメータが
     // 0 のままだと乗算スケール系変数が非表示になるため。1.0f は乗算の単位元であり、
@@ -219,40 +223,60 @@ void InitDefaultMaterialParams(const renderer::ShaderDescriptor& desc,
             }
         }
     }
+}
+
+/// @brief 既定値を書き込む float 変数の形。
+enum class DefaultVarShape {
+    Scalar, ///< スカラー float。
+    Vector2, ///< 2 成分の float ベクトル。
+    Vector3, ///< 3 成分以上の float ベクトル (先頭 3 成分へ書く)。
+};
+
+/// @brief 名前で見つけた float 変数が期待する形なら、既定値を書く。形が違えば何もしない。
+/// @param[in] desc シェーダーの変数記述。
+/// @param[in,out] paramData 定数バッファの内容。
+/// @param[in] name 変数名。
+/// @param[in] shape 期待する変数の形。
+/// @param[in] value 書き込む値 (shape の成分数ぶん)。
+void SetDefaultFloats(const renderer::ShaderDescriptor& desc, std::vector<uint8_t>& paramData,
+                      std::string_view name, DefaultVarShape shape, const float* value)
+{
+    const auto* v = desc.FindVar(name);
+    if (!v || !v->IsWritable() || v->elements || v->varType != renderer::ShaderVarType::Float) {
+        return;
+    }
+    uint32_t count = 1;
+    bool shapeMatches = v->varClass == renderer::ShaderVarClass::Scalar && v->columns == 1;
+    if (shape == DefaultVarShape::Vector2) {
+        count = 2;
+        shapeMatches = v->varClass == renderer::ShaderVarClass::Vector && v->columns == 2;
+    }
+    else if (shape == DefaultVarShape::Vector3) {
+        count = 3;
+        shapeMatches = v->varClass == renderer::ShaderVarClass::Vector && v->columns >= 3;
+    }
+    if (!shapeMatches || v->offset + count * sizeof(float) > static_cast<uint32_t>(paramData.size())) {
+        return;
+    }
+    std::memcpy(paramData.data() + v->offset, value, count * sizeof(float));
+}
+
+} // namespace
+
+void InitDefaultMaterialParams(const renderer::ShaderDescriptor& desc,
+                               std::vector<uint8_t>& paramData)
+{
+    InitAllVarDefaults(desc, paramData);
 
     // Step 2: 標準 PBR パラメータを正しいデフォルト値で上書きする。
     auto setFloat = [&](std::string_view name, float value) {
-        const auto* v = desc.FindVar(name);
-        if (!v || !v->IsWritable() || v->elements || v->varClass != renderer::ShaderVarClass::Scalar
-            || v->varType != renderer::ShaderVarType::Float || v->columns != 1) {
-            return;
-        }
-        if (v->offset + sizeof(float) > static_cast<uint32_t>(paramData.size())) {
-            return;
-        }
-        std::memcpy(paramData.data() + v->offset, &value, sizeof(float));
+        SetDefaultFloats(desc, paramData, name, DefaultVarShape::Scalar, &value);
     };
     auto setFloat2 = [&](std::string_view name, const float value[2]) {
-        const auto* v = desc.FindVar(name);
-        if (!v || !v->IsWritable() || v->elements || v->varClass != renderer::ShaderVarClass::Vector
-            || v->varType != renderer::ShaderVarType::Float || v->columns != 2) {
-            return;
-        }
-        if (v->offset + 2u * sizeof(float) > static_cast<uint32_t>(paramData.size())) {
-            return;
-        }
-        std::memcpy(paramData.data() + v->offset, value, 2u * sizeof(float));
+        SetDefaultFloats(desc, paramData, name, DefaultVarShape::Vector2, value);
     };
     auto setFloat3 = [&](std::string_view name, const float value[3]) {
-        const auto* v = desc.FindVar(name);
-        if (!v || !v->IsWritable() || v->elements || v->varClass != renderer::ShaderVarClass::Vector
-            || v->varType != renderer::ShaderVarType::Float || v->columns < 3) {
-            return;
-        }
-        if (v->offset + 3u * sizeof(float) > static_cast<uint32_t>(paramData.size())) {
-            return;
-        }
-        std::memcpy(paramData.data() + v->offset, value, 3u * sizeof(float));
+        SetDefaultFloats(desc, paramData, name, DefaultVarShape::Vector3, value);
     };
 
     const float uvTiling[2] = { 1.0f, 1.0f };

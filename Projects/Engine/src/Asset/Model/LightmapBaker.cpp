@@ -87,6 +87,84 @@ bool IsValid(const LightmapLight& light)
     return math::IsFinite(light.position) && validEnergy && validRangeAndShadow && validCone;
 }
 
+/// @brief 三角形 1 つの 3 頂点を読み、頂点の有効性・UV2 の範囲・余白を検査して triangle へ書く。
+/// @param[in] input ベイク入力。
+/// @param[in] margin UV の端から空ける余白 (0..1)。
+/// @param[in] triangleIndex 三角形の添字。
+/// @param[out] triangle 頂点の添字と UV を書く三角形。
+/// @return 有効なら COMPLETE、そうでなければ失敗の種類。
+LightmapBakeStatus ReadTriangleCorners(const LightmapBakeInput& input, float margin, uint32_t triangleIndex,
+    UvTriangle& triangle)
+{
+    for (size_t corner = 0; corner < triangle.vertices.size(); ++corner) {
+        const uint32_t vertexIndex = input.indices[triangleIndex * 3 + corner];
+        if (vertexIndex >= input.vertices.size()) {
+            return LightmapBakeStatus::INVALID_INPUT;
+        }
+        const auto& vertex = input.vertices[vertexIndex];
+        if (!math::IsFinite(vertex.position) || !math::IsFinite(vertex.normal) || vertex.normal.LengthSq() <= 0.0f) {
+            return LightmapBakeStatus::INVALID_INPUT;
+        }
+        const auto uv = vertex.uv2;
+        if (!(uv.x >= 0.0f && uv.x <= 1.0f && uv.y >= 0.0f && uv.y <= 1.0f)) {
+            return LightmapBakeStatus::INVALID_UV2;
+        }
+        if (uv.x < margin || uv.y < margin || uv.x > 1.0f - margin || uv.y > 1.0f - margin) {
+            return LightmapBakeStatus::INSUFFICIENT_PADDING;
+        }
+        triangle.vertices[corner] = vertexIndex;
+        triangle.uv[corner] = uv;
+    }
+    return LightmapBakeStatus::COMPLETE;
+}
+
+/// @brief 辺を共有する既出の三角形と同じ島 (チャート) にまとめる。
+/// @param[in] triangle 登録する三角形。
+/// @param[in] triangleIndex 三角形の添字。
+/// @param[in,out] edgeOwners 辺 (頂点番号の組) から最初にその辺を持った三角形への対応。
+/// @param[in,out] charts 三角形ごとの島の親 (union-find)。
+void MergeChartsAcrossEdges(const UvTriangle& triangle, uint32_t triangleIndex,
+    std::unordered_map<uint64_t, uint32_t>& edgeOwners, std::vector<uint32_t>& charts)
+{
+    for (size_t corner = 0; corner < triangle.vertices.size(); ++corner) {
+        const auto [low, high] = std::minmax(triangle.vertices[corner], triangle.vertices[(corner + 1) % 3]);
+        const uint64_t key = (uint64_t{low} << 32) | high;
+        const auto [owner, inserted] = edgeOwners.try_emplace(key, triangleIndex);
+        if (!inserted) {
+            const uint32_t root = ChartRoot(charts, triangleIndex);
+            charts[root] = ChartRoot(charts, owner->second);
+        }
+    }
+}
+
+/// @brief テクセル中心に現れない細い重なりも、UV2 の辺を比較して検出する。
+/// @param[in] triangles 全三角形。
+/// @return 重なる三角形の組があれば true。
+bool HasOverlappingUv(const std::vector<UvTriangle>& triangles)
+{
+    std::vector<uint32_t> sorted(triangles.size());
+    std::iota(sorted.begin(), sorted.end(), 0u);
+    std::sort(sorted.begin(), sorted.end(), [&](uint32_t first, uint32_t second) {
+        return triangles[first].minUv.x < triangles[second].minUv.x;
+    });
+    for (size_t index = 0; index < sorted.size(); ++index) {
+        const auto& first = triangles[sorted[index]];
+        for (size_t candidate = index + 1; candidate < sorted.size(); ++candidate) {
+            const auto& second = triangles[sorted[candidate]];
+            if (second.minUv.x >= first.maxUv.x) {
+                break;
+            }
+            if (second.minUv.y >= first.maxUv.y || first.minUv.y >= second.maxUv.y) {
+                continue;
+            }
+            if (!HasSeparatingEdge(first, second) && !HasSeparatingEdge(second, first)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 LightmapBakeStatus ReadUvTriangles(const LightmapBakeInput& input, std::vector<UvTriangle>& triangles,
     std::vector<uint32_t>& charts, float& density)
 {
@@ -102,24 +180,9 @@ LightmapBakeStatus ReadUvTriangles(const LightmapBakeInput& input, std::vector<U
     // UV2 と面積を照合し、辺を共有する三角形を同じ島にまとめる。
     for (uint32_t triangleIndex = 0; triangleIndex < charts.size(); ++triangleIndex) {
         UvTriangle triangle{};
-        for (size_t corner = 0; corner < triangle.vertices.size(); ++corner) {
-            const uint32_t vertexIndex = input.indices[triangleIndex * 3 + corner];
-            if (vertexIndex >= input.vertices.size()) {
-                return LightmapBakeStatus::INVALID_INPUT;
-            }
-            const auto& vertex = input.vertices[vertexIndex];
-            if (!math::IsFinite(vertex.position) || !math::IsFinite(vertex.normal) || vertex.normal.LengthSq() <= 0.0f) {
-                return LightmapBakeStatus::INVALID_INPUT;
-            }
-            const auto uv = vertex.uv2;
-            if (!(uv.x >= 0.0f && uv.x <= 1.0f && uv.y >= 0.0f && uv.y <= 1.0f)) {
-                return LightmapBakeStatus::INVALID_UV2;
-            }
-            if (uv.x < margin || uv.y < margin || uv.x > 1.0f - margin || uv.y > 1.0f - margin) {
-                return LightmapBakeStatus::INSUFFICIENT_PADDING;
-            }
-            triangle.vertices[corner] = vertexIndex;
-            triangle.uv[corner] = uv;
+        if (const auto status = ReadTriangleCorners(input, margin, triangleIndex, triangle);
+            status != LightmapBakeStatus::COMPLETE) {
+            return status;
         }
         const auto& [firstUv, secondUv, thirdUv] = triangle.uv;
         triangle.minUv = {std::min({firstUv.x, secondUv.x, thirdUv.x}), std::min({firstUv.y, secondUv.y, thirdUv.y})};
@@ -137,39 +200,13 @@ LightmapBakeStatus ReadUvTriangles(const LightmapBakeInput& input, std::vector<U
         }
         totalWorldArea += worldArea;
         totalUvArea += std::abs(triangle.signedArea);
-        for (size_t corner = 0; corner < triangle.vertices.size(); ++corner) {
-            const auto [low, high] = std::minmax(triangle.vertices[corner], triangle.vertices[(corner + 1) % 3]);
-            const uint64_t key = (uint64_t{low} << 32) | high;
-            const auto [owner, inserted] = edgeOwners.try_emplace(key, triangleIndex);
-            if (!inserted) {
-                const uint32_t root = ChartRoot(charts, triangleIndex);
-                charts[root] = ChartRoot(charts, owner->second);
-            }
-        }
+        MergeChartsAcrossEdges(triangle, triangleIndex, edgeOwners, charts);
         triangles.push_back(triangle);
     }
     density = resolution * static_cast<float>(std::sqrt(totalUvArea / totalWorldArea));
 
-    // テクセル中心に現れない細い重なりも、UV2 の辺を比較して検出する。
-    std::vector<uint32_t> sorted(triangles.size());
-    std::iota(sorted.begin(), sorted.end(), 0u);
-    std::sort(sorted.begin(), sorted.end(), [&](uint32_t first, uint32_t second) {
-        return triangles[first].minUv.x < triangles[second].minUv.x;
-    });
-    for (size_t index = 0; index < sorted.size(); ++index) {
-        const auto& first = triangles[sorted[index]];
-        for (size_t candidate = index + 1; candidate < sorted.size(); ++candidate) {
-            const auto& second = triangles[sorted[candidate]];
-            if (second.minUv.x >= first.maxUv.x) {
-                break;
-            }
-            if (second.minUv.y >= first.maxUv.y || first.minUv.y >= second.maxUv.y) {
-                continue;
-            }
-            if (!HasSeparatingEdge(first, second) && !HasSeparatingEdge(second, first)) {
-                return LightmapBakeStatus::OVERLAPPING_UV2;
-            }
-        }
+    if (HasOverlappingUv(triangles)) {
+        return LightmapBakeStatus::OVERLAPPING_UV2;
     }
     return LightmapBakeStatus::COMPLETE;
 }
@@ -302,24 +339,94 @@ Vector4 Irradiance(const LightmapLight& light, const Texel& texel, const physics
     return Vector4{light.color * (intensity * staticVisibility), staticVisibility};
 }
 
+/// @brief ベイク入力の解像度・余白・メッシュ・ライトが受け付けられる範囲か調べる。
+/// @param[in] input ベイク入力。
+/// @return 有効なら true。
+bool IsValidBakeInput(const LightmapBakeInput& input)
+{
+    const uint32_t resolution = input.resolution;
+    const bool validResolution = resolution >= MIN_RESOLUTION && resolution <= MAX_RESOLUTION
+        && (resolution & (resolution - 1u)) == 0u;
+    if (!validResolution || input.padding > MAX_PADDING || input.padding * 2 >= resolution) {
+        return false;
+    }
+    const size_t texelCount = static_cast<size_t>(resolution) * resolution;
+    return !(input.vertices.empty() || input.indices.empty() || input.indices.size() % 3 != 0
+        || input.indices.size() > std::numeric_limits<uint32_t>::max() || input.lights.empty()
+        || input.lights.size() > MAX_LAYER_TEXELS / texelCount
+        || !std::all_of(input.lights.begin(), input.lights.end(), IsValid));
+}
+
+/// @brief 遮蔽する三角形を検証して BVH を作る。
+/// @param[in] input ベイク入力。
+/// @param[out] blockers 構築する BVH。
+/// @return すべての三角形の頂点が有限なら true。
+bool BuildOccluderBvh(const LightmapBakeInput& input, physics::BVHTree& blockers)
+{
+    std::vector<physics::Triangle> occluders;
+    occluders.reserve(input.occluders.size());
+    for (const auto& triangle : input.occluders) {
+        if (!std::all_of(triangle.positions.begin(), triangle.positions.end(), [](const math::Vector3& position) { return math::IsFinite(position); })) {
+            return false;
+        }
+        const auto& [first, second, third] = triangle.positions;
+        occluders.push_back({{first, second, third}, {}, 0});
+    }
+    blockers.Build(std::move(occluders));
+    return true;
+}
+
+/// @brief ライト 1 灯ぶんのレイヤーを作る際に参照するテクセル一式。
+struct LightmapTexelSet {
+    const std::vector<Texel>& texels; ///< 全テクセル (受光点と埋め元)。
+    const std::vector<uint32_t>& filled; ///< 島内のテクセルの後に余白のテクセルを並べた画素番号の列。
+    uint32_t coveredTexels = 0; ///< filled の先頭にある島内のテクセル数。
+};
+
+/// @brief ライトごとのレイヤーを計算する。島内を先に計算し、余白へ複製する。進行を通知し、中止されたら止める。
+/// @param[in] input ベイク入力。
+/// @param[in] texelSet テクセル一式。
+/// @param[in] blockers 遮蔽 BVH。
+/// @param[in] continueBake 進行率を受け取り、続けるなら true を返す関数。空なら通知しない。
+/// @param[out] layers ライトごとのレイヤー。
+/// @return 最後まで計算できたら true、中止されたら false。
+bool BakeLightLayers(const LightmapBakeInput& input, const LightmapTexelSet& texelSet,
+    const physics::BVHTree& blockers, const std::function<bool(float)>& continueBake,
+    std::vector<std::vector<Vector4>>& layers)
+{
+    const size_t texelCount = static_cast<size_t>(input.resolution) * input.resolution;
+    const size_t totalSamples = static_cast<size_t>(texelSet.coveredTexels) * input.lights.size();
+    size_t completedSamples = 0;
+    constexpr size_t PROGRESS_INTERVAL = 256;
+    for (const auto& light : input.lights) {
+        auto& layer = layers.emplace_back(texelCount);
+        for (size_t index = 0; index < texelSet.coveredTexels; ++index) {
+            if (continueBake && completedSamples % PROGRESS_INTERVAL == 0
+                && !continueBake(static_cast<float>(completedSamples) / static_cast<float>(totalSamples))) {
+                return false;
+            }
+            const uint32_t pixel = texelSet.filled[index];
+            layer[pixel] = Irradiance(light, texelSet.texels[pixel], blockers);
+            ++completedSamples;
+        }
+        for (size_t index = texelSet.coveredTexels; index < texelSet.filled.size(); ++index) {
+            const uint32_t pixel = texelSet.filled[index];
+            layer[pixel] = layer[texelSet.texels[pixel].source];
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 LightmapBakeResult BakeDirectLightmap(const LightmapBakeInput& input, const std::function<bool(float)>& continueBake)
 {
     LightmapBakeResult result;
     const uint32_t resolution = input.resolution;
-    const bool validResolution = resolution >= MIN_RESOLUTION && resolution <= MAX_RESOLUTION
-        && (resolution & (resolution - 1u)) == 0u;
-    if (!validResolution || input.padding > MAX_PADDING || input.padding * 2 >= resolution) {
+    if (!IsValidBakeInput(input)) {
         return result;
     }
     const size_t texelCount = static_cast<size_t>(resolution) * resolution;
-    if (input.vertices.empty() || input.indices.empty() || input.indices.size() % 3 != 0
-        || input.indices.size() > std::numeric_limits<uint32_t>::max() || input.lights.empty()
-        || input.lights.size() > MAX_LAYER_TEXELS / texelCount
-        || !std::all_of(input.lights.begin(), input.lights.end(), IsValid)) {
-        return result;
-    }
     if (continueBake && !continueBake(0.0f)) {
         result.status = LightmapBakeStatus::CANCELLED;
         return result;
@@ -344,41 +451,19 @@ LightmapBakeResult BakeDirectLightmap(const LightmapBakeInput& input, const std:
         result.status = LightmapBakeStatus::INSUFFICIENT_PADDING;
         return result;
     }
-    std::vector<physics::Triangle> occluders;
-    occluders.reserve(input.occluders.size());
-    for (const auto& triangle : input.occluders) {
-        if (!std::all_of(triangle.positions.begin(), triangle.positions.end(), [](const math::Vector3& position) { return math::IsFinite(position); })) {
-            result.status = LightmapBakeStatus::INVALID_INPUT;
-            return result;
-        }
-        const auto& [first, second, third] = triangle.positions;
-        occluders.push_back({{first, second, third}, {}, 0});
-    }
     physics::BVHTree blockers;
-    blockers.Build(std::move(occluders));
+    if (!BuildOccluderBvh(input, blockers)) {
+        result.status = LightmapBakeStatus::INVALID_INPUT;
+        return result;
+    }
 
     // 先に島内のテクセルを計算し、余白へ複製してからライトのレイヤーを公開する。
     std::vector<std::vector<Vector4>> layers;
     layers.reserve(input.lights.size());
-    const size_t totalSamples = static_cast<size_t>(result.coveredTexels) * input.lights.size();
-    size_t completedSamples = 0;
-    constexpr size_t PROGRESS_INTERVAL = 256;
-    for (const auto& light : input.lights) {
-        auto& layer = layers.emplace_back(texelCount);
-        for (size_t index = 0; index < result.coveredTexels; ++index) {
-            if (continueBake && completedSamples % PROGRESS_INTERVAL == 0
-                && !continueBake(static_cast<float>(completedSamples) / static_cast<float>(totalSamples))) {
-                result.status = LightmapBakeStatus::CANCELLED;
-                return result;
-            }
-            const uint32_t pixel = filled[index];
-            layer[pixel] = Irradiance(light, texels[pixel], blockers);
-            ++completedSamples;
-        }
-        for (size_t index = result.coveredTexels; index < filled.size(); ++index) {
-            const uint32_t pixel = filled[index];
-            layer[pixel] = layer[texels[pixel].source];
-        }
+    const LightmapTexelSet texelSet{ texels, filled, result.coveredTexels };
+    if (!BakeLightLayers(input, texelSet, blockers, continueBake, layers)) {
+        result.status = LightmapBakeStatus::CANCELLED;
+        return result;
     }
     if (continueBake && !continueBake(1.0f)) {
         result.status = LightmapBakeStatus::CANCELLED;

@@ -277,19 +277,19 @@ void ApplyFlowFields(const std::vector<ActiveFlowField>& fields,
                      uint32_t             emitterChannels,
                      const math::Vector3& position,
                      math::Vector3&       velocity,
-                     float dt, float time, float coupling)
+                     const FlowRelaxation& relaxation)
 {
-    if (fields.empty() || coupling <= 0.0f) {
+    if (fields.empty() || relaxation.coupling <= 0.0f) {
         return;
     }
     bool covered = false;
-    const math::Vector3 flow = FlowReceiver{true, emitterChannels}.Sample(position, fields, time, &covered);
+    const math::Vector3 flow = FlowReceiver{true, emitterChannels}.Sample(position, fields, relaxation.time, &covered);
     if (!covered) {
         return;
     }
     // 1 を超えると «行き過ぎて逆に振れる» 発散になる。陽解法の 1 ステップぶんで
     // 追い越さないところで止める (HLSL 側は saturate)。
-    const float blend = std::clamp(coupling * dt, 0.0f, 1.0f);
+    const float blend = std::clamp(relaxation.coupling * relaxation.dt, 0.0f, 1.0f);
     velocity = velocity + (flow - velocity) * blend;
 }
 

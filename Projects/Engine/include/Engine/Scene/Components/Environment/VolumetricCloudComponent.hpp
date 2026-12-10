@@ -102,18 +102,10 @@ struct VolumetricCloudComponent {
     /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Volumetric Cloud"; }
 
-    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @brief 形状の節 (雲塊・天候・細部・形の変化) を登録する。
     /// @param[in,out] r 項目を登録する Reflector。
-    void Reflect(IReflector& r)
+    void ReflectShape(IReflector& r)
     {
-        r.Field("enabled", enabled);
-        // 画面の並び (節・範囲・説明) は Inspector が Reflect の宣言順に描く。保存キーは変えない。
-        r.Section("Layer");
-        SpecField(r, "bottomHeight", bottomHeight, FieldSpec{}.Label("Bottom Height").Step(5.0f).Range(-10000.0f, 10000.0f));
-        SpecField(r, "thickness", thickness, FieldSpec{}.Label("Thickness").Step(5.0f).Range(1.0f, 5000.0f));
-        SpecField(r, "coverage", coverage, FieldSpec{}.Label("Coverage").Gauge(0.0f, 1.0f));
-        SpecField(r, "density", density, FieldSpec{}.Label("Density").Step(0.01f).Range(0.0f, 8.0f));
-
         r.Section("Shape");
         // world-to-noise の逆数をワールド寸法 [m] として編集する。
         SpecField(r, "cloudSize", cloudSize,
@@ -147,7 +139,12 @@ struct VolumetricCloudComponent {
         SpecField(r, "evolutionSpeed", evolutionSpeed,
             FieldSpec{}.Label("Evolution Speed").Step(0.05f).Range(0.0f, 20.0f)
                 .Tip("Speed at which the cloud shape itself changes, separate from the drift. 0 freezes the shape."));
+    }
 
+    /// @brief 風と光の節 (風・太陽・消散・多重散乱) を登録する。
+    /// @param[in,out] r 項目を登録する Reflector。
+    void ReflectWindAndLighting(IReflector& r)
+    {
         r.Section("Wind");
         SpecField(r, "windSpeed", windSpeed, FieldSpec{}.Label("Wind Speed").Step(0.5f).Range(0.0f, 300.0f));
         SpecField(r, "windDirection", windDirection, FieldSpec{}.Label("Wind Direction").Step(0.01f).Range(-1.0f, 1.0f));
@@ -184,7 +181,12 @@ struct VolumetricCloudComponent {
             FieldSpec{}.Label("Anisotropy").Gauge(0.0f, 0.95f).Decimals(2)
                 .Tip("Sharpness of the forward scattering of the phase function. Raising it makes only the area around the sun glow strongly."));
         SpecField(r, "silverLining", silverLining, FieldSpec{}.Label("Silver Lining").Step(0.01f).Range(0.0f, 4.0f));
+    }
 
+    /// @brief 色と範囲の節 (色・距離・ライトシャフト・品質) を登録する。
+    /// @param[in,out] r 項目を登録する Reflector。
+    void ReflectColorAndRange(IReflector& r)
+    {
         r.Section("Color");
         SpecField(r, "albedo", albedo,
             FieldSpec{}.Label("Albedo").AsColor().Tip("Color of the cloud itself. Usually left white."));
@@ -232,7 +234,11 @@ struct VolumetricCloudComponent {
             FieldSpec{}.Label("Half Resolution")
                 .Tip("Ray-marches at half resolution and then upscales and composites.\n"
                      "Drawn pixels drop to 1/4, at the cost of softer outlines."));
+    }
 
+    /// @brief Reflect の後で各値を有効な範囲へ収める。
+    void ClampAfterReflect()
+    {
         coverage = math::Clamp01(coverage);
         density = (std::max)(density, 0.0f);
         thickness = (std::max)(thickness, 1.0f);
@@ -261,6 +267,24 @@ struct VolumetricCloudComponent {
         minDistance = math::Clamp(minDistance, 0.0f, maxDistance);
         fadeDistance = (std::max)(fadeDistance, 0.0f);
         horizonFade = math::Clamp01(horizonFade);
+    
+    }
+
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
+    void Reflect(IReflector& r)
+    {
+        r.Field("enabled", enabled);
+        // 画面の並び (節・範囲・説明) は Inspector が Reflect の宣言順に描く。保存キーは変えない。
+        r.Section("Layer");
+        SpecField(r, "bottomHeight", bottomHeight, FieldSpec{}.Label("Bottom Height").Step(5.0f).Range(-10000.0f, 10000.0f));
+        SpecField(r, "thickness", thickness, FieldSpec{}.Label("Thickness").Step(5.0f).Range(1.0f, 5000.0f));
+        SpecField(r, "coverage", coverage, FieldSpec{}.Label("Coverage").Gauge(0.0f, 1.0f));
+        SpecField(r, "density", density, FieldSpec{}.Label("Density").Step(0.01f).Range(0.0f, 8.0f));
+        ReflectShape(r);
+        ReflectWindAndLighting(r);
+        ReflectColorAndRange(r);
+        ClampAfterReflect();
     }
     /// @}
 };

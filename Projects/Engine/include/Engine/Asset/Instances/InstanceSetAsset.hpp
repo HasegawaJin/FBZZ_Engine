@@ -30,6 +30,17 @@ public:
         std::span<const renderer::InstancePlacement> placements);
 private:
     FBZZ_ENGINE_API bool Rebuild();
+    /// @brief 並列配列の長さと LOD 高さのしきい値が有効か調べる。
+    /// @return 有効なら true。
+    bool HasValidLayout() const;
+    /// @brief 個体を検証しながら内容ハッシュへ加える。
+    /// @param[in,out] hash 内容ハッシュ。
+    /// @return 個体がすべて有効なら true。
+    bool HashPlacements(uint64_t& hash) const;
+    /// @brief 部品と LOD を検証しながら内容ハッシュへ加える。
+    /// @param[in,out] hash 内容ハッシュ。
+    /// @return 部品と LOD がすべて有効なら true。
+    bool HashParts(uint64_t& hash) const;
     std::vector<std::string> m_meshPaths, m_materialPaths;
     std::vector<int> m_partLods, m_ids;
     std::vector<float> m_lodHeights{0.2f, 0.08f, 0.02f}; ///< 各 LOD に切り替える画面上の投影高さのしきい値。

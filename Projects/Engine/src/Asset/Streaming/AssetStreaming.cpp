@@ -760,14 +760,12 @@ struct AssetStreamer::Impl {
         }
     }
 
-    /// @brief 常駐量を数え直し、利用権の無い公開済みアセットを LRU で解放する。
-    /// @note 猶予 (evictionGracePumps) を過ぎたものは予算に関係なく解放し、予算超過中は猶予を待たない。
-    ///       «解放要求を出しただけ» では空きに数えない: 経路が Evict を受け入れたものだけを引く
-    ///       (GPU 実体そのものの返却はバックエンドのフェンス管理が遅らせる)。
-    void MeasureAndEvict()
+    /// @brief 常駐量を合計し、解放を試せる (公開済みで利用権が無く動作中でない) エントリを集める。
+    /// @param[out] candidates 解放候補。
+    /// @return 公開済みの常駐量とデコード済みの CPU 量の合計 [byte]。
+    std::uint64_t MeasureResidentAndCollectCandidates(std::vector<Entry*>& candidates)
     {
         std::uint64_t total = 0;
-        std::vector<Entry*> candidates;
         for (auto& [id, entry] : entries) {
             if (IsPublished(*entry)) {
                 total += MeasureResident(*entry);
@@ -784,6 +782,14 @@ struct AssetStreamer::Impl {
             }
             candidates.push_back(entry.get());
         }
+        return total;
+    }
+
+    /// @brief 解放候補を LRU 順に解放する。猶予を過ぎたものと、予算超過中の分を解放する。
+    /// @param[in,out] candidates 解放候補 (並べ替える)。
+    /// @param[in,out] total 常駐量の合計。解放した分を引く。
+    void EvictCandidates(std::vector<Entry*>& candidates, std::uint64_t& total)
+    {
         std::sort(candidates.begin(), candidates.end(), [](const Entry* a, const Entry* b) {
             if (a->releasedAtPump != b->releasedAtPump) {
                 return a->releasedAtPump < b->releasedAtPump;
@@ -812,23 +818,17 @@ struct AssetStreamer::Impl {
             entry->handle = {};
             DropEntry(*entry);
         }
+    }
 
-        residentBytes = total;
-        const bool wasOverBudget = overBudget;
-        overBudget = budget != 0 && total > budget;
-        if (overBudget && !overBudgetReported) {
-            FBZZ_LOG_WARN("AssetStreamer: assets in use alone exceed the resident budget (%llu / %llu bytes). "
-                          "Stopping prefetch, lowering quality, and refusing new requests.",
-                          static_cast<unsigned long long>(total), static_cast<unsigned long long>(budget));
-            overBudgetReported = true;
-        }
-        if (!overBudget) {
-            overBudgetReported = false;
-        }
-
-        // 任意の高品質表現を落として空きを作る。前の段の作り直しが着地してから次を積む
+    /// @brief 任意の高品質表現を落として空きを作る。前の段の作り直しが着地してから次を積む。
+    /// @param[in] total 解放後の常駐量の合計。
+    /// @param[in] wasOverBudget 前回の判定で予算を超えていたか。
+    void AdjustQualityBias(std::uint64_t total, bool wasOverBudget)
+    {
+        // 前の段の作り直しが着地してから次を積む
         //       (着地前に積むと一気に最低品質まで落ちる)。戻すのは予算の 1/4 を下回ってから:
         //       テクスチャは 1 段戻すと面積が 4 倍になり、それ未満で戻すと超過と回復を往復する。
+        const std::uint64_t budget = config.residentBudgetBytes;
         bool qualityWorkInFlight = false;
         for (const auto& [id, entry] : entries) {
             qualityWorkInFlight |= IsPublished(*entry) && entry->phase != Phase::Idle;
@@ -841,6 +841,32 @@ struct AssetStreamer::Impl {
             --qualityBias;
             qualityBiasChangedPump = pumpIndex;
         }
+    }
+
+    /// @brief 常駐量を数え直し、利用権の無い公開済みアセットを LRU で解放する。
+    /// @note 猶予 (evictionGracePumps) を過ぎたものは予算に関係なく解放し、予算超過中は猶予を待たない。
+    ///       «解放要求を出しただけ» では空きに数えない: 経路が Evict を受け入れたものだけを引く
+    ///       (GPU 実体そのものの返却はバックエンドのフェンス管理が遅らせる)。
+    void MeasureAndEvict()
+    {
+        std::vector<Entry*> candidates;
+        std::uint64_t total = MeasureResidentAndCollectCandidates(candidates);
+        EvictCandidates(candidates, total);
+
+        const std::uint64_t budget = config.residentBudgetBytes;
+        residentBytes = total;
+        const bool wasOverBudget = overBudget;
+        overBudget = budget != 0 && total > budget;
+        if (overBudget && !overBudgetReported) {
+            FBZZ_LOG_WARN("AssetStreamer: assets in use alone exceed the resident budget (%llu / %llu bytes). "
+                          "Stopping prefetch, lowering quality, and refusing new requests.",
+                          static_cast<unsigned long long>(total), static_cast<unsigned long long>(budget));
+            overBudgetReported = true;
+        }
+        if (!overBudget) {
+            overBudgetReported = false;
+        }
+        AdjustQualityBias(total, wasOverBudget);
     }
 
     /// @brief 希望品質が保持期間を越えて続いたら、公開中の実体を残したままその品質で作り直す。

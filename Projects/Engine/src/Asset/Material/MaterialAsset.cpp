@@ -386,6 +386,74 @@ MaterialAsset::AuthoringSnapshotPtr ReadMaterialAuthoring(AssetHandle<MaterialAs
     return owner ? owner->ReadAuthoring() : MaterialAsset::AuthoringSnapshotPtr{};
 }
 
+namespace {
+
+/// @brief フリップブックの設定がすべて等しいかを比べる。浮動小数点はビット単位で比べる。
+/// @param[in] a 比べる一方。
+/// @param[in] b 比べる他方。
+/// @return 等しければ true。
+bool ParticleFlipbookEqual(const ParticleFlipbookSettings& a, const ParticleFlipbookSettings& b)
+{
+    return a.spriteColumns == b.spriteColumns
+        && a.spriteRows == b.spriteRows
+        && a.spriteStartFrame == b.spriteStartFrame
+        && a.spriteEndFrame == b.spriteEndFrame
+        && a.flipbookMode == b.flipbookMode
+        && detail::MaterialAuthoringFloatEqual(a.flipbookFramesPerSecond, b.flipbookFramesPerSecond)
+        && a.flipbookFrameBlending == b.flipbookFrameBlending
+        && a.spriteRandomStartFrame == b.spriteRandomStartFrame
+        && a.spriteRandomRow == b.spriteRandomRow
+        && a.motionVectorFlipbook == b.motionVectorFlipbook
+        && detail::MaterialAuthoringFloatEqual(a.motionVectorStrength, b.motionVectorStrength);
+}
+
+/// @brief パーティクルの見た目 (アルファ・フリップブック・フェード・歪み) の設定が等しいかを比べる。
+/// @param[in] a 比べる一方。
+/// @param[in] b 比べる他方。
+/// @return 等しければ true。
+bool ParticleAppearanceEqual(const ParticleMaterialSettings& a, const ParticleMaterialSettings& b)
+{
+    return a.alphaSource == b.alphaSource
+        && ParticleFlipbookEqual(a.flipbook, b.flipbook)
+        && a.softParticles == b.softParticles
+        && detail::MaterialAuthoringFloatEqual(a.softParticleFadeDistance, b.softParticleFadeDistance)
+        && detail::MaterialAuthoringFloatEqual(a.cameraFadeNear, b.cameraFadeNear)
+        && detail::MaterialAuthoringFloatEqual(a.cameraFadeFar, b.cameraFadeFar)
+        && a.distortion == b.distortion
+        && detail::MaterialAuthoringFloatEqual(a.distortionStrength, b.distortionStrength)
+        && detail::MaterialAuthoringFloatEqual(a.distortionChromatic, b.distortionChromatic);
+}
+
+/// @brief パーティクルの照明 (6 方向・煙・体積・影・発光) の設定が等しいかを比べる。
+/// @param[in] a 比べる一方。
+/// @param[in] b 比べる他方。
+/// @return 等しければ true。
+bool ParticleLightingEqual(const ParticleMaterialSettings& a, const ParticleMaterialSettings& b)
+{
+    return a.sixWayLighting == b.sixWayLighting
+        && detail::MaterialAuthoringFloatEqual(a.lightingStrength, b.lightingStrength)
+        && detail::MaterialAuthoringFloatEqual(a.smokeWrap, b.smokeWrap)
+        && detail::MaterialAuthoringFloatEqual(a.smokeTransmission, b.smokeTransmission)
+        && detail::MaterialAuthoringFloatEqual(a.smokeBackScatterPower, b.smokeBackScatterPower)
+        && a.sixWayMaps == b.sixWayMaps
+        && detail::MaterialAuthoringFloatEqual(a.sixWayEmissionColor.x, b.sixWayEmissionColor.x)
+        && detail::MaterialAuthoringFloatEqual(a.sixWayEmissionColor.y, b.sixWayEmissionColor.y)
+        && detail::MaterialAuthoringFloatEqual(a.sixWayEmissionColor.z, b.sixWayEmissionColor.z)
+        && detail::MaterialAuthoringFloatEqual(a.sixWayEmissionScale, b.sixWayEmissionScale)
+        && a.volumetric == b.volumetric
+        && a.volumetricSteps == b.volumetricSteps
+        && detail::MaterialAuthoringFloatEqual(a.volumetricDensity, b.volumetricDensity)
+        && detail::MaterialAuthoringFloatEqual(a.volumetricAnisotropy, b.volumetricAnisotropy)
+        && detail::MaterialAuthoringFloatEqual(a.volumetricNoiseScale, b.volumetricNoiseScale)
+        && a.receiveShadows == b.receiveShadows
+        && detail::MaterialAuthoringFloatEqual(a.shadowStrength, b.shadowStrength)
+        && detail::MaterialAuthoringFloatEqual(a.selfShadowStrength, b.selfShadowStrength)
+        && a.punctualLighting == b.punctualLighting
+        && detail::MaterialAuthoringFloatEqual(a.emissiveScale, b.emissiveScale);
+}
+
+} // namespace
+
 /// @note すべての編集項目を比較する。浮動小数点はビット単位で比較し、ゼロの符号、NaN ペイロード、微小な編集を区別する。
 bool MaterialAssetAuthoring::operator==(const MaterialAssetAuthoring& other) const
 {
@@ -404,45 +472,8 @@ bool MaterialAssetAuthoring::operator==(const MaterialAssetAuthoring& other) con
         && integerParams == other.integerParams
         && keywords == other.keywords
         && dielectric == other.dielectric
-        && particle.alphaSource == other.particle.alphaSource
-        && particle.flipbook.spriteColumns == other.particle.flipbook.spriteColumns
-        && particle.flipbook.spriteRows == other.particle.flipbook.spriteRows
-        && particle.flipbook.spriteStartFrame == other.particle.flipbook.spriteStartFrame
-        && particle.flipbook.spriteEndFrame == other.particle.flipbook.spriteEndFrame
-        && particle.flipbook.flipbookMode == other.particle.flipbook.flipbookMode
-        && detail::MaterialAuthoringFloatEqual(particle.flipbook.flipbookFramesPerSecond, other.particle.flipbook.flipbookFramesPerSecond)
-        && particle.flipbook.flipbookFrameBlending == other.particle.flipbook.flipbookFrameBlending
-        && particle.flipbook.spriteRandomStartFrame == other.particle.flipbook.spriteRandomStartFrame
-        && particle.flipbook.spriteRandomRow == other.particle.flipbook.spriteRandomRow
-        && particle.flipbook.motionVectorFlipbook == other.particle.flipbook.motionVectorFlipbook
-        && detail::MaterialAuthoringFloatEqual(particle.flipbook.motionVectorStrength, other.particle.flipbook.motionVectorStrength)
-        && particle.softParticles == other.particle.softParticles
-        && detail::MaterialAuthoringFloatEqual(particle.softParticleFadeDistance, other.particle.softParticleFadeDistance)
-        && detail::MaterialAuthoringFloatEqual(particle.cameraFadeNear, other.particle.cameraFadeNear)
-        && detail::MaterialAuthoringFloatEqual(particle.cameraFadeFar, other.particle.cameraFadeFar)
-        && particle.distortion == other.particle.distortion
-        && detail::MaterialAuthoringFloatEqual(particle.distortionStrength, other.particle.distortionStrength)
-        && detail::MaterialAuthoringFloatEqual(particle.distortionChromatic, other.particle.distortionChromatic)
-        && particle.sixWayLighting == other.particle.sixWayLighting
-        && detail::MaterialAuthoringFloatEqual(particle.lightingStrength, other.particle.lightingStrength)
-        && detail::MaterialAuthoringFloatEqual(particle.smokeWrap, other.particle.smokeWrap)
-        && detail::MaterialAuthoringFloatEqual(particle.smokeTransmission, other.particle.smokeTransmission)
-        && detail::MaterialAuthoringFloatEqual(particle.smokeBackScatterPower, other.particle.smokeBackScatterPower)
-        && particle.sixWayMaps == other.particle.sixWayMaps
-        && detail::MaterialAuthoringFloatEqual(particle.sixWayEmissionColor.x, other.particle.sixWayEmissionColor.x)
-        && detail::MaterialAuthoringFloatEqual(particle.sixWayEmissionColor.y, other.particle.sixWayEmissionColor.y)
-        && detail::MaterialAuthoringFloatEqual(particle.sixWayEmissionColor.z, other.particle.sixWayEmissionColor.z)
-        && detail::MaterialAuthoringFloatEqual(particle.sixWayEmissionScale, other.particle.sixWayEmissionScale)
-        && particle.volumetric == other.particle.volumetric
-        && particle.volumetricSteps == other.particle.volumetricSteps
-        && detail::MaterialAuthoringFloatEqual(particle.volumetricDensity, other.particle.volumetricDensity)
-        && detail::MaterialAuthoringFloatEqual(particle.volumetricAnisotropy, other.particle.volumetricAnisotropy)
-        && detail::MaterialAuthoringFloatEqual(particle.volumetricNoiseScale, other.particle.volumetricNoiseScale)
-        && particle.receiveShadows == other.particle.receiveShadows
-        && detail::MaterialAuthoringFloatEqual(particle.shadowStrength, other.particle.shadowStrength)
-        && detail::MaterialAuthoringFloatEqual(particle.selfShadowStrength, other.particle.selfShadowStrength)
-        && particle.punctualLighting == other.particle.punctualLighting
-        && detail::MaterialAuthoringFloatEqual(particle.emissiveScale, other.particle.emissiveScale);
+        && ParticleAppearanceEqual(particle, other.particle)
+        && ParticleLightingEqual(particle, other.particle);
 }
 
 bool LoadMaterialAssetFromFile(std::string_view path, MaterialAsset& outAsset)

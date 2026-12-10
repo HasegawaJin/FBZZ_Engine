@@ -26,6 +26,7 @@
 #include <chrono>
 #include <filesystem>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -765,7 +766,68 @@ bool Window::IsLoading() const
     return s_loadingWindow == this;
 }
 
+namespace {
+
+/// @brief 読み込み中でも Dispatch して処理を続けるメッセージか。
+bool IsLoadingDispatchMessage(UINT message)
+{
+    switch (message) {
+    case WM_PAINT:
+    case WM_NCPAINT:
+    case WM_NCMOUSEMOVE:
+    case WM_NCMOUSELEAVE:
+    case WM_NCLBUTTONDOWN:
+    case WM_NCLBUTTONUP:
+    case WM_NCLBUTTONDBLCLK:
+    case WM_SYSCOMMAND:
+    case WM_SYSKEYDOWN:
+    case WM_SYSKEYUP:
+    case WM_KEYUP:
+    case WM_LBUTTONUP:
+    case WM_RBUTTONUP:
+    case WM_MBUTTONUP:
+    case WM_XBUTTONUP:
+    case WM_INPUT:
+    case WM_CLOSE:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/// @brief 読み込み中に溜まったメッセージを上限つきで取り出し、許可したものだけ Dispatch する。
+/// @return WM_QUIT を受け取ったら true。
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-peekmessagew PeekMessageW は送信済みのメッセージも処理する。
+bool PumpLoadingMessages(HWND hwnd)
+{
+    MSG msg{};
+    for (int count = 0; count < 64 && PeekMessageW(&msg, hwnd, 0, 0, PM_REMOVE); ++count) {
+        if (msg.message == WM_QUIT) {
+            return true;
+        }
+        if (IsLoadingDispatchMessage(msg.message)) {
+            DispatchMessageW(&msg);
+        }
+    }
+    return false;
+}
+
+/// @brief 表示開始時刻を過ぎていて見える状態なら、読み込み中パネルを作って位置を合わせる。
+void ShowLoadingPanelIfDue(HWND owner, HWND& panel, const std::wstring& status,
+    std::chrono::steady_clock::time_point now)
+{
+    if (now >= s_showLoadingPanelAfter && IsWindowVisible(owner) && !IsIconic(owner)) {
+        if (!panel) {
+            panel = CreateLoadingPanel(owner, status);
+        }
+        if (panel) {
+            UpdateLoadingPanel(panel, owner);
+        }
+    }
+}
+
+} // namespace
+
 bool Window::PollLoadingEvents()
 {
     Window* const window = s_loadingWindow;
@@ -778,41 +840,11 @@ bool Window::PollLoadingEvents()
     }
     s_nextLoadingPoll = now + std::chrono::milliseconds(16);
 
-    MSG msg{};
-    for (int count = 0; count < 64 && PeekMessageW(&msg, window->m_hwnd, 0, 0, PM_REMOVE); ++count) {
-        switch (msg.message) {
-        case WM_QUIT:
-            window->m_shouldClose = true;
-            return true;
-        case WM_PAINT:
-        case WM_NCPAINT:
-        case WM_NCMOUSEMOVE:
-        case WM_NCMOUSELEAVE:
-        case WM_NCLBUTTONDOWN:
-        case WM_NCLBUTTONUP:
-        case WM_NCLBUTTONDBLCLK:
-        case WM_SYSCOMMAND:
-        case WM_SYSKEYDOWN:
-        case WM_SYSKEYUP:
-        case WM_KEYUP:
-        case WM_LBUTTONUP:
-        case WM_RBUTTONUP:
-        case WM_MBUTTONUP:
-        case WM_XBUTTONUP:
-        case WM_INPUT:
-        case WM_CLOSE:
-            DispatchMessageW(&msg);
-            break;
-        }
+    if (PumpLoadingMessages(window->m_hwnd)) {
+        window->m_shouldClose = true;
+        return true;
     }
-    if (now >= s_showLoadingPanelAfter && IsWindowVisible(window->m_hwnd) && !IsIconic(window->m_hwnd)) {
-        if (!window->m_loadingPanel) {
-            window->m_loadingPanel = CreateLoadingPanel(window->m_hwnd, window->m_loadingStatus);
-        }
-        if (window->m_loadingPanel) {
-            UpdateLoadingPanel(window->m_loadingPanel, window->m_hwnd);
-        }
-    }
+    ShowLoadingPanelIfDue(window->m_hwnd, window->m_loadingPanel, window->m_loadingStatus, now);
     return true;
 }
 
@@ -834,27 +866,11 @@ void Window::PollEvents()
     }
 }
 
-LRESULT CALLBACK Window::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+namespace {
+
+/// @brief ImGui フックが消費した場合も実行する、カーソルとウィンドウ状態の安全処理。
+void TrackCursorLifecycle(HWND hwnd, UINT msg, WPARAM wParam)
 {
-    if (msg == WM_NCCREATE)
-    {
-        auto* cs = std::bit_cast<CREATESTRUCTW*>(lParam);
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, std::bit_cast<LONG_PTR>(cs->lpCreateParams));
-        return DefWindowProcW(hwnd, msg, wParam, lParam);
-    }
-
-    auto* window = std::bit_cast<Window*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-    const bool loading = window && window->IsLoading();
-
-    /// @see https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-input 前景パケットを処理した後の DefWindowProc による解放。
-    if (msg == WM_INPUT) {
-        if (!loading && GET_RAWINPUT_CODE_WPARAM(wParam) == RIM_INPUT) {
-            ReadRelativeMouse(lParam);
-        }
-        return DefWindowProcW(hwnd, msg, wParam, lParam);
-    }
-
-    // ImGui フックがウィンドウメッセージを消費した場合も、安全のためのライフサイクル処理は実行する。
     if (msg == WM_ACTIVATEAPP) {
         Cursor::SetWindowActive(wParam != FALSE);
         if (wParam == FALSE && GetCapture() == hwnd) {
@@ -867,124 +883,88 @@ LRESULT CALLBACK Window::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
     } else if (msg == WM_CLOSE || msg == WM_DESTROY) {
         Cursor::ResetForEditor();
     }
+}
 
-    if (loading) {
-        switch (msg) {
-        case WM_CLOSE:
-            window->m_closeAfterLoading = true;
-            return 0;
-        case WM_COMMAND:
-            return 0;
-        case WM_SYSCOMMAND:
-            if ((wParam & 0xFFF0) == SC_KEYMENU || (wParam & 0xFFF0) == SC_MOUSEMENU) {
-                return 0;
-            }
-            break;
-        case WM_NCLBUTTONDOWN:
-        case WM_NCLBUTTONDBLCLK:
-            if (wParam == HTMENU || wParam == HTSYSMENU) {
-                return 0;
-            }
-            break;
-        case WM_ACTIVATEAPP:
-        case WM_SIZE:
-        case WM_MOVE:
-        case WM_DPICHANGED:
-        case WM_DESTROY:
-        case WM_SETFOCUS:
-        case WM_KILLFOCUS:
-        case WM_KEYUP:
-        case WM_SYSKEYUP:
-        case WM_LBUTTONUP:
-        case WM_RBUTTONUP:
-        case WM_MBUTTONUP:
-        case WM_XBUTTONUP:
-            break;
-        default:
-            return DefWindowProcW(hwnd, msg, wParam, lParam);
-        }
-    }
-
-    // 登録済みフック (ImGui 等) に先にメッセージを渡す
-    if (window && window->m_wndProcHook && (!loading || (msg != WM_SIZE && msg != WM_DPICHANGED)))
-        if (window->m_wndProcHook(hwnd, msg, wParam, lParam)) {
-            return true;
-        }
-
-    // 子ウィンドウから親へ転送された場合や非クライアント領域では既定のカーソルを保つ。
-    /// @see https://learn.microsoft.com/en-us/windows/win32/menurc/wm-setcursor 対象 HWND、ヒットテスト、親への転送。
-    if (msg == WM_SETCURSOR && LOWORD(lParam) == HTCLIENT && std::bit_cast<HWND>(wParam) == hwnd
-        && cursor_detail::TrySetWindowClientCursor(hwnd)) {
-        return TRUE;
-    }
-
-    switch (msg)
-    {
-    case WM_CLOSE:
-        DestroyWindow(hwnd);
-        return 0;
-
-    case WM_DESTROY:
-        PostQuitMessage(0);
-        return 0;
-
-    case WM_SIZE:
-    {
-        if (!window) {
-            return 0;
-        }
-        const uint32_t w = LOWORD(lParam);
-        const uint32_t h = HIWORD(lParam);
-        if (w == 0 || h == 0) {
-            return 0;
-        }
-        window->m_width  = w;
-        window->m_height = h;
-        if (loading) {
-            window->m_resizeAfterLoading = true;
-        }
-        else if (window->m_resizeCallback) {
-            window->m_resizeAfterLoading = false;
-            window->m_resizeCallback(w, h);
-        }
-        // 拘束中はクライアント矩形が変わった時点で拘束範囲も古くなる。
-        fbzz::core::Cursor::ApplyLock();
-        return 0;
-    }
-
-    // 拘束範囲はスクリーン座標なので、寸法が同じでも «動いた» だけで古くなる。
-    case WM_MOVE:
-        fbzz::core::Cursor::ApplyLock();
-        return 0;
-
-    // ClipCursor はフォアグラウンドが変わると OS 側で外れ、ShowCursor(FALSE) は復帰時に
-    // 戻す責任がこちらに残る。要求状態は Cursor が持ち «いま OS へ効かせてよいか» だけを
-    // ここから渡す。無いと Alt+Tab の出入りで拘束/表示状態が復活しない。
+/// @brief 読み込み中も通常の処理へ流すメッセージか。
+bool IsLoadingPassthroughMessage(UINT msg)
+{
+    switch (msg) {
     case WM_ACTIVATEAPP:
-        return 0;
-
-    // DPI の異なるモニターへ移動した / 表示スケールが変更された。
+    case WM_SIZE:
+    case WM_MOVE:
     case WM_DPICHANGED:
-    {
-        // PER_MONITOR_AWARE_V2 は非クライアント領域の再スケールのみ OS が自動処理するため、
-        // ウィンドウ本体の寸法を新 DPI へ合わせるのはアプリの責務 (放置すると移動先モニターで
-        // 全体が相対的に小さく/大きくなる)。lParam は OS 算出の推奨矩形 (新 DPI・フレーム込み)。
-        const auto* suggested = std::bit_cast<const RECT*>(lParam);
-        if (!suggested) {
+    case WM_DESTROY:
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:
+    case WM_KEYUP:
+    case WM_SYSKEYUP:
+    case WM_LBUTTONUP:
+    case WM_RBUTTONUP:
+    case WM_MBUTTONUP:
+    case WM_XBUTTONUP:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/// @brief 読み込み中のメッセージを絞る。
+/// @return 結果を返して処理を終えるなら値を、通常の処理へ進むなら nullopt。
+std::optional<LRESULT> FilterLoadingMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
+    bool& closeAfterLoading)
+{
+    switch (msg) {
+    case WM_CLOSE:
+        closeAfterLoading = true;
+        return 0;
+    case WM_COMMAND:
+        return 0;
+    case WM_SYSCOMMAND:
+        if ((wParam & 0xFFF0) == SC_KEYMENU || (wParam & 0xFFF0) == SC_MOUSEMENU) {
             return 0;
         }
+        return std::nullopt;
+    case WM_NCLBUTTONDOWN:
+    case WM_NCLBUTTONDBLCLK:
+        if (wParam == HTMENU || wParam == HTSYSMENU) {
+            return 0;
+        }
+        return std::nullopt;
+    default:
+        if (IsLoadingPassthroughMessage(msg)) {
+            return std::nullopt;
+        }
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+}
 
-        SetWindowPos(hwnd, nullptr,
-                     suggested->left, suggested->top,
-                     suggested->right - suggested->left,
-                     suggested->bottom - suggested->top,
-                     SWP_NOZORDER | SWP_NOACTIVATE);
-        // クライアント寸法が変われば SetWindowPos から WM_SIZE が届き Application 側でスワップ
-        // チェーンを再構築するため、直接 Resize は呼ばず WM_SIZE に任せる。ImGui のフォント/
-        // スタイル倍率 (EditorTheme::SetUiScale) はユーザー明示設定なので DPI 変更で上書きしない。
+/// @brief DPI の異なるモニターへ移動した / 表示スケールが変更されたときにウィンドウ寸法を合わせる。
+LRESULT HandleDpiChanged(HWND hwnd, LPARAM lParam)
+{
+    // PER_MONITOR_AWARE_V2 は非クライアント領域の再スケールのみ OS が自動処理するため、
+    // ウィンドウ本体の寸法を新 DPI へ合わせるのはアプリの責務 (放置すると移動先モニターで
+    // 全体が相対的に小さく/大きくなる)。lParam は OS 算出の推奨矩形 (新 DPI・フレーム込み)。
+    const auto* suggested = std::bit_cast<const RECT*>(lParam);
+    if (!suggested) {
         return 0;
     }
 
+    SetWindowPos(hwnd, nullptr,
+                 suggested->left, suggested->top,
+                 suggested->right - suggested->left,
+                 suggested->bottom - suggested->top,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+    // クライアント寸法が変われば SetWindowPos から WM_SIZE が届き Application 側でスワップ
+    // チェーンを再構築するため、直接 Resize は呼ばず WM_SIZE に任せる。ImGui のフォント/
+    // スタイル倍率 (EditorTheme::SetUiScale) はユーザー明示設定なので DPI 変更で上書きしない。
+    return 0;
+}
+
+/// @brief キー・文字・マウスのメッセージを Input へ渡す。
+/// @return 処理したなら結果を、対象外なら nullopt。
+std::optional<LRESULT> HandleInputMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    switch (msg) {
     case WM_CHAR: {
         const auto keyFlags = static_cast<std::uintptr_t>(lParam);
         const auto scanCode = static_cast<UINT>((keyFlags >> 16) & 0xFFu)
@@ -1026,6 +1006,128 @@ LRESULT CALLBACK Window::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
         fbzz::input::Input::HandleMouseScroll(delta);
         return 0;
     }
+    default:
+        return std::nullopt;
+    }
+}
+
+/// @brief WM_INPUT の前景パケットを読み、DefWindowProc で解放する。読み込み中は読まない。
+/// @see https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-input 前景パケットを処理した後の DefWindowProc による解放。
+LRESULT HandleRawInputMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, bool loading)
+{
+    if (!loading && GET_RAWINPUT_CODE_WPARAM(wParam) == RIM_INPUT) {
+        ReadRelativeMouse(lParam);
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+/// @brief 子ウィンドウから親へ転送された場合や非クライアント領域では既定のカーソルを保ち、クライアント領域のカーソルだけ設定する。
+/// @return クライアント領域のカーソルを設定したら true。
+/// @see https://learn.microsoft.com/en-us/windows/win32/menurc/wm-setcursor 対象 HWND、ヒットテスト、親への転送。
+bool TrySetClientCursor(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    return msg == WM_SETCURSOR && LOWORD(lParam) == HTCLIENT && std::bit_cast<HWND>(wParam) == hwnd
+        && cursor_detail::TrySetWindowClientCursor(hwnd);
+}
+
+/// @brief WM_SIZE のクライアント寸法を記録し、読み込み中でなければリサイズ通知を呼ぶ。
+template<class ResizeCallbackT>
+void ApplyClientResize(LPARAM lParam, bool loading, uint32_t& width, uint32_t& height,
+    bool& resizeAfterLoading, const ResizeCallbackT& callback)
+{
+    const uint32_t w = LOWORD(lParam);
+    const uint32_t h = HIWORD(lParam);
+    if (w == 0 || h == 0) {
+        return;
+    }
+    width  = w;
+    height = h;
+    if (loading) {
+        resizeAfterLoading = true;
+    }
+    else if (callback) {
+        resizeAfterLoading = false;
+        callback(w, h);
+    }
+    // 拘束中はクライアント矩形が変わった時点で拘束範囲も古くなる。
+    fbzz::core::Cursor::ApplyLock();
+}
+
+} // namespace
+
+LRESULT CALLBACK Window::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    if (msg == WM_NCCREATE)
+    {
+        auto* cs = std::bit_cast<CREATESTRUCTW*>(lParam);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, std::bit_cast<LONG_PTR>(cs->lpCreateParams));
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    auto* window = std::bit_cast<Window*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    const bool loading = window && window->IsLoading();
+
+    if (msg == WM_INPUT) {
+        return HandleRawInputMessage(hwnd, msg, wParam, lParam, loading);
+    }
+
+    // ImGui フックがウィンドウメッセージを消費した場合も、安全のためのライフサイクル処理は実行する。
+    TrackCursorLifecycle(hwnd, msg, wParam);
+
+    if (loading) {
+        if (const auto result = FilterLoadingMessage(hwnd, msg, wParam, lParam, window->m_closeAfterLoading)) {
+            return *result;
+        }
+    }
+
+    // 登録済みフック (ImGui 等) に先にメッセージを渡す
+    if (window && window->m_wndProcHook && (!loading || (msg != WM_SIZE && msg != WM_DPICHANGED)))
+        if (window->m_wndProcHook(hwnd, msg, wParam, lParam)) {
+            return true;
+        }
+
+    if (TrySetClientCursor(hwnd, msg, wParam, lParam)) {
+        return TRUE;
+    }
+
+    switch (msg)
+    {
+    case WM_CLOSE:
+        DestroyWindow(hwnd);
+        return 0;
+
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+
+    case WM_SIZE:
+    {
+        if (window) {
+            ApplyClientResize(lParam, loading, window->m_width, window->m_height,
+                window->m_resizeAfterLoading, window->m_resizeCallback);
+        }
+        return 0;
+    }
+
+    // 拘束範囲はスクリーン座標なので、寸法が同じでも «動いた» だけで古くなる。
+    case WM_MOVE:
+        fbzz::core::Cursor::ApplyLock();
+        return 0;
+
+    // ClipCursor はフォアグラウンドが変わると OS 側で外れ、ShowCursor(FALSE) は復帰時に
+    // 戻す責任がこちらに残る。要求状態は Cursor が持ち «いま OS へ効かせてよいか» だけを
+    // ここから渡す。無いと Alt+Tab の出入りで拘束/表示状態が復活しない。
+    case WM_ACTIVATEAPP:
+        return 0;
+
+    case WM_DPICHANGED:
+        return HandleDpiChanged(hwnd, lParam);
+
+    default:
+        if (const auto result = HandleInputMessage(hwnd, msg, wParam, lParam)) {
+            return *result;
+        }
+        break;
     }
     // エクスプローラーからのファイルドロップは OLE の IDropTarget (FileDropTarget) で扱う。
     // WM_DROPFILES は使わない (ドラッグ中の位置が取れずハイライトできないため)。

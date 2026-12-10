@@ -163,6 +163,99 @@ std::unique_ptr<Model> BuildBundledModelImpl(std::unique_ptr<ModelAsset> asset)
     return model;
 }
 
+/// @brief .mesh のヘッダーを読み、マジック・版・UV2 の組み合わせを検証する。
+/// @param[in,out] reader 先頭から読むリーダー。
+/// @param[in] absPath ログに出すファイルパス。
+/// @param[out] hdr 読んだヘッダー。
+/// @return 有効なら true。
+bool ReadFzMeshHeader(BinaryReader& reader, const std::string& absPath, FzMeshHeader& hdr)
+{
+    if (!reader.Read(hdr) ||
+        hdr.magic[0] != 'F' || hdr.magic[1] != 'Z' ||
+        hdr.magic[2] != 'M' || hdr.magic[3] != 'H') {
+        FBZZ_LOG_ERROR("AssetManager: bad .mesh magic [%s]", absPath.c_str());
+        return false;
+    }
+    if (hdr.version == 0 || hdr.version > FZMESH_VERSION
+        || hdr.vertexCount == 0 || hdr.indexCount == 0) {
+        FBZZ_LOG_ERROR("AssetManager: unsupported .mesh header version=%u vertices=%u indices=%u [%s]",
+                       hdr.version, hdr.vertexCount, hdr.indexCount, absPath.c_str());
+        return false;
+    }
+    const bool hasLightmapUvs = (hdr.flags & FZMESH_FLAG_UV2) != 0u;
+    const bool skinned = (hdr.flags & FZMESH_FLAG_SKINNED) != 0u;
+    if (hasLightmapUvs && (skinned || hdr.version != FZMESH_VERSION)) {
+        FBZZ_LOG_ERROR("AssetManager: invalid .mesh UV2 header [%s]", absPath.c_str());
+        return false;
+    }
+    return true;
+}
+
+/// @brief .mesh の頂点を読み、スキン付きか静的かに合わせて頂点バッファを作る。
+/// @param[in,out] reader ヘッダーの直後まで読んだリーダー。
+/// @param[in] hdr ヘッダー。
+/// @param[in] absPath ログに出すファイルパス。
+/// @param[in,out] resources バッファを作るリソース管理。
+/// @param[in,out] mesh 頂点と頂点バッファの書き込み先。
+/// @return 読めたら true。
+bool ReadFzMeshVertices(BinaryReader& reader, const FzMeshHeader& hdr, const std::string& absPath,
+                        renderer::ResourceManager& resources, renderer::Mesh& mesh)
+{
+    const bool hasVertexColor = hdr.version >= FZMESH_VERSION_VERTEX_COLOR;
+    if (mesh.isSkinned) {
+        mesh.cpuSkinnedVertices.resize(hdr.vertexCount);
+        if (!reader.ReadBytes(mesh.cpuSkinnedVertices.data(),
+                              hdr.vertexCount * sizeof(renderer::SkinnedVertex))) {
+            FBZZ_LOG_ERROR("AssetManager: truncated .mesh skinned vertices [%s]", absPath.c_str());
+            return false;
+        }
+        mesh.vertexBuffer = resources.Buffers().CreateVertex(
+            mesh.cpuSkinnedVertices.data(),
+            mesh.cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex),
+            sizeof(renderer::SkinnedVertex));
+        return true;
+    }
+    if (!ReadStaticVertices(reader, hdr.vertexCount, hasVertexColor, mesh.cpuVertices)) {
+        FBZZ_LOG_ERROR("AssetManager: truncated .mesh vertices [%s]", absPath.c_str());
+        return false;
+    }
+    mesh.vertexBuffer = resources.Buffers().CreateVertex(
+        mesh.cpuVertices.data(),
+        mesh.cpuVertices.size() * sizeof(renderer::Vertex),
+        sizeof(renderer::Vertex));
+    return true;
+}
+
+/// @brief .mesh のインデックスと任意の UV2 を読み、インデックスバッファと境界を仕上げる。
+/// @param[in,out] reader 頂点の直後まで読んだリーダー。
+/// @param[in] hdr ヘッダー。
+/// @param[in] absPath ログに出すファイルパス。
+/// @param[in,out] resources バッファを作るリソース管理。
+/// @param[in,out] mesh インデックスなどの書き込み先。
+/// @return 読めたら true。
+bool ReadFzMeshIndices(BinaryReader& reader, const FzMeshHeader& hdr, const std::string& absPath,
+                       renderer::ResourceManager& resources, renderer::Mesh& mesh)
+{
+    mesh.cpuIndices.resize(hdr.indexCount);
+    if (!reader.ReadBytes(mesh.cpuIndices.data(), hdr.indexCount * sizeof(uint32_t))) {
+        FBZZ_LOG_ERROR("AssetManager: truncated .mesh indices [%s]", absPath.c_str());
+        return false;
+    }
+    // UV2 は別配列で保持し、既存の頂点ストライドと通常の材質 UV を保つ。
+    if ((hdr.flags & FZMESH_FLAG_UV2) != 0u) {
+        mesh.cpuLightmapUvs.resize(hdr.vertexCount);
+        if (!reader.ReadBytes(mesh.cpuLightmapUvs.data(), mesh.cpuLightmapUvs.size() * sizeof(math::Vector2))) {
+            FBZZ_LOG_WARN("AssetManager: truncated .mesh UV2, using the original material UV [%s]", absPath.c_str());
+            mesh.cpuLightmapUvs.clear();
+        }
+    }
+    mesh.indexBuffer = resources.Buffers().CreateIndex(mesh.cpuIndices.data(), hdr.indexCount);
+    // ヘッダーは球しか持たないので AABB だけ頂点から補う (遮蔽者に使えるかの判定材料)。
+    mesh.ComputeBoundsExtents();
+    mesh.PublishCpuGeometry();
+    return true;
+}
+
 std::unique_ptr<Model> LoadFzMeshModel(
     const std::string& absPath,
     renderer::ResourceManager& resources)
@@ -174,23 +267,7 @@ std::unique_ptr<Model> LoadFzMeshModel(
     }
 
     FzMeshHeader hdr{};
-    if (!reader.Read(hdr) ||
-        hdr.magic[0] != 'F' || hdr.magic[1] != 'Z' ||
-        hdr.magic[2] != 'M' || hdr.magic[3] != 'H') {
-        FBZZ_LOG_ERROR("AssetManager: bad .mesh magic [%s]", absPath.c_str());
-        return nullptr;
-    }
-    if (hdr.version == 0 || hdr.version > FZMESH_VERSION
-        || hdr.vertexCount == 0 || hdr.indexCount == 0) {
-        FBZZ_LOG_ERROR("AssetManager: unsupported .mesh header version=%u vertices=%u indices=%u [%s]",
-                       hdr.version, hdr.vertexCount, hdr.indexCount, absPath.c_str());
-        return nullptr;
-    }
-    const bool hasVertexColor = hdr.version >= FZMESH_VERSION_VERTEX_COLOR;
-    const bool hasLightmapUvs = (hdr.flags & FZMESH_FLAG_UV2) != 0u;
-    const bool skinned = (hdr.flags & FZMESH_FLAG_SKINNED) != 0u;
-    if (hasLightmapUvs && (skinned || hdr.version != FZMESH_VERSION)) {
-        FBZZ_LOG_ERROR("AssetManager: invalid .mesh UV2 header [%s]", absPath.c_str());
+    if (!ReadFzMeshHeader(reader, absPath, hdr)) {
         return nullptr;
     }
 
@@ -199,47 +276,11 @@ std::unique_ptr<Model> LoadFzMeshModel(
     mesh->indexCount = hdr.indexCount;
     mesh->boundsCenter = { hdr.boundsCenter[0], hdr.boundsCenter[1], hdr.boundsCenter[2] };
     mesh->boundsRadius = hdr.boundsRadius;
-    mesh->isSkinned = skinned;
-
-    if (mesh->isSkinned) {
-        mesh->cpuSkinnedVertices.resize(hdr.vertexCount);
-        if (!reader.ReadBytes(mesh->cpuSkinnedVertices.data(),
-                              hdr.vertexCount * sizeof(renderer::SkinnedVertex))) {
-            FBZZ_LOG_ERROR("AssetManager: truncated .mesh skinned vertices [%s]", absPath.c_str());
-            return nullptr;
-        }
-        mesh->vertexBuffer = resources.Buffers().CreateVertex(
-            mesh->cpuSkinnedVertices.data(),
-            mesh->cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex),
-            sizeof(renderer::SkinnedVertex));
-    } else {
-        if (!ReadStaticVertices(reader, hdr.vertexCount, hasVertexColor, mesh->cpuVertices)) {
-            FBZZ_LOG_ERROR("AssetManager: truncated .mesh vertices [%s]", absPath.c_str());
-            return nullptr;
-        }
-        mesh->vertexBuffer = resources.Buffers().CreateVertex(
-            mesh->cpuVertices.data(),
-            mesh->cpuVertices.size() * sizeof(renderer::Vertex),
-            sizeof(renderer::Vertex));
-    }
-
-    mesh->cpuIndices.resize(hdr.indexCount);
-    if (!reader.ReadBytes(mesh->cpuIndices.data(), hdr.indexCount * sizeof(uint32_t))) {
-        FBZZ_LOG_ERROR("AssetManager: truncated .mesh indices [%s]", absPath.c_str());
+    mesh->isSkinned = (hdr.flags & FZMESH_FLAG_SKINNED) != 0u;
+    if (!ReadFzMeshVertices(reader, hdr, absPath, resources, *mesh)
+        || !ReadFzMeshIndices(reader, hdr, absPath, resources, *mesh)) {
         return nullptr;
     }
-    // UV2 は別配列で保持し、既存の頂点ストライドと通常の材質 UV を保つ。
-    if (hasLightmapUvs) {
-        mesh->cpuLightmapUvs.resize(hdr.vertexCount);
-        if (!reader.ReadBytes(mesh->cpuLightmapUvs.data(), mesh->cpuLightmapUvs.size() * sizeof(math::Vector2))) {
-            FBZZ_LOG_WARN("AssetManager: truncated .mesh UV2, using the original material UV [%s]", absPath.c_str());
-            mesh->cpuLightmapUvs.clear();
-        }
-    }
-    mesh->indexBuffer = resources.Buffers().CreateIndex(mesh->cpuIndices.data(), hdr.indexCount);
-    // ヘッダーは球しか持たないので AABB だけ頂点から補う (遮蔽者に使えるかの判定材料)。
-    mesh->ComputeBoundsExtents();
-    mesh->PublishCpuGeometry();
 
     auto model = std::make_unique<Model>();
     model->meshes.push_back(std::move(mesh));
@@ -548,40 +589,103 @@ static std::string ResolveModelAssetPath(const std::string& key, const std::stri
     return fbxFull;
 }
 
+namespace {
+
+/// @brief `guid:<32hex>` 参照を AssetDatabase で実パスへ解決する。切れていれば一度だけ報告する。
+/// @param[in] key `guid:` 参照。
+/// @return 解決した実パス。見つからなければ空。
+std::string ResolveGuidReferencePath(const std::string& key)
+{
+    // GuidFromRef が併記されたパスヒントとサブアセット接尾辞を落とす。
+    std::string p = AssetDatabase::PathFromGuid(AssetDatabase::GuidFromRef(key));
+    // 索引を引けても実体が消えていれば参照は切れている。どちらも同じ「パス切れ」として報告する。
+    if ((p.empty() || !util::file_io::Exists(p)) && ShouldReportBrokenRef(key)) {
+        const std::string hint = AssetDatabase::HintFromRef(key);
+        FBZZ_LOG_ERROR("AssetManager: broken guid reference [%s]%s%s",
+                       key.c_str(),
+                       hint.empty() ? "" : "\n  last known path: ",
+                       hint.c_str());
+    }
+    return p;
+}
+
+/// @brief 論理パスを絶対パスにする。絶対パスはそのまま、相対パスは basePath の下へ置く。
+/// @param[in] key 論理パスまたは絶対パス。
+/// @param[in] basePath 相対パスの基準。
+/// @return 絶対化したパス。
+std::string MakeLogicalFullPath(const std::string& key, const std::string& basePath)
+{
+    if (IsAbsPath(key)) {
+        return key;
+    }
+    std::string k = key;
+    if (StartsWithCI(k, "Assets/")) {
+        k = k.substr(7);
+    }
+    std::string full = basePath;
+    if (!full.empty() && full.back() != '/') {
+        full.push_back('/');
+    }
+    full += k;
+    return full;
+}
+
+/// @brief 開いたシーンがリネーム前の論理パスを保持していても、AssetDatabase の移動 alias から現在の実体を探す。
+/// @param[in] full 絶対化した論理パス。
+/// @return 移動後の実パス。追従できなければ空。
+std::string FindMovedAssetPath(const std::string& full)
+{
+    // 開いた Scene / Prefab がリネーム前の論理パスを一時的に保持していても、
+    // AssetDatabase の移動 alias から現在の実体へ追従させる。保存時だけ GUID 化
+    // できても、リネーム直後のプレビューや Inspector の実体ロードが旧パスのままだと
+    // 「参照が切れた」と見えて編集を続けられない。
+    if (const std::string movedGuid = AssetDatabase::TryGetGuidFromPath(full);
+        !movedGuid.empty()) {
+        const std::string movedPath = AssetDatabase::PathFromGuid(movedGuid);
+        if (!movedPath.empty() && movedPath != full
+            && util::file_io::Exists(movedPath)) {
+            return movedPath;
+        }
+    }
+    return {};
+}
+
+/// @brief エンジン同梱アセットのフォルダーから key を探す。
+/// @param[in] key 論理パス。
+/// @return 見つかった実パス。無ければ空。
+std::string FindEngineAssetPath(const std::string& key)
+{
+    if (Mgr().engineBasePath.empty()) {
+        return {};
+    }
+    std::string enginePath = Mgr().engineBasePath;
+    if (enginePath.back() != '/') {
+        enginePath.push_back('/');
+    }
+    std::string relative = key;
+    if (StartsWithCI(relative, "Assets/")) {
+        relative = relative.substr(7);
+    }
+    enginePath += relative;
+    if (util::file_io::Exists(enginePath)) {
+        return enginePath;
+    }
+    return {};
+}
+
+} // namespace
+
 std::string AssetManager::ResolvePath(const std::string& key, const std::string& basePath)
 {
     // `guid:<32hex>` 参照は AssetDatabase で実パスへ解決する。全ロードがこの一点を
     // 通るため、ここに分岐を置くだけで .mat / .scene / コンポーネントの GUID 参照が
     // エンジン全体で有効になる。
     if (AssetDatabase::IsGuidRef(key)) {
-        // GuidFromRef が併記されたパスヒントとサブアセット接尾辞を落とす。
-        std::string p = AssetDatabase::PathFromGuid(AssetDatabase::GuidFromRef(key));
-        // 索引を引けても実体が消えていれば参照は切れている。どちらも同じ「パス切れ」として報告する。
-        if ((p.empty() || !util::file_io::Exists(p)) && ShouldReportBrokenRef(key)) {
-            const std::string hint = AssetDatabase::HintFromRef(key);
-            FBZZ_LOG_ERROR("AssetManager: broken guid reference [%s]%s%s",
-                           key.c_str(),
-                           hint.empty() ? "" : "\n  last known path: ",
-                           hint.c_str());
-        }
-        return p;
+        return ResolveGuidReferencePath(key);
     }
 
     // まず論理パスを絶対化する (従来と同じ規則)。
-    std::string full;
-    if (IsAbsPath(key)) {
-        full = key;
-    } else {
-        std::string k = key;
-        if (StartsWithCI(k, "Assets/")) {
-            k = k.substr(7);
-        }
-        full = basePath;
-        if (!full.empty() && full.back() != '/') {
-            full.push_back('/');
-        }
-        full += k;
-    }
+    const std::string full = MakeLogicalFullPath(key, basePath);
 
     // baked 生成物は `Library/Baked/<fbx-guid>/` から解決する。.anim / .mat だけ Assets を
     // 先に見るのは Extract の仕組みのため: これらは AssetBrowser の "Extract to Assets"
@@ -600,17 +704,8 @@ std::string AssetManager::ResolvePath(const std::string& key, const std::string&
         }
     }
 
-    // 開いた Scene / Prefab がリネーム前の論理パスを一時的に保持していても、
-    // AssetDatabase の移動 alias から現在の実体へ追従させる。保存時だけ GUID 化
-    // できても、リネーム直後のプレビューや Inspector の実体ロードが旧パスのままだと
-    // 「参照が切れた」と見えて編集を続けられない。
-    if (const std::string movedGuid = AssetDatabase::TryGetGuidFromPath(full);
-        !movedGuid.empty()) {
-        const std::string movedPath = AssetDatabase::PathFromGuid(movedGuid);
-        if (!movedPath.empty() && movedPath != full
-            && util::file_io::Exists(movedPath)) {
-            return movedPath;
-        }
+    if (const std::string moved = FindMovedAssetPath(full); !moved.empty()) {
+        return moved;
     }
 
     if (IsAbsPath(key)) {
@@ -619,19 +714,8 @@ std::string AssetManager::ResolvePath(const std::string& key, const std::string&
     if (util::file_io::Exists(full)) {
         return full;
     }
-    if (!Mgr().engineBasePath.empty()) {
-        std::string enginePath = Mgr().engineBasePath;
-        if (enginePath.back() != '/') {
-            enginePath.push_back('/');
-        }
-        std::string relative = key;
-        if (StartsWithCI(relative, "Assets/")) {
-            relative = relative.substr(7);
-        }
-        enginePath += relative;
-        if (util::file_io::Exists(enginePath)) {
-            return enginePath;
-        }
+    if (const std::string enginePath = FindEngineAssetPath(key); !enginePath.empty()) {
+        return enginePath;
     }
     if (util::file_io::Exists(key)) {
         return key;

@@ -79,17 +79,22 @@ namespace {
 /// @brief 1 つの Terrain から床または天井の候補を取り出す関数の型。
 using TerrainSurfaceSampler = bool (*)(const TerrainComponent&, const Transform&, const math::Vector3&, float, TerrainSurfaceSample&);
 
+/// @brief Terrain の床・天井の問い合わせ条件。
+struct TerrainQuery {
+    const math::Vector3& reference; ///< 基準点。
+    float maxDistance; ///< 基準点からの最大距離 [ワールド m]。
+};
+
 /// @brief Scene 内のすべての有効な Terrain から、床 (最も高い面) または天井 (最も低い面) を探す。
 /// @param[in] scene 探す Scene。
 /// @param[in] sampler 1 つの Terrain から候補を取り出す関数 (床か天井)。
 /// @param[in] pickHighest 最も高い候補を選ぶなら true (床)、最も低い候補を選ぶなら false (天井)。
-/// @param[in] reference 基準点。
-/// @param[in] maxDistance 基準点からの最大距離 [ワールド m]。
+/// @param[in] query 基準点と、基準点からの最大距離。
 /// @param[out] position 見つかった位置。失敗時は未変更。
 /// @param[out] normal 見つかった法線。失敗時は未変更。
 /// @return 見つかれば true。
-bool FindTerrainSurface(Scene& scene, TerrainSurfaceSampler sampler, bool pickHighest, const math::Vector3& reference,
-    float maxDistance, math::Vector3& position, math::Vector3& normal)
+bool FindTerrainSurface(Scene& scene, TerrainSurfaceSampler sampler, bool pickHighest, const TerrainQuery& query,
+    math::Vector3& position, math::Vector3& normal)
 {
     bool found = false;
     TerrainSurfaceSample best;
@@ -117,7 +122,7 @@ bool FindTerrainSurface(Scene& scene, TerrainSurfaceSampler sampler, bool pickHi
         }
         if (owner->activeInHierarchy()) {
             TerrainSurfaceSample sample;
-            if (sampler(*terrain, owner->transform, reference, maxDistance, sample)
+            if (sampler(*terrain, owner->transform, query.reference, query.maxDistance, sample)
                 && (!found || isBetter(sample)
                     || (sample.position.y == best.position.y && earlierInScene(owner)))) {
                 best = sample;
@@ -143,7 +148,7 @@ bool ScriptSceneProxy::TryGetTerrainFloorAt(const math::Vector3& reference, floa
     if (!script || !script->m_scene) {
         return false;
     }
-    return FindTerrainSurface(*script->m_scene, TrySampleTerrainFloorWorld, true, reference, maxDistance, position, normal);
+    return FindTerrainSurface(*script->m_scene, TrySampleTerrainFloorWorld, true, {reference, maxDistance}, position, normal);
 }
 
 bool ScriptSceneProxy::TryGetTerrainCeilingAt(const math::Vector3& reference, float maxDistance,
@@ -153,7 +158,7 @@ bool ScriptSceneProxy::TryGetTerrainCeilingAt(const math::Vector3& reference, fl
     if (!script || !script->m_scene) {
         return false;
     }
-    return FindTerrainSurface(*script->m_scene, TrySampleTerrainCeilingWorld, false, reference, maxDistance, position, normal);
+    return FindTerrainSurface(*script->m_scene, TrySampleTerrainCeilingWorld, false, {reference, maxDistance}, position, normal);
 }
 
 

@@ -95,6 +95,149 @@ private:
         }
         return true;
     }
+    /// @brief 2 バイト以上の UTF-8 列 (先頭バイトは読み込み済み) を検査して出力へ写す。
+    /// @note 過長表現・サロゲート・範囲外のコードポイントは拒否する。
+    bool Utf8Sequence(unsigned char c, std::string* output)
+    {
+        const size_t start = m_position - 1;
+        uint32_t point = 0, remaining = 0, minimum = 0;
+        if (c >= 0xC2 && c <= 0xDF) {
+            point = c & 31;
+            remaining = 1;
+            minimum = 0x80;
+        } else if (c >= 0xE0 && c <= 0xEF) {
+            point = c & 15;
+            remaining = 2;
+            minimum = 0x800;
+        } else if (c >= 0xF0 && c <= 0xF4) {
+            point = c & 7;
+            remaining = 3;
+            minimum = 0x10000;
+        } else {
+            return false;
+        }
+        if (remaining > m_value.size() - m_position) {
+            return false;
+        }
+        for (uint32_t index = 0; index < remaining; ++index) {
+            const auto next = static_cast<unsigned char>(m_value[m_position++]);
+            if ((next & 0xC0) != 0x80) {
+                return false;
+            }
+            point = (point << 6) | (next & 63);
+        }
+        if (point < minimum || point > 0x10FFFF || (point >= 0xD800 && point <= 0xDFFF)) {
+            return false;
+        }
+        if (output) {
+            output->append(m_value.substr(start, m_position - start));
+        }
+        return true;
+    }
+    /// @brief エスケープでない 1 文字 (読み込み済みの先頭バイト) を検査して出力へ写す。
+    bool PlainCharacter(unsigned char c, std::string* output)
+    {
+        if (c < 0x80) {
+            if (output) {
+                output->push_back(static_cast<char>(c));
+            }
+            return true;
+        }
+        return Utf8Sequence(c, output);
+    }
+    /// @brief コードポイントを UTF-8 で出力へ追加する。
+    static void AppendUtf8(std::string& output, uint32_t point)
+    {
+        if (point < 0x80) {
+            output.push_back(static_cast<char>(point));
+        } else if (point < 0x800) {
+            output.push_back(static_cast<char>(0xC0 | (point >> 6)));
+            output.push_back(static_cast<char>(0x80 | (point & 63)));
+        } else if (point < 0x10000) {
+            output.push_back(static_cast<char>(0xE0 | (point >> 12)));
+            output.push_back(static_cast<char>(0x80 | ((point >> 6) & 63)));
+            output.push_back(static_cast<char>(0x80 | (point & 63)));
+        } else {
+            output.push_back(static_cast<char>(0xF0 | (point >> 18)));
+            output.push_back(static_cast<char>(0x80 | ((point >> 12) & 63)));
+            output.push_back(static_cast<char>(0x80 | ((point >> 6) & 63)));
+            output.push_back(static_cast<char>(0x80 | (point & 63)));
+        }
+    }
+    /// @brief `\u` の後ろの 4 桁 (サロゲートペアなら続く `\uXXXX` も) を読み、出力へ UTF-8 で追加する。
+    bool UnicodeEscape(std::string* output)
+    {
+        uint32_t point = 0;
+        if (!Hex(point)) {
+            return false;
+        }
+        if (point >= 0xD800 && point <= 0xDBFF) {
+            uint32_t low = 0;
+            if (m_value.substr(m_position, 2) != "\\u") {
+                return false;
+            }
+            m_position += 2;
+            if (!Hex(low) || low < 0xDC00 || low > 0xDFFF) {
+                return false;
+            }
+            point = 0x10000 + ((point - 0xD800) << 10) + (low - 0xDC00);
+        } else if (point >= 0xDC00 && point <= 0xDFFF) return false;
+        if (output) {
+            AppendUtf8(*output, point);
+        }
+        return true;
+    }
+    /// @brief 1 文字のエスケープ (`\n` など) を、復号した文字へ変換する。未知のエスケープは false。
+    static bool DecodeSimpleEscape(char escape, char& decoded)
+    {
+        switch (escape) {
+        case '"':
+            decoded = '"';
+            return true;
+        case '\\':
+            decoded = '\\';
+            return true;
+        case '/':
+            decoded = '/';
+            return true;
+        case 'b':
+            decoded = '\b';
+            return true;
+        case 'f':
+            decoded = '\f';
+            return true;
+        case 'n':
+            decoded = '\n';
+            return true;
+        case 'r':
+            decoded = '\r';
+            return true;
+        case 't':
+            decoded = '\t';
+            return true;
+        default:
+            return false;
+        }
+    }
+    /// @brief バックスラッシュの後ろ (読み込み済みの `\` の次) を読み、出力へ復号した文字を追加する。
+    bool Escape(std::string* output)
+    {
+        if (m_position == m_value.size()) {
+            return false;
+        }
+        const char escape = m_value[m_position++];
+        if (escape == 'u') {
+            return UnicodeEscape(output);
+        }
+        char decoded = 0;
+        if (!DecodeSimpleEscape(escape, decoded)) {
+            return false;
+        }
+        if (output) {
+            output->push_back(decoded);
+        }
+        return true;
+    }
     bool String(std::string* output = nullptr)
     {
         if (!Take('"')) {
@@ -108,118 +251,9 @@ private:
             if (c < 0x20) {
                 return false;
             }
-            if (c != '\\') {
-                if (c < 0x80) {
-                    if (output) {
-                        output->push_back(static_cast<char>(c));
-                    }
-                    continue;
-                }
-                const size_t start = m_position - 1;
-                uint32_t point = 0, remaining = 0, minimum = 0;
-                if (c >= 0xC2 && c <= 0xDF) {
-                    point = c & 31;
-                    remaining = 1;
-                    minimum = 0x80;
-                } else if (c >= 0xE0 && c <= 0xEF) {
-                    point = c & 15;
-                    remaining = 2;
-                    minimum = 0x800;
-                } else if (c >= 0xF0 && c <= 0xF4) {
-                    point = c & 7;
-                    remaining = 3;
-                    minimum = 0x10000;
-                } else {
-                    return false;
-                }
-                if (remaining > m_value.size() - m_position) {
-                    return false;
-                }
-                for (uint32_t index = 0; index < remaining; ++index) {
-                    const auto next = static_cast<unsigned char>(m_value[m_position++]);
-                    if ((next & 0xC0) != 0x80) {
-                        return false;
-                    }
-                    point = (point << 6) | (next & 63);
-                }
-                if (point < minimum || point > 0x10FFFF || (point >= 0xD800 && point <= 0xDFFF)) {
-                    return false;
-                }
-                if (output) {
-                    output->append(m_value.substr(start, m_position - start));
-                }
-                continue;
-            }
-            if (m_position == m_value.size()) {
+            const bool valid = c != '\\' ? PlainCharacter(c, output) : Escape(output);
+            if (!valid) {
                 return false;
-            }
-            const char escape = m_value[m_position++];
-            char decoded = 0;
-            switch (escape) {
-            case '"':
-                decoded = '"';
-                break;
-            case '\\':
-                decoded = '\\';
-                break;
-            case '/':
-                decoded = '/';
-                break;
-            case 'b':
-                decoded = '\b';
-                break;
-            case 'f':
-                decoded = '\f';
-                break;
-            case 'n':
-                decoded = '\n';
-                break;
-            case 'r':
-                decoded = '\r';
-                break;
-            case 't':
-                decoded = '\t';
-                break;
-            case 'u': {
-                uint32_t point = 0;
-                if (!Hex(point)) {
-                    return false;
-                }
-                if (point >= 0xD800 && point <= 0xDBFF) {
-                    uint32_t low = 0;
-                    if (m_value.substr(m_position, 2) != "\\u") {
-                        return false;
-                    }
-                    m_position += 2;
-                    if (!Hex(low) || low < 0xDC00 || low > 0xDFFF) {
-                        return false;
-                    }
-                    point = 0x10000 + ((point - 0xD800) << 10) + (low - 0xDC00);
-                } else if (point >= 0xDC00 && point <= 0xDFFF) return false;
-                if (output) {
-                    if (point < 0x80) {
-                        output->push_back(static_cast<char>(point));
-                    } else if (point < 0x800) {
-                        output->push_back(static_cast<char>(0xC0 | (point >> 6)));
-                        output->push_back(static_cast<char>(0x80 | (point & 63)));
-                    } else if (point < 0x10000) {
-                        output->push_back(static_cast<char>(0xE0 | (point >> 12)));
-                        output->push_back(static_cast<char>(0x80 | ((point >> 6) & 63)));
-                        output->push_back(static_cast<char>(0x80 | (point & 63)));
-                    } else {
-                        output->push_back(static_cast<char>(0xF0 | (point >> 18)));
-                        output->push_back(static_cast<char>(0x80 | ((point >> 12) & 63)));
-                        output->push_back(static_cast<char>(0x80 | ((point >> 6) & 63)));
-                        output->push_back(static_cast<char>(0x80 | (point & 63)));
-                    }
-                }
-                continue;
-            }
-            default:
-                return false;
-            }
-            if (output) {
-                output->push_back(decoded);
             }
         }
         return false;

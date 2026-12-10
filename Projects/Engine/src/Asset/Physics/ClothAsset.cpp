@@ -272,7 +272,13 @@ bool BindClothRenderMesh(const ClothAsset& simulation, const renderer::Mesh& ren
     return true;
 }
 
-bool ValidateClothAsset(const ClothAsset& asset)
+namespace {
+
+/// @brief 描画メッシュと物理質点の個数、対応形式 (質点への対応か面への束縛か) が矛盾しないか調べる。
+/// @param[in] asset 調べるアセット。
+/// @param[in] bound 面への束縛 (renderBindings) 形式か。
+/// @return 矛盾が無ければ true。
+bool ValidateClothShape(const ClothAsset& asset, bool bound)
 {
     // 描画メッシュと物理質点の範囲を確定してから、どちらの対応形式を使うかを検証する。
     if (asset.vertices.empty() || asset.vertices.size() > CLOTH_MAX_VERTICES) {
@@ -285,7 +291,6 @@ bool ValidateClothAsset(const ClothAsset& asset)
         return false;
     }
 
-    const bool bound = !asset.renderBindings.empty();
     if (bound) {
         if (!asset.renderToParticle.empty() || asset.renderBindings.size() != asset.vertices.size()) {
             return false;
@@ -297,11 +302,15 @@ bool ValidateClothAsset(const ClothAsset& asset)
     } else if (asset.renderToParticle.size() != asset.vertices.size() || !asset.simulationIndices.empty()) {
         return false;
     }
-    if (asset.pins.size() > asset.particles.size() || !ValidSkin(asset)) {
-        return false;
-    }
+    return asset.pins.size() <= asset.particles.size() && ValidSkin(asset);
+}
 
-    // 物理へ渡す位置と GPU へ渡す頂点属性を検証する。
+/// @brief 物理へ渡す位置と GPU へ渡す頂点属性が有限で、質点への対応と一致するか調べる。
+/// @param[in] asset 調べるアセット。
+/// @param[in] bound 面への束縛形式か。
+/// @return すべて有効なら true。
+bool ValidateClothVertices(const ClothAsset& asset, bool bound)
+{
     for (const auto& position : asset.particles) {
         if (!math::IsFinite(position)) {
             return false;
@@ -327,9 +336,38 @@ bool ValidateClothAsset(const ClothAsset& asset)
             return false;
         }
     }
+    return true;
+}
 
-    std::vector<uint32_t> triangles;
-    std::vector<bool> used(asset.particles.size(), false), pinned(asset.particles.size(), false);
+/// @brief 面への束縛形式の整合 (束縛先の面が存在し、再構成した位置が頂点位置と一致するか) を調べる。
+/// @param[in] asset 調べるアセット。
+/// @return 整合していれば true。
+bool ValidateClothBindings(const ClothAsset& asset)
+{
+    const auto& triangles = asset.simulationIndices;
+    std::set<std::array<uint32_t,3>> faces;
+    for (size_t i = 0; i < triangles.size(); i += 3) {
+        faces.insert({triangles[i],triangles[i+1],triangles[i+2]});
+    }
+    for (const auto& binding : asset.renderBindings) if (!faces.contains(binding.particles)) return false;
+    std::vector<math::Vector3> reconstructed;
+    if (!EvaluateClothRenderBindings(asset.renderBindings, asset.particles, asset.particles, reconstructed)) {
+        return false;
+    }
+    for (size_t i = 0; i < reconstructed.size(); ++i)
+        if ((reconstructed[i]-asset.vertices[i].position).LengthSq() > 1.0e-8f) {
+            return false;
+        }
+    return true;
+}
+
+/// @brief 物理側の三角形 (質点の添字の列) を集める。描画側のインデックスの範囲も確かめる。
+/// @param[in] asset 調べるアセット。
+/// @param[in] bound 面への束縛形式か。
+/// @param[out] triangles 質点の添字の列。
+/// @return 有効なら true。
+bool CollectClothTriangles(const ClothAsset& asset, bool bound, std::vector<uint32_t>& triangles)
+{
     for (uint32_t index : asset.indices) {
         if (index >= asset.vertices.size()) {
             return false;
@@ -340,20 +378,18 @@ bool ValidateClothAsset(const ClothAsset& asset)
     }
     if (bound) {
         triangles = asset.simulationIndices;
-        std::set<std::array<uint32_t,3>> faces;
-        for (size_t i = 0; i < triangles.size(); i += 3) {
-            faces.insert({triangles[i],triangles[i+1],triangles[i+2]});
-        }
-        for (const auto& binding : asset.renderBindings) if (!faces.contains(binding.particles)) return false;
-        std::vector<math::Vector3> reconstructed;
-        if (!EvaluateClothRenderBindings(asset.renderBindings, asset.particles, asset.particles, reconstructed)) {
-            return false;
-        }
-        for (size_t i = 0; i < reconstructed.size(); ++i)
-            if ((reconstructed[i]-asset.vertices[i].position).LengthSq() > 1.0e-8f) {
-                return false;
-            }
+        return ValidateClothBindings(asset);
     }
+    return true;
+}
+
+/// @brief 全質点が三角形に使われ、描画三角形が退化せず、固定質点が重複しないか調べる。
+/// @param[in] asset 調べるアセット。
+/// @param[in] triangles 物理側の三角形 (質点の添字の列)。
+/// @return 有効なら true。
+bool ValidateClothCoverage(const ClothAsset& asset, const std::vector<uint32_t>& triangles)
+{
+    std::vector<bool> used(asset.particles.size(), false), pinned(asset.particles.size(), false);
     for (uint32_t particle : triangles) {
         if (particle >= used.size()) {
             return false;
@@ -373,6 +409,25 @@ bool ValidateClothAsset(const ClothAsset& asset)
             return false;
         }
         pinned[pin] = true;
+    }
+    return true;
+}
+
+} // namespace
+
+bool ValidateClothAsset(const ClothAsset& asset)
+{
+    const bool bound = !asset.renderBindings.empty();
+    if (!ValidateClothShape(asset, bound)) {
+        return false;
+    }
+    // 物理へ渡す位置と GPU へ渡す頂点属性を検証する。
+    if (!ValidateClothVertices(asset, bound)) {
+        return false;
+    }
+    std::vector<uint32_t> triangles;
+    if (!CollectClothTriangles(asset, bound, triangles) || !ValidateClothCoverage(asset, triangles)) {
+        return false;
     }
     // 物理側の面積・共有辺検証を再利用し、インポートと実行で受理する形状を揃える。
     /// @see https://matthias-research.github.io/pages/publications/XPBD.pdf XPBD の三角形メッシュ拘束。
@@ -415,9 +470,13 @@ bool CreateClothAsset(const renderer::Mesh& mesh, std::span<const uint32_t> mapp
     return true;
 }
 
-/// @see https://github.khronos.org/glTF-Tutorials/gltfTutorial/gltfTutorial_020_Skins.html inverse bind × 元頂点を各 joint の空間へ移す。
-bool CreateSkinnedClothAsset(const renderer::Mesh& mesh, const Skeleton& skeleton,
-                            std::span<const uint32_t> mapping, ClothAsset& out)
+namespace {
+
+/// @brief スキンメッシュと骨格が、布アセットへ変換できる規模と基準姿勢を持つか調べる。
+/// @param[in] mesh スキンメッシュ。
+/// @param[in] skeleton 骨格。
+/// @return 有効なら true。
+bool SkinnedClothInputValid(const renderer::Mesh& mesh, const Skeleton& skeleton)
 {
     // スキン頂点と三角形の範囲を検証してから、対応する基準姿勢を確認する。
     if (!mesh.isSkinned || mesh.cpuSkinnedVertices.empty()) {
@@ -432,54 +491,59 @@ bool CreateSkinnedClothAsset(const renderer::Mesh& mesh, const Skeleton& skeleto
     if (skeleton.referencePose.size() != skeleton.bones.size()) {
         return false;
     }
-
-    renderer::Mesh baked;
-    baked.cpuIndices = mesh.cpuIndices;
-    std::vector<ClothSkinWeight> skins;
     for (const auto& matrix : skeleton.referencePose) if (!Affine(matrix)) return false;
-    for (const auto& vertex : mesh.cpuSkinnedVertices) {
-        if (!math::IsFinite(vertex.position)) {
-            return false;
-        }
-        std::map<uint32_t, double> weights;
-        double sum = 0.0;
-        for (size_t i = 0; i < 4; ++i) {
-            const float weight = vertex.boneWeights[i];
-            if (!std::isfinite(weight) || weight < 0.0f) {
-                return false;
-            }
-            if (weight == 0.0f) {
-                continue;
-            }
-            if (vertex.boneIndices[i] >= skeleton.bones.size()) {
-                return false;
-            }
-            weights[vertex.boneIndices[i]] += weight;
-            sum += weight;
-        }
-        if (sum <= 0.0) {
-            return false;
-        }
-        ClothSkinWeight skin;
-        skin.position = vertex.position;
-        math::Vector3 position{};
-        size_t slot = 0;
-        for (const auto& [bone, weight] : weights) {
-            skin.boneIndices[slot] = bone;
-            skin.weights[slot] = static_cast<float>(weight / sum);
-            position += Point(skeleton.referencePose[bone], vertex.position) * skin.weights[slot];
-            ++slot;
-        }
-        skins.push_back(skin);
-        baked.cpuVertices.push_back({position, vertex.normal, vertex.tangent, vertex.uv});
-    }
-    ClothAsset result;
-    if (!CreateClothAsset(baked, mapping, result)) {
+    return true;
+}
+
+/// @brief スキン頂点 1 つの重みを正規化し、基準姿勢へ変形した位置を求める。
+/// @param[in] vertex スキン頂点。
+/// @param[in] skeleton 骨格。
+/// @param[out] skin 正規化した骨の添字と重み。
+/// @param[out] position 基準姿勢へ変形した位置。
+/// @return 有効なら true。
+bool BakeSkinnedVertex(const renderer::SkinnedVertex& vertex, const Skeleton& skeleton, ClothSkinWeight& skin,
+                       math::Vector3& position)
+{
+    if (!math::IsFinite(vertex.position)) {
         return false;
     }
-    for (const auto& bone : skeleton.bones) {
-        result.skinBones.push_back({bone.name, bone.offsetMatrix});
+    std::map<uint32_t, double> weights;
+    double sum = 0.0;
+    for (size_t i = 0; i < 4; ++i) {
+        const float weight = vertex.boneWeights[i];
+        if (!std::isfinite(weight) || weight < 0.0f) {
+            return false;
+        }
+        if (weight == 0.0f) {
+            continue;
+        }
+        if (vertex.boneIndices[i] >= skeleton.bones.size()) {
+            return false;
+        }
+        weights[vertex.boneIndices[i]] += weight;
+        sum += weight;
     }
+    if (sum <= 0.0) {
+        return false;
+    }
+    skin.position = vertex.position;
+    position = math::Vector3{};
+    size_t slot = 0;
+    for (const auto& [bone, weight] : weights) {
+        skin.boneIndices[slot] = bone;
+        skin.weights[slot] = static_cast<float>(weight / sum);
+        position += Point(skeleton.referencePose[bone], vertex.position) * skin.weights[slot];
+        ++slot;
+    }
+    return true;
+}
+
+/// @brief 頂点ごとのスキン重みを質点ごとへ写す。同じ質点へ対応する頂点は同じ重みでなければならない。
+/// @param[in] skins 頂点ごとのスキン重み。
+/// @param[in,out] result 布アセット (renderToParticle と particles を設定済み)。
+/// @return 矛盾が無ければ true。
+bool AssignParticleSkinWeights(const std::vector<ClothSkinWeight>& skins, ClothAsset& result)
+{
     result.skinWeights.resize(result.particles.size());
     std::vector<bool> assigned(result.particles.size(), false);
     for (size_t i = 0; i < skins.size(); ++i) {
@@ -498,6 +562,41 @@ bool CreateSkinnedClothAsset(const renderer::Mesh& mesh, const Skeleton& skeleto
             result.skinWeights[id] = skins[i];
         }
         assigned[id] = true;
+    }
+    return true;
+}
+
+} // namespace
+
+/// @see https://github.khronos.org/glTF-Tutorials/gltfTutorial/gltfTutorial_020_Skins.html inverse bind × 元頂点を各 joint の空間へ移す。
+bool CreateSkinnedClothAsset(const renderer::Mesh& mesh, const Skeleton& skeleton,
+                            std::span<const uint32_t> mapping, ClothAsset& out)
+{
+    if (!SkinnedClothInputValid(mesh, skeleton)) {
+        return false;
+    }
+
+    renderer::Mesh baked;
+    baked.cpuIndices = mesh.cpuIndices;
+    std::vector<ClothSkinWeight> skins;
+    for (const auto& vertex : mesh.cpuSkinnedVertices) {
+        ClothSkinWeight skin;
+        math::Vector3 position{};
+        if (!BakeSkinnedVertex(vertex, skeleton, skin, position)) {
+            return false;
+        }
+        skins.push_back(skin);
+        baked.cpuVertices.push_back({position, vertex.normal, vertex.tangent, vertex.uv});
+    }
+    ClothAsset result;
+    if (!CreateClothAsset(baked, mapping, result)) {
+        return false;
+    }
+    for (const auto& bone : skeleton.bones) {
+        result.skinBones.push_back({bone.name, bone.offsetMatrix});
+    }
+    if (!AssignParticleSkinWeights(skins, result)) {
+        return false;
     }
     if (!ValidateClothAsset(result)) {
         return false;
@@ -536,6 +635,150 @@ bool EvaluateClothSkinning(const ClothAsset& asset, std::span<const math::Matrix
     return true;
 }
 
+namespace {
+
+/// @brief 質点と描画頂点の配列を読む。
+/// @param[in] table 解析済みの TOML。
+/// @param[in,out] result 書き込み先の候補。
+/// @return 読めたら true。
+bool ReadClothGeometry(const toml::table& table, ClothAsset& result)
+{
+    const auto* particles = table["particles"].as_array();
+    const auto* vertices = table["vertices"].as_array();
+    if (!particles || !vertices) {
+        return false;
+    }
+    if (particles->size() > CLOTH_MAX_VERTICES || vertices->size() > CLOTH_MAX_VERTICES) {
+        return false;
+    }
+    for (const auto& node : *particles) {
+        float v[3]{};
+        if (!ReadFloats(node, v)) {
+            return false;
+        }
+        result.particles.push_back({v[0], v[1], v[2]});
+    }
+    for (const auto& node : *vertices) {
+        float v[15]{};
+        if (!ReadFloats(node, v)) {
+            return false;
+        }
+        result.vertices.push_back({{v[0], v[1], v[2]}, {v[3], v[4], v[5]}, {v[6], v[7], v[8]},
+            {v[9], v[10]}, {v[11], v[12], v[13], v[14]}});
+    }
+    return true;
+}
+
+/// @brief スキンの骨 (名前と逆バインド行列) の配列を読む。
+/// @param[in] bones skin_bones 配列。
+/// @param[in,out] result 書き込み先の候補。
+/// @return 読めたら true。
+bool ReadClothSkinBones(const toml::array& bones, ClothAsset& result)
+{
+    for (const auto& node : bones) {
+        const auto* record = node.as_table();
+        if (!record) {
+            return false;
+        }
+        const auto name = (*record)["name"].value<std::string>();
+        const auto* matrix = record->get("inverse_bind");
+        float values[16]{};
+        if (!name || !matrix || !ReadFloats(*matrix, values)) {
+            return false;
+        }
+        ClothSkinBone bone;
+        bone.name = *name;
+        for (int row = 0; row < 4; ++row) for (int col = 0; col < 4; ++col) bone.inverseBind.m[row][col] = values[row * 4 + col];
+        result.skinBones.push_back(std::move(bone));
+    }
+    return true;
+}
+
+/// @brief 質点ごとのスキン重み (位置・骨の添字・重み) の配列を読む。
+/// @param[in] weights skin_weights 配列。
+/// @param[in,out] result 書き込み先の候補。
+/// @return 読めたら true。
+bool ReadClothSkinWeights(const toml::array& weights, ClothAsset& result)
+{
+    for (const auto& node : weights) {
+        const auto* record = node.as_table();
+        if (!record) {
+            return false;
+        }
+        ClothSkinWeight skin;
+        float position[3]{};
+        std::vector<uint32_t> indices;
+        const auto* positionNode = record->get("position");
+        const auto* weightNode = record->get("weights");
+        if (!positionNode || !weightNode) {
+            return false;
+        }
+        if (!ReadFloats(*positionNode, position) || !ReadFloats(*weightNode, skin.weights)) {
+            return false;
+        }
+        if (!ReadIndices(record->get("bones"), skin.boneIndices.size(), indices)
+            || indices.size() != skin.boneIndices.size()) {
+            return false;
+        }
+        skin.position = {position[0], position[1], position[2]};
+        std::copy(indices.begin(), indices.end(), skin.boneIndices.begin());
+        result.skinWeights.push_back(skin);
+    }
+    return true;
+}
+
+/// @brief 版 2 以降のスキン情報 (骨と重み) を読む。
+/// @param[in] table 解析済みの TOML。
+/// @param[in,out] result 書き込み先の候補。
+/// @return 読めたら true。
+bool ReadClothSkin(const toml::table& table, ClothAsset& result)
+{
+    const auto* bones = table["skin_bones"].as_array();
+    const auto* weights = table["skin_weights"].as_array();
+    if (!bones || !weights || bones->size() > CLOTH_MAX_BONES || weights->size() > CLOTH_MAX_VERTICES) {
+        return false;
+    }
+    return ReadClothSkinBones(*bones, result) && ReadClothSkinWeights(*weights, result);
+}
+
+/// @brief 版 3 以降の描画頂点の面への束縛 (面・重心座標・オフセット) とシミュレーション用インデックスを読む。
+/// @param[in] table 解析済みの TOML。
+/// @param[in,out] result 書き込み先の候補。
+/// @return 読めたら true。
+bool ReadClothRenderBindings(const toml::table& table, ClothAsset& result)
+{
+    const auto* bindings = table["render_bindings"].as_array();
+    if (!bindings || bindings->size() > CLOTH_MAX_VERTICES) {
+        return false;
+    }
+    if (!ReadIndices(table.get("simulation_indices"), CLOTH_MAX_INDICES, result.simulationIndices)) {
+        return false;
+    }
+    for (const auto& node : *bindings) {
+        const auto* record = node.as_table();
+        if (!record) {
+            return false;
+        }
+        std::vector<uint32_t> ids;
+        float w[3]{}, offset[3]{};
+        const auto* weights = record->get("barycentric");
+        const auto* delta = record->get("offset");
+        if (!ReadIndices(record->get("particles"), 3, ids) || ids.size() != 3) {
+            return false;
+        }
+        if (!weights || !delta) {
+            return false;
+        }
+        if (!ReadFloats(*weights, w) || !ReadFloats(*delta, offset)) {
+            return false;
+        }
+        result.renderBindings.push_back({{ids[0],ids[1],ids[2]},{w[0],w[1],w[2]},{offset[0],offset[1],offset[2]}});
+    }
+    return true;
+}
+
+} // namespace
+
 bool LoadClothAssetFromFile(std::string_view path, ClothAsset& out)
 {
     const std::string filename(path);
@@ -552,107 +795,17 @@ bool LoadClothAssetFromFile(std::string_view path, ClothAsset& out)
     if (!version || *version < 1 || *version > CLOTH_FORMAT_VERSION) {
         return false;
     }
-    const auto* particles = table["particles"].as_array();
-    const auto* vertices = table["vertices"].as_array();
-    if (!particles || !vertices) {
-        return false;
-    }
-    if (particles->size() > CLOTH_MAX_VERTICES || vertices->size() > CLOTH_MAX_VERTICES) {
-        return false;
-    }
 
     // 失敗時に読み込み途中の配列を公開しないよう、候補へ各版のデータを組み立てる。
     ClothAsset result;
-    for (const auto& node : *particles) {
-        float v[3]{};
-        if (!ReadFloats(node, v)) {
-            return false;
-        }
-        result.particles.push_back({v[0], v[1], v[2]});
+    if (!ReadClothGeometry(table, result)) {
+        return false;
     }
-    for (const auto& node : *vertices) {
-        float v[15]{};
-        if (!ReadFloats(node, v)) {
-            return false;
-        }
-        result.vertices.push_back({{v[0], v[1], v[2]}, {v[3], v[4], v[5]}, {v[6], v[7], v[8]},
-            {v[9], v[10]}, {v[11], v[12], v[13], v[14]}});
+    if (*version >= 2 && !ReadClothSkin(table, result)) {
+        return false;
     }
-    if (*version >= 2) {
-        const auto* bones = table["skin_bones"].as_array();
-        const auto* weights = table["skin_weights"].as_array();
-        if (!bones || !weights || bones->size() > CLOTH_MAX_BONES || weights->size() > CLOTH_MAX_VERTICES) {
-            return false;
-        }
-        for (const auto& node : *bones) {
-            const auto* record = node.as_table();
-            if (!record) {
-                return false;
-            }
-            const auto name = (*record)["name"].value<std::string>();
-            const auto* matrix = record->get("inverse_bind");
-            float values[16]{};
-            if (!name || !matrix || !ReadFloats(*matrix, values)) {
-                return false;
-            }
-            ClothSkinBone bone;
-            bone.name = *name;
-            for (int row = 0; row < 4; ++row) for (int col = 0; col < 4; ++col) bone.inverseBind.m[row][col] = values[row * 4 + col];
-            result.skinBones.push_back(std::move(bone));
-        }
-        for (const auto& node : *weights) {
-            const auto* record = node.as_table();
-            if (!record) {
-                return false;
-            }
-            ClothSkinWeight skin;
-            float position[3]{};
-            std::vector<uint32_t> indices;
-            const auto* positionNode = record->get("position");
-            const auto* weightNode = record->get("weights");
-            if (!positionNode || !weightNode) {
-                return false;
-            }
-            if (!ReadFloats(*positionNode, position) || !ReadFloats(*weightNode, skin.weights)) {
-                return false;
-            }
-            if (!ReadIndices(record->get("bones"), skin.boneIndices.size(), indices)
-                || indices.size() != skin.boneIndices.size()) {
-                return false;
-            }
-            skin.position = {position[0], position[1], position[2]};
-            std::copy(indices.begin(), indices.end(), skin.boneIndices.begin());
-            result.skinWeights.push_back(skin);
-        }
-    }
-    if (*version >= 3) {
-        const auto* bindings = table["render_bindings"].as_array();
-        if (!bindings || bindings->size() > CLOTH_MAX_VERTICES) {
-            return false;
-        }
-        if (!ReadIndices(table.get("simulation_indices"), CLOTH_MAX_INDICES, result.simulationIndices)) {
-            return false;
-        }
-        for (const auto& node : *bindings) {
-            const auto* record = node.as_table();
-            if (!record) {
-                return false;
-            }
-            std::vector<uint32_t> ids;
-            float w[3]{}, offset[3]{};
-            const auto* weights = record->get("barycentric");
-            const auto* delta = record->get("offset");
-            if (!ReadIndices(record->get("particles"), 3, ids) || ids.size() != 3) {
-                return false;
-            }
-            if (!weights || !delta) {
-                return false;
-            }
-            if (!ReadFloats(*weights, w) || !ReadFloats(*delta, offset)) {
-                return false;
-            }
-            result.renderBindings.push_back({{ids[0],ids[1],ids[2]},{w[0],w[1],w[2]},{offset[0],offset[1],offset[2]}});
-        }
+    if (*version >= 3 && !ReadClothRenderBindings(table, result)) {
+        return false;
     }
     // トポロジーの読み込みと検証の両方が成功した場合にだけ、新しいリビジョンを割り当てる。
     const bool readTopology = ReadIndices(table.get("indices"), CLOTH_MAX_INDICES, result.indices)

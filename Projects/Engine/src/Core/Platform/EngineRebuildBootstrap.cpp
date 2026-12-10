@@ -145,13 +145,10 @@ std::wstring Quote(const std::wstring& s)
     return L"\"" + s + L"\"";
 }
 
-/// @brief 「親プロセス終了を待つ → cmake ビルド → 再起動」を行う一時バッチを生成し起動する。
-/// @note 実行中プロセスは `FBZZEngine.dll` をロックしているため自プロセスではビルドできず、
-///       バッチへ委譲して本体終了・DLL 解放後にビルドさせる。
+/// @brief 元の起動引数 (argv[1..]) を、先頭に空白を付けたクオート済みの文字列として復元する。
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-commandlinetoargvw CommandLineToArgvW (戻り値は LocalFree で解放)
-bool SpawnRebuildAndRelaunch(const std::wstring& exePath, const DevBuildInfo& info)
+std::wstring RestoreRelaunchArguments()
 {
-    // 元の起動引数 (argv[1..]) を復元する。
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     std::wstring relaunchArgs;
@@ -161,17 +158,21 @@ bool SpawnRebuildAndRelaunch(const std::wstring& exePath, const DevBuildInfo& in
         }
         LocalFree(argv);
     }
+    return relaunchArgs;
+}
 
+/// @brief 現在の作業ディレクトリを返す。
+std::wstring CurrentDirectoryString()
+{
     std::wstring cwd(MAX_PATH, L'\0');
     const DWORD cwdLen = GetCurrentDirectoryW(static_cast<DWORD>(cwd.size()), cwd.data());
     cwd.resize(cwdLen);
+    return cwd;
+}
 
-    const DWORD pid = GetCurrentProcessId();
-    const std::wstring pidStr    = std::to_wstring(pid);
-    const std::wstring buildDirW = info.buildDir.wstring();
-    const std::wstring configW   = util::StringUtils::ToWide(kBuildConfig);
-
-    // 記録された cmake が実在しなければ PATH から探す (VS 更新等でパスが変わったケース)。
+/// @brief 記録された cmake が実在しなければ PATH から探す (VS 更新等でパスが変わったケース)。
+std::wstring ResolveCmakePath(const DevBuildInfo& info)
+{
     std::wstring cmakeW = info.cmakeExe.wstring();
     std::error_code ec;
     if (cmakeW.empty() || !fs::exists(cmakeW, ec)) {
@@ -180,14 +181,26 @@ bool SpawnRebuildAndRelaunch(const std::wstring& exePath, const DevBuildInfo& in
             cmakeW = found;
         }
     }
+    return cmakeW;
+}
 
-    // 一時バッチのパス (PID でユニーク化)
-    std::wstring tempDir(MAX_PATH, L'\0');
-    const DWORD tempLen = GetTempPathW(static_cast<DWORD>(tempDir.size()), tempDir.data());
-    tempDir.resize(tempLen);
-    const fs::path batchPath = fs::path(tempDir) / (L"fbzz_engine_rebuild_" + pidStr + L".bat");
+/// @brief 一時バッチの本文に埋め込む値。
+struct RebuildBatchParams {
+    std::wstring pidStr;        ///< 待つ親プロセスの PID。
+    std::wstring configW;       ///< ビルド構成名。
+    std::wstring cmakeW;        ///< cmake.exe のパス。
+    std::wstring buildDirW;     ///< ビルドディレクトリ。
+    std::wstring cwd;           ///< 再起動時の作業ディレクトリ。
+    std::wstring exePath;       ///< 再起動する実行ファイル。
+    std::wstring relaunchArgs;  ///< 再起動時の引数 (先頭に空白付き)。
+    fs::path batchPath;         ///< バッチ自身のパス (終了時に自分を削除する)。
+};
 
-    // バッチ本文 (cmd は UTF-8 を chcp 65001 で扱う)
+/// @brief 一時バッチ本文 (cmd は UTF-8 を chcp 65001 で扱う) を組み立てる。
+std::wstring BuildRebuildBatchText(const RebuildBatchParams& params)
+{
+    const std::wstring& pidStr = params.pidStr;
+    const std::wstring& configW = params.configW;
     std::wstring bat;
     bat += L"@echo off\r\n";
     bat += L"chcp 65001 >nul\r\n";
@@ -204,7 +217,7 @@ bool SpawnRebuildAndRelaunch(const std::wstring& exePath, const DevBuildInfo& in
     // --parallel 1: 並列度はルート CMakeLists.txt の /MP${FBZZ_BUILD_JOBS} に一元化しており、
     //       MSBuild のノード並列 (/m) を開くと「プロジェクト数 × /MP」の cl.exe が同時に走り、
     //       メモリ使用量が掛け算で膨らんで並行ビルドを巻き添えにする。
-    bat += L"" + Quote(cmakeW) + L" --build " + Quote(buildDirW) +
+    bat += L"" + Quote(params.cmakeW) + L" --build " + Quote(params.buildDirW) +
            L" --config " + configW + L" --parallel 1\r\n";
     bat += L"if errorlevel 1 (\r\n";
     bat += L"    echo.\r\n";
@@ -213,28 +226,34 @@ bool SpawnRebuildAndRelaunch(const std::wstring& exePath, const DevBuildInfo& in
     bat += L"    goto cleanup\r\n";
     bat += L")\r\n";
     bat += L"rem 3) Relaunch the app with the original working directory and arguments\r\n";
-    bat += L"cd /d " + Quote(cwd) + L"\r\n";
+    bat += L"cd /d " + Quote(params.cwd) + L"\r\n";
     // 再起動後のプロセスで再度チェックが走り、ビルドが DLL の更新時刻をソースより
     //       後にできなかった場合に無限ループするのを防ぐ一回限りのスキップ。
     bat += L"set \"FBZZ_SKIP_ENGINE_REBUILD=1\"\r\n";
-    bat += L"start \"\" " + Quote(exePath) + relaunchArgs + L"\r\n";
+    bat += L"start \"\" " + Quote(params.exePath) + params.relaunchArgs + L"\r\n";
     bat += L":cleanup\r\n";
     // 自分自身(バッチ)を削除して終了
-    bat += L"(goto) 2>nul & del " + Quote(batchPath.wstring()) + L"\r\n";
+    bat += L"(goto) 2>nul & del " + Quote(params.batchPath.wstring()) + L"\r\n";
+    return bat;
+}
 
-    // UTF-8 で書き出す (chcp 65001 と対応)
-    {
-        std::ofstream out(batchPath, std::ios::binary | std::ios::trunc);
-        if (!out.is_open()) {
-            FBZZ_LOG_WARN("EngineRebuild: failed to create the temporary batch file: %s",
-                          util::StringUtils::ToNarrow(batchPath.wstring()).c_str());
-            return false;
-        }
-        const std::string utf8 = util::StringUtils::ToNarrow(bat);
-        out.write(utf8.data(), static_cast<std::streamsize>(utf8.size()));
+/// @brief バッチ本文を UTF-8 で書き出す (chcp 65001 と対応)。
+bool WriteBatchFile(const fs::path& batchPath, const std::wstring& bat)
+{
+    std::ofstream out(batchPath, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) {
+        FBZZ_LOG_WARN("EngineRebuild: failed to create the temporary batch file: %s",
+                      util::StringUtils::ToNarrow(batchPath.wstring()).c_str());
+        return false;
     }
+    const std::string utf8 = util::StringUtils::ToNarrow(bat);
+    out.write(utf8.data(), static_cast<std::streamsize>(utf8.size()));
+    return true;
+}
 
-    // 新しいコンソールでバッチを起動 (timeout / echo / pause 用に独立コンソールが要る)
+/// @brief 新しいコンソールでバッチを起動する (timeout / echo / pause 用に独立コンソールが要る)。
+bool LaunchBatchInNewConsole(const fs::path& batchPath)
+{
     std::wstring command = L"cmd.exe /c " + Quote(batchPath.wstring());
     STARTUPINFOW si{};
     si.cb = sizeof(si);
@@ -248,6 +267,32 @@ bool SpawnRebuildAndRelaunch(const std::wstring& exePath, const DevBuildInfo& in
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     return true;
+}
+
+/// @brief 「親プロセス終了を待つ → cmake ビルド → 再起動」を行う一時バッチを生成し起動する。
+/// @note 実行中プロセスは `FBZZEngine.dll` をロックしているため自プロセスではビルドできず、
+///       バッチへ委譲して本体終了・DLL 解放後にビルドさせる。
+bool SpawnRebuildAndRelaunch(const std::wstring& exePath, const DevBuildInfo& info)
+{
+    RebuildBatchParams params;
+    params.exePath = exePath;
+    params.relaunchArgs = RestoreRelaunchArguments();
+    params.cwd = CurrentDirectoryString();
+    params.pidStr = std::to_wstring(GetCurrentProcessId());
+    params.buildDirW = info.buildDir.wstring();
+    params.configW = util::StringUtils::ToWide(kBuildConfig);
+    params.cmakeW = ResolveCmakePath(info);
+
+    // 一時バッチのパス (PID でユニーク化)
+    std::wstring tempDir(MAX_PATH, L'\0');
+    const DWORD tempLen = GetTempPathW(static_cast<DWORD>(tempDir.size()), tempDir.data());
+    tempDir.resize(tempLen);
+    params.batchPath = fs::path(tempDir) / (L"fbzz_engine_rebuild_" + params.pidStr + L".bat");
+
+    if (!WriteBatchFile(params.batchPath, BuildRebuildBatchText(params))) {
+        return false;
+    }
+    return LaunchBatchInNewConsole(params.batchPath);
 }
 
 } // namespace

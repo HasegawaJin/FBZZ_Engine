@@ -786,7 +786,7 @@ OpResult PreparePcg(OpContext& context,const OpArgs& args,PcgPlan& plan,bool pre
     {
         FBZZ_PROFILE_SCOPE("WorldPcg::EvaluateRules");
         generated = scene::GenerateWorldPcg(plan.profile, sampler, protectedPositions,
-            plan.generated, diagnostic, sampleHabitat, maxRejected > 0 ? &samples : nullptr);
+            plan.generated, diagnostic, {sampleHabitat, maxRejected > 0 ? &samples : nullptr});
     }
     if (habitatBudgetExceeded) return live ? LivePreviewBudgetExceeded()
         : OpResult::Err("HABITAT_SAMPLE_BUDGET", "Narrow the region or increase placement spacing.");

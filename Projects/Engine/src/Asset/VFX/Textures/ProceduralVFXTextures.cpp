@@ -42,6 +42,14 @@ struct RgbaImage {
     }
 };
 
+/// 1 画素の生成結果。0～1 の RGBA。
+struct PixelColor {
+    float r = 0.0f; ///< 赤。
+    float g = 0.0f; ///< 緑。
+    float b = 0.0f; ///< 青。
+    float a = 0.0f; ///< アルファ。
+};
+
 /// Distortionの2次元ベクトル計算だけに使う軽量値型。
 struct Float2 {
     float x = 0.0f; ///< X 成分。
@@ -134,7 +142,7 @@ bool SavePng(const RgbaImage& source, const std::filesystem::path& path, std::st
 
 /// 膨張・上昇・散逸するグレースケール煙の1画素を生成する。
 void GenerateSmokePixel(float x, float y, float time, const ProceduralFlipbookSettings& settings,
-                        std::uint32_t seed, float& r, float& g, float& b, float& a)
+                        std::uint32_t seed, PixelColor& out)
 {
     const float rise = time * 0.42f;
     const float radiusX = 0.28f + time * 0.34f;
@@ -144,18 +152,18 @@ void GenerateSmokePixel(float x, float y, float time, const ProceduralFlipbookSe
     const float distance = std::sqrt(px * px + py * py);
     const float noise = WarpedNoise(x, y + rise, time * 1.7f, settings, seed);
     const float shape = 1.0f - distance + (noise - 0.5f) * 0.72f;
-    a = SmoothStep(0.0f, 0.28f, shape) * (1.0f - time * 0.38f);
+    out.a = SmoothStep(0.0f, 0.28f, shape) * (1.0f - time * 0.38f);
     // Smokeは通常Alpha Blendへ割り当てるためRGBを事前乗算しない。
     //       アルファを二重に掛けると薄い縁が不自然に消える。
     const float shade = 0.62f + noise * 0.38f;
-    r = shade;
-    g = shade;
-    b = shade;
+    out.r = shade;
+    out.g = shade;
+    out.b = shade;
 }
 
 /// 下部が太く上部が揺らぐ加算向け炎の1画素を生成する。
 void GenerateFirePixel(float x, float y, float time, const ProceduralFlipbookSettings& settings,
-                       std::uint32_t seed, float& r, float& g, float& b, float& a)
+                       std::uint32_t seed, PixelColor& out)
 {
     const float vertical = math::Clamp01((1.0f - y) * 0.5f);
     const float width = 0.08f + (1.0f - vertical) * 0.48f;
@@ -165,17 +173,17 @@ void GenerateFirePixel(float x, float y, float time, const ProceduralFlipbookSet
     const float top = vertical + (noise - 0.5f) * 0.35f;
     const float shape = (1.02f - side) * SmoothStep(0.03f, 0.22f, top)
         * SmoothStep(1.08f, 0.72f, top);
-    a = SmoothStep(0.0f, 0.32f, shape + (noise - 0.5f) * 0.42f);
-    const float core = math::Clamp01((1.0f - side) * (1.2f - vertical) * 1.7f) * a;
-    r = a;
-    g = a * (0.18f + core * 0.72f);
-    b = core * 0.08f;
+    out.a = SmoothStep(0.0f, 0.32f, shape + (noise - 0.5f) * 0.42f);
+    const float core = math::Clamp01((1.0f - side) * (1.2f - vertical) * 1.7f) * out.a;
+    out.r = out.a;
+    out.g = out.a * (0.18f + core * 0.72f);
+    out.b = core * 0.08f;
 }
 
 /// 発光コアから煙へ遷移する事前乗算Alpha爆発の1画素を生成する。
 void GenerateExplosionPixel(float x, float y, float time,
                             const ProceduralFlipbookSettings& settings, std::uint32_t seed,
-                            float& r, float& g, float& b, float& a)
+                            PixelColor& out)
 {
     const float radius = 0.08f + (1.0f - std::pow(1.0f - time, 2.2f)) * 0.78f;
     const float distance = std::sqrt(x * x + y * y);
@@ -183,20 +191,20 @@ void GenerateExplosionPixel(float x, float y, float time,
     const float irregularDistance = distance + (noise - 0.5f) * 0.30f * radius;
     const float body = SmoothStep(radius + 0.10f, radius - 0.18f, irregularDistance);
     const float fade = 1.0f - SmoothStep(0.72f, 1.0f, time);
-    a = body * (0.72f + noise * 0.28f) * fade;
+    out.a = body * (0.72f + noise * 0.28f) * fade;
     const float hot = math::Clamp01((1.0f - time * 1.45f) * 2.0f)
         * SmoothStep(radius, radius * 0.18f, irregularDistance);
-    const float smoke = a * (1.0f - hot * 0.55f);
+    const float smoke = out.a * (1.0f - hot * 0.55f);
     // Premultiplied Alphaで発光する芯と遮蔽する煙を同居させる。
-    r = smoke * 0.18f + hot * 1.0f;
-    g = smoke * 0.16f + hot * 0.34f;
-    b = smoke * 0.14f + hot * 0.035f;
+    out.r = smoke * 0.18f + hot * 1.0f;
+    out.g = smoke * 0.16f + hot * 0.34f;
+    out.b = smoke * 0.14f + hot * 0.035f;
 }
 
 /// Curl状のRG変位と円形Alphaマスクを持つ歪みの1画素を生成する。
 void GenerateDistortionPixel(float x, float y, float time,
                              const ProceduralFlipbookSettings& settings, std::uint32_t seed,
-                             float& r, float& g, float& b, float& a)
+                             PixelColor& out)
 {
     const float phase = time * PI * 2.0f;
     const float sampleX = x + std::cos(phase) * 0.23f;
@@ -215,10 +223,71 @@ void GenerateDistortionPixel(float x, float y, float time,
     const float radialDistance = std::sqrt(x * x + y * y);
     const float mask = SmoothStep(1.0f, 0.62f, radialDistance);
     const float strength = mask * 0.42f;
-    r = 0.5f + flow.x * strength;
-    g = 0.5f + flow.y * strength;
-    b = 0.5f;
-    a = mask;
+    out.r = 0.5f + flow.x * strength;
+    out.g = 0.5f + flow.y * strength;
+    out.b = 0.5f;
+    out.a = mask;
+}
+
+/// プリセットに応じた画素生成関数へ振り分ける。Distortion だけループ時間、他は一発もの時間を使う。
+PixelColor GeneratePixel(const ProceduralFlipbookSettings& settings, float x, float y,
+                         float oneShotTime, float loopTime, std::uint32_t rowSeed)
+{
+    PixelColor pixel;
+    switch (settings.preset) {
+    case ProceduralFlipbookPreset::Smoke:
+        GenerateSmokePixel(x, y, oneShotTime, settings, rowSeed, pixel);
+        break;
+    case ProceduralFlipbookPreset::Fire:
+        GenerateFirePixel(x, y, oneShotTime, settings, rowSeed, pixel);
+        break;
+    case ProceduralFlipbookPreset::Explosion:
+        GenerateExplosionPixel(x, y, oneShotTime, settings, rowSeed, pixel);
+        break;
+    case ProceduralFlipbookPreset::Distortion:
+        GenerateDistortionPixel(x, y, loopTime, settings, rowSeed, pixel);
+        break;
+    }
+    return pixel;
+}
+
+/// 行・コマ・画素の順に全画素を生成して atlas 画像へ書き込む。
+void RenderFlipbookAtlas(const ProceduralFlipbookSettings& settings, RgbaImage& image)
+{
+    for (int row = 0; row < settings.rows; ++row) {
+        const std::uint32_t rowSeed = settings.seed + static_cast<std::uint32_t>(row) * 7919u;
+        for (int frame = 0; frame < settings.columns; ++frame) {
+            const float oneShotTime = settings.columns > 1
+                ? static_cast<float>(frame) / static_cast<float>(settings.columns - 1) : 0.0f;
+            const float loopTime = static_cast<float>(frame) / static_cast<float>(settings.columns);
+            for (int pixelY = 0; pixelY < settings.frameSize; ++pixelY) {
+                for (int pixelX = 0; pixelX < settings.frameSize; ++pixelX) {
+                    const float x = (static_cast<float>(pixelX) + 0.5f)
+                        / static_cast<float>(settings.frameSize) * 2.0f - 1.0f;
+                    const float y = (static_cast<float>(pixelY) + 0.5f)
+                        / static_cast<float>(settings.frameSize) * 2.0f - 1.0f;
+                    const PixelColor pixel = GeneratePixel(settings, x, y, oneShotTime, loopTime, rowSeed);
+                    image.Set(frame * settings.frameSize + pixelX,
+                              row * settings.frameSize + pixelY, pixel.r, pixel.g, pixel.b, pixel.a);
+                }
+            }
+        }
+    }
+}
+
+/// プリセットに合うテクスチャのメタ情報を保存する。
+bool SaveFlipbookMeta(ProceduralFlipbookPreset preset, const std::filesystem::path& destination,
+                      std::string& outError)
+{
+    if (preset == ProceduralFlipbookPreset::Distortion) {
+        // RG変位とAlphaマスクを全て保持するためBC7。BC5ではAlphaが失われる。
+        return SaveTextureMeta(destination, TextureType::Data, TextureCompression::BC7,
+                               AlphaMode::Straight, false, outError);
+    }
+    const AlphaMode alphaMode = preset == ProceduralFlipbookPreset::Explosion
+        ? AlphaMode::Premultiplied : AlphaMode::Straight;
+    return SaveTextureMeta(destination, TextureType::Color, TextureCompression::Auto,
+                           alphaMode, false, outError);
 }
 
 /// 回復可能エラーをUIへ返す共通失敗結果を作る。
@@ -285,58 +354,14 @@ ProceduralVFXTextureResult GenerateProceduralFlipbook(
     image.width = static_cast<int>(atlasWidth);
     image.height = static_cast<int>(atlasHeight);
     image.pixels.resize(static_cast<std::size_t>(image.width) * image.height * 4);
-
-    for (int row = 0; row < settings.rows; ++row) {
-        const std::uint32_t rowSeed = settings.seed + static_cast<std::uint32_t>(row) * 7919u;
-        for (int frame = 0; frame < settings.columns; ++frame) {
-            const float oneShotTime = settings.columns > 1
-                ? static_cast<float>(frame) / static_cast<float>(settings.columns - 1) : 0.0f;
-            const float loopTime = static_cast<float>(frame) / static_cast<float>(settings.columns);
-            for (int pixelY = 0; pixelY < settings.frameSize; ++pixelY) {
-                for (int pixelX = 0; pixelX < settings.frameSize; ++pixelX) {
-                    const float x = (static_cast<float>(pixelX) + 0.5f)
-                        / static_cast<float>(settings.frameSize) * 2.0f - 1.0f;
-                    const float y = (static_cast<float>(pixelY) + 0.5f)
-                        / static_cast<float>(settings.frameSize) * 2.0f - 1.0f;
-                    float r = 0.0f, g = 0.0f, b = 0.0f, a = 0.0f;
-                    switch (settings.preset) {
-                    case ProceduralFlipbookPreset::Smoke:
-                        GenerateSmokePixel(x, y, oneShotTime, settings, rowSeed, r, g, b, a);
-                        break;
-                    case ProceduralFlipbookPreset::Fire:
-                        GenerateFirePixel(x, y, oneShotTime, settings, rowSeed, r, g, b, a);
-                        break;
-                    case ProceduralFlipbookPreset::Explosion:
-                        GenerateExplosionPixel(x, y, oneShotTime, settings, rowSeed, r, g, b, a);
-                        break;
-                    case ProceduralFlipbookPreset::Distortion:
-                        GenerateDistortionPixel(x, y, loopTime, settings, rowSeed, r, g, b, a);
-                        break;
-                    }
-                    image.Set(frame * settings.frameSize + pixelX,
-                              row * settings.frameSize + pixelY, r, g, b, a);
-                }
-            }
-        }
-    }
+    RenderFlipbookAtlas(settings, image);
 
     std::string saveError;
     if (!SavePng(image, destination, saveError)) {
         return Fail(std::move(saveError));
     }
-    if (settings.preset == ProceduralFlipbookPreset::Distortion) {
-        // RG変位とAlphaマスクを全て保持するためBC7。BC5ではAlphaが失われる。
-        if (!SaveTextureMeta(destination, TextureType::Data, TextureCompression::BC7,
-                             AlphaMode::Straight, false, saveError)) {
-            return Fail(std::move(saveError));
-        }
-    } else {
-        const AlphaMode alphaMode = settings.preset == ProceduralFlipbookPreset::Explosion
-            ? AlphaMode::Premultiplied : AlphaMode::Straight;
-        if (!SaveTextureMeta(destination, TextureType::Color, TextureCompression::Auto,
-                             alphaMode, false, saveError)) {
-            return Fail(std::move(saveError));
-        }
+    if (!SaveFlipbookMeta(settings.preset, destination, saveError)) {
+        return Fail(std::move(saveError));
     }
 
     ProceduralVFXTextureResult result;

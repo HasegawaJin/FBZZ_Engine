@@ -689,21 +689,30 @@ void AssetDatabase::Init(const std::string& assetsRoot)
     Init(assetsRoot, {});
 }
 
-void AssetDatabase::Init(const std::string& assetsRoot,
-                         const std::string& sharedAssetsRoot)
+namespace {
+
+/// @brief .meta を持つべき 1 件のパスと、そこから読んだ GUID。
+struct MetaRead {
+    std::string path; ///< .meta を持つ対象のパス。
+    std::string guid; ///< .meta から読んだ GUID。
+};
+
+/// @brief 索引構築で数えた件数 (ログにだけ出す)。
+struct IndexScanStats {
+    size_t healed = 0; ///< .meta を新規発行して修復した件数。
+    size_t orphans = 0; ///< 本体の無い孤児 .meta の件数。
+};
+
+/// @brief .meta を持つべきファイルを集め、GUID を読む。件数が多ければワーカーで並列に読む。
+/// @param[in] files 走査したファイルの一覧。
+/// @return 探索順に並んだ、.meta を持つべき対象と GUID。
+std::vector<MetaRead> ReadAllMetaGuids(const std::vector<std::filesystem::path>& files)
 {
-    namespace fs = std::filesystem;
-    const fs::path root = util::path_util::FromUtf8(assetsRoot);
-    const auto files = util::dir_util::ListFilesRecursive(root);
-    struct MetaRead {
-        std::string path; ///< .meta のパス。
-        std::string guid; ///< .meta から読んだ GUID。
-    };
     std::vector<MetaRead> metaReads;
     metaReads.reserve(files.size());
     for (const auto& file : files) {
         const std::string path = NormalizePath(util::path_util::ToUtf8(file));
-        if (ShouldHaveMeta(util::StringUtils::ToLowerCopy(util::path_util::GetFilename(path)))) {
+        if (AssetDatabase::ShouldHaveMeta(util::StringUtils::ToLowerCopy(util::path_util::GetFilename(path)))) {
             metaReads.push_back({path, {}});
         }
     }
@@ -727,7 +736,14 @@ void AssetDatabase::Init(const std::string& assetsRoot,
     for (auto& read : reads) {
         read.get();
     }
-    std::lock_guard lock(Db().mutex);
+    return metaReads;
+}
+
+/// @brief 索引を空にして、Assets と共有アセットのルートを設定し直す。mutex を保持して呼ぶ。
+/// @param[in] assetsRoot Assets フォルダーのパス。
+/// @param[in] sharedAssetsRoot 共有アセットのルート。空なら無し。
+void ResetIndexLocked(const std::string& assetsRoot, const std::string& sharedAssetsRoot)
+{
     ++Db().revision;
     Db().guidToPath.clear();
     Db().pathToGuid.clear();
@@ -741,6 +757,129 @@ void AssetDatabase::Init(const std::string& assetsRoot,
         Db().assetsRoot.push_back('/');
     }
     Db().sharedAssetsRoot = NormalizeSharedAssetsRoot(sharedAssetsRoot);
+}
+
+/// @brief .meta を持つべき対象を 1 件索引する (ファイル / フォルダ共通)。GUID が無ければ新規発行する。
+/// @param[in] absPath 対象のパス。
+/// @param[in] guid .meta から読んだ GUID。空なら新規発行する。
+/// @param[in,out] stats 修復件数を加算する。
+void IndexMetaTargetLocked(const std::string& absPath, std::string guid, IndexScanStats& stats)
+{
+    const std::string metaPath = MetaSidecarPath(absPath);
+    if (guid.empty()) {
+        // モデル原本は Import 実行時に GUID を確定する。AssetBrowser を開いただけで
+        // 原本の隣に .meta を生成すると、未 Import と Import 済みの境界が崩れる。
+        if (asset::IsModelSourcePath(absPath)) {
+            return;
+        }
+        // 自己修復: .meta が無い / guid が無い対象に新規発行する。
+        guid = AssetDatabase::GenerateGuid();
+        if (!WriteGuidToMeta(metaPath, guid)) {
+            FBZZ_LOG_WARN("AssetDatabase: cannot write meta [%s]", metaPath.c_str());
+            return;
+        }
+        ++stats.healed;
+    }
+    RegisterLocked(guid, absPath);
+}
+
+/// @brief ファイルを探索順に索引し、孤児 .meta を数える。
+/// @param[in] files 走査したファイルの一覧。
+/// @param[in,out] metaReads ReadAllMetaGuids の結果 (GUID は移して使う)。
+/// @param[in,out] stats 修復件数と孤児件数を加算する。
+void IndexFilesLocked(const std::vector<std::filesystem::path>& files, std::vector<MetaRead>& metaReads,
+                      IndexScanStats& stats)
+{
+    size_t metaIndex = 0;
+    for (const std::filesystem::path& p : files) {
+        const std::string absPath = NormalizePath(util::path_util::ToUtf8(p));
+        // 孤児 .meta の検出は索引構築と同じ 1 パスで行う (件数はログにだけ出す)。
+        if (IsMetaSidecarPath(absPath)) {
+            if (IsOrphanMeta(p)) {
+                ++stats.orphans;
+            }
+            continue;
+        }
+
+        if (!AssetDatabase::ShouldHaveMeta(util::StringUtils::ToLowerCopy(util::path_util::GetFilename(absPath)))) {
+            continue;
+        }
+        IndexMetaTargetLocked(absPath, std::move(metaReads[metaIndex++].guid), stats);
+    }
+}
+
+/// @brief フォルダの .meta を索引する。
+/// @param[in] root Assets フォルダーのパス。
+/// @param[in,out] stats 修復件数を加算する。
+void IndexFolderMetasLocked(const std::filesystem::path& root, IndexScanStats& stats)
+{
+    namespace fs = std::filesystem;
+    // フォルダの .meta
+    // フォルダも参照される (デフォルト保存先・検索スコープ)。パスで覚えるとリネームや
+    // 移動で参照が切れるため、ファイルと同じ guid 方式に揃える。走査はファイルと分けて
+    // いる (ListFilesRecursive がファイルのみを返すため)。
+    // range-for は begin() が反復子のコピーを返すため disable_recursion_pending が
+    // 効かない。除外フォルダの配下を辿らないよう、明示的な while ループで回す。
+    std::error_code ec;
+    fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec);
+    const fs::recursive_directory_iterator last;
+    while (!ec && it != last) {
+        const fs::directory_entry& entry = *it;
+
+        std::error_code dirEc;
+        if (entry.is_directory(dirEc) && !dirEc) {
+            const fs::path&   dir  = entry.path();
+            const std::string name = util::path_util::ToUtf8(dir.filename());
+            // 除外フォルダと、モデルインポートの従属フォルダは配下ごと辿らない。
+            if (!AssetDatabase::ShouldHaveFolderMeta(name) || IsGeneratedModelPackageDir(dir)) {
+                it.disable_recursion_pending();
+            }
+            else {
+                IndexMetaTargetLocked(NormalizePath(util::path_util::ToUtf8(dir)),
+                    ReadGuidFromMeta(MetaSidecarPath(util::path_util::ToUtf8(dir))), stats);
+            }
+        }
+
+        it.increment(ec);
+    }
+    if (ec) {
+        FBZZ_LOG_WARN("AssetDatabase: folder scan stopped [%s]", ec.message().c_str());
+    }
+}
+
+/// @brief 索引した件数と、孤児 .meta・重複 GUID の警告をログへ出す。
+/// @param[in] assetsRoot Assets フォルダーのパス。
+/// @param[in] stats 修復件数と孤児件数。
+void LogIndexSummaryLocked(const std::string& assetsRoot, const IndexScanStats& stats)
+{
+    FBZZ_LOG_INFO("AssetDatabase: indexed %zu assets (%zu meta healed, %zu orphan meta kept) under [%s]",
+                  Db().guidToPath.size(), stats.healed, stats.orphans, assetsRoot.c_str());
+    // 孤児が多い＝本体がローカルに揃っていない (LFS 未取得 / 素材が git 管理外) 状態。
+    // 参照切れの原因がここにあると分かるよう、黙って進めずに一度だけ警告する。
+    if (stats.orphans > 0)
+        FBZZ_LOG_WARN("AssetDatabase: %zu meta have no owner asset. "
+                      "References to them stay unresolved until the assets are restored.",
+                      stats.orphans);
+    // 重複は 1 件ごとにエラーを出しているが、スキャン中の行は起動ログに流れて気づかれない。
+    // 総数だけをもう一度、通知バーと同じ文言で残す。
+    if (!Db().conflicts.empty())
+        FBZZ_LOG_ERROR("AssetDatabase: %zu duplicate guid(s). "
+                       "References resolve to one side only \xe2\x80\x94 "
+                       "fix them in Tools > Asset Maintenance.",
+                       Db().conflicts.size());
+}
+
+} // namespace
+
+void AssetDatabase::Init(const std::string& assetsRoot,
+                         const std::string& sharedAssetsRoot)
+{
+    namespace fs = std::filesystem;
+    const fs::path root = util::path_util::FromUtf8(assetsRoot);
+    const auto files = util::dir_util::ListFilesRecursive(root);
+    std::vector<MetaRead> metaReads = ReadAllMetaGuids(files);
+    std::lock_guard lock(Db().mutex);
+    ResetIndexLocked(assetsRoot, sharedAssetsRoot);
 
     if (!util::file_io::Exists(root)) {
         FBZZ_LOG_WARN("AssetDatabase: assets root not found [%s]", assetsRoot.c_str());
@@ -749,96 +888,12 @@ void AssetDatabase::Init(const std::string& assetsRoot,
         return;
     }
 
-    size_t healed  = 0;
-    size_t orphans = 0;
-
-    // .meta を持つべき対象を 1 件処理する共通クロージャ (ファイル / フォルダ共通)。
-    const auto indexTarget = [&](const std::string& absPath, std::string guid) {
-        const std::string metaPath = MetaSidecarPath(absPath);
-        if (guid.empty()) {
-            // モデル原本は Import 実行時に GUID を確定する。AssetBrowser を開いただけで
-            // 原本の隣に .meta を生成すると、未 Import と Import 済みの境界が崩れる。
-            if (asset::IsModelSourcePath(absPath)) {
-                return;
-            }
-            // 自己修復: .meta が無い / guid が無い対象に新規発行する。
-            guid = GenerateGuid();
-            if (!WriteGuidToMeta(metaPath, guid)) {
-                FBZZ_LOG_WARN("AssetDatabase: cannot write meta [%s]", metaPath.c_str());
-                return;
-            }
-            ++healed;
-        }
-        RegisterLocked(guid, absPath);
-    };
-
-    size_t metaIndex = 0;
-    for (const fs::path& p : files) {
-        const std::string absPath = NormalizePath(util::path_util::ToUtf8(p));
-        // 孤児 .meta の検出は索引構築と同じ 1 パスで行う (件数はログにだけ出す)。
-        if (IsMetaSidecarPath(absPath)) {
-            if (IsOrphanMeta(p)) {
-                ++orphans;
-            }
-            continue;
-        }
-
-        if (!ShouldHaveMeta(util::StringUtils::ToLowerCopy(util::path_util::GetFilename(absPath)))) {
-            continue;
-        }
-        indexTarget(absPath, std::move(metaReads[metaIndex++].guid));
-    }
-
-    // フォルダの .meta
-    // フォルダも参照される (デフォルト保存先・検索スコープ)。パスで覚えるとリネームや
-    // 移動で参照が切れるため、ファイルと同じ guid 方式に揃える。走査はファイルと分けて
-    // いる (ListFilesRecursive がファイルのみを返すため)。
-    {
-        // range-for は begin() が反復子のコピーを返すため disable_recursion_pending が
-        // 効かない。除外フォルダの配下を辿らないよう、明示的な while ループで回す。
-        std::error_code ec;
-        fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec);
-        const fs::recursive_directory_iterator last;
-        while (!ec && it != last) {
-            const fs::directory_entry& entry = *it;
-
-            std::error_code dirEc;
-            if (entry.is_directory(dirEc) && !dirEc) {
-                const fs::path&   dir  = entry.path();
-                const std::string name = util::path_util::ToUtf8(dir.filename());
-                // 除外フォルダと、モデルインポートの従属フォルダは配下ごと辿らない。
-                if (!ShouldHaveFolderMeta(name) || IsGeneratedModelPackageDir(dir)) {
-                    it.disable_recursion_pending();
-                }
-                else {
-                    indexTarget(NormalizePath(util::path_util::ToUtf8(dir)),
-                        ReadGuidFromMeta(MetaSidecarPath(util::path_util::ToUtf8(dir))));
-                }
-            }
-
-            it.increment(ec);
-        }
-        if (ec) {
-            FBZZ_LOG_WARN("AssetDatabase: folder scan stopped [%s]", ec.message().c_str());
-        }
-    }
+    IndexScanStats stats;
+    IndexFilesLocked(files, metaReads, stats);
+    IndexFolderMetasLocked(root, stats);
 
     Db().initialized = true;
-    FBZZ_LOG_INFO("AssetDatabase: indexed %zu assets (%zu meta healed, %zu orphan meta kept) under [%s]",
-                  Db().guidToPath.size(), healed, orphans, assetsRoot.c_str());
-    // 孤児が多い＝本体がローカルに揃っていない (LFS 未取得 / 素材が git 管理外) 状態。
-    // 参照切れの原因がここにあると分かるよう、黙って進めずに一度だけ警告する。
-    if (orphans > 0)
-        FBZZ_LOG_WARN("AssetDatabase: %zu meta have no owner asset. "
-                      "References to them stay unresolved until the assets are restored.",
-                      orphans);
-    // 重複は 1 件ごとにエラーを出しているが、スキャン中の行は起動ログに流れて気づかれない。
-    // 総数だけをもう一度、通知バーと同じ文言で残す。
-    if (!Db().conflicts.empty())
-        FBZZ_LOG_ERROR("AssetDatabase: %zu duplicate guid(s). "
-                       "References resolve to one side only \xe2\x80\x94 "
-                       "fix them in Tools > Asset Maintenance.",
-                       Db().conflicts.size());
+    LogIndexSummaryLocked(assetsRoot, stats);
 
     // Library/Baked の生成物を導出 GUID で索引する
     // Assets の後に索引する。生成物の guid は原本の guid から導いた別の値 (.meta の guid とは別) なので、同じ実体が両方にあっても衝突しない。
@@ -1228,53 +1283,58 @@ bool AssetDatabase::ReassignGuid(const std::string& absPath, std::string& outNew
     return true;
 }
 
-AssetDatabase::BakedSweepResult AssetDatabase::SweepOrphanedBaked(bool dryRun)
+namespace {
+
+/// @brief 索引が全部読めていることを確かめ、生きている GUID の集合と Library/Baked のパスを得る。
+/// @param[out] live 索引に載っている GUID。
+/// @param[out] bakedRoot Library/Baked のパス。
+/// @param[in,out] result 中止するときに aborted と理由を書く。
+/// @return 続行できれば true。
+bool CollectLiveGuidsLocked(std::unordered_set<std::string>& live, std::string& bakedRoot,
+                            AssetDatabase::BakedSweepResult& result)
+{
+    std::lock_guard lock(Db().mutex);
+    if (!Db().initialized) {
+        result.aborted = true;
+        result.abortReason = "asset database not initialized";
+        return false;
+    }
+    if (Db().pathToGuid.empty()) {
+        result.aborted = true;
+        result.abortReason = "asset index is empty";
+        return false;
+    }
+    // "Assets/"
+    constexpr size_t kAssetsLen = 7;
+    if (Db().assetsRoot.size() <= kAssetsLen) {
+        result.aborted = true;
+        result.abortReason = "assets root not resolved";
+        return false;
+    }
+    if (!util::file_io::Exists(Db().assetsRoot)) {
+        result.aborted = true;
+        result.abortReason = "assets root missing on disk";
+        return false;
+    }
+    live.reserve(Db().pathToGuid.size());
+    for (const auto& [path, guid] : Db().pathToGuid) {
+        live.insert(guid);
+    }
+    bakedRoot = Db().assetsRoot.substr(0, Db().assetsRoot.size() - kAssetsLen)
+              + "Library/Baked";
+    return true;
+}
+
+/// @brief Library/Baked を走査し、索引に載っていない GUID 名のフォルダーを集める。
+/// @param[in] bakedRoot Library/Baked のパス。
+/// @param[in] live 索引に載っている GUID。
+/// @param[in,out] result 走査数を加算し、走査が止まったら aborted と理由を書く。
+/// @param[out] doomed 削除候補のフォルダー。
+/// @return 最後まで走査できたら true。
+bool FindOrphanedBakedDirs(const std::string& bakedRoot, const std::unordered_set<std::string>& live,
+                           AssetDatabase::BakedSweepResult& result, std::vector<std::filesystem::path>& doomed)
 {
     namespace fs = std::filesystem;
-    BakedSweepResult result;
-
-    // 安全弁
-    // 索引が «全部読めている» ことだけを条件にする。ここを通れば、載っていない
-    // guid は本当に誰も名乗っていない。
-    std::unordered_set<std::string> live;
-    std::string bakedRoot;
-    {
-        std::lock_guard lock(Db().mutex);
-        if (!Db().initialized) {
-            result.aborted = true;
-            result.abortReason = "asset database not initialized";
-            return result;
-        }
-        if (Db().pathToGuid.empty()) {
-            result.aborted = true;
-            result.abortReason = "asset index is empty";
-            return result;
-        }
-        // "Assets/"
-        constexpr size_t kAssetsLen = 7;
-        if (Db().assetsRoot.size() <= kAssetsLen) {
-            result.aborted = true;
-            result.abortReason = "assets root not resolved";
-            return result;
-        }
-        if (!util::file_io::Exists(Db().assetsRoot)) {
-            result.aborted = true;
-            result.abortReason = "assets root missing on disk";
-            return result;
-        }
-        live.reserve(Db().pathToGuid.size());
-        for (const auto& [path, guid] : Db().pathToGuid) {
-            live.insert(guid);
-        }
-        bakedRoot = Db().assetsRoot.substr(0, Db().assetsRoot.size() - kAssetsLen)
-                  + "Library/Baked";
-    }
-
-    if (!util::file_io::Exists(bakedRoot)) {
-        return result;
-    }
-
-    std::vector<fs::path> doomed;
     std::error_code ec;
     for (fs::directory_iterator it(bakedRoot, ec), last; !ec && it != last; it.increment(ec)) {
         std::error_code dirEc;
@@ -1302,9 +1362,19 @@ AssetDatabase::BakedSweepResult AssetDatabase::SweepOrphanedBaked(bool dryRun)
         // 走査が途中で止まった＝ «誰も名乗っていない» の判定が不完全。消さない。
         result.aborted = true;
         result.abortReason = "baked scan failed: " + ec.message();
-        return result;
+        return false;
     }
+    return true;
+}
 
+/// @brief 削除候補のフォルダーを消し (dryRun なら数えるだけ)、結果へ集計する。
+/// @param[in] doomed 削除候補のフォルダー。
+/// @param[in] dryRun true なら消さずに数える。
+/// @param[in,out] result 削除数・解放バイト数・GUID を加算する。
+void RemoveOrphanedBakedDirs(const std::vector<std::filesystem::path>& doomed, bool dryRun,
+                             AssetDatabase::BakedSweepResult& result)
+{
+    namespace fs = std::filesystem;
     for (const fs::path& dir : doomed) {
         uint64_t bytes = 0;
         for (const fs::path& file : util::dir_util::ListFilesRecursive(dir)) {
@@ -1324,6 +1394,32 @@ AssetDatabase::BakedSweepResult AssetDatabase::SweepOrphanedBaked(bool dryRun)
         result.removedGuids.push_back(
             util::StringUtils::ToLowerCopy(util::path_util::ToUtf8(dir.filename())));
     }
+}
+
+} // namespace
+
+AssetDatabase::BakedSweepResult AssetDatabase::SweepOrphanedBaked(bool dryRun)
+{
+    BakedSweepResult result;
+
+    // 安全弁
+    // 索引が «全部読めている» ことだけを条件にする。ここを通れば、載っていない
+    // guid は本当に誰も名乗っていない。
+    std::unordered_set<std::string> live;
+    std::string bakedRoot;
+    if (!CollectLiveGuidsLocked(live, bakedRoot, result)) {
+        return result;
+    }
+
+    if (!util::file_io::Exists(bakedRoot)) {
+        return result;
+    }
+
+    std::vector<std::filesystem::path> doomed;
+    if (!FindOrphanedBakedDirs(bakedRoot, live, result, doomed)) {
+        return result;
+    }
+    RemoveOrphanedBakedDirs(doomed, dryRun, result);
 
     if (result.removed > 0)
         FBZZ_LOG_INFO("AssetDatabase: %s %zu orphaned baked container(s), %.1f MB (%zu kept)",

@@ -274,6 +274,58 @@ const std::string& MaterialInstance::ResolvePropertyName(
 }
 
 
+namespace {
+
+/// @brief シェーダー反射が、名前または正規名またはスロット名で解決できるテクスチャ枠を持つか。
+bool DescriptorDeclaresTexture(const renderer::ShaderDescriptor& descriptor, const MaterialPropertyId& property)
+{
+    const auto canonicalName = CanonicalTextureProperty(property.name);
+    for (const auto& texture : descriptor.textures)
+        if (texture.name == property.name || texture.name == canonicalName
+            || texture.slot == ParseTextureSlot(property.name)) {
+            return true;
+        }
+    return false;
+}
+
+/// @brief 反射された変数が、指定した要素数の float ベクトルか。
+bool IsFloatVector(const renderer::ShaderVarDesc& variable, int columns)
+{
+    return variable.varType == renderer::ShaderVarType::Float && variable.varClass == renderer::ShaderVarClass::Vector
+        && variable.columns == columns;
+}
+
+/// @brief 反射された変数の型と形が、期待する種別に一致するか。
+/// @tparam Kind MaterialInstance の種別列挙 (非公開のため呼び出し側から型を渡す)。
+template<typename Kind>
+bool VariableMatchesKind(const renderer::ShaderVarDesc& variable, Kind kind)
+{
+    using Type = renderer::ShaderVarType;
+    switch (kind) {
+    case Kind::FLOAT:
+        return variable.varType == Type::Float && variable.varClass == renderer::ShaderVarClass::Scalar;
+    case Kind::INT:
+        return variable.varType == Type::Int && variable.varClass == renderer::ShaderVarClass::Scalar;
+    case Kind::UINT:
+        return variable.varType == Type::UInt && variable.varClass == renderer::ShaderVarClass::Scalar;
+    case Kind::BOOL:
+        return variable.varType == Type::Bool && variable.varClass == renderer::ShaderVarClass::Scalar;
+    case Kind::VECTOR2:
+        return IsFloatVector(variable, 2);
+    case Kind::VECTOR3:
+        return IsFloatVector(variable, 3);
+    case Kind::VECTOR4:
+        return IsFloatVector(variable, 4);
+    case Kind::MATRIX:
+        return variable.varType == Type::Float && variable.varClass == renderer::ShaderVarClass::Matrix
+            && variable.rows == 4 && variable.columns == 4;
+    default:
+        return false;
+    }
+}
+
+} // namespace
+
 bool MaterialInstance::ValidateProperty(MaterialPropertyId property, PropertyKind kind) const
 {
     const auto resolved = ResolveReflectedSlot(property);
@@ -287,45 +339,12 @@ bool MaterialInstance::ValidateProperty(MaterialPropertyId property, PropertyKin
         return false;
     }
     if (kind == PropertyKind::TEXTURE) {
-        const auto canonicalName = CanonicalTextureProperty(property.name);
-        for (const auto& texture : descriptor->textures)
-            if (texture.name == property.name || texture.name == canonicalName
-                || texture.slot == ParseTextureSlot(property.name)) {
-                return true;
-            }
-        return false;
+        return DescriptorDeclaresTexture(*descriptor, property);
     }
     const auto* variable = FindCompatibleMaterialVariable(*descriptor, property.name);
     bool valid = variable && variable->IsWritable() && !variable->elements;
     if (valid) {
-        using Type = renderer::ShaderVarType;
-        switch (kind) {
-        case PropertyKind::FLOAT:
-            valid = variable->varType == Type::Float && variable->varClass == renderer::ShaderVarClass::Scalar;
-            break;
-        case PropertyKind::INT:
-            valid = variable->varType == Type::Int && variable->varClass == renderer::ShaderVarClass::Scalar;
-            break;
-        case PropertyKind::UINT:
-            valid = variable->varType == Type::UInt && variable->varClass == renderer::ShaderVarClass::Scalar;
-            break;
-        case PropertyKind::BOOL:
-            valid = variable->varType == Type::Bool && variable->varClass == renderer::ShaderVarClass::Scalar;
-            break;
-        case PropertyKind::VECTOR2:
-        case PropertyKind::VECTOR3:
-        case PropertyKind::VECTOR4:
-            valid = variable->varType == Type::Float && variable->varClass == renderer::ShaderVarClass::Vector
-                && variable->columns == (kind == PropertyKind::VECTOR2 ? 2 : kind == PropertyKind::VECTOR3 ? 3 : 4);
-            break;
-        case PropertyKind::MATRIX:
-            valid = variable->varType == Type::Float && variable->varClass == renderer::ShaderVarClass::Matrix
-                && variable->rows == 4 && variable->columns == 4;
-            break;
-        default:
-            valid = false;
-            break;
-        }
+        valid = VariableMatchesKind(*variable, kind);
     }
     if (!valid) FBZZ_LOG_WARN("Material property missing, unsupported or type mismatch: %.*s",
         static_cast<int>(property.name.size()), property.name.data());
@@ -586,6 +605,31 @@ bool MaterialInstance::SetTexture(MaterialPropertyId property, const TextureRef&
 }
 
 
+namespace {
+
+/// @brief 反射されたテクスチャ枠から、プロパティ名に対応するスロットを探す。
+/// @param[out] textureSlot 見つけたスロット番号。
+/// @param[out] reflectedName 見つけた枠の反射名。
+/// @return 見つかれば true。
+bool FindReflectedTextureSlot(const renderer::ShaderDescriptor& descriptor, const MaterialPropertyId& property,
+    std::string_view canonical, uint32_t& textureSlot, std::string& reflectedName)
+{
+    for (const auto& reflected : descriptor.textures) {
+        if (reflected.slot >= asset::kMaterialTextureSlotNames.size()) {
+            continue;
+        }
+        if (reflected.name == property.name || reflected.name == canonical || reflected.slot == ParseTextureSlot(property.name)
+            || property.name == asset::kMaterialTextureSlotNames[reflected.slot]) {
+            textureSlot = reflected.slot;
+            reflectedName = reflected.name;
+            break;
+        }
+    }
+    return textureSlot < asset::kMaterialTextureSlotNames.size();
+}
+
+} // namespace
+
 bool MaterialInstance::SetRuntimeTexture(MaterialPropertyId property, renderer::ResourceHandle<renderer::TextureTag> texture,
     renderer::ResourceEpoch resourceEpoch) const
 {
@@ -612,18 +656,7 @@ bool MaterialInstance::SetRuntimeTexture(MaterialPropertyId property, renderer::
     }
     uint32_t textureSlot = UINT32_MAX;
     std::string reflectedName;
-    for (const auto& reflected : descriptor->textures) {
-        if (reflected.slot >= asset::kMaterialTextureSlotNames.size()) {
-            continue;
-        }
-        if (reflected.name == property.name || reflected.name == canonical || reflected.slot == ParseTextureSlot(property.name)
-            || property.name == asset::kMaterialTextureSlotNames[reflected.slot]) {
-            textureSlot = reflected.slot;
-            reflectedName = reflected.name;
-            break;
-        }
-    }
-    if (textureSlot >= asset::kMaterialTextureSlotNames.size()) {
+    if (!FindReflectedTextureSlot(*descriptor, property, canonical, textureSlot, reflectedName)) {
         return false;
     }
     const std::string key = asset::kMaterialTextureSlotNames[textureSlot];

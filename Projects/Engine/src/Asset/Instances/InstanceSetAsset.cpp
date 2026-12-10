@@ -56,61 +56,102 @@ bool InstanceSetAsset::Replace(std::span<const InstanceMeshPart> parts, std::spa
     *this = std::move(staged);
     return true;
 }
-bool InstanceSetAsset::Rebuild()
+namespace {
+
+/// @brief 内容ハッシュへ 64 ビット値を加える (FNV-1a の 1 ステップ)。
+/// @param[in,out] hash 内容ハッシュ。
+/// @param[in] value 加える値。
+void HashAdd(uint64_t& hash, uint64_t value)
+{
+    hash = (hash ^ value) * ::fbzz::util::FNV1A_64_PRIME;
+}
+
+/// @brief 内容ハッシュへベクトルの 3 成分のビット列を加える。
+/// @param[in,out] hash 内容ハッシュ。
+/// @param[in] value 加えるベクトル。
+void HashAddVector(uint64_t& hash, math::Vector3 value)
+{
+    HashAdd(hash, std::bit_cast<uint32_t>(value.x));
+    HashAdd(hash, std::bit_cast<uint32_t>(value.y));
+    HashAdd(hash, std::bit_cast<uint32_t>(value.z));
+}
+
+} // namespace
+
+bool InstanceSetAsset::HasValidLayout() const
 {
     const size_t count = m_positions.size();
-    const auto invalid = [&] { m_snapshot.reset(); m_parts.clear(); return false; };
     // 個体データの並列配列と、描画部品の並列配列を別々に照合する。
     if (count > 1048576 || m_ids.size() != count || m_rotations.size() != count || m_scales.size() != count) {
-        return invalid();
+        return false;
     }
     if (m_meshPaths.empty() || m_meshPaths.size() > 64 || m_materialPaths.size() != m_meshPaths.size()
         || m_partLods.size() != m_meshPaths.size()) {
-        return invalid();
+        return false;
     }
     if (m_lodHeights.empty() || m_lodHeights.size() > 4) {
-        return invalid();
+        return false;
     }
 
     float previous = 2.0f;
     for (float value : m_lodHeights) {
         if (!std::isfinite(value) || value<0 || value>=previous || value>1) {
-            return invalid();
+            return false;
         }
         previous=value;
     }
-    uint64_t hash=::fbzz::util::FBZZ_STABLE_HASH_BASIS;
-    const auto add = [&](uint64_t value) { hash = (hash ^ value) * ::fbzz::util::FNV1A_64_PRIME; };
-    const auto vector = [&](math::Vector3 value) { add(std::bit_cast<uint32_t>(value.x)); add(std::bit_cast<uint32_t>(value.y)); add(std::bit_cast<uint32_t>(value.z)); };
+    return true;
+}
+
+bool InstanceSetAsset::HashPlacements(uint64_t& hash) const
+{
     std::unordered_set<int> ids;
-    for (size_t i=0; i<count; ++i) {
+    for (size_t i=0; i<m_positions.size(); ++i) {
         if (m_ids[i]<=0 || !ids.insert(m_ids[i]).second || !math::IsFinite(m_positions[i]) || !math::IsFinite(m_rotations[i])
             || !math::IsFinite(m_scales[i]) || std::abs(m_scales[i].x)<0.00001f || std::abs(m_scales[i].y)<0.00001f || std::abs(m_scales[i].z)<0.00001f) {
-            return invalid();
+            return false;
         }
-        add(static_cast<uint32_t>(m_ids[i]));
-        vector(m_positions[i]);
-        vector(m_rotations[i]);
-        vector(m_scales[i]);
+        HashAdd(hash, static_cast<uint32_t>(m_ids[i]));
+        HashAddVector(hash, m_positions[i]);
+        HashAddVector(hash, m_rotations[i]);
+        HashAddVector(hash, m_scales[i]);
     }
+    return true;
+}
+
+bool InstanceSetAsset::HashParts(uint64_t& hash) const
+{
     std::array<bool,4> hasLod{};
     for (size_t i=0; i<m_meshPaths.size(); ++i) {
         if (m_meshPaths[i].empty() || m_materialPaths[i].empty() || m_partLods[i]<0
             || static_cast<size_t>(m_partLods[i])>=m_lodHeights.size()) {
-            return invalid();
+            return false;
         }
         hasLod[m_partLods[i]]=true;
-        for (unsigned char c : m_meshPaths[i]) add(c); add(0);
-        for (unsigned char c : m_materialPaths[i]) add(c); add(0);
-        add(static_cast<uint32_t>(m_partLods[i]));
+        for (unsigned char c : m_meshPaths[i]) HashAdd(hash, c);
+        HashAdd(hash, 0);
+        for (unsigned char c : m_materialPaths[i]) HashAdd(hash, c);
+        HashAdd(hash, 0);
+        HashAdd(hash, static_cast<uint32_t>(m_partLods[i]));
     }
     for (size_t i = 0; i < m_lodHeights.size(); ++i) {
         if (!hasLod[i]) {
-            return invalid();
+            return false;
         }
-        add(std::bit_cast<uint32_t>(m_lodHeights[i]));
+        HashAdd(hash, std::bit_cast<uint32_t>(m_lodHeights[i]));
     }
-    add(count);
+    HashAdd(hash, m_positions.size());
+    return true;
+}
+
+bool InstanceSetAsset::Rebuild()
+{
+    const size_t count = m_positions.size();
+    const auto invalid = [&] { m_snapshot.reset(); m_parts.clear(); return false; };
+    uint64_t hash=::fbzz::util::FBZZ_STABLE_HASH_BASIS;
+    if (!HasValidLayout() || !HashPlacements(hash) || !HashParts(hash)) {
+        return invalid();
+    }
     if (m_snapshot && hash==m_signature) {
         return true;
     }

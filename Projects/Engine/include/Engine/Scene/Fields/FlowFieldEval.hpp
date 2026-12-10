@@ -115,8 +115,15 @@ FBZZ_ENGINE_API void ResolveEmitterForces(const ParticleEmitter& emitter, const 
                           const std::vector<ActiveFlowField>& sceneFields,
                           std::vector<ActiveFlowField>& outFields, bool useGpuBounds = false);
 
+/// @brief 流れへの緩和の 1 ステップぶんの条件。
+struct FlowRelaxation {
+    float dt;       ///< ステップの時間 [s]。
+    float time;     ///< 場を評価する時刻 [s]。
+    float coupling; ///< 結合係数 [1/s]。ParticleEmitter::flowCoupling に Drag over Lifetime カーブの現在値を掛けたもの。
+};
+
 /// @brief 流れへ粒子速度を緩和させる。**v += (v_flow − v) · coupling · dt**。
-/// @param[in] coupling 結合係数 [1/s]。ParticleEmitter::flowCoupling に Drag over Lifetime カーブの現在値を掛けたもの。
+/// @param[in] relaxation 時間刻み・評価時刻・結合係数。
 /// @note 式は ParticleGpuSim.cs.hlsl の ApplyFlowFields と一致させること (Baked を除く。あちらはアトラス常駐分だけが GPU で効く)。
 /// @note 重力はここに含めない。媒質の運動ではなく加速度なので ParticleEmitter::gravity が別に積分する (flow-field.md §3)。
 /// @warning **場に覆われていない点では何もしない。** «場が無い» は «流速 0 の静止した空気» ではなく «媒質について何も言っていない» と読む。0 へ緩和させると場を 1 つ置いただけで半径の外の粒子も一斉に減速する。空気抵抗が欲しければ «半径 0・strength 0 の Uniform» を置く (flow-field.md §3)。
@@ -124,6 +131,6 @@ FBZZ_ENGINE_API void ApplyFlowFields(const std::vector<ActiveFlowField>& fields,
                      uint32_t             emitterChannels,
                      const math::Vector3& position,
                      math::Vector3&       velocity,
-                     float dt, float time, float coupling);
+                     const FlowRelaxation& relaxation);
 
 }

@@ -370,73 +370,89 @@ void InputActionMap::Initialize()
     }
 }
 
-void InputActionMap::LoadDefaults()
+namespace {
+
+/// @brief キーボードのキーに割り当てるバインドを作る。
+InputBinding MakeKeyBinding(uint32_t code, float scale = 1.0f)
 {
-    Clear();
-    MapContext& context = Ctx();
+    InputBinding binding{};
+    binding.source = BindingSource::KEY;
+    binding.code   = code;
+    binding.scale  = scale;
+    return binding;
+}
 
-    const auto key = [](uint32_t code, float scale = 1.0f) {
-        InputBinding binding{};
-        binding.source = BindingSource::KEY;
-        binding.code   = code;
-        binding.scale  = scale;
-        return binding;
-    };
-    const auto mouseButton = [](uint32_t index) {
-        InputBinding binding{};
-        binding.source = BindingSource::MOUSE_BUTTON;
-        binding.code   = index;
-        return binding;
-    };
-    const auto padButton = [](GamepadButton button) {
-        InputBinding binding{};
-        binding.source = BindingSource::GAMEPAD_BUTTON;
-        binding.code   = static_cast<uint32_t>(button);
-        return binding;
-    };
-    const auto padAxis = [](GamepadAxis axis, float scale = 1.0f) {
-        InputBinding binding{};
-        binding.source = BindingSource::GAMEPAD_AXIS;
-        binding.code   = static_cast<uint32_t>(axis);
-        binding.scale  = scale;
-        return binding;
-    };
-    const auto mouseAxis = [](MouseAxis axis, float scale = 1.0f) {
-        InputBinding binding{};
-        binding.source = BindingSource::MOUSE_AXIS;
-        binding.code   = static_cast<uint32_t>(axis);
-        binding.scale  = scale;
-        return binding;
-    };
+/// @brief マウスボタンに割り当てるバインドを作る。
+InputBinding MakeMouseButtonBinding(uint32_t index)
+{
+    InputBinding binding{};
+    binding.source = BindingSource::MOUSE_BUTTON;
+    binding.code   = index;
+    return binding;
+}
 
-    // 移動
+/// @brief ゲームパッドのボタンに割り当てるバインドを作る。
+InputBinding MakePadButtonBinding(GamepadButton button)
+{
+    InputBinding binding{};
+    binding.source = BindingSource::GAMEPAD_BUTTON;
+    binding.code   = static_cast<uint32_t>(button);
+    return binding;
+}
+
+/// @brief ゲームパッドの軸に割り当てるバインドを作る。
+InputBinding MakePadAxisBinding(GamepadAxis axis, float scale = 1.0f)
+{
+    InputBinding binding{};
+    binding.source = BindingSource::GAMEPAD_AXIS;
+    binding.code   = static_cast<uint32_t>(axis);
+    binding.scale  = scale;
+    return binding;
+}
+
+/// @brief マウスの軸に割り当てるバインドを作る。
+InputBinding MakeMouseAxisBinding(MouseAxis axis, float scale = 1.0f)
+{
+    InputBinding binding{};
+    binding.source = BindingSource::MOUSE_AXIS;
+    binding.code   = static_cast<uint32_t>(axis);
+    binding.scale  = scale;
+    return binding;
+}
+
+/// @brief 移動軸 (MoveX / MoveY) を既定のキーとスティックで追加する。
+void AddDefaultMoveAxes(MapContext& context)
+{
     {
         InputAxis axis{};
         axis.name     = "MoveX";
-        axis.positive = { key('D') };
-        axis.negative = { key('A') };
-        axis.analog   = { padAxis(GamepadAxis::LEFT_STICK_X) };
+        axis.positive = { MakeKeyBinding('D') };
+        axis.negative = { MakeKeyBinding('A') };
+        axis.analog   = { MakePadAxisBinding(GamepadAxis::LEFT_STICK_X) };
         context.axes.push_back(axis);
     }
     {
         InputAxis axis{};
         axis.name     = "MoveY";
-        axis.positive = { key('W') };
-        axis.negative = { key('S') };
-        axis.analog   = { padAxis(GamepadAxis::LEFT_STICK_Y) };
+        axis.positive = { MakeKeyBinding('W') };
+        axis.negative = { MakeKeyBinding('S') };
+        axis.analog   = { MakePadAxisBinding(GamepadAxis::LEFT_STICK_Y) };
         context.axes.push_back(axis);
     }
+}
 
-    // 視点
-    // マウス Delta は既にフレーム間の移動量であり、-1..1 への正規化やデッドゾーン、
-    // 平滑化を掛けると視点操作が破綻するため raw = true にする。
+/// @brief 視点軸 (LookX / LookY) を既定のマウス Delta と右スティックで追加する。
+/// @note マウス Delta は既にフレーム間の移動量であり、-1..1 への正規化やデッドゾーン、
+///       平滑化を掛けると視点操作が破綻するため raw = true にする。
+void AddDefaultLookAxes(MapContext& context)
+{
     {
         InputAxis axis{};
         axis.name     = "LookX";
         axis.raw      = true;
         axis.deadZone = 0.15f;
-        axis.analog   = { mouseAxis(MouseAxis::DELTA_X),
-                          padAxis(GamepadAxis::RIGHT_STICK_X) };
+        axis.analog   = { MakeMouseAxisBinding(MouseAxis::DELTA_X),
+                          MakePadAxisBinding(GamepadAxis::RIGHT_STICK_X) };
         context.axes.push_back(axis);
     }
     {
@@ -445,22 +461,25 @@ void InputActionMap::LoadDefaults()
         axis.name     = "LookY";
         axis.raw      = true;
         axis.deadZone = 0.15f;
-        axis.analog   = { mouseAxis(MouseAxis::DELTA_Y, -1.0f),
-                          padAxis(GamepadAxis::RIGHT_STICK_Y) };
+        axis.analog   = { MakeMouseAxisBinding(MouseAxis::DELTA_Y, -1.0f),
+                          MakePadAxisBinding(GamepadAxis::RIGHT_STICK_Y) };
         context.axes.push_back(axis);
     }
+}
 
-    // ボタンアクション
+/// @brief ボタンアクションを既定のキーボードとゲームパッドの割り当てで追加する。
+void AddDefaultButtonActions(MapContext& context)
+{
     const struct {
         const char* name;
         InputBinding keyboard;
         InputBinding pad;
     } DEFAULT_ACTIONS[] = {
-        {"Jump", key(Vk(KeyCode::SPACE)), padButton(GamepadButton::A)},
-        {"Attack", mouseButton(0), padButton(GamepadButton::X)},
-        {"Dodge", key(Vk(KeyCode::SHIFT)), padButton(GamepadButton::B)},
-        {"Interact", key(Vk(KeyCode::E)), padButton(GamepadButton::Y)},
-        {"Pause", key(Vk(KeyCode::ESCAPE)), padButton(GamepadButton::START)},
+        {"Jump", MakeKeyBinding(Vk(KeyCode::SPACE)), MakePadButtonBinding(GamepadButton::A)},
+        {"Attack", MakeMouseButtonBinding(0), MakePadButtonBinding(GamepadButton::X)},
+        {"Dodge", MakeKeyBinding(Vk(KeyCode::SHIFT)), MakePadButtonBinding(GamepadButton::B)},
+        {"Interact", MakeKeyBinding(Vk(KeyCode::E)), MakePadButtonBinding(GamepadButton::Y)},
+        {"Pause", MakeKeyBinding(Vk(KeyCode::ESCAPE)), MakePadButtonBinding(GamepadButton::START)},
     };
     for (const auto& entry : DEFAULT_ACTIONS) {
         InputAction action{};
@@ -468,6 +487,21 @@ void InputActionMap::LoadDefaults()
         action.bindings = { entry.keyboard, entry.pad };
         context.actions.push_back(action);
     }
+}
+
+} // namespace
+
+void InputActionMap::LoadDefaults()
+{
+    Clear();
+    MapContext& context = Ctx();
+
+    // 移動
+    AddDefaultMoveAxes(context);
+    // 視点
+    AddDefaultLookAxes(context);
+    // ボタンアクション
+    AddDefaultButtonActions(context);
 
     RebuildIndex();
 }

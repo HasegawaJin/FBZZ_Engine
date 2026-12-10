@@ -169,7 +169,7 @@ TEST_F(FlowFieldFrameTest, APointOutsideEveryRadiusIsNotCovered)
 
     math::Vector3 velocity = { 10.0f, 0.0f, 0.0f };
     scene::ApplyFlowFields(fields, 0xFFFFFFFFu, { 50.0f, 0.0f, 0.0f }, velocity,
-                           1.0f / 60.0f, 0.0f, scene::kDefaultFlowCoupling);
+                           {1.0f / 60.0f, 0.0f, scene::kDefaultFlowCoupling});
     EXPECT_VEC3_NEAR(velocity, math::Vector3(10.0f, 0.0f, 0.0f), testkit::kTolerance);
 }
 

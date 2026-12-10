@@ -51,67 +51,77 @@ thread_local MeshResolutionCache s_meshResolutionCache;
 }
 
 
-renderer::Mesh* ResolveMeshPath(const std::string& path, renderer::ResourceManager& resources)
+namespace {
+
+/// @brief "primitive:" で始まる組み込み形状の名前から、メッシュを返す。未知の名前は null。
+renderer::Mesh* ResolvePrimitiveMesh(const std::string& path, renderer::ResourceManager& resources)
 {
-    if (path.empty()) {
-        return nullptr;
+    if (path == "primitive:cube") {
+        return renderer::PrimitiveMesh::Cube(resources);
     }
-
-    if (path.starts_with("primitive:")) {
-        if (path == "primitive:cube") {
-            return renderer::PrimitiveMesh::Cube(resources);
-        }
-        if (path == "primitive:sphere") {
-            return renderer::PrimitiveMesh::Sphere(resources, 32);
-        }
-        if (path == "primitive:plane") {
-            return renderer::PrimitiveMesh::Plane(resources);
-        }
-        if (path == "primitive:quad") {
-            return renderer::PrimitiveMesh::Quad(resources);
-        }
-        if (path == "primitive:cylinder") {
-            return renderer::PrimitiveMesh::Cylinder(resources);
-        }
-        if (path == "primitive:cone") {
-            return renderer::PrimitiveMesh::Cone(resources);
-        }
-        if (path == "primitive:torus") {
-            return renderer::PrimitiveMesh::Torus(resources);
-        }
-        if (path == "primitive:capsule") {
-            return renderer::PrimitiveMesh::Capsule(resources);
-        }
-        return nullptr;
+    if (path == "primitive:sphere") {
+        return renderer::PrimitiveMesh::Sphere(resources, 32);
     }
+    if (path == "primitive:plane") {
+        return renderer::PrimitiveMesh::Plane(resources);
+    }
+    if (path == "primitive:quad") {
+        return renderer::PrimitiveMesh::Quad(resources);
+    }
+    if (path == "primitive:cylinder") {
+        return renderer::PrimitiveMesh::Cylinder(resources);
+    }
+    if (path == "primitive:cone") {
+        return renderer::PrimitiveMesh::Cone(resources);
+    }
+    if (path == "primitive:torus") {
+        return renderer::PrimitiveMesh::Torus(resources);
+    }
+    if (path == "primitive:capsule") {
+        return renderer::PrimitiveMesh::Capsule(resources);
+    }
+    return nullptr;
+}
 
+/// @brief 直接 .mesh を指すパスのキャッシュを使うか。環境変数 FBZZ_MESH_PATH_CACHE=0 で無効にできる。
+bool IsDirectMeshCacheEnabled()
+{
     // 配置セットは .mesh を通常のプロジェクト相対パスで参照する。初回だけ正規のローダーで解決する。
     static const bool DIRECT_MESH_CACHE_ENABLED = [] {
         const char* mode = std::getenv("FBZZ_MESH_PATH_CACHE");
         return !mode || std::string_view{mode} != "0";
     }();
-    const bool directProjectMesh = path.starts_with("Assets/") && path.ends_with(".mesh");
-    const bool cacheReference = asset::AssetDatabase::IsGuidRef(path)
-        || (DIRECT_MESH_CACHE_ENABLED && directProjectMesh);
-    auto& cache = s_meshResolutionCache;
-    if (cacheReference) {
-        cache.Refresh(resources);
-        const auto found = cache.entries.find(path);
-        if (found != cache.entries.end()) {
-            const auto entry = found->second;
-            // アンロードは無効なハンドルになり、同じハンドルへの再読込は新しいメッシュを返す。
-            if (auto* model = asset::AssetManager::Get(entry.model)) {
-                if (entry.meshIndex >= 0 && entry.meshIndex < static_cast<int>(model->meshes.size())) {
-                    return model->meshes[entry.meshIndex].get();
-                }
-            }
-            cache.entries.erase(found);
+    return DIRECT_MESH_CACHE_ENABLED;
+}
+
+/// @brief キャッシュから、まだ有効なメッシュを引く。モデルが失効していたらそのエントリーを消す。
+renderer::Mesh* FindCachedMesh(MeshResolutionCache& cache, const std::string& path)
+{
+    const auto found = cache.entries.find(path);
+    if (found == cache.entries.end()) {
+        return nullptr;
+    }
+    const auto entry = found->second;
+    // アンロードは無効なハンドルになり、同じハンドルへの再読込は新しいメッシュを返す。
+    if (auto* model = asset::AssetManager::Get(entry.model)) {
+        if (entry.meshIndex >= 0 && entry.meshIndex < static_cast<int>(model->meshes.size())) {
+            return model->meshes[entry.meshIndex].get();
         }
     }
+    cache.entries.erase(found);
+    return nullptr;
+}
 
-    FBZZ_PROFILE_SCOPE("ResolveMeshPath::ResolveReference");
-    std::string filePath  = path;
-    int         meshIndex = 0;
+/// @brief パスを、ファイルのパスとメッシュ番号に分ける。
+struct MeshReference {
+    std::string filePath; ///< モデルのファイルのパス。
+    int meshIndex = 0; ///< モデル内のメッシュ番号。
+};
+
+/// @brief "path:N" の末尾の ":N" (数字だけ) をメッシュ番号として切り出す。
+MeshReference ParseMeshReference(const std::string& path)
+{
+    MeshReference reference{path, 0};
 
     // Windows のドライブ文字を誤判定しないように、最後の '/' より後ろの ':' を探す
     const size_t slashPos   = path.find_last_of('/');
@@ -128,14 +138,43 @@ renderer::Mesh* ResolveMeshPath(const std::string& path, renderer::ResourceManag
             }
         }
         if (allDigits) {
-            filePath = path.substr(0, colonPos);
+            reference.filePath = path.substr(0, colonPos);
             for (char c : suffix) {
-                meshIndex = meshIndex * 10 + (c - '0');
+                reference.meshIndex = reference.meshIndex * 10 + (c - '0');
             }
         }
     }
+    return reference;
+}
 
-    const auto handle = asset::AssetManager::Load<asset::Model>(filePath);
+} // namespace
+
+renderer::Mesh* ResolveMeshPath(const std::string& path, renderer::ResourceManager& resources)
+{
+    if (path.empty()) {
+        return nullptr;
+    }
+
+    if (path.starts_with("primitive:")) {
+        return ResolvePrimitiveMesh(path, resources);
+    }
+
+    const bool directProjectMesh = path.starts_with("Assets/") && path.ends_with(".mesh");
+    const bool cacheReference = asset::AssetDatabase::IsGuidRef(path)
+        || (IsDirectMeshCacheEnabled() && directProjectMesh);
+    auto& cache = s_meshResolutionCache;
+    if (cacheReference) {
+        cache.Refresh(resources);
+        if (auto* cached = FindCachedMesh(cache, path)) {
+            return cached;
+        }
+    }
+
+    FBZZ_PROFILE_SCOPE("ResolveMeshPath::ResolveReference");
+    const MeshReference reference = ParseMeshReference(path);
+    const int meshIndex = reference.meshIndex;
+
+    const auto handle = asset::AssetManager::Load<asset::Model>(reference.filePath);
     auto* model = asset::AssetManager::Get(handle);
     if (!model) {
         return nullptr;

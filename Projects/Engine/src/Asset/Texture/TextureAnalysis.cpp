@@ -239,13 +239,12 @@ std::vector<FlipbookGridCandidate> DetectFlipbook(const Pixels& image)
     return candidates;
 }
 
-void AnalyzeStatistics(const Pixels& image, TextureAnalysis& out)
+/// @brief 全画素を 1 回走査して、アルファ・輝度・彩度・平均色・事前乗算かの判定を求める。
+/// @param[in] image 解析する画像。
+/// @param[in] total 画素数 (0 より大きい)。
+/// @param[out] out 結果の書き込み先。
+void ScanPixelStatistics(const Pixels& image, std::size_t total, TextureAnalysis& out)
 {
-    const std::size_t total = static_cast<std::size_t>(image.width) * image.height;
-    if (total == 0) {
-        return;
-    }
-
     out.alphaMin = 1.0f;
     out.alphaMax = 0.0f;
     double alphaSum = 0.0;
@@ -315,7 +314,13 @@ void AnalyzeStatistics(const Pixels& image, TextureAnalysis& out)
     out.alphaIsMeaningful = (out.alphaMax - out.alphaMin) > 0.05f;
     // 事前乗算はストレート素材との判別が目的なので、中間アルファが存在する素材でのみ意味を持つ。
     out.likelyPremultiplied = out.alphaIsMeaningful && anyPartialAlpha && !anyRgbAboveAlpha;
+}
 
+/// @brief 中心 1/3 と外周の輝度比 (発光する芯の強さ) を求める。
+/// @param[in] image 解析する画像。
+/// @param[in,out] out alphaIsMeaningful を読み、coreHotspot を書く。
+void MeasureCoreHotspot(const Pixels& image, TextureAnalysis& out)
+{
     // 中心 1/3 と外周の輝度比。発光する芯を持つ素材で大きくなる。
     const int cx0 = image.width / 3, cx1 = image.width * 2 / 3;
     const int cy0 = image.height / 3, cy1 = image.height * 2 / 3;
@@ -337,8 +342,14 @@ void AnalyzeStatistics(const Pixels& image, TextureAnalysis& out)
     const float centerMean = centerCount > 0 ? static_cast<float>(centerSum / centerCount) : 0.0f;
     const float edgeMean = edgeCount > 0 ? static_cast<float>(edgeSum / edgeCount) : 0.0f;
     out.coreHotspot = centerMean / (std::max)(edgeMean, 1.0e-4f);
+}
 
-    // 中心対称性: 180 度回転したものとの一致度。放射状の puff / glow で高くなる。
+/// @brief 180 度回転したものとの一致度 (中心対称性) を求める。
+/// @param[in] image 解析する画像。
+/// @param[in] total 画素数。
+/// @return 0 から 1 の一致度。
+float MeasureRadialSymmetry(const Pixels& image, std::size_t total)
+{
     double symmetryDiff = 0.0;
     for (int y = 0; y < image.height; ++y)
         for (int x = 0; x < image.width; ++x) {
@@ -346,11 +357,16 @@ void AnalyzeStatistics(const Pixels& image, TextureAnalysis& out)
             const float* b = image.At(image.width - 1 - x, image.height - 1 - y);
             symmetryDiff += std::abs(Luminance(a) * a[3] - Luminance(b) * b[3]);
         }
-    out.radialSymmetry = std::clamp(
+    return std::clamp(
         1.0f - static_cast<float>(symmetryDiff / static_cast<double>(total)) * 4.0f, 0.0f, 1.0f);
+}
 
-    // 縁の硬さ: 半透明画素におけるアルファ勾配の平均。
-    //       切り抜き素材は 0 と 1 の間が数画素しかないため勾配が大きい。
+/// @brief 縁の硬さ (半透明画素におけるアルファ勾配の平均) を求める。
+/// @param[in] image 解析する画像。
+/// @return 勾配の平均。半透明画素が無ければ 0。
+float MeasureEdgeHardness(const Pixels& image)
+{
+    // 切り抜き素材は 0 と 1 の間が数画素しかないため勾配が大きい。
     double gradientSum = 0.0;
     std::size_t gradientCount = 0;
     for (int y = 1; y < image.height - 1; ++y)
@@ -364,10 +380,15 @@ void AnalyzeStatistics(const Pixels& image, TextureAnalysis& out)
             gradientSum += std::sqrt(dx * dx + dy * dy);
             ++gradientCount;
         }
-    out.edgeHardness = gradientCount > 0
+    return gradientCount > 0
         ? static_cast<float>(gradientSum / static_cast<double>(gradientCount)) : 0.0f;
+}
 
-    // タイリング可否: 対向する端どうしの一致度。
+/// @brief 対向する端どうしの一致度 (タイリング可否) を求める。
+/// @param[in] image 解析する画像。
+/// @return 0 から 1 の一致度。
+float MeasureSeamlessScore(const Pixels& image)
+{
     double seamDiff = 0.0;
     for (int y = 0; y < image.height; ++y) {
         seamDiff += std::abs(Luminance(image.At(0, y)) - Luminance(image.At(image.width - 1, y)));
@@ -376,7 +397,20 @@ void AnalyzeStatistics(const Pixels& image, TextureAnalysis& out)
         seamDiff += std::abs(Luminance(image.At(x, 0)) - Luminance(image.At(x, image.height - 1)));
     }
     const double seamSamples = static_cast<double>(image.width + image.height);
-    out.seamlessScore = std::clamp(1.0f - static_cast<float>(seamDiff / seamSamples) * 4.0f, 0.0f, 1.0f);
+    return std::clamp(1.0f - static_cast<float>(seamDiff / seamSamples) * 4.0f, 0.0f, 1.0f);
+}
+
+void AnalyzeStatistics(const Pixels& image, TextureAnalysis& out)
+{
+    const std::size_t total = static_cast<std::size_t>(image.width) * image.height;
+    if (total == 0) {
+        return;
+    }
+    ScanPixelStatistics(image, total, out);
+    MeasureCoreHotspot(image, out);
+    out.radialSymmetry = MeasureRadialSymmetry(image, total);
+    out.edgeHardness = MeasureEdgeHardness(image);
+    out.seamlessScore = MeasureSeamlessScore(image);
 }
 
 /// 観測から設定を決める。ここが「解析」を「オーサリング支援」に変えている部分で、

@@ -62,7 +62,15 @@ constexpr const char* SCHEDULE_POLICY_NAMES[] = {"RegistrationOrder", "MinimizeL
 
 } // namespace
 
-bool IsRenderSettingsValid(const renderer::RenderSettings& value)
+namespace {
+
+/// @brief シャドウマップとフロクセルの寸法に使える符号付き整数の上限。
+constexpr auto MAX_SIGNED_DIMENSION = static_cast<uint32_t>(std::numeric_limits<int>::max());
+
+/// @brief アセットに保存できる描画モード・パイプライン・スケジュール方針の範囲か調べる。
+/// @param[in] value 調べる設定。
+/// @return 範囲内なら true。
+bool RenderModesValid(const renderer::RenderSettings& value)
 {
     // アセットに保存できる描画モードとレンダーグラフの設定を確認する。
     if (static_cast<unsigned>(value.geometryDrawMode) > static_cast<unsigned>(renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT)) {
@@ -71,16 +79,18 @@ bool IsRenderSettingsValid(const renderer::RenderSettings& value)
     if (!renderer::IsHybridQualityValid(value.hybridQuality)) {
         return false;
     }
-    if (static_cast<unsigned>(value.pipeline) > static_cast<unsigned>(renderer::RenderingPipeline::DeferredPlus)
-        || static_cast<unsigned>(value.modeRequest.mode) > static_cast<unsigned>(renderer::RenderMode::PATH_TRACING)
-        || static_cast<unsigned>(value.modeRequest.pathProfile) > static_cast<unsigned>(renderer::PathTracingProfile::GAME)
-        || static_cast<unsigned>(value.schedulePolicy) > static_cast<unsigned>(renderer::RenderGraphSchedulePolicy::MinimizeLifetimes)) {
-        return false;
-    }
+    return static_cast<unsigned>(value.pipeline) <= static_cast<unsigned>(renderer::RenderingPipeline::DeferredPlus)
+        && static_cast<unsigned>(value.modeRequest.mode) <= static_cast<unsigned>(renderer::RenderMode::PATH_TRACING)
+        && static_cast<unsigned>(value.modeRequest.pathProfile) <= static_cast<unsigned>(renderer::PathTracingProfile::GAME)
+        && static_cast<unsigned>(value.schedulePolicy) <= static_cast<unsigned>(renderer::RenderGraphSchedulePolicy::MinimizeLifetimes);
+}
 
+/// @brief シャドウの解像度・カスケード・距離・半径が有効な範囲か調べる。
+/// @param[in] shadow 調べるシャドウ設定。
+/// @return 有効なら true。
+bool ShadowSettingsValid(const renderer::ShadowSettings& shadow)
+{
     // シャドウマップとフロクセルの寸法は、符号付き整数で表現できる正の範囲に収める。
-    constexpr auto MAX_SIGNED_DIMENSION = static_cast<uint32_t>(std::numeric_limits<int>::max());
-    const auto& shadow = value.shadow;
     if (!shadow.mapResolution || shadow.mapResolution > MAX_SIGNED_DIMENSION
         || !shadow.punctualMapResolution || shadow.punctualMapResolution > MAX_SIGNED_DIMENSION) {
         return false;
@@ -95,12 +105,16 @@ bool IsRenderSettingsValid(const renderer::RenderSettings& value)
         || !std::isfinite(shadow.cascadeBlend) || shadow.cascadeBlend < 0 || shadow.cascadeBlend > 1) {
         return false;
     }
-    if (!std::isfinite(shadow.autoFitDistance) || shadow.autoFitDistance < 0
-        || !std::isfinite(shadow.pcssLightRadius) || shadow.pcssLightRadius < 0
-        || !std::isfinite(shadow.punctualShadowDistance) || shadow.punctualShadowDistance < 0) {
-        return false;
-    }
+    return std::isfinite(shadow.autoFitDistance) && shadow.autoFitDistance >= 0
+        && std::isfinite(shadow.pcssLightRadius) && shadow.pcssLightRadius >= 0
+        && std::isfinite(shadow.punctualShadowDistance) && shadow.punctualShadowDistance >= 0;
+}
 
+/// @brief クラスター照明・霧グリッド・パスの上書きが有効な範囲か調べる。
+/// @param[in] value 調べる設定。
+/// @return 有効なら true。
+bool ClusteredFroxelAndPassesValid(const renderer::RenderSettings& value)
+{
     // クラスター照明と霧グリッドの処理範囲を確認する。
     if (!std::isfinite(value.clustered.maxDistance) || value.clustered.maxDistance <= 0
         || value.clustered.manyLightSamples < 1 || value.clustered.manyLightSamples > 32) {
@@ -122,6 +136,12 @@ bool IsRenderSettingsValid(const renderer::RenderSettings& value)
     return true;
 }
 
+} // namespace
+
+bool IsRenderSettingsValid(const renderer::RenderSettings& value)
+{
+    return RenderModesValid(value) && ShadowSettingsValid(value.shadow) && ClusteredFroxelAndPassesValid(value);
+}
 
 bool RenderPipelineAsset::Capture(const renderer::RenderSettings& source)
 {
@@ -141,80 +161,101 @@ void RenderPipelineAsset::ApplyTo(renderer::RenderSettings& target) const
     CopyOwned(m_settings, target);
 }
 
-void RenderPipelineAsset::Reflect(scene::IReflector& reflector)
+namespace {
+
+/// @brief render / hybrid セクション (パイプライン・モード・ジオメトリ・ハイブリッド品質) を登録する。
+/// @param[in,out] reflector 項目を登録する Reflector。
+/// @param[in,out] settings 登録する設定。
+void ReflectRenderAndHybrid(scene::IReflector& reflector, renderer::RenderSettings& settings)
 {
-    // 保存形式の版。Inspector には出さない。読み込みの版の検査は RenderPipelineAssetCodec::Load が先に行う。
-    if (reflector.IsFileSerializer()) {
-        int schemaVersion = SCHEMA_VERSION;
-        reflector.Field("schemaVersion", schemaVersion);
-    }
     {
         util::ObjectScope scope(reflector, "render");
-        util::LabeledEnumField(reflector, "pipeline", m_settings.pipeline, PIPELINE_NAMES);
+        util::LabeledEnumField(reflector, "pipeline", settings.pipeline, PIPELINE_NAMES);
         // UI の編集可否だけを制限し、TOML は保存済み RT 要求をそのまま保持する。
         reflector.SetFieldEnabled(core::DeveloperMode::IsEnabled());
-        util::LabeledEnumField(reflector, "mode", m_settings.modeRequest.mode, MODE_NAMES);
-        util::LabeledEnumField(reflector, "pathProfile", m_settings.modeRequest.pathProfile, PATH_PROFILE_NAMES);
-        reflector.Field("rayShadow", m_settings.modeRequest.rayShadow);
-        reflector.Field("rayReflection", m_settings.modeRequest.rayReflection);
-        reflector.Field("rayDiffuseGi", m_settings.modeRequest.rayDiffuseGi);
+        util::LabeledEnumField(reflector, "mode", settings.modeRequest.mode, MODE_NAMES);
+        util::LabeledEnumField(reflector, "pathProfile", settings.modeRequest.pathProfile, PATH_PROFILE_NAMES);
+        reflector.Field("rayShadow", settings.modeRequest.rayShadow);
+        reflector.Field("rayReflection", settings.modeRequest.rayReflection);
+        reflector.Field("rayDiffuseGi", settings.modeRequest.rayDiffuseGi);
         reflector.SetFieldEnabled(true);
-        util::LabeledEnumField(reflector, "geometryMode", m_settings.geometryDrawMode, GEOMETRY_NAMES);
-        reflector.Field("gpuInstancing", m_settings.gpuInstancing);
-        reflector.Field("asyncCompute", m_settings.asyncCompute);
+        util::LabeledEnumField(reflector, "geometryMode", settings.geometryDrawMode, GEOMETRY_NAMES);
+        reflector.Field("gpuInstancing", settings.gpuInstancing);
+        reflector.Field("asyncCompute", settings.asyncCompute);
     }
     {
         util::ObjectScope scope(reflector, "hybrid");
         reflector.SetFieldEnabled(core::DeveloperMode::IsEnabled());
-        ReflectHybridQuality(reflector, m_settings.hybridQuality);
+        ReflectHybridQuality(reflector, settings.hybridQuality);
         reflector.SetFieldEnabled(true);
     }
-    {
-        util::ObjectScope scope(reflector, "shadow");
-        auto& shadow = m_settings.shadow;
-        constexpr int MAX_DIMENSION = std::numeric_limits<int>::max();
-        reflector.Field("enabled", m_settings.shadowEnabled);
-        util::BoundedUnsignedField(reflector, "mapResolution", shadow.mapResolution, 1, MAX_DIMENSION);
-        reflector.IntRange("cascadeCount", shadow.cascadeCount, 1, renderer::kMaxShadowCascades);
-        reflector.FloatRange("cascadeSplitLambda", shadow.cascadeSplitLambda, 0, 1);
-        reflector.FloatRange("cascadeBlend", shadow.cascadeBlend, 0, 1);
-        reflector.Field("autoFitDistance", shadow.autoFitDistance);
-        reflector.IntRange("pcfRadius", shadow.pcfRadius, 0, 8);
-        reflector.Field("pcssEnabled", shadow.pcssEnabled);
-        reflector.Field("pcssLightRadius", shadow.pcssLightRadius);
-        util::BoundedUnsignedField(reflector, "punctualMapResolution", shadow.punctualMapResolution, 1, MAX_DIMENSION);
-        reflector.IntRange("punctualPcfRadius", shadow.punctualPcfRadius, 0, 8);
-        reflector.Field("maxShadowedPointLights", shadow.maxShadowedPointLights);
-        reflector.Field("punctualShadowDistance", shadow.punctualShadowDistance);
-    }
+}
+
+/// @brief shadow セクション (解像度・カスケード・PCF・PCSS・点光源の影) を登録する。
+/// @param[in,out] reflector 項目を登録する Reflector。
+/// @param[in,out] settings 登録する設定。
+void ReflectShadowSection(scene::IReflector& reflector, renderer::RenderSettings& settings)
+{
+    util::ObjectScope scope(reflector, "shadow");
+    auto& shadow = settings.shadow;
+    constexpr int MAX_DIMENSION = std::numeric_limits<int>::max();
+    reflector.Field("enabled", settings.shadowEnabled);
+    util::BoundedUnsignedField(reflector, "mapResolution", shadow.mapResolution, 1, MAX_DIMENSION);
+    reflector.IntRange("cascadeCount", shadow.cascadeCount, 1, renderer::kMaxShadowCascades);
+    reflector.FloatRange("cascadeSplitLambda", shadow.cascadeSplitLambda, 0, 1);
+    reflector.FloatRange("cascadeBlend", shadow.cascadeBlend, 0, 1);
+    reflector.Field("autoFitDistance", shadow.autoFitDistance);
+    reflector.IntRange("pcfRadius", shadow.pcfRadius, 0, 8);
+    reflector.Field("pcssEnabled", shadow.pcssEnabled);
+    reflector.Field("pcssLightRadius", shadow.pcssLightRadius);
+    util::BoundedUnsignedField(reflector, "punctualMapResolution", shadow.punctualMapResolution, 1, MAX_DIMENSION);
+    reflector.IntRange("punctualPcfRadius", shadow.punctualPcfRadius, 0, 8);
+    reflector.Field("maxShadowedPointLights", shadow.maxShadowedPointLights);
+    reflector.Field("punctualShadowDistance", shadow.punctualShadowDistance);
+}
+
+/// @brief clustered / particles / froxel セクションを登録する。
+/// @param[in,out] reflector 項目を登録する Reflector。
+/// @param[in,out] settings 登録する設定。
+void ReflectClusteredParticlesFroxel(scene::IReflector& reflector, renderer::RenderSettings& settings)
+{
     {
         util::ObjectScope scope(reflector, "clustered");
-        reflector.Field("enabled", m_settings.clustered.enabled);
-        reflector.Field("maxDistance", m_settings.clustered.maxDistance);
-        reflector.Field("manyLights", m_settings.clustered.manyLights);
-        reflector.IntRange("manyLightSamples", m_settings.clustered.manyLightSamples, 1, 32);
+        reflector.Field("enabled", settings.clustered.enabled);
+        reflector.Field("maxDistance", settings.clustered.maxDistance);
+        reflector.Field("manyLights", settings.clustered.manyLights);
+        reflector.IntRange("manyLightSamples", settings.clustered.manyLightSamples, 1, 32);
     }
     {
         util::ObjectScope scope(reflector, "particles");
-        reflector.Field("enabled", m_settings.particleBudgetEnabled);
-        reflector.Field("budget", m_settings.particleBudget);
+        reflector.Field("enabled", settings.particleBudgetEnabled);
+        reflector.Field("budget", settings.particleBudget);
     }
     {
         util::ObjectScope scope(reflector, "froxel");
         constexpr int MAX_DIMENSION = std::numeric_limits<int>::max();
-        util::BoundedUnsignedField(reflector, "gridX", m_settings.froxelFog.gridX, 1, MAX_DIMENSION);
-        util::BoundedUnsignedField(reflector, "gridY", m_settings.froxelFog.gridY, 1, MAX_DIMENSION);
-        util::BoundedUnsignedField(reflector, "gridZ", m_settings.froxelFog.gridZ, 1, MAX_DIMENSION);
+        util::BoundedUnsignedField(reflector, "gridX", settings.froxelFog.gridX, 1, MAX_DIMENSION);
+        util::BoundedUnsignedField(reflector, "gridY", settings.froxelFog.gridY, 1, MAX_DIMENSION);
+        util::BoundedUnsignedField(reflector, "gridZ", settings.froxelFog.gridZ, 1, MAX_DIMENSION);
     }
+}
+
+/// @brief graph セクション (スケジュール方針とパスの上書き一覧) を登録する。追加・削除・並べ替えにも対応する。
+/// @param[in,out] reflector 項目を登録する Reflector。
+/// @param[in,out] settings 登録する設定。
+/// @param[in,out] preservedPassIndices パスの上書きごとに元の項目の添字を保つ配列 (passOverrides と同じ並び)。
+void ReflectGraphSection(scene::IReflector& reflector, renderer::RenderSettings& settings,
+                         std::vector<size_t>& preservedPassIndices)
+{
     util::ObjectScope graphScope(reflector, "graph");
-    util::LabeledEnumField(reflector, "schedulePolicy", m_settings.schedulePolicy, SCHEDULE_POLICY_NAMES);
+    util::LabeledEnumField(reflector, "schedulePolicy", settings.schedulePolicy, SCHEDULE_POLICY_NAMES);
     // 要素の追加・削除・並べ替えを Inspector から受けるため、ObjectListField ではなく手で展開する。
-    const size_t count = reflector.BeginObjectList("passOverrides", m_settings.passOverrides.size());
-    m_settings.passOverrides.resize(count);
-    m_preservedPassIndices.resize(count, scene::IReflector::NO_REMOVE);
+    const size_t count = reflector.BeginObjectList("passOverrides", settings.passOverrides.size());
+    settings.passOverrides.resize(count);
+    preservedPassIndices.resize(count, scene::IReflector::NO_REMOVE);
     for (size_t i = 0; i < count; ++i) {
         reflector.BeginObjectElement(i);
-        auto& entry = m_settings.passOverrides[i];
+        auto& entry = settings.passOverrides[i];
         reflector.Field("name", entry.name);
         reflector.Field("enabled", entry.enabled);
         reflector.Field("allowCulling", entry.allowCulling);
@@ -222,22 +263,37 @@ void RenderPipelineAsset::Reflect(scene::IReflector& reflector)
         reflector.EndObjectElement();
     }
     const size_t removed = reflector.EndObjectList();
-    if (removed < m_settings.passOverrides.size()) {
-        m_settings.passOverrides.erase(m_settings.passOverrides.begin() + static_cast<std::ptrdiff_t>(removed));
-        m_preservedPassIndices.erase(m_preservedPassIndices.begin() + static_cast<std::ptrdiff_t>(removed));
+    if (removed < settings.passOverrides.size()) {
+        settings.passOverrides.erase(settings.passOverrides.begin() + static_cast<std::ptrdiff_t>(removed));
+        preservedPassIndices.erase(preservedPassIndices.begin() + static_cast<std::ptrdiff_t>(removed));
         return;
     }
     size_t from = 0;
     size_t to = 0;
-    if (reflector.ObjectListMove(from, to) && from < m_settings.passOverrides.size()
-        && to < m_settings.passOverrides.size() && from != to) {
-        auto moved = std::move(m_settings.passOverrides[from]);
-        const size_t preserved = m_preservedPassIndices[from];
-        m_settings.passOverrides.erase(m_settings.passOverrides.begin() + static_cast<std::ptrdiff_t>(from));
-        m_preservedPassIndices.erase(m_preservedPassIndices.begin() + static_cast<std::ptrdiff_t>(from));
-        m_settings.passOverrides.insert(m_settings.passOverrides.begin() + static_cast<std::ptrdiff_t>(to), std::move(moved));
-        m_preservedPassIndices.insert(m_preservedPassIndices.begin() + static_cast<std::ptrdiff_t>(to), preserved);
+    if (reflector.ObjectListMove(from, to) && from < settings.passOverrides.size()
+        && to < settings.passOverrides.size() && from != to) {
+        auto moved = std::move(settings.passOverrides[from]);
+        const size_t preserved = preservedPassIndices[from];
+        settings.passOverrides.erase(settings.passOverrides.begin() + static_cast<std::ptrdiff_t>(from));
+        preservedPassIndices.erase(preservedPassIndices.begin() + static_cast<std::ptrdiff_t>(from));
+        settings.passOverrides.insert(settings.passOverrides.begin() + static_cast<std::ptrdiff_t>(to), std::move(moved));
+        preservedPassIndices.insert(preservedPassIndices.begin() + static_cast<std::ptrdiff_t>(to), preserved);
     }
+}
+
+} // namespace
+
+void RenderPipelineAsset::Reflect(scene::IReflector& reflector)
+{
+    // 保存形式の版。Inspector には出さない。読み込みの版の検査は RenderPipelineAssetCodec::Load が先に行う。
+    if (reflector.IsFileSerializer()) {
+        int schemaVersion = SCHEMA_VERSION;
+        reflector.Field("schemaVersion", schemaVersion);
+    }
+    ReflectRenderAndHybrid(reflector, m_settings);
+    ReflectShadowSection(reflector, m_settings);
+    ReflectClusteredParticlesFroxel(reflector, m_settings);
+    ReflectGraphSection(reflector, m_settings, m_preservedPassIndices);
 }
 
 bool ResolveRenderPipelineSettings(const renderer::RenderSettings& inlineFallback,

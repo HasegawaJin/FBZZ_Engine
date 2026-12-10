@@ -90,19 +90,26 @@ struct UIAnimator {
 
     bool            enabled = true; ///< このコンポーネントが保持するトゥイーンを更新するかどうか。
 
+    /// @brief トゥイーンの再生方法。緩急・ループ・往復をまとめて渡す。
+    struct TweenPlayback {
+        UIEasingType easing = UIEasingType::Linear; ///< 補間の緩急。
+        bool loop = false; ///< true なら終了後に最初から繰り返す。
+        bool pingPong = false; ///< true なら終了後に往復する。
+    };
+
     /// @brief トゥイーンの共通の起こし方。色・位置・スケール・回転・塗り潰し・マテリアルが同じ規則で動く。
     /// @tparam Tween from / to / duration / elapsed / easing / loop / pingPong / active を持つトゥイーン型。
     template<typename Tween, typename Value>
     static void StartTween(Tween& tween, const Value& from, const Value& to, float duration,
-                           UIEasingType easing, bool loop, bool pingPong)
+                           const TweenPlayback& playback)
     {
         tween.from     = from;
         tween.to       = to;
         tween.duration = duration;
         tween.elapsed  = 0.0f;
-        tween.easing   = easing;
-        tween.loop     = loop;
-        tween.pingPong = pingPong;
+        tween.easing   = playback.easing;
+        tween.loop     = playback.loop;
+        tween.pingPong = playback.pingPong;
         tween.active   = true;
     }
 
@@ -113,7 +120,7 @@ struct UIAnimator {
                    float duration, UIEasingType easing = UIEasingType::Linear,
                    bool loop = false, bool pingPong = false)
     {
-        StartTween(colorTween, from, to, duration, easing, loop, pingPong);
+        StartTween(colorTween, from, to, duration, {easing, loop, pingPong});
         enabled = true;
     }
 
@@ -128,7 +135,7 @@ struct UIAnimator {
                       float duration, UIEasingType easing = UIEasingType::Linear,
                       bool loop = false, bool pingPong = false)
     {
-        StartTween(positionTween, from, to, duration, easing, loop, pingPong);
+        StartTween(positionTween, from, to, duration, {easing, loop, pingPong});
         enabled = true;
     }
 
@@ -143,7 +150,7 @@ struct UIAnimator {
                    float duration, UIEasingType easing = UIEasingType::Linear,
                    bool loop = false, bool pingPong = false)
     {
-        StartTween(scaleTween, from, to, duration, easing, loop, pingPong);
+        StartTween(scaleTween, from, to, duration, {easing, loop, pingPong});
         enabled = true;
     }
 
@@ -158,7 +165,7 @@ struct UIAnimator {
                       UIEasingType easing = UIEasingType::Linear,
                       bool loop = false, bool pingPong = false)
     {
-        StartTween(rotationTween, fromDegrees, toDegrees, duration, easing, loop, pingPong);
+        StartTween(rotationTween, fromDegrees, toDegrees, duration, {easing, loop, pingPong});
         enabled = true;
     }
 
@@ -173,7 +180,7 @@ struct UIAnimator {
                   UIEasingType easing = UIEasingType::Linear,
                   bool loop = false, bool pingPong = false)
     {
-        StartTween(fillTween, from, to, duration, easing, loop, pingPong);
+        StartTween(fillTween, from, to, duration, {easing, loop, pingPong});
         enabled = true;
     }
 
@@ -182,16 +189,19 @@ struct UIAnimator {
     /// @param[in] from 開始時の値。
     /// @param[in] to 終了時の値。
     /// @param[in] duration 所要時間 [s]。
-    /// @param[in] easing 補間の緩急。
-    /// @param[in] loop true なら終了後に最初から繰り返す。
-    /// @param[in] pingPong true なら終了後に往復する。
+    /// @param[in] playback 補間の緩急・ループ・往復。
     void PlayMaterialFloat(const std::string& param, float from, float to, float duration,
-                           UIEasingType easing = UIEasingType::Linear,
-                           bool loop = false, bool pingPong = false)
+                           const TweenPlayback& playback)
     {
         materialParam = param;
-        StartTween(materialTween, from, to, duration, easing, loop, pingPong);
+        StartTween(materialTween, from, to, duration, playback);
         enabled = true;
+    }
+
+    /// @brief 既定の緩急 (線形・ループなし・往復なし) でマテリアルの float パラメーターの補間を開始する。
+    void PlayMaterialFloat(const std::string& param, float from, float to, float duration)
+    {
+        PlayMaterialFloat(param, from, to, duration, TweenPlayback{});
     }
 
     /// @brief 次に起こすトゥイーンの開始を遅らせる。Play* より先に呼ぶこと。
