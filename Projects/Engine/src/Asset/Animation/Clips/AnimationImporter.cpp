@@ -109,6 +109,158 @@ void ResolveRootMotionNodeName(AnimationClip& clip)
     }
 }
 
+/// @brief 固定長のキーを 1 つずつ読み、変換して配列へ書く。
+/// @tparam Raw ファイル上のキーの型。
+/// @param[in,out] r 読み取り元。
+/// @param[in,out] keys 長さを決めた書き込み先。
+/// @param[in] convert Raw とキーの参照を受け取り、キーへ書く関数。
+/// @return すべて読めたら true。
+template <typename Raw, typename Key, typename Convert>
+bool ReadKeyArray(BinaryReader& r, std::vector<Key>& keys, Convert convert)
+{
+    for (auto& key : keys) {
+        Raw value{};
+        if (!r.Read(value)) {
+            return false;
+        }
+        convert(value, key);
+    }
+    return true;
+}
+
+/// @brief v3 拡張ヘッダーのクリップ全体の設定をクリップへ写す。
+/// @param[in,out] clip 書き込み先。
+/// @param[in] hdr 共通ヘッダー。
+/// @param[in] ext v3 拡張ヘッダー。
+void ApplyV3ClipSettings(AnimationClip& clip, const FzAnimHeader& hdr, const FzAnimV3Extension& ext)
+{
+    clip.name = hdr.name;
+    clip.durationTicks = hdr.durationTicks;
+    clip.ticksPerSecond = hdr.ticksPerSecond > 0.0 ? hdr.ticksPerSecond : 30.0;
+    clip.durationSeconds = ext.durationSeconds;
+    clip.frameRate = ext.frameRate;
+    clip.loop = ext.loop != 0;
+    clip.hasRootMotion = ext.hasRootMotion != 0;
+    clip.rootMotionApplyXZ = ext.rootMotionApplyXZ != 0;
+    clip.rootMotionApplyY = ext.rootMotionApplyY != 0;
+    clip.rootMotionApplyRotation = ext.rootMotionApplyRotation != 0;
+    clip.rootMotionTrackIndex = ext.rootMotionTrackIndex;
+    clip.optimized = ext.optimized != 0;
+    clip.positionError = ext.positionError;
+    clip.rotationErrorDegrees = ext.rotationErrorDegrees;
+    clip.scaleError = ext.scaleError;
+}
+
+/// @brief アニメーションイベントを eventCount 個読む。
+/// @param[in,out] r 読み取り元。
+/// @param[in,out] clip イベントの書き込み先。
+/// @param[in] eventCount イベントの数。
+/// @return すべて読めたら true。
+bool ReadV3Events(BinaryReader& r, AnimationClip& clip, uint32_t eventCount)
+{
+    clip.events.resize(eventCount);
+    for (uint32_t i = 0; i < eventCount; ++i) {
+        FzAnimEventV3 ev{};
+        if (!r.Read(ev)) {
+            return false;
+        }
+        clip.events[i] = { ev.time, ev.name, ev.intParam, ev.floatParam };
+    }
+    return true;
+}
+
+/// @brief ボーンのトランスフォームトラック 1 本 (位置・回転・スケール) を読む。
+/// @param[in,out] r 読み取り元。
+/// @param[in,out] track 書き込み先。
+/// @return すべて読めたら true。
+bool ReadV3TransformTrack(BinaryReader& r, NodeAnimationTrack& track)
+{
+    FzAnimTrackHeaderV3 th{};
+    if (!r.Read(th)) {
+        return false;
+    }
+    track.targetPath = th.targetPath;
+    track.nodeName = th.nodeName;
+    track.interp = static_cast<AnimInterp>(th.interp);
+    track.positions.resize(th.positionCount);
+    track.rotations.resize(th.rotationCount);
+    track.scales.resize(th.scaleCount);
+    const auto toVector = [](const FzVectorKey& value, auto& key) {
+        key = { value.time, { value.x, value.y, value.z } };
+    };
+    if (!ReadKeyArray<FzVectorKey>(r, track.positions, toVector)) {
+        return false;
+    }
+    const auto toRotation = [](const FzQuaternionKey& value, auto& key) {
+        key = {
+            value.time,
+            math::Quaternion{ value.x, value.y, value.z, value.w }.Normalized()
+        };
+    };
+    if (!ReadKeyArray<FzQuaternionKey>(r, track.rotations, toRotation)) {
+        return false;
+    }
+    const auto toScale = [](const FzVectorKey& value, auto& key) {
+        key = { value.time, { value.x, value.y, value.z } };
+    };
+    return ReadKeyArray<FzVectorKey>(r, track.scales, toScale);
+}
+
+/// @brief プロパティトラック 1 本 (float から bool までのキー列) を読む。
+/// @param[in,out] r 読み取り元。
+/// @param[in,out] track 書き込み先。
+/// @return すべて読めたら true。
+bool ReadV3PropertyTrack(BinaryReader& r, PropertyAnimationTrack& track)
+{
+    FzPropertyTrackHeaderV3 th{};
+    if (!r.Read(th)) {
+        return false;
+    }
+    track.targetPath = th.targetPath;
+    track.componentType = th.componentType;
+    track.propertyName = th.propertyName;
+    track.targetType = static_cast<AnimTargetType>(th.targetType);
+    track.valueType = static_cast<AnimValueType>(th.valueType);
+    track.interp = static_cast<AnimInterp>(th.interp);
+    track.materialSlot = th.materialSlot;
+    track.meshIndex = th.meshIndex;
+
+    track.floatKeys.resize(th.floatCount);
+    if (!ReadKeyArray<FzFloatKeyV3>(r, track.floatKeys, [](const FzFloatKeyV3& value, auto& key) {
+            key = { value.time, value.value, value.inTangent, value.outTangent };
+        })) {
+        return false;
+    }
+    track.vector2Keys.resize(th.vector2Count);
+    if (!ReadKeyArray<FzVector2KeyV3>(r, track.vector2Keys, [](const FzVector2KeyV3& value, auto& key) {
+            key = { value.time, { value.x, value.y } };
+        })) {
+        return false;
+    }
+    track.vector3Keys.resize(th.vector3Count);
+    if (!ReadKeyArray<FzVectorKey>(r, track.vector3Keys, [](const FzVectorKey& value, auto& key) {
+            key = { value.time, { value.x, value.y, value.z } };
+        })) {
+        return false;
+    }
+    track.vector4Keys.resize(th.vector4Count);
+    if (!ReadKeyArray<FzVector4KeyV3>(r, track.vector4Keys, [](const FzVector4KeyV3& value, auto& key) {
+            key = { value.time, { value.x, value.y, value.z, value.w } };
+        })) {
+        return false;
+    }
+    track.intKeys.resize(th.intCount);
+    if (!ReadKeyArray<FzIntKeyV3>(r, track.intKeys, [](const FzIntKeyV3& value, auto& key) {
+            key = { value.time, value.value };
+        })) {
+        return false;
+    }
+    track.boolKeys.resize(th.boolCount);
+    return ReadKeyArray<FzBoolKeyV3>(r, track.boolKeys, [](const FzBoolKeyV3& value, auto& key) {
+        key = { value.time, value.value != 0 };
+    });
+}
+
 std::unique_ptr<AnimationClip> LoadV3(BinaryReader& r, const FzAnimHeader& hdr)
 {
     FzAnimV3Extension ext{};
@@ -117,132 +269,22 @@ std::unique_ptr<AnimationClip> LoadV3(BinaryReader& r, const FzAnimHeader& hdr)
     }
 
     auto clip = std::make_unique<AnimationClip>();
-    clip->name = hdr.name;
-    clip->durationTicks = hdr.durationTicks;
-    clip->ticksPerSecond = hdr.ticksPerSecond > 0.0 ? hdr.ticksPerSecond : 30.0;
-    clip->durationSeconds = ext.durationSeconds;
-    clip->frameRate = ext.frameRate;
-    clip->loop = ext.loop != 0;
-    clip->hasRootMotion = ext.hasRootMotion != 0;
-    clip->rootMotionApplyXZ = ext.rootMotionApplyXZ != 0;
-    clip->rootMotionApplyY = ext.rootMotionApplyY != 0;
-    clip->rootMotionApplyRotation = ext.rootMotionApplyRotation != 0;
-    clip->rootMotionTrackIndex = ext.rootMotionTrackIndex;
-    clip->optimized = ext.optimized != 0;
-    clip->positionError = ext.positionError;
-    clip->rotationErrorDegrees = ext.rotationErrorDegrees;
-    clip->scaleError = ext.scaleError;
-
-    clip->events.resize(ext.eventCount);
-    for (uint32_t i = 0; i < ext.eventCount; ++i) {
-        FzAnimEventV3 ev{};
-        if (!r.Read(ev)) {
-            return nullptr;
-        }
-        clip->events[i] = { ev.time, ev.name, ev.intParam, ev.floatParam };
+    ApplyV3ClipSettings(*clip, hdr, ext);
+    if (!ReadV3Events(r, *clip, ext.eventCount)) {
+        return nullptr;
     }
 
     clip->tracks.resize(hdr.trackCount);
-    for (uint32_t i = 0; i < hdr.trackCount; ++i) {
-        FzAnimTrackHeaderV3 th{};
-        if (!r.Read(th)) {
+    for (auto& track : clip->tracks) {
+        if (!ReadV3TransformTrack(r, track)) {
             return nullptr;
-        }
-        auto& track = clip->tracks[i];
-        track.targetPath = th.targetPath;
-        track.nodeName = th.nodeName;
-        track.interp = static_cast<AnimInterp>(th.interp);
-        track.positions.resize(th.positionCount);
-        track.rotations.resize(th.rotationCount);
-        track.scales.resize(th.scaleCount);
-        for (auto& key : track.positions) {
-            FzVectorKey value{};
-            if (!r.Read(value)) {
-                return nullptr;
-            }
-            key = { value.time, { value.x, value.y, value.z } };
-        }
-        for (auto& key : track.rotations) {
-            FzQuaternionKey value{};
-            if (!r.Read(value)) {
-                return nullptr;
-            }
-            key = {
-                value.time,
-                math::Quaternion{ value.x, value.y, value.z, value.w }.Normalized()
-            };
-        }
-        for (auto& key : track.scales) {
-            FzVectorKey value{};
-            if (!r.Read(value)) {
-                return nullptr;
-            }
-            key = { value.time, { value.x, value.y, value.z } };
         }
     }
 
     clip->propertyTracks.resize(ext.propertyTrackCount);
     for (auto& track : clip->propertyTracks) {
-        FzPropertyTrackHeaderV3 th{};
-        if (!r.Read(th)) {
+        if (!ReadV3PropertyTrack(r, track)) {
             return nullptr;
-        }
-        track.targetPath = th.targetPath;
-        track.componentType = th.componentType;
-        track.propertyName = th.propertyName;
-        track.targetType = static_cast<AnimTargetType>(th.targetType);
-        track.valueType = static_cast<AnimValueType>(th.valueType);
-        track.interp = static_cast<AnimInterp>(th.interp);
-        track.materialSlot = th.materialSlot;
-        track.meshIndex = th.meshIndex;
-
-        track.floatKeys.resize(th.floatCount);
-        for (auto& key : track.floatKeys) {
-            FzFloatKeyV3 value{};
-            if (!r.Read(value)) {
-                return nullptr;
-            }
-            key = { value.time, value.value, value.inTangent, value.outTangent };
-        }
-        track.vector2Keys.resize(th.vector2Count);
-        for (auto& key : track.vector2Keys) {
-            FzVector2KeyV3 value{};
-            if (!r.Read(value)) {
-                return nullptr;
-            }
-            key = { value.time, { value.x, value.y } };
-        }
-        track.vector3Keys.resize(th.vector3Count);
-        for (auto& key : track.vector3Keys) {
-            FzVectorKey value{};
-            if (!r.Read(value)) {
-                return nullptr;
-            }
-            key = { value.time, { value.x, value.y, value.z } };
-        }
-        track.vector4Keys.resize(th.vector4Count);
-        for (auto& key : track.vector4Keys) {
-            FzVector4KeyV3 value{};
-            if (!r.Read(value)) {
-                return nullptr;
-            }
-            key = { value.time, { value.x, value.y, value.z, value.w } };
-        }
-        track.intKeys.resize(th.intCount);
-        for (auto& key : track.intKeys) {
-            FzIntKeyV3 value{};
-            if (!r.Read(value)) {
-                return nullptr;
-            }
-            key = { value.time, value.value };
-        }
-        track.boolKeys.resize(th.boolCount);
-        for (auto& key : track.boolKeys) {
-            FzBoolKeyV3 value{};
-            if (!r.Read(value)) {
-                return nullptr;
-            }
-            key = { value.time, value.value != 0 };
         }
     }
     ResolveRootMotionNodeName(*clip);

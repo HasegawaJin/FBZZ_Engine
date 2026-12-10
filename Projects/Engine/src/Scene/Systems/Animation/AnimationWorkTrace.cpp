@@ -69,7 +69,29 @@ struct AnimationWorkCapture {
     bool batchCompatibility = ReadAnimationTraceCount("FBZZ_ANIMATION_BATCH_CB", 0, 1) != 0;
     std::array<AnimationWorkRow, CAPACITY> cpu{};
     std::array<AnimationGpuWorkRow, CAPACITY * 3> gpu{};
+    /// @note 同じパス・同じ元・同じ区分の GPU 行が取得済みか。
+    bool HasGpuRow(const renderer::GpuPassProfile& pass, uint32_t part) const
+    {
+        const auto& source = pass.metadata;
+        for (uint32_t index = 0; index < gpuCount; ++index) {
+            const auto& row = gpu[index];
+            if (row.physicalFrame == pass.physicalFrameSerial && row.deviceEpoch == pass.deviceEpoch && row.resourceFrame == source.applicationFrameSerial && row.sourceScene == source.sceneGeneration && row.viewId == source.viewId && row.part == part) {
+                return true;
+            }
+        }
+        return false;
+    }
     std::array<AnimationSkinningCpuRow,CAPACITY * 2> skin{};
+    /// @note 取得済みの CPU 行に、同じ元 (フレーム・シーン世代・エポック) で完結した行があるか。
+    bool HasCompleteCpuSource(uint64_t resourceFrame, uint64_t sceneGeneration, uint64_t resourceEpoch) const
+    {
+        for (uint32_t index = 0; index < cpuCount; ++index) {
+            if (cpu[index].MatchesCompleteSource(resourceFrame, sceneGeneration, resourceEpoch)) {
+                return true;
+            }
+        }
+        return false;
+    }
     uint32_t skinCount=0;
     struct SkinningPassOrdinal {
         uint64_t resourceInstanceId=0,resourceEpoch=0,resourceFrame=UINT64_MAX,ordinal=0;
@@ -494,6 +516,80 @@ void AssignAnimationSkinningPassOrdinal(AnimationSkinningCpuRow& row)
     }
 }
 
+namespace {
+/// @note スキニング CPU 行の CSV ヘッダー行を書く。列の順序は WriteSkinCpuCsvRow と同じにする。
+void WriteSkinCpuCsvHeader(std::ostream& out)
+{
+    out<<"resourceFrame,sceneGeneration,resourceEpoch,totalNs,profilerBeginViewSyncNs,boneReplayCpuSubmitNs,vertexSkinningCpuSubmitNs"
+      ",resourceInstanceId,passOrdinalWithinResourceFrame,renderersVisited,renderersEligible,alreadyCurrentReuse,requestedDispatches,requestedVertexCount"
+      ",sourceCacheHits,sourceCacheMisses,sourceCreateAttempts,sourceCreateSuccesses,sourceReleaseCalls,sourceCopyBytes"
+      ",outputCreateAttempts,outputCreateSuccesses,outputReleaseCalls,outputCapacityRejects,bonePaletteUploadCalls,bonePaletteUploadBytes"
+      ",backendRowPoolCreateAttempts,backendRowPoolCreateSuccesses,backendRowPoolReuses,backendDispatchAttempts,backendDispatchSuccesses,backendDispatchedVertexCount"
+      ",signatureVectors,signatureBytes,signatureCapacityBytes,signatureAllocationLowerBound"
+      ",signatureBuildNs,signatureGrowthPushNs,signatureCompareNs,signaturePublicationMoveNs,signatureReserveNs"
+      ",signatureBuildCalls,signatureGrowthPushCalls,signatureCompareCalls,signaturePublicationMoveCalls,signatureReserveCalls"
+      ",signaturePayloadAllocationCalls,signaturePayloadAllocationBytes,signatureGrowthRelocatedLogicalBytes"
+      ",signatureClockPairCount,signatureClockProbeNs,unattributedSkinningNs"
+      ",signatureAssignNs,signatureAssignCalls,signatureAssignCopyLogicalBytes,signatureClearNs,signatureClearCalls"
+      ",signatureDestinationPayloadAllocationCalls,signatureDestinationPayloadAllocationBytes"
+      ",signatureScratchAcquireNs,signatureScratchAcquireCalls"
+      ",signatureScratchStorageAllocationCalls,signatureScratchStorageAllocationBytes"
+      ",signatureScratchPoolPointerAllocationCalls,signatureScratchPoolPointerAllocationBytes"
+      ",signatureScratchRetainedPayloadBytes,signatureScratchRetainedStorageBytes,signatureScratchRetainedPointerPayloadBytes,signatureScratchSlotsAtPassEnd"
+      ",demandScopeActive,sceneObjectCount,sceneAnimatorComponentCount,sceneSkinnedRendererComponentCount"
+      ",activeManagedScriptEntries,activeReflectionProbes,activeReflectionSceneProbes,activeLightProbeVolumes,activeLightProbeBakeConsumers,activeInstancedComponents"
+      ",demandObservedRenderers,provisionalColorExcludedRenderers,conservativeNonColorRequiredRenderers,provisionalNoKnownConsumerRenderers"
+      ",legacyEnteredRenderers,renderersWithOutputRequests,nativePublishedRenderers";
+    for(const char* name:skinning_demand_detail::REASON_NAMES) {
+    out<<",demandReason_"<<name;
+    }
+    out<<",demandClassifierVersion";
+    for(const char* name:skinning_demand_detail::INPUT_NAMES) {
+    out<<",inputRenderers_"<<name;
+    }
+    out<<",sourceObservedSlots,sourceBasePathSlots,sourceMorphPathSlots,sourceDiffersFromBaseSlots"
+      ",sourceLookupNonNullBasePathSlots,sourceLookupNonNullMorphPathSlots,sourceLookupNullSlots,sourceNativeVersionZeroSlots,boneBakeQueuedReplayRows\n";
+}
+
+/// @note スキニング CPU 行を CSV の 1 行として書く。列の順序は WriteSkinCpuCsvHeader と同じにする。
+void WriteSkinCpuCsvRow(std::ostream& out, const AnimationSkinningCpuRow& entry)
+{
+    out<<entry.resourceFrame<<','<<entry.sceneGeneration<<','<<entry.resourceEpoch<<','<<entry.totalNs<<','<<entry.profilerSyncNs<<','<<entry.replaySubmitNs<<','<<entry.vertexSubmitNs
+        <<','<<entry.resourceInstanceId<<','<<entry.passOrdinalWithinResourceFrame<<','<<entry.renderersVisited<<','<<entry.renderersEligible<<','<<entry.alreadyCurrentReuse
+        <<','<<entry.requestedDispatches<<','<<entry.requestedVertexCount<<','<<entry.sourceCacheHits<<','<<entry.sourceCacheMisses<<','<<entry.sourceCreateAttempts
+        <<','<<entry.sourceCreateSuccesses<<','<<entry.sourceReleaseCalls<<','<<entry.sourceCopyBytes<<','<<entry.outputCreateAttempts<<','<<entry.outputCreateSuccesses
+        <<','<<entry.outputReleaseCalls<<','<<entry.outputCapacityRejects<<','<<entry.requests.bonePaletteUploadCalls<<','<<entry.requests.bonePaletteUploadBytes
+        <<','<<entry.requests.backendRowPoolCreateAttempts<<','<<entry.requests.backendRowPoolCreateSuccesses<<','<<entry.requests.backendRowPoolReuses
+        <<','<<entry.requests.backendDispatchAttempts<<','<<entry.requests.backendDispatchSuccesses<<','<<entry.requests.backendDispatchedVertexCount
+        <<','<<entry.signatureVectors<<','<<entry.signatureBytes<<','<<entry.signatureCapacityBytes<<','<<entry.signatureAllocationLowerBound
+        <<','<<entry.signatureBuildNs<<','<<entry.signatureGrowthPushNs<<','<<entry.signatureCompareNs<<','<<entry.signaturePublicationMoveNs<<','<<entry.signatureReserveNs
+        <<','<<entry.signatureBuildCalls<<','<<entry.signatureGrowthPushCalls<<','<<entry.signatureCompareCalls<<','<<entry.signaturePublicationMoveCalls<<','<<entry.signatureReserveCalls
+        <<','<<entry.signaturePayloadAllocationCalls<<','<<entry.signaturePayloadAllocationBytes<<','<<entry.signatureGrowthRelocatedLogicalBytes
+        <<','<<entry.signatureClockPairCount<<','<<entry.signatureClockProbeNs<<','<<entry.unattributedSkinningNs
+        <<','<<entry.signatureAssignNs<<','<<entry.signatureAssignCalls<<','<<entry.signatureAssignCopyLogicalBytes<<','<<entry.signatureClearNs<<','<<entry.signatureClearCalls
+        <<','<<entry.signatureDestinationPayloadAllocationCalls<<','<<entry.signatureDestinationPayloadAllocationBytes
+        <<','<<entry.signatureScratchAcquireNs<<','<<entry.signatureScratchAcquireCalls
+        <<','<<entry.signatureScratchStorageAllocationCalls<<','<<entry.signatureScratchStorageAllocationBytes
+        <<','<<entry.signatureScratchPoolPointerAllocationCalls<<','<<entry.signatureScratchPoolPointerAllocationBytes
+        <<','<<entry.signatureScratchRetainedPayloadBytes<<','<<entry.signatureScratchRetainedStorageBytes<<','<<entry.signatureScratchRetainedPointerPayloadBytes<<','<<entry.signatureScratchSlotsAtPassEnd
+        <<','<<entry.demandScopeActive<<','<<entry.sceneObjectCount<<','<<entry.sceneAnimatorComponentCount<<','<<entry.sceneSkinnedRendererComponentCount
+        <<','<<entry.activeManagedScriptEntries<<','<<entry.activeReflectionProbes<<','<<entry.activeReflectionSceneProbes<<','<<entry.activeLightProbeVolumes<<','<<entry.activeLightProbeBakeConsumers<<','<<entry.activeInstancedComponents
+        <<','<<entry.demandObservedRenderers<<','<<entry.provisionalColorExcludedRenderers<<','<<entry.conservativeNonColorRequiredRenderers<<','<<entry.provisionalNoKnownConsumerRenderers
+        <<','<<entry.legacyEnteredRenderers<<','<<entry.renderersWithOutputRequests<<','<<entry.nativePublishedRenderers;
+    for(uint64_t count:entry.outputDemandReasonRenderers) {
+        out<<','<<count;
+    }
+    out<<','<<entry.demandClassifierVersion;
+    for(uint64_t count:entry.inputObservedRenderers) {
+        out<<','<<count;
+    }
+    out<<','<<entry.sourceObservedSlots<<','<<entry.sourceBasePathSlots<<','<<entry.sourceMorphPathSlots<<','<<entry.sourceDiffersFromBaseSlots
+        <<','<<entry.sourceLookupNonNullBasePathSlots<<','<<entry.sourceLookupNonNullMorphPathSlots<<','<<entry.sourceLookupNullSlots
+        <<','<<entry.sourceNativeVersionZeroSlots<<','<<entry.boneBakeQueuedReplayRows<<'\n';
+}
+
+}
+
 void CaptureAnimationSkinningCpuWork(const AnimationSkinningCpuRow& row)
 {
     // 取得が有効なとき、対応する CPU 側の記録がある行だけを保持する。
@@ -502,14 +598,7 @@ void CaptureAnimationSkinningCpuWork(const AnimationSkinningCpuRow& row)
         return;
     }
     std::lock_guard lock(capture.mutex);
-    bool found=false;
-    for(uint32_t index=0;index<capture.cpuCount;++index) {
-        const auto& cpu=capture.cpu[index];
-        if (cpu.MatchesCompleteSource(row.resourceFrame, row.sceneGeneration, row.resourceEpoch)) {
-            found = true;
-            break;
-        }
-    }
+    const bool found=capture.HasCompleteCpuSource(row.resourceFrame, row.sceneGeneration, row.resourceEpoch);
     if(!found || capture.skinCount>=capture.skin.size()) {
         return;
     }
@@ -520,68 +609,10 @@ void CaptureAnimationSkinningCpuWork(const AnimationSkinningCpuRow& row)
     // 予定の標本数がそろったら、CSV (ヘッダー行と各行) を組み立てて保存する。
     // 列の順序は、ヘッダーと各行の出力で同じにする。
     std::ostringstream text;
-    text<<"resourceFrame,sceneGeneration,resourceEpoch,totalNs,profilerBeginViewSyncNs,boneReplayCpuSubmitNs,vertexSkinningCpuSubmitNs"
-          ",resourceInstanceId,passOrdinalWithinResourceFrame,renderersVisited,renderersEligible,alreadyCurrentReuse,requestedDispatches,requestedVertexCount"
-          ",sourceCacheHits,sourceCacheMisses,sourceCreateAttempts,sourceCreateSuccesses,sourceReleaseCalls,sourceCopyBytes"
-          ",outputCreateAttempts,outputCreateSuccesses,outputReleaseCalls,outputCapacityRejects,bonePaletteUploadCalls,bonePaletteUploadBytes"
-          ",backendRowPoolCreateAttempts,backendRowPoolCreateSuccesses,backendRowPoolReuses,backendDispatchAttempts,backendDispatchSuccesses,backendDispatchedVertexCount"
-          ",signatureVectors,signatureBytes,signatureCapacityBytes,signatureAllocationLowerBound"
-          ",signatureBuildNs,signatureGrowthPushNs,signatureCompareNs,signaturePublicationMoveNs,signatureReserveNs"
-          ",signatureBuildCalls,signatureGrowthPushCalls,signatureCompareCalls,signaturePublicationMoveCalls,signatureReserveCalls"
-          ",signaturePayloadAllocationCalls,signaturePayloadAllocationBytes,signatureGrowthRelocatedLogicalBytes"
-          ",signatureClockPairCount,signatureClockProbeNs,unattributedSkinningNs"
-          ",signatureAssignNs,signatureAssignCalls,signatureAssignCopyLogicalBytes,signatureClearNs,signatureClearCalls"
-          ",signatureDestinationPayloadAllocationCalls,signatureDestinationPayloadAllocationBytes"
-          ",signatureScratchAcquireNs,signatureScratchAcquireCalls"
-          ",signatureScratchStorageAllocationCalls,signatureScratchStorageAllocationBytes"
-          ",signatureScratchPoolPointerAllocationCalls,signatureScratchPoolPointerAllocationBytes"
-          ",signatureScratchRetainedPayloadBytes,signatureScratchRetainedStorageBytes,signatureScratchRetainedPointerPayloadBytes,signatureScratchSlotsAtPassEnd"
-          ",demandScopeActive,sceneObjectCount,sceneAnimatorComponentCount,sceneSkinnedRendererComponentCount"
-          ",activeManagedScriptEntries,activeReflectionProbes,activeReflectionSceneProbes,activeLightProbeVolumes,activeLightProbeBakeConsumers,activeInstancedComponents"
-          ",demandObservedRenderers,provisionalColorExcludedRenderers,conservativeNonColorRequiredRenderers,provisionalNoKnownConsumerRenderers"
-          ",legacyEnteredRenderers,renderersWithOutputRequests,nativePublishedRenderers";
-    for(const char* name:skinning_demand_detail::REASON_NAMES) {
-        text<<",demandReason_"<<name;
+    WriteSkinCpuCsvHeader(text);
+    for(uint32_t index=0;index<capture.skinCount;++index) {
+        WriteSkinCpuCsvRow(text, capture.skin[index]);
     }
-    text<<",demandClassifierVersion";
-    for(const char* name:skinning_demand_detail::INPUT_NAMES) {
-        text<<",inputRenderers_"<<name;
-    }
-    text<<",sourceObservedSlots,sourceBasePathSlots,sourceMorphPathSlots,sourceDiffersFromBaseSlots"
-          ",sourceLookupNonNullBasePathSlots,sourceLookupNonNullMorphPathSlots,sourceLookupNullSlots,sourceNativeVersionZeroSlots,boneBakeQueuedReplayRows\n";
-    for(uint32_t index=0;index<capture.skinCount;++index){const auto& entry=capture.skin[index];
-        text<<entry.resourceFrame<<','<<entry.sceneGeneration<<','<<entry.resourceEpoch<<','<<entry.totalNs<<','<<entry.profilerSyncNs<<','<<entry.replaySubmitNs<<','<<entry.vertexSubmitNs
-            <<','<<entry.resourceInstanceId<<','<<entry.passOrdinalWithinResourceFrame<<','<<entry.renderersVisited<<','<<entry.renderersEligible<<','<<entry.alreadyCurrentReuse
-            <<','<<entry.requestedDispatches<<','<<entry.requestedVertexCount<<','<<entry.sourceCacheHits<<','<<entry.sourceCacheMisses<<','<<entry.sourceCreateAttempts
-            <<','<<entry.sourceCreateSuccesses<<','<<entry.sourceReleaseCalls<<','<<entry.sourceCopyBytes<<','<<entry.outputCreateAttempts<<','<<entry.outputCreateSuccesses
-            <<','<<entry.outputReleaseCalls<<','<<entry.outputCapacityRejects<<','<<entry.requests.bonePaletteUploadCalls<<','<<entry.requests.bonePaletteUploadBytes
-            <<','<<entry.requests.backendRowPoolCreateAttempts<<','<<entry.requests.backendRowPoolCreateSuccesses<<','<<entry.requests.backendRowPoolReuses
-            <<','<<entry.requests.backendDispatchAttempts<<','<<entry.requests.backendDispatchSuccesses<<','<<entry.requests.backendDispatchedVertexCount
-            <<','<<entry.signatureVectors<<','<<entry.signatureBytes<<','<<entry.signatureCapacityBytes<<','<<entry.signatureAllocationLowerBound
-            <<','<<entry.signatureBuildNs<<','<<entry.signatureGrowthPushNs<<','<<entry.signatureCompareNs<<','<<entry.signaturePublicationMoveNs<<','<<entry.signatureReserveNs
-            <<','<<entry.signatureBuildCalls<<','<<entry.signatureGrowthPushCalls<<','<<entry.signatureCompareCalls<<','<<entry.signaturePublicationMoveCalls<<','<<entry.signatureReserveCalls
-            <<','<<entry.signaturePayloadAllocationCalls<<','<<entry.signaturePayloadAllocationBytes<<','<<entry.signatureGrowthRelocatedLogicalBytes
-            <<','<<entry.signatureClockPairCount<<','<<entry.signatureClockProbeNs<<','<<entry.unattributedSkinningNs
-            <<','<<entry.signatureAssignNs<<','<<entry.signatureAssignCalls<<','<<entry.signatureAssignCopyLogicalBytes<<','<<entry.signatureClearNs<<','<<entry.signatureClearCalls
-            <<','<<entry.signatureDestinationPayloadAllocationCalls<<','<<entry.signatureDestinationPayloadAllocationBytes
-            <<','<<entry.signatureScratchAcquireNs<<','<<entry.signatureScratchAcquireCalls
-            <<','<<entry.signatureScratchStorageAllocationCalls<<','<<entry.signatureScratchStorageAllocationBytes
-            <<','<<entry.signatureScratchPoolPointerAllocationCalls<<','<<entry.signatureScratchPoolPointerAllocationBytes
-            <<','<<entry.signatureScratchRetainedPayloadBytes<<','<<entry.signatureScratchRetainedStorageBytes<<','<<entry.signatureScratchRetainedPointerPayloadBytes<<','<<entry.signatureScratchSlotsAtPassEnd
-            <<','<<entry.demandScopeActive<<','<<entry.sceneObjectCount<<','<<entry.sceneAnimatorComponentCount<<','<<entry.sceneSkinnedRendererComponentCount
-            <<','<<entry.activeManagedScriptEntries<<','<<entry.activeReflectionProbes<<','<<entry.activeReflectionSceneProbes<<','<<entry.activeLightProbeVolumes<<','<<entry.activeLightProbeBakeConsumers<<','<<entry.activeInstancedComponents
-            <<','<<entry.demandObservedRenderers<<','<<entry.provisionalColorExcludedRenderers<<','<<entry.conservativeNonColorRequiredRenderers<<','<<entry.provisionalNoKnownConsumerRenderers
-            <<','<<entry.legacyEnteredRenderers<<','<<entry.renderersWithOutputRequests<<','<<entry.nativePublishedRenderers;
-        for(uint64_t count:entry.outputDemandReasonRenderers) {
-            text<<','<<count;
-        }
-        text<<','<<entry.demandClassifierVersion;
-        for(uint64_t count:entry.inputObservedRenderers) {
-            text<<','<<count;
-        }
-        text<<','<<entry.sourceObservedSlots<<','<<entry.sourceBasePathSlots<<','<<entry.sourceMorphPathSlots<<','<<entry.sourceDiffersFromBaseSlots
-            <<','<<entry.sourceLookupNonNullBasePathSlots<<','<<entry.sourceLookupNonNullMorphPathSlots<<','<<entry.sourceLookupNullSlots
-            <<','<<entry.sourceNativeVersionZeroSlots<<','<<entry.boneBakeQueuedReplayRows<<'\n';}
     // 途中の状態が残らないよう、ファイルは原子的に書き込む。
     if (!util::file_io::WriteTextAtomic(capture.path + ".skin-cpu.csv", text.str())) {
         FBZZ_LOG_WARN("AnimationWorkTrace: unable to save skinning CPU capture");
@@ -776,7 +807,176 @@ AnimationActorScope::~AnimationActorScope()
         s_animationActorRow = m_previous;
     }
 }
-AnimationActorFrame::AnimationActorFrame(bool simulating,uint64_t frame,uint64_t generation,uint64_t epoch,uint64_t instance,
+namespace {
+using animation_actor_detail::ActorCapture;
+using animation_actor_detail::ActorFrameRow;
+using animation_actor_detail::ActorRow;
+using animation_actor_detail::ACTOR_CAPACITY;
+using animation_actor_detail::NO_HISTORY;
+using animation_actor_detail::ClaimBoundedSlot;
+
+/// @note 前のフレームから元やフレーム番号が飛んでいれば履歴を切り、最後に見たフレームの情報を更新して通し番号を進める。
+void TrackFrameContinuity(ActorCapture& c, const AnimationResourceStamp& stamp, uint64_t timeFrame)
+{
+    if (c.ordinal && (c.lastScene != stamp.generation || c.lastEpoch != stamp.epoch || c.lastInstance != stamp.instance)) {
+        ++c.sourceDiscontinuities;
+        c.CutHistory();
+    } else if (c.ordinal && (c.lastFrame == UINT64_MAX || c.lastTimeFrame == UINT64_MAX || stamp.frame != c.lastFrame + 1 || timeFrame != c.lastTimeFrame + 1)) {
+        ++c.frameGaps;
+        c.CutHistory();
+    }
+    c.lastFrame = stamp.frame;
+    c.lastScene = stamp.generation;
+    c.lastEpoch = stamp.epoch;
+    c.lastInstance = stamp.instance;
+    c.lastTimeFrame = timeFrame;
+    ++c.ordinal;
+}
+
+/// @note 新しいフレームの記録を開く。現在のフレーム行を初期化し、標本フレームかどうかを決める。
+void OpenActorFrame(ActorCapture& c, const AnimationResourceStamp& stamp, uint64_t timeFrame)
+{
+    c.overlapAtBegin = c.rejectedOverlapFrames.load();
+    c.pendingCount = 0;
+    c.current = {};
+    c.current.resourceFrame = stamp.frame;
+    c.current.sceneGeneration = stamp.generation;
+    c.current.resourceEpoch = stamp.epoch;
+    c.current.resourceInstance = stamp.instance;
+    c.current.timeFrame = timeFrame;
+    c.current.updateOrdinal = c.ordinal;
+    c.sampled = c.warmed >= c.warmup;
+    c.frameOpen = true;
+}
+
+/// @note フレームの重なりが拒否されていれば、このフレームの記録は不完全として扱う。
+void MarkOverlappedFrameIncomplete(ActorCapture& c)
+{
+    if(c.rejectedOverlapFrames.load()==c.overlapAtBegin) {
+        return;
+    }
+    c.current.sourceComplete=false;
+    for(uint32_t index=0;index<c.pendingCount;++index) {
+        c.pending[index].sourceComplete=false;
+    }
+}
+
+/// @note 保留中のアクター行を履歴と突き合わせ、同じフレーム内で重複したものは履歴を無効にする。
+void MatchPendingHistories(ActorCapture& c)
+{
+    c.current.pendingActors=c.pendingCount;
+    for(uint32_t index=0;index<c.pendingCount;++index) {
+        auto& r=c.pending[index];
+        r.historyIndex=c.FindHistory(r);
+        if(r.historyIndex==NO_HISTORY) {
+            continue;
+        }
+        auto& h=c.histories[r.historyIndex];
+        if(h.pendingOrdinal==c.ordinal) {
+            r.duplicateActor = true;
+            c.pending[h.pendingIndex].duplicateActor = true;
+            h.history.valid = false;
+        } else {
+            h.pendingOrdinal = c.ordinal;
+            h.pendingIndex = index;
+        }
+    }
+}
+
+/// @note 観測が揃った行と、揃わなかった行 (欠けた段階別) を数え、重複したアクターを数える。
+void CountRowCompleteness(ActorCapture& c, const ActorRow& r)
+{
+    auto& f = c.current;
+    if(r.Complete()) {
+        ++f.completeActors;
+    } else {
+        ++c.incompleteActors;
+        if (!r.afterRunObserved || !r.afterRunIdentityValid) {
+            ++f.missingAfterRun;
+        }
+        if (!r.frameEndIdentityValid) {
+            ++f.missingAtFrameEnd;
+        }
+    }
+    if(r.duplicateActor) {
+        ++f.duplicateActors;
+    }
+}
+
+/// @note 実際に更新した数と保持した数、LOD が更新期限と判定した数、強制更新の数を数える。
+void CountRowDecisions(ActorFrameRow& f, const ActorRow& r)
+{
+    if (r.Complete() && r.actualDecisionAvailable) {
+        if (r.actualRefresh) {
+            ++f.refreshActors;
+        } else {
+            ++f.heldActors;
+        }
+    }
+    if(r.Complete() && r.lodDecisionAvailable && r.dueArgument) {
+        ++f.dueActors;
+    }
+    if(r.Complete() && r.actualRefresh && r.forceReasonsAvailable && r.forceReasons) {
+        ++f.forcedRefreshActors;
+    }
+}
+
+/// @note 同じ目標を繰り返す可能性のある数と、連続して保持した数を数える。
+void CountRowHolds(ActorFrameRow& f, const ActorRow& r)
+{
+    if (r.cpuSameDesiredPotentialAvailable) {
+        ++f.sameDesiredAvailable;
+        if (r.cpuSameDesiredPotential) {
+            ++f.sameDesiredActors;
+        }
+    }
+    if (r.consecutiveHeldAtLeast2Available) {
+        ++f.consecutiveHeldAvailable;
+        if (r.consecutiveHeldAtLeast2) {
+            ++f.consecutiveHeldActors;
+        }
+    }
+    if(r.consecutiveHeldAtLeast2 && r.cpuSameDesiredPotential) {
+        ++f.heldSameDesiredActors;
+    }
+}
+
+/// @note 標本フレームならアクター行を保存する。容量を超えた行は捨てて数える。
+void StoreSampledRow(ActorCapture& c, const ActorRow& r)
+{
+    if(!c.sampled) {
+        return;
+    }
+    uint32_t slot=0;
+    if (ClaimBoundedSlot(c.actorCount, ACTOR_CAPACITY, slot)) {
+        c.actors[slot] = r;
+        ++c.current.storedActors;
+    } else {
+        ++c.actorOverflow;
+        ++c.current.actorRowsDropped;
+    }
+}
+
+/// @note 観測の漏れが無いかを検査し、標本フレームなら記録を残す。必要な数がそろったら書き出す。
+void FinishActorFrame(ActorCapture& c)
+{
+    auto& f = c.current;
+    c.actorHighWater=(std::max)(c.actorHighWater,c.actorCount);
+    uint64_t accounted=f.observedActors; for(uint64_t excluded:f.excludedActors)accounted+=excluded;
+    if(!f.sourceComplete || f.completeActors!=f.observedActors || accounted!=f.animatorEntityPopulation) {
+        ++c.incompleteFrames;
+    }
+    if(c.sampled) {
+        c.frames[c.sampleCount++]=f;
+    } else ++c.warmed;
+    c.frameOpen=false;
+    if(c.sampleCount==c.samples && !c.written) {
+        WriteActorCapture(c);
+    }
+}
+}
+
+AnimationActorFrame::AnimationActorFrame(bool simulating,const AnimationResourceStamp& stamp,
                                           uint64_t timeFrame,float timeDelta,float unscaledDelta)
     : m_timeDelta(timeDelta), m_unscaledDelta(unscaledDelta)
 {
@@ -801,35 +1001,13 @@ AnimationActorFrame::AnimationActorFrame(bool simulating,uint64_t frame,uint64_t
     c.path = config.path;
     c.warmup = config.warmup;
     c.samples = config.samples;
-    if(c.lastFrame==frame && c.lastScene==generation && c.lastEpoch==epoch && c.lastInstance==instance) {
+    if(c.lastFrame==stamp.frame && c.lastScene==stamp.generation && c.lastEpoch==stamp.epoch && c.lastInstance==stamp.instance) {
         ++c.duplicateFrames;
         c.CutHistory();
         return;
     }
-    if (c.ordinal && (c.lastScene != generation || c.lastEpoch != epoch || c.lastInstance != instance)) {
-        ++c.sourceDiscontinuities;
-        c.CutHistory();
-    } else if (c.ordinal && (c.lastFrame == UINT64_MAX || c.lastTimeFrame == UINT64_MAX || frame != c.lastFrame + 1 || timeFrame != c.lastTimeFrame + 1)) {
-        ++c.frameGaps;
-        c.CutHistory();
-    }
-    c.lastFrame = frame;
-    c.lastScene = generation;
-    c.lastEpoch = epoch;
-    c.lastInstance = instance;
-    c.lastTimeFrame = timeFrame;
-    ++c.ordinal;
-    c.overlapAtBegin = c.rejectedOverlapFrames.load();
-    c.pendingCount = 0;
-    c.current = {};
-    c.current.resourceFrame = frame;
-    c.current.sceneGeneration = generation;
-    c.current.resourceEpoch = epoch;
-    c.current.resourceInstance = instance;
-    c.current.timeFrame = timeFrame;
-    c.current.updateOrdinal = c.ordinal;
-    c.sampled = c.warmed >= c.warmup;
-    c.frameOpen = true;
+    TrackFrameContinuity(c, stamp, timeFrame);
+    OpenActorFrame(c, stamp, timeFrame);
     m_capture = &c;
     lease.acquired = false;
 }
@@ -929,118 +1107,28 @@ void AnimationActorFrame::FinalizeSource(Scene& scene,uint64_t frame,uint64_t ge
 }
 AnimationActorFrame::~AnimationActorFrame()
 {
-    using namespace animation_actor_detail;
     if(!m_capture) {
         return;
     }
     auto& c = *m_capture;
     auto& f = c.current;
-    // フレームの重なりが拒否されていれば、このフレームの記録は不完全として扱う。
-    if(c.rejectedOverlapFrames.load()!=c.overlapAtBegin) {
-        f.sourceComplete=false;
-        for(uint32_t index=0;index<c.pendingCount;++index) {
-            c.pending[index].sourceComplete=false;
-        }
-    }
-    // 保留中のアクターの履歴を引き当て、同じフレーム内で重複したものは履歴を無効にする。
-    // 保留中のアクター行を履歴と突き合わせ、同じフレーム内の重複を検出する。
-    f.pendingActors=c.pendingCount;
-    for(uint32_t index=0;index<c.pendingCount;++index) {
-        auto& r=c.pending[index];
-        r.historyIndex=c.FindHistory(r);
-        if(r.historyIndex!=NO_HISTORY) {
-            auto& h=c.histories[r.historyIndex];
-            if(h.pendingOrdinal==c.ordinal) {
-                r.duplicateActor = true;
-                c.pending[h.pendingIndex].duplicateActor = true;
-                h.history.valid = false;
-            } else {
-                h.pendingOrdinal = c.ordinal;
-                h.pendingIndex = index;
-            }
-        }
-    }
+    MarkOverlappedFrameIncomplete(c);
+    MatchPendingHistories(c);
     // アクター行を 1 つずつ履歴へ観測し、フレームの集計へ加算する。
     for(uint32_t index=0;index<c.pendingCount;++index) {
         auto& r=c.pending[index];
         if(r.historyIndex!=NO_HISTORY) {
             c.histories[r.historyIndex].history.Observe(r);
         }
-        // 観測が揃った行と、揃わなかった行 (欠けた段階別) を数える。
-        if(r.Complete()) {
-            ++f.completeActors;
-        } else {
-            ++c.incompleteActors;
-            if (!r.afterRunObserved || !r.afterRunIdentityValid) {
-                ++f.missingAfterRun;
-            }
-            if (!r.frameEndIdentityValid) {
-                ++f.missingAtFrameEnd;
-            }
-        }
-        // 重複したアクターを数える。
-        if(r.duplicateActor) {
-            ++f.duplicateActors;
-        }
-        // 実際に更新した数と、保持した数を数える。
-        if (r.Complete() && r.actualDecisionAvailable) {
-            if (r.actualRefresh) {
-                ++f.refreshActors;
-            } else {
-                ++f.heldActors;
-            }
-        }
-        // LOD が更新期限と判定した数と、強制更新の数を数える。
-        if(r.Complete() && r.lodDecisionAvailable && r.dueArgument) {
-            ++f.dueActors;
-        }
-        if(r.Complete() && r.actualRefresh && r.forceReasonsAvailable && r.forceReasons) {
-            ++f.forcedRefreshActors;
-        }
-        // 同じ目標を繰り返す可能性のある数と、連続して保持した数を数える。
-        if (r.cpuSameDesiredPotentialAvailable) {
-            ++f.sameDesiredAvailable;
-            if (r.cpuSameDesiredPotential) {
-                ++f.sameDesiredActors;
-            }
-        }
-        if (r.consecutiveHeldAtLeast2Available) {
-            ++f.consecutiveHeldAvailable;
-            if (r.consecutiveHeldAtLeast2) {
-                ++f.consecutiveHeldActors;
-            }
-        }
-        if(r.consecutiveHeldAtLeast2 && r.cpuSameDesiredPotential) {
-            ++f.heldSameDesiredActors;
-        }
+        CountRowCompleteness(c, r);
+        CountRowDecisions(f, r);
+        CountRowHolds(f, r);
         // 比較引数のバイト数を足し、標本フレームならアクター行を保存する。
         f.compareArgumentBytes+=r.compareArgumentBytes;
-        if(c.sampled) {
-            uint32_t slot=0;
-            if (ClaimBoundedSlot(c.actorCount, ACTOR_CAPACITY, slot)) {
-                c.actors[slot] = r;
-                ++f.storedActors;
-            } else {
-                ++c.actorOverflow;
-                ++f.actorRowsDropped;
-            }
-        }
+        StoreSampledRow(c, r);
     }
-    // アクター数の最大値を更新し、観測の漏れが無いかを検査する。
-    c.actorHighWater=(std::max)(c.actorHighWater,c.actorCount);
-    uint64_t accounted=f.observedActors; for(uint64_t excluded:f.excludedActors)accounted+=excluded;
-    if(!f.sourceComplete || f.completeActors!=f.observedActors || accounted!=f.animatorEntityPopulation) {
-        ++c.incompleteFrames;
-    }
-    // 計測対象のフレームなら記録を残し、必要な数がそろったら書き出して、取得を終える。
-    if(c.sampled) {
-        c.frames[c.sampleCount++]=f;
-    } else ++c.warmed;
-    c.frameOpen=false;
-    if(c.sampleCount==c.samples && !c.written) {
-        WriteActorCapture(c);
-    }
-    ReleaseCapture(c.owned);
+    FinishActorFrame(c);
+    animation_actor_detail::ReleaseCapture(c.owned);
 }
 
 void CountAnimationCompatibilityUpdate(uint64_t bytes)
@@ -1105,6 +1193,21 @@ void AnimationWorkFrame::FinalizeSource(uint64_t resourceFrame, uint64_t sceneGe
         m_row.FinalizeSource(resourceFrame, sceneGeneration, resourceEpoch);
     }
 }
+namespace {
+/// @note パス名から GPU 行の区分 (1: BakedBoneReplay, 2: VertexSkinningCompute, 0: AnimationSkinningCompute) を決める。対象外のパスは false。
+bool ClassifyGpuPass(const std::string& name, uint32_t& part)
+{
+    part = 0;
+    if (name == "BakedBoneReplay") {
+        part = 1;
+    } else if (name == "VertexSkinningCompute") {
+        part = 2;
+    } else if (name != "AnimationSkinningCompute") {
+        return false;
+    }
+    return true;
+}
+}
 /// @note PerformanceProfiler とゲームビューの絞り込みを経由せず、レンダラーの完了済みタイムスタンプを読む。
 /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/timing 完了済みキューのタイムスタンプをそのキューの周波数で換算する。
 void CaptureAnimationGpuWork(const renderer::GpuProfilerSnapshot& snapshot)
@@ -1119,37 +1222,17 @@ void CaptureAnimationGpuWork(const renderer::GpuProfilerSnapshot& snapshot)
     }
     for (const auto& pass : snapshot.passes) {
         uint32_t part = 0;
-        if (pass.name == "BakedBoneReplay") {
-            part = 1;
-        } else if (pass.name == "VertexSkinningCompute") {
-            part = 2;
-        } else if (pass.name != "AnimationSkinningCompute") {
+        if (!ClassifyGpuPass(pass.name, part)) {
             continue;
         }
         if (!pass.available || !std::isfinite(pass.gpuMs) || pass.gpuMs < 0.0) {
             continue;
         }
         const auto& source = pass.metadata;
-        bool cpuFrameFound = false;
-        for (uint32_t index = 0; index < capture.cpuCount; ++index) {
-            const auto& cpu = capture.cpu[index];
-            if (cpu.MatchesCompleteSource(source.applicationFrameSerial, source.sceneGeneration, source.resourceEpoch)) {
-                cpuFrameFound = true;
-                break;
-            }
-        }
-        if (!cpuFrameFound) {
+        if (!capture.HasCompleteCpuSource(source.applicationFrameSerial, source.sceneGeneration, source.resourceEpoch)) {
             continue;
         }
-        bool duplicate = false;
-        for (uint32_t index = 0; index < capture.gpuCount; ++index) {
-            const auto& row = capture.gpu[index];
-            if (row.physicalFrame == pass.physicalFrameSerial && row.deviceEpoch == pass.deviceEpoch && row.resourceFrame == source.applicationFrameSerial && row.sourceScene == source.sceneGeneration && row.viewId == source.viewId && row.part == part) {
-                duplicate = true;
-                break;
-            }
-        }
-        if (duplicate || capture.gpuCount >= capture.samples * 3) {
+        if (capture.HasGpuRow(pass, part) || capture.gpuCount >= capture.samples * 3) {
             continue;
         }
         capture.gpu[capture.gpuCount++] = {source.applicationFrameSerial, pass.physicalFrameSerial, pass.deviceEpoch,

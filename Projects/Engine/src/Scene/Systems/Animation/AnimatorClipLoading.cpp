@@ -21,6 +21,117 @@ namespace fbzz::scene {
 
 namespace animator_system_detail {
 
+/// @note 重複と空文字を除いて順序を保つ、クリップ読み込み元の一覧。
+class ClipSourceList {
+public:
+    /// @note 空でなく、まだ無いパスだけを末尾へ足す。
+    void Add(const std::string& sourcePath)
+    {
+        if (sourcePath.empty()) {
+            return;
+        }
+        if (std::find(m_sources.begin(), m_sources.end(), sourcePath) == m_sources.end()) {
+            m_sources.push_back(sourcePath);
+        }
+    }
+
+    /// @note ステート本体と、その BlendTree の各モーションの読み込み元を足す。
+    void AddState(const AnimationState& state)
+    {
+        Add(state.sourcePath);
+        for (const auto& motion : state.blendTree1D.motions) {
+            Add(motion.sourcePath);
+        }
+        for (const auto& motion : state.blendTree2D.motions) {
+            Add(motion.sourcePath);
+        }
+    }
+
+    const std::vector<std::string>& Sources() const { return m_sources; }
+
+private:
+    std::vector<std::string> m_sources; ///< 足した順のパス。
+};
+
+/// @note 全ステート・全レイヤー・Additive 基準・外部参照から、読み込むクリップの元を集める。
+std::vector<std::string> CollectClipSources(const AnimatorComponent& animator)
+{
+    ClipSourceList list;
+
+    // 追加 Layer にだけ接続された Motion も集める。漏れると Layer のステートが動かない。
+    for (const auto& state : animator.states) {
+        list.AddState(state);
+    }
+    for (const auto& layer : animator.layers)
+    {
+        for (const auto& state : layer.states) {
+            list.AddState(state);
+        }
+        // Additive 基準はステートから参照されないことがある。未ロードだと先頭キーへ黙って縮退する。
+        list.Add(layer.additiveReference.sourcePath);
+    }
+    // ステートから辿れない演出専用クリップ (.sequence の AnimationTrack 等)。
+    for (const auto& src : animator.externalClipSources) {
+        list.Add(src);
+    }
+    return list.Sources();
+}
+
+/// @note パスの末尾が ".anim" (大文字小文字を区別しない) か。
+bool HasAnimExtension(const std::string& path)
+{
+    if (path.size() < 5) {
+        return false;
+    }
+    const size_t offset = path.size() - 5;
+    for (size_t i = 0; i < 5; ++i) {
+        const char c = static_cast<char>(std::tolower(
+            static_cast<unsigned char>(path[offset + i])));
+        constexpr char suffix[] = ".anim";
+        if (c != suffix[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// @note 1 つの読み込み元からクリップを読み、animator の共有クリップへ足す。失敗は警告して飛ばす。
+void LoadClipSource(AnimatorComponent& animator, const std::string& src)
+{
+    if (src.empty()) {
+        return;
+    }
+
+    // Controller は .anim を GUID で持つので拡張子判定は解決後に行う。前だと .anim をモデルとして読んでクラッシュする。
+    const std::string resolvedSource = asset::AssetManager::ResolveAssetPath(src);
+
+    // インポート済みクリップは .anim に分離され、.fzasset には含まれない。
+    if (HasAnimExtension(resolvedSource)) {
+        auto h = asset::AssetManager::Load<asset::AnimationClip>(src);
+        if (!h.IsValid()) {
+            FBZZ_LOG_WARN("AnimatorSystem: .anim source '%s' failed to load", src.c_str());
+            return;
+        }
+        const auto* clip = asset::AssetManager::Get<asset::AnimationClip>(h);
+        if (clip) {
+            animator.sharedClips.push_back({h, {}, 0});
+            animator.clipSourcePaths.push_back(src);
+        }
+        return;
+    }
+
+    const auto modelHandle = asset::AssetManager::Load<asset::Model>(src);
+    const auto* model = asset::AssetManager::Get(modelHandle);
+    if (!model) {
+        FBZZ_LOG_WARN("AnimatorSystem: clip source '%s' failed to load", src.c_str());
+        return;
+    }
+    for (std::uint32_t ci = 0; ci < model->clips.size(); ++ci) {
+        animator.sharedClips.push_back({{}, modelHandle, ci});
+        animator.clipSourcePaths.push_back(src);
+    }
+}
+
 /// @brief 全レイヤーのステート・BlendTree・Additive 基準・外部参照が指すクリップを animator.clips へ読み込む。
 /// @note clips を作り直すと clip ポインタが無効になるので、それをキーにする rootMotionSamples も捨てる。
 void LoadClips(AnimatorComponent& animator)
@@ -31,90 +142,8 @@ void LoadClips(AnimatorComponent& animator)
     animator.clipSourcePaths.clear();
     animator.rootMotionSamples.clear();
 
-    std::vector<std::string> sources;
-    auto addSource = [&sources](const std::string& sourcePath) {
-        if (sourcePath.empty()) {
-            return;
-        }
-        if (std::find(sources.begin(), sources.end(), sourcePath) == sources.end()) {
-            sources.push_back(sourcePath);
-        }
-    };
-    const auto addStateSources = [&addSource](const AnimationState& state) {
-        addSource(state.sourcePath);
-        for (const auto& motion : state.blendTree1D.motions) {
-            addSource(motion.sourcePath);
-        }
-        for (const auto& motion : state.blendTree2D.motions) {
-            addSource(motion.sourcePath);
-        }
-    };
-
-    // 追加 Layer にだけ接続された Motion も集める。漏れると Layer のステートが動かない。
-    for (const auto& state : animator.states) {
-        addStateSources(state);
-    }
-    for (const auto& layer : animator.layers)
-    {
-        for (const auto& state : layer.states) {
-            addStateSources(state);
-        }
-        // Additive 基準はステートから参照されないことがある。未ロードだと先頭キーへ黙って縮退する。
-        addSource(layer.additiveReference.sourcePath);
-    }
-    // ステートから辿れない演出専用クリップ (.sequence の AnimationTrack 等)。
-    for (const auto& src : animator.externalClipSources) {
-        addSource(src);
-    }
-
-    for (const auto& src : sources) {
-        if (src.empty()) {
-            continue;
-        }
-
-        // Controller は .anim を GUID で持つので拡張子判定は解決後に行う。前だと .anim をモデルとして読んでクラッシュする。
-        const std::string resolvedSource = asset::AssetManager::ResolveAssetPath(src);
-        const auto hasAnimExtension = [](const std::string& path) {
-            if (path.size() < 5) {
-                return false;
-            }
-            const size_t offset = path.size() - 5;
-            for (size_t i = 0; i < 5; ++i) {
-                const char c = static_cast<char>(std::tolower(
-                    static_cast<unsigned char>(path[offset + i])));
-                constexpr char suffix[] = ".anim";
-                if (c != suffix[i]) {
-                    return false;
-                }
-            }
-            return true;
-        };
-
-        // インポート済みクリップは .anim に分離され、.fzasset には含まれない。
-        if (hasAnimExtension(resolvedSource)) {
-            auto h = asset::AssetManager::Load<asset::AnimationClip>(src);
-            if (!h.IsValid()) {
-                FBZZ_LOG_WARN("AnimatorSystem: .anim source '%s' failed to load", src.c_str());
-                continue;
-            }
-            const auto* clip = asset::AssetManager::Get<asset::AnimationClip>(h);
-            if (clip) {
-                animator.sharedClips.push_back({h, {}, 0});
-                animator.clipSourcePaths.push_back(src);
-            }
-            continue;
-        }
-
-        const auto modelHandle = asset::AssetManager::Load<asset::Model>(src);
-        const auto* model = asset::AssetManager::Get(modelHandle);
-        if (!model) {
-            FBZZ_LOG_WARN("AnimatorSystem: clip source '%s' failed to load", src.c_str());
-            continue;
-        }
-        for (std::uint32_t ci = 0; ci < model->clips.size(); ++ci) {
-            animator.sharedClips.push_back({{}, modelHandle, ci});
-            animator.clipSourcePaths.push_back(src);
-        }
+    for (const auto& src : CollectClipSources(animator)) {
+        LoadClipSource(animator, src);
     }
     animator.clipsLoaded = true;
     animator.clipsAttemptGeneration = asset::AssetManager::GetFlushGeneration();

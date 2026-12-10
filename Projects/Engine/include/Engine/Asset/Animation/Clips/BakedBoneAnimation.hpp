@@ -113,15 +113,21 @@ FBZZ_ENGINE_API BoneBakeStatus ResolveBakedBoneFrame(const BakedBoneAnimation& b
                                    double speed, double phaseSeconds, bool loop,
                                    BakedBoneFrame& output);
 
+/// @brief 2 クリップのブレンド先と作業領域をまとめた評価の任意入力。既定値ならブレンドしない。
+struct BakedBoneEvalOptions {
+    const BakedBoneAnimation* target = nullptr; ///< ブレンド先のベイク結果。null ならブレンドしない。
+    const BakedBoneFrame* targetFrame = nullptr; ///< ブレンド先のフレーム。target と組で指定する。
+    float blendWeight = 0.0f; ///< 元からブレンド先へ寄せる割合 [0, 1]。
+    BakedBoneWorkspace* workspace = nullptr; ///< 再利用する作業領域。null なら一時領域を使う。
+};
+
 /// @note 階層を合成する前に、最短弧の Slerp を使ってローカル TRS を評価する。行列は線形補間しない。
 /// @note 任意のブレンド先は GPU カーネルと同じ骨格とローカルの 2 クリップブレンドを使う。失敗時は出力を変更しない。
+/// @param[in] options ブレンド先・重み・作業領域。
 FBZZ_ENGINE_API BoneBakeStatus EvaluateBakedBoneAnimation(const BakedBoneAnimation& bake, const BakedBoneFrame& frame,
                                         std::vector<math::Matrix4>& palette,
                                         std::vector<math::Matrix4>& nodeGlobals,
-                                        const BakedBoneAnimation* target = nullptr,
-                                        const BakedBoneFrame* targetFrame = nullptr,
-                                        float blendWeight = 0.0f,
-                                        BakedBoneWorkspace* workspace = nullptr);
+                                        const BakedBoneEvalOptions& options = {});
 
 /// @note .bba は FBX から派生したキャッシュ。リトルエンディアンで、版番号・長さ・チェックサムを検証する。
 /// @see https://github.com/microsoft/DirectXTex/wiki/DirectXTex DDS は浮動小数点画像を格納できる。構造化アセットでは骨格やキャッシュのメタデータも保持する。

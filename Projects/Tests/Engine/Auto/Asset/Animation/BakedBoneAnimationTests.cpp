@@ -400,7 +400,7 @@ TEST_F(BakedBoneAnimationTest, BlendsLocalRotationsAndTranslationsBeforeHierarch
     const auto a = MakeBoneBakeTestAsset(), b = MakeBoneBakeTestAsset(MakeBoneBakeTestRig(), c);
     const auto f = MakeBoneBakeTestFrame(a, 0.0), tf = MakeBoneBakeTestFrame(b, 0.0);
     std::vector<math::Matrix4> p, g;
-    ASSERT_EQ(asset::EvaluateBakedBoneAnimation(a, f, p, g, &b, &tf, 0.5f), BoneBakeTestStatus::OK);
+    ASSERT_EQ(asset::EvaluateBakedBoneAnimation(a, f, p, g, {&b, &tf, 0.5f}), BoneBakeTestStatus::OK);
     const auto expectedBody = math::Matrix4::TRS({1.5f, 0.0f, 0.0f}, math::Quaternion::Identity(), math::Vector3::ONE);
     const auto expectedTail = expectedBody * math::Matrix4::TRS({1.0f, 0.0f, 0.0f}, math::Quaternion::FromAxisAngle(math::Vector3::UP, 0.6f), math::Vector3::ONE);
     ExpectBoneBakeTestMatrix(g[1], expectedBody);
@@ -578,7 +578,7 @@ TEST_F(BakedBoneAnimationTest, InvalidFrameAndBlendKeepThePublishedPalette)
     auto other = b;
     other.nodes[2].parent = 0;
     const auto f = MakeBoneBakeTestFrame(b, 0.0);
-    EXPECT_EQ(asset::EvaluateBakedBoneAnimation(b, f, p, g, &other, &f, 0.5f), BoneBakeTestStatus::INCOMPATIBLE_SKELETON);
+    EXPECT_EQ(asset::EvaluateBakedBoneAnimation(b, f, p, g, {&other, &f, 0.5f}), BoneBakeTestStatus::INCOMPATIBLE_SKELETON);
     EXPECT_EQ(p.size(), 1u);
 }
 
@@ -589,14 +589,14 @@ TEST_F(BakedBoneAnimationTest, ReusedWorkspaceKeepsFailureAtomicAcrossClipChange
     asset::BakedBoneWorkspace workspace;
     std::vector<math::Matrix4> matrices, globals;
     const auto first = MakeBoneBakeTestFrame(bake, 0.25);
-    ASSERT_EQ(asset::EvaluateBakedBoneAnimation(bake, first, matrices, globals, nullptr, nullptr, 0, &workspace), BoneBakeTestStatus::OK);
+    ASSERT_EQ(asset::EvaluateBakedBoneAnimation(bake, first, matrices, globals, {nullptr, nullptr, 0, &workspace}), BoneBakeTestStatus::OK);
     const auto published = matrices;
     auto invalid = first;
     invalid.first = bake.frameCount;
-    EXPECT_EQ(asset::EvaluateBakedBoneAnimation(bake, invalid, matrices, globals, nullptr, nullptr, 0, &workspace), BoneBakeTestStatus::INVALID_DATA);
+    EXPECT_EQ(asset::EvaluateBakedBoneAnimation(bake, invalid, matrices, globals, {nullptr, nullptr, 0, &workspace}), BoneBakeTestStatus::INVALID_DATA);
     for (size_t i = 0; i < matrices.size(); ++i) ExpectBoneBakeTestMatrix(matrices[i], published[i]);
     const auto second = MakeBoneBakeTestFrame(bake, 0.75);
-    ASSERT_EQ(asset::EvaluateBakedBoneAnimation(bake, second, matrices, globals, nullptr, nullptr, 0, &workspace), BoneBakeTestStatus::OK);
+    ASSERT_EQ(asset::EvaluateBakedBoneAnimation(bake, second, matrices, globals, {nullptr, nullptr, 0, &workspace}), BoneBakeTestStatus::OK);
     std::vector<math::Matrix4> reference, referenceGlobals;
     ASSERT_EQ(asset::EvaluateBakedBoneAnimation(bake, second, reference, referenceGlobals), BoneBakeTestStatus::OK);
     for (size_t i = 0; i < matrices.size(); ++i) ExpectBoneBakeTestMatrix(matrices[i], reference[i]);
@@ -687,24 +687,24 @@ TEST_F(BakedBoneAnimationTest, SharedPoseIsOptInAndCopiesOutputsAcrossActors)
     asset::BakedBoneFrame targetFrame;
     const auto original = frame;
     bool hit = false;
-    ASSERT_EQ(memo.Evaluate(1,10,0,source,frame,{},targetFrame,0,palette,globals,workspace,hit),BoneBakeTestStatus::OK);
+    ASSERT_EQ(memo.Evaluate({1,10,0},{source,frame},{{},targetFrame},0,{palette,globals,workspace},hit),BoneBakeTestStatus::OK);
     EXPECT_FALSE(hit);
     EXPECT_EQ(frame.first, original.first);
     EXPECT_EQ(frame.alpha, original.alpha);
     ASSERT_EQ(asset::EvaluateBakedBoneAnimation(*source,original,reference,referenceGlobals),BoneBakeTestStatus::OK);
     for (size_t index=0;index<palette.size();++index) ExpectBoneBakeTestMatrix(palette[index],reference[index]);
     frame = MakeBoneBakeTestFrame(*source,0.50001);
-    ASSERT_EQ(memo.Evaluate(2,10,120,source,frame,{},targetFrame,0,palette,globals,workspace,hit),BoneBakeTestStatus::OK);
+    ASSERT_EQ(memo.Evaluate({2,10,120},{source,frame},{{},targetFrame},0,{palette,globals,workspace},hit),BoneBakeTestStatus::OK);
     EXPECT_FALSE(hit);
     const auto expected = palette;
     palette[0].m[0][0] = -999;
     frame = MakeBoneBakeTestFrame(*source,0.50002);
-    ASSERT_EQ(memo.Evaluate(2,10,120,source,frame,{},targetFrame,0,palette,globals,workspace,hit),BoneBakeTestStatus::OK);
+    ASSERT_EQ(memo.Evaluate({2,10,120},{source,frame},{{},targetFrame},0,{palette,globals,workspace},hit),BoneBakeTestStatus::OK);
     EXPECT_TRUE(hit);
     for (size_t index=0;index<palette.size();++index) ExpectBoneBakeTestMatrix(palette[index],expected[index]);
-    ASSERT_EQ(memo.Evaluate(2,11,120,source,frame,{},targetFrame,0,palette,globals,workspace,hit),BoneBakeTestStatus::OK);
+    ASSERT_EQ(memo.Evaluate({2,11,120},{source,frame},{{},targetFrame},0,{palette,globals,workspace},hit),BoneBakeTestStatus::OK);
     EXPECT_FALSE(hit);
-    ASSERT_EQ(memo.Evaluate(3,11,120,source,frame,{},targetFrame,0,palette,globals,workspace,hit),BoneBakeTestStatus::OK);
+    ASSERT_EQ(memo.Evaluate({3,11,120},{source,frame},{{},targetFrame},0,{palette,globals,workspace},hit),BoneBakeTestStatus::OK);
     EXPECT_FALSE(hit);
 }
 /// @brief Shared pose keys include target clip and blend weight.
@@ -719,13 +719,13 @@ TEST_F(BakedBoneAnimationTest, SharedPoseKeysIncludeTargetClipAndBlendWeight)
     std::vector<math::Matrix4> palette, globals;
     bool hit = false;
     auto frame=MakeBoneBakeTestFrame(*source,0.5),other=MakeBoneBakeTestFrame(*target,0.5);
-    ASSERT_EQ(memo.Evaluate(1,10,120,source,frame,target,other,0.25f,palette,globals,workspace,hit),BoneBakeTestStatus::OK);
+    ASSERT_EQ(memo.Evaluate({1,10,120},{source,frame},{target,other},0.25f,{palette,globals,workspace},hit),BoneBakeTestStatus::OK);
     EXPECT_FALSE(hit);
     const float first = palette[1].m[0][0];
-    ASSERT_EQ(memo.Evaluate(1,10,120,source,frame,target,other,0.75f,palette,globals,workspace,hit),BoneBakeTestStatus::OK);
+    ASSERT_EQ(memo.Evaluate({1,10,120},{source,frame},{target,other},0.75f,{palette,globals,workspace},hit),BoneBakeTestStatus::OK);
     EXPECT_FALSE(hit);
     EXPECT_GT(std::abs(palette[1].m[0][0] - first), 0.0001f);
-    ASSERT_EQ(memo.Evaluate(1,10,120,source,frame,source,other,0.75f,palette,globals,workspace,hit),BoneBakeTestStatus::OK);
+    ASSERT_EQ(memo.Evaluate({1,10,120},{source,frame},{source,other},0.75f,{palette,globals,workspace},hit),BoneBakeTestStatus::OK);
     EXPECT_FALSE(hit);
 }
 /// @brief Shared pose quantization bounds reverse pause and seam time error.
@@ -1895,7 +1895,7 @@ TEST_F(BakedBoneAnimationTest, GpuPoseDefersCpuPalettesOnlyAfterSuccessfulGpuPre
     const auto& bake = animator.boneBake;
     std::vector<math::Matrix4> expected, globals;
     ASSERT_EQ(asset::EvaluateBakedBoneAnimation(*bake.source, bake.frame, expected, globals,
-        bake.target.get(), bake.target ? &bake.targetFrame : nullptr, bake.blendWeight), BoneBakeTestStatus::OK);
+        {bake.target.get(), bake.target ? &bake.targetFrame : nullptr, bake.blendWeight}), BoneBakeTestStatus::OK);
     ASSERT_TRUE(scene::MaterializeBoneBakeCpu(animator, world.resources, true));
     world.renderer.Drain();
     EXPECT_FALSE(animator.boneBake.cpuDeferred);
@@ -1942,7 +1942,7 @@ TEST_F(BakedBoneAnimationTest, GpuPoseCpuReaderRestoresPreviousPaletteBeforeLega
     std::vector<math::Matrix4> previous, globals;
     const auto& bake = animator.boneBake;
     ASSERT_EQ(asset::EvaluateBakedBoneAnimation(*bake.source, bake.frame, previous, globals,
-        bake.target.get(), bake.target ? &bake.targetFrame : nullptr, bake.blendWeight), BoneBakeTestStatus::OK);
+        {bake.target.get(), bake.target ? &bake.targetFrame : nullptr, bake.blendWeight}), BoneBakeTestStatus::OK);
     animator.boneBakeRequireCpuBones = true;
     world.Step(0.25f);
     EXPECT_FALSE(animator.boneBake.active);

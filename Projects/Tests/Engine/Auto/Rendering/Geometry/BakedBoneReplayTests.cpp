@@ -176,7 +176,7 @@ TEST_F(BakedBoneReplayTest, ThousandPhasesSpeedsAndBlendsMatchCpuAcrossFrameLane
             const uint32_t targetOffset = static_cast<uint32_t>(m_source.samples.size());
             rows.push_back({first.first*3,first.second*3,first.alpha,0,targetOffset+second.first*3,targetOffset+second.second*3,second.alpha,blend});
             std::vector<math::Matrix4> matrices, globals;
-            ASSERT_EQ(asset::EvaluateBakedBoneAnimation(m_source, first, matrices, globals, &m_target, &second, blend), asset::BoneBakeStatus::OK);
+            ASSERT_EQ(asset::EvaluateBakedBoneAnimation(m_source, first, matrices, globals, {&m_target, &second, blend}), asset::BoneBakeStatus::OK);
             expected.insert(expected.end(), matrices.begin(), matrices.end());
         }
         Begin();

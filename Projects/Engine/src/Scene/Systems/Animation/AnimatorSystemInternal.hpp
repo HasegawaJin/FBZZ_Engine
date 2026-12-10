@@ -298,16 +298,22 @@ void UploadBindPose(AnimatorComponent& animator,
 void SnapshotPreviousBonePalette(AnimatorComponent& animator,
                                  renderer::ResourceManager& resources);
 
+/// @brief EvaluateNBlendedNodeRecursive が全ノードで共有する入力と出力。
+struct NBlendedEvaluation {
+    const asset::Skeleton& skeleton;         ///< 評価するスケルトン。
+    const std::vector<WeightedClip>& clips;  ///< 合成する重み付きクリップ列。
+    std::vector<math::Matrix4>& palette;     ///< スキニングパレットの書き込み先。
+    std::vector<math::Matrix4>& nodeGlobals; ///< ノードのグローバル行列の書き込み先。
+    std::vector<uint8_t>& visited;           ///< ノードごとの処理済みフラグ。skeleton.nodes と同じ長さで 0 初期化済み。
+    BlendedLocalPoseWorkspace& localPoses;   ///< 合成済みローカル姿勢の共有。
+    AnimationWorkRow* observation;           ///< 計測先。nullptr なら数えない。
+};
+
 /// @brief ノードを親から再帰でたどり、重み付きクリップ列を合成して palette と nodeGlobals を埋める。
 /// @note visited で各ノードを 1 回だけ処理する。壊れたキャッシュの循環参照でフレームが返らなくなるのを防ぐ。
-void EvaluateNBlendedNodeRecursive(const asset::Skeleton& skeleton,
-                                   const std::vector<WeightedClip>& clips,
+void EvaluateNBlendedNodeRecursive(const NBlendedEvaluation& eval,
                                    int nodeIndex,
-                                   const math::Matrix4& parentGlobal,
-                                   std::vector<math::Matrix4>& palette,
-                                   std::vector<math::Matrix4>& nodeGlobals,
-                                   std::vector<uint8_t>& visited,
-                                   BlendedLocalPoseWorkspace& localPoses, AnimationWorkRow* observation);
+                                   const math::Matrix4& parentGlobal);
 
 /// @brief 重み付きクリップ列を合成した姿勢を、各ボーン GameObject の Transform へ書き戻す。
 /// @param[in] baseMask 非 nullptr のとき、マスク重みが 1 未満のボーンはバインド姿勢へ寄せる。

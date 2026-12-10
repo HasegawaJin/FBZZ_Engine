@@ -26,10 +26,18 @@ GameObject* FindAnimationTargetByNodeName(GameObject& root, std::string_view nod
 void ApplyTransformTracks(GameObject& root, const asset::AnimationClip& clip, double ticks);
 void ApplyPropertyTracks(GameObject& root, const asset::AnimationClip& clip, double ticks, SkinnedMeshRenderer* smr);
 
+/// @note イベントを通知する時刻の区間。
+struct AnimationEventWindow {
+    float previousTime;  ///< 前回の再生時刻 [s]。区間には含めない。
+    float currentTime;   ///< 現在の再生時刻 [s]。
+    bool looped;         ///< 区間がループの継ぎ目をまたぐか。
+    bool reverse;        ///< 逆再生か。
+};
+
 /// @note 前回時刻は含めず、現在時刻までに通過したイベントをクリップの格納順で通知する。
 /// @param[in] frameCount イベント記録に刻むフレーム番号 (SystemContext::frameCount)。
 void DispatchAnimationEvents(GameObject& owner, AnimatorComponent& animator, const asset::AnimationClip& clip,
-    float previousTime, float currentTime, bool looped, bool reverse, std::uint64_t frameCount);
+    const AnimationEventWindow& window, std::uint64_t frameCount);
 
 }
 }

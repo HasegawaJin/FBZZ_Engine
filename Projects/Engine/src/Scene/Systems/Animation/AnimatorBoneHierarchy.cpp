@@ -330,7 +330,6 @@ const Transform& SkeletonParentTransform(Scene& scene,
 void PropagateBoneTransforms(Scene& scene,
                              const asset::Skeleton& skeleton,
                              SkinnedMeshRenderer& smr,
-                             const math::Matrix4& rootInverseTransform,
                              int nodeIndex,
                              const Transform& parentTransform,
                              std::vector<uint8_t>& visited)
@@ -351,22 +350,21 @@ void PropagateBoneTransforms(Scene& scene,
 
     if (nodeIndex == skeleton.rootNodeIndex) {
         // boneMatrix = rootInverse · nodeGlobal · offset の rootInverse を root local へ移し、Flush 後も残す。
-        ApplyRootLocalTransform(*boneObject, rootInverseTransform);
+        ApplyRootLocalTransform(*boneObject, skeleton.rootInverseTransform);
     }
 
     UpdateWorldTransform(*boneObject, parentTransform);
     PropagateNonBoneChildTransforms(*boneObject);
 
     for (int child : skeleton.nodes[static_cast<size_t>(nodeIndex)].children) {
-        PropagateBoneTransforms(scene, skeleton, smr, rootInverseTransform,
-                                child, boneObject->transform, visited);
+        PropagateBoneTransforms(scene, skeleton, smr, child, boneObject->transform, visited);
     }
 }
 
 void PropagateSkeletonWorld(Scene& scene, const asset::Skeleton& skeleton,
     SkinnedMeshRenderer& smr, GameObject& owner, std::vector<uint8_t>& visited)
 {
-    PropagateBoneTransforms(scene, skeleton, smr, skeleton.rootInverseTransform, skeleton.rootNodeIndex,
+    PropagateBoneTransforms(scene, skeleton, smr, skeleton.rootNodeIndex,
         SkeletonParentTransform(scene, smr, skeleton, owner), visited);
 }
 

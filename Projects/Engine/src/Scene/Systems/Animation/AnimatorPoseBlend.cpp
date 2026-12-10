@@ -64,27 +64,6 @@ void StripRootMotionFromPose(const asset::SkeletonNode& node,
     }
 }
 
-math::Matrix4 SampleNodeLocal(const asset::SkeletonNode& node,
-                              const asset::AnimationClip& clip,
-                              double ticks,
-                              const ResolvedRootMotion& rootMotion)
-{
-    const auto* track = FindTrack(clip, node.name);
-    if (!track) {
-        return node.localBindTransform;
-    }
-
-    math::Vector3 translation = SampleVectorKeys(
-        track->positions, ticks, node.bindTranslation, track->interp);
-    math::Quaternion rotation = SampleQuaternionKeys(
-        track->rotations, ticks, node.bindRotation, track->interp);
-    if (rootMotion.HasTrack() && track == &clip.tracks[rootMotion.trackIndex]) {
-        StripRootMotionFromPose(node, rootMotion, translation, rotation);
-    }
-    const math::Vector3 scale = SampleVectorKeys(track->scales, ticks, node.bindScale, track->interp);
-    return math::Matrix4::TRS(translation, rotation, scale);
-}
-
 NodeLocalPose SampleNodeLocalPose(const asset::SkeletonNode& node,
                                   const asset::AnimationClip& clip,
                                   double ticks,
@@ -108,72 +87,6 @@ NodeLocalPose SampleNodeLocalPose(const asset::SkeletonNode& node,
     }
     return { translation, rotation,
              SampleVectorKeys(track->scales, ticks, node.bindScale, track->interp) };
-}
-
-NodeLocalPose SampleNodeLocalPose(const asset::SkeletonNode& node,
-                                  const asset::AnimationClip& clip,
-                                  double ticks,
-                                  const ResolvedRootMotion& rootMotion)
-{
-    return SampleNodeLocalPose(node, clip, ticks, rootMotion, FindTrack(clip, node.name));
-}
-
-void ApplyAnimatedPoseToBones(Scene& scene,
-                              const asset::Skeleton& skeleton,
-                              const asset::AnimationClip& clip,
-                              double ticks,
-                              SkinnedMeshRenderer& smr,
-                              const ResolvedRootMotion& rootMotion)
-{
-    for (size_t i = 0; i < skeleton.nodes.size(); ++i) {
-        if (i >= smr.nodeEntities.size()) {
-            continue;
-        }
-        GameObject* boneObject = scene.GetGameObject(smr.nodeEntities[i]);
-        if (!boneObject) {
-            continue;
-        }
-
-        const NodeLocalPose pose =
-            SampleNodeLocalPose(skeleton.nodes[i], clip, ticks, rootMotion);
-        boneObject->transform.position = pose.translation;
-        boneObject->transform.rotation = pose.rotation;
-        boneObject->transform.scale = pose.scale;
-    }
-}
-
-/// @brief GameObject を介さずにノード階層を再帰評価し、パレットとノード global を埋める。
-void EvaluateNode(const asset::Skeleton& skeleton,
-                  const asset::AnimationClip& clip,
-                  int nodeIndex,
-                  const math::Matrix4& parentGlobal,
-                  double ticks,
-                  std::vector<math::Matrix4>& palette,
-                  std::vector<math::Matrix4>& nodeGlobals,
-                  const ResolvedRootMotion& rootMotion)
-{
-    if (nodeIndex < 0 || nodeIndex >= static_cast<int>(skeleton.nodes.size())) {
-        return;
-    }
-    const auto& node = skeleton.nodes[static_cast<size_t>(nodeIndex)];
-    const math::Matrix4 local = SampleNodeLocal(node, clip, ticks, rootMotion);
-    const math::Matrix4 global = parentGlobal * local;
-
-    if (nodeIndex < static_cast<int>(nodeGlobals.size())) {
-        nodeGlobals[static_cast<size_t>(nodeIndex)] = global;
-    }
-
-    if (node.boneIndex >= 0 &&
-        node.boneIndex < static_cast<int>(palette.size()) &&
-        node.boneIndex < static_cast<int>(skeleton.bones.size())) {
-        const auto& bone = skeleton.bones[static_cast<size_t>(node.boneIndex)];
-        palette[static_cast<size_t>(node.boneIndex)] =
-            skeleton.rootInverseTransform * global * bone.offsetMatrix;
-    }
-
-    for (int child : node.children) {
-        EvaluateNode(skeleton, clip, child, global, ticks, palette, nodeGlobals, rootMotion);
-    }
 }
 
 } // namespace
@@ -329,47 +242,42 @@ NodeLocalPose BlendNodePose(const asset::SkeletonNode& node,
     return blended;
 }
 
-void EvaluateNBlendedNodeRecursive(const asset::Skeleton& skeleton,
-                                   const std::vector<WeightedClip>& clips,
+void EvaluateNBlendedNodeRecursive(const NBlendedEvaluation& eval,
                                    int nodeIndex,
-                                   const math::Matrix4& parentGlobal,
-                                   std::vector<math::Matrix4>& palette,
-                                   std::vector<math::Matrix4>& nodeGlobals,
-                                   std::vector<uint8_t>& visited,
-                                   BlendedLocalPoseWorkspace& localPoses, AnimationWorkRow* observation)
+                                   const math::Matrix4& parentGlobal)
 {
+    const asset::Skeleton& skeleton = eval.skeleton;
     if (nodeIndex < 0 || nodeIndex >= static_cast<int>(skeleton.nodes.size())) {
         return;
     }
     // 壊れたキャッシュの循環参照でフレームが返らなくならないよう、各ノードは一度だけ処理する。
-    if (visited[static_cast<size_t>(nodeIndex)] != 0) {
+    if (eval.visited[static_cast<size_t>(nodeIndex)] != 0) {
         return;
     }
-    visited[static_cast<size_t>(nodeIndex)] = 1;
+    eval.visited[static_cast<size_t>(nodeIndex)] = 1;
     const auto& node = skeleton.nodes[static_cast<size_t>(nodeIndex)];
     const NodeLocalPose blended =
-        localPoses.Sample(static_cast<size_t>(nodeIndex), node, clips);
+        eval.localPoses.Sample(static_cast<size_t>(nodeIndex), node, eval.clips);
     const math::Matrix4 global =
         parentGlobal * math::Matrix4::TRS(
             blended.translation, blended.rotation, blended.scale);
 
-    if (nodeIndex < static_cast<int>(nodeGlobals.size())) {
-        nodeGlobals[static_cast<size_t>(nodeIndex)] = global;
+    if (nodeIndex < static_cast<int>(eval.nodeGlobals.size())) {
+        eval.nodeGlobals[static_cast<size_t>(nodeIndex)] = global;
     }
     if (node.boneIndex >= 0 &&
-        node.boneIndex < static_cast<int>(palette.size()) &&
+        node.boneIndex < static_cast<int>(eval.palette.size()) &&
         node.boneIndex < static_cast<int>(skeleton.bones.size())) {
         const auto& bone = skeleton.bones[static_cast<size_t>(node.boneIndex)];
-        palette[static_cast<size_t>(node.boneIndex)] =
+        eval.palette[static_cast<size_t>(node.boneIndex)] =
             skeleton.rootInverseTransform * global * bone.offsetMatrix;
         // 実際に計算して書き込んだ有効な FK だけを数え、ボーン数・容量による代用や追加走査を避ける。
-        if (observation) {
-            ++observation->legacyEvaluatedBoneWrites;
+        if (eval.observation) {
+            ++eval.observation->legacyEvaluatedBoneWrites;
         }
     }
     for (int child : node.children) {
-        EvaluateNBlendedNodeRecursive(
-            skeleton, clips, child, global, palette, nodeGlobals, visited, localPoses, observation);
+        EvaluateNBlendedNodeRecursive(eval, child, global);
     }
 }
 

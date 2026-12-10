@@ -145,6 +145,100 @@ std::vector<float> ComputeGradientBandWeights(
     return weights;
 }
 
+/// @note 原点に最も近いモーションの添字と、その原点からの距離の 2 乗。
+struct OriginMotion {
+    size_t index    = 0;                                  ///< 原点に最も近いモーションの添字。
+    float  distance = std::numeric_limits<float>::max();  ///< 原点からの距離の 2 乗。
+};
+
+/// @note 原点に最も近いモーションを探す。モーションが無ければ index は motions.size() になる。
+OriginMotion FindOriginMotion(const std::vector<const BlendTreeMotion*>& motions)
+{
+    OriginMotion origin;
+    origin.index = motions.size();
+    for (size_t i = 0; i < motions.size(); ++i) {
+        const float distance =
+            motions[i]->posX * motions[i]->posX + motions[i]->posY * motions[i]->posY;
+        if (distance < origin.distance) {
+            origin.distance = distance;
+            origin.index = i;
+        }
+    }
+    return origin;
+}
+
+/// @note SimpleDirectional の、原点以外のモーションを方向だけの単位位置へ直したもの。
+struct DirectionalMotions {
+    std::vector<BlendTreeMotion> normalized;  ///< 単位位置へ直したモーション。
+    std::vector<size_t>          indices;     ///< normalized の各要素が元の列で何番目か。
+};
+
+/// @note 原点のモーションと、原点にある (大きさが 0 の) モーションを除いて、方向だけの単位位置へ直して集める。
+DirectionalMotions CollectDirectionalMotions(const std::vector<const BlendTreeMotion*>& motions,
+                                             const OriginMotion& origin)
+{
+    DirectionalMotions result;
+    result.normalized.reserve(motions.size());
+    for (size_t i = 0; i < motions.size(); ++i) {
+        if (i == origin.index && origin.distance <= math::EPSILON) {
+            continue;
+        }
+        const float motionMagnitude = std::sqrt(
+            motions[i]->posX * motions[i]->posX +
+            motions[i]->posY * motions[i]->posY);
+        if (motionMagnitude <= math::EPSILON) {
+            continue;
+        }
+        result.normalized.push_back(*motions[i]);
+        result.normalized.back().posX /= motionMagnitude;
+        result.normalized.back().posY /= motionMagnitude;
+        result.indices.push_back(i);
+    }
+    return result;
+}
+
+/// @note SimpleDirectional の重み。入力が原点付近なら原点のモーションだけを使い、
+/// そうでなければ方向のモーションの重みを入力の大きさの分だけ配分して、残りを原点のモーションへ回す。
+std::vector<float> ComputeSimpleDirectionalWeights(
+    const std::vector<const BlendTreeMotion*>& motions, float px, float py)
+{
+    // 原点に最も近いモーションを探す。入力が原点付近なら、そのモーションだけを使う。
+    const OriginMotion origin = FindOriginMotion(motions);
+
+    std::vector<float> weights;
+    const float magnitude = std::sqrt(px * px + py * py);
+    if (magnitude <= math::EPSILON) {
+        weights.assign(motions.size(), 0.0f);
+        weights[origin.index] = 1.0f;
+        return weights;
+    }
+
+    // 原点以外のモーションを、方向だけの単位位置に直して集める。
+    const DirectionalMotions directionalMotions = CollectDirectionalMotions(motions, origin);
+    std::vector<const BlendTreeMotion*> directional;
+    directional.reserve(directionalMotions.normalized.size());
+    for (const auto& motion : directionalMotions.normalized) {
+        directional.push_back(&motion);
+    }
+
+    // 方向のモーションの重みを求めて、入力の大きさの分だけ配分する。残りは原点のモーションへ回す。
+    weights.assign(motions.size(), 0.0f);
+    const float directionAmount = std::clamp(magnitude, 0.0f, 1.0f);
+    if (directional.empty()) {
+        weights[origin.index] = 1.0f;
+        return weights;
+    }
+    const auto directionalWeights =
+        ComputeGradientBandWeights(directional, px / magnitude, py / magnitude);
+    if (origin.distance <= math::EPSILON) {
+        weights[origin.index] = 1.0f - directionAmount;
+    }
+    for (size_t i = 0; i < directionalWeights.size(); ++i) {
+        weights[directionalMotions.indices[i]] = directionalWeights[i] * directionAmount;
+    }
+    return weights;
+}
+
 std::vector<WeightedMotion> Compute2DWeights(const AnimatorComponent& animator,
                                              const BlendTree2D& tree)
 {
@@ -155,8 +249,8 @@ std::vector<WeightedMotion> Compute2DWeights(const AnimatorComponent& animator,
 
     // 入力の値は、減衰が有効なら減衰済みの値、無効なら Animator のパラメーターから取る。
     const bool damped = tree.dampTime > math::EPSILON && tree.dampedValueInitialized;
-    float px = damped ? tree.dampedX : animator.GetFloat(tree.paramX);
-    float py = damped ? tree.dampedY : animator.GetFloat(tree.paramY);
+    const float px = damped ? tree.dampedX : animator.GetFloat(tree.paramX);
+    const float py = damped ? tree.dampedY : animator.GetFloat(tree.paramY);
     // 有効なモーションだけを集める。
     std::vector<const BlendTreeMotion*> motions;
     motions.reserve(tree.motions.size());
@@ -165,71 +259,9 @@ std::vector<WeightedMotion> Compute2DWeights(const AnimatorComponent& animator,
     }
 
     // ブレンドの種類ごとに、入力点に対する各モーションの重みを求める。
-    std::vector<float> weights;
-    if (tree.type == BlendTree2DType::SimpleDirectional) {
-        // 原点に最も近いモーションを探す。入力が原点付近なら、そのモーションだけを使う。
-        size_t origin = motions.size();
-        float originDistance = std::numeric_limits<float>::max();
-        for (size_t i = 0; i < motions.size(); ++i) {
-            const float distance =
-                motions[i]->posX * motions[i]->posX + motions[i]->posY * motions[i]->posY;
-            if (distance < originDistance) {
-                originDistance = distance;
-                origin = i;
-            }
-        }
-
-        const float magnitude = std::sqrt(px * px + py * py);
-        if (magnitude <= math::EPSILON) {
-            weights.assign(motions.size(), 0.0f);
-            weights[origin] = 1.0f;
-        } else {
-            // 原点以外のモーションを、方向だけの単位位置に直して集める。
-            std::vector<const BlendTreeMotion*> directional;
-            std::vector<BlendTreeMotion> normalizedDirectional;
-            std::vector<size_t> directionalIndices;
-            normalizedDirectional.reserve(motions.size());
-            for (size_t i = 0; i < motions.size(); ++i) {
-                if (i == origin && originDistance <= math::EPSILON) {
-                    continue;
-                }
-                const float motionMagnitude = std::sqrt(
-                    motions[i]->posX * motions[i]->posX +
-                    motions[i]->posY * motions[i]->posY);
-                if (motionMagnitude <= math::EPSILON) {
-                    continue;
-                }
-                normalizedDirectional.push_back(*motions[i]);
-                normalizedDirectional.back().posX /= motionMagnitude;
-                normalizedDirectional.back().posY /= motionMagnitude;
-                directionalIndices.push_back(i);
-            }
-            directional.reserve(normalizedDirectional.size());
-            for (const auto& motion : normalizedDirectional) {
-                directional.push_back(&motion);
-            }
-
-            // 方向のモーションの重みを求めて、入力の大きさの分だけ配分する。残りは原点のモーションへ回す。
-            weights.assign(motions.size(), 0.0f);
-            const float directionAmount = std::clamp(magnitude, 0.0f, 1.0f);
-            if (directional.empty()) {
-                weights[origin] = 1.0f;
-            } else {
-                const auto directionalWeights =
-                    ComputeGradientBandWeights(
-                        directional, px / magnitude, py / magnitude);
-                if (originDistance <= math::EPSILON) {
-                    weights[origin] = 1.0f - directionAmount;
-                }
-                for (size_t i = 0; i < directionalWeights.size(); ++i) {
-                    weights[directionalIndices[i]] =
-                        directionalWeights[i] * directionAmount;
-                }
-            }
-        }
-    } else {
-        weights = ComputeGradientBandWeights(motions, px, py);
-    }
+    const std::vector<float> weights = tree.type == BlendTree2DType::SimpleDirectional
+        ? ComputeSimpleDirectionalWeights(motions, px, py)
+        : ComputeGradientBandWeights(motions, px, py);
 
     // 重みを持つモーションだけを結果へ移す。
     for (size_t i = 0; i < motions.size(); ++i)

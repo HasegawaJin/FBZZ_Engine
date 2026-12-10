@@ -543,14 +543,14 @@ TEST_F(AnimationSamplingTest, ActorCollectorIntegrationRejectsNestedFrameAndRemo
     if(scene::AnimationActorTraceRequested()) {
         ASSERT_EQ(ActorTraceTestEnv("FBZZ_ANIMATION_ACTOR_TRACE_WARMUP"),"0");
         ASSERT_EQ(ActorTraceTestEnv("FBZZ_ANIMATION_ACTOR_TRACE_SAMPLES"),"1");
-        scene::AnimationActorFrame frame(true,resources.Lifetime().FrameStamp(),worldScene.GetRenderSceneGeneration(),resources.Lifetime().CurrentEpoch().GetGeneration(),resources.GetInstanceId(),Time::frameCount,Time::deltaTime,Time::unscaledDeltaTime);
+        scene::AnimationActorFrame frame(true,{resources.Lifetime().FrameStamp(),worldScene.GetRenderSceneGeneration(),resources.Lifetime().CurrentEpoch().GetGeneration(),resources.GetInstanceId()},Time::frameCount,Time::deltaTime,Time::unscaledDeltaTime);
         ASSERT_TRUE(frame.Active());
         frame.SetPopulation(1);
         auto* row = frame.BeginActor(entity.index, entity.generation, lifetime, 0.01f, 1.0f);
         ASSERT_NE(row, nullptr);
         scene::AnimationActorScope outer(row);
         {
-            scene::AnimationActorFrame nested(true,resources.Lifetime().FrameStamp(),worldScene.GetRenderSceneGeneration(),resources.Lifetime().CurrentEpoch().GetGeneration(),resources.GetInstanceId(),Time::frameCount,Time::deltaTime,Time::unscaledDeltaTime);
+            scene::AnimationActorFrame nested(true,{resources.Lifetime().FrameStamp(),worldScene.GetRenderSceneGeneration(),resources.Lifetime().CurrentEpoch().GetGeneration(),resources.GetInstanceId()},Time::frameCount,Time::deltaTime,Time::unscaledDeltaTime);
             EXPECT_FALSE(nested.Active());
             scene::AnimationActorScope inactive(nullptr);
             EXPECT_EQ(scene::CurrentAnimationActorRow(), nullptr);

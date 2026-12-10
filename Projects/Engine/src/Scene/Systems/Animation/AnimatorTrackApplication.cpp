@@ -164,17 +164,18 @@ void ApplyPropertyTracks(GameObject& root,
 }
 
 void DispatchAnimationEvents(GameObject& owner,
-                              AnimatorComponent& animator,
-                              const asset::AnimationClip& clip,
-                             float previousTime,
-                             float currentTime,
-                             bool looped,
-                             bool reverse,
+                             AnimatorComponent& animator,
+                             const asset::AnimationClip& clip,
+                             const AnimationEventWindow& window,
                              std::uint64_t frameCount)
 {
     if (clip.events.empty()) {
         return;
     }
+    const float previousTime = window.previousTime;
+    const float currentTime = window.currentTime;
+    const bool looped = window.looped;
+    const bool reverse = window.reverse;
     ScriptComponent* scripts = owner.GetComponent<ScriptComponent>();
     const float duration = static_cast<float>(clip.GetDurationSeconds());
     for (const auto& event : clip.events) {

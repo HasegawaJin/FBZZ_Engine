@@ -37,25 +37,52 @@ public:
         frame = {first, (std::min)(first + 1u,bake.frameCount - 1u),static_cast<float>(position - first),0};
         return asset::BoneBakeStatus::OK;
     }
-    asset::BoneBakeStatus Evaluate(uint64_t frameSerial, int generation, uint32_t rate,
-        const std::shared_ptr<const asset::BakedBoneAnimation>& source, asset::BakedBoneFrame& frame,
-        const std::shared_ptr<const asset::BakedBoneAnimation>& target, asset::BakedBoneFrame& targetFrame, float weight,
-        std::vector<math::Matrix4>& palette, std::vector<math::Matrix4>& globals,
-        asset::BakedBoneWorkspace& workspace, bool& hit)
+    /// @note 共有キャッシュを無効にする条件。フレーム通番・世代・丸め率のどれかが変わるとキャッシュを破棄する。
+    struct Share {
+        uint64_t frameSerial;  ///< 現在のフレーム通番。
+        int generation;        ///< ベイク資産の世代。
+        uint32_t rate;         ///< 時刻を丸める 1 秒あたりの間隔数。0 なら丸めず共有もしない。
+    };
+
+    /// @note 評価するクリップ 1 本分。bake が空のクリップは「無い」として扱う。
+    struct Clip {
+        const std::shared_ptr<const asset::BakedBoneAnimation>& bake;  ///< ベイク済みアニメーション。
+        asset::BakedBoneFrame& frame;                                  ///< 解決済みの 2 フレーム。丸め率があれば丸めた値へ書き換える。
+    };
+
+    /// @note 評価結果の書き込み先。
+    struct Output {
+        std::vector<math::Matrix4>& palette;   ///< スキニング行列。
+        std::vector<math::Matrix4>& globals;   ///< ノードのグローバル行列。
+        asset::BakedBoneWorkspace& workspace;  ///< 評価の作業領域。
+    };
+
+    asset::BoneBakeStatus Evaluate(const Share& share, const Clip& sourceClip, const Clip& targetClip,
+        float weight, const Output& out, bool& hit)
     {
+        const auto& source = sourceClip.bake;
+        auto& frame = sourceClip.frame;
+        const auto& target = targetClip.bake;
+        auto& targetFrame = targetClip.frame;
+        auto& palette = out.palette;
+        auto& globals = out.globals;
+        auto& workspace = out.workspace;
+        const uint32_t rate = share.rate;
         hit = false;
         if (!source) {
             return asset::BoneBakeStatus::INVALID_DATA;
         }
-        if (m_frame != frameSerial || m_generation != generation || m_rate != rate) {
+        if (m_frame != share.frameSerial || m_generation != share.generation || m_rate != rate) {
             m_entries.clear();
             m_payloadBytes = 0;
-            m_frame = frameSerial;
-            m_generation = generation;
+            m_frame = share.frameSerial;
+            m_generation = share.generation;
             m_rate = rate;
         }
-        if (rate == 0) return asset::EvaluateBakedBoneAnimation(*source,frame,palette,globals,target.get(),
-                                                               target ? &targetFrame : nullptr,weight,&workspace);
+        if (rate == 0) {
+            return asset::EvaluateBakedBoneAnimation(*source,frame,palette,globals,
+                                                     {target.get(),target ? &targetFrame : nullptr,weight,&workspace});
+        }
         if (const auto status = Quantize(*source,rate,frame); status != asset::BoneBakeStatus::OK) {
             return status;
         }
@@ -76,8 +103,8 @@ public:
             hit = true;
             return asset::BoneBakeStatus::OK;
         }
-        const auto status = asset::EvaluateBakedBoneAnimation(*source,frame,palette,globals,target.get(),
-                                                             target ? &targetFrame : nullptr,weight,&workspace);
+        const auto status = asset::EvaluateBakedBoneAnimation(*source,frame,palette,globals,
+                                                             {target.get(),target ? &targetFrame : nullptr,weight,&workspace});
         if (status != asset::BoneBakeStatus::OK) {
             return status;
         }

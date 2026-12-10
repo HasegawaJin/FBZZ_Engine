@@ -82,30 +82,27 @@ GameObject* BoneObject(Scene& scene, const SkinnedMeshRenderer& renderer, int no
     return scene.GetGameObject(renderer.nodeEntities[static_cast<std::size_t>(nodeIndex)]);
 }
 
-void CommitBoneWorldPose(Scene& scene,
-                         const asset::Skeleton& skeleton,
-                         const SkinnedMeshRenderer& renderer,
-                         AnimatorComponent& animator,
-                         const math::Matrix4& ownerInv,
+void CommitBoneWorldPose(const BonePoseTarget& target,
                          int nodeIndex,
                          const math::Vector3& worldPosition,
                          const math::Quaternion& worldRotation,
                          const math::Vector3& worldScale)
 {
+    AnimatorComponent& animator = target.animator;
     if (nodeIndex < 0 ||
-        nodeIndex >= static_cast<int>(renderer.nodeEntities.size()) ||
+        nodeIndex >= static_cast<int>(target.renderer.nodeEntities.size()) ||
         nodeIndex >= static_cast<int>(animator.nodeGlobalTransforms.size())) {
         return;
     }
 
     const math::Matrix4 rootTransform =
-        math::Matrix4::Inverse(skeleton.rootInverseTransform);
+        math::Matrix4::Inverse(target.skeleton.rootInverseTransform);
     animator.nodeGlobalTransforms[static_cast<std::size_t>(nodeIndex)] =
-        rootTransform * ownerInv *
+        rootTransform * target.ownerInv *
         math::Matrix4::TRS(worldPosition, worldRotation, worldScale);
-    RecalcBoneMatrix(skeleton, animator.nodeGlobalTransforms, animator.boneMatrices, nodeIndex);
+    RecalcBoneMatrix(target.skeleton, animator.nodeGlobalTransforms, animator.boneMatrices, nodeIndex);
 
-    if (GameObject* bone = BoneObject(scene, renderer, nodeIndex)) {
+    if (GameObject* bone = BoneObject(target.scene, target.renderer, nodeIndex)) {
         SetWorldPose(*bone, worldPosition, worldRotation, worldScale);
     }
 }

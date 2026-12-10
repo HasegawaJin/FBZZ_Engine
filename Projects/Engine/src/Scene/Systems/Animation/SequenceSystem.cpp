@@ -240,6 +240,87 @@ void ReleaseSlot(AnimatorComponent& animator,
     runtime.activeClip = -1;
 }
 
+/// @note 時刻 t を含むクリップの区間。active が負なら該当なし。
+struct ClipRegion {
+    int    active = -1;   ///< 区間に入ったクリップの添字。無ければ -1。
+    double start  = 0.0;  ///< 区間の開始 (秒)。
+    double end    = 0.0;  ///< 区間の終了 (秒)。
+    double length = 0.0;  ///< クリップ自身の長さ (秒)。
+};
+
+/// @note 現在の時刻を含むクリップの区間を探す。
+ClipRegion FindClipRegion(AnimatorComponent& animator,
+                          const asset::SequenceTrack& track,
+                          double t,
+                          double sequenceDuration)
+{
+    ClipRegion region;
+    for (size_t i = 0; i < track.animationClips.size(); ++i) {
+        const auto& clip = track.animationClips[i];
+        const asset::AnimationClip* loaded =
+            animation_clip_detail::FindClipBySource(animator, clip.sourcePath, clip.clipName);
+        const double length = loaded ? loaded->GetDurationSeconds() : 0.0;
+        const double end = ClipRegionEnd(track, i, length, sequenceDuration);
+        if (t < clip.start || t >= end) {
+            continue;
+        }
+        region.active = static_cast<int>(i);
+        region.start  = clip.start;
+        region.end    = end;
+        region.length = length;
+        break;
+    }
+    return region;
+}
+
+/// @note クリップが切り替わったときに、レイヤーのスロットへ設定を写す。
+void SwitchSlotClip(AnimationLayer& layer,
+                    SequenceTrackRuntime& runtime,
+                    const asset::SequenceAnimationClip& clip,
+                    int active)
+{
+    layer.slot.sourcePath      = clip.sourcePath;
+    layer.slot.clipName        = clip.clipName;
+    layer.slot.speed           = clip.speed;
+    layer.slot.loop            = clip.loop;
+    layer.slot.fadeInDuration  = clip.blendIn;
+    layer.slot.fadeOutDuration = clip.blendOut;
+    layer.slot.stopping        = false;
+    layer.slot.active          = true;
+    runtime.activeClip = active;
+    runtime.slotActive = true;
+}
+
+/// @note 区間内の時刻から、クリップ内の時刻を求める。ループなら巻き戻し、そうでなければ端で止める。
+double ClipLocalTime(const asset::SequenceAnimationClip& clip, double t, const ClipRegion& region)
+{
+    double local = (t - region.start) * static_cast<double>(clip.speed) + clip.clipIn;
+    if (region.length > 0.0) {
+        if (clip.loop) {
+            local = std::fmod(local, region.length);
+            if (local < 0.0) {
+                local += region.length;
+            }
+        } else {
+            local = std::clamp(local, 0.0, region.length);
+        }
+    }
+    return local;
+}
+
+/// @note 区間の両端のフェードイン・フェードアウトから、スロットの重みを求める。
+float ClipSlotWeight(const asset::SequenceAnimationClip& clip, double t, const ClipRegion& region)
+{
+    float weight = 1.0f;
+    if (clip.blendIn > 0.0f) {
+        weight = (std::min)(weight, static_cast<float>((t - region.start) / clip.blendIn));
+    }
+    if (clip.blendOut > 0.0f) {
+        weight = (std::min)(weight, static_cast<float>((region.end - t) / clip.blendOut));
+    }
+    return std::clamp(weight, 0.0f, 1.0f);
+}
+
 void ApplyAnimationTrack(const asset::SequenceTrack& track,
                          SequenceTrackRuntime& runtime,
                          GameObject& target,
@@ -264,75 +345,25 @@ void ApplyAnimationTrack(const asset::SequenceTrack& track,
         return;
     }
 
-    // 現在の時刻を含むクリップの区間を探す。
-    int active = -1;
-    double regionStart = 0.0;
-    double regionEnd   = 0.0;
-    double clipLength  = 0.0;
-    for (size_t i = 0; i < track.animationClips.size(); ++i) {
-        const auto& clip = track.animationClips[i];
-        const asset::AnimationClip* loaded =
-            animation_clip_detail::FindClipBySource(*animator, clip.sourcePath, clip.clipName);
-        const double length = loaded ? loaded->GetDurationSeconds() : 0.0;
-        const double end = ClipRegionEnd(track, i, length, sequenceDuration);
-        if (t < clip.start || t >= end) {
-            continue;
-        }
-        active      = static_cast<int>(i);
-        regionStart = clip.start;
-        regionEnd   = end;
-        clipLength  = length;
-        break;
-    }
+    const ClipRegion region = FindClipRegion(*animator, track, t, sequenceDuration);
 
     // 区間に入っているクリップが無ければ、スロットを解放する。
-    if (active < 0) {
+    if (region.active < 0) {
         if (runtime.slotActive) {
             ReleaseSlot(*animator, track.layerName, runtime, false);
         }
         return;
     }
 
-    // クリップが切り替わったら、レイヤーのスロットへ設定を写す。
-    const auto& clip = track.animationClips[static_cast<size_t>(active)];
-    if (runtime.activeClip != active) {
-        layer->slot.sourcePath      = clip.sourcePath;
-        layer->slot.clipName        = clip.clipName;
-        layer->slot.speed           = clip.speed;
-        layer->slot.loop            = clip.loop;
-        layer->slot.fadeInDuration  = clip.blendIn;
-        layer->slot.fadeOutDuration = clip.blendOut;
-        layer->slot.stopping        = false;
-        layer->slot.active          = true;
-        runtime.activeClip = active;
-        runtime.slotActive = true;
+    const auto& clip = track.animationClips[static_cast<size_t>(region.active)];
+    if (runtime.activeClip != region.active) {
+        SwitchSlotClip(*layer, runtime, clip, region.active);
     }
 
     // 時刻とフェードは演出が持つ。Animator に進めさせない。
     layer->slot.driven = true;
-
-    // 区間内の時刻から、クリップ内の時刻を求めて、スロットへ書く。
-    double local = (t - regionStart) * static_cast<double>(clip.speed) + clip.clipIn;
-    if (clipLength > 0.0) {
-        if (clip.loop) {
-            local = std::fmod(local, clipLength);
-            if (local < 0.0) {
-                local += clipLength;
-            }
-        } else {
-            local = std::clamp(local, 0.0, clipLength);
-        }
-    }
-    layer->slot.time = static_cast<float>(local);
-
-    float weight = 1.0f;
-    if (clip.blendIn > 0.0f) {
-        weight = (std::min)(weight, static_cast<float>((t - regionStart) / clip.blendIn));
-    }
-    if (clip.blendOut > 0.0f) {
-        weight = (std::min)(weight, static_cast<float>((regionEnd - t) / clip.blendOut));
-    }
-    layer->slot.weight = std::clamp(weight, 0.0f, 1.0f);
+    layer->slot.time   = static_cast<float>(ClipLocalTime(clip, t, region));
+    layer->slot.weight = ClipSlotWeight(clip, t, region);
 }
 
 /// @name 音声
@@ -636,6 +667,92 @@ void EvaluateContinuous(PlayerContext& pc, double t, bool scrubbing)
     }
 }
 
+/// @note イベントトラック: 区間 (from, to] にあるキーを全部発火する。
+void FireEventTrack(PlayerContext& pc, size_t index, const asset::SequenceTrack& track,
+                    double from, double to)
+{
+    GameObject* target = track.binding.empty() ? nullptr : TrackTarget(pc, index);
+    if (!track.binding.empty() && !target) {
+        return;
+    }
+    // 1 フレームで複数キーをまたいだら全部発火する。落ちたフレームで
+    // 「戻す合図」だけが消えると、操作が返ってこない形で壊れる。
+    for (const auto& key : track.eventKeys) {
+        if (key.time <= from || key.time > to) {
+            continue;
+        }
+        DispatchSequenceEvent(target, key, key.time, pc.displayName);
+    }
+}
+
+/// @note 音声クリップの開始で再生を始める。ループするクリップは再生要求を立て、そうでなければワンショットを積む。
+void StartAudioClip(AudioSourceComponent& source, SequenceTrackRuntime& runtime,
+                    const asset::SequenceAudioClip& clip, size_t clipIndex)
+{
+    if (!clip.bus.empty()) {
+        source.busName = clip.bus;
+    }
+    if (!clip.loop) {
+        PushOneShot(source, clip);
+        return;
+    }
+    source.clipPath      = clip.clipPath;
+    source.volume        = clip.volume;
+    source.enabled       = true;
+    source.m_pendingPlay = true;
+    source.m_pendingStop = false;
+    runtime.loopingClip  = static_cast<int>(clipIndex);
+}
+
+/// @note 音声トラック: クリップの開始で再生を始め、ループするクリップは終了時刻で止める。
+void FireAudioTrack(PlayerContext& pc, size_t index, const asset::SequenceTrack& track,
+                    double from, double to)
+{
+    GameObject* target = TrackTarget(pc, index);
+    auto* source = target ? target->GetComponent<AudioSourceComponent>() : nullptr;
+    if (!source) {
+        return;
+    }
+    SequenceTrackRuntime& runtime = pc.player.trackRuntime[index];
+    for (size_t clipIndex = 0; clipIndex < track.audioClips.size(); ++clipIndex) {
+        const auto& clip = track.audioClips[clipIndex];
+        if (clip.start > from && clip.start <= to) {
+            StartAudioClip(*source, runtime, clip, clipIndex);
+        }
+        if (clip.loop && clip.end > 0.0 && clip.end > from && clip.end <= to &&
+            runtime.loopingClip == static_cast<int>(clipIndex)) {
+            source->m_pendingStop = true;
+            source->m_pendingPlay = false;
+            runtime.loopingClip   = -1;
+        }
+    }
+}
+
+/// @note VFX トラック: クリップの開始で再開 (または最初から再生) し、終了時刻で停止する。
+void FireVfxTrack(PlayerContext& pc, size_t index, const asset::SequenceTrack& track,
+                  double from, double to)
+{
+    GameObject* target = TrackTarget(pc, index);
+    auto* vfx = target ? target->GetComponent<VFXComponent>() : nullptr;
+    if (!vfx) {
+        return;
+    }
+    for (const auto& clip : track.vfxClips) {
+        if (clip.start > from && clip.start <= to) {
+            vfx->editorScrubTime = -1.0f;
+            if (clip.restart) {
+                vfx->Restart();
+            }
+            else {
+                vfx->Resume();
+            }
+        }
+        if (clip.end > 0.0 && clip.end > from && clip.end <= to) {
+            vfx->Stop();
+        }
+    }
+}
+
 /// @note 離散トラックを半開区間 (from, to] で発火する。
 void EvaluateDiscrete(PlayerContext& pc, double from, double to)
 {
@@ -650,80 +767,16 @@ void EvaluateDiscrete(PlayerContext& pc, double from, double to)
         if (track.muted) {
             continue;
         }
-        SequenceTrackRuntime& runtime = pc.player.trackRuntime[i];
-
         switch (track.type) {
-        case asset::SequenceTrackType::Event: {
-            GameObject* target = track.binding.empty() ? nullptr : TrackTarget(pc, i);
-            if (!track.binding.empty() && !target) {
-                break;
-            }
-            // 1 フレームで複数キーをまたいだら全部発火する。落ちたフレームで
-            // 「戻す合図」だけが消えると、操作が返ってこない形で壊れる。
-            for (const auto& key : track.eventKeys) {
-                if (key.time <= from || key.time > to) {
-                    continue;
-                }
-                DispatchSequenceEvent(target, key, key.time, pc.displayName);
-            }
+        case asset::SequenceTrackType::Event:
+            FireEventTrack(pc, i, track, from, to);
             break;
-        }
-        // 音声トラック: クリップの開始で再生を始め、ループするクリップは終了時刻で止める。
-        case asset::SequenceTrackType::Audio: {
-            GameObject* target = TrackTarget(pc, i);
-            auto* source = target ? target->GetComponent<AudioSourceComponent>() : nullptr;
-            if (!source) {
-                break;
-            }
-            for (size_t clipIndex = 0; clipIndex < track.audioClips.size(); ++clipIndex) {
-                const auto& clip = track.audioClips[clipIndex];
-                if (clip.start > from && clip.start <= to) {
-                    if (!clip.bus.empty()) {
-                        source->busName = clip.bus;
-                    }
-                    if (clip.loop) {
-                        source->clipPath      = clip.clipPath;
-                        source->volume        = clip.volume;
-                        source->enabled       = true;
-                        source->m_pendingPlay = true;
-                        source->m_pendingStop = false;
-                        runtime.loopingClip   = static_cast<int>(clipIndex);
-                    } else {
-                        PushOneShot(*source, clip);
-                    }
-                }
-                if (clip.loop && clip.end > 0.0 && clip.end > from && clip.end <= to &&
-                    runtime.loopingClip == static_cast<int>(clipIndex)) {
-                    source->m_pendingStop = true;
-                    source->m_pendingPlay = false;
-                    runtime.loopingClip   = -1;
-                }
-            }
+        case asset::SequenceTrackType::Audio:
+            FireAudioTrack(pc, i, track, from, to);
             break;
-        }
-        // VFX トラック: クリップの開始で再開 (または最初から再生) し、終了時刻で停止する。
-        case asset::SequenceTrackType::VFX: {
-            GameObject* target = TrackTarget(pc, i);
-            auto* vfx = target ? target->GetComponent<VFXComponent>() : nullptr;
-            if (!vfx) {
-                break;
-            }
-            for (const auto& clip : track.vfxClips) {
-                if (clip.start > from && clip.start <= to) {
-                    vfx->editorScrubTime = -1.0f;
-                    if (clip.restart) {
-                        vfx->Restart();
-                    }
-                    else {
-                        vfx->Resume();
-                    }
-                }
-                if (clip.end > 0.0 && clip.end > from && clip.end <= to) {
-                    vfx->Stop();
-                }
-            }
+        case asset::SequenceTrackType::VFX:
+            FireVfxTrack(pc, i, track, from, to);
             break;
-        }
         default:
             break;
         }
@@ -778,85 +831,84 @@ void BeginPlayback(PlayerContext& pc)
     pc.player.timePrev = -kEventEpsilon;
 }
 
-void UpdatePlayer(SystemContext& ctx, GameObject& owner, SequencePlayerComponent& player)
+/// @note 再生するシーケンス資産を決める。編集中の中身が正本で、無ければディスクの .sequence を引く。
+/// パスも中身も無ければ、触ったものが残っていれば戻して nullptr を返す。
+const asset::SequenceAsset* ResolveSequenceAsset(Scene& scene, SequencePlayerComponent& player)
 {
-    // 未保存の編集があればそちらが正本。無ければディスクの .sequence を引く。
-    const asset::SequenceAsset* sequence = player.authoringSequence.get();
-    const int assetGeneration = asset::AssetManager::GetAssetGeneration();
-    if (!sequence) {
-        if (player.sequencePath.empty()) {
-            // パスも編集中の中身も無い。触ったものが残っていれば戻す。
-            if (player.appliedSequence) {
-                RestoreAll(ctx.scene, player);
-                player.trackRuntime.clear();
-                player.appliedSequence = nullptr;
-                player.playing = false;
-                player.editorSnapshot = false;
-            }
-            return;
-        }
-        const auto handle = asset::AssetManager::Load<asset::SequenceAsset>(player.sequencePath);
-        sequence = asset::AssetManager::Get<asset::SequenceAsset>(handle);
-        if (!sequence) {
-            return;
-        }
+    if (const asset::SequenceAsset* authoring = player.authoringSequence.get()) {
+        return authoring;
     }
-
-    // 参照先が入れ替わったら、まず「前の演出が触ったもの」を戻してから撮り直す。復帰は
-    // アセットを見ないので差し替え後でも正しく戻せる。世代の比較は再生中には効かせない
-    // (アセット世代は無関係な .mat の再読込でも進み、再生中に畳むとシェーダーを 1 枚
-    // 直しただけで演出が途中で止まる。世代は「編集中の取りこぼし防止」に限る)。
-    const bool sequenceChanged =
-        player.appliedSequence != static_cast<const void*>(sequence) ||
-        player.appliedAuthoringRevision != player.authoringRevision ||
-        player.trackRuntime.size() != sequence->tracks.size() ||
-        (!player.playing && player.appliedAssetGeneration != assetGeneration);
-    if (sequenceChanged) {
-        RestoreAll(ctx.scene, player);
-        player.trackRuntime.assign(sequence->tracks.size(), SequenceTrackRuntime{});
-        player.appliedSequence          = sequence;
-        player.appliedAuthoringRevision = player.authoringRevision;
-        player.appliedAssetGeneration   = assetGeneration;
-        player.playing        = false;
-        player.editorSnapshot = false;
-    }
-
-    PlayerContext pc{ ctx.scene, owner, player, *sequence,
-                      sequence->GetDurationSeconds(),
-                      sequence->name.empty() ? player.sequencePath : sequence->name,
-                      ctx.frameCount };
-
-    const asset::SequenceWrapMode wrapMode =
-        player.overrideAssetSettings ? player.wrapMode : sequence->wrapMode;
-    const asset::SequenceTimeMode timeMode =
-        player.overrideAssetSettings ? player.timeMode : sequence->timeMode;
-
-    // 編集中
-    if (!ctx.playing) {
-        player.awakeHandled = false;
-        player.pendingPlay  = false;
-        player.pendingStop  = false;
-        if (player.editorScrubTime >= 0.0f) {
-            // スクラブは「見るだけ」。撮り直しは 1 回きりにする。毎フレーム撮り直すと、
-            // 2 フレーム目のスナップショットが「演出が書き替えた後の姿勢」になり、
-            // 編集中のシーンが戻せなくなる。
-            if (!player.editorSnapshot) {
-                SnapshotAll(pc);
-                player.editorSnapshot = true;
-            }
-            const double t = std::clamp(static_cast<double>(player.editorScrubTime),
-                                        0.0, pc.duration);
-            EvaluateContinuous(pc, t, true);
-            player.time = t;
-        } else if (player.editorSnapshot) {
-            RestoreAll(pc.scene, pc.player);
+    if (player.sequencePath.empty()) {
+        // パスも編集中の中身も無い。触ったものが残っていれば戻す。
+        if (player.appliedSequence) {
+            RestoreAll(scene, player);
+            player.trackRuntime.clear();
+            player.appliedSequence = nullptr;
+            player.playing = false;
             player.editorSnapshot = false;
-            player.time = 0.0;
         }
+        return nullptr;
+    }
+    const auto handle = asset::AssetManager::Load<asset::SequenceAsset>(player.sequencePath);
+    return asset::AssetManager::Get<asset::SequenceAsset>(handle);
+}
+
+/// @note 参照先が入れ替わったら、まず「前の演出が触ったもの」を戻してから撮り直す。復帰は
+/// アセットを見ないので差し替え後でも正しく戻せる。世代の比較は再生中には効かせない
+/// (アセット世代は無関係な .mat の再読込でも進み、再生中に畳むとシェーダーを 1 枚
+/// 直しただけで演出が途中で止まる。世代は「編集中の取りこぼし防止」に限る)。
+void ResyncAppliedSequence(Scene& scene,
+                           SequencePlayerComponent& player,
+                           const asset::SequenceAsset& sequence,
+                           int assetGeneration)
+{
+    const bool sequenceChanged =
+        player.appliedSequence != static_cast<const void*>(&sequence) ||
+        player.appliedAuthoringRevision != player.authoringRevision ||
+        player.trackRuntime.size() != sequence.tracks.size() ||
+        (!player.playing && player.appliedAssetGeneration != assetGeneration);
+    if (!sequenceChanged) {
         return;
     }
+    RestoreAll(scene, player);
+    player.trackRuntime.assign(sequence.tracks.size(), SequenceTrackRuntime{});
+    player.appliedSequence          = &sequence;
+    player.appliedAuthoringRevision = player.authoringRevision;
+    player.appliedAssetGeneration   = assetGeneration;
+    player.playing        = false;
+    player.editorSnapshot = false;
+}
 
-    // Play セッション
+/// @note 編集中 (Play していない) の表示。スクラブ位置があればその時刻の絵を出し、無ければ元へ戻す。
+void UpdateEditorPreview(PlayerContext& pc)
+{
+    SequencePlayerComponent& player = pc.player;
+    player.awakeHandled = false;
+    player.pendingPlay  = false;
+    player.pendingStop  = false;
+    if (player.editorScrubTime >= 0.0f) {
+        // スクラブは「見るだけ」。撮り直しは 1 回きりにする。毎フレーム撮り直すと、
+        // 2 フレーム目のスナップショットが「演出が書き替えた後の姿勢」になり、
+        // 編集中のシーンが戻せなくなる。
+        if (!player.editorSnapshot) {
+            SnapshotAll(pc);
+            player.editorSnapshot = true;
+        }
+        const double t = std::clamp(static_cast<double>(player.editorScrubTime),
+                                    0.0, pc.duration);
+        EvaluateContinuous(pc, t, true);
+        player.time = t;
+    } else if (player.editorSnapshot) {
+        RestoreAll(pc.scene, pc.player);
+        player.editorSnapshot = false;
+        player.time = 0.0;
+    }
+}
+
+/// @note Play セッション中の再生・停止・シーク要求を、この順で処理する。
+void HandlePlayRequests(PlayerContext& pc)
+{
+    SequencePlayerComponent& player = pc.player;
     if (!player.awakeHandled) {
         player.awakeHandled = true;
         if (player.playOnAwake) {
@@ -880,51 +932,54 @@ void UpdatePlayer(SystemContext& ctx, GameObject& owner, SequencePlayerComponent
         player.timePrev = player.time;
         player.pendingSeek = -1.0;
     }
+}
 
-    if (!player.playing) {
-        return;
-    }
+/// @note 時間を進めた結果。
+struct PlaybackStep {
+    double t        = 0.0;    ///< 進めた後の時刻。
+    bool   wrapped  = false;  ///< ループで終端を越えたか。
+    bool   finished = false;  ///< Once で終端に達したか。
+};
 
-    if (player.paused || !ctx.simulating) {
-        // 止まっている間も絵は保つ。他のシステムが上書きした姿勢を毎フレーム引き戻す。
-        EvaluateContinuous(pc, player.time, false);
-        return;
-    }
-
-    // Unscaled は「止まっている画面の上で進めたい」演出専用。
-    // シーケンスから timeScale は書かない — 書き手を 2 つにすると、どちらが最後に
-    // 書いたかで結果が決まる。スローをかけるのは TimeManager 側の仕事。
-    const float rawDt = timeMode == asset::SequenceTimeMode::Unscaled
-        ? ctx.unscaledDeltaTime
-        : ctx.dt;
-    const double delta = static_cast<double>(rawDt) * static_cast<double>(player.speed);
-
-    const double from = player.timePrev;
-    double t = player.time + delta;
-    bool wrapped  = false;
-    bool finished = false;
-
-    if (pc.duration <= 0.0) {
-        t = 0.0;
+/// @note 時刻に delta を足し、ラップモードに従って範囲内へ収める。
+PlaybackStep StepPlaybackTime(double time,
+                              double delta,
+                              double duration,
+                              asset::SequenceWrapMode wrapMode)
+{
+    PlaybackStep step;
+    step.t = time + delta;
+    if (duration <= 0.0) {
+        step.t = 0.0;
     } else if (wrapMode == asset::SequenceWrapMode::Loop) {
-        if (t >= pc.duration) {
-            wrapped = true;
-            t = std::fmod(t, pc.duration);
-        } else if (t < 0.0) {
-            t = std::fmod(t, pc.duration) + pc.duration;
+        if (step.t >= duration) {
+            step.wrapped = true;
+            step.t = std::fmod(step.t, duration);
+        } else if (step.t < 0.0) {
+            step.t = std::fmod(step.t, duration) + duration;
         }
-    } else if (t >= pc.duration) {
-        t = pc.duration;
-        finished = wrapMode == asset::SequenceWrapMode::Once;
-    } else if (t < 0.0) {
-        t = 0.0;
+    } else if (step.t >= duration) {
+        step.t = duration;
+        step.finished = wrapMode == asset::SequenceWrapMode::Once;
+    } else if (step.t < 0.0) {
+        step.t = 0.0;
     }
+    return step;
+}
+
+/// @note 時間を delta 進め、連続値の評価と、跨いだ離散キーの発火を行う。終端に達した Once は停止する。
+void AdvancePlayback(PlayerContext& pc, double delta, asset::SequenceWrapMode wrapMode)
+{
+    SequencePlayerComponent& player = pc.player;
+    const double from = player.timePrev;
+    const PlaybackStep step = StepPlaybackTime(player.time, delta, pc.duration, wrapMode);
+    const double t = step.t;
 
     player.time = t;
     EvaluateContinuous(pc, t, false);
 
     // 逆再生・巻き戻しでは離散トラックを発火しない (合図は巻き戻せない)。
-    if (wrapped) {
+    if (step.wrapped) {
         EvaluateDiscrete(pc, from, pc.duration);
         EvaluateDiscrete(pc, -kEventEpsilon, t);
         player.timePrev = t;
@@ -935,10 +990,55 @@ void UpdatePlayer(SystemContext& ctx, GameObject& owner, SequencePlayerComponent
         player.timePrev = t;
     }
 
-    if (finished) {
+    if (step.finished) {
         StopPlayback(pc);
-        DispatchSequenceFinished(owner, pc.displayName);
+        DispatchSequenceFinished(pc.owner, pc.displayName);
     }
+}
+
+void UpdatePlayer(SystemContext& ctx, GameObject& owner, SequencePlayerComponent& player)
+{
+    const int assetGeneration = asset::AssetManager::GetAssetGeneration();
+    const asset::SequenceAsset* sequence = ResolveSequenceAsset(ctx.scene, player);
+    if (!sequence) {
+        return;
+    }
+    ResyncAppliedSequence(ctx.scene, player, *sequence, assetGeneration);
+
+    PlayerContext pc{ ctx.scene, owner, player, *sequence,
+                      sequence->GetDurationSeconds(),
+                      sequence->name.empty() ? player.sequencePath : sequence->name,
+                      ctx.frameCount };
+
+    if (!ctx.playing) {
+        UpdateEditorPreview(pc);
+        return;
+    }
+
+    HandlePlayRequests(pc);
+    if (!player.playing) {
+        return;
+    }
+
+    if (player.paused || !ctx.simulating) {
+        // 止まっている間も絵は保つ。他のシステムが上書きした姿勢を毎フレーム引き戻す。
+        EvaluateContinuous(pc, player.time, false);
+        return;
+    }
+
+    const asset::SequenceWrapMode wrapMode =
+        player.overrideAssetSettings ? player.wrapMode : sequence->wrapMode;
+    const asset::SequenceTimeMode timeMode =
+        player.overrideAssetSettings ? player.timeMode : sequence->timeMode;
+
+    // Unscaled は「止まっている画面の上で進めたい」演出専用。
+    // シーケンスから timeScale は書かない — 書き手を 2 つにすると、どちらが最後に
+    // 書いたかで結果が決まる。スローをかけるのは TimeManager 側の仕事。
+    const float rawDt = timeMode == asset::SequenceTimeMode::Unscaled
+        ? ctx.unscaledDeltaTime
+        : ctx.dt;
+    const double delta = static_cast<double>(rawDt) * static_cast<double>(player.speed);
+    AdvancePlayback(pc, delta, wrapMode);
 }
 
 } // namespace

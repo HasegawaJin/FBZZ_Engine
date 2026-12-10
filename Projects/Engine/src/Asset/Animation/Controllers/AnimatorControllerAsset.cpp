@@ -108,6 +108,114 @@ AnimatorGraphLayout ReadEditorLayout(const toml::table& table)
 }
 
 
+/// @brief ステートの配列を読み、テーブルでない要素を飛ばして追加する。
+/// @param[in] states 読み取り元の配列。無ければ nullptr。
+/// @param[in,out] out 追加先。
+void ReadStatesInto(const toml::array* states, std::vector<AnimationStateDefinition>& out)
+{
+    if (!states) {
+        return;
+    }
+    for (const auto& element : *states) {
+        const auto* stateTable = element.as_table();
+        if (!stateTable) {
+            continue;
+        }
+        out.push_back(animator_toml::ReadState<AnimationStateDefinition>(
+            *stateTable, animator_toml::InvalidEnumValues::PRESERVE));
+    }
+}
+
+/// @brief パラメーターの配列を読み、テーブルでない要素を飛ばして追加する。
+/// @param[in] parameters 読み取り元の配列。無ければ nullptr。
+/// @param[in,out] out 追加先。
+void ReadParametersInto(const toml::array* parameters, std::vector<scene::AnimatorParameter>& out)
+{
+    if (!parameters) {
+        return;
+    }
+    for (const auto& element : *parameters) {
+        const auto* parameterTable = element.as_table();
+        if (!parameterTable) {
+            continue;
+        }
+        scene::AnimatorParameter parameter;
+        parameter.name = (*parameterTable)["name"].value_or(std::string{});
+        parameter.type = static_cast<scene::ParamType>(
+            (*parameterTable)["type"].value_or(int64_t{0}));
+        parameter.floatValue =
+            static_cast<float>((*parameterTable)["floatValue"].value_or(0.0));
+        parameter.intValue = static_cast<int>(
+            (*parameterTable)["intValue"].value_or(int64_t{0}));
+        parameter.boolValue = (*parameterTable)["boolValue"].value_or(false);
+        out.push_back(std::move(parameter));
+    }
+}
+
+/// @brief リターゲットのボーン対応 1 件を読む。
+/// @param[in] mappingTable 読み取り元のテーブル。
+/// @return 読んだ対応。
+scene::RetargetBoneMapping ReadRetargetMapping(const toml::table& mappingTable)
+{
+    scene::RetargetBoneMapping mapping;
+    mapping.sourcePath = mappingTable["sourcePath"].value_or(std::string{});
+    mapping.targetPath = mappingTable["targetPath"].value_or(std::string{});
+    mapping.translationScale = static_cast<float>(
+        mappingTable["translationScale"].value_or(1.0));
+    if (const auto* rotation = mappingTable["rotationOffset"].as_array();
+        rotation && rotation->size() >= 4) {
+        mapping.rotationOffset = {
+            static_cast<float>((*rotation)[0].value_or(0.0)),
+            static_cast<float>((*rotation)[1].value_or(0.0)),
+            static_cast<float>((*rotation)[2].value_or(0.0)),
+            static_cast<float>((*rotation)[3].value_or(1.0))
+        };
+    }
+    return mapping;
+}
+
+/// @brief レイヤー 1 件 (基本設定・加算基準・ステートマシン・スロット・リターゲット) を読む。
+/// @param[in] layerTable 読み取り元のテーブル。
+/// @return 読んだレイヤー。
+AnimationLayerDefinition ReadLayer(const toml::table& layerTable)
+{
+    AnimationLayerDefinition layer;
+    layer.name = layerTable["name"].value_or(std::string{"Layer"});
+    layer.weight = static_cast<float>(layerTable["weight"].value_or(1.0));
+    layer.mode = static_cast<scene::AnimationLayerMode>(
+        layerTable["mode"].value_or(int64_t{0}));
+    layer.enabled = layerTable["enabled"].value_or(true);
+    layer.mask.path = layerTable["maskPath"].value_or(std::string{});
+    if (const auto* additive = layerTable["additiveReference"].as_table()) {
+        layer.additiveReference.sourcePath =
+            (*additive)["sourcePath"].value_or(std::string{});
+        layer.additiveReference.clipName =
+            (*additive)["clipName"].value_or(std::string{});
+        layer.additiveReference.time =
+            static_cast<float>((*additive)["time"].value_or(0.0));
+    }
+    layer.defaultStateName = layerTable["defaultStateName"].value_or(std::string{});
+    ReadStatesInto(layerTable["states"].as_array(), layer.states);
+    layer.anyStateTransitions = animator_toml::ReadTransitions(layerTable["anyStateTransitions"].as_array());
+    if (const auto* slot = layerTable["slot"].as_table()) {
+        layer.slot.fadeInDuration =
+            static_cast<float>((*slot)["fadeInDuration"].value_or(0.15));
+        layer.slot.fadeOutDuration =
+            static_cast<float>((*slot)["fadeOutDuration"].value_or(0.15));
+    }
+
+    if (const auto* mappings = layerTable["retargetMappings"].as_array()) {
+        for (const auto& mappingElement : *mappings) {
+            const auto* mappingTable = mappingElement.as_table();
+            if (!mappingTable) {
+                continue;
+            }
+            layer.retargetMappings.push_back(ReadRetargetMapping(*mappingTable));
+        }
+    }
+    return layer;
+}
+
 } // namespace
 
 bool SaveAnimatorControllerAsset(const std::string& path,
@@ -222,98 +330,16 @@ bool LoadAnimatorControllerAsset(const std::string& path,
 
     AnimatorControllerAsset loaded;
     loaded.defaultStateName = result["defaultStateName"].value_or(std::string{});
-    if (const auto* states = result["states"].as_array()) {
-        for (const auto& element : *states) {
-            const auto* stateTable = element.as_table();
-            if (!stateTable) {
-                continue;
-            }
-            AnimationStateDefinition state = animator_toml::ReadState<AnimationStateDefinition>(
-                *stateTable, animator_toml::InvalidEnumValues::PRESERVE);
-
-            loaded.states.push_back(std::move(state));
-        }
-    }
+    ReadStatesInto(result["states"].as_array(), loaded.states);
     loaded.anyStateTransitions = animator_toml::ReadTransitions(result["anyStateTransitions"].as_array());
-
-    if (const auto* parameters = result["parameters"].as_array()) {
-        for (const auto& element : *parameters) {
-            const auto* parameterTable = element.as_table();
-            if (!parameterTable) {
-                continue;
-            }
-            scene::AnimatorParameter parameter;
-            parameter.name = (*parameterTable)["name"].value_or(std::string{});
-            parameter.type = static_cast<scene::ParamType>(
-                (*parameterTable)["type"].value_or(int64_t{0}));
-            parameter.floatValue =
-                static_cast<float>((*parameterTable)["floatValue"].value_or(0.0));
-            parameter.intValue = static_cast<int>(
-                (*parameterTable)["intValue"].value_or(int64_t{0}));
-            parameter.boolValue = (*parameterTable)["boolValue"].value_or(false);
-            loaded.parameters.push_back(std::move(parameter));
-        }
-    }
+    ReadParametersInto(result["parameters"].as_array(), loaded.parameters);
     if (const auto* layers = result["layers"].as_array()) {
         for (const auto& element : *layers) {
             const auto* layerTable = element.as_table();
             if (!layerTable) {
                 continue;
             }
-            AnimationLayerDefinition layer;
-            layer.name = (*layerTable)["name"].value_or(std::string{"Layer"});
-            layer.weight = static_cast<float>((*layerTable)["weight"].value_or(1.0));
-            layer.mode = static_cast<scene::AnimationLayerMode>(
-                (*layerTable)["mode"].value_or(int64_t{0}));
-            layer.enabled = (*layerTable)["enabled"].value_or(true);
-            layer.mask.path = (*layerTable)["maskPath"].value_or(std::string{});
-            if (const auto* additive = (*layerTable)["additiveReference"].as_table()) {
-                layer.additiveReference.sourcePath =
-                    (*additive)["sourcePath"].value_or(std::string{});
-                layer.additiveReference.clipName =
-                    (*additive)["clipName"].value_or(std::string{});
-                layer.additiveReference.time =
-                    static_cast<float>((*additive)["time"].value_or(0.0));
-            }
-            layer.defaultStateName = (*layerTable)["defaultStateName"].value_or(std::string{});
-            if (const auto* layerStates = (*layerTable)["states"].as_array())
-                for (const auto& stateElement : *layerStates)
-                    if (const auto* stateTable = stateElement.as_table()) {
-                        layer.states.push_back(animator_toml::ReadState<AnimationStateDefinition>(
-                            *stateTable, animator_toml::InvalidEnumValues::PRESERVE));
-                    }
-            layer.anyStateTransitions = animator_toml::ReadTransitions((*layerTable)["anyStateTransitions"].as_array());
-            if (const auto* slot = (*layerTable)["slot"].as_table()) {
-                layer.slot.fadeInDuration =
-                    static_cast<float>((*slot)["fadeInDuration"].value_or(0.15));
-                layer.slot.fadeOutDuration =
-                    static_cast<float>((*slot)["fadeOutDuration"].value_or(0.15));
-            }
-
-            if (const auto* mappings = (*layerTable)["retargetMappings"].as_array()) {
-                for (const auto& mappingElement : *mappings) {
-                    const auto* mappingTable = mappingElement.as_table();
-                    if (!mappingTable) {
-                        continue;
-                    }
-                    scene::RetargetBoneMapping mapping;
-                    mapping.sourcePath = (*mappingTable)["sourcePath"].value_or(std::string{});
-                    mapping.targetPath = (*mappingTable)["targetPath"].value_or(std::string{});
-                    mapping.translationScale = static_cast<float>(
-                        (*mappingTable)["translationScale"].value_or(1.0));
-                    if (const auto* rotation = (*mappingTable)["rotationOffset"].as_array();
-                        rotation && rotation->size() >= 4) {
-                        mapping.rotationOffset = {
-                            static_cast<float>((*rotation)[0].value_or(0.0)),
-                            static_cast<float>((*rotation)[1].value_or(0.0)),
-                            static_cast<float>((*rotation)[2].value_or(0.0)),
-                            static_cast<float>((*rotation)[3].value_or(1.0))
-                        };
-                    }
-                    layer.retargetMappings.push_back(std::move(mapping));
-                }
-            }
-            loaded.layers.push_back(std::move(layer));
+            loaded.layers.push_back(ReadLayer(*layerTable));
         }
     }
     loaded.baseLayerMaskPath = result["baseLayerMaskPath"].value_or(std::string{});

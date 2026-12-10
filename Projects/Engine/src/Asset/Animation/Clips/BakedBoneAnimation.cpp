@@ -439,34 +439,195 @@ BoneBakeStatus ValidateBakedBoneAnimation(const BakedBoneAnimation& bake)
     return BoneBakeStatus::OK;
 }
 
-BoneBakeStatus BakeBoneAnimation(const Skeleton& skeleton, const AnimationClip& clip,
-                                const BoneBakeSettings& settings, BakedBoneAnimation& output)
+namespace {
+
+/// @brief ベイク設定が受け付けられる範囲か調べる。
+/// @param[in] settings 調べる設定。
+/// @return 有効なら true。
+bool BoneBakeSettingsValid(const BoneBakeSettings& settings)
 {
-    if (!std::isfinite(settings.sampleRate) || settings.sampleRate < 1.0f || settings.sampleRate > 1000.0f
-        || !std::isfinite(settings.meshRadius) || settings.meshRadius < 0.0f || settings.maxFrames < 2
-        || settings.maxFrames > BONE_BAKE_MAX_FRAMES || settings.maxSampleBytes > BONE_BAKE_MAX_BYTES || settings.maxSampleBytes < 48) {
-        return BoneBakeStatus::INVALID_SETTINGS;
+    return std::isfinite(settings.sampleRate) && settings.sampleRate >= 1.0f && settings.sampleRate <= 1000.0f
+        && std::isfinite(settings.meshRadius) && settings.meshRadius >= 0.0f && settings.maxFrames >= 2
+        && settings.maxFrames <= BONE_BAKE_MAX_FRAMES && settings.maxSampleBytes <= BONE_BAKE_MAX_BYTES
+        && settings.maxSampleBytes >= 48;
+}
+
+/// @brief クリップの長さと tick の関係が有限で矛盾しないか調べる。
+/// @param[in] clip 調べるクリップ。
+/// @return 有効なら true。
+bool BoneBakeClipValid(const AnimationClip& clip)
+{
+    return std::isfinite(clip.durationSeconds) && clip.durationSeconds > 0.0 && std::isfinite(clip.durationTicks)
+        && clip.durationTicks > 0.0 && std::isfinite(clip.ticksPerSecond) && clip.ticksPerSecond > 0.0
+        && std::abs(clip.durationSeconds * clip.ticksPerSecond - clip.durationTicks) <= 0.0001 * (1.0 + clip.durationTicks);
+}
+
+/// @brief スケルトンの規模とルートの指定がベイクできる範囲か調べる。
+/// @param[in] skeleton 調べるスケルトン。
+/// @return 有効なら true。
+bool BoneBakeSkeletonValid(const Skeleton& skeleton)
+{
+    if (skeleton.nodes.empty() || skeleton.nodes.size() > BONE_BAKE_MAX_NODES) {
+        return false;
     }
-    if (!std::isfinite(clip.durationSeconds) || clip.durationSeconds <= 0.0 || !std::isfinite(clip.durationTicks)
-        || clip.durationTicks <= 0.0 || !std::isfinite(clip.ticksPerSecond) || clip.ticksPerSecond <= 0.0
-        || std::abs(clip.durationSeconds * clip.ticksPerSecond - clip.durationTicks) > 0.0001 * (1.0 + clip.durationTicks)) {
-        return BoneBakeStatus::INVALID_CLIP;
+    if (skeleton.bones.empty() || skeleton.bones.size() > MAX_SKINNING_BONES) {
+        return false;
     }
-    if (clip.hasRootMotion || !clip.propertyTracks.empty()) {
-        return BoneBakeStatus::UNSUPPORTED_SIDE_EFFECT;
-    }
-    if (skeleton.nodes.empty() || skeleton.nodes.size() > BONE_BAKE_MAX_NODES || skeleton.bones.empty() || skeleton.bones.size() > MAX_SKINNING_BONES
-        || skeleton.rootNodeIndex < 0 || static_cast<size_t>(skeleton.rootNodeIndex) >= skeleton.nodes.size() || !BoneBakeAffine(skeleton.rootInverseTransform)) {
-        return BoneBakeStatus::INVALID_SKELETON;
-    }
+    return skeleton.rootNodeIndex >= 0 && static_cast<size_t>(skeleton.rootNodeIndex) < skeleton.nodes.size()
+        && BoneBakeAffine(skeleton.rootInverseTransform);
+}
+
+/// @brief 区間数とサンプル容量が上限に収まるか確かめる。
+/// @param[in] skeleton ベイクするスケルトン。
+/// @param[in] clip ベイクするクリップ。
+/// @param[in] settings ベイク設定。
+/// @param[out] intervals 区間数。
+/// @return 収まれば OK、超えれば CAPACITY_EXCEEDED。
+BoneBakeStatus CheckBoneBakeCapacity(const Skeleton& skeleton, const AnimationClip& clip,
+                                     const BoneBakeSettings& settings, double& intervals)
+{
     // 区間数が有効なことを確認し、両端を含むフレーム数でサンプル容量を見積もる。
-    const double intervals = std::ceil(clip.durationSeconds * settings.sampleRate);
+    intervals = std::ceil(clip.durationSeconds * settings.sampleRate);
     if (!std::isfinite(intervals) || intervals >= settings.maxFrames || intervals < 1.0) {
         return BoneBakeStatus::CAPACITY_EXCEEDED;
     }
     const double sampleCount = (intervals + 1.0) * skeleton.nodes.size();
     if (sampleCount > settings.maxSampleBytes / sizeof(BakedBoneTransform)) {
         return BoneBakeStatus::CAPACITY_EXCEEDED;
+    }
+    return BoneBakeStatus::OK;
+}
+
+/// @brief ノード 1 つのバインド姿勢が有限で TRS と行列が一致するか調べる。
+/// @param[in] node 調べるノード。
+/// @return 有効なら true。
+bool BoneBakeBindPoseValid(const SkeletonNode& node)
+{
+    if (!math::IsFinite(node.bindTranslation) || !math::IsFinite(node.bindScale) || !BoneBakeUnit(node.bindRotation)) {
+        return false;
+    }
+    if (!BoneBakeAffine(node.localBindTransform)) {
+        return false;
+    }
+    const auto bindFromTrs = math::Matrix4::TRS(node.bindTranslation, node.bindRotation, node.bindScale);
+    return BoneBakeNearMatrix(bindFromTrs, node.localBindTransform);
+}
+
+/// @brief スケルトンのノードと骨をベイク結果へ写し、ノード名の対応表を作る。
+/// @param[in] skeleton 元のスケルトン。
+/// @param[in,out] b 書き込み先のベイク結果。
+/// @param[out] names ノード名からノード番号への対応。
+/// @return 成功なら OK、不正なら INVALID_SKELETON。
+BoneBakeStatus CopyBakeSkeleton(const Skeleton& skeleton, BakedBoneAnimation& b,
+                                std::unordered_map<std::string, uint32_t>& names)
+{
+    for (uint32_t i = 0; i < skeleton.nodes.size(); ++i) {
+        // トラック名が一意のノードを指すことを確認してから、バインド姿勢を検証する。
+        const auto& node = skeleton.nodes[i];
+        if (node.name.empty() || !names.emplace(node.name, i).second || !BoneBakeBindPoseValid(node)) {
+            return BoneBakeStatus::INVALID_SKELETON;
+        }
+        b.nodes.push_back({node.parentIndex, node.boneIndex, {}});
+    }
+    for (const auto& bone : skeleton.bones) {
+        if (bone.nodeIndex < 0 || static_cast<size_t>(bone.nodeIndex) >= skeleton.nodes.size() || !BoneBakeAffine(bone.offsetMatrix)) {
+            return BoneBakeStatus::INVALID_SKELETON;
+        }
+        b.bones.push_back({bone.offsetMatrix, static_cast<uint32_t>(bone.nodeIndex), {}});
+    }
+    return BoneBakeStatus::OK;
+}
+
+/// @brief 子の一覧と親の指定が食い違わず、ルート以外のノードがちょうど 1 つの親を持つか調べる。
+/// @param[in] skeleton 調べるスケルトン。
+/// @param[in] root ルートのノード番号。
+/// @return 整合していれば true。
+bool BoneBakeChildrenConsistent(const Skeleton& skeleton, uint32_t root)
+{
+    std::vector<uint32_t> childCount(skeleton.nodes.size());
+    for (size_t i = 0; i < skeleton.nodes.size(); ++i) {
+        std::unordered_set<int> children;
+        for (int child : skeleton.nodes[i].children) {
+            if (child < 0 || static_cast<size_t>(child) >= skeleton.nodes.size() || !children.insert(child).second
+                || skeleton.nodes[static_cast<size_t>(child)].parentIndex != static_cast<int>(i)) {
+                return false;
+            }
+            ++childCount[static_cast<size_t>(child)];
+        }
+    }
+    for (size_t i = 0; i < skeleton.nodes.size(); ++i) {
+        if (childCount[i] != (i == root ? 0u : 1u)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// @brief クリップのトラックをノードへ割り当て、キーが有限で線形補間のものだけを受け付ける。
+/// @param[in] clip 元のクリップ。
+/// @param[in] names ノード名からノード番号への対応。
+/// @param[out] tracks ノードごとのトラック。無ければ nullptr。
+/// @return 成功なら OK、未対応のトラックは UNSUPPORTED_TRACK、キーが不正なら INVALID_CLIP。
+BoneBakeStatus AssignBakeTracks(const AnimationClip& clip, const std::unordered_map<std::string, uint32_t>& names,
+                                std::vector<const NodeAnimationTrack*>& tracks)
+{
+    for (const auto& t : clip.tracks) {
+        const auto it = names.find(t.nodeName);
+        if (it == names.end() || tracks[it->second] || t.interp != AnimInterp::Linear) {
+            return BoneBakeStatus::UNSUPPORTED_TRACK;
+        }
+        if (!BoneBakeKeys(t.positions, clip.durationTicks, [](const auto& v) { return math::IsFinite(v); })
+            || !BoneBakeKeys(t.scales, clip.durationTicks, [](const auto& v) { return math::IsFinite(v); })
+            || !BoneBakeKeys(t.rotations, clip.durationTicks, [](const auto& v) { return BoneBakeUnit(v); })) {
+            return BoneBakeStatus::INVALID_CLIP;
+        }
+        tracks[it->second] = &t;
+    }
+    return BoneBakeStatus::OK;
+}
+
+/// @brief 全フレーム・全ノードのローカル TRS をサンプリングして b.samples へ並べる。
+/// @param[in] skeleton 元のスケルトン (トラックの無いノードのバインド姿勢を使う)。
+/// @param[in] clip 元のクリップ。
+/// @param[in] tracks ノードごとのトラック。
+/// @param[in,out] b frameCount を設定済みのベイク結果。
+void SampleBakeFrames(const Skeleton& skeleton, const AnimationClip& clip,
+                      const std::vector<const NodeAnimationTrack*>& tracks, BakedBoneAnimation& b)
+{
+    b.samples.reserve(static_cast<size_t>(b.frameCount) * b.nodes.size());
+    for (uint32_t frame = 0; frame < b.frameCount; ++frame) {
+        const double ticks = clip.durationTicks * (static_cast<double>(frame) / (b.frameCount - 1u));
+        for (size_t i = 0; i < skeleton.nodes.size(); ++i) {
+            const auto& n = skeleton.nodes[i];
+            const auto* t = tracks[i];
+            b.samples.push_back({
+                BoneBakePacked(t ? SampleVectorKeys(t->positions, ticks, n.bindTranslation) : n.bindTranslation),
+                BoneBakePacked(t ? SampleQuaternionKeys(t->rotations, ticks, n.bindRotation) : n.bindRotation),
+                BoneBakePacked(t ? SampleVectorKeys(t->scales, ticks, n.bindScale) : n.bindScale)});
+        }
+    }
+}
+
+} // namespace
+
+BoneBakeStatus BakeBoneAnimation(const Skeleton& skeleton, const AnimationClip& clip,
+                                const BoneBakeSettings& settings, BakedBoneAnimation& output)
+{
+    if (!BoneBakeSettingsValid(settings)) {
+        return BoneBakeStatus::INVALID_SETTINGS;
+    }
+    if (!BoneBakeClipValid(clip)) {
+        return BoneBakeStatus::INVALID_CLIP;
+    }
+    if (clip.hasRootMotion || !clip.propertyTracks.empty()) {
+        return BoneBakeStatus::UNSUPPORTED_SIDE_EFFECT;
+    }
+    if (!BoneBakeSkeletonValid(skeleton)) {
+        return BoneBakeStatus::INVALID_SKELETON;
+    }
+    double intervals = 0.0;
+    if (const auto status = CheckBoneBakeCapacity(skeleton, clip, settings, intervals); status != BoneBakeStatus::OK) {
+        return status;
     }
 
     BakedBoneAnimation b;
@@ -480,74 +641,18 @@ BoneBakeStatus BakeBoneAnimation(const Skeleton& skeleton, const AnimationClip& 
     b.loop = clip.loop;
     b.rootInverse = skeleton.rootInverseTransform;
     std::unordered_map<std::string, uint32_t> names;
-    for (uint32_t i = 0; i < skeleton.nodes.size(); ++i) {
-        // トラック名が一意のノードを指すことを確認してから、バインド姿勢を検証する。
-        const auto& node = skeleton.nodes[i];
-        if (node.name.empty() || !names.emplace(node.name, i).second) {
-            return BoneBakeStatus::INVALID_SKELETON;
-        }
-        if (!math::IsFinite(node.bindTranslation) || !math::IsFinite(node.bindScale) || !BoneBakeUnit(node.bindRotation)) {
-            return BoneBakeStatus::INVALID_SKELETON;
-        }
-        if (!BoneBakeAffine(node.localBindTransform)) {
-            return BoneBakeStatus::INVALID_SKELETON;
-        }
-        const auto bindFromTrs = math::Matrix4::TRS(node.bindTranslation, node.bindRotation, node.bindScale);
-        if (!BoneBakeNearMatrix(bindFromTrs, node.localBindTransform)) {
-            return BoneBakeStatus::INVALID_SKELETON;
-        }
-        b.nodes.push_back({node.parentIndex, node.boneIndex, {}});
-    }
-    for (const auto& bone : skeleton.bones) {
-        if (bone.nodeIndex < 0 || static_cast<size_t>(bone.nodeIndex) >= skeleton.nodes.size() || !BoneBakeAffine(bone.offsetMatrix)) {
-            return BoneBakeStatus::INVALID_SKELETON;
-        }
-        b.bones.push_back({bone.offsetMatrix, static_cast<uint32_t>(bone.nodeIndex), {}});
+    if (const auto status = CopyBakeSkeleton(skeleton, b, names); status != BoneBakeStatus::OK) {
+        return status;
     }
     std::vector<uint32_t> order;
-    if (!BoneBakeOrder(b, order)) {
+    if (!BoneBakeOrder(b, order) || !BoneBakeChildrenConsistent(skeleton, b.root)) {
         return BoneBakeStatus::INVALID_SKELETON;
     }
-    std::vector<uint32_t> childCount(skeleton.nodes.size());
-    for (size_t i = 0; i < skeleton.nodes.size(); ++i) {
-        std::unordered_set<int> children;
-        for (int child : skeleton.nodes[i].children) {
-            if (child < 0 || static_cast<size_t>(child) >= skeleton.nodes.size() || !children.insert(child).second
-                || skeleton.nodes[static_cast<size_t>(child)].parentIndex != static_cast<int>(i)) {
-                return BoneBakeStatus::INVALID_SKELETON;
-            }
-            ++childCount[static_cast<size_t>(child)];
-        }
-    }
-    for (size_t i = 0; i < skeleton.nodes.size(); ++i)
-        if (childCount[i] != (i == b.root ? 0u : 1u)) {
-            return BoneBakeStatus::INVALID_SKELETON;
-        }
     std::vector<const NodeAnimationTrack*> tracks(skeleton.nodes.size());
-    for (const auto& t : clip.tracks) {
-        const auto it = names.find(t.nodeName);
-        if (it == names.end() || tracks[it->second] || t.interp != AnimInterp::Linear) {
-            return BoneBakeStatus::UNSUPPORTED_TRACK;
-        }
-        if (!BoneBakeKeys(t.positions, clip.durationTicks, [](const auto& v) { return math::IsFinite(v); })
-            || !BoneBakeKeys(t.scales, clip.durationTicks, [](const auto& v) { return math::IsFinite(v); })
-            || !BoneBakeKeys(t.rotations, clip.durationTicks, [](const auto& v) { return BoneBakeUnit(v); })) {
-            return BoneBakeStatus::INVALID_CLIP;
-        }
-        tracks[it->second] = &t;
+    if (const auto status = AssignBakeTracks(clip, names, tracks); status != BoneBakeStatus::OK) {
+        return status;
     }
-    b.samples.reserve(static_cast<size_t>(b.frameCount) * b.nodes.size());
-    for (uint32_t frame = 0; frame < b.frameCount; ++frame) {
-        const double ticks = clip.durationTicks * (static_cast<double>(frame) / (b.frameCount - 1u));
-        for (size_t i = 0; i < skeleton.nodes.size(); ++i) {
-            const auto& n = skeleton.nodes[i];
-            const auto* t = tracks[i];
-            b.samples.push_back({
-                BoneBakePacked(t ? SampleVectorKeys(t->positions, ticks, n.bindTranslation) : n.bindTranslation),
-                BoneBakePacked(t ? SampleQuaternionKeys(t->rotations, ticks, n.bindRotation) : n.bindRotation),
-                BoneBakePacked(t ? SampleVectorKeys(t->scales, ticks, n.bindScale) : n.bindScale)});
-        }
-    }
+    SampleBakeFrames(skeleton, clip, tracks, b);
     b.conservativeRadius = BoneBakeRadius(b, order);
     if (const auto status = ValidateBakedBoneAnimation(b); status != BoneBakeStatus::OK) {
         return status;
@@ -618,41 +723,50 @@ BoneBakeStatus BoneBakeBlendRadius(const BakedBoneAnimation& b, const BakedBoneA
     return BoneBakeStatus::OK;
 }
 
-BoneBakeStatus EvaluateBakedBoneAnimation(const BakedBoneAnimation& b, const BakedBoneFrame& f,
-                                        std::vector<math::Matrix4>& palette, std::vector<math::Matrix4>& nodeGlobals,
-                                        const BakedBoneAnimation* target, const BakedBoneFrame* tf, float weight,
-                                        BakedBoneWorkspace* workspace)
+namespace {
+
+/// @brief 評価の入力 (フレーム・重み・ブレンド先) が有効で、ブレンド先が元と互換か確かめる。
+/// @param[in] b 元のベイク結果。
+/// @param[in] f 元のフレーム。
+/// @param[in] options ブレンド先と重み。
+/// @return 有効なら OK。
+BoneBakeStatus CheckEvaluateInputs(const BakedBoneAnimation& b, const BakedBoneFrame& f,
+                                   const BakedBoneEvalOptions& options)
 {
     if (!BoneBakeFrameValid(b, f)) {
         return BoneBakeStatus::INVALID_DATA;
     }
-    if (!std::isfinite(weight) || weight < 0.0f || weight > 1.0f) {
+    if (!std::isfinite(options.blendWeight) || options.blendWeight < 0.0f || options.blendWeight > 1.0f) {
         return BoneBakeStatus::INVALID_DATA;
     }
 
     // ブレンド先のクリップとフレームは組で受け取る。両クリップの骨格を照合してからサンプルを参照する。
-    const bool hasTarget = target != nullptr;
-    const bool hasTargetFrame = tf != nullptr;
+    const bool hasTarget = options.target != nullptr;
+    const bool hasTargetFrame = options.targetFrame != nullptr;
     if (hasTarget != hasTargetFrame) {
         return BoneBakeStatus::INVALID_DATA;
     }
-    if (target && !BoneBakeCompatible(b, *target)) {
+    if (options.target && !BoneBakeCompatible(b, *options.target)) {
         return BoneBakeStatus::INCOMPATIBLE_SKELETON;
     }
-    if (target && !BoneBakeFrameValid(*target, *tf)) {
+    if (options.target && !BoneBakeFrameValid(*options.target, *options.targetFrame)) {
         return BoneBakeStatus::INVALID_DATA;
     }
-    // 行列は作業領域に構築し、全ノードと出力骨を評価してから公開する。
-    BakedBoneWorkspace temporary;
-    auto& scratch = workspace ? *workspace : temporary;
-    auto& order = scratch.order;
-    if (!BoneBakeOrder(b, order, &scratch.visited)) {
-        return BoneBakeStatus::INVALID_SKELETON;
-    }
-    auto& globals = scratch.globals;
-    auto& matrices = scratch.matrices;
-    globals.resize(b.nodes.size());
-    matrices.resize(b.bones.size());
+    return BoneBakeStatus::OK;
+}
+
+/// @brief 親から子へ順にノードのローカル TRS を補間・合成し、全ノードのグローバル行列を求める。
+/// @param[in] b 元のベイク結果。
+/// @param[in] f 元のフレーム。
+/// @param[in] options ブレンド先と重み。
+/// @param[in] order 親を先にしたノードの並び。
+/// @param[in,out] globals ノードごとのグローバル行列 (nodes と同じ長さ)。
+/// @return 成功なら OK、サンプルや行列が不正なら INVALID_DATA。
+BoneBakeStatus ComposeNodeGlobals(const BakedBoneAnimation& b, const BakedBoneFrame& f,
+                                  const BakedBoneEvalOptions& options, const std::vector<uint32_t>& order,
+                                  std::vector<math::Matrix4>& globals)
+{
+    const auto* target = options.target;
     for (uint32_t i : order) {
         const auto& a = b.samples[static_cast<size_t>(f.first) * b.nodes.size() + i];
         const auto& z = b.samples[static_cast<size_t>(f.second) * b.nodes.size() + i];
@@ -661,12 +775,13 @@ BoneBakeStatus EvaluateBakedBoneAnimation(const BakedBoneAnimation& b, const Bak
         }
         auto local = BoneBakeInterpolate(a, z, f.alpha);
         if (target) {
+            const auto* tf = options.targetFrame;
             const auto& ta = target->samples[static_cast<size_t>(tf->first) * b.nodes.size() + i];
             const auto& tz = target->samples[static_cast<size_t>(tf->second) * b.nodes.size() + i];
             if (!BoneBakeValidTransform(ta) || !BoneBakeValidTransform(tz)) {
                 return BoneBakeStatus::INVALID_DATA;
             }
-            local = BoneBakeInterpolate(local, BoneBakeInterpolate(ta, tz, tf->alpha), weight);
+            local = BoneBakeInterpolate(local, BoneBakeInterpolate(ta, tz, tf->alpha), options.blendWeight);
         }
         const auto m = math::Matrix4::TRS(BoneBakeVec(local.translation), BoneBakeQuat(local.rotation), BoneBakeVec(local.scale));
         globals[i] = b.nodes[i].parent < 0 ? m : globals[static_cast<size_t>(b.nodes[i].parent)] * m;
@@ -674,6 +789,17 @@ BoneBakeStatus EvaluateBakedBoneAnimation(const BakedBoneAnimation& b, const Bak
             return BoneBakeStatus::INVALID_DATA;
         }
     }
+    return BoneBakeStatus::OK;
+}
+
+/// @brief ノードのグローバル行列から出力骨ごとのスキニング行列を求める。
+/// @param[in] b 元のベイク結果。
+/// @param[in] globals ノードごとのグローバル行列。
+/// @param[in,out] matrices 骨ごとの出力行列 (bones と同じ長さ)。
+/// @return 成功なら OK、骨とノードの対応が不正なら INVALID_SKELETON、行列が不正なら INVALID_DATA。
+BoneBakeStatus ComposeBonePalette(const BakedBoneAnimation& b, const std::vector<math::Matrix4>& globals,
+                                  std::vector<math::Matrix4>& matrices)
+{
     for (size_t i = 0; i < b.bones.size(); ++i) {
         const auto& bone = b.bones[i];
         if (bone.node >= globals.size() || b.nodes[bone.node].bone != static_cast<int32_t>(i) || !BoneBakeAffine(bone.offset)) {
@@ -683,6 +809,35 @@ BoneBakeStatus EvaluateBakedBoneAnimation(const BakedBoneAnimation& b, const Bak
         if (!BoneBakeAffine(matrices[i])) {
             return BoneBakeStatus::INVALID_DATA;
         }
+    }
+    return BoneBakeStatus::OK;
+}
+
+} // namespace
+
+BoneBakeStatus EvaluateBakedBoneAnimation(const BakedBoneAnimation& b, const BakedBoneFrame& f,
+                                        std::vector<math::Matrix4>& palette, std::vector<math::Matrix4>& nodeGlobals,
+                                        const BakedBoneEvalOptions& options)
+{
+    if (const auto status = CheckEvaluateInputs(b, f, options); status != BoneBakeStatus::OK) {
+        return status;
+    }
+    // 行列は作業領域に構築し、全ノードと出力骨を評価してから公開する。
+    BakedBoneWorkspace temporary;
+    auto& scratch = options.workspace ? *options.workspace : temporary;
+    auto& order = scratch.order;
+    if (!BoneBakeOrder(b, order, &scratch.visited)) {
+        return BoneBakeStatus::INVALID_SKELETON;
+    }
+    auto& globals = scratch.globals;
+    auto& matrices = scratch.matrices;
+    globals.resize(b.nodes.size());
+    matrices.resize(b.bones.size());
+    if (const auto status = ComposeNodeGlobals(b, f, options, order, globals); status != BoneBakeStatus::OK) {
+        return status;
+    }
+    if (const auto status = ComposeBonePalette(b, globals, matrices); status != BoneBakeStatus::OK) {
+        return status;
     }
     palette.swap(matrices);
     nodeGlobals.swap(globals);
@@ -727,31 +882,40 @@ BoneBakeStatus EncodeBoneBake(const BakedBoneAnimation& bake, std::vector<std::b
     return BoneBakeStatus::OK;
 }
 
-BoneBakeStatus DecodeBoneBake(std::span<const std::byte> bytes, BakedBoneAnimation& output)
+namespace {
+
+constexpr size_t BONE_BAKE_HEADER_BYTES = 128; ///< .bba ヘッダーのバイト数。
+constexpr size_t BONE_BAKE_CHECKSUM_BYTES = 8; ///< ファイル末尾のチェックサムのバイト数。
+constexpr uint64_t BONE_BAKE_NODE_BYTES = 8; ///< ファイル上のノード 1 つのバイト数。
+constexpr uint64_t BONE_BAKE_BINDING_BYTES = 68; ///< ファイル上の骨 1 つのバイト数。
+constexpr uint64_t BONE_BAKE_TRANSFORM_BYTES = 48; ///< ファイル上のサンプル 1 つのバイト数。
+
+/// @brief ヘッダーを読む前に、ファイル全体のサイズと末尾のチェックサムを確認する。
+/// @param[in] bytes ファイル全体。
+/// @return 正しければ true。
+bool CheckBoneBakeEnvelope(std::span<const std::byte> bytes)
 {
-    constexpr size_t HEADER_BYTES = 128;
-    constexpr size_t CHECKSUM_BYTES = 8;
-    constexpr uint64_t NODE_BYTES = 8;
-    constexpr uint64_t BINDING_BYTES = 68;
-    constexpr uint64_t TRANSFORM_BYTES = 48;
-    constexpr uint64_t MAX_FILE_BYTES = HEADER_BYTES + CHECKSUM_BYTES + BONE_BAKE_MAX_BYTES
-        + BONE_BAKE_MAX_NODES * NODE_BYTES + MAX_SKINNING_BONES * BINDING_BYTES;
-
-    // ヘッダーを読む前に、ファイル全体のサイズと末尾のチェックサムを確認する。
-    if (bytes.size() < HEADER_BYTES + CHECKSUM_BYTES || bytes.size() > MAX_FILE_BYTES) {
-        return BoneBakeStatus::INVALID_DATA;
+    constexpr uint64_t MAX_FILE_BYTES = BONE_BAKE_HEADER_BYTES + BONE_BAKE_CHECKSUM_BYTES + BONE_BAKE_MAX_BYTES
+        + BONE_BAKE_MAX_NODES * BONE_BAKE_NODE_BYTES + MAX_SKINNING_BONES * BONE_BAKE_BINDING_BYTES;
+    if (bytes.size() < BONE_BAKE_HEADER_BYTES + BONE_BAKE_CHECKSUM_BYTES || bytes.size() > MAX_FILE_BYTES) {
+        return false;
     }
-    const auto payload = bytes.first(bytes.size() - CHECKSUM_BYTES);
-    BoneBakeReader checksumReader{bytes.last(CHECKSUM_BYTES)};
-    if (BoneBakeChecksum(payload) != checksumReader.U64()) {
-        return BoneBakeStatus::INVALID_DATA;
-    }
+    const auto payload = bytes.first(bytes.size() - BONE_BAKE_CHECKSUM_BYTES);
+    BoneBakeReader checksumReader{bytes.last(BONE_BAKE_CHECKSUM_BYTES)};
+    return BoneBakeChecksum(payload) == checksumReader.U64();
+}
 
-    BoneBakeReader reader{payload};
+/// @brief ヘッダーを読み、ノード数・骨数・フレーム数が上限内か確認する。
+/// @param[in,out] reader 先頭から読むリーダー。
+/// @param[out] candidate ヘッダーの値を書く出力先。
+/// @param[out] nodeCount ノード数。
+/// @param[out] boneCount 骨数。
+/// @return 正しければ true。
+bool ReadBoneBakeHeader(BoneBakeReader& reader, BakedBoneAnimation& candidate, uint32_t& nodeCount, uint32_t& boneCount)
+{
     if (reader.U32() != BONE_BAKE_MAGIC || reader.U32() != BakedBoneAnimation::FORMAT_VERSION) {
-        return BoneBakeStatus::INVALID_DATA;
+        return false;
     }
-    BakedBoneAnimation candidate;
     candidate.skeletonFingerprint = reader.U64();
     candidate.clipFingerprint = reader.U64();
     candidate.durationSeconds = reader.Double();
@@ -762,30 +926,46 @@ BoneBakeStatus DecodeBoneBake(std::span<const std::byte> bytes, BakedBoneAnimati
     candidate.root = reader.U32();
     const uint32_t loop = reader.U32();
     candidate.loop = loop != 0;
-    const uint32_t nodeCount = reader.U32();
-    const uint32_t boneCount = reader.U32();
+    nodeCount = reader.U32();
+    boneCount = reader.U32();
     candidate.rootInverse = reader.Matrix();
-    if (!reader.valid || reader.cursor != HEADER_BYTES || loop > 1u) {
-        return BoneBakeStatus::INVALID_DATA;
+    if (!reader.valid || reader.cursor != BONE_BAKE_HEADER_BYTES || loop > 1u) {
+        return false;
     }
     if (nodeCount == 0 || nodeCount > BONE_BAKE_MAX_NODES || boneCount == 0 || boneCount > MAX_SKINNING_BONES) {
-        return BoneBakeStatus::INVALID_DATA;
+        return false;
     }
-    if (candidate.frameCount < 2 || candidate.frameCount > BONE_BAKE_MAX_FRAMES) {
-        return BoneBakeStatus::INVALID_DATA;
-    }
+    return candidate.frameCount >= 2 && candidate.frameCount <= BONE_BAKE_MAX_FRAMES;
+}
 
-    // ファイル上の各要素の長さで必要なバイト数を求め、配列を確保する前に照合する。
-    const uint64_t sampleCount = static_cast<uint64_t>(nodeCount) * candidate.frameCount;
+/// @brief ファイル上の各要素の長さで必要なバイト数を求め、配列を確保する前に実際のサイズと照合する。
+/// @param[in] nodeCount ノード数。
+/// @param[in] boneCount 骨数。
+/// @param[in] frameCount フレーム数。
+/// @param[in] payloadBytes チェックサムを除いたバイト数。
+/// @param[out] sampleCount サンプル数 (ノード数 x フレーム数)。
+/// @return 一致すれば true。
+bool CheckBoneBakeSize(uint32_t nodeCount, uint32_t boneCount, uint32_t frameCount, size_t payloadBytes,
+                       uint64_t& sampleCount)
+{
+    sampleCount = static_cast<uint64_t>(nodeCount) * frameCount;
     if (sampleCount > BONE_BAKE_MAX_BYTES / sizeof(BakedBoneTransform)) {
-        return BoneBakeStatus::INVALID_DATA;
+        return false;
     }
-    const uint64_t expectedBytes = HEADER_BYTES + nodeCount * NODE_BYTES + boneCount * BINDING_BYTES
-        + sampleCount * TRANSFORM_BYTES;
-    if (expectedBytes != payload.size()) {
-        return BoneBakeStatus::INVALID_DATA;
-    }
+    const uint64_t expectedBytes = BONE_BAKE_HEADER_BYTES + nodeCount * BONE_BAKE_NODE_BYTES
+        + boneCount * BONE_BAKE_BINDING_BYTES + sampleCount * BONE_BAKE_TRANSFORM_BYTES;
+    return expectedBytes == payloadBytes;
+}
 
+/// @brief ノード・骨・サンプルの本体を読んで配列へ並べる。
+/// @param[in,out] reader ヘッダーの直後まで読んだリーダー。
+/// @param[in,out] candidate 本体を書く出力先。
+/// @param[in] nodeCount ノード数。
+/// @param[in] boneCount 骨数。
+/// @param[in] sampleCount サンプル数。
+void ReadBoneBakeBody(BoneBakeReader& reader, BakedBoneAnimation& candidate, uint32_t nodeCount, uint32_t boneCount,
+                      uint64_t sampleCount)
+{
     candidate.nodes.reserve(nodeCount);
     candidate.bones.reserve(boneCount);
     candidate.samples.reserve(static_cast<size_t>(sampleCount));
@@ -805,6 +985,28 @@ BoneBakeStatus DecodeBoneBake(std::span<const std::byte> bytes, BakedBoneAnimati
         const auto scale = reader.Vector();
         candidate.samples.push_back({translation, rotation, scale});
     }
+}
+
+} // namespace
+
+BoneBakeStatus DecodeBoneBake(std::span<const std::byte> bytes, BakedBoneAnimation& output)
+{
+    if (!CheckBoneBakeEnvelope(bytes)) {
+        return BoneBakeStatus::INVALID_DATA;
+    }
+    const auto payload = bytes.first(bytes.size() - BONE_BAKE_CHECKSUM_BYTES);
+    BoneBakeReader reader{payload};
+    BakedBoneAnimation candidate;
+    uint32_t nodeCount = 0;
+    uint32_t boneCount = 0;
+    if (!ReadBoneBakeHeader(reader, candidate, nodeCount, boneCount)) {
+        return BoneBakeStatus::INVALID_DATA;
+    }
+    uint64_t sampleCount = 0;
+    if (!CheckBoneBakeSize(nodeCount, boneCount, candidate.frameCount, payload.size(), sampleCount)) {
+        return BoneBakeStatus::INVALID_DATA;
+    }
+    ReadBoneBakeBody(reader, candidate, nodeCount, boneCount, sampleCount);
 
     // デコードと骨格・サンプルの検証が完了するまで、既存の出力を保持する。
     if (!reader.valid || reader.cursor != payload.size()) {

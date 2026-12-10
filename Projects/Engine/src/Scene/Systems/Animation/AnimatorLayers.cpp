@@ -174,17 +174,184 @@ struct LayerBonePose {
     float            boneWeight   = 0.0f; ///< 積むたびに max で更新する。
 };
 
+/// @note AccumulateLayerClips が 1 レイヤーの評価で共有する入力と出力。
+struct LayerAccumulation {
+    AnimationLayer& layer;                                  ///< 評価するレイヤー。
+    const asset::Skeleton& skeleton;                        ///< マスクのパスを組むスケルトン。
+    GameObject& owner;                                      ///< トラックの対象を探す起点。
+    SkinnedMeshRenderer& smr;                               ///< プロパティトラックの適用先。
+    const asset::AnimationClip* additiveReferenceClip;      ///< 加算レイヤーの基準クリップ。無ければ nullptr。
+    std::vector<LayerBonePose>& poses;                      ///< ボーンごとの積み先。
+};
+
+/// @note トラックの適用先。リターゲット指定があれば指定先へ置き換える。
+struct TrackTarget {
+    GameObject* object = nullptr;                    ///< 適用先のボーン。見つからなければ nullptr。
+    const RetargetBoneMapping* retarget = nullptr;   ///< 適用したリターゲット指定。無ければ nullptr。
+    std::string path;                                ///< 適用先のパス。
+    std::string name;                                ///< 適用先のノード名。
+};
+
+/// @note トラックのリターゲット指定を引き、適用先のボーンを探す。
+TrackTarget ResolveTrackTarget(const AnimationLayer& layer,
+                               const asset::NodeAnimationTrack& track,
+                               GameObject& owner)
+{
+    TrackTarget result;
+    result.path = track.targetPath;
+    result.name = track.nodeName;
+    for (const auto& mapping : layer.retargetMappings) {
+        if (mapping.sourcePath == result.path || mapping.sourcePath == result.name) {
+            result.retarget = &mapping;
+            result.path = mapping.targetPath;
+            const size_t slash = result.path.find_last_of('/');
+            result.name = slash == std::string::npos
+                ? result.path : result.path.substr(slash + 1);
+            break;
+        }
+    }
+
+    // 旧クリップは targetPath が空、または古い階層を指すので名前へフォールバックする。
+    result.object = result.path.empty()
+        ? nullptr : FindAnimationTarget(owner, result.path);
+    if (!result.object && !result.name.empty()) {
+        result.object = FindAnimationTargetByNodeName(owner, result.name);
+    }
+    return result;
+}
+
+/// @note マスクが対象ボーンへ効く割合を求める。ボーン番号からパスを組み、無ければボーン名を使う。
+float TrackMaskWeight(const AnimationLayer& layer,
+                      const asset::Skeleton& skeleton,
+                      const BoneComponent& bone,
+                      const TrackTarget& target)
+{
+    std::string maskPath = target.path;
+    if (bone.nodeIndex >= 0) {
+        maskPath = asset::BuildSkeletonNodePath(skeleton, bone.nodeIndex);
+    }
+    if (maskPath.empty()) {
+        maskPath = bone.boneName;
+    }
+    const std::string maskName = bone.boneName.empty() ? target.name : bone.boneName;
+    return LayerBoneWeight(layer, maskPath, maskName);
+}
+
+/// @note トラックを評価したローカル姿勢。
+struct SampledTrack {
+    math::Vector3    position;  ///< 位置。
+    math::Quaternion rotation;  ///< 回転。
+    math::Vector3    scale;     ///< スケール。
+};
+
+/// @note トラックを現在の Transform を既定値としてサンプルし、リターゲットの倍率とオフセットを掛ける。
+SampledTrack SampleLayerTrack(const asset::NodeAnimationTrack& track,
+                              double ticks,
+                              const GameObject& target,
+                              const RetargetBoneMapping* retarget)
+{
+    SampledTrack sampled;
+    sampled.position = SampleVectorKeys(
+        track.positions, ticks, target.transform.position, track.interp);
+    sampled.rotation = SampleQuaternionKeys(
+        track.rotations, ticks, target.transform.rotation, track.interp);
+    sampled.scale = SampleVectorKeys(
+        track.scales, ticks, target.transform.scale, track.interp);
+    if (retarget) {
+        sampled.position = sampled.position * retarget->translationScale;
+        sampled.rotation = (retarget->rotationOffset * sampled.rotation).Normalized();
+    }
+    return sampled;
+}
+
+/// @note 積み先のボーンを線形探索で探し、無ければ追加する (レイヤー内のクリップは多くて数本)。
+LayerBonePose& FindOrAddLayerPose(std::vector<LayerBonePose>& poses, GameObject* target)
+{
+    for (auto& p : poses)
+        if (p.target == target) {
+            return p;
+        }
+    poses.push_back(LayerBonePose{});
+    poses.back().target = target;
+    return poses.back();
+}
+
+/// @note Override: 累積 weight に対する比率で位置・スケールは Lerp、回転は Slerp で積む。
+void AccumulateOverrideSample(LayerBonePose& pose, const SampledTrack& sampled, float clipWeight)
+{
+    const float total = pose.accumWeight + clipWeight;
+    const float t = total > math::EPSILON ? clipWeight / total : 0.0f;
+    pose.position = math::Vector3::Lerp(pose.position, sampled.position, t);
+    pose.scale    = math::Vector3::Lerp(pose.scale, sampled.scale, t);
+    if (!pose.hasRotation) {
+        pose.rotation = sampled.rotation;
+        pose.hasRotation = true;
+    } else {
+        pose.rotation =
+            math::Quaternion::Slerp(pose.rotation, sampled.rotation, t).Normalized();
+    }
+    pose.accumWeight = total;
+}
+
+/// @note Additive: 基準姿勢との差分を clipWeight 倍して積む。
+void AccumulateAdditiveSample(LayerBonePose& pose,
+                              const LayerAccumulation& acc,
+                              const asset::NodeAnimationTrack& track,
+                              const SampledTrack& sampled,
+                              float clipWeight)
+{
+    math::Vector3    refPosition;
+    math::Quaternion refRotation;
+    math::Vector3    refScale;
+    ResolveAdditiveReferencePose(
+        acc.additiveReferenceClip, acc.layer.additiveReference.time, track,
+        refPosition, refRotation, refScale);
+
+    pose.deltaPosition += (sampled.position - refPosition) * clipWeight;
+    pose.deltaScale    += (sampled.scale - refScale) * clipWeight;
+    const math::Quaternion rotationDelta =
+        refRotation.Inverse() * sampled.rotation;
+    pose.deltaRotation = (pose.deltaRotation * math::Quaternion::Slerp(
+        math::Quaternion::Identity(), rotationDelta, clipWeight)).Normalized();
+    pose.accumWeight += clipWeight;
+    pose.hasRotation = true;
+}
+
+/// @note 1 本のトラックを評価し、対象ボーンの積み先へ加える。対象やマスク重みが無ければ何もしない。
+void AccumulateTrack(const LayerAccumulation& acc,
+                     const WeightedClip& weighted,
+                     const asset::NodeAnimationTrack& track,
+                     float clipWeight)
+{
+    const TrackTarget target = ResolveTrackTarget(acc.layer, track, acc.owner);
+    if (!target.object) {
+        return;
+    }
+    const BoneComponent* bone = target.object->GetComponent<BoneComponent>();
+    if (!bone) {
+        return;
+    }
+    const float boneWeight = TrackMaskWeight(acc.layer, acc.skeleton, *bone, target);
+    if (boneWeight <= math::EPSILON) {
+        return;
+    }
+
+    const SampledTrack sampled = SampleLayerTrack(track, weighted.ticks, *target.object, target.retarget);
+    LayerBonePose& pose = FindOrAddLayerPose(acc.poses, target.object);
+    // retarget でボーンパスが変わると値が揺れるので、積む順序に依存しない最大値を採る。
+    pose.boneWeight = (std::max)(pose.boneWeight, boneWeight);
+    if (acc.layer.mode == AnimationLayerMode::Override) {
+        AccumulateOverrideSample(pose, sampled, clipWeight);
+    } else {
+        AccumulateAdditiveSample(pose, acc, track, sampled, clipWeight);
+    }
+}
+
 /// @brief 1 レイヤーぶんのクリップ集合を評価し、ボーンごとのポーズを poses へ積む。
 /// @param[in] clipSetWeight クリップ集合全体に掛ける係数 (Slot に押しのけられる割合)。
-void AccumulateLayerClips(AnimatorComponent& animator,
-                                 AnimationLayer& layer,
-                                 const asset::Skeleton& skeleton,
-                                 GameObject& owner,
-                                 SkinnedMeshRenderer& smr,
-                                 const std::vector<WeightedClip>& clips,
-                                 float clipSetWeight,
-                                 const asset::AnimationClip* additiveReferenceClip,
-                                 std::vector<LayerBonePose>& poses)
+void AccumulateLayerClips(const LayerAccumulation& acc,
+                          const std::vector<WeightedClip>& clips,
+                          float clipSetWeight)
 {
     if (clipSetWeight <= math::EPSILON) {
         return;
@@ -195,108 +362,10 @@ void AccumulateLayerClips(AnimatorComponent& animator,
             continue;
         }
         const float clipWeight = weighted.weight * clipSetWeight;
-
         for (const auto& track : weighted.clip->tracks) {
-            std::string targetPath = track.targetPath;
-            std::string targetName = track.nodeName;
-            const RetargetBoneMapping* retarget = nullptr;
-            for (const auto& mapping : layer.retargetMappings) {
-                if (mapping.sourcePath == targetPath || mapping.sourcePath == targetName) {
-                    retarget = &mapping;
-                    targetPath = mapping.targetPath;
-                    const size_t slash = targetPath.find_last_of('/');
-                    targetName = slash == std::string::npos
-                        ? targetPath : targetPath.substr(slash + 1);
-                    break;
-                }
-            }
-
-            // 旧クリップは targetPath が空、または古い階層を指すので名前へフォールバックする。
-            GameObject* target = targetPath.empty()
-                ? nullptr : FindAnimationTarget(owner, targetPath);
-            if (!target && !targetName.empty()) {
-                target = FindAnimationTargetByNodeName(owner, targetName);
-            }
-            if (!target) {
-                continue;
-            }
-
-            const BoneComponent* bone = target->GetComponent<BoneComponent>();
-            if (!bone) {
-                continue;
-            }
-
-            std::string maskPath = targetPath;
-            if (bone->nodeIndex >= 0) {
-                maskPath = asset::BuildSkeletonNodePath(skeleton, bone->nodeIndex);
-            }
-            if (maskPath.empty()) {
-                maskPath = bone->boneName;
-            }
-            const std::string maskName = bone->boneName.empty() ? targetName : bone->boneName;
-            const float boneWeight = LayerBoneWeight(layer, maskPath, maskName);
-            if (boneWeight <= math::EPSILON) {
-                continue;
-            }
-
-            math::Vector3 sampledPosition = SampleVectorKeys(
-                track.positions, weighted.ticks, target->transform.position, track.interp);
-            math::Quaternion sampledRotation = SampleQuaternionKeys(
-                track.rotations, weighted.ticks, target->transform.rotation, track.interp);
-            math::Vector3 sampledScale = SampleVectorKeys(
-                track.scales, weighted.ticks, target->transform.scale, track.interp);
-            if (retarget) {
-                sampledPosition = sampledPosition * retarget->translationScale;
-                sampledRotation = (retarget->rotationOffset * sampledRotation).Normalized();
-            }
-
-            // 線形探索で足りる (レイヤー内のクリップは多くて数本)。
-            LayerBonePose* pose = nullptr;
-            for (auto& p : poses)
-                if (p.target == target) {
-                    pose = &p;
-                    break;
-                }
-            if (!pose) {
-                poses.push_back(LayerBonePose{});
-                pose = &poses.back();
-                pose->target = target;
-            }
-            // retarget でボーンパスが変わると値が揺れるので、積む順序に依存しない最大値を採る。
-            pose->boneWeight = (std::max)(pose->boneWeight, boneWeight);
-
-            if (layer.mode == AnimationLayerMode::Override) {
-                const float total = pose->accumWeight + clipWeight;
-                const float t = total > math::EPSILON ? clipWeight / total : 0.0f;
-                pose->position = math::Vector3::Lerp(pose->position, sampledPosition, t);
-                pose->scale    = math::Vector3::Lerp(pose->scale, sampledScale, t);
-                if (!pose->hasRotation) {
-                    pose->rotation = sampledRotation;
-                    pose->hasRotation = true;
-                } else {
-                    pose->rotation =
-                        math::Quaternion::Slerp(pose->rotation, sampledRotation, t).Normalized();
-                }
-                pose->accumWeight = total;
-            } else {
-                math::Vector3    refPosition;
-                math::Quaternion refRotation;
-                math::Vector3    refScale;
-                ResolveAdditiveReferencePose(
-                    additiveReferenceClip, layer.additiveReference.time, track,
-                    refPosition, refRotation, refScale);
-
-                pose->deltaPosition += (sampledPosition - refPosition) * clipWeight;
-                pose->deltaScale    += (sampledScale - refScale) * clipWeight;
-                const math::Quaternion rotationDelta =
-                    refRotation.Inverse() * sampledRotation;
-                pose->deltaRotation = (pose->deltaRotation * math::Quaternion::Slerp(
-                    math::Quaternion::Identity(), rotationDelta, clipWeight)).Normalized();
-                pose->accumWeight += clipWeight;
-                pose->hasRotation = true;
-            }
+            AccumulateTrack(acc, weighted, track, clipWeight);
         }
-        ApplyPropertyTracks(owner, *weighted.clip, weighted.ticks, &smr);
+        ApplyPropertyTracks(acc.owner, *weighted.clip, weighted.ticks, &acc.smr);
     }
 }
 
@@ -348,6 +417,115 @@ std::vector<WeightedClip> BuildLayerStateClips(
     return result;
 }
 
+/// @note Slot のクリップを Base と同じルートモーション設定で 1 本の重み付きクリップにして積む。
+void AccumulateSlotClip(const LayerAccumulation& acc,
+                        const AnimatorComponent& animator,
+                        const asset::AnimationClip& slotClip,
+                        float slotWeight)
+{
+    const double tps = slotClip.ticksPerSecond > 0.0 ? slotClip.ticksPerSecond : 30.0;
+    std::vector<WeightedClip> slotClips;
+    // Slot も Base と同じルートモーション設定で抜く。Base だけ抜くと Slot が乗った瞬間にルートごと飛ぶ。
+    slotClips.push_back(WeightedClip{
+        &slotClip, nullptr, static_cast<double>(acc.layer.slot.time) * tps, 1.0f, 1.0f,
+        ResolveRootMotion(animator, slotClip), animator.speed < 0.0f });
+    AccumulateLayerClips(acc, slotClips, slotWeight);
+}
+
+/// @note 全レイヤーで共通の評価対象。
+struct LayerEvalEnv {
+    const asset::Skeleton& skeleton;    ///< マスクのパスを組むスケルトン。
+    GameObject& owner;                  ///< トラックの対象を探す起点。
+    SkinnedMeshRenderer& smr;           ///< プロパティトラックの適用先。
+    std::vector<LayerBonePose>& poses;  ///< レイヤーごとに作り直すボーン別の積み先。
+};
+
+/// @note 1 レイヤーを進めて評価し、ボーンごとのポーズを env.poses へ積む。評価対象が無ければ false。
+bool BuildLayerPoses(AnimatorComponent& animator,
+                     AnimationLayer& layer,
+                     const LayerEvalEnv& env,
+                     float dt)
+{
+    if (!layer.enabled) {
+        return false;
+    }
+    // 追加直後の空レイヤーでマスク読み込み等の副作用を起こさない。
+    if (layer.states.empty() && !layer.slot.active) {
+        return false;
+    }
+    SyncAvatarMask(layer.mask);
+
+    // Slot とステートマシンはレイヤー weight 0 でも進める。黙らせている間も時間は流れ、復帰時に途中から鳴る。
+    const asset::AnimationClip* slotClip = UpdateLayerSlot(animator, layer, dt);
+    const float slotWeight = slotClip ? layer.slot.weight : 0.0f;
+
+    auto stateClips = BuildLayerStateClips(animator, layer, dt);
+    if (layer.weight <= math::EPSILON) {
+        return false;
+    }
+    if (stateClips.empty() && !slotClip) {
+        return false;
+    }
+
+    const asset::AnimationClip* additiveReference =
+        layer.mode == AnimationLayerMode::Additive
+            ? ResolveAdditiveReferenceClip(animator, layer)
+            : nullptr;
+
+    env.poses.clear();
+    const LayerAccumulation acc{
+        layer, env.skeleton, env.owner, env.smr, additiveReference, env.poses };
+    AccumulateLayerClips(acc, stateClips, 1.0f - slotWeight);
+    if (slotClip && slotWeight > math::EPSILON) {
+        AccumulateSlotClip(acc, animator, *slotClip, slotWeight);
+    }
+    return true;
+}
+
+/// @note 積んだ 1 ボーンぶんのポーズを、レイヤー weight とマスク weight で現在の Transform へ合成する。
+void BlendLayerBonePose(const AnimationLayer& layer, const LayerBonePose& pose)
+{
+    if (!pose.target || pose.accumWeight <= math::EPSILON) {
+        return;
+    }
+    // Override は補間係数なので 1 で頭打ち。Additive は差分の倍率なので MAX_LAYER_WEIGHT まで許す (Slerp は t > 1 を外挿する)。
+    const float rawAlpha = layer.weight * pose.boneWeight;
+    const float alpha = layer.mode == AnimationLayerMode::Override
+        ? std::clamp(rawAlpha, 0.0f, 1.0f)
+        : std::clamp(rawAlpha, 0.0f, MAX_LAYER_WEIGHT);
+    if (alpha <= math::EPSILON) {
+        return;
+    }
+
+    if (layer.mode == AnimationLayerMode::Override) {
+        pose.target->transform.position = math::Vector3::Lerp(
+            pose.target->transform.position, pose.position, alpha);
+        if (pose.hasRotation) {
+            pose.target->transform.rotation = math::Quaternion::Slerp(
+                pose.target->transform.rotation, pose.rotation, alpha).Normalized();
+        }
+        pose.target->transform.scale = math::Vector3::Lerp(
+            pose.target->transform.scale, pose.scale, alpha);
+    } else {
+        pose.target->transform.position += pose.deltaPosition * alpha;
+        pose.target->transform.rotation =
+            (pose.target->transform.rotation * math::Quaternion::Slerp(
+                math::Quaternion::Identity(), pose.deltaRotation, alpha)).Normalized();
+        pose.target->transform.scale += pose.deltaScale * alpha;
+    }
+}
+
+/// @note スケルトンとレンダラーがレイヤー合成できる大きさで揃っているか。
+bool CanApplyLayers(const AnimatorComponent& animator,
+                    const asset::Skeleton& skeleton,
+                    const SkinnedMeshRenderer& smr)
+{
+    return skeleton.rootNodeIndex >= 0 &&
+           skeleton.rootNodeIndex < static_cast<int>(skeleton.nodes.size()) &&
+           smr.nodeEntities.size() >= skeleton.nodes.size() &&
+           animator.nodeGlobalTransforms.size() >= skeleton.nodes.size();
+}
+
 } // namespace
 
 /// @brief Base Layer の全身ポーズの上へ、追加レイヤーをボーン単位の weight で Override / Additive 合成する。
@@ -359,10 +537,7 @@ void ApplyAnimationLayers(AnimatorComponent& animator,
                           SkinnedMeshRenderer& smr,
                           float dt)
 {
-    if (skeleton.rootNodeIndex < 0 ||
-        skeleton.rootNodeIndex >= static_cast<int>(skeleton.nodes.size()) ||
-        smr.nodeEntities.size() < skeleton.nodes.size() ||
-        animator.nodeGlobalTransforms.size() < skeleton.nodes.size()) {
+    if (!CanApplyLayers(animator, skeleton, smr)) {
         return;
     }
     if (animator.layers.empty()) {
@@ -375,87 +550,19 @@ void ApplyAnimationLayers(AnimatorComponent& animator,
         SetRootBoneLocalInAnimationSpace(*rootBone, skeleton.rootInverseTransform);
     }
 
-    bool poseChanged = false;
     std::vector<LayerBonePose> poses;
-
+    const LayerEvalEnv env{ skeleton, owner, smr, poses };
     for (auto& layer : animator.layers) {
-        if (!layer.enabled) {
+        if (!BuildLayerPoses(animator, layer, env, dt)) {
             continue;
         }
-        // 追加直後の空レイヤーでマスク読み込み等の副作用を起こさない。
-        if (layer.states.empty() && !layer.slot.active) {
-            continue;
-        }
-        SyncAvatarMask(layer.mask);
-
-        // Slot とステートマシンはレイヤー weight 0 でも進める。黙らせている間も時間は流れ、復帰時に途中から鳴る。
-        const asset::AnimationClip* slotClip = UpdateLayerSlot(animator, layer, dt);
-        const float slotWeight = slotClip ? layer.slot.weight : 0.0f;
-
-        auto stateClips = BuildLayerStateClips(animator, layer, dt);
-        if (layer.weight <= math::EPSILON) {
-            continue;
-        }
-        if (stateClips.empty() && !slotClip) {
-            continue;
-        }
-
-        const asset::AnimationClip* additiveReference =
-            layer.mode == AnimationLayerMode::Additive
-                ? ResolveAdditiveReferenceClip(animator, layer)
-                : nullptr;
-
-        poses.clear();
-        AccumulateLayerClips(animator, layer, skeleton, owner, smr, stateClips,
-                             1.0f - slotWeight, additiveReference, poses);
-
-        if (slotClip && slotWeight > math::EPSILON) {
-            const double tps = slotClip->ticksPerSecond > 0.0 ? slotClip->ticksPerSecond : 30.0;
-            std::vector<WeightedClip> slotClips;
-            // Slot も Base と同じルートモーション設定で抜く。Base だけ抜くと Slot が乗った瞬間にルートごと飛ぶ。
-            slotClips.push_back(WeightedClip{
-                slotClip, nullptr, static_cast<double>(layer.slot.time) * tps, 1.0f, 1.0f,
-                ResolveRootMotion(animator, *slotClip), animator.speed < 0.0f });
-            AccumulateLayerClips(animator, layer, skeleton, owner, smr, slotClips,
-                                 slotWeight, additiveReference, poses);
-        }
-
         for (const auto& pose : poses) {
-            if (!pose.target || pose.accumWeight <= math::EPSILON) {
-                continue;
-            }
-            // Override は補間係数なので 1 で頭打ち。Additive は差分の倍率なので MAX_LAYER_WEIGHT まで許す (Slerp は t > 1 を外挿する)。
-            const float rawAlpha = layer.weight * pose.boneWeight;
-            const float alpha = layer.mode == AnimationLayerMode::Override
-                ? std::clamp(rawAlpha, 0.0f, 1.0f)
-                : std::clamp(rawAlpha, 0.0f, MAX_LAYER_WEIGHT);
-            if (alpha <= math::EPSILON) {
-                continue;
-            }
-
-            if (layer.mode == AnimationLayerMode::Override) {
-                pose.target->transform.position = math::Vector3::Lerp(
-                    pose.target->transform.position, pose.position, alpha);
-                if (pose.hasRotation) {
-                    pose.target->transform.rotation = math::Quaternion::Slerp(
-                        pose.target->transform.rotation, pose.rotation, alpha).Normalized();
-                }
-                pose.target->transform.scale = math::Vector3::Lerp(
-                    pose.target->transform.scale, pose.scale, alpha);
-            } else {
-                pose.target->transform.position += pose.deltaPosition * alpha;
-                pose.target->transform.rotation =
-                    (pose.target->transform.rotation * math::Quaternion::Slerp(
-                        math::Quaternion::Identity(), pose.deltaRotation, alpha)).Normalized();
-                pose.target->transform.scale += pose.deltaScale * alpha;
-            }
-            poseChanged = true;
+            BlendLayerBonePose(layer, pose);
         }
     }
 
-    if (poseChanged || !animator.layers.empty()) {
-        PublishSkeletonPose(scene, owner, skeleton, smr, animator);
-    }
+    // layers は空でないので、ポーズ変更の有無に関わらず常に公開する。
+    PublishSkeletonPose(scene, owner, skeleton, smr, animator);
 }
 
 } // namespace animator_system_detail

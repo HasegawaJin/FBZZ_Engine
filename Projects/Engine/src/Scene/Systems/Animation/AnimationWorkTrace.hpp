@@ -95,10 +95,15 @@ struct HeldHistory {
     uint64_t lastResourceFrame=0,lastTimeFrame=0,lastOrdinal=0;
     uint32_t heldSuffix=0;
     bool valid=false,lastHeld=false,exact=false,lastSnapshot=false;
-    void Observe(ActorRow& row)
+    /// @note 直前の観測から 1 フレーム・1 更新だけ進んだ同じアクターか。
+    bool IsContinuousWith(const ActorRow& row) const
     {
-        const bool continuous=valid && row.Complete() && row.actualDecisionAvailable && lastKey==row.key && !row.previousHistoryInvalidatedAfterSnapshot && lastResourceFrame!=UINT64_MAX && lastTimeFrame!=UINT64_MAX && lastOrdinal!=UINT64_MAX
+        return valid && row.Complete() && row.actualDecisionAvailable && lastKey==row.key && !row.previousHistoryInvalidatedAfterSnapshot && lastResourceFrame!=UINT64_MAX && lastTimeFrame!=UINT64_MAX && lastOrdinal!=UINT64_MAX
             && row.resourceFrame==lastResourceFrame+1 && row.timeFrame==lastTimeFrame+1 && row.updateOrdinal==lastOrdinal+1;
+    }
+    /// @note 直前の観測から引き継げる情報を行へ書く。
+    void FillPreviousObservation(ActorRow& row,bool continuous) const
+    {
         row.previousObservationContinuous=continuous;
         row.previousHeldAvailable = continuous;
         row.previousHeld = continuous && lastHeld;
@@ -106,6 +111,10 @@ struct HeldHistory {
         row.consecutiveHeldAtLeast2=row.consecutiveHeldAtLeast2Available && lastHeld && !row.actualRefresh;
         row.cpuSameDesiredPotentialAvailable=continuous && lastSnapshot && row.Complete() && row.desiredEqualityAvailable && !row.previousHistoryInvalidatedAfterSnapshot;
         row.cpuSameDesiredPotential=row.cpuSameDesiredPotentialAvailable && row.desiredEqual;
+    }
+    /// @note 保持区間を延ばすか打ち切り、この行を直前の観測として覚える。
+    void UpdateHeldSuffix(ActorRow& row,bool continuous)
+    {
         if (!row.Complete() || !row.actualDecisionAvailable) {
             valid = false;
             exact = false;
@@ -128,6 +137,12 @@ struct HeldHistory {
         lastHeld = !row.actualRefresh;
         lastSnapshot = row.snapshotObserved && row.snapshotGuardPassed && !row.previousHistoryInvalidatedAfterSnapshot;
         valid=true;
+    }
+    void Observe(ActorRow& row)
+    {
+        const bool continuous=IsContinuousWith(row);
+        FillPreviousObservation(row,continuous);
+        UpdateHeldSuffix(row,continuous);
     }
 };
 /// @note 本体の上限付き収集と、容量を決定的に検証するテストが共有する。
@@ -155,12 +170,20 @@ private:
     animation_actor_detail::ActorRow* m_previous=nullptr;
     bool m_active=false;
 };
+/// @brief 1 つのリソースフレームを識別する値の組。
+struct AnimationResourceStamp {
+    uint64_t frame=0;      ///< リソースのフレーム番号。
+    uint64_t generation=0; ///< 描画シーンの世代。
+    uint64_t epoch=0;      ///< リソースのエポック。
+    uint64_t instance=0;   ///< リソース管理のインスタンス ID。
+};
 class AnimationActorFrame {
 public:
+    /// @param[in] stamp このフレームのリソース識別。
     /// @param[in] timeFrame 現在のフレーム番号 (SystemContext::frameCount)。resource の frame とは別物。
     /// @param[in] timeDelta TimeScale 適用済みフレーム秒 (SystemContext::deltaTime)。診断の記録用。
     /// @param[in] unscaledDelta TimeScale 未適用フレーム秒 (SystemContext::unscaledDeltaTime)。診断の記録用。
-    FBZZ_ENGINE_API AnimationActorFrame(bool simulating,uint64_t frame,uint64_t generation,uint64_t epoch,uint64_t instance,
+    FBZZ_ENGINE_API AnimationActorFrame(bool simulating,const AnimationResourceStamp& stamp,
                                         uint64_t timeFrame,float timeDelta,float unscaledDelta);
     FBZZ_ENGINE_API ~AnimationActorFrame();
     bool Active() const { return m_capture!=nullptr; }

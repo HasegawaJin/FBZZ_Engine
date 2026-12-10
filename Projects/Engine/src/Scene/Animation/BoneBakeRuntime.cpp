@@ -250,25 +250,68 @@ void PrepareBoneBakeAssets(AnimatorComponent& animator, const asset::Model& mode
     }
 }
 
+namespace {
+
+/// @brief input のクリップが Animator の共有クリップのどれかか。
+bool IsSharedClip(const AnimatorComponent& animator, const BoneBakeClipInput& input)
+{
+    bool shared = false;
+    for (const auto& clip : animator.Clips()) {
+        shared |= &clip == input.clip;
+    }
+    return shared;
+}
+
+/// @brief 公開済みのベイクが現在使われており、リロードでキャッシュが失効していないか。
+bool IsPublishedBakeCurrent(const AnimatorComponent& animator, int generation)
+{
+    const auto& runtime = animator.boneBake;
+    if (!runtime.active || runtime.fallback != BoneBakeFallback::NONE || !runtime.source
+        || runtime.bakeStatus != asset::BoneBakeStatus::OK) {
+        return false;
+    }
+    return runtime.generation == generation && s_boneBakeGeneration == generation;
+}
+
+/// @brief 今回のモデルとクリップ数が、公開済みのベイクと同じ条件を満たすか。
+bool MatchesPublishedBakeConditions(const AnimatorComponent& animator, const asset::Model& model, size_t clipCount)
+{
+    if (!model.skeleton || model.meshes.empty() || animator.sharedClips.empty() || clipCount == 0 || clipCount > 2) {
+        return false;
+    }
+    return std::bit_cast<uint32_t>(animator.boneBake.sampleRate) == std::bit_cast<uint32_t>(animator.boneBakeSampleRate);
+}
+
+/// @brief 公開済みのベイクがキャッシュと一致し、クリップの時刻から骨のフレームを引けるか。
+bool PublishedClipResolves(const AnimatorComponent& animator, const asset::Model& model,
+                           const BoneBakeClipInput& input, bool isSource)
+{
+    const auto& runtime = animator.boneBake;
+    const BoneBakeLookupKey key{&model, input.clip, std::bit_cast<uint32_t>(animator.boneBakeSampleRate)};
+    const auto cached = s_boneBakeLookup.find(key);
+    const auto& published = isSource ? runtime.source : runtime.target;
+    if (cached == s_boneBakeLookup.end() || !published || cached->second.bake != published) {
+        return false;
+    }
+    asset::BakedBoneFrame frame;
+    return asset::ResolveBakedBoneFrame(*published, input.ticks / input.clip->ticksPerSecond,
+        1.0, 0.0, false, frame) == asset::BoneBakeStatus::OK;
+}
+
+} // namespace
+
 bool CanHoldBoneBake(const AnimatorComponent& animator, const asset::Model& model,
                      std::span<const BoneBakeClipInput> clips)
 {
     const auto& runtime = animator.boneBake;
     const int generation = asset::AssetManager::GetAssetGeneration();
     // ベイクが現在使われており、リロードでキャッシュが失効していないことを確認する。
-    if (!runtime.active || runtime.fallback != BoneBakeFallback::NONE || !runtime.source
-        || runtime.bakeStatus != asset::BoneBakeStatus::OK) {
-        return false;
-    }
-    if (runtime.generation != generation || s_boneBakeGeneration != generation) {
+    if (!IsPublishedBakeCurrent(animator, generation)) {
         return false;
     }
 
     // 今回のモデルとブレンドが同じベイク条件を満たす場合にだけ、姿勢を再利用する。
-    if (!model.skeleton || model.meshes.empty() || animator.sharedClips.empty() || clips.empty() || clips.size() > 2) {
-        return false;
-    }
-    if (std::bit_cast<uint32_t>(runtime.sampleRate) != std::bit_cast<uint32_t>(animator.boneBakeSampleRate)) {
+    if (!MatchesPublishedBakeConditions(animator, model, clips.size())) {
         return false;
     }
 
@@ -279,22 +322,7 @@ bool CanHoldBoneBake(const AnimatorComponent& animator, const asset::Model& mode
             return false;
         }
         sum += input.weight;
-        bool shared = false;
-        for (const auto& clip : animator.Clips()) {
-            shared |= &clip == input.clip;
-        }
-        if (!shared) {
-            return false;
-        }
-        const BoneBakeLookupKey key{&model, input.clip, std::bit_cast<uint32_t>(animator.boneBakeSampleRate)};
-        const auto cached = s_boneBakeLookup.find(key);
-        const auto& published = index == 0 ? runtime.source : runtime.target;
-        if (cached == s_boneBakeLookup.end() || !published || cached->second.bake != published) {
-            return false;
-        }
-        asset::BakedBoneFrame frame;
-        if (asset::ResolveBakedBoneFrame(*published, input.ticks / input.clip->ticksPerSecond,
-                1.0, 0.0, false, frame) != asset::BoneBakeStatus::OK) {
+        if (!IsSharedClip(animator, input) || !PublishedClipResolves(animator, model, input, index == 0)) {
             return false;
         }
     }
@@ -312,7 +340,7 @@ bool MaterializeBoneBakeCpu(AnimatorComponent& animator, renderer::ResourceManag
     if (runtime.previousCpuDeferred && runtime.previousPoseValid && runtime.previous.source) {
         const auto& previous = runtime.previous;
         valid = asset::EvaluateBakedBoneAnimation(*previous.source, previous.frame, previousMatrices, globals,
-            previous.target.get(), previous.target ? &previous.targetFrame : nullptr, previous.blendWeight, &runtime.workspace)
+            {previous.target.get(), previous.target ? &previous.targetFrame : nullptr, previous.blendWeight, &runtime.workspace})
             == asset::BoneBakeStatus::OK;
         animator.prevBoneMatricesValid = previousHistoryValid && valid;
         if (valid) {
@@ -322,8 +350,8 @@ bool MaterializeBoneBakeCpu(AnimatorComponent& animator, renderer::ResourceManag
     }
     if (current && runtime.cpuDeferred && runtime.active && runtime.source) {
         const bool evaluated = asset::EvaluateBakedBoneAnimation(*runtime.source, runtime.frame,
-            currentMatrices, globals, runtime.target.get(),
-            runtime.target ? &runtime.targetFrame : nullptr, runtime.blendWeight, &runtime.workspace)
+            currentMatrices, globals,
+            {runtime.target.get(), runtime.target ? &runtime.targetFrame : nullptr, runtime.blendWeight, &runtime.workspace})
             == asset::BoneBakeStatus::OK;
         valid &= evaluated;
         if (evaluated) {
@@ -350,13 +378,32 @@ bool MaterializeBoneBakeCpu(AnimatorComponent& animator, renderer::ResourceManag
     return valid;
 }
 
-bool TryEvaluateBoneBake(AnimatorComponent& animator, const asset::Model& model,
-                         std::span<const BoneBakeClipInput> clips)
+namespace {
+
+/// @brief ソースとブレンド先のベイク結果。ブレンドしないとき target.bake は null。
+struct BoneBakeSources {
+    BoneBakeCachedValue source; ///< 1 つ目のクリップのベイク結果。
+    BoneBakeCachedValue target; ///< 2 つ目のクリップのベイク結果。
+};
+
+/// @brief 1 回の評価で決まった値。成功したら Runtime へ公開する。
+struct BoneBakeBlend {
+    BoneBakeSources sources;          ///< ソースとブレンド先のベイク結果。
+    asset::BakedBoneFrame frame;      ///< ソースの骨のフレーム。
+    asset::BakedBoneFrame targetFrame; ///< ブレンド先の骨のフレーム。
+    float weight = 0.0f;              ///< ブレンド先の重み。
+    float radius = 0.0f;              ///< 保守的な境界半径。
+    int generation = 0;               ///< 評価したときのアセット世代。
+    bool deferCpu = false;            ///< CPU での FK 評価を後段へ回すか。
+};
+
+/// @brief ベイクを使える入力か (スケルトン・メッシュ・クリップが 1 つか 2 つ・重みの合計が 1) を確かめる。
+/// @note 使えなければ理由を runtime.fallback に記録する。
+/// @param[out] sum クリップの重みの合計。
+bool ValidateBlendInputs(AnimatorComponent& animator, const asset::Model& model,
+                         std::span<const BoneBakeClipInput> clips, float& sum)
 {
     auto& runtime = animator.boneBake;
-    runtime.active = false;
-    runtime.fallback = BoneBakeFallback::INVALID_SOURCE;
-    // ベイクを使える入力か (スケルトン・メッシュ・クリップが 1 つか 2 つ) を確かめる。使えなければ理由を記録して通常の経路へ戻す。
     if (!model.skeleton || model.meshes.empty()) {
         return false;
     }
@@ -369,18 +416,14 @@ bool TryEvaluateBoneBake(AnimatorComponent& animator, const asset::Model& model,
         return false;
     }
     // クリップの重みの合計が 1 であることを確かめる。
-    float sum = 0.0f;
+    sum = 0.0f;
     for (const auto& input : clips) {
         if (!input.clip || !std::isfinite(input.weight) || input.weight <= 0.0f) {
             runtime.fallback = BoneBakeFallback::CLIP_COUNT;
             return false;
         }
         sum += input.weight;
-        bool shared = false;
-        for (const auto& clip : animator.Clips()) {
-            shared |= &clip == input.clip;
-        }
-        if (!shared) {
+        if (!IsSharedClip(animator, input)) {
             runtime.fallback = BoneBakeFallback::MUTABLE_CLIP;
             return false;
         }
@@ -389,84 +432,151 @@ bool TryEvaluateBoneBake(AnimatorComponent& animator, const asset::Model& model,
         runtime.fallback = BoneBakeFallback::CLIP_COUNT;
         return false;
     }
-    // ソースのクリップのベイク結果をキャッシュから引く。ブレンド中なら 2 つ目も引く。
-    const int generation = asset::AssetManager::GetAssetGeneration();
-    const auto source = FindCachedBoneBake(model, *clips[0].clip, animator.boneBakeSampleRate, generation);
-    runtime.bakeStatus = source.status;
-    if (!source.bake) {
+    return true;
+}
+
+/// @brief ソースのクリップのベイク結果をキャッシュから引く。ブレンド中なら 2 つ目も引く。
+bool FindBlendSources(AnimatorComponent& animator, const asset::Model& model,
+                      std::span<const BoneBakeClipInput> clips, int generation, BoneBakeSources& out)
+{
+    auto& runtime = animator.boneBake;
+    out.source = FindCachedBoneBake(model, *clips[0].clip, animator.boneBakeSampleRate, generation);
+    runtime.bakeStatus = out.source.status;
+    if (!out.source.bake) {
         return false;
     }
-    BoneBakeCachedValue target;
     if (clips.size() == 2) {
-        target = FindCachedBoneBake(model, *clips[1].clip, animator.boneBakeSampleRate, generation);
-        runtime.bakeStatus = target.status;
-        if (!target.bake) {
+        out.target = FindCachedBoneBake(model, *clips[1].clip, animator.boneBakeSampleRate, generation);
+        runtime.bakeStatus = out.target.status;
+        if (!out.target.bake) {
             return false;
         }
     }
-    asset::BakedBoneFrame frame, targetFrame;
-    // ベイクされた骨のフレームをクリップの時刻から引く。
-    // ループ・クランプ・速度は状態機械が適用済みのため、clip.loop や animator.speed を重ねて適用しない。
-    if (asset::ResolveBakedBoneFrame(*source.bake, clips[0].ticks / clips[0].clip->ticksPerSecond, 1.0, 0.0, false, frame) != asset::BoneBakeStatus::OK
-        || (target.bake && asset::ResolveBakedBoneFrame(*target.bake, clips[1].ticks / clips[1].clip->ticksPerSecond, 1.0, 0.0, false, targetFrame) != asset::BoneBakeStatus::OK)) {
-        runtime.fallback = BoneBakeFallback::INVALID_CLOCK;
+    return true;
+}
+
+/// @brief ベイクされた骨のフレームをクリップの時刻から引く。
+/// @note ループ・クランプ・速度は状態機械が適用済みのため、clip.loop や animator.speed を重ねて適用しない。
+bool ResolveBlendFrames(const BoneBakeSources& sources, std::span<const BoneBakeClipInput> clips,
+                        asset::BakedBoneFrame& frame, asset::BakedBoneFrame& targetFrame)
+{
+    if (asset::ResolveBakedBoneFrame(*sources.source.bake, clips[0].ticks / clips[0].clip->ticksPerSecond, 1.0, 0.0, false, frame) != asset::BoneBakeStatus::OK
+        || (sources.target.bake && asset::ResolveBakedBoneFrame(*sources.target.bake, clips[1].ticks / clips[1].clip->ticksPerSecond, 1.0, 0.0, false, targetFrame) != asset::BoneBakeStatus::OK)) {
         return false;
     }
-    const float weight = target.bake ? clips[1].weight / sum : 0.0f;
-    if (runtime.source && (runtime.generation != generation
-        || runtime.source->skeletonFingerprint != source.bake->skeletonFingerprint)) {
-        animator.prevBoneMatricesValid = false;
-    }
-    // CPU で FK を評価するか、GPU へ任せるかを決める。CPU で評価するときは姿勢の共有を経由する。
-    const bool deferCpu = animator.boneBakeMode == static_cast<int>(BoneBakeMode::GPU_POSE_SHARED)
+    return true;
+}
+
+/// @brief CPU での FK 評価を後段へ回して GPU の姿勢共有に任せるか。
+bool ShouldDeferCpuEvaluation(const AnimatorComponent& animator, const BoneBakeCachedValue& source, int generation)
+{
+    const auto& runtime = animator.boneBake;
+    return animator.boneBakeMode == static_cast<int>(BoneBakeMode::GPU_POSE_SHARED)
         && !animator.boneBakeRequireCpuBones && runtime.gpuReady && runtime.previousPoseValid
         && runtime.previous.source && runtime.generation == generation
         && runtime.previous.source->skeletonFingerprint == source.bake->skeletonFingerprint
         && animator.boneMatrices.size() == source.bake->bones.size();
-    // CPU で評価するなら、姿勢を計算して共有し、ワークの記録を残す。
-    asset::BoneBakeStatus status = asset::BoneBakeStatus::OK;
-    if (!deferCpu) {
+}
+
+/// @brief CPU で評価するなら、姿勢を計算して共有し、ワークの記録を残す。
+asset::BoneBakeStatus EvaluateSharedPose(AnimatorComponent& animator, BoneBakeBlend& blend)
+{
     AnimationWorkScope bakedWork(AnimationWorkPart::BAKED_FK);
     thread_local BonePoseSharing sharing;
     bool cacheHit = false;
-    status = sharing.Evaluate(Time::frameCount,generation,AnimationPoseShareRate(),source.bake,frame,target.bake,targetFrame,
-                              weight,animator.boneMatrices,animator.nodeGlobalTransforms,runtime.workspace,cacheHit);
+    const auto status = sharing.Evaluate({ Time::frameCount, blend.generation, AnimationPoseShareRate() },
+                              { blend.sources.source.bake, blend.frame }, { blend.sources.target.bake, blend.targetFrame }, blend.weight,
+                              { animator.boneMatrices, animator.nodeGlobalTransforms, animator.boneBake.workspace }, cacheHit);
     if (auto* row = CurrentAnimationWorkRow()) {
         if (cacheHit) {
             ++row->poseCacheHits;
         } else ++row->poseCacheMisses;
     }
+    return status;
+}
+
+/// @brief ブレンドの保守的な境界半径を求める。組の結果はキャッシュする。
+/// @param[in,out] radius ソースの半径を渡すと、ブレンド時はブレンドの半径で置き換わる。
+bool ResolveBlendRadius(const BoneBakeSources& sources, float& radius)
+{
+    if (!sources.target.bake) {
+        return true;
+    }
+    const auto key = std::pair{sources.source.bake.get(), sources.target.bake.get()};
+    if (const auto it = s_boneBakeBlendRadii.find(key); it != s_boneBakeBlendRadii.end()) {
+        radius = it->second;
+    }
+    else {
+        if (asset::BoneBakeBlendRadius(*sources.source.bake, *sources.target.bake, radius) != asset::BoneBakeStatus::OK) {
+            return false;
+        }
+        s_boneBakeBlendRadii.emplace(key, radius);
+    }
+    return true;
+}
+
+/// @brief 評価結果を Runtime へ公開し、スキンのバウンドを更新する。
+void PublishBoneBakeRuntime(AnimatorComponent& animator, const BoneBakeBlend& blend)
+{
+    auto& runtime = animator.boneBake;
+    runtime.source = blend.sources.source.bake;
+    runtime.target = blend.sources.target.bake;
+    runtime.frame = blend.frame;
+    runtime.targetFrame = blend.targetFrame;
+    runtime.blendWeight = blend.weight;
+    runtime.radius = blend.radius;
+    runtime.generation = blend.generation;
+    runtime.sampleRate = animator.boneBakeSampleRate;
+    runtime.active = true;
+    runtime.cpuDeferred = blend.deferCpu;
+    runtime.fallback = BoneBakeFallback::NONE;
+    animator.skinnedBoundsCenter = math::Vector3::ZERO;
+    animator.skinnedBoundsRadius = blend.radius;
+}
+
+} // namespace
+
+bool TryEvaluateBoneBake(AnimatorComponent& animator, const asset::Model& model,
+                         std::span<const BoneBakeClipInput> clips)
+{
+    auto& runtime = animator.boneBake;
+    runtime.active = false;
+    runtime.fallback = BoneBakeFallback::INVALID_SOURCE;
+    // ベイクを使える入力か確かめる。使えなければ理由を記録して通常の経路へ戻す。
+    float sum = 0.0f;
+    if (!ValidateBlendInputs(animator, model, clips, sum)) {
+        return false;
+    }
+    BoneBakeBlend blend;
+    blend.generation = asset::AssetManager::GetAssetGeneration();
+    if (!FindBlendSources(animator, model, clips, blend.generation, blend.sources)) {
+        return false;
+    }
+    const auto& source = blend.sources.source;
+    if (!ResolveBlendFrames(blend.sources, clips, blend.frame, blend.targetFrame)) {
+        runtime.fallback = BoneBakeFallback::INVALID_CLOCK;
+        return false;
+    }
+    blend.weight = blend.sources.target.bake ? clips[1].weight / sum : 0.0f;
+    if (runtime.source && (runtime.generation != blend.generation
+        || runtime.source->skeletonFingerprint != source.bake->skeletonFingerprint)) {
+        animator.prevBoneMatricesValid = false;
+    }
+    // CPU で FK を評価するか、GPU へ任せるかを決める。CPU で評価するときは姿勢の共有を経由する。
+    blend.deferCpu = ShouldDeferCpuEvaluation(animator, source, blend.generation);
+    asset::BoneBakeStatus status = asset::BoneBakeStatus::OK;
+    if (!blend.deferCpu) {
+        status = EvaluateSharedPose(animator, blend);
     }
     runtime.bakeStatus = status;
     if (status != asset::BoneBakeStatus::OK) {
         return false;
     }
-    float radius = source.bake->conservativeRadius;
-    if (target.bake) {
-        const auto key = std::pair{source.bake.get(), target.bake.get()};
-        if (const auto it = s_boneBakeBlendRadii.find(key); it != s_boneBakeBlendRadii.end()) {
-            radius = it->second;
-        }
-        else {
-            if (asset::BoneBakeBlendRadius(*source.bake, *target.bake, radius) != asset::BoneBakeStatus::OK) {
-                return false;
-            }
-            s_boneBakeBlendRadii.emplace(key, radius);
-        }
+    blend.radius = source.bake->conservativeRadius;
+    if (!ResolveBlendRadius(blend.sources, blend.radius)) {
+        return false;
     }
-    runtime.source = source.bake;
-    runtime.target = target.bake;
-    runtime.frame = frame;
-    runtime.targetFrame = targetFrame;
-    runtime.blendWeight = weight;
-    runtime.radius = radius;
-    runtime.generation = generation;
-    runtime.sampleRate = animator.boneBakeSampleRate;
-    runtime.active = true;
-    runtime.cpuDeferred = deferCpu;
-    runtime.fallback = BoneBakeFallback::NONE;
-    animator.skinnedBoundsCenter = math::Vector3::ZERO;
-    animator.skinnedBoundsRadius = radius;
+    PublishBoneBakeRuntime(animator, blend);
     return true;
 }
 }
